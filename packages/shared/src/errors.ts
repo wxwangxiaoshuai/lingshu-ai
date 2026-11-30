@@ -1,0 +1,150 @@
+/**
+ * 灵枢 AI 分域错误码与统一异常类（SSOT）
+ * 所有业务可预期异常均应通过 AppError 静态方法构造，严禁裸抛未分类字符串
+ */
+
+export type ErrorCode =
+  | 'VALIDATION_FAILED'
+  | 'AUTH_UNAUTHORIZED'
+  | 'AUTH_FORBIDDEN'
+  | 'AUTH_SESSION_EXPIRED'
+  | 'TENANT_NOT_FOUND'
+  | 'TENANT_FROZEN_READONLY'
+  | 'KYB_ALREADY_VERIFIED'
+  | 'KYB_ATTEMPTS_EXCEEDED'
+  | 'KYB_PROVIDER_FAILED'
+  | 'BILLING_INSUFFICIENT_CREDITS'
+  | 'BILLING_INSUFFICIENT_TELECOM'
+  | 'BILLING_INVALID_TRANSITION'
+  | 'BILLING_IDEMPOTENCY_CONFLICT'
+  | 'COMPLIANCE_BLOCKED'
+  | 'DESKTOP_OFFLINE'
+  | 'RESOURCE_NOT_FOUND'
+  | 'RESOURCE_CONFLICT'
+  | 'SYS_INTERNAL_ERROR';
+
+export type ErrorAction =
+  | 'REAUTH'
+  | 'TOPUP_CREDITS'
+  | 'TOPUP_TELECOM'
+  | 'REWRITE_COMPLIANCE'
+  | 'RECONNECT_DESKTOP'
+  | 'COMPLETE_KYB';
+
+export interface AppErrorOptions {
+  code: ErrorCode;
+  httpStatus: number;
+  message: string;
+  retryable?: boolean;
+  action?: ErrorAction;
+  fieldErrors?: Record<string, string[]>;
+  /** 仅写入内部结构化日志，绝不透传给前端 */
+  detail?: unknown;
+}
+
+export class AppError extends Error {
+  readonly code: ErrorCode;
+  readonly httpStatus: number;
+  readonly retryable: boolean;
+  readonly action?: ErrorAction;
+  readonly fieldErrors?: Record<string, string[]>;
+  readonly detail?: unknown;
+
+  constructor(opts: AppErrorOptions) {
+    super(opts.message);
+    this.name = 'AppError';
+    this.code = opts.code;
+    this.httpStatus = opts.httpStatus;
+    this.retryable = opts.retryable ?? false;
+    this.action = opts.action;
+    this.fieldErrors = opts.fieldErrors;
+    this.detail = opts.detail;
+  }
+
+  static of(opts: AppErrorOptions): AppError {
+    return new AppError(opts);
+  }
+
+  static validation(fieldErrors: Record<string, string[]>, message = '请求参数校验失败'): AppError {
+    return new AppError({
+      code: 'VALIDATION_FAILED',
+      httpStatus: 422,
+      message,
+      fieldErrors,
+    });
+  }
+
+  static unauthorized(message = '请先登录后再继续操作'): AppError {
+    return new AppError({
+      code: 'AUTH_UNAUTHORIZED',
+      httpStatus: 401,
+      message,
+      action: 'REAUTH',
+    });
+  }
+
+  static forbidden(message = '当前账号无权执行此操作'): AppError {
+    return new AppError({
+      code: 'AUTH_FORBIDDEN',
+      httpStatus: 403,
+      message,
+    });
+  }
+
+  static notFound(message = '请求的资源不存在'): AppError {
+    return new AppError({
+      code: 'RESOURCE_NOT_FOUND',
+      httpStatus: 404,
+      message,
+    });
+  }
+
+  static conflict(message: string, code: ErrorCode = 'RESOURCE_CONFLICT'): AppError {
+    return new AppError({
+      code,
+      httpStatus: 409,
+      message,
+    });
+  }
+
+  static insufficientCredits(message = '算力积分不足，请购买加油包或升级套餐', detail?: unknown): AppError {
+    return new AppError({
+      code: 'BILLING_INSUFFICIENT_CREDITS',
+      httpStatus: 402,
+      message,
+      action: 'TOPUP_CREDITS',
+      detail,
+    });
+  }
+
+  static complianceBlocked(message = '内容触发合规闸门拦截，请修改后再试', detail?: unknown): AppError {
+    return new AppError({
+      code: 'COMPLIANCE_BLOCKED',
+      httpStatus: 422,
+      message,
+      action: 'REWRITE_COMPLIANCE',
+      detail,
+    });
+  }
+
+  static desktopOffline(message = '目标桌面执行端当前离线，请先检查连接状态'): AppError {
+    return new AppError({
+      code: 'DESKTOP_OFFLINE',
+      httpStatus: 503,
+      message,
+      retryable: true,
+      action: 'RECONNECT_DESKTOP',
+    });
+  }
+
+  /** 对外脱敏兜底异常：绝不暴露内部堆栈、SQL 或表名 */
+  static internal(detail?: unknown): AppError {
+    return new AppError({
+      code: 'SYS_INTERNAL_ERROR',
+      httpStatus: 500,
+      message: '系统繁忙，请稍后重试',
+      retryable: true,
+      detail,
+    });
+  }
+}

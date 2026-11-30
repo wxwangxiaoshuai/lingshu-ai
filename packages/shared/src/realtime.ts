@@ -1,0 +1,78 @@
+import { AppError } from './errors.js';
+
+/** SSE 事件类型枚举 */
+export type SseEventType = 'step.update' | 'text.delta' | 'a2ui.block' | 'done' | 'error';
+
+export interface SseEvent<T = unknown> {
+  readonly id: string;
+  readonly event: SseEventType;
+  readonly data: T;
+}
+
+/** SseEvent 同名静态构造方法：保障流式帧格式全链路一致 */
+export const SseEvent = {
+  stepUpdate(id: string, payload: { step: string; status: 'running' | 'done'; summary?: string }): SseEvent {
+    return { id, event: 'step.update', data: payload };
+  },
+
+  textDelta(id: string, delta: string): SseEvent<{ delta: string }> {
+    return { id, event: 'text.delta', data: { delta } };
+  },
+
+  a2uiBlock<T>(id: string, block: { blockId: string; kind: string; payload: T }): SseEvent {
+    return { id, event: 'a2ui.block', data: block };
+  },
+
+  done(id: string, summary?: { usagePoints?: number }): SseEvent {
+    return { id, event: 'done', data: summary ?? {} };
+  },
+
+  error(id: string, err: AppError, traceId: string): SseEvent {
+    return {
+      id,
+      event: 'error',
+      data: {
+        code: err.code,
+        message: err.message,
+        retryable: err.retryable,
+        action: err.action,
+        traceId,
+      },
+    };
+  },
+
+  /** 序列化为标准 SSE 文本帧 */
+  format(evt: SseEvent): string {
+    return `id: ${evt.id}\nevent: ${evt.event}\ndata: ${JSON.stringify(evt.data)}\n\n`;
+  },
+} as const;
+
+/** 桌面端加密 WSS 消息协议 */
+export interface WsMessage<T = unknown> {
+  readonly type: string;
+  readonly reqId: string;
+  readonly ts: number;
+  readonly payload: T;
+}
+
+export const WsMessage = {
+  create<T>(type: string, payload: T, reqId: string): WsMessage<T> {
+    return { type, reqId, ts: Date.now(), payload };
+  },
+
+  ping(reqId: string): WsMessage<Record<string, never>> {
+    return WsMessage.create('ping', {}, reqId);
+  },
+
+  pong(reqId: string): WsMessage<Record<string, never>> {
+    return WsMessage.create('pong', {}, reqId);
+  },
+
+  ack(reqId: string, data?: Record<string, unknown>): WsMessage<Record<string, unknown>> {
+    return WsMessage.create('ack', data ?? {}, reqId);
+  },
+
+  error(reqId: string, err: AppError): WsMessage<{ code: string; message: string; retryable: boolean }> {
+    return WsMessage.create('error', { code: err.code, message: err.message, retryable: err.retryable }, reqId);
+  },
+} as const;
