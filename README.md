@@ -32,12 +32,31 @@
 
 ---
 
+## AI Coding 与 SDD 工程约束体系
+
+本项目全程基于 **AI Coding + SDD（规格驱动开发）** 交付，开发脚手架采用 [`shanggqm/my-ai-infra`](https://github.com/shanggqm/my-ai-infra)。为兼顾**执行准确度**与 **Token 节约**，项目约束按 4 层渐进式披露组织：
+
+| 层级 | 路径 | 说明 |
+|---|---|---|
+| **L0 常驻宪章** | [AGENTS.md](AGENTS.md) | 精简全局铁律、Monorepo 索引与按需查阅路由表（严格控制体积） |
+| **L1 按域规则** | `.agents/rules/` | 按任务域拆分的 5 份微规则：架构与无状态（`01-architecture`）、逻辑外键与 RLS（`02-database-rls`）、结构化日志与脱敏（`03-logging-observability`）、中文注释与代码风格（`04-code-style-comments`）、多租户与双账本安全（`05-saas-security-billing`） |
+| **L2 阶段 Skill** | `.agents/skills/` | 沉淀灵枢专属视觉交互规范 [`lingshu-ui-ux`](.agents/skills/lingshu-ui-ux/SKILL.md)（飞书极简零紫色 + A2UI/HITL），并集成 Vercel 官方 [`web-design-guidelines`](.agents/skills/web-design-guidelines/SKILL.md)，仅在 PRD 原型与前端阶段按需加载 |
+| **L3 自动化门禁** | CI / Lint / Hooks（M1 落地） | TS Strict、ESLint、DDL 禁物理外键/强制表注释静态检查及 `my-format` Hook，零 Token 消耗强制兜底 |
+
+> **后端架构范式**：**战略 DDD（按业务域垂直切分）+ 战术轻量六边形（模块化单体 + `domain/` 纯函数 + `ports/adapters` 抽象隔离 + 显式工厂注入）**。
+
+---
+
 ## 仓库规划（Monorepo）
 
 本仓库将采用 **全栈 TypeScript Monorepo（Node 24 ESM + pnpm + Turborepo）** 建设：
 
 ```text
 lingshu-ai/
+├── AGENTS.md               # AI Coding 全局常驻工程宪章（L0）
+├── .agents/
+│   ├── rules/              # 按技术域拆分的微规则（L1）
+│   └── skills/             # 按阶段触发的专业 Skill（lingshu-ui-ux / web-design-guidelines）
 ├── assets/                 # 品牌视觉资产（Logo / App Icon）
 ├── docs/                   # 产品语料、架构设计、订阅规范与高保真交互原型
 ├── apps/                   # (Phase 1 建设中) api / agent-worker / job-worker / web-merchant / web-admin / desktop-agent
