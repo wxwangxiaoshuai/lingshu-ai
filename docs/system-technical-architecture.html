@@ -1,0 +1,819 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>灵枢 AI · LingShu — 生产级总技术架构蓝图</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    :root {
+      --blue: #3370FF;
+      --cyan: #00C4CC;
+      --ice: #EBF2FF;
+      --gray-bg: #F5F6F7;
+      --text-1: #1F2329;
+      --text-2: #646A73;
+      --text-3: #8F959E;
+      --border-1: #EBEDF0;
+      --border-2: #DEE0E3;
+      --green: #00B42A;
+      --orange: #FF8800;
+      --red: #F54A45;
+    }
+    body {
+      background: #FFFFFF;
+      color: var(--text-1);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Inter", sans-serif;
+    }
+    .tab-btn { transition: all 0.16s ease; color: var(--text-2); }
+    .tab-btn:hover { color: var(--text-1); background: #EFF0F1; }
+    .tab-btn.active {
+      background: #FFFFFF;
+      color: var(--blue);
+      font-weight: 600;
+      box-shadow: 0 1px 3px rgba(31, 35, 41, 0.08);
+    }
+    .arch-card {
+      background: #FFFFFF;
+      border: 1px solid #E5E6EB;
+      border-radius: 12px;
+      transition: all 0.16s ease;
+    }
+    .arch-card.clickable { cursor: pointer; }
+    .arch-card.clickable:hover {
+      border-color: var(--blue);
+      box-shadow: 0 4px 16px rgba(51, 112, 255, 0.08);
+      transform: translateY(-1px);
+    }
+    .arch-card.selected {
+      border-color: var(--blue);
+      background: #F7FAFF;
+      box-shadow: 0 0 0 2px rgba(51, 112, 255, 0.12);
+    }
+    .lane {
+      background: #F9FAFB;
+      border: 1px solid #EBEDF0;
+      border-radius: 16px;
+    }
+    .step-rail {
+      position: relative;
+      padding-left: 28px;
+    }
+    .step-rail::before {
+      content: "";
+      position: absolute;
+      left: 9px;
+      top: 22px;
+      bottom: -14px;
+      width: 1px;
+      background: #E5E6EB;
+    }
+    .step-rail:last-child::before { display: none; }
+    .drawer-panel {
+      transition: transform 0.2s ease, opacity 0.2s ease;
+    }
+    .drawer-hidden {
+      transform: translateX(100%);
+      opacity: 0;
+      pointer-events: none;
+    }
+    .flow-pill { transition: all 0.15s ease; }
+    .flow-pill.active {
+      background: var(--ice);
+      color: var(--blue);
+      border-color: #BBD4FF;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body class="antialiased m-0 p-0">
+  <!-- Top Bar (Feishu Minimalist Zero Purple) -->
+  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-[#EBEDF0] px-6 py-3">
+    <div class="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-[#3370FF] to-[#00C4CC] flex items-center justify-center shrink-0">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+            <path d="M5 12C5 8.134 8.134 5 12 5H17C17 8.866 13.866 12 10 12H5Z" fill="#FFFFFF"/>
+            <path d="M19 12C19 15.866 15.866 19 12 19H7C7 15.134 10.134 12 14 12H19Z" fill="#FFFFFF" fill-opacity="0.72"/>
+            <circle cx="12" cy="12" r="2.2" fill="#3370FF"/>
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="text-sm font-semibold text-[#1F2329]">灵枢 AI · 生产级总技术架构蓝图</span>
+            <span class="text-[11px] px-2 py-0.5 rounded-full bg-[#EBF2FF] text-[#3370FF] font-medium">Multi-Process Modular Monolith</span>
+          </div>
+          <p class="text-[11px] text-[#8F959E] mt-0.5">点击任意架构节点，在右侧抽屉查看技术选型、扩缩容策略、Port/Adapter 契约与故障隔离边界</p>
+        </div>
+      </div>
+
+      <nav class="flex flex-wrap items-center gap-1 bg-[#F5F6F7] p-1 rounded-lg text-xs">
+        <button data-tab="topology" class="tab-btn active px-3.5 py-1.5 rounded-md">1. 分层与多进程拓扑</button>
+        <button data-tab="domains" class="tab-btn px-3.5 py-1.5 rounded-md">2. 9 大 DDD 业务域</button>
+        <button data-tab="flows" class="tab-btn px-3.5 py-1.5 rounded-md">3. 4 条核心生产链路</button>
+        <button data-tab="foundation" class="tab-btn px-3.5 py-1.5 rounded-md">4. 基础协议与异常处理</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="max-w-[1440px] mx-auto px-6 py-6">
+
+    <!-- ==================== TAB 1: TOPOLOGY ==================== -->
+    <section id="tab-topology" class="tab-panel space-y-5">
+      <!-- Top Architecture Pillars Strip -->
+      <div class="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
+        <div class="p-3.5 rounded-xl bg-[#F5F6F7] flex items-center justify-between">
+          <div>
+            <div class="text-[#8F959E]">代码与架构范式</div>
+            <div class="font-semibold text-[#1F2329] mt-0.5">战略 DDD + 轻量六边形</div>
+          </div>
+          <span class="px-2 py-0.5 rounded-full bg-white text-[#3370FF] font-mono">TS Monorepo</span>
+        </div>
+        <div class="p-3.5 rounded-xl bg-[#F5F6F7] flex items-center justify-between">
+          <div>
+            <div class="text-[#8F959E]">进程与弹性伸缩</div>
+            <div class="font-semibold text-[#1F2329] mt-0.5">API / Agent / Job 独立扩缩</div>
+          </div>
+          <span class="px-2 py-0.5 rounded-full bg-[#E8FFEA] text-[#00B42A] font-medium">严格无状态</span>
+        </div>
+        <div class="p-3.5 rounded-xl bg-[#F5F6F7] flex items-center justify-between">
+          <div>
+            <div class="text-[#8F959E]">多租户安全防线</div>
+            <div class="font-semibold text-[#1F2329] mt-0.5">Context + PG RLS + Redis/COS</div>
+          </div>
+          <span class="px-2 py-0.5 rounded-full bg-[#EBF2FF] text-[#3370FF] font-medium">四层隔离</span>
+        </div>
+        <div class="p-3.5 rounded-xl bg-[#F5F6F7] flex items-center justify-between">
+          <div>
+            <div class="text-[#8F959E]">Phase 2/3 演进策略</div>
+            <div class="font-semibold text-[#1F2329] mt-0.5">Capability Seam 热插拔</div>
+          </div>
+          <span class="px-2 py-0.5 rounded-full bg-white text-[#646A73] font-medium">零推倒重写</span>
+        </div>
+      </div>
+
+      <!-- Layer 1: Clients -->
+      <div class="lane p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <span class="w-5 h-5 rounded-md bg-[#EBF2FF] text-[#3370FF] font-mono text-xs font-semibold flex items-center justify-center">1</span>
+            <span class="text-xs font-semibold text-[#1F2329]">客户端与呈现层（飞书极简零紫色 + ChatGPT 原生流 A2UI）</span>
+          </div>
+          <span class="text-[11px] text-[#8F959E]">React 19 · Vite · Tailwind · TanStack Query · Zustand · Electron</span>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div class="arch-card clickable p-4" data-node="web-merchant">
+            <div class="flex items-center justify-between">
+              <span class="text-sm font-semibold text-[#1F2329]">web-merchant（商家端）</span>
+              <span class="text-[11px] px-2 py-0.5 rounded-full bg-[#EBF2FF] text-[#3370FF]">HTTPS + SSE</span>
+            </div>
+            <p class="text-xs text-[#646A73] mt-1.5">AI 经营总管家对话流、原生 A2UI 卡片引擎、分级 HITL 审批、飞书文档式经营简报</p>
+          </div>
+          <div class="arch-card clickable p-4" data-node="web-admin">
+            <div class="flex items-center justify-between">
+              <span class="text-sm font-semibold text-[#1F2329]">web-admin（管理端）</span>
+              <span class="text-[11px] px-2 py-0.5 rounded-full bg-[#F5F6F7] text-[#646A73]">HTTPS</span>
+            </div>
+            <p class="text-xs text-[#646A73] mt-1.5">两级租户与 KYB 审核、计价倍率与毛利大盘、跨 Agent SessionEvent 回放与沙箱 Fork</p>
+          </div>
+          <div class="arch-card clickable p-4" data-node="desktop-agent">
+            <div class="flex items-center justify-between">
+              <span class="text-sm font-semibold text-[#1F2329]">desktop-agent（商家桌面端）</span>
+              <span class="text-[11px] px-2 py-0.5 rounded-full bg-[#E8FFEA] text-[#00B42A]">加密 WSS</span>
+            </div>
+            <p class="text-xs text-[#646A73] mt-1.5">轻量 Electron 托盘、多账号指纹浏览器隔离、Playwright/Patchright + 视觉 RPA 发布</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Connector 1->2 -->
+      <div class="flex items-center justify-center gap-8 text-[11px] text-[#8F959E] -my-2">
+        <span>↓ HTTPS (ApiResult&lt;T&gt;) · HttpOnly Cookie</span>
+        <span>↓ Fetch SSE (Last-Event-ID 续流)</span>
+        <span>↕ 加密 WSS (设备签名凭证 + 30s 心跳)</span>
+      </div>
+
+      <!-- Layer 2: Edge / API -->
+      <div class="lane p-4 space-y-3 border-[#BBD4FF] bg-[#F7FAFF]/60">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <span class="w-5 h-5 rounded-md bg-[#3370FF] text-white font-mono text-xs font-semibold flex items-center justify-center">2</span>
+            <span class="text-xs font-semibold text-[#1F2329]">边缘接入与控制面：apps/api × N（Fastify · 无状态独立水平扩缩容）</span>
+          </div>
+          <span class="text-[11px] px-2 py-0.5 rounded-full bg-[#E8FFEA] text-[#00B42A] font-mono">独立副本池 · /healthz · /readyz</span>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div class="arch-card clickable p-4" data-node="api-rest">
+            <div class="flex items-center justify-between">
+              <span class="text-sm font-semibold text-[#1F2329]">REST BFF & Control Plane</span>
+              <span class="text-[11px] font-mono text-[#3370FF]">/api/v1/*</span>
+            </div>
+            <p class="text-xs text-[#646A73] mt-1.5">统一鉴权、TenantContext 注入、Zod 校验、Idempotency-Key 幂等、COS 直传签名、全局异常处理</p>
+          </div>
+          <div class="arch-card clickable p-4" data-node="api-sse">
+            <div class="flex items-center justify-between">
+              <span class="text-sm font-semibold text-[#1F2329]">SSE 流式转发网关</span>
+              <span class="text-[11px] font-mono text-[#00A8B5]">Redis Stream</span>
+            </div>
+            <p class="text-xs text-[#646A73] mt-1.5">将 Turn 请求经内网 LB 发往 agent-worker，订阅 Redis Stream 实时推送文本与 A2UI 块</p>
+          </div>
+          <div class="arch-card clickable p-4" data-node="api-wss">
+            <div class="flex items-center justify-between">
+              <span class="text-sm font-semibold text-[#1F2329]">WSS 桌面端信令网关</span>
+              <span class="text-[11px] font-mono text-[#00B42A]">Pub/Sub 路由</span>
+            </div>
+            <p class="text-xs text-[#646A73] mt-1.5">维护 deviceId → apiInstanceId 路由表，跨实例精准下发发布任务并接收执行截图回执</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Connector 2->3 -->
+      <div class="flex items-center justify-center gap-8 text-[11px] text-[#8F959E] -my-2">
+        <span>↕ 内部 HTTP (内网 LB) + Redis Stream 双向解耦</span>
+        <span>↓ BullMQ 异步任务投递</span>
+        <span>↕ Redis 领域事件总线 (lead/captured 等)</span>
+      </div>
+
+      <!-- Layer 3: Runtime Workers -->
+      <div class="lane p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <span class="w-5 h-5 rounded-md bg-[#00C4CC] text-white font-mono text-xs font-semibold flex items-center justify-center">3</span>
+            <span class="text-xs font-semibold text-[#1F2329]">AI 运行时与异步执行集群（故障域隔离 · 按负载独立扩缩容）</span>
+          </div>
+          <span class="text-[11px] text-[#8F959E]">单点异常绝不拖垮控制面 API</span>
+        </div>
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-3">
+          <div class="lg:col-span-5 arch-card clickable p-4" data-node="agent-worker">
+            <div class="flex items-center justify-between">
+              <span class="text-sm font-semibold text-[#1F2329]">apps/agent-worker × N</span>
+              <span class="text-[11px] px-2 py-0.5 rounded-full bg-[#EBF2FF] text-[#3370FF] font-mono">DSH Cordis 宿主</span>
+            </div>
+            <p class="text-xs text-[#646A73] mt-1.5">运行 <code class="font-mono text-[#1F2329]">dsh --profile lingshu-cloud</code>，动态注入租户 Entitlements Patch，挂载计费/合规/交接/COS 归档插件</p>
+          </div>
+          <div class="lg:col-span-4 arch-card clickable p-4" data-node="job-worker">
+            <div class="flex items-center justify-between">
+              <span class="text-sm font-semibold text-[#1F2329]">apps/job-worker × N</span>
+              <span class="text-[11px] px-2 py-0.5 rounded-full bg-[#F5F6F7] text-[#646A73] font-mono">BullMQ 消费池</span>
+            </div>
+            <p class="text-xs text-[#646A73] mt-1.5">GEO 多引擎探针、追爆素材生产、15min 超时 Hold 回收对账、Session → Skill 自动提炼、日报简报</p>
+          </div>
+          <div class="lg:col-span-3 arch-card clickable p-4 border-dashed border-[#BBD4FF] bg-[#F7FAFF]/40" data-node="phase23-seams">
+            <div class="flex items-center justify-between">
+              <span class="text-sm font-semibold text-[#1F2329]">Phase 2/3 重能力面</span>
+              <span class="text-[11px] px-2 py-0.5 rounded-full bg-white text-[#FF8800] border border-[#FFE4BA]">可插拔</span>
+            </div>
+            <p class="text-xs text-[#646A73] mt-1.5">voice-gateway（SIP/LiveKit 外呼）与 live-worker（数字人推流），经事件总线与计费接口接入</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Layer 4: Shared Domain Packages -->
+      <div class="lane p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <span class="w-5 h-5 rounded-md bg-[#1F2329] text-white font-mono text-xs font-semibold flex items-center justify-center">4</span>
+            <span class="text-xs font-semibold text-[#1F2329]">共享领域包层（packages/* · 零框架耦合 · 跨进程复用 SSOT）</span>
+          </div>
+          <span class="text-[11px] text-[#8F959E]">禁止 apps/* 间直接互引，共享逻辑一律下沉此处</span>
+        </div>
+        <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
+          <div class="arch-card clickable p-3" data-node="pkg-shared">
+            <div class="font-mono font-semibold text-[#3370FF]">packages/shared</div>
+            <p class="text-[#646A73] mt-1">Zod DTO、ApiResult、分页、AppError、Logger</p>
+          </div>
+          <div class="arch-card clickable p-3" data-node="pkg-db">
+            <div class="font-mono font-semibold text-[#1F2329]">packages/db</div>
+            <p class="text-[#646A73] mt-1">Drizzle Schema、逻辑外键、中文注释、PG RLS</p>
+          </div>
+          <div class="arch-card clickable p-3" data-node="pkg-billing">
+            <div class="font-mono font-semibold text-[#1F2329]">packages/billing</div>
+            <p class="text-[#646A73] mt-1">四档套餐、Add-on、双账本、Redis Lua 防穿仓</p>
+          </div>
+          <div class="arch-card clickable p-3" data-node="pkg-compliance">
+            <div class="font-mono font-semibold text-[#1F2329]">packages/compliance</div>
+            <p class="text-[#646A73] mt-1">广告法/平台词库 DFA、时段与 AI 标识闸门</p>
+          </div>
+          <div class="arch-card clickable p-3" data-node="pkg-dsh">
+            <div class="font-mono font-semibold text-[#1F2329]">packages/dsh-plugins</div>
+            <p class="text-[#646A73] mt-1">Metering/合规/交接/PG+COS 持久化 Cordis 插件</p>
+          </div>
+          <div class="arch-card clickable p-3" data-node="pkg-ui">
+            <div class="font-mono font-semibold text-[#1F2329]">packages/ui</div>
+            <p class="text-[#646A73] mt-1">飞书极简 Radix/Tailwind 组件、sonner、A2UI 块</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Layer 5: Infrastructure & External Adapters -->
+      <div class="lane p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <span class="w-5 h-5 rounded-md bg-[#646A73] text-white font-mono text-xs font-semibold flex items-center justify-center">5</span>
+            <span class="text-xs font-semibold text-[#1F2329]">基础设施与外部通道层（100% 经 Port / Adapter 接口隔离，随时可替换供应商）</span>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
+          <div class="arch-card clickable p-3.5" data-node="infra-pg">
+            <div class="font-semibold text-[#1F2329]">PostgreSQL 16 + pgvector</div>
+            <p class="text-[#646A73] mt-1">RLS 租户隔离、复式双账本、知识库向量检索、无物理外键 DDL</p>
+          </div>
+          <div class="arch-card clickable p-3.5" data-node="infra-redis">
+            <div class="font-semibold text-[#1F2329]">Redis 7</div>
+            <p class="text-[#646A73] mt-1">Lua 原子 Hold、BullMQ、SSE Stream、WSS 路由、Session 与限流</p>
+          </div>
+          <div class="arch-card clickable p-3.5" data-node="infra-cos">
+            <div class="font-semibold text-[#1F2329]">腾讯云 COS</div>
+            <p class="text-[#646A73] mt-1">SessionEvent JSONL.zstd、AIGC 素材直传、180 天 WORM 录音</p>
+          </div>
+          <div class="arch-card clickable p-3.5" data-node="infra-ext">
+            <div class="font-semibold text-[#1F2329]">多模型 LLM & 三方通道</div>
+            <p class="text-[#646A73] mt-1">DeepSeek/豆包/Qwen、阿里四要素、腾讯慧眼、微信支付、企微、B24</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: 9 DDD DOMAINS ==================== -->
+    <section id="tab-domains" class="tab-panel hidden space-y-5">
+      <div class="p-4 rounded-xl bg-[#F5F6F7] flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span class="text-[#1F2329] font-medium">战略 DDD 铁律：跨业务域只能调用公开 Service 或订阅 Redis 领域事件，严禁跨模块直查对方数据库表。</span>
+        <span class="font-mono text-[#3370FF]">Route → Service → Domain(纯函数) + Ports/Adapters</span>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+        <div class="arch-card p-5 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-sm font-semibold">1. Tenant & Auth（租户与鉴权）</span>
+            <span class="px-2 py-0.5 rounded-full bg-[#EBF2FF] text-[#3370FF]">Phase 1</span>
+          </div>
+          <p class="text-[#646A73] leading-relaxed">两级租户、多门店、RBAC 子账号、Cookie + Redis Session、不可变 TenantContext 构造。</p>
+          <div class="pt-2 border-t border-[#EBEDF0] font-mono text-[11px] text-[#8F959E]">Events: tenant/created · store/updated</div>
+        </div>
+        <div class="arch-card p-5 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-sm font-semibold">2. KYB & Onboarding（企业实名）</span>
+            <span class="px-2 py-0.5 rounded-full bg-[#EBF2FF] text-[#3370FF]">Phase 1</span>
+          </div>
+          <p class="text-[#646A73] leading-relaxed">9.9 元企业认证礼包、阿里云四要素 V2、腾讯慧眼核身、2 次免费试错控制。</p>
+          <div class="pt-2 border-t border-[#EBEDF0] font-mono text-[11px] text-[#8F959E]">Events: kyb/approved → 触发立返 5000 点</div>
+        </div>
+        <div class="arch-card p-5 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-sm font-semibold">3. Billing & Metering（订阅双账本）</span>
+            <span class="px-2 py-0.5 rounded-full bg-[#EBF2FF] text-[#3370FF]">Phase 1</span>
+          </div>
+          <p class="text-[#646A73] leading-relaxed">四档套餐、同日对齐 Add-on、算力/通讯物理双账本、Redis Lua 防穿仓、毛利监控。</p>
+          <div class="pt-2 border-t border-[#EBEDF0] font-mono text-[11px] text-[#8F959E]">Events: subscription/changed · entitlements/updated</div>
+        </div>
+        <div class="arch-card p-5 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-sm font-semibold">4. Agent Runtime & Handoff</span>
+            <span class="px-2 py-0.5 rounded-full bg-[#EBF2FF] text-[#3370FF]">Phase 1</span>
+          </div>
+          <p class="text-[#646A73] leading-relaxed">总管家编排、数字员工 Preset、PG+COS SessionEvent 归档与回放、跨 Agent 线索交接。</p>
+          <div class="pt-2 border-t border-[#EBEDF0] font-mono text-[11px] text-[#8F959E]">Events: lead/captured · hitl/requested · skill/proposed</div>
+        </div>
+        <div class="arch-card p-5 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-sm font-semibold">5. Compliance Guard（合规闸门）</span>
+            <span class="px-2 py-0.5 rounded-full bg-[#E8FFEA] text-[#00B42A]">全局必经</span>
+          </div>
+          <p class="text-[#646A73] leading-relaxed">广告法极限词与平台违禁词 DFA + 语义复核、合规时段校验、AI 标识、一键合规改写。</p>
+          <div class="pt-2 border-t border-[#EBEDF0] font-mono text-[11px] text-[#8F959E]">Hook: tools/pre-execute · agent/pre-step</div>
+        </div>
+        <div class="arch-card p-5 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-sm font-semibold">6. Growth & GEO（增长与信源）</span>
+            <span class="px-2 py-0.5 rounded-full bg-[#EBF2FF] text-[#3370FF]">Phase 1</span>
+          </div>
+          <p class="text-[#646A73] leading-relaxed">全网追爆拆解、AIGC 素材工厂、无官网 GEO 三明治探针与托管结构化品牌名片页。</p>
+          <div class="pt-2 border-t border-[#EBEDF0] font-mono text-[11px] text-[#8F959E]">Events: content/ready · geo/probe-completed</div>
+        </div>
+        <div class="arch-card p-5 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-sm font-semibold">7. Desktop & Social RPA</span>
+            <span class="px-2 py-0.5 rounded-full bg-[#EBF2FF] text-[#3370FF]">Phase 1</span>
+          </div>
+          <p class="text-[#646A73] leading-relaxed">桌面端设备心跳、指纹浏览器账号槽位隔离、多平台拟人去重发布与截图回传。</p>
+          <div class="pt-2 border-t border-[#EBEDF0] font-mono text-[11px] text-[#8F959E]">Events: desktop/task-dispatched · publish/completed</div>
+        </div>
+        <div class="arch-card p-5 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-sm font-semibold">8. CRM / CDP & 私域法务</span>
+            <span class="px-2 py-0.5 rounded-full bg-[#F5F6F7] text-[#646A73]">Phase 1~2</span>
+          </div>
+          <p class="text-[#646A73] leading-relaxed">活码全链路归因、企微 SCRM 承接、Phase 2 评论区截流、AI 合同审查、外部 MCP 连接器。</p>
+          <div class="pt-2 border-t border-[#EBEDF0] font-mono text-[11px] text-[#8F959E]">Events: lead/qualified · customer/replied</div>
+        </div>
+        <div class="arch-card p-5 space-y-2.5 border-dashed border-[#BBD4FF] bg-[#F7FAFF]/30">
+          <div class="flex items-center justify-between">
+            <span class="text-sm font-semibold">9. 实时语音与直播能力面</span>
+            <span class="px-2 py-0.5 rounded-full bg-[#FFF7E8] text-[#FF8800]">Phase 2~3</span>
+          </div>
+          <p class="text-[#646A73] leading-relaxed">AI 合规外呼（SIP/LiveKit/FunASR/CosyVoice）与 AI 数字人实时弹幕直播，独立进程部署。</p>
+          <div class="pt-2 border-t border-[#EBEDF0] font-mono text-[11px] text-[#8F959E]">Seam: ctx.voiceOutbound · ctx.liveStream</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: 4 CORE PRODUCTION FLOWS ==================== -->
+    <section id="tab-flows" class="tab-panel hidden space-y-5">
+      <div class="flex flex-wrap gap-2 text-xs">
+        <button class="flow-pill active px-3.5 py-2 rounded-lg border border-[#DEE0E3] bg-white" data-flow="sse">1. 流式 A2UI 对话与断线续流</button>
+        <button class="flow-pill px-3.5 py-2 rounded-lg border border-[#DEE0E3] bg-white" data-flow="billing">2. Redis Lua 双账本并发防穿仓</button>
+        <button class="flow-pill px-3.5 py-2 rounded-lg border border-[#DEE0E3] bg-white" data-flow="handoff">3. 跨 Agent 线索无缝交接（Handoff）</button>
+        <button class="flow-pill px-3.5 py-2 rounded-lg border border-[#DEE0E3] bg-white" data-flow="wss">4. 云端派发桌面端 RPA 执行</button>
+      </div>
+
+      <div id="flow-container" class="max-w-[820px] arch-card p-6 space-y-5"></div>
+    </section>
+
+    <!-- ==================== TAB 4: FOUNDATION PROTOCOLS & EXCEPTION ==================== -->
+    <section id="tab-foundation" class="tab-panel hidden space-y-5">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <!-- Left: 8 Foundation Protocols -->
+        <div class="lg:col-span-6 space-y-3">
+          <h3 class="text-sm font-semibold text-[#1F2329]">8 大基础工程协议（SSOT：packages/shared）</h3>
+          <div class="arch-card p-4 space-y-3 text-xs divide-y divide-[#EBEDF0]">
+            <div class="pt-0">
+              <div class="font-semibold text-[#1F2329]">1. 统一响应协议 <code class="font-mono text-[#3370FF]">ApiResult&lt;T&gt;</code></div>
+              <p class="text-[#646A73] mt-1">成功 <code class="font-mono">{ ok: true, data, traceId, serverTime }</code>；失败 <code class="font-mono">{ ok: false, error: { code, message, retryable, action?, fieldErrors? }, traceId }</code>。</p>
+            </div>
+            <div class="pt-3">
+              <div class="font-semibold text-[#1F2329]">2. 双模式分页协议 <code class="font-mono text-[#3370FF]">PagedResult&lt;T&gt; / CursorResult&lt;T&gt;</code></div>
+              <p class="text-[#646A73] mt-1">管理端轻表格用 Offset（pageSize ≤ 100）；对话流 / SessionEvent / 线索流用 Cursor 游标防深分页与重复。</p>
+            </div>
+            <div class="pt-3">
+              <div class="font-semibold text-[#1F2329]">3. 跨端 DTO 单一事实来源（Zod）</div>
+              <p class="text-[#646A73] mt-1">REST / SSE / WSS / A2UI / Handoff 统一定义在 <code class="font-mono">packages/shared/contracts</code>，禁止各端手写副本。</p>
+            </div>
+            <div class="pt-3">
+              <div class="font-semibold text-[#1F2329]">4. 标准请求头与幂等控制</div>
+              <p class="text-[#646A73] mt-1"><code class="font-mono">X-Trace-Id</code>、<code class="font-mono">X-Store-Id</code>、<code class="font-mono">Idempotency-Key</code>（写操作防重放）、<code class="font-mono">X-Client-Version</code>。</p>
+            </div>
+            <div class="pt-3">
+              <div class="font-semibold text-[#1F2329]">5. 大文件 COS 直传协议（Presign → Direct Upload → Confirm）</div>
+              <p class="text-[#646A73] mt-1">严禁经 API 内存中转视频/PDF/营业执照，统一先签发租户隔离 COS 临时上传 URL。</p>
+            </div>
+            <div class="pt-3">
+              <div class="font-semibold text-[#1F2329]">6. 实时帧协议 <code class="font-mono text-[#3370FF]">SseEvent / WsMessage&lt;T&gt;</code></div>
+              <p class="text-[#646A73] mt-1">SSE 支持 <code class="font-mono">Last-Event-ID</code> 续流；WSS 统一 <code class="font-mono">{ type, reqId, ts, payload }</code> + 心跳 + ack。</p>
+            </div>
+            <div class="pt-3">
+              <div class="font-semibold text-[#1F2329]">7. 健康探针与启动 Fail-Fast</div>
+              <p class="text-[#646A73] mt-1">全服务暴露 <code class="font-mono">/healthz</code> 与 <code class="font-mono">/readyz</code>；启动时 Zod 强校验全部环境变量。</p>
+            </div>
+            <div class="pt-3">
+              <div class="font-semibold text-[#1F2329]">8. 审计日志与 API 版本号（<code class="font-mono">/api/v1/*</code>）</div>
+              <p class="text-[#646A73] mt-1">KYB、调账、改倍率、解绑、L2 审批统一写 <code class="font-mono">audit_logs</code> 记录完整变更前后快照。</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: 5-Layer Unified Exception & Graceful Shutdown -->
+        <div class="lg:col-span-6 space-y-3">
+          <h3 class="text-sm font-semibold text-[#1F2329]">全局统一异常处理与优雅停机闭环</h3>
+          <div class="arch-card p-5 space-y-4 text-xs">
+            <div class="step-rail">
+              <span class="absolute left-0 top-0.5 w-5 h-5 rounded-full bg-[#EBF2FF] text-[#3370FF] font-mono font-semibold flex items-center justify-center text-[11px]">1</span>
+              <div class="font-semibold text-[#1F2329]">SSOT 错误类（AppError）与分域错误码</div>
+              <p class="text-[#646A73] mt-1">按域分段：<code class="font-mono">AUTH_*</code> / <code class="font-mono">KYB_*</code> / <code class="font-mono">BILLING_*</code> / <code class="font-mono">COMPLIANCE_*</code> / <code class="font-mono">AGENT_*</code> / <code class="font-mono">DESKTOP_*</code> / <code class="font-mono">SYS_*</code>，携带 <code class="font-mono">retryable</code> 与前端可执行 <code class="font-mono">action</code>。</p>
+            </div>
+            <div class="step-rail">
+              <span class="absolute left-0 top-0.5 w-5 h-5 rounded-full bg-[#EBF2FF] text-[#3370FF] font-mono font-semibold flex items-center justify-center text-[11px]">2</span>
+              <div class="font-semibold text-[#1F2329]">业务异常 vs 系统异常严格分流（零信息泄露）</div>
+              <p class="text-[#646A73] mt-1">可预期业务异常打 <code class="font-mono">info/warn</code> 并透出友好中文；未预期系统异常打 <code class="font-mono">error</code> 完整堆栈并告警，对外严格脱敏返回 <code class="font-mono">SYS_INTERNAL_ERROR</code>。</p>
+            </div>
+            <div class="step-rail">
+              <span class="absolute left-0 top-0.5 w-5 h-5 rounded-full bg-[#EBF2FF] text-[#3370FF] font-mono font-semibold flex items-center justify-center text-[11px]">3</span>
+              <div class="font-semibold text-[#1F2329]">4 大通道统一出口（REST / SSE / WSS / BullMQ）</div>
+              <p class="text-[#646A73] mt-1">REST 走 Fastify <code class="font-mono">setErrorHandler</code>；SSE 走 <code class="font-mono">event: error</code> 原位渲染 A2UI 引导块；WSS 走 <code class="font-mono">type: error</code> 帧；BullMQ 非重试异常直入 DLQ 并立即释放 Hold。</p>
+            </div>
+            <div class="step-rail">
+              <span class="absolute left-0 top-0.5 w-5 h-5 rounded-full bg-[#EBF2FF] text-[#3370FF] font-mono font-semibold flex items-center justify-center text-[11px]">4</span>
+              <div class="font-semibold text-[#1F2329]">前端 4 级通知体系自动映射</div>
+              <p class="text-[#646A73] mt-1"><code class="font-mono">BILLING_*</code> → 充值卡；<code class="font-mono">COMPLIANCE_*</code> → 行内违禁词高亮+一键改写；<code class="font-mono">DESKTOP_OFFLINE</code> → 顶部暖橙 Banner；普通网络错 → 顶部轻 Toast。</p>
+            </div>
+            <div class="step-rail">
+              <span class="absolute left-0 top-0.5 w-5 h-5 rounded-full bg-[#E8FFEA] text-[#00B42A] font-mono font-semibold flex items-center justify-center text-[11px]">5</span>
+              <div class="font-semibold text-[#1F2329]">进程级优雅停机（Graceful Shutdown）</div>
+              <p class="text-[#646A73] mt-1">捕获 <code class="font-mono">SIGTERM</code> → <code class="font-mono">/readyz</code> 下线 → 等待在途请求与计费 Commit 完成（15s 宽限）→ 刷盘 pino 日志 → 释放 PG/Redis 连接安全退出。</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Right-Side Feishu Detail Drawer (Non-blocking for browsing) -->
+  <aside id="detail-drawer" class="drawer-panel drawer-hidden fixed top-0 right-0 h-full w-full max-w-[440px] bg-white border-l border-[#DEE0E3] shadow-2xl shadow-black/[0.08] z-40 flex flex-col">
+    <div class="px-5 py-4 border-b border-[#EBEDF0] flex items-center justify-between">
+      <div>
+        <span id="drawer-badge" class="text-[11px] px-2 py-0.5 rounded-full bg-[#EBF2FF] text-[#3370FF] font-medium"></span>
+        <h3 id="drawer-title" class="text-base font-semibold text-[#1F2329] mt-1"></h3>
+      </div>
+      <button id="drawer-close" class="w-8 h-8 rounded-lg hover:bg-[#F5F6F7] text-[#646A73] flex items-center justify-center text-sm" title="按 ESC 关闭">✕</button>
+    </div>
+    <div id="drawer-body" class="flex-1 overflow-y-auto p-5 space-y-4 text-xs"></div>
+  </aside>
+
+  <script>
+    // Tab Switching
+    const tabBtns = document.querySelectorAll('.tab-btn');
+    const panels = document.querySelectorAll('.tab-panel');
+    tabBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        tabBtns.forEach(b => b.classList.toggle('active', b === btn));
+        panels.forEach(p => p.classList.toggle('hidden', p.id !== `tab-${btn.dataset.tab}`));
+        closeDrawer();
+      });
+    });
+
+    // Node Details Data
+    const NODE_DETAILS = {
+      'web-merchant': {
+        badge: '客户端 · 商家端',
+        title: 'web-merchant（AI-Native 工作台）',
+        stack: 'React 19 + Vite + Tailwind + TanStack Query + Zustand + packages/ui',
+        scaling: '纯静态产物部署 CDN / 对象存储，无限水平扩展',
+        responsibilities: ['60px 飞书极窄图标轨 + 248px 任务列 + 760px 居中 ChatGPT 式文档流', '消费 Fetch ReadableStream SSE，原生渲染 A2UI 块与竖向步骤轨', '统一拦截 ApiErrorResult 映射 4 级通知反馈（Toast / Notification / Banner / Callout）'],
+        isolation: '仅持有 HttpOnly Session Cookie，不存敏感密钥；所有数据经 /api/v1 BFF 隔离'
+      },
+      'web-admin': {
+        badge: '客户端 · 管理端',
+        title: 'web-admin（Control Plane）',
+        stack: 'React 19 + Vite + Tailwind + packages/ui（飞书多维表轻表格风格）',
+        scaling: '纯静态部署，内网/VPN/MFA 保护',
+        responsibilities: ['租户生命周期与 9.9 元 KYB 人工兜底复核', '热更新 pricing_rate_cards 计价倍率与毛利监控大盘', '跨 Agent SessionEvent 时间轴回放与一键 Fork 沙箱复现'],
+        isolation: '独立平台管理员 RBAC 角色与强审计日志（audit_logs）'
+      },
+      'desktop-agent': {
+        badge: '客户端 · 桌面执行端',
+        title: 'desktop-agent（Electron 轻量托盘）',
+        stack: 'Electron + Playwright / Patchright + 独立指纹浏览器环境',
+        scaling: '运行在商家本地电脑（每店 1~5 台），天然分担云端 RPA 算力与 IP 风控',
+        responsibilities: ['固定 400×580 极简托盘窗，仅管 WSS 状态、账号槽位续登与最近 5 条任务', '通过加密 WSS 接收云端发布指令与 COS 临时签名素材 URL', '执行拟人化发布与视觉定位兜底，完成后回传结果与截图'],
+        isolation: '设备绑定凭证（deviceId + 签名 Token）鉴权，单设备仅能操作授权门店槽位'
+      },
+      'api-rest': {
+        badge: '控制面 · apps/api',
+        title: 'REST BFF & Control Plane（Fastify）',
+        stack: 'Node 24 ESM + Fastify + pino + Zod + packages/shared',
+        scaling: '严格无状态，可按 CPU/QPS 独立水平扩缩容（2 ~ N 副本）',
+        responsibilities: ['全量 /api/v1/* 业务接口，统一输出 ApiResult<T> 与双模式分页', '入口构造不可变 TenantContext，强制执行 Idempotency-Key 幂等校验', 'COS Presign 大文件直传签发、全局 setErrorHandler 脱敏异常出口'],
+        isolation: '进程内零状态；仅处理毫秒级 I/O 请求，不运行长耗时 Agent 或视频渲染'
+      },
+      'api-sse': {
+        badge: '控制面 · apps/api',
+        title: 'SSE 流式转发网关',
+        stack: 'Fastify SSE + 内部 HTTP (LB) + Redis Stream',
+        scaling: '随 apps/api 独立扩缩容，支持断线跨实例无缝续流',
+        responsibilities: ['校验租户订阅状态后，经内网 LB 触发 agent-worker 执行 Turn', '订阅 Redis Stream (ls:{tenantId}:stream:{turnId}) 透传 SseEvent', '支持 Last-Event-ID 断线续流，流内异常走 event: error 下发 A2UI 引导块'],
+        isolation: '即使 agent-worker 正在高负载推理，也不阻塞 API 其他路由'
+      },
+      'api-wss': {
+        badge: '控制面 · apps/api',
+        title: 'WSS 桌面端信令网关',
+        stack: '@fastify/websocket + Redis Pub/Sub 路由表',
+        scaling: '多副本无状态扩展：Redis 记录 deviceId → apiInstanceId',
+        responsibilities: ['处理桌面端设备凭证握手、30s ping/pong 心跳与在线态同步', '接收业务侧任务派发事件，经 Redis Pub/Sub 精准路由到持有连接的实例', '接收桌面端 ack 与截图回传，异常断连自动触发商家端 Top Banner 提醒'],
+        isolation: '连接路由态外置 Redis，单台 API 重启后桌面端指数退避自动重连至健康节点'
+      },
+      'agent-worker': {
+        badge: 'AI 运行时 · 独立进程池',
+        title: 'apps/agent-worker × N（DSH Cordis 宿主）',
+        stack: 'Node 24 + deepseek-harness (dsh --profile lingshu-cloud) + packages/dsh-plugins',
+        scaling: '完全独立于 apps/api 水平扩缩容（按并发 Turn 数自动伸缩）',
+        responsibilities: ['按租户 Entitlements Patch 动态组装总管家与数字员工 Preset', '原生挂载 metering-guard（Lua 防穿仓）与 compliance-guard（合规闸门）', '将流式输出写入 Redis Stream，将 SessionEvent 归档至 PG + 腾讯云 COS'],
+        isolation: '故障域与 API 彻底隔离；单 Turn 强制步数与预算熔断，优雅停机等待计费 Commit'
+      },
+      'job-worker': {
+        badge: '异步批处理 · 独立进程池',
+        title: 'apps/job-worker × N（BullMQ 消费池）',
+        stack: 'Node 24 + BullMQ (Redis) + packages/billing + packages/compliance',
+        scaling: '按队列积压深度独立水平扩缩容',
+        responsibilities: ['GEO 多引擎定时探针、追爆素材异步生产、每日经营简报生成', '15 分钟超时未结算 Hold 自动对账与释放兜底', '定时扫描高转化 SessionEvent 提炼候选 Skill'],
+        isolation: 'retryable 异常指数退避重试，非重试异常直入 DLQ 并立即释放冻结积分'
+      },
+      'phase23-seams': {
+        badge: 'Phase 2/3 可插拔能力面',
+        title: 'voice-gateway & live-worker（Capability Seams）',
+        stack: 'FreeSWITCH / LiveKit / FunASR / CosyVoice · LiveTalking / MuseTalk',
+        scaling: '异构 GPU / 电信 SIP 节点独立集群部署',
+        responsibilities: ['Phase 2：合规 B24 专线 AI 外呼，走独立通讯余额账本，180 天 WORM 录音', 'Phase 3：AI 数字人实时弹幕直播与推流场控', '统一经 metering-guard 计费与 lead/captured 事件回流私域销售 Agent'],
+        isolation: '重媒体与低延迟语音流物理隔离，绝不污染 Phase 1 核心控制面'
+      },
+      'pkg-shared': {
+        badge: '共享领域包 · SSOT',
+        title: 'packages/shared',
+        stack: 'TypeScript + Zod + pino',
+        scaling: 'Monorepo 内部包，全端编译期与运行期共享',
+        responsibilities: ['Branded ID、ApiResult<T>、PagedResult/CursorResult、SseEvent、WsMessage', '分域 AppError 错误类、A2UI Schema、Handoff 协议', '全局脱敏 pino Logger（redact 密钥/手机号/证件/聊天原文）'],
+        isolation: '零业务框架依赖，禁止反向引用任何 apps/*'
+      },
+      'pkg-db': {
+        badge: '共享领域包 · 数据层',
+        title: 'packages/db',
+        stack: 'Drizzle ORM + PostgreSQL 16 + pgvector',
+        scaling: '连接池配置由各进程独立按需初始化',
+        responsibilities: ['全部表 Schema（强制中文 COMMENT + tenant_id + PG RLS）', '严格逻辑外键（严禁 DDL FOREIGN KEY / REFERENCES），逻辑外键列必建索引', 'pgvector 品牌知识库向量切片索引与迁移脚本'],
+        isolation: '底层 RLS 兜底防止任何跨租户查询泄漏'
+      },
+      'pkg-billing': {
+        badge: '共享领域包 · 计费核心',
+        title: 'packages/billing',
+        stack: 'TypeScript 纯函数领域层 + Redis Lua + Drizzle Repo',
+        scaling: '被 api / agent-worker / job-worker 直接复用',
+        responsibilities: ['四档套餐、同日对齐 Add-on、升级补差、降级防套利状态机', '多 Bucket 扣减优先级、算力积分与通讯余额物理双账本', 'Redis Lua 原子 Hold / Commit / Release（带 idempotency_key）'],
+        isolation: 'domain/ 纯函数 0 外部依赖，金额与积分全部 BIGINT 微元/整数'
+      },
+      'pkg-compliance': {
+        badge: '共享领域包 · 合规闸门',
+        title: 'packages/compliance',
+        stack: 'DFA 敏感词引擎 + 轻量语义复核 Port',
+        scaling: '同步嵌入 agent-worker 与 api 发布前校验',
+        responsibilities: ['广告法极限词、行业禁词、平台违禁词毫秒级检测', '返回精确违禁词高亮区间与一键合规改写建议', '外呼时段（8:30–20:00）与 AI 主播标识强制校验'],
+        isolation: '严禁提供绕过合规闸门的后门开关'
+      },
+      'pkg-dsh': {
+        badge: '共享领域包 · DSH 扩展',
+        title: 'packages/dsh-plugins',
+        stack: 'Cordis 插件集（对接 deepseek-harness）',
+        scaling: '由 apps/agent-worker 统一加载',
+        responsibilities: ['tenant-context、metering-guard、compliance-guard', 'session-pg-cos（PG 索引 + COS JSONL.zstd）', 'handoff-bus（lead/captured 唤醒下游数字员工）与 lingshu-presets'],
+        isolation: '通过私有 npm 版本锁定 DSH 底座，无痛跟随上游升级'
+      },
+      'pkg-ui': {
+        badge: '共享领域包 · 设计系统',
+        title: 'packages/ui',
+        stack: 'React 19 + Tailwind + Radix UI 原语 + sonner',
+        scaling: '供 web-merchant / web-admin / desktop-agent 统一复用',
+        responsibilities: ['锁定飞书极简零紫色 Token（4px 网格 / 5 档字阶 / 3 档控件高度）', '4 级通知反馈组件（Toast / Notification / Top Banner / Inline Callout）', 'ChatGPT 风格原生 A2UI 块、竖向步骤轨、HITL 行内改稿与飞书轻表格'],
+        isolation: '遵循 lingshu-ui-ux Skill，禁止页面重复造轮子'
+      },
+      'infra-pg': {
+        badge: '基础设施 · 主数据库',
+        title: 'PostgreSQL 16 + pgvector',
+        stack: 'PG 16 + Row-Level Security + pgvector',
+        scaling: '读写分离 + 连接池（PgBouncer），主库承载强一致账本与业务索引',
+        responsibilities: ['所有业务表强 tenant_id + RLS 租户隔离', '复式双账本与 idempotency_key 唯一索引防重', '品牌知识库向量检索与 Session 元数据索引'],
+        isolation: '物理外键禁用，表与字段强制中文 COMMENT'
+      },
+      'infra-redis': {
+        badge: '基础设施 · 内存总线',
+        title: 'Redis 7',
+        stack: 'Redis 7（Lua / Streams / PubSub / BullMQ）',
+        scaling: '主从高可用 / Cluster 模式',
+        responsibilities: ['Lua 原子积分预冻结 Hold 与限流', 'SSE 流式转发 Stream 与跨 Agent 领域事件总线', 'Web Session 存储与 WSS 桌面节点路由表'],
+        isolation: '所有 Key 强制 ls:{tenantId}:{module}:{key} 命名空间防串数'
+      },
+      'infra-cos': {
+        badge: '基础设施 · 对象存储',
+        title: '腾讯云 COS',
+        stack: '腾讯云 COS + STS 临时签名 + WORM 合规保留',
+        scaling: '托管弹性对象存储 + CDN 加速',
+        responsibilities: ['归档完整 SessionEvent（JSONL.zstd）供管理端回放与 Skill 提炼', '客户端直传营业执照、品牌知识库、AIGC 视频素材与 RPA 截图', '180 天不可变 WORM 合规外呼录音'],
+        isolation: '严格按 tenants/{tenantId}/ 路径隔离，仅签发短时 Presigned URL'
+      },
+      'infra-ext': {
+        badge: '外部通道 · Port/Adapter',
+        title: '多模型 LLM 网关 & 三方服务 Adapters',
+        stack: 'Port 接口抽象 + 独立 Adapter 实现 + 超时/重试/熔断',
+        scaling: '多供应商权重路由与故障自动降级',
+        responsibilities: ['LLM：DeepSeek / 豆包 / Qwen / 视觉模型（Prompt Cache 降本）', '商业化：阿里云四要素 V2、腾讯慧眼、微信支付', '渠道：企微官方接口、B24 合规外呼专线'],
+        isolation: '全量经 Port/Adapter 隔离，严禁业务层直接耦合供应商 SDK'
+      }
+    };
+
+    const drawer = document.getElementById('detail-drawer');
+    const drawerBadge = document.getElementById('drawer-badge');
+    const drawerTitle = document.getElementById('drawer-title');
+    const drawerBody = document.getElementById('drawer-body');
+    let activeCard = null;
+
+    function openDrawer(nodeKey, cardEl) {
+      const info = NODE_DETAILS[nodeKey];
+      if (!info) return;
+      if (activeCard) activeCard.classList.remove('selected');
+      activeCard = cardEl;
+      activeCard.classList.add('selected');
+
+      drawerBadge.textContent = info.badge;
+      drawerTitle.textContent = info.title;
+      drawerBody.innerHTML = `
+        <div class="p-3.5 rounded-xl bg-[#F5F6F7] space-y-1">
+          <div class="text-[11px] text-[#8F959E]">技术栈与实现</div>
+          <div class="font-mono text-[#1F2329] leading-relaxed">${info.stack}</div>
+        </div>
+        <div class="p-3.5 rounded-xl bg-[#EBF2FF]/70 space-y-1">
+          <div class="text-[11px] text-[#3370FF] font-medium">水平扩缩容策略</div>
+          <div class="text-[#1F2329] leading-relaxed">${info.scaling}</div>
+        </div>
+        <div class="space-y-2">
+          <div class="font-semibold text-[#1F2329]">核心职责</div>
+          <ul class="space-y-1.5 text-[#646A73] list-disc pl-4 leading-relaxed">
+            ${info.responsibilities.map(r => `<li>${r}</li>`).join('')}
+          </ul>
+        </div>
+        <div class="p-3.5 rounded-xl border border-[#EBEDF0] space-y-1">
+          <div class="font-semibold text-[#1F2329]">安全与故障隔离边界</div>
+          <div class="text-[#646A73] leading-relaxed">${info.isolation}</div>
+        </div>
+      `;
+      drawer.classList.remove('drawer-hidden');
+    }
+
+    function closeDrawer() {
+      drawer.classList.add('drawer-hidden');
+      if (activeCard) {
+        activeCard.classList.remove('selected');
+        activeCard = null;
+      }
+    }
+
+    document.querySelectorAll('.arch-card.clickable').forEach(card => {
+      card.addEventListener('click', () => openDrawer(card.dataset.node, card));
+    });
+    document.getElementById('drawer-close').addEventListener('click', closeDrawer);
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDrawer(); });
+
+    // 4 Core Production Flows (ChatGPT-style clean vertical stepper rail)
+    const FLOWS = {
+      sse: {
+        title: '链路 1：商家端流式 A2UI 对话与断线跨实例续流',
+        desc: '展示 apps/api 与 apps/agent-worker 如何解耦并支持各自独立水平扩缩容。',
+        steps: [
+          ['web-merchant 发起 Fetch SSE 请求', '携带 HttpOnly Cookie、X-Trace-Id、X-Store-Id（断线重连时自动附带 Last-Event-ID）。'],
+          ['apps/api 鉴权与 TenantContext 注入', '从 Redis 恢复 Session，校验租户订阅状态非 FROZEN_READONLY，经内网 LB 调用任意健康 agent-worker。'],
+          ['apps/agent-worker 装载租户运行时', '按 Entitlements Patch 组装总管家与数字员工，触发 metering-guard 预冻结与 compliance-guard 守护。'],
+          ['实时写入 Redis Stream', 'agent-worker 将 step.update / text.delta / a2ui.block 写入 ls:{tenantId}:stream:{turnId}，同时归档 SessionEvent。'],
+          ['apps/api 订阅 Stream 推流至前端', '哪怕网络抖动重连到另一台 API 实例，仍可凭 Last-Event-ID 无缝续流；流内异常走 event: error 原位渲染 A2UI 引导块。']
+        ]
+      },
+      billing: {
+        title: '链路 2：Redis Lua 并发预冻结（Hold）与双账本精确结算',
+        desc: '防止多数字员工并发执行导致算力积分穿仓，严格隔离算力积分与独立通讯余额。',
+        steps: [
+          ['DSH llm/stream 或 tools/pre-execute 触发拦截', 'metering-guard 估算本次消耗点数，生成唯一 hold_id 作为 idempotency_key。'],
+          ['Redis Lua 原子校验并预冻结（Hold）', '按 Bucket 优先级（临期赠分 → 月赠 → 加油包 → 私域 -50 缓冲）原子扣减可用额度。'],
+          ['余额不足优雅降级转化', '返回 BILLING_INSUFFICIENT_CREDITS，对话流原位注入 A2UI 充值加油包卡片，不硬崩。'],
+          ['执行完成按真实用量精确结算（Commit / Release）', '写入 PostgreSQL 复式账本（记录 cost_cny_micros 与 revenue_cny_micros），Redis 退还多余预冻结额度。'],
+          ['job-worker 15 分钟超时兜底回收', '若 Worker 异常崩溃未触发 Commit，后台对账任务按 SessionEvent 补结算或自动释放僵尸 Hold。']
+        ]
+      },
+      handoff: {
+        title: '链路 3：多 Agent 事件驱动线索无缝交接（Handoff）',
+        desc: '获客官捕获高意向商机后自动封装《线索交接单》，零断层唤醒私域销售跟进。',
+        steps: [
+          ['获客 Agent 识别高意向评论 / 咨询', '在 agent-worker 中调用 emit_lead_handoff 工具并携带幂等键。'],
+          ['持久化线索与跨会话关联索引', '写入 PostgreSQL leads 与 session_handoffs（按 lead_id 串联上下游 Session 供管理端回放）。'],
+          ['Redis 发布 lead/captured 领域事件', '携带客户来源、提问原文摘要、意向等级与承诺福利，严格隔离租户命名空间。'],
+          ['调度器唤醒私域销售 Agent', '在 agent-worker 池中注入《线索交接单》上下文，自动带上下文在企微发券跟进，无需客户重复提问。'],
+          ['商家端实时动态条与通知中心同步', '对话流底部轻胶囊展示交接进展，重要商机同步推送右上角 L2 Notification 浮卡。']
+        ]
+      },
+      wss: {
+        title: '链路 4：HITL 审批通过 → 云端派发桌面端 RPA 发布',
+        desc: '展示无状态 API 集群如何通过 Redis 路由表向指定商家桌面端精准下发加密指令。',
+        steps: [
+          ['合规闸门前置校验 + L2 HITL 确认', '文案与素材过 compliance-guard（违禁词高亮支持一键 AI 改写），老板在 A2UI 块原位点击确认并派发。'],
+          ['查询桌面端路由并签发 COS 临时素材 URL', 'apps/api 查 Redis 路由表定位持有该 deviceId 连接的 API 实例，生成短时 Presigned URL。'],
+          ['经 Redis Pub/Sub 跨实例精准转发 WSS 指令', '目标 API 实例下发 WsMessage（含去重文案、素材 URL、目标指纹浏览器账号槽位与 reqId）。'],
+          ['desktop-agent 本地指纹浏览器拟人执行', 'Playwright/Patchright + 视觉定位兜底完成发布，客户端直传执行截图至腾讯云 COS。'],
+          ['回执归档与状态收敛', '桌面端回传 ack 与结果，A2UI 审批块原位收敛为“✓ 已发布”，同步写入 SessionEvent。']
+        ]
+      }
+    };
+
+    const flowContainer = document.getElementById('flow-container');
+    function renderFlow(key) {
+      const f = FLOWS[key];
+      flowContainer.innerHTML = `
+        <div class="pb-3 border-b border-[#EBEDF0]">
+          <h3 class="text-base font-semibold text-[#1F2329]">${f.title}</h3>
+          <p class="text-xs text-[#646A73] mt-1">${f.desc}</p>
+        </div>
+        <div class="space-y-4 text-xs">
+          ${f.steps.map((s, i) => `
+            <div class="step-rail">
+              <span class="absolute left-0 top-0.5 w-5 h-5 rounded-full bg-[#EBF2FF] text-[#3370FF] font-mono font-semibold flex items-center justify-center text-[11px]">${i + 1}</span>
+              <div class="font-semibold text-[#1F2329] text-[13px]">${s[0]}</div>
+              <p class="text-[#646A73] mt-1 leading-relaxed">${s[1]}</p>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    const flowPills = document.querySelectorAll('.flow-pill');
+    flowPills.forEach(btn => {
+      btn.addEventListener('click', () => {
+        flowPills.forEach(b => b.classList.toggle('active', b === btn));
+        renderFlow(btn.dataset.flow);
+      });
+    });
+    renderFlow('sse');
+  </script>
+</body>
+</html>

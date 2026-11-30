@@ -51,4 +51,5 @@ packages/
 | 代码风格、中文注释、测试与 Review | [`.agents/rules/04-code-style-comments.md`](.agents/rules/04-code-style-comments.md) |
 | 计费、KYB、多租户、LLM 调用、合规 | [`.agents/rules/05-saas-security-billing.md`](.agents/rules/05-saas-security-billing.md) |
 | **PRD 交互原型 / 前端页面 / A2UI 组件** | [`.agents/skills/lingshu-ui-ux/SKILL.md`](.agents/skills/lingshu-ui-ux/SKILL.md) + `web-design-guidelines` |
+| **总技术架构 / 基础协议 / 异常处理** | `docs/system-technical-architecture.md`（可视化图：`docs/system-technical-architecture.html`） |
 | 产品蓝图 / Phase 1 架构 / 计费细则 | `docs/phase1-engineering-architecture.md`、`docs/subscription-billing-design.md` |

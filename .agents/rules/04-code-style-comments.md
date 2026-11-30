@@ -19,6 +19,6 @@
 
 ## 3. 契约、依赖与测试纪律
 
-- **SSOT 契约先行**：所有跨端/跨服务 DTO、A2UI 卡片、WSS 指令、错误码统一维护在 `packages/shared`（Zod），各端直接复用推导类型。
+- **SSOT 契约先行与静态工厂构造**：所有跨端/跨服务 DTO、A2UI 卡片、WSS 指令、错误码统一维护在 `packages/shared`（Zod）；`ApiResult`、`PagedResult`、`CursorResult`、`AppError`、`SseEvent`、`WsMessage` 等基础结构必须提供**同名静态构造方法**（如 `ApiResult.ok()` / `PagedResult.of()`），业务层禁止手写裸对象拼装协议。
 - **克制引入依赖**：新增第三方 npm 包前必须先确认 Monorepo 内无现成替代，并在技术方案中说明理由。
 - **核心逻辑必带测试**：`domain/` 纯函数、计费/状态机/权限/RLS 边界改动必须配套单元测试；禁止为了跑通测试而 mock 掉核心业务不变量。

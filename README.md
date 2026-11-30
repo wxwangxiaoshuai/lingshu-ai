@@ -24,6 +24,8 @@
 
 | 文档 | 内容说明 |
 |---|---|
+| [system-technical-architecture.md](docs/system-technical-architecture.md) | **总技术架构权威基准**（多进程模块化单体、9 大 DDD 域、8 大基础协议 `ApiResult`/双分页、5 层统一异常处理） |
+| [system-technical-architecture.html](docs/system-technical-architecture.html) | **生产级交互式总技术架构图**（飞书极简零紫色，4 大专业视图切换 + 点击节点查看详情抽屉） |
 | [product-architecture-blueprint.md](docs/product-architecture-blueprint.md) | 完整产品功能蓝图、管理端与商家端全量能力矩阵、DSH 底座映射、开源选型与分期路线图 |
 | [saas-architecture-diagram.html](docs/saas-architecture-diagram.html) | 生产级交互式系统架构图（支持分期视图切换、5 条核心生产链路追踪与节点技术详情查看） |
 | [subscription-billing-design.md](docs/subscription-billing-design.md) | 生产级订阅与计费引擎详细设计（四档套餐、Add-on 同日对齐、状态机、并发防穿仓双账本与 DSH 集成） |
