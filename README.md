@@ -30,6 +30,7 @@
 | [saas-architecture-diagram.html](docs/saas-architecture-diagram.html) | 生产级交互式系统架构图（支持分期视图切换、5 条核心生产链路追踪与节点技术详情查看） |
 | [subscription-billing-design.md](docs/subscription-billing-design.md) | 生产级订阅与计费引擎详细设计（四档套餐、Add-on 同日对齐、状态机、并发防穿仓双账本与 DSH 集成） |
 | [phase1-engineering-architecture.md](docs/phase1-engineering-architecture.md) | Phase 1 独立 Monorepo 工程架构（目录规划、独立 `agent-worker` DSH 宿主模式、部署拓扑、核心表规划与开发里程碑） |
+| [phase1-sdd-roadmap.md](docs/phase1-sdd-roadmap.md) | **Phase 1 SDD 执行计划（适配 `my-ai-infra`）**：12 个可独立验收的 Feature（含统一前端 Design Token 工程化底座） |
 | [brand-and-ui.html](docs/brand-and-ui.html) | 飞书极简零紫色品牌规范、色板 Token 与双端高保真交互效果图 |
 
 ---
