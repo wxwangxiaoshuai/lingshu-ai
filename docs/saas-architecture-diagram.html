@@ -1,0 +1,827 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>中小企业 AI-Native 获客与经营 SaaS — 生产级系统架构图</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    .arch-node {
+      transition: transform 0.16s ease, box-shadow 0.16s ease, opacity 0.2s ease, border-color 0.2s ease;
+      cursor: pointer;
+    }
+    .arch-node:hover {
+      transform: translateY(-1px);
+      border-color: var(--primary);
+    }
+    .arch-node.is-selected {
+      outline: 2px solid var(--primary);
+      outline-offset: 1px;
+    }
+    .arch-node.is-dimmed {
+      opacity: 0.26;
+    }
+    .arch-node.is-flow-active {
+      outline: 2px solid var(--warning);
+      outline-offset: 1px;
+      box-shadow: 0 0 0 4px color-mix(in srgb, var(--warning) 18%, transparent);
+    }
+    .layer-tag {
+      writing-mode: vertical-rl;
+      text-orientation: upright;
+      letter-spacing: 0.12em;
+    }
+    .flow-arrow {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
+      color: var(--muted-foreground);
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0">
+  <div class="max-w-[1440px] mx-auto px-5 py-5 space-y-4">
+    <!-- Top Header & Interactive Controls -->
+    <header class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+      <div class="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <div class="flex items-center gap-2.5">
+            <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)]">Production Blueprint</span>
+            <h1 class="text-lg font-bold tracking-tight">中小企业 AI-Native 获客与经营 SaaS 生产级系统架构图</h1>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)] mt-1">
+            基于 <code class="text-[var(--code-foreground)]">deepseek-harness</code>（Cordis 插件化底座）· 两级直营多租户 · 云端大脑 + 桌面执行端混合架构 · 点击任意节点查看技术映射与开源选型
+          </p>
+        </div>
+        <div class="flex items-center gap-2 text-xs">
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--content)]">
+            <span class="w-2 h-2 rounded-full bg-[var(--chart-1)]"></span>Phase 1 (MVP)
+          </span>
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--content)]">
+            <span class="w-2 h-2 rounded-full bg-[var(--chart-2)]"></span>Phase 2 (触达深化)
+          </span>
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--content)]">
+            <span class="w-2 h-2 rounded-full bg-[var(--chart-4)]"></span>Phase 3 (直播/多门店)
+          </span>
+        </div>
+      </div>
+
+      <!-- Filter Bars -->
+      <div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[var(--card-border)] text-xs">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="text-[var(--muted-foreground)] font-medium mr-1">分期视图：</span>
+          <button data-phase="all" class="phase-btn px-2.5 py-1 rounded-md border border-[var(--border)] font-medium bg-[var(--primary)] text-[var(--primary-foreground)]">全量蓝图</button>
+          <button data-phase="1" class="phase-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--content)] hover:border-[var(--primary)]">Phase 1 · MVP 闭环</button>
+          <button data-phase="2" class="phase-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--content)] hover:border-[var(--primary)]">Phase 2 · 强触达与连接器</button>
+          <button data-phase="3" class="phase-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--content)] hover:border-[var(--primary)]">Phase 3 · 直播终端与大脑</button>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="text-[var(--muted-foreground)] font-medium mr-1">生产链路追踪：</span>
+          <button data-flow="none" class="flow-btn px-2.5 py-1 rounded-md border border-[var(--border)] font-medium bg-[var(--primary)] text-[var(--primary-foreground)]">关闭</button>
+          <button data-flow="geo_publish" class="flow-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--content)] hover:border-[var(--warning)]">追爆+GEO+矩阵发布</button>
+          <button data-flow="outbound" class="flow-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--content)] hover:border-[var(--warning)]">AI外呼合规链路</button>
+          <button data-flow="livestream" class="flow-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--content)] hover:border-[var(--warning)]">数字人直播实时互动</button>
+          <button data-flow="private_a2ui" class="flow-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--content)] hover:border-[var(--warning)]">获客→私域交接+A2UI审批</button>
+          <button data-flow="flywheel" class="flow-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--content)] hover:border-[var(--warning)]">数据飞轮→Skill沉淀</button>
+        </div>
+      </div>
+
+      <!-- Active Flow Banner -->
+      <div id="flow-banner" class="hidden rounded-lg border border-[var(--warning)] bg-[var(--content)] px-3 py-2 text-xs flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2">
+          <span class="font-semibold text-[var(--warning)]">链路追踪中：</span>
+          <span id="flow-desc" class="text-[var(--foreground)]"></span>
+        </div>
+        <button id="clear-flow" class="text-[var(--muted-foreground)] hover:text-[var(--foreground)] underline">清除</button>
+      </div>
+    </header>
+
+    <!-- Main Workspace: Architecture Canvas (Left) + Inspector Panel (Right) -->
+    <div class="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+      <!-- Architecture Canvas -->
+      <div class="xl:col-span-9 space-y-3">
+
+        <!-- LAYER 1: 外部生态与触达通道 -->
+        <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 flex gap-3">
+          <div class="w-8 shrink-0 rounded-lg bg-[var(--content)] border border-[var(--card-border)] flex items-center justify-center">
+            <span class="layer-tag text-xs font-bold text-[var(--muted-foreground)]">触达生态</span>
+          </div>
+          <div class="flex-1 grid grid-cols-1 md:grid-cols-4 gap-2.5">
+            <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="ch_social" data-phase="1" data-flows="geo_publish,livestream">
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-xs font-semibold">公域自媒体矩阵</span>
+                <span class="w-2 h-2 rounded-full bg-[var(--chart-1)]"></span>
+              </div>
+              <p class="text-xs text-[var(--muted-foreground)] mt-1">抖音 / 小红书 / 快手 / 视频号 / 公众号 / 知乎 / 百家号</p>
+            </div>
+            <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="ch_geo" data-phase="1" data-flows="geo_publish">
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-xs font-semibold">国内 AI 搜索引擎</span>
+                <span class="w-2 h-2 rounded-full bg-[var(--chart-1)]"></span>
+              </div>
+              <p class="text-xs text-[var(--muted-foreground)] mt-1">豆包 / DeepSeek / 元宝 / Kimi / 文心 / 通义 / 百度AI</p>
+            </div>
+            <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="ch_private" data-phase="1" data-flows="private_a2ui">
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-xs font-semibold">私域与本地生活</span>
+                <span class="w-2 h-2 rounded-full bg-[var(--chart-1)]"></span>
+              </div>
+              <p class="text-xs text-[var(--muted-foreground)] mt-1">企业微信 API / 微信生态 / 美团 / 大众点评 / 抖音团购</p>
+            </div>
+            <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="ch_telecom" data-phase="2" data-flows="outbound">
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-xs font-semibold">运营商合规通讯网</span>
+                <span class="w-2 h-2 rounded-full bg-[var(--chart-2)]"></span>
+              </div>
+              <p class="text-xs text-[var(--muted-foreground)] mt-1">B24 资质直签 SIP 专线 / 挂机短信 / 号码备案溯源</p>
+            </div>
+          </div>
+        </section>
+
+        <div class="flow-arrow text-xs">
+          <span>▲▼ HTTPS / WSS / 官方 API / SIP 中继 / 本地桌面代理执行</span>
+        </div>
+
+        <!-- LAYER 2: 双端交互与总控层 -->
+        <section class="grid grid-cols-1 lg:grid-cols-12 gap-3">
+          <!-- Left: 商家端 AI-Native 工作台 -->
+          <div class="lg:col-span-7 bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 flex gap-3">
+            <div class="w-8 shrink-0 rounded-lg bg-[var(--content)] border border-[var(--card-border)] flex items-center justify-center">
+              <span class="layer-tag text-xs font-bold text-[var(--chart-1)]">商家端</span>
+            </div>
+            <div class="flex-1 space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold">商家端 AI-Native 工作台（Web / Mobile）</span>
+                <span class="text-xs text-[var(--muted-foreground)]">统一总管家 + 数字员工 + A2UI + 分级 HITL</span>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="m_employees" data-phase="1" data-flows="geo_publish,outbound,livestream,private_a2ui,flywheel">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold">AI 经营总管家 & 数字员工</span>
+                    <span class="w-2 h-2 rounded-full bg-[var(--chart-1)]"></span>
+                  </div>
+                  <p class="text-xs text-[var(--muted-foreground)] mt-1">统一入口拆解调度 / 员工视图钻取 / 跨 Agent 无缝交接</p>
+                </div>
+                <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="m_a2ui" data-phase="1" data-flows="geo_publish,private_a2ui,flywheel">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold">A2UI 动态交互流</span>
+                    <span class="w-2 h-2 rounded-full bg-[var(--chart-1)]"></span>
+                  </div>
+                  <p class="text-xs text-[var(--muted-foreground)] mt-1">协同任务卡 / 排期日历 / GEO雷达 / 合同批注 / Skill 上架卡</p>
+                </div>
+                <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="m_hitl" data-phase="1" data-flows="geo_publish,outbound,private_a2ui,flywheel">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold">分级 HITL & 渐进授权</span>
+                    <span class="w-2 h-2 rounded-full bg-[var(--chart-1)]"></span>
+                  </div>
+                  <p class="text-xs text-[var(--muted-foreground)] mt-1">L0自动 / L1延迟可撤 / L2强审批 · 改稿反哺偏好记忆</p>
+                </div>
+                <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="m_cockpit" data-phase="2" data-flows="geo_publish,private_a2ui,flywheel">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold">经营驾驶舱 & ROI 归因</span>
+                    <span class="w-2 h-2 rounded-full bg-[var(--chart-2)]"></span>
+                  </div>
+                  <p class="text-xs text-[var(--muted-foreground)] mt-1">多门店排行 / 线索漏斗 / 活码归因 / AI 周期诊断简报</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: 管理端 Control Plane -->
+          <div class="lg:col-span-5 bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 flex gap-3">
+            <div class="w-8 shrink-0 rounded-lg bg-[var(--content)] border border-[var(--card-border)] flex items-center justify-center">
+              <span class="layer-tag text-xs font-bold text-[var(--chart-3)]">管理端</span>
+            </div>
+            <div class="flex-1 space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold">平台管理端 Control Plane</span>
+                <span class="text-xs text-[var(--muted-foreground)]">两级直营租户</span>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="c_tenant" data-phase="1" data-flows="">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold">租户与门店权限</span>
+                    <span class="w-2 h-2 rounded-full bg-[var(--chart-1)]"></span>
+                  </div>
+                  <p class="text-xs text-[var(--muted-foreground)] mt-1">企业认证 / 门店配额 / 套餐插件下发</p>
+                </div>
+                <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="c_billing" data-phase="1" data-flows="outbound,livestream">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold">计价配置与双账本</span>
+                    <span class="w-2 h-2 rounded-full bg-[var(--chart-1)]"></span>
+                  </div>
+                  <p class="text-xs text-[var(--muted-foreground)] mt-1">订阅套餐 / 算力积分倍率 / 独立通讯余额</p>
+                </div>
+                <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="c_obs" data-phase="1" data-flows="geo_publish,outbound,livestream,private_a2ui,flywheel">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold">观测、回放与 Skill 提炼</span>
+                    <span class="w-2 h-2 rounded-full bg-[var(--chart-1)]"></span>
+                  </div>
+                  <p class="text-xs text-[var(--muted-foreground)] mt-1">Token/毛利大盘 / 跨 Agent 回放 / 飞轮 Skill 沉淀</p>
+                </div>
+                <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="c_comp" data-phase="1" data-flows="geo_publish,outbound,livestream,private_a2ui">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold">平台合规风控库</span>
+                    <span class="w-2 h-2 rounded-full bg-[var(--chart-1)]"></span>
+                  </div>
+                  <p class="text-xs text-[var(--muted-foreground)] mt-1">广告法词库 / AI 标识策略 / 全局 DNC</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- LAYER 3: 业务能力域（前场增长与经营插件包） -->
+        <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 flex gap-3">
+          <div class="w-8 shrink-0 rounded-lg bg-[var(--content)] border border-[var(--card-border)] flex items-center justify-center">
+            <span class="layer-tag text-xs font-bold text-[var(--muted-foreground)]">业务插件域</span>
+          </div>
+          <div class="flex-1 grid grid-cols-1 md:grid-cols-4 gap-2.5">
+            <!-- Domain 1 -->
+            <div class="space-y-2 rounded-lg border border-[var(--card-border)] bg-[var(--background)] p-2.5">
+              <div class="text-xs font-bold text-[var(--chart-1)]">获客与内容增长域</div>
+              <div class="arch-node rounded-md border border-[var(--card-border)] bg-[var(--card)] p-2" data-id="b_viral" data-phase="1" data-flows="geo_publish">
+                <div class="flex items-center justify-between"><span class="text-xs font-semibold">追爆与 AIGC 工厂</span><span class="w-2 h-2 rounded-full bg-[var(--chart-1)]"></span></div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">热点拆解 / 差异化洗稿 / 混剪海报</p>
+              </div>
+              <div class="arch-node rounded-md border border-[var(--card-border)] bg-[var(--card)] p-2" data-id="b_geo" data-phase="1" data-flows="geo_publish">
+                <div class="flex items-center justify-between"><span class="text-xs font-semibold">无官网 GEO 获客系统</span><span class="w-2 h-2 rounded-full bg-[var(--chart-1)]"></span></div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">托管品牌名片 / 寄生高权重信源 / POI</p>
+              </div>
+              <div class="arch-node rounded-md border border-[var(--card-border)] bg-[var(--card)] p-2" data-id="b_radar" data-phase="2" data-flows="private_a2ui,livestream">
+                <div class="flex items-center justify-between"><span class="text-xs font-semibold">全域评论截流 & 团购</span><span class="w-2 h-2 rounded-full bg-[var(--chart-2)]"></span></div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">小红书/抖音评论私信/弹幕/知乎/问大家</p>
+              </div>
+            </div>
+
+            <!-- Domain 2 -->
+            <div class="space-y-2 rounded-lg border border-[var(--card-border)] bg-[var(--background)] p-2.5">
+              <div class="text-xs font-bold text-[var(--chart-2)]">实时触达与转化域</div>
+              <div class="arch-node rounded-md border border-[var(--card-border)] bg-[var(--card)] p-2" data-id="b_scrm" data-phase="1" data-flows="private_a2ui">
+                <div class="flex items-center justify-between"><span class="text-xs font-semibold">企微私域 & AI 客服</span><span class="w-2 h-2 rounded-full bg-[var(--chart-1)]"></span></div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">自动打标 / 朋友圈排期 / 销售 Copilot</p>
+              </div>
+              <div class="arch-node rounded-md border border-[var(--card-border)] bg-[var(--card)] p-2" data-id="b_outbound" data-phase="2" data-flows="outbound">
+                <div class="flex items-center justify-between"><span class="text-xs font-semibold">AI 智能外呼引擎</span><span class="w-2 h-2 rounded-full bg-[var(--chart-2)]"></span></div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">前3秒AI明示 / 多轮打断 / 意向分级</p>
+              </div>
+              <div class="arch-node rounded-md border border-[var(--card-border)] bg-[var(--card)] p-2" data-id="b_live" data-phase="3" data-flows="livestream">
+                <div class="flex items-center justify-between"><span class="text-xs font-semibold">AI 数字人直播大脑</span><span class="w-2 h-2 rounded-full bg-[var(--chart-4)]"></span></div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">毫秒级弹幕响应 / 变量脚本 / 混播场控</p>
+              </div>
+            </div>
+
+            <!-- Domain 3 -->
+            <div class="space-y-2 rounded-lg border border-[var(--card-border)] bg-[var(--background)] p-2.5">
+              <div class="text-xs font-bold text-[var(--chart-3)]">经营、合规与法务域</div>
+              <div class="arch-node rounded-md border border-[var(--card-border)] bg-[var(--card)] p-2" data-id="b_guard" data-phase="1" data-flows="geo_publish,outbound,livestream,private_a2ui">
+                <div class="flex items-center justify-between"><span class="text-xs font-semibold">全域合规前置闸门</span><span class="w-2 h-2 rounded-full bg-[var(--chart-1)]"></span></div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">广告法违禁词 / AI标识强制校验</p>
+              </div>
+              <div class="arch-node rounded-md border border-[var(--card-border)] bg-[var(--card)] p-2" data-id="b_cdp" data-phase="2" data-flows="private_a2ui,outbound">
+                <div class="flex items-center justify-between"><span class="text-xs font-semibold">轻量 CDP 与活码归因</span><span class="w-2 h-2 rounded-full bg-[var(--chart-2)]"></span></div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">全域线索合并 / 渠道活码追踪</p>
+              </div>
+              <div class="arch-node rounded-md border border-[var(--card-border)] bg-[var(--card)] p-2" data-id="b_legal" data-phase="2" data-flows="">
+                <div class="flex items-center justify-between"><span class="text-xs font-semibold">AI 合同生成与审查</span><span class="w-2 h-2 rounded-full bg-[var(--chart-2)]"></span></div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">常用商事合同起草 / 风险条款高亮</p>
+              </div>
+            </div>
+
+            <!-- Domain 4 -->
+            <div class="space-y-2 rounded-lg border border-[var(--card-border)] bg-[var(--background)] p-2.5">
+              <div class="text-xs font-bold text-[var(--chart-5)]">开放外挂连接器域</div>
+              <div class="arch-node rounded-md border border-[var(--card-border)] bg-[var(--card)] p-2" data-id="b_mcp" data-phase="2" data-flows="private_a2ui">
+                <div class="flex items-center justify-between"><span class="text-xs font-semibold">MCP / HTTP-to-MCP</span><span class="w-2 h-2 rounded-full bg-[var(--chart-2)]"></span></div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">零代码外挂：有赞 / 微盟 / 抖音小店 / 美团</p>
+              </div>
+              <div class="arch-node rounded-md border border-[var(--card-border)] bg-[var(--card)] p-2" data-id="b_erp" data-phase="2" data-flows="">
+                <div class="flex items-center justify-between"><span class="text-xs font-semibold">外部 ERP / 财务协同</span><span class="w-2 h-2 rounded-full bg-[var(--chart-2)]"></span></div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">不碰交易收付 · 仅查单/同步/复购唤醒</p>
+              </div>
+              <div class="arch-node rounded-md border border-[var(--card-border)] bg-[var(--card)] p-2" data-id="b_kb" data-phase="1" data-flows="geo_publish,outbound,livestream,private_a2ui,flywheel">
+                <div class="flex items-center justify-between"><span class="text-xs font-semibold">品牌知识库 & Skill 飞轮</span><span class="w-2 h-2 rounded-full bg-[var(--chart-1)]"></span></div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">商品卖点 / 偏好记忆 / 私有&行业 Skill 沉淀</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- LAYER 4: 云端核心运行时底座（DeepSeek Harness） -->
+        <section class="bg-[var(--card)] border-2 border-[var(--primary)] rounded-xl p-3 flex gap-3">
+          <div class="w-8 shrink-0 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] flex items-center justify-center">
+            <span class="layer-tag text-xs font-bold">核心底座</span>
+          </div>
+          <div class="flex-1 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-xs font-bold">云端 AI-Native 运行时底座（基于 <code class="text-[var(--code-foreground)]">deepseek-harness</code> Cordis 多租户扩展）</span>
+              <span class="text-xs text-[var(--muted-foreground)]">共享 Worker 池 · 按 tenantId / storeId 逻辑强隔离</span>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-2.5">
+              <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="rt_llm" data-phase="1" data-flows="geo_publish,outbound,livestream,private_a2ui">
+                <div class="flex items-center justify-between"><span class="text-xs font-semibold">LLM Runtime 网关</span><span class="w-2 h-2 rounded-full bg-[var(--chart-1)]"></span></div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-1">ctx.llm 多模型路由 / 降级熔断 / Cache / 积分预扣</p>
+              </div>
+              <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="rt_agent" data-phase="1" data-flows="geo_publish,outbound,livestream,private_a2ui,flywheel">
+                <div class="flex items-center justify-between"><span class="text-xs font-semibold">共享 Agent Runtime & Handoff</span><span class="w-2 h-2 rounded-full bg-[var(--chart-1)]"></span></div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-1">agent-loop / subagent / team / goal / 跨 Agent 线索交接总线</p>
+              </div>
+              <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="rt_seams" data-phase="2" data-flows="outbound,livestream">
+                <div class="flex items-center justify-between"><span class="text-xs font-semibold">开源能力插件 Seams</span><span class="w-2 h-2 rounded-full bg-[var(--chart-2)]"></span></div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-1">FreeSWITCH+LiveKit+FunASR+CosyVoice / LiveTalking</p>
+              </div>
+              <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="rt_sandbox" data-phase="1" data-flows="geo_publish">
+                <div class="flex items-center justify-between"><span class="text-xs font-semibold">按需云端沙箱 & 任务队列</span><span class="w-2 h-2 rounded-full bg-[var(--chart-1)]"></span></div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-1">ctx.sandbox 隔离执行 / 异步 GEO 探针与素材混剪</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <div class="flow-arrow text-xs">
+          <span>▲▼ 加密 WSS 双向信令网关（任务下发 / 弹幕回传 / 心跳保活 / 远程热更新）</span>
+        </div>
+
+        <!-- LAYER 5: 混合边端 — 商家桌面执行端 -->
+        <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 flex gap-3">
+          <div class="w-8 shrink-0 rounded-lg bg-[var(--content)] border border-[var(--card-border)] flex items-center justify-center">
+            <span class="layer-tag text-xs font-bold text-[var(--chart-4)]">桌面边端</span>
+          </div>
+          <div class="flex-1 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-xs font-bold">商家桌面执行端（复用 <code class="text-[var(--code-foreground)]">DSH Desktop</code> Electron · 可选预装直播硬件盒子）</span>
+              <span class="text-xs text-[var(--muted-foreground)]">本地真实网络环境 · 规避云端异地登录风控</span>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+              <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="ed_rpa" data-phase="1" data-flows="geo_publish">
+                <div class="flex items-center justify-between"><span class="text-xs font-semibold">指纹浏览器 & 视觉 RPA</span><span class="w-2 h-2 rounded-full bg-[var(--chart-1)]"></span></div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-1">browser-use / computer-use：小红书/抖音/视频号本地登录态自动发布与截流</p>
+              </div>
+              <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="ed_live" data-phase="3" data-flows="livestream">
+                <div class="flex items-center justify-between"><span class="text-xs font-semibold">本地数字人推流与弹幕采集</span><span class="w-2 h-2 rounded-full bg-[var(--chart-4)]"></span></div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-1">开源数字人渲染 + OBS/FFmpeg 推流 + 强制 AI 标识叠加 + 弹幕上报</p>
+              </div>
+              <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="ed_wechat" data-phase="2" data-flows="private_a2ui">
+                <div class="flex items-center justify-between"><span class="text-xs font-semibold">本地私域辅助执行器</span><span class="w-2 h-2 rounded-full bg-[var(--chart-2)]"></span></div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-1">可选企微/个微桌面端辅助执行，配合人工接管</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- LAYER 6: 数据与基础设施层 -->
+        <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 flex gap-3">
+          <div class="w-8 shrink-0 rounded-lg bg-[var(--content)] border border-[var(--card-border)] flex items-center justify-center">
+            <span class="layer-tag text-xs font-bold text-[var(--muted-foreground)]">数据底座</span>
+          </div>
+          <div class="flex-1 grid grid-cols-1 md:grid-cols-4 gap-2.5">
+            <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="db_pg" data-phase="1" data-flows="geo_publish,private_a2ui">
+              <div class="text-xs font-semibold">PostgreSQL + pgvector</div>
+              <p class="text-xs text-[var(--muted-foreground)] mt-1">多租户业务库 / 积分账本 / CDP / 品牌向量知识库</p>
+            </div>
+            <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="db_s3" data-phase="1" data-flows="outbound,livestream,flywheel">
+              <div class="text-xs font-semibold">腾讯云 COS 对象存储</div>
+              <p class="text-xs text-[var(--muted-foreground)] mt-1">SessionEvent 归档 / 素材库 / 外呼 180 天 WORM 录音</p>
+            </div>
+            <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="db_redis" data-phase="1" data-flows="outbound,livestream,private_a2ui">
+              <div class="text-xs font-semibold">Redis / 消息队列 MQ</div>
+              <p class="text-xs text-[var(--muted-foreground)] mt-1">租户限流 / 异步任务调度 / 实时弹幕与信令缓冲</p>
+            </div>
+            <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="db_gpu" data-phase="2" data-flows="outbound,livestream">
+              <div class="text-xs font-semibold">弹性 GPU 推理与渲染池</div>
+              <p class="text-xs text-[var(--muted-foreground)] mt-1">自建 FunASR / CosyVoice / 数字人 / 视频混剪</p>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Right Side Inspector Panel -->
+      <aside class="xl:col-span-3 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3 xl:sticky xl:top-4">
+        <div class="flex items-center justify-between border-b border-[var(--card-border)] pb-2.5">
+          <h2 class="text-sm font-bold">节点技术规格详情</h2>
+          <span id="insp-phase" class="px-2 py-0.5 rounded text-xs font-medium bg-[var(--content)] border border-[var(--border)]">Phase 1</span>
+        </div>
+
+        <div>
+          <h3 id="insp-title" class="text-base font-bold text-[var(--primary)]">共享 Agent Runtime 池</h3>
+          <p id="insp-summary" class="text-xs text-[var(--muted-foreground)] mt-1 leading-relaxed"></p>
+        </div>
+
+        <div class="space-y-2.5 pt-1 text-xs">
+          <div class="rounded-lg bg-[var(--content)] border border-[var(--card-border)] p-2.5">
+            <div class="font-semibold text-[var(--foreground)] mb-1">DSH 底座映射 / 插件机制</div>
+            <div id="insp-dsh" class="text-[var(--muted-foreground)] leading-relaxed"></div>
+          </div>
+
+          <div class="rounded-lg bg-[var(--content)] border border-[var(--card-border)] p-2.5">
+            <div class="font-semibold text-[var(--foreground)] mb-1">自研与开源选型</div>
+            <div id="insp-oss" class="text-[var(--muted-foreground)] leading-relaxed"></div>
+          </div>
+
+          <div class="rounded-lg bg-[var(--content)] border border-[var(--card-border)] p-2.5">
+            <div class="font-semibold text-[var(--foreground)] mb-1">合规 / 风控 / 计费要点</div>
+            <div id="insp-comp" class="text-[var(--muted-foreground)] leading-relaxed"></div>
+          </div>
+        </div>
+
+        <div class="pt-2 border-t border-[var(--card-border)] text-xs text-[var(--muted-foreground)]">
+          提示：点击左侧任意架构模块可切换详情；使用顶部按钮可按分期阶段或业务链路高亮查看。
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    const DETAILS = {
+      ch_social: {
+        title: "公域自媒体矩阵",
+        phase: "Phase 1",
+        summary: "覆盖抖音、小红书、快手、视频号、公众号、知乎、百家号等国内核心公域流量入口。",
+        dsh: "通过 ctx.socialPublish Capability Seam 统一抽象发布、评论抓取与数据回传接口。",
+        oss: "有官方接口的走 ISV API；无发布 API 的小红书/视频号由桌面端 Playwright/视觉 RPA 承接。",
+        comp: "严禁多平台原样搬运，发布前自动做文案微调与轻量视频去重（抽帧/MD5），避免矩阵连坐限流。"
+      },
+      ch_geo: {
+        title: "国内 AI 搜索引擎",
+        phase: "Phase 1",
+        summary: "豆包、DeepSeek、腾讯元宝、Kimi、文心一言、通义千问、百度 AI 搜索等生成式流量新入口。",
+        dsh: "通过 schedule 定时任务 + 异步 worker 发起多维度消费提问探针。",
+        oss: "自研多引擎探针抓取器 + 结构化引用源分析引擎（解析回答中的品牌位次、情感倾向与参考链接）。",
+        comp: "按“每次探测任务”折算算力积分计费；严禁伪造医疗/资质类虚假事实，防止合规风险。"
+      },
+      ch_private: {
+        title: "私域与本地生活",
+        phase: "Phase 1",
+        summary: "企业微信 SCRM 作为私域主阵地，辅以美团、大众点评、抖音团购等本地生活门店评价与核销触达。",
+        dsh: "企微官方 Webhook 接入 ctx.webhookRuntime，自动唤醒对应租户的私域销售 Agent。",
+        oss: "自研轻量企微 SCRM 插件（基于企微官方自建/代开发接口），不买第三方重型 SCRM。",
+        comp: "严格遵守企微群发频次与客户同意规则；差评回复默认进入 HITL 审批流。"
+      },
+      ch_telecom: {
+        title: "运营商合规通讯网",
+        phase: "Phase 2",
+        summary: "AI 外呼唯一需要外部采购的硬资源：持 B24 呼叫中心资质的运营商直签 SIP 专线与挂机短信网关。",
+        dsh: "作为 ctx.voiceOutbound 的底层 SIP Trunk Provider 挂载，支持多专线商故障自动切换。",
+        oss: "底座使用开源 FreeSWITCH / Asterisk 软交换对接运营商 SIP 中继，不买成品 AI 外呼 SaaS。",
+        comp: "硬性合规：一企一档号码备案、独立通讯余额按分钟预存扣费、强制 180 天录音留存。"
+      },
+      m_employees: {
+        title: "AI 经营总管家 & 数字员工团队",
+        phase: "Phase 1",
+        summary: "一个统一的「AI 经营总管家（Orchestrator）」作为老板主入口，负责拆解目标并调度获客官/GEO专员/私域销售/外呼专员/直播场控/AI法务；支持从协同任务卡一键钻取各员工明细，以及跨 Agent 无缝交接。",
+        dsh: "基于 DSH 的 preset + subagent + team（共享任务板）+ 业务事件交接总线（lead/captured 携带标准化《线索交接单》自动唤醒私域 Agent）。",
+        oss: "自研总管家路由与交接协议（Handoff Payload），通过共享 leadId 串联多员工 Session。",
+        comp: "按订阅套餐限制可同时雇佣的 AI 员工数量，是核心商业化分层锚点。"
+      },
+      m_a2ui: {
+        title: "A2UI 动态交互流",
+        phase: "Phase 1",
+        summary: "在对话流中直接渲染结构化交互卡片（协同任务进度卡、排期日历、爆款对比、GEO 雷达图、数字人预览、合同风险批注、候选 Skill 上架卡），告别传统表单跳来跳去。",
+        dsh: "基于 DSH Client 的 ConversationNodeDefinition + keyed renderer 扩展标准业务 A2UI 卡片协议。",
+        oss: "自研轻量 JSON Schema 驱动的 A2UI 组件库，支持 Web 与移动端自适应。",
+        comp: "所有 A2UI 卡片状态变更均记录为 durable SessionEvent，确保可回放、可审计。"
+      },
+      m_hitl: {
+        title: "分级 HITL 审批与渐进式信任",
+        phase: "Phase 1",
+        summary: "三级分级避免审批疲劳：L0 低风险/内部动作全自动；L1 单点对外给短撤销窗口或日报汇总；L2 批量群发/外呼/差评/价格/合同强制 HITL。新员工新手期走审批，连续 N 次过审后主动提议升级为自动执行。",
+        dsh: "复用 DSH 的 interaction（human interaction）与 agent/pre-step 风险评级拦截机制。",
+        oss: "自研分级策略引擎 + 改稿 diff 提取器（自动沉淀为该商家的偏好记忆）。",
+        comp: "兼顾老板安全感与低打扰体验，是商家留存的关键机制。"
+      },
+      m_cockpit: {
+        title: "经营驾驶舱 & ROI 归因",
+        phase: "Phase 2",
+        summary: "面向老板与多门店店长的经营中枢，量化“内容/GEO/直播/外呼 → 活码进私域 → 意向转化”的全链路 ROI。",
+        dsh: "通过 dsh-session-projection 聚合业务事件流 + 定时生成《经营诊断简报》。",
+        oss: "自研多门店看板与一键行动下发（在简报中直接点“派给获客官执行”）。",
+        comp: "支持多门店数据隔离（店长仅看本店，总部看全品牌汇总）。"
+      },
+      c_tenant: {
+        title: "两级租户、企业实名认证（KYB）与权限",
+        phase: "Phase 1",
+        summary: "直营 SaaS 两级组织模型（平台总控 → 商家租户 → 多门店/子账号）。企业实名采用“支付 9.9 元完成企业认证，立返价值 50 元算力积分”策略，兼顾低门槛转化、成本转移与防黑产刷接口。",
+        dsh: "为每次 Agent 请求注入强类型的 TenantContext（tenantId, storeId, role, entitlements）。",
+        oss: "营业执照 OCR + 阿里云企业四要素核验 V2（0.5元）+ 腾讯云慧眼人脸核身（1.0~1.2元），单家硬成本仅约 1.5~1.8 元；对公打款作免费兜底。",
+        comp: "每账号默认 2 次免费核验试错上限，超次扣积分；企业实名作为开通外呼、直播等高敏能力的前置门槛。"
+      },
+      c_billing: {
+        title: "计价配置与双账本",
+        phase: "Phase 1",
+        summary: "分层订阅套餐 + 统一『算力积分（能量点）』消耗池 + 独立通讯余额账本，彻底屏蔽底层 Token 复杂度。",
+        dsh: "监听 llm/stream 与 tools/post-execute 事件，实时完成积分预扣、结算与超额熔断。",
+        oss: "自研动态倍率配置引擎（后台随时调整各模型/视频/GEO 的积分折算系数与加价率）。",
+        comp: "内置单租户成本毛利看板与异常高频消耗自动限流，杜绝 Agent 死循环亏穿毛利。"
+      },
+      c_obs: {
+        title: "全链路观测与 Session 回放",
+        phase: "Phase 1",
+        summary: "管理端核心护城河：实时观测多租户 Token/耗时/成功率，并支持任意会话的精确时间轴回放与 Fork 复现。",
+        dsh: "原生基于 DSH 的 append-only SessionEvent 日志与 Fork 机制（ctx.agents.create + inheritedEventCount）。",
+        oss: "PostgreSQL 索引 + S3 归档，结合 OpenTelemetry 导出指标大盘。",
+        comp: "回放界面自动脱敏客户手机号与隐私凭证，满足数据安全审计要求。"
+      },
+      c_comp: {
+        title: "平台级合规风控库",
+        phase: "Phase 1",
+        summary: "由平台统一维护并热更新的中国市场合规规则底座：广告法极限词、行业违禁词、AI 标识策略与全局 DNC 拒呼名单。",
+        dsh: "挂载为最高优先级的 tools/pre-execute 拦截插件，租户无法绕过。",
+        oss: "规则引擎（DFA 敏感词树）+ 小模型语义复核双层架构。",
+        comp: "降低商家因 AI 幻觉导致的虚假宣传、封号和 12321 投诉风险，保护平台主体安全。"
+      },
+      b_viral: {
+        title: "追爆引擎与 AIGC 素材工厂",
+        phase: "Phase 1",
+        summary: "自动监测行业爆款笔记/短视频，拆解钩子结构与评论痛点，结合商家知识库批量重构图文、脚本与混剪视频。",
+        dsh: "编排为标准 workflow + schedule，生成结果以 A2UI 预览卡推送给商家确认。",
+        oss: "开源 FFmpeg 智能混剪管线 + 多模态生图/生视频模型路由。",
+        comp: "输出前自动过合规闸门；按生成条数/视频时长扣减算力积分。"
+      },
+      b_geo: {
+        title: "无官网 GEO 获客系统（三明治信源打法）",
+        phase: "Phase 1",
+        summary: "专治中国中小企业无官网痛点：① 平台免费托管带 Schema/JSON-LD 的结构化品牌名片页；② 寄生高权重权威信源（公众号→元宝/微信搜索，头条/抖音→豆包，知乎/小红书/百家号→DeepSeek/Kimi 交叉印证）；③ 同步完善高德/百度地图/大众点评/抖音本地 POI。",
+        dsh: "由 GEO 专员 Agent 通过 goal 驱动长期闭环（探测 → 诊断失分点 → 生成评测/FAQ → 寄生信源分发 → 复测）。",
+        oss: "自研 GEO 评分引擎 + 平台托管结构化品牌名片生成器。",
+        comp: "强调真实案例与结构化事实，严禁低质垃圾灌水或伪造资质。"
+      },
+      b_radar: {
+        title: "全域评论截流 & 本地生活团购",
+        phase: "Phase 2",
+        summary: "覆盖小红书评论私信、抖音/快手/视频号短视频评论、企业号私信自动发留资卡、自家直播弹幕实时承接+行业直播痛点洞察；并扩展至知乎/贴吧“求推荐”贴、美团/点评“问大家”与 1688 询盘评论。",
+        dsh: "桌面端 RPA + 平台 API 采集意向流 → 云端意图分类 → 生成《线索交接单》自动移交私域销售 Agent。",
+        oss: "轻量语义意图分类模型 + 桌面端拟人化低频触达策略。",
+        comp: "严格控制私信与评论频次阈值，严禁恶意骚扰挖人，防止触发平台营销号风控。"
+      },
+      b_scrm: {
+        title: "企微私域 & AI 智能客服",
+        phase: "Phase 1",
+        summary: "7×24 自动问答、商品推荐、智能打标、意向分级、沉默唤醒、朋友圈排期发布与人工销售实时话术 Copilot。",
+        dsh: "企微消息事件驱动独立 Session，自动挂载商家品牌知识库与客户画像 Context。",
+        oss: "自研轻量企微 SCRM 底座，天然 AI-Native，无历史包袱。",
+        comp: "高敏议价/售后纠纷自动转人工坐席接管，保障成交体验。"
+      },
+      b_outbound: {
+        title: "AI 智能外呼引擎",
+        phase: "Phase 2",
+        summary: "低延迟拟人化语音外呼，支持自然打断、多轮筛选意向（A/B/C/D 级），高意向自动发挂机短信并推送企微活码。",
+        dsh: "通过 ctx.voiceOutbound 插件接入 Agent Loop，通话摘要与意向自动写入 CDP。",
+        oss: "FreeSWITCH（SIP）+ LiveKit / Pipecat（全双工实时管线）+ FunASR + CosyVoice。",
+        comp: "强合规前置：任务提交前强制校验前 3 秒 AI 身份播报、8:30–20:00 时段、DNC 过滤与 180 天录音留存。"
+      },
+      b_live: {
+        title: "AI 数字人直播大脑",
+        phase: "Phase 3",
+        summary: "云端实时弹幕理解与动态话术生成大脑，协同桌面端/盒子完成非黄金时段合规无人播或真人+AI 混播。",
+        dsh: "低延迟流式 llm/stream 通道，优先路由高速模型确保弹幕回复 < 3 秒。",
+        oss: "动态变量脚本引擎 + 弹幕意图过滤 + 场控自动复盘分析。",
+        comp: "严守平台红线：强制真实弹幕互动（防判纯录播）、画面显式 AI 主播标识、规避视频号严打区。"
+      },
+      b_guard: {
+        title: "全域合规前置闸门",
+        phase: "Phase 1",
+        summary: "横跨内容发布、GEO、外呼、直播、私域的统一安全审核中间件，不通过则自动给出合规改写建议。",
+        dsh: "作为 DSH 全局 tools/pre-execute 与 agent/pre-step 拦截层实现。",
+        oss: "自研行业合规知识图谱 + 实时敏感词引擎。",
+        comp: "拦截记录进入管理端审计大盘，作为企业合规留痕证据。"
+      },
+      b_cdp: {
+        title: "轻量 CDP 与活码归因",
+        phase: "Phase 2",
+        summary: "按手机号/企微 UnionID/渠道活码打通公域触达与私域承接，构建统一客户生命周期档案。",
+        dsh: "以结构化业务表 + Session 关联键实现，随时注入私域/外呼 Agent 的上下文。",
+        oss: "PostgreSQL 关系模型 + 渠道活码归因引擎。",
+        comp: "严格按 tenantId 隔离数据，遵循《个人信息保护法》最小必要与退订删除原则。"
+      },
+      b_legal: {
+        title: "AI 合同生成与审查",
+        phase: "Phase 2",
+        summary: "面向中小企业的轻量 AI 法务：采购、经销、服务、租赁、劳动等常用合同智能起草与风险条款逐条审查。",
+        dsh: "作为独立 AI 法务数字员工（Skill + 合同模板库 + A2UI 逐条批注卡片）交付。",
+        oss: "自研中文商事合同审查 Prompt/Skill 体系 + DOCX/PDF 解析与批注导出。",
+        comp: "明确标注“AI 辅助审查建议，重大交易请咨询执业律师”免责提示。"
+      },
+      b_mcp: {
+        title: "MCP / HTTP-to-MCP 连接器",
+        phase: "Phase 2",
+        summary: "不碰交易和代收付，通过标准化连接器把外部电商平台、收银与业务系统安全接入 Agent 工具箱。",
+        dsh: "直接复用 DSH 原生 mcp 与 skill 生态，扩展租户级 OAuth/API Key 凭证加密托管。",
+        oss: "自研零代码 HTTP-to-MCP 转换网关，把任意 REST API 快速封装为 Agent Tool。",
+        comp: "默认只授予只读权限（查单/查库存），写操作强制走 HITL 审批。"
+      },
+      b_erp: {
+        title: "外部 ERP / 财务协同",
+        phase: "Phase 2",
+        summary: "对接金蝶、用友、有赞、微盟、抖音小店、美团等现有系统，服务于客服查单、核销后复购唤醒与经营看板汇总。",
+        dsh: "通过连接器域以标准 Tool/Webhook 方式挂载，保持核心系统轻量化。",
+        oss: "社区与官方共建标准连接器模板库。",
+        comp: "不留存支付密码与敏感资金凭证，彻底规避支付清算牌照问题。"
+      },
+      b_kb: {
+        title: "品牌知识库 & 三层数据飞轮（Skill 沉淀）",
+        phase: "Phase 1",
+        summary: "不仅是静态商品卖点库，更是 AI 员工自进化中枢：① 租户内（HITL 改稿 diff + 真实转化结果 A/B 归因）；② 跨租户脱敏提炼行业方法论；③ 定期从高转化 Good Case 与高频纠偏 Bad Case 提炼可复用 Skill（SKILL.md），经 A2UI 一键上架。",
+        dsh: "结合 DSH 的 context / skill 热加载机制与 SessionEvent 回放分析引擎。",
+        oss: "pgvector 混合检索 + 自动化 Skill 提炼工作流。",
+        comp: "严格按租户隔离原始业务数据，平台级飞轮仅抽取脱敏后的结构化策略模式。"
+      },
+      rt_llm: {
+        title: "LLM Runtime 网关",
+        phase: "Phase 1",
+        summary: "统一代理所有文本、视觉、生图、语音模型调用，负责多模型路由、熔断降级、缓存与精准 Token 计量。",
+        dsh: "实现为多租户 ctx.llm 适配器，无缝接入 DeepSeek、Qwen、豆包、Kimi 等模型。",
+        oss: "自研轻量网关（或基于开源 LiteLLM / One-API 思路深度定制并与积分账本直连）。",
+        comp: "支持按场景指定国产合规备案大模型，实时回传真实成本供管理端核算毛利。"
+      },
+      rt_agent: {
+        title: "共享 Agent Runtime 池",
+        phase: "Phase 1",
+        summary: "无状态云端 Worker 集群，基于 deepseek-harness 运行成百上千租户的数字员工任务，高并发低成本。",
+        dsh: "复用 core/agent-loop、preset、subagent、team、goal、schedule、workflow，改造上下文为 tenantId/storeId 强隔离。",
+        oss: "全栈 TypeScript/ESM（与 DSH 一致），容器化水平扩缩容。",
+        comp: "内置单 Turn 最大步数与超时保护，防止异常任务无限循环消耗算力。"
+      },
+      rt_seams: {
+        title: "开源能力插件 Seams",
+        phase: "Phase 2",
+        summary: "遵循 DSH Capability Seam 规范，把重型语音/视频/外呼能力抽象为可插拔 Provider，优先开源自建，商业 API 作兜底。",
+        dsh: "定义 ctx.voiceOutbound、ctx.liveStream、ctx.socialPublish 三大核心业务 Seam。",
+        oss: "外呼：FreeSWITCH + LiveKit/Pipecat + FunASR + CosyVoice；直播：LiveTalking / MuseTalk。",
+        comp: "插件化设计保证了当某个开源方案或底层通道出现合规/性能瓶颈时，可零业务改动热切换。"
+      },
+      rt_sandbox: {
+        title: "按需云端沙箱 & 任务队列",
+        phase: "Phase 1",
+        summary: "承接需要隔离执行的脚本任务、批量 GEO 探针、异步视频混剪与定时内容生产。",
+        dsh: "复用 DSH 的 ctx.sandbox 与 ctx.jobs，按需拉起容器并在任务结束后销毁。",
+        oss: "容器沙箱 + Redis/BullMQ 异步任务调度集群。",
+        comp: "网络出站白名单与 CPU/内存硬限制，杜绝租户间逃逸风险。"
+      },
+      ed_rpa: {
+        title: "桌面端指纹浏览器 & 视觉 RPA",
+        phase: "Phase 1",
+        summary: "运行在商家本地电脑/盒子上，利用真实网络与独立浏览器指纹承载小红书、抖音、视频号登录态，完成一键多平台发布与评论截流。",
+        dsh: "直接复用 DSH Desktop（Electron）+ browser-use + computer-use 视觉定位兜底 DOM 变动。",
+        oss: "Playwright / Patchright + 借鉴 social-auto-upload 平台适配方案 + 持久化 Cookie 隔离。",
+        comp: "本地登录态不出商家设备，大幅降低异地登录风控与封号概率。"
+      },
+      ed_live: {
+        title: "本地数字人推流与弹幕采集",
+        phase: "Phase 3",
+        summary: "商家桌面端或预装硬件盒子直接完成开源数字人实时口型渲染、OBS/FFmpeg 本地推流与直播间弹幕实时采集上报。",
+        dsh: "通过加密 WSS 与云端直播大脑双向低延迟通信，接收流式回复音频/文本并驱动口型。",
+        oss: "LiveTalking / MuseTalk + OBS WebSocket / FFmpeg 推流。",
+        comp: "推流画面硬编码强制叠加“AI 主播/虚拟演练”显式合规标识，支持真人随时一键切麦接管。"
+      },
+      ed_wechat: {
+        title: "本地私域辅助执行器",
+        phase: "Phase 2",
+        summary: "在企微官方 API 之外，为有强个微/本地群运营需求的中小商家提供可选的桌面端辅助执行能力。",
+        dsh: "作为桌面端可选插件按需启用，默认关闭以保证极致合规。",
+        oss: "基于桌面端无障碍/视觉自动化辅助，模拟人工低频操作。",
+        comp: "强提示风险边界，主力私域能力始终引导走合规企业微信通道。"
+      },
+      db_pg: {
+        title: "PostgreSQL + pgvector",
+        phase: "Phase 1",
+        summary: "核心结构化与向量统一存储：租户/门店、积分与通讯账本、轻量 CDP、品牌知识库向量、SessionEvent 元数据索引。",
+        dsh: "实现多租户 SessionPersistence 后端，替代本地文件存储。",
+        oss: "PostgreSQL 16+ + pgvector + RLS（行级安全策略）强化租户隔离。",
+        comp: "全库开启 RLS 与加密存储敏感字段（OAuth Token/手机号）。"
+      },
+      db_s3: {
+        title: "腾讯云 COS 对象存储",
+        phase: "Phase 1",
+        summary: "基于腾讯云 COS 持久化归档完整 SessionEvent JSONL.zstd、AIGC 音视频素材、合同文档以及 AI 外呼 180 天合规录音，配合腾讯云 CDN 加速分发。",
+        dsh: "直接沿用 DSH 的 Session 压缩归档格式，通过 COS SDK 实现极速冷加载回放。",
+        oss: "腾讯云 COS + 合规保留策略（WORM 不可变存储）。",
+        comp: "外呼录音桶开启 WORM 至少 180 天不可删改，满足工信部及 12321 倒查要求。"
+      },
+      db_redis: {
+        title: "Redis / 消息队列 MQ",
+        phase: "Phase 1",
+        summary: "支撑高并发租户限流、积分预扣锁、GEO/发布异步调度队列，以及云端与桌面端的实时弹幕/信令缓冲。",
+        dsh: "作为共享 Agent Runtime 池的跨节点事件总线与桌面端长连接路由表。",
+        oss: "Redis + BullMQ / NATS。",
+        comp: "关键计费与审批消息保证至少一次投递与幂等消费。"
+      },
+      db_gpu: {
+        title: "弹性 GPU 推理与渲染池",
+        phase: "Phase 2",
+        summary: "按需弹性伸缩的自建开源模型推理集群，运行 FunASR、CosyVoice、LiveTalking/MuseTalk 与视频混剪。",
+        dsh: "由管理端 LLM/Media Runtime 统一调度与成本计量。",
+        oss: "vLLM / Triton / K8s GPU 自动缩容，闲时释放算力控成本。",
+        comp: "与算力积分倍率联动，实时监控 GPU 利用率与单分钟渲染成本。"
+      }
+    };
+
+    const FLOWS = {
+      geo_publish: "追爆拆解 & GEO 探针 → 品牌知识库 + 合规闸门 → A2UI 排期预览 & HITL 审批 → 桌面端指纹浏览器 RPA 多平台发布 → 全链路观测回放",
+      outbound: "外呼任务提交 → 合规闸门（前3秒AI明示/时段/DNC）+ 通讯余额校验 → 开源 SIP+LiveKit+FunASR+CosyVoice → 运营商 B24 专线 → 180天录音留存 + 意向写入 CDP",
+      livestream: "桌面端/盒子采集公屏弹幕 → 加密 WSS 上报 → 云端直播大脑 + 品牌知识库 + 合规闸门（<3秒响应）→ 下发流式语音 → 开源数字人渲染 + 强制 AI 标识 + OBS 推流",
+      private_a2ui: "获客 Agent 捕获小红书/抖音高意向 → 写入 CDP 并生成《线索交接单》→ 触发 lead/captured 自动唤醒私域销售 Agent 无缝接话 → 合规闸门 → 分级 HITL/A2UI 审批 → 企微触达与活码归因",
+      flywheel: "全链路结果数据（播放/加微/成单）+ HITL 老板改稿 diff → 腾讯云 COS SessionEvent 归档 → 观测与 Skill 提炼引擎 → 沉淀租户偏好记忆 & 候选 Skill → A2UI 一键上架赋能全体数字员工"
+    };
+
+    let currentPhase = "all";
+    let currentFlow = "none";
+    let selectedId = "rt_agent";
+
+    const nodes = Array.from(document.querySelectorAll(".arch-node"));
+    const phaseBtns = Array.from(document.querySelectorAll(".phase-btn"));
+    const flowBtns = Array.from(document.querySelectorAll(".flow-btn"));
+    const flowBanner = document.getElementById("flow-banner");
+    const flowDesc = document.getElementById("flow-desc");
+
+    function renderInspector(id) {
+      const d = DETAILS[id];
+      if (!d) return;
+      selectedId = id;
+      document.getElementById("insp-title").textContent = d.title;
+      document.getElementById("insp-phase").textContent = d.phase;
+      document.getElementById("insp-summary").textContent = d.summary;
+      document.getElementById("insp-dsh").textContent = d.dsh;
+      document.getElementById("insp-oss").textContent = d.oss;
+      document.getElementById("insp-comp").textContent = d.comp;
+      nodes.forEach(n => n.classList.toggle("is-selected", n.dataset.id === id));
+    }
+
+    function applyFilters() {
+      nodes.forEach(n => {
+        const nodePhase = Number(n.dataset.phase || "1");
+        const flows = (n.dataset.flows || "").split(",").filter(Boolean);
+        let dimmed = false;
+        let flowActive = false;
+
+        if (currentFlow !== "none") {
+          if (flows.includes(currentFlow)) {
+            flowActive = true;
+          } else {
+            dimmed = true;
+          }
+        } else if (currentPhase !== "all") {
+          if (nodePhase > Number(currentPhase)) {
+            dimmed = true;
+          }
+        }
+
+        n.classList.toggle("is-dimmed", dimmed);
+        n.classList.toggle("is-flow-active", flowActive);
+      });
+
+      if (currentFlow !== "none") {
+        flowBanner.classList.remove("hidden");
+        flowDesc.textContent = FLOWS[currentFlow];
+      } else {
+        flowBanner.classList.add("hidden");
+      }
+    }
+
+    function updateButtonStyles(buttons, activeAttr, activeVal, activeBgClass) {
+      buttons.forEach(btn => {
+        const isActive = btn.dataset[activeAttr] === activeVal;
+        btn.classList.toggle("bg-[var(--primary)]", isActive);
+        btn.classList.toggle("text-[var(--primary-foreground)]", isActive);
+        btn.classList.toggle("font-medium", isActive);
+        btn.classList.toggle("bg-[var(--content)]", !isActive);
+      });
+    }
+
+    nodes.forEach(n => {
+      n.addEventListener("click", () => renderInspector(n.dataset.id));
+    });
+
+    phaseBtns.forEach(btn => {
+      btn.addEventListener("click", () => {
+        currentPhase = btn.dataset.phase;
+        currentFlow = "none";
+        updateButtonStyles(phaseBtns, "phase", currentPhase);
+        updateButtonStyles(flowBtns, "flow", "none");
+        applyFilters();
+      });
+    });
+
+    flowBtns.forEach(btn => {
+      btn.addEventListener("click", () => {
+        currentFlow = btn.dataset.flow;
+        if (currentFlow !== "none") {
+          currentPhase = "all";
+          updateButtonStyles(phaseBtns, "phase", "all");
+        }
+        updateButtonStyles(flowBtns, "flow", currentFlow);
+        applyFilters();
+      });
+    });
+
+    document.getElementById("clear-flow").addEventListener("click", () => {
+      currentFlow = "none";
+      updateButtonStyles(flowBtns, "flow", "none");
+      applyFilters();
+    });
+
+    renderInspector(selectedId);
+    applyFilters();
+  </script>
+</body>
+</html>
