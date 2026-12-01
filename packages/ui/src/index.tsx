@@ -2,10 +2,33 @@ import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { Toaster, toast } from 'sonner';
 
 export { toast };
+export { BrandMark, BrandLogo, type BrandMarkProps, type BrandLogoProps } from './brand-logo.js';
 export { Modal, Drawer } from './dialog.js';
 export { Notification } from './notification.js';
 export { FormField, TextInput, PasswordInput } from './form-field.js';
 export { LightTable, InlineCallout, A2UISurface, StepRail, type StepRailItem } from './surfaces.js';
+export { TooltipProvider, Tooltip, Popover } from './overlays.js';
+export {
+  AppShell,
+  PageContainer,
+  type AppShellNavGroup,
+  type AppShellNavItem,
+  type AppShellProps,
+  type PageContainerProps,
+} from './app-shell.js';
+export { AuthLayout, type AuthLayoutProps } from './auth-layout.js';
+export {
+  PageSkeleton,
+  EmptyState,
+  ComingSoonState,
+  type PageSkeletonVariant,
+} from './state-views.js';
+export {
+  ErrorPage,
+  type ErrorPageProps,
+  type ErrorPageVariant,
+} from './error-page.js';
+export { AppErrorBoundary, type AppErrorBoundaryProps } from './error-boundary.js';
 
 /** 飞书极简零紫色按钮：单视觉区块内最多 1 个 primary 按钮 */
 export function FeishuButton(

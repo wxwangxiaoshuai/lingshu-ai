@@ -7,21 +7,26 @@
     "dev": "vite --port 5174",
     "build": "tsc -p tsconfig.json --noEmit && vite build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run --passWithNoTests",
+    "test": "vitest run",
     "build:ui-preview": "tsc -p ui-preview/tsconfig.json --noEmit && vite build --config ui-preview/vite.config.ts"
   },
   "dependencies": {
     "@lingshu/shared": "workspace:*",
     "@lingshu/ui": "workspace:*",
     "@tanstack/react-query": "^5.74.4",
+    "lucide-react": "^0.511.0",
     "react": "^19.1.0",
-    "react-dom": "^19.1.0"
+    "react-dom": "^19.1.0",
+    "react-router": "^7.6.1"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.4",
+    "@testing-library/jest-dom": "^6.6.3",
+    "@testing-library/react": "^16.3.0",
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",
     "@vitejs/plugin-react": "^4.4.1",
+    "jsdom": "^26.1.0",
     "tailwindcss": "^4.1.4",
     "vite": "^6.3.2"
   }

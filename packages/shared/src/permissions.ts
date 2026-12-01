@@ -101,6 +101,15 @@ export function hasPermission(role: UserRole, permission: PermissionCode): boole
   return ROLE_PERMISSION_SETS[role].has(permission);
 }
 
+/** 判断角色是否拥有给定权限列表中的任一权限（空列表或未传表示不限权限） */
+export function hasAnyPermission(
+  role: UserRole,
+  permissions?: readonly PermissionCode[],
+): boolean {
+  if (!permissions || permissions.length === 0) return true;
+  return permissions.some((permission) => hasPermission(role, permission));
+}
+
 /** 校验当前执行上下文是否具备指定权限，缺失时抛出标准 403 AppError */
 export function assertPermission(
   ctx: Pick<TenantContext, 'role'>,

@@ -1,0 +1,638 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <title>管理端与商家端页面框架 — 技术方案审阅</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined&amp;icon_names=account_tree,code,folder,layers,route,verified&amp;display=block">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/styles/github.min.css" media="(prefers-color-scheme: light)">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/styles/github-dark.min.css" media="(prefers-color-scheme: dark)">
+  <script defer src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/highlight.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/languages/typescript.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/languages/diff.min.js"></script>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --project-accent: #3370ff;
+      --system-accent: #1456f0;
+      --accent: var(--project-accent, var(--system-accent));
+      --accent-soft: #ebf2ff;
+      --cyan: #00c4cc;
+      --page: #f5f6f7;
+      --panel: #ffffff;
+      --soft: #eff0f1;
+      --ink: #1f2329;
+      --muted: #646a73;
+      --line: #dee0e3;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      background: var(--page);
+      color: var(--ink);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --accent-soft: #1b2842;
+        --page: #12161e;
+        --panel: #1a202b;
+        --soft: #222a38;
+        --ink: #edf0f5;
+        --muted: #b1bdd0;
+        --line: #384353;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      max-width: 76rem;
+      margin: 0 auto;
+      padding: 0 clamp(1rem, 4vw, 3.5rem);
+      line-height: 1.7;
+      accent-color: var(--accent);
+    }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    a { color: inherit; text-decoration-color: var(--accent); text-underline-offset: .25em; }
+    p, ul { margin: .6rem 0 0; }
+    h1, h2, h3 { margin: 0; line-height: 1.25; }
+    h1 { font-size: clamp(2.15rem, 4vw, 3.35rem); letter-spacing: -.035em; text-wrap: balance; }
+    h2 { font-size: clamp(1.35rem, 2.8vw, 1.85rem); }
+    h3 { font-size: 1.08rem; }
+    .hero {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+      gap: clamp(1.25rem, 4vw, 3rem);
+      align-items: center;
+      padding-block: clamp(2.25rem, 7vw, 4.75rem) clamp(1.5rem, 4vw, 2.75rem);
+      border-top: 4px solid var(--accent);
+    }
+    .eyebrow { margin: 0 0 .7rem; color: var(--accent); font-size: .85rem; font-weight: 650; }
+    .lead { max-width: 34em; margin-top: .9rem; color: var(--muted); font-size: 1.05rem; }
+    .hero-graphic, .diagram, .table-scroll {
+      min-width: 0;
+      border: 1px solid var(--line);
+      border-radius: 1rem;
+      background: var(--panel);
+    }
+    .hero-graphic { margin: 0; padding: clamp(.65rem, 1.6vw, 1.15rem); }
+    .hero-graphic svg { display: block; width: 100%; height: auto; color: var(--ink); }
+    .hero-graphic .track { fill: none; stroke: var(--line); }
+    .hero-graphic .route { fill: none; stroke: var(--accent); stroke-width: 2.2; }
+    .hero-graphic .arrow { fill: var(--accent); }
+    .hero-graphic .node { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; }
+    .hero-graphic .node-primary { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2; }
+    .hero-graphic .node-kind { fill: var(--muted); font-size: 13px; }
+    .hero-graphic .node-label { fill: currentColor; font-size: 17px; font-weight: 650; }
+    nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: .4rem 1.25rem;
+      padding-block: .8rem;
+      border-block: 1px solid var(--line);
+      font-size: .92rem;
+    }
+    main { padding-bottom: 4rem; }
+    section { padding-block: clamp(1.5rem, 3.8vw, 2.6rem); border-bottom: 1px solid var(--line); }
+    section > p, section > ul { max-width: 60em; }
+    section > h3 { margin-top: 1.4rem; }
+    figure { margin: 1rem 0 0; }
+    .diagram, .table-scroll { padding: clamp(.75rem, 2vw, 1.25rem); }
+    .diagram-output, .table-scroll, pre { overflow-x: auto; }
+    .diagram-output > svg {
+      display: block;
+      width: clamp(calc(var(--diagram-width) * .85), 100%, var(--diagram-width));
+      max-width: none !important;
+      height: auto;
+      margin-inline: auto;
+    }
+    figcaption, summary { color: var(--muted); font-size: .9rem; }
+    .diagram-output:not([hidden]) + figcaption { margin-top: .8rem; }
+    summary { cursor: pointer; margin-top: .45rem; }
+    table { width: 100%; border-collapse: collapse; text-align: left; font-size: .92rem; }
+    th, td { padding: .55rem .75rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+    th { color: var(--muted); font-weight: 600; }
+    pre, code { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; }
+    pre {
+      margin: .7rem 0 0;
+      padding: .9rem 1rem;
+      border: 1px solid var(--line);
+      border-radius: .65rem;
+      background: var(--soft);
+      font-size: .86rem;
+      line-height: 1.6;
+      tab-size: 2;
+    }
+    pre > code.hljs { padding: 0; background: transparent; }
+    :not(pre) > code { overflow-wrap: anywhere; }
+    .badge {
+      display: inline-block;
+      padding: .1rem .5rem;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: .78rem;
+      font-weight: 600;
+      margin-left: .4rem;
+      vertical-align: middle;
+    }
+    .material-symbols-outlined { display: none; }
+    .symbols-ready .material-symbols-outlined {
+      display: inline-block;
+      margin-inline-end: .4rem;
+      vertical-align: -.12em;
+      color: var(--accent);
+      font: normal 1.25rem/1 "Material Symbols Outlined";
+      font-feature-settings: "liga";
+      white-space: nowrap;
+    }
+    @media (max-width: 48rem) {
+      .hero { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div>
+      <p class="eyebrow">灵枢 AI · 技术方案开发者审阅版</p>
+      <h1>管理端与商家端页面框架</h1>
+      <p class="lead">以路由无关的共享壳层与统一状态体系为底座，同时初始化商家端应用并升级管理端至 4 领域分组路由框架，实现权限双校验与既有能力无损迁移。</p>
+    </div>
+    <figure class="hero-graphic">
+      <svg viewBox="0 0 560 250" role="img" aria-labelledby="hero-title hero-desc">
+        <title id="hero-title">双端页面框架分层关系图</title>
+        <desc id="hero-desc">商家端和管理端两个独立应用分别通过各自的路由守卫和会话上下文，复用路由无关的共享 UI 壳层与领域权限真源。</desc>
+        <defs>
+          <marker id="hero-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+            <path class="arrow" d="M0 0 L8 4 L0 8 Z"></path>
+          </marker>
+        </defs>
+        <path class="track" d="M18 125H542" stroke-dasharray="4 5"></path>
+        <!-- Left two apps -->
+        <rect class="node" x="16" y="24" width="154" height="74" rx="10"></rect>
+        <rect class="node" x="16" y="152" width="154" height="74" rx="10"></rect>
+        <!-- Center shared UI shell -->
+        <rect class="node-primary" x="208" y="42" width="166" height="166" rx="12"></rect>
+        <!-- Right shared domain -->
+        <rect class="node" x="412" y="78" width="132" height="94" rx="10"></rect>
+        <!-- Connectors -->
+        <path class="route" d="M170 61 H192 V98 H206" marker-end="url(#hero-arrow)"></path>
+        <path class="route" d="M170 189 H192 V152 H206" marker-end="url(#hero-arrow)"></path>
+        <path class="route" d="M374 125 H410" marker-end="url(#hero-arrow)"></path>
+        <g text-anchor="middle">
+          <text class="node-kind" x="93" y="52">新建商家端 (:5173)</text>
+          <text class="node-label" x="93" y="78">web-merchant</text>
+          <text class="node-kind" x="93" y="180">升级管理端 (:5174)</text>
+          <text class="node-label" x="93" y="206">web-admin</text>
+          <text class="node-kind" x="291" y="82">路由无关共享壳层</text>
+          <text class="node-label" x="291" y="110">@lingshu/ui</text>
+          <text class="node-kind" x="291" y="142">AppShell · AuthLayout</text>
+          <text class="node-kind" x="291" y="166">6 类 ErrorPage · 状态态</text>
+          <text class="node-kind" x="478" y="112">权限与枚举真源</text>
+          <text class="node-label" x="478" y="140">@lingshu/shared</text>
+        </g>
+      </svg>
+      <figcaption>双端严格隔离、零跨端互引，共享路由无关的视觉壳层与统一的权限真源。</figcaption>
+    </figure>
+  </header>
+
+  <nav aria-label="页内目录">
+    <a href="#architecture">设计原则与整体架构</a>
+    <a href="#flow">路由进入与兜底流程</a>
+    <a href="#abstraction">模块抽象与数据结构</a>
+    <a href="#changes">变更文件与核心代码</a>
+    <a href="#summary">方案小结</a>
+  </nav>
+
+  <main>
+    <section id="architecture">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">account_tree</span>设计原则与整体架构</h2>
+      <ul>
+        <li><strong>共享壳层与路由解耦</strong>：<code>AppShell</code>、<code>AuthLayout</code>、<code>ErrorPage</code> 与通用状态组件下沉至 <code>packages/ui</code>，但不引入 <code>react-router</code>，通过 <code>renderNavLink</code> 回调注入链接，保持组件库纯净。</li>
+        <li><strong>浏览器安全子路径隔离</strong>：<code>@lingshu/shared</code> 主入口包含服务端模块（<code>node:crypto</code>、<code>pino</code>），通过新增 <code>@lingshu/shared/permissions</code> 子路径导出供前端安全做 runtime 权限校验。</li>
+        <li><strong>双端严格隔离</strong>：<code>apps/web-merchant</code>（10 个一级入口 + 5 个设置页内子导航）与 <code>apps/web-admin</code>（系统概览 + 4 领域 17 个轻分组入口）各自独立维护路由表、守卫与会话上下文，禁止 <code>apps/*</code> 互引。</li>
+        <li><strong>会话边界解耦</strong>：当前阶段通过可替换的 <code>SessionProvider</code> 提供内存预览态（仅开发环境支持角色与单/多店切换）；真实登录与 Cookie Session 接入时只需替换 Provider 内部实现，壳层零改造。</li>
+        <li><strong>视觉与工程硬约束</strong>：100% 消费 <code>@lingshu/ui/tokens.css</code> 语义 Token，6 张错误页插画全部使用 CSS 语义变量 SVG，零硬编码 Hex、零紫色类、零 <code>window.alert</code>。</li>
+      </ul>
+
+      <figure class="diagram" data-diagram>
+        <div class="diagram-output" tabindex="0" hidden></div>
+        <figcaption>整体模块依赖：双端应用单向依赖 @lingshu/ui 与 @lingshu/shared，各自封装路由守卫、会话上下文与业务页面。</figcaption>
+        <details>
+          <summary>查看图源</summary>
+          <pre data-mermaid>flowchart TB
+    accTitle: 双端页面框架整体架构图
+    subgraph Shared["packages/shared（SSOT 领域真源）"]
+        PERM["ROLE_PERMISSIONS / hasPermission / hasAnyPermission"]
+        ENUMS["USER_ROLES / PLAN_CODES / TENANT_STATUSES"]
+    end
+
+    subgraph UI["packages/ui（路由无关共享壳层与状态库）"]
+        TOKENS["tokens.css（零紫色语义 Token）"]
+        BASE["既有组件：FeishuButton / TopBanner / LightTable / MetricCapsule"]
+        SHELL["新增壳层：AppShell / PageContainer / AuthLayout"]
+        STATES["新增状态：PageSkeleton / EmptyState / ComingSoonState / ErrorPage"]
+    end
+
+    subgraph Merchant["apps/web-merchant（新建 :5173）"]
+        M_SESS["MerchantSessionProvider（支持单/多店切换）"]
+        M_ROUTER["react-router 路由表 + MerchantRouteGuard"]
+        M_LAYOUT["MerchantAppShell（门店切换 + 双账本摘要卡 + 审批角标）"]
+        M_PAGES["WorkbenchPage / SettingsLayout / ComingSoonState"]
+    end
+
+    subgraph Admin["apps/web-admin（升级 :5174）"]
+        A_SESS["AdminSessionProvider"]
+        A_ROUTER["react-router 路由表 + AdminRouteGuard"]
+        A_LAYOUT["AdminAppShell（4 领域轻分组侧边栏）"]
+        A_PAGES["OverviewPage / TenantsPage / BillingPage + ComingSoonState"]
+        A_API["api-client.ts（ApiHttpError 状态码归类）"]
+    end
+
+    M_ROUTER --&gt; M_SESS
+    M_ROUTER --&gt; M_LAYOUT
+    M_LAYOUT --&gt; SHELL
+    M_PAGES --&gt; STATES
+    M_SESS --&gt; PERM
+
+    A_ROUTER --&gt; A_SESS
+    A_ROUTER --&gt; A_LAYOUT
+    A_LAYOUT --&gt; SHELL
+    A_PAGES --&gt; STATES
+    A_PAGES --&gt; BASE
+    A_PAGES --&gt; A_API
+    A_SESS --&gt; PERM
+
+    SHELL --&gt; TOKENS
+    STATES --&gt; TOKENS</pre>
+        </details>
+      </figure>
+    </section>
+
+    <section id="flow">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">route</span>路由进入与兜底流程</h2>
+      <p>所有路径均按「路由类型判定 → 会话状态校验 → 原子权限校验 → 业务渲染与异常捕获」链路处理，导航隐藏与路由守卫双重校验，杜绝越权直达或白屏。</p>
+
+      <figure class="diagram" data-diagram>
+        <div class="diagram-output" tabindex="0" hidden></div>
+        <figcaption>主链路与失败兜底：覆盖认证壳、404、401、403、渲染崩溃 500 及 API 错误（429/5xx/网络异常）的全部恢复分支。</figcaption>
+        <details>
+          <summary>查看图源</summary>
+          <pre data-mermaid>flowchart LR
+    accTitle: 路由进入与六类错误兜底流程图
+    URL["浏览器 URL 变更"] --&gt; MATCH{"匹配路由类型"}
+    MATCH --&gt;|"/login /register"| AUTH["AuthLayout（独立双栏壳）"]
+    MATCH --&gt;|"未匹配路径 *"| E404["AppShell + ErrorPage(404)"]
+    MATCH --&gt;|"已登记业务路由"| SESS{"Session 状态"}
+    SESS --&gt;|"loading"| SKEL["AppShell + PageSkeleton"]
+    SESS --&gt;|"unauthenticated"| E401["ErrorPage(401) -&gt; /login?redirect=..."]
+    SESS --&gt;|"authenticated"| PERM{"hasAnyPermission 校验"}
+    PERM --&gt;|"无权"| E403["AppShell + ErrorPage(403)"]
+    PERM --&gt;|"有权"| PAGE["AppShell + 业务页 / ComingSoonState"]
+    PAGE --&gt;|"渲染崩溃"| E500["ErrorBoundary -&gt; ErrorPage(500)"]
+    PAGE --&gt;|"API 失败"| APIERR{"ApiHttpError 状态码"}
+    APIERR --&gt;|"401/403/429/5xx/network"| ERRVIEW["整页 ErrorPage 或局部 InlineCallout"]</pre>
+        </details>
+      </figure>
+
+      <ul>
+        <li><strong>侧边栏折叠与窄屏抽屉隔离</strong>：桌面折叠态持久化在 <code>localStorage</code>（<code>ls.{merchant|admin}.sidebar.collapsed</code>）；视口 <code>&lt; 1024px</code> 时独立切换为基于 <code>@radix-ui/react-dialog</code> 的左侧抽屉，选后自动关闭且 <code>ESC</code> 返还焦点，不覆盖桌面记忆。</li>
+        <li><strong>门店切换规则</strong>：商家端租户仅 1 家门店且角色无 <code>store.manage</code> 权限时静态展示门店名；多门店或具备建店权时展开 <code>Popover</code> 切换并更新 <code>currentStoreId</code>（持久化至 <code>ls.merchant.currentStoreId</code>）。</li>
+      </ul>
+    </section>
+
+    <section id="abstraction">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">layers</span>模块抽象与数据结构</h2>
+      <p>不涉及数据库变更。类型设计的核心约束是：导航结构仅支持单层扁平分组（无递归 <code>children</code>），从类型层面阻断多层 ERP 树菜单；错误态统一收敛为 6 类标准变体。</p>
+
+      <figure class="diagram" data-diagram>
+        <div class="diagram-output" tabindex="0" hidden></div>
+        <figcaption>核心接口与组件依赖关系：AppShell 仅消费扁平导航数据与链接渲染回调，ErrorPage 与 ApiHttpError 通过六类标准变体衔接。</figcaption>
+        <details>
+          <summary>查看图源</summary>
+          <pre data-mermaid>classDiagram
+    accTitle: 壳层组件与会话状态类型抽象图
+    class AppShellProps {
+      +sidebarVariant: "merchant" | "admin"
+      +storageKey: string
+      +navGroups: AppShellNavGroup[]
+      +activePath: string
+      +renderNavLink(params) ReactNode
+      +sidebarHeader?(ctx) ReactNode
+      +sidebarFooter?(ctx) ReactNode
+      +topBanner?: ReactNode
+      +canvasMode?: "standard" | "immersive"
+    }
+    class AppShellNavGroup {
+      +id: string
+      +title?: string
+      +items: AppShellNavItem[]
+    }
+    class AppShellNavItem {
+      +id: string
+      +label: string
+      +path: string
+      +icon: ReactNode
+      +badge?: number | string
+      +locked?: boolean
+    }
+    class ErrorPageProps {
+      +variant: "401" | "403" | "404" | "429" | "500" | "network"
+      +title?: string
+      +description?: string
+      +detail?: string
+      +retryAfterSeconds?: number
+      +onPrimaryAction?() void
+      +onSecondaryAction?() void
+    }
+    class MerchantSessionValue {
+      +status: "loading" | "authenticated" | "unauthenticated"
+      +user: MerchantUser | null
+      +tenant: TenantSummary | null
+      +stores: StoreSummary[]
+      +currentStoreId: StoreId | null
+      +pendingApprovalCount: number
+      +setCurrentStoreId(id) void
+      +logout() void
+    }
+    class ApiHttpError {
+      +status: number | "network"
+      +code?: string
+      +message: string
+    }
+
+    AppShellProps --&gt; AppShellNavGroup : renders
+    AppShellNavGroup --&gt; AppShellNavItem : flat items
+    ApiHttpError ..&gt; ErrorPageProps : maps to variant</pre>
+        </details>
+      </figure>
+
+      <h3>关键配置与存储约定</h3>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>项</th>
+              <th>归属与用途</th>
+              <th>默认/回退行为</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>apps/web-merchant</code> 端口</td>
+              <td>商家端 Vite 开发服务器监听 <code>5173</code>，代理 <code>/api</code> 至 <code>localhost:3000</code></td>
+              <td>与管理端 <code>5174</code> 并行运行互不冲突</td>
+            </tr>
+            <tr>
+              <td><code>apps/web-admin/vite.config.ts</code></td>
+              <td>仅开发环境代理层为 <code>/api/v1/admin</code> 注入联调身份头（不进入生产包）</td>
+              <td>设 <code>VITE_DISABLE_DEV_ADMIN_HEADERS=true</code> 可关闭以测试 401；真实会话上线后移除</td>
+            </tr>
+            <tr>
+              <td><code>vitest.config.ts</code>（三包）</td>
+              <td>为 <code>packages/ui</code>、<code>web-merchant</code>、<code>web-admin</code> 启用 <code>jsdom</code> 测试环境</td>
+              <td>配合 <code>@testing-library/react</code> 执行真实 DOM/路由用例，移除空跑掩盖</td>
+            </tr>
+            <tr>
+              <td><code>ls.{merchant|admin}.sidebar.collapsed</code></td>
+              <td>持久化桌面端侧边栏折叠布尔态</td>
+              <td>读取失败或首次访问默认展开（<code>false</code>）</td>
+            </tr>
+            <tr>
+              <td><code>ls.merchant.currentStoreId</code></td>
+              <td>记住商家端当前选中门店</td>
+              <td>缺失或不在门店清单内时回退至 <code>stores[0].id</code></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="changes">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">folder</span>变更文件与核心代码</h2>
+      <p>按工作区路径组织的变更清单（<code>+</code> 新增，<code>!</code> 修改，<code>-</code> 删除）：</p>
+      <pre tabindex="0"><code class="language-diff">packages/
+  shared/
+!   package.json                 # 新增 "./permissions" 浏览器安全子路径导出（隔离 node:crypto / pino）
+!   src/permissions.ts           # 新增 hasAnyPermission 权限组合辅助函数
+  ui/
+!   package.json                 # 引入 Radix Tooltip/Popover 与 jsdom/testing-library
++   vitest.config.ts             # 启用 jsdom 组件测试环境
+!   src/index.tsx                # 统一导出壳层、认证壳、通用状态、异常边界与 ErrorPage
++   src/overlays.tsx             # Tooltip / Popover 轻量语义封装
++   src/app-shell.tsx            # AppShell（顶栏 + ⌘K 快捷键防冲突 + 可折叠/抽屉侧边栏）
++   src/auth-layout.tsx          # 双端共享独立认证页双栏壳层
++   src/state-views.tsx          # PageSkeleton / EmptyState / ComingSoonState
++   src/error-illustrations.tsx  # 6 类错误语义 Token SVG 插画（零硬编码 Hex）
++   src/error-page.tsx           # 统一 6 类 ErrorPage 组件（含 429 倒计时与默认次按钮反馈）
++   src/error-boundary.tsx       # 共享 AppErrorBoundary（捕获渲染崩溃展示 500）
+
+apps/
+  web-merchant/                  # 新建商家端工程（:5173）
++   package.json / vite.config.ts / vitest.config.ts / tsconfig.json / index.html
++   src/index.css / src/main.tsx / src/App.tsx
++   src/session/merchant-session.tsx   # MerchantSessionProvider 与单/多店切换逻辑
++   src/router/routes.tsx              # 10 一级入口 + 5 设置子路由 + /login /register + 404
++   src/router/route-guard.tsx         # 权限、未登录与可选套餐权益拦截守卫
++   src/layout/MerchantAppShell.tsx    # 门店切换器 + 审批角标 + 底部双账本摘要卡
++   src/pages/WorkbenchPage.tsx        # immersive 工作台骨架预览
++   src/pages/SettingsLayout.tsx       # 页内二级子导航与首个有权子页自动重定向
++   src/pages/AuthPlaceholderPage.tsx  # AuthLayout 登录/注册占位页
+
+  web-admin/                     # 升级管理端工程（:5174）
+!   package.json                 # 引入 react-router、lucide-react 与测试依赖
+!   vite.config.ts               # 开发代理层注入可开关的本地联调头（不进生产包）
++   vitest.config.ts             # 启用 jsdom 集成测试环境
+!   src/main.tsx / src/App.tsx   # 接入 BrowserRouter + AdminSessionProvider + 4 领域路由
+!   src/api-client.ts            # 增强 ApiHttpError 与 mapErrorToVariant
+-   src/lib/api-client.ts        # 清理历史冗余未引用文件
++   src/session/admin-session.tsx      # AdminSessionProvider
++   src/router/routes.tsx / route-guard.tsx
++   src/layout/AdminAppShell.tsx       # 4 领域轻分组可折叠侧边栏
++   src/pages/OverviewPage.tsx         # 无损迁移既有 4 格指标卡 + 快捷入口
++   src/pages/TenantsPage.tsx          # 无损迁移既有商家租户与双账本轻表格
++   src/pages/BillingPage.tsx          # 无损迁移既有计价倍率表与 +1 点热调
++   src/pages/AdminLoginPage.tsx       # AuthLayout 管理员登录占位（无注册入口）</code></pre>
+
+      <h3><span class="material-symbols-outlined" aria-hidden="true">code</span>核心片段 1：权限守卫与 401/403 拦截（拟议代码）</h3>
+      <p>文件：<code>apps/web-merchant/src/router/route-guard.tsx</code>（管理端同构）。守卫按「加载 → 未登录 401 → 角色无权 403 → 放行」顺序判定。</p>
+      <pre tabindex="0"><code class="language-typescript">export function MerchantRouteGuard(props: {
+  requiredPermissions?: readonly PermissionCode[];
+  children: ReactNode;
+}) {
+  const session = useMerchantSession();
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  if (session.status === 'loading') {
+    return &lt;PageSkeleton variant="detail" /&gt;;
+  }
+
+  // 未登录拦截：携带原路径跳登录，供后续认证模块登录回跳
+  if (session.status === 'unauthenticated' || !session.user) {
+    const redirect = encodeURIComponent(`${location.pathname}${location.search}`);
+    return (
+      &lt;ErrorPage
+        variant="401"
+        fullPage
+        onPrimaryAction={() =&gt; void navigate(`/login?redirect=${redirect}`, { replace: true })}
+        onSecondaryAction={() =&gt; void navigate('/workbench', { replace: true })}
+      /&gt;
+    );
+  }
+
+  // 权限不足：保留侧边栏壳层，在主内容区展示 403 错误页
+  if (!hasAnyPermission(session.user.role, props.requiredPermissions)) {
+    return (
+      &lt;ErrorPage
+        variant="403"
+        detail={`当前角色：${ROLE_LABELS[session.user.role]}`}
+        onPrimaryAction={() =&gt; toast.info('请联系企业主理人或平台管理员开通权限')}
+        onSecondaryAction={() =&gt; void navigate('/workbench')}
+      /&gt;
+    );
+  }
+
+  // 可选套餐权益门禁：未开通时展示升级引导，而非报错页
+  if (
+    props.entitlementKey &amp;&amp;
+    session.tenant &amp;&amp;
+    !session.tenant.entitlementKeys.includes(props.entitlementKey)
+  ) {
+    return (
+      &lt;EmptyState
+        title={`${props.entitlementLabel ?? '该功能'}需升级套餐后开通`}
+        description={`当前套餐（${session.tenant.planName}）暂未包含此能力，升级套餐后即可立即使用。`}
+        actionLabel="查看套餐方案"
+        onAction={() =&gt; void navigate('/settings/billing')}
+      /&gt;
+    );
+  }
+
+  return &lt;&gt;{props.children}&lt;/&gt;;
+}</code></pre>
+
+      <h3><span class="material-symbols-outlined" aria-hidden="true">code</span>核心片段 2：设置入口自动定位首个有权子页（拟议代码）</h3>
+      <p>文件：<code>apps/web-merchant/src/pages/SettingsLayout.tsx</code>。确保不同角色访问 <code>/settings</code> 时都能直达有权子页或获得明确 403 反馈。</p>
+      <pre tabindex="0"><code class="language-typescript">export function SettingsIndexRedirect() {
+  const { user } = useMerchantSession();
+  const navigate = useNavigate();
+  if (!user) return null;
+
+  // 按固定顺序寻找当前角色首个有权访问的设置子页
+  const firstAllowed = SETTINGS_TABS.find((tab) =&gt;
+    hasAnyPermission(user.role, [tab.permission]),
+  );
+
+  if (!firstAllowed) {
+    return (
+      &lt;ErrorPage
+        variant="403"
+        onPrimaryAction={() =&gt; toast.info('请联系企业主理人或平台管理员开通权限')}
+        onSecondaryAction={() =&gt; void navigate('/workbench')}
+      /&gt;
+    );
+  }
+  return &lt;Navigate to={firstAllowed.path} replace /&gt;;
+}</code></pre>
+
+      <h3><span class="material-symbols-outlined" aria-hidden="true">code</span>核心片段 3：管理端 API 结构化错误映射（拟议增强）</h3>
+      <p>文件：<code>apps/web-admin/src/api-client.ts</code>。在 100% 兼容既有接口与 <code>ApiResult&lt;T&gt;</code> 解析的前提下，将网络断连与 HTTP 状态码映射为标准错误页变体。</p>
+      <pre tabindex="0"><code class="language-typescript">export function mapErrorToVariant(error: unknown): ErrorPageVariant {
+  if (error instanceof ApiHttpError) {
+    if (error.status === 'network') return 'network';
+    if (error.status === 401) return '401';
+    if (error.status === 403) return '403';
+    if (error.status === 404) return '404';
+    if (error.status === 429) return '429';
+    return '500';
+  }
+  return '500';
+}
+
+export async function adminFetch&lt;T&gt;(path: string, init?: RequestInit): Promise&lt;T&gt; {
+  const headers = new Headers(init?.headers);
+  if (typeof init?.body === 'string') headers.set('content-type', 'application/json');
+
+  let response: Response;
+  try {
+    response = await fetch(path, { ...init, headers, credentials: 'same-origin' });
+  } catch {
+    // 区分网络层失败与服务端响应错误
+    throw new ApiHttpError('network', '无法连接到服务器，请检查您的网络连接');
+  }
+
+  const payload: unknown = await response.json().catch(() =&gt; undefined);
+  if (typeof payload === 'object' &amp;&amp; payload !== null &amp;&amp; 'ok' in payload) {
+    if (response.ok &amp;&amp; payload.ok === true &amp;&amp; 'data' in payload) {
+      return (payload as Extract&lt;ApiResult&lt;T&gt;, { ok: true }&gt;).data;
+    }
+    if (payload.ok === false &amp;&amp; typeof payload.error?.message === 'string') {
+      throw new ApiHttpError(response.status, payload.error.message);
+    }
+  }
+  throw new ApiHttpError(response.status, response.ok ? '服务器响应格式有误' : `请求失败（${response.status}）`);
+}</code></pre>
+    </section>
+
+    <section id="summary">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">verified</span>方案小结</h2>
+      <p>本次方案通过将路由无关的 <code>AppShell</code>、<code>AuthLayout</code> 与 6 类统一 <code>ErrorPage</code> 下沉至 <code>packages/ui</code>，同时建立独立的 <code>apps/web-merchant</code> 与升级 <code>apps/web-admin</code>，在保持双端严格隔离和零紫色 Token 合规的前提下，一次性打通完整路由落位、角色权限裁剪、门店上下文切换与既有管理端页面的无损迁移。</p>
+      <p>最关键的工程取舍是：选用轻量的 <code>react-router</code>（v7）与按需 Radix 原语控制复杂度，并通过可替换的 <code>SessionProvider</code> 边界将页面框架与后续真实鉴权体系彻底解耦，确保后续业务模块只需挂载路由页面即可零改造接入。</p>
+    </section>
+  </main>
+
+  <script type="module">
+    window.hljs?.highlightAll();
+    document.fonts.load('20px "Material Symbols Outlined"').then(fonts => {
+      if (fonts.length) document.documentElement.classList.add('symbols-ready');
+    }).catch(() => {});
+
+    const diagrams = [...document.querySelectorAll('[data-diagram]')];
+    if (diagrams.length) {
+      try {
+        const { default: mermaid } = await import('https://cdn.jsdelivr.net/npm/mermaid@11.16.0/dist/mermaid.esm.min.mjs');
+        const colorScheme = matchMedia('(prefers-color-scheme: dark)');
+        let pending = Promise.resolve();
+        let renderedTheme;
+
+        async function renderDiagrams() {
+          const theme = colorScheme.matches ? 'dark' : 'neutral';
+          if (theme === renderedTheme) return;
+          mermaid.initialize({
+            startOnLoad: false,
+            securityLevel: 'strict',
+            suppressErrorRendering: true,
+            htmlLabels: false,
+            theme,
+            fontFamily: getComputedStyle(document.body).fontFamily
+          });
+          for (const [index, figure] of diagrams.entries()) {
+            const output = figure.querySelector('.diagram-output');
+            const source = figure.querySelector('[data-mermaid]');
+            try {
+              const { svg } = await mermaid.render(`review-${theme}-${index + 1}`, source.textContent.trim());
+              output.innerHTML = svg;
+              const drawing = output.querySelector('svg');
+              drawing.style.setProperty('--diagram-width', `${drawing.viewBox.baseVal.width}px`);
+              output.hidden = false;
+              source.closest('details').hidden = true;
+            } catch (error) {
+              output.hidden = true;
+              source.closest('details').hidden = false;
+              console.warn('图表未能绘制', error);
+            }
+          }
+          renderedTheme = theme;
+        }
+
+        function scheduleRender() {
+          pending = pending.then(renderDiagrams);
+        }
+
+        colorScheme.addEventListener('change', scheduleRender);
+        scheduleRender();
+      } catch (error) {
+        console.warn('图表组件未能加载', error);
+      }
+    }
+  </script>
+</body>
+</html>

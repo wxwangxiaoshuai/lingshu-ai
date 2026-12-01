@@ -5,6 +5,7 @@ import {
   assertPermission,
   CosPaths,
   CursorResult,
+  hasAnyPermission,
   hasPermission,
   IdFactory,
   PagedResult,
@@ -72,5 +73,22 @@ describe('@lingshu/shared 基础协议与静态工厂', () => {
     expect(hasPermission('store_operator', 'content.generate')).toBe(true);
     expect(hasPermission('store_operator', 'content.publish')).toBe(false);
     expect(() => assertPermission({ role: 'store_operator' }, 'content.publish')).toThrow('当前账号角色无权执行此操作');
+  });
+
+  it('hasAnyPermission 应正确覆盖 4 类角色及空权限列表放行语义', () => {
+    expect(hasAnyPermission('store_operator')).toBe(true);
+    expect(hasAnyPermission('store_operator', [])).toBe(true);
+
+    expect(hasAnyPermission('platform_admin', ['admin.overview.read', 'admin.audit.read'])).toBe(true);
+    expect(hasAnyPermission('platform_admin', ['workspace.chat', 'store.manage'])).toBe(false);
+
+    expect(hasAnyPermission('tenant_owner', ['store.manage', 'team.manage', 'kyb.submit'])).toBe(true);
+    expect(hasAnyPermission('tenant_owner', ['admin.overview.read'])).toBe(false);
+
+    expect(hasAnyPermission('store_manager', ['store.manage', 'billing.view'])).toBe(true);
+    expect(hasAnyPermission('store_manager', ['store.manage', 'team.manage', 'kyb.submit'])).toBe(false);
+
+    expect(hasAnyPermission('store_operator', ['content.publish', 'lead.handoff'])).toBe(false);
+    expect(hasAnyPermission('store_operator', ['content.publish', 'lead.follow'])).toBe(true);
   });
 });
