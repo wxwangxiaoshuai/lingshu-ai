@@ -22,3 +22,8 @@
 - **SSOT 契约先行与静态工厂构造**：所有领域枚举（`PlanCode`、`BillingCycle`、`SubscriptionStatus` 等）、权限包（`ROLE_PERMISSIONS` / `assertPermission`）、Branded ID Schema、跨端 DTO、A2UI 卡片、WSS 指令、错误码统一维护在 `packages/shared`（Zod）；`ApiResult`、`PagedResult`、`CursorResult`、`AppError`、`SseEvent`、`WsMessage` 等基础结构必须提供**同名静态构造方法**（如 `ApiResult.ok()` / `PagedResult.of()`），业务层禁止手写裸对象拼装协议或重复声明枚举。
 - **克制引入依赖**：新增第三方 npm 包前必须先确认 Monorepo 内无现成替代，并在技术方案中说明理由。
 - **核心逻辑必带测试**：`domain/` 纯函数、计费/状态机/权限/RLS 边界改动必须配套单元测试；禁止为了跑通测试而 mock 掉核心业务不变量。
+
+## 4. AI 协作与决策提问规范
+
+- **结构化交互提问**：讨论产品功能、需求边界、架构取舍或需要用户拍板时，优先使用交互式提问工具（如 `ask_question`）分批收敛，避免大段开放式纯文本追问。
+- **提问必须讲清上下文**：每个决策问题都必须先给出必要上下文——包括**当前项目现状/约束、为什么需要做此决策、各选项的业务与技术影响以及推荐项**——确保用户无需翻查代码或文档即可直接决策。
