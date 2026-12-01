@@ -8,7 +8,12 @@ export type ErrorCode =
   | 'AUTH_UNAUTHORIZED'
   | 'AUTH_FORBIDDEN'
   | 'AUTH_SESSION_EXPIRED'
+  | 'AUTH_SMS_RATE_LIMITED'
+  | 'AUTH_SMS_INVALID'
+  | 'AUTH_INVALID_CREDENTIALS'
+  | 'AUTH_ACCOUNT_DISABLED'
   | 'TENANT_NOT_FOUND'
+  | 'TENANT_UNVERIFIED'
   | 'TENANT_FROZEN_READONLY'
   | 'KYB_ALREADY_VERIFIED'
   | 'KYB_ATTEMPTS_EXCEEDED'
@@ -80,6 +85,58 @@ export class AppError extends Error {
       httpStatus: 401,
       message,
       action: 'REAUTH',
+    });
+  }
+
+  static sessionExpired(message = '登录状态已过期，请重新登录'): AppError {
+    return new AppError({
+      code: 'AUTH_SESSION_EXPIRED',
+      httpStatus: 401,
+      message,
+      action: 'REAUTH',
+    });
+  }
+
+  static invalidCredentials(message = '手机号或密码错误，请核对后重试'): AppError {
+    return new AppError({
+      code: 'AUTH_INVALID_CREDENTIALS',
+      httpStatus: 401,
+      message,
+    });
+  }
+
+  static accountDisabled(message = '当前账号已停用，请联系管理员'): AppError {
+    return new AppError({
+      code: 'AUTH_ACCOUNT_DISABLED',
+      httpStatus: 403,
+      message,
+    });
+  }
+
+  static smsRateLimited(message = '获取验证码过于频繁，请稍后重试', retryAfterSeconds?: number): AppError {
+    return new AppError({
+      code: 'AUTH_SMS_RATE_LIMITED',
+      httpStatus: 429,
+      message,
+      retryable: true,
+      detail: retryAfterSeconds !== undefined ? { retryAfterSeconds } : undefined,
+    });
+  }
+
+  static smsInvalid(message = '验证码无效或已过期，请重新获取'): AppError {
+    return new AppError({
+      code: 'AUTH_SMS_INVALID',
+      httpStatus: 422,
+      message,
+    });
+  }
+
+  static tenantUnverified(message = '开通直播与 AI 外呼需完成企业认证'): AppError {
+    return new AppError({
+      code: 'TENANT_UNVERIFIED',
+      httpStatus: 403,
+      message,
+      action: 'COMPLETE_KYB',
     });
   }
 

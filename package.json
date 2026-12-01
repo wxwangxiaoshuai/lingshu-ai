@@ -13,7 +13,8 @@
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "check:constraints": "node scripts/check-constraints.mjs",
-    "db:migrate": "pnpm --filter @lingshu/db migrate"
+    "db:migrate": "pnpm --filter @lingshu/db migrate",
+    "admin:seed": "pnpm --filter @lingshu/api admin:seed"
   },
   "devDependencies": {
     "@types/node": "^22.15.0",

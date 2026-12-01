@@ -1,4 +1,4 @@
-import type { UserRole } from './enums.js';
+import type { SessionScope, SmsScene, UserRole } from './enums.js';
 import type { StoreId, TenantId, TraceId, UserId } from './ids.js';
 
 export type { UserRole };
@@ -26,6 +26,24 @@ export const RedisKeys = {
   },
   session(sessionToken: string): string {
     return `ls:sys:session:${sessionToken}`;
+  },
+  scopedSession(scope: SessionScope, sid: string): string {
+    return `ls:sys:session:${scope}:${sid}`;
+  },
+  userSessions(scope: SessionScope, userId: UserId): string {
+    return `ls:sys:user_sessions:${scope}:${userId}`;
+  },
+  smsCode(scene: SmsScene, mobile: string): string {
+    return `ls:sys:sms:code:${scene}:${mobile}`;
+  },
+  smsCooldown(scene: SmsScene, mobile: string): string {
+    return `ls:sys:sms:cd:${scene}:${mobile}`;
+  },
+  smsDaily(mobile: string, yyyymmdd: string): string {
+    return `ls:sys:sms:day:${mobile}:${yyyymmdd}`;
+  },
+  smsIp(ip: string, yyyymmddhh: string): string {
+    return `ls:sys:sms:ip:${ip}:${yyyymmddhh}`;
   },
   idempotency(tenantId: TenantId, scope: string, key: string): string {
     return `ls:${tenantId}:idem:${scope}:${key}`;

@@ -7,9 +7,9 @@ import { createLogger } from '@lingshu/shared';
 const logger = createLogger('db-migrate');
 
 async function runMigrations(): Promise<void> {
-  const databaseUrl = process.env.DATABASE_URL;
+  const databaseUrl = process.env.DATABASE_MIGRATE_URL || process.env.DATABASE_URL;
   if (!databaseUrl) {
-    throw new Error('缺少环境变量 DATABASE_URL，无法执行数据库迁移');
+    throw new Error('缺少环境变量 DATABASE_MIGRATE_URL 或 DATABASE_URL，无法执行数据库迁移');
   }
 
   const pool = new Pool({ connectionString: databaseUrl });

@@ -1,5 +1,23 @@
-import type { ApiResult } from '@lingshu/shared';
+import type { ApiResult, PermissionCode, TenantId, UserId } from '@lingshu/shared';
 import type { ErrorPageVariant } from '@lingshu/ui';
+
+export interface AdminAuthPayload {
+  readonly user: {
+    readonly id: UserId;
+    readonly mobile: string;
+    readonly displayName: string;
+    readonly role: 'platform_admin';
+  };
+  readonly tenantId: TenantId;
+  readonly permissions: readonly PermissionCode[];
+}
+
+type AdminSessionExpiredListener = () => void;
+let adminSessionExpiredListener: AdminSessionExpiredListener | null = null;
+
+export function registerAdminSessionExpiredHandler(listener: AdminSessionExpiredListener | null): void {
+  adminSessionExpiredListener = listener;
+}
 
 export class ApiHttpError extends Error {
   readonly status: number | 'network';
@@ -32,7 +50,7 @@ export async function adminFetch<T>(path: string, init?: RequestInit): Promise<T
 
   let response: Response;
   try {
-    response = await fetch(path, { ...init, headers, credentials: 'same-origin' });
+    response = await fetch(path, { ...init, headers, credentials: 'include' });
   } catch {
     throw new ApiHttpError('network', '无法连接到服务器，请检查您的网络连接');
   }
@@ -54,6 +72,9 @@ export async function adminFetch<T>(path: string, init?: RequestInit): Promise<T
         'code' in payload.error && typeof payload.error.code === 'string'
           ? payload.error.code
           : undefined;
+      if (response.status === 401 && code === 'AUTH_SESSION_EXPIRED') {
+        adminSessionExpiredListener?.();
+      }
       throw new ApiHttpError(response.status, payload.error.message, code);
     }
   }
@@ -62,3 +83,34 @@ export async function adminFetch<T>(path: string, init?: RequestInit): Promise<T
     response.ok ? '服务器响应格式有误' : `请求失败（${response.status}）`,
   );
 }
+
+export const adminAuthApi = {
+  login(input: { mobile: string; password: string }) {
+    return adminFetch<AdminAuthPayload>('/api/v1/admin/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  getMe() {
+    return adminFetch<AdminAuthPayload>('/api/v1/admin/auth/me', {
+      method: 'GET',
+    });
+  },
+
+  logout() {
+    return adminFetch<{ loggedOut: boolean }>('/api/v1/admin/auth/logout', {
+      method: 'POST',
+    });
+  },
+
+  kickTenant(tenantId: TenantId, reason?: string) {
+    return adminFetch<{ tenantId: TenantId; revokedUsers: number; revokedSessions: number }>(
+      `/api/v1/admin/tenants/${encodeURIComponent(tenantId)}/kick`,
+      {
+        method: 'POST',
+        body: JSON.stringify(reason ? { reason } : {}),
+      },
+    );
+  },
+};

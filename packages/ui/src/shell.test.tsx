@@ -7,9 +7,12 @@ import {
   ComingSoonState,
   EmptyState,
   ErrorPage,
+  FormField,
   PageContainer,
   PageSkeleton,
+  PasswordInput,
   Popover,
+  TextInput,
   TooltipProvider,
   toast,
   type AppShellNavGroup,
@@ -229,5 +232,42 @@ describe('@lingshu/ui 共享壳层与统一状态组件', () => {
     expect(screen.getByRole('heading', { level: 2, name: '经营驾驶舱即将上线' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '返回AI 经营总管家' }));
     expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('AuthLayout 支持商家/管理端变体、权益横条与信任背书，PasswordInput 支持前缀图标与显隐切换', () => {
+    render(
+      <AuthLayout
+        title="欢迎登录灵枢 AI 企业经营平台"
+        variant="merchant"
+        promoBanner={<span>9.9 元企业认证立返 50 元算力积分</span>}
+      >
+        <FormField label="手机号">
+          {(control) => <TextInput {...control} prefixIcon={<span>📱</span>} placeholder="请输入手机号" />}
+        </FormField>
+        <FormField label="登录密码">
+          {(control) => <PasswordInput {...control} prefixIcon={<span>🔒</span>} placeholder="请输入密码" />}
+        </FormField>
+      </AuthLayout>,
+    );
+
+    expect(screen.getByText('9.9 元企业认证立返 50 元算力积分')).toBeTruthy();
+    expect(screen.getByText('数据安全合规')).toBeTruthy();
+    expect(screen.getByText('60秒')).toBeTruthy();
+
+    const pwdInput = screen.getByPlaceholderText('请输入密码') as HTMLInputElement;
+    expect(pwdInput.type).toBe('password');
+    fireEvent.click(screen.getByRole('button', { name: '显示密码' }));
+    expect(pwdInput.type).toBe('text');
+    fireEvent.click(screen.getByRole('button', { name: '隐藏密码' }));
+    expect(pwdInput.type).toBe('password');
+    cleanup();
+
+    render(
+      <AuthLayout title="登录灵枢 AI 管理控制台" variant="admin">
+        <p>管理员表单</p>
+      </AuthLayout>,
+    );
+    expect(screen.getByText('平台治理控制台')).toBeTruthy();
+    expect(screen.getByText('多租户治理')).toBeTruthy();
   });
 });

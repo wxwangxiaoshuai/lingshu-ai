@@ -1,24 +1,23 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
   ApiResult,
   AppError,
-  assertPermission,
   BillingCycleSchema,
   IdFactory,
   PagedResult,
   PageQuerySchema,
   PlanCodeSchema,
-  TenantIdSchema,
-  UserIdSchema,
-  UserRoleSchema,
+  TENANT_INDUSTRY_LABELS,
   type PlanCode,
-  type TenantContext,
   type TenantId,
+  type TenantIndustry,
   type TenantStatus,
 } from '@lingshu/shared';
 import { calculateUpgradeProration, PLAN_CATALOG } from '@lingshu/billing';
 import type { DistributedLockPort } from '@lingshu/redis';
+import type { AuthGuards } from '../../plugins/auth-guard.js';
+import type { AuthDataStorePort } from '../auth/auth.store.js';
 import type { createKybService } from '../kyb/kyb.service.js';
 
 export interface AdminTenantSummary {
@@ -41,28 +40,6 @@ export interface RateCardItem {
   markupBps: number;
 }
 
-/** 从请求头/Cookie 构造当前请求的多租户上下文（M1 开发态 Header 注入，001 切换为 Redis Session） */
-function extractTenantContext(req: FastifyRequest): TenantContext {
-  const rawTenantId = req.headers['x-tenant-id'];
-  const rawUserId = req.headers['x-user-id'];
-  const rawRole = req.headers['x-user-role'] ?? 'tenant_owner';
-
-  const tenantParsed = TenantIdSchema.safeParse(rawTenantId);
-  const userParsed = UserIdSchema.safeParse(rawUserId);
-  const roleParsed = UserRoleSchema.safeParse(typeof rawRole === 'string' ? rawRole.trim() : rawRole);
-
-  if (!tenantParsed.success || !userParsed.success || !roleParsed.success) {
-    throw AppError.unauthorized('缺少或无效的租户会话凭证');
-  }
-
-  return {
-    traceId: req.traceId,
-    tenantId: tenantParsed.data,
-    userId: userParsed.data,
-    role: roleParsed.data,
-  };
-}
-
 const KybSubmitSchema = z.object({
   companyName: z.string().trim().min(2, '请输入完整企业名称'),
   creditCode: z.string().trim().min(8, '请输入有效统一社会信用代码'),
@@ -83,46 +60,31 @@ const UpdateRateCardSchema = z.object({
   markupBps: z.number().int().min(10_000).max(100_000),
 });
 
+function formatIndustryLabel(industry: string): string {
+  return TENANT_INDUSTRY_LABELS[industry as TenantIndustry] ?? industry;
+}
+
 export function registerM1Routes(
   app: FastifyInstance,
-  deps: { kybService: ReturnType<typeof createKybService>; lock: DistributedLockPort },
+  deps: {
+    kybService: ReturnType<typeof createKybService>;
+    lock: DistributedLockPort;
+    guards: AuthGuards;
+    dataStore: AuthDataStorePort;
+  },
 ): void {
-  // 内存种子数据用于 M1 管理端框架联调演示（接入真实 PG 后替换为 Drizzle Repo）
-  const demoTenants: AdminTenantSummary[] = [
-    {
-      id: 'tn_demo_yuexiang' as TenantId,
-      name: '悦享轻食（杭州总店）',
-      industry: '本地餐饮',
-      planCode: 'GROWTH',
-      status: 'ACTIVE',
-      creditBalance: 34_820,
-      telecomBalanceMicros: 328_500_000,
-      createdAt: '2026-11-28T08:00:00.000Z',
-    },
-    {
-      id: 'tn_demo_qingshan' as TenantId,
-      name: '青山生态农庄',
-      industry: '文旅农业',
-      planCode: 'STARTER',
-      status: 'KYB_TRIAL',
-      creditBalance: 4_850,
-      telecomBalanceMicros: 0,
-      createdAt: '2026-11-29T10:30:00.000Z',
-    },
-  ];
-
   const rateCards: RateCardItem[] = [
     { meterKey: 'llm.deepseek-chat', displayName: 'DeepSeek 对话推理', unitName: '1K Tokens', baseCostCnyMicros: 2_000, pointsPerUnit: 1, markupBps: 15_000 },
     { meterKey: 'geo.probe', displayName: 'GEO 全引擎探测', unitName: '次', baseCostCnyMicros: 15_000, pointsPerUnit: 5, markupBps: 18_000 },
     { meterKey: 'llm.vision-rpa', displayName: '视觉 RPA 截图定位', unitName: '次', baseCostCnyMicros: 10_000, pointsPerUnit: 3, markupBps: 16_000 },
   ];
 
-  // 1. 套餐目录查询
+  // 1. 套餐目录查询（公开）
   app.get('/api/v1/billing/plans', async (req) => {
     return ApiResult.ok(Object.values(PLAN_CATALOG), req.traceId);
   });
 
-  // 2. 升级补差预估
+  // 2. 升级补差预估（公开）
   app.post('/api/v1/billing/proration-preview', async (req) => {
     const body = ProrationPreviewSchema.parse(req.body);
     const preview = calculateUpgradeProration({
@@ -135,74 +97,103 @@ export function registerM1Routes(
     return ApiResult.ok(preview, req.traceId);
   });
 
-  // 3. 9.9 元企业 KYB 实名认证提交与查询（同一租户加分布式锁防并发重放刷三方接口）
-  app.post('/api/v1/kyb/submit', async (req) => {
-    const ctx = extractTenantContext(req);
-    assertPermission(ctx, 'kyb.submit', '仅租户主理人可提交企业实名认证');
-    const body = KybSubmitSchema.parse(req.body);
-    const record = await deps.lock.withLock(
-      {
-        target: { scope: 'tenant', tenantId: ctx.tenantId, resource: 'kyb:submit' },
-        ttlMs: 15_000,
-        conflictMessage: '实名认证正在核验中，请勿重复提交',
-        traceId: ctx.traceId,
-      },
-      () => deps.kybService.submitVerification(ctx, body),
-    );
-    return ApiResult.ok(record, req.traceId);
-  });
+  // 3. 9.9 元企业 KYB 实名认证提交与查询（CHG-01：全面切换真实 Cookie Session 鉴权）
+  app.post(
+    '/api/v1/kyb/submit',
+    { preHandler: [deps.guards.requireMerchantAuth({ permission: 'kyb.submit', isWriteAction: true })] },
+    async (req) => {
+      const ctx = req.tenantContext!;
+      const body = KybSubmitSchema.parse(req.body);
+      const record = await deps.lock.withLock(
+        {
+          target: { scope: 'tenant', tenantId: ctx.tenantId, resource: 'kyb:submit' },
+          ttlMs: 15_000,
+          conflictMessage: '实名认证正在核验中，请勿重复提交',
+          traceId: ctx.traceId,
+        },
+        () => deps.kybService.submitVerification(ctx, body),
+      );
+      return ApiResult.ok(record, req.traceId);
+    },
+  );
 
-  app.get('/api/v1/kyb/status', async (req) => {
-    const ctx = extractTenantContext(req);
-    const record = await deps.kybService.getStatus(ctx.tenantId);
-    return ApiResult.ok(record, req.traceId);
-  });
+  app.get(
+    '/api/v1/kyb/status',
+    { preHandler: [deps.guards.requireMerchantAuth()] },
+    async (req) => {
+      const ctx = req.tenantContext!;
+      const record = await deps.kybService.getStatus(ctx.tenantId);
+      return ApiResult.ok(record, req.traceId);
+    },
+  );
 
-  // 4. 管理端 Control Plane：租户分页列表（统一 PagedResult<T>）
-  app.get('/api/v1/admin/tenants', async (req) => {
-    const ctx = extractTenantContext(req);
-    assertPermission(ctx, 'admin.tenants.manage', '仅平台管理员可访问租户列表');
-    const query = PageQuerySchema.parse(req.query);
-    const start = (query.page - 1) * query.pageSize;
-    const slice = demoTenants.slice(start, start + query.pageSize);
-    return ApiResult.ok(PagedResult.of(slice, { page: query.page, pageSize: query.pageSize, total: demoTenants.length }), req.traceId);
-  });
+  // 4. 管理端 Control Plane：租户分页列表（CHG-02：查 PG16 真库）
+  app.get(
+    '/api/v1/admin/tenants',
+    { preHandler: [deps.guards.requireAdminAuth({ permission: 'admin.tenants.manage' })] },
+    async (req) => {
+      const query = PageQuerySchema.parse(req.query);
+      const { items, total } = await deps.dataStore.listTenantsPagedPlatform(query.page, query.pageSize);
+      const summaries: AdminTenantSummary[] = items.map((t) => ({
+        id: t.id,
+        name: t.name,
+        industry: formatIndustryLabel(t.industry),
+        planCode: t.status === 'UNVERIFIED' || t.status === 'KYB_TRIAL' ? 'KYB_TRIAL' : 'GROWTH',
+        status: t.status,
+        creditBalance: 0,
+        telecomBalanceMicros: 0,
+        createdAt: t.createdAt.toISOString(),
+      }));
+      return ApiResult.ok(
+        PagedResult.of(summaries, { page: query.page, pageSize: query.pageSize, total }),
+        req.traceId,
+      );
+    },
+  );
 
   // 5. 管理端 Control Plane：计价倍率查询与热更新
-  app.get('/api/v1/admin/pricing/rate-cards', async (req) => {
-    const ctx = extractTenantContext(req);
-    assertPermission(ctx, 'admin.pricing.manage', '仅平台管理员可访问计价配置');
-    return ApiResult.ok(rateCards, req.traceId);
-  });
+  app.get(
+    '/api/v1/admin/pricing/rate-cards',
+    { preHandler: [deps.guards.requireAdminAuth({ permission: 'admin.pricing.manage' })] },
+    async (req) => {
+      return ApiResult.ok(rateCards, req.traceId);
+    },
+  );
 
-  app.patch('/api/v1/admin/pricing/rate-cards/:meterKey', async (req) => {
-    const ctx = extractTenantContext(req);
-    assertPermission(ctx, 'admin.pricing.manage', '仅平台管理员可修改计价倍率');
-    const { meterKey } = req.params as { meterKey: string };
-    const body = UpdateRateCardSchema.parse(req.body);
-    const card = rateCards.find((c) => c.meterKey === meterKey);
-    if (!card) {
-      throw AppError.notFound(`未找到计费项：${meterKey}`);
-    }
-    card.pointsPerUnit = body.pointsPerUnit;
-    card.markupBps = body.markupBps;
-    req.log.info({ traceId: ctx.traceId, actor: ctx.userId, meterKey, body }, '管理端已热更新计价倍率');
-    return ApiResult.ok(card, req.traceId);
-  });
+  app.patch(
+    '/api/v1/admin/pricing/rate-cards/:meterKey',
+    { preHandler: [deps.guards.requireAdminAuth({ permission: 'admin.pricing.manage' })] },
+    async (req) => {
+      const ctx = req.tenantContext!;
+      const { meterKey } = req.params as { meterKey: string };
+      const body = UpdateRateCardSchema.parse(req.body);
+      const card = rateCards.find((c) => c.meterKey === meterKey);
+      if (!card) {
+        throw AppError.notFound(`未找到计费项：${meterKey}`);
+      }
+      card.pointsPerUnit = body.pointsPerUnit;
+      card.markupBps = body.markupBps;
+      req.log.info({ traceId: ctx.traceId, actor: ctx.userId, meterKey, body }, '管理端已热更新计价倍率');
+      return ApiResult.ok(card, req.traceId);
+    },
+  );
 
-  // 6. 管理端总览指标（供 web-admin 首屏使用）
-  app.get('/api/v1/admin/overview', async (req) => {
-    const ctx = extractTenantContext(req);
-    assertPermission(ctx, 'admin.overview.read', '仅平台管理员可访问观测大盘');
-    return ApiResult.ok(
-      {
-        activeTenants: demoTenants.length,
-        grossMarginPct: 64.2,
-        onlineDesktopNodes: 2,
-        complianceBlocksToday: 14,
-        snapshotId: IdFactory.trace(),
-      },
-      req.traceId,
-    );
-  });
+  // 6. 管理端总览指标（CHG-02：活跃租户数查 PG16 真库）
+  app.get(
+    '/api/v1/admin/overview',
+    { preHandler: [deps.guards.requireAdminAuth({ permission: 'admin.overview.read' })] },
+    async (req) => {
+      const activeTenants = await deps.dataStore.countActiveTenantsPlatform();
+      return ApiResult.ok(
+        {
+          activeTenants,
+          grossMarginPct: 64.2,
+          onlineDesktopNodes: 2,
+          complianceBlocksToday: 14,
+          snapshotId: IdFactory.trace(),
+        },
+        req.traceId,
+      );
+    },
+  );
 }

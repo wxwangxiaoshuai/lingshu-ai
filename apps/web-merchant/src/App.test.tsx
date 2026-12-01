@@ -1,7 +1,9 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreId, TenantId, UserId } from '@lingshu/shared';
+import { toast } from '@lingshu/ui';
+import { MERCHANT_STORE_STORAGE_KEY } from './api-client';
 import { App } from './App';
 import {
   canSwitchOrManageStore,
@@ -11,10 +13,11 @@ import {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   globalThis.localStorage?.clear();
 });
 
-function renderMerchantApp(initialPath: string, override?: MerchantSessionOverride) {
+function renderMerchantApp(initialPath: string, override: MerchantSessionOverride = {}) {
   return render(
     <MemoryRouter initialEntries={[initialPath]}>
       <MerchantSessionProvider initialOverride={override}>
@@ -119,7 +122,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     expect(screen.getByRole('heading', { name: '403 无访问权限' })).toBeTruthy();
   });
 
-  it('AC-03 & P2-01 & P2-04: 未知路由 404（上一步回退首页）、未登录全屏 401、套餐权益引导按角色展示', () => {
+  it('AC-03 & P2-01 & P2-04: 未知路由 404（上一步回退首页）、未登录自动跳转登录页、套餐权益引导按角色展示', async () => {
     renderMerchantApp('/unknown-page');
     expect(screen.getByRole('heading', { name: '404 页面未找到' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '上一步' }));
@@ -127,10 +130,10 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     cleanup();
 
     renderMerchantApp('/dashboard', { status: 'unauthenticated', user: null, tenant: null });
-    expect(screen.getByRole('heading', { name: '401 未登录' })).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: '登录灵枢 AI 商家工作台' })).toBeTruthy();
+    });
     expect(screen.queryByRole('navigation', { name: '商家端主导航' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '立即登录' }));
-    expect(screen.getByRole('heading', { name: '登录灵枢 AI 商家工作台' })).toBeTruthy();
     cleanup();
 
     // tenant_owner 访问未开通套餐功能可点击「查看套餐方案」
@@ -186,5 +189,161 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     expect(canSwitchOrManageStore('store_manager', oneStore)).toBe(false);
     expect(canSwitchOrManageStore('tenant_owner', oneStore)).toBe(true);
     expect(canSwitchOrManageStore('store_operator', twoStores)).toBe(true);
+  });
+
+  it('997 UI-01~03: 登录页双 Tab、注册页 6 字段、找回密码页完整渲染', () => {
+    renderMerchantApp('/login', { status: 'unauthenticated', user: null, tenant: null });
+    expect(screen.getByRole('tab', { name: '密码登录' }).getAttribute('aria-selected')).toBe('true');
+
+    fireEvent.click(screen.getByRole('tab', { name: '验证码登录' }));
+    expect(screen.getByRole('tab', { name: '验证码登录' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('button', { name: '获取验证码' })).toBeTruthy();
+    cleanup();
+
+    renderMerchantApp('/register', { status: 'unauthenticated', user: null, tenant: null });
+    expect(screen.getByLabelText('手机号')).toBeTruthy();
+    expect(screen.getByLabelText('短信验证码')).toBeTruthy();
+    expect(screen.getByLabelText('登录密码')).toBeTruthy();
+    expect(screen.getByLabelText('企业或品牌名称')).toBeTruthy();
+    expect(screen.getByLabelText('主理人姓名')).toBeTruthy();
+    expect(screen.getByLabelText('所属行业')).toBeTruthy();
+    cleanup();
+
+    renderMerchantApp('/forgot-password', { status: 'unauthenticated', user: null, tenant: null });
+    expect(screen.getByRole('heading', { name: '找回登录密码' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '重置密码' })).toBeTruthy();
+  });
+
+  it('997 AC-10 & UI-04: UNVERIFIED 主理人展示可关闭福利条，店长不展示；直播/外呼原位弹出按角色区分的 KYB 弹窗', () => {
+    const unverifiedTenant = {
+      id: 'tn_unverified_01' as TenantId,
+      name: '新注册餐饮',
+      status: 'UNVERIFIED' as const,
+      planCode: 'KYB_TRIAL' as const,
+      planName: '体验版',
+      creditBalance: 0,
+      telecomBalanceMicros: 0,
+      entitlementKeys: ['workbench', 'reach', 'dashboard'],
+    };
+
+    // 1) 主理人首次进入展示可关闭福利条，点击关闭后刷新不再出现
+    renderMerchantApp('/workbench', { tenant: unverifiedTenant });
+    expect(screen.getByText(/9\.9 元完成企业认证立返 50 元算力积分/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '关闭认证福利提示' }));
+    expect(screen.queryByText(/9\.9 元完成企业认证立返 50 元算力积分/)).toBeNull();
+    cleanup();
+
+    renderMerchantApp('/workbench', { tenant: unverifiedTenant });
+    expect(screen.queryByText(/9\.9 元完成企业认证立返 50 元算力积分/)).toBeNull();
+    cleanup();
+
+    // 2) 主理人点击「开通 AI 外呼」弹出 COPY-15 弹窗（带「去完成企业认证」）
+    renderMerchantApp('/reach', { tenant: unverifiedTenant });
+    fireEvent.click(screen.getByRole('button', { name: '开通 AI 外呼' }));
+    expect(screen.getByText('开通直播与 AI 外呼需完成企业认证')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '去完成企业认证' })).toBeTruthy();
+    cleanup();
+
+    // 3) 店长登录不展示顶部福利条；点击「开通 AI 外呼」弹出 COPY-16 弹窗（仅「我知道了」）
+    globalThis.localStorage?.clear();
+    renderMerchantApp('/reach', {
+      user: { id: 'usr_mgr_02' as UserId, name: '周店长', role: 'store_manager' },
+      tenant: unverifiedTenant,
+    });
+    expect(screen.queryByText(/新用户专享：9.9 元完成企业认证立返 50 元算力积分/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '开通 AI 外呼' }));
+    expect(screen.getByText('开通此功能需要企业完成认证')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '去完成企业认证' })).toBeNull();
+    expect(screen.getByRole('button', { name: '我知道了' })).toBeTruthy();
+  });
+
+  it('997 P0-2 & V-03: 真实 fetch 链路收到 401 AUTH_SESSION_EXPIRED 弹一次 Toast 并自动跳回 /login 且清理脏 X-Store-Id', async () => {
+    globalThis.localStorage.setItem(MERCHANT_STORE_STORAGE_KEY, 'st_stale_other_tenant');
+    const warnSpy = vi.spyOn(toast, 'warning').mockImplementation(() => '');
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          ok: false,
+          error: { code: 'AUTH_SESSION_EXPIRED', message: '登录状态已过期，请重新登录', action: 'REAUTH' },
+          traceId: 'trc_test_1',
+        }),
+        { status: 401, headers: { 'content-type': 'application/json' } },
+      ),
+    );
+
+    render(
+      <MemoryRouter initialEntries={['/workbench']}>
+        <MerchantSessionProvider>
+          <App />
+        </MerchantSessionProvider>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: '登录灵枢 AI 商家工作台' })).toBeTruthy();
+    });
+    expect(warnSpy).toHaveBeenCalledWith('登录状态已过期，请重新登录', { id: 'merchant-session-expired' });
+
+    // getMe 不应携带脏 X-Store-Id，且过期后应清除本地脏 storeId
+    const [, init] = fetchSpy.mock.calls[0]!;
+    expect(new Headers(init?.headers).get('X-Store-Id')).toBeNull();
+    expect(globalThis.localStorage.getItem(MERCHANT_STORE_STORAGE_KEY)).toBeNull();
+  });
+
+  it('997 R-1: 真实 fetch 链路下多门店主理人切换分店后，refreshSession 不会弹回默认总店', async () => {
+    const mePayload = {
+      ok: true,
+      data: {
+        user: {
+          id: 'usr_owner_1',
+          mobile: '138****8001',
+          displayName: '林晚晴',
+          role: 'tenant_owner',
+          storeId: 'st_hq_01',
+        },
+        tenant: {
+          id: 'tn_multi_01',
+          name: '多门店品牌',
+          industry: 'local_food',
+          status: 'ACTIVE',
+        },
+        stores: [
+          { id: 'st_hq_01', name: '品牌总店', city: '上海', address: '', status: 'ACTIVE' },
+          { id: 'st_branch_02', name: '徐汇分店', city: '上海', address: '', status: 'ACTIVE' },
+        ],
+        currentStoreId: 'st_hq_01',
+        permissions: ['workspace.chat', 'store.manage'],
+      },
+      traceId: 'trc_r1',
+    };
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      new Response(JSON.stringify(mePayload), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+
+    render(
+      <MemoryRouter initialEntries={['/workbench']}>
+        <MerchantSessionProvider>
+          <App />
+        </MerchantSessionProvider>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('当前门店：品牌总店')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /切换门店，当前为 品牌总店/ }));
+    fireEvent.click(screen.getByRole('button', { name: '徐汇分店' }));
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+      expect(screen.getByText('当前门店：徐汇分店')).toBeTruthy();
+    });
+    expect(globalThis.localStorage.getItem(MERCHANT_STORE_STORAGE_KEY)).toBe('st_branch_02');
   });
 });

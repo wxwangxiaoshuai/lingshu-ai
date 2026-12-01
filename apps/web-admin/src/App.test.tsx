@@ -13,7 +13,7 @@ afterEach(() => {
   globalThis.localStorage?.clear();
 });
 
-function renderAdminApp(initialPath: string, override?: AdminSessionOverride) {
+function renderAdminApp(initialPath: string, override: AdminSessionOverride = {}) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -189,7 +189,7 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
     expect(billingFetch).toHaveBeenCalledTimes(1);
   });
 
-  it('AC-02 & AC-03 & P2-01: 未上线路由 ComingSoon、未知路由 404、未登录全屏 401、加载骨架与错误归类', () => {
+  it('AC-02 & AC-03 & P2-01: 未上线路由 ComingSoon、未知路由 404、未登录自动跳转登录页、加载骨架与错误归类', async () => {
     renderAdminApp('/sessions');
     expect(screen.getByRole('heading', { level: 2, name: '会话回放 (Session)即将上线' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '返回系统概览' })).toBeTruthy();
@@ -200,7 +200,9 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
     cleanup();
 
     renderAdminApp('/overview', { status: 'unauthenticated', user: null });
-    expect(screen.getByRole('heading', { name: '401 未登录' })).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: '登录灵枢 AI 管理控制台' })).toBeTruthy();
+    });
     expect(screen.queryByRole('navigation', { name: '管理端主导航' })).toBeNull();
     cleanup();
 
@@ -215,10 +217,92 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
     expect(mapErrorToVariant(new ApiHttpError('network', 'offline'))).toBe('network');
   });
 
-  it('AC-04 & BR-01: /login 渲染独立 AuthLayout，不展示侧边栏与自助注册入口', () => {
-    renderAdminApp('/login');
+  it('AC-04 & BR-01: /login 渲染独立 AuthLayout，不展示侧边栏与自助注册/找回入口，仅支持手机号+密码登录', () => {
+    renderAdminApp('/login', { status: 'unauthenticated', user: null });
     expect(screen.getByRole('heading', { name: '登录灵枢 AI 管理控制台' })).toBeTruthy();
     expect(screen.queryByRole('navigation', { name: '管理端主导航' })).toBeNull();
     expect(screen.queryByText(/注册/)).toBeNull();
+    expect(screen.queryByText(/忘记密码/)).toBeNull();
+    expect(screen.getByLabelText('管理员手机号')).toBeTruthy();
+    expect(screen.getByLabelText('登录密码')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '登录管理控制台' })).toBeTruthy();
+  });
+
+  it('997 AC-08 & UI-05: /tenants 列表支持「强制下线」二次确认 Modal 并调用租户强踢接口', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes('/api/v1/admin/tenants/tn_kick_01/kick') && init?.method === 'POST') {
+        return mockJsonResponse({
+          ok: true,
+          data: { tenantId: 'tn_kick_01', revokedUsers: 2, revokedSessions: 3 },
+        });
+      }
+      if (url.includes('/api/v1/admin/tenants')) {
+        return mockJsonResponse({
+          ok: true,
+          data: {
+            items: [
+              {
+                id: 'tn_kick_01',
+                name: '待强踢餐饮企业',
+                industry: '本地餐饮',
+                planCode: 'KYB_TRIAL',
+                status: 'UNVERIFIED',
+                creditBalance: 0,
+                telecomBalanceMicros: 0,
+              },
+            ],
+            pagination: { page: 1, pageSize: 20, total: 1, totalPages: 1, hasMore: false },
+          },
+        });
+      }
+      return mockJsonResponse({ ok: false, error: { message: 'Not Found' } }, 404);
+    });
+
+    renderAdminApp('/tenants');
+    await waitFor(() => {
+      expect(screen.getByText('待强踢餐饮企业')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '强制下线' }));
+    expect(screen.getByText('确认强制下线该租户？')).toBeTruthy();
+    expect(screen.getByText(/租户「待强踢餐饮企业」下所有账号的活跃会话将立即失效/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '确认强制下线' }));
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        '/api/v1/admin/tenants/tn_kick_01/kick',
+        expect.objectContaining({ method: 'POST' }),
+      );
+    });
+  });
+
+  it('997 P0-2 & V-03: 管理端真实 fetch 收到 401 AUTH_SESSION_EXPIRED 弹一次 Toast 并自动跳回 /login', async () => {
+    const warnSpy = vi.spyOn(toast, 'warning').mockImplementation(() => '');
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      mockJsonResponse(
+        {
+          ok: false,
+          error: { code: 'AUTH_SESSION_EXPIRED', message: '登录状态已过期，请重新登录' },
+        },
+        401,
+      ),
+    );
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/tenants']}>
+          <AdminSessionProvider>
+            <App />
+          </AdminSessionProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: '登录灵枢 AI 管理控制台' })).toBeTruthy();
+    });
+    expect(warnSpy).toHaveBeenCalledWith('登录状态已过期，请重新登录', { id: 'admin-session-expired' });
   });
 });

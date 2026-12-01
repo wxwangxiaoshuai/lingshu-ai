@@ -11,8 +11,13 @@ import {
   PagedResult,
   PlanCodeSchema,
   RedisKeys,
+  SessionScopeSchema,
+  SmsSceneSchema,
   SseEvent,
+  TENANT_INDUSTRIES,
+  TENANT_INDUSTRY_LABELS,
   TenantIdSchema,
+  TenantIndustrySchema,
   WsMessage,
 } from './index.js';
 
@@ -90,5 +95,30 @@ describe('@lingshu/shared 基础协议与静态工厂', () => {
 
     expect(hasAnyPermission('store_operator', ['content.publish', 'lead.handoff'])).toBe(false);
     expect(hasAnyPermission('store_operator', ['content.publish', 'lead.follow'])).toBe(true);
+  });
+
+  it('997 新增错误码工厂、短信与行业枚举及双端隔离 RedisKeys 应符合契约', () => {
+    expect(AppError.sessionExpired().code).toBe('AUTH_SESSION_EXPIRED');
+    expect(AppError.sessionExpired().action).toBe('REAUTH');
+    expect(AppError.invalidCredentials().httpStatus).toBe(401);
+    expect(AppError.accountDisabled().code).toBe('AUTH_ACCOUNT_DISABLED');
+    expect(AppError.smsRateLimited('限流', 30).httpStatus).toBe(429);
+    expect(AppError.smsInvalid().httpStatus).toBe(422);
+    expect(AppError.tenantUnverified().code).toBe('TENANT_UNVERIFIED');
+    expect(AppError.tenantUnverified().action).toBe('COMPLETE_KYB');
+
+    expect(SmsSceneSchema.parse('register')).toBe('register');
+    expect(SessionScopeSchema.parse('merchant')).toBe('merchant');
+    expect(TENANT_INDUSTRIES).toHaveLength(8);
+    expect(TenantIndustrySchema.parse('local_food')).toBe('local_food');
+    expect(TENANT_INDUSTRY_LABELS.local_food).toBe('本地餐饮');
+
+    const userId = IdFactory.user();
+    expect(RedisKeys.scopedSession('merchant', 'sid_1')).toBe('ls:sys:session:merchant:sid_1');
+    expect(RedisKeys.userSessions('admin', userId)).toBe(`ls:sys:user_sessions:admin:${userId}`);
+    expect(RedisKeys.smsCode('login', '13800138001')).toBe('ls:sys:sms:code:login:13800138001');
+    expect(RedisKeys.smsCooldown('register', '13800138001')).toBe('ls:sys:sms:cd:register:13800138001');
+    expect(RedisKeys.smsDaily('13800138001', '20261201')).toBe('ls:sys:sms:day:13800138001:20261201');
+    expect(RedisKeys.smsIp('127.0.0.1', '2026120112')).toBe('ls:sys:sms:ip:127.0.0.1:2026120112');
   });
 });

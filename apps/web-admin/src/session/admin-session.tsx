@@ -1,6 +1,19 @@
-import { createContext, useContext, useMemo, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
 import type { UserId } from '@lingshu/shared';
 import { toast } from '@lingshu/ui';
+import {
+  adminAuthApi,
+  registerAdminSessionExpiredHandler,
+  type AdminAuthPayload,
+} from '../api-client';
 
 export interface AdminSessionValue {
   readonly status: 'loading' | 'authenticated' | 'unauthenticated';
@@ -9,7 +22,9 @@ export interface AdminSessionValue {
     readonly name: string;
     readonly role: 'platform_admin';
   } | null;
-  readonly logout: () => Promise<void> | void;
+  readonly applyAdminPayload: (payload: AdminAuthPayload) => void;
+  readonly refreshSession: () => Promise<void>;
+  readonly logout: () => Promise<void>;
 }
 
 export interface AdminSessionOverride {
@@ -18,28 +33,65 @@ export interface AdminSessionOverride {
   logout?: () => Promise<void> | void;
 }
 
-function parseDevStatus(): AdminSessionValue['status'] {
-  if (!import.meta.env.DEV || typeof window === 'undefined') return 'authenticated';
-  const param = new URLSearchParams(window.location.search).get('demoStatus');
-  if (param === 'loading' || param === 'unauthenticated') return param;
-  return 'authenticated';
-}
-
 const AdminSessionContext = createContext<AdminSessionValue | null>(null);
 
 /**
- * 管理端会话上下文提供者
- * 997 退出边界：Feature 997 交付 /api/v1/auth/me 与 Cookie Session 后，
- * 替换本 Provider 内部数据源与 logout 实现，管理端壳层零改造。
+ * 管理端真实会话上下文提供者（CHG-03）：
+ * - 运行时启动调用 GET /api/v1/admin/auth/me 拉取真实 Cookie Session；
+ * - 退出调用 POST /api/v1/admin/auth/logout；
+ * - 单测可通过 initialOverride 注入确定态。
  */
 export function AdminSessionProvider(props: {
   children: ReactNode;
   initialOverride?: AdminSessionOverride;
 }) {
-  const devStatus = useMemo(() => parseDevStatus(), []);
-  const status = props.initialOverride?.status ?? devStatus;
-  const user: AdminSessionValue['user'] =
-    props.initialOverride?.user !== undefined
+  const hasOverride = props.initialOverride !== undefined;
+
+  const [remoteStatus, setRemoteStatus] = useState<AdminSessionValue['status']>(
+    hasOverride ? (props.initialOverride?.status ?? 'authenticated') : 'loading',
+  );
+  const [remoteUser, setRemoteUser] = useState<AdminSessionValue['user']>(null);
+
+  const applyAdminPayload = useCallback((payload: AdminAuthPayload) => {
+    setRemoteUser({
+      id: payload.user.id,
+      name: payload.user.displayName,
+      role: 'platform_admin',
+    });
+    setRemoteStatus('authenticated');
+  }, []);
+
+  const refreshSession = useCallback(async () => {
+    if (hasOverride) return;
+    try {
+      const payload = await adminAuthApi.getMe();
+      applyAdminPayload(payload);
+    } catch {
+      setRemoteUser(null);
+      setRemoteStatus('unauthenticated');
+    }
+  }, [hasOverride, applyAdminPayload]);
+
+  useEffect(() => {
+    registerAdminSessionExpiredHandler(() => {
+      setRemoteUser(null);
+      setRemoteStatus('unauthenticated');
+      const path = typeof window !== 'undefined' ? window.location.pathname : '';
+      if (path !== '/login') {
+        toast.warning('登录状态已过期，请重新登录', { id: 'admin-session-expired' });
+      }
+    });
+    return () => registerAdminSessionExpiredHandler(null);
+  }, []);
+
+  useEffect(() => {
+    if (hasOverride) return;
+    void refreshSession();
+  }, [hasOverride, refreshSession]);
+
+  const status = hasOverride ? (props.initialOverride?.status ?? 'authenticated') : remoteStatus;
+  const user: AdminSessionValue['user'] = hasOverride
+    ? props.initialOverride?.user !== undefined
       ? props.initialOverride.user
       : status === 'authenticated'
         ? {
@@ -47,19 +99,33 @@ export function AdminSessionProvider(props: {
             name: '平台管理员',
             role: 'platform_admin',
           }
-        : null;
+        : null
+    : remoteUser;
+
+  const handleLogout = useCallback(async () => {
+    if (props.initialOverride?.logout) {
+      await props.initialOverride.logout();
+      return;
+    }
+    try {
+      await adminAuthApi.logout();
+    } catch {
+      // 会话已过期时仍清空本地状态
+    }
+    setRemoteUser(null);
+    setRemoteStatus('unauthenticated');
+    toast.success('已退出管理控制台');
+  }, [props.initialOverride]);
 
   const value = useMemo<AdminSessionValue>(
     () => ({
       status,
       user,
-      logout:
-        props.initialOverride?.logout ??
-        (() => {
-          toast.info('退出登录将在认证底座（Feature 997）上线后启用');
-        }),
+      applyAdminPayload,
+      refreshSession,
+      logout: handleLogout,
     }),
-    [status, user, props.initialOverride?.logout],
+    [status, user, applyAdminPayload, refreshSession, handleLogout],
   );
 
   return (

@@ -14,36 +14,92 @@
   --color-content-muted: #646a73;
   --color-hairline: #ebedf0;
   --color-outline: #dee0e3;
-  --color-control-outline: #8f959e;
+  --color-control-outline: #d0d3d6;
   --color-focus: #3370ff;
-  --color-success: #08752b;
+  --color-success: #00b42a;
   --color-success-subtle: #e8ffea;
-  --color-warning: #8a4900;
+  --color-warning: #d97706;
   --color-warning-subtle: #fff7e8;
-  --color-danger: #b42321;
+  --color-danger: #f54a45;
   --color-danger-subtle: #ffece8;
   --color-overlay: #1f2329;
   --spacing: 4px;
   --spacing-control-sm: 28px;
-  --spacing-control-md: 32px;
-  --spacing-control-lg: 36px;
+  --spacing-control-md: 36px;
+  --spacing-control-lg: 42px;
   --text-label: 12px;
   --text-body: 14px;
   --text-section: 16px;
-  --text-heading: 20px;
+  --text-heading: 22px;
   --text-metric: 24px;
   --radius-lg: 8px;
   --radius-xl: 12px;
   --radius-2xl: 16px;
-  --shadow-overlay: 0 4px 16px rgb(31 35 41 / 12%);
+  --shadow-card: 0 2px 12px rgb(31 35 41 / 6%);
+  --shadow-overlay: 0 8px 28px rgb(31 35 41 / 10%);
   --default-transition-duration: 150ms;
   --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
 }
 
 @layer base {
-  :where(button, input, a, [tabindex]):focus-visible {
+  /* 隐藏 Edge/Chromium 原生密码眼睛与清空图标，避免与自定义密码显隐按钮重复 */
+  input::-ms-reveal,
+  input::-ms-clear {
+    display: none;
+  }
+
+  :where(button, a, [tabindex]):focus-visible {
     outline: 2px solid var(--color-focus);
     outline-offset: 2px;
+  }
+
+  /* 飞书风 Toast 语义化配色（轻盈清爽、绿/蓝/琥珀/珊瑚红清晰区分） */
+  [data-sonner-toaster] [data-sonner-toast] {
+    border-radius: 10px !important;
+    padding: 12px 16px !important;
+    font-size: 14px !important;
+    font-weight: 500 !important;
+    box-shadow: 0 6px 20px rgb(31 35 41 / 10%) !important;
+  }
+
+  [data-sonner-toaster] [data-sonner-toast][data-type="success"] {
+    background: #f0fdf4 !important;
+    border: 1px solid #bbf7d0 !important;
+    color: #166534 !important;
+  }
+
+  [data-sonner-toaster] [data-sonner-toast][data-type="success"] [data-icon] {
+    color: #16a34a !important;
+  }
+
+  [data-sonner-toaster] [data-sonner-toast][data-type="info"] {
+    background: #eff6ff !important;
+    border: 1px solid #bfdbfe !important;
+    color: #1e40af !important;
+  }
+
+  [data-sonner-toaster] [data-sonner-toast][data-type="info"] [data-icon] {
+    color: #3370ff !important;
+  }
+
+  [data-sonner-toaster] [data-sonner-toast][data-type="warning"] {
+    background: #fffbeb !important;
+    border: 1px solid #fde68a !important;
+    color: #92400e !important;
+  }
+
+  [data-sonner-toaster] [data-sonner-toast][data-type="warning"] [data-icon] {
+    color: #d97706 !important;
+  }
+
+  [data-sonner-toaster] [data-sonner-toast][data-type="error"] {
+    background: #fef2f2 !important;
+    border: 1px solid #fecaca !important;
+    color: #991b1b !important;
+  }
+
+  [data-sonner-toaster] [data-sonner-toast][data-type="error"] [data-icon] {
+    color: #f54a45 !important;
   }
 
   @media (prefers-reduced-motion: reduce) {

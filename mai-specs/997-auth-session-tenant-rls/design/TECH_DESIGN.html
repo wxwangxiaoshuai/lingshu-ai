@@ -1,0 +1,587 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <title>认证、自助注册、短信与多租户 RLS 底座 — 技术方案审阅</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined&amp;icon_names=account_tree,code,database,folder,palette,route,shield&amp;display=block">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/styles/github.min.css" media="(prefers-color-scheme: light)">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/styles/github-dark.min.css" media="(prefers-color-scheme: dark)">
+  <script defer src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/highlight.min.js"></script>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --project-accent: #3370ff;
+      --accent: var(--project-accent);
+      --accent-cyan: #00c4cc;
+      --page: #f5f6f7;
+      --panel: #ffffff;
+      --soft: #ebf2ff;
+      --ink: #1f2329;
+      --muted: #646a73;
+      --line: #dee0e3;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      background: var(--page);
+      color: var(--ink);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --page: #12161e;
+        --panel: #1a202b;
+        --soft: #222a38;
+        --ink: #edf0f5;
+        --muted: #b1bdd0;
+        --line: #384353;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      max-width: 76rem;
+      margin: 0 auto;
+      padding: 0 clamp(1rem, 4vw, 3.5rem);
+      line-height: 1.7;
+      accent-color: var(--accent);
+    }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    a { color: inherit; text-decoration-color: var(--accent); text-underline-offset: .25em; }
+    p, ul { margin: .6rem 0 0; }
+    h1, h2, h3 { margin: 0; line-height: 1.25; }
+    h1 { font-size: clamp(2.1rem, 4vw, 3.2rem); letter-spacing: -.035em; text-wrap: balance; }
+    h2 { font-size: clamp(1.35rem, 2.6vw, 1.85rem); }
+    h3 { font-size: 1.08rem; }
+    .hero {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+      gap: clamp(1.25rem, 4vw, 3rem);
+      align-items: center;
+      padding-block: clamp(2.2rem, 7vw, 4.8rem) clamp(1.5rem, 4vw, 3rem);
+      border-top: 4px solid var(--accent);
+    }
+    .eyebrow { margin: 0 0 .7rem; color: var(--accent); font-size: .85rem; font-weight: 650; }
+    .lead { max-width: 34em; margin-top: .9rem; color: var(--muted); font-size: 1.05rem; }
+    .hero-graphic, .diagram, .table-scroll {
+      min-width: 0;
+      border: 1px solid var(--line);
+      border-radius: 1rem;
+      background: var(--panel);
+    }
+    .hero-graphic { margin: 0; padding: clamp(.6rem, 1.6vw, 1.15rem); }
+    .hero-graphic svg { display: block; width: 100%; height: auto; color: var(--ink); }
+    .hero-graphic .track { fill: none; stroke: var(--line); }
+    .hero-graphic .route { fill: none; stroke: var(--accent); stroke-width: 2.5; }
+    .hero-graphic .route-cyan { fill: none; stroke: var(--accent-cyan); stroke-width: 2; stroke-dasharray: 5 4; }
+    .hero-graphic .arrow { fill: var(--accent); }
+    .hero-graphic .node { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; }
+    .hero-graphic .node-primary { fill: var(--soft); stroke: var(--accent); stroke-width: 2; }
+    .hero-graphic .node-kind { fill: var(--muted); font-size: 13px; }
+    .hero-graphic .node-label { fill: currentColor; font-size: 18px; font-weight: 650; }
+    nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: .4rem 1.25rem;
+      padding-block: .8rem;
+      border-block: 1px solid var(--line);
+      font-size: .92rem;
+    }
+    main { padding-bottom: 4rem; }
+    section { padding-block: clamp(1.5rem, 3.8vw, 2.6rem); border-bottom: 1px solid var(--line); }
+    section > p, section > ul { max-width: 60em; }
+    section > h3 { margin-top: 1.4rem; }
+    figure { margin: 1rem 0 0; }
+    .diagram, .table-scroll { padding: clamp(.75rem, 2vw, 1.25rem); }
+    .diagram-output, .table-scroll, pre { overflow-x: auto; }
+    .diagram-output > svg {
+      display: block;
+      width: clamp(calc(var(--diagram-width) * .85), 100%, var(--diagram-width));
+      max-width: none !important;
+      height: auto;
+      margin-inline: auto;
+    }
+    figcaption, summary { color: var(--muted); font-size: .9rem; }
+    .diagram-output:not([hidden]) + figcaption { margin-top: .8rem; }
+    summary { cursor: pointer; margin-top: .45rem; }
+    table { width: 100%; border-collapse: collapse; text-align: left; font-size: .92rem; }
+    th, td { padding: .55rem .75rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+    pre, code { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; }
+    pre {
+      margin: .7rem 0 0;
+      padding: .9rem 1rem;
+      border: 1px solid var(--line);
+      border-radius: .65rem;
+      background: var(--soft);
+      font-size: .86rem;
+      line-height: 1.6;
+      tab-size: 2;
+    }
+    pre > code.hljs { padding: 0; background: transparent; }
+    :not(pre) > code { overflow-wrap: anywhere; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 1rem; margin-top: 1rem; }
+    .card { border: 1px solid var(--line); border-radius: .9rem; background: var(--panel); padding: 1rem 1.15rem; }
+    .card h3 { font-size: 1rem; margin-bottom: .35rem; }
+    .material-symbols-outlined { display: none; }
+    .symbols-ready .material-symbols-outlined {
+      display: inline-block;
+      margin-inline-end: .4rem;
+      vertical-align: -.12em;
+      color: var(--accent);
+      font: normal 1.25rem/1 "Material Symbols Outlined";
+      font-feature-settings: "liga";
+      white-space: nowrap;
+    }
+    @media (max-width: 46rem) {
+      .hero { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div>
+      <p class="eyebrow">灵枢 AI · 技术方案开发者审阅</p>
+      <h1>认证、自助注册、短信与多租户 RLS 底座</h1>
+      <p class="lead">以零重型新增依赖建立双端隔离的 HttpOnly Cookie + Redis Session 鉴权、dev/prod 隔离短信防刷、PG16 <code>NOBYPASSRLS</code> 硬隔离与科技感登录注册体验。</p>
+    </div>
+    <figure class="hero-graphic">
+      <svg viewBox="0 0 540 240" role="img" aria-labelledby="hero-title hero-desc">
+        <title id="hero-title">双端隔离认证与 PG16 RLS 纵深防线</title>
+        <desc id="hero-desc">商家端与管理端通过独立 Cookie 进入 auth-guard，经 Redis Session 与 X-Store-Id 校验后，进入 PG16 RLS 租户隔离事务。</desc>
+        <defs>
+          <marker id="hero-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+            <path class="arrow" d="M0 0 L8 4 L0 8 Z"></path>
+          </marker>
+        </defs>
+        <path class="track" d="M18 36H522 M18 204H522 M270 16V224" stroke-dasharray="4 5"></path>
+        <path class="route" d="M150 78H194" marker-end="url(#hero-arrow)"></path>
+        <path class="route" d="M150 162H194" marker-end="url(#hero-arrow)"></path>
+        <path class="route" d="M352 120H392" marker-end="url(#hero-arrow)"></path>
+        <path class="route-cyan" d="M273 66V38H456V78"></path>
+        <rect class="node" x="16" y="46" width="134" height="62" rx="10"></rect>
+        <rect class="node" x="16" y="132" width="134" height="62" rx="10"></rect>
+        <rect class="node-primary" x="196" y="66" width="156" height="108" rx="12"></rect>
+        <rect class="node" x="394" y="78" width="130" height="84" rx="10"></rect>
+        <g text-anchor="middle">
+          <text class="node-kind" x="83" y="71">商家二级域名 · ls_sid</text>
+          <text class="node-label" x="83" y="95">商家端认证</text>
+          <text class="node-kind" x="83" y="157">管理二级域名 · ls_sid</text>
+          <text class="node-label" x="83" y="181">管理端认证</text>
+          <text class="node-kind" x="274" y="98">Redis + 权限/门店</text>
+          <text class="node-label" x="274" y="124">auth-guard</text>
+          <text class="node-kind" x="274" y="148">UNVERIFIED 守卫</text>
+          <text class="node-kind" x="459" y="110">lingshu_app</text>
+          <text class="node-label" x="459" y="136">PG16 RLS</text>
+        </g>
+      </svg>
+      <figcaption>核心信任边界：双端 Cookie 物理隔离 → auth-guard 校验会话/门店/实名状态 → PG16 非超管角色 RLS 硬隔离。</figcaption>
+    </figure>
+  </header>
+
+  <nav aria-label="页内目录">
+    <a href="#arch">原则与架构</a>
+    <a href="#data">数据结构与 RLS</a>
+    <a href="#flow">核心数据流</a>
+    <a href="#modules">模块抽象</a>
+    <a href="#ui">科技感认证页</a>
+    <a href="#code">变更文件与核心代码</a>
+    <a href="#summary">方案小结</a>
+  </nav>
+
+  <main>
+    <section id="arch">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">account_tree</span>设计原则与整体架构</h2>
+      <div class="grid-2">
+        <div class="card">
+          <h3>零重型原生依赖</h3>
+          <p>密码采用 Node 24 内置 <code>crypto.scrypt</code> + 16B 随机盐 + <code>timingSafeEqual</code>；生产短信采用原生 <code>fetch</code> + HMAC-SHA256，避免跨平台编译风险。</p>
+        </div>
+        <div class="card">
+          <h3>二级域名 + Scope 双重隔离</h3>
+          <p>双端统一使用 Host-Only Cookie <code>ls_sid</code>（不同二级域名天然隔离，不设泛域名），后端 Redis 按 <code>merchant</code>（7 天）/<code>admin</code>（24 小时）独立前缀与角色域纵深隔离。</p>
+        </div>
+        <div class="card">
+          <h3>纵深多租户隔离</h3>
+          <p>业务通过 <code>withTenantTransaction</code> 传参，PG16 底层以 <code>NOBYPASSRLS</code> 应用角色 + <code>FORCE RLS</code> + <code>WITH CHECK</code> 双重兜底。</p>
+        </div>
+        <div class="card">
+          <h3>视觉 100% 走语义 Token</h3>
+          <p>认证页所有科技感光晕、渐变与玻璃态卡片均基于 <code>packages/ui/src/tokens.css</code> 语义变量，零硬编码 Hex、零紫色。</p>
+        </div>
+      </div>
+
+      <figure class="diagram" data-diagram>
+        <div class="diagram-output" tabindex="0" hidden></div>
+        <figcaption>模块化单体分层架构：前端双端共享 @lingshu/ui 科技感认证壳层，后端通过 auth-guard 统一收敛鉴权与门店/实名守卫。</figcaption>
+        <details>
+          <summary>查看图源</summary>
+          <pre data-mermaid>flowchart TB
+    accTitle: 双端认证与多租户 RLS 整体架构
+    subgraph Clients["前端双端（复用 @lingshu/ui 科技感 AuthLayout）"]
+        WM["apps/web-merchant&lt;br/&gt;/login /register /forgot-password&lt;br/&gt;MerchantSessionProvider + TopBanner + KYB Modal"]
+        WA["apps/web-admin&lt;br/&gt;/login + TenantsPage 强踢&lt;br/&gt;AdminSessionProvider"]
+    end
+
+    subgraph API["apps/api（Fastify 模块化单体）"]
+        MW["auth-guard 插件&lt;br/&gt;双端 Cookie + Redis Session + X-Store-Id + UNVERIFIED 守卫"]
+        AUTH["modules/auth&lt;br/&gt;AuthService + SmsService + SessionStore + PasswordHasher"]
+        ADMIN["modules/m1 &amp; admin&lt;br/&gt;真库租户列表 + 单账号/租户级强踢 + 审计落库"]
+        SMS_PORT["SmsProviderPort&lt;br/&gt;dev: DevFixedSmsAdapter | prod: AliyunSmsAdapter"]
+    end
+
+    subgraph Infra["基础设施"]
+        REDIS[("Redis 7&lt;br/&gt;Session / 并发上限 ZSET / SMS 限流")]
+        PG[("PostgreSQL 16&lt;br/&gt;lingshu_app (NOBYPASSRLS)&lt;br/&gt;tenants / stores / users / audit_logs + FORCE RLS")]
+    end
+
+    WM --&gt;|"ls_sid (商家域名) + X-Store-Id"| MW
+    WA --&gt;|"ls_sid (管理域名)"| MW
+    MW --&gt; AUTH
+    MW --&gt; ADMIN
+    AUTH --&gt; SMS_PORT
+    AUTH --&gt; REDIS
+    MW --&gt; REDIS
+    AUTH --&gt; PG
+    ADMIN --&gt; PG</pre>
+        </details>
+      </figure>
+    </section>
+
+    <section id="data">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">database</span>数据结构与 PG16 RLS</h2>
+      <p>完全复用既有 4 张核心表，不新增业务表；新增迁移 <code>0003_rls_app_role_and_hardening.sql</code> 补齐 <code>FORCE ROW LEVEL SECURITY</code>、显式 <code>WITH CHECK</code> 及非超管角色 <code>lingshu_app</code> 的最小表权限。</p>
+
+      <figure class="diagram" data-diagram>
+        <div class="diagram-output" tabindex="0" hidden></div>
+        <figcaption>核心实体逻辑关系（严格无物理外键，全表开启 FORCE RLS，登录前按 mobile 查 users 仅限 AuthRepository 内部窄事务）。</figcaption>
+        <details>
+          <summary>查看图源</summary>
+          <pre data-mermaid>erDiagram
+    accTitle: 认证与多租户核心实体关系
+    tenants ||--o{ stores : "逻辑关联 tenant_id"
+    tenants ||--o{ users : "逻辑关联 tenant_id"
+    stores |o--o{ users : "逻辑关联 store_id"
+    tenants ||--o{ audit_logs : "逻辑关联 tenant_id"
+
+    tenants {
+        text id PK "租户主键 tn_前缀"
+        text name "企业或品牌名称"
+        text industry "所属行业枚举"
+        text status "UNVERIFIED/KYB_TRIAL/ACTIVE/FROZEN_READONLY/ARCHIVED"
+        jsonb entitlements_snapshot "权益快照"
+        timestamptz created_at "创建时间"
+    }
+    stores {
+        text id PK "门店主键 st_前缀"
+        text tenant_id FK "所属租户 ID（索引）"
+        text name "门店名称（注册自动建总店）"
+        text city "城市"
+        text status "ACTIVE / FROZEN"
+    }
+    users {
+        text id PK "用户主键 usr_前缀"
+        text tenant_id FK "所属租户 ID（管理员为 tn_platform）"
+        text store_id FK "所属门店 ID（可空）"
+        text mobile UK "登录手机号（全局唯一）"
+        text display_name "展示姓名"
+        text password_hash "scrypt 加盐哈希"
+        text role "platform_admin/tenant_owner/store_manager/store_operator"
+        text status "ACTIVE / DISABLED"
+    }
+    audit_logs {
+        text id PK "审计主键"
+        text tenant_id FK "关联租户 ID"
+        text actor_user_id FK "操作人 ID"
+        text action "操作标识（如 session.kick_tenant）"
+        text target_type "目标实体类型"
+        text target_id "目标实体 ID"
+        text trace_id "全链路追踪 ID"
+        jsonb after_snapshot "变更后快照"
+    }</pre>
+        </details>
+      </figure>
+
+      <h3>Redis Key 命名空间与防死大 Key 清理机制（统一收敛于 @lingshu/shared RedisKeys）</h3>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Key 模板</th>
+              <th>类型</th>
+              <th>TTL 与清理机制</th>
+              <th>用途与不变量</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><code>ls:sys:session:{scope}:{sid}</code></td><td>String (JSON)</td><td>商家 7d / 管理 24h；活跃滑动续期；登出/强踢即 <code>DEL</code></td><td>会话真源（256-bit 随机 sid，Cookie <code>signed: false</code>）</td></tr>
+            <tr><td><code>ls:sys:user_sessions:{scope}:{userId}</code></td><td>ZSET</td><td>滑动续期同步刷新 TTL；登出 <code>ZREM</code> 且空集 <code>DEL</code>；新建前 O(1) 惰性清理僵尸 sid</td><td>单账号并发上限 ≤ 5（FIFO 挤出）与单账号强踢；<strong>不建 <code>tenant_users</code> Redis SET</strong>，租户强踢直查 PG <code>users</code></td></tr>
+            <tr><td><code>ls:sys:sms:code:{scene}:{mobile}</code></td><td>Hash</td><td><code>MULTI</code> 设 300s；单条原子 Lua 校验，通过或错 5 次即 <code>DEL</code></td><td>消除 TOCTOU 并发竞态</td></tr>
+            <tr><td><code>ls:sys:sms:cd:{scene}:{mobile}</code></td><td>String</td><td>单命令 <code>SET ... EX 60</code></td><td>同手机号+场景重发冷却</td></tr>
+            <tr><td><code>ls:sys:sms:day:{mobile}:{YYYYMMDD}</code></td><td>String (Int)</td><td>原子 Lua <code>INCR</code> + <code>EXPIRE 86400 NX</code></td><td>单手机号每日上限 10 次，绝无 <code>TTL=-1</code> 死 Key</td></tr>
+            <tr><td><code>ls:sys:sms:ip:{ip}:{YYYYMMDDHH}</code></td><td>String (Int)</td><td>原子 Lua <code>INCR</code> + <code>EXPIRE 3600 NX</code></td><td>单 IP 每小时上限 30 次，绝无 <code>TTL=-1</code> 死 Key</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="flow">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">route</span>核心数据流</h2>
+
+      <figure class="diagram" data-diagram>
+        <div class="diagram-output" tabindex="0" hidden></div>
+        <figcaption>商家自助注册主链路：前置唯一性校验 → 短信限流发送 → 验证码一次性消费 → 单事务原子建租户/默认总店/主理人 → 签发商家 Cookie。</figcaption>
+        <details>
+          <summary>查看图源</summary>
+          <pre data-mermaid>sequenceDiagram
+    accTitle: 商家自助注册与原子初始化时序
+    actor M as 商家浏览器
+    participant API as apps/api (AuthRoutes)
+    participant SMS as SmsService (Redis)
+    participant DB as PG16 (AuthRepository)
+    participant SES as SessionStore (Redis)
+
+    M-&gt;&gt;API: POST /api/v1/auth/sms/send { mobile, scene: 'register' }
+    API-&gt;&gt;DB: findUserByMobile(mobile)
+    alt 手机号已注册
+        API--&gt;&gt;M: 409 RESOURCE_CONFLICT
+    else 未注册
+        API-&gt;&gt;SMS: 校验冷却(60s)/日限(10)/IP限(30) + 发送(dev固定/prod真发)
+        API--&gt;&gt;M: 200 { cooldownSeconds: 60 }
+    end
+
+    M-&gt;&gt;API: POST /api/v1/auth/register { 6 字段 }
+    API-&gt;&gt;SMS: verifyAndConsumeCode (连续错5次作废)
+    API-&gt;&gt;DB: 单事务创建 tenants(UNVERIFIED) + stores(总店) + users(tenant_owner)
+    API-&gt;&gt;SES: createSession('merchant') + 维护 5 会话并发上限
+    API--&gt;&gt;M: 201 Set-Cookie: ls_sid (HttpOnly, Host-Only) + SessionPayload</pre>
+        </details>
+      </figure>
+
+      <figure class="diagram" data-diagram>
+        <div class="diagram-output" tabindex="0" hidden></div>
+        <figcaption>双端鉴权、X-Store-Id 校验与按需 KYB 守卫：会话失效返 401 REAUTH，门店越权返 403，基础能力免认证放行，仅直播/AI 外呼命中 requireKyb 时返 403 COMPLETE_KYB。</figcaption>
+        <details>
+          <summary>查看图源</summary>
+          <pre data-mermaid>sequenceDiagram
+    accTitle: 双端鉴权、门店切换与按需 KYB 守卫时序
+    actor C as 商家端 / 管理端浏览器
+    participant G as auth-guard 插件
+    participant SES as SessionStore (Redis)
+    participant DB as PG16 (RLS 事务)
+
+    C-&gt;&gt;G: 业务请求 (Cookie: ls_sid, 可选 X-Store-Id)
+    G-&gt;&gt;SES: getAndTouch(scope, sid)
+    alt Cookie 缺失
+        G--&gt;&gt;C: 401 AUTH_UNAUTHORIZED
+    else Session 不存在（过期或被强踢）
+        G--&gt;&gt;C: 401 AUTH_SESSION_EXPIRED (action: REAUTH)
+    else Session 有效
+        G-&gt;&gt;DB: 校验用户 ACTIVE、租户非 ARCHIVED 及 X-Store-Id 归属
+        alt X-Store-Id 越权或非本租户门店
+            G--&gt;&gt;C: 403 AUTH_FORBIDDEN
+        else UNVERIFIED 且命中 requireKyb 路由（直播/AI外呼）
+            G--&gt;&gt;C: 403 TENANT_UNVERIFIED (action: COMPLETE_KYB)
+        else 通过（含基础经营能力免 KYB 放行）
+            G-&gt;&gt;DB: withTenantTransaction(tenantId) 执行业务 SQL
+            G--&gt;&gt;C: 200 业务响应
+        end
+    end</pre>
+        </details>
+      </figure>
+    </section>
+
+    <section id="modules">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">shield</span>模块抽象与端口边界</h2>
+      <figure class="diagram" data-diagram>
+        <div class="diagram-output" tabindex="0" hidden></div>
+        <figcaption>六边形端口隔离：短信发送（dev/prod）与会话存储（Redis/InMemory）均通过 Port 注入，保持单测零外部依赖与生产 Fail-Fast。</figcaption>
+        <details>
+          <summary>查看图源</summary>
+          <pre data-mermaid>classDiagram
+    accTitle: 认证域核心端口与服务抽象
+    class SmsProviderPort {
+        &lt;&lt;interface&gt;&gt;
+        +sendCode(mobile, scene, code, traceId) Promise~void~
+    }
+    class DevFixedSmsAdapter {
+        +sendCode() Promise~void~
+    }
+    class AliyunSmsAdapter {
+        +sendCode() Promise~void~
+    }
+    class SessionStorePort {
+        &lt;&lt;interface&gt;&gt;
+        +createSession(input) Promise~SessionRecord~
+        +getAndTouch(scope, sid) Promise~SessionRecord | null~
+        +revokeSession(scope, sid) Promise~boolean~
+        +revokeUserSessions(scope, userId) Promise~number~
+        +revokeTenantSessions(tenantId) Promise~RevokeResult~
+    }
+    class RedisSessionStore
+    class InMemorySessionStore
+    class AuthService {
+        +sendSms(input)
+        +registerMerchant(input)
+        +loginMerchantByPassword(input)
+        +loginMerchantBySms(input)
+        +resetMerchantPassword(input)
+        +loginAdmin(input)
+        +kickUser(actor, userId, reason)
+        +kickTenant(actor, tenantId, reason)
+    }
+
+    SmsProviderPort &lt;|.. DevFixedSmsAdapter
+    SmsProviderPort &lt;|.. AliyunSmsAdapter
+    SessionStorePort &lt;|.. RedisSessionStore
+    SessionStorePort &lt;|.. InMemorySessionStore
+    AuthService --&gt; SmsProviderPort
+    AuthService --&gt; SessionStorePort</pre>
+        </details>
+      </figure>
+    </section>
+
+    <section id="ui">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">palette</span>科技感、专业、大气的登录页与注册页架构</h2>
+      <p>锚定视觉参考图 <code>docs/ui/灵枢 AI 企业经营平台登录页-5.png</code>，全面升级 <code>packages/ui/src/auth-layout.tsx</code> 与表单输入组件：</p>
+      <ul>
+        <li><strong>冰蓝氛围光画布</strong>：纯白底叠加 <code>color-mix(in srgb, var(--color-brand) 10%, transparent)</code> 与 <code>var(--color-accent)</code> 柔光波浪，零硬编码 Hex、零紫色。</li>
+        <li><strong>左侧科技感 Hero + 等距枢纽图（<code>AuthVisualShowcase</code>）</strong>：大号双行标题（「灵枢 AI」+ 飞书蓝→轻盈青渐变「AI 经营总管家」）、4 项蓝圈对勾价值行、中心 3D 悬浮灵枢闪电基座与虚线轨道连接的 6 张玻璃态能力浮卡（管理端 <code>variant="admin"</code> 切换为 4 张 Control Plane 浮卡）。</li>
+        <li><strong>右侧悬浮白卡 + 权益与信任背书</strong>：居中大号 <code>BrandLogo</code>、图标+文字 Tab 切换、带前缀图标的 <code>36px</code> 输入框、商家端底部「9.9 元企业认证立返 50 元算力积分」冰蓝权益条、卡片正下方 4 项信任背书底栏。</li>
+        <li><strong>注册页单屏紧凑编排</strong>：标准 6 字段（手机号、验证码、密码、企业/品牌名、主理人姓名、所属行业下拉）合理两列紧凑排布，1080p 一屏完整呈现。</li>
+      </ul>
+    </section>
+
+    <section id="code">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">folder</span>变更文件与核心代码</h2>
+      <pre tabindex="0"><code class="language-diff">+ docker-compose.yml                                               # 本地 PG16 (pgvector) + Redis 7 编排
++ docker/postgres/init-roles.sql                                   # 创建非超管 NOBYPASSRLS 角色 lingshu_app
+! packages/shared/src/errors.ts                                    # 新增 5 个认证/未实名错误码与构造器
+! packages/shared/src/enums.ts                                     # 新增 SmsScene 与 8 档 TenantIndustry 枚举
+! packages/shared/src/tenant.ts                                    # 扩展双端隔离 Session 与 SMS RedisKeys
++ packages/db/migrations/0003_rls_app_role_and_hardening.sql       # FORCE RLS + 显式 WITH CHECK + lingshu_app 授权
++ packages/db/src/repositories/{tenant,store,user,auth,audit}.repository.ts  # 真库 Drizzle Repository
++ packages/db/src/rls.integration.test.ts                          # 非超管跨租户 RLS 真库渗透集成测试
++ apps/api/src/modules/auth/{password,sms.port,sms.service,session.store,auth.service,auth.routes}.ts
++ apps/api/src/plugins/auth-guard.ts                               # 双端 Cookie 鉴权 + X-Store-Id + UNVERIFIED 守卫
++ apps/api/scripts/seed-admin.ts                                   # 平台管理员幂等初始化 CLI 脚本
+! apps/api/src/config/env.ts                                       # 生产 SMS_PROVIDER/凭证 Fail-Fast 强校验
+! apps/api/src/modules/m1/m1.routes.ts                             # 移除 Header 注入，切换 auth-guard 与 PG 真库
++ packages/ui/src/auth-visual-showcase.tsx                         # 科技感等距闪电枢纽与 6 玻璃态能力浮卡
+! packages/ui/src/auth-layout.tsx                                  # 冰蓝氛围光双栏布局 + 权益条 + 信任背书
+! packages/ui/src/form-field.tsx                                   # TextInput / PasswordInput 支持 prefixIcon
++ apps/web-merchant/src/api-client.ts                              # 自动携带 credentials 与 X-Store-Id
++ apps/web-merchant/src/pages/{MerchantLoginPage,MerchantRegisterPage,MerchantForgotPasswordPage}.tsx
++ apps/web-merchant/src/components/KybGateModal.tsx                # UNVERIFIED 高敏拦截引导弹窗
+- apps/web-merchant/src/pages/AuthPlaceholderPage.tsx              # 移除占位认证页
+! apps/web-merchant/src/session/merchant-session.tsx               # 切换真实 /api/v1/auth/me 与登出
+! apps/web-admin/src/pages/{AdminLoginPage,TenantsPage}.tsx        # 纯密码登录 + 租户强制下线二次确认
+! apps/web-admin/src/session/admin-session.tsx                     # 切换真实 /api/v1/admin/auth/me 与登出
+! apps/web-admin/vite.config.ts                                    # 移除开发态 Header 注入代理</code></pre>
+
+      <h3><span class="material-symbols-outlined" aria-hidden="true">code</span>核心片段 1：Redis Session 并发上限（≤5 FIFO 挤出） · 拟议代码</h3>
+      <pre tabindex="0"><code class="language-typescript">// apps/api/src/modules/auth/session.store.ts（设计示意）
+const total = await redis.zcard(userSetKey);
+if (total &gt; MAX_CONCURRENT_SESSIONS) {
+  const overflow = total - MAX_CONCURRENT_SESSIONS;
+  const evictedSids = await redis.zrange(userSetKey, 0, overflow - 1); // 按最早创建时间挤出
+  if (evictedSids.length &gt; 0) {
+    const cleanup = redis.multi().zrem(userSetKey, ...evictedSids);
+    for (const oldSid of evictedSids) {
+      cleanup.del(RedisKeys.scopedSession(input.scope, oldSid));
+    }
+    await cleanup.exec();
+  }
+}</code></pre>
+
+      <h3><span class="material-symbols-outlined" aria-hidden="true">code</span>核心片段 2：商家端鉴权、门店归属与 UNVERIFIED 守卫 · 拟议代码</h3>
+      <pre tabindex="0"><code class="language-typescript">// apps/api/src/plugins/auth-guard.ts（设计示意）
+const sid = req.cookies[SESSION_COOKIE_NAME]; // 双端统一 Host-Only Cookie 'ls_sid'
+if (!sid) throw AppError.unauthorized('请先登录后再继续操作');
+
+const session = await deps.sessionStore.getAndTouch('merchant', sid);
+if (!session) throw AppError.sessionExpired('登录状态已过期，请重新登录');
+if (session.role === 'platform_admin') throw AppError.forbidden('管理端账号不可访问商家端');
+
+if (opts.requireKyb &amp;&amp; state.tenant.status === 'UNVERIFIED') {
+  throw AppError.tenantUnverified('开通直播与 AI 外呼需完成企业认证'); // 仅直播/AI外呼按需拦截
+}
+if (state.user.role !== 'tenant_owner' &amp;&amp; requestedStoreId &amp;&amp; requestedStoreId !== state.user.storeId) {
+  throw AppError.forbidden('当前角色仅可访问所属门店数据'); // 防止单店员工越权切换门店
+}</code></pre>
+
+      <h3><span class="material-symbols-outlined" aria-hidden="true">code</span>核心片段 3：PG16 FORCE RLS 与显式 WITH CHECK · 拟议 SQL</h3>
+      <pre tabindex="0"><code class="language-sql">-- packages/db/migrations/0003_rls_app_role_and_hardening.sql（设计示意）
+ALTER TABLE stores ENABLE ROW LEVEL SECURITY;
+ALTER TABLE stores FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation_policy ON stores
+  USING (
+    current_setting('app.is_platform_admin', true) = 'true'
+    OR tenant_id = current_setting('app.current_tenant_id', true)
+  )
+  WITH CHECK (
+    current_setting('app.is_platform_admin', true) = 'true'
+    OR tenant_id = current_setting('app.current_tenant_id', true)
+  );</code></pre>
+    </section>
+
+    <section id="summary">
+      <h2>方案小结</h2>
+      <p>本方案在不引入重型原生编译依赖的前提下，完成了从 M1 内存态 Header 注入到生产级 PG16 + Redis 7 双端隔离认证底座的跃迁：Redis Session 以 ZSET + Set 支撑 5 会话并发上限与毫秒级单账号/租户强踢，PG16 以 <code>lingshu_app (NOBYPASSRLS)</code> + <code>FORCE RLS</code> 锁死跨租户零泄露底线，前端以语义 Token 100% 还原参考图的科技感大气登录与注册体验。</p>
+    </section>
+  </main>
+
+  <script type="module">
+    window.hljs?.highlightAll();
+    document.fonts.load('20px "Material Symbols Outlined"').then(fonts => {
+      if (fonts.length) document.documentElement.classList.add('symbols-ready');
+    }).catch(() => {});
+
+    const diagrams = [...document.querySelectorAll('[data-diagram]')];
+    if (diagrams.length) {
+      try {
+        const { default: mermaid } = await import('https://cdn.jsdelivr.net/npm/mermaid@11.16.0/dist/mermaid.esm.min.mjs');
+        const colorScheme = matchMedia('(prefers-color-scheme: dark)');
+        let pending = Promise.resolve();
+        let renderedTheme;
+
+        async function renderDiagrams() {
+          const theme = colorScheme.matches ? 'dark' : 'neutral';
+          if (theme === renderedTheme) return;
+          mermaid.initialize({
+            startOnLoad: false,
+            securityLevel: 'strict',
+            suppressErrorRendering: true,
+            htmlLabels: false,
+            theme,
+            fontFamily: getComputedStyle(document.body).fontFamily
+          });
+          for (const [index, figure] of diagrams.entries()) {
+            const output = figure.querySelector('.diagram-output');
+            const source = figure.querySelector('[data-mermaid]');
+            try {
+              const { svg } = await mermaid.render(`review-${theme}-${index + 1}`, source.textContent.trim());
+              output.innerHTML = svg;
+              const drawing = output.querySelector('svg');
+              drawing.style.setProperty('--diagram-width', `${drawing.viewBox.baseVal.width}px`);
+              output.hidden = false;
+              source.closest('details').hidden = true;
+            } catch (error) {
+              output.hidden = true;
+              source.closest('details').hidden = false;
+              console.warn('图表未能绘制', error);
+            }
+          }
+          renderedTheme = theme;
+        }
+
+        function scheduleRender() {
+          pending = pending.then(renderDiagrams);
+        }
+
+        colorScheme.addEventListener('change', scheduleRender);
+        scheduleRender();
+      } catch (error) {
+        console.warn('图表组件未能加载', error);
+      }
+    }
+  </script>
+</body>
+</html>

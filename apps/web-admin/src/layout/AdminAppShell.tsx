@@ -1,11 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router';
 import { Bell, HelpCircle, LogOut } from 'lucide-react';
 import { hasAnyPermission } from '@lingshu/shared/permissions';
 import {
   AppShell,
+  AuthRedirectingView,
   BrandLogo,
-  ErrorPage,
   Popover,
   StatusBadge,
   toast,
@@ -88,7 +88,7 @@ export function AdminAppShell() {
               type="button"
               onClick={() => {
                 setUserMenuOpen(false);
-                void logout();
+                void logout().then(() => navigate('/login', { replace: true }));
               }}
               className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-label font-medium text-danger transition-colors hover:bg-danger-subtle"
             >
@@ -101,16 +101,19 @@ export function AdminAppShell() {
     </div>
   );
 
-  if (status === 'unauthenticated') {
+  const shouldAutoRedirect = status === 'unauthenticated';
+  const loginTargetUrl = useMemo(() => {
     const redirect = encodeURIComponent(`${location.pathname}${location.search}`);
-    return (
-      <ErrorPage
-        variant="401"
-        fullPage
-        onPrimaryAction={() => void navigate(`/login?redirect=${redirect}`, { replace: true })}
-        onSecondaryAction={() => void navigate('/overview', { replace: true })}
-      />
-    );
+    return `/login?redirect=${redirect}`;
+  }, [location.pathname, location.search]);
+
+  useEffect(() => {
+    if (!shouldAutoRedirect) return;
+    void navigate(loginTargetUrl, { replace: true });
+  }, [shouldAutoRedirect, loginTargetUrl, navigate]);
+
+  if (shouldAutoRedirect) {
+    return <AuthRedirectingView message="当前尚未登录或会话已失效，正在前往管理端登录页…" />;
   }
 
   return (

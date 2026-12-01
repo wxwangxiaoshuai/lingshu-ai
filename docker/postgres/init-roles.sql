@@ -1,0 +1,14 @@
+-- 初始化非超级用户应用角色 lingshu_app（受 RLS 约束，严禁 BYPASSRLS）
+-- 迁移脚本使用 postgres（DATABASE_MIGRATE_URL），应用运行时与 RLS 集成测试使用 lingshu_app（DATABASE_URL）
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lingshu_app') THEN
+    CREATE ROLE lingshu_app LOGIN PASSWORD 'lingshu_app_dev' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+  ELSE
+    ALTER ROLE lingshu_app NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+  END IF;
+END $$;
+
+GRANT CONNECT ON DATABASE lingshu_ai TO lingshu_app;
+GRANT USAGE ON SCHEMA public TO lingshu_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO lingshu_app;

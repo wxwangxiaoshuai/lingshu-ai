@@ -1,26 +1,59 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router';
 import { Bell, HelpCircle, LogOut } from 'lucide-react';
 import { hasAnyPermission } from '@lingshu/shared/permissions';
 import {
   AppShell,
+  AuthRedirectingView,
   BrandLogo,
-  ErrorPage,
+  DismissibleNoticeBar,
   Popover,
   StatusBadge,
   toast,
   type AppShellNavGroup,
 } from '@lingshu/ui';
+import { KybGateModal } from '../components/KybGateModal';
 import { MERCHANT_PRIMARY_ROUTES } from '../router/routes';
 import { MERCHANT_ROLE_LABELS, useMerchantSession } from '../session/merchant-session';
 import { PlanLedgerSummaryCard } from './PlanLedgerSummaryCard';
 import { StoreSwitcher } from './StoreSwitcher';
+
+function getBannerDismissKey(tenantId: string): string {
+  return `ls.merchant.kybBannerDismissed.${tenantId}`;
+}
+
+function readBannerDismissed(tenantId: string | undefined): boolean {
+  if (!tenantId) return false;
+  try {
+    return globalThis.localStorage?.getItem(getBannerDismissKey(tenantId)) === '1';
+  } catch {
+    return false;
+  }
+}
 
 export function MerchantAppShell() {
   const { status, user, tenant, pendingApprovalCount, logout } = useMerchantSession();
   const location = useLocation();
   const navigate = useNavigate();
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [dismissedTenantId, setDismissedTenantId] = useState<string | null>(null);
+
+  const showUnverifiedWelfareBanner =
+    status === 'authenticated' &&
+    user?.role === 'tenant_owner' &&
+    tenant?.status === 'UNVERIFIED' &&
+    dismissedTenantId !== tenant.id &&
+    !readBannerDismissed(tenant.id);
+
+  const handleDismissBanner = () => {
+    if (!tenant) return;
+    try {
+      globalThis.localStorage?.setItem(getBannerDismissKey(tenant.id), '1');
+    } catch {
+      // 隐私模式降级
+    }
+    setDismissedTenantId(tenant.id);
+  };
 
   const navGroups = useMemo<readonly AppShellNavGroup[]>(() => {
     if (!user) return [];
@@ -110,7 +143,7 @@ export function MerchantAppShell() {
               type="button"
               onClick={() => {
                 setUserMenuOpen(false);
-                void logout();
+                void logout().then(() => navigate('/login', { replace: true }));
               }}
               className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-label font-medium text-danger transition-colors hover:bg-danger-subtle"
             >
@@ -123,45 +156,61 @@ export function MerchantAppShell() {
     </div>
   );
 
-  if (status === 'unauthenticated') {
+  const shouldAutoRedirect = status === 'unauthenticated';
+  const loginTargetUrl = useMemo(() => {
     const redirect = encodeURIComponent(`${location.pathname}${location.search}`);
-    return (
-      <ErrorPage
-        variant="401"
-        fullPage
-        onPrimaryAction={() => void navigate(`/login?redirect=${redirect}`, { replace: true })}
-        onSecondaryAction={() => void navigate('/workbench', { replace: true })}
-      />
-    );
+    return `/login?redirect=${redirect}`;
+  }, [location.pathname, location.search]);
+
+  useEffect(() => {
+    if (!shouldAutoRedirect) return;
+    void navigate(loginTargetUrl, { replace: true });
+  }, [shouldAutoRedirect, loginTargetUrl, navigate]);
+
+  if (shouldAutoRedirect) {
+    return <AuthRedirectingView message="当前尚未登录或会话已失效，正在前往登录页…" />;
   }
 
   return (
-    <AppShell
-      sidebarVariant="merchant"
-      storageKey="ls.merchant.sidebar.collapsed"
-      navAriaLabel="商家端主导航"
-      brand={brand}
-      searchPlaceholder="搜索客户、任务、内容…"
-      onSearchTrigger={() => toast.info('全局搜索功能即将上线')}
-      headerActions={headerActions}
-      navGroups={navGroups}
-      activePath={location.pathname}
-      canvasMode={canvasMode}
-      sidebarHeader={({ collapsed }) => <StoreSwitcher collapsed={collapsed} />}
-      sidebarFooter={({ collapsed }) => <PlanLedgerSummaryCard collapsed={collapsed} />}
-      renderNavLink={({ item, active, onSelect, className, children }) => (
-        <Link
-          to={item.path}
-          aria-current={active ? 'page' : undefined}
-          aria-label={item.label}
-          className={className}
-          onClick={onSelect}
-        >
-          {children}
-        </Link>
-      )}
-    >
-      <Outlet />
-    </AppShell>
+    <>
+      <AppShell
+        sidebarVariant="merchant"
+        storageKey="ls.merchant.sidebar.collapsed"
+        navAriaLabel="商家端主导航"
+        brand={brand}
+        searchPlaceholder="搜索客户、任务、内容…"
+        onSearchTrigger={() => toast.info('全局搜索功能即将上线')}
+        headerActions={headerActions}
+        navGroups={navGroups}
+        activePath={location.pathname}
+        canvasMode={canvasMode}
+        sidebarHeader={({ collapsed }) => <StoreSwitcher collapsed={collapsed} />}
+        sidebarFooter={({ collapsed }) => <PlanLedgerSummaryCard collapsed={collapsed} />}
+        renderNavLink={({ item, active, onSelect, className, children }) => (
+          <Link
+            to={item.path}
+            aria-current={active ? 'page' : undefined}
+            aria-label={item.label}
+            className={className}
+            onClick={onSelect}
+          >
+            {children}
+          </Link>
+        )}
+      >
+        {showUnverifiedWelfareBanner ? (
+          <DismissibleNoticeBar
+            badge="新用户专享"
+            message="9.9 元完成企业认证立返 50 元算力积分，并可随时开通 AI 外呼与直播能力。"
+            actionLabel="了解认证福利"
+            onAction={() => void navigate('/settings/kyb')}
+            dismissAriaLabel="关闭认证福利提示"
+            onDismiss={handleDismissBanner}
+          />
+        ) : null}
+        <Outlet />
+      </AppShell>
+      <KybGateModal />
+    </>
   );
 }

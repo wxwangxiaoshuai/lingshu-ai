@@ -1,11 +1,24 @@
 import { Navigate, Route, Routes, useNavigate } from 'react-router';
-import { AppErrorBoundary, AppToaster, ComingSoonState, PageContainer } from '@lingshu/ui';
+import {
+  AppErrorBoundary,
+  AppToaster,
+  ComingSoonState,
+  FeishuButton,
+  LarkCard,
+  PageContainer,
+  StatusBadge,
+  toast,
+} from '@lingshu/ui';
+import { MerchantApiError, merchantAuthApi } from './api-client';
 import { MerchantAppShell } from './layout/MerchantAppShell';
-import { MerchantAuthPage } from './pages/AuthPlaceholderPage';
+import { MerchantForgotPasswordPage } from './pages/MerchantForgotPasswordPage';
+import { MerchantLoginPage } from './pages/MerchantLoginPage';
+import { MerchantRegisterPage } from './pages/MerchantRegisterPage';
 import { SettingsIndexRedirect, SettingsLayout } from './pages/SettingsLayout';
 import { WorkbenchPage } from './pages/WorkbenchPage';
 import { MerchantNotFoundPage, MerchantRouteGuard } from './router/route-guard';
 import { MERCHANT_PRIMARY_ROUTES, MERCHANT_SETTINGS_ROUTES } from './router/routes';
+import { useMerchantSession } from './session/merchant-session';
 
 function MerchantComingSoonPage(props: {
   moduleName: string;
@@ -33,17 +46,85 @@ function MerchantComingSoonPage(props: {
   );
 }
 
+/** 直播与 AI 外呼按需实名认证守卫入口（AC-10 / UI-04） */
+function ReachEntryPage() {
+  const { tenant, openKybPrompt } = useMerchantSession();
+
+  const handleEnableCapability = async (capability: 'live' | 'outbound_call') => {
+    if (tenant?.status === 'UNVERIFIED') {
+      openKybPrompt();
+      return;
+    }
+    try {
+      await merchantAuthApi.checkReachAccess(capability);
+      toast.success(capability === 'live' ? '直播助播权限校验通过' : 'AI 外呼权限校验通过');
+    } catch (err) {
+      if (err instanceof MerchantApiError && err.action === 'COMPLETE_KYB') {
+        openKybPrompt();
+        return;
+      }
+      toast.error(err instanceof MerchantApiError ? err.message : '操作失败，请稍后重试');
+    }
+  };
+
+  return (
+    <PageContainer title="直播与外呼" description="AI 直播助播与智能外呼触达中心">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <LarkCard className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-section font-semibold text-content">AI 外呼任务</h2>
+            <StatusBadge tone={tenant?.status === 'UNVERIFIED' ? 'orange' : 'green'}>
+              {tenant?.status === 'UNVERIFIED' ? '需企业认证' : '已就绪'}
+            </StatusBadge>
+          </div>
+          <p className="text-body text-content-muted">
+            批量回访潜客线索并实时沉淀意向标签，依据电信合规要求需企业实名认证后启用。
+          </p>
+          <FeishuButton
+            type="button"
+            variant="primary"
+            onClick={() => void handleEnableCapability('outbound_call')}
+          >
+            开通 AI 外呼
+          </FeishuButton>
+        </LarkCard>
+
+        <LarkCard className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-section font-semibold text-content">AI 直播助播</h2>
+            <StatusBadge tone={tenant?.status === 'UNVERIFIED' ? 'orange' : 'green'}>
+              {tenant?.status === 'UNVERIFIED' ? '需企业认证' : '已就绪'}
+            </StatusBadge>
+          </div>
+          <p className="text-body text-content-muted">
+            直播间自动互动答疑与商品讲解，依据直播合规要求需企业实名认证后启用。
+          </p>
+          <FeishuButton
+            type="button"
+            variant="secondary"
+            onClick={() => void handleEnableCapability('live')}
+          >
+            开通直播助播
+          </FeishuButton>
+        </LarkCard>
+      </div>
+    </PageContainer>
+  );
+}
+
 export function App() {
   const placeholderPrimaryRoutes = MERCHANT_PRIMARY_ROUTES.filter(
-    (route) => route.id !== 'workbench' && route.id !== 'settings',
+    (route) => route.id !== 'workbench' && route.id !== 'settings' && route.id !== 'reach',
   );
+  const reachRoute = MERCHANT_PRIMARY_ROUTES.find((route) => route.id === 'reach');
 
   return (
     <AppErrorBoundary>
       <AppToaster />
       <Routes>
-        <Route path="/login" element={<MerchantAuthPage mode="login" />} />
-        <Route path="/register" element={<MerchantAuthPage mode="register" />} />
+        <Route path="/login" element={<MerchantLoginPage />} />
+        <Route path="/register" element={<MerchantRegisterPage />} />
+        <Route path="/forgot-password" element={<MerchantForgotPasswordPage />} />
 
         <Route element={<MerchantAppShell />}>
           <Route index element={<Navigate to="/workbench" replace />} />
@@ -56,6 +137,21 @@ export function App() {
               </MerchantRouteGuard>
             }
           />
+
+          {reachRoute ? (
+            <Route
+              path={reachRoute.path}
+              element={
+                <MerchantRouteGuard
+                  requiredPermissions={reachRoute.requiredPermissions}
+                  entitlementKey={reachRoute.entitlementKey}
+                  entitlementLabel={reachRoute.label}
+                >
+                  <ReachEntryPage />
+                </MerchantRouteGuard>
+              }
+            />
+          ) : null}
 
           {placeholderPrimaryRoutes.map((route) => (
             <Route

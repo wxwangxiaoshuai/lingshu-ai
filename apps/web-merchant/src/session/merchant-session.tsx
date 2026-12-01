@@ -1,7 +1,22 @@
-import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
-import type { PlanCode, StoreId, TenantId, UserId, UserRole } from '@lingshu/shared';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
+import type { PlanCode, StoreId, TenantId, TenantStatus, UserId, UserRole } from '@lingshu/shared';
 import { hasPermission } from '@lingshu/shared/permissions';
 import { toast } from '@lingshu/ui';
+import {
+  clearStoredMerchantStoreId,
+  MERCHANT_STORE_STORAGE_KEY,
+  merchantAuthApi,
+  registerMerchantSessionExpiredHandler,
+  type MerchantAuthPayload,
+} from '../api-client';
 
 export type MerchantRole = Exclude<UserRole, 'platform_admin'>;
 
@@ -11,6 +26,17 @@ export interface StoreSummary {
   readonly city?: string;
 }
 
+export interface MerchantTenantInfo {
+  readonly id: TenantId;
+  readonly name: string;
+  readonly status?: TenantStatus;
+  readonly planCode: PlanCode;
+  readonly planName: string;
+  readonly creditBalance: number;
+  readonly telecomBalanceMicros: number;
+  readonly entitlementKeys: readonly string[];
+}
+
 export interface MerchantSessionValue {
   readonly status: 'loading' | 'authenticated' | 'unauthenticated';
   readonly user: {
@@ -18,20 +44,17 @@ export interface MerchantSessionValue {
     readonly name: string;
     readonly role: MerchantRole;
   } | null;
-  readonly tenant: {
-    readonly id: TenantId;
-    readonly name: string;
-    readonly planCode: PlanCode;
-    readonly planName: string;
-    readonly creditBalance: number;
-    readonly telecomBalanceMicros: number;
-    readonly entitlementKeys: readonly string[];
-  } | null;
+  readonly tenant: MerchantTenantInfo | null;
   readonly stores: readonly StoreSummary[];
   readonly currentStoreId: StoreId | null;
   readonly pendingApprovalCount: number;
+  readonly kybPromptOpen: boolean;
+  readonly openKybPrompt: () => void;
+  readonly closeKybPrompt: () => void;
   readonly setCurrentStoreId: (storeId: StoreId) => void;
-  readonly logout: () => Promise<void> | void;
+  readonly applyAuthPayload: (payload: MerchantAuthPayload) => void;
+  readonly refreshSession: () => Promise<void>;
+  readonly logout: () => Promise<void>;
 }
 
 export const MERCHANT_ROLE_LABELS: Record<MerchantRole, string> = {
@@ -39,8 +62,6 @@ export const MERCHANT_ROLE_LABELS: Record<MerchantRole, string> = {
   store_manager: '店长',
   store_operator: '门店执行专员',
 };
-
-const STORE_STORAGE_KEY = 'ls.merchant.currentStoreId';
 
 const DEFAULT_STORES: readonly StoreSummary[] = [
   { id: 'st_jingan_01' as StoreId, name: '静安旗舰店', city: '上海' },
@@ -72,7 +93,7 @@ export function canSwitchOrManageStore(
 
 function readStoredStoreId(): string | null {
   try {
-    return globalThis.localStorage?.getItem(STORE_STORAGE_KEY) ?? null;
+    return globalThis.localStorage?.getItem(MERCHANT_STORE_STORAGE_KEY) ?? null;
   } catch {
     return null;
   }
@@ -80,31 +101,37 @@ function readStoredStoreId(): string | null {
 
 function writeStoredStoreId(storeId: StoreId): void {
   try {
-    globalThis.localStorage?.setItem(STORE_STORAGE_KEY, storeId);
+    globalThis.localStorage?.setItem(MERCHANT_STORE_STORAGE_KEY, storeId);
   } catch {
     // 隐私模式优雅降级
   }
 }
 
-function parseDevPreviewOverrides(): {
-  role: MerchantRole;
-  singleStore: boolean;
-  status: MerchantSessionValue['status'];
-} {
-  if (!import.meta.env.DEV || typeof window === 'undefined') {
-    return { role: 'tenant_owner', singleStore: false, status: 'authenticated' };
-  }
-  const params = new URLSearchParams(window.location.search);
-  const roleParam = params.get('demoRole');
-  const role: MerchantRole =
-    roleParam === 'store_manager' || roleParam === 'store_operator' || roleParam === 'tenant_owner'
-      ? roleParam
-      : 'tenant_owner';
-  const singleStore = params.get('demoStores') === '1';
-  const statusParam = params.get('demoStatus');
-  const status: MerchantSessionValue['status'] =
-    statusParam === 'loading' || statusParam === 'unauthenticated' ? statusParam : 'authenticated';
-  return { role, singleStore, status };
+function mapPayloadToState(payload: MerchantAuthPayload) {
+  const isTrial = payload.tenant.status === 'UNVERIFIED' || payload.tenant.status === 'KYB_TRIAL';
+  return {
+    user: {
+      id: payload.user.id,
+      name: payload.user.displayName,
+      role: payload.user.role,
+    },
+    tenant: {
+      id: payload.tenant.id,
+      name: payload.tenant.name,
+      status: payload.tenant.status,
+      planCode: (isTrial ? 'KYB_TRIAL' : 'GROWTH') as PlanCode,
+      planName: isTrial ? '体验版' : '成长版',
+      creditBalance: 0,
+      telecomBalanceMicros: 0,
+      entitlementKeys: DEFAULT_ENTITLEMENTS,
+    },
+    stores: payload.stores.map((s) => ({
+      id: s.id,
+      name: s.name,
+      city: s.city || undefined,
+    })),
+    currentStoreId: payload.currentStoreId ?? payload.stores[0]?.id ?? null,
+  };
 }
 
 const MerchantSessionContext = createContext<MerchantSessionValue | null>(null);
@@ -112,7 +139,7 @@ const MerchantSessionContext = createContext<MerchantSessionValue | null>(null);
 export interface MerchantSessionOverride {
   status?: MerchantSessionValue['status'];
   user?: MerchantSessionValue['user'];
-  tenant?: MerchantSessionValue['tenant'];
+  tenant?: MerchantTenantInfo | null;
   stores?: readonly StoreSummary[];
   currentStoreId?: StoreId | null;
   pendingApprovalCount?: number;
@@ -120,30 +147,95 @@ export interface MerchantSessionOverride {
 }
 
 /**
- * 商家端会话上下文提供者
- * 997 退出边界：Feature 997 交付 /api/v1/auth/me 与 Cookie Session 后，
- * 替换本 Provider 内部数据源与 logout 实现，外部壳层与业务页面零改造。
+ * 商家端真实会话上下文提供者（CHG-03）：
+ * - 生产/运行时启动调用 GET /api/v1/auth/me 拉取真实 Cookie Session；
+ * - 退出调用 POST /api/v1/auth/logout 并清空本地状态；
+ * - 单测可通过 initialOverride 注入确定态，避免依赖网络。
  */
 export function MerchantSessionProvider(props: {
   children: ReactNode;
   initialOverride?: MerchantSessionOverride;
 }) {
-  const devOverrides = useMemo(() => parseDevPreviewOverrides(), []);
+  const hasOverride = props.initialOverride !== undefined;
+
+  const [remoteStatus, setRemoteStatus] = useState<MerchantSessionValue['status']>(
+    hasOverride ? (props.initialOverride?.status ?? 'authenticated') : 'loading',
+  );
+  const [remoteUser, setRemoteUser] = useState<MerchantSessionValue['user']>(null);
+  const [remoteTenant, setRemoteTenant] = useState<MerchantTenantInfo | null>(null);
+  const [remoteStores, setRemoteStores] = useState<readonly StoreSummary[]>([]);
+  const [kybPromptOpen, setKybPromptOpen] = useState(false);
+
   const stores = useMemo<readonly StoreSummary[]>(() => {
-    if (props.initialOverride?.stores) return props.initialOverride.stores;
-    return devOverrides.singleStore ? DEFAULT_STORES.slice(0, 1) : DEFAULT_STORES;
-  }, [props.initialOverride?.stores, devOverrides.singleStore]);
+    if (hasOverride) {
+      return props.initialOverride?.stores ?? DEFAULT_STORES;
+    }
+    return remoteStores;
+  }, [hasOverride, props.initialOverride?.stores, remoteStores]);
 
   const [selectedStoreId, setSelectedStoreId] = useState<StoreId | null>(() => {
     if (props.initialOverride?.currentStoreId !== undefined) {
       return props.initialOverride.currentStoreId;
     }
     const stored = readStoredStoreId();
-    if (stored && stores.some((s) => s.id === stored)) {
-      return stored as StoreId;
-    }
-    return stores[0]?.id ?? null;
+    if (stored) return stored as StoreId;
+    return hasOverride ? (props.initialOverride?.stores ?? DEFAULT_STORES)[0]?.id ?? null : null;
   });
+
+  const applyAuthPayload = useCallback((payload: MerchantAuthPayload) => {
+    const mapped = mapPayloadToState(payload);
+    setRemoteUser(mapped.user);
+    setRemoteTenant(mapped.tenant);
+    setRemoteStores(mapped.stores);
+    // R-1：getMe() 为防脏 X-Store-Id 永久 403 不带头，此处按返回的合法 stores 列表校对本地已选门店
+    const stored = readStoredStoreId();
+    const validStored =
+      stored && mapped.stores.some((s) => s.id === stored) ? (stored as StoreId) : null;
+    const resolvedStoreId = validStored ?? mapped.currentStoreId;
+    if (resolvedStoreId) {
+      setSelectedStoreId(resolvedStoreId);
+      writeStoredStoreId(resolvedStoreId);
+    } else {
+      clearStoredMerchantStoreId();
+      setSelectedStoreId(null);
+    }
+    setRemoteStatus('authenticated');
+  }, []);
+
+  const refreshSession = useCallback(async () => {
+    if (hasOverride) return;
+    try {
+      const payload = await merchantAuthApi.getMe();
+      applyAuthPayload(payload);
+    } catch {
+      setRemoteUser(null);
+      setRemoteTenant(null);
+      setRemoteStores([]);
+      setRemoteStatus('unauthenticated');
+    }
+  }, [hasOverride, applyAuthPayload]);
+
+  useEffect(() => {
+    registerMerchantSessionExpiredHandler(() => {
+      clearStoredMerchantStoreId();
+      setSelectedStoreId(null);
+      setRemoteUser(null);
+      setRemoteTenant(null);
+      setRemoteStores([]);
+      setRemoteStatus('unauthenticated');
+      const path = typeof window !== 'undefined' ? window.location.pathname : '';
+      const isAuthPage = path === '/login' || path === '/register' || path === '/forgot-password';
+      if (!isAuthPage) {
+        toast.warning('登录状态已过期，请重新登录', { id: 'merchant-session-expired' });
+      }
+    });
+    return () => registerMerchantSessionExpiredHandler(null);
+  }, []);
+
+  useEffect(() => {
+    if (hasOverride) return;
+    void refreshSession();
+  }, [hasOverride, refreshSession]);
 
   const currentStoreId = useMemo<StoreId | null>(() => {
     if (selectedStoreId && stores.some((s) => s.id === selectedStoreId)) {
@@ -152,37 +244,70 @@ export function MerchantSessionProvider(props: {
     return stores[0]?.id ?? null;
   }, [selectedStoreId, stores]);
 
-  const setCurrentStoreId = (storeId: StoreId) => {
-    setSelectedStoreId(storeId);
-    writeStoredStoreId(storeId);
-  };
+  const setCurrentStoreId = useCallback(
+    (storeId: StoreId) => {
+      setSelectedStoreId(storeId);
+      writeStoredStoreId(storeId);
+      // P2-2：切换门店后同步校验并刷新会话数据
+      if (!hasOverride) {
+        void refreshSession();
+      }
+    },
+    [hasOverride, refreshSession],
+  );
 
-  const status = props.initialOverride?.status ?? devOverrides.status;
-  const user: MerchantSessionValue['user'] =
-    props.initialOverride?.user !== undefined
+  const status = hasOverride ? (props.initialOverride?.status ?? 'authenticated') : remoteStatus;
+
+  const user: MerchantSessionValue['user'] = hasOverride
+    ? props.initialOverride?.user !== undefined
       ? props.initialOverride.user
       : status === 'authenticated'
         ? {
             id: 'usr_merchant_demo' as UserId,
             name: '林晚晴',
-            role: devOverrides.role,
+            role: 'tenant_owner',
           }
-        : null;
+        : null
+    : remoteUser;
 
-  const tenant: MerchantSessionValue['tenant'] =
-    props.initialOverride?.tenant !== undefined
+  const tenant: MerchantTenantInfo | null = hasOverride
+    ? props.initialOverride?.tenant !== undefined
       ? props.initialOverride.tenant
       : status === 'authenticated'
         ? {
             id: 'tn_demo_01' as TenantId,
             name: '星辰美业连锁',
+            status: 'ACTIVE',
             planCode: 'GROWTH',
             planName: '成长版',
             creditBalance: 12800,
             telecomBalanceMicros: 368_500_000,
             entitlementKeys: DEFAULT_ENTITLEMENTS,
           }
-        : null;
+        : null
+    : remoteTenant;
+
+  const handleLogout = useCallback(async () => {
+    clearStoredMerchantStoreId();
+    setSelectedStoreId(null);
+    if (props.initialOverride?.logout) {
+      await props.initialOverride.logout();
+      return;
+    }
+    try {
+      await merchantAuthApi.logout();
+    } catch {
+      // 即便后端会话已过期也清空本地状态
+    }
+    setRemoteUser(null);
+    setRemoteTenant(null);
+    setRemoteStores([]);
+    setRemoteStatus('unauthenticated');
+    toast.success('已退出登录');
+  }, [props.initialOverride]);
+
+  const openKybPrompt = useCallback(() => setKybPromptOpen(true), []);
+  const closeKybPrompt = useCallback(() => setKybPromptOpen(false), []);
 
   const value = useMemo<MerchantSessionValue>(
     () => ({
@@ -191,15 +316,30 @@ export function MerchantSessionProvider(props: {
       tenant,
       stores,
       currentStoreId,
-      pendingApprovalCount: props.initialOverride?.pendingApprovalCount ?? 3,
+      pendingApprovalCount: props.initialOverride?.pendingApprovalCount ?? 0,
+      kybPromptOpen,
+      openKybPrompt,
+      closeKybPrompt,
       setCurrentStoreId,
-      logout:
-        props.initialOverride?.logout ??
-        (() => {
-          toast.info('退出登录将在认证底座（Feature 997）上线后启用');
-        }),
+      applyAuthPayload,
+      refreshSession,
+      logout: handleLogout,
     }),
-    [status, user, tenant, stores, currentStoreId, props.initialOverride?.pendingApprovalCount, props.initialOverride?.logout],
+    [
+      status,
+      user,
+      tenant,
+      stores,
+      currentStoreId,
+      props.initialOverride?.pendingApprovalCount,
+      kybPromptOpen,
+      openKybPrompt,
+      closeKybPrompt,
+      setCurrentStoreId,
+      applyAuthPayload,
+      refreshSession,
+      handleLogout,
+    ],
   );
 
   return (

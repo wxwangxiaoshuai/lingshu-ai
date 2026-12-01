@@ -79,3 +79,39 @@ export type CreditLedgerEntryType = z.infer<typeof CreditLedgerEntryTypeSchema>;
 export const TELECOM_LEDGER_ENTRY_TYPES = ['TOPUP', 'CONSUME', 'REFUND'] as const;
 export const TelecomLedgerEntryTypeSchema = z.enum(TELECOM_LEDGER_ENTRY_TYPES);
 export type TelecomLedgerEntryType = z.infer<typeof TelecomLedgerEntryTypeSchema>;
+
+/** 短信验证码业务场景 */
+export const SMS_SCENES = ['register', 'login', 'reset_password'] as const;
+export const SmsSceneSchema = z.enum(SMS_SCENES);
+export type SmsScene = z.infer<typeof SmsSceneSchema>;
+
+/** 双端隔离会话命名空间 */
+export const SESSION_SCOPES = ['merchant', 'admin'] as const;
+export const SessionScopeSchema = z.enum(SESSION_SCOPES);
+export type SessionScope = z.infer<typeof SessionScopeSchema>;
+
+/** 商家所属行业枚举（注册表单必填） */
+export const TENANT_INDUSTRIES = [
+  'local_food',
+  'beauty_health',
+  'retail',
+  'education',
+  'home_service',
+  'culture_tourism',
+  'b2b_service',
+  'general',
+] as const;
+export const TenantIndustrySchema = z.enum(TENANT_INDUSTRIES);
+export type TenantIndustry = z.infer<typeof TenantIndustrySchema>;
+
+/** 商家行业中文显示名映射 */
+export const TENANT_INDUSTRY_LABELS: Record<TenantIndustry, string> = {
+  local_food: '本地餐饮',
+  beauty_health: '美业丽人',
+  retail: '零售商超',
+  education: '教育培训',
+  home_service: '家居生活服务',
+  culture_tourism: '文旅休闲',
+  b2b_service: '企业服务',
+  general: '其他行业',
+};

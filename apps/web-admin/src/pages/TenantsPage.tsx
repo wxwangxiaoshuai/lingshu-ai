@@ -1,14 +1,18 @@
-import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import type { PagedResult, PlanCode, TenantId, TenantStatus } from '@lingshu/shared';
 import {
   EmptyState,
+  FeishuButton,
   LarkCard,
   LightTable,
+  Modal,
   PageContainer,
   PageSkeleton,
   StatusBadge,
+  toast,
 } from '@lingshu/ui';
-import { adminFetch } from '../api-client';
+import { adminAuthApi, adminFetch, ApiHttpError } from '../api-client';
 import { AdminApiErrorPage } from './AdminApiErrorPage';
 
 export interface TenantRow {
@@ -21,10 +25,27 @@ export interface TenantRow {
   telecomBalanceMicros: number;
 }
 
+function truncateTenantName(name: string): string {
+  return name.length > 30 ? `${name.slice(0, 30)}…` : name;
+}
+
 export function TenantsPage() {
+  const [kickTarget, setKickTarget] = useState<TenantRow | null>(null);
+
   const tenants = useQuery({
     queryKey: ['admin-tenants'],
     queryFn: () => adminFetch<PagedResult<TenantRow>>('/api/v1/admin/tenants?page=1&pageSize=20'),
+  });
+
+  const kickMutation = useMutation({
+    mutationFn: (tenantId: TenantId) => adminAuthApi.kickTenant(tenantId, '管理端租户列表强踢'),
+    onSuccess: (res) => {
+      toast.success(`已强制下线该租户（共吊销 ${res.revokedSessions} 个活跃会话）`);
+      setKickTarget(null);
+    },
+    onError: (err) => {
+      toast.error(err instanceof ApiHttpError ? err.message : '强制下线失败，请稍后重试');
+    },
   });
 
   return (
@@ -62,6 +83,7 @@ export function TenantsPage() {
                 <th scope="col" className="px-5 py-3 font-medium">状态</th>
                 <th scope="col" className="px-5 py-3 font-medium">算力积分</th>
                 <th scope="col" className="px-5 py-3 font-medium">独立通讯余额</th>
+                <th scope="col" className="px-5 py-3 text-right font-medium">操作</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-hairline">
@@ -71,7 +93,7 @@ export function TenantsPage() {
                   <td className="px-5 text-content-muted">{row.industry}</td>
                   <td className="px-5 font-mono">{row.planCode}</td>
                   <td className="px-5">
-                    <StatusBadge tone={row.status === 'ACTIVE' ? 'green' : 'blue'}>
+                    <StatusBadge tone={row.status === 'ACTIVE' ? 'green' : row.status === 'UNVERIFIED' ? 'orange' : 'blue'}>
                       {row.status}
                     </StatusBadge>
                   </td>
@@ -79,12 +101,63 @@ export function TenantsPage() {
                   <td className="px-5 font-mono">
                     ¥{(row.telecomBalanceMicros / 1_000_000).toFixed(2)}
                   </td>
+                  <td className="px-5 text-right">
+                    <FeishuButton
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setKickTarget(row)}
+                    >
+                      强制下线
+                    </FeishuButton>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </LightTable>
         </LarkCard>
       )}
+
+      <Modal
+        open={kickTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && !kickMutation.isPending) {
+            setKickTarget(null);
+          }
+        }}
+        title="确认强制下线该租户？"
+        description={
+          kickTarget
+            ? `执行后，租户「${truncateTenantName(kickTarget.name)}」下所有账号的活跃会话将立即失效，成员需重新登录。`
+            : undefined
+        }
+        footer={
+          <div className="flex items-center justify-end gap-2">
+            <FeishuButton
+              type="button"
+              variant="secondary"
+              disabled={kickMutation.isPending}
+              onClick={() => setKickTarget(null)}
+            >
+              取消
+            </FeishuButton>
+            <FeishuButton
+              type="button"
+              variant="danger"
+              loading={kickMutation.isPending}
+              onClick={() => {
+                if (kickTarget) kickMutation.mutate(kickTarget.id);
+              }}
+            >
+              确认强制下线
+            </FeishuButton>
+          </div>
+        }
+      >
+        <p className="text-label text-content-muted">
+          该操作会立即清除 Redis 中的全部活跃会话并写入平台审计日志。
+        </p>
+      </Modal>
     </PageContainer>
   );
 }

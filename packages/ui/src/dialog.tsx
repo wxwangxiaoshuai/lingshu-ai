@@ -2,9 +2,12 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { useRef, type ReactElement, type ReactNode } from 'react';
 
 type DialogProps = {
-  trigger: ReactElement;
+  trigger?: ReactElement;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   title: string;
   description?: string;
+  footer?: ReactNode;
   children: ReactNode;
 };
 
@@ -14,14 +17,14 @@ const panelLayout = {
   drawer: 'inset-y-0 right-0 w-full max-w-[640px] rounded-l-xl',
 };
 
-function DialogPanel({ trigger, title, description, children, layout, modal }: DialogProps & {
+function DialogPanel({ trigger, open, onOpenChange, title, description, footer, children, layout, modal }: DialogProps & {
   layout: keyof typeof panelLayout;
   modal: boolean;
 }) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   return (
-    <Dialog.Root modal={modal}>
-      <Dialog.Trigger asChild ref={triggerRef}>{trigger}</Dialog.Trigger>
+    <Dialog.Root modal={modal} open={open} onOpenChange={onOpenChange}>
+      {trigger ? <Dialog.Trigger asChild ref={triggerRef}>{trigger}</Dialog.Trigger> : null}
       <Dialog.Portal>
         {modal && <Dialog.Overlay data-slot="dialog-overlay" className={`fixed inset-0 z-30 ${layout === 'drawer' ? 'bg-overlay/20' : 'bg-overlay/40'}`} />}
         <Dialog.Content
@@ -46,6 +49,7 @@ function DialogPanel({ trigger, title, description, children, layout, modal }: D
             </Dialog.Close>
           </header>
           <div className="min-h-0 overflow-y-auto p-5">{children}</div>
+          {footer ? <footer className="shrink-0 border-t border-hairline px-5 py-3.5">{footer}</footer> : null}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
