@@ -107,6 +107,10 @@ flowchart LR
 | **Agent 与观测回放** | `sessions`, `session_handoffs`, `hitl_approvals`, `desktop_nodes`, `social_accounts` | `sessions` 存元数据索引 + 腾讯云 COS 归档路径；`session_handoffs` 按 `lead_id` 关联跨 Agent 会话；`hitl_approvals` 记录 L1/L2 审批及老板改稿 diff |
 | **业务与数据飞轮** | `brand_kb_chunks`, `geo_probes`, `content_jobs`, `leads`, `tenant_skills` | `brand_kb_chunks` 存 pgvector 向量切片；`geo_probes` 存各 AI 引擎探测排名；`leads` 存活码归因与生命周期；`tenant_skills` 存租户私有/官方热加载 Skill |
 
+**企业认证按业务触发。** 注册、浏览、基础功能及草稿准备无需完成企业认证。直播在开通直播权限时检查，AI 外呼在申请线路时检查。已有线路但尚未完成所需认证时，在启用正式外呼任务前检查。各能力接入时以实际供应商要求确定首个需要企业资质的动作，并在服务端执行检查。
+
+同一租户内同一企业主体复用认证结果。套餐权益、企业认证、合规与计费各自检查，展示认证提示不触发任务计量。落地时核查现有 `KYB_TRIAL` 状态对试用和订阅的影响，确保未认证用户可使用基础功能。
+
 ---
 
 ## 五、 与 `deepseek-harness` 的依赖与联调策略

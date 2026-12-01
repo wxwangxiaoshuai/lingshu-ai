@@ -1,10 +1,11 @@
+import type { BillingCycle, PlanCode } from '@lingshu/shared';
+
+export type { BillingCycle, PlanCode };
+
 /**
  * 四档订阅套餐目录与纯函数算价引擎（零 I/O 依赖）
  * 所有金额一律采用整数微元（1 元 = 1,000,000 微元），严禁浮点数精度漂移
  */
-
-export type PlanCode = 'KYB_TRIAL' | 'STARTER' | 'GROWTH' | 'FLAGSHIP';
-export type BillingCycle = 'MONTHLY' | 'QUARTERLY' | 'YEARLY';
 
 export interface PlanSpec {
   readonly code: PlanCode;

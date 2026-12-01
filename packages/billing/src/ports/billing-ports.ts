@@ -1,4 +1,9 @@
-import type { HoldId, TenantId } from '@lingshu/shared';
+import type {
+  CreditLedgerEntryType,
+  HoldId,
+  TelecomLedgerEntryType,
+  TenantId,
+} from '@lingshu/shared';
 import type { CreditBucketSnapshot } from '../domain/buckets.js';
 
 export interface HoldCreditsInput {
@@ -38,7 +43,7 @@ export interface BillingLedgerPort {
     tenantId: TenantId;
     idempotencyKey: string;
     meterKey: string;
-    entryType: 'GRANT' | 'CONSUME' | 'REFUND' | 'ADJUST';
+    entryType: CreditLedgerEntryType;
     deltaPoints: number;
     costCnyMicros: number;
     revenueCnyMicros: number;
@@ -47,7 +52,7 @@ export interface BillingLedgerPort {
   recordTelecomLedger(entry: {
     tenantId: TenantId;
     idempotencyKey: string;
-    entryType: 'TOPUP' | 'CONSUME' | 'REFUND';
+    entryType: TelecomLedgerEntryType;
     deltaMicros: number;
     costCnyMicros: number;
     meta?: Record<string, unknown>;

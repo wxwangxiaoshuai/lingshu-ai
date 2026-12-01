@@ -1,10 +1,12 @@
+import type { UserRole } from './enums.js';
 import type { StoreId, TenantId, TraceId, UserId } from './ids.js';
 
-export type UserRole = 'platform_admin' | 'tenant_owner' | 'store_manager' | 'store_operator';
+export type { UserRole };
 
 /**
  * 不可变多租户执行上下文：所有 API / Worker / Job 入口必须构造并透传
  * 严禁业务层绕过 TenantContext 裸查无租户隔离的数据
+ * 注：单门店租户注册时自动创建默认主门店，storeId 统一归属该默认门店
  */
 export interface TenantContext {
   readonly traceId: TraceId;

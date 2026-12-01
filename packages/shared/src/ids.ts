@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { z } from 'zod';
 
 /** Branded ID 类型工具：在编译期防止不同业务主键互相混传 */
 declare const brand: unique symbol;
@@ -13,6 +14,29 @@ export type BucketId = Brand<string, 'BucketId'>;
 export type LedgerId = Brand<string, 'LedgerId'>;
 export type HoldId = Brand<string, 'HoldId'>;
 export type TraceId = Brand<string, 'TraceId'>;
+
+/**
+ * 构造带前缀校验的 Zod Branded ID Schema：
+ * 在入口校验阶段即完成类型收窄，杜绝业务层滥用 `as TenantId` 强转
+ */
+export function brandedIdSchema<T extends string>(prefix: string, label = '业务 ID') {
+  return z
+    .string()
+    .trim()
+    .min(prefix.length + 2, `${label}格式无效`)
+    .startsWith(`${prefix}_`, `${label}必须以 ${prefix}_ 开头`)
+    .transform((val) => val as T);
+}
+
+export const TenantIdSchema = brandedIdSchema<TenantId>('tn', '租户 ID');
+export const StoreIdSchema = brandedIdSchema<StoreId>('st', '门店 ID');
+export const UserIdSchema = brandedIdSchema<UserId>('usr', '用户 ID');
+export const KybIdSchema = brandedIdSchema<KybId>('kyb', 'KYB 认证 ID');
+export const SubscriptionIdSchema = brandedIdSchema<SubscriptionId>('sub', '订阅 ID');
+export const BucketIdSchema = brandedIdSchema<BucketId>('bkt', '积分桶 ID');
+export const LedgerIdSchema = brandedIdSchema<LedgerId>('ldg', '流水 ID');
+export const HoldIdSchema = brandedIdSchema<HoldId>('hld', '预冻结 ID');
+export const TraceIdSchema = brandedIdSchema<TraceId>('trc', '链路追踪 ID');
 
 /**
  * 生成带业务前缀的全局唯一 ID（时间有序前缀 + 随机熵）

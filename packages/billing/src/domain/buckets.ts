@@ -1,6 +1,6 @@
-import { AppError, type BucketId } from '@lingshu/shared';
+import { AppError, type BucketId, type CreditBucketType } from '@lingshu/shared';
 
-export type CreditBucketType = 'TRIAL_GIFT' | 'MONTHLY_GRANT' | 'TOPUP_PACK' | 'OVERDRAFT_BUFFER';
+export type { CreditBucketType };
 
 export const BUCKET_PRIORITY: Record<CreditBucketType, number> = {
   TRIAL_GIFT: 1,

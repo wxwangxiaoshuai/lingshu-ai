@@ -3,9 +3,9 @@
  * 灵枢 AI L3 自动化硬约束门禁脚本（零 Token 消耗强制兜底）
  * 检查项：
  * 1. SQL 迁移文件严禁出现物理外键 FOREIGN KEY / REFERENCES
- * 2. 包含 CREATE TABLE 的迁移 SQL 必须包含中文 COMMENT ON TABLE 与 COMMENT ON COLUMN
- * 3. 源码中严禁出现 console.log 与裸 any 类型
- * 4. 前端与 UI 包严禁出现紫色系 Tailwind 工具类（零紫色原则）
+ * 2. 包含 CREATE TABLE 的迁移 SQL 必须逐表包含 COMMENT ON TABLE 与 COMMENT ON COLUMN
+ * 3. 源码严禁 console.log、裸 any、跨 apps/* 互引、apps/* 重复领域枚举与业务裸 throw new Error
+ * 4. 前端与 UI 包严禁紫色系 Tailwind 类、原生 window.alert/confirm/prompt 与绕过 @lingshu/ui 直引 sonner
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -42,42 +42,79 @@ for (const file of sqlFiles) {
   if (/\bFOREIGN\s+KEY\b/i.test(codeOnly) || /\bREFERENCES\s+[a-zA-Z_"]/i.test(codeOnly)) {
     errors.push(`[SQL 禁物理外键] ${rel} 检测到 FOREIGN KEY 或 REFERENCES 约束`);
   }
-  if (/\bCREATE\s+TABLE\b/i.test(codeOnly)) {
-    if (!/\bCOMMENT\s+ON\s+TABLE\b/i.test(codeOnly) || !/\bCOMMENT\s+ON\s+COLUMN\b/i.test(codeOnly)) {
-      errors.push(`[SQL 强制中文注释] ${rel} 包含建表语句但缺少 COMMENT ON TABLE / COLUMN`);
+
+  const tableRegex = /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([a-zA-Z_][a-zA-Z0-9_]*)\s*\(([\s\S]*?)\)\s*;/gi;
+  const colRegex =
+    /^([a-zA-Z_][a-zA-Z0-9_]*)\s+(?:TEXT|VARCHAR|CHAR|INTEGER|INT|BIGINT|SMALLINT|SERIAL|BIGSERIAL|BOOLEAN|BOOL|TIMESTAMPTZ|TIMESTAMP|DATE|JSONB|JSON|UUID|BYTEA|VECTOR|REAL|FLOAT|DOUBLE|NUMERIC|DECIMAL)\b/i;
+
+  for (const [, tableName, body] of codeOnly.matchAll(tableRegex)) {
+    if (!new RegExp(`COMMENT\\s+ON\\s+TABLE\\s+${tableName}\\s+IS`, 'i').test(codeOnly)) {
+      errors.push(`[SQL 强制中文表注释] ${rel} 表 ${tableName} 缺少 COMMENT ON TABLE`);
+    }
+    for (const line of body.split('\n')) {
+      const colMatch = line.trim().match(colRegex);
+      if (!colMatch) continue;
+      const colName = colMatch[1];
+      if (!new RegExp(`COMMENT\\s+ON\\s+COLUMN\\s+${tableName}\\.${colName}\\s+IS`, 'i').test(codeOnly)) {
+        errors.push(`[SQL 强制中文字段注释] ${rel} 字段 ${tableName}.${colName} 缺少 COMMENT ON COLUMN`);
+      }
     }
   }
 }
 
-// 3. 检查源码中的 console.log 与 any
+// 3. 检查源码中的 console.log、any、跨 app 引用、重复枚举与裸抛异常
 const tsFiles = [
   ...walk(path.join(ROOT, 'apps'), ['.ts', '.tsx']),
   ...walk(path.join(ROOT, 'packages'), ['.ts', '.tsx']),
 ];
+const duplicatedEnumPatterns = [
+  /z\.enum\(\s*\[\s*['"]KYB_TRIAL['"]/,
+  /z\.enum\(\s*\[\s*['"]MONTHLY['"]/,
+  /['"]platform_admin['"]\s*\|\s*['"]tenant_owner['"]/,
+];
+
 for (const file of tsFiles) {
-  const rel = path.relative(ROOT, file);
+  const rel = path.relative(ROOT, file).replace(/\\/g, '/');
   if (rel.endsWith('.test.ts') || rel.endsWith('.test.tsx') || rel.endsWith('.d.ts')) continue;
   const content = fs.readFileSync(file, 'utf8');
+
   if (/\bconsole\.log\s*\(/.test(content)) {
     errors.push(`[禁 console.log] ${rel} 请改用结构化 Logger`);
   }
   if (/:\s*any\b|\bas\s+any\b/.test(content)) {
     errors.push(`[禁 any 类型] ${rel} 检测到裸 any，请使用 unknown + Zod 收窄`);
   }
+  if (rel.startsWith('apps/') && /from\s+['"][^'"]*\/apps\//.test(content)) {
+    errors.push(`[禁 apps 互引] ${rel} 严禁直接引用其他 apps/* 模块，共享逻辑请下沉 packages/*`);
+  }
+  if (rel !== 'packages/shared/src/enums.ts' && duplicatedEnumPatterns.some((re) => re.test(content))) {
+    errors.push(`[SSOT 禁重复枚举] ${rel} 请从 @lingshu/shared 导入枚举/Zod Schema，严禁重复手写`);
+  }
+  if (rel.startsWith('apps/api/src/modules/') && /\bthrow\s+new\s+Error\s*\(/.test(content)) {
+    errors.push(`[统一异常] ${rel} 业务模块严禁裸 throw new Error()，请使用 AppError`);
+  }
 }
 
-// 4. 检查前端与 UI 包零紫色约束
+// 4. 检查前端与 UI 包零紫色约束及 UI 组件复用门禁
 const uiFiles = [
   ...walk(path.join(ROOT, 'apps', 'web-admin'), ['.tsx', '.ts', '.css']),
   ...walk(path.join(ROOT, 'apps', 'web-merchant'), ['.tsx', '.ts', '.css']),
+  ...walk(path.join(ROOT, 'apps', 'desktop-agent'), ['.tsx', '.ts', '.css']),
   ...walk(path.join(ROOT, 'packages', 'ui'), ['.tsx', '.ts', '.css']),
 ];
 const purplePattern = /\b(?:bg|text|border|from|to|via|ring)-(?:purple|violet|indigo|fuchsia)-\d{2,3}\b/;
 for (const file of uiFiles) {
-  const rel = path.relative(ROOT, file);
+  const rel = path.relative(ROOT, file).replace(/\\/g, '/');
   const content = fs.readFileSync(file, 'utf8');
+
   if (purplePattern.test(content)) {
     errors.push(`[零紫色红线] ${rel} 检测到禁用紫色系 Tailwind 类`);
+  }
+  if (rel.startsWith('apps/') && /\bwindow\.(?:alert|confirm|prompt)\s*\(/.test(content)) {
+    errors.push(`[禁原生弹窗] ${rel} 请使用 @lingshu/ui 的 toast / Modal / Drawer 替代`);
+  }
+  if (rel.startsWith('apps/') && /from\s+['"]sonner['"]/.test(content)) {
+    errors.push(`[UI 统一封装] ${rel} 请从 @lingshu/ui 导入 toast / AppToaster，禁止直引 sonner`);
   }
 }
 

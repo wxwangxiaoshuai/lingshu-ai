@@ -1,14 +1,6 @@
-import { AppError } from '@lingshu/shared';
+import { AppError, type SubscriptionStatus } from '@lingshu/shared';
 
-/** 订阅全生命周期状态机 */
-export type SubscriptionStatus =
-  | 'UNVERIFIED'
-  | 'KYB_TRIAL'
-  | 'ACTIVE'
-  | 'PENDING_DOWNGRADE'
-  | 'GRACE_PERIOD'
-  | 'FROZEN_READONLY'
-  | 'ARCHIVED';
+export type { SubscriptionStatus };
 
 const ALLOWED_TRANSITIONS: Record<SubscriptionStatus, readonly SubscriptionStatus[]> = {
   UNVERIFIED: ['KYB_TRIAL'],

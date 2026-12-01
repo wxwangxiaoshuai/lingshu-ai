@@ -1,15 +1,15 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { PagedResult } from '@lingshu/shared';
+import type { PagedResult, PlanCode, TenantId, TenantStatus } from '@lingshu/shared';
 import { AppToaster, FeishuButton, LarkCard, MetricCapsule, StatusBadge, toast } from '@lingshu/ui';
 import { adminFetch } from './lib/api-client';
 
 interface TenantRow {
-  id: string;
+  id: TenantId;
   name: string;
   industry: string;
-  planCode: string;
-  status: string;
+  planCode: PlanCode;
+  status: TenantStatus;
   creditBalance: number;
   telecomBalanceMicros: number;
 }

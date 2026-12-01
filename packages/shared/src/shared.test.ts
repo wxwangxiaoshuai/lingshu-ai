@@ -2,12 +2,16 @@ import { describe, expect, it } from 'vitest';
 import {
   ApiResult,
   AppError,
+  assertPermission,
   CosPaths,
   CursorResult,
+  hasPermission,
   IdFactory,
   PagedResult,
+  PlanCodeSchema,
   RedisKeys,
   SseEvent,
+  TenantIdSchema,
   WsMessage,
 } from './index.js';
 
@@ -52,5 +56,21 @@ describe('@lingshu/shared 基础协议与静态工厂', () => {
     expect(CosPaths.tenantObject(tenantId, 'kyb', 'license.jpg')).toMatch(
       new RegExp(`^tenants/${tenantId}/kyb/\\d{4}/\\d{2}/license\\.jpg$`),
     );
+  });
+
+  it('SSOT 枚举 Schema、Branded ID 校验与单/多门店角色权限包应正确收敛', () => {
+    expect(PlanCodeSchema.parse('STARTER')).toBe('STARTER');
+    expect(() => TenantIdSchema.parse('bad_id')).toThrow();
+    expect(TenantIdSchema.parse('tn_demo_01')).toBe('tn_demo_01');
+
+    // 店长可审批发布与管理知识库，但不能修改套餐/认证与管理团队
+    expect(hasPermission('store_manager', 'content.publish')).toBe(true);
+    expect(hasPermission('store_manager', 'billing.manage')).toBe(false);
+    expect(hasPermission('store_manager', 'kyb.submit')).toBe(false);
+
+    // 运营专员不可直接对外发布，必须流转 HITL
+    expect(hasPermission('store_operator', 'content.generate')).toBe(true);
+    expect(hasPermission('store_operator', 'content.publish')).toBe(false);
+    expect(() => assertPermission({ role: 'store_operator' }, 'content.publish')).toThrow('当前账号角色无权执行此操作');
   });
 });

@@ -1,4 +1,4 @@
-import { AppError, IdFactory, type KybId, type Logger, type TenantContext, type TenantId } from '@lingshu/shared';
+import { AppError, IdFactory, type KybId, type KybStatus, type Logger, type TenantContext, type TenantId } from '@lingshu/shared';
 
 /** 阿里云企业四要素 + 腾讯慧眼核身统一 Port 接口（方便随时替换供应商） */
 export interface KybProviderPort {
@@ -16,7 +16,7 @@ export interface KybRecord {
   readonly companyName: string;
   readonly creditCode: string;
   readonly legalPersonName: string;
-  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  status: KybStatus;
   remainingFreeAttempts: number;
   rejectReason?: string;
   verifiedAt?: string;
