@@ -1,0 +1,55 @@
+@source "./";
+
+@theme {
+  --color-brand: #3370ff;
+  --color-brand-action: #1456f0;
+  --color-brand-strong: #1648bf;
+  --color-accent: #00c4cc;
+  --color-on-action: #ffffff;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #f5f6f7;
+  --color-surface-hover: #eff0f1;
+  --color-surface-selected: #ebf2ff;
+  --color-content: #1f2329;
+  --color-content-muted: #646a73;
+  --color-hairline: #ebedf0;
+  --color-outline: #dee0e3;
+  --color-control-outline: #8f959e;
+  --color-focus: #3370ff;
+  --color-success: #08752b;
+  --color-success-subtle: #e8ffea;
+  --color-warning: #8a4900;
+  --color-warning-subtle: #fff7e8;
+  --color-danger: #b42321;
+  --color-danger-subtle: #ffece8;
+  --color-overlay: #1f2329;
+  --spacing: 4px;
+  --spacing-control-sm: 28px;
+  --spacing-control-md: 32px;
+  --spacing-control-lg: 36px;
+  --text-label: 12px;
+  --text-body: 14px;
+  --text-section: 16px;
+  --text-heading: 20px;
+  --text-metric: 24px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
+  --shadow-overlay: 0 4px 16px rgb(31 35 41 / 12%);
+  --default-transition-duration: 150ms;
+  --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+}
+
+@layer base {
+  :where(button, input, a, [tabindex]):focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      transition-duration: 0s !important;
+      animation-duration: 0s !important;
+    }
+  }
+}

@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phase 1 生产部署与通信拓扑 · 灵枢 AI</title>
+<style>
+*{box-sizing:border-box} body{margin:0;background:#f3f6fa;color:#12223b;font:16px/1.6 system-ui,sans-serif}
+main{max-width:1320px;margin:auto;padding:clamp(16px,4vw,52px)} h1{font-size:clamp(25px,4vw,42px);line-height:1.2;margin:8px 0 12px}
+h2{font-size:22px;margin:0 0 12px} h3{font-size:17px;margin:0 0 8px} p{margin:0}
+header{margin-bottom:26px} header div{color:#1756ae;font-weight:700} header p,.note{color:#475569}
+figure,article{margin:0;background:#fff;border:1px solid #dce4ef;border-radius:16px;padding:20px}
+.diagram{overflow:auto} .diagram svg{display:block;width:100%;height:auto;min-width:820px}
+figcaption{display:flex;gap:10px 20px;flex-wrap:wrap;margin-top:10px;font-size:14px}
+.key:before{content:"";display:inline-block;width:16px;border-top:3px solid var(--color);vertical-align:middle;margin-right:6px}
+section{margin-top:24px}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,275px),1fr));gap:14px}
+.note{margin-top:16px;font-size:14px} a{color:#1756ae}
+@media print{body{background:#fff}main{padding:0}.diagram svg{min-width:0}figure,article{break-inside:avoid}}
+</style>
+</head>
+<body><main>
+<header><div>灵枢 AI · Phase 1</div><h1>生产部署与通信拓扑</h1><p>浏览器和托盘助手统一接入 API。云端服务负责业务编排，托盘助手负责商家电脑上的执行。</p></header>
+<figure>
+<div class="diagram" tabindex="0" role="region" aria-label="生产部署拓扑，可横向滚动">
+<svg width="1022pt" height="582pt"
+ viewBox="0.00 0.00 1021.87 582.48" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(10.8 571.68)">
+<title>Topology</title>
+<g id="clust3" class="cluster">
+<title>cluster_cloud</title>
+<path fill="#eff6ff" stroke="#bdd6f8" d="M27.28,-160.22C27.28,-160.22 495.27,-160.22 495.27,-160.22 501.27,-160.22 507.27,-166.22 507.27,-172.22 507.27,-172.22 507.27,-388.66 507.27,-388.66 507.27,-394.66 501.27,-400.66 495.27,-400.66 495.27,-400.66 27.27,-400.66 27.27,-400.66 21.27,-400.66 15.28,-394.66 15.28,-388.66 15.28,-388.66 15.28,-172.22 15.28,-172.22 15.28,-166.22 21.28,-160.22 27.28,-160.22"/>
+<text text-anchor="middle" x="95.28" y="-383.36" font-family="PingFang SC" font-size="14.00">云端 · 无状态应用服务</text>
+</g>
+<g id="clust1" class="cluster">
+<title>cluster_client</title>
+<path fill="#f7f9fc" stroke="#dce4ef" d="M106.28,-432.41C106.28,-432.41 637.27,-432.41 637.27,-432.41 643.27,-432.41 649.27,-438.41 649.27,-444.41 649.27,-444.41 649.27,-540.88 649.27,-540.88 649.27,-546.88 643.27,-552.88 637.27,-552.88 637.27,-552.88 106.27,-552.88 106.27,-552.88 100.27,-552.88 94.28,-546.88 94.28,-540.88 94.28,-540.88 94.28,-444.41 94.28,-444.41 94.28,-438.41 100.28,-432.41 106.28,-432.41"/>
+<text text-anchor="middle" x="166.4" y="-535.58" font-family="PingFang SC" font-size="14.00">商家与平台运营设备</text>
+</g>
+<g id="clust5" class="cluster">
+<title>cluster_data</title>
+<path fill="#f0faf7" stroke="#cde6df" d="M278.27,-8C278.27,-8 980.27,-8 980.27,-8 986.27,-8 992.27,-14 992.27,-20 992.27,-20 992.27,-116.47 992.27,-116.47 992.27,-122.47 986.27,-128.47 980.27,-128.47 980.27,-128.47 278.27,-128.47 278.27,-128.47 272.27,-128.47 266.27,-122.47 266.27,-116.47 266.27,-116.47 266.27,-20 266.27,-20 266.27,-14 272.27,-8 278.27,-8"/>
+<text text-anchor="middle" x="338.4" y="-111.17" font-family="PingFang SC" font-size="14.00">数据与消息基础设施</text>
+</g>
+<!-- merchant -->
+<g id="node1" class="node">
+<title>merchant</title>
+<path fill="white" stroke="#cbd5e1" d="M228.55,-506.63C228.55,-506.63 124,-506.63 124,-506.63 118,-506.63 112,-500.63 112,-494.63 112,-494.63 112,-462.41 112,-462.41 112,-456.41 118,-450.41 124,-450.41 124,-450.41 228.55,-450.41 228.55,-450.41 234.55,-450.41 240.55,-456.41 240.55,-462.41 240.55,-462.41 240.55,-494.63 240.55,-494.63 240.55,-500.63 234.55,-506.63 228.55,-506.63"/>
+<text text-anchor="middle" x="176.28" y="-484.92" font-family="PingFang SC" font-size="13.00" fill="#12223b">商家 Web 工作台</text>
+<text text-anchor="middle" x="176.28" y="-466.17" font-family="PingFang SC" font-size="13.00" fill="#12223b">web&#45;merchant</text>
+</g>
+<!-- desk -->
+<g id="node2" class="node">
+<title>desk</title>
+<path fill="white" stroke="#cbd5e1" d="M444.55,-506.63C444.55,-506.63 322,-506.63 322,-506.63 316,-506.63 310,-500.63 310,-494.63 310,-494.63 310,-462.41 310,-462.41 310,-456.41 316,-450.41 322,-450.41 322,-450.41 444.55,-450.41 444.55,-450.41 450.55,-450.41 456.55,-456.41 456.55,-462.41 456.55,-462.41 456.55,-494.63 456.55,-494.63 456.55,-500.63 450.55,-506.63 444.55,-506.63"/>
+<text text-anchor="middle" x="383.27" y="-484.92" font-family="PingFang SC" font-size="13.00" fill="#12223b">商家电脑 · 托盘助手</text>
+<text text-anchor="middle" x="383.27" y="-466.17" font-family="PingFang SC" font-size="13.00" fill="#12223b">desktop&#45;agent</text>
+</g>
+<!-- merchant&#45;&gt;desk -->
+<!-- api -->
+<g id="node4" class="node">
+<title>api</title>
+<path fill="#1756ae" stroke="#1756ae" d="M476.8,-354.41C476.8,-354.41 289.75,-354.41 289.75,-354.41 283.75,-354.41 277.75,-348.41 277.75,-342.41 277.75,-342.41 277.75,-310.19 277.75,-310.19 277.75,-304.19 283.75,-298.19 289.75,-298.19 289.75,-298.19 476.8,-298.19 476.8,-298.19 482.8,-298.19 488.8,-304.19 488.8,-310.19 488.8,-310.19 488.8,-342.41 488.8,-342.41 488.8,-348.41 482.8,-354.41 476.8,-354.41"/>
+<text text-anchor="middle" x="383.27" y="-332.7" font-family="PingFang SC" font-size="13.00" fill="white">apps/api</text>
+<text text-anchor="middle" x="383.27" y="-313.95" font-family="PingFang SC" font-size="13.00" fill="white">商家 BFF · 控制面 · WSS 网关</text>
+</g>
+<!-- merchant&#45;&gt;api -->
+<g id="edge6" class="edge">
+<title>merchant&#45;&gt;api</title>
+<path fill="none" stroke="#2563bb" d="M221,-445.06C255.85,-419.78 303.99,-384.84 338.78,-359.59"/>
+<polygon fill="#2563bb" stroke="#2563bb" points="219.69,-442.98 215.47,-449.08 222.57,-446.95 219.69,-442.98"/>
+<polygon fill="#2563bb" stroke="#2563bb" points="340.1,-361.66 344.32,-355.57 337.22,-357.7 340.1,-361.66"/>
+<text text-anchor="middle" x="305.52" y="-413.96" font-family="PingFang SC" font-size="11.00" fill="#334155"> HTTPS / SSE </text>
+</g>
+<!-- admin -->
+<g id="node3" class="node">
+<title>admin</title>
+<path fill="white" stroke="#cbd5e1" d="M618.92,-506.63C618.92,-506.63 537.62,-506.63 537.62,-506.63 531.62,-506.63 525.62,-500.63 525.62,-494.63 525.62,-494.63 525.62,-462.41 525.62,-462.41 525.62,-456.41 531.62,-450.41 537.62,-450.41 537.62,-450.41 618.92,-450.41 618.92,-450.41 624.92,-450.41 630.92,-456.41 630.92,-462.41 630.92,-462.41 630.92,-494.63 630.92,-494.63 630.92,-500.63 624.92,-506.63 618.92,-506.63"/>
+<text text-anchor="middle" x="578.27" y="-484.92" font-family="PingFang SC" font-size="13.00" fill="#12223b">平台管理后台</text>
+<text text-anchor="middle" x="578.27" y="-466.17" font-family="PingFang SC" font-size="13.00" fill="#12223b">web&#45;admin</text>
+</g>
+<!-- desk&#45;&gt;admin -->
+<!-- desk&#45;&gt;api -->
+<g id="edge8" class="edge">
+<title>desk&#45;&gt;api</title>
+<path fill="none" stroke="#2563bb" d="M383.27,-441.65C383.27,-417.88 383.27,-386.82 383.27,-363.07"/>
+<polygon fill="#2563bb" stroke="#2563bb" points="380.83,-441.45 383.28,-448.45 385.73,-441.45 380.83,-441.45"/>
+<polygon fill="#2563bb" stroke="#2563bb" points="385.73,-363.19 383.28,-356.19 380.83,-363.19 385.73,-363.19"/>
+<text text-anchor="middle" x="412.15" y="-413.96" font-family="PingFang SC" font-size="11.00" fill="#334155"> 加密 WSS </text>
+</g>
+<!-- admin&#45;&gt;api -->
+<g id="edge7" class="edge">
+<title>admin&#45;&gt;api</title>
+<path fill="none" stroke="#2563bb" d="M536.14,-445.06C503.32,-419.78 457.97,-384.84 425.19,-359.59"/>
+<polygon fill="#2563bb" stroke="#2563bb" points="534.27,-446.71 541.31,-449.04 537.26,-442.83 534.27,-446.71"/>
+<polygon fill="#2563bb" stroke="#2563bb" points="427.05,-357.93 420.01,-355.6 424.06,-361.81 427.05,-357.93"/>
+<text text-anchor="middle" x="525.02" y="-413.96" font-family="PingFang SC" font-size="11.00" fill="#334155"> HTTPS </text>
+</g>
+<!-- agent -->
+<g id="node5" class="node">
+<title>agent</title>
+<path fill="white" stroke="#cbd5e1" d="M477.05,-234.44C477.05,-234.44 327.5,-234.44 327.5,-234.44 321.5,-234.44 315.5,-228.44 315.5,-222.44 315.5,-222.44 315.5,-190.22 315.5,-190.22 315.5,-184.22 321.5,-178.22 327.5,-178.22 327.5,-178.22 477.05,-178.22 477.05,-178.22 483.05,-178.22 489.05,-184.22 489.05,-190.22 489.05,-190.22 489.05,-222.44 489.05,-222.44 489.05,-228.44 483.05,-234.44 477.05,-234.44"/>
+<text text-anchor="middle" x="402.27" y="-212.73" font-family="PingFang SC" font-size="13.00" fill="#12223b">apps/agent&#45;worker × N</text>
+<text text-anchor="middle" x="402.27" y="-193.98" font-family="PingFang SC" font-size="13.00" fill="#12223b">DSH Cordis · AI 任务</text>
+</g>
+<!-- api&#45;&gt;agent -->
+<g id="edge9" class="edge">
+<title>api&#45;&gt;agent</title>
+<path fill="none" stroke="#2563bb" d="M384.86,-289.58C385.63,-279.47 386.8,-268.48 388.52,-258.44 389.41,-253.33 390.57,-247.99 391.84,-242.77"/>
+<polygon fill="#2563bb" stroke="#2563bb" points="382.43,-289.17 384.39,-296.32 387.32,-289.51 382.43,-289.17"/>
+<polygon fill="#2563bb" stroke="#2563bb" points="394.16,-243.56 393.54,-236.17 389.42,-242.34 394.16,-243.56"/>
+<text text-anchor="middle" x="460.65" y="-263.74" font-family="PingFang SC" font-size="11.00" fill="#334155"> 内部 HTTP / Redis Stream </text>
+</g>
+<!-- pg -->
+<g id="node7" class="node">
+<title>pg</title>
+<path fill="white" stroke="#cbd5e1" d="M730.17,-82.22C730.17,-82.22 566.38,-82.22 566.38,-82.22 560.38,-82.22 554.38,-76.22 554.38,-70.22 554.38,-70.22 554.38,-38 554.38,-38 554.38,-32 560.38,-26 566.38,-26 566.38,-26 730.17,-26 730.17,-26 736.17,-26 742.17,-32 742.17,-38 742.17,-38 742.17,-70.22 742.17,-70.22 742.17,-76.22 736.17,-82.22 730.17,-82.22"/>
+<text text-anchor="middle" x="648.27" y="-60.51" font-family="PingFang SC" font-size="13.00" fill="#12223b">PostgreSQL 16 + pgvector</text>
+<text text-anchor="middle" x="648.27" y="-41.76" font-family="PingFang SC" font-size="13.00" fill="#12223b">RLS 租户隔离</text>
+</g>
+<!-- api&#45;&gt;pg -->
+<g id="edge15" class="edge">
+<title>api&#45;&gt;pg</title>
+<path fill="none" stroke="#64748b" d="M489.05,-316.72C542.73,-306.19 602.86,-283.37 633.27,-234.44 660.34,-190.9 658.87,-129.5 654.33,-91.02"/>
+<polygon fill="#64748b" stroke="#64748b" points="656.77,-90.83 653.45,-84.2 651.91,-91.46 656.77,-90.83"/>
+</g>
+<!-- cos -->
+<g id="node8" class="node">
+<title>cos</title>
+<path fill="white" stroke="#cbd5e1" d="M962.42,-82.22C962.42,-82.22 824.12,-82.22 824.12,-82.22 818.12,-82.22 812.12,-76.22 812.12,-70.22 812.12,-70.22 812.12,-38 812.12,-38 812.12,-32 818.12,-26 824.12,-26 824.12,-26 962.42,-26 962.42,-26 968.42,-26 974.42,-32 974.42,-38 974.42,-38 974.42,-70.22 974.42,-70.22 974.42,-76.22 968.42,-82.22 962.42,-82.22"/>
+<text text-anchor="middle" x="893.27" y="-60.51" font-family="PingFang SC" font-size="13.00" fill="#12223b">腾讯云 COS</text>
+<text text-anchor="middle" x="893.27" y="-41.76" font-family="PingFang SC" font-size="13.00" fill="#12223b">会话归档 · 素材 · 录音</text>
+</g>
+<!-- api&#45;&gt;cos -->
+<g id="edge16" class="edge">
+<title>api&#45;&gt;cos</title>
+<path fill="none" stroke="#64748b" d="M489.09,-315C534.24,-307.71 586.49,-295.3 630.27,-274.19 727.04,-227.53 818.28,-137.53 863.55,-88.66"/>
+<polygon fill="#64748b" stroke="#64748b" points="865.15,-90.55 868.08,-83.74 861.54,-87.23 865.15,-90.55"/>
+</g>
+<!-- redis -->
+<g id="node9" class="node">
+<title>redis</title>
+<path fill="white" stroke="#cbd5e1" d="M507.8,-82.22C507.8,-82.22 296.75,-82.22 296.75,-82.22 290.75,-82.22 284.75,-76.22 284.75,-70.22 284.75,-70.22 284.75,-38 284.75,-38 284.75,-32 290.75,-26 296.75,-26 296.75,-26 507.8,-26 507.8,-26 513.8,-26 519.8,-32 519.8,-38 519.8,-38 519.8,-70.22 519.8,-70.22 519.8,-76.22 513.8,-82.22 507.8,-82.22"/>
+<text text-anchor="middle" x="402.27" y="-60.51" font-family="PingFang SC" font-size="13.00" fill="#12223b">Redis</text>
+<text text-anchor="middle" x="402.27" y="-41.76" font-family="PingFang SC" font-size="13.00" fill="#12223b">BullMQ · 事件 · 限流 · 积分预冻结</text>
+</g>
+<!-- api&#45;&gt;redis -->
+<g id="edge10" class="edge">
+<title>api&#45;&gt;redis</title>
+<path fill="none" stroke="#087d74" d="M489.19,-309.53C508.03,-301.87 525.4,-290.64 537.27,-274.19 583.13,-210.66 502.81,-131.36 447.66,-87.71"/>
+<polygon fill="#087d74" stroke="#087d74" points="449.29,-85.87 442.26,-83.5 446.27,-89.74 449.29,-85.87"/>
+<text text-anchor="middle" x="587.77" y="-203.75" font-family="PingFang SC" font-size="11.00" fill="#334155"> 投递异步任务 </text>
+</g>
+<!-- agent&#45;&gt;pg -->
+<g id="edge12" class="edge">
+<title>agent&#45;&gt;pg</title>
+<path fill="none" stroke="#64748b" d="M452.43,-177.82C478.05,-163.5 509.58,-145.48 537.27,-128.47 558.49,-115.44 581.51,-100.38 601.06,-87.31"/>
+<polygon fill="#64748b" stroke="#64748b" points="602.39,-89.37 606.84,-83.44 599.66,-85.3 602.39,-89.37"/>
+</g>
+<!-- agent&#45;&gt;cos -->
+<g id="edge13" class="edge">
+<title>agent&#45;&gt;cos</title>
+<path fill="none" stroke="#64748b" d="M463.77,-177.79C480.53,-171.18 498.86,-164.73 516.27,-160.22 621.72,-132.92 655.73,-162.26 759.27,-128.47 789.45,-118.62 820.7,-101.95 845.42,-86.98"/>
+<polygon fill="#64748b" stroke="#64748b" points="846.57,-89.15 851.26,-83.4 844.01,-84.98 846.57,-89.15"/>
+</g>
+<!-- agent&#45;&gt;redis -->
+<g id="edge14" class="edge">
+<title>agent&#45;&gt;redis</title>
+<path fill="none" stroke="#64748b" d="M402.27,-177.78C402.27,-153.32 402.27,-117.43 402.27,-90.79"/>
+<polygon fill="#64748b" stroke="#64748b" points="404.73,-91 402.28,-84 399.83,-91 404.73,-91"/>
+</g>
+<!-- llm -->
+<g id="node10" class="node">
+<title>llm</title>
+<path fill="#fff8e9" stroke="#ecd6a3" d="M236.55,-82.22C236.55,-82.22 12,-82.22 12,-82.22 6,-82.22 0,-76.22 0,-70.22 0,-70.22 0,-38 0,-38 0,-32 6,-26 12,-26 12,-26 236.55,-26 236.55,-26 242.55,-26 248.55,-32 248.55,-38 248.55,-38 248.55,-70.22 248.55,-70.22 248.55,-76.22 242.55,-82.22 236.55,-82.22"/>
+<text text-anchor="middle" x="124.28" y="-60.51" font-family="PingFang SC" font-size="13.00" fill="#12223b">国产大模型网关</text>
+<text text-anchor="middle" x="124.28" y="-41.76" font-family="PingFang SC" font-size="13.00" fill="#12223b">DeepSeek · 豆包 · Qwen · 视觉模型</text>
+</g>
+<!-- agent&#45;&gt;llm -->
+<g id="edge17" class="edge">
+<title>agent&#45;&gt;llm</title>
+<path fill="none" stroke="#9a6517" d="M350.55,-177.89C323.1,-163.29 288.81,-144.98 258.27,-128.47 233.01,-114.81 205.14,-99.58 181.39,-86.55"/>
+<polygon fill="#9a6517" stroke="#9a6517" points="182.8,-84.53 175.49,-83.31 180.44,-88.83 182.8,-84.53"/>
+<text text-anchor="middle" x="322.27" y="-141.77" font-family="PingFang SC" font-size="11.00" fill="#334155"> ctx.llm </text>
+</g>
+<!-- job -->
+<g id="node6" class="node">
+<title>job</title>
+<path fill="white" stroke="#cbd5e1" d="M179.18,-234.44C179.18,-234.44 45.38,-234.44 45.38,-234.44 39.38,-234.44 33.38,-228.44 33.38,-222.44 33.38,-222.44 33.38,-190.22 33.38,-190.22 33.38,-184.22 39.38,-178.22 45.38,-178.22 45.38,-178.22 179.18,-178.22 179.18,-178.22 185.18,-178.22 191.18,-184.22 191.18,-190.22 191.18,-190.22 191.18,-222.44 191.18,-222.44 191.18,-228.44 185.18,-234.44 179.18,-234.44"/>
+<text text-anchor="middle" x="112.28" y="-212.73" font-family="PingFang SC" font-size="13.00" fill="#12223b">apps/job&#45;worker × N</text>
+<text text-anchor="middle" x="112.28" y="-193.98" font-family="PingFang SC" font-size="13.00" fill="#12223b">BullMQ · 异步消费</text>
+</g>
+<!-- job&#45;&gt;agent -->
+<g id="edge3" class="edge">
+<title>job&#45;&gt;agent</title>
+<path fill="none" stroke="#087d74" d="M191.52,-206.33C227.14,-206.33 269.49,-206.33 306.84,-206.33"/>
+<polygon fill="#087d74" stroke="#087d74" points="306.72,-208.78 313.72,-206.33 306.72,-203.88 306.72,-208.78"/>
+<text text-anchor="middle" x="253.34" y="-214.63" font-family="PingFang SC" font-size="11.00" fill="#334155"> 触发 Agent Turn </text>
+</g>
+<!-- job&#45;&gt;redis -->
+<g id="edge11" class="edge">
+<title>job&#45;&gt;redis</title>
+<path fill="none" stroke="#087d74" d="M142.64,-172.25C156.89,-158.87 174.92,-144.66 194.03,-136.47 223.72,-123.74 235.43,-138.09 266.27,-128.47 300.08,-117.92 335.18,-98.75 361.25,-82.65"/>
+<polygon fill="#087d74" stroke="#087d74" points="141.2,-170.24 137.87,-176.87 144.6,-173.77 141.2,-170.24"/>
+<text text-anchor="middle" x="228.9" y="-141.77" font-family="PingFang SC" font-size="11.00" fill="#334155"> BullMQ 消费 </text>
+</g>
+<!-- pg&#45;&gt;cos -->
+<!-- cos&#45;&gt;redis -->
+</g>
+</svg>
+
+</div>
+<figcaption>
+<span class="key" style="--color:#2563bb">接入与流式通信</span>
+<span class="key" style="--color:#087d74">异步任务</span>
+<span class="key" style="--color:#64748b">数据读写与事件</span>
+<span class="key" style="--color:#9a6517">外部模型调用</span>
+</figcaption>
+</figure>
+<section><h2>关键链路</h2><div class="cards">
+<article><h3>AI 对话与 A2UI</h3><p>商家在 Web 发起请求。API 校验租户与订阅状态，调用 Agent Worker，再经 SSE 将文本和卡片流回传给 Web。</p></article>
+<article><h3>线索交接</h3><p>获客 Agent 将线索与交接记录写入 PostgreSQL，发布 Redis 事件。调度器唤醒私域销售 Agent，并向商家推送进度。</p></article>
+<article><h3>审批与桌面发布</h3><p>内容通过合规检查和人工审批后，API 经 WSS 下发任务。托盘助手使用本地浏览器发布，回传结果和截图。</p></article>
+</div></section>
+<p class="note">图中展示逻辑部署边界与服务通信。<a href="../phase1-engineering-architecture.md">查看 Phase 1 工程架构</a></p>
+</main></body></html>

@@ -2,7 +2,7 @@
 
 > **Slogan：连接全域流量，驱动数字员工自主经营**
 > 基于 `deepseek-harness`（Cordis 插件化 Agent 底座）构建，面向中国中小企业（本地生活、农业、制造业、文旅、企业服务、社区服务等）的前场增长与经营闭环 AI-Native SaaS 系统。
-> 配套文档：[品牌与 UI 规范效果图](./brand-and-ui.html) · [订阅与计费引擎详细设计](./subscription-billing-design.md) · [生产级交互式架构图](./saas-architecture-diagram.html)
+> 配套文档：[品牌与 UI 规范效果图](../brand-and-ui.html) · [订阅与计费引擎详细设计](../subscription-billing-design.md) · [生产级交互式架构图](./saas-architecture-diagram.html)
 
 ---
 
@@ -23,9 +23,7 @@
 
 ## 二、 总体系统架构
 
-> 点击下方架构图中的任意模块可查看 DSH 底座映射、开源选型与合规/计费细节；顶部支持按分期阶段或核心业务链路高亮追踪。如需全屏浏览，可点击：[全屏打开生产级架构图](./saas-architecture-diagram.html)
-
-<agent-embed src="file:///d:/dev/lingshu-ai/docs/saas-architecture-diagram.html"></agent-embed>
+> 打开架构图后，点击任意模块可查看 DSH 底座映射、开源选型与合规/计费细节；顶部支持按分期阶段或核心业务链路高亮追踪。如需全屏浏览，可点击：[全屏打开生产级架构图](./saas-architecture-diagram.html)
 
 ---
 

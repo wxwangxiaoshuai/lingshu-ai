@@ -183,3 +183,6 @@ Thumbs.db
 /.agents/.generated/cursor/agents/code-review.md
 /.cursor/agents/code-review.md
 # <!-- my-ai-infra:end -->
+
+# Shared UI consumption preview
+/apps/web-admin/dist-ui-preview/

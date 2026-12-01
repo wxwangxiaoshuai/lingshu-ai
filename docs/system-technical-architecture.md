@@ -1,7 +1,7 @@
 # 灵枢 AI（LingShu AI）总技术架构设计方案
 
 > 本文档是灵枢 AI（Phase 1 ~ Phase 3）的**唯一权威总技术架构基准**，用于指导所有 SDD 技术方案设计（`my-create-design`）与编码实现。
-> 配套可视化交互架构图：[system-technical-architecture.html](./system-technical-architecture.html)（含 4 大架构视图与节点详情抽屉）
+> 配套可视化交互架构图：[system-technical-architecture.html](./system-technical-architecture.html)（打开「分层与多进程拓扑」可按 AI 对话、异步任务、线索交接或桌面发布高亮节点，并按顺序查看通信路径）
 
 ---
 

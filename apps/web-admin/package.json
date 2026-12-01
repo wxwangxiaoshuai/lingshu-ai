@@ -7,7 +7,8 @@
     "dev": "vite --port 5174",
     "build": "tsc -p tsconfig.json --noEmit && vite build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run --passWithNoTests",
+    "build:ui-preview": "tsc -p ui-preview/tsconfig.json --noEmit && vite build --config ui-preview/vite.config.ts"
   },
   "dependencies": {
     "@lingshu/shared": "workspace:*",

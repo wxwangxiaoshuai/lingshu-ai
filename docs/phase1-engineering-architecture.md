@@ -14,6 +14,15 @@
 | **桌面执行端** | **独立轻量 Electron 客户端（`apps/desktop-agent`）** | 专注多账号指纹浏览器管理（Playwright/Patchright）与加密 WSS 指令执行；安装包轻（~100MB）、自动热更新快、不暴露开发者终端给普通商家 |
 | **对象存储** | **腾讯云 COS**（归档 `SessionEvent`、AIGC 素材、合同与 180 天 WORM 合规录音） | 国内访问稳、CDN 配套完善、支持合规不可变保留策略 |
 
+
+### 商家工作台与托盘助手
+
+Phase 1 采用 **Web 工作台 + 托盘助手**。商家从 `web-merchant` 发起、审批和跟踪任务。`desktop-agent` 常驻托盘，负责设备连接、平台账号登录、本地执行和故障处理。需要安装、重连或扫码时，Web 在当前任务提供对应操作。恢复后，用户在原任务继续。
+
+设备连接、账号登录和浏览器执行独立于托盘界面，通过受控的本地接口调用。任务、审批和执行结果以云端记录为准，设备连接与浏览器会话由桌面助手管理。
+
+完整桌面工作台留待市场反馈后评估。若商家经常因扫码、续登或故障恢复在两端切换，可在 Electron 中复用 `web-merchant`，沿用现有云端任务流程和本地执行能力。
+
 ---
 
 ## 二、 独立 Monorepo 目录结构（`lingshu-ai/`）
@@ -50,44 +59,7 @@ lingshu-ai/
 
 ## 三、 生产服务部署与通信拓扑
 
-```mermaid
-flowchart LR
-    subgraph Clients["客户端层"]
-        WebM["web-merchant（商家端）"]
-        WebA["web-admin（管理端）"]
-        Desk["desktop-agent（商家桌面端）"]
-    end
-
-    subgraph CloudServices["云端无状态服务集群"]
-        API["apps/api（BFF + Control Plane + WSS 网关）"]
-        AgentW["apps/agent-worker（DSH Cordis 宿主池 × N）"]
-        JobW["apps/job-worker（BullMQ 异步消费 × N）"]
-    end
-
-    subgraph Infra["数据与基础设施层"]
-        PG["PostgreSQL 16 + pgvector（RLS 租户隔离）"]
-        Redis["Redis（Lua 预冻结 / 限流 / 事件总线 / BullMQ）"]
-        COS["腾讯云 COS（Session 归档 / 素材 / 录音）"]
-        LLM["国产大模型网关（DeepSeek / 豆包 / Qwen / 视觉模型）"]
-    end
-
-    WebM -->|"HTTPS / SSE"| API
-    WebA -->|"HTTPS"| API
-    Desk <-->|"加密 WSS 长连接（心跳/任务下发/截图回传）"| API
-
-    API <-->|"内部 HTTP / Redis Stream（SSE 转发）"| AgentW
-    API -->|"投递异步任务"| Redis
-    Redis --> JobW
-    JobW -->|"触发 Agent Turn"| AgentW
-
-    API --> PG
-    API --> Redis
-    API --> COS
-    AgentW --> PG
-    AgentW --> Redis
-    AgentW --> COS
-    AgentW -->|"ctx.llm"| LLM
-```
+[打开 Phase 1 生产部署与通信拓扑图](architecture/phase1-production-topology.html)。图中标出客户端、云端服务、数据基础设施与模型网关，并按通信类型区分连线。
 
 ### 关键通信链路说明
 1. **商家发指令 → 流式 A2UI 渲染**：`web-merchant` 发起 SSE 到 `apps/api` → 校验租户与订阅状态 → 路由至 `apps/agent-worker` → DSH `agent/assistant-stream` 实时吐出文本流与结构化 A2UI 卡片事件 → 经 `apps/api` 透传给前端。

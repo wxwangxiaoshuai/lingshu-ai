@@ -20,18 +20,9 @@
 
 ---
 
-## 产品语料与设计文档索引（`docs/`）
+## 项目文档
 
-| 文档 | 内容说明 |
-|---|---|
-| [system-technical-architecture.md](docs/system-technical-architecture.md) | **总技术架构权威基准**（多进程模块化单体、9 大 DDD 域、8 大基础协议 `ApiResult`/双分页、5 层统一异常处理） |
-| [system-technical-architecture.html](docs/system-technical-architecture.html) | **生产级交互式总技术架构图**（飞书极简零紫色，4 大专业视图切换 + 点击节点查看详情抽屉） |
-| [product-architecture-blueprint.md](docs/product-architecture-blueprint.md) | 完整产品功能蓝图、管理端与商家端全量能力矩阵、DSH 底座映射、开源选型与分期路线图 |
-| [saas-architecture-diagram.html](docs/saas-architecture-diagram.html) | 生产级交互式系统架构图（支持分期视图切换、5 条核心生产链路追踪与节点技术详情查看） |
-| [subscription-billing-design.md](docs/subscription-billing-design.md) | 生产级订阅与计费引擎详细设计（四档套餐、Add-on 同日对齐、状态机、并发防穿仓双账本与 DSH 集成） |
-| [phase1-engineering-architecture.md](docs/phase1-engineering-architecture.md) | Phase 1 独立 Monorepo 工程架构（目录规划、独立 `agent-worker` DSH 宿主模式、部署拓扑、核心表规划与开发里程碑） |
-| [phase1-sdd-roadmap.md](docs/phase1-sdd-roadmap.md) | **Phase 1 SDD 执行计划（适配 `my-ai-infra`）**：12 个可独立验收的 Feature（含统一前端 Design Token 工程化底座） |
-| [brand-and-ui.html](docs/brand-and-ui.html) | 飞书极简零紫色品牌规范、色板 Token 与双端高保真交互效果图 |
+从 [文档索引](docs/README.md) 查阅产品蓝图、技术架构、Phase 1 规划和界面设计。
 
 ---
 
@@ -39,16 +30,31 @@
 
 本项目全程基于 **AI Coding + SDD（规格驱动开发）** 交付，开发脚手架采用 [`shanggqm/my-ai-infra`](https://github.com/shanggqm/my-ai-infra)。为兼顾**执行准确度**与 **Token 节约**，项目约束按 4 层渐进式披露组织：
 
+### 装配 mai 项目能力
+
+新克隆或新工作树中，先在仓库根目录执行以下命令。项目跟踪 `.my-ai-infra.json`，mai 生成的 Skill 和宿主入口由 Git 忽略。
+
+```bash
+mai sync --project "$PWD" --conflict merge --yes
+mai doctor --project "$PWD"
+```
+
+用 `mai catalog` 查看当前安装版本的全部 Skill。项目配置已选择 16 个内置 Skill，覆盖 Codex 和 Cursor。四个工作流 `my-auto-feature`、`my-auto-design`、`my-simple-feature`、`my-init-repo-memory` 需显式调用，例如在 Codex 使用 `$my-auto-design`。格式化 Hook 由 mai 在检测到项目的格式化配置和运行入口后装配。
+
 | 层级 | 路径 | 说明 |
 |---|---|---|
 | **L0 常驻宪章** | [AGENTS.md](AGENTS.md) | 精简全局铁律、Monorepo 索引与按需查阅路由表（严格控制体积） |
 | **L1 按域规则** | `.agents/rules/` | 按任务域拆分的 5 份微规则：架构与无状态（`01-architecture`）、逻辑外键与 RLS（`02-database-rls`）、结构化日志与脱敏（`03-logging-observability`）、中文注释与代码风格（`04-code-style-comments`）、多租户与双账本安全（`05-saas-security-billing`） |
 | **L2 阶段 Skill** | `.agents/skills/` | 沉淀灵枢专属视觉交互规范 [`lingshu-ui-ux`](.agents/skills/lingshu-ui-ux/SKILL.md)（飞书极简零紫色 + A2UI/HITL），并集成 Vercel 官方 [`web-design-guidelines`](.agents/skills/web-design-guidelines/SKILL.md)，仅在 PRD 原型与前端阶段按需加载 |
-| **L3 自动化门禁** | CI / Lint / Hooks（M1 落地） | TS Strict、ESLint、DDL 禁物理外键/强制表注释静态检查及 `my-format` Hook，零 Token 消耗强制兜底 |
+| **L3 自动化门禁** | CI / Lint / Hooks（M1 落地） | TS Strict、ESLint、DDL 禁物理外键与强制表注释静态检查 |
 
 > **后端架构范式**：**战略 DDD（按业务域垂直切分）+ 战术轻量六边形（模块化单体 + `domain/` 纯函数 + `ports/adapters` 抽象隔离 + 显式工厂注入）**。
 
 ---
+
+## 前端 UI 实现约定
+
+前端采用 shadcn/ui 源码组件模式和 Tailwind CSS v4 工具类。通用组件源码维护在 `packages/ui`，业务页面通过 `@lingshu/ui` 复用。颜色、字号、间距和焦点样式使用 `@lingshu/ui/tokens.css` 提供的语义 Token。引入 shadcn/ui 组件时沿用项目主题，并按项目规则确认其新增的 npm 依赖。
 
 ## 仓库规划（Monorepo）
 

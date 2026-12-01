@@ -38,6 +38,7 @@ describe('@lingshu/db 迁移 SQL 硬约束与 RLS 校验', () => {
     expect(tableMatches.length).toBe(11);
 
     for (const [, tableName, body] of tableMatches) {
+      if (!body) throw new Error('未匹配到建表字段');
       expect(new RegExp(`COMMENT\\s+ON\\s+TABLE\\s+${tableName}\\s+IS`, 'i').test(codeOnly)).toBe(true);
       for (const line of body.split('\n')) {
         const colMatch = line.trim().match(COL_LINE_RE);

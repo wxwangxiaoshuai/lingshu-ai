@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <title>前端设计 Token 与共享组件</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined&amp;icon_names=account_tree,code,database,folder,route&amp;display=block">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/styles/github.min.css" media="(prefers-color-scheme: light)">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/styles/github-dark.min.css" media="(prefers-color-scheme: dark)">
+  <script defer src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/highlight.min.js"></script>
+  <!-- 下方样式和首屏 SVG 是示例，可按方案主题调整配色、字体与构图。 -->
+  <style>
+    :root {
+      color-scheme: light dark;
+      --system-accent: #315db6;
+      --project-accent: #3370ff;
+      --accent: var(--project-accent, var(--system-accent));
+      --page: #f7f8fa;
+      --panel: #fff;
+      --soft: #eff1f5;
+      --ink: #172132;
+      --muted: #515d6d;
+      --line: #d9dee7;
+      font-family: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--page);
+      color: var(--ink);
+    }
+    @supports (color: AccentColor) {
+      :root { --system-accent: AccentColor; }
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --page: #12161e;
+        --panel: #1a202b;
+        --soft: #222a38;
+        --ink: #edf0f5;
+        --muted: #b1bdd0;
+        --line: #384353;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      max-width: 76rem;
+      margin: 0 auto;
+      padding: 0 clamp(1rem, 4vw, 3.5rem);
+      line-height: 1.7;
+      accent-color: var(--accent);
+    }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    a { color: inherit; text-decoration-color: var(--accent); text-underline-offset: .25em; }
+    p, ul { margin: .6rem 0 0; }
+    h1, h2, h3 { margin: 0; line-height: 1.25; }
+    h1 { font-size: clamp(2.35rem, 4.4vw, 3.75rem); letter-spacing: -.045em; text-wrap: balance; }
+    h2 { font-size: clamp(1.45rem, 3vw, 2rem); }
+    h3 { font-size: 1.12rem; }
+    .hero {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+      gap: clamp(1.25rem, 4vw, 3rem);
+      align-items: center;
+      padding-block: clamp(2.5rem, 8vw, 6rem) clamp(1.75rem, 5vw, 3.5rem);
+      border-top: 4px solid var(--accent);
+    }
+    .eyebrow { margin: 0 0 .8rem; color: var(--muted); font-size: .85rem; font-weight: 650; }
+    .lead { max-width: 32em; margin-top: 1rem; color: var(--muted); font-size: 1.1rem; }
+    .hero-graphic, .diagram, .table-scroll {
+      min-width: 0;
+      border: 1px solid var(--line);
+      border-radius: 1rem;
+      background: var(--panel);
+    }
+    .hero-graphic { margin: 0; padding: clamp(.6rem, 1.6vw, 1.15rem); }
+    .hero-graphic svg { display: block; width: 100%; height: auto; color: var(--ink); }
+    .hero-graphic .track { fill: none; stroke: var(--line); }
+    .hero-graphic .route { fill: none; stroke: var(--accent); stroke-width: 2.5; }
+    .hero-graphic .arrow { fill: var(--accent); }
+    .hero-graphic .node { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; }
+    .hero-graphic .node-primary { fill: var(--soft); stroke: var(--accent); stroke-width: 2; }
+    .hero-graphic .node-kind { fill: var(--muted); font-size: 15px; }
+    .hero-graphic .node-label { fill: currentColor; font-size: 21px; font-weight: 650; }
+    nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: .4rem 1.25rem;
+      padding-block: .8rem;
+      border-block: 1px solid var(--line);
+      font-size: .92rem;
+    }
+    main { padding-bottom: 4rem; }
+    section { padding-block: clamp(1.55rem, 4vw, 2.75rem); border-bottom: 1px solid var(--line); }
+    section > p, section > ul { max-width: 58em; }
+    section > h3 { margin-top: 1.4rem; }
+    figure { margin: 1rem 0 0; }
+    .diagram, .table-scroll { padding: clamp(.75rem, 2vw, 1.25rem); }
+    .diagram-output, .table-scroll, pre { overflow-x: auto; }
+    .diagram-output > svg {
+      display: block;
+      width: clamp(calc(var(--diagram-width) * .85), 100%, var(--diagram-width));
+      max-width: none !important;
+      height: auto;
+      margin-inline: auto;
+    }
+    figcaption, summary { color: var(--muted); font-size: .9rem; }
+    .diagram-output:not([hidden]) + figcaption { margin-top: .8rem; }
+    summary { cursor: pointer; margin-top: .45rem; }
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+    th, td { padding: .5rem .7rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+    pre, code { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; }
+    pre {
+      margin: .7rem 0 0;
+      padding: .9rem 1rem;
+      border: 1px solid var(--line);
+      border-radius: .65rem;
+      background: var(--soft);
+      font-size: .88rem;
+      line-height: 1.6;
+      tab-size: 2;
+    }
+    pre > code.hljs { padding: 0; background: transparent; }
+    :not(pre) > code { overflow-wrap: anywhere; }
+    .material-symbols-outlined { display: none; }
+    .symbols-ready .material-symbols-outlined {
+      display: inline-block;
+      margin-inline-end: .4rem;
+      vertical-align: -.12em;
+      color: var(--muted);
+      font: normal 1.25rem/1 "Material Symbols Outlined";
+      font-feature-settings: "liga";
+      white-space: nowrap;
+    }
+    @media (max-width: 46rem) {
+      .hero { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div>
+      <p class="eyebrow">技术方案 · 开发者审阅</p>
+      <h1>前端设计 Token 与共享组件</h1>
+      <p class="lead">管理端和商家端复用同一套语义样式和表单，桌面端沿用相同的样式入口。</p>
+    </div>
+    <figure class="hero-graphic">
+      <svg viewBox="0 0 530 230" role="img" aria-labelledby="hero-title hero-desc">
+        <title id="hero-title">前端共用基座</title>
+        <desc id="hero-desc">语义样式经共享组件进入管理端并供商家端及桌面端接入。</desc>
+        <defs>
+          <marker id="hero-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+            <path class="arrow" d="M0 0 L8 4 L0 8 Z"></path>
+          </marker>
+        </defs>
+        <path class="track" d="M18 43H512 M18 187H512 M265 16V214" stroke-dasharray="4 5"></path>
+        <path class="route" d="M145 116H186" marker-end="url(#hero-arrow)"></path>
+        <path class="route" d="M342 116H382" marker-end="url(#hero-arrow)"></path>
+        <rect class="node" x="14" y="81" width="130" height="70" rx="10"></rect>
+        <rect class="node-primary" x="187" y="69" width="155" height="94" rx="12"></rect>
+        <rect class="node" x="384" y="81" width="132" height="70" rx="10"></rect>
+        <g text-anchor="middle">
+          <text class="node-kind" x="79" y="105">样式</text>
+          <text class="node-label" x="79" y="131">语义 Token</text>
+          <text class="node-kind" x="265" y="105">组件</text>
+          <text class="node-label" x="265" y="131">共享 UI</text>
+          <text class="node-kind" x="450" y="105">消费</text>
+          <text class="node-label" x="450" y="131">应用入口</text>
+        </g>
+      </svg>
+      <figcaption>管理端先迁移，商家和桌面端沿用同一导入契约。</figcaption>
+    </figure>
+  </header>
+  <nav aria-label="页内目录">
+    <nav class="toc" aria-label="页内导航"><a href="#architecture">消费关系</a> <a href="#baseline">管理端基线</a> <a href="#form">双端表单预览</a> <a href="#components">共享组件</a> <a href="#code">关键代码</a> <a href="#changes">文件变更</a> <a href="#summary">方案小结</a></nav>
+  </nav>
+  <main>
+    <section id="architecture"><h2>消费关系</h2><p>CSS 语义变量集中在 packages/ui。管理端实际页面与独立 Vite 消费预览在本阶段验收。商家端在认证交付时验证真实 Web 构建，桌面端在 Electron 接入时验证打包和渲染。</p><figure class="diagram" data-diagram><div class="diagram-output" tabindex="0" hidden></div><figcaption>样式和组件只有一套来源，应用各自组织页面和业务状态。</figcaption><details><summary>查看图源</summary><pre data-mermaid>flowchart LR
+  accTitle: 共享样式与组件的消费关系
+  Tokens[&quot;packages/ui · CSS 语义 Token&quot;] --&gt; Components[&quot;packages/ui · React 共享组件&quot;]
+  Tokens --&gt; Admin[&quot;管理端 · 现有页面&quot;]
+  Components --&gt; Admin
+  Tokens --&gt; Preview[&quot;独立 Vite 消费预览&quot;]
+  Components --&gt; Preview
+  Components -.-&gt; Merchant[&quot;商家端 · 001 接入&quot;]
+  Components -.-&gt; Desktop[&quot;桌面渲染进程 · 010 接入&quot;]
+</pre></details></figure></section>
+<section id="baseline"><h2>管理端基线</h2><p>恢复 API 客户端并校验 ApiResult 响应。用回环地址上的一次性测试服务连接 Fastify 测试实例。验收身份留在测试服务，浏览器使用相对 API 路径。</p></section>
+<section id="form"><h2>双端表单预览</h2><figure class="diagram" data-diagram><div class="diagram-output" tabindex="0" hidden></div><figcaption>管理端和商家端复用同一组字段、密码输入与按钮。</figcaption><details><summary>查看图源</summary><pre data-mermaid>flowchart TD
+  accTitle: 表单预览的交互流程
+  Input[&quot;手机号和密码&quot;] --&gt; Submit[&quot;提交&quot;]
+  Submit --&gt; Valid{&quot;字段有效&quot;}
+  Valid --&gt;|否| Error[&quot;字段下显示错误并聚焦&quot;]
+  Error --&gt; Input
+  Valid --&gt;|是| Pending[&quot;按钮保持尺寸并显示加载&quot;]
+  Pending --&gt;|成功| Success[&quot;短时结果反馈&quot;]
+  Pending --&gt;|失败或离线| Retry[&quot;原位提示并提供重试&quot;]
+  Retry --&gt; Submit</pre></details></figure><p>预览使用固定数据。字段说明和错误关联到真实输入框，可用键盘完成全部操作。</p></section>
+<section id="components"><h2>共享组件</h2><p>前端采用 shadcn/ui 源码组件模式与 Tailwind CSS v4 工具类。共享组件使用 packages/ui 提供的语义 Token。</p><ul><li>浮层共享 Dialog 的 Escape 与焦点恢复。浏览抽屉保持背景可交互，表单抽屉使用轻遮罩并圈定焦点。</li><li>LightTable 保留原生表格语义。管理端持有查询、分页和更新。</li><li>Toast 在顶部居中短时显示。Notification 在右上角独立计时，可关闭并提供一个操作。TopBanner 持续显示，InlineCallout 紧贴触发点。</li><li>A2UISurface 和 StepRail 接收展示内容，协议仍由 packages/shared 维护。</li></ul></section>
+<section id="code"><h2>关键代码</h2><p>拟议接口与 CSS 导入示意。生产构建需验证组件源码扫描。</p><pre tabindex="0"><code class="language-css">/* packages/ui/src/tokens.css */
+@source &quot;./&quot;;
+@theme {
+  --color-brand: #3370ff;
+  --color-brand-action: #1456f0;
+  --color-on-action: #ffffff;
+  --color-surface-subtle: #f5f6f7;
+  --color-hairline: #ebedf0;
+  --color-focus: #3370ff;
+  --spacing-control-lg: 36px;
+}</code></pre><pre tabindex="0"><code class="language-css">/* 各 Vite 应用的样式入口 */
+@import &quot;tailwindcss&quot;;
+@import &quot;@lingshu/ui/tokens.css&quot;;</code></pre><pre tabindex="0"><code class="language-tsx">type FormFieldControlProps = {
+  id: string
+  &#x27;aria-describedby&#x27;?: string
+  &#x27;aria-invalid&#x27;?: true
+}
+
+type FormFieldProps = {
+  id?: string
+  label: ReactNode
+  description?: ReactNode
+  error?: ReactNode
+  children: (control: FormFieldControlProps) =&gt; ReactNode
+}</code></pre><pre tabindex="0"><code class="language-tsx">type DrawerMode = &#x27;browse&#x27; | &#x27;form&#x27;
+
+// 浏览状态不渲染遮罩。表单状态由 Dialog 圈定焦点。
+&lt;Dialog.Root modal={mode === &#x27;form&#x27;}&gt;
+  {/* 两种模式均通过 Dialog.Trigger、Content 和 Title 提供焦点与名称 */}
+&lt;/Dialog.Root&gt;
+
+// AppToaster 保留现有默认实例，并追加仅供 Notification 使用的实例。
+&lt;Toaster position=&quot;top-center&quot; duration={2500} visibleToasts={3} /&gt;
+&lt;Toaster id=&quot;notification&quot; position=&quot;top-right&quot; duration={6000} closeButton /&gt;
+
+toast(title, { toasterId: &#x27;notification&#x27;, description, action })</code></pre></section>
+<section id="changes"><h2>文件变更</h2><p>样式和共享组件集中在 UI 包，管理端迁移保持原有请求及更新路径。</p><pre tabindex="0"><code class="language-diff">+ packages/ui/src/tokens.css
+! packages/ui/package.json
+! packages/ui/src/index.tsx
++ packages/ui/src/  表单、浮层、表格、通知和 A2UI 展示组件
++ apps/web-admin/ui-preview/  独立 Vite 消费入口
++ apps/web-admin/src/api-client.ts  可跟踪的 API 客户端
+! apps/web-admin/package.json  增加预览构建脚本
+! .gitignore  忽略预览构建产物
+! packages/db/src/db.test.ts  恢复依赖构建的类型检查
+! apps/web-admin/src/index.css
+! apps/web-admin/src/App.tsx
+! scripts/check-constraints.mjs</code></pre></section>
+<section id="summary"><h2>方案小结</h2><p>统一视觉和交互原语后，两端可在各自认证入口复用表单。实时业务状态与页面流程由应用持有。</p></section>
+  </main>
+  <script type="module">
+    window.hljs?.highlightAll();
+    document.fonts.load('20px "Material Symbols Outlined"').then(fonts => {
+      if (fonts.length) document.documentElement.classList.add('symbols-ready');
+    }).catch(() => {});
+
+    const diagrams = [...document.querySelectorAll('[data-diagram]')];
+    if (diagrams.length) {
+      try {
+        const { default: mermaid } = await import('https://cdn.jsdelivr.net/npm/mermaid@11.16.0/dist/mermaid.esm.min.mjs');
+        const colorScheme = matchMedia('(prefers-color-scheme: dark)');
+        let pending = Promise.resolve();
+        let renderedTheme;
+
+        async function renderDiagrams() {
+          const theme = colorScheme.matches ? 'dark' : 'neutral';
+          if (theme === renderedTheme) return;
+          mermaid.initialize({
+            startOnLoad: false,
+            securityLevel: 'strict',
+            suppressErrorRendering: true,
+            htmlLabels: false,
+            theme,
+            fontFamily: getComputedStyle(document.body).fontFamily
+          });
+          for (const [index, figure] of diagrams.entries()) {
+            const output = figure.querySelector('.diagram-output');
+            const source = figure.querySelector('[data-mermaid]');
+            try {
+              const { svg } = await mermaid.render(`review-${theme}-${index + 1}`, source.textContent.trim());
+              output.innerHTML = svg;
+              const drawing = output.querySelector('svg');
+              drawing.style.setProperty('--diagram-width', `${drawing.viewBox.baseVal.width}px`);
+              output.hidden = false;
+              source.closest('details').hidden = true;
+            } catch (error) {
+              output.hidden = true;
+              source.closest('details').hidden = false;
+              console.warn('图表未能绘制', error);
+            }
+          }
+          renderedTheme = theme;
+        }
+
+        function scheduleRender() {
+          pending = pending.then(renderDiagrams);
+        }
+
+        colorScheme.addEventListener('change', scheduleRender);
+        scheduleRender();
+      } catch (error) {
+        console.warn('图表组件未能加载', error);
+      }
+    }
+  </script>
+</body>
+</html>

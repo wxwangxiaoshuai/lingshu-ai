@@ -84,6 +84,17 @@
       border-color: #BBD4FF;
       font-weight: 600;
     }
+
+    .topology-controls { padding: 16px; }
+    .topology-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 14px; }
+    .topology-filter { background: white; border: 1px solid #C7D2E1; border-radius: 8px; padding: 6px 12px; font-size: 13px; cursor: pointer; }
+    .topology-filter[aria-pressed="true"] { background: #E8F1FF; border-color: #3370FF; color: #174B9C; font-weight: 600; }
+    .topology-path { margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; list-style: none; }
+    .topology-path li { background: white; border: 1px solid #DCE4EF; border-radius: 8px; padding: 6px 10px; font-size: 13px; }
+    .topology-path li span { margin-right: 6px; color: #174B9C; font-weight: 700; }
+    #tab-topology .topology-muted { background: #F4F6F8; border-color: #E0E5ED; }
+    #tab-topology .topology-active { background: #F0F6FF; border-color: #3370FF; }
+    #tab-topology :focus-visible { outline: 2px solid #1756AE; outline-offset: 3px; }
   </style>
 </head>
 <body class="antialiased m-0 p-0">
@@ -121,34 +132,18 @@
     <!-- ==================== TAB 1: TOPOLOGY ==================== -->
     <section id="tab-topology" class="tab-panel space-y-5">
       <!-- Top Architecture Pillars Strip -->
-      <div class="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
-        <div class="p-3.5 rounded-xl bg-[#F5F6F7] flex items-center justify-between">
-          <div>
-            <div class="text-[#8F959E]">代码与架构范式</div>
-            <div class="font-semibold text-[#1F2329] mt-0.5">战略 DDD + 轻量六边形</div>
-          </div>
-          <span class="px-2 py-0.5 rounded-full bg-white text-[#3370FF] font-mono">TS Monorepo</span>
+      <div class="lane topology-controls">
+        <h2 class="text-base font-semibold">通信链路</h2>
+        <div class="topology-filters" role="group" aria-label="选择通信链路">
+          <button type="button" class="topology-filter" data-view="all" aria-pressed="true">全览</button>
+          <button type="button" class="topology-filter" data-view="sse" aria-pressed="false">AI 对话</button>
+          <button type="button" class="topology-filter" data-view="jobs" aria-pressed="false">异步任务</button>
+          <button type="button" class="topology-filter" data-view="handoff" aria-pressed="false">线索交接</button>
+          <button type="button" class="topology-filter" data-view="wss" aria-pressed="false">桌面发布</button>
         </div>
-        <div class="p-3.5 rounded-xl bg-[#F5F6F7] flex items-center justify-between">
-          <div>
-            <div class="text-[#8F959E]">进程与弹性伸缩</div>
-            <div class="font-semibold text-[#1F2329] mt-0.5">API / Agent / Job 独立扩缩</div>
-          </div>
-          <span class="px-2 py-0.5 rounded-full bg-[#E8FFEA] text-[#00B42A] font-medium">严格无状态</span>
-        </div>
-        <div class="p-3.5 rounded-xl bg-[#F5F6F7] flex items-center justify-between">
-          <div>
-            <div class="text-[#8F959E]">多租户安全防线</div>
-            <div class="font-semibold text-[#1F2329] mt-0.5">Context + PG RLS + Redis/COS</div>
-          </div>
-          <span class="px-2 py-0.5 rounded-full bg-[#EBF2FF] text-[#3370FF] font-medium">四层隔离</span>
-        </div>
-        <div class="p-3.5 rounded-xl bg-[#F5F6F7] flex items-center justify-between">
-          <div>
-            <div class="text-[#8F959E]">Phase 2/3 演进策略</div>
-            <div class="font-semibold text-[#1F2329] mt-0.5">Capability Seam 热插拔</div>
-          </div>
-          <span class="px-2 py-0.5 rounded-full bg-white text-[#646A73] font-medium">零推倒重写</span>
+        <div aria-live="polite">
+          <p id="topology-summary" class="text-sm text-[#475569]">选择链路，按通信顺序查看经过的服务。点击节点可查看技术详情。</p>
+          <ol id="topology-path" class="topology-path"></ol>
         </div>
       </div>
 
@@ -164,10 +159,10 @@
         <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
           <div class="arch-card clickable p-4" data-node="web-merchant">
             <div class="flex items-center justify-between">
-              <span class="text-sm font-semibold text-[#1F2329]">web-merchant（商家端）</span>
+              <span class="text-sm font-semibold text-[#1F2329]">商家 Web 工作台</span>
               <span class="text-[11px] px-2 py-0.5 rounded-full bg-[#EBF2FF] text-[#3370FF]">HTTPS + SSE</span>
             </div>
-            <p class="text-xs text-[#646A73] mt-1.5">AI 经营总管家对话流、原生 A2UI 卡片引擎、分级 HITL 审批、飞书文档式经营简报</p>
+            <p class="text-xs text-[#646A73] mt-1.5">web-merchant · 对话、任务发起、审批与结果查看</p>
           </div>
           <div class="arch-card clickable p-4" data-node="web-admin">
             <div class="flex items-center justify-between">
@@ -178,19 +173,12 @@
           </div>
           <div class="arch-card clickable p-4" data-node="desktop-agent">
             <div class="flex items-center justify-between">
-              <span class="text-sm font-semibold text-[#1F2329]">desktop-agent（商家桌面端）</span>
+              <span class="text-sm font-semibold text-[#1F2329]">商家电脑 · 托盘助手</span>
               <span class="text-[11px] px-2 py-0.5 rounded-full bg-[#E8FFEA] text-[#00B42A]">加密 WSS</span>
             </div>
-            <p class="text-xs text-[#646A73] mt-1.5">轻量 Electron 托盘、多账号指纹浏览器隔离、Playwright/Patchright + 视觉 RPA 发布</p>
+            <p class="text-xs text-[#646A73] mt-1.5">desktop-agent · 设备连接、账号扫码登录、本地执行与回执</p>
           </div>
         </div>
-      </div>
-
-      <!-- Connector 1->2 -->
-      <div class="flex items-center justify-center gap-8 text-[11px] text-[#8F959E] -my-2">
-        <span>↓ HTTPS (ApiResult&lt;T&gt;) · HttpOnly Cookie</span>
-        <span>↓ Fetch SSE (Last-Event-ID 续流)</span>
-        <span>↕ 加密 WSS (设备签名凭证 + 30s 心跳)</span>
       </div>
 
       <!-- Layer 2: Edge / API -->
@@ -225,13 +213,6 @@
             <p class="text-xs text-[#646A73] mt-1.5">维护 deviceId → apiInstanceId 路由表，跨实例精准下发发布任务并接收执行截图回执</p>
           </div>
         </div>
-      </div>
-
-      <!-- Connector 2->3 -->
-      <div class="flex items-center justify-center gap-8 text-[11px] text-[#8F959E] -my-2">
-        <span>↕ 内部 HTTP (内网 LB) + Redis Stream 双向解耦</span>
-        <span>↓ BullMQ 异步任务投递</span>
-        <span>↕ Redis 领域事件总线 (lead/captured 等)</span>
       </div>
 
       <!-- Layer 3: Runtime Workers -->
@@ -273,9 +254,9 @@
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-2">
             <span class="w-5 h-5 rounded-md bg-[#1F2329] text-white font-mono text-xs font-semibold flex items-center justify-center">4</span>
-            <span class="text-xs font-semibold text-[#1F2329]">共享领域包层（packages/* · 零框架耦合 · 跨进程复用 SSOT）</span>
+            <span class="text-xs font-semibold text-[#1F2329]">共享代码包（packages/*）</span>
           </div>
-          <span class="text-[11px] text-[#8F959E]">禁止 apps/* 间直接互引，共享逻辑一律下沉此处</span>
+          <span class="text-[11px] text-[#8F959E]">构建时依赖 · 随应用部署</span>
         </div>
         <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
           <div class="arch-card clickable p-3" data-node="pkg-shared">
@@ -310,7 +291,7 @@
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-2">
             <span class="w-5 h-5 rounded-md bg-[#646A73] text-white font-mono text-xs font-semibold flex items-center justify-center">5</span>
-            <span class="text-xs font-semibold text-[#1F2329]">基础设施与外部通道层（100% 经 Port / Adapter 接口隔离，随时可替换供应商）</span>
+            <span class="text-xs font-semibold text-[#1F2329]">数据、消息与外部服务</span>
           </div>
         </div>
         <div class="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
@@ -737,6 +718,79 @@
     });
     document.getElementById('drawer-close').addEventListener('click', closeDrawer);
     document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDrawer(); });
+
+    const topologyViews = {
+      all: {
+        summary: '选择链路，按通信顺序查看经过的服务。点击节点可查看技术详情。',
+        steps: []
+      },
+      sse: {
+        summary: 'API 通过内网 HTTP 发起 Agent Turn，经 Redis Stream 接收事件，再通过 SSE 返回商家工作台。',
+        steps: [
+          ['web-merchant', '工作台发起请求'], ['api-sse', 'API 调用 Agent'],
+          ['agent-worker', 'Agent 生成 A2UI'], ['infra-redis', 'Redis Stream 接收事件'],
+          ['api-sse', 'API 经 SSE 回传'], ['web-merchant', '工作台渲染']
+        ]
+      },
+      jobs: {
+        summary: 'API 将任务投递至 Redis 中的 BullMQ 队列。Job Worker 消费任务，按需调用 Agent Worker。',
+        steps: [
+          ['api-rest', 'API 投递任务'], ['infra-redis', 'BullMQ 排队'],
+          ['job-worker', 'Job Worker 消费'], ['agent-worker', '按需发起 Agent Turn']
+        ]
+      },
+      handoff: {
+        summary: '获客 Agent 先持久化交接记录，再发布 lead/captured。调度器根据事件唤醒私域销售 Agent。',
+        steps: [
+          ['agent-worker', '获客 Agent 发起交接'], ['infra-pg', 'PostgreSQL 写入记录'],
+          ['infra-redis', 'Redis 发布事件'], ['agent-worker', '调度器唤醒销售 Agent']
+        ]
+      },
+      wss: {
+        summary: '审批后，API 通过 Redis 定位设备连接，经 WSS 下发任务。托盘助手回传结果，商家在原任务查看。',
+        steps: [
+          ['web-merchant', '工作台确认发布'], ['api-rest', 'API 确认派发'],
+          ['infra-redis', 'Redis 路由与 Pub/Sub'], ['api-wss', 'API 经 WSS 下发'],
+          ['desktop-agent', '托盘助手发布并回执'], ['web-merchant', '工作台显示结果']
+        ],
+        related: ['infra-cos']
+      }
+    };
+
+    const topologyFilters = document.querySelectorAll('.topology-filter');
+    const topologyCards = document.querySelectorAll('#tab-topology [data-node]');
+    const topologySummary = document.getElementById('topology-summary');
+    const topologyPath = document.getElementById('topology-path');
+    topologyCards.forEach(card => {
+      card.tabIndex = 0;
+      card.setAttribute('role', 'button');
+      card.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        card.click();
+      });
+    });
+    topologyFilters.forEach(button => {
+      button.addEventListener('click', () => {
+        const view = topologyViews[button.dataset.view];
+        const nodes = new Set([...view.steps.map(([node]) => node), ...(view.related ?? [])]);
+        topologyFilters.forEach(filter => filter.setAttribute('aria-pressed', String(filter === button)));
+        topologyCards.forEach(card => {
+          const active = nodes.has(card.dataset.node);
+          card.classList.toggle('topology-active', active);
+          card.classList.toggle('topology-muted', nodes.size > 0 && !active);
+        });
+        topologySummary.textContent = view.summary;
+        topologyPath.style.marginTop = view.steps.length ? '10px' : '';
+        topologyPath.replaceChildren(...view.steps.map(([, label], index) => {
+          const item = document.createElement('li');
+          const number = document.createElement('span');
+          number.textContent = String(index + 1);
+          item.append(number, label);
+          return item;
+        }));
+      });
+    });
 
     // 4 Core Production Flows (ChatGPT-style clean vertical stepper rail)
     const FLOWS = {

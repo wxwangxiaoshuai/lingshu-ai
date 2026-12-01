@@ -16,7 +16,7 @@ const errors = [];
 function walk(dir, exts, results = []) {
   if (!fs.existsSync(dir)) return results;
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === 'node_modules' || entry.name === 'dist' || entry.name.startsWith('.')) {
+    if (entry.name === 'node_modules' || entry.name === 'dist' || entry.name === 'dist-ui-preview' || entry.name.startsWith('.')) {
       continue;
     }
     const full = path.join(dir, entry.name);
@@ -97,16 +97,36 @@ for (const file of tsFiles) {
 
 // 4. 检查前端与 UI 包零紫色约束及 UI 组件复用门禁
 const uiFiles = [
-  ...walk(path.join(ROOT, 'apps', 'web-admin'), ['.tsx', '.ts', '.css']),
-  ...walk(path.join(ROOT, 'apps', 'web-merchant'), ['.tsx', '.ts', '.css']),
-  ...walk(path.join(ROOT, 'apps', 'desktop-agent'), ['.tsx', '.ts', '.css']),
+  ...walk(path.join(ROOT, 'apps', 'web-admin'), ['.tsx', '.ts', '.css', '.html']),
+  ...walk(path.join(ROOT, 'apps', 'web-merchant'), ['.tsx', '.ts', '.css', '.html']),
+  ...walk(path.join(ROOT, 'apps', 'desktop-agent'), ['.tsx', '.ts', '.css', '.html']),
   ...walk(path.join(ROOT, 'packages', 'ui'), ['.tsx', '.ts', '.css']),
 ];
 const purplePattern = /\b(?:bg|text|border|from|to|via|ring)-(?:purple|violet|indigo|fuchsia)-\d{2,3}\b/;
+const cssHex = /#(?:[\da-f]{8}|[\da-f]{6}|[\da-f]{4}|[\da-f]{3})(?![\w-])/i;
+const arbitraryColor = /\b(?:bg|text|border|outline|ring|ring-offset|divide|fill|stroke|from|via|to|shadow|decoration|accent|caret)-\[([^\]\n]*)\]/g;
+const arbitraryColorProperty = /\[(?:color|background(?:-color)?|border(?:-[\w-]+)?|outline(?:-color)?|fill|stroke|box-shadow|text-shadow)\s*:\s*([^\]\n]+)\]/g;
+const styleColorLiteral = /\b(?:color|background(?:Color)?|border\w*Color|outlineColor|fill|stroke|boxShadow|textShadow)\s*[:=]\s*(?:\{\s*)?(['"])([^'"\n]*)\1/g;
+
+function hasHardcodedColor(file, source) {
+  if (!file.endsWith('.css')) {
+    return [arbitraryColor, arbitraryColorProperty].some((pattern) =>
+      [...source.matchAll(pattern)].some((match) => cssHex.test(match[1])))
+      || [...source.matchAll(styleColorLiteral)].some((match) => cssHex.test(match[2]))
+      || [...source.matchAll(/\bstyle\s*=\s*(['"])([^\n]*?)\1/g)].some((match) => cssHex.test(match[2]));
+  }
+  const declarations = source.replace(/\/\*[\s\S]*?\*\/|url\([^)]*\)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/gi, '');
+  return [...declarations.matchAll(/(?:[;{])\s*[-\w]+\s*:\s*([^;{}]+)/g)]
+    .some((match) => cssHex.test(match[1]));
+}
+
 for (const file of uiFiles) {
   const rel = path.relative(ROOT, file).replace(/\\/g, '/');
   const content = fs.readFileSync(file, 'utf8');
 
+  if (rel !== 'packages/ui/src/tokens.css' && hasHardcodedColor(rel, content)) {
+    errors.push(`[UI 禁硬编码颜色] ${rel} 请使用 @lingshu/ui 的语义 Token`);
+  }
   if (purplePattern.test(content)) {
     errors.push(`[零紫色红线] ${rel} 检测到禁用紫色系 Tailwind 类`);
   }
