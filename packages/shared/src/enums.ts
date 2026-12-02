@@ -138,3 +138,46 @@ export const TENANT_INDUSTRY_LABELS: Record<TenantIndustry, string> = {
   b2b_service: '企业服务',
   general: '其他行业',
 };
+
+/** 业务订单支付状态（与履约状态严格正交） */
+export const ORDER_PAYMENT_STATUSES = [
+  'UNPAID',
+  'PAID',
+  'CLOSED',
+  'PARTIAL_REFUNDED',
+  'REFUNDED',
+] as const;
+export const OrderPaymentStatusSchema = z.enum(ORDER_PAYMENT_STATUSES);
+export type OrderPaymentStatus = z.infer<typeof OrderPaymentStatusSchema>;
+
+/** 业务订单履约状态（与支付状态严格正交） */
+export const ORDER_FULFILLMENT_STATUSES = [
+  'PENDING',
+  'SUCCEEDED',
+  'FAILED',
+  'CONFLICT',
+  'MANUAL_RESOLVED',
+] as const;
+export const OrderFulfillmentStatusSchema = z.enum(ORDER_FULFILLMENT_STATUSES);
+export type OrderFulfillmentStatus = z.infer<typeof OrderFulfillmentStatusSchema>;
+
+/** 1:N 支付尝试与交易流水状态 */
+export const PAYMENT_TX_STATUSES = [
+  'PENDING',
+  'SUCCEEDED',
+  'CLOSED',
+  'FAILED',
+  'DUPLICATE_PAID',
+] as const;
+export const PaymentTxStatusSchema = z.enum(PAYMENT_TX_STATUSES);
+export type PaymentTxStatus = z.infer<typeof PaymentTxStatusSchema>;
+
+/** 1:N 逆向退款单状态 */
+export const REFUND_ORDER_STATUSES = ['PENDING', 'SUCCEEDED', 'FAILED', 'CLOSED'] as const;
+export const RefundOrderStatusSchema = z.enum(REFUND_ORDER_STATUSES);
+export type RefundOrderStatus = z.infer<typeof RefundOrderStatusSchema>;
+
+/** 已内置支持的支付渠道编码（通过 PaymentChannelRegistry 开放扩展） */
+export const PAYMENT_CHANNEL_CODES = ['WECHAT_NATIVE', 'WECHAT_JSAPI', 'ZERO_AMOUNT'] as const;
+export const PaymentChannelCodeSchema = z.enum(PAYMENT_CHANNEL_CODES);
+export type PaymentChannelCode = z.infer<typeof PaymentChannelCodeSchema>;

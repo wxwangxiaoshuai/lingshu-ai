@@ -1,5 +1,8 @@
 import type {
   MerchantSubRole,
+  OrderId,
+  PaymentTransactionId,
+  RefundOrderId,
   StoreId,
   StoreStatus,
   TeamInviteId,
@@ -12,6 +15,11 @@ import type {
   UserRole,
   UserStatus,
 } from '@lingshu/shared';
+import type {
+  OrderEntity,
+  PaymentTransactionEntity,
+  RefundOrderEntity,
+} from '../modules/order/domain/order.types.js';
 
 export interface InMemoryTenantRecord {
   readonly id: TenantId;
@@ -102,6 +110,9 @@ export interface InMemoryDatabaseState {
   readonly users: Map<UserId, InMemoryUserRecord>;
   readonly teamInvites: Map<TeamInviteId, InMemoryTeamInviteRecord>;
   readonly teamJoinRequests: Map<TeamJoinRequestId, InMemoryTeamJoinRequestRecord>;
+  readonly orders: Map<OrderId, OrderEntity>;
+  readonly paymentTransactions: Map<PaymentTransactionId, PaymentTransactionEntity>;
+  readonly refundOrders: Map<RefundOrderId, RefundOrderEntity>;
   readonly auditLogs: InMemoryAuditLogRecord[];
 }
 
@@ -132,6 +143,9 @@ export function createInMemoryDatabaseState(): InMemoryDatabaseState {
     users: new Map(),
     teamInvites: new Map(),
     teamJoinRequests: new Map(),
+    orders: new Map(),
+    paymentTransactions: new Map(),
+    refundOrders: new Map(),
     auditLogs: [],
   };
 }

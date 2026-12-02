@@ -21,6 +21,15 @@ import {
   type SessionStorePort,
 } from './infra/session.store.js';
 import {
+  createPaymentChannelRegistry,
+  type PaymentChannelRegistry,
+} from './infra/payment/payment-channel.registry.js';
+import {
+  createWechatPayAdapters,
+  type MockWechatGatewayState,
+} from './infra/payment/wechat-pay.adapter.js';
+import { createZeroAmountAdapter } from './infra/payment/zero-amount.adapter.js';
+import {
   createAliyunSmsAdapter,
   createDevFixedSmsAdapter,
   type SmsProviderPort,
@@ -49,6 +58,27 @@ import { hashPassword, isStrongPassword } from './modules/auth/password.js';
 import { registerPublicBillingRoutes } from './modules/billing/billing.routes.js';
 import { registerMerchantKybRoutes } from './modules/kyb/kyb.routes.js';
 import { createKybService, createMockKybProvider, type KybProviderPort } from './modules/kyb/kyb.service.js';
+import { registerAdminOrderRoutes } from './modules/order/admin-order.routes.js';
+import { registerMerchantOrderRoutes } from './modules/order/merchant-order.routes.js';
+import {
+  createOrderFulfillmentRegistry,
+  type OrderFulfillmentRegistry,
+} from './modules/order/order-fulfillment.registry.js';
+import { createInMemoryOrderStore } from './modules/order/order.in-memory.store.js';
+import { createOrderQueryPort, type OrderQueryPort } from './modules/order/order-query.port.js';
+import { createOrderService, type OrderService } from './modules/order/order.service.js';
+import { createPgOrderStore, type OrderStorePort } from './modules/order/order.store.js';
+import {
+  createInMemoryOrderSyncThrottle,
+  createRedisOrderSyncThrottle,
+  type OrderSyncThrottlePort,
+} from './modules/order/order-throttle.js';
+import {
+  createOrderTimeoutSweepJob,
+  type OrderTimeoutSweepJob,
+} from './modules/order/order-timeout-sweep.job.js';
+import { registerPublicPaymentRoutes } from './modules/order/public-payment.routes.js';
+import { createRefundService, type RefundService } from './modules/order/refund.service.js';
 import { registerMerchantStoreRoutes } from './modules/store/store.routes.js';
 import { createStoreService } from './modules/store/store.service.js';
 import {
@@ -67,6 +97,22 @@ import {
 import { createAuthGuards } from './plugins/auth-guard.js';
 import { registerErrorAndTraceHooks } from './plugins/error-handler.js';
 
+export interface OrderCenterRuntime {
+  readonly orderService: OrderService;
+  readonly refundService: RefundService;
+  readonly orderQueryPort: OrderQueryPort;
+  readonly fulfillmentRegistry: OrderFulfillmentRegistry;
+  readonly channelRegistry: PaymentChannelRegistry;
+  readonly timeoutSweepJob: OrderTimeoutSweepJob;
+  readonly mockWechatState?: MockWechatGatewayState;
+}
+
+declare module 'fastify' {
+  interface FastifyInstance {
+    orderCenter: OrderCenterRuntime;
+  }
+}
+
 export interface BuildAppOptions {
   readonly env?: ApiEnv;
   readonly db?: DbPoolHandle;
@@ -81,6 +127,11 @@ export interface BuildAppOptions {
   readonly storeDataStore?: StoreDataStorePort;
   readonly teamDataStore?: TeamDataStorePort;
   readonly adminTenantDataStore?: AdminTenantDataStorePort;
+  readonly orderStore?: OrderStorePort;
+  readonly paymentChannelRegistry?: PaymentChannelRegistry;
+  readonly orderFulfillmentRegistry?: OrderFulfillmentRegistry;
+  readonly mockWechatGatewayState?: MockWechatGatewayState;
+  readonly orderSyncThrottle?: OrderSyncThrottlePort;
   readonly readinessCheck?: () => Promise<boolean>;
 }
 
@@ -133,6 +184,41 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   const adminTenantDataStore: AdminTenantDataStorePort =
     opts.adminTenantDataStore ??
     (dbHandle ? createPgAdminTenantDataStore(dbHandle.db) : createInMemoryAdminTenantDataStore(memState!));
+
+  const orderStore: OrderStorePort =
+    opts.orderStore ?? (dbHandle ? createPgOrderStore(dbHandle.db) : createInMemoryOrderStore(memState!));
+
+  const channelRegistry = opts.paymentChannelRegistry ?? createPaymentChannelRegistry();
+  let mockWechatState = opts.mockWechatGatewayState;
+  if (!opts.paymentChannelRegistry) {
+    const wechat = createWechatPayAdapters({
+      mode: env.WECHAT_PAY_MODE,
+      prodConfig:
+        env.WECHAT_PAY_MODE === 'prod'
+          ? {
+              mchId: env.WECHAT_PAY_MCH_ID ?? '',
+              appId: env.WECHAT_PAY_APP_ID ?? '',
+              serialNo: env.WECHAT_PAY_SERIAL_NO ?? '',
+              privateKey: env.WECHAT_PAY_PRIVATE_KEY ?? '',
+              apiV3Key: env.WECHAT_PAY_API_V3_KEY ?? '',
+              platformPublicKey: env.WECHAT_PAY_PLATFORM_PUBLIC_KEY ?? '',
+              notifyUrl: env.WECHAT_PAY_NOTIFY_URL ?? '',
+              refundNotifyUrl: env.WECHAT_PAY_REFUND_NOTIFY_URL ?? '',
+            }
+          : undefined,
+      mockState: opts.mockWechatGatewayState,
+      logger,
+    });
+    mockWechatState = wechat.mockState;
+    channelRegistry.register(wechat.nativeAdapter);
+    channelRegistry.register(wechat.jsapiAdapter);
+    channelRegistry.register(createZeroAmountAdapter());
+  }
+
+  const orderFulfillmentRegistry = opts.orderFulfillmentRegistry ?? createOrderFulfillmentRegistry();
+  const orderSyncThrottle: OrderSyncThrottlePort =
+    opts.orderSyncThrottle ??
+    (redisHandle ? createRedisOrderSyncThrottle(redisHandle.client) : createInMemoryOrderSyncThrottle());
 
   // 仅非生产内存态联调支持通过环境变量初始化管理员（严禁硬编码密码）
   if (
@@ -190,9 +276,42 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     provider: opts.kybProvider ?? createMockKybProvider(),
     logger,
   });
+  const orderService = createOrderService({
+    orderStore,
+    channelRegistry,
+    fulfillmentRegistry: orderFulfillmentRegistry,
+    lock,
+    syncThrottle: orderSyncThrottle,
+    syncThrottleMs: env.ORDER_SYNC_THROTTLE_MS,
+    logger,
+  });
+  const refundService = createRefundService({
+    orderStore,
+    channelRegistry,
+    fulfillmentRegistry: orderFulfillmentRegistry,
+    lock,
+    logger,
+  });
+  const orderQueryPort = createOrderQueryPort(orderStore);
+  const timeoutSweepJob = createOrderTimeoutSweepJob({
+    orderStore,
+    orderService,
+    lock,
+    logger,
+  });
 
   const app = Fastify({
     loggerInstance: logger as unknown as FastifyBaseLogger,
+  });
+
+  app.decorate('orderCenter', {
+    orderService,
+    refundService,
+    orderQueryPort,
+    fulfillmentRegistry: orderFulfillmentRegistry,
+    channelRegistry,
+    timeoutSweepJob,
+    mockWechatState,
   });
 
   let isShuttingDown = false;
@@ -229,6 +348,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       registerMerchantKybRoutes(merchantApp, { kybService, lock, guards });
       registerMerchantStoreRoutes(merchantApp, { storeService, guards });
       registerMerchantTeamRoutes(merchantApp, { teamService, inviteService, guards });
+      registerMerchantOrderRoutes(merchantApp, { orderService, guards });
     },
     { prefix: '/api/v1/merchant' },
   );
@@ -238,6 +358,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       registerAdminAuthRoutes(adminApp, { authService, guards, env });
       registerAdminTenantRoutes(adminApp, { adminTenantService, guards });
       registerAdminOpsRoutes(adminApp, { adminTenantService, guards });
+      registerAdminOrderRoutes(adminApp, { orderService, refundService, guards });
     },
     { prefix: '/api/v1/admin' },
   );
@@ -246,6 +367,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     async (publicApp) => {
       registerPublicBillingRoutes(publicApp);
       registerPublicInviteRoutes(publicApp, { inviteService });
+      registerPublicPaymentRoutes(publicApp, { orderService, refundService, channelRegistry, env });
     },
     { prefix: '/api/v1/public' },
   );

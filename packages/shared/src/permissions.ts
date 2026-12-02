@@ -10,6 +10,7 @@ export const PERMISSION_CODES = [
   // 平台管理端 Control Plane
   'admin.overview.read',
   'admin.tenants.manage',
+  'admin.orders.manage',
   'admin.pricing.manage',
   'admin.kyb.review',
   'admin.audit.read',
@@ -40,6 +41,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly PermissionCode[]> = {
   platform_admin: [
     'admin.overview.read',
     'admin.tenants.manage',
+    'admin.orders.manage',
     'admin.pricing.manage',
     'admin.kyb.review',
     'admin.audit.read',

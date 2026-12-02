@@ -1,9 +1,20 @@
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { IdFactory, type StoreId, type TenantId } from '@lingshu/shared';
+import {
+  IdFactory,
+  type OrderId,
+  type PaymentTransactionId,
+  type RefundOrderId,
+  type StoreId,
+  type TenantId,
+  type UserId,
+} from '@lingshu/shared';
 import {
   authRepository,
   createDbPool,
+  orders,
+  paymentTransactions,
+  refundOrders,
   stores,
   tenants,
   users,
@@ -14,11 +25,16 @@ import {
 
 const rlsDbUrl = process.env.TEST_RLS_DATABASE_URL;
 
-describe.skipIf(!rlsDbUrl)('PG16 多租户 RLS 硬隔离真库集成测试 (AC-12)', () => {
+describe.skipIf(!rlsDbUrl)('PG16 多租户 RLS 硬隔离真库集成测试 (AC-12 & 994 AC-07)', () => {
   let handle: DbPoolHandle;
   let tenantA: TenantId;
   let tenantB: TenantId;
+  let userA: UserId;
+  let userB: UserId;
   let storeB: StoreId;
+  let orderB: OrderId;
+  let txB: PaymentTransactionId;
+  let refundB: RefundOrderId;
   const mobileA = `139${String(Date.now()).slice(-8)}`;
   const mobileB = `138${String(Date.now()).slice(-8)}`;
 
@@ -40,12 +56,102 @@ describe.skipIf(!rlsDbUrl)('PG16 多租户 RLS 硬隔离真库集成测试 (AC-1
     });
     tenantA = resA.tenant.id as TenantId;
     tenantB = resB.tenant.id as TenantId;
+    userA = resA.user.id as UserId;
+    userB = resB.user.id as UserId;
     storeB = resB.store.id as StoreId;
+
+    // 预置租户 A 与租户 B 的订单、交易与退款单数据用于 994 三表 FORCE RLS 隔离验证
+    const expiresAt = new Date(Date.now() + 30 * 60_000);
+    await withTenantTransaction(handle.db, tenantA, async (tx) => {
+      const ordA = IdFactory.order();
+      const payA = IdFactory.paymentTx();
+      const rfdA = IdFactory.refundOrder();
+      await tx.insert(orders).values({
+        id: ordA,
+        tenantId: tenantA,
+        idempotencyKey: `rls_idem_${ordA}`,
+        bizDomain: 'test_domain',
+        bizType: 'RLS_TEST',
+        subject: '租户 A 订单',
+        originalAmountMicros: 100_000,
+        discountAmountMicros: 0,
+        payableAmountMicros: 100_000,
+        expiresAt,
+        createdBy: userA,
+      });
+      await tx.insert(paymentTransactions).values({
+        id: payA,
+        tenantId: tenantA,
+        orderId: ordA,
+        idempotencyKey: `rls_tx_${payA}`,
+        channelCode: 'WECHAT_NATIVE',
+        outTradeNo: payA,
+        amountMicros: 100_000,
+      });
+      await tx.insert(refundOrders).values({
+        id: rfdA,
+        tenantId: tenantA,
+        orderId: ordA,
+        paymentTransactionId: payA,
+        idempotencyKey: `rls_rfd_${rfdA}`,
+        channelCode: 'WECHAT_NATIVE',
+        outRefundNo: rfdA,
+        amountMicros: 100_000,
+        reason: 'RLS 测试退款 A',
+        operatorUserId: userA,
+      });
+    });
+
+    await withTenantTransaction(handle.db, tenantB, async (tx) => {
+      orderB = IdFactory.order();
+      txB = IdFactory.paymentTx();
+      refundB = IdFactory.refundOrder();
+      await tx.insert(orders).values({
+        id: orderB,
+        tenantId: tenantB,
+        idempotencyKey: `rls_idem_${orderB}`,
+        bizDomain: 'test_domain',
+        bizType: 'RLS_TEST',
+        subject: '租户 B 订单',
+        originalAmountMicros: 200_000,
+        discountAmountMicros: 0,
+        payableAmountMicros: 200_000,
+        expiresAt,
+        createdBy: userB,
+      });
+      await tx.insert(paymentTransactions).values({
+        id: txB,
+        tenantId: tenantB,
+        orderId: orderB,
+        idempotencyKey: `rls_tx_${txB}`,
+        channelCode: 'WECHAT_NATIVE',
+        outTradeNo: txB,
+        amountMicros: 200_000,
+      });
+      await tx.insert(refundOrders).values({
+        id: refundB,
+        tenantId: tenantB,
+        orderId: orderB,
+        paymentTransactionId: txB,
+        idempotencyKey: `rls_rfd_${refundB}`,
+        channelCode: 'WECHAT_NATIVE',
+        outRefundNo: refundB,
+        amountMicros: 200_000,
+        reason: 'RLS 测试退款 B',
+        operatorUserId: userB,
+      });
+    });
   });
 
   afterAll(async () => {
     if (!handle) return;
     await withPlatformAdminTransaction(handle.db, async (tx) => {
+      await tx.delete(refundOrders).where(eq(refundOrders.tenantId, tenantA));
+      await tx.delete(refundOrders).where(eq(refundOrders.tenantId, tenantB));
+      await tx.delete(paymentTransactions).where(eq(paymentTransactions.tenantId, tenantA));
+      await tx.delete(paymentTransactions).where(eq(paymentTransactions.tenantId, tenantB));
+      await tx.delete(orders).where(eq(orders.tenantId, tenantA));
+      await tx.delete(orders).where(eq(orders.tenantId, tenantB));
       await tx.delete(users).where(eq(users.tenantId, tenantA));
       await tx.delete(users).where(eq(users.tenantId, tenantB));
       await tx.delete(stores).where(eq(stores.tenantId, tenantA));
@@ -117,5 +223,95 @@ describe.skipIf(!rlsDbUrl)('PG16 多租户 RLS 硬隔离真库集成测试 (AC-1
       );
       expect(Number((check.rows[0] as { cnt?: number })?.cnt ?? 0)).toBe(0);
     });
+  });
+
+  it('租户 A 事务中对 orders / payment_transactions / refund_orders 裸查、越权写删与跨租户写入必须被 FORCE RLS 拦截', async () => {
+    await withTenantTransaction(handle.db, tenantA, async (tx) => {
+      const visibleOrders = await tx.select().from(orders);
+      const visibleTxs = await tx.select().from(paymentTransactions);
+      const visibleRefunds = await tx.select().from(refundOrders);
+
+      expect(visibleOrders.every((r) => r.tenantId === tenantA)).toBe(true);
+      expect(visibleTxs.every((r) => r.tenantId === tenantA)).toBe(true);
+      expect(visibleRefunds.every((r) => r.tenantId === tenantA)).toBe(true);
+      expect(visibleOrders.some((r) => r.id === orderB)).toBe(false);
+      expect(visibleTxs.some((r) => r.id === txB)).toBe(false);
+      expect(visibleRefunds.some((r) => r.id === refundB)).toBe(false);
+
+      expect(
+        await tx.update(orders).set({ subject: '篡改订单' }).where(eq(orders.id, orderB)).returning(),
+      ).toHaveLength(0);
+      expect(await tx.delete(orders).where(eq(orders.id, orderB)).returning()).toHaveLength(0);
+      expect(
+        await tx
+          .update(paymentTransactions)
+          .set({ failReason: '篡改交易' })
+          .where(eq(paymentTransactions.id, txB))
+          .returning(),
+      ).toHaveLength(0);
+      expect(
+        await tx.delete(paymentTransactions).where(eq(paymentTransactions.id, txB)).returning(),
+      ).toHaveLength(0);
+      expect(
+        await tx
+          .update(refundOrders)
+          .set({ reason: '篡改退款' })
+          .where(eq(refundOrders.id, refundB))
+          .returning(),
+      ).toHaveLength(0);
+      expect(await tx.delete(refundOrders).where(eq(refundOrders.id, refundB)).returning()).toHaveLength(0);
+    });
+
+    const badOrderId = IdFactory.order();
+    await expect(
+      withTenantTransaction(handle.db, tenantA, async (tx) => {
+        await tx.insert(orders).values({
+          id: badOrderId,
+          tenantId: tenantB,
+          idempotencyKey: `cross_${badOrderId}`,
+          bizDomain: 'test_domain',
+          bizType: 'RLS_TEST',
+          subject: '越权订单',
+          originalAmountMicros: 100_000,
+          discountAmountMicros: 0,
+          payableAmountMicros: 100_000,
+          expiresAt: new Date(Date.now() + 60_000),
+          createdBy: userA,
+        });
+      }),
+    ).rejects.toThrow();
+
+    const badTxId = IdFactory.paymentTx();
+    await expect(
+      withTenantTransaction(handle.db, tenantA, async (tx) => {
+        await tx.insert(paymentTransactions).values({
+          id: badTxId,
+          tenantId: tenantB,
+          orderId: orderB,
+          idempotencyKey: `cross_${badTxId}`,
+          channelCode: 'WECHAT_NATIVE',
+          outTradeNo: badTxId,
+          amountMicros: 100_000,
+        });
+      }),
+    ).rejects.toThrow();
+
+    const badRfdId = IdFactory.refundOrder();
+    await expect(
+      withTenantTransaction(handle.db, tenantA, async (tx) => {
+        await tx.insert(refundOrders).values({
+          id: badRfdId,
+          tenantId: tenantB,
+          orderId: orderB,
+          paymentTransactionId: txB,
+          idempotencyKey: `cross_${badRfdId}`,
+          channelCode: 'WECHAT_NATIVE',
+          outRefundNo: badRfdId,
+          amountMicros: 100_000,
+          reason: '越权退款',
+          operatorUserId: userA,
+        });
+      }),
+    ).rejects.toThrow();
   });
 });

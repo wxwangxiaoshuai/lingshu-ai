@@ -1,0 +1,683 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <title>独立支付与订单中心模块 · 技术方案</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined&amp;icon_names=account_tree,code,database,folder,route,schema&amp;display=block">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/styles/github.min.css" media="(prefers-color-scheme: light)">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/styles/github-dark.min.css" media="(prefers-color-scheme: dark)">
+  <script defer src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/highlight.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/languages/typescript.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/languages/diff.min.js"></script>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --project-accent: #1456f0;
+      --system-accent: #1456f0;
+      --accent: var(--project-accent, var(--system-accent));
+      --page: #f7f8fa;
+      --panel: #fff;
+      --soft: #eff1f5;
+      --ink: #172132;
+      --muted: #515d6d;
+      --line: #d9dee7;
+      font-family: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--page);
+      color: var(--ink);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --project-accent: #4c8dff;
+        --page: #12161e;
+        --panel: #1a202b;
+        --soft: #222a38;
+        --ink: #edf0f5;
+        --muted: #b1bdd0;
+        --line: #384353;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      max-width: 78rem;
+      margin: 0 auto;
+      padding: 0 clamp(1rem, 4vw, 3.5rem);
+      line-height: 1.7;
+      accent-color: var(--accent);
+    }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    a { color: inherit; text-decoration-color: var(--accent); text-underline-offset: .25em; }
+    p, ul { margin: .6rem 0 0; }
+    h1, h2, h3 { margin: 0; line-height: 1.25; }
+    h1 { font-size: clamp(2.15rem, 4vw, 3.25rem); letter-spacing: -.035em; text-wrap: balance; }
+    h2 { font-size: clamp(1.38rem, 2.8vw, 1.85rem); }
+    h3 { font-size: 1.1rem; }
+    .hero {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+      gap: clamp(1.25rem, 4vw, 3rem);
+      align-items: center;
+      padding-block: clamp(2.2rem, 7vw, 4.8rem) clamp(1.5rem, 4.5vw, 3rem);
+      border-top: 4px solid var(--accent);
+    }
+    .eyebrow { margin: 0 0 .7rem; color: var(--muted); font-size: .85rem; font-weight: 650; }
+    .lead { max-width: 34em; margin-top: .9rem; color: var(--muted); font-size: 1.06rem; }
+    .hero-graphic, .diagram, .table-scroll {
+      min-width: 0;
+      border: 1px solid var(--line);
+      border-radius: 1rem;
+      background: var(--panel);
+    }
+    .hero-graphic { margin: 0; padding: clamp(.6rem, 1.6vw, 1.1rem); }
+    .hero-graphic svg { display: block; width: 100%; height: auto; color: var(--ink); }
+    .hero-graphic .track { fill: none; stroke: var(--line); }
+    .hero-graphic .route { fill: none; stroke: var(--accent); stroke-width: 2.5; }
+    .hero-graphic .arrow { fill: var(--accent); }
+    .hero-graphic .node { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; }
+    .hero-graphic .node-primary { fill: var(--soft); stroke: var(--accent); stroke-width: 2; }
+    .hero-graphic .node-kind { fill: var(--muted); font-size: 13.5px; }
+    .hero-graphic .node-label { fill: currentColor; font-size: 18px; font-weight: 650; }
+    nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: .4rem 1.25rem;
+      padding-block: .8rem;
+      border-block: 1px solid var(--line);
+      font-size: .92rem;
+    }
+    main { padding-bottom: 4rem; }
+    section { padding-block: clamp(1.5rem, 4vw, 2.6rem); border-bottom: 1px solid var(--line); }
+    section > p, section > ul { max-width: 62em; }
+    section > h3 { margin-top: 1.35rem; }
+    figure { margin: 1rem 0 0; }
+    .diagram, .table-scroll { padding: clamp(.75rem, 2vw, 1.25rem); }
+    .diagram-output, .table-scroll, pre { overflow-x: auto; }
+    .diagram-output > svg {
+      display: block;
+      width: clamp(calc(var(--diagram-width) * .85), 100%, var(--diagram-width));
+      max-width: none !important;
+      height: auto;
+      margin-inline: auto;
+    }
+    figcaption, summary { color: var(--muted); font-size: .9rem; }
+    .diagram-output:not([hidden]) + figcaption { margin-top: .8rem; }
+    summary { cursor: pointer; margin-top: .45rem; }
+    table { width: 100%; border-collapse: collapse; text-align: left; font-size: .92rem; }
+    th, td { padding: .5rem .7rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+    pre, code { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; }
+    pre {
+      margin: .7rem 0 0;
+      padding: .9rem 1rem;
+      border: 1px solid var(--line);
+      border-radius: .65rem;
+      background: var(--soft);
+      font-size: .86rem;
+      line-height: 1.58;
+      tab-size: 2;
+    }
+    pre > code.hljs { padding: 0; background: transparent; }
+    :not(pre) > code { overflow-wrap: anywhere; }
+    .material-symbols-outlined { display: none; }
+    .symbols-ready .material-symbols-outlined {
+      display: inline-block;
+      margin-inline-end: .4rem;
+      vertical-align: -.12em;
+      color: var(--muted);
+      font: normal 1.25rem/1 "Material Symbols Outlined";
+      font-feature-settings: "liga";
+      white-space: nowrap;
+    }
+    @media (max-width: 48rem) {
+      .hero { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div>
+      <p class="eyebrow">技术方案 · 开发者审阅</p>
+      <h1>独立支付与订单中心模块</h1>
+      <p class="lead">构建业务无关、渠道可插拔、防资损闭环的交易底座：1:N 三表模型、正交双状态机、orderId 级分布式锁与 SAVEPOINT 异常隔离。</p>
+    </div>
+    <figure class="hero-graphic">
+      <svg viewBox="0 0 560 230" role="img" aria-labelledby="hero-title hero-desc">
+        <title id="hero-title">独立支付与订单中心核心解耦拓扑</title>
+        <desc id="hero-desc">上层业务域与三域入口通过双注册表接入订单中心，向下驱动 1:N 三表与多渠道支付网关</desc>
+        <defs>
+          <marker id="hero-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+            <path class="arrow" d="M0 0 L8 4 L0 8 Z"></path>
+          </marker>
+        </defs>
+        <path class="track" d="M18 40H542 M18 190H542 M280 14V216" stroke-dasharray="4 5"></path>
+        <path class="route" d="M154 115H194" marker-end="url(#hero-arrow)"></path>
+        <path class="route" d="M366 115H404" marker-end="url(#hero-arrow)"></path>
+        <rect class="node" x="14" y="76" width="140" height="78" rx="10"></rect>
+        <rect class="node-primary" x="196" y="62" width="170" height="106" rx="12"></rect>
+        <rect class="node" x="406" y="76" width="140" height="78" rx="10"></rect>
+        <g text-anchor="middle">
+          <text class="node-kind" x="84" y="104">三域入口 / 上层业务</text>
+          <text class="node-label" x="84" y="132">动态履约注册</text>
+          <text class="node-kind" x="281" y="96">Order &amp; Refund Center</text>
+          <text class="node-label" x="281" y="124">正交双状态机</text>
+          <text class="node-kind" x="281" y="148">orderId 锁 · SAVEPOINT</text>
+          <text class="node-kind" x="476" y="104">1:N 三表 / 渠道注册表</text>
+          <text class="node-label" x="476" y="132">微信 v3 / 零元单</text>
+        </g>
+      </svg>
+      <figcaption>向上通过 OrderFulfillmentRegistry 解耦业务，向下通过 PaymentChannelRegistry 解耦支付渠道，内核专注并发与资金安全。</figcaption>
+    </figure>
+  </header>
+
+  <nav aria-label="页内目录">
+    <a href="#architecture">设计原则与整体架构</a>
+    <a href="#schema">数据结构（1:N 三表）</a>
+    <a href="#flows">核心数据流与异常隔离</a>
+    <a href="#abstractions">模块抽象与关键契约</a>
+    <a href="#changes">变更文件与核心代码</a>
+    <a href="#summary">方案小结</a>
+  </nav>
+
+  <main>
+    <section id="architecture">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">account_tree</span>设计原则与整体架构</h2>
+      <ul>
+        <li><strong>双注册表开闭原则</strong>：订单中心不硬编码任何上层业务枚举，也不绑定单一支付网关；业务侧按 <code>(bizDomain, bizType)</code> 注册履约处理器，渠道侧归位 <code>apps/api/src/infra/payment/</code>。</li>
+        <li><strong>事务外 I/O 铁律</strong>：所有外部支付网关 HTTP 调用（预下单、关单、查单、退款、查退）严禁在 PG 事务内执行，避免慢请求拖垮连接池。</li>
+        <li><strong>orderId 粒度串行化与 SAVEPOINT 隔离</strong>：支付回调、主动查单、换渠道关单、退款与重试统一按 <code>orderId</code> 加分布式锁并对 <code>orders</code> 行 <code>FOR UPDATE</code>；业务履约与退款回调钩子在嵌套事务（<code>SAVEPOINT</code>）中运行，异常不回滚外层收款/退款事实。</li>
+        <li><strong>零重型第三方支付 SDK 与三域物理隔离</strong>：微信支付 v3 基于 Node.js 原生 <code>node:crypto</code> + <code>fetch</code> 实现；<code>merchant</code> / <code>admin</code> / <code>public</code> 三域路由与权限物理隔离。</li>
+      </ul>
+      <figure class="diagram" data-diagram>
+        <div class="diagram-output" tabindex="0" hidden></div>
+        <figcaption>独立支付与订单中心的依赖收敛方向：三域路由与业务调用方依赖订单域服务，订单域单向依赖 infra/payment、@lingshu/redis 与 @lingshu/db。</figcaption>
+        <details>
+          <summary>查看图源</summary>
+          <pre data-mermaid>flowchart TB
+    accTitle: 独立支付与订单中心整体架构图
+    subgraph Callers["调用方与三域入口"]
+        Biz["上层业务域"]
+        MerchantAPI["/api/v1/merchant/orders/*"]
+        AdminAPI["/api/v1/admin/orders/*"]
+        PublicAPI["/api/v1/public/payments/:channel/*"]
+        ReadPortUser["跨域只读消费方"]
+        SweepJob["OrderTimeoutSweepJob"]
+    end
+
+    subgraph OrderModule["apps/api/src/modules/order/"]
+        Domain["domain/ 纯规则与状态机"]
+        OrderSvc["order.service.ts"]
+        RefundSvc["refund.service.ts"]
+        QueryPort["order-query.port.ts"]
+        FulfillReg["order-fulfillment.registry.ts"]
+        OrderStore["order.store.ts"]
+    end
+
+    subgraph Infra["基础设施与持久化"]
+        PayReg["infra/payment/PaymentChannelRegistry"]
+        WechatAdp["WechatPayAdapter (mock/prod)"]
+        ZeroAdp["ZeroAmountAdapter"]
+        Lock["@lingshu/redis DistributedLockPort"]
+        DB["@lingshu/db 三表 + FORCE RLS + auditRepository"]
+    end
+
+    Biz --&gt; OrderSvc
+    MerchantAPI --&gt; OrderSvc
+    AdminAPI --&gt; OrderSvc
+    AdminAPI --&gt; RefundSvc
+    PublicAPI --&gt; OrderSvc
+    PublicAPI --&gt; RefundSvc
+    ReadPortUser --&gt; QueryPort
+    SweepJob --&gt; OrderSvc
+
+    OrderSvc --&gt; Domain
+    OrderSvc --&gt; FulfillReg
+    OrderSvc --&gt; OrderStore
+    OrderSvc --&gt; PayReg
+    OrderSvc --&gt; Lock
+    RefundSvc --&gt; Domain
+    RefundSvc --&gt; FulfillReg
+    RefundSvc --&gt; OrderStore
+    RefundSvc --&gt; PayReg
+    RefundSvc --&gt; Lock
+    QueryPort --&gt; OrderStore
+
+    PayReg --&gt; WechatAdp
+    PayReg --&gt; ZeroAdp
+    OrderStore --&gt; DB</pre>
+        </details>
+      </figure>
+    </section>
+
+    <section id="schema">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">database</span>数据结构（1:N 三表模型）</h2>
+      <p>三张表均无物理外键（逻辑外键由应用层与事务保障），全表全字段带中文注释，开启 <code>ENABLE + FORCE ROW LEVEL SECURITY</code> 并授权 <code>lingshu_app</code>，金额统一采用 <code>BIGINT</code> 整数微元。</p>
+      <figure class="diagram" data-diagram>
+        <div class="diagram-output" tabindex="0" hidden></div>
+        <figcaption>orders、payment_transactions、refund_orders 1:N 实体关系：一笔订单可发起多次支付尝试与多笔退款，且支持针对 DUPLICATE_PAID 独立退款。</figcaption>
+        <details>
+          <summary>查看图源</summary>
+          <pre data-mermaid>erDiagram
+    accTitle: 支付与订单中心 1:N 三表 ER 图
+    orders ||--o{ payment_transactions : "1:N 支付尝试"
+    orders ||--o{ refund_orders : "1:N 逆向退款单"
+    payment_transactions ||--o{ refund_orders : "原路退回目标交易"
+
+    orders {
+        text id PK "订单主键 ord_ (28字符)"
+        text tenant_id "租户ID (RLS隔离键)"
+        text idempotency_key UK "同租户建单幂等键"
+        text biz_domain "业务域标识"
+        text biz_type "业务子类型"
+        text biz_ref_id "业务关联单号"
+        text exclusive_group "互斥分组(同组单UNPAID)"
+        text subject "订单标题"
+        text currency "币种 默认CNY"
+        bigint original_amount_micros "原价微元"
+        bigint discount_amount_micros "优惠微元"
+        bigint payable_amount_micros "实付微元"
+        bigint refunded_amount_micros "常规累计已退微元"
+        text payment_status "UNPAID/PAID/CLOSED/PARTIAL_REFUNDED/REFUNDED"
+        text fulfillment_status "PENDING/SUCCEEDED/FAILED/CONFLICT/MANUAL_RESOLVED"
+        text paid_tx_id "主收款交易ID"
+        jsonb items_snapshot "明细快照数组"
+        jsonb biz_payload "业务履约载荷"
+        jsonb biz_snapshot "业务防篡改快照"
+        timestamptz expires_at "超时时间UTC"
+        timestamptz paid_at "支付成功时间UTC"
+    }
+
+    payment_transactions {
+        text id PK "交易主键 pay_ (28字符)"
+        text tenant_id "租户ID (RLS隔离键)"
+        text order_id FK "所属订单ID"
+        text idempotency_key UK "同租户发起支付幂等键"
+        text channel_code "WECHAT_NATIVE/WECHAT_JSAPI/ZERO_AMOUNT"
+        text out_trade_no UK "外部商户单号 &lt;=32字符"
+        text provider_transaction_id UK "渠道流水号(非空唯一)"
+        bigint amount_micros "交易金额微元"
+        text status "PENDING/SUCCEEDED/CLOSED/FAILED/DUPLICATE_PAID"
+        jsonb pay_params_snapshot "持久化支付凭证快照"
+        timestamptz paid_at "支付时间UTC"
+    }
+
+    refund_orders {
+        text id PK "退款单主键 rfd_ (28字符)"
+        text tenant_id "租户ID (RLS隔离键)"
+        text order_id FK "所属订单ID"
+        text payment_transaction_id FK "目标原路退回交易ID"
+        boolean is_duplicate_payment_refund "是否双付独立退款"
+        text idempotency_key UK "同租户退款幂等键"
+        text channel_code "原支付渠道码"
+        text out_refund_no UK "外部退款单号 &lt;=32字符"
+        text provider_refund_id UK "渠道退款流水号(非空唯一)"
+        bigint amount_micros "本次退款微元"
+        text status "PENDING/SUCCEEDED/FAILED/CLOSED"
+        text reason "退款原因"
+        text operator_user_id "操作管理员ID"
+        timestamptz refunded_at "退款成功时间UTC"
+    }</pre>
+        </details>
+      </figure>
+      <ul>
+        <li><strong>部分唯一索引硬兜底</strong>：<code>uq_orders_tenant_exclusive_unpaid</code> 保证同租户同 <code>exclusive_group</code> 至多 1 笔 <code>UNPAID</code>；<code>uq_pay_tx_order_pending</code> 保证同订单至多 1 笔 <code>PENDING</code> 交易。</li>
+        <li><strong>双付退款隔离字段</strong>：<code>is_duplicate_payment_refund = true</code> 时，退款成功仅更新 <code>refund_orders</code>，不扣减原正常订单的 <code>refunded_amount_micros</code> 与有效 <code>PAID</code> 状态。</li>
+      </ul>
+    </section>
+
+    <section id="flows">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">route</span>核心数据流与异常隔离</h2>
+      <h3>支付回调与主动查单统一结算流水线</h3>
+      <figure class="diagram" data-diagram>
+        <div class="diagram-output" tabindex="0" hidden></div>
+        <figcaption>公开回调先经 Raw Body 验签与最小列集反查路由键，再进入 orderId 分布式锁 + 租户 RLS 行锁串行结算，通过 SAVEPOINT 隔离业务履约异常。</figcaption>
+        <details>
+          <summary>查看图源</summary>
+          <pre data-mermaid>sequenceDiagram
+    accTitle: 支付回调与主动查单统一结算时序图
+    participant GW as 支付网关 / 商家刷新
+    participant Adp as PaymentChannelPort
+    participant Repo as OrderRepository
+    participant Lock as DistributedLockPort
+    participant Svc as OrderService
+    participant Handler as OrderFulfillmentHandler
+
+    GW-&gt;&gt;Adp: verifyAndParsePayCallback(rawBody, headers)
+    Adp--&gt;&gt;Svc: ChannelPaymentResult
+    Svc-&gt;&gt;Repo: lookupTxRouteByOutTradeNo(outTradeNo)
+    Repo--&gt;&gt;Svc: { tenantId, orderId, txId }
+    Svc-&gt;&gt;Lock: withLock(tenant, "order:" + orderId)
+    Lock-&gt;&gt;Repo: withTenantTransaction + SELECT orders FOR UPDATE
+    alt 交易已 SUCCEEDED / DUPLICATE_PAID
+        Svc--&gt;&gt;GW: 幂等返回 200 SUCCESS
+    else 金额不匹配
+        Svc--&gt;&gt;GW: error 告警，返回 400 拒绝履约
+    else 订单已由另一笔交易 PAID
+        Svc-&gt;&gt;Repo: 交易置 DUPLICATE_PAID + HIGH 审计告警
+        Svc--&gt;&gt;GW: 返回 200 SUCCESS（绝不重复履约）
+    else 订单已 CLOSED 或 paidAt &gt; expiresAt
+        Svc-&gt;&gt;Repo: 交易 SUCCEEDED + 订单 PAID/CONFLICT + 审计告警
+        Svc--&gt;&gt;GW: 返回 200 SUCCESS
+    else 正常 UNPAID
+        Svc-&gt;&gt;Repo: 交易 SUCCEEDED + 订单 PAID
+        rect rgb(235, 243, 255)
+            Note over Svc,Handler: Drizzle 嵌套事务 SAVEPOINT
+            Svc-&gt;&gt;Handler: onOrderPaid(spTx, order)
+            alt 履约成功
+                Handler--&gt;&gt;Svc: { afterCommit? }
+                Svc-&gt;&gt;Repo: fulfillment=SUCCEEDED + audit_logs
+            else 抛 OrderSnapshotConflictError
+                Svc-&gt;&gt;Repo: 仅回滚 SAVEPOINT -&gt; fulfillment=CONFLICT + 告警
+            else 其他瞬时异常
+                Svc-&gt;&gt;Repo: 仅回滚 SAVEPOINT -&gt; fulfillment=FAILED + 告警
+            end
+        end
+        Note over Svc: 外层事务提交后执行 afterCommit（失败仅 warn）
+        Svc--&gt;&gt;GW: 返回 200 SUCCESS
+    end</pre>
+        </details>
+      </figure>
+
+      <h3>换渠道关旧单与逆向退款分支</h3>
+      <figure class="diagram" data-diagram>
+        <div class="diagram-output" tabindex="0" hidden></div>
+        <figcaption>发起新支付尝试或退款时，外部渠道 HTTP I/O 严格在 PG 事务外执行；常规全额退款自动收敛异常单履约状态并隔离 onOrderRefunded 异常。</figcaption>
+        <details>
+          <summary>查看图源</summary>
+          <pre data-mermaid>flowchart LR
+    accTitle: 退款发起与回调收敛流程图
+    A["管理端发起退款 (orderId 锁)"] --&gt; B{"校验非 ZERO_AMOUNT\n&amp; 最小单位 &amp; 可退余额"}
+    B --&gt;|通过| C["短事务写入 refund_orders PENDING"]
+    C --&gt; D["事务外调用 channel.createRefund"]
+    D --&gt;|4xx 明确拒绝| E["短事务置 FAILED 释放额度"]
+    D --&gt;|同步终态| H2["持锁直调 settleRefundResultLocked"]
+    D --&gt;|受理/超时| F["保持 PENDING 等回调或 sync-status"]
+    F --&gt; G["回调验签 / 事务外 queryRefund"]
+    G --&gt; H["orderId 锁 + RLS FOR UPDATE 更新 SUCCEEDED"]
+    H2 --&gt; I
+    H --&gt; I{"是否双付独立退款?"}
+    I --&gt;|是| J["仅更新退款单 + 审计\n原订单状态不变"]
+    I --&gt;|否| K["重算 refundedAmountMicros\n流转 PARTIAL_REFUNDED / REFUNDED"]
+    K --&gt; L{"原为 CONFLICT/FAILED\n且全额退款?"}
+    L --&gt;|是| M["fulfillment 自动收敛 MANUAL_RESOLVED"]
+    L --&gt;|否| N["SAVEPOINT 执行 onOrderRefunded\n(异常隔离不回滚终态)"]
+    M --&gt; N</pre>
+        </details>
+      </figure>
+    </section>
+
+    <section id="abstractions">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">schema</span>模块抽象与关键契约</h2>
+      <figure class="diagram" data-diagram>
+        <div class="diagram-output" tabindex="0" hidden></div>
+        <figcaption>核心 Port、Registry 与 Service 的依赖关系：所有跨模块能力均通过显式接口与工厂装配。</figcaption>
+        <details>
+          <summary>查看图源</summary>
+          <pre data-mermaid>classDiagram
+    accTitle: 支付与订单中心核心接口与服务类图
+    class PaymentChannelPort {
+        &lt;&lt;interface&gt;&gt;
+        +channelCode: PaymentChannelCode
+        +channelFamily: string
+        +mode: mock | prod | builtin
+        +minUnitMicros: number
+        +supportsRefund: boolean
+        +createPrepay(input)
+        +queryTransaction(input)
+        +closeTransaction(input)
+        +verifyAndParsePayCallback(input)
+        +createRefund(input)
+        +queryRefund(input)
+        +verifyAndParseRefundCallback(input)
+    }
+
+    class PaymentChannelRegistry {
+        +register(adapter: PaymentChannelPort)
+        +getByCode(code: PaymentChannelCode) PaymentChannelPort
+        +resolveByCallbackParam(channelParam: string) PaymentChannelPort
+        +hasAnyMockChannel() boolean
+    }
+
+    class OrderFulfillmentHandler {
+        &lt;&lt;interface&gt;&gt;
+        +onOrderPaid(ctx) OrderPaidFulfillmentResult
+        +onOrderRefunded(ctx) void
+    }
+
+    class OrderFulfillmentRegistry {
+        +register(bizDomain, bizType, handler)
+        +getRequired(bizDomain, bizType) OrderFulfillmentHandler
+        +getOptional(bizDomain, bizType) OrderFulfillmentHandler
+    }
+
+    class OrderQueryPort {
+        &lt;&lt;interface&gt;&gt;
+        +hasPaidOrder(tenantId, filter) boolean
+        +getOrderById(tenantId, orderId) OrderEntity
+        +listOrdersByBizRef(tenantId, bizDomain, bizRefId) OrderEntity[]
+    }
+
+    class OrderService {
+        +createOrder(ctx, input)
+        +initiatePayment(ctx, input)
+        +handlePayCallback(channel, rawBody, headers, traceId)
+        +syncOrderStatus(ctx, orderId)
+        +closeOrder(ctx, orderId, reason)
+        +retryFulfillment(adminCtx, orderId, reason)
+        +resolveConflict(adminCtx, orderId, note)
+    }
+
+    class RefundService {
+        +createRefund(adminCtx, input)
+        +handleRefundCallback(channel, rawBody, headers, traceId)
+        +syncRefundStatus(adminCtx, orderId, refundId)
+    }
+
+    PaymentChannelRegistry o-- PaymentChannelPort
+    OrderFulfillmentRegistry o-- OrderFulfillmentHandler
+    OrderService --&gt; PaymentChannelRegistry
+    OrderService --&gt; OrderFulfillmentRegistry
+    RefundService --&gt; PaymentChannelRegistry
+    RefundService --&gt; OrderFulfillmentRegistry</pre>
+        </details>
+      </figure>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>接口域</th>
+              <th>路由前缀与关键路径</th>
+              <th>鉴权与权限约束</th>
+              <th>核心安全策略</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>商家端</td>
+              <td><code>/api/v1/merchant/orders</code>（列表/详情/pay/sync-status/close）</td>
+              <td>查询与刷新：<code>billing.view</code>；发起支付与关单：<code>billing.manage</code>（<code>allowFrozenReadonly: true</code>）</td>
+              <td>租户 RLS 隔离；仅拦风控冻结放行欠费续费；<code>/sync-status</code> 按 <code>orderId</code> 5s 节流；关单遇已付转无锁 <code>settlePaidTransactionLocked</code> 补单返 <code>ORDER_ALREADY_PAID</code></td>
+            </tr>
+            <tr>
+              <td>管理端</td>
+              <td><code>/api/v1/admin/orders</code>（检索/详情/retry-fulfillment/resolve-conflict/refunds/sync-status）</td>
+              <td>查询：<code>admin.overview.read</code> 或 <code>admin.tenants.manage</code>；写操作：<code>admin.orders.manage</code> 或 <code>admin.tenants.manage</code></td>
+              <td>严禁对已退款单重试履约；全量写操作必写 <code>audit_logs</code>；支持双付交易单独立退款</td>
+            </tr>
+            <tr>
+              <td>公开回调</td>
+              <td><code>/api/v1/public/payments/:channel/notify</code> 与 <code>/refund-notify</code></td>
+              <td>免登录；渠道签名校验（<code>:channel</code> 小写与大类归一化）</td>
+              <td>独立作用域 Raw Body 解析器；<code>mock-notify</code> 仅 <code>mode==='mock' &amp;&amp; NODE_ENV!=='production'</code> 挂载（生产物理 404）</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="changes">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">folder</span>变更文件与核心代码</h2>
+      <pre tabindex="0"><code class="language-diff">packages/shared/src/
+! enums.ts                              # 新增正交双状态、支付交易/退款单状态与渠道枚举
+! permissions.ts                        # 新增 admin.orders.manage 并赋予 platform_admin
+! ids.ts                                # 新增 OrderId(ord_) / PaymentTransactionId(pay_) / RefundOrderId(rfd_)
+! errors.ts                             # 新增订单、支付、退款业务错误码（含 ORDER_ALREADY_PAID）
+! logger.ts                             # 追加微信私钥、APIv3Key、密文等全局脱敏路径
+
+packages/db/
++ migrations/0006_payment_order_center.sql  # 三表建表、部分唯一索引、全中文注释、FORCE RLS 与授权
++ src/schema/order.ts                       # Drizzle 三表 Schema（无物理外键）
++ src/repositories/order.repository.ts      # 租户事务仓储 + 受控最小列集系统级反查
+! src/client.ts                             # 注册 orderSchema
+! src/index.ts                              # 导出 order schema 与 orderRepository
+
+apps/api/src/
+! config/env.ts                             # 微信支付配置与 WECHAT_PAY_MODE=prod 全环境 8 项 fail-fast 校验
+! plugins/auth-guard.ts                     # 增量支持 anyPermissions 与 allowFrozenReadonly（放行欠费续费）
+! infra/in-memory-db.ts                     # 扩展无 PG 单测订单/交易/退款内存态
++ infra/payment/payment-channel.port.ts     # 7 方法统一支付渠道接口
++ infra/payment/payment-channel.registry.ts # 按渠道码与小写大类双索引解析
++ infra/payment/wechat-pay.adapter.ts       # 微信 v3 原生 crypto 签验/AEAD 解密 + mock/prod 双模
++ infra/payment/zero-amount.adapter.ts      # 内置 ZERO_AMOUNT 零元抵扣渠道
++ modules/order/domain/order.rules.ts       # 价格三元组、最小金额单位、重试/退款状态机纯函数
++ modules/order/domain/order.errors.ts      # OrderSnapshotConflictError（继承 AppError）
++ modules/order/order-fulfillment.registry.ts # (bizDomain, bizType) 动态履约注册表
++ modules/order/order-query.port.ts         # 跨模块通用只读查询 Port（默认 PAID+SUCCEEDED）
++ modules/order/order.store.ts              # PgOrderStore 与 InMemoryOrderStore（含 SAVEPOINT）
++ modules/order/order.service.ts            # 下单、1:N 支付、回调/补单、关单、重试与冲突处置
++ modules/order/refund.service.ts           # 退款发起、双付退款分流、退款回调与主动查单
++ modules/order/order-timeout-sweep.job.ts  # 过期未付订单自动关单任务（系统级锁互斥）
++ modules/order/merchant-order.routes.ts    # /api/v1/merchant/orders/*
++ modules/order/admin-order.routes.ts       # /api/v1/admin/orders/*
++ modules/order/public-payment.routes.ts    # /api/v1/public/payments/:channel/* (Raw Body)
+! app.ts                                    # Composition Root 显式装配注册表、服务与三域路由
+! server.ts                                 # 按配置可选启动 OrderTimeoutSweepJob 定时器</code></pre>
+
+      <h3><span class="material-symbols-outlined" aria-hidden="true">code</span>拟议代码：非可重入锁拆分与 SAVEPOINT 履约异常隔离</h3>
+      <p>文件：<code>apps/api/src/modules/order/order.service.ts</code>（符号：<code>settlePaidTransaction</code> / <code>settlePaidTransactionLocked</code>）</p>
+      <pre tabindex="0"><code class="language-typescript">// [拟议代码] 外层带锁入口（回调/查单）与内层无锁核心（关单/换渠道补单/零元单复用）分离，杜绝非可重入锁自死锁
+async function settlePaidTransaction(params: SettlePaidParams) {
+  return deps.lock.withLock(
+    { target: { scope: 'tenant', tenantId: params.tenantId, resource: `order:${params.orderId}` }, ttlMs: 30_000, waitTimeoutMs: 10_000, autoRenew: true },
+    () =&gt; settlePaidTransactionLocked(params),
+  );
+}
+
+// 内层无锁核心（调用方必须已持有 orderId 锁）
+const isExpiredOrClosed = order.paymentStatus === 'CLOSED' || params.result.paidAt.getTime() &gt; order.expiresAt.getTime();
+const paidOrder = await deps.orderStore.markOrderPaidWithFulfillment(tx, order.id, {
+  paidTxId: payTx.id,
+  paidAt: params.result.paidAt,
+  fulfillmentStatus: 'PENDING',
+});
+
+const handler = deps.fulfillmentRegistry.getRequired(order.bizDomain, order.bizType);
+try {
+  // 在 Drizzle 嵌套事务（PG SAVEPOINT）中执行业务履约：异常仅回滚业务写，外层保全 PAID 事实
+  const result = await deps.orderStore.runInSavepoint(tx, async (spTx) =&gt;
+    handler.onOrderPaid({ tx: spTx, order: paidOrder, traceId: params.traceId }),
+  );
+  afterCommitHook = result?.afterCommit;
+
+  return await deps.orderStore.updateFulfillmentStatus(tx, order.id, {
+    fulfillmentStatus: 'SUCCEEDED',
+    fulfillmentError: null,
+  });
+} catch (err) {
+  // 快照冲突标记 CONFLICT 拒覆业务；其他瞬时失败标记 FAILED 允许管理端幂等重试
+  const isConflict = err instanceof OrderSnapshotConflictError;
+  return await deps.orderStore.updateFulfillmentStatus(tx, order.id, {
+    fulfillmentStatus: isConflict ? 'CONFLICT' : 'FAILED',
+    fulfillmentError: err instanceof Error ? err.message : '履约处理发生未知异常',
+  });
+}</code></pre>
+
+      <h3><span class="material-symbols-outlined" aria-hidden="true">code</span>拟议代码：公开回调作用域 Raw Body 解析与生产物理 404</h3>
+      <p>文件：<code>apps/api/src/modules/order/public-payment.routes.ts</code>（符号：<code>registerPublicPaymentRoutes</code>）</p>
+      <pre tabindex="0"><code class="language-typescript">// [拟议代码] 独立插件作用域注册 string parser，避免污染全局 JSON 解析并保证微信 v3 原始报文验签准确
+app.register(async (paymentApp) =&gt; {
+  paymentApp.addContentTypeParser('application/json', { parseAs: 'string' }, (_req, body, done) =&gt; {
+    done(null, typeof body === 'string' ? body : body.toString('utf8'));
+  });
+
+  paymentApp.post('/payments/:channel/notify', async (req, reply) =&gt; {
+    const { channel } = req.params as { channel: string };
+    const rawBody = typeof req.body === 'string' ? req.body : '';
+    await deps.orderService.handlePayCallback(channel, rawBody, req.headers, req.traceId);
+    return reply.status(200).send({ code: 'SUCCESS', message: '成功' });
+  });
+
+  // 仅非生产环境且存在 mock 渠道时挂载模拟回调，生产环境物理 404
+  if (deps.env.NODE_ENV !== 'production' &amp;&amp; deps.channelRegistry.hasAnyMockChannel()) {
+    paymentApp.post('/payments/:channel/mock-notify', async (req) =&gt; {
+      const { channel } = req.params as { channel: string };
+      return ApiResult.ok(await deps.orderService.handleMockPayCallback(channel, String(req.body ?? ''), req.traceId), req.traceId);
+    });
+  }
+});</code></pre>
+    </section>
+
+    <section id="summary">
+      <h2>方案小结</h2>
+      <p>本方案在 <code>packages/shared</code>、<code>packages/db</code> 与 <code>apps/api</code> 中落地了彻底业务无关的独立支付与订单中心：以 <code>orders</code> / <code>payment_transactions</code> / <code>refund_orders</code> 1:N 三表与 <code>FORCE RLS</code> 承接多渠道交易、双付追踪与逆向退款，以 <code>PaymentChannelRegistry</code> 与 <code>OrderFulfillmentRegistry</code> 实现上下游零侵入扩展。</p>
+      <p>最关键的工程取舍在于：坚持<strong>事务外执行所有外部支付 HTTP I/O</strong>、统一采用 <strong><code>orderId</code> 级分布式锁 + <code>FOR UPDATE</code> 行锁</strong>串行化并发、以 PG <strong><code>SAVEPOINT</code></strong> 原子隔离业务履约与退款钩子异常，并以零第三方支付 SDK 依赖的方式实现微信支付 v3 签验与 <code>prod</code> 启动期 fail-fast。</p>
+    </section>
+  </main>
+
+  <script type="module">
+    window.hljs?.highlightAll();
+    document.fonts.load('20px "Material Symbols Outlined"').then(fonts => {
+      if (fonts.length) document.documentElement.classList.add('symbols-ready');
+    }).catch(() => {});
+
+    const diagrams = [...document.querySelectorAll('[data-diagram]')];
+    if (diagrams.length) {
+      try {
+        const { default: mermaid } = await import('https://cdn.jsdelivr.net/npm/mermaid@11.16.0/dist/mermaid.esm.min.mjs');
+        const colorScheme = matchMedia('(prefers-color-scheme: dark)');
+        let pending = Promise.resolve();
+        let renderedTheme;
+
+        async function renderDiagrams() {
+          const theme = colorScheme.matches ? 'dark' : 'neutral';
+          if (theme === renderedTheme) return;
+          mermaid.initialize({
+            startOnLoad: false,
+            securityLevel: 'strict',
+            suppressErrorRendering: true,
+            htmlLabels: false,
+            theme,
+            fontFamily: getComputedStyle(document.body).fontFamily
+          });
+          for (const [index, figure] of diagrams.entries()) {
+            const output = figure.querySelector('.diagram-output');
+            const source = figure.querySelector('[data-mermaid]');
+            try {
+              const { svg } = await mermaid.render(`review-${theme}-${index + 1}`, source.textContent.trim());
+              output.innerHTML = svg;
+              const drawing = output.querySelector('svg');
+              drawing.style.setProperty('--diagram-width', `${drawing.viewBox.baseVal.width}px`);
+              output.hidden = false;
+              source.closest('details').hidden = true;
+            } catch (error) {
+              output.hidden = true;
+              source.closest('details').hidden = false;
+              console.warn('图表未能绘制', error);
+            }
+          }
+          renderedTheme = theme;
+        }
+
+        function scheduleRender() {
+          pending = pending.then(renderDiagrams);
+        }
+
+        colorScheme.addEventListener('change', scheduleRender);
+        scheduleRender();
+      } catch (error) {
+        console.warn('图表组件未能加载', error);
+      }
+    }
+  </script>
+</body>
+</html>

@@ -4,6 +4,9 @@
 
 | 需求 | 标题 | 规格 | 优先级 | 说明 |
 |---|---|---|---|---|
+| 995 | [积分、计价与订阅双账本底座](995-kyb-billing-pg-persistence/BRIEF.md) | standard | P1 | 拆分自原规划 002（推进顺序 2/3，依赖 994）。聚焦双账本与订阅计价域：PG 版 BillingLedgerPort + Redis Lua CreditHoldPort、全仓 KYB_TRIAL → TRIAL_99/TRIAL 重命名、接入 994 支付履约 Port 组装 9.9 元首购/正式套餐首购续费/同跨周期升级补差/降级预约/加油包/通讯充值、商家端账本查询、管理端计价倍率真库化与 BillingPage 精确编辑、管理端手动调账（含在途 Hold 防穿仓）。 |
+| 993 | [企业实名认证（KYB）与通用 COS 直传底座](993-kyb-enterprise-verification/BRIEF.md) | standard | P1 | 拆分自原规划 002（推进顺序 3/3，依赖 994）。建立独立的企业实名认证业务域（tenants.kyb_status 并行状态、kyb_verifications 单租户唯一与全局已认证信用代码唯一、阿里云四要素 V2 与腾讯慧眼 mock/prod 双适配器、付费防刷门槛、2 次自动核验 + 人工复审审批、auth-guard requireKyb 改造）以及通用腾讯云 COS 租户隔离直传底座（Presign→Upload→Confirm + cos_files）。 |
+| 992 | [支付订单中心与商业化收银台前端](992-payment-order-billing-ui/BRIEF.md) | standard | P1 | 承接 994（独立支付与订单中心）与 995（积分、计价与订阅双账本）的商业化前端交互闭环：商家端收银台（微信支付拉起、换渠道重付、主动刷新状态、主动关单、零元抵扣直通）、套餐/加油包/通讯充值选购与订单账单中心，以及平台管理端跨租户订单检索、异常单（CONFLICT/FAILED/DUPLICATE_PAID）重试履约/人工处置与原路退款运维工作台。 |
 
 ## 进行中
 
@@ -18,3 +21,4 @@
 | 998 | [管理端与商家端页面框架](998-dual-web-app-shell/BRIEF.md) | standard | P1 | 为管理端和商家端建立各自的页面框架，定义全局导航、场景路由、页面容器和通用状态，为后续场景提供稳定的接入方式。管理端围绕平台运营组织入口，商家端以 AI 总管家工作台为默认入口，按角色和权益组织场景入口。 |
 | 997 | [认证、自助注册、短信与多租户 RLS 底座](997-auth-session-tenant-rls/BRIEF.md) | standard | P1 | 建立 PG16+Redis 真库鉴权、商家手机号自助注册（自动建 UNVERIFIED 租户与默认总店）、区分 dev/prod 的短信验证码体系、双端隔离登录与 Redis Session 强踢、X-Store-Id 门店切换及跨租户 RLS 隔离验证。 |
 | 996 | [租户治理与门店/团队管理](996-tenant-store-team-management/BRIEF.md) | standard | P1 | 实现商家端门店 CRUD/冻结保护、团队成员直接建号与邀请链接/二维码审批、entitlements_snapshot 套餐配额强校验、同名企业注册排重，以及管理端租户多条件筛选/详情/独立风控冻结解冻与审计日志闭环。 |
+| 994 | [独立支付与订单中心模块](994-payment-order-center/BRIEF.md) | standard | P1 | 拆分自原规划 002（推进顺序 1/3），已完成业务无关的 `orders` / `payment_transactions` / `refund_orders` 1:N 三表模型（`FORCE RLS`）、正交双状态机、`PaymentChannelRegistry`（微信 `mock`/`prod` + `ZERO_AMOUNT`）、`OrderFulfillmentRegistry`、`OrderQueryPort`、极端双付隔离（`DUPLICATE_PAID`）、主动查单节流、超时自动关单与管理端异常处置/原路退款闭环，并通过二轮代码复评与 PG16 + Redis 7 全量业务验收（TC-01~TC-09）。 |

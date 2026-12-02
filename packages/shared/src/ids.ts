@@ -16,6 +16,12 @@ export type HoldId = Brand<string, 'HoldId'>;
 export type TraceId = Brand<string, 'TraceId'>;
 export type TeamInviteId = Brand<string, 'TeamInviteId'>;
 export type TeamJoinRequestId = Brand<string, 'TeamJoinRequestId'>;
+export type OrderId = Brand<string, 'OrderId'>;
+export type PaymentTransactionId = Brand<string, 'PaymentTransactionId'>;
+export type RefundOrderId = Brand<string, 'RefundOrderId'>;
+
+/** 无登录态系统支付/退款回调及定时关单任务专用审计操作人 ID */
+export const SYSTEM_PAYMENT_ACTOR_ID = 'usr_system_payment' as UserId;
 
 /**
  * 构造带前缀校验的 Zod Branded ID Schema：
@@ -41,6 +47,9 @@ export const HoldIdSchema = brandedIdSchema<HoldId>('hld', '预冻结 ID');
 export const TraceIdSchema = brandedIdSchema<TraceId>('trc', '链路追踪 ID');
 export const TeamInviteIdSchema = brandedIdSchema<TeamInviteId>('inv', '邀请链接 ID');
 export const TeamJoinRequestIdSchema = brandedIdSchema<TeamJoinRequestId>('req', '加入申请 ID');
+export const OrderIdSchema = brandedIdSchema<OrderId>('ord', '订单 ID');
+export const PaymentTransactionIdSchema = brandedIdSchema<PaymentTransactionId>('pay', '支付交易 ID');
+export const RefundOrderIdSchema = brandedIdSchema<RefundOrderId>('rfd', '退款单 ID');
 
 /**
  * 生成带业务前缀的全局唯一 ID（时间有序前缀 + 随机熵）
@@ -64,4 +73,7 @@ export const IdFactory = {
   trace: () => createPrefixedId<TraceId>('trc'),
   teamInvite: () => createPrefixedId<TeamInviteId>('inv'),
   teamJoinRequest: () => createPrefixedId<TeamJoinRequestId>('req'),
+  order: () => createPrefixedId<OrderId>('ord'),
+  paymentTx: () => createPrefixedId<PaymentTransactionId>('pay'),
+  refundOrder: () => createPrefixedId<RefundOrderId>('rfd'),
 } as const;

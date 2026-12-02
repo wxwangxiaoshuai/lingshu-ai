@@ -8,9 +8,25 @@ const logger = createLogger('lingshu-api-boot', env.LOG_LEVEL);
 async function start(): Promise<void> {
   const app = await buildApp({ env });
 
+  // 按配置可选启用超时未支付订单定时关单扫描（默认 0 禁用，多实例靠系统级分布式锁互斥）
+  let sweepTimer: ReturnType<typeof setInterval> | undefined;
+  if (env.ORDER_TIMEOUT_SWEEP_INTERVAL_MS > 0) {
+    sweepTimer = setInterval(() => {
+      void app.orderCenter.timeoutSweepJob.sweepExpiredOrders().catch((err) => {
+        logger.warn({ err }, '超时未支付订单定时扫描任务异常');
+      });
+    }, env.ORDER_TIMEOUT_SWEEP_INTERVAL_MS);
+    sweepTimer.unref();
+    logger.info(
+      { intervalMs: env.ORDER_TIMEOUT_SWEEP_INTERVAL_MS },
+      '已启动超时未支付订单定时自动关单扫描任务',
+    );
+  }
+
   // 优雅停机（Graceful Shutdown）：停接新流量，等待在途请求与计费 Commit 完成后安全退出
   const shutdown = async (signal: string) => {
     logger.info({ signal }, '收到停机信号，开始执行优雅停机');
+    if (sweepTimer) clearInterval(sweepTimer);
     const forceTimer = setTimeout(() => {
       logger.error('优雅停机超过 15 秒宽限期，强制退出');
       process.exit(1);

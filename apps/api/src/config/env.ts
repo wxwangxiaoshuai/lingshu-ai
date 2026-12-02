@@ -30,8 +30,80 @@ export const EnvSchema = z
     ALIYUN_SMS_NOTIFY_TEMPLATE_CODE_MEMBER_CREATED: z.string().optional(),
     ALIYUN_SMS_NOTIFY_TEMPLATE_CODE_PASSWORD_RESET: z.string().optional(),
     ALIYUN_SMS_NOTIFY_TEMPLATE_CODE_JOIN_APPROVED: z.string().optional(),
+    WECHAT_PAY_MODE: z.enum(['mock', 'prod']).default('mock'),
+    WECHAT_PAY_MCH_ID: z.string().optional(),
+    WECHAT_PAY_APP_ID: z.string().optional(),
+    WECHAT_PAY_SERIAL_NO: z.string().optional(),
+    WECHAT_PAY_PRIVATE_KEY: z.string().optional(),
+    WECHAT_PAY_API_V3_KEY: z.string().optional(),
+    WECHAT_PAY_PLATFORM_PUBLIC_KEY: z.string().optional(),
+    WECHAT_PAY_NOTIFY_URL: z.string().optional(),
+    WECHAT_PAY_REFUND_NOTIFY_URL: z.string().optional(),
+    ORDER_SYNC_THROTTLE_MS: z.coerce.number().int().min(0).default(5000),
+    ORDER_TIMEOUT_SWEEP_INTERVAL_MS: z.coerce.number().int().min(0).default(0),
   })
   .superRefine((data, ctx) => {
+    // 任意 NODE_ENV 下只要配置 WECHAT_PAY_MODE=prod 即强制 fail-fast 校验全部 8 项凭证（严禁回退 mock）
+    if (data.WECHAT_PAY_MODE === 'prod') {
+      const requiredWechatFields: ReadonlyArray<{
+        readonly key: keyof typeof data;
+        readonly label: string;
+      }> = [
+        { key: 'WECHAT_PAY_MCH_ID', label: 'WECHAT_PAY_MCH_ID' },
+        { key: 'WECHAT_PAY_APP_ID', label: 'WECHAT_PAY_APP_ID' },
+        { key: 'WECHAT_PAY_SERIAL_NO', label: 'WECHAT_PAY_SERIAL_NO' },
+        { key: 'WECHAT_PAY_PRIVATE_KEY', label: 'WECHAT_PAY_PRIVATE_KEY' },
+        { key: 'WECHAT_PAY_API_V3_KEY', label: 'WECHAT_PAY_API_V3_KEY' },
+        { key: 'WECHAT_PAY_PLATFORM_PUBLIC_KEY', label: 'WECHAT_PAY_PLATFORM_PUBLIC_KEY' },
+        { key: 'WECHAT_PAY_NOTIFY_URL', label: 'WECHAT_PAY_NOTIFY_URL' },
+        { key: 'WECHAT_PAY_REFUND_NOTIFY_URL', label: 'WECHAT_PAY_REFUND_NOTIFY_URL' },
+      ];
+
+      for (const field of requiredWechatFields) {
+        const val = data[field.key];
+        if (typeof val !== 'string' || val.trim().length === 0) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: [field.key],
+            message: `WECHAT_PAY_MODE=prod 时必须配置 ${field.label}`,
+          });
+        }
+      }
+
+      const apiV3Key = data.WECHAT_PAY_API_V3_KEY?.trim();
+      if (apiV3Key && Buffer.byteLength(apiV3Key, 'utf8') !== 32) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['WECHAT_PAY_API_V3_KEY'],
+          message: 'WECHAT_PAY_API_V3_KEY 必须为严格 32 字节密钥',
+        });
+      }
+
+      const validateHttpsUrl = (key: 'WECHAT_PAY_NOTIFY_URL' | 'WECHAT_PAY_REFUND_NOTIFY_URL') => {
+        const raw = data[key]?.trim();
+        if (!raw) return;
+        try {
+          const parsed = new URL(raw);
+          if (parsed.protocol !== 'https:') {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: [key],
+              message: `${key} 必须为合法的 HTTPS URL`,
+            });
+          }
+        } catch {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: [key],
+            message: `${key} 必须为合法的 HTTPS URL`,
+          });
+        }
+      };
+
+      validateHttpsUrl('WECHAT_PAY_NOTIFY_URL');
+      validateHttpsUrl('WECHAT_PAY_REFUND_NOTIFY_URL');
+    }
+
     if (data.NODE_ENV !== 'production') return;
 
     if (data.COOKIE_SECRET === DEV_COOKIE_SECRET || data.COOKIE_SECRET.length < 32) {

@@ -2,6 +2,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import {
   AppError,
   assertPermission,
+  hasAnyPermission,
   type PermissionCode,
   type SessionScope,
   type StoreId,
@@ -63,11 +64,14 @@ export interface MerchantAuthGuardOptions {
   readonly permission?: PermissionCode;
   readonly requireKyb?: boolean;
   readonly isWriteAction?: boolean;
+  /** 允许欠费只读租户（FROZEN_READONLY）执行续费支付/关单等写操作，但仍严格拦截平台风控冻结（isFrozen=true） */
+  readonly allowFrozenReadonly?: boolean;
   readonly loadStores?: boolean;
 }
 
 export interface AdminAuthGuardOptions {
   readonly permission?: PermissionCode;
+  readonly anyPermissions?: readonly PermissionCode[];
 }
 
 export interface AuthGuards {
@@ -133,13 +137,22 @@ export function createAuthGuards(deps: {
           throw AppError.tenantUnverified('开通直播与 AI 外呼需完成企业认证');
         }
 
-        // CHG-02.2：独立风控冻结字段 OR 原 FROZEN_READONLY 均拦截写操作
-        if (opts.isWriteAction && (identity.tenant.isFrozen || identity.tenant.status === 'FROZEN_READONLY')) {
-          throw AppError.of({
-            code: 'TENANT_FROZEN_READONLY',
-            httpStatus: 403,
-            message: '当前企业处于只读冻结状态，无法执行变更操作',
-          });
+        // CHG-02.2 & 994 P1-1：平台风控冻结（isFrozen）始终拦截写操作；欠费只读（FROZEN_READONLY）按 allowFrozenReadonly 放行续费类路由
+        if (opts.isWriteAction) {
+          if (identity.tenant.isFrozen) {
+            throw AppError.of({
+              code: 'TENANT_FROZEN_READONLY',
+              httpStatus: 403,
+              message: '当前企业已被平台风控冻结，无法执行变更操作',
+            });
+          }
+          if (!opts.allowFrozenReadonly && identity.tenant.status === 'FROZEN_READONLY') {
+            throw AppError.of({
+              code: 'TENANT_FROZEN_READONLY',
+              httpStatus: 403,
+              message: '当前企业处于只读冻结状态，无法执行变更操作',
+            });
+          }
         }
 
         const ownerBoundStoreActive =
@@ -224,6 +237,9 @@ export function createAuthGuards(deps: {
 
         if (opts.permission) {
           assertPermission({ role: user.role }, opts.permission);
+        }
+        if (opts.anyPermissions && opts.anyPermissions.length > 0 && !hasAnyPermission(user.role, opts.anyPermissions)) {
+          throw AppError.forbidden('当前账号角色无权执行此操作');
         }
 
         if (shouldRefreshCookie) {

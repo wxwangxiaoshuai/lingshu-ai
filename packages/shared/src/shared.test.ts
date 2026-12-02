@@ -1,19 +1,35 @@
+import { Writable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import {
   ApiResult,
   AppError,
   assertPermission,
   CosPaths,
+  createLogger,
   CursorResult,
   hasAnyPermission,
   hasPermission,
   IdFactory,
+  ORDER_FULFILLMENT_STATUSES,
+  ORDER_PAYMENT_STATUSES,
+  OrderFulfillmentStatusSchema,
+  OrderIdSchema,
+  OrderPaymentStatusSchema,
   PagedResult,
+  PAYMENT_CHANNEL_CODES,
+  PAYMENT_TX_STATUSES,
+  PaymentChannelCodeSchema,
+  PaymentTransactionIdSchema,
+  PaymentTxStatusSchema,
   PlanCodeSchema,
   RedisKeys,
+  REFUND_ORDER_STATUSES,
+  RefundOrderIdSchema,
+  RefundOrderStatusSchema,
   SessionScopeSchema,
   SmsSceneSchema,
   SseEvent,
+  SYSTEM_PAYMENT_ACTOR_ID,
   TENANT_INDUSTRIES,
   TENANT_INDUSTRY_LABELS,
   TenantIdSchema,
@@ -120,5 +136,68 @@ describe('@lingshu/shared 基础协议与静态工厂', () => {
     expect(RedisKeys.smsCooldown('register', '13800138001')).toBe('ls:sys:sms:cd:register:13800138001');
     expect(RedisKeys.smsDaily('13800138001', '20261201')).toBe('ls:sys:sms:day:13800138001:20261201');
     expect(RedisKeys.smsIp('127.0.0.1', '2026120112')).toBe('ls:sys:sms:ip:127.0.0.1:2026120112');
+  });
+
+  it('994 支付与订单中心正交状态枚举、权限、Branded ID 与日志脱敏应符合契约', () => {
+    expect(ORDER_PAYMENT_STATUSES).toEqual(['UNPAID', 'PAID', 'CLOSED', 'PARTIAL_REFUNDED', 'REFUNDED']);
+    expect(ORDER_FULFILLMENT_STATUSES).toEqual(['PENDING', 'SUCCEEDED', 'FAILED', 'CONFLICT', 'MANUAL_RESOLVED']);
+    expect(PAYMENT_TX_STATUSES).toEqual(['PENDING', 'SUCCEEDED', 'CLOSED', 'FAILED', 'DUPLICATE_PAID']);
+    expect(REFUND_ORDER_STATUSES).toEqual(['PENDING', 'SUCCEEDED', 'FAILED', 'CLOSED']);
+    expect(PAYMENT_CHANNEL_CODES).toEqual(['WECHAT_NATIVE', 'WECHAT_JSAPI', 'ZERO_AMOUNT']);
+
+    expect(OrderPaymentStatusSchema.parse('PARTIAL_REFUNDED')).toBe('PARTIAL_REFUNDED');
+    expect(OrderFulfillmentStatusSchema.parse('MANUAL_RESOLVED')).toBe('MANUAL_RESOLVED');
+    expect(PaymentTxStatusSchema.parse('DUPLICATE_PAID')).toBe('DUPLICATE_PAID');
+    expect(RefundOrderStatusSchema.parse('SUCCEEDED')).toBe('SUCCEEDED');
+    expect(PaymentChannelCodeSchema.parse('ZERO_AMOUNT')).toBe('ZERO_AMOUNT');
+
+    // admin.orders.manage 仅授予 platform_admin
+    expect(hasPermission('platform_admin', 'admin.orders.manage')).toBe(true);
+    expect(hasPermission('tenant_owner', 'admin.orders.manage')).toBe(false);
+    expect(hasPermission('store_manager', 'admin.orders.manage')).toBe(false);
+
+    // 外部交易号与退款单号严格 <= 32 字符
+    const ordId = IdFactory.order();
+    const payId = IdFactory.paymentTx();
+    const rfdId = IdFactory.refundOrder();
+    expect(OrderIdSchema.parse(ordId)).toBe(ordId);
+    expect(PaymentTransactionIdSchema.parse(payId)).toBe(payId);
+    expect(RefundOrderIdSchema.parse(rfdId)).toBe(rfdId);
+    expect(payId.startsWith('pay_')).toBe(true);
+    expect(rfdId.startsWith('rfd_')).toBe(true);
+    expect(payId.length).toBeLessThanOrEqual(32);
+    expect(rfdId.length).toBeLessThanOrEqual(32);
+    expect(SYSTEM_PAYMENT_ACTOR_ID).toBe('usr_system_payment');
+
+    // 支付私钥、APIv3Key 与密文必须在结构化日志中被完全脱敏
+    const chunks: string[] = [];
+    const dest = new Writable({
+      write(chunk, _enc, cb) {
+        chunks.push(String(chunk));
+        cb();
+      },
+    });
+    const logger = createLogger('test-order', 'info', dest);
+    logger.info(
+      {
+        privateKey: 'SUPER_SECRET_PEM',
+        apiV3Key: 'SUPER_SECRET_V3_KEY_32_BYTES_123',
+        ciphertext: 'ENCRYPTED_BODY_PAYLOAD',
+        nested: {
+          wechatPrivateKey: 'NESTED_PEM',
+          wechatPayApiV3Key: 'NESTED_V3_KEY',
+          deep: { ciphertext: 'DEEP_CIPHER' },
+        },
+      },
+      '支付脱敏自检',
+    );
+    const output = chunks.join('');
+    expect(output).not.toContain('SUPER_SECRET_PEM');
+    expect(output).not.toContain('SUPER_SECRET_V3_KEY');
+    expect(output).not.toContain('ENCRYPTED_BODY_PAYLOAD');
+    expect(output).not.toContain('NESTED_PEM');
+    expect(output).not.toContain('NESTED_V3_KEY');
+    expect(output).not.toContain('DEEP_CIPHER');
+    expect(output).toContain('[REDACTED]');
   });
 });

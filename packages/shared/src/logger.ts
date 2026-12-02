@@ -1,4 +1,4 @@
-import pino, { type Logger } from 'pino';
+import pino, { type DestinationStream, type Logger } from 'pino';
 
 export type { Logger };
 
@@ -10,11 +10,21 @@ const REDACT_PATHS = [
   'req.body.mobile',
   'req.body.creditCode',
   'req.body.huiyanToken',
+  'privateKey',
+  'apiV3Key',
+  'ciphertext',
+  'wechatPrivateKey',
+  'wechatPayApiV3Key',
   '*.password',
   '*.passwordHash',
   '*.token',
   '*.secret',
   '*.apiKey',
+  '*.privateKey',
+  '*.apiV3Key',
+  '*.ciphertext',
+  '*.wechatPrivateKey',
+  '*.wechatPayApiV3Key',
   '*.idCardNo',
   '*.legalPersonIdNo',
   '*.mobile',
@@ -25,6 +35,11 @@ const REDACT_PATHS = [
   '*.*.token',
   '*.*.secret',
   '*.*.apiKey',
+  '*.*.privateKey',
+  '*.*.apiV3Key',
+  '*.*.ciphertext',
+  '*.*.wechatPrivateKey',
+  '*.*.wechatPayApiV3Key',
   '*.*.idCardNo',
   '*.*.legalPersonIdNo',
   '*.*.mobile',
@@ -32,8 +47,12 @@ const REDACT_PATHS = [
   '*.*.chatContent',
 ];
 
-export function createLogger(service: string, level = process.env.LOG_LEVEL ?? 'info'): Logger {
-  return pino({
+export function createLogger(
+  service: string,
+  level = process.env.LOG_LEVEL ?? 'info',
+  destination?: DestinationStream,
+): Logger {
+  const options = {
     level,
     base: { service },
     redact: {
@@ -41,5 +60,6 @@ export function createLogger(service: string, level = process.env.LOG_LEVEL ?? '
       censor: '[REDACTED]',
     },
     timestamp: pino.stdTimeFunctions.isoTime,
-  });
+  };
+  return destination ? pino(options, destination) : pino(options);
 }
