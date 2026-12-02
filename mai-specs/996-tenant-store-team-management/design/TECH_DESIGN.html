@@ -1,0 +1,772 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <title>租户治理与门店/团队管理 · 技术方案审阅</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined&amp;icon_names=account_tree,code,database,folder,route,schema,verified&amp;display=block">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/styles/github.min.css" media="(prefers-color-scheme: light)">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/styles/github-dark.min.css" media="(prefers-color-scheme: dark)">
+  <script defer src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/highlight.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/languages/sql.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/languages/typescript.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/languages/diff.min.js"></script>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --project-accent: #3370ff;
+      --system-accent: #3370ff;
+      --accent: var(--project-accent, var(--system-accent));
+      --page: #f5f6f7;
+      --panel: #ffffff;
+      --soft: #f0f2f5;
+      --ink: #1f2329;
+      --muted: #646a73;
+      --line: #dee0e3;
+      font-family: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--page);
+      color: var(--ink);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --page: #12161e;
+        --panel: #1a202b;
+        --soft: #222a38;
+        --ink: #edf0f5;
+        --muted: #b1bdd0;
+        --line: #384353;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      max-width: 76rem;
+      margin: 0 auto;
+      padding: 0 clamp(1rem, 4vw, 3.5rem);
+      line-height: 1.7;
+      accent-color: var(--accent);
+    }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    a { color: inherit; text-decoration-color: var(--accent); text-underline-offset: .25em; }
+    p, ul { margin: .6rem 0 0; }
+    h1, h2, h3 { margin: 0; line-height: 1.25; }
+    h1 { font-size: clamp(2.1rem, 4vw, 3.25rem); letter-spacing: -.035em; text-wrap: balance; }
+    h2 { font-size: clamp(1.38rem, 2.8vw, 1.85rem); }
+    h3 { font-size: 1.08rem; }
+    .hero {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+      gap: clamp(1.25rem, 4vw, 3rem);
+      align-items: center;
+      padding-block: clamp(2.2rem, 7vw, 4.8rem) clamp(1.6rem, 4vw, 3rem);
+      border-top: 4px solid var(--accent);
+    }
+    .eyebrow { margin: 0 0 .7rem; color: var(--accent); font-size: .86rem; font-weight: 650; }
+    .lead { max-width: 34em; margin-top: .9rem; color: var(--muted); font-size: 1.06rem; }
+    .hero-graphic, .diagram, .table-scroll {
+      min-width: 0;
+      border: 1px solid var(--line);
+      border-radius: 1rem;
+      background: var(--panel);
+    }
+    .hero-graphic { margin: 0; padding: clamp(.6rem, 1.6vw, 1.15rem); }
+    .hero-graphic svg { display: block; width: 100%; height: auto; color: var(--ink); }
+    .hero-graphic .track { fill: none; stroke: var(--line); }
+    .hero-graphic .route { fill: none; stroke: var(--accent); stroke-width: 2.4; }
+    .hero-graphic .arrow { fill: var(--accent); }
+    .hero-graphic .node { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; }
+    .hero-graphic .node-primary { fill: var(--soft); stroke: var(--accent); stroke-width: 2; }
+    .hero-graphic .node-kind { fill: var(--muted); font-size: 13px; }
+    .hero-graphic .node-label { fill: currentColor; font-size: 17px; font-weight: 650; }
+    nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: .4rem 1.25rem;
+      padding-block: .8rem;
+      border-block: 1px solid var(--line);
+      font-size: .92rem;
+    }
+    main { padding-bottom: 4rem; }
+    section { padding-block: clamp(1.5rem, 4vw, 2.5rem); border-bottom: 1px solid var(--line); }
+    section > p, section > ul { max-width: 60em; }
+    section > h3 { margin-top: 1.4rem; }
+    figure { margin: 1rem 0 0; }
+    .diagram, .table-scroll { padding: clamp(.75rem, 2vw, 1.25rem); }
+    .diagram-output, .table-scroll, pre { overflow-x: auto; }
+    .diagram-output > svg {
+      display: block;
+      width: clamp(calc(var(--diagram-width) * .85), 100%, var(--diagram-width));
+      max-width: none !important;
+      height: auto;
+      margin-inline: auto;
+    }
+    figcaption, summary { color: var(--muted); font-size: .9rem; }
+    .diagram-output:not([hidden]) + figcaption { margin-top: .8rem; }
+    summary { cursor: pointer; margin-top: .45rem; }
+    table { width: 100%; border-collapse: collapse; text-align: left; font-size: .94rem; }
+    th, td { padding: .55rem .7rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+    th { color: var(--muted); font-weight: 600; }
+    pre, code { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; }
+    pre {
+      margin: .7rem 0 0;
+      padding: .9rem 1rem;
+      border: 1px solid var(--line);
+      border-radius: .65rem;
+      background: var(--soft);
+      font-size: .86rem;
+      line-height: 1.6;
+      tab-size: 2;
+    }
+    pre > code.hljs { padding: 0; background: transparent; }
+    :not(pre) > code { overflow-wrap: anywhere; }
+    .badge {
+      display: inline-block;
+      margin-left: .45rem;
+      padding: .1rem .5rem;
+      border-radius: 999px;
+      background: var(--soft);
+      color: var(--accent);
+      font-size: .78rem;
+      font-weight: 600;
+      vertical-align: middle;
+    }
+    .material-symbols-outlined { display: none; }
+    .symbols-ready .material-symbols-outlined {
+      display: inline-block;
+      margin-inline-end: .4rem;
+      vertical-align: -.14em;
+      color: var(--accent);
+      font: normal 1.25rem/1 "Material Symbols Outlined";
+      font-feature-settings: "liga";
+      white-space: nowrap;
+    }
+    @media (max-width: 46rem) {
+      .hero { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div>
+      <p class="eyebrow">技术方案 · 开发者审阅</p>
+      <h1>租户治理与门店/团队管理</h1>
+      <p class="lead">严格沿用「租户 → 门店 → 团队成员」两级领域模型，补齐商家端门店与团队双路径入职闭环、套餐配额并发强校验，以及管理端独立风控冻结/无损解冻与全链路审计。</p>
+    </div>
+    <figure class="hero-graphic">
+      <svg viewBox="0 0 540 236" role="img" aria-labelledby="hero-title hero-desc">
+        <title id="hero-title">租户治理与门店团队信任边界总览</title>
+        <desc id="hero-desc">展示商家端、公开邀请页与管理端经由统一鉴权守卫与 store/team/admin 领域服务落库 PostgreSQL FORCE RLS 及 Redis 会话强踢的主链路。</desc>
+        <defs>
+          <marker id="hero-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+            <path class="arrow" d="M0 0 L8 4 L0 8 Z"></path>
+          </marker>
+        </defs>
+        <path class="track" d="M16 40H524 M16 196H524 M270 14V222" stroke-dasharray="4 5"></path>
+        <path class="route" d="M150 74H190" marker-end="url(#hero-arrow)"></path>
+        <path class="route" d="M150 162H190" marker-end="url(#hero-arrow)"></path>
+        <path class="route" d="M352 118H390" marker-end="url(#hero-arrow)"></path>
+        <rect class="node" x="14" y="42" width="136" height="64" rx="10"></rect>
+        <rect class="node" x="14" y="130" width="136" height="64" rx="10"></rect>
+        <rect class="node-primary" x="192" y="54" width="160" height="128" rx="12"></rect>
+        <rect class="node" x="392" y="42" width="134" height="64" rx="10"></rect>
+        <rect class="node" x="392" y="130" width="134" height="64" rx="10"></rect>
+        <g text-anchor="middle">
+          <text class="node-kind" x="82" y="66">商家端 / 公开邀请</text>
+          <text class="node-label" x="82" y="90">门店 · 团队 · 审批</text>
+          <text class="node-kind" x="82" y="154">平台管理端</text>
+          <text class="node-label" x="82" y="178">租户详情 · 风控</text>
+          <text class="node-kind" x="272" y="92">store / team / admin</text>
+          <text class="node-label" x="272" y="118">配额 · 冻结 · 审批</text>
+          <text class="node-kind" x="272" y="146">零明文密码 · 同事务审计</text>
+          <text class="node-kind" x="459" y="66">PostgreSQL 16</text>
+          <text class="node-label" x="459" y="90">FORCE RLS</text>
+          <text class="node-kind" x="459" y="154">Redis 7 + SMS</text>
+          <text class="node-label" x="459" y="178">秒级强踢 · 通知</text>
+        </g>
+      </svg>
+      <figcaption>核心信任边界：双端入口经鉴权守卫进入各自独立的 store、team、admin 领域模块，数据写入受 PG16 FORCE RLS 保护，强踢与短信通知在事务提交后执行。</figcaption>
+    </figure>
+  </header>
+
+  <nav aria-label="页内目录">
+    <a href="#architecture">设计原则与架构</a>
+    <a href="#data-model">数据结构</a>
+    <a href="#flows">关键数据流程</a>
+    <a href="#modules">模块抽象与接口</a>
+    <a href="#changes">变更文件与核心代码</a>
+    <a href="#summary">方案小结</a>
+  </nav>
+
+  <main>
+    <section id="architecture">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">account_tree</span>设计原则与整体架构</h2>
+      <ul>
+        <li><strong>贴合既有领域模型</strong>：严格围绕 <code>Tenant</code> → <code>Store</code> → <code>Team/User</code> 拆分为 <code>modules/store</code>、<code>modules/team</code>、<code>modules/admin</code>，不衍生多余概念；配额解析器归入 <code>@lingshu/billing</code> 紧邻 <code>PLAN_CATALOG</code>。</li>
+        <li><strong>独立风控冻结</strong>：<code>tenants.is_frozen</code> 与业务流转状态 <code>tenants.status</code> 彻底解耦，冻结不篡改原业务状态，解冻自动无损恢复。</li>
+        <li><strong>并发配额双保险</strong>：门店与子账号写入均经由 Redis 租户级分布式锁 + PG 事务内 <code>SELECT tenants FOR UPDATE</code> 串行计数，杜绝并发超发；历史空快照兜底 <code>KYB_TRIAL</code>（1 店 / 1 子账号）。</li>
+        <li><strong>默认总店与共享内存库</strong>：删除门店校验关联成员排除 <code>tenant_owner</code> 并同步回退其默认门店；无 PG 内存态测试共享单一 <code>InMemoryDatabaseState</code>，确保跨模块端到端数据互通。</li>
+      </ul>
+
+      <figure class="diagram" data-diagram>
+        <div class="diagram-output" tabindex="0" hidden></div>
+        <figcaption>模块分层与依赖边界：前端双端经由 Fastify 路由与鉴权守卫进入 auth、store、team、admin 四个领域模块，共享 @lingshu/billing 配额解析。</figcaption>
+        <details>
+          <summary>查看图源</summary>
+          <pre data-mermaid>flowchart TB
+  accTitle: 租户治理与门店团队整体架构
+  subgraph FE["前端双端（React 19 + @lingshu/ui）"]
+    WM["web-merchant（门店 / 团队 / 公开邀请页）"]
+    WA["web-admin（租户筛选 / 详情抽屉 / 冻结解冻）"]
+  end
+  subgraph API["apps/api（Fastify）"]
+    GUARD["auth-guard（绑定门店冻结 + 独立风控只读拦截）"]
+    AUTH["modules/auth（注册快照 / 登录拦截 / invite_join 短信）"]
+    STORE["modules/store（门店 CRUD / 冻结强踢 / 总店保护）"]
+    TEAM["modules/team（成员管理 / 邀请链接 / 审批入职）"]
+    ADM["modules/admin（租户筛选详情 / 风控冻结 / 审计）"]
+  end
+  subgraph SHARED["领域共享包"]
+    BILL["@lingshu/billing（PLAN_CATALOG + resolveTenantQuota）"]
+  end
+  subgraph INFRA["数据与基础设施"]
+    PG["PostgreSQL 16（FORCE RLS）"]
+    REDIS["Redis 7（Session 强踢 / 分布式锁 / SMS 限流）"]
+    SMS["SmsProviderPort（验证码 + 通知短信）"]
+  end
+  WM --&gt; GUARD
+  WM --&gt;|公开免登录| TEAM
+  WA --&gt; GUARD
+  GUARD --&gt; AUTH
+  GUARD --&gt; STORE
+  GUARD --&gt; TEAM
+  GUARD --&gt; ADM
+  AUTH --&gt; BILL
+  STORE --&gt; BILL
+  TEAM --&gt; BILL
+  ADM --&gt; BILL
+  AUTH --&gt; PG
+  STORE --&gt; PG
+  TEAM --&gt; PG
+  ADM --&gt; PG
+  AUTH --&gt; REDIS
+  STORE --&gt; REDIS
+  TEAM --&gt; REDIS
+  ADM --&gt; REDIS
+  AUTH --&gt; SMS
+  TEAM --&gt; SMS</pre>
+        </details>
+      </figure>
+    </section>
+
+    <section id="data-model">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">database</span>数据结构</h2>
+      <p>严禁物理外键约束，全部逻辑外键建索引并附中文注释；新增的 <code>team_invites</code> 与 <code>team_join_requests</code> 强制启用 <code>FORCE ROW LEVEL SECURITY</code> 与 <code>USING / WITH CHECK</code> 策略。</p>
+
+      <figure class="diagram" data-diagram>
+        <div class="diagram-output" tabindex="0" hidden></div>
+        <figcaption>核心实体与逻辑关联：tenants 扩展独立风控字段，新增 team_invites 与 team_join_requests 支撑多人邀请与审批入职。</figcaption>
+        <details>
+          <summary>查看图源</summary>
+          <pre data-mermaid>erDiagram
+  accTitle: 租户门店成员与邀请审批实体关系图
+  tenants ||--o{ stores : "逻辑关联 tenant_id"
+  tenants ||--o{ users : "逻辑关联 tenant_id"
+  tenants ||--o{ team_invites : "逻辑关联 tenant_id"
+  tenants ||--o{ team_join_requests : "逻辑关联 tenant_id"
+  tenants ||--o{ audit_logs : "逻辑关联 tenant_id"
+  stores ||--o{ users : "绑定门店 store_id"
+  stores ||--o{ team_invites : "预设门店 store_id"
+  team_invites ||--o{ team_join_requests : "来源邀请 invite_id"
+
+  tenants {
+    text id PK "租户主键 tn_"
+    text name "企业名称"
+    text industry "行业标签"
+    text status "业务流转状态"
+    jsonb entitlements_snapshot "生效配额快照"
+    boolean is_frozen "平台独立风控冻结标识"
+    timestamptz frozen_at "最近冻结时间"
+    text frozen_reason "最近冻结原因"
+  }
+  stores {
+    text id PK "门店主键 st_"
+    text tenant_id FK "所属租户"
+    text name "门店名称"
+    text city "所在城市"
+    text address "详细地址"
+    text status "ACTIVE / FROZEN"
+    timestamptz deleted_at "软删除时间"
+  }
+  users {
+    text id PK "用户主键 usr_"
+    text tenant_id FK "所属租户"
+    text store_id FK "所属门店"
+    text mobile UK "全局唯一登录手机号"
+    text display_name "展示姓名"
+    text password_hash "scrypt 加盐哈希"
+    text role "角色"
+    text status "ACTIVE / DISABLED"
+  }
+  team_invites {
+    text id PK "邀请主键 inv_"
+    text tenant_id FK "所属租户"
+    text store_id FK "预设活跃门店"
+    text role "预设角色"
+    text token UK "256-bit 随机高熵令牌"
+    text status "ACTIVE / REVOKED"
+    timestamptz expires_at "过期时间"
+    text created_by "创建人用户 ID"
+    timestamptz revoked_at "手动撤销时间"
+  }
+  team_join_requests {
+    text id PK "申请主键 req_"
+    text tenant_id FK "所属租户"
+    text invite_id FK "来源邀请 ID"
+    text store_id FK "目标门店"
+    text role "目标角色"
+    text mobile "申请人手机号"
+    text display_name "申请人姓名"
+    text password_hash "自设密码 scrypt 哈希"
+    text status "PENDING / APPROVED / REJECTED"
+    text reject_reason "拒绝原因"
+    text reviewed_by "审批人用户 ID"
+    text created_user_id "审批通过后生成用户 ID"
+  }
+  audit_logs {
+    text id PK "审计主键 aud_"
+    text tenant_id FK "关联租户"
+    text actor_user_id "操作人 ID"
+    text action "操作标识"
+    text target_type "目标实体类型"
+    text target_id "目标实体 ID"
+    text trace_id "链路追踪 ID"
+    jsonb before_snapshot "变更前快照"
+    jsonb after_snapshot "变更后快照"
+  }</pre>
+        </details>
+      </figure>
+
+      <ul>
+        <li><strong>部分唯一索引</strong>：<code>CREATE UNIQUE INDEX uq_join_req_tenant_mobile_pending ON team_join_requests (tenant_id, mobile) WHERE status = 'PENDING'</code>，保障同租户同手机号单笔待审批，被拒绝后可立即重提。</li>
+        <li><strong>动态过期</strong>：<code>team_invites.status</code> 仅存 <code>ACTIVE / REVOKED</code>；查询时若 <code>status = 'ACTIVE' AND expires_at &lt;= NOW()</code> 映射为 <code>EXPIRED</code>。</li>
+      </ul>
+    </section>
+
+    <section id="flows">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">route</span>关键数据流程</h2>
+
+      <h3>1. 邀请链接加入与老板审批（并发防超发）</h3>
+      <figure class="diagram" data-diagram>
+        <div class="diagram-output" tabindex="0" hidden></div>
+        <figcaption>员工提交申请不占配额且密码立即哈希落库；审批通过瞬间在租户锁与行锁事务内执行配额与手机号唯一性最终强校验。</figcaption>
+        <details>
+          <summary>查看图源</summary>
+          <pre data-mermaid>sequenceDiagram
+  accTitle: 邀请加入与老板审批时序图
+  actor Emp as 受邀员工
+  actor Owner as 企业主理人
+  participant API as apps/api (team/auth)
+  participant Lock as Redis Lock + SMS
+  participant PG as PostgreSQL 16
+
+  Emp-&gt;&gt;API: GET /api/v1/public/invites/token
+  API-&gt;&gt;PG: 私有窄事务按精确 token 查邀请与租户门店
+  alt 链接过期或撤销或门店冻结或租户冻结
+    API--&gt;&gt;Emp: 410 INVITE_INVALID_OR_EXPIRED
+  else 有效
+    API--&gt;&gt;Emp: 200 返回脱敏企业名与门店角色信息
+  end
+
+  Emp-&gt;&gt;API: POST /api/v1/merchant/auth/sms/send (scene=invite_join)
+  API-&gt;&gt;PG: 校验 users.mobile 未全局注册（已存在返 409）
+  API-&gt;&gt;Lock: 限流发码并存 codeHash
+  API--&gt;&gt;Emp: 200 cooldownSeconds=60
+
+  Emp-&gt;&gt;API: POST /api/v1/public/invites/token/join-requests
+  API-&gt;&gt;Lock: 原子核验并消费验证码
+  API-&gt;&gt;PG: hashPassword + 写入 PENDING 申请（不占配额）
+  API--&gt;&gt;Emp: 201 返回 requestId 等待审批
+
+  Owner-&gt;&gt;API: POST /api/v1/merchant/team/join-requests/id/approve
+  API-&gt;&gt;Lock: 获取租户级分布式锁 quota-team
+  API-&gt;&gt;PG: BEGIN + SELECT tenants FOR UPDATE
+  API-&gt;&gt;PG: 校验 PENDING + 门店 ACTIVE + activeSubAccounts 小于 maxSubAccounts
+  alt 配额超限
+    PG--&gt;&gt;API: ROLLBACK（申请原样保留 PENDING）
+    API--&gt;&gt;Owner: 403 QUOTA_EXCEEDED（action=UPGRADE_PLAN）
+  else 校验通过
+    API-&gt;&gt;PG: INSERT users 复用 password_hash + UPDATE req 为 APPROVED + COMMIT
+    API-&gt;&gt;Lock: 事务提交后发审核通过通知短信
+    API--&gt;&gt;Owner: 200 返回 member 与 smsSent
+  end</pre>
+        </details>
+      </figure>
+
+      <h3>2. 管理端独立风控冻结、强踢与无损解冻</h3>
+      <figure class="diagram" data-diagram>
+        <div class="diagram-output" tabindex="0" hidden></div>
+        <figcaption>风控冻结与审计日志在同事务提交后立即强踢全租户 Redis 会话；重登后顶部常驻红条并拦截所有写操作，解冻无损保留原 tenants.status。</figcaption>
+        <details>
+          <summary>查看图源</summary>
+          <pre data-mermaid>sequenceDiagram
+  accTitle: 管理端租户风控冻结与无损解冻时序图
+  actor Admin as 平台管理员
+  participant API as apps/api (admin)
+  participant PG as PostgreSQL 16
+  participant Redis as Redis SessionStore
+  actor Merchant as 商家成员
+
+  Admin-&gt;&gt;API: POST /api/v1/admin/tenants/id/freeze（必填冻结原因）
+  API-&gt;&gt;PG: withPlatformAdminTransaction + FOR UPDATE
+  API-&gt;&gt;PG: UPDATE tenants SET is_frozen=true（不改 status）+ INSERT audit_logs
+  PG--&gt;&gt;API: COMMIT 并返回全租户 userIds
+  API-&gt;&gt;Redis: revokeUsersSessions('merchant', userIds)
+  API--&gt;&gt;Admin: 200 冻结成功并返回强踢会话数
+
+  Merchant-&gt;&gt;API: 携带旧 Cookie 访问任意接口
+  API-&gt;&gt;Redis: getAndTouch 返回 null
+  API--&gt;&gt;Merchant: 401 AUTH_SESSION_EXPIRED（1 秒内生效）
+
+  Merchant-&gt;&gt;API: 重新登录并尝试写操作（isWriteAction=true）
+  API--&gt;&gt;Merchant: /auth/me 返回 isFrozen=true 展示红条，写操作返回 403 TENANT_FROZEN_READONLY
+
+  Admin-&gt;&gt;API: POST /api/v1/admin/tenants/id/unfreeze（必填解冻原因）
+  API-&gt;&gt;PG: UPDATE tenants SET is_frozen=false（原 status 无损）+ INSERT audit_logs
+  API--&gt;&gt;Admin: 200 解冻成功并无损恢复原业务状态</pre>
+        </details>
+      </figure>
+    </section>
+
+    <section id="modules">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">schema</span>模块抽象与核心契约</h2>
+      <figure class="diagram" data-diagram>
+        <div class="diagram-output" tabindex="0" hidden></div>
+        <figcaption>服务端核心模块协作关系：store、team、admin 各自依赖独立的数据端口（无胖接口耦合），共享 @lingshu/billing 配额纯函数与基础设施端口。</figcaption>
+        <details>
+          <summary>查看图源</summary>
+          <pre data-mermaid>classDiagram
+  accTitle: 服务端核心模块与独立端口依赖类图
+  class StoreService {
+    +listStoresForManage(ctx)
+    +createStore(ctx, input)
+    +updateStore(ctx, storeId, input)
+    +freezeStore(ctx, storeId)
+    +restoreStore(ctx, storeId)
+    +deleteStore(ctx, storeId)
+  }
+  class TeamService {
+    +listMembers(ctx, query)
+    +createMemberDirect(ctx, input)
+    +updateMember(ctx, userId, input)
+    +disableMember(ctx, userId)
+    +enableMember(ctx, userId)
+    +resetMemberPassword(ctx, userId)
+  }
+  class InviteService {
+    +createInvite(ctx, input)
+    +listInvites(ctx)
+    +revokeInvite(ctx, inviteId)
+    +getPublicInvite(token)
+    +submitPublicJoinRequest(input)
+    +listJoinRequests(ctx, status)
+    +approveJoinRequest(ctx, reqId, override)
+    +rejectJoinRequest(ctx, reqId, reason)
+  }
+  class AdminTenantService {
+    +listTenants(query)
+    +getTenantDetail(tenantId)
+    +freezeTenant(actor, tenantId, reason)
+    +unfreezeTenant(actor, tenantId, reason)
+  }
+  class StoreDataStorePort {
+    &lt;&lt;interface&gt;&gt;
+    +listStoresForManage()
+    +createStoreAtomic()
+    +freezeStoreAtomic()
+    +softDeleteStoreAtomic()
+  }
+  class TeamDataStorePort {
+    &lt;&lt;interface&gt;&gt;
+    +createSubAccountAtomic()
+    +findValidPublicInviteByToken()
+    +approveJoinRequestAtomic()
+  }
+  class AdminTenantDataStorePort {
+    &lt;&lt;interface&gt;&gt;
+    +listTenantsFiltered()
+    +getTenantDetail()
+    +freezeTenantWithAudit()
+    +unfreezeTenantWithAudit()
+  }
+  class SmsProviderPort {
+    &lt;&lt;interface&gt;&gt;
+    +sendCode(payload)
+    +sendNotification(payload)
+  }
+  class SessionStorePort {
+    &lt;&lt;interface&gt;&gt;
+    +revokeUserSessions(scope, userId)
+    +revokeUsersSessions(scope, userIds)
+  }
+  StoreService --&gt; StoreDataStorePort
+  StoreService --&gt; SessionStorePort
+  TeamService --&gt; TeamDataStorePort
+  TeamService --&gt; SmsProviderPort
+  TeamService --&gt; SessionStorePort
+  InviteService --&gt; TeamDataStorePort
+  InviteService --&gt; SmsProviderPort
+  AdminTenantService --&gt; AdminTenantDataStorePort
+  AdminTenantService --&gt; SessionStorePort</pre>
+        </details>
+      </figure>
+
+      <div class="table-scroll" style="margin-top: 1rem;">
+        <table>
+          <thead>
+            <tr>
+              <th>接口域</th>
+              <th>核心端点</th>
+              <th>关键权限与写锁</th>
+              <th>核心失败保护</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>门店管理</td>
+              <td><code>GET/POST /api/v1/merchant/stores</code>、<code>PATCH /:id</code>、<code>POST /:id/freeze|restore</code>、<code>DELETE /:id</code></td>
+              <td><code>store.manage</code> + <code>isWriteAction</code> + <code>quota:stores</code></td>
+              <td><code>403 QUOTA_EXCEEDED</code>、<code>409 LAST_ACTIVE_STORE_PROTECTED</code>、<code>409 STORE_HAS_MEMBERS</code></td>
+            </tr>
+            <tr>
+              <td>成员管理</td>
+              <td><code>GET/POST /api/v1/merchant/team/members</code>、<code>PATCH /:id</code>、<code>POST /:id/disable|enable|reset-password</code></td>
+              <td><code>team.manage</code> + <code>isWriteAction</code> + <code>quota:team</code></td>
+              <td><code>403 AUTH_FORBIDDEN</code>（禁操作老板）、<code>403 QUOTA_EXCEEDED</code>、<code>409 RESOURCE_CONFLICT</code>（启用遇冻结店）</td>
+            </tr>
+            <tr>
+              <td>邀请与审批</td>
+              <td><code>GET/POST /api/v1/merchant/team/invites</code>、<code>POST /:id/revoke</code>、<code>GET/POST /api/v1/public/invites/:token*</code>、<code>POST /api/v1/merchant/team/join-requests/:id/approve|reject</code></td>
+              <td>管理端 <code>team.manage</code>；公开页免登录窄事务</td>
+              <td><code>410 INVITE_INVALID_OR_EXPIRED</code>、<code>409 JOIN_REQUEST_DUPLICATE</code>、<code>403 QUOTA_EXCEEDED</code></td>
+            </tr>
+            <tr>
+              <td>管理端租户</td>
+              <td><code>GET /api/v1/admin/tenants</code>、<code>GET /:id</code>、<code>POST /:id/freeze|unfreeze</code></td>
+              <td><code>admin.tenants.manage</code> + 同事务 <code>audit_logs</code></td>
+              <td>禁操作 <code>tn_platform</code> / <code>ARCHIVED</code>，冻结严禁改写 <code>tenants.status</code></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="changes">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">folder</span>变更文件与核心代码</h2>
+      <p>以下目录树以行首 <code>+</code>（新增）、<code>!</code>（修改）标明全仓变更范围：</p>
+      <pre tabindex="0"><code class="language-diff">packages/shared/src/
+! enums.ts                       # 新增 invite_join 场景、邀请/申请状态、角色标签
+! ids.ts                         # 新增 TeamInviteId(inv_)、TeamJoinRequestId(req_)
+! errors.ts                      # 新增 6 个业务错误码、UPGRADE_PLAN 与 AppError.meta
+! result.ts                      # ApiResult.fail 透传公开 meta（不透传 detail）
+
+packages/billing/src/
++ domain/quota.ts                # 统一套餐配额解析器（紧邻 PLAN_CATALOG，空快照兜底 KYB_TRIAL）
+! index.ts                       # 导出 resolveTenantQuota 与 buildDefaultTrialEntitlementsSnapshot
+
+packages/db/
++ migrations/0004_tenant_freeze_and_team_invites.sql  # tenants 风控字段 + 2 新表 + 部分唯一索引 + FORCE RLS
+! src/schema/tenant.ts           # 同步 tenants 新字段与 teamInvites / teamJoinRequests 表定义
+! src/repositories/store.repository.ts   # 增删改、冻结/恢复、活跃计数与成员统计
+! src/repositories/user.repository.ts    # 左连 stores 返 boundStore、子账号 CRUD、排除老板计数与迁移默认店
+! src/repositories/tenant.repository.ts  # 多条件筛选、详情聚合、双账本余额、风控冻结更新
+! src/repositories/auth.repository.ts    # 注册写入 KYB_TRIAL 快照、登录返 boundStore
++ src/repositories/team-invite.repository.ts  # 邀请与申请仓储（含私有公开窄事务）
+
+apps/api/src/
+! config/env.ts                  # 可选阿里云通知短信模板编码配置
+! plugins/auth-guard.ts          # 绑定门店冻结 403 STORE_FROZEN + 独立风控只读拦截 + 老板默认店回退
++ infra/in-memory-db.ts          # 无 PG 单测共享内存状态（被 auth/store/team/admin 共同注入）
++ infra/session.store.ts         # 从 modules/auth 抽离的跨模块 Redis 会话与强踢设施
++ infra/sms.port.ts              # 从 modules/auth 抽离并扩展 sendNotification 的短信端口
++ infra/sms.service.ts           # 从 modules/auth 抽离的短信限流与验证码服务
+! modules/auth/password.ts       # 新增 10 位无易混淆字符安全随机密码生成器
+! modules/auth/auth.service.ts   # invite_join 发码、登录门店冻结拦截、/me 返回风控与套餐字段
++ modules/store/store.store.ts   # 门店管理数据端口（PG16 + 共享内存双实现）
++ modules/store/store.service.ts # 门店 CRUD、冻结强踢、最后活跃门店与总店删除保护
++ modules/store/store.routes.ts  # 挂载于 /api/v1/merchant/stores*（统一返回 { items, quota }）
++ modules/team/team.store.ts     # 团队与邀请数据端口（PG16 + 共享内存双实现）
++ modules/team/team.service.ts   # 成员直接建号、改角色换店、停用强踢、启用与重置密码
++ modules/team/invite.service.ts # 邀请生成/撤销、公开申请提交、审批最终一致性
++ modules/team/team.routes.ts    # 挂载于 /api/v1/merchant/team/* 与 /api/v1/public/invites/*
++ modules/kyb/kyb.routes.ts      # 从 m1 归位的 /api/v1/merchant/kyb/*
++ modules/billing/billing.routes.ts # 从 m1 归位的 /api/v1/public/billing/*
++ modules/admin/admin-tenant.store.ts    # 管理端独立平台数据端口
++ modules/admin/admin-tenant.service.ts  # 管理端租户筛选、详情与风控冻结/解冻
++ modules/admin/admin-tenant.routes.ts   # 挂载于 /api/v1/admin/tenants*
++ modules/admin/admin-ops.routes.ts      # 从 m1 归位的 /api/v1/admin/overview 与 pricing/*
+- modules/m1/m1.routes.ts        # 彻底删除无业务含义的 m1 脚手架目录
+! app.ts                         # 按 /api/v1/merchant、/api/v1/admin、/api/v1/public 分入口装配
+
+apps/web-merchant/
+! package.json                   # 新增轻量依赖 qrcode（前端生成与下载邀请二维码）
+! src/api-client.ts              # 扩展认证字段、MerchantApiError.meta 与门店/团队/邀请 API
+! src/session/merchant-session.tsx  # 同步风控/套餐字段与 StoreSwitcher 实时联动
+! src/layout/MerchantAppShell.tsx   # 常驻不可关闭浅红风控冻结 TopBanner
++ src/pages/StoresSettingsPage.tsx  # /settings/stores 门店管理页
++ src/pages/TeamSettingsPage.tsx    # /settings/team 团队成员与加入申请审批页
++ src/pages/InviteJoinPage.tsx      # /invite/:token 免登录受邀加入公开页
+! src/App.tsx                    # 挂载真实门店/团队页面与公开邀请路由
+
+apps/web-admin/src/
+! api-client.ts                  # 新增管理端租户筛选、详情、冻结/解冻 API
+! pages/TenantsPage.tsx          # 4 项筛选、560px 详情抽屉、冻结/解冻弹窗与 ··· 强踢菜单</code></pre>
+
+      <h3><span class="material-symbols-outlined" aria-hidden="true">code</span>核心片段 1：配额解析器（归入 @lingshu/billing） <span class="badge">拟议代码</span></h3>
+      <p>文件：<code>packages/billing/src/domain/quota.ts</code></p>
+      <pre tabindex="0"><code class="language-typescript">export function resolveTenantQuota(snapshot: Record&lt;string, unknown&gt; | null | undefined): ResolvedTenantQuota {
+  const raw = snapshot ?? {};
+  const parsedPlan = PlanCodeSchema.safeParse(raw.planCode);
+  const planCode: PlanCode = parsedPlan.success ? parsedPlan.data : 'KYB_TRIAL';
+  const spec = PLAN_CATALOG[planCode];
+
+  return {
+    planCode,
+    planName: spec.name,
+    maxStores: readPositiveInt(raw.maxStores, spec.maxStores),
+    maxSubAccounts: readPositiveInt(raw.maxSubAccounts, spec.maxSubAccounts),
+    maxDesktopNodes: readPositiveInt(raw.maxDesktopNodes, spec.maxDesktopNodes),
+    maxSocialAccounts: readPositiveInt(raw.maxSocialAccounts, spec.maxSocialAccounts),
+  };
+}</code></pre>
+
+      <h3><span class="material-symbols-outlined" aria-hidden="true">code</span>核心片段 2：无易混淆字符 10 位安全随机密码 <span class="badge">拟议代码</span></h3>
+      <p>文件：<code>apps/api/src/modules/auth/password.ts</code></p>
+      <pre tabindex="0"><code class="language-typescript">const UPPER_NO_AMBIGUOUS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // 剔除 O, I
+const LOWER_NO_AMBIGUOUS = 'abcdefghijkmnpqrstuvwxyz'; // 剔除 o, l
+const DIGIT_NO_AMBIGUOUS = '23456789';                 // 剔除 0, 1
+const ALL_NO_AMBIGUOUS = UPPER_NO_AMBIGUOUS + LOWER_NO_AMBIGUOUS + DIGIT_NO_AMBIGUOUS;
+
+export function generateReadableInitialPassword(length = 10): string {
+  const safeLen = Math.max(8, length);
+  const chars: string[] = [
+    UPPER_NO_AMBIGUOUS[randomInt(0, UPPER_NO_AMBIGUOUS.length)]!,
+    LOWER_NO_AMBIGUOUS[randomInt(0, LOWER_NO_AMBIGUOUS.length)]!,
+    DIGIT_NO_AMBIGUOUS[randomInt(0, DIGIT_NO_AMBIGUOUS.length)]!,
+  ];
+  for (let i = chars.length; i &lt; safeLen; i += 1) {
+    chars.push(ALL_NO_AMBIGUOUS[randomInt(0, ALL_NO_AMBIGUOUS.length)]!);
+  }
+  for (let i = chars.length - 1; i &gt; 0; i -= 1) {
+    const j = randomInt(0, i + 1);
+    [chars[i], chars[j]] = [chars[j]!, chars[i]!];
+  }
+  return chars.join('');
+}</code></pre>
+
+      <h3><span class="material-symbols-outlined" aria-hidden="true">code</span>核心片段 3：鉴权守卫（门店冻结 + 风控只读 + 老板总店回退） <span class="badge">拟议代码</span></h3>
+      <p>文件：<code>apps/api/src/plugins/auth-guard.ts</code> · <code>requireMerchantAuth</code></p>
+      <pre tabindex="0"><code class="language-typescript">// 非老板员工绑定门店已冻结或已软删，立即拦截返回 403 STORE_FROZEN
+if (identity.user.role !== 'tenant_owner') {
+  const boundStore = identity.boundStore;
+  if (!boundStore || boundStore.deletedAt !== null || boundStore.status === 'FROZEN') {
+    throw AppError.of({
+      code: 'STORE_FROZEN',
+      httpStatus: 403,
+      message: '所属门店已冻结，请联系企业主理人处理。',
+    });
+  }
+}
+
+// 独立风控冻结字段 OR 订阅只读冻结态，均拦截写操作
+if (opts.isWriteAction &amp;&amp; (identity.tenant.isFrozen || identity.tenant.status === 'FROZEN_READONLY')) {
+  throw AppError.of({
+    code: 'TENANT_FROZEN_READONLY',
+    httpStatus: 403,
+    message: '当前企业处于只读冻结状态，无法执行变更操作',
+  });
+}
+
+// 老板默认门店若已被冻结或软删，自动回退至剩余首家活跃门店
+if (identity.user.role === 'tenant_owner' &amp;&amp; !requestedStoreId &amp;&amp; activeStores) {
+  resolvedStoreId = resolveOwnerActiveStoreId(identity.user, activeStores);
+}</code></pre>
+
+      <h3><span class="material-symbols-outlined" aria-hidden="true">code</span>核心片段 4：删除门店（排除老板计数 + 迁移默认店） <span class="badge">伪代码</span></h3>
+      <p>文件：<code>apps/api/src/modules/store/store.service.ts</code> · <code>deleteStore</code></p>
+      <pre tabindex="0"><code class="language-typescript">await deps.lock.withLock(
+  { target: { scope: 'tenant', tenantId: ctx.tenantId, resource: 'quota:stores' }, ttlMs: 10_000, traceId: ctx.traceId },
+  () =&gt; deps.storeStore.softDeleteStoreAtomic(ctx.tenantId, storeId),
+);
+// 事务内串行执行：
+// 1. SELECT tenants FOR UPDATE
+// 2. 目标门店为 ACTIVE 且当前 ACTIVE 门店数 &lt;= 1 -&gt; 409 LAST_ACTIVE_STORE_PROTECTED
+// 3. 统计绑定该门店的非老板成员数（role IN ('store_manager', 'store_operator')）&gt; 0 -&gt; 409 STORE_HAS_MEMBERS
+// 4. UPDATE stores SET deleted_at = NOW() WHERE id = storeId
+// 5. 若 tenant_owner.store_id === storeId，将其更新为剩余首家 ACTIVE 门店</code></pre>
+    </section>
+
+    <section id="summary">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">verified</span>方案小结</h2>
+      <p>本方案在完全复用既有 PG16 FORCE RLS、Redis 原子会话与飞书轻组件体系的前提下，按「租户 → 门店 → 团队」既有领域拆分为 <code>store</code>、<code>team</code>、<code>admin</code> 三个内聚模块，以 1 次向后兼容迁移交付全量组织与风控治理闭环。</p>
+      <p>关键取舍集中在：<strong>独立风控冻结字段解耦业务状态机</strong>（无损解冻）、<strong>分布式锁 + 租户行锁双保险</strong>（配额零超发）、<strong>默认总店与老板绑定解耦</strong>（消除删店死锁）以及<strong>事务提交后发短信/强踢</strong>（严守零密码明文泄露红线）。</p>
+    </section>
+  </main>
+
+  <script type="module">
+    window.hljs?.highlightAll();
+    document.fonts.load('20px "Material Symbols Outlined"').then(fonts => {
+      if (fonts.length) document.documentElement.classList.add('symbols-ready');
+    }).catch(() => {});
+
+    const diagrams = [...document.querySelectorAll('[data-diagram]')];
+    if (diagrams.length) {
+      try {
+        const { default: mermaid } = await import('https://cdn.jsdelivr.net/npm/mermaid@11.16.0/dist/mermaid.esm.min.mjs');
+        const colorScheme = matchMedia('(prefers-color-scheme: dark)');
+        let pending = Promise.resolve();
+        let renderedTheme;
+
+        async function renderDiagrams() {
+          const theme = colorScheme.matches ? 'dark' : 'neutral';
+          if (theme === renderedTheme) return;
+          mermaid.initialize({
+            startOnLoad: false,
+            securityLevel: 'strict',
+            suppressErrorRendering: true,
+            htmlLabels: false,
+            theme,
+            fontFamily: getComputedStyle(document.body).fontFamily
+          });
+          for (const [index, figure] of diagrams.entries()) {
+            const output = figure.querySelector('.diagram-output');
+            const source = figure.querySelector('[data-mermaid]');
+            try {
+              const { svg } = await mermaid.render(`review-${theme}-${index + 1}`, source.textContent.trim());
+              output.innerHTML = svg;
+              const drawing = output.querySelector('svg');
+              drawing.style.setProperty('--diagram-width', `${drawing.viewBox.baseVal.width}px`);
+              output.hidden = false;
+              source.closest('details').hidden = true;
+            } catch (error) {
+              output.hidden = true;
+              source.closest('details').hidden = false;
+              console.warn('图表未能绘制', error);
+            }
+          }
+          renderedTheme = theme;
+        }
+
+        function scheduleRender() {
+          pending = pending.then(renderDiagrams);
+        }
+
+        colorScheme.addEventListener('change', scheduleRender);
+        scheduleRender();
+      } catch (error) {
+        console.warn('图表组件未能加载', error);
+      }
+    }
+  </script>
+</body>
+</html>

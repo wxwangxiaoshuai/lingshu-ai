@@ -1,3 +1,5 @@
+import type { PlanCode } from './enums.js';
+
 /**
  * 灵枢 AI 分域错误码与统一异常类（SSOT）
  * 所有业务可预期异常均应通过 AppError 静态方法构造，严禁裸抛未分类字符串
@@ -13,6 +15,7 @@ export type ErrorCode =
   | 'AUTH_INVALID_CREDENTIALS'
   | 'AUTH_ACCOUNT_DISABLED'
   | 'TENANT_NOT_FOUND'
+  | 'TENANT_NAME_CONFLICT'
   | 'TENANT_UNVERIFIED'
   | 'TENANT_FROZEN_READONLY'
   | 'KYB_ALREADY_VERIFIED'
@@ -24,6 +27,12 @@ export type ErrorCode =
   | 'BILLING_IDEMPOTENCY_CONFLICT'
   | 'COMPLIANCE_BLOCKED'
   | 'DESKTOP_OFFLINE'
+  | 'QUOTA_EXCEEDED'
+  | 'LAST_ACTIVE_STORE_PROTECTED'
+  | 'STORE_HAS_MEMBERS'
+  | 'STORE_FROZEN'
+  | 'INVITE_INVALID_OR_EXPIRED'
+  | 'JOIN_REQUEST_DUPLICATE'
   | 'RESOURCE_NOT_FOUND'
   | 'RESOURCE_CONFLICT'
   | 'SYS_INTERNAL_ERROR';
@@ -34,7 +43,8 @@ export type ErrorAction =
   | 'TOPUP_TELECOM'
   | 'REWRITE_COMPLIANCE'
   | 'RECONNECT_DESKTOP'
-  | 'COMPLETE_KYB';
+  | 'COMPLETE_KYB'
+  | 'UPGRADE_PLAN';
 
 export interface AppErrorOptions {
   code: ErrorCode;
@@ -43,6 +53,8 @@ export interface AppErrorOptions {
   retryable?: boolean;
   action?: ErrorAction;
   fieldErrors?: Record<string, string[]>;
+  /** 可安全透传给前端的结构化业务上下文（如配额用量），严禁放堆栈或敏感信息 */
+  meta?: Record<string, unknown>;
   /** 仅写入内部结构化日志，绝不透传给前端 */
   detail?: unknown;
 }
@@ -53,6 +65,7 @@ export class AppError extends Error {
   readonly retryable: boolean;
   readonly action?: ErrorAction;
   readonly fieldErrors?: Record<string, string[]>;
+  readonly meta?: Record<string, unknown>;
   readonly detail?: unknown;
 
   constructor(opts: AppErrorOptions) {
@@ -63,6 +76,7 @@ export class AppError extends Error {
     this.retryable = opts.retryable ?? false;
     this.action = opts.action;
     this.fieldErrors = opts.fieldErrors;
+    this.meta = opts.meta;
     this.detail = opts.detail;
   }
 
@@ -161,6 +175,27 @@ export class AppError extends Error {
       code,
       httpStatus: 409,
       message,
+    });
+  }
+
+  static quotaExceeded(params: {
+    resource: 'stores' | 'sub_accounts';
+    current: number;
+    limit: number;
+    planCode: PlanCode;
+    message: string;
+  }): AppError {
+    return new AppError({
+      code: 'QUOTA_EXCEEDED',
+      httpStatus: 403,
+      message: params.message,
+      action: 'UPGRADE_PLAN',
+      meta: {
+        resource: params.resource,
+        current: params.current,
+        limit: params.limit,
+        planCode: params.planCode,
+      },
     });
   }
 

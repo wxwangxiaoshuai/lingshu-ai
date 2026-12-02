@@ -50,10 +50,33 @@ export const USER_ROLES = ['platform_admin', 'tenant_owner', 'store_manager', 's
 export const UserRoleSchema = z.enum(USER_ROLES);
 export type UserRole = z.infer<typeof UserRoleSchema>;
 
+/** 商家端可创建/可邀请的子账号角色 */
+export const MERCHANT_SUB_ROLES = ['store_manager', 'store_operator'] as const;
+export const MerchantSubRoleSchema = z.enum(MERCHANT_SUB_ROLES);
+export type MerchantSubRole = z.infer<typeof MerchantSubRoleSchema>;
+
+/** 用户角色中文显示名映射 */
+export const USER_ROLE_LABELS: Record<UserRole, string> = {
+  platform_admin: '平台管理员',
+  tenant_owner: '企业主理人',
+  store_manager: '店长',
+  store_operator: '门店运营',
+};
+
 /** 用户账号状态 */
 export const USER_STATUSES = ['ACTIVE', 'DISABLED'] as const;
 export const UserStatusSchema = z.enum(USER_STATUSES);
 export type UserStatus = z.infer<typeof UserStatusSchema>;
+
+/** 团队邀请链接状态（含动态计算的 EXPIRED） */
+export const TEAM_INVITE_STATUSES = ['ACTIVE', 'REVOKED', 'EXPIRED'] as const;
+export const TeamInviteStatusSchema = z.enum(TEAM_INVITE_STATUSES);
+export type TeamInviteStatus = z.infer<typeof TeamInviteStatusSchema>;
+
+/** 员工受邀加入申请状态 */
+export const TEAM_JOIN_REQUEST_STATUSES = ['PENDING', 'APPROVED', 'REJECTED'] as const;
+export const TeamJoinRequestStatusSchema = z.enum(TEAM_JOIN_REQUEST_STATUSES);
+export type TeamJoinRequestStatus = z.infer<typeof TeamJoinRequestStatusSchema>;
 
 /** 企业实名认证（KYB）总状态 */
 export const KYB_STATUSES = ['PENDING', 'APPROVED', 'REJECTED'] as const;
@@ -81,7 +104,7 @@ export const TelecomLedgerEntryTypeSchema = z.enum(TELECOM_LEDGER_ENTRY_TYPES);
 export type TelecomLedgerEntryType = z.infer<typeof TelecomLedgerEntryTypeSchema>;
 
 /** 短信验证码业务场景 */
-export const SMS_SCENES = ['register', 'login', 'reset_password'] as const;
+export const SMS_SCENES = ['register', 'login', 'reset_password', 'invite_join'] as const;
 export const SmsSceneSchema = z.enum(SMS_SCENES);
 export type SmsScene = z.infer<typeof SmsSceneSchema>;
 

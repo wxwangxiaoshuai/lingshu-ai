@@ -9,6 +9,7 @@ import {
   DismissibleNoticeBar,
   Popover,
   StatusBadge,
+  TopBanner,
   toast,
   type AppShellNavGroup,
 } from '@lingshu/ui';
@@ -38,7 +39,16 @@ export function MerchantAppShell() {
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [dismissedTenantId, setDismissedTenantId] = useState<string | null>(null);
 
+  const isTenantFrozen =
+    status === 'authenticated' &&
+    Boolean(tenant?.isFrozen || tenant?.status === 'FROZEN_READONLY');
+
+  const frozenBannerMessage = tenant?.frozenReason
+    ? `当前企业账号已被平台风控冻结（原因：${tenant.frozenReason}），仅支持只读查看，请联系平台客服处理。`
+    : '当前企业账号已被平台风控冻结，仅支持只读查看，请联系平台客服处理。';
+
   const showUnverifiedWelfareBanner =
+    !isTenantFrozen &&
     status === 'authenticated' &&
     user?.role === 'tenant_owner' &&
     tenant?.status === 'UNVERIFIED' &&
@@ -198,7 +208,9 @@ export function MerchantAppShell() {
           </Link>
         )}
       >
-        {showUnverifiedWelfareBanner ? (
+        {isTenantFrozen ? (
+          <TopBanner tone="error" message={frozenBannerMessage} />
+        ) : showUnverifiedWelfareBanner ? (
           <DismissibleNoticeBar
             badge="新用户专享"
             message="9.9 元完成企业认证立返 50 元算力积分，并可随时开通 AI 外呼与直播能力。"

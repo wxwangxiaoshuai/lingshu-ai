@@ -131,7 +131,9 @@ export function MerchantRegisterPage() {
       toast.success('注册成功，已为您创建默认总店');
       void navigate('/workbench', { replace: true });
     } catch (err) {
-      if (err instanceof MerchantApiError && err.code === 'RESOURCE_CONFLICT') {
+      if (err instanceof MerchantApiError && err.code === 'TENANT_NAME_CONFLICT') {
+        setCompanyError(err.message);
+      } else if (err instanceof MerchantApiError && err.code === 'RESOURCE_CONFLICT') {
         setMobileError('该手机号已注册，请直接登录');
         setMobileConflict(true);
       } else if (err instanceof MerchantApiError && err.code === 'AUTH_SMS_INVALID') {

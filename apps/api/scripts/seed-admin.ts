@@ -1,7 +1,7 @@
 import { authRepository, createDbPool } from '@lingshu/db';
 import { createLogger } from '@lingshu/shared';
 import { hashPassword, isStrongPassword } from '../src/modules/auth/password.js';
-import { maskMobile } from '../src/modules/auth/sms.port.js';
+import { maskMobile } from '../src/infra/sms.port.js';
 
 const logger = createLogger('seed-admin');
 

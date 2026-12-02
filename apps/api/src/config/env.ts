@@ -27,6 +27,9 @@ export const EnvSchema = z
     ALIYUN_SMS_ACCESS_KEY_SECRET: z.string().optional(),
     ALIYUN_SMS_SIGN_NAME: z.string().optional(),
     ALIYUN_SMS_TEMPLATE_CODE: z.string().optional(),
+    ALIYUN_SMS_NOTIFY_TEMPLATE_CODE_MEMBER_CREATED: z.string().optional(),
+    ALIYUN_SMS_NOTIFY_TEMPLATE_CODE_PASSWORD_RESET: z.string().optional(),
+    ALIYUN_SMS_NOTIFY_TEMPLATE_CODE_JOIN_APPROVED: z.string().optional(),
   })
   .superRefine((data, ctx) => {
     if (data.NODE_ENV !== 'production') return;

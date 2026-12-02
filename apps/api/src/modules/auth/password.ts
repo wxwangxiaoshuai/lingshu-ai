@@ -1,13 +1,39 @@
-import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 
 const scryptAsync = promisify(scrypt);
 const SCRYPT_PARAMS = { N: 16384, r: 8, p: 1, keyLen: 64 } as const;
 
+const UPPER_NO_AMBIGUOUS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // 去除 O, I
+const LOWER_NO_AMBIGUOUS = 'abcdefghijkmnpqrstuvwxyz'; // 去除 o, l
+const DIGIT_NO_AMBIGUOUS = '23456789';                 // 去除 0, 1
+const ALL_NO_AMBIGUOUS = UPPER_NO_AMBIGUOUS + LOWER_NO_AMBIGUOUS + DIGIT_NO_AMBIGUOUS;
+
 /** 密码强度规则（BR-03）：8~32 位，且同时包含英文字母和数字 */
 export function isStrongPassword(plain: string): boolean {
   if (plain.length < 8 || plain.length > 32) return false;
   return /[A-Za-z]/.test(plain) && /\d/.test(plain);
+}
+
+/**
+ * 系统自动生成 10 位无易混淆字符（剔除 0/O/o/1/l/I）强密码（BR-04）：
+ * 必含大写字母、小写字母与数字，使用密码学安全随机数 crypto.randomInt
+ */
+export function generateReadableInitialPassword(length = 10): string {
+  const safeLen = Math.max(8, length);
+  const chars: string[] = [
+    UPPER_NO_AMBIGUOUS[randomInt(0, UPPER_NO_AMBIGUOUS.length)]!,
+    LOWER_NO_AMBIGUOUS[randomInt(0, LOWER_NO_AMBIGUOUS.length)]!,
+    DIGIT_NO_AMBIGUOUS[randomInt(0, DIGIT_NO_AMBIGUOUS.length)]!,
+  ];
+  for (let i = chars.length; i < safeLen; i += 1) {
+    chars.push(ALL_NO_AMBIGUOUS[randomInt(0, ALL_NO_AMBIGUOUS.length)]!);
+  }
+  for (let i = chars.length - 1; i > 0; i -= 1) {
+    const j = randomInt(0, i + 1);
+    [chars[i], chars[j]] = [chars[j]!, chars[i]!];
+  }
+  return chars.join('');
 }
 
 /** 基于 Node 24 内置 crypto.scrypt + 16 字节随机盐计算密码哈希（零原生编译依赖） */

@@ -18,6 +18,7 @@ export interface ApiErrorResult {
     readonly retryable: boolean;
     readonly action?: ErrorAction;
     readonly fieldErrors?: Record<string, string[]>;
+    readonly meta?: Record<string, unknown>;
   };
   readonly traceId: string;
 }
@@ -47,6 +48,7 @@ export const ApiResult = {
         retryable: err.retryable,
         ...(err.action ? { action: err.action } : {}),
         ...(err.fieldErrors ? { fieldErrors: err.fieldErrors } : {}),
+        ...(err.meta ? { meta: err.meta } : {}),
       },
       traceId,
     };

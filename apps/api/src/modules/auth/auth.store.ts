@@ -1,3 +1,4 @@
+import { buildDefaultTrialEntitlementsSnapshot } from '@lingshu/billing';
 import {
   auditRepository,
   authRepository,
@@ -21,12 +22,20 @@ import {
   type UserRole,
   type UserStatus,
 } from '@lingshu/shared';
+import {
+  createInMemoryDatabaseState,
+  type InMemoryDatabaseState,
+} from '../../infra/in-memory-db.js';
 
 export interface AuthTenantEntity {
   readonly id: TenantId;
   readonly name: string;
   readonly industry: string;
   readonly status: TenantStatus;
+  readonly isFrozen: boolean;
+  readonly frozenAt: Date | null;
+  readonly frozenReason: string | null;
+  readonly entitlementsSnapshot: Record<string, unknown>;
   readonly createdAt: Date;
 }
 
@@ -37,6 +46,7 @@ export interface AuthStoreEntity {
   readonly city: string;
   readonly address: string;
   readonly status: StoreStatus;
+  readonly deletedAt: Date | null;
   readonly createdAt: Date;
 }
 
@@ -63,27 +73,29 @@ export interface AuditEntryRecord {
   readonly afterSnapshot?: Record<string, unknown>;
 }
 
+export interface AuthIdentityLookup {
+  readonly user: AuthUserEntity;
+  readonly tenant: AuthTenantEntity | null;
+  readonly boundStore: AuthStoreEntity | null;
+}
+
 export interface AuthDataStorePort {
-  findUserByMobile(mobile: string): Promise<{ user: AuthUserEntity; tenant: AuthTenantEntity | null } | null>;
+  findUserByMobile(mobile: string): Promise<AuthIdentityLookup | null>;
+  existsTenantByName(companyName: string): Promise<boolean>;
   registerMerchantAtomic(input: {
     mobile: string;
     passwordHash: string;
     companyName: string;
     displayName: string;
     industry: TenantIndustry;
+    entitlementsSnapshot?: Record<string, unknown>;
   }): Promise<{ tenant: AuthTenantEntity; store: AuthStoreEntity; user: AuthUserEntity }>;
-  getUserAndTenant(tenantId: TenantId, userId: UserId): Promise<{ user: AuthUserEntity; tenant: AuthTenantEntity | null } | null>;
+  getUserAndTenant(tenantId: TenantId, userId: UserId): Promise<AuthIdentityLookup | null>;
   listActiveStores(tenantId: TenantId): Promise<AuthStoreEntity[]>;
-  createStore(
-    tenantId: TenantId,
-    input: { name: string; city?: string; address?: string },
-  ): Promise<AuthStoreEntity>;
   updatePasswordHash(tenantId: TenantId, userId: UserId, passwordHash: string): Promise<void>;
   findUserByIdPlatform(userId: UserId): Promise<AuthUserEntity | null>;
   findTenantByIdPlatform(tenantId: TenantId): Promise<AuthTenantEntity | null>;
   listUserIdsByTenantPlatform(tenantId: TenantId): Promise<UserId[]>;
-  listTenantsPagedPlatform(page: number, pageSize: number): Promise<{ items: AuthTenantEntity[]; total: number }>;
-  countActiveTenantsPlatform(): Promise<number>;
   appendAuditLogPlatform(entry: AuditEntryRecord): Promise<void>;
   upsertPlatformAdmin(input: { mobile: string; displayName: string; passwordHash: string }): Promise<AuthUserEntity>;
 }
@@ -93,6 +105,10 @@ function toTenant(row: {
   name: string;
   industry: string;
   status: TenantStatus;
+  isFrozen: boolean;
+  frozenAt: Date | null;
+  frozenReason: string | null;
+  entitlementsSnapshot: Record<string, unknown>;
   createdAt: Date;
 }): AuthTenantEntity {
   return {
@@ -100,6 +116,10 @@ function toTenant(row: {
     name: row.name,
     industry: row.industry,
     status: row.status,
+    isFrozen: row.isFrozen,
+    frozenAt: row.frozenAt,
+    frozenReason: row.frozenReason,
+    entitlementsSnapshot: row.entitlementsSnapshot ?? {},
     createdAt: row.createdAt,
   };
 }
@@ -111,6 +131,7 @@ function toStore(row: {
   city: string;
   address: string;
   status: StoreStatus;
+  deletedAt: Date | null;
   createdAt: Date;
 }): AuthStoreEntity {
   return {
@@ -120,6 +141,7 @@ function toStore(row: {
     city: row.city,
     address: row.address,
     status: row.status,
+    deletedAt: row.deletedAt,
     createdAt: row.createdAt,
   };
 }
@@ -157,7 +179,12 @@ export function createPgAuthDataStore(db: LingShuDb): AuthDataStorePort {
       return {
         user: toUser(res.user),
         tenant: res.tenant ? toTenant(res.tenant) : null,
+        boundStore: res.boundStore ? toStore(res.boundStore) : null,
       };
+    },
+
+    async existsTenantByName(companyName) {
+      return authRepository.existsTenantByName(db, companyName);
     },
 
     async registerMerchantAtomic(input) {
@@ -176,6 +203,7 @@ export function createPgAuthDataStore(db: LingShuDb): AuthDataStorePort {
         return {
           user: toUser(res.user),
           tenant: res.tenant ? toTenant(res.tenant) : null,
+          boundStore: res.boundStore ? toStore(res.boundStore) : null,
         };
       });
     },
@@ -184,19 +212,6 @@ export function createPgAuthDataStore(db: LingShuDb): AuthDataStorePort {
       return withTenantTransaction(db, tenantId, async (tx) => {
         const rows = await storeRepository.listActiveByTenant(tx);
         return rows.map(toStore);
-      });
-    },
-
-    async createStore(tenantId, input) {
-      return withTenantTransaction(db, tenantId, async (tx) => {
-        const row = await storeRepository.create(tx, {
-          id: IdFactory.store(),
-          tenantId,
-          name: input.name,
-          city: input.city,
-          address: input.address,
-        });
-        return toStore(row);
       });
     },
 
@@ -227,20 +242,6 @@ export function createPgAuthDataStore(db: LingShuDb): AuthDataStorePort {
       });
     },
 
-    async listTenantsPagedPlatform(page, pageSize) {
-      return withPlatformAdminTransaction(db, async (tx) => {
-        const res = await tenantRepository.listPaged(tx, page, pageSize);
-        return {
-          items: res.items.map(toTenant),
-          total: res.total,
-        };
-      });
-    },
-
-    async countActiveTenantsPlatform() {
-      return withPlatformAdminTransaction(db, async (tx) => tenantRepository.countActive(tx));
-    },
-
     async appendAuditLogPlatform(entry) {
       await withPlatformAdminTransaction(db, async (tx) => {
         await auditRepository.append(tx, entry);
@@ -255,171 +256,230 @@ export function createPgAuthDataStore(db: LingShuDb): AuthDataStorePort {
 }
 
 export interface InMemoryAuthDataStore extends AuthDataStorePort {
-  readonly auditLogs: AuditEntryRecord[];
-  seedTenant(tenant: AuthTenantEntity): void;
-  seedStore(store: AuthStoreEntity): void;
+  readonly state: InMemoryDatabaseState;
+  readonly auditLogs: InMemoryDatabaseState['auditLogs'];
+  seedTenant(tenant: Partial<AuthTenantEntity> & { id: TenantId; name: string; industry: string; status: TenantStatus }): void;
+  seedStore(store: Partial<AuthStoreEntity> & { id: StoreId; tenantId: TenantId; name: string }): void;
   seedUser(user: AuthUserEntity): void;
   setTenantStatus(tenantId: TenantId, status: TenantStatus): void;
+  setTenantEntitlements(tenantId: TenantId, snapshot: Record<string, unknown>): void;
   setUserStatus(userId: UserId, status: UserStatus): void;
 }
 
-/** 无 PG 单元测试用内存版 AuthDataStore（模拟相同租户隔离与原子注册语义） */
-export function createInMemoryAuthDataStore(): InMemoryAuthDataStore {
-  const tenantMap = new Map<TenantId, AuthTenantEntity>();
-  const storeMap = new Map<StoreId, AuthStoreEntity>();
-  const userMap = new Map<UserId, AuthUserEntity>();
-  const auditList: AuditEntryRecord[] = [];
-
-  tenantMap.set('tn_platform' as TenantId, {
-    id: 'tn_platform' as TenantId,
-    name: '灵枢 AI 平台管理中心',
-    industry: 'b2b_service',
-    status: 'ACTIVE',
-    createdAt: new Date(),
-  });
-
+/** 无 PG 单元测试用内存版 AuthDataStore（共享同一份 InMemoryDatabaseState） */
+export function createInMemoryAuthDataStore(
+  state: InMemoryDatabaseState = createInMemoryDatabaseState(),
+): InMemoryAuthDataStore {
   return {
-    auditLogs: auditList,
+    state,
+    auditLogs: state.auditLogs,
 
     seedTenant(tenant) {
-      tenantMap.set(tenant.id, tenant);
+      const now = tenant.createdAt ?? new Date();
+      state.tenants.set(tenant.id, {
+        id: tenant.id,
+        name: tenant.name,
+        industry: tenant.industry,
+        status: tenant.status,
+        isFrozen: tenant.isFrozen ?? false,
+        frozenAt: tenant.frozenAt ?? null,
+        frozenReason: tenant.frozenReason ?? null,
+        entitlementsSnapshot: tenant.entitlementsSnapshot ?? {},
+        createdAt: now,
+        updatedAt: now,
+        deletedAt: null,
+      });
     },
     seedStore(store) {
-      storeMap.set(store.id, store);
+      const now = store.createdAt ?? new Date();
+      state.stores.set(store.id, {
+        id: store.id,
+        tenantId: store.tenantId,
+        name: store.name,
+        city: store.city ?? '',
+        address: store.address ?? '',
+        status: store.status ?? 'ACTIVE',
+        deletedAt: store.deletedAt ?? null,
+        createdAt: now,
+        updatedAt: now,
+      });
     },
     seedUser(user) {
-      userMap.set(user.id, user);
+      state.users.set(user.id, {
+        ...user,
+        updatedAt: user.createdAt,
+      });
     },
     setTenantStatus(tenantId, status) {
-      const existing = tenantMap.get(tenantId);
-      if (existing) tenantMap.set(tenantId, { ...existing, status });
+      const existing = state.tenants.get(tenantId);
+      if (existing) {
+        existing.status = status;
+        existing.updatedAt = new Date();
+      }
+    },
+    setTenantEntitlements(tenantId, snapshot) {
+      const existing = state.tenants.get(tenantId);
+      if (existing) {
+        existing.entitlementsSnapshot = snapshot;
+        existing.updatedAt = new Date();
+      }
     },
     setUserStatus(userId, status) {
-      const existing = userMap.get(userId);
-      if (existing) userMap.set(userId, { ...existing, status });
+      const existing = state.users.get(userId);
+      if (existing) {
+        existing.status = status;
+        existing.updatedAt = new Date();
+      }
     },
 
     async findUserByMobile(mobile) {
-      const user = [...userMap.values()].find((u) => u.mobile === mobile);
+      const user = [...state.users.values()].find((u) => u.mobile === mobile);
       if (!user) return null;
-      return { user, tenant: tenantMap.get(user.tenantId) ?? null };
+      const tenant = state.tenants.get(user.tenantId) ?? null;
+      const boundStore = user.storeId ? state.stores.get(user.storeId) ?? null : null;
+      return {
+        user: toUser(user),
+        tenant: tenant && tenant.deletedAt === null ? toTenant(tenant) : null,
+        boundStore: boundStore ? toStore(boundStore) : null,
+      };
+    },
+
+    async existsTenantByName(companyName) {
+      const normalized = companyName.trim().toLowerCase();
+      if (!normalized) return false;
+      return [...state.tenants.values()].some(
+        (t) => t.deletedAt === null && t.name.trim().toLowerCase() === normalized,
+      );
     },
 
     async registerMerchantAtomic(input) {
-      const exists = [...userMap.values()].some((u) => u.mobile === input.mobile);
+      const exists = [...state.users.values()].some((u) => u.mobile === input.mobile);
       if (exists) {
         throw AppError.conflict('该手机号已注册，请直接登录');
       }
+      const normalizedCompanyName = input.companyName.trim();
+      const companyExists = [...state.tenants.values()].some(
+        (t) => t.deletedAt === null && t.name.trim().toLowerCase() === normalizedCompanyName.toLowerCase(),
+      );
+      if (companyExists) {
+        throw AppError.conflict(
+          '该企业名称已被注册，请更换企业名称或联系企业主理人邀请加入',
+          'TENANT_NAME_CONFLICT',
+        );
+      }
       const now = new Date();
-      const tenant: AuthTenantEntity = {
-        id: IdFactory.tenant(),
-        name: input.companyName,
+      const tenantId = IdFactory.tenant();
+      const storeId = IdFactory.store();
+      const userId = IdFactory.user();
+
+      const tenantRec = {
+        id: tenantId,
+        name: normalizedCompanyName,
         industry: input.industry,
-        status: 'UNVERIFIED',
+        status: 'UNVERIFIED' as TenantStatus,
+        isFrozen: false,
+        frozenAt: null,
+        frozenReason: null,
+        entitlementsSnapshot: input.entitlementsSnapshot ?? buildDefaultTrialEntitlementsSnapshot(),
         createdAt: now,
+        updatedAt: now,
+        deletedAt: null,
       };
-      const store: AuthStoreEntity = {
-        id: IdFactory.store(),
-        tenantId: tenant.id,
-        name: `${input.companyName}（总店）`,
+      const storeRec = {
+        id: storeId,
+        tenantId,
+        name: `${normalizedCompanyName}（总店）`,
         city: '',
         address: '',
-        status: 'ACTIVE',
+        status: 'ACTIVE' as StoreStatus,
         createdAt: now,
+        updatedAt: now,
+        deletedAt: null,
       };
-      const user: AuthUserEntity = {
-        id: IdFactory.user(),
-        tenantId: tenant.id,
-        storeId: store.id,
+      const userRec = {
+        id: userId,
+        tenantId,
+        storeId,
         mobile: input.mobile,
         displayName: input.displayName,
         passwordHash: input.passwordHash,
-        role: 'tenant_owner',
-        status: 'ACTIVE',
+        role: 'tenant_owner' as UserRole,
+        status: 'ACTIVE' as UserStatus,
         createdAt: now,
+        updatedAt: now,
       };
-      tenantMap.set(tenant.id, tenant);
-      storeMap.set(store.id, store);
-      userMap.set(user.id, user);
-      return { tenant, store, user };
+      state.tenants.set(tenantId, tenantRec);
+      state.stores.set(storeId, storeRec);
+      state.users.set(userId, userRec);
+      return {
+        tenant: toTenant(tenantRec),
+        store: toStore(storeRec),
+        user: toUser(userRec),
+      };
     },
 
     async getUserAndTenant(tenantId, userId) {
-      const user = userMap.get(userId);
+      const user = state.users.get(userId);
       if (!user || user.tenantId !== tenantId) return null;
-      return { user, tenant: tenantMap.get(tenantId) ?? null };
+      const tenant = state.tenants.get(tenantId) ?? null;
+      const boundStore = user.storeId ? state.stores.get(user.storeId) ?? null : null;
+      return {
+        user: toUser(user),
+        tenant: tenant && tenant.deletedAt === null ? toTenant(tenant) : null,
+        boundStore: boundStore ? toStore(boundStore) : null,
+      };
     },
 
     async listActiveStores(tenantId) {
-      return [...storeMap.values()]
-        .filter((s) => s.tenantId === tenantId && s.status === 'ACTIVE')
-        .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
-    },
-
-    async createStore(tenantId, input) {
-      const store: AuthStoreEntity = {
-        id: IdFactory.store(),
-        tenantId,
-        name: input.name,
-        city: input.city ?? '',
-        address: input.address ?? '',
-        status: 'ACTIVE',
-        createdAt: new Date(),
-      };
-      storeMap.set(store.id, store);
-      return store;
+      return [...state.stores.values()]
+        .filter((s) => s.tenantId === tenantId && s.deletedAt === null && s.status === 'ACTIVE')
+        .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+        .map(toStore);
     },
 
     async updatePasswordHash(tenantId, userId, passwordHash) {
-      const user = userMap.get(userId);
+      const user = state.users.get(userId);
       if (user && user.tenantId === tenantId) {
-        userMap.set(userId, { ...user, passwordHash });
+        user.passwordHash = passwordHash;
+        user.updatedAt = new Date();
       }
     },
 
     async findUserByIdPlatform(userId) {
-      return userMap.get(userId) ?? null;
+      const u = state.users.get(userId);
+      return u ? toUser(u) : null;
     },
 
     async findTenantByIdPlatform(tenantId) {
-      return tenantMap.get(tenantId) ?? null;
+      const t = state.tenants.get(tenantId);
+      return t && t.deletedAt === null ? toTenant(t) : null;
     },
 
     async listUserIdsByTenantPlatform(tenantId) {
-      return [...userMap.values()].filter((u) => u.tenantId === tenantId).map((u) => u.id);
-    },
-
-    async listTenantsPagedPlatform(page, pageSize) {
-      const all = [...tenantMap.values()]
-        .filter((t) => t.id !== 'tn_platform')
-        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-      const start = Math.max(0, (page - 1) * pageSize);
-      return { items: all.slice(start, start + pageSize), total: all.length };
-    },
-
-    async countActiveTenantsPlatform() {
-      return [...tenantMap.values()].filter((t) => t.id !== 'tn_platform' && t.status !== 'ARCHIVED').length;
+      return [...state.users.values()].filter((u) => u.tenantId === tenantId).map((u) => u.id);
     },
 
     async appendAuditLogPlatform(entry) {
-      auditList.push(entry);
+      state.auditLogs.push({ ...entry, createdAt: new Date() });
     },
 
     async upsertPlatformAdmin(input) {
-      const existing = [...userMap.values()].find((u) => u.mobile === input.mobile);
-      const user: AuthUserEntity = {
+      const now = new Date();
+      const existing = [...state.users.values()].find((u) => u.mobile === input.mobile);
+      const userRec = {
         id: existing?.id ?? IdFactory.user(),
         tenantId: 'tn_platform' as TenantId,
         storeId: null,
         mobile: input.mobile,
         displayName: input.displayName,
         passwordHash: input.passwordHash,
-        role: 'platform_admin',
-        status: 'ACTIVE',
-        createdAt: existing?.createdAt ?? new Date(),
+        role: 'platform_admin' as UserRole,
+        status: 'ACTIVE' as UserStatus,
+        createdAt: existing?.createdAt ?? now,
+        updatedAt: now,
       };
-      userMap.set(user.id, user);
-      return user;
+      state.users.set(userRec.id, userRec);
+      return toUser(userRec);
     },
   };
 }

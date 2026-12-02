@@ -14,7 +14,7 @@ import type { AuthService } from './auth.service.js';
 const MobileSchema = z
   .string()
   .trim()
-  .regex(/^1\d{10}$/, '请输入正确的 11 位手机号');
+  .regex(/^1[3-9]\d{9}$/, '请输入正确的 11 位手机号');
 
 const SmsCodeSchema = z
   .string()
@@ -58,12 +58,6 @@ const ResetPasswordBodySchema = z.object({
   newPassword: PasswordSchema,
 });
 
-const CreateStoreBodySchema = z.object({
-  name: z.string().trim().min(2, '请输入 2~50 字门店名称').max(50, '门店名称不超过 50 字'),
-  city: z.string().trim().max(40).optional(),
-  address: z.string().trim().max(120).optional(),
-});
-
 const ReachAccessCheckBodySchema = z.object({
   capability: z.enum(['live', 'outbound_call']),
 });
@@ -74,15 +68,14 @@ const KickReasonBodySchema = z
   })
   .optional();
 
-export function registerAuthRoutes(
+/** 商家端认证与会话接口（挂入 prefix: /api/v1/merchant） */
+export function registerMerchantAuthRoutes(
   app: FastifyInstance,
   deps: { authService: AuthService; guards: AuthGuards; env: ApiEnv },
 ): void {
   const cookieSecure = resolveCookieSecure(deps.env);
 
-  // ==================== A. 商家端认证与会话接口 ====================
-
-  app.post('/api/v1/auth/sms/send', async (req) => {
+  app.post('/auth/sms/send', async (req) => {
     const body = SendSmsBodySchema.parse(req.body);
     const res = await deps.authService.sendMerchantSms({
       mobile: body.mobile,
@@ -93,7 +86,7 @@ export function registerAuthRoutes(
     return ApiResult.ok(res, req.traceId);
   });
 
-  app.post('/api/v1/auth/register', async (req, reply) => {
+  app.post('/auth/register', async (req, reply) => {
     const body = RegisterBodySchema.parse(req.body);
     const { session, payload } = await deps.authService.registerMerchant({
       ...body,
@@ -103,7 +96,7 @@ export function registerAuthRoutes(
     return reply.status(201).send(ApiResult.ok(payload, req.traceId));
   });
 
-  app.post('/api/v1/auth/login/password', async (req, reply) => {
+  app.post('/auth/login/password', async (req, reply) => {
     const body = PasswordLoginBodySchema.parse(req.body);
     const { session, payload } = await deps.authService.loginMerchantByPassword({
       mobile: body.mobile,
@@ -114,7 +107,7 @@ export function registerAuthRoutes(
     return ApiResult.ok(payload, req.traceId);
   });
 
-  app.post('/api/v1/auth/login/sms', async (req, reply) => {
+  app.post('/auth/login/sms', async (req, reply) => {
     const body = SmsLoginBodySchema.parse(req.body);
     const { session, payload } = await deps.authService.loginMerchantBySms({
       mobile: body.mobile,
@@ -125,7 +118,7 @@ export function registerAuthRoutes(
     return ApiResult.ok(payload, req.traceId);
   });
 
-  app.post('/api/v1/auth/password/reset', async (req) => {
+  app.post('/auth/password/reset', async (req) => {
     const body = ResetPasswordBodySchema.parse(req.body);
     const res = await deps.authService.resetMerchantPassword({
       mobile: body.mobile,
@@ -137,7 +130,7 @@ export function registerAuthRoutes(
   });
 
   app.get(
-    '/api/v1/auth/me',
+    '/auth/me',
     { preHandler: [deps.guards.requireMerchantAuth({ loadStores: true })] },
     async (req) => {
       const payload = await deps.authService.getMerchantMe({
@@ -151,7 +144,7 @@ export function registerAuthRoutes(
   );
 
   app.post(
-    '/api/v1/auth/logout',
+    '/auth/logout',
     { preHandler: [deps.guards.requireMerchantAuth()] },
     async (req, reply) => {
       await deps.authService.logoutMerchant(req.authSession!.sid);
@@ -160,42 +153,25 @@ export function registerAuthRoutes(
     },
   );
 
-  app.get(
-    '/api/v1/stores',
-    { preHandler: [deps.guards.requireMerchantAuth({ loadStores: true })] },
-    async (req) => {
-      const list = await deps.authService.listMerchantStores({
-        user: req.authUser!,
-        activeStores: req.authStores ?? [],
-      });
-      return ApiResult.ok(list, req.traceId);
-    },
-  );
-
-  // 基础经营写接口：免 KYB 放行（BR-08 / AC-10）
-  app.post(
-    '/api/v1/stores',
-    { preHandler: [deps.guards.requireMerchantAuth({ permission: 'store.manage', isWriteAction: true })] },
-    async (req, reply) => {
-      const body = CreateStoreBodySchema.parse(req.body);
-      const created = await deps.authService.createMerchantStore(req.tenantContext!, body);
-      return reply.status(201).send(ApiResult.ok(created, req.traceId));
-    },
-  );
-
   // 强监管能力（直播与 AI 外呼）按需实名守卫基座（BR-08 / AC-10）
   app.post(
-    '/api/v1/reach/access-check',
+    '/reach/access-check',
     { preHandler: [deps.guards.requireMerchantAuth({ requireKyb: true })] },
     async (req) => {
       const body = ReachAccessCheckBodySchema.parse(req.body);
       return ApiResult.ok({ allowed: true, capability: body.capability }, req.traceId);
     },
   );
+}
 
-  // ==================== B. 管理端认证与强踢接口 ====================
+/** 管理端认证与强踢接口（挂入 prefix: /api/v1/admin） */
+export function registerAdminAuthRoutes(
+  app: FastifyInstance,
+  deps: { authService: AuthService; guards: AuthGuards; env: ApiEnv },
+): void {
+  const cookieSecure = resolveCookieSecure(deps.env);
 
-  app.post('/api/v1/admin/auth/login', async (req, reply) => {
+  app.post('/auth/login', async (req, reply) => {
     const body = PasswordLoginBodySchema.parse(req.body);
     const { session, payload } = await deps.authService.loginAdminByPassword({
       mobile: body.mobile,
@@ -207,7 +183,7 @@ export function registerAuthRoutes(
   });
 
   app.get(
-    '/api/v1/admin/auth/me',
+    '/auth/me',
     { preHandler: [deps.guards.requireAdminAuth()] },
     async (req) => {
       const payload = deps.authService.getAdminMe(req.authUser!);
@@ -216,7 +192,7 @@ export function registerAuthRoutes(
   );
 
   app.post(
-    '/api/v1/admin/auth/logout',
+    '/auth/logout',
     { preHandler: [deps.guards.requireAdminAuth()] },
     async (req, reply) => {
       await deps.authService.logoutAdmin(req.authSession!.sid);
@@ -226,7 +202,7 @@ export function registerAuthRoutes(
   );
 
   app.post(
-    '/api/v1/admin/users/:userId/kick',
+    '/users/:userId/kick',
     { preHandler: [deps.guards.requireAdminAuth({ permission: 'admin.tenants.manage' })] },
     async (req) => {
       const params = req.params as { userId: string };
@@ -238,7 +214,7 @@ export function registerAuthRoutes(
   );
 
   app.post(
-    '/api/v1/admin/tenants/:tenantId/kick',
+    '/tenants/:tenantId/kick',
     { preHandler: [deps.guards.requireAdminAuth({ permission: 'admin.tenants.manage' })] },
     async (req) => {
       const params = req.params as { tenantId: string };

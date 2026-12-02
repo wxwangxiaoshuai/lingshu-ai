@@ -11,10 +11,13 @@ import {
 } from '@lingshu/ui';
 import { MerchantApiError, merchantAuthApi } from './api-client';
 import { MerchantAppShell } from './layout/MerchantAppShell';
+import { InviteJoinPage } from './pages/InviteJoinPage';
 import { MerchantForgotPasswordPage } from './pages/MerchantForgotPasswordPage';
 import { MerchantLoginPage } from './pages/MerchantLoginPage';
 import { MerchantRegisterPage } from './pages/MerchantRegisterPage';
 import { SettingsIndexRedirect, SettingsLayout } from './pages/SettingsLayout';
+import { StoresSettingsPage } from './pages/StoresSettingsPage';
+import { TeamSettingsPage } from './pages/TeamSettingsPage';
 import { WorkbenchPage } from './pages/WorkbenchPage';
 import { MerchantNotFoundPage, MerchantRouteGuard } from './router/route-guard';
 import { MERCHANT_PRIMARY_ROUTES, MERCHANT_SETTINGS_ROUTES } from './router/routes';
@@ -125,6 +128,7 @@ export function App() {
         <Route path="/login" element={<MerchantLoginPage />} />
         <Route path="/register" element={<MerchantRegisterPage />} />
         <Route path="/forgot-password" element={<MerchantForgotPasswordPage />} />
+        <Route path="/invite/:token" element={<InviteJoinPage />} />
 
         <Route element={<MerchantAppShell />}>
           <Route index element={<Navigate to="/workbench" replace />} />
@@ -195,11 +199,17 @@ export function App() {
                 path={sub.id}
                 element={
                   <MerchantRouteGuard requiredPermissions={[sub.permission]}>
-                    <MerchantComingSoonPage
-                      moduleName={sub.label}
-                      description={sub.description}
-                      wrapped={false}
-                    />
+                    {sub.id === 'stores' ? (
+                      <StoresSettingsPage />
+                    ) : sub.id === 'team' ? (
+                      <TeamSettingsPage />
+                    ) : (
+                      <MerchantComingSoonPage
+                        moduleName={sub.label}
+                        description={sub.description}
+                        wrapped={false}
+                      />
+                    )}
                   </MerchantRouteGuard>
                 }
               />

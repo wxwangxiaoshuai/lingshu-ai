@@ -1,0 +1,137 @@
+import type {
+  MerchantSubRole,
+  StoreId,
+  StoreStatus,
+  TeamInviteId,
+  TeamJoinRequestId,
+  TeamJoinRequestStatus,
+  TenantId,
+  TenantStatus,
+  TraceId,
+  UserId,
+  UserRole,
+  UserStatus,
+} from '@lingshu/shared';
+
+export interface InMemoryTenantRecord {
+  readonly id: TenantId;
+  name: string;
+  industry: string;
+  status: TenantStatus;
+  isFrozen: boolean;
+  frozenAt: Date | null;
+  frozenReason: string | null;
+  entitlementsSnapshot: Record<string, unknown>;
+  readonly createdAt: Date;
+  updatedAt: Date;
+  deletedAt: Date | null;
+}
+
+export interface InMemoryStoreRecord {
+  readonly id: StoreId;
+  readonly tenantId: TenantId;
+  name: string;
+  city: string;
+  address: string;
+  status: StoreStatus;
+  readonly createdAt: Date;
+  updatedAt: Date;
+  deletedAt: Date | null;
+}
+
+export interface InMemoryUserRecord {
+  readonly id: UserId;
+  readonly tenantId: TenantId;
+  storeId: StoreId | null;
+  readonly mobile: string;
+  displayName: string;
+  passwordHash: string;
+  role: UserRole;
+  status: UserStatus;
+  readonly createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface InMemoryTeamInviteRecord {
+  readonly id: TeamInviteId;
+  readonly tenantId: TenantId;
+  readonly storeId: StoreId;
+  readonly role: MerchantSubRole;
+  readonly token: string;
+  status: 'ACTIVE' | 'REVOKED';
+  readonly expiresAt: Date;
+  readonly createdBy: UserId;
+  revokedAt: Date | null;
+  readonly createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface InMemoryTeamJoinRequestRecord {
+  readonly id: TeamJoinRequestId;
+  readonly tenantId: TenantId;
+  readonly inviteId: TeamInviteId;
+  storeId: StoreId;
+  role: MerchantSubRole;
+  readonly mobile: string;
+  readonly displayName: string;
+  readonly passwordHash: string;
+  status: TeamJoinRequestStatus;
+  rejectReason: string | null;
+  reviewedBy: UserId | null;
+  reviewedAt: Date | null;
+  createdUserId: UserId | null;
+  readonly createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface InMemoryAuditLogRecord {
+  readonly tenantId: TenantId;
+  readonly actorUserId: UserId;
+  readonly action: string;
+  readonly targetType: string;
+  readonly targetId: string;
+  readonly traceId: TraceId;
+  readonly beforeSnapshot?: Record<string, unknown>;
+  readonly afterSnapshot?: Record<string, unknown>;
+  readonly createdAt: Date;
+}
+
+export interface InMemoryDatabaseState {
+  readonly tenants: Map<TenantId, InMemoryTenantRecord>;
+  readonly stores: Map<StoreId, InMemoryStoreRecord>;
+  readonly users: Map<UserId, InMemoryUserRecord>;
+  readonly teamInvites: Map<TeamInviteId, InMemoryTeamInviteRecord>;
+  readonly teamJoinRequests: Map<TeamJoinRequestId, InMemoryTeamJoinRequestRecord>;
+  readonly auditLogs: InMemoryAuditLogRecord[];
+}
+
+/**
+ * 无 PG 单测共享内存数据库状态（P0-2 修复）：
+ * auth / store / team / admin 四个内存态 DataStore 共用同一份实例，确保端到端数据互通
+ */
+export function createInMemoryDatabaseState(): InMemoryDatabaseState {
+  const now = new Date();
+  const tenants = new Map<TenantId, InMemoryTenantRecord>();
+  tenants.set('tn_platform' as TenantId, {
+    id: 'tn_platform' as TenantId,
+    name: '灵枢 AI 平台管理中心',
+    industry: 'b2b_service',
+    status: 'ACTIVE',
+    isFrozen: false,
+    frozenAt: null,
+    frozenReason: null,
+    entitlementsSnapshot: {},
+    createdAt: now,
+    updatedAt: now,
+    deletedAt: null,
+  });
+
+  return {
+    tenants,
+    stores: new Map(),
+    users: new Map(),
+    teamInvites: new Map(),
+    teamJoinRequests: new Map(),
+    auditLogs: [],
+  };
+}

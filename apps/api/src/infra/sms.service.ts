@@ -1,7 +1,7 @@
 import { createHash, randomInt } from 'node:crypto';
 import type { RedisHandle } from '@lingshu/redis';
 import { AppError, RedisKeys, type Logger, type SmsScene, type TraceId } from '@lingshu/shared';
-import type { ApiEnv } from '../../config/env.js';
+import type { ApiEnv } from '../config/env.js';
 import { maskMobile, type SmsProviderPort } from './sms.port.js';
 
 type RedisClient = RedisHandle['client'];
@@ -22,7 +22,6 @@ const MAX_DAILY_PER_MOBILE = 10;
 const MAX_HOURLY_PER_IP = 30;
 const MAX_VERIFY_ATTEMPTS = 5;
 
-// P1-3：单条原子 Lua 脚本同时校验日限与 IP 小时限，任一超限均不扣减另一方额度，且用 EXPIRE NX 防死 Key
 const ATOMIC_CHECK_AND_INCR_LIMITS_LUA = `
 local dayKey = KEYS[1]
 local ipKey = KEYS[2]
@@ -46,7 +45,6 @@ redis.call('EXPIRE', ipKey, 3600, 'NX')
 return {1, 'OK'}
 `;
 
-// 原子验证码核验与一次性消费 Lua 脚本（消除并发 TOCTOU，连续输错 5 次立即 DEL）
 const VERIFY_AND_CONSUME_SMS_LUA = `
 local expectedHash = redis.call('HGET', KEYS[1], 'codeHash')
 if not expectedHash then
@@ -105,7 +103,6 @@ export function createRedisSmsService(deps: {
     async sendVerificationCode(input) {
       const cdKey = RedisKeys.smsCooldown(input.scene, input.mobile);
 
-      // P1-3：原子 SET NX 占坑，彻底杜绝并发双击双发
       const acquired = await deps.redis.set(cdKey, '1', 'EX', COOLDOWN_SECONDS, 'NX');
       if (acquired !== 'OK') {
         const ttl = Math.max(1, await deps.redis.ttl(cdKey));
@@ -142,7 +139,6 @@ export function createRedisSmsService(deps: {
           traceId: input.traceId,
         });
       } catch (err) {
-        // 通道发送失败时释放冷却占坑，允许用户立即重试
         await deps.redis.del(cdKey);
         throw err;
       }
@@ -189,7 +185,6 @@ interface MemoryCounterEntry {
   expiresAt: number;
 }
 
-/** 无 Redis 单元测试用内存版 SmsService（与 Redis Lua 脚本行为 100% 等价） */
 export function createInMemorySmsService(deps: {
   provider: SmsProviderPort;
   env: ApiEnv;

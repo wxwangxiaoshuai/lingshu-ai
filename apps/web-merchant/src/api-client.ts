@@ -1,15 +1,22 @@
 import type {
   ErrorAction,
   ErrorCode,
+  MerchantSubRole,
   PermissionCode,
+  PlanCode,
   SmsScene,
   StoreId,
   StoreStatus,
+  TeamInviteId,
+  TeamInviteStatus,
+  TeamJoinRequestId,
+  TeamJoinRequestStatus,
   TenantId,
   TenantIndustry,
   TenantStatus,
   UserId,
   UserRole,
+  UserStatus,
 } from '@lingshu/shared';
 
 export const MERCHANT_STORE_STORAGE_KEY = 'ls.merchant.currentStoreId';
@@ -50,10 +57,91 @@ export interface MerchantAuthPayload {
     readonly name: string;
     readonly industry: string;
     readonly status: TenantStatus;
+    readonly isFrozen?: boolean;
+    readonly frozenAt?: string | null;
+    readonly frozenReason?: string | null;
+    readonly planCode?: PlanCode;
+    readonly planName?: string;
   };
   readonly stores: readonly MerchantStoreDto[];
   readonly currentStoreId?: StoreId;
   readonly permissions: readonly PermissionCode[];
+}
+
+export interface StoreManageItemDto {
+  readonly id: StoreId;
+  readonly name: string;
+  readonly city: string;
+  readonly address: string;
+  readonly status: StoreStatus;
+  readonly activeMemberCount: number;
+  readonly totalMemberCount: number;
+  readonly isPrimary: boolean;
+  readonly createdAt: string;
+}
+
+export interface StoreQuotaSummaryDto {
+  readonly activeCount: number;
+  readonly maxStores: number;
+  readonly planCode: PlanCode;
+  readonly planName: string;
+}
+
+export interface TeamMemberDto {
+  readonly id: UserId;
+  readonly mobile: string;
+  readonly displayName: string;
+  readonly role: UserRole;
+  readonly roleLabel: string;
+  readonly storeId: StoreId | null;
+  readonly storeName: string | null;
+  readonly storeStatus: StoreStatus | null;
+  readonly status: UserStatus;
+  readonly createdAt: string;
+}
+
+export interface SubAccountQuotaSummaryDto {
+  readonly activeCount: number;
+  readonly maxSubAccounts: number;
+  readonly planCode: PlanCode;
+  readonly planName: string;
+}
+
+export interface TeamInviteDto {
+  readonly id: TeamInviteId;
+  readonly storeId: StoreId;
+  readonly storeName: string;
+  readonly role: MerchantSubRole;
+  readonly roleLabel: string;
+  readonly token: string;
+  readonly invitePath: string;
+  readonly status: TeamInviteStatus;
+  readonly expiresAt: string;
+  readonly requestCount: number;
+  readonly createdAt: string;
+}
+
+export interface TeamJoinRequestDto {
+  readonly id: TeamJoinRequestId;
+  readonly inviteId: TeamInviteId;
+  readonly storeId: StoreId;
+  readonly storeName: string;
+  readonly role: MerchantSubRole;
+  readonly roleLabel: string;
+  readonly mobile: string;
+  readonly displayName: string;
+  readonly status: TeamJoinRequestStatus;
+  readonly rejectReason: string | null;
+  readonly reviewedAt: string | null;
+  readonly createdAt: string;
+}
+
+export interface PublicInviteMetaDto {
+  readonly tenantName: string;
+  readonly storeName: string;
+  readonly role: MerchantSubRole;
+  readonly roleLabel: string;
+  readonly expiresAt: string;
 }
 
 interface ApiSuccessEnvelope<T> {
@@ -69,6 +157,7 @@ interface ApiErrorEnvelope {
     readonly message: string;
     readonly action?: ErrorAction;
     readonly fieldErrors?: Record<string, string[]>;
+    readonly meta?: Record<string, unknown>;
   };
   readonly traceId: string;
 }
@@ -78,6 +167,7 @@ export class MerchantApiError extends Error {
   readonly httpStatus: number;
   readonly action?: ErrorAction;
   readonly fieldErrors?: Record<string, string[]>;
+  readonly meta?: Record<string, unknown>;
 
   constructor(opts: {
     code: ErrorCode | 'NETWORK_ERROR';
@@ -85,6 +175,7 @@ export class MerchantApiError extends Error {
     message: string;
     action?: ErrorAction;
     fieldErrors?: Record<string, string[]>;
+    meta?: Record<string, unknown>;
   }) {
     super(opts.message);
     this.name = 'MerchantApiError';
@@ -92,6 +183,7 @@ export class MerchantApiError extends Error {
     this.httpStatus = opts.httpStatus;
     this.action = opts.action;
     this.fieldErrors = opts.fieldErrors;
+    this.meta = opts.meta;
   }
 }
 
@@ -153,6 +245,7 @@ export async function merchantFetch<T>(
       message: errPayload?.message ?? '请求失败，请稍后重试',
       action: errPayload?.action,
       fieldErrors: errPayload?.fieldErrors,
+      meta: errPayload?.meta,
     });
   }
 
@@ -161,9 +254,10 @@ export async function merchantFetch<T>(
 
 export const merchantAuthApi = {
   sendSms(input: { mobile: string; scene: SmsScene }) {
-    return merchantFetch<{ cooldownSeconds: number }>('/api/v1/auth/sms/send', {
+    return merchantFetch<{ cooldownSeconds: number }>('/api/v1/merchant/auth/sms/send', {
       method: 'POST',
       skipStoreHeader: true,
+      skipAuthRedirect: input.scene === 'invite_join',
       body: JSON.stringify(input),
     });
   },
@@ -176,7 +270,7 @@ export const merchantAuthApi = {
     displayName: string;
     industry: TenantIndustry;
   }) {
-    return merchantFetch<MerchantAuthPayload>('/api/v1/auth/register', {
+    return merchantFetch<MerchantAuthPayload>('/api/v1/merchant/auth/register', {
       method: 'POST',
       skipStoreHeader: true,
       body: JSON.stringify(input),
@@ -184,7 +278,7 @@ export const merchantAuthApi = {
   },
 
   loginByPassword(input: { mobile: string; password: string }) {
-    return merchantFetch<MerchantAuthPayload>('/api/v1/auth/login/password', {
+    return merchantFetch<MerchantAuthPayload>('/api/v1/merchant/auth/login/password', {
       method: 'POST',
       skipStoreHeader: true,
       body: JSON.stringify(input),
@@ -192,7 +286,7 @@ export const merchantAuthApi = {
   },
 
   loginBySms(input: { mobile: string; code: string }) {
-    return merchantFetch<MerchantAuthPayload>('/api/v1/auth/login/sms', {
+    return merchantFetch<MerchantAuthPayload>('/api/v1/merchant/auth/login/sms', {
       method: 'POST',
       skipStoreHeader: true,
       body: JSON.stringify(input),
@@ -200,7 +294,7 @@ export const merchantAuthApi = {
   },
 
   resetPassword(input: { mobile: string; code: string; newPassword: string }) {
-    return merchantFetch<{ revokedSessions: number }>('/api/v1/auth/password/reset', {
+    return merchantFetch<{ revokedSessions: number }>('/api/v1/merchant/auth/password/reset', {
       method: 'POST',
       skipStoreHeader: true,
       body: JSON.stringify(input),
@@ -208,23 +302,191 @@ export const merchantAuthApi = {
   },
 
   getMe() {
-    // P0-2：初始化/刷新会话不携带可能跨租户或已冻结的旧 X-Store-Id，避免永久 403 死循环
-    return merchantFetch<MerchantAuthPayload>('/api/v1/auth/me', {
+    return merchantFetch<MerchantAuthPayload>('/api/v1/merchant/auth/me', {
       method: 'GET',
       skipStoreHeader: true,
     });
   },
 
   logout() {
-    return merchantFetch<{ loggedOut: boolean }>('/api/v1/auth/logout', {
+    return merchantFetch<{ loggedOut: boolean }>('/api/v1/merchant/auth/logout', {
       method: 'POST',
     });
   },
 
   checkReachAccess(capability: 'live' | 'outbound_call') {
-    return merchantFetch<{ allowed: true; capability: string }>('/api/v1/reach/access-check', {
+    return merchantFetch<{ allowed: true; capability: string }>('/api/v1/merchant/reach/access-check', {
       method: 'POST',
       body: JSON.stringify({ capability }),
     });
+  },
+};
+
+export const merchantStoresApi = {
+  list() {
+    return merchantFetch<{ items: StoreManageItemDto[]; quota: StoreQuotaSummaryDto }>(
+      '/api/v1/merchant/stores',
+      { method: 'GET', skipStoreHeader: true },
+    );
+  },
+
+  create(input: { name: string; city?: string; address?: string }) {
+    return merchantFetch<{ store: StoreManageItemDto }>('/api/v1/merchant/stores', {
+      method: 'POST',
+      skipStoreHeader: true,
+      body: JSON.stringify(input),
+    });
+  },
+
+  update(storeId: StoreId, input: { name: string; city?: string; address?: string }) {
+    return merchantFetch<{ store: StoreManageItemDto }>(`/api/v1/merchant/stores/${storeId}`, {
+      method: 'PATCH',
+      skipStoreHeader: true,
+      body: JSON.stringify(input),
+    });
+  },
+
+  freeze(storeId: StoreId) {
+    return merchantFetch<{ store: StoreManageItemDto; revokedSessions: number }>(
+      `/api/v1/merchant/stores/${storeId}/freeze`,
+      { method: 'POST', skipStoreHeader: true },
+    );
+  },
+
+  restore(storeId: StoreId) {
+    return merchantFetch<{ store: StoreManageItemDto }>(
+      `/api/v1/merchant/stores/${storeId}/restore`,
+      { method: 'POST', skipStoreHeader: true },
+    );
+  },
+
+  remove(storeId: StoreId) {
+    return merchantFetch<{ deleted: true; storeId: StoreId }>(
+      `/api/v1/merchant/stores/${storeId}`,
+      { method: 'DELETE', skipStoreHeader: true },
+    );
+  },
+};
+
+export const merchantTeamApi = {
+  listMembers(params: { keyword?: string; role?: string; status?: string; storeId?: string } = {}) {
+    const qs = new URLSearchParams();
+    if (params.keyword) qs.set('keyword', params.keyword);
+    if (params.role) qs.set('role', params.role);
+    if (params.status) qs.set('status', params.status);
+    if (params.storeId) qs.set('storeId', params.storeId);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return merchantFetch<{
+      items: TeamMemberDto[];
+      quota: SubAccountQuotaSummaryDto;
+      pendingJoinRequestCount: number;
+    }>(`/api/v1/merchant/team/members${suffix}`, { method: 'GET' });
+  },
+
+  createMember(input: { mobile: string; displayName: string; role: MerchantSubRole; storeId: StoreId }) {
+    return merchantFetch<{ member: TeamMemberDto; smsSent: boolean }>('/api/v1/merchant/team/members', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  updateMember(userId: UserId, input: { displayName?: string; role?: MerchantSubRole; storeId?: StoreId }) {
+    return merchantFetch<{ member: TeamMemberDto; revokedSessions: number }>(
+      `/api/v1/merchant/team/members/${userId}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(input),
+      },
+    );
+  },
+
+  disableMember(userId: UserId) {
+    return merchantFetch<{ member: TeamMemberDto; revokedSessions: number }>(
+      `/api/v1/merchant/team/members/${userId}/disable`,
+      { method: 'POST' },
+    );
+  },
+
+  enableMember(userId: UserId) {
+    return merchantFetch<{ member: TeamMemberDto }>(
+      `/api/v1/merchant/team/members/${userId}/enable`,
+      { method: 'POST' },
+    );
+  },
+
+  resetPassword(userId: UserId) {
+    return merchantFetch<{ userId: UserId; smsSent: boolean; revokedSessions: number }>(
+      `/api/v1/merchant/team/members/${userId}/reset-password`,
+      { method: 'POST' },
+    );
+  },
+
+  listInvites() {
+    return merchantFetch<{ items: TeamInviteDto[] }>('/api/v1/merchant/team/invites', { method: 'GET' });
+  },
+
+  createInvite(input: { role: MerchantSubRole; storeId: StoreId; expiresInHours?: 24 | 168 | 720 }) {
+    return merchantFetch<{ invite: TeamInviteDto; invitePath: string }>('/api/v1/merchant/team/invites', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  revokeInvite(inviteId: TeamInviteId) {
+    return merchantFetch<{ invite: TeamInviteDto }>(`/api/v1/merchant/team/invites/${inviteId}/revoke`, {
+      method: 'POST',
+    });
+  },
+
+  listJoinRequests(status: 'PENDING' | 'ALL' = 'PENDING') {
+    return merchantFetch<{ items: TeamJoinRequestDto[]; pendingCount: number }>(
+      `/api/v1/merchant/team/join-requests?status=${status}`,
+      { method: 'GET' },
+    );
+  },
+
+  approveJoinRequest(requestId: TeamJoinRequestId, input: { role?: MerchantSubRole; storeId?: StoreId } = {}) {
+    return merchantFetch<{ member: TeamMemberDto; smsSent: boolean }>(
+      `/api/v1/merchant/team/join-requests/${requestId}/approve`,
+      {
+        method: 'POST',
+        body: JSON.stringify(input),
+      },
+    );
+  },
+
+  rejectJoinRequest(requestId: TeamJoinRequestId, rejectReason?: string) {
+    return merchantFetch<{ request: TeamJoinRequestDto }>(
+      `/api/v1/merchant/team/join-requests/${requestId}/reject`,
+      {
+        method: 'POST',
+        body: JSON.stringify(rejectReason ? { rejectReason } : {}),
+      },
+    );
+  },
+};
+
+export const publicInviteApi = {
+  getMeta(token: string) {
+    return merchantFetch<PublicInviteMetaDto>(`/api/v1/public/invites/${encodeURIComponent(token)}`, {
+      method: 'GET',
+      skipStoreHeader: true,
+      skipAuthRedirect: true,
+    });
+  },
+
+  submitJoinRequest(
+    token: string,
+    input: { mobile: string; code: string; displayName: string; password: string },
+  ) {
+    return merchantFetch<{ requestId: TeamJoinRequestId; status: 'PENDING' }>(
+      `/api/v1/public/invites/${encodeURIComponent(token)}/join-requests`,
+      {
+        method: 'POST',
+        skipStoreHeader: true,
+        skipAuthRedirect: true,
+        body: JSON.stringify(input),
+      },
+    );
   },
 };

@@ -1,8 +1,10 @@
+import { buildDefaultTrialEntitlementsSnapshot, resolveTenantQuota } from '@lingshu/billing';
 import {
   AppError,
   ROLE_PERMISSIONS,
   type Logger,
   type PermissionCode,
+  type PlanCode,
   type SmsScene,
   type StoreId,
   type StoreStatus,
@@ -14,11 +16,11 @@ import {
   type UserId,
   type UserRole,
 } from '@lingshu/shared';
+import type { SessionRecord, SessionStorePort } from '../../infra/session.store.js';
+import { maskMobile } from '../../infra/sms.port.js';
+import type { SmsService } from '../../infra/sms.service.js';
 import type { AuthDataStorePort, AuthStoreEntity, AuthTenantEntity, AuthUserEntity } from './auth.store.js';
 import { hashPassword, isStrongPassword, verifyPassword } from './password.js';
-import type { SessionRecord, SessionStorePort } from './session.store.js';
-import { maskMobile } from './sms.port.js';
-import type { SmsService } from './sms.service.js';
 
 export interface StoreSummaryDto {
   readonly id: StoreId;
@@ -41,6 +43,11 @@ export interface MerchantSessionPayload {
     readonly name: string;
     readonly industry: string;
     readonly status: TenantStatus;
+    readonly isFrozen: boolean;
+    readonly frozenAt: string | null;
+    readonly frozenReason: string | null;
+    readonly planCode: PlanCode;
+    readonly planName: string;
   };
   readonly stores: readonly StoreSummaryDto[];
   readonly currentStoreId?: StoreId;
@@ -75,6 +82,32 @@ function filterAccessibleStores(user: AuthUserEntity, allActiveStores: readonly 
   return allActiveStores.filter((s) => s.id === user.storeId).map(toStoreSummary);
 }
 
+/** P0-1 修复：tenant_owner 解析 currentStoreId 时校验仍在 activeStores 内，否则回退首家活跃门店 */
+export function resolveOwnerActiveStoreId(
+  user: AuthUserEntity,
+  activeStores: readonly { id: StoreId }[],
+  preferredStoreId?: StoreId,
+): StoreId | undefined {
+  if (preferredStoreId && activeStores.some((s) => s.id === preferredStoreId)) {
+    return preferredStoreId;
+  }
+  if (user.storeId && activeStores.some((s) => s.id === user.storeId)) {
+    return user.storeId;
+  }
+  return activeStores[0]?.id;
+}
+
+function assertBoundStoreActive(user: AuthUserEntity, boundStore: AuthStoreEntity | null): void {
+  if (user.role === 'tenant_owner') return;
+  if (!boundStore || boundStore.deletedAt !== null || boundStore.status === 'FROZEN') {
+    throw AppError.of({
+      code: 'STORE_FROZEN',
+      httpStatus: 403,
+      message: '所属门店已冻结，请联系企业主理人处理。',
+    });
+  }
+}
+
 function buildMerchantPayload(
   user: AuthUserEntity,
   tenant: AuthTenantEntity,
@@ -82,7 +115,12 @@ function buildMerchantPayload(
   currentStoreId?: StoreId,
 ): MerchantSessionPayload {
   const stores = filterAccessibleStores(user, allActiveStores);
-  const resolvedStoreId = currentStoreId ?? user.storeId ?? stores[0]?.id;
+  const resolvedStoreId =
+    user.role === 'tenant_owner'
+      ? resolveOwnerActiveStoreId(user, stores, currentStoreId)
+      : currentStoreId ?? user.storeId ?? stores[0]?.id;
+  const quota = resolveTenantQuota(tenant.entitlementsSnapshot);
+
   return {
     user: {
       id: user.id,
@@ -96,6 +134,11 @@ function buildMerchantPayload(
       name: tenant.name,
       industry: tenant.industry,
       status: tenant.status,
+      isFrozen: tenant.isFrozen,
+      frozenAt: tenant.frozenAt ? tenant.frozenAt.toISOString() : null,
+      frozenReason: tenant.frozenReason,
+      planCode: quota.planCode,
+      planName: quota.planName,
     },
     stores,
     currentStoreId: resolvedStoreId,
@@ -122,7 +165,11 @@ export function createAuthService(deps: {
   smsService: SmsService;
   logger: Logger;
 }) {
-  function assertMerchantActive(user: AuthUserEntity, tenant: AuthTenantEntity | null): AuthTenantEntity {
+  function assertMerchantActive(
+    user: AuthUserEntity,
+    tenant: AuthTenantEntity | null,
+    boundStore: AuthStoreEntity | null,
+  ): AuthTenantEntity {
     if (user.role === 'platform_admin') {
       throw AppError.forbidden('管理端账号请从管理控制台登录');
     }
@@ -132,6 +179,7 @@ export function createAuthService(deps: {
     if (!tenant || tenant.status === 'ARCHIVED') {
       throw AppError.forbidden('当前企业账号已归档，无法登录');
     }
+    assertBoundStoreActive(user, boundStore);
     return tenant;
   }
 
@@ -147,6 +195,10 @@ export function createAuthService(deps: {
       if (input.scene === 'register') {
         if (existing) {
           throw AppError.conflict('该手机号已注册，请直接登录');
+        }
+      } else if (input.scene === 'invite_join') {
+        if (existing) {
+          throw AppError.conflict('该手机号已注册，暂不支持重复加入，请联系企业主理人或平台客服处理。');
         }
       } else {
         if (!existing) {
@@ -176,6 +228,15 @@ export function createAuthService(deps: {
         throw AppError.validation({ password: ['密码需为 8~32 位，且同时包含字母和数字'] });
       }
 
+      const normalizedCompanyName = input.companyName.trim();
+      const companyExists = await deps.dataStore.existsTenantByName(normalizedCompanyName);
+      if (companyExists) {
+        throw AppError.conflict(
+          '该企业名称已被注册，请更换企业名称或联系企业主理人邀请加入',
+          'TENANT_NAME_CONFLICT',
+        );
+      }
+
       await deps.smsService.verifyAndConsumeCode({
         mobile: input.mobile,
         scene: 'register',
@@ -186,9 +247,10 @@ export function createAuthService(deps: {
       const { tenant, store, user } = await deps.dataStore.registerMerchantAtomic({
         mobile: input.mobile,
         passwordHash,
-        companyName: input.companyName,
+        companyName: normalizedCompanyName,
         displayName: input.displayName,
         industry: input.industry,
+        entitlementsSnapshot: buildDefaultTrialEntitlementsSnapshot(),
       });
 
       const session = await deps.sessionStore.createSession({
@@ -220,21 +282,25 @@ export function createAuthService(deps: {
         throw AppError.invalidCredentials('手机号或密码错误，请核对后重试');
       }
 
-      // P2-1：先核验密码再判断跨端/停用状态，防止无密码枚举平台管理员手机号
       const ok = await verifyPassword(input.password, found.user.passwordHash);
       if (!ok) {
         throw AppError.invalidCredentials('手机号或密码错误，请核对后重试');
       }
 
-      const tenant = assertMerchantActive(found.user, found.tenant);
+      const tenant = assertMerchantActive(found.user, found.tenant, found.boundStore);
 
       const stores = await deps.dataStore.listActiveStores(tenant.id);
+      const sessionStoreId =
+        found.user.role === 'tenant_owner'
+          ? resolveOwnerActiveStoreId(found.user, stores)
+          : found.user.storeId ?? undefined;
+
       const session = await deps.sessionStore.createSession({
         scope: 'merchant',
         userId: found.user.id,
         tenantId: tenant.id,
         role: found.user.role,
-        storeId: found.user.storeId ?? stores[0]?.id,
+        storeId: sessionStoreId,
       });
 
       deps.logger.info(
@@ -244,7 +310,7 @@ export function createAuthService(deps: {
 
       return {
         session,
-        payload: buildMerchantPayload(found.user, tenant, stores),
+        payload: buildMerchantPayload(found.user, tenant, stores, sessionStoreId),
       };
     },
 
@@ -264,14 +330,19 @@ export function createAuthService(deps: {
         throw AppError.notFound('该手机号尚未注册，请先注册企业账号');
       }
 
-      const tenant = assertMerchantActive(found.user, found.tenant);
+      const tenant = assertMerchantActive(found.user, found.tenant, found.boundStore);
       const stores = await deps.dataStore.listActiveStores(tenant.id);
+      const sessionStoreId =
+        found.user.role === 'tenant_owner'
+          ? resolveOwnerActiveStoreId(found.user, stores)
+          : found.user.storeId ?? undefined;
+
       const session = await deps.sessionStore.createSession({
         scope: 'merchant',
         userId: found.user.id,
         tenantId: tenant.id,
         role: found.user.role,
-        storeId: found.user.storeId ?? stores[0]?.id,
+        storeId: sessionStoreId,
       });
 
       deps.logger.info(
@@ -281,7 +352,7 @@ export function createAuthService(deps: {
 
       return {
         session,
-        payload: buildMerchantPayload(found.user, tenant, stores),
+        payload: buildMerchantPayload(found.user, tenant, stores, sessionStoreId),
       };
     },
 
@@ -337,21 +408,6 @@ export function createAuthService(deps: {
       return deps.sessionStore.revokeSession('merchant', sid);
     },
 
-    async listMerchantStores(input: {
-      user: AuthUserEntity;
-      activeStores: readonly AuthStoreEntity[];
-    }): Promise<StoreSummaryDto[]> {
-      return filterAccessibleStores(input.user, input.activeStores);
-    },
-
-    async createMerchantStore(
-      ctx: TenantContext,
-      input: { name: string; city?: string; address?: string },
-    ): Promise<StoreSummaryDto> {
-      const store = await deps.dataStore.createStore(ctx.tenantId, input);
-      return toStoreSummary(store);
-    },
-
     async loginAdminByPassword(input: {
       mobile: string;
       password: string;
@@ -362,7 +418,6 @@ export function createAuthService(deps: {
         throw AppError.invalidCredentials('手机号或密码错误，请核对后重试');
       }
 
-      // P2-1：先核验密码再判断角色与停用状态，防止枚举账号
       const ok = await verifyPassword(input.password, found.user.passwordHash);
       if (!ok) {
         throw AppError.invalidCredentials('手机号或密码错误，请核对后重试');
@@ -442,7 +497,6 @@ export function createAuthService(deps: {
         throw AppError.notFound('目标租户不存在');
       }
 
-      // P0-2：直查 PG users 索引获取租户全部 userId 后批量吊销，彻底杜绝 Redis tenant_users 死大 Key
       const userIds = await deps.dataStore.listUserIdsByTenantPlatform(targetTenantId);
       const revokedSessions = await deps.sessionStore.revokeUsersSessions('merchant', userIds);
 

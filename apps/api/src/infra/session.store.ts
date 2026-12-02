@@ -50,7 +50,6 @@ export interface SessionStorePort {
   revokeUsersSessions(scope: SessionScope, userIds: readonly UserId[]): Promise<number>;
 }
 
-// P1-2：原子创建会话（单调微秒 score + 惰性清理僵尸 sid + FIFO 并发上限 ≤ 5 裁剪）
 const CREATE_SESSION_LUA = `
 local sessionKey = KEYS[1]
 local userSetKey = KEYS[2]
@@ -60,7 +59,6 @@ local ttl = tonumber(ARGV[3])
 local maxSessions = tonumber(ARGV[4])
 local keyPrefix = ARGV[5]
 
--- 1. 惰性清理已自然过期的僵尸 sid（集合规模 ≤ 5，O(1)）
 local existing = redis.call('ZRANGE', userSetKey, 0, -1)
 for _, oldSid in ipairs(existing) do
   if redis.call('EXISTS', keyPrefix .. oldSid) == 0 then
@@ -68,7 +66,6 @@ for _, oldSid in ipairs(existing) do
   end
 end
 
--- 2. 使用 Redis 单调微秒时间作 score，确保同毫秒并发登录仍严格 FIFO
 local t = redis.call('TIME')
 local score = tonumber(t[1]) * 1000000 + tonumber(t[2])
 
@@ -76,7 +73,6 @@ redis.call('SET', sessionKey, payload, 'EX', ttl)
 redis.call('ZADD', userSetKey, score, sid)
 redis.call('EXPIRE', userSetKey, ttl)
 
--- 3. 超限 FIFO 挤出最早活跃会话
 local total = redis.call('ZCARD', userSetKey)
 if total > maxSessions then
   local overflow = total - maxSessions
@@ -90,7 +86,6 @@ end
 return 1
 `;
 
-// P0-1：原子滑动续期 Lua（仅当 sessionKey 存在且仍在 userSetKey 索引中时才 XX 续期，绝不复活已强踢会话）
 const GET_AND_TOUCH_SESSION_LUA = `
 local sessionKey = KEYS[1]
 local userSetKey = KEYS[2]
@@ -128,12 +123,6 @@ redis.call('EXPIRE', userSetKey, ttl)
 return { updated, shouldRefresh }
 `;
 
-/**
- * Redis 7 双端隔离 SessionStore（按 P0-1 / P1-1 / P1-2 代码评审结论加固为全原子 Lua 实现）：
- * 1. createSession 原子执行惰性清理 + 微秒 FIFO 裁剪 ≤ 5；
- * 2. getAndTouch 原子校验 sessionKey 与 userSetKey 索引共存后 XX 续期，彻底杜绝强踢并发复活幽灵会话；
- * 3. revokeSession 同步 DEL + ZREM，空集即 DEL。
- */
 export function createRedisSessionStore(redis: RedisClient): SessionStorePort {
   return {
     async createSession(input) {
@@ -169,7 +158,6 @@ export function createRedisSessionStore(redis: RedisClient): SessionStorePort {
 
     async getAndTouch(scope, sid) {
       const sessionKey = RedisKeys.scopedSession(scope, sid);
-      // 先读取 userId 以构造 userSetKey；真正校验与续期全部在单条原子 Lua 中完成
       const peekRaw = await redis.get(sessionKey);
       if (!peekRaw) return null;
 
@@ -249,7 +237,6 @@ interface MemorySessionEntry {
   expiresAt: number;
 }
 
-/** 单元测试用内存版 SessionStore（与 RedisSessionStore 100% 行为等价） */
 export function createInMemorySessionStore(nowFn: () => number = () => Date.now()): SessionStorePort {
   const sessions = new Map<string, MemorySessionEntry>();
   const userIndex = new Map<string, string[]>();

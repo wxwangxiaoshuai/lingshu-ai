@@ -2,9 +2,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createRedisClient, type RedisHandle } from '@lingshu/redis';
 import { createLogger, IdFactory, type StoreId, type TenantId, type UserId } from '@lingshu/shared';
 import type { ApiEnv } from './config/env.js';
-import { createRedisSessionStore } from './modules/auth/session.store.js';
-import { createDevFixedSmsAdapter } from './modules/auth/sms.port.js';
-import { createRedisSmsService } from './modules/auth/sms.service.js';
+import { createRedisSessionStore } from './infra/session.store.js';
+import { createDevFixedSmsAdapter } from './infra/sms.port.js';
+import { createRedisSmsService } from './infra/sms.service.js';
 
 const testRedisUrl = process.env.TEST_REDIS_URL;
 

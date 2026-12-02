@@ -14,6 +14,8 @@ export type BucketId = Brand<string, 'BucketId'>;
 export type LedgerId = Brand<string, 'LedgerId'>;
 export type HoldId = Brand<string, 'HoldId'>;
 export type TraceId = Brand<string, 'TraceId'>;
+export type TeamInviteId = Brand<string, 'TeamInviteId'>;
+export type TeamJoinRequestId = Brand<string, 'TeamJoinRequestId'>;
 
 /**
  * 构造带前缀校验的 Zod Branded ID Schema：
@@ -37,6 +39,8 @@ export const BucketIdSchema = brandedIdSchema<BucketId>('bkt', '积分桶 ID');
 export const LedgerIdSchema = brandedIdSchema<LedgerId>('ldg', '流水 ID');
 export const HoldIdSchema = brandedIdSchema<HoldId>('hld', '预冻结 ID');
 export const TraceIdSchema = brandedIdSchema<TraceId>('trc', '链路追踪 ID');
+export const TeamInviteIdSchema = brandedIdSchema<TeamInviteId>('inv', '邀请链接 ID');
+export const TeamJoinRequestIdSchema = brandedIdSchema<TeamJoinRequestId>('req', '加入申请 ID');
 
 /**
  * 生成带业务前缀的全局唯一 ID（时间有序前缀 + 随机熵）
@@ -58,4 +62,6 @@ export const IdFactory = {
   ledger: () => createPrefixedId<LedgerId>('ldg'),
   hold: () => createPrefixedId<HoldId>('hld'),
   trace: () => createPrefixedId<TraceId>('trc'),
+  teamInvite: () => createPrefixedId<TeamInviteId>('inv'),
+  teamJoinRequest: () => createPrefixedId<TeamJoinRequestId>('req'),
 } as const;

@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { IdFactory, type StoreId, type TenantId, type UserId } from '@lingshu/shared';
 import { buildApp } from './app.js';
 import { loadEnv, type ApiEnv } from './config/env.js';
+import { createInMemoryDatabaseState } from './infra/in-memory-db.js';
+import { createInMemorySessionStore } from './infra/session.store.js';
 import { createInMemoryAuthDataStore } from './modules/auth/auth.store.js';
 import { hashPassword } from './modules/auth/password.js';
-import { createInMemorySessionStore } from './modules/auth/session.store.js';
 
 const TEST_ENV: ApiEnv = {
   NODE_ENV: 'test',
@@ -68,7 +69,7 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
 
     const s1 = await app.inject({
       method: 'POST',
-      url: '/api/v1/auth/sms/send',
+      url: '/api/v1/merchant/auth/sms/send',
       payload: { mobile: '13800138001', scene: 'register' },
     });
     expect(s1.statusCode).toBe(200);
@@ -77,7 +78,7 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     // 60s 内重复发送被限流
     const s2 = await app.inject({
       method: 'POST',
-      url: '/api/v1/auth/sms/send',
+      url: '/api/v1/merchant/auth/sms/send',
       payload: { mobile: '13800138001', scene: 'register' },
     });
     expect(s2.statusCode).toBe(429);
@@ -87,7 +88,7 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     for (let i = 0; i < 5; i += 1) {
       const bad = await app.inject({
         method: 'POST',
-        url: '/api/v1/auth/register',
+        url: '/api/v1/merchant/auth/register',
         payload: {
           mobile: '13800138001',
           code: '000000',
@@ -104,7 +105,7 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     // 第 6 次即便输正确固定码也已作废
     const afterMax = await app.inject({
       method: 'POST',
-      url: '/api/v1/auth/register',
+      url: '/api/v1/merchant/auth/register',
       payload: {
         mobile: '13800138001',
         code: '123456',
@@ -120,17 +121,18 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
   });
 
   it('AC-02 & AC-03 & AC-10：商家自助注册、重复注册拦截、免 KYB 建门店与直播外呼按需 KYB 拦截', async () => {
-    const app = await buildApp({ env: TEST_ENV });
+    const memState = createInMemoryDatabaseState();
+    const app = await buildApp({ env: TEST_ENV, inMemoryDb: memState });
 
     await app.inject({
       method: 'POST',
-      url: '/api/v1/auth/sms/send',
+      url: '/api/v1/merchant/auth/sms/send',
       payload: { mobile: '13800138002', scene: 'register' },
     });
 
     const reg = await app.inject({
       method: 'POST',
-      url: '/api/v1/auth/register',
+      url: '/api/v1/merchant/auth/register',
       payload: {
         mobile: '13800138002',
         code: '123456',
@@ -145,6 +147,7 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     expect(cookie).toContain('ls_sid=');
     const regData = reg.json().data;
     expect(regData.tenant.status).toBe('UNVERIFIED');
+    expect(regData.tenant.planCode).toBe('KYB_TRIAL');
     expect(regData.stores).toHaveLength(1);
     expect(regData.stores[0].name).toBe('悦享轻食（总店）');
     expect(regData.user.role).toBe('tenant_owner');
@@ -152,26 +155,42 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     // AC-03：重复手机号请求 register 验证码返回 409
     const dupSms = await app.inject({
       method: 'POST',
-      url: '/api/v1/auth/sms/send',
+      url: '/api/v1/merchant/auth/sms/send',
       payload: { mobile: '13800138002', scene: 'register' },
     });
     expect(dupSms.statusCode).toBe(409);
     expect(dupSms.json().error.code).toBe('RESOURCE_CONFLICT');
 
-    // AC-10：UNVERIFIED 租户可正常新增门店（基础经营能力免 KYB）
+    // 默认 KYB_TRIAL 配额为 1 家门店，第 2 家命中 QUOTA_EXCEEDED；提升配额后 UNVERIFIED 仍可免 KYB 新建门店
+    const overQuota = await app.inject({
+      method: 'POST',
+      url: '/api/v1/merchant/stores',
+      headers: { cookie },
+      payload: { name: '悦享轻食（滨江店）', city: '杭州' },
+    });
+    expect(overQuota.statusCode).toBe(403);
+    expect(overQuota.json().error.code).toBe('QUOTA_EXCEEDED');
+
+    memState.tenants.get(regData.tenant.id as TenantId)!.entitlementsSnapshot = {
+      planCode: 'GROWTH',
+      maxStores: 3,
+      maxSubAccounts: 10,
+    };
+
+    // AC-10：UNVERIFIED 租户配额充足时可正常新增门店（基础经营能力免 KYB）
     const createStore = await app.inject({
       method: 'POST',
-      url: '/api/v1/stores',
+      url: '/api/v1/merchant/stores',
       headers: { cookie },
       payload: { name: '悦享轻食（滨江店）', city: '杭州' },
     });
     expect(createStore.statusCode).toBe(201);
-    expect(createStore.json().data.name).toBe('悦享轻食（滨江店）');
+    expect(createStore.json().data.store.name).toBe('悦享轻食（滨江店）');
 
     // AC-10：UNVERIFIED 租户触发直播/外呼受限接口返回 403 TENANT_UNVERIFIED + COMPLETE_KYB
     const reachCheck = await app.inject({
       method: 'POST',
-      url: '/api/v1/reach/access-check',
+      url: '/api/v1/merchant/reach/access-check',
       headers: { cookie },
       payload: { capability: 'outbound_call' },
     });
@@ -182,7 +201,7 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     // KYB 提交通过（2 次试错上限验证）
     const failKyb = await app.inject({
       method: 'POST',
-      url: '/api/v1/kyb/submit',
+      url: '/api/v1/merchant/kyb/submit',
       headers: { cookie },
       payload: { companyName: '悦享轻食', creditCode: 'FAIL123456', legalPersonName: '李四', huiyanToken: 'ok' },
     });
@@ -191,7 +210,7 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
 
     const okKyb = await app.inject({
       method: 'POST',
-      url: '/api/v1/kyb/submit',
+      url: '/api/v1/merchant/kyb/submit',
       headers: { cookie },
       payload: { companyName: '悦享轻食', creditCode: '91330100MA123456', legalPersonName: '李四', huiyanToken: 'ok' },
     });
@@ -203,10 +222,10 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
   it('AC-04 & AC-05：密码/短信双模式登录与找回密码自动踢出旧会话', async () => {
     const app = await buildApp({ env: TEST_ENV });
 
-    await app.inject({ method: 'POST', url: '/api/v1/auth/sms/send', payload: { mobile: '13800138003', scene: 'register' } });
+    await app.inject({ method: 'POST', url: '/api/v1/merchant/auth/sms/send', payload: { mobile: '13800138003', scene: 'register' } });
     const reg = await app.inject({
       method: 'POST',
-      url: '/api/v1/auth/register',
+      url: '/api/v1/merchant/auth/register',
       payload: {
         mobile: '13800138003',
         code: '123456',
@@ -221,51 +240,51 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     // 错误密码返回 401 AUTH_INVALID_CREDENTIALS
     const badPwd = await app.inject({
       method: 'POST',
-      url: '/api/v1/auth/login/password',
+      url: '/api/v1/merchant/auth/login/password',
       payload: { mobile: '13800138003', password: 'WrongPassword1' },
     });
     expect(badPwd.statusCode).toBe(401);
     expect(badPwd.json().error.code).toBe('AUTH_INVALID_CREDENTIALS');
 
     // 短信验证码登录成功
-    await app.inject({ method: 'POST', url: '/api/v1/auth/sms/send', payload: { mobile: '13800138003', scene: 'login' } });
+    await app.inject({ method: 'POST', url: '/api/v1/merchant/auth/sms/send', payload: { mobile: '13800138003', scene: 'login' } });
     const smsLogin = await app.inject({
       method: 'POST',
-      url: '/api/v1/auth/login/sms',
+      url: '/api/v1/merchant/auth/login/sms',
       payload: { mobile: '13800138003', code: '123456' },
     });
     expect(smsLogin.statusCode).toBe(200);
     const smsCookie = extractCookieHeader(smsLogin.headers['set-cookie']);
 
     // 找回密码并自动踢出所有旧会话
-    await app.inject({ method: 'POST', url: '/api/v1/auth/sms/send', payload: { mobile: '13800138003', scene: 'reset_password' } });
+    await app.inject({ method: 'POST', url: '/api/v1/merchant/auth/sms/send', payload: { mobile: '13800138003', scene: 'reset_password' } });
     const reset = await app.inject({
       method: 'POST',
-      url: '/api/v1/auth/password/reset',
+      url: '/api/v1/merchant/auth/password/reset',
       payload: { mobile: '13800138003', code: '123456', newPassword: 'NewPassword2' },
     });
     expect(reset.statusCode).toBe(200);
     expect(reset.json().data.revokedSessions).toBeGreaterThanOrEqual(2);
 
     // 旧会话立即失效
-    const expired1 = await app.inject({ method: 'GET', url: '/api/v1/auth/me', headers: { cookie: oldCookie } });
+    const expired1 = await app.inject({ method: 'GET', url: '/api/v1/merchant/auth/me', headers: { cookie: oldCookie } });
     expect(expired1.statusCode).toBe(401);
     expect(expired1.json().error.code).toBe('AUTH_SESSION_EXPIRED');
 
-    const expired2 = await app.inject({ method: 'GET', url: '/api/v1/auth/me', headers: { cookie: smsCookie } });
+    const expired2 = await app.inject({ method: 'GET', url: '/api/v1/merchant/auth/me', headers: { cookie: smsCookie } });
     expect(expired2.statusCode).toBe(401);
 
     // 旧密码不可登录，新密码可登录
     const oldLogin = await app.inject({
       method: 'POST',
-      url: '/api/v1/auth/login/password',
+      url: '/api/v1/merchant/auth/login/password',
       payload: { mobile: '13800138003', password: 'OldPassword1' },
     });
     expect(oldLogin.statusCode).toBe(401);
 
     const newLogin = await app.inject({
       method: 'POST',
-      url: '/api/v1/auth/login/password',
+      url: '/api/v1/merchant/auth/login/password',
       payload: { mobile: '13800138003', password: 'NewPassword2' },
     });
     expect(newLogin.statusCode).toBe(200);
@@ -281,7 +300,7 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
       passwordHash: adminPwdHash,
     });
 
-    const app = await buildApp({ env: TEST_ENV, authDataStore: dataStore });
+    const app = await buildApp({ env: TEST_ENV, inMemoryDb: dataStore.state, authDataStore: dataStore });
 
     // AC-13：仅伪造开发态 Header 请求管理端接口必须返回 401
     const spoofed = await app.inject({
@@ -293,10 +312,10 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     expect(spoofed.json().error.code).toBe('AUTH_UNAUTHORIZED');
 
     // 注册 1 个商家
-    await app.inject({ method: 'POST', url: '/api/v1/auth/sms/send', payload: { mobile: '13800138004', scene: 'register' } });
+    await app.inject({ method: 'POST', url: '/api/v1/merchant/auth/sms/send', payload: { mobile: '13800138004', scene: 'register' } });
     const reg = await app.inject({
       method: 'POST',
-      url: '/api/v1/auth/register',
+      url: '/api/v1/merchant/auth/register',
       payload: {
         mobile: '13800138004',
         code: '123456',
@@ -312,14 +331,14 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     // AC-06 & P2-1：错误密码跨端登录统一返回 401（防枚举），正确密码跨端返回 403
     const wrongPwdCross = await app.inject({
       method: 'POST',
-      url: '/api/v1/auth/login/password',
+      url: '/api/v1/merchant/auth/login/password',
       payload: { mobile: '13900139000', password: 'WrongPassword1' },
     });
     expect(wrongPwdCross.statusCode).toBe(401);
 
     const adminToMerchant = await app.inject({
       method: 'POST',
-      url: '/api/v1/auth/login/password',
+      url: '/api/v1/merchant/auth/login/password',
       payload: { mobile: '13900139000', password: 'AdminPass123' },
     });
     expect(adminToMerchant.statusCode).toBe(403);
@@ -351,7 +370,7 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     // 管理端 Cookie 访问商家接口 -> 401
     const crossScope2 = await app.inject({
       method: 'GET',
-      url: '/api/v1/auth/me',
+      url: '/api/v1/merchant/auth/me',
       headers: { cookie: adminCookie },
     });
     expect(crossScope2.statusCode).toBe(401);
@@ -378,7 +397,7 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
 
     const afterKick = await app.inject({
       method: 'GET',
-      url: '/api/v1/auth/me',
+      url: '/api/v1/merchant/auth/me',
       headers: { cookie: merchantCookie },
     });
     expect(afterKick.statusCode).toBe(401);
@@ -391,10 +410,10 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     const sessionStore = createInMemorySessionStore();
     const app = await buildApp({ env: TEST_ENV, sessionStore });
 
-    await app.inject({ method: 'POST', url: '/api/v1/auth/sms/send', payload: { mobile: '13800138005', scene: 'register' } });
+    await app.inject({ method: 'POST', url: '/api/v1/merchant/auth/sms/send', payload: { mobile: '13800138005', scene: 'register' } });
     const reg = await app.inject({
       method: 'POST',
-      url: '/api/v1/auth/register',
+      url: '/api/v1/merchant/auth/register',
       payload: {
         mobile: '13800138005',
         code: '123456',
@@ -410,7 +429,7 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     for (let i = 0; i < 5; i += 1) {
       const login = await app.inject({
         method: 'POST',
-        url: '/api/v1/auth/login/password',
+        url: '/api/v1/merchant/auth/login/password',
         payload: { mobile: '13800138005', password: 'Password123' },
       });
       expect(login.statusCode).toBe(200);
@@ -418,13 +437,13 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     }
 
     // 第 1 个会话已被挤出
-    const firstRes = await app.inject({ method: 'GET', url: '/api/v1/auth/me', headers: { cookie: cookies[0]! } });
+    const firstRes = await app.inject({ method: 'GET', url: '/api/v1/merchant/auth/me', headers: { cookie: cookies[0]! } });
     expect(firstRes.statusCode).toBe(401);
     expect(firstRes.json().error.code).toBe('AUTH_SESSION_EXPIRED');
 
     // 第 2~6 个会话全部存活
     for (let i = 1; i < cookies.length; i += 1) {
-      const okRes = await app.inject({ method: 'GET', url: '/api/v1/auth/me', headers: { cookie: cookies[i]! } });
+      const okRes = await app.inject({ method: 'GET', url: '/api/v1/merchant/auth/me', headers: { cookie: cookies[i]! } });
       expect(okRes.statusCode).toBe(200);
     }
     await app.close();
@@ -471,18 +490,18 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
       createdAt: new Date(),
     });
 
-    const app = await buildApp({ env: TEST_ENV, authDataStore: dataStore });
+    const app = await buildApp({ env: TEST_ENV, inMemoryDb: dataStore.state, authDataStore: dataStore });
 
     const ownerLogin = await app.inject({
       method: 'POST',
-      url: '/api/v1/auth/login/password',
+      url: '/api/v1/merchant/auth/login/password',
       payload: { mobile: '13800138010', password: 'Password123' },
     });
     const ownerCookie = extractCookieHeader(ownerLogin.headers['set-cookie']);
 
     const opLogin = await app.inject({
       method: 'POST',
-      url: '/api/v1/auth/login/password',
+      url: '/api/v1/merchant/auth/login/password',
       payload: { mobile: '13800138011', password: 'Password123' },
     });
     const opCookie = extractCookieHeader(opLogin.headers['set-cookie']);
@@ -490,7 +509,7 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     // 1) tenant_owner 切换本租户分店 S2 -> 通过
     const ownerSwitchOk = await app.inject({
       method: 'GET',
-      url: '/api/v1/auth/me',
+      url: '/api/v1/merchant/auth/me',
       headers: { cookie: ownerCookie, 'x-store-id': storeA2 },
     });
     expect(ownerSwitchOk.statusCode).toBe(200);
@@ -499,7 +518,7 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     // 2) tenant_owner 越权访问他租户门店 B1 -> 403
     const ownerCrossTenant = await app.inject({
       method: 'GET',
-      url: '/api/v1/auth/me',
+      url: '/api/v1/merchant/auth/me',
       headers: { cookie: ownerCookie, 'x-store-id': storeB1 },
     });
     expect(ownerCrossTenant.statusCode).toBe(403);
@@ -507,19 +526,19 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     // 3) store_operator 越权切换至非绑定门店 S2 -> 403
     const opCrossStore = await app.inject({
       method: 'GET',
-      url: '/api/v1/auth/me',
+      url: '/api/v1/merchant/auth/me',
       headers: { cookie: opCookie, 'x-store-id': storeA2 },
     });
     expect(opCrossStore.statusCode).toBe(403);
 
     // 4) AC-11：FROZEN_READONLY 允许读，写操作返回 403 TENANT_FROZEN_READONLY
     dataStore.setTenantStatus(tenantA, 'FROZEN_READONLY');
-    const frozenRead = await app.inject({ method: 'GET', url: '/api/v1/auth/me', headers: { cookie: ownerCookie } });
+    const frozenRead = await app.inject({ method: 'GET', url: '/api/v1/merchant/auth/me', headers: { cookie: ownerCookie } });
     expect(frozenRead.statusCode).toBe(200);
 
     const frozenWrite = await app.inject({
       method: 'POST',
-      url: '/api/v1/stores',
+      url: '/api/v1/merchant/stores',
       headers: { cookie: ownerCookie },
       payload: { name: '冻结期门店' },
     });
@@ -530,7 +549,7 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     dataStore.setUserStatus(opId as UserId, 'DISABLED');
     const disabledReq = await app.inject({
       method: 'GET',
-      url: '/api/v1/auth/me',
+      url: '/api/v1/merchant/auth/me',
       headers: { cookie: opCookie, 'x-store-id': storeA1 as StoreId },
     });
     expect(disabledReq.statusCode).toBe(403);
@@ -544,10 +563,10 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     const sessionStore = createInMemorySessionStore(() => fakeNow);
     const app = await buildApp({ env: TEST_ENV, sessionStore });
 
-    await app.inject({ method: 'POST', url: '/api/v1/auth/sms/send', payload: { mobile: '13800138020', scene: 'register' } });
+    await app.inject({ method: 'POST', url: '/api/v1/merchant/auth/sms/send', payload: { mobile: '13800138020', scene: 'register' } });
     const reg = await app.inject({
       method: 'POST',
-      url: '/api/v1/auth/register',
+      url: '/api/v1/merchant/auth/register',
       payload: {
         mobile: '13800138020',
         code: '123456',
@@ -560,15 +579,77 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     const cookie = extractCookieHeader(reg.headers['set-cookie']);
 
     // 刚登录时请求不重复下发 Set-Cookie
-    const resImmediate = await app.inject({ method: 'GET', url: '/api/v1/auth/me', headers: { cookie } });
+    const resImmediate = await app.inject({ method: 'GET', url: '/api/v1/merchant/auth/me', headers: { cookie } });
     expect(resImmediate.statusCode).toBe(200);
     expect(resImmediate.headers['set-cookie']).toBeUndefined();
 
     // 推进 2 天（超过 7 天 TTL 的 1/4），再次请求应下发新 Set-Cookie 刷新 Max-Age
     fakeNow += 2 * 24 * 3600 * 1000;
-    const resRenewed = await app.inject({ method: 'GET', url: '/api/v1/auth/me', headers: { cookie } });
+    const resRenewed = await app.inject({ method: 'GET', url: '/api/v1/merchant/auth/me', headers: { cookie } });
     expect(resRenewed.statusCode).toBe(200);
     expect(extractCookieHeader(resRenewed.headers['set-cookie'])).toContain('ls_sid=');
+
+    await app.close();
+  });
+
+  it('商家注册时应拒绝同名企业（忽略首尾空格与大小写）且不提前消耗短信验证码', async () => {
+    const app = await buildApp({ env: TEST_ENV });
+
+    // 先注册首家企业
+    await app.inject({
+      method: 'POST',
+      url: '/api/v1/merchant/auth/sms/send',
+      payload: { mobile: '13800138030', scene: 'register' },
+    });
+    const firstReg = await app.inject({
+      method: 'POST',
+      url: '/api/v1/merchant/auth/register',
+      payload: {
+        mobile: '13800138030',
+        code: '123456',
+        password: 'Password123',
+        companyName: 'LingShu 美业旗舰店',
+        displayName: '王一',
+        industry: 'beauty_health',
+      },
+    });
+    expect(firstReg.statusCode).toBe(201);
+
+    // 另一手机号尝试注册同名企业（带首尾空格与不同大小写）-> 409 TENANT_NAME_CONFLICT
+    await app.inject({
+      method: 'POST',
+      url: '/api/v1/merchant/auth/sms/send',
+      payload: { mobile: '13800138031', scene: 'register' },
+    });
+    const dupReg = await app.inject({
+      method: 'POST',
+      url: '/api/v1/merchant/auth/register',
+      payload: {
+        mobile: '13800138031',
+        code: '123456',
+        password: 'Password123',
+        companyName: '  lingshu 美业旗舰店  ',
+        displayName: '王二',
+        industry: 'beauty_health',
+      },
+    });
+    expect(dupReg.statusCode).toBe(409);
+    expect(dupReg.json().error.code).toBe('TENANT_NAME_CONFLICT');
+
+    // 原验证码未被消耗，更换企业名后可直接注册成功
+    const retryReg = await app.inject({
+      method: 'POST',
+      url: '/api/v1/merchant/auth/register',
+      payload: {
+        mobile: '13800138031',
+        code: '123456',
+        password: 'Password123',
+        companyName: '灵枢美业二店',
+        displayName: '王二',
+        industry: 'beauty_health',
+      },
+    });
+    expect(retryReg.statusCode).toBe(201);
 
     await app.close();
   });

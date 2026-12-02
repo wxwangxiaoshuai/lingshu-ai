@@ -264,6 +264,7 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
       expect(screen.getByText('待强踢餐饮企业')).toBeTruthy();
     });
 
+    fireEvent.click(screen.getByRole('button', { name: '更多操作：待强踢餐饮企业' }));
     fireEvent.click(screen.getByRole('button', { name: '强制下线' }));
     expect(screen.getByText('确认强制下线该租户？')).toBeTruthy();
     expect(screen.getByText(/租户「待强踢餐饮企业」下所有账号的活跃会话将立即失效/)).toBeTruthy();
@@ -272,6 +273,96 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith(
         '/api/v1/admin/tenants/tn_kick_01/kick',
+        expect.objectContaining({ method: 'POST' }),
+      );
+    });
+  });
+
+  it('996 AC-08 & AC-09: /tenants 支持打开详情抽屉并执行风控冻结弹窗提交', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes('/api/v1/admin/tenants/tn_gov_01/freeze') && init?.method === 'POST') {
+        return mockJsonResponse({
+          ok: true,
+          data: {
+            tenantId: 'tn_gov_01',
+            status: 'ACTIVE',
+            isFrozen: true,
+            frozenAt: new Date().toISOString(),
+            frozenReason: '违规外呼投诉',
+            revokedUsers: 2,
+            revokedSessions: 2,
+          },
+        });
+      }
+      if (url.endsWith('/api/v1/admin/tenants/tn_gov_01')) {
+        return mockJsonResponse({
+          ok: true,
+          data: {
+            tenant: {
+              id: 'tn_gov_01',
+              name: '清风茶社',
+              industry: '本地餐饮',
+              industryCode: 'local_food',
+              status: 'ACTIVE',
+              isFrozen: false,
+              frozenAt: null,
+              frozenReason: null,
+              createdAt: new Date().toISOString(),
+            },
+            quota: { planCode: 'GROWTH', planName: '全域增长版', maxStores: 3, maxSubAccounts: 10, maxDesktopNodes: 2, maxSocialAccounts: 15 },
+            usage: { activeStoreCount: 1, totalStoreCount: 1, activeSubAccountCount: 0, totalMemberCount: 1 },
+            balances: { creditPoints: 5000, telecomMicros: 10_000_000 },
+            stores: [{ id: 'st_1', name: '清风茶社（总店）', city: '杭州', address: '', status: 'ACTIVE', createdAt: new Date().toISOString() }],
+            members: [{ id: 'usr_1', displayName: '吴老板', mobile: '138****0001', role: 'tenant_owner', roleLabel: '企业主理人', storeId: 'st_1', storeName: '全部门店', status: 'ACTIVE', createdAt: new Date().toISOString() }],
+          },
+        });
+      }
+      if (url.includes('/api/v1/admin/tenants')) {
+        return mockJsonResponse({
+          ok: true,
+          data: {
+            items: [
+              {
+                id: 'tn_gov_01',
+                name: '清风茶社',
+                industry: '本地餐饮',
+                ownerMobile: '138****0001',
+                planCode: 'GROWTH',
+                status: 'ACTIVE',
+                isFrozen: false,
+                storeCount: 1,
+                memberCount: 1,
+                creditBalance: 5000,
+                telecomBalanceMicros: 10_000_000,
+              },
+            ],
+            pagination: { page: 1, pageSize: 20, total: 1, totalPages: 1, hasMore: false },
+          },
+        });
+      }
+      return mockJsonResponse({ ok: false, error: { message: 'Not Found' } }, 404);
+    });
+
+    renderAdminApp('/tenants');
+    await waitFor(() => {
+      expect(screen.getByText('清风茶社')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '详情' }));
+    await waitFor(() => {
+      expect(screen.getByText('清风茶社（总店）')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '冻结租户' }));
+    fireEvent.change(screen.getByLabelText('冻结原因（必填，2~200 字）'), {
+      target: { value: '违规外呼投诉' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '确认冻结' }));
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        '/api/v1/admin/tenants/tn_gov_01/freeze',
         expect.objectContaining({ method: 'POST' }),
       );
     });

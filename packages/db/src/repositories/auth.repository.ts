@@ -1,4 +1,4 @@
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { AppError, IdFactory, type TenantIndustry } from '@lingshu/shared';
 import type { LingShuDb, TenantTx } from '../client.js';
 import { stores, tenants, users } from '../schema/tenant.js';
@@ -17,11 +17,31 @@ async function withAuthLookupTransaction<T>(db: LingShuDb, fn: (tx: TenantTx) =>
   });
 }
 
-function isPgUniqueViolation(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false;
-  const record = err as { code?: unknown; cause?: { code?: unknown } };
-  return record.code === '23505' || record.cause?.code === '23505';
+function getPgUniqueViolationConstraint(err: unknown): string | null {
+  if (!err || typeof err !== 'object') return null;
+  const record = err as {
+    code?: unknown;
+    constraint?: unknown;
+    cause?: { code?: unknown; constraint?: unknown };
+  };
+  if (record.code === '23505') {
+    return typeof record.constraint === 'string' ? record.constraint : '';
+  }
+  if (record.cause?.code === '23505') {
+    return typeof record.cause.constraint === 'string' ? record.cause.constraint : '';
+  }
+  return null;
 }
+
+const TENANT_NAME_CONFLICT_MESSAGE = '该企业名称已被注册，请更换企业名称或联系企业主理人邀请加入';
+
+const DEFAULT_TRIAL_SNAPSHOT: Record<string, unknown> = {
+  planCode: 'KYB_TRIAL',
+  maxStores: 1,
+  maxSubAccounts: 1,
+  maxDesktopNodes: 1,
+  maxSocialAccounts: 2,
+};
 
 export interface RegisterMerchantAtomicInput {
   readonly mobile: string;
@@ -29,6 +49,7 @@ export interface RegisterMerchantAtomicInput {
   readonly companyName: string;
   readonly displayName: string;
   readonly industry: TenantIndustry;
+  readonly entitlementsSnapshot?: Record<string, unknown>;
 }
 
 export interface UpsertPlatformAdminInput {
@@ -41,17 +62,36 @@ export const authRepository = {
   async findUserByMobile(
     db: LingShuDb,
     mobile: string,
-  ): Promise<{ user: UserRow; tenant: TenantRow | null } | null> {
+  ): Promise<{ user: UserRow; tenant: TenantRow | null; boundStore: StoreRow | null } | null> {
     return withAuthLookupTransaction(db, async (tx) => {
       const rows = await tx
-        .select({ user: users, tenant: tenants })
+        .select({ user: users, tenant: tenants, boundStore: stores })
         .from(users)
         .leftJoin(tenants, eq(users.tenantId, tenants.id))
+        .leftJoin(stores, eq(users.storeId, stores.id))
         .where(eq(users.mobile, mobile))
         .limit(1);
       const first = rows[0];
       if (!first) return null;
-      return { user: first.user, tenant: first.tenant };
+      return { user: first.user, tenant: first.tenant, boundStore: first.boundStore };
+    });
+  },
+
+  async existsTenantByName(db: LingShuDb, companyName: string): Promise<boolean> {
+    const normalizedName = companyName.trim();
+    if (!normalizedName) return false;
+    return withAuthLookupTransaction(db, async (tx) => {
+      const existing = await tx
+        .select({ id: tenants.id })
+        .from(tenants)
+        .where(
+          and(
+            isNull(tenants.deletedAt),
+            sql`lower(btrim(${tenants.name})) = lower(btrim(${normalizedName}))`,
+          ),
+        )
+        .limit(1);
+      return existing.length > 0;
     });
   },
 
@@ -59,15 +99,30 @@ export const authRepository = {
     db: LingShuDb,
     input: RegisterMerchantAtomicInput,
   ): Promise<{ tenant: TenantRow; store: StoreRow; user: UserRow }> {
+    const normalizedCompanyName = input.companyName.trim();
     try {
       return await withAuthLookupTransaction(db, async (tx) => {
-        const existing = await tx
+        const existingMobile = await tx
           .select({ id: users.id })
           .from(users)
           .where(eq(users.mobile, input.mobile))
           .limit(1);
-        if (existing.length > 0) {
+        if (existingMobile.length > 0) {
           throw AppError.conflict('该手机号已注册，请直接登录');
+        }
+
+        const existingTenant = await tx
+          .select({ id: tenants.id })
+          .from(tenants)
+          .where(
+            and(
+              isNull(tenants.deletedAt),
+              sql`lower(btrim(${tenants.name})) = lower(btrim(${normalizedCompanyName}))`,
+            ),
+          )
+          .limit(1);
+        if (existingTenant.length > 0) {
+          throw AppError.conflict(TENANT_NAME_CONFLICT_MESSAGE, 'TENANT_NAME_CONFLICT');
         }
 
         const tenantId = IdFactory.tenant();
@@ -78,9 +133,10 @@ export const authRepository = {
           .insert(tenants)
           .values({
             id: tenantId,
-            name: input.companyName,
+            name: normalizedCompanyName,
             industry: input.industry,
             status: 'UNVERIFIED',
+            entitlementsSnapshot: input.entitlementsSnapshot ?? DEFAULT_TRIAL_SNAPSHOT,
           })
           .returning();
 
@@ -89,7 +145,7 @@ export const authRepository = {
           .values({
             id: storeId,
             tenantId,
-            name: `${input.companyName}（总店）`,
+            name: `${normalizedCompanyName}（总店）`,
             status: 'ACTIVE',
           })
           .returning();
@@ -112,7 +168,11 @@ export const authRepository = {
       });
     } catch (err) {
       if (err instanceof AppError) throw err;
-      if (isPgUniqueViolation(err)) {
+      const violatedConstraint = getPgUniqueViolationConstraint(err);
+      if (violatedConstraint !== null) {
+        if (violatedConstraint === 'uq_tenants_active_name') {
+          throw AppError.conflict(TENANT_NAME_CONFLICT_MESSAGE, 'TENANT_NAME_CONFLICT');
+        }
         throw AppError.conflict('该手机号已注册，请直接登录');
       }
       throw err;

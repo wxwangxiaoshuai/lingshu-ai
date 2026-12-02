@@ -30,6 +30,9 @@ export interface MerchantTenantInfo {
   readonly id: TenantId;
   readonly name: string;
   readonly status?: TenantStatus;
+  readonly isFrozen?: boolean;
+  readonly frozenAt?: string | null;
+  readonly frozenReason?: string | null;
   readonly planCode: PlanCode;
   readonly planName: string;
   readonly creditBalance: number;
@@ -119,8 +122,11 @@ function mapPayloadToState(payload: MerchantAuthPayload) {
       id: payload.tenant.id,
       name: payload.tenant.name,
       status: payload.tenant.status,
-      planCode: (isTrial ? 'KYB_TRIAL' : 'GROWTH') as PlanCode,
-      planName: isTrial ? '体验版' : '成长版',
+      isFrozen: Boolean(payload.tenant.isFrozen),
+      frozenAt: payload.tenant.frozenAt ?? null,
+      frozenReason: payload.tenant.frozenReason ?? null,
+      planCode: (payload.tenant.planCode ?? (isTrial ? 'KYB_TRIAL' : 'GROWTH')) as PlanCode,
+      planName: payload.tenant.planName ?? (isTrial ? '认证体验版' : '全域增长版'),
       creditBalance: 0,
       telecomBalanceMicros: 0,
       entitlementKeys: DEFAULT_ENTITLEMENTS,
@@ -224,7 +230,11 @@ export function MerchantSessionProvider(props: {
       setRemoteStores([]);
       setRemoteStatus('unauthenticated');
       const path = typeof window !== 'undefined' ? window.location.pathname : '';
-      const isAuthPage = path === '/login' || path === '/register' || path === '/forgot-password';
+      const isAuthPage =
+        path === '/login' ||
+        path === '/register' ||
+        path === '/forgot-password' ||
+        path.startsWith('/invite/');
       if (!isAuthPage) {
         toast.warning('登录状态已过期，请重新登录', { id: 'merchant-session-expired' });
       }

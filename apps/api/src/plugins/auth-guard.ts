@@ -8,17 +8,18 @@ import {
   type TenantContext,
 } from '@lingshu/shared';
 import { resolveCookieSecure, type ApiEnv } from '../config/env.js';
+import {
+  SESSION_TTL_SECONDS,
+  type SessionRecord,
+  type SessionStorePort,
+} from '../infra/session.store.js';
+import { resolveOwnerActiveStoreId } from '../modules/auth/auth.service.js';
 import type {
   AuthDataStorePort,
   AuthStoreEntity,
   AuthTenantEntity,
   AuthUserEntity,
 } from '../modules/auth/auth.store.js';
-import {
-  SESSION_TTL_SECONDS,
-  type SessionRecord,
-  type SessionStorePort,
-} from '../modules/auth/session.store.js';
 
 /** 双端统一 Host-Only Cookie 名（不设 Domain，通过商家端/管理端不同二级域名 + Redis scope 纵深隔离） */
 export const SESSION_COOKIE_NAME = 'ls_sid';
@@ -29,7 +30,6 @@ export function setSessionCookie(
   scope: SessionScope,
   secure: boolean,
 ): void {
-  // P1-4：256-bit 随机 sid 直接以 signed: false + Host-Only（不设 Domain）写入
   reply.setCookie(SESSION_COOKIE_NAME, sid, {
     httpOnly: true,
     sameSite: 'lax',
@@ -61,7 +61,6 @@ declare module 'fastify' {
 
 export interface MerchantAuthGuardOptions {
   readonly permission?: PermissionCode;
-  /** 默认 false；仅 AI 外呼与直播等强监管能力显式置 true，基础经营能力免 KYB 放行（BR-08） */
   readonly requireKyb?: boolean;
   readonly isWriteAction?: boolean;
   readonly loadStores?: boolean;
@@ -114,6 +113,18 @@ export function createAuthGuards(deps: {
           throw AppError.forbidden('当前企业账号已归档，无法访问');
         }
 
+        // CHG-02.1：非老板员工绑定门店冻结或软删拦截
+        if (identity.user.role !== 'tenant_owner') {
+          const boundStore = identity.boundStore;
+          if (!boundStore || boundStore.deletedAt !== null || boundStore.status === 'FROZEN') {
+            throw AppError.of({
+              code: 'STORE_FROZEN',
+              httpStatus: 403,
+              message: '所属门店已冻结，请联系企业主理人处理。',
+            });
+          }
+        }
+
         if (opts.permission) {
           assertPermission({ role: identity.user.role }, opts.permission);
         }
@@ -122,7 +133,8 @@ export function createAuthGuards(deps: {
           throw AppError.tenantUnverified('开通直播与 AI 外呼需完成企业认证');
         }
 
-        if (opts.isWriteAction && identity.tenant.status === 'FROZEN_READONLY') {
+        // CHG-02.2：独立风控冻结字段 OR 原 FROZEN_READONLY 均拦截写操作
+        if (opts.isWriteAction && (identity.tenant.isFrozen || identity.tenant.status === 'FROZEN_READONLY')) {
           throw AppError.of({
             code: 'TENANT_FROZEN_READONLY',
             httpStatus: 403,
@@ -130,8 +142,19 @@ export function createAuthGuards(deps: {
           });
         }
 
-        const activeStores =
-          requestedStoreId || opts.loadStores ? await deps.dataStore.listActiveStores(session.tenantId) : undefined;
+        const ownerBoundStoreActive =
+          identity.boundStore !== null &&
+          identity.boundStore.deletedAt === null &&
+          identity.boundStore.status === 'ACTIVE';
+
+        const needActiveStores =
+          Boolean(requestedStoreId) ||
+          Boolean(opts.loadStores) ||
+          (identity.user.role === 'tenant_owner' && !ownerBoundStoreActive);
+
+        const activeStores = needActiveStores
+          ? await deps.dataStore.listActiveStores(session.tenantId)
+          : undefined;
 
         let resolvedStoreId: StoreId | undefined;
         if (identity.user.role === 'tenant_owner') {
@@ -142,7 +165,9 @@ export function createAuthGuards(deps: {
             }
             resolvedStoreId = matched.id;
           } else {
-            resolvedStoreId = identity.user.storeId ?? activeStores?.[0]?.id;
+            resolvedStoreId = activeStores
+              ? resolveOwnerActiveStoreId(identity.user, activeStores)
+              : identity.user.storeId ?? undefined;
           }
         } else {
           if (requestedStoreId && requestedStoreId !== identity.user.storeId) {
@@ -154,7 +179,6 @@ export function createAuthGuards(deps: {
           resolvedStoreId = identity.user.storeId ?? undefined;
         }
 
-        // P1-1：按节流窗口同步刷新浏览器 Cookie Max-Age，使滑动续期在浏览器端真实生效
         if (shouldRefreshCookie) {
           setSessionCookie(reply, session.sid, 'merchant', cookieSecure);
         }
@@ -202,7 +226,6 @@ export function createAuthGuards(deps: {
           assertPermission({ role: user.role }, opts.permission);
         }
 
-        // P1-1：节流刷新管理端浏览器 Cookie Max-Age
         if (shouldRefreshCookie) {
           setSessionCookie(reply, session.sid, 'admin', cookieSecure);
         }

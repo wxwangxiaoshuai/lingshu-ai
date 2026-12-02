@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -18,12 +19,15 @@ afterEach(() => {
 });
 
 function renderMerchantApp(initialPath: string, override: MerchantSessionOverride = {}) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
-    <MemoryRouter initialEntries={[initialPath]}>
-      <MerchantSessionProvider initialOverride={override}>
-        <App />
-      </MerchantSessionProvider>
-    </MemoryRouter>,
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={[initialPath]}>
+        <MerchantSessionProvider initialOverride={override}>
+          <App />
+        </MerchantSessionProvider>
+      </MemoryRouter>
+    </QueryClientProvider>,
   );
 }
 
@@ -60,12 +64,40 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     expect(globalThis.localStorage.getItem('ls.merchant.currentStoreId')).toBe('st_jingan_01');
   });
 
-  it('AC-01 & P1-02: /settings 自动跳转首个有权子页，未知子路径 /settings/nonexistent 渲染 404', () => {
+  it('AC-01 & P1-02: /settings 自动跳转首个有权子页，未知子路径 /settings/nonexistent 渲染 404', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          ok: true,
+          data: {
+            items: [
+              {
+                id: 'st_hq_01',
+                name: '星辰总店',
+                city: '上海',
+                address: '南京西路 1 号',
+                status: 'ACTIVE',
+                activeMemberCount: 1,
+                totalMemberCount: 1,
+                isPrimary: true,
+                createdAt: new Date().toISOString(),
+              },
+            ],
+            quota: { activeCount: 1, maxStores: 1, planCode: 'KYB_TRIAL', planName: '认证体验版' },
+          },
+          traceId: 'trc_st_1',
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    );
     renderMerchantApp('/settings');
 
     const subNav = screen.getByRole('navigation', { name: '设置子导航' });
     expect(subNav.querySelectorAll('a')).toHaveLength(5);
-    expect(screen.getByRole('heading', { name: '门店管理即将上线' })).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.getByText('星辰总店')).toBeTruthy();
+    });
+    expect(screen.getByText('1 / 1')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('link', { name: '订阅与账本' }));
     expect(screen.getByRole('heading', { name: '订阅与账本即将上线' })).toBeTruthy();
@@ -345,5 +377,46 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
       expect(screen.getByText('当前门店：徐汇分店')).toBeTruthy();
     });
     expect(globalThis.localStorage.getItem(MERCHANT_STORE_STORAGE_KEY)).toBe('st_branch_02');
+  });
+
+  it('996 UI-04 & UI-05: 风控冻结租户顶部常驻浅红 TopBanner，公开页 /invite/:token 展示受邀信息与失效态', async () => {
+    renderMerchantApp('/workbench', {
+      tenant: {
+        id: 'tn_frozen_01' as TenantId,
+        name: '风控冻结测试企业',
+        status: 'ACTIVE',
+        isFrozen: true,
+        frozenReason: '异常外呼核查',
+        planCode: 'GROWTH',
+        planName: '全域增长版',
+        creditBalance: 0,
+        telecomBalanceMicros: 0,
+        entitlementKeys: ['workbench'],
+      },
+    });
+    expect(screen.getByText(/当前企业账号已被平台风控冻结（原因：异常外呼核查）/)).toBeTruthy();
+    cleanup();
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          ok: true,
+          data: {
+            tenantName: '星光咖啡',
+            storeName: '星光咖啡（总店）',
+            role: 'store_operator',
+            roleLabel: '门店运营',
+            expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+          },
+          traceId: 'trc_inv_1',
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    );
+    renderMerchantApp('/invite/valid-token-123', { status: 'unauthenticated', user: null, tenant: null });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: '受邀加入「星光咖啡」' })).toBeTruthy();
+    });
+    expect(screen.getByRole('button', { name: '提交加入申请' })).toBeTruthy();
   });
 });

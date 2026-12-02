@@ -11,9 +11,34 @@ import {
 } from '@lingshu/redis';
 import { ApiResult, createLogger } from '@lingshu/shared';
 import { loadEnv, type ApiEnv } from './config/env.js';
-import { createAuthGuards } from './plugins/auth-guard.js';
-import { registerErrorAndTraceHooks } from './plugins/error-handler.js';
-import { registerAuthRoutes } from './modules/auth/auth.routes.js';
+import {
+  createInMemoryDatabaseState,
+  type InMemoryDatabaseState,
+} from './infra/in-memory-db.js';
+import {
+  createInMemorySessionStore,
+  createRedisSessionStore,
+  type SessionStorePort,
+} from './infra/session.store.js';
+import {
+  createAliyunSmsAdapter,
+  createDevFixedSmsAdapter,
+  type SmsProviderPort,
+} from './infra/sms.port.js';
+import {
+  createInMemorySmsService,
+  createRedisSmsService,
+  type SmsService,
+} from './infra/sms.service.js';
+import { registerAdminOpsRoutes } from './modules/admin/admin-ops.routes.js';
+import { registerAdminTenantRoutes } from './modules/admin/admin-tenant.routes.js';
+import { createAdminTenantService } from './modules/admin/admin-tenant.service.js';
+import {
+  createInMemoryAdminTenantDataStore,
+  createPgAdminTenantDataStore,
+  type AdminTenantDataStorePort,
+} from './modules/admin/admin-tenant.store.js';
+import { registerAdminAuthRoutes, registerMerchantAuthRoutes } from './modules/auth/auth.routes.js';
 import { createAuthService } from './modules/auth/auth.service.js';
 import {
   createInMemoryAuthDataStore,
@@ -21,23 +46,26 @@ import {
   type AuthDataStorePort,
 } from './modules/auth/auth.store.js';
 import { hashPassword, isStrongPassword } from './modules/auth/password.js';
-import {
-  createInMemorySessionStore,
-  createRedisSessionStore,
-  type SessionStorePort,
-} from './modules/auth/session.store.js';
-import {
-  createAliyunSmsAdapter,
-  createDevFixedSmsAdapter,
-  type SmsProviderPort,
-} from './modules/auth/sms.port.js';
-import {
-  createInMemorySmsService,
-  createRedisSmsService,
-  type SmsService,
-} from './modules/auth/sms.service.js';
+import { registerPublicBillingRoutes } from './modules/billing/billing.routes.js';
+import { registerMerchantKybRoutes } from './modules/kyb/kyb.routes.js';
 import { createKybService, createMockKybProvider, type KybProviderPort } from './modules/kyb/kyb.service.js';
-import { registerM1Routes } from './modules/m1/m1.routes.js';
+import { registerMerchantStoreRoutes } from './modules/store/store.routes.js';
+import { createStoreService } from './modules/store/store.service.js';
+import {
+  createInMemoryStoreDataStore,
+  createPgStoreDataStore,
+  type StoreDataStorePort,
+} from './modules/store/store.store.js';
+import { createInviteService } from './modules/team/invite.service.js';
+import { registerMerchantTeamRoutes, registerPublicInviteRoutes } from './modules/team/team.routes.js';
+import { createTeamService } from './modules/team/team.service.js';
+import {
+  createInMemoryTeamDataStore,
+  createPgTeamDataStore,
+  type TeamDataStorePort,
+} from './modules/team/team.store.js';
+import { createAuthGuards } from './plugins/auth-guard.js';
+import { registerErrorAndTraceHooks } from './plugins/error-handler.js';
 
 export interface BuildAppOptions {
   readonly env?: ApiEnv;
@@ -48,7 +76,11 @@ export interface BuildAppOptions {
   readonly smsProvider?: SmsProviderPort;
   readonly smsService?: SmsService;
   readonly sessionStore?: SessionStorePort;
+  readonly inMemoryDb?: InMemoryDatabaseState;
   readonly authDataStore?: AuthDataStorePort;
+  readonly storeDataStore?: StoreDataStorePort;
+  readonly teamDataStore?: TeamDataStorePort;
+  readonly adminTenantDataStore?: AdminTenantDataStorePort;
   readonly readinessCheck?: () => Promise<boolean>;
 }
 
@@ -62,7 +94,7 @@ async function checkInfraReadiness(db?: DbPoolHandle, redis?: RedisHandle): Prom
 }
 
 /**
- * Composition Root（组合根）：显式工厂装配 PG/Redis 基础设施、分布式锁、认证守卫与业务路由
+ * Composition Root（组合根）：显式工厂装配 PG/Redis 基础设施、分布式锁、认证守卫与三域隔离路由
  */
 export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInstance> {
   const env = opts.env ?? loadEnv();
@@ -83,8 +115,24 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   const lock: DistributedLockPort =
     opts.lock ?? (redisHandle ? createRedisLock(redisHandle.client, logger) : createInMemoryLock(logger));
 
-  const dataStore: AuthDataStorePort =
-    opts.authDataStore ?? (dbHandle ? createPgAuthDataStore(dbHandle.db) : createInMemoryAuthDataStore());
+  // P0-2 修复：无 PG 时创建唯一共享内存数据库状态，分别注入 auth / store / team / admin
+  const memState = dbHandle ? undefined : (opts.inMemoryDb ?? createInMemoryDatabaseState());
+
+  const authDataStore: AuthDataStorePort =
+    opts.authDataStore ??
+    (dbHandle ? createPgAuthDataStore(dbHandle.db) : createInMemoryAuthDataStore(memState!));
+
+  const storeDataStore: StoreDataStorePort =
+    opts.storeDataStore ??
+    (dbHandle ? createPgStoreDataStore(dbHandle.db) : createInMemoryStoreDataStore(memState!));
+
+  const teamDataStore: TeamDataStorePort =
+    opts.teamDataStore ??
+    (dbHandle ? createPgTeamDataStore(dbHandle.db) : createInMemoryTeamDataStore(memState!));
+
+  const adminTenantDataStore: AdminTenantDataStorePort =
+    opts.adminTenantDataStore ??
+    (dbHandle ? createPgAdminTenantDataStore(dbHandle.db) : createInMemoryAdminTenantDataStore(memState!));
 
   // 仅非生产内存态联调支持通过环境变量初始化管理员（严禁硬编码密码）
   if (
@@ -96,7 +144,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     isStrongPassword(process.env.ADMIN_SEED_PASSWORD)
   ) {
     const passwordHash = await hashPassword(process.env.ADMIN_SEED_PASSWORD);
-    await dataStore.upsertPlatformAdmin({
+    await authDataStore.upsertPlatformAdmin({
       mobile: process.env.ADMIN_SEED_MOBILE.trim(),
       displayName: process.env.ADMIN_SEED_NAME?.trim() || '平台管理员',
       passwordHash,
@@ -116,6 +164,11 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
             accessKeySecret: env.ALIYUN_SMS_ACCESS_KEY_SECRET ?? '',
             signName: env.ALIYUN_SMS_SIGN_NAME ?? '',
             templateCode: env.ALIYUN_SMS_TEMPLATE_CODE ?? '',
+            notifyTemplateCodes: {
+              member_created: env.ALIYUN_SMS_NOTIFY_TEMPLATE_CODE_MEMBER_CREATED,
+              password_reset: env.ALIYUN_SMS_NOTIFY_TEMPLATE_CODE_PASSWORD_RESET,
+              join_request_approved: env.ALIYUN_SMS_NOTIFY_TEMPLATE_CODE_JOIN_APPROVED,
+            },
           },
           logger,
         )
@@ -127,8 +180,16 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       ? createRedisSmsService({ redis: redisHandle.client, provider: smsProvider, env, logger })
       : createInMemorySmsService({ provider: smsProvider, env, logger }));
 
-  const guards = createAuthGuards({ sessionStore, dataStore, env });
-  const authService = createAuthService({ dataStore, sessionStore, smsService, logger });
+  const guards = createAuthGuards({ sessionStore, dataStore: authDataStore, env });
+  const authService = createAuthService({ dataStore: authDataStore, sessionStore, smsService, logger });
+  const storeService = createStoreService({ storeStore: storeDataStore, sessionStore, lock, logger });
+  const teamService = createTeamService({ teamStore: teamDataStore, sessionStore, smsProvider, lock, logger });
+  const inviteService = createInviteService({ teamStore: teamDataStore, smsService, smsProvider, lock, logger });
+  const adminTenantService = createAdminTenantService({ adminTenantStore: adminTenantDataStore, sessionStore, logger });
+  const kybService = createKybService({
+    provider: opts.kybProvider ?? createMockKybProvider(),
+    logger,
+  });
 
   const app = Fastify({
     loggerInstance: logger as unknown as FastifyBaseLogger,
@@ -136,7 +197,6 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
 
   let isShuttingDown = false;
 
-  // P1-6：生产环境强制校验 CORS 白名单，严禁反射任意 Origin + credentials
   const allowedOrigins = (env.CORS_ALLOWED_ORIGINS ?? '')
     .split(',')
     .map((s) => s.trim())
@@ -152,7 +212,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   await app.register(cookie, { secret: env.COOKIE_SECRET });
   registerErrorAndTraceHooks(app);
 
-  // 健康探针：/healthz（进程存活）与 /readyz（PG/Redis 就绪检查，滚动发布零中断必备）
+  // 健康探针：/healthz 与 /readyz
   app.get('/healthz', async (req) => ApiResult.ok({ status: 'ok' }, req.traceId));
   app.get('/readyz', async (req, reply) => {
     if (isShuttingDown) {
@@ -162,13 +222,33 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     return reply.status(ready ? 200 : 503).send(ApiResult.ok({ status: ready ? 'ready' : 'not_ready' }, req.traceId));
   });
 
-  const kybService = createKybService({
-    provider: opts.kybProvider ?? createMockKybProvider(),
-    logger,
-  });
+  // 三域显式入口与 Path 物理隔离：merchant / admin / public
+  await app.register(
+    async (merchantApp) => {
+      registerMerchantAuthRoutes(merchantApp, { authService, guards, env });
+      registerMerchantKybRoutes(merchantApp, { kybService, lock, guards });
+      registerMerchantStoreRoutes(merchantApp, { storeService, guards });
+      registerMerchantTeamRoutes(merchantApp, { teamService, inviteService, guards });
+    },
+    { prefix: '/api/v1/merchant' },
+  );
 
-  registerAuthRoutes(app, { authService, guards, env });
-  registerM1Routes(app, { kybService, lock, guards, dataStore });
+  await app.register(
+    async (adminApp) => {
+      registerAdminAuthRoutes(adminApp, { authService, guards, env });
+      registerAdminTenantRoutes(adminApp, { adminTenantService, guards });
+      registerAdminOpsRoutes(adminApp, { adminTenantService, guards });
+    },
+    { prefix: '/api/v1/admin' },
+  );
+
+  await app.register(
+    async (publicApp) => {
+      registerPublicBillingRoutes(publicApp);
+      registerPublicInviteRoutes(publicApp, { inviteService });
+    },
+    { prefix: '/api/v1/public' },
+  );
 
   app.addHook('onClose', async () => {
     isShuttingDown = true;
