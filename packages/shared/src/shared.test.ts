@@ -5,11 +5,24 @@ import {
   AppError,
   assertPermission,
   CosPaths,
+  CREDIT_ACCOUNT_STATUSES,
+  CREDIT_BUCKET_CATEGORIES,
+  CREDIT_BUCKET_STATUSES,
+  CREDIT_HOLD_STATUSES,
+  CREDIT_LEDGER_ENTRY_TYPES,
+  CREDIT_REVOKE_MODES,
+  CreditAccountStatusSchema,
+  CreditBucketCategorySchema,
+  CreditBucketStatusSchema,
+  CreditHoldStatusSchema,
+  CreditLedgerEntryTypeSchema,
+  CreditRevokeModeSchema,
   createLogger,
   CursorResult,
   hasAnyPermission,
   hasPermission,
   IdFactory,
+  LedgerAllocationIdSchema,
   ORDER_FULFILLMENT_STATUSES,
   ORDER_PAYMENT_STATUSES,
   OrderFulfillmentStatusSchema,
@@ -29,6 +42,7 @@ import {
   SessionScopeSchema,
   SmsSceneSchema,
   SseEvent,
+  SYSTEM_CREDIT_ACTOR_ID,
   SYSTEM_PAYMENT_ACTOR_ID,
   TENANT_INDUSTRIES,
   TENANT_INDUSTRY_LABELS,
@@ -199,5 +213,41 @@ describe('@lingshu/shared 基础协议与静态工厂', () => {
     expect(output).not.toContain('NESTED_V3_KEY');
     expect(output).not.toContain('DEEP_CIPHER');
     expect(output).toContain('[REDACTED]');
+  });
+
+  it('995 独立积分中心枚举、权限、Branded ID 与 RedisKeys 应符合契约', () => {
+    expect(CREDIT_ACCOUNT_STATUSES).toEqual(['ACTIVE', 'FROZEN']);
+    expect(CREDIT_BUCKET_CATEGORIES).toEqual(['GIFT', 'SUBSCRIPTION', 'TOPUP', 'COMPENSATION', 'CUSTOM']);
+    expect(CREDIT_BUCKET_STATUSES).toEqual(['ACTIVE', 'DEPLETED', 'EXPIRED', 'REVOKED']);
+    expect(CREDIT_HOLD_STATUSES).toEqual(['HELD', 'COMMITTED', 'RELEASED', 'EXPIRED']);
+    expect(CREDIT_LEDGER_ENTRY_TYPES).toEqual([
+      'GRANT',
+      'CONSUME',
+      'REFUND',
+      'REVOKE',
+      'EXPIRE',
+      'ADJUST',
+      'OVERDRAFT_REPAY',
+    ]);
+    expect(CREDIT_REVOKE_MODES).toEqual(['STRICT_FULL', 'REVOKE_REMAINING']);
+
+    expect(CreditAccountStatusSchema.parse('FROZEN')).toBe('FROZEN');
+    expect(CreditBucketCategorySchema.parse('COMPENSATION')).toBe('COMPENSATION');
+    expect(CreditBucketStatusSchema.parse('REVOKED')).toBe('REVOKED');
+    expect(CreditHoldStatusSchema.parse('EXPIRED')).toBe('EXPIRED');
+    expect(CreditLedgerEntryTypeSchema.parse('OVERDRAFT_REPAY')).toBe('OVERDRAFT_REPAY');
+    expect(CreditRevokeModeSchema.parse('STRICT_FULL')).toBe('STRICT_FULL');
+
+    expect(hasPermission('platform_admin', 'admin.billing.adjust')).toBe(true);
+    expect(hasPermission('tenant_owner', 'admin.billing.adjust')).toBe(false);
+    expect(hasPermission('store_manager', 'billing.view')).toBe(true);
+
+    const alcId = IdFactory.ledgerAllocation();
+    expect(LedgerAllocationIdSchema.parse(alcId)).toBe(alcId);
+    expect(alcId.startsWith('alc_')).toBe(true);
+    expect(SYSTEM_CREDIT_ACTOR_ID).toBe('usr_system_credit');
+
+    const tid = IdFactory.tenant();
+    expect(RedisKeys.creditAvail(tid)).toBe(`ls:${tid}:credit:avail`);
   });
 });

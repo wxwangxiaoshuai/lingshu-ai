@@ -48,6 +48,9 @@ export const RedisKeys = {
   idempotency(tenantId: TenantId, scope: string, key: string): string {
     return `ls:${tenantId}:idem:${scope}:${key}`;
   },
+  creditAvail(tenantId: TenantId): string {
+    return `ls:${tenantId}:credit:avail`;
+  },
 } as const;
 
 /** 腾讯云 COS 租户隔离路径构造器 */

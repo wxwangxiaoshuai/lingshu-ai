@@ -1,6 +1,11 @@
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
+import {
+  createInMemoryCreditGateAdapter,
+  createRedisCreditGateAdapter,
+  type CreditGatePort,
+} from '@lingshu/billing';
 import { createDbPool, type DbPoolHandle } from '@lingshu/db';
 import {
   createInMemoryLock,
@@ -56,6 +61,14 @@ import {
 } from './modules/auth/auth.store.js';
 import { hashPassword, isStrongPassword } from './modules/auth/password.js';
 import { registerPublicBillingRoutes } from './modules/billing/billing.routes.js';
+import { registerAdminCreditRoutes } from './modules/credit/admin-credit.routes.js';
+import { createInMemoryCreditStore } from './modules/credit/credit.in-memory.store.js';
+import { createCreditMaintenanceJobs, type CreditMaintenanceJobs } from './modules/credit/credit-maintenance.jobs.js';
+import { createCreditQueryPort, type CreditQueryPort } from './modules/credit/credit-query.port.js';
+import { createCreditService, type CreditService } from './modules/credit/credit.service.js';
+import { createPgCreditStore, type CreditStorePort } from './modules/credit/credit.store.js';
+import type { CreditEventHooks } from './modules/credit/domain/credit.types.js';
+import { registerMerchantCreditRoutes } from './modules/credit/merchant-credit.routes.js';
 import { registerMerchantKybRoutes } from './modules/kyb/kyb.routes.js';
 import { createKybService, createMockKybProvider, type KybProviderPort } from './modules/kyb/kyb.service.js';
 import { registerAdminOrderRoutes } from './modules/order/admin-order.routes.js';
@@ -107,9 +120,17 @@ export interface OrderCenterRuntime {
   readonly mockWechatState?: MockWechatGatewayState;
 }
 
+export interface CreditCenterRuntime {
+  readonly creditService: CreditService;
+  readonly creditQueryPort: CreditQueryPort;
+  readonly creditGate: CreditGatePort;
+  readonly jobs: CreditMaintenanceJobs;
+}
+
 declare module 'fastify' {
   interface FastifyInstance {
     orderCenter: OrderCenterRuntime;
+    creditCenter: CreditCenterRuntime;
   }
 }
 
@@ -128,6 +149,9 @@ export interface BuildAppOptions {
   readonly teamDataStore?: TeamDataStorePort;
   readonly adminTenantDataStore?: AdminTenantDataStorePort;
   readonly orderStore?: OrderStorePort;
+  readonly creditStore?: CreditStorePort;
+  readonly creditGate?: CreditGatePort;
+  readonly creditEventHooks?: CreditEventHooks;
   readonly paymentChannelRegistry?: PaymentChannelRegistry;
   readonly orderFulfillmentRegistry?: OrderFulfillmentRegistry;
   readonly mockWechatGatewayState?: MockWechatGatewayState;
@@ -187,6 +211,13 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
 
   const orderStore: OrderStorePort =
     opts.orderStore ?? (dbHandle ? createPgOrderStore(dbHandle.db) : createInMemoryOrderStore(memState!));
+
+  const creditStore: CreditStorePort =
+    opts.creditStore ?? (dbHandle ? createPgCreditStore(dbHandle.db) : createInMemoryCreditStore(memState!));
+
+  const creditGate: CreditGatePort =
+    opts.creditGate ??
+    (redisHandle ? createRedisCreditGateAdapter(redisHandle.client) : createInMemoryCreditGateAdapter());
 
   const channelRegistry = opts.paymentChannelRegistry ?? createPaymentChannelRegistry();
   let mockWechatState = opts.mockWechatGatewayState;
@@ -299,6 +330,28 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     lock,
     logger,
   });
+  const creditAvailTtlSeconds = env.CREDIT_REDIS_AVAIL_TTL_SECONDS ?? 21_600;
+  const creditService = createCreditService({
+    store: creditStore,
+    gate: creditGate,
+    lock,
+    logger,
+    hooks: opts.creditEventHooks,
+    config: {
+      redisAvailTtlSeconds: creditAvailTtlSeconds,
+      maxActiveHoldsPerTenant: env.CREDIT_MAX_ACTIVE_HOLDS_PER_TENANT ?? 100,
+      maxSingleHoldPoints: env.CREDIT_MAX_SINGLE_HOLD_POINTS ?? 1_000_000,
+      lowBalanceThresholdPoints: env.CREDIT_LOW_BALANCE_THRESHOLD_POINTS ?? 100,
+    },
+  });
+  const creditQueryPort = createCreditQueryPort(creditStore);
+  const creditJobs = createCreditMaintenanceJobs({
+    store: creditStore,
+    gate: creditGate,
+    creditService,
+    logger,
+    redisAvailTtlSeconds: creditAvailTtlSeconds,
+  });
 
   const app = Fastify({
     loggerInstance: logger as unknown as FastifyBaseLogger,
@@ -312,6 +365,12 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     channelRegistry,
     timeoutSweepJob,
     mockWechatState,
+  });
+  app.decorate('creditCenter', {
+    creditService,
+    creditQueryPort,
+    creditGate,
+    jobs: creditJobs,
   });
 
   let isShuttingDown = false;
@@ -349,6 +408,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       registerMerchantStoreRoutes(merchantApp, { storeService, guards });
       registerMerchantTeamRoutes(merchantApp, { teamService, inviteService, guards });
       registerMerchantOrderRoutes(merchantApp, { orderService, guards });
+      registerMerchantCreditRoutes(merchantApp, { creditQueryPort, guards });
     },
     { prefix: '/api/v1/merchant' },
   );
@@ -359,6 +419,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       registerAdminTenantRoutes(adminApp, { adminTenantService, guards });
       registerAdminOpsRoutes(adminApp, { adminTenantService, guards });
       registerAdminOrderRoutes(adminApp, { orderService, refundService, guards });
+      registerAdminCreditRoutes(adminApp, { creditService, creditQueryPort, jobs: creditJobs, guards });
     },
     { prefix: '/api/v1/admin' },
   );

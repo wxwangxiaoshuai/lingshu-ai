@@ -34,9 +34,9 @@ lingshu-ai/
 ├── package.json
 ├── docker/                         # 生产 Dockerfile 与 docker-compose（PG/pgvector, Redis）
 ├── apps/
-│   ├── api/                        # 云端控制面 + 商家 BFF + 订阅/KYB + WSS 桌面端信令网关 + SSE 流
+│   ├── api/                        # 云端控制面 + 商家 BFF + 支付与订单中心 + 订阅/KYB + WSS 桌面端信令网关 + SSE 流
 │   ├── agent-worker/               # DSH Cordis 插件宿主（dsh --profile lingshu-cloud），无状态水平扩展
-│   ├── job-worker/                 # BullMQ 异步队列（GEO 探针 / 追爆生产 / Skill 提炼 / Hold 超时回收）
+│   ├── job-worker/                 # BullMQ 异步队列（超时订单关单 / GEO 探针 / 追爆生产 / Skill 提炼 / Hold 超时回收）
 │   ├── web-merchant/               # 商家端（React 19 + Vite + Tailwind，飞书极简零紫色 + A2UI 渲染引擎）
 │   ├── web-admin/                  # 管理端 Control Plane（租户 KYB / 计价配置 / 毛利大盘 / Session 回放）
 │   └── desktop-agent/              # 商家桌面执行端（Electron 托盘 + 指纹浏览器 + Playwright/Patchright）
@@ -74,8 +74,9 @@ lingshu-ai/
 
 | 领域 | 核心表 | 关键字段与职责 |
 |---|---|---|
-| **租户与认证（KYB）** | `tenants`, `stores`, `users`, `kyb_verifications` | 两级租户、多门店、RBAC 角色；记录 9.9 元认证订单、阿里云四要素结果、腾讯云慧眼核身流水与剩余免费试错次数（默认 2 次） |
-| **订阅与双账本** | `subscriptions`, `subscription_addons`, `credit_buckets`, `credit_ledger`, `telecom_ledger`, `pricing_rate_cards` | 四档套餐、同日对齐 Add-on；多 Bucket 积分池（临期赠分/月赠/加油包/透支缓冲）；复式记账流水（含 `idempotency_key`、`cost_cny_micros`、`revenue_cny_micros`） |
+| **租户与认证（KYB）** | `tenants`, `stores`, `users`, `kyb_verifications`, `cos_files` | 两级租户、多门店、RBAC 角色；企业实名认证（阿里云四要素 + 腾讯慧眼 + 2 次自动核验与人工复审，通过 `OrderQueryPort` 校验已付费门槛，与订阅正交解耦）；通用 COS 租户隔离直传元数据 |
+| **支付与订单中心** | `orders`, `payment_transactions`, `refund_orders` | **业务无关**的 1:N 商业化交易三表（全部 `BIGINT` 微元、`FORCE RLS`、无物理外键）：`orders` 存 `bizDomain`/`bizType`/`bizRefId`、价格三元组、`itemsSnapshot` 与正交双状态（`paymentStatus` × `fulfillmentStatus`）；`payment_transactions` 存多渠道支付尝试（≤32 位 `outTradeNo`、`DUPLICATE_PAID` 双付隔离）；`refund_orders` 存部分/全额及双付原路退款流水 |
+| **订阅与双账本** | `subscriptions`, `subscription_addons`, `credit_buckets`, `credit_ledger`, `telecom_ledger`, `pricing_rate_cards` | 四档套餐（含 `TRIAL_99` 首次体验）、同日对齐 Add-on；多 Bucket 积分池（临期赠分/月赠/加油包/透支缓冲）；复式记账流水（含 `idempotency_key`、`cost_cny_micros`、`revenue_cny_micros`）；通过 `OrderFulfillmentRegistry` 订阅订单中心履约 |
 | **Agent 与观测回放** | `sessions`, `session_handoffs`, `hitl_approvals`, `desktop_nodes`, `social_accounts` | `sessions` 存元数据索引 + 腾讯云 COS 归档路径；`session_handoffs` 按 `lead_id` 关联跨 Agent 会话；`hitl_approvals` 记录 L1/L2 审批及老板改稿 diff |
 | **业务与数据飞轮** | `brand_kb_chunks`, `geo_probes`, `content_jobs`, `leads`, `tenant_skills` | `brand_kb_chunks` 存 pgvector 向量切片；`geo_probes` 存各 AI 引擎探测排名；`leads` 存活码归因与生命周期；`tenant_skills` 存租户私有/官方热加载 Skill |
 
@@ -97,6 +98,6 @@ lingshu-ai/
 
 | 里程碑 | 周期 | 交付目标（可演示、可验收） |
 |---|---|---|
-| **M1：工程底座与商业化闭环** | 第 1~3 周 | 初始化 `lingshu-ai` Monorepo、PG/Redis/COS 环境、两级租户 + 9.9 元企业 KYB（阿里云四要素 + 腾讯慧眼）、四档订阅与 Redis Lua 防穿仓双账本、管理端基础框架 |
+| **M1：工程底座与商业化闭环** | 第 1~3 周 | 初始化 `lingshu-ai` Monorepo、PG/Redis/COS 环境、两级租户 + 独立支付与订单中心（1:N 三表与多渠道/履约双注册表）+ 四档订阅与 Redis Lua 防穿仓双账本 + 独立企业 KYB（阿里云四要素 + 腾讯慧眼）与通用 COS 直传、管理端基础框架 |
 | **M2：DSH 多租户 Runtime 与飞书极简工作台** | 第 4~6 周 | 完成 `apps/agent-worker`（PG+COS `SessionPersistence`、实时 Metering 拦截器、全局合规闸门、跨 Agent Handoff 总线）、商家端飞书极简主工作台（总管家 + A2UI 卡片引擎 + 分级 HITL + 品牌知识库） |
 | **M3：首个增长闭环（追爆 + 桌面发布 + GEO + 企微）** | 第 7~10 周 | 完成 `apps/desktop-agent`（Electron 托盘 + 指纹浏览器 RPA 多平台发布）、追爆内容工厂、无官网 GEO 三明治探针与托管名片页、企微基础私域承接 + 管理端 SessionEvent 回放器上线，启动首批种子商家内测 |

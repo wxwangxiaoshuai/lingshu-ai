@@ -4,9 +4,10 @@ import { Pool } from 'pg';
 import type { Logger, TenantId } from '@lingshu/shared';
 import * as tenantSchema from './schema/tenant.js';
 import * as billingSchema from './schema/billing.js';
+import * as creditSchema from './schema/credit.js';
 import * as orderSchema from './schema/order.js';
 
-export const schema = { ...tenantSchema, ...billingSchema, ...orderSchema };
+export const schema = { ...tenantSchema, ...billingSchema, ...creditSchema, ...orderSchema };
 export type LingShuDb = NodePgDatabase<typeof schema>;
 
 /**

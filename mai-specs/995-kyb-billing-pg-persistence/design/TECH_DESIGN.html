@@ -1,0 +1,637 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <title>独立积分中心（Credit Center）技术方案</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined&amp;icon_names=account_tree,code,database,folder,route,schema,verified&amp;display=block">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/styles/github.min.css" media="(prefers-color-scheme: light)">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/styles/github-dark.min.css" media="(prefers-color-scheme: dark)">
+  <script defer src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/highlight.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/languages/lua.min.js"></script>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --project-accent: #1f5eff;
+      --system-accent: #1f5eff;
+      --accent: var(--project-accent, var(--system-accent));
+      --page: #f7f8fa;
+      --panel: #ffffff;
+      --soft: #eff2f7;
+      --ink: #172132;
+      --muted: #515d6d;
+      --line: #d9dee7;
+      font-family: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--page);
+      color: var(--ink);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --project-accent: #4c82ff;
+        --page: #12161e;
+        --panel: #1a202b;
+        --soft: #222a38;
+        --ink: #edf0f5;
+        --muted: #b1bdd0;
+        --line: #384353;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      max-width: 76rem;
+      margin: 0 auto;
+      padding: 0 clamp(1rem, 4vw, 3.5rem);
+      line-height: 1.7;
+      accent-color: var(--accent);
+    }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    a { color: inherit; text-decoration-color: var(--accent); text-underline-offset: .25em; }
+    p, ul { margin: .6rem 0 0; }
+    h1, h2, h3 { margin: 0; line-height: 1.25; }
+    h1 { font-size: clamp(2.15rem, 4.2vw, 3.4rem); letter-spacing: -.04em; text-wrap: balance; }
+    h2 { font-size: clamp(1.4rem, 2.8vw, 1.9rem); }
+    h3 { font-size: 1.1rem; }
+    .hero {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+      gap: clamp(1.25rem, 4vw, 3rem);
+      align-items: center;
+      padding-block: clamp(2.2rem, 7vw, 5rem) clamp(1.6rem, 4.5vw, 3rem);
+      border-top: 4px solid var(--accent);
+    }
+    .eyebrow { margin: 0 0 .7rem; color: var(--muted); font-size: .85rem; font-weight: 650; }
+    .lead { max-width: 34em; margin-top: .9rem; color: var(--muted); font-size: 1.06rem; }
+    .hero-graphic, .diagram, .table-scroll {
+      min-width: 0;
+      border: 1px solid var(--line);
+      border-radius: 1rem;
+      background: var(--panel);
+    }
+    .hero-graphic { margin: 0; padding: clamp(.6rem, 1.6vw, 1.15rem); }
+    .hero-graphic svg { display: block; width: 100%; height: auto; color: var(--ink); }
+    .hero-graphic .track { fill: none; stroke: var(--line); }
+    .hero-graphic .route { fill: none; stroke: var(--accent); stroke-width: 2.5; }
+    .hero-graphic .arrow { fill: var(--accent); }
+    .hero-graphic .node { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; }
+    .hero-graphic .node-primary { fill: var(--soft); stroke: var(--accent); stroke-width: 2; }
+    .hero-graphic .node-kind { fill: var(--muted); font-size: 13px; }
+    .hero-graphic .node-label { fill: currentColor; font-size: 18px; font-weight: 650; }
+    nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: .4rem 1.25rem;
+      padding-block: .8rem;
+      border-block: 1px solid var(--line);
+      font-size: .92rem;
+    }
+    main { padding-bottom: 4rem; }
+    section { padding-block: clamp(1.5rem, 3.8vw, 2.6rem); border-bottom: 1px solid var(--line); }
+    section > p, section > ul { max-width: 60em; }
+    section > h3 { margin-top: 1.4rem; }
+    figure { margin: 1rem 0 0; }
+    .diagram, .table-scroll { padding: clamp(.75rem, 2vw, 1.25rem); }
+    .diagram-output, .table-scroll, pre { overflow-x: auto; }
+    .diagram-output > svg {
+      display: block;
+      width: clamp(calc(var(--diagram-width) * .85), 100%, var(--diagram-width));
+      max-width: none !important;
+      height: auto;
+      margin-inline: auto;
+    }
+    figcaption, summary { color: var(--muted); font-size: .9rem; }
+    .diagram-output:not([hidden]) + figcaption { margin-top: .8rem; }
+    summary { cursor: pointer; margin-top: .45rem; }
+    table { width: 100%; border-collapse: collapse; text-align: left; font-size: .93rem; }
+    th, td { padding: .5rem .7rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+    pre, code { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; }
+    pre {
+      margin: .7rem 0 0;
+      padding: .9rem 1rem;
+      border: 1px solid var(--line);
+      border-radius: .65rem;
+      background: var(--soft);
+      font-size: .86rem;
+      line-height: 1.6;
+      tab-size: 2;
+    }
+    pre > code.hljs { padding: 0; background: transparent; }
+    :not(pre) > code { overflow-wrap: anywhere; }
+    .material-symbols-outlined { display: none; }
+    .symbols-ready .material-symbols-outlined {
+      display: inline-block;
+      margin-inline-end: .4rem;
+      vertical-align: -.12em;
+      color: var(--muted);
+      font: normal 1.25rem/1 "Material Symbols Outlined";
+      font-feature-settings: "liga";
+      white-space: nowrap;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 1rem;
+      margin-top: 1rem;
+    }
+    .card {
+      border: 1px solid var(--line);
+      border-radius: .85rem;
+      padding: 1rem 1.15rem;
+      background: var(--panel);
+    }
+    .card h3 { margin-bottom: .4rem; }
+    @media (max-width: 52rem) {
+      .hero, .grid-2 { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div>
+      <p class="eyebrow">技术方案 · 开发者审阅</p>
+      <h1>独立积分中心（Credit Center）</h1>
+      <p class="lead">彻底业务无关、防资损闭环的平台级算力积分底座：PostgreSQL 五表复式账本 + Redis Lua 冷启动自愈热闸门 + 三大后台守护任务。</p>
+    </div>
+    <figure class="hero-graphic">
+      <svg viewBox="0 0 540 230" role="img" aria-labelledby="hero-title hero-desc">
+        <title id="hero-title">独立积分中心双层防穿仓与自愈架构</title>
+        <desc id="hero-desc">上层业务域与 AI Runtime 经由 Redis Lua 热闸门与 PostgreSQL 五表复式账本行锁协同，由三大守护任务持续保障恒等式与缓存一致性。</desc>
+        <defs>
+          <marker id="hero-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+            <path class="arrow" d="M0 0 L8 4 L0 8 Z"></path>
+          </marker>
+        </defs>
+        <path class="track" d="M18 42H522 M18 188H522 M270 16V214" stroke-dasharray="4 5"></path>
+        <path class="route" d="M148 115H188" marker-end="url(#hero-arrow)"></path>
+        <path class="route" d="M352 115H392" marker-end="url(#hero-arrow)"></path>
+        <rect class="node" x="14" y="78" width="134" height="74" rx="10"></rect>
+        <rect class="node-primary" x="190" y="64" width="162" height="102" rx="12"></rect>
+        <rect class="node" x="394" y="78" width="132" height="74" rx="10"></rect>
+        <g text-anchor="middle">
+          <text class="node-kind" x="81" y="104">商业化 / Runtime</text>
+          <text class="node-label" x="81" y="130">发分 · 预冻 · 结算</text>
+          <text class="node-kind" x="271" y="96">Redis 热闸门 + PG 锚点锁</text>
+          <text class="node-label" x="271" y="124">五表复式账本</text>
+          <text class="node-kind" x="271" y="148">FORCE RLS · BIGINT</text>
+          <text class="node-kind" x="460" y="104">三大守护 + 审计</text>
+          <text class="node-label" x="460" y="130">恒等式自愈</text>
+        </g>
+      </svg>
+      <figcaption>PG 五表作为唯一事实源，Redis 仅承载带 TTL 与冷启动回填的热闸门，彻底根治幽灵冻结与缓存漂移。</figcaption>
+    </figure>
+  </header>
+
+  <nav aria-label="页内目录">
+    <a href="#arch">设计原则与整体架构</a>
+    <a href="#schema">五表数据结构</a>
+    <a href="#flows">预冻结与结算数据流</a>
+    <a href="#modules">模块与端口抽象</a>
+    <a href="#code">变更清单与核心代码</a>
+    <a href="#summary">方案小结</a>
+  </nav>
+
+  <main>
+    <section id="arch">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">account_tree</span>设计原则与整体架构</h2>
+      <div class="grid-2">
+        <div class="card">
+          <h3>PG 唯一事实源 + Redis `{ avail, ver }` 版本守卫</h3>
+          <p>Redis 维护带 6 小时兜底 TTL 的 Hash <code>ls:{tenantId}:credit:avail</code>（<code>avail</code> 带符号净可用额 + <code>ver</code> 单调版本号）：<code>syncAvailable</code> 仅 <code>newVer &gt;= curVer</code> 覆写，冷启动用 <code>seedIfAbsent</code>（仅缺失写入），失败回补按版本守卫，彻底消灭乱序 402 误拒与幽灵冻结。</p>
+        </div>
+        <div class="card">
+          <h3>账户行锁串行化 + 彻底业务无关</h3>
+          <p><code>credit_accounts</code> 以 <code>tenant_id</code> 为自然主键，所有写操作统一 <code>FOR UPDATE</code> 串行化、递增 <code>version</code> 并先执行到期桶懒核销；通过来源三元组与桶属性驱动发分、扣减与回收，不耦合任何上层套餐或营销枚举。</p>
+        </div>
+      </div>
+      <figure class="diagram" data-diagram>
+        <div class="diagram-output" tabindex="0" hidden></div>
+        <figcaption>上层业务域、AI Runtime 与双端隔离路由统一通过独立积分中心编排，底层复用纯领域引擎、Redis 热闸门与 PG 五表 RLS 仓储。</figcaption>
+        <details>
+          <summary>查看图源</summary>
+          <pre data-mermaid>flowchart TB
+    accTitle: 独立积分中心模块依赖与信任边界架构图
+    subgraph Callers["调用方与双端物理隔离入口"]
+        Biz["上层商业化 / 订单履约\n(支持透传外部 tx + afterCommit)"]
+        Runtime["AI Runtime / LLM 网关\n(hold / commit / release / consumeDirect)"]
+        MerchantAPI["/api/v1/merchant/credits/*\n(billing.view)"]
+        AdminAPI["/api/v1/admin/credits/*\n(admin.overview.read / admin.billing.adjust)"]
+        Jobs["三大守护任务\nHoldExpiry / BucketExpiry / Reconciliation"]
+    end
+
+    subgraph CreditModule["apps/api/src/modules/credit/"]
+        CreditSvc["credit.service.ts\n发分还债 · 双层预冻结 · 跨桶结算 · 回冲 · 来源回收 · 调账冻结"]
+        QueryPort["credit-query.port.ts\nCreditQueryPort (只读视图与批次消耗)"]
+        MaintJobs["credit-maintenance.jobs.ts\n超时 Hold 回收 · 过期桶核销 · 恒等式对账自愈"]
+        CreditStore["credit.store.ts\nPgCreditStore / InMemoryCreditStore"]
+        Hooks["CreditEventHooks\nonLowBalance 低余额预警"]
+    end
+
+    subgraph BillingPkg["packages/billing/"]
+        Domain["domain/buckets.ts\nPRIORITY_THEN_FEFO · 整数毛利 · 回冲/回收规划"]
+        Gate["adapters/redis-lua-hold.adapter.ts\nCreditGatePort (Redis Lua + InMemory)"]
+    end
+
+    subgraph Infra["横切基础设施"]
+        Lock["@lingshu/redis\nDistributedLockPort"]
+        DB["@lingshu/db\n五表复式账本 + auditRepository + FORCE RLS"]
+    end
+
+    Biz --&gt; CreditSvc
+    Runtime --&gt; CreditSvc
+    MerchantAPI --&gt; QueryPort
+    AdminAPI --&gt; CreditSvc
+    AdminAPI --&gt; QueryPort
+    AdminAPI --&gt; MaintJobs
+    Jobs --&gt; MaintJobs
+
+    CreditSvc --&gt; Domain
+    CreditSvc --&gt; Gate
+    CreditSvc --&gt; CreditStore
+    CreditSvc --&gt; Lock
+    CreditSvc --&gt; Hooks
+    MaintJobs --&gt; CreditSvc
+    MaintJobs --&gt; CreditStore
+    MaintJobs --&gt; Gate
+    QueryPort --&gt; CreditStore
+    CreditStore --&gt; DB</pre>
+        </details>
+      </figure>
+    </section>
+
+    <section id="schema">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">database</span>五表复式账本数据结构</h2>
+      <p>五张表统一位于 <code>packages/db/src/schema/credit.ts</code>（迁移脚本 <code>0007_credit_center.sql</code> 先清理旧双表再建新五表），严禁物理外键 DDL，全部金额/积分列使用 <code>BIGINT</code> 整数并开启 <code>ENABLE + FORCE ROW LEVEL SECURITY</code>。</p>
+      <figure class="diagram" data-diagram>
+        <div class="diagram-output" tabindex="0" hidden></div>
+        <figcaption>五表通过逻辑外键 tenant_id / ledger_id / bucket_id 关联，credit_accounts 兼任行锁锚点，credit_ledger_allocations 沉淀 1:N 跨桶分摊与整数毛利。</figcaption>
+        <details>
+          <summary>查看图源</summary>
+          <pre data-mermaid>erDiagram
+    accTitle: 独立积分中心五表复式账本实体关系图
+    credit_accounts ||--o{ credit_buckets : "1:N tenant_id"
+    credit_accounts ||--o{ credit_holds : "1:N tenant_id"
+    credit_accounts ||--o{ credit_ledger : "1:N tenant_id"
+    credit_ledger ||--o{ credit_ledger_allocations : "1:N ledger_id"
+    credit_buckets ||--o{ credit_ledger_allocations : "1:N bucket_id"
+    credit_holds |o--o| credit_ledger : "0..1 ledger_id"
+
+    credit_accounts {
+        text tenant_id PK "所属租户ID 行锁锚点"
+        text status "账户状态 ACTIVE 或 FROZEN"
+        bigint total_remaining_points "ACTIVE桶剩余点数汇总"
+        bigint held_points "HELD在途冻结汇总"
+        bigint overdraft_points "应急透支负债点数"
+        bigint version "乐观版本号"
+        text frozen_reason "风控冻结原因"
+        timestamptz frozen_at "冻结时间"
+    }
+
+    credit_buckets {
+        text id PK "bkt_前缀积分桶主键"
+        text tenant_id FK "所属租户ID RLS隔离键"
+        text bucket_category "桶分类 GIFT/SUBSCRIPTION/TOPUP/COMPENSATION/CUSTOM"
+        integer priority "扣减优先级 数值越小越先扣"
+        bigint total_points "本桶实际入桶总额"
+        bigint remaining_points "本桶当前剩余点数"
+        text status "状态 ACTIVE/DEPLETED/EXPIRED/REVOKED"
+        timestamptz expires_at "过期时间 NULL永不过期"
+        boolean refundable "是否允许来源回收"
+        bigint unit_value_micros "单点折算微元整数"
+        text source_domain "来源业务域"
+        text source_type "来源动作类型"
+        text source_ref_id "来源业务单号"
+    }
+
+    credit_holds {
+        text id PK "hld_前缀预冻结主键"
+        text tenant_id FK "所属租户ID RLS隔离键"
+        text idempotency_key UK "同租户唯一幂等键"
+        text request_fingerprint "参数规范化SHA256指纹"
+        text meter_key "计量项标识"
+        bigint estimated_points "预冻结估算点数"
+        bigint actual_points "结算实耗点数"
+        text status "状态 HELD/COMMITTED/RELEASED/EXPIRED"
+        boolean late_committed "是否超时后迟到结算"
+        boolean allow_overdraft "是否允许应急透支"
+        bigint overdraft_limit_points "透支上限点数默认50"
+        timestamptz expires_at "冻结超时截止时间"
+        text ledger_id FK "关联CONSUME流水ID"
+    }
+
+    credit_ledger {
+        text id PK "ldg_前缀流水主键"
+        text tenant_id FK "所属租户ID RLS隔离键"
+        text idempotency_key UK "同租户唯一幂等键含repay与grant派生"
+        text request_fingerprint "参数规范化SHA256指纹"
+        text entry_type "流水类型 GRANT/CONSUME/REFUND/REVOKE/EXPIRE/ADJUST/OVERDRAFT_REPAY"
+        text meter_key "计量项标识"
+        bigint delta_points "变动点数正入负出"
+        bigint overdraft_delta "透支负债变化量正增负减"
+        bigint balance_after_points "记账后剩余总额快照"
+        bigint overdraft_after_points "记账后透支负债快照"
+        bigint cost_cny_micros "平台采购成本微元"
+        bigint revenue_cny_micros "折算递延收入微元整数汇总"
+        text hold_id FK "关联预冻结ID"
+        text related_ledger_id FK "REFUND指向原CONSUME流水ID"
+        text source_domain "来源业务域"
+        text source_ref_id "来源业务单号"
+    }
+
+    credit_ledger_allocations {
+        text id PK "alc_前缀分摊主键"
+        text tenant_id FK "所属租户ID RLS隔离键"
+        text ledger_id FK "关联流水ID"
+        text bucket_id FK "关联积分桶ID"
+        bigint delta_points "该桶变动点数正入负出"
+        bigint unit_value_micros "桶单点折算微元快照"
+        bigint revenue_cny_micros "分摊折算收入整数"
+    }</pre>
+        </details>
+      </figure>
+      <ul>
+        <li><strong>三项会计恒等式（对账口径，懒核销后恒成立）</strong>：<code>total_remaining_points === Σ(ACTIVE 桶 remaining)</code>、<code>held_points === Σ(HELD estimated)</code>、<code>total_remaining_points - overdraft_points === Σ(ledger.delta_points)</code>。</li>
+        <li><strong>带符号真实净可用额（扣费/查询/Redis 回填口径）</strong>：<code>Σ(未过期 ACTIVE 桶 remaining) - held_points - overdraft_points</code>，允许为负，严禁 <code>MAX(0)</code> 截断。</li>
+        <li><strong>关键部分索引</strong>：<code>idx_credit_buckets_active_expires</code> 与 <code>idx_credit_holds_held_expires</code> 专供扫表任务走索引；<code>idx_credit_ledger_related</code> 与 <code>idx_credit_ledger_source</code> 分别支撑回冲累计校验与批次还债额聚合。</li>
+      </ul>
+    </section>
+
+    <section id="flows">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">route</span>双层预冻结与结算数据流</h2>
+      <figure class="diagram" data-diagram>
+        <div class="diagram-output" tabindex="0" hidden></div>
+        <figcaption>holdCredits 先走 Redis Lua 热闸门（缺失自动双检锁回填 PG 带符号净可用额），再落库 PG 持久化 Hold；任一 PG 校验失败或幂等重放均即时回补 Redis。</figcaption>
+        <details>
+          <summary>查看图源</summary>
+          <pre data-mermaid>sequenceDiagram
+    accTitle: 双层预冻结 holdCredits 与冷启动自愈时序图
+    autonumber
+    participant Caller as AI Runtime / 消费方
+    participant Svc as CreditService
+    participant Gate as RedisCreditGate (Lua)
+    participant Lock as DistributedLockPort
+    participant PG as PostgreSQL (RLS)
+
+    Caller-&gt;&gt;Svc: holdCredits(ctx, estimatedPoints, idempotencyKey, allowOverdraft)
+    Svc-&gt;&gt;Gate: tryHold(tenantId, estimatedPoints, minAllowedBal)
+    alt Redis availKey 缺失 (返回 CACHE_MISS)
+        Gate--&gt;&gt;Svc: CACHE_MISS
+        Svc-&gt;&gt;Lock: withLock(tenant:credit:backfill, ttl=5s)
+        Lock-&gt;&gt;PG: 计算带符号真实净可用额 + account.version
+        PG--&gt;&gt;Lock: (signedNetAvailable, version)
+        Lock-&gt;&gt;Gate: seedIfAbsent(tenantId, signedNetAvailable, version, ttl=6h)
+        Svc-&gt;&gt;Gate: 重试 tryHold
+    end
+    alt 余额不足
+        Gate--&gt;&gt;Svc: INSUFFICIENT
+        Svc--&gt;&gt;Caller: 402 BILLING_INSUFFICIENT_CREDITS
+    else Redis 预扣成功 (返回 gateVer)
+        Gate--&gt;&gt;Svc: OK (nextAvail, gateVer)
+        Svc-&gt;&gt;PG: withTenantTx + FOR UPDATE credit_accounts
+        alt 命中幂等重放
+            PG--&gt;&gt;Svc: 原 Hold (比对 fingerprint)
+            Svc-&gt;&gt;Gate: adjustDeltaIfVersion(+estimatedPoints, gateVer)
+            Svc--&gt;&gt;Caller: 返回原 Hold (replayed=true)
+        else 账户 FROZEN / 超并发上限(100) / 二次净可用不足
+            PG--&gt;&gt;Svc: 回滚抛错
+            Svc-&gt;&gt;Gate: adjustDeltaIfVersion(+estimatedPoints, gateVer)
+            Svc--&gt;&gt;Caller: 403 / 429 / 402
+        else 落库成功
+            PG--&gt;&gt;Svc: INSERT credit_holds(HELD) + held_points += est, version += 1
+            Svc-&gt;&gt;Gate: syncAvailable(signedNetAfter, nextVersion)
+            Svc--&gt;&gt;Caller: 返回 Hold 结果
+        end
+    end</pre>
+        </details>
+      </figure>
+
+      <figure class="diagram" data-diagram>
+        <div class="diagram-output" tabindex="0" hidden></div>
+        <figcaption>预冻结单状态机显式支持超时后的迟到结算（EXPIRED → COMMITTED, lateCommitted=true），不重复扣减 heldPoints 且实耗超余额自动记入透支并打 HIGH 告警。</figcaption>
+        <details>
+          <summary>查看图源</summary>
+          <pre data-mermaid>stateDiagram-v2
+    accTitle: 预冻结单 credit_holds 状态机流转图
+    [*] --&gt; HELD: holdCredits 落库成功
+    HELD --&gt; COMMITTED: commitHold (释放 heldPoints + 跨桶扣减/超额入透支)
+    HELD --&gt; RELEASED: releaseHold (释放 heldPoints + 回补 Redis)
+    HELD --&gt; EXPIRED: HoldExpirySweepJob 超时回收释放 heldPoints
+    EXPIRED --&gt; COMMITTED: 迟到结算 Late Commit (不重复减 heldPoints, WARN告警)
+    RELEASED --&gt; RELEASED: releaseHold 幂等 / commitHold 返回 409
+    COMMITTED --&gt; COMMITTED: commitHold 幂等返回原结果</pre>
+        </details>
+      </figure>
+    </section>
+
+    <section id="modules">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">schema</span>核心模块与端口抽象</h2>
+      <figure class="diagram" data-diagram>
+        <div class="diagram-output" tabindex="0" hidden></div>
+        <figcaption>显式工厂注入装配 CreditService、CreditQueryPort 与三大守护任务；grantCredits 与 revokeBySource 支持外部 tx 透传并返回 afterCommit 钩子。</figcaption>
+        <details>
+          <summary>查看图源</summary>
+          <pre data-mermaid>classDiagram
+    accTitle: 独立积分中心核心服务与端口类图
+    class CreditService {
+        +grantCredits(ctx, input) GrantResult_with_afterCommit
+        +holdCredits(ctx, input) HoldResult
+        +commitHold(ctx, input) CommitResult
+        +releaseHold(ctx, input) ReleaseResult
+        +consumeDirect(ctx, input) ConsumeResult
+        +refundConsumption(ctx, input) RefundResult
+        +revokeBySource(ctx, input) RevokeResult_with_afterCommit
+        +adjustCredits(adminCtx, input) AdjustResult
+        +updateAccountStatus(adminCtx, input) Account
+        +reconcileAccount(adminCtx, tenantId) ReconcileResult
+    }
+
+    class CreditQueryPort {
+        +getAccountSummary(ctx) AccountSummary
+        +listBuckets(ctx, filter) PagedResult
+        +listLedgerEntries(ctx, filter) PagedResult
+        +getSourceBatchUsage(ctx, domain, refId) BatchUsage
+    }
+
+    class CreditGatePort {
+        +tryHold(params) TryHoldGateResult
+        +adjustDelta(tenantId, delta, ttl) boolean
+        +syncAvailable(tenantId, signedNet, ttl) void
+        +getAvailable(tenantId) number_or_null
+    }
+
+    class CreditStorePort {
+        +withTenantTx(tenantId, fn) T
+        +ensureAndLockAccount(tx, tenantId) Account
+        +listActiveBuckets(tx, tenantId) Bucket[]
+        +insertHold(tx, row) Hold
+        +insertLedger(tx, row) Ledger
+        +insertAllocations(tx, rows) void
+        +appendAuditLog(tx, input) void
+    }
+
+    class CreditMaintenanceJobs {
+        +holdExpirySweepJob.runOnce(opts)
+        +bucketExpirySweepJob.runOnce(opts)
+        +reconciliationJob.runOnce(opts)
+    }
+
+    CreditService --&gt; CreditStorePort : 事务与行锁读写
+    CreditService --&gt; CreditGatePort : 热闸门与缓存同步
+    CreditQueryPort --&gt; CreditStorePort : 标准化只读查询
+    CreditMaintenanceJobs --&gt; CreditService : 复用核销与对账
+    CreditMaintenanceJobs --&gt; CreditStorePort : 跨租户扫描</pre>
+        </details>
+      </figure>
+    </section>
+
+    <section id="code">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">folder</span>变更文件清单与核心代码</h2>
+      <pre tabindex="0"><code class="language-diff">packages/shared/src/
+! enums.ts                              # 替换旧桶枚举为 6 组积分中心枚举
+! permissions.ts                        # 新增 admin.billing.adjust 并授予 platform_admin
+! ids.ts                                # 新增 LedgerAllocationId (alc_) 与 SYSTEM_CREDIT_ACTOR_ID
+! errors.ts                             # 新增 CREDIT_* 业务错误码
+! tenant.ts                             # 新增 RedisKeys.creditAvail / creditHold
+
+packages/db/
++ migrations/0007_credit_center.sql     # 清理旧双表并创建五表复式账本 + 全中文注释 + FORCE RLS
++ src/schema/credit.ts                  # 五表 Drizzle Schema 与部分索引
++ src/repositories/credit.repository.ts # 租户隔离 SQL 仓储
+! src/schema/billing.ts                 # 移除旧版 creditBuckets / creditLedger
+! src/repositories/tenant.repository.ts # 切换引用新 creditBuckets 并过滤有效未过期桶
+! src/client.ts &amp; src/index.ts          # 注册并导出 creditSchema / creditRepository
+
+packages/billing/src/
++ ports/credit-gate.port.ts             # 新版热闸门端口（缺失探测 + 带符号同步）
+! domain/buckets.ts                     # PRIORITY_THEN_FEFO、整数毛利、回冲与回收纯函数
+! adapters/redis-lua-hold.adapter.ts    # 重构 Redis Lua 热闸门（去 holdKey 化 + EXISTS 探测）
+- ports/billing-ports.ts                # 删除旧版单层 Hold/单桶端口
+- services/billing.service.ts           # 删除旧版计费服务
+
+apps/api/src/modules/credit/
++ domain/credit.types.ts                # 实体、命令、查询与事件钩子类型
++ credit.store.ts                       # PgCreditStore（支持外部 tx 透传）
++ credit.in-memory.store.ts             # 内存态测试 Store
++ credit.service.ts                     # 核心账本编排服务（发分/冻结/结算/回冲/回收/调账）
++ credit-query.port.ts                  # 跨模块只读查询端口
++ credit-maintenance.jobs.ts            # 三大后台守护自愈任务
++ merchant-credit.routes.ts             # /api/v1/merchant/credits/* (billing.view)
++ admin-credit.routes.ts                # /api/v1/admin/credits/* (admin.overview.read / admin.billing.adjust)
+! apps/api/src/app.ts                   # Composition Root 装配 app.creditCenter 与双端路由
+! apps/api/src/config/env.ts            # 新增 5 项带默认值的运行阈值配置</code></pre>
+
+      <h3><span class="material-symbols-outlined" aria-hidden="true">code</span>核心片段 1：Redis Lua `{ avail, ver }` 版本守卫热闸门（拟议代码）</h3>
+      <pre tabindex="0"><code class="language-lua">-- packages/billing/src/adapters/redis-lua-hold.adapter.ts (LUA_TRY_HOLD &amp; LUA_SYNC_AVAILABLE)
+-- 1) LUA_TRY_HOLD: 缺失返回 CACHE_MISS，命中则返回扣减后余额与 gateVer
+local key = KEYS[1]
+if redis.call('EXISTS', key) == 0 then return {-1, 0, 0} end
+local cur = tonumber(redis.call('HGET', key, 'avail'))
+local ver = tonumber(redis.call('HGET', key, 'ver') or '0')
+if (cur - tonumber(ARGV[1])) &lt; tonumber(ARGV[2]) then return {0, cur, ver} end
+local nextBal = cur - tonumber(ARGV[1])
+redis.call('HSET', key, 'avail', tostring(nextBal))
+redis.call('EXPIRE', key, tonumber(ARGV[3]))
+return {1, nextBal, ver}
+
+-- 2) LUA_SYNC_AVAILABLE: 仅 newVer &gt;= curVer 时覆写，彻底消灭并发乱序覆写致 402 误拒
+local newVer = tonumber(ARGV[2])
+if redis.call('EXISTS', key) == 1 then
+  if newVer &lt; tonumber(redis.call('HGET', key, 'ver') or '0') then return 0 end
+end
+redis.call('HSET', key, 'avail', ARGV[1], 'ver', tostring(newVer))
+redis.call('EXPIRE', key, tonumber(ARGV[3]))
+return 1</code></pre>
+
+      <h3><span class="material-symbols-outlined" aria-hidden="true">code</span>核心片段 2：消费回冲规划（原桶 + 透支抵扣 + 7 天补偿桶，拟议代码）</h3>
+      <pre tabindex="0"><code class="language-typescript">// packages/billing/src/domain/buckets.ts (planConsumptionRefund 核心分支)
+for (const alloc of params.originalAllocations) {
+  if (toRefund &lt;= 0) break;
+  if (skip &gt;= alloc.deductedPoints) { skip -= alloc.deductedPoints; continue; }
+  const take = Math.min(alloc.deductedPoints - skip, toRefund);
+  skip = 0; toRefund -= take;
+
+  const bucket = params.bucketsById.get(alloc.bucketId);
+  const canRestoreOriginal =
+    bucket !== undefined &amp;&amp;
+    bucket.status !== 'REVOKED' &amp;&amp;
+    bucket.status !== 'EXPIRED' &amp;&amp;
+    (bucket.expiresAt === null || bucket.expiresAt.getTime() &gt; params.now.getTime());
+
+  if (canRestoreOriginal) {
+    originalBucketRestores.push({ bucketId: alloc.bucketId, restorePoints: take, unitValueMicros: alloc.unitValueMicros });
+  } else {
+    compensationBucketPoints += take; // 原桶已过期或已回收，归集至 7 天补偿桶
+  }
+}
+
+// 原消耗若含透支额：优先冲减当前 overdraftPoints，已还清部分一并退入 7 天补偿桶
+if (toRefund &gt; 0 &amp;&amp; params.originalOverdraftDelta &gt; skip) {
+  const overdraftSlice = Math.min(params.originalOverdraftDelta - skip, toRefund);
+  reduceOverdraftPoints = Math.min(overdraftSlice, params.currentOverdraftPoints);
+  compensationBucketPoints += overdraftSlice - reduceOverdraftPoints;
+}</code></pre>
+    </section>
+
+    <section id="summary">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">verified</span>方案小结</h2>
+      <p>本方案将独立积分中心收敛为 PostgreSQL 五表复式账本与 Redis Lua 缺失探测热闸门的协同架构，以 <code>credit_accounts(tenant_id)</code> 行锁串行化所有写路径，并通过写前懒核销、派生幂等键、外部事务 <code>tx</code> + <code>afterCommit</code> 协作与三大守护自愈任务，彻底解决幽灵冻结、冷启动归零、跨桶毛利不可核算与透支退款错配问题。</p>
+    </section>
+  </main>
+
+  <script type="module">
+    window.hljs?.highlightAll();
+    document.fonts.load('20px "Material Symbols Outlined"').then(fonts => {
+      if (fonts.length) document.documentElement.classList.add('symbols-ready');
+    }).catch(() => {});
+
+    const diagrams = [...document.querySelectorAll('[data-diagram]')];
+    if (diagrams.length) {
+      try {
+        const { default: mermaid } = await import('https://cdn.jsdelivr.net/npm/mermaid@11.16.0/dist/mermaid.esm.min.mjs');
+        const colorScheme = matchMedia('(prefers-color-scheme: dark)');
+        let pending = Promise.resolve();
+        let renderedTheme;
+
+        async function renderDiagrams() {
+          const theme = colorScheme.matches ? 'dark' : 'neutral';
+          if (theme === renderedTheme) return;
+          mermaid.initialize({
+            startOnLoad: false,
+            securityLevel: 'strict',
+            suppressErrorRendering: true,
+            htmlLabels: false,
+            theme,
+            fontFamily: getComputedStyle(document.body).fontFamily
+          });
+          for (const [index, figure] of diagrams.entries()) {
+            const output = figure.querySelector('.diagram-output');
+            const source = figure.querySelector('[data-mermaid]');
+            try {
+              const { svg } = await mermaid.render(`review-${theme}-${index + 1}`, source.textContent.trim());
+              output.innerHTML = svg;
+              const drawing = output.querySelector('svg');
+              drawing.style.setProperty('--diagram-width', `${drawing.viewBox.baseVal.width}px`);
+              output.hidden = false;
+              source.closest('details').hidden = true;
+            } catch (error) {
+              output.hidden = true;
+              source.closest('details').hidden = false;
+              console.warn('图表未能绘制', error);
+            }
+          }
+          renderedTheme = theme;
+        }
+
+        function scheduleRender() {
+          pending = pending.then(renderDiagrams);
+        }
+
+        colorScheme.addEventListener('change', scheduleRender);
+        scheduleRender();
+      } catch (error) {
+        console.warn('图表组件未能加载', error);
+      }
+    }
+  </script>
+</body>
+</html>

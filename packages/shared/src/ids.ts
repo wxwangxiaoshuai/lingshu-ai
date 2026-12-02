@@ -12,6 +12,7 @@ export type KybId = Brand<string, 'KybId'>;
 export type SubscriptionId = Brand<string, 'SubscriptionId'>;
 export type BucketId = Brand<string, 'BucketId'>;
 export type LedgerId = Brand<string, 'LedgerId'>;
+export type LedgerAllocationId = Brand<string, 'LedgerAllocationId'>;
 export type HoldId = Brand<string, 'HoldId'>;
 export type TraceId = Brand<string, 'TraceId'>;
 export type TeamInviteId = Brand<string, 'TeamInviteId'>;
@@ -22,6 +23,9 @@ export type RefundOrderId = Brand<string, 'RefundOrderId'>;
 
 /** 无登录态系统支付/退款回调及定时关单任务专用审计操作人 ID */
 export const SYSTEM_PAYMENT_ACTOR_ID = 'usr_system_payment' as UserId;
+
+/** 独立积分中心后台守护扫表与对账自愈任务专用审计操作人 ID */
+export const SYSTEM_CREDIT_ACTOR_ID = 'usr_system_credit' as UserId;
 
 /**
  * 构造带前缀校验的 Zod Branded ID Schema：
@@ -43,6 +47,7 @@ export const KybIdSchema = brandedIdSchema<KybId>('kyb', 'KYB 认证 ID');
 export const SubscriptionIdSchema = brandedIdSchema<SubscriptionId>('sub', '订阅 ID');
 export const BucketIdSchema = brandedIdSchema<BucketId>('bkt', '积分桶 ID');
 export const LedgerIdSchema = brandedIdSchema<LedgerId>('ldg', '流水 ID');
+export const LedgerAllocationIdSchema = brandedIdSchema<LedgerAllocationId>('alc', '流水分摊明细 ID');
 export const HoldIdSchema = brandedIdSchema<HoldId>('hld', '预冻结 ID');
 export const TraceIdSchema = brandedIdSchema<TraceId>('trc', '链路追踪 ID');
 export const TeamInviteIdSchema = brandedIdSchema<TeamInviteId>('inv', '邀请链接 ID');
@@ -69,6 +74,7 @@ export const IdFactory = {
   subscription: () => createPrefixedId<SubscriptionId>('sub'),
   bucket: () => createPrefixedId<BucketId>('bkt'),
   ledger: () => createPrefixedId<LedgerId>('ldg'),
+  ledgerAllocation: () => createPrefixedId<LedgerAllocationId>('alc'),
   hold: () => createPrefixedId<HoldId>('hld'),
   trace: () => createPrefixedId<TraceId>('trc'),
   teamInvite: () => createPrefixedId<TeamInviteId>('inv'),

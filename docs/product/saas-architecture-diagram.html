@@ -83,6 +83,8 @@
           <button data-flow="outbound" class="flow-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--content)] hover:border-[var(--warning)]">AI外呼合规链路</button>
           <button data-flow="livestream" class="flow-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--content)] hover:border-[var(--warning)]">数字人直播实时互动</button>
           <button data-flow="private_a2ui" class="flow-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--content)] hover:border-[var(--warning)]">获客→私域交接+A2UI审批</button>
+          <button data-flow="order_pay" class="flow-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--content)] hover:border-[var(--warning)]">商业化下单→支付履约/退款</button>
+          <button data-flow="credit_meter" class="flow-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--content)] hover:border-[var(--warning)]">算力计量→积分预冻/结算/回冲</button>
           <button data-flow="flywheel" class="flow-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--content)] hover:border-[var(--warning)]">数据飞轮→Skill沉淀</button>
         </div>
       </div>
@@ -156,7 +158,7 @@
                 <span class="text-xs text-[var(--muted-foreground)]">统一总管家 + 数字员工 + A2UI + 分级 HITL</span>
               </div>
               <div class="grid grid-cols-2 gap-2">
-                <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="m_employees" data-phase="1" data-flows="geo_publish,outbound,livestream,private_a2ui,flywheel">
+                <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="m_employees" data-phase="1" data-flows="geo_publish,outbound,livestream,private_a2ui,flywheel,credit_meter">
                   <div class="flex items-center justify-between">
                     <span class="text-xs font-semibold">AI 经营总管家 & 数字员工</span>
                     <span class="w-2 h-2 rounded-full bg-[var(--chart-1)]"></span>
@@ -199,21 +201,35 @@
                 <span class="text-xs text-[var(--muted-foreground)]">两级直营租户</span>
               </div>
               <div class="grid grid-cols-2 gap-2">
-                <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="c_tenant" data-phase="1" data-flows="">
+                <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="c_tenant" data-phase="1" data-flows="order_pay">
                   <div class="flex items-center justify-between">
-                    <span class="text-xs font-semibold">租户与门店权限</span>
+                    <span class="text-xs font-semibold">租户、KYB 与门店权限</span>
                     <span class="w-2 h-2 rounded-full bg-[var(--chart-1)]"></span>
                   </div>
-                  <p class="text-xs text-[var(--muted-foreground)] mt-1">企业认证 / 门店配额 / 套餐插件下发</p>
+                  <p class="text-xs text-[var(--muted-foreground)] mt-1">独立企业认证 / 门店配额 / 套餐插件下发</p>
                 </div>
-                <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="c_billing" data-phase="1" data-flows="outbound,livestream">
+                <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="c_billing" data-phase="1" data-flows="outbound,livestream,order_pay,credit_meter">
                   <div class="flex items-center justify-between">
-                    <span class="text-xs font-semibold">计价配置与双账本</span>
+                    <span class="text-xs font-semibold">订阅、计价与通讯账本</span>
                     <span class="w-2 h-2 rounded-full bg-[var(--chart-1)]"></span>
                   </div>
-                  <p class="text-xs text-[var(--muted-foreground)] mt-1">订阅套餐 / 算力积分倍率 / 独立通讯余额</p>
+                  <p class="text-xs text-[var(--muted-foreground)] mt-1">套餐升降级 / 计价倍率 / 独立通讯余额</p>
                 </div>
-                <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="c_obs" data-phase="1" data-flows="geo_publish,outbound,livestream,private_a2ui,flywheel">
+                <div class="arch-node rounded-lg border border-[var(--primary)] bg-[var(--content)] p-2.5" data-id="c_order" data-phase="1" data-flows="order_pay">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold">独立支付与订单中心</span>
+                    <span class="w-2 h-2 rounded-full bg-[var(--chart-1)]"></span>
+                  </div>
+                  <p class="text-xs text-[var(--muted-foreground)] mt-1">1:N 三表 · 多渠道/履约双注册 · 正交双状态 · 双付隔离与原路退款</p>
+                </div>
+                <div class="arch-node rounded-lg border border-[var(--primary)] bg-[var(--content)] p-2.5" data-id="c_credit" data-phase="1" data-flows="geo_publish,outbound,livestream,private_a2ui,order_pay,credit_meter">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold">独立积分中心</span>
+                    <span class="w-2 h-2 rounded-full bg-[var(--chart-1)]"></span>
+                  </div>
+                  <p class="text-xs text-[var(--muted-foreground)] mt-1">五表复式账本 · 属性驱动多桶 · PG+Redis 双层防穿仓 · 精准回冲/还债/对账自愈</p>
+                </div>
+                <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="c_obs" data-phase="1" data-flows="geo_publish,outbound,livestream,private_a2ui,flywheel,credit_meter">
                   <div class="flex items-center justify-between">
                     <span class="text-xs font-semibold">观测、回放与 Skill 提炼</span>
                     <span class="w-2 h-2 rounded-full bg-[var(--chart-1)]"></span>
@@ -319,11 +335,11 @@
               <span class="text-xs text-[var(--muted-foreground)]">共享 Worker 池 · 按 tenantId / storeId 逻辑强隔离</span>
             </div>
             <div class="grid grid-cols-1 md:grid-cols-4 gap-2.5">
-              <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="rt_llm" data-phase="1" data-flows="geo_publish,outbound,livestream,private_a2ui">
+              <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="rt_llm" data-phase="1" data-flows="geo_publish,outbound,livestream,private_a2ui,credit_meter">
                 <div class="flex items-center justify-between"><span class="text-xs font-semibold">LLM Runtime 网关</span><span class="w-2 h-2 rounded-full bg-[var(--chart-1)]"></span></div>
                 <p class="text-xs text-[var(--muted-foreground)] mt-1">ctx.llm 多模型路由 / 降级熔断 / Cache / 积分预扣</p>
               </div>
-              <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="rt_agent" data-phase="1" data-flows="geo_publish,outbound,livestream,private_a2ui,flywheel">
+              <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="rt_agent" data-phase="1" data-flows="geo_publish,outbound,livestream,private_a2ui,flywheel,credit_meter">
                 <div class="flex items-center justify-between"><span class="text-xs font-semibold">共享 Agent Runtime & Handoff</span><span class="w-2 h-2 rounded-full bg-[var(--chart-1)]"></span></div>
                 <p class="text-xs text-[var(--muted-foreground)] mt-1">agent-loop / subagent / team / goal / 跨 Agent 线索交接总线</p>
               </div>
@@ -331,9 +347,9 @@
                 <div class="flex items-center justify-between"><span class="text-xs font-semibold">开源能力插件 Seams</span><span class="w-2 h-2 rounded-full bg-[var(--chart-2)]"></span></div>
                 <p class="text-xs text-[var(--muted-foreground)] mt-1">FreeSWITCH+LiveKit+FunASR+CosyVoice / LiveTalking</p>
               </div>
-              <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="rt_sandbox" data-phase="1" data-flows="geo_publish">
+              <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="rt_sandbox" data-phase="1" data-flows="geo_publish,order_pay,credit_meter">
                 <div class="flex items-center justify-between"><span class="text-xs font-semibold">按需云端沙箱 & 任务队列</span><span class="w-2 h-2 rounded-full bg-[var(--chart-1)]"></span></div>
-                <p class="text-xs text-[var(--muted-foreground)] mt-1">ctx.sandbox 隔离执行 / 异步 GEO 探针与素材混剪</p>
+                <p class="text-xs text-[var(--muted-foreground)] mt-1">ctx.sandbox 隔离执行 / 超时关单 / Hold与桶过期回收 / 对账任务</p>
               </div>
             </div>
           </div>
@@ -376,17 +392,17 @@
             <span class="layer-tag text-xs font-bold text-[var(--muted-foreground)]">数据底座</span>
           </div>
           <div class="flex-1 grid grid-cols-1 md:grid-cols-4 gap-2.5">
-            <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="db_pg" data-phase="1" data-flows="geo_publish,private_a2ui">
+            <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="db_pg" data-phase="1" data-flows="geo_publish,private_a2ui,order_pay,credit_meter">
               <div class="text-xs font-semibold">PostgreSQL + pgvector</div>
-              <p class="text-xs text-[var(--muted-foreground)] mt-1">多租户业务库 / 积分账本 / CDP / 品牌向量知识库</p>
+              <p class="text-xs text-[var(--muted-foreground)] mt-1">多租户业务库 / 订单三表 / 积分五表 / 通讯账本 / CDP / 向量库</p>
             </div>
             <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="db_s3" data-phase="1" data-flows="outbound,livestream,flywheel">
               <div class="text-xs font-semibold">腾讯云 COS 对象存储</div>
               <p class="text-xs text-[var(--muted-foreground)] mt-1">SessionEvent 归档 / 素材库 / 外呼 180 天 WORM 录音</p>
             </div>
-            <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="db_redis" data-phase="1" data-flows="outbound,livestream,private_a2ui">
+            <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="db_redis" data-phase="1" data-flows="outbound,livestream,private_a2ui,order_pay,credit_meter">
               <div class="text-xs font-semibold">Redis / 消息队列 MQ</div>
-              <p class="text-xs text-[var(--muted-foreground)] mt-1">租户限流 / 异步任务调度 / 实时弹幕与信令缓冲</p>
+              <p class="text-xs text-[var(--muted-foreground)] mt-1">积分 Lua 预冻与冷启动回填 / 回调分布锁 / 异步调度 / 信令缓冲</p>
             </div>
             <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="db_gpu" data-phase="2" data-flows="outbound,livestream">
               <div class="text-xs font-semibold">弹性 GPU 推理与渲染池</div>
@@ -499,20 +515,36 @@
         comp: "支持多门店数据隔离（店长仅看本店，总部看全品牌汇总）。"
       },
       c_tenant: {
-        title: "两级租户、企业实名认证（KYB）与权限",
+        title: "两级租户、独立企业实名认证（KYB）与权限",
         phase: "Phase 1",
-        summary: "直营 SaaS 两级组织模型（平台总控 → 商家租户 → 多门店/子账号）。企业实名采用“支付 9.9 元完成企业认证，立返价值 50 元算力积分”策略，兼顾低门槛转化、成本转移与防黑产刷接口。",
-        dsh: "为每次 Agent 请求注入强类型的 TenantContext（tenantId, storeId, role, entitlements）。",
-        oss: "营业执照 OCR + 阿里云企业四要素核验 V2（0.5元）+ 腾讯云慧眼人脸核身（1.0~1.2元），单家硬成本仅约 1.5~1.8 元；对公打款作免费兜底。",
-        comp: "每账号默认 2 次免费核验试错上限，超次扣积分；企业实名作为开通外呼、直播等高敏能力的前置门槛。"
+        summary: "直营 SaaS 两级组织模型（平台总控 → 商家租户 → 多门店/子账号）。企业实名认证与商业订阅正交解耦，通过订单中心 OrderQueryPort 校验已付费防刷门槛，不阻断基础功能与常规购买。",
+        dsh: "为每次 Agent 请求注入强类型的 TenantContext（tenantId, storeId, role, entitlements），高敏场景按需挂载 requireKyb 门禁。",
+        oss: "营业执照 OCR + 阿里云企业四要素核验 V2 + 腾讯云慧眼人脸核身（mock/prod 双适配器）；通用腾讯云 COS 租户隔离直传底座。",
+        comp: "每账号默认 2 次自动核验试错上限 + 人工复审审批；企业实名作为开通外呼、直播等强合规能力的前置门槛。"
+      },
+      c_order: {
+        title: "独立支付与订单中心（Payment & Order Center）",
+        phase: "Phase 1",
+        summary: "彻底业务无关、渠道可插拔的商业化交易底座：拆分 orders / payment_transactions / refund_orders 1:N 三表，支持价格三元组与明细快照、同单换渠道支付、正交双状态（paymentStatus × fulfillmentStatus）、主动查单补单与超时自动关单。",
+        dsh: "向上提供 OrderFulfillmentRegistry 按 (bizDomain, bizType) 动态注册履约（事务内 tx + 事务后 afterCommit 钩子）与只读 OrderQueryPort；向下通过 PaymentChannelRegistry（归位 infra/payment/）解耦外部支付网关。",
+        oss: "内置微信支付（WECHAT_NATIVE / WECHAT_JSAPI，mock/prod 双模 + 生产 fail-fast）与 ZERO_AMOUNT 零元抵扣渠道；支付宝/对公转账/Stripe 零改造扩展；PG16 FORCE RLS + Redis 分布式锁。",
+        comp: "四重防线（验签/金额/锁/RLS 回切）；极端双付标记 DUPLICATE_PAID 绝不重复履约并支持指定交易原路退款；超时/快照冲突标记 CONFLICT 拒覆业务，管理端支持重试履约、人工处置与部分/全额原路退款，全程写 audit_logs。"
       },
       c_billing: {
-        title: "计价配置与双账本",
+        title: "订阅套餐、计价倍率与通讯余额",
         phase: "Phase 1",
-        summary: "分层订阅套餐 + 统一『算力积分（能量点）』消耗池 + 独立通讯余额账本，彻底屏蔽底层 Token 复杂度。",
-        dsh: "监听 llm/stream 与 tools/post-execute 事件，实时完成积分预扣、结算与超额熔断。",
-        oss: "自研动态倍率配置引擎（后台随时调整各模型/视频/GEO 的积分折算系数与加价率）。",
-        comp: "内置单租户成本毛利看板与异常高频消耗自动限流，杜绝 Agent 死循环亏穿毛利。"
+        summary: "负责商业化编排与独立通讯钱包：管理分层订阅套餐（TRIAL_99 / STARTER / GROWTH / FLAGSHIP）、升降级补差/降级预约、动态计价倍率（pricing_rate_cards）与独立通讯现金余额账本；自身不维护积分账本底层，通过调用独立订单中心收款、调用独立积分中心发放/回收积分。",
+        dsh: "向订单中心 OrderFulfillmentRegistry 注册订阅/加油包/通讯充值履约处理器；向 LLM/工具执行链路提供 meterKey 计价换算能力。",
+        oss: "PG 真库 pricing_rate_cards（管理端精确编辑实时生效）+ 独立 telecom_ledger 现金微元账本（永不过期，与积分物理隔离）。",
+        comp: "订阅与 KYB 正交解耦，欠费只读冻结放行续费；通讯余额与算力积分严格物理隔离，严禁混扣。"
+      },
+      c_credit: {
+        title: "独立积分中心（Credit Center）",
+        phase: "Phase 1",
+        summary: "彻底业务无关、高内聚、防资损的平台级积分资产底座：以 PG 五表复式账本（credit_accounts / credit_buckets / credit_holds / credit_ledger / credit_ledger_allocations）为唯一事实源，配合 Redis Lua 高并发预冻结闸门，统一承接发放、预冻结/结算/释放、直扣、过期核销、消费回冲、订单退款回收、透支还债与人工调账。",
+        dsh: "向上通过标准化 CreditService / CreditQueryPort 服务订阅履约、营销赠分、Agent 实时扣费（llm/stream & tools/post-execute）、管理端调账与毛利归因；不耦合任何上层套餐或营销枚举，通过 (sourceDomain, sourceType, sourceRefId) 与 storeId/actorId 归因。",
+        oss: "PG16 FORCE RLS + 账户行锁 + 1:N 跨桶分摊明细表 + Redis Lua 原子脚本（带冷启动自动回填）；后台定时任务支撑超时 Hold 回收、过期桶核销与 PG↔Redis 对账自愈。",
+        comp: "所有写操作强制幂等键；支持应急透支（下次正向入账自动先还债）；消费回冲优先退回原桶，原桶已过期统一退入短有效期补偿桶（如 7 天）；按单桶折算单价精确核算递延收入与单笔毛利，管理端调账扣除在途 Hold 防穿仓并全程写 audit_logs。"
       },
       c_obs: {
         title: "全链路观测与 Session 回放",
@@ -721,6 +753,8 @@
       outbound: "外呼任务提交 → 合规闸门（前3秒AI明示/时段/DNC）+ 通讯余额校验 → 开源 SIP+LiveKit+FunASR+CosyVoice → 运营商 B24 专线 → 180天录音留存 + 意向写入 CDP",
       livestream: "桌面端/盒子采集公屏弹幕 → 加密 WSS 上报 → 云端直播大脑 + 品牌知识库 + 合规闸门（<3秒响应）→ 下发流式语音 → 开源数字人渲染 + 强制 AI 标识 + OBS 推流",
       private_a2ui: "获客 Agent 捕获小红书/抖音高意向 → 写入 CDP 并生成《线索交接单》→ 触发 lead/captured 自动唤醒私域销售 Agent 无缝接话 → 合规闸门 → 分级 HITL/A2UI 审批 → 企微触达与活码归因",
+      order_pay: "上层业务域调用 OrderService 建单（价格三元组 + 互斥分组）→ PaymentChannelRegistry 拉起支付尝试（1:N）→ 公开回调/主动查单验签 + Redis 分布锁 + RLS 回切 → 防双付（DUPLICATE_PAID）/防冲突（CONFLICT）→ OrderFulfillmentRegistry 事务内履约（调用独立积分中心发放/回收积分桶或更新订阅/通讯账本）+ afterCommit 同步 Redis 缓存 → 超时自动关单 / 管理端原路退款与审计闭环",
+      credit_meter: "Agent / LLM 网关触发调用 → 计价倍率换算预估点数 → 独立积分中心（PG credit_holds + Redis Lua 冷启动自愈闸门）原子预冻结 → 任务完成后按实耗 Commit（账户行锁 + 属性驱动多桶优先级/FEFO 扣减 + 1:N 分摊明细 + 精确毛利核算）并退还差额；失败则 Release，故障回冲退回原桶或 7 天补偿桶；后台定时扫超时 Hold、桶过期核销与 PG↔Redis 对账自愈",
       flywheel: "全链路结果数据（播放/加微/成单）+ HITL 老板改稿 diff → 腾讯云 COS SessionEvent 归档 → 观测与 Skill 提炼引擎 → 沉淀租户偏好记忆 & 候选 Skill → A2UI 一键上架赋能全体数字员工"
     };
 

@@ -23,21 +23,22 @@
 
 ---
 
-## 二、 9 大 DDD 业务域边界（Bounded Contexts）
+## 二、 10 大 DDD 业务域边界（Bounded Contexts）
 
-> **跨域铁律**：模块间只能调用对方导出的公开 `Service` 接口或通过 Redis 事件总线通信，**严禁跨业务域直接查询对方底层数据库表**。
+> **跨域铁律**：模块间只能调用对方导出的公开 `Service` / `Port` 接口或通过 Redis 事件总线通信，**严禁跨业务域直接查询对方底层数据库表**。
 
 | 业务域 | 归属位置 | 核心职责 | 对外核心事件 / 契约 | 阶段 |
 |---|---|---|---|---|
 | **1. Tenant & Auth** | `apps/api` + `packages/db` | 两级租户、多门店、RBAC 子账号、Session 鉴权、`TenantContext` | `tenant/created`、`store/updated` | Phase 1 |
-| **2. KYB & Onboarding** | `apps/api` | 9.9 元企业实名、阿里云四要素、腾讯慧眼、2 次试错控制 | `kyb/approved`（触发赠 5000 点） | Phase 1 |
-| **3. Billing & Metering** | `packages/billing` | 四档套餐、同日对齐 Add-on、双账本、Redis Lua 防穿仓、毛利统计 | `subscription/changed`、`entitlements/updated` | Phase 1 |
-| **4. Agent Runtime & Handoff** | `apps/agent-worker` + `dsh-plugins` | 总管家编排、数字员工 Preset、PG+COS `SessionPersistence`、回放 | `lead/captured`、`hitl/requested`、`skill/proposed` | Phase 1 |
-| **5. Compliance Guard** | `packages/compliance` | 广告法/平台词库 DFA + 语义复核、合规时段、AI 标识、一键改写 | 同步拦截接口（`tools/pre-execute` 必经） | Phase 1 |
-| **6. Growth & GEO** | `apps/job-worker` + `apps/api` | 追爆热点拆解、AIGC 素材、无官网 GEO 探针与托管名片页 | `content/ready`、`geo/probe-completed` | Phase 1 |
-| **7. Desktop & Social RPA** | `apps/api (WSS)` + `desktop-agent` | 设备注册/心跳、指纹浏览器账号槽位、多平台发布指令与回传 | `desktop/task-dispatched`、`publish/completed` | Phase 1 |
-| **8. CRM / CDP & 私域** | `apps/api` + `agent-worker` | 线索归因、企微 SCRM、评论区截流、AI 合同、外部 MCP 连接器 | `lead/qualified`、`customer/replied` | Phase 1~2 |
-| **9. 实时语音与直播面** | 独立 `voice-gateway` / `live-worker` | AI 外呼（SIP/LiveKit/ASR/TTS）、AI 数字人直播弹幕互动 | 通过 Capability Seam 与事件总线热插拔 | Phase 2~3 |
+| **2. Payment & Order Center** | `apps/api` + `apps/api/src/infra/payment` + `packages/db` | **业务无关**的独立商业化交易底座：`orders` / `payment_transactions` / `refund_orders` 1:N 三表模型（`FORCE RLS`）、价格三元组与明细快照；向下 `PaymentChannelRegistry` 多渠道可插拔（微信 `mock`/`prod` + `ZERO_AMOUNT`，支付宝/对公零改造扩展）；向上 `OrderFulfillmentRegistry` 按 `(bizDomain, bizType)` 动态注册履约；正交双状态机（`paymentStatus` × `fulfillmentStatus`）、极端双付隔离（`DUPLICATE_PAID`）、主动查单补单、超时自动关单与管理端原路退款闭环 | `OrderService`、`OrderFulfillmentRegistry`、`OrderQueryPort`（只读）、`PaymentChannelPort` | Phase 1 |
+| **3. KYB & Onboarding** | `apps/api` | 独立企业实名认证（与商业订阅正交）：阿里云四要素、腾讯慧眼、2 次自动核验 + 人工复审，通过 `OrderQueryPort` 校验已付费防刷门槛；通用腾讯云 COS 租户隔离直传底座 | `kyb/approved`、`requireKyb` 门禁 | Phase 1 |
+| **4. Billing & Metering** | `packages/billing` + `apps/api` | 四档套餐（含 `TRIAL_99` 首购体验）、同日对齐 Add-on、双账本、Redis Lua 防穿仓、毛利统计；向 `OrderFulfillmentRegistry` 注册订阅/加油包/通讯充值履约处理器 | `subscription/changed`、`entitlements/updated` | Phase 1 |
+| **5. Agent Runtime & Handoff** | `apps/agent-worker` + `dsh-plugins` | 总管家编排、数字员工 Preset、PG+COS `SessionPersistence`、回放 | `lead/captured`、`hitl/requested`、`skill/proposed` | Phase 1 |
+| **6. Compliance Guard** | `packages/compliance` | 广告法/平台词库 DFA + 语义复核、合规时段、AI 标识、一键改写 | 同步拦截接口（`tools/pre-execute` 必经） | Phase 1 |
+| **7. Growth & GEO** | `apps/job-worker` + `apps/api` | 追爆热点拆解、AIGC 素材、无官网 GEO 探针与托管名片页 | `content/ready`、`geo/probe-completed` | Phase 1 |
+| **8. Desktop & Social RPA** | `apps/api (WSS)` + `desktop-agent` | 设备注册/心跳、指纹浏览器账号槽位、多平台发布指令与回传 | `desktop/task-dispatched`、`publish/completed` | Phase 1 |
+| **9. CRM / CDP & 私域** | `apps/api` + `agent-worker` | 线索归因、企微 SCRM、评论区截流、AI 合同、外部 MCP 连接器 | `lead/qualified`、`customer/replied` | Phase 1~2 |
+| **10. 实时语音与直播面** | 独立 `voice-gateway` / `live-worker` | AI 外呼（SIP/LiveKit/ASR/TTS）、AI 数字人直播弹幕互动 | 通过 Capability Seam 与事件总线热插拔 | Phase 2~3 |
 
 ---
 
@@ -93,15 +94,15 @@ AppError.validation(fieldErrors); / AppError.unauthorized(); / AppError.insuffic
 - 服务启动时通过 Zod 强校验全部环境变量，缺项或格式非法立即 Fail-Fast 退出。
 
 ### 8. 敏感操作审计日志与 API 版本协议
-- 登录、KYB 审核、人工调账、计价倍率变更、解绑账号、L2 审批决策统一记录 `audit_logs`（`actor / tenantId / action / before / after / traceId / ip`）。
-- 全部 REST API 统一 `/api/v1/...` 版本前缀，保障桌面端多版本平滑演进。
+- 登录、订单创建/支付/双付告警/冲突处置/原路退款、KYB 审核、人工调账、计价倍率变更、解绑账号、L2 审批决策统一记录 `audit_logs`（`actor / tenantId / action / before / after / traceId / ip`）。
+- 全部 REST API 统一 `/api/v1/...` 版本前缀并强制三域物理隔离（`/api/v1/merchant/*`、`/api/v1/admin/*`、`/api/v1/public/*`），保障安全边界与桌面端多版本平滑演进。
 
 ---
 
 ## 四、 全局统一异常处理与优雅停机机制
 
 ### 1. 分域错误码规范（`packages/shared/errors`）
-所有可预期业务异常继承 `AppError`，按域分段：`AUTH_*`、`TENANT_*`、`KYB_*`、`BILLING_*`、`COMPLIANCE_*`、`AGENT_*`、`DESKTOP_*`、`VALIDATION_*`、`SYS_*`。
+所有可预期业务异常继承 `AppError`，按域分段：`AUTH_*`、`TENANT_*`、`ORDER_*`、`PAYMENT_*`、`KYB_*`、`BILLING_*`、`COMPLIANCE_*`、`AGENT_*`、`DESKTOP_*`、`VALIDATION_*`、`SYS_*`。
 
 ### 2. 严格区分两类异常
 - **业务可预期异常（`AppError` / Zod 校验错误）**：记 `info` / `warn` 结构化日志，返回可读中文 `message` 与前端可执行的恢复 `action`。

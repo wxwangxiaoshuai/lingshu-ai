@@ -1,7 +1,8 @@
 import { and, count, desc, eq, ilike, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import type { TenantId, TenantIndustry, TenantStatus } from '@lingshu/shared';
 import type { TenantTx } from '../client.js';
-import { creditBuckets, telecomLedger } from '../schema/billing.js';
+import { telecomLedger } from '../schema/billing.js';
+import { creditBuckets } from '../schema/credit.js';
 import { stores, tenants, users } from '../schema/tenant.js';
 
 export type TenantRow = typeof tenants.$inferSelect;
@@ -132,7 +133,13 @@ export const tenantRepository = {
           total: sql<number>`COALESCE(SUM(${creditBuckets.remainingPoints}), 0)`,
         })
         .from(creditBuckets)
-        .where(eq(creditBuckets.tenantId, tenantId)),
+        .where(
+          and(
+            eq(creditBuckets.tenantId, tenantId),
+            eq(creditBuckets.status, 'ACTIVE'),
+            sql`(${creditBuckets.expiresAt} IS NULL OR ${creditBuckets.expiresAt} > NOW())`,
+          ),
+        ),
       tx
         .select({
           balanceAfterMicros: telecomLedger.balanceAfterMicros,
@@ -200,7 +207,13 @@ export const tenantRepository = {
           total: sql<number>`COALESCE(SUM(${creditBuckets.remainingPoints}), 0)`,
         })
         .from(creditBuckets)
-        .where(inArray(creditBuckets.tenantId, [...tenantIds]))
+        .where(
+          and(
+            inArray(creditBuckets.tenantId, [...tenantIds]),
+            eq(creditBuckets.status, 'ACTIVE'),
+            sql`(${creditBuckets.expiresAt} IS NULL OR ${creditBuckets.expiresAt} > NOW())`,
+          ),
+        )
         .groupBy(creditBuckets.tenantId),
       tx
         .select({

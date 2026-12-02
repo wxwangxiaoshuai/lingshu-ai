@@ -1,4 +1,8 @@
 import type {
+  BucketId,
+  HoldId,
+  LedgerAllocationId,
+  LedgerId,
   MerchantSubRole,
   OrderId,
   PaymentTransactionId,
@@ -15,6 +19,13 @@ import type {
   UserRole,
   UserStatus,
 } from '@lingshu/shared';
+import type {
+  CreditAccountEntity,
+  CreditBucketEntity,
+  CreditHoldEntity,
+  CreditLedgerAllocationEntity,
+  CreditLedgerEntity,
+} from '../modules/credit/domain/credit.types.js';
 import type {
   OrderEntity,
   PaymentTransactionEntity,
@@ -113,6 +124,11 @@ export interface InMemoryDatabaseState {
   readonly orders: Map<OrderId, OrderEntity>;
   readonly paymentTransactions: Map<PaymentTransactionId, PaymentTransactionEntity>;
   readonly refundOrders: Map<RefundOrderId, RefundOrderEntity>;
+  readonly creditAccounts: Map<TenantId, CreditAccountEntity>;
+  readonly creditBuckets: Map<BucketId, CreditBucketEntity>;
+  readonly creditHolds: Map<HoldId, CreditHoldEntity>;
+  readonly creditLedger: Map<LedgerId, CreditLedgerEntity>;
+  readonly creditLedgerAllocations: Map<LedgerAllocationId, CreditLedgerAllocationEntity>;
   readonly auditLogs: InMemoryAuditLogRecord[];
 }
 
@@ -146,6 +162,11 @@ export function createInMemoryDatabaseState(): InMemoryDatabaseState {
     orders: new Map(),
     paymentTransactions: new Map(),
     refundOrders: new Map(),
+    creditAccounts: new Map(),
+    creditBuckets: new Map(),
+    creditHolds: new Map(),
+    creditLedger: new Map(),
+    creditLedgerAllocations: new Map(),
     auditLogs: [],
   };
 }

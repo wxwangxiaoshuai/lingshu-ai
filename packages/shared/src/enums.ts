@@ -88,15 +88,49 @@ export const KYB_CHECK_STATUSES = ['PENDING', 'PASSED', 'FAILED'] as const;
 export const KybCheckStatusSchema = z.enum(KYB_CHECK_STATUSES);
 export type KybCheckStatus = z.infer<typeof KybCheckStatusSchema>;
 
-/** 算力积分桶类型（对应扣减优先级 1~4） */
-export const CREDIT_BUCKET_TYPES = ['TRIAL_GIFT', 'MONTHLY_GRANT', 'TOPUP_PACK', 'OVERDRAFT_BUFFER'] as const;
-export const CreditBucketTypeSchema = z.enum(CREDIT_BUCKET_TYPES);
-export type CreditBucketType = z.infer<typeof CreditBucketTypeSchema>;
+/** 独立积分中心：租户积分账户状态 */
+export const CREDIT_ACCOUNT_STATUSES = ['ACTIVE', 'FROZEN'] as const;
+export const CreditAccountStatusSchema = z.enum(CREDIT_ACCOUNT_STATUSES);
+export type CreditAccountStatus = z.infer<typeof CreditAccountStatusSchema>;
 
-/** 算力积分流水账本记账类型 */
-export const CREDIT_LEDGER_ENTRY_TYPES = ['GRANT', 'CONSUME', 'REFUND', 'ADJUST'] as const;
+/** 独立积分中心：属性驱动积分桶分类（业务无关标签，扣减顺序由 priority 决定） */
+export const CREDIT_BUCKET_CATEGORIES = [
+  'GIFT',
+  'SUBSCRIPTION',
+  'TOPUP',
+  'COMPENSATION',
+  'CUSTOM',
+] as const;
+export const CreditBucketCategorySchema = z.enum(CREDIT_BUCKET_CATEGORIES);
+export type CreditBucketCategory = z.infer<typeof CreditBucketCategorySchema>;
+
+/** 独立积分中心：积分桶生命周期状态 */
+export const CREDIT_BUCKET_STATUSES = ['ACTIVE', 'DEPLETED', 'EXPIRED', 'REVOKED'] as const;
+export const CreditBucketStatusSchema = z.enum(CREDIT_BUCKET_STATUSES);
+export type CreditBucketStatus = z.infer<typeof CreditBucketStatusSchema>;
+
+/** 独立积分中心：持久化在途预冻结单状态 */
+export const CREDIT_HOLD_STATUSES = ['HELD', 'COMMITTED', 'RELEASED', 'EXPIRED'] as const;
+export const CreditHoldStatusSchema = z.enum(CREDIT_HOLD_STATUSES);
+export type CreditHoldStatus = z.infer<typeof CreditHoldStatusSchema>;
+
+/** 独立积分中心：复式流水账本记账类型（严格 append-only） */
+export const CREDIT_LEDGER_ENTRY_TYPES = [
+  'GRANT',
+  'CONSUME',
+  'REFUND',
+  'REVOKE',
+  'EXPIRE',
+  'ADJUST',
+  'OVERDRAFT_REPAY',
+] as const;
 export const CreditLedgerEntryTypeSchema = z.enum(CREDIT_LEDGER_ENTRY_TYPES);
 export type CreditLedgerEntryType = z.infer<typeof CreditLedgerEntryTypeSchema>;
+
+/** 独立积分中心：来源批次逆向回收模式 */
+export const CREDIT_REVOKE_MODES = ['STRICT_FULL', 'REVOKE_REMAINING'] as const;
+export const CreditRevokeModeSchema = z.enum(CREDIT_REVOKE_MODES);
+export type CreditRevokeMode = z.infer<typeof CreditRevokeModeSchema>;
 
 /** 独立通讯余额流水账本记账类型 */
 export const TELECOM_LEDGER_ENTRY_TYPES = ['TOPUP', 'CONSUME', 'REFUND'] as const;

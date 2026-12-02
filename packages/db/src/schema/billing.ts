@@ -1,16 +1,14 @@
 import { bigint, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
 import type {
   BillingCycle,
-  CreditBucketType,
-  CreditLedgerEntryType,
   PlanCode,
   SubscriptionStatus,
   TelecomLedgerEntryType,
 } from '@lingshu/shared';
 
 /**
- * 订阅与双账本计费领域表定义
- * 金额一律采用 BIGINT 整数微元（1 元 = 1,000,000 微元），积分采用 BIGINT 整数点数
+ * 订阅、独立通讯余额与平台计价倍率表定义（算力积分五表已独立迁至 schema/credit.ts）
+ * 金额一律采用 BIGINT 整数微元（1 元 = 1,000,000 微元）
  */
 
 /** 租户订阅主表（四档套餐与生命周期状态机） */
@@ -64,64 +62,6 @@ export const subscriptionAddons = pgTable(
   },
   (t) => [
     index('idx_addons_tenant_sub').on(t.tenantId, t.subscriptionId),
-  ],
-);
-
-/** 算力积分多优先级桶表（临期赠分/月赠/加油包/透支缓冲） */
-export const creditBuckets = pgTable(
-  'credit_buckets',
-  {
-    /** 积分桶主键 Branded ID（bkt_前缀） */
-    id: text('id').primaryKey(),
-    tenantId: text('tenant_id').notNull(),
-    /** 扣减优先级：1-TRIAL_GIFT 临期赠分, 2-MONTHLY_GRANT 月赠, 3-TOPUP_PACK 加油包, 4-OVERDRAFT_BUFFER 透支缓冲 */
-    bucketType: text('bucket_type').$type<CreditBucketType>().notNull(),
-    /** 扣减优先级序号（数值越小越先扣减） */
-    priority: integer('priority').notNull(),
-    /** 本桶初始发放总积分点数 */
-    totalPoints: bigint('total_points', { mode: 'number' }).notNull(),
-    /** 本桶当前剩余可用积分点数 */
-    remainingPoints: bigint('remaining_points', { mode: 'number' }).notNull(),
-    /** 过期时间（加油包为空表示永不过期） */
-    expiresAt: timestamp('expires_at', { withTimezone: true }),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    index('idx_buckets_tenant_priority').on(t.tenantId, t.priority, t.expiresAt),
-  ],
-);
-
-/** 算力积分复式记账流水表（支持幂等与单笔毛利核算） */
-export const creditLedger = pgTable(
-  'credit_ledger',
-  {
-    /** 流水主键 Branded ID（ldg_前缀） */
-    id: text('id').primaryKey(),
-    tenantId: text('tenant_id').notNull(),
-    /** 关联积分桶 ID（可选） */
-    bucketId: text('bucket_id'),
-    /** 全局幂等键（同租户唯一，防止重放双扣） */
-    idempotencyKey: text('idempotency_key').notNull(),
-    /** 计量项标识（如 llm.deepseek-chat / geo.probe） */
-    meterKey: text('meter_key').notNull(),
-    /** 流水类型：GRANT / CONSUME / REFUND / ADJUST */
-    entryType: text('entry_type').$type<CreditLedgerEntryType>().notNull(),
-    /** 本次变动积分点数（正为入账，负为扣减） */
-    deltaPoints: bigint('delta_points', { mode: 'number' }).notNull(),
-    /** 记账后可用积分结余 */
-    balanceAfterPoints: bigint('balance_after_points', { mode: 'number' }).notNull(),
-    /** 平台底层采购成本（微元） */
-    costCnyMicros: bigint('cost_cny_micros', { mode: 'number' }).notNull().default(0),
-    /** 平台折算收入（微元） */
-    revenueCnyMicros: bigint('revenue_cny_micros', { mode: 'number' }).notNull().default(0),
-    /** 扩展审计元数据（模型、Token 用量、HoldId 等） */
-    meta: jsonb('meta').$type<Record<string, unknown>>().notNull().default({}),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    uniqueIndex('uq_credit_ledger_idem').on(t.tenantId, t.idempotencyKey),
-    index('idx_credit_ledger_tenant_time').on(t.tenantId, t.createdAt),
   ],
 );
 

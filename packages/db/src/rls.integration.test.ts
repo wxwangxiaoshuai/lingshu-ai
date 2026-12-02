@@ -12,6 +12,11 @@ import {
 import {
   authRepository,
   createDbPool,
+  creditAccounts,
+  creditBuckets,
+  creditHolds,
+  creditLedger,
+  creditLedgerAllocations,
   orders,
   paymentTransactions,
   refundOrders,
@@ -146,6 +151,16 @@ describe.skipIf(!rlsDbUrl)('PG16 多租户 RLS 硬隔离真库集成测试 (AC-1
   afterAll(async () => {
     if (!handle) return;
     await withPlatformAdminTransaction(handle.db, async (tx) => {
+      await tx.delete(creditLedgerAllocations).where(eq(creditLedgerAllocations.tenantId, tenantA));
+      await tx.delete(creditLedgerAllocations).where(eq(creditLedgerAllocations.tenantId, tenantB));
+      await tx.delete(creditLedger).where(eq(creditLedger.tenantId, tenantA));
+      await tx.delete(creditLedger).where(eq(creditLedger.tenantId, tenantB));
+      await tx.delete(creditHolds).where(eq(creditHolds.tenantId, tenantA));
+      await tx.delete(creditHolds).where(eq(creditHolds.tenantId, tenantB));
+      await tx.delete(creditBuckets).where(eq(creditBuckets.tenantId, tenantA));
+      await tx.delete(creditBuckets).where(eq(creditBuckets.tenantId, tenantB));
+      await tx.delete(creditAccounts).where(eq(creditAccounts.tenantId, tenantA));
+      await tx.delete(creditAccounts).where(eq(creditAccounts.tenantId, tenantB));
       await tx.delete(refundOrders).where(eq(refundOrders.tenantId, tenantA));
       await tx.delete(refundOrders).where(eq(refundOrders.tenantId, tenantB));
       await tx.delete(paymentTransactions).where(eq(paymentTransactions.tenantId, tenantA));
@@ -310,6 +325,88 @@ describe.skipIf(!rlsDbUrl)('PG16 多租户 RLS 硬隔离真库集成测试 (AC-1
           amountMicros: 100_000,
           reason: '越权退款',
           operatorUserId: userA,
+        });
+      }),
+    ).rejects.toThrow();
+  });
+
+  it('租户 A 事务中对 995 积分中心五表裸查、越权写删与跨租户写入必须被 FORCE RLS 拦截', async () => {
+    const bktB = IdFactory.bucket();
+    const hldB = IdFactory.hold();
+    const ldgB = IdFactory.ledger();
+    const alcB = IdFactory.ledgerAllocation();
+
+    await withTenantTransaction(handle.db, tenantB, async (tx) => {
+      await tx.insert(creditAccounts).values({ tenantId: tenantB, totalRemainingPoints: 500 });
+      await tx.insert(creditBuckets).values({
+        id: bktB,
+        tenantId: tenantB,
+        bucketCategory: 'TOPUP',
+        priority: 3,
+        totalPoints: 500,
+        remainingPoints: 500,
+        sourceDomain: 'rls_test',
+        sourceType: 'TOPUP',
+        sourceRefId: 'ref_b',
+      });
+      await tx.insert(creditHolds).values({
+        id: hldB,
+        tenantId: tenantB,
+        idempotencyKey: `rls_hld_${hldB}`,
+        requestFingerprint: 'fp_b',
+        meterKey: 'llm.test',
+        estimatedPoints: 100,
+        expiresAt: new Date(Date.now() + 60_000),
+      });
+      await tx.insert(creditLedger).values({
+        id: ldgB,
+        tenantId: tenantB,
+        idempotencyKey: `rls_ldg_${ldgB}`,
+        requestFingerprint: 'fp_b',
+        entryType: 'GRANT',
+        meterKey: 'credit.grant.test',
+        deltaPoints: 500,
+        balanceAfterPoints: 500,
+      });
+      await tx.insert(creditLedgerAllocations).values({
+        id: alcB,
+        tenantId: tenantB,
+        ledgerId: ldgB,
+        bucketId: bktB,
+        deltaPoints: 500,
+      });
+    });
+
+    await withTenantTransaction(handle.db, tenantA, async (tx) => {
+      expect((await tx.select().from(creditAccounts)).some((r) => r.tenantId === tenantB)).toBe(false);
+      expect((await tx.select().from(creditBuckets)).some((r) => r.id === bktB)).toBe(false);
+      expect((await tx.select().from(creditHolds)).some((r) => r.id === hldB)).toBe(false);
+      expect((await tx.select().from(creditLedger)).some((r) => r.id === ldgB)).toBe(false);
+      expect((await tx.select().from(creditLedgerAllocations)).some((r) => r.id === alcB)).toBe(false);
+
+      expect(
+        await tx.update(creditAccounts).set({ status: 'FROZEN' }).where(eq(creditAccounts.tenantId, tenantB)).returning(),
+      ).toHaveLength(0);
+      expect(
+        await tx.update(creditBuckets).set({ remainingPoints: 0 }).where(eq(creditBuckets.id, bktB)).returning(),
+      ).toHaveLength(0);
+      expect(await tx.delete(creditHolds).where(eq(creditHolds.id, hldB)).returning()).toHaveLength(0);
+      expect(await tx.delete(creditLedger).where(eq(creditLedger.id, ldgB)).returning()).toHaveLength(0);
+      expect(await tx.delete(creditLedgerAllocations).where(eq(creditLedgerAllocations.id, alcB)).returning()).toHaveLength(0);
+    });
+
+    await expect(
+      withTenantTransaction(handle.db, tenantA, async (tx) => {
+        await tx.insert(creditBuckets).values({
+          id: IdFactory.bucket(),
+          tenantId: tenantB,
+          bucketCategory: 'GIFT',
+          priority: 1,
+          totalPoints: 10,
+          remainingPoints: 10,
+          sourceDomain: 'rls_test',
+          sourceType: 'GIFT',
+          sourceRefId: 'cross_b',
         });
       }),
     ).rejects.toThrow();

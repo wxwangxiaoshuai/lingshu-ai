@@ -1,186 +1,201 @@
 import type { Redis } from 'ioredis';
-import { AppError, RedisKeys, type HoldId, type TenantId } from '@lingshu/shared';
-import { PRIVATE_OVERDRAFT_LIMIT_POINTS } from '../domain/buckets.js';
-import type { CommitHoldInput, CreditHoldPort, HoldCreditsInput, HoldCreditsOutput } from '../ports/billing-ports.js';
+import { RedisKeys, type TenantId } from '@lingshu/shared';
+import type { CreditGatePort, CreditGateSnapshot, TryHoldGateResult } from '../ports/credit-gate.port.js';
 
 /**
- * Redis Lua 原子预冻结脚本（防多 Agent 并发穿仓）：
- * KEYS[1]: ls:{tenantId}:billing:avail   可用积分余额
- * KEYS[2]: ls:{tenantId}:billing:hold:{holdId}  单次冻结记录（带 TTL 兜底）
- * ARGV[1]: estimatedPoints
- * ARGV[2]: ttlSeconds
- * ARGV[3]: minAllowedBalance（0 或 -50 透支缓冲）
+ * 1. Redis Lua 原子预冻结热闸门（Hash { avail, ver }）：
+ * - Key 缺失返回 {-1, 0, 0}（CACHE_MISS），严禁按 0 误拒正常租户；
+ * - 余额不足返回 {0, cur, ver}；通过则扣减 avail、续期 TTL 并返回 {1, nextBal, ver}。
  */
-const LUA_HOLD = `
-local availKey = KEYS[1]
-local holdKey = KEYS[2]
+const LUA_TRY_HOLD = `
+local key = KEYS[1]
+if redis.call('EXISTS', key) == 0 then
+  return {-1, 0, 0}
+end
+local cur = tonumber(redis.call('HGET', key, 'avail'))
+local ver = tonumber(redis.call('HGET', key, 'ver') or '0')
 local est = tonumber(ARGV[1])
-local ttl = tonumber(ARGV[2])
-local minBal = tonumber(ARGV[3])
-
--- 幂等重放：已存在同一 holdId 直接返回原冻结额
-local existing = redis.call('GET', holdKey)
-if existing then
-  local cur = tonumber(redis.call('GET', availKey) or '0')
-  return {1, tonumber(existing), cur}
-end
-
-local cur = tonumber(redis.call('GET', availKey) or '0')
+local minBal = tonumber(ARGV[2])
+local ttl = tonumber(ARGV[3])
 if (cur - est) < minBal then
-  return {0, 0, cur}
+  return {0, cur, ver}
 end
-
 local nextBal = cur - est
-redis.call('SET', availKey, tostring(nextBal))
-redis.call('SET', holdKey, tostring(est), 'EX', ttl)
-return {1, est, nextBal}
+redis.call('HSET', key, 'avail', tostring(nextBal))
+redis.call('EXPIRE', key, ttl)
+return {1, nextBal, ver}
 `;
 
-/**
- * Redis Lua 原子结算脚本（Commit 真实消耗并退还差额 Release）：
- * 若 actualPoints < heldPoints，差额退回可用余额；若超过则补扣差额
- */
-const LUA_COMMIT = `
-local availKey = KEYS[1]
-local holdKey = KEYS[2]
-local actual = tonumber(ARGV[1])
-
-local heldRaw = redis.call('GET', holdKey)
-if not heldRaw then
-  local cur = tonumber(redis.call('GET', availKey) or '0')
-  return {0, cur}
-end
-
-local held = tonumber(heldRaw)
-local diff = held - actual
-local cur = tonumber(redis.call('GET', availKey) or '0')
-local nextBal = cur + diff
-redis.call('SET', availKey, tostring(nextBal))
-redis.call('DEL', holdKey)
-return {diff, nextBal}
-`;
-
-/** Redis Lua 原子释放脚本（任务失败/取消时全额退回冻结积分） */
-const LUA_RELEASE = `
-local availKey = KEYS[1]
-local holdKey = KEYS[2]
-local heldRaw = redis.call('GET', holdKey)
-if not heldRaw then
+/** 2. 冷启动回填专用：仅当 Key 不存在时写入 { avail, ver }，绝不覆写并发新入账 */
+const LUA_SEED_IF_ABSENT = `
+local key = KEYS[1]
+if redis.call('EXISTS', key) == 1 then
   return 0
 end
-local held = tonumber(heldRaw)
-local cur = tonumber(redis.call('GET', availKey) or '0')
-redis.call('SET', availKey, tostring(cur + held))
-redis.call('DEL', holdKey)
-return held
+redis.call('HSET', key, 'avail', ARGV[1], 'ver', ARGV[2])
+redis.call('EXPIRE', key, tonumber(ARGV[3]))
+return 1
 `;
 
-export function createRedisLuaHoldAdapter(redis: Redis): CreditHoldPort {
-  const availKey = (tenantId: TenantId) => RedisKeys.tenant(tenantId, 'billing', 'avail');
-  const holdKey = (tenantId: TenantId, holdId: HoldId) => RedisKeys.tenant(tenantId, 'billing', `hold:${holdId}`);
+/** 3. 版本守卫同步：仅当 Key 缺失或 newVer >= curVer 时覆写，根除并发乱序覆写致 402 误拒 */
+const LUA_SYNC_AVAILABLE = `
+local key = KEYS[1]
+local newVer = tonumber(ARGV[2])
+if redis.call('EXISTS', key) == 1 then
+  local curVer = tonumber(redis.call('HGET', key, 'ver') or '0')
+  if newVer < curVer then
+    return 0
+  end
+end
+redis.call('HSET', key, 'avail', ARGV[1], 'ver', tostring(newVer))
+redis.call('EXPIRE', key, tonumber(ARGV[3]))
+return 1
+`;
+
+/** 4. 版本守卫增量回补：仅当 Key 存在且 curVer == expectedVer 时加减增量，防绝对快照叠加虚高 */
+const LUA_ADJUST_DELTA_IF_VERSION = `
+local key = KEYS[1]
+if redis.call('EXISTS', key) == 0 then
+  return 0
+end
+local curVer = tonumber(redis.call('HGET', key, 'ver') or '0')
+if curVer ~= tonumber(ARGV[2]) then
+  return 0
+end
+local nextBal = tonumber(redis.call('HGET', key, 'avail')) + tonumber(ARGV[1])
+redis.call('HSET', key, 'avail', tostring(nextBal))
+redis.call('EXPIRE', key, tonumber(ARGV[3]))
+return 1
+`;
+
+export function createRedisCreditGateAdapter(redis: Redis): CreditGatePort {
+  const keyOf = (tenantId: TenantId) => RedisKeys.creditAvail(tenantId);
 
   return {
-    async seedAvailableBalance(tenantId, points) {
-      await redis.set(availKey(tenantId), String(Math.trunc(points)));
-    },
-
-    async hold(input: HoldCreditsInput): Promise<HoldCreditsOutput> {
-      const ttl = input.ttlSeconds ?? 900; // 默认 15 分钟超时兜底
-      const minBal = input.allowOverdraft ? -PRIVATE_OVERDRAFT_LIMIT_POINTS : 0;
+    async tryHold(params): Promise<TryHoldGateResult> {
       const res = (await redis.eval(
-        LUA_HOLD,
-        2,
-        availKey(input.tenantId),
-        holdKey(input.tenantId, input.holdId),
-        String(Math.trunc(input.estimatedPoints)),
-        String(ttl),
-        String(minBal),
+        LUA_TRY_HOLD,
+        1,
+        keyOf(params.tenantId),
+        String(Math.trunc(params.estimatedPoints)),
+        String(Math.trunc(params.minAllowedBalance)),
+        String(Math.max(1, Math.trunc(params.ttlSeconds))),
       )) as [number, number, number];
 
-      if (res[0] !== 1) {
-        throw AppError.insufficientCredits('算力积分不足，无法启动任务', {
-          availablePoints: res[2],
-          estimatedPoints: input.estimatedPoints,
-        });
-      }
-      return { holdId: input.holdId, heldPoints: res[1], availableAfterHold: res[2] };
+      if (res[0] === -1) return { status: 'CACHE_MISS' };
+      if (res[0] === 0) return { status: 'INSUFFICIENT', currentAvailable: res[1] };
+      return { status: 'OK', availableAfterHold: res[1], gateVersion: res[2] };
     },
 
-    async commit(input: CommitHoldInput) {
-      const res = (await redis.eval(
-        LUA_COMMIT,
-        2,
-        availKey(input.tenantId),
-        holdKey(input.tenantId, input.holdId),
-        String(Math.trunc(input.actualPoints)),
-      )) as [number, number];
-      return { releasedPoints: res[0], availableAfterCommit: res[1] };
+    async seedIfAbsent(tenantId, signedNetAvailable, version, ttlSeconds): Promise<boolean> {
+      const res = await redis.eval(
+        LUA_SEED_IF_ABSENT,
+        1,
+        keyOf(tenantId),
+        String(Math.trunc(signedNetAvailable)),
+        String(Math.trunc(version)),
+        String(Math.max(1, Math.trunc(ttlSeconds))),
+      );
+      return Number(res) === 1;
     },
 
-    async release(tenantId, holdId) {
-      const released = (await redis.eval(LUA_RELEASE, 2, availKey(tenantId), holdKey(tenantId, holdId))) as number;
-      return { releasedPoints: released };
+    async syncAvailable(tenantId, signedNetAvailable, version, ttlSeconds): Promise<boolean> {
+      const res = await redis.eval(
+        LUA_SYNC_AVAILABLE,
+        1,
+        keyOf(tenantId),
+        String(Math.trunc(signedNetAvailable)),
+        String(Math.trunc(version)),
+        String(Math.max(1, Math.trunc(ttlSeconds))),
+      );
+      return Number(res) === 1;
     },
 
-    async getAvailableBalance(tenantId) {
-      const raw = await redis.get(availKey(tenantId));
-      return Number(raw ?? '0');
+    async adjustDeltaIfVersion(tenantId, deltaPoints, expectedVersion, ttlSeconds): Promise<boolean> {
+      const res = await redis.eval(
+        LUA_ADJUST_DELTA_IF_VERSION,
+        1,
+        keyOf(tenantId),
+        String(Math.trunc(deltaPoints)),
+        String(Math.trunc(expectedVersion)),
+        String(Math.max(1, Math.trunc(ttlSeconds))),
+      );
+      return Number(res) === 1;
+    },
+
+    async getSnapshot(tenantId): Promise<CreditGateSnapshot | null> {
+      const raw = await redis.hmget(keyOf(tenantId), 'avail', 'ver');
+      if (raw[0] === null || raw[0] === undefined) return null;
+      return { available: Number(raw[0]), version: Number(raw[1] ?? '0') };
     },
   };
 }
 
-/** 内存原子防穿仓适配器：用于单元测试与无 Redis 本地验证 */
-export function createInMemoryHoldAdapter(): CreditHoldPort {
-  const balances = new Map<string, number>();
-  const holds = new Map<string, number>();
+/** 内存原子防穿仓热闸门适配器（与 Redis Lua { avail, ver } 语义严格一致，供无 Redis 单测使用） */
+export function createInMemoryCreditGateAdapter(): CreditGatePort & { clearAll(): void } {
+  const store = new Map<TenantId, { available: number; version: number; expiresAtMs: number }>();
+
+  const readLive = (tenantId: TenantId) => {
+    const entry = store.get(tenantId);
+    if (!entry) return null;
+    if (entry.expiresAtMs <= Date.now()) {
+      store.delete(tenantId);
+      return null;
+    }
+    return entry;
+  };
 
   return {
-    async seedAvailableBalance(tenantId, points) {
-      balances.set(tenantId, Math.trunc(points));
+    clearAll() {
+      store.clear();
     },
 
-    async hold(input) {
-      const key = `${input.tenantId}:${input.holdId}`;
-      const existing = holds.get(key);
-      if (existing !== undefined) {
-        return { holdId: input.holdId, heldPoints: existing, availableAfterHold: balances.get(input.tenantId) ?? 0 };
+    async tryHold(params): Promise<TryHoldGateResult> {
+      const entry = readLive(params.tenantId);
+      if (!entry) return { status: 'CACHE_MISS' };
+      const est = Math.trunc(params.estimatedPoints);
+      const minBal = Math.trunc(params.minAllowedBalance);
+      if (entry.available - est < minBal) {
+        return { status: 'INSUFFICIENT', currentAvailable: entry.available };
       }
-      const cur = balances.get(input.tenantId) ?? 0;
-      const minBal = input.allowOverdraft ? -PRIVATE_OVERDRAFT_LIMIT_POINTS : 0;
-      if (cur - input.estimatedPoints < minBal) {
-        throw AppError.insufficientCredits('算力积分不足，无法启动任务', { availablePoints: cur });
-      }
-      const next = cur - input.estimatedPoints;
-      balances.set(input.tenantId, next);
-      holds.set(key, input.estimatedPoints);
-      return { holdId: input.holdId, heldPoints: input.estimatedPoints, availableAfterHold: next };
+      entry.available -= est;
+      entry.expiresAtMs = Date.now() + Math.max(1, Math.trunc(params.ttlSeconds)) * 1000;
+      return { status: 'OK', availableAfterHold: entry.available, gateVersion: entry.version };
     },
 
-    async commit(input) {
-      const key = `${input.tenantId}:${input.holdId}`;
-      const held = holds.get(key);
-      if (held === undefined) {
-        return { releasedPoints: 0, availableAfterCommit: balances.get(input.tenantId) ?? 0 };
-      }
-      const diff = held - input.actualPoints;
-      const next = (balances.get(input.tenantId) ?? 0) + diff;
-      balances.set(input.tenantId, next);
-      holds.delete(key);
-      return { releasedPoints: diff, availableAfterCommit: next };
+    async seedIfAbsent(tenantId, signedNetAvailable, version, ttlSeconds): Promise<boolean> {
+      if (readLive(tenantId)) return false;
+      store.set(tenantId, {
+        available: Math.trunc(signedNetAvailable),
+        version: Math.trunc(version),
+        expiresAtMs: Date.now() + Math.max(1, Math.trunc(ttlSeconds)) * 1000,
+      });
+      return true;
     },
 
-    async release(tenantId, holdId) {
-      const key = `${tenantId}:${holdId}`;
-      const held = holds.get(key) ?? 0;
-      if (held > 0) {
-        balances.set(tenantId, (balances.get(tenantId) ?? 0) + held);
-        holds.delete(key);
-      }
-      return { releasedPoints: held };
+    async syncAvailable(tenantId, signedNetAvailable, version, ttlSeconds): Promise<boolean> {
+      const entry = readLive(tenantId);
+      const newVer = Math.trunc(version);
+      if (entry && newVer < entry.version) return false;
+      store.set(tenantId, {
+        available: Math.trunc(signedNetAvailable),
+        version: newVer,
+        expiresAtMs: Date.now() + Math.max(1, Math.trunc(ttlSeconds)) * 1000,
+      });
+      return true;
     },
 
-    async getAvailableBalance(tenantId) {
-      return balances.get(tenantId) ?? 0;
+    async adjustDeltaIfVersion(tenantId, deltaPoints, expectedVersion, ttlSeconds): Promise<boolean> {
+      const entry = readLive(tenantId);
+      if (!entry || entry.version !== Math.trunc(expectedVersion)) return false;
+      entry.available += Math.trunc(deltaPoints);
+      entry.expiresAtMs = Date.now() + Math.max(1, Math.trunc(ttlSeconds)) * 1000;
+      return true;
+    },
+
+    async getSnapshot(tenantId): Promise<CreditGateSnapshot | null> {
+      const entry = readLive(tenantId);
+      return entry ? { available: entry.available, version: entry.version } : null;
     },
   };
 }

@@ -1,0 +1,576 @@
+import { and, asc, desc, eq, gte, inArray, isNotNull, lte, sql, type SQL } from 'drizzle-orm';
+import type {
+  BucketId,
+  CreditAccountStatus,
+  CreditBucketCategory,
+  CreditBucketStatus,
+  CreditHoldStatus,
+  CreditLedgerEntryType,
+  HoldId,
+  LedgerId,
+  StoreId,
+  TenantId,
+} from '@lingshu/shared';
+import type { TenantTx } from '../client.js';
+import {
+  creditAccounts,
+  creditBuckets,
+  creditHolds,
+  creditLedger,
+  creditLedgerAllocations,
+} from '../schema/credit.js';
+
+export type CreditAccountRow = typeof creditAccounts.$inferSelect;
+export type CreditBucketRow = typeof creditBuckets.$inferSelect;
+export type CreditHoldRow = typeof creditHolds.$inferSelect;
+export type CreditLedgerRow = typeof creditLedger.$inferSelect;
+export type CreditLedgerAllocationRow = typeof creditLedgerAllocations.$inferSelect;
+
+export type InsertCreditBucketRow = typeof creditBuckets.$inferInsert;
+export type InsertCreditHoldRow = typeof creditHolds.$inferInsert;
+export type InsertCreditLedgerRow = typeof creditLedger.$inferInsert;
+export type InsertCreditLedgerAllocationRow = typeof creditLedgerAllocations.$inferInsert;
+
+export interface ListCreditBucketsFilter {
+  readonly tenantId?: TenantId;
+  readonly bucketCategory?: CreditBucketCategory;
+  readonly status?: CreditBucketStatus;
+  readonly sourceDomain?: string;
+  readonly sourceRefId?: string;
+  readonly page: number;
+  readonly pageSize: number;
+}
+
+export interface ListCreditLedgerFilter {
+  readonly tenantId?: TenantId;
+  readonly entryType?: CreditLedgerEntryType;
+  readonly meterKey?: string;
+  readonly storeId?: StoreId;
+  readonly sourceDomain?: string;
+  readonly sourceRefId?: string;
+  readonly from?: Date;
+  readonly to?: Date;
+  readonly page: number;
+  readonly pageSize: number;
+}
+
+export interface ListCreditAccountsFilter {
+  readonly tenantId?: TenantId;
+  readonly status?: CreditAccountStatus;
+  readonly hasOverdraft?: boolean;
+  readonly page: number;
+  readonly pageSize: number;
+}
+
+export interface ListCreditHoldsFilter {
+  readonly tenantId?: TenantId;
+  readonly status?: CreditHoldStatus;
+  readonly meterKey?: string;
+  readonly page: number;
+  readonly pageSize: number;
+}
+
+export const creditRepository = {
+  async findAccount(tx: TenantTx, tenantId: TenantId): Promise<CreditAccountRow | null> {
+    const rows = await tx.select().from(creditAccounts).where(eq(creditAccounts.tenantId, tenantId)).limit(1);
+    return rows[0] ?? null;
+  },
+
+  /** 幂等懒初始化并在当前事务内加行锁（FOR UPDATE），确保单租户写操作严格串行 */
+  async ensureAndLockAccount(tx: TenantTx, tenantId: TenantId): Promise<CreditAccountRow> {
+    await tx
+      .insert(creditAccounts)
+      .values({ tenantId, status: 'ACTIVE' })
+      .onConflictDoNothing({ target: creditAccounts.tenantId });
+    const rows = await tx
+      .select()
+      .from(creditAccounts)
+      .where(eq(creditAccounts.tenantId, tenantId))
+      .for('update');
+    return rows[0]!;
+  },
+
+  async updateAccountSnapshot(
+    tx: TenantTx,
+    tenantId: TenantId,
+    input: {
+      readonly totalRemainingPoints: number;
+      readonly heldPoints: number;
+      readonly overdraftPoints: number;
+      readonly incrementVersion: boolean;
+    },
+  ): Promise<CreditAccountRow> {
+    const rows = await tx
+      .update(creditAccounts)
+      .set({
+        totalRemainingPoints: input.totalRemainingPoints,
+        heldPoints: input.heldPoints,
+        overdraftPoints: input.overdraftPoints,
+        version: input.incrementVersion ? sql`${creditAccounts.version} + 1` : creditAccounts.version,
+        updatedAt: new Date(),
+      })
+      .where(eq(creditAccounts.tenantId, tenantId))
+      .returning();
+    return rows[0]!;
+  },
+
+  async updateAccountStatus(
+    tx: TenantTx,
+    tenantId: TenantId,
+    input: { readonly status: CreditAccountStatus; readonly frozenReason: string | null; readonly frozenAt: Date | null },
+  ): Promise<CreditAccountRow> {
+    const rows = await tx
+      .update(creditAccounts)
+      .set({
+        status: input.status,
+        frozenReason: input.frozenReason,
+        frozenAt: input.frozenAt,
+        version: sql`${creditAccounts.version} + 1`,
+        updatedAt: new Date(),
+      })
+      .where(eq(creditAccounts.tenantId, tenantId))
+      .returning();
+    return rows[0]!;
+  },
+
+  async insertBucket(tx: TenantTx, row: InsertCreditBucketRow): Promise<CreditBucketRow> {
+    const rows = await tx.insert(creditBuckets).values(row).returning();
+    return rows[0]!;
+  },
+
+  async listActiveBuckets(tx: TenantTx, tenantId: TenantId): Promise<CreditBucketRow[]> {
+    return tx
+      .select()
+      .from(creditBuckets)
+      .where(and(eq(creditBuckets.tenantId, tenantId), eq(creditBuckets.status, 'ACTIVE')))
+      .orderBy(asc(creditBuckets.priority), asc(creditBuckets.expiresAt), asc(creditBuckets.createdAt));
+  },
+
+  async findExpiredActiveBuckets(tx: TenantTx, tenantId: TenantId, now: Date): Promise<CreditBucketRow[]> {
+    return tx
+      .select()
+      .from(creditBuckets)
+      .where(
+        and(
+          eq(creditBuckets.tenantId, tenantId),
+          eq(creditBuckets.status, 'ACTIVE'),
+          isNotNull(creditBuckets.expiresAt),
+          lte(creditBuckets.expiresAt, now),
+        ),
+      )
+      .orderBy(asc(creditBuckets.expiresAt), asc(creditBuckets.id));
+  },
+
+  async markBucketExpired(tx: TenantTx, tenantId: TenantId, bucketId: BucketId): Promise<void> {
+    await tx
+      .update(creditBuckets)
+      .set({ remainingPoints: 0, status: 'EXPIRED', updatedAt: new Date() })
+      .where(and(eq(creditBuckets.tenantId, tenantId), eq(creditBuckets.id, bucketId)));
+  },
+
+  async updateBucketBalance(
+    tx: TenantTx,
+    tenantId: TenantId,
+    bucketId: BucketId,
+    remainingPoints: number,
+    status: CreditBucketStatus,
+  ): Promise<void> {
+    await tx
+      .update(creditBuckets)
+      .set({ remainingPoints, status, updatedAt: new Date() })
+      .where(and(eq(creditBuckets.tenantId, tenantId), eq(creditBuckets.id, bucketId)));
+  },
+
+  async findBucketsByIds(tx: TenantTx, tenantId: TenantId, ids: readonly BucketId[]): Promise<CreditBucketRow[]> {
+    if (ids.length === 0) return [];
+    return tx
+      .select()
+      .from(creditBuckets)
+      .where(and(eq(creditBuckets.tenantId, tenantId), inArray(creditBuckets.id, [...ids])));
+  },
+
+  async findBucketsBySource(
+    tx: TenantTx,
+    tenantId: TenantId,
+    sourceDomain: string,
+    sourceRefId: string,
+  ): Promise<CreditBucketRow[]> {
+    return tx
+      .select()
+      .from(creditBuckets)
+      .where(
+        and(
+          eq(creditBuckets.tenantId, tenantId),
+          eq(creditBuckets.sourceDomain, sourceDomain),
+          eq(creditBuckets.sourceRefId, sourceRefId),
+        ),
+      )
+      .orderBy(asc(creditBuckets.createdAt), asc(creditBuckets.id));
+  },
+
+  async insertHold(tx: TenantTx, row: InsertCreditHoldRow): Promise<CreditHoldRow> {
+    const rows = await tx.insert(creditHolds).values(row).returning();
+    return rows[0]!;
+  },
+
+  async findHoldById(tx: TenantTx, tenantId: TenantId, holdId: HoldId): Promise<CreditHoldRow | null> {
+    const rows = await tx
+      .select()
+      .from(creditHolds)
+      .where(and(eq(creditHolds.tenantId, tenantId), eq(creditHolds.id, holdId)))
+      .limit(1);
+    return rows[0] ?? null;
+  },
+
+  async findHoldByIdempotencyKey(
+    tx: TenantTx,
+    tenantId: TenantId,
+    idempotencyKey: string,
+  ): Promise<CreditHoldRow | null> {
+    const rows = await tx
+      .select()
+      .from(creditHolds)
+      .where(and(eq(creditHolds.tenantId, tenantId), eq(creditHolds.idempotencyKey, idempotencyKey)))
+      .limit(1);
+    return rows[0] ?? null;
+  },
+
+  async countActiveHolds(tx: TenantTx, tenantId: TenantId): Promise<number> {
+    const rows = await tx
+      .select({ cnt: sql<number>`COUNT(*)::int` })
+      .from(creditHolds)
+      .where(and(eq(creditHolds.tenantId, tenantId), eq(creditHolds.status, 'HELD')));
+    return Number(rows[0]?.cnt ?? 0);
+  },
+
+  async markHoldCommitted(
+    tx: TenantTx,
+    tenantId: TenantId,
+    input: {
+      readonly holdId: HoldId;
+      readonly actualPoints: number;
+      readonly ledgerId: LedgerId;
+      readonly lateCommitted: boolean;
+      readonly settledAt: Date;
+    },
+  ): Promise<void> {
+    await tx
+      .update(creditHolds)
+      .set({
+        status: 'COMMITTED',
+        actualPoints: input.actualPoints,
+        ledgerId: input.ledgerId,
+        lateCommitted: input.lateCommitted,
+        settledAt: input.settledAt,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(creditHolds.tenantId, tenantId), eq(creditHolds.id, input.holdId)));
+  },
+
+  async markHoldReleased(
+    tx: TenantTx,
+    tenantId: TenantId,
+    holdId: HoldId,
+    reason: string,
+    settledAt: Date,
+  ): Promise<void> {
+    await tx
+      .update(creditHolds)
+      .set({
+        status: 'RELEASED',
+        releaseReason: reason,
+        settledAt,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(creditHolds.tenantId, tenantId), eq(creditHolds.id, holdId)));
+  },
+
+  async markHoldExpiredIfStillHeld(
+    tx: TenantTx,
+    tenantId: TenantId,
+    holdId: HoldId,
+    now: Date,
+  ): Promise<CreditHoldRow | null> {
+    const rows = await tx
+      .update(creditHolds)
+      .set({
+        status: 'EXPIRED',
+        releaseReason: 'HOLD_TIMEOUT_SWEEP',
+        settledAt: now,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(creditHolds.tenantId, tenantId),
+          eq(creditHolds.id, holdId),
+          eq(creditHolds.status, 'HELD'),
+          lte(creditHolds.expiresAt, now),
+        ),
+      )
+      .returning();
+    return rows[0] ?? null;
+  },
+
+  async insertLedger(tx: TenantTx, row: InsertCreditLedgerRow): Promise<CreditLedgerRow> {
+    const rows = await tx.insert(creditLedger).values(row).returning();
+    return rows[0]!;
+  },
+
+  async findLedgerById(tx: TenantTx, tenantId: TenantId, ledgerId: LedgerId): Promise<CreditLedgerRow | null> {
+    const rows = await tx
+      .select()
+      .from(creditLedger)
+      .where(and(eq(creditLedger.tenantId, tenantId), eq(creditLedger.id, ledgerId)))
+      .limit(1);
+    return rows[0] ?? null;
+  },
+
+  async findLedgerByIdempotencyKey(
+    tx: TenantTx,
+    tenantId: TenantId,
+    idempotencyKey: string,
+  ): Promise<CreditLedgerRow | null> {
+    const rows = await tx
+      .select()
+      .from(creditLedger)
+      .where(and(eq(creditLedger.tenantId, tenantId), eq(creditLedger.idempotencyKey, idempotencyKey)))
+      .limit(1);
+    return rows[0] ?? null;
+  },
+
+  async findLedgersByIdempotencyKeys(
+    tx: TenantTx,
+    tenantId: TenantId,
+    keys: readonly string[],
+  ): Promise<CreditLedgerRow[]> {
+    if (keys.length === 0) return [];
+    return tx
+      .select()
+      .from(creditLedger)
+      .where(and(eq(creditLedger.tenantId, tenantId), inArray(creditLedger.idempotencyKey, [...keys])));
+  },
+
+  async sumRefundedByRelatedLedgerId(tx: TenantTx, tenantId: TenantId, relatedLedgerId: LedgerId): Promise<number> {
+    const rows = await tx
+      .select({ total: sql<number>`COALESCE(SUM(${creditLedger.deltaPoints}), 0)` })
+      .from(creditLedger)
+      .where(
+        and(
+          eq(creditLedger.tenantId, tenantId),
+          eq(creditLedger.relatedLedgerId, relatedLedgerId),
+          eq(creditLedger.entryType, 'REFUND'),
+        ),
+      );
+    return Number(rows[0]?.total ?? 0);
+  },
+
+  async sumOverdraftRepaidBySource(
+    tx: TenantTx,
+    tenantId: TenantId,
+    sourceDomain: string,
+    sourceRefId: string,
+  ): Promise<number> {
+    const rows = await tx
+      .select({ total: sql<number>`COALESCE(SUM(${creditLedger.deltaPoints}), 0)` })
+      .from(creditLedger)
+      .where(
+        and(
+          eq(creditLedger.tenantId, tenantId),
+          eq(creditLedger.sourceDomain, sourceDomain),
+          eq(creditLedger.sourceRefId, sourceRefId),
+          eq(creditLedger.entryType, 'OVERDRAFT_REPAY'),
+        ),
+      );
+    return Number(rows[0]?.total ?? 0);
+  },
+
+  async insertAllocations(tx: TenantTx, rows: readonly InsertCreditLedgerAllocationRow[]): Promise<void> {
+    if (rows.length === 0) return;
+    await tx.insert(creditLedgerAllocations).values([...rows]);
+  },
+
+  /** 强制 ORDER BY id ASC 保证多次部分回冲确定性切片 */
+  async listAllocationsByLedgerIds(
+    tx: TenantTx,
+    tenantId: TenantId | undefined,
+    ledgerIds: readonly LedgerId[],
+  ): Promise<CreditLedgerAllocationRow[]> {
+    if (ledgerIds.length === 0) return [];
+    const conds: SQL[] = [inArray(creditLedgerAllocations.ledgerId, [...ledgerIds])];
+    if (tenantId) conds.push(eq(creditLedgerAllocations.tenantId, tenantId));
+    return tx
+      .select()
+      .from(creditLedgerAllocations)
+      .where(and(...conds))
+      .orderBy(asc(creditLedgerAllocations.id));
+  },
+
+  /** 会计恒等式三项聚合（用于 reconcileAccount） */
+  async computeInvariantAggregates(
+    tx: TenantTx,
+    tenantId: TenantId,
+  ): Promise<{ activeBucketsSum: number; activeHoldsSum: number; ledgerDeltaSum: number }> {
+    const [bRows, hRows, lRows] = await Promise.all([
+      tx
+        .select({ total: sql<number>`COALESCE(SUM(${creditBuckets.remainingPoints}), 0)` })
+        .from(creditBuckets)
+        .where(and(eq(creditBuckets.tenantId, tenantId), eq(creditBuckets.status, 'ACTIVE'))),
+      tx
+        .select({ total: sql<number>`COALESCE(SUM(${creditHolds.estimatedPoints}), 0)` })
+        .from(creditHolds)
+        .where(and(eq(creditHolds.tenantId, tenantId), eq(creditHolds.status, 'HELD'))),
+      tx
+        .select({ total: sql<number>`COALESCE(SUM(${creditLedger.deltaPoints}), 0)` })
+        .from(creditLedger)
+        .where(eq(creditLedger.tenantId, tenantId)),
+    ]);
+    return {
+      activeBucketsSum: Number(bRows[0]?.total ?? 0),
+      activeHoldsSum: Number(hRows[0]?.total ?? 0),
+      ledgerDeltaSum: Number(lRows[0]?.total ?? 0),
+    };
+  },
+
+  async findExpiredHoldKeys(
+    tx: TenantTx,
+    input: { readonly now: Date; readonly limit: number; readonly tenantId?: TenantId },
+  ): Promise<{ readonly tenantId: TenantId; readonly holdId: HoldId }[]> {
+    const conds: SQL[] = [eq(creditHolds.status, 'HELD'), lte(creditHolds.expiresAt, input.now)];
+    if (input.tenantId) conds.push(eq(creditHolds.tenantId, input.tenantId));
+    const rows = await tx
+      .select({ tenantId: creditHolds.tenantId, holdId: creditHolds.id })
+      .from(creditHolds)
+      .where(and(...conds))
+      .orderBy(asc(creditHolds.expiresAt))
+      .limit(input.limit);
+    return rows.map((r) => ({ tenantId: r.tenantId as TenantId, holdId: r.holdId as HoldId }));
+  },
+
+  async findTenantIdsWithExpiredBuckets(tx: TenantTx, now: Date, limit: number): Promise<TenantId[]> {
+    const rows = await tx
+      .selectDistinct({ tenantId: creditBuckets.tenantId })
+      .from(creditBuckets)
+      .where(
+        and(
+          eq(creditBuckets.status, 'ACTIVE'),
+          isNotNull(creditBuckets.expiresAt),
+          lte(creditBuckets.expiresAt, now),
+        ),
+      )
+      .limit(limit);
+    return rows.map((r) => r.tenantId as TenantId);
+  },
+
+  async listAccountTenantIds(tx: TenantTx, limit: number): Promise<TenantId[]> {
+    const rows = await tx
+      .select({ tenantId: creditAccounts.tenantId })
+      .from(creditAccounts)
+      .orderBy(asc(creditAccounts.createdAt))
+      .limit(limit);
+    return rows.map((r) => r.tenantId as TenantId);
+  },
+
+  async listAccountsPaged(
+    tx: TenantTx,
+    filter: ListCreditAccountsFilter,
+  ): Promise<{ items: CreditAccountRow[]; total: number }> {
+    const conds: SQL[] = [];
+    if (filter.tenantId) conds.push(eq(creditAccounts.tenantId, filter.tenantId));
+    if (filter.status) conds.push(eq(creditAccounts.status, filter.status));
+    if (filter.hasOverdraft === true) conds.push(sql`${creditAccounts.overdraftPoints} > 0`);
+    if (filter.hasOverdraft === false) conds.push(eq(creditAccounts.overdraftPoints, 0));
+    const whereClause = conds.length > 0 ? and(...conds) : undefined;
+    const offset = (filter.page - 1) * filter.pageSize;
+
+    const [items, countRows] = await Promise.all([
+      tx
+        .select()
+        .from(creditAccounts)
+        .where(whereClause)
+        .orderBy(desc(creditAccounts.updatedAt))
+        .limit(filter.pageSize)
+        .offset(offset),
+      tx.select({ total: sql<number>`COUNT(*)::int` }).from(creditAccounts).where(whereClause),
+    ]);
+    return { items, total: Number(countRows[0]?.total ?? 0) };
+  },
+
+  async listBucketsPaged(
+    tx: TenantTx,
+    filter: ListCreditBucketsFilter,
+  ): Promise<{ items: CreditBucketRow[]; total: number }> {
+    const conds: SQL[] = [];
+    if (filter.tenantId) conds.push(eq(creditBuckets.tenantId, filter.tenantId));
+    if (filter.bucketCategory) conds.push(eq(creditBuckets.bucketCategory, filter.bucketCategory));
+    if (filter.status) conds.push(eq(creditBuckets.status, filter.status));
+    if (filter.sourceDomain) conds.push(eq(creditBuckets.sourceDomain, filter.sourceDomain));
+    if (filter.sourceRefId) conds.push(eq(creditBuckets.sourceRefId, filter.sourceRefId));
+    const whereClause = conds.length > 0 ? and(...conds) : undefined;
+    const offset = (filter.page - 1) * filter.pageSize;
+
+    const [items, countRows] = await Promise.all([
+      tx
+        .select()
+        .from(creditBuckets)
+        .where(whereClause)
+        .orderBy(asc(creditBuckets.priority), desc(creditBuckets.createdAt))
+        .limit(filter.pageSize)
+        .offset(offset),
+      tx.select({ total: sql<number>`COUNT(*)::int` }).from(creditBuckets).where(whereClause),
+    ]);
+    return { items, total: Number(countRows[0]?.total ?? 0) };
+  },
+
+  async listLedgerPaged(
+    tx: TenantTx,
+    filter: ListCreditLedgerFilter,
+  ): Promise<{ items: CreditLedgerRow[]; total: number }> {
+    const conds: SQL[] = [];
+    if (filter.tenantId) conds.push(eq(creditLedger.tenantId, filter.tenantId));
+    if (filter.entryType) conds.push(eq(creditLedger.entryType, filter.entryType));
+    if (filter.meterKey) conds.push(eq(creditLedger.meterKey, filter.meterKey));
+    if (filter.storeId) conds.push(eq(creditLedger.storeId, filter.storeId));
+    if (filter.sourceDomain) conds.push(eq(creditLedger.sourceDomain, filter.sourceDomain));
+    if (filter.sourceRefId) conds.push(eq(creditLedger.sourceRefId, filter.sourceRefId));
+    if (filter.from) conds.push(gte(creditLedger.createdAt, filter.from));
+    if (filter.to) conds.push(lte(creditLedger.createdAt, filter.to));
+    const whereClause = conds.length > 0 ? and(...conds) : undefined;
+    const offset = (filter.page - 1) * filter.pageSize;
+
+    const [items, countRows] = await Promise.all([
+      tx
+        .select()
+        .from(creditLedger)
+        .where(whereClause)
+        .orderBy(desc(creditLedger.createdAt), desc(creditLedger.id))
+        .limit(filter.pageSize)
+        .offset(offset),
+      tx.select({ total: sql<number>`COUNT(*)::int` }).from(creditLedger).where(whereClause),
+    ]);
+    return { items, total: Number(countRows[0]?.total ?? 0) };
+  },
+
+  async listHoldsPaged(
+    tx: TenantTx,
+    filter: ListCreditHoldsFilter,
+  ): Promise<{ items: CreditHoldRow[]; total: number }> {
+    const conds: SQL[] = [];
+    if (filter.tenantId) conds.push(eq(creditHolds.tenantId, filter.tenantId));
+    if (filter.status) conds.push(eq(creditHolds.status, filter.status));
+    if (filter.meterKey) conds.push(eq(creditHolds.meterKey, filter.meterKey));
+    const whereClause = conds.length > 0 ? and(...conds) : undefined;
+    const offset = (filter.page - 1) * filter.pageSize;
+
+    const [items, countRows] = await Promise.all([
+      tx
+        .select()
+        .from(creditHolds)
+        .where(whereClause)
+        .orderBy(desc(creditHolds.createdAt))
+        .limit(filter.pageSize)
+        .offset(offset),
+      tx.select({ total: sql<number>`COUNT(*)::int` }).from(creditHolds).where(whereClause),
+    ]);
+    return { items, total: Number(countRows[0]?.total ?? 0) };
+  },
+};

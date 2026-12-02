@@ -1,22 +1,41 @@
 import { describe, expect, it } from 'vitest';
-import { createLogger, IdFactory, type TenantContext } from '@lingshu/shared';
+import { IdFactory, type BucketId } from '@lingshu/shared';
 import {
   assertValidSubscriptionTransition,
-  calculateCoterminatedAddonPriceMicros,
-  calculateCyclePriceMicros,
   calculateUpgradeProration,
-  createBillingService,
-  createInMemoryHoldAdapter,
+  computeSignedNetAvailable,
+  createInMemoryCreditGateAdapter,
   planBucketDeductions,
-  type BillingLedgerPort,
+  planConsumptionRefund,
+  planSourceRevoke,
+  verifyAccountInvariants,
+  type CreditBucketForPlan,
 } from './index.js';
 
-describe('@lingshu/billing 领域纯函数与防穿仓服务', () => {
-  it('四档套餐周期折扣与升级补差应精确无浮点漂移', () => {
-    // 启航版年付 8 折：299 * 12 * 0.8 = 2870.4 元 = 2,870,400,000 微元
-    expect(calculateCyclePriceMicros('STARTER', 'YEARLY')).toBe(2_870_400_000);
+function makeBucket(overrides: Partial<CreditBucketForPlan> & { id?: BucketId }): CreditBucketForPlan {
+  const total = overrides.totalPoints ?? 100;
+  return {
+    id: overrides.id ?? IdFactory.bucket(),
+    bucketCategory: overrides.bucketCategory ?? 'SUBSCRIPTION',
+    priority: overrides.priority ?? 2,
+    totalPoints: total,
+    remainingPoints: overrides.remainingPoints ?? total,
+    status: overrides.status ?? 'ACTIVE',
+    expiresAt: overrides.expiresAt === undefined ? null : overrides.expiresAt,
+    refundable: overrides.refundable ?? true,
+    unitValueMicros: overrides.unitValueMicros ?? 1000,
+    createdAt: overrides.createdAt ?? new Date('2026-12-01T00:00:00Z'),
+  };
+}
 
-    // 月中剩余 15 天从 STARTER 升 GROWTH
+describe('@lingshu/billing 订阅状态机、补差算价与独立积分中心纯领域引擎', () => {
+  it('订阅状态机应拦截非法跃迁并放行合法生命周期流转', () => {
+    expect(() => assertValidSubscriptionTransition('UNVERIFIED', 'KYB_TRIAL')).not.toThrow();
+    expect(() => assertValidSubscriptionTransition('KYB_TRIAL', 'ACTIVE')).not.toThrow();
+    expect(() => assertValidSubscriptionTransition('UNVERIFIED', 'ACTIVE')).toThrow('不允许的订阅状态流转');
+  });
+
+  it('月付升级补差应严格使用整数微元计算且零浮点误差', () => {
     const proration = calculateUpgradeProration({
       fromPlan: 'STARTER',
       toPlan: 'GROWTH',
@@ -24,109 +43,183 @@ describe('@lingshu/billing 领域纯函数与防穿仓服务', () => {
       remainingDays: 15,
       totalDays: 30,
     });
-    expect(proration.payDeltaMicros).toBe(200_000_000); // (699 - 299) / 2 = 200 元
-    expect(proration.bonusGrantPoints).toBe(15_000); // (45000 - 15000) / 2
-
-    // Add-on 同日对齐折算（剩余 10 天 / 30 天）
-    expect(
-      calculateCoterminatedAddonPriceMicros({
-        monthlyUnitPriceMicros: 99_000_000,
-        quantity: 2,
-        remainingDays: 10,
-      }),
-    ).toBe(66_000_000);
+    expect(proration.payDeltaMicros).toBe(200_000_000);
+    expect(proration.bonusGrantPoints).toBe(15_000);
   });
 
-  it('订阅状态机应拦截非法流转', () => {
-    expect(() => assertValidSubscriptionTransition('UNVERIFIED', 'KYB_TRIAL')).not.toThrow();
-    expect(() => assertValidSubscriptionTransition('UNVERIFIED', 'ACTIVE')).toThrow('不允许的订阅状态流转');
-  });
-
-  it('多 Bucket 扣减应严格按优先级与先到期先扣执行，并支持私域 -50 缓冲', () => {
-    const now = new Date('2026-12-01T00:00:00Z');
-    const b1 = IdFactory.bucket();
-    const b2 = IdFactory.bucket();
-    const b3 = IdFactory.bucket();
+  it('PRIORITY_THEN_FEFO 跨桶扣减与纯整数毛利汇总应准确无误（含 FORCE_COMMIT 超额入透支）', () => {
+    const now = new Date('2026-12-02T00:00:00Z');
+    const b1 = makeBucket({ priority: 1, remainingPoints: 40, unitValueMicros: 0, expiresAt: new Date('2026-12-05T00:00:00Z') });
+    const b2 = makeBucket({ priority: 2, remainingPoints: 100, unitValueMicros: 1000, expiresAt: new Date('2026-12-12T00:00:00Z') });
+    const b3 = makeBucket({ priority: 3, remainingPoints: 200, unitValueMicros: 1200, expiresAt: null });
+    const expired = makeBucket({ priority: 1, remainingPoints: 999, unitValueMicros: 500, expiresAt: new Date('2026-12-01T00:00:00Z') });
 
     const plan = planBucketDeductions({
+      buckets: [b3, expired, b2, b1],
+      requiredPoints: 150,
       now,
-      requiredPoints: 120,
-      buckets: [
-        { id: b3, bucketType: 'TOPUP_PACK', priority: 3, remainingPoints: 500, expiresAt: null },
-        { id: b2, bucketType: 'MONTHLY_GRANT', priority: 2, remainingPoints: 80, expiresAt: new Date('2026-12-31T00:00:00Z') },
-        { id: b1, bucketType: 'TRIAL_GIFT', priority: 1, remainingPoints: 50, expiresAt: new Date('2026-12-10T00:00:00Z') },
-      ],
+      mode: 'STRICT',
+      currentOverdraftPoints: 0,
     });
-    expect(plan.deductions).toEqual([
-      { bucketId: b1, deductedPoints: 50 },
-      { bucketId: b2, deductedPoints: 70 },
+    expect(plan.allocations.map((a) => [a.bucketId, a.deltaPoints, a.nextStatus])).toEqual([
+      [b1.id, -40, 'DEPLETED'],
+      [b2.id, -100, 'DEPLETED'],
+      [b3.id, -10, 'ACTIVE'],
     ]);
+    expect(plan.totalRevenueCnyMicros).toBe(112_000);
+    expect(plan.overdraftDelta).toBe(0);
 
-    // 余额 10 点，私域基础客服允许透支 30 点（<= 50）
-    const overdraft = planBucketDeductions({
+    // FORCE_COMMIT 超可用余额时扣尽并记入 overdraftDelta
+    const force = planBucketDeductions({
+      buckets: [b3],
+      requiredPoints: 230,
       now,
-      requiredPoints: 40,
-      allowOverdraft: true,
-      buckets: [{ id: b1, bucketType: 'MONTHLY_GRANT', priority: 2, remainingPoints: 10, expiresAt: null }],
+      mode: 'FORCE_COMMIT',
+      currentOverdraftPoints: 0,
     });
-    expect(overdraft.overdraftUsed).toBe(30);
+    expect(force.allocations).toHaveLength(1);
+    expect(force.overdraftDelta).toBe(30);
   });
 
-  it('预冻结 Hold / Commit / 幂等重放应防止并发穿仓', async () => {
+  it('带符号净可用额应允许为负且绝不截断为 0', () => {
+    const now = new Date('2026-12-02T00:00:00Z');
+    const net = computeSignedNetAvailable({
+      activeBuckets: [],
+      heldPoints: 0,
+      overdraftPoints: 40,
+      now,
+    });
+    expect(net).toBe(-40);
+  });
+
+  it('planConsumptionRefund 应支持原桶恢复、透支抵扣、7 天补偿桶及连续部分回冲', () => {
+    const now = new Date('2026-12-02T00:00:00Z');
+    const bExpired = makeBucket({
+      totalPoints: 40,
+      remainingPoints: 0,
+      status: 'EXPIRED',
+      expiresAt: new Date('2026-12-01T00:00:00Z'),
+    });
+    const bValid = makeBucket({
+      totalPoints: 60,
+      remainingPoints: 0,
+      status: 'DEPLETED',
+      expiresAt: new Date('2026-12-20T00:00:00Z'),
+    });
+    const bucketsById = new Map<BucketId, CreditBucketForPlan>([
+      [bExpired.id, bExpired],
+      [bValid.id, bValid],
+    ]);
+
+    const res = planConsumptionRefund({
+      originalAllocations: [
+        { bucketId: bExpired.id, deductedPoints: 40, unitValueMicros: 0 },
+        { bucketId: bValid.id, deductedPoints: 60, unitValueMicros: 1000 },
+      ],
+      originalOverdraftDelta: 30,
+      alreadyRefundedPoints: 0,
+      refundPoints: 130,
+      bucketsById,
+      currentOverdraftPoints: 20,
+      now,
+    });
+    expect(res.originalBucketRestores).toEqual([{ bucketId: bValid.id, restorePoints: 60, unitValueMicros: 1000 }]);
+    expect(res.reduceOverdraftPoints).toBe(20);
+    expect(res.compensationBucketPoints).toBe(50); // 40(过期桶) + 10(已还清透支)
+
+    // 连续部分回冲超额或 0 点必须报错
+    expect(() =>
+      planConsumptionRefund({
+        originalAllocations: [{ bucketId: bValid.id, deductedPoints: 60, unitValueMicros: 1000 }],
+        originalOverdraftDelta: 0,
+        alreadyRefundedPoints: 60,
+        refundPoints: 0,
+        bucketsById,
+        currentOverdraftPoints: 0,
+        now,
+      }),
+    ).toThrow('回冲积分必须大于 0');
+  });
+
+  it('planSourceRevoke 应区分 STRICT_FULL 与 REVOKE_REMAINING，部分回收保持 ACTIVE 守恒恒等式', () => {
+    const now = new Date('2026-12-02T00:00:00Z');
+    const b = makeBucket({ totalPoints: 1000, remainingPoints: 1000 });
+
+    // 还过透支债时 STRICT_FULL 必须拒收
+    expect(() =>
+      planSourceRevoke({
+        mode: 'STRICT_FULL',
+        batchBuckets: [makeBucket({ totalPoints: 970, remainingPoints: 970 })],
+        repaidOverdraftPoints: 30,
+        signedNetAvailable: 970,
+        now,
+      }),
+    ).toThrow('无法执行 STRICT_FULL 回收');
+
+    // 在途 HELD 600 -> 净可用仅 400：部分回收 400 点，桶须保持 ACTIVE 剩余 600
+    const partial = planSourceRevoke({
+      mode: 'REVOKE_REMAINING',
+      batchBuckets: [b],
+      repaidOverdraftPoints: 0,
+      signedNetAvailable: 400,
+      now,
+    });
+    expect(partial.totalRevokePoints).toBe(400);
+    expect(partial.unrecoverablePoints).toBe(600);
+    expect(partial.bucketsToRevoke).toEqual([
+      {
+        bucketId: b.id,
+        revokePoints: 400,
+        unitValueMicros: b.unitValueMicros,
+        nextRemainingPoints: 600,
+        nextStatus: 'ACTIVE',
+      },
+    ]);
+  });
+
+  it('CreditGatePort { avail, ver } 版本守卫应防冷启动覆写、防乱序 402 误拒与防回补虚高', async () => {
+    const gate = createInMemoryCreditGateAdapter();
     const tenantId = IdFactory.tenant();
-    const ctx: TenantContext = {
-      traceId: IdFactory.trace(),
-      tenantId,
-      userId: IdFactory.user(),
-      role: 'tenant_owner',
-    };
 
-    const holdPort = createInMemoryHoldAdapter();
-    await holdPort.seedAvailableBalance(tenantId, 100);
+    // 缺失返回 CACHE_MISS（严禁当 0）
+    expect((await gate.tryHold({ tenantId, estimatedPoints: 10, minAllowedBalance: 0, ttlSeconds: 60 })).status).toBe(
+      'CACHE_MISS',
+    );
 
-    const idemSet = new Set<string>();
-    const ledgerPort: BillingLedgerPort = {
-      async findLedgerByIdempotencyKey(_t, key) {
-        return idemSet.has(key) ? { id: `ldg_${key}` } : null;
-      },
-      async listCreditBuckets() {
-        return [];
-      },
-      async recordCreditLedger(entry) {
-        idemSet.add(entry.idempotencyKey);
-        return { ledgerId: `ldg_${entry.idempotencyKey}`, balanceAfterPoints: 60 };
-      },
-      async recordTelecomLedger() {
-        return { ledgerId: 't_1', balanceAfterMicros: 0 };
-      },
-    };
+    // seedIfAbsent 首次写入成功，二次不覆盖
+    expect(await gate.seedIfAbsent(tenantId, 100, 1, 60)).toBe(true);
+    expect(await gate.seedIfAbsent(tenantId, 999, 0, 60)).toBe(false);
 
-    const billing = createBillingService({ holdPort, ledgerPort, logger: createLogger('test', 'silent') });
-    const h1 = await billing.reserveCredits(ctx, { estimatedPoints: 60 });
-    expect(h1.availableAfterHold).toBe(40);
+    // syncAvailable 版本守卫：新版本 5 写入 500 后，迟到旧版本 4 (0) 必须被忽略
+    expect(await gate.syncAvailable(tenantId, 500, 5, 60)).toBe(true);
+    expect(await gate.syncAvailable(tenantId, 0, 4, 60)).toBe(false);
+    expect(await gate.getSnapshot(tenantId)).toEqual({ available: 500, version: 5 });
 
-    // 并发第二个 50 点请求应被防穿仓拦截
-    await expect(billing.reserveCredits(ctx, { estimatedPoints: 50 })).rejects.toThrow('算力积分不足');
+    // tryHold 扣 100 得 gateVersion=5；期间若有 version=6 覆写，旧版 adjustDeltaIfVersion(5) 必须跳过防虚高
+    const h = await gate.tryHold({ tenantId, estimatedPoints: 100, minAllowedBalance: 0, ttlSeconds: 60 });
+    expect(h).toEqual({ status: 'OK', availableAfterHold: 400, gateVersion: 5 });
+    expect(await gate.syncAvailable(tenantId, 700, 6, 60)).toBe(true);
+    expect(await gate.adjustDeltaIfVersion(tenantId, 100, 5, 60)).toBe(false);
+    expect(await gate.getSnapshot(tenantId)).toEqual({ available: 700, version: 6 });
+  });
 
-    // 实际只用了 40 点，结算应退回 20 点（可用余额变为 60）
-    const s1 = await billing.settleCredits(ctx, {
-      holdId: h1.holdId,
-      meterKey: 'llm.deepseek-chat',
-      actualPoints: 40,
-      costCnyMicros: 80_000,
-      revenueCnyMicros: 400_000,
+  it('verifyAccountInvariants 应准确识别三项会计恒等式正常与异常', () => {
+    expect(
+      verifyAccountInvariants({
+        account: { totalRemainingPoints: 70, heldPoints: 20, overdraftPoints: 0 },
+        activeBucketsSum: 70,
+        activeHoldsSum: 20,
+        ledgerDeltaSum: 70,
+      }).ok,
+    ).toBe(true);
+
+    const broken = verifyAccountInvariants({
+      account: { totalRemainingPoints: 70, heldPoints: 20, overdraftPoints: 10 },
+      activeBucketsSum: 50,
+      activeHoldsSum: 20,
+      ledgerDeltaSum: 60,
     });
-    expect(s1.skipped).toBe(false);
-    expect(await holdPort.getAvailableBalance(tenantId)).toBe(60);
-
-    // 重放同一 holdId 结算应命中幂等跳过
-    const s2 = await billing.settleCredits(ctx, {
-      holdId: h1.holdId,
-      meterKey: 'llm.deepseek-chat',
-      actualPoints: 40,
-      costCnyMicros: 80_000,
-      revenueCnyMicros: 400_000,
-    });
-    expect(s2.skipped).toBe(true);
+    expect(broken.ok).toBe(false);
+    expect(broken.anomalies).toHaveLength(1);
   });
 });

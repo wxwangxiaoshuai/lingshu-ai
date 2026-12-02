@@ -120,7 +120,7 @@
 
       <nav class="flex flex-wrap items-center gap-1 bg-[#F5F6F7] p-1 rounded-lg text-xs">
         <button data-tab="topology" class="tab-btn active px-3.5 py-1.5 rounded-md">1. 分层与多进程拓扑</button>
-        <button data-tab="domains" class="tab-btn px-3.5 py-1.5 rounded-md">2. 9 大 DDD 业务域</button>
+        <button data-tab="domains" class="tab-btn px-3.5 py-1.5 rounded-md">2. 10 大 DDD 业务域</button>
         <button data-tab="flows" class="tab-btn px-3.5 py-1.5 rounded-md">3. 4 条核心生产链路</button>
         <button data-tab="foundation" class="tab-btn px-3.5 py-1.5 rounded-md">4. 基础协议与异常处理</button>
       </nav>
@@ -315,10 +315,10 @@
       </div>
     </section>
 
-    <!-- ==================== TAB 2: 9 DDD DOMAINS ==================== -->
+    <!-- ==================== TAB 2: 10 DDD DOMAINS ==================== -->
     <section id="tab-domains" class="tab-panel hidden space-y-5">
       <div class="p-4 rounded-xl bg-[#F5F6F7] flex flex-wrap items-center justify-between gap-2 text-xs">
-        <span class="text-[#1F2329] font-medium">战略 DDD 铁律：跨业务域只能调用公开 Service 或订阅 Redis 领域事件，严禁跨模块直查对方数据库表。</span>
+        <span class="text-[#1F2329] font-medium">战略 DDD 铁律：跨业务域只能调用公开 Service / Port 或订阅 Redis 领域事件，严禁跨模块直查对方数据库表。</span>
         <span class="font-mono text-[#3370FF]">Route → Service → Domain(纯函数) + Ports/Adapters</span>
       </div>
 
@@ -331,25 +331,33 @@
           <p class="text-[#646A73] leading-relaxed">两级租户、多门店、RBAC 子账号、Cookie + Redis Session、不可变 TenantContext 构造。</p>
           <div class="pt-2 border-t border-[#EBEDF0] font-mono text-[11px] text-[#8F959E]">Events: tenant/created · store/updated</div>
         </div>
-        <div class="arch-card p-5 space-y-2.5">
+        <div class="arch-card p-5 space-y-2.5 border-[#BBD4FF] bg-[#F7FAFF]/30">
           <div class="flex items-center justify-between">
-            <span class="text-sm font-semibold">2. KYB & Onboarding（企业实名）</span>
+            <span class="text-sm font-semibold">2. Payment & Order Center（支付与订单中心）</span>
             <span class="px-2 py-0.5 rounded-full bg-[#EBF2FF] text-[#3370FF]">Phase 1</span>
           </div>
-          <p class="text-[#646A73] leading-relaxed">9.9 元企业认证礼包、阿里云四要素 V2、腾讯慧眼核身、2 次免费试错控制。</p>
-          <div class="pt-2 border-t border-[#EBEDF0] font-mono text-[11px] text-[#8F959E]">Events: kyb/approved → 触发立返 5000 点</div>
+          <p class="text-[#646A73] leading-relaxed">业务无关的 1:N 交易底座（orders / payment_transactions / refund_orders）、多渠道 PaymentChannelRegistry 与动态履约 OrderFulfillmentRegistry、正交双状态机、极端双付隔离（DUPLICATE_PAID）、主动查单补单、超时自动关单与原路退款闭环。</p>
+          <div class="pt-2 border-t border-[#EBEDF0] font-mono text-[11px] text-[#8F959E]">Ports: OrderService · OrderFulfillmentRegistry · OrderQueryPort</div>
         </div>
         <div class="arch-card p-5 space-y-2.5">
           <div class="flex items-center justify-between">
-            <span class="text-sm font-semibold">3. Billing & Metering（订阅双账本）</span>
+            <span class="text-sm font-semibold">3. KYB & Onboarding（企业实名）</span>
             <span class="px-2 py-0.5 rounded-full bg-[#EBF2FF] text-[#3370FF]">Phase 1</span>
           </div>
-          <p class="text-[#646A73] leading-relaxed">四档套餐、同日对齐 Add-on、算力/通讯物理双账本、Redis Lua 防穿仓、毛利监控。</p>
+          <p class="text-[#646A73] leading-relaxed">与订阅正交的独立企业实名认证：阿里云四要素 V2、腾讯慧眼核身、2 次自动核验 + 人工复审，经 OrderQueryPort 校验付费防刷门槛；通用腾讯云 COS 直传底座。</p>
+          <div class="pt-2 border-t border-[#EBEDF0] font-mono text-[11px] text-[#8F959E]">Events: kyb/approved · Gate: requireKyb</div>
+        </div>
+        <div class="arch-card p-5 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-sm font-semibold">4. Billing & Metering（订阅双账本）</span>
+            <span class="px-2 py-0.5 rounded-full bg-[#EBF2FF] text-[#3370FF]">Phase 1</span>
+          </div>
+          <p class="text-[#646A73] leading-relaxed">四档套餐（含 TRIAL_99 首购体验）、同日对齐 Add-on、算力/通讯物理双账本、Redis Lua 防穿仓、毛利监控；向订单中心注册履约处理器。</p>
           <div class="pt-2 border-t border-[#EBEDF0] font-mono text-[11px] text-[#8F959E]">Events: subscription/changed · entitlements/updated</div>
         </div>
         <div class="arch-card p-5 space-y-2.5">
           <div class="flex items-center justify-between">
-            <span class="text-sm font-semibold">4. Agent Runtime & Handoff</span>
+            <span class="text-sm font-semibold">5. Agent Runtime & Handoff</span>
             <span class="px-2 py-0.5 rounded-full bg-[#EBF2FF] text-[#3370FF]">Phase 1</span>
           </div>
           <p class="text-[#646A73] leading-relaxed">总管家编排、数字员工 Preset、PG+COS SessionEvent 归档与回放、跨 Agent 线索交接。</p>
@@ -357,7 +365,7 @@
         </div>
         <div class="arch-card p-5 space-y-2.5">
           <div class="flex items-center justify-between">
-            <span class="text-sm font-semibold">5. Compliance Guard（合规闸门）</span>
+            <span class="text-sm font-semibold">6. Compliance Guard（合规闸门）</span>
             <span class="px-2 py-0.5 rounded-full bg-[#E8FFEA] text-[#00B42A]">全局必经</span>
           </div>
           <p class="text-[#646A73] leading-relaxed">广告法极限词与平台违禁词 DFA + 语义复核、合规时段校验、AI 标识、一键合规改写。</p>
@@ -365,7 +373,7 @@
         </div>
         <div class="arch-card p-5 space-y-2.5">
           <div class="flex items-center justify-between">
-            <span class="text-sm font-semibold">6. Growth & GEO（增长与信源）</span>
+            <span class="text-sm font-semibold">7. Growth & GEO（增长与信源）</span>
             <span class="px-2 py-0.5 rounded-full bg-[#EBF2FF] text-[#3370FF]">Phase 1</span>
           </div>
           <p class="text-[#646A73] leading-relaxed">全网追爆拆解、AIGC 素材工厂、无官网 GEO 三明治探针与托管结构化品牌名片页。</p>
@@ -373,7 +381,7 @@
         </div>
         <div class="arch-card p-5 space-y-2.5">
           <div class="flex items-center justify-between">
-            <span class="text-sm font-semibold">7. Desktop & Social RPA</span>
+            <span class="text-sm font-semibold">8. Desktop & Social RPA</span>
             <span class="px-2 py-0.5 rounded-full bg-[#EBF2FF] text-[#3370FF]">Phase 1</span>
           </div>
           <p class="text-[#646A73] leading-relaxed">桌面端设备心跳、指纹浏览器账号槽位隔离、多平台拟人去重发布与截图回传。</p>
@@ -381,7 +389,7 @@
         </div>
         <div class="arch-card p-5 space-y-2.5">
           <div class="flex items-center justify-between">
-            <span class="text-sm font-semibold">8. CRM / CDP & 私域法务</span>
+            <span class="text-sm font-semibold">9. CRM / CDP & 私域法务</span>
             <span class="px-2 py-0.5 rounded-full bg-[#F5F6F7] text-[#646A73]">Phase 1~2</span>
           </div>
           <p class="text-[#646A73] leading-relaxed">活码全链路归因、企微 SCRM 承接、Phase 2 评论区截流、AI 合同审查、外部 MCP 连接器。</p>
@@ -389,7 +397,7 @@
         </div>
         <div class="arch-card p-5 space-y-2.5 border-dashed border-[#BBD4FF] bg-[#F7FAFF]/30">
           <div class="flex items-center justify-between">
-            <span class="text-sm font-semibold">9. 实时语音与直播能力面</span>
+            <span class="text-sm font-semibold">10. 实时语音与直播能力面</span>
             <span class="px-2 py-0.5 rounded-full bg-[#FFF7E8] text-[#FF8800]">Phase 2~3</span>
           </div>
           <p class="text-[#646A73] leading-relaxed">AI 合规外呼（SIP/LiveKit/FunASR/CosyVoice）与 AI 数字人实时弹幕直播，独立进程部署。</p>
@@ -446,8 +454,8 @@
               <p class="text-[#646A73] mt-1">全服务暴露 <code class="font-mono">/healthz</code> 与 <code class="font-mono">/readyz</code>；启动时 Zod 强校验全部环境变量。</p>
             </div>
             <div class="pt-3">
-              <div class="font-semibold text-[#1F2329]">8. 审计日志与 API 版本号（<code class="font-mono">/api/v1/*</code>）</div>
-              <p class="text-[#646A73] mt-1">KYB、调账、改倍率、解绑、L2 审批统一写 <code class="font-mono">audit_logs</code> 记录完整变更前后快照。</p>
+              <div class="font-semibold text-[#1F2329]">8. 审计日志与三域 API 版本隔离（<code class="font-mono">/api/v1/{merchant,admin,public}/*</code>）</div>
+              <p class="text-[#646A73] mt-1">订单支付/双付/冲突处置/原路退款、KYB、调账、改倍率、解绑、L2 审批统一写 <code class="font-mono">audit_logs</code> 记录完整变更前后快照。</p>
             </div>
           </div>
         </div>
@@ -459,7 +467,7 @@
             <div class="step-rail">
               <span class="absolute left-0 top-0.5 w-5 h-5 rounded-full bg-[#EBF2FF] text-[#3370FF] font-mono font-semibold flex items-center justify-center text-[11px]">1</span>
               <div class="font-semibold text-[#1F2329]">SSOT 错误类（AppError）与分域错误码</div>
-              <p class="text-[#646A73] mt-1">按域分段：<code class="font-mono">AUTH_*</code> / <code class="font-mono">KYB_*</code> / <code class="font-mono">BILLING_*</code> / <code class="font-mono">COMPLIANCE_*</code> / <code class="font-mono">AGENT_*</code> / <code class="font-mono">DESKTOP_*</code> / <code class="font-mono">SYS_*</code>，携带 <code class="font-mono">retryable</code> 与前端可执行 <code class="font-mono">action</code>。</p>
+              <p class="text-[#646A73] mt-1">按域分段：<code class="font-mono">AUTH_*</code> / <code class="font-mono">ORDER_*</code> / <code class="font-mono">PAYMENT_*</code> / <code class="font-mono">KYB_*</code> / <code class="font-mono">BILLING_*</code> / <code class="font-mono">COMPLIANCE_*</code> / <code class="font-mono">AGENT_*</code> / <code class="font-mono">DESKTOP_*</code> / <code class="font-mono">SYS_*</code>，携带 <code class="font-mono">retryable</code> 与前端可执行 <code class="font-mono">action</code>。</p>
             </div>
             <div class="step-rail">
               <span class="absolute left-0 top-0.5 w-5 h-5 rounded-full bg-[#EBF2FF] text-[#3370FF] font-mono font-semibold flex items-center justify-center text-[11px]">2</span>
@@ -526,7 +534,7 @@
         title: 'web-admin（Control Plane）',
         stack: 'React 19 + Vite + Tailwind + packages/ui（飞书多维表轻表格风格）',
         scaling: '纯静态部署，内网/VPN/MFA 保护',
-        responsibilities: ['租户生命周期与 9.9 元 KYB 人工兜底复核', '热更新 pricing_rate_cards 计价倍率与毛利监控大盘', '跨 Agent SessionEvent 时间轴回放与一键 Fork 沙箱复现'],
+        responsibilities: ['租户生命周期与独立 KYB 人工兜底复核', '跨租户订单对账、异常单处置（重试履约/冲突处置）与原路退款', '热更新 pricing_rate_cards 计价倍率与毛利监控大盘', '跨 Agent SessionEvent 时间轴回放与一键 Fork 沙箱复现'],
         isolation: '独立平台管理员 RBAC 角色与强审计日志（audit_logs）'
       },
       'desktop-agent': {
@@ -542,7 +550,7 @@
         title: 'REST BFF & Control Plane（Fastify）',
         stack: 'Node 24 ESM + Fastify + pino + Zod + packages/shared',
         scaling: '严格无状态，可按 CPU/QPS 独立水平扩缩容（2 ~ N 副本）',
-        responsibilities: ['全量 /api/v1/* 业务接口，统一输出 ApiResult<T> 与双模式分页', '入口构造不可变 TenantContext，强制执行 Idempotency-Key 幂等校验', 'COS Presign 大文件直传签发、全局 setErrorHandler 脱敏异常出口'],
+        responsibilities: ['三域物理隔离 /api/v1/{merchant,admin,public}/* 业务接口，统一输出 ApiResult<T> 与双模式分页', '独立支付与订单中心（1:N 三表、多渠道/动态履约双注册表、验签回调与原路退款）', '入口构造不可变 TenantContext，强制执行 Idempotency-Key 幂等校验与 COS Presign 直传'],
         isolation: '进程内零状态；仅处理毫秒级 I/O 请求，不运行长耗时 Agent 或视频渲染'
       },
       'api-sse': {
@@ -574,7 +582,7 @@
         title: 'apps/job-worker × N（BullMQ 消费池）',
         stack: 'Node 24 + BullMQ (Redis) + packages/billing + packages/compliance',
         scaling: '按队列积压深度独立水平扩缩容',
-        responsibilities: ['GEO 多引擎定时探针、追爆素材异步生产、每日经营简报生成', '15 分钟超时未结算 Hold 自动对账与释放兜底', '定时扫描高转化 SessionEvent 提炼候选 Skill'],
+        responsibilities: ['超时未支付订单自动关单扫描（同步调渠道关单）与 15 分钟超时未结算 Hold 回收兜底', 'GEO 多引擎定时探针、追爆素材异步生产、每日经营简报生成', '定时扫描高转化 SessionEvent 提炼候选 Skill'],
         isolation: 'retryable 异常指数退避重试，非重试异常直入 DLQ 并立即释放冻结积分'
       },
       'phase23-seams': {

@@ -41,6 +41,11 @@ export const EnvSchema = z
     WECHAT_PAY_REFUND_NOTIFY_URL: z.string().optional(),
     ORDER_SYNC_THROTTLE_MS: z.coerce.number().int().min(0).default(5000),
     ORDER_TIMEOUT_SWEEP_INTERVAL_MS: z.coerce.number().int().min(0).default(0),
+    CREDIT_REDIS_AVAIL_TTL_SECONDS: z.coerce.number().int().min(60).max(86_400).optional(),
+    CREDIT_MAX_ACTIVE_HOLDS_PER_TENANT: z.coerce.number().int().min(1).optional(),
+    CREDIT_MAX_SINGLE_HOLD_POINTS: z.coerce.number().int().min(1).optional(),
+    CREDIT_LOW_BALANCE_THRESHOLD_POINTS: z.coerce.number().int().min(0).optional(),
+    CREDIT_SWEEP_INTERVAL_MS: z.coerce.number().int().min(0).optional(),
   })
   .superRefine((data, ctx) => {
     // 任意 NODE_ENV 下只要配置 WECHAT_PAY_MODE=prod 即强制 fail-fast 校验全部 8 项凭证（严禁回退 mock）

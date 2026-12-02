@@ -4,9 +4,10 @@
 
 | 需求 | 标题 | 规格 | 优先级 | 说明 |
 |---|---|---|---|---|
-| 995 | [积分、计价与订阅双账本底座](995-kyb-billing-pg-persistence/BRIEF.md) | standard | P1 | 拆分自原规划 002（推进顺序 2/3，依赖 994）。聚焦双账本与订阅计价域：PG 版 BillingLedgerPort + Redis Lua CreditHoldPort、全仓 KYB_TRIAL → TRIAL_99/TRIAL 重命名、接入 994 支付履约 Port 组装 9.9 元首购/正式套餐首购续费/同跨周期升级补差/降级预约/加油包/通讯充值、商家端账本查询、管理端计价倍率真库化与 BillingPage 精确编辑、管理端手动调账（含在途 Hold 防穿仓）。 |
+| 995 | [独立积分中心（Credit Center）](995-kyb-billing-pg-persistence/BRIEF.md) | standard | P1 | 彻底业务无关、高内聚、防资损闭环的平台级独立积分资产底座：PG 五表复式账本（`credit_accounts` / `credit_buckets` / `credit_holds` / `credit_ledger` / `credit_ledger_allocations`，全 `BIGINT` + `FORCE RLS`）、属性驱动多优先级桶、PG+Redis Lua 双层防穿仓与带符号净可用额冷启动自愈、跨桶分摊与精确递延收入/毛利核算、透支自动先还债、原桶/7天补偿桶精准回冲、来源双模式回收、超时 Hold 迟到结算（Late Commit）、三大守护自愈任务及双端只读/调账风控 API。 |
 | 993 | [企业实名认证（KYB）与通用 COS 直传底座](993-kyb-enterprise-verification/BRIEF.md) | standard | P1 | 拆分自原规划 002（推进顺序 3/3，依赖 994）。建立独立的企业实名认证业务域（tenants.kyb_status 并行状态、kyb_verifications 单租户唯一与全局已认证信用代码唯一、阿里云四要素 V2 与腾讯慧眼 mock/prod 双适配器、付费防刷门槛、2 次自动核验 + 人工复审审批、auth-guard requireKyb 改造）以及通用腾讯云 COS 租户隔离直传底座（Presign→Upload→Confirm + cos_files）。 |
 | 992 | [支付订单中心与商业化收银台前端](992-payment-order-billing-ui/BRIEF.md) | standard | P1 | 承接 994（独立支付与订单中心）与 995（积分、计价与订阅双账本）的商业化前端交互闭环：商家端收银台（微信支付拉起、换渠道重付、主动刷新状态、主动关单、零元抵扣直通）、套餐/加油包/通讯充值选购与订单账单中心，以及平台管理端跨租户订单检索、异常单（CONFLICT/FAILED/DUPLICATE_PAID）重试履约/人工处置与原路退款运维工作台。 |
+| 991 | [独立积分中心双端前端工作台](991-credit-center-ui/BRIEF.md) | standard | P1 | 承接 995 独立积分中心（Credit Center）的商家端与平台管理端前端界面：商家端算力积分资产总览（净可用额/在途冻结/透支负债/未来7天临期预警）、多优先级分桶明细、复式流水与 1:N 跨桶分摊钻取；管理端跨租户积分账户/分桶/流水/在途 Hold 检索、防穿仓人工调账弹窗、账户风控冻结解冻、单租户账本对账与 Redis 缓存重建控制面。 |
 
 ## 进行中
 

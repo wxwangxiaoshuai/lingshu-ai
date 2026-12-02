@@ -1,5 +1,6 @@
 export * from './schema/tenant.js';
 export * from './schema/billing.js';
+export * from './schema/credit.js';
 export * from './schema/order.js';
 export * from './client.js';
 export * from './repositories/tenant.repository.js';
@@ -9,3 +10,4 @@ export * from './repositories/auth.repository.js';
 export * from './repositories/audit.repository.js';
 export * from './repositories/team-invite.repository.js';
 export * from './repositories/order.repository.js';
+export * from './repositories/credit.repository.js';
