@@ -222,4 +222,19 @@ describe('@lingshu/billing 订阅状态机、补差算价与独立积分中心�
     expect(broken.ok).toBe(false);
     expect(broken.anomalies).toHaveLength(1);
   });
+
+  it('planSourceRevoke(STRICT_FULL) 在来源批次不存在且账户透支时应短路返回 0 点而非误报余额不足', () => {
+    const res = planSourceRevoke({
+      mode: 'STRICT_FULL',
+      batchBuckets: [],
+      repaidOverdraftPoints: 0,
+      signedNetAvailable: -25,
+      now: new Date(),
+    });
+    expect(res).toEqual({
+      bucketsToRevoke: [],
+      totalRevokePoints: 0,
+      unrecoverablePoints: 0,
+    });
+  });
 });

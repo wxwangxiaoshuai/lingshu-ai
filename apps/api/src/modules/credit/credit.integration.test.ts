@@ -1,15 +1,24 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { createInMemoryCreditGateAdapter } from '@lingshu/billing';
+import { createInMemoryLock } from '@lingshu/redis';
 import {
+  createLogger,
   IdFactory,
   type TenantContext,
   type TenantId,
   type UserId,
 } from '@lingshu/shared';
 import { buildApp } from '../../app.js';
-import { createInMemoryDatabaseState } from '../../infra/in-memory-db.js';
+import {
+  createInMemoryDatabaseState,
+  seedInMemoryStore,
+  seedInMemoryTenant,
+  seedInMemoryUser,
+} from '../../infra/in-memory-db.js';
+import { hashPassword } from '../../infra/security/password.js';
 import { createInMemoryCreditStore } from './credit.in-memory.store.js';
+import { createCreditService } from './credit.service.js';
 
 function makeCtx(tenantId: TenantId, role: TenantContext['role'] = 'tenant_owner', userId?: UserId): TenantContext {
   return {
@@ -612,5 +621,280 @@ describe('995 独立积分中心全链路验收与红队集成测试 (AC-01 ~ AC
     const creditAudits = memDb.auditLogs.filter((a) => a.tenantId === tenantId && a.action.startsWith('credit.'));
     expect(creditAudits.length).toBeGreaterThanOrEqual(4);
     expect((await creditService.reconcileAccount(null, tenantId)).invariantsOk).toBe(true);
+  });
+
+  it('评审回归 P0-1 / P1-1 / P2-1：行锁先于到期桶查询、余额见底 Hold 幂等重放不误报 402、回冲整数入参校验', async () => {
+    const tenantId = IdFactory.tenant();
+    const ctx = makeCtx(tenantId);
+    const { creditService } = app.creditCenter;
+
+    // P1-1：余额 100 点，首次 hold(100) 使 Redis 余额归 0，随后相同幂等键重放应返回 replayed=true 而非 402
+    await creditService.grantCredits(ctx, {
+      points: 100,
+      bucketCategory: 'TOPUP',
+      priority: 3,
+      unitValueMicros: 1000,
+      sourceDomain: 'order',
+      sourceType: 'TOPUP',
+      sourceRefId: 'ord_p1_1',
+      idempotencyKey: 'grant_p1_1',
+    });
+    const firstHold = await creditService.holdCredits(ctx, {
+      estimatedPoints: 100,
+      meterKey: 'llm.deepseek',
+      idempotencyKey: 'hold_p1_zero_bal',
+    });
+    expect(firstHold.replayed).toBe(false);
+    expect((await gate.getSnapshot(tenantId))?.available).toBe(0);
+
+    const replayHold = await creditService.holdCredits(ctx, {
+      estimatedPoints: 100,
+      meterKey: 'llm.deepseek',
+      idempotencyKey: 'hold_p1_zero_bal',
+    });
+    expect(replayHold.replayed).toBe(true);
+    expect(replayHold.holdId).toBe(firstHold.holdId);
+
+    // 相同幂等键参数冲突抛 409，而非 402
+    await expect(
+      creditService.holdCredits(ctx, {
+        estimatedPoints: 80,
+        meterKey: 'llm.deepseek',
+        idempotencyKey: 'hold_p1_zero_bal',
+      }),
+    ).rejects.toMatchObject({ httpStatus: 409, code: 'BILLING_IDEMPOTENCY_CONFLICT' });
+
+    // 新幂等键在余额见底时仍准确抛 402
+    await expect(
+      creditService.holdCredits(ctx, {
+        estimatedPoints: 10,
+        meterKey: 'llm.deepseek',
+        idempotencyKey: 'hold_p1_new_key',
+      }),
+    ).rejects.toMatchObject({ httpStatus: 402, code: 'BILLING_INSUFFICIENT_CREDITS' });
+
+    // P2-1：refundConsumption 拦截非整数 refundPoints 与非法 compensationTtlDays
+    const committed = await creditService.commitHold(ctx, {
+      holdId: firstHold.holdId,
+      actualPoints: 50,
+      costCnyMicros: 1000,
+    });
+    await expect(
+      creditService.refundConsumption(ctx, {
+        originalLedgerId: committed.ledgerId,
+        refundPoints: 10.5,
+        reason: '浮点非法入参',
+        idempotencyKey: 'refund_float_invalid',
+      }),
+    ).rejects.toMatchObject({ httpStatus: 422, code: 'VALIDATION_FAILED' });
+    await expect(
+      creditService.refundConsumption(ctx, {
+        originalLedgerId: committed.ledgerId,
+        refundPoints: 10,
+        compensationTtlDays: 0,
+        reason: '非法补偿天数',
+        idempotencyKey: 'refund_ttl_invalid',
+      }),
+    ).rejects.toMatchObject({ httpStatus: 422, code: 'VALIDATION_FAILED' });
+
+    // P0-1：验证 reconcileAccount 与 expireTenantBuckets 严格先锁 credit_accounts 再查到期桶
+    const callOrder: string[] = [];
+    const baseStore = createInMemoryCreditStore(memDb);
+    const spyStore: typeof baseStore = {
+      ...baseStore,
+      async ensureAndLockAccount(tx, tid) {
+        callOrder.push('ensureAndLockAccount');
+        return baseStore.ensureAndLockAccount(tx, tid);
+      },
+      async findExpiredActiveBuckets(tx, tid, now) {
+        callOrder.push('findExpiredActiveBuckets');
+        return baseStore.findExpiredActiveBuckets(tx, tid, now);
+      },
+    };
+    const spyLogger = createLogger('credit-spy-test', 'silent');
+    const spyService = createCreditService({
+      store: spyStore,
+      gate,
+      lock: createInMemoryLock(spyLogger),
+      logger: spyLogger,
+      config: {
+        redisAvailTtlSeconds: 3600,
+        maxActiveHoldsPerTenant: 100,
+        maxSingleHoldPoints: 100_000,
+        lowBalanceThresholdPoints: 100,
+      },
+    });
+    callOrder.length = 0;
+    await spyService.reconcileAccount(null, tenantId);
+    expect(callOrder.slice(0, 2)).toEqual(['ensureAndLockAccount', 'findExpiredActiveBuckets']);
+
+    callOrder.length = 0;
+    await spyService.expireTenantBuckets(tenantId);
+    expect(callOrder.slice(0, 2)).toEqual(['ensureAndLockAccount', 'findExpiredActiveBuckets']);
+  });
+
+  it('HTTP 路由与 RBAC 集成：商家端 billing.view 隔离与管理端运维控制面全链路', async () => {
+    const extractCookie = (setCookie: string | string[] | undefined): string => {
+      const first = Array.isArray(setCookie) ? setCookie[0] : setCookie;
+      return first ? (first.split(';')[0] ?? '') : '';
+    };
+
+    const passwordHash = await hashPassword('CreditPass1!');
+    const tenantId = IdFactory.tenant();
+    const storeId = IdFactory.store();
+    const ownerId = IdFactory.user();
+    const managerId = IdFactory.user();
+    const operatorId = IdFactory.user();
+    const adminId = IdFactory.user();
+
+    const now = new Date();
+    seedInMemoryTenant(memDb, { id: tenantId, name: '积分路由测试企业', industry: 'retail', status: 'ACTIVE' });
+    seedInMemoryStore(memDb, { id: storeId, tenantId, name: '总部旗舰店' });
+    seedInMemoryUser(memDb, {
+      id: ownerId,
+      tenantId,
+      storeId,
+      mobile: '13995000001',
+      displayName: '主理人',
+      passwordHash,
+      role: 'tenant_owner',
+      status: 'ACTIVE',
+      createdAt: now,
+    });
+    seedInMemoryUser(memDb, {
+      id: managerId,
+      tenantId,
+      storeId,
+      mobile: '13995000002',
+      displayName: '店长',
+      passwordHash,
+      role: 'store_manager',
+      status: 'ACTIVE',
+      createdAt: now,
+    });
+    seedInMemoryUser(memDb, {
+      id: operatorId,
+      tenantId,
+      storeId,
+      mobile: '13995000003',
+      displayName: '运营专员',
+      passwordHash,
+      role: 'store_operator',
+      status: 'ACTIVE',
+      createdAt: now,
+    });
+    seedInMemoryUser(memDb, {
+      id: adminId,
+      tenantId: 'tn_platform' as TenantId,
+      storeId: null,
+      mobile: '13995000099',
+      displayName: '平台财务管理员',
+      passwordHash,
+      role: 'platform_admin',
+      status: 'ACTIVE',
+      createdAt: now,
+    });
+
+    const loginMerchant = async (mobile: string) => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/v1/merchant/auth/login/password',
+        payload: { mobile, password: 'CreditPass1!' },
+      });
+      expect(res.statusCode).toBe(200);
+      return extractCookie(res.headers['set-cookie']);
+    };
+
+    const ownerCookie = await loginMerchant('13995000001');
+    const managerCookie = await loginMerchant('13995000002');
+    const operatorCookie = await loginMerchant('13995000003');
+    const adminLogin = await app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/auth/login',
+      payload: { mobile: '13995000099', password: 'CreditPass1!' },
+    });
+    expect(adminLogin.statusCode).toBe(200);
+    const adminCookie = extractCookie(adminLogin.headers['set-cookie']);
+
+    // 管理端正向调账 + 查询全套只读接口
+    const adjRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/credits/adjust',
+      headers: { cookie: adminCookie },
+      payload: {
+        tenantId,
+        deltaPoints: 500,
+        reason: '路由集成测试入账',
+        idempotencyKey: 'http_adj_500',
+      },
+    });
+    expect(adjRes.statusCode).toBe(200);
+    expect(adjRes.json().data.balanceAfterPoints).toBe(500);
+
+    // 商家端：主理人与店长可访问 summary/buckets/ledger，运营专员无 billing.view 被 403 拦截
+    const ownerSummary = await app.inject({
+      method: 'GET',
+      url: '/api/v1/merchant/credits/summary',
+      headers: { cookie: ownerCookie },
+    });
+    expect(ownerSummary.statusCode).toBe(200);
+    expect(ownerSummary.json().data.availablePoints).toBe(500);
+
+    const managerBuckets = await app.inject({
+      method: 'GET',
+      url: '/api/v1/merchant/credits/buckets?page=1&pageSize=10',
+      headers: { cookie: managerCookie },
+    });
+    expect(managerBuckets.statusCode).toBe(200);
+    expect(managerBuckets.json().data.items).toHaveLength(1);
+
+    const managerLedger = await app.inject({
+      method: 'GET',
+      url: '/api/v1/merchant/credits/ledger?page=1&pageSize=10',
+      headers: { cookie: managerCookie },
+    });
+    expect(managerLedger.statusCode).toBe(200);
+    expect(managerLedger.json().data.items.length).toBeGreaterThanOrEqual(1);
+
+    const operatorBlocked = await app.inject({
+      method: 'GET',
+      url: '/api/v1/merchant/credits/summary',
+      headers: { cookie: operatorCookie },
+    });
+    expect(operatorBlocked.statusCode).toBe(403);
+
+    // 管理端：冻结、对账重建、应急任务触发与非法任务名拦截
+    const freezeRes = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/admin/credits/accounts/${tenantId}/status`,
+      headers: { cookie: adminCookie },
+      payload: { status: 'FROZEN', reason: '路由风控冻结测试' },
+    });
+    expect(freezeRes.statusCode).toBe(200);
+    expect(freezeRes.json().data.status).toBe('FROZEN');
+
+    const reconRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/credits/accounts/${tenantId}/reconcile`,
+      headers: { cookie: adminCookie },
+    });
+    expect(reconRes.statusCode).toBe(200);
+    expect(reconRes.json().data.invariantsOk).toBe(true);
+
+    const jobOk = await app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/credits/jobs/reconciliation/run',
+      headers: { cookie: adminCookie },
+      payload: { tenantId },
+    });
+    expect(jobOk.statusCode).toBe(200);
+
+    const jobInvalid = await app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/credits/jobs/unknown-job/run',
+      headers: { cookie: adminCookie },
+      payload: {},
+    });
+    expect(jobInvalid.statusCode).toBe(422);
   });
 });

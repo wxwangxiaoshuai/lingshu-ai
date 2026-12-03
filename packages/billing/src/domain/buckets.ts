@@ -251,6 +251,10 @@ export function planSourceRevoke(params: {
   const sumRemainingActive = activeBatchBuckets.reduce((s, b) => s + b.remainingPoints, 0);
   const grantedTotal = sumTotalInBuckets + params.repaidOverdraftPoints;
 
+  if (grantedTotal === 0) {
+    return { bucketsToRevoke: [], totalRevokePoints: 0, unrecoverablePoints: 0 };
+  }
+
   if (params.mode === 'STRICT_FULL') {
     const hasAnyConsumedOrRepaid =
       params.repaidOverdraftPoints > 0 ||
