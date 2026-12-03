@@ -37,7 +37,7 @@ packages/
 4. **逻辑外键，禁止物理外键 DDL**：表间关联由应用层维护，建表与迁移 SQL **严禁出现 `FOREIGN KEY` / `REFERENCES`**；逻辑外键列必须建索引。
 5. **强制中文注释**：核心业务流程、状态机、计费/并发逻辑必须写中文注释说明意图（Why）；**每张数据库表和业务字段必须带中文 `COMMENT`**。
 6. **结构化日志与脱敏**：统一使用结构化 Logger（禁 `console.log`），关键节点必打日志且带 `traceId` / `tenantId`；严禁打印密钥、Token、手机号/证件原文或聊天原文。
-7. **多租户绝对隔离**：所有业务表强制 `tenant_id` + PG RLS；Redis Key 强制前缀 `ls:{tenantId}:{module}:{key}`；入口必注 `TenantContext`；Repository 仅接收 `TenantTx`。
+7. **多租户绝对隔离（业务逻辑显式传参优先）**：所有业务表强制 `tenant_id`；**所有商家端/租户侧业务数据的查询、更新与软删除必须在 Repository/Store 方法签名中强制显式传入必填参数 `tenantId: TenantId`，并在 SQL `WHERE` 条件中显式过滤 `eq(table.tenantId, tenantId)`**（严禁仅依赖 PG RLS 等特定数据库中间件机制，严禁将 `tenantId` 设为可选或走隐式上下文）；管理端跨租户查询必须独立命名为 `*Platform`。PG RLS 仅作为可选底层纵深防线，Redis Key 强制前缀 `ls:{tenantId}:{module}:{key}`，入口必注 `TenantContext`。
 8. **资金/积分精确与幂等**：金额与积分一律使用整数（分/微元 `*_micros`），严禁浮点数；所有计费、回调、交接、异步任务强制 `idempotency_key`。
 9. **契约单一事实来源（SSOT）**：枚举、Zod Schema、权限包、跨端 DTO、A2UI、WSS、错误码统一定义在 `packages/shared`，严禁在 `apps/*` 重复手写。
 10. **人类可读与克制依赖**：严禁 `any`；早返回、浅嵌套（≤ 3 层）、单函数 ≤ 50 行、单文件 ≤ 300 行；未经确认禁止随意新增第三方 npm 依赖。

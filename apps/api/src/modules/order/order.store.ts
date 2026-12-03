@@ -1,7 +1,5 @@
 import {
   auditRepository,
-  bindTenantIdToTx,
-  getTenantIdFromTx,
   orderRepository,
   withPlatformAdminTransaction,
   withTenantTransaction,
@@ -93,10 +91,11 @@ export interface OrderStorePort {
   lookupOrderTenantById(orderId: OrderId): Promise<TenantId | null>;
   findExpiredUnpaidOrderKeys(now: Date, batchSize: number): Promise<ExpiredOrderKey[]>;
 
-  // 订单操作（全部在事务内执行）
+  // 订单操作（全部在事务内执行，租户侧显式传入 tenantId；平台跨租户读单使用 *Platform）
   insertOrder(tx: OrderTxHandle, input: CreateOrderRecordInput): Promise<OrderEntity>;
-  findOrderById(tx: OrderTxHandle, orderId: OrderId): Promise<OrderEntity | null>;
-  findOrderForUpdate(tx: OrderTxHandle, orderId: OrderId): Promise<OrderEntity | null>;
+  findOrderById(tx: OrderTxHandle, tenantId: TenantId, orderId: OrderId): Promise<OrderEntity | null>;
+  findOrderByIdPlatform(tx: OrderTxHandle, orderId: OrderId): Promise<OrderEntity | null>;
+  findOrderForUpdate(tx: OrderTxHandle, tenantId: TenantId, orderId: OrderId): Promise<OrderEntity | null>;
   findOrderByIdempotencyKey(tx: OrderTxHandle, tenantId: TenantId, key: string): Promise<OrderEntity | null>;
   findUnpaidOrdersByExclusiveGroup(
     tx: OrderTxHandle,
@@ -105,6 +104,7 @@ export interface OrderStorePort {
   ): Promise<OrderEntity[]>;
   updateOrder(
     tx: OrderTxHandle,
+    tenantId: TenantId,
     orderId: OrderId,
     patch: Partial<{
       paymentStatus: OrderPaymentStatus;
@@ -136,17 +136,31 @@ export interface OrderStorePort {
 
   // 支付交易操作
   insertTransaction(tx: OrderTxHandle, input: CreatePaymentTxRecordInput): Promise<PaymentTransactionEntity>;
-  findTransactionById(tx: OrderTxHandle, txId: PaymentTransactionId): Promise<PaymentTransactionEntity | null>;
+  findTransactionById(
+    tx: OrderTxHandle,
+    tenantId: TenantId,
+    txId: PaymentTransactionId,
+  ): Promise<PaymentTransactionEntity | null>;
   findTransactionByIdempotencyKey(
     tx: OrderTxHandle,
     tenantId: TenantId,
     key: string,
   ): Promise<PaymentTransactionEntity | null>;
-  findPendingTransactionByOrderId(tx: OrderTxHandle, orderId: OrderId): Promise<PaymentTransactionEntity | null>;
-  countTransactionsByOrderId(tx: OrderTxHandle, orderId: OrderId): Promise<number>;
-  listTransactionsByOrderId(tx: OrderTxHandle, orderId: OrderId): Promise<PaymentTransactionEntity[]>;
+  findPendingTransactionByOrderId(
+    tx: OrderTxHandle,
+    tenantId: TenantId,
+    orderId: OrderId,
+  ): Promise<PaymentTransactionEntity | null>;
+  countTransactionsByOrderId(tx: OrderTxHandle, tenantId: TenantId, orderId: OrderId): Promise<number>;
+  listTransactionsByOrderId(
+    tx: OrderTxHandle,
+    tenantId: TenantId,
+    orderId: OrderId,
+  ): Promise<PaymentTransactionEntity[]>;
+  listTransactionsByOrderIdPlatform(tx: OrderTxHandle, orderId: OrderId): Promise<PaymentTransactionEntity[]>;
   updateTransaction(
     tx: OrderTxHandle,
+    tenantId: TenantId,
     txId: PaymentTransactionId,
     patch: Partial<{
       status: PaymentTxStatus;
@@ -161,14 +175,16 @@ export interface OrderStorePort {
 
   // 退款单操作
   insertRefund(tx: OrderTxHandle, input: CreateRefundRecordInput): Promise<RefundOrderEntity>;
-  findRefundById(tx: OrderTxHandle, refundId: RefundOrderId): Promise<RefundOrderEntity | null>;
+  findRefundById(tx: OrderTxHandle, tenantId: TenantId, refundId: RefundOrderId): Promise<RefundOrderEntity | null>;
   findRefundByIdempotencyKey(tx: OrderTxHandle, tenantId: TenantId, key: string): Promise<RefundOrderEntity | null>;
-  listRefundsByOrderId(tx: OrderTxHandle, orderId: OrderId): Promise<RefundOrderEntity[]>;
-  sumActiveRegularRefundsByOrder(tx: OrderTxHandle, orderId: OrderId): Promise<number>;
-  sumActiveRefundsByTx(tx: OrderTxHandle, txId: PaymentTransactionId): Promise<number>;
-  sumSucceededRegularRefunds(tx: OrderTxHandle, orderId: OrderId): Promise<number>;
+  listRefundsByOrderId(tx: OrderTxHandle, tenantId: TenantId, orderId: OrderId): Promise<RefundOrderEntity[]>;
+  listRefundsByOrderIdPlatform(tx: OrderTxHandle, orderId: OrderId): Promise<RefundOrderEntity[]>;
+  sumActiveRegularRefundsByOrder(tx: OrderTxHandle, tenantId: TenantId, orderId: OrderId): Promise<number>;
+  sumActiveRefundsByTx(tx: OrderTxHandle, tenantId: TenantId, txId: PaymentTransactionId): Promise<number>;
+  sumSucceededRegularRefunds(tx: OrderTxHandle, tenantId: TenantId, orderId: OrderId): Promise<number>;
   updateRefund(
     tx: OrderTxHandle,
+    tenantId: TenantId,
     refundId: RefundOrderId,
     patch: Partial<{
       status: RefundOrderStatus;
@@ -274,13 +290,8 @@ export function createPgOrderStore(db: LingShuDb): OrderStorePort {
       return withPlatformAdminTransaction(db, (tx) => fn(tx));
     },
     runInSavepoint(tx, fn) {
-      // Drizzle 嵌套 transaction 在 PG 底层自动映射为 SAVEPOINT，并透传应用层租户上下文
-      const parentTx = asPgTx(tx);
-      const scopedTenantId = getTenantIdFromTx(parentTx);
-      return parentTx.transaction((spTx) => {
-        bindTenantIdToTx(spTx, scopedTenantId);
-        return fn(spTx);
-      });
+      // Drizzle 嵌套 transaction 在 PG 底层自动映射为 SAVEPOINT / RELEASE / ROLLBACK TO SAVEPOINT
+      return asPgTx(tx).transaction((spTx) => fn(spTx));
     },
 
     lookupTxRouteByOutTradeNo: (outTradeNo) => orderRepository.lookupTxRouteByOutTradeNo(db, outTradeNo),
@@ -310,12 +321,16 @@ export function createPgOrderStore(db: LingShuDb): OrderStorePort {
       });
       return toOrderEntity(row);
     },
-    async findOrderById(tx, orderId) {
-      const row = await orderRepository.findOrderById(asPgTx(tx), orderId);
+    async findOrderById(tx, tenantId, orderId) {
+      const row = await orderRepository.findOrderById(asPgTx(tx), tenantId, orderId);
       return row ? toOrderEntity(row) : null;
     },
-    async findOrderForUpdate(tx, orderId) {
-      const row = await orderRepository.findOrderForUpdate(asPgTx(tx), orderId);
+    async findOrderByIdPlatform(tx, orderId) {
+      const row = await orderRepository.findOrderByIdPlatform(asPgTx(tx), orderId);
+      return row ? toOrderEntity(row) : null;
+    },
+    async findOrderForUpdate(tx, tenantId, orderId) {
+      const row = await orderRepository.findOrderForUpdate(asPgTx(tx), tenantId, orderId);
       return row ? toOrderEntity(row) : null;
     },
     async findOrderByIdempotencyKey(tx, tenantId, key) {
@@ -326,8 +341,8 @@ export function createPgOrderStore(db: LingShuDb): OrderStorePort {
       const rows = await orderRepository.findUnpaidOrdersByExclusiveGroup(asPgTx(tx), tenantId, exclusiveGroup);
       return rows.map(toOrderEntity);
     },
-    async updateOrder(tx, orderId, patch) {
-      const row = await orderRepository.updateOrder(asPgTx(tx), orderId, patch);
+    async updateOrder(tx, tenantId, orderId, patch) {
+      const row = await orderRepository.updateOrder(asPgTx(tx), tenantId, orderId, patch);
       return row ? toOrderEntity(row) : null;
     },
     async listOrders(tx, filter) {
@@ -353,25 +368,30 @@ export function createPgOrderStore(db: LingShuDb): OrderStorePort {
       });
       return toTxEntity(row);
     },
-    async findTransactionById(tx, txId) {
-      const row = await orderRepository.findTransactionById(asPgTx(tx), txId);
+    async findTransactionById(tx, tenantId, txId) {
+      const row = await orderRepository.findTransactionById(asPgTx(tx), tenantId, txId);
       return row ? toTxEntity(row) : null;
     },
     async findTransactionByIdempotencyKey(tx, tenantId, key) {
       const row = await orderRepository.findTransactionByIdempotencyKey(asPgTx(tx), tenantId, key);
       return row ? toTxEntity(row) : null;
     },
-    async findPendingTransactionByOrderId(tx, orderId) {
-      const row = await orderRepository.findPendingTransactionByOrderId(asPgTx(tx), orderId);
+    async findPendingTransactionByOrderId(tx, tenantId, orderId) {
+      const row = await orderRepository.findPendingTransactionByOrderId(asPgTx(tx), tenantId, orderId);
       return row ? toTxEntity(row) : null;
     },
-    countTransactionsByOrderId: (tx, orderId) => orderRepository.countTransactionsByOrderId(asPgTx(tx), orderId),
-    async listTransactionsByOrderId(tx, orderId) {
-      const rows = await orderRepository.listTransactionsByOrderId(asPgTx(tx), orderId);
+    countTransactionsByOrderId: (tx, tenantId, orderId) =>
+      orderRepository.countTransactionsByOrderId(asPgTx(tx), tenantId, orderId),
+    async listTransactionsByOrderId(tx, tenantId, orderId) {
+      const rows = await orderRepository.listTransactionsByOrderId(asPgTx(tx), tenantId, orderId);
       return rows.map(toTxEntity);
     },
-    async updateTransaction(tx, txId, patch) {
-      const row = await orderRepository.updateTransaction(asPgTx(tx), txId, patch);
+    async listTransactionsByOrderIdPlatform(tx, orderId) {
+      const rows = await orderRepository.listTransactionsByOrderIdPlatform(asPgTx(tx), orderId);
+      return rows.map(toTxEntity);
+    },
+    async updateTransaction(tx, tenantId, txId, patch) {
+      const row = await orderRepository.updateTransaction(asPgTx(tx), tenantId, txId, patch);
       return row ? toTxEntity(row) : null;
     },
 
@@ -391,25 +411,30 @@ export function createPgOrderStore(db: LingShuDb): OrderStorePort {
       });
       return toRefundEntity(row);
     },
-    async findRefundById(tx, refundId) {
-      const row = await orderRepository.findRefundById(asPgTx(tx), refundId);
+    async findRefundById(tx, tenantId, refundId) {
+      const row = await orderRepository.findRefundById(asPgTx(tx), tenantId, refundId);
       return row ? toRefundEntity(row) : null;
     },
     async findRefundByIdempotencyKey(tx, tenantId, key) {
       const row = await orderRepository.findRefundByIdempotencyKey(asPgTx(tx), tenantId, key);
       return row ? toRefundEntity(row) : null;
     },
-    async listRefundsByOrderId(tx, orderId) {
-      const rows = await orderRepository.listRefundsByOrderId(asPgTx(tx), orderId);
+    async listRefundsByOrderId(tx, tenantId, orderId) {
+      const rows = await orderRepository.listRefundsByOrderId(asPgTx(tx), tenantId, orderId);
       return rows.map(toRefundEntity);
     },
-    sumActiveRegularRefundsByOrder: (tx, orderId) =>
-      orderRepository.sumActiveRegularRefundsByOrder(asPgTx(tx), orderId),
-    sumActiveRefundsByTx: (tx, txId) => orderRepository.sumActiveRefundsByTx(asPgTx(tx), txId),
-    sumSucceededRegularRefunds: (tx, orderId) =>
-      orderRepository.sumSucceededRegularRefunds(asPgTx(tx), orderId),
-    async updateRefund(tx, refundId, patch) {
-      const row = await orderRepository.updateRefund(asPgTx(tx), refundId, patch);
+    async listRefundsByOrderIdPlatform(tx, orderId) {
+      const rows = await orderRepository.listRefundsByOrderIdPlatform(asPgTx(tx), orderId);
+      return rows.map(toRefundEntity);
+    },
+    sumActiveRegularRefundsByOrder: (tx, tenantId, orderId) =>
+      orderRepository.sumActiveRegularRefundsByOrder(asPgTx(tx), tenantId, orderId),
+    sumActiveRefundsByTx: (tx, tenantId, txId) =>
+      orderRepository.sumActiveRefundsByTx(asPgTx(tx), tenantId, txId),
+    sumSucceededRegularRefunds: (tx, tenantId, orderId) =>
+      orderRepository.sumSucceededRegularRefunds(asPgTx(tx), tenantId, orderId),
+    async updateRefund(tx, tenantId, refundId, patch) {
+      const row = await orderRepository.updateRefund(asPgTx(tx), tenantId, refundId, patch);
       return row ? toRefundEntity(row) : null;
     },
 

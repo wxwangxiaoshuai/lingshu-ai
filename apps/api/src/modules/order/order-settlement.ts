@@ -52,11 +52,11 @@ export function createOrderSettlement(deps: OrderSettlementDeps) {
     let afterCommitHook: (() => Promise<void>) | undefined;
 
     const outcome = await deps.orderStore.runInTenantTx(params.tenantId, async (tx) => {
-      const order = await deps.orderStore.findOrderForUpdate(tx, params.orderId);
+      const order = await deps.orderStore.findOrderForUpdate(tx, params.tenantId, params.orderId);
       if (!order) {
         throw AppError.of({ code: 'ORDER_NOT_FOUND', httpStatus: 404, message: '订单不存在' });
       }
-      const payTx = await deps.orderStore.findTransactionById(tx, params.txId);
+      const payTx = await deps.orderStore.findTransactionById(tx, params.tenantId, params.txId);
       if (!payTx) {
         throw AppError.notFound('支付交易记录不存在');
       }
@@ -88,7 +88,7 @@ export function createOrderSettlement(deps: OrderSettlementDeps) {
 
       // 3. 极端双付检测：订单已由另一笔交易确认收款，绝不重复调用履约处理器
       if (order.paymentStatus !== 'UNPAID' && order.paymentStatus !== 'CLOSED') {
-        await deps.orderStore.updateTransaction(tx, payTx.id, {
+        await deps.orderStore.updateTransaction(tx, params.tenantId, payTx.id, {
           status: 'DUPLICATE_PAID',
           providerTransactionId: params.result.providerTransactionId,
           paidAt: params.result.paidAt,
@@ -116,7 +116,7 @@ export function createOrderSettlement(deps: OrderSettlementDeps) {
       }
 
       // 4. 先置本交易 SUCCEEDED 保全已收款事实
-      await deps.orderStore.updateTransaction(tx, payTx.id, {
+      await deps.orderStore.updateTransaction(tx, params.tenantId, payTx.id, {
         status: 'SUCCEEDED',
         providerTransactionId: params.result.providerTransactionId,
         paidAt: params.result.paidAt,
@@ -128,7 +128,7 @@ export function createOrderSettlement(deps: OrderSettlementDeps) {
       if (isExpiredOrClosed) {
         const reason =
           order.paymentStatus === 'CLOSED' ? '订单已关闭后收到延迟支付' : '订单超时后收到延迟支付';
-        const conflictOrder = (await deps.orderStore.updateOrder(tx, order.id, {
+        const conflictOrder = (await deps.orderStore.updateOrder(tx, params.tenantId, order.id, {
           paymentStatus: 'PAID',
           paidTxId: payTx.id,
           paidAt: params.result.paidAt,
@@ -148,7 +148,7 @@ export function createOrderSettlement(deps: OrderSettlementDeps) {
       }
 
       // 6. 正常支付：外层更新 PAID，内层 SAVEPOINT 执行业务履约，异常仅回滚业务写并保全 PAID 事实
-      const paidOrder = (await deps.orderStore.updateOrder(tx, order.id, {
+      const paidOrder = (await deps.orderStore.updateOrder(tx, params.tenantId, order.id, {
         paymentStatus: 'PAID',
         paidTxId: payTx.id,
         paidAt: params.result.paidAt,
@@ -162,7 +162,7 @@ export function createOrderSettlement(deps: OrderSettlementDeps) {
         );
         afterCommitHook = fulfillRes?.afterCommit;
 
-        const succeeded = (await deps.orderStore.updateOrder(tx, order.id, {
+        const succeeded = (await deps.orderStore.updateOrder(tx, params.tenantId, order.id, {
           fulfillmentStatus: 'SUCCEEDED',
           fulfillmentError: null,
         }))!;
@@ -184,7 +184,7 @@ export function createOrderSettlement(deps: OrderSettlementDeps) {
         const isConflict = err instanceof OrderSnapshotConflictError;
         const nextStatus: OrderFulfillmentStatus = isConflict ? 'CONFLICT' : 'FAILED';
         const errMsg = err instanceof Error ? err.message : '履约处理发生未知异常';
-        const failedOrder = (await deps.orderStore.updateOrder(tx, order.id, {
+        const failedOrder = (await deps.orderStore.updateOrder(tx, params.tenantId, order.id, {
           fulfillmentStatus: nextStatus,
           fulfillmentError: errMsg,
         }))!;

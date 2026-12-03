@@ -119,15 +119,19 @@ export function createInMemoryOrderStore(state: InMemoryDatabaseState): OrderSto
       return entity;
     },
 
-    async findOrderById(tx, orderId) {
+    async findOrderById(tx, tenantId, orderId) {
       const found = state.orders.get(orderId);
-      if (!found || !visibleToTx(tx, found.tenantId)) return null;
+      if (!found || found.tenantId !== tenantId || !visibleToTx(tx, found.tenantId)) return null;
       return found;
     },
 
-    async findOrderForUpdate(tx, orderId) {
+    async findOrderByIdPlatform(_tx, orderId) {
+      return state.orders.get(orderId) ?? null;
+    },
+
+    async findOrderForUpdate(tx, tenantId, orderId) {
       const found = state.orders.get(orderId);
-      if (!found || !visibleToTx(tx, found.tenantId)) return null;
+      if (!found || found.tenantId !== tenantId || !visibleToTx(tx, found.tenantId)) return null;
       return found;
     },
 
@@ -150,9 +154,9 @@ export function createInMemoryOrderStore(state: InMemoryDatabaseState): OrderSto
       );
     },
 
-    async updateOrder(tx, orderId, patch) {
+    async updateOrder(tx, tenantId, orderId, patch) {
       const found = state.orders.get(orderId);
-      if (!found || !visibleToTx(tx, found.tenantId)) return null;
+      if (!found || found.tenantId !== tenantId || !visibleToTx(tx, found.tenantId)) return null;
       const updated: OrderEntity = { ...found, ...patch, updatedAt: new Date() };
       state.orders.set(orderId, updated);
       return updated;
@@ -245,9 +249,9 @@ export function createInMemoryOrderStore(state: InMemoryDatabaseState): OrderSto
       return entity;
     },
 
-    async findTransactionById(tx, txId) {
+    async findTransactionById(tx, tenantId, txId) {
       const found = state.paymentTransactions.get(txId);
-      if (!found || !visibleToTx(tx, found.tenantId)) return null;
+      if (!found || found.tenantId !== tenantId || !visibleToTx(tx, found.tenantId)) return null;
       return found;
     },
 
@@ -260,30 +264,36 @@ export function createInMemoryOrderStore(state: InMemoryDatabaseState): OrderSto
       return null;
     },
 
-    async findPendingTransactionByOrderId(tx, orderId) {
+    async findPendingTransactionByOrderId(tx, tenantId, orderId) {
       for (const pt of state.paymentTransactions.values()) {
-        if (visibleToTx(tx, pt.tenantId) && pt.orderId === orderId && pt.status === 'PENDING') {
+        if (visibleToTx(tx, pt.tenantId) && pt.tenantId === tenantId && pt.orderId === orderId && pt.status === 'PENDING') {
           return pt;
         }
       }
       return null;
     },
 
-    async countTransactionsByOrderId(tx, orderId) {
+    async countTransactionsByOrderId(tx, tenantId, orderId) {
       return [...state.paymentTransactions.values()].filter(
-        (pt) => visibleToTx(tx, pt.tenantId) && pt.orderId === orderId,
+        (pt) => visibleToTx(tx, pt.tenantId) && pt.tenantId === tenantId && pt.orderId === orderId,
       ).length;
     },
 
-    async listTransactionsByOrderId(tx, orderId) {
+    async listTransactionsByOrderId(tx, tenantId, orderId) {
       return [...state.paymentTransactions.values()]
-        .filter((pt) => visibleToTx(tx, pt.tenantId) && pt.orderId === orderId)
+        .filter((pt) => visibleToTx(tx, pt.tenantId) && pt.tenantId === tenantId && pt.orderId === orderId)
         .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
     },
 
-    async updateTransaction(tx, txId, patch) {
+    async listTransactionsByOrderIdPlatform(_tx, orderId) {
+      return [...state.paymentTransactions.values()]
+        .filter((pt) => pt.orderId === orderId)
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    },
+
+    async updateTransaction(tx, tenantId, txId, patch) {
       const found = state.paymentTransactions.get(txId);
-      if (!found || !visibleToTx(tx, found.tenantId)) return null;
+      if (!found || found.tenantId !== tenantId || !visibleToTx(tx, found.tenantId)) return null;
       const updated: PaymentTransactionEntity = { ...found, ...patch, updatedAt: new Date() };
       state.paymentTransactions.set(txId, updated);
       return updated;
@@ -309,9 +319,9 @@ export function createInMemoryOrderStore(state: InMemoryDatabaseState): OrderSto
       return entity;
     },
 
-    async findRefundById(tx, refundId) {
+    async findRefundById(tx, tenantId, refundId) {
       const found = state.refundOrders.get(refundId);
-      if (!found || !visibleToTx(tx, found.tenantId)) return null;
+      if (!found || found.tenantId !== tenantId || !visibleToTx(tx, found.tenantId)) return null;
       return found;
     },
 
@@ -324,17 +334,24 @@ export function createInMemoryOrderStore(state: InMemoryDatabaseState): OrderSto
       return null;
     },
 
-    async listRefundsByOrderId(tx, orderId) {
+    async listRefundsByOrderId(tx, tenantId, orderId) {
       return [...state.refundOrders.values()]
-        .filter((rfd) => visibleToTx(tx, rfd.tenantId) && rfd.orderId === orderId)
+        .filter((rfd) => visibleToTx(tx, rfd.tenantId) && rfd.tenantId === tenantId && rfd.orderId === orderId)
         .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
     },
 
-    async sumActiveRegularRefundsByOrder(tx, orderId) {
+    async listRefundsByOrderIdPlatform(_tx, orderId) {
+      return [...state.refundOrders.values()]
+        .filter((rfd) => rfd.orderId === orderId)
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    },
+
+    async sumActiveRegularRefundsByOrder(tx, tenantId, orderId) {
       return [...state.refundOrders.values()]
         .filter(
           (rfd) =>
             visibleToTx(tx, rfd.tenantId) &&
+            rfd.tenantId === tenantId &&
             rfd.orderId === orderId &&
             !rfd.isDuplicatePaymentRefund &&
             (rfd.status === 'PENDING' || rfd.status === 'SUCCEEDED'),
@@ -342,22 +359,24 @@ export function createInMemoryOrderStore(state: InMemoryDatabaseState): OrderSto
         .reduce((acc, rfd) => acc + rfd.amountMicros, 0);
     },
 
-    async sumActiveRefundsByTx(tx, txId) {
+    async sumActiveRefundsByTx(tx, tenantId, txId) {
       return [...state.refundOrders.values()]
         .filter(
           (rfd) =>
             visibleToTx(tx, rfd.tenantId) &&
+            rfd.tenantId === tenantId &&
             rfd.paymentTransactionId === txId &&
             (rfd.status === 'PENDING' || rfd.status === 'SUCCEEDED'),
         )
         .reduce((acc, rfd) => acc + rfd.amountMicros, 0);
     },
 
-    async sumSucceededRegularRefunds(tx, orderId) {
+    async sumSucceededRegularRefunds(tx, tenantId, orderId) {
       return [...state.refundOrders.values()]
         .filter(
           (rfd) =>
             visibleToTx(tx, rfd.tenantId) &&
+            rfd.tenantId === tenantId &&
             rfd.orderId === orderId &&
             !rfd.isDuplicatePaymentRefund &&
             rfd.status === 'SUCCEEDED',
@@ -365,9 +384,9 @@ export function createInMemoryOrderStore(state: InMemoryDatabaseState): OrderSto
         .reduce((acc, rfd) => acc + rfd.amountMicros, 0);
     },
 
-    async updateRefund(tx, refundId, patch) {
+    async updateRefund(tx, tenantId, refundId, patch) {
       const found = state.refundOrders.get(refundId);
-      if (!found || !visibleToTx(tx, found.tenantId)) return null;
+      if (!found || found.tenantId !== tenantId || !visibleToTx(tx, found.tenantId)) return null;
       const updated: RefundOrderEntity = { ...found, ...patch, updatedAt: new Date() };
       state.refundOrders.set(refundId, updated);
       return updated;

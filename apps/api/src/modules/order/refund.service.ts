@@ -65,11 +65,11 @@ export function createRefundService(deps: RefundServiceDeps) {
     params: SettleRefundParams,
   ): Promise<{ refund: RefundOrderEntity; order: OrderEntity }> {
     return deps.orderStore.runInTenantTx(params.tenantId, async (tx) => {
-      const order = await deps.orderStore.findOrderForUpdate(tx, params.orderId);
+      const order = await deps.orderStore.findOrderForUpdate(tx, params.tenantId, params.orderId);
       if (!order) {
         throw AppError.of({ code: 'ORDER_NOT_FOUND', httpStatus: 404, message: '订单不存在' });
       }
-      const refund = await deps.orderStore.findRefundById(tx, params.refundId);
+      const refund = await deps.orderStore.findRefundById(tx, params.tenantId, params.refundId);
       if (!refund) {
         throw AppError.notFound('退款单不存在');
       }
@@ -102,7 +102,7 @@ export function createRefundService(deps: RefundServiceDeps) {
         });
       }
 
-      const updatedRefund = (await deps.orderStore.updateRefund(tx, refund.id, {
+      const updatedRefund = (await deps.orderStore.updateRefund(tx, params.tenantId, refund.id, {
         status: params.result.status,
         providerRefundId: params.result.providerRefundId || refund.providerRefundId,
         refundedAt: params.result.status === 'SUCCEEDED' ? (params.result.refundedAt ?? new Date()) : null,
@@ -128,7 +128,7 @@ export function createRefundService(deps: RefundServiceDeps) {
       }
 
       // 常规退款成功：重算累计退款额与 paymentStatus，必要时自动收敛 CONFLICT/FAILED -> MANUAL_RESOLVED
-      const totalRefundedMicros = await deps.orderStore.sumSucceededRegularRefunds(tx, order.id);
+      const totalRefundedMicros = await deps.orderStore.sumSucceededRegularRefunds(tx, params.tenantId, order.id);
       const nextPaymentStatus = resolveOrderPaymentStatusAfterRefund(
         order.payableAmountMicros,
         totalRefundedMicros,
@@ -138,7 +138,7 @@ export function createRefundService(deps: RefundServiceDeps) {
         nextPaymentStatus,
       );
 
-      const updatedOrder = (await deps.orderStore.updateOrder(tx, order.id, {
+      const updatedOrder = (await deps.orderStore.updateOrder(tx, params.tenantId, order.id, {
         refundedAmountMicros: totalRefundedMicros,
         paymentStatus: nextPaymentStatus,
         ...(autoResolve
@@ -233,7 +233,7 @@ export function createRefundService(deps: RefundServiceDeps) {
       async () => {
         // 1. 短事务内完成幂等、渠道规则、可退余额校验与 PENDING 退款单落库
         const prepared = await deps.orderStore.runInTenantTx(tenantId, async (tx) => {
-          const order = await deps.orderStore.findOrderForUpdate(tx, input.orderId);
+          const order = await deps.orderStore.findOrderForUpdate(tx, tenantId, input.orderId);
           if (!order) {
             throw AppError.of({ code: 'ORDER_NOT_FOUND', httpStatus: 404, message: '订单不存在' });
           }
@@ -260,7 +260,7 @@ export function createRefundService(deps: RefundServiceDeps) {
               message: '订单尚无已支付交易，无法发起退款',
             });
           }
-          const targetTx = await deps.orderStore.findTransactionById(tx, targetTxId);
+          const targetTx = await deps.orderStore.findTransactionById(tx, tenantId, targetTxId);
           if (!targetTx || targetTx.orderId !== order.id) {
             throw AppError.notFound('目标支付交易不存在');
           }
@@ -277,7 +277,7 @@ export function createRefundService(deps: RefundServiceDeps) {
 
           const isDuplicatePaymentRefund = targetTx.status === 'DUPLICATE_PAID';
           if (isDuplicatePaymentRefund) {
-            const used = await deps.orderStore.sumActiveRefundsByTx(tx, targetTx.id);
+            const used = await deps.orderStore.sumActiveRefundsByTx(tx, tenantId, targetTx.id);
             if (input.amountMicros > targetTx.amountMicros - used) {
               throw AppError.of({
                 code: 'REFUND_AMOUNT_EXCEEDED',
@@ -301,7 +301,7 @@ export function createRefundService(deps: RefundServiceDeps) {
                 message: '当前订单支付状态不允许发起常规退款',
               });
             }
-            const used = await deps.orderStore.sumActiveRegularRefundsByOrder(tx, order.id);
+            const used = await deps.orderStore.sumActiveRegularRefundsByOrder(tx, tenantId, order.id);
             if (input.amountMicros > order.payableAmountMicros - used) {
               throw AppError.of({
                 code: 'REFUND_AMOUNT_EXCEEDED',
@@ -376,7 +376,7 @@ export function createRefundService(deps: RefundServiceDeps) {
           }
 
           const updated = (await deps.orderStore.runInTenantTx(tenantId, (tx) =>
-            deps.orderStore.updateRefund(tx, prepared.refund.id, {
+            deps.orderStore.updateRefund(tx, tenantId, prepared.refund.id, {
               providerRefundId: channelRes.providerRefundId || null,
             }),
           ))!;
@@ -387,7 +387,7 @@ export function createRefundService(deps: RefundServiceDeps) {
             err instanceof AppError && !err.retryable && err.httpStatus >= 400 && err.httpStatus < 500;
           if (isExplicit4xx) {
             await deps.orderStore.runInTenantTx(tenantId, (tx) =>
-              deps.orderStore.updateRefund(tx, prepared.refund.id, {
+              deps.orderStore.updateRefund(tx, tenantId, prepared.refund.id, {
                 status: 'FAILED',
                 failReason: err.message,
               }),
@@ -452,8 +452,8 @@ export function createRefundService(deps: RefundServiceDeps) {
       throw AppError.of({ code: 'ORDER_NOT_FOUND', httpStatus: 404, message: '订单不存在' });
     }
     const snapshot = await deps.orderStore.runInTenantTx(tenantId, async (tx) => {
-      const order = await deps.orderStore.findOrderById(tx, orderId);
-      const refund = await deps.orderStore.findRefundById(tx, refundId);
+      const order = await deps.orderStore.findOrderById(tx, tenantId, orderId);
+      const refund = await deps.orderStore.findRefundById(tx, tenantId, refundId);
       if (!order) {
         throw AppError.of({ code: 'ORDER_NOT_FOUND', httpStatus: 404, message: '订单不存在' });
       }

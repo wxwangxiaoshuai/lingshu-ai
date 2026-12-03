@@ -39,7 +39,7 @@ export function createOrderQueryPort(orderStore: OrderStorePort): OrderQueryPort
     },
 
     async getOrderById(tenantId, orderId) {
-      return orderStore.runInTenantTx(tenantId, (tx) => orderStore.findOrderById(tx, orderId));
+      return orderStore.runInTenantTx(tenantId, (tx) => orderStore.findOrderById(tx, tenantId, orderId));
     },
 
     async listOrdersByBizRef(tenantId, bizDomain, bizRefId, filter) {

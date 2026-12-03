@@ -101,7 +101,7 @@ export function createOrderService(deps: OrderServiceDeps) {
     readonly closeReason: string;
   }): Promise<{ closedTxId: string | null; compensatedPaid: boolean }> {
     const pendingTx = await deps.orderStore.runInTenantTx(params.tenantId, (tx) =>
-      deps.orderStore.findPendingTransactionByOrderId(tx, params.orderId),
+      deps.orderStore.findPendingTransactionByOrderId(tx, params.tenantId, params.orderId),
     );
     if (!pendingTx) return { closedTxId: null, compensatedPaid: false };
 
@@ -121,7 +121,7 @@ export function createOrderService(deps: OrderServiceDeps) {
     }
 
     await deps.orderStore.runInTenantTx(params.tenantId, async (tx) => {
-      await deps.orderStore.updateTransaction(tx, pendingTx.id, {
+      await deps.orderStore.updateTransaction(tx, params.tenantId, pendingTx.id, {
         status: 'CLOSED',
         closedAt: new Date(),
         failReason: params.closeReason,
@@ -148,7 +148,7 @@ export function createOrderService(deps: OrderServiceDeps) {
       async () => {
         // 1. 幂等检查 + 订单状态与渠道校验（短事务）
         const preCheck = await deps.orderStore.runInTenantTx(ctx.tenantId, async (tx) => {
-          const order = await deps.orderStore.findOrderById(tx, input.orderId);
+          const order = await deps.orderStore.findOrderById(tx, ctx.tenantId, input.orderId);
           if (!order) {
             throw AppError.of({ code: 'ORDER_NOT_FOUND', httpStatus: 404, message: '订单不存在' });
           }
@@ -224,7 +224,7 @@ export function createOrderService(deps: OrderServiceDeps) {
             channelParams: input.channelParams,
           });
           const updatedTx = (await deps.orderStore.runInTenantTx(ctx.tenantId, (tx) =>
-            deps.orderStore.updateTransaction(tx, createdTx.id, {
+            deps.orderStore.updateTransaction(tx, ctx.tenantId, createdTx.id, {
               payParamsSnapshot: prepayRes.payParams,
             }),
           ))!;
@@ -233,9 +233,9 @@ export function createOrderService(deps: OrderServiceDeps) {
           // P2-2：仅在尚未回填 payParamsSnapshot 时置 FAILED 释放 PENDING 槽位供客户端安全重试
           const errMsg = err instanceof Error ? err.message : '渠道预下单失败';
           await deps.orderStore.runInTenantTx(ctx.tenantId, async (tx) => {
-            const latest = await deps.orderStore.findTransactionById(tx, createdTx.id);
+            const latest = await deps.orderStore.findTransactionById(tx, ctx.tenantId, createdTx.id);
             if (latest && latest.status === 'PENDING' && latest.payParamsSnapshot === null) {
-              await deps.orderStore.updateTransaction(tx, createdTx.id, {
+              await deps.orderStore.updateTransaction(tx, ctx.tenantId, createdTx.id, {
                 status: 'FAILED',
                 failReason: errMsg,
               });
@@ -305,9 +305,9 @@ export function createOrderService(deps: OrderServiceDeps) {
               });
               if (closeRes.compensatedPaid) return;
               await deps.orderStore.runInTenantTx(ctx.tenantId, async (tx) => {
-                const locked = await deps.orderStore.findOrderForUpdate(tx, oldOrder.id);
+                const locked = await deps.orderStore.findOrderForUpdate(tx, ctx.tenantId, oldOrder.id);
                 if (!locked || locked.paymentStatus !== 'UNPAID') return;
-                await deps.orderStore.updateOrder(tx, oldOrder.id, {
+                await deps.orderStore.updateOrder(tx, ctx.tenantId, oldOrder.id, {
                   paymentStatus: 'CLOSED',
                   closedAt: new Date(),
                   closeReason: 'EXCLUSIVE_SUPERSEDED',
@@ -390,7 +390,7 @@ export function createOrderService(deps: OrderServiceDeps) {
     if (order.payableAmountMicros === 0) {
       if (order.paymentStatus !== 'UNPAID') {
         const txs = await deps.orderStore.runInTenantTx(ctx.tenantId, (tx) =>
-          deps.orderStore.listTransactionsByOrderId(tx, order.id),
+          deps.orderStore.listTransactionsByOrderId(tx, ctx.tenantId, order.id),
         );
         return { order, transaction: txs[0], payParams: txs[0]?.payParamsSnapshot ?? { mode: 'ZERO_AMOUNT' } };
       }
@@ -435,7 +435,7 @@ export function createOrderService(deps: OrderServiceDeps) {
             actorUserId: ctx.userId,
           });
           const latestTx = (await deps.orderStore.runInTenantTx(ctx.tenantId, (tx) =>
-            deps.orderStore.findTransactionById(tx, zeroTx.id),
+            deps.orderStore.findTransactionById(tx, ctx.tenantId, zeroTx.id),
           ))!;
           return { order: settled.order, transaction: latestTx, payParams: { mode: 'ZERO_AMOUNT' } };
         },
@@ -446,11 +446,11 @@ export function createOrderService(deps: OrderServiceDeps) {
     // 5. P1-2 若携带 initialChannelCode：有活跃 PENDING 直接复用快照，否则按 attemptSeq+1 补拉首笔支付
     if (input.initialChannelCode && order.paymentStatus === 'UNPAID') {
       const existingCheck = await deps.orderStore.runInTenantTx(ctx.tenantId, async (tx) => {
-        const pending = await deps.orderStore.findPendingTransactionByOrderId(tx, order.id);
+        const pending = await deps.orderStore.findPendingTransactionByOrderId(tx, ctx.tenantId, order.id);
         if (pending && pending.payParamsSnapshot) {
           return { pending, attemptCount: 0 };
         }
-        const attemptCount = await deps.orderStore.countTransactionsByOrderId(tx, order.id);
+        const attemptCount = await deps.orderStore.countTransactionsByOrderId(tx, ctx.tenantId, order.id);
         return { pending: null, attemptCount };
       });
       if (existingCheck.pending) {
@@ -532,13 +532,13 @@ export function createOrderService(deps: OrderServiceDeps) {
   ): Promise<{ order: OrderEntity; synced: boolean; throttled: boolean }> {
     const allowed = await deps.syncThrottle.tryAcquire(ctx.tenantId, orderId, deps.syncThrottleMs);
     const snapshot = await deps.orderStore.runInTenantTx(ctx.tenantId, async (tx) => {
-      const order = await deps.orderStore.findOrderById(tx, orderId);
+      const order = await deps.orderStore.findOrderById(tx, ctx.tenantId, orderId);
       if (!order) {
         throw AppError.of({ code: 'ORDER_NOT_FOUND', httpStatus: 404, message: '订单不存在' });
       }
       const pendingTx =
         order.paymentStatus === 'UNPAID'
-          ? await deps.orderStore.findPendingTransactionByOrderId(tx, orderId)
+          ? await deps.orderStore.findPendingTransactionByOrderId(tx, ctx.tenantId, orderId)
           : null;
       return { order, pendingTx };
     });
@@ -582,7 +582,7 @@ export function createOrderService(deps: OrderServiceDeps) {
       },
       async () => {
         const order = await deps.orderStore.runInTenantTx(ctx.tenantId, (tx) =>
-          deps.orderStore.findOrderById(tx, orderId),
+          deps.orderStore.findOrderById(tx, ctx.tenantId, orderId),
         );
         if (!order) {
           throw AppError.of({ code: 'ORDER_NOT_FOUND', httpStatus: 404, message: '订单不存在' });
@@ -606,12 +606,12 @@ export function createOrderService(deps: OrderServiceDeps) {
         }
 
         const closed = await deps.orderStore.runInTenantTx(ctx.tenantId, async (tx) => {
-          const locked = await deps.orderStore.findOrderForUpdate(tx, orderId);
+          const locked = await deps.orderStore.findOrderForUpdate(tx, ctx.tenantId, orderId);
           if (!locked) {
             throw AppError.of({ code: 'ORDER_NOT_FOUND', httpStatus: 404, message: '订单不存在' });
           }
           if (locked.paymentStatus !== 'UNPAID') return locked;
-          const updated = (await deps.orderStore.updateOrder(tx, orderId, {
+          const updated = (await deps.orderStore.updateOrder(tx, ctx.tenantId, orderId, {
             paymentStatus: 'CLOSED',
             closedAt: new Date(),
             closeReason: reason,
@@ -647,7 +647,7 @@ export function createOrderService(deps: OrderServiceDeps) {
       },
       async () => {
         const order = await deps.orderStore.runInTenantTx(tenantId, (tx) =>
-          deps.orderStore.findOrderById(tx, orderId),
+          deps.orderStore.findOrderById(tx, tenantId, orderId),
         );
         if (!order || order.paymentStatus !== 'UNPAID') return 'skipped';
 
@@ -661,9 +661,9 @@ export function createOrderService(deps: OrderServiceDeps) {
         if (closeOld.compensatedPaid) return 'compensated_paid';
 
         await deps.orderStore.runInTenantTx(tenantId, async (tx) => {
-          const locked = await deps.orderStore.findOrderForUpdate(tx, orderId);
+          const locked = await deps.orderStore.findOrderForUpdate(tx, tenantId, orderId);
           if (!locked || locked.paymentStatus !== 'UNPAID') return;
-          await deps.orderStore.updateOrder(tx, orderId, {
+          await deps.orderStore.updateOrder(tx, tenantId, orderId, {
             paymentStatus: 'CLOSED',
             closedAt: new Date(),
             closeReason: 'TIMEOUT_SWEEP',
@@ -704,7 +704,7 @@ export function createOrderService(deps: OrderServiceDeps) {
       },
       async () =>
         deps.orderStore.runInTenantTx(tenantId, async (tx) => {
-          const order = await deps.orderStore.findOrderForUpdate(tx, orderId);
+          const order = await deps.orderStore.findOrderForUpdate(tx, tenantId, orderId);
           if (!order) {
             throw AppError.of({ code: 'ORDER_NOT_FOUND', httpStatus: 404, message: '订单不存在' });
           }
@@ -720,7 +720,7 @@ export function createOrderService(deps: OrderServiceDeps) {
               handler.onOrderPaid({ tx: spTx, order, traceId: adminCtx.traceId }),
             );
             afterCommitHook = res?.afterCommit;
-            const succeeded = (await deps.orderStore.updateOrder(tx, order.id, {
+            const succeeded = (await deps.orderStore.updateOrder(tx, tenantId, order.id, {
               fulfillmentStatus: 'SUCCEEDED',
               fulfillmentError: null,
             }))!;
@@ -738,7 +738,7 @@ export function createOrderService(deps: OrderServiceDeps) {
             const isConflict = err instanceof OrderSnapshotConflictError;
             const nextStatus = isConflict ? 'CONFLICT' : 'FAILED';
             const errMsg = err instanceof Error ? err.message : '重试履约失败';
-            const nextOrder = (await deps.orderStore.updateOrder(tx, order.id, {
+            const nextOrder = (await deps.orderStore.updateOrder(tx, tenantId, order.id, {
               fulfillmentStatus: nextStatus,
               fulfillmentError: errMsg,
             }))!;
@@ -785,14 +785,14 @@ export function createOrderService(deps: OrderServiceDeps) {
       },
       async () =>
         deps.orderStore.runInTenantTx(tenantId, async (tx) => {
-          const locked = await deps.orderStore.findOrderForUpdate(tx, orderId);
+          const locked = await deps.orderStore.findOrderForUpdate(tx, tenantId, orderId);
           if (!locked) {
             throw AppError.of({ code: 'ORDER_NOT_FOUND', httpStatus: 404, message: '订单不存在' });
           }
           if (locked.fulfillmentStatus !== 'CONFLICT') {
             throw AppError.conflict('仅允许对履约冲突（CONFLICT）订单执行人工处置', 'ORDER_INVALID_STATE');
           }
-          const updated = (await deps.orderStore.updateOrder(tx, orderId, {
+          const updated = (await deps.orderStore.updateOrder(tx, tenantId, orderId, {
             fulfillmentStatus: 'MANUAL_RESOLVED',
             resolutionNote,
             resolvedBy: adminCtx.userId,
@@ -826,13 +826,13 @@ export function createOrderService(deps: OrderServiceDeps) {
 
   async function getMerchantOrderDetail(ctx: TenantContext, orderId: OrderId): Promise<OrderDetailResult> {
     return deps.orderStore.runInTenantTx(ctx.tenantId, async (tx) => {
-      const order = await deps.orderStore.findOrderById(tx, orderId);
+      const order = await deps.orderStore.findOrderById(tx, ctx.tenantId, orderId);
       if (!order) {
         throw AppError.of({ code: 'ORDER_NOT_FOUND', httpStatus: 404, message: '订单不存在' });
       }
       const [transactions, refunds] = await Promise.all([
-        deps.orderStore.listTransactionsByOrderId(tx, orderId),
-        deps.orderStore.listRefundsByOrderId(tx, orderId),
+        deps.orderStore.listTransactionsByOrderId(tx, ctx.tenantId, orderId),
+        deps.orderStore.listRefundsByOrderId(tx, ctx.tenantId, orderId),
       ]);
       return { order, transactions, refunds };
     });
@@ -845,13 +845,13 @@ export function createOrderService(deps: OrderServiceDeps) {
 
   async function getAdminOrderDetail(orderId: OrderId): Promise<OrderDetailResult> {
     return deps.orderStore.runInPlatformAdminTx(async (tx) => {
-      const order = await deps.orderStore.findOrderById(tx, orderId);
+      const order = await deps.orderStore.findOrderByIdPlatform(tx, orderId);
       if (!order) {
         throw AppError.of({ code: 'ORDER_NOT_FOUND', httpStatus: 404, message: '订单不存在' });
       }
       const [transactions, refunds] = await Promise.all([
-        deps.orderStore.listTransactionsByOrderId(tx, orderId),
-        deps.orderStore.listRefundsByOrderId(tx, orderId),
+        deps.orderStore.listTransactionsByOrderIdPlatform(tx, orderId),
+        deps.orderStore.listRefundsByOrderIdPlatform(tx, orderId),
       ]);
       return { order, transactions, refunds };
     });
