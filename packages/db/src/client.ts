@@ -6,8 +6,9 @@ import * as tenantSchema from './schema/tenant.js';
 import * as billingSchema from './schema/billing.js';
 import * as creditSchema from './schema/credit.js';
 import * as orderSchema from './schema/order.js';
+import * as storageSchema from './schema/storage.js';
 
-export const schema = { ...tenantSchema, ...billingSchema, ...creditSchema, ...orderSchema };
+export const schema = { ...tenantSchema, ...billingSchema, ...creditSchema, ...orderSchema, ...storageSchema };
 export type LingShuDb = NodePgDatabase<typeof schema>;
 
 /**

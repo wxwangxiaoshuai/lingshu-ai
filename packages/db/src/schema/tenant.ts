@@ -1,7 +1,9 @@
 import { sql } from 'drizzle-orm';
-import { bigint, boolean, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
+import { boolean, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
 import type {
+  KybAttemptType,
   KybCheckStatus,
+  KybEntityType,
   KybStatus,
   MerchantSubRole,
   StoreStatus,
@@ -26,8 +28,12 @@ export const tenants = pgTable(
     name: text('name').notNull(),
     /** 所属行业标签 */
     industry: text('industry').notNull().default('general'),
-    /** 租户生命周期状态 */
+    /** 租户生命周期状态（商业订阅态，与 kybStatus 正交） */
     status: text('status').$type<TenantStatus>().notNull().default('UNVERIFIED'),
+    /** 企业实名认证状态（独立并行门禁，仅 APPROVED 放行 requireKyb） */
+    kybStatus: text('kyb_status').$type<KybStatus>().notNull().default('UNSUBMITTED'),
+    /** 租户级剩余免费自动核验次数（默认 2 次；商家自助解除不重置） */
+    kybRemainingFreeAttempts: integer('kyb_remaining_free_attempts').notNull().default(2),
     /** 平台手动风控冻结标识（独立于 status 业务流转态） */
     isFrozen: boolean('is_frozen').notNull().default(false),
     /** 最近一次平台风控冻结时间（UTC） */
@@ -43,6 +49,7 @@ export const tenants = pgTable(
   (t) => [
     uniqueIndex('uq_tenants_active_name').on(sql`lower(btrim(${t.name}))`).where(sql`${t.deletedAt} IS NULL`),
     index('idx_tenants_status').on(t.status),
+    index('idx_tenants_kyb_status').on(t.kybStatus),
     index('idx_tenants_is_frozen').on(t.isFrozen),
   ],
 );
@@ -100,43 +107,116 @@ export const users = pgTable(
   ],
 );
 
-/** 9.9 元企业实名认证记录表（阿里云四要素 + 腾讯慧眼核身） */
+/** 企业实名认证（KYB）单租户权威档案表（全局已认证信用代码唯一防一照多开） */
 export const kybVerifications = pgTable(
   'kyb_verifications',
   {
     /** KYB 主键 Branded ID（kyb_前缀） */
     id: text('id').primaryKey(),
-    /** 所属租户 ID（逻辑外键） */
+    /** 所属租户 ID（逻辑外键，单租户唯一） */
     tenantId: text('tenant_id').notNull(),
+    /** 主体类型：ENTERPRISE / INDIVIDUAL_BUSINESS */
+    entityType: text('entity_type').$type<KybEntityType>().notNull().default('ENTERPRISE'),
+    /** 最近一次认证方式：AUTO_FOUR_FACTOR_FACE / MANUAL_REVIEW */
+    verificationMethod: text('verification_method').notNull().default('AUTO_FOUR_FACTOR_FACE'),
     /** 营业执照登记企业全称 */
     companyName: text('company_name').notNull(),
-    /** 统一社会信用代码 */
+    /** 18 位大写统一社会信用代码 */
     creditCode: text('credit_code').notNull(),
     /** 企业法定代表人姓名 */
     legalPersonName: text('legal_person_name').notNull(),
-    /** 营业执照影像在腾讯云 COS 的租户隔离对象路径 */
-    licenseCosKey: text('license_cos_key').notNull().default(''),
-    /** 9.9 元认证礼包支付订单号 */
-    feeOrderId: text('fee_order_id').notNull().default(''),
-    /** 认证礼包支付金额（微元，默认 9,900,000 即 9.9 元） */
-    feeAmountMicros: bigint('fee_amount_micros', { mode: 'number' }).notNull().default(9_900_000),
-    /** 阿里云四要素核验状态 */
+    /** 法人身份证号脱敏展示值（严禁存明文） */
+    legalPersonIdMasked: text('legal_person_id_masked').notNull().default(''),
+    /** 法人身份证号加盐 SHA-256 摘要 */
+    legalPersonIdHash: text('legal_person_id_hash').notNull().default(''),
+    /** 营业执照文件 ID（逻辑引用 storage_files.id） */
+    licenseFileId: text('license_file_id').notNull(),
+    /** 人工复审补充材料 fileId 数组 */
+    supplementFileIds: jsonb('supplement_file_ids').$type<string[]>().notNull().default([]),
+    /** 人工复审申诉说明 */
+    appealNote: text('appeal_note'),
+    /** 企业四要素核验状态 */
     aliyunCheckStatus: text('aliyun_check_status').$type<KybCheckStatus>().notNull().default('PENDING'),
-    /** 腾讯慧眼人脸核身状态 */
+    /** 法人人脸核身状态 */
     huiyanCheckStatus: text('huiyan_check_status').$type<KybCheckStatus>().notNull().default('PENDING'),
-    /** KYB 综合审核状态 */
-    status: text('status').$type<KybStatus>().notNull().default('PENDING'),
+    /** KYB 综合状态（6 态，无主表 VERIFYING） */
+    status: text('status').$type<KybStatus>().notNull().default('UNSUBMITTED'),
     /** 剩余免费核验试错次数（默认 2 次） */
     remainingFreeAttempts: integer('remaining_free_attempts').notNull().default(2),
-    /** 核验驳回原因 */
+    /** 核验或复审驳回原因 */
     rejectReason: text('reject_reason'),
+    /** 人工复审审核人用户 ID */
+    reviewedBy: text('reviewed_by'),
+    /** 人工复审审批时间（UTC） */
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+    /** 认证通过时间（UTC） */
     verifiedAt: timestamp('verified_at', { withTimezone: true }),
+    /** 撤销或自助解除时间（UTC） */
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    /** 撤销或自助解除原因 */
+    revokedReason: text('revoked_reason'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    index('idx_kyb_tenant_id').on(t.tenantId),
-    index('idx_kyb_status').on(t.status),
+    uniqueIndex('uq_kyb_verifications_active_tenant')
+      .on(t.tenantId)
+      .where(sql`${t.status} IN ('APPROVED', 'MANUAL_REVIEW_PENDING')`),
+    uniqueIndex('uq_kyb_verifications_approved_credit_code')
+      .on(t.creditCode)
+      .where(sql`${t.status} = 'APPROVED'`),
+    index('idx_kyb_verifications_tenant_created').on(t.tenantId, t.createdAt),
+    index('idx_kyb_verifications_status_updated').on(t.status, t.updatedAt),
+  ],
+);
+
+/** 企业实名认证 1:N 核验尝试、人工复审、撤回与撤销流水表 */
+export const kybVerificationAttempts = pgTable(
+  'kyb_verification_attempts',
+  {
+    /** 尝试流水主键 Branded ID（kyba_前缀） */
+    id: text('id').primaryKey(),
+    /** 所属租户 ID（逻辑外键） */
+    tenantId: text('tenant_id').notNull(),
+    /** 关联认证单据 ID（逻辑引用 kyb_verifications.id；未建单据前 503 故障时为 null） */
+    kybId: text('kyb_id'),
+    /** 处置类型 */
+    attemptType: text('attempt_type').$type<KybAttemptType>().notNull(),
+    /** 执行结果状态（ERROR 不占幂等与人脸会话唯一索引） */
+    checkStatus: text('check_status').$type<KybCheckStatus>().notNull().default('PENDING'),
+    /** 租户内业务幂等键 */
+    idempotencyKey: text('idempotency_key'),
+    /** 操作人用户 ID */
+    actorUserId: text('actor_user_id').notNull(),
+    /** 快照企业全称 */
+    companyName: text('company_name').notNull(),
+    /** 快照信用代码 */
+    creditCode: text('credit_code').notNull(),
+    /** 快照法人姓名 */
+    legalPersonName: text('legal_person_name').notNull(),
+    /** 快照营业执照 fileId */
+    licenseFileId: text('license_file_id').notNull(),
+    /** 企业四要素供应商编码 */
+    enterpriseProvider: text('enterprise_provider'),
+    /** 人脸核身供应商编码 */
+    faceProvider: text('face_provider'),
+    /** 关联人脸核身会话 ID */
+    faceSessionId: text('face_session_id'),
+    /** 失败、驳回、撤回或撤销原因 */
+    reason: text('reason'),
+    /** 脱敏供应商回执摘要 */
+    providerMeta: jsonb('provider_meta').$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('uq_kyb_attempts_tenant_idem')
+      .on(t.tenantId, t.idempotencyKey)
+      .where(sql`${t.idempotencyKey} IS NOT NULL AND ${t.checkStatus} <> 'ERROR'`),
+    uniqueIndex('uq_kyb_attempts_face_session')
+      .on(t.tenantId, t.faceSessionId)
+      .where(sql`${t.faceSessionId} IS NOT NULL AND ${t.checkStatus} <> 'ERROR'`),
+    index('idx_kyb_attempts_tenant_kyb_created').on(t.tenantId, t.kybId, t.createdAt),
+    index('idx_kyb_attempts_tenant_type_created').on(t.tenantId, t.attemptType, t.createdAt),
   ],
 );
 

@@ -1,0 +1,45 @@
+import { AppError, type PermissionCode, type StorageAccessLevel } from '@lingshu/shared';
+
+export interface FileScenePolicy {
+  readonly bizDomain: string;
+  readonly bizScene: string;
+  readonly allowedMimeTypes: readonly string[];
+  readonly maxSizeBytes: number;
+  readonly accessLevel: StorageAccessLevel;
+  readonly requiredPermission?: PermissionCode;
+  /** 单租户未过期活跃 PENDING 文件上限（默认 50，防恶意刷预签名） */
+  readonly maxPendingPerTenant?: number;
+  /** 预签名有效期（秒，默认 900） */
+  readonly presignTtlSeconds?: number;
+}
+
+export interface FileScenePolicyRegistry {
+  register(policy: FileScenePolicy): void;
+  getOrThrow(bizDomain: string, bizScene: string): FileScenePolicy;
+}
+
+function sceneKey(bizDomain: string, bizScene: string): string {
+  return `${bizDomain.trim().toLowerCase()}:${bizScene.trim().toLowerCase()}`;
+}
+
+/** 文件上传场景策略注册表：保持文件中心彻底业务无关，上层业务域启动期按需注册 */
+export function createFileScenePolicyRegistry(): FileScenePolicyRegistry {
+  const map = new Map<string, FileScenePolicy>();
+
+  return {
+    register(policy) {
+      map.set(sceneKey(policy.bizDomain, policy.bizScene), policy);
+    },
+    getOrThrow(bizDomain, bizScene) {
+      const found = map.get(sceneKey(bizDomain, bizScene));
+      if (!found) {
+        throw AppError.of({
+          code: 'FILE_SCENE_NOT_REGISTERED',
+          httpStatus: 400,
+          message: `未注册的文件上传场景：${bizDomain}/${bizScene}`,
+        });
+      }
+      return found;
+    },
+  };
+}

@@ -13,7 +13,8 @@ const env = {
   API_HOST: '127.0.0.1',
   API_PORT: 0,
   COOKIE_SECRET: 'local-test-only-cookie-secret',
-  KYB_PROVIDER: 'mock',
+  KYB_ENTERPRISE_MODE: 'mock',
+  KYB_FACE_MODE: 'mock',
 };
 const api = await buildApp({ env });
 const site = Fastify();

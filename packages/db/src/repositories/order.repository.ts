@@ -1,4 +1,4 @@
-import { and, count, desc, eq, inArray, lt, sql, type SQL } from 'drizzle-orm';
+import { and, count, desc, eq, gte, inArray, lt, sql, type SQL } from 'drizzle-orm';
 import type {
   OrderFulfillmentStatus,
   OrderId,
@@ -71,6 +71,8 @@ export interface HasPaidOrderFilter {
   readonly bizRefId?: string;
   readonly paymentStatuses?: readonly OrderPaymentStatus[];
   readonly fulfillmentStatuses?: readonly OrderFulfillmentStatus[];
+  /** 实付金额下限（微元），传 1 可精准排除 ZERO_AMOUNT 零元单 */
+  readonly minPayableAmountMicros?: number;
 }
 
 export const orderRepository = {
@@ -274,6 +276,9 @@ export const orderRepository = {
       conditions.push(inArray(orders.bizType, [...filter.bizTypes]));
     }
     if (filter.bizRefId) conditions.push(eq(orders.bizRefId, filter.bizRefId));
+    if (filter.minPayableAmountMicros !== undefined) {
+      conditions.push(gte(orders.payableAmountMicros, filter.minPayableAmountMicros));
+    }
 
     const rows = await tx
       .select({ id: orders.id })

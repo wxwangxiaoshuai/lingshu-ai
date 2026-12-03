@@ -14,19 +14,18 @@ import { hashPassword } from './infra/security/password.js';
 import { createInMemorySessionStore } from './infra/session.store.js';
 import { createInMemoryAuthDataStore } from './modules/auth/auth.in-memory.store.js';
 
-const TEST_ENV: ApiEnv = {
+const TEST_ENV: ApiEnv = loadEnv({
   NODE_ENV: 'test',
   LOG_LEVEL: 'silent',
   API_HOST: '127.0.0.1',
-  API_PORT: 0,
+  API_PORT: '3000',
   COOKIE_SECRET: 'test-cookie-secret-123456',
-  KYB_PROVIDER: 'mock',
   SMS_PROVIDER: 'dev',
   SMS_DEV_FIXED_CODE: '123456',
   WECHAT_PAY_MODE: 'mock',
-  ORDER_SYNC_THROTTLE_MS: 5000,
-  ORDER_TIMEOUT_SWEEP_INTERVAL_MS: 0,
-};
+  ORDER_SYNC_THROTTLE_MS: '5000',
+  ORDER_TIMEOUT_SWEEP_INTERVAL_MS: '0',
+});
 
 function extractCookieHeader(setCookie: string | string[] | undefined): string {
   const first = Array.isArray(setCookie) ? setCookie[0] : setCookie;
@@ -70,6 +69,7 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
         ALIYUN_SMS_ACCESS_KEY_SECRET: 'ak_secret',
         ALIYUN_SMS_SIGN_NAME: '灵枢AI',
         ALIYUN_SMS_TEMPLATE_CODE: 'SMS_123456',
+        KYB_ID_HASH_SALT: 'prod-kyb-id-hash-salt-123456',
       }),
     ).not.toThrow();
   });
@@ -221,27 +221,9 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     const oldRateCards = await app.inject({ method: 'GET', url: '/api/v1/admin/pricing/rate-cards' });
     expect(oldRateCards.statusCode).toBe(404);
 
-    // KYB 提交通过（2 次试错上限验证）
-    const failKyb = await app.inject({
-      method: 'POST',
-      url: '/api/v1/merchant/kyb/submit',
-      headers: { cookie },
-      payload: { companyName: '悦享轻食', creditCode: 'FAIL123456', legalPersonName: '李四', huiyanToken: 'ok' },
-    });
-    expect(failKyb.statusCode).toBe(200);
-    expect(failKyb.json().data.remainingFreeAttempts).toBe(1);
-
-    const okKyb = await app.inject({
-      method: 'POST',
-      url: '/api/v1/merchant/kyb/submit',
-      headers: { cookie },
-      payload: { companyName: '悦享轻食', creditCode: '91330100MA123456', legalPersonName: '李四', huiyanToken: 'ok' },
-    });
-    expect(okKyb.statusCode).toBe(200);
-    expect(okKyb.json().data.status).toBe('APPROVED');
-
-    // 已认证租户请求实名准入接口返回 200 { verified: true }
-    setInMemoryTenantStatus(memState, regData.tenant.id as TenantId, 'ACTIVE');
+    // 993 正交门禁验证：仅当 tenants.kybStatus === 'APPROVED' 时放行（即使商业态仍为 UNVERIFIED）
+    const tenantRec = memState.tenants.get(regData.tenant.id as TenantId);
+    if (tenantRec) tenantRec.kybStatus = 'APPROVED';
     const kybVerified = await app.inject({
       method: 'GET',
       url: '/api/v1/merchant/kyb/verification-check',

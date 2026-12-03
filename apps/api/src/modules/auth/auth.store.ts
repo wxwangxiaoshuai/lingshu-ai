@@ -9,6 +9,7 @@ import {
   type LingShuDb,
 } from '@lingshu/db';
 import type {
+  KybStatus,
   StoreId,
   StoreStatus,
   TenantId,
@@ -29,6 +30,7 @@ function toTenant(row: {
   name: string;
   industry: string;
   status: TenantStatus;
+  kybStatus: KybStatus;
   isFrozen: boolean;
   frozenAt: Date | null;
   frozenReason: string | null;
@@ -40,6 +42,7 @@ function toTenant(row: {
     name: row.name,
     industry: row.industry,
     status: row.status,
+    kybStatus: row.kybStatus,
     isFrozen: row.isFrozen,
     frozenAt: row.frozenAt,
     frozenReason: row.frozenReason,

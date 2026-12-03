@@ -34,19 +34,18 @@ import {
   validatePriceTriple,
 } from './modules/order/domain/order.rules.js';
 
-const BASE_TEST_ENV: ApiEnv = {
+const BASE_TEST_ENV: ApiEnv = loadEnv({
   NODE_ENV: 'test',
   LOG_LEVEL: 'silent',
   API_HOST: '127.0.0.1',
-  API_PORT: 0,
+  API_PORT: '3000',
   COOKIE_SECRET: 'test-cookie-secret-123456',
-  KYB_PROVIDER: 'mock',
   SMS_PROVIDER: 'dev',
   SMS_DEV_FIXED_CODE: '123456',
   WECHAT_PAY_MODE: 'mock',
-  ORDER_SYNC_THROTTLE_MS: 5000,
-  ORDER_TIMEOUT_SWEEP_INTERVAL_MS: 0,
-};
+  ORDER_SYNC_THROTTLE_MS: '5000',
+  ORDER_TIMEOUT_SWEEP_INTERVAL_MS: '0',
+});
 
 function extractCookie(setCookie: string | string[] | undefined): string {
   const first = Array.isArray(setCookie) ? setCookie[0] : setCookie;
@@ -79,6 +78,7 @@ async function seedActorsAndLogin() {
     name: '测试租户 A',
     industry: 'retail',
     status: 'ACTIVE',
+    kybStatus: 'UNSUBMITTED',
     isFrozen: false,
     frozenAt: null,
     frozenReason: null,
@@ -128,6 +128,7 @@ async function seedActorsAndLogin() {
     name: '测试租户 B',
     industry: 'retail',
     status: 'ACTIVE',
+    kybStatus: 'UNSUBMITTED',
     isFrozen: false,
     frozenAt: null,
     frozenReason: null,
@@ -246,6 +247,7 @@ describe('994 独立支付与订单中心模块：单元测试与全链路闭环
               ALIYUN_SMS_ACCESS_KEY_SECRET: 'sk',
               ALIYUN_SMS_SIGN_NAME: '灵枢',
               ALIYUN_SMS_TEMPLATE_CODE: 'SMS_1',
+              KYB_ID_HASH_SALT: 'prod-kyb-id-hash-salt-123456',
             }
           : { NODE_ENV: nodeEnv };
 

@@ -78,15 +78,55 @@ export const TEAM_JOIN_REQUEST_STATUSES = ['PENDING', 'APPROVED', 'REJECTED'] as
 export const TeamJoinRequestStatusSchema = z.enum(TEAM_JOIN_REQUEST_STATUSES);
 export type TeamJoinRequestStatus = z.infer<typeof TeamJoinRequestStatusSchema>;
 
-/** 企业实名认证（KYB）总状态 */
-export const KYB_STATUSES = ['PENDING', 'APPROVED', 'REJECTED'] as const;
+/** 企业实名认证（KYB）总状态（无主表 VERIFYING 瞬时态，防崩溃卡死） */
+export const KYB_STATUSES = [
+  'UNSUBMITTED',
+  'MANUAL_REVIEW_PENDING',
+  'WITHDRAWN',
+  'APPROVED',
+  'REJECTED',
+  'REVOKED',
+] as const;
 export const KybStatusSchema = z.enum(KYB_STATUSES);
 export type KybStatus = z.infer<typeof KybStatusSchema>;
 
 /** 第三方 KYB 单项核验状态 */
-export const KYB_CHECK_STATUSES = ['PENDING', 'PASSED', 'FAILED'] as const;
+export const KYB_CHECK_STATUSES = ['PENDING', 'PASSED', 'FAILED', 'ERROR'] as const;
 export const KybCheckStatusSchema = z.enum(KYB_CHECK_STATUSES);
 export type KybCheckStatus = z.infer<typeof KybCheckStatusSchema>;
+
+/** 企业实名认证主体类型 */
+export const KYB_ENTITY_TYPES = ['ENTERPRISE', 'INDIVIDUAL_BUSINESS'] as const;
+export const KybEntityTypeSchema = z.enum(KYB_ENTITY_TYPES);
+export type KybEntityType = z.infer<typeof KybEntityTypeSchema>;
+
+/** 企业实名认证 1:N 尝试与处置流水类型 */
+export const KYB_ATTEMPT_TYPES = [
+  'AUTO_VERIFY',
+  'MANUAL_REVIEW',
+  'MERCHANT_WITHDRAW',
+  'MERCHANT_REVOKE',
+  'ADMIN_APPROVE',
+  'ADMIN_REJECT',
+  'ADMIN_REVOKE',
+] as const;
+export const KybAttemptTypeSchema = z.enum(KYB_ATTEMPT_TYPES);
+export type KybAttemptType = z.infer<typeof KybAttemptTypeSchema>;
+
+/** 通用对象存储：文件生命周期状态 */
+export const STORAGE_FILE_STATUSES = ['PENDING', 'CONFIRMED', 'EXPIRED', 'DELETED'] as const;
+export const StorageFileStatusSchema = z.enum(STORAGE_FILE_STATUSES);
+export type StorageFileStatus = z.infer<typeof StorageFileStatusSchema>;
+
+/** 通用对象存储：对象访问级别 */
+export const STORAGE_ACCESS_LEVELS = ['PRIVATE', 'PUBLIC_READ'] as const;
+export const StorageAccessLevelSchema = z.enum(STORAGE_ACCESS_LEVELS);
+export type StorageAccessLevel = z.infer<typeof StorageAccessLevelSchema>;
+
+/** 通用对象存储：云厂商适配器编码 */
+export const STORAGE_PROVIDER_CODES = ['TENCENT_COS'] as const;
+export const StorageProviderCodeSchema = z.enum(STORAGE_PROVIDER_CODES);
+export type StorageProviderCode = z.infer<typeof StorageProviderCodeSchema>;
 
 /** 独立积分中心：租户积分账户状态 */
 export const CREDIT_ACCOUNT_STATUSES = ['ACTIVE', 'FROZEN'] as const;
@@ -137,8 +177,13 @@ export const TELECOM_LEDGER_ENTRY_TYPES = ['TOPUP', 'CONSUME', 'REFUND'] as cons
 export const TelecomLedgerEntryTypeSchema = z.enum(TELECOM_LEDGER_ENTRY_TYPES);
 export type TelecomLedgerEntryType = z.infer<typeof TelecomLedgerEntryTypeSchema>;
 
-/** 短信验证码业务场景 */
-export const SMS_SCENES = ['register', 'login', 'reset_password', 'invite_join'] as const;
+/** 免登录公开认证短信验证码场景（供 /auth/sms/send 收窄校验，禁止触发高敏业务场景） */
+export const PUBLIC_AUTH_SMS_SCENES = ['register', 'login', 'reset_password', 'invite_join'] as const;
+export const PublicAuthSmsSceneSchema = z.enum(PUBLIC_AUTH_SMS_SCENES);
+export type PublicAuthSmsScene = z.infer<typeof PublicAuthSmsSceneSchema>;
+
+/** 短信验证码业务场景（全量） */
+export const SMS_SCENES = [...PUBLIC_AUTH_SMS_SCENES, 'kyb_revoke'] as const;
 export const SmsSceneSchema = z.enum(SMS_SCENES);
 export type SmsScene = z.infer<typeof SmsSceneSchema>;
 

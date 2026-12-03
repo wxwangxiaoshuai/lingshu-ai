@@ -1,0 +1,555 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <title>企业实名认证（KYB）与通用对象存储直传底座 · 技术方案</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined&amp;icon_names=account_tree,code,database,folder,route,schema&amp;display=block">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/styles/github.min.css" media="(prefers-color-scheme: light)">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/styles/github-dark.min.css" media="(prefers-color-scheme: dark)">
+  <script defer src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/highlight.min.js"></script>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --project-accent: #3370ff;
+      --accent: var(--project-accent);
+      --accent-soft: #00c4cc;
+      --page: #f7f8fa;
+      --panel: #ffffff;
+      --soft: #f2f4f7;
+      --ink: #1f2329;
+      --muted: #646a73;
+      --line: #dee0e3;
+      font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--page);
+      color: var(--ink);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --page: #12161e;
+        --panel: #1a202b;
+        --soft: #222a38;
+        --ink: #edf0f5;
+        --muted: #a6b1c2;
+        --line: #343f50;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      max-width: 76rem;
+      margin: 0 auto;
+      padding: 0 clamp(1rem, 4vw, 3.5rem);
+      line-height: 1.7;
+      accent-color: var(--accent);
+    }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    a { color: inherit; text-decoration-color: var(--accent); text-underline-offset: .25em; }
+    p, ul { margin: .6rem 0 0; }
+    h1, h2, h3 { margin: 0; line-height: 1.25; }
+    h1 { font-size: clamp(2.1rem, 4vw, 3.2rem); letter-spacing: -.035em; text-wrap: balance; }
+    h2 { font-size: clamp(1.4rem, 2.8vw, 1.85rem); }
+    h3 { font-size: 1.08rem; }
+    .hero {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+      gap: clamp(1.25rem, 4vw, 3rem);
+      align-items: center;
+      padding-block: clamp(2.4rem, 7vw, 4.8rem) clamp(1.75rem, 4.5vw, 3rem);
+      border-top: 4px solid var(--accent);
+    }
+    .eyebrow { margin: 0 0 .75rem; color: var(--accent); font-size: .86rem; font-weight: 650; }
+    .lead { max-width: 34em; margin-top: .9rem; color: var(--muted); font-size: 1.05rem; }
+    .hero-graphic, .diagram, .table-scroll {
+      min-width: 0;
+      border: 1px solid var(--line);
+      border-radius: .9rem;
+      background: var(--panel);
+    }
+    .hero-graphic { margin: 0; padding: clamp(.65rem, 1.6vw, 1.15rem); }
+    .hero-graphic svg { display: block; width: 100%; height: auto; color: var(--ink); }
+    .hero-graphic .track { fill: none; stroke: var(--line); }
+    .hero-graphic .route { fill: none; stroke: var(--accent); stroke-width: 2.2; }
+    .hero-graphic .route-alt { fill: none; stroke: var(--accent-soft); stroke-width: 2; stroke-dasharray: 5 4; }
+    .hero-graphic .arrow { fill: var(--accent); }
+    .hero-graphic .arrow-alt { fill: var(--accent-soft); }
+    .hero-graphic .node { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; }
+    .hero-graphic .node-primary { fill: var(--soft); stroke: var(--accent); stroke-width: 2; }
+    .hero-graphic .node-kind { fill: var(--muted); font-size: 13px; }
+    .hero-graphic .node-label { fill: currentColor; font-size: 17px; font-weight: 650; }
+    nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: .4rem 1.25rem;
+      padding-block: .8rem;
+      border-block: 1px solid var(--line);
+      font-size: .92rem;
+    }
+    main { padding-bottom: 4rem; }
+    section { padding-block: clamp(1.5rem, 4vw, 2.6rem); border-bottom: 1px solid var(--line); }
+    section > p, section > ul { max-width: 60em; }
+    section > h3 { margin-top: 1.35rem; }
+    figure { margin: 1rem 0 0; }
+    .diagram, .table-scroll { padding: clamp(.75rem, 2vw, 1.25rem); }
+    .diagram-output, .table-scroll, pre { overflow-x: auto; }
+    .diagram-output > svg {
+      display: block;
+      width: clamp(calc(var(--diagram-width) * .85), 100%, var(--diagram-width));
+      max-width: none !important;
+      height: auto;
+      margin-inline: auto;
+    }
+    figcaption, summary { color: var(--muted); font-size: .9rem; }
+    .diagram-output:not([hidden]) + figcaption { margin-top: .8rem; }
+    summary { cursor: pointer; margin-top: .45rem; }
+    table { width: 100%; border-collapse: collapse; text-align: left; font-size: .94rem; }
+    th, td { padding: .55rem .75rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+    pre, code { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; }
+    pre {
+      margin: .7rem 0 0;
+      padding: .9rem 1rem;
+      border: 1px solid var(--line);
+      border-radius: .65rem;
+      background: var(--soft);
+      font-size: .86rem;
+      line-height: 1.58;
+      tab-size: 2;
+    }
+    pre > code.hljs { padding: 0; background: transparent; }
+    :not(pre) > code { overflow-wrap: anywhere; }
+    .material-symbols-outlined { display: none; }
+    .symbols-ready .material-symbols-outlined {
+      display: inline-block;
+      margin-inline-end: .4rem;
+      vertical-align: -.12em;
+      color: var(--accent);
+      font: normal 1.25rem/1 "Material Symbols Outlined";
+      font-feature-settings: "liga";
+      white-space: nowrap;
+    }
+    @media (max-width: 46rem) {
+      .hero { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div>
+      <p class="eyebrow">灵枢 AI · 技术方案审阅版</p>
+      <h1>企业实名认证（KYB）与通用对象存储直传底座</h1>
+      <p class="lead">物理拆分业务无关的租户隔离文件直传中心与独立企业实名认证中心，与商业订阅状态严格正交，事务外执行三方 I/O，不落主表瞬时态杜绝崩溃卡死。</p>
+    </div>
+    <figure class="hero-graphic">
+      <svg viewBox="0 0 540 240" role="img" aria-labelledby="hero-title hero-desc">
+        <title id="hero-title">双模块物理拆分与单向依赖总览</title>
+        <desc id="hero-desc">商家端与管理端分别经三域路由进入文件中心与KYB认证中心，KYB单向消费FileQueryPort、OrderQueryPort、SmsService与双核验Port。</desc>
+        <defs>
+          <marker id="hero-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+            <path class="arrow" d="M0 0 L8 4 L0 8 Z"></path>
+          </marker>
+          <marker id="hero-arrow-alt" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+            <path class="arrow-alt" d="M0 0 L8 4 L0 8 Z"></path>
+          </marker>
+        </defs>
+        <path class="track" d="M16 40H524 M16 200H524 M270 14V226" stroke-dasharray="4 5"></path>
+        <path class="route" d="M148 84H194" marker-end="url(#hero-arrow)"></path>
+        <path class="route" d="M148 164H194" marker-end="url(#hero-arrow)"></path>
+        <path class="route-alt" d="M270 130V116" marker-end="url(#hero-arrow-alt)"></path>
+        <path class="route" d="M350 84H394" marker-end="url(#hero-arrow)"></path>
+        <path class="route" d="M350 164H394" marker-end="url(#hero-arrow)"></path>
+        <rect class="node" x="16" y="54" width="132" height="60" rx="10"></rect>
+        <rect class="node" x="16" y="134" width="132" height="60" rx="10"></rect>
+        <rect class="node-primary" x="196" y="52" width="154" height="64" rx="12"></rect>
+        <rect class="node-primary" x="196" y="132" width="154" height="64" rx="12"></rect>
+        <rect class="node" x="396" y="54" width="128" height="60" rx="10"></rect>
+        <rect class="node" x="396" y="134" width="128" height="60" rx="10"></rect>
+        <g text-anchor="middle">
+          <text class="node-kind" x="82" y="76">直传入口</text>
+          <text class="node-label" x="82" y="100">文件预签名/确认</text>
+          <text class="node-kind" x="82" y="156">商家与管理端</text>
+          <text class="node-label" x="82" y="180">认证/复审/撤销</text>
+          <text class="node-kind" x="273" y="74">通用对象存储底座</text>
+          <text class="node-label" x="273" y="98">FileCenter</text>
+          <text class="node-kind" x="273" y="154">独立实名业务域</text>
+          <text class="node-label" x="273" y="178">KybCenter</text>
+          <text class="node-kind" x="460" y="76">可插拔云存储</text>
+          <text class="node-label" x="460" y="100">腾讯云 COS</text>
+          <text class="node-kind" x="460" y="156">双 Port 核验</text>
+          <text class="node-label" x="460" y="180">四要素 + 慧眼</text>
+        </g>
+      </svg>
+      <figcaption>通用文件中心与 KYB 认证中心物理分层，KYB 通过只读 FileQueryPort 单向消费已确认文件。</figcaption>
+    </figure>
+  </header>
+
+  <nav aria-label="页内目录">
+    <a href="#arch">设计原则与整体架构</a>
+    <a href="#schema">数据结构与 RLS</a>
+    <a href="#flows">核心数据流程</a>
+    <a href="#ports">模块抽象与 Port</a>
+    <a href="#code">变更文件与核心代码</a>
+    <a href="#summary">方案小结</a>
+  </nav>
+
+  <main>
+    <section id="arch">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">account_tree</span>设计原则与整体架构</h2>
+      <ul>
+        <li><strong>物理双模块、全环境真实中间件</strong>：文件中心彻底业务无关，按 <code>(bizDomain, bizScene)</code> 策略注册；KYB 与文件中心<strong>仅实现真实 PG16 + Redis 7，零新增 <code>in-memory</code> 假实现</strong>，单向消费 <code>FileQueryPort</code>、<code>OrderQueryPort</code> 与 <code>SmsService</code>。</li>
+        <li><strong>事务外 I/O + 无主表瞬时态 + 统一互斥锁</strong>：云存储与三方核验 I/O 均在 PG 事务外执行（单次 ≤ 5s）；商家与管理端所有 KYB 写操作共用同一把租户互斥锁 <code>kyb:mutate</code>（TTL 25s / Watchdog），不落库主表 <code>VERIFYING</code> 态，避免崩溃卡死与并发覆盖。</li>
+        <li><strong>正交门禁与安全内建</strong>：<code>requireKyb</code> 仅校验 <code>tenants.kyb_status === 'APPROVED'</code>；人脸会话由 Redis 身份哈希绑定 + PG 部分唯一索引 <code>uq_kyb_attempts_face_session</code> 双重防重放；商家自助解除强制绑定手机短信二次校验，且收窄免登录 <code>/auth/sms/send</code> 禁止触发 <code>kyb_revoke</code>。</li>
+      </ul>
+      <figure class="diagram" data-diagram>
+        <div class="diagram-output" tabindex="0" hidden></div>
+        <figcaption>三域路由、双业务模块与横切基础设施的单向依赖关系。</figcaption>
+        <details>
+          <summary>查看图源</summary>
+          <pre data-mermaid>flowchart TB
+    accTitle: 整体模块架构与依赖边界
+    subgraph Routes["三域物理隔离路由"]
+        RM_FILE["/api/v1/merchant/files/*"]
+        RP_FILE["/api/v1/public/storage/mock-upload/:token"]
+        RM_KYB["/api/v1/merchant/kyb/*"]
+        RA_KYB["/api/v1/admin/kyb/*"]
+    end
+    subgraph FileCenter["通用对象存储直传中心"]
+        F_POL["FileScenePolicyRegistry"]
+        F_SVC["FileService &amp; StorageOrphanSweepJob"]
+        F_PORT["FileQueryPort"]
+    end
+    subgraph KybCenter["独立企业实名认证中心"]
+        K_DOM["domain/ 纯函数状态机"]
+        K_SVC["KybService"]
+        K_FACE["FaceSessionStorePort"]
+        K_PORT["KybQueryPort"]
+    end
+    subgraph Infra["横切基础设施"]
+        I_STO["StorageProviderPort (TencentCOS)"]
+        I_KYB["EnterpriseVerifyPort &amp; FaceVerifyPort"]
+        I_SMS["SmsService (+kyb_revoke)"]
+        I_ORD["OrderQueryPort (+minPayableAmountMicros)"]
+    end
+    RM_FILE --&gt; F_SVC
+    RP_FILE --&gt; I_STO
+    F_SVC --&gt; F_POL
+    F_SVC --&gt; I_STO
+    F_PORT --&gt; I_STO
+    RM_KYB --&gt; K_SVC
+    RA_KYB --&gt; K_SVC
+    K_SVC --&gt; K_DOM
+    K_SVC --&gt; K_FACE
+    K_SVC --&gt; F_PORT
+    K_SVC --&gt; I_KYB
+    K_SVC --&gt; I_SMS
+    K_SVC --&gt; I_ORD
+    K_PORT --&gt; K_SVC</pre>
+        </details>
+      </figure>
+    </section>
+
+    <section id="schema">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">database</span>数据结构与 RLS 约束</h2>
+      <p>新增迁移 <code>0008_storage_files_and_kyb.sql</code>：全部表严禁物理外键、全表全字段带中文注释、强制开启 <code>ENABLE + FORCE ROW LEVEL SECURITY</code> 并显式向 <code>lingshu_app</code> 非超管角色 <code>GRANT</code> 读写权限。四组部分唯一索引保障「单租户唯一档案」「全局已认证信用代码唯一（<code>WHERE status = 'APPROVED'</code>）」「<code>503 ERROR</code> 不占用幂等键」及「<code>face_session_id</code> 单次消费原子锁死」。</p>
+      <figure class="diagram" data-diagram>
+        <div class="diagram-output" tabindex="0" hidden></div>
+        <figcaption>tenants、storage_files、kyb_verifications 与 kyb_verification_attempts 的实体关系与核心约束。</figcaption>
+        <details>
+          <summary>查看图源</summary>
+          <pre data-mermaid>erDiagram
+    accTitle: 核心表结构与逻辑关系
+    tenants ||--o| kyb_verifications : "单租户唯一档案"
+    kyb_verifications ||--o{ kyb_verification_attempts : "1对N尝试流水"
+    tenants ||--o{ storage_files : "租户隔离文件"
+    kyb_verifications }o--|| storage_files : "license_file_id逻辑引用"
+
+    tenants {
+        text id PK "租户ID"
+        text status "商业订阅态"
+        text kyb_status "新增企业实名态默认UNSUBMITTED"
+        boolean is_frozen "平台风控冻结"
+    }
+    storage_files {
+        text id PK "文件ID"
+        text tenant_id FK "所属租户ID"
+        text biz_domain "业务域"
+        text biz_scene "业务场景"
+        text object_key UK "租户隔离对象键"
+        bigint declared_size_bytes "声明字节数"
+        bigint actual_size_bytes "核验字节数"
+        text status "PENDING/CONFIRMED/EXPIRED/DELETED"
+        text idempotency_key UK "租户内幂等键"
+        timestamptz expires_at "预签名过期时间"
+        timestamptz purged_at "云端清理时间"
+    }
+    kyb_verifications {
+        text id PK "认证档案ID"
+        text tenant_id UK "所属租户ID单租户唯一"
+        text entity_type "企业或个体工商户"
+        text company_name "企业全称"
+        text credit_code UK "18位信用代码APPROVED部分唯一"
+        text legal_person_id_masked "脱敏身份证号"
+        text legal_person_id_hash "加盐SHA256哈希"
+        text license_file_id FK "营业执照fileId"
+        text status "6态枚举无VERIFYING"
+        integer remaining_free_attempts "剩余免费次数默认2"
+        timestamptz verified_at "通过时间"
+        timestamptz revoked_at "撤销或解除时间"
+    }
+    kyb_verification_attempts {
+        text id PK "流水ID"
+        text tenant_id FK "所属租户ID"
+        text kyb_id FK "关联档案ID"
+        text attempt_type "核验/复审/撤回/解除/审批/撤销"
+        text check_status "PENDING/PASSED/FAILED/ERROR"
+        text idempotency_key UK "排除ERROR部分唯一"
+        text face_session_id "人脸会话ID"
+        text reason "失败或处置原因"
+    }</pre>
+        </details>
+      </figure>
+    </section>
+
+    <section id="flows">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">route</span>核心数据流程</h2>
+      <p>自动核验严格在事务外执行四要素与人脸查验：上游 <code>503</code> 仅落 <code>PROVIDER_ERROR</code> 流水，主表状态、免费次数与人脸会话均保持原状，支持同键直接重试；业务通过或失败则在单次短事务中原子同步主表与 <code>tenants.kyb_status</code> 并标记人脸会话已消费。</p>
+      <figure class="diagram" data-diagram>
+        <div class="diagram-output" tabindex="0" hidden></div>
+        <figcaption>KYB 自动核验时序：分布式锁串行、人脸会话防重放、事务外双供应商调用与 503 免扣重试。</figcaption>
+        <details>
+          <summary>查看图源</summary>
+          <pre data-mermaid>sequenceDiagram
+    accTitle: KYB自动核验与故障恢复时序
+    participant C as 商家主理人
+    participant SVC as KybService
+    participant FS as FaceSessionStore
+    participant EXT as 四要素与慧眼Port
+    participant DB as PG(RLS)
+    C-&gt;&gt;SVC: POST /merchant/kyb/submit
+    SVC-&gt;&gt;DB: 锁内短事务: 查非ERROR幂等 + 状态/次数 + 信用代码占用
+    SVC-&gt;&gt;FS: 校验 faceSessionId 归属/法人身份哈希/未过期/未消费
+    SVC-&gt;&gt;EXT: 事务外: 1. verifyEnterpriseFourFactors -&gt; 2. queryFaceResult
+    alt 上游5xx或超时
+        SVC-&gt;&gt;DB: 仅写 attempts(PROVIDER_ERROR), 主表/次数/会话不变
+        SVC--&gt;&gt;C: 503 KYB_PROVIDER_UNAVAILABLE (可同键重试)
+    else 任一业务不通过
+        SVC-&gt;&gt;DB: 短事务: 次数-1 + 置REJECTED + 同步tenants + audit_logs
+        SVC-&gt;&gt;FS: 标记 faceSessionId 已消费
+        SVC--&gt;&gt;C: 200 REJECTED
+    else 双项通过
+        SVC-&gt;&gt;DB: 短事务: 置APPROVED(部分唯一索引兜底) + 同步tenants + audit_logs
+        SVC-&gt;&gt;FS: 标记 faceSessionId 已消费
+        SVC--&gt;&gt;C: 200 APPROVED
+    end</pre>
+        </details>
+      </figure>
+
+      <figure class="diagram" data-diagram>
+        <div class="diagram-output" tabindex="0" hidden></div>
+        <figcaption>KYB 6 态流转与商家自助撤回/短信二次校验解除闭环。</figcaption>
+        <details>
+          <summary>查看图源</summary>
+          <pre data-mermaid>flowchart LR
+    accTitle: KYB6态状态机流转
+    U["UNSUBMITTED&lt;br/&gt;(默认2次免费)"] --&gt;|自动核验通过| A["APPROVED&lt;br/&gt;(放行requireKyb)"]
+    U --&gt;|业务不通过 次数-1| R["REJECTED"]
+    R --&gt;|剩余次数&gt;0 重试通过| A
+    R --&gt;|剩余次数=0 人工复审| M["MANUAL_REVIEW_PENDING"]
+    M --&gt;|商家一键撤回| W["WITHDRAWN"]
+    W --&gt;|改资料重提复审| M
+    M --&gt;|管理端通过| A
+    M --&gt;|管理端驳回| R
+    A --&gt;|管理端撤销 或 商家短信验证自助解除 30天1次| V["REVOKED&lt;br/&gt;(释放信用代码)"]
+    V --&gt;|有次数走自动 / 0次走复审| U</pre>
+        </details>
+      </figure>
+    </section>
+
+    <section id="ports">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">schema</span>模块抽象与 Port 契约</h2>
+      <p>对象存储与 KYB 核验均按「Port + Adapter + Registry」解耦，<code>prod</code> 模式使用 Node 24 原生 <code>fetch</code> + <code>node:crypto</code> 实现签名协议，避免引入重型第三方云 SDK；<code>prod</code> 缺失必填凭证时启动期 Fail-Fast。</p>
+      <figure class="diagram" data-diagram>
+        <div class="diagram-output" tabindex="0" hidden></div>
+        <figcaption>对象存储与 KYB 双供应商 Port、只读查询 Port 与人脸会话存储接口关系。</figcaption>
+        <details>
+          <summary>查看图源</summary>
+          <pre data-mermaid>classDiagram
+    accTitle: 核心Port接口抽象
+    class StorageProviderPort {
+      &lt;&lt;interface&gt;&gt;
+      +presignUpload(input)
+      +headObject(objectKey)
+      +presignDownload(input)
+      +deleteObject(objectKey)
+    }
+    class FileQueryPort {
+      &lt;&lt;interface&gt;&gt;
+      +getConfirmedFile(tenantId, fileId, expected)
+      +getSignedReadUrl(tenantId, fileId, ttl)
+      +getSignedReadUrlPlatform(fileId, ttl)
+      +markFileDeleted(tenantId, fileId)
+    }
+    class EnterpriseVerifyProviderPort {
+      &lt;&lt;interface&gt;&gt;
+      +verifyEnterpriseFourFactors(input)
+    }
+    class FaceVerifyProviderPort {
+      &lt;&lt;interface&gt;&gt;
+      +initFaceSession(input)
+      +queryFaceResult(input)
+    }
+    class FaceSessionStorePort {
+      &lt;&lt;interface&gt;&gt;
+      +save(record, ttlSeconds)
+      +get(tenantId, faceSessionId)
+      +markConsumed(tenantId, faceSessionId, at)
+    }
+    class KybQueryPort {
+      &lt;&lt;interface&gt;&gt;
+      +getTenantKybStatus(tenantId)
+      +isTenantKybApproved(tenantId)
+      +getVerifiedEnterpriseSummary(tenantId)
+    }
+    FileQueryPort ..&gt; StorageProviderPort
+    KybService ..&gt; FileQueryPort
+    KybService ..&gt; EnterpriseVerifyProviderPort
+    KybService ..&gt; FaceVerifyProviderPort
+    KybService ..&gt; FaceSessionStorePort
+    KybQueryPort ..&gt; KybService</pre>
+        </details>
+      </figure>
+    </section>
+
+    <section id="code">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">folder</span>变更文件与核心代码</h2>
+      <p>按路径组织的本次新增（<code>+</code>）与修改（<code>!</code>）文件清单：</p>
+      <pre tabindex="0"><code class="language-diff">packages/shared/src/
+! enums.ts                                  # 6态 KYB_STATUSES、SMS_SCENES(+kyb_revoke)、PUBLIC_AUTH_SMS_SCENES
+! ids.ts                                    # 新增 FileId(file_)、KybAttemptId(kyba_)
+! errors.ts                                 # 新增 KYB 与文件中心标准错误码
+! tenant.ts                                 # 升级 CosPaths 为 bizDomain/bizScene 规范、新增 RedisKeys.kybFaceSession
+
+packages/db/
++ migrations/0008_storage_files_and_kyb.sql # tenants.kyb_status + storage_files + kyb 双表 + FORCE RLS
++ src/schema/storage.ts                     # storage_files Drizzle Schema
+! src/schema/tenant.ts                      # tenants.kybStatus + 重构 kybVerifications + 新增 kybVerificationAttempts
++ src/repositories/file.repository.ts       # 文件元数据与扫表仓储
++ src/repositories/kyb.repository.ts        # KYB 双表与跨租户信用代码唯一性仓储
+! src/repositories/order.repository.ts      # HasPaidOrderFilter 新增 minPayableAmountMicros
+
+apps/api/src/
++ infra/storage/storage-provider.port.ts    # StorageProviderPort + Registry
++ infra/storage/tencent-cos.adapter.ts      # 腾讯云 COS mock/prod 双模适配器（含 Content-Type/Length 签名）
++ infra/storage/tencent-cos.signature.test.ts # COS V5 官方签名向量确定性单测
++ infra/kyb/kyb-provider.port.ts            # 四要素 &amp; 人脸双 Port + KybProviderUnavailableError
++ infra/kyb/aliyun-four-factor.adapter.ts   # 阿里云企业四要素 V2 mock/prod（单次 &lt;= 5s）
++ infra/kyb/tencent-huiyan.adapter.ts       # 腾讯慧眼人脸核身 mock/prod（单次 &lt;= 5s）
+! config/env.ts                             # 生产 Fail-Fast 校验，移除旧 KYB_PROVIDER
+! plugins/auth-guard.ts                     # requireKyb 改为校验 identity.tenant.kybStatus !== 'APPROVED'
+! modules/auth/merchant-auth.routes.ts      # /auth/sms/send 收窄为 PublicAuthSmsSceneSchema
++ modules/file/*                            # 仅真实 PG16（FileScenePolicyRegistry / FileService / FileQueryPort / OrphanSweepJob）
++ modules/kyb/domain/kyb.domain.ts          # 零 I/O 纯函数状态机、脱敏与准入引导计算
++ modules/kyb/face-session.store.ts         # 仅真实 Redis 7 人脸会话防重放与 PC 扫码轮询缓存存储（2s 节流）
+! modules/kyb/kyb.service.ts                # 仅真实 PG16 + Redis 7，统一互斥锁 kyb:mutate + PC 扫码轮询 + TENCENT_HUIYAN_REDIRECT_URL
++ modules/kyb/admin-kyb.routes.ts           # 管理端列表/详情预览/审批/撤销路由
+! app.ts                                    # Composition Root 装配 fileCenter 与 kybCenter</code></pre>
+
+      <h3><span class="material-symbols-outlined" aria-hidden="true">code</span>关键逻辑：商家自助解除认证（拟议代码）</h3>
+      <p>与管理端共用同一把租户锁 <code>kyb:mutate</code>，锁内严格执行「先幂等查重 → 校验 <code>APPROVED</code> 态与 30 天频控 → 消费短信码 → 原子落库」，确保并发不覆盖且超时重试不误报失效。</p>
+      <pre tabindex="0"><code class="language-typescript">// [拟议代码] apps/api/src/modules/kyb/kyb.service.ts
+async function merchantSelfRevoke(ctx: TenantContext, actorMobile: string, input: MerchantRevokeInput) {
+  return deps.lock.withLock(
+    { target: { scope: 'tenant', tenantId: ctx.tenantId, resource: 'kyb:mutate' }, ttlMs: 15_000, traceId: ctx.traceId },
+    async () =&gt; {
+      // 1. 优先幂等查重（必须在 verifyAndConsumeCode 之前，防超时重试破坏幂等）
+      const precheck = await deps.kybStore.runInTenantTx(ctx.tenantId, async (tx) =&gt; {
+        const hit = await deps.kybStore.findNonErrorAttemptByIdempotencyKey(tx, ctx.tenantId, input.idempotencyKey);
+        if (hit) return { type: 'IDEMPOTENT_HIT' as const, record: await deps.kybStore.findByTenant(tx, ctx.tenantId) };
+
+        const existing = await deps.kybStore.findByTenant(tx, ctx.tenantId);
+        if (!existing || existing.status !== 'APPROVED') {
+          throw AppError.conflict('当前企业未处于已认证状态，无法解除认证', 'KYB_INVALID_STATE');
+        }
+        const lastRevoke = await deps.kybStore.findLatestAttemptByType(tx, ctx.tenantId, 'MERCHANT_REVOKE');
+        assertSelfRevokeRateLimit(lastRevoke?.createdAt); // 30天内抛 429 KYB_SELF_REVOKE_RATE_LIMITED
+        return { type: 'PROCEED' as const };
+      });
+      if (precheck.type === 'IDEMPOTENT_HIT') return precheck.record!;
+
+      // 2. 校验并原子消费主理人绑定手机短信码（场景 kyb_revoke 仅允许登录态专用接口下发）
+      await deps.smsService.verifyAndConsumeCode({
+        mobile: actorMobile,
+        scene: 'kyb_revoke',
+        code: input.smsCode,
+      });
+
+      // 3. 短事务置 REVOKED（不重置 remainingFreeAttempts，自动释放信用代码唯一占用，写 audit_logs）
+      return deps.kybStore.commitMerchantRevoke({ ctx, reason: input.reason, idempotencyKey: input.idempotencyKey });
+    },
+  );
+}</code></pre>
+    </section>
+
+    <section id="summary">
+      <h2>方案小结</h2>
+      <p>本方案以最小必要复杂度交付「通用对象存储直传底座」与「独立企业实名认证中心」双模块：通过移除主表 <code>VERIFYING</code> 瞬时态消除了进程崩溃卡死隐患，通过 <code>FaceSessionStorePort</code> 堵住了人脸核身重放漏洞，通过 <code>PUBLIC_AUTH_SMS_SCENES</code> 与锁内先幂等后验码保障了高危自助解除的安全性与重试幂等性，同时以原生 <code>fetch + node:crypto</code> 保持零重型云 SDK 依赖。</p>
+    </section>
+  </main>
+
+  <script type="module">
+    window.hljs?.highlightAll();
+    document.fonts.load('20px "Material Symbols Outlined"').then(fonts => {
+      if (fonts.length) document.documentElement.classList.add('symbols-ready');
+    }).catch(() => {});
+
+    const diagrams = [...document.querySelectorAll('[data-diagram]')];
+    if (diagrams.length) {
+      try {
+        const { default: mermaid } = await import('https://cdn.jsdelivr.net/npm/mermaid@11.16.0/dist/mermaid.esm.min.mjs');
+        const colorScheme = matchMedia('(prefers-color-scheme: dark)');
+        let pending = Promise.resolve();
+        let renderedTheme;
+
+        async function renderDiagrams() {
+          const theme = colorScheme.matches ? 'dark' : 'neutral';
+          if (theme === renderedTheme) return;
+          mermaid.initialize({
+            startOnLoad: false,
+            securityLevel: 'strict',
+            suppressErrorRendering: true,
+            htmlLabels: false,
+            theme,
+            fontFamily: getComputedStyle(document.body).fontFamily
+          });
+          for (const [index, figure] of diagrams.entries()) {
+            const output = figure.querySelector('.diagram-output');
+            const source = figure.querySelector('[data-mermaid]');
+            try {
+              const { svg } = await mermaid.render(`review-${theme}-${index + 1}`, source.textContent.trim());
+              output.innerHTML = svg;
+              const drawing = output.querySelector('svg');
+              drawing.style.setProperty('--diagram-width', `${drawing.viewBox.baseVal.width}px`);
+              output.hidden = false;
+              source.closest('details').hidden = true;
+            } catch (error) {
+              output.hidden = true;
+              source.closest('details').hidden = false;
+              console.warn('图表未能绘制', error);
+            }
+          }
+          renderedTheme = theme;
+        }
+
+        function scheduleRender() {
+          pending = pending.then(renderDiagrams);
+        }
+
+        colorScheme.addEventListener('change', scheduleRender);
+        scheduleRender();
+      } catch (error) {
+        console.warn('图表组件未能加载', error);
+      }
+    }
+  </script>
+</body>
+</html>

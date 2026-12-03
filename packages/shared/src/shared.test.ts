@@ -88,10 +88,18 @@ describe('@lingshu/shared 基础协议与静态工厂', () => {
 
   it('RedisKeys 与 CosPaths 应强制多租户命名空间隔离', () => {
     const tenantId = IdFactory.tenant();
+    const fileId = IdFactory.file();
     expect(RedisKeys.tenant(tenantId, 'billing', 'hold')).toBe(`ls:${tenantId}:billing:hold`);
-    expect(CosPaths.tenantObject(tenantId, 'kyb', 'license.jpg')).toMatch(
-      new RegExp(`^tenants/${tenantId}/kyb/\\d{4}/\\d{2}/license\\.jpg$`),
-    );
+    expect(RedisKeys.kybFaceSession(tenantId, 'face_123')).toBe(`ls:${tenantId}:kyb:face_session:face_123`);
+    expect(
+      CosPaths.tenantObject({
+        tenantId,
+        bizDomain: 'kyb',
+        bizScene: 'business_license',
+        fileId,
+        ext: '.JPG',
+      }),
+    ).toMatch(new RegExp(`^tenants/${tenantId}/kyb/business_license/\\d{6}/${fileId}\\.jpg$`));
   });
 
   it('SSOT 枚举 Schema、Branded ID 校验与单/多门店角色权限包应正确收敛', () => {

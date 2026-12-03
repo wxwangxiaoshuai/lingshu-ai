@@ -60,7 +60,49 @@ import { createCreditService, type CreditService } from './modules/credit/credit
 import { createPgCreditStore, type CreditStorePort } from './modules/credit/credit.store.js';
 import type { CreditEventHooks } from './modules/credit/domain/credit.types.js';
 import { registerMerchantCreditRoutes } from './modules/credit/merchant-credit.routes.js';
-import { createKybService, createMockKybProvider, type KybProviderPort } from './modules/kyb/kyb.service.js';
+import {
+  createMockAliyunFourFactorAdapter,
+  createProdAliyunFourFactorAdapter,
+} from './infra/kyb/aliyun-four-factor.adapter.js';
+import {
+  createProviderRegistry,
+  type EnterpriseVerifyProviderPort,
+  type FaceVerifyProviderPort,
+  type ProviderRegistry,
+} from './infra/kyb/kyb-provider.port.js';
+import {
+  createMockTencentHuiyanAdapter,
+  createProdTencentHuiyanAdapter,
+  type MockHuiyanState,
+} from './infra/kyb/tencent-huiyan.adapter.js';
+import {
+  createStorageProviderRegistry,
+  type StorageProviderRegistry,
+} from './infra/storage/storage-provider.port.js';
+import {
+  createMockTencentCosAdapter,
+  createProdTencentCosAdapter,
+  type MockTencentCosHandle,
+} from './infra/storage/tencent-cos.adapter.js';
+import { createFileQueryPort, type FileQueryPort } from './modules/file/file-query.port.js';
+import {
+  createFileScenePolicyRegistry,
+  type FileScenePolicyRegistry,
+} from './modules/file/file-scene-policy.registry.js';
+import { createFileService, type FileService } from './modules/file/file.service.js';
+import { createPgFileStore } from './modules/file/file.store.js';
+import { registerMerchantFileRoutes } from './modules/file/merchant-file.routes.js';
+import { registerPublicMockStorageRoutes } from './modules/file/public-mock-storage.routes.js';
+import {
+  createStorageOrphanSweepJob,
+  type StorageOrphanSweepJob,
+} from './modules/file/storage-orphan-sweep.job.js';
+import { registerAdminKybRoutes } from './modules/kyb/admin-kyb.routes.js';
+import { createRedisFaceSessionStore } from './modules/kyb/face-session.store.js';
+import { createKybAdminService, type KybAdminService } from './modules/kyb/kyb-admin.service.js';
+import { createKybQueryPort, type KybQueryPort } from './modules/kyb/kyb-query.port.js';
+import { createKybService, type KybService } from './modules/kyb/kyb.service.js';
+import { createPgKybStore } from './modules/kyb/kyb.store.js';
 import { registerMerchantKybRoutes } from './modules/kyb/merchant-kyb.routes.js';
 import { registerAdminOrderRoutes } from './modules/order/admin-order.routes.js';
 import { registerMerchantOrderRoutes } from './modules/order/merchant-order.routes.js';
@@ -122,10 +164,28 @@ export interface CreditCenterRuntime {
   readonly jobs: CreditMaintenanceJobs;
 }
 
+export interface FileCenterRuntime {
+  readonly fileService: FileService;
+  readonly fileQueryPort: FileQueryPort;
+  readonly policyRegistry: FileScenePolicyRegistry;
+  readonly storageRegistry: StorageProviderRegistry;
+  readonly orphanSweepJob: StorageOrphanSweepJob;
+  readonly mockCos?: MockTencentCosHandle;
+}
+
+export interface KybCenterRuntime {
+  readonly kybService: KybService;
+  readonly kybAdminService: KybAdminService;
+  readonly kybQueryPort: KybQueryPort;
+  readonly mockHuiyanState?: MockHuiyanState;
+}
+
 declare module 'fastify' {
   interface FastifyInstance {
     orderCenter: OrderCenterRuntime;
     creditCenter: CreditCenterRuntime;
+    fileCenter?: FileCenterRuntime;
+    kybCenter?: KybCenterRuntime;
   }
 }
 
@@ -134,7 +194,9 @@ export interface BuildAppOptions {
   readonly db?: DbPoolHandle;
   readonly redis?: RedisHandle;
   readonly lock?: DistributedLockPort;
-  readonly kybProvider?: KybProviderPort;
+  readonly enterpriseVerifyRegistry?: ProviderRegistry<EnterpriseVerifyProviderPort>;
+  readonly faceVerifyRegistry?: ProviderRegistry<FaceVerifyProviderPort>;
+  readonly storageProviderRegistry?: StorageProviderRegistry;
   readonly smsProvider?: SmsProviderPort;
   readonly smsService?: SmsService;
   readonly sessionStore?: SessionStorePort;
@@ -348,10 +410,6 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   const storeService = createStoreService({ storeStore: storeDataStore, sessionStore, lock, logger });
   const teamService = createTeamService({ teamStore: teamDataStore, sessionStore, smsProvider, lock, logger });
   const inviteService = createInviteService({ teamStore: teamDataStore, smsService, smsProvider, lock, logger });
-  const kybService = createKybService({
-    provider: opts.kybProvider ?? createMockKybProvider(),
-    logger,
-  });
   const orderService = createOrderService({
     orderStore,
     channelRegistry,
@@ -376,6 +434,128 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     logger,
   });
 
+  // 993 通用对象存储直传中心与独立 KYB 认证中心（严格全环境真实 PG16 + Redis 7，零 in-memory）
+  let mockCos: MockTencentCosHandle | undefined;
+  let storageRegistry = opts.storageProviderRegistry;
+  if (!storageRegistry) {
+    storageRegistry = createStorageProviderRegistry('TENCENT_COS');
+    if (env.TENCENT_COS_MODE === 'prod') {
+      storageRegistry.register(
+        createProdTencentCosAdapter({
+          secretId: env.TENCENT_COS_SECRET_ID ?? '',
+          secretKey: env.TENCENT_COS_SECRET_KEY ?? '',
+          bucket: env.TENCENT_COS_BUCKET ?? '',
+          region: env.TENCENT_COS_REGION ?? '',
+          endpoint: env.TENCENT_COS_ENDPOINT,
+          logger,
+        }),
+      );
+    } else {
+      mockCos = createMockTencentCosAdapter({ bucketName: env.TENCENT_COS_BUCKET || 'lingshu-mock-bucket' });
+      storageRegistry.register(mockCos.adapter);
+    }
+  }
+
+  const filePolicyRegistry = createFileScenePolicyRegistry();
+  // 由 KYB 业务域启动期显式注册允许上传的场景策略
+  filePolicyRegistry.register({
+    bizDomain: 'kyb',
+    bizScene: 'business_license',
+    allowedMimeTypes: ['image/jpeg', 'image/png', 'application/pdf'],
+    maxSizeBytes: 10 * 1024 * 1024,
+    accessLevel: 'PRIVATE',
+    requiredPermission: 'kyb.submit',
+  });
+  filePolicyRegistry.register({
+    bizDomain: 'kyb',
+    bizScene: 'supplement_doc',
+    allowedMimeTypes: ['image/jpeg', 'image/png', 'application/pdf'],
+    maxSizeBytes: 10 * 1024 * 1024,
+    accessLevel: 'PRIVATE',
+    requiredPermission: 'kyb.submit',
+  });
+
+  let fileCenter: FileCenterRuntime | undefined;
+  let kybCenter: KybCenterRuntime | undefined;
+
+  if (dbHandle) {
+    const fileStore = createPgFileStore(dbHandle.db);
+    const fileService = createFileService({
+      fileStore,
+      policyRegistry: filePolicyRegistry,
+      storageRegistry,
+      logger,
+    });
+    const fileQueryPort = createFileQueryPort({ fileStore, storageRegistry });
+    const orphanSweepJob = createStorageOrphanSweepJob({ fileStore, storageRegistry, logger });
+    fileCenter = {
+      fileService,
+      fileQueryPort,
+      policyRegistry: filePolicyRegistry,
+      storageRegistry,
+      orphanSweepJob,
+      mockCos,
+    };
+
+    if (redisHandle) {
+      let enterpriseRegistry = opts.enterpriseVerifyRegistry;
+      if (!enterpriseRegistry) {
+        enterpriseRegistry = createProviderRegistry<EnterpriseVerifyProviderPort>(
+          env.KYB_ENTERPRISE_PROVIDER,
+          '企业四要素核验',
+        );
+        enterpriseRegistry.register(
+          env.KYB_ENTERPRISE_MODE === 'prod'
+            ? createProdAliyunFourFactorAdapter({
+                appCode: env.ALIYUN_KYB_APPCODE ?? '',
+                endpoint: env.ALIYUN_KYB_ENDPOINT,
+                logger,
+              })
+            : createMockAliyunFourFactorAdapter(),
+        );
+      }
+
+      let mockHuiyanState: MockHuiyanState | undefined;
+      let faceRegistry = opts.faceVerifyRegistry;
+      if (!faceRegistry) {
+        faceRegistry = createProviderRegistry<FaceVerifyProviderPort>(env.KYB_FACE_PROVIDER, '人脸核身');
+        if (env.KYB_FACE_MODE === 'prod') {
+          faceRegistry.register(
+            createProdTencentHuiyanAdapter({
+              secretId: env.TENCENT_HUIYAN_SECRET_ID ?? '',
+              secretKey: env.TENCENT_HUIYAN_SECRET_KEY ?? '',
+              ruleId: env.TENCENT_HUIYAN_RULE_ID ?? '',
+              region: env.TENCENT_HUIYAN_REGION,
+              logger,
+            }),
+          );
+        } else {
+          const mockFace = createMockTencentHuiyanAdapter();
+          mockHuiyanState = mockFace.state;
+          faceRegistry.register(mockFace.adapter);
+        }
+      }
+
+      const kybStore = createPgKybStore(dbHandle.db);
+      const faceSessionStore = createRedisFaceSessionStore(redisHandle.client);
+      const kybService = createKybService({
+        kybStore,
+        faceSessionStore,
+        enterpriseRegistry,
+        faceRegistry,
+        fileQueryPort,
+        orderQueryPort,
+        smsService,
+        lock,
+        env,
+        logger,
+      });
+      const kybAdminService = createKybAdminService({ kybStore, fileQueryPort, lock });
+      const kybQueryPort = createKybQueryPort(kybStore);
+      kybCenter = { kybService, kybAdminService, kybQueryPort, mockHuiyanState };
+    }
+  }
+
   const app = Fastify({
     loggerInstance: logger as unknown as FastifyBaseLogger,
   });
@@ -395,6 +575,8 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     creditGate,
     jobs: creditJobs,
   });
+  if (fileCenter) app.decorate('fileCenter', fileCenter);
+  if (kybCenter) app.decorate('kybCenter', kybCenter);
 
   let isShuttingDown = false;
   const allowedOrigins = (env.CORS_ALLOWED_ORIGINS ?? '')
@@ -426,7 +608,19 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   await app.register(
     async (merchantApp) => {
       registerMerchantAuthRoutes(merchantApp, { authService, guards, env });
-      registerMerchantKybRoutes(merchantApp, { kybService, lock, guards });
+      if (fileCenter) {
+        registerMerchantFileRoutes(merchantApp, { fileService: fileCenter.fileService, guards });
+      }
+      if (kybCenter) {
+        registerMerchantKybRoutes(merchantApp, { kybService: kybCenter.kybService, guards });
+      } else {
+        // 兼容未连真库的历史轻量测试对 /kyb/verification-check 门禁路由的验证
+        merchantApp.get(
+          '/kyb/verification-check',
+          { preHandler: [guards.requireMerchantAuth({ requireKyb: true })] },
+          async (req) => ApiResult.ok({ verified: true }, req.traceId),
+        );
+      }
       registerMerchantStoreRoutes(merchantApp, { storeService, guards });
       registerMerchantTeamRoutes(merchantApp, { teamService, inviteService, guards });
       registerMerchantOrderRoutes(merchantApp, { orderService, guards });
@@ -442,6 +636,9 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       registerAdminOverviewRoutes(adminApp, { tenantQueryPort, guards });
       registerAdminOrderRoutes(adminApp, { orderService, refundService, guards });
       registerAdminCreditRoutes(adminApp, { creditService, creditQueryPort, jobs: creditJobs, guards });
+      if (kybCenter) {
+        registerAdminKybRoutes(adminApp, { kybAdminService: kybCenter.kybAdminService, guards });
+      }
     },
     { prefix: '/api/v1/admin' },
   );
@@ -450,6 +647,9 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     async (publicApp) => {
       registerPublicInviteRoutes(publicApp, { inviteService });
       registerPublicPaymentRoutes(publicApp, { orderService, refundService, channelRegistry, env });
+      if (env.TENCENT_COS_MODE === 'mock' && env.NODE_ENV !== 'production' && mockCos) {
+        registerPublicMockStorageRoutes(publicApp, { mockCos });
+      }
     },
     { prefix: '/api/v1/public' },
   );

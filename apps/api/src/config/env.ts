@@ -1,8 +1,10 @@
 import { z } from 'zod';
 
 const DEV_COOKIE_SECRET = 'lingshu-dev-cookie-secret-change-me';
+const DEV_KYB_ID_HASH_SALT = 'lingshu-dev-kyb-id-hash-salt';
+const DEV_HUIYAN_REDIRECT_URL = 'http://localhost:5173/settings/kyb/face-callback';
 
-/** 启动期环境变量强校验（Fail-Fast）：缺项、生产环境使用默认密钥或生产误配 dev 短信直接阻断启动 */
+/** 启动期环境变量强校验（Fail-Fast）：缺项、生产环境使用默认密钥或生产误配 mock/dev 直接阻断启动 */
 export const EnvSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -17,7 +19,26 @@ export const EnvSchema = z
     CORS_ALLOWED_ORIGINS: z.string().optional(),
     DATABASE_URL: z.string().optional(),
     REDIS_URL: z.string().optional(),
-    KYB_PROVIDER: z.enum(['mock', 'prod']).default('mock'),
+    STORAGE_PROVIDER: z.enum(['tencent_cos']).default('tencent_cos'),
+    TENCENT_COS_MODE: z.enum(['mock', 'prod']).default('mock'),
+    TENCENT_COS_SECRET_ID: z.string().optional(),
+    TENCENT_COS_SECRET_KEY: z.string().optional(),
+    TENCENT_COS_BUCKET: z.string().optional(),
+    TENCENT_COS_REGION: z.string().optional(),
+    TENCENT_COS_ENDPOINT: z.string().optional(),
+    STORAGE_ORPHAN_SWEEP_INTERVAL_MS: z.coerce.number().int().min(0).default(0),
+    KYB_ENTERPRISE_PROVIDER: z.enum(['aliyun_four_factor_v2']).default('aliyun_four_factor_v2'),
+    KYB_ENTERPRISE_MODE: z.enum(['mock', 'prod']).default('mock'),
+    ALIYUN_KYB_APPCODE: z.string().optional(),
+    ALIYUN_KYB_ENDPOINT: z.string().optional(),
+    KYB_FACE_PROVIDER: z.enum(['tencent_huiyan']).default('tencent_huiyan'),
+    KYB_FACE_MODE: z.enum(['mock', 'prod']).default('mock'),
+    TENCENT_HUIYAN_SECRET_ID: z.string().optional(),
+    TENCENT_HUIYAN_SECRET_KEY: z.string().optional(),
+    TENCENT_HUIYAN_RULE_ID: z.string().optional(),
+    TENCENT_HUIYAN_REGION: z.string().default('ap-guangzhou'),
+    TENCENT_HUIYAN_REDIRECT_URL: z.string().default(DEV_HUIYAN_REDIRECT_URL),
+    KYB_ID_HASH_SALT: z.string().min(16).default(DEV_KYB_ID_HASH_SALT),
     SMS_PROVIDER: z.enum(['dev', 'aliyun']).default('dev'),
     SMS_DEV_FIXED_CODE: z
       .string()
@@ -109,7 +130,60 @@ export const EnvSchema = z
       validateHttpsUrl('WECHAT_PAY_REFUND_NOTIFY_URL');
     }
 
+    const requireNonEmpty = (key: keyof typeof data, scopeLabel: string) => {
+      const val = data[key];
+      if (typeof val !== 'string' || val.trim().length === 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [key],
+          message: `${scopeLabel} 时必须配置 ${String(key)}`,
+        });
+      }
+    };
+
+    // 任意 NODE_ENV 下只要启用对象存储或 KYB prod 模式，立即 Fail-Fast 强校验，严禁静默回退 mock
+    if (data.TENCENT_COS_MODE === 'prod') {
+      requireNonEmpty('TENCENT_COS_SECRET_ID', 'TENCENT_COS_MODE=prod');
+      requireNonEmpty('TENCENT_COS_SECRET_KEY', 'TENCENT_COS_MODE=prod');
+      requireNonEmpty('TENCENT_COS_BUCKET', 'TENCENT_COS_MODE=prod');
+      requireNonEmpty('TENCENT_COS_REGION', 'TENCENT_COS_MODE=prod');
+    }
+
+    if (data.KYB_ENTERPRISE_MODE === 'prod') {
+      requireNonEmpty('ALIYUN_KYB_APPCODE', 'KYB_ENTERPRISE_MODE=prod');
+    }
+
+    if (data.KYB_FACE_MODE === 'prod') {
+      requireNonEmpty('TENCENT_HUIYAN_SECRET_ID', 'KYB_FACE_MODE=prod');
+      requireNonEmpty('TENCENT_HUIYAN_SECRET_KEY', 'KYB_FACE_MODE=prod');
+      requireNonEmpty('TENCENT_HUIYAN_RULE_ID', 'KYB_FACE_MODE=prod');
+      const redirectRaw = data.TENCENT_HUIYAN_REDIRECT_URL?.trim();
+      let validHttps = false;
+      if (redirectRaw && redirectRaw !== DEV_HUIYAN_REDIRECT_URL) {
+        try {
+          validHttps = new URL(redirectRaw).protocol === 'https:';
+        } catch {
+          validHttps = false;
+        }
+      }
+      if (!validHttps) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['TENCENT_HUIYAN_REDIRECT_URL'],
+          message: 'KYB_FACE_MODE=prod 时必须配置合法的 HTTPS TENCENT_HUIYAN_REDIRECT_URL',
+        });
+      }
+    }
+
     if (data.NODE_ENV !== 'production') return;
+
+    if (data.KYB_ID_HASH_SALT === DEV_KYB_ID_HASH_SALT || data.KYB_ID_HASH_SALT.length < 16) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['KYB_ID_HASH_SALT'],
+        message: '生产环境严禁使用默认或短于 16 位的 KYB_ID_HASH_SALT',
+      });
+    }
 
     if (data.COOKIE_SECRET === DEV_COOKIE_SECRET || data.COOKIE_SECRET.length < 32) {
       ctx.addIssue({

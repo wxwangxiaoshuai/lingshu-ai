@@ -199,6 +199,9 @@ export function createInMemoryOrderStore(state: InMemoryDatabaseState): OrderSto
         if (filter.bizDomain && o.bizDomain !== filter.bizDomain) return false;
         if (filter.bizTypes && filter.bizTypes.length > 0 && !filter.bizTypes.includes(o.bizType)) return false;
         if (filter.bizRefId && o.bizRefId !== filter.bizRefId) return false;
+        if (filter.minPayableAmountMicros !== undefined && o.payableAmountMicros < filter.minPayableAmountMicros) {
+          return false;
+        }
         return true;
       });
     },

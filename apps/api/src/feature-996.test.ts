@@ -1,25 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import { IdFactory, type StoreId, type TenantId, type UserId } from '@lingshu/shared';
 import { buildApp } from './app.js';
-import type { ApiEnv } from './config/env.js';
+import { loadEnv, type ApiEnv } from './config/env.js';
 import { createInMemoryDatabaseState, setInMemoryTenantStatus } from './infra/in-memory-db.js';
 import { generateReadableInitialPassword, hashPassword } from './infra/security/password.js';
 import type { SmsNotificationPayload, SmsProviderPort } from './infra/sms.port.js';
 import { createInMemoryAuthDataStore } from './modules/auth/auth.in-memory.store.js';
 
-const TEST_ENV: ApiEnv = {
+const TEST_ENV: ApiEnv = loadEnv({
   NODE_ENV: 'test',
   LOG_LEVEL: 'silent',
   API_HOST: '127.0.0.1',
-  API_PORT: 0,
+  API_PORT: '3000',
   COOKIE_SECRET: 'test-cookie-secret-123456',
-  KYB_PROVIDER: 'mock',
   SMS_PROVIDER: 'dev',
   SMS_DEV_FIXED_CODE: '123456',
   WECHAT_PAY_MODE: 'mock',
-  ORDER_SYNC_THROTTLE_MS: 5000,
-  ORDER_TIMEOUT_SWEEP_INTERVAL_MS: 0,
-};
+  ORDER_SYNC_THROTTLE_MS: '5000',
+  ORDER_TIMEOUT_SWEEP_INTERVAL_MS: '0',
+});
 
 function extractCookieHeader(setCookie: string | string[] | undefined): string {
   const first = Array.isArray(setCookie) ? setCookie[0] : setCookie;

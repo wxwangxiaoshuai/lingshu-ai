@@ -1,6 +1,7 @@
 import type {
   BucketId,
   HoldId,
+  KybStatus,
   LedgerAllocationId,
   LedgerId,
   MerchantSubRole,
@@ -37,6 +38,7 @@ export interface InMemoryTenantRecord {
   name: string;
   industry: string;
   status: TenantStatus;
+  kybStatus: KybStatus;
   isFrozen: boolean;
   frozenAt: Date | null;
   frozenReason: string | null;
@@ -144,6 +146,7 @@ export function createInMemoryDatabaseState(): InMemoryDatabaseState {
     name: '灵枢 AI 平台管理中心',
     industry: 'b2b_service',
     status: 'ACTIVE',
+    kybStatus: 'APPROVED',
     isFrozen: false,
     frozenAt: null,
     frozenReason: null,
@@ -181,6 +184,7 @@ export function seedInMemoryTenant(
     name: tenant.name,
     industry: tenant.industry,
     status: tenant.status,
+    kybStatus: tenant.kybStatus ?? 'UNSUBMITTED',
     isFrozen: tenant.isFrozen ?? false,
     frozenAt: tenant.frozenAt ?? null,
     frozenReason: tenant.frozenReason ?? null,

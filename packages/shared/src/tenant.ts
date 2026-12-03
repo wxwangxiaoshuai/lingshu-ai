@@ -1,5 +1,5 @@
 import type { SessionScope, SmsScene, UserRole } from './enums.js';
-import type { StoreId, TenantId, TraceId, UserId } from './ids.js';
+import type { FileId, StoreId, TenantId, TraceId, UserId } from './ids.js';
 
 export type { UserRole };
 
@@ -51,14 +51,27 @@ export const RedisKeys = {
   creditAvail(tenantId: TenantId): string {
     return `ls:${tenantId}:credit:avail`;
   },
+  kybFaceSession(tenantId: TenantId, faceSessionId: string): string {
+    return `ls:${tenantId}:kyb:face_session:${faceSessionId}`;
+  },
 } as const;
 
-/** 腾讯云 COS 租户隔离路径构造器 */
+/** 对象存储租户物理隔离路径构造器（业务无关） */
 export const CosPaths = {
-  tenantObject(tenantId: TenantId, category: 'kyb' | 'assets' | 'sessions' | 'recordings', filename: string): string {
-    const now = new Date();
-    const yyyy = now.getUTCFullYear();
-    const mm = String(now.getUTCMonth() + 1).padStart(2, '0');
-    return `tenants/${tenantId}/${category}/${yyyy}/${mm}/${filename}`;
+  tenantObject(input: {
+    tenantId: TenantId;
+    bizDomain: string;
+    bizScene: string;
+    fileId: FileId;
+    ext: string;
+    now?: Date;
+  }): string {
+    const d = input.now ?? new Date();
+    const yyyy = d.getUTCFullYear();
+    const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+    const safeDomain = input.bizDomain.replace(/[^a-z0-9_-]/gi, '').toLowerCase() || 'general';
+    const safeScene = input.bizScene.replace(/[^a-z0-9_-]/gi, '').toLowerCase() || 'default';
+    const safeExt = input.ext.replace(/[^a-z0-9]/gi, '').toLowerCase() || 'bin';
+    return `tenants/${input.tenantId}/${safeDomain}/${safeScene}/${yyyy}${mm}/${input.fileId}.${safeExt}`;
   },
 } as const;

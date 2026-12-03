@@ -1,118 +1,798 @@
-import { AppError, IdFactory, type KybId, type KybStatus, type Logger, type TenantContext, type TenantId } from '@lingshu/shared';
+import type { KybVerificationRow } from '@lingshu/db';
+import type { DistributedLockPort } from '@lingshu/redis';
+import {
+  AppError,
+  IdFactory,
+  type FileId,
+  type KybEntityType,
+  type KybId,
+  type KybStatus,
+  type Logger,
+  type TenantContext,
+  type TenantId,
+  type TenantStatus,
+} from '@lingshu/shared';
+import type { ApiEnv } from '../../config/env.js';
+import {
+  KybProviderUnavailableError,
+  type EnterpriseVerifyProviderPort,
+  type FaceVerifyProviderPort,
+  type ProviderRegistry,
+} from '../../infra/kyb/kyb-provider.port.js';
+import { maskMobile } from '../../infra/sms.port.js';
+import type { SmsService } from '../../infra/sms.service.js';
+import type { FileQueryPort } from '../file/file-query.port.js';
+import type { OrderQueryPort } from '../order/order-query.port.js';
+import {
+  assertCanSubmitAuto,
+  assertCanSubmitManualReview,
+  assertSelfRevokeRateLimit,
+  computeNextSelfRevokeAllowedAt,
+  hashLegalPersonId,
+  KYB_COPY,
+  KYB_DEFAULT_FREE_ATTEMPTS,
+  KYB_FACE_POLL_THROTTLE_MS,
+  maskLegalPersonId,
+  normalizeCreditCode,
+  resolveKybEligibility,
+  resolveSafeHuiyanRedirectUrl,
+  type KybEligibilityView,
+} from './domain/kyb.domain.js';
+import type { FaceSessionStore } from './face-session.store.js';
+import { mapKybUniqueConstraintError, type KybStore } from './kyb.store.js';
 
-/** 阿里云企业四要素 + 腾讯慧眼核身统一 Port 接口（方便随时替换供应商） */
-export interface KybProviderPort {
-  verifyEnterpriseFourFactors(input: {
-    companyName: string;
-    creditCode: string;
-    legalPersonName: string;
-  }): Promise<{ passed: boolean; reason?: string }>;
-  verifyHuiyanFace(input: { legalPersonName: string; sessionToken: string }): Promise<{ passed: boolean; reason?: string }>;
-}
+export const KYB_MUTATE_LOCK_RESOURCE = 'kyb:mutate';
+const KYB_MUTATE_LOCK_TTL_MS = 25_000;
 
-export interface KybRecord {
-  readonly id: KybId;
-  readonly tenantId: TenantId;
+export interface MerchantKybVerificationView {
+  readonly kybId: KybId;
+  readonly entityType: KybEntityType;
   readonly companyName: string;
   readonly creditCode: string;
   readonly legalPersonName: string;
-  status: KybStatus;
-  remainingFreeAttempts: number;
-  rejectReason?: string;
-  verifiedAt?: string;
+  readonly legalPersonIdMasked: string;
+  readonly status: KybStatus;
+  readonly remainingFreeAttempts: number;
+  readonly rejectReason: string | null;
+  readonly verifiedAt: string | null;
+  readonly revokedAt: string | null;
+  readonly revokedReason: string | null;
+  readonly licensePreviewUrl?: string;
 }
 
-/** 本地开发与测试 Mock 适配器：统一信用代码以 FAIL 开头时模拟核验驳回 */
-export function createMockKybProvider(): KybProviderPort {
+export interface MerchantKybStatusResponse {
+  readonly kybStatus: KybStatus;
+  readonly eligibility: KybEligibilityView;
+  readonly capabilities: {
+    readonly canWithdrawReview: boolean;
+    readonly canSelfRevoke: boolean;
+    readonly nextSelfRevokeAllowedAt: string | null;
+  };
+  readonly verification: MerchantKybVerificationView | null;
+}
+
+function toMerchantView(row: KybVerificationRow, licensePreviewUrl?: string): MerchantKybVerificationView {
   return {
-    async verifyEnterpriseFourFactors(input) {
-      if (input.creditCode.startsWith('FAIL')) {
-        return { passed: false, reason: '企业名称与统一社会信用代码不匹配' };
-      }
-      return { passed: true };
-    },
-    async verifyHuiyanFace(input) {
-      if (input.sessionToken === 'FAIL_FACE') {
-        return { passed: false, reason: '法人人脸核身未通过，请重新核验' };
-      }
-      return { passed: true };
-    },
+    kybId: row.id as KybId,
+    entityType: row.entityType,
+    companyName: row.companyName,
+    creditCode: row.creditCode,
+    legalPersonName: row.legalPersonName,
+    legalPersonIdMasked: row.legalPersonIdMasked,
+    status: row.status,
+    remainingFreeAttempts: row.remainingFreeAttempts,
+    rejectReason: row.rejectReason ?? null,
+    verifiedAt: row.verifiedAt ? row.verifiedAt.toISOString() : null,
+    revokedAt: row.revokedAt ? row.revokedAt.toISOString() : null,
+    revokedReason: row.revokedReason ?? null,
+    licensePreviewUrl,
   };
 }
 
-/**
- * 9.9 元企业实名认证（KYB）用例服务：
- * - 强制校验 2 次免费核验试错上限，防羊毛党刷三方接口；
- * - 核验通过后回调 onApproved 立返 5,000 点新手体验积分。
- */
-export function createKybService(deps: {
-  provider: KybProviderPort;
-  logger: Logger;
-  onApproved?: (tenantId: TenantId) => Promise<void>;
-}) {
-  const records = new Map<string, KybRecord>();
+export interface KybServiceDeps {
+  readonly kybStore: KybStore;
+  readonly faceSessionStore: FaceSessionStore;
+  readonly enterpriseRegistry: ProviderRegistry<EnterpriseVerifyProviderPort>;
+  readonly faceRegistry: ProviderRegistry<FaceVerifyProviderPort>;
+  readonly fileQueryPort: FileQueryPort;
+  readonly orderQueryPort: OrderQueryPort;
+  readonly smsService: SmsService;
+  readonly lock: DistributedLockPort;
+  readonly env: ApiEnv;
+  readonly logger: Logger;
+  readonly now?: () => Date;
+}
+
+export interface KybService {
+  getMerchantStatus(
+    ctx: TenantContext,
+    tenantMeta: { status: TenantStatus; isFrozen: boolean },
+  ): Promise<MerchantKybStatusResponse>;
+  initFaceSession(
+    ctx: TenantContext,
+    input: { legalPersonName: string; legalPersonIdNo: string; redirectUrl?: string },
+  ): Promise<{ faceSessionId: string; verifyUrl: string; sdkToken: string; expiresAt: string }>;
+  pollFaceSession(
+    ctx: TenantContext,
+    faceSessionId: string,
+  ): Promise<{
+    faceSessionId: string;
+    status: 'PENDING' | 'PASSED' | 'FAILED' | 'EXPIRED';
+    reason?: string;
+    pollAfterMs: number;
+  }>;
+  submitAutoVerification(
+    ctx: TenantContext,
+    input: {
+      entityType?: KybEntityType;
+      companyName: string;
+      creditCode: string;
+      legalPersonName: string;
+      legalPersonIdNo: string;
+      licenseFileId: FileId;
+      faceSessionId: string;
+      idempotencyKey: string;
+    },
+  ): Promise<MerchantKybVerificationView>;
+  submitManualReview(
+    ctx: TenantContext,
+    input: {
+      entityType?: KybEntityType;
+      companyName: string;
+      creditCode: string;
+      legalPersonName: string;
+      licenseFileId: FileId;
+      supplementFileIds?: readonly FileId[];
+      appealNote: string;
+      idempotencyKey: string;
+    },
+  ): Promise<MerchantKybVerificationView>;
+  withdrawManualReview(
+    ctx: TenantContext,
+    input: { idempotencyKey: string; reason?: string },
+  ): Promise<MerchantKybVerificationView>;
+  sendMerchantRevokeSmsCode(
+    ctx: TenantContext,
+    input: { actorMobile: string; clientIp: string },
+  ): Promise<{ maskedMobile: string; cooldownSeconds: number }>;
+  merchantSelfRevoke(
+    ctx: TenantContext,
+    input: { actorMobile: string; confirmImpact: true; smsCode: string; reason: string; idempotencyKey: string },
+  ): Promise<MerchantKybVerificationView>;
+}
+
+/** 商家端独立企业实名认证（KYB）用例服务：全环境直连真实 PG16 + Redis 7 */
+export function createKybService(deps: KybServiceDeps): KybService {
+  const nowFn = deps.now ?? (() => new Date());
+
+  async function requirePaidOrder(tenantId: TenantId): Promise<void> {
+    const ok = await deps.orderQueryPort.hasPaidOrder(tenantId, { minPayableAmountMicros: 1 });
+    if (!ok) {
+      throw AppError.of({
+        code: 'KYB_PAYMENT_REQUIRED',
+        httpStatus: 403,
+        action: 'UPGRADE_PLAN',
+        message: KYB_COPY.PLAN_ACTIVATION_REQUIRED,
+      });
+    }
+  }
 
   return {
-    async getStatus(tenantId: TenantId): Promise<KybRecord | null> {
-      return records.get(tenantId) ?? null;
+    async getMerchantStatus(ctx, tenantMeta) {
+      const now = nowFn();
+      const [hasPaidOrder, state] = await Promise.all([
+        deps.orderQueryPort.hasPaidOrder(ctx.tenantId, { minPayableAmountMicros: 1 }),
+        deps.kybStore.runInTenantTx(ctx.tenantId, async (tx) => {
+          const verification = await deps.kybStore.findByTenant(tx, ctx.tenantId);
+          const lastRevoke = await deps.kybStore.findLatestAttemptByType(tx, ctx.tenantId, 'MERCHANT_REVOKE');
+          return { verification, lastRevoke };
+        }),
+      ]);
+
+      const eligibility = resolveKybEligibility({
+        tenantStatus: tenantMeta.status,
+        isFrozen: tenantMeta.isFrozen,
+        hasPaidOrder,
+      });
+      const nextAllowed = computeNextSelfRevokeAllowedAt(state.lastRevoke?.createdAt ?? null);
+      const canSelfRevoke =
+        ctx.role === 'tenant_owner' &&
+        state.verification?.status === 'APPROVED' &&
+        (!nextAllowed || nextAllowed.getTime() <= now.getTime());
+
+      let previewUrl: string | undefined;
+      if (state.verification?.licenseFileId) {
+        try {
+          const signed = await deps.fileQueryPort.getSignedReadUrl(
+            ctx.tenantId,
+            state.verification.licenseFileId as FileId,
+          );
+          previewUrl = signed.url;
+        } catch {
+          previewUrl = undefined;
+        }
+      }
+
+      return {
+        kybStatus: state.verification?.status ?? 'UNSUBMITTED',
+        eligibility,
+        capabilities: {
+          canWithdrawReview: ctx.role === 'tenant_owner' && state.verification?.status === 'MANUAL_REVIEW_PENDING',
+          canSelfRevoke,
+          nextSelfRevokeAllowedAt: nextAllowed && nextAllowed.getTime() > now.getTime() ? nextAllowed.toISOString() : null,
+        },
+        verification: state.verification ? toMerchantView(state.verification, previewUrl) : null,
+      };
     },
 
-    async submitVerification(
-      ctx: TenantContext,
-      input: { companyName: string; creditCode: string; legalPersonName: string; huiyanToken: string },
-    ): Promise<KybRecord> {
-      const existing = records.get(ctx.tenantId);
-      if (existing?.status === 'APPROVED') {
-        throw AppError.conflict('当前租户已完成企业实名认证，无需重复提交', 'KYB_ALREADY_VERIFIED');
-      }
-      if (existing && existing.remainingFreeAttempts <= 0) {
-        throw AppError.of({
-          code: 'KYB_ATTEMPTS_EXCEEDED',
-          httpStatus: 403,
-          message: '免费核验次数（2 次）已用尽，请联系客服或使用积分复审',
-        });
-      }
+    async initFaceSession(ctx, input) {
+      const quota = await deps.kybStore.runInTenantTx(ctx.tenantId, (tx) =>
+        deps.kybStore.getTenantKybQuota(tx, ctx.tenantId),
+      );
+      assertCanSubmitAuto({ status: quota.kybStatus, remainingFreeAttempts: quota.remainingFreeAttempts });
+      await requirePaidOrder(ctx.tenantId);
 
-      const record: KybRecord = existing ?? {
-        id: IdFactory.kyb(),
-        tenantId: ctx.tenantId,
-        companyName: input.companyName,
-        creditCode: input.creditCode,
-        legalPersonName: input.legalPersonName,
-        status: 'PENDING',
-        remainingFreeAttempts: 2,
-      };
-
-      const fourFactor = await deps.provider.verifyEnterpriseFourFactors(input);
-      if (!fourFactor.passed) {
-        record.remainingFreeAttempts -= 1;
-        record.status = 'REJECTED';
-        record.rejectReason = fourFactor.reason;
-        records.set(ctx.tenantId, record);
-        deps.logger.warn({ traceId: ctx.traceId, tenantId: ctx.tenantId, reason: fourFactor.reason }, 'KYB 四要素核验未通过');
-        return record;
-      }
-
-      const face = await deps.provider.verifyHuiyanFace({
-        legalPersonName: input.legalPersonName,
-        sessionToken: input.huiyanToken,
+      const redirectUrl = resolveSafeHuiyanRedirectUrl({
+        requested: input.redirectUrl,
+        defaultUrl: deps.env.TENCENT_HUIYAN_REDIRECT_URL,
+        corsAllowedOrigins: deps.env.CORS_ALLOWED_ORIGINS,
+        isProduction: deps.env.NODE_ENV === 'production',
       });
-      if (!face.passed) {
-        record.remainingFreeAttempts -= 1;
-        record.status = 'REJECTED';
-        record.rejectReason = face.reason;
-        records.set(ctx.tenantId, record);
-        deps.logger.warn({ traceId: ctx.traceId, tenantId: ctx.tenantId, reason: face.reason }, 'KYB 腾讯慧眼核身未通过');
-        return record;
+
+      const faceProvider = deps.faceRegistry.getDefault();
+      let session;
+      try {
+        session = await faceProvider.initFaceSession({
+          legalPersonName: input.legalPersonName.trim(),
+          legalPersonIdNo: input.legalPersonIdNo.trim().toUpperCase(),
+          redirectUrl,
+          traceId: ctx.traceId,
+        });
+      } catch (err) {
+        if (err instanceof KybProviderUnavailableError) {
+          throw AppError.of({
+            code: 'KYB_PROVIDER_UNAVAILABLE',
+            httpStatus: 503,
+            retryable: true,
+            message: '人脸核身服务暂时不可用，请稍后重试',
+          });
+        }
+        throw err;
       }
 
-      record.status = 'APPROVED';
-      record.rejectReason = undefined;
-      record.verifiedAt = new Date().toISOString();
-      records.set(ctx.tenantId, record);
-      await deps.onApproved?.(ctx.tenantId);
-      deps.logger.info({ traceId: ctx.traceId, tenantId: ctx.tenantId, kybId: record.id }, 'KYB 实名认证通过并已发放 5000 体验积分');
-      return record;
+      const ttlSeconds = Math.max(60, Math.ceil((session.expiresAt.getTime() - nowFn().getTime()) / 1000));
+      await deps.faceSessionStore.save(
+        {
+          faceSessionId: session.faceSessionId,
+          tenantId: ctx.tenantId,
+          legalPersonName: input.legalPersonName.trim(),
+          legalPersonIdHash: hashLegalPersonId(input.legalPersonIdNo, deps.env.KYB_ID_HASH_SALT),
+          providerCode: faceProvider.getProviderCode(),
+          status: 'PENDING',
+          lastPolledAt: null,
+          expiresAt: session.expiresAt.toISOString(),
+          consumedAt: null,
+        },
+        ttlSeconds,
+      );
+
+      return {
+        faceSessionId: session.faceSessionId,
+        verifyUrl: session.verifyUrl,
+        sdkToken: session.sdkToken,
+        expiresAt: session.expiresAt.toISOString(),
+      };
+    },
+
+    async pollFaceSession(ctx, faceSessionId) {
+      const now = nowFn();
+      const session = await deps.faceSessionStore.get(ctx.tenantId, faceSessionId);
+      if (!session) {
+        throw AppError.notFound('人脸核身会话不存在或已过期');
+      }
+      if (new Date(session.expiresAt).getTime() <= now.getTime()) {
+        return { faceSessionId, status: 'EXPIRED', pollAfterMs: KYB_FACE_POLL_THROTTLE_MS };
+      }
+      // 终态直接命中缓存，避免重复打腾讯查单接口
+      if (session.status === 'PASSED' || session.status === 'FAILED') {
+        return {
+          faceSessionId,
+          status: session.status,
+          reason: session.failureReason,
+          pollAfterMs: KYB_FACE_POLL_THROTTLE_MS,
+        };
+      }
+      // 2 秒服务端节流，防止 PC 高频轮询打爆腾讯 API 限流
+      if (session.lastPolledAt && now.getTime() - new Date(session.lastPolledAt).getTime() < KYB_FACE_POLL_THROTTLE_MS) {
+        return { faceSessionId, status: 'PENDING', pollAfterMs: KYB_FACE_POLL_THROTTLE_MS };
+      }
+
+      const faceProvider = deps.faceRegistry.get(session.providerCode);
+      let polled;
+      try {
+        polled = await faceProvider.queryFaceResult({
+          faceSessionId,
+          legalPersonName: session.legalPersonName,
+          traceId: ctx.traceId,
+        });
+      } catch (err) {
+        if (err instanceof KybProviderUnavailableError) {
+          throw AppError.of({
+            code: 'KYB_PROVIDER_UNAVAILABLE',
+            httpStatus: 503,
+            retryable: true,
+            message: '人脸核身状态查询暂时不可用，请稍后重试',
+          });
+        }
+        throw err;
+      }
+
+      await deps.faceSessionStore.updatePollState(ctx.tenantId, faceSessionId, {
+        status: polled.status,
+        failureReason: polled.status === 'FAILED' ? polled.reason : undefined,
+        lastPolledAt: now,
+      });
+
+      return {
+        faceSessionId,
+        status: polled.status,
+        reason: polled.status === 'FAILED' ? polled.reason : undefined,
+        pollAfterMs: KYB_FACE_POLL_THROTTLE_MS,
+      };
+    },
+
+    async submitAutoVerification(ctx, input) {
+      return deps.lock.withLock(
+        {
+          target: { scope: 'tenant', tenantId: ctx.tenantId, resource: KYB_MUTATE_LOCK_RESOURCE },
+          ttlMs: KYB_MUTATE_LOCK_TTL_MS,
+          conflictMessage: '企业实名认证正在处理中，请勿重复提交',
+          traceId: ctx.traceId,
+        },
+        async () => {
+          const normalizedCreditCode = normalizeCreditCode(input.creditCode);
+          const idHash = hashLegalPersonId(input.legalPersonIdNo, deps.env.KYB_ID_HASH_SALT);
+          const idMasked = maskLegalPersonId(input.legalPersonIdNo);
+          const entityType = input.entityType ?? 'ENTERPRISE';
+
+          const precheck = await deps.kybStore.runInTenantTx(ctx.tenantId, async (tx) => {
+            const hit = await deps.kybStore.findNonErrorAttemptByIdempotencyKey(tx, ctx.tenantId, input.idempotencyKey);
+            const existing = await deps.kybStore.findByTenant(tx, ctx.tenantId);
+            const quota = await deps.kybStore.getTenantKybQuota(tx, ctx.tenantId);
+            if (hit && existing) return { type: 'HIT' as const, existing, quota };
+            assertCanSubmitAuto({ status: quota.kybStatus, remainingFreeAttempts: quota.remainingFreeAttempts });
+            return { type: 'PROCEED' as const, existing, quota };
+          });
+          if (precheck.type === 'HIT') return toMerchantView(precheck.existing);
+
+          await requirePaidOrder(ctx.tenantId);
+          await deps.fileQueryPort.getConfirmedFile(ctx.tenantId, input.licenseFileId, {
+            bizDomain: 'kyb',
+            bizScene: 'business_license',
+          });
+
+          const faceSession = await deps.faceSessionStore.get(ctx.tenantId, input.faceSessionId);
+          if (
+            !faceSession ||
+            faceSession.consumedAt !== null ||
+            new Date(faceSession.expiresAt).getTime() <= nowFn().getTime() ||
+            faceSession.legalPersonName !== input.legalPersonName.trim() ||
+            faceSession.legalPersonIdHash !== idHash
+          ) {
+            throw AppError.of({
+              code: 'KYB_FACE_SESSION_INVALID',
+              httpStatus: 422,
+              message: '人脸核身会话无效或已过期，请重新核验',
+            });
+          }
+
+          const occupied = await deps.kybStore.isCreditCodeOccupiedByOtherTenant(normalizedCreditCode, ctx.tenantId);
+          if (occupied) {
+            throw AppError.conflict('该统一社会信用代码已被其他企业完成实名认证', 'KYB_CREDIT_CODE_OCCUPIED');
+          }
+
+          const enterpriseProvider = deps.enterpriseRegistry.getDefault();
+          const faceProvider = deps.faceRegistry.get(faceSession.providerCode);
+          let fourFactorRes;
+          let faceRes: { status: 'PENDING' | 'PASSED' | 'FAILED'; reason?: string; rawMeta?: Record<string, unknown> } | null = null;
+
+          try {
+            fourFactorRes = await enterpriseProvider.verifyEnterpriseFourFactors({
+              companyName: input.companyName.trim(),
+              creditCode: normalizedCreditCode,
+              legalPersonName: input.legalPersonName.trim(),
+              legalPersonIdNo: input.legalPersonIdNo.trim().toUpperCase(),
+              traceId: ctx.traceId,
+            });
+            if (fourFactorRes.passed) {
+              // 复评 P1 约定：PC 扫码轮询已缓存权威 PASSED 时直接复用，不再重复调用外部查单
+              if (faceSession.status === 'PASSED') {
+                faceRes = { status: 'PASSED', rawMeta: { cachedFromPoll: true } };
+              } else {
+                faceRes = await faceProvider.queryFaceResult({
+                  faceSessionId: input.faceSessionId,
+                  legalPersonName: input.legalPersonName.trim(),
+                  traceId: ctx.traceId,
+                });
+              }
+            }
+          } catch (err) {
+            if (err instanceof KybProviderUnavailableError) {
+              // 上游 503 不建新单据，kybId 记 null 杜绝孤儿 kyb_id，按租户历史仍完整可查
+              await deps.kybStore.runInTenantTx(ctx.tenantId, (tx) =>
+                deps.kybStore.insertAttempt(tx, {
+                  id: IdFactory.kybAttempt(),
+                  tenantId: ctx.tenantId,
+                  kybId: null,
+                  attemptType: 'AUTO_VERIFY',
+                  checkStatus: 'ERROR',
+                  idempotencyKey: input.idempotencyKey,
+                  actorUserId: ctx.userId,
+                  companyName: input.companyName.trim(),
+                  creditCode: normalizedCreditCode,
+                  legalPersonName: input.legalPersonName.trim(),
+                  licenseFileId: input.licenseFileId,
+                  enterpriseProvider: enterpriseProvider.getProviderCode(),
+                  faceProvider: faceProvider.getProviderCode(),
+                  faceSessionId: input.faceSessionId,
+                  reason: err.message,
+                }),
+              );
+              throw AppError.of({
+                code: 'KYB_PROVIDER_UNAVAILABLE',
+                httpStatus: 503,
+                retryable: true,
+                message: '实名核验服务暂时不可用，未扣减免费次数，请稍后重试',
+              });
+            }
+            throw err;
+          }
+
+          // 用户未完成刷脸直接提交：不扣减次数，引导先完成人脸核身
+          if (faceRes && faceRes.status === 'PENDING') {
+            throw AppError.of({
+              code: 'KYB_FACE_SESSION_INVALID',
+              httpStatus: 422,
+              message: '请先完成法人人脸核身后再提交认证',
+            });
+          }
+
+          const now = nowFn();
+          const passed = fourFactorRes.passed && faceRes?.status === 'PASSED';
+          const prevAttempts = precheck.quota.remainingFreeAttempts ?? KYB_DEFAULT_FREE_ATTEMPTS;
+          const nextAttempts = passed ? prevAttempts : Math.max(0, prevAttempts - 1);
+          const rejectReason = passed
+            ? null
+            : (!fourFactorRes.passed ? fourFactorRes.reason : faceRes?.reason) ?? '企业实名核验未通过';
+          // 每次新一轮自动核验新建独立单据（保留旧已撤销/驳回单据完整归档，由部分唯一索引保障同时仅 1 条生效单据）
+          const kybId = IdFactory.kyb();
+
+          let saved: KybVerificationRow;
+          try {
+            saved = await deps.kybStore.runInTenantTx(ctx.tenantId, async (tx) => {
+              const row = await deps.kybStore.createVerificationAndSyncTenant(tx, {
+                id: kybId,
+                tenantId: ctx.tenantId,
+                entityType,
+                verificationMethod: 'AUTO_FOUR_FACTOR_FACE',
+                companyName: input.companyName.trim(),
+                creditCode: normalizedCreditCode,
+                legalPersonName: input.legalPersonName.trim(),
+                legalPersonIdMasked: idMasked,
+                legalPersonIdHash: idHash,
+                licenseFileId: input.licenseFileId,
+                supplementFileIds: [],
+                appealNote: null,
+                aliyunCheckStatus: fourFactorRes.passed ? 'PASSED' : 'FAILED',
+                huiyanCheckStatus: faceRes ? (faceRes.status === 'PASSED' ? 'PASSED' : 'FAILED') : 'PENDING',
+                status: passed ? 'APPROVED' : 'REJECTED',
+                remainingFreeAttempts: nextAttempts,
+                rejectReason,
+                reviewedBy: null,
+                reviewedAt: null,
+                verifiedAt: passed ? now : null,
+                revokedAt: null,
+                revokedReason: null,
+                now,
+              });
+              await deps.kybStore.insertAttempt(tx, {
+                id: IdFactory.kybAttempt(),
+                tenantId: ctx.tenantId,
+                kybId: row.id as KybId,
+                attemptType: 'AUTO_VERIFY',
+                checkStatus: passed ? 'PASSED' : 'FAILED',
+                idempotencyKey: input.idempotencyKey,
+                actorUserId: ctx.userId,
+                companyName: row.companyName,
+                creditCode: row.creditCode,
+                legalPersonName: row.legalPersonName,
+                licenseFileId: row.licenseFileId,
+                enterpriseProvider: enterpriseProvider.getProviderCode(),
+                faceProvider: faceProvider.getProviderCode(),
+                faceSessionId: input.faceSessionId,
+                reason: rejectReason,
+                providerMeta: { fourFactor: fourFactorRes.rawMeta ?? {}, face: faceRes?.rawMeta ?? {} },
+              });
+              await deps.kybStore.writeAuditLog(tx, {
+                tenantId: ctx.tenantId,
+                actorUserId: ctx.userId,
+                action: passed ? 'kyb.auto_approve' : 'kyb.auto_reject',
+                targetId: row.id as KybId,
+                traceId: ctx.traceId,
+                beforeSnapshot: { status: precheck.existing?.status ?? 'UNSUBMITTED', remainingFreeAttempts: prevAttempts },
+                afterSnapshot: { status: row.status, remainingFreeAttempts: row.remainingFreeAttempts, rejectReason },
+              });
+              return row;
+            });
+          } catch (err) {
+            mapKybUniqueConstraintError(err);
+          }
+
+          try {
+            await deps.faceSessionStore.markConsumed(ctx.tenantId, input.faceSessionId, now);
+          } catch (err) {
+            deps.logger.warn({ traceId: ctx.traceId, tenantId: ctx.tenantId, err }, '标记 Redis 人脸会话已消费失败（PG 唯一索引已兜底）');
+          }
+          return toMerchantView(saved);
+        },
+      );
+    },
+
+    async submitManualReview(ctx, input) {
+      return deps.lock.withLock(
+        {
+          target: { scope: 'tenant', tenantId: ctx.tenantId, resource: KYB_MUTATE_LOCK_RESOURCE },
+          ttlMs: KYB_MUTATE_LOCK_TTL_MS,
+          conflictMessage: '企业实名认证正在处理中，请勿重复提交',
+          traceId: ctx.traceId,
+        },
+        async () => {
+          const normalizedCreditCode = normalizeCreditCode(input.creditCode);
+          const supplementIds = input.supplementFileIds ?? [];
+
+          const precheck = await deps.kybStore.runInTenantTx(ctx.tenantId, async (tx) => {
+            const hit = await deps.kybStore.findNonErrorAttemptByIdempotencyKey(tx, ctx.tenantId, input.idempotencyKey);
+            const existing = await deps.kybStore.findByTenant(tx, ctx.tenantId);
+            const quota = await deps.kybStore.getTenantKybQuota(tx, ctx.tenantId);
+            if (hit && existing) return { type: 'HIT' as const, existing, quota };
+            assertCanSubmitManualReview({ status: quota.kybStatus, remainingFreeAttempts: quota.remainingFreeAttempts });
+            return { type: 'PROCEED' as const, existing: existing!, quota };
+          });
+          if (precheck.type === 'HIT') return toMerchantView(precheck.existing);
+
+          await requirePaidOrder(ctx.tenantId);
+          await deps.fileQueryPort.getConfirmedFile(ctx.tenantId, input.licenseFileId, {
+            bizDomain: 'kyb',
+            bizScene: 'business_license',
+          });
+          for (const fileId of supplementIds) {
+            await deps.fileQueryPort.getConfirmedFile(ctx.tenantId, fileId, {
+              bizDomain: 'kyb',
+              bizScene: 'supplement_doc',
+            });
+          }
+
+          const occupied = await deps.kybStore.isCreditCodeOccupiedByOtherTenant(normalizedCreditCode, ctx.tenantId);
+          if (occupied) {
+            throw AppError.conflict('该统一社会信用代码已被其他企业完成实名认证', 'KYB_CREDIT_CODE_OCCUPIED');
+          }
+
+          const now = nowFn();
+          let saved: KybVerificationRow;
+          try {
+            saved = await deps.kybStore.runInTenantTx(ctx.tenantId, async (tx) => {
+              // 每次提交人工复审新建独立单据，保留历史已驳回/已撤回/已撤销单据归档
+              const row = await deps.kybStore.createVerificationAndSyncTenant(tx, {
+                id: IdFactory.kyb(),
+                tenantId: ctx.tenantId,
+                entityType: input.entityType ?? precheck.existing.entityType,
+                verificationMethod: 'MANUAL_REVIEW',
+                companyName: input.companyName.trim(),
+                creditCode: normalizedCreditCode,
+                legalPersonName: input.legalPersonName.trim(),
+                legalPersonIdMasked: precheck.existing.legalPersonIdMasked,
+                legalPersonIdHash: precheck.existing.legalPersonIdHash,
+                licenseFileId: input.licenseFileId,
+                supplementFileIds: [...supplementIds],
+                appealNote: input.appealNote.trim(),
+                aliyunCheckStatus: precheck.existing.aliyunCheckStatus,
+                huiyanCheckStatus: precheck.existing.huiyanCheckStatus,
+                status: 'MANUAL_REVIEW_PENDING',
+                remainingFreeAttempts: precheck.quota.remainingFreeAttempts,
+                rejectReason: null,
+                reviewedBy: null,
+                reviewedAt: null,
+                verifiedAt: null,
+                revokedAt: null,
+                revokedReason: null,
+                now,
+              });
+              await deps.kybStore.insertAttempt(tx, {
+                id: IdFactory.kybAttempt(),
+                tenantId: ctx.tenantId,
+                kybId: row.id as KybId,
+                attemptType: 'MANUAL_REVIEW',
+                checkStatus: 'PENDING',
+                idempotencyKey: input.idempotencyKey,
+                actorUserId: ctx.userId,
+                companyName: row.companyName,
+                creditCode: row.creditCode,
+                legalPersonName: row.legalPersonName,
+                licenseFileId: row.licenseFileId,
+                reason: input.appealNote.trim(),
+              });
+              await deps.kybStore.writeAuditLog(tx, {
+                tenantId: ctx.tenantId,
+                actorUserId: ctx.userId,
+                action: 'kyb.manual_review_submit',
+                targetId: row.id as KybId,
+                traceId: ctx.traceId,
+                beforeSnapshot: { status: precheck.existing.status },
+                afterSnapshot: { status: row.status, supplementCount: supplementIds.length },
+              });
+              return row;
+            });
+          } catch (err) {
+            mapKybUniqueConstraintError(err);
+          }
+          return toMerchantView(saved);
+        },
+      );
+    },
+
+    async withdrawManualReview(ctx, input) {
+      return deps.lock.withLock(
+        {
+          target: { scope: 'tenant', tenantId: ctx.tenantId, resource: KYB_MUTATE_LOCK_RESOURCE },
+          ttlMs: KYB_MUTATE_LOCK_TTL_MS,
+          conflictMessage: '企业实名认证正在处理中，请稍后再试',
+          traceId: ctx.traceId,
+        },
+        async () => {
+          const now = nowFn();
+          const saved = await deps.kybStore.runInTenantTx(ctx.tenantId, async (tx) => {
+            const hit = await deps.kybStore.findNonErrorAttemptByIdempotencyKey(tx, ctx.tenantId, input.idempotencyKey);
+            const existing = await deps.kybStore.findByTenant(tx, ctx.tenantId);
+            if (hit && existing) return existing;
+            if (!existing || existing.status !== 'MANUAL_REVIEW_PENDING') {
+              throw AppError.conflict('当前不在人工复审中，无法撤回申请', 'KYB_INVALID_STATE');
+            }
+            const row = await deps.kybStore.updateVerificationByIdAndSyncTenant(tx, {
+              ...existing,
+              id: existing.id as KybId,
+              tenantId: ctx.tenantId,
+              licenseFileId: existing.licenseFileId as FileId,
+              reviewedBy: existing.reviewedBy as TenantContext['userId'] | null,
+              status: 'WITHDRAWN',
+              now,
+            });
+            await deps.kybStore.insertAttempt(tx, {
+              id: IdFactory.kybAttempt(),
+              tenantId: ctx.tenantId,
+              kybId: row.id as KybId,
+              attemptType: 'MERCHANT_WITHDRAW',
+              checkStatus: 'PASSED',
+              idempotencyKey: input.idempotencyKey,
+              actorUserId: ctx.userId,
+              companyName: row.companyName,
+              creditCode: row.creditCode,
+              legalPersonName: row.legalPersonName,
+              licenseFileId: row.licenseFileId,
+              reason: input.reason?.trim() || '商家主理人主动撤回人工复审申请',
+            });
+            await deps.kybStore.writeAuditLog(tx, {
+              tenantId: ctx.tenantId,
+              actorUserId: ctx.userId,
+              action: 'kyb.merchant_withdraw',
+              targetId: row.id as KybId,
+              traceId: ctx.traceId,
+              beforeSnapshot: { status: existing.status },
+              afterSnapshot: { status: 'WITHDRAWN', reason: input.reason ?? null },
+            });
+            return row;
+          });
+          return toMerchantView(saved);
+        },
+      );
+    },
+
+    async sendMerchantRevokeSmsCode(ctx, input) {
+      const now = nowFn();
+      await deps.kybStore.runInTenantTx(ctx.tenantId, async (tx) => {
+        const existing = await deps.kybStore.findByTenant(tx, ctx.tenantId);
+        if (!existing || existing.status !== 'APPROVED') {
+          throw AppError.conflict('当前企业未处于已认证状态，无法解除认证', 'KYB_INVALID_STATE');
+        }
+        const lastRevoke = await deps.kybStore.findLatestAttemptByType(tx, ctx.tenantId, 'MERCHANT_REVOKE');
+        assertSelfRevokeRateLimit(lastRevoke?.createdAt ?? null, now);
+      });
+
+      const res = await deps.smsService.sendVerificationCode({
+        mobile: input.actorMobile,
+        scene: 'kyb_revoke',
+        clientIp: input.clientIp,
+        traceId: ctx.traceId,
+      });
+      return {
+        maskedMobile: maskMobile(input.actorMobile),
+        cooldownSeconds: res.cooldownSeconds,
+      };
+    },
+
+    async merchantSelfRevoke(ctx, input) {
+      return deps.lock.withLock(
+        {
+          target: { scope: 'tenant', tenantId: ctx.tenantId, resource: KYB_MUTATE_LOCK_RESOURCE },
+          ttlMs: KYB_MUTATE_LOCK_TTL_MS,
+          conflictMessage: '企业实名认证正在处理中，请稍后再试',
+          traceId: ctx.traceId,
+        },
+        async () => {
+          const now = nowFn();
+          // 1. 优先幂等查重（必须在 verifyAndConsumeCode 之前，防止超时重试误报验证码失效）
+          const precheck = await deps.kybStore.runInTenantTx(ctx.tenantId, async (tx) => {
+            const hit = await deps.kybStore.findNonErrorAttemptByIdempotencyKey(tx, ctx.tenantId, input.idempotencyKey);
+            const existing = await deps.kybStore.findByTenant(tx, ctx.tenantId);
+            if (hit && existing) return { type: 'HIT' as const, existing };
+            if (!existing || existing.status !== 'APPROVED') {
+              throw AppError.conflict('当前企业未处于已认证状态，无法解除认证', 'KYB_INVALID_STATE');
+            }
+            const lastRevoke = await deps.kybStore.findLatestAttemptByType(tx, ctx.tenantId, 'MERCHANT_REVOKE');
+            assertSelfRevokeRateLimit(lastRevoke?.createdAt ?? null, now);
+            return { type: 'PROCEED' as const, existing };
+          });
+          if (precheck.type === 'HIT') return toMerchantView(precheck.existing);
+
+          // 2. 校验并原子消费主理人绑定手机短信验证码
+          await deps.smsService.verifyAndConsumeCode({
+            mobile: input.actorMobile,
+            scene: 'kyb_revoke',
+            code: input.smsCode,
+          });
+
+          // 3. 原子置 REVOKED（严禁重置 remainingFreeAttempts，自动释放信用代码与活跃租户唯一占用）
+          const saved = await deps.kybStore.runInTenantTx(ctx.tenantId, async (tx) => {
+            const quota = await deps.kybStore.getTenantKybQuota(tx, ctx.tenantId);
+            const row = await deps.kybStore.updateVerificationByIdAndSyncTenant(tx, {
+              ...precheck.existing,
+              id: precheck.existing.id as KybId,
+              tenantId: ctx.tenantId,
+              licenseFileId: precheck.existing.licenseFileId as FileId,
+              reviewedBy: precheck.existing.reviewedBy as TenantContext['userId'] | null,
+              status: 'REVOKED',
+              remainingFreeAttempts: quota.remainingFreeAttempts,
+              revokedAt: now,
+              revokedReason: input.reason.trim(),
+              now,
+            });
+            await deps.kybStore.insertAttempt(tx, {
+              id: IdFactory.kybAttempt(),
+              tenantId: ctx.tenantId,
+              kybId: row.id as KybId,
+              attemptType: 'MERCHANT_REVOKE',
+              checkStatus: 'PASSED',
+              idempotencyKey: input.idempotencyKey,
+              actorUserId: ctx.userId,
+              companyName: row.companyName,
+              creditCode: row.creditCode,
+              legalPersonName: row.legalPersonName,
+              licenseFileId: row.licenseFileId,
+              reason: input.reason.trim(),
+            });
+            await deps.kybStore.writeAuditLog(tx, {
+              tenantId: ctx.tenantId,
+              actorUserId: ctx.userId,
+              action: 'kyb.merchant_revoke',
+              targetId: row.id as KybId,
+              traceId: ctx.traceId,
+              beforeSnapshot: { status: 'APPROVED', remainingFreeAttempts: precheck.existing.remainingFreeAttempts },
+              afterSnapshot: { status: 'REVOKED', remainingFreeAttempts: row.remainingFreeAttempts, reason: input.reason.trim() },
+            });
+            return row;
+          });
+          return toMerchantView(saved);
+        },
+      );
     },
   };
 }

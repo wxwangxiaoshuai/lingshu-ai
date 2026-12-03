@@ -23,10 +23,27 @@ async function start(): Promise<void> {
     );
   }
 
+  // 按配置可选启用对象存储孤儿与已删文件定时清理任务（默认 0 禁用）
+  let storageSweepTimer: ReturnType<typeof setInterval> | undefined;
+  if (env.STORAGE_ORPHAN_SWEEP_INTERVAL_MS > 0 && app.fileCenter) {
+    const orphanSweepJob = app.fileCenter.orphanSweepJob;
+    storageSweepTimer = setInterval(() => {
+      void orphanSweepJob.runOnce().catch((err) => {
+        logger.warn({ err }, '对象存储孤儿与已删文件定时清理任务异常');
+      });
+    }, env.STORAGE_ORPHAN_SWEEP_INTERVAL_MS);
+    storageSweepTimer.unref();
+    logger.info(
+      { intervalMs: env.STORAGE_ORPHAN_SWEEP_INTERVAL_MS },
+      '已启动对象存储孤儿与已删文件定时清理任务',
+    );
+  }
+
   // 优雅停机（Graceful Shutdown）：停接新流量，等待在途请求与计费 Commit 完成后安全退出
   const shutdown = async (signal: string) => {
     logger.info({ signal }, '收到停机信号，开始执行优雅停机');
     if (sweepTimer) clearInterval(sweepTimer);
+    if (storageSweepTimer) clearInterval(storageSweepTimer);
     const forceTimer = setTimeout(() => {
       logger.error('优雅停机超过 15 秒宽限期，强制退出');
       process.exit(1);

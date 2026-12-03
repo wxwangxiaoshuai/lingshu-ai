@@ -4,7 +4,6 @@
 
 | 需求 | 标题 | 规格 | 优先级 | 说明 |
 |---|---|---|---|---|
-| 993 | [企业实名认证（KYB）与通用 COS 直传底座](993-kyb-enterprise-verification/BRIEF.md) | standard | P1 | 拆分自原规划 002（推进顺序 3/3，依赖 994）。建立独立的企业实名认证业务域（tenants.kyb_status 并行状态、kyb_verifications 单租户唯一与全局已认证信用代码唯一、阿里云四要素 V2 与腾讯慧眼 mock/prod 双适配器、付费防刷门槛、2 次自动核验 + 人工复审审批、auth-guard requireKyb 改造）以及通用腾讯云 COS 租户隔离直传底座（Presign→Upload→Confirm + cos_files）。 |
 | 992 | [支付订单中心与商业化收银台前端](992-payment-order-billing-ui/BRIEF.md) | standard | P1 | 承接 994（独立支付与订单中心）与 995（积分、计价与订阅双账本）的商业化前端交互闭环：商家端收银台（微信支付拉起、换渠道重付、主动刷新状态、主动关单、零元抵扣直通）、套餐/加油包/通讯充值选购与订单账单中心，以及平台管理端跨租户订单检索、异常单（CONFLICT/FAILED/DUPLICATE_PAID）重试履约/人工处置与原路退款运维工作台。 |
 | 991 | [独立积分中心双端前端工作台](991-credit-center-ui/BRIEF.md) | standard | P1 | 承接 995 独立积分中心（Credit Center）的商家端与平台管理端前端界面：商家端算力积分资产总览（净可用额/在途冻结/透支负债/未来7天临期预警）、多优先级分桶明细、复式流水与 1:N 跨桶分摊钻取；管理端跨租户积分账户/分桶/流水/在途 Hold 检索、防穿仓人工调账弹窗、账户风控冻结解冻、单租户账本对账与 Redis 缓存重建控制面。 |
 
@@ -17,6 +16,7 @@
 
 | 需求 | 标题 | 规格 | 优先级 | 说明 |
 |---|---|---|---|---|
+| 993 | [企业实名认证（KYB）与通用 COS 直传底座](993-kyb-enterprise-verification/BRIEF.md) | standard | P1 | 拆分自原规划 002（推进顺序 3/3，依赖 994）。物理拆分为彻底业务无关的通用对象存储直传中心（`storage_files` + `FileScenePolicyRegistry` + `StorageProviderPort`/腾讯云 COS mock/prod + Presign→Upload→Confirm + 孤儿对象定时清扫）与独立企业实名认证中心（`tenants.kyb_status` 并行状态、生效单据单租户 1:1 与多历史单据归档、全局已认证信用代码唯一、阿里云四要素 V2 与腾讯慧眼含 PC 扫码轮询与回跳、994 付费准入门槛、2 次免费自动核验 + 人工复审审批、商家撤回/短信二次确认自助解除与管理端合规撤销、`auth-guard` `requireKyb` 改造），已完成代码复评与 PG + Redis 真机集成验证。 |
 | 995 | [独立积分中心（Credit Center）](995-kyb-billing-pg-persistence/BRIEF.md) | standard | P1 | 彻底业务无关、防资损闭环的平台级独立积分资产底座：PG 五表复式账本（`BIGINT` + `FORCE RLS`）、属性驱动多优先级桶、PG + Redis 7 Lua `{ avail, ver }` 双层防穿仓与冷启动自愈、跨桶分摊整数毛利、透支先还债、原桶/7天补偿桶回冲、来源双模式回收、Late Commit、三大守护任务与双端控制面 API，已完成二轮代码复评与 PG 17.12 + Redis 7.4.12 真机全量业务验收（TC-01 ~ TC-10）。 |
 | 990 | [API 业务域模块化重构与语义统一](990-api-domain-modularization/BRIEF.md) | standard | P1 | 消除按端建域的 admin 模块与占位 billing 模块，沉淀 tenant/auth/store/team/kyb/platform-overview 清晰业务域边界、单向 Port 依赖与物理分端路由，统一 `/api/v1/admin/auth/*` 与 `/api/v1/merchant/kyb/verification-check` 接口语义，并通过全仓前后端静态检查、构建与单测回归。 |
 | 999 | [前端设计 Token 与共享组件](999-ui-design-tokens-system/BRIEF.md) | standard | P1 | 来源为 Phase 1 产品规划项 003，已完成语义 Token、共享基础组件、四级反馈与工程门禁交付。 |

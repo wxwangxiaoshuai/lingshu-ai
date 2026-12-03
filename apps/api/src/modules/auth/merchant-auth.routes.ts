@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
   ApiResult,
-  SmsSceneSchema,
+  PublicAuthSmsSceneSchema,
   TenantIndustrySchema,
 } from '@lingshu/shared';
 import { resolveCookieSecure, type ApiEnv } from '../../config/env.js';
@@ -26,9 +26,10 @@ const PasswordSchema = z
   .regex(/[A-Za-z]/, '密码需为 8~32 位，且同时包含字母和数字')
   .regex(/\d/, '密码需为 8~32 位，且同时包含字母和数字');
 
+/** 免登录短信发送仅允许公开认证场景，严禁接受 kyb_revoke 等高敏业务场景 */
 const SendSmsBodySchema = z.object({
   mobile: MobileSchema,
-  scene: SmsSceneSchema,
+  scene: PublicAuthSmsSceneSchema,
 });
 
 const RegisterBodySchema = z.object({

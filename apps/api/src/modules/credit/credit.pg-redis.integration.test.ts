@@ -15,24 +15,23 @@ import {
   type UserId,
 } from '@lingshu/shared';
 import { buildApp } from '../../app.js';
-import type { ApiEnv } from '../../config/env.js';
+import { loadEnv, type ApiEnv } from '../../config/env.js';
 
 const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const testRedisUrl = process.env.TEST_REDIS_URL;
 
-const PG_INT_ENV: ApiEnv = {
+const PG_INT_ENV: ApiEnv = loadEnv({
   NODE_ENV: 'test',
   LOG_LEVEL: 'silent',
   API_HOST: '127.0.0.1',
-  API_PORT: 0,
+  API_PORT: '3000',
   COOKIE_SECRET: 'test-cookie-secret-123456',
-  KYB_PROVIDER: 'mock',
   SMS_PROVIDER: 'dev',
   SMS_DEV_FIXED_CODE: '123456',
   WECHAT_PAY_MODE: 'mock',
-  ORDER_SYNC_THROTTLE_MS: 5000,
-  ORDER_TIMEOUT_SWEEP_INTERVAL_MS: 0,
-};
+  ORDER_SYNC_THROTTLE_MS: '5000',
+  ORDER_TIMEOUT_SWEEP_INTERVAL_MS: '0',
+});
 
 function makeCtx(tenantId: TenantId, role: TenantContext['role'] = 'tenant_owner', userId?: UserId): TenantContext {
   return {

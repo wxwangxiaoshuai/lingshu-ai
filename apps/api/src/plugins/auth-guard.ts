@@ -133,8 +133,8 @@ export function createAuthGuards(deps: {
           assertPermission({ role: identity.user.role }, opts.permission);
         }
 
-        if (opts.requireKyb && identity.tenant.status === 'UNVERIFIED') {
-          throw AppError.tenantUnverified('开通直播与 AI 外呼需完成企业认证');
+        if (opts.requireKyb && identity.tenant.kybStatus !== 'APPROVED') {
+          throw AppError.tenantUnverified('当前功能需完成企业实名认证后方可使用');
         }
 
         // CHG-02.2 & 994 P1-1：平台风控冻结（isFrozen）始终拦截写操作；欠费只读（FROZEN_READONLY）按 allowFrozenReadonly 放行续费类路由

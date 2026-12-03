@@ -7,7 +7,7 @@
 - 所有请求/Worker/Job 执行前必须构造不可变的 `TenantContext（tenantId, storeId, userId, entitlements）`，严禁业务函数绕过上下文直接透传裸 `tenantId` 字符串做特权查询。
 - **管理端与商家端接口入口完全隔离**（详见 `01-architecture.md`）：严禁两端复用同一接口路径；两端必须区分接口入口，以便独立实施认证体系、权限校验、审计日志、限流、访问控制等安全策略，底层业务实现可复用。
 - Redis Key 强制统一命名空间：`ls:{tenantId}:{module}:{entity}:{id}`；平台级全局 Key 显式使用 `ls:sys:{module}:{key}`，防止多租户缓存串数。
-- 腾讯云 COS 对象路径强制按租户隔离：`tenants/{tenantId}/{category}/{yyyy}/{mm}/{id}`，前端访问仅签发短时临时签名 URL（STS/Presigned URL）。
+- 对象存储路径强制按租户物理隔离：`tenants/{tenantId}/{bizDomain}/{bizScene}/{yyyyMM}/{fileId}.{ext}`（经 `CosPaths.tenantObject` 构造），前端访问仅签发短时临时签名 URL（Presigned URL）。
 
 ## 2. 双账本计费与幂等防穿仓
 

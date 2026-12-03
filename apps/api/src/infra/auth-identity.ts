@@ -1,4 +1,5 @@
 import type {
+  KybStatus,
   StoreId,
   StoreStatus,
   TenantId,
@@ -13,6 +14,7 @@ export interface AuthIdentityTenant {
   readonly name: string;
   readonly industry: string;
   readonly status: TenantStatus;
+  readonly kybStatus: KybStatus;
   readonly isFrozen: boolean;
   readonly frozenAt: Date | null;
   readonly frozenReason: string | null;
