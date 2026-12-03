@@ -1,0 +1,1 @@
+../../../../../.agents/skills/my-create-prd/assets/templates/PRD.simple.tmpl.md

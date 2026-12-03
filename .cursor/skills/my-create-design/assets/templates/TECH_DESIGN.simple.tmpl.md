@@ -1,0 +1,1 @@
+../../../../../.agents/skills/my-create-design/assets/templates/TECH_DESIGN.simple.tmpl.md

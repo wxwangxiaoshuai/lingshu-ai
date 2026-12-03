@@ -187,7 +187,26 @@ Thumbs.db
 # Shared UI consumption preview
 /apps/web-admin/dist-ui-preview/
 
-# Track project engineering charter AGENTS.md
+# Track project rules and customized SDD workflow skills across machines
 !/.agents/rules/
-/.agents/rules/*
-!/.agents/rules/AGENTS.md
+!/.agents/rules/**
+!/.agents/skills/my-create-prd/
+!/.agents/skills/my-create-prd/**
+!/.agents/skills/my-create-design/
+!/.agents/skills/my-create-design/**
+!/.agents/skills/my-review-design/
+!/.agents/skills/my-review-design/**
+!/.agents/skills/my-implement-code/
+!/.agents/skills/my-implement-code/**
+!/.agents/skills/my-review-code/
+!/.agents/skills/my-review-code/**
+!/.cursor/skills/my-create-prd/
+!/.cursor/skills/my-create-prd/**
+!/.cursor/skills/my-create-design/
+!/.cursor/skills/my-create-design/**
+!/.cursor/skills/my-review-design/
+!/.cursor/skills/my-review-design/**
+!/.cursor/skills/my-implement-code/
+!/.cursor/skills/my-implement-code/**
+!/.cursor/skills/my-review-code/
+!/.cursor/skills/my-review-code/**
