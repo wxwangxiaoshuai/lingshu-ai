@@ -37,7 +37,12 @@ describe('@lingshu/ui Radix UI + shadcn 公用组件', () => {
     fireEvent.click(screen.getByRole('button', { name: '更多' }));
     fireEvent.click(screen.getByRole('button', { name: '重置' }));
     expect(onClick).toHaveBeenCalledTimes(2);
-    expect(screen.getByRole('link', { name: '跳转' })).toHaveAttribute('href', '#go');
+    const linkBtn = screen.getByRole('link', { name: '跳转' });
+    expect(linkBtn).toHaveAttribute('href', '#go');
+    // 回归防呆：tailwind-merge 不得将 text-body 误判为 text-color 从而吞掉 text-on-action（确保 primary 按钮始终蓝底白字）
+    expect(linkBtn.className).toContain('bg-brand');
+    expect(linkBtn.className).toContain('text-on-action');
+    expect(linkBtn.className).toContain('text-body');
   });
 
   it('SelectInput 在含空值选项时透明映射空字符串，不含空值项时正常展示 placeholder', () => {
