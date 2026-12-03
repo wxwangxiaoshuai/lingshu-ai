@@ -18,47 +18,47 @@ export function PageSkeleton(props: { variant?: PageSkeletonVariant; label?: str
         <>
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             {Array.from({ length: 4 }).map((_, i) => (
-              <div key={i} className="space-y-2 rounded-2xl bg-surface-subtle p-4 motion-safe:animate-pulse">
-                <div className="h-3 w-20 rounded bg-surface-hover" />
-                <div className="h-7 w-24 rounded bg-surface-hover" />
-                <div className="h-3 w-28 rounded bg-surface-hover" />
+              <div key={i} className="space-y-2 rounded-md bg-surface-subtle p-4 motion-safe:animate-pulse">
+                <div className="h-3 w-20 rounded-xs bg-surface-hover" />
+                <div className="h-7 w-24 rounded-xs bg-surface-hover" />
+                <div className="h-3 w-28 rounded-xs bg-surface-hover" />
               </div>
             ))}
           </div>
-          <div className="space-y-3 rounded-2xl border border-outline bg-surface p-5 motion-safe:animate-pulse">
-            <div className="h-4 w-36 rounded bg-surface-subtle" />
+          <div className="space-y-3 rounded-lg border border-outline bg-surface p-5 motion-safe:animate-pulse">
+            <div className="h-4 w-36 rounded-xs bg-surface-subtle" />
             {Array.from({ length: 4 }).map((_, i) => (
-              <div key={i} className="h-10 w-full rounded-lg bg-surface-subtle" />
+              <div key={i} className="h-10 w-full rounded-sm bg-surface-subtle" />
             ))}
           </div>
         </>
       ) : variant === 'table' ? (
-        <div className="space-y-3 rounded-2xl border border-outline bg-surface p-5 motion-safe:animate-pulse">
+        <div className="space-y-3 rounded-lg border border-outline bg-surface p-5 motion-safe:animate-pulse">
           <div className="flex items-center justify-between">
-            <div className="h-4 w-40 rounded bg-surface-subtle" />
-            <div className="h-4 w-20 rounded bg-surface-subtle" />
+            <div className="h-4 w-40 rounded-xs bg-surface-subtle" />
+            <div className="h-4 w-20 rounded-xs bg-surface-subtle" />
           </div>
-          <div className="h-9 w-full rounded-lg bg-surface-subtle" />
+          <div className="h-9 w-full rounded-sm bg-surface-subtle" />
           {Array.from({ length: 5 }).map((_, i) => (
-            <div key={i} className="h-11 w-full rounded-lg bg-surface-subtle/70" />
+            <div key={i} className="h-11 w-full rounded-sm bg-surface-subtle/70" />
           ))}
         </div>
       ) : variant === 'workbench' ? (
         <div className="mx-auto max-w-[760px] space-y-5 py-8 motion-safe:animate-pulse">
-          <div className="mx-auto h-7 w-48 rounded-lg bg-surface-subtle" />
-          <div className="mx-auto h-4 w-72 rounded bg-surface-subtle" />
-          <div className="h-28 w-full rounded-2xl border border-outline bg-surface-subtle/50" />
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            {Array.from({ length: 3 }).map((_, i) => (
-              <div key={i} className="h-20 rounded-xl bg-surface-subtle" />
+          <div className="mx-auto h-7 w-48 rounded-sm bg-surface-subtle" />
+          <div className="mx-auto h-4 w-72 rounded-xs bg-surface-subtle" />
+          <div className="h-28 w-full rounded-xl border border-outline bg-surface-subtle/50" />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="h-20 rounded-lg bg-surface-subtle" />
             ))}
           </div>
         </div>
       ) : (
-        <div className="space-y-4 rounded-2xl border border-outline bg-surface p-6 motion-safe:animate-pulse">
-          <div className="h-5 w-44 rounded bg-surface-subtle" />
-          <div className="h-4 w-72 rounded bg-surface-subtle" />
-          <div className="h-32 w-full rounded-xl bg-surface-subtle/70" />
+        <div className="space-y-4 rounded-lg border border-outline bg-surface p-6 motion-safe:animate-pulse">
+          <div className="h-5 w-44 rounded-xs bg-surface-subtle" />
+          <div className="h-4 w-72 rounded-xs bg-surface-subtle" />
+          <div className="h-32 w-full rounded-md bg-surface-subtle/70" />
         </div>
       )}
     </div>
@@ -76,10 +76,10 @@ export function EmptyState(props: {
   return (
     <div
       role="status"
-      className="flex min-h-[260px] flex-col items-center justify-center rounded-2xl border border-outline bg-surface px-6 py-10 text-center"
+      className="flex min-h-[260px] flex-col items-center justify-center rounded-lg border border-outline bg-surface px-6 py-10 text-center"
     >
-      <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-surface-selected text-brand-action">
-        {props.icon ?? <Inbox className="h-6 w-6" strokeWidth={1.6} aria-hidden="true" />}
+      <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-lg bg-surface-selected text-brand-action">
+        {props.icon ?? <Inbox className="h-5 w-5" strokeWidth={1.6} aria-hidden="true" />}
       </div>
       <h2 className="text-section font-semibold text-content">{props.title}</h2>
       {props.description ? (
@@ -107,10 +107,10 @@ export function ComingSoonState(props: {
   return (
     <div
       role="status"
-      className="flex min-h-[380px] flex-col items-center justify-center rounded-2xl border border-outline bg-surface px-6 py-12 text-center"
+      className="flex min-h-[380px] flex-col items-center justify-center rounded-lg border border-outline bg-surface px-6 py-12 text-center"
     >
-      <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-surface-selected text-brand-action">
-        <Sparkles className="h-6 w-6" strokeWidth={1.6} aria-hidden="true" />
+      <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-lg bg-surface-selected text-brand-action">
+        <Sparkles className="h-5 w-5" strokeWidth={1.6} aria-hidden="true" />
       </div>
       <h2 className="text-heading font-semibold text-content">{props.moduleName}即将上线</h2>
       <p className="mt-2 max-w-[460px] text-body text-content-muted">{props.description}</p>

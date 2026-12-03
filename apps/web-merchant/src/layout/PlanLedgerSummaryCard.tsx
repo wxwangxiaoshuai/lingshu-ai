@@ -22,7 +22,7 @@ export function PlanLedgerSummaryCard(props: { collapsed: boolean }) {
           <Link
             to="/settings/billing"
             aria-label="查看订阅与账本"
-            className="flex h-9 w-full items-center justify-center rounded-lg bg-surface-subtle text-brand-action transition-colors hover:bg-surface-hover"
+            className="mx-auto flex h-9 w-9 items-center justify-center rounded-sm bg-surface/80 text-brand shadow-xs transition-colors hover:bg-surface"
           >
             <Wallet className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
           </Link>
@@ -34,7 +34,7 @@ export function PlanLedgerSummaryCard(props: { collapsed: boolean }) {
       <Tooltip content={tooltipText}>
         <div
           aria-label={tooltipText}
-          className="flex h-9 w-full items-center justify-center rounded-lg bg-surface-subtle text-content-muted"
+          className="mx-auto flex h-9 w-9 items-center justify-center rounded-sm bg-surface/70 text-content-muted"
         >
           <Wallet className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
         </div>
@@ -43,7 +43,7 @@ export function PlanLedgerSummaryCard(props: { collapsed: boolean }) {
   }
 
   const cardBody = (
-    <div className="space-y-2 rounded-xl bg-surface-subtle p-3 transition-colors hover:bg-surface-hover">
+    <div className="space-y-2 rounded-md border border-hairline bg-surface p-2.5 shadow-xs transition-colors hover:border-outline">
       <div className="flex items-center justify-between gap-2">
         <span className="truncate text-label font-semibold text-content">{tenant.planName}</span>
         <StatusBadge tone="blue">{tenant.planCode}</StatusBadge>
@@ -52,17 +52,17 @@ export function PlanLedgerSummaryCard(props: { collapsed: boolean }) {
         <div className="space-y-1 text-label">
           <div className="flex items-center justify-between text-content-muted">
             <span>算力积分</span>
-            <span className="font-mono font-medium text-content">
+            <span className="font-mono font-medium tabular-nums text-content">
               {tenant.creditBalance.toLocaleString()} 点
             </span>
           </div>
           <div className="flex items-center justify-between text-content-muted">
             <span>通讯余额</span>
-            <span className="font-mono font-medium text-content">¥{telecomYuan}</span>
+            <span className="font-mono font-medium tabular-nums text-content">¥{telecomYuan}</span>
           </div>
         </div>
       ) : (
-        <div className="text-[11px] text-content-muted">当前角色仅展示套餐版本</div>
+        <div className="text-[11px] text-content-subtle">当前角色仅展示套餐版本</div>
       )}
     </div>
   );

@@ -53,7 +53,7 @@ flowchart LR
 
 ## 5. UI 视觉与交互（按需）
 
-<!-- 纯后端省略。新页面或布局/交互变化提供可视依据；局部文案变更可仅列位置、状态和最终文案。 -->
+<!-- 纯后端省略。凡涉及 packages/ui、apps/web-* 或 apps/desktop-agent，必须先加载 .agents/skills/lingshu-ui-ux/SKILL.md 对齐视觉阶梯、零紫色、去 ERP 化与文案规范；验收标准需包含 web-design-guidelines 离线逐行审计（references/command.md）。 -->
 
 ### UI-01：{页面或组件}
 

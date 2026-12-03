@@ -147,16 +147,16 @@ export function AppShell(props: AppShellProps) {
   const shortcutLabel = isMacPlatform() ? '⌘K' : 'Ctrl K';
 
   const renderSidebarContent = (collapsed: boolean, onSelectItem: () => void) => (
-    <div className="flex h-full min-h-0 flex-col bg-surface">
+    <div className="flex h-full min-h-0 flex-col bg-canvas">
       {props.sidebarHeader ? (
-        <div className={`shrink-0 border-b border-hairline ${collapsed ? 'p-2' : 'p-3'}`}>
+        <div className={`shrink-0 ${collapsed ? 'px-2 pb-2 pt-1' : 'px-3 pb-2 pt-1'}`}>
           {props.sidebarHeader({ collapsed })}
         </div>
       ) : null}
 
       <nav
         aria-label={props.navAriaLabel}
-        className={`min-h-0 flex-1 overflow-y-auto py-3 ${collapsed ? 'px-2' : 'px-3'}`}
+        className={`min-h-0 flex-1 overflow-y-auto py-2 ${collapsed ? 'px-2' : 'px-3'}`}
       >
         <div className="space-y-4">
           {props.navGroups
@@ -166,10 +166,10 @@ export function AppShell(props: AppShellProps) {
                 {group.title ? (
                   collapsed ? (
                     groupIndex > 0 ? (
-                      <div className="mx-2 my-2 border-t border-hairline" aria-hidden="true" />
+                      <div className="mx-2 my-2 border-t border-outline/70" aria-hidden="true" />
                     ) : null
                   ) : (
-                    <div className="px-2.5 pb-1 pt-1 text-label font-medium text-content-muted">
+                    <div className="px-2.5 pb-1 pt-1 text-label font-medium text-content-subtle">
                       {group.title}
                     </div>
                   )
@@ -179,10 +179,10 @@ export function AppShell(props: AppShellProps) {
                   {group.items.map((item) => {
                     const active = isNavItemActive(props.activePath, item.path);
                     const linkClass = [
-                      'group flex items-center rounded-lg text-body font-medium transition-colors',
-                      collapsed ? 'h-10 justify-center px-0' : 'h-9 gap-2.5 px-2.5',
+                      'group flex items-center rounded-sm text-body font-medium transition-colors duration-150',
+                      collapsed ? 'mx-auto h-9 w-9 justify-center px-0' : 'h-9 gap-2.5 px-2.5',
                       active
-                        ? 'bg-surface-selected text-brand-action'
+                        ? 'bg-surface text-brand shadow-xs'
                         : 'text-content hover:bg-surface-hover',
                     ].join(' ');
 
@@ -196,7 +196,7 @@ export function AppShell(props: AppShellProps) {
                       <>
                         <span
                           className={`flex shrink-0 items-center justify-center ${
-                            active ? 'text-brand-action' : 'text-content-muted group-hover:text-content'
+                            active ? 'text-brand' : 'text-content-muted group-hover:text-content'
                           }`}
                           aria-hidden="true"
                         >
@@ -207,13 +207,13 @@ export function AppShell(props: AppShellProps) {
                             <span className="min-w-0 flex-1 truncate">{item.label}</span>
                             {item.locked ? (
                               <Lock
-                                className="h-3.5 w-3.5 shrink-0 text-content-muted"
+                                className="h-3.5 w-3.5 shrink-0 text-content-subtle"
                                 strokeWidth={1.75}
                                 aria-label={item.lockHint ?? '需升级套餐开通'}
                               />
                             ) : showBadge ? (
                               <span
-                                className={`inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 text-label font-mono font-medium leading-none ${badgeTone}`}
+                                className={`inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 font-mono text-label font-medium leading-none tabular-nums ${badgeTone}`}
                               >
                                 {item.badge}
                               </span>
@@ -251,7 +251,7 @@ export function AppShell(props: AppShellProps) {
       </nav>
 
       {props.sidebarFooter ? (
-        <div className={`shrink-0 border-t border-hairline ${collapsed ? 'p-2' : 'p-3'}`}>
+        <div className={`shrink-0 ${collapsed ? 'p-2' : 'p-3'}`}>
           {props.sidebarFooter({ collapsed })}
         </div>
       ) : null}
@@ -260,16 +260,16 @@ export function AppShell(props: AppShellProps) {
 
   return (
     <TooltipProvider>
-      <div className="flex h-screen min-h-0 flex-col overflow-hidden bg-surface text-content">
+      <div className="flex h-screen min-h-0 flex-col overflow-hidden bg-canvas text-content">
         <a
           href="#main-content"
-          className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-brand-action focus:px-3 focus:py-1.5 focus:text-label focus:font-medium focus:text-on-action"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-sm focus:bg-brand-action focus:px-3 focus:py-1.5 focus:text-label focus:font-medium focus:text-on-action"
         >
           跳到主内容
         </a>
 
-        <header className="z-20 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-hairline bg-surface px-4">
-          <div className="flex min-w-0 items-center gap-2.5">
+        <header className="z-20 flex h-12 shrink-0 items-center justify-between gap-3 bg-canvas px-4">
+          <div className="flex min-w-0 items-center gap-2">
             {/* 窄屏（< 1024px）左侧抽屉触发按钮 */}
             <Dialog.Root open={mobileDrawerOpen} onOpenChange={setMobileDrawerOpen}>
               <Dialog.Trigger asChild>
@@ -277,9 +277,9 @@ export function AppShell(props: AppShellProps) {
                   ref={mobileTriggerRef}
                   type="button"
                   aria-label="打开导航栏"
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-content-muted hover:bg-surface-hover hover:text-content lg:hidden"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-sm text-content-muted transition-colors hover:bg-surface-hover hover:text-content lg:hidden"
                 >
-                  <Menu className="h-4.5 w-4.5" strokeWidth={1.75} aria-hidden="true" />
+                  <Menu className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                 </button>
               </Dialog.Trigger>
               <Dialog.Portal>
@@ -291,16 +291,16 @@ export function AppShell(props: AppShellProps) {
                     event.preventDefault();
                     mobileTriggerRef.current.focus({ preventScroll: true });
                   }}
-                  className="fixed inset-y-0 left-0 z-40 flex w-[260px] flex-col border-r border-outline bg-surface shadow-overlay lg:hidden"
+                  className="fixed inset-y-0 left-0 z-40 flex w-[260px] flex-col border-r border-hairline bg-canvas shadow-overlay lg:hidden"
                 >
-                  <div className="flex h-14 shrink-0 items-center justify-between border-b border-hairline px-4">
+                  <div className="flex h-12 shrink-0 items-center justify-between border-b border-hairline px-4">
                     <Dialog.Title className="text-body font-semibold text-content">
                       {props.navAriaLabel}
                     </Dialog.Title>
                     <Dialog.Close
                       type="button"
                       aria-label="关闭导航栏"
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-content-muted hover:bg-surface-hover hover:text-content"
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-sm text-content-muted transition-colors hover:bg-surface-hover hover:text-content"
                     >
                       <X className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                     </Dialog.Close>
@@ -312,7 +312,7 @@ export function AppShell(props: AppShellProps) {
               </Dialog.Portal>
             </Dialog.Root>
 
-            <div className="flex min-w-0 items-center gap-2.5">{props.brand}</div>
+            <div className="flex min-w-0 items-center gap-2">{props.brand}</div>
 
             {/* 桌面端（>= 1024px）折叠/展开按钮 */}
             <Tooltip content={desktopCollapsed ? '展开导航栏' : '收起导航栏'} side="bottom">
@@ -321,7 +321,7 @@ export function AppShell(props: AppShellProps) {
                 aria-label={desktopCollapsed ? '展开导航栏' : '收起导航栏'}
                 aria-pressed={desktopCollapsed}
                 onClick={toggleDesktopCollapsed}
-                className="hidden h-8 w-8 items-center justify-center rounded-lg text-content-muted hover:bg-surface-hover hover:text-content lg:inline-flex"
+                className="hidden h-8 w-8 items-center justify-center rounded-sm text-content-muted transition-colors hover:bg-surface-hover hover:text-content lg:inline-flex"
               >
                 {desktopCollapsed ? (
                   <PanelLeftOpen className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
@@ -338,13 +338,13 @@ export function AppShell(props: AppShellProps) {
                 type="button"
                 onClick={props.onSearchTrigger}
                 aria-label={props.searchPlaceholder ?? '全局搜索'}
-                className="hidden h-8 w-56 items-center justify-between gap-2 rounded-lg border border-outline bg-surface-subtle px-2.5 text-label text-content-muted transition-colors hover:border-control-outline hover:bg-surface md:inline-flex"
+                className="hidden h-8 w-60 items-center justify-between gap-2 rounded-sm border border-outline bg-surface px-2.5 text-label text-content-subtle transition-colors hover:border-control-outline hover:text-content-muted md:inline-flex"
               >
                 <span className="flex min-w-0 items-center gap-1.5">
                   <Search className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
                   <span className="truncate">{props.searchPlaceholder ?? '全局搜索…'}</span>
                 </span>
-                <kbd className="shrink-0 rounded border border-outline bg-surface px-1.5 py-0.5 font-mono text-[11px] leading-none text-content-muted">
+                <kbd className="shrink-0 rounded-xs border border-hairline bg-surface-subtle px-1.5 py-0.5 font-mono text-[11px] leading-none text-content-muted">
                   {shortcutLabel}
                 </kbd>
               </button>
@@ -355,20 +355,21 @@ export function AppShell(props: AppShellProps) {
 
         <div className="flex min-h-0 flex-1 overflow-hidden">
           <aside
-            className={`hidden shrink-0 border-r border-hairline bg-surface transition-[width] lg:flex lg:flex-col ${
-              desktopCollapsed ? 'w-16' : sidebarExpandedWidth
+            className={`hidden shrink-0 bg-canvas transition-[width] duration-150 lg:flex lg:flex-col ${
+              desktopCollapsed ? 'w-[60px]' : sidebarExpandedWidth
             }`}
           >
             {renderSidebarContent(desktopCollapsed, () => undefined)}
           </aside>
 
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden bg-surface-subtle/40">
+          {/* 纯白圆角主画布（桌面端以 12px 左上圆角与极细顶左描边浮起，告别传统十字硬分割） */}
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface lg:rounded-tl-xl lg:border-l lg:border-t lg:border-hairline">
             {props.topBanner ? <div className="shrink-0">{props.topBanner}</div> : null}
             <main
               id="main-content"
               tabIndex={-1}
               className={`min-h-0 min-w-0 flex-1 overflow-y-auto focus:outline-none ${
-                props.canvasMode === 'immersive' ? 'flex flex-col bg-surface' : ''
+                props.canvasMode === 'immersive' ? 'flex flex-col' : ''
               }`}
             >
               {props.children}
@@ -398,12 +399,12 @@ export function PageContainer(props: PageContainerProps) {
   }
 
   return (
-    <div className="mx-auto w-full max-w-[1200px] space-y-5 px-6 py-6">
+    <div className="mx-auto w-full max-w-[1200px] space-y-6 px-6 py-6 lg:px-8">
       {(props.title || props.description || props.actions) ? (
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0 space-y-1">
             {props.title ? (
-              <h1 className="text-heading font-semibold text-content">{props.title}</h1>
+              <h1 className="text-heading font-semibold tracking-tight text-content">{props.title}</h1>
             ) : null}
             {props.description ? (
               <p className="text-body text-content-muted">{props.description}</p>

@@ -208,12 +208,12 @@ describe('@lingshu/ui 共享壳层与统一状态组件', () => {
   it('AuthLayout、PageSkeleton、EmptyState 与 ComingSoonState 应正常渲染', () => {
     const onBack = vi.fn();
     render(
-      <AuthLayout title="登录灵枢 AI 商家工作台">
+      <AuthLayout title="登录灵枢 AI">
         <p>认证占位内容</p>
       </AuthLayout>,
     );
-    expect(screen.getByRole('heading', { name: '登录灵枢 AI 商家工作台' })).toBeTruthy();
-    expect(screen.getByText('多 Agent 协同')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '登录灵枢 AI' })).toBeTruthy();
+    expect(screen.getByText('AI 经营任务协作流')).toBeTruthy();
     cleanup();
 
     render(
@@ -251,8 +251,8 @@ describe('@lingshu/ui 共享壳层与统一状态组件', () => {
     );
 
     expect(screen.getByText('9.9 元企业认证立返 50 元算力积分')).toBeTruthy();
-    expect(screen.getByText('数据安全合规')).toBeTruthy();
-    expect(screen.getByText('60秒')).toBeTruthy();
+    expect(screen.getByText(/数据安全合规/)).toBeTruthy();
+    expect(screen.getByText('全域内容策划与合规预审')).toBeTruthy();
 
     const pwdInput = screen.getByPlaceholderText('请输入密码') as HTMLInputElement;
     expect(pwdInput.type).toBe('password');
@@ -263,11 +263,11 @@ describe('@lingshu/ui 共享壳层与统一状态组件', () => {
     cleanup();
 
     render(
-      <AuthLayout title="登录灵枢 AI 管理控制台" variant="admin">
+      <AuthLayout title="登录管理控制台" variant="admin">
         <p>管理员表单</p>
       </AuthLayout>,
     );
-    expect(screen.getByText('平台治理控制台')).toBeTruthy();
-    expect(screen.getByText('多租户治理')).toBeTruthy();
+    expect(screen.getByText('安全可控的平台治理中枢')).toBeTruthy();
+    expect(screen.getByText('平台运行态势总览')).toBeTruthy();
   });
 });

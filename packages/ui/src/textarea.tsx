@@ -19,10 +19,10 @@ export function Textarea({
       disabled={disabled}
       aria-invalid={ariaInvalid}
       className={cn(
-        'w-full rounded-lg border bg-surface px-3.5 py-2.5 text-body text-content transition-all duration-150 placeholder:text-content-muted/70 focus:outline-none disabled:cursor-not-allowed disabled:bg-surface-subtle disabled:opacity-65',
+        'w-full rounded-sm border bg-surface px-3 py-2 text-body text-content transition-colors duration-150 placeholder:text-content-subtle focus:outline-none disabled:cursor-not-allowed disabled:bg-surface-subtle disabled:opacity-65',
         isInvalid
-          ? 'border-danger hover:border-danger focus:border-danger focus:ring-[3px] focus:ring-danger/15'
-          : 'border-control-outline hover:border-brand/60 focus:border-brand focus:ring-[3px] focus:ring-brand/15',
+          ? 'border-danger hover:border-danger focus:border-danger focus:ring-2 focus:ring-danger/15'
+          : 'border-control-outline hover:border-brand focus:border-brand focus:ring-2 focus:ring-brand/15',
         className,
       )}
     />

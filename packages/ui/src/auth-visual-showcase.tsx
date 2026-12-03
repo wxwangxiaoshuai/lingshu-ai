@@ -1,14 +1,5 @@
-import type { CSSProperties, ReactNode } from 'react';
-import {
-  Activity,
-  Bot,
-  FileSearch,
-  Globe,
-  Layers,
-  ShieldCheck,
-  Sparkles,
-  Zap,
-} from 'lucide-react';
+import type { CSSProperties } from 'react';
+import { CheckCircle2, ShieldCheck, Sparkles } from 'lucide-react';
 import { BrandLogo } from './brand-logo.js';
 
 export interface AuthVisualShowcaseProps {
@@ -16,171 +7,125 @@ export interface AuthVisualShowcaseProps {
   readonly highlights?: readonly string[];
 }
 
-interface ValueMetricCard {
-  readonly metric: string;
-  readonly tag: string;
-  readonly desc: string;
-  readonly icon: ReactNode;
-}
-
-const MERCHANT_CARDS: readonly ValueMetricCard[] = [
-  {
-    metric: '60秒',
-    tag: '极速开店',
-    desc: '自助注册即建企业与默认总店，零门槛开启经营',
-    icon: <Zap className="h-4 w-4 text-brand" strokeWidth={2} aria-hidden="true" />,
-  },
-  {
-    metric: '全域',
-    tag: '高效获客',
-    desc: '多平台内容增长与 GEO 引擎优化，持续沉淀线索',
-    icon: <Globe className="h-4 w-4 text-accent" strokeWidth={2} aria-hidden="true" />,
-  },
-  {
-    metric: '7×24h',
-    tag: '数字员工',
-    desc: '多角色 Agent 自动协同，线索跟进与经营简报闭环',
-    icon: <Bot className="h-4 w-4 text-brand" strokeWidth={2} aria-hidden="true" />,
-  },
-  {
-    metric: '企业级',
-    tag: '隔离安全',
-    desc: '多租户 RLS 硬隔离与分级 HITL，关键动作可控可溯',
-    icon: <ShieldCheck className="h-4 w-4 text-accent" strokeWidth={2} aria-hidden="true" />,
-  },
-];
-
-const ADMIN_CARDS: readonly ValueMetricCard[] = [
-  {
-    metric: 'RLS',
-    tag: '多租户隔离',
-    desc: 'PG16 行级安全策略与租户生命周期状态全量观测',
-    icon: <Layers className="h-4 w-4 text-brand" strokeWidth={2} aria-hidden="true" />,
-  },
-  {
-    metric: '双账本',
-    tag: '算力计价',
-    desc: '实时毛利监控与计价倍率热更新，收益清晰透明',
-    icon: <Activity className="h-4 w-4 text-accent" strokeWidth={2} aria-hidden="true" />,
-  },
-  {
-    metric: '秒级',
-    tag: '会话强踢',
-    desc: 'Redis 双端隔离会话治理，单账号与整租户即时下线',
-    icon: <ShieldCheck className="h-4 w-4 text-brand" strokeWidth={2} aria-hidden="true" />,
-  },
-  {
-    metric: '全链路',
-    tag: '合规审计',
-    desc: 'KYB 复核与高敏操作审计日志完整留痕可追溯',
-    icon: <FileSearch className="h-4 w-4 text-accent" strokeWidth={2} aria-hidden="true" />,
-  },
-];
-
 const LEFT_CANVAS_STYLE: CSSProperties = {
   backgroundImage: [
-    'radial-gradient(circle at 14% 16%, color-mix(in srgb, var(--color-brand) 14%, transparent) 0%, transparent 50%)',
-    'radial-gradient(circle at 86% 84%, color-mix(in srgb, var(--color-accent) 16%, transparent) 0%, transparent 48%)',
-    'linear-gradient(155deg, var(--color-surface-selected) 0%, var(--color-surface) 48%, var(--color-surface-selected) 100%)',
+    'radial-gradient(circle at 16% 14%, color-mix(in srgb, var(--color-brand) 7%, transparent) 0%, transparent 48%)',
+    'radial-gradient(circle at 86% 86%, color-mix(in srgb, var(--color-accent) 7%, transparent) 0%, transparent 46%)',
+    'linear-gradient(160deg, var(--color-surface-selected) 0%, var(--color-canvas) 54%, var(--color-surface) 100%)',
   ].join(', '),
 };
 
+const MERCHANT_PREVIEW_TASKS = [
+  { label: '全域内容策划与合规预审', status: '已通过' },
+  { label: '高意向线索分级跟进', status: '执行中' },
+  { label: '门店经营简报自动汇总', status: '已同步' },
+] as const;
+
+const ADMIN_PREVIEW_METRICS = [
+  { label: '多租户行级隔离', value: 'RLS 100%' },
+  { label: '双账本实时计价', value: '正常观测' },
+  { label: '会话安全治理', value: '秒级生效' },
+] as const;
+
 /**
- * 灵枢风轻盈科技感认证页左侧展示区：
- * 通透冰蓝/青渐变画布 + 2×2 纯白微磨砂悬浮价值卡，零沉重外框、零紫色、100% 语义 Token
+ * 灵枢极简非对称认证页左侧秩序展示画布：
+ * 低饱和度蓝白弥散背景 + 品牌标语 + 单块抽象产品秩序微缩视窗，彻底去除营销广告堆砌
  */
 export function AuthVisualShowcase({ variant = 'merchant', highlights }: AuthVisualShowcaseProps) {
   const isAdmin = variant === 'admin';
-  const cards = isAdmin ? ADMIN_CARDS : MERCHANT_CARDS;
-  const fallbackHighlights = isAdmin
-    ? ['多租户治理', '算力双账本', '秒级会话强踢', '全链路合规审计']
-    : ['多 Agent 协同', '全域获客增长', '私域转化经营', '数据飞轮进化'];
-  const tags = highlights ?? fallbackHighlights;
+  const footerSummary =
+    highlights && highlights.length > 0
+      ? highlights.join(' · ')
+      : isAdmin
+        ? '多租户数据隔离 · 全链路合规审计 · 会话安全治理'
+        : '多租户数据隔离 · 全链路合规审计 · 分级人工确认';
 
   return (
     <section
       aria-label="平台介绍"
       style={LEFT_CANVAS_STYLE}
-      className="hidden flex-col justify-between px-10 py-10 xl:px-14 lg:flex"
+      className="hidden flex-col justify-between border-r border-hairline px-10 py-9 xl:px-14 lg:flex"
     >
-      <div className="flex items-center gap-3">
+      <div className="flex items-center">
         <BrandLogo size="sm" />
-        <span className="border-l border-outline pl-3 text-label text-content-muted">
-          连接全域流量，驱动数字员工自主经营
-        </span>
       </div>
 
-      <div className="mx-auto my-auto w-full max-w-[480px] space-y-6 py-8">
+      <div className="mx-auto my-auto w-full max-w-[420px] space-y-7 py-6">
         <div className="space-y-2.5">
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-surface/85 px-3 py-1 text-label font-medium text-brand shadow-xs backdrop-blur-sm">
-            <Sparkles className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
-            <span>{isAdmin ? '平台运营治理控制台' : 'AI 经营总管家'}</span>
-          </div>
-          <h2 className="text-[28px] font-bold leading-snug tracking-tight text-content">
-            {isAdmin ? (
-              <>
-                安全可控的{' '}
-                <span className="bg-gradient-to-r from-brand to-accent bg-clip-text text-transparent">
-                  平台治理控制台
-                </span>
-              </>
-            ) : (
-              <>
-                免费体验{' '}
-                <span className="bg-gradient-to-r from-brand to-accent bg-clip-text text-transparent">
-                  灵枢 AI 企业经营平台
-                </span>
-              </>
-            )}
+          <h2 className="text-[26px] font-semibold leading-snug tracking-tight text-content">
+            {isAdmin ? '安全可控的平台治理中枢' : '连接全域流量，驱动自主经营'}
           </h2>
           <p className="text-body leading-relaxed text-content-muted">
             {isAdmin
-              ? '多租户 RLS 隔离、算力双账本与会话安全治理一站式观测'
-              : '面向中小企业的全域获客与私域经营闭环 AI-Native SaaS'}
+              ? '多租户隔离、双账本计价与高敏合规审计一站式观测'
+              : '面向中小企业的 AI 原生获客与私域经营闭环工作台'}
           </p>
         </div>
 
-        {/* 2x2 灵枢风悬浮纯白数据/能力卡片 */}
-        <div className="grid grid-cols-2 gap-3.5">
-          {cards.map((card) => (
-            <div
-              key={card.tag}
-              className="flex flex-col justify-between rounded-2xl border border-surface bg-surface/90 p-5 shadow-card backdrop-blur-md transition-transform duration-150 hover:-translate-y-0.5"
-            >
-              <div className="space-y-2">
-                <div className="flex items-baseline gap-1.5">
-                  <span className="text-[22px] font-bold tracking-tight text-brand">
-                    {card.metric}
-                  </span>
-                  <span className="text-label font-semibold text-content">{card.tag}</span>
-                </div>
-                <p className="text-label leading-relaxed text-content-muted">{card.desc}</p>
-              </div>
-              <div className="mt-4 flex items-center gap-1.5 text-label font-medium text-content-muted">
-                <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-surface-selected/80">
-                  {card.icon}
-                </span>
-                <span>{card.tag}</span>
-              </div>
+        {/* 单块抽象产品秩序微缩视窗 */}
+        <div className="rounded-xl border border-hairline bg-surface/95 p-5 shadow-card backdrop-blur-sm">
+          <div className="flex items-center justify-between border-b border-hairline pb-3">
+            <div className="flex items-center gap-2">
+              <span className="inline-flex h-6 w-6 items-center justify-center rounded-sm bg-surface-selected text-brand">
+                {isAdmin ? (
+                  <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+                ) : (
+                  <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+                )}
+              </span>
+              <span className="text-label font-semibold text-content">
+                {isAdmin ? '平台运行态势总览' : 'AI 经营任务协作流'}
+              </span>
             </div>
-          ))}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 pt-1">
-          {tags.map((item) => (
-            <span
-              key={item}
-              className="rounded-full bg-surface/75 px-3 py-1 text-label font-medium text-content-muted backdrop-blur-sm"
-            >
-              {item}
+            <span className="inline-flex items-center gap-1 rounded-xs bg-success-subtle px-2 py-0.5 text-[11px] font-medium text-success">
+              <CheckCircle2 className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
+              <span>运行正常</span>
             </span>
-          ))}
+          </div>
+
+          {isAdmin ? (
+            <div className="mt-4 space-y-2.5">
+              {ADMIN_PREVIEW_METRICS.map((item) => (
+                <div
+                  key={item.label}
+                  className="flex items-center justify-between rounded-sm bg-surface-subtle/80 px-3 py-2.5 text-label"
+                >
+                  <span className="text-content-muted">{item.label}</span>
+                  <span className="font-mono font-medium text-content">{item.value}</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="mt-4 space-y-2.5">
+              {MERCHANT_PREVIEW_TASKS.map((task, idx) => (
+                <div
+                  key={task.label}
+                  className="flex items-center justify-between rounded-sm bg-surface-subtle/80 px-3 py-2.5 text-label"
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span
+                      aria-hidden="true"
+                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                        idx === 1 ? 'bg-brand' : 'bg-success'
+                      }`}
+                    />
+                    <span className="truncate text-content">{task.label}</span>
+                  </div>
+                  <span
+                    className={`shrink-0 font-medium ${
+                      idx === 1 ? 'text-brand' : 'text-content-muted'
+                    }`}
+                  >
+                    {task.status}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
-      <p className="text-label text-content-muted">
-        多租户数据隔离 · 全链路合规审计 · 分级人工确认（HITL）
-      </p>
+      <p className="text-label text-content-subtle">{footerSummary}</p>
     </section>
   );
 }

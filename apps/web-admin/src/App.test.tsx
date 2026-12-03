@@ -64,6 +64,11 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
       expect(screen.getByText('19')).toBeTruthy();
       expect(screen.getByText('7')).toBeTruthy();
     });
+
+    // 打开管理员菜单应展示中文角色「平台管理员」，无裸枚举 platform_admin
+    fireEvent.click(screen.getByRole('button', { name: /管理员菜单：/ }));
+    expect(screen.getAllByText('平台管理员').length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText('platform_admin')).toBeNull();
   });
 
   it('AC-02: /tenants 渲染商家租户表格；/billing 回归 ComingSoonState 占位', async () => {
@@ -135,7 +140,7 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
       expect(screen.getByRole('heading', { name: '401 未登录' })).toBeTruthy();
     });
     fireEvent.click(screen.getByRole('button', { name: '立即登录' }));
-    expect(screen.getByRole('heading', { name: '登录灵枢 AI 管理控制台' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '登录管理控制台' })).toBeTruthy();
     cleanup();
 
     // 403 失败点击「申请权限」弹 Toast（不误触发 refetch）
@@ -164,7 +169,7 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
 
     renderAdminApp('/overview', { status: 'unauthenticated', user: null });
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: '登录灵枢 AI 管理控制台' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: '登录管理控制台' })).toBeTruthy();
     });
     expect(screen.queryByRole('navigation', { name: '管理端主导航' })).toBeNull();
     cleanup();
@@ -182,7 +187,7 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
 
   it('AC-04 & BR-01: /login 渲染独立 AuthLayout，不展示侧边栏与自助注册/找回入口，仅支持手机号+密码登录', () => {
     renderAdminApp('/login', { status: 'unauthenticated', user: null });
-    expect(screen.getByRole('heading', { name: '登录灵枢 AI 管理控制台' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '登录管理控制台' })).toBeTruthy();
     expect(screen.queryByRole('navigation', { name: '管理端主导航' })).toBeNull();
     expect(screen.queryByText(/注册/)).toBeNull();
     expect(screen.queryByText(/忘记密码/)).toBeNull();
@@ -358,7 +363,7 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
     );
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: '登录灵枢 AI 管理控制台' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: '登录管理控制台' })).toBeTruthy();
     });
     expect(warnSpy).toHaveBeenCalledWith('登录状态已过期，请重新登录', { id: 'admin-session-expired' });
   });

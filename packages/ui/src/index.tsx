@@ -56,7 +56,7 @@ export {
 } from './error-page.js';
 export { AppErrorBoundary, type AppErrorBoundaryProps } from './error-boundary.js';
 
-/** 灵枢风语义状态胶囊 */
+/** 灵枢语义状态胶囊 */
 export function StatusBadge(props: {
   tone?: 'blue' | 'green' | 'orange' | 'red' | 'gray';
   children: ReactNode;
@@ -70,7 +70,7 @@ export function StatusBadge(props: {
   }[props.tone ?? 'gray'];
 
   return (
-    <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-label font-medium ${toneCls}`}>
+    <span className={`inline-flex items-center rounded-xs px-2 py-0.5 text-label font-medium leading-tight ${toneCls}`}>
       {props.children}
     </span>
   );
@@ -84,31 +84,31 @@ export function MetricCapsule(props: {
   highlight?: boolean;
 }) {
   return (
-    <div className={`rounded-2xl p-4 space-y-1 ${props.highlight ? 'bg-surface-selected' : 'bg-surface-subtle'}`}>
+    <div className={`space-y-1 rounded-md p-4 ${props.highlight ? 'bg-surface-selected' : 'bg-surface-subtle'}`}>
       <div className={`text-label ${props.highlight ? 'text-brand-action' : 'text-content-muted'}`}>{props.label}</div>
-      <div className={`text-metric font-semibold font-mono ${props.highlight ? 'text-brand-action' : 'text-content'}`}>{props.value}</div>
-      {props.subText ? <div className="text-label text-content-muted">{props.subText}</div> : null}
+      <div className={`font-mono text-metric font-semibold tabular-nums ${props.highlight ? 'text-brand-action' : 'text-content'}`}>{props.value}</div>
+      {props.subText ? <div className="text-label text-content-subtle">{props.subText}</div> : null}
     </div>
   );
 }
 
 /** 灵枢 1px 极轻描边卡片容器 */
 export function Card(props: { children: ReactNode; className?: string }) {
-  return <div className={`rounded-2xl border border-outline bg-surface p-5 ${props.className ?? ''}`}>{props.children}</div>;
+  return <div className={`rounded-lg border border-outline bg-surface p-5 ${props.className ?? ''}`}>{props.children}</div>;
 }
 
-/** L3 系统级顶部单行告警横幅 */
+/** L3 系统级顶部单行告警横幅（紧贴主画布顶缘） */
 export function TopBanner(props: { tone: 'warn' | 'error'; message: string; action?: ReactNode }) {
   const cls = props.tone === 'error' ? 'bg-danger-subtle text-danger' : 'bg-warning-subtle text-warning';
   return (
-    <div className={`flex min-h-10 flex-wrap items-center gap-2 py-2 justify-between px-6 text-label font-medium ${cls}`}>
+    <div className={`flex min-h-10 flex-wrap items-center justify-between gap-2 border-b border-hairline px-6 py-2 text-label font-medium ${cls}`}>
       <span>{props.message}</span>
       {props.action}
     </div>
   );
 }
 
-/** 灵枢风悬浮轻盈福利/引导条（圆角内嵌卡片、微渐变冰蓝底、紧凑 CTA 胶囊，替代生硬通栏横幅） */
+/** 灵枢轻量引导条（8px 圆角浅冰蓝细框，克制不喧宾夺主） */
 export function DismissibleNoticeBar(props: {
   badge?: string;
   message: string;
@@ -118,28 +118,28 @@ export function DismissibleNoticeBar(props: {
   onDismiss: () => void;
 }) {
   return (
-    <div className="px-6 pt-3.5">
+    <div className="px-6 pt-3.5 lg:px-8">
       <div
         role="status"
-        className="mx-auto flex max-w-[1200px] items-center justify-between gap-3 rounded-xl border border-brand/15 bg-gradient-to-r from-surface-selected/90 via-surface to-surface-selected/50 px-4 py-2.5 shadow-card"
+        className="mx-auto flex max-w-[1200px] items-center justify-between gap-3 rounded-md border border-brand/15 bg-surface-selected/60 px-3.5 py-2"
       >
-        <div className="flex min-w-0 items-center gap-2.5">
-          <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-brand/10 text-brand">
-            <Sparkles className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-sm bg-brand/10 text-brand">
+            <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
           </span>
           {props.badge ? (
-            <span className="hidden shrink-0 rounded-full bg-brand/10 px-2 py-0.5 text-[11px] font-semibold text-brand sm:inline-flex">
+            <span className="hidden shrink-0 rounded-xs bg-brand/10 px-1.5 py-0.5 text-[11px] font-medium text-brand sm:inline-flex">
               {props.badge}
             </span>
           ) : null}
           <span className="truncate text-label font-medium text-content">{props.message}</span>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5">
           {props.actionLabel && props.onAction ? (
             <button
               type="button"
               onClick={props.onAction}
-              className="inline-flex h-7 items-center rounded-full bg-brand/10 px-3 text-label font-medium text-brand transition-colors hover:bg-brand hover:text-on-action"
+              className="inline-flex h-7 items-center rounded-sm bg-surface px-2.5 text-label font-medium text-brand shadow-xs transition-colors hover:bg-brand hover:text-on-action"
             >
               {props.actionLabel}
             </button>
@@ -148,7 +148,7 @@ export function DismissibleNoticeBar(props: {
             type="button"
             aria-label={props.dismissAriaLabel ?? '关闭提示'}
             onClick={props.onDismiss}
-            className="inline-flex h-6 w-6 items-center justify-center rounded-full text-content-muted transition-colors hover:bg-surface-hover hover:text-content"
+            className="inline-flex h-6 w-6 items-center justify-center rounded-sm text-content-muted transition-colors hover:bg-surface-hover hover:text-content"
           >
             <X className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
           </button>
@@ -158,7 +158,7 @@ export function DismissibleNoticeBar(props: {
   );
 }
 
-/** 灵枢风 401/会话失效自动跳转过渡视图（免去用户手动点击确认，直接展示轻盈加载并跳转登录页） */
+/** 灵枢 401/会话失效自动跳转过渡视图（免去用户手动点击确认，直接展示轻盈加载并跳转登录页） */
 export function AuthRedirectingView(props: { message?: string }) {
   return (
     <div
@@ -168,16 +168,16 @@ export function AuthRedirectingView(props: { message?: string }) {
     >
       <span
         aria-hidden="true"
-        className="h-7 w-7 rounded-full border-2 border-brand/25 border-t-brand motion-safe:animate-spin"
+        className="h-6 w-6 rounded-full border-2 border-brand/20 border-t-brand motion-safe:animate-spin"
       />
-      <p className="text-body font-medium text-content">
+      <p className="text-body font-medium text-content-muted">
         {props.message ?? '登录状态已过期或尚未登录，正在前往登录页…'}
       </p>
     </div>
   );
 }
 
-/** L1 顶部居中轻 Toast 宿主（灵枢风语义配色：成功绿、信息蓝、警告琥珀、错误珊瑚红） */
+/** L1 顶部居中白底胶囊轻 Toast 宿主（移除 richColors 避免彩底冲突，仅图标呈现语义色） */
 export function AppToaster() {
   return (
     <>
@@ -186,10 +186,9 @@ export function AppToaster() {
         offset={20}
         duration={2500}
         visibleToasts={3}
-        richColors
         containerAriaLabel="消息提示"
       />
-      <Toaster id="notification" position="top-right" richColors containerAriaLabel="操作通知" />
+      <Toaster id="notification" position="top-right" containerAriaLabel="操作通知" />
     </>
   );
 }

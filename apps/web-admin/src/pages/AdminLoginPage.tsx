@@ -65,8 +65,8 @@ export function AdminLoginPage() {
 
   return (
     <AuthLayout
-      title="登录灵枢 AI 管理控制台"
-      subtitle="仅限平台运营与风控管理员访问"
+      title="登录管理控制台"
+      subtitle="灵枢 AI 平台运营与风控中心"
       variant="admin"
     >
       <form onSubmit={handleSubmit} className="space-y-4" noValidate>
@@ -76,6 +76,9 @@ export function AdminLoginPage() {
           {(control) => (
             <PhoneInput
               {...control}
+              name="mobile"
+              spellCheck={false}
+              className="h-control-auth"
               autoComplete="tel"
               disabled={submitting}
               placeholder="请输入 11 位手机号"
@@ -92,6 +95,8 @@ export function AdminLoginPage() {
           {(control) => (
             <PasswordInput
               {...control}
+              name="password"
+              className="h-control-auth"
               autoComplete="current-password"
               disabled={submitting}
               prefixIcon={<Lock className="h-4 w-4" strokeWidth={1.75} />}
@@ -105,17 +110,19 @@ export function AdminLoginPage() {
           )}
         </FormField>
 
-        <Button
-          type="submit"
-          variant="primary"
-          size="lg"
-          loading={submitting}
-          className="w-full"
-        >
-          登录管理控制台
-        </Button>
+        <div className="pt-2">
+          <Button
+            type="submit"
+            variant="primary"
+            size="lg"
+            loading={submitting}
+            className="h-control-auth w-full"
+          >
+            登录管理控制台
+          </Button>
+        </div>
 
-        <p className="pt-1 text-center text-label text-content-muted">
+        <p className="pt-1 text-center text-label text-content-subtle">
           平台管理员账号由运维初始化，如需重置密码请联系系统管理员
         </p>
       </form>

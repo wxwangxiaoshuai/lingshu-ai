@@ -27,7 +27,7 @@ export function Tooltip(props: {
         <TooltipPrimitive.Content
           side={props.side ?? 'right'}
           sideOffset={8}
-          className="z-50 rounded-lg border border-outline bg-surface px-2.5 py-1.5 text-label font-medium text-content shadow-overlay"
+          className="z-50 rounded-md border border-hairline bg-surface px-2.5 py-1.5 text-label font-medium text-content shadow-overlay"
         >
           {props.content}
         </TooltipPrimitive.Content>
@@ -64,7 +64,7 @@ export function Popover(props: {
           align={props.align ?? 'start'}
           side={props.side ?? 'bottom'}
           sideOffset={6}
-          className={`z-50 rounded-xl border border-outline bg-surface p-2 text-body text-content shadow-overlay ${props.contentClassName ?? ''}`}
+          className={`z-50 rounded-md border border-hairline bg-surface p-2 text-body text-content shadow-overlay ${props.contentClassName ?? ''}`}
         >
           {props.children}
         </PopoverPrimitive.Content>
@@ -83,7 +83,7 @@ export function Popover(props: {
         <TooltipPrimitive.Content
           side={props.tooltipSide ?? 'right'}
           sideOffset={8}
-          className="z-50 rounded-lg border border-outline bg-surface px-2.5 py-1.5 text-label font-medium text-content shadow-overlay"
+          className="z-50 rounded-md border border-hairline bg-surface px-2.5 py-1.5 text-label font-medium text-content shadow-overlay"
         >
           {props.tooltip}
         </TooltipPrimitive.Content>

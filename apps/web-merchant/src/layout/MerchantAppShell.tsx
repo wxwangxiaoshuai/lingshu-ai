@@ -201,6 +201,9 @@ export function MerchantAppShell() {
         navGroups={navGroups}
         activePath={location.pathname}
         canvasMode={canvasMode}
+        topBanner={
+          isTenantFrozen ? <TopBanner tone="error" message={frozenBannerMessage} /> : undefined
+        }
         sidebarHeader={({ collapsed }) => <StoreSwitcher collapsed={collapsed} />}
         sidebarFooter={({ collapsed }) => <PlanLedgerSummaryCard collapsed={collapsed} />}
         renderNavLink={({ item, active, onSelect, className, children }) => (
@@ -215,9 +218,7 @@ export function MerchantAppShell() {
           </Link>
         )}
       >
-        {isTenantFrozen ? (
-          <TopBanner tone="error" message={frozenBannerMessage} />
-        ) : showUnverifiedWelfareBanner ? (
+        {showUnverifiedWelfareBanner ? (
           <DismissibleNoticeBar
             badge="新用户专享"
             message="9.9 元完成企业认证立返 50 元算力积分，并可随时开通 AI 外呼与直播能力。"

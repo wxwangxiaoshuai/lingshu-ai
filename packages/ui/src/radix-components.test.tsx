@@ -9,6 +9,8 @@ import {
   Button,
   FormField,
   SelectInput,
+  StepRail,
+  TextInput,
   Textarea,
   UnderlineTabs,
 } from './index.js';
@@ -151,5 +153,33 @@ describe('@lingshu/ui Radix UI + shadcn 公用组件', () => {
     );
     fireEvent.mouseDown(screen.getByRole('tab', { name: '密码登录' }), { button: 0 });
     expect(onChange).toHaveBeenCalledWith('password');
+  });
+
+  it('TextInput 支持通过 cn() 确定覆盖外壳高度类，StepRail 区分四态指示与 aria-current', () => {
+    render(
+      <div>
+        <TextInput aria-label="登录手机号" className="h-control-auth" />
+        <StepRail
+          label="执行步骤"
+          steps={[
+            { id: '1', label: '读取素材', status: 'complete' },
+            { id: '2', label: '生成方案', status: 'current' },
+            { id: '3', label: '合规审核', status: 'blocked' },
+            { id: '4', label: '发布归档', status: 'pending' },
+          ]}
+        />
+      </div>,
+    );
+
+    const inputShell = screen.getByLabelText('登录手机号').parentElement!;
+    expect(inputShell.className).toContain('h-control-auth');
+    expect(inputShell.className).not.toContain('h-control-lg');
+
+    const currentStep = screen.getByText('生成方案').closest('li')!;
+    expect(currentStep).toHaveAttribute('aria-current', 'step');
+    expect(screen.getByText('已完成')).toBeTruthy();
+    expect(screen.getByText('进行中')).toBeTruthy();
+    expect(screen.getByText('受阻')).toBeTruthy();
+    expect(screen.getByText('待处理')).toBeTruthy();
   });
 });

@@ -6,6 +6,7 @@ import {
 } from 'react';
 import * as TabsPrimitive from '@radix-ui/react-tabs';
 import { ChevronDown, Eye, EyeOff } from 'lucide-react';
+import { cn } from './utils/cn.js';
 
 type FieldControlProps = {
   id: string;
@@ -63,18 +64,18 @@ export function FormField({
 
 /** 灵枢设计系统 统一输入框外壳样式：浅灰细边框 + Hover 提亮 + 单层柔和蓝光焦点环 */
 const INPUT_SHELL_BASE =
-  'group flex h-control-lg w-full items-center rounded-lg border bg-surface transition-all duration-150';
+  'group flex h-control-lg w-full items-center rounded-sm border bg-surface transition-colors duration-150';
 const INPUT_SHELL_NORMAL =
-  'border-control-outline hover:border-brand/60 focus-within:border-brand focus-within:ring-[3px] focus-within:ring-brand/15';
+  'border-control-outline hover:border-brand focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/15';
 const INPUT_SHELL_INVALID =
-  'border-danger hover:border-danger focus-within:border-danger focus-within:ring-[3px] focus-within:ring-danger/15';
+  'border-danger hover:border-danger focus-within:border-danger focus-within:ring-2 focus-within:ring-danger/15';
 
 export interface TextInputProps extends InputHTMLAttributes<HTMLInputElement> {
   readonly prefixIcon?: ReactNode;
   readonly suffix?: ReactNode;
 }
 
-/** 灵枢风公共文本输入框（全端统一） */
+/** 灵枢公共文本输入框（使用 cn 合并外部尺寸/高度类，确保如 h-control-auth 确定覆盖默认高度） */
 export function TextInput({
   className = '',
   prefixIcon,
@@ -86,9 +87,12 @@ export function TextInput({
   const isInvalid = Boolean(ariaInvalid);
   return (
     <div
-      className={`${INPUT_SHELL_BASE} ${isInvalid ? INPUT_SHELL_INVALID : INPUT_SHELL_NORMAL} ${
-        disabled ? 'bg-surface-subtle opacity-65' : ''
-      } ${className}`}
+      className={cn(
+        INPUT_SHELL_BASE,
+        isInvalid ? INPUT_SHELL_INVALID : INPUT_SHELL_NORMAL,
+        disabled && 'bg-surface-subtle opacity-65',
+        className,
+      )}
     >
       {prefixIcon ? (
         <span
@@ -102,9 +106,11 @@ export function TextInput({
         {...props}
         disabled={disabled}
         aria-invalid={ariaInvalid}
-        className={`h-full min-w-0 flex-1 bg-transparent text-body text-content placeholder:text-content-muted/70 focus:outline-none disabled:cursor-not-allowed ${
-          prefixIcon ? 'pl-2.5' : 'pl-3.5'
-        } ${suffix ? 'pr-2' : 'pr-3.5'}`}
+        className={cn(
+          'h-full min-w-0 flex-1 bg-transparent text-body text-content placeholder:text-content-subtle focus:outline-none disabled:cursor-not-allowed',
+          prefixIcon ? 'pl-2.5' : 'pl-3',
+          suffix ? 'pr-2' : 'pr-3',
+        )}
       />
       {suffix ? <div className="flex shrink-0 items-center pr-2">{suffix}</div> : null}
     </div>
@@ -115,7 +121,7 @@ export interface PhoneInputProps extends Omit<InputHTMLAttributes<HTMLInputEleme
   readonly countryCode?: string;
 }
 
-/** 灵枢风统一手机号输入框（+86 区号分隔 + 11 位手机号，全端公共复用） */
+/** 灵枢统一手机号输入框（+86 区号分隔 + 11 位手机号，全端公共复用） */
 export function PhoneInput({
   countryCode = '+86',
   className = '',
@@ -126,9 +132,12 @@ export function PhoneInput({
   const isInvalid = Boolean(ariaInvalid);
   return (
     <div
-      className={`${INPUT_SHELL_BASE} ${isInvalid ? INPUT_SHELL_INVALID : INPUT_SHELL_NORMAL} ${
-        disabled ? 'bg-surface-subtle opacity-65' : ''
-      } ${className}`}
+      className={cn(
+        INPUT_SHELL_BASE,
+        isInvalid ? INPUT_SHELL_INVALID : INPUT_SHELL_NORMAL,
+        disabled && 'bg-surface-subtle opacity-65',
+        className,
+      )}
     >
       <div
         className="flex h-full shrink-0 items-center gap-1 border-r border-hairline px-3 text-body font-medium text-content select-none"
@@ -144,7 +153,7 @@ export function PhoneInput({
         maxLength={props.maxLength ?? 11}
         disabled={disabled}
         aria-invalid={ariaInvalid}
-        className="h-full min-w-0 flex-1 bg-transparent px-3.5 text-body text-content placeholder:text-content-muted/70 focus:outline-none disabled:cursor-not-allowed"
+        className="h-full min-w-0 flex-1 bg-transparent px-3 text-body text-content placeholder:text-content-subtle focus:outline-none disabled:cursor-not-allowed"
       />
     </div>
   );
@@ -156,7 +165,7 @@ export interface SmsCodeInputProps extends Omit<InputHTMLAttributes<HTMLInputEle
   readonly onSendCode: () => void;
 }
 
-/** 灵枢风内嵌动作验证码输入框（框内右侧「获取验证码」/「60s 后重发」，轻盈一体化） */
+/** 灵枢内嵌动作验证码输入框（框内右侧「获取验证码」/「60s 后重发」，倒计时采用等宽数字防抖动） */
 export function SmsCodeInput({
   cooldownSeconds,
   sending = false,
@@ -177,11 +186,13 @@ export function SmsCodeInput({
           type="button"
           disabled={btnDisabled}
           onClick={onSendCode}
-          className={`shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-body font-medium transition-colors ${
+          className={cn(
+            'shrink-0 whitespace-nowrap rounded-sm px-2.5 py-1 text-body font-medium transition-colors',
+            cooldownSeconds > 0 && 'font-mono tabular-nums',
             btnDisabled
-              ? 'cursor-not-allowed text-content-muted'
-              : 'text-brand hover:bg-surface-selected/70 hover:text-brand-action'
-          }`}
+              ? 'cursor-not-allowed text-content-subtle'
+              : 'text-brand hover:bg-surface-selected/70 hover:text-brand-action',
+          )}
         >
           {sending ? '发送中…' : cooldownSeconds > 0 ? `${cooldownSeconds}s 后重发` : '获取验证码'}
         </button>
@@ -194,7 +205,7 @@ export interface PasswordInputProps extends Omit<InputHTMLAttributes<HTMLInputEl
   readonly prefixIcon?: ReactNode;
 }
 
-/** 灵枢风密码输入框（单眼睛显隐切换，已通过 CSS 屏蔽浏览器原生重复图标） */
+/** 灵枢密码输入框（单眼睛显隐切换，已通过 CSS 屏蔽浏览器原生重复图标） */
 export function PasswordInput({ className = '', prefixIcon, ...props }: PasswordInputProps) {
   const [visible, setVisible] = useState(false);
   return (
@@ -206,7 +217,7 @@ export function PasswordInput({ className = '', prefixIcon, ...props }: Password
       suffix={
         <button
           type="button"
-          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-content-muted transition-colors hover:bg-surface-hover hover:text-content disabled:opacity-50"
+          className="inline-flex h-7 w-7 items-center justify-center rounded-sm text-content-muted transition-colors hover:bg-surface-hover hover:text-content disabled:opacity-50"
           aria-label={visible ? '隐藏密码' : '显示密码'}
           aria-controls={props.id}
           disabled={props.disabled}
@@ -228,7 +239,7 @@ export interface UnderlineTabItem<T extends string> {
   readonly label: string;
 }
 
-/** 灵枢风轻盈下划线 Tab 切换条（基于 Radix Tabs 原语，激活态品牌蓝短圆角下划线） */
+/** 灵枢轻盈下划线 Tab 切换条（基于 Radix Tabs 原语，通栏 1px 极轻基线 + 激活态品牌蓝底条） */
 export function UnderlineTabs<T extends string>(props: {
   ariaLabel: string;
   items: readonly UnderlineTabItem<T>[];
@@ -242,7 +253,7 @@ export function UnderlineTabs<T extends string>(props: {
     >
       <TabsPrimitive.List
         aria-label={props.ariaLabel}
-        className="flex items-center gap-6"
+        className="flex items-center gap-6 border-b border-hairline"
       >
         {props.items.map((item) => {
           const active = item.value === props.value;
@@ -250,9 +261,10 @@ export function UnderlineTabs<T extends string>(props: {
             <TabsPrimitive.Trigger
               key={item.value}
               value={item.value}
-              className={`relative pb-2.5 text-body font-medium transition-colors focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30 ${
-                active ? 'text-brand' : 'text-content-muted hover:text-content'
-              }`}
+              className={cn(
+                'relative -mb-px pb-2.5 text-body font-medium transition-colors focus-visible:rounded-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/25',
+                active ? 'text-brand' : 'text-content-muted hover:text-content',
+              )}
             >
               {item.label}
               {active ? (

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { X } from 'lucide-react';
 import { toast } from 'sonner';
 
 type NotificationProps = {
@@ -28,7 +29,7 @@ function NotificationCard({ title, description, action, toastId }: NotificationP
 
   return (
     <div
-      className="flex w-full items-start gap-3 rounded-2xl border border-outline bg-surface p-4 text-content shadow-overlay"
+      className="flex w-full items-start gap-3 rounded-lg border border-hairline bg-surface p-4 text-content shadow-overlay"
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       onFocus={() => setFocused(true)}
@@ -37,16 +38,29 @@ function NotificationCard({ title, description, action, toastId }: NotificationP
       }}
     >
       <div className="min-w-0 flex-1 space-y-1">
-        <p className="text-body font-semibold">{title}</p>
+        <p className="text-body font-semibold text-content">{title}</p>
         {description && <p className="text-label text-content-muted">{description}</p>}
         {action && (
-          <button type="button" className="rounded-lg text-label font-medium text-brand-action" onClick={() => {
-            action.onClick();
-            toast.dismiss(toastId);
-          }}>{action.label}</button>
+          <button
+            type="button"
+            className="mt-1 inline-flex rounded-sm text-label font-medium text-brand hover:text-brand-action hover:underline"
+            onClick={() => {
+              action.onClick();
+              toast.dismiss(toastId);
+            }}
+          >
+            {action.label}
+          </button>
         )}
       </div>
-      <button type="button" className="rounded-lg px-1 text-content-muted" aria-label="关闭通知" onClick={() => toast.dismiss(toastId)}>×</button>
+      <button
+        type="button"
+        className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-sm text-content-muted transition-colors hover:bg-surface-hover hover:text-content"
+        aria-label="关闭通知"
+        onClick={() => toast.dismiss(toastId)}
+      >
+        <X className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+      </button>
     </div>
   );
 }

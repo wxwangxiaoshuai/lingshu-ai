@@ -35,7 +35,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
   it('AC-01: tenant_owner 访问 / 自动重定向至 /workbench，展示 10 个一级入口与双账本摘要卡', () => {
     renderMerchantApp('/');
 
-    expect(screen.getByRole('heading', { name: 'AI 经营总管家' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '有什么经营任务需要协助？' })).toBeTruthy();
     const nav = screen.getByRole('navigation', { name: '商家端主导航' });
     const links = nav.querySelectorAll('a');
     expect(links).toHaveLength(10);
@@ -45,6 +45,10 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
 
     expect(screen.getByText('12,800 点')).toBeTruthy();
     expect(screen.getByText('¥368.50')).toBeTruthy();
+
+    // 点击示例指令按钮应一键填入经营目标输入框
+    fireEvent.click(screen.getByRole('button', { name: '策划周末小红书笔记' }));
+    expect((screen.getByLabelText('输入经营目标') as HTMLTextAreaElement).value).toContain('小红书引流笔记');
   });
 
   it('AC-01 & P1-01: 门店切换器在展开态与折叠态均可正常打开切换并持久化 currentStoreId', () => {
@@ -53,14 +57,14 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     // 展开态切换
     fireEvent.click(screen.getByRole('button', { name: /切换门店，当前为 静安旗舰店/ }));
     fireEvent.click(screen.getByRole('button', { name: '徐汇体验店' }));
-    expect(screen.getByText('当前门店：徐汇体验店')).toBeTruthy();
+    expect(screen.getAllByText('徐汇体验店').length).toBeGreaterThanOrEqual(1);
     expect(globalThis.localStorage.getItem('ls.merchant.currentStoreId')).toBe('st_xuhui_02');
 
     // 收起导航栏进入折叠态，再次点击门店图标切回静安旗舰店
     fireEvent.click(screen.getByRole('button', { name: '收起导航栏' }));
     fireEvent.click(screen.getByRole('button', { name: /切换门店，当前为 徐汇体验店/ }));
     fireEvent.click(screen.getByRole('button', { name: '静安旗舰店' }));
-    expect(screen.getByText('当前门店：静安旗舰店')).toBeTruthy();
+    expect(screen.getAllByText('静安旗舰店').length).toBeGreaterThanOrEqual(1);
     expect(globalThis.localStorage.getItem('ls.merchant.currentStoreId')).toBe('st_jingan_01');
   });
 
@@ -158,12 +162,12 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     renderMerchantApp('/unknown-page');
     expect(screen.getByRole('heading', { name: '404 页面未找到' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '上一步' }));
-    expect(screen.getByRole('heading', { name: 'AI 经营总管家' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '有什么经营任务需要协助？' })).toBeTruthy();
     cleanup();
 
     renderMerchantApp('/dashboard', { status: 'unauthenticated', user: null, tenant: null });
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: '登录灵枢 AI 商家工作台' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: '登录灵枢 AI' })).toBeTruthy();
     });
     expect(screen.queryByRole('navigation', { name: '商家端主导航' })).toBeNull();
     cleanup();
@@ -207,7 +211,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
 
   it('AC-04 & BR-03: /login 与 /register 渲染独立 AuthLayout；单店/多店判定符合规则', () => {
     renderMerchantApp('/login');
-    expect(screen.getByRole('heading', { name: '登录灵枢 AI 商家工作台' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '登录灵枢 AI' })).toBeTruthy();
     expect(screen.queryByRole('navigation', { name: '商家端主导航' })).toBeNull();
     cleanup();
 
@@ -313,7 +317,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: '登录灵枢 AI 商家工作台' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: '登录灵枢 AI' })).toBeTruthy();
     });
     expect(warnSpy).toHaveBeenCalledWith('登录状态已过期，请重新登录', { id: 'merchant-session-expired' });
 
@@ -366,7 +370,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('当前门店：品牌总店')).toBeTruthy();
+      expect(screen.getAllByText('品牌总店').length).toBeGreaterThanOrEqual(1);
     });
 
     fireEvent.click(screen.getByRole('button', { name: /切换门店，当前为 品牌总店/ }));
@@ -374,7 +378,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
 
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledTimes(2);
-      expect(screen.getByText('当前门店：徐汇分店')).toBeTruthy();
+      expect(screen.getAllByText('徐汇分店').length).toBeGreaterThanOrEqual(1);
     });
     expect(globalThis.localStorage.getItem(MERCHANT_STORE_STORAGE_KEY)).toBe('st_branch_02');
   });

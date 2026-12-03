@@ -76,10 +76,10 @@ export function SelectInput({
         aria-describedby={ariaDescribedBy}
         aria-invalid={ariaInvalid}
         className={cn(
-          'flex h-control-lg w-full items-center justify-between gap-2 rounded-lg border bg-surface px-3.5 text-left text-body text-content transition-all duration-150 focus:outline-none disabled:cursor-not-allowed disabled:bg-surface-subtle disabled:opacity-65 data-[placeholder]:text-content-muted/70',
+          'flex h-control-lg w-full items-center justify-between gap-2 rounded-sm border bg-surface px-3 text-left text-body text-content transition-colors duration-150 focus:outline-none disabled:cursor-not-allowed disabled:bg-surface-subtle disabled:opacity-65 data-[placeholder]:text-content-subtle',
           isInvalid
-            ? 'border-danger hover:border-danger focus:border-danger focus:ring-[3px] focus:ring-danger/15'
-            : 'border-control-outline hover:border-brand/60 focus:border-brand focus:ring-[3px] focus:ring-brand/15',
+            ? 'border-danger hover:border-danger focus:border-danger focus:ring-2 focus:ring-danger/15'
+            : 'border-control-outline hover:border-brand focus:border-brand focus:ring-2 focus:ring-brand/15',
           className,
         )}
       >
@@ -92,7 +92,7 @@ export function SelectInput({
         <SelectPrimitive.Content
           position="popper"
           sideOffset={6}
-          className="z-50 max-h-64 min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-xl border border-outline bg-surface p-1 text-body text-content shadow-md"
+          className="z-50 max-h-64 min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-md border border-hairline bg-surface p-1 text-body text-content shadow-overlay"
         >
           <SelectPrimitive.Viewport className="p-0.5">
             {options.map((opt) => {
@@ -102,7 +102,7 @@ export function SelectInput({
                   key={itemValue}
                   value={itemValue}
                   disabled={opt.disabled}
-                  className="relative flex cursor-pointer select-none items-center rounded-lg py-2 pl-3 pr-8 text-body text-content outline-none transition-colors focus:bg-surface-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[state=checked]:bg-surface-selected data-[state=checked]:font-medium data-[state=checked]:text-brand-action"
+                  className="relative flex h-8 cursor-pointer select-none items-center rounded-sm pl-2.5 pr-8 text-body text-content outline-none transition-colors focus:bg-surface-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[state=checked]:bg-surface-selected data-[state=checked]:font-medium data-[state=checked]:text-brand-action"
                 >
                   <SelectPrimitive.ItemText>{opt.label}</SelectPrimitive.ItemText>
                   <SelectPrimitive.ItemIndicator className="absolute right-2.5 flex items-center text-brand-action">

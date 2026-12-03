@@ -22,7 +22,7 @@ export function StoreSwitcher(props: { collapsed: boolean }) {
         <Tooltip content={`当前门店：${currentStore.name}`}>
           <div
             aria-label={`当前门店：${currentStore.name}`}
-            className="flex h-9 w-full items-center justify-center rounded-lg bg-surface-subtle text-brand-action"
+            className="mx-auto flex h-9 w-9 items-center justify-center rounded-sm bg-surface/80 text-brand shadow-xs"
           >
             <Store className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
           </div>
@@ -34,13 +34,13 @@ export function StoreSwitcher(props: { collapsed: boolean }) {
       <Tooltip content={currentStore.name}>
         <div
           title={currentStore.name}
-          className="flex items-center gap-2 rounded-lg bg-surface-subtle px-2.5 py-2"
+          className="flex items-center gap-2 rounded-sm px-2.5 py-2"
         >
-          <Store className="h-4 w-4 shrink-0 text-brand-action" strokeWidth={1.75} aria-hidden="true" />
+          <Store className="h-4 w-4 shrink-0 text-brand" strokeWidth={1.75} aria-hidden="true" />
           <div className="min-w-0 flex-1">
             <div className="truncate text-label font-medium text-content">{currentStore.name}</div>
             {currentStore.city ? (
-              <div className="truncate text-[11px] text-content-muted">{currentStore.city}</div>
+              <div className="truncate text-[11px] text-content-subtle">{currentStore.city}</div>
             ) : null}
           </div>
         </div>
@@ -54,26 +54,26 @@ export function StoreSwitcher(props: { collapsed: boolean }) {
       variant="ghost"
       aria-label={`切换门店，当前为 ${currentStore.name}`}
       title={currentStore.name}
-      className="h-9 w-full bg-surface-subtle px-0 text-brand-action hover:bg-surface-hover hover:text-brand-action"
+      className="mx-auto h-9 w-9 bg-surface/80 px-0 text-brand shadow-xs hover:bg-surface hover:text-brand-action"
     >
       <Store className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
     </Button>
   ) : (
     <Button
       type="button"
-      variant="secondary"
+      variant="ghost"
       aria-label={`切换门店，当前为 ${currentStore.name}`}
       title={currentStore.name}
-      className="h-auto w-full justify-start gap-2 bg-surface-subtle px-2.5 py-2 text-left hover:border-brand/50 hover:bg-surface"
+      className="h-auto w-full justify-start gap-2 rounded-sm border border-hairline bg-surface/85 px-2.5 py-2 text-left shadow-xs hover:border-outline hover:bg-surface"
     >
-      <Store className="h-4 w-4 shrink-0 text-brand-action" strokeWidth={1.75} aria-hidden="true" />
+      <Store className="h-4 w-4 shrink-0 text-brand" strokeWidth={1.75} aria-hidden="true" />
       <div className="min-w-0 flex-1">
         <div className="truncate text-label font-medium text-content">{currentStore.name}</div>
         {currentStore.city ? (
-          <div className="truncate text-[11px] text-content-muted">{currentStore.city}</div>
+          <div className="truncate text-[11px] text-content-subtle">{currentStore.city}</div>
         ) : null}
       </div>
-      <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-content-muted" strokeWidth={1.75} aria-hidden="true" />
+      <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-content-subtle" strokeWidth={1.75} aria-hidden="true" />
     </Button>
   );
 

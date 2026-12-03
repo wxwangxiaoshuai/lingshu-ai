@@ -4,20 +4,20 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from './utils/cn.js';
 
 export const buttonVariants = cva(
-  'inline-flex items-center justify-center rounded-lg font-medium transition-all focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-brand/20 disabled:cursor-not-allowed disabled:opacity-50',
+  'inline-flex items-center justify-center rounded-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/25 disabled:cursor-not-allowed disabled:opacity-50',
   {
     variants: {
       variant: {
-        primary: 'bg-brand text-on-action hover:bg-brand-action active:bg-brand-strong shadow-xs',
-        secondary: 'border border-outline bg-surface text-content hover:bg-surface-subtle',
+        primary: 'bg-brand text-on-action hover:bg-brand-hover active:bg-brand-action',
+        secondary: 'border border-control-outline bg-surface text-content hover:bg-surface-subtle hover:border-outline',
         danger: 'bg-danger text-on-action hover:opacity-90',
         ghost: 'text-content-muted hover:bg-surface-hover hover:text-content',
         link: 'rounded-none px-0 py-0 text-brand hover:underline',
       },
       size: {
-        sm: 'h-control-sm px-3 text-label',
-        md: 'h-control-md px-4 text-body',
-        lg: 'h-control-lg px-5 text-body',
+        sm: 'h-control-sm px-2.5 text-label',
+        md: 'h-control-md px-3.5 text-body',
+        lg: 'h-control-lg px-4 text-body',
         icon: 'h-8 w-8 p-0',
       },
     },

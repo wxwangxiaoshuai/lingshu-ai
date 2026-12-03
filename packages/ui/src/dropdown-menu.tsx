@@ -20,7 +20,7 @@ export function DropdownMenuContent({
         sideOffset={sideOffset}
         align={align}
         className={cn(
-          'z-50 min-w-32 overflow-hidden rounded-xl border border-outline bg-surface p-1 text-label text-content shadow-md',
+          'z-50 min-w-32 overflow-hidden rounded-md border border-hairline bg-surface p-1 text-label text-content shadow-overlay',
           className,
         )}
         {...props}
@@ -34,7 +34,7 @@ export interface DropdownMenuItemProps
   readonly tone?: 'default' | 'danger';
 }
 
-/** 灵枢风下拉菜单项（支持 default / danger 两种语义色调） */
+/** 灵枢下拉菜单项（支持 default / danger 两种语义色调） */
 export function DropdownMenuItem({
   className,
   tone = 'default',
@@ -45,7 +45,7 @@ export function DropdownMenuItem({
     <DropdownMenuPrimitive.Item
       ref={ref}
       className={cn(
-        'flex w-full cursor-pointer select-none items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-label font-medium outline-none transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
+        'flex h-8 w-full cursor-pointer select-none items-center gap-2 rounded-sm px-2.5 text-left text-label font-medium outline-none transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
         tone === 'danger'
           ? 'text-danger focus:bg-danger-subtle'
           : 'text-content focus:bg-surface-hover',

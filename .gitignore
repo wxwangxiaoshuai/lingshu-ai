@@ -186,3 +186,8 @@ Thumbs.db
 
 # Shared UI consumption preview
 /apps/web-admin/dist-ui-preview/
+
+# Track project engineering charter AGENTS.md
+!/.agents/rules/
+/.agents/rules/*
+!/.agents/rules/AGENTS.md

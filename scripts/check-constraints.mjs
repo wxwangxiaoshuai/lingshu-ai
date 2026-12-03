@@ -105,7 +105,7 @@ const uiFiles = [
   ...walk(path.join(ROOT, 'apps', 'desktop-agent'), ['.tsx', '.ts', '.css', '.html']),
   ...walk(path.join(ROOT, 'packages', 'ui'), ['.tsx', '.ts', '.css']),
 ];
-const purplePattern = /\b(?:bg|text|border|from|to|via|ring)-(?:purple|violet|indigo|fuchsia)-\d{2,3}\b/;
+const purplePattern = /\b(?:bg|text|border|from|to|via|ring)-(?:purple|violet|indigo|fuchsia|pink)-\d{2,3}\b/;
 const cssHex = /#(?:[\da-f]{8}|[\da-f]{6}|[\da-f]{4}|[\da-f]{3})(?![\w-])/i;
 const arbitraryColor = /\b(?:bg|text|border|outline|ring|ring-offset|divide|fill|stroke|from|via|to|shadow|decoration|accent|caret)-\[([^\]\n]*)\]/g;
 const arbitraryColorProperty = /\[(?:color|background(?:-color)?|border(?:-[\w-]+)?|outline(?:-color)?|fill|stroke|box-shadow|text-shadow)\s*:\s*([^\]\n]+)\]/g;

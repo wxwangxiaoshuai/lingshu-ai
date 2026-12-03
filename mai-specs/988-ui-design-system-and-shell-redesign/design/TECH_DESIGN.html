@@ -1,0 +1,495 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <title>共享 UI 组件样式体系对齐、UI Skill 生命周期集成与登录/工作台门面重构 — 技术方案</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined&amp;icon_names=account_tree,code,folder,palette,route,summarize&amp;display=block">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/styles/github.min.css" media="(prefers-color-scheme: light)">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/styles/github-dark.min.css" media="(prefers-color-scheme: dark)">
+  <script defer src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/highlight.min.js"></script>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --project-accent: #3370ff;
+      --accent: var(--project-accent);
+      --accent-soft: #ebf2ff;
+      --page: #f5f6f7;
+      --panel: #ffffff;
+      --soft: #f2f3f5;
+      --ink: #1f2329;
+      --muted: #646a73;
+      --line: #dee0e3;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      background: var(--page);
+      color: var(--ink);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --accent-soft: #1d2b48;
+        --page: #12161e;
+        --panel: #1a202b;
+        --soft: #222a38;
+        --ink: #edf0f5;
+        --muted: #b1bdd0;
+        --line: #384353;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      max-width: 76rem;
+      margin: 0 auto;
+      padding: 0 clamp(1rem, 4vw, 3.5rem);
+      line-height: 1.7;
+      accent-color: var(--accent);
+    }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    a { color: inherit; text-decoration-color: var(--accent); text-underline-offset: .25em; }
+    p, ul { margin: .6rem 0 0; }
+    h1, h2, h3 { margin: 0; line-height: 1.3; }
+    h1 { font-size: clamp(2rem, 3.8vw, 3rem); letter-spacing: -.03em; text-wrap: balance; }
+    h2 { font-size: clamp(1.35rem, 2.6vw, 1.85rem); }
+    h3 { font-size: 1.08rem; }
+    .hero {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+      gap: clamp(1.25rem, 4vw, 3rem);
+      align-items: center;
+      padding-block: clamp(2.25rem, 7vw, 4.75rem) clamp(1.5rem, 4vw, 3rem);
+      border-top: 4px solid var(--accent);
+    }
+    .eyebrow { margin: 0 0 .7rem; color: var(--accent); font-size: .86rem; font-weight: 600; }
+    .lead { max-width: 34em; margin-top: .9rem; color: var(--muted); font-size: 1.05rem; }
+    .hero-graphic, .diagram, .table-scroll {
+      min-width: 0;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--panel);
+    }
+    .hero-graphic { margin: 0; padding: clamp(.6rem, 1.6vw, 1.15rem); }
+    .hero-graphic svg { display: block; width: 100%; height: auto; color: var(--ink); }
+    .hero-graphic .track { fill: none; stroke: var(--line); }
+    .hero-graphic .route { fill: none; stroke: var(--accent); stroke-width: 2.2; }
+    .hero-graphic .arrow { fill: var(--accent); }
+    .hero-graphic .node { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; }
+    .hero-graphic .node-primary { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2; }
+    .hero-graphic .node-kind { fill: var(--muted); font-size: 13px; }
+    .hero-graphic .node-label { fill: currentColor; font-size: 17px; font-weight: 650; }
+    nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: .4rem 1.25rem;
+      padding-block: .8rem;
+      border-block: 1px solid var(--line);
+      font-size: .92rem;
+    }
+    main { padding-bottom: 4rem; }
+    section { padding-block: clamp(1.55rem, 4vw, 2.75rem); border-bottom: 1px solid var(--line); }
+    section > p, section > ul { max-width: 60em; }
+    section > h3 { margin-top: 1.4rem; }
+    figure { margin: 1rem 0 0; }
+    .diagram, .table-scroll { padding: clamp(.75rem, 2vw, 1.25rem); }
+    .diagram-output, .table-scroll, pre { overflow-x: auto; }
+    .diagram-output > svg {
+      display: block;
+      width: clamp(calc(var(--diagram-width) * .85), 100%, var(--diagram-width));
+      max-width: none !important;
+      height: auto;
+      margin-inline: auto;
+    }
+    figcaption, summary { color: var(--muted); font-size: .88rem; }
+    .diagram-output:not([hidden]) + figcaption { margin-top: .8rem; }
+    summary { cursor: pointer; margin-top: .45rem; }
+    table { width: 100%; border-collapse: collapse; text-align: left; font-size: .94rem; }
+    th, td { padding: .55rem .75rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+    th { font-weight: 600; color: var(--muted); font-size: .85rem; }
+    pre, code { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
+    pre {
+      margin: .7rem 0 0;
+      padding: .9rem 1rem;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--soft);
+      font-size: .86rem;
+      line-height: 1.6;
+      tab-size: 2;
+    }
+    pre > code.hljs { padding: 0; background: transparent; }
+    :not(pre) > code { overflow-wrap: anywhere; }
+    .tag {
+      display: inline-block;
+      padding: .1rem .45rem;
+      border-radius: 4px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: .78rem;
+      font-weight: 600;
+      vertical-align: .1em;
+    }
+    .material-symbols-outlined { display: none; }
+    .symbols-ready .material-symbols-outlined {
+      display: inline-block;
+      margin-inline-end: .4rem;
+      vertical-align: -.14em;
+      color: var(--accent);
+      font: normal 1.25rem/1 "Material Symbols Outlined";
+      font-feature-settings: "liga";
+      white-space: nowrap;
+    }
+    @media (max-width: 46rem) {
+      .hero { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div>
+      <p class="eyebrow">技术方案 · 开发者审阅</p>
+      <h1>共享 UI 组件样式体系对齐、UI Skill 生命周期集成与登录/工作台门面重构</h1>
+      <p class="lead">以克制通透的企业级视觉阶梯重构 <code>@lingshu/ui</code> 底座，同步升级双 UI Skill 研发门禁，并零回归焕新双端登录门面与一体化工作台框架。</p>
+    </div>
+    <figure class="hero-graphic">
+      <svg viewBox="0 0 540 230" role="img" aria-labelledby="hero-title hero-desc">
+        <title id="hero-title">三层联动改造架构</title>
+        <desc id="hero-desc">从 packages/ui 语义 Token 与组件底座出发，向下驱动双端登录与工作台门面重构，并同步沉淀为双 UI Skill 生命周期门禁。</desc>
+        <defs>
+          <marker id="hero-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+            <path class="arrow" d="M0 0 L8 4 L0 8 Z"></path>
+          </marker>
+        </defs>
+        <path class="track" d="M18 43H522 M18 187H522 M270 16V214" stroke-dasharray="4 5"></path>
+        <path class="route" d="M150 116H188" marker-end="url(#hero-arrow)"></path>
+        <path class="route" d="M352 116H390" marker-end="url(#hero-arrow)"></path>
+        <rect class="node-primary" x="14" y="75" width="136" height="82" rx="10"></rect>
+        <rect class="node" x="190" y="75" width="162" height="82" rx="10"></rect>
+        <rect class="node" x="392" y="75" width="134" height="82" rx="10"></rect>
+        <g text-anchor="middle">
+          <text class="node-kind" x="82" y="106">样式真源</text>
+          <text class="node-label" x="82" y="132">packages/ui</text>
+          <text class="node-kind" x="271" y="106">双端门面消费</text>
+          <text class="node-label" x="271" y="132">登录与工作台</text>
+          <text class="node-kind" x="459" y="106">工程治理闭环</text>
+          <text class="node-label" x="459" y="132">双 UI Skill</text>
+        </g>
+      </svg>
+      <figcaption>底层 Token 与组件是唯一视觉真源，同时驱动双端门面体验升级与后续全生命周期 UI 治理。</figcaption>
+    </figure>
+  </header>
+
+  <nav aria-label="页内目录">
+    <a href="#architecture">设计原则与整体架构</a>
+    <a href="#tokens">视觉 Token 与组件契约</a>
+    <a href="#shell-and-governance">门面骨架与治理闭环</a>
+    <a href="#changes-and-code">变更文件与核心代码</a>
+    <a href="#summary">方案小结</a>
+  </nav>
+
+  <main>
+    <section id="architecture">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">account_tree</span>设计原则与整体架构</h2>
+      <ul>
+        <li><strong>Token 单一事实来源</strong>：除 <code>packages/ui/src/tokens.css</code> 外严禁硬编码 Hex 色值，所有新增灰阶、底板色与投影通过 <code>@theme</code> 语义变量下发。</li>
+        <li><strong>源码去外部品牌化与零紫色</strong>：TS/CSS 标识符与注释保持中立或灵枢语义，严禁紫色系类名与外部品牌命名；业务层保持零原生表单/交互 HTML 控件。</li>
+        <li><strong>公开 API 100% 向下兼容</strong>：不破坏 <code>@lingshu/ui</code> 现有组件名与 Props，未列入本次改造的既有业务页面自动平滑继承新视觉阶梯。</li>
+        <li><strong>三层治理防覆盖</strong>：通过常驻宪章、规格模板与本地阶段入口三层挂载双 UI Skill，配合 <code>mai sync --conflict merge</code> 避免工具升级覆写项目门禁。</li>
+      </ul>
+      <figure class="diagram" data-diagram>
+        <div class="diagram-output" tabindex="0" hidden></div>
+        <figcaption>组件库底座向上支撑商家端与管理端门面，并向双 UI Skill 治理层输出统一规范真源。</figcaption>
+        <details>
+          <summary>查看图源</summary>
+          <pre data-mermaid>flowchart TB
+  accTitle: 共享 UI 底座、双端门面与双 Skill 治理架构
+  subgraph L1["底座层：packages/ui"]
+    T["tokens.css&lt;br/&gt;文字三阶 / 底板灰 / 圆角阶梯 / 弥散投影"]
+    C["全量基础组件&lt;br/&gt;Button / FormField / Select / Textarea / Modal / Drawer / Toast / StepRail"]
+    S["壳层组件&lt;br/&gt;AuthLayout / AuthVisualShowcase / AppShell / PageContainer"]
+    T --&gt; C
+    T --&gt; S
+    C --&gt; S
+  end
+
+  subgraph L2["双端门面层（零原生控件）"]
+    M["apps/web-merchant&lt;br/&gt;登录与衍生认证页 / MerchantAppShell / WorkbenchPage"]
+    A["apps/web-admin&lt;br/&gt;AdminLoginPage / AdminAppShell（角色汉化）"]
+    S --&gt; M
+    S --&gt; A
+    C --&gt; M
+    C --&gt; A
+  end
+
+  subgraph L3["研发治理层"]
+    U1["lingshu-ui-ux&lt;br/&gt;品牌视觉与业务体验规范"]
+    U2["web-design-guidelines&lt;br/&gt;离线 Web 体验与 a11y 逐行审计"]
+    G["AGENTS.md + 规格模板 + 阶段入口"]
+    T -.-&gt;|同步真源| U1
+    U1 --&gt; G
+    U2 --&gt; G
+  end</pre>
+        </details>
+      </figure>
+    </section>
+
+    <section id="tokens">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">palette</span>视觉 Token 与组件契约</h2>
+      <p>收敛现有过度圆润（<code>rounded-2xl</code>）与生硬阴影问题，建立精密的企业级视觉阶梯；同时移除 <code>AppToaster</code> 的 <code>richColors</code> 彩底冲突，回归纯白细框轻阴影胶囊。</p>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Token 域</th>
+              <th>语义变量</th>
+              <th>目标值</th>
+              <th>消费边界与兼容说明</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>底板与画布</strong></td>
+              <td><code>--color-canvas</code> / <code>--color-surface</code></td>
+              <td><code>#f2f3f5</code> / <code>#ffffff</code></td>
+              <td>工作台顶栏与侧栏融入底板灰，托起纯白圆角主画布</td>
+            </tr>
+            <tr>
+              <td><strong>文字三阶</strong></td>
+              <td><code>--color-content</code> / <code>-muted</code> / <code>-subtle</code></td>
+              <td><code>#1f2329</code> / <code>#646a73</code> / <code>#8f959e</code></td>
+              <td>补齐弱提示与占位符色阶，满足 WCAG AA 对比度</td>
+            </tr>
+            <tr>
+              <td><strong>圆角阶梯</strong></td>
+              <td><code>--radius-xs/sm/md/lg/xl</code></td>
+              <td><code>4 / 6 / 8 / 10 / 12px</code></td>
+              <td>Tag 4px、控件 6px、浮层/卡片 8~10px、弹窗与主画布 12px</td>
+            </tr>
+            <tr>
+              <td><strong>控件高度</strong></td>
+              <td><code>--spacing-control-sm/md/lg/auth</code></td>
+              <td><code>28 / 32 / 36 / 40px</code></td>
+              <td>常规控件 32px，独立登录表单与主提交按钮 40px</td>
+            </tr>
+            <tr>
+              <td><strong>双层弥散投影</strong></td>
+              <td><code>--shadow-xs</code> / <code>-card</code> / <code>-overlay</code></td>
+              <td>轻盈双层 rgba 弥散</td>
+              <td>仅用于悬浮态、轻卡片与弹层，取消生硬单层灰影</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>关键组件升级要点</h3>
+      <ul>
+        <li><strong>Toast 与通知</strong>：<code>AppToaster</code> 移除 <code>richColors</code>；<code>tokens.css</code> 将 <code>[data-sonner-toast]</code> 统一定制为纯白底 + <code>1px</code> 描边 + 弥散投影 + 左侧 4 态语义图标；<code>DismissibleNoticeBar</code> 去除重渐变改为轻盈 8px 圆角条。</li>
+        <li><strong>Modal / Drawer / Popover / Select</strong>：<code>Modal</code> 关闭按钮升级为 <code>28px×28px</code> Lucide <code>X</code> 图标；<code>Drawer</code> 右缘贴边无多余左圆角；<code>SelectInput</code> 与 <code>DropdownMenu</code> 统一 8px 面板圆角与 32px 菜单行高。</li>
+        <li><strong>StepRail 与 LightTable</strong>：<code>StepRail</code> 明确区分 <code>pending / current / complete / blocked</code> 四态圆点与文字色；<code>LightTable</code> 规范无竖线水平轻分割与表头灰底。</li>
+      </ul>
+    </section>
+
+    <section id="shell-and-governance">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">route</span>门面骨架与治理闭环</h2>
+      <p>登录门面与工作台壳层共享底座，双端同步升级；同时将前瞻审美规范与后置工程审计拆分到 SDD 全生命周期对应阶段。</p>
+      <figure class="diagram" data-diagram>
+        <div class="diagram-output" tabindex="0" hidden></div>
+        <figcaption>双 UI Skill 在需求全生命周期中的分工：前序把控品牌视觉与组件复用，实现与评审叠加本地离线 Web 体验与可访问性审计。</figcaption>
+        <details>
+          <summary>查看图源</summary>
+          <pre data-mermaid>flowchart LR
+  accTitle: 双 UI Skill 全生命周期分工流
+  A["需求建档&lt;br/&gt;标记涉及 UI"] --&gt; B["PRD 撰写&lt;br/&gt;lingshu-ui-ux 定视觉与交互"]
+  B --&gt; C["技术设计&lt;br/&gt;lingshu-ui-ux 定复用与布局"]
+  C --&gt; D["方案评审&lt;br/&gt;核查红线与降级边界"]
+  D --&gt; E["编码实现&lt;br/&gt;lingshu-ui-ux + 离线 a11y 自检"]
+  E --&gt; F["代码评审&lt;br/&gt;视觉复核 + web-design-guidelines 逐行审计"]</pre>
+        </details>
+      </figure>
+      <h3>门面改造核心设计取舍</h3>
+      <ul>
+        <li><strong>登录门面（<code>AuthLayout</code> + <code>AuthVisualShowcase</code>）</strong>：默认推荐<strong>极简非对称双栏（42% 左栏品牌秩序微缩视窗 + 58% 右栏 380px 纯净表单）</strong>，移除旧版 2×2 营销广告卡与 4 个拥挤信任图标徽章；衍生认证页（注册、找回密码、邀请加入）零改动自动继承。<em>待评审确认：是否保持非对称双栏，或切换为全屏浅底 + 正中纯白浮卡单栏。</em></li>
+        <li><strong>工作台框架（<code>AppShell</code>）</strong>：顶栏高度收敛至 <code>48px</code>、侧栏折叠态收敛至 <code>60px</code>，与外框统一融入 <code>bg-canvas</code>，取消十字硬分割线；桌面端主内容区以 <code>rounded-tl-xl</code> 纯白圆角画布浮起；商家端告警条改由 <code>topBanner</code> 插槽贴合画布顶缘，管理端用户菜单将 <code>platform_admin</code> 映射为中文「平台管理员」。</li>
+        <li><strong>商家端默认工作台（<code>WorkbenchPage</code>）</strong>：彻底清除内部研发占位文案，使用 <code>@lingshu/ui</code> 的 <code>Textarea</code> + <code>Button</code> 构成无套框一体化输入容器，支持点击示例指令一键填入与权限过滤后的 2×2 快捷入口。</li>
+      </ul>
+    </section>
+
+    <section id="changes-and-code">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">folder</span>变更文件与核心代码</h2>
+      <p>以下清单按目录列出新增（<code>+</code>）与修改（<code>!</code>）文件，无文件删除：</p>
+      <pre tabindex="0"><code class="language-diff">packages/ui/src/
+! tokens.css                     # 补齐底板灰、文字三阶、圆角阶梯、弥散投影与白底胶囊 Toast
+! index.tsx                      # 移除 AppToaster richColors；对齐 Card/MetricCapsule/NoticeBar/TopBanner
+! button.tsx                     # 6px 圆角、3 档高度与去阴影主按钮交互态
+! form-field.tsx                 # 6px 控件圆角、Tabs 通栏底线、验证码等宽倒计时
+! select.tsx                     # 8px 下拉面板与 32px 选项行高
+! textarea.tsx                   # 6px 圆角与统一聚焦蓝环
+! dropdown-menu.tsx              # 8px 面板圆角与弥散投影
+! overlays.tsx                   # Tooltip / Popover 圆角与投影对齐
+! dialog.tsx                     # Modal 图标关闭与标准留白；Drawer 去左圆角贴边
+! notification.tsx               # 10px 圆角与 Lucide X 关闭按钮
+! surfaces.tsx                   # StepRail 四态圆点/色阶、InlineCallout 语义图标、LightTable 轻线
+! state-views.tsx                # PageSkeleton / EmptyState / ComingSoonState 圆角与留白收敛
+! error-page.tsx                 # 卡片圆角与字阶对齐
+! auth-layout.tsx                # 42/58 非对称比例、380px 表单区、单行低对比度底部信任注记
+! auth-visual-showcase.tsx       # 移除 2×2 广告卡，重构为 1 块抽象产品秩序微缩视窗
+! app-shell.tsx                  # 48px 顶栏 + 60px 折叠态 + 底板灰托起纯白圆角主画布
+! shell.test.tsx                 # 同步壳层与认证页回归断言
+! radix-components.test.tsx      # 补充 StepRail 四态与 Toast/Modal 回归断言
+
+apps/web-merchant/src/
+! pages/MerchantLoginPage.tsx    # 对齐精简标题与 40px 表单控件高度
+! layout/MerchantAppShell.tsx    # 告警/福利条改走 AppShell topBanner 插槽
+! layout/StoreSwitcher.tsx       # 适配底板灰侧栏的轻盈透明/微影质感
+! layout/PlanLedgerSummaryCard.tsx # 紧凑纯白微卡与等宽余额数字
+! pages/WorkbenchPage.tsx        # 去研发化极简对话门面（复用 Textarea + 示例填入）
+! App.test.tsx                   # 同步登录页与工作台主标题断言
+
+apps/web-admin/src/
+! pages/AdminLoginPage.tsx       # 对齐管理端标题与 40px 控件高度，保持禁注册契约
+! layout/AdminAppShell.tsx       # 新增角色字典映射，消除 platform_admin 裸枚举
+! App.test.tsx                   # 同步管理端登录主标题断言
+
+.agents/ &amp; mai-specs/
++ .agents/skills/lingshu-ui-ux/references/layout-shell.md  # 门面空间层级与反粗糙自检清单
+! .agents/skills/lingshu-ui-ux/SKILL.md                    # 同步新版组件体系与双 Skill 协作分工
+! .agents/skills/lingshu-ui-ux/references/tokens.md        # 同步色阶、圆角与高度真源
+! .agents/skills/lingshu-ui-ux/references/components-feishu.md # 同步白底 Toast 与组件规范
+! .agents/rules/AGENTS.md                                  # 更新双 UI Skill 路由与 merge 同步约定
+! mai-specs/_templates/PRD.tmpl.md                         # UI 章节嵌入双 Skill 门禁提示
+! mai-specs/_templates/TECH_DESIGN.tmpl.md                 # UI 章节嵌入双 Skill 门禁提示
+! .agents/skills/my-*/SKILL.md                             # 5 个核心阶段入口追加项目级 UI 门禁</code></pre>
+
+      <h3><span class="material-symbols-outlined" aria-hidden="true">code</span>核心拟议代码片段</h3>
+
+      <p><span class="tag">拟议代码</span> <code>packages/ui/src/tokens.css</code> — 语义色阶、圆角阶梯与白底胶囊 Toast</p>
+      <pre tabindex="0"><code class="language-css">@theme {
+  --color-brand: #3370ff;
+  --color-brand-hover: #245bdb;
+  --color-canvas: #f2f3f5;
+  --color-surface: #ffffff;
+  --color-content: #1f2329;
+  --color-content-muted: #646a73;
+  --color-content-subtle: #8f959e;
+  --spacing-control-sm: 28px;
+  --spacing-control-md: 32px;
+  --spacing-control-lg: 36px;
+  --spacing-control-auth: 40px;
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+  --shadow-card: 0 2px 8px rgb(31 35 41 / 4%), 0 0 1px rgb(31 35 41 / 6%);
+  --shadow-overlay: 0 8px 24px rgb(31 35 41 / 8%), 0 2px 6px rgb(31 35 41 / 4%);
+}
+
+@layer base {
+  /* 白底细框胶囊 Toast：仅左侧语义图标着色，主体保持炭黑高可读 */
+  [data-sonner-toaster] [data-sonner-toast] {
+    background: var(--color-surface) !important;
+    border: 1px solid var(--color-hairline) !important;
+    color: var(--color-content) !important;
+    border-radius: var(--radius-md) !important;
+    box-shadow: var(--shadow-overlay) !important;
+  }
+}</code></pre>
+
+      <p><span class="tag">拟议代码</span> <code>packages/ui/src/app-shell.tsx</code> — 底板灰托起纯白圆角主画布</p>
+      <pre tabindex="0"><code class="language-tsx">// 顶栏 48px 与侧栏融入 bg-canvas；桌面端主内容区以纯白 12px 左上圆角画布浮起
+&lt;div className="flex h-screen min-h-0 flex-col overflow-hidden bg-canvas text-content"&gt;
+  &lt;header className="z-20 flex h-12 shrink-0 items-center justify-between gap-3 bg-canvas px-4"&gt;
+    {/* 窄屏抽屉触发 + Brand + 桌面折叠按钮 | 全局搜索胶囊 + headerActions */}
+  &lt;/header&gt;
+
+  &lt;div className="flex min-h-0 flex-1 overflow-hidden"&gt;
+    &lt;aside className={`hidden shrink-0 bg-canvas transition-[width] duration-150 lg:flex lg:flex-col ${desktopCollapsed ? 'w-[60px]' : sidebarExpandedWidth}`}&gt;
+      {renderSidebarContent(desktopCollapsed, () =&gt; undefined)}
+    &lt;/aside&gt;
+
+    &lt;div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface lg:rounded-tl-xl lg:border-l lg:border-t lg:border-hairline"&gt;
+      {props.topBanner ? &lt;div className="shrink-0"&gt;{props.topBanner}&lt;/div&gt; : null}
+      &lt;main id="main-content" tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto focus:outline-none"&gt;
+        {props.children}
+      &lt;/main&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</code></pre>
+
+      <p><span class="tag">拟议代码</span> <code>packages/ui/src/surfaces.tsx</code> — <code>StepRail</code> 四态视觉区分</p>
+      <pre tabindex="0"><code class="language-tsx">const STEP_DOT_CLS: Record&lt;StepRailItem['status'], string&gt; = {
+  pending: 'border-2 border-control-outline bg-surface',
+  current: 'bg-brand ring-4 ring-brand/15',
+  complete: 'bg-success',
+  blocked: 'bg-danger ring-4 ring-danger/15',
+};
+
+const STEP_BADGE_CLS: Record&lt;StepRailItem['status'], string&gt; = {
+  pending: 'text-content-subtle',
+  current: 'text-brand font-medium',
+  complete: 'text-success',
+  blocked: 'text-danger font-medium',
+};</code></pre>
+    </section>
+
+    <section id="summary">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">summarize</span>方案小结</h2>
+      <p>本方案在不破坏 <code>@lingshu/ui</code> 公开 API 及既有认证、权限与业务契约的前提下，从 <code>tokens.css</code> 语义层自底向上完成全量组件视觉收敛，并以底板灰托起纯白圆角画布的空间秩序重构双端工作台，同时将 <code>lingshu-ui-ux</code> 与 <code>web-design-guidelines</code> 双 Skill 嵌入研发全生命周期。实施前需重点确认两项取舍：一是登录页采用「非对称双栏」还是切换「全屏浅底 + 居中浮卡单栏」；二是双 Skill 嵌入采用「三层兜底 + <code>mai sync --conflict merge</code>」还是仅维护 <code>AGENTS.md</code> 与模板。</p>
+    </section>
+  </main>
+
+  <script type="module">
+    window.hljs?.highlightAll();
+    document.fonts.load('20px "Material Symbols Outlined"').then(fonts => {
+      if (fonts.length) document.documentElement.classList.add('symbols-ready');
+    }).catch(() => {});
+
+    const diagrams = [...document.querySelectorAll('[data-diagram]')];
+    if (diagrams.length) {
+      try {
+        const { default: mermaid } = await import('https://cdn.jsdelivr.net/npm/mermaid@11.16.0/dist/mermaid.esm.min.mjs');
+        const colorScheme = matchMedia('(prefers-color-scheme: dark)');
+        let pending = Promise.resolve();
+        let renderedTheme;
+
+        async function renderDiagrams() {
+          const theme = colorScheme.matches ? 'dark' : 'neutral';
+          if (theme === renderedTheme) return;
+          mermaid.initialize({
+            startOnLoad: false,
+            securityLevel: 'strict',
+            suppressErrorRendering: true,
+            htmlLabels: false,
+            theme,
+            fontFamily: getComputedStyle(document.body).fontFamily
+          });
+          for (const [index, figure] of diagrams.entries()) {
+            const output = figure.querySelector('.diagram-output');
+            const source = figure.querySelector('[data-mermaid]');
+            try {
+              const { svg } = await mermaid.render(`review-${theme}-${index + 1}`, source.textContent.trim());
+              output.innerHTML = svg;
+              const drawing = output.querySelector('svg');
+              drawing.style.setProperty('--diagram-width', `${drawing.viewBox.baseVal.width}px`);
+              output.hidden = false;
+              source.closest('details').hidden = true;
+            } catch (error) {
+              output.hidden = true;
+              source.closest('details').hidden = false;
+              console.warn('图表未能绘制', error);
+            }
+          }
+          renderedTheme = theme;
+        }
+
+        function scheduleRender() {
+          pending = pending.then(renderDiagrams);
+        }
+
+        colorScheme.addEventListener('change', scheduleRender);
+        scheduleRender();
+      } catch (error) {
+        console.warn('图表组件未能加载', error);
+      }
+    }
+  </script>
+</body>
+</html>

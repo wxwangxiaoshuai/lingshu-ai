@@ -1,22 +1,21 @@
 import type { ReactNode } from 'react';
-import { CheckCircle2, Lock, Server, ShieldCheck } from 'lucide-react';
 import { AuthVisualShowcase } from './auth-visual-showcase.js';
 import { BrandLogo } from './brand-logo.js';
 
 export interface AuthLayoutProps {
-  /** 右侧表单顶部主标题（如「登录灵枢 AI 商家工作台」或「登录灵枢 AI 管理控制台」） */
+  /** 右侧表单顶部主标题 */
   title: string;
   /** 可选副标题 */
   subtitle?: string;
-  /** 端变体：商家端（4 经营价值浮卡）或管理端（4 治理价值浮卡） */
+  /** 端变体：商家端或管理端 */
   variant?: 'merchant' | 'admin';
   /** 右上角可选辅助链接（商家端可放「帮助中心」，管理端留空） */
   headerRight?: ReactNode;
-  /** 左侧品牌价值区亮点标签 */
+  /** 左侧底部安全与能力摘要项 */
   highlights?: readonly string[];
-  /** 表单底部可选权益横条（商家端用于展示「9.9 元企业认证立返 50 元算力积分」） */
+  /** 表单底部可选轻量权益提示 */
   promoBanner?: ReactNode;
-  /** 底部信任背书项，默认 4 项企业级保障 */
+  /** 底部低对比度信任注记项 */
   trustBadges?: readonly string[];
   /** 底部合规信任标语 */
   footerNote?: string;
@@ -27,21 +26,18 @@ const DEFAULT_TRUST_BADGES = [
   '数据安全合规',
   '企业级稳定',
   '多租户隔离',
-  '可信可靠',
 ] as const;
 
-const TRUST_ICONS = [ShieldCheck, Server, Lock, CheckCircle2] as const;
-
 /**
- * 灵枢风全屏轻盈双栏认证页壳层：
- * 左栏通透冰蓝/青渐变画布 + 2×2 悬浮价值卡，右栏纯白无框极简表单区，窄屏自动隐藏左栏
+ * 灵枢极简非对称双栏认证页壳层：
+ * 左栏 42% 低饱和度品牌秩序视窗，右栏 58% 纯净白画布居中表单区，窄屏自动单栏
  */
 export function AuthLayout(props: AuthLayoutProps) {
   const variant = props.variant ?? 'merchant';
   const trustBadges = props.trustBadges ?? DEFAULT_TRUST_BADGES;
 
   return (
-    <div className="grid min-h-screen grid-cols-1 bg-surface text-content lg:grid-cols-[minmax(440px,46%)_1fr]">
+    <div className="grid min-h-screen grid-cols-1 bg-surface text-content lg:grid-cols-[minmax(400px,42%)_1fr]">
       <AuthVisualShowcase variant={variant} highlights={props.highlights} />
 
       <section className="flex min-h-screen flex-col bg-surface px-6 py-6 sm:px-10">
@@ -53,8 +49,8 @@ export function AuthLayout(props: AuthLayoutProps) {
           <div className="ml-auto flex items-center gap-3">{props.headerRight}</div>
         </header>
 
-        {/* 居中极简纯白表单区（无多余厚重卡片嵌套，复刻灵枢轻盈通透感） */}
-        <main id="main-content" className="mx-auto flex w-full max-w-[400px] flex-1 flex-col justify-center py-6">
+        {/* 居中极简纯白表单区（视觉黄金位偏上，精准留白无多余嵌套框） */}
+        <main id="main-content" className="mx-auto flex w-full max-w-[380px] flex-1 flex-col justify-center pb-12 pt-4">
           <div className="mb-7 space-y-1.5">
             <h1 className="text-[24px] font-semibold tracking-tight text-content">{props.title}</h1>
             {props.subtitle ? (
@@ -65,23 +61,15 @@ export function AuthLayout(props: AuthLayoutProps) {
           {props.children}
 
           {props.promoBanner ? (
-            <div className="mt-6 rounded-xl bg-surface-selected/60 px-4 py-3">
+            <div className="mt-6 rounded-md border border-brand/15 bg-surface-selected/50 px-3.5 py-2.5">
               {props.promoBanner}
             </div>
           ) : null}
         </main>
 
-        {/* 底部轻量化信任背书 */}
-        <footer className="flex shrink-0 flex-wrap items-center justify-center gap-x-5 gap-y-1.5 pt-4 text-label text-content-muted">
-          {trustBadges.map((badge, index) => {
-            const Icon = TRUST_ICONS[index % TRUST_ICONS.length]!;
-            return (
-              <span key={badge} className="inline-flex items-center gap-1">
-                <Icon className="h-3.5 w-3.5 text-brand/80" strokeWidth={1.75} aria-hidden="true" />
-                <span>{badge}</span>
-              </span>
-            );
-          })}
+        {/* 底部极简低对比度信任信息 */}
+        <footer className="flex shrink-0 flex-wrap items-center justify-center gap-x-2 gap-y-1 pt-4 text-label text-content-subtle">
+          <span>{trustBadges.join(' · ')}</span>
           {props.footerNote ? <span className="hidden sm:inline">· {props.footerNote}</span> : null}
         </footer>
       </section>

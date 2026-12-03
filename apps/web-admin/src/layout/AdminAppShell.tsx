@@ -15,6 +15,12 @@ import {
 import { ADMIN_NAV_GROUPS } from '../router/routes';
 import { useAdminSession } from '../session/admin-session';
 
+const ADMIN_ROLE_LABELS: Record<string, string> = {
+  platform_admin: '平台管理员',
+  platform_ops: '平台运营',
+  platform_risk: '平台风控',
+};
+
 export function AdminAppShell() {
   const { status, user, logout } = useAdminSession();
   const location = useLocation();
@@ -87,7 +93,7 @@ export function AdminAppShell() {
           <div className="space-y-2 p-1">
             <div className="space-y-1 border-b border-hairline px-2 pb-2">
               <div className="truncate text-body font-semibold text-content">{user.name}</div>
-              <StatusBadge tone="blue">platform_admin</StatusBadge>
+              <StatusBadge tone="blue">{ADMIN_ROLE_LABELS[user.role] ?? '平台管理员'}</StatusBadge>
             </div>
             <Button
               type="button"

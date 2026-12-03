@@ -2,16 +2,20 @@
 
 @theme {
   --color-brand: #3370ff;
+  --color-brand-hover: #245bdb;
   --color-brand-action: #1456f0;
   --color-brand-strong: #1648bf;
   --color-accent: #00c4cc;
   --color-on-action: #ffffff;
+  --color-canvas: #f2f3f5;
   --color-surface: #ffffff;
   --color-surface-subtle: #f5f6f7;
   --color-surface-hover: #eff0f1;
   --color-surface-selected: #ebf2ff;
+  --color-surface-selected-hover: #dce8ff;
   --color-content: #1f2329;
   --color-content-muted: #646a73;
+  --color-content-subtle: #8f959e;
   --color-hairline: #ebedf0;
   --color-outline: #dee0e3;
   --color-control-outline: #d0d3d6;
@@ -25,18 +29,23 @@
   --color-overlay: #1f2329;
   --spacing: 4px;
   --spacing-control-sm: 28px;
-  --spacing-control-md: 36px;
-  --spacing-control-lg: 42px;
+  --spacing-control-md: 32px;
+  --spacing-control-lg: 36px;
+  --spacing-control-auth: 40px;
   --text-label: 12px;
   --text-body: 14px;
   --text-section: 16px;
-  --text-heading: 22px;
+  --text-heading: 20px;
   --text-metric: 24px;
-  --radius-lg: 8px;
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
   --radius-xl: 12px;
   --radius-2xl: 16px;
-  --shadow-card: 0 2px 12px rgb(31 35 41 / 6%);
-  --shadow-overlay: 0 8px 28px rgb(31 35 41 / 10%);
+  --shadow-xs: 0 1px 2px rgb(31 35 41 / 4%);
+  --shadow-card: 0 2px 8px rgb(31 35 41 / 4%), 0 0 1px rgb(31 35 41 / 6%);
+  --shadow-overlay: 0 8px 24px rgb(31 35 41 / 8%), 0 2px 6px rgb(31 35 41 / 4%);
   --default-transition-duration: 150ms;
   --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
 }
@@ -53,53 +62,32 @@
     outline-offset: 2px;
   }
 
-  /* 灵枢风 Toast 语义化配色（轻盈清爽、绿/蓝/琥珀/珊瑚红清晰区分） */
+  /* 轻盈白底胶囊 Toast：纯白底 + 1px 极轻描边 + 弥散投影 + 左侧精准语义实心图标 */
   [data-sonner-toaster] [data-sonner-toast] {
-    border-radius: 10px !important;
-    padding: 12px 16px !important;
+    background: var(--color-surface) !important;
+    border: 1px solid var(--color-hairline) !important;
+    color: var(--color-content) !important;
+    border-radius: var(--radius-md) !important;
+    padding: 10px 14px !important;
     font-size: 14px !important;
     font-weight: 500 !important;
-    box-shadow: 0 6px 20px rgb(31 35 41 / 10%) !important;
-  }
-
-  [data-sonner-toaster] [data-sonner-toast][data-type="success"] {
-    background: #f0fdf4 !important;
-    border: 1px solid #bbf7d0 !important;
-    color: #166534 !important;
+    box-shadow: var(--shadow-overlay) !important;
   }
 
   [data-sonner-toaster] [data-sonner-toast][data-type="success"] [data-icon] {
-    color: #16a34a !important;
-  }
-
-  [data-sonner-toaster] [data-sonner-toast][data-type="info"] {
-    background: #eff6ff !important;
-    border: 1px solid #bfdbfe !important;
-    color: #1e40af !important;
+    color: var(--color-success) !important;
   }
 
   [data-sonner-toaster] [data-sonner-toast][data-type="info"] [data-icon] {
-    color: #3370ff !important;
-  }
-
-  [data-sonner-toaster] [data-sonner-toast][data-type="warning"] {
-    background: #fffbeb !important;
-    border: 1px solid #fde68a !important;
-    color: #92400e !important;
+    color: var(--color-brand) !important;
   }
 
   [data-sonner-toaster] [data-sonner-toast][data-type="warning"] [data-icon] {
-    color: #d97706 !important;
-  }
-
-  [data-sonner-toaster] [data-sonner-toast][data-type="error"] {
-    background: #fef2f2 !important;
-    border: 1px solid #fecaca !important;
-    color: #991b1b !important;
+    color: var(--color-warning) !important;
   }
 
   [data-sonner-toaster] [data-sonner-toast][data-type="error"] [data-icon] {
-    color: #f54a45 !important;
+    color: var(--color-danger) !important;
   }
 
   @media (prefers-reduced-motion: reduce) {

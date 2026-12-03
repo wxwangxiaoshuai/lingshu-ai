@@ -140,8 +140,8 @@ export function MerchantLoginPage() {
 
   return (
     <AuthLayout
-      title="登录灵枢 AI 商家工作台"
-      subtitle="使用企业账号登录，开启 AI 自主经营"
+      title="登录灵枢 AI"
+      subtitle="商家经营工作台"
       variant="merchant"
       headerRight={
         <Button
@@ -155,10 +155,10 @@ export function MerchantLoginPage() {
         </Button>
       }
       promoBanner={
-        <div className="flex items-center gap-2.5 text-label">
-          <Sparkles className="h-4 w-4 shrink-0 text-brand" strokeWidth={1.75} aria-hidden="true" />
+        <div className="flex items-center gap-2 text-label">
+          <Sparkles className="h-3.5 w-3.5 shrink-0 text-brand" strokeWidth={1.75} aria-hidden="true" />
           <span className="text-content-muted">
-            <strong className="font-semibold text-content">新用户专享：</strong>
+            <strong className="font-medium text-content">新用户专享：</strong>
             9.9 元完成企业认证，立返 50 元算力积分
           </span>
         </div>
@@ -182,6 +182,9 @@ export function MerchantLoginPage() {
             {(control) => (
               <PhoneInput
                 {...control}
+                name="mobile"
+                spellCheck={false}
+                className="h-control-auth"
                 autoComplete="tel"
                 disabled={submitting}
                 placeholder="请输入 11 位手机号"
@@ -203,6 +206,8 @@ export function MerchantLoginPage() {
                 {(control) => (
                   <PasswordInput
                     {...control}
+                    name="password"
+                    className="h-control-auth"
                     autoComplete="current-password"
                     disabled={submitting}
                     prefixIcon={<Lock className="h-4 w-4" strokeWidth={1.75} />}
@@ -229,6 +234,9 @@ export function MerchantLoginPage() {
               {(control) => (
                 <SmsCodeInput
                   {...control}
+                  name="smsCode"
+                  spellCheck={false}
+                  className="h-control-auth"
                   disabled={submitting}
                   placeholder="请输入 6 位验证码"
                   value={code}
@@ -247,15 +255,17 @@ export function MerchantLoginPage() {
             </FormField>
           )}
 
-          <Button
-            type="submit"
-            variant="primary"
-            size="lg"
-            loading={submitting}
-            className="w-full"
-          >
-            登录
-          </Button>
+          <div className="pt-2">
+            <Button
+              type="submit"
+              variant="primary"
+              size="lg"
+              loading={submitting}
+              className="h-control-auth w-full"
+            >
+              登录
+            </Button>
+          </div>
         </form>
 
         <div className="flex items-center justify-center gap-1 pt-1 text-body text-content-muted">
