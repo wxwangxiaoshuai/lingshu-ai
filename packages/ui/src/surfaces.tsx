@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import { AlertCircle, AlertTriangle, CheckCircle2, Info } from 'lucide-react';
 
 /** 轻表格容器：无竖向边框、仅保留水平极轻分割线、表头浅灰 12px、48px 行高与柔和悬停态 */
 export function LightTable({ label, children }: { label: string; children: ReactNode }) {
@@ -15,31 +14,8 @@ export function LightTable({ label, children }: { label: string; children: React
   );
 }
 
-const CALLOUT_STYLES = {
-  info: { cls: 'bg-surface-selected text-brand-strong', Icon: Info },
-  success: { cls: 'bg-success-subtle text-success', Icon: CheckCircle2 },
-  warn: { cls: 'bg-warning-subtle text-warning', Icon: AlertTriangle },
-  error: { cls: 'bg-danger-subtle text-danger', Icon: AlertCircle },
-} as const;
-
-export function InlineCallout({ tone = 'info', children }: {
-  tone?: 'info' | 'success' | 'warn' | 'error';
-  children: ReactNode;
-}) {
-  const { cls, Icon } = CALLOUT_STYLES[tone];
-  return (
-    <div
-      className={`flex items-start gap-2 rounded-md px-3 py-2 text-body ${cls}`}
-      role={tone === 'error' ? 'alert' : 'status'}
-    >
-      <Icon className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-      <div className="min-w-0 flex-1">{children}</div>
-    </div>
-  );
-}
-
 export function A2UISurface({ children }: { children: ReactNode }) {
-  return <div className="space-y-3 rounded-lg border border-outline bg-surface p-5">{children}</div>;
+  return <div className="space-y-3 rounded-lg border border-surface/80 bg-surface p-5 shadow-xs">{children}</div>;
 }
 
 export type StepRailItem = {

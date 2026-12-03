@@ -1,24 +1,23 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router';
-import { Bell, HelpCircle, LogOut } from 'lucide-react';
-import { hasAnyPermission } from '@lingshu/shared/permissions';
+import { Bell, HelpCircle } from 'lucide-react';
 import {
   AppShell,
   AuthRedirectingView,
-  BrandLogo,
+  BrandMark,
   DismissibleNoticeBar,
   Button,
-  Popover,
-  StatusBadge,
+  Text,
   TopBanner,
   toast,
   type AppShellNavGroup,
 } from '@lingshu/ui';
 import { KybGateModal } from '../components/KybGateModal';
 import { MERCHANT_PRIMARY_ROUTES } from '../router/routes';
-import { MERCHANT_ROLE_LABELS, useMerchantSession } from '../session/merchant-session';
-import { PlanLedgerSummaryCard } from './PlanLedgerSummaryCard';
+import { useMerchantSession } from '../session/merchant-session';
+import { buildMerchantNav } from './merchant-nav';
 import { StoreSwitcher } from './StoreSwitcher';
+import { UserMenu } from './UserMenu';
 
 function getBannerDismissKey(tenantId: string): string {
   return `ls.merchant.kybBannerDismissed.${tenantId}`;
@@ -34,10 +33,9 @@ function readBannerDismissed(tenantId: string | undefined): boolean {
 }
 
 export function MerchantAppShell() {
-  const { status, user, tenant, pendingApprovalCount, logout } = useMerchantSession();
+  const { status, user, tenant, pendingApprovalCount } = useMerchantSession();
   const location = useLocation();
   const navigate = useNavigate();
-  const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [dismissedTenantId, setDismissedTenantId] = useState<string | null>(null);
 
   const isTenantFrozen =
@@ -66,29 +64,13 @@ export function MerchantAppShell() {
     setDismissedTenantId(tenant.id);
   };
 
-  const navGroups = useMemo<readonly AppShellNavGroup[]>(() => {
-    if (!user) return [];
-    const items = MERCHANT_PRIMARY_ROUTES.filter((route) =>
-      hasAnyPermission(user.role, route.requiredPermissions),
-    ).map((route) => {
-      const locked = Boolean(
-        route.entitlementKey &&
-          tenant &&
-          !tenant.entitlementKeys.includes(route.entitlementKey),
-      );
-      return {
-        id: route.id,
-        label: route.label,
-        path: route.path,
-        icon: route.icon,
-        badge: route.showApprovalBadge && pendingApprovalCount > 0 ? pendingApprovalCount : undefined,
-        badgeTone: 'orange' as const,
-        locked,
-        lockHint: locked ? '需升级套餐开通' : undefined,
-      };
-    });
-    return [{ id: 'merchant-primary', items }];
-  }, [user, tenant, pendingApprovalCount]);
+  const nav = useMemo(
+    () =>
+      user
+        ? buildMerchantNav({ role: user.role, tenant, pendingApprovalCount })
+        : { groups: [] as readonly AppShellNavGroup[], footerGroup: undefined },
+    [user, tenant, pendingApprovalCount],
+  );
 
   const currentPrimary = MERCHANT_PRIMARY_ROUTES.find(
     (route) => location.pathname === route.path || location.pathname.startsWith(`${route.path}/`),
@@ -96,15 +78,15 @@ export function MerchantAppShell() {
   const canvasMode = currentPrimary?.canvasMode ?? 'standard';
 
   const brand = (
-    <Link to="/workbench" aria-label="灵枢 AI 首页" className="flex items-center">
-      <BrandLogo size="sm" />
+    <Link to="/workbench" aria-label="灵枢 AI 首页" className="flex items-center gap-2">
+      <BrandMark size={28} title="" />
+      <Text weight="semibold">灵枢 AI</Text>
     </Link>
   );
 
-  const avatarInitial = user?.name.slice(0, 1) ?? '商';
-
-  const headerActions = (
+  const topbarTrailing = (
     <div className="flex items-center gap-1.5">
+      <StoreSwitcher />
       <Button
         type="button"
         variant="ghost"
@@ -123,53 +105,7 @@ export function MerchantAppShell() {
       >
         <HelpCircle className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
       </Button>
-      {user ? (
-        <Popover
-          open={userMenuOpen}
-          onOpenChange={setUserMenuOpen}
-          align="end"
-          contentClassName="w-52"
-          trigger={
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              aria-label={`账号菜单：${user.name}`}
-              className="ml-1 h-8 gap-2 px-2 text-content"
-            >
-              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-surface-selected text-label font-semibold text-brand-action">
-                {avatarInitial}
-              </span>
-              <span className="hidden max-w-24 truncate sm:inline">{user.name}</span>
-            </Button>
-          }
-        >
-          <div className="space-y-2 p-1">
-            <div className="space-y-1 border-b border-hairline px-2 pb-2">
-              <div className="truncate text-body font-semibold text-content">{user.name}</div>
-              <div className="flex items-center gap-1.5">
-                <StatusBadge tone="blue">{MERCHANT_ROLE_LABELS[user.role]}</StatusBadge>
-              </div>
-              {tenant ? (
-                <div className="truncate text-label text-content-muted">{tenant.name}</div>
-              ) : null}
-            </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setUserMenuOpen(false);
-                void logout().then(() => navigate('/login', { replace: true }));
-              }}
-              className="h-auto w-full justify-start gap-2 px-2 py-1.5 text-danger hover:bg-danger-subtle hover:text-danger"
-            >
-              <LogOut className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-              <span>退出登录</span>
-            </Button>
-          </div>
-        </Popover>
-      ) : null}
+      <UserMenu />
     </div>
   );
 
@@ -197,15 +133,14 @@ export function MerchantAppShell() {
         brand={brand}
         searchPlaceholder="搜索客户、任务、内容…"
         onSearchTrigger={() => toast.info('全局搜索功能即将上线')}
-        headerActions={headerActions}
-        navGroups={navGroups}
+        topbarTrailing={topbarTrailing}
+        navGroups={nav.groups}
+        footerGroup={nav.footerGroup}
         activePath={location.pathname}
         canvasMode={canvasMode}
         topBanner={
           isTenantFrozen ? <TopBanner tone="error" message={frozenBannerMessage} /> : undefined
         }
-        sidebarHeader={({ collapsed }) => <StoreSwitcher collapsed={collapsed} />}
-        sidebarFooter={({ collapsed }) => <PlanLedgerSummaryCard collapsed={collapsed} />}
         renderNavLink={({ item, active, onSelect, className, children }) => (
           <Link
             to={item.path}

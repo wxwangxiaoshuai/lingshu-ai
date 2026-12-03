@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <defs>
+    <linearGradient id="a" gradientUnits="userSpaceOnUse" x1="24" y1="24" x2="37" y2="8"><stop offset="0" stop-color="#0A4FD6"/><stop offset="1" stop-color="#4A9BFF"/></linearGradient>
+    <linearGradient id="b" gradientUnits="userSpaceOnUse" x1="24" y1="24" x2="37" y2="8"><stop offset="0" stop-color="#00A493"/><stop offset="1" stop-color="#3FE8D2"/></linearGradient>
+    <linearGradient id="c" gradientUnits="userSpaceOnUse" x1="24" y1="24" x2="37" y2="8"><stop offset="0" stop-color="#0A2A6E"/><stop offset="1" stop-color="#2C64E0"/></linearGradient>
+    <linearGradient id="s" gradientUnits="userSpaceOnUse" x1="24" y1="24" x2="37" y2="8"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff" stop-opacity=".35"/></linearGradient>
+  </defs>
+  <g><path d="M24 24C18.5 18 19.5 8.5 27.5 5C31.5 3.3 36.5 4.5 38.6 7.8C41 11.6 39 17 34.5 19.8C31.2 21.9 27.4 23 24 24Z" fill="url(#a)"/><path d="M24 24C18.5 18 19.5 8.5 27.5 5C31.5 3.3 36.5 4.5 38.6 7.8C41 11.6 39 17 34.5 19.8C31.2 21.9 27.4 23 24 24Z" fill="url(#s)"/></g>
+  <g transform="rotate(120 24 24)"><path d="M24 24C18.5 18 19.5 8.5 27.5 5C31.5 3.3 36.5 4.5 38.6 7.8C41 11.6 39 17 34.5 19.8C31.2 21.9 27.4 23 24 24Z" fill="url(#b)"/><path d="M24 24C18.5 18 19.5 8.5 27.5 5C31.5 3.3 36.5 4.5 38.6 7.8C41 11.6 39 17 34.5 19.8C31.2 21.9 27.4 23 24 24Z" fill="url(#s)"/></g>
+  <g transform="rotate(240 24 24)"><path d="M24 24C18.5 18 19.5 8.5 27.5 5C31.5 3.3 36.5 4.5 38.6 7.8C41 11.6 39 17 34.5 19.8C31.2 21.9 27.4 23 24 24Z" fill="url(#c)"/><path d="M24 24C18.5 18 19.5 8.5 27.5 5C31.5 3.3 36.5 4.5 38.6 7.8C41 11.6 39 17 34.5 19.8C31.2 21.9 27.4 23 24 24Z" fill="url(#s)"/></g>
+  <circle cx="24" cy="24" r="2.4" fill="#fff"/>
+</svg>

@@ -1,6 +1,6 @@
 import { Navigate, NavLink, Outlet, useNavigate } from 'react-router';
 import { hasAnyPermission } from '@lingshu/shared/permissions';
-import { ErrorPage, PageContainer, toast } from '@lingshu/ui';
+import { ErrorPage, PageContainer, toast, Surface, subNavItemClassName } from '@lingshu/ui';
 import { MERCHANT_SETTINGS_ROUTES } from '../router/routes';
 import { MERCHANT_ROLE_LABELS, useMerchantSession } from '../session/merchant-session';
 
@@ -37,23 +37,17 @@ export function SettingsLayout() {
 
   return (
     <PageContainer title="设置" description="管理门店、团队成员、企业认证、订阅账本与桌面执行端">
-      <nav aria-label="设置子导航" className="flex flex-wrap gap-1 border-b border-hairline pb-3">
+      <Surface as="nav" border="bottom-hairline" aria-label="设置子导航" className="flex flex-wrap gap-1 pb-3">
         {visibleTabs.map((tab) => (
           <NavLink
             key={tab.path}
             to={tab.path}
-            className={({ isActive }) =>
-              `rounded-lg px-3 py-1.5 text-label font-medium transition-colors ${
-                isActive
-                  ? 'bg-surface-selected text-brand-action'
-                  : 'text-content-muted hover:bg-surface-hover hover:text-content'
-              }`
-            }
+            className={({ isActive }) => subNavItemClassName(isActive)}
           >
             {tab.label}
           </NavLink>
         ))}
-      </nav>
+      </Surface>
       <div className="pt-2">
         <Outlet />
       </div>

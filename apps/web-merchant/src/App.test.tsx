@@ -32,36 +32,40 @@ function renderMerchantApp(initialPath: string, override: MerchantSessionOverrid
 }
 
 describe('@lingshu/web-merchant 商家端页面框架', () => {
-  it('AC-01: tenant_owner 访问 / 自动重定向至 /workbench，展示 10 个一级入口与双账本摘要卡', () => {
+  it('AC-01: tenant_owner 访问 / 自动重定向至 /workbench，侧栏按分组直接展示全部 10 条一级路由，账本摘要位于头像弹层', () => {
     renderMerchantApp('/');
 
-    expect(screen.getByRole('heading', { name: '有什么经营任务需要协助？' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: '有什么经营任务需要协助？' })).toBeTruthy();
     const nav = screen.getByRole('navigation', { name: '商家端主导航' });
-    const links = nav.querySelectorAll('a');
-    expect(links).toHaveLength(10);
+    // 分组直接展示：无需悬停，10 个入口全部可达，路径与 998 注册表一致（CR-01 路径不变）
+    const reachable = Array.from(nav.querySelectorAll('li > a')).map((a) => a.getAttribute('href'));
+    expect(reachable.sort()).toEqual(
+      ['/workbench', '/dashboard', '/agents', '/content', '/growth', '/reach', '/crm', '/approvals', '/knowledge', '/settings'].sort(),
+    );
+    const current = screen
+      .getAllByRole('link', { name: 'AI 经营总管家' })
+      .find((a) => a.getAttribute('aria-current') === 'page');
+    expect(current).toBeTruthy();
 
-    const workbenchLink = screen.getByRole('link', { name: 'AI 经营总管家' });
-    expect(workbenchLink.getAttribute('aria-current')).toBe('page');
-
+    // 套餐与双账本摘要迁入头像弹层
+    fireEvent.click(screen.getByRole('button', { name: /账号菜单/ }));
     expect(screen.getByText('12,800 点')).toBeTruthy();
     expect(screen.getByText('¥368.50')).toBeTruthy();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
 
-    // 点击示例指令按钮应一键填入经营目标输入框
-    fireEvent.click(screen.getByRole('button', { name: '策划周末小红书笔记' }));
-    expect((screen.getByLabelText('输入经营目标') as HTMLTextAreaElement).value).toContain('小红书引流笔记');
+    // 首页：经营目标输入框（首页后续由独立 feature 重做）
+    expect(screen.getByLabelText('输入经营目标')).toBeTruthy();
   });
 
-  it('AC-01 & P1-01: 门店切换器在展开态与折叠态均可正常打开切换并持久化 currentStoreId', () => {
+  it('AC-01 & P1-01: 顶栏门店切换器可切换并持久化 currentStoreId', () => {
     renderMerchantApp('/workbench');
 
-    // 展开态切换
     fireEvent.click(screen.getByRole('button', { name: /切换门店，当前为 静安旗舰店/ }));
     fireEvent.click(screen.getByRole('button', { name: '徐汇体验店' }));
     expect(screen.getAllByText('徐汇体验店').length).toBeGreaterThanOrEqual(1);
     expect(globalThis.localStorage.getItem('ls.merchant.currentStoreId')).toBe('st_xuhui_02');
 
-    // 收起导航栏进入折叠态，再次点击门店图标切回静安旗舰店
-    fireEvent.click(screen.getByRole('button', { name: '收起导航栏' }));
+    // 再次打开切回静安旗舰店
     fireEvent.click(screen.getByRole('button', { name: /切换门店，当前为 徐汇体验店/ }));
     fireEvent.click(screen.getByRole('button', { name: '静安旗舰店' }));
     expect(screen.getAllByText('静安旗舰店').length).toBeGreaterThanOrEqual(1);
@@ -162,7 +166,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     renderMerchantApp('/unknown-page');
     expect(screen.getByRole('heading', { name: '404 页面未找到' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '上一步' }));
-    expect(screen.getByRole('heading', { name: '有什么经营任务需要协助？' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: '有什么经营任务需要协助？' })).toBeTruthy();
     cleanup();
 
     renderMerchantApp('/dashboard', { status: 'unauthenticated', user: null, tenant: null });
@@ -234,6 +238,11 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     fireEvent.mouseDown(screen.getByRole('tab', { name: '验证码登录' }), { button: 0 });
     expect(screen.getByRole('tab', { name: '验证码登录' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByRole('button', { name: '获取验证码' })).toBeTruthy();
+
+    // C-04 / C-05：第三个标签为扫码登录（暂未接入，给出降级说明）；自动登录复选框默认勾选
+    expect(screen.getByRole('checkbox', { name: /7 天内自动登录/ }).getAttribute('aria-checked')).toBe('true');
+    fireEvent.mouseDown(screen.getByRole('tab', { name: '扫码登录' }), { button: 0 });
+    expect(screen.getByText('扫码登录即将上线')).toBeTruthy();
     cleanup();
 
     renderMerchantApp('/register', { status: 'unauthenticated', user: null, tenant: null });

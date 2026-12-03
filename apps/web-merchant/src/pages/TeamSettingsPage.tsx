@@ -9,27 +9,7 @@ import {
   USER_ROLE_LABELS,
   type MerchantSubRole,
 } from '@lingshu/shared/enums';
-import {
-  Drawer,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-  EmptyState,
-  Button,
-  FormField,
-  InlineCallout,
-  Card,
-  LightTable,
-  Modal,
-  PageSkeleton,
-  PhoneInput,
-  SelectInput,
-  StatusBadge,
-  TextInput,
-  UnderlineTabs,
-  toast,
-} from '@lingshu/ui';
+import { Drawer, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, EmptyState, Button, FormField, InlineCallout, Card, LightTable, Modal, PageSkeleton, PhoneInput, SelectInput, StatusBadge, TextInput, UnderlineTabs, toast, Text, Surface, linkClassName } from '@lingshu/ui';
 import {
   MerchantApiError,
   merchantTeamApi,
@@ -307,7 +287,7 @@ export function TeamSettingsPage() {
     e.preventDefault();
     setMemberFormError(undefined);
     if (!editingMember && !MOBILE_RE.test(mobile.trim())) {
-      setMemberFormError('请输入正确的 11 位手机号');
+      setMemberFormError('请输入 11 位手机号');
       return;
     }
     const trimmedName = displayName.trim();
@@ -366,20 +346,20 @@ export function TeamSettingsPage() {
     <div className="space-y-4">
       <Card className="space-y-3 py-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3 text-body">
-            <span className="text-content-muted">
+          <Text as="div" size="body" className="flex flex-wrap items-center gap-3">
+            <Text tone="muted">
               启用中子账号{' '}
-              <strong className="font-mono font-semibold text-content">
+              <Text as="strong" mono weight="semibold" tone="default">
                 {quota.activeCount} / {quota.maxSubAccounts}
-              </strong>{' '}
+              </Text>{' '}
               人（不含企业主理人） · {quota.planName}
-            </span>
+            </Text>
             {isSubAccountFull ? (
-              <Link to="/settings/billing" className="text-label font-medium text-warning hover:underline">
+              <Link to="/settings/billing" className={linkClassName({ tone: 'warning', size: 'label' })}>
                 升级套餐
               </Link>
             ) : null}
-          </div>
+          </Text>
 
           <div className="flex items-center gap-2">
             <Button
@@ -410,7 +390,7 @@ export function TeamSettingsPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-4 border-t border-hairline pt-3">
+        <Surface border="top-hairline" className="flex items-center gap-4 pt-3">
           <UnderlineTabs
             ariaLabel="团队管理视图切换"
             value={activeTab}
@@ -423,12 +403,12 @@ export function TeamSettingsPage() {
               },
             ]}
           />
-        </div>
+        </Surface>
       </Card>
 
       {activeTab === 'members' ? (
         <Card className="overflow-hidden p-0">
-          <div className="flex flex-wrap items-center gap-3 border-b border-hairline px-5 py-3.5">
+          <Surface border="bottom-hairline" className="flex flex-wrap items-center gap-3 px-5 py-3.5">
             <div className="w-60">
               <TextInput
                 aria-label="搜索成员姓名或手机号"
@@ -476,7 +456,7 @@ export function TeamSettingsPage() {
                 清空筛选
               </Button>
             ) : null}
-          </div>
+          </Surface>
 
           {members.length === 0 ? (
             <div className="p-6">
@@ -500,7 +480,7 @@ export function TeamSettingsPage() {
             </div>
           ) : (
             <LightTable label="团队成员列表">
-              <thead className="bg-surface-subtle text-content-muted">
+              <thead>
                 <tr>
                   <th scope="col" className="px-5 py-3 font-medium">姓名</th>
                   <th scope="col" className="px-5 py-3 font-medium">手机号</th>
@@ -510,21 +490,21 @@ export function TeamSettingsPage() {
                   <th scope="col" className="px-5 py-3 text-right font-medium">操作</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-hairline">
+              <tbody>
                 {members.map((m) => (
-                  <tr key={m.id} className="h-12 hover:bg-surface-subtle/50">
-                    <td className="px-5 font-medium text-content">
+                  <tr key={m.id} className="h-12">
+                    <td className="px-5 font-medium">
                       <div className="flex items-center gap-2">
                         <span>{m.displayName}</span>
                         {m.role === 'tenant_owner' ? <StatusBadge tone="blue">主理人</StatusBadge> : null}
                       </div>
                     </td>
-                    <td className="px-5 font-mono text-content-muted">{m.mobile}</td>
-                    <td className="px-5 text-content">{m.roleLabel}</td>
-                    <td className="px-5 text-content-muted">
+                    <td className="px-5 font-mono">{m.mobile}</td>
+                    <td className="px-5">{m.roleLabel}</td>
+                    <td className="px-5">
                       <span>{m.storeName ?? '—'}</span>
                       {m.storeStatus === 'FROZEN' ? (
-                        <span className="ml-1.5 text-warning">（已冻结）</span>
+                        <Text tone="warning" className="ml-1.5">（已冻结）</Text>
                       ) : null}
                     </td>
                     <td className="px-5">
@@ -534,7 +514,7 @@ export function TeamSettingsPage() {
                     </td>
                     <td className="px-5 text-right">
                       {m.role === 'tenant_owner' ? (
-                        <span className="text-content-muted">—</span>
+                        <Text tone="muted">—</Text>
                       ) : (
                         <div className="inline-flex items-center justify-end gap-2">
                           <Button
@@ -576,7 +556,7 @@ export function TeamSettingsPage() {
                                 size="icon"
                                 disabled={isReadOnlyFrozen}
                                 aria-label={`更多操作：${m.displayName}`}
-                                className="text-content-muted hover:text-content"
+                                
                               >
                                 <MoreHorizontal className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                               </Button>
@@ -598,7 +578,7 @@ export function TeamSettingsPage() {
         </Card>
       ) : (
         <Card className="overflow-hidden p-0">
-          <div className="flex items-center justify-between border-b border-hairline px-5 py-3.5">
+          <Surface border="bottom-hairline" className="flex items-center justify-between px-5 py-3.5">
             <div className="flex items-center gap-2">
               <Button
                 type="button"
@@ -617,7 +597,7 @@ export function TeamSettingsPage() {
                 全部记录
               </Button>
             </div>
-          </div>
+          </Surface>
 
           {joinRequestsQuery.isPending ? (
             <div className="p-5">
@@ -642,7 +622,7 @@ export function TeamSettingsPage() {
             </div>
           ) : (
             <LightTable label="加入申请列表">
-              <thead className="bg-surface-subtle text-content-muted">
+              <thead>
                 <tr>
                   <th scope="col" className="px-5 py-3 font-medium">申请人</th>
                   <th scope="col" className="px-5 py-3 font-medium">手机号</th>
@@ -653,14 +633,14 @@ export function TeamSettingsPage() {
                   <th scope="col" className="px-5 py-3 text-right font-medium">操作</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-hairline">
+              <tbody>
                 {joinRequestsQuery.data?.items.map((req) => (
-                  <tr key={req.id} className="h-12 hover:bg-surface-subtle/50">
-                    <td className="px-5 font-medium text-content">{req.displayName}</td>
-                    <td className="px-5 font-mono text-content-muted">{req.mobile}</td>
-                    <td className="px-5 text-content">{req.roleLabel}</td>
-                    <td className="px-5 text-content-muted">{req.storeName}</td>
-                    <td className="px-5 font-mono text-content-muted">{formatDateTime(req.createdAt)}</td>
+                  <tr key={req.id} className="h-12">
+                    <td className="px-5 font-medium">{req.displayName}</td>
+                    <td className="px-5 font-mono">{req.mobile}</td>
+                    <td className="px-5">{req.roleLabel}</td>
+                    <td className="px-5">{req.storeName}</td>
+                    <td className="px-5 font-mono">{formatDateTime(req.createdAt)}</td>
                     <td className="px-5">
                       <StatusBadge
                         tone={req.status === 'PENDING' ? 'orange' : req.status === 'APPROVED' ? 'green' : 'gray'}
@@ -699,9 +679,9 @@ export function TeamSettingsPage() {
                           </Button>
                         </div>
                       ) : (
-                        <span className="text-label text-content-muted">
+                        <Text size="label" tone="muted">
                           {req.rejectReason ? `原因：${req.rejectReason}` : req.reviewedAt ? formatDateTime(req.reviewedAt) : '—'}
-                        </span>
+                        </Text>
                       )}
                     </td>
                   </tr>
@@ -823,7 +803,7 @@ export function TeamSettingsPage() {
             </InlineCallout>
           ) : null}
 
-          <div className="space-y-3 rounded-xl border border-outline p-4">
+          <Surface radius="lg" border="outline" className="space-y-3 p-4">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <FormField label="预设角色">
                 {(control) => (
@@ -876,21 +856,19 @@ export function TeamSettingsPage() {
             >
               生成邀请链接
             </Button>
-          </div>
+          </Surface>
 
           {latestInvite ? (
-            <div className="space-y-3 rounded-xl border border-outline bg-surface-subtle p-4">
-              <div className="text-label font-medium text-content">最新生成的邀请链接与二维码</div>
+            <Surface radius="lg" border="outline" tone="subtle" className="space-y-3 p-4">
+              <Text as="div" size="label" weight="medium" tone="default">最新生成的邀请链接与二维码</Text>
               <div className="flex flex-col items-center gap-3 sm:flex-row">
-                <img
-                  src={latestInvite.qrDataUrl}
-                  alt="团队邀请二维码"
-                  className="h-36 w-36 rounded-lg border border-outline bg-surface p-1.5"
-                />
+                <Surface tone="plain" radius="lg" border="outline" className="size-36 shrink-0 p-1.5">
+                  <img src={latestInvite.qrDataUrl} alt="团队邀请二维码" width={132} height={132} className="h-full w-full" />
+                </Surface>
                 <div className="min-w-0 flex-1 space-y-2">
-                  <p className="break-all rounded-lg border border-outline bg-surface px-3 py-2 font-mono text-label text-content">
+                  <Surface as="p" radius="lg" border="outline" className="break-all px-3 py-2"><Text size="label" tone="default" mono>
                     {latestInvite.fullUrl}
-                  </p>
+                  </Text></Surface>
                   <div className="flex flex-wrap gap-2">
                     <Button
                       type="button"
@@ -917,21 +895,21 @@ export function TeamSettingsPage() {
                   </div>
                 </div>
               </div>
-            </div>
+            </Surface>
           ) : null}
 
           <div className="space-y-2">
-            <h3 className="text-body font-semibold text-content">历史邀请链接</h3>
+            <Text as="h3" size="body" weight="semibold" tone="default">历史邀请链接</Text>
             {invitesQuery.isPending ? (
-              <p className="text-label text-content-muted">加载中…</p>
+              <Text as="p" size="label" tone="muted">加载中…</Text>
             ) : (invitesQuery.data?.items.length ?? 0) === 0 ? (
-              <p className="text-label text-content-muted">暂无邀请链接记录</p>
+              <Text as="p" size="label" tone="muted">暂无邀请链接记录</Text>
             ) : (
-              <div className="divide-y divide-hairline rounded-xl border border-outline">
+              <Surface divided radius="lg" border="outline">
                 {invitesQuery.data?.items.map((inv) => (
                   <div key={inv.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
                     <div className="min-w-0 space-y-0.5">
-                      <div className="flex items-center gap-2 text-label font-medium text-content">
+                      <Text as="div" size="label" weight="medium" tone="default" className="flex items-center gap-2">
                         <span>{inv.storeName}</span>
                         <span>·</span>
                         <span>{inv.roleLabel}</span>
@@ -940,10 +918,10 @@ export function TeamSettingsPage() {
                         >
                           {inv.status === 'ACTIVE' ? '生效中' : inv.status === 'REVOKED' ? '已撤销' : '已过期'}
                         </StatusBadge>
-                      </div>
-                      <div className="text-label text-content-muted">
+                      </Text>
+                      <Text as="div" size="label" tone="muted">
                         有效期至 {formatDateTime(inv.expiresAt)} · 已提交 {inv.requestCount} 人
-                      </div>
+                      </Text>
                     </div>
                     {inv.status === 'ACTIVE' ? (
                       <Button
@@ -958,7 +936,7 @@ export function TeamSettingsPage() {
                     ) : null}
                   </div>
                 ))}
-              </div>
+              </Surface>
             )}
           </div>
         </div>
@@ -999,7 +977,7 @@ export function TeamSettingsPage() {
           </div>
         }
       >
-        <p className="text-label text-content-muted">停用成员将释放 1 个启用中子账号配额，后续可随时重新启用。</p>
+        <Text as="p" size="label" tone="muted">停用成员将释放 1 个启用中子账号配额，后续可随时重新启用。</Text>
       </Modal>
 
       {/* 重置密码确认弹窗 */}
@@ -1037,7 +1015,7 @@ export function TeamSettingsPage() {
           </div>
         }
       >
-        <p className="text-label text-content-muted">出于安全考虑，系统不会向您展示新密码明文。</p>
+        <Text as="p" size="label" tone="muted">出于安全考虑，系统不会向您展示新密码明文。</Text>
       </Modal>
 
       {/* 审批通过弹窗 */}
@@ -1175,13 +1153,13 @@ export function TeamSettingsPage() {
           </div>
         }
       >
-        <p className="text-label text-content-muted">
+        <Text as="p" size="label" tone="muted">
           当前已启用{' '}
-          <strong className="font-mono text-content">
+          <Text as="strong" mono tone="default">
             {quota.activeCount} / {quota.maxSubAccounts}
-          </strong>{' '}
+          </Text>{' '}
           名子账号（{quota.planName}）。升级套餐或停用闲置账号后即可继续添加或审批通过。
-        </p>
+        </Text>
       </Modal>
     </div>
   );

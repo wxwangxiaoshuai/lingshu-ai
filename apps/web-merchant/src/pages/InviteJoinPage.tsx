@@ -1,18 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { CheckCircle2, Lock, User, XCircle } from 'lucide-react';
-import {
-  AuthLayout,
-  Button,
-  FormField,
-  InlineCallout,
-  PasswordInput,
-  PhoneInput,
-  SmsCodeInput,
-  StatusBadge,
-  TextInput,
-  toast,
-} from '@lingshu/ui';
+import { AuthLayout, Button, FormField, InlineCallout, PasswordInput, PhoneInput, SmsCodeInput, StatusBadge, TextInput, toast, Text, Surface, linkClassName, Icon } from '@lingshu/ui';
 import {
   MerchantApiError,
   merchantAuthApi,
@@ -88,7 +77,7 @@ export function InviteJoinPage() {
   const handleSendSms = async () => {
     setFormError(undefined);
     if (!MOBILE_RE.test(mobile.trim())) {
-      setMobileError('请输入正确的 11 位手机号');
+      setMobileError('请输入 11 位手机号');
       return;
     }
     setMobileError(undefined);
@@ -113,7 +102,7 @@ export function InviteJoinPage() {
     setFormError(undefined);
 
     const mobileOk = MOBILE_RE.test(mobile.trim());
-    setMobileError(mobileOk ? undefined : '请输入正确的 11 位手机号');
+    setMobileError(mobileOk ? undefined : '请输入 11 位手机号');
 
     const codeOk = CODE_RE.test(code.trim());
     setCodeError(codeOk ? undefined : '请输入 6 位数字验证码');
@@ -157,7 +146,7 @@ export function InviteJoinPage() {
   if (loadingMeta) {
     return (
       <AuthLayout title="验证邀请链接" subtitle="正在核验团队邀请信息，请稍候…" variant="merchant">
-        <div className="py-8 text-center text-body text-content-muted">正在加载邀请信息…</div>
+        <Text as="div" size="body" tone="muted" className="py-8 text-center">正在加载邀请信息…</Text>
       </AuthLayout>
     );
   }
@@ -166,14 +155,14 @@ export function InviteJoinPage() {
     return (
       <AuthLayout title="邀请链接已失效" subtitle="无法加载有效的团队邀请信息" variant="merchant">
         <div className="space-y-5 py-4 text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-danger-subtle text-danger">
-            <XCircle className="h-6 w-6" strokeWidth={1.75} aria-hidden="true" />
-          </div>
+          <Surface tone="danger" radius="full" className="mx-auto flex h-12 w-12 items-center justify-center">
+            <Icon tone="danger"><XCircle className="h-6 w-6" strokeWidth={1.75} /></Icon>
+          </Surface>
           <div className="space-y-1.5">
-            <h2 className="text-section font-semibold text-content">邀请链接已失效</h2>
-            <p className="text-body text-content-muted">
+            <Text as="h2" size="section" weight="semibold" tone="default">邀请链接已失效</Text>
+            <Text as="p" size="body" tone="muted">
               该链接可能已过期、被企业主理人撤销，或对应门店已暂停使用，请联系企业主理人重新获取。
-            </p>
+            </Text>
           </div>
           <Button
             type="button"
@@ -193,14 +182,14 @@ export function InviteJoinPage() {
     return (
       <AuthLayout title="加入申请已提交" subtitle={`已向「${inviteMeta.tenantName}」提交入职申请`} variant="merchant">
         <div className="space-y-5 py-4 text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-success-subtle text-success">
-            <CheckCircle2 className="h-6 w-6" strokeWidth={1.75} aria-hidden="true" />
-          </div>
+          <Surface tone="success" radius="full" className="mx-auto flex h-12 w-12 items-center justify-center">
+            <Icon tone="success"><CheckCircle2 className="h-6 w-6" strokeWidth={1.75} /></Icon>
+          </Surface>
           <div className="space-y-1.5">
-            <h2 className="text-section font-semibold text-content">加入申请已提交</h2>
-            <p className="text-body text-content-muted">
+            <Text as="h2" size="section" weight="semibold" tone="default">加入申请已提交</Text>
+            <Text as="p" size="body" tone="muted">
               请等待企业主理人审核，审核通过后我们将短信通知您，届时可使用手机号和刚才设置的密码登录。
-            </p>
+            </Text>
           </div>
           <Button
             type="button"
@@ -223,10 +212,10 @@ export function InviteJoinPage() {
       variant="merchant"
     >
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-outline bg-surface-subtle px-3.5 py-2.5">
+        <Surface radius="lg" border="outline" tone="subtle" className="flex flex-wrap items-center gap-2 px-3.5 py-2.5">
           <StatusBadge tone="blue">{inviteMeta.storeName}</StatusBadge>
           <StatusBadge tone="green">{inviteMeta.roleLabel}</StatusBadge>
-        </div>
+        </Surface>
 
         <form onSubmit={handleSubmit} className="space-y-3.5" noValidate>
           {formError ? <InlineCallout tone="error">{formError}</InlineCallout> : null}
@@ -303,12 +292,12 @@ export function InviteJoinPage() {
             提交加入申请
           </Button>
 
-          <div className="flex items-center justify-center gap-1 pt-1 text-body text-content-muted">
+          <Text as="div" size="body" tone="muted" className="flex items-center justify-center gap-1 pt-1">
             <span>已有账号？</span>
-            <Link to="/login" className="font-medium text-brand hover:underline">
+            <Link to="/login" className={linkClassName()}>
               直接登录
             </Link>
-          </div>
+          </Text>
         </form>
       </div>
     </AuthLayout>

@@ -15,8 +15,8 @@ type DialogProps = {
 type DrawerMode = 'browse' | 'form';
 const panelLayout = {
   modal:
-    'top-1/2 left-1/2 w-[min(520px,calc(100%_-_2rem))] max-h-[calc(100dvh_-_2rem)] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-hairline',
-  drawer: 'inset-y-0 right-0 w-full max-w-[640px] rounded-none border-l border-hairline',
+    'top-1/2 left-1/2 w-[min(520px,calc(100%_-_2rem))] max-h-[calc(100dvh_-_2rem)] -translate-x-1/2 -translate-y-1/2 rounded-xl',
+  drawer: 'inset-y-0 right-0 w-full max-w-[640px] rounded-l-xl',
 };
 
 function DialogPanel({ trigger, open, onOpenChange, title, description, footer, children, layout, modal }: DialogProps & {
@@ -56,7 +56,7 @@ function DialogPanel({ trigger, open, onOpenChange, title, description, footer, 
             <Dialog.Close
               type="button"
               aria-label="关闭"
-              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-sm text-content-muted transition-colors hover:bg-surface-hover hover:text-content"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-sm text-content-muted transition-colors duration-fast hover:bg-surface-hover hover:text-content"
             >
               <X className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
             </Dialog.Close>

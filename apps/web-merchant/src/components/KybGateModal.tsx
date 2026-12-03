@@ -1,5 +1,5 @@
 import { useLocation, useNavigate } from 'react-router';
-import { Button, Modal } from '@lingshu/ui';
+import { Button, Modal, Surface, Text } from '@lingshu/ui';
 import { useMerchantSession } from '../session/merchant-session';
 
 /**
@@ -50,9 +50,9 @@ export function KybGateModal() {
         )
       }
     >
-      <div className="rounded-xl border border-brand/15 bg-surface-selected/60 px-3.5 py-2.5 text-label text-content">
+      <Surface tone="selected" radius="lg" border="hairline" className="px-3.5 py-2.5"><Text size="label">
         企业认证专享福利：9.9 元认证通过即立返 50 元算力积分，并即时解锁直播助播与 AI 外呼能力。
-      </div>
+      </Text></Surface>
     </Modal>
   );
 }

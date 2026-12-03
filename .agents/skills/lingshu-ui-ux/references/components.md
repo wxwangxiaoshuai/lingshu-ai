@@ -1,0 +1,48 @@
+# 基础组件与反馈规范（components · v4）
+
+> 适用：`packages/ui` 组件沉淀，以及商家端 / 管理端所有弹窗、抽屉、表单、列表、提示与反馈。
+> 技术底座：Tailwind + Radix UI 原语 + shadcn 范式（`cn` + `cva` + `@radix-ui/react-*`）+ `sonner`。**业务层严禁原生 `<button>` / `<input>` / `<select>` / `<option>` / `<textarea>`**，缺控件先沉淀到 `packages/ui` 并登记画廊。
+> 完整目录与状态矩阵见 [component-catalog.md](component-catalog.md) 与管理端画廊 `/ui-preview`。
+
+## 1. 容器选型（不打断心流）
+
+| 优先级 | 容器 | 规格 | 适用 | 禁忌 |
+|---|---|---|---|---|
+| 1 | 行内展开 / 原位编辑 | 直接在卡片或列表行内展开 | 微调文案、改标签、快速开关 | 改一句话就弹 Modal |
+| 2 | 右侧抽屉 `Drawer` | 宽 480–640px，`Esc` 可关 | 线索交接单、知识库编辑、门店 / 账号配置 | 跳离当前页面 |
+| 3 | 居中弹窗 `Modal` | 宽 420–520px，`rounded-xl` | 高危不可逆确认、扫码支付、积分不足 | 超过 5 个字段的长表单 |
+| 确认 | `AlertDialog` | 标题 + 影响说明 + 动作明确的确认键 | 删除、扣费、对外发布 | 用 `window.confirm` |
+
+## 2. 按钮与表单
+
+- `Button`：变体 `primary` / `secondary` / `text` / `danger-outline` / `danger` / `ai` / `link`；尺寸 `sm 28` / `md 32` / `lg 40` / `icon`；加载态保持宽度不抖动；单个视觉区块最多 1 个 `primary`；`ai` 仅 AI 入口。
+- 表单：`FormField` 统一承载标签 / 说明 / 错误并向控件注入 `id` 与 `aria-*`；控件有 `TextInput` / `PhoneInput` / `PasswordInput` / `SmsCodeInput` / `SelectInput` / `Combobox` / `Textarea` / `Checkbox` / `RadioGroup` / `Switch` / `SegmentedControl`。
+- 外壳聚焦：描边变品牌色 + 2px 柔和光环；错误：危险色描边 + 字段下方文案（给出怎么改）；禁用：不可交互且文字用 `content-disabled`。
+- 手机号 / 验证码 / 账号字段设置 `autoComplete`、`inputMode`，关闭拼写检查；验证码倒计时用等宽数字。
+- 即时生效的设置用 `Switch`；需要提交的选择用 `Checkbox` / `RadioGroup`；2–4 个互斥视图用 `SegmentedControl`。
+
+## 3. 四级反馈体系（严禁混用）
+
+| 层级 | 组件 | 位置与时长 | 适用 |
+|---|---|---|---|
+| L1 轻反馈 | `toast`（`AppToaster`） | 顶部居中，约 2.5s，同屏 ≤ 3 | 复制 / 保存成功、指令已发送 |
+| L2 异步通知 | `Notification` | 右上，约 6s（悬停暂停），带 1 个直达动作 | 任务完成、捕获高意向线索、新增待确认 |
+| L3 系统告警 | `TopBanner`（壳层 `topBanner` 槽） | 画布顶缘，不自动消失 | 租户冻结、桌面端离线、算力透支 |
+| L4 局部提示 | `InlineCallout` | 贴近触发源 | 表单接口错误、违禁词改写、局部说明 |
+
+样式：白底 + 1px 细描边 + `shadow-overlay` + 左侧语义图标；`AppToaster` 不开启彩色底；业务代码不直接调用 `sonner`、`alert`、`confirm`。
+
+## 4. 数据与状态
+
+- `DataTable`：排序、数字右对齐等宽；必须覆盖加载 / 空 / 错误（可重试）/ 正常四态；> 50 行考虑分页（`Pagination`）。
+- `LightTable`：无竖向边框、仅水平轻线、表头浅灰 12px、悬停浅底；行高 ≥ 48px。**单元格颜色已由容器统一，业务不再写 `text-*` / `bg-*`**。
+- `StepRail`：`pending` / `current` / `complete` / `blocked` 四态；完成勾使用 `step-check` 动效。
+- `PageSkeleton` / `EmptyState` / `ComingSoonState` / `ErrorPage`：给出明确下一步；占位 =「数据接入中」。
+- `Tag` / `StatusBadge`：七色相 + 灰，文字用加深 `-fg`；状态不能只靠颜色，必须有文字。
+- 文本与表面：业务层用 `Text` / `Heading` / `Surface` / `Divider` / `Icon` / `linkClassName` / `subNavItemClassName` 表达视觉，不手写颜色类。
+
+## 5. 键盘与可访问性
+
+- 所有浮层基于 Radix：焦点陷阱、`Esc` 关闭、焦点回位；`Tabs` / `SegmentedControl` 支持方向键；`CommandPalette` 支持 `Ctrl/⌘ + K`。
+- 图标按钮必须有 `aria-label`；装饰图标 `aria-hidden`；异步更新用 `role=status` / `aria-live=polite`。
+- 输入法组字期间（`isComposing`）Enter 不触发提交（对话输入框）。

@@ -3,27 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MoreHorizontal } from 'lucide-react';
 import type { TenantId, TenantStatus } from '@lingshu/shared';
 import { TENANT_INDUSTRIES, TENANT_INDUSTRY_LABELS } from '@lingshu/shared/enums';
-import {
-  Drawer,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-  EmptyState,
-  Button,
-  FormField,
-  InlineCallout,
-  Card,
-  LightTable,
-  Modal,
-  PageContainer,
-  PageSkeleton,
-  SelectInput,
-  StatusBadge,
-  Textarea,
-  TextInput,
-  toast,
-} from '@lingshu/ui';
+import { Drawer, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, EmptyState, Button, FormField, InlineCallout, Card, LightTable, Modal, PageContainer, PageSkeleton, SelectInput, StatusBadge, Textarea, TextInput, toast, Text, Surface } from '@lingshu/ui';
 import {
   adminAuthApi,
   adminTenantsApi,
@@ -31,33 +11,10 @@ import {
   type AdminTenantSummaryDto,
 } from '../api-client';
 import { AdminApiErrorPage } from './AdminApiErrorPage';
-
-const TENANT_STATUS_LABELS: Record<TenantStatus, string> = {
-  UNVERIFIED: '未认证',
-  KYB_TRIAL: '体验期',
-  ACTIVE: '正常',
-  GRACE_PERIOD: '宽限期',
-  FROZEN_READONLY: '只读冻结',
-  ARCHIVED: '已归档',
-};
+import { TENANT_STATUS_LABELS, formatDateTime } from './tenant-labels';
 
 function truncateTenantName(name: string): string {
   return name.length > 30 ? `${name.slice(0, 30)}…` : name;
-}
-
-function formatDateTime(iso?: string | null): string {
-  if (!iso) return '—';
-  try {
-    return new Intl.DateTimeFormat('zh-CN', {
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-    }).format(new Date(iso));
-  } catch {
-    return iso;
-  }
 }
 
 export function TenantsPage() {
@@ -241,14 +198,14 @@ export function TenantsPage() {
         />
       ) : (
         <Card className="overflow-hidden p-0">
-          <div className="flex items-center justify-between border-b border-hairline px-5 py-4">
-            <h2 className="text-body font-semibold text-content">商家租户与风控治理</h2>
-            <span className="text-label text-content-muted">
+          <Surface border="bottom-hairline" className="flex items-center justify-between px-5 py-4">
+            <Text as="h2" size="body" weight="semibold" tone="default">商家租户与风控治理</Text>
+            <Text size="label" tone="muted">
               共 {tenants.data.pagination.total} 家租户
-            </span>
-          </div>
+            </Text>
+          </Surface>
           <LightTable label="商家租户">
-            <thead className="bg-surface-subtle text-content-muted">
+            <thead>
               <tr>
                 <th scope="col" className="px-5 py-3 font-medium">商家名称</th>
                 <th scope="col" className="px-5 py-3 font-medium">行业</th>
@@ -260,24 +217,24 @@ export function TenantsPage() {
                 <th scope="col" className="px-5 py-3 text-right font-medium">操作</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-hairline">
+            <tbody>
               {tenants.data.items.map((row) => (
-                <tr key={row.id} className="h-12 hover:bg-surface-subtle/50">
+                <tr key={row.id} className="h-12">
                   <td className="px-5">
                     <Button
                       type="button"
                       variant="link"
-                      className="text-left font-medium text-content hover:text-brand"
+                      className="text-left font-medium"
                       onClick={() => setDetailTenantId(row.id)}
                     >
                       {row.name}
                     </Button>
                     {row.ownerMobile ? (
-                      <div className="font-mono text-label text-content-muted">{row.ownerMobile}</div>
+                      <Text as="div" mono size="label" tone="muted">{row.ownerMobile}</Text>
                     ) : null}
                   </td>
-                  <td className="px-5 text-content-muted">{row.industry}</td>
-                  <td className="px-5 font-mono text-content">{row.planCode}</td>
+                  <td className="px-5">{row.industry}</td>
+                  <td className="px-5 font-mono">{row.planCode}</td>
                   <td className="px-5">
                     <StatusBadge
                       tone={row.status === 'ACTIVE' ? 'green' : row.status === 'UNVERIFIED' ? 'orange' : 'blue'}
@@ -292,14 +249,14 @@ export function TenantsPage() {
                       <StatusBadge tone="green">正常</StatusBadge>
                     )}
                   </td>
-                  <td className="px-5 font-mono text-content">
+                  <td className="px-5 font-mono">
                     {row.storeCount ?? 0} 店 / {row.memberCount ?? 0} 人
                   </td>
-                  <td className="px-5 font-mono text-content">
+                  <td className="px-5 font-mono">
                     <div>{row.creditBalance.toLocaleString()} 点</div>
-                    <div className="text-label text-content-muted">
+                    <Text as="div" size="label" tone="muted">
                       ¥{(row.telecomBalanceMicros / 1_000_000).toFixed(2)}
-                    </div>
+                    </Text>
                   </td>
                   <td className="px-5 text-right">
                     <div className="inline-flex items-center justify-end gap-2">
@@ -335,7 +292,7 @@ export function TenantsPage() {
                             variant="secondary"
                             size="icon"
                             aria-label={`更多操作：${row.name}`}
-                            className="text-content-muted hover:text-content"
+                            
                           >
                             <MoreHorizontal className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                           </Button>
@@ -396,7 +353,7 @@ export function TenantsPage() {
         ) : (
           <div className="space-y-5">
             {/* 区块 1：基础信息与风控记录 */}
-            <div className="space-y-2.5 rounded-xl border border-outline p-4">
+            <Surface radius="lg" border="outline" className="space-y-2.5 p-4">
               <div className="flex flex-wrap items-center gap-2">
                 <StatusBadge
                   tone={detailQuery.data.tenant.status === 'ACTIVE' ? 'green' : 'blue'}
@@ -409,92 +366,92 @@ export function TenantsPage() {
                   <StatusBadge tone="green">风控正常</StatusBadge>
                 )}
               </div>
-              <div className="grid grid-cols-2 gap-2 text-label text-content-muted">
-                <div>行业：<span className="text-content">{detailQuery.data.tenant.industry}</span></div>
-                <div>创建时间：<span className="font-mono text-content">{formatDateTime(detailQuery.data.tenant.createdAt)}</span></div>
-              </div>
+              <Text as="div" size="label" tone="muted" className="grid grid-cols-2 gap-2">
+                <div>行业：<Text tone="default">{detailQuery.data.tenant.industry}</Text></div>
+                <div>创建时间：<Text mono tone="default">{formatDateTime(detailQuery.data.tenant.createdAt)}</Text></div>
+              </Text>
               {detailQuery.data.tenant.isFrozen ? (
                 <InlineCallout tone="error">
                   冻结时间：{formatDateTime(detailQuery.data.tenant.frozenAt)}；原因：
                   {detailQuery.data.tenant.frozenReason ?? '—'}
                 </InlineCallout>
               ) : null}
-            </div>
+            </Surface>
 
             {/* 区块 2：套餐配额与双账本 */}
-            <div className="space-y-2 rounded-xl border border-outline p-4">
-              <h3 className="text-body font-semibold text-content">套餐配额与双账本</h3>
-              <div className="grid grid-cols-2 gap-3 text-label">
-                <div className="rounded-lg bg-surface-subtle p-3">
-                  <div className="text-content-muted">当前套餐</div>
-                  <div className="font-medium text-content">
+            <Surface radius="lg" border="outline" className="space-y-2 p-4">
+              <Text as="h3" size="body" weight="semibold" tone="default">套餐配额与双账本</Text>
+              <Text as="div" size="label" className="grid grid-cols-2 gap-3">
+                <Surface radius="lg" tone="subtle" className="p-3">
+                  <Text as="div" tone="muted">当前套餐</Text>
+                  <Text as="div" weight="medium" tone="default">
                     {detailQuery.data.quota.planName} ({detailQuery.data.quota.planCode})
-                  </div>
-                </div>
-                <div className="rounded-lg bg-surface-subtle p-3">
-                  <div className="text-content-muted">门店 / 子账号用量</div>
-                  <div className="font-mono text-content">
+                  </Text>
+                </Surface>
+                <Surface radius="lg" tone="subtle" className="p-3">
+                  <Text as="div" tone="muted">门店 / 子账号用量</Text>
+                  <Text as="div" mono tone="default">
                     {detailQuery.data.usage.activeStoreCount} / {detailQuery.data.quota.maxStores} 店 ·{' '}
                     {detailQuery.data.usage.activeSubAccountCount} / {detailQuery.data.quota.maxSubAccounts} 人
-                  </div>
-                </div>
-                <div className="rounded-lg bg-surface-subtle p-3">
-                  <div className="text-content-muted">算力积分余额</div>
-                  <div className="font-mono text-content">
+                  </Text>
+                </Surface>
+                <Surface radius="lg" tone="subtle" className="p-3">
+                  <Text as="div" tone="muted">算力积分余额</Text>
+                  <Text as="div" mono tone="default">
                     {detailQuery.data.balances.creditPoints.toLocaleString()} 点
-                  </div>
-                </div>
-                <div className="rounded-lg bg-surface-subtle p-3">
-                  <div className="text-content-muted">独立通讯余额</div>
-                  <div className="font-mono text-content">
+                  </Text>
+                </Surface>
+                <Surface radius="lg" tone="subtle" className="p-3">
+                  <Text as="div" tone="muted">独立通讯余额</Text>
+                  <Text as="div" mono tone="default">
                     ¥{(detailQuery.data.balances.telecomMicros / 1_000_000).toFixed(2)}
-                  </div>
-                </div>
-              </div>
-            </div>
+                  </Text>
+                </Surface>
+              </Text>
+            </Surface>
 
             {/* 区块 3：门店只读列表 */}
             <div className="space-y-2">
-              <h3 className="text-body font-semibold text-content">
+              <Text as="h3" size="body" weight="semibold" tone="default">
                 下属门店（{detailQuery.data.stores.length}）
-              </h3>
-              <div className="divide-y divide-hairline rounded-xl border border-outline">
+              </Text>
+              <Surface divided radius="lg" border="outline">
                 {detailQuery.data.stores.map((st) => (
-                  <div key={st.id} className="flex items-center justify-between px-3.5 py-2.5 text-label">
+                  <Text as="div" size="label" key={st.id} className="flex items-center justify-between px-3.5 py-2.5">
                     <div>
-                      <div className="font-medium text-content">{st.name}</div>
-                      <div className="text-content-muted">{st.city || '未填写城市'}</div>
+                      <Text as="div" weight="medium" tone="default">{st.name}</Text>
+                      <Text as="div" tone="muted">{st.city || '未填写城市'}</Text>
                     </div>
                     <StatusBadge tone={st.status === 'ACTIVE' ? 'green' : 'orange'}>
                       {st.status === 'ACTIVE' ? '营业中' : '已冻结'}
                     </StatusBadge>
-                  </div>
+                  </Text>
                 ))}
-              </div>
+              </Surface>
             </div>
 
             {/* 区块 4：成员只读列表 */}
             <div className="space-y-2">
-              <h3 className="text-body font-semibold text-content">
+              <Text as="h3" size="body" weight="semibold" tone="default">
                 团队成员（{detailQuery.data.members.length}）
-              </h3>
-              <div className="divide-y divide-hairline rounded-xl border border-outline">
+              </Text>
+              <Surface divided radius="lg" border="outline">
                 {detailQuery.data.members.map((m) => (
-                  <div key={m.id} className="flex items-center justify-between px-3.5 py-2.5 text-label">
+                  <Text as="div" size="label" key={m.id} className="flex items-center justify-between px-3.5 py-2.5">
                     <div>
-                      <div className="font-medium text-content">
-                        {m.displayName} · <span className="font-mono text-content-muted">{m.mobile}</span>
-                      </div>
-                      <div className="text-content-muted">
+                      <Text as="div" weight="medium" tone="default">
+                        {m.displayName} · <Text mono tone="muted">{m.mobile}</Text>
+                      </Text>
+                      <Text as="div" tone="muted">
                         {m.roleLabel} · {m.storeName ?? '—'}
-                      </div>
+                      </Text>
                     </div>
                     <StatusBadge tone={m.status === 'ACTIVE' ? 'green' : 'gray'}>
                       {m.status === 'ACTIVE' ? '正常' : '已停用'}
                     </StatusBadge>
-                  </div>
+                  </Text>
                 ))}
-              </div>
+              </Surface>
             </div>
           </div>
         )}
@@ -600,9 +557,9 @@ export function TenantsPage() {
           </div>
         }
       >
-        <p className="text-label text-content-muted">
+        <Text as="p" size="label" tone="muted">
           该操作会立即清除 Redis 中的全部活跃会话并写入平台审计日志。
-        </p>
+        </Text>
       </Modal>
     </PageContainer>
   );

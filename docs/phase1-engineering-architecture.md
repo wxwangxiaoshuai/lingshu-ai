@@ -37,7 +37,7 @@ lingshu-ai/
 │   ├── api/                        # 云端控制面 + 商家 BFF + 支付与订单中心 + 订阅/KYB + WSS 桌面端信令网关 + SSE 流
 │   ├── agent-worker/               # DSH Cordis 插件宿主（dsh --profile lingshu-cloud），无状态水平扩展
 │   ├── job-worker/                 # BullMQ 异步队列（超时订单关单 / GEO 探针 / 追爆生产 / Skill 提炼 / Hold 超时回收）
-│   ├── web-merchant/               # 商家端（React 19 + Vite + Tailwind，飞书极简零紫色 + A2UI 渲染引擎）
+│   ├── web-merchant/               # 商家端（React 19 + Vite + Tailwind，零紫色极简 + A2UI 渲染引擎）
 │   ├── web-admin/                  # 管理端 Control Plane（租户 KYB / 计价配置 / 毛利大盘 / Session 回放）
 │   └── desktop-agent/              # 商家桌面执行端（Electron 托盘 + 指纹浏览器 + Playwright/Patchright）
 └── packages/
@@ -52,7 +52,7 @@ lingshu-ai/
     │   ├── compliance-guard/       #   tools/pre-execute & agent/pre-step 全局合规拦截器
     │   ├── handoff-bus/            #   跨 Agent 事件总线（lead/captured → 自动唤醒下游数字员工）
     │   └── lingshu-presets/        #   总管家 + 获客官 / GEO专员 / 私域销售 等 Preset 与官方 Skill
-    └── ui/                         # 飞书极简零紫色共享组件库（#3370FF / #00C4CC / #F5F6F7）与 A2UI 卡片
+    └── ui/                         # 零紫色极简共享组件库（#1a66ff / #00d6b9 / #f5f6f7）与 A2UI 卡片
 ```
 
 ---
@@ -99,5 +99,5 @@ lingshu-ai/
 | 里程碑 | 周期 | 交付目标（可演示、可验收） |
 |---|---|---|
 | **M1：工程底座与商业化闭环** | 第 1~3 周 | 初始化 `lingshu-ai` Monorepo、PG/Redis/COS 环境、两级租户 + 独立支付与订单中心（1:N 三表与多渠道/履约双注册表）+ 四档订阅与 Redis Lua 防穿仓双账本 + 独立企业 KYB（阿里云四要素 + 腾讯慧眼）与通用 COS 直传、管理端基础框架 |
-| **M2：DSH 多租户 Runtime 与飞书极简工作台** | 第 4~6 周 | 完成 `apps/agent-worker`（PG+COS `SessionPersistence`、实时 Metering 拦截器、全局合规闸门、跨 Agent Handoff 总线）、商家端飞书极简主工作台（总管家 + A2UI 卡片引擎 + 分级 HITL + 品牌知识库） |
+| **M2：DSH 多租户 Runtime 与画布式 AI 工作台** | 第 4~6 周 | 完成 `apps/agent-worker`（PG+COS `SessionPersistence`、实时 Metering 拦截器、全局合规闸门、跨 Agent Handoff 总线）、商家端飞书极简主工作台（总管家 + A2UI 卡片引擎 + 分级 HITL + 品牌知识库） |
 | **M3：首个增长闭环（追爆 + 桌面发布 + GEO + 企微）** | 第 7~10 周 | 完成 `apps/desktop-agent`（Electron 托盘 + 指纹浏览器 RPA 多平台发布）、追爆内容工厂、无官网 GEO 三明治探针与托管名片页、企微基础私域承接 + 管理端 SessionEvent 回放器上线，启动首批种子商家内测 |

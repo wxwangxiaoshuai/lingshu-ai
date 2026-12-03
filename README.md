@@ -12,7 +12,7 @@
 
 ## 核心产品与架构特性
 
-- **AI-Native 交互范式**：飞书极简零紫色视觉体系（`#3370FF` 飞书蓝 + `#00C4CC` 轻盈青 + `#F5F6F7` 飞书灰），以「AI 经营总管家 + A2UI 动态交互卡片 + 分级 HITL 渐进授权」替代传统 32 菜单老式信息化后台。
+- **AI-Native 交互范式**：零紫色极简视觉体系（`#1a66ff` 品牌蓝 + `#00d6b9` 青绿点缀 + `#f5f6f7` 底板灰），以「AI 经营总管家 + A2UI 动态交互卡片 + 分级 HITL 渐进授权」替代传统 32 菜单老式信息化后台。
 - **多 Agent 协同与无缝交接**：基于 DSH `subagent` / `team` 与业务事件总线，实现获客 Agent → 私域 Agent 的标准化《线索交接单》跨 Agent 无缝接棒与全链路回放。
 - **中国市场强适配与合规前置**：无官网中小企业 GEO 三明治信源打法、桌面端指纹浏览器 + 视觉 RPA 多平台矩阵发布、开源语音栈 + B24 专线合规 AI 外呼、开源数字人实时弹幕直播、全域广告法/平台违禁词前置闸门。
 - **商业化多租户与双账本体系**：两级直营租户（平台 → 商家 → 多门店/子账号）、9.9 元企业实名认证立返 50 元算力积分、分层订阅 + 同日对齐 Add-on + 算力积分/独立通讯余额双账本（Redis Lua 并发预冻结防穿仓）。
@@ -45,7 +45,7 @@ mai doctor --project "$PWD"
 |---|---|---|
 | **L0 常驻宪章** | [AGENTS.md](AGENTS.md) | 精简全局铁律、Monorepo 索引与按需查阅路由表（严格控制体积） |
 | **L1 按域规则** | `.agents/rules/` | 按任务域拆分的 5 份微规则：架构与无状态（`01-architecture`）、逻辑外键与 RLS（`02-database-rls`）、结构化日志与脱敏（`03-logging-observability`）、中文注释与代码风格（`04-code-style-comments`）、多租户与双账本安全（`05-saas-security-billing`） |
-| **L2 阶段 Skill** | `.agents/skills/` | 沉淀灵枢专属视觉交互规范 [`lingshu-ui-ux`](.agents/skills/lingshu-ui-ux/SKILL.md)（飞书极简零紫色 + A2UI/HITL），并集成 Vercel 官方 [`web-design-guidelines`](.agents/skills/web-design-guidelines/SKILL.md)，仅在 PRD 原型与前端阶段按需加载 |
+| **L2 阶段 Skill** | `.agents/skills/` | 沉淀灵枢专属视觉交互规范 [`lingshu-ui-ux`](.agents/skills/lingshu-ui-ux/SKILL.md)（v4 三层 Token + 画布式工作台 + A2UI/HITL），并集成 Vercel 官方 [`web-design-guidelines`](.agents/skills/web-design-guidelines/SKILL.md)，仅在 PRD 原型与前端阶段按需加载 |
 | **L3 自动化门禁** | CI / Lint / Hooks（M1 落地） | TS Strict、ESLint、DDL 禁物理外键与强制表注释静态检查 |
 
 > **后端架构范式**：**战略 DDD（按业务域垂直切分）+ 战术轻量六边形（模块化单体 + `domain/` 纯函数 + `ports/adapters` 抽象隔离 + 显式工厂注入）**。

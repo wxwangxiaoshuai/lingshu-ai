@@ -64,7 +64,7 @@ export function Popover(props: {
           align={props.align ?? 'start'}
           side={props.side ?? 'bottom'}
           sideOffset={6}
-          className={`z-50 rounded-md border border-hairline bg-surface p-2 text-body text-content shadow-overlay ${props.contentClassName ?? ''}`}
+          className={`z-50 rounded-lg border border-hairline bg-surface p-2 text-body text-content shadow-overlay ${props.contentClassName ?? ''}`}
         >
           {props.children}
         </PopoverPrimitive.Content>

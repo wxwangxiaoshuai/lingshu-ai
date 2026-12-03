@@ -1,4 +1,5 @@
 import type { ComponentPropsWithRef } from 'react';
+import { controlShellVariants } from './control-styles.js';
 import { cn } from './utils/cn.js';
 
 export type TextareaProps = ComponentPropsWithRef<'textarea'>;
@@ -19,10 +20,10 @@ export function Textarea({
       disabled={disabled}
       aria-invalid={ariaInvalid}
       className={cn(
-        'w-full rounded-sm border bg-surface px-3 py-2 text-body text-content transition-colors duration-150 placeholder:text-content-subtle focus:outline-none disabled:cursor-not-allowed disabled:bg-surface-subtle disabled:opacity-65',
-        isInvalid
-          ? 'border-danger hover:border-danger focus:border-danger focus:ring-2 focus:ring-danger/15'
-          : 'border-control-outline hover:border-brand focus:border-brand focus:ring-2 focus:ring-brand/15',
+        controlShellVariants({ size: 'lg', invalid: isInvalid, disabled: Boolean(disabled) }),
+        'h-auto px-3 py-2 focus:border-brand focus:ring-2 focus:ring-brand/15',
+        isInvalid && 'focus:border-danger-solid focus:ring-danger-solid/15',
+        'placeholder:text-content-subtle focus:outline-none',
         className,
       )}
     />

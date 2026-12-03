@@ -1,21 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { Lock, Sparkles } from 'lucide-react';
-import {
-  AuthLayout,
-  Button,
-  FormField,
-  InlineCallout,
-  PasswordInput,
-  PhoneInput,
-  SmsCodeInput,
-  UnderlineTabs,
-  toast,
-} from '@lingshu/ui';
+import { AuthLayout, Button, Checkbox, EmptyState, FormField, InlineCallout, PasswordInput, PhoneInput, SmsCodeInput, UnderlineTabs, toast, Text, linkClassName, Icon } from '@lingshu/ui';
 import { MerchantApiError, merchantAuthApi } from '../api-client';
 import { useMerchantSession } from '../session/merchant-session';
 
-type LoginTab = 'password' | 'sms';
+type LoginTab = 'password' | 'sms' | 'qr';
 
 const MOBILE_RE = /^1\d{10}$/;
 const CODE_RE = /^\d{6}$/;
@@ -23,6 +13,7 @@ const CODE_RE = /^\d{6}$/;
 const LOGIN_TABS = [
   { value: 'password' as const, label: '密码登录' },
   { value: 'sms' as const, label: '验证码登录' },
+  { value: 'qr' as const, label: '扫码登录' },
 ] as const;
 
 function resolveSafeRedirect(raw: string | null): string {
@@ -61,7 +52,7 @@ export function MerchantLoginPage() {
 
   const validateMobile = (val: string): boolean => {
     if (!MOBILE_RE.test(val.trim())) {
-      setMobileError('请输入正确的 11 位手机号');
+      setMobileError('请输入 11 位手机号');
       return false;
     }
     setMobileError(undefined);
@@ -149,19 +140,19 @@ export function MerchantLoginPage() {
           variant="link"
           size="sm"
           onClick={() => toast.info('帮助中心与接入文档即将上线')}
-          className="text-content-muted hover:text-brand hover:no-underline"
+          className="hover:no-underline"
         >
           帮助中心
         </Button>
       }
       promoBanner={
-        <div className="flex items-center gap-2 text-label">
-          <Sparkles className="h-3.5 w-3.5 shrink-0 text-brand" strokeWidth={1.75} aria-hidden="true" />
-          <span className="text-content-muted">
-            <strong className="font-medium text-content">新用户专享：</strong>
+        <Text as="div" size="label" className="flex items-center gap-2">
+          <Icon tone="brand"><Sparkles className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} /></Icon>
+          <Text tone="muted">
+            <Text as="strong" weight="medium" tone="default">新用户专享：</Text>
             9.9 元完成企业认证，立返 50 元算力积分
-          </span>
-        </div>
+          </Text>
+        </Text>
       }
     >
       <div className="space-y-5">
@@ -177,6 +168,9 @@ export function MerchantLoginPage() {
           }}
         />
 
+        {tab === 'qr' ? (
+          <EmptyState title="扫码登录即将上线" description="请先使用密码或验证码登录。" actionLabel="改用验证码登录" onAction={() => setTab('sms')} />
+        ) : (
         <form onSubmit={handleSubmit} className="space-y-4" noValidate>
           <FormField label="手机号" error={mobileError}>
             {(control) => (
@@ -223,7 +217,7 @@ export function MerchantLoginPage() {
               <div className="flex justify-end">
                 <Link
                   to="/forgot-password"
-                  className="text-label font-medium text-brand hover:underline"
+                  className={linkClassName({ size: 'label' })}
                 >
                   忘记密码？
                 </Link>
@@ -255,6 +249,14 @@ export function MerchantLoginPage() {
             </FormField>
           )}
 
+          <Checkbox
+            name="autoLogin"
+            label="7 天内自动登录"
+            defaultChecked
+            disabled
+            aria-label="7 天内自动登录（会话有效期固定，暂不支持关闭）"
+          />
+
           <div className="pt-2">
             <Button
               type="submit"
@@ -267,13 +269,14 @@ export function MerchantLoginPage() {
             </Button>
           </div>
         </form>
+        )}
 
-        <div className="flex items-center justify-center gap-1 pt-1 text-body text-content-muted">
+        <Text as="div" size="body" tone="muted" className="flex items-center justify-center gap-1 pt-1">
           <span>还没有商家账号？</span>
-          <Link to="/register" className="font-medium text-brand hover:underline">
+          <Link to="/register" className={linkClassName()}>
             免费注册
           </Link>
-        </div>
+        </Text>
       </div>
     </AuthLayout>
   );

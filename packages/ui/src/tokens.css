@@ -1,53 +1,374 @@
+/*
+ * 灵枢设计令牌 v4（Feature 986）。全仓唯一允许出现十六进制色值、渐变与阴影字面量的文件。
+ * 三层结构：① 原始层 --ref-*（只存值，不生成工具类）→ ② 语义层 @theme inline（生成 Tailwind 工具类）→ ③ 组件层 @utility。
+ * 对比度约束（NFR-01）由 tokens.contrast.test.ts 在 CI 中校验：改色值前先看该测试的配对清单。
+ */
+@import "@fontsource-variable/inter/wght.css";
+@import "./fonts/harmonyos-sans-sc/harmonyos-sans-sc.css";
+
 @source "./";
 
+/* ① 原始层 */
+:root {
+  /* 品牌 */
+  --ref-blue-600: #1a66ff;
+  --ref-blue-500: #2a6deb;
+  --ref-blue-700: #0a4fd6;
+  --ref-blue-900: #0a2a6e;
+  --ref-blue-50: #e8f0ff;
+  --ref-blue-100: #dce8ff;
+  --ref-teal-500: #00d6b9;
+
+  /* 中性 */
+  --ref-gray-900: #1f2329;
+  --ref-gray-600: #646a73;
+  --ref-gray-550: #6d7178;
+  --ref-gray-400: #bbbfc4;
+  --ref-gray-350: #c9cdd4;
+  --ref-gray-300: #dee0e3;
+  --ref-gray-200: #eff0f1;
+  --ref-gray-100: #f5f6f7;
+  --ref-gray-50: #f8fafd;
+  --ref-white: #ffffff;
+
+  /* 多彩语义：solid（图标块 / 描边 / 圆点，不承载文字）· bg（浅底）· fg（浅底上的文字，已按 NFR-01 加深） */
+  --ref-hue-blue: #1a66ff;
+  --ref-hue-blue-bg: #e8f0ff;
+  --ref-hue-blue-fg: #0a4fd6;
+  --ref-hue-wathet: #14c0ff;
+  --ref-hue-wathet-bg: #d9f3fd;
+  --ref-hue-wathet-fg: #037199;
+  --ref-hue-turquoise: #00c1a6;
+  --ref-hue-turquoise-bg: #d5f6f2;
+  --ref-hue-turquoise-fg: #067768;
+  --ref-hue-green: #34c724;
+  --ref-hue-green-bg: #d9f5d6;
+  --ref-hue-green-fg: #237919;
+  --ref-hue-yellow: #ffc60a;
+  --ref-hue-yellow-bg: #faf1d1;
+  --ref-hue-yellow-fg: #8b6202;
+  --ref-hue-orange: #ff8800;
+  --ref-hue-orange-bg: #feead2;
+  --ref-hue-orange-fg: #9e5501;
+  --ref-hue-red: #f54a45;
+  --ref-hue-red-bg: #fde2e2;
+  --ref-hue-red-fg: #bc322b;
+
+  /* 危险色：白字实心 / 线框按钮 */
+  --ref-danger-solid: #d03f3b;
+  --ref-danger-solid-hover: #b8332f;
+  --ref-danger-surface: #fff0ef;
+  --ref-danger-border: #f7a19d;
+
+  /* AI 渐变三档：装饰（不承载文字）/ 按钮底（承载白字）/ 大字渐变文字 */
+  --gradient-ai: linear-gradient(120deg, #1a66ff 0%, #0a9bff 50%, #00d2c8 100%);
+  --gradient-ai-solid: linear-gradient(120deg, #1a66ff 0%, #0a72c8 50%, #00796f 100%);
+  --gradient-ai-text: linear-gradient(120deg, #1a66ff 0%, #0a7fd6 50%, #00a08f 100%);
+
+  /* 品标「枢纽三叶」渐变端点与枢点（BrandMark 以 var() 引用，组件内不得写十六进制） */
+  --brand-petal-a1: #0a4fd6;
+  --brand-petal-a2: #4a9bff;
+  --brand-petal-b1: #00a493;
+  --brand-petal-b2: #3fe8d2;
+  --brand-petal-c1: #0a2a6e;
+  --brand-petal-c2: #2c64e0;
+  --brand-petal-dark-a1: #3b82ff;
+  --brand-petal-dark-a2: #8fc0ff;
+  --brand-petal-dark-b1: #19c9b5;
+  --brand-petal-dark-b2: #7bf5e4;
+  --brand-petal-dark-c1: #2c64e0;
+  --brand-petal-dark-c2: #8fb4ff;
+  --brand-petal-mono: #1f2329;
+  --brand-hub: #ffffff;
+}
+
+/* ② 语义层（沿用 998 既有名称，只改值，业务代码零改名） */
+@theme static inline {
+  --color-brand: var(--ref-blue-600);
+  --color-brand-hover: var(--ref-blue-500);
+  --color-brand-action: var(--ref-blue-700);
+  --color-brand-strong: var(--ref-blue-900);
+  --color-brand-subtle: var(--ref-blue-50);
+  --color-accent: var(--ref-teal-500);
+  --color-on-action: var(--ref-white);
+
+  --color-canvas: var(--ref-gray-100);
+  --color-workspace: var(--ref-gray-50);
+  --color-surface: var(--ref-white);
+  --color-surface-subtle: var(--ref-gray-100);
+  --color-surface-hover: var(--ref-gray-200);
+  --color-surface-selected: var(--ref-blue-50);
+  --color-surface-selected-hover: var(--ref-blue-100);
+
+  --color-content: var(--ref-gray-900);
+  --color-content-muted: var(--ref-gray-600);
+  --color-content-subtle: var(--ref-gray-550);
+  --color-content-disabled: var(--ref-gray-400);
+
+  --color-hairline: var(--ref-gray-200);
+  --color-outline: var(--ref-gray-300);
+  --color-control-outline: var(--ref-gray-350);
+  --color-focus: var(--ref-blue-600);
+
+  /* 语义状态色：文字 / 图标用加深后的 fg，浅底用 bg */
+  --color-success: var(--ref-hue-green-fg);
+  --color-success-subtle: var(--ref-hue-green-bg);
+  --color-warning: var(--ref-hue-orange-fg);
+  --color-warning-subtle: var(--ref-hue-orange-bg);
+  --color-danger: var(--ref-hue-red-fg);
+  --color-danger-subtle: var(--ref-hue-red-bg);
+  --color-danger-solid: var(--ref-danger-solid);
+  --color-danger-solid-hover: var(--ref-danger-solid-hover);
+  --color-danger-surface: var(--ref-danger-surface);
+  --color-danger-border: var(--ref-danger-border);
+  --color-overlay: var(--ref-gray-900);
+
+  /* 多彩语义 7 色：hue-{name}（实色）/ -bg / -fg */
+  --color-hue-blue: var(--ref-hue-blue);
+  --color-hue-blue-bg: var(--ref-hue-blue-bg);
+  --color-hue-blue-fg: var(--ref-hue-blue-fg);
+  --color-hue-wathet: var(--ref-hue-wathet);
+  --color-hue-wathet-bg: var(--ref-hue-wathet-bg);
+  --color-hue-wathet-fg: var(--ref-hue-wathet-fg);
+  --color-hue-turquoise: var(--ref-hue-turquoise);
+  --color-hue-turquoise-bg: var(--ref-hue-turquoise-bg);
+  --color-hue-turquoise-fg: var(--ref-hue-turquoise-fg);
+  --color-hue-green: var(--ref-hue-green);
+  --color-hue-green-bg: var(--ref-hue-green-bg);
+  --color-hue-green-fg: var(--ref-hue-green-fg);
+  --color-hue-yellow: var(--ref-hue-yellow);
+  --color-hue-yellow-bg: var(--ref-hue-yellow-bg);
+  --color-hue-yellow-fg: var(--ref-hue-yellow-fg);
+  --color-hue-orange: var(--ref-hue-orange);
+  --color-hue-orange-bg: var(--ref-hue-orange-bg);
+  --color-hue-orange-fg: var(--ref-hue-orange-fg);
+  --color-hue-red: var(--ref-hue-red);
+  --color-hue-red-bg: var(--ref-hue-red-bg);
+  --color-hue-red-fg: var(--ref-hue-red-fg);
+
+  /* 数据可视化色板（零紫粉，6 色） */
+  --color-dataviz-1: var(--ref-hue-blue);
+  --color-dataviz-2: var(--ref-hue-turquoise);
+  --color-dataviz-3: var(--ref-hue-orange);
+  --color-dataviz-4: var(--ref-hue-wathet);
+  --color-dataviz-5: var(--ref-hue-green);
+  --color-dataviz-6: var(--ref-hue-yellow);
+}
+
 @theme {
-  --color-brand: #3370ff;
-  --color-brand-hover: #245bdb;
-  --color-brand-action: #1456f0;
-  --color-brand-strong: #1648bf;
-  --color-accent: #00c4cc;
-  --color-on-action: #ffffff;
-  --color-canvas: #f2f3f5;
-  --color-surface: #ffffff;
-  --color-surface-subtle: #f5f6f7;
-  --color-surface-hover: #eff0f1;
-  --color-surface-selected: #ebf2ff;
-  --color-surface-selected-hover: #dce8ff;
-  --color-content: #1f2329;
-  --color-content-muted: #646a73;
-  --color-content-subtle: #8f959e;
-  --color-hairline: #ebedf0;
-  --color-outline: #dee0e3;
-  --color-control-outline: #d0d3d6;
-  --color-focus: #3370ff;
-  --color-success: #00b42a;
-  --color-success-subtle: #e8ffea;
-  --color-warning: #d97706;
-  --color-warning-subtle: #fff7e8;
-  --color-danger: #f54a45;
-  --color-danger-subtle: #ffece8;
-  --color-overlay: #1f2329;
   --spacing: 4px;
   --spacing-control-sm: 28px;
   --spacing-control-md: 32px;
-  --spacing-control-lg: 36px;
+  --spacing-control-lg: 40px;
   --spacing-control-auth: 40px;
+
+  /* 字阶：label/body/section/heading/metric 沿用，新增 Display 三档 */
   --text-label: 12px;
   --text-body: 14px;
   --text-section: 16px;
   --text-heading: 20px;
   --text-metric: 24px;
+  --text-display-sm: 28px;
+  --text-display-md: 32px;
+  --text-display-lg: 40px;
+
+  /* 圆角五档 4/6/8/12/16（原 xl=12 / 2xl=16 的用法已迁移为 lg / xl，保持视觉尺寸） */
   --radius-xs: 4px;
   --radius-sm: 6px;
   --radius-md: 8px;
-  --radius-lg: 10px;
-  --radius-xl: 12px;
-  --radius-2xl: 16px;
-  --shadow-xs: 0 1px 2px rgb(31 35 41 / 4%);
-  --shadow-card: 0 2px 8px rgb(31 35 41 / 4%), 0 0 1px rgb(31 35 41 / 6%);
-  --shadow-overlay: 0 8px 24px rgb(31 35 41 / 8%), 0 2px 6px rgb(31 35 41 / 4%);
-  --default-transition-duration: 150ms;
-  --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+
+  /* 三层蓝调轻阴影 + 两种品牌专属阴影 */
+  --shadow-xs: 0 0 0 1px rgb(16 32 72 / 4%), 0 1px 3px rgb(16 32 72 / 7%), 0 6px 18px -3px rgb(16 32 72 / 12%), inset 0 1px 0 rgb(255 255 255 / 90%);
+  --shadow-card: 0 0 0 1px rgb(16 32 72 / 4%), 0 2px 4px rgb(16 32 72 / 7%), 0 14px 32px -8px rgb(16 32 72 / 20%), inset 0 1px 0 rgb(255 255 255 / 90%);
+  --shadow-overlay: 0 2px 6px rgb(16 32 72 / 6%), 0 18px 40px -10px rgb(16 32 72 / 18%);
+  --shadow-brand: 0 2px 6px rgb(26 102 255 / 28%);
+
+  /* 动效：120 / 200 / 300ms + 标准缓动 */
+  --default-transition-duration: 200ms;
+  --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
+  --transition-duration-fast: 120ms;
+  --transition-duration-slow: 300ms;
+
+  /* 字体：Inter 接管拉丁与数字，汉字落到 HarmonyOS Sans SC，最后回退系统字体 */
+  /* 动效：只用于状态变化且 <= 300ms；hero 入场仅播放一次（约 2.5s，减少动态效果时直接落到完成态） */
+  --animate-hero-in: hero-in 2.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-hero-label: hero-label 0.6s ease-out both;
+  --animate-hero-ring: hero-ring 1.1s cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-hero-logo: hero-logo 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.25s both;
+  --animate-hero-fade: hero-fade 0.7s ease both;
+  --animate-hero-tag: hero-tag 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-skeleton: skeleton-pulse 1.4s ease-in-out infinite;
+  --animate-step-check: step-check 0.2s ease-out both;
+
+  @keyframes hero-in {
+    0% {
+      opacity: 0;
+      transform: scale(0.88) rotate(-8deg);
+    }
+    100% {
+      opacity: 1;
+      transform: scale(1) rotate(0deg);
+    }
+  }
+
+  @keyframes hero-label {
+    0% {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    100% {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes hero-ring {
+    from {
+      opacity: 0;
+      transform: scale(0.6);
+    }
+  }
+
+  @keyframes hero-logo {
+    from {
+      opacity: 0;
+      transform: rotate(-40deg) scale(0.55);
+      filter: blur(10px);
+    }
+  }
+
+  @keyframes hero-fade {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes hero-tag {
+    from {
+      opacity: 0;
+      transform: translateY(10px) scale(0.98);
+      filter: blur(4px);
+    }
+  }
+
+  @keyframes skeleton-pulse {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.5;
+    }
+  }
+
+  @keyframes step-check {
+    0% {
+      opacity: 0;
+      transform: scale(0.6);
+    }
+    100% {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+
+  --font-sans: "Inter Variable", "Inter", "HarmonyOS Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC",
+    "Microsoft YaHei", sans-serif;
+}
+
+/* ③ 组件层：AI 专用样式（BR-03：只能经 @lingshu/ui 的 AI 组件使用，apps/* 由门禁禁止直接引用） */
+@utility bg-ai-solid {
+  background-image: var(--gradient-ai-solid);
+}
+
+@utility text-ai-gradient {
+  background-image: var(--gradient-ai-text);
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+}
+
+/* 1.5px AI 渐变描边：白色内框 + 渐变边框 */
+@utility ai-border {
+  border: 1.5px solid transparent;
+  background:
+    linear-gradient(var(--color-surface), var(--color-surface)) padding-box,
+    var(--gradient-ai) border-box;
+}
+
+/* 登录页左侧：浅蓝青双色弥散底 + 品牌光晕 + 玻璃标签（装饰层，仅 AuthLayout / AuthHero 使用） */
+@utility auth-stage-bg {
+  background:
+    radial-gradient(900px 600px at 0% 0%, var(--ref-blue-100) 0%, transparent 60%),
+    radial-gradient(800px 600px at 100% 100%, var(--ref-hue-turquoise-bg) 0%, transparent 60%),
+    linear-gradient(135deg, var(--ref-blue-50), var(--ref-gray-50));
+}
+
+@utility auth-aurora {
+  background:
+    radial-gradient(260px 220px at 46% 50%, rgb(26 102 255 / 22%), transparent 70%),
+    radial-gradient(220px 200px at 62% 62%, rgb(0 214 185 / 20%), transparent 70%),
+    radial-gradient(200px 180px at 30% 40%, rgb(10 42 110 / 10%), transparent 70%);
+  filter: blur(10px);
+}
+
+@utility auth-glow {
+  filter: blur(26px) saturate(1.3);
+  opacity: 0.55;
+}
+
+@utility auth-logo-shadow {
+  filter: drop-shadow(0 18px 24px rgb(26 102 255 / 28%));
+}
+
+@utility auth-glass {
+  background: rgb(255 255 255 / 86%);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgb(255 255 255 / 95%);
+  box-shadow: var(--shadow-card);
+}
+
+@utility auth-glass-warm {
+  background: rgb(255 250 243 / 92%);
+  border-color: rgb(255 136 0 / 30%);
+}
+
+/* 全局壳层底板：克制冷中性灰底 + 极微弱顶部蓝青天光，避免大面积饱和渐变抢戏 */
+@utility bg-app-backdrop {
+  background-color: var(--color-canvas);
+  background-image:
+    radial-gradient(960px 420px at 0% 0%, rgb(26 102 255 / 5%), transparent 65%),
+    radial-gradient(880px 380px at 100% 0%, rgb(0 214 185 / 4%), transparent 65%);
+  background-attachment: fixed;
+}
+
+/* 悬浮主画布内部底板：极净工作区白底 + 顶部轻盈科技天光 */
+@utility bg-canvas-stage {
+  background-color: var(--color-workspace);
+  background-image:
+    radial-gradient(900px 360px at 50% -120px, rgb(26 102 255 / 5%), transparent 70%),
+    radial-gradient(640px 280px at 90% -80px, rgb(0 214 185 / 4%), transparent 70%);
+}
+
+/* 精密点阵科技肌理：用于状态页与科技空态的局部装饰层 */
+@utility bg-tech-grid {
+  background-image: radial-gradient(circle, rgb(26 102 255 / 14%) 1px, transparent 1px);
+  background-size: 20px 20px;
+  mask-image: radial-gradient(ellipse 75% 70% at 50% 35%, rgb(0 0 0 / 90%) 0%, transparent 100%);
+  -webkit-mask-image: radial-gradient(ellipse 75% 70% at 50% 35%, rgb(0 0 0 / 90%) 0%, transparent 100%);
+}
+
+/* 品牌头像渐变底：与设计稿 v4 实心蓝渐变头像一致 */
+@utility bg-avatar-brand {
+  background-image: linear-gradient(160deg, var(--brand-petal-a2), var(--ref-blue-600));
+}
+
+/* 数字等宽（KPI、金额、积分） */
+@utility num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
 }
 
 @layer base {
@@ -62,7 +383,7 @@
     outline-offset: 2px;
   }
 
-  /* 轻盈白底胶囊 Toast：纯白底 + 1px 极轻描边 + 弥散投影 + 左侧精准语义实心图标 */
+  /* 白底胶囊 Toast：纯白底 + 1px 极轻描边 + 弥散投影 + 左侧语义图标 */
   [data-sonner-toaster] [data-sonner-toast] {
     background: var(--color-surface) !important;
     border: 1px solid var(--color-hairline) !important;
@@ -75,7 +396,7 @@
   }
 
   [data-sonner-toaster] [data-sonner-toast][data-type="success"] [data-icon] {
-    color: var(--color-success) !important;
+    color: var(--color-hue-green) !important;
   }
 
   [data-sonner-toaster] [data-sonner-toast][data-type="info"] [data-icon] {
@@ -83,17 +404,22 @@
   }
 
   [data-sonner-toaster] [data-sonner-toast][data-type="warning"] [data-icon] {
-    color: var(--color-warning) !important;
+    color: var(--color-hue-orange) !important;
   }
 
   [data-sonner-toaster] [data-sonner-toast][data-type="error"] [data-icon] {
-    color: var(--color-danger) !important;
+    color: var(--color-hue-red) !important;
   }
 
+  /* NFR-05：减少动态效果时，过渡与动画直接落到完成态 */
   @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after {
+    *,
+    *::before,
+    *::after {
       transition-duration: 0s !important;
       animation-duration: 0s !important;
+      animation-delay: 0s !important;
+      animation-iteration-count: 1 !important;
     }
   }
 }

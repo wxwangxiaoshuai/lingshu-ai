@@ -1,5 +1,6 @@
 import * as SelectPrimitive from '@radix-ui/react-select';
 import { Check, ChevronDown } from 'lucide-react';
+import { controlShellVariants, type ControlSize } from './control-styles.js';
 import { cn } from './utils/cn.js';
 
 /** Radix Select 禁止 Item value=""，当业务 options 显式包含 ""（如「全部状态」）时用哨兵透明双向映射 */
@@ -21,6 +22,7 @@ export interface SelectInputProps {
   readonly placeholder?: string;
   readonly disabled?: boolean;
   readonly className?: string;
+  readonly controlSize?: ControlSize;
   readonly 'aria-label'?: string;
   readonly 'aria-describedby'?: string;
   readonly 'aria-invalid'?: boolean;
@@ -41,6 +43,7 @@ export function SelectInput({
   placeholder = '请选择',
   disabled,
   className,
+  controlSize,
   'aria-label': ariaLabel,
   'aria-describedby': ariaDescribedBy,
   'aria-invalid': ariaInvalid,
@@ -76,10 +79,10 @@ export function SelectInput({
         aria-describedby={ariaDescribedBy}
         aria-invalid={ariaInvalid}
         className={cn(
-          'flex h-control-lg w-full items-center justify-between gap-2 rounded-sm border bg-surface px-3 text-left text-body text-content transition-colors duration-150 focus:outline-none disabled:cursor-not-allowed disabled:bg-surface-subtle disabled:opacity-65 data-[placeholder]:text-content-subtle',
-          isInvalid
-            ? 'border-danger hover:border-danger focus:border-danger focus:ring-2 focus:ring-danger/15'
-            : 'border-control-outline hover:border-brand focus:border-brand focus:ring-2 focus:ring-brand/15',
+          'flex items-center justify-between gap-2 px-3 text-left text-body focus:outline-none data-[placeholder]:text-content-subtle',
+          controlShellVariants({ size: controlSize, invalid: isInvalid, disabled: Boolean(disabled) }),
+          'focus:border-brand focus:ring-2 focus:ring-brand/15',
+          isInvalid && 'focus:border-danger-solid focus:ring-danger-solid/15',
           className,
         )}
       >

@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes, useNavigate } from 'react-router';
 import { AppErrorBoundary, AppToaster, ComingSoonState, PageContainer } from '@lingshu/ui';
 import { AdminAppShell } from './layout/AdminAppShell';
@@ -6,6 +7,10 @@ import { OverviewPage } from './pages/OverviewPage';
 import { TenantsPage } from './pages/TenantsPage';
 import { AdminNotFoundPage, AdminRouteGuard } from './router/route-guard';
 import { ADMIN_ALL_ROUTES } from './router/routes';
+
+/** 画廊仅开发环境或显式开关时注册，生产默认不暴露（D-11） */
+const GALLERY_ENABLED = import.meta.env.DEV || import.meta.env.VITE_UI_GALLERY === 'on';
+const GalleryPage = GALLERY_ENABLED ? lazy(() => import('./gallery/GalleryPage')) : null;
 
 function AdminComingSoonPage(props: { moduleName: string; description: string }) {
   const navigate = useNavigate();
@@ -29,6 +34,9 @@ export function App() {
       <AppToaster />
       <Routes>
         <Route path="/login" element={<AdminLoginPage />} />
+        {GalleryPage ? (
+          <Route path="/ui-preview" element={<Suspense fallback={null}><GalleryPage /></Suspense>} />
+        ) : null}
 
         <Route element={<AdminAppShell />}>
           <Route index element={<Navigate to="/overview" replace />} />

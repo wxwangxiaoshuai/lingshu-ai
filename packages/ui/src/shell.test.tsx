@@ -135,7 +135,7 @@ describe('@lingshu/ui 共享壳层与统一状态组件', () => {
     expect(screen.getByText('徐汇体验店')).toBeTruthy();
   });
 
-  it('AppShell 应支持 Skip Link、激活态高亮、桌面折叠、窄屏抽屉 ESC 关闭与 ⌘K/Ctrl+K 冲突保护', async () => {
+  it('AppShell sidebar 布局应支持 Skip Link、激活态高亮、桌面折叠、窄屏抽屉 ESC 关闭与 ⌘K/Ctrl+K 冲突保护', async () => {
     const onSearch = vi.fn();
     render(
       <AppShell
@@ -145,7 +145,7 @@ describe('@lingshu/ui 共享壳层与统一状态组件', () => {
         brand={<span>灵枢 AI</span>}
         searchPlaceholder="搜索客户、任务、内容…"
         onSearchTrigger={onSearch}
-        headerActions={<button type="button">头像</button>}
+        topbarTrailing={<button type="button">头像</button>}
         navGroups={SAMPLE_GROUPS}
         activePath="/settings/stores"
         renderNavLink={({ item, active, onSelect, className, children }) => (
@@ -213,7 +213,7 @@ describe('@lingshu/ui 共享壳层与统一状态组件', () => {
       </AuthLayout>,
     );
     expect(screen.getByRole('heading', { name: '登录灵枢 AI' })).toBeTruthy();
-    expect(screen.getByText('AI 经营任务协作流')).toBeTruthy();
+    expect(screen.getByText(/全天候总管家/)).toBeTruthy();
     cleanup();
 
     render(
@@ -251,8 +251,8 @@ describe('@lingshu/ui 共享壳层与统一状态组件', () => {
     );
 
     expect(screen.getByText('9.9 元企业认证立返 50 元算力积分')).toBeTruthy();
-    expect(screen.getByText(/数据安全合规/)).toBeTruthy();
-    expect(screen.getByText('全域内容策划与合规预审')).toBeTruthy();
+    expect(screen.getAllByText(/数据安全合规/).length).toBeGreaterThan(0);
+    expect(screen.getByRole('img', { name: /内容、获客、经营/ })).toBeTruthy();
 
     const pwdInput = screen.getByPlaceholderText('请输入密码') as HTMLInputElement;
     expect(pwdInput.type).toBe('password');
@@ -267,7 +267,7 @@ describe('@lingshu/ui 共享壳层与统一状态组件', () => {
         <p>管理员表单</p>
       </AuthLayout>,
     );
-    expect(screen.getByText('安全可控的平台治理中枢')).toBeTruthy();
-    expect(screen.getByText('平台运行态势总览')).toBeTruthy();
+    expect(screen.getByText(/平台治理中枢/)).toBeTruthy();
+    expect(screen.getByRole('img', { name: /管理控制台/ })).toBeTruthy();
   });
 });

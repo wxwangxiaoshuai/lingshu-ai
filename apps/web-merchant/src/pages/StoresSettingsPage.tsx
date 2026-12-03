@@ -2,24 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MoreHorizontal, Plus } from 'lucide-react';
-import {
-  Drawer,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-  EmptyState,
-  Button,
-  FormField,
-  InlineCallout,
-  Card,
-  LightTable,
-  Modal,
-  PageSkeleton,
-  StatusBadge,
-  TextInput,
-  toast,
-} from '@lingshu/ui';
+import { Drawer, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, EmptyState, Button, FormField, InlineCallout, Card, LightTable, Modal, PageSkeleton, StatusBadge, TextInput, toast, Text, linkClassName } from '@lingshu/ui';
 import {
   MerchantApiError,
   merchantStoresApi,
@@ -198,23 +181,23 @@ export function StoresSettingsPage() {
   return (
     <div className="space-y-4">
       <Card className="flex flex-wrap items-center justify-between gap-3 py-4">
-        <div className="flex flex-wrap items-center gap-3 text-body">
-          <span className="text-content-muted">
+        <Text as="div" size="body" className="flex flex-wrap items-center gap-3">
+          <Text tone="muted">
             营业中门店{' '}
-            <strong className="font-mono font-semibold text-content">
+            <Text as="strong" mono weight="semibold" tone="default">
               {quota.activeCount} / {quota.maxStores}
-            </strong>{' '}
+            </Text>{' '}
             家 · {quota.planName}
-          </span>
+          </Text>
           {isQuotaFull ? (
             <Link
               to="/settings/billing"
-              className="text-label font-medium text-warning hover:underline"
+              className={linkClassName({ tone: 'warning' })}
             >
               升级套餐
             </Link>
           ) : null}
-        </div>
+        </Text>
         <Button
           type="button"
           variant="primary"
@@ -247,7 +230,7 @@ export function StoresSettingsPage() {
       ) : (
         <Card className="overflow-hidden p-0">
           <LightTable label="门店管理列表">
-            <thead className="bg-surface-subtle text-content-muted">
+            <thead>
               <tr>
                 <th scope="col" className="px-5 py-3 font-medium">门店名称</th>
                 <th scope="col" className="px-5 py-3 font-medium">所在城市</th>
@@ -257,17 +240,17 @@ export function StoresSettingsPage() {
                 <th scope="col" className="px-5 py-3 text-right font-medium">操作</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-hairline">
+            <tbody>
               {items.map((store) => (
-                <tr key={store.id} className="h-12 hover:bg-surface-subtle/50">
-                  <td className="px-5 font-medium text-content">
+                <tr key={store.id} className="h-12">
+                  <td className="px-5 font-medium">
                     <div className="flex items-center gap-2">
                       <span>{store.name}</span>
                       {store.isPrimary ? <StatusBadge tone="gray">总店</StatusBadge> : null}
                     </div>
                   </td>
-                  <td className="px-5 text-content-muted">{store.city || '—'}</td>
-                  <td className="max-w-60 truncate px-5 text-content-muted" title={store.address || undefined}>
+                  <td className="px-5">{store.city || '—'}</td>
+                  <td className="max-w-60 truncate px-5" title={store.address || undefined}>
                     {store.address || '—'}
                   </td>
                   <td className="px-5">
@@ -275,7 +258,7 @@ export function StoresSettingsPage() {
                       {store.status === 'ACTIVE' ? '营业中' : '已冻结'}
                     </StatusBadge>
                   </td>
-                  <td className="px-5 font-mono text-content">{store.totalMemberCount} 人</td>
+                  <td className="px-5 font-mono">{store.totalMemberCount} 人</td>
                   <td className="px-5 text-right">
                     <div className="inline-flex items-center justify-end gap-2">
                       <Button
@@ -317,7 +300,7 @@ export function StoresSettingsPage() {
                             size="icon"
                             disabled={isReadOnlyFrozen}
                             aria-label={`更多操作：${store.name}`}
-                            className="text-content-muted hover:text-content"
+                            
                           >
                             <MoreHorizontal className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                           </Button>
@@ -455,9 +438,9 @@ export function StoresSettingsPage() {
           </div>
         }
       >
-        <p className="text-label text-content-muted">
+        <Text as="p" size="label" tone="muted">
           冻结期间该门店不占用营业中门店配额，您随时可恢复营业。
-        </p>
+        </Text>
       </Modal>
 
       {/* 删除门店确认弹窗 */}
@@ -508,7 +491,7 @@ export function StoresSettingsPage() {
               {deleteBlockedMsg.hasMembers ? (
                 <Link
                   to="/settings/team"
-                  className="inline-block font-medium text-brand underline"
+                  className={linkClassName({ underline: 'always', className: 'inline-block' })}
                   onClick={() => setDeleteTarget(null)}
                 >
                   前往团队成员
@@ -517,9 +500,9 @@ export function StoresSettingsPage() {
             </div>
           </InlineCallout>
         ) : (
-          <p className="text-label text-content-muted">
+          <Text as="p" size="label" tone="muted">
             企业至少需保留 1 家营业中门店，删除前系统将自动校验关联成员与活跃门店数。
-          </p>
+          </Text>
         )}
       </Modal>
 
@@ -549,13 +532,13 @@ export function StoresSettingsPage() {
           </div>
         }
       >
-        <p className="text-label text-content-muted">
+        <Text as="p" size="label" tone="muted">
           当前已用{' '}
-          <strong className="font-mono text-content">
+          <Text as="strong" mono tone="default">
             {quota.activeCount} / {quota.maxStores}
-          </strong>{' '}
+          </Text>{' '}
           家营业中门店（{quota.planName}）。升级套餐或增购门店配额后即可继续新建或恢复门店。
-        </p>
+        </Text>
       </Modal>
     </div>
   );

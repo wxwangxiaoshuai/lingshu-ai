@@ -1,9 +1,23 @@
+import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, Building2, CreditCard } from 'lucide-react';
-import { MetricCapsule, PageContainer, PageSkeleton } from '@lingshu/ui';
-import { adminFetch } from '../api-client';
+import { Activity, Building2, MonitorSmartphone, ShieldAlert, TrendingUp } from 'lucide-react';
+import {
+  Card,
+  DataTable,
+  EmptyState,
+  Heading,
+  PageContainer,
+  PageSkeleton,
+  StatCard,
+  StatusBadge,
+  Surface,
+  Text,
+  type DataTableColumn,
+} from '@lingshu/ui';
+import { adminFetch, adminTenantsApi, type AdminTenantSummaryDto } from '../api-client';
 import { AdminApiErrorPage } from './AdminApiErrorPage';
+import { TENANT_STATUS_LABELS, formatDateTime } from './tenant-labels';
 
 export interface OverviewData {
   activeTenants: number;
@@ -12,6 +26,80 @@ export interface OverviewData {
   complianceBlocksToday: number;
 }
 
+/** 待处理事务分类：无接口前计数位显示「—」，不得写成「暂无待处理」以免误导为无事务（C-15） */
+const PENDING_CATEGORIES = ['待审核认证', '风控冻结申请', '队列死信', '桌面端离线'] as const;
+
+const TENANT_COLUMNS: readonly DataTableColumn<AdminTenantSummaryDto>[] = [
+  { key: 'name', header: '商家名称', cell: (row) => <Text weight="medium">{row.name}</Text> },
+  { key: 'industry', header: '行业', cell: (row) => row.industry },
+  { key: 'plan', header: '套餐', cell: (row) => row.planName ?? row.planCode },
+  { key: 'status', header: '状态', cell: (row) => <StatusBadge tone="blue">{TENANT_STATUS_LABELS[row.status] ?? row.status}</StatusBadge> },
+  { key: 'createdAt', header: '入驻时间', cell: (row) => formatDateTime(row.createdAt) },
+];
+
+function PendingStrip() {
+  return (
+    <Surface as="section" aria-label="待处理事务" tone="plain" border="outline" radius="lg" padding="md">
+      <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
+        <Text weight="semibold">待处理事务</Text>
+        {PENDING_CATEGORIES.map((name) => (
+          <div key={name} className="flex items-center gap-2" title="数据接入中">
+            <Text size="label" tone="muted">{name}</Text>
+            <Text weight="semibold" mono tone="subtle">—</Text>
+          </div>
+        ))}
+        <Text size="label" tone="subtle" className="ml-auto">数据接入中</Text>
+      </div>
+    </Surface>
+  );
+}
+
+function KpiGrid({ data }: { data: OverviewData }) {
+  return (
+    <section aria-label="核心经营指标" className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <StatCard label="活跃付费租户" value={String(data.activeTenants)} hue="blue" icon={<Building2 className="size-4" strokeWidth={1.75} />} />
+      <StatCard label="平台算力毛利率" value={`${data.grossMarginPct}%`} hue="turquoise" icon={<TrendingUp className="size-4" strokeWidth={1.75} />} />
+      <StatCard label="在线桌面执行端" value={String(data.onlineDesktopNodes)} hue="wathet" icon={<MonitorSmartphone className="size-4" strokeWidth={1.75} />} />
+      <StatCard label="今日合规闸门拦截" value={String(data.complianceBlocksToday)} hue="red" icon={<ShieldAlert className="size-4" strokeWidth={1.75} />} />
+    </section>
+  );
+}
+
+function PendingDataCard(props: { title: string; icon: ReactNode }) {
+  return (
+    <Card className="space-y-3">
+      <Heading level={2} size="section">{props.title}</Heading>
+      <EmptyState icon={props.icon} title="数据接入中" description="该模块的数据接口接入后将在此展示" />
+    </Card>
+  );
+}
+
+function LatestTenants() {
+  const tenants = useQuery({
+    queryKey: ['admin-overview-latest-tenants'],
+    queryFn: () => adminTenantsApi.list({ page: 1, pageSize: 5 }),
+  });
+  return (
+    <section aria-label="最新入驻商家" className="space-y-3">
+      <div className="flex items-center justify-between">
+        <Heading level={2} size="section">最新入驻商家</Heading>
+        <Link to="/tenants"><Text size="label" tone="brand" weight="medium">查看全部</Text></Link>
+      </div>
+      <DataTable
+        label="最新入驻商家"
+        columns={TENANT_COLUMNS}
+        rows={tenants.data?.items ?? []}
+        getRowKey={(row) => row.id}
+        loading={tenants.isPending}
+        error={tenants.isError ? '最新入驻商家加载失败' : undefined}
+        onRetry={() => void tenants.refetch()}
+        emptyText="暂无入驻商家"
+      />
+    </section>
+  );
+}
+
+/** 管理端系统概览：异常优先（待处理事务条）→ KPI → 趋势 / 健康 → 最新入驻商家 */
 export function OverviewPage() {
   const overview = useQuery({
     queryKey: ['admin-overview'],
@@ -25,7 +113,7 @@ export function OverviewPage() {
     >
       {overview.isPending ? (
         <PageSkeleton variant="dashboard" label="正在加载系统概览" />
-      ) : overview.isError ? (
+      ) : overview.isError || !overview.data ? (
         <AdminApiErrorPage
           error={overview.error}
           isFetching={overview.isFetching}
@@ -33,82 +121,13 @@ export function OverviewPage() {
         />
       ) : (
         <>
-          <section aria-label="核心经营指标" className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <MetricCapsule
-              label="活跃付费租户"
-              value={String(overview.data?.activeTenants ?? '--')}
-              subText="两级租户隔离运行中"
-            />
-            <MetricCapsule
-              label="平台算力毛利率"
-              value={overview.data ? `${overview.data.grossMarginPct}%` : '--'}
-              subText="双账本实时核算"
-              highlight
-            />
-            <MetricCapsule
-              label="在线桌面执行端"
-              value={String(overview.data?.onlineDesktopNodes ?? '--')}
-              subText="WSS 心跳正常"
-            />
-            <MetricCapsule
-              label="今日合规闸门拦截"
-              value={String(overview.data?.complianceBlocksToday ?? '--')}
-              subText="广告法与平台词库"
-            />
-          </section>
-
-          <section aria-label="常用治理快捷入口" className="space-y-3">
-            <h2 className="text-body font-semibold text-content">常用治理快捷入口</h2>
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <Link
-                to="/tenants"
-                className="group flex items-center justify-between gap-4 rounded-2xl border border-outline bg-surface p-5 transition-colors hover:border-brand-action/40 hover:bg-surface-selected/30"
-              >
-                <div className="flex items-start gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-selected text-brand-action">
-                    <Building2 className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
-                  </div>
-                  <div className="space-y-1">
-                    <div className="text-body font-semibold text-content group-hover:text-brand-action">
-                      商家/租户管理
-                    </div>
-                    <p className="text-label text-content-muted">
-                      查看入驻商家租户列表、套餐档位、算力积分与独立通讯余额。
-                    </p>
-                  </div>
-                </div>
-                <ArrowRight
-                  className="h-4 w-4 shrink-0 text-content-muted transition-transform group-hover:translate-x-0.5 group-hover:text-brand-action"
-                  strokeWidth={1.75}
-                  aria-hidden="true"
-                />
-              </Link>
-
-              <Link
-                to="/billing"
-                className="group flex items-center justify-between gap-4 rounded-2xl border border-outline bg-surface p-5 transition-colors hover:border-brand-action/40 hover:bg-surface-selected/30"
-              >
-                <div className="flex items-start gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-selected text-brand-action">
-                    <CreditCard className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
-                  </div>
-                  <div className="space-y-1">
-                    <div className="text-body font-semibold text-content group-hover:text-brand-action">
-                      订阅与计费
-                    </div>
-                    <p className="text-label text-content-muted">
-                      查看订阅套餐档位、算力计价倍率与双账本计费能力规划。
-                    </p>
-                  </div>
-                </div>
-                <ArrowRight
-                  className="h-4 w-4 shrink-0 text-content-muted transition-transform group-hover:translate-x-0.5 group-hover:text-brand-action"
-                  strokeWidth={1.75}
-                  aria-hidden="true"
-                />
-              </Link>
-            </div>
-          </section>
+          <PendingStrip />
+          <KpiGrid data={overview.data} />
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <PendingDataCard title="平台运行趋势" icon={<Activity className="size-5" strokeWidth={1.75} />} />
+            <PendingDataCard title="系统健康" icon={<ShieldAlert className="size-5" strokeWidth={1.75} />} />
+          </div>
+          <LatestTenants />
         </>
       )}
     </PageContainer>

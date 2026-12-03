@@ -2,7 +2,7 @@ import { useState, type KeyboardEvent } from 'react';
 import { Link } from 'react-router';
 import { ArrowRight, Send, Sparkles } from 'lucide-react';
 import { hasAnyPermission } from '@lingshu/shared/permissions';
-import { Button, PageContainer, Textarea, toast } from '@lingshu/ui';
+import { Button, Card, Heading, Icon, PageContainer, Surface, Text, Textarea, toast } from '@lingshu/ui';
 import { MERCHANT_PRIMARY_ROUTES } from '../router/routes';
 import { useMerchantSession } from '../session/merchant-session';
 
@@ -48,22 +48,18 @@ export function WorkbenchPage() {
 
   return (
     <PageContainer mode="immersive">
-      <div className="mx-auto flex w-full max-w-[760px] flex-1 flex-col justify-center gap-8 px-6 py-12">
+      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center gap-8 px-6 py-12">
         <div className="space-y-2.5 text-center">
-          <div className="mx-auto inline-flex max-w-[240px] items-center gap-1.5 rounded-full bg-surface-subtle px-3 py-1 text-label font-medium text-content-muted">
-            <Sparkles className="h-3.5 w-3.5 shrink-0 text-brand" strokeWidth={1.75} aria-hidden="true" />
-            <span className="max-w-[200px] truncate">{currentStore?.name ?? 'AI 经营工作台'}</span>
-          </div>
-          <h1 className="text-[24px] font-semibold tracking-tight text-content">
-            有什么经营任务需要协助？
-          </h1>
-          <p className="text-body text-content-muted">
-            输入经营目标或选择下方场景，由数字员工协同推进
-          </p>
+          <Surface tone="plain" radius="full" border="outline" className="mx-auto inline-flex max-w-60 items-center gap-1.5 px-3 py-1">
+            <Icon tone="brand"><Sparkles className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" /></Icon>
+            <Text size="label" weight="medium" tone="muted" truncate>{currentStore?.name ?? 'AI 经营工作台'}</Text>
+          </Surface>
+          <Heading level={1} size="display-sm">有什么经营任务需要协助？</Heading>
+          <Text as="p" tone="muted">输入经营目标或选择下方场景，由数字员工协同推进</Text>
         </div>
 
-        {/* 一体化纯净输入容器（无嵌套套框，复用 @lingshu/ui Textarea 与 Button） */}
-        <div className="rounded-xl border border-outline bg-surface p-3.5 shadow-card transition-[border-color,box-shadow] duration-150 focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/15">
+        {/* 一体化输入容器（复用 @lingshu/ui Textarea 与 Button） */}
+        <Surface tone="plain" radius="xl" border="hairline" elevation="card" className="p-4">
           <Textarea
             rows={3}
             value={prompt}
@@ -71,58 +67,41 @@ export function WorkbenchPage() {
             onKeyDown={handleKeyDown}
             aria-label="输入经营目标"
             placeholder="描述你的经营目标，例如：为本周末策划 3 条小红书引流笔记并跟进高意向线索…"
-            className="resize-none border-0 bg-transparent px-1 py-0.5 text-body focus:border-0 focus:ring-0"
+            className="resize-none border-0 bg-transparent px-1 py-0.5 focus:border-0 focus:ring-0"
           />
-          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-2.5">
+          <Surface border="top-hairline" className="mt-2.5 flex flex-wrap items-center justify-between gap-2 pt-2.5">
             <div className="flex flex-wrap items-center gap-1.5">
               {SAMPLE_PROMPTS.map((item) => (
-                <Button
-                  key={item.label}
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setPrompt(item.text)}
-                  className="bg-surface-subtle text-content-muted hover:bg-surface-selected hover:text-brand"
-                >
+                <Button key={item.label} type="button" variant="secondary" size="sm" onClick={() => setPrompt(item.text)}>
                   {item.label}
                 </Button>
               ))}
             </div>
-            <Button
-              type="button"
-              variant="primary"
-              size="sm"
-              onClick={handleSubmit}
-              className="gap-1.5 px-3"
-            >
-              <Send className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+            <Button type="button" variant="primary" size="sm" onClick={handleSubmit} className="gap-1.5 px-3">
+              <Send className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
               <span>发送</span>
             </Button>
-          </div>
-        </div>
+          </Surface>
+        </Surface>
 
         {quickEntries.length > 0 ? (
           <section aria-label="常用场景入口" className="space-y-3">
-            <h2 className="text-label font-medium text-content-subtle">快捷场景入口</h2>
+            <Heading level={2} size="section">快捷场景入口</Heading>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {quickEntries.map((entry) => (
-                <Link
-                  key={entry.id}
-                  to={entry.path}
-                  className="group flex items-start justify-between gap-3 rounded-lg border border-outline bg-surface p-4 transition-[border-color,box-shadow] duration-150 hover:border-brand/40 hover:shadow-card"
-                >
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex items-center gap-2 text-body font-medium text-content group-hover:text-brand">
-                      <span className="text-brand" aria-hidden="true">{entry.icon}</span>
-                      <span>{entry.label}</span>
+                <Link key={entry.id} to={entry.path} className="block">
+                  <Card interactive padding="md">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-2">
+                          <Icon tone="brand">{entry.icon}</Icon>
+                          <Text weight="medium">{entry.label}</Text>
+                        </div>
+                        <Text as="p" size="label" tone="muted" className="line-clamp-2">{entry.description}</Text>
+                      </div>
+                      <Icon tone="subtle"><ArrowRight className="mt-0.5 size-4" strokeWidth={1.75} aria-hidden="true" /></Icon>
                     </div>
-                    <p className="line-clamp-2 text-label text-content-muted">{entry.description}</p>
-                  </div>
-                  <ArrowRight
-                    className="mt-0.5 h-4 w-4 shrink-0 text-content-subtle transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-brand"
-                    strokeWidth={1.75}
-                    aria-hidden="true"
-                  />
+                  </Card>
                 </Link>
               ))}
             </div>

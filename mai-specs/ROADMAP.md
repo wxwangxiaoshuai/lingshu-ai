@@ -6,7 +6,6 @@
 |---|---|---|---|---|
 | 992 | [支付订单中心与商业化收银台前端](992-payment-order-billing-ui/BRIEF.md) | standard | P1 | 承接 994（独立支付与订单中心）与 995（积分、计价与订阅双账本）的商业化前端交互闭环：商家端收银台（微信支付拉起、换渠道重付、主动刷新状态、主动关单、零元抵扣直通）、套餐/加油包/通讯充值选购与订单账单中心，以及平台管理端跨租户订单检索、异常单（CONFLICT/FAILED/DUPLICATE_PAID）重试履约/人工处置与原路退款运维工作台。 |
 | 991 | [独立积分中心双端前端工作台](991-credit-center-ui/BRIEF.md) | standard | P1 | 承接 995 独立积分中心（Credit Center）的商家端与平台管理端前端界面：商家端算力积分资产总览（净可用额/在途冻结/透支负债/未来7天临期预警）、多优先级分桶明细、复式流水与 1:N 跨桶分摊钻取；管理端跨租户积分账户/分桶/流水/在途 Hold 检索、防穿仓人工调账弹窗、账户风控冻结解冻、单租户账本对账与 Redis 缓存重建控制面。 |
-| 988 | [共享 UI 组件样式体系对齐、UI Skill 生命周期集成与登录/工作台门面重构](988-ui-design-system-and-shell-redesign/BRIEF.md) | standard | P1 | 以飞书视觉语言（参考 https://www.feishu.cn/?from_site=lark）为审美基准，全面对齐 @lingshu/ui 共享组件库样式体系；基于新组件体系升级 lingshu-ui-ux 技能并将其显式嵌入 mai SDD 全生命周期流程；以设计总监级审美彻底重构登录页与工作台框架（AppShell）两块核心门面。 |
 | 987 | [企业实名认证（KYB）与通用文件直传双端前端工作台](987-kyb-verification-ui/BRIEF.md) | standard | P1 | 承接 993（企业实名认证与通用 COS 直传底座）的商家端与平台管理端前端闭环：沉淀可复用的通用对象存储直传上传组件（Presign→PUT→Confirm 与短时效私有预览）；商家端企业实名状态与套餐前置温和引导、营业执照直传、法人扫码人脸核身轮询与四要素自动核验、人工复审提交与撤回重提、绑定手机短信二次确认自助解除；管理端跨租户认证检索、1:N 核验流水与证照原件安全预览、人工复审审批与合规撤销工作台。 |
 
 ## 进行中
@@ -18,6 +17,7 @@
 
 | 需求 | 标题 | 规格 | 优先级 | 说明 |
 |---|---|---|---|---|
+| 988 | [共享 UI 组件样式体系对齐、UI Skill 生命周期集成与登录/工作台门面重构](988-ui-design-system-and-shell-redesign/BRIEF.md) | standard | P1 | 以飞书视觉语言（参考 https://www.feishu.cn/?from_site=lark）为审美基准，全面对齐 @lingshu/ui 共享组件库样式体系；基于新组件体系升级 lingshu-ui-ux 技能并将其显式嵌入 mai SDD 全生命周期流程；以设计总监级审美彻底重构登录页与工作台框架（AppShell）两块核心门面。 |
 | 989 | [代码目录规范治理与 Radix+shadcn UI 组件体系升级](989-code-hygiene-radix-shadcn-ui/BRIEF.md) | simple | P1 | 清理 apps/api 散落 infra 与测试文件、隔离 in-memory-db 出生产目录并实现 buildApp 缺中间件 Fail-Fast；按 Radix UI + shadcn/ui 范式全面升级 @lingshu/ui 并清零双端原生 HTML 交互控件；全仓去外部品牌化（FeishuButton→Button、LarkCard→Card）；将目录归属、零原生 UI 控件与去外部品牌化写入 AI Coding 规范与 L3 自动化静态门禁。 |
 | 993 | [企业实名认证（KYB）与通用 COS 直传底座](993-kyb-enterprise-verification/BRIEF.md) | standard | P1 | 拆分自原规划 002（推进顺序 3/3，依赖 994）。物理拆分为彻底业务无关的通用对象存储直传中心（`storage_files` + `FileScenePolicyRegistry` + `StorageProviderPort`/腾讯云 COS mock/prod + Presign→Upload→Confirm + 孤儿对象定时清扫）与独立企业实名认证中心（`tenants.kyb_status` 并行状态、生效单据单租户 1:1 与多历史单据归档、全局已认证信用代码唯一、阿里云四要素 V2 与腾讯慧眼含 PC 扫码轮询与回跳、994 付费准入门槛、2 次免费自动核验 + 人工复审审批、商家撤回/短信二次确认自助解除与管理端合规撤销、`auth-guard` `requireKyb` 改造），已完成代码复评与 PG + Redis 真机集成验证。 |
 | 995 | [独立积分中心（Credit Center）](995-kyb-billing-pg-persistence/BRIEF.md) | standard | P1 | 彻底业务无关、防资损闭环的平台级独立积分资产底座：PG 五表复式账本（`BIGINT` + `FORCE RLS`）、属性驱动多优先级桶、PG + Redis 7 Lua `{ avail, ver }` 双层防穿仓与冷启动自愈、跨桶分摊整数毛利、透支先还债、原桶/7天补偿桶回冲、来源双模式回收、Late Commit、三大守护任务与双端控制面 API，已完成二轮代码复评与 PG 17.12 + Redis 7.4.12 真机全量业务验收（TC-01 ~ TC-10）。 |
@@ -27,3 +27,4 @@
 | 997 | [认证、自助注册、短信与多租户 RLS 底座](997-auth-session-tenant-rls/BRIEF.md) | standard | P1 | 建立 PG16+Redis 真库鉴权、商家手机号自助注册（自动建 UNVERIFIED 租户与默认总店）、区分 dev/prod 的短信验证码体系、双端隔离登录与 Redis Session 强踢、X-Store-Id 门店切换及跨租户 RLS 隔离验证。 |
 | 996 | [租户治理与门店/团队管理](996-tenant-store-team-management/BRIEF.md) | standard | P1 | 实现商家端门店 CRUD/冻结保护、团队成员直接建号与邀请链接/二维码审批、entitlements_snapshot 套餐配额强校验、同名企业注册排重，以及管理端租户多条件筛选/详情/独立风控冻结解冻与审计日志闭环。 |
 | 994 | [独立支付与订单中心模块](994-payment-order-center/BRIEF.md) | standard | P1 | 拆分自原规划 002（推进顺序 1/3），已完成业务无关的 `orders` / `payment_transactions` / `refund_orders` 1:N 三表模型（`FORCE RLS`）、正交双状态机、`PaymentChannelRegistry`（微信 `mock`/`prod` + `ZERO_AMOUNT`）、`OrderFulfillmentRegistry`、`OrderQueryPort`、极端双付隔离（`DUPLICATE_PAID`）、主动查单节流、超时自动关单与管理端异常处置/原路退款闭环，并通过二轮代码复评与 PG16 + Redis 7 全量业务验收（TC-01~TC-09）。 |
+| 986 | [AI-Native 视觉语言 v4 与组件体系全面升级](986-ui-visual-language-v4/BRIEF.md) | standard | P1 | 以 docs/ui 设计稿为品质下限，重建 Token 与设计语言真源，重做双端登录页与 AppShell 壳层，交付 L1 组件体系与全组件画廊，并以评审清单和扩展门禁防止后续 UI 走偏。 |

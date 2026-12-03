@@ -1,14 +1,5 @@
 import { Navigate, Route, Routes, useNavigate } from 'react-router';
-import {
-  AppErrorBoundary,
-  AppToaster,
-  ComingSoonState,
-  Button,
-  Card,
-  PageContainer,
-  StatusBadge,
-  toast,
-} from '@lingshu/ui';
+import { AppErrorBoundary, AppToaster, ComingSoonState, Button, Card, PageContainer, StatusBadge, toast, Text } from '@lingshu/ui';
 import { MerchantApiError, merchantAuthApi } from './api-client';
 import { MerchantAppShell } from './layout/MerchantAppShell';
 import { InviteJoinPage } from './pages/InviteJoinPage';
@@ -26,6 +17,7 @@ import { useMerchantSession } from './session/merchant-session';
 function MerchantComingSoonPage(props: {
   moduleName: string;
   description: string;
+  capabilities?: readonly string[];
   wrapped?: boolean;
 }) {
   const navigate = useNavigate();
@@ -33,6 +25,12 @@ function MerchantComingSoonPage(props: {
     <ComingSoonState
       moduleName={props.moduleName}
       description={props.description}
+      hint={
+        props.wrapped === false
+          ? props.description
+          : '核心能力正在接入中，可先前往 AI 经营总管家制定策略并协同推进任务。'
+      }
+      capabilities={props.capabilities}
       homeLabel="AI 经营总管家"
       onBackHome={() => void navigate('/workbench')}
     />
@@ -75,14 +73,14 @@ function ReachEntryPage() {
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Card className="space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-section font-semibold text-content">AI 外呼任务</h2>
+            <Text as="h2" size="section" weight="semibold" tone="default">AI 外呼任务</Text>
             <StatusBadge tone={tenant?.status === 'UNVERIFIED' ? 'orange' : 'green'}>
               {tenant?.status === 'UNVERIFIED' ? '需企业认证' : '已就绪'}
             </StatusBadge>
           </div>
-          <p className="text-body text-content-muted">
+          <Text as="p" size="body" tone="muted">
             批量回访潜客线索并实时沉淀意向标签，依据电信合规要求需企业实名认证后启用。
-          </p>
+          </Text>
           <Button
             type="button"
             variant="primary"
@@ -94,14 +92,14 @@ function ReachEntryPage() {
 
         <Card className="space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-section font-semibold text-content">AI 直播助播</h2>
+            <Text as="h2" size="section" weight="semibold" tone="default">AI 直播助播</Text>
             <StatusBadge tone={tenant?.status === 'UNVERIFIED' ? 'orange' : 'green'}>
               {tenant?.status === 'UNVERIFIED' ? '需企业认证' : '已就绪'}
             </StatusBadge>
           </div>
-          <p className="text-body text-content-muted">
+          <Text as="p" size="body" tone="muted">
             直播间自动互动答疑与商品讲解，依据直播合规要求需企业实名认证后启用。
-          </p>
+          </Text>
           <Button
             type="button"
             variant="secondary"
@@ -170,6 +168,7 @@ export function App() {
                   <MerchantComingSoonPage
                     moduleName={route.label}
                     description={route.description}
+                    capabilities={route.capabilities}
                   />
                 </MerchantRouteGuard>
               }

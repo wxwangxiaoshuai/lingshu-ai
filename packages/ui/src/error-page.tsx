@@ -108,7 +108,7 @@ export function ErrorPage(props: ErrorPageProps) {
       aria-labelledby={titleId}
       className={`flex items-center justify-center p-6 ${props.fullPage ? 'min-h-screen bg-canvas' : 'min-h-[420px] flex-1'}`}
     >
-      <div className="w-full max-w-[480px] space-y-5 rounded-lg border border-outline bg-surface p-8 text-center shadow-card">
+      <div className="w-full max-w-[480px] space-y-5 rounded-lg border border-hairline bg-surface p-8 text-center shadow-card">
         <div className="mx-auto flex justify-center">
           <ErrorIllustration variant={props.variant} />
         </div>

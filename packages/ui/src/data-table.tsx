@@ -1,0 +1,131 @@
+import type { ReactNode } from 'react';
+import { ArrowDown, ArrowUp, ChevronsUpDown } from 'lucide-react';
+import { Button } from './button.js';
+import { Skeleton } from './skeleton.js';
+import { LightTable } from './surfaces.js';
+import { cn } from './utils/cn.js';
+
+export type SortDirection = 'asc' | 'desc';
+export interface SortState {
+  readonly key: string;
+  readonly direction: SortDirection;
+}
+
+export interface DataTableColumn<Row> {
+  readonly key: string;
+  readonly header: ReactNode;
+  readonly cell: (row: Row) => ReactNode;
+  readonly sortable?: boolean;
+  readonly align?: 'left' | 'right';
+  /** 数字列：等宽数字 + 右对齐 */
+  readonly numeric?: boolean;
+}
+
+export interface DataTableProps<Row> {
+  readonly label: string;
+  readonly columns: readonly DataTableColumn<Row>[];
+  readonly rows: readonly Row[];
+  readonly getRowKey: (row: Row) => string;
+  readonly sort?: SortState;
+  readonly onSortChange?: (next: SortState) => void;
+  readonly loading?: boolean;
+  /** 出错：显示错误文案与重试按钮（与「空」严格区分） */
+  readonly error?: string;
+  readonly onRetry?: () => void;
+  readonly emptyText?: string;
+}
+
+const SORT_LABEL: Record<SortDirection, 'ascending' | 'descending'> = { asc: 'ascending', desc: 'descending' };
+
+function nextDirection(sort: SortState | undefined, key: string): SortDirection {
+  return sort?.key === key && sort.direction === 'asc' ? 'desc' : 'asc';
+}
+
+function SortHeader({ active, direction, onClick, children }: { active: boolean; direction?: SortDirection; onClick: () => void; children: ReactNode }) {
+  const Icon = !active ? ChevronsUpDown : direction === 'desc' ? ArrowDown : ArrowUp;
+  return (
+    <button type="button" onClick={onClick} className="inline-flex items-center gap-1 rounded-xs font-medium text-content-muted transition-colors duration-fast hover:text-content">
+      {children}
+      <Icon className={cn('size-3.5', active ? 'text-brand' : 'text-content-subtle')} strokeWidth={1.75} aria-hidden="true" />
+    </button>
+  );
+}
+
+function StatusRow({ span, children }: { span: number; children: ReactNode }) {
+  return (
+    <tr>
+      <td colSpan={span} className="py-10 text-center text-body text-content-muted">
+        {children}
+      </td>
+    </tr>
+  );
+}
+
+/** 数据表格：在 LightTable 之上提供列定义、排序态、加载 / 错误 / 空态与行悬停，保持语义化 <table> */
+export function DataTable<Row>({ label, columns, rows, getRowKey, sort, onSortChange, loading, error, onRetry, emptyText = '暂无数据' }: DataTableProps<Row>) {
+  const alignCls = (c: DataTableColumn<Row>) => (c.numeric || c.align === 'right' ? 'text-right' : undefined);
+  return (
+    <LightTable label={label}>
+      <thead>
+        <tr>
+          {columns.map((c) => (
+            <th
+              key={c.key}
+              scope="col"
+              aria-sort={c.sortable ? (sort?.key === c.key ? SORT_LABEL[sort.direction] : 'none') : undefined}
+              className={alignCls(c)}
+            >
+              {c.sortable && onSortChange ? (
+                <SortHeader
+                  active={sort?.key === c.key}
+                  direction={sort?.direction}
+                  onClick={() => onSortChange({ key: c.key, direction: nextDirection(sort, c.key) })}
+                >
+                  {c.header}
+                </SortHeader>
+              ) : (
+                c.header
+              )}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody aria-busy={loading || undefined}>
+        {loading
+          ? Array.from({ length: 4 }, (_, i) => (
+              <tr key={`sk-${i}`}>
+                {columns.map((c) => (
+                  <td key={c.key}>
+                    <Skeleton className="h-4 w-3/4" />
+                  </td>
+                ))}
+              </tr>
+            ))
+          : error
+            ? (
+              <StatusRow span={columns.length}>
+                <span role="alert" className="text-danger">
+                  {error}
+                </span>
+                {onRetry ? (
+                  <Button size="sm" variant="secondary" className="ml-3" onClick={onRetry}>
+                    重试
+                  </Button>
+                ) : null}
+              </StatusRow>
+            )
+            : rows.length === 0
+              ? <StatusRow span={columns.length}>{emptyText}</StatusRow>
+              : rows.map((row) => (
+                  <tr key={getRowKey(row)}>
+                    {columns.map((c) => (
+                      <td key={c.key} className={cn(alignCls(c), c.numeric && 'num')}>
+                        {c.cell(row)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+      </tbody>
+    </LightTable>
+  );
+}

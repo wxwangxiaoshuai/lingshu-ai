@@ -3,33 +3,60 @@ import { Slot } from '@radix-ui/react-slot';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from './utils/cn.js';
 
+/**
+ * 按钮变体（v4）。所有 hover / active 都以 `enabled:` 限定，
+ * 从机制上杜绝「禁用态悬停变色」；禁用态统一为浅灰底 + 禁用字色。
+ */
 export const buttonVariants = cva(
-  'inline-flex items-center justify-center rounded-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/25 disabled:cursor-not-allowed disabled:opacity-50',
+  'inline-flex items-center justify-center gap-1.5 rounded-sm border border-transparent font-medium whitespace-nowrap transition-colors duration-fast focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:border-outline disabled:bg-surface-hover disabled:bg-none disabled:text-content-disabled disabled:shadow-none',
   {
     variants: {
       variant: {
-        primary: 'bg-brand text-on-action hover:bg-brand-hover active:bg-brand-action',
-        secondary: 'border border-control-outline bg-surface text-content hover:bg-surface-subtle hover:border-outline',
-        danger: 'bg-danger text-on-action hover:opacity-90',
-        ghost: 'text-content-muted hover:bg-surface-hover hover:text-content',
+        primary: 'bg-brand text-on-action shadow-brand enabled:hover:bg-brand-hover enabled:active:bg-brand-action',
+        secondary:
+          'border-control-outline bg-surface text-content shadow-xs enabled:hover:border-brand enabled:hover:text-brand enabled:active:bg-surface-selected',
+        subtle:
+          'border-outline/80 bg-surface/70 text-content enabled:hover:border-control-outline enabled:hover:bg-surface enabled:hover:shadow-xs enabled:active:bg-surface-hover',
+        ghost:
+          'border-transparent bg-transparent text-content-muted enabled:hover:bg-surface/90 enabled:hover:text-content enabled:hover:shadow-xs enabled:active:bg-surface-hover',
+        text: 'text-brand enabled:hover:bg-surface-selected enabled:active:bg-surface-selected-hover',
+        'danger-outline':
+          'border-danger-border bg-danger-surface text-danger enabled:hover:bg-danger-subtle enabled:active:bg-danger-subtle',
+        danger: 'bg-danger-solid text-on-action enabled:hover:bg-danger-solid-hover',
+        /** BR-03：仅 AI 入口使用；底色用可承载白字的 ai-solid 渐变 */
+        ai: 'bg-ai-solid text-on-action shadow-brand enabled:hover:brightness-105',
         link: 'rounded-none px-0 py-0 text-brand hover:underline',
       },
       size: {
-        sm: 'h-control-sm px-2.5 text-label',
-        md: 'h-control-md px-3.5 text-body',
-        lg: 'h-control-lg px-4 text-body',
-        icon: 'h-8 w-8 p-0',
+        sm: 'h-control-sm px-3 text-label',
+        md: 'h-control-md px-4 text-body',
+        lg: 'h-control-lg px-5 text-body',
+        icon: 'size-control-md p-0 text-body',
       },
     },
-    compoundVariants: [
-      { variant: 'link', className: 'h-auto px-0 py-0' },
-    ],
+    compoundVariants: [{ variant: 'link', className: 'h-auto px-0 py-0' }],
     defaultVariants: {
       variant: 'secondary',
       size: 'md',
     },
   },
 );
+
+/** 按钮组：相邻按钮共享圆角与描边，用于分段操作 */
+export function ButtonGroup({ children, ...rest }: ComponentPropsWithRef<'div'>) {
+  return (
+    <div
+      role="group"
+      {...rest}
+      className={cn(
+        'inline-flex [&>*]:rounded-none [&>*:first-child]:rounded-l-sm [&>*:last-child]:rounded-r-sm [&>*:not(:first-child)]:-ml-px',
+        rest.className,
+      )}
+    >
+      {children}
+    </div>
+  );
+}
 
 export interface ButtonProps
   extends ComponentPropsWithRef<'button'>,

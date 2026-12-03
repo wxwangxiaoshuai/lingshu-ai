@@ -12,7 +12,7 @@
     "dev": "turbo run dev --parallel",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
-    "check:constraints": "node scripts/check-constraints.mjs",
+    "check:constraints": "node scripts/check-constraints.mjs && node --test scripts/constraints/ui-rules.test.mjs && node scripts/check-ui-spec.mjs",
     "db:migrate": "pnpm --filter @lingshu/db migrate",
     "admin:seed": "pnpm --filter @lingshu/api admin:seed"
   },

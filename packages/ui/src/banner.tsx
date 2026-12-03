@@ -1,0 +1,86 @@
+import type { ReactNode } from 'react';
+import { AlertCircle, AlertTriangle, CheckCircle2, Info, Sparkles, X } from 'lucide-react';
+
+const CALLOUT_STYLES = {
+  info: { cls: 'bg-surface-selected text-brand-strong', Icon: Info },
+  success: { cls: 'bg-success-subtle text-success', Icon: CheckCircle2 },
+  warn: { cls: 'bg-warning-subtle text-warning', Icon: AlertTriangle },
+  error: { cls: 'bg-danger-subtle text-danger', Icon: AlertCircle },
+} as const;
+
+export function InlineCallout({ tone = 'info', children }: {
+  tone?: 'info' | 'success' | 'warn' | 'error';
+  children: ReactNode;
+}) {
+  const { cls, Icon } = CALLOUT_STYLES[tone];
+  return (
+    <div
+      className={`flex items-start gap-2 rounded-md px-3 py-2 text-body ${cls}`}
+      role={tone === 'error' ? 'alert' : 'status'}
+    >
+      <Icon className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+      <div className="min-w-0 flex-1">{children}</div>
+    </div>
+  );
+}
+
+/** L3 系统级顶部单行告警横幅（紧贴主画布顶缘） */
+export function TopBanner(props: { tone: 'warn' | 'error'; message: string; action?: ReactNode }) {
+  const cls = props.tone === 'error' ? 'bg-danger-subtle text-danger' : 'bg-warning-subtle text-warning';
+  return (
+    <div className={`flex min-h-10 flex-wrap items-center justify-between gap-2 border-b border-hairline px-6 py-2 text-label font-medium ${cls}`}>
+      <span>{props.message}</span>
+      {props.action}
+    </div>
+  );
+}
+
+/** 灵枢轻量引导条（8px 圆角浅冰蓝细框，克制不喧宾夺主） */
+export function DismissibleNoticeBar(props: {
+  badge?: string;
+  message: string;
+  actionLabel?: string;
+  onAction?: () => void;
+  dismissAriaLabel?: string;
+  onDismiss: () => void;
+}) {
+  return (
+    <div className="px-6 pt-3.5 lg:px-8">
+      <div
+        role="status"
+        className="mx-auto flex max-w-[1200px] items-center justify-between gap-3 rounded-md border border-brand/15 bg-surface-selected/60 px-3.5 py-2"
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-sm bg-brand/10 text-brand">
+            <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+          </span>
+          {props.badge ? (
+            <span className="hidden shrink-0 rounded-xs bg-brand/10 px-1.5 py-0.5 text-label font-medium text-brand sm:inline-flex">
+              {props.badge}
+            </span>
+          ) : null}
+          <span className="truncate text-label font-medium text-content">{props.message}</span>
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {props.actionLabel && props.onAction ? (
+            <button
+              type="button"
+              onClick={props.onAction}
+              className="inline-flex h-7 items-center rounded-sm bg-surface px-2.5 text-label font-medium text-brand shadow-xs transition-colors hover:bg-brand hover:text-on-action"
+            >
+              {props.actionLabel}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            aria-label={props.dismissAriaLabel ?? '关闭提示'}
+            onClick={props.onDismiss}
+            className="inline-flex h-6 w-6 items-center justify-center rounded-sm text-content-muted transition-colors hover:bg-surface-hover hover:text-content"
+          >
+            <X className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

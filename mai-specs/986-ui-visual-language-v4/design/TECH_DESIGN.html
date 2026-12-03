@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <title>AI-Native 视觉语言 v4 与组件体系</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined&amp;icon_names=account_tree,code,database,folder,route&amp;display=block">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/styles/github.min.css" media="(prefers-color-scheme: light)">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/styles/github-dark.min.css" media="(prefers-color-scheme: dark)">
+  <script defer src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/highlight.min.js"></script>
+  <!-- 下方样式和首屏 SVG 是示例，可按方案主题调整配色、字体与构图。 -->
+  <style>
+    :root {
+      color-scheme: light dark;
+      --system-accent: #315db6;
+      --project-accent: #1a66ff;
+      --accent: var(--project-accent, var(--system-accent));
+      --page: #f7f8fa;
+      --panel: #fff;
+      --soft: #eff1f5;
+      --ink: #172132;
+      --muted: #515d6d;
+      --line: #d9dee7;
+      font-family: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--page);
+      color: var(--ink);
+    }
+    @supports (color: AccentColor) {
+      :root { --system-accent: AccentColor; }
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --page: #12161e;
+        --panel: #1a202b;
+        --soft: #222a38;
+        --ink: #edf0f5;
+        --muted: #b1bdd0;
+        --line: #384353;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      max-width: 76rem;
+      margin: 0 auto;
+      padding: 0 clamp(1rem, 4vw, 3.5rem);
+      line-height: 1.7;
+      accent-color: var(--accent);
+    }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    a { color: inherit; text-decoration-color: var(--accent); text-underline-offset: .25em; }
+    p, ul { margin: .6rem 0 0; }
+    h1, h2, h3 { margin: 0; line-height: 1.25; }
+    h1 { font-size: clamp(2.35rem, 4.4vw, 3.75rem); letter-spacing: -.045em; text-wrap: balance; }
+    h2 { font-size: clamp(1.45rem, 3vw, 2rem); }
+    h3 { font-size: 1.12rem; }
+    .hero {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+      gap: clamp(1.25rem, 4vw, 3rem);
+      align-items: center;
+      padding-block: clamp(2.5rem, 8vw, 6rem) clamp(1.75rem, 5vw, 3.5rem);
+      border-top: 4px solid var(--accent);
+    }
+    .eyebrow { margin: 0 0 .8rem; color: var(--muted); font-size: .85rem; font-weight: 650; }
+    .lead { max-width: 32em; margin-top: 1rem; color: var(--muted); font-size: 1.1rem; }
+    .hero-graphic, .diagram, .table-scroll {
+      min-width: 0;
+      border: 1px solid var(--line);
+      border-radius: 1rem;
+      background: var(--panel);
+    }
+    .hero-graphic { margin: 0; padding: clamp(.6rem, 1.6vw, 1.15rem); }
+    .hero-graphic svg { display: block; width: 100%; height: auto; color: var(--ink); }
+    .hero-graphic .track { fill: none; stroke: var(--line); }
+    .hero-graphic .route { fill: none; stroke: var(--accent); stroke-width: 2.5; }
+    .hero-graphic .arrow { fill: var(--accent); }
+    .hero-graphic .node { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; }
+    .hero-graphic .node-primary { fill: var(--soft); stroke: var(--accent); stroke-width: 2; }
+    .hero-graphic .node-kind { fill: var(--muted); font-size: 15px; }
+    .hero-graphic .node-label { fill: currentColor; font-size: 21px; font-weight: 650; }
+    nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: .4rem 1.25rem;
+      padding-block: .8rem;
+      border-block: 1px solid var(--line);
+      font-size: .92rem;
+    }
+    main { padding-bottom: 4rem; }
+    section { padding-block: clamp(1.55rem, 4vw, 2.75rem); border-bottom: 1px solid var(--line); }
+    section > p, section > ul { max-width: 58em; }
+    section > h3 { margin-top: 1.4rem; }
+    figure { margin: 1rem 0 0; }
+    .diagram, .table-scroll { padding: clamp(.75rem, 2vw, 1.25rem); }
+    .diagram-output, .table-scroll, pre { overflow-x: auto; }
+    .diagram-output > svg {
+      display: block;
+      width: clamp(calc(var(--diagram-width) * .85), 100%, var(--diagram-width));
+      max-width: none !important;
+      height: auto;
+      margin-inline: auto;
+    }
+    figcaption, summary { color: var(--muted); font-size: .9rem; }
+    .diagram-output:not([hidden]) + figcaption { margin-top: .8rem; }
+    summary { cursor: pointer; margin-top: .45rem; }
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+    th, td { padding: .5rem .7rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+    pre, code { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; }
+    pre {
+      margin: .7rem 0 0;
+      padding: .9rem 1rem;
+      border: 1px solid var(--line);
+      border-radius: .65rem;
+      background: var(--soft);
+      font-size: .88rem;
+      line-height: 1.6;
+      tab-size: 2;
+    }
+    pre > code.hljs { padding: 0; background: transparent; }
+    :not(pre) > code { overflow-wrap: anywhere; }
+    .material-symbols-outlined { display: none; }
+    .symbols-ready .material-symbols-outlined {
+      display: inline-block;
+      margin-inline-end: .4rem;
+      vertical-align: -.12em;
+      color: var(--muted);
+      font: normal 1.25rem/1 "Material Symbols Outlined";
+      font-feature-settings: "liga";
+      white-space: nowrap;
+    }
+    @media (max-width: 46rem) {
+      .hero { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div>
+      <p class="eyebrow">技术方案 · 开发者审阅</p>
+      <h1>AI-Native 视觉语言 v4 与组件体系</h1>
+      <p class="lead">以统一 Token 为根，重建登录页、双端侧栏壳层与 L1 组件体系，用门禁与画廊防止后续 UI 走样。</p>
+    </div>
+    <figure class="hero-graphic">
+      <svg viewBox="0 0 530 230" role="img" aria-labelledby="hero-title hero-desc">
+        <title id="hero-title">视觉语言 v4 的技术主线</title>
+        <desc id="hero-desc">Token 支撑 UI 组件库，组件库组装出商家端与管理端页面</desc>
+        <defs>
+          <marker id="hero-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+            <path class="arrow" d="M0 0 L8 4 L0 8 Z"></path>
+          </marker>
+        </defs>
+        <path class="track" d="M18 43H512 M18 187H512 M265 16V214" stroke-dasharray="4 5"></path>
+        <path class="route" d="M145 116H186" marker-end="url(#hero-arrow)"></path>
+        <path class="route" d="M342 116H382" marker-end="url(#hero-arrow)"></path>
+        <rect class="node" x="14" y="81" width="130" height="70" rx="10"></rect>
+        <rect class="node-primary" x="187" y="69" width="155" height="94" rx="12"></rect>
+        <rect class="node" x="384" y="81" width="132" height="70" rx="10"></rect>
+        <g text-anchor="middle">
+          <text class="node-kind" x="79" y="105">单一真源</text>
+          <text class="node-label" x="79" y="131">tokens.css</text>
+          <text class="node-kind" x="265" y="105">组件库</text>
+          <text class="node-label" x="265" y="131">@lingshu/ui</text>
+          <text class="node-kind" x="450" y="105">双端页面</text>
+          <text class="node-label" x="450" y="131">商家 / 管理</text>
+        </g>
+      </svg>
+      <figcaption>Token → 组件 → 页面，门禁贯穿三层。</figcaption>
+    </figure>
+  </header>
+  <nav aria-label="页内目录">
+    <a href="#principles">设计原则</a><a href="#architecture">整体架构</a><a href="#nav">导航数据流</a><a href="#shell">壳层抽象</a><a href="#gate">防走偏门禁</a><a href="#files">变更文件</a><a href="#summary">小结</a>
+  </nav>
+  <main>
+    <section id="principles"><h2><span class="material-symbols-outlined" aria-hidden="true">route</span>设计原则</h2>
+<ul><li><strong>Token 单一真源</strong>：颜色、圆角、阴影、字号、动效只在 <code>tokens.css</code> 定义，其余位置只消费；沿用现名改值，不重写类名。</li>
+<li><strong>应用只写布局类</strong>：视觉由 <code>@lingshu/ui</code> 的组件与 <code>Text / Heading / Surface</code> 等语义原语承载。</li>
+<li><strong>复用优先、不留死代码</strong>：已有组件原位升级；定稿后无业务使用的代码一律删除。</li>
+<li><strong>业务行为零变更</strong>：路由、权限、权益、登录与会话逻辑不改。</li></ul></section>
+<section id="architecture"><h2><span class="material-symbols-outlined" aria-hidden="true">account_tree</span>整体架构</h2><figure class="diagram" data-diagram>
+  <div class="diagram-output" tabindex="0" hidden></div>
+  <figcaption>Token 向上支撑原语、复合组件与壳层，两个应用只组装；门禁扫描三处代码。</figcaption>
+  <details>
+    <summary>查看图源</summary>
+    <pre data-mermaid>flowchart TB
+  accTitle: 视觉语言 v4 架构
+  subgraph ui[packages/ui]
+    TK[tokens.css 三层 Token 与字体]
+    PR[原语: Button / Input / Tag / Avatar ...]
+    CP[复合: DataTable / Command / Combobox / Tabs ...]
+    BR[品牌: BrandMark / BrandLogo]
+    SH[壳层: SidebarShell / Topbar / MobileDrawer]
+    AU[认证: AuthLayout / AuthHero]
+  end
+  subgraph merchant[apps/web-merchant]
+    MS[MerchantAppShell + merchant-nav]
+    WB[WorkbenchPage]
+  end
+  subgraph admin[apps/web-admin]
+    AS[AdminAppShell]
+    OV[OverviewPage]
+    GL[画廊 /ui-preview]
+  end
+  GATE[check-constraints + ui-rules]
+  TK --&gt; PR --&gt; CP --&gt; SH
+  TK --&gt; BR --&gt; SH
+  BR --&gt; AU
+  SH --&gt; MS
+  SH --&gt; AS
+  AU --&gt; MS
+  AU --&gt; AS
+  CP --&gt; OV
+  ui --&gt; GL
+  GATE -. 扫描 .-&gt; ui
+  GATE -. 扫描 .-&gt; merchant
+  GATE -. 扫描 .-&gt; admin</pre>
+  </details>
+</figure></section>
+<section id="nav"><h2><span class="material-symbols-outlined" aria-hidden="true">route</span>商家端导航数据流</h2><figure class="diagram" data-diagram>
+  <div class="diagram-output" tabindex="0" hidden></div>
+  <figcaption>路由注册表经纯函数按权限与权益裁剪，输出分组与底部设置，路径与名称保持不变。</figcaption>
+  <details>
+    <summary>查看图源</summary>
+    <pre data-mermaid>flowchart LR
+  accTitle: 商家端导航数据流
+  R[MERCHANT_PRIMARY_ROUTES&lt;br/&gt;路径 / 名称 / 权限 / 权益] --&gt; B[buildMerchantNav]
+  G[MERCHANT_NAV_GROUPS&lt;br/&gt;分组标题与顺序] --&gt; B
+  S[角色 / 套餐权益 / 待审批数] --&gt; B
+  B --&gt;|无权限| X[入口隐藏]
+  B --&gt;|无权益| L[保留入口并加锁标 与「需升级套餐开通」]
+  B --&gt;|分组全空| H[整组隐藏]
+  B --&gt; O[groups + footerGroup 设置]
+  O --&gt; A[AppShell 侧栏 / 窄屏抽屉]</pre>
+  </details>
+</figure><pre tabindex="0"><code class="language-typescript">// 现有实现：apps/web-merchant/src/layout/merchant-nav.ts
+export function buildMerchantNav(input: MerchantNavInput): MerchantNavResult {
+  const built = MERCHANT_NAV_GROUPS.map((group) =&gt; {
+    const items = MERCHANT_PRIMARY_ROUTES
+      .filter((r) =&gt; r.group === group.id &amp;&amp; hasAnyPermission(input.role, r.requiredPermissions)) // 无权限隐藏
+      .map((r) =&gt; ({ /* 路径、名称不改 */ locked: Boolean(r.entitlementKey &amp;&amp; !tenant.entitlementKeys.includes(r.entitlementKey)),
+                     badge: r.showApprovalBadge &amp;&amp; input.pendingApprovalCount &gt; 0 ? input.pendingApprovalCount : undefined }));
+    return { id: group.id, title: group.title, items };
+  });
+  // 设置固定在侧栏底部；其余分组全空则整组隐藏
+  return { groups: built.filter((g) =&gt; g.id !== &#x27;settings&#x27; &amp;&amp; g.items.length &gt; 0), footerGroup: ... };
+}</code></pre></section>
+<section id="shell"><h2><span class="material-symbols-outlined" aria-hidden="true">account_tree</span>壳层抽象</h2><figure class="diagram" data-diagram>
+  <div class="diagram-output" tabindex="0" hidden></div>
+  <figcaption>壳层只有侧栏一种布局；商家端 220px、管理端 232px，窄屏收进抽屉。</figcaption>
+  <details>
+    <summary>查看图源</summary>
+    <pre data-mermaid>classDiagram
+  accTitle: 壳层抽象
+  class AppShell {
+    +navGroups
+    +footerGroup
+    +topbarLeading
+    +topbarTrailing
+    +renderNavLink
+    +canvasMode
+  }
+  class ShellFrame
+  class SidebarShell {
+    +variant merchant|admin
+    +collapsed
+  }
+  class Topbar {
+    +leading
+    +trailing
+    +onSearchTrigger
+  }
+  class MobileDrawer
+  class AppShellNavGroup {
+    +id
+    +title
+    +items
+  }
+  class AppShellNavItem {
+    +path
+    +badge
+    +locked
+    +lockHint
+    +featured
+  }
+  AppShell --&gt; ShellFrame
+  AppShell --&gt; SidebarShell
+  AppShell --&gt; Topbar
+  AppShell --&gt; MobileDrawer
+  SidebarShell --&gt; AppShellNavGroup
+  AppShellNavGroup --&gt; AppShellNavItem</pre>
+  </details>
+</figure>
+<ul><li>门店切换在顶栏（单店租户不渲染）；套餐与积分摘要、「关于灵枢」在头像菜单。</li><li>商家端沿用现有工作台首页，不交付图标轨与生成式画布，相关代码已删除。</li></ul></section>
+<section id="gate"><h2><span class="material-symbols-outlined" aria-hidden="true">database</span>防走偏门禁</h2><div class="table-scroll"><table><thead><tr><th>规则</th><th>拦截内容</th><th>作用域</th></tr></thead><tbody><tr><td>U1</td><td>十六进制 / rgb() / hsl() 字面量</td><td>packages/ui、apps（tokens.css 除外）</td></tr><tr><td>U2</td><td>任意值字号 / 圆角 / 阴影 / 颜色 / 间距</td><td>同上</td></tr><tr><td>U3</td><td>调色板色与紫粉色系</td><td>同上</td></tr><tr><td>U4</td><td>apps 只写布局类：禁语义颜色、字阶、圆角、阴影、渐变与 AI 专用类</td><td>仅 apps</td></tr><tr><td>U5</td><td>packages/ui 新导出组件必须登记画廊或写明豁免理由</td><td>packages/ui/src/index.tsx</td></tr><tr><td>U6</td><td>文件体量 ≤ 300 行（仅警告）</td><td>新增文件</td></tr></tbody></table></div><p>存量页面使用棘轮基线，只允许减少；当前基线为空，范围内页面已全部迁移。</p></section>
+<section id="files"><h2><span class="material-symbols-outlined" aria-hidden="true">folder</span>变更文件与核心代码</h2><pre tabindex="0"><code class="language-diff">  packages/ui/src
++   tokens.css                三层 Token、字体、动效
++   brand-logo.tsx            内联 SVG 品牌标志
++   button.tsx / tag.tsx / card.tsx / ...   L1 组件 18 项
++   shell/                    侧栏壳层（sidebar-shell / topbar / mobile-drawer / nav-list）
++   auth/                     AuthLayout + AuthHero
+!   index.tsx                 导出登记
+-   app-shell.tsx / auth-layout.tsx / auth-visual-showcase.tsx   旧壳层与登录主视觉
+  apps/web-merchant/src
++   layout/merchant-nav.ts    导航分组映射（权限 / 权益裁剪）
++   layout/UserMenu.tsx       头像菜单：账本摘要、关于灵枢
+!   layout/MerchantAppShell.tsx / pages/*   接入新壳层与组件
+  apps/web-admin/src
++   gallery/                  /ui-preview 全组件画廊（仅开发或开关开启）
++   layout/AdminUserMenu.tsx
+!   pages/OverviewPage.tsx    异常优先系统概览
+  scripts
++   constraints/              ui-rules / ui-gate / 棘轮基线
++   check-ui-spec.mjs         规范与 Token 一致性、链接检查
++   fonts/subset-harmonyos-sans.sh   字体子集化（一次性）</code></pre><pre tabindex="0"><code class="language-typescript">// 现有实现（节选）：hover / active 全部带 enabled: 前缀，禁用态不会被悬停覆盖
+variant: {
+  primary:   &#x27;bg-brand text-on-action shadow-brand enabled:hover:bg-brand-hover enabled:active:bg-brand-action&#x27;,
+  secondary: &#x27;border-control-outline bg-surface text-content shadow-xs enabled:hover:border-brand ...&#x27;,
+  // 顶栏图标按钮与头像触发按钮专用：无底无框灰字，悬停浮起浅底
+  ghost:     &#x27;border-transparent bg-transparent text-content-muted enabled:hover:bg-surface/90 enabled:hover:text-content ...&#x27;,
+  text:      &#x27;text-brand enabled:hover:bg-surface-selected ...&#x27;,
+  &#x27;danger-outline&#x27;: &#x27;...&#x27;, danger: &#x27;bg-danger-solid text-on-action ...&#x27;,
+  ai:        &#x27;bg-ai-solid text-on-action shadow-brand ...&#x27;, // 仅 AI 入口
+}</code></pre></section>
+<section id="summary"><h2><span class="material-symbols-outlined" aria-hidden="true">code</span>方案小结</h2><p>本次交付以 Token 为根建立统一视觉语言：18 个 L1 组件、侧栏壳层、新登录页与管理端概览，并用门禁与画廊防止后续走样。商家端以侧栏和现有工作台为定稿，取消图标轨与画布，避免保留无消费方的代码。</p></section>
+  </main>
+  <script type="module">
+    window.hljs?.highlightAll();
+    document.fonts.load('20px "Material Symbols Outlined"').then(fonts => {
+      if (fonts.length) document.documentElement.classList.add('symbols-ready');
+    }).catch(() => {});
+
+    const diagrams = [...document.querySelectorAll('[data-diagram]')];
+    if (diagrams.length) {
+      try {
+        const { default: mermaid } = await import('https://cdn.jsdelivr.net/npm/mermaid@11.16.0/dist/mermaid.esm.min.mjs');
+        const colorScheme = matchMedia('(prefers-color-scheme: dark)');
+        let pending = Promise.resolve();
+        let renderedTheme;
+
+        async function renderDiagrams() {
+          const theme = colorScheme.matches ? 'dark' : 'neutral';
+          if (theme === renderedTheme) return;
+          mermaid.initialize({
+            startOnLoad: false,
+            securityLevel: 'strict',
+            suppressErrorRendering: true,
+            htmlLabels: false,
+            theme,
+            fontFamily: getComputedStyle(document.body).fontFamily
+          });
+          for (const [index, figure] of diagrams.entries()) {
+            const output = figure.querySelector('.diagram-output');
+            const source = figure.querySelector('[data-mermaid]');
+            try {
+              const { svg } = await mermaid.render(`review-${theme}-${index + 1}`, source.textContent.trim());
+              output.innerHTML = svg;
+              const drawing = output.querySelector('svg');
+              drawing.style.setProperty('--diagram-width', `${drawing.viewBox.baseVal.width}px`);
+              output.hidden = false;
+              source.closest('details').hidden = true;
+            } catch (error) {
+              output.hidden = true;
+              source.closest('details').hidden = false;
+              console.warn('图表未能绘制', error);
+            }
+          }
+          renderedTheme = theme;
+        }
+
+        function scheduleRender() {
+          pending = pending.then(renderDiagrams);
+        }
+
+        colorScheme.addEventListener('change', scheduleRender);
+        scheduleRender();
+      } catch (error) {
+        console.warn('图表组件未能加载', error);
+      }
+    }
+  </script>
+</body>
+</html>

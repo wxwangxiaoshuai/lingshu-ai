@@ -64,6 +64,10 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
       expect(screen.getByText('19')).toBeTruthy();
       expect(screen.getByText('7')).toBeTruthy();
     });
+    // C-15：无接口的区块显示「数据接入中」，不得误导为「暂无待处理事项」
+    expect(screen.getAllByText('数据接入中').length).toBeGreaterThan(0);
+    expect(screen.queryByText(/暂无待处理/)).toBeNull();
+    expect(screen.getByRole('link', { name: '会话回放' })).toBeTruthy();
 
     // 打开管理员菜单应展示中文角色「平台管理员」，无裸枚举 platform_admin
     fireEvent.click(screen.getByRole('button', { name: /管理员菜单：/ }));
@@ -118,7 +122,9 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
           ok: true,
           data: { activeTenants: 9, grossMarginPct: 70, onlineDesktopNodes: 3, complianceBlocksToday: 1 },
         }),
-      );
+      )
+      // 概览页另会请求「最新入驻商家」，与本用例关注的概览接口无关
+      .mockResolvedValue(mockJsonResponse({ ok: true, data: { items: [], pagination: { page: 1, pageSize: 5, total: 0, totalPages: 0, hasMore: false } } }));
 
     renderAdminApp('/overview');
     await waitFor(() => {
@@ -128,7 +134,8 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
     await waitFor(() => {
       expect(screen.getByText('9')).toBeTruthy();
     });
-    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    const overviewCalls = fetchSpy.mock.calls.filter(([input]) => String(input).includes('/api/v1/admin/overview'));
+    expect(overviewCalls).toHaveLength(2);
     cleanup();
 
     // 401 失败点击「立即登录」跳 /login
@@ -159,7 +166,7 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
 
   it('AC-02 & AC-03 & P2-01: 未上线路由 ComingSoon、未知路由 404、未登录自动跳转登录页、加载骨架与错误归类', async () => {
     renderAdminApp('/sessions');
-    expect(screen.getByRole('heading', { level: 2, name: '会话回放 (Session)即将上线' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: '会话回放即将上线' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '返回系统概览' })).toBeTruthy();
     cleanup();
 
@@ -191,6 +198,7 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
     expect(screen.queryByRole('navigation', { name: '管理端主导航' })).toBeNull();
     expect(screen.queryByText(/注册/)).toBeNull();
     expect(screen.queryByText(/忘记密码/)).toBeNull();
+    expect(screen.queryByText(/扫码/)).toBeNull();
     expect(screen.getByLabelText('管理员手机号')).toBeTruthy();
     expect(screen.getByLabelText('登录密码')).toBeTruthy();
     expect(screen.getByRole('button', { name: '登录管理控制台' })).toBeTruthy();

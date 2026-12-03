@@ -1,16 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { Lock } from 'lucide-react';
-import {
-  AuthLayout,
-  Button,
-  FormField,
-  InlineCallout,
-  PasswordInput,
-  PhoneInput,
-  SmsCodeInput,
-  toast,
-} from '@lingshu/ui';
+import { AuthLayout, Button, FormField, InlineCallout, PasswordInput, PhoneInput, SmsCodeInput, toast, Text, linkClassName } from '@lingshu/ui';
 import { MerchantApiError, merchantAuthApi } from '../api-client';
 
 const MOBILE_RE = /^1\d{10}$/;
@@ -49,7 +40,7 @@ export function MerchantForgotPasswordPage() {
   const handleSendSms = async () => {
     setFormError(undefined);
     if (!MOBILE_RE.test(mobile.trim())) {
-      setMobileError('请输入正确的 11 位手机号');
+      setMobileError('请输入 11 位手机号');
       return;
     }
     setMobileError(undefined);
@@ -71,7 +62,7 @@ export function MerchantForgotPasswordPage() {
     setFormError(undefined);
 
     const mobileOk = MOBILE_RE.test(mobile.trim());
-    setMobileError(mobileOk ? undefined : '请输入正确的 11 位手机号');
+    setMobileError(mobileOk ? undefined : '请输入 11 位手机号');
 
     const codeOk = CODE_RE.test(code.trim());
     setCodeError(codeOk ? undefined : '请输入 6 位数字验证码');
@@ -195,11 +186,11 @@ export function MerchantForgotPasswordPage() {
           重置密码
         </Button>
 
-        <div className="flex items-center justify-center pt-1 text-body">
-          <Link to="/login" className="font-medium text-brand hover:underline">
+        <Text as="div" size="body" className="flex items-center justify-center pt-1">
+          <Link to="/login" className={linkClassName()}>
             返回登录
           </Link>
-        </div>
+        </Text>
       </form>
     </AuthLayout>
   );

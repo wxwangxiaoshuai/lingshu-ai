@@ -1,14 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { Lock } from 'lucide-react';
-import {
-  AuthLayout,
-  Button,
-  FormField,
-  InlineCallout,
-  PasswordInput,
-  PhoneInput,
-} from '@lingshu/ui';
+import { AuthLayout, Button, FormField, InlineCallout, PasswordInput, PhoneInput, Text } from '@lingshu/ui';
 import { adminAuthApi, ApiHttpError } from '../api-client';
 import { useAdminSession } from '../session/admin-session';
 
@@ -41,7 +34,7 @@ export function AdminLoginPage() {
     setFormError(undefined);
 
     const mobileOk = MOBILE_RE.test(mobile.trim());
-    setMobileError(mobileOk ? undefined : '请输入正确的 11 位手机号');
+    setMobileError(mobileOk ? undefined : '请输入 11 位手机号');
 
     const pwdOk = password.length > 0;
     setPasswordError(pwdOk ? undefined : '请输入管理员密码');
@@ -122,9 +115,9 @@ export function AdminLoginPage() {
           </Button>
         </div>
 
-        <p className="pt-1 text-center text-label text-content-subtle">
+        <Text as="p" size="label" tone="subtle" className="pt-1 text-center">
           平台管理员账号由运维初始化，如需重置密码请联系系统管理员
-        </p>
+        </Text>
       </form>
     </AuthLayout>
   );

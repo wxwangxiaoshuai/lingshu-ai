@@ -22,7 +22,7 @@ describe('@lingshu/ui Radix UI + shadcn 公用组件', () => {
     const onClick = vi.fn();
     render(
       <div>
-        <Button variant="ghost" size="icon" aria-label="更多" onClick={onClick}>
+        <Button variant="text" size="icon" aria-label="更多" onClick={onClick}>
           ⋯
         </Button>
         <Button variant="link" onClick={onClick}>

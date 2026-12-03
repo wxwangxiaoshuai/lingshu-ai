@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>灵枢 AI · 视觉打磨版 Demo（986）</title>
+<style>
+/* =========================================================
+   灵枢 Light 设计语言（打磨版）
+   一束光 · 一颗枢珠 · 克制的层次
+   - 光源在左上：背景、卡片高光、阴影方向统一
+   - 枢珠（Pearl）是品牌与 AI 的唯一视觉符号
+   - 内容面实白，蓝青只出现在「可交互 / AI」处
+   ========================================================= */
+:root{
+  --brand:#3370FF;--brand-mid:#2D8CFF;--brand-2:#00C4CC;--brand-deep:#1B4FD8;
+  --ink:#0F1B2D;--ink-2:#55627A;--ink-3:#8A94A8;--ink-4:#B6BECC;
+  --ok:#12B76A;--warn:#F59E0B;--danger:#F04438;
+  --bg:#F4F7FC;
+  --surface:#FFFFFF;
+  --edge:rgba(15,30,60,.06);
+  --hair:rgba(15,30,60,.06);
+  --tint:rgba(51,112,255,.08);
+  --grad:linear-gradient(135deg,#3370FF 0%,#2D8CFF 52%,#00C4CC 100%);
+  --r-card:20px;--r-in:12px;--r-chip:999px;
+  --sh-card:0 1px 1px rgba(15,30,60,.03),0 4px 14px rgba(15,30,60,.04),0 18px 44px -14px rgba(51,112,255,.12);
+  --sh-float:0 1px 1px rgba(15,30,60,.04),0 12px 32px rgba(15,30,60,.10),0 32px 64px -20px rgba(51,112,255,.22);
+  --ease:cubic-bezier(.22,1,.36,1);
+  --font:-apple-system,BlinkMacSystemFont,"Inter","PingFang SC","HarmonyOS Sans SC","Microsoft YaHei",sans-serif;
+}
+*{box-sizing:border-box;margin:0}
+body{font-family:var(--font);color:var(--ink);font-size:14px;line-height:1.55;min-height:100vh;-webkit-font-smoothing:antialiased;background:var(--bg);position:relative}
+/* 光源：左上柔光 + 右上一抹晨青 + 极细颗粒，赋予纸感 */
+body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
+  background:radial-gradient(1100px 620px at 4% -12%,rgba(255,255,255,.95),transparent 62%),
+             radial-gradient(900px 520px at 6% 0%,rgba(51,112,255,.10),transparent 60%),
+             radial-gradient(760px 460px at 104% -6%,rgba(0,196,204,.10),transparent 60%)}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;opacity:.35;mix-blend-mode:multiply;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .06  0 0 0 0 .1  0 0 0 0 .2  0 0 0 .05 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>")}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
+svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.num{font-variant-numeric:tabular-nums;letter-spacing:-.025em}
+.view{display:none;position:relative;z-index:1}.view.on{display:block}
+
+/* ---------- 枢珠：品牌与 AI 的唯一符号 ---------- */
+.pearl{--s:36px;width:var(--s);height:var(--s);border-radius:50%;flex:none;display:grid;place-items:center;position:relative;
+  background:radial-gradient(circle at 30% 24%,rgba(255,255,255,.95) 0,rgba(255,255,255,0) 36%),
+             radial-gradient(circle at 74% 84%,rgba(0,196,204,.65),transparent 56%),
+             linear-gradient(150deg,#79A9FF 0%,#3370FF 52%,#1B49D6 100%);
+  box-shadow:inset -3px -5px 10px rgba(10,40,140,.30),inset 2px 3px 6px rgba(255,255,255,.55),0 6px 16px rgba(51,112,255,.32)}
+.pearl svg{width:calc(var(--s)*.48);height:calc(var(--s)*.48);fill:#fff;stroke:none;filter:drop-shadow(0 1px 3px rgba(10,40,140,.45))}
+
+/* ---------- 卡片 ---------- */
+.card{background:var(--surface);border-radius:var(--r-card);box-shadow:var(--sh-card),inset 0 1px 0 rgba(255,255,255,.9);border:1px solid var(--edge)}
+.chipicon{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;color:var(--brand);background:linear-gradient(145deg,rgba(51,112,255,.12),rgba(0,196,204,.08));flex:none}
+.chipicon.w{color:var(--warn);background:rgba(245,158,11,.12)}.chipicon.g{color:var(--ok);background:rgba(18,183,106,.12)}
+.btn{height:34px;padding:0 15px;border-radius:10px;font-size:13px;font-weight:600;background:#fff;border:1px solid rgba(15,30,60,.10);color:var(--ink);transition:.2s var(--ease)}
+.btn:hover{border-color:rgba(51,112,255,.4);color:var(--brand-deep)}
+.btn.pri{background:var(--grad);color:#fff;border:0;box-shadow:0 1px 0 rgba(255,255,255,.35) inset,0 6px 14px rgba(51,112,255,.26)}
+.btn.pri:hover{filter:brightness(1.05);color:#fff;transform:translateY(-1px)}
+.btn.pri:active{transform:translateY(1px)}
+.chip{height:30px;padding:0 13px;border-radius:999px;background:rgba(255,255,255,.8);border:1px solid rgba(15,30,60,.08);color:var(--ink-2);font-size:12.5px;display:inline-flex;align-items:center;transition:.2s var(--ease);cursor:pointer}
+.chip:hover{border-color:rgba(51,112,255,.35);color:var(--brand-deep);background:#fff}
+.tag{display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:999px;font-size:12px;font-weight:500}
+.tag.ok{background:rgba(18,183,106,.10);color:#0C9455}.tag.t{background:var(--tint);color:var(--brand-deep)}.tag.h{background:rgba(240,68,56,.09);color:#D13328}.tag.m{background:rgba(245,158,11,.12);color:#B87206}
+.why{margin-left:auto;font-size:11.5px;color:var(--ink-3);display:inline-flex;gap:5px;align-items:center}
+.why::before{content:"";width:5px;height:5px;border-radius:50%;background:linear-gradient(135deg,var(--brand),var(--brand-2))}
+
+/* ---------- 窄栏 ---------- */
+.shell{display:grid;grid-template-columns:76px minmax(0,1fr);min-height:100vh}
+.rail{position:sticky;top:0;height:100vh;padding:18px 0;display:flex;flex-direction:column;align-items:center;gap:6px;z-index:20}
+.rail .pearl{--s:38px;margin-bottom:14px}
+.rb{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;color:var(--ink-3);position:relative;transition:.22s var(--ease)}
+.rb:hover{background:rgba(255,255,255,.9);color:var(--ink);box-shadow:var(--sh-card)}
+.rb.on{background:#fff;color:var(--brand-deep);box-shadow:var(--sh-card)}
+.rb.on::before{content:"";position:absolute;left:-16px;top:13px;bottom:13px;width:3px;border-radius:0 3px 3px 0;background:var(--grad)}
+.fly{position:absolute;left:58px;top:-4px;min-width:176px;padding:8px;border-radius:16px;background:#fff;box-shadow:var(--sh-float);opacity:0;pointer-events:none;transform:translateX(-4px);transition:.2s var(--ease);text-align:left;color:var(--ink);font-size:13px;z-index:30}
+.rb:hover .fly{opacity:1;pointer-events:auto;transform:none}
+.fly b{display:block;font-size:11px;letter-spacing:.1em;color:var(--ink-3);padding:6px 10px 4px;font-weight:600}
+.fly span{display:flex;justify-content:space-between;padding:8px 10px;border-radius:9px}.fly span:hover{background:var(--tint);color:var(--brand-deep)}
+.fly span i{font-style:normal;background:var(--danger);color:#fff;border-radius:99px;font-size:11px;padding:0 6px;height:18px;line-height:18px}
+.rail .sp{flex:1}
+.avatar{width:38px;height:38px;border-radius:50%;background:linear-gradient(145deg,#E6EEFF,#D5F6F8);color:var(--brand-deep);display:grid;place-items:center;font-weight:700;font-size:13px;box-shadow:0 0 0 2px #fff,0 4px 10px rgba(15,30,60,.10)}
+
+.stage{padding:18px 40px 180px;max-width:1280px;width:100%;margin:0 auto}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:26px}
+.ws{display:flex;gap:4px;padding:4px;border-radius:999px;background:rgba(255,255,255,.7);border:1px solid var(--edge)}
+.ws button{height:32px;padding:0 15px;border-radius:999px;color:var(--ink-2);font-size:13px;display:flex;gap:6px;align-items:center;transition:.2s var(--ease)}
+.ws button:hover{color:var(--ink)}
+.ws button.on{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(15,30,60,.06),0 4px 10px rgba(15,30,60,.06)}
+.sp{flex:1}
+.cmdk{display:flex;align-items:center;gap:8px;height:36px;padding:0 8px 0 14px;border-radius:999px;background:rgba(255,255,255,.75);border:1px solid var(--edge);color:var(--ink-3);font-size:13px;min-width:260px}
+kbd{font:11px var(--font);padding:2px 7px;border-radius:6px;background:rgba(15,30,60,.05);color:var(--ink-2);margin-left:auto}
+.ic{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;color:var(--ink-2);background:rgba(255,255,255,.75);border:1px solid var(--edge);position:relative}
+.ic b{position:absolute;top:7px;right:8px;width:7px;height:7px;border-radius:50%;background:var(--danger);box-shadow:0 0 0 2px #fff}
+
+/* ---------- 画布 ---------- */
+.canvas{display:grid;grid-template-columns:repeat(12,1fr);gap:18px;align-items:start}
+.blk{padding:22px 24px;opacity:0;animation:in .32s ease forwards}
+@keyframes in{to{opacity:1}}
+.c12{grid-column:span 12}.c8{grid-column:span 8}.c7{grid-column:span 7}.c6{grid-column:span 6}.c5{grid-column:span 5}.c4{grid-column:span 4}.c3{grid-column:span 3}
+.bh{display:flex;align-items:center;gap:10px;margin-bottom:16px}.bh b{font-size:15px;font-weight:650;letter-spacing:-.01em}
+.eyebrow{font-size:12px;letter-spacing:.12em;color:var(--ink-3);font-weight:600;margin-bottom:10px;display:flex;align-items:center;gap:8px}
+.h1{font-size:34px;line-height:1.2;font-weight:700;letter-spacing:-.035em}
+.h1 em{font-style:normal;color:var(--brand-deep)}
+.lead{color:var(--ink-2);margin-top:10px;font-size:15px;line-height:1.75;max-width:720px}
+.hero{padding:30px 32px;position:relative;overflow:hidden}
+.hero::after{content:"";position:absolute;right:-60px;top:-80px;width:340px;height:340px;border-radius:50%;background:radial-gradient(circle,rgba(51,112,255,.10),transparent 65%);pointer-events:none}
+.kv{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.kv small{color:var(--ink-3);font-size:12.5px}.kv .v{font-size:30px;font-weight:700;margin-top:2px;line-height:1.2}
+.divider{height:1px;background:var(--hair);margin:16px 0}
+.steps{display:flex;flex-direction:column}
+.st{display:flex;gap:14px;position:relative;padding-bottom:18px}.st:last-child{padding-bottom:0}
+.st::before{content:"";position:absolute;left:8px;top:20px;bottom:2px;width:2px;border-radius:2px;background:var(--hair)}
+.st.ok::before{background:linear-gradient(var(--ok),rgba(18,183,106,.25))}
+.st:last-child::before{display:none}
+.st i{width:18px;height:18px;border-radius:50%;border:2px solid var(--ink-4);background:#fff;flex:none;margin-top:1px;display:grid;place-items:center}
+.st.ok i{background:var(--ok);border-color:var(--ok)}.st.ok i::after{content:"";width:5px;height:9px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg) translate(-1px,-1px)}
+.st.cur i{border-color:var(--brand);box-shadow:0 0 0 5px rgba(51,112,255,.12)}
+.st b{display:block;font-size:14px;font-weight:600}.st small{color:var(--ink-3);font-size:12.5px}
+.emp{display:flex;gap:10px;flex-wrap:wrap}
+.emp .e{display:flex;gap:10px;align-items:center;padding:7px 15px 7px 7px;border-radius:999px;background:#fff;border:1px solid var(--edge);font-size:13px;box-shadow:0 1px 2px rgba(15,30,60,.03)}
+.orb{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:700;font-size:12px;position:relative;box-shadow:inset 0 1px 2px rgba(255,255,255,.5)}
+.orb::after{content:"";position:absolute;right:-1px;bottom:-1px;width:9px;height:9px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 2px #fff}
+.orb.idle::after{background:var(--ink-4)}
+.emp .e small{color:var(--ink-3);display:block;font-size:11.5px;line-height:1.2}
+.draft{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.draft .d{border-radius:16px;background:#fff;border:1px solid var(--edge);overflow:hidden;transition:.25s var(--ease)}
+.draft .d:hover{transform:translateY(-2px);box-shadow:var(--sh-card)}
+.draft .img{height:104px;position:relative;display:flex;align-items:flex-end;padding:12px;color:#fff;font-weight:700;font-size:15px;letter-spacing:-.01em}
+.draft .img::after{content:"";position:absolute;inset:0;background:radial-gradient(circle at 80% 0,rgba(255,255,255,.35),transparent 55%)}
+.draft .tx{padding:12px 14px 14px;font-size:12.5px;color:var(--ink-3)}
+.draft .tx b{color:var(--ink);display:block;font-size:13.5px;font-weight:600;margin-bottom:4px;line-height:1.4}
+.acts{display:flex;gap:10px;margin-top:18px}
+.lockrow{display:flex;gap:12px;align-items:flex-start}
+.lockrow b{font-size:14px}.lockrow small{color:var(--ink-3);font-size:12.5px;display:block;margin-top:2px}
+svg.ch{width:100%;height:170px;overflow:visible}
+.tip{position:absolute;transform:translate(-50%,-100%);background:var(--ink);color:#fff;border-radius:8px;padding:4px 9px;font-size:12px;white-space:nowrap}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th{text-align:left;color:var(--ink-3);font-weight:500;font-size:12px;padding:0 10px 10px}
+td{padding:13px 10px;border-top:1px solid var(--hair)}
+tbody tr:hover td{background:rgba(51,112,255,.03)}
+
+/* ---------- 意图坞 ---------- */
+.dock{position:fixed;left:calc(50% + 38px);transform:translateX(-50%);bottom:24px;width:min(800px,calc(100vw - 150px));z-index:30;padding:12px 14px 12px 16px;border-radius:28px;background:rgba(255,255,255,.94);box-shadow:var(--sh-float),0 0 0 1px rgba(51,112,255,.14);backdrop-filter:blur(14px)}
+.dock .in{display:flex;align-items:center;gap:12px;font-size:15px}
+.dock .pearl{--s:32px}
+.dock input{flex:1;border:0;background:none;font:inherit;outline:none;color:var(--ink);height:34px}
+.dock input::placeholder{color:var(--ink-3)}
+.send{width:36px;height:36px;border-radius:50%;background:var(--grad);color:#fff;display:grid;place-items:center;box-shadow:0 6px 14px rgba(51,112,255,.3);transition:.2s var(--ease)}
+.send:hover{transform:translateY(-1px)}
+.dock .chips{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 0 44px}
+.think{padding:26px 28px;display:flex;flex-direction:column;gap:12px}
+.think .row{display:flex;align-items:center;gap:12px;color:var(--ink-3);animation:in .3s ease both}
+.think .row.done{color:var(--ink-2)}
+.think .row .d{width:8px;height:8px;border-radius:50%;background:var(--brand)}.think .row.done .d{background:var(--ok)}
+
+/* ---------- 管理端 ---------- */
+.admin{display:grid;grid-template-columns:244px minmax(0,1fr);min-height:100vh}
+.side{padding:20px 14px;position:sticky;top:0;height:100vh;overflow:auto;display:flex;flex-direction:column;gap:6px}
+.brand{display:flex;align-items:center;gap:11px;padding:2px 10px 14px;font-weight:700;font-size:16px;letter-spacing:-.01em}
+.brand small{display:block;font-weight:500;font-size:11px;color:var(--ink-3);letter-spacing:.06em}
+.gt{font-size:11px;letter-spacing:.1em;color:var(--ink-3);padding:14px 12px 5px;font-weight:600}
+.nav a{display:flex;align-items:center;gap:11px;height:38px;padding:0 12px;border-radius:11px;color:var(--ink-2);position:relative;transition:.2s var(--ease)}
+.nav a:hover{background:rgba(255,255,255,.8);color:var(--ink)}
+.nav a.on{background:#fff;color:var(--brand-deep);font-weight:600;box-shadow:var(--sh-card)}
+.nav a.on::before{content:"";position:absolute;left:-14px;top:11px;bottom:11px;width:3px;border-radius:0 3px 3px 0;background:var(--grad)}
+.attn{display:flex;align-items:center;gap:20px;padding:20px 26px}
+.attn .n{font-size:44px;font-weight:700;line-height:1;color:var(--warn);letter-spacing:-.04em}
+.attn .its{display:flex;gap:10px;margin-left:auto;flex-wrap:wrap}
+.attn .it{height:38px;padding:0 14px;border-radius:12px;background:#FFF8EB;color:#8A5A06;display:flex;align-items:center;gap:8px;font-size:13px}
+.attn .it b{font-weight:700}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;margin-top:18px}
+.kpi{padding:20px 22px}.kpi small{color:var(--ink-3);font-size:12.5px}.kpi .v{font-size:36px;font-weight:700;margin:6px 0 4px;line-height:1.1}.kpi .dl{color:#0C9455;font-size:12.5px;font-weight:600}
+.health li{list-style:none;display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--hair)}.health li:first-child{border-top:0}
+.health .ok{margin-left:auto;color:var(--ink-2);font-size:12.5px}.health .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 4px rgba(18,183,106,.14)}
+
+/* ---------- 登录 ---------- */
+.login{display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);min-height:100vh}
+.l-left{padding:40px 64px;display:flex;flex-direction:column;position:relative;overflow:hidden}
+.l-left .brand{padding:0}
+.l-hero{margin-top:60px}
+.l-hero .h1{font-size:50px;line-height:1.12;letter-spacing:-.04em}
+.l-hero .h1 em{background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+.l-hero p{color:var(--ink-2);font-size:16px;margin-top:16px;max-width:460px;line-height:1.8}
+.scene{position:relative;width:560px;height:430px;margin:8px auto 0}
+.ring{position:absolute;border-radius:50%;border:1px solid rgba(51,112,255,.14)}
+.ring.r1{inset:46px 96px}.ring.r2{inset:6px 56px;border-style:dashed;border-color:rgba(51,112,255,.12)}.ring.r3{inset:-30px 16px;border-color:rgba(51,112,255,.07)}
+.big{--s:230px;position:absolute;left:50%;top:50%;margin:-115px 0 0 -115px;animation:bob 9s ease-in-out infinite;
+  box-shadow:inset -16px -22px 40px rgba(10,40,140,.32),inset 10px 12px 26px rgba(255,255,255,.55),0 40px 80px rgba(51,112,255,.34),0 8px 20px rgba(51,112,255,.22)}
+.big svg{width:104px;height:104px;filter:drop-shadow(0 8px 16px rgba(10,40,140,.5))}
+.big::before{content:"";position:absolute;left:14%;top:8%;width:42%;height:26%;border-radius:50%;background:linear-gradient(180deg,rgba(255,255,255,.7),rgba(255,255,255,0));filter:blur(2px);transform:rotate(-24deg)}
+.shadow{position:absolute;left:50%;bottom:28px;width:200px;height:26px;margin-left:-100px;border-radius:50%;background:radial-gradient(ellipse,rgba(51,112,255,.28),transparent 70%);filter:blur(6px);animation:sh 9s ease-in-out infinite}
+@keyframes bob{50%{transform:translateY(-10px)}}@keyframes sh{50%{transform:scale(.9);opacity:.7}}
+.gchip{position:absolute;display:flex;align-items:center;gap:10px;padding:9px 16px 9px 9px;border-radius:16px;background:rgba(255,255,255,.88);border:1px solid #fff;box-shadow:var(--sh-float);font-size:12.5px;font-weight:600;backdrop-filter:blur(10px)}
+.gchip small{display:block;font-weight:500;color:var(--ink-3);font-size:11px;line-height:1.2}
+.l-foot{margin-top:auto;color:var(--ink-3);font-size:12.5px;display:flex;gap:16px}
+.l-right{display:grid;place-items:center;padding:40px}
+.form{width:420px;max-width:100%;padding:40px 38px 30px;border-radius:26px;box-shadow:var(--sh-float),inset 0 1px 0 #fff}
+.form h2{font-size:28px;letter-spacing:-.03em;font-weight:700}.form .s{color:var(--ink-2);margin:6px 0 26px}
+.tabs{display:flex;gap:4px;padding:4px;border-radius:13px;background:#EEF2F9;margin-bottom:22px}
+.tabs span{flex:1;text-align:center;padding:8px 0;border-radius:10px;color:var(--ink-2);font-size:13px;font-weight:500}.tabs span.on{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 3px rgba(15,30,60,.10)}
+.f{margin-bottom:16px}.f label{display:block;font-size:12.5px;color:var(--ink-2);margin-bottom:7px;font-weight:500}
+.f .in{height:46px;border-radius:13px;border:1px solid rgba(15,30,60,.10);background:#fff;display:flex;align-items:center;padding:0 14px;color:var(--ink-3);gap:11px;transition:.2s var(--ease)}
+.f .in.focus{border-color:var(--brand);box-shadow:0 0 0 4px rgba(51,112,255,.12);color:var(--ink)}
+.go{width:100%;height:48px;border-radius:13px;background:var(--grad);color:#fff;font-weight:600;font-size:15px;box-shadow:0 1px 0 rgba(255,255,255,.35) inset,0 12px 24px rgba(51,112,255,.30);margin-top:6px;transition:.2s var(--ease)}
+.go:hover{transform:translateY(-1px);filter:brightness(1.04)}
+.perk{margin-top:18px;display:flex;align-items:center;gap:10px;padding:11px 14px;border-radius:13px;background:linear-gradient(90deg,rgba(51,112,255,.07),rgba(0,196,204,.06));font-size:12.5px;color:var(--ink-2)}
+.perk b{color:var(--brand-deep)}
+.foot{margin-top:20px;text-align:center;color:var(--ink-3);font-size:12px}
+
+/* ---------- 演示切换 ---------- */
+.demo-bar{position:fixed;z-index:60;right:20px;top:16px;display:flex;gap:2px;padding:4px;border-radius:999px;background:rgba(15,27,45,.9);color:#fff;font-size:12px}
+.demo-bar button{padding:6px 14px;border-radius:999px;color:#C5CEDD}.demo-bar button.on{background:#fff;color:var(--ink);font-weight:600}
+@media(max-width:1000px){.login{grid-template-columns:1fr}.l-left{display:none}.admin{grid-template-columns:1fr}.side{display:none}.kpis{grid-template-columns:repeat(2,1fr)}.attn{flex-direction:column;align-items:flex-start}.attn .its{margin-left:0}.c8,.c7,.c5,.c4,.c6{grid-column:span 12}.draft{grid-template-columns:1fr}.stage{padding:16px 18px 190px}.cmdk{display:none}.shell{grid-template-columns:56px minmax(0,1fr)}.dock{left:calc(50% + 28px);width:calc(100vw - 80px)}.dock .chips{margin-left:0}.demo-bar{top:auto;bottom:8px;right:8px}.top .eyebrow{display:none}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute"><defs>
+<linearGradient id="ag" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3370FF" stop-opacity=".20"/><stop offset="1" stop-color="#3370FF" stop-opacity="0"/></linearGradient>
+<linearGradient id="lg" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#3370FF"/><stop offset="1" stop-color="#00C4CC"/></linearGradient></defs>
+<symbol id="bolt" viewBox="0 0 24 24"><path d="M13.5 2 5 13.5h5.2L9 22l9.5-12.2h-5.6z"/></symbol>
+<symbol id="home" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8M5 10v10h14V10"/></symbol>
+<symbol id="spark" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/></symbol>
+<symbol id="grow" viewBox="0 0 24 24"><path d="M4 17l5-5 4 4 7-8M15 8h5v5"/></symbol>
+<symbol id="users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.5 3-6 6.5-6s6.5 2.5 6.5 6M17 4.5a3.5 3.5 0 010 7M21.5 20c0-2.6-1.6-4.6-4-5.5"/></symbol>
+<symbol id="robot" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 8V4M9 13v1M15 13v1"/></symbol>
+<symbol id="chart" viewBox="0 0 24 24"><path d="M4 20V4M4 20h16M8 16v-4M12 16V8M16 16v-6"/></symbol>
+<symbol id="gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></symbol>
+<symbol id="send" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+<symbol id="shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></symbol>
+<symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></symbol>
+<symbol id="check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/></symbol>
+<symbol id="pin" viewBox="0 0 24 24"><path d="M9 3h6l-1 6 3 3H7l3-3zM12 12v9"/></symbol>
+<symbol id="bell" viewBox="0 0 24 24"><path d="M6 17V11a6 6 0 1112 0v6l2 2H4zM10 21h4"/></symbol>
+<symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></symbol>
+<symbol id="phone" viewBox="0 0 24 24"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2z"/></symbol>
+<symbol id="edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/></symbol>
+<symbol id="store" viewBox="0 0 24 24"><path d="M4 9l1.5-5h13L20 9M4 9v11h16V9M4 9a3 3 0 006 0 3 3 0 006 0 3 3 0 004 0"/></symbol>
+<symbol id="cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol>
+<symbol id="log" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM9 12h7M9 16h7"/></symbol>
+<symbol id="chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></symbol>
+</svg>
+
+<!-- ================= 登录 ================= -->
+<section class="view on" id="v-login">
+ <div class="login">
+  <div class="l-left">
+    <div class="brand"><div class="pearl" style="--s:36px"><svg><use href="#bolt"/></svg></div><div>灵枢 AI<small>LINGSHU AI</small></div></div>
+    <div class="l-hero">
+      <div class="h1">让经营<br>有一位<em>全天候的总管家</em></div>
+      <p>内容、获客、跟进、复购，交给数字员工去做。关键决定，始终由你来定。</p>
+    </div>
+    <div class="scene">
+      <div class="ring r3"></div><div class="ring r2"></div><div class="ring r1"></div>
+      <div class="shadow"></div>
+      <div class="pearl big"><svg><use href="#bolt"/></svg></div>
+      <div class="gchip" style="left:0;top:96px"><span class="chipicon"><svg class="i"><use href="#edit"/></svg></span><div>内容策划<small>已通过合规预审</small></div></div>
+      <div class="gchip" style="right:6px;top:44px"><span class="chipicon g"><svg class="i"><use href="#users"/></svg></span><div>高意向线索 +32<small>今日新增</small></div></div>
+      <div class="gchip" style="left:34px;bottom:64px"><span class="chipicon w"><svg class="i"><use href="#shield"/></svg></span><div>3 条笔记待确认<small>高敏操作需你拍板</small></div></div>
+      <div class="gchip" style="right:-8px;bottom:120px"><span class="chipicon"><svg class="i"><use href="#robot"/></svg></span><div>5 位数字员工在线<small>运行平稳</small></div></div>
+    </div>
+    <div class="l-foot"><span>数据安全合规</span><span>企业级稳定</span><span>多租户隔离</span></div>
+  </div>
+  <div class="l-right">
+    <div class="form card">
+      <h2>欢迎回来</h2><p class="s">登录灵枢 AI 商家工作台</p>
+      <div class="tabs"><span class="on">密码登录</span><span>验证码登录</span><span>扫码登录</span></div>
+      <div class="f"><label>手机号</label><div class="in focus"><svg class="i"><use href="#phone"/></svg>138 0013 8000</div></div>
+      <div class="f"><label>密码</label><div class="in"><svg class="i"><use href="#lock"/></svg>请输入登录密码</div></div>
+      <button class="go">登录</button>
+      <div class="perk"><span class="chipicon" style="width:26px;height:26px"><svg class="i" style="width:15px;height:15px"><use href="#spark"/></svg></span><span><b>新用户专享</b> 9.9 元完成企业认证，立送 50 元算力积分</span></div>
+      <div class="foot">还没有账号？<b style="color:var(--brand)">免费注册</b></div>
+    </div>
+  </div>
+ </div>
+</section>
+
+<!-- ================= 商家首页（生成式画布） ================= -->
+<section class="view" id="v-merchant">
+ <div class="shell">
+  <aside class="rail">
+    <div class="pearl"><svg><use href="#bolt"/></svg></div>
+    <button class="rb on" aria-label="经营中枢"><svg class="i"><use href="#home"/></svg><div class="fly"><b>经营中枢</b><span>工作台</span><span>AI 经营总管家</span><span>经营驾驶舱</span></div></button>
+    <button class="rb" aria-label="获客增长"><svg class="i"><use href="#grow"/></svg><div class="fly"><b>获客增长</b><span>内容运营</span><span>GEO 优化</span><span>直播引流</span></div></button>
+    <button class="rb" aria-label="转化与服务"><svg class="i"><use href="#users"/></svg><div class="fly"><b>转化与服务</b><span>客户经营</span><span>私域社群</span><span>外呼触达</span></div></button>
+    <button class="rb" aria-label="数字员工"><svg class="i"><use href="#robot"/></svg><div class="fly"><b>数字员工</b><span>员工团队</span><span>审批中心<i>3</i></span></div></button>
+    <button class="rb" aria-label="数据与资产"><svg class="i"><use href="#chart"/></svg><div class="fly"><b>数据与资产</b><span>数据分析</span><span>知识库与素材</span></div></button>
+    <div class="sp"></div>
+    <button class="rb" aria-label="系统"><svg class="i"><use href="#gear"/></svg><div class="fly"><b>系统</b><span>门店、认证与订阅</span></div></button>
+    <div class="avatar">汪</div>
+  </aside>
+  <main class="stage">
+    <div class="top"><div class="ws" id="ws"></div><div class="sp"></div>
+      <div class="cmdk"><svg class="i" style="width:16px;height:16px"><use href="#search"/></svg>搜索客户、内容、任务<kbd>⌘K</kbd></div>
+      <div class="ic"><svg class="i"><use href="#bell"/></svg><b></b></div></div>
+    <div class="canvas" id="canvas"></div>
+  </main>
+ </div>
+ <div class="dock">
+  <div class="in"><div class="pearl"><svg><use href="#bolt"/></svg></div>
+   <input id="q" placeholder="告诉我你想做的事，我来编排工作画布" autocomplete="off">
+   <button class="send" id="go" aria-label="发送"><svg class="i"><use href="#send"/></svg></button></div>
+  <div class="chips" id="chips"></div>
+ </div>
+</section>
+
+<!-- ================= 管理端 ================= -->
+<section class="view" id="v-admin">
+ <div class="admin">
+  <aside class="side">
+    <div class="brand"><div class="pearl"><svg><use href="#bolt"/></svg></div><div>灵枢 AI<small>管理控制台</small></div></div>
+    <nav class="nav">
+      <a class="on"><svg class="i"><use href="#chart"/></svg>系统概览</a>
+      <div class="gt">租户与客户</div>
+      <a><svg class="i"><use href="#store"/></svg>商家与租户</a><a><svg class="i"><use href="#users"/></svg>门店与用户</a><a><svg class="i"><use href="#shield"/></svg>企业认证</a>
+      <div class="gt">AI 能力与运行</div>
+      <a><svg class="i"><use href="#cpu"/></svg>模型网关</a><a><svg class="i"><use href="#robot"/></svg>Agent 模板库</a><a><svg class="i"><use href="#log"/></svg>任务与队列</a>
+      <div class="gt">运营与风控</div>
+      <a><svg class="i"><use href="#chart"/></svg>监控与观测</a><a><svg class="i"><use href="#chat"/></svg>会话回放</a><a><svg class="i"><use href="#check"/></svg>合规与风控</a>
+      <div class="gt">系统配置</div>
+      <a><svg class="i"><use href="#gear"/></svg>平台配置</a>
+    </nav>
+  </aside>
+  <main class="stage" style="padding-bottom:60px">
+    <div class="top"><div class="eyebrow" style="margin:0">2026 年 12 月 3 日 · 周四</div><div class="sp"></div>
+      <div class="cmdk"><svg class="i" style="width:16px;height:16px"><use href="#search"/></svg>搜索租户、用户、会话<kbd>⌘K</kbd></div><div class="ic"><svg class="i"><use href="#bell"/></svg><b></b></div><div class="avatar" style="width:36px;height:36px">管</div></div>
+    <div class="h1">平台运行<em>平稳</em></div>
+    <p class="lead" style="margin-bottom:22px">所有核心服务正常。有 12 项事务等你处理，已按紧急程度排好。</p>
+    <div class="card attn"><div class="n num">12</div><div><b style="font-size:15px">待处理事项</b><div style="color:var(--ink-3);font-size:12.5px">最早一项已等待 2 小时</div></div>
+      <div class="its"><span class="it">企业认证待审核 <b>3</b></span><span class="it">套餐到期提醒 <b>4</b></span><span class="it">运行异常告警 <b>2</b></span><span class="it">工单 <b>3</b></span></div></div>
+    <div class="kpis">
+      <div class="card kpi"><small>商家租户</small><div class="v num">2,842</div><span class="dl">↑ 12.6%</span></div>
+      <div class="card kpi"><small>门店数</small><div class="v num">6,591</div><span class="dl">↑ 14.3%</span></div>
+      <div class="card kpi"><small>活跃用户</small><div class="v num">18,320</div><span class="dl">↑ 18.9%</span></div>
+      <div class="card kpi"><small>AI 会话</small><div class="v num">356.8万</div><span class="dl">↑ 24.4%</span></div></div>
+    <div class="canvas" style="margin-top:18px">
+      <div class="card blk c8" style="animation:none;opacity:1"><div class="bh"><b>平台运行趋势</b><span class="why">近 7 天 · 会话量</span></div><div style="position:relative">
+        <svg class="ch" viewBox="0 0 600 170" preserveAspectRatio="none"><g stroke="rgba(15,30,60,.07)" stroke-dasharray="3 5"><path d="M0 20H600M0 65H600M0 110H600M0 155H600"/></g>
+         <path d="M0 130 C60 122 100 96 150 102 S250 114 300 80 S400 62 450 54 S540 30 600 22 V170 H0Z" fill="url(#ag)"/>
+         <path d="M0 130 C60 122 100 96 150 102 S250 114 300 80 S400 62 450 54 S540 30 600 22" fill="none" stroke="url(#lg)" stroke-width="3" stroke-linecap="round"/>
+         <circle cx="450" cy="54" r="9" fill="rgba(51,112,255,.15)"/><circle cx="450" cy="54" r="4.5" fill="#fff" stroke="#3370FF" stroke-width="2.5"/></svg>
+        <div class="tip" style="left:75%;top:16%">65.4 万</div></div></div>
+      <div class="card blk c4" style="animation:none;opacity:1"><div class="bh"><b>系统健康</b></div>
+        <ul class="health" style="padding:0"><li><span class="dot"></span>模型网关<span class="ok num">18 ms</span></li><li><span class="dot"></span>Agent 运行时<span class="ok num">24 ms</span></li><li><span class="dot"></span>任务队列<span class="ok">积压 0</span></li><li><span class="dot"></span>存储与计算<span class="ok num">99.98%</span></li></ul></div>
+      <div class="card blk c12" style="animation:none;opacity:1"><div class="bh"><b>最新入驻商家</b><button class="btn" style="margin-left:auto">查看全部</button></div>
+        <table><thead><tr><th>商家名称</th><th>行业</th><th>套餐</th><th>状态</th><th>入驻时间</th></tr></thead><tbody>
+        <tr><td><b style="font-weight:600">杭州西湖餐饮管理有限公司</b></td><td>餐饮连锁</td><td>增长版</td><td><span class="tag ok">运行中</span></td><td class="num">2026-11-16 14:21</td></tr>
+        <tr><td><b style="font-weight:600">苏州稻香农业科技</b></td><td>现代农业</td><td>基础版</td><td><span class="tag ok">运行中</span></td><td class="num">2026-11-16 11:08</td></tr>
+        <tr><td><b style="font-weight:600">深圳智造装备有限公司</b></td><td>制造业</td><td>旗舰版</td><td><span class="tag t">试用中</span></td><td class="num">2026-11-15 16:12</td></tr></tbody></table></div>
+    </div>
+  </main>
+ </div>
+</section>
+
+<div class="demo-bar"><button data-v="login" class="on">登录</button><button data-v="merchant">商家首页</button><button data-v="admin">管理端</button></div>
+
+<script>
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const P1="M0 130 C60 122 100 96 150 102 S250 114 300 80 S400 62 450 54 S540 30 600 22";
+const chart=()=>`<div style="position:relative"><svg class="ch" viewBox="0 0 600 170" preserveAspectRatio="none"><g stroke="rgba(15,30,60,.07)" stroke-dasharray="3 5"><path d="M0 20H600M0 65H600M0 110H600M0 155H600"/></g><path d="${P1} V170 H0Z" fill="url(#ag)"/><path d="${P1}" fill="none" stroke="url(#lg)" stroke-width="3" stroke-linecap="round"/><circle cx="450" cy="54" r="9" fill="rgba(51,112,255,.15)"/><circle cx="450" cy="54" r="4.5" fill="#fff" stroke="#3370FF" stroke-width="2.5"/></svg><div class="tip" style="left:75%;top:16%">1,148</div></div>`;
+const why=t=>`<span class="why">${t}</span>`;
+const ic=(n,c='')=>`<span class="chipicon ${c}"><svg class="i"><use href="#${n}"/></svg></span>`;
+const B={
+ head:(e,t,s)=>({c:'c12 hero',h:`<div class="eyebrow">${e}</div><div class="h1">${t}</div><p class="lead">${s}</p>`}),
+ goal:()=>({c:'c5',h:`<div class="bh">${ic('grow')}<b>目标拆解</b>${why('来自你的目标')}</div><div class="kv"><div><small>新增线索</small><div class="v num">200</div></div><div><small>到店转化</small><div class="v num">+20%</div></div><div><small>预算</small><div class="v num">¥8,000</div></div></div><div class="divider"></div><div style="display:flex;gap:8px;flex-wrap:wrap"><span class="tag t">小红书 45%</span><span class="tag t">抖音 30%</span><span class="tag t">GEO 15%</span><span class="tag t">私域 10%</span></div>`}),
+ plan:()=>({c:'c7',h:`<div class="bh">${ic('check')}<b>执行计划</b>${why('预计 5 天完成')}</div><div class="steps"><div class="st ok"><i></i><div><b>选题与脚本</b><small>基于近 7 天探店爆款，已生成 5 个选题</small></div></div><div class="st cur"><i></i><div><b>内容生产与合规预审</b><small>获客运营官 · 3 / 5 条已完成</small></div></div><div class="st"><i></i><div><b>多平台发布</b><small>你确认后自动排期到晚间 20 点</small></div></div><div class="st"><i></i><div><b>线索承接与跟进</b><small>私域销售自动分级回访</small></div></div></div>`}),
+ team:()=>({c:'c12',h:`<div class="bh">${ic('robot')}<b>参与的数字员工</b>${why('按任务自动指派')}</div><div class="emp"><div class="e"><div class="orb" style="background:linear-gradient(145deg,#3370FF,#00C4CC)">获</div><div>获客运营官<small>运行中</small></div></div><div class="e"><div class="orb" style="background:linear-gradient(145deg,#1B4FD8,#5AA0FF)">G</div><div>GEO 专员<small>运行中</small></div></div><div class="e"><div class="orb idle" style="background:linear-gradient(145deg,#00A3AB,#4EDDE3)">私</div><div>私域销售<small>待命</small></div></div></div>`}),
+ drafts:()=>({c:'c8',h:`<div class="bh">${ic('edit')}<b>内容草稿</b>${why('已通过广告法预审')}</div><div class="draft"><div class="d"><div class="img" style="background:linear-gradient(135deg,#3370FF,#7FB0FF)">探店</div><div class="tx"><b>西湖边这家店，本地人都在排队</b>小红书 · 图文 · <span style="color:#0C9455">合规</span></div></div><div class="d"><div class="img" style="background:linear-gradient(135deg,#0097A0,#4EDDE3)">到店</div><div class="tx"><b>3 分钟看懂这份周末套餐</b>抖音 · 短视频 · <span style="color:#0C9455">合规</span></div></div><div class="d"><div class="img" style="background:linear-gradient(135deg,#1B4FD8,#00C4CC)">福利</div><div class="tx"><b>新客到店礼，限本周</b>私域 · 群发 · <span style="color:#0C9455">合规</span></div></div></div><div class="acts"><button class="btn pri">全部通过并排期</button><button class="btn">逐条调整</button></div>`}),
+ approve:()=>({c:'c4',h:`<div class="bh">${ic('shield','w')}<b>等你确认</b>${why('高敏操作')}</div><div class="lockrow"><div><b>18:00 开始外呼 300 通</b><small>预计消耗 1,200 积分，当前余额充足</small></div></div><div class="acts" style="margin-top:20px"><button class="btn pri">确认开始</button><button class="btn">调整范围</button></div>`}),
+ trend:t=>({c:'c8',h:`<div class="bh">${ic('chart')}<b>${t}</b>${why('近 7 天')}</div>${chart()}`}),
+ insight:(t,v,d)=>({c:'c4',h:`<div class="bh">${ic('spark')}<b>${t}</b>${why('AI 解读')}</div><div class="num" style="font-size:38px;font-weight:700;line-height:1.1">${v}</div><div style="color:#0C9455;font-weight:600;margin:4px 0 12px">${d}</div><p style="color:var(--ink-2);font-size:13.5px;line-height:1.7">小红书贡献近一半，晚间 20 点转化最好。建议下周加大探店类内容。</p>`}),
+ leads:()=>({c:'c12',h:`<div class="bh">${ic('users')}<b>高意向线索</b>${why('已按意向分级')}<button class="btn pri" style="margin-left:14px">批量交给私域销售</button></div><table><thead><tr><th>客户</th><th>来源</th><th>意向</th><th>最近行为</th><th>建议动作</th></tr></thead><tbody><tr><td><b style="font-weight:600">林**</b></td><td>小红书</td><td><span class="tag h">高</span></td><td>咨询套餐价格 · 2 分钟前</td><td>今日电话回访</td></tr><tr><td><b style="font-weight:600">陈**</b></td><td>抖音</td><td><span class="tag h">高</span></td><td>收藏探店视频 · 18 分钟前</td><td>发送到店礼</td></tr><tr><td><b style="font-weight:600">周**</b></td><td>GEO 搜索</td><td><span class="tag m">中</span></td><td>浏览菜单 · 1 小时前</td><td>加入私域群</td></tr></tbody></table>`}),
+ locked:()=>({c:'c4',h:`<div class="bh">${ic('lock')}<b>直播引流</b>${why('套餐权益')}</div><div class="lockrow"><div><b>成长版暂未包含直播</b><small>升级后，总管家会自动把直播加入方案</small></div></div><div class="acts"><button class="btn">了解升级</button></div>`}),
+ pin:()=>({c:'c12',h:`<div style="display:flex;align-items:center;gap:12px;color:var(--ink-2)">${ic('pin')}喜欢这块画布？固定到工作台，下次一键恢复，数据实时更新。<button class="btn" style="margin-left:auto">固定为「本周获客冲刺」</button></div>`})
+};
+const INTENTS={
+ grow:{label:'本周获客 200 条线索，到店转化提升 20%',ws:'本周获客冲刺',steps:['理解目标与门店画像','检查套餐权益与积分余额','指派数字员工并生成计划','预审内容合规并编排画布'],
+  blocks:[()=>B.head('AI 经营总管家','本周获客冲刺','我把你的目标拆成了 4 个阶段，内容已通过合规预审，只有两处需要你拍板。'),B.goal,B.plan,B.team,B.drafts,B.approve,B.locked,B.pin]},
+ review:{label:'复盘上周经营，告诉我下周该做什么',ws:'周经营复盘',steps:['汇总近 7 天经营数据','归因：渠道、内容、时段','生成下周建议并编排画布'],
+  blocks:[()=>B.head('经营复盘','上周经营：<em>整体向好</em>','线索、成交与曝光均上升。增长主要来自小红书探店内容，晚间 20 点是最佳触达时段。'),()=>B.trend('新增线索趋势'),()=>B.insight('新增线索','1,286','↑ 32.6%'),()=>B.trend('成交金额趋势'),()=>B.insight('成交金额','¥386,500','↑ 23.7%'),B.approve,B.pin]},
+ follow:{label:'帮我跟进今天的高意向客户',ws:'高意向跟进',steps:['筛选今日高意向线索','匹配话术与到店礼','生成跟进计划并编排画布'],
+  blocks:[()=>B.head('客户跟进','今天有 <em>12 位</em>高意向客户','我按意向与最近行为排好了顺序，建议先电话回访前 3 位。'),B.leads,B.approve,B.team,B.pin]}
+};
+let spaces=[{k:'home',name:'今日工作台'}],cur='home';
+const cv=$('#canvas'),wsEl=$('#ws');
+const greet=()=>{const h=new Date().getHours();return h<6?'夜深了':h<12?'上午好':h<18?'下午好':'晚上好'};
+function renderWs(){wsEl.innerHTML=spaces.map(s=>`<button class="${s.k===cur?'on':''}" data-k="${s.k}">${s.k==='home'?'<svg class="i" style="width:15px;height:15px"><use href="#home"/></svg>':''}${s.name}</button>`).join('');
+ wsEl.querySelectorAll('button').forEach(b=>b.onclick=()=>{cur=b.dataset.k;renderWs();cur==='home'?home():run(cur,true)});}
+function put(list){cv.innerHTML='';list.forEach((fn,i)=>{const b=fn();const d=document.createElement('div');d.className='blk card '+b.c;d.style.animationDelay=(i*.06)+'s';d.innerHTML=b.h;cv.appendChild(d);});}
+function home(){put([()=>B.head('AI 经营总管家',`${greet()}，<em>营舟科技</em>`,'说出你想做的事，我会把需要的信息、人手和审批，编排成一块专属画布。也可以从下面的意图开始。'),
+ ()=>({c:'c12',h:`<div class="eyebrow">试试这些</div><div style="display:flex;gap:10px;flex-wrap:wrap">${Object.entries(INTENTS).map(([k,v])=>`<span class="chip" style="height:38px;padding:0 18px;font-size:14px" data-go="${k}">${v.label}</span>`).join('')}</div>`})]);
+ cv.querySelectorAll('[data-go]').forEach(e=>e.onclick=()=>run(e.dataset.go));}
+function run(k,quick){const it=INTENTS[k];if(!spaces.find(s=>s.k===k))spaces.push({k,name:it.ws});cur=k;renderWs();
+ if(quick){put(it.blocks);return;}
+ cv.innerHTML='';const t=document.createElement('div');t.className='blk card c12 think';cv.appendChild(t);
+ it.steps.forEach((s,i)=>setTimeout(()=>{t.querySelectorAll('.row').forEach(r=>r.classList.add('done'));t.insertAdjacentHTML('beforeend',`<div class="row"><span class="d"></span>${s}</div>`);},i*480));
+ setTimeout(()=>put(it.blocks),it.steps.length*480+400);}
+$('#chips').innerHTML=Object.entries(INTENTS).map(([k,v])=>`<span class="chip" data-go="${k}">${v.label}</span>`).join('');
+$('#chips').querySelectorAll('[data-go]').forEach(e=>e.onclick=()=>run(e.dataset.go));
+function submit(){const v=$('#q').value.trim();$('#q').value='';run(/复盘|经营/.test(v)?'review':/跟进|客户/.test(v)?'follow':'grow');}
+$('#go').onclick=submit;$('#q').onkeydown=e=>{if(e.key==='Enter')submit()};
+function setView(v){$$('.view').forEach(e=>e.classList.toggle('on',e.id==='v-'+v));$$('[data-v]').forEach(b=>b.classList.toggle('on',b.dataset.v===v));window.scrollTo(0,0);}
+$$('[data-v]').forEach(b=>b.onclick=()=>setView(b.dataset.v));
+renderWs();home();
+const qs=new URLSearchParams(location.search);if(qs.get('v'))setView(qs.get('v'));if(qs.get('i')&&INTENTS[qs.get('i')])run(qs.get('i'),true);
+</script>
+</body>
+</html>

@@ -4,8 +4,8 @@ import {
   type InputHTMLAttributes,
   type ReactNode,
 } from 'react';
-import * as TabsPrimitive from '@radix-ui/react-tabs';
 import { ChevronDown, Eye, EyeOff } from 'lucide-react';
+import { CONTROL_INNER_CLS, controlShellVariants, type ControlSize } from './control-styles.js';
 import { cn } from './utils/cn.js';
 
 type FieldControlProps = {
@@ -62,17 +62,11 @@ export function FormField({
   );
 }
 
-/** 灵枢设计系统 统一输入框外壳样式：浅灰细边框 + Hover 提亮 + 单层柔和蓝光焦点环 */
-const INPUT_SHELL_BASE =
-  'group flex h-control-lg w-full items-center rounded-sm border bg-surface transition-colors duration-150';
-const INPUT_SHELL_NORMAL =
-  'border-control-outline hover:border-brand focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/15';
-const INPUT_SHELL_INVALID =
-  'border-danger hover:border-danger focus-within:border-danger focus-within:ring-2 focus-within:ring-danger/15';
-
-export interface TextInputProps extends InputHTMLAttributes<HTMLInputElement> {
+export interface TextInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'size'> {
   readonly prefixIcon?: ReactNode;
   readonly suffix?: ReactNode;
+  /** 控件高度：md=32 / lg=40（默认 lg，与登录等表单页一致） */
+  readonly controlSize?: ControlSize;
 }
 
 /** 灵枢公共文本输入框（使用 cn 合并外部尺寸/高度类，确保如 h-control-auth 确定覆盖默认高度） */
@@ -80,17 +74,16 @@ export function TextInput({
   className = '',
   prefixIcon,
   suffix,
+  controlSize,
   'aria-invalid': ariaInvalid,
   disabled,
   ...props
 }: TextInputProps) {
-  const isInvalid = Boolean(ariaInvalid);
   return (
     <div
       className={cn(
-        INPUT_SHELL_BASE,
-        isInvalid ? INPUT_SHELL_INVALID : INPUT_SHELL_NORMAL,
-        disabled && 'bg-surface-subtle opacity-65',
+        'group flex items-center',
+        controlShellVariants({ size: controlSize, invalid: Boolean(ariaInvalid), disabled: Boolean(disabled) }),
         className,
       )}
     >
@@ -107,7 +100,8 @@ export function TextInput({
         disabled={disabled}
         aria-invalid={ariaInvalid}
         className={cn(
-          'h-full min-w-0 flex-1 bg-transparent text-body text-content placeholder:text-content-subtle focus:outline-none disabled:cursor-not-allowed',
+          'h-full flex-1',
+          CONTROL_INNER_CLS,
           prefixIcon ? 'pl-2.5' : 'pl-3',
           suffix ? 'pr-2' : 'pr-3',
         )}
@@ -117,25 +111,25 @@ export function TextInput({
   );
 }
 
-export interface PhoneInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> {
+export interface PhoneInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'size'> {
   readonly countryCode?: string;
+  readonly controlSize?: ControlSize;
 }
 
 /** 灵枢统一手机号输入框（+86 区号分隔 + 11 位手机号，全端公共复用） */
 export function PhoneInput({
   countryCode = '+86',
   className = '',
+  controlSize,
   'aria-invalid': ariaInvalid,
   disabled,
   ...props
 }: PhoneInputProps) {
-  const isInvalid = Boolean(ariaInvalid);
   return (
     <div
       className={cn(
-        INPUT_SHELL_BASE,
-        isInvalid ? INPUT_SHELL_INVALID : INPUT_SHELL_NORMAL,
-        disabled && 'bg-surface-subtle opacity-65',
+        'group flex items-center',
+        controlShellVariants({ size: controlSize, invalid: Boolean(ariaInvalid), disabled: Boolean(disabled) }),
         className,
       )}
     >
@@ -153,16 +147,17 @@ export function PhoneInput({
         maxLength={props.maxLength ?? 11}
         disabled={disabled}
         aria-invalid={ariaInvalid}
-        className="h-full min-w-0 flex-1 bg-transparent px-3 text-body text-content placeholder:text-content-subtle focus:outline-none disabled:cursor-not-allowed"
+        className={cn('h-full flex-1 px-3', CONTROL_INNER_CLS)}
       />
     </div>
   );
 }
 
-export interface SmsCodeInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> {
+export interface SmsCodeInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'size'> {
   readonly cooldownSeconds: number;
   readonly sending?: boolean;
   readonly onSendCode: () => void;
+  readonly controlSize?: ControlSize;
 }
 
 /** 灵枢内嵌动作验证码输入框（框内右侧「获取验证码」/「60s 后重发」，倒计时采用等宽数字防抖动） */
@@ -201,8 +196,9 @@ export function SmsCodeInput({
   );
 }
 
-export interface PasswordInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> {
+export interface PasswordInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'size'> {
   readonly prefixIcon?: ReactNode;
+  readonly controlSize?: ControlSize;
 }
 
 /** 灵枢密码输入框（单眼睛显隐切换，已通过 CSS 屏蔽浏览器原生重复图标） */
@@ -234,49 +230,4 @@ export function PasswordInput({ className = '', prefixIcon, ...props }: Password
   );
 }
 
-export interface UnderlineTabItem<T extends string> {
-  readonly value: T;
-  readonly label: string;
-}
-
-/** 灵枢轻盈下划线 Tab 切换条（基于 Radix Tabs 原语，通栏 1px 极轻基线 + 激活态品牌蓝底条） */
-export function UnderlineTabs<T extends string>(props: {
-  ariaLabel: string;
-  items: readonly UnderlineTabItem<T>[];
-  value: T;
-  onChange: (next: T) => void;
-}) {
-  return (
-    <TabsPrimitive.Root
-      value={props.value}
-      onValueChange={(next) => props.onChange(next as T)}
-    >
-      <TabsPrimitive.List
-        aria-label={props.ariaLabel}
-        className="flex items-center gap-6 border-b border-hairline"
-      >
-        {props.items.map((item) => {
-          const active = item.value === props.value;
-          return (
-            <TabsPrimitive.Trigger
-              key={item.value}
-              value={item.value}
-              className={cn(
-                'relative -mb-px pb-2.5 text-body font-medium transition-colors focus-visible:rounded-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/25',
-                active ? 'text-brand' : 'text-content-muted hover:text-content',
-              )}
-            >
-              {item.label}
-              {active ? (
-                <span
-                  className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-brand"
-                  aria-hidden="true"
-                />
-              ) : null}
-            </TabsPrimitive.Trigger>
-          );
-        })}
-      </TabsPrimitive.List>
-    </TabsPrimitive.Root>
-  );
-}
+export { UnderlineTabs, type UnderlineTabItem } from './tabs.js';

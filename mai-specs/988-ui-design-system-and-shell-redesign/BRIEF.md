@@ -2,7 +2,7 @@
 
 | 项 | 值 |
 |---|---|
-| Phase | draft |
+| Phase | done |
 | Profile | standard |
 | 优先级 | P1 |
 | 负责人 | wangxing |
@@ -19,7 +19,7 @@
 
 ## 关键决策
 
-待补充。
+- 2026-12-03：**被替代（Superseded）**。负责人在 [998 视觉专项评审](../998-dual-web-app-shell/review/design_review.md)中确认，由新建的「视觉语言 v4 与组件体系升级」Feature 承接本范围；本 Feature 的 D3「极简非对称双栏」登录方案作废，不再推进。承接 Feature：[986 AI-Native 视觉语言 v4 与组件体系全面升级](../986-ui-visual-language-v4/BRIEF.md)。
 
 ## 上下文索引
 

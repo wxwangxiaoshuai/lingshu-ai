@@ -1,0 +1,55 @@
+import { useState } from 'react';
+import {
+  A2UISurface, Button, Card, ComingSoonState, DismissibleNoticeBar, DropdownMenu, DropdownMenuContent,
+  DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, EmptyState, FormField, InlineCallout, LightTable,
+  MetricCapsule, Notification, PageContainer, PageSkeleton, PasswordInput, PhoneInput, SelectInput, SmsCodeInput,
+  StatusBadge, StepRail, Textarea, TopBanner, Text, toast,
+} from '@lingshu/ui';
+import { Section, Specimen } from '../Section';
+
+/** 提示、状态视图、表单扩展控件与旧版 L1/L2 容器 */
+export function FeedbackSection() {
+  const [notice, setNotice] = useState(true);
+  return (
+    <Section id="feedback" title="提示、状态与表单扩展" hint="四类 InlineCallout、横幅、空 / 加载 / 即将上线状态，以及登录表单用的专用输入。">
+      <Specimen label="InlineCallout / StatusBadge" className="grid gap-2">
+        <InlineCallout tone="info">信息提示</InlineCallout>
+        <InlineCallout tone="success">操作成功</InlineCallout>
+        <InlineCallout tone="warn">需要注意</InlineCallout>
+        <InlineCallout tone="error">出现错误</InlineCallout>
+        <div className="flex gap-2"><StatusBadge tone="green">正常</StatusBadge><StatusBadge tone="red">已冻结</StatusBadge><StatusBadge tone="orange">待核验</StatusBadge></div>
+      </Specimen>
+      <Specimen label="TopBanner / DismissibleNoticeBar / Notification" className="grid gap-2">
+        <TopBanner tone="warn" message="桌面执行端离线" action={<Button size="sm">恢复连接</Button>} />
+        {notice ? <DismissibleNoticeBar badge="新功能" message="画布支持固定为工作区" actionLabel="查看" onAction={() => undefined} onDismiss={() => setNotice(false)} /> : null}
+        <div><Button onClick={() => Notification({ title: '内容已生成', description: '3 条草稿等待确认', action: { label: '去查看', onClick: () => undefined } })}>弹出 Notification</Button></div>
+      </Specimen>
+      <Specimen label="EmptyState / ComingSoonState / PageSkeleton" className="grid gap-3 lg:grid-cols-3">
+        <EmptyState title="暂无数据" description="创建后会在这里出现" actionLabel="立即创建" onAction={() => undefined} />
+        <ComingSoonState moduleName="模型网关" description="功能建设中" homeLabel="系统概览" />
+        <PageSkeleton variant="detail" label="页面加载中" />
+      </Specimen>
+      <Specimen label="表单扩展：Phone / SmsCode / Password / Select / Textarea" className="grid gap-4 sm:grid-cols-2">
+        <FormField label="手机号">{(c) => <PhoneInput {...c} />}</FormField>
+        <FormField label="验证码">{(c) => <SmsCodeInput {...c} cooldownSeconds={0} onSendCode={() => toast.info('已发送')} />}</FormField>
+        <FormField label="密码">{(c) => <PasswordInput {...c} />}</FormField>
+        <FormField label="套餐">{(c) => <SelectInput id={c.id} aria-label="套餐" options={[{ value: 'a', label: '基础版' }, { value: 'b', label: '专业版' }]} />}</FormField>
+        <FormField label="备注">{(c) => <Textarea {...c} rows={2} />}</FormField>
+      </Specimen>
+      <Specimen label="Card / MetricCapsule / DropdownMenu / StepRail / A2UISurface / LightTable / PageContainer" className="grid gap-4">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Card><Text>基础卡片</Text></Card>
+          <MetricCapsule label="本月积分" value="12,800" subText="剩余 3,200" highlight />
+        </div>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild><Button>DropdownMenu</Button></DropdownMenuTrigger>
+          <DropdownMenuContent><DropdownMenuItem>编辑</DropdownMenuItem><DropdownMenuSeparator /><DropdownMenuItem>删除</DropdownMenuItem></DropdownMenuContent>
+        </DropdownMenu>
+        <StepRail label="示例步骤" steps={[{ id: '1', label: '提交资料', status: 'complete' }, { id: '2', label: '审核中', status: 'current', detail: '预计 1 个工作日' }, { id: '3', label: '开通权益', status: 'pending' }]} />
+        <A2UISurface><Text>A2UI 对话流卡片容器</Text></A2UISurface>
+        <LightTable label="示例轻表格"><thead><tr><th>名称</th><th>状态</th></tr></thead><tbody><tr><td>示例</td><td>正常</td></tr></tbody></LightTable>
+        <PageContainer title="PageContainer" description="页面标题与说明容器"><Text tone="muted">页面内容</Text></PageContainer>
+      </Specimen>
+    </Section>
+  );
+}

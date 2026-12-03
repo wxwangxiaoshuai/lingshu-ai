@@ -6,18 +6,7 @@ import {
   TENANT_INDUSTRY_LABELS,
   type TenantIndustry,
 } from '@lingshu/shared/enums';
-import {
-  AuthLayout,
-  Button,
-  FormField,
-  InlineCallout,
-  PasswordInput,
-  PhoneInput,
-  SelectInput,
-  SmsCodeInput,
-  TextInput,
-  toast,
-} from '@lingshu/ui';
+import { AuthLayout, Button, FormField, InlineCallout, PasswordInput, PhoneInput, SelectInput, SmsCodeInput, TextInput, toast, Text, linkClassName, Icon } from '@lingshu/ui';
 import { MerchantApiError, merchantAuthApi } from '../api-client';
 import { useMerchantSession } from '../session/merchant-session';
 
@@ -62,7 +51,7 @@ export function MerchantRegisterPage() {
 
   const validateMobile = (val: string): boolean => {
     if (!MOBILE_RE.test(val.trim())) {
-      setMobileError('请输入正确的 11 位手机号');
+      setMobileError('请输入 11 位手机号');
       setMobileConflict(false);
       return false;
     }
@@ -152,13 +141,13 @@ export function MerchantRegisterPage() {
       subtitle="60 秒开通企业账号，自动创建默认总店并进入工作台"
       variant="merchant"
       promoBanner={
-        <div className="flex items-center gap-2.5 text-label">
-          <Sparkles className="h-4 w-4 shrink-0 text-brand" strokeWidth={1.75} aria-hidden="true" />
-          <span className="text-content-muted">
-            <strong className="font-semibold text-content">零门槛体验：</strong>
+        <Text as="div" size="label" className="flex items-center gap-2.5">
+          <Icon tone="brand"><Sparkles className="h-4 w-4 shrink-0" strokeWidth={1.75} /></Icon>
+          <Text tone="muted">
+            <Text as="strong" weight="semibold" tone="default">零门槛体验：</Text>
             注册即用全部基础经营能力，9.9 元认证立返 50 元算力积分
-          </span>
-        </div>
+          </Text>
+        </Text>
       }
     >
       <form onSubmit={handleSubmit} className="space-y-3.5" noValidate>
@@ -173,7 +162,7 @@ export function MerchantRegisterPage() {
                 {mobileConflict ? (
                   <Link
                     to={`/login?mobile=${encodeURIComponent(mobile.trim())}`}
-                    className="font-medium text-brand underline"
+                    className={linkClassName({ underline: 'always' })}
                   >
                     去登录
                   </Link>
@@ -307,12 +296,12 @@ export function MerchantRegisterPage() {
           注册并进入工作台
         </Button>
 
-        <div className="flex items-center justify-center gap-1 pt-1 text-body text-content-muted">
+        <Text as="div" size="body" tone="muted" className="flex items-center justify-center gap-1 pt-1">
           <span>已有账号？</span>
-          <Link to="/login" className="font-medium text-brand hover:underline">
+          <Link to="/login" className={linkClassName()}>
             前往登录
           </Link>
-        </div>
+        </Text>
       </form>
     </AuthLayout>
   );

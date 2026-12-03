@@ -220,6 +220,30 @@ for (const file of [...tsFiles, ...walk(path.join(ROOT, 'packages', 'ui', 'src')
   }
 }
 
+// 8. UI 走样写法门禁（986 / FR-13）：Token 唯一真源、apps 只写布局类、AI 渐变受控、新组件登记画廊；存量按棘轮基线只减不增
+const uiGate = await import('./constraints/ui-gate.mjs');
+const uiScan = uiGate.collectUiViolations(ROOT);
+const baselineMode = process.argv.includes('--init-ui-baseline')
+  ? 'init'
+  : process.argv.includes('--update-ui-baseline')
+    ? 'update'
+    : null;
+if (baselineMode) {
+  try {
+    const written = uiGate.writeBaseline(ROOT, uiScan.violations, baselineMode);
+    process.stdout.write(`UI 基线已写入 ${uiGate.BASELINE_FILE}（${Object.keys(written).length} 个文件）。\n`);
+  } catch (error) {
+    errors.push(`[UI 基线] ${error.message}`);
+  }
+}
+const uiEval = uiGate.evaluateAgainstBaseline(uiScan.violations, uiGate.readBaseline(ROOT));
+errors.push(...uiEval.errors);
+for (const hint of uiEval.hints) process.stdout.write(`[UI 基线可下调] ${hint}\n`);
+if (uiScan.warnings.length > 0) {
+  process.stdout.write(`[体量提示 U6] ${uiScan.warnings.length} 个 UI 源文件超过 300 行（仅提示，不阻断）：\n`);
+  for (const warn of uiScan.warnings.slice(0, 8)) process.stdout.write(`  ${warn.replace('[体量提示 U6] ', '')}\n`);
+}
+
 if (errors.length > 0) {
   process.stderr.write(`L3 工程约束门禁未通过（共 ${errors.length} 项）：\n` + errors.map((e) => `  - ${e}`).join('\n') + '\n');
   process.exit(1);

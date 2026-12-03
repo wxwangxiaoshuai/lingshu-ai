@@ -1,0 +1,64 @@
+import { useState } from 'react';
+import {
+  AppIcon, Avatar, Button, ButtonGroup, Checkbox, Combobox, FormField, Progress, RadioGroup, SegmentedControl,
+  Skeleton, Switch, Tag, TextInput, Textarea,
+} from '@lingshu/ui';
+import { Section, Specimen } from '../Section';
+
+const VARIANTS = ['primary', 'secondary', 'text', 'danger-outline', 'danger', 'ai'] as const;
+const TONES = ['blue', 'wathet', 'turquoise', 'green', 'yellow', 'orange', 'red', 'gray'] as const;
+const OPTIONS = [{ value: 'a', label: '北京朝阳店' }, { value: 'b', label: '上海徐汇店' }, { value: 'c', label: '杭州西湖店' }];
+
+/** L1 基础控件状态矩阵：默认 / 悬停(真实交互) / 禁用 / 加载 / 错误 */
+export function ControlSection() {
+  const [seg, setSeg] = useState<'day' | 'week'>('week');
+  const [store, setStore] = useState('a');
+  return (
+    <Section id="controls" title="L1 控件状态矩阵" hint="悬停、聚焦、按下请直接用鼠标与键盘体验；禁用 / 加载 / 错误态静态展示。">
+      <Specimen label="Button 变体 × 默认 / 禁用 / 加载">
+        {VARIANTS.map((v) => (
+          <div key={v} className="flex items-center gap-2">
+            <Button variant={v}>{v}</Button>
+            <Button variant={v} disabled>禁用</Button>
+            <Button variant={v} loading>加载</Button>
+          </div>
+        ))}
+      </Specimen>
+      <Specimen label="Button 尺寸 / ButtonGroup">
+        <Button size="sm">sm</Button>
+        <Button size="md">md</Button>
+        <Button size="lg">lg</Button>
+        <ButtonGroup><Button>日</Button><Button>周</Button><Button>月</Button></ButtonGroup>
+      </Specimen>
+      <Specimen label="输入类：默认 / 禁用 / 错误" className="grid gap-4 sm:grid-cols-3">
+        <FormField label="手机号">{(c) => <TextInput {...c} placeholder="请输入" />}</FormField>
+        <FormField label="禁用">{(c) => <TextInput {...c} disabled defaultValue="不可编辑" />}</FormField>
+        <FormField label="错误" error="请输入 11 位手机号">{(c) => <TextInput {...c} defaultValue="138" />}</FormField>
+        <FormField label="备注">{(c) => <Textarea {...c} rows={2} />}</FormField>
+        <FormField label="门店（Combobox）">
+          {(c) => <Combobox id={c.id} aria-label="门店" options={OPTIONS} value={store} onValueChange={setStore} />}
+        </FormField>
+      </Specimen>
+      <Specimen label="Checkbox / RadioGroup / Switch / SegmentedControl">
+        <Checkbox label="已选" defaultChecked />
+        <Checkbox label="半选" checked="indeterminate" />
+        <Checkbox label="禁用" disabled />
+        <RadioGroup aria-label="示例单选" orientation="horizontal" defaultValue="a" options={OPTIONS} />
+        <Switch aria-label="示例开关" defaultChecked label="开启" />
+        <Switch aria-label="禁用开关" disabled label="禁用" />
+        <SegmentedControl aria-label="周期" value={seg} onValueChange={setSeg} options={[{ value: 'day', label: '日' }, { value: 'week', label: '周' }]} />
+      </Specimen>
+      <Specimen label="Tag 八色 / Avatar / AppIcon / Progress / Skeleton">
+        {TONES.map((t) => <Tag key={t} tone={t} dot>{t}</Tag>)}
+        <Avatar name="王星" size="sm" />
+        <Avatar name="李明" size="md" />
+        <Avatar name="张三" size="lg" />
+        <AppIcon hue="blue">灵</AppIcon>
+        <AppIcon hue="orange" size="lg">枢</AppIcon>
+        <Progress aria-label="进度 60%" value={60} className="w-40" />
+        <Progress aria-label="不确定进度" className="w-40" />
+        <Skeleton className="h-4 w-32" />
+      </Specimen>
+    </Section>
+  );
+}

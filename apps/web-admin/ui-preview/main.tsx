@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { A2UISurface, AppToaster, Drawer, Button, Modal, LightTable, Notification, StepRail, TopBanner, toast } from '@lingshu/ui';
+import { A2UISurface, AppToaster, Drawer, Button, Modal, LightTable, Notification, StepRail, TopBanner, toast, Text, Heading, FormField, TextInput } from '@lingshu/ui';
 import { FormPreview } from './form-preview';
 import './index.css';
 
@@ -23,23 +23,23 @@ function ComponentPreview() {
           <Button onClick={() => setStepComplete(true)}>标记完成</Button>
         </Modal>
         <Drawer title="任务详情" trigger={<Button>浏览详情</Button>}>
-          <p className="text-body">浏览详情时仍可操作背景页面。</p>
+          <Text as="p" size="body">浏览详情时仍可操作背景页面。</Text>
         </Drawer>
         <Drawer mode="form" title="编辑示例" description="输入内容只留在当前预览。" trigger={<Button>打开表单抽屉</Button>}>
-          <label className="grid gap-2 text-body">任务名称
-            <input className="h-control-lg rounded-lg border border-control-outline px-3" defaultValue="准备资料" />
-          </label>
+          <FormField label="任务名称">
+            {(control) => <TextInput {...control} defaultValue="准备资料" />}
+          </FormField>
         </Drawer>
       </div>
       {showBanner && <TopBanner tone="warn" message="示例设备离线" action={
         <Button size="sm" onClick={() => setShowBanner(false)}>恢复连接</Button>
       } />}
       <LightTable label="任务示例">
-        <thead className="bg-surface-subtle"><tr><th scope="col" className="px-3 py-2">任务</th><th scope="col" className="px-3 py-2">状态</th></tr></thead>
-        <tbody><tr><td className="px-3 py-2">准备资料</td><td className="px-3 py-2">{stepComplete ? '完成' : '处理中'}</td></tr></tbody>
+        <thead><tr><th scope="col">任务</th><th scope="col">状态</th></tr></thead>
+        <tbody><tr><td>准备资料</td><td>{stepComplete ? '完成' : '处理中'}</td></tr></tbody>
       </LightTable>
       <A2UISurface>
-        <h2 className="font-semibold">任务进度</h2>
+        <Text as="h2" weight="semibold">任务进度</Text>
         <StepRail label="任务步骤" steps={[
           { id: 'prepare', label: '准备资料', status: stepComplete ? 'complete' : 'current' },
           { id: 'review', label: '核对资料', status: stepComplete ? 'current' : 'pending' },
@@ -51,9 +51,9 @@ function ComponentPreview() {
 }
 
 createRoot(document.getElementById('root')!).render(
-  <main className="mx-auto max-w-xl space-y-6 p-5 text-content">
-    <h1 className="text-heading font-semibold">共享 UI 预览</h1>
+  <Text as="main" tone="default" className="mx-auto block max-w-xl space-y-6 p-5">
+    <Heading level={1} size="heading">共享 UI 预览</Heading>
     <FormPreview />
     <ComponentPreview />
-  </main>,
+  </Text>,
 );

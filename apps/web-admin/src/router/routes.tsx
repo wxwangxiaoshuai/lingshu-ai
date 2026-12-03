@@ -76,7 +76,7 @@ export const ADMIN_NAV_GROUPS: readonly AdminNavGroupMeta[] = [
       },
       {
         id: 'kyb',
-        label: '企业认证 (KYB)',
+        label: '企业认证',
         path: '/kyb',
         description: '审核企业主体实名资料、腾讯慧眼核身记录与人工复核工单。',
         icon: <FileCheck2 className="h-4 w-4" strokeWidth={1.75} />,
@@ -98,7 +98,7 @@ export const ADMIN_NAV_GROUPS: readonly AdminNavGroupMeta[] = [
     items: [
       {
         id: 'llm-gateway',
-        label: 'LLM 网关管理',
+        label: '模型网关',
         path: '/llm-gateway',
         description: '配置多模型路由策略、Fallback 降级规则与 Token 成本监控。',
         icon: <Cpu className="h-4 w-4" strokeWidth={1.75} />,
@@ -114,7 +114,7 @@ export const ADMIN_NAV_GROUPS: readonly AdminNavGroupMeta[] = [
       },
       {
         id: 'connectors',
-        label: '插件与连接器 (MCP)',
+        label: '插件与连接器',
         path: '/connectors',
         description: '管理平台 MCP 工具连接器、外部渠道适配与配额限流。',
         icon: <Plug className="h-4 w-4" strokeWidth={1.75} />,
@@ -152,7 +152,7 @@ export const ADMIN_NAV_GROUPS: readonly AdminNavGroupMeta[] = [
       },
       {
         id: 'sessions',
-        label: '会话回放 (Session)',
+        label: '会话回放',
         path: '/sessions',
         description: '按时间线回放跨 Agent SessionEvent 轨迹与合规检查记录，支持沙箱复现。',
         icon: <History className="h-4 w-4" strokeWidth={1.75} />,

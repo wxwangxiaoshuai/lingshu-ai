@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { Button, FormField, InlineCallout, PasswordInput, TextInput } from '@lingshu/ui';
+import { Button, Checkbox, FormField, InlineCallout, PasswordInput, TextInput, Heading, Text, Surface } from '@lingshu/ui';
 
 export function FormPreview() {
   const [audience, setAudience] = useState<'管理端' | '商家端'>('管理端');
@@ -40,7 +40,7 @@ export function FormPreview() {
   }
 
   return (
-    <section className="space-y-4 rounded-2xl border border-outline bg-surface p-5">
+    <Surface as="section" radius="xl" border="outline" tone="plain" className="space-y-4 p-5">
       <div className="flex flex-wrap gap-2">
         {(['管理端', '商家端'] as const).map((item) => (
           <Button key={item} aria-pressed={audience === item} variant={audience === item ? 'primary' : 'secondary'} onClick={() => setAudience(item)}>
@@ -48,8 +48,8 @@ export function FormPreview() {
           </Button>
         ))}
       </div>
-      <h2 className="text-section font-semibold">{audience}表单</h2>
-      <p className="text-body text-content-muted">使用示例手机号和密码。表单只在本地运行。</p>
+      <Heading level={2} size="section">{audience}表单</Heading>
+      <Text as="p" size="body" tone="muted">使用示例手机号和密码。表单只在本地运行。</Text>
       <form noValidate onSubmit={submit} className="space-y-4">
         <FormField label="手机号" description="示例 13800000000" error={errors.phone}>
           {(control) => <TextInput {...control} type="tel" name="phone" autoComplete="username" spellCheck={false} required />}
@@ -57,14 +57,11 @@ export function FormPreview() {
         <FormField label="密码" description="示例 preview" error={errors.password}>
           {(control) => <PasswordInput {...control} name="password" autoComplete="current-password" required />}
         </FormField>
-        <label className="flex items-center gap-2 text-body">
-          <input name="simulateFailure" type="checkbox" />
-          模拟请求失败
-        </label>
+        <Checkbox name="simulateFailure" label="模拟请求失败" />
         {result === 'failure' && <InlineCallout tone="error">提交失败。检查网络或关闭模拟失败后重试。</InlineCallout>}
         {result === 'success' && <InlineCallout tone="success">示例提交成功</InlineCallout>}
         <Button variant="primary" size="lg" type="submit" loading={result === 'pending'}>提交示例</Button>
       </form>
-    </section>
+    </Surface>
   );
 }

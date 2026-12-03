@@ -16,7 +16,7 @@ apps/
   api/            # 控制面 + 商家 BFF + 订阅/KYB + WSS 桌面端网关 + SSE
   agent-worker/   # DSH Cordis 宿主（dsh --profile lingshu-cloud），无状态水平扩展
   job-worker/     # BullMQ 异步队列消费者
-  web-merchant/   # 商家端（飞书极简零紫色 + A2UI 引擎）
+  web-merchant/   # 商家端（零紫色极简 + 画布式 AI 工作台 + A2UI 引擎）
   web-admin/      # 管理端 Control Plane
   desktop-agent/  # Electron 托盘 + 指纹浏览器执行端
 packages/
@@ -31,7 +31,7 @@ packages/
 
 ## 3. 全局不可违背铁律（Hard Constraints）
 
-1. **先查复用，禁止造轮子、禁裸用原生 UI 控件与代码去外部品牌化**：新增工具、Schema、业务能力前先检索上方 `packages/*` 公共资产；跨模块共享一律下沉到 `packages/*`，禁止 `apps/*` 间直接互引。**所有前端/桌面端 UI 交互与表单组件必须基于 `Radix UI + shadcn/ui` 范式封装在 `packages/ui`（`@lingshu/ui`）中统一复用，业务代码（`apps/web-*`、`apps/desktop-agent`）严禁直接使用原生 `<button>`、`<input>`、`<select>`、`<option>`、`<textarea>`**；若缺少某控件或变体，必须先沉淀到 `packages/ui` 再引用。**严禁在代码标识符（组件、函数、类型、变量、文件名、CSS Token）和源码注释中体现任何外部产品/竞品品牌名称（如 `Feishu*`、`Lark*`、`ChatGPT*`、`Notion*` 等）**——我们只借鉴设计理念，代码命名必须保持中立或灵枢自身语义（如 `Button`、`Card`）。
+1. **先查复用，禁止造轮子、禁裸用原生 UI 控件与代码去外部品牌化**：新增工具、Schema、业务能力前先检索上方 `packages/*` 公共资产；跨模块共享一律下沉到 `packages/*`，禁止 `apps/*` 间直接互引。**所有前端/桌面端 UI 交互与表单组件必须基于 `Radix UI + shadcn/ui` 范式封装在 `packages/ui`（`@lingshu/ui`）中统一复用；`apps/*` 只写布局类，颜色 / 字阶 / 圆角 / 阴影经 `Text / Heading / Surface` 等语义原语表达（门禁 U4），业务代码（`apps/web-*`、`apps/desktop-agent`）严禁直接使用原生 `<button>`、`<input>`、`<select>`、`<option>`、`<textarea>`**；若缺少某控件或变体，必须先沉淀到 `packages/ui` 再引用。**严禁在代码标识符（组件、函数、类型、变量、文件名、CSS Token）和源码注释中体现任何外部产品/竞品品牌名称（如 `Feishu*`、`Lark*`、`ChatGPT*`、`Notion*` 等）**——我们只借鉴设计理念，代码命名必须保持中立或灵枢自身语义（如 `Button`、`Card`）。
 2. **高内聚、低耦合、可替换与目录归属严格**：外部 SDK（LLM/COS/KYB/支付/企微）必须经 `Port/Adapter` 接口隔离；跨业务域只调公开 Service 或发事件，禁止跨域直查表。`apps/api/src/infra/` 下必须按能力建子目录（如 `sms/`、`session/`、`payment/`、`storage/`、`kyb/`），严禁在 `src/` 或 `src/infra/` 根目录散落无归属业务/基础设施/测试文件，严禁以需求编号命名测试（如 `feature-996.test.ts`）。
 3. **服务严格无状态与全环境真实中间件**：`api` / `agent-worker` / `job-worker` 进程内存中严禁保存业务会话、鉴权、限流或本地持久化状态，统一外置 PG / Redis / COS。**所有环境（开发、测试、预发、生产）一律使用真实中间件（PostgreSQL / Redis 等），严禁新增任何 `in-memory` 假库、内存版 Store / Lock / Session / Queue 替代实现**（零 I/O 纯函数 `domain/` 单元测试除外；外部付费三方供应商如支付/短信/COS/核验仍保留可插拔 `mock`/`prod` 适配器）。
 4. **逻辑外键，禁止物理外键 DDL**：表间关联由应用层维护，建表与迁移 SQL **严禁出现 `FOREIGN KEY` / `REFERENCES`**；逻辑外键列必须建索引。
@@ -50,7 +50,7 @@ packages/
 2. **多方案 UX 发散**：至少给出 2 种交互/技术路径对比（如侧滑抽屉精修 vs 对话流原位 Inline 编辑），列明操作步数、体验质感与复杂度取舍。
 3. **极端边界与优雅降级**：拷问单店 vs 多店（单店默认折叠门店概念）、断网/桌面离线/积分不足/合规拦截时的原位一键修复方案。
 4. **权限包与复用核查**：核对 `ROLE_PERMISSIONS`（老板/店长/运营）、`PlanCode` 权益、计费 `MeterKey`、合规闸门影响，以及拟复用的 `packages/*` 导出项。
-5. **飞书极简科技感细节**：在零紫色与克制留白基调下，明确微交互质感设计（如竖向步骤轨呼吸感、流式 A2UI 平滑生长、等宽数字与零打断反馈）。
+5. **极简科技感细节**：在零紫色与克制留白基调下，明确微交互质感设计（如竖向步骤轨呼吸感、流式 A2UI 平滑生长、等宽数字与零打断反馈）。
 
 ## 5. 按需查阅路由表（节约 Token，按任务读取）
 
@@ -61,8 +61,8 @@ packages/
 | 日志埋点、链路追踪、错误处理 | [`.agents/rules/03-logging-observability.md`](.agents/rules/03-logging-observability.md) |
 | 代码风格、中文注释、测试与 Review | [`.agents/rules/04-code-style-comments.md`](.agents/rules/04-code-style-comments.md) |
 | 计费、KYB、多租户、LLM 调用、合规 | [`.agents/rules/05-saas-security-billing.md`](.agents/rules/05-saas-security-billing.md) |
-| **PRD / 技术设计 / 方案评审（涉及 UI）** | [`.agents/skills/lingshu-ui-ux/SKILL.md`](.agents/skills/lingshu-ui-ux/SKILL.md)（视觉审美、Token/组件复用与门面布局规范） |
-| **编码实现 / 代码评审（涉及 UI）** | [`.agents/skills/lingshu-ui-ux/SKILL.md`](.agents/skills/lingshu-ui-ux/SKILL.md) + [`.agents/skills/web-design-guidelines/SKILL.md`](.agents/skills/web-design-guidelines/SKILL.md)（离线直读 `references/command.md` 逐行审计 a11y/语义/交互并按 `file:line` 报告） |
+| **PRD / 技术设计 / 方案评审（涉及 UI）** | [`.agents/skills/lingshu-ui-ux/SKILL.md`](.agents/skills/lingshu-ui-ux/SKILL.md) + **公用设计稿真源 [`docs/design/lingshu-design-v4.html`](docs/design/lingshu-design-v4.html)**（字体位于 [`docs/design/fonts/`](docs/design/fonts/)；画廊 `/ui-preview` 为活对照面）。**后续所有 UI 方案与编码必须严格对照该设计稿实现，禁止偏离** |
+| **编码实现 / 代码评审（涉及 UI）** | [`.agents/skills/lingshu-ui-ux/SKILL.md`](.agents/skills/lingshu-ui-ux/SKILL.md) + [`docs/design/lingshu-design-v4.html`](docs/design/lingshu-design-v4.html) + [`.agents/skills/web-design-guidelines/SKILL.md`](.agents/skills/web-design-guidelines/SKILL.md)（离线直读 `references/command.md` 逐行审计 a11y/语义/交互并按 `file:line` 报告） |
 | **总技术架构 / 基础协议 / 异常处理** | `docs/system-technical-architecture.md`（可视化图：`docs/system-technical-architecture.html`） |
 | 产品蓝图 / Phase 1 架构 / 计费细则 | `docs/phase1-engineering-architecture.md`、`docs/subscription-billing-design.md` |
 

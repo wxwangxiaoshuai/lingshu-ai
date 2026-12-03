@@ -1,31 +1,26 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router';
-import { Bell, HelpCircle, LogOut } from 'lucide-react';
+import { Bell, HelpCircle } from 'lucide-react';
 import { hasAnyPermission } from '@lingshu/shared/permissions';
 import {
   AppShell,
   AuthRedirectingView,
   BrandLogo,
   Button,
-  Popover,
+  Divider,
   StatusBadge,
+  Text,
   toast,
   type AppShellNavGroup,
 } from '@lingshu/ui';
-import { ADMIN_NAV_GROUPS } from '../router/routes';
+import { ADMIN_ALL_ROUTES, ADMIN_NAV_GROUPS } from '../router/routes';
 import { useAdminSession } from '../session/admin-session';
-
-const ADMIN_ROLE_LABELS: Record<string, string> = {
-  platform_admin: '平台管理员',
-  platform_ops: '平台运营',
-  platform_risk: '平台风控',
-};
+import { AdminUserMenu } from './AdminUserMenu';
 
 export function AdminAppShell() {
-  const { status, user, logout } = useAdminSession();
+  const { status, user } = useAdminSession();
   const location = useLocation();
   const navigate = useNavigate();
-  const [userMenuOpen, setUserMenuOpen] = useState(false);
 
   const navGroups = useMemo<readonly AppShellNavGroup[]>(() => {
     if (!user) return [];
@@ -49,7 +44,18 @@ export function AdminAppShell() {
     </Link>
   );
 
-  const headerActions = (
+  const currentRoute = ADMIN_ALL_ROUTES.find(
+    (route) => location.pathname === route.path || location.pathname.startsWith(`${route.path}/`),
+  );
+
+  const topbarLeading = currentRoute ? (
+    <>
+      <Divider orientation="vertical" className="mx-1 h-4" />
+      <Text as="span" weight="semibold" truncate>{currentRoute.label}</Text>
+    </>
+  ) : null;
+
+  const topbarTrailing = (
     <div className="flex items-center gap-1.5">
       <Button
         type="button"
@@ -69,48 +75,7 @@ export function AdminAppShell() {
       >
         <HelpCircle className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
       </Button>
-      {user ? (
-        <Popover
-          open={userMenuOpen}
-          onOpenChange={setUserMenuOpen}
-          align="end"
-          contentClassName="w-48"
-          trigger={
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              aria-label={`管理员菜单：${user.name}`}
-              className="ml-1 h-8 gap-2 px-2 text-content"
-            >
-              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-surface-selected text-label font-semibold text-brand-action">
-                管
-              </span>
-              <span className="hidden max-w-24 truncate sm:inline">{user.name}</span>
-            </Button>
-          }
-        >
-          <div className="space-y-2 p-1">
-            <div className="space-y-1 border-b border-hairline px-2 pb-2">
-              <div className="truncate text-body font-semibold text-content">{user.name}</div>
-              <StatusBadge tone="blue">{ADMIN_ROLE_LABELS[user.role] ?? '平台管理员'}</StatusBadge>
-            </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setUserMenuOpen(false);
-                void logout().then(() => navigate('/login', { replace: true }));
-              }}
-              className="h-auto w-full justify-start gap-2 px-2 py-1.5 text-danger hover:bg-danger-subtle hover:text-danger"
-            >
-              <LogOut className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-              <span>退出登录</span>
-            </Button>
-          </div>
-        </Popover>
-      ) : null}
+      <AdminUserMenu />
     </div>
   );
 
@@ -137,7 +102,8 @@ export function AdminAppShell() {
       brand={brand}
       searchPlaceholder="搜索租户、用户、会话…"
       onSearchTrigger={() => toast.info('全局搜索功能即将上线')}
-      headerActions={headerActions}
+      topbarLeading={topbarLeading}
+      topbarTrailing={topbarTrailing}
       navGroups={navGroups}
       activePath={location.pathname}
       renderNavLink={({ item, active, onSelect, className, children }) => (
