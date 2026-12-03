@@ -16,14 +16,14 @@ import {
   type TenantId,
   type UserId,
 } from '@lingshu/shared';
-import { buildApp } from './app.js';
-import { loadEnv, type ApiEnv } from './config/env.js';
+import { buildApp } from '../../app.js';
+import { loadEnv, type ApiEnv } from '../../config/env.js';
 import {
   createMockWechatGatewayState,
   MOCK_WECHAT_SIGNATURE_HEADER,
   MOCK_WECHAT_VALID_SIGNATURE,
-} from './infra/payment/wechat-pay.adapter.js';
-import { OrderSnapshotConflictError } from './modules/order/domain/order.errors.js';
+} from '../../infra/payment/wechat-pay.adapter.js';
+import { OrderSnapshotConflictError } from './domain/order.errors.js';
 
 const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const testRedisUrl = process.env.TEST_REDIS_URL;

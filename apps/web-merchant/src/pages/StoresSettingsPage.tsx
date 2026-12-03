@@ -4,15 +4,18 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MoreHorizontal, Plus } from 'lucide-react';
 import {
   Drawer,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   EmptyState,
-  FeishuButton,
+  Button,
   FormField,
   InlineCallout,
-  LarkCard,
+  Card,
   LightTable,
   Modal,
   PageSkeleton,
-  Popover,
   StatusBadge,
   TextInput,
   toast,
@@ -46,7 +49,6 @@ export function StoresSettingsPage() {
   const [deleteTarget, setDeleteTarget] = useState<StoreManageItemDto | null>(null);
   const [deleteBlockedMsg, setDeleteBlockedMsg] = useState<{ message: string; hasMembers: boolean } | null>(null);
   const [quotaModalMsg, setQuotaModalMsg] = useState<string | null>(null);
-  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
 
   const storesQuery = useQuery({
     queryKey: ['merchant-stores-manage'],
@@ -175,18 +177,18 @@ export function StoresSettingsPage() {
 
   if (storesQuery.isError) {
     return (
-      <LarkCard className="space-y-3">
+      <Card className="space-y-3">
         <InlineCallout tone="error">
           {storesQuery.error instanceof MerchantApiError
             ? storesQuery.error.message
             : '加载门店列表失败，请稍后重试'}
         </InlineCallout>
         <div>
-          <FeishuButton type="button" variant="secondary" onClick={() => void storesQuery.refetch()}>
+          <Button type="button" variant="secondary" onClick={() => void storesQuery.refetch()}>
             重试
-          </FeishuButton>
+          </Button>
         </div>
-      </LarkCard>
+      </Card>
     );
   }
 
@@ -195,7 +197,7 @@ export function StoresSettingsPage() {
 
   return (
     <div className="space-y-4">
-      <LarkCard className="flex flex-wrap items-center justify-between gap-3 py-4">
+      <Card className="flex flex-wrap items-center justify-between gap-3 py-4">
         <div className="flex flex-wrap items-center gap-3 text-body">
           <span className="text-content-muted">
             营业中门店{' '}
@@ -213,7 +215,7 @@ export function StoresSettingsPage() {
             </Link>
           ) : null}
         </div>
-        <FeishuButton
+        <Button
           type="button"
           variant="primary"
           disabled={isReadOnlyFrozen}
@@ -224,26 +226,26 @@ export function StoresSettingsPage() {
             <Plus className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
             <span>新建门店</span>
           </span>
-        </FeishuButton>
-      </LarkCard>
+        </Button>
+      </Card>
 
       {items.length === 0 ? (
         <EmptyState
           title="暂无门店"
           description="新建门店后即可配置专属团队成员与经营任务。"
           action={
-            <FeishuButton
+            <Button
               type="button"
               variant="primary"
               disabled={isReadOnlyFrozen}
               onClick={openCreateDrawer}
             >
               新建门店
-            </FeishuButton>
+            </Button>
           }
         />
       ) : (
-        <LarkCard className="overflow-hidden p-0">
+        <Card className="overflow-hidden p-0">
           <LightTable label="门店管理列表">
             <thead className="bg-surface-subtle text-content-muted">
               <tr>
@@ -276,7 +278,7 @@ export function StoresSettingsPage() {
                   <td className="px-5 font-mono text-content">{store.totalMemberCount} 人</td>
                   <td className="px-5 text-right">
                     <div className="inline-flex items-center justify-end gap-2">
-                      <FeishuButton
+                      <Button
                         type="button"
                         variant="secondary"
                         size="sm"
@@ -284,9 +286,9 @@ export function StoresSettingsPage() {
                         onClick={() => openEditDrawer(store)}
                       >
                         编辑
-                      </FeishuButton>
+                      </Button>
                       {store.status === 'ACTIVE' ? (
-                        <FeishuButton
+                        <Button
                           type="button"
                           variant="secondary"
                           size="sm"
@@ -294,9 +296,9 @@ export function StoresSettingsPage() {
                           onClick={() => setFreezeTarget(store)}
                         >
                           冻结
-                        </FeishuButton>
+                        </Button>
                       ) : (
-                        <FeishuButton
+                        <Button
                           type="button"
                           variant="secondary"
                           size="sm"
@@ -305,43 +307,40 @@ export function StoresSettingsPage() {
                           onClick={() => restoreMutation.mutate(store)}
                         >
                           恢复
-                        </FeishuButton>
+                        </Button>
                       )}
-                      <Popover
-                        open={openMenuId === store.id}
-                        onOpenChange={(open) => setOpenMenuId(open ? store.id : null)}
-                        align="end"
-                        contentClassName="w-32 p-1"
-                        trigger={
-                          <button
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
                             type="button"
+                            variant="secondary"
+                            size="icon"
                             disabled={isReadOnlyFrozen}
                             aria-label={`更多操作：${store.name}`}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-outline bg-surface text-content-muted transition-colors hover:bg-surface-hover hover:text-content disabled:cursor-not-allowed disabled:opacity-50"
+                            className="text-content-muted hover:text-content"
                           >
                             <MoreHorizontal className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                          </button>
-                        }
-                      >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setOpenMenuId(null);
-                            setDeleteBlockedMsg(null);
-                            setDeleteTarget(store);
-                          }}
-                          className="flex w-full items-center rounded-lg px-2.5 py-1.5 text-left text-label font-medium text-danger transition-colors hover:bg-danger-subtle"
-                        >
-                          删除门店
-                        </button>
-                      </Popover>
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-32">
+                          <DropdownMenuItem
+                            tone="danger"
+                            onSelect={() => {
+                              setDeleteBlockedMsg(null);
+                              setDeleteTarget(store);
+                            }}
+                          >
+                            删除门店
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     </div>
                   </td>
                 </tr>
               ))}
             </tbody>
           </LightTable>
-        </LarkCard>
+        </Card>
       )}
 
       {/* 新建 / 编辑门店抽屉 */}
@@ -355,22 +354,22 @@ export function StoresSettingsPage() {
         description={editingStore ? '修改门店基础资料，保存后同步更新侧边栏门店列表' : '新增营业中门店，创建后可分配店长与运营成员'}
         footer={
           <div className="flex items-center justify-end gap-2">
-            <FeishuButton
+            <Button
               type="button"
               variant="secondary"
               disabled={saveMutation.isPending}
               onClick={() => setDrawerOpen(false)}
             >
               取消
-            </FeishuButton>
-            <FeishuButton
+            </Button>
+            <Button
               type="submit"
               form="store-manage-form"
               variant="primary"
               loading={saveMutation.isPending}
             >
               {editingStore ? '保存门店' : '创建门店'}
-            </FeishuButton>
+            </Button>
           </div>
         }
       >
@@ -435,15 +434,15 @@ export function StoresSettingsPage() {
         }
         footer={
           <div className="flex items-center justify-end gap-2">
-            <FeishuButton
+            <Button
               type="button"
               variant="secondary"
               disabled={freezeMutation.isPending}
               onClick={() => setFreezeTarget(null)}
             >
               取消
-            </FeishuButton>
-            <FeishuButton
+            </Button>
+            <Button
               type="button"
               variant="danger"
               loading={freezeMutation.isPending}
@@ -452,7 +451,7 @@ export function StoresSettingsPage() {
               }}
             >
               确认冻结
-            </FeishuButton>
+            </Button>
           </div>
         }
       >
@@ -478,7 +477,7 @@ export function StoresSettingsPage() {
         }
         footer={
           <div className="flex items-center justify-end gap-2">
-            <FeishuButton
+            <Button
               type="button"
               variant="secondary"
               disabled={deleteMutation.isPending}
@@ -488,8 +487,8 @@ export function StoresSettingsPage() {
               }}
             >
               取消
-            </FeishuButton>
-            <FeishuButton
+            </Button>
+            <Button
               type="button"
               variant="danger"
               loading={deleteMutation.isPending}
@@ -498,7 +497,7 @@ export function StoresSettingsPage() {
               }}
             >
               确认删除
-            </FeishuButton>
+            </Button>
           </div>
         }
       >
@@ -534,10 +533,10 @@ export function StoresSettingsPage() {
         description={quotaModalMsg ?? undefined}
         footer={
           <div className="flex items-center justify-end gap-2">
-            <FeishuButton type="button" variant="secondary" onClick={() => setQuotaModalMsg(null)}>
+            <Button type="button" variant="secondary" onClick={() => setQuotaModalMsg(null)}>
               我知道了
-            </FeishuButton>
-            <FeishuButton
+            </Button>
+            <Button
               type="button"
               variant="primary"
               onClick={() => {
@@ -546,7 +545,7 @@ export function StoresSettingsPage() {
               }}
             >
               前往升级套餐
-            </FeishuButton>
+            </Button>
           </div>
         }
       >

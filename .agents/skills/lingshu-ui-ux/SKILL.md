@@ -44,5 +44,6 @@ description: 灵枢 AI（LingShu AI）企业级视觉与 AI-Native 交互体验�
 - [ ] 未退化为多层侧边栏 + 重阴影 ERP 卡片；A2UI 块原生融入阅读流
 - [ ] 弹窗/抽屉/Toast/Notification/Banner 层级使用准确，无 `window.alert`
 - [ ] 完整覆盖加载态、空态、错误态、合规违禁词高亮改写态与离线态
-- [ ] 通用组件统一复用 `packages/ui`（Tailwind + Radix 原语 + `sonner`）
+- [ ] 通用组件统一复用 `packages/ui`（基于 **Radix UI + shadcn/ui（`cva`/`cn`/`@radix-ui/react-*`）+ `sonner`** 封装），业务层（`apps/web-*`、`apps/desktop-agent`）零原生 `<button>` / `<input>` / `<select>` / `<option>` / `<textarea>` 标签
+- [ ] 代码标识符与源码注释零外部产品品牌命名（严禁出现 `Feishu*`、`Lark*`、`ChatGPT*`、`Notion*` 等前缀，统一使用中立语义如 `Button`、`Card`）
 - [ ] 单看导航、标题和按钮就能理解页面用途与点击结果。需要用户处理时，引导和状态提示给出可执行的下一步。

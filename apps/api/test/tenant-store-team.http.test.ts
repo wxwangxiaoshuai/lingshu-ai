@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { IdFactory, type StoreId, type TenantId, type UserId } from '@lingshu/shared';
-import { buildApp } from './app.js';
-import { loadEnv, type ApiEnv } from './config/env.js';
-import { createInMemoryDatabaseState, setInMemoryTenantStatus } from './infra/in-memory-db.js';
-import { generateReadableInitialPassword, hashPassword } from './infra/security/password.js';
-import type { SmsNotificationPayload, SmsProviderPort } from './infra/sms.port.js';
-import { createInMemoryAuthDataStore } from './modules/auth/auth.in-memory.store.js';
+import { buildTestApp as buildApp } from './fixtures/build-test-app.js';
+import { loadEnv, type ApiEnv } from '../src/config/env.js';
+import { createInMemoryDatabaseState, setInMemoryTenantStatus } from './fixtures/in-memory-db.js';
+import { generateReadableInitialPassword, hashPassword } from '../src/infra/security/password.js';
+import type { SmsNotificationPayload, SmsProviderPort } from '../src/infra/sms/sms.port.js';
+import { createInMemoryAuthDataStore } from './fixtures/stores/auth.in-memory.store.js';
 
 const TEST_ENV: ApiEnv = loadEnv({
   NODE_ENV: 'test',

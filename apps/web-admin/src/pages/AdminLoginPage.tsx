@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router';
 import { Lock } from 'lucide-react';
 import {
   AuthLayout,
-  FeishuButton,
+  Button,
   FormField,
   InlineCallout,
   PasswordInput,
@@ -105,7 +105,7 @@ export function AdminLoginPage() {
           )}
         </FormField>
 
-        <FeishuButton
+        <Button
           type="submit"
           variant="primary"
           size="lg"
@@ -113,7 +113,7 @@ export function AdminLoginPage() {
           className="w-full"
         >
           登录管理控制台
-        </FeishuButton>
+        </Button>
 
         <p className="pt-1 text-center text-label text-content-muted">
           平台管理员账号由运维初始化，如需重置密码请联系系统管理员

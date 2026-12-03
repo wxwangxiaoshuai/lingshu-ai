@@ -14,8 +14,8 @@ import {
   type TraceId,
 } from '@lingshu/shared';
 import { hashPassword, isStrongPassword } from '../../infra/security/password.js';
-import { maskMobile, type SmsProviderPort } from '../../infra/sms.port.js';
-import type { SmsService } from '../../infra/sms.service.js';
+import { maskMobile, type SmsProviderPort } from '../../infra/sms/sms.port.js';
+import type { SmsService } from '../../infra/sms/sms.service.js';
 import { toMaskedMemberDto } from './domain/team.rules.js';
 import type {
   TeamDataStorePort,

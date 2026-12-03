@@ -7,12 +7,12 @@ import {
   type UserRole,
   type UserStatus,
 } from '@lingshu/shared';
-import type { InMemoryDatabaseState } from '../../infra/in-memory-db.js';
-import type { StoreQueryPort } from '../store/store-query.port.js';
-import type { TenantQueryPort } from '../tenant/tenant-query.port.js';
-import { applyMemberFilter, COPY_MOBILE_CONFLICT } from './domain/team.rules.js';
-import type { TeamMemberEntity } from './domain/team.types.js';
-import type { TeamMemberStoreMethods } from './team-member.store.js';
+import type { InMemoryDatabaseState } from '../in-memory-db.js';
+import type { StoreQueryPort } from '../../../src/modules/store/store-query.port.js';
+import type { TenantQueryPort } from '../../../src/modules/tenant/tenant-query.port.js';
+import { applyMemberFilter, COPY_MOBILE_CONFLICT } from '../../../src/modules/../../src/modules/team/domain/team.rules.js';
+import type { TeamMemberEntity } from '../../../src/modules/../../src/modules/team/domain/team.types.js';
+import type { TeamMemberStoreMethods } from '../../../src/modules/../../src/modules/team/team-member.store.js';
 
 export function createInMemoryTeamMemberStore(
   state: InMemoryDatabaseState,

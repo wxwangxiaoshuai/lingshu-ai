@@ -5,18 +5,22 @@ import type { TenantId, TenantStatus } from '@lingshu/shared';
 import { TENANT_INDUSTRIES, TENANT_INDUSTRY_LABELS } from '@lingshu/shared/enums';
 import {
   Drawer,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   EmptyState,
-  FeishuButton,
+  Button,
   FormField,
   InlineCallout,
-  LarkCard,
+  Card,
   LightTable,
   Modal,
   PageContainer,
   PageSkeleton,
-  Popover,
   SelectInput,
   StatusBadge,
+  Textarea,
   TextInput,
   toast,
 } from '@lingshu/ui';
@@ -74,7 +78,6 @@ export function TenantsPage() {
   const [actionReason, setActionReason] = useState('');
   const [reasonError, setReasonError] = useState<string | undefined>();
   const [kickTarget, setKickTarget] = useState<AdminTenantSummaryDto | null>(null);
-  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
 
   const tenants = useQuery({
     queryKey: ['admin-tenants', keyword, statusFilter, isFrozenFilter, industryFilter],
@@ -157,7 +160,7 @@ export function TenantsPage() {
       description="按多条件筛选商家租户、查看组织与双账本详情，并执行风控冻结/解冻治理"
     >
       {/* 顶部筛选栏（≤4 项） */}
-      <LarkCard className="mb-4 flex flex-wrap items-center gap-3 py-3.5">
+      <Card className="mb-4 flex flex-wrap items-center gap-3 py-3.5">
         <div className="w-60">
           <TextInput
             aria-label="搜索商家名称或主理人手机号"
@@ -170,45 +173,47 @@ export function TenantsPage() {
           <SelectInput
             aria-label="按业务状态筛选"
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-          >
-            <option value="">全部业务状态</option>
-            {(Object.keys(TENANT_STATUS_LABELS) as TenantStatus[]).map((st) => (
-              <option key={st} value={st}>
-                {TENANT_STATUS_LABELS[st]}
-              </option>
-            ))}
-          </SelectInput>
+            onValueChange={setStatusFilter}
+            options={[
+              { value: '', label: '全部业务状态' },
+              ...(Object.keys(TENANT_STATUS_LABELS) as TenantStatus[]).map((st) => ({
+                value: st,
+                label: TENANT_STATUS_LABELS[st],
+              })),
+            ]}
+          />
         </div>
         <div className="w-36">
           <SelectInput
             aria-label="按风控状态筛选"
             value={isFrozenFilter}
-            onChange={(e) => setIsFrozenFilter(e.target.value as 'all' | 'true' | 'false')}
-          >
-            <option value="all">全部风控态</option>
-            <option value="false">风控正常</option>
-            <option value="true">已风控冻结</option>
-          </SelectInput>
+            onValueChange={(v) => setIsFrozenFilter(v as 'all' | 'true' | 'false')}
+            options={[
+              { value: 'all', label: '全部风控态' },
+              { value: 'false', label: '风控正常' },
+              { value: 'true', label: '已风控冻结' },
+            ]}
+          />
         </div>
         <div className="w-36">
           <SelectInput
             aria-label="按行业筛选"
             value={industryFilter}
-            onChange={(e) => setIndustryFilter(e.target.value)}
-          >
-            <option value="">全部行业</option>
-            {TENANT_INDUSTRIES.map((ind) => (
-              <option key={ind} value={ind}>
-                {TENANT_INDUSTRY_LABELS[ind]}
-              </option>
-            ))}
-          </SelectInput>
+            onValueChange={setIndustryFilter}
+            options={[
+              { value: '', label: '全部行业' },
+              ...TENANT_INDUSTRIES.map((ind) => ({
+                value: ind,
+                label: TENANT_INDUSTRY_LABELS[ind],
+              })),
+            ]}
+          />
         </div>
         {hasFilters ? (
-          <button
+          <Button
             type="button"
-            className="text-label font-medium text-brand hover:underline"
+            variant="link"
+            size="sm"
             onClick={() => {
               setKeyword('');
               setStatusFilter('');
@@ -217,9 +222,9 @@ export function TenantsPage() {
             }}
           >
             重置
-          </button>
+          </Button>
         ) : null}
-      </LarkCard>
+      </Card>
 
       {tenants.isPending ? (
         <PageSkeleton variant="table" label="正在加载商家租户列表" />
@@ -235,7 +240,7 @@ export function TenantsPage() {
           description={hasFilters ? '请调整筛选条件后重试。' : '新注册的商家将自动出现在此处。'}
         />
       ) : (
-        <LarkCard className="overflow-hidden p-0">
+        <Card className="overflow-hidden p-0">
           <div className="flex items-center justify-between border-b border-hairline px-5 py-4">
             <h2 className="text-body font-semibold text-content">商家租户与风控治理</h2>
             <span className="text-label text-content-muted">
@@ -259,13 +264,14 @@ export function TenantsPage() {
               {tenants.data.items.map((row) => (
                 <tr key={row.id} className="h-12 hover:bg-surface-subtle/50">
                   <td className="px-5">
-                    <button
+                    <Button
                       type="button"
-                      className="text-left font-medium text-content hover:text-brand hover:underline"
+                      variant="link"
+                      className="text-left font-medium text-content hover:text-brand"
                       onClick={() => setDetailTenantId(row.id)}
                     >
                       {row.name}
-                    </button>
+                    </Button>
                     {row.ownerMobile ? (
                       <div className="font-mono text-label text-content-muted">{row.ownerMobile}</div>
                     ) : null}
@@ -297,16 +303,16 @@ export function TenantsPage() {
                   </td>
                   <td className="px-5 text-right">
                     <div className="inline-flex items-center justify-end gap-2">
-                      <FeishuButton
+                      <Button
                         type="button"
                         variant="secondary"
                         size="sm"
                         onClick={() => setDetailTenantId(row.id)}
                       >
                         详情
-                      </FeishuButton>
+                      </Button>
                       {row.status !== 'ARCHIVED' ? (
-                        <FeishuButton
+                        <Button
                           type="button"
                           variant="secondary"
                           size="sm"
@@ -320,41 +326,36 @@ export function TenantsPage() {
                           }}
                         >
                           {row.isFrozen ? '解冻' : '冻结'}
-                        </FeishuButton>
+                        </Button>
                       ) : null}
-                      <Popover
-                        open={openMenuId === row.id}
-                        onOpenChange={(open) => setOpenMenuId(open ? row.id : null)}
-                        align="end"
-                        contentClassName="w-32 p-1"
-                        trigger={
-                          <button
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
                             type="button"
+                            variant="secondary"
+                            size="icon"
                             aria-label={`更多操作：${row.name}`}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-outline bg-surface text-content-muted transition-colors hover:bg-surface-hover hover:text-content"
+                            className="text-content-muted hover:text-content"
                           >
                             <MoreHorizontal className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                          </button>
-                        }
-                      >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setOpenMenuId(null);
-                            setKickTarget(row);
-                          }}
-                          className="flex w-full items-center rounded-lg px-2.5 py-1.5 text-left text-label font-medium text-danger transition-colors hover:bg-danger-subtle"
-                        >
-                          强制下线
-                        </button>
-                      </Popover>
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-32">
+                          <DropdownMenuItem
+                            tone="danger"
+                            onSelect={() => setKickTarget(row)}
+                          >
+                            强制下线
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     </div>
                   </td>
                 </tr>
               ))}
             </tbody>
           </LightTable>
-        </LarkCard>
+        </Card>
       )}
 
       {/* 租户详情右侧抽屉（browse 模式无黑蒙层） */}
@@ -369,7 +370,7 @@ export function TenantsPage() {
         footer={
           detailQuery.data && detailQuery.data.tenant.status !== 'ARCHIVED' ? (
             <div className="flex items-center justify-end gap-2">
-              <FeishuButton
+              <Button
                 type="button"
                 variant={detailQuery.data.tenant.isFrozen ? 'primary' : 'danger'}
                 onClick={() => {
@@ -383,7 +384,7 @@ export function TenantsPage() {
                 }}
               >
                 {detailQuery.data.tenant.isFrozen ? '解冻租户' : '冻结租户'}
-              </FeishuButton>
+              </Button>
             </div>
           ) : undefined
         }
@@ -518,22 +519,22 @@ export function TenantsPage() {
         }
         footer={
           <div className="flex items-center justify-end gap-2">
-            <FeishuButton
+            <Button
               type="button"
               variant="secondary"
               disabled={freezeMutation.isPending}
               onClick={() => setFreezeAction(null)}
             >
               取消
-            </FeishuButton>
-            <FeishuButton
+            </Button>
+            <Button
               type="button"
               variant={freezeAction?.mode === 'freeze' ? 'danger' : 'primary'}
               loading={freezeMutation.isPending}
               onClick={handleConfirmFreezeToggle}
             >
               {freezeAction?.mode === 'freeze' ? '确认冻结' : '确认解冻'}
-            </FeishuButton>
+            </Button>
           </div>
         }
       >
@@ -542,7 +543,7 @@ export function TenantsPage() {
           error={reasonError}
         >
           {(control) => (
-            <textarea
+            <Textarea
               {...control}
               rows={3}
               maxLength={200}
@@ -557,7 +558,6 @@ export function TenantsPage() {
                 setActionReason(e.target.value);
                 if (reasonError) setReasonError(undefined);
               }}
-              className="w-full rounded-lg border border-outline bg-surface px-3 py-2 text-body text-content focus:border-brand focus:outline-none"
             />
           )}
         </FormField>
@@ -579,15 +579,15 @@ export function TenantsPage() {
         }
         footer={
           <div className="flex items-center justify-end gap-2">
-            <FeishuButton
+            <Button
               type="button"
               variant="secondary"
               disabled={kickMutation.isPending}
               onClick={() => setKickTarget(null)}
             >
               取消
-            </FeishuButton>
-            <FeishuButton
+            </Button>
+            <Button
               type="button"
               variant="danger"
               loading={kickMutation.isPending}
@@ -596,7 +596,7 @@ export function TenantsPage() {
               }}
             >
               确认强制下线
-            </FeishuButton>
+            </Button>
           </div>
         }
       >

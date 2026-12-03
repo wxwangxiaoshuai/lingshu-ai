@@ -10,11 +10,11 @@ import {
 import type {
   InMemoryDatabaseState,
   InMemoryTeamInviteRecord,
-} from '../../infra/in-memory-db.js';
-import type { StoreQueryPort } from '../store/store-query.port.js';
-import type { TenantQueryPort } from '../tenant/tenant-query.port.js';
-import { COPY_INVITE_INVALID, COPY_MOBILE_CONFLICT } from './domain/team.rules.js';
-import type { TeamInviteStoreMethods } from './team-invite.store.js';
+} from '../in-memory-db.js';
+import type { StoreQueryPort } from '../../../src/modules/store/store-query.port.js';
+import type { TenantQueryPort } from '../../../src/modules/tenant/tenant-query.port.js';
+import { COPY_INVITE_INVALID, COPY_MOBILE_CONFLICT } from '../../../src/modules/../../src/modules/team/domain/team.rules.js';
+import type { TeamInviteStoreMethods } from '../../../src/modules/../../src/modules/team/team-invite.store.js';
 
 export function createInMemoryTeamInviteStore(
   state: InMemoryDatabaseState,

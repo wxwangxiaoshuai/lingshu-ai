@@ -6,6 +6,7 @@ import {
   AppShell,
   AuthRedirectingView,
   BrandLogo,
+  Button,
   Popover,
   StatusBadge,
   toast,
@@ -44,22 +45,24 @@ export function AdminAppShell() {
 
   const headerActions = (
     <div className="flex items-center gap-1.5">
-      <button
+      <Button
         type="button"
+        variant="ghost"
+        size="icon"
         aria-label="消息通知"
         onClick={() => toast.info('平台告警与消息通知即将上线')}
-        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-content-muted transition-colors hover:bg-surface-hover hover:text-content"
       >
         <Bell className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-      </button>
-      <button
+      </Button>
+      <Button
         type="button"
+        variant="ghost"
+        size="icon"
         aria-label="帮助中心"
         onClick={() => toast.info('管理端运维文档即将上线')}
-        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-content-muted transition-colors hover:bg-surface-hover hover:text-content"
       >
         <HelpCircle className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-      </button>
+      </Button>
       {user ? (
         <Popover
           open={userMenuOpen}
@@ -67,16 +70,18 @@ export function AdminAppShell() {
           align="end"
           contentClassName="w-48"
           trigger={
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="sm"
               aria-label={`管理员菜单：${user.name}`}
-              className="ml-1 inline-flex h-8 items-center gap-2 rounded-lg px-2 text-label font-medium text-content transition-colors hover:bg-surface-hover"
+              className="ml-1 h-8 gap-2 px-2 text-content"
             >
               <span className="flex h-6 w-6 items-center justify-center rounded-full bg-surface-selected text-label font-semibold text-brand-action">
                 管
               </span>
               <span className="hidden max-w-24 truncate sm:inline">{user.name}</span>
-            </button>
+            </Button>
           }
         >
           <div className="space-y-2 p-1">
@@ -84,17 +89,19 @@ export function AdminAppShell() {
               <div className="truncate text-body font-semibold text-content">{user.name}</div>
               <StatusBadge tone="blue">platform_admin</StatusBadge>
             </div>
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="sm"
               onClick={() => {
                 setUserMenuOpen(false);
                 void logout().then(() => navigate('/login', { replace: true }));
               }}
-              className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-label font-medium text-danger transition-colors hover:bg-danger-subtle"
+              className="h-auto w-full justify-start gap-2 px-2 py-1.5 text-danger hover:bg-danger-subtle hover:text-danger"
             >
               <LogOut className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
               <span>退出登录</span>
-            </button>
+            </Button>
           </div>
         </Popover>
       ) : null}

@@ -227,8 +227,11 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
       expect(screen.getByText('待强踢餐饮企业')).toBeTruthy();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: '更多操作：待强踢餐饮企业' }));
-    fireEvent.click(screen.getByRole('button', { name: '强制下线' }));
+    fireEvent.pointerDown(screen.getByRole('button', { name: '更多操作：待强踢餐饮企业' }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    fireEvent.click(screen.getByRole('menuitem', { name: '强制下线' }));
     expect(screen.getByText('确认强制下线该租户？')).toBeTruthy();
     expect(screen.getByText(/租户「待强踢餐饮企业」下所有账号的活跃会话将立即失效/)).toBeTruthy();
 

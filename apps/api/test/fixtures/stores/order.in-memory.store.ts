@@ -1,12 +1,12 @@
 import { AppError, type TenantId } from '@lingshu/shared';
-import type { InMemoryDatabaseState } from '../../infra/in-memory-db.js';
+import type { InMemoryDatabaseState } from '../in-memory-db.js';
 import type {
   OrderEntity,
   OrderTxHandle,
   PaymentTransactionEntity,
   RefundOrderEntity,
-} from './domain/order.types.js';
-import type { OrderStorePort } from './order.store.js';
+} from '../../../src/modules/../../src/modules/order/domain/order.types.js';
+import type { OrderStorePort } from '../../../src/modules/../../src/modules/order/order.store.js';
 
 interface InMemoryScopedTx {
   readonly __inMemoryTx: true;

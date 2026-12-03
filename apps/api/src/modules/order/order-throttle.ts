@@ -17,18 +17,3 @@ export function createRedisOrderSyncThrottle(redis: RedisHandle['client']): Orde
     },
   };
 }
-
-export function createInMemoryOrderSyncThrottle(): OrderSyncThrottlePort {
-  const expiries = new Map<string, number>();
-  return {
-    async tryAcquire(tenantId, orderId, windowMs) {
-      if (windowMs <= 0) return true;
-      const key = RedisKeys.tenant(tenantId, 'order_sync_cd', orderId);
-      const now = Date.now();
-      const exp = expiries.get(key);
-      if (exp && exp > now) return false;
-      expiries.set(key, now + windowMs);
-      return true;
-    },
-  };
-}

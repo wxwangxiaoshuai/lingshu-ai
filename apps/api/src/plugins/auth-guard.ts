@@ -15,12 +15,12 @@ import {
   type AuthIdentityStore,
   type AuthIdentityTenant,
   type AuthIdentityUser,
-} from '../infra/auth-identity.js';
+} from '../infra/session/auth-identity.js';
 import {
   SESSION_TTL_SECONDS,
   type SessionRecord,
   type SessionStorePort,
-} from '../infra/session.store.js';
+} from '../infra/session/session.store.js';
 
 /** 双端统一 Host-Only Cookie 名（不设 Domain，通过商家端/管理端不同二级域名 + Redis scope 纵深隔离） */
 export const SESSION_COOKIE_NAME = 'ls_sid';

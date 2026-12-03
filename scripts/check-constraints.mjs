@@ -6,6 +6,9 @@
  * 2. 包含 CREATE TABLE 的迁移 SQL 必须逐表包含 COMMENT ON TABLE 与 COMMENT ON COLUMN
  * 3. 源码严禁 console.log、裸 any、跨 apps/* 互引、apps/* 重复领域枚举与业务裸 throw new Error
  * 4. 前端与 UI 包严禁紫色系 Tailwind 类、原生 window.alert/confirm/prompt 与绕过 @lingshu/ui 直引 sonner
+ * 5. apps/api/src 目录归属规范（禁止根目录/infra 根目录散落文件、禁止生产源码含 in-memory 假库、禁止 feature-NNN 编号测试）
+ * 6. 前端业务源码严禁直接使用原生 <button>/<input>/<select>/<option>/<textarea>（必须复用基于 Radix+shadcn 封装的 @lingshu/ui）
+ * 7. 代码命名去外部品牌化（严禁在源码标识符/注释中使用 Feishu/Lark/ChatGPT/Notion 等第三方设计参考品牌）
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -135,6 +138,85 @@ for (const file of uiFiles) {
   }
   if (rel.startsWith('apps/') && /from\s+['"]sonner['"]/.test(content)) {
     errors.push(`[UI 统一封装] ${rel} 请从 @lingshu/ui 导入 toast / AppToaster，禁止直引 sonner`);
+  }
+}
+
+// 5. 检查 apps/api 目录归属规范、生产零内存假库及禁止按需求编号命名测试
+const apiSrcDir = path.join(ROOT, 'apps', 'api', 'src');
+if (fs.existsSync(apiSrcDir)) {
+  const allowedRootFiles = new Set(['app.ts', 'server.ts']);
+  for (const entry of fs.readdirSync(apiSrcDir, { withFileTypes: true })) {
+    if (entry.name.startsWith('.')) continue;
+    if (!entry.isDirectory() && !allowedRootFiles.has(entry.name)) {
+      errors.push(`[API 目录规范] apps/api/src/${entry.name} 禁止散落在 src/ 根目录，请归入对应模块或 apps/api/test/`);
+    }
+  }
+  const apiInfraDir = path.join(apiSrcDir, 'infra');
+  if (fs.existsSync(apiInfraDir)) {
+    for (const entry of fs.readdirSync(apiInfraDir, { withFileTypes: true })) {
+      if (entry.name.startsWith('.')) continue;
+      if (!entry.isDirectory()) {
+        errors.push(`[Infra 目录规范] apps/api/src/infra/${entry.name} 禁止散落在 infra/ 根目录，请归入 infra/<capability>/ 子目录`);
+      }
+    }
+  }
+  for (const file of walk(apiSrcDir, ['.ts'])) {
+    const rel = path.relative(ROOT, file).replace(/\\/g, '/');
+    if (rel.endsWith('.test.ts') || rel.endsWith('.d.ts')) continue;
+    const base = path.basename(rel);
+    const content = fs.readFileSync(file, 'utf8');
+    if (base.includes('.in-memory.') || base === 'in-memory-db.ts') {
+      errors.push(`[生产零内存假库] ${rel} 严禁在生产源码目录存放内存假库文件`);
+    }
+    if (/\bcreateInMemory[A-Z]\w*\b/.test(content) || /in-memory-db/.test(content)) {
+      errors.push(`[生产零内存假库] ${rel} 生产源码严禁定义或引用 createInMemory* / in-memory-db，请使用真实中间件或隔离至 test/fixtures/`);
+    }
+  }
+}
+for (const file of tsFiles) {
+  const rel = path.relative(ROOT, file).replace(/\\/g, '/');
+  const base = path.basename(rel);
+  if (/^feature-\d+/i.test(base)) {
+    errors.push(`[测试命名规范] ${rel} 严禁按需求编号命名测试文件，请改用业务域语义命名`);
+  }
+}
+
+// 6. 检查前端业务应用源码零原生交互/表单标签（必须复用基于 Radix+shadcn 封装的 @lingshu/ui）
+const nativeControlTagRegex = /<(?:button|input|select|option|textarea)(?=[\s/>])/;
+const frontendAppDirs = [
+  path.join(ROOT, 'apps', 'web-admin', 'src'),
+  path.join(ROOT, 'apps', 'web-merchant', 'src'),
+  path.join(ROOT, 'apps', 'desktop-agent', 'src'),
+];
+for (const dir of frontendAppDirs) {
+  for (const file of walk(dir, ['.tsx'])) {
+    const rel = path.relative(ROOT, file).replace(/\\/g, '/');
+    if (rel.endsWith('.test.tsx')) continue;
+    const raw = fs.readFileSync(file, 'utf8');
+    // 剥离多行注释与独立/空白前缀单行注释（保留 URL 字面量中的 https://）
+    const codeOnly = raw
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/(^|[\s;{(])\/\/[^\n]*/gm, '$1');
+    const match = codeOnly.match(nativeControlTagRegex);
+    if (match) {
+      errors.push(
+        `[禁裸用原生 UI 控件] ${rel} 检测到原生标签 ${match[0]}>，请复用 @lingshu/ui 中基于 Radix UI + shadcn 封装的公用组件（缺失时先沉淀到 packages/ui）`,
+      );
+    }
+  }
+}
+
+// 7. 检查代码去外部品牌化（禁止在代码标识符/注释中冠以第三方设计参考品牌名）
+const externalBrandPattern = /\b(?:feishu|lark|chatgpt)\w*\b|飞书/i;
+for (const file of [...tsFiles, ...walk(path.join(ROOT, 'packages', 'ui', 'src'), ['.css'])]) {
+  const rel = path.relative(ROOT, file).replace(/\\/g, '/');
+  if (rel.endsWith('.d.ts')) continue;
+  const content = fs.readFileSync(file, 'utf8');
+  const match = content.match(externalBrandPattern);
+  if (match) {
+    errors.push(
+      `[代码去外部品牌化] ${rel} 检测到外部品牌标识 "${match[0]}"，请改用中立或灵枢自身语义命名（如 Button / Card）`,
+    );
   }
 }
 

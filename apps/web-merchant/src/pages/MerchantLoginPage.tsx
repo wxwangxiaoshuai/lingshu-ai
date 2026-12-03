@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import { Lock, Sparkles } from 'lucide-react';
 import {
   AuthLayout,
-  FeishuButton,
+  Button,
   FormField,
   InlineCallout,
   PasswordInput,
@@ -144,13 +144,15 @@ export function MerchantLoginPage() {
       subtitle="使用企业账号登录，开启 AI 自主经营"
       variant="merchant"
       headerRight={
-        <button
+        <Button
           type="button"
+          variant="link"
+          size="sm"
           onClick={() => toast.info('帮助中心与接入文档即将上线')}
-          className="text-label font-medium text-content-muted transition-colors hover:text-brand"
+          className="text-content-muted hover:text-brand hover:no-underline"
         >
           帮助中心
-        </button>
+        </Button>
       }
       promoBanner={
         <div className="flex items-center gap-2.5 text-label">
@@ -245,7 +247,7 @@ export function MerchantLoginPage() {
             </FormField>
           )}
 
-          <FeishuButton
+          <Button
             type="submit"
             variant="primary"
             size="lg"
@@ -253,7 +255,7 @@ export function MerchantLoginPage() {
             className="w-full"
           >
             登录
-          </FeishuButton>
+          </Button>
         </form>
 
         <div className="flex items-center justify-center gap-1 pt-1 text-body text-content-muted">

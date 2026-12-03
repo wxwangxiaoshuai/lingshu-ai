@@ -16,6 +16,7 @@
 
 | 需求 | 标题 | 规格 | 优先级 | 说明 |
 |---|---|---|---|---|
+| 989 | [代码目录规范治理与 Radix+shadcn UI 组件体系升级](989-code-hygiene-radix-shadcn-ui/BRIEF.md) | simple | P1 | 清理 apps/api 散落 infra 与测试文件、隔离 in-memory-db 出生产目录并实现 buildApp 缺中间件 Fail-Fast；按 Radix UI + shadcn/ui 范式全面升级 @lingshu/ui 并清零双端原生 HTML 交互控件；全仓去外部品牌化（FeishuButton→Button、LarkCard→Card）；将目录归属、零原生 UI 控件与去外部品牌化写入 AI Coding 规范与 L3 自动化静态门禁。 |
 | 993 | [企业实名认证（KYB）与通用 COS 直传底座](993-kyb-enterprise-verification/BRIEF.md) | standard | P1 | 拆分自原规划 002（推进顺序 3/3，依赖 994）。物理拆分为彻底业务无关的通用对象存储直传中心（`storage_files` + `FileScenePolicyRegistry` + `StorageProviderPort`/腾讯云 COS mock/prod + Presign→Upload→Confirm + 孤儿对象定时清扫）与独立企业实名认证中心（`tenants.kyb_status` 并行状态、生效单据单租户 1:1 与多历史单据归档、全局已认证信用代码唯一、阿里云四要素 V2 与腾讯慧眼含 PC 扫码轮询与回跳、994 付费准入门槛、2 次免费自动核验 + 人工复审审批、商家撤回/短信二次确认自助解除与管理端合规撤销、`auth-guard` `requireKyb` 改造），已完成代码复评与 PG + Redis 真机集成验证。 |
 | 995 | [独立积分中心（Credit Center）](995-kyb-billing-pg-persistence/BRIEF.md) | standard | P1 | 彻底业务无关、防资损闭环的平台级独立积分资产底座：PG 五表复式账本（`BIGINT` + `FORCE RLS`）、属性驱动多优先级桶、PG + Redis 7 Lua `{ avail, ver }` 双层防穿仓与冷启动自愈、跨桶分摊整数毛利、透支先还债、原桶/7天补偿桶回冲、来源双模式回收、Late Commit、三大守护任务与双端控制面 API，已完成二轮代码复评与 PG 17.12 + Redis 7.4.12 真机全量业务验收（TC-01 ~ TC-10）。 |
 | 990 | [API 业务域模块化重构与语义统一](990-api-domain-modularization/BRIEF.md) | standard | P1 | 消除按端建域的 admin 模块与占位 billing 模块，沉淀 tenant/auth/store/team/kyb/platform-overview 清晰业务域边界、单向 Port 依赖与物理分端路由，统一 `/api/v1/admin/auth/*` 与 `/api/v1/merchant/kyb/verification-check` 接口语义，并通过全仓前后端静态检查、构建与单测回归。 |

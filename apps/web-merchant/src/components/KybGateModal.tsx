@@ -1,5 +1,5 @@
 import { useLocation, useNavigate } from 'react-router';
-import { FeishuButton, Modal } from '@lingshu/ui';
+import { Button, Modal } from '@lingshu/ui';
 import { useMerchantSession } from '../session/merchant-session';
 
 /**
@@ -34,18 +34,18 @@ export function KybGateModal() {
       footer={
         isOwner ? (
           <div className="flex items-center justify-end gap-2">
-            <FeishuButton type="button" variant="secondary" onClick={closeKybPrompt}>
+            <Button type="button" variant="secondary" onClick={closeKybPrompt}>
               暂不开通
-            </FeishuButton>
-            <FeishuButton type="button" variant="primary" onClick={handleGoKyb}>
+            </Button>
+            <Button type="button" variant="primary" onClick={handleGoKyb}>
               去完成企业认证
-            </FeishuButton>
+            </Button>
           </div>
         ) : (
           <div className="flex items-center justify-end">
-            <FeishuButton type="button" variant="primary" onClick={closeKybPrompt}>
+            <Button type="button" variant="primary" onClick={closeKybPrompt}>
               我知道了
-            </FeishuButton>
+            </Button>
           </div>
         )
       }

@@ -1,5 +1,5 @@
 import { USER_ROLE_LABELS } from '@lingshu/shared';
-import { maskMobile } from '../../../infra/sms.port.js';
+import { maskMobile } from '../../../infra/sms/sms.port.js';
 import type { TeamMemberDto, TeamMemberEntity, TeamMembersFilter } from './team.types.js';
 
 export const COPY_MOBILE_CONFLICT = '该手机号已注册，暂不支持重复加入，请联系企业主理人或平台客服处理。';

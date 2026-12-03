@@ -10,9 +10,9 @@ import {
   type TenantId,
   type UserId,
 } from '@lingshu/shared';
-import { buildApp } from './app.js';
-import { loadEnv, type ApiEnv } from './config/env.js';
-import { createInMemoryDatabaseState } from './infra/in-memory-db.js';
+import { buildTestApp as buildApp } from './fixtures/build-test-app.js';
+import { loadEnv, type ApiEnv } from '../src/config/env.js';
+import { createInMemoryDatabaseState } from './fixtures/in-memory-db.js';
 import {
   buildWechatAuthorizationHeader,
   createMockWechatGatewayState,
@@ -22,17 +22,17 @@ import {
   MOCK_WECHAT_SIGNATURE_HEADER,
   MOCK_WECHAT_VALID_SIGNATURE,
   verifyWechatSignature,
-} from './infra/payment/wechat-pay.adapter.js';
+} from '../src/infra/payment/wechat-pay.adapter.js';
 import { createLogger } from '@lingshu/shared';
-import { hashPassword } from './infra/security/password.js';
-import { OrderSnapshotConflictError } from './modules/order/domain/order.errors.js';
+import { hashPassword } from '../src/infra/security/password.js';
+import { OrderSnapshotConflictError } from '../src/modules/order/domain/order.errors.js';
 import {
   canRetryFulfillment,
   resolveOrderPaymentStatusAfterRefund,
   shouldAutoResolveFulfillmentOnFullRefund,
   validateChannelAmount,
   validatePriceTriple,
-} from './modules/order/domain/order.rules.js';
+} from '../src/modules/order/domain/order.rules.js';
 
 const BASE_TEST_ENV: ApiEnv = loadEnv({
   NODE_ENV: 'test',

@@ -5,8 +5,8 @@ import {
   type AuthIdentityStore,
   type AuthIdentityTenant,
   type AuthIdentityUser,
-} from '../../../infra/auth-identity.js';
-import { maskMobile } from '../../../infra/sms.port.js';
+} from '../../../infra/session/auth-identity.js';
+import { maskMobile } from '../../../infra/sms/sms.port.js';
 import type { AdminSessionPayload, MerchantSessionPayload, StoreSummaryDto } from './auth.types.js';
 
 function toStoreSummary(store: AuthIdentityStore): StoreSummaryDto {

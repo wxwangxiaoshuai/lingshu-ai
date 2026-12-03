@@ -3,7 +3,7 @@ import {
   USER_ROLE_LABELS,
   type TenantIndustry,
 } from '@lingshu/shared';
-import { maskMobile } from '../../../infra/sms.port.js';
+import { maskMobile } from '../../../infra/sms/sms.port.js';
 import type {
   AdminTenantDetailDto,
   AdminTenantSummaryDto,

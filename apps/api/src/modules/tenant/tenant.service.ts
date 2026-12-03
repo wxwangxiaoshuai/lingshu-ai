@@ -6,7 +6,7 @@ import {
   type TenantId,
   type TenantStatus,
 } from '@lingshu/shared';
-import type { SessionStorePort } from '../../infra/session.store.js';
+import type { SessionStorePort } from '../../infra/session/session.store.js';
 import type { CreditQueryPort } from '../credit/credit-query.port.js';
 import { toTenantDetailDto, toTenantSummaryDto } from './domain/tenant.rules.js';
 import type {

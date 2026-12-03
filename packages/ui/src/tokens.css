@@ -53,7 +53,7 @@
     outline-offset: 2px;
   }
 
-  /* 飞书风 Toast 语义化配色（轻盈清爽、绿/蓝/琥珀/珊瑚红清晰区分） */
+  /* 灵枢风 Toast 语义化配色（轻盈清爽、绿/蓝/琥珀/珊瑚红清晰区分） */
   [data-sonner-toaster] [data-sonner-toast] {
     border-radius: 10px !important;
     padding: 12px 16px !important;

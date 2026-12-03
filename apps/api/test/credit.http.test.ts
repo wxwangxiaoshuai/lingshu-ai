@@ -9,16 +9,16 @@ import {
   type TenantId,
   type UserId,
 } from '@lingshu/shared';
-import { buildApp } from '../../app.js';
+import { buildTestApp as buildApp } from './fixtures/build-test-app.js';
 import {
   createInMemoryDatabaseState,
   seedInMemoryStore,
   seedInMemoryTenant,
   seedInMemoryUser,
-} from '../../infra/in-memory-db.js';
-import { hashPassword } from '../../infra/security/password.js';
-import { createInMemoryCreditStore } from './credit.in-memory.store.js';
-import { createCreditService } from './credit.service.js';
+} from './fixtures/in-memory-db.js';
+import { hashPassword } from '../src/infra/security/password.js';
+import { createInMemoryCreditStore } from './fixtures/stores/credit.in-memory.store.js';
+import { createCreditService } from '../src/modules/credit/credit.service.js';
 
 function makeCtx(tenantId: TenantId, role: TenantContext['role'] = 'tenant_owner', userId?: UserId): TenantContext {
   return {

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { IdFactory, type StoreId, type TenantId, type UserId } from '@lingshu/shared';
-import { buildApp } from './app.js';
-import { loadEnv, type ApiEnv } from './config/env.js';
+import { buildApp as buildProdApp } from '../src/app.js';
+import { buildTestApp as buildApp } from './fixtures/build-test-app.js';
+import { loadEnv, type ApiEnv } from '../src/config/env.js';
 import {
   createInMemoryDatabaseState,
   seedInMemoryStore,
@@ -9,10 +10,10 @@ import {
   seedInMemoryUser,
   setInMemoryTenantStatus,
   setInMemoryUserStatus,
-} from './infra/in-memory-db.js';
-import { hashPassword } from './infra/security/password.js';
-import { createInMemorySessionStore } from './infra/session.store.js';
-import { createInMemoryAuthDataStore } from './modules/auth/auth.in-memory.store.js';
+} from './fixtures/in-memory-db.js';
+import { hashPassword } from '../src/infra/security/password.js';
+import { createInMemorySessionStore } from './fixtures/in-memory-infra.js';
+import { createInMemoryAuthDataStore } from './fixtures/stores/auth.in-memory.store.js';
 
 const TEST_ENV: ApiEnv = loadEnv({
   NODE_ENV: 'test',
@@ -712,5 +713,9 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     expect(retryReg.statusCode).toBe(201);
 
     await app.close();
+  });
+
+  it('989 AC-3：生产 buildApp 缺少真实 PG/Redis 且未显式注入 Port 时启动期 Fail-Fast', async () => {
+    await expect(buildProdApp({ env: TEST_ENV })).rejects.toThrow(/缺少 Redis 连接|缺少 PostgreSQL 连接/);
   });
 });

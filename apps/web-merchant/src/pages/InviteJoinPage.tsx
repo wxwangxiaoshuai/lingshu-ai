@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { CheckCircle2, Lock, User, XCircle } from 'lucide-react';
 import {
   AuthLayout,
-  FeishuButton,
+  Button,
   FormField,
   InlineCallout,
   PasswordInput,
@@ -175,7 +175,7 @@ export function InviteJoinPage() {
               该链接可能已过期、被企业主理人撤销，或对应门店已暂停使用，请联系企业主理人重新获取。
             </p>
           </div>
-          <FeishuButton
+          <Button
             type="button"
             variant="secondary"
             size="lg"
@@ -183,7 +183,7 @@ export function InviteJoinPage() {
             onClick={() => void navigate('/login')}
           >
             前往登录
-          </FeishuButton>
+          </Button>
         </div>
       </AuthLayout>
     );
@@ -202,7 +202,7 @@ export function InviteJoinPage() {
               请等待企业主理人审核，审核通过后我们将短信通知您，届时可使用手机号和刚才设置的密码登录。
             </p>
           </div>
-          <FeishuButton
+          <Button
             type="button"
             variant="primary"
             size="lg"
@@ -210,7 +210,7 @@ export function InviteJoinPage() {
             onClick={() => void navigate('/login')}
           >
             前往登录
-          </FeishuButton>
+          </Button>
         </div>
       </AuthLayout>
     );
@@ -299,9 +299,9 @@ export function InviteJoinPage() {
             )}
           </FormField>
 
-          <FeishuButton type="submit" variant="primary" size="lg" loading={submitting} className="w-full">
+          <Button type="submit" variant="primary" size="lg" loading={submitting} className="w-full">
             提交加入申请
-          </FeishuButton>
+          </Button>
 
           <div className="flex items-center justify-center gap-1 pt-1 text-body text-content-muted">
             <span>已有账号？</span>

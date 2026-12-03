@@ -33,7 +33,7 @@ const DEFAULT_TRUST_BADGES = [
 const TRUST_ICONS = [ShieldCheck, Server, Lock, CheckCircle2] as const;
 
 /**
- * 飞书风全屏轻盈双栏认证页壳层：
+ * 灵枢风全屏轻盈双栏认证页壳层：
  * 左栏通透冰蓝/青渐变画布 + 2×2 悬浮价值卡，右栏纯白无框极简表单区，窄屏自动隐藏左栏
  */
 export function AuthLayout(props: AuthLayoutProps) {
@@ -53,7 +53,7 @@ export function AuthLayout(props: AuthLayoutProps) {
           <div className="ml-auto flex items-center gap-3">{props.headerRight}</div>
         </header>
 
-        {/* 居中极简纯白表单区（无多余厚重卡片嵌套，复刻飞书轻盈通透感） */}
+        {/* 居中极简纯白表单区（无多余厚重卡片嵌套，复刻灵枢轻盈通透感） */}
         <main id="main-content" className="mx-auto flex w-full max-w-[400px] flex-1 flex-col justify-center py-6">
           <div className="mb-7 space-y-1.5">
             <h1 className="text-[24px] font-semibold tracking-tight text-content">{props.title}</h1>

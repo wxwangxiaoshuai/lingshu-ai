@@ -14,7 +14,7 @@ import type {
   AuthIdentityPort,
   AuthIdentityStore,
   AuthIdentityUser,
-} from '../../../infra/auth-identity.js';
+} from '../../../infra/session/auth-identity.js';
 
 export interface StoreSummaryDto {
   readonly id: StoreId;

@@ -21,6 +21,8 @@
 
 - **SSOT 契约先行与静态工厂构造**：所有领域枚举（`PlanCode`、`BillingCycle`、`SubscriptionStatus` 等）、权限包（`ROLE_PERMISSIONS` / `assertPermission`）、Branded ID Schema、跨端 DTO、A2UI 卡片、WSS 指令、错误码统一维护在 `packages/shared`（Zod）；`ApiResult`、`PagedResult`、`CursorResult`、`AppError`、`SseEvent`、`WsMessage` 等基础结构必须提供**同名静态构造方法**（如 `ApiResult.ok()` / `PagedResult.of()`），业务层禁止手写裸对象拼装协议或重复声明枚举。
 - **克制引入依赖**：新增第三方 npm 包前必须先确认 Monorepo 内无现成替代，并在技术方案中说明理由。
+- **前端 UI 组件 Radix UI + shadcn 强制封装红线**：所有前端交互与表单组件（按钮、输入框、多行文本、下拉选择、弹窗、抽屉、下拉菜单、选项卡、提示浮层等）必须基于 **Radix UI 原语 + shadcn/ui 范式（`cva` + `cn` + `@radix-ui/react-*`）** 统一封装为 `packages/ui`（`@lingshu/ui`）公用组件。**业务应用（`apps/web-admin`、`apps/web-merchant`、`apps/desktop-agent`）源码严禁直接使用原生 `<button>`、`<input>`、`<select>`、`<option>`、`<textarea>` 标签**；若现有组件缺少变体或能力，必须先在 `packages/ui` 扩展后再使用（由 `scripts/check-constraints.mjs` L3 门禁强制拦截）。
+- **代码命名去外部品牌化红线**：UI 与交互方案可借鉴外部优秀产品，但**严禁在代码标识符（组件名、类型名、函数名、变量名、文件名、Token）及源码注释中冠以任何第三方/竞品品牌标识（如 `Feishu*`、`Lark*`、`ChatGPT*`、`Notion*` 等）**，必须采用中立语义命名（如 `Button`、`Card`），由 `scripts/check-constraints.mjs` 门禁强制拦截。
 - **核心逻辑必带测试与真实中间件验证**：`domain/` 纯函数、计费/状态机/权限/RLS 边界改动必须配套测试；**集成测试一律直连真实 PostgreSQL / Redis 中间件，严禁新增 `in-memory` 假库/假 Redis/假锁来替代真实中间件**，禁止为了跑通测试而 mock 掉核心业务不变量或数据库约束（外部付费三方 API 仍使用协议级 `mock` 适配器）。
 
 ## 4. AI 协作与决策提问规范

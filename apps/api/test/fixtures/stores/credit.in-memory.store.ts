@@ -1,6 +1,6 @@
 import type { BucketId, HoldId, LedgerId, TenantId } from '@lingshu/shared';
-import type { InMemoryDatabaseState } from '../../infra/in-memory-db.js';
-import type { CreditStorePort } from './credit.store.js';
+import type { InMemoryDatabaseState } from '../in-memory-db.js';
+import type { CreditStorePort } from '../../../src/modules/../../src/modules/credit/credit.store.js';
 import type {
   CreditAccountEntity,
   CreditBucketEntity,
@@ -8,7 +8,7 @@ import type {
   CreditLedgerAllocationEntity,
   CreditLedgerEntity,
   CreditTxHandle,
-} from './domain/credit.types.js';
+} from '../../../src/modules/../../src/modules/credit/domain/credit.types.js';
 
 const IN_MEM_TX: CreditTxHandle = { __inMemoryCreditTx: true };
 

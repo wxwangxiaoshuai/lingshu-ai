@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { FeishuButton, FormField, InlineCallout, PasswordInput, TextInput } from '@lingshu/ui';
+import { Button, FormField, InlineCallout, PasswordInput, TextInput } from '@lingshu/ui';
 
 export function FormPreview() {
   const [audience, setAudience] = useState<'管理端' | '商家端'>('管理端');
@@ -43,9 +43,9 @@ export function FormPreview() {
     <section className="space-y-4 rounded-2xl border border-outline bg-surface p-5">
       <div className="flex flex-wrap gap-2">
         {(['管理端', '商家端'] as const).map((item) => (
-          <FeishuButton key={item} aria-pressed={audience === item} variant={audience === item ? 'primary' : 'secondary'} onClick={() => setAudience(item)}>
+          <Button key={item} aria-pressed={audience === item} variant={audience === item ? 'primary' : 'secondary'} onClick={() => setAudience(item)}>
             {item}
-          </FeishuButton>
+          </Button>
         ))}
       </div>
       <h2 className="text-section font-semibold">{audience}表单</h2>
@@ -63,7 +63,7 @@ export function FormPreview() {
         </label>
         {result === 'failure' && <InlineCallout tone="error">提交失败。检查网络或关闭模拟失败后重试。</InlineCallout>}
         {result === 'success' && <InlineCallout tone="success">示例提交成功</InlineCallout>}
-        <FeishuButton variant="primary" size="lg" type="submit" loading={result === 'pending'}>提交示例</FeishuButton>
+        <Button variant="primary" size="lg" type="submit" loading={result === 'pending'}>提交示例</Button>
       </form>
     </section>
   );

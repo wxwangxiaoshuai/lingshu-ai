@@ -1,6 +1,6 @@
 import type { DistributedLockPort } from '@lingshu/redis';
 import type { Logger, StoreId, TenantContext } from '@lingshu/shared';
-import type { SessionStorePort } from '../../infra/session.store.js';
+import type { SessionStorePort } from '../../infra/session/session.store.js';
 import type {
   StoreDataStorePort,
   StoreManageEntity,

@@ -12,11 +12,11 @@ import {
   type AuthIdentityStore,
   type AuthIdentityTenant,
   type AuthIdentityUser,
-} from '../../infra/auth-identity.js';
+} from '../../infra/session/auth-identity.js';
 import { hashPassword, isStrongPassword, verifyPassword } from '../../infra/security/password.js';
-import type { SessionRecord, SessionStorePort } from '../../infra/session.store.js';
-import { maskMobile } from '../../infra/sms.port.js';
-import type { SmsService } from '../../infra/sms.service.js';
+import type { SessionRecord, SessionStorePort } from '../../infra/session/session.store.js';
+import { maskMobile } from '../../infra/sms/sms.port.js';
+import type { SmsService } from '../../infra/sms/sms.service.js';
 import type { TenantProvisioningPort } from '../tenant/tenant-query.port.js';
 import { assertMerchantActive, buildMerchantPayload } from './domain/auth.rules.js';
 import type { AuthDataStorePort, MerchantSessionPayload } from './domain/auth.types.js';

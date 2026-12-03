@@ -1,7 +1,7 @@
 import { Link } from 'react-router';
 import { ArrowRight, Sparkles } from 'lucide-react';
 import { hasAnyPermission } from '@lingshu/shared/permissions';
-import { FeishuButton, LarkCard, PageContainer, StatusBadge, toast } from '@lingshu/ui';
+import { Button, Card, PageContainer, StatusBadge, toast } from '@lingshu/ui';
 import { MERCHANT_PRIMARY_ROUTES } from '../router/routes';
 import { useMerchantSession } from '../session/merchant-session';
 
@@ -35,7 +35,7 @@ export function WorkbenchPage() {
           </p>
         </div>
 
-        <LarkCard className="space-y-3">
+        <Card className="space-y-3">
           <div className="flex items-center justify-between gap-2">
             <span className="text-label font-medium text-content-muted">经营目标输入区（007 接入流式对话与 A2UI）</span>
             <StatusBadge tone="blue">即将上线</StatusBadge>
@@ -44,15 +44,15 @@ export function WorkbenchPage() {
             <span className="text-body text-content-muted">
               例如：为本周末策划 3 条小红书引流笔记并安排线索自动跟进…
             </span>
-            <FeishuButton
+            <Button
               type="button"
               variant="primary"
               onClick={() => toast.info('AI 经营总管家流式对话将在后续版本上线')}
             >
               开始对话
-            </FeishuButton>
+            </Button>
           </div>
-        </LarkCard>
+        </Card>
 
         {quickEntries.length > 0 ? (
           <section aria-label="常用场景入口" className="space-y-3">

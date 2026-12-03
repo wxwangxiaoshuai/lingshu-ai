@@ -11,16 +11,19 @@ import {
 } from '@lingshu/shared/enums';
 import {
   Drawer,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   EmptyState,
-  FeishuButton,
+  Button,
   FormField,
   InlineCallout,
-  LarkCard,
+  Card,
   LightTable,
   Modal,
   PageSkeleton,
   PhoneInput,
-  Popover,
   SelectInput,
   StatusBadge,
   TextInput,
@@ -92,7 +95,6 @@ export function TeamSettingsPage() {
   const [rejectTarget, setRejectTarget] = useState<TeamJoinRequestDto | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [quotaModalMsg, setQuotaModalMsg] = useState<string | null>(null);
-  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!storeId && activeStores[0]) {
@@ -342,18 +344,18 @@ export function TeamSettingsPage() {
 
   if (membersQuery.isError) {
     return (
-      <LarkCard className="space-y-3">
+      <Card className="space-y-3">
         <InlineCallout tone="error">
           {membersQuery.error instanceof MerchantApiError
             ? membersQuery.error.message
             : '加载团队成员失败，请稍后重试'}
         </InlineCallout>
         <div>
-          <FeishuButton type="button" variant="secondary" onClick={() => void membersQuery.refetch()}>
+          <Button type="button" variant="secondary" onClick={() => void membersQuery.refetch()}>
             重试
-          </FeishuButton>
+          </Button>
         </div>
-      </LarkCard>
+      </Card>
     );
   }
 
@@ -362,7 +364,7 @@ export function TeamSettingsPage() {
 
   return (
     <div className="space-y-4">
-      <LarkCard className="space-y-3 py-4">
+      <Card className="space-y-3 py-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3 text-body">
             <span className="text-content-muted">
@@ -380,7 +382,7 @@ export function TeamSettingsPage() {
           </div>
 
           <div className="flex items-center gap-2">
-            <FeishuButton
+            <Button
               type="button"
               variant="secondary"
               disabled={isReadOnlyFrozen}
@@ -393,8 +395,8 @@ export function TeamSettingsPage() {
                 <Link2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                 <span>邀请成员</span>
               </span>
-            </FeishuButton>
-            <FeishuButton
+            </Button>
+            <Button
               type="button"
               variant="primary"
               disabled={isReadOnlyFrozen}
@@ -404,7 +406,7 @@ export function TeamSettingsPage() {
                 <Plus className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                 <span>添加成员</span>
               </span>
-            </FeishuButton>
+            </Button>
           </div>
         </div>
 
@@ -422,10 +424,10 @@ export function TeamSettingsPage() {
             ]}
           />
         </div>
-      </LarkCard>
+      </Card>
 
       {activeTab === 'members' ? (
-        <LarkCard className="overflow-hidden p-0">
+        <Card className="overflow-hidden p-0">
           <div className="flex flex-wrap items-center gap-3 border-b border-hairline px-5 py-3.5">
             <div className="w-60">
               <TextInput
@@ -439,29 +441,32 @@ export function TeamSettingsPage() {
               <SelectInput
                 aria-label="按角色筛选"
                 value={roleFilter}
-                onChange={(e) => setRoleFilter(e.target.value)}
-              >
-                <option value="">全部角色</option>
-                <option value="tenant_owner">企业主理人</option>
-                <option value="store_manager">店长</option>
-                <option value="store_operator">门店运营</option>
-              </SelectInput>
+                onValueChange={setRoleFilter}
+                options={[
+                  { value: '', label: '全部角色' },
+                  { value: 'tenant_owner', label: '企业主理人' },
+                  { value: 'store_manager', label: '店长' },
+                  { value: 'store_operator', label: '门店运营' },
+                ]}
+              />
             </div>
             <div className="w-32">
               <SelectInput
                 aria-label="按账号状态筛选"
                 value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-              >
-                <option value="">全部状态</option>
-                <option value="ACTIVE">正常</option>
-                <option value="DISABLED">已停用</option>
-              </SelectInput>
+                onValueChange={setStatusFilter}
+                options={[
+                  { value: '', label: '全部状态' },
+                  { value: 'ACTIVE', label: '正常' },
+                  { value: 'DISABLED', label: '已停用' },
+                ]}
+              />
             </div>
             {(keyword || roleFilter || statusFilter) ? (
-              <button
+              <Button
                 type="button"
-                className="text-label font-medium text-brand hover:underline"
+                variant="link"
+                size="sm"
                 onClick={() => {
                   setKeyword('');
                   setRoleFilter('');
@@ -469,7 +474,7 @@ export function TeamSettingsPage() {
                 }}
               >
                 清空筛选
-              </button>
+              </Button>
             ) : null}
           </div>
 
@@ -479,7 +484,7 @@ export function TeamSettingsPage() {
                 title="未找到符合条件的成员"
                 description="请调整搜索关键词或筛选条件。"
                 action={
-                  <FeishuButton
+                  <Button
                     type="button"
                     variant="secondary"
                     onClick={() => {
@@ -489,7 +494,7 @@ export function TeamSettingsPage() {
                     }}
                   >
                     清空筛选
-                  </FeishuButton>
+                  </Button>
                 }
               />
             </div>
@@ -532,7 +537,7 @@ export function TeamSettingsPage() {
                         <span className="text-content-muted">—</span>
                       ) : (
                         <div className="inline-flex items-center justify-end gap-2">
-                          <FeishuButton
+                          <Button
                             type="button"
                             variant="secondary"
                             size="sm"
@@ -540,9 +545,9 @@ export function TeamSettingsPage() {
                             onClick={() => openEditMemberDrawer(m)}
                           >
                             编辑
-                          </FeishuButton>
+                          </Button>
                           {m.status === 'ACTIVE' ? (
-                            <FeishuButton
+                            <Button
                               type="button"
                               variant="secondary"
                               size="sm"
@@ -550,9 +555,9 @@ export function TeamSettingsPage() {
                               onClick={() => setDisableTarget(m)}
                             >
                               停用
-                            </FeishuButton>
+                            </Button>
                           ) : (
-                            <FeishuButton
+                            <Button
                               type="button"
                               variant="secondary"
                               size="sm"
@@ -561,35 +566,27 @@ export function TeamSettingsPage() {
                               onClick={() => enableMutation.mutate(m)}
                             >
                               启用
-                            </FeishuButton>
+                            </Button>
                           )}
-                          <Popover
-                            open={openMenuId === m.id}
-                            onOpenChange={(open) => setOpenMenuId(open ? m.id : null)}
-                            align="end"
-                            contentClassName="w-32 p-1"
-                            trigger={
-                              <button
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button
                                 type="button"
+                                variant="secondary"
+                                size="icon"
                                 disabled={isReadOnlyFrozen}
                                 aria-label={`更多操作：${m.displayName}`}
-                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-outline bg-surface text-content-muted transition-colors hover:bg-surface-hover hover:text-content disabled:cursor-not-allowed disabled:opacity-50"
+                                className="text-content-muted hover:text-content"
                               >
                                 <MoreHorizontal className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                              </button>
-                            }
-                          >
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setOpenMenuId(null);
-                                setResetPwdTarget(m);
-                              }}
-                              className="flex w-full items-center rounded-lg px-2.5 py-1.5 text-left text-label font-medium text-content transition-colors hover:bg-surface-hover"
-                            >
-                              重置密码
-                            </button>
-                          </Popover>
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-32">
+                              <DropdownMenuItem onSelect={() => setResetPwdTarget(m)}>
+                                重置密码
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
                         </div>
                       )}
                     </td>
@@ -598,27 +595,27 @@ export function TeamSettingsPage() {
               </tbody>
             </LightTable>
           )}
-        </LarkCard>
+        </Card>
       ) : (
-        <LarkCard className="overflow-hidden p-0">
+        <Card className="overflow-hidden p-0">
           <div className="flex items-center justify-between border-b border-hairline px-5 py-3.5">
             <div className="flex items-center gap-2">
-              <FeishuButton
+              <Button
                 type="button"
                 variant={requestStatusFilter === 'PENDING' ? 'primary' : 'secondary'}
                 size="sm"
                 onClick={() => setRequestStatusFilter('PENDING')}
               >
                 待审批
-              </FeishuButton>
-              <FeishuButton
+              </Button>
+              <Button
                 type="button"
                 variant={requestStatusFilter === 'ALL' ? 'primary' : 'secondary'}
                 size="sm"
                 onClick={() => setRequestStatusFilter('ALL')}
               >
                 全部记录
-              </FeishuButton>
+              </Button>
             </div>
           </div>
 
@@ -632,14 +629,14 @@ export function TeamSettingsPage() {
                 title="暂无待审批加入申请"
                 description="您可以生成邀请链接或二维码分享至工作群，员工提交后将出现在此处。"
                 action={
-                  <FeishuButton
+                  <Button
                     type="button"
                     variant="secondary"
                     disabled={isReadOnlyFrozen}
                     onClick={() => setInviteDrawerOpen(true)}
                   >
                     生成邀请链接
-                  </FeishuButton>
+                  </Button>
                 }
               />
             </div>
@@ -674,7 +671,7 @@ export function TeamSettingsPage() {
                     <td className="px-5 text-right">
                       {req.status === 'PENDING' ? (
                         <div className="inline-flex items-center justify-end gap-2">
-                          <FeishuButton
+                          <Button
                             type="button"
                             variant="primary"
                             size="sm"
@@ -687,8 +684,8 @@ export function TeamSettingsPage() {
                             }}
                           >
                             通过
-                          </FeishuButton>
-                          <FeishuButton
+                          </Button>
+                          <Button
                             type="button"
                             variant="secondary"
                             size="sm"
@@ -699,7 +696,7 @@ export function TeamSettingsPage() {
                             }}
                           >
                             拒绝
-                          </FeishuButton>
+                          </Button>
                         </div>
                       ) : (
                         <span className="text-label text-content-muted">
@@ -712,7 +709,7 @@ export function TeamSettingsPage() {
               </tbody>
             </LightTable>
           )}
-        </LarkCard>
+        </Card>
       )}
 
       {/* 添加 / 编辑成员抽屉 */}
@@ -726,22 +723,22 @@ export function TeamSettingsPage() {
         description={editingMember ? '调整成员姓名、角色或所属营业中门店' : '直接开通门店员工账号，由系统短信下发初始密码'}
         footer={
           <div className="flex items-center justify-end gap-2">
-            <FeishuButton
+            <Button
               type="button"
               variant="secondary"
               disabled={saveMemberMutation.isPending}
               onClick={() => setMemberDrawerOpen(false)}
             >
               取消
-            </FeishuButton>
-            <FeishuButton
+            </Button>
+            <Button
               type="submit"
               form="team-member-form"
               variant="primary"
               loading={saveMemberMutation.isPending}
             >
               {editingMember ? '保存修改' : '确认添加'}
-            </FeishuButton>
+            </Button>
           </div>
         }
       >
@@ -779,14 +776,12 @@ export function TeamSettingsPage() {
                 {...control}
                 disabled={saveMemberMutation.isPending}
                 value={role}
-                onChange={(e) => setRole(e.target.value as MerchantSubRole)}
-              >
-                {MERCHANT_SUB_ROLES.map((r) => (
-                  <option key={r} value={r}>
-                    {USER_ROLE_LABELS[r]}
-                  </option>
-                ))}
-              </SelectInput>
+                onValueChange={(v) => setRole(v as MerchantSubRole)}
+                options={MERCHANT_SUB_ROLES.map((r) => ({
+                  value: r,
+                  label: USER_ROLE_LABELS[r],
+                }))}
+              />
             )}
           </FormField>
 
@@ -796,14 +791,12 @@ export function TeamSettingsPage() {
                 {...control}
                 disabled={saveMemberMutation.isPending}
                 value={storeId}
-                onChange={(e) => setStoreId(e.target.value as StoreId)}
-              >
-                {activeStores.map((st) => (
-                  <option key={st.id} value={st.id}>
-                    {st.name}
-                  </option>
-                ))}
-              </SelectInput>
+                onValueChange={(v) => setStoreId(v as StoreId)}
+                options={activeStores.map((st) => ({
+                  value: st.id,
+                  label: st.name,
+                }))}
+              />
             )}
           </FormField>
 
@@ -837,14 +830,12 @@ export function TeamSettingsPage() {
                   <SelectInput
                     {...control}
                     value={inviteRole}
-                    onChange={(e) => setInviteRole(e.target.value as MerchantSubRole)}
-                  >
-                    {MERCHANT_SUB_ROLES.map((r) => (
-                      <option key={r} value={r}>
-                        {USER_ROLE_LABELS[r]}
-                      </option>
-                    ))}
-                  </SelectInput>
+                    onValueChange={(v) => setInviteRole(v as MerchantSubRole)}
+                    options={MERCHANT_SUB_ROLES.map((r) => ({
+                      value: r,
+                      label: USER_ROLE_LABELS[r],
+                    }))}
+                  />
                 )}
               </FormField>
               <FormField label="预设门店">
@@ -852,14 +843,12 @@ export function TeamSettingsPage() {
                   <SelectInput
                     {...control}
                     value={inviteStoreId}
-                    onChange={(e) => setInviteStoreId(e.target.value as StoreId)}
-                  >
-                    {activeStores.map((st) => (
-                      <option key={st.id} value={st.id}>
-                        {st.name}
-                      </option>
-                    ))}
-                  </SelectInput>
+                    onValueChange={(v) => setInviteStoreId(v as StoreId)}
+                    options={activeStores.map((st) => ({
+                      value: st.id,
+                      label: st.name,
+                    }))}
+                  />
                 )}
               </FormField>
             </div>
@@ -868,15 +857,16 @@ export function TeamSettingsPage() {
                 <SelectInput
                   {...control}
                   value={String(inviteHours)}
-                  onChange={(e) => setInviteHours(Number(e.target.value) as 24 | 168 | 720)}
-                >
-                  <option value="24">24 小时</option>
-                  <option value="168">7 天（推荐）</option>
-                  <option value="720">30 天</option>
-                </SelectInput>
+                  onValueChange={(v) => setInviteHours(Number(v) as 24 | 168 | 720)}
+                  options={[
+                    { value: '24', label: '24 小时' },
+                    { value: '168', label: '7 天（推荐）' },
+                    { value: '720', label: '30 天' },
+                  ]}
+                />
               )}
             </FormField>
-            <FeishuButton
+            <Button
               type="button"
               variant="primary"
               loading={createInviteMutation.isPending}
@@ -885,7 +875,7 @@ export function TeamSettingsPage() {
               className="w-full"
             >
               生成邀请链接
-            </FeishuButton>
+            </Button>
           </div>
 
           {latestInvite ? (
@@ -902,7 +892,7 @@ export function TeamSettingsPage() {
                     {latestInvite.fullUrl}
                   </p>
                   <div className="flex flex-wrap gap-2">
-                    <FeishuButton
+                    <Button
                       type="button"
                       variant="primary"
                       size="sm"
@@ -912,8 +902,8 @@ export function TeamSettingsPage() {
                         <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>复制链接</span>
                       </span>
-                    </FeishuButton>
-                    <FeishuButton
+                    </Button>
+                    <Button
                       type="button"
                       variant="secondary"
                       size="sm"
@@ -923,7 +913,7 @@ export function TeamSettingsPage() {
                         <Download className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>下载二维码</span>
                       </span>
-                    </FeishuButton>
+                    </Button>
                   </div>
                 </div>
               </div>
@@ -956,7 +946,7 @@ export function TeamSettingsPage() {
                       </div>
                     </div>
                     {inv.status === 'ACTIVE' ? (
-                      <FeishuButton
+                      <Button
                         type="button"
                         variant="secondary"
                         size="sm"
@@ -964,7 +954,7 @@ export function TeamSettingsPage() {
                         onClick={() => revokeInviteMutation.mutate(inv)}
                       >
                         撤销
-                      </FeishuButton>
+                      </Button>
                     ) : null}
                   </div>
                 ))}
@@ -988,15 +978,15 @@ export function TeamSettingsPage() {
         }
         footer={
           <div className="flex items-center justify-end gap-2">
-            <FeishuButton
+            <Button
               type="button"
               variant="secondary"
               disabled={disableMutation.isPending}
               onClick={() => setDisableTarget(null)}
             >
               取消
-            </FeishuButton>
-            <FeishuButton
+            </Button>
+            <Button
               type="button"
               variant="danger"
               loading={disableMutation.isPending}
@@ -1005,7 +995,7 @@ export function TeamSettingsPage() {
               }}
             >
               确认停用
-            </FeishuButton>
+            </Button>
           </div>
         }
       >
@@ -1026,15 +1016,15 @@ export function TeamSettingsPage() {
         }
         footer={
           <div className="flex items-center justify-end gap-2">
-            <FeishuButton
+            <Button
               type="button"
               variant="secondary"
               disabled={resetPwdMutation.isPending}
               onClick={() => setResetPwdTarget(null)}
             >
               取消
-            </FeishuButton>
-            <FeishuButton
+            </Button>
+            <Button
               type="button"
               variant="primary"
               loading={resetPwdMutation.isPending}
@@ -1043,7 +1033,7 @@ export function TeamSettingsPage() {
               }}
             >
               确认重置并发送短信
-            </FeishuButton>
+            </Button>
           </div>
         }
       >
@@ -1064,15 +1054,15 @@ export function TeamSettingsPage() {
         }
         footer={
           <div className="flex items-center justify-end gap-2">
-            <FeishuButton
+            <Button
               type="button"
               variant="secondary"
               disabled={approveMutation.isPending}
               onClick={() => setApproveTarget(null)}
             >
               取消
-            </FeishuButton>
-            <FeishuButton
+            </Button>
+            <Button
               type="button"
               variant="primary"
               loading={approveMutation.isPending}
@@ -1081,7 +1071,7 @@ export function TeamSettingsPage() {
               }}
             >
               确认通过
-            </FeishuButton>
+            </Button>
           </div>
         }
       >
@@ -1091,14 +1081,12 @@ export function TeamSettingsPage() {
               <SelectInput
                 {...control}
                 value={approveRole}
-                onChange={(e) => setApproveRole(e.target.value as MerchantSubRole)}
-              >
-                {MERCHANT_SUB_ROLES.map((r) => (
-                  <option key={r} value={r}>
-                    {USER_ROLE_LABELS[r]}
-                  </option>
-                ))}
-              </SelectInput>
+                onValueChange={(v) => setApproveRole(v as MerchantSubRole)}
+                options={MERCHANT_SUB_ROLES.map((r) => ({
+                  value: r,
+                  label: USER_ROLE_LABELS[r],
+                }))}
+              />
             )}
           </FormField>
           <FormField label="最终所属门店">
@@ -1106,14 +1094,12 @@ export function TeamSettingsPage() {
               <SelectInput
                 {...control}
                 value={approveStoreId}
-                onChange={(e) => setApproveStoreId(e.target.value as StoreId)}
-              >
-                {activeStores.map((st) => (
-                  <option key={st.id} value={st.id}>
-                    {st.name}
-                  </option>
-                ))}
-              </SelectInput>
+                onValueChange={(v) => setApproveStoreId(v as StoreId)}
+                options={activeStores.map((st) => ({
+                  value: st.id,
+                  label: st.name,
+                }))}
+              />
             )}
           </FormField>
         </div>
@@ -1129,15 +1115,15 @@ export function TeamSettingsPage() {
         description={rejectTarget ? `拒绝「${rejectTarget.displayName}」的加入申请后，不会创建账号也不占用配额。` : undefined}
         footer={
           <div className="flex items-center justify-end gap-2">
-            <FeishuButton
+            <Button
               type="button"
               variant="secondary"
               disabled={rejectMutation.isPending}
               onClick={() => setRejectTarget(null)}
             >
               取消
-            </FeishuButton>
-            <FeishuButton
+            </Button>
+            <Button
               type="button"
               variant="danger"
               loading={rejectMutation.isPending}
@@ -1146,7 +1132,7 @@ export function TeamSettingsPage() {
               }}
             >
               确认拒绝
-            </FeishuButton>
+            </Button>
           </div>
         }
       >
@@ -1173,10 +1159,10 @@ export function TeamSettingsPage() {
         description={quotaModalMsg ?? undefined}
         footer={
           <div className="flex items-center justify-end gap-2">
-            <FeishuButton type="button" variant="secondary" onClick={() => setQuotaModalMsg(null)}>
+            <Button type="button" variant="secondary" onClick={() => setQuotaModalMsg(null)}>
               我知道了
-            </FeishuButton>
-            <FeishuButton
+            </Button>
+            <Button
               type="button"
               variant="primary"
               onClick={() => {
@@ -1185,7 +1171,7 @@ export function TeamSettingsPage() {
               }}
             >
               前往升级套餐
-            </FeishuButton>
+            </Button>
           </div>
         }
       >

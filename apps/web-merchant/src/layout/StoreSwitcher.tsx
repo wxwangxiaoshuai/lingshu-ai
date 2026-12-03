@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { Check, ChevronsUpDown, Plus, Store } from 'lucide-react';
 import { hasPermission } from '@lingshu/shared/permissions';
-import { Popover, Tooltip } from '@lingshu/ui';
+import { Button, Popover, Tooltip } from '@lingshu/ui';
 import { canSwitchOrManageStore, useMerchantSession } from '../session/merchant-session';
 
 export function StoreSwitcher(props: { collapsed: boolean }) {
@@ -49,20 +49,22 @@ export function StoreSwitcher(props: { collapsed: boolean }) {
   }
 
   const trigger = props.collapsed ? (
-    <button
+    <Button
       type="button"
+      variant="ghost"
       aria-label={`切换门店，当前为 ${currentStore.name}`}
       title={currentStore.name}
-      className="flex h-9 w-full items-center justify-center rounded-lg bg-surface-subtle text-brand-action transition-colors hover:bg-surface-hover"
+      className="h-9 w-full bg-surface-subtle px-0 text-brand-action hover:bg-surface-hover hover:text-brand-action"
     >
       <Store className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-    </button>
+    </Button>
   ) : (
-    <button
+    <Button
       type="button"
+      variant="secondary"
       aria-label={`切换门店，当前为 ${currentStore.name}`}
       title={currentStore.name}
-      className="flex w-full items-center gap-2 rounded-lg border border-outline bg-surface-subtle px-2.5 py-2 text-left transition-colors hover:border-brand/50 hover:bg-surface"
+      className="h-auto w-full justify-start gap-2 bg-surface-subtle px-2.5 py-2 text-left hover:border-brand/50 hover:bg-surface"
     >
       <Store className="h-4 w-4 shrink-0 text-brand-action" strokeWidth={1.75} aria-hidden="true" />
       <div className="min-w-0 flex-1">
@@ -72,7 +74,7 @@ export function StoreSwitcher(props: { collapsed: boolean }) {
         ) : null}
       </div>
       <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-content-muted" strokeWidth={1.75} aria-hidden="true" />
-    </button>
+    </Button>
   );
 
   return (
@@ -90,38 +92,42 @@ export function StoreSwitcher(props: { collapsed: boolean }) {
           const selected = store.id === currentStore.id;
           return (
             <Tooltip key={store.id} content={store.name}>
-              <button
+              <Button
                 type="button"
+                variant="ghost"
+                size="sm"
                 title={store.name}
                 onClick={() => {
                   setCurrentStoreId(store.id);
                   setOpen(false);
                 }}
-                className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-label transition-colors ${
+                className={`h-auto w-full justify-between gap-2 px-2.5 py-2 text-left ${
                   selected
-                    ? 'bg-surface-selected font-medium text-brand-action'
-                    : 'text-content hover:bg-surface-hover'
+                    ? 'bg-surface-selected font-medium text-brand-action hover:bg-surface-selected hover:text-brand-action'
+                    : 'text-content'
                 }`}
               >
                 <span className="min-w-0 truncate">{store.name}</span>
                 {selected ? <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden="true" /> : null}
-              </button>
+              </Button>
             </Tooltip>
           );
         })}
         {canManageStores ? (
           <div className="border-t border-hairline pt-1">
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="sm"
               onClick={() => {
                 setOpen(false);
                 void navigate('/settings/stores');
               }}
-              className="flex w-full items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-label font-medium text-brand-action hover:bg-surface-hover"
+              className="h-auto w-full justify-start gap-1.5 px-2.5 py-1.5 text-brand-action hover:text-brand-action"
             >
               <Plus className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
               <span>管理门店</span>
-            </button>
+            </Button>
           </div>
         ) : null}
       </div>

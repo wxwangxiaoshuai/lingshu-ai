@@ -2,13 +2,11 @@ import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
 import {
-  createInMemoryCreditGateAdapter,
   createRedisCreditGateAdapter,
   type CreditGatePort,
 } from '@lingshu/billing';
 import { createDbPool, type DbPoolHandle } from '@lingshu/db';
 import {
-  createInMemoryLock,
   createRedisClient,
   createRedisLock,
   type DistributedLockPort,
@@ -17,15 +15,9 @@ import {
 import { ApiResult, createLogger } from '@lingshu/shared';
 import { loadEnv, type ApiEnv } from './config/env.js';
 import {
-  createInMemoryDatabaseState,
-  type InMemoryDatabaseState,
-} from './infra/in-memory-db.js';
-import { hashPassword, isStrongPassword } from './infra/security/password.js';
-import {
-  createInMemorySessionStore,
   createRedisSessionStore,
   type SessionStorePort,
-} from './infra/session.store.js';
+} from './infra/session/session.store.js';
 import {
   createPaymentChannelRegistry,
   type PaymentChannelRegistry,
@@ -39,21 +31,18 @@ import {
   createAliyunSmsAdapter,
   createDevFixedSmsAdapter,
   type SmsProviderPort,
-} from './infra/sms.port.js';
+} from './infra/sms/sms.port.js';
 import {
-  createInMemorySmsService,
   createRedisSmsService,
   type SmsService,
-} from './infra/sms.service.js';
+} from './infra/sms/sms.service.js';
 import { registerAdminAuthRoutes } from './modules/auth/admin-auth.routes.js';
 import { createAdminAuthService } from './modules/auth/admin-auth.service.js';
-import { createInMemoryAuthDataStore } from './modules/auth/auth.in-memory.store.js';
 import { createAuthService } from './modules/auth/auth.service.js';
 import { createPgAuthDataStore } from './modules/auth/auth.store.js';
 import type { AuthDataStorePort } from './modules/auth/domain/auth.types.js';
 import { registerMerchantAuthRoutes } from './modules/auth/merchant-auth.routes.js';
 import { registerAdminCreditRoutes } from './modules/credit/admin-credit.routes.js';
-import { createInMemoryCreditStore } from './modules/credit/credit.in-memory.store.js';
 import { createCreditMaintenanceJobs, type CreditMaintenanceJobs } from './modules/credit/credit-maintenance.jobs.js';
 import { createCreditQueryPort, type CreditQueryPort } from './modules/credit/credit-query.port.js';
 import { createCreditService, type CreditService } from './modules/credit/credit.service.js';
@@ -110,12 +99,10 @@ import {
   createOrderFulfillmentRegistry,
   type OrderFulfillmentRegistry,
 } from './modules/order/order-fulfillment.registry.js';
-import { createInMemoryOrderStore } from './modules/order/order.in-memory.store.js';
 import { createOrderQueryPort, type OrderQueryPort } from './modules/order/order-query.port.js';
 import { createOrderService, type OrderService } from './modules/order/order.service.js';
 import { createPgOrderStore, type OrderStorePort } from './modules/order/order.store.js';
 import {
-  createInMemoryOrderSyncThrottle,
   createRedisOrderSyncThrottle,
   type OrderSyncThrottlePort,
 } from './modules/order/order-throttle.js';
@@ -129,19 +116,16 @@ import { registerAdminOverviewRoutes } from './modules/platform-overview/admin-o
 import type { StoreDataStorePort } from './modules/store/domain/store.types.js';
 import { registerMerchantStoreRoutes } from './modules/store/merchant-store.routes.js';
 import { createStoreQueryPort, type StoreMemberPort } from './modules/store/store-query.port.js';
-import { createInMemoryStoreDataStore } from './modules/store/store.in-memory.store.js';
 import { createStoreService } from './modules/store/store.service.js';
 import { createPgStoreDataStore } from './modules/store/store.store.js';
 import { createInviteService } from './modules/team/invite.service.js';
 import { registerMerchantTeamRoutes } from './modules/team/merchant-team.routes.js';
 import { registerPublicInviteRoutes } from './modules/team/public-invite.routes.js';
 import { createStoreMemberAdapter } from './modules/team/team-query.port.js';
-import { createInMemoryTeamDataStore } from './modules/team/team.in-memory.store.js';
 import { createTeamService } from './modules/team/team.service.js';
 import { createPgTeamDataStore, type TeamDataStorePort } from './modules/team/team.store.js';
 import { registerAdminTenantRoutes } from './modules/tenant/admin-tenant.routes.js';
 import { createTenantProvisioningPort, createTenantQueryPort } from './modules/tenant/tenant-query.port.js';
-import { createInMemoryTenantStore } from './modules/tenant/tenant.in-memory.store.js';
 import { createTenantService } from './modules/tenant/tenant.service.js';
 import { createPgTenantStore, type TenantStorePort } from './modules/tenant/tenant.store.js';
 import { createAuthGuards } from './plugins/auth-guard.js';
@@ -200,7 +184,6 @@ export interface BuildAppOptions {
   readonly smsProvider?: SmsProviderPort;
   readonly smsService?: SmsService;
   readonly sessionStore?: SessionStorePort;
-  readonly inMemoryDb?: InMemoryDatabaseState;
   readonly authDataStore?: AuthDataStorePort;
   readonly storeDataStore?: StoreDataStorePort;
   readonly teamDataStore?: TeamDataStorePort;
@@ -244,13 +227,22 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     opts.redis ??
     (env.REDIS_URL ? createRedisClient({ url: env.REDIS_URL, purpose: 'general', logger }) : undefined);
 
-  const lock: DistributedLockPort =
-    opts.lock ?? (redisHandle ? createRedisLock(redisHandle.client, logger) : createInMemoryLock(logger));
+  const requireDb = (name: string): DbPoolHandle => {
+    if (!dbHandle) {
+      throw new Error(`启动失败：缺少 PostgreSQL 连接且未显式注入 ${name}（生产禁止静默降级内存假库）`);
+    }
+    return dbHandle;
+  };
+  const requireRedis = (name: string): RedisHandle => {
+    if (!redisHandle) {
+      throw new Error(`启动失败：缺少 Redis 连接且未显式注入 ${name}（生产禁止静默降级内存假实现）`);
+    }
+    return redisHandle;
+  };
 
-  const memState = dbHandle ? undefined : (opts.inMemoryDb ?? createInMemoryDatabaseState());
+  const lock: DistributedLockPort = opts.lock ?? createRedisLock(requireRedis('lock').client, logger);
 
-  const tenantStore: TenantStorePort =
-    opts.tenantStore ?? (dbHandle ? createPgTenantStore(dbHandle.db) : createInMemoryTenantStore(memState!));
+  const tenantStore: TenantStorePort = opts.tenantStore ?? createPgTenantStore(requireDb('tenantStore').db);
   const tenantQueryPort = createTenantQueryPort(tenantStore);
   const tenantProvisioningPort = createTenantProvisioningPort(tenantStore);
 
@@ -266,31 +258,29 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
 
   const storeDataStore: StoreDataStorePort =
     opts.storeDataStore ??
-    (dbHandle
-      ? createPgStoreDataStore(dbHandle.db, { tenantQuery: tenantQueryPort, storeMember: storeMemberProxy })
-      : createInMemoryStoreDataStore(memState!, { tenantQuery: tenantQueryPort, storeMember: storeMemberProxy }));
+    createPgStoreDataStore(requireDb('storeDataStore').db, {
+      tenantQuery: tenantQueryPort,
+      storeMember: storeMemberProxy,
+    });
   const storeQueryPort = createStoreQueryPort(storeDataStore);
 
   const teamDataStore: TeamDataStorePort =
     opts.teamDataStore ??
-    (dbHandle
-      ? createPgTeamDataStore(dbHandle.db, { tenantQuery: tenantQueryPort, storeQuery: storeQueryPort })
-      : createInMemoryTeamDataStore(memState!, { tenantQuery: tenantQueryPort, storeQuery: storeQueryPort }));
+    createPgTeamDataStore(requireDb('teamDataStore').db, {
+      tenantQuery: tenantQueryPort,
+      storeQuery: storeQueryPort,
+    });
   storeMemberImpl = createStoreMemberAdapter(teamDataStore);
 
   const authDataStore: AuthDataStorePort =
-    opts.authDataStore ??
-    (dbHandle ? createPgAuthDataStore(dbHandle.db) : createInMemoryAuthDataStore(memState!));
+    opts.authDataStore ?? createPgAuthDataStore(requireDb('authDataStore').db);
 
-  const orderStore: OrderStorePort =
-    opts.orderStore ?? (dbHandle ? createPgOrderStore(dbHandle.db) : createInMemoryOrderStore(memState!));
+  const orderStore: OrderStorePort = opts.orderStore ?? createPgOrderStore(requireDb('orderStore').db);
 
-  const creditStore: CreditStorePort =
-    opts.creditStore ?? (dbHandle ? createPgCreditStore(dbHandle.db) : createInMemoryCreditStore(memState!));
+  const creditStore: CreditStorePort = opts.creditStore ?? createPgCreditStore(requireDb('creditStore').db);
 
   const creditGate: CreditGatePort =
-    opts.creditGate ??
-    (redisHandle ? createRedisCreditGateAdapter(redisHandle.client) : createInMemoryCreditGateAdapter());
+    opts.creditGate ?? createRedisCreditGateAdapter(requireRedis('creditGate').client);
 
   const channelRegistry = opts.paymentChannelRegistry ?? createPaymentChannelRegistry();
   let mockWechatState = opts.mockWechatGatewayState;
@@ -321,29 +311,10 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
 
   const orderFulfillmentRegistry = opts.orderFulfillmentRegistry ?? createOrderFulfillmentRegistry();
   const orderSyncThrottle: OrderSyncThrottlePort =
-    opts.orderSyncThrottle ??
-    (redisHandle ? createRedisOrderSyncThrottle(redisHandle.client) : createInMemoryOrderSyncThrottle());
-
-  // 仅非生产内存态联调支持通过环境变量初始化管理员（严禁硬编码密码）
-  if (
-    env.NODE_ENV !== 'production' &&
-    !dbHandle &&
-    !opts.authDataStore &&
-    process.env.ADMIN_SEED_MOBILE &&
-    process.env.ADMIN_SEED_PASSWORD &&
-    isStrongPassword(process.env.ADMIN_SEED_PASSWORD)
-  ) {
-    const passwordHash = await hashPassword(process.env.ADMIN_SEED_PASSWORD);
-    await authDataStore.upsertPlatformAdmin({
-      mobile: process.env.ADMIN_SEED_MOBILE.trim(),
-      displayName: process.env.ADMIN_SEED_NAME?.trim() || '平台管理员',
-      passwordHash,
-    });
-    logger.info({ role: 'platform_admin' }, '非生产内存态已按环境变量初始化平台管理员');
-  }
+    opts.orderSyncThrottle ?? createRedisOrderSyncThrottle(requireRedis('orderSyncThrottle').client);
 
   const sessionStore: SessionStorePort =
-    opts.sessionStore ?? (redisHandle ? createRedisSessionStore(redisHandle.client) : createInMemorySessionStore());
+    opts.sessionStore ?? createRedisSessionStore(requireRedis('sessionStore').client);
 
   const smsProvider: SmsProviderPort =
     opts.smsProvider ??
@@ -366,9 +337,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
 
   const smsService: SmsService =
     opts.smsService ??
-    (redisHandle
-      ? createRedisSmsService({ redis: redisHandle.client, provider: smsProvider, env, logger })
-      : createInMemorySmsService({ provider: smsProvider, env, logger }));
+    createRedisSmsService({ redis: requireRedis('smsService').client, provider: smsProvider, env, logger });
 
   const creditAvailTtlSeconds = env.CREDIT_REDIS_AVAIL_TTL_SECONDS ?? 21_600;
   const creditService = createCreditService({

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Inbox, Sparkles } from 'lucide-react';
-import { FeishuButton } from './index.js';
+import { Button } from './index.js';
 
 export type PageSkeletonVariant = 'dashboard' | 'table' | 'detail' | 'workbench';
 
@@ -89,9 +89,9 @@ export function EmptyState(props: {
         <div className="mt-5">{props.action}</div>
       ) : props.actionLabel && props.onAction ? (
         <div className="mt-5">
-          <FeishuButton type="button" variant="primary" onClick={props.onAction}>
+          <Button type="button" variant="primary" onClick={props.onAction}>
             {props.actionLabel}
-          </FeishuButton>
+          </Button>
         </div>
       ) : null}
     </div>
@@ -116,9 +116,9 @@ export function ComingSoonState(props: {
       <p className="mt-2 max-w-[460px] text-body text-content-muted">{props.description}</p>
       {props.onBackHome ? (
         <div className="mt-6">
-          <FeishuButton type="button" variant="primary" onClick={props.onBackHome}>
+          <Button type="button" variant="primary" onClick={props.onBackHome}>
             返回{props.homeLabel}
-          </FeishuButton>
+          </Button>
         </div>
       ) : null}
     </div>

@@ -1,7 +1,7 @@
 # 飞书锚定基础组件与 4 级通知反馈规范（components-feishu）
 
 > 适用场景：`packages/ui` 组件沉淀，以及商家端/管理端所有弹窗、抽屉、表单、列表、提示与反馈交互。
-> 技术底座：基于 **Tailwind CSS + Radix UI 原语（shadcn/ui 源码模式按飞书 Token 定制）+ `sonner`**，拒绝裸引重型 ERP 组件库。
+> 技术底座：基于 **Tailwind CSS + Radix UI 原语 + shadcn/ui 架构（`cn` + `cva` + `@radix-ui/react-*` 按飞书 Token 定制）+ `sonner`**，拒绝裸引重型 ERP 组件库，**严禁业务层直接使用原生 `<button>` / `<input>` / `<select>` / `<option>` / `<textarea>`**。缺失组件或变体必须先在 `packages/ui` 基于 Radix + shadcn 封装后再复用。
 
 ## 1. 容器选型铁律（飞书“不打断心流”原则）
 

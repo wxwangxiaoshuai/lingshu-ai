@@ -7,8 +7,8 @@ import {
   type UserRole,
   type UserStatus,
 } from '@lingshu/shared';
-import type { InMemoryDatabaseState } from '../../infra/in-memory-db.js';
-import type { TenantStorePort } from './tenant.store.js';
+import type { InMemoryDatabaseState } from '../in-memory-db.js';
+import type { TenantStorePort } from '../../../src/modules/../../src/modules/tenant/tenant.store.js';
 
 /** 无 PG 单测用内存版 TenantStore（共享 InMemoryDatabaseState） */
 export function createInMemoryTenantStore(state: InMemoryDatabaseState): TenantStorePort {

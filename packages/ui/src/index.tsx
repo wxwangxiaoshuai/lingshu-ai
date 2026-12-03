@@ -1,8 +1,20 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Sparkles, X } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
 
 export { toast };
+export { cn } from './utils/cn.js';
+export { Button, buttonVariants, type ButtonProps } from './button.js';
+export { Textarea, type TextareaProps } from './textarea.js';
+export { SelectInput, type SelectInputProps, type SelectOption } from './select.js';
+export {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  type DropdownMenuItemProps,
+} from './dropdown-menu.js';
 export { BrandMark, BrandLogo, type BrandMarkProps, type BrandLogoProps } from './brand-logo.js';
 export { Modal, Drawer } from './dialog.js';
 export { Notification } from './notification.js';
@@ -12,13 +24,11 @@ export {
   PhoneInput,
   SmsCodeInput,
   PasswordInput,
-  SelectInput,
   UnderlineTabs,
   type TextInputProps,
   type PhoneInputProps,
   type SmsCodeInputProps,
   type PasswordInputProps,
-  type SelectInputProps,
   type UnderlineTabItem,
 } from './form-field.js';
 export { LightTable, InlineCallout, A2UISurface, StepRail, type StepRailItem } from './surfaces.js';
@@ -46,48 +56,7 @@ export {
 } from './error-page.js';
 export { AppErrorBoundary, type AppErrorBoundaryProps } from './error-boundary.js';
 
-/** 飞书极简零紫色按钮：轻盈圆角、单视觉区块内最多 1 个 primary 按钮 */
-export function FeishuButton(
-  props: ButtonHTMLAttributes<HTMLButtonElement> & {
-    variant?: 'primary' | 'secondary' | 'danger';
-    size?: 'sm' | 'md' | 'lg';
-    loading?: boolean;
-  },
-) {
-  const { variant = 'secondary', size = 'md', className = '', loading = false, disabled, children, ...rest } = props;
-  const heightCls = {
-    sm: 'h-control-sm px-3 text-label',
-    md: 'h-control-md px-4 text-body',
-    lg: 'h-control-lg px-5 text-body',
-  }[size];
-  const variantCls =
-    variant === 'primary'
-      ? 'bg-brand text-on-action hover:bg-brand-action active:bg-brand-strong shadow-xs'
-      : variant === 'danger'
-        ? 'bg-danger text-on-action hover:opacity-90'
-        : 'border border-outline bg-surface text-content hover:bg-surface-subtle';
-
-  return (
-    <button
-      {...rest}
-      disabled={disabled || loading}
-      aria-busy={loading || rest['aria-busy']}
-      className={`inline-flex items-center justify-center rounded-lg font-medium transition-all disabled:cursor-not-allowed disabled:opacity-50 ${heightCls} ${variantCls} ${className}`}
-    >
-      <span className="grid place-items-center">
-        <span className={loading ? 'opacity-0 [grid-area:1/1]' : '[grid-area:1/1]'}>{children}</span>
-        {loading && (
-          <span
-            aria-hidden="true"
-            className="size-3.5 rounded-full border-2 border-current border-r-transparent motion-safe:animate-spin [grid-area:1/1]"
-          />
-        )}
-      </span>
-    </button>
-  );
-}
-
-/** 飞书风语义状态胶囊 */
+/** 灵枢风语义状态胶囊 */
 export function StatusBadge(props: {
   tone?: 'blue' | 'green' | 'orange' | 'red' | 'gray';
   children: ReactNode;
@@ -123,8 +92,8 @@ export function MetricCapsule(props: {
   );
 }
 
-/** 飞书 1px 极轻描边卡片容器 */
-export function LarkCard(props: { children: ReactNode; className?: string }) {
+/** 灵枢 1px 极轻描边卡片容器 */
+export function Card(props: { children: ReactNode; className?: string }) {
   return <div className={`rounded-2xl border border-outline bg-surface p-5 ${props.className ?? ''}`}>{props.children}</div>;
 }
 
@@ -139,7 +108,7 @@ export function TopBanner(props: { tone: 'warn' | 'error'; message: string; acti
   );
 }
 
-/** 飞书风悬浮轻盈福利/引导条（圆角内嵌卡片、微渐变冰蓝底、紧凑 CTA 胶囊，替代生硬通栏横幅） */
+/** 灵枢风悬浮轻盈福利/引导条（圆角内嵌卡片、微渐变冰蓝底、紧凑 CTA 胶囊，替代生硬通栏横幅） */
 export function DismissibleNoticeBar(props: {
   badge?: string;
   message: string;
@@ -189,7 +158,7 @@ export function DismissibleNoticeBar(props: {
   );
 }
 
-/** 飞书风 401/会话失效自动跳转过渡视图（免去用户手动点击确认，直接展示轻盈加载并跳转登录页） */
+/** 灵枢风 401/会话失效自动跳转过渡视图（免去用户手动点击确认，直接展示轻盈加载并跳转登录页） */
 export function AuthRedirectingView(props: { message?: string }) {
   return (
     <div
@@ -208,7 +177,7 @@ export function AuthRedirectingView(props: { message?: string }) {
   );
 }
 
-/** L1 顶部居中轻 Toast 宿主（飞书风语义配色：成功绿、信息蓝、警告琥珀、错误珊瑚红） */
+/** L1 顶部居中轻 Toast 宿主（灵枢风语义配色：成功绿、信息蓝、警告琥珀、错误珊瑚红） */
 export function AppToaster() {
   return (
     <>

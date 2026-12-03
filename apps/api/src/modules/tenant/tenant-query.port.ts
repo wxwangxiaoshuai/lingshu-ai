@@ -4,7 +4,7 @@ import type {
   AuthIdentityStore,
   AuthIdentityTenant,
   AuthIdentityUser,
-} from '../../infra/auth-identity.js';
+} from '../../infra/session/auth-identity.js';
 import type { TenantStorePort } from './tenant.store.js';
 
 export interface TenantQuotaSnapshot {

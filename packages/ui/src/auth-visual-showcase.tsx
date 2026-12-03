@@ -86,7 +86,7 @@ const LEFT_CANVAS_STYLE: CSSProperties = {
 };
 
 /**
- * 飞书风轻盈科技感认证页左侧展示区：
+ * 灵枢风轻盈科技感认证页左侧展示区：
  * 通透冰蓝/青渐变画布 + 2×2 纯白微磨砂悬浮价值卡，零沉重外框、零紫色、100% 语义 Token
  */
 export function AuthVisualShowcase({ variant = 'merchant', highlights }: AuthVisualShowcaseProps) {
@@ -140,7 +140,7 @@ export function AuthVisualShowcase({ variant = 'merchant', highlights }: AuthVis
           </p>
         </div>
 
-        {/* 2x2 飞书风悬浮纯白数据/能力卡片 */}
+        {/* 2x2 灵枢风悬浮纯白数据/能力卡片 */}
         <div className="grid grid-cols-2 gap-3.5">
           {cards.map((card) => (
             <div

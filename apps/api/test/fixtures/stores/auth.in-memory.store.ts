@@ -2,8 +2,8 @@ import { IdFactory, type TenantId, type UserRole, type UserStatus } from '@lings
 import {
   createInMemoryDatabaseState,
   type InMemoryDatabaseState,
-} from '../../infra/in-memory-db.js';
-import type { AuthDataStorePort } from './domain/auth.types.js';
+} from '../in-memory-db.js';
+import type { AuthDataStorePort } from '../../../src/modules/../../src/modules/auth/domain/auth.types.js';
 
 export interface InMemoryAuthDataStore extends AuthDataStorePort {
   readonly state: InMemoryDatabaseState;

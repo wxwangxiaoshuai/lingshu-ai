@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import { toast } from 'sonner';
-import { FeishuButton } from './index.js';
+import { Button } from './index.js';
 import { ErrorIllustration } from './error-illustrations.js';
 
 export type ErrorPageVariant = '401' | '403' | '404' | '429' | '500' | 'network';
@@ -124,7 +124,7 @@ export function ErrorPage(props: ErrorPageProps) {
         {(resolvedPrimaryAction || resolvedSecondaryAction) ? (
           <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
             {resolvedPrimaryAction ? (
-              <FeishuButton
+              <Button
                 type="button"
                 variant="primary"
                 loading={props.primaryLoading}
@@ -132,12 +132,12 @@ export function ErrorPage(props: ErrorPageProps) {
                 onClick={resolvedPrimaryAction}
               >
                 {primaryText}
-              </FeishuButton>
+              </Button>
             ) : null}
             {resolvedSecondaryAction ? (
-              <FeishuButton type="button" variant="secondary" onClick={resolvedSecondaryAction}>
+              <Button type="button" variant="secondary" onClick={resolvedSecondaryAction}>
                 {props.secondaryLabel ?? preset.secondaryLabel}
-              </FeishuButton>
+              </Button>
             ) : null}
           </div>
         ) : null}

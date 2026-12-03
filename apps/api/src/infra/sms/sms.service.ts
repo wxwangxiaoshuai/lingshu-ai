@@ -1,7 +1,7 @@
 import { createHash, randomInt } from 'node:crypto';
 import type { RedisHandle } from '@lingshu/redis';
 import { AppError, RedisKeys, type Logger, type SmsScene, type TraceId } from '@lingshu/shared';
-import type { ApiEnv } from '../config/env.js';
+import type { ApiEnv } from '../../config/env.js';
 import { maskMobile, type SmsProviderPort } from './sms.port.js';
 
 type RedisClient = RedisHandle['client'];
@@ -170,114 +170,6 @@ export function createRedisSmsService(deps: {
         );
         throw AppError.smsInvalid('验证码无效或已过期，请重新获取');
       }
-    },
-  };
-}
-
-interface MemoryCodeEntry {
-  codeHash: string;
-  attempts: number;
-  expiresAt: number;
-}
-
-interface MemoryCounterEntry {
-  count: number;
-  expiresAt: number;
-}
-
-export function createInMemorySmsService(deps: {
-  provider: SmsProviderPort;
-  env: ApiEnv;
-  logger: Logger;
-  now?: () => number;
-}): SmsService {
-  const nowFn = deps.now ?? (() => Date.now());
-  const codes = new Map<string, MemoryCodeEntry>();
-  const cooldowns = new Map<string, number>();
-  const dailyCounts = new Map<string, MemoryCounterEntry>();
-  const ipCounts = new Map<string, MemoryCounterEntry>();
-
-  return {
-    async sendVerificationCode(input) {
-      const now = nowFn();
-      const cdKey = RedisKeys.smsCooldown(input.scene, input.mobile);
-      const cdUntil = cooldowns.get(cdKey);
-      if (cdUntil && cdUntil > now) {
-        const remaining = Math.ceil((cdUntil - now) / 1000);
-        throw AppError.smsRateLimited(`获取验证码过于频繁，请 ${remaining} 秒后重试`, remaining);
-      }
-
-      const { yyyymmdd, yyyymmddhh } = getShanghaiParts(new Date(now));
-      const dayKey = RedisKeys.smsDaily(input.mobile, yyyymmdd);
-      const prevDay = dailyCounts.get(dayKey);
-      const curDayCount = prevDay && prevDay.expiresAt > now ? prevDay.count : 0;
-      if (curDayCount >= MAX_DAILY_PER_MOBILE) {
-        throw AppError.smsRateLimited('今日获取次数已达上限，请明日再试');
-      }
-
-      const ipKey = RedisKeys.smsIp(input.clientIp, yyyymmddhh);
-      const prevIp = ipCounts.get(ipKey);
-      const curIpCount = prevIp && prevIp.expiresAt > now ? prevIp.count : 0;
-      if (curIpCount >= MAX_HOURLY_PER_IP) {
-        throw AppError.smsRateLimited('当前网络请求过于频繁，请稍后再试');
-      }
-
-      cooldowns.set(cdKey, now + COOLDOWN_SECONDS * 1000);
-      const code = resolveCodeForEnv(deps.env);
-      try {
-        await deps.provider.sendCode({
-          mobile: input.mobile,
-          scene: input.scene,
-          code,
-          traceId: input.traceId,
-        });
-      } catch (err) {
-        cooldowns.delete(cdKey);
-        throw err;
-      }
-
-      dailyCounts.set(dayKey, {
-        count: curDayCount + 1,
-        expiresAt: prevDay && prevDay.expiresAt > now ? prevDay.expiresAt : now + 86_400_000,
-      });
-      ipCounts.set(ipKey, {
-        count: curIpCount + 1,
-        expiresAt: prevIp && prevIp.expiresAt > now ? prevIp.expiresAt : now + 3_600_000,
-      });
-
-      const codeKey = RedisKeys.smsCode(input.scene, input.mobile);
-      codes.set(codeKey, {
-        codeHash: sha256(code),
-        attempts: 0,
-        expiresAt: now + CODE_TTL_SECONDS * 1000,
-      });
-
-      return { cooldownSeconds: COOLDOWN_SECONDS };
-    },
-
-    async verifyAndConsumeCode(input) {
-      const now = nowFn();
-      const codeKey = RedisKeys.smsCode(input.scene, input.mobile);
-      const entry = codes.get(codeKey);
-      if (!entry || entry.expiresAt <= now) {
-        codes.delete(codeKey);
-        throw AppError.smsInvalid('验证码无效或已过期，请重新获取');
-      }
-
-      if (entry.codeHash === sha256(input.code)) {
-        codes.delete(codeKey);
-        return;
-      }
-
-      entry.attempts += 1;
-      if (entry.attempts >= MAX_VERIFY_ATTEMPTS) {
-        codes.delete(codeKey);
-      }
-      deps.logger.warn(
-        { scene: input.scene, mobile: maskMobile(input.mobile), attempts: entry.attempts },
-        '短信验证码校验未通过',
-      );
-      throw AppError.smsInvalid('验证码无效或已过期，请重新获取');
     },
   };
 }

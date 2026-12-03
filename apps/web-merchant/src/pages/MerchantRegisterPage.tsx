@@ -8,7 +8,7 @@ import {
 } from '@lingshu/shared/enums';
 import {
   AuthLayout,
-  FeishuButton,
+  Button,
   FormField,
   InlineCallout,
   PasswordInput,
@@ -283,23 +283,21 @@ export function MerchantRegisterPage() {
                 {...control}
                 disabled={submitting}
                 value={industry}
-                onChange={(e) => {
-                  setIndustry(e.target.value as TenantIndustry | '');
+                placeholder="请选择行业"
+                onValueChange={(next) => {
+                  setIndustry(next as TenantIndustry | '');
                   if (industryError) setIndustryError(undefined);
                 }}
-              >
-                <option value="">请选择行业</option>
-                {TENANT_INDUSTRIES.map((key) => (
-                  <option key={key} value={key}>
-                    {TENANT_INDUSTRY_LABELS[key]}
-                  </option>
-                ))}
-              </SelectInput>
+                options={TENANT_INDUSTRIES.map((key) => ({
+                  value: key,
+                  label: TENANT_INDUSTRY_LABELS[key],
+                }))}
+              />
             )}
           </FormField>
         </div>
 
-        <FeishuButton
+        <Button
           type="submit"
           variant="primary"
           size="lg"
@@ -307,7 +305,7 @@ export function MerchantRegisterPage() {
           className="w-full"
         >
           注册并进入工作台
-        </FeishuButton>
+        </Button>
 
         <div className="flex items-center justify-center gap-1 pt-1 text-body text-content-muted">
           <span>已有账号？</span>

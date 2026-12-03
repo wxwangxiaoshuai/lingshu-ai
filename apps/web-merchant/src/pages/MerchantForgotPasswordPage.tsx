@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router';
 import { Lock } from 'lucide-react';
 import {
   AuthLayout,
-  FeishuButton,
+  Button,
   FormField,
   InlineCallout,
   PasswordInput,
@@ -185,7 +185,7 @@ export function MerchantForgotPasswordPage() {
           )}
         </FormField>
 
-        <FeishuButton
+        <Button
           type="submit"
           variant="primary"
           size="lg"
@@ -193,7 +193,7 @@ export function MerchantForgotPasswordPage() {
           className="w-full"
         >
           重置密码
-        </FeishuButton>
+        </Button>
 
         <div className="flex items-center justify-center pt-1 text-body">
           <Link to="/login" className="font-medium text-brand hover:underline">

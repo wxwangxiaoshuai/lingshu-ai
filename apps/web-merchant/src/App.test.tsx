@@ -227,7 +227,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     renderMerchantApp('/login', { status: 'unauthenticated', user: null, tenant: null });
     expect(screen.getByRole('tab', { name: '密码登录' }).getAttribute('aria-selected')).toBe('true');
 
-    fireEvent.click(screen.getByRole('tab', { name: '验证码登录' }));
+    fireEvent.mouseDown(screen.getByRole('tab', { name: '验证码登录' }), { button: 0 });
     expect(screen.getByRole('tab', { name: '验证码登录' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByRole('button', { name: '获取验证码' })).toBeTruthy();
     cleanup();

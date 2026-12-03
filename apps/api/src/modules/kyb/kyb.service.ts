@@ -19,8 +19,8 @@ import {
   type FaceVerifyProviderPort,
   type ProviderRegistry,
 } from '../../infra/kyb/kyb-provider.port.js';
-import { maskMobile } from '../../infra/sms.port.js';
-import type { SmsService } from '../../infra/sms.service.js';
+import { maskMobile } from '../../infra/sms/sms.port.js';
+import type { SmsService } from '../../infra/sms/sms.service.js';
 import type { FileQueryPort } from '../file/file-query.port.js';
 import type { OrderQueryPort } from '../order/order-query.port.js';
 import {

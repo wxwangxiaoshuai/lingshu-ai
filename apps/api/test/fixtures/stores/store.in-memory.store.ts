@@ -1,8 +1,8 @@
 import { AppError, IdFactory, type StoreId, type StoreStatus, type TenantId } from '@lingshu/shared';
-import type { InMemoryDatabaseState } from '../../infra/in-memory-db.js';
-import type { TenantQueryPort } from '../tenant/tenant-query.port.js';
-import type { StoreBasicInfo, StoreDataStorePort, StoreManageEntity } from './domain/store.types.js';
-import type { StoreMemberPort } from './store-query.port.js';
+import type { InMemoryDatabaseState } from '../in-memory-db.js';
+import type { TenantQueryPort } from '../../../src/modules/tenant/tenant-query.port.js';
+import type { StoreBasicInfo, StoreDataStorePort, StoreManageEntity } from '../../../src/modules/../../src/modules/store/domain/store.types.js';
+import type { StoreMemberPort } from '../../../src/modules/../../src/modules/store/store-query.port.js';
 
 function toStoreEntity(
   row: {

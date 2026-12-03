@@ -8,8 +8,8 @@ import {
   type UserId,
 } from '@lingshu/shared';
 import { generateReadableInitialPassword, hashPassword } from '../../infra/security/password.js';
-import type { SessionStorePort } from '../../infra/session.store.js';
-import { maskMobile, type SmsProviderPort } from '../../infra/sms.port.js';
+import type { SessionStorePort } from '../../infra/session/session.store.js';
+import { maskMobile, type SmsProviderPort } from '../../infra/sms/sms.port.js';
 import { toMaskedMemberDto } from './domain/team.rules.js';
 import type {
   SubAccountQuotaSummaryDto,

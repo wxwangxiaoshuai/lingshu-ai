@@ -1,7 +1,7 @@
 import { AppError, type Logger, type TenantContext, type TenantId, type TraceId, type UserId } from '@lingshu/shared';
 import { verifyPassword } from '../../infra/security/password.js';
-import type { SessionRecord, SessionStorePort } from '../../infra/session.store.js';
-import type { AuthIdentityUser } from '../../infra/auth-identity.js';
+import type { SessionRecord, SessionStorePort } from '../../infra/session/session.store.js';
+import type { AuthIdentityUser } from '../../infra/session/auth-identity.js';
 import { buildAdminPayload } from './domain/auth.rules.js';
 import type { AdminSessionPayload, AuthDataStorePort } from './domain/auth.types.js';
 

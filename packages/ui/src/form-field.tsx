@@ -3,8 +3,8 @@ import {
   useState,
   type InputHTMLAttributes,
   type ReactNode,
-  type SelectHTMLAttributes,
 } from 'react';
+import * as TabsPrimitive from '@radix-ui/react-tabs';
 import { ChevronDown, Eye, EyeOff } from 'lucide-react';
 
 type FieldControlProps = {
@@ -13,7 +13,7 @@ type FieldControlProps = {
   'aria-invalid'?: true;
 };
 
-/** 飞书风公共表单字段容器：克制标签、轻盈间距与内联校验提示 */
+/** 灵枢风公共表单字段容器：克制标签、轻盈间距与内联校验提示 */
 export function FormField({
   id,
   label,
@@ -61,7 +61,7 @@ export function FormField({
   );
 }
 
-/** 飞书 Universe Design 统一输入框外壳样式：浅灰细边框 + Hover 提亮 + 单层柔和蓝光焦点环 */
+/** 灵枢设计系统 统一输入框外壳样式：浅灰细边框 + Hover 提亮 + 单层柔和蓝光焦点环 */
 const INPUT_SHELL_BASE =
   'group flex h-control-lg w-full items-center rounded-lg border bg-surface transition-all duration-150';
 const INPUT_SHELL_NORMAL =
@@ -74,7 +74,7 @@ export interface TextInputProps extends InputHTMLAttributes<HTMLInputElement> {
   readonly suffix?: ReactNode;
 }
 
-/** 飞书风公共文本输入框（全端统一） */
+/** 灵枢风公共文本输入框（全端统一） */
 export function TextInput({
   className = '',
   prefixIcon,
@@ -115,7 +115,7 @@ export interface PhoneInputProps extends Omit<InputHTMLAttributes<HTMLInputEleme
   readonly countryCode?: string;
 }
 
-/** 飞书风统一手机号输入框（+86 区号分隔 + 11 位手机号，全端公共复用） */
+/** 灵枢风统一手机号输入框（+86 区号分隔 + 11 位手机号，全端公共复用） */
 export function PhoneInput({
   countryCode = '+86',
   className = '',
@@ -156,7 +156,7 @@ export interface SmsCodeInputProps extends Omit<InputHTMLAttributes<HTMLInputEle
   readonly onSendCode: () => void;
 }
 
-/** 飞书风内嵌动作验证码输入框（框内右侧「获取验证码」/「60s 后重发」，轻盈一体化） */
+/** 灵枢风内嵌动作验证码输入框（框内右侧「获取验证码」/「60s 后重发」，轻盈一体化） */
 export function SmsCodeInput({
   cooldownSeconds,
   sending = false,
@@ -194,7 +194,7 @@ export interface PasswordInputProps extends Omit<InputHTMLAttributes<HTMLInputEl
   readonly prefixIcon?: ReactNode;
 }
 
-/** 飞书风密码输入框（单眼睛显隐切换，已通过 CSS 屏蔽浏览器原生重复图标） */
+/** 灵枢风密码输入框（单眼睛显隐切换，已通过 CSS 屏蔽浏览器原生重复图标） */
 export function PasswordInput({ className = '', prefixIcon, ...props }: PasswordInputProps) {
   const [visible, setVisible] = useState(false);
   return (
@@ -223,48 +223,12 @@ export function PasswordInput({ className = '', prefixIcon, ...props }: Password
   );
 }
 
-export interface SelectInputProps extends SelectHTMLAttributes<HTMLSelectElement> {
-  readonly children: ReactNode;
-}
-
-/** 飞书风公共下拉选择框（与 TextInput 100% 一致的边框、高度与焦点环） */
-export function SelectInput({
-  className = '',
-  'aria-invalid': ariaInvalid,
-  disabled,
-  children,
-  ...props
-}: SelectInputProps) {
-  const isInvalid = Boolean(ariaInvalid);
-  return (
-    <div
-      className={`relative ${INPUT_SHELL_BASE} ${isInvalid ? INPUT_SHELL_INVALID : INPUT_SHELL_NORMAL} ${
-        disabled ? 'bg-surface-subtle opacity-65' : ''
-      } ${className}`}
-    >
-      <select
-        {...props}
-        disabled={disabled}
-        aria-invalid={ariaInvalid}
-        className="h-full w-full appearance-none bg-transparent pl-3.5 pr-9 text-body text-content focus:outline-none disabled:cursor-not-allowed"
-      >
-        {children}
-      </select>
-      <ChevronDown
-        className="pointer-events-none absolute right-3 h-4 w-4 text-content-muted"
-        strokeWidth={1.75}
-        aria-hidden="true"
-      />
-    </div>
-  );
-}
-
 export interface UnderlineTabItem<T extends string> {
   readonly value: T;
   readonly label: string;
 }
 
-/** 飞书风轻盈下划线 Tab 切换条（无沉重通栏灰线，激活态飞书蓝短圆角下划线） */
+/** 灵枢风轻盈下划线 Tab 切换条（基于 Radix Tabs 原语，激活态品牌蓝短圆角下划线） */
 export function UnderlineTabs<T extends string>(props: {
   ariaLabel: string;
   items: readonly UnderlineTabItem<T>[];
@@ -272,44 +236,35 @@ export function UnderlineTabs<T extends string>(props: {
   onChange: (next: T) => void;
 }) {
   return (
-    <div
-      role="tablist"
-      aria-label={props.ariaLabel}
-      className="flex items-center gap-6"
-      onKeyDown={(e) => {
-        if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-        const idx = props.items.findIndex((i) => i.value === props.value);
-        if (idx === -1) return;
-        const nextIdx =
-          e.key === 'ArrowRight'
-            ? (idx + 1) % props.items.length
-            : (idx - 1 + props.items.length) % props.items.length;
-        props.onChange(props.items[nextIdx]!.value);
-      }}
+    <TabsPrimitive.Root
+      value={props.value}
+      onValueChange={(next) => props.onChange(next as T)}
     >
-      {props.items.map((item) => {
-        const active = item.value === props.value;
-        return (
-          <button
-            key={item.value}
-            type="button"
-            role="tab"
-            aria-selected={active}
-            onClick={() => props.onChange(item.value)}
-            className={`relative pb-2.5 text-body font-medium transition-colors ${
-              active ? 'text-brand' : 'text-content-muted hover:text-content'
-            }`}
-          >
-            {item.label}
-            {active ? (
-              <span
-                className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-brand"
-                aria-hidden="true"
-              />
-            ) : null}
-          </button>
-        );
-      })}
-    </div>
+      <TabsPrimitive.List
+        aria-label={props.ariaLabel}
+        className="flex items-center gap-6"
+      >
+        {props.items.map((item) => {
+          const active = item.value === props.value;
+          return (
+            <TabsPrimitive.Trigger
+              key={item.value}
+              value={item.value}
+              className={`relative pb-2.5 text-body font-medium transition-colors focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30 ${
+                active ? 'text-brand' : 'text-content-muted hover:text-content'
+              }`}
+            >
+              {item.label}
+              {active ? (
+                <span
+                  className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-brand"
+                  aria-hidden="true"
+                />
+              ) : null}
+            </TabsPrimitive.Trigger>
+          );
+        })}
+      </TabsPrimitive.List>
+    </TabsPrimitive.Root>
   );
 }
