@@ -59,7 +59,7 @@ function ReachEntryPage() {
       return;
     }
     try {
-      await merchantAuthApi.checkReachAccess(capability);
+      await merchantAuthApi.checkKybVerification();
       toast.success(capability === 'live' ? '直播助播权限校验通过' : 'AI 外呼权限校验通过');
     } catch (err) {
       if (err instanceof MerchantApiError && err.action === 'COMPLETE_KYB') {

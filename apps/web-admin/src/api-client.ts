@@ -188,7 +188,7 @@ export const adminAuthApi = {
 
   kickTenant(tenantId: TenantId, reason?: string) {
     return adminFetch<{ tenantId: TenantId; revokedUsers: number; revokedSessions: number }>(
-      `/api/v1/admin/tenants/${encodeURIComponent(tenantId)}/kick`,
+      `/api/v1/admin/auth/tenants/${encodeURIComponent(tenantId)}/kick`,
       {
         method: 'POST',
         body: JSON.stringify(reason ? { reason } : {}),

@@ -3,53 +3,22 @@ import {
   USER_ROLE_LABELS,
   type Logger,
   type MerchantSubRole,
-  type PlanCode,
   type StoreId,
-  type StoreStatus,
   type TenantContext,
   type UserId,
-  type UserRole,
-  type UserStatus,
 } from '@lingshu/shared';
+import { generateReadableInitialPassword, hashPassword } from '../../infra/security/password.js';
 import type { SessionStorePort } from '../../infra/session.store.js';
 import { maskMobile, type SmsProviderPort } from '../../infra/sms.port.js';
-import { generateReadableInitialPassword, hashPassword } from '../auth/password.js';
-import type { TeamDataStorePort, TeamMemberEntity, TeamMembersFilter } from './team.store.js';
+import { toMaskedMemberDto } from './domain/team.rules.js';
+import type {
+  SubAccountQuotaSummaryDto,
+  TeamDataStorePort,
+  TeamMemberDto,
+  TeamMembersFilter,
+} from './domain/team.types.js';
 
-export interface TeamMemberDto {
-  readonly id: UserId;
-  readonly mobile: string;
-  readonly displayName: string;
-  readonly role: UserRole;
-  readonly roleLabel: string;
-  readonly storeId: StoreId | null;
-  readonly storeName: string | null;
-  readonly storeStatus: StoreStatus | null;
-  readonly status: UserStatus;
-  readonly createdAt: string;
-}
-
-export interface SubAccountQuotaSummaryDto {
-  readonly activeCount: number;
-  readonly maxSubAccounts: number;
-  readonly planCode: PlanCode;
-  readonly planName: string;
-}
-
-export function toMaskedMemberDto(entity: TeamMemberEntity): TeamMemberDto {
-  return {
-    id: entity.id,
-    mobile: maskMobile(entity.mobile),
-    displayName: entity.displayName,
-    role: entity.role,
-    roleLabel: USER_ROLE_LABELS[entity.role],
-    storeId: entity.storeId,
-    storeName: entity.role === 'tenant_owner' ? '全部门店' : entity.storeName,
-    storeStatus: entity.storeStatus,
-    status: entity.status,
-    createdAt: entity.createdAt.toISOString(),
-  };
-}
+export type { SubAccountQuotaSummaryDto, TeamMemberDto } from './domain/team.types.js';
 
 export function createTeamService(deps: {
   teamStore: TeamDataStorePort;
@@ -112,31 +81,16 @@ export function createTeamService(deps: {
       } catch {
         smsSent = false;
         deps.logger.error(
-          {
-            traceId: ctx.traceId,
-            tenantId: ctx.tenantId,
-            userId: created.member.id,
-            mobile: maskMobile(input.mobile),
-          },
+          { traceId: ctx.traceId, tenantId: ctx.tenantId, userId: created.member.id, mobile: maskMobile(input.mobile) },
           '新成员初始密码短信发送失败（已隐藏明文）',
         );
       }
 
       deps.logger.info(
-        {
-          traceId: ctx.traceId,
-          tenantId: ctx.tenantId,
-          userId: created.member.id,
-          role: input.role,
-          smsSent,
-        },
+        { traceId: ctx.traceId, tenantId: ctx.tenantId, userId: created.member.id, role: input.role, smsSent },
         '主理人直接创建子账号成功',
       );
-
-      return {
-        member: toMaskedMemberDto(created.member),
-        smsSent,
-      };
+      return { member: toMaskedMemberDto(created.member), smsSent };
     },
 
     async updateMember(
@@ -148,11 +102,7 @@ export function createTeamService(deps: {
       const revokedSessions = res.shouldRevokeSessions
         ? await deps.sessionStore.revokeUserSessions('merchant', userId)
         : 0;
-
-      return {
-        member: toMaskedMemberDto(res.member),
-        revokedSessions,
-      };
+      return { member: toMaskedMemberDto(res.member), revokedSessions };
     },
 
     async disableMember(
@@ -210,7 +160,6 @@ export function createTeamService(deps: {
         { traceId: ctx.traceId, tenantId: ctx.tenantId, userId, smsSent, revokedSessions },
         '主理人已重置子账号密码并强踢旧会话',
       );
-
       return { userId, smsSent, revokedSessions };
     },
   };

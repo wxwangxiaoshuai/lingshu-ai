@@ -3,9 +3,7 @@ import { z } from 'zod';
 import {
   ApiResult,
   SmsSceneSchema,
-  TenantIdSchema,
   TenantIndustrySchema,
-  UserIdSchema,
 } from '@lingshu/shared';
 import { resolveCookieSecure, type ApiEnv } from '../../config/env.js';
 import { clearSessionCookie, setSessionCookie, type AuthGuards } from '../../plugins/auth-guard.js';
@@ -57,16 +55,6 @@ const ResetPasswordBodySchema = z.object({
   code: SmsCodeSchema,
   newPassword: PasswordSchema,
 });
-
-const ReachAccessCheckBodySchema = z.object({
-  capability: z.enum(['live', 'outbound_call']),
-});
-
-const KickReasonBodySchema = z
-  .object({
-    reason: z.string().trim().max(200).optional(),
-  })
-  .optional();
 
 /** 商家端认证与会话接口（挂入 prefix: /api/v1/merchant） */
 export function registerMerchantAuthRoutes(
@@ -150,78 +138,6 @@ export function registerMerchantAuthRoutes(
       await deps.authService.logoutMerchant(req.authSession!.sid);
       clearSessionCookie(reply, cookieSecure);
       return ApiResult.ok({ loggedOut: true }, req.traceId);
-    },
-  );
-
-  // 强监管能力（直播与 AI 外呼）按需实名守卫基座（BR-08 / AC-10）
-  app.post(
-    '/reach/access-check',
-    { preHandler: [deps.guards.requireMerchantAuth({ requireKyb: true })] },
-    async (req) => {
-      const body = ReachAccessCheckBodySchema.parse(req.body);
-      return ApiResult.ok({ allowed: true, capability: body.capability }, req.traceId);
-    },
-  );
-}
-
-/** 管理端认证与强踢接口（挂入 prefix: /api/v1/admin） */
-export function registerAdminAuthRoutes(
-  app: FastifyInstance,
-  deps: { authService: AuthService; guards: AuthGuards; env: ApiEnv },
-): void {
-  const cookieSecure = resolveCookieSecure(deps.env);
-
-  app.post('/auth/login', async (req, reply) => {
-    const body = PasswordLoginBodySchema.parse(req.body);
-    const { session, payload } = await deps.authService.loginAdminByPassword({
-      mobile: body.mobile,
-      password: body.password,
-      traceId: req.traceId,
-    });
-    setSessionCookie(reply, session.sid, 'admin', cookieSecure);
-    return ApiResult.ok(payload, req.traceId);
-  });
-
-  app.get(
-    '/auth/me',
-    { preHandler: [deps.guards.requireAdminAuth()] },
-    async (req) => {
-      const payload = deps.authService.getAdminMe(req.authUser!);
-      return ApiResult.ok(payload, req.traceId);
-    },
-  );
-
-  app.post(
-    '/auth/logout',
-    { preHandler: [deps.guards.requireAdminAuth()] },
-    async (req, reply) => {
-      await deps.authService.logoutAdmin(req.authSession!.sid);
-      clearSessionCookie(reply, cookieSecure);
-      return ApiResult.ok({ loggedOut: true }, req.traceId);
-    },
-  );
-
-  app.post(
-    '/users/:userId/kick',
-    { preHandler: [deps.guards.requireAdminAuth({ permission: 'admin.tenants.manage' })] },
-    async (req) => {
-      const params = req.params as { userId: string };
-      const targetUserId = UserIdSchema.parse(params.userId);
-      const body = KickReasonBodySchema.parse(req.body);
-      const res = await deps.authService.kickUserSessions(req.tenantContext!, targetUserId, body?.reason);
-      return ApiResult.ok(res, req.traceId);
-    },
-  );
-
-  app.post(
-    '/tenants/:tenantId/kick',
-    { preHandler: [deps.guards.requireAdminAuth({ permission: 'admin.tenants.manage' })] },
-    async (req) => {
-      const params = req.params as { tenantId: string };
-      const targetTenantId = TenantIdSchema.parse(params.tenantId);
-      const body = KickReasonBodySchema.parse(req.body);
-      const res = await deps.authService.kickTenantSessions(req.tenantContext!, targetTenantId, body?.reason);
-      return ApiResult.ok(res, req.traceId);
     },
   );
 }

@@ -2,7 +2,6 @@ import { Navigate, Route, Routes, useNavigate } from 'react-router';
 import { AppErrorBoundary, AppToaster, ComingSoonState, PageContainer } from '@lingshu/ui';
 import { AdminAppShell } from './layout/AdminAppShell';
 import { AdminLoginPage } from './pages/AdminLoginPage';
-import { BillingPage } from './pages/BillingPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { TenantsPage } from './pages/TenantsPage';
 import { AdminNotFoundPage, AdminRouteGuard } from './router/route-guard';
@@ -48,15 +47,6 @@ export function App() {
             element={
               <AdminRouteGuard requiredPermissions={['admin.tenants.manage']}>
                 <TenantsPage />
-              </AdminRouteGuard>
-            }
-          />
-
-          <Route
-            path="/billing"
-            element={
-              <AdminRouteGuard requiredPermissions={['admin.pricing.manage']}>
-                <BillingPage />
               </AdminRouteGuard>
             }
           />

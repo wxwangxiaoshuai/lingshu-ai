@@ -59,10 +59,9 @@ async function adminRoute(request, reply) {
   return reply.code(response.statusCode).type('application/json').send(response.payload);
 }
 
-for (const route of ['/overview', '/tenants', '/pricing/rate-cards']) {
+for (const route of ['/overview', '/tenants']) {
   site.get(`/api/v1/admin${route}`, adminRoute);
 }
-site.patch('/api/v1/admin/pricing/rate-cards/:meterKey', adminRoute);
 
 const preview = Fastify();
 preview.get('/', (_request, reply) => serve(reply, previewRoot, 'index.html', 'text/html; charset=utf-8'));

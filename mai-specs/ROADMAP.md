@@ -18,6 +18,7 @@
 
 | 需求 | 标题 | 规格 | 优先级 | 说明 |
 |---|---|---|---|---|
+| 990 | [API 业务域模块化重构与语义统一](990-api-domain-modularization/BRIEF.md) | standard | P1 | 消除按端建域的 admin 模块与占位 billing 模块，沉淀 tenant/auth/store/team/kyb/platform-overview 清晰业务域边界、单向 Port 依赖与物理分端路由，统一 `/api/v1/admin/auth/*` 与 `/api/v1/merchant/kyb/verification-check` 接口语义，并通过全仓前后端静态检查、构建与单测回归。 |
 | 999 | [前端设计 Token 与共享组件](999-ui-design-tokens-system/BRIEF.md) | standard | P1 | 来源为 Phase 1 产品规划项 003，已完成语义 Token、共享基础组件、四级反馈与工程门禁交付。 |
 | 998 | [管理端与商家端页面框架](998-dual-web-app-shell/BRIEF.md) | standard | P1 | 为管理端和商家端建立各自的页面框架，定义全局导航、场景路由、页面容器和通用状态，为后续场景提供稳定的接入方式。管理端围绕平台运营组织入口，商家端以 AI 总管家工作台为默认入口，按角色和权益组织场景入口。 |
 | 997 | [认证、自助注册、短信与多租户 RLS 底座](997-auth-session-tenant-rls/BRIEF.md) | standard | P1 | 建立 PG16+Redis 真库鉴权、商家手机号自助注册（自动建 UNVERIFIED 租户与默认总店）、区分 dev/prod 的短信验证码体系、双端隔离登录与 Redis Session 强踢、X-Store-Id 门店切换及跨租户 RLS 隔离验证。 |

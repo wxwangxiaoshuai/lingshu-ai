@@ -37,6 +37,7 @@ export interface CreditQueryPort {
   listBucketsAdmin(filter: ListCreditBucketsFilter): Promise<PagedResult<CreditBucketEntity>>;
   listLedgerAdmin(filter: ListCreditLedgerFilter): Promise<PagedResult<CreditLedgerWithAllocations>>;
   listHoldsAdmin(filter: ListCreditHoldsFilter): Promise<PagedResult<CreditHoldEntity>>;
+  getBalancesByTenantIds(tenantIds: readonly TenantId[]): Promise<Map<TenantId, number>>;
 }
 
 export function createCreditQueryPort(store: CreditStorePort): CreditQueryPort {
@@ -178,6 +179,11 @@ export function createCreditQueryPort(store: CreditStorePort): CreditQueryPort {
     async listHoldsAdmin(filter) {
       const res = await store.withAdminTx((tx) => store.listHoldsPaged(tx, filter));
       return PagedResult.of(res.items, { page: filter.page, pageSize: filter.pageSize, total: res.total });
+    },
+
+    async getBalancesByTenantIds(tenantIds) {
+      if (tenantIds.length === 0) return new Map();
+      return store.withAdminTx((tx) => store.sumAvailablePointsByTenantIds(tx, tenantIds));
     },
   };
 }

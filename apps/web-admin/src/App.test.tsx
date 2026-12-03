@@ -66,8 +66,8 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
     });
   });
 
-  it('AC-02: /tenants 渲染商家租户表格；/billing 渲染计价倍率并支持 +1 点热调 PATCH', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+  it('AC-02: /tenants 渲染商家租户表格；/billing 回归 ComingSoonState 占位', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input);
       if (url.includes('/api/v1/admin/tenants')) {
         return mockJsonResponse({
@@ -88,32 +88,6 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
           },
         });
       }
-      if (url.includes('/api/v1/admin/pricing/rate-cards/llm.tokens') && init?.method === 'PATCH') {
-        return mockJsonResponse({
-          ok: true,
-          data: {
-            meterKey: 'llm.tokens',
-            displayName: '大模型推理',
-            unitName: '千 Token',
-            pointsPerUnit: 11,
-            markupBps: 15000,
-          },
-        });
-      }
-      if (url.includes('/api/v1/admin/pricing/rate-cards')) {
-        return mockJsonResponse({
-          ok: true,
-          data: [
-            {
-              meterKey: 'llm.tokens',
-              displayName: '大模型推理',
-              unitName: '千 Token',
-              pointsPerUnit: 10,
-              markupBps: 15000,
-            },
-          ],
-        });
-      }
       return mockJsonResponse({ ok: false, error: { message: 'Not Found' } }, 404);
     });
 
@@ -126,18 +100,7 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
     cleanup();
 
     renderAdminApp('/billing');
-    await waitFor(() => {
-      expect(screen.getByText('大模型推理')).toBeTruthy();
-      expect(screen.getByText('10 点 / 千 Token')).toBeTruthy();
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: '+1 点热调' }));
-    await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith(
-        '/api/v1/admin/pricing/rate-cards/llm.tokens',
-        expect.objectContaining({ method: 'PATCH' }),
-      );
-    });
+    expect(screen.getByRole('heading', { level: 2, name: '订阅与计费即将上线' })).toBeTruthy();
   });
 
   it('P1-03 & AC-03: API 返回 500/401/403 时渲染对应 ErrorPage 且按钮语义与行为一致', async () => {
@@ -177,16 +140,16 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
 
     // 403 失败点击「申请权限」弹 Toast（不误触发 refetch）
     const toastSpy = vi.spyOn(toast, 'info').mockImplementation(() => '');
-    const billingFetch = vi
+    const tenantsForbiddenFetch = vi
       .spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(mockJsonResponse({ ok: false, error: { message: '无权限' } }, 403));
-    renderAdminApp('/billing');
+    renderAdminApp('/tenants');
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: '403 无访问权限' })).toBeTruthy();
     });
     fireEvent.click(screen.getByRole('button', { name: '申请权限' }));
     expect(toastSpy).toHaveBeenCalledWith('请联系平台超级管理员开通权限');
-    expect(billingFetch).toHaveBeenCalledTimes(1);
+    expect(tenantsForbiddenFetch).toHaveBeenCalledTimes(1);
   });
 
   it('AC-02 & AC-03 & P2-01: 未上线路由 ComingSoon、未知路由 404、未登录自动跳转登录页、加载骨架与错误归类', async () => {
@@ -231,7 +194,7 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
   it('997 AC-08 & UI-05: /tenants 列表支持「强制下线」二次确认 Modal 并调用租户强踢接口', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = String(input);
-      if (url.includes('/api/v1/admin/tenants/tn_kick_01/kick') && init?.method === 'POST') {
+      if (url.includes('/api/v1/admin/auth/tenants/tn_kick_01/kick') && init?.method === 'POST') {
         return mockJsonResponse({
           ok: true,
           data: { tenantId: 'tn_kick_01', revokedUsers: 2, revokedSessions: 3 },
@@ -272,7 +235,7 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
     fireEvent.click(screen.getByRole('button', { name: '确认强制下线' }));
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith(
-        '/api/v1/admin/tenants/tn_kick_01/kick',
+        '/api/v1/admin/auth/tenants/tn_kick_01/kick',
         expect.objectContaining({ method: 'POST' }),
       );
     });

@@ -20,6 +20,7 @@ import {
   createInMemoryDatabaseState,
   type InMemoryDatabaseState,
 } from './infra/in-memory-db.js';
+import { hashPassword, isStrongPassword } from './infra/security/password.js';
 import {
   createInMemorySessionStore,
   createRedisSessionStore,
@@ -44,23 +45,13 @@ import {
   createRedisSmsService,
   type SmsService,
 } from './infra/sms.service.js';
-import { registerAdminOpsRoutes } from './modules/admin/admin-ops.routes.js';
-import { registerAdminTenantRoutes } from './modules/admin/admin-tenant.routes.js';
-import { createAdminTenantService } from './modules/admin/admin-tenant.service.js';
-import {
-  createInMemoryAdminTenantDataStore,
-  createPgAdminTenantDataStore,
-  type AdminTenantDataStorePort,
-} from './modules/admin/admin-tenant.store.js';
-import { registerAdminAuthRoutes, registerMerchantAuthRoutes } from './modules/auth/auth.routes.js';
+import { registerAdminAuthRoutes } from './modules/auth/admin-auth.routes.js';
+import { createAdminAuthService } from './modules/auth/admin-auth.service.js';
+import { createInMemoryAuthDataStore } from './modules/auth/auth.in-memory.store.js';
 import { createAuthService } from './modules/auth/auth.service.js';
-import {
-  createInMemoryAuthDataStore,
-  createPgAuthDataStore,
-  type AuthDataStorePort,
-} from './modules/auth/auth.store.js';
-import { hashPassword, isStrongPassword } from './modules/auth/password.js';
-import { registerPublicBillingRoutes } from './modules/billing/billing.routes.js';
+import { createPgAuthDataStore } from './modules/auth/auth.store.js';
+import type { AuthDataStorePort } from './modules/auth/domain/auth.types.js';
+import { registerMerchantAuthRoutes } from './modules/auth/merchant-auth.routes.js';
 import { registerAdminCreditRoutes } from './modules/credit/admin-credit.routes.js';
 import { createInMemoryCreditStore } from './modules/credit/credit.in-memory.store.js';
 import { createCreditMaintenanceJobs, type CreditMaintenanceJobs } from './modules/credit/credit-maintenance.jobs.js';
@@ -69,8 +60,8 @@ import { createCreditService, type CreditService } from './modules/credit/credit
 import { createPgCreditStore, type CreditStorePort } from './modules/credit/credit.store.js';
 import type { CreditEventHooks } from './modules/credit/domain/credit.types.js';
 import { registerMerchantCreditRoutes } from './modules/credit/merchant-credit.routes.js';
-import { registerMerchantKybRoutes } from './modules/kyb/kyb.routes.js';
 import { createKybService, createMockKybProvider, type KybProviderPort } from './modules/kyb/kyb.service.js';
+import { registerMerchantKybRoutes } from './modules/kyb/merchant-kyb.routes.js';
 import { registerAdminOrderRoutes } from './modules/order/admin-order.routes.js';
 import { registerMerchantOrderRoutes } from './modules/order/merchant-order.routes.js';
 import {
@@ -92,21 +83,25 @@ import {
 } from './modules/order/order-timeout-sweep.job.js';
 import { registerPublicPaymentRoutes } from './modules/order/public-payment.routes.js';
 import { createRefundService, type RefundService } from './modules/order/refund.service.js';
-import { registerMerchantStoreRoutes } from './modules/store/store.routes.js';
+import { registerAdminOverviewRoutes } from './modules/platform-overview/admin-overview.routes.js';
+import type { StoreDataStorePort } from './modules/store/domain/store.types.js';
+import { registerMerchantStoreRoutes } from './modules/store/merchant-store.routes.js';
+import { createStoreQueryPort, type StoreMemberPort } from './modules/store/store-query.port.js';
+import { createInMemoryStoreDataStore } from './modules/store/store.in-memory.store.js';
 import { createStoreService } from './modules/store/store.service.js';
-import {
-  createInMemoryStoreDataStore,
-  createPgStoreDataStore,
-  type StoreDataStorePort,
-} from './modules/store/store.store.js';
+import { createPgStoreDataStore } from './modules/store/store.store.js';
 import { createInviteService } from './modules/team/invite.service.js';
-import { registerMerchantTeamRoutes, registerPublicInviteRoutes } from './modules/team/team.routes.js';
+import { registerMerchantTeamRoutes } from './modules/team/merchant-team.routes.js';
+import { registerPublicInviteRoutes } from './modules/team/public-invite.routes.js';
+import { createStoreMemberAdapter } from './modules/team/team-query.port.js';
+import { createInMemoryTeamDataStore } from './modules/team/team.in-memory.store.js';
 import { createTeamService } from './modules/team/team.service.js';
-import {
-  createInMemoryTeamDataStore,
-  createPgTeamDataStore,
-  type TeamDataStorePort,
-} from './modules/team/team.store.js';
+import { createPgTeamDataStore, type TeamDataStorePort } from './modules/team/team.store.js';
+import { registerAdminTenantRoutes } from './modules/tenant/admin-tenant.routes.js';
+import { createTenantProvisioningPort, createTenantQueryPort } from './modules/tenant/tenant-query.port.js';
+import { createInMemoryTenantStore } from './modules/tenant/tenant.in-memory.store.js';
+import { createTenantService } from './modules/tenant/tenant.service.js';
+import { createPgTenantStore, type TenantStorePort } from './modules/tenant/tenant.store.js';
 import { createAuthGuards } from './plugins/auth-guard.js';
 import { registerErrorAndTraceHooks } from './plugins/error-handler.js';
 
@@ -147,7 +142,7 @@ export interface BuildAppOptions {
   readonly authDataStore?: AuthDataStorePort;
   readonly storeDataStore?: StoreDataStorePort;
   readonly teamDataStore?: TeamDataStorePort;
-  readonly adminTenantDataStore?: AdminTenantDataStorePort;
+  readonly tenantStore?: TenantStorePort;
   readonly orderStore?: OrderStorePort;
   readonly creditStore?: CreditStorePort;
   readonly creditGate?: CreditGatePort;
@@ -169,7 +164,7 @@ async function checkInfraReadiness(db?: DbPoolHandle, redis?: RedisHandle): Prom
 }
 
 /**
- * Composition Root（组合根）：显式工厂装配 PG/Redis 基础设施、分布式锁、认证守卫与三域隔离路由
+ * Composition Root（组合根）：显式工厂装配 PG/Redis 基础设施、业务域 Port 与三域隔离路由
  */
 export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInstance> {
   const env = opts.env ?? loadEnv();
@@ -190,24 +185,40 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   const lock: DistributedLockPort =
     opts.lock ?? (redisHandle ? createRedisLock(redisHandle.client, logger) : createInMemoryLock(logger));
 
-  // P0-2 修复：无 PG 时创建唯一共享内存数据库状态，分别注入 auth / store / team / admin
   const memState = dbHandle ? undefined : (opts.inMemoryDb ?? createInMemoryDatabaseState());
+
+  const tenantStore: TenantStorePort =
+    opts.tenantStore ?? (dbHandle ? createPgTenantStore(dbHandle.db) : createInMemoryTenantStore(memState!));
+  const tenantQueryPort = createTenantQueryPort(tenantStore);
+  const tenantProvisioningPort = createTenantProvisioningPort(tenantStore);
+
+  // 通过依赖倒置代理注入 StoreMemberPort，保证 store 与 team 严格保持编译期与运行期单向 DAG 依赖
+  let storeMemberImpl: StoreMemberPort | undefined;
+  const storeMemberProxy: StoreMemberPort = {
+    countNonOwnerByStore: (tenantId, storeId, tx) => storeMemberImpl!.countNonOwnerByStore(tenantId, storeId, tx),
+    listNonOwnerIdsByStore: (tenantId, storeId, tx) => storeMemberImpl!.listNonOwnerIdsByStore(tenantId, storeId, tx),
+    reassignOwnerStoreIfMatched: (tenantId, deletedStoreId, nextStoreId, tx) =>
+      storeMemberImpl!.reassignOwnerStoreIfMatched(tenantId, deletedStoreId, nextStoreId, tx),
+    countStoreMembersMap: (tenantId, tx) => storeMemberImpl!.countStoreMembersMap(tenantId, tx),
+  };
+
+  const storeDataStore: StoreDataStorePort =
+    opts.storeDataStore ??
+    (dbHandle
+      ? createPgStoreDataStore(dbHandle.db, { tenantQuery: tenantQueryPort, storeMember: storeMemberProxy })
+      : createInMemoryStoreDataStore(memState!, { tenantQuery: tenantQueryPort, storeMember: storeMemberProxy }));
+  const storeQueryPort = createStoreQueryPort(storeDataStore);
+
+  const teamDataStore: TeamDataStorePort =
+    opts.teamDataStore ??
+    (dbHandle
+      ? createPgTeamDataStore(dbHandle.db, { tenantQuery: tenantQueryPort, storeQuery: storeQueryPort })
+      : createInMemoryTeamDataStore(memState!, { tenantQuery: tenantQueryPort, storeQuery: storeQueryPort }));
+  storeMemberImpl = createStoreMemberAdapter(teamDataStore);
 
   const authDataStore: AuthDataStorePort =
     opts.authDataStore ??
     (dbHandle ? createPgAuthDataStore(dbHandle.db) : createInMemoryAuthDataStore(memState!));
-
-  const storeDataStore: StoreDataStorePort =
-    opts.storeDataStore ??
-    (dbHandle ? createPgStoreDataStore(dbHandle.db) : createInMemoryStoreDataStore(memState!));
-
-  const teamDataStore: TeamDataStorePort =
-    opts.teamDataStore ??
-    (dbHandle ? createPgTeamDataStore(dbHandle.db) : createInMemoryTeamDataStore(memState!));
-
-  const adminTenantDataStore: AdminTenantDataStorePort =
-    opts.adminTenantDataStore ??
-    (dbHandle ? createPgAdminTenantDataStore(dbHandle.db) : createInMemoryAdminTenantDataStore(memState!));
 
   const orderStore: OrderStorePort =
     opts.orderStore ?? (dbHandle ? createPgOrderStore(dbHandle.db) : createInMemoryOrderStore(memState!));
@@ -297,12 +308,46 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       ? createRedisSmsService({ redis: redisHandle.client, provider: smsProvider, env, logger })
       : createInMemorySmsService({ provider: smsProvider, env, logger }));
 
+  const creditAvailTtlSeconds = env.CREDIT_REDIS_AVAIL_TTL_SECONDS ?? 21_600;
+  const creditService = createCreditService({
+    store: creditStore,
+    gate: creditGate,
+    lock,
+    logger,
+    hooks: opts.creditEventHooks,
+    config: {
+      redisAvailTtlSeconds: creditAvailTtlSeconds,
+      maxActiveHoldsPerTenant: env.CREDIT_MAX_ACTIVE_HOLDS_PER_TENANT ?? 100,
+      maxSingleHoldPoints: env.CREDIT_MAX_SINGLE_HOLD_POINTS ?? 1_000_000,
+      lowBalanceThresholdPoints: env.CREDIT_LOW_BALANCE_THRESHOLD_POINTS ?? 100,
+    },
+  });
+  const creditQueryPort = createCreditQueryPort(creditStore);
+  const creditJobs = createCreditMaintenanceJobs({
+    store: creditStore,
+    gate: creditGate,
+    creditService,
+    logger,
+    redisAvailTtlSeconds: creditAvailTtlSeconds,
+  });
+
   const guards = createAuthGuards({ sessionStore, dataStore: authDataStore, env });
-  const authService = createAuthService({ dataStore: authDataStore, sessionStore, smsService, logger });
+  const authService = createAuthService({
+    dataStore: authDataStore,
+    tenantProvisioning: tenantProvisioningPort,
+    sessionStore,
+    smsService,
+    logger,
+  });
+  const adminAuthService = createAdminAuthService({
+    dataStore: authDataStore,
+    sessionStore,
+    logger,
+  });
+  const tenantService = createTenantService({ tenantStore, creditQueryPort, sessionStore, logger });
   const storeService = createStoreService({ storeStore: storeDataStore, sessionStore, lock, logger });
   const teamService = createTeamService({ teamStore: teamDataStore, sessionStore, smsProvider, lock, logger });
   const inviteService = createInviteService({ teamStore: teamDataStore, smsService, smsProvider, lock, logger });
-  const adminTenantService = createAdminTenantService({ adminTenantStore: adminTenantDataStore, sessionStore, logger });
   const kybService = createKybService({
     provider: opts.kybProvider ?? createMockKybProvider(),
     logger,
@@ -330,28 +375,6 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     lock,
     logger,
   });
-  const creditAvailTtlSeconds = env.CREDIT_REDIS_AVAIL_TTL_SECONDS ?? 21_600;
-  const creditService = createCreditService({
-    store: creditStore,
-    gate: creditGate,
-    lock,
-    logger,
-    hooks: opts.creditEventHooks,
-    config: {
-      redisAvailTtlSeconds: creditAvailTtlSeconds,
-      maxActiveHoldsPerTenant: env.CREDIT_MAX_ACTIVE_HOLDS_PER_TENANT ?? 100,
-      maxSingleHoldPoints: env.CREDIT_MAX_SINGLE_HOLD_POINTS ?? 1_000_000,
-      lowBalanceThresholdPoints: env.CREDIT_LOW_BALANCE_THRESHOLD_POINTS ?? 100,
-    },
-  });
-  const creditQueryPort = createCreditQueryPort(creditStore);
-  const creditJobs = createCreditMaintenanceJobs({
-    store: creditStore,
-    gate: creditGate,
-    creditService,
-    logger,
-    redisAvailTtlSeconds: creditAvailTtlSeconds,
-  });
 
   const app = Fastify({
     loggerInstance: logger as unknown as FastifyBaseLogger,
@@ -374,7 +397,6 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   });
 
   let isShuttingDown = false;
-
   const allowedOrigins = (env.CORS_ALLOWED_ORIGINS ?? '')
     .split(',')
     .map((s) => s.trim())
@@ -415,9 +437,9 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
 
   await app.register(
     async (adminApp) => {
-      registerAdminAuthRoutes(adminApp, { authService, guards, env });
-      registerAdminTenantRoutes(adminApp, { adminTenantService, guards });
-      registerAdminOpsRoutes(adminApp, { adminTenantService, guards });
+      registerAdminAuthRoutes(adminApp, { adminAuthService, guards, env });
+      registerAdminTenantRoutes(adminApp, { tenantService, guards });
+      registerAdminOverviewRoutes(adminApp, { tenantQueryPort, guards });
       registerAdminOrderRoutes(adminApp, { orderService, refundService, guards });
       registerAdminCreditRoutes(adminApp, { creditService, creditQueryPort, jobs: creditJobs, guards });
     },
@@ -426,7 +448,6 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
 
   await app.register(
     async (publicApp) => {
-      registerPublicBillingRoutes(publicApp);
       registerPublicInviteRoutes(publicApp, { inviteService });
       registerPublicPaymentRoutes(publicApp, { orderService, refundService, channelRegistry, env });
     },

@@ -13,11 +13,16 @@ import {
   type TenantContext,
   type TraceId,
 } from '@lingshu/shared';
+import { hashPassword, isStrongPassword } from '../../infra/security/password.js';
 import { maskMobile, type SmsProviderPort } from '../../infra/sms.port.js';
 import type { SmsService } from '../../infra/sms.service.js';
-import { hashPassword, isStrongPassword } from '../auth/password.js';
-import { toMaskedMemberDto, type TeamMemberDto } from './team.service.js';
-import type { TeamDataStorePort, TeamInviteEntity, TeamJoinRequestEntity } from './team.store.js';
+import { toMaskedMemberDto } from './domain/team.rules.js';
+import type {
+  TeamDataStorePort,
+  TeamInviteEntity,
+  TeamJoinRequestEntity,
+  TeamMemberDto,
+} from './domain/team.types.js';
 
 export interface TeamInviteDto {
   readonly id: TeamInviteId;
@@ -112,7 +117,7 @@ export function createInviteService(deps: {
       ctx: TenantContext,
       input: { role: MerchantSubRole; storeId: StoreId; expiresInHours?: number },
     ): Promise<{ invite: TeamInviteDto; invitePath: string }> {
-      const hours = input.expiresInHours ?? 168; // 默认 7 天
+      const hours = input.expiresInHours ?? 168;
       const token = randomBytes(32).toString('base64url');
       const expiresAt = new Date(Date.now() + hours * 3600 * 1000);
 
@@ -192,11 +197,7 @@ export function createInviteService(deps: {
         { traceId: ctx.traceId, tenantId: ctx.tenantId, requestId, userId: approved.member.id, smsSent },
         '主理人审批通过入职申请',
       );
-
-      return {
-        member: toMaskedMemberDto(approved.member),
-        smsSent,
-      };
+      return { member: toMaskedMemberDto(approved.member), smsSent };
     },
 
     async rejectJoinRequest(
@@ -234,10 +235,7 @@ export function createInviteService(deps: {
       if (!isStrongPassword(input.password)) {
         throw AppError.validation({ password: ['密码需为 8~32 位，且同时包含字母和数字'] });
       }
-
-      // 先校验邀请链接有效性，避免无效链接白白消费验证码
       await deps.teamStore.getPublicInviteByToken(input.token);
-
       await deps.smsService.verifyAndConsumeCode({
         mobile: input.mobile,
         scene: 'invite_join',
@@ -256,7 +254,6 @@ export function createInviteService(deps: {
         { traceId: input.traceId, requestId: res.requestId, mobile: maskMobile(input.mobile) },
         '受邀员工已提交加入申请',
       );
-
       return res;
     },
   };

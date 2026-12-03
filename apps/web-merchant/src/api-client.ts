@@ -314,10 +314,9 @@ export const merchantAuthApi = {
     });
   },
 
-  checkReachAccess(capability: 'live' | 'outbound_call') {
-    return merchantFetch<{ allowed: true; capability: string }>('/api/v1/merchant/reach/access-check', {
-      method: 'POST',
-      body: JSON.stringify({ capability }),
+  checkKybVerification() {
+    return merchantFetch<{ verified: true }>('/api/v1/merchant/kyb/verification-check', {
+      method: 'GET',
     });
   },
 };

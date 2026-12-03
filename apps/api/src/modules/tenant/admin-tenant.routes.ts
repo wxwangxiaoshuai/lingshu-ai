@@ -8,7 +8,7 @@ import {
   TenantStatusSchema,
 } from '@lingshu/shared';
 import type { AuthGuards } from '../../plugins/auth-guard.js';
-import type { AdminTenantService } from './admin-tenant.service.js';
+import type { TenantService } from './tenant.service.js';
 
 const ListAdminTenantsQuerySchema = PageQuerySchema.extend({
   keyword: z.string().trim().max(50).optional(),
@@ -27,14 +27,14 @@ const FreezeReasonBodySchema = z.object({
 /** 管理端租户治理路由（挂入 prefix: /api/v1/admin） */
 export function registerAdminTenantRoutes(
   app: FastifyInstance,
-  deps: { adminTenantService: AdminTenantService; guards: AuthGuards },
+  deps: { tenantService: TenantService; guards: AuthGuards },
 ): void {
   app.get(
     '/tenants',
     { preHandler: [deps.guards.requireAdminAuth({ permission: 'admin.tenants.manage' })] },
     async (req) => {
       const query = ListAdminTenantsQuerySchema.parse(req.query);
-      const res = await deps.adminTenantService.listTenants({
+      const res = await deps.tenantService.listTenants({
         page: query.page,
         pageSize: query.pageSize,
         keyword: query.keyword,
@@ -52,7 +52,7 @@ export function registerAdminTenantRoutes(
     async (req) => {
       const params = req.params as { tenantId: string };
       const tenantId = TenantIdSchema.parse(params.tenantId);
-      const detail = await deps.adminTenantService.getTenantDetail(tenantId);
+      const detail = await deps.tenantService.getTenantDetail(tenantId);
       return ApiResult.ok(detail, req.traceId);
     },
   );
@@ -64,7 +64,7 @@ export function registerAdminTenantRoutes(
       const params = req.params as { tenantId: string };
       const tenantId = TenantIdSchema.parse(params.tenantId);
       const body = FreezeReasonBodySchema.parse(req.body);
-      const res = await deps.adminTenantService.freezeTenant(req.tenantContext!, tenantId, body.reason);
+      const res = await deps.tenantService.freezeTenant(req.tenantContext!, tenantId, body.reason);
       return ApiResult.ok(res, req.traceId);
     },
   );
@@ -76,7 +76,7 @@ export function registerAdminTenantRoutes(
       const params = req.params as { tenantId: string };
       const tenantId = TenantIdSchema.parse(params.tenantId);
       const body = FreezeReasonBodySchema.parse(req.body);
-      const res = await deps.adminTenantService.unfreezeTenant(req.tenantContext!, tenantId, body.reason);
+      const res = await deps.tenantService.unfreezeTenant(req.tenantContext!, tenantId, body.reason);
       return ApiResult.ok(res, req.traceId);
     },
   );

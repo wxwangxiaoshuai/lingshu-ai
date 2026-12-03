@@ -10,17 +10,17 @@ import {
 } from '@lingshu/shared';
 import { resolveCookieSecure, type ApiEnv } from '../config/env.js';
 import {
+  resolveOwnerActiveStoreId,
+  type AuthIdentityPort,
+  type AuthIdentityStore,
+  type AuthIdentityTenant,
+  type AuthIdentityUser,
+} from '../infra/auth-identity.js';
+import {
   SESSION_TTL_SECONDS,
   type SessionRecord,
   type SessionStorePort,
 } from '../infra/session.store.js';
-import { resolveOwnerActiveStoreId } from '../modules/auth/auth.service.js';
-import type {
-  AuthDataStorePort,
-  AuthStoreEntity,
-  AuthTenantEntity,
-  AuthUserEntity,
-} from '../modules/auth/auth.store.js';
 
 /** 双端统一 Host-Only Cookie 名（不设 Domain，通过商家端/管理端不同二级域名 + Redis scope 纵深隔离） */
 export const SESSION_COOKIE_NAME = 'ls_sid';
@@ -54,9 +54,9 @@ declare module 'fastify' {
   interface FastifyRequest {
     tenantContext?: TenantContext;
     authSession?: SessionRecord;
-    authUser?: AuthUserEntity;
-    authTenant?: AuthTenantEntity;
-    authStores?: AuthStoreEntity[];
+    authUser?: AuthIdentityUser;
+    authTenant?: AuthIdentityTenant;
+    authStores?: AuthIdentityStore[];
   }
 }
 
@@ -81,7 +81,7 @@ export interface AuthGuards {
 
 export function createAuthGuards(deps: {
   sessionStore: SessionStorePort;
-  dataStore: AuthDataStorePort;
+  dataStore: AuthIdentityPort;
   env: ApiEnv;
 }): AuthGuards {
   const cookieSecure = resolveCookieSecure(deps.env);

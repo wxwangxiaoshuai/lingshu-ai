@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <title>API 业务域模块化重构与语义统一 · 技术方案</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined&amp;icon_names=account_tree,code,database,folder,route&amp;display=block">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/styles/github.min.css" media="(prefers-color-scheme: light)">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/styles/github-dark.min.css" media="(prefers-color-scheme: dark)">
+  <script defer src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/highlight.min.js"></script>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --system-accent: #1f6feb;
+      --accent: var(--project-accent, var(--system-accent));
+      --page: #f7f8fa;
+      --panel: #fff;
+      --soft: #eff1f5;
+      --ink: #172132;
+      --muted: #515d6d;
+      --line: #d9dee7;
+      font-family: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--page);
+      color: var(--ink);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --page: #12161e;
+        --panel: #1a202b;
+        --soft: #222a38;
+        --ink: #edf0f5;
+        --muted: #b1bdd0;
+        --line: #384353;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { max-width: 76rem; margin: 0 auto; padding: 0 clamp(1rem, 4vw, 3.5rem); line-height: 1.7; accent-color: var(--accent); }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    a { color: inherit; text-decoration-color: var(--accent); text-underline-offset: .25em; }
+    p, ul { margin: .6rem 0 0; }
+    h1, h2, h3 { margin: 0; line-height: 1.25; }
+    h1 { font-size: clamp(2.1rem, 4vw, 3.2rem); letter-spacing: -.04em; text-wrap: balance; }
+    h2 { font-size: clamp(1.35rem, 2.8vw, 1.85rem); }
+    h3 { font-size: 1.08rem; margin-top: 1.4rem; }
+    .hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); gap: clamp(1.25rem, 4vw, 3rem); align-items: center; padding-block: clamp(2rem, 6vw, 4.5rem) clamp(1.5rem, 4vw, 3rem); border-top: 4px solid var(--accent); }
+    .eyebrow { margin: 0 0 .8rem; color: var(--muted); font-size: .85rem; font-weight: 650; }
+    .lead { max-width: 34em; margin-top: 1rem; color: var(--muted); font-size: 1.05rem; }
+    .hero-graphic, .diagram, .table-scroll { min-width: 0; border: 1px solid var(--line); border-radius: 1rem; background: var(--panel); }
+    .hero-graphic { margin: 0; padding: clamp(.6rem, 1.6vw, 1.15rem); }
+    .hero-graphic svg { display: block; width: 100%; height: auto; color: var(--ink); }
+    .hero-graphic .track { fill: none; stroke: var(--line); }
+    .hero-graphic .route { fill: none; stroke: var(--accent); stroke-width: 2.5; }
+    .hero-graphic .arrow { fill: var(--accent); }
+    .hero-graphic .node { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; }
+    .hero-graphic .node-primary { fill: var(--soft); stroke: var(--accent); stroke-width: 2; }
+    .hero-graphic .node-kind { fill: var(--muted); font-size: 14px; }
+    .hero-graphic .node-label { fill: currentColor; font-size: 19px; font-weight: 650; }
+    nav { display: flex; flex-wrap: wrap; gap: .4rem 1.25rem; padding-block: .8rem; border-block: 1px solid var(--line); font-size: .92rem; }
+    main { padding-bottom: 4rem; }
+    section { padding-block: clamp(1.5rem, 3.8vw, 2.5rem); border-bottom: 1px solid var(--line); }
+    figure { margin: 1rem 0 0; }
+    .diagram, .table-scroll { padding: clamp(.75rem, 2vw, 1.25rem); }
+    .diagram-output, .table-scroll, pre { overflow-x: auto; }
+    .diagram-output > svg { display: block; width: clamp(calc(var(--diagram-width) * .85), 100%, var(--diagram-width)); max-width: none !important; height: auto; margin-inline: auto; }
+    figcaption, summary { color: var(--muted); font-size: .9rem; }
+    summary { cursor: pointer; margin-top: .45rem; }
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+    th, td { padding: .5rem .7rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+    pre, code { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; }
+    pre { margin: .7rem 0 0; padding: .9rem 1rem; border: 1px solid var(--line); border-radius: .65rem; background: var(--soft); font-size: .88rem; line-height: 1.6; tab-size: 2; }
+    pre > code.hljs { padding: 0; background: transparent; }
+    .material-symbols-outlined { display: none; }
+    .symbols-ready .material-symbols-outlined { display: inline-block; margin-inline-end: .4rem; vertical-align: -.12em; color: var(--muted); font: normal 1.25rem/1 "Material Symbols Outlined"; font-feature-settings: "liga"; white-space: nowrap; }
+    @media (max-width: 46rem) { .hero { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div>
+      <p class="eyebrow">技术方案 · 开发者审阅</p>
+      <h1>API 业务域模块化重构与语义统一</h1>
+      <p class="lead">消除按端建域的 admin 目录与半成品 billing 模块，按业务域纵切为 tenant / auth / store / team / kyb / platform-overview，建立严格单向 Port 依赖并统一三域入口语义。</p>
+    </div>
+    <figure class="hero-graphic">
+      <svg viewBox="0 0 530 230" role="img" aria-labelledby="hero-title hero-desc">
+        <title id="hero-title">三域物理入口与业务域单向依赖总览</title>
+        <desc id="hero-desc">请求从三域前缀进入鉴权守卫后路由至各独立业务域模块，模块间仅通过只读 Port 与基础设施通信。</desc>
+        <defs>
+          <marker id="hero-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+            <path class="arrow" d="M0 0 L8 4 L0 8 Z"></path>
+          </marker>
+        </defs>
+        <path class="track" d="M18 43H512 M18 187H512 M265 16V214" stroke-dasharray="4 5"></path>
+        <path class="route" d="M145 116H186" marker-end="url(#hero-arrow)"></path>
+        <path class="route" d="M342 116H382" marker-end="url(#hero-arrow)"></path>
+        <rect class="node" x="14" y="81" width="130" height="70" rx="10"></rect>
+        <rect class="node-primary" x="187" y="69" width="155" height="94" rx="12"></rect>
+        <rect class="node" x="384" y="81" width="132" height="70" rx="10"></rect>
+        <g text-anchor="middle">
+          <text class="node-kind" x="79" y="105">三域物理前缀</text>
+          <text class="node-label" x="79" y="131">merchant/admin</text>
+          <text class="node-kind" x="265" y="105">按业务域纵切</text>
+          <text class="node-label" x="265" y="131">6 大高内聚域</text>
+          <text class="node-kind" x="450" y="105">跨域与底层</text>
+          <text class="node-label" x="450" y="131">单向 Port/Infra</text>
+        </g>
+      </svg>
+      <figcaption>入口按端物理隔离，核心逻辑按业务域纵切，跨域通信收敛为单向 Port 契约。</figcaption>
+    </figure>
+  </header>
+  <nav aria-label="页内目录">
+    <a href="#arch">整体架构</a>
+    <a href="#routes">接口与语义对齐</a>
+    <a href="#ports">核心端口抽象</a>
+    <a href="#files">目录树与变更清单</a>
+    <a href="#summary">方案小结</a>
+  </nav>
+  <main>
+    <section id="arch">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">account_tree</span>设计原则与整体架构</h2>
+      <ul>
+        <li><strong>域内按端分路由、严禁按端建模块</strong>：移除 <code>modules/admin/</code> 与 <code>modules/billing/</code>，禁止虚设 <code>common/</code> 杂项域。</li>
+        <li><strong>严格单向 DAG 依赖</strong>：<code>store</code> 声明 <code>StoreMemberPort</code> 由组合根注入 <code>team</code> 实现，切断循环引用与直接跨表查询；<code>tenant</code> 通过 <code>CreditQueryPort</code> 聚合积分余额。</li>
+        <li><strong>横切基础设施归位</strong>：密码工具与鉴权身份契约下沉 <code>infra/</code>，解除 <code>plugins/auth-guard</code> 对业务模块的反向导入。</li>
+      </ul>
+      <figure class="diagram" data-diagram>
+        <div class="diagram-output" tabindex="0" hidden></div>
+        <figcaption>重构后模块依赖拓扑（严格单向无环，零跨模块直查表）</figcaption>
+        <details>
+          <summary>查看图源</summary>
+          <pre data-mermaid>flowchart TB
+accTitle: 重构后模块单向依赖拓扑
+Entry["Fastify 三域前缀入口 (app.ts)"] --> Guard["plugins/auth-guard.ts"]
+Guard --> Auth["modules/auth"]
+Guard --> Tenant["modules/tenant"]
+Guard --> Store["modules/store"]
+Guard --> Team["modules/team"]
+Guard --> Kyb["modules/kyb"]
+Guard --> Overview["modules/platform-overview"]
+Auth --> Tenant
+Auth --> Infra["infra/ (password, session, auth-identity)"]
+Tenant --> Credit["modules/credit (CreditQueryPort)"]
+Tenant --> Infra
+Team --> Store
+Team --> Tenant
+Team --> Infra
+Store --> Tenant
+Store --> Infra
+Overview --> Tenant</pre>
+        </details>
+      </figure>
+    </section>
+
+    <section id="routes">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">route</span>接口路径与语义统一</h2>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr><th>原路径 / 模块</th><th>新路径 / 模块</th><th>处理说明</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>POST /api/v1/admin/users/:userId/kick</code></td><td><code>POST /api/v1/admin/auth/users/:userId/kick</code></td><td>归属 <code>auth/admin-auth.routes.ts</code>，统一收敛到 <code>/auth/*</code></td></tr>
+            <tr><td><code>POST /api/v1/admin/tenants/:tenantId/kick</code></td><td><code>POST /api/v1/admin/auth/tenants/:tenantId/kick</code></td><td>归属 <code>auth/admin-auth.routes.ts</code>，同步更新管理端调用方</td></tr>
+            <tr><td><code>POST /api/v1/merchant/reach/access-check</code></td><td><code>GET /api/v1/merchant/kyb/verification-check</code></td><td>归属 <code>kyb/merchant-kyb.routes.ts</code>，表达实名准入语义</td></tr>
+            <tr><td><code>/api/v1/admin/tenants/*</code></td><td><code>/api/v1/admin/tenants/*</code></td><td>从 <code>modules/admin</code> 迁入 <code>modules/tenant/admin-tenant.routes.ts</code></td></tr>
+            <tr><td><code>GET /api/v1/admin/overview</code></td><td><code>GET /api/v1/admin/overview</code></td><td>从 <code>modules/admin</code> 迁入 <code>modules/platform-overview/admin-overview.routes.ts</code></td></tr>
+            <tr><td><code>/api/v1/public/billing/*</code> &amp; <code>/api/v1/admin/pricing/rate-cards*</code></td><td>移除</td><td>清理占位实现，管理端 <code>/billing</code> 回归 <code>ComingSoonState</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="ports">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">code</span>核心端口抽象与代表性代码</h2>
+      <p>以下为供评审的核心端口契约（拟议代码），用于消除反向依赖并保障跨模块事务一致性：</p>
+      <pre tabindex="0"><code class="language-typescript">// apps/api/src/infra/auth-identity.ts（拟议代码）
+export interface AuthIdentityPort {
+  getUserAndTenant(tenantId: TenantId, userId: UserId): Promise&lt;AuthIdentityLookup | null&gt;;
+  listActiveStores(tenantId: TenantId): Promise&lt;AuthIdentityStore[]&gt;;
+  findUserByIdPlatform(userId: UserId): Promise&lt;AuthIdentityUser | null&gt;;
+}
+
+// apps/api/src/modules/store/store-query.port.ts（拟议代码：依赖倒置消除 store &lt;-&gt; team 循环引用）
+export interface StoreMemberPort {
+  countNonOwnerByStore(storeId: StoreId, tx?: unknown): Promise&lt;number&gt;;
+  listNonOwnerIdsByStore(storeId: StoreId, tx?: unknown): Promise&lt;UserId[]&gt;;
+  reassignOwnerStoreIfMatched(deletedStoreId: StoreId, nextStoreId: StoreId | null, tx?: unknown): Promise&lt;void&gt;;
+  countStoreMembersMap(tenantId: TenantId, tx?: unknown): Promise&lt;Map&lt;StoreId, { active: number; total: number }&gt;&gt;;
+}</code></pre>
+    </section>
+
+    <section id="files">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">folder</span>变更文件与目录结构</h2>
+      <pre tabindex="0"><code class="language-diff">apps/api/src/
++ infra/security/password.ts                 # 下沉密码哈希与强度校验
++ infra/auth-identity.ts                     # AuthIdentityPort 与活跃门店选择纯函数
+! plugins/auth-guard.ts                      # 解除对 modules/auth/* 的反向导入
+- modules/admin/                             # 移除按端建域的误拆目录
+- modules/billing/                           # 清理半成品路由，保留 packages/billing
++ modules/tenant/                            # 租户主聚合域（含 TenantQueryPort / admin-tenant.routes）
++ modules/platform-overview/                 # 管理端首页驾驶舱聚合视图（admin-overview.routes）
+! modules/auth/                              # 拆分 domain / store / in-memory.store / merchant-auth / admin-auth
+! modules/store/                             # 拆分 domain / store-query.port / store / in-memory.store / merchant-store
+! modules/team/                              # 拆分 domain / team-query.port / member&amp;invite stores / merchant-team / public-invite
+! modules/kyb/                               # 规范为 merchant-kyb.routes.ts 并新增 /kyb/verification-check
+! modules/credit/credit-query.port.ts        # 增加 getBalancesByTenantIds 只读批量聚合
+packages/db/src/repositories/tenant.repository.ts  # 移除 creditBuckets 跨模块直查
+apps/web-admin/src/                          # BillingPage 回归 ComingSoonState；kickTenant 切新路径
+apps/web-merchant/src/api-client.ts          # checkKybVerification 切新路径</code></pre>
+    </section>
+
+    <section id="summary">
+      <h2>方案小结</h2>
+      <p>本方案在不改变数据库 DDL 与既有业务能力的前提下，完成从“按端/按阶段临时组织”向“高内聚业务域 + 严格单向 Port 依赖 + 物理分端路由”的完整对齐，并通过组合根依赖倒置与可选事务透传保证了重构后的并发安全与全文件 ≤ 300 行的代码可维护性。</p>
+    </section>
+  </main>
+  <script type="module">
+    window.hljs?.highlightAll();
+    document.fonts.load('20px "Material Symbols Outlined"').then(fonts => {
+      if (fonts.length) document.documentElement.classList.add('symbols-ready');
+    }).catch(() => {});
+    const diagrams = [...document.querySelectorAll('[data-diagram]')];
+    if (diagrams.length) {
+      try {
+        const { default: mermaid } = await import('https://cdn.jsdelivr.net/npm/mermaid@11.16.0/dist/mermaid.esm.min.mjs');
+        const colorScheme = matchMedia('(prefers-color-scheme: dark)');
+        let pending = Promise.resolve();
+        let renderedTheme;
+        async function renderDiagrams() {
+          const theme = colorScheme.matches ? 'dark' : 'neutral';
+          if (theme === renderedTheme) return;
+          mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', suppressErrorRendering: true, htmlLabels: false, theme, fontFamily: getComputedStyle(document.body).fontFamily });
+          for (const [index, figure] of diagrams.entries()) {
+            const output = figure.querySelector('.diagram-output');
+            const source = figure.querySelector('[data-mermaid]');
+            try {
+              const { svg } = await mermaid.render(`review-${theme}-${index + 1}`, source.textContent.trim());
+              output.innerHTML = svg;
+              const drawing = output.querySelector('svg');
+              drawing.style.setProperty('--diagram-width', `${drawing.viewBox.baseVal.width}px`);
+              output.hidden = false;
+              source.closest('details').hidden = true;
+            } catch (error) {
+              output.hidden = true;
+              source.closest('details').hidden = false;
+            }
+          }
+          renderedTheme = theme;
+        }
+        function scheduleRender() { pending = pending.then(renderDiagrams); }
+        colorScheme.addEventListener('change', scheduleRender);
+        scheduleRender();
+      } catch {}
+    }
+  </script>
+</body>
+</html>

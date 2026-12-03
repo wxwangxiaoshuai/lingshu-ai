@@ -573,4 +573,33 @@ export const creditRepository = {
     ]);
     return { items, total: Number(countRows[0]?.total ?? 0) };
   },
+
+  async sumAvailablePointsByTenantIds(
+    tx: TenantTx,
+    tenantIds: readonly TenantId[],
+  ): Promise<Map<TenantId, number>> {
+    const result = new Map<TenantId, number>();
+    if (tenantIds.length === 0) return result;
+    for (const id of tenantIds) result.set(id, 0);
+
+    const rows = await tx
+      .select({
+        tenantId: creditBuckets.tenantId,
+        total: sql<number>`COALESCE(SUM(${creditBuckets.remainingPoints}), 0)`,
+      })
+      .from(creditBuckets)
+      .where(
+        and(
+          inArray(creditBuckets.tenantId, [...tenantIds]),
+          eq(creditBuckets.status, 'ACTIVE'),
+          sql`(${creditBuckets.expiresAt} IS NULL OR ${creditBuckets.expiresAt} > NOW())`,
+        ),
+      )
+      .groupBy(creditBuckets.tenantId);
+
+    for (const row of rows) {
+      result.set(row.tenantId as TenantId, Number(row.total ?? 0));
+    }
+    return result;
+  },
 };

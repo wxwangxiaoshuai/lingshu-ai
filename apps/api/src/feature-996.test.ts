@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { StoreId, TenantId, UserId } from '@lingshu/shared';
+import { IdFactory, type StoreId, type TenantId, type UserId } from '@lingshu/shared';
 import { buildApp } from './app.js';
 import type { ApiEnv } from './config/env.js';
-import { createInMemoryDatabaseState } from './infra/in-memory-db.js';
+import { createInMemoryDatabaseState, setInMemoryTenantStatus } from './infra/in-memory-db.js';
+import { generateReadableInitialPassword, hashPassword } from './infra/security/password.js';
 import type { SmsNotificationPayload, SmsProviderPort } from './infra/sms.port.js';
-import { createInMemoryAuthDataStore } from './modules/auth/auth.store.js';
-import { generateReadableInitialPassword, hashPassword } from './modules/auth/password.js';
+import { createInMemoryAuthDataStore } from './modules/auth/auth.in-memory.store.js';
 
 const TEST_ENV: ApiEnv = {
   NODE_ENV: 'test',
@@ -405,7 +405,29 @@ describe('Feature 996：租户治理与门店/团队管理全链路测试', () =
     });
     const merchantCookie = extractCookieHeader(reg.headers['set-cookie']);
     const tenantId = reg.json().data.tenant.id as TenantId;
-    authStore.setTenantStatus(tenantId, 'ACTIVE');
+    const ownerUserId = reg.json().data.user.id as UserId;
+    setInMemoryTenantStatus(memState, tenantId, 'ACTIVE');
+
+    // 通过积分中心公开 Service 发放 3200 积分，验证租户列表与详情通过 CreditQueryPort 聚合积分余额
+    await app.creditCenter.creditService.grantCredits(
+      {
+        traceId: IdFactory.trace(),
+        tenantId,
+        userId: ownerUserId,
+        role: 'tenant_owner',
+      },
+      {
+        idempotencyKey: `grant_996_${tenantId}`,
+        points: 3200,
+        bucketCategory: 'GIFT',
+        priority: 1,
+        unitValueMicros: 0,
+        refundable: false,
+        sourceDomain: 'kyb',
+        sourceType: 'TRIAL_GIFT',
+        sourceRefId: 'kyb_test',
+      },
+    );
 
     // 管理员登录
     const adminLogin = await app.inject({
@@ -424,6 +446,7 @@ describe('Feature 996：租户治理与门店/团队管理全链路测试', () =
     expect(filtered.statusCode).toBe(200);
     expect(filtered.json().data.items).toHaveLength(1);
     expect(filtered.json().data.items[0].ownerMobile).toBe('138****0001');
+    expect(filtered.json().data.items[0].creditBalance).toBe(3200);
 
     const detail = await app.inject({
       method: 'GET',
@@ -433,6 +456,7 @@ describe('Feature 996：租户治理与门店/团队管理全链路测试', () =
     expect(detail.statusCode).toBe(200);
     expect(detail.json().data.stores).toHaveLength(1);
     expect(detail.json().data.members).toHaveLength(1);
+    expect(detail.json().data.balances.creditPoints).toBe(3200);
 
     // AC-09：冻结租户 -> 保留 status='ACTIVE' + 写 audit_logs + 强踢全员
     const freezeRes = await app.inject({

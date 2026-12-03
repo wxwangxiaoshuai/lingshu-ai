@@ -49,4 +49,13 @@ export function registerMerchantKybRoutes(
       return ApiResult.ok(record, req.traceId);
     },
   );
+
+  // 实名准入门禁校验接口（替代原 /reach/access-check）
+  app.get(
+    '/kyb/verification-check',
+    { preHandler: [deps.guards.requireMerchantAuth({ requireKyb: true })] },
+    async (req) => {
+      return ApiResult.ok({ verified: true }, req.traceId);
+    },
+  );
 }

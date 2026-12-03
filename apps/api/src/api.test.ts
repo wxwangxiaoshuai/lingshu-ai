@@ -2,10 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { IdFactory, type StoreId, type TenantId, type UserId } from '@lingshu/shared';
 import { buildApp } from './app.js';
 import { loadEnv, type ApiEnv } from './config/env.js';
-import { createInMemoryDatabaseState } from './infra/in-memory-db.js';
+import {
+  createInMemoryDatabaseState,
+  seedInMemoryStore,
+  seedInMemoryTenant,
+  seedInMemoryUser,
+  setInMemoryTenantStatus,
+  setInMemoryUserStatus,
+} from './infra/in-memory-db.js';
+import { hashPassword } from './infra/security/password.js';
 import { createInMemorySessionStore } from './infra/session.store.js';
-import { createInMemoryAuthDataStore } from './modules/auth/auth.store.js';
-import { hashPassword } from './modules/auth/password.js';
+import { createInMemoryAuthDataStore } from './modules/auth/auth.in-memory.store.js';
 
 const TEST_ENV: ApiEnv = {
   NODE_ENV: 'test',
@@ -190,16 +197,29 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     expect(createStore.statusCode).toBe(201);
     expect(createStore.json().data.store.name).toBe('悦享轻食（滨江店）');
 
-    // AC-10：UNVERIFIED 租户触发直播/外呼受限接口返回 403 TENANT_UNVERIFIED + COMPLETE_KYB
-    const reachCheck = await app.inject({
+    // AC-10：UNVERIFIED 租户触发实名准入接口返回 403 TENANT_UNVERIFIED + COMPLETE_KYB；旧 reach 占位路径返回 404
+    const reachOld = await app.inject({
       method: 'POST',
       url: '/api/v1/merchant/reach/access-check',
       headers: { cookie },
       payload: { capability: 'outbound_call' },
     });
-    expect(reachCheck.statusCode).toBe(403);
-    expect(reachCheck.json().error.code).toBe('TENANT_UNVERIFIED');
-    expect(reachCheck.json().error.action).toBe('COMPLETE_KYB');
+    expect(reachOld.statusCode).toBe(404);
+
+    const kybCheck = await app.inject({
+      method: 'GET',
+      url: '/api/v1/merchant/kyb/verification-check',
+      headers: { cookie },
+    });
+    expect(kybCheck.statusCode).toBe(403);
+    expect(kybCheck.json().error.code).toBe('TENANT_UNVERIFIED');
+    expect(kybCheck.json().error.action).toBe('COMPLETE_KYB');
+
+    // 已移除的占位 billing 与旧 pricing 接口均返回 404
+    const oldBillingPlans = await app.inject({ method: 'GET', url: '/api/v1/public/billing/plans' });
+    expect(oldBillingPlans.statusCode).toBe(404);
+    const oldRateCards = await app.inject({ method: 'GET', url: '/api/v1/admin/pricing/rate-cards' });
+    expect(oldRateCards.statusCode).toBe(404);
 
     // KYB 提交通过（2 次试错上限验证）
     const failKyb = await app.inject({
@@ -219,6 +239,16 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     });
     expect(okKyb.statusCode).toBe(200);
     expect(okKyb.json().data.status).toBe('APPROVED');
+
+    // 已认证租户请求实名准入接口返回 200 { verified: true }
+    setInMemoryTenantStatus(memState, regData.tenant.id as TenantId, 'ACTIVE');
+    const kybVerified = await app.inject({
+      method: 'GET',
+      url: '/api/v1/merchant/kyb/verification-check',
+      headers: { cookie },
+    });
+    expect(kybVerified.statusCode).toBe(200);
+    expect(kybVerified.json().data).toEqual({ verified: true });
     await app.close();
   });
 
@@ -330,6 +360,7 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     });
     const merchantCookie = extractCookieHeader(reg.headers['set-cookie']);
     const tenantId = reg.json().data.tenant.id as TenantId;
+    const merchantUserId = reg.json().data.user.id as UserId;
 
     // AC-06 & P2-1：错误密码跨端登录统一返回 401（防枚举），正确密码跨端返回 403
     const wrongPwdCross = await app.inject({
@@ -387,10 +418,44 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     expect(tenantsRes.statusCode).toBe(200);
     expect(tenantsRes.json().data.items.some((t: { id: string }) => t.id === tenantId)).toBe(true);
 
-    // AC-08：管理端租户级强踢 -> 商家会话立即失效 + 写入 audit_logs
-    const kickRes = await app.inject({
+    // AC-08：管理端租户级与用户级强踢均收敛至 /api/v1/admin/auth/*，旧路径返回 404
+    const oldUserKickRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/users/${merchantUserId}/kick`,
+      headers: { cookie: adminCookie },
+      payload: { reason: '旧路径检查' },
+    });
+    expect(oldUserKickRes.statusCode).toBe(404);
+
+    const userKickRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/auth/users/${merchantUserId}/kick`,
+      headers: { cookie: adminCookie },
+      payload: { reason: '单账号风控巡检' },
+    });
+    expect(userKickRes.statusCode).toBe(200);
+    expect(userKickRes.json().data.revokedSessions).toBe(1);
+    expect(dataStore.auditLogs.some((a) => a.action === 'auth.user.kick' && a.targetId === merchantUserId)).toBe(true);
+
+    // 重新登录商家会话后验证租户级强踢
+    const reloginMerchant = await app.inject({
+      method: 'POST',
+      url: '/api/v1/merchant/auth/login/password',
+      payload: { mobile: '13800138004', password: 'MerchantPass1' },
+    });
+    const refreshedMerchantCookie = extractCookieHeader(reloginMerchant.headers['set-cookie']);
+
+    const oldKickRes = await app.inject({
       method: 'POST',
       url: `/api/v1/admin/tenants/${tenantId}/kick`,
+      headers: { cookie: adminCookie },
+      payload: { reason: '旧路径检查' },
+    });
+    expect(oldKickRes.statusCode).toBe(404);
+
+    const kickRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/auth/tenants/${tenantId}/kick`,
       headers: { cookie: adminCookie },
       payload: { reason: '风控巡检测试' },
     });
@@ -398,10 +463,19 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     expect(kickRes.json().data.revokedSessions).toBe(1);
     expect(dataStore.auditLogs.some((a) => a.action === 'auth.tenant.kick' && a.targetId === tenantId)).toBe(true);
 
+    // 验证管理端概览接口归位 platform-overview 后仍正常返回
+    const overviewRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/admin/overview',
+      headers: { cookie: adminCookie },
+    });
+    expect(overviewRes.statusCode).toBe(200);
+    expect(overviewRes.json().data.activeTenants).toBeGreaterThanOrEqual(1);
+
     const afterKick = await app.inject({
       method: 'GET',
       url: '/api/v1/merchant/auth/me',
-      headers: { cookie: merchantCookie },
+      headers: { cookie: refreshedMerchantCookie },
     });
     expect(afterKick.statusCode).toBe(401);
     expect(afterKick.json().error.code).toBe('AUTH_SESSION_EXPIRED');
@@ -453,7 +527,8 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
   });
 
   it('AC-09 & AC-11：X-Store-Id 门店切换越权拦截、账号禁用与租户只读冻结拦截', async () => {
-    const dataStore = createInMemoryAuthDataStore();
+    const memState = createInMemoryDatabaseState();
+    const dataStore = createInMemoryAuthDataStore(memState);
     const pwdHash = await hashPassword('Password123');
 
     const tenantA = IdFactory.tenant();
@@ -462,15 +537,15 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     const storeA2 = IdFactory.store();
     const storeB1 = IdFactory.store();
 
-    dataStore.seedTenant({ id: tenantA, name: '企业 A', industry: 'retail', status: 'ACTIVE', createdAt: new Date() });
-    dataStore.seedTenant({ id: tenantB, name: '企业 B', industry: 'retail', status: 'ACTIVE', createdAt: new Date() });
-    dataStore.seedStore({ id: storeA1, tenantId: tenantA, name: 'A 总店', city: '', address: '', status: 'ACTIVE', createdAt: new Date() });
-    dataStore.seedStore({ id: storeA2, tenantId: tenantA, name: 'A 分店', city: '', address: '', status: 'ACTIVE', createdAt: new Date() });
-    dataStore.seedStore({ id: storeB1, tenantId: tenantB, name: 'B 总店', city: '', address: '', status: 'ACTIVE', createdAt: new Date() });
+    seedInMemoryTenant(memState, { id: tenantA, name: '企业 A', industry: 'retail', status: 'ACTIVE', createdAt: new Date() });
+    seedInMemoryTenant(memState, { id: tenantB, name: '企业 B', industry: 'retail', status: 'ACTIVE', createdAt: new Date() });
+    seedInMemoryStore(memState, { id: storeA1, tenantId: tenantA, name: 'A 总店', city: '', address: '', status: 'ACTIVE', createdAt: new Date() });
+    seedInMemoryStore(memState, { id: storeA2, tenantId: tenantA, name: 'A 分店', city: '', address: '', status: 'ACTIVE', createdAt: new Date() });
+    seedInMemoryStore(memState, { id: storeB1, tenantId: tenantB, name: 'B 总店', city: '', address: '', status: 'ACTIVE', createdAt: new Date() });
 
     const ownerId = IdFactory.user();
     const opId = IdFactory.user();
-    dataStore.seedUser({
+    seedInMemoryUser(memState, {
       id: ownerId,
       tenantId: tenantA,
       storeId: storeA1,
@@ -481,7 +556,7 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
       status: 'ACTIVE',
       createdAt: new Date(),
     });
-    dataStore.seedUser({
+    seedInMemoryUser(memState, {
       id: opId,
       tenantId: tenantA,
       storeId: storeA1,
@@ -535,7 +610,7 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     expect(opCrossStore.statusCode).toBe(403);
 
     // 4) AC-11：FROZEN_READONLY 允许读，写操作返回 403 TENANT_FROZEN_READONLY
-    dataStore.setTenantStatus(tenantA, 'FROZEN_READONLY');
+    setInMemoryTenantStatus(memState, tenantA, 'FROZEN_READONLY');
     const frozenRead = await app.inject({ method: 'GET', url: '/api/v1/merchant/auth/me', headers: { cookie: ownerCookie } });
     expect(frozenRead.statusCode).toBe(200);
 
@@ -549,7 +624,7 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     expect(frozenWrite.json().error.code).toBe('TENANT_FROZEN_READONLY');
 
     // 5) AC-11：DISABLED 账号返回 403 AUTH_ACCOUNT_DISABLED
-    dataStore.setUserStatus(opId as UserId, 'DISABLED');
+    setInMemoryUserStatus(memState, opId as UserId, 'DISABLED');
     const disabledReq = await app.inject({
       method: 'GET',
       url: '/api/v1/merchant/auth/me',

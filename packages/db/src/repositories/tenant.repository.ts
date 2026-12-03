@@ -2,7 +2,6 @@ import { and, count, desc, eq, ilike, inArray, isNull, ne, or, sql } from 'drizz
 import type { TenantId, TenantIndustry, TenantStatus } from '@lingshu/shared';
 import type { TenantTx } from '../client.js';
 import { telecomLedger } from '../schema/billing.js';
-import { creditBuckets } from '../schema/credit.js';
 import { stores, tenants, users } from '../schema/tenant.js';
 
 export type TenantRow = typeof tenants.$inferSelect;
@@ -22,11 +21,6 @@ export interface ListTenantsFilter {
   readonly status?: TenantStatus;
   readonly isFrozen?: boolean;
   readonly industry?: TenantIndustry;
-}
-
-export interface TenantLedgerBalances {
-  readonly creditPoints: number;
-  readonly telecomMicros: number;
 }
 
 export const tenantRepository = {
@@ -126,34 +120,17 @@ export const tenantRepository = {
     return rows[0] ?? null;
   },
 
-  async getLedgerBalances(tx: TenantTx, tenantId: TenantId): Promise<TenantLedgerBalances> {
-    const [creditRows, telecomRows] = await Promise.all([
-      tx
-        .select({
-          total: sql<number>`COALESCE(SUM(${creditBuckets.remainingPoints}), 0)`,
-        })
-        .from(creditBuckets)
-        .where(
-          and(
-            eq(creditBuckets.tenantId, tenantId),
-            eq(creditBuckets.status, 'ACTIVE'),
-            sql`(${creditBuckets.expiresAt} IS NULL OR ${creditBuckets.expiresAt} > NOW())`,
-          ),
-        ),
-      tx
-        .select({
-          balanceAfterMicros: telecomLedger.balanceAfterMicros,
-        })
-        .from(telecomLedger)
-        .where(eq(telecomLedger.tenantId, tenantId))
-        .orderBy(desc(telecomLedger.createdAt))
-        .limit(1),
-    ]);
+  async getTelecomBalance(tx: TenantTx, tenantId: TenantId): Promise<number> {
+    const telecomRows = await tx
+      .select({
+        balanceAfterMicros: telecomLedger.balanceAfterMicros,
+      })
+      .from(telecomLedger)
+      .where(eq(telecomLedger.tenantId, tenantId))
+      .orderBy(desc(telecomLedger.createdAt))
+      .limit(1);
 
-    return {
-      creditPoints: Number(creditRows[0]?.total ?? 0),
-      telecomMicros: Number(telecomRows[0]?.balanceAfterMicros ?? 0),
-    };
+    return Number(telecomRows[0]?.balanceAfterMicros ?? 0);
   },
 
   async listTenantStats(
@@ -166,7 +143,6 @@ export const tenantRepository = {
         ownerMobile: string | null;
         storeCount: number;
         memberCount: number;
-        creditPoints: number;
         telecomMicros: number;
       }
     >
@@ -177,7 +153,6 @@ export const tenantRepository = {
         ownerMobile: string | null;
         storeCount: number;
         memberCount: number;
-        creditPoints: number;
         telecomMicros: number;
       }
     >();
@@ -187,12 +162,11 @@ export const tenantRepository = {
         ownerMobile: null,
         storeCount: 0,
         memberCount: 0,
-        creditPoints: 0,
         telecomMicros: 0,
       });
     }
 
-    const [storeRows, userRows, creditRows, telecomRows] = await Promise.all([
+    const [storeRows, userRows, telecomRows] = await Promise.all([
       tx
         .select({ tenantId: stores.tenantId })
         .from(stores)
@@ -201,20 +175,6 @@ export const tenantRepository = {
         .select({ tenantId: users.tenantId, role: users.role, mobile: users.mobile })
         .from(users)
         .where(inArray(users.tenantId, [...tenantIds])),
-      tx
-        .select({
-          tenantId: creditBuckets.tenantId,
-          total: sql<number>`COALESCE(SUM(${creditBuckets.remainingPoints}), 0)`,
-        })
-        .from(creditBuckets)
-        .where(
-          and(
-            inArray(creditBuckets.tenantId, [...tenantIds]),
-            eq(creditBuckets.status, 'ACTIVE'),
-            sql`(${creditBuckets.expiresAt} IS NULL OR ${creditBuckets.expiresAt} > NOW())`,
-          ),
-        )
-        .groupBy(creditBuckets.tenantId),
       tx
         .select({
           tenantId: telecomLedger.tenantId,
@@ -237,10 +197,6 @@ export const tenantRepository = {
       if (u.role === 'tenant_owner' && !stat.ownerMobile) {
         stat.ownerMobile = u.mobile;
       }
-    }
-    for (const c of creditRows) {
-      const stat = result.get(c.tenantId);
-      if (stat) stat.creditPoints = Number(c.total ?? 0);
     }
     const seenTelecom = new Set<string>();
     for (const t of telecomRows) {

@@ -97,7 +97,7 @@ export function OverviewPage() {
                       订阅与计费
                     </div>
                     <p className="text-label text-content-muted">
-                      热更新算力计价倍率配置（pricing_rate_cards），修改后即时生效。
+                      查看订阅套餐档位、算力计价倍率与双账本计费能力规划。
                     </p>
                   </div>
                 </div>

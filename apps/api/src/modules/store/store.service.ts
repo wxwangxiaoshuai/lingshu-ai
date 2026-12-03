@@ -1,26 +1,12 @@
 import type { DistributedLockPort } from '@lingshu/redis';
-import type { Logger, PlanCode, StoreId, StoreStatus, TenantContext } from '@lingshu/shared';
+import type { Logger, StoreId, TenantContext } from '@lingshu/shared';
 import type { SessionStorePort } from '../../infra/session.store.js';
-import type { StoreDataStorePort, StoreManageEntity } from './store.store.js';
-
-export interface StoreManageItemDto {
-  readonly id: StoreId;
-  readonly name: string;
-  readonly city: string;
-  readonly address: string;
-  readonly status: StoreStatus;
-  readonly activeMemberCount: number;
-  readonly totalMemberCount: number;
-  readonly isPrimary: boolean;
-  readonly createdAt: string;
-}
-
-export interface StoreQuotaSummaryDto {
-  readonly activeCount: number;
-  readonly maxStores: number;
-  readonly planCode: PlanCode;
-  readonly planName: string;
-}
+import type {
+  StoreDataStorePort,
+  StoreManageEntity,
+  StoreManageItemDto,
+  StoreQuotaSummaryDto,
+} from './domain/store.types.js';
 
 function toDto(entity: StoreManageEntity, isPrimary: boolean): StoreManageItemDto {
   return {

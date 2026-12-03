@@ -422,6 +422,19 @@ export function createInMemoryCreditStore(state: InMemoryDatabaseState): CreditS
       return { items: all.slice(start, start + filter.pageSize), total: all.length };
     },
 
+    async sumAvailablePointsByTenantIds(_tx, tenantIds) {
+      const nowMs = Date.now();
+      const map = new Map<TenantId, number>();
+      for (const id of tenantIds) map.set(id, 0);
+      for (const b of state.creditBuckets.values()) {
+        if (!map.has(b.tenantId)) continue;
+        if (b.status !== 'ACTIVE' || b.remainingPoints <= 0) continue;
+        if (b.expiresAt !== null && b.expiresAt.getTime() <= nowMs) continue;
+        map.set(b.tenantId, (map.get(b.tenantId) ?? 0) + b.remainingPoints);
+      }
+      return map;
+    },
+
     async appendAuditLog(_tx, input) {
       state.auditLogs.push({ ...input, createdAt: new Date() });
     },

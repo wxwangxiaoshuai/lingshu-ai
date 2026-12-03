@@ -246,6 +246,7 @@ export interface CreditStorePort {
     tx: CreditTxHandle,
     filter: ListCreditHoldsFilter,
   ): Promise<{ items: CreditHoldEntity[]; total: number }>;
+  sumAvailablePointsByTenantIds(tx: CreditTxHandle, tenantIds: readonly TenantId[]): Promise<Map<TenantId, number>>;
 
   appendAuditLog(tx: CreditTxHandle, input: AppendAuditLogInput): Promise<void>;
 }
@@ -465,6 +466,8 @@ export function createPgCreditStore(db: LingShuDb): CreditStorePort {
       const res = await creditRepository.listHoldsPaged(asPg(tx), filter);
       return { items: res.items.map(toHold), total: res.total };
     },
+    sumAvailablePointsByTenantIds: (tx, tenantIds) =>
+      creditRepository.sumAvailablePointsByTenantIds(asPg(tx), tenantIds),
 
     async appendAuditLog(tx, input) {
       await auditRepository.append(asPg(tx), input);

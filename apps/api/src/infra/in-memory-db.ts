@@ -170,3 +170,76 @@ export function createInMemoryDatabaseState(): InMemoryDatabaseState {
     auditLogs: [],
   };
 }
+
+export function seedInMemoryTenant(
+  state: InMemoryDatabaseState,
+  tenant: Partial<InMemoryTenantRecord> & { id: TenantId; name: string; industry: string; status: TenantStatus },
+): void {
+  const now = tenant.createdAt ?? new Date();
+  state.tenants.set(tenant.id, {
+    id: tenant.id,
+    name: tenant.name,
+    industry: tenant.industry,
+    status: tenant.status,
+    isFrozen: tenant.isFrozen ?? false,
+    frozenAt: tenant.frozenAt ?? null,
+    frozenReason: tenant.frozenReason ?? null,
+    entitlementsSnapshot: tenant.entitlementsSnapshot ?? {},
+    createdAt: now,
+    updatedAt: now,
+    deletedAt: null,
+  });
+}
+
+export function seedInMemoryStore(
+  state: InMemoryDatabaseState,
+  store: Partial<InMemoryStoreRecord> & { id: StoreId; tenantId: TenantId; name: string },
+): void {
+  const now = store.createdAt ?? new Date();
+  state.stores.set(store.id, {
+    id: store.id,
+    tenantId: store.tenantId,
+    name: store.name,
+    city: store.city ?? '',
+    address: store.address ?? '',
+    status: store.status ?? 'ACTIVE',
+    deletedAt: store.deletedAt ?? null,
+    createdAt: now,
+    updatedAt: now,
+  });
+}
+
+export function seedInMemoryUser(
+  state: InMemoryDatabaseState,
+  user: Omit<InMemoryUserRecord, 'updatedAt'> & { updatedAt?: Date },
+): void {
+  state.users.set(user.id, { ...user, updatedAt: user.updatedAt ?? user.createdAt });
+}
+
+export function setInMemoryTenantStatus(state: InMemoryDatabaseState, tenantId: TenantId, status: TenantStatus): void {
+  const existing = state.tenants.get(tenantId);
+  if (existing) {
+    existing.status = status;
+    existing.updatedAt = new Date();
+  }
+}
+
+export function setInMemoryTenantEntitlements(
+  state: InMemoryDatabaseState,
+  tenantId: TenantId,
+  snapshot: Record<string, unknown>,
+): void {
+  const existing = state.tenants.get(tenantId);
+  if (existing) {
+    existing.entitlementsSnapshot = snapshot;
+    existing.updatedAt = new Date();
+  }
+}
+
+export function setInMemoryUserStatus(state: InMemoryDatabaseState, userId: UserId, status: UserStatus): void {
+  const existing = state.users.get(userId);
+  if (existing) {
+    existing.status = status;
+    existing.updatedAt = new Date();
+  }
+}

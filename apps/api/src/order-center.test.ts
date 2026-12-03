@@ -24,7 +24,7 @@ import {
   verifyWechatSignature,
 } from './infra/payment/wechat-pay.adapter.js';
 import { createLogger } from '@lingshu/shared';
-import { hashPassword } from './modules/auth/password.js';
+import { hashPassword } from './infra/security/password.js';
 import { OrderSnapshotConflictError } from './modules/order/domain/order.errors.js';
 import {
   canRetryFulfillment,
