@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:pg17
     container_name: lingshu-postgres
     restart: unless-stopped
     environment:
@@ -10,7 +10,7 @@ services:
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
     volumes:
-      - lingshu_pg_data:/var/lib/postgresql/data
+      - lingshu_pg17_data:/var/lib/postgresql/data
       - ./docker/postgres/init-roles.sql:/docker-entrypoint-initdb.d/01-init-roles.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-lingshu_ai}"]
@@ -34,5 +34,5 @@ services:
       retries: 10
 
 volumes:
-  lingshu_pg_data:
+  lingshu_pg17_data:
   lingshu_redis_data:

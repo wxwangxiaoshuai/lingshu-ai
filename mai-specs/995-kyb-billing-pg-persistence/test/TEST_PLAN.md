@@ -214,3 +214,24 @@
    - Redis 7 实例（`TEST_REDIS_URL`，支持测试库 `FLUSHDB` 模拟冷启动）；
    - 测试种子账号与角色会话：`tenant_owner`、`store_manager`、`store_operator`（分属租户 A/B）与 `platform_admin`（含 `admin.billing.adjust`）；
    - 全仓四项 L3 门禁命令可执行并全绿：`pnpm build && pnpm typecheck && pnpm test && pnpm check:constraints`（NFR-05）。
+
+## 执行结果（2026-12-03 PG 17.12 + Redis 7.4.12 真机验收）
+
+- **测试环境**：
+  - 数据库：`pgvector/pgvector:pg17`（实测 `PostgreSQL 17.12`，容器 `lingshu-postgres`，端口 `5432`），以 `postgres` 执行 `pnpm db:migrate`（`0001` ~ `0007_credit_center.sql` 全部成功），业务与集成测试统一使用非超管受限角色 `lingshu_app`（`NOBYPASSRLS`）；
+  - 缓存：`redis:7-alpine`（实测 `Redis 7.4.12`，容器 `lingshu-redis`，端口 `6379`）；
+  - 代码基线：`dc8faa8` + 新增真机集成套件 [credit.pg-redis.integration.test.ts](../../../apps/api/src/modules/credit/credit.pg-redis.integration.test.ts) 与 `docker-compose.yml`（PG17 配置）。
+
+| 用例 / 套件 | 结果 | 实测证据 |
+|---|---|---|
+| TC-01（发分、先还债、外部 PG `tx` 提交与主动回滚零脏数据） | **通过** | `credit.pg-redis.integration.test.ts` 真机执行 `withTenantTransaction` 外部 `tx1` 提交与 `tx2` 主动抛错回滚，PG 余额与 Redis 均保持 `70`，`reconcileAccount` 恒等式 `true` |
+| TC-02 & NFR-04（Redis 7 `FLUSHDB` 冷启动自愈、15 并发防穿仓、余额归零幂等重放、热路径 P99） | **通过** | 真机 `FLUSHDB` 后 15 并发 `hold(100)` 恰 10 成功 / 5 返回 `402`；余额归零同键重放返 `replayed=true`；租户 B 回填 `-40` 拦截 `20` 放行 `10`；50 次真实 Redis Lua `tryHold` P99 `< 20ms` |
+| TC-03（跨桶 `PRIORITY_THEN_FEFO` 整数毛利、实耗超预估入透支、超时 Late Commit） | **通过** | `credit.pg-redis.integration.test.ts` + `credit.integration.test.ts` 实测 `revenueCnyMicros = 112,000`、Late Commit `lateCommitted=true` 且不重复扣 `heldPoints` |
+| TC-04（一步直扣与低余额钩子异常隔离） | **通过** | `CONSUME_DIRECT` 监听器主动抛错被捕获隔离，主扣费成功落库 |
+| TC-05（消费回冲原桶恢复 + 7 天补偿桶 + 透支冲减） | **通过** | 真机回冲 `150` 点（过期原桶 `40` 进补偿桶 + `110` 恢复原桶）与 `credit.integration.test.ts` 连续部分回冲/透支冲减均通过 |
+| TC-06（来源双模式回收与部分回收保 `ACTIVE`） | **通过** | 受在途 Hold 约束部分回收后三项会计恒等式成立 |
+| TC-07（超时 Hold 回收、到期桶核销、Redis 漂移对账自愈） | **通过** | 真机 `holdExpirySweepJob`（1 笔）、`bucketExpirySweepJob`（88 点）、`reconciliationJob`（检出 1 处漂移并自动纠偏、0 异常）全绿 |
+| TC-08（风控冻结语义、防穿仓调账与审计） | **通过** | 真机 `FROZEN` 拦截新 `hold`（`403 CREDIT_ACCOUNT_FROZEN`），解冻后正向调账与对账写 `audit_logs` 全通过 |
+| TC-09（双端只读视图、RBAC 与 PG17 5 表 `FORCE RLS` 硬隔离） | **通过** | `packages/db/src/rls.integration.test.ts`（`8 passed (8)`，0 跳过）实测 `lingshu_app` 拦截 5 张积分表跨租户 `SELECT/UPDATE/DELETE/INSERT`；双端 HTTP 路由与 RBAC 鉴权通过 |
+| TC-10（真实 Redis 7 Lua `{ avail, ver }` 版本守卫与 `seedIfAbsent`） | **通过** | 真实 Redis 7 实测旧版本乱序 `syncAvailable` 返回 `false`、`seedIfAbsent` 不覆盖已存在 key |
+| 全仓门禁（NFR-05） | **通过** | `@lingshu/shared` (9/9)、`@lingshu/billing` (13/13)、`@lingshu/db` (8/8)、`@lingshu/api` (41/41 + `typecheck`)、`pnpm check:constraints`（SQL: 7, TS: 190, UI: 63）全部零失败、零跳过通过 |

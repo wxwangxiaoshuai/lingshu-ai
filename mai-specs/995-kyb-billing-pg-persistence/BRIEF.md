@@ -2,7 +2,7 @@
 
 | 项 | 值 |
 |---|---|
-| Phase | draft |
+| Phase | done |
 | Profile | standard |
 | 优先级 | P1 |
 | 负责人 | 汪小帅 |
@@ -30,7 +30,8 @@
 - [产品需求规格（PRD，有效需求与 AC 维护源）](spec/PRD.md)
 - [技术方案（TECH_DESIGN）](design/TECH_DESIGN.md) | [HTML 审阅版](design/TECH_DESIGN.html) | [供评审代码附录（CODE_DESIGN）](design/CODE_DESIGN.md)
 - [技术方案评审报告（design_review）](review/design_review.md)
-- [业务测试计划（TEST_PLAN）](test/TEST_PLAN.md)
+- [业务测试计划（PG17 + Redis 7 真机全量验收通过）](test/TEST_PLAN.md)
+- [代码评审报告（二轮复评与真机验证通过）](review/code_review.md)
 - [整体系统架构蓝图](../../docs/product/saas-architecture-diagram.html)
 - [并列交易底座：994 独立支付与订单中心](../994-payment-order-center/BRIEF.md)
 - [并行域：993 企业实名认证（KYB）与通用 COS 直传底座](../993-kyb-enterprise-verification/BRIEF.md)

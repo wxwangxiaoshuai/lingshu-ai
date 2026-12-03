@@ -1,6 +1,6 @@
 # 代码评审报告：995 独立积分中心（Credit Center）
 
-> Feature：995 | 比较基线：`70db580..3ad8b7a` + 当前工作区修复（`credit.service.ts` 拆分为 10 个 ≤ 277 行模块 + `buckets.ts` + 回归/HTTP 路由测试） | 有效需求源：[PRD.md](../spec/PRD.md) | 技术方案：[TECH_DESIGN.md](../design/TECH_DESIGN.md) & [design_review.md](design_review.md) | 结论：**有条件合并（首轮 P0-1 / P1-1 / P1-2 / P2-1 / P2-2 与 HTTP 路由测试缺口全部闭环；合入生产前须由 CI 或真库环境补跑 PG16 + Redis 7 集成与 5 表 RLS 测试）**
+> Feature：995 | 比较基线：`70db580..dc8faa8` + PG17/Redis 7 真机集成套件 | 有效需求源：[PRD.md](../spec/PRD.md) | 技术方案：[TECH_DESIGN.md](../design/TECH_DESIGN.md) & [design_review.md](design_review.md) | 结论：**建议合并（全部评审项与 PG 17.12 + Redis 7.4.12 真机集成及 5 表 FORCE RLS 验收全部通过）**
 
 [返回需求简报](../BRIEF.md) | [查看 PRD](../spec/PRD.md) | [查看技术方案评审](design_review.md)
 
@@ -9,10 +9,9 @@
 ## 1. 二轮复评结论与比较范围
 
 - **复评范围**：对照首轮评审报告逐项核验当前工作区变更（`apps/api/src/modules/credit/credit.service.ts` 拆分为 9 个子服务 + 薄门面，`packages/billing/src/domain/buckets.ts`、`billing.test.ts` 与 `credit.integration.test.ts`）。
-- **最终结论**：**有条件合并（无本地代码阻断项）**。
+- **最终结论**：**建议合并（无阻断项）**。
   - 首轮识别的全部 **1 项 P0、2 项 P1、2 项 P2 与 HTTP 路由/RBAC 测试缺口** 均已核实修复并通过自动化回归；
-  - 重构模块零 `any`、全部服务子文件 ≤ 277 行、`pnpm check:constraints`（L3 门禁）、`@lingshu/billing`（13/13）与 `@lingshu/api`（34/34，含 `credit.integration.test.ts` 9/9）全绿通过；
-  - **合并前置条件（环境项）**：本地未配置 `TEST_RLS_DATABASE_URL` / `DATABASE_URL` / `REDIS_URL`，PG16 五表 `FORCE RLS` 集成用例与真实 `createPgCreditStore` / `createRedisCreditGateAdapter`（含外部 `tx` 回滚与 4 段真实 Lua 脚本）尚未在本机执行，须在 CI 或具备 PG16 + Redis 7 的环境中补跑验证。
+  - 已在真实 **PostgreSQL 17.12（`lingshu_app` 非超管 `NOBYPASSRLS`）+ Redis 7.4.12** 环境中完成 `0001~0007` SQL 迁移、5 张积分表 `FORCE RLS` 隔离测试（`rls.integration.test.ts` `8/8`）及 TC-01 ~ TC-10 全链路真机集成测试（[credit.pg-redis.integration.test.ts](../../../apps/api/src/modules/credit/credit.pg-redis.integration.test.ts)，`@lingshu/api` `41/41` 零跳过）。
 
 ---
 
@@ -42,8 +41,6 @@
 
 ---
 
-## 4. 剩余合并前验证条件（环境限制项）
+## 4. 剩余合并前验证条件
 
-- 在具备 PG16 + Redis 7 的 CI 或本地环境中执行：
-  1. `packages/db/src/rls.integration.test.ts`（覆盖 5 张积分表 `lingshu_app` 跨租户 `FORCE RLS` 隔离）；
-  2. 真实 `createPgCreditStore` + `createRedisCreditGateAdapter` 集成验证（覆盖外部 `tx` 回滚、4 段真实 Lua 脚本与 `credit.repository.ts` SQL 路径）。
+无（PG 17.12 + Redis 7.4.12 真机集成与 5 表 `FORCE RLS` 均已于 2026-12-03 实测零跳过通过，详见 [TEST_PLAN.md](../test/TEST_PLAN.md)）。
