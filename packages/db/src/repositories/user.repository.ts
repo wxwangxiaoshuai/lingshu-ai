@@ -29,14 +29,25 @@ export interface UpdateSubAccountInput {
   readonly storeId?: StoreId;
 }
 
+/** 用户仓储：所有租户侧查询与变更均强制显式绑定 tenantId，不依赖数据库 RLS 机制 */
 export const userRepository = {
-  async findById(tx: TenantTx, id: UserId): Promise<UserRow | null> {
+  async findById(tx: TenantTx, tenantId: TenantId, id: UserId): Promise<UserRow | null> {
+    const rows = await tx
+      .select()
+      .from(users)
+      .where(and(eq(users.tenantId, tenantId), eq(users.id, id)))
+      .limit(1);
+    return rows[0] ?? null;
+  },
+
+  /** 平台管理端跨租户按 userId 查询（仅限管理端强踢等平台治理接口调用） */
+  async findByIdPlatform(tx: TenantTx, id: UserId): Promise<UserRow | null> {
     const rows = await tx.select().from(users).where(eq(users.id, id)).limit(1);
     return rows[0] ?? null;
   },
 
-  /** 合并查询用户、所属租户与绑定门店，降低鉴权中间件热点路径 DB 往返 */
-  async findUserWithTenant(tx: TenantTx, userId: UserId): Promise<UserWithTenant | null> {
+  /** 合并查询用户、所属租户与绑定门店，显式绑定 tenantId 防止越权读取 */
+  async findUserWithTenant(tx: TenantTx, tenantId: TenantId, userId: UserId): Promise<UserWithTenant | null> {
     const rows = await tx
       .select({
         user: users,
@@ -45,8 +56,8 @@ export const userRepository = {
       })
       .from(users)
       .leftJoin(tenants, eq(users.tenantId, tenants.id))
-      .leftJoin(stores, eq(users.storeId, stores.id))
-      .where(eq(users.id, userId))
+      .leftJoin(stores, and(eq(users.storeId, stores.id), eq(stores.tenantId, tenantId)))
+      .where(and(eq(users.tenantId, tenantId), eq(users.id, userId)))
       .limit(1);
     const first = rows[0];
     if (!first) return null;
@@ -57,11 +68,12 @@ export const userRepository = {
     };
   },
 
-  async listByTenant(tx: TenantTx, tenantId?: TenantId): Promise<UserRow[]> {
-    if (tenantId) {
-      return tx.select().from(users).where(eq(users.tenantId, tenantId)).orderBy(asc(users.createdAt));
-    }
-    return tx.select().from(users).orderBy(asc(users.createdAt));
+  async listByTenant(tx: TenantTx, tenantId: TenantId): Promise<UserRow[]> {
+    return tx
+      .select()
+      .from(users)
+      .where(eq(users.tenantId, tenantId))
+      .orderBy(asc(users.createdAt));
   },
 
   async createSubAccount(tx: TenantTx, input: CreateSubAccountInput): Promise<UserRow> {
@@ -81,7 +93,12 @@ export const userRepository = {
     return rows[0]!;
   },
 
-  async updateSubAccount(tx: TenantTx, userId: UserId, input: UpdateSubAccountInput): Promise<UserRow | null> {
+  async updateSubAccount(
+    tx: TenantTx,
+    tenantId: TenantId,
+    userId: UserId,
+    input: UpdateSubAccountInput,
+  ): Promise<UserRow | null> {
     const patch: Partial<typeof users.$inferInsert> = {
       updatedAt: new Date(),
     };
@@ -92,66 +109,99 @@ export const userRepository = {
     const rows = await tx
       .update(users)
       .set(patch)
-      .where(eq(users.id, userId))
+      .where(and(eq(users.tenantId, tenantId), eq(users.id, userId)))
       .returning();
     return rows[0] ?? null;
   },
 
-  async updateStatus(tx: TenantTx, userId: UserId, status: UserStatus): Promise<UserRow | null> {
+  async updateStatus(
+    tx: TenantTx,
+    tenantId: TenantId,
+    userId: UserId,
+    status: UserStatus,
+  ): Promise<UserRow | null> {
     const rows = await tx
       .update(users)
       .set({
         status,
         updatedAt: new Date(),
       })
-      .where(eq(users.id, userId))
+      .where(and(eq(users.tenantId, tenantId), eq(users.id, userId)))
       .returning();
     return rows[0] ?? null;
   },
 
-  async updatePasswordHash(tx: TenantTx, userId: UserId, passwordHash: string): Promise<UserRow | null> {
+  async updatePasswordHash(
+    tx: TenantTx,
+    tenantId: TenantId,
+    userId: UserId,
+    passwordHash: string,
+  ): Promise<UserRow | null> {
     const rows = await tx
       .update(users)
       .set({
         passwordHash,
         updatedAt: new Date(),
       })
-      .where(eq(users.id, userId))
+      .where(and(eq(users.tenantId, tenantId), eq(users.id, userId)))
       .returning();
     return rows[0] ?? null;
   },
 
-  async countActiveSubAccounts(tx: TenantTx): Promise<number> {
+  async countActiveSubAccounts(tx: TenantTx, tenantId: TenantId): Promise<number> {
     const rows = await tx
       .select({ value: count() })
       .from(users)
-      .where(and(eq(users.status, 'ACTIVE'), inArray(users.role, ['store_manager', 'store_operator'])));
+      .where(
+        and(
+          eq(users.tenantId, tenantId),
+          eq(users.status, 'ACTIVE'),
+          inArray(users.role, ['store_manager', 'store_operator']),
+        ),
+      );
     return Number(rows[0]?.value ?? 0);
   },
 
-  async countNonOwnerByStore(tx: TenantTx, storeId: StoreId): Promise<number> {
+  async countNonOwnerByStore(tx: TenantTx, tenantId: TenantId, storeId: StoreId): Promise<number> {
     const rows = await tx
       .select({ value: count() })
       .from(users)
-      .where(and(eq(users.storeId, storeId), inArray(users.role, ['store_manager', 'store_operator'])));
+      .where(
+        and(
+          eq(users.tenantId, tenantId),
+          eq(users.storeId, storeId),
+          inArray(users.role, ['store_manager', 'store_operator']),
+        ),
+      );
     return Number(rows[0]?.value ?? 0);
   },
 
-  async listNonOwnerIdsByStore(tx: TenantTx, storeId: StoreId): Promise<UserId[]> {
+  async listNonOwnerIdsByStore(tx: TenantTx, tenantId: TenantId, storeId: StoreId): Promise<UserId[]> {
     const rows = await tx
       .select({ id: users.id })
       .from(users)
-      .where(and(eq(users.storeId, storeId), inArray(users.role, ['store_manager', 'store_operator'])));
+      .where(
+        and(
+          eq(users.tenantId, tenantId),
+          eq(users.storeId, storeId),
+          inArray(users.role, ['store_manager', 'store_operator']),
+        ),
+      );
     return rows.map((r) => r.id as UserId);
   },
 
-  async reassignOwnerStoreIfMatched(tx: TenantTx, deletedStoreId: StoreId, nextStoreId: StoreId | null): Promise<void> {
+  async reassignOwnerStoreIfMatched(
+    tx: TenantTx,
+    tenantId: TenantId,
+    deletedStoreId: StoreId,
+    nextStoreId: StoreId | null,
+  ): Promise<void> {
     await tx
       .update(users)
       .set({
         storeId: nextStoreId,
         updatedAt: new Date(),
       })
-      .where(and(eq(users.role, 'tenant_owner'), eq(users.storeId, deletedStoreId)));
+      .where(and(eq(users.tenantId, tenantId), eq(users.role, 'tenant_owner'), eq(users.storeId, deletedStoreId)));
   },
 };

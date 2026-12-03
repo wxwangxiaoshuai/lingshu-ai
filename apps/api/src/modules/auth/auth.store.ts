@@ -112,7 +112,7 @@ export function createPgAuthDataStore(db: LingShuDb): AuthDataStorePort {
 
     async getUserAndTenant(tenantId, userId) {
       return withTenantTransaction(db, tenantId, async (tx) => {
-        const res = await userRepository.findUserWithTenant(tx, userId);
+        const res = await userRepository.findUserWithTenant(tx, tenantId, userId);
         if (!res) return null;
         return {
           user: toUser(res.user),
@@ -124,20 +124,20 @@ export function createPgAuthDataStore(db: LingShuDb): AuthDataStorePort {
 
     async listActiveStores(tenantId) {
       return withTenantTransaction(db, tenantId, async (tx) => {
-        const rows = await storeRepository.listActiveByTenant(tx);
+        const rows = await storeRepository.listActiveByTenant(tx, tenantId);
         return rows.map(toStore);
       });
     },
 
     async updatePasswordHash(tenantId, userId, passwordHash) {
       await withTenantTransaction(db, tenantId, async (tx) => {
-        await userRepository.updatePasswordHash(tx, userId, passwordHash);
+        await userRepository.updatePasswordHash(tx, tenantId, userId, passwordHash);
       });
     },
 
     async findUserByIdPlatform(userId) {
       return withPlatformAdminTransaction(db, async (tx) => {
-        const row = await userRepository.findById(tx, userId);
+        const row = await userRepository.findByIdPlatform(tx, userId);
         return row ? toUser(row) : null;
       });
     },

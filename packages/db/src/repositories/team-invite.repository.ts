@@ -61,6 +61,7 @@ export interface PublicInviteLookupResult {
   readonly store: StoreRow | null;
 }
 
+/** 团队邀请与加入申请仓储：所有租户侧查询与变更均强制显式绑定 tenantId，不依赖数据库 RLS */
 export const teamInviteRepository = {
   async createInvite(tx: TenantTx, input: CreateTeamInviteInput): Promise<TeamInviteRow> {
     const rows = await tx
@@ -79,15 +80,23 @@ export const teamInviteRepository = {
     return rows[0]!;
   },
 
-  async listInvitesByTenant(tx: TenantTx): Promise<Array<{ invite: TeamInviteRow; requestCount: number }>> {
+  async listInvitesByTenant(
+    tx: TenantTx,
+    tenantId: TenantId,
+  ): Promise<Array<{ invite: TeamInviteRow; requestCount: number }>> {
     const [inviteRows, reqRows] = await Promise.all([
-      tx.select().from(teamInvites).orderBy(desc(teamInvites.createdAt)),
+      tx
+        .select()
+        .from(teamInvites)
+        .where(eq(teamInvites.tenantId, tenantId))
+        .orderBy(desc(teamInvites.createdAt)),
       tx
         .select({
           inviteId: teamJoinRequests.inviteId,
           cnt: count(),
         })
         .from(teamJoinRequests)
+        .where(eq(teamJoinRequests.tenantId, tenantId))
         .groupBy(teamJoinRequests.inviteId),
     ]);
 
@@ -101,12 +110,24 @@ export const teamInviteRepository = {
     }));
   },
 
-  async findInviteById(tx: TenantTx, inviteId: TeamInviteId): Promise<TeamInviteRow | null> {
-    const rows = await tx.select().from(teamInvites).where(eq(teamInvites.id, inviteId)).limit(1);
+  async findInviteById(
+    tx: TenantTx,
+    tenantId: TenantId,
+    inviteId: TeamInviteId,
+  ): Promise<TeamInviteRow | null> {
+    const rows = await tx
+      .select()
+      .from(teamInvites)
+      .where(and(eq(teamInvites.tenantId, tenantId), eq(teamInvites.id, inviteId)))
+      .limit(1);
     return rows[0] ?? null;
   },
 
-  async revokeInvite(tx: TenantTx, inviteId: TeamInviteId): Promise<TeamInviteRow | null> {
+  async revokeInvite(
+    tx: TenantTx,
+    tenantId: TenantId,
+    inviteId: TeamInviteId,
+  ): Promise<TeamInviteRow | null> {
     const now = new Date();
     const rows = await tx
       .update(teamInvites)
@@ -115,41 +136,47 @@ export const teamInviteRepository = {
         revokedAt: now,
         updatedAt: now,
       })
-      .where(eq(teamInvites.id, inviteId))
+      .where(and(eq(teamInvites.tenantId, tenantId), eq(teamInvites.id, inviteId)))
       .returning();
     return rows[0] ?? null;
   },
 
   async listJoinRequestsByTenant(
     tx: TenantTx,
+    tenantId: TenantId,
     statusFilter: 'PENDING' | 'ALL',
   ): Promise<TeamJoinRequestRow[]> {
     if (statusFilter === 'PENDING') {
       return tx
         .select()
         .from(teamJoinRequests)
-        .where(eq(teamJoinRequests.status, 'PENDING'))
+        .where(and(eq(teamJoinRequests.tenantId, tenantId), eq(teamJoinRequests.status, 'PENDING')))
         .orderBy(desc(teamJoinRequests.createdAt));
     }
-    return tx.select().from(teamJoinRequests).orderBy(desc(teamJoinRequests.createdAt));
+    return tx
+      .select()
+      .from(teamJoinRequests)
+      .where(eq(teamJoinRequests.tenantId, tenantId))
+      .orderBy(desc(teamJoinRequests.createdAt));
   },
 
-  async countPendingJoinRequests(tx: TenantTx): Promise<number> {
+  async countPendingJoinRequests(tx: TenantTx, tenantId: TenantId): Promise<number> {
     const rows = await tx
       .select({ value: count() })
       .from(teamJoinRequests)
-      .where(eq(teamJoinRequests.status, 'PENDING'));
+      .where(and(eq(teamJoinRequests.tenantId, tenantId), eq(teamJoinRequests.status, 'PENDING')));
     return Number(rows[0]?.value ?? 0);
   },
 
   async findJoinRequestByIdForUpdate(
     tx: TenantTx,
+    tenantId: TenantId,
     requestId: TeamJoinRequestId,
   ): Promise<TeamJoinRequestRow | null> {
     const rows = await tx
       .select()
       .from(teamJoinRequests)
-      .where(eq(teamJoinRequests.id, requestId))
+      .where(and(eq(teamJoinRequests.tenantId, tenantId), eq(teamJoinRequests.id, requestId)))
       .for('update')
       .limit(1);
     return rows[0] ?? null;
@@ -157,6 +184,7 @@ export const teamInviteRepository = {
 
   async markJoinRequestApproved(
     tx: TenantTx,
+    tenantId: TenantId,
     requestId: TeamJoinRequestId,
     input: {
       role: MerchantSubRole;
@@ -177,13 +205,20 @@ export const teamInviteRepository = {
         createdUserId: input.createdUserId,
         updatedAt: now,
       })
-      .where(and(eq(teamJoinRequests.id, requestId), eq(teamJoinRequests.status, 'PENDING')))
+      .where(
+        and(
+          eq(teamJoinRequests.tenantId, tenantId),
+          eq(teamJoinRequests.id, requestId),
+          eq(teamJoinRequests.status, 'PENDING'),
+        ),
+      )
       .returning();
     return rows[0] ?? null;
   },
 
   async markJoinRequestRejected(
     tx: TenantTx,
+    tenantId: TenantId,
     requestId: TeamJoinRequestId,
     input: { reviewedBy: UserId; rejectReason?: string },
   ): Promise<TeamJoinRequestRow | null> {
@@ -197,7 +232,13 @@ export const teamInviteRepository = {
         rejectReason: input.rejectReason ?? null,
         updatedAt: now,
       })
-      .where(and(eq(teamJoinRequests.id, requestId), eq(teamJoinRequests.status, 'PENDING')))
+      .where(
+        and(
+          eq(teamJoinRequests.tenantId, tenantId),
+          eq(teamJoinRequests.id, requestId),
+          eq(teamJoinRequests.status, 'PENDING'),
+        ),
+      )
       .returning();
     return rows[0] ?? null;
   },

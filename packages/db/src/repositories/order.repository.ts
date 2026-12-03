@@ -7,7 +7,7 @@ import type {
   RefundOrderId,
   TenantId,
 } from '@lingshu/shared';
-import type { LingShuDb, TenantTx } from '../client.js';
+import { getTenantIdFromTx, type LingShuDb, type TenantTx } from '../client.js';
 import {
   orders,
   paymentTransactions,
@@ -161,12 +161,20 @@ export const orderRepository = {
   },
 
   async findOrderById(tx: TenantTx, orderId: OrderId): Promise<OrderRow | null> {
-    const rows = await tx.select().from(orders).where(eq(orders.id, orderId)).limit(1);
+    const scopedTenantId = getTenantIdFromTx(tx);
+    const cond = scopedTenantId
+      ? and(eq(orders.tenantId, scopedTenantId), eq(orders.id, orderId))
+      : eq(orders.id, orderId);
+    const rows = await tx.select().from(orders).where(cond).limit(1);
     return rows[0] ?? null;
   },
 
   async findOrderForUpdate(tx: TenantTx, orderId: OrderId): Promise<OrderRow | null> {
-    const rows = await tx.select().from(orders).where(eq(orders.id, orderId)).for('update').limit(1);
+    const scopedTenantId = getTenantIdFromTx(tx);
+    const cond = scopedTenantId
+      ? and(eq(orders.tenantId, scopedTenantId), eq(orders.id, orderId))
+      : eq(orders.id, orderId);
+    const rows = await tx.select().from(orders).where(cond).for('update').limit(1);
     return rows[0] ?? null;
   },
 
@@ -205,10 +213,14 @@ export const orderRepository = {
     orderId: OrderId,
     patch: Partial<Omit<NewOrderRow, 'id' | 'tenantId' | 'createdAt'>>,
   ): Promise<OrderRow | null> {
+    const scopedTenantId = getTenantIdFromTx(tx);
+    const cond = scopedTenantId
+      ? and(eq(orders.tenantId, scopedTenantId), eq(orders.id, orderId))
+      : eq(orders.id, orderId);
     const rows = await tx
       .update(orders)
       .set({ ...patch, updatedAt: new Date() })
-      .where(eq(orders.id, orderId))
+      .where(cond)
       .returning();
     return rows[0] ?? null;
   },
@@ -218,7 +230,8 @@ export const orderRepository = {
     filter: ListOrdersFilter,
   ): Promise<{ items: OrderRow[]; total: number }> {
     const conditions: SQL[] = [];
-    if (filter.tenantId) conditions.push(eq(orders.tenantId, filter.tenantId));
+    const effectiveTenantId = filter.tenantId ?? getTenantIdFromTx(tx);
+    if (effectiveTenantId) conditions.push(eq(orders.tenantId, effectiveTenantId));
     if (filter.orderId) conditions.push(eq(orders.id, filter.orderId));
     if (filter.bizDomain) conditions.push(eq(orders.bizDomain, filter.bizDomain));
     if (filter.bizType) conditions.push(eq(orders.bizType, filter.bizType));
@@ -332,11 +345,11 @@ export const orderRepository = {
     tx: TenantTx,
     txId: PaymentTransactionId,
   ): Promise<PaymentTransactionRow | null> {
-    const rows = await tx
-      .select()
-      .from(paymentTransactions)
-      .where(eq(paymentTransactions.id, txId))
-      .limit(1);
+    const scopedTenantId = getTenantIdFromTx(tx);
+    const cond = scopedTenantId
+      ? and(eq(paymentTransactions.tenantId, scopedTenantId), eq(paymentTransactions.id, txId))
+      : eq(paymentTransactions.id, txId);
+    const rows = await tx.select().from(paymentTransactions).where(cond).limit(1);
     return rows[0] ?? null;
   },
 
@@ -362,28 +375,33 @@ export const orderRepository = {
     tx: TenantTx,
     orderId: OrderId,
   ): Promise<PaymentTransactionRow | null> {
-    const rows = await tx
-      .select()
-      .from(paymentTransactions)
-      .where(and(eq(paymentTransactions.orderId, orderId), eq(paymentTransactions.status, 'PENDING')))
-      .limit(1);
+    const scopedTenantId = getTenantIdFromTx(tx);
+    const cond = scopedTenantId
+      ? and(
+          eq(paymentTransactions.tenantId, scopedTenantId),
+          eq(paymentTransactions.orderId, orderId),
+          eq(paymentTransactions.status, 'PENDING'),
+        )
+      : and(eq(paymentTransactions.orderId, orderId), eq(paymentTransactions.status, 'PENDING'));
+    const rows = await tx.select().from(paymentTransactions).where(cond).limit(1);
     return rows[0] ?? null;
   },
 
   async countTransactionsByOrderId(tx: TenantTx, orderId: OrderId): Promise<number> {
-    const rows = await tx
-      .select({ total: count() })
-      .from(paymentTransactions)
-      .where(eq(paymentTransactions.orderId, orderId));
+    const scopedTenantId = getTenantIdFromTx(tx);
+    const cond = scopedTenantId
+      ? and(eq(paymentTransactions.tenantId, scopedTenantId), eq(paymentTransactions.orderId, orderId))
+      : eq(paymentTransactions.orderId, orderId);
+    const rows = await tx.select({ total: count() }).from(paymentTransactions).where(cond);
     return Number(rows[0]?.total ?? 0);
   },
 
   async listTransactionsByOrderId(tx: TenantTx, orderId: OrderId): Promise<PaymentTransactionRow[]> {
-    return tx
-      .select()
-      .from(paymentTransactions)
-      .where(eq(paymentTransactions.orderId, orderId))
-      .orderBy(desc(paymentTransactions.createdAt));
+    const scopedTenantId = getTenantIdFromTx(tx);
+    const cond = scopedTenantId
+      ? and(eq(paymentTransactions.tenantId, scopedTenantId), eq(paymentTransactions.orderId, orderId))
+      : eq(paymentTransactions.orderId, orderId);
+    return tx.select().from(paymentTransactions).where(cond).orderBy(desc(paymentTransactions.createdAt));
   },
 
   async updateTransaction(
@@ -391,10 +409,14 @@ export const orderRepository = {
     txId: PaymentTransactionId,
     patch: Partial<Omit<NewPaymentTransactionRow, 'id' | 'tenantId' | 'orderId' | 'createdAt'>>,
   ): Promise<PaymentTransactionRow | null> {
+    const scopedTenantId = getTenantIdFromTx(tx);
+    const cond = scopedTenantId
+      ? and(eq(paymentTransactions.tenantId, scopedTenantId), eq(paymentTransactions.id, txId))
+      : eq(paymentTransactions.id, txId);
     const rows = await tx
       .update(paymentTransactions)
       .set({ ...patch, updatedAt: new Date() })
-      .where(eq(paymentTransactions.id, txId))
+      .where(cond)
       .returning();
     return rows[0] ?? null;
   },
@@ -405,7 +427,11 @@ export const orderRepository = {
   },
 
   async findRefundById(tx: TenantTx, refundId: RefundOrderId): Promise<RefundOrderRow | null> {
-    const rows = await tx.select().from(refundOrders).where(eq(refundOrders.id, refundId)).limit(1);
+    const scopedTenantId = getTenantIdFromTx(tx);
+    const cond = scopedTenantId
+      ? and(eq(refundOrders.tenantId, scopedTenantId), eq(refundOrders.id, refundId))
+      : eq(refundOrders.id, refundId);
+    const rows = await tx.select().from(refundOrders).where(cond).limit(1);
     return rows[0] ?? null;
   },
 
@@ -423,57 +449,60 @@ export const orderRepository = {
   },
 
   async listRefundsByOrderId(tx: TenantTx, orderId: OrderId): Promise<RefundOrderRow[]> {
-    return tx
-      .select()
-      .from(refundOrders)
-      .where(eq(refundOrders.orderId, orderId))
-      .orderBy(desc(refundOrders.createdAt));
+    const scopedTenantId = getTenantIdFromTx(tx);
+    const cond = scopedTenantId
+      ? and(eq(refundOrders.tenantId, scopedTenantId), eq(refundOrders.orderId, orderId))
+      : eq(refundOrders.orderId, orderId);
+    return tx.select().from(refundOrders).where(cond).orderBy(desc(refundOrders.createdAt));
   },
 
   async sumActiveRegularRefundsByOrder(tx: TenantTx, orderId: OrderId): Promise<number> {
+    const scopedTenantId = getTenantIdFromTx(tx);
+    const conds: SQL[] = [
+      eq(refundOrders.orderId, orderId),
+      eq(refundOrders.isDuplicatePaymentRefund, false),
+      inArray(refundOrders.status, ['PENDING', 'SUCCEEDED']),
+    ];
+    if (scopedTenantId) conds.unshift(eq(refundOrders.tenantId, scopedTenantId));
     const rows = await tx
       .select({
         total: sql<string>`COALESCE(SUM(${refundOrders.amountMicros}), 0)`,
       })
       .from(refundOrders)
-      .where(
-        and(
-          eq(refundOrders.orderId, orderId),
-          eq(refundOrders.isDuplicatePaymentRefund, false),
-          inArray(refundOrders.status, ['PENDING', 'SUCCEEDED']),
-        ),
-      );
+      .where(and(...conds));
     return Number(rows[0]?.total ?? 0);
   },
 
   async sumActiveRefundsByTx(tx: TenantTx, txId: PaymentTransactionId): Promise<number> {
+    const scopedTenantId = getTenantIdFromTx(tx);
+    const conds: SQL[] = [
+      eq(refundOrders.paymentTransactionId, txId),
+      inArray(refundOrders.status, ['PENDING', 'SUCCEEDED']),
+    ];
+    if (scopedTenantId) conds.unshift(eq(refundOrders.tenantId, scopedTenantId));
     const rows = await tx
       .select({
         total: sql<string>`COALESCE(SUM(${refundOrders.amountMicros}), 0)`,
       })
       .from(refundOrders)
-      .where(
-        and(
-          eq(refundOrders.paymentTransactionId, txId),
-          inArray(refundOrders.status, ['PENDING', 'SUCCEEDED']),
-        ),
-      );
+      .where(and(...conds));
     return Number(rows[0]?.total ?? 0);
   },
 
   async sumSucceededRegularRefunds(tx: TenantTx, orderId: OrderId): Promise<number> {
+    const scopedTenantId = getTenantIdFromTx(tx);
+    const conds: SQL[] = [
+      eq(refundOrders.orderId, orderId),
+      eq(refundOrders.isDuplicatePaymentRefund, false),
+      eq(refundOrders.status, 'SUCCEEDED'),
+    ];
+    if (scopedTenantId) conds.unshift(eq(refundOrders.tenantId, scopedTenantId));
     const rows = await tx
       .select({
         total: sql<string>`COALESCE(SUM(${refundOrders.amountMicros}), 0)`,
       })
       .from(refundOrders)
-      .where(
-        and(
-          eq(refundOrders.orderId, orderId),
-          eq(refundOrders.isDuplicatePaymentRefund, false),
-          eq(refundOrders.status, 'SUCCEEDED'),
-        ),
-      );
+      .where(and(...conds));
     return Number(rows[0]?.total ?? 0);
   },
 
@@ -482,10 +511,14 @@ export const orderRepository = {
     refundId: RefundOrderId,
     patch: Partial<Omit<NewRefundOrderRow, 'id' | 'tenantId' | 'orderId' | 'createdAt'>>,
   ): Promise<RefundOrderRow | null> {
+    const scopedTenantId = getTenantIdFromTx(tx);
+    const cond = scopedTenantId
+      ? and(eq(refundOrders.tenantId, scopedTenantId), eq(refundOrders.id, refundId))
+      : eq(refundOrders.id, refundId);
     const rows = await tx
       .update(refundOrders)
       .set({ ...patch, updatedAt: new Date() })
-      .where(eq(refundOrders.id, refundId))
+      .where(cond)
       .returning();
     return rows[0] ?? null;
   },

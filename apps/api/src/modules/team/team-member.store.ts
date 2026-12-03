@@ -35,8 +35,8 @@ export function createPgTeamMemberStore(
         const [{ quota }, storeMap, userRows, pendingJoinRequestCount] = await Promise.all([
           deps.tenantQuery.getTenantQuota(tenantId, tx),
           deps.storeQuery.listStoresMap(tenantId, tx),
-          userRepository.listByTenant(tx),
-          teamInviteRepository.countPendingJoinRequests(tx),
+          userRepository.listByTenant(tx, tenantId),
+          teamInviteRepository.countPendingJoinRequests(tx, tenantId),
         ]);
 
         const allMembers: TeamMemberEntity[] = userRows.map((u) => {
@@ -77,7 +77,7 @@ export function createPgTeamMemberStore(
             throw AppError.validation({ storeId: ['请选择本企业下营业中的门店'] });
           }
 
-          const activeSubCount = await userRepository.countActiveSubAccounts(tx);
+          const activeSubCount = await userRepository.countActiveSubAccounts(tx, tenantId);
           if (activeSubCount >= quota.maxSubAccounts) {
             throw AppError.quotaExceeded({
               resource: 'sub_accounts',
@@ -123,7 +123,7 @@ export function createPgTeamMemberStore(
 
     async updateSubAccount(tenantId, userId, input) {
       return withTenantTransaction(db, tenantId, async (tx) => {
-        const existing = await userRepository.findById(tx, userId);
+        const existing = await userRepository.findById(tx, tenantId, userId);
         if (!existing) throw AppError.notFound('目标成员不存在');
         if (existing.role === 'tenant_owner' || existing.role === 'platform_admin') {
           throw AppError.forbidden('不可修改企业主理人账号');
@@ -137,7 +137,7 @@ export function createPgTeamMemberStore(
 
         const roleChanged = input.role !== undefined && input.role !== existing.role;
         const storeChanged = input.storeId !== undefined && input.storeId !== existing.storeId;
-        const row = (await userRepository.updateSubAccount(tx, userId, input)) ?? existing;
+        const row = (await userRepository.updateSubAccount(tx, tenantId, userId, input)) ?? existing;
 
         return {
           shouldRevokeSessions: roleChanged || storeChanged,
@@ -159,12 +159,12 @@ export function createPgTeamMemberStore(
 
     async disableSubAccount(tenantId, userId) {
       return withTenantTransaction(db, tenantId, async (tx) => {
-        const existing = await userRepository.findById(tx, userId);
+        const existing = await userRepository.findById(tx, tenantId, userId);
         if (!existing) throw AppError.notFound('目标成员不存在');
         if (existing.role === 'tenant_owner' || existing.role === 'platform_admin') {
           throw AppError.forbidden('不可停用企业主理人账号');
         }
-        const updated = (await userRepository.updateStatus(tx, userId, 'DISABLED')) ?? existing;
+        const updated = (await userRepository.updateStatus(tx, tenantId, userId, 'DISABLED')) ?? existing;
         const st = updated.storeId
           ? await deps.storeQuery.findStoreBasic(tenantId, updated.storeId as StoreId, tx)
           : null;
@@ -186,7 +186,7 @@ export function createPgTeamMemberStore(
     async enableSubAccountAtomic(tenantId, userId) {
       return withTenantTransaction(db, tenantId, async (tx) => {
         const { quota } = await deps.tenantQuery.getTenantQuotaForUpdate(tenantId, tx);
-        const existing = await userRepository.findById(tx, userId);
+        const existing = await userRepository.findById(tx, tenantId, userId);
         if (!existing) throw AppError.notFound('目标成员不存在');
         if (existing.role === 'tenant_owner' || existing.role === 'platform_admin') {
           throw AppError.forbidden('不可操作企业主理人账号');
@@ -214,7 +214,7 @@ export function createPgTeamMemberStore(
 
         if (existing.status === 'ACTIVE') return buildEntity('ACTIVE');
 
-        const activeSubCount = await userRepository.countActiveSubAccounts(tx);
+        const activeSubCount = await userRepository.countActiveSubAccounts(tx, tenantId);
         if (activeSubCount >= quota.maxSubAccounts) {
           throw AppError.quotaExceeded({
             resource: 'sub_accounts',
@@ -225,43 +225,47 @@ export function createPgTeamMemberStore(
           });
         }
 
-        const updated = (await userRepository.updateStatus(tx, userId, 'ACTIVE')) ?? existing;
+        const updated = (await userRepository.updateStatus(tx, tenantId, userId, 'ACTIVE')) ?? existing;
         return buildEntity(updated.status);
       });
     },
 
     async resetSubAccountPassword(tenantId, userId, passwordHash) {
       return withTenantTransaction(db, tenantId, async (tx) => {
-        const existing = await userRepository.findById(tx, userId);
+        const existing = await userRepository.findById(tx, tenantId, userId);
         if (!existing) throw AppError.notFound('目标成员不存在');
         if (existing.role === 'tenant_owner' || existing.role === 'platform_admin') {
           throw AppError.forbidden('不可重置企业主理人密码');
         }
-        await userRepository.updatePasswordHash(tx, userId, passwordHash);
+        await userRepository.updatePasswordHash(tx, tenantId, userId, passwordHash);
         return { userId: existing.id as UserId, mobile: existing.mobile };
       });
     },
 
     countNonOwnerByStore: (tenantId, storeId, tx) =>
       tx
-        ? userRepository.countNonOwnerByStore(tx as TenantTx, storeId)
-        : withTenantTransaction(db, tenantId, (curTx) => userRepository.countNonOwnerByStore(curTx, storeId)),
+        ? userRepository.countNonOwnerByStore(tx as TenantTx, tenantId, storeId)
+        : withTenantTransaction(db, tenantId, (curTx) =>
+            userRepository.countNonOwnerByStore(curTx, tenantId, storeId),
+          ),
 
     listNonOwnerIdsByStore: (tenantId, storeId, tx) =>
       tx
-        ? userRepository.listNonOwnerIdsByStore(tx as TenantTx, storeId)
-        : withTenantTransaction(db, tenantId, (curTx) => userRepository.listNonOwnerIdsByStore(curTx, storeId)),
+        ? userRepository.listNonOwnerIdsByStore(tx as TenantTx, tenantId, storeId)
+        : withTenantTransaction(db, tenantId, (curTx) =>
+            userRepository.listNonOwnerIdsByStore(curTx, tenantId, storeId),
+          ),
 
     reassignOwnerStoreIfMatched: (tenantId, deletedStoreId, nextStoreId, tx) =>
       tx
-        ? userRepository.reassignOwnerStoreIfMatched(tx as TenantTx, deletedStoreId, nextStoreId)
+        ? userRepository.reassignOwnerStoreIfMatched(tx as TenantTx, tenantId, deletedStoreId, nextStoreId)
         : withTenantTransaction(db, tenantId, (curTx) =>
-            userRepository.reassignOwnerStoreIfMatched(curTx, deletedStoreId, nextStoreId),
+            userRepository.reassignOwnerStoreIfMatched(curTx, tenantId, deletedStoreId, nextStoreId),
           ),
 
     async countStoreMembersMap(tenantId, tx) {
       const exec = async (curTx: TenantTx) => {
-        const rows = await userRepository.listByTenant(curTx);
+        const rows = await userRepository.listByTenant(curTx, tenantId);
         const map = new Map<StoreId, { active: number; total: number }>();
         for (const u of rows) {
           if (!u.storeId || (u.role !== 'store_manager' && u.role !== 'store_operator')) continue;

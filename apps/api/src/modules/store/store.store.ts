@@ -60,7 +60,7 @@ export function createPgStoreDataStore(
       return withTenantTransaction(db, tenantId, async (tx) => {
         const [{ quota }, rows] = await Promise.all([
           deps.tenantQuery.getTenantQuota(tenantId, tx),
-          storeRepository.listByTenant(tx),
+          storeRepository.listByTenant(tx, tenantId),
         ]);
         const items = await attachMemberCounts(tx, tenantId, rows);
         return {
@@ -74,7 +74,7 @@ export function createPgStoreDataStore(
     async createStoreAtomic(tenantId, input) {
       return withTenantTransaction(db, tenantId, async (tx) => {
         const { quota } = await deps.tenantQuery.getTenantQuotaForUpdate(tenantId, tx);
-        const activeCount = await storeRepository.countActive(tx);
+        const activeCount = await storeRepository.countActive(tx, tenantId);
         if (activeCount >= quota.maxStores) {
           throw AppError.quotaExceeded({
             resource: 'stores',
@@ -98,7 +98,7 @@ export function createPgStoreDataStore(
 
     async updateStore(tenantId, storeId, input) {
       return withTenantTransaction(db, tenantId, async (tx) => {
-        const updated = await storeRepository.update(tx, storeId, input);
+        const updated = await storeRepository.update(tx, tenantId, storeId, input);
         if (!updated) throw AppError.notFound('目标门店不存在');
         const statsMap = await deps.storeMember.countStoreMembersMap(tenantId, tx);
         return toStoreEntity(updated, statsMap.get(storeId) ?? { active: 0, total: 0 });
@@ -108,7 +108,7 @@ export function createPgStoreDataStore(
     async freezeStoreAtomic(tenantId, storeId) {
       return withTenantTransaction(db, tenantId, async (tx) => {
         await deps.tenantQuery.getTenantQuotaForUpdate(tenantId, tx);
-        const target = await storeRepository.findById(tx, storeId);
+        const target = await storeRepository.findById(tx, tenantId, storeId);
         if (!target) throw AppError.notFound('目标门店不存在');
         if (target.status === 'FROZEN') {
           const statsMap = await deps.storeMember.countStoreMembersMap(tenantId, tx);
@@ -118,12 +118,12 @@ export function createPgStoreDataStore(
           };
         }
 
-        const activeCount = await storeRepository.countActive(tx);
+        const activeCount = await storeRepository.countActive(tx, tenantId);
         if (activeCount <= 1) {
           throw AppError.conflict('企业至少需保留 1 家营业中门店，无法执行此操作。', 'LAST_ACTIVE_STORE_PROTECTED');
         }
 
-        const updated = await storeRepository.updateStatus(tx, storeId, 'FROZEN');
+        const updated = await storeRepository.updateStatus(tx, tenantId, storeId, 'FROZEN');
         const [affectedUserIds, statsMap] = await Promise.all([
           deps.storeMember.listNonOwnerIdsByStore(tenantId, storeId, tx),
           deps.storeMember.countStoreMembersMap(tenantId, tx),
@@ -138,14 +138,14 @@ export function createPgStoreDataStore(
     async restoreStoreAtomic(tenantId, storeId) {
       return withTenantTransaction(db, tenantId, async (tx) => {
         const { quota } = await deps.tenantQuery.getTenantQuotaForUpdate(tenantId, tx);
-        const target = await storeRepository.findById(tx, storeId);
+        const target = await storeRepository.findById(tx, tenantId, storeId);
         if (!target) throw AppError.notFound('目标门店不存在');
         if (target.status === 'ACTIVE') {
           const statsMap = await deps.storeMember.countStoreMembersMap(tenantId, tx);
           return toStoreEntity(target, statsMap.get(storeId) ?? { active: 0, total: 0 });
         }
 
-        const activeCount = await storeRepository.countActive(tx);
+        const activeCount = await storeRepository.countActive(tx, tenantId);
         if (activeCount >= quota.maxStores) {
           throw AppError.quotaExceeded({
             resource: 'stores',
@@ -155,7 +155,7 @@ export function createPgStoreDataStore(
             message: `当前套餐最多支持 ${quota.maxStores} 家营业中门店，请升级套餐或增购门店配额。`,
           });
         }
-        const updated = await storeRepository.updateStatus(tx, storeId, 'ACTIVE');
+        const updated = await storeRepository.updateStatus(tx, tenantId, storeId, 'ACTIVE');
         const statsMap = await deps.storeMember.countStoreMembersMap(tenantId, tx);
         return toStoreEntity(updated ?? target, statsMap.get(storeId) ?? { active: 0, total: 0 });
       });
@@ -164,9 +164,9 @@ export function createPgStoreDataStore(
     async softDeleteStoreAtomic(tenantId, storeId) {
       await withTenantTransaction(db, tenantId, async (tx) => {
         await deps.tenantQuery.getTenantQuotaForUpdate(tenantId, tx);
-        const target = await storeRepository.findById(tx, storeId);
+        const target = await storeRepository.findById(tx, tenantId, storeId);
         if (!target) throw AppError.notFound('目标门店不存在');
-        if (target.status === 'ACTIVE' && (await storeRepository.countActive(tx)) <= 1) {
+        if (target.status === 'ACTIVE' && (await storeRepository.countActive(tx, tenantId)) <= 1) {
           throw AppError.conflict('企业至少需保留 1 家营业中门店，无法执行此操作。', 'LAST_ACTIVE_STORE_PROTECTED');
         }
 
@@ -178,8 +178,8 @@ export function createPgStoreDataStore(
           );
         }
 
-        await storeRepository.softDelete(tx, storeId);
-        const remainingActive = await storeRepository.listActiveByTenant(tx);
+        await storeRepository.softDelete(tx, tenantId, storeId);
+        const remainingActive = await storeRepository.listActiveByTenant(tx, tenantId);
         const nextStoreId = (remainingActive[0]?.id as StoreId | undefined) ?? null;
         await deps.storeMember.reassignOwnerStoreIfMatched(tenantId, storeId, nextStoreId, tx);
       });
@@ -187,7 +187,7 @@ export function createPgStoreDataStore(
 
     async findStoreBasic(tenantId, storeId, tx) {
       const exec = async (curTx: TenantTx) => {
-        const row = await storeRepository.findById(curTx, storeId);
+        const row = await storeRepository.findById(curTx, tenantId, storeId);
         if (!row) return null;
         return { id: row.id as StoreId, tenantId: row.tenantId as TenantId, name: row.name, status: row.status };
       };
@@ -196,7 +196,7 @@ export function createPgStoreDataStore(
 
     async listStoresMap(tenantId, tx) {
       const exec = async (curTx: TenantTx) => {
-        const rows = await storeRepository.listByTenant(curTx);
+        const rows = await storeRepository.listByTenant(curTx, tenantId);
         const map = new Map<StoreId, StoreBasicInfo>();
         for (const row of rows) {
           map.set(row.id as StoreId, {

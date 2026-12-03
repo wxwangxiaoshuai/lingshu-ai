@@ -1,5 +1,7 @@
 import {
   auditRepository,
+  bindTenantIdToTx,
+  getTenantIdFromTx,
   orderRepository,
   withPlatformAdminTransaction,
   withTenantTransaction,
@@ -272,8 +274,13 @@ export function createPgOrderStore(db: LingShuDb): OrderStorePort {
       return withPlatformAdminTransaction(db, (tx) => fn(tx));
     },
     runInSavepoint(tx, fn) {
-      // Drizzle 嵌套 transaction 在 PG 底层自动映射为 SAVEPOINT / RELEASE / ROLLBACK TO SAVEPOINT
-      return asPgTx(tx).transaction((spTx) => fn(spTx));
+      // Drizzle 嵌套 transaction 在 PG 底层自动映射为 SAVEPOINT，并透传应用层租户上下文
+      const parentTx = asPgTx(tx);
+      const scopedTenantId = getTenantIdFromTx(parentTx);
+      return parentTx.transaction((spTx) => {
+        bindTenantIdToTx(spTx, scopedTenantId);
+        return fn(spTx);
+      });
     },
 
     lookupTxRouteByOutTradeNo: (outTradeNo) => orderRepository.lookupTxRouteByOutTradeNo(db, outTradeNo),

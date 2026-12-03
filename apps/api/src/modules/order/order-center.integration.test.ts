@@ -128,7 +128,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       app.orderCenter.fulfillmentRegistry.register('pg_int', 'SAVEPOINT_CONFLICT', {
         async onOrderPaid({ tx }) {
           // 在 SAVEPOINT 内尝试修改门店名称后抛快照冲突，验证外层 PAID+CONFLICT 提交且门店修改被回滚
-          await storeRepository.update(tx as TenantTx, storeId, { name: '不应提交的脏门店名' });
+          await storeRepository.update(tx as TenantTx, tenantId, storeId, { name: '不应提交的脏门店名' });
           throw new OrderSnapshotConflictError('PG SAVEPOINT 冲突验证');
         },
       });
@@ -229,7 +229,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       expect(spOrder.fulfillmentStatus).toBe('CONFLICT');
 
       await withTenantTransaction(dbHandle.db, tenantId, async (tx) => {
-        const st = await storeRepository.findById(tx, storeId);
+        const st = await storeRepository.findById(tx, tenantId, storeId);
         expect(st?.name).not.toBe('不应提交的脏门店名');
       });
 

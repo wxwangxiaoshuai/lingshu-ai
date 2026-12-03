@@ -38,7 +38,7 @@ export function createPgTeamInviteStore(
     async listInvites(tenantId) {
       return withTenantTransaction(db, tenantId, async (tx) => {
         const [inviteRows, storeMap] = await Promise.all([
-          teamInviteRepository.listInvitesByTenant(tx),
+          teamInviteRepository.listInvitesByTenant(tx, tenantId),
           deps.storeQuery.listStoresMap(tenantId, tx),
         ]);
         return inviteRows.map(({ invite, requestCount }) => {
@@ -97,9 +97,9 @@ export function createPgTeamInviteStore(
 
     async revokeInvite(tenantId, inviteId) {
       return withTenantTransaction(db, tenantId, async (tx) => {
-        const existing = await teamInviteRepository.findInviteById(tx, inviteId);
+        const existing = await teamInviteRepository.findInviteById(tx, tenantId, inviteId);
         if (!existing) throw AppError.notFound('邀请链接不存在');
-        const updated = (await teamInviteRepository.revokeInvite(tx, inviteId)) ?? existing;
+        const updated = (await teamInviteRepository.revokeInvite(tx, tenantId, inviteId)) ?? existing;
         const st = await deps.storeQuery.findStoreBasic(tenantId, updated.storeId as StoreId, tx);
         return {
           id: updated.id as TeamInviteId,
@@ -122,8 +122,8 @@ export function createPgTeamInviteStore(
     async listJoinRequests(tenantId, statusFilter) {
       return withTenantTransaction(db, tenantId, async (tx) => {
         const [rows, pendingCount, storeMap] = await Promise.all([
-          teamInviteRepository.listJoinRequestsByTenant(tx, statusFilter),
-          teamInviteRepository.countPendingJoinRequests(tx),
+          teamInviteRepository.listJoinRequestsByTenant(tx, tenantId, statusFilter),
+          teamInviteRepository.countPendingJoinRequests(tx, tenantId),
           deps.storeQuery.listStoresMap(tenantId, tx),
         ]);
         return {
@@ -152,7 +152,7 @@ export function createPgTeamInviteStore(
       try {
         return await withTenantTransaction(db, tenantId, async (tx) => {
           const { tenantName, quota } = await deps.tenantQuery.getTenantQuotaForUpdate(tenantId, tx);
-          const reqRow = await teamInviteRepository.findJoinRequestByIdForUpdate(tx, input.requestId);
+          const reqRow = await teamInviteRepository.findJoinRequestByIdForUpdate(tx, tenantId, input.requestId);
           if (!reqRow) throw AppError.notFound('加入申请不存在');
           if (reqRow.status !== 'PENDING') {
             throw AppError.conflict('该加入申请已被处理，请刷新列表');
@@ -165,7 +165,7 @@ export function createPgTeamInviteStore(
             throw AppError.validation({ storeId: ['目标门店已暂停使用，请先选择其他营业中门店后再通过'] });
           }
 
-          const activeSubCount = await userRepository.countActiveSubAccounts(tx);
+          const activeSubCount = await userRepository.countActiveSubAccounts(tx, tenantId);
           if (activeSubCount >= quota.maxSubAccounts) {
             throw AppError.quotaExceeded({
               resource: 'sub_accounts',
@@ -186,7 +186,7 @@ export function createPgTeamInviteStore(
             role: finalRole,
           });
 
-          await teamInviteRepository.markJoinRequestApproved(tx, input.requestId, {
+          await teamInviteRepository.markJoinRequestApproved(tx, tenantId, input.requestId, {
             role: finalRole,
             storeId: finalStoreId,
             reviewedBy: input.reviewerUserId,
@@ -222,13 +222,13 @@ export function createPgTeamInviteStore(
 
     async rejectJoinRequest(tenantId, input) {
       return withTenantTransaction(db, tenantId, async (tx) => {
-        const reqRow = await teamInviteRepository.findJoinRequestByIdForUpdate(tx, input.requestId);
+        const reqRow = await teamInviteRepository.findJoinRequestByIdForUpdate(tx, tenantId, input.requestId);
         if (!reqRow) throw AppError.notFound('加入申请不存在');
         if (reqRow.status !== 'PENDING') {
           throw AppError.conflict('该加入申请已被处理，请刷新列表');
         }
         const updated =
-          (await teamInviteRepository.markJoinRequestRejected(tx, input.requestId, {
+          (await teamInviteRepository.markJoinRequestRejected(tx, tenantId, input.requestId, {
             reviewedBy: input.reviewerUserId,
             rejectReason: input.rejectReason,
           })) ?? reqRow;

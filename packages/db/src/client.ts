@@ -13,9 +13,24 @@ export type LingShuDb = NodePgDatabase<typeof schema>;
 
 /**
  * 租户隔离事务句柄类型：
- * 业务 Repository 方法应仅接收 TenantTx（由 withTenantTransaction 注入），防止绕过 RLS 裸查原始 db
+ * 业务 Repository 方法应仅接收 TenantTx（由 withTenantTransaction 注入），并强制在应用层 SQL WHERE 绑定 tenant_id
  */
 export type TenantTx = Parameters<Parameters<LingShuDb['transaction']>[0]>[0];
+
+/** 应用层事务租户上下文映射（不依赖 PG RLS，任何数据库引擎下均可在 SQL WHERE 层强制按 tenant_id 隔离） */
+const txTenantScopeMap = new WeakMap<object, TenantId>();
+
+/** 读取当前事务绑定的租户 ID（平台管理事务返回 undefined） */
+export function getTenantIdFromTx(tx: TenantTx): TenantId | undefined {
+  return txTenantScopeMap.get(tx as object);
+}
+
+/** 为子事务（如 SAVEPOINT）显式继承父事务的租户上下文 */
+export function bindTenantIdToTx(tx: TenantTx, tenantId: TenantId | undefined): void {
+  if (tenantId) {
+    txTenantScopeMap.set(tx as object, tenantId);
+  }
+}
 
 export interface CreateDbPoolOptions {
   readonly connectionString: string;
@@ -76,8 +91,9 @@ export function createDbPool(input: string | CreateDbPoolOptions): DbPoolHandle 
 }
 
 /**
- * 在租户 RLS 作用域事务内执行数据库操作：
- * 通过 SET LOCAL 注入当前租户 ID，确保即便漏写 WHERE tenant_id 也无法越权读写
+ * 在租户作用域事务内执行数据库操作：
+ * 1. 应用层通过 WeakMap 绑定 tenantId 供所有仓储在 SQL WHERE 中显式过滤（不耦合特定数据库机制）；
+ * 2. 兼容保留 PG SET LOCAL 租户变量作为可选底层纵深防线。
  */
 export async function withTenantTransaction<T>(
   db: LingShuDb,
@@ -85,6 +101,7 @@ export async function withTenantTransaction<T>(
   fn: (tx: TenantTx) => Promise<T>,
 ): Promise<T> {
   return db.transaction(async (tx) => {
+    txTenantScopeMap.set(tx as object, tenantId);
     await tx.execute(sql`SELECT set_config('app.current_tenant_id', ${tenantId}, true)`);
     await tx.execute(sql`SELECT set_config('app.is_platform_admin', 'false', true)`);
     return fn(tx);

@@ -26,49 +26,47 @@ export interface StoreWithMemberStats {
   readonly totalMemberCount: number;
 }
 
+/** 门店仓储：所有查询/更新/软删除均由业务逻辑显式绑定 tenantId，不依赖数据库特定 RLS 机制 */
 export const storeRepository = {
-  async listByTenant(tx: TenantTx, tenantId?: TenantId): Promise<StoreRow[]> {
-    const cond = tenantId
-      ? and(eq(stores.tenantId, tenantId), isNull(stores.deletedAt))
-      : isNull(stores.deletedAt);
+  async listByTenant(tx: TenantTx, tenantId: TenantId): Promise<StoreRow[]> {
     return tx
       .select()
       .from(stores)
-      .where(cond)
+      .where(and(eq(stores.tenantId, tenantId), isNull(stores.deletedAt)))
       .orderBy(asc(stores.createdAt));
   },
 
-  async listActiveByTenant(tx: TenantTx): Promise<StoreRow[]> {
+  async listActiveByTenant(tx: TenantTx, tenantId: TenantId): Promise<StoreRow[]> {
     return tx
       .select()
       .from(stores)
-      .where(and(isNull(stores.deletedAt), eq(stores.status, 'ACTIVE')))
+      .where(and(eq(stores.tenantId, tenantId), isNull(stores.deletedAt), eq(stores.status, 'ACTIVE')))
       .orderBy(asc(stores.createdAt));
   },
 
-  async findById(tx: TenantTx, storeId: StoreId): Promise<StoreRow | null> {
+  async findById(tx: TenantTx, tenantId: TenantId, storeId: StoreId): Promise<StoreRow | null> {
     const rows = await tx
       .select()
       .from(stores)
-      .where(and(eq(stores.id, storeId), isNull(stores.deletedAt)))
+      .where(and(eq(stores.tenantId, tenantId), eq(stores.id, storeId), isNull(stores.deletedAt)))
       .limit(1);
     return rows[0] ?? null;
   },
 
-  async countActive(tx: TenantTx): Promise<number> {
+  async countActive(tx: TenantTx, tenantId: TenantId): Promise<number> {
     const rows = await tx
       .select({ value: count() })
       .from(stores)
-      .where(and(isNull(stores.deletedAt), eq(stores.status, 'ACTIVE')));
+      .where(and(eq(stores.tenantId, tenantId), isNull(stores.deletedAt), eq(stores.status, 'ACTIVE')));
     return Number(rows[0]?.value ?? 0);
   },
 
-  async listWithMemberStats(tx: TenantTx): Promise<StoreWithMemberStats[]> {
+  async listWithMemberStats(tx: TenantTx, tenantId: TenantId): Promise<StoreWithMemberStats[]> {
     const [storeRows, subUsers] = await Promise.all([
       tx
         .select()
         .from(stores)
-        .where(isNull(stores.deletedAt))
+        .where(and(eq(stores.tenantId, tenantId), isNull(stores.deletedAt)))
         .orderBy(asc(stores.createdAt)),
       tx
         .select({
@@ -76,7 +74,7 @@ export const storeRepository = {
           status: users.status,
         })
         .from(users)
-        .where(inArray(users.role, ['store_manager', 'store_operator'])),
+        .where(and(eq(users.tenantId, tenantId), inArray(users.role, ['store_manager', 'store_operator']))),
     ]);
 
     const statsMap = new Map<string, { active: number; total: number }>();
@@ -113,7 +111,12 @@ export const storeRepository = {
     return rows[0]!;
   },
 
-  async update(tx: TenantTx, storeId: StoreId, input: UpdateStoreInput): Promise<StoreRow | null> {
+  async update(
+    tx: TenantTx,
+    tenantId: TenantId,
+    storeId: StoreId,
+    input: UpdateStoreInput,
+  ): Promise<StoreRow | null> {
     const rows = await tx
       .update(stores)
       .set({
@@ -122,24 +125,29 @@ export const storeRepository = {
         address: input.address ?? '',
         updatedAt: new Date(),
       })
-      .where(and(eq(stores.id, storeId), isNull(stores.deletedAt)))
+      .where(and(eq(stores.tenantId, tenantId), eq(stores.id, storeId), isNull(stores.deletedAt)))
       .returning();
     return rows[0] ?? null;
   },
 
-  async updateStatus(tx: TenantTx, storeId: StoreId, status: StoreStatus): Promise<StoreRow | null> {
+  async updateStatus(
+    tx: TenantTx,
+    tenantId: TenantId,
+    storeId: StoreId,
+    status: StoreStatus,
+  ): Promise<StoreRow | null> {
     const rows = await tx
       .update(stores)
       .set({
         status,
         updatedAt: new Date(),
       })
-      .where(and(eq(stores.id, storeId), isNull(stores.deletedAt)))
+      .where(and(eq(stores.tenantId, tenantId), eq(stores.id, storeId), isNull(stores.deletedAt)))
       .returning();
     return rows[0] ?? null;
   },
 
-  async softDelete(tx: TenantTx, storeId: StoreId): Promise<StoreRow | null> {
+  async softDelete(tx: TenantTx, tenantId: TenantId, storeId: StoreId): Promise<StoreRow | null> {
     const now = new Date();
     const rows = await tx
       .update(stores)
@@ -147,7 +155,7 @@ export const storeRepository = {
         deletedAt: now,
         updatedAt: now,
       })
-      .where(and(eq(stores.id, storeId), isNull(stores.deletedAt)))
+      .where(and(eq(stores.tenantId, tenantId), eq(stores.id, storeId), isNull(stores.deletedAt)))
       .returning();
     return rows[0] ?? null;
   },
