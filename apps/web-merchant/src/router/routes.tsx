@@ -17,7 +17,7 @@ export type MerchantNavGroupId = 'hub' | 'growth' | 'reach' | 'agents' | 'settin
 
 export interface MerchantNavRouteMeta {
   readonly id: string;
-  /** 图标轨分组（R-03）：仅影响导航呈现，不影响路由、权限与权益 */
+  /** 侧栏分组（R-03）：仅影响导航呈现，不影响路由、权限与权益 */
   readonly group: MerchantNavGroupId;
   readonly label: string;
   readonly path: string;
@@ -122,7 +122,7 @@ export const MERCHANT_PRIMARY_ROUTES: readonly MerchantNavRouteMeta[] = [
     group: 'agents',
     label: '审批中心',
     path: '/approvals',
-    description: '集中处理内容对外发布、敏感外呼与高敏经营动作的分级人工确认（HITL）。',
+    description: '集中处理内容对外发布、敏感外呼与高敏经营动作的分级人工确认。',
     icon: <CheckCircle2 className="h-4 w-4" strokeWidth={1.75} />,
     requiredPermissions: ['content.publish', 'lead.handoff'],
     canvasMode: 'standard',

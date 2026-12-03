@@ -21,7 +21,7 @@
 
 - 2026-12-03 Stage 0 对齐：
   1. 承接并替代 988；998 保持 done；L2/L3 组件按消费驱动延后（L2 随 991/992/987 等开工，L3 随 007）。
-  2. 字体采用 Inter + HarmonyOS Sans（HarmonyOS Sans 约束：不修改、不单独售卖、保留版权声明、嵌入软件显著声明）；网页端中文子集化/WOFF2 是否算修改待向华为确认，确认前网页端中文降级为系统字体栈。
+  2. 字体采用 Inter + HarmonyOS Sans（HarmonyOS Sans 约束：不修改、不单独售卖、保留版权声明、嵌入软件显著声明）；网页端中文子集化与 WOFF2 已于 2026-12-04 获华为确认可以使用。
   3. **设计基线调整**：`docs/ui` 六张稿是「品质下限」而非目标，负责人要求给出优于稿的更好设计；不再以「对稿还原」作为验收，改为「不低于稿的信息完整度 + 明显高于稿的质感与 AI-Native 体验」。素材（主视觉、形象、头像、Logo）由设计方案阶段一并产出，不以稿素材为准。
   4. 商家端侧栏允许「一层分组、点击展开」，分组须专业、按业务闭环组织（具体分组由方案阶段给出并经负责人确认）；放开 998 的类型约束但不做无限树。
   5. **设计方向（待最终确认范围）**：负责人选定「A 光感空间」视觉 + 「C 生成式画布」交互范式（不选精密仪表）。Demo：`context/demo/direction-demo.html`（A/B 对比，B 已否决）、`context/demo/generative-canvas-demo.html`（A+C）。C 对 998 路由与导航体系的影响范围待在方案阶段确认。
@@ -42,6 +42,4 @@
 ## 上下文索引
 
 - [素材索引](context/_INDEX.md)
-- 2026-12-03 实施进度：T-01（令牌 v4 + 字体 + 圆角类名迁移 + 对比度单测）、T-02（门禁 ui-rules / ui-gate + 棘轮基线）已完成并通过 `pnpm check:constraints`、`pnpm typecheck`、ui / 两应用测试。下一步 T-03（品牌标志）→ T-04（Button / Input 升级）。
-- 2026-12-03 代码评审：见 [review/code_review.md](review/code_review.md)，结论有条件合并；条件为 PRD / 截图 / BRIEF 同步（PRD 与 BRIEF 本次已处理，截图待重拍，技术方案待同步）。
-- 2026-12-03 收口：全部任务完成并通过 `pnpm check:constraints`、`pnpm typecheck` 及 ui / shared / 两应用测试；顶栏图标与头像触发按钮统一用 `Button` 的 `ghost`（D-17）。**遗留（不阻塞）**：商家端定稿截图重拍、登录页生产构建 FCP 实测、向华为确认字体子集化口径（Q-02）、负责人 AC-12 评审签字。详见技术方案 §6「收口遗留」。
+- 2026-12-04 结项：Phase 为 done，路线图已列入「已完成」。交付为 Token v4、L1 组件、双端登录页与侧栏壳层、管理端概览、画廊与门禁；商家端以侧栏和现有工作台为定稿。收口证据：`pnpm check:constraints`、`pnpm typecheck` 与相关测试通过；登录页本地生产构建首次内容绘制 180ms；商家端定稿截图已重拍；华为确认字体子集可用；设计评审清单已签字（[review/design_signoff.md](review/design_signoff.md)）。代码评审见 [review/code_review.md](review/code_review.md)。
