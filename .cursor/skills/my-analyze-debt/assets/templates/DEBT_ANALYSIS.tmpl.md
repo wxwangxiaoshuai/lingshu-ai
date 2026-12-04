@@ -1,0 +1,1 @@
+../../../../../.agents/skills/my-analyze-debt/assets/templates/DEBT_ANALYSIS.tmpl.md

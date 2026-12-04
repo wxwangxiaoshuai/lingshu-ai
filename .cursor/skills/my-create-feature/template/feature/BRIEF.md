@@ -1,0 +1,1 @@
+../../../../../.agents/skills/my-create-feature/template/feature/BRIEF.md

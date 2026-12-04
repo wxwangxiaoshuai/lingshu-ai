@@ -1,0 +1,1 @@
+../../../../.agents/skills/my-ai-infra/scripts/my-ai-infra.mjs

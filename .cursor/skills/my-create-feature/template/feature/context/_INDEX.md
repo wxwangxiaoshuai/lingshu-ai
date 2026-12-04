@@ -1,0 +1,1 @@
+../../../../../../.agents/skills/my-create-feature/template/feature/context/_INDEX.md

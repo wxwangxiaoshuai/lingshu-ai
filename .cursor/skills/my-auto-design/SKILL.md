@@ -1,0 +1,1 @@
+../../../.agents/skills/my-auto-design/SKILL.md

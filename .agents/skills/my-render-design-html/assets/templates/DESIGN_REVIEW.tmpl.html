@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>{{title}}</title>
+  <link rel="stylesheet" href="{{design_rel}}/review-base.css">
+  <link rel="stylesheet" href="{{design_rel}}/project-theme.css">
+  <script defer src="{{design_rel}}/review-runtime.js"></script>
+</head>
+<body data-layout="{{layout}}">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      {{brand_logo}}
+      <span>{{brand_heading}}</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">{{navigation}}</nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">{{title}}</h1>
+          <p class="hero-lead">{{lead}}</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">{{hero_svg}}</div>
+          <figcaption>{{hero_caption}}</figcaption>
+        </figure>
+        {{bento_metrics}}
+      </section>
+      <div class="sections-flow">
+        {{sections}}
+      </div>
+    </main>
+  </div>
+</body>
+</html>

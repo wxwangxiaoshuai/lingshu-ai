@@ -42,7 +42,7 @@ description: 灵枢 AI（LingShu AI）企业级视觉与 AI-Native 交互体验�
 ## 4. `mai` SDD 维护约定
 
 - `my-{create-prd,create-design,review-design,implement-code,review-code}` 已挂载双 UI Skill 门禁（`.agents/skills/my-*/SKILL.md`，`.cursor/skills/` 软链接共享）。
-- 升级 `mai` 资产一律合并：`mai sync --project /Users/wangxing/Documents/yzw/dev/lingshu-ai --conflict merge`，禁止 `--conflict replace`；同步后执行 `mai doctor --project /Users/wangxing/Documents/yzw/dev/lingshu-ai`。
+- 升级 `mai` 资产遵循根目录 `AGENTS.md` 的 SDD 技能维护约定；在项目根目录先 `mai plan --project . --conflict merge`，再 `mai sync --project . --conflict merge --yes`，禁止 `--conflict replace`；核对上游候选与项目门禁后执行 `mai doctor --project .`。
 
 ## 5. PRD 与 UI 代码评审红线
 

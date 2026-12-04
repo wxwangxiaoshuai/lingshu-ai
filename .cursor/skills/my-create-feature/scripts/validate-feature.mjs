@@ -1,0 +1,1 @@
+../../../../.agents/skills/my-create-feature/scripts/validate-feature.mjs

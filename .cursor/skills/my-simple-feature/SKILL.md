@@ -1,0 +1,1 @@
+../../../.agents/skills/my-simple-feature/SKILL.md

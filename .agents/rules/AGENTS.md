@@ -66,6 +66,6 @@ packages/
 | **总技术架构 / 基础协议 / 异常处理** | `docs/system-technical-architecture.md`（可视化图：`docs/system-technical-architecture.html`） |
 | 产品蓝图 / Phase 1 架构 / 计费细则 | `docs/phase1-engineering-architecture.md`、`docs/subscription-billing-design.md` |
 
-> **SDD 技能维护约定**：本项目已在 `.agents/skills/my-*` 嵌入双 UI Skill 门禁；后续同步 `mai` 资产时统一使用 `mai sync --project /Users/wangxing/Documents/yzw/dev/lingshu-ai --conflict merge`，避免 `--conflict replace` 覆盖项目定制。
+> **SDD 技能维护约定**：本项目已在 `.agents/skills/my-*` 嵌入双 UI Skill 门禁。升级前备份本地资产与旧版上游基线，再安装最新稳定版 `npm install --global @easyuseai/my-ai-infra@latest`；在项目根目录依次执行 `mai plan --project . --conflict merge`、`mai sync --project . --conflict merge --yes`、`mai doctor --project .`，禁止 `--conflict replace`。`merge` 保留本地正文并保存上游候选，不自动做语义合并；须对照旧版基线、项目定制与新版候选核对差异，保留双 UI 门禁后再验证，不能仅凭 doctor 健康就认定已吸收上游更新。
 >
 > **Feature 结项自动提交约定**：凡将某个 Feature 改为已完成（更新其 `BRIEF.md` 为 `Phase: done` 并移入 `mai-specs/ROADMAP.md` 已完成区）时，自动将当前 Feature 相关全部改动执行本地 `git commit` 提交（不纳入无关未提交文件），**但严禁自动 `git push`**，推送一律由用户手动触发或单独授权。

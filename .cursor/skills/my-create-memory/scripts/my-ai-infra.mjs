@@ -1,0 +1,1 @@
+../../../../.agents/skills/my-create-memory/scripts/my-ai-infra.mjs

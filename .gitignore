@@ -23,7 +23,6 @@ Thumbs.db
 
 # <!-- my-ai-infra:start -->
 /.agents/.generated/
-/.agents/rules/
 /.my-ai-infra/
 /.my-ai-infra-recovery-*/
 /.agents/skills/my-create-feature/
@@ -193,26 +192,10 @@ Thumbs.db
 # Shared UI consumption preview
 /apps/web-admin/dist-ui-preview/
 
-# Track project rules and customized SDD workflow skills across machines
+# Track all project skill sources and shared tool links across machines
 !/.agents/rules/
 !/.agents/rules/**
-!/.agents/skills/my-create-prd/
-!/.agents/skills/my-create-prd/**
-!/.agents/skills/my-create-design/
-!/.agents/skills/my-create-design/**
-!/.agents/skills/my-review-design/
-!/.agents/skills/my-review-design/**
-!/.agents/skills/my-implement-code/
-!/.agents/skills/my-implement-code/**
-!/.agents/skills/my-review-code/
-!/.agents/skills/my-review-code/**
-!/.cursor/skills/my-create-prd/
-!/.cursor/skills/my-create-prd/**
-!/.cursor/skills/my-create-design/
-!/.cursor/skills/my-create-design/**
-!/.cursor/skills/my-review-design/
-!/.cursor/skills/my-review-design/**
-!/.cursor/skills/my-implement-code/
-!/.cursor/skills/my-implement-code/**
-!/.cursor/skills/my-review-code/
-!/.cursor/skills/my-review-code/**
+!/.agents/skills/
+!/.agents/skills/**
+!/.cursor/skills/
+!/.cursor/skills/**

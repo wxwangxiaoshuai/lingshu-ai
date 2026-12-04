@@ -1,0 +1,1 @@
+../../../.agents/skills/my-ai-infra/SKILL.md
