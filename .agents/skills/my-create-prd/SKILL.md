@@ -9,7 +9,7 @@ metadata:
 
 # 编写产品规格
 
-基于 Feature 上下文与现有产品行为，生成可评审、可指导研发的 PRD。内容结构按 Profile 和实际模板选择，交互细则按需读取引用。
+基于 Feature 上下文与现有产品行为，生成可评审、可指导研发的 PRD。内容结构按 Profile 和实际模板选择，交互与原型细则按需读取引用。
 
 ## 阶段契约
 
@@ -33,7 +33,7 @@ metadata:
 ### Step 2：探索代码库
 
 - 阅读项目 README，定位需求涉及的模块、接口、数据模型，识别现有行为、技术约束和复用机会。
-- 涉及界面或用户文案时，抽样目标端最相近的页面、公共组件、设计 token、术语和文案，作为本次方案依据。
+- 涉及界面或用户文案时，优先复用已沉淀的项目原型基线，缺省抽样目标端最相近的页面、公共组件、设计 token、术语和文案。
 
 ### Step 3：梳理需求
 
@@ -44,8 +44,8 @@ metadata:
 ### Step 4：生成或更新 PRD
 
 - 按共享契约选模板：已有文档增量维护；新文档优先显式模板，simple 用项目 `mai-specs/_templates/simple/PRD.tmpl.md` 或本 Skill 的 [简版模板](assets/templates/PRD.simple.tmpl.md)，standard 用项目 `mai-specs/_templates/PRD.tmpl.md`。存在但不可用的覆盖模板须报告，不绕过。按项目 `mai-specs/FEATURE_LAYOUT.json` 登记路径产出，缺省为 `spec/PRD.md`。模板缺失时说明缺口，先交付已明确部分的草稿。
-- 涉及界面或用户可见文字时，读取并遵循 [交互与文案要求](references/interaction-and-copy.md)。章节与细节按模板、引用及本次范围裁剪。
-- 已有 PRD 增量维护，保留人工批注和有效约定。产物限于 PRD 及必要图表、原型，不修改实现或项目模板。
+- 只要有界面改动，默认创建静态 HTML 高保真原型（无界面改动的纯文案调整仅列文案表）：已有项目基线 `mai-specs/_ui/PROTOTYPE_BASELINE.md` 时直接复用基线快速产出；首次涉及界面或用户可见文字、或基线需刷新时，读取并遵循 [交互、文案与静态原型规范](references/interaction-and-copy.md)，按最短路径探索并沉淀基线。章节与细节按模板及本次范围裁剪。
+- 已有 PRD 与原型增量维护，保留人工批注和有效约定。产物限于 PRD 及必要图表、静态原型与项目原型基线，不修改实现或项目模板。
 
 ### Step 5：质量检查
 

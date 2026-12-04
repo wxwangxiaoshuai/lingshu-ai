@@ -182,6 +182,12 @@ Thumbs.db
 /.codex/agents/code-review.toml
 /.agents/.generated/cursor/agents/code-review.md
 /.cursor/agents/code-review.md
+/.agents/skills/my-render-design-html/assets/review-base.css
+/.agents/skills/my-render-design-html/assets/review-runtime.js
+/.agents/skills/my-render-design-html/references/host-theme-init.md
+/.cursor/skills/my-render-design-html/assets/review-base.css
+/.cursor/skills/my-render-design-html/assets/review-runtime.js
+/.cursor/skills/my-render-design-html/references/host-theme-init.md
 # <!-- my-ai-infra:end -->
 
 # Shared UI consumption preview
