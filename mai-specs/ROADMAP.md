@@ -4,7 +4,6 @@
 
 | 需求 | 标题 | 规格 | 优先级 | 说明 |
 |---|---|---|---|---|
-| 992 | [支付订单中心与商业化收银台前端](992-payment-order-billing-ui/BRIEF.md) | standard | P1 | 承接 994（独立支付与订单中心）与 995（积分、计价与订阅双账本）的商业化前端交互闭环：商家端收银台（微信支付拉起、换渠道重付、主动刷新状态、主动关单、零元抵扣直通）、套餐/加油包/通讯充值选购与订单账单中心，以及平台管理端跨租户订单检索、异常单（CONFLICT/FAILED/DUPLICATE_PAID）重试履约/人工处置与原路退款运维工作台。 |
 | 991 | [独立积分中心双端前端工作台](991-credit-center-ui/BRIEF.md) | standard | P1 | 承接 995 独立积分中心（Credit Center）的商家端与平台管理端前端界面：商家端算力积分资产总览（净可用额/在途冻结/透支负债/未来7天临期预警）、多优先级分桶明细、复式流水与 1:N 跨桶分摊钻取；管理端跨租户积分账户/分桶/流水/在途 Hold 检索、防穿仓人工调账弹窗、账户风控冻结解冻、单租户账本对账与 Redis 缓存重建控制面。 |
 | 987 | [企业实名认证（KYB）与通用文件直传双端前端工作台](987-kyb-verification-ui/BRIEF.md) | standard | P1 | 承接 993（企业实名认证与通用 COS 直传底座）的商家端与平台管理端前端闭环：沉淀可复用的通用对象存储直传上传组件（Presign→PUT→Confirm 与短时效私有预览）；商家端企业实名状态与套餐前置温和引导、营业执照直传、法人扫码人脸核身轮询与四要素自动核验、人工复审提交与撤回重提、绑定手机短信二次确认自助解除；管理端跨租户认证检索、1:N 核验流水与证照原件安全预览、人工复审审批与合规撤销工作台。 |
 
@@ -17,6 +16,7 @@
 
 | 需求 | 标题 | 规格 | 优先级 | 说明 |
 |---|---|---|---|---|
+| 992 | [支付订单中心与商业化收银台前端](992-payment-order-billing-ui/BRIEF.md) | standard | P1 | 承接 994 真实支付与订单中心底座的双端前端闭环：商家端订单与账单中心（`/settings/orders`）与双形态极简高定通用收银台（`OrderCashierModal` + `/cashier/:orderId`，支持微信扫码离线二维码、多渠道扩展位、5s 节流查单、刷新复用、零元单直通与主动关单），管理端跨租户订单与退款运维工作台（`/orders`，支持异常快捷视图、显式查询提交、冲突人工处置、按支付流水精准原路退款与双付专属退还）；补齐后端日期闭区间筛选、`hasDuplicatePaid` 单条 SQL 标记与可读订单号 `LS{YYYYMMDDHHmmss}{6位防重码}`；沉淀 `@lingshu/ui` L2 组件（`Accordion`、`DatePicker`、`DateRange`、收银台套件、表格固定列、抽屉遮罩与顶栏多主题切换）并完成二轮代码评审、PG17+Redis7 真库集成与浏览器走查验收。 |
 | 988 | [共享 UI 组件样式体系对齐、UI Skill 生命周期集成与登录/工作台门面重构](988-ui-design-system-and-shell-redesign/BRIEF.md) | standard | P1 | 以飞书视觉语言（参考 https://www.feishu.cn/?from_site=lark）为审美基准，全面对齐 @lingshu/ui 共享组件库样式体系；基于新组件体系升级 lingshu-ui-ux 技能并将其显式嵌入 mai SDD 全生命周期流程；以设计总监级审美彻底重构登录页与工作台框架（AppShell）两块核心门面。 |
 | 989 | [代码目录规范治理与 Radix+shadcn UI 组件体系升级](989-code-hygiene-radix-shadcn-ui/BRIEF.md) | simple | P1 | 清理 apps/api 散落 infra 与测试文件、隔离 in-memory-db 出生产目录并实现 buildApp 缺中间件 Fail-Fast；按 Radix UI + shadcn/ui 范式全面升级 @lingshu/ui 并清零双端原生 HTML 交互控件；全仓去外部品牌化（FeishuButton→Button、LarkCard→Card）；将目录归属、零原生 UI 控件与去外部品牌化写入 AI Coding 规范与 L3 自动化静态门禁。 |
 | 993 | [企业实名认证（KYB）与通用 COS 直传底座](993-kyb-enterprise-verification/BRIEF.md) | standard | P1 | 拆分自原规划 002（推进顺序 3/3，依赖 994）。物理拆分为彻底业务无关的通用对象存储直传中心（`storage_files` + `FileScenePolicyRegistry` + `StorageProviderPort`/腾讯云 COS mock/prod + Presign→Upload→Confirm + 孤儿对象定时清扫）与独立企业实名认证中心（`tenants.kyb_status` 并行状态、生效单据单租户 1:1 与多历史单据归档、全局已认证信用代码唯一、阿里云四要素 V2 与腾讯慧眼含 PC 扫码轮询与回跳、994 付费准入门槛、2 次免费自动核验 + 人工复审审批、商家撤回/短信二次确认自助解除与管理端合规撤销、`auth-guard` `requireKyb` 改造），已完成代码复评与 PG + Redis 真机集成验证。 |

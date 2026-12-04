@@ -34,6 +34,13 @@ export const covers: readonly string[] = [
   'Icon',
   'AboutDialog',
   'AuthHero',
+  'Accordion',
+  'DatePicker',
+  'DateRange',
+  'CashierHeader',
+  'CashierChannelSelector',
+  'CashierQrStage',
+  'CashierZeroCard',
 ];
 
 export const exempt: Readonly<Record<string, string>> = {

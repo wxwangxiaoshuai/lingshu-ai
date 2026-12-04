@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import * as AlertPrimitive from '@radix-ui/react-alert-dialog';
 import { Button } from './button.js';
 
@@ -14,10 +14,11 @@ export interface AlertDialogProps {
   readonly tone?: 'default' | 'danger';
   readonly loading?: boolean;
   readonly onConfirm: () => void;
+  readonly children?: ReactNode;
 }
 
 /** 危险 / 不可逆操作确认弹窗（role=alertdialog，不可点遮罩关闭） */
-export function AlertDialog({ trigger, open, onOpenChange, title, description, confirmLabel = '确认', cancelLabel = '取消', tone = 'default', loading, onConfirm }: AlertDialogProps) {
+export function AlertDialog({ trigger, open, onOpenChange, title, description, confirmLabel = '确认', cancelLabel = '取消', tone = 'default', loading, onConfirm, children }: AlertDialogProps) {
   return (
     <AlertPrimitive.Root open={open} onOpenChange={onOpenChange}>
       {trigger ? <AlertPrimitive.Trigger asChild>{trigger}</AlertPrimitive.Trigger> : null}
@@ -28,6 +29,7 @@ export function AlertDialog({ trigger, open, onOpenChange, title, description, c
             <AlertPrimitive.Title className="text-section font-semibold">{title}</AlertPrimitive.Title>
             <AlertPrimitive.Description className="text-body text-content-muted">{description}</AlertPrimitive.Description>
           </div>
+          {children}
           <div className="flex justify-end gap-2">
             <AlertPrimitive.Cancel asChild>
               <Button variant="secondary">{cancelLabel}</Button>

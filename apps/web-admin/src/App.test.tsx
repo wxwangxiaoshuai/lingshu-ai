@@ -52,7 +52,7 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
     renderAdminApp('/');
 
     const nav = screen.getByRole('navigation', { name: '管理端主导航' });
-    expect(nav.querySelectorAll('a')).toHaveLength(18);
+    expect(nav.querySelectorAll('a')).toHaveLength(19);
     expect(screen.getByText('租户与客户')).toBeTruthy();
     expect(screen.getByText('AI 能力与运行')).toBeTruthy();
     expect(screen.getByText('运营与风控')).toBeTruthy();

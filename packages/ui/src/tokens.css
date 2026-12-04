@@ -183,6 +183,7 @@
   --shadow-xs: 0 0 0 1px rgb(16 32 72 / 4%), 0 1px 3px rgb(16 32 72 / 7%), 0 6px 18px -3px rgb(16 32 72 / 12%), inset 0 1px 0 rgb(255 255 255 / 90%);
   --shadow-card: 0 0 0 1px rgb(16 32 72 / 4%), 0 2px 4px rgb(16 32 72 / 7%), 0 14px 32px -8px rgb(16 32 72 / 20%), inset 0 1px 0 rgb(255 255 255 / 90%);
   --shadow-overlay: 0 2px 6px rgb(16 32 72 / 6%), 0 18px 40px -10px rgb(16 32 72 / 18%);
+  --shadow-drawer: -12px 0 40px -4px rgb(16 32 72 / 24%), -4px 0 14px -2px rgb(16 32 72 / 12%);
   --shadow-brand: 0 2px 6px rgb(26 102 255 / 28%);
 
   /* 动效：120 / 200 / 300ms + 标准缓动 */
@@ -422,4 +423,129 @@
       animation-iteration-count: 1 !important;
     }
   }
+}
+
+/* ═══ 可切换浅色外观主题（保留 A / C / D / E / F 供长期体验与决策） ═══ */
+
+/* 方案 A：极净瓷白 + 冰蓝通透 */
+:root[data-ls-theme="ice"] {
+  --color-canvas: #edf2fa;
+  --color-workspace: #ffffff;
+  --color-surface-subtle: #f5f8fc;
+  --color-surface-hover: #eaf0fa;
+  --color-hairline: #e5ecf5;
+  --color-outline: #d4dfee;
+}
+:root[data-ls-theme="ice"] .bg-app-backdrop {
+  background-color: #edf2fa;
+  background-image:
+    radial-gradient(960px 440px at 0% 0%, rgb(26 102 255 / 9%), transparent 65%),
+    radial-gradient(880px 400px at 100% 0%, rgb(0 214 185 / 7%), transparent 65%);
+}
+:root[data-ls-theme="ice"] .bg-canvas-stage {
+  background-color: #ffffff;
+  background-image:
+    radial-gradient(900px 320px at 50% -140px, rgb(26 102 255 / 6%), transparent 70%),
+    radial-gradient(640px 260px at 90% -100px, rgb(0 214 185 / 5%), transparent 70%);
+}
+
+/* 方案 C：轻暖米白 + 温润纸感 */
+:root[data-ls-theme="warm"] {
+  --color-canvas: #f4f2ed;
+  --color-workspace: #fdfcfa;
+  --color-surface-subtle: #f7f5f0;
+  --color-surface-hover: #ece8e0;
+  --color-hairline: #e7e2d9;
+  --color-outline: #d8d1c5;
+}
+:root[data-ls-theme="warm"] .bg-app-backdrop {
+  background-color: #f4f2ed;
+  background-image:
+    radial-gradient(960px 420px at 0% 0%, rgb(26 102 255 / 4%), transparent 65%),
+    radial-gradient(880px 380px at 100% 0%, rgb(255 170 60 / 6%), transparent 65%);
+}
+:root[data-ls-theme="warm"] .bg-canvas-stage {
+  background-color: #fdfcfa;
+  background-image: none;
+}
+
+/* 方案 D：极致纯白（Vercel / Linear / OpenAI 极简无底色流） */
+:root[data-ls-theme="pure"] {
+  --color-canvas: #ffffff;
+  --color-workspace: #ffffff;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #f8fafc;
+  --color-surface-hover: #f1f5f9;
+  --color-content: #0f172a;
+  --color-content-muted: #475569;
+  --color-content-subtle: #64748b;
+  --color-hairline: #eef1f5;
+  --color-outline: #e2e8f0;
+}
+:root[data-ls-theme="pure"] .bg-app-backdrop,
+:root[data-ls-theme="pure"] .bg-canvas-stage {
+  background-color: #ffffff;
+  background-image: none;
+}
+:root[data-ls-theme="pure"] .bg-canvas-stage {
+  border-color: #eef1f5 !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  margin: 0 !important;
+  border-top-width: 1px !important;
+  border-left-width: 1px !important;
+  border-right-width: 0 !important;
+  border-bottom-width: 0 !important;
+}
+
+/* 方案 E：青蓝极光（明亮通透 AI-Native 玻璃壳层 + 纯白悬浮画布） */
+:root[data-ls-theme="aurora"] {
+  --color-canvas: #eef5ff;
+  --color-workspace: #ffffff;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #f4f9ff;
+  --color-surface-hover: #e7f1ff;
+  --color-content: #0f1b33;
+  --color-content-muted: #4b5d7a;
+  --color-content-subtle: #6f809c;
+  --color-hairline: #e4eefb;
+  --color-outline: #cfe0f7;
+}
+:root[data-ls-theme="aurora"] .bg-app-backdrop {
+  background-color: #eef5ff;
+  background-image:
+    radial-gradient(920px 520px at 0% 0%, rgb(26 102 255 / 16%), transparent 62%),
+    radial-gradient(860px 480px at 100% 0%, rgb(0 214 185 / 16%), transparent 60%),
+    radial-gradient(760px 480px at 18% 100%, rgb(20 192 255 / 12%), transparent 65%);
+}
+:root[data-ls-theme="aurora"] .bg-canvas-stage {
+  background-color: #ffffff;
+  background-image: none;
+  box-shadow: 0 4px 24px -4px rgb(16 42 96 / 10%), 0 0 0 1px rgb(26 102 255 / 8%) !important;
+}
+
+/* 方案 F：云白锐利（极浅云白侧栏 + 绝对纯白画布 + 曜石黑高对比） */
+:root[data-ls-theme="crisp"] {
+  --color-canvas: #fafbfd;
+  --color-workspace: #ffffff;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #fafbfd;
+  --color-surface-hover: #f1f5f9;
+  --color-content: #111827;
+  --color-content-muted: #4b5563;
+  --color-content-subtle: #6b7280;
+  --color-hairline: #edf0f5;
+  --color-outline: #dde3ec;
+}
+:root[data-ls-theme="crisp"] .bg-app-backdrop {
+  background-color: #fafbfd;
+  background-image: linear-gradient(180deg, #fafbfd 0%, #f6f8fc 100%);
+}
+:root[data-ls-theme="crisp"] .bg-canvas-stage {
+  background-color: #ffffff;
+  background-image: none;
+  box-shadow: 0 1px 3px rgb(15 23 42 / 5%), 0 8px 24px -8px rgb(15 23 42 / 7%) !important;
+}
+:root[data-ls-theme="crisp"] thead tr {
+  background-color: #ffffff;
 }

@@ -31,13 +31,12 @@ function DialogPanel({ trigger, open, onOpenChange, title, description, footer, 
         {modal && (
           <Dialog.Overlay
             data-slot="dialog-overlay"
-            className={`fixed inset-0 z-30 ${layout === 'drawer' ? 'bg-overlay/20' : 'bg-overlay/40'}`}
+            className={`fixed inset-0 z-30 transition-opacity duration-200 motion-reduce:transition-none ${layout === 'drawer' ? 'bg-overlay/35 backdrop-blur-xs' : 'bg-overlay/45 backdrop-blur-xs'}`}
           />
         )}
         <Dialog.Content
-          className={`fixed z-40 flex flex-col bg-surface text-content shadow-overlay ${panelLayout[layout]}`}
+          className={`fixed z-40 flex flex-col bg-surface text-content ${layout === 'drawer' ? 'border-l border-outline shadow-drawer' : 'shadow-overlay'} ${panelLayout[layout]}`}
           {...(!description && { 'aria-describedby': undefined })}
-          onInteractOutside={modal ? undefined : (event) => event.preventDefault()}
           onCloseAutoFocus={(event) => {
             if (!triggerRef.current?.isConnected) return;
             event.preventDefault();
@@ -78,5 +77,7 @@ export function Modal(props: DialogProps) {
 }
 
 export function Drawer({ mode = 'browse', ...props }: DialogProps & { mode?: DrawerMode }) {
-  return <DialogPanel {...props} layout="drawer" modal={mode === 'form'} />;
+  // 所有抽屉均启用遮罩与点击空白关闭（保持 mode 属性向后兼容）
+  void mode;
+  return <DialogPanel {...props} layout="drawer" modal />;
 }

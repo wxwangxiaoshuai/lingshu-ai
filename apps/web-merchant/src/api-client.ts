@@ -1,3 +1,4 @@
+import { toast } from '@lingshu/ui';
 import type {
   ErrorAction,
   ErrorCode,
@@ -184,6 +185,35 @@ export class MerchantApiError extends Error {
     this.action = opts.action;
     this.fieldErrors = opts.fieldErrors;
     this.meta = opts.meta;
+  }
+}
+
+/** 商家端通用 API 异常分发器（D-07）：业务仅声明关心的 ErrorCode，其余系统/网络异常统一兜底 */
+export function handleMerchantApiError(
+  err: unknown,
+  options?: {
+    readonly byCode?: Partial<Record<ErrorCode, (err: MerchantApiError) => void>>;
+    readonly onFallback?: (message: string, err: unknown) => void;
+  },
+): void {
+  if (err instanceof MerchantApiError) {
+    const handler = err.code !== 'NETWORK_ERROR' ? options?.byCode?.[err.code] : undefined;
+    if (handler) {
+      handler(err);
+      return;
+    }
+    if (options?.onFallback) {
+      options.onFallback(err.message, err);
+    } else {
+      toast.error(err.message);
+    }
+    return;
+  }
+  const message = err instanceof Error ? err.message : '操作失败，请稍后重试';
+  if (options?.onFallback) {
+    options.onFallback(message, err);
+  } else {
+    toast.error(message);
   }
 }
 

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  Breadcrumb, DataTable, Pagination, StatCard, Tabs, Tag, Topbar, Text,
+  Accordion, Breadcrumb, DataTable, Pagination, StatCard, Tabs, Tag, Topbar, Text,
   type DataTableColumn, type SortState,
 } from '@lingshu/ui';
 import { Users, Wallet } from 'lucide-react';
@@ -40,6 +40,16 @@ export function DataSection() {
         <Pagination aria-label="示例分页" page={page} pageSize={10} total={86} onPageChange={setPage} />
         <Breadcrumb aria-label="示例面包屑" items={[{ label: '设置' }, { label: '团队成员' }]} />
         <Tabs ariaLabel="示例标签页" value={tab} onChange={setTab} items={[{ value: 'a', label: '概览' }, { value: 'b', label: '明细' }]} />
+      </Specimen>
+      <Specimen label="Accordion 折叠面板" className="grid gap-3">
+        <Accordion
+          type="multiple"
+          defaultValue={['items']}
+          items={[
+            { value: 'items', title: '商品明细快照', meta: '2 项', content: <Text tone="muted">专业版季付套餐 × 1</Text> },
+            { value: 'tx', title: '支付尝试流水', meta: '1 条', content: <Text tone="muted">微信扫码支付 · 已成交</Text> },
+          ]}
+        />
       </Specimen>
       <Specimen label="Topbar" className="grid gap-3">
         <Topbar leading={<Text weight="semibold">页面标题</Text>} searchPlaceholder="搜索页面或操作" />

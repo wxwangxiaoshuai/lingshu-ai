@@ -56,7 +56,14 @@ export const HoldIdSchema = brandedIdSchema<HoldId>('hld', '预冻结 ID');
 export const TraceIdSchema = brandedIdSchema<TraceId>('trc', '链路追踪 ID');
 export const TeamInviteIdSchema = brandedIdSchema<TeamInviteId>('inv', '邀请链接 ID');
 export const TeamJoinRequestIdSchema = brandedIdSchema<TeamJoinRequestId>('req', '加入申请 ID');
-export const OrderIdSchema = brandedIdSchema<OrderId>('ord', '订单 ID');
+/** 订单号格式正则：新格式 LS + 14位时间 + 6~12位防重码，同时向后兼容历史 ord_ 格式 */
+const ORDER_ID_PATTERN = /^(?:LS\d{14}[A-Z0-9]{6,12}|ord_[a-zA-Z0-9_-]{2,64})$/;
+
+export const OrderIdSchema = z
+  .string()
+  .trim()
+  .refine((val) => ORDER_ID_PATTERN.test(val), '订单号格式无效')
+  .transform((val) => val as OrderId);
 export const PaymentTransactionIdSchema = brandedIdSchema<PaymentTransactionId>('pay', '支付交易 ID');
 export const RefundOrderIdSchema = brandedIdSchema<RefundOrderId>('rfd', '退款单 ID');
 
@@ -68,6 +75,31 @@ export function createPrefixedId<T extends string>(prefix: string): T {
   const ts = Date.now().toString(36);
   const rand = randomBytes(8).toString('hex');
   return `${prefix}_${ts}${rand}` as T;
+}
+
+const ORDER_NONCE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+/**
+ * 生成面向商业化对账的灵枢订单号：
+ * LS（产品前缀）+ 14 位东八区格式化时间 YYYYMMDDHHmmss + 6 位高熵防重随机码（去除 0/O/1/I 易混淆字符）
+ * 示例：LS20261204122706K8P4M9（总长 22 位，<= 32 字符兼容各支付渠道）
+ */
+export function createOrderNo(now: Date = new Date()): OrderId {
+  const cst = new Date(now.getTime() + 8 * 60 * 60_000);
+  const ts = [
+    cst.getUTCFullYear(),
+    String(cst.getUTCMonth() + 1).padStart(2, '0'),
+    String(cst.getUTCDate()).padStart(2, '0'),
+    String(cst.getUTCHours()).padStart(2, '0'),
+    String(cst.getUTCMinutes()).padStart(2, '0'),
+    String(cst.getUTCSeconds()).padStart(2, '0'),
+  ].join('');
+  const bytes = randomBytes(6);
+  let nonce = '';
+  for (let i = 0; i < 6; i++) {
+    nonce += ORDER_NONCE_ALPHABET[bytes[i]! & 31]!;
+  }
+  return `LS${ts}${nonce}` as OrderId;
 }
 
 export const IdFactory = {
@@ -85,7 +117,7 @@ export const IdFactory = {
   trace: () => createPrefixedId<TraceId>('trc'),
   teamInvite: () => createPrefixedId<TeamInviteId>('inv'),
   teamJoinRequest: () => createPrefixedId<TeamJoinRequestId>('req'),
-  order: () => createPrefixedId<OrderId>('ord'),
+  order: () => createOrderNo(),
   paymentTx: () => createPrefixedId<PaymentTransactionId>('pay'),
   refundOrder: () => createPrefixedId<RefundOrderId>('rfd'),
 } as const;

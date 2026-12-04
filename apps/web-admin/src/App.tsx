@@ -5,6 +5,7 @@ import { AdminAppShell } from './layout/AdminAppShell';
 import { AdminLoginPage } from './pages/AdminLoginPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { TenantsPage } from './pages/TenantsPage';
+import { AdminOrdersPage } from './pages/orders/AdminOrdersPage';
 import { AdminNotFoundPage, AdminRouteGuard } from './router/route-guard';
 import { ADMIN_ALL_ROUTES } from './router/routes';
 
@@ -55,6 +56,17 @@ export function App() {
             element={
               <AdminRouteGuard requiredPermissions={['admin.tenants.manage']}>
                 <TenantsPage />
+              </AdminRouteGuard>
+            }
+          />
+
+          <Route
+            path="/orders"
+            element={
+              <AdminRouteGuard
+                requiredPermissions={['admin.overview.read', 'admin.tenants.manage', 'admin.orders.manage']}
+              >
+                <AdminOrdersPage />
               </AdminRouteGuard>
             }
           />

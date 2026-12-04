@@ -19,6 +19,8 @@ export interface DataTableColumn<Row> {
   readonly align?: 'left' | 'right';
   /** 数字列：等宽数字 + 右对齐 */
   readonly numeric?: boolean;
+  /** 横向滚动时固定首列或操作列（left 固定在左侧，right 固定在右侧） */
+  readonly sticky?: 'left' | 'right';
 }
 
 export interface DataTableProps<Row> {
@@ -64,6 +66,18 @@ function StatusRow({ span, children }: { span: number; children: ReactNode }) {
 /** 数据表格：在 LightTable 之上提供列定义、排序态、加载 / 错误 / 空态与行悬停，保持语义化 <table> */
 export function DataTable<Row>({ label, columns, rows, getRowKey, sort, onSortChange, loading, error, onRetry, emptyText = '暂无数据' }: DataTableProps<Row>) {
   const alignCls = (c: DataTableColumn<Row>) => (c.numeric || c.align === 'right' ? 'text-right' : undefined);
+  const stickyHeaderCls = (c: DataTableColumn<Row>) =>
+    c.sticky === 'left'
+      ? 'sticky left-0 z-10 border-r border-hairline bg-surface-subtle'
+      : c.sticky === 'right'
+        ? 'sticky right-0 z-10 border-l border-hairline bg-surface-subtle'
+        : undefined;
+  const stickyCellCls = (c: DataTableColumn<Row>) =>
+    c.sticky === 'left'
+      ? 'sticky left-0 z-10 border-r border-hairline bg-surface'
+      : c.sticky === 'right'
+        ? 'sticky right-0 z-10 border-l border-hairline bg-surface'
+        : undefined;
   return (
     <LightTable label={label}>
       <thead>
@@ -73,7 +87,7 @@ export function DataTable<Row>({ label, columns, rows, getRowKey, sort, onSortCh
               key={c.key}
               scope="col"
               aria-sort={c.sortable ? (sort?.key === c.key ? SORT_LABEL[sort.direction] : 'none') : undefined}
-              className={alignCls(c)}
+              className={cn('whitespace-nowrap', alignCls(c), stickyHeaderCls(c))}
             >
               {c.sortable && onSortChange ? (
                 <SortHeader
@@ -119,7 +133,7 @@ export function DataTable<Row>({ label, columns, rows, getRowKey, sort, onSortCh
               : rows.map((row) => (
                   <tr key={getRowKey(row)}>
                     {columns.map((c) => (
-                      <td key={c.key} className={cn(alignCls(c), c.numeric && 'num')}>
+                      <td key={c.key} className={cn(alignCls(c), c.numeric && 'num', stickyCellCls(c))}>
                         {c.cell(row)}
                       </td>
                     ))}

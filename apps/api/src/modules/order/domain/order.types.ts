@@ -46,6 +46,8 @@ export interface OrderEntity {
   readonly createdBy: UserId;
   readonly createdAt: Date;
   readonly updatedAt: Date;
+  /** 管理端列表单条 SQL EXISTS 派生的极端双付预警标记 */
+  readonly hasDuplicatePaid?: boolean;
 }
 
 /** 1:N 支付尝试与交易实体视图 */

@@ -1,5 +1,6 @@
 import type {
   ApiResult,
+  ErrorCode,
   PagedResult,
   PermissionCode,
   PlanCode,
@@ -11,7 +12,7 @@ import type {
   UserRole,
   UserStatus,
 } from '@lingshu/shared';
-import type { ErrorPageVariant } from '@lingshu/ui';
+import { toast, type ErrorPageVariant } from '@lingshu/ui';
 
 export interface AdminAuthPayload {
   readonly user: {
@@ -110,6 +111,35 @@ export class ApiHttpError extends Error {
     this.name = 'ApiHttpError';
     this.status = status;
     this.code = code;
+  }
+}
+
+/** 管理端通用 API 异常分发器（D-07）：业务仅声明关心的 ErrorCode，其余系统/网络异常统一兜底 */
+export function handleAdminApiError(
+  err: unknown,
+  options?: {
+    readonly byCode?: Partial<Record<ErrorCode, (err: ApiHttpError) => void>>;
+    readonly onFallback?: (message: string, err: unknown) => void;
+  },
+): void {
+  if (err instanceof ApiHttpError) {
+    const handler = err.code ? options?.byCode?.[err.code as ErrorCode] : undefined;
+    if (handler) {
+      handler(err);
+      return;
+    }
+    if (options?.onFallback) {
+      options.onFallback(err.message, err);
+    } else {
+      toast.error(err.message);
+    }
+    return;
+  }
+  const message = err instanceof Error ? err.message : '操作失败，请稍后重试';
+  if (options?.onFallback) {
+    options.onFallback(message, err);
+  } else {
+    toast.error(message);
   }
 }
 

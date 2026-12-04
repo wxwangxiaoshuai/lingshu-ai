@@ -183,6 +183,13 @@ export const MERCHANT_SETTINGS_ROUTES: readonly MerchantSettingsSubRouteMeta[] =
     permission: 'billing.view',
   },
   {
+    id: 'orders',
+    path: '/settings/orders',
+    label: '订单与账单',
+    description: '查看企业消费订单、支付流水与退款记录，处理待支付账单。',
+    permission: 'billing.view',
+  },
+  {
     id: 'desktop',
     path: '/settings/desktop',
     label: '桌面执行端',

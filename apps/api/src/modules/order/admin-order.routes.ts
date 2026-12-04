@@ -14,6 +14,22 @@ import type { AuthGuards } from '../../plugins/auth-guard.js';
 import type { OrderService } from './order.service.js';
 import type { RefundService } from './refund.service.js';
 
+const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+const OptionalDateFromQuerySchema = z.preprocess(
+  (v) => (v === '' || v === undefined ? undefined : v),
+  z.coerce.date().optional(),
+);
+
+/** 纯日期 YYYY-MM-DD 自动补齐当日 23:59:59.999Z 闭区间上界（CR-04） */
+const OptionalDateToQuerySchema = z.preprocess((v) => {
+  if (v === '' || v === undefined) return undefined;
+  if (typeof v === 'string' && DATE_ONLY_RE.test(v.trim())) {
+    return `${v.trim()}T23:59:59.999Z`;
+  }
+  return v;
+}, z.coerce.date().optional());
+
 const ListAdminOrdersQuerySchema = PageQuerySchema.extend({
   tenantId: z.preprocess((v) => (v === '' ? undefined : v), TenantIdSchema.optional()),
   orderId: z.preprocess((v) => (v === '' ? undefined : v), OrderIdSchema.optional()),
@@ -32,6 +48,16 @@ const ListAdminOrdersQuerySchema = PageQuerySchema.extend({
     .enum(['true', 'false', 'all'])
     .optional()
     .transform((v) => (v === 'true' ? true : v === 'false' ? false : undefined)),
+  createdFrom: OptionalDateFromQuerySchema,
+  createdTo: OptionalDateToQuerySchema,
+}).superRefine((val, ctx) => {
+  if (val.createdFrom && val.createdTo && val.createdFrom.getTime() > val.createdTo.getTime()) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['createdFrom'],
+      message: '开始时间不能晚于结束时间',
+    });
+  }
 });
 
 const RetryFulfillmentBodySchema = z
@@ -61,7 +87,7 @@ export function registerAdminOrderRoutes(
   },
 ): void {
   const readGuard = deps.guards.requireAdminAuth({
-    anyPermissions: ['admin.overview.read', 'admin.tenants.manage'],
+    anyPermissions: ['admin.overview.read', 'admin.tenants.manage', 'admin.orders.manage'],
   });
   const writeGuard = deps.guards.requireAdminAuth({
     anyPermissions: ['admin.orders.manage', 'admin.tenants.manage'],
@@ -80,6 +106,8 @@ export function registerAdminOrderRoutes(
       paymentStatus: query.paymentStatus,
       fulfillmentStatus: query.fulfillmentStatus,
       hasDuplicatePaid: query.hasDuplicatePaid,
+      createdFrom: query.createdFrom,
+      createdTo: query.createdTo,
     });
     return ApiResult.ok(res, req.traceId);
   });

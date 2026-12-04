@@ -4,6 +4,7 @@ import { Tooltip } from '../overlays.js';
 import { MobileDrawer } from './mobile-drawer.js';
 import { ShellFrame } from './shell-frame.js';
 import { SidebarBody, SidebarShell } from './sidebar-shell.js';
+import { ThemeSwitcherButton } from './theme-preview-dock.js';
 import { Topbar } from './topbar.js';
 import type { AppShellProps } from './types.js';
 import { readStoredCollapsed, useSearchShortcut, writeStoredCollapsed } from './utils.js';
@@ -48,7 +49,12 @@ export function AppShell(props: AppShellProps) {
       topbar={
         <Topbar
           {...searchProps}
-          trailing={trailing}
+          trailing={
+            <>
+              <ThemeSwitcherButton />
+              {trailing}
+            </>
+          }
           leading={
             <>
               <MobileDrawer navAriaLabel={props.navAriaLabel}>

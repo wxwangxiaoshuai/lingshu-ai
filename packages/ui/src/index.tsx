@@ -125,3 +125,24 @@ export {
   type IconProps,
 } from './primitives.js';
 export { AboutDialog, type AboutDialogProps } from './about-dialog.js';
+export { Accordion, type AccordionProps, type AccordionItemData } from './accordion.js';
+export {
+  DatePicker,
+  DateRange,
+  type DatePickerProps,
+  type DateRangeProps,
+  type DateRangeValue,
+  type DateRangePreset,
+} from './date-picker.js';
+export {
+  CashierHeader,
+  CashierChannelSelector,
+  CashierQrStage,
+  CashierZeroCard,
+  type CashierChannelId,
+  type CashierChannelOption,
+  type CashierHeaderProps,
+  type CashierChannelSelectorProps,
+  type CashierQrStageProps,
+  type CashierZeroCardProps,
+} from './cashier.js';

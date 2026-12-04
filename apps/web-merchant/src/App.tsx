@@ -10,6 +10,8 @@ import { SettingsIndexRedirect, SettingsLayout } from './pages/SettingsLayout';
 import { StoresSettingsPage } from './pages/StoresSettingsPage';
 import { TeamSettingsPage } from './pages/TeamSettingsPage';
 import { WorkbenchPage } from './pages/WorkbenchPage';
+import { CashierPage } from './pages/orders/CashierPage';
+import { MerchantOrdersPage } from './pages/orders/MerchantOrdersPage';
 import { MerchantNotFoundPage, MerchantRouteGuard } from './router/route-guard';
 import { MERCHANT_PRIMARY_ROUTES, MERCHANT_SETTINGS_ROUTES } from './router/routes';
 import { useMerchantSession } from './session/merchant-session';
@@ -202,6 +204,8 @@ export function App() {
                       <StoresSettingsPage />
                     ) : sub.id === 'team' ? (
                       <TeamSettingsPage />
+                    ) : sub.id === 'orders' ? (
+                      <MerchantOrdersPage />
                     ) : (
                       <MerchantComingSoonPage
                         moduleName={sub.label}
@@ -215,6 +219,15 @@ export function App() {
             ))}
             <Route path="*" element={<MerchantNotFoundPage />} />
           </Route>
+
+          <Route
+            path="/cashier/:orderId"
+            element={
+              <MerchantRouteGuard requiredPermissions={['billing.view']}>
+                <CashierPage />
+              </MerchantRouteGuard>
+            }
+          />
 
           <Route path="*" element={<MerchantNotFoundPage />} />
         </Route>

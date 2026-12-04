@@ -1,0 +1,473 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <title>支付订单中心与通用收银台前端 · 技术方案</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined&amp;icon_names=account_tree,code,folder,route,tune&amp;display=block">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/styles/github.min.css" media="(prefers-color-scheme: light)">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/styles/github-dark.min.css" media="(prefers-color-scheme: dark)">
+  <script defer src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/highlight.min.js"></script>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --project-accent: #1a66ff;
+      --accent: var(--project-accent);
+      --page: #f7f8fa;
+      --panel: #fff;
+      --soft: #eff3fa;
+      --ink: #172132;
+      --muted: #515d6d;
+      --line: #d9dee7;
+      font-family: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--page);
+      color: var(--ink);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --page: #12161e;
+        --panel: #1a202b;
+        --soft: #222a38;
+        --ink: #edf0f5;
+        --muted: #b1bdd0;
+        --line: #384353;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      max-width: 76rem;
+      margin: 0 auto;
+      padding: 0 clamp(1rem, 4vw, 3.5rem);
+      line-height: 1.7;
+      accent-color: var(--accent);
+    }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    a { color: inherit; text-decoration-color: var(--accent); text-underline-offset: .25em; }
+    p, ul { margin: .6rem 0 0; }
+    h1, h2, h3 { margin: 0; line-height: 1.25; }
+    h1 { font-size: clamp(2.1rem, 4vw, 3.2rem); letter-spacing: -.035em; text-wrap: balance; }
+    h2 { font-size: clamp(1.35rem, 2.8vw, 1.85rem); }
+    h3 { font-size: 1.08rem; }
+    .hero {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+      gap: clamp(1.25rem, 4vw, 3rem);
+      align-items: center;
+      padding-block: clamp(2.2rem, 7vw, 4.8rem) clamp(1.6rem, 4vw, 3rem);
+      border-top: 4px solid var(--accent);
+    }
+    .eyebrow { margin: 0 0 .7rem; color: var(--muted); font-size: .85rem; font-weight: 650; }
+    .lead { max-width: 34em; margin-top: .9rem; color: var(--muted); font-size: 1.05rem; }
+    .hero-graphic, .diagram, .table-scroll {
+      min-width: 0;
+      border: 1px solid var(--line);
+      border-radius: 1rem;
+      background: var(--panel);
+    }
+    .hero-graphic { margin: 0; padding: clamp(.6rem, 1.6vw, 1.15rem); }
+    .hero-graphic svg { display: block; width: 100%; height: auto; color: var(--ink); }
+    .hero-graphic .track { fill: none; stroke: var(--line); }
+    .hero-graphic .route { fill: none; stroke: var(--accent); stroke-width: 2.5; }
+    .hero-graphic .arrow { fill: var(--accent); }
+    .hero-graphic .node { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; }
+    .hero-graphic .node-primary { fill: var(--soft); stroke: var(--accent); stroke-width: 2; }
+    .hero-graphic .node-kind { fill: var(--muted); font-size: 13px; }
+    .hero-graphic .node-label { fill: currentColor; font-size: 18px; font-weight: 650; }
+    nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: .4rem 1.25rem;
+      padding-block: .8rem;
+      border-block: 1px solid var(--line);
+      font-size: .92rem;
+    }
+    main { padding-bottom: 4rem; }
+    section { padding-block: clamp(1.5rem, 4vw, 2.5rem); border-bottom: 1px solid var(--line); }
+    section > p, section > ul { max-width: 60em; }
+    section > h3 { margin-top: 1.4rem; }
+    figure { margin: 1rem 0 0; }
+    .diagram, .table-scroll { padding: clamp(.75rem, 2vw, 1.25rem); }
+    .diagram-output, .table-scroll, pre { overflow-x: auto; }
+    .diagram-output > svg {
+      display: block;
+      width: clamp(calc(var(--diagram-width) * .85), 100%, var(--diagram-width));
+      max-width: none !important;
+      height: auto;
+      margin-inline: auto;
+    }
+    figcaption, summary { color: var(--muted); font-size: .9rem; }
+    .diagram-output:not([hidden]) + figcaption { margin-top: .8rem; }
+    summary { cursor: pointer; margin-top: .45rem; }
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+    th, td { padding: .5rem .7rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+    pre, code { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; }
+    pre {
+      margin: .7rem 0 0;
+      padding: .9rem 1rem;
+      border: 1px solid var(--line);
+      border-radius: .65rem;
+      background: var(--soft);
+      font-size: .86rem;
+      line-height: 1.6;
+      tab-size: 2;
+    }
+    pre > code.hljs { padding: 0; background: transparent; }
+    :not(pre) > code { overflow-wrap: anywhere; }
+    .material-symbols-outlined { display: none; }
+    .symbols-ready .material-symbols-outlined {
+      display: inline-block;
+      margin-inline-end: .4rem;
+      vertical-align: -.12em;
+      color: var(--muted);
+      font: normal 1.25rem/1 "Material Symbols Outlined";
+      font-feature-settings: "liga";
+      white-space: nowrap;
+    }
+    @media (max-width: 46rem) {
+      .hero { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div>
+      <p class="eyebrow">技术方案 · 开发者审阅</p>
+      <h1>支付订单中心与通用收银台前端</h1>
+      <p class="lead">承接独立支付与订单中心底座，交付商家端双形态收银台与订单中心、管理端异常履约与退款运维工作台，同时补齐双端日期筛选、双付预警标记及基础折叠/日期区间组件。</p>
+    </div>
+    <figure class="hero-graphic">
+      <svg viewBox="0 0 530 230" role="img" aria-labelledby="hero-title hero-desc">
+        <title id="hero-title">支付订单与通用收银台分层关系</title>
+        <desc id="hero-desc">左侧共享契约与组件库支撑中间双端交易界面，右侧连接订单与退款控制面接口。</desc>
+        <defs>
+          <marker id="hero-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+            <path class="arrow" d="M0 0 L8 4 L0 8 Z"></path>
+          </marker>
+        </defs>
+        <path class="track" d="M18 43H512 M18 187H512 M265 16V214" stroke-dasharray="4 5"></path>
+        <path class="route" d="M145 116H186" marker-end="url(#hero-arrow)"></path>
+        <path class="route" d="M342 116H382" marker-end="url(#hero-arrow)"></path>
+        <rect class="node" x="14" y="81" width="130" height="70" rx="10"></rect>
+        <rect class="node-primary" x="187" y="69" width="155" height="94" rx="12"></rect>
+        <rect class="node" x="384" y="81" width="132" height="70" rx="10"></rect>
+        <g text-anchor="middle">
+          <text class="node-kind" x="79" y="105">共享契约与组件</text>
+          <text class="node-label" x="79" y="131">shared + ui</text>
+          <text class="node-kind" x="265" y="105">双端交易前端</text>
+          <text class="node-label" x="265" y="131">收银台 + 运维台</text>
+          <text class="node-kind" x="450" y="105">真实交易底座</text>
+          <text class="node-label" x="450" y="131">order + refund</text>
+        </g>
+      </svg>
+      <figcaption>单一事实来源契约与共享组件向上支撑双端前端，直连真实订单与退款后端。</figcaption>
+    </figure>
+  </header>
+
+  <nav aria-label="页内目录">
+    <a href="#arch">设计原则与整体架构</a>
+    <a href="#flows">核心数据与交互流</a>
+    <a href="#decisions">关键设计取舍</a>
+    <a href="#files-code">变更文件与核心代码</a>
+    <a href="#summary">方案小结</a>
+  </nav>
+
+  <main>
+    <section id="arch">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">account_tree</span>设计原则与整体架构</h2>
+      <ul>
+        <li><strong>零假数据与零新增第三方依赖</strong>：全部直连既有订单与退款后端；二维码本地离线渲染直接复用已安装的 <code>qrcode</code>，日期面板复用已安装的 <code>@radix-ui/react-popover</code>。</li>
+        <li><strong>跨端契约单一事实来源</strong>：订单 DTO、整数微元金额换算与状态语义映射统一收敛在 <code>packages/shared/src/orders.ts</code>。</li>
+        <li><strong>视觉与权限硬约束</strong>：<code>apps/*</code> 零颜色/字阶/圆角/阴影类与零原生 HTML 表单控件；商家端欠费只读态放行续费与关单，风控冻结态拦截写操作；管理端读写权限分离。</li>
+      </ul>
+      <figure class="diagram" data-diagram>
+        <div class="diagram-output" tabindex="0" hidden></div>
+        <figcaption>五个工作区包的职责划分与单向依赖关系：共享契约与组件库下沉，双端前端通过独立订单 API 模块调用控制面接口。</figcaption>
+        <details>
+          <summary>查看图源</summary>
+          <pre data-mermaid>flowchart LR
+    accTitle: 支付订单中心与通用收银台整体架构
+    subgraph Shared["packages/shared (SSOT)"]
+        OShared["orders.ts\nDTO / 微元整数换算 / 状态语义标签"]
+    end
+    subgraph UI["packages/ui"]
+        L1["已有基础组件\nDataTable / Drawer / Modal / AlertDialog\nSegmentedControl / StatusBadge / Popover"]
+        L2["新增基础组件\nAccordion / DatePicker / DateRange"]
+    end
+    subgraph Backend["packages/db + apps/api"]
+        Repo["order.repository.ts\ncreatedFrom / createdTo\nhasDuplicatePaid EXISTS"]
+        Routes["merchant-order.routes.ts\nadmin-order.routes.ts"]
+    end
+    subgraph Merchant["apps/web-merchant"]
+        MOrder["/settings/orders\n订单列表与详情抽屉"]
+        MCashier["OrderCashierModal\n+ /cashier/:orderId\n(共享 OrderCashierContent + qrcode)"]
+    end
+    subgraph Admin["apps/web-admin"]
+        AOrder["/orders\n跨租户订单与退款运维台"]
+        Gallery["/ui-preview\n组件画廊登记与样张"]
+    end
+    Shared --&gt; Backend
+    Shared --&gt; Merchant
+    Shared --&gt; Admin
+    UI --&gt; Merchant
+    UI --&gt; Admin
+    Merchant --&gt;|merchantFetch| Routes
+    Admin --&gt;|adminFetch| Routes
+    Routes --&gt; Repo</pre>
+        </details>
+      </figure>
+    </section>
+
+    <section id="flows">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">route</span>核心数据与交互流</h2>
+      <p>通用收银台抽离核心组件 <code>OrderCashierContent</code>，同时承载原位弹窗与独立可刷新路由，确保零元直通、微信扫码轮询、节流查单、重拉支付与关单的状态机完全一致。</p>
+      <figure class="diagram" data-diagram>
+        <div class="diagram-output" tabindex="0" hidden></div>
+        <figcaption>商家端收银台主链路：含零元直通、本地二维码生成、3 秒自动轮询与 429 节流冷却。</figcaption>
+        <details>
+          <summary>查看图源</summary>
+          <pre data-mermaid>sequenceDiagram
+    accTitle: 商家端收银台支付与轮询时序图
+    participant U as 企业主理人
+    participant C as OrderCashierContent
+    participant API as /api/v1/merchant/orders/*
+    participant QR as qrcode (本地离线)
+
+    U-&gt;&gt;C: 打开收银台 (orderId)
+    C-&gt;&gt;API: GET /orders/:orderId
+    API--&gt;&gt;C: OrderDetailDto
+
+    alt 0元订单 (payableAmountMicros === 0)
+        U-&gt;&gt;C: 点击「确认 0 元开通」
+        C-&gt;&gt;API: POST /orders/:orderId/pay (ZERO_AMOUNT, newIdemKey)
+        API--&gt;&gt;C: PAID -&gt; 收敛成功态并回调 onPaidSuccess
+    else 正常待支付未过期订单
+        C-&gt;&gt;API: POST /orders/:orderId/pay (WECHAT_NATIVE, newIdemKey)
+        API--&gt;&gt;C: { order, transaction, payParams: { codeUrl } }
+        C-&gt;&gt;QR: toDataURL(codeUrl)
+        QR--&gt;&gt;C: 本地 DataURL
+        loop 每 3 秒轮询 (离开 UNPAID / 过期 / 卸载即停)
+            C-&gt;&gt;API: GET /orders/:orderId
+            API--&gt;&gt;C: 检测到 PAID -&gt; 停轮询并收敛成功态
+        end
+        opt 点击「我已支付，刷新状态」
+            C-&gt;&gt;API: POST /orders/:orderId/sync-status
+            alt HTTP 200 且 throttled === true
+                API--&gt;&gt;C: 返回 { order, synced: false, throttled: true } -&gt; 启动 5 秒按钮冷却倒计时
+            else 返回最新订单态
+                API--&gt;&gt;C: 刷新视图
+            end
+        end
+    end</pre>
+        </details>
+      </figure>
+    </section>
+
+    <section id="decisions">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">tune</span>关键设计取舍</h2>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>决策项</th>
+              <th>采用方案与理由</th>
+              <th>替代方案与代价</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>双形态收银台</td>
+              <td>抽离 <code>OrderCashierContent</code>，外层分别封装 <code>OrderCashierModal</code>（480px）与 <code>/cashier/:orderId</code> 页面</td>
+              <td>两套独立实现：轮询、倒计时与节流状态极易漂移</td>
+            </tr>
+            <tr>
+              <td>二维码本地渲染</td>
+              <td>复用商家端已安装的 <code>qrcode</code> 本地生成 DataURL，零外部图床请求、零新增依赖</td>
+              <td>引入新二维码组件包：冗余依赖</td>
+            </tr>
+            <tr>
+              <td>折叠与日期区间组件</td>
+              <td><code>Accordion</code> 基于 WAI-ARIA 零新增依赖封装；<code>DatePicker/DateRange</code> 复用 <code>@radix-ui/react-popover</code> + <code>Intl.DateTimeFormat</code></td>
+              <td>引入额外日历与手风琴三方库：增加包体积与维护面</td>
+            </tr>
+            <tr>
+              <td>管理端双付预警标记</td>
+              <td>管理端 <code>listOrders</code> 传 <code>includeDuplicatePaidFlag: true</code>，单条 SQL <code>EXISTS</code> 返回布尔列，零 N+1</td>
+              <td>逐行查详情（N+1 性能问题）或列表完全隐藏双付风险</td>
+            </tr>
+            <tr>
+              <td>元↔微元整数换算</td>
+              <td><code>parsePositiveYuanToMicros</code> 用正则拆整元与分再乘 <code>10_000</code>，杜绝浮点误差</td>
+              <td><code>Math.round(Number(s) * 1e6)</code>：存在边界输入与科学计数法隐患</td>
+            </tr>
+            <tr>
+              <td>前端两层异常处理</td>
+              <td>底层 <code>handleApiError</code> 统一兜底未知/系统异常；<code>order-api.ts</code> 将 <code>ORDER_ALREADY_PAID</code> 等并发状态跃迁收敛为判别联合返回</td>
+              <td>每个业务组件重复手写 <code>try/catch</code> + <code>instanceof</code> + <code>err.code</code></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="files-code">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">folder</span>变更文件与核心代码</h2>
+      <p>以下目录树以 <code>+</code> 表示新增、<code>!</code> 表示修改，全部新增文件控制在单文件 ≤ 300 行。</p>
+      <pre tabindex="0"><code class="language-diff">packages/shared/src/
++ orders.ts                          # 订单/支付/退款 DTO、微元整数换算、状态语义映射 SSOT
++ orders.test.ts                     # 金额换算边界单测
+! index.ts                           # 导出 orders.ts
+
+packages/db/src/repositories/
+! order.repository.ts                # listOrders 新增 createdFrom/createdTo 与 hasDuplicatePaid EXISTS
+
+apps/api/src/modules/order/
+! domain/order.types.ts              # OrderEntity 新增可选 hasDuplicatePaid?: boolean
+! order.store.ts                     # 透传日期与双付标记过滤项（toOrderEntity 保留 hasDuplicatePaid）
+! order.service.ts                   # 管理端开启 includeDuplicatePaidFlag；initiatePayment 补齐 ZERO_AMOUNT 直通结算
+! merchant-order.routes.ts           # 新增 createdFrom/createdTo Query 校验
+! admin-order.routes.ts              # 新增 createdFrom/createdTo 校验；readGuard 补入 admin.orders.manage
+! order-center.integration.test.ts   # 补齐日期闭区间、双付标记与 ZERO_AMOUNT 结算 PG 集成测试
+
+packages/ui/src/
++ accordion.tsx                      # WAI-ARIA 手风琴组件（single/multiple + 键盘导航）
++ date-picker.tsx                    # DatePicker 与 DateRange（Popover + 快捷区间 + 清空）
++ l2-order-components.test.tsx       # 组件交互与键盘单测
+! index.tsx                          # 导出 Accordion / DatePicker / DateRange
+
+apps/web-merchant/src/
+! api-client.ts                      # 新增底层通用异常分发器 handleMerchantApiError
++ api/order-api.ts                   # 封装 5 个商家端接口并收敛并发状态跃迁为判别联合
++ components/cashier/OrderCashierContent.tsx  # 收银台核心状态机、复用 PENDING 二维码、轮询与 throttled 冷却
++ components/cashier/OrderCashierModal.tsx    # 原位弹窗收银台
++ pages/orders/MerchantOrdersPage.tsx         # /settings/orders 列表与筛选页
++ pages/orders/MerchantOrderDetailDrawer.tsx  # 订单详情与 1:N 流水抽屉
++ pages/orders/CashierPage.tsx                # /cashier/:orderId 独立路由页
++ pages/orders/MerchantOrders.test.tsx        # 收银台、列表与权限/冻结态单测
+! router/routes.tsx                  # 设置子导航新增 /settings/orders
+! App.tsx                            # 注册 /settings/orders 与 /cashier/:orderId
+
+apps/web-admin/src/
+! api-client.ts                      # 新增底层通用异常分发器 handleAdminApiError
++ api/order-api.ts                   # 复用 adminFetch 封装 6 个管理端订单/退款接口
++ pages/orders/AdminOrdersPage.tsx            # /orders 跨租户列表与 4 项异常快捷视图
++ pages/orders/AdminOrderDetailDrawer.tsx     # 640px 排障抽屉与 1:N 流水/退款表
++ pages/orders/AdminOrderActionModals.tsx     # 重试履约、冲突处置、常规/双付退款弹窗
++ pages/orders/AdminOrders.test.tsx           # 运维处置、双付退款与读写权限隔离单测
+! gallery/registry.ts                # 登记 Accordion / DatePicker / DateRange
+! router/routes.tsx                  # 「租户与客户」分组新增 /orders
+! App.tsx                            # 注册 /orders 路由</code></pre>
+
+      <h3><span class="material-symbols-outlined" aria-hidden="true">code</span>拟议代码：整数微元解析（<code>packages/shared/src/orders.ts</code>）</h3>
+      <pre tabindex="0"><code class="language-typescript">export const MICROS_PER_FEN = 10_000;
+
+/** 严格按十进制字符串拆元/分转整数微元，杜绝浮点精度误差 */
+export function parsePositiveYuanToMicros(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!/^\d+(?:\.\d{1,2})?$/.test(trimmed)) return null;
+  const [yuanPart, decPart = ''] = trimmed.split('.');
+  const yuan = Number(yuanPart);
+  const fen = Number(decPart.padEnd(2, '0'));
+  if (!Number.isSafeInteger(yuan) || !Number.isSafeInteger(fen)) return null;
+  const totalFen = yuan * 100 + fen;
+  if (totalFen <= 0) return null;
+  const micros = totalFen * MICROS_PER_FEN;
+  return Number.isSafeInteger(micros) ? micros : null;
+}</code></pre>
+
+      <h3><span class="material-symbols-outlined" aria-hidden="true">code</span>拟议代码：日期区间与双付标记单 SQL 查询（<code>packages/db/src/repositories/order.repository.ts</code>）</h3>
+      <pre tabindex="0"><code class="language-typescript">if (filter.createdFrom) conditions.push(gte(orders.createdAt, filter.createdFrom));
+if (filter.createdTo) conditions.push(lte(orders.createdAt, filter.createdTo));
+
+const duplicatePaidExpr = sql&lt;boolean&gt;`EXISTS (
+  SELECT 1 FROM payment_transactions pt
+  WHERE pt.order_id = ${orders.id} AND pt.status = 'DUPLICATE_PAID'
+)`;
+
+// 仅管理端传 includeDuplicatePaidFlag=true，分页后最多对当前页 20 行计算 EXISTS
+const items = filter.includeDuplicatePaidFlag
+  ? (await tx.select({ order: orders, hasDuplicatePaid: duplicatePaidExpr })
+      .from(orders).where(whereClause).orderBy(desc(orders.createdAt))
+      .limit(filter.pageSize).offset(offset))
+      .map((row) =&gt; ({ ...row.order, hasDuplicatePaid: Boolean(row.hasDuplicatePaid) }))
+  : await tx.select().from(orders).where(whereClause)
+      .orderBy(desc(orders.createdAt)).limit(filter.pageSize).offset(offset);</code></pre>
+
+      <h3><span class="material-symbols-outlined" aria-hidden="true">code</span>拟议代码：管理端退款参数级幂等键与双付隔离（<code>AdminOrderActionModals.tsx</code>）</h3>
+      <pre tabindex="0"><code class="language-typescript">// 同一组 (orderId, targetTxId, amountMicros) 重试复用同一幂等键，防超时连点重复退费
+const idempotencyKeyRef = useRef&lt;{ signature: string; key: string } | null&gt;(null);
+
+function resolveRefundIdempotencyKey(signature: string): string {
+  if (idempotencyKeyRef.current?.signature === signature) {
+    return idempotencyKeyRef.current.key;
+  }
+  const key = `rfd_ui_${order.id}_${crypto.randomUUID().slice(0, 12)}`;
+  idempotencyKeyRef.current = { signature, key };
+  return key;
+}</code></pre>
+    </section>
+
+    <section id="summary">
+      <h2>方案小结</h2>
+      <p>本方案在零新增第三方依赖、零数据库 DDL 变更的前提下，通过下沉共享契约与折叠/日期区间组件、对后端列表接口做向后兼容增量，完成了商家端双形态收银台与订单中心、管理端异常履约与原路退款运维台的完整闭环。最关键的工程取舍在于以 <code>OrderCashierContent</code> 统一收银台状态机、以纯整数字符串解析保障退款微元精度，以及以单条 SQL <code>EXISTS</code> 在管理端零 N+1 暴露双付预警。</p>
+    </section>
+  </main>
+
+  <script type="module">
+    window.hljs?.highlightAll();
+    document.fonts.load('20px "Material Symbols Outlined"').then(fonts => {
+      if (fonts.length) document.documentElement.classList.add('symbols-ready');
+    }).catch(() => {});
+
+    const diagrams = [...document.querySelectorAll('[data-diagram]')];
+    if (diagrams.length) {
+      try {
+        const { default: mermaid } = await import('https://cdn.jsdelivr.net/npm/mermaid@11.16.0/dist/mermaid.esm.min.mjs');
+        const colorScheme = matchMedia('(prefers-color-scheme: dark)');
+        let pending = Promise.resolve();
+        let renderedTheme;
+
+        async function renderDiagrams() {
+          const theme = colorScheme.matches ? 'dark' : 'neutral';
+          if (theme === renderedTheme) return;
+          mermaid.initialize({
+            startOnLoad: false,
+            securityLevel: 'strict',
+            suppressErrorRendering: true,
+            htmlLabels: false,
+            theme,
+            fontFamily: getComputedStyle(document.body).fontFamily
+          });
+          for (const [index, figure] of diagrams.entries()) {
+            const output = figure.querySelector('.diagram-output');
+            const source = figure.querySelector('[data-mermaid]');
+            try {
+              const { svg } = await mermaid.render(`review-${theme}-${index + 1}`, source.textContent.trim());
+              output.innerHTML = svg;
+              const drawing = output.querySelector('svg');
+              drawing.style.setProperty('--diagram-width', `${drawing.viewBox.baseVal.width}px`);
+              output.hidden = false;
+              source.closest('details').hidden = true;
+            } catch (error) {
+              output.hidden = true;
+              source.closest('details').hidden = false;
+              console.warn('图表未能绘制', error);
+            }
+          }
+          renderedTheme = theme;
+        }
+
+        function scheduleRender() {
+          pending = pending.then(renderDiagrams);
+        }
+
+        colorScheme.addEventListener('change', scheduleRender);
+        scheduleRender();
+      } catch (error) {
+        console.warn('图表组件未能加载', error);
+      }
+    }
+  </script>
+</body>
+</html>

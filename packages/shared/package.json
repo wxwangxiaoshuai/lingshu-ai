@@ -17,6 +17,10 @@
     "./enums": {
       "types": "./dist/enums.d.ts",
       "import": "./dist/enums.js"
+    },
+    "./orders": {
+      "types": "./dist/orders.d.ts",
+      "import": "./dist/orders.js"
     }
   },
   "scripts": {

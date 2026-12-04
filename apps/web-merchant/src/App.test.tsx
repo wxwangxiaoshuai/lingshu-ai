@@ -101,7 +101,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     renderMerchantApp('/settings');
 
     const subNav = screen.getByRole('navigation', { name: '设置子导航' });
-    expect(subNav.querySelectorAll('a')).toHaveLength(5);
+    expect(subNav.querySelectorAll('a')).toHaveLength(6);
     await waitFor(() => {
       expect(screen.getByText('星辰总店')).toBeTruthy();
     });
@@ -126,7 +126,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
 
     renderMerchantApp('/settings', managerOverride);
     const subNav = screen.getByRole('navigation', { name: '设置子导航' });
-    expect(subNav.querySelectorAll('a')).toHaveLength(2);
+    expect(subNav.querySelectorAll('a')).toHaveLength(3);
     expect(screen.getByRole('heading', { name: '订阅与账本即将上线' })).toBeTruthy();
     cleanup();
 

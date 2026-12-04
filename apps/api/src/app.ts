@@ -310,6 +310,14 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   }
 
   const orderFulfillmentRegistry = opts.orderFulfillmentRegistry ?? createOrderFulfillmentRegistry();
+  // 仅非生产 mock 开发态注册零元演示单履约处理器，便于本地联调与走查（prod 模式严格按真实业务模块注册）
+  if (env.NODE_ENV !== 'production' && env.WECHAT_PAY_MODE === 'mock' && !opts.orderFulfillmentRegistry) {
+    orderFulfillmentRegistry.register('demo', 'ZERO_AMOUNT_TRIAL', {
+      async onOrderPaid() {
+        // 演示体验单无需变更外部资产，幂等返回成功
+      },
+    });
+  }
   const orderSyncThrottle: OrderSyncThrottlePort =
     opts.orderSyncThrottle ?? createRedisOrderSyncThrottle(requireRedis('orderSyncThrottle').client);
 

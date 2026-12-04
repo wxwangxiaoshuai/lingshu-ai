@@ -282,6 +282,50 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       expect(o10Final.paymentStatus).toBe('REFUNDED');
       expect(o10Final.refundedAmountMicros).toBe(9_900_000);
 
+      // 5. 日期区间筛选、管理端 hasDuplicatePaid 列表标记与 ZERO_AMOUNT 二次拉起直通结算（AC-02, AC-05, DR-01, DR-04）
+      const adminList = await app.orderCenter.orderService.listAdminOrders({
+        tenantId,
+        page: 1,
+        pageSize: 20,
+        createdFrom: new Date(Date.now() - 60_000),
+        createdTo: new Date(Date.now() + 60_000),
+      });
+      const dupRow = adminList.items.find((o) => o.id === oDup.order.id);
+      const normalRow = adminList.items.find((o) => o.id === o10.order.id);
+      expect(dupRow?.hasDuplicatePaid).toBe(true);
+      expect(normalRow?.hasDuplicatePaid).toBe(false);
+
+      const emptyRangeList = await app.orderCenter.orderService.listMerchantOrders(ownerCtx, {
+        page: 1,
+        pageSize: 20,
+        createdFrom: new Date('2020-01-01T00:00:00.000Z'),
+        createdTo: new Date('2020-01-02T23:59:59.999Z'),
+      });
+      expect(emptyRangeList.pagination.total).toBe(0);
+
+      const oZero = await app.orderCenter.orderService.createOrder(ownerCtx, {
+        bizDomain: 'pg_int',
+        bizType: 'CONCURRENT_10',
+        subject: '0 元收银台直通测试',
+        originalAmountMicros: 9_900_000,
+        discountAmountMicros: 9_900_000,
+        payableAmountMicros: 0,
+        idempotencyKey: `pg_zero_${Date.now()}`,
+      });
+      // createOrder 若已自动结算则为 PAID；若仍 UNPAID，则 initiatePayment(ZERO_AMOUNT) 必须立即结算完成
+      if (oZero.order.paymentStatus === 'UNPAID') {
+        const paidZero = await app.orderCenter.orderService.initiatePayment(ownerCtx, {
+          orderId: oZero.order.id,
+          channelCode: 'ZERO_AMOUNT',
+          idempotencyKey: `pg_zero_pay_${Date.now()}`,
+        });
+        expect(paidZero.order.paymentStatus).toBe('PAID');
+        expect(paidZero.order.fulfillmentStatus).toBe('SUCCEEDED');
+        expect(paidZero.transaction.status).toBe('SUCCEEDED');
+      } else {
+        expect(oZero.order.paymentStatus).toBe('PAID');
+      }
+
       await app.close();
     });
   },

@@ -228,6 +228,21 @@ export function createOrderService(deps: OrderServiceDeps) {
               payParamsSnapshot: prepayRes.payParams,
             }),
           ))!;
+          // 零元抵扣单等即时完成渠道：预下单后直接走统一结算履约闭环（修复 DR-01）
+          if (prepayRes.immediatePaymentResult) {
+            const settled = await settlement.settlePaidTransactionLocked({
+              tenantId: ctx.tenantId,
+              orderId: order.id,
+              txId: createdTx.id,
+              result: prepayRes.immediatePaymentResult,
+              traceId: ctx.traceId,
+              actorUserId: ctx.userId,
+            });
+            const latestTx = (await deps.orderStore.runInTenantTx(ctx.tenantId, (tx) =>
+              deps.orderStore.findTransactionById(tx, ctx.tenantId, createdTx.id),
+            ))!;
+            return { order: settled.order, transaction: latestTx, payParams: prepayRes.payParams };
+          }
           return { order, transaction: updatedTx, payParams: prepayRes.payParams };
         } catch (err) {
           // P2-2：仅在尚未回填 payParamsSnapshot 时置 FAILED 释放 PENDING 槽位供客户端安全重试
@@ -839,7 +854,9 @@ export function createOrderService(deps: OrderServiceDeps) {
   }
 
   async function listAdminOrders(filter: ListOrdersFilter): Promise<PagedResult<OrderEntity>> {
-    const res = await deps.orderStore.runInPlatformAdminTx((tx) => deps.orderStore.listOrders(tx, filter));
+    const res = await deps.orderStore.runInPlatformAdminTx((tx) =>
+      deps.orderStore.listOrders(tx, { ...filter, includeDuplicatePaidFlag: true }),
+    );
     return PagedResult.of(res.items, { page: filter.page, pageSize: filter.pageSize, total: res.total });
   }
 

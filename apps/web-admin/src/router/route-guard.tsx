@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { hasAnyPermission, type PermissionCode } from '@lingshu/shared/permissions';
+import type { PermissionCode } from '@lingshu/shared/permissions';
 import { ErrorPage, PageSkeleton, toast } from '@lingshu/ui';
 import { useAdminSession } from '../session/admin-session';
 
@@ -27,7 +27,12 @@ export function AdminRouteGuard(props: {
     );
   }
 
-  if (!hasAnyPermission(session.user.role, props.requiredPermissions)) {
+  const hasAllowedPermission =
+    !props.requiredPermissions ||
+    props.requiredPermissions.length === 0 ||
+    props.requiredPermissions.some((perm) => session.permissions.includes(perm));
+
+  if (!hasAllowedPermission) {
     return (
       <ErrorPage
         variant="403"

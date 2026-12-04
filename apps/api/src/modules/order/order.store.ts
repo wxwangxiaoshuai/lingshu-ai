@@ -198,7 +198,7 @@ export interface OrderStorePort {
   appendAudit(tx: OrderTxHandle, input: AppendAuditLogInput): Promise<void>;
 }
 
-function toOrderEntity(row: OrderRow): OrderEntity {
+function toOrderEntity(row: OrderRow & { readonly hasDuplicatePaid?: boolean }): OrderEntity {
   return {
     id: row.id as OrderId,
     tenantId: row.tenantId as TenantId,
@@ -230,6 +230,7 @@ function toOrderEntity(row: OrderRow): OrderEntity {
     createdBy: row.createdBy as UserId,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
+    ...(typeof row.hasDuplicatePaid === 'boolean' ? { hasDuplicatePaid: row.hasDuplicatePaid } : {}),
   };
 }
 

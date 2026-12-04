@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import {
-  AppIcon, Avatar, Button, ButtonGroup, Checkbox, Combobox, FormField, Progress, RadioGroup, SegmentedControl,
-  Skeleton, Switch, Tag, TextInput, Textarea,
+  AppIcon, Avatar, Button, ButtonGroup, Checkbox, Combobox, DatePicker, DateRange, FormField, Progress, RadioGroup,
+  SegmentedControl, Skeleton, Switch, Tag, TextInput, Textarea, type DateRangeValue,
 } from '@lingshu/ui';
 import { Section, Specimen } from '../Section';
 
@@ -13,6 +13,8 @@ const OPTIONS = [{ value: 'a', label: '北京朝阳店' }, { value: 'b', label: 
 export function ControlSection() {
   const [seg, setSeg] = useState<'day' | 'week'>('week');
   const [store, setStore] = useState('a');
+  const [singleDate, setSingleDate] = useState<string | null>('2026-12-04');
+  const [rangeDate, setRangeDate] = useState<DateRangeValue>({ from: '2026-12-01', to: '2026-12-04' });
   return (
     <Section id="controls" title="L1 控件状态矩阵" hint="悬停、聚焦、按下请直接用鼠标与键盘体验；禁用 / 加载 / 错误态静态展示。">
       <Specimen label="Button 变体 × 默认 / 禁用 / 加载">
@@ -37,6 +39,15 @@ export function ControlSection() {
         <FormField label="备注">{(c) => <Textarea {...c} rows={2} />}</FormField>
         <FormField label="门店（Combobox）">
           {(c) => <Combobox id={c.id} aria-label="门店" options={OPTIONS} value={store} onValueChange={setStore} />}
+        </FormField>
+        <FormField label="单日选择（DatePicker）">
+          {() => <DatePicker value={singleDate} onChange={setSingleDate} />}
+        </FormField>
+        <FormField label="日期区间（DateRange）">
+          {() => <DateRange value={rangeDate} onChange={setRangeDate} />}
+        </FormField>
+        <FormField label="日期禁用态">
+          {() => <DatePicker value="2026-12-04" onChange={() => undefined} disabled />}
         </FormField>
       </Specimen>
       <Specimen label="Checkbox / RadioGroup / Switch / SegmentedControl">

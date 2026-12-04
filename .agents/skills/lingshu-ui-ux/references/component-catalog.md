@@ -8,8 +8,8 @@
 |---|---|
 | 语义原语 | `Text`、`Heading`、`Surface`、`Divider`、`Icon`、`linkClassName`、`subNavItemClassName` |
 | 操作 | `Button`、`ButtonGroup`、`Tabs`（`UnderlineTabs`）、`SegmentedControl`、`DropdownMenu` |
-| 表单 | `FormField`、`TextInput`、`PhoneInput`、`PasswordInput`、`SmsCodeInput`、`SelectInput`、`Combobox`、`Textarea`、`Checkbox`、`RadioGroup`、`Switch` |
-| 展示 | `Card`、`StatCard`、`MetricCapsule`、`Tag`、`StatusBadge`、`Avatar`、`AppIcon`、`Progress`、`Skeleton`、`Breadcrumb` |
+| 表单 | `FormField`、`TextInput`、`PhoneInput`、`PasswordInput`、`SmsCodeInput`、`SelectInput`、`Combobox`、`Textarea`、`Checkbox`、`RadioGroup`、`Switch`、`DatePicker`、`DateRange` |
+| 展示 | `Card`、`StatCard`、`MetricCapsule`、`Tag`、`StatusBadge`、`Avatar`、`AppIcon`、`Progress`、`Skeleton`、`Breadcrumb`、`Accordion` |
 | 数据 | `DataTable`、`LightTable`、`Pagination`、`StepRail`、`A2UISurface` |
 | 浮层与反馈 | `Modal`、`Drawer`、`AlertDialog`、`CommandPalette`、`Tooltip`、`Popover`、`toast` / `AppToaster`、`Notification`、`TopBanner`、`InlineCallout`、`DismissibleNoticeBar` |
 | 状态页 | `PageSkeleton`、`EmptyState`、`ComingSoonState`、`ErrorPage`、`AppErrorBoundary` |
@@ -20,11 +20,9 @@
 | 组件 | 接口草案 | 视觉规格 | 交付 |
 |---|---|---|---|
 | 图表套件 `Chart*` | `data` / `series` / `xKey`，色板顺序取 `dataviz-1..6` | 见 [data-viz.md](data-viz.md)；`lg` 圆角容器 + `outline` 描边，轴线 `hairline` | 991 |
-| `Upload` | `accept` / `maxSize` / `onUpload(file)` → 进度；拖拽与点击双入口 | 虚线 `control-outline` 区，进度用 `Progress`，失败用 `InlineCallout` | 992 |
-| 日期选择 `DatePicker` / `DateRange` | `value` / `onChange`，`Intl.DateTimeFormat` 输出 | 控件外壳同 `TextInput`，面板 `shadow-overlay` | 992 |
+| `Upload` | `accept` / `maxSize` / `onUpload(file)` → 进度；拖拽与点击双入口 | 虚线 `control-outline` 区，进度用 `Progress`，失败用 `InlineCallout` | 987 |
 | `Timeline` | `items: { time, title, detail?, status }[]` | 竖向轨，状态点沿用 `StepRail` 四态 | 987 |
 | 代码块 `CodeBlock` | `code` / `language` / 复制按钮 | 等宽字体，`surface-subtle` 底，`md` 圆角 | 987 |
-| `Accordion` | `items` / `type: single\|multiple` | 水平 `hairline` 分隔，展开动效 ≤ 300ms | 992 |
 | `ScrollArea` | 包裹滚动容器，细滚动条 | 滚动条使用 `outline`，悬停加深 | 991 |
 
 ## L3：登记（交付 Feature：007）

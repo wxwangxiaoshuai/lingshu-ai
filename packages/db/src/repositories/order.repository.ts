@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gte, inArray, lt, sql, type SQL } from 'drizzle-orm';
+import { and, count, desc, eq, getTableColumns, gte, inArray, lt, lte, sql, type SQL } from 'drizzle-orm';
 import type {
   OrderFulfillmentStatus,
   OrderId,
@@ -61,9 +61,15 @@ export interface ListOrdersFilter {
   readonly paymentStatus?: OrderPaymentStatus;
   readonly fulfillmentStatus?: OrderFulfillmentStatus;
   readonly hasDuplicatePaid?: boolean;
+  readonly createdFrom?: Date;
+  readonly createdTo?: Date;
+  /** 仅管理端传 true，通过单条 SQL EXISTS 派生每笔订单是否存在重复支付流水（零 N+1） */
+  readonly includeDuplicatePaidFlag?: boolean;
   readonly page: number;
   readonly pageSize: number;
 }
+
+export type OrderListRow = OrderRow & { readonly hasDuplicatePaid?: boolean };
 
 export interface HasPaidOrderFilter {
   readonly bizDomain?: string;
@@ -232,7 +238,7 @@ export const orderRepository = {
   async listOrders(
     tx: TenantTx,
     filter: ListOrdersFilter,
-  ): Promise<{ items: OrderRow[]; total: number }> {
+  ): Promise<{ items: OrderListRow[]; total: number }> {
     const conditions: SQL[] = [];
     if (filter.tenantId) conditions.push(eq(orders.tenantId, filter.tenantId));
     if (filter.orderId) conditions.push(eq(orders.id, filter.orderId));
@@ -240,32 +246,50 @@ export const orderRepository = {
     if (filter.bizType) conditions.push(eq(orders.bizType, filter.bizType));
     if (filter.paymentStatus) conditions.push(eq(orders.paymentStatus, filter.paymentStatus));
     if (filter.fulfillmentStatus) conditions.push(eq(orders.fulfillmentStatus, filter.fulfillmentStatus));
+    if (filter.createdFrom) conditions.push(gte(orders.createdAt, filter.createdFrom));
+    if (filter.createdTo) conditions.push(lte(orders.createdAt, filter.createdTo));
     if (filter.outTradeNo) {
       conditions.push(
-        sql`EXISTS (SELECT 1 FROM payment_transactions pt WHERE pt.order_id = ${orders.id} AND pt.out_trade_no = ${filter.outTradeNo})`,
+        sql`EXISTS (SELECT 1 FROM payment_transactions pt WHERE pt.order_id = orders.id AND pt.out_trade_no = ${filter.outTradeNo})`,
       );
     }
     if (filter.hasDuplicatePaid === true) {
       conditions.push(
-        sql`EXISTS (SELECT 1 FROM payment_transactions pt WHERE pt.order_id = ${orders.id} AND pt.status = 'DUPLICATE_PAID')`,
+        sql`EXISTS (SELECT 1 FROM payment_transactions pt WHERE pt.order_id = orders.id AND pt.status = 'DUPLICATE_PAID')`,
       );
     } else if (filter.hasDuplicatePaid === false) {
       conditions.push(
-        sql`NOT EXISTS (SELECT 1 FROM payment_transactions pt WHERE pt.order_id = ${orders.id} AND pt.status = 'DUPLICATE_PAID')`,
+        sql`NOT EXISTS (SELECT 1 FROM payment_transactions pt WHERE pt.order_id = orders.id AND pt.status = 'DUPLICATE_PAID')`,
       );
     }
 
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
     const offset = (filter.page - 1) * filter.pageSize;
 
+    // 仅管理端启用双付预警标记：单条 SQL EXISTS 显式限定 orders.id 防内层表列遮蔽，零 N+1
+    const duplicatePaidExpr = sql<boolean>`EXISTS (
+      SELECT 1 FROM payment_transactions pt
+      WHERE pt.order_id = orders.id AND pt.status = 'DUPLICATE_PAID'
+    )`.mapWith(Boolean);
+
+    const itemsQuery: Promise<OrderListRow[]> = filter.includeDuplicatePaidFlag
+      ? tx
+          .select({ ...getTableColumns(orders), hasDuplicatePaid: duplicatePaidExpr })
+          .from(orders)
+          .where(whereClause)
+          .orderBy(desc(orders.createdAt))
+          .limit(filter.pageSize)
+          .offset(offset)
+      : tx
+          .select()
+          .from(orders)
+          .where(whereClause)
+          .orderBy(desc(orders.createdAt))
+          .limit(filter.pageSize)
+          .offset(offset);
+
     const [items, totalRows] = await Promise.all([
-      tx
-        .select()
-        .from(orders)
-        .where(whereClause)
-        .orderBy(desc(orders.createdAt))
-        .limit(filter.pageSize)
-        .offset(offset),
+      itemsQuery,
       tx.select({ total: count() }).from(orders).where(whereClause),
     ]);
 

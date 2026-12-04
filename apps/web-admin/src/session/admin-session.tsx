@@ -7,7 +7,8 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import type { UserId } from '@lingshu/shared';
+import type { PermissionCode, UserId } from '@lingshu/shared';
+import { ROLE_PERMISSIONS } from '@lingshu/shared/permissions';
 import { toast } from '@lingshu/ui';
 import {
   adminAuthApi,
@@ -22,6 +23,7 @@ export interface AdminSessionValue {
     readonly name: string;
     readonly role: 'platform_admin';
   } | null;
+  readonly permissions: readonly PermissionCode[];
   readonly applyAdminPayload: (payload: AdminAuthPayload) => void;
   readonly refreshSession: () => Promise<void>;
   readonly logout: () => Promise<void>;
@@ -30,6 +32,7 @@ export interface AdminSessionValue {
 export interface AdminSessionOverride {
   status?: AdminSessionValue['status'];
   user?: AdminSessionValue['user'];
+  permissions?: readonly PermissionCode[];
   logout?: () => Promise<void> | void;
 }
 
@@ -51,6 +54,7 @@ export function AdminSessionProvider(props: {
     hasOverride ? (props.initialOverride?.status ?? 'authenticated') : 'loading',
   );
   const [remoteUser, setRemoteUser] = useState<AdminSessionValue['user']>(null);
+  const [remotePermissions, setRemotePermissions] = useState<readonly PermissionCode[]>([]);
 
   const applyAdminPayload = useCallback((payload: AdminAuthPayload) => {
     setRemoteUser({
@@ -58,6 +62,9 @@ export function AdminSessionProvider(props: {
       name: payload.user.displayName,
       role: 'platform_admin',
     });
+    setRemotePermissions(
+      payload.permissions.length > 0 ? payload.permissions : ROLE_PERMISSIONS.platform_admin,
+    );
     setRemoteStatus('authenticated');
   }, []);
 
@@ -101,6 +108,9 @@ export function AdminSessionProvider(props: {
           }
         : null
     : remoteUser;
+  const permissions: readonly PermissionCode[] = hasOverride
+    ? (props.initialOverride?.permissions ?? (user ? ROLE_PERMISSIONS.platform_admin : []))
+    : remotePermissions;
 
   const handleLogout = useCallback(async () => {
     if (props.initialOverride?.logout) {
@@ -113,6 +123,7 @@ export function AdminSessionProvider(props: {
       // 会话已过期时仍清空本地状态
     }
     setRemoteUser(null);
+    setRemotePermissions([]);
     setRemoteStatus('unauthenticated');
     toast.success('已退出管理控制台');
   }, [props.initialOverride]);
@@ -121,11 +132,12 @@ export function AdminSessionProvider(props: {
     () => ({
       status,
       user,
+      permissions,
       applyAdminPayload,
       refreshSession,
       logout: handleLogout,
     }),
-    [status, user, applyAdminPayload, refreshSession, handleLogout],
+    [status, user, permissions, applyAdminPayload, refreshSession, handleLogout],
   );
 
   return (
