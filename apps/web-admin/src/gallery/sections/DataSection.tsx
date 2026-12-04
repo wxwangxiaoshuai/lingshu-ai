@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  Accordion, Breadcrumb, DataTable, Pagination, StatCard, Tabs, Tag, Topbar, Text,
+  Accordion, Breadcrumb, ChartDistributionBar, ChartTrend, DataTable, Pagination, ScrollArea, StatCard, Tabs, Tag, Topbar, Text,
   type DataTableColumn, type SortState,
 } from '@lingshu/ui';
 import { Users, Wallet } from 'lucide-react';
@@ -53,6 +53,38 @@ export function DataSection() {
       </Specimen>
       <Specimen label="Topbar" className="grid gap-3">
         <Topbar leading={<Text weight="semibold">页面标题</Text>} searchPlaceholder="搜索页面或操作" />
+      </Specimen>
+      <Specimen label="ChartTrend / ChartDistributionBar / ScrollArea（L2）" className="grid gap-4">
+        <ChartTrend
+          ariaLabel="近 7 天算力趋势样张"
+          data={[
+            { date: '2026-11-28', consumed: 1120, granted: 0 },
+            { date: '2026-12-01', consumed: 1640, granted: 5000 },
+            { date: '2026-12-04', consumed: 1450, granted: 200 },
+          ]}
+          xKey="date"
+          series={[
+            { key: 'consumed', label: '每日消耗', colorIndex: 1 },
+            { key: 'granted', label: '每日入账', colorIndex: 2, dashed: true },
+          ]}
+        />
+        <ChartDistributionBar
+          ariaLabel="积分桶构成样张"
+          unit=" 点"
+          segments={[
+            { key: 'gift', label: '赠送积分', value: 1200, colorIndex: 2 },
+            { key: 'sub', label: '套餐月赠', value: 8250, colorIndex: 1 },
+            { key: 'topup', label: '加油包', value: 9600, colorIndex: 4 },
+          ]}
+        />
+        <ScrollArea ariaLabel="滚动容器样张" maxHeight={96}>
+          <div className="space-y-1 p-2">
+            <Text as="div" tone="muted">第 1 行滚动内容示例</Text>
+            <Text as="div" tone="muted">第 2 行滚动内容示例</Text>
+            <Text as="div" tone="muted">第 3 行滚动内容示例</Text>
+            <Text as="div" tone="muted">第 4 行滚动内容示例</Text>
+          </div>
+        </ScrollArea>
       </Specimen>
     </Section>
   );

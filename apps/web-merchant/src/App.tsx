@@ -12,6 +12,7 @@ import { TeamSettingsPage } from './pages/TeamSettingsPage';
 import { WorkbenchPage } from './pages/WorkbenchPage';
 import { CashierPage } from './pages/orders/CashierPage';
 import { MerchantOrdersPage } from './pages/orders/MerchantOrdersPage';
+import { MerchantBillingPage } from './pages/billing/MerchantBillingPage';
 import { MerchantNotFoundPage, MerchantRouteGuard } from './router/route-guard';
 import { MERCHANT_PRIMARY_ROUTES, MERCHANT_SETTINGS_ROUTES } from './router/routes';
 import { useMerchantSession } from './session/merchant-session';
@@ -206,6 +207,8 @@ export function App() {
                       <TeamSettingsPage />
                     ) : sub.id === 'orders' ? (
                       <MerchantOrdersPage />
+                    ) : sub.id === 'billing' ? (
+                      <MerchantBillingPage />
                     ) : (
                       <MerchantComingSoonPage
                         moduleName={sub.label}

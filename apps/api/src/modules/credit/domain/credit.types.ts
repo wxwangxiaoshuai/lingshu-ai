@@ -330,3 +330,18 @@ export interface CreditRuntimeConfig {
   readonly maxSingleHoldPoints: number;
   readonly lowBalanceThresholdPoints: number;
 }
+
+/** 商家端按东八区自然日聚合的单日积分消耗与入账趋势点 */
+export interface CreditUsageTrendPoint {
+  readonly date: string;
+  readonly consumedPoints: number;
+  readonly grantedPoints: number;
+}
+
+/** 商家端按日消耗与入账趋势响应 */
+export interface CreditUsageTrendResult {
+  readonly days: 7 | 30;
+  readonly totalConsumedPoints: number;
+  readonly totalGrantedPoints: number;
+  readonly points: readonly CreditUsageTrendPoint[];
+}

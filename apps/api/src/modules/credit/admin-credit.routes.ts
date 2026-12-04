@@ -13,6 +13,7 @@ import {
   TenantIdSchema,
 } from '@lingshu/shared';
 import type { AuthGuards } from '../../plugins/auth-guard.js';
+import { createAsiaShanghaiDateBoundSchema } from './credit-date-filter.js';
 import type { CreditMaintenanceJobs } from './credit-maintenance.jobs.js';
 import type { CreditQueryPort } from './credit-query.port.js';
 import type { CreditService } from './credit.service.js';
@@ -30,6 +31,7 @@ const ListAdminBucketsQuerySchema = PageQuerySchema.extend({
   tenantId: z.preprocess((v) => (v === '' ? undefined : v), TenantIdSchema.optional()),
   bucketCategory: z.preprocess((v) => (v === '' || v === 'all' ? undefined : v), CreditBucketCategorySchema.optional()),
   status: z.preprocess((v) => (v === '' || v === 'all' ? undefined : v), CreditBucketStatusSchema.optional()),
+  sortBy: z.enum(['deduction_order', 'created_desc']).optional(),
   sourceDomain: z.string().trim().min(1).max(64).optional(),
   sourceRefId: z.string().trim().min(1).max(128).optional(),
 });
@@ -41,8 +43,16 @@ const ListAdminLedgerQuerySchema = PageQuerySchema.extend({
   storeId: z.preprocess((v) => (v === '' ? undefined : v), StoreIdSchema.optional()),
   sourceDomain: z.string().trim().min(1).max(64).optional(),
   sourceRefId: z.string().trim().min(1).max(128).optional(),
-  from: z.coerce.date().optional(),
-  to: z.coerce.date().optional(),
+  from: createAsiaShanghaiDateBoundSchema('start'),
+  to: createAsiaShanghaiDateBoundSchema('end'),
+}).superRefine((val, ctx) => {
+  if (val.from && val.to && val.from.getTime() > val.to.getTime()) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['from'],
+      message: '开始日期不能晚于结束日期',
+    });
+  }
 });
 
 const ListAdminHoldsQuerySchema = PageQuerySchema.extend({

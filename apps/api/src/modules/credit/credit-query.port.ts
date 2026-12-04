@@ -14,10 +14,22 @@ import type {
   CreditHoldEntity,
   CreditLedgerAllocationEntity,
   CreditLedgerWithAllocations,
+  CreditUsageTrendPoint,
+  CreditUsageTrendResult,
   SourceBatchUsage,
 } from './domain/credit.types.js';
 
 const SEVEN_DAYS_MS = 7 * 86_400_000;
+const SHANGHAI_OFFSET_MS = 8 * 3_600_000;
+
+/** 将时间戳格式化为东八区自然日 YYYY-MM-DD */
+function toShanghaiDayString(tsMs: number): string {
+  const shifted = new Date(tsMs + SHANGHAI_OFFSET_MS);
+  const y = shifted.getUTCFullYear();
+  const m = String(shifted.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(shifted.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
 
 export interface CreditQueryPort {
   getAccountSummary(ctx: TenantContext): Promise<CreditAccountSummary>;
@@ -31,6 +43,7 @@ export interface CreditQueryPort {
     filter: Omit<ListCreditLedgerFilter, 'tenantId'>,
   ): Promise<PagedResult<CreditLedgerWithAllocations>>;
   getSourceBatchUsage(ctx: TenantContext, sourceDomain: string, sourceRefId: string): Promise<SourceBatchUsage>;
+  getUsageTrend(ctx: TenantContext, days: 7 | 30): Promise<CreditUsageTrendResult>;
 
   // 管理端跨租户只读视图
   listAccountsAdmin(filter: ListCreditAccountsFilter): Promise<PagedResult<CreditAccountEntity>>;
@@ -112,7 +125,11 @@ export function createCreditQueryPort(store: CreditStorePort): CreditQueryPort {
 
     async listBuckets(ctx, filter) {
       const res = await store.withTenantTx(ctx.tenantId, (tx) =>
-        store.listBucketsPaged(tx, { ...filter, tenantId: ctx.tenantId }),
+        store.listBucketsPaged(tx, {
+          sortBy: 'deduction_order',
+          ...filter,
+          tenantId: ctx.tenantId,
+        }),
       );
       return PagedResult.of(res.items, { page: filter.page, pageSize: filter.pageSize, total: res.total });
     },
@@ -153,13 +170,43 @@ export function createCreditQueryPort(store: CreditStorePort): CreditQueryPort {
       });
     },
 
+    async getUsageTrend(ctx, days) {
+      const nowMs = Date.now();
+      const todayDay = toShanghaiDayString(nowMs);
+      const startDay = toShanghaiDayString(nowMs - (days - 1) * 86_400_000);
+      const fromUtc = new Date(`${startDay}T00:00:00.000+08:00`);
+      const toUtc = new Date(`${todayDay}T23:59:59.999+08:00`);
+
+      const aggregated = await store.withTenantTx(ctx.tenantId, (tx) =>
+        store.aggregateDailyTrend(tx, ctx.tenantId, fromUtc, toUtc),
+      );
+      const map = new Map(aggregated.map((r) => [r.day, r]));
+      const points: CreditUsageTrendPoint[] = [];
+      let totalConsumedPoints = 0;
+      let totalGrantedPoints = 0;
+
+      for (let i = days - 1; i >= 0; i -= 1) {
+        const day = toShanghaiDayString(nowMs - i * 86_400_000);
+        const row = map.get(day);
+        const consumedPoints = row?.consumedPoints ?? 0;
+        const grantedPoints = row?.grantedPoints ?? 0;
+        totalConsumedPoints += consumedPoints;
+        totalGrantedPoints += grantedPoints;
+        points.push({ date: day, consumedPoints, grantedPoints });
+      }
+
+      return { days, totalConsumedPoints, totalGrantedPoints, points };
+    },
+
     async listAccountsAdmin(filter) {
       const res = await store.withAdminTx((tx) => store.listAccountsPaged(tx, filter));
       return PagedResult.of(res.items, { page: filter.page, pageSize: filter.pageSize, total: res.total });
     },
 
     async listBucketsAdmin(filter) {
-      const res = await store.withAdminTx((tx) => store.listBucketsPaged(tx, filter));
+      const res = await store.withAdminTx((tx) =>
+        store.listBucketsPaged(tx, { sortBy: 'created_desc', ...filter }),
+      );
       return PagedResult.of(res.items, { page: filter.page, pageSize: filter.pageSize, total: res.total });
     },
 

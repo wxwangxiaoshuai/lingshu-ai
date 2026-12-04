@@ -4,7 +4,6 @@
 
 | 需求 | 标题 | 规格 | 优先级 | 说明 |
 |---|---|---|---|---|
-| 991 | [独立积分中心双端前端工作台](991-credit-center-ui/BRIEF.md) | standard | P1 | 承接 995 独立积分中心（Credit Center）的商家端与平台管理端前端界面：商家端算力积分资产总览（净可用额/在途冻结/透支负债/未来7天临期预警）、多优先级分桶明细、复式流水与 1:N 跨桶分摊钻取；管理端跨租户积分账户/分桶/流水/在途 Hold 检索、防穿仓人工调账弹窗、账户风控冻结解冻、单租户账本对账与 Redis 缓存重建控制面。 |
 | 987 | [企业实名认证（KYB）与通用文件直传双端前端工作台](987-kyb-verification-ui/BRIEF.md) | standard | P1 | 承接 993（企业实名认证与通用 COS 直传底座）的商家端与平台管理端前端闭环：沉淀可复用的通用对象存储直传上传组件（Presign→PUT→Confirm 与短时效私有预览）；商家端企业实名状态与套餐前置温和引导、营业执照直传、法人扫码人脸核身轮询与四要素自动核验、人工复审提交与撤回重提、绑定手机短信二次确认自助解除；管理端跨租户认证检索、1:N 核验流水与证照原件安全预览、人工复审审批与合规撤销工作台。 |
 
 ## 进行中
@@ -16,6 +15,7 @@
 
 | 需求 | 标题 | 规格 | 优先级 | 说明 |
 |---|---|---|---|---|
+| 991 | [独立积分中心双端前端工作台](991-credit-center-ui/BRIEF.md) | standard | P1 | 承接 995 独立积分中心底座的双端前端闭环：商家端 `/settings/billing` 双账本物理分区（算力积分资产总览、净可用/暂扣/透支/7天临期预警与一键定位、近 7/30 天按日消耗与入账趋势图及全列悬浮 Tooltip、独立活跃桶占比条、扣减顺位分桶表、变动流水东八区闭区间筛选、多店联动单店折叠与积分桶扣减明细抽屉，头像菜单摘要卡同步实时净可用）；管理端按去 ERP 化原则收拢至 `/tenants` 租户详情抽屉「算力积分」Tab（4 格资产、分桶/变动流水含财务成本与收入/在途冻结、静默幂等防穿仓人工调账、风控冻结解冻、前置说明「校准余额」）及右上角「手动账务校准」抽屉；沉淀 `@lingshu/ui` L2 组件（`ChartTrend`、`ChartDistributionBar`、`ScrollArea`）并登记画廊，通过三轮代码评审、U1–U5 门禁、`web-design-guidelines` 离线逐行审计与 PG17+Redis7 真库双端验收。 |
 | 992 | [支付订单中心与商业化收银台前端](992-payment-order-billing-ui/BRIEF.md) | standard | P1 | 承接 994 真实支付与订单中心底座的双端前端闭环：商家端订单与账单中心（`/settings/orders`）与双形态极简高定通用收银台（`OrderCashierModal` + `/cashier/:orderId`，支持微信扫码离线二维码、多渠道扩展位、5s 节流查单、刷新复用、零元单直通与主动关单），管理端跨租户订单与退款运维工作台（`/orders`，支持异常快捷视图、显式查询提交、冲突人工处置、按支付流水精准原路退款与双付专属退还）；补齐后端日期闭区间筛选、`hasDuplicatePaid` 单条 SQL 标记与可读订单号 `LS{YYYYMMDDHHmmss}{6位防重码}`；沉淀 `@lingshu/ui` L2 组件（`Accordion`、`DatePicker`、`DateRange`、收银台套件、表格固定列、抽屉遮罩与顶栏多主题切换）并完成二轮代码评审、PG17+Redis7 真库集成与浏览器走查验收。 |
 | 988 | [共享 UI 组件样式体系对齐、UI Skill 生命周期集成与登录/工作台门面重构](988-ui-design-system-and-shell-redesign/BRIEF.md) | standard | P1 | 以飞书视觉语言（参考 https://www.feishu.cn/?from_site=lark）为审美基准，全面对齐 @lingshu/ui 共享组件库样式体系；基于新组件体系升级 lingshu-ui-ux 技能并将其显式嵌入 mai SDD 全生命周期流程；以设计总监级审美彻底重构登录页与工作台框架（AppShell）两块核心门面。 |
 | 989 | [代码目录规范治理与 Radix+shadcn UI 组件体系升级](989-code-hygiene-radix-shadcn-ui/BRIEF.md) | simple | P1 | 清理 apps/api 散落 infra 与测试文件、隔离 in-memory-db 出生产目录并实现 buildApp 缺中间件 Fail-Fast；按 Radix UI + shadcn/ui 范式全面升级 @lingshu/ui 并清零双端原生 HTML 交互控件；全仓去外部品牌化（FeishuButton→Button、LarkCard→Card）；将目录归属、零原生 UI 控件与去外部品牌化写入 AI Coding 规范与 L3 自动化静态门禁。 |

@@ -75,6 +75,16 @@ export {
   type ErrorPageVariant,
 } from './error-page.js';
 export { AppErrorBoundary, type AppErrorBoundaryProps } from './error-boundary.js';
+export {
+  ChartTrend,
+  ChartDistributionBar,
+  type ChartColorIndex,
+  type ChartTrendSeries,
+  type ChartTrendProps,
+  type ChartDistributionSegment,
+  type ChartDistributionBarProps,
+} from './chart.js';
+export { ScrollArea, type ScrollAreaProps } from './scroll-area.js';
 
 /** 灵枢 401/会话失效自动跳转过渡视图（免去用户手动点击确认，直接展示轻盈加载并跳转登录页） */
 export function AuthRedirectingView(props: { message?: string }) {

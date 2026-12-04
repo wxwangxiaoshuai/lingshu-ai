@@ -2,7 +2,7 @@
 
 | 项 | 值 |
 |---|---|
-| Phase | draft |
+| Phase | done |
 | Profile | standard |
 | 优先级 | P1 |
 | 负责人 | 汪小帅 |
@@ -19,8 +19,17 @@
 
 ## 关键决策
 
-待补充。
+- **双端路由落位（方案 A 收敛）**：商家端落位 `/settings/billing`（「订阅与账本」）；管理端不新增独立 `/credits` 侧栏菜单，直接收拢至现有「商家/租户管理」（`/tenants`）——租户详情抽屉新增「算力积分」Tab 承载单租户资产、分桶/变动流水/在途冻结、人工调账、积分冻结解冻与校准余额，页面右上角保留「手动账务校准」入口。
+- **双账本物理分区**：商家端物理隔离「算力积分账本（主区）」与「独立通讯余额（轻量副卡，明细接入中）」；加油包自助选购未上线前保留占位提示并提供跳转 `/settings/orders`。
+- **趋势图与 L2 组件交付**：991 补齐商家端按日消耗趋势只读接口 `GET /api/v1/merchant/credits/usage-trend?days=7|30`，并同步在 `@lingshu/ui` 沉淀 L2 组件（`ChartTrend`、`ChartDistributionBar`、`ScrollArea`）登记画廊。
+- **后端轻量补齐**：管理端账户列表补充返回 `tenantName` 并支持 `keyword` 按企业名/租户ID检索；双端流水统一东八区日期闭区间语义。
+- **管理端运维与毛利核查**：提供「手动账务校准」抽屉按需一次性触发超时暂扣释放、过期积分清理与全量核对同步（与后台定时任务区分）；单租户抽屉提供「校准余额」前置说明确认与去技术化结果回显；人工调账幂等键由前端静默托管；管理端流水抽屉展示成本/收入金额与分摊单价，商家端严格隐藏。
 
 ## 上下文索引
 
 - [素材索引](context/_INDEX.md)
+- [产品规格 PRD](spec/PRD.md)（有效需求与 AC 维护源）
+- [双端静态高保真原型](spec/prototype/index.html)
+- [技术方案](design/TECH_DESIGN.md)（[图解审阅版 HTML](design/TECH_DESIGN.html)）
+- [方案评审报告](review/design_review.md)（有条件通过）
+- [代码评审报告](review/code_review.md)（三轮复评通过：建议合并）

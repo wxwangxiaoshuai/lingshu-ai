@@ -1,0 +1,35 @@
+/* 灵枢 AI（LingShu AI）设计审阅主题，提炼自 packages/ui/src/tokens.css（零紫粉） */
+:root,
+[data-theme="light"] {
+  --doc-brand: #1a66ff;
+  --doc-brand-strong: #0a4fd6;
+  --doc-brand-soft: #e8f0ff;
+  --doc-bg: #f5f6f7;
+  --doc-surface: #ffffff;
+  --doc-surface-muted: #f8fafd;
+  --doc-text: #1f2329;
+  --doc-text-secondary: #646a73;
+  --doc-border: #eff0f1;
+  --doc-border-strong: #dee0e3;
+  --doc-success: #237919;
+  --doc-danger: #bc322b;
+  --doc-radius: 12px;
+  --doc-radius-sm: 6px;
+  --doc-font-sans: "HarmonyOS Sans SC", "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --doc-font-mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+}
+
+[data-theme="dark"] {
+  --doc-brand: #3b82ff;
+  --doc-brand-strong: #6ea4ff;
+  --doc-brand-soft: rgba(59, 130, 255, 0.16);
+  --doc-bg: #111418;
+  --doc-surface: #181c22;
+  --doc-surface-muted: #1f242c;
+  --doc-text: #eef1f5;
+  --doc-text-secondary: #9aa3b0;
+  --doc-border: #282e38;
+  --doc-border-strong: #37404e;
+  --doc-success: #4cd964;
+  --doc-danger: #ff6b66;
+}

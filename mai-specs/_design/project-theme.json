@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "generatedBy": "my-render-design-html",
+  "mode": "detected",
+  "brandName": "灵枢 AI",
+  "logoPath": null,
+  "defaultLayout": "sidebar",
+  "sources": [
+    "packages/ui/src/tokens.css"
+  ]
+}

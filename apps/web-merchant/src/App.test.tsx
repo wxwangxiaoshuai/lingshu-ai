@@ -108,7 +108,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     expect(screen.getByText('1 / 1')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('link', { name: '订阅与账本' }));
-    expect(screen.getByRole('heading', { name: '订阅与账本即将上线' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: '订阅与账本' }).getAttribute('aria-current')).toBe('page');
     cleanup();
 
     renderMerchantApp('/settings/nonexistent');
@@ -127,7 +127,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     renderMerchantApp('/settings', managerOverride);
     const subNav = screen.getByRole('navigation', { name: '设置子导航' });
     expect(subNav.querySelectorAll('a')).toHaveLength(3);
-    expect(screen.getByRole('heading', { name: '订阅与账本即将上线' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: '订阅与账本' }).getAttribute('aria-current')).toBe('page');
     cleanup();
 
     renderMerchantApp('/settings/stores', managerOverride);

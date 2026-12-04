@@ -67,3 +67,5 @@ packages/
 | 产品蓝图 / Phase 1 架构 / 计费细则 | `docs/phase1-engineering-architecture.md`、`docs/subscription-billing-design.md` |
 
 > **SDD 技能维护约定**：本项目已在 `.agents/skills/my-*` 嵌入双 UI Skill 门禁；后续同步 `mai` 资产时统一使用 `mai sync --project /Users/wangxing/Documents/yzw/dev/lingshu-ai --conflict merge`，避免 `--conflict replace` 覆盖项目定制。
+>
+> **Feature 结项自动提交约定**：凡将某个 Feature 改为已完成（更新其 `BRIEF.md` 为 `Phase: done` 并移入 `mai-specs/ROADMAP.md` 已完成区）时，自动将当前 Feature 相关全部改动执行本地 `git commit` 提交（不纳入无关未提交文件），**但严禁自动 `git push`**，推送一律由用户手动触发或单独授权。

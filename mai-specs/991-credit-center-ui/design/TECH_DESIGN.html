@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>独立积分中心双端前端工作台（991）技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#arch">整体架构</a>
+        <a href="#data">数据结构与接口</a>
+        <a href="#flow">核心交互与数据流</a>
+        <a href="#modules">模块抽象与职责</a>
+        <a href="#code">变更文件与核心代码</a>
+        <a href="#summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">独立积分中心双端前端工作台（991）技术方案</h1>
+          <p class="hero-lead">基于 995 独立积分底座以零 DDL 变更与最小后端只读增量，交付商家端双账本资产台、管理端积分控制面及 @lingshu/ui L2 图表与滚动容器组件。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 420 210" width="100%" role="img" aria-label="双端前端、L2 组件库与独立积分后端解耦关系图">
+              <defs>
+                <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--doc-brand)" />
+                </marker>
+              </defs>
+              <!-- 双端工作台 -->
+              <rect x="14" y="14" width="176" height="58" rx="10" fill="var(--doc-surface)" stroke="var(--doc-brand)" stroke-width="1.5" />
+              <text x="28" y="38" font-size="13" font-weight="600" fill="var(--doc-text)">商家端 /settings/billing</text>
+              <text x="28" y="56" font-size="11" fill="var(--doc-text-secondary)">双账本分区 · 趋势图 · 扣减明细</text>
+
+              <rect x="230" y="14" width="176" height="58" rx="10" fill="var(--doc-surface)" stroke="var(--doc-brand)" stroke-width="1.5" />
+              <text x="244" y="38" font-size="13" font-weight="600" fill="var(--doc-text)">管理端 /credits</text>
+              <text x="244" y="56" font-size="11" fill="var(--doc-text-secondary)">全景抽屉 · 调账 · 余额校准</text>
+
+              <!-- L2 UI -->
+              <rect x="112" y="92" width="196" height="36" rx="8" fill="var(--doc-brand-soft)" stroke="var(--doc-brand)" stroke-width="1" />
+              <text x="210" y="114" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-brand-strong)">@lingshu/ui L2：ChartTrend · ScrollArea</text>
+
+              <!-- 后端最小增量 -->
+              <rect x="14" y="148" width="240" height="48" rx="10" fill="var(--doc-surface)" stroke="var(--doc-border-strong)" stroke-width="1.5" />
+              <text x="28" y="169" font-size="12" font-weight="600" fill="var(--doc-text)">modules/credit（零 DDL 最小增量）</text>
+              <text x="28" y="185" font-size="11" fill="var(--doc-text-secondary)">按日趋势 · 扣减排序 · 东八区闭区间</text>
+
+              <rect x="276" y="148" width="130" height="48" rx="10" fill="var(--doc-surface-muted)" stroke="var(--doc-border-strong)" stroke-dasharray="4 3" />
+              <text x="341" y="169" text-anchor="middle" font-size="11" font-weight="600" fill="var(--doc-text)">TenantLookupPort</text>
+              <text x="341" y="185" text-anchor="middle" font-size="10" fill="var(--doc-text-secondary)">只读解耦 · 零跨表JOIN</text>
+
+              <line x1="102" y1="72" x2="102" y2="146" stroke="var(--doc-brand)" stroke-width="1.4" marker-end="url(#arrow)" />
+              <line x1="318" y1="72" x2="210" y2="146" stroke="var(--doc-brand)" stroke-width="1.4" marker-end="url(#arrow)" />
+              <line x1="254" y1="172" x2="274" y2="172" stroke="var(--doc-brand)" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arrow)" />
+            </svg>
+          </div>
+          <figcaption>双端 UI 复用 L2 图表套件，后端通过只读 Port 保持积分域完全独立</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="arch">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>零 DDL 最小增量</strong>：完全复用 995 既有五表复式账本与 Redis Lua 门控，仅补齐 1 个商家端按日趋势只读聚合接口与 3 项只读查询增强。</li>
+            <li><strong>单向解耦与多租户铁律</strong>：积分模块严禁直查 <code>tenants</code> 表，管理端企业名检索经 <code>TenantDirectoryLookupPort</code> 注入桥接；新增趋势查询强制显式传参 <code>tenantId</code> 过滤。</li>
+            <li><strong>零紫粉与零外部图表依赖</strong>：<code>ChartTrend</code>、<code>ChartDistributionBar</code>、<code>ScrollArea</code> 基于纯 SVG 与语义 Token 沉淀至 <code>@lingshu/ui</code>，登记画廊并通过 U1–U5 门禁。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>991 跨端与后端模块依赖边界</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart TB
+  accTitle: 991 双端与后端模块架构图
+  subgraph UI["packages/ui (L2)"]
+    CT["ChartTrend / ChartDistributionBar"]
+    SA["ScrollArea"]
+  end
+  subgraph WM["apps/web-merchant (/settings/billing)"]
+    MB["MerchantBillingPage"]
+    MBD["MerchantLedgerDetailDrawer"]
+  end
+  subgraph WA["apps/web-admin (/credits)"]
+    AC["AdminCreditsPage"]
+    ATD["AdminTenantCreditDrawer"]
+    AAM["AdminCreditActionModals"]
+    AJD["AdminCreditCalibrationDrawer"]
+  end
+  subgraph API["apps/api/src/modules/credit"]
+    MR["merchant-credit.routes.ts"]
+    AR["admin-credit.routes.ts"]
+    CQP["credit-query.port.ts"]
+  end
+  WM --&gt; UI
+  WA --&gt; UI
+  WM --&gt; MR --&gt; CQP
+  WA --&gt; AR --&gt; CQP
+  AR -.-&gt;|TenantDirectoryLookupPort| TQP["tenantQueryPort"]</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="data">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构与接口增量</h2>
+          <p>数据库层零表结构变更，应用层新增以下只读契约与查询增量：</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>接口路径</th><th>变更类型</th><th>权限</th><th>核心输入与输出增量</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>GET /api/v1/merchant/credits/usage-trend</code></td>
+                  <td>新增</td>
+                  <td><code>billing.view</code></td>
+                  <td>入参 <code>days: 7 | 30</code>；返回东八区自然日补零序列 <code>{ date, consumedPoints, grantedPoints }[]</code> 及周期累计。</td>
+                </tr>
+                <tr>
+                  <td><code>GET /api/v1/merchant/credits/buckets</code></td>
+                  <td>增强</td>
+                  <td><code>billing.view</code></td>
+                  <td>新增 <code>expiringWithinDays</code> 筛选；排序改为 <code>ACTIVE</code> 优先 → <code>priority ASC</code> → <code>expiresAt ASC NULLS LAST</code>。</td>
+                </tr>
+                <tr>
+                  <td><code>GET /api/v1/merchant/credits/ledger</code></td>
+                  <td>增强</td>
+                  <td><code>billing.view</code></td>
+                  <td>纯日期 <code>from / to</code> 按东八区闭区间解析（<code>+08:00</code>），校验 <code>from &lt;= to</code>。</td>
+                </tr>
+                <tr>
+                  <td><code>GET /api/v1/admin/credits/accounts</code></td>
+                  <td>增强</td>
+                  <td><code>admin.overview.read | admin.billing.adjust</code></td>
+                  <td>新增 <code>keyword</code>（企业名模糊或租户 ID 精确匹配）；每项补充 <code>tenantName</code> 与 <code>signedNetAvailablePoints</code>。</td>
+                </tr>
+                <tr>
+                  <td><code>GET /api/v1/admin/credits/ledger</code></td>
+                  <td>增强</td>
+                  <td>同上</td>
+                  <td>统一东八区闭区间日期解析与起止合法性校验。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>核心交互与防穿仓数据流</h2>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>管理端防穿仓人工调账与并发冲突恢复时序</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+  accTitle: 管理端防穿仓人工调账时序图
+  actor Admin as 平台管理员
+  participant Modal as 调账弹窗(静默幂等键)
+  participant API as POST /admin/credits/adjust
+  Admin-&gt;&gt;Modal: 打开调账弹窗（前端生成隐式 UUID）
+  Admin-&gt;&gt;Modal: 选择方向/点数/原因并提交
+  Modal-&gt;&gt;Modal: 负向实时校验 &lt;= 净可用 &amp; 元转整数微元
+  Modal-&gt;&gt;API: 提交请求（自动附带 idempotencyKey）
+  alt 并发消费导致穿仓
+    API--&gt;&gt;Modal: 409 CREDIT_INSUFFICIENT_BALANCE_FOR_ADJUST
+    Modal--&gt;&gt;Admin: 原位展示冲突说明 + 「刷新最新余额」按钮
+  else 调账成功
+    API--&gt;&gt;Modal: 200 返回最新余额与流水 ID
+    Modal--&gt;&gt;Admin: 关闭弹窗并刷新抽屉与账户列表
+  end</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="modules">
+          <h2><span data-icon="module" aria-hidden="true"></span>模块抽象与去研发化约束</h2>
+          <ul>
+            <li><strong>商家端（<code>apps/web-merchant</code>）</strong>：直接替换 <code>/settings/billing</code> 占位页；双账本物理分区；单店默认折叠门店筛选与门店列；流水抽屉命名为「积分桶扣减明细」，严格屏蔽成本/收入/单价微元及 <code>1:N</code> 等研发术语。</li>
+            <li><strong>管理端（<code>apps/web-admin</code>）</strong>：新增 <code>/credits</code>（租户与客户组）；账户列表含「净可用积分」列；写操作统一按 <code>admin.billing.adjust</code> 显隐控制；「校准余额」附前置业务人话确认与去技术化结果面板；「手动账务校准」明确区分一次性临时执行与后台定时任务，全面去英文裸词。</li>
+            <li><strong>权限与并发兜底</strong>：前端静态校验与权限隐藏仅作体验层防护，所有读写接口仍由后端 <code>requireMerchantAuth</code> / <code>requireAdminAuth</code> 与 PG 行锁/Lua 门控强兜底。</li>
+          </ul>
+        </section>
+
+        <section id="code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件与核心代码设计</h2>
+          <pre><code class="language-diff">! packages/db/src/repositories/credit.repository.ts       # +aggregateDailyTrend, +扣减顺位排序, +expiringWithinDays, +tenantIds
+! apps/api/src/modules/credit/credit.store.ts             # 透传新只读查询方法
+! apps/api/src/modules/credit/credit-query.port.ts        # +getUsageTrend（东八区连续补零）
++ apps/api/src/modules/credit/credit-date-filter.ts       # 东八区日期闭区间预处理公共工具
+! apps/api/src/modules/credit/merchant-credit.routes.ts   # +GET /credits/usage-trend, +闭区间与临期参数
+! apps/api/src/modules/credit/admin-credit.routes.ts      # 注入 TenantDirectoryLookupPort，+keyword/tenantName/净可用
+! apps/api/src/app.ts                                     # 装配 tenantQueryPort -&gt; TenantDirectoryLookupPort
++ packages/ui/src/chart.tsx                               # L2 ChartTrend &amp; ChartDistributionBar（纯 SVG）
++ packages/ui/src/scroll-area.tsx                         # L2 ScrollArea
+! apps/web-admin/src/gallery/registry.ts                  # U5 画廊登记
++ apps/web-merchant/src/pages/billing/*                   # 商家端订阅与账本工作台及扣减明细抽屉
++ apps/web-admin/src/pages/credits/*                      # 管理端积分中心四视图、全景抽屉、调账/冻结/校准弹层</code></pre>
+
+          <div data-tabs>
+            <div data-tab="后端趋势聚合（拟议代码）">
+              <pre><code class="language-ts">// 拟议代码：packages/db/src/repositories/credit.repository.ts
+// 强制显式传入必填 tenantId，严禁依赖隐式 RLS
+async aggregateDailyTrend(
+  tx: TenantTx,
+  tenantId: TenantId,
+  fromUtc: Date,
+  toUtc: Date,
+): Promise&lt;Array&lt;{ day: string; consumedPoints: number; grantedPoints: number }&gt;&gt; {
+  const dayExpr = sql&lt;string&gt;`TO_CHAR(${creditLedger.createdAt} AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD')`;
+  const rows = await tx
+    .select({
+      day: dayExpr,
+      consumedPoints: sql&lt;number&gt;`COALESCE(SUM(CASE WHEN ${creditLedger.entryType} = 'CONSUME' THEN ABS(${creditLedger.deltaPoints}) ELSE 0 END), 0)::bigint`,
+      grantedPoints: sql&lt;number&gt;`COALESCE(SUM(CASE WHEN ${creditLedger.entryType} IN ('GRANT', 'REFUND', 'OVERDRAFT_REPAY') OR (${creditLedger.entryType} = 'ADJUST' AND ${creditLedger.deltaPoints} &gt; 0) THEN GREATEST(${creditLedger.deltaPoints}, 0) ELSE 0 END), 0)::bigint`,
+    })
+    .from(creditLedger)
+    .where(and(eq(creditLedger.tenantId, tenantId), gte(creditLedger.createdAt, fromUtc), lte(creditLedger.createdAt, toUtc)))
+    .groupBy(dayExpr)
+    .orderBy(asc(dayExpr));
+  return rows.map((r) =&gt; ({ day: r.day, consumedPoints: Number(r.consumedPoints), grantedPoints: Number(r.grantedPoints) }));
+}</code></pre>
+            </div>
+            <div data-tab="东八区闭区间与元转微元（拟议代码）">
+              <pre><code class="language-ts">// 拟议代码：东八区闭区间预处理（apps/api/src/modules/credit/credit-date-filter.ts）
+const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
+export function preprocessDateBound(bound: 'start' | 'end') {
+  return (v: unknown): unknown =&gt; {
+    if (v === '' || v === undefined || v === null) return undefined;
+    if (typeof v === 'string' &amp;&amp; DATE_ONLY_RE.test(v.trim())) {
+      return `${v.trim()}${bound === 'start' ? 'T00:00:00.000+08:00' : 'T23:59:59.999+08:00'}`;
+    }
+    return v;
+  };
+}
+
+// 拟议代码：元字符串安全转整数微元（避免浮点误差）
+export function yuanStringToMicros(input: string): number | null {
+  const trimmed = input.trim();
+  if (trimmed === '') return 0;
+  if (!/^\d+(\.\d{1,6})?$/.test(trimmed)) return null;
+  const [intPart, fracPart = ''] = trimmed.split('.');
+  const micros = Number(intPart) * 1_000_000 + Number(fracPart.padEnd(6, '0'));
+  return Number.isSafeInteger(micros) ? micros : null;
+}</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案在零数据库迁移、零新增第三方图表依赖的前提下，通过只读 Port 桥接守住 995 积分底座独立性，以最小后端增量完整支撑商家端双账本资产台与管理端积分控制面，并沉淀 L2 图表与滚动容器至 <code>@lingshu/ui</code>。实施前仅需在写代码前复核 <code>OVERDRAFT_REPAY</code> 记账符号以确保入账趋势统计精确。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

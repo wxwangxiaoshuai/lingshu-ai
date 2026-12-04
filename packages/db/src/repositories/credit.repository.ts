@@ -37,6 +37,10 @@ export interface ListCreditBucketsFilter {
   readonly status?: CreditBucketStatus;
   readonly sourceDomain?: string;
   readonly sourceRefId?: string;
+  /** 仅返回未来 N 天内即将过期的活跃且有余额桶 */
+  readonly expiringWithinDays?: number;
+  /** 排序方式：deduction_order（商家端实际扣减顺位）或 created_desc（管理端全局按创建时间倒序） */
+  readonly sortBy?: 'deduction_order' | 'created_desc';
   readonly page: number;
   readonly pageSize: number;
 }
@@ -505,15 +509,35 @@ export const creditRepository = {
     if (filter.status) conds.push(eq(creditBuckets.status, filter.status));
     if (filter.sourceDomain) conds.push(eq(creditBuckets.sourceDomain, filter.sourceDomain));
     if (filter.sourceRefId) conds.push(eq(creditBuckets.sourceRefId, filter.sourceRefId));
+    if (filter.expiringWithinDays !== undefined) {
+      const now = new Date();
+      const deadline = new Date(now.getTime() + filter.expiringWithinDays * 86_400_000);
+      conds.push(eq(creditBuckets.status, 'ACTIVE'));
+      conds.push(sql`${creditBuckets.remainingPoints} > 0`);
+      conds.push(isNotNull(creditBuckets.expiresAt));
+      conds.push(sql`${creditBuckets.expiresAt} > ${now}`);
+      conds.push(lte(creditBuckets.expiresAt, deadline));
+    }
     const whereClause = conds.length > 0 ? and(...conds) : undefined;
     const offset = (filter.page - 1) * filter.pageSize;
+
+    // 商家端按实际扣减顺位（ACTIVE优先 -> priority升序 -> expiresAt升序且永不过期排后），管理端全局默认按创建时间倒序
+    const orderExprs =
+      filter.sortBy === 'deduction_order'
+        ? [
+            sql`CASE WHEN ${creditBuckets.status} = 'ACTIVE' THEN 0 ELSE 1 END ASC`,
+            asc(creditBuckets.priority),
+            sql`${creditBuckets.expiresAt} ASC NULLS LAST`,
+            desc(creditBuckets.createdAt),
+          ]
+        : [desc(creditBuckets.createdAt), asc(creditBuckets.priority)];
 
     const [items, countRows] = await Promise.all([
       tx
         .select()
         .from(creditBuckets)
         .where(whereClause)
-        .orderBy(asc(creditBuckets.priority), desc(creditBuckets.createdAt))
+        .orderBy(...orderExprs)
         .limit(filter.pageSize)
         .offset(offset),
       tx.select({ total: sql<number>`COUNT(*)::int` }).from(creditBuckets).where(whereClause),
@@ -601,5 +625,37 @@ export const creditRepository = {
       result.set(row.tenantId as TenantId, Number(row.total ?? 0));
     }
     return result;
+  },
+
+  /** 商家端按东八区自然日聚合积分消耗与入账趋势（强制显式传入 tenantId 过滤隔离） */
+  async aggregateDailyTrend(
+    tx: TenantTx,
+    tenantId: TenantId,
+    fromUtc: Date,
+    toUtc: Date,
+  ): Promise<Array<{ day: string; consumedPoints: number; grantedPoints: number }>> {
+    const dayExpr = sql<string>`TO_CHAR(${creditLedger.createdAt} AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD')`;
+    const rows = await tx
+      .select({
+        day: dayExpr,
+        consumedPoints: sql<number>`COALESCE(SUM(CASE WHEN ${creditLedger.entryType} = 'CONSUME' THEN ABS(${creditLedger.deltaPoints}) ELSE 0 END), 0)::bigint`,
+        grantedPoints: sql<number>`COALESCE(SUM(CASE WHEN ${creditLedger.entryType} IN ('GRANT', 'REFUND', 'OVERDRAFT_REPAY') OR (${creditLedger.entryType} = 'ADJUST' AND ${creditLedger.deltaPoints} > 0) THEN GREATEST(${creditLedger.deltaPoints}, 0) ELSE 0 END), 0)::bigint`,
+      })
+      .from(creditLedger)
+      .where(
+        and(
+          eq(creditLedger.tenantId, tenantId),
+          gte(creditLedger.createdAt, fromUtc),
+          lte(creditLedger.createdAt, toUtc),
+        ),
+      )
+      .groupBy(dayExpr)
+      .orderBy(asc(dayExpr));
+
+    return rows.map((r) => ({
+      day: r.day,
+      consumedPoints: Number(r.consumedPoints ?? 0),
+      grantedPoints: Number(r.grantedPoints ?? 0),
+    }));
   },
 };

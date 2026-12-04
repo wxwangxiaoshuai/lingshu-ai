@@ -3,7 +3,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MoreHorizontal } from 'lucide-react';
 import type { TenantId, TenantStatus } from '@lingshu/shared';
 import { TENANT_INDUSTRIES, TENANT_INDUSTRY_LABELS } from '@lingshu/shared/enums';
-import { Drawer, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, EmptyState, Button, FormField, InlineCallout, Card, LightTable, Modal, PageContainer, PageSkeleton, SelectInput, StatusBadge, Textarea, TextInput, toast, Text, Surface } from '@lingshu/ui';
+import {
+  Drawer, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, EmptyState, Button, FormField, InlineCallout, Card, LightTable, Modal, PageContainer, PageSkeleton, SelectInput, StatusBadge, Tabs, Textarea, TextInput, toast, Text, Surface,
+} from '@lingshu/ui';
+import { hasPermission } from '@lingshu/shared/permissions';
+import { useAdminSession } from '../session/admin-session';
+import { AdminCreditCalibrationDrawer } from './credits/AdminCreditCalibrationDrawer';
+import { AdminTenantCreditPanel } from './credits/AdminTenantCreditPanel';
 import {
   adminAuthApi,
   adminTenantsApi,
@@ -19,6 +25,8 @@ function truncateTenantName(name: string): string {
 
 export function TenantsPage() {
   const queryClient = useQueryClient();
+  const { user } = useAdminSession();
+  const canAdjustCredits = Boolean(user && hasPermission(user.role, 'admin.billing.adjust'));
 
   // 4 项筛选栏
   const [keyword, setKeyword] = useState('');
@@ -28,6 +36,8 @@ export function TenantsPage() {
 
   // 详情抽屉与操作弹窗
   const [detailTenantId, setDetailTenantId] = useState<TenantId | null>(null);
+  const [detailTab, setDetailTab] = useState<'overview' | 'credits'>('overview');
+  const [calibrationOpen, setCalibrationOpen] = useState(false);
   const [freezeAction, setFreezeAction] = useState<{
     mode: 'freeze' | 'unfreeze';
     tenant: { id: TenantId; name: string; status: TenantStatus };
@@ -114,7 +124,14 @@ export function TenantsPage() {
   return (
     <PageContainer
       title="商家/租户管理"
-      description="按多条件筛选商家租户、查看组织与双账本详情，并执行风控冻结/解冻治理"
+      description="按多条件筛选商家租户、查看组织与双账本详情，并执行风控治理与算力积分管理"
+      actions={
+        canAdjustCredits ? (
+          <Button type="button" size="sm" variant="secondary" onClick={() => setCalibrationOpen(true)}>
+            手动账务校准
+          </Button>
+        ) : undefined
+      }
     >
       {/* 顶部筛选栏（≤4 项） */}
       <Card className="mb-4 flex flex-wrap items-center gap-3 py-3.5">
@@ -264,7 +281,10 @@ export function TenantsPage() {
                         type="button"
                         variant="secondary"
                         size="sm"
-                        onClick={() => setDetailTenantId(row.id)}
+                        onClick={() => {
+                          setDetailTab('overview');
+                          setDetailTenantId(row.id);
+                        }}
                       >
                         详情
                       </Button>
@@ -298,6 +318,14 @@ export function TenantsPage() {
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="w-32">
+                          <DropdownMenuItem
+                            onSelect={() => {
+                              setDetailTab('credits');
+                              setDetailTenantId(row.id);
+                            }}
+                          >
+                            积分管理
+                          </DropdownMenuItem>
                           <DropdownMenuItem
                             tone="danger"
                             onSelect={() => setKickTarget(row)}
@@ -352,6 +380,25 @@ export function TenantsPage() {
           <InlineCallout tone="error">加载租户详情失败，请关闭后重试</InlineCallout>
         ) : (
           <div className="space-y-5">
+            <Tabs
+              ariaLabel="租户详情视图切换"
+              value={detailTab}
+              onChange={(v) => setDetailTab(v as 'overview' | 'credits')}
+              items={[
+                { value: 'overview', label: '基本信息' },
+                { value: 'credits', label: '算力积分' },
+              ]}
+            />
+
+            {detailTab === 'credits' ? (
+              <AdminTenantCreditPanel
+                tenantId={detailQuery.data.tenant.id}
+                tenantName={detailQuery.data.tenant.name}
+                canAdjust={canAdjustCredits}
+                onMutated={() => void invalidateAll()}
+              />
+            ) : (
+              <>
             {/* 区块 1：基础信息与风控记录 */}
             <Surface radius="lg" border="outline" className="space-y-2.5 p-4">
               <div className="flex flex-wrap items-center gap-2">
@@ -453,9 +500,19 @@ export function TenantsPage() {
                 ))}
               </Surface>
             </div>
+              </>
+            )}
           </div>
         )}
       </Drawer>
+
+      {canAdjustCredits ? (
+        <AdminCreditCalibrationDrawer
+          open={calibrationOpen}
+          onOpenChange={setCalibrationOpen}
+          onCompleted={() => void invalidateAll()}
+        />
+      ) : null}
 
       {/* 冻结 / 解冻高危确认弹窗 */}
       <Modal
