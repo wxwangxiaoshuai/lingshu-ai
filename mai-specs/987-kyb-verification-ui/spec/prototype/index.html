@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>987 企业认证 · 静态原型</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="../../../_ui/base.css">
+<style>
+  .page { max-width: 1080px; margin: 0 auto; padding: 24px 16px 96px; }
+  .kyb-card { max-width: 560px; margin: 0 auto; padding: 24px; }
+  .rail { display: flex; gap: 8px; margin-bottom: 20px; }
+  .rail .s { flex: 1; font-size: 12px; color: var(--subtle); border-top: 2px solid var(--outline); padding-top: 6px; }
+  .rail .s.on { color: var(--brand-action); border-color: var(--brand); }
+  .rail .s.on b { animation: breathe 2.4s ease-in-out infinite; }
+  .rail .s.done { color: var(--content); border-color: var(--brand); }
+  @keyframes breathe { 50% { opacity: .55; } }
+  @media (prefers-reduced-motion: reduce) { .rail .s.on b { animation: none; } }
+  .stack { display: grid; gap: 14px; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .drop { border: 1px dashed var(--control-outline); border-radius: var(--r-xl); padding: 16px; display: flex; gap: 12px; align-items: center; justify-content: space-between; background: var(--workspace); }
+  .drop.has { border-style: solid; background: var(--surface); }
+  .bar { height: 4px; background: var(--hairline); border-radius: 2px; overflow: hidden; margin-top: 6px; }
+  .bar i { display: block; height: 100%; background: var(--brand); width: 62%; }
+  .qr { width: 168px; height: 168px; margin: 0 auto; border-radius: var(--r-xl); border: 1px solid var(--outline); display: grid; place-items: center; position: relative;
+        background: repeating-conic-gradient(var(--content) 0 25%, var(--surface) 0 50%) 0 0 / 14px 14px; }
+  .qr.dim::after { content: "二维码已过期"; position: absolute; inset: 0; display: grid; place-items: center; background: rgba(255,255,255,.92); border-radius: var(--r-xl); font-size: 14px; }
+  .kv { display: grid; grid-template-columns: 96px 1fr; gap: 6px 12px; }
+  .kv dt { color: var(--muted); } .kv dd { margin: 0; }
+  .tl { border-left: 1px solid var(--outline); margin: 0; padding: 0 0 0 14px; list-style: none; display: grid; gap: 12px; }
+  .tl li { position: relative; } .tl li::before { content: ""; position: absolute; left: -19px; top: 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--brand); }
+  .tl li.bad::before { background: var(--danger-solid); } .tl li.mute::before { background: var(--disabled); }
+  .admin { display: grid; grid-template-columns: 232px 1fr; min-height: 560px; }
+  .side { padding: 16px 12px; border-right: 1px solid var(--hairline); color: var(--muted); }
+  .side div { padding: 6px 10px; border-radius: var(--r-md); } .side .on { background: var(--brand-subtle); color: var(--brand-action); }
+  .preview { height: 180px; border: 1px solid var(--outline); border-radius: var(--r-lg); background: var(--surface-subtle); display: grid; place-items: center; color: var(--muted); }
+  .dlg { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 440px; background: var(--surface); border-radius: var(--r-2xl); box-shadow: var(--shadow-3); padding: 20px; }
+  .tabs { display: flex; gap: 20px; border-bottom: 1px solid var(--hairline); margin: 12px 0; }
+  .tabs span { padding: 8px 0; color: var(--muted); } .tabs .on { color: var(--brand-action); border-bottom: 2px solid var(--brand); }
+  .note { position: fixed; right: 12px; bottom: 46px; font-size: 12px; color: var(--subtle); }
+</style>
+</head>
+<body>
+<div class="page">
+
+<!-- ============ 商家端 ============ -->
+<section id="merchant">
+  <h1 class="h1" style="margin-bottom:16px">企业认证</h1>
+
+  <!-- M1 套餐引导 -->
+  <div class="kyb-card canvas-card stack" data-view="m-eligibility" hidden>
+    <div class="banner"><span>开通体验套餐或任意正式版本后，即可开启企业实名认证，解锁直播与 AI 外呼等高级能力。</span><button class="btn primary">前往开通套餐</button></div>
+    <dl class="kv"><dt>认证状态</dt><dd><span class="pill mute">未认证</span></dd></dl>
+  </div>
+
+  <!-- M1b 欠费只读 -->
+  <div class="kyb-card canvas-card stack" data-view="m-readonly" hidden>
+    <div class="banner warn"><span>当前企业套餐已到期处于只读状态，续费恢复后即可继续办理企业实名认证。</span><button class="btn primary">前往续费套餐</button></div>
+  </div>
+
+  <!-- M2 第 1 步 -->
+  <div class="kyb-card canvas-card" data-view="m-step1 m-step1-err m-step1-upload" hidden>
+    <div class="rail"><div class="s on"><b>1 企业与法人信息</b></div><div class="s">2 法人刷脸</div><div class="s">3 核验结果</div></div>
+    <div class="stack">
+      <div class="field"><span class="label">营业执照</span>
+        <div class="drop" data-only="m-step1 m-step1-err"><span class="muted">JPG、PNG 或 PDF，不超过 10 MB</span><button class="btn">选择文件</button></div>
+        <div class="drop has" data-only="m-step1-upload"><div style="flex:1"><div>营业执照-杭州云栖.jpg <span class="muted mono">2.4 MB</span></div><div class="bar"><i></i></div></div><span class="mono">62%</span></div>
+      </div>
+      <div class="field"><span class="label">企业名称</span><input class="input" value="杭州云栖数字科技有限公司"></div>
+      <div class="row2">
+        <div class="field"><span class="label">统一社会信用代码 <span class="subtle">8–32 位大写</span></span><input class="input mono" value="91330106MA2XXXXX8K"></div>
+        <div class="field"><span class="label">法人姓名</span><input class="input" value="陈思远"></div>
+      </div>
+      <div class="field"><span class="label">法人身份证号</span><input class="input mono err" data-only="m-step1-err" value="3301061990"><input class="input mono" data-only="m-step1 m-step1-upload" placeholder="18 位身份证号">
+        <span class="err-text" data-only="m-step1-err">请输入 18 位身份证号</span></div>
+      <div style="display:flex;justify-content:space-between;align-items:center"><span class="label">剩余免费自动核验 <b class="mono">2</b> 次</span><button class="btn primary">下一步，法人刷脸</button></div>
+    </div>
+  </div>
+
+  <!-- M4 扫码 -->
+  <div class="kyb-card canvas-card stack" data-view="m-face m-face-expired" hidden>
+    <div class="rail"><div class="s done">1 企业与法人信息</div><div class="s on"><b>2 法人刷脸</b></div><div class="s">3 核验结果</div></div>
+    <div class="qr" data-only="m-face"></div><div class="qr dim" data-only="m-face-expired"></div>
+    <div style="text-align:center"><div>请法人使用微信扫码完成刷脸</div>
+      <div class="muted" data-only="m-face">二维码 <b class="mono">04:32</b> 后过期，完成后自动进入下一步</div>
+      <div data-only="m-face-expired"><button class="btn primary" style="margin-top:8px">重新生成二维码</button></div></div>
+    <div style="text-align:center"><button class="btn ghost">返回修改信息</button></div>
+  </div>
+
+  <!-- M6 通过：设置页 / 门禁 -->
+  <div class="kyb-card canvas-card stack" data-view="m-pass m-pass-gate" hidden>
+    <div class="rail"><div class="s done">1 企业与法人信息</div><div class="s done">2 法人刷脸</div><div class="s on"><b>3 核验结果</b></div></div>
+    <div><span class="pill ok">已认证</span> <div class="h2" style="margin-top:8px">认证已通过</div><div class="muted">直播与 AI 外呼等能力已解锁。</div></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px">
+      <button class="btn primary" data-only="m-pass">完成</button>
+      <button class="btn primary" data-only="m-pass-gate">返回开通外呼</button>
+    </div>
+  </div>
+
+  <!-- M7 未通过 / 503 -->
+  <div class="kyb-card canvas-card stack" data-view="m-fail m-503 m-exhausted" hidden>
+    <div class="rail"><div class="s done">1 企业与法人信息</div><div class="s done">2 法人刷脸</div><div class="s on"><b>3 核验结果</b></div></div>
+    <div data-only="m-fail"><span class="pill bad">未通过</span><div class="h2" style="margin-top:8px">企业信息与法人信息不一致</div><div class="muted">请核对统一社会信用代码与法人姓名后重试，还可免费核验 <b class="mono">1</b> 次。</div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px"><button class="btn primary">修改信息并重试</button></div></div>
+    <div data-only="m-503"><span class="pill warn">服务繁忙</span><div class="h2" style="margin-top:8px">核验服务暂时无法响应</div><div class="muted">本次不会扣减免费次数，请稍后直接重试。</div>
+      <div style="display:flex;justify-content:flex-end;margin-top:12px"><button class="btn primary">重新提交核验</button></div></div>
+    <div data-only="m-exhausted"><span class="pill bad">未通过</span><div class="h2" style="margin-top:8px">免费自动核验次数已用完</div><div class="muted">可提交人工复审，由平台核对资料后给出结果，不再扣减次数。</div>
+      <div style="display:flex;justify-content:flex-end;margin-top:12px"><button class="btn primary">提交人工复审</button></div></div>
+  </div>
+
+  <!-- M8 人工复审表单 -->
+  <div class="kyb-card canvas-card stack" data-view="m-manual" hidden>
+    <div class="h2">提交人工复审</div>
+    <div class="drop has"><span>营业执照-杭州云栖.jpg <span class="muted mono">2.4 MB</span></span><button class="btn ghost">替换</button></div>
+    <div class="field"><span class="label">补充材料（最多 5 个）</span>
+      <div class="drop has"><span>法人授权书.pdf <span class="muted mono">860 KB</span></span><button class="btn ghost">移除</button></div>
+      <div class="drop"><span class="muted">添加补充材料 <span class="mono">1/5</span></span><button class="btn">选择文件</button></div></div>
+    <div class="field"><span class="label">申诉说明</span><textarea class="input" placeholder="说明核验失败的原因，10–500 字"></textarea><span class="label mono" style="text-align:right">0/500</span></div>
+    <div style="display:flex;justify-content:flex-end"><button class="btn primary" disabled>提交人工复审</button></div>
+  </div>
+
+  <!-- 已撤回：只回填接口仍返回的字段 -->
+  <div class="kyb-card canvas-card stack" data-view="m-withdrawn" hidden>
+    <div><span class="pill mute">已撤回</span><div class="h2" style="margin-top:8px">提交人工复审</div></div>
+    <div class="field"><span class="label">企业名称</span><input class="input" value="杭州云栖数字科技有限公司"></div>
+    <div class="row2">
+      <div class="field"><span class="label">统一社会信用代码</span><input class="input mono" value="91330106MA2XXXXX8K"></div>
+      <div class="field"><span class="label">法人姓名</span><input class="input" value="陈思远"></div>
+    </div>
+    <div class="drop has"><span>已上传的营业执照</span><button class="btn ghost">替换</button></div>
+    <div class="field"><span class="label">补充材料（最多 5 个）</span>
+      <div class="drop"><span class="muted">添加补充材料 <span class="mono">0/5</span></span><button class="btn">选择文件</button></div></div>
+    <div class="field"><span class="label">申诉说明</span><textarea class="input" placeholder="说明核验失败的原因，10–500 字"></textarea></div>
+    <div style="display:flex;justify-content:flex-end"><button class="btn primary" disabled>提交人工复审</button></div>
+  </div>
+
+  <!-- M9 审核中 -->
+  <div class="kyb-card canvas-card stack" data-view="m-pending" hidden>
+    <div><span class="pill info">人工复审中</span><div class="h2" style="margin-top:8px">平台正在核对你的资料</div></div>
+    <dl class="kv"><dt>企业名称</dt><dd>杭州云栖数字科技有限公司</dd><dt>提交时间</dt><dd class="mono">2026-12-04 14:20</dd></dl>
+    <div style="display:flex;justify-content:flex-end"><button class="btn">撤回申请</button></div>
+  </div>
+
+  <!-- M10 已认证 / M12 只读 -->
+  <div class="kyb-card canvas-card stack" data-view="m-approved m-readonly-member" hidden>
+    <div><span class="pill ok">已认证</span></div>
+    <dl class="kv"><dt>企业名称</dt><dd>杭州云栖数字科技有限公司</dd><dt>信用代码</dt><dd class="mono">91330106MA2XXXXX8K</dd><dt>法人</dt><dd>陈思远 <span class="mono muted">3301**********1234</span></dd><dt>认证时间</dt><dd class="mono">2026-12-03 10:08</dd><dt data-only="m-approved">营业执照</dt><dd data-only="m-approved"><button class="btn ghost" style="height:auto;padding:0">查看原件</button></dd></dl>
+    <div data-only="m-approved" style="display:flex;justify-content:flex-end"><button class="btn">解除认证</button></div>
+    <div data-only="m-readonly-member" class="muted">仅企业主理人可办理认证，请联系主理人。</div>
+  </div>
+</section>
+
+<!-- 解除对话框 -->
+<div data-view="m-revoke" hidden>
+  <div class="overlay"></div>
+  <div class="dlg stack" role="dialog" aria-label="解除企业认证">
+    <div class="h2">解除企业认证</div>
+    <div class="muted">解除企业实名认证后，直播与 AI 外呼等需实名认证的功能将立即停用，直至重新认证通过；原统一社会信用代码将被释放。请输入主理人手机短信验证码以确认解除。</div>
+    <div class="field"><span class="label">解除原因</span><input class="input" placeholder="5–200 字"></div>
+    <div class="field"><span class="label">短信验证码（138****6021）</span><div style="display:flex;gap:8px"><input class="input mono" placeholder="6 位验证码"><button class="btn" style="white-space:nowrap">获取验证码</button></div></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px"><button class="btn">取消</button><button class="btn danger" disabled>确认解除认证</button></div>
+  </div>
+</div>
+
+<!-- 门禁抽屉 -->
+<div data-view="m-gate" hidden>
+  <div class="overlay"></div>
+  <aside class="drawer" style="width:520px" role="dialog" aria-label="开通外呼需完成企业认证">
+    <header><div class="h2">开通外呼需完成企业认证</div><button class="btn ghost">关闭</button></header>
+    <div class="body stack">
+      <div class="muted">认证通过后将回到「申请外呼线路」继续开通。</div>
+      <div class="rail"><div class="s on"><b>1 企业与法人信息</b></div><div class="s">2 法人刷脸</div><div class="s">3 核验结果</div></div>
+      <div class="drop"><span class="muted">营业执照：JPG、PNG 或 PDF，不超过 10 MB</span><button class="btn">选择文件</button></div>
+      <div class="field"><span class="label">企业名称</span><input class="input"></div>
+      <div class="field"><span class="label">统一社会信用代码 <span class="subtle">8–32 位大写</span></span><input class="input mono" placeholder="8–32 位大写"></div>
+    </div>
+    <footer><button class="btn">暂不开通</button><button class="btn primary">下一步，法人刷脸</button></footer>
+  </aside>
+</div>
+
+<!-- ============ 管理端 ============ -->
+<section id="admin" class="canvas-card" style="overflow:hidden" hidden>
+  <div class="admin">
+    <nav class="side"><div class="label">租户与客户</div><div>商家/租户管理</div><div>门店与用户</div><div class="on">企业认证</div><div>订阅与计费</div></nav>
+    <main style="padding:20px">
+      <h1 class="h1">企业认证</h1>
+      <div class="tabs"><span>待复审 <b class="mono">3</b></span><span class="on">全部</span></div>
+      <div style="display:flex;gap:8px;margin-bottom:12px"><input class="input" style="max-width:220px" placeholder="企业名称或信用代码"><button class="btn">查询</button></div>
+      <table>
+        <thead><tr><th>企业名称</th><th>统一社会信用代码</th><th>状态</th><th>剩余免费核验</th><th>提交时间</th></tr></thead>
+        <tbody>
+          <tr class="row"><td>杭州云栖数字科技有限公司</td><td class="mono">91330106MA2XXXXX8K</td><td><span class="pill info">人工复审中</span></td><td class="mono">0</td><td class="mono">2026-12-04 14:20</td></tr>
+          <tr class="row"><td>杭州云栖数字科技有限公司</td><td class="mono">91330106MA2XXXXX8K</td><td><span class="pill mute">已解除</span></td><td class="mono">0</td><td class="mono">2026-11-02 09:12</td></tr>
+          <tr class="row"><td>宁波海曙口腔门诊部</td><td class="mono">92330203MA2YYYYY3B</td><td><span class="pill info">人工复审中</span></td><td class="mono">0</td><td class="mono">2026-12-04 11:02</td></tr>
+          <tr class="row"><td>苏州观前街糕点铺（个体工商户）</td><td class="mono">92320508MA1ZZZZZ5P</td><td><span class="pill ok">已认证</span></td><td class="mono">1</td><td class="mono">2026-12-03 16:45</td></tr>
+        </tbody>
+      </table>
+    </main>
+  </div>
+</section>
+
+<div data-view="a-detail a-reject a-revoke" hidden>
+  <div class="overlay"></div>
+  <aside class="drawer" style="width:560px" role="dialog" aria-label="认证详情">
+    <header><div><div class="h2">杭州云栖数字科技有限公司</div><span class="pill info" data-only="a-detail a-reject">人工复审中</span><span class="pill ok" data-only="a-revoke">已认证</span></div><button class="btn ghost">关闭</button></header>
+    <div class="body stack">
+      <dl class="kv"><dt>租户 ID</dt><dd class="mono">tn_0192</dd><dt>信用代码</dt><dd class="mono">91330106MA2XXXXX8K</dd><dt>法人</dt><dd>陈思远 <span class="mono muted">3301**********1234</span></dd><dt>申诉说明</dt><dd>法人姓名含生僻字，系统两次比对失败，附法人授权书。</dd></dl>
+      <div><div class="label">营业执照原件（链接 5 分钟后失效）</div><div class="preview">营业执照-杭州云栖.jpg</div></div>
+      <div><div class="label" style="margin-bottom:8px">历史单据</div>
+        <ul class="tl"><li><b>人工复审中</b> <span class="muted">当前单据</span> <span class="muted mono">12-04 14:20</span></li><li class="mute"><b>已解除</b> <span class="muted">杭州云栖数字科技有限公司</span> <span class="muted mono">11-02 09:12</span></li></ul></div>
+      <div><div class="label" style="margin-bottom:8px">核验记录</div>
+        <ul class="tl"><li><b>提交人工复审</b> <span class="mono muted">u_1042</span> <span class="muted mono">12-04 14:20</span></li><li class="bad"><b>自动核验未通过</b> <span class="muted">法人信息不一致</span> <span class="muted mono">12-04 14:11</span></li><li class="bad"><b>自动核验未通过</b> <span class="muted">企业信息不匹配</span> <span class="muted mono">12-04 13:52</span></li></ul></div>
+      <div class="field" data-only="a-reject"><span class="label">驳回原因（至少 2 个字）</span><textarea class="input" placeholder="至少 2 个字，将展示给商家"></textarea></div>
+      <div class="field" data-only="a-revoke"><span class="label">撤销原因（5–500 字，必填）</span><textarea class="input"></textarea><label><input type="checkbox"> 同时恢复 2 次免费自动核验</label></div>
+    </div>
+    <footer data-only="a-detail"><button class="btn">驳回</button><button class="btn primary">通过认证</button></footer>
+    <footer data-only="a-reject"><button class="btn">取消</button><button class="btn danger" disabled>确认驳回</button></footer>
+    <footer data-only="a-revoke"><button class="btn">取消</button><button class="btn danger" disabled>确认撤销认证</button></footer>
+  </aside>
+</div>
+
+</div>
+
+<div class="note">静态演示，未接通真实接口</div>
+<div class="proto-bar" role="toolbar" aria-label="原型状态切换">
+  <span>商家端</span>
+  <button data-go="m-eligibility">套餐引导</button><button data-go="m-readonly">欠费只读</button><button data-go="m-step1">第1步</button><button data-go="m-step1-upload">上传中</button><button data-go="m-step1-err">校验错误</button><button data-go="m-face">扫码</button><button data-go="m-face-expired">扫码过期</button><button data-go="m-pass">设置页通过</button><button data-go="m-pass-gate">门禁通过</button><button data-go="m-fail">未通过</button><button data-go="m-503">上游故障</button><button data-go="m-exhausted">次数用尽</button><button data-go="m-manual">复审表单</button><button data-go="m-withdrawn">已撤回</button><button data-go="m-pending">审核中</button><button data-go="m-approved">已认证</button><button data-go="m-revoke">解除确认</button><button data-go="m-readonly-member">非主理人</button><button data-go="m-gate">门禁抽屉</button>
+  <span class="sep">|</span><span>管理端</span>
+  <button data-go="a-list">列表</button><button data-go="a-detail">详情</button><button data-go="a-reject">驳回</button><button data-go="a-revoke">撤销</button>
+</div>
+<script>
+  const views = [...document.querySelectorAll('[data-view]')];
+  const onlys = [...document.querySelectorAll('[data-only]')];
+  const buttons = [...document.querySelectorAll('[data-go]')];
+  function go(id) {
+    const isAdmin = id.startsWith('a-');
+    document.getElementById('merchant').hidden = isAdmin;
+    document.getElementById('admin').hidden = !isAdmin;
+    views.forEach(v => v.hidden = !v.dataset.view.split(' ').includes(id));
+    onlys.forEach(o => o.hidden = !o.dataset.only.split(' ').includes(id));
+    // 弹层/抽屉打开时不隐藏背景页面
+    if (id === 'm-revoke') {
+      const card = document.querySelector('[data-view~="m-approved"]');
+      card.hidden = false;
+      card.querySelectorAll('[data-only]').forEach((o) => { o.hidden = !o.dataset.only.split(' ').includes('m-approved'); });
+    }
+    buttons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.go === id)));
+  }
+  buttons.forEach(b => b.addEventListener('click', () => go(b.dataset.go)));
+  go('m-step1');
+</script>
+</body>
+</html>

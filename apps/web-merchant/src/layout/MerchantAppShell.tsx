@@ -1,42 +1,27 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router';
 import { Bell, HelpCircle } from 'lucide-react';
 import {
   AppShell,
   AuthRedirectingView,
   BrandMark,
-  DismissibleNoticeBar,
   Button,
   Text,
   TopBanner,
   toast,
   type AppShellNavGroup,
 } from '@lingshu/ui';
-import { KybGateModal } from '../components/KybGateModal';
+import { KybGateDrawer } from '../components/KybGateDrawer';
 import { MERCHANT_PRIMARY_ROUTES } from '../router/routes';
 import { useMerchantSession } from '../session/merchant-session';
 import { buildMerchantNav } from './merchant-nav';
 import { StoreSwitcher } from './StoreSwitcher';
 import { UserMenu } from './UserMenu';
 
-function getBannerDismissKey(tenantId: string): string {
-  return `ls.merchant.kybBannerDismissed.${tenantId}`;
-}
-
-function readBannerDismissed(tenantId: string | undefined): boolean {
-  if (!tenantId) return false;
-  try {
-    return globalThis.localStorage?.getItem(getBannerDismissKey(tenantId)) === '1';
-  } catch {
-    return false;
-  }
-}
-
 export function MerchantAppShell() {
   const { status, user, tenant, pendingApprovalCount } = useMerchantSession();
   const location = useLocation();
   const navigate = useNavigate();
-  const [dismissedTenantId, setDismissedTenantId] = useState<string | null>(null);
 
   const isTenantFrozen =
     status === 'authenticated' &&
@@ -45,24 +30,6 @@ export function MerchantAppShell() {
   const frozenBannerMessage = tenant?.frozenReason
     ? `当前企业账号已被平台风控冻结（原因：${tenant.frozenReason}），仅支持只读查看，请联系平台客服处理。`
     : '当前企业账号已被平台风控冻结，仅支持只读查看，请联系平台客服处理。';
-
-  const showUnverifiedWelfareBanner =
-    !isTenantFrozen &&
-    status === 'authenticated' &&
-    user?.role === 'tenant_owner' &&
-    tenant?.status === 'UNVERIFIED' &&
-    dismissedTenantId !== tenant.id &&
-    !readBannerDismissed(tenant.id);
-
-  const handleDismissBanner = () => {
-    if (!tenant) return;
-    try {
-      globalThis.localStorage?.setItem(getBannerDismissKey(tenant.id), '1');
-    } catch {
-      // 隐私模式降级
-    }
-    setDismissedTenantId(tenant.id);
-  };
 
   const nav = useMemo(
     () =>
@@ -153,19 +120,9 @@ export function MerchantAppShell() {
           </Link>
         )}
       >
-        {showUnverifiedWelfareBanner ? (
-          <DismissibleNoticeBar
-            badge="新用户专享"
-            message="9.9 元完成企业认证立返 50 元算力积分，并可随时开通 AI 外呼与直播能力。"
-            actionLabel="了解认证福利"
-            onAction={() => void navigate('/settings/kyb')}
-            dismissAriaLabel="关闭认证福利提示"
-            onDismiss={handleDismissBanner}
-          />
-        ) : null}
         <Outlet />
       </AppShell>
-      <KybGateModal />
+      <KybGateDrawer />
     </>
   );
 }

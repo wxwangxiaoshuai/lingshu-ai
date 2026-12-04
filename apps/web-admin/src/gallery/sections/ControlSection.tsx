@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import {
-  AppIcon, Avatar, Button, ButtonGroup, Checkbox, Combobox, DatePicker, DateRange, FormField, Progress, RadioGroup,
-  SegmentedControl, Skeleton, Switch, Tag, TextInput, Textarea, type DateRangeValue,
+  AppIcon, Avatar, Button, ButtonGroup, Checkbox, Combobox, DatePicker, DateRange, FileUploader, FormField, Progress, RadioGroup,
+  SegmentedControl, Skeleton, Switch, Tag, TextInput, Textarea, type DateRangeValue, type UploadedFile,
 } from '@lingshu/ui';
 import { Section, Specimen } from '../Section';
 
@@ -10,9 +10,12 @@ const TONES = ['blue', 'wathet', 'turquoise', 'green', 'yellow', 'orange', 'red'
 const OPTIONS = [{ value: 'a', label: '北京朝阳店' }, { value: 'b', label: '上海徐汇店' }, { value: 'c', label: '杭州西湖店' }];
 
 /** L1 基础控件状态矩阵：默认 / 悬停(真实交互) / 禁用 / 加载 / 错误 */
+const LICENSE: readonly UploadedFile[] = [{ fileId: 'file_demo', name: '营业执照.pdf', sizeBytes: 248_000 }];
+
 export function ControlSection() {
   const [seg, setSeg] = useState<'day' | 'week'>('week');
   const [store, setStore] = useState('a');
+  const [files, setFiles] = useState<readonly UploadedFile[]>([]);
   const [singleDate, setSingleDate] = useState<string | null>('2026-12-04');
   const [rangeDate, setRangeDate] = useState<DateRangeValue>({ from: '2026-12-01', to: '2026-12-04' });
   return (
@@ -69,6 +72,25 @@ export function ControlSection() {
         <Progress aria-label="进度 60%" value={60} className="w-40" />
         <Progress aria-label="不确定进度" className="w-40" />
         <Skeleton className="h-4 w-32" />
+      </Specimen>
+      <Specimen label="FileUploader 空 / 上传中 / 已选 / 失败 / 达到上限">
+        <FileUploader
+          label="空"
+          accept={['image/png', 'image/jpeg', 'application/pdf']}
+          maxSizeBytes={10 * 1024 * 1024}
+          value={files}
+          onUpload={async (file) => {
+            const next = { fileId: `file_${file.name}`, name: file.name, sizeBytes: file.size };
+            setFiles((curr) => [...curr, next]);
+            return next;
+          }}
+          onPreview={async () => 'about:blank'}
+          onRemove={(fileId) => setFiles((curr) => curr.filter((item) => item.fileId !== fileId))}
+        />
+        <FileUploader label="上传中" accept={['image/png']} maxSizeBytes={1024} value={[]} fixture={{ name: '执照.png', progress: 0.45 }} onUpload={async () => LICENSE[0]!} onPreview={async () => 'about:blank'} onRemove={() => undefined} />
+        <FileUploader label="已选" accept={['application/pdf']} maxSizeBytes={1024} value={LICENSE} onUpload={async () => LICENSE[0]!} onPreview={async () => 'about:blank'} onRemove={() => undefined} />
+        <FileUploader label="失败" accept={['image/png']} maxSizeBytes={1024} value={[]} fixture={{ name: '执照.png', progress: 0, error: '上传失败，请重试' }} onUpload={async () => LICENSE[0]!} onPreview={async () => 'about:blank'} onRemove={() => undefined} />
+        <FileUploader label="达到上限" accept={['image/png']} maxSizeBytes={1024} maxCount={1} value={LICENSE} onUpload={async () => LICENSE[0]!} onPreview={async () => 'about:blank'} onRemove={() => undefined} />
       </Specimen>
     </Section>
   );

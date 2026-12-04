@@ -81,7 +81,8 @@ export const ADMIN_NAV_GROUPS: readonly AdminNavGroupMeta[] = [
         path: '/kyb',
         description: '审核企业主体实名资料、腾讯慧眼核身记录与人工复核工单。',
         icon: <FileCheck2 className="h-4 w-4" strokeWidth={1.75} />,
-        requiredPermissions: ['admin.kyb.review'],
+        requiredPermissions: ['admin.kyb.review', 'admin.overview.read'],
+        implemented: true,
       },
       {
         id: 'billing',

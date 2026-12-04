@@ -4,6 +4,8 @@ import {
   AppError,
   IdFactory,
   type FileId,
+  type KybAttemptType,
+  type KybCheckStatus,
   type KybEntityType,
   type KybId,
   type KybStatus,
@@ -57,7 +59,37 @@ export interface MerchantKybVerificationView {
   readonly verifiedAt: string | null;
   readonly revokedAt: string | null;
   readonly revokedReason: string | null;
+  /** 营业执照文件编号。撤回后前端没有原文件名，用它回填「已上传的营业执照」。 */
+  readonly licenseFileId: string;
   readonly licensePreviewUrl?: string;
+}
+
+export interface MerchantKybHistoryItem {
+  readonly kybId: KybId;
+  readonly entityType: KybEntityType;
+  readonly companyName: string;
+  readonly creditCode: string;
+  readonly legalPersonName: string;
+  readonly legalPersonIdMasked: string;
+  readonly status: KybStatus;
+  readonly appealNote: string | null;
+  readonly rejectReason: string | null;
+  readonly revokedReason: string | null;
+  readonly createdAt: string;
+  readonly verifiedAt: string | null;
+  readonly revokedAt: string | null;
+}
+
+export interface MerchantKybAttemptItem {
+  readonly id: string;
+  readonly kybId: string | null;
+  readonly attemptType: KybAttemptType;
+  readonly checkStatus: KybCheckStatus;
+  readonly companyName: string;
+  readonly creditCode: string;
+  readonly legalPersonName: string;
+  readonly reason: string | null;
+  readonly createdAt: string;
 }
 
 export interface MerchantKybStatusResponse {
@@ -69,6 +101,10 @@ export interface MerchantKybStatusResponse {
     readonly nextSelfRevokeAllowedAt: string | null;
   };
   readonly verification: MerchantKybVerificationView | null;
+  /** 本租户历史认证单据列表（按创建时间倒序） */
+  readonly history: readonly MerchantKybHistoryItem[];
+  /** 本租户认证全生命周期流水（脱敏快照，按创建时间倒序） */
+  readonly attempts: readonly MerchantKybAttemptItem[];
 }
 
 function toMerchantView(row: KybVerificationRow, licensePreviewUrl?: string): MerchantKybVerificationView {
@@ -85,6 +121,7 @@ function toMerchantView(row: KybVerificationRow, licensePreviewUrl?: string): Me
     verifiedAt: row.verifiedAt ? row.verifiedAt.toISOString() : null,
     revokedAt: row.revokedAt ? row.revokedAt.toISOString() : null,
     revokedReason: row.revokedReason ?? null,
+    licenseFileId: row.licenseFileId,
     licensePreviewUrl,
   };
 }
@@ -183,9 +220,13 @@ export function createKybService(deps: KybServiceDeps): KybService {
       const [hasPaidOrder, state] = await Promise.all([
         deps.orderQueryPort.hasPaidOrder(ctx.tenantId, { minPayableAmountMicros: 1 }),
         deps.kybStore.runInTenantTx(ctx.tenantId, async (tx) => {
-          const verification = await deps.kybStore.findByTenant(tx, ctx.tenantId);
-          const lastRevoke = await deps.kybStore.findLatestAttemptByType(tx, ctx.tenantId, 'MERCHANT_REVOKE');
-          return { verification, lastRevoke };
+          const [verification, allVerifications, allAttempts, lastRevoke] = await Promise.all([
+            deps.kybStore.findByTenant(tx, ctx.tenantId),
+            deps.kybStore.listByTenant(tx, ctx.tenantId),
+            deps.kybStore.listAttemptsByTenant(tx, ctx.tenantId),
+            deps.kybStore.findLatestAttemptByType(tx, ctx.tenantId, 'MERCHANT_REVOKE'),
+          ]);
+          return { verification, allVerifications, allAttempts, lastRevoke };
         }),
       ]);
 
@@ -222,6 +263,32 @@ export function createKybService(deps: KybServiceDeps): KybService {
           nextSelfRevokeAllowedAt: nextAllowed && nextAllowed.getTime() > now.getTime() ? nextAllowed.toISOString() : null,
         },
         verification: state.verification ? toMerchantView(state.verification, previewUrl) : null,
+        history: state.allVerifications.map((row) => ({
+          kybId: row.id as KybId,
+          entityType: row.entityType,
+          companyName: row.companyName,
+          creditCode: row.creditCode,
+          legalPersonName: row.legalPersonName,
+          legalPersonIdMasked: row.legalPersonIdMasked,
+          status: row.status,
+          appealNote: row.appealNote ?? null,
+          rejectReason: row.rejectReason ?? null,
+          revokedReason: row.revokedReason ?? null,
+          createdAt: row.createdAt.toISOString(),
+          verifiedAt: row.verifiedAt ? row.verifiedAt.toISOString() : null,
+          revokedAt: row.revokedAt ? row.revokedAt.toISOString() : null,
+        })),
+        attempts: state.allAttempts.map((row) => ({
+          id: row.id,
+          kybId: row.kybId ?? null,
+          attemptType: row.attemptType,
+          checkStatus: row.checkStatus,
+          companyName: row.companyName,
+          creditCode: row.creditCode,
+          legalPersonName: row.legalPersonName,
+          reason: row.reason ?? null,
+          createdAt: row.createdAt.toISOString(),
+        })),
       };
     },
 

@@ -90,6 +90,16 @@ export const KYB_STATUSES = [
 export const KybStatusSchema = z.enum(KYB_STATUSES);
 export type KybStatus = z.infer<typeof KybStatusSchema>;
 
+/** 企业实名认证总状态标准展示文案（双端共用 SSOT，严禁界面暴露枚举裸值） */
+export const KYB_STATUS_LABELS: Readonly<Record<KybStatus, string>> = {
+  UNSUBMITTED: '未认证',
+  MANUAL_REVIEW_PENDING: '人工复审中',
+  WITHDRAWN: '已撤回',
+  APPROVED: '已认证',
+  REJECTED: '未通过',
+  REVOKED: '已解除',
+};
+
 /** 第三方 KYB 单项核验状态 */
 export const KYB_CHECK_STATUSES = ['PENDING', 'PASSED', 'FAILED', 'ERROR'] as const;
 export const KybCheckStatusSchema = z.enum(KYB_CHECK_STATUSES);

@@ -1,0 +1,58 @@
+/* 灵枢 AI 静态原型基线样式（取自 packages/ui/src/tokens.css 语义层，零紫色）
+   仅用于 mai-specs 下 file:// 静态原型，不进入业务源码 */
+:root {
+  --brand: #1a66ff; --brand-hover: #2a6deb; --brand-action: #0a4fd6; --brand-subtle: #e8f0ff;
+  --accent: #00d6b9;
+  --canvas: #f5f6f7; --workspace: #f8fafd; --surface: #fff; --surface-subtle: #f5f6f7; --surface-hover: #eff0f1;
+  --content: #1f2329; --muted: #646a73; --subtle: #6d7178; --disabled: #bbbfc4;
+  --hairline: #eff0f1; --outline: #dee0e3; --control-outline: #c9cdd4;
+  --success: #237919; --success-bg: #d9f5d6; --warning: #9e5501; --warning-bg: #feead2;
+  --danger: #bc322b; --danger-bg: #fde2e2; --danger-solid: #d03f3b;
+  --r-sm: 4px; --r-md: 6px; --r-lg: 8px; --r-xl: 12px; --r-2xl: 16px;
+  --shadow-1: 0 1px 2px rgba(10, 42, 110, .06);
+  --shadow-3: 0 12px 32px rgba(10, 42, 110, .14);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--canvas); color: var(--content); font: 14px/1.6 -apple-system, "PingFang SC", "Noto Sans SC", system-ui, sans-serif; }
+.mono { font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
+.muted { color: var(--muted); } .subtle { color: var(--subtle); }
+.h1 { font-size: 20px; font-weight: 600; line-height: 28px; margin: 0; }
+.h2 { font-size: 16px; font-weight: 600; line-height: 24px; margin: 0; }
+.label { font-size: 12px; line-height: 20px; color: var(--muted); }
+.canvas-card { background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-2xl); box-shadow: var(--shadow-1); }
+.btn { height: 32px; padding: 0 14px; border-radius: var(--r-md); border: 1px solid var(--control-outline); background: var(--surface); color: var(--content); font: inherit; cursor: pointer; }
+.btn:hover { background: var(--surface-hover); }
+.btn:focus-visible, .input:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.btn.primary { background: var(--brand-action); border-color: var(--brand-action); color: #fff; }
+.btn.primary:hover { background: var(--brand); }
+.btn.danger { background: var(--danger-solid); border-color: var(--danger-solid); color: #fff; }
+.btn.ghost { border-color: transparent; background: transparent; color: var(--brand-action); }
+.btn[disabled] { color: var(--disabled); background: var(--surface-subtle); cursor: not-allowed; }
+.input { width: 100%; height: 36px; padding: 0 10px; border: 1px solid var(--control-outline); border-radius: var(--r-md); font: inherit; background: var(--surface); }
+textarea.input { height: 84px; padding: 8px 10px; resize: none; }
+.input.err { border-color: var(--danger-solid); }
+.field { display: grid; gap: 4px; }
+.err-text { color: var(--danger); font-size: 12px; }
+.pill { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; }
+.pill.info { background: var(--brand-subtle); color: var(--brand-action); }
+.pill.ok { background: var(--success-bg); color: var(--success); }
+.pill.warn { background: var(--warning-bg); color: var(--warning); }
+.pill.bad { background: var(--danger-bg); color: var(--danger); }
+.pill.mute { background: var(--surface-subtle); color: var(--muted); }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-weight: 500; color: var(--muted); font-size: 12px; padding: 8px 12px; border-bottom: 1px solid var(--outline); background: var(--workspace); }
+td { padding: 10px 12px; border-bottom: 1px solid var(--hairline); }
+tr.row:hover td { background: var(--surface-hover); cursor: pointer; }
+.banner { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 10px 14px; border-radius: var(--r-lg); background: var(--brand-subtle); }
+.banner.warn { background: var(--warning-bg); }
+.overlay { position: fixed; inset: 0; background: rgba(31, 35, 41, .32); }
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; background: var(--surface); box-shadow: var(--shadow-3); display: flex; flex-direction: column; }
+.drawer > header, .drawer > footer { padding: 14px 20px; border-bottom: 1px solid var(--hairline); display: flex; justify-content: space-between; align-items: center; }
+.drawer > footer { border-top: 1px solid var(--hairline); border-bottom: 0; gap: 8px; justify-content: flex-end; }
+.drawer > .body { padding: 20px; overflow: auto; flex: 1; }
+/* 原型状态切换栏：与业务 UI 视觉隔离，仅用于评审 */
+.proto-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 99; background: #1f2329; color: #fff; padding: 8px 16px; font-size: 12px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.proto-bar button { height: 24px; padding: 0 10px; border-radius: 4px; border: 1px solid #646a73; background: transparent; color: #fff; font-size: 12px; cursor: pointer; }
+.proto-bar button[aria-pressed="true"] { background: #fff; color: #1f2329; }
+.proto-bar .sep { color: #bbbfc4; margin: 0 6px; }
+[hidden] { display: none !important; }

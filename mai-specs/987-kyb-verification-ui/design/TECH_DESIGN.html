@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>企业认证与文件直传前端 · 技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#overview">架构</a>
+        <a href="#decisions">取舍</a>
+        <a href="#flow">流程</a>
+        <a href="#modules">模块</a>
+        <a href="#code">代码</a>
+        <a href="#summary">小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">企业认证与文件直传前端</h1>
+          <p class="hero-lead">商家在设置页或当前业务抽屉里完成认证，审核员在同一套已有接口上复审和撤销。上传组件不认识业务，落点由一个纯函数决定。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 640 280" role="img" aria-label="向导同时接到设置页和门禁抽屉，上传与认证请求分别进入已有文件接口和认证接口">
+              <rect x="24" y="36" width="150" height="72" rx="12" fill="none" stroke="var(--doc-brand)" stroke-width="1.5"/>
+              <text x="99" y="68" text-anchor="middle" fill="var(--doc-text)" font-size="14">设置页</text>
+              <text x="99" y="88" text-anchor="middle" fill="var(--doc-text)" font-size="12">只读或办理</text>
+              <rect x="24" y="148" width="150" height="72" rx="12" fill="none" stroke="var(--doc-brand)" stroke-width="1.5"/>
+              <text x="99" y="180" text-anchor="middle" fill="var(--doc-text)" font-size="14">门禁抽屉</text>
+              <text x="99" y="200" text-anchor="middle" fill="var(--doc-text)" font-size="12">不离开当前页</text>
+              <rect x="230" y="78" width="160" height="100" rx="12" fill="none" stroke="var(--doc-text)" stroke-width="1.5"/>
+              <text x="310" y="118" text-anchor="middle" fill="var(--doc-text)" font-size="15">同一个向导</text>
+              <text x="310" y="140" text-anchor="middle" fill="var(--doc-text)" font-size="12">落点纯函数</text>
+              <rect x="450" y="36" width="166" height="64" rx="12" fill="none" stroke="var(--doc-brand)" stroke-width="1.5"/>
+              <text x="533" y="64" text-anchor="middle" fill="var(--doc-text)" font-size="14">文件直传</text>
+              <text x="533" y="82" text-anchor="middle" fill="var(--doc-text)" font-size="12">已有接口</text>
+              <rect x="450" y="156" width="166" height="64" rx="12" fill="none" stroke="var(--doc-brand)" stroke-width="1.5"/>
+              <text x="533" y="184" text-anchor="middle" fill="var(--doc-text)" font-size="14">认证与复审</text>
+              <text x="533" y="202" text-anchor="middle" fill="var(--doc-text)" font-size="12">已有接口</text>
+              <path d="M174 72 H230 M174 184 H230" fill="none" stroke="var(--doc-text)" stroke-width="1.2"/>
+              <path d="M390 110 H450 M390 150 H450" fill="none" stroke="var(--doc-brand)" stroke-width="1.2"/>
+            </svg>
+          </div>
+          <figcaption>页面和抽屉共用向导。向导不新造后端。</figcaption>
+        </figure>
+      </section>
+      <div class="sections-flow">
+        <section id="overview" aria-labelledby="overview-title">
+          <h2 id="overview-title"><span data-icon="architecture" aria-hidden="true"></span>架构</h2>
+          <p>上传组件放在共享 UI，只负责选择、校验、进度和预览回调。预签名、直传和确认留在商家端。认证向导同时给设置页和门禁抽屉用。管理端单独做列表和详情抽屉，读写同一组已有管理接口。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>模块边界：UI 不发请求，两端不改 API。</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>flowchart LR
+  Up[上传组件] --> Wizard[认证向导]
+  Rail[已有步骤轨与验证码框] --> Wizard
+  Wizard --> Page[设置页]
+  Wizard --> Gate[门禁抽屉]
+  Wizard --> KybApi[商家认证接口]
+  Hook[直传编排] --> FileApi[商家文件接口]
+  Hook --> Up
+  Desk[管理端工作台] --> AdminApi[管理端认证接口]</pre></details>
+          </figure>
+        </section>
+
+        <section id="decisions" aria-labelledby="decisions-title">
+          <h2 id="decisions-title"><span data-icon="module" aria-hidden="true"></span>关键取舍</h2>
+          <div class="table-wrap"><table>
+            <thead><tr><th>取舍</th><th>决定</th><th>原因</th></tr></thead>
+            <tbody>
+              <tr><td>步骤条</td><td>用现成的竖向步骤轨</td><td>组件已经在画廊里。原型的横向三步只保留文案和状态，不再做第二套步骤条。</td></tr>
+              <tr><td>谁能进设置里的企业认证</td><td>能进设置的角色都能看见，写操作只给主理人。它不参与设置首页的默认跳转</td><td>店长要能看只读状态，但打开「设置」仍进订阅与账本。一线专员进不了设置，仍从门禁抽屉得知要联系主理人。</td></tr>
+              <tr><td>管理端入口</td><td>复核权限或只读总览权限，满足一个即可</td><td>与接口一致。只读账号不渲染通过、驳回、撤销。</td></tr>
+              <tr><td>上传进度</td><td>用 XHR，不用 fetch</td><td>需要真实进度和取消。组件本身不发起请求。</td></tr>
+              <tr><td>刷脸轮询</td><td>2.5 秒，页面不可见就停</td><td>服务端 2 秒内重复查询会一直回答「还在等待」。</td></tr>
+              <tr><td>幂等键</td><td>同一次核验复用，撤回后重提换新键。同一次选中的文件也复用一把键</td><td>上游故障重试不能被当成另一次核验。文件确认失败只重试确认，避免变成两份执照。刷新会丢掉进行中的刷脸。</td></tr>
+              <tr><td>旧营销文案</td><td>删掉认证返积分句子</td><td>登录、注册、顶栏和门禁都删。支付订单标题里的体验价不动。</td></tr>
+            </tbody>
+          </table></div>
+        </section>
+
+        <section id="flow" aria-labelledby="flow-title">
+          <h2 id="flow-title"><span data-icon="flow" aria-hidden="true"></span>落点与失败</h2>
+          <p>每次进入和每次刷新都先读认证状态。没有档案时剩余免费次数按 2 显示。已撤回一律进人工复审，哪怕次数还在。驳回或已解除时，有次数才走自动核验。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>准入失败先于角色判断。非主理人看不到执照原件和写按钮。</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>flowchart TD
+  A[读取状态] --> B{可以办理?}
+  B -->|套餐未开通| G1[去开通套餐]
+  B -->|欠费只读| G2[去续费]
+  B -->|风控冻结| G3[联系客服 无按钮]
+  B -->|可以| C{主理人?}
+  C -->|否| R[只读]
+  C -->|是| D{当前状态}
+  D -->|未提交 或仍有次数的驳回/解除| S[填写资料并刷脸]
+  D -->|已撤回 或次数用尽| M[人工复审]
+  D -->|复审中| P[可撤回]
+  D -->|已认证| Z[可解除]</pre></details>
+          </figure>
+          <p>扫码失败或二维码过期只重新生成，不扣次数。上游暂时不可用时保留同一次提交的幂等键。信用代码在浏览器先做 8 到 32 位大写校验，不通过就不发请求。身份证只留在内存里。</p>
+          <p>管理端默认只看待复审，数量用这一页结果里的总数。点查询才按企业名或信用代码筛选。同一企业的历史单据各占一行。详情里的操作人只显示用户 ID。</p>
+        </section>
+
+        <section id="modules" aria-labelledby="modules-title">
+          <h2 id="modules-title"><span data-icon="database" aria-hidden="true"></span>模块与文件</h2>
+          <div class="table-wrap"><table>
+            <thead><tr><th>位置</th><th>动作</th><th>职责</th></tr></thead>
+            <tbody>
+              <tr><td>共享 UI</td><td>新增上传组件并登记画廊</td><td>本地校验、进度、取消、预览回调。文件输入不泄漏到业务页面。</td></tr>
+              <tr><td>商家端</td><td>新增落点函数、直传、向导、设置页、门禁抽屉</td><td>设置页办完显示「完成」。从业务拦截进来时显示「返回」加原任务名，点击后只关上抽屉。</td></tr>
+              <tr><td>商家端</td><td>修改设置路由、会话、壳层、登录和注册</td><td>企业认证子页不再要求提交权限，也不抢走设置首页的默认落点。删掉返积分文案。</td></tr>
+              <tr><td>管理端</td><td>新增列表和详情抽屉，放宽入口权限</td><td>驳回至少 2 个字，撤销至少 5 个字。只读角色没有这些按钮。</td></tr>
+            </tbody>
+          </table></div>
+          <p>不新增配置、数据表和依赖。二维码沿用商家端已经安装的本地生成方式。</p>
+        </section>
+
+        <section id="code" aria-labelledby="code-title">
+          <h2 id="code-title"><span data-icon="code" aria-hidden="true"></span>待审逻辑</h2>
+          <p>下面两段是拟议代码，还没有实现。审查时看两件事：已撤回会不会回到自动核验；已经确认过的文件会不会再传一次。</p>
+          <pre><code class="language-ts">function resolveKybScreen(input) {
+  if (!input.eligible) return guideFor(input.reasonCode);
+  if (!input.isOwner) return { kind: "readonly" };
+  if (input.kybStatus === "WITHDRAWN") return { kind: "manual" };
+  if (input.kybStatus === "REJECTED" || input.kybStatus === "REVOKED") {
+    return input.remainingFreeAttempts &gt; 0 ? { kind: "auto" } : { kind: "manual" };
+  }
+  if (input.kybStatus === "UNSUBMITTED") return { kind: "auto" };
+  if (input.kybStatus === "MANUAL_REVIEW_PENDING") return { kind: "pending" };
+  return { kind: "approved" };
+}</code></pre>
+          <pre><code class="language-ts">async function upload(file, attempt, onProgress, signal) {
+  if (attempt.putDone) return confirmOnly(attempt.fileId);
+  const presign = await fileApi.presign({ file, idempotencyKey: attempt.key });
+  if (presign.status !== "CONFIRMED") {
+    await putWithProgress(presign, file, onProgress, signal);
+    attempt.putDone = true;
+    await fileApi.confirm(presign.fileId);
+  }
+  return { fileId: presign.fileId, name: file.name, sizeBytes: file.size };
+}</code></pre>
+        </section>
+
+        <section id="summary" aria-labelledby="summary-title">
+          <h2 id="summary-title"><span data-icon="summary" aria-hidden="true"></span>小结</h2>
+          <p>这是一次纯前端闭环。认证能不能办、办到哪一步，都跟服务端状态走，向导不自己发明状态。上传能力从认证里拆出来，下一步别的业务只要提供预签名回调就能用。</p>
+          <p>实现前还缺一份真库浏览器走查计划：刷脸、短信解除、管理端通过之后原功能是否放行。组件和落点函数的单测覆盖不了这条链路。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

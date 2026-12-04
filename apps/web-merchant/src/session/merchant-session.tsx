@@ -40,6 +40,11 @@ export interface MerchantTenantInfo {
   readonly entitlementKeys: readonly string[];
 }
 
+export interface KybPromptRequest {
+  readonly capabilityName?: string;
+  readonly returnLabel?: string;
+}
+
 export interface MerchantSessionValue {
   readonly status: 'loading' | 'authenticated' | 'unauthenticated';
   readonly user: {
@@ -52,7 +57,8 @@ export interface MerchantSessionValue {
   readonly currentStoreId: StoreId | null;
   readonly pendingApprovalCount: number;
   readonly kybPromptOpen: boolean;
-  readonly openKybPrompt: () => void;
+  readonly kybPrompt: KybPromptRequest | null;
+  readonly openKybPrompt: (request?: KybPromptRequest) => void;
   readonly closeKybPrompt: () => void;
   readonly setCurrentStoreId: (storeId: StoreId) => void;
   readonly applyAuthPayload: (payload: MerchantAuthPayload) => void;
@@ -171,6 +177,7 @@ export function MerchantSessionProvider(props: {
   const [remoteTenant, setRemoteTenant] = useState<MerchantTenantInfo | null>(null);
   const [remoteStores, setRemoteStores] = useState<readonly StoreSummary[]>([]);
   const [kybPromptOpen, setKybPromptOpen] = useState(false);
+  const [kybPrompt, setKybPrompt] = useState<KybPromptRequest | null>(null);
 
   const stores = useMemo<readonly StoreSummary[]>(() => {
     if (hasOverride) {
@@ -316,7 +323,10 @@ export function MerchantSessionProvider(props: {
     toast.success('已退出登录');
   }, [props.initialOverride]);
 
-  const openKybPrompt = useCallback(() => setKybPromptOpen(true), []);
+  const openKybPrompt = useCallback((request?: KybPromptRequest) => {
+    setKybPrompt(request ?? null);
+    setKybPromptOpen(true);
+  }, []);
   const closeKybPrompt = useCallback(() => setKybPromptOpen(false), []);
 
   const value = useMemo<MerchantSessionValue>(
@@ -328,6 +338,7 @@ export function MerchantSessionProvider(props: {
       currentStoreId,
       pendingApprovalCount: props.initialOverride?.pendingApprovalCount ?? 0,
       kybPromptOpen,
+      kybPrompt,
       openKybPrompt,
       closeKybPrompt,
       setCurrentStoreId,
@@ -343,6 +354,7 @@ export function MerchantSessionProvider(props: {
       currentStoreId,
       props.initialOverride?.pendingApprovalCount,
       kybPromptOpen,
+      kybPrompt,
       openKybPrompt,
       closeKybPrompt,
       setCurrentStoreId,

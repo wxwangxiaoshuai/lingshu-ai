@@ -2,7 +2,7 @@
 
 | 项 | 值 |
 |---|---|
-| Phase | draft |
+| Phase | done |
 | Profile | standard |
 | 优先级 | P1 |
 | 负责人 | wangxing |
@@ -19,7 +19,15 @@
 
 ## 关键决策
 
-待补充。
+- 2026-12-04 Stage 0 对齐：商家端采用「`/settings/kyb` 页面 + 门禁抽屉共用同一 `KybWizard`」，后续 A2UI 通过 `openKybPrompt()` 直接唤起；管理端做完整工作台；上传组件含单/多文件与图片/PDF 预览；一并清理 `KybGateModal` 的 9.9 元/返积分旧文案。
+- 2026-12-04 走查打磨与终审定稿：商家端升级宽屏双栏与「认证信息 / 认证流水」双 Tab、状态总览触发进入横向 3 步表单、营业执照原件直显预览与店长温和协作引导；管理端升级独立详情页 `/kyb/:kybId`、列表右侧操作列、双 Tab 单据聚合全生命周期流水与原位 Modal 单据详情；修复 Mock 直传 1 MiB 限制与本地原图预览下载。
+
+## 产物
+
+- PRD（需求与 AC 唯一维护源）：[spec/PRD.md](spec/PRD.md)，状态草稿待评审
+- 技术方案：[design/TECH_DESIGN.md](design/TECH_DESIGN.md)，状态草案待评审；审阅版 [design/TECH_DESIGN.html](design/TECH_DESIGN.html)
+- 静态原型：[spec/prototype/index.html](spec/prototype/index.html)
+- 项目原型基线（首次沉淀）：[../_ui/PROTOTYPE_BASELINE.md](../_ui/PROTOTYPE_BASELINE.md)
 
 ## 上下文索引
 

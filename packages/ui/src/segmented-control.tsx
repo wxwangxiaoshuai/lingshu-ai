@@ -13,6 +13,7 @@ export interface SegmentedControlProps<T extends string> {
   readonly value: T;
   readonly onValueChange: (value: T) => void;
   readonly 'aria-label': string;
+  readonly id?: string;
   readonly size?: 'sm' | 'md';
   readonly className?: string;
 }
@@ -28,6 +29,7 @@ export function SegmentedControl<T extends string>({
 }: SegmentedControlProps<T>) {
   return (
     <ToggleGroupPrimitive.Root
+      id={rest.id}
       type="single"
       value={value}
       aria-label={rest['aria-label']}

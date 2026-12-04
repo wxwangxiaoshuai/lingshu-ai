@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Check } from 'lucide-react';
 
 /** 轻表格容器：无竖向边框、仅保留水平极轻分割线、表头浅灰 12px、48px 行高与柔和悬停态 */
 export function LightTable({ label, children }: { label: string; children: ReactNode }) {
@@ -46,7 +47,57 @@ const STEP_STATUS_CLS: Record<StepRailItem['status'], string> = {
   blocked: 'font-medium text-danger',
 };
 
-export function StepRail({ label, steps }: { label: string; steps: readonly StepRailItem[] }) {
+const H_BADGE_CLS: Record<StepRailItem['status'], string> = {
+  pending: 'border border-control-outline bg-surface text-content-muted',
+  current: 'bg-brand text-white ring-4 ring-brand/15',
+  complete: 'bg-success text-white',
+  blocked: 'bg-danger text-white ring-4 ring-danger/15',
+};
+
+const H_LABEL_CLS: Record<StepRailItem['status'], string> = {
+  pending: 'text-content-muted',
+  current: 'font-semibold text-content',
+  complete: 'font-medium text-content',
+  blocked: 'font-semibold text-danger',
+};
+
+export function StepRail({
+  label,
+  steps,
+  orientation = 'vertical',
+}: {
+  label: string;
+  steps: readonly StepRailItem[];
+  orientation?: 'vertical' | 'horizontal';
+}) {
+  if (orientation === 'horizontal') {
+    return (
+      <ol aria-label={label} className="flex items-center justify-between gap-2">
+        {steps.map((step, index) => (
+          <li
+            key={step.id}
+            aria-current={step.status === 'current' ? 'step' : undefined}
+            className={`flex items-center gap-2 ${index < steps.length - 1 ? 'min-w-0 flex-1' : 'shrink-0'}`}
+          >
+            <span
+              aria-hidden="true"
+              className={`num inline-flex size-6 shrink-0 items-center justify-center rounded-full text-label font-semibold ${H_BADGE_CLS[step.status]}`}
+            >
+              {step.status === 'complete' ? <Check className="size-3.5" strokeWidth={2.5} /> : index + 1}
+            </span>
+            <span className={`truncate text-body ${H_LABEL_CLS[step.status]}`}>{step.label}</span>
+            {index < steps.length - 1 ? (
+              <span
+                aria-hidden="true"
+                className={`h-px flex-1 ${step.status === 'complete' ? 'bg-brand' : 'bg-hairline'}`}
+              />
+            ) : null}
+          </li>
+        ))}
+      </ol>
+    );
+  }
+
   return (
     <ol aria-label={label} className="ml-2 space-y-3.5 border-l border-hairline pl-4">
       {steps.map((step) => (

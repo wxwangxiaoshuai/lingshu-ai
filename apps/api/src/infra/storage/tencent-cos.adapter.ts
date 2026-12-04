@@ -116,7 +116,7 @@ export function createMockTencentCosAdapter(opts: {
 } = {}): MockTencentCosHandle {
   const bucketName = opts.bucketName ?? 'lingshu-mock-bucket';
   const baseUploadUrl = opts.baseUploadUrl ?? '/api/v1/public/storage/mock-upload';
-  const baseDownloadUrl = opts.baseDownloadUrl ?? 'https://mock-cos.local';
+  const baseDownloadUrl = opts.baseDownloadUrl ?? '/api/v1/public/storage/mock-download';
   const nowFn = opts.now ?? (() => new Date());
 
   const objects = new Map<string, MockCosObject>();

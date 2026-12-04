@@ -239,7 +239,7 @@ describe('@lingshu/ui 共享壳层与统一状态组件', () => {
       <AuthLayout
         title="欢迎登录灵枢 AI 企业经营平台"
         variant="merchant"
-        promoBanner={<span>9.9 元企业认证立返 50 元算力积分</span>}
+        promoBanner={<span>示例权益说明</span>}
       >
         <FormField label="手机号">
           {(control) => <TextInput {...control} prefixIcon={<span>📱</span>} placeholder="请输入手机号" />}
@@ -250,7 +250,7 @@ describe('@lingshu/ui 共享壳层与统一状态组件', () => {
       </AuthLayout>,
     );
 
-    expect(screen.getByText('9.9 元企业认证立返 50 元算力积分')).toBeTruthy();
+    expect(screen.getByText('示例权益说明')).toBeTruthy();
     expect(screen.getAllByText(/数据安全合规/).length).toBeGreaterThan(0);
     expect(screen.getByRole('img', { name: /内容、获客、经营/ })).toBeTruthy();
 

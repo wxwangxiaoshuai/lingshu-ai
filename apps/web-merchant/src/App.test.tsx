@@ -115,7 +115,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     expect(screen.getByRole('heading', { name: '404 页面未找到' })).toBeTruthy();
   });
 
-  it('AC-03: store_manager 访问 /settings 自动跳 /settings/billing（仅 2 个子 Tab），直达 /settings/stores 报 403', () => {
+  it('AC-03: store_manager 访问 /settings 自动跳 /settings/billing，子导航含企业认证，直达 /settings/stores 报 403', () => {
     const managerOverride: MerchantSessionOverride = {
       user: {
         id: 'usr_mgr_01' as UserId,
@@ -126,7 +126,8 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
 
     renderMerchantApp('/settings', managerOverride);
     const subNav = screen.getByRole('navigation', { name: '设置子导航' });
-    expect(subNav.querySelectorAll('a')).toHaveLength(3);
+    expect(subNav.querySelectorAll('a')).toHaveLength(4);
+    expect(screen.getByRole('link', { name: '企业认证' })).toBeTruthy();
     expect(screen.getByRole('link', { name: '订阅与账本' }).getAttribute('aria-current')).toBe('page');
     cleanup();
 
@@ -259,7 +260,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     expect(screen.getByRole('button', { name: '重置密码' })).toBeTruthy();
   });
 
-  it('997 AC-10 & UI-04: UNVERIFIED 主理人展示可关闭福利条，店长不展示；直播/外呼原位弹出按角色区分的 KYB 弹窗', () => {
+  it('987 AC-07: 未认证主理人不再看到返积分福利条，直播/外呼原位打开认证抽屉', async () => {
     const unverifiedTenant = {
       id: 'tn_unverified_01' as TenantId,
       name: '新注册餐饮',
@@ -271,35 +272,72 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
       entitlementKeys: ['workbench', 'reach', 'dashboard'],
     };
 
-    // 1) 主理人首次进入展示可关闭福利条，点击关闭后刷新不再出现
-    renderMerchantApp('/workbench', { tenant: unverifiedTenant });
-    expect(screen.getByText(/9\.9 元完成企业认证立返 50 元算力积分/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '关闭认证福利提示' }));
-    expect(screen.queryByText(/9\.9 元完成企业认证立返 50 元算力积分/)).toBeNull();
-    cleanup();
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('verification-check')) {
+        return new Response(JSON.stringify({
+          ok: false,
+          error: { code: 'TENANT_UNVERIFIED', message: '请先完成企业认证', action: 'COMPLETE_KYB' },
+          traceId: 'trc_kyb',
+        }), { status: 403, headers: { 'content-type': 'application/json' } });
+      }
+      return new Response(JSON.stringify({
+        ok: true,
+        data: {
+          kybStatus: 'UNSUBMITTED',
+          eligibility: { eligible: false, reasonCode: 'PLAN_ACTIVATION_REQUIRED' },
+          capabilities: { canWithdrawReview: false, canSelfRevoke: false, nextSelfRevokeAllowedAt: null },
+          verification: null,
+        },
+        traceId: 'trc_kyb',
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    });
 
     renderMerchantApp('/workbench', { tenant: unverifiedTenant });
-    expect(screen.queryByText(/9\.9 元完成企业认证立返 50 元算力积分/)).toBeNull();
+    expect(screen.queryByText(/认证返积分|立返 50/)).toBeNull();
     cleanup();
 
-    // 2) 主理人点击「开通 AI 外呼」弹出 COPY-15 弹窗（带「去完成企业认证」）
     renderMerchantApp('/reach', { tenant: unverifiedTenant });
     fireEvent.click(screen.getByRole('button', { name: '开通 AI 外呼' }));
-    expect(screen.getByText('开通直播与 AI 外呼需完成企业认证')).toBeTruthy();
-    expect(screen.getByRole('button', { name: '去完成企业认证' })).toBeTruthy();
+    expect(await screen.findByRole('dialog', { name: '开通外呼需完成企业认证' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '暂不开通' })).toBeTruthy();
     cleanup();
 
-    // 3) 店长登录不展示顶部福利条；点击「开通 AI 外呼」弹出 COPY-16 弹窗（仅「我知道了」）
-    globalThis.localStorage?.clear();
     renderMerchantApp('/reach', {
       user: { id: 'usr_mgr_02' as UserId, name: '周店长', role: 'store_manager' },
       tenant: unverifiedTenant,
     });
-    expect(screen.queryByText(/新用户专享：9.9 元完成企业认证立返 50 元算力积分/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '开通 AI 外呼' }));
-    expect(screen.getByText('开通此功能需要企业完成认证')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: '去完成企业认证' })).toBeNull();
+    expect(await screen.findByText('仅企业主理人可办理认证，请联系主理人。')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '查看原件' })).toBeNull();
     expect(screen.getByRole('button', { name: '我知道了' })).toBeTruthy();
+  });
+
+  it('987 AC-07: 商业账号未认证但企业认证已通过时，外呼显示已就绪且不再打开抽屉', async () => {
+    const unverifiedTenant = {
+      id: 'tn_unverified_01' as TenantId,
+      name: '新注册餐饮',
+      status: 'UNVERIFIED' as const,
+      planCode: 'KYB_TRIAL' as const,
+      planName: '体验版',
+      creditBalance: 0,
+      telecomBalanceMicros: 0,
+      entitlementKeys: ['workbench', 'reach', 'dashboard'],
+    };
+    const success = vi.spyOn(toast, 'success').mockImplementation(() => '');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({
+      ok: true,
+      data: { verified: true },
+      traceId: 'trc_ok',
+    }), { status: 200, headers: { 'content-type': 'application/json' } }));
+
+    renderMerchantApp('/reach', { tenant: unverifiedTenant });
+    expect((await screen.findAllByText('已就绪')).length).toBe(2);
+    fireEvent.click(screen.getByRole('button', { name: '开通 AI 外呼' }));
+    await waitFor(() => {
+      expect(success).toHaveBeenCalledWith('AI 外呼权限校验通过');
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('997 P0-2 & V-03: 真实 fetch 链路收到 401 AUTH_SESSION_EXPIRED 弹一次 Toast 并自动跳回 /login 且清理脏 X-Store-Id', async () => {

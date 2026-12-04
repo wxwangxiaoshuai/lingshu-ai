@@ -11,8 +11,8 @@ export function SettingsIndexRedirect() {
 
   if (!user) return null;
 
-  const firstAllowed = MERCHANT_SETTINGS_ROUTES.find((tab) =>
-    hasAnyPermission(user.role, [tab.permission]),
+  const firstAllowed = MERCHANT_SETTINGS_ROUTES.find(
+    (tab) => tab.permission && hasAnyPermission(user.role, [tab.permission]),
   );
 
   if (!firstAllowed) {
@@ -32,7 +32,7 @@ export function SettingsIndexRedirect() {
 export function SettingsLayout() {
   const { user } = useMerchantSession();
   const visibleTabs = user
-    ? MERCHANT_SETTINGS_ROUTES.filter((tab) => hasAnyPermission(user.role, [tab.permission]))
+    ? MERCHANT_SETTINGS_ROUTES.filter((tab) => !tab.permission || hasAnyPermission(user.role, [tab.permission]))
     : [];
 
   return (

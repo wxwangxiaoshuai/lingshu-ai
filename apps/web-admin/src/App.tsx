@@ -6,6 +6,8 @@ import { AdminLoginPage } from './pages/AdminLoginPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { TenantsPage } from './pages/TenantsPage';
 import { AdminOrdersPage } from './pages/orders/AdminOrdersPage';
+import { AdminKybPage } from './pages/kyb/AdminKybPage';
+import { AdminKybDetailPage } from './pages/kyb/AdminKybDetailPage';
 import { AdminNotFoundPage, AdminRouteGuard } from './router/route-guard';
 import { ADMIN_ALL_ROUTES } from './router/routes';
 
@@ -56,6 +58,24 @@ export function App() {
             element={
               <AdminRouteGuard requiredPermissions={['admin.tenants.manage']}>
                 <TenantsPage />
+              </AdminRouteGuard>
+            }
+          />
+
+          <Route
+            path="/kyb"
+            element={
+              <AdminRouteGuard requiredPermissions={['admin.kyb.review', 'admin.overview.read']}>
+                <AdminKybPage />
+              </AdminRouteGuard>
+            }
+          />
+
+          <Route
+            path="/kyb/:kybId"
+            element={
+              <AdminRouteGuard requiredPermissions={['admin.kyb.review', 'admin.overview.read']}>
+                <AdminKybDetailPage />
               </AdminRouteGuard>
             }
           />

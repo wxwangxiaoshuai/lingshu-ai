@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { Lock, Sparkles } from 'lucide-react';
-import { AuthLayout, Button, Checkbox, EmptyState, FormField, InlineCallout, PasswordInput, PhoneInput, SmsCodeInput, UnderlineTabs, toast, Text, linkClassName, Icon } from '@lingshu/ui';
+import { Lock } from 'lucide-react';
+import { AuthLayout, Button, Checkbox, EmptyState, FormField, InlineCallout, PasswordInput, PhoneInput, SmsCodeInput, UnderlineTabs, toast, Text, linkClassName } from '@lingshu/ui';
 import { MerchantApiError, merchantAuthApi } from '../api-client';
 import { useMerchantSession } from '../session/merchant-session';
 
@@ -144,15 +144,6 @@ export function MerchantLoginPage() {
         >
           帮助中心
         </Button>
-      }
-      promoBanner={
-        <Text as="div" size="label" className="flex items-center gap-2">
-          <Icon tone="brand"><Sparkles className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} /></Icon>
-          <Text tone="muted">
-            <Text as="strong" weight="medium" tone="default">新用户专享：</Text>
-            9.9 元完成企业认证，立返 50 元算力积分
-          </Text>
-        </Text>
       }
     >
       <div className="space-y-5">

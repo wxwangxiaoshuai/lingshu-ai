@@ -11,6 +11,12 @@ export { Switch, type SwitchProps } from './switch.js';
 export { SegmentedControl, type SegmentedControlProps, type SegmentedOption } from './segmented-control.js';
 export { Avatar, type AvatarProps } from './avatar.js';
 export { Progress, type ProgressProps } from './progress.js';
+export {
+  FileUploader,
+  type FileUploaderProps,
+  type UploadedFile,
+  type UploadAttempt,
+} from './file-uploader.js';
 export { Skeleton } from './skeleton.js';
 export { AppIcon, type AppIconHue } from './app-icon.js';
 export { Breadcrumb, type BreadcrumbItem, type BreadcrumbProps } from './breadcrumb.js';

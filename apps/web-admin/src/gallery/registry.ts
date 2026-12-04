@@ -17,6 +17,7 @@ export const covers: readonly string[] = [
   'SegmentedControl',
   'Avatar',
   'Progress',
+  'FileUploader',
   'Skeleton',
   'AppIcon',
   'Breadcrumb',

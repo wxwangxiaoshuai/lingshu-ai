@@ -1,12 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { Building2, Lock, Sparkles, User } from 'lucide-react';
+import { Building2, Lock, User } from 'lucide-react';
 import {
   TENANT_INDUSTRIES,
   TENANT_INDUSTRY_LABELS,
   type TenantIndustry,
 } from '@lingshu/shared/enums';
-import { AuthLayout, Button, FormField, InlineCallout, PasswordInput, PhoneInput, SelectInput, SmsCodeInput, TextInput, toast, Text, linkClassName, Icon } from '@lingshu/ui';
+import { AuthLayout, Button, FormField, InlineCallout, PasswordInput, PhoneInput, SelectInput, SmsCodeInput, TextInput, toast, Text, linkClassName } from '@lingshu/ui';
 import { MerchantApiError, merchantAuthApi } from '../api-client';
 import { useMerchantSession } from '../session/merchant-session';
 
@@ -141,13 +141,7 @@ export function MerchantRegisterPage() {
       subtitle="60 秒开通企业账号，自动创建默认总店并进入工作台"
       variant="merchant"
       promoBanner={
-        <Text as="div" size="label" className="flex items-center gap-2.5">
-          <Icon tone="brand"><Sparkles className="h-4 w-4 shrink-0" strokeWidth={1.75} /></Icon>
-          <Text tone="muted">
-            <Text as="strong" weight="semibold" tone="default">零门槛体验：</Text>
-            注册即用全部基础经营能力，9.9 元认证立返 50 元算力积分
-          </Text>
-        </Text>
+        <Text as="div" size="label">注册即用全部基础经营能力</Text>
       }
     >
       <form onSubmit={handleSubmit} className="space-y-3.5" noValidate>

@@ -36,7 +36,8 @@ export interface MerchantSettingsSubRouteMeta {
   readonly path: string;
   readonly label: string;
   readonly description: string;
-  readonly permission: PermissionCode;
+  /** 为空表示能进入设置的角色都可见，且不参与设置首页的默认跳转 */
+  readonly permission?: PermissionCode;
 }
 
 /** 商家端 10 个一级场景路由注册表（SSOT，严格对齐 PRD §8A） */
@@ -172,8 +173,7 @@ export const MERCHANT_SETTINGS_ROUTES: readonly MerchantSettingsSubRouteMeta[] =
     id: 'kyb',
     path: '/settings/kyb',
     label: '企业认证',
-    description: '完成企业主体实名认证（KYB），解锁直播、外呼与高敏任务权限。',
-    permission: 'kyb.submit',
+    description: '完成企业主体实名认证，解锁直播、外呼与高敏任务权限。',
   },
   {
     id: 'billing',
