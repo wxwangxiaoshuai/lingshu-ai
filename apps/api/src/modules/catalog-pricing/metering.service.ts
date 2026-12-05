@@ -1,0 +1,257 @@
+import { calculateUsageMetering } from '@lingshu/billing';
+import {
+  AppError,
+  type Logger,
+  type MeteringUsageInput,
+  type PricingMeterRuleSnapshot,
+  type TenantContext,
+} from '@lingshu/shared';
+import type { CreditQueryPort } from '../credit/credit-query.port.js';
+import type { CreditService } from '../credit/credit.service.js';
+import type { ReleaseHoldResult } from '../credit/domain/credit.types.js';
+import {
+  toPricingMeterRuleSnapshot,
+  type EstimateAndHoldInput,
+  type EstimateAndHoldResult,
+  type MeterAndConsumeInput,
+  type MeterAndConsumeResult,
+  type ReleaseHoldMeteringInput,
+  type SettleCommitInput,
+  type SettleCommitResult,
+} from './domain/catalog-pricing.types.js';
+import type { PricingService } from './pricing.service.js';
+
+export interface MeteringServiceDeps {
+  readonly pricingService: PricingService;
+  readonly creditService: CreditService;
+  readonly creditQueryPort: CreditQueryPort;
+  readonly logger: Logger;
+}
+
+export type MeteringService = ReturnType<typeof createMeteringService>;
+
+interface LockedMeteringMeta {
+  readonly meterKey: string;
+  readonly rateCardVersion: number;
+  readonly pricingSnapshot: PricingMeterRuleSnapshot;
+}
+
+function extractLockedMeteringMeta(meta: Record<string, unknown> | null | undefined): LockedMeteringMeta | null {
+  if (!meta || typeof meta !== 'object') return null;
+  const metering = meta.metering as Record<string, unknown> | undefined;
+  if (!metering || typeof metering !== 'object') return null;
+  const snap = metering.pricingSnapshot as PricingMeterRuleSnapshot | undefined;
+  if (!snap || typeof snap !== 'object' || !snap.costConfig || !snap.chargeConfig) return null;
+  return {
+    meterKey: typeof metering.meterKey === 'string' ? metering.meterKey : snap.meterKey,
+    rateCardVersion: typeof metering.rateCardVersion === 'number' ? metering.rateCardVersion : snap.version,
+    pricingSnapshot: snap,
+  };
+}
+
+/**
+ * 985 一站式用量计量扣费门面（严格单向依赖 995 CreditService 与 CreditQueryPort）：
+ * 1. estimateAndHold：保守估算预冻结并锁费率快照至 credit_holds.meta（BR-08, BR-14）
+ * 2. settleCommit：优先按锁定快照结算，零用量转 releaseHold，超预估透传 995 补扣（F-02, BR-14）
+ * 3. releaseHold：非 HELD 终态透传 995 保持幂等（F-03），HELD 态校验 freeOnFailure
+ * 4. meterAndConsume：轻量同步工具一步直扣
+ */
+export function createMeteringService(deps: MeteringServiceDeps) {
+  return {
+    async estimateAndHold(ctx: TenantContext, input: EstimateAndHoldInput): Promise<EstimateAndHoldResult> {
+      const rule = await deps.pricingService.getActiveMeterByKey(input.meterKey);
+      // BR-14：LLM 预估未显式传 inputCachedTokens 时按无缓存（0）保守估算
+      const conservativeUsage: MeteringUsageInput =
+        input.estimatedUsage.mode === 'LLM_TOKEN'
+          ? { ...input.estimatedUsage, inputCachedTokens: input.estimatedUsage.inputCachedTokens ?? 0 }
+          : input.estimatedUsage;
+
+      const calc = calculateUsageMetering({
+        rule: toPricingMeterRuleSnapshot(rule),
+        usage: conservativeUsage,
+        occurredAt: input.occurredAt ?? new Date(),
+        planCode: ctx.entitlements?.planCode,
+      });
+      if (calc.points <= 0) {
+        throw AppError.validation({ estimatedUsage: ['预估物理用量不能为零'] }, '预估物理用量不能为零');
+      }
+
+      const holdRes = await deps.creditService.holdCredits(ctx, {
+        estimatedPoints: calc.points,
+        meterKey: rule.meterKey,
+        idempotencyKey: input.idempotencyKey,
+        ttlSeconds: input.ttlSeconds,
+        allowOverdraft: input.allowOverdraft,
+        overdraftLimitPoints: input.overdraftLimitPoints,
+        storeId: ctx.storeId ?? null,
+        actorId: ctx.userId,
+        bizRefId: input.bizRefId ?? null,
+        meta: {
+          ...(input.meta ?? {}),
+          metering: {
+            meterKey: rule.meterKey,
+            rateCardVersion: rule.version,
+            pricingSnapshot: toPricingMeterRuleSnapshot(rule),
+            estimatedUsage: conservativeUsage,
+          },
+        },
+      });
+
+      return {
+        holdId: holdRes.holdId,
+        meterKey: rule.meterKey,
+        rateCardVersion: rule.version,
+        estimatedPoints: holdRes.estimatedPoints,
+        estimatedCostCnyMicros: calc.costCnyMicros,
+        expiresAt: holdRes.expiresAt,
+        netAvailableAfterHold: holdRes.netAvailableAfterHold,
+        replayed: holdRes.replayed,
+      };
+    },
+
+    async settleCommit(ctx: TenantContext, input: SettleCommitInput): Promise<SettleCommitResult> {
+      const hold = await deps.creditQueryPort.getHoldById(ctx, input.holdId);
+      if (!hold) {
+        throw AppError.of({ code: 'CREDIT_HOLD_NOT_FOUND', httpStatus: 404, message: '预冻结记录不存在' });
+      }
+
+      const lockedMeta = extractLockedMeteringMeta(hold.meta);
+      const rule =
+        lockedMeta?.pricingSnapshot ??
+        toPricingMeterRuleSnapshot(await deps.pricingService.getActiveMeterByKey(hold.meterKey));
+
+      // F-02：优先采用调用方显式传入的确定性 occurredAt，缺失时兜底取 hold.createdAt 防跨峰谷重试幂等冲突
+      const calc = calculateUsageMetering({
+        rule,
+        usage: input.actualUsage,
+        occurredAt: input.occurredAt ?? hold.createdAt,
+        planCode: ctx.entitlements?.planCode,
+      });
+
+      const rateCardVersion = lockedMeta?.rateCardVersion ?? rule.version;
+
+      // BR-14：全零实际用量自动转调 995 releaseHold，不写入 0 分无效扣款流水；
+      // P1-1：若 Hold 已处于 COMMITTED 终态，严禁伪装成 RELEASED_ZERO_USAGE 掩盖已扣款冲突
+      if (calc.points === 0) {
+        if (hold.status === 'COMMITTED') {
+          throw AppError.conflict('预冻结单已结算扣款，不能以零用量重放释放', 'BILLING_IDEMPOTENCY_CONFLICT');
+        }
+        const rel = await deps.creditService.releaseHold(ctx, { holdId: input.holdId, reason: 'ZERO_USAGE' });
+        if (rel.status === 'COMMITTED') {
+          throw AppError.conflict('预冻结单已结算扣款，不能以零用量重放释放', 'BILLING_IDEMPOTENCY_CONFLICT');
+        }
+        return {
+          settledMode: 'RELEASED_ZERO_USAGE',
+          holdId: rel.holdId,
+          actualPoints: 0,
+          costCnyMicros: 0,
+          revenueCnyMicros: 0,
+          rateCardVersion,
+          isOffPeak: calc.isOffPeak,
+          replayed: rel.replayed,
+        };
+      }
+
+      const commitRes = await deps.creditService.commitHold(ctx, {
+        holdId: input.holdId,
+        actualPoints: calc.points,
+        costCnyMicros: calc.costCnyMicros,
+        meterKey: hold.meterKey,
+        meta: {
+          ...(input.meta ?? {}),
+          metering: {
+            rateCardVersion,
+            isOffPeak: calc.isOffPeak,
+            breakdown: calc.breakdown,
+            actualUsage: input.actualUsage,
+          },
+        },
+      });
+
+      return {
+        settledMode: 'COMMITTED',
+        holdId: commitRes.holdId,
+        ledgerId: commitRes.ledgerId,
+        actualPoints: commitRes.actualPoints,
+        costCnyMicros: calc.costCnyMicros,
+        revenueCnyMicros: commitRes.revenueCnyMicros,
+        overdraftDelta: commitRes.overdraftDelta,
+        rateCardVersion,
+        isOffPeak: calc.isOffPeak,
+        lateCommitted: commitRes.lateCommitted,
+        replayed: commitRes.replayed,
+      };
+    },
+
+    async releaseHold(ctx: TenantContext, input: ReleaseHoldMeteringInput): Promise<ReleaseHoldResult> {
+      const hold = await deps.creditQueryPort.getHoldById(ctx, input.holdId);
+      // F-03：不存在或已处于任意终态（RELEASED/EXPIRED/COMMITTED）时直通 995 保持 404 与终态幂等语义
+      if (!hold || hold.status !== 'HELD') {
+        return deps.creditService.releaseHold(ctx, { holdId: input.holdId, reason: input.failureReason });
+      }
+      const lockedMeta = extractLockedMeteringMeta(hold.meta);
+      const rule =
+        lockedMeta?.pricingSnapshot ??
+        toPricingMeterRuleSnapshot(await deps.pricingService.getActiveMeterByKey(hold.meterKey));
+
+      if (!rule.freeOnFailure && !input.forceCancel) {
+        deps.logger.warn(
+          { traceId: ctx.traceId, tenantId: ctx.tenantId, holdId: hold.id, meterKey: hold.meterKey },
+          '计量规则禁止失败免扣释放，已拒绝 releaseHold',
+        );
+        throw AppError.conflict('当前计量规则不允许执行失败免扣释放', 'METERING_HOLD_RELEASE_NOT_ALLOWED');
+      }
+      return deps.creditService.releaseHold(ctx, { holdId: input.holdId, reason: input.failureReason });
+    },
+
+    async meterAndConsume(ctx: TenantContext, input: MeterAndConsumeInput): Promise<MeterAndConsumeResult> {
+      const rule = await deps.pricingService.getActiveMeterByKey(input.meterKey);
+      const calc = calculateUsageMetering({
+        rule: toPricingMeterRuleSnapshot(rule),
+        usage: input.actualUsage,
+        occurredAt: input.occurredAt ?? new Date(),
+        planCode: ctx.entitlements?.planCode,
+      });
+      if (calc.points === 0) {
+        return {
+          consumedPoints: 0,
+          costCnyMicros: 0,
+          revenueCnyMicros: 0,
+          rateCardVersion: rule.version,
+          isOffPeak: calc.isOffPeak,
+          replayed: false,
+        };
+      }
+      const res = await deps.creditService.consumeDirect(ctx, {
+        points: calc.points,
+        meterKey: rule.meterKey,
+        idempotencyKey: input.idempotencyKey,
+        costCnyMicros: calc.costCnyMicros,
+        allowOverdraft: input.allowOverdraft,
+        overdraftLimitPoints: input.overdraftLimitPoints,
+        storeId: ctx.storeId ?? null,
+        actorId: ctx.userId,
+        bizRefId: input.bizRefId ?? null,
+        meta: {
+          ...(input.meta ?? {}),
+          metering: {
+            rateCardVersion: rule.version,
+            isOffPeak: calc.isOffPeak,
+            breakdown: calc.breakdown,
+            actualUsage: input.actualUsage,
+          },
+        },
+      });
+      return {
+        ledgerId: res.ledgerId,
+        consumedPoints: res.consumedPoints,
+        costCnyMicros: calc.costCnyMicros,
+        revenueCnyMicros: res.revenueCnyMicros,
+        overdraftDelta: res.overdraftDelta,
+        rateCardVersion: rule.version,
+        isOffPeak: calc.isOffPeak,
+        replayed: res.replayed,
+      };
+    },
+  };
+}

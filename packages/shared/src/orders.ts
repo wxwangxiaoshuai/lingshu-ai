@@ -7,9 +7,8 @@ import type {
 } from './enums.js';
 import type { OrderId, PaymentTransactionId, RefundOrderId, TenantId, UserId } from './ids.js';
 
-/** 微元换算常量：1 元 = 1,000,000 微元，1 分 = 10,000 微元 */
-export const MICROS_PER_FEN = 10_000;
-export const MICROS_PER_YUAN = 1_000_000;
+import { MICROS_PER_FEN, MICROS_PER_YUAN } from './money.js';
+export { MICROS_PER_FEN, MICROS_PER_YUAN };
 
 /** 与 @lingshu/ui TagTone 对齐的状态徽章语义色相 */
 export type OrderStatusTone =

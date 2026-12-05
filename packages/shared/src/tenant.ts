@@ -1,7 +1,13 @@
-import type { SessionScope, SmsScene, UserRole } from './enums.js';
+import type { PlanCode, SessionScope, SmsScene, UserRole } from './enums.js';
 import type { FileId, StoreId, TenantId, TraceId, UserId } from './ids.js';
 
 export type { UserRole };
+
+/** 不可变租户商业化权益只读标签（由入口按需透传，严禁下层模块反查订阅表） */
+export interface TenantEntitlements {
+  /** 租户当前生效套餐编码（缺失时按无套餐折扣 10000 bps 兜底） */
+  readonly planCode?: PlanCode;
+}
 
 /**
  * 不可变多租户执行上下文：所有 API / Worker / Job 入口必须构造并透传
@@ -14,6 +20,7 @@ export interface TenantContext {
   readonly storeId?: StoreId;
   readonly userId: UserId;
   readonly role: UserRole;
+  readonly entitlements?: TenantEntitlements;
 }
 
 /** Redis Key 命名空间强制构造器：杜绝跨租户缓存串数 */
@@ -53,6 +60,18 @@ export const RedisKeys = {
   },
   kybFaceSession(tenantId: TenantId, faceSessionId: string): string {
     return `ls:${tenantId}:kyb:face_session:${faceSessionId}`;
+  },
+  catalogSku(skuCode: string): string {
+    return `ls:sys:catalog:sku:${skuCode}`;
+  },
+  catalogActiveList(): string {
+    return 'ls:sys:catalog:active_list';
+  },
+  pricingMeter(meterKey: string): string {
+    return `ls:sys:pricing:meter:${meterKey}`;
+  },
+  pricingActiveList(): string {
+    return 'ls:sys:pricing:active_list';
   },
 } as const;
 

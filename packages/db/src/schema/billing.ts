@@ -7,7 +7,7 @@ import type {
 } from '@lingshu/shared';
 
 /**
- * 订阅、独立通讯余额与平台计价倍率表定义（算力积分五表已独立迁至 schema/credit.ts）
+ * 订阅与独立通讯余额表定义（算力积分五表在 schema/credit.ts，商品目录与双轨计量计价表在 schema/catalog-pricing.ts）
  * 金额一律采用 BIGINT 整数微元（1 元 = 1,000,000 微元）
  */
 
@@ -89,28 +89,4 @@ export const telecomLedger = pgTable(
     uniqueIndex('uq_telecom_ledger_idem').on(t.tenantId, t.idempotencyKey),
     index('idx_telecom_ledger_tenant_time').on(t.tenantId, t.createdAt),
   ],
-);
-
-/** 平台级计价倍率热配置表（无 tenant_id，由管理端统一维护） */
-export const pricingRateCards = pgTable(
-  'pricing_rate_cards',
-  {
-    id: text('id').primaryKey(),
-    /** 全局唯一计量项标识（如 llm.deepseek-chat） */
-    meterKey: text('meter_key').notNull(),
-    /** 管理端与账单展示名称 */
-    displayName: text('display_name').notNull(),
-    /** 计量单位名称（如 1K Tokens / 次 / 分钟） */
-    unitName: text('unit_name').notNull(),
-    /** 平台单位采购成本基准（微元） */
-    baseCostCnyMicros: bigint('base_cost_cny_micros', { mode: 'number' }).notNull(),
-    /** 每计费单位折算扣除的算力积分点数 */
-    pointsPerUnit: bigint('points_per_unit', { mode: 'number' }).notNull(),
-    /** 加价基点（10000 = 1.0x，15000 = 1.5x） */
-    markupBps: integer('markup_bps').notNull().default(15000),
-    /** 是否启用：1-启用, 0-停用 */
-    enabled: integer('enabled').notNull().default(1),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [uniqueIndex('uq_pricing_meter_key').on(t.meterKey)],
 );

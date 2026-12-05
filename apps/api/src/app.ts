@@ -49,6 +49,18 @@ import { createCreditService, type CreditService } from './modules/credit/credit
 import { createPgCreditStore, type CreditStorePort } from './modules/credit/credit.store.js';
 import type { CreditEventHooks } from './modules/credit/domain/credit.types.js';
 import { registerMerchantCreditRoutes } from './modules/credit/merchant-credit.routes.js';
+import { registerAdminCatalogRoutes } from './modules/catalog-pricing/admin-catalog.routes.js';
+import { registerAdminPricingRoutes } from './modules/catalog-pricing/admin-pricing.routes.js';
+import { createRedisCatalogPricingCache } from './modules/catalog-pricing/catalog-pricing.cache.js';
+import { createPgCatalogPricingStore } from './modules/catalog-pricing/catalog-pricing.store.js';
+import { createCatalogService, type CatalogService } from './modules/catalog-pricing/catalog.service.js';
+import type {
+  CatalogPricingCachePort,
+  CatalogPricingStorePort,
+} from './modules/catalog-pricing/domain/catalog-pricing.types.js';
+import { registerMerchantCatalogRoutes } from './modules/catalog-pricing/merchant-catalog.routes.js';
+import { createMeteringService, type MeteringService } from './modules/catalog-pricing/metering.service.js';
+import { createPricingService, type PricingService } from './modules/catalog-pricing/pricing.service.js';
 import {
   createMockAliyunFourFactorAdapter,
   createProdAliyunFourFactorAdapter,
@@ -164,12 +176,19 @@ export interface KybCenterRuntime {
   readonly mockHuiyanState?: MockHuiyanState;
 }
 
+export interface CatalogPricingCenterRuntime {
+  readonly catalogService: CatalogService;
+  readonly pricingService: PricingService;
+  readonly meteringService: MeteringService;
+}
+
 declare module 'fastify' {
   interface FastifyInstance {
     orderCenter: OrderCenterRuntime;
     creditCenter: CreditCenterRuntime;
     fileCenter?: FileCenterRuntime;
     kybCenter?: KybCenterRuntime;
+    catalogPricingCenter?: CatalogPricingCenterRuntime;
   }
 }
 
@@ -196,6 +215,8 @@ export interface BuildAppOptions {
   readonly orderFulfillmentRegistry?: OrderFulfillmentRegistry;
   readonly mockWechatGatewayState?: MockWechatGatewayState;
   readonly orderSyncThrottle?: OrderSyncThrottlePort;
+  readonly catalogPricingStore?: CatalogPricingStorePort;
+  readonly catalogPricingCache?: CatalogPricingCachePort;
   readonly readinessCheck?: () => Promise<boolean>;
 }
 
@@ -454,6 +475,48 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
 
   let fileCenter: FileCenterRuntime | undefined;
   let kybCenter: KybCenterRuntime | undefined;
+  let catalogPricingCenter: CatalogPricingCenterRuntime | undefined;
+
+  if (opts.catalogPricingStore && opts.catalogPricingCache) {
+    const catalogService = createCatalogService({
+      store: opts.catalogPricingStore,
+      cache: opts.catalogPricingCache,
+      logger,
+    });
+    const pricingService = createPricingService({
+      store: opts.catalogPricingStore,
+      cache: opts.catalogPricingCache,
+      logger,
+    });
+    const meteringService = createMeteringService({
+      pricingService,
+      creditService,
+      creditQueryPort,
+      logger,
+    });
+    catalogPricingCenter = { catalogService, pricingService, meteringService };
+  } else if (dbHandle && redisHandle) {
+    const catalogPricingStore = opts.catalogPricingStore ?? createPgCatalogPricingStore(dbHandle.db);
+    const catalogPricingCache =
+      opts.catalogPricingCache ?? createRedisCatalogPricingCache(redisHandle.client, logger);
+    const catalogService = createCatalogService({
+      store: catalogPricingStore,
+      cache: catalogPricingCache,
+      logger,
+    });
+    const pricingService = createPricingService({
+      store: catalogPricingStore,
+      cache: catalogPricingCache,
+      logger,
+    });
+    const meteringService = createMeteringService({
+      pricingService,
+      creditService,
+      creditQueryPort,
+      logger,
+    });
+    catalogPricingCenter = { catalogService, pricingService, meteringService };
+  }
 
   if (dbHandle) {
     const fileStore = createPgFileStore(dbHandle.db);
@@ -554,6 +617,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   });
   if (fileCenter) app.decorate('fileCenter', fileCenter);
   if (kybCenter) app.decorate('kybCenter', kybCenter);
+  if (catalogPricingCenter) app.decorate('catalogPricingCenter', catalogPricingCenter);
 
   let isShuttingDown = false;
   const allowedOrigins = (env.CORS_ALLOWED_ORIGINS ?? '')
@@ -602,6 +666,12 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       registerMerchantTeamRoutes(merchantApp, { teamService, inviteService, guards });
       registerMerchantOrderRoutes(merchantApp, { orderService, guards });
       registerMerchantCreditRoutes(merchantApp, { creditQueryPort, guards });
+      if (catalogPricingCenter) {
+        registerMerchantCatalogRoutes(merchantApp, {
+          catalogService: catalogPricingCenter.catalogService,
+          guards,
+        });
+      }
     },
     { prefix: '/api/v1/merchant' },
   );
@@ -613,6 +683,16 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       registerAdminOverviewRoutes(adminApp, { tenantQueryPort, guards });
       registerAdminOrderRoutes(adminApp, { orderService, refundService, guards });
       registerAdminCreditRoutes(adminApp, { creditService, creditQueryPort, jobs: creditJobs, guards });
+      if (catalogPricingCenter) {
+        registerAdminCatalogRoutes(adminApp, {
+          catalogService: catalogPricingCenter.catalogService,
+          guards,
+        });
+        registerAdminPricingRoutes(adminApp, {
+          pricingService: catalogPricingCenter.pricingService,
+          guards,
+        });
+      }
       if (kybCenter) {
         registerAdminKybRoutes(adminApp, { kybAdminService: kybCenter.kybAdminService, guards });
       }

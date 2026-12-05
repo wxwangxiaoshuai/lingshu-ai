@@ -4,6 +4,7 @@
 
 | 需求 | 标题 | 规格 | 优先级 | 说明 |
 |---|---|---|---|---|
+| 984 | [订阅生命周期、商业履约与权益中心](984-subscription-entitlement-fulfillment/BRIEF.md) | standard | P1 | 建设消费 985（目录与计价）、994（支付与订单）、995（积分中心）及 996（租户与门店）的顶层商业编排与权益中台：落地租户订阅全生命周期状态机、升级补差（Proration）、预约降级、Add-on 同日到期对齐（Co-termination）、注册 994 支付/退款履约处理器、基于 RefundPolicyRegistry 三类策略（积分消耗比例 / 时间与月赠取低 / 配额空闲前置阻断）+ 客诉折让旁路的退款试算与逆向回滚、原子刷新 tenants.entitlements_snapshot，以及到期宽限/降级切换/按月发分守护任务。 |
 
 ## 进行中
 
@@ -14,6 +15,7 @@
 
 | 需求 | 标题 | 规格 | 优先级 | 说明 |
 |---|---|---|---|---|
+| 985 | [商品目录、计价引擎与用量计量中心](985-catalog-pricing-metering/BRIEF.md) | standard | P1 | 商业化规则与计量中台底座：清除旧占位表 `pricing_rate_cards`，落地 4 张版本化 PG 表（`catalog_skus`/`catalog_sku_versions`/`pricing_meters`/`pricing_meter_versions` + 同 `planCode` 唯一 `ACTIVE` 部分唯一索引）与 11 SKU + 4 规则幂等 Seed；沉淀 `packages/shared` 零浮点 `yuanStringToMicros`/`microsToYuanString`/bps 纯函数与 `TenantContext.entitlements` 只读扩展；实现 `packages/billing` BigInt 单次向上取整动态算价、双轨用量计量（LLM 四维 Token + 峰谷时段 + 红利归属）、毛利试算与声明式购买资格求值器；落地 Redis 5 分钟 TTL + 写后主动失效热缓存、双端物理隔离 API（`/api/v1/admin/{catalog,pricing}/*` 与 `/api/v1/merchant/catalog/*`）及单向串联 995 积分中心的 `MeteringService` 四方法门面，已通过代码评审闭环（P1/P2 全修复）、PG16 + Redis 7 真机全链路验收与全仓工程门禁。 |
 | 987 | [企业实名认证（KYB）与通用文件直传双端前端工作台](987-kyb-verification-ui/BRIEF.md) | standard | P1 | 承接 993 后端底座的双端前端闭环：沉淀 `@lingshu/ui` 业务无关 `FileUploader`（Presign→PUT→Confirm、内嵌原图直显预览与失效刷新、替换安全保护）与横向 `StepRail`；商家端 `/settings/kyb` 宽屏双栏与「认证信息 / 认证流水」双 Tab（状态总览触发进入横向 3 步自动核验、2.5s 刷脸轮询、人工复审撤回回填、短信解除、门禁抽屉原位闭环、全生命周期流水 Modal 与店长温和协作引导）；管理端 `/kyb` 筛选工作台（带右侧操作列）与独立详情页 `/kyb/:kybId`（双 Tab、原件直显、常用驳回原因快选、按单据聚合全生命周期流水与原位 Modal 查看），已通过代码复评、U1–U5 工程门禁、双端生产构建及本地真库浏览器全流程走查验收。 |
 | 991 | [独立积分中心双端前端工作台](991-credit-center-ui/BRIEF.md) | standard | P1 | 承接 995 独立积分中心底座的双端前端闭环：商家端 `/settings/billing` 双账本物理分区（算力积分资产总览、净可用/暂扣/透支/7天临期预警与一键定位、近 7/30 天按日消耗与入账趋势图及全列悬浮 Tooltip、独立活跃桶占比条、扣减顺位分桶表、变动流水东八区闭区间筛选、多店联动单店折叠与积分桶扣减明细抽屉，头像菜单摘要卡同步实时净可用）；管理端按去 ERP 化原则收拢至 `/tenants` 租户详情抽屉「算力积分」Tab（4 格资产、分桶/变动流水含财务成本与收入/在途冻结、静默幂等防穿仓人工调账、风控冻结解冻、前置说明「校准余额」）及右上角「手动账务校准」抽屉；沉淀 `@lingshu/ui` L2 组件（`ChartTrend`、`ChartDistributionBar`、`ScrollArea`）并登记画廊，通过三轮代码评审、U1–U5 门禁、`web-design-guidelines` 离线逐行审计与 PG17+Redis7 真库双端验收。 |
 | 992 | [支付订单中心与商业化收银台前端](992-payment-order-billing-ui/BRIEF.md) | standard | P1 | 承接 994 真实支付与订单中心底座的双端前端闭环：商家端订单与账单中心（`/settings/orders`）与双形态极简高定通用收银台（`OrderCashierModal` + `/cashier/:orderId`，支持微信扫码离线二维码、多渠道扩展位、5s 节流查单、刷新复用、零元单直通与主动关单），管理端跨租户订单与退款运维工作台（`/orders`，支持异常快捷视图、显式查询提交、冲突人工处置、按支付流水精准原路退款与双付专属退还）；补齐后端日期闭区间筛选、`hasDuplicatePaid` 单条 SQL 标记与可读订单号 `LS{YYYYMMDDHHmmss}{6位防重码}`；沉淀 `@lingshu/ui` L2 组件（`Accordion`、`DatePicker`、`DateRange`、收银台套件、表格固定列、抽屉遮罩与顶栏多主题切换）并完成二轮代码评审、PG17+Redis7 真库集成与浏览器走查验收。 |

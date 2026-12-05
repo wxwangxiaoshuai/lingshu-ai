@@ -1,0 +1,543 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <title>商品目录、计价引擎与用量计量中心 · 技术方案</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined&amp;icon_names=account_tree,code,database,folder,route,schema&amp;display=block">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/styles/github.min.css" media="(prefers-color-scheme: light)">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/styles/github-dark.min.css" media="(prefers-color-scheme: dark)">
+  <script defer src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/highlight.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/languages/typescript.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/languages/sql.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/languages/diff.min.js"></script>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --project-accent: #1d5bd6;
+      --system-accent: #1d5bd6;
+      --accent: var(--project-accent, var(--system-accent));
+      --page: #f7f8fa;
+      --panel: #ffffff;
+      --soft: #eff2f7;
+      --ink: #141c2b;
+      --muted: #526074;
+      --line: #d8dfe9;
+      font-family: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--page);
+      color: var(--ink);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --project-accent: #5b93ff;
+        --page: #11151d;
+        --panel: #19202b;
+        --soft: #212a38;
+        --ink: #edf1f7;
+        --muted: #aebbd0;
+        --line: #344052;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      max-width: 78rem;
+      margin: 0 auto;
+      padding: 0 clamp(1rem, 4vw, 3.5rem);
+      line-height: 1.7;
+      accent-color: var(--accent);
+    }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    a { color: inherit; text-decoration-color: var(--accent); text-underline-offset: .25em; }
+    p, ul { margin: .6rem 0 0; }
+    h1, h2, h3 { margin: 0; line-height: 1.25; }
+    h1 { font-size: clamp(2.1rem, 4vw, 3.2rem); letter-spacing: -.04em; text-wrap: balance; }
+    h2 { font-size: clamp(1.4rem, 2.8vw, 1.9rem); }
+    h3 { font-size: 1.1rem; }
+    .hero {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+      gap: clamp(1.25rem, 4vw, 3rem);
+      align-items: center;
+      padding-block: clamp(2.2rem, 7vw, 4.8rem) clamp(1.6rem, 4vw, 3rem);
+      border-top: 4px solid var(--accent);
+    }
+    .eyebrow { margin: 0 0 .7rem; color: var(--muted); font-size: .85rem; font-weight: 650; }
+    .lead { max-width: 34em; margin-top: .9rem; color: var(--muted); font-size: 1.06rem; }
+    .hero-graphic, .diagram, .table-scroll {
+      min-width: 0;
+      border: 1px solid var(--line);
+      border-radius: 1rem;
+      background: var(--panel);
+    }
+    .hero-graphic { margin: 0; padding: clamp(.6rem, 1.6vw, 1.15rem); }
+    .hero-graphic svg { display: block; width: 100%; height: auto; color: var(--ink); }
+    .hero-graphic .track { fill: none; stroke: var(--line); }
+    .hero-graphic .route { fill: none; stroke: var(--accent); stroke-width: 2.5; }
+    .hero-graphic .arrow { fill: var(--accent); }
+    .hero-graphic .node { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; }
+    .hero-graphic .node-primary { fill: var(--soft); stroke: var(--accent); stroke-width: 2; }
+    .hero-graphic .node-kind { fill: var(--muted); font-size: 13px; }
+    .hero-graphic .node-label { fill: currentColor; font-size: 18px; font-weight: 650; }
+    nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: .4rem 1.25rem;
+      padding-block: .8rem;
+      border-block: 1px solid var(--line);
+      font-size: .92rem;
+    }
+    main { padding-bottom: 4rem; }
+    section { padding-block: clamp(1.5rem, 4vw, 2.6rem); border-bottom: 1px solid var(--line); }
+    section > p, section > ul { max-width: 60em; }
+    section > h3 { margin-top: 1.4rem; }
+    figure { margin: 1rem 0 0; }
+    .diagram, .table-scroll { padding: clamp(.75rem, 2vw, 1.25rem); }
+    .diagram-output, .table-scroll, pre { overflow-x: auto; }
+    .diagram-output > svg {
+      display: block;
+      width: clamp(calc(var(--diagram-width) * .85), 100%, var(--diagram-width));
+      max-width: none !important;
+      height: auto;
+      margin-inline: auto;
+    }
+    figcaption, summary { color: var(--muted); font-size: .9rem; }
+    .diagram-output:not([hidden]) + figcaption { margin-top: .8rem; }
+    summary { cursor: pointer; margin-top: .45rem; }
+    table { width: 100%; border-collapse: collapse; text-align: left; font-size: .93rem; }
+    th, td { padding: .5rem .7rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+    pre, code { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; }
+    pre {
+      margin: .7rem 0 0;
+      padding: .9rem 1rem;
+      border: 1px solid var(--line);
+      border-radius: .65rem;
+      background: var(--soft);
+      font-size: .86rem;
+      line-height: 1.58;
+      tab-size: 2;
+    }
+    pre > code.hljs { padding: 0; background: transparent; }
+    :not(pre) > code { overflow-wrap: anywhere; }
+    .material-symbols-outlined { display: none; }
+    .symbols-ready .material-symbols-outlined {
+      display: inline-block;
+      margin-inline-end: .4rem;
+      vertical-align: -.12em;
+      color: var(--muted);
+      font: normal 1.25rem/1 "Material Symbols Outlined";
+      font-feature-settings: "liga";
+      white-space: nowrap;
+    }
+    @media (max-width: 46rem) {
+      .hero { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div>
+      <p class="eyebrow">技术方案 · 开发者审阅</p>
+      <h1>商品目录、计价引擎与用量计量中心</h1>
+      <p class="lead">建设版本化热更新的商品 SKU 目录、COGS 与积分扣减双轨解耦的纯函数算价内核，以及单向串联积分中心的一站式计量扣费门面。</p>
+    </div>
+    <figure class="hero-graphic">
+      <svg viewBox="0 0 540 230" role="img" aria-labelledby="hero-title hero-desc">
+        <title id="hero-title">商业化规则与计量扣费主链路</title>
+        <desc id="hero-desc">左侧版本化商品与计价规则经由中间纯函数双轨算价引擎，单向接入右侧积分中心完成预冻结、结算与收入归因。</desc>
+        <defs>
+          <marker id="hero-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+            <path class="arrow" d="M0 0 L8 4 L0 8 Z"></path>
+          </marker>
+        </defs>
+        <path class="track" d="M18 43H522 M18 187H522 M270 16V214" stroke-dasharray="4 5"></path>
+        <path class="route" d="M150 116H190" marker-end="url(#hero-arrow)"></path>
+        <path class="route" d="M350 116H390" marker-end="url(#hero-arrow)"></path>
+        <rect class="node" x="14" y="78" width="136" height="76" rx="10"></rect>
+        <rect class="node-primary" x="192" y="66" width="156" height="100" rx="12"></rect>
+        <rect class="node" x="392" y="78" width="134" height="76" rx="10"></rect>
+        <g text-anchor="middle">
+          <text class="node-kind" x="82" y="104">PG 版本化 + Redis 5m</text>
+          <text class="node-label" x="82" y="132">商品与计价规则</text>
+          <text class="node-kind" x="270" y="102">BigInt 零 I/O 纯函数</text>
+          <text class="node-label" x="270" y="130">双轨算价引擎</text>
+          <text class="node-kind" x="459" y="104">单向注入 CreditService</text>
+          <text class="node-label" x="459" y="132">积分中心账本</text>
+        </g>
+      </svg>
+      <figcaption>商业化规则热更新、双轨算价与单向积分结算三段解耦关系</figcaption>
+    </figure>
+  </header>
+
+  <nav aria-label="页内目录">
+    <a href="#arch">整体架构与原则</a>
+    <a href="#schema">数据结构</a>
+    <a href="#flow">核心数据流程</a>
+    <a href="#abstractions">模块抽象</a>
+    <a href="#files">变更文件与核心代码</a>
+    <a href="#summary">方案小结</a>
+  </nav>
+
+  <main>
+    <section id="arch">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">account_tree</span>整体架构与设计原则</h2>
+      <ul>
+        <li><strong>单向依赖边界</strong>：<code>catalog-pricing</code> 仅单向注入 <code>CreditService</code> 与 <code>CreditQueryPort</code>（新增 <code>getHoldById</code> 只读方法），零导入订单中心与订阅表；套餐折扣标签仅只读消费 <code>TenantContext.entitlements?.planCode</code>。</li>
+        <li><strong>纯函数与 BigInt 零漂移</strong>：商品周期价、升级补差、Add-on 同日对齐、LLM 四维 Token 峰谷 COGS 与双轨扣分全部位于 <code>packages/billing</code>，多因子乘除中间态统一 <code>BigInt</code> 向上取整。</li>
+        <li><strong>双端物理隔离与无状态缓存</strong>：管理端 <code>/api/v1/admin/catalog/*</code>、<code>/api/v1/admin/pricing/*</code>（<code>admin.pricing.manage</code>）与商家端 <code>/api/v1/merchant/catalog/*</code>（<code>billing.view</code>）严格隔离；进程内零缓存，统一外置 PostgreSQL + Redis（5 分钟 TTL + 事务提交后主动失效）。</li>
+      </ul>
+      <figure class="diagram" data-diagram>
+        <div class="diagram-output" tabindex="0" hidden></div>
+        <figcaption>模块职责划分、三域路由隔离与单向依赖流向</figcaption>
+        <details>
+          <summary>查看图源</summary>
+          <pre data-mermaid>flowchart TB
+  accTitle: 整体架构与单向依赖关系
+  subgraph Entry["接入层（apps/api 三域路由）"]
+    AdminCat["/api/v1/admin/catalog/*"]
+    AdminPri["/api/v1/admin/pricing/*"]
+    MerchCat["/api/v1/merchant/catalog/*"]
+    Caller["Agent / Worker / 订阅中心"]
+  end
+  subgraph Core["apps/api/src/modules/catalog-pricing"]
+    CatSvc["CatalogService"]
+    PriSvc["PricingService"]
+    MetSvc["MeteringService"]
+    Store["PgCatalogPricingStore"]
+    Cache["RedisCatalogPricingCache"]
+  end
+  subgraph Pure["packages/billing 纯函数内核"]
+    SkuEng["catalog-pricing.ts"]
+    UseEng["usage-metering.ts"]
+  end
+  subgraph Credit["apps/api/src/modules/credit"]
+    CrdSvc["CreditService"]
+    CrdQry["CreditQueryPort.getHoldById"]
+  end
+  PG[("PostgreSQL 16")]
+  Redis[("Redis 7")]
+  AdminCat --&gt; CatSvc
+  MerchCat --&gt; CatSvc
+  AdminPri --&gt; PriSvc
+  Caller --&gt; CatSvc
+  Caller --&gt; MetSvc
+  CatSvc --&gt; SkuEng
+  CatSvc --&gt; Store
+  CatSvc --&gt; Cache
+  PriSvc --&gt; UseEng
+  PriSvc --&gt; Store
+  PriSvc --&gt; Cache
+  MetSvc --&gt; PriSvc
+  MetSvc --&gt; UseEng
+  MetSvc --&gt; CrdSvc
+  MetSvc --&gt; CrdQry
+  Store --&gt; PG
+  Cache --&gt; Redis</pre>
+        </details>
+      </figure>
+    </section>
+
+    <section id="schema">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">database</span>数据结构</h2>
+      <p>迁移 <code>0009_catalog_pricing_metering.sql</code> 清除旧占位表 <code>pricing_rate_cards</code>，新建 4 张平台级无物理外键表，全表全字段带中文 <code>COMMENT</code>。</p>
+      <figure class="diagram" data-diagram>
+        <div class="diagram-output" tabindex="0" hidden></div>
+        <figcaption>版本化商品目录与双轨计量规则实体关系（主表保存即生效，快照表永久不可变）</figcaption>
+        <details>
+          <summary>查看图源</summary>
+          <pre data-mermaid>erDiagram
+  accTitle: 商品目录与计量计价数据模型
+  catalog_skus ||--o{ catalog_sku_versions : "逻辑关联 sku_id"
+  pricing_meters ||--o{ pricing_meter_versions : "逻辑关联 meter_id"
+  catalog_skus {
+    text id PK "sku_前缀主键"
+    text sku_code UK "全局唯一商品编码"
+    text sku_type "PLAN/TRIAL_PACK/CREDIT_PACK/ADDON"
+    text plan_code "绑定套餐编码(部分唯一)"
+    text display_name "对外展示名"
+    text badge_text "主推短角标(&lt;=8字,可空)"
+    boolean highlight "是否主推高亮"
+    integer sort_order "展示排序权重"
+    text status "DRAFT/ACTIVE/ARCHIVED"
+    integer version "当前生效版本号"
+    bigint base_price_micros "基础标价(微元,>=0)"
+    jsonb cycle_discounts "周期折扣与年付赠分"
+    jsonb payload "权益或积分配置"
+    jsonb eligibility_rule "声明式购买资格规则(可空)"
+    timestamptz updated_at "更新时间(UTC)"
+  }
+  catalog_sku_versions {
+    text id PK "skuv_前缀主键"
+    text sku_id "逻辑关联主表ID"
+    text sku_code UK "与version复合唯一"
+    integer version UK "快照版本号"
+    jsonb snapshot "不可变SKU快照"
+    text created_by "操作人ID"
+    timestamptz created_at "创建时间(UTC)"
+  }
+  pricing_meters {
+    text id PK "mtr_前缀主键"
+    text meter_key UK "全局唯一计量标识"
+    text display_name "展示名称"
+    text mode "LLM_TOKEN或FLAT_UNIT"
+    text status "DRAFT/ACTIVE/ARCHIVED"
+    integer version "当前生效版本号"
+    jsonb cost_config "四维Token+峰谷或单位进价"
+    jsonb charge_config "COST_MARKUP或FIXED_POINTS"
+    boolean free_on_failure "失败是否免扣"
+    jsonb plan_discount_bps "套餐折扣基点映射"
+    timestamptz updated_at "更新时间(UTC)"
+  }
+  pricing_meter_versions {
+    text id PK "mtrv_前缀主键"
+    text meter_id "逻辑关联主表ID"
+    text meter_key UK "与version复合唯一"
+    integer version UK "快照版本号"
+    jsonb snapshot "不可变规则快照"
+    text created_by "操作人ID"
+    timestamptz created_at "创建时间(UTC)"
+  }</pre>
+        </details>
+      </figure>
+      <ul>
+        <li><strong>部分唯一硬约束</strong>：<code>uq_catalog_skus_active_plan_code</code> 限定 <code>WHERE status = 'ACTIVE' AND plan_code IS NOT NULL AND sku_type IN ('PLAN', 'TRIAL_PACK')</code>，在数据库事务层防止同一 <code>planCode</code> 并发生效冲突。</li>
+        <li><strong>Hold 锁快照复用</strong>：复用积分中心现有 <code>credit_holds.meta</code>（<code>jsonb</code>）写入 <code>meta.metering.pricingSnapshot</code> 与 <code>rateCardVersion</code>，无需改动积分中心表结构。</li>
+      </ul>
+    </section>
+
+    <section id="flow">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">route</span>核心数据流程</h2>
+      <p>两阶段计量在 <code>estimateAndHold</code> 阶段锁定当前生效费率快照，<code>settleCommit</code> 严格按锁定快照核算真实积分与 COGS 进价；全 0 用量自动转调 <code>releaseHold</code>，超预估透传积分中心原子补扣。</p>
+      <figure class="diagram" data-diagram>
+        <div class="diagram-output" tabindex="0" hidden></div>
+        <figcaption>两阶段计量预冻结、锁费率结算与失败免扣释放时序</figcaption>
+        <details>
+          <summary>查看图源</summary>
+          <pre data-mermaid>sequenceDiagram
+  accTitle: 两阶段计量与积分结算时序
+  participant Caller as Agent / Worker
+  participant Met as MeteringService
+  participant Pri as PricingService
+  participant Eng as usage-metering
+  participant Crd as CreditService / QueryPort
+  Caller-&gt;&gt;Met: estimateAndHold(ctx, meterKey, estimatedUsage, idemKey)
+  Met-&gt;&gt;Pri: getActiveMeterByKey(meterKey)
+  Pri--&gt;&gt;Met: activeRule(含version)
+  Met-&gt;&gt;Eng: calculateUsageMetering(无缓存保守估算)
+  Eng--&gt;&gt;Met: estimatedPoints
+  Met-&gt;&gt;Crd: holdCredits(estimatedPoints, meta.metering.pricingSnapshot)
+  Crd--&gt;&gt;Met: holdId
+  Met--&gt;&gt;Caller: holdId + estimatedPoints
+  alt 执行成功
+    Caller-&gt;&gt;Met: settleCommit(ctx, holdId, actualUsage, occurredAt)
+    Met-&gt;&gt;Crd: creditQueryPort.getHoldById(ctx, holdId)
+    Crd--&gt;&gt;Met: hold(含锁定pricingSnapshot)
+    Met-&gt;&gt;Eng: calculateUsageMetering(lockedRule, actualUsage)
+    Eng--&gt;&gt;Met: actualPoints + costCnyMicros
+    alt actualPoints == 0
+      Met-&gt;&gt;Crd: releaseHold(holdId, ZERO_USAGE)
+      Crd--&gt;&gt;Met: RELEASED
+    else actualPoints &gt; 0
+      Met-&gt;&gt;Crd: commitHold(holdId, actualPoints, costCnyMicros)
+      Crd--&gt;&gt;Met: ledgerId + revenueCnyMicros
+    end
+  else 执行失败
+    Caller-&gt;&gt;Met: releaseHold(ctx, holdId, failureReason)
+    Met-&gt;&gt;Crd: getHoldById校验freeOnFailure后调用releaseHold
+    Crd--&gt;&gt;Met: RELEASED
+  end</pre>
+        </details>
+      </figure>
+    </section>
+
+    <section id="abstractions">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">schema</span>模块抽象</h2>
+      <figure class="diagram" data-diagram>
+        <div class="diagram-output" tabindex="0" hidden></div>
+        <figcaption>显式工厂注入的 Service、Port 与纯函数依赖关系</figcaption>
+        <details>
+          <summary>查看图源</summary>
+          <pre data-mermaid>classDiagram
+  accTitle: catalog-pricing 核心服务与端口抽象
+  class CatalogService {
+    +createSku(ctx, input)
+    +updateSku(ctx, skuCode, input)
+    +updateSkuStatus(ctx, skuCode, status)
+    +listActivePublicSkus(skuType?)
+    +getSkuVersionSnapshot(skuCode, version)
+    +quoteSkuPrice(input)
+  }
+  class PricingService {
+    +createMeter(ctx, input)
+    +updateMeter(ctx, meterKey, input)
+    +getActiveMeterByKey(meterKey)
+    +simulateMargin(input)
+  }
+  class MeteringService {
+    +estimateAndHold(ctx, input)
+    +settleCommit(ctx, input)
+    +releaseHold(ctx, input)
+    +meterAndConsume(ctx, input)
+  }
+  class CatalogPricingStorePort {
+    &lt;&lt;interface&gt;&gt;
+    +createSkuWithVersion(input)
+    +updateSkuWithVersion(skuCode, input)
+    +createMeterWithVersion(input)
+    +updateMeterWithVersion(meterKey, input)
+  }
+  class CatalogPricingCachePort {
+    &lt;&lt;interface&gt;&gt;
+    +getSku(skuCode)
+    +invalidateSku(skuCode)
+    +getMeter(meterKey)
+    +invalidateMeter(meterKey)
+  }
+  CatalogService --&gt; CatalogPricingStorePort
+  CatalogService --&gt; CatalogPricingCachePort
+  PricingService --&gt; CatalogPricingStorePort
+  PricingService --&gt; CatalogPricingCachePort
+  MeteringService --&gt; PricingService</pre>
+        </details>
+      </figure>
+    </section>
+
+    <section id="files">
+      <h2><span class="material-symbols-outlined" aria-hidden="true">folder</span>变更文件与核心代码</h2>
+      <pre tabindex="0"><code class="language-diff">packages/shared/src/
+! enums.ts                                  # 新增目录/计价枚举与 PLAN_CODE_RANKS 权威等级序
+! ids.ts                                    # 新增 sku_ / skuv_ / mtr_ / mtrv_ Branded ID
+! errors.ts                                 # 新增目录、计价与计量释放错误码
+! tenant.ts                                 # 扩展 TenantContext.entitlements? 与 ls:sys:* RedisKeys
++ catalog-pricing.ts                        # SKU Payload、双轨计价配置与公开 DTO Zod 契约
+
+packages/db/
+! src/schema/billing.ts                     # 删除初版 pricingRateCards 占位表
++ src/schema/catalog-pricing.ts             # catalog_skus / versions 与 pricing_meters / versions
++ src/repositories/catalog-pricing.repository.ts
++ migrations/0009_catalog_pricing_metering.sql
+
+packages/billing/src/
++ domain/catalog-pricing.ts                 # 动态 SKU 周期价、升级补差、Add-on、加油包单点价值
++ domain/usage-metering.ts                  # BigInt 双轨计量、峰谷判定、毛利试算纯函数
++ domain/catalog-seed-data.ts               # 11 个 SKU 与 4 条主力计量规则预置基线
+
+apps/api/src/
+! modules/credit/credit-query.port.ts       # 新增 getHoldById(ctx, holdId) 最小只读暴露
++ modules/catalog-pricing/catalog-pricing.store.ts
++ modules/catalog-pricing/catalog-pricing.cache.ts
++ modules/catalog-pricing/catalog.service.ts
++ modules/catalog-pricing/pricing.service.ts
++ modules/catalog-pricing/metering.service.ts
++ modules/catalog-pricing/catalog-pricing.seed.ts
++ modules/catalog-pricing/admin-catalog.routes.ts
++ modules/catalog-pricing/admin-pricing.routes.ts
++ modules/catalog-pricing/merchant-catalog.routes.ts
+! app.ts                                    # 装配 catalogPricingCenter 并挂载三域隔离路由</code></pre>
+
+      <h3><span class="material-symbols-outlined" aria-hidden="true">code</span>拟议核心代码：BigInt 单次取整双轨计量（<code>packages/billing/src/domain/usage-metering.ts</code>）</h3>
+      <pre tabindex="0"><code class="language-typescript">// [拟议代码] 保留未除缩放分子，COGS 与 COST_MARKUP 各自全局单次 ceilDivBigInt，杜绝叠加取整失真
+const rawPeakCostScaled =
+  inUncached * pUncached + inCached * pCached + cacheWrite * pCacheWrite + outTokens * pOutput;
+const actualCostMicros = ceilDivBigInt(rawPeakCostScaled * offPeakBps, 1_000_000n * 10_000n);
+
+const effectiveCachedPrice =
+  rule.chargeConfig.cacheBenefitMode === 'PLATFORM_ARBITRAGE' ? pUncached : pCached;
+const rawBasisPeakScaled =
+  inUncached * pUncached + inCached * effectiveCachedPrice + cacheWrite * pCacheWrite + outTokens * pOutput;
+const chargeOffPeakBps = rule.chargeConfig.offPeakBenefitMode === 'PASS_THROUGH' ? offPeakBps : 10_000n;
+
+const numerator = rawBasisPeakScaled * chargeOffPeakBps * BigInt(rule.chargeConfig.markupBps) * planDiscountBps;
+const denominator = 1_000_000n * BigInt(rule.chargeConfig.pointFaceValueMicros) * 10_000n * 10_000n * 10_000n;
+const computedPoints = ceilDivBigInt(numerator, denominator);
+const finalPoints = computedPoints &lt; 1n ? 1 : Number(computedPoints); // 正向用量防白嫖最低 1 点</code></pre>
+
+      <h3><span class="material-symbols-outlined" aria-hidden="true">code</span>拟议核心代码：锁费率结算与零用量转释放（<code>metering.service.ts</code>）</h3>
+      <pre tabindex="0"><code class="language-typescript">// [拟议代码] settleCommit 优先读取 Hold.meta 锁定的费率快照；occurredAt 缺省取 hold.createdAt 防重试漂移
+const hold = await deps.creditQueryPort.getHoldById(ctx, input.holdId);
+const lockedMeta = extractLockedMeteringMeta(hold.meta);
+const rule = lockedMeta?.pricingSnapshot ?? (await deps.pricingService.getActiveMeterByKey(hold.meterKey));
+
+const calc = calculateUsageMetering({
+  rule,
+  usage: input.actualUsage,
+  occurredAt: input.occurredAt ?? hold.createdAt,
+  planCode: ctx.entitlements?.planCode,
+});
+
+if (calc.points === 0) {
+  return deps.creditService.releaseHold(ctx, { holdId: input.holdId, reason: 'ZERO_USAGE' });
+}
+return deps.creditService.commitHold(ctx, {
+  holdId: input.holdId,
+  actualPoints: calc.points,
+  costCnyMicros: calc.costCnyMicros,
+  meterKey: hold.meterKey,
+  meta: { ...(input.meta ?? {}), metering: { rateCardVersion: rule.version, isOffPeak: calc.isOffPeak } },
+});</code></pre>
+    </section>
+
+    <section id="summary">
+      <h2>方案小结</h2>
+      <p>本方案以 4 张无物理外键版本化表 + Redis 5 分钟热缓存替代静态常量与旧占位表，将商业化算价与 LLM 四维峰谷双轨计量全部收口在 BigInt 零 I/O 纯函数内核，并通过在积分中心最小暴露 <code>getHoldById</code> 守住模块单向边界。所有高风险并发与精度边界均由部分唯一索引、<code>BigInt</code> 精确向上取整及锁定费率快照兜底。</p>
+    </section>
+  </main>
+
+  <script type="module">
+    window.hljs?.highlightAll();
+    document.fonts.load('20px "Material Symbols Outlined"').then(fonts => {
+      if (fonts.length) document.documentElement.classList.add('symbols-ready');
+    }).catch(() => {});
+
+    const diagrams = [...document.querySelectorAll('[data-diagram]')];
+    if (diagrams.length) {
+      try {
+        const { default: mermaid } = await import('https://cdn.jsdelivr.net/npm/mermaid@11.16.0/dist/mermaid.esm.min.mjs');
+        const colorScheme = matchMedia('(prefers-color-scheme: dark)');
+        let pending = Promise.resolve();
+        let renderedTheme;
+
+        async function renderDiagrams() {
+          const theme = colorScheme.matches ? 'dark' : 'neutral';
+          if (theme === renderedTheme) return;
+          mermaid.initialize({
+            startOnLoad: false,
+            securityLevel: 'strict',
+            suppressErrorRendering: true,
+            htmlLabels: false,
+            theme,
+            fontFamily: getComputedStyle(document.body).fontFamily
+          });
+          for (const [index, figure] of diagrams.entries()) {
+            const output = figure.querySelector('.diagram-output');
+            const source = figure.querySelector('[data-mermaid]');
+            try {
+              const { svg } = await mermaid.render(`review-${theme}-${index + 1}`, source.textContent.trim());
+              output.innerHTML = svg;
+              const drawing = output.querySelector('svg');
+              drawing.style.setProperty('--diagram-width', `${drawing.viewBox.baseVal.width}px`);
+              output.hidden = false;
+              source.closest('details').hidden = true;
+            } catch (error) {
+              output.hidden = true;
+              source.closest('details').hidden = false;
+              console.warn('图表未能绘制', error);
+            }
+          }
+          renderedTheme = theme;
+        }
+
+        function scheduleRender() {
+          pending = pending.then(renderDiagrams);
+        }
+
+        colorScheme.addEventListener('change', scheduleRender);
+        scheduleRender();
+      } catch (error) {
+        console.warn('图表组件未能加载', error);
+      }
+    }
+  </script>
+</body>
+</html>

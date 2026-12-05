@@ -22,6 +22,10 @@ export type TeamJoinRequestId = Brand<string, 'TeamJoinRequestId'>;
 export type OrderId = Brand<string, 'OrderId'>;
 export type PaymentTransactionId = Brand<string, 'PaymentTransactionId'>;
 export type RefundOrderId = Brand<string, 'RefundOrderId'>;
+export type CatalogSkuId = Brand<string, 'CatalogSkuId'>;
+export type CatalogSkuVersionId = Brand<string, 'CatalogSkuVersionId'>;
+export type PricingMeterId = Brand<string, 'PricingMeterId'>;
+export type PricingMeterVersionId = Brand<string, 'PricingMeterVersionId'>;
 
 /** 无登录态系统支付/退款回调及定时关单任务专用审计操作人 ID */
 export const SYSTEM_PAYMENT_ACTOR_ID = 'usr_system_payment' as UserId;
@@ -66,6 +70,10 @@ export const OrderIdSchema = z
   .transform((val) => val as OrderId);
 export const PaymentTransactionIdSchema = brandedIdSchema<PaymentTransactionId>('pay', '支付交易 ID');
 export const RefundOrderIdSchema = brandedIdSchema<RefundOrderId>('rfd', '退款单 ID');
+export const CatalogSkuIdSchema = brandedIdSchema<CatalogSkuId>('sku', '商品 SKU ID');
+export const CatalogSkuVersionIdSchema = brandedIdSchema<CatalogSkuVersionId>('skuv', '商品版本快照 ID');
+export const PricingMeterIdSchema = brandedIdSchema<PricingMeterId>('mtr', '计量规则 ID');
+export const PricingMeterVersionIdSchema = brandedIdSchema<PricingMeterVersionId>('mtrv', '计量规则快照 ID');
 
 /**
  * 生成带业务前缀的全局唯一 ID（时间有序前缀 + 随机熵）
@@ -120,4 +128,8 @@ export const IdFactory = {
   order: () => createOrderNo(),
   paymentTx: () => createPrefixedId<PaymentTransactionId>('pay'),
   refundOrder: () => createPrefixedId<RefundOrderId>('rfd'),
+  catalogSku: () => createPrefixedId<CatalogSkuId>('sku'),
+  catalogSkuVersion: () => createPrefixedId<CatalogSkuVersionId>('skuv'),
+  pricingMeter: () => createPrefixedId<PricingMeterId>('mtr'),
+  pricingMeterVersion: () => createPrefixedId<PricingMeterVersionId>('mtrv'),
 } as const;

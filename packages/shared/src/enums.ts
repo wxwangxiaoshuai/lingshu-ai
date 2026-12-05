@@ -10,6 +10,14 @@ export const PLAN_CODES = ['KYB_TRIAL', 'STARTER', 'GROWTH', 'FLAGSHIP'] as cons
 export const PlanCodeSchema = z.enum(PLAN_CODES);
 export type PlanCode = z.infer<typeof PlanCodeSchema>;
 
+/** 套餐升降级权威业务等级序（严禁依赖前端展示 sortOrder） */
+export const PLAN_CODE_RANKS: Readonly<Record<PlanCode, number>> = {
+  KYB_TRIAL: 0,
+  STARTER: 1,
+  GROWTH: 2,
+  FLAGSHIP: 3,
+};
+
 /** 订阅计费周期 */
 export const BILLING_CYCLES = ['MONTHLY', 'QUARTERLY', 'YEARLY'] as const;
 export const BillingCycleSchema = z.enum(BILLING_CYCLES);
@@ -270,3 +278,38 @@ export type RefundOrderStatus = z.infer<typeof RefundOrderStatusSchema>;
 export const PAYMENT_CHANNEL_CODES = ['WECHAT_NATIVE', 'WECHAT_JSAPI', 'ZERO_AMOUNT'] as const;
 export const PaymentChannelCodeSchema = z.enum(PAYMENT_CHANNEL_CODES);
 export type PaymentChannelCode = z.infer<typeof PaymentChannelCodeSchema>;
+
+/** 商业化商品目录：SKU 分类 */
+export const CATALOG_SKU_TYPES = ['PLAN', 'TRIAL_PACK', 'CREDIT_PACK', 'ADDON'] as const;
+export const CatalogSkuTypeSchema = z.enum(CATALOG_SKU_TYPES);
+export type CatalogSkuType = z.infer<typeof CatalogSkuTypeSchema>;
+
+/** 商业化商品目录：SKU 生命周期状态 */
+export const CATALOG_STATUSES = ['DRAFT', 'ACTIVE', 'ARCHIVED'] as const;
+export const CatalogStatusSchema = z.enum(CATALOG_STATUSES);
+export type CatalogStatus = z.infer<typeof CatalogStatusSchema>;
+
+/** 用量计量计价规则：生命周期状态 */
+export const PRICING_METER_STATUSES = ['DRAFT', 'ACTIVE', 'ARCHIVED'] as const;
+export const PricingMeterStatusSchema = z.enum(PRICING_METER_STATUSES);
+export type PricingMeterStatus = z.infer<typeof PricingMeterStatusSchema>;
+
+/** 用量计量计价规则：计费形态 */
+export const PRICING_METER_MODES = ['LLM_TOKEN', 'FLAT_UNIT'] as const;
+export const PricingMeterModeSchema = z.enum(PRICING_METER_MODES);
+export type PricingMeterMode = z.infer<typeof PricingMeterModeSchema>;
+
+/** 用量计量计价规则：通用按量步长取整方式 */
+export const FLAT_UNIT_ROUNDING_MODES = ['CEIL', 'EXACT'] as const;
+export const FlatUnitRoundingModeSchema = z.enum(FLAT_UNIT_ROUNDING_MODES);
+export type FlatUnitRoundingMode = z.infer<typeof FlatUnitRoundingModeSchema>;
+
+/** 用量计量计价规则：对外扣分策略 */
+export const CHARGING_STRATEGIES = ['COST_MARKUP', 'FIXED_POINTS'] as const;
+export const ChargingStrategySchema = z.enum(CHARGING_STRATEGIES);
+export type ChargingStrategy = z.infer<typeof ChargingStrategySchema>;
+
+/** 用量计量计价规则：峰谷/缓存红利归属模式 */
+export const BENEFIT_ALLOCATION_MODES = ['PASS_THROUGH', 'PLATFORM_ARBITRAGE'] as const;
+export const BenefitAllocationModeSchema = z.enum(BENEFIT_ALLOCATION_MODES);
+export type BenefitAllocationMode = z.infer<typeof BenefitAllocationModeSchema>;

@@ -1,4 +1,7 @@
 export * from './domain/plans.js';
+export * from './domain/catalog-pricing.js';
+export * from './domain/usage-metering.js';
+export * from './domain/catalog-seed-data.js';
 export * from './domain/quota.js';
 export * from './domain/state-machine.js';
 export * from './domain/buckets.js';

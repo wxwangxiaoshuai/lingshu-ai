@@ -1,0 +1,193 @@
+import type {
+  CatalogSkuEntity,
+  CatalogSkuType,
+  CatalogSkuVersionEntity,
+  HoldId,
+  LedgerId,
+  MeteringUsageInput,
+  PlanCode,
+  PricingMeterEntity,
+  PricingMeterRuleSnapshot,
+  PricingMeterVersionEntity,
+  PublicCatalogSkuDto,
+  TraceId,
+  UserId,
+} from '@lingshu/shared';
+import type { ListCatalogSkusFilter, ListPricingMetersFilter } from '@lingshu/db';
+
+/** 平台管理员写操作审计上下文 */
+export interface CatalogAdminContext {
+  readonly traceId: TraceId;
+  readonly actorId: UserId;
+}
+
+/** 将完整 SKU 实体脱敏为商家端公开 DTO（严格剔除内部审计字段） */
+export function toPublicCatalogSkuDto(sku: CatalogSkuEntity): PublicCatalogSkuDto {
+  return {
+    skuCode: sku.skuCode,
+    skuType: sku.skuType,
+    planCode: sku.planCode,
+    displayName: sku.displayName,
+    description: sku.description,
+    badgeText: sku.badgeText,
+    highlight: sku.highlight,
+    sortOrder: sku.sortOrder,
+    version: sku.version,
+    basePriceMicros: sku.basePriceMicros,
+    cycleDiscounts: sku.cycleDiscounts,
+    payload: sku.payload,
+    eligibilityRule: sku.eligibilityRule,
+  };
+}
+
+/** 提取不可变计量规则快照（写入 credit_holds.meta 或传入纯函数算价） */
+export function toPricingMeterRuleSnapshot(meter: PricingMeterEntity): PricingMeterRuleSnapshot {
+  return {
+    meterKey: meter.meterKey,
+    version: meter.version,
+    mode: meter.mode,
+    costConfig: meter.costConfig,
+    chargeConfig: meter.chargeConfig,
+    freeOnFailure: meter.freeOnFailure,
+    planDiscountBps: meter.planDiscountBps,
+  };
+}
+
+/** 985 数据库仓储端口 */
+export interface CatalogPricingStorePort {
+  findSkuByCode(skuCode: string): Promise<CatalogSkuEntity | null>;
+  findActiveSkuByPlanCode(planCode: PlanCode): Promise<CatalogSkuEntity | null>;
+  listActiveSkus(skuType?: CatalogSkuType): Promise<CatalogSkuEntity[]>;
+  listSkusPaged(filter: ListCatalogSkusFilter): Promise<{ readonly items: CatalogSkuEntity[]; readonly total: number }>;
+  createSkuWithSnapshot(
+    input: Omit<CatalogSkuEntity, 'createdAt' | 'updatedAt'>,
+  ): Promise<CatalogSkuEntity>;
+  updateSkuWithSnapshot(
+    skuCode: string,
+    updater: (current: CatalogSkuEntity) => {
+      readonly next: Omit<CatalogSkuEntity, 'id' | 'skuCode' | 'skuType' | 'planCode' | 'version' | 'createdAt' | 'updatedAt'>;
+      readonly changeNote: string;
+      readonly actorId: string;
+    },
+  ): Promise<CatalogSkuEntity>;
+  findSkuVersion(skuCode: string, version: number): Promise<CatalogSkuVersionEntity | null>;
+  listSkuVersionsPaged(
+    skuCode: string,
+    page: number,
+    pageSize: number,
+  ): Promise<{ readonly items: CatalogSkuVersionEntity[]; readonly total: number }>;
+
+  findMeterByKey(meterKey: string): Promise<PricingMeterEntity | null>;
+  listActiveMeters(): Promise<PricingMeterEntity[]>;
+  listMetersPaged(
+    filter: ListPricingMetersFilter,
+  ): Promise<{ readonly items: PricingMeterEntity[]; readonly total: number }>;
+  createMeterWithSnapshot(
+    input: Omit<PricingMeterEntity, 'createdAt' | 'updatedAt'>,
+  ): Promise<PricingMeterEntity>;
+  updateMeterWithSnapshot(
+    meterKey: string,
+    updater: (current: PricingMeterEntity) => {
+      readonly next: Omit<PricingMeterEntity, 'id' | 'meterKey' | 'mode' | 'version' | 'createdAt' | 'updatedAt'>;
+      readonly changeNote: string;
+      readonly actorId: string;
+    },
+  ): Promise<PricingMeterEntity>;
+  findMeterVersion(meterKey: string, version: number): Promise<PricingMeterVersionEntity | null>;
+  listMeterVersionsPaged(
+    meterKey: string,
+    page: number,
+    pageSize: number,
+  ): Promise<{ readonly items: PricingMeterVersionEntity[]; readonly total: number }>;
+}
+
+/** 985 平台级 Redis 只读热缓存端口 */
+export interface CatalogPricingCachePort {
+  getSku(skuCode: string): Promise<CatalogSkuEntity | null>;
+  setSku(skuCode: string, entity: CatalogSkuEntity): Promise<void>;
+  getActiveSkus(): Promise<CatalogSkuEntity[] | null>;
+  setActiveSkus(list: readonly CatalogSkuEntity[]): Promise<void>;
+  invalidateSku(skuCode: string): Promise<void>;
+
+  getMeter(meterKey: string): Promise<PricingMeterEntity | null>;
+  setMeter(meterKey: string, entity: PricingMeterEntity): Promise<void>;
+  getActiveMeters(): Promise<PricingMeterEntity[] | null>;
+  setActiveMeters(list: readonly PricingMeterEntity[]): Promise<void>;
+  invalidateMeter(meterKey: string): Promise<void>;
+}
+
+/** MeteringService 四方法入参/出参定义 */
+export interface EstimateAndHoldInput {
+  readonly meterKey: string;
+  readonly estimatedUsage: MeteringUsageInput;
+  readonly idempotencyKey: string;
+  readonly occurredAt?: Date;
+  readonly ttlSeconds?: number;
+  readonly allowOverdraft?: boolean;
+  readonly overdraftLimitPoints?: number;
+  readonly bizRefId?: string | null;
+  readonly meta?: Record<string, unknown>;
+}
+
+export interface EstimateAndHoldResult {
+  readonly holdId: HoldId;
+  readonly meterKey: string;
+  readonly rateCardVersion: number;
+  readonly estimatedPoints: number;
+  readonly estimatedCostCnyMicros: number;
+  readonly expiresAt: Date;
+  readonly netAvailableAfterHold: number;
+  readonly replayed: boolean;
+}
+
+export interface SettleCommitInput {
+  readonly holdId: HoldId;
+  readonly actualUsage: MeteringUsageInput;
+  /** 建议显式传入确定性调用时间；缺失时兜底取 hold.createdAt 防止重试跨峰谷边界引发幂等冲突（F-02） */
+  readonly occurredAt?: Date;
+  readonly meta?: Record<string, unknown>;
+}
+
+export interface SettleCommitResult {
+  readonly settledMode: 'COMMITTED' | 'RELEASED_ZERO_USAGE';
+  readonly holdId: HoldId;
+  readonly ledgerId?: LedgerId;
+  readonly actualPoints: number;
+  readonly costCnyMicros: number;
+  readonly revenueCnyMicros: number;
+  readonly overdraftDelta?: number;
+  readonly rateCardVersion: number;
+  readonly isOffPeak: boolean;
+  readonly lateCommitted?: boolean;
+  readonly replayed: boolean;
+}
+
+export interface ReleaseHoldMeteringInput {
+  readonly holdId: HoldId;
+  readonly failureReason: string;
+  /** 显式取消任务时允许绕过 freeOnFailure 校验 */
+  readonly forceCancel?: boolean;
+}
+
+export interface MeterAndConsumeInput {
+  readonly meterKey: string;
+  readonly actualUsage: MeteringUsageInput;
+  readonly idempotencyKey: string;
+  /** 建议显式传入确定性业务发生时间，避免重试跨越峰谷边界触发 995 幂等指纹冲突（P2-2） */
+  readonly occurredAt?: Date;
+  readonly allowOverdraft?: boolean;
+  readonly overdraftLimitPoints?: number;
+  readonly bizRefId?: string | null;
+  readonly meta?: Record<string, unknown>;
+}
+
+export interface MeterAndConsumeResult {
+  readonly ledgerId?: LedgerId;
+  readonly consumedPoints: number;
+  readonly costCnyMicros: number;
+  readonly revenueCnyMicros: number;
+  readonly overdraftDelta?: number;
+  readonly rateCardVersion: number;
+  readonly isOffPeak: boolean;
+  readonly replayed: boolean;
+}

@@ -5,7 +5,7 @@ import type {
   ListCreditLedgerFilter,
 } from '@lingshu/db';
 import { computeSignedNetAvailable } from '@lingshu/billing';
-import { PagedResult, type LedgerId, type TenantContext, type TenantId } from '@lingshu/shared';
+import { PagedResult, type HoldId, type LedgerId, type TenantContext, type TenantId } from '@lingshu/shared';
 import type { CreditStorePort } from './credit.store.js';
 import type {
   CreditAccountEntity,
@@ -44,6 +44,7 @@ export interface CreditQueryPort {
   ): Promise<PagedResult<CreditLedgerWithAllocations>>;
   getSourceBatchUsage(ctx: TenantContext, sourceDomain: string, sourceRefId: string): Promise<SourceBatchUsage>;
   getUsageTrend(ctx: TenantContext, days: 7 | 30): Promise<CreditUsageTrendResult>;
+  getHoldById(ctx: TenantContext, holdId: HoldId): Promise<CreditHoldEntity | null>;
 
   // 管理端跨租户只读视图
   listAccountsAdmin(filter: ListCreditAccountsFilter): Promise<PagedResult<CreditAccountEntity>>;
@@ -196,6 +197,10 @@ export function createCreditQueryPort(store: CreditStorePort): CreditQueryPort {
       }
 
       return { days, totalConsumedPoints, totalGrantedPoints, points };
+    },
+
+    async getHoldById(ctx, holdId) {
+      return store.withTenantTx(ctx.tenantId, (tx) => store.findHoldById(tx, ctx.tenantId, holdId));
     },
 
     async listAccountsAdmin(filter) {
