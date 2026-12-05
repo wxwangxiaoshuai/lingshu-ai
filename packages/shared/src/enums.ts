@@ -6,13 +6,13 @@ import { z } from 'zod';
  */
 
 /** 四档订阅套餐编码 */
-export const PLAN_CODES = ['KYB_TRIAL', 'STARTER', 'GROWTH', 'FLAGSHIP'] as const;
+export const PLAN_CODES = ['TRIAL', 'STARTER', 'GROWTH', 'FLAGSHIP'] as const;
 export const PlanCodeSchema = z.enum(PLAN_CODES);
 export type PlanCode = z.infer<typeof PlanCodeSchema>;
 
 /** 套餐升降级权威业务等级序（严禁依赖前端展示 sortOrder） */
 export const PLAN_CODE_RANKS: Readonly<Record<PlanCode, number>> = {
-  KYB_TRIAL: 0,
+  TRIAL: 0,
   STARTER: 1,
   GROWTH: 2,
   FLAGSHIP: 3,
@@ -25,8 +25,8 @@ export type BillingCycle = z.infer<typeof BillingCycleSchema>;
 
 /** 订阅生命周期状态机 */
 export const SUBSCRIPTION_STATUSES = [
-  'UNVERIFIED',
-  'KYB_TRIAL',
+  'INACTIVE',
+  'TRIAL',
   'ACTIVE',
   'PENDING_DOWNGRADE',
   'GRACE_PERIOD',
@@ -38,8 +38,8 @@ export type SubscriptionStatus = z.infer<typeof SubscriptionStatusSchema>;
 
 /** 商家租户生命周期状态 */
 export const TENANT_STATUSES = [
-  'UNVERIFIED',
-  'KYB_TRIAL',
+  'INACTIVE',
+  'TRIAL',
   'ACTIVE',
   'GRACE_PERIOD',
   'FROZEN_READONLY',

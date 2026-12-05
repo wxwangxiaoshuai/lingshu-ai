@@ -258,7 +258,7 @@ export function createInMemoryTenantStore(state: InMemoryDatabaseState): TenantS
         id: tenantId,
         name: normalizedCompanyName,
         industry: input.industry,
-        status: 'UNVERIFIED' as TenantStatus,
+        status: 'INACTIVE' as TenantStatus,
         kybStatus: 'UNSUBMITTED' as const,
         isFrozen: false,
         frozenAt: null,

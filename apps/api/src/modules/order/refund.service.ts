@@ -64,7 +64,9 @@ export function createRefundService(deps: RefundServiceDeps) {
   async function settleRefundResultLocked(
     params: SettleRefundParams,
   ): Promise<{ refund: RefundOrderEntity; order: OrderEntity }> {
-    return deps.orderStore.runInTenantTx(params.tenantId, async (tx) => {
+    let refundAfterCommit: (() => Promise<void>) | undefined;
+
+    const settled = await deps.orderStore.runInTenantTx(params.tenantId, async (tx) => {
       const order = await deps.orderStore.findOrderForUpdate(tx, params.tenantId, params.orderId);
       if (!order) {
         throw AppError.of({ code: 'ORDER_NOT_FOUND', httpStatus: 404, message: '订单不存在' });
@@ -155,7 +157,7 @@ export function createRefundService(deps: RefundServiceDeps) {
       const handler = deps.fulfillmentRegistry.getOptional(order.bizDomain, order.bizType);
       if (handler?.onOrderRefunded) {
         try {
-          await deps.orderStore.runInSavepoint(tx, async (spTx) =>
+          const hookRes = await deps.orderStore.runInSavepoint(tx, async (spTx) =>
             handler.onOrderRefunded!({
               tx: spTx,
               order: updatedOrder,
@@ -163,6 +165,9 @@ export function createRefundService(deps: RefundServiceDeps) {
               traceId: params.traceId,
             }),
           );
+          if (hookRes && typeof hookRes === 'object' && typeof hookRes.afterCommit === 'function') {
+            refundAfterCommit = hookRes.afterCommit;
+          }
         } catch (err) {
           const errMsg = err instanceof Error ? err.message : '退款业务钩子异常';
           deps.logger.error(
@@ -197,6 +202,20 @@ export function createRefundService(deps: RefundServiceDeps) {
       });
       return { refund: updatedRefund, order: updatedOrder };
     });
+
+    // PG 事务已提交：容错执行业务退款后置副作用（如刷新 995 Redis 缓存与强踢会话）
+    if (refundAfterCommit) {
+      try {
+        await refundAfterCommit();
+      } catch (err) {
+        deps.logger.warn(
+          { err, traceId: params.traceId, orderId: params.orderId, refundId: params.refundId },
+          'onOrderRefunded afterCommit 副作用执行失败（退款终态已落库，不影响主流程）',
+        );
+      }
+    }
+
+    return settled;
   }
 
   /** 外层带锁入口：供退款异步回调与管理端 sync-status 使用 */
@@ -307,6 +326,18 @@ export function createRefundService(deps: RefundServiceDeps) {
                 code: 'REFUND_AMOUNT_EXCEEDED',
                 httpStatus: 400,
                 message: '累计退款金额超过订单实付可退余额',
+              });
+            }
+
+            // P1-1：常规退款创建前调用业务域可选校验钩子（防绕过商业策略门禁）
+            const handler = deps.fulfillmentRegistry.getOptional(order.bizDomain, order.bizType);
+            if (handler?.beforeRefundCreate) {
+              await handler.beforeRefundCreate({
+                tx,
+                order,
+                amountMicros: input.amountMicros,
+                idempotencyKey: input.idempotencyKey,
+                traceId: adminCtx.traceId,
               });
             }
           }

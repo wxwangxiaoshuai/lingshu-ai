@@ -67,6 +67,7 @@ export const EnvSchema = z
     CREDIT_MAX_SINGLE_HOLD_POINTS: z.coerce.number().int().min(1).optional(),
     CREDIT_LOW_BALANCE_THRESHOLD_POINTS: z.coerce.number().int().min(0).optional(),
     CREDIT_SWEEP_INTERVAL_MS: z.coerce.number().int().min(0).optional(),
+    SUBSCRIPTION_LIFECYCLE_SWEEP_INTERVAL_MS: z.coerce.number().int().min(0).default(0),
   })
   .superRefine((data, ctx) => {
     // 任意 NODE_ENV 下只要配置 WECHAT_PAY_MODE=prod 即强制 fail-fast 校验全部 8 项凭证（严禁回退 mock）

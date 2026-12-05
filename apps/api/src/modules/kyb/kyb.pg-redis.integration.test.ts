@@ -631,7 +631,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       expect(approveRes.statusCode).toBe(200);
       expect(approveRes.json().data.status).toBe('APPROVED');
 
-      // AC-06：requireKyb 正交放行（即使 tenants.status 仍为 UNVERIFIED）
+      // AC-06：requireKyb 正交放行（即使 tenants.status 仍为 INACTIVE）
       const checkA = await app.inject({
         method: 'GET',
         url: '/api/v1/merchant/kyb/verification-check',

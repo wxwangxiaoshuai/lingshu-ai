@@ -11,25 +11,25 @@ import { PLAN_CATALOG } from './plans.js';
 
 export const DEFAULT_CATALOG_SKUS: readonly CreateCatalogSkuInput[] = [
   {
-    skuCode: 'TRIAL_KYB_990',
+    skuCode: 'TRIAL_PACK_990',
     skuType: 'TRIAL_PACK',
-    planCode: 'KYB_TRIAL',
-    displayName: PLAN_CATALOG.KYB_TRIAL.name,
-    description: '一次性企业认证体验礼包，含 5,000 算力积分（30 天有效）',
+    planCode: 'TRIAL',
+    displayName: PLAN_CATALOG.TRIAL.name,
+    description: '一次性新手算力积分体验礼包，含 5,000 算力积分（30 天有效）',
     badgeText: '限时体验',
     highlight: false,
     sortOrder: 10,
     status: 'ACTIVE',
-    basePriceMicros: PLAN_CATALOG.KYB_TRIAL.monthlyPriceMicros,
+    basePriceMicros: PLAN_CATALOG.TRIAL.monthlyPriceMicros,
     cycleDiscounts: {},
     payload: {
-      maxStores: PLAN_CATALOG.KYB_TRIAL.maxStores,
-      maxSubAccounts: PLAN_CATALOG.KYB_TRIAL.maxSubAccounts,
-      maxDesktopNodes: PLAN_CATALOG.KYB_TRIAL.maxDesktopNodes,
-      maxSocialAccounts: PLAN_CATALOG.KYB_TRIAL.maxSocialAccounts,
-      grantPoints: PLAN_CATALOG.KYB_TRIAL.monthlyGrantPoints,
+      maxStores: PLAN_CATALOG.TRIAL.maxStores,
+      maxSubAccounts: PLAN_CATALOG.TRIAL.maxSubAccounts,
+      maxDesktopNodes: PLAN_CATALOG.TRIAL.maxDesktopNodes,
+      maxSocialAccounts: PLAN_CATALOG.TRIAL.maxSocialAccounts,
+      grantPoints: PLAN_CATALOG.TRIAL.monthlyGrantPoints,
       validDays: 30,
-      features: [...PLAN_CATALOG.KYB_TRIAL.enabledAgents],
+      features: [...PLAN_CATALOG.TRIAL.enabledAgents],
     },
     eligibilityRule: {
       maxDaysSinceRegistration: 30,
@@ -222,7 +222,7 @@ export const DEFAULT_CATALOG_SKUS: readonly CreateCatalogSkuInput[] = [
 ];
 
 const DEFAULT_PLAN_DISCOUNT_BPS = {
-  KYB_TRIAL: 10_000,
+  TRIAL: 10_000,
   STARTER: 10_000,
   GROWTH: 10_000,
   FLAGSHIP: 10_000,

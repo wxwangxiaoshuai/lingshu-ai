@@ -217,6 +217,23 @@ export const tenantRepository = {
     return Number(rows[0]?.value ?? 0);
   },
 
+  async updateStatusAndEntitlements(
+    tx: TenantTx,
+    id: TenantId,
+    input: { readonly status: TenantStatus; readonly entitlementsSnapshot: Record<string, unknown> },
+  ): Promise<TenantRow | null> {
+    const rows = await tx
+      .update(tenants)
+      .set({
+        status: input.status,
+        entitlementsSnapshot: input.entitlementsSnapshot,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(tenants.id, id), isNull(tenants.deletedAt)))
+      .returning();
+    return rows[0] ?? null;
+  },
+
   async create(tx: TenantTx, input: CreateTenantInput): Promise<TenantRow> {
     const rows = await tx
       .insert(tenants)
@@ -224,7 +241,7 @@ export const tenantRepository = {
         id: input.id,
         name: input.name,
         industry: input.industry,
-        status: input.status ?? 'UNVERIFIED',
+        status: input.status ?? 'INACTIVE',
         ...(input.entitlementsSnapshot ? { entitlementsSnapshot: input.entitlementsSnapshot } : {}),
       })
       .returning();

@@ -1,5 +1,11 @@
 import type { ResolvedTenantQuota } from '@lingshu/billing';
-import type { TenantId, TenantIndustry } from '@lingshu/shared';
+import {
+  tenantRepository,
+  withTenantTransaction,
+  type LingShuDb,
+  type TenantTx,
+} from '@lingshu/db';
+import { AppError, type TenantId, type TenantIndustry, type TenantStatus } from '@lingshu/shared';
 import type {
   AuthIdentityStore,
   AuthIdentityTenant,
@@ -48,5 +54,40 @@ export function createTenantProvisioningPort(tenantStore: TenantStorePort): Tena
   return {
     existsTenantByName: (companyName) => tenantStore.existsTenantByName(companyName),
     provisionMerchantTenant: (input) => tenantStore.provisionMerchantTenant(input),
+  };
+}
+
+/** 984 订阅域消费的 996 租户权益与基础事实窄端口（显式 tenantId 过滤，严禁跨表直查 tenants） */
+export interface TenantEntitlementPort {
+  getTenantRegisteredAt(tenantId: TenantId, tx?: TenantTx): Promise<{
+    readonly registeredAt: Date;
+    readonly kybApproved: boolean;
+  }>;
+  updateTenantStatusAndEntitlements(
+    tx: TenantTx,
+    tenantId: TenantId,
+    input: { readonly status: TenantStatus; readonly entitlementsSnapshot: Record<string, unknown> },
+  ): Promise<void>;
+}
+
+export function createPgTenantEntitlementPort(db: LingShuDb): TenantEntitlementPort {
+  return {
+    async getTenantRegisteredAt(tenantId, tx) {
+      const exec = async (curTx: TenantTx) => {
+        const tenant = await tenantRepository.findById(curTx, tenantId);
+        if (!tenant) {
+          throw AppError.of({ code: 'TENANT_NOT_FOUND', httpStatus: 404, message: '目标租户不存在' });
+        }
+        return {
+          registeredAt: tenant.createdAt,
+          kybApproved: tenant.kybStatus === 'APPROVED',
+        };
+      };
+      return tx ? exec(tx) : withTenantTransaction(db, tenantId, exec);
+    },
+
+    async updateTenantStatusAndEntitlements(tx, tenantId, input) {
+      await tenantRepository.updateStatusAndEntitlements(tx, tenantId, input);
+    },
   };
 }

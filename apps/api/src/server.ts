@@ -39,11 +39,32 @@ async function start(): Promise<void> {
     );
   }
 
+  // 按配置可选启用订阅生命周期三大守护任务轮询（默认 0 禁用，多实例靠系统级分布式锁互斥）
+  let subscriptionSweepTimer: ReturnType<typeof setInterval> | undefined;
+  if (env.SUBSCRIPTION_LIFECYCLE_SWEEP_INTERVAL_MS > 0 && app.subscriptionCenter) {
+    const jobs = app.subscriptionCenter.lifecycleJobs;
+    subscriptionSweepTimer = setInterval(() => {
+      void Promise.all([
+        jobs.runMonthlyGrantJob(),
+        jobs.runDowngradeSwitchJob(),
+        jobs.runLifecycleExpiryJob(),
+      ]).catch((err) => {
+        logger.warn({ err }, '订阅生命周期守护任务定时执行异常');
+      });
+    }, env.SUBSCRIPTION_LIFECYCLE_SWEEP_INTERVAL_MS);
+    subscriptionSweepTimer.unref();
+    logger.info(
+      { intervalMs: env.SUBSCRIPTION_LIFECYCLE_SWEEP_INTERVAL_MS },
+      '已启动订阅生命周期定时守护任务',
+    );
+  }
+
   // 优雅停机（Graceful Shutdown）：停接新流量，等待在途请求与计费 Commit 完成后安全退出
   const shutdown = async (signal: string) => {
     logger.info({ signal }, '收到停机信号，开始执行优雅停机');
     if (sweepTimer) clearInterval(sweepTimer);
     if (storageSweepTimer) clearInterval(storageSweepTimer);
+    if (subscriptionSweepTimer) clearInterval(subscriptionSweepTimer);
     const forceTimer = setTimeout(() => {
       logger.error('优雅停机超过 15 秒宽限期，强制退出');
       process.exit(1);

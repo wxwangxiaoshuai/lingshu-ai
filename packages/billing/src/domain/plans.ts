@@ -17,21 +17,23 @@ export interface PlanSpec {
   readonly maxSubAccounts: number;
   readonly maxDesktopNodes: number;
   readonly maxSocialAccounts: number;
+  readonly maxStorageGb: number;
   /** 月度赠送算力积分 */
   readonly monthlyGrantPoints: number;
   readonly enabledAgents: readonly string[];
 }
 
 export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
-  KYB_TRIAL: {
-    code: 'KYB_TRIAL',
-    name: '认证体验版',
+  TRIAL: {
+    code: 'TRIAL',
+    name: '新手体验版',
     rank: 0,
     monthlyPriceMicros: 9_900_000,
     maxStores: 1,
     maxSubAccounts: 1,
     maxDesktopNodes: 1,
     maxSocialAccounts: 2,
+    maxStorageGb: 5,
     monthlyGrantPoints: 5_000,
     enabledAgents: ['orchestrator', 'growth_trial'],
   },
@@ -44,6 +46,7 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
     maxSubAccounts: 3,
     maxDesktopNodes: 1,
     maxSocialAccounts: 5,
+    maxStorageGb: 20,
     monthlyGrantPoints: 15_000,
     enabledAgents: ['orchestrator', 'acquisition', 'geo', 'wecom_basic'],
   },
@@ -56,6 +59,7 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
     maxSubAccounts: 10,
     maxDesktopNodes: 2,
     maxSocialAccounts: 15,
+    maxStorageGb: 100,
     monthlyGrantPoints: 45_000,
     enabledAgents: ['orchestrator', 'acquisition', 'geo', 'wecom_basic', 'radar', 'voice_outbound', 'legal'],
   },
@@ -68,6 +72,7 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
     maxSubAccounts: 30,
     maxDesktopNodes: 5,
     maxSocialAccounts: 50,
+    maxStorageGb: 500,
     monthlyGrantPoints: 150_000,
     enabledAgents: [
       'orchestrator',
@@ -86,7 +91,7 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
 /** 按周期计算实付价格（月付 100%、季付 9 折、年付 8 折） */
 export function calculateCyclePriceMicros(planCode: PlanCode, cycle: BillingCycle): number {
   const base = PLAN_CATALOG[planCode].monthlyPriceMicros;
-  if (planCode === 'KYB_TRIAL') return base;
+  if (planCode === 'TRIAL') return base;
   if (cycle === 'MONTHLY') return base;
   if (cycle === 'QUARTERLY') return Math.trunc((base * 3 * 90) / 100);
   // 年付 8 折

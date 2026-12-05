@@ -117,7 +117,7 @@ function writeStoredStoreId(storeId: StoreId): void {
 }
 
 function mapPayloadToState(payload: MerchantAuthPayload) {
-  const isTrial = payload.tenant.status === 'UNVERIFIED' || payload.tenant.status === 'KYB_TRIAL';
+  const isTrial = payload.tenant.status === 'INACTIVE' || payload.tenant.status === 'TRIAL';
   return {
     user: {
       id: payload.user.id,
@@ -131,8 +131,8 @@ function mapPayloadToState(payload: MerchantAuthPayload) {
       isFrozen: Boolean(payload.tenant.isFrozen),
       frozenAt: payload.tenant.frozenAt ?? null,
       frozenReason: payload.tenant.frozenReason ?? null,
-      planCode: (payload.tenant.planCode ?? (isTrial ? 'KYB_TRIAL' : 'GROWTH')) as PlanCode,
-      planName: payload.tenant.planName ?? (isTrial ? '认证体验版' : '全域增长版'),
+      planCode: (payload.tenant.planCode ?? (isTrial ? 'TRIAL' : 'GROWTH')) as PlanCode,
+      planName: payload.tenant.planName ?? (isTrial ? '新手体验版' : '全域增长版'),
       creditBalance: 0,
       telecomBalanceMicros: 0,
       entitlementKeys: DEFAULT_ENTITLEMENTS,

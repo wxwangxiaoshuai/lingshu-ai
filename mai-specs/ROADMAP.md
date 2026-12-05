@@ -4,7 +4,7 @@
 
 | 需求 | 标题 | 规格 | 优先级 | 说明 |
 |---|---|---|---|---|
-| 984 | [订阅生命周期、商业履约与权益中心](984-subscription-entitlement-fulfillment/BRIEF.md) | standard | P1 | 建设消费 985（目录与计价）、994（支付与订单）、995（积分中心）及 996（租户与门店）的顶层商业编排与权益中台：落地租户订阅全生命周期状态机、升级补差（Proration）、预约降级、Add-on 同日到期对齐（Co-termination）、注册 994 支付/退款履约处理器、基于 RefundPolicyRegistry 三类策略（积分消耗比例 / 时间与月赠取低 / 配额空闲前置阻断）+ 客诉折让旁路的退款试算与逆向回滚、原子刷新 tenants.entitlements_snapshot，以及到期宽限/降级切换/按月发分守护任务。 |
+| 983 | [管理端商品目录与计价引擎工作台](983-admin-catalog-pricing-ui/BRIEF.md) | standard | P1 | 承接 985 商品目录、计价引擎与用量计量底座的管理端运营配置工作台：复用管理端 /billing（「订阅与计费」）入口，页内采用双 Tab（「商品目录 SKU」与「计量与计价规则」），完整交付四类 SKU（套餐/体验包/加油包/Add-on）可视化配置、上下架与版本快照追溯，以及双轨计量规则（LLM 四维 Token + 峰谷时段 / 通用按量工具）编辑、红利归属开关、改价前高低谷毛利试算与红线预警闭环。 |
 
 ## 进行中
 
@@ -15,6 +15,7 @@
 
 | 需求 | 标题 | 规格 | 优先级 | 说明 |
 |---|---|---|---|---|
+| 984 | [订阅生命周期、商业履约与权益中心](984-subscription-entitlement-fulfillment/BRIEF.md) | standard | P1 | 顶层商业编排与权益中台（消费 985/994/995/996）：完成全仓历史枚举去 KYB 化清洗与 PG `0010` 幂等迁移（`KYB_TRIAL -> TRIAL`、`UNVERIFIED -> INACTIVE`、`TRIAL_KYB_990 -> TRIAL_PACK_990`），落地 `subscription_credit_schedules` 与 `subscription_refund_records`（零物理外键 + FORCE RLS）；升级 `@lingshu/billing` 状态机、配额快照、BigInt 同周期（含年付赠分差额）/短升长升级算价、Add-on 对齐及 `RefundPolicyRegistry` 三类策略+客诉折让旁路；扩展 994 `beforeRefundCreate`/`afterCommit` 退款钩子与 996 租户/门店/团队非老板子账号窄端口；交付 `apps/api/src/modules/subscription/` 报价下单、6 类 `bizType` 统一幂等履约、权益快照原子同步、商业退款逆向回滚、B2B 线下对公开通/延期、三大守护任务及双端物理隔离 API，已通过代码复评（P1-1~P1-4 & P2-1/P2-2 全部闭环）、PG+Redis 真库全链路集成验收与全仓工程门禁。 |
 | 985 | [商品目录、计价引擎与用量计量中心](985-catalog-pricing-metering/BRIEF.md) | standard | P1 | 商业化规则与计量中台底座：清除旧占位表 `pricing_rate_cards`，落地 4 张版本化 PG 表（`catalog_skus`/`catalog_sku_versions`/`pricing_meters`/`pricing_meter_versions` + 同 `planCode` 唯一 `ACTIVE` 部分唯一索引）与 11 SKU + 4 规则幂等 Seed；沉淀 `packages/shared` 零浮点 `yuanStringToMicros`/`microsToYuanString`/bps 纯函数与 `TenantContext.entitlements` 只读扩展；实现 `packages/billing` BigInt 单次向上取整动态算价、双轨用量计量（LLM 四维 Token + 峰谷时段 + 红利归属）、毛利试算与声明式购买资格求值器；落地 Redis 5 分钟 TTL + 写后主动失效热缓存、双端物理隔离 API（`/api/v1/admin/{catalog,pricing}/*` 与 `/api/v1/merchant/catalog/*`）及单向串联 995 积分中心的 `MeteringService` 四方法门面，已通过代码评审闭环（P1/P2 全修复）、PG16 + Redis 7 真机全链路验收与全仓工程门禁。 |
 | 987 | [企业实名认证（KYB）与通用文件直传双端前端工作台](987-kyb-verification-ui/BRIEF.md) | standard | P1 | 承接 993 后端底座的双端前端闭环：沉淀 `@lingshu/ui` 业务无关 `FileUploader`（Presign→PUT→Confirm、内嵌原图直显预览与失效刷新、替换安全保护）与横向 `StepRail`；商家端 `/settings/kyb` 宽屏双栏与「认证信息 / 认证流水」双 Tab（状态总览触发进入横向 3 步自动核验、2.5s 刷脸轮询、人工复审撤回回填、短信解除、门禁抽屉原位闭环、全生命周期流水 Modal 与店长温和协作引导）；管理端 `/kyb` 筛选工作台（带右侧操作列）与独立详情页 `/kyb/:kybId`（双 Tab、原件直显、常用驳回原因快选、按单据聚合全生命周期流水与原位 Modal 查看），已通过代码复评、U1–U5 工程门禁、双端生产构建及本地真库浏览器全流程走查验收。 |
 | 991 | [独立积分中心双端前端工作台](991-credit-center-ui/BRIEF.md) | standard | P1 | 承接 995 独立积分中心底座的双端前端闭环：商家端 `/settings/billing` 双账本物理分区（算力积分资产总览、净可用/暂扣/透支/7天临期预警与一键定位、近 7/30 天按日消耗与入账趋势图及全列悬浮 Tooltip、独立活跃桶占比条、扣减顺位分桶表、变动流水东八区闭区间筛选、多店联动单店折叠与积分桶扣减明细抽屉，头像菜单摘要卡同步实时净可用）；管理端按去 ERP 化原则收拢至 `/tenants` 租户详情抽屉「算力积分」Tab（4 格资产、分桶/变动流水含财务成本与收入/在途冻结、静默幂等防穿仓人工调账、风控冻结解冻、前置说明「校准余额」）及右上角「手动账务校准」抽屉；沉淀 `@lingshu/ui` L2 组件（`ChartTrend`、`ChartDistributionBar`、`ScrollArea`）并登记画廊，通过三轮代码评审、U1–U5 门禁、`web-design-guidelines` 离线逐行审计与 PG17+Redis7 真库双端验收。 |

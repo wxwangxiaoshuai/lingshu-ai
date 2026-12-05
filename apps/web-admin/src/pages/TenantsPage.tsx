@@ -254,7 +254,7 @@ export function TenantsPage() {
                   <td className="px-5 font-mono">{row.planCode}</td>
                   <td className="px-5">
                     <StatusBadge
-                      tone={row.status === 'ACTIVE' ? 'green' : row.status === 'UNVERIFIED' ? 'orange' : 'blue'}
+                      tone={row.status === 'ACTIVE' ? 'green' : row.status === 'INACTIVE' ? 'orange' : 'blue'}
                     >
                       {TENANT_STATUS_LABELS[row.status] ?? row.status}
                     </StatusBadge>

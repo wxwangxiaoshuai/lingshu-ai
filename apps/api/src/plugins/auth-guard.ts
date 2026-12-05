@@ -1,4 +1,5 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import { resolveTenantQuota } from '@lingshu/billing';
 import {
   AppError,
   assertPermission,
@@ -200,12 +201,16 @@ export function createAuthGuards(deps: {
         req.authUser = identity.user;
         req.authTenant = identity.tenant;
         req.authStores = activeStores;
+        const quota = resolveTenantQuota(identity.tenant.entitlementsSnapshot);
         req.tenantContext = {
           traceId: req.traceId,
           tenantId: session.tenantId,
           storeId: resolvedStoreId,
           userId: session.userId,
           role: identity.user.role,
+          entitlements: {
+            planCode: quota.planCode,
+          },
         };
       };
     },

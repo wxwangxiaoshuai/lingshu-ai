@@ -2,8 +2,8 @@ import type { TenantStatus } from '@lingshu/shared';
 
 /** 租户业务状态中文名：租户页与概览页共用 */
 export const TENANT_STATUS_LABELS: Record<TenantStatus, string> = {
-  UNVERIFIED: '未认证',
-  KYB_TRIAL: '体验期',
+  INACTIVE: '未订阅',
+  TRIAL: '体验期',
   ACTIVE: '正常',
   GRACE_PERIOD: '宽限期',
   FROZEN_READONLY: '只读冻结',

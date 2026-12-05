@@ -89,7 +89,7 @@ describe('packages/billing dynamic catalog pricing & eligibility (AC-03, AC-12, 
   });
 
   it('AC-13: 0 元体验包与声明式购买资格纯函数求值', () => {
-    const zeroTrial = toView('TRIAL_KYB_990', { basePriceMicros: 0 });
+    const zeroTrial = toView('TRIAL_PACK_990', { basePriceMicros: 0 });
     const quote = calculateSkuCycleQuote(zeroTrial, 'YEARLY');
     expect(quote.payAmountMicros).toBe(0);
     expect(quote.totalPoints).toBe(5_000);

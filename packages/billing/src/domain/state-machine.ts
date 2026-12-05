@@ -1,12 +1,14 @@
-import { AppError, type SubscriptionStatus } from '@lingshu/shared';
+import { AppError, type SubscriptionStatus, type TenantStatus } from '@lingshu/shared';
 
 export type { SubscriptionStatus };
 
 const ALLOWED_TRANSITIONS: Record<SubscriptionStatus, readonly SubscriptionStatus[]> = {
-  UNVERIFIED: ['KYB_TRIAL'],
-  KYB_TRIAL: ['ACTIVE', 'FROZEN_READONLY'],
-  ACTIVE: ['ACTIVE', 'PENDING_DOWNGRADE', 'GRACE_PERIOD'],
-  PENDING_DOWNGRADE: ['ACTIVE', 'GRACE_PERIOD'],
+  // FR-CHG-02：放开 INACTIVE -> ACTIVE，允许新注册商家跳过 9.9 元直购正式套餐或线下首开
+  INACTIVE: ['TRIAL', 'ACTIVE'],
+  TRIAL: ['ACTIVE', 'FROZEN_READONLY'],
+  // ACTIVE/PENDING_DOWNGRADE -> FROZEN_READONLY 仅限首购退款回滚路径调用
+  ACTIVE: ['ACTIVE', 'PENDING_DOWNGRADE', 'GRACE_PERIOD', 'FROZEN_READONLY'],
+  PENDING_DOWNGRADE: ['ACTIVE', 'PENDING_DOWNGRADE', 'GRACE_PERIOD', 'FROZEN_READONLY'],
   GRACE_PERIOD: ['ACTIVE', 'FROZEN_READONLY'],
   FROZEN_READONLY: ['ACTIVE', 'ARCHIVED'],
   ARCHIVED: [],
@@ -29,5 +31,10 @@ export function assertValidSubscriptionTransition(
 
 /** 判断当前订阅状态是否允许执行主动 AI 写操作与自动任务 */
 export function canExecuteActiveAiTasks(status: SubscriptionStatus): boolean {
-  return status === 'KYB_TRIAL' || status === 'ACTIVE' || status === 'PENDING_DOWNGRADE' || status === 'GRACE_PERIOD';
+  return status === 'TRIAL' || status === 'ACTIVE' || status === 'PENDING_DOWNGRADE' || status === 'GRACE_PERIOD';
+}
+
+/** 将订阅状态映射为 tenants.status（PENDING_DOWNGRADE 对外仍映射为 ACTIVE） */
+export function mapSubscriptionToTenantStatus(status: SubscriptionStatus): TenantStatus {
+  return status === 'PENDING_DOWNGRADE' ? 'ACTIVE' : status;
 }

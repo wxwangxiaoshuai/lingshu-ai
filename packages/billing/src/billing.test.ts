@@ -30,9 +30,11 @@ function makeBucket(overrides: Partial<CreditBucketForPlan> & { id?: BucketId })
 
 describe('@lingshu/billing 订阅状态机、补差算价与独立积分中心纯领域引擎', () => {
   it('订阅状态机应拦截非法跃迁并放行合法生命周期流转', () => {
-    expect(() => assertValidSubscriptionTransition('UNVERIFIED', 'KYB_TRIAL')).not.toThrow();
-    expect(() => assertValidSubscriptionTransition('KYB_TRIAL', 'ACTIVE')).not.toThrow();
-    expect(() => assertValidSubscriptionTransition('UNVERIFIED', 'ACTIVE')).toThrow('不允许的订阅状态流转');
+    expect(() => assertValidSubscriptionTransition('INACTIVE', 'TRIAL')).not.toThrow();
+    expect(() => assertValidSubscriptionTransition('INACTIVE', 'ACTIVE')).not.toThrow();
+    expect(() => assertValidSubscriptionTransition('TRIAL', 'ACTIVE')).not.toThrow();
+    expect(() => assertValidSubscriptionTransition('TRIAL', 'GRACE_PERIOD')).toThrow('不允许的订阅状态流转');
+    expect(() => assertValidSubscriptionTransition('ARCHIVED', 'ACTIVE')).toThrow('不允许的订阅状态流转');
   });
 
   it('月付升级补差应严格使用整数微元计算且零浮点误差', () => {

@@ -57,7 +57,7 @@ describe('Feature 996：租户治理与门店/团队管理全链路测试', () =
     const smsSpy = createSpySmsProvider();
     const app = await buildApp({ env: TEST_ENV, inMemoryDb: memState, smsProvider: smsSpy.provider });
 
-    // 1. 自助注册默认写入 KYB_TRIAL（maxStores=1, maxSubAccounts=1）
+    // 1. 自助注册默认写入 TRIAL（maxStores=1, maxSubAccounts=1）
     await app.inject({ method: 'POST', url: '/api/v1/merchant/auth/sms/send', payload: { mobile: '13810000001', scene: 'register' } });
     const reg = await app.inject({
       method: 'POST',
@@ -81,7 +81,7 @@ describe('Feature 996：租户治理与门店/团队管理全链路测试', () =
     expect(list1.statusCode).toBe(200);
     expect(list1.json().data.items).toHaveLength(1);
     expect(list1.json().data.items[0].isPrimary).toBe(true);
-    expect(list1.json().data.quota).toMatchObject({ activeCount: 1, maxStores: 1, planCode: 'KYB_TRIAL' });
+    expect(list1.json().data.quota).toMatchObject({ activeCount: 1, maxStores: 1, planCode: 'TRIAL' });
 
     // 3. AC-03：仅 1 家活跃门店时禁止冻结与删除
     const freezeLast = await app.inject({

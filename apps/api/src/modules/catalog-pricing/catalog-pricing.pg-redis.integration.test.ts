@@ -166,7 +166,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         }),
       ).rejects.toMatchObject({ code: 'CATALOG_PLAN_ACTIVE_CONFLICT', httpStatus: 409 });
 
-      const updatedTrial = await catalogService.updateSkuAdmin(adminCtx, 'TRIAL_KYB_990', {
+      const updatedTrial = await catalogService.updateSkuAdmin(adminCtx, 'TRIAL_PACK_990', {
         basePriceMicros: 0,
         eligibilityRule: { maxDaysSinceRegistration: 15, maxPurchasesPerTenant: 1, requireNeverPaid: true },
         changeNote: 'AC-13 0元体验包',
@@ -174,7 +174,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       expect(updatedTrial.basePriceMicros).toBe(0);
       const quote = await catalogService.quotePrice({
         quoteType: 'CYCLE',
-        skuCode: 'TRIAL_KYB_990',
+        skuCode: 'TRIAL_PACK_990',
         cycle: 'MONTHLY',
       });
       expect(quote.quoteType === 'CYCLE' && quote.payAmountMicros).toBe(0);

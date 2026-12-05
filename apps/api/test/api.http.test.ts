@@ -157,8 +157,8 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     const cookie = extractCookieHeader(reg.headers['set-cookie']);
     expect(cookie).toContain('ls_sid=');
     const regData = reg.json().data;
-    expect(regData.tenant.status).toBe('UNVERIFIED');
-    expect(regData.tenant.planCode).toBe('KYB_TRIAL');
+    expect(regData.tenant.status).toBe('INACTIVE');
+    expect(regData.tenant.planCode).toBe('TRIAL');
     expect(regData.stores).toHaveLength(1);
     expect(regData.stores[0].name).toBe('悦享轻食（总店）');
     expect(regData.user.role).toBe('tenant_owner');
@@ -172,7 +172,7 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     expect(dupSms.statusCode).toBe(409);
     expect(dupSms.json().error.code).toBe('RESOURCE_CONFLICT');
 
-    // 默认 KYB_TRIAL 配额为 1 家门店，第 2 家命中 QUOTA_EXCEEDED；提升配额后 UNVERIFIED 仍可免 KYB 新建门店
+    // 默认 TRIAL 配额为 1 家门店，第 2 家命中 QUOTA_EXCEEDED；提升配额后 INACTIVE 仍可免 KYB 新建门店
     const overQuota = await app.inject({
       method: 'POST',
       url: '/api/v1/merchant/stores',
@@ -188,7 +188,7 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
       maxSubAccounts: 10,
     };
 
-    // AC-10：UNVERIFIED 租户配额充足时可正常新增门店（基础经营能力免 KYB）
+    // AC-10：INACTIVE 租户配额充足时可正常新增门店（基础经营能力免 KYB）
     const createStore = await app.inject({
       method: 'POST',
       url: '/api/v1/merchant/stores',
@@ -198,7 +198,7 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     expect(createStore.statusCode).toBe(201);
     expect(createStore.json().data.store.name).toBe('悦享轻食（滨江店）');
 
-    // AC-10：UNVERIFIED 租户触发实名准入接口返回 403 TENANT_UNVERIFIED + COMPLETE_KYB；旧 reach 占位路径返回 404
+    // AC-10：INACTIVE 租户触发实名准入接口返回 403 TENANT_UNVERIFIED + COMPLETE_KYB；旧 reach 占位路径返回 404
     const reachOld = await app.inject({
       method: 'POST',
       url: '/api/v1/merchant/reach/access-check',
@@ -222,7 +222,7 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     const oldRateCards = await app.inject({ method: 'GET', url: '/api/v1/admin/pricing/rate-cards' });
     expect(oldRateCards.statusCode).toBe(404);
 
-    // 993 正交门禁验证：仅当 tenants.kybStatus === 'APPROVED' 时放行（即使商业态仍为 UNVERIFIED）
+    // 993 正交门禁验证：仅当 tenants.kybStatus === 'APPROVED' 时放行（即使商业态仍为 INACTIVE）
     const tenantRec = memState.tenants.get(regData.tenant.id as TenantId);
     if (tenantRec) tenantRec.kybStatus = 'APPROVED';
     const kybVerified = await app.inject({

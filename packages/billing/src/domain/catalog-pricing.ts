@@ -159,7 +159,7 @@ export function calculateSkuCycleQuote(
 
 /**
  * 途中升级补差计算（Proration）：
- * 强制校验 PlanCode 权威等级序（KYB_TRIAL < STARTER < GROWTH < FLAGSHIP），防倒挂算价
+ * 强制校验 PlanCode 权威等级序（TRIAL < STARTER < GROWTH < FLAGSHIP），防倒挂算价
  */
 export function calculateDynamicUpgradeProration(params: {
   readonly fromSku: PricingCatalogSkuView;

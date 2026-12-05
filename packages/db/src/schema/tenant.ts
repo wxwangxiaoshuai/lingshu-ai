@@ -29,7 +29,7 @@ export const tenants = pgTable(
     /** 所属行业标签 */
     industry: text('industry').notNull().default('general'),
     /** 租户生命周期状态（商业订阅态，与 kybStatus 正交） */
-    status: text('status').$type<TenantStatus>().notNull().default('UNVERIFIED'),
+    status: text('status').$type<TenantStatus>().notNull().default('INACTIVE'),
     /** 企业实名认证状态（独立并行门禁，仅 APPROVED 放行 requireKyb） */
     kybStatus: text('kyb_status').$type<KybStatus>().notNull().default('UNSUBMITTED'),
     /** 租户级剩余免费自动核验次数（默认 2 次；商家自助解除不重置） */

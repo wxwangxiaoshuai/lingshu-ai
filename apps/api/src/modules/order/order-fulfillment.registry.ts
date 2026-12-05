@@ -12,12 +12,23 @@ export interface OrderPaidFulfillmentResult {
   readonly afterCommit?: () => Promise<void>;
 }
 
+export interface OrderBeforeRefundCreateContext {
+  readonly tx: OrderTxHandle;
+  readonly order: OrderEntity;
+  readonly amountMicros: number;
+  readonly idempotencyKey: string;
+  readonly traceId: TraceId;
+}
+
 /** 上层业务域注册至订单中心的履约处理器契约 */
 export interface OrderFulfillmentHandler {
   onOrderPaid(ctx: OrderFulfillmentContext): Promise<OrderPaidFulfillmentResult | void>;
+  /** 常规退款创建前可选业务校验钩子（防绕过策略门禁；双付独立退款不触发） */
+  beforeRefundCreate?(ctx: OrderBeforeRefundCreateContext): Promise<void>;
+  /** 对齐 onOrderPaid 支持可选返回 { afterCommit }，在 PG 事务提交后执行 Redis 刷新与会话强踢 */
   onOrderRefunded?(
     ctx: OrderFulfillmentContext & { readonly refund: RefundOrderEntity },
-  ): Promise<void>;
+  ): Promise<OrderPaidFulfillmentResult | void>;
 }
 
 export interface OrderFulfillmentRegistry {

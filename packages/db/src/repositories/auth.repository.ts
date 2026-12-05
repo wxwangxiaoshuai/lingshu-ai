@@ -36,11 +36,15 @@ function getPgUniqueViolationConstraint(err: unknown): string | null {
 const TENANT_NAME_CONFLICT_MESSAGE = '该企业名称已被注册，请更换企业名称或联系企业主理人邀请加入';
 
 const DEFAULT_TRIAL_SNAPSHOT: Record<string, unknown> = {
-  planCode: 'KYB_TRIAL',
+  planCode: 'TRIAL',
+  subscriptionStatus: 'INACTIVE',
   maxStores: 1,
   maxSubAccounts: 1,
   maxDesktopNodes: 1,
   maxSocialAccounts: 2,
+  maxStorageGb: 5,
+  enabledAgents: ['chief', 'geo_copy', 'lead_dm', 'analytics'],
+  canExecuteActiveAiTasks: false,
 };
 
 export interface RegisterMerchantAtomicInput {
@@ -135,7 +139,7 @@ export const authRepository = {
             id: tenantId,
             name: normalizedCompanyName,
             industry: input.industry,
-            status: 'UNVERIFIED',
+            status: 'INACTIVE',
             entitlementsSnapshot: input.entitlementsSnapshot ?? DEFAULT_TRIAL_SNAPSHOT,
           })
           .returning();

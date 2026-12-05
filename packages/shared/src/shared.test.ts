@@ -35,6 +35,8 @@ import {
   PaymentTransactionIdSchema,
   PaymentTxStatusSchema,
   PlanCodeSchema,
+  PLAN_CODES,
+  PLAN_CODE_RANKS,
   RedisKeys,
   REFUND_ORDER_STATUSES,
   RefundOrderIdSchema,
@@ -42,12 +44,24 @@ import {
   SessionScopeSchema,
   SmsSceneSchema,
   SseEvent,
+  SUBSCRIPTION_ADDON_STATUSES,
+  SUBSCRIPTION_BIZ_DOMAIN,
+  SUBSCRIPTION_ORDER_BIZ_TYPES,
+  SUBSCRIPTION_REFUND_MODES,
+  SUBSCRIPTION_STATUSES,
+  SubscriptionAddonIdSchema,
+  SubscriptionCreditScheduleIdSchema,
+  SubscriptionRefundRecordIdSchema,
+  SubscriptionStatusSchema,
   SYSTEM_CREDIT_ACTOR_ID,
   SYSTEM_PAYMENT_ACTOR_ID,
+  SYSTEM_SUBSCRIPTION_ACTOR_ID,
   TENANT_INDUSTRIES,
   TENANT_INDUSTRY_LABELS,
+  TENANT_STATUSES,
   TenantIdSchema,
   TenantIndustrySchema,
+  TenantStatusSchema,
   WsMessage,
 } from './index.js';
 
@@ -257,5 +271,34 @@ describe('@lingshu/shared 基础协议与静态工厂', () => {
 
     const tid = IdFactory.tenant();
     expect(RedisKeys.creditAvail(tid)).toBe(`ls:${tid}:credit:avail`);
+  });
+
+  it('984 订阅中心去 KYB 化枚举与契约应符合规范', () => {
+    expect(PLAN_CODES).toEqual(['TRIAL', 'STARTER', 'GROWTH', 'FLAGSHIP']);
+    expect(PLAN_CODE_RANKS).toEqual({ TRIAL: 0, STARTER: 1, GROWTH: 2, FLAGSHIP: 3 });
+    expect(SUBSCRIPTION_STATUSES).toEqual([
+      'INACTIVE',
+      'TRIAL',
+      'ACTIVE',
+      'PENDING_DOWNGRADE',
+      'GRACE_PERIOD',
+      'FROZEN_READONLY',
+      'ARCHIVED',
+    ]);
+    expect(TENANT_STATUSES).toEqual(['INACTIVE', 'TRIAL', 'ACTIVE', 'GRACE_PERIOD', 'FROZEN_READONLY', 'ARCHIVED']);
+    expect(SubscriptionStatusSchema.parse('INACTIVE')).toBe('INACTIVE');
+    expect(TenantStatusSchema.parse('TRIAL')).toBe('TRIAL');
+    expect(SUBSCRIPTION_BIZ_DOMAIN).toBe('subscription');
+    expect(SUBSCRIPTION_ORDER_BIZ_TYPES).toHaveLength(6);
+    expect(SUBSCRIPTION_REFUND_MODES).toEqual(['STANDARD_REVOKE', 'GOODWILL_ALLOWANCE']);
+    expect(SUBSCRIPTION_ADDON_STATUSES).toEqual(['ACTIVE', 'EXPIRED', 'REVOKED']);
+    expect(SYSTEM_SUBSCRIPTION_ACTOR_ID).toBe('usr_system_subscription');
+
+    const addonId = IdFactory.subscriptionAddon();
+    const schedId = IdFactory.subscriptionCreditSchedule();
+    const refRecId = IdFactory.subscriptionRefundRecord();
+    expect(SubscriptionAddonIdSchema.parse(addonId)).toBe(addonId);
+    expect(SubscriptionCreditScheduleIdSchema.parse(schedId)).toBe(schedId);
+    expect(SubscriptionRefundRecordIdSchema.parse(refRecId)).toBe(refRecId);
   });
 });

@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>订阅生命周期、商业履约与权益中心（984）技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#architecture">设计原则与架构</a>
+        <a href="#database">数据结构</a>
+        <a href="#flow">核心数据流</a>
+        <a href="#modules">模块与关键取舍</a>
+        <a href="#code">变更与核心代码</a>
+        <a href="#summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">订阅生命周期、商业履约与权益中心（984）</h1>
+          <p class="hero-lead">建设单向依赖 985/994/995/996 的顶层商业编排与权益中台：贯通六类商品报价下单、统一幂等履约、权益快照原子刷新、同周期/短升长升级与年付赠分差额、三类退款策略门禁与客诉折让旁路、三大生命周期守护任务，以及全仓去 KYB 化枚举清洗（已全部吸收首轮评审 P0/P1/P2 修订意见）。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 560 220" width="100%" height="auto" role="img" aria-label="984 顶层商业编排单向依赖架构图">
+              <defs>
+                <marker id="arrow984" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--doc-brand)" />
+                </marker>
+              </defs>
+              <rect x="24" y="16" width="512" height="58" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="2" />
+              <text x="280" y="40" text-anchor="middle" font-size="14" font-weight="700" fill="var(--doc-text)">984 顶层商业编排与权益中台（apps/api/modules/subscription）</text>
+              <text x="280" y="60" text-anchor="middle" font-size="11.5" fill="var(--doc-muted)">报价建单 · 统一履约引擎 · 权益快照同步 · RefundPolicyRegistry · 线下开通/延期 · 三大守护任务</text>
+
+              <line x1="88" y1="74" x2="88" y2="118" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arrow984)" />
+              <line x1="216" y1="74" x2="216" y2="118" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arrow984)" />
+              <line x1="344" y1="74" x2="344" y2="118" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arrow984)" />
+              <line x1="472" y1="74" x2="472" y2="118" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arrow984)" />
+
+              <path d="M 244 122 C 268 102, 268 94, 244 76" fill="none" stroke="var(--doc-brand)" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arrow984)" />
+
+              <rect x="24" y="122" width="122" height="78" rx="8" fill="none" stroke="var(--doc-border)" stroke-width="1.4" />
+              <text x="85" y="146" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--doc-text)">985 商品与计价</text>
+              <text x="85" y="166" text-anchor="middle" font-size="10.5" fill="var(--doc-muted)">在售 SKU 缓存</text>
+              <text x="85" y="182" text-anchor="middle" font-size="10.5" fill="var(--doc-muted)">BigInt 算价 / 资格</text>
+
+              <rect x="155" y="122" width="122" height="78" rx="8" fill="none" stroke="var(--doc-border)" stroke-width="1.4" />
+              <text x="216" y="146" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--doc-text)">994 支付与订单</text>
+              <text x="216" y="166" text-anchor="middle" font-size="10.5" fill="var(--doc-muted)">beforeRefundCreate</text>
+              <text x="216" y="182" text-anchor="middle" font-size="10.5" fill="var(--doc-muted)">回调 + afterCommit</text>
+
+              <rect x="286" y="122" width="122" height="78" rx="8" fill="none" stroke="var(--doc-border)" stroke-width="1.4" />
+              <text x="347" y="146" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--doc-text)">995 独立积分</text>
+              <text x="347" y="166" text-anchor="middle" font-size="10.5" fill="var(--doc-muted)">grantCredits(tx)</text>
+              <text x="347" y="182" text-anchor="middle" font-size="10.5" fill="var(--doc-muted)">revokeBySource(tx)</text>
+
+              <rect x="417" y="122" width="119" height="78" rx="8" fill="none" stroke="var(--doc-border)" stroke-width="1.4" />
+              <text x="476" y="146" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--doc-text)">996 租户与门店</text>
+              <text x="476" y="166" text-anchor="middle" font-size="10.5" fill="var(--doc-muted)">entitlements 快照</text>
+              <text x="476" y="182" text-anchor="middle" font-size="10.5" fill="var(--doc-muted)">非老板口径倒序冻结</text>
+            </svg>
+          </div>
+          <figcaption>984 严格单向依赖四大底座，994 仅扩展业务无关的 beforeRefundCreate 与 onOrderRefunded.afterCommit 钩子</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="architecture">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>单向依赖与业务无关钩子</strong>：984 仅消费 985/994/995/996 公开 Service/Port；994 零表结构改动，仅向后兼容扩展 <code>beforeRefundCreate?</code>（防绕过裸退款路由）与 <code>onOrderRefunded</code> 返回 <code>{ afterCommit? }</code>（PG 提交后刷新 995 Redis 积分缓存并强踢受影响会话）。</li>
+            <li><strong>双线正交彻底去 KYB 化</strong>：全仓一次性完成 <code>KYB_TRIAL → TRIAL</code>、<code>UNVERIFIED → INACTIVE</code>、<code>TRIAL_KYB_990 → TRIAL_PACK_990</code> 清洗与 PG 数据迁移；保留 <code>TENANT_UNVERIFIED</code> 错误码专供 993 企业实名门禁。</li>
+            <li><strong>统一锁序与重放时间锚点</strong>：跨表写事务统一锁序 <code>subscriptions (FOR UPDATE) → subscription_credit_schedules → credit_accounts</code>；周期与积分过期严格锚定 <code>order.paidAt ?? order.createdAt</code> 防重放触发 995 <code>reqFp</code> 冲突。</li>
+            <li><strong>对齐 996 子账号权威口径</strong>：全仓统一 <code>maxSubAccounts</code> 仅统计非老板活跃子账号（<code>store_manager</code> / <code>store_operator</code>），不含 <code>tenant_owner</code>。</li>
+          </ul>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>订阅生命周期状态机（含提前续费低配 pending_effective_at 切换锚点）</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>stateDiagram-v2
+    accTitle: 订阅生命周期状态机
+    [*] --&gt; INACTIVE: 商家注册（未订阅）
+    INACTIVE --&gt; TRIAL: 购 9.9 元新手体验包（30 天，与 KYB 无关）
+    INACTIVE --&gt; ACTIVE: 跳过体验包直购正式套餐 / 线下对公首开
+    TRIAL --&gt; ACTIVE: 体验期转正购正式套餐
+    TRIAL --&gt; FROZEN_READONLY: 体验期 30 天到期（无宽限期）
+    ACTIVE --&gt; ACTIVE: 同周期升级 / 短升长 / 增购 Add-on / 同档续费 / 人工延期
+    ACTIVE --&gt; PENDING_DOWNGRADE: 预约下周期降级（pending_effective_at=NULL）
+    PENDING_DOWNGRADE --&gt; PENDING_DOWNGRADE: 提前续费低配（顺延周期，写 pending_effective_at=oldPeriodEnd）
+    PENDING_DOWNGRADE --&gt; ACTIVE: 取消预约 / 升级 / 到 pending_effective_at 切低配并倒序冻结
+    PENDING_DOWNGRADE --&gt; GRACE_PERIOD: 未续费到期（pending_effective_at=NULL）
+    ACTIVE --&gt; GRACE_PERIOD: 正式套餐到期未续费（+7 天宽限）
+    GRACE_PERIOD --&gt; ACTIVE: 宽限期补缴续费 / 人工延期
+    GRACE_PERIOD --&gt; FROZEN_READONLY: 宽限满 7 天未续费
+    FROZEN_READONLY --&gt; ACTIVE: 重新订阅正式套餐 / 人工恢复
+    FROZEN_READONLY --&gt; ARCHIVED: 冻结满 90 天冷归档</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="database">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构设计（无物理外键 + FORCE RLS）</h2>
+          <p>增量扩展 <code>subscriptions</code> 与 <code>subscription_addons</code>，新增 <code>subscription_credit_schedules</code> 与 <code>subscription_refund_records</code>，配套迁移 <code>0010_subscription_lifecycle_and_entitlements.sql</code> 同步清洗存量枚举数据。</p>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>984 核心四表实体关系（已补齐 pending_effective_at、grant_type 与 cancelled_by_order_id）</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>erDiagram
+    accTitle: 984 订阅与商业履约核心表结构
+    subscriptions {
+        text id PK "订阅主键 sub_"
+        text tenant_id UK "所属租户 ID（每租户唯一）"
+        text plan_code "TRIAL/STARTER/GROWTH/FLAGSHIP"
+        text billing_cycle "MONTHLY/QUARTERLY/YEARLY"
+        text status "INACTIVE/TRIAL/ACTIVE/PENDING_DOWNGRADE/GRACE_PERIOD/FROZEN_READONLY/ARCHIVED"
+        text sku_code "当前绑定 SKU 编码"
+        int sku_version "当前绑定 SKU 版本号"
+        jsonb plan_snapshot "当期主套餐权益不可变快照"
+        text pending_plan_code "预约下周期降级目标套餐"
+        timestamptz pending_effective_at "提前续费低配切换锚点（NULL 表示未续费）"
+        text pending_billing_cycle "提前续费低配目标周期"
+        jsonb pending_plan_snapshot "提前续费低配目标快照"
+        text pending_order_id "提前续费低配承接订单 ID"
+        timestamptz current_period_start "当前周期开始 UTC"
+        timestamptz current_period_end "当前周期结束 UTC"
+        timestamptz grace_period_end "宽限期截止 UTC"
+        timestamptz frozen_at "进入 FROZEN_READONLY 时刻（90 天归档锚点）"
+        text last_order_id "最近生效订单或人工单号（幂等锚点）"
+        int version "行级乐观锁版本"
+    }
+
+    subscription_addons {
+        text id PK "Add-on 主键"
+        text tenant_id "所属租户 ID"
+        text subscription_id FK "逻辑关联主订阅"
+        text sku_code "985 商品编码"
+        int sku_version "购买时刻版本"
+        int quantity "增购份数"
+        bigint unit_price_micros "月单价微元"
+        text status "ACTIVE/EXPIRED/REVOKED"
+        text source_order_id "来源订单或人工单号"
+        jsonb quota_snapshot "单份增量配额快照"
+        timestamptz expires_at "与主订阅同日到期对齐"
+    }
+
+    subscription_credit_schedules {
+        text id PK "发分计划主键 sgs_"
+        text tenant_id "所属租户 ID"
+        text subscription_id FK "逻辑关联主订阅"
+        text source_order_id "来源订单号（透传 995 sourceRefId）"
+        int period_index "发分期号（2..12 或提前续费 1..N）"
+        text grant_type "MONTHLY_GRANT / YEARLY_BONUS"
+        bigint grant_points "当期发放积分"
+        timestamptz scheduled_at "计划发分时间 UTC"
+        timestamptz bucket_expires_at "积分桶过期时间 UTC"
+        text status "PENDING/GRANTED/CANCELLED"
+        text idempotency_key UK "租户内唯一发分幂等键"
+        text cancelled_by_order_id "取消本计划的升级/退款单号（支持回滚恢复）"
+        text credit_ledger_id "995 记账流水 ID"
+    }
+
+    subscription_refund_records {
+        text id PK "退款审计主键 srf_"
+        text tenant_id "所属租户 ID"
+        text order_id "关联 994 订单 ID"
+        text refund_order_id "回填 994 退款单 ID"
+        text idempotency_key UK "与 994 createRefund 一致（回调反查锚点）"
+        text refund_mode "STANDARD_REVOKE/GOODWILL_ALLOWANCE"
+        jsonb target_line_item_ids "目标明细行 ID 列表"
+        bigint amount_micros "发起退款微元"
+        text reason "退款或客诉折让原因"
+        jsonb calc_snapshot "试算与配额校验快照"
+        text rollback_status "PENDING/ROLLED_BACK/SKIPPED_GOODWILL/FAILED"
+    }
+
+    subscriptions ||--o{ subscription_addons : "同日到期对齐"
+    subscriptions ||--o{ subscription_credit_schedules : "按月逐期发分"
+    subscriptions ||--o{ subscription_refund_records : "按单审计与回滚"</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>核心数据流与失败恢复</h2>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>主链路 1：商业报价下单 → 994 支付/零元单直通 → 快照冲突校验 → 锚定 paidAt 原子履约</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+    accTitle: 报价下单与原子履约时序
+    participant Owner as 企业主理人
+    participant Sub as 984 SubscriptionOrderService
+    participant Cat as 985 CatalogService
+    participant Ord as 994 OrderService
+    participant Ful as 984 FulfillmentEngine
+    participant Cred as 995 CreditService
+    participant Ten as 996 TenantEntitlementPort
+
+    Owner-&gt;&gt;Sub: POST /merchant/subscriptions/orders/*
+    Sub-&gt;&gt;Sub: 校验订阅态与门槛（加油包/Add-on 仅正式订阅生效中可买）
+    Sub-&gt;&gt;Cat: 读取在售 SKU 与版本快照
+    Sub-&gt;&gt;Sub: BigInt 纯函数算价 + 固化不可变 bizSnapshot（含 servicePeriodStart/End）
+    Sub-&gt;&gt;Ord: createOrder(bizDomain="subscription", bizRefId, exclusiveGroup, bizSnapshot)
+    Note over Ord: payableAmountMicros=0 自动直通 ZERO_AMOUNT 立即结算
+    Ord--&gt;&gt;Owner: 返回 OrderEntity
+    Note over Ord: 支付终态进入 PG 事务 + SAVEPOINT
+    Ord-&gt;&gt;Ful: onOrderPaid({ tx, order, traceId })
+    Ful-&gt;&gt;Ful: FOR UPDATE 锁主订阅 + 校验前提（冲突抛 OrderSnapshotConflictError）
+    Ful-&gt;&gt;Ful: 锚定 anchorTime = order.paidAt ?? order.createdAt；更新订阅/Add-on/计划表
+    Ful-&gt;&gt;Cred: grantCredits(ctx, { tx: tx as TenantTx, sourceRefId: order.id })
+    Ful-&gt;&gt;Ten: updateTenantStatusAndEntitlements(tx, tenantId, status, snapshot)
+    Ful--&gt;&gt;Ord: 返回 { afterCommit }
+    Note over Ord: PG 事务提交后执行 afterCommit 刷新 Redis 积分缓存</pre>
+            </details>
+          </figure>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>主链路 2：退款试算门禁 → 先落库 + beforeRefundCreate 防绕过 → 5xx 保留 PENDING → 终态回调 + afterCommit</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+    accTitle: 退款试算门禁与逆向回滚时序
+    participant Admin as 平台管理员
+    participant Ref as 984 SubscriptionRefundService
+    participant CredQ as 995 CreditQueryPort
+    participant TenQ as 996 QuotaUsagePort
+    participant OrdRef as 994 RefundService
+    participant Cred as 995 CreditService
+
+    Admin-&gt;&gt;Ref: POST /admin/subscriptions/refunds/preview
+    Ref-&gt;&gt;CredQ: getSourceBatchUsage({ ...adminCtx, tenantId: order.tenantId }, "subscription", orderId)
+    Ref-&gt;&gt;TenQ: 查询活跃门店与活跃非老板子账号数
+    Ref--&gt;&gt;Admin: 过滤已退行 + 按订单自身 servicePeriod 返回上限与阻断明细
+
+    Admin-&gt;&gt;Ref: POST /admin/subscriptions/refunds (refundMode, amountMicros, reason, idemKey)
+    Ref-&gt;&gt;Ref: 实时重跑门禁（Add-on 超限硬阻断 409）
+    Ref-&gt;&gt;Ref: 短事务先落库 subscription_refund_records (PENDING, idemKey)
+    Ref-&gt;&gt;OrdRef: createRefund(adminCtx, { orderId, amountMicros, reason, idempotencyKey })
+    Note over OrdRef: 非双付常规退款先调 handler.beforeRefundCreate 校验 record 存在
+    Note over OrdRef: 渠道 5xx/超时保持 PENDING；仅明确非重试 4xx 置 FAILED
+    Note over OrdRef: 退款终态进入 PG 事务 + SAVEPOINT
+    OrdRef-&gt;&gt;Ref: onOrderRefunded({ tx, order, refund, traceId })
+    Ref-&gt;&gt;Ref: 按 (tenantId, refund.idempotencyKey) 反查 record；非终态均执行并回填 refund_order_id
+    alt GOODWILL_ALLOWANCE（客诉折让旁路）
+        Ref-&gt;&gt;Ref: 置 SKIPPED_GOODWILL + 写审计日志（零积分/权益回滚）
+    else STANDARD_REVOKE（标准撤销退款）
+        Ref-&gt;&gt;Cred: 主套餐/加油包/体验包调 revokeBySource({ tx })；单退 Add-on 不调 995
+        Ref-&gt;&gt;Ref: 撤销 Add-on / 回退订阅与原计划 / 必要时倒序冻结超额资源 / 原子刷新快照
+        Ref--&gt;&gt;OrdRef: 返回 { afterCommit: () =&gt; 刷 Redis 积分缓存 + 强踢受影响会话 }
+    end</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="modules">
+          <h2><span data-icon="module" aria-hidden="true"></span>模块职责与关键技术取舍</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>核心模块</th>
+                  <th>职责与边界</th>
+                  <th>关键取舍与防错机制</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>subscription-order.service.ts</code></td>
+                  <td>六类商品报价预览、建单、预约降级与取消预约</td>
+                  <td>固化订单 <code>servicePeriodStart/End</code>；短升长补齐 Add-on 对齐差额；复用 994 零元单自动直通与 <code>listOrdersByBizRef</code> 限购统计</td>
+                </tr>
+                <tr>
+                  <td><code>subscription-fulfillment.service.ts</code></td>
+                  <td>统一幂等履约引擎，注册 994 6 类处理器</td>
+                  <td>前提冲突抛 <code>OrderSnapshotConflictError</code>；锚定 <code>order.paidAt</code> 防 995 <code>reqFp</code> 漂移；提前续费低配写 <code>pending_effective_at</code> 保留当期高配</td>
+                </tr>
+                <tr>
+                  <td><code>entitlement-sync.service.ts</code></td>
+                  <td>聚合主套餐 + 生效中 Add-on，原子刷新快照</td>
+                  <td>通过 996 窄端口写表；<code>auth-guard.ts</code> 注入 <code>TenantContext.entitlements.planCode</code> 供 985 计量折扣消费</td>
+                </tr>
+                <tr>
+                  <td><code>subscription-refund.service.ts</code></td>
+                  <td>三类策略试算、门禁、客诉折让旁路与回滚</td>
+                  <td>覆写 <code>tenantId = order.tenantId</code>；<code>beforeRefundCreate</code> 防绕过裸退款；5xx 保留 <code>PENDING</code>；单退 Add-on 不调 995；返回 <code>afterCommit</code> 刷 Redis</td>
+                </tr>
+                <tr>
+                  <td><code>subscription-lifecycle.jobs.ts</code></td>
+                  <td>按月发分、预约降级切换、到期宽限冻结归档</td>
+                  <td>统一锁序 <code>subscriptions → schedules → credit_accounts</code>；过期 Add-on 置 <code>EXPIRED</code> 后同步触发非老板口径超额倒序冻结；仅 <code>NODE_ENV==='test'</code> 允许注入 <code>now</code></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件清单与核心代码示意</h2>
+          <pre><code class="language-diff">+ packages/shared/src/subscription.ts                     # 订阅枚举、6 类 bizType、退款模式与 Zod DTO
+! packages/shared/src/enums.ts / ids.ts / errors.ts       # 去 KYB 化枚举清洗 + Branded ID + 业务错误码（保留 TENANT_UNVERIFIED）
++ packages/billing/src/domain/subscription-pricing.ts     # 同周期/短升长升级、年付赠分差额、续费周期纯函数
++ packages/billing/src/domain/refund-policy.ts            # 三类策略（按订单自身服务期 + 合并单单退 Add-on 隔离）+ 客诉折让
+! packages/billing/src/domain/{plans,state-machine,quota}.ts  # 补 maxStorageGb、放开 INACTIVE-&gt;ACTIVE、完整快照聚合
++ packages/db/migrations/0010_subscription_lifecycle_and_entitlements.sql  # 4 表结构演进 + 存量清洗
++ packages/db/src/repositories/subscription.repository.ts # 显式 tenantId 隔离仓储 + *Platform 守护扫描方法
+! apps/api/src/modules/order/{order-fulfillment.registry,refund.service}.ts  # 扩展 beforeRefundCreate? 与 onOrderRefunded.afterCommit
+! apps/api/src/modules/{tenant,store,team}/*              # 996 窄端口（快照更新、非老板口径计数、批量倒序冻结）
++ apps/api/src/modules/subscription/*                     # 984 报价下单、履约引擎、权益同步、退款、人工开通、三大守护任务与双端路由
+! apps/api/src/{app.ts,server.ts,config/env.ts,plugins/auth-guard.ts}  # 组合根装配、定时扫表、注入 entitlements.planCode
+! apps/web-merchant/src/session/merchant-session.tsx      # FR-CHG-01 枚举名与兜底文案同步
+! apps/web-admin/src/pages/{tenant-labels.ts,TenantsPage.tsx}  # FR-CHG-01 状态标签与枚举同步</code></pre>
+
+          <div data-tabs>
+            <div data-tab="994 退款钩子对齐（拟议代码）">
+              <pre><code class="language-ts">// apps/api/src/modules/order/order-fulfillment.registry.ts（拟小幅扩展，向后兼容）
+export interface OrderFulfillmentHandler {
+  onOrderPaid(ctx: OrderFulfillmentContext): Promise&lt;OrderPaidFulfillmentResult | void&gt;;
+  /** P1-1：常规退款创建前可选校验钩子（防绕过 984 门禁；双付独立退款不触发） */
+  beforeRefundCreate?(ctx: {
+    readonly tx: OrderTxHandle;
+    readonly order: OrderEntity;
+    readonly amountMicros: number;
+    readonly idempotencyKey: string;
+    readonly traceId: TraceId;
+  }): Promise&lt;void&gt;;
+  /** P0-1：支持可选返回 { afterCommit }，在 PG 提交后刷新 995 Redis 缓存并强踢会话 */
+  onOrderRefunded?(
+    ctx: OrderFulfillmentContext &amp; { readonly refund: RefundOrderEntity },
+  ): Promise&lt;OrderPaidFulfillmentResult | void&gt;;
+}</code></pre>
+            </div>
+            <div data-tab="退款 5xx 保留 PENDING（拟议代码）">
+              <pre><code class="language-ts">// apps/api/src/modules/subscription/subscription-refund.service.ts（拟议设计示意）
+const { order } = await deps.orderService.getAdminOrderDetail(input.orderId);
+const targetTenantCtx: TenantContext = { ...adminCtx, tenantId: order.tenantId }; // P1-3 覆写租户上下文
+const preview = await previewRefundWithOrder(targetTenantCtx, order, input);
+// ...门禁拦截与预落库 subscription_refund_records(PENDING)...
+try {
+  const res = await deps.refundService.createRefund(adminCtx, {
+    orderId: order.id,
+    amountMicros: input.amountMicros,
+    reason: input.reason,
+    idempotencyKey: input.idempotencyKey,
+  });
+  await deps.subStore.bindRefundOrderId(order.tenantId, record.id, res.refund.id);
+  return { refund: res.refund, order: res.order, refundRecordId: record.id };
+} catch (err) {
+  // P0-2：仅明确非重试 4xx 标 FAILED；网络超时/5xx 保持 PENDING 待异步回调确认
+  const isExplicit4xx =
+    err instanceof AppError &amp;&amp; !err.retryable &amp;&amp; err.httpStatus &gt;= 400 &amp;&amp; err.httpStatus &lt; 500;
+  if (isExplicit4xx) {
+    await deps.subStore.markRefundRecordFailedIfPending(order.tenantId, record.id);
+  }
+  throw err;
+}</code></pre>
+            </div>
+            <div data-tab="996 非老板口径倒序冻结（拟议代码）">
+              <pre><code class="language-ts">// 996 team-member.store.ts 拟新增窄方法（P0-3：对齐 countActiveSubAccounts，不含 tenant_owner）
+async function disableExcessSubAccountsDesc(tx: TenantTx, tenantId: TenantId, maxSubAccounts: number) {
+  const safeLimit = Math.max(0, Math.trunc(maxSubAccounts));
+  const activeSubAccounts = await tx
+    .select({ id: users.id, createdAt: users.createdAt })
+    .from(users)
+    .where(and(
+      eq(users.tenantId, tenantId),
+      eq(users.status, 'ACTIVE'),
+      inArray(users.role, ['store_manager', 'store_operator']),
+    ))
+    .orderBy(asc(users.createdAt), asc(users.id));
+
+  if (activeSubAccounts.length &lt;= safeLimit) return { disabledUserIds: [] };
+  const toDisable = activeSubAccounts.slice(safeLimit).map((u) =&gt; u.id as UserId);
+  await tx.update(users).set({ status: 'DISABLED', updatedAt: new Date() })
+    .where(and(eq(users.tenantId, tenantId), inArray(users.id, toDisable)));
+  return { disabledUserIds: toDisable };
+}</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>修订版技术方案已完整闭环首轮评审的全部 5 项 P0、6 项 P1 与 4 项 P2 建议：通过向后兼容地补齐 994 退款前后钩子彻底消灭 Redis 积分缓存穿仓与裸退款绕过风险；通过 <code>pending_effective_at</code> 锚点与过期 Add-on 超额冻结闭环预约降级及提前续费状态机；统一对齐 996 非老板子账号口径；并通过订单自身服务期固化、合并单单退 Add-on 隔离与 <code>cancelled_by_order_id</code> 还原机制守住退款与回滚账务不变量。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

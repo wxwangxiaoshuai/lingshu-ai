@@ -51,7 +51,7 @@ describe('993 KYB 纯领域规则与启动期 Fail-Fast 单元测试', () => {
   });
 
   it('resolveKybEligibility 应输出温和前置引导且不含内部风控术语', () => {
-    const unpaid = resolveKybEligibility({ tenantStatus: 'UNVERIFIED', isFrozen: false, hasPaidOrder: false });
+    const unpaid = resolveKybEligibility({ tenantStatus: 'INACTIVE', isFrozen: false, hasPaidOrder: false });
     expect(unpaid.eligible).toBe(false);
     expect(unpaid.reasonCode).toBe('PLAN_ACTIVATION_REQUIRED');
     expect(unpaid.action).toBe('UPGRADE_PLAN');

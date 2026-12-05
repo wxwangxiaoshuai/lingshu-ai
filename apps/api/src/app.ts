@@ -127,17 +127,49 @@ import { createRefundService, type RefundService } from './modules/order/refund.
 import { registerAdminOverviewRoutes } from './modules/platform-overview/admin-overview.routes.js';
 import type { StoreDataStorePort } from './modules/store/domain/store.types.js';
 import { registerMerchantStoreRoutes } from './modules/store/merchant-store.routes.js';
-import { createStoreQueryPort, type StoreMemberPort } from './modules/store/store-query.port.js';
+import {
+  createPgStoreSubscriptionPort,
+  createStoreQueryPort,
+  type StoreMemberPort,
+} from './modules/store/store-query.port.js';
 import { createStoreService } from './modules/store/store.service.js';
 import { createPgStoreDataStore } from './modules/store/store.store.js';
+import { registerAdminSubscriptionRoutes } from './modules/subscription/admin-subscription.routes.js';
+import {
+  createEntitlementSyncService,
+  type EntitlementSyncService,
+} from './modules/subscription/entitlement-sync.service.js';
+import { registerMerchantSubscriptionRoutes } from './modules/subscription/merchant-subscription.routes.js';
+import { registerSubscriptionFulfillmentHandlers } from './modules/subscription/subscription-fulfillment.service.js';
+import {
+  createSubscriptionLifecycleJobs,
+  type SubscriptionLifecycleJobs,
+} from './modules/subscription/subscription-lifecycle.jobs.js';
+import {
+  createSubscriptionManualService,
+  type SubscriptionManualService,
+} from './modules/subscription/subscription-manual.service.js';
+import {
+  createSubscriptionOrderService,
+  type SubscriptionOrderService,
+} from './modules/subscription/subscription-order.service.js';
+import {
+  createSubscriptionRefundService,
+  type SubscriptionRefundService,
+} from './modules/subscription/subscription-refund.service.js';
+import { createPgSubscriptionStore } from './modules/subscription/subscription.store.js';
 import { createInviteService } from './modules/team/invite.service.js';
 import { registerMerchantTeamRoutes } from './modules/team/merchant-team.routes.js';
 import { registerPublicInviteRoutes } from './modules/team/public-invite.routes.js';
-import { createStoreMemberAdapter } from './modules/team/team-query.port.js';
+import { createPgTeamSubscriptionPort, createStoreMemberAdapter } from './modules/team/team-query.port.js';
 import { createTeamService } from './modules/team/team.service.js';
 import { createPgTeamDataStore, type TeamDataStorePort } from './modules/team/team.store.js';
 import { registerAdminTenantRoutes } from './modules/tenant/admin-tenant.routes.js';
-import { createTenantProvisioningPort, createTenantQueryPort } from './modules/tenant/tenant-query.port.js';
+import {
+  createPgTenantEntitlementPort,
+  createTenantProvisioningPort,
+  createTenantQueryPort,
+} from './modules/tenant/tenant-query.port.js';
 import { createTenantService } from './modules/tenant/tenant.service.js';
 import { createPgTenantStore, type TenantStorePort } from './modules/tenant/tenant.store.js';
 import { createAuthGuards } from './plugins/auth-guard.js';
@@ -182,6 +214,14 @@ export interface CatalogPricingCenterRuntime {
   readonly meteringService: MeteringService;
 }
 
+export interface SubscriptionCenterRuntime {
+  readonly orderService: SubscriptionOrderService;
+  readonly refundService: SubscriptionRefundService;
+  readonly manualService: SubscriptionManualService;
+  readonly entitlementSync: EntitlementSyncService;
+  readonly lifecycleJobs: SubscriptionLifecycleJobs;
+}
+
 declare module 'fastify' {
   interface FastifyInstance {
     orderCenter: OrderCenterRuntime;
@@ -189,6 +229,7 @@ declare module 'fastify' {
     fileCenter?: FileCenterRuntime;
     kybCenter?: KybCenterRuntime;
     catalogPricingCenter?: CatalogPricingCenterRuntime;
+    subscriptionCenter?: SubscriptionCenterRuntime;
   }
 }
 
@@ -476,6 +517,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   let fileCenter: FileCenterRuntime | undefined;
   let kybCenter: KybCenterRuntime | undefined;
   let catalogPricingCenter: CatalogPricingCenterRuntime | undefined;
+  let subscriptionCenter: SubscriptionCenterRuntime | undefined;
 
   if (opts.catalogPricingStore && opts.catalogPricingCache) {
     const catalogService = createCatalogService({
@@ -594,6 +636,77 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       const kybQueryPort = createKybQueryPort(kybStore);
       kybCenter = { kybService, kybAdminService, kybQueryPort, mockHuiyanState };
     }
+
+    if (catalogPricingCenter) {
+      const subStore = createPgSubscriptionStore(dbHandle.db);
+      const tenantEntitlementPort = createPgTenantEntitlementPort(dbHandle.db);
+      const storeSubscriptionPort = createPgStoreSubscriptionPort(dbHandle.db, storeMemberProxy);
+      const teamSubscriptionPort = createPgTeamSubscriptionPort(dbHandle.db);
+
+      const entitlementSync = createEntitlementSyncService({
+        subStore,
+        tenantEntitlementPort,
+        storeSubscriptionPort,
+        teamSubscriptionPort,
+      });
+      const subscriptionOrderService = createSubscriptionOrderService({
+        subStore,
+        catalogService: catalogPricingCenter.catalogService,
+        orderService,
+        orderQueryPort,
+        tenantEntitlementPort,
+        storeSubscriptionPort,
+        teamSubscriptionPort,
+        entitlementSync,
+      });
+      const subscriptionRefundService = createSubscriptionRefundService({
+        subStore,
+        orderService,
+        refundService,
+        creditService,
+        creditQueryPort,
+        entitlementSync,
+        storeSubscriptionPort,
+        teamSubscriptionPort,
+        sessionStore,
+        logger,
+      });
+      const fulfillmentDeps = {
+        subStore,
+        creditService,
+        entitlementSync,
+        storeSubscriptionPort,
+        teamSubscriptionPort,
+        sessionStore,
+        logger,
+      };
+      registerSubscriptionFulfillmentHandlers(orderFulfillmentRegistry, {
+        ...fulfillmentDeps,
+        beforeRefundCreate: subscriptionRefundService.beforeRefundCreate,
+        onOrderRefunded: subscriptionRefundService.onOrderRefunded,
+      });
+      const subscriptionManualService = createSubscriptionManualService({
+        ...fulfillmentDeps,
+        catalogService: catalogPricingCenter.catalogService,
+      });
+      const lifecycleJobs = createSubscriptionLifecycleJobs({
+        subStore,
+        creditService,
+        entitlementSync,
+        storeSubscriptionPort,
+        teamSubscriptionPort,
+        sessionStore,
+        lock,
+        logger,
+      });
+      subscriptionCenter = {
+        orderService: subscriptionOrderService,
+        refundService: subscriptionRefundService,
+        manualService: subscriptionManualService,
+        entitlementSync,
+        lifecycleJobs,
+      };
+    }
   }
 
   const app = Fastify({
@@ -618,6 +731,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   if (fileCenter) app.decorate('fileCenter', fileCenter);
   if (kybCenter) app.decorate('kybCenter', kybCenter);
   if (catalogPricingCenter) app.decorate('catalogPricingCenter', catalogPricingCenter);
+  if (subscriptionCenter) app.decorate('subscriptionCenter', subscriptionCenter);
 
   let isShuttingDown = false;
   const allowedOrigins = (env.CORS_ALLOWED_ORIGINS ?? '')
@@ -672,6 +786,13 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           guards,
         });
       }
+      if (subscriptionCenter) {
+        registerMerchantSubscriptionRoutes(merchantApp, {
+          subscriptionOrderService: subscriptionCenter.orderService,
+          entitlementSync: subscriptionCenter.entitlementSync,
+          guards,
+        });
+      }
     },
     { prefix: '/api/v1/merchant' },
   );
@@ -695,6 +816,16 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       }
       if (kybCenter) {
         registerAdminKybRoutes(adminApp, { kybAdminService: kybCenter.kybAdminService, guards });
+      }
+      if (subscriptionCenter) {
+        registerAdminSubscriptionRoutes(adminApp, {
+          entitlementSync: subscriptionCenter.entitlementSync,
+          refundService: subscriptionCenter.refundService,
+          manualService: subscriptionCenter.manualService,
+          lifecycleJobs: subscriptionCenter.lifecycleJobs,
+          guards,
+          env,
+        });
       }
     },
     { prefix: '/api/v1/admin' },

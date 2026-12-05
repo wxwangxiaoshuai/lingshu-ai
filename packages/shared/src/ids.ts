@@ -12,6 +12,9 @@ export type KybId = Brand<string, 'KybId'>;
 export type KybAttemptId = Brand<string, 'KybAttemptId'>;
 export type FileId = Brand<string, 'FileId'>;
 export type SubscriptionId = Brand<string, 'SubscriptionId'>;
+export type SubscriptionAddonId = Brand<string, 'SubscriptionAddonId'>;
+export type SubscriptionCreditScheduleId = Brand<string, 'SubscriptionCreditScheduleId'>;
+export type SubscriptionRefundRecordId = Brand<string, 'SubscriptionRefundRecordId'>;
 export type BucketId = Brand<string, 'BucketId'>;
 export type LedgerId = Brand<string, 'LedgerId'>;
 export type LedgerAllocationId = Brand<string, 'LedgerAllocationId'>;
@@ -33,6 +36,9 @@ export const SYSTEM_PAYMENT_ACTOR_ID = 'usr_system_payment' as UserId;
 /** 独立积分中心后台守护扫表与对账自愈任务专用审计操作人 ID */
 export const SYSTEM_CREDIT_ACTOR_ID = 'usr_system_credit' as UserId;
 
+/** 订阅中心后台守护扫表与状态跃迁任务专用审计操作人 ID */
+export const SYSTEM_SUBSCRIPTION_ACTOR_ID = 'usr_system_subscription' as UserId;
+
 /**
  * 构造带前缀校验的 Zod Branded ID Schema：
  * 在入口校验阶段即完成类型收窄，杜绝业务层滥用 `as TenantId` 强转
@@ -53,6 +59,9 @@ export const KybIdSchema = brandedIdSchema<KybId>('kyb', 'KYB 认证 ID');
 export const KybAttemptIdSchema = brandedIdSchema<KybAttemptId>('kyba', 'KYB 尝试流水 ID');
 export const FileIdSchema = brandedIdSchema<FileId>('file', '文件 ID');
 export const SubscriptionIdSchema = brandedIdSchema<SubscriptionId>('sub', '订阅 ID');
+export const SubscriptionAddonIdSchema = brandedIdSchema<SubscriptionAddonId>('add', '增购项 ID');
+export const SubscriptionCreditScheduleIdSchema = brandedIdSchema<SubscriptionCreditScheduleId>('sgs', '按月发分计划 ID');
+export const SubscriptionRefundRecordIdSchema = brandedIdSchema<SubscriptionRefundRecordId>('srf', '订阅退款记录 ID');
 export const BucketIdSchema = brandedIdSchema<BucketId>('bkt', '积分桶 ID');
 export const LedgerIdSchema = brandedIdSchema<LedgerId>('ldg', '流水 ID');
 export const LedgerAllocationIdSchema = brandedIdSchema<LedgerAllocationId>('alc', '流水分摊明细 ID');
@@ -63,7 +72,7 @@ export const TeamJoinRequestIdSchema = brandedIdSchema<TeamJoinRequestId>('req',
 /** 订单号格式正则：新格式 LS + 14位时间 + 6~12位防重码，同时向后兼容历史 ord_ 格式 */
 const ORDER_ID_PATTERN = /^(?:LS\d{14}[A-Z0-9]{6,12}|ord_[a-zA-Z0-9_-]{2,64})$/;
 
-export const OrderIdSchema = z
+export const OrderIdSchema: z.ZodType<OrderId, z.ZodTypeDef, string> = z
   .string()
   .trim()
   .refine((val) => ORDER_ID_PATTERN.test(val), '订单号格式无效')
@@ -118,6 +127,9 @@ export const IdFactory = {
   kybAttempt: () => createPrefixedId<KybAttemptId>('kyba'),
   file: () => createPrefixedId<FileId>('file'),
   subscription: () => createPrefixedId<SubscriptionId>('sub'),
+  subscriptionAddon: () => createPrefixedId<SubscriptionAddonId>('add'),
+  subscriptionCreditSchedule: () => createPrefixedId<SubscriptionCreditScheduleId>('sgs'),
+  subscriptionRefundRecord: () => createPrefixedId<SubscriptionRefundRecordId>('srf'),
   bucket: () => createPrefixedId<BucketId>('bkt'),
   ledger: () => createPrefixedId<LedgerId>('ldg'),
   ledgerAllocation: () => createPrefixedId<LedgerAllocationId>('alc'),
