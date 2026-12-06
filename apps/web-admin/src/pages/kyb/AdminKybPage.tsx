@@ -107,10 +107,12 @@ export function AdminKybPage() {
     {
       key: 'actions',
       header: '操作',
+      align: 'right',
+      sticky: 'right',
       cell: (row) => (
         <Button
           type="button"
-          variant={row.status === 'MANUAL_REVIEW_PENDING' ? 'secondary' : 'text'}
+          variant={row.status === 'MANUAL_REVIEW_PENDING' ? 'primary' : 'text'}
           size="sm"
           onClick={() => void navigate(`/kyb/${encodeURIComponent(row.id)}`)}
         >

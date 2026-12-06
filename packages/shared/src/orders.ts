@@ -212,6 +212,16 @@ export function formatMicrosCurrency(micros: number): string {
  * 非法例：""，"-1"，"0"，"0.00"，"1.234"，"1e2" -> null
  */
 export function parsePositiveYuanToMicros(raw: string): number | null {
+  const micros = parseNonNegativeYuanToMicros(raw);
+  return micros !== null && micros > 0 ? micros : null;
+}
+
+/**
+ * 将用户输入的人民币元字符串严格解析为非负整数微元（允许 0 / 0.00 免单，精确到分，无浮点误差）
+ * 合法例："0" -> 0，"0.01" -> 10_000，"19.9" -> 19_900_000
+ * 非法例：""，"-1"，"1.234"，"1e2" -> null
+ */
+export function parseNonNegativeYuanToMicros(raw: string): number | null {
   const trimmed = raw.trim();
   if (!/^\d+(?:\.\d{1,2})?$/.test(trimmed)) return null;
   const [yuanPart, decPart = ''] = trimmed.split('.');
@@ -219,9 +229,15 @@ export function parsePositiveYuanToMicros(raw: string): number | null {
   const fen = Number(decPart.padEnd(2, '0'));
   if (!Number.isSafeInteger(yuan) || !Number.isSafeInteger(fen)) return null;
   const totalFen = yuan * 100 + fen;
-  if (totalFen <= 0) return null;
+  if (totalFen < 0) return null;
   const micros = totalFen * MICROS_PER_FEN;
   return Number.isSafeInteger(micros) ? micros : null;
+}
+
+/** 管理端待支付订单改价入参 DTO（FR-16） */
+export interface AdminAdjustOrderPriceBody {
+  readonly payableAmountMicros: number;
+  readonly reason: string;
 }
 
 /**

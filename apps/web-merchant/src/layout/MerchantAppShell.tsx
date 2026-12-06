@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router';
 import { Bell, HelpCircle } from 'lucide-react';
 import {
@@ -12,24 +12,41 @@ import {
   type AppShellNavGroup,
 } from '@lingshu/ui';
 import { KybGateDrawer } from '../components/KybGateDrawer';
+import { EnterpriseAdvisorModal } from '../pages/billing/EnterpriseAdvisorModal';
 import { MERCHANT_PRIMARY_ROUTES } from '../router/routes';
 import { useMerchantSession } from '../session/merchant-session';
 import { buildMerchantNav } from './merchant-nav';
 import { StoreSwitcher } from './StoreSwitcher';
+import { resolveMerchantTopBanner } from './subscription-banner';
 import { UserMenu } from './UserMenu';
 
 export function MerchantAppShell() {
-  const { status, user, tenant, pendingApprovalCount } = useMerchantSession();
+  const { status, user, tenant, subscriptionView, pendingApprovalCount } = useMerchantSession();
   const location = useLocation();
   const navigate = useNavigate();
+  const [trialBannerDismissed, setTrialBannerDismissed] = useState(false);
+  const [advisorOpen, setAdvisorOpen] = useState(false);
 
-  const isTenantFrozen =
-    status === 'authenticated' &&
-    Boolean(tenant?.isFrozen || tenant?.status === 'FROZEN_READONLY');
+  const resolvedBanner = useMemo(() => {
+    if (status !== 'authenticated') return null;
+    const banner = resolveMerchantTopBanner({
+      tenantIsFrozen: Boolean(tenant?.isFrozen),
+      tenantFrozenReason: tenant?.frozenReason,
+      view: subscriptionView,
+    });
+    if (banner?.kind === 'trial_expiring' && trialBannerDismissed) {
+      return null;
+    }
+    return banner;
+  }, [status, tenant?.isFrozen, tenant?.frozenReason, subscriptionView, trialBannerDismissed]);
 
-  const frozenBannerMessage = tenant?.frozenReason
-    ? `当前企业账号已被平台风控冻结（原因：${tenant.frozenReason}），仅支持只读查看，请联系平台客服处理。`
-    : '当前企业账号已被平台风控冻结，仅支持只读查看，请联系平台客服处理。';
+  function handleBannerAction(target: 'pricing' | 'renewal' | 'advisor') {
+    if (target === 'advisor') {
+      setAdvisorOpen(true);
+      return;
+    }
+    void navigate(`/settings/billing?action=${target}`);
+  }
 
   const nav = useMemo(
     () =>
@@ -106,7 +123,27 @@ export function MerchantAppShell() {
         activePath={location.pathname}
         canvasMode={canvasMode}
         topBanner={
-          isTenantFrozen ? <TopBanner tone="error" message={frozenBannerMessage} /> : undefined
+          resolvedBanner ? (
+            <TopBanner
+              tone={resolvedBanner.tone}
+              message={resolvedBanner.message}
+              onDismiss={
+                resolvedBanner.dismissible ? () => setTrialBannerDismissed(true) : undefined
+              }
+              action={
+                resolvedBanner.actionLabel && resolvedBanner.actionTarget ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={resolvedBanner.tone === 'info' ? 'primary' : 'secondary'}
+                    onClick={() => handleBannerAction(resolvedBanner.actionTarget!)}
+                  >
+                    {resolvedBanner.actionLabel}
+                  </Button>
+                ) : undefined
+              }
+            />
+          ) : undefined
         }
         renderNavLink={({ item, active, onSelect, className, children }) => (
           <Link
@@ -123,6 +160,7 @@ export function MerchantAppShell() {
         <Outlet />
       </AppShell>
       <KybGateDrawer />
+      <EnterpriseAdvisorModal open={advisorOpen} onOpenChange={setAdvisorOpen} />
     </>
   );
 }

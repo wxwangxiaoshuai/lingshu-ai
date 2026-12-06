@@ -424,7 +424,8 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     fireEvent.click(screen.getByRole('button', { name: '徐汇分店' }));
 
     await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledTimes(2);
+      const meCalls = fetchSpy.mock.calls.filter((call) => String(call[0]).includes('/auth/me'));
+      expect(meCalls).toHaveLength(2);
       expect(screen.getAllByText('徐汇分店').length).toBeGreaterThanOrEqual(1);
     });
     expect(globalThis.localStorage.getItem(MERCHANT_STORE_STORAGE_KEY)).toBe('st_branch_02');

@@ -176,6 +176,16 @@ export function createPgSubscriptionStore(db: LingShuDb) {
       return rows.map(mapSchedule);
     },
 
+    async listCreditSchedules(
+      tx: TenantTx,
+      tenantId: TenantId,
+      subscriptionId: SubscriptionId,
+      limit = 24,
+    ): Promise<SubscriptionCreditScheduleEntity[]> {
+      const rows = await subscriptionRepository.listCreditSchedules(tx, tenantId, subscriptionId, limit);
+      return rows.map(mapSchedule);
+    },
+
     async listDueSchedulesForTenant(
       tx: TenantTx,
       tenantId: TenantId,
@@ -269,6 +279,15 @@ export function createPgSubscriptionStore(db: LingShuDb) {
         return rows.map(mapRefundRecord);
       };
       return tx ? run(tx) : withTenantTransaction(db, tenantId, run);
+    },
+
+    async listRefundRecords(
+      tx: TenantTx,
+      tenantId: TenantId,
+      limit = 20,
+    ): Promise<SubscriptionRefundRecordEntity[]> {
+      const rows = await subscriptionRepository.listRefundRecordsByTenant(tx, tenantId, limit);
+      return rows.map(mapRefundRecord);
     },
 
     async bindRefundOrderId(

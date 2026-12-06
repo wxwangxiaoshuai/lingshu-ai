@@ -36,7 +36,10 @@ export function SegmentedControl<T extends string>({
       onValueChange={(next) => {
         if (next) onValueChange(next as T);
       }}
-      className={cn('inline-flex gap-0.5 rounded-sm bg-surface-subtle p-0.5', className)}
+      className={cn(
+        'inline-flex gap-1 rounded-md border border-hairline bg-surface-subtle p-1',
+        className,
+      )}
     >
       {options.map((opt) => (
         <ToggleGroupPrimitive.Item
@@ -44,8 +47,8 @@ export function SegmentedControl<T extends string>({
           value={opt.value}
           disabled={opt.disabled}
           className={cn(
-            'inline-flex items-center justify-center rounded-xs px-3 font-medium text-content-muted transition-colors duration-fast enabled:hover:text-content data-[state=on]:bg-surface data-[state=on]:text-content data-[state=on]:shadow-xs disabled:cursor-not-allowed disabled:text-content-disabled',
-            size === 'sm' ? 'h-6 text-label' : 'h-7 text-body',
+            'inline-flex items-center justify-center rounded-sm px-3 font-medium text-content-muted transition-all duration-fast enabled:hover:text-content data-[state=on]:bg-surface data-[state=on]:font-semibold data-[state=on]:text-brand data-[state=on]:ring-1 data-[state=on]:ring-brand/20 data-[state=on]:shadow-xs disabled:cursor-not-allowed disabled:text-content-disabled',
+            size === 'sm' ? 'h-6.5 text-label' : 'h-7.5 text-body',
           )}
         >
           {opt.label}

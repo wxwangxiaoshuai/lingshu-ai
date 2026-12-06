@@ -167,4 +167,109 @@ describe('MerchantBillingPage（991 商家端订阅与账本）', () => {
     expect(screen.getByText('积分桶扣减明细')).toBeTruthy();
     expect(screen.queryByText(/costCnyMicros|revenueCnyMicros|1:N/)).toBeNull();
   });
+
+  it('983 AC-01: 渲染 AI 增长小队卡、991 结转桶标识，且店长隐藏写按钮并展示只读引导', async () => {
+    mockedApi.listBuckets.mockResolvedValue({
+      items: [
+        {
+          id: 'bkt_carry' as BucketId,
+          bucketCategory: 'SUBSCRIPTION',
+          priority: 1,
+          totalPoints: 7500,
+          remainingPoints: 5000,
+          status: 'ACTIVE',
+          expiresAt: '2027-01-01T00:00:00.000Z',
+          refundable: false,
+          sourceDomain: 'subscription',
+          sourceType: 'PLAN_MONTHLY_CARRYOVER',
+          sourceRefId: 'sub_01',
+          createdAt: '2026-12-01T00:00:00.000Z',
+        },
+        {
+          id: 'bkt_grant' as BucketId,
+          bucketCategory: 'SUBSCRIPTION',
+          priority: 2,
+          totalPoints: 15000,
+          remainingPoints: 15000,
+          status: 'ACTIVE',
+          expiresAt: '2027-01-01T00:00:00.000Z',
+          refundable: false,
+          sourceDomain: 'subscription',
+          sourceType: 'PLAN_MONTHLY_GRANT',
+          sourceRefId: 'sub_01',
+          createdAt: '2026-12-01T00:00:00.000Z',
+        },
+      ],
+      pagination: { page: 1, pageSize: 15, total: 2, totalPages: 1, hasMore: false },
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/settings/billing']}>
+        <MerchantSessionProvider
+          initialOverride={{
+            status: 'authenticated',
+            user: { id: 'usr_mgr' as UserId, name: '王店长', role: 'store_manager' },
+            tenant: {
+              id: 'ten_01' as TenantId,
+              name: '星澜咖啡',
+              status: 'ACTIVE',
+              planCode: 'LITE',
+              planName: '轻量获客组',
+              creditBalance: 20000,
+              telecomBalanceMicros: 0,
+              entitlementKeys: [],
+            },
+            subscriptionView: {
+              subscription: {
+                id: 'sub_01',
+                status: 'ACTIVE',
+                planCode: 'LITE',
+                billingCycle: 'MONTHLY',
+                skuCode: 'PLAN_LITE',
+                skuVersion: 1,
+                currentPeriodStart: '2026-12-01T00:00:00.000Z',
+                currentPeriodEnd: '2027-01-01T00:00:00.000Z',
+                gracePeriodEnd: null,
+                frozenAt: null,
+                pendingPlanCode: null,
+                pendingEffectiveAt: null,
+                pendingBillingCycle: null,
+                hasEverSubscribedFormal: true,
+              },
+              quota: {
+                maxStores: 50,
+                maxSubAccounts: 100,
+                maxDesktopNodes: 20,
+                maxSocialAccounts: 100,
+                freeStorageGb: 20,
+                cloudConcurrencyLimit: 3,
+                creditPackDiscountBps: 10000,
+                carryoverRateBps: 5000,
+                allowTempHire: true,
+              },
+              enabledAgents: ['orchestrator', 'acquisition', 'geo'],
+              monthlyGrantPoints: 15000,
+              usage: { activeStores: 1, activeSubAccounts: 1 },
+              nextCreditGrantAt: null,
+              pendingCreditScheduleCount: 0,
+            },
+            stores: [{ id: 'str_01' as StoreId, name: '静安旗舰店' }],
+            currentStoreId: 'str_01' as StoreId,
+          }}
+        >
+          <MerchantBillingPage />
+        </MerchantSessionProvider>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('轻量获客组')).toBeTruthy();
+      expect(screen.getByText('AI 经营总管家')).toBeTruthy();
+      expect(screen.getByText('上期结转 · 优先消耗')).toBeTruthy();
+      expect(screen.getAllByText(/未用部分到期自动结转 50%/).length).toBeGreaterThanOrEqual(1);
+    });
+    expect(screen.getByText(/如需雇佣或调整 AI 增长小队，请联系企业主理人办理/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '购买加油包' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '升级全能增长小队' })).toBeNull();
+  });
 });

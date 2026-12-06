@@ -65,8 +65,12 @@ export function createSubscriptionManualService(deps: SubscriptionManualServiceD
       const effectivePayAmountMicros = input.customContractAmountMicros ?? planQuote.payAmountMicros;
 
       // BR-02：定制覆写仅合并到当前租户本次订阅的 quotaSnapshot，绝不修改全局 catalog_skus
+      const hasCustomOverride =
+        (override !== undefined && Object.keys(override).length > 0) ||
+        input.customContractAmountMicros !== undefined;
       const mergedQuotaSnapshot: Record<string, unknown> = {
         ...planSku.payload,
+        ...(hasCustomOverride ? { _isCustomOverride: true } : {}),
         ...(override
           ? {
               ...(override.monthlyGrantPoints !== undefined

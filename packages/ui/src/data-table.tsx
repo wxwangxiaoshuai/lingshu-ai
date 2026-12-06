@@ -74,9 +74,9 @@ export function DataTable<Row>({ label, columns, rows, getRowKey, sort, onSortCh
         : undefined;
   const stickyCellCls = (c: DataTableColumn<Row>) =>
     c.sticky === 'left'
-      ? 'sticky left-0 z-10 border-r border-hairline bg-surface'
+      ? 'sticky left-0 z-10 border-r border-hairline bg-surface group-hover/row:bg-surface-subtle'
       : c.sticky === 'right'
-        ? 'sticky right-0 z-10 border-l border-hairline bg-surface'
+        ? 'sticky right-0 z-10 border-l border-hairline bg-surface shadow-xs group-hover/row:bg-surface-subtle'
         : undefined;
   return (
     <LightTable label={label}>
@@ -131,7 +131,7 @@ export function DataTable<Row>({ label, columns, rows, getRowKey, sort, onSortCh
             : rows.length === 0
               ? <StatusRow span={columns.length}>{emptyText}</StatusRow>
               : rows.map((row) => (
-                  <tr key={getRowKey(row)}>
+                  <tr key={getRowKey(row)} className="group/row">
                     {columns.map((c) => (
                       <td key={c.key} className={cn(alignCls(c), c.numeric && 'num', stickyCellCls(c))}>
                         {c.cell(row)}

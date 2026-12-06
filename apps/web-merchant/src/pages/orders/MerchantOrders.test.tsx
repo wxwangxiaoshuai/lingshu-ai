@@ -179,7 +179,7 @@ describe('商家端订单中心与双形态收银台（AC-03 ~ AC-06）', () => 
         expect.objectContaining({ channelCode: 'ZERO_AMOUNT' }),
       ),
     );
-    expect(await screen.findByText('支付已完成')).toBeTruthy();
+    expect(await screen.findByText(/已就位|支付已完成/)).toBeTruthy();
     expect(detailSpy).toHaveBeenCalledTimes(2);
   });
 

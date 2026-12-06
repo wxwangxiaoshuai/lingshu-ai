@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, ne, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, ne, or, sql, type SQL } from 'drizzle-orm';
 import type {
   CatalogSkuType,
   CatalogStatus,
@@ -27,6 +27,7 @@ export type InsertPricingMeterVersionRow = typeof pricingMeterVersions.$inferIns
 export interface ListCatalogSkusFilter {
   readonly skuType?: CatalogSkuType;
   readonly status?: CatalogStatus;
+  readonly keyword?: string;
   readonly page: number;
   readonly pageSize: number;
 }
@@ -34,8 +35,15 @@ export interface ListCatalogSkusFilter {
 export interface ListPricingMetersFilter {
   readonly mode?: PricingMeterMode;
   readonly status?: PricingMeterStatus;
+  readonly keyword?: string;
   readonly page: number;
   readonly pageSize: number;
+}
+
+/** 转义 ILIKE 通配符，防止用户输入 % / _ / \ 触发意外模糊匹配 */
+function toContainsPattern(raw: string): string {
+  const escaped = raw.trim().replace(/[\\%_]/g, (ch) => `\\${ch}`);
+  return `%${escaped}%`;
 }
 
 /** 平台级商品目录与双轨计量计价仓储（全局配置表，无 tenant_id） */
@@ -94,6 +102,10 @@ export const catalogPricingRepository = {
     const conds: SQL[] = [];
     if (filter.skuType) conds.push(eq(catalogSkus.skuType, filter.skuType));
     if (filter.status) conds.push(eq(catalogSkus.status, filter.status));
+    if (filter.keyword && filter.keyword.trim().length > 0) {
+      const pattern = toContainsPattern(filter.keyword);
+      conds.push(or(ilike(catalogSkus.skuCode, pattern), ilike(catalogSkus.displayName, pattern))!);
+    }
     const whereClause = conds.length > 0 ? and(...conds) : undefined;
     const offset = (filter.page - 1) * filter.pageSize;
 
@@ -202,6 +214,10 @@ export const catalogPricingRepository = {
     const conds: SQL[] = [];
     if (filter.mode) conds.push(eq(pricingMeters.mode, filter.mode));
     if (filter.status) conds.push(eq(pricingMeters.status, filter.status));
+    if (filter.keyword && filter.keyword.trim().length > 0) {
+      const pattern = toContainsPattern(filter.keyword);
+      conds.push(or(ilike(pricingMeters.meterKey, pattern), ilike(pricingMeters.displayName, pattern))!);
+    }
     const whereClause = conds.length > 0 ? and(...conds) : undefined;
     const offset = (filter.page - 1) * filter.pageSize;
 

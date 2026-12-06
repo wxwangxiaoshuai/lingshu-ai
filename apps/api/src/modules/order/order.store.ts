@@ -110,6 +110,11 @@ export interface OrderStorePort {
       paymentStatus: OrderPaymentStatus;
       fulfillmentStatus: OrderFulfillmentStatus;
       paidTxId: PaymentTransactionId | null;
+      discountAmountMicros: number;
+      payableAmountMicros: number;
+      itemsSnapshot: OrderItemSnapshot[];
+      bizSnapshot: Record<string, unknown>;
+      expiresAt: Date;
       refundedAmountMicros: number;
       fulfillmentError: string | null;
       resolutionNote: string | null;

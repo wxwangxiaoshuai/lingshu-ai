@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Clock, Copy, Landmark, Lock, Sparkles } from 'lucide-react';
+import { CheckCircle2, Clock, Copy, Landmark, Lock, Sparkles } from 'lucide-react';
 import { Skeleton } from './skeleton.js';
 import { cn } from './utils/cn.js';
 
@@ -241,7 +241,7 @@ export function CashierQrStage({
         </div>
         <div className="mt-0.5 inline-flex items-center gap-1 text-label text-content-subtle">
           <Lock className="size-3" aria-hidden="true" />
-          <span>微信支付官方直连 · 资金安全加密</span>
+          <span>微信官方加密通道 · 支付后权益秒级到账 · 资金与数据安全保障</span>
         </div>
       </div>
     </div>
@@ -272,6 +272,79 @@ export function CashierZeroCard({
         </p>
       </div>
       {action}
+    </div>
+  );
+}
+
+export interface CashierBenefitStripProps {
+  readonly summary: string;
+  readonly savingsText?: string | null;
+}
+
+/** 收银台金额下方权益到账摘要胶囊（FR-C04） */
+export function CashierBenefitStrip({ summary, savingsText }: CashierBenefitStripProps) {
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-2 rounded-md bg-surface-selected px-3 py-2 text-center text-label font-medium text-brand-strong">
+      <span>{summary}</span>
+      {savingsText ? (
+        <span className="inline-flex items-center rounded-xs bg-hue-turquoise-bg px-1.5 py-0.5 font-mono text-label font-semibold text-hue-turquoise-fg num">
+          {savingsText}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+export interface CashierSuccessReceiptItem {
+  readonly label: string;
+  readonly value: string;
+}
+
+export interface CashierSuccessViewProps {
+  readonly title: string;
+  readonly subtitle: string;
+  readonly receiptItems?: readonly CashierSuccessReceiptItem[];
+  readonly primaryAction?: ReactNode;
+  readonly secondaryAction?: ReactNode;
+}
+
+/** 收银台支付成功成交仪式感回执态（FR-C04：≤ 300ms 轻动效，严格尊重减少动态效果） */
+export function CashierSuccessView({
+  title,
+  subtitle,
+  receiptItems = [],
+  primaryAction,
+  secondaryAction,
+}: CashierSuccessViewProps) {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="flex flex-col items-center gap-4 rounded-xl bg-surface-subtle/60 px-6 py-7 text-center motion-safe:transition-opacity motion-safe:duration-base"
+    >
+      <span className="inline-flex size-12 items-center justify-center rounded-full bg-hue-turquoise-bg text-hue-turquoise-fg">
+        <CheckCircle2 className="size-6" strokeWidth={2} aria-hidden="true" />
+      </span>
+      <div className="space-y-1">
+        <p className="text-heading font-semibold text-content">{title}</p>
+        <p className="text-label text-content-muted">{subtitle}</p>
+      </div>
+      {receiptItems.length > 0 ? (
+        <div className="w-full space-y-2 rounded-lg border border-hairline bg-surface px-4 py-3 text-left">
+          {receiptItems.map((item) => (
+            <div key={item.label} className="flex items-center justify-between gap-3 text-label">
+              <span className="text-content-muted">{item.label}</span>
+              <span className="num font-mono font-semibold text-content">{item.value}</span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {(primaryAction || secondaryAction) ? (
+        <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+          {secondaryAction}
+          {primaryAction}
+        </div>
+      ) : null}
     </div>
   );
 }

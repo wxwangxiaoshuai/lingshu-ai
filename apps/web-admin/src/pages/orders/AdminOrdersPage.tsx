@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useSearchParams } from 'react-router';
 import {
   ORDER_FULFILLMENT_STATUSES,
   ORDER_PAYMENT_STATUSES,
@@ -100,6 +101,19 @@ export function AdminOrdersPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedOrderId, setSelectedOrderId] = useState<OrderId | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  // P1-02 / FR-12：消费租户详情退款记录跳转携带的 ?orderId= 参数，自动定位并打开详情抽屉
+  useEffect(() => {
+    const paramOrderId = searchParams.get('orderId')?.trim();
+    if (!paramOrderId) return;
+    setDraftSearch((prev) => ({ ...prev, orderId: paramOrderId }));
+    setAppliedSearch((prev) => ({ ...prev, orderId: paramOrderId }));
+    setSelectedOrderId(paramOrderId as OrderId);
+    const next = new URLSearchParams(searchParams);
+    next.delete('orderId');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   const loadOrders = useCallback(async () => {
     setLoading(true);

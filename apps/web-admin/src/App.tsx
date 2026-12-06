@@ -5,6 +5,7 @@ import { AdminAppShell } from './layout/AdminAppShell';
 import { AdminLoginPage } from './pages/AdminLoginPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { TenantsPage } from './pages/TenantsPage';
+import { AdminBillingPage } from './pages/billing/AdminBillingPage';
 import { AdminOrdersPage } from './pages/orders/AdminOrdersPage';
 import { AdminKybPage } from './pages/kyb/AdminKybPage';
 import { AdminKybDetailPage } from './pages/kyb/AdminKybDetailPage';
@@ -76,6 +77,15 @@ export function App() {
             element={
               <AdminRouteGuard requiredPermissions={['admin.kyb.review', 'admin.overview.read']}>
                 <AdminKybDetailPage />
+              </AdminRouteGuard>
+            }
+          />
+
+          <Route
+            path="/billing"
+            element={
+              <AdminRouteGuard requiredPermissions={['admin.pricing.manage']}>
+                <AdminBillingPage />
               </AdminRouteGuard>
             }
           />

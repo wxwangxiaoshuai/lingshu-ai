@@ -73,6 +73,7 @@ export function createPricingService(deps: PricingServiceDeps) {
     async listMetersAdmin(filter: {
       readonly mode?: PricingMeterMode;
       readonly status?: PricingMeterStatus;
+      readonly keyword?: string;
       readonly page: number;
       readonly pageSize: number;
     }): Promise<PagedResult<PricingMeterEntity>> {

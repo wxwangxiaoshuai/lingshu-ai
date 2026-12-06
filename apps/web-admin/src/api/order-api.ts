@@ -100,4 +100,20 @@ export const adminOrderApi = {
       { method: 'POST' },
     );
   },
+
+  adjustOrderPrice(
+    orderId: OrderId,
+    body: {
+      readonly payableAmountMicros: number;
+      readonly reason: string;
+    },
+  ): Promise<{ order: OrderSummaryDto; closedPendingTxId: string | null }> {
+    return adminFetch<{ order: OrderSummaryDto; closedPendingTxId: string | null }>(
+      `/api/v1/admin/orders/${encodeURIComponent(orderId)}/price`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      },
+    );
+  },
 };

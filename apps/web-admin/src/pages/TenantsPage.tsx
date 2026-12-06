@@ -10,6 +10,7 @@ import { hasPermission } from '@lingshu/shared/permissions';
 import { useAdminSession } from '../session/admin-session';
 import { AdminCreditCalibrationDrawer } from './credits/AdminCreditCalibrationDrawer';
 import { AdminTenantCreditPanel } from './credits/AdminTenantCreditPanel';
+import { AdminTenantSubscriptionPanel } from './tenants/AdminTenantSubscriptionPanel';
 import {
   adminAuthApi,
   adminTenantsApi,
@@ -36,7 +37,7 @@ export function TenantsPage() {
 
   // 详情抽屉与操作弹窗
   const [detailTenantId, setDetailTenantId] = useState<TenantId | null>(null);
-  const [detailTab, setDetailTab] = useState<'overview' | 'credits'>('overview');
+  const [detailTab, setDetailTab] = useState<'overview' | 'credits' | 'subscription'>('overview');
   const [calibrationOpen, setCalibrationOpen] = useState(false);
   const [freezeAction, setFreezeAction] = useState<{
     mode: 'freeze' | 'unfreeze';
@@ -383,15 +384,23 @@ export function TenantsPage() {
             <Tabs
               ariaLabel="租户详情视图切换"
               value={detailTab}
-              onChange={(v) => setDetailTab(v as 'overview' | 'credits')}
+              onChange={(v) => setDetailTab(v as 'overview' | 'credits' | 'subscription')}
               items={[
                 { value: 'overview', label: '基本信息' },
                 { value: 'credits', label: '算力积分' },
+                { value: 'subscription', label: '订阅与权益' },
               ]}
             />
 
             {detailTab === 'credits' ? (
               <AdminTenantCreditPanel
+                tenantId={detailQuery.data.tenant.id}
+                tenantName={detailQuery.data.tenant.name}
+                canAdjust={canAdjustCredits}
+                onMutated={() => void invalidateAll()}
+              />
+            ) : detailTab === 'subscription' ? (
+              <AdminTenantSubscriptionPanel
                 tenantId={detailQuery.data.tenant.id}
                 tenantName={detailQuery.data.tenant.name}
                 canAdjust={canAdjustCredits}

@@ -1,6 +1,12 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Accordion, DatePicker, DateRange } from './index.js';
+import {
+  Accordion,
+  CashierBenefitStrip,
+  CashierSuccessView,
+  DatePicker,
+  DateRange,
+} from './index.js';
 
 afterEach(cleanup);
 
@@ -73,5 +79,23 @@ describe('DatePicker / DateRange L2 组件', () => {
     fireEvent.click(screen.getByRole('button', { name: '选择日期范围' }));
     fireEvent.click(screen.getByRole('button', { name: '近 7 天' }));
     expect(onChange).toHaveBeenCalledTimes(3);
+  });
+
+  it('CashierBenefitStrip 与 CashierSuccessView 渲染权益摘要与成交回执', () => {
+    render(
+      <>
+        <CashierBenefitStrip summary="轻量获客组 · 支付后立得 15,000 能量点" savingsText="已省 ¥100.00" />
+        <CashierSuccessView
+          title="全能增长小队已就位！"
+          subtitle="权益已秒级生效"
+          receiptItems={[{ label: '已到账能量点', value: '+55,000 点' }]}
+        />
+      </>,
+    );
+
+    expect(screen.getByText('轻量获客组 · 支付后立得 15,000 能量点')).toBeTruthy();
+    expect(screen.getByText('已省 ¥100.00')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toContain('全能增长小队已就位！');
+    expect(screen.getByText('+55,000 点')).toBeTruthy();
   });
 });

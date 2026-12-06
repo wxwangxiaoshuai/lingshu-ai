@@ -21,15 +21,21 @@ import {
   Text,
   toast,
 } from '@lingshu/ui';
-import { Copy, RefreshCw } from 'lucide-react';
+import { Copy, Pencil, RefreshCw } from 'lucide-react';
 import { handleAdminApiError } from '../../api-client';
 import { adminOrderApi } from '../../api/order-api';
+import { useAdminSession } from '../../session/admin-session';
+import { AdminAdjustOrderPriceModal } from './AdminAdjustOrderPriceModal';
 import {
   CreateRefundModal,
   ResolveConflictModal,
   RetryFulfillmentModal,
   type RefundModalTarget,
 } from './AdminOrderActionModals';
+import {
+  AdminSubscriptionRefundModal,
+  shouldUseSubscriptionRefundWizard,
+} from './AdminSubscriptionRefundModal';
 
 function formatDateTime(iso: string | null): string {
   if (!iso) return '—';
@@ -58,9 +64,13 @@ export function AdminOrderDetailDrawer({
   const [error, setError] = useState<string | null>(null);
   const [syncingRefundId, setSyncingRefundId] = useState<RefundOrderId | null>(null);
 
+  const { permissions } = useAdminSession();
+  const canAdjustPrice = permissions.includes('admin.billing.adjust');
   const [retryOpen, setRetryOpen] = useState(false);
   const [resolveOpen, setResolveOpen] = useState(false);
   const [refundTarget, setRefundTarget] = useState<RefundModalTarget | null>(null);
+  const [subRefundOpen, setSubRefundOpen] = useState(false);
+  const [adjustPriceOpen, setAdjustPriceOpen] = useState(false);
 
   const loadDetail = useCallback(async (id: OrderId) => {
     setLoading(true);
@@ -292,9 +302,22 @@ export function AdminOrderDetailDrawer({
             />
 
             <div className="space-y-2">
-              <Text size="body" weight="semibold">
-                支付尝试流水（{detail.transactions.length}）
-              </Text>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Text size="body" weight="semibold">
+                  支付尝试流水（{detail.transactions.length}）
+                </Text>
+                {canAdjustPrice && order.paymentStatus === 'UNPAID' ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="primary"
+                    onClick={() => setAdjustPriceOpen(true)}
+                  >
+                    <Pencil className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+                    调整应付金额
+                  </Button>
+                ) : null}
+              </div>
               {detail.transactions.length === 0 ? (
                 <Text size="label" tone="muted">暂无支付流水</Text>
               ) : (
@@ -367,13 +390,17 @@ export function AdminOrderDetailDrawer({
                                 <Button
                                   size="sm"
                                   variant="danger-outline"
-                                  onClick={() =>
+                                  onClick={() => {
+                                    if (shouldUseSubscriptionRefundWizard(order, tx)) {
+                                      setSubRefundOpen(true);
+                                      return;
+                                    }
                                     setRefundTarget({
                                       mode: 'regular',
                                       tx,
                                       remainingMicros: remainingMainMicros,
-                                    })
-                                  }
+                                    });
+                                  }}
                                 >
                                   发起退款
                                 </Button>
@@ -477,6 +504,18 @@ export function AdminOrderDetailDrawer({
             onOpenChange={(next) => {
               if (!next) setRefundTarget(null);
             }}
+            onSucceeded={handleMutated}
+          />
+          <AdminSubscriptionRefundModal
+            open={subRefundOpen}
+            order={order}
+            onOpenChange={setSubRefundOpen}
+            onSucceeded={handleMutated}
+          />
+          <AdminAdjustOrderPriceModal
+            open={adjustPriceOpen}
+            order={order}
+            onOpenChange={setAdjustPriceOpen}
             onSucceeded={handleMutated}
           />
         </>

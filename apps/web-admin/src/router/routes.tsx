@@ -88,9 +88,10 @@ export const ADMIN_NAV_GROUPS: readonly AdminNavGroupMeta[] = [
         id: 'billing',
         label: '订阅与计费',
         path: '/billing',
-        description: '管理订阅套餐档位、计价倍率与双账本计费策略（由后续计费 Feature 承接）。',
+        description: '维护商品目录 SKU、双轨计量计价规则、毛利试算与周期守护任务。',
         icon: <CreditCard className="h-4 w-4" strokeWidth={1.75} />,
         requiredPermissions: ['admin.pricing.manage'],
+        implemented: true,
       },
       {
         id: 'orders',

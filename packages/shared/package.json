@@ -21,6 +21,14 @@
     "./orders": {
       "types": "./dist/orders.d.ts",
       "import": "./dist/orders.js"
+    },
+    "./money": {
+      "types": "./dist/money.d.ts",
+      "import": "./dist/money.js"
+    },
+    "./subscription-views": {
+      "types": "./dist/subscription-views.d.ts",
+      "import": "./dist/subscription-views.js"
     }
   },
   "scripts": {

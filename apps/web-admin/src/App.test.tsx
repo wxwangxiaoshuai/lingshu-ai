@@ -109,7 +109,9 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
     cleanup();
 
     renderAdminApp('/billing');
-    expect(screen.getByRole('heading', { level: 2, name: '订阅与计费即将上线' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: '订阅与计费' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: '商品目录 SKU' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: '计量与计价规则' })).toBeTruthy();
   });
 
   it('P1-03 & AC-03: API 返回 500/401/403 时渲染对应 ErrorPage 且按钮语义与行为一致', async () => {

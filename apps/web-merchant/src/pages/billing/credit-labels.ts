@@ -72,6 +72,9 @@ const METER_KEY_LABELS: Readonly<Record<string, string>> = {
   'content.generate': 'AI 图文与脚本生成',
   'llm.deepseek-chat': 'AI 总管家对话',
   'geo.probe': '全域获客线索监测',
+  'kb.ingest': '知识库文档解析',
+  'storage.overage': '素材空间超额抵扣',
+  'agent.temp_hire': '临时雇佣高阶 AI 员工',
   'credit.admin_adjust': '平台人工调账',
   'credit.overdraft_repay': '入账自动抵扣透支',
   'credit.bucket_expire': '积分到期自动清零',
@@ -102,6 +105,20 @@ export function formatBucketSourceForMerchant(sourceDomain: string, sourceRefId:
   };
   const prefix = domainMap[sourceDomain] ?? '平台发放';
   return sourceRefId ? `${prefix}（${sourceRefId}）` : prefix;
+}
+
+/** 991 积分桶 50% 结转标识识别（FR-C01 / COPY-12） */
+export function getBucketCarryoverHint(sourceType: string): {
+  readonly badge?: string;
+  readonly subtext?: string;
+} {
+  if (sourceType === 'PLAN_MONTHLY_CARRYOVER') {
+    return { badge: '上期结转 · 优先消耗', subtext: '到期不二次结转' };
+  }
+  if (sourceType === 'PLAN_MONTHLY_GRANT') {
+    return { subtext: '未用部分到期自动结转 50%' };
+  }
+  return {};
 }
 
 export function isExpiringWithinDays(expiresAt: string | null, days = 7): boolean {

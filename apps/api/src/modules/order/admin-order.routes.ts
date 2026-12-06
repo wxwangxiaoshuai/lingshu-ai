@@ -77,6 +77,15 @@ const CreateRefundBodySchema = z.object({
   idempotencyKey: z.string().trim().min(4).max(128),
 });
 
+const AdjustOrderPriceBodySchema = z.object({
+  payableAmountMicros: z
+    .number()
+    .int('应付金额必须为整数微元')
+    .min(0, '应付金额不能为负数')
+    .refine((v) => v % 10_000 === 0, '应付金额须精确到分（¥0.01 的整数倍）'),
+  reason: z.string().trim().min(2, '改价原因需为 2~500 字').max(500, '改价原因需为 2~500 字'),
+});
+
 /** 平台管理端订单与退款治理路由（挂入 prefix: /api/v1/admin） */
 export function registerAdminOrderRoutes(
   app: FastifyInstance,
@@ -91,6 +100,17 @@ export function registerAdminOrderRoutes(
   });
   const writeGuard = deps.guards.requireAdminAuth({
     anyPermissions: ['admin.orders.manage', 'admin.tenants.manage'],
+  });
+  const billingAdjustGuard = deps.guards.requireAdminAuth({
+    permission: 'admin.billing.adjust',
+  });
+
+  app.patch('/orders/:orderId/price', { preHandler: [billingAdjustGuard] }, async (req) => {
+    const { orderId: rawOrderId } = req.params as { orderId: string };
+    const orderId = OrderIdSchema.parse(rawOrderId);
+    const body = AdjustOrderPriceBodySchema.parse(req.body);
+    const res = await deps.orderService.adjustOrderPrice(req.tenantContext!, orderId, body);
+    return ApiResult.ok(res, req.traceId);
   });
 
   app.get('/orders', { preHandler: [readGuard] }, async (req) => {

@@ -2,6 +2,8 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 import { useRef, type ReactElement, type ReactNode } from 'react';
 
+type DialogSize = 'md' | 'lg' | 'xl';
+
 type DialogProps = {
   trigger?: ReactElement;
   open?: boolean;
@@ -10,16 +12,33 @@ type DialogProps = {
   description?: string;
   footer?: ReactNode;
   children: ReactNode;
+  /** 仅 Modal 生效：md(520px 默认) / lg(760px 表单或双栏) / xl(1040px 多列对比矩阵) */
+  size?: DialogSize;
 };
 
 type DrawerMode = 'browse' | 'form';
+const modalSizeClass: Record<DialogSize, string> = {
+  md: 'w-[min(520px,calc(100%_-_2rem))]',
+  lg: 'w-[min(760px,calc(100%_-_2rem))]',
+  xl: 'w-[min(1040px,calc(100%_-_2rem))]',
+};
 const panelLayout = {
-  modal:
-    'top-1/2 left-1/2 w-[min(520px,calc(100%_-_2rem))] max-h-[calc(100dvh_-_2rem)] -translate-x-1/2 -translate-y-1/2 rounded-xl',
+  modal: 'top-1/2 left-1/2 max-h-[calc(100dvh_-_2rem)] -translate-x-1/2 -translate-y-1/2 rounded-xl',
   drawer: 'inset-y-0 right-0 w-full max-w-[640px] rounded-l-xl',
 };
 
-function DialogPanel({ trigger, open, onOpenChange, title, description, footer, children, layout, modal }: DialogProps & {
+function DialogPanel({
+  trigger,
+  open,
+  onOpenChange,
+  title,
+  description,
+  footer,
+  children,
+  size = 'md',
+  layout,
+  modal,
+}: DialogProps & {
   layout: keyof typeof panelLayout;
   modal: boolean;
 }) {
@@ -35,7 +54,7 @@ function DialogPanel({ trigger, open, onOpenChange, title, description, footer, 
           />
         )}
         <Dialog.Content
-          className={`fixed z-40 flex flex-col bg-surface text-content ${layout === 'drawer' ? 'border-l border-outline shadow-drawer' : 'shadow-overlay'} ${panelLayout[layout]}`}
+          className={`fixed z-40 flex flex-col bg-surface text-content ${layout === 'drawer' ? 'border-l border-outline shadow-drawer' : `${modalSizeClass[size]} shadow-overlay`} ${panelLayout[layout]}`}
           {...(!description && { 'aria-describedby': undefined })}
           onCloseAutoFocus={(event) => {
             if (!triggerRef.current?.isConnected) return;

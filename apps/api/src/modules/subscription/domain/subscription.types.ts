@@ -6,11 +6,13 @@ import type {
   PlanCode,
   RefundOrderId,
   SubscriptionCreditGrantType,
+  SubscriptionCreditScheduleDto,
   SubscriptionCreditScheduleId,
   SubscriptionCreditScheduleStatus,
   SubscriptionId,
   SubscriptionOrderBizType,
   SubscriptionRefundMode,
+  SubscriptionRefundRecordDto,
   SubscriptionRefundRecordId,
   SubscriptionRefundRollbackStatus,
   SubscriptionStatus,
@@ -173,14 +175,25 @@ export interface CurrentSubscriptionView {
     readonly pendingPlanCode: PlanCode | null;
     readonly pendingEffectiveAt: string | null;
     readonly pendingBillingCycle: BillingCycle | null;
+    readonly hasEverSubscribedFormal: boolean;
   };
   readonly quota: ResolvedTenantQuota;
+  readonly enabledAgents: readonly string[];
+  readonly monthlyGrantPoints: number;
   readonly usage: {
     readonly activeStores: number;
     readonly activeSubAccounts: number;
   };
   readonly nextCreditGrantAt: string | null;
   readonly pendingCreditScheduleCount: number;
+}
+
+/** 管理端租户订阅详情扩展视图（仅 GET /api/v1/admin/subscriptions/:tenantId 返回） */
+export interface AdminSubscriptionDetailView extends CurrentSubscriptionView {
+  readonly isCustomOverride: boolean;
+  readonly currentPeriodPaidMicros: number | null;
+  readonly creditSchedules: readonly SubscriptionCreditScheduleDto[];
+  readonly refundRecords: readonly SubscriptionRefundRecordDto[];
 }
 
 /** 从 plan_snapshot 提取传给 buildTenantEntitlementsSnapshot 的配额与权益覆写字段 */

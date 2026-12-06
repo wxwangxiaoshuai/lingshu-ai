@@ -16,6 +16,10 @@ import type { PricingService } from './pricing.service.js';
 const ListAdminMetersQuerySchema = PageQuerySchema.extend({
   mode: z.preprocess((v) => (v === '' || v === 'all' ? undefined : v), PricingMeterModeSchema.optional()),
   status: z.preprocess((v) => (v === '' || v === 'all' ? undefined : v), PricingMeterStatusSchema.optional()),
+  keyword: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.string().trim().max(64).optional(),
+  ),
 });
 
 const MeterKeyParamSchema = z.object({

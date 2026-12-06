@@ -151,6 +151,7 @@ export function createCatalogService(deps: CatalogServiceDeps) {
     async listSkusAdmin(filter: {
       readonly skuType?: CatalogSkuType;
       readonly status?: CatalogStatus;
+      readonly keyword?: string;
       readonly page: number;
       readonly pageSize: number;
     }): Promise<PagedResult<CatalogSkuEntity>> {

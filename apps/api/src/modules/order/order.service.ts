@@ -829,6 +829,146 @@ export function createOrderService(deps: OrderServiceDeps) {
     return { order };
   }
 
+  /**
+   * 管理端待支付订单改价（FR-16 / AC-09）：
+   * - 仅允许 UNPAID 且未过期订单降价或免单（0 <= newPayable <= originalAmountMicros，精确到分）；
+   * - 在订单分布式锁内先核验并作废已有 PENDING 微信预支付单，防止旧码错付；
+   * - 同步更新单行订阅 bizSnapshot.lineItems[0].payAmountMicros 与 itemsSnapshot，杜绝升档/退款套利；
+   * - 距过期不足 10 分钟时自动顺延至 now + 30 分钟，并写入完整审计日志。
+   */
+  async function adjustOrderPrice(
+    adminCtx: TenantContext,
+    orderId: OrderId,
+    input: { readonly payableAmountMicros: number; readonly reason: string },
+  ): Promise<{ readonly order: OrderEntity; readonly closedPendingTxId: string | null }> {
+    const newPayable = input.payableAmountMicros;
+    if (!Number.isSafeInteger(newPayable) || newPayable < 0 || newPayable % 10_000 !== 0) {
+      throw AppError.validation({ payableAmountMicros: ['应付金额必须为非负整数分（¥0.01 的整数倍）'] });
+    }
+
+    const found = await deps.orderStore.runInPlatformAdminTx((tx) =>
+      deps.orderStore.findOrderByIdPlatform(tx, orderId),
+    );
+    if (!found) {
+      throw AppError.of({ code: 'ORDER_NOT_FOUND', httpStatus: 404, message: '订单不存在' });
+    }
+    const tenantId = found.tenantId;
+
+    return deps.lock.withLock(
+      {
+        target: { scope: 'tenant', tenantId, resource: `order:${orderId}` },
+        ttlMs: 30_000,
+        waitTimeoutMs: 10_000,
+        traceId: adminCtx.traceId,
+      },
+      async () => {
+        // 1. 事务外先关闭已有活跃 PENDING 流水（若微信侧已付则自动补单并返 409 拒绝改价）
+        const closeRes = await closeActiveTxIfExistsLocked({
+          tenantId,
+          orderId,
+          traceId: adminCtx.traceId,
+          actorUserId: adminCtx.userId,
+          closeReason: 'SUPERSEDED_BY_PRICE_ADJUSTMENT',
+        });
+        if (closeRes.compensatedPaid) {
+          throw AppError.conflict('该订单在支付渠道侧已完成付款，已自动补单，无法改价', 'ORDER_ALREADY_PAID');
+        }
+
+        // 2. 事务内行锁校验并更新金额、快照与有效期
+        const updatedOrder = await deps.orderStore.runInTenantTx(tenantId, async (tx) => {
+          const locked = await deps.orderStore.findOrderForUpdate(tx, tenantId, orderId);
+          if (!locked) {
+            throw AppError.of({ code: 'ORDER_NOT_FOUND', httpStatus: 404, message: '订单不存在' });
+          }
+          if (locked.paymentStatus !== 'UNPAID') {
+            throw AppError.conflict('仅待支付订单支持调整应付金额', 'ORDER_INVALID_STATE');
+          }
+          const now = Date.now();
+          if (now > locked.expiresAt.getTime()) {
+            throw AppError.of({ code: 'ORDER_EXPIRED', httpStatus: 409, message: '订单已超过支付有效期，无法改价' });
+          }
+          if (newPayable > locked.originalAmountMicros) {
+            throw AppError.validation({ payableAmountMicros: ['调整后应付金额不能高于订单原价'] });
+          }
+
+          const nextDiscount = locked.originalAmountMicros - newPayable;
+          const remainingMs = locked.expiresAt.getTime() - now;
+          const nextExpiresAt = remainingMs < 10 * 60_000 ? new Date(now + 30 * 60_000) : locked.expiresAt;
+
+          // 单行订单同步修正 itemsSnapshot 与订阅 bizSnapshot.lineItems[0].payAmountMicros，防升档残值/退款套利
+          const nextItemsSnapshot =
+            locked.itemsSnapshot.length === 1
+              ? locked.itemsSnapshot.map((item) => ({
+                  ...item,
+                  unitPriceMicros: Math.trunc(newPayable / Math.max(1, item.quantity)),
+                  subtotalMicros: newPayable,
+                }))
+              : locked.itemsSnapshot;
+
+          let nextBizSnapshot = locked.bizSnapshot;
+          if (
+            locked.bizDomain === 'subscription' &&
+            Array.isArray(locked.bizSnapshot?.lineItems) &&
+            locked.bizSnapshot.lineItems.length === 1
+          ) {
+            const firstLine = locked.bizSnapshot.lineItems[0] as Record<string, unknown>;
+            nextBizSnapshot = {
+              ...locked.bizSnapshot,
+              lineItems: [{ ...firstLine, payAmountMicros: newPayable }],
+            };
+          }
+
+          const saved = (await deps.orderStore.updateOrder(tx, tenantId, orderId, {
+            payableAmountMicros: newPayable,
+            discountAmountMicros: nextDiscount,
+            itemsSnapshot: [...nextItemsSnapshot],
+            ...(nextBizSnapshot ? { bizSnapshot: nextBizSnapshot } : {}),
+            expiresAt: nextExpiresAt,
+          }))!;
+
+          await deps.orderStore.appendAudit(tx, {
+            tenantId,
+            actorUserId: adminCtx.userId,
+            action: 'order.admin.adjust_price',
+            targetType: 'order',
+            targetId: orderId,
+            traceId: adminCtx.traceId,
+            beforeSnapshot: {
+              originalAmountMicros: locked.originalAmountMicros,
+              payableAmountMicros: locked.payableAmountMicros,
+              discountAmountMicros: locked.discountAmountMicros,
+              expiresAt: locked.expiresAt.toISOString(),
+            },
+            afterSnapshot: {
+              payableAmountMicros: newPayable,
+              discountAmountMicros: nextDiscount,
+              expiresAt: nextExpiresAt.toISOString(),
+              closedPendingTxId: closeRes.closedTxId,
+              reason: input.reason,
+            },
+          });
+
+          return saved;
+        });
+
+        deps.logger.info(
+          {
+            traceId: adminCtx.traceId,
+            tenantId,
+            orderId,
+            actorUserId: adminCtx.userId,
+            previousPayableMicros: found.payableAmountMicros,
+            nextPayableMicros: newPayable,
+            closedPendingTxId: closeRes.closedTxId,
+          },
+          '管理端待支付订单改价成功',
+        );
+
+        return { order: updatedOrder, closedPendingTxId: closeRes.closedTxId };
+      },
+    );
+  }
+
   async function listMerchantOrders(
     ctx: TenantContext,
     filter: Omit<ListOrdersFilter, 'tenantId'>,
@@ -884,6 +1024,7 @@ export function createOrderService(deps: OrderServiceDeps) {
     closeExpiredOrder,
     retryFulfillment,
     resolveConflict,
+    adjustOrderPrice,
     listMerchantOrders,
     getMerchantOrderDetail,
     listAdminOrders,

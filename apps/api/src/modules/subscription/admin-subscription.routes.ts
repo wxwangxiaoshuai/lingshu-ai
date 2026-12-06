@@ -49,7 +49,7 @@ export function registerAdminSubscriptionRoutes(
   app.get('/subscriptions/:tenantId', { preHandler: [tenantManage] }, async (req) => {
     const params = req.params as { tenantId: string };
     const tenantId = parseOrThrow(TenantIdSchema, params.tenantId);
-    const data = await deps.entitlementSync.getCurrentSubscriptionView(tenantId);
+    const data = await deps.entitlementSync.getAdminSubscriptionDetailView(tenantId);
     return ApiResult.ok(data, req.traceId);
   });
 

@@ -1,0 +1,1441 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>灵枢 AI · 订阅与计费中心交互原型</title>
+  <link rel="stylesheet" href="../../../_ui/base.css" />
+  <style>
+    body { padding-bottom: 68px; }
+    .shell { display: grid; grid-template-columns: 224px 1fr; min-height: 100vh; }
+    .sidebar { background: var(--surface); border-right: 1px solid var(--hairline); padding: 16px 12px; display: flex; flex-direction: column; gap: 16px; }
+    .brand { display: flex; align-items: center; gap: 8px; padding: 4px 8px; font-weight: 600; font-size: 15px; }
+    .brand-dot { width: 22px; height: 22px; border-radius: var(--r-md); background: var(--brand); color: #fff; display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+    .nav-group { display: grid; gap: 2px; }
+    .nav-title { font-size: 11px; color: var(--subtle); padding: 6px 10px 4px; }
+    .nav-item { display: flex; align-items: center; justify-content: space-between; padding: 7px 10px; border-radius: var(--r-md); color: var(--content); font-size: 13px; cursor: pointer; border: 0; background: transparent; text-align: left; width: 100%; }
+    .nav-item:hover { background: var(--surface-hover); }
+    .nav-item.active { background: var(--brand-subtle); color: var(--brand-action); font-weight: 500; }
+    .main { display: flex; flex-direction: column; min-width: 0; }
+    .topbar { height: 48px; background: var(--surface); border-bottom: 1px solid var(--hairline); padding: 0 24px; display: flex; align-items: center; justify-content: space-between; }
+    .workspace { padding: 20px 24px 36px; display: grid; gap: 16px; max-width: 1200px; width: 100%; margin: 0 auto; }
+    .card { background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-xl); padding: 22px; box-shadow: var(--shadow-1); }
+    .sub-card { background: var(--workspace); border: 1px solid var(--hairline); border-radius: var(--r-lg); padding: 14px 16px; }
+    .metric-box { background: var(--workspace); border: 1px solid var(--hairline); border-radius: var(--r-lg); padding: 14px 16px; display: grid; gap: 4px; }
+    .row-between { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .row-gap { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    .tabs { display: flex; gap: 20px; border-bottom: 1px solid var(--hairline); }
+    .tab { padding: 10px 2px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); font: inherit; font-weight: 500; cursor: pointer; }
+    .tab.active { color: var(--brand-action); border-bottom-color: var(--brand-action); }
+    .seg { display: inline-flex; background: var(--surface-subtle); padding: 3px; border-radius: var(--r-md); border: 1px solid var(--hairline); gap: 2px; align-items: center; }
+    .seg button { height: 30px; padding: 0 12px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+    .seg button.active { background: var(--surface); color: var(--content); font-weight: 500; box-shadow: var(--shadow-1); }
+    .save-tag { font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 999px; background: #e6f9f5; color: #0b8a76; }
+    .promo-tag { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--brand-subtle); color: var(--brand-action); }
+    .agent-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; background: var(--surface); border: 1px solid var(--outline); font-size: 12.5px; color: var(--content); transition: border-color .15s, background .15s; cursor: default; }
+    .agent-chip:hover { border-color: var(--brand); background: #f7faff; }
+    .agent-dot { width: 6px; height: 6px; border-radius: 50%; background: #00b89c; flex: 0 0 auto; box-shadow: 0 0 0 3px rgba(0, 184, 156, 0.16); }
+    .plan-card.recommended { border-top: 3px solid var(--brand); }
+    .cashier-amount { font-size: 38px; font-weight: 600; line-height: 1.05; letter-spacing: -0.025em; }
+    .cashier-frac { font-size: 20px; font-weight: 500; color: var(--muted); }
+    .benefit-strip { padding: 10px 14px; border-radius: var(--r-lg); background: #f4f8ff; border: 1px solid #d6e6ff; font-size: 13px; color: var(--content); display: flex; align-items: center; justify-content: center; gap: 8px; text-align: center; }
+    .wechat-stage { border: 1px solid var(--hairline); border-radius: var(--r-xl); padding: 18px; background: var(--workspace); display: grid; justify-items: center; gap: 12px; }
+    .trust-foot { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 12px; color: var(--subtle); padding-top: 4px; }
+    .success-ring { width: 54px; height: 54px; border-radius: 50%; background: #e6f9f5; color: #00a88e; display: grid; place-items: center; font-size: 26px; font-weight: 700; margin: 0 auto; box-shadow: 0 0 0 8px rgba(0, 184, 156, 0.08); }
+    .promise-list { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .promise-list span { display: inline-flex; align-items: center; gap: 5px; }
+    .promise-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--brand); }
+    .free-strip { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-radius: var(--r-lg); background: #f7faff; border: 1px solid #e1ecff; font-size: 12.5px; color: var(--muted); }
+    .callout { padding: 12px 14px; border-radius: var(--r-lg); font-size: 13px; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; border: 1px solid transparent; line-height: 1.55; }
+    .callout.info { background: var(--brand-subtle); border-color: #c7dcff; color: var(--content); }
+    .callout.warn { background: var(--warning-bg); border-color: #f6cfa0; color: var(--warning); }
+    .callout.bad { background: var(--danger-bg); border-color: #f4b8b6; color: var(--danger); }
+    .callout.ok { background: var(--success-bg); border-color: #b7e3b3; color: var(--success); }
+    .plan-card { border: 1px solid var(--outline); border-radius: var(--r-xl); padding: 18px; background: var(--surface); display: flex; flex-direction: column; gap: 12px; cursor: pointer; transition: border-color .15s, box-shadow .15s; }
+    .plan-card:hover { border-color: var(--brand); }
+    .plan-card.selected { border: 2px solid var(--brand-action); background: #fbfdff; box-shadow: var(--shadow-1); }
+    .plan-card.enterprise { cursor: default; background: #fafbfd; }
+    .price-lg { font-size: 26px; font-weight: 600; line-height: 32px; letter-spacing: -0.02em; }
+    .strike { text-decoration: line-through; color: var(--subtle); font-size: 13px; font-weight: 400; }
+    .kv { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; font-size: 13px; }
+    .kv + .kv { border-top: 1px dashed var(--hairline); }
+    .drawer > .body { align-content: start; }
+    .drawer.wide { width: 860px; max-width: 96vw; }
+    .drawer.mid { width: 640px; max-width: 96vw; }
+    .cp-banner { padding: 10px 14px; border-radius: var(--r-lg); background: #eefaf7; border: 1px solid #bceee3; color: #0b7a68; font-size: 13px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .cp-card { position: relative; border: 1px solid var(--outline); border-radius: var(--r-xl); padding: 16px; background: var(--surface); display: grid; gap: 6px; cursor: pointer; transition: border-color .15s, box-shadow .15s, transform .12s; }
+    .cp-card:hover { border-color: var(--brand); }
+    .cp-card.selected { border: 2px solid var(--brand-action); background: #f8fbff; box-shadow: var(--shadow-1); }
+    .cp-check { width: 18px; height: 18px; border-radius: 50%; background: var(--brand-action); color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; }
+    .qty-ctrl { display: inline-flex; align-items: center; border: 1px solid var(--outline); border-radius: var(--r-md); overflow: hidden; background: var(--surface); }
+    .qty-ctrl button { width: 30px; height: 30px; border: 0; background: transparent; cursor: pointer; font-size: 15px; color: var(--content); }
+    .qty-ctrl button:hover { background: var(--surface-hover); }
+    .qty-ctrl span { min-width: 34px; text-align: center; font-size: 13.5px; font-weight: 600; }
+    .modal-wrap { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: rgba(31, 35, 41, .36); }
+    .modal { width: 520px; max-width: 94vw; background: var(--surface); border-radius: var(--r-xl); box-shadow: var(--shadow-3); overflow: hidden; }
+    .modal.lg { width: 640px; }
+    .modal > header, .modal > footer { padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; }
+    .modal > header { border-bottom: 1px solid var(--hairline); }
+    .modal > footer { border-top: 1px solid var(--hairline); justify-content: flex-end; gap: 8px; }
+    .modal > .body { padding: 18px 20px; display: grid; gap: 14px; max-height: 72vh; overflow: auto; }
+    .drawer-z { z-index: 50; }
+    .divider { height: 1px; background: var(--hairline); margin: 2px 0; }
+    .metric-val { font-size: 20px; font-weight: 600; line-height: 28px; }
+    .qr-box { width: 132px; height: 132px; border-radius: var(--r-lg); border: 1px dashed var(--outline); background: var(--workspace); display: grid; place-items: center; color: var(--muted); font-size: 12px; text-align: center; padding: 8px; }
+    .trial-strip { border: 1px solid #c7dcff; background: #f5f9ff; border-radius: var(--r-xl); padding: 14px 18px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+    .override-box { border: 1px solid var(--outline); border-radius: var(--r-lg); padding: 14px; background: var(--workspace); display: grid; gap: 12px; }
+    .toast { position: fixed; top: 18px; left: 50%; transform: translateX(-50%); z-index: 90; background: var(--content); color: #fff; padding: 9px 16px; border-radius: var(--r-lg); font-size: 13px; box-shadow: var(--shadow-2); }
+    @media (max-width: 900px) {
+      .shell { grid-template-columns: 1fr; }
+      .sidebar { display: none; }
+      .grid-3, .grid-4, .grid-2 { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+<div id="toast" class="toast" hidden></div>
+
+<!-- ==================== 1. 商家端：/settings/billing ==================== -->
+<div id="view-merchant" class="shell">
+  <aside class="sidebar">
+    <div class="brand"><span class="brand-dot">灵</span><span>灵枢 AI · 商家端</span></div>
+    <div class="nav-group">
+      <div class="nav-title">经营中枢</div>
+      <button class="nav-item" type="button">AI 经营总管家</button>
+      <button class="nav-item" type="button">经营驾驶舱</button>
+    </div>
+    <div class="nav-group">
+      <div class="nav-title">设置</div>
+      <button class="nav-item" type="button">门店管理</button>
+      <button class="nav-item" type="button">团队成员</button>
+      <button class="nav-item" type="button">企业认证</button>
+      <button class="nav-item active" type="button">订阅与账本</button>
+      <button class="nav-item" type="button">订单与账单</button>
+    </div>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <div class="row-gap">
+        <span style="font-weight:600">设置 / 订阅与账本</span>
+      </div>
+      <div class="row-gap">
+        <span class="pill mute mono" id="m-topbar-summary">全能增长小队 · 可用 42,600 点</span>
+        <span class="label" id="m-role-badge">企业主理人</span>
+      </div>
+    </header>
+
+    <!-- 全站 TopBanner 槽位 -->
+    <div id="m-top-banner" hidden style="padding: 12px 24px 0; max-width: 1200px; width: 100%; margin: 0 auto;">
+      <div id="m-banner-box" class="banner warn">
+        <span id="m-banner-text"></span>
+        <button class="btn primary" id="m-banner-action" type="button">立即续费</button>
+      </div>
+    </div>
+
+    <main class="workspace">
+      <!-- 顶部：去 ERP 化的 AI 增长小队与权益总览卡 -->
+      <section class="card" style="display:grid; gap:18px;">
+        <div class="row-between">
+          <div style="display:grid; gap:5px;">
+            <div class="row-gap">
+              <h1 class="h1" id="m-plan-name">全能增长小队</h1>
+              <span class="pill ok" id="m-status-pill">全员在岗</span>
+              <span class="pill mute" id="m-cycle-pill">按年付费</span>
+            </div>
+            <div class="label mono" id="m-period-text">已持续服务 188 天 · 服务有效期至 2027-06-01（剩余 177 天）</div>
+          </div>
+          <div class="row-gap" id="m-actions-owner"></div>
+        </div>
+
+        <!-- 预约降级提示条 -->
+        <div id="m-downgrade-bar" class="callout info" hidden>
+          <div>已预约在下个周期（<span class="mono">2027-06-01</span>）切换为「轻量获客组」，当前周期继续享受全能增长小队全部权益；切换后您的门店与员工账号不受任何影响。</div>
+          <button class="btn" type="button" onclick="showToast('已取消预约切换，将继续保留当前方案')">取消预约</button>
+        </div>
+
+        <!-- 大客户专属引导条 -->
+        <div id="m-enterprise-bar" class="callout info" hidden>
+          <div>您当前使用的是企业定制方案，如需续约、扩容或调整专属配置，请联系您的专属顾问办理。</div>
+          <button class="btn" type="button" onclick="openModal('modal-advisor')">联系专属顾问</button>
+        </div>
+
+        <!-- 未订阅启航欢迎卡 -->
+        <div id="m-inactive-guide" class="sub-card" hidden style="display:grid; gap:14px; background:#f7faff; border-color:#d6e6ff;">
+          <div class="row-between">
+            <div style="display:grid; gap:6px;">
+              <div style="font-weight:600; font-size:15.5px;">欢迎开启灵枢 AI，雇佣您的专属 AI 增长小队</div>
+              <div class="label">先花 ¥9.9 面试 1 位 AI 员工跑通首条线索，或直接以首月特惠 ¥99 雇佣「轻量获客组」。</div>
+              <div class="promise-list">
+                <span><i class="promise-dot"></i>门店与员工账号全免费</span>
+                <span><i class="promise-dot"></i>月赠未用能量点 50% 自动结转</span>
+                <span><i class="promise-dot"></i>高阶员工随时按次雇佣</span>
+              </div>
+            </div>
+            <div class="row-gap">
+              <button class="btn" type="button" onclick="openPricingDrawer('TRIAL_PACK_990')">¥9.9 面试体验</button>
+              <button class="btn primary" type="button" onclick="openPricingDrawer('PLAN_LITE')">首月 ¥99 雇佣轻量组</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 在编 AI 员工区 -->
+        <div id="m-agents-block" class="sub-card" style="display:grid; gap:10px;">
+          <div class="row-between">
+            <span style="font-weight:600; font-size:13.5px;">当前在编 AI 员工</span>
+            <span class="label" id="m-agent-count-hint">全员 10 位 AI 员工已就位</span>
+          </div>
+          <div class="row-gap" id="m-agent-chips"></div>
+          <div id="m-temp-hire-note" class="label" style="color:var(--brand-action);" hidden>
+            需要评论截流、AI 外呼等高阶能力时，可直接按次临时雇佣（20 点/次），无需升级整套方案。
+          </div>
+        </div>
+
+        <!-- 4 项轻量等宽权益指标（零门店/成员进度条压迫感） -->
+        <div id="m-metrics-grid" class="grid-4">
+          <div class="metric-box">
+            <div class="label">月赠能量点</div>
+            <div class="metric-val mono" id="m-metric-points">55,000 点/月</div>
+            <div class="label" id="m-metric-points-sub">未用部分 50% 自动结转下月</div>
+          </div>
+          <div class="metric-box">
+            <div class="label">免费素材空间</div>
+            <div class="metric-val mono" id="m-metric-storage">100 GB</div>
+            <div class="label">超额按天灵活抵扣，清理即停</div>
+          </div>
+          <div class="metric-box">
+            <div class="label">云端并发上限</div>
+            <div class="metric-val mono" id="m-metric-concurrency">10 路并行</div>
+            <div class="label">多任务同时执行免排队</div>
+          </div>
+          <div class="metric-box">
+            <div class="label">能量点加油包</div>
+            <div class="metric-val mono" id="m-metric-discount">享 85 折</div>
+            <div class="label" id="m-metric-discount-sub">全能增长小队专属算力优惠</div>
+          </div>
+        </div>
+
+        <!-- 底部全免费安心说明 / 无权限提示 -->
+        <div class="free-strip" id="m-free-strip">
+          <span>门店、员工账号、桌面端与社媒绑定全部免费，团队扩张零额外成本。</span>
+          <span class="label" id="m-readonly-hint" hidden>如需雇佣或调整 AI 增长小队，请联系企业主理人办理。</span>
+        </div>
+      </section>
+
+      <!-- 下方：991 双账本分区（含 50% 结转桶轻量增强） -->
+      <section class="card" style="display:grid; gap:14px;">
+        <div class="row-between">
+          <div>
+            <div style="font-weight:600; font-size:15px;">算力能量点与通讯余额</div>
+            <div class="label">消耗顺位：临期体验池 → 上期结转池 → 当月月赠池 → 付费加油包（12 个月有效）</div>
+          </div>
+          <div class="row-gap">
+            <button class="btn primary" id="m-credit-pack-btn" type="button" onclick="openDrawer('drawer-credit-pack')">购买加油包</button>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="sub-card">
+            <div class="row-between">
+              <span class="label">当前可用能量点</span>
+              <span class="pill ok">自动优先消耗临期池</span>
+            </div>
+            <div class="price-lg mono" style="margin:6px 0 4px;">42,600 <span style="font-size:13px;font-weight:400;color:var(--muted)">点</span></div>
+            <div class="label mono">7 天内即将到期：4,200 点</div>
+          </div>
+          <div class="sub-card">
+            <div class="row-between">
+              <span class="label">独立通讯余额（外呼 / 短信）</span>
+              <span class="pill mute">数据接入中</span>
+            </div>
+            <div class="price-lg mono" style="margin:6px 0 4px; color:var(--subtle)">¥ 0.00</div>
+            <div class="label">与能量点物理隔离，永不过期，预存即送外呼合规备案</div>
+          </div>
+        </div>
+        <!-- 991 积分桶明细（增强结转标识） -->
+        <table class="table">
+          <thead>
+            <tr>
+              <th>能量点来源</th>
+              <th>结转与消耗规则</th>
+              <th>剩余 / 初始</th>
+              <th>到期时间</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="row">
+              <td>
+                <div class="row-gap">
+                  <span style="font-weight:500;">上期月赠结转</span>
+                  <span class="promo-tag">上期结转 · 优先消耗</span>
+                </div>
+              </td>
+              <td class="label">到期不二次结转</td>
+              <td class="mono">4,200 / 4,200 点</td>
+              <td class="mono">2026-12-31 23:59</td>
+            </tr>
+            <tr class="row">
+              <td>
+                <div class="row-gap">
+                  <span style="font-weight:500;">12 月套餐赠送</span>
+                  <span class="pill ok">当月生效</span>
+                </div>
+              </td>
+              <td class="label">未用部分到期自动结转 50%</td>
+              <td class="mono">38,400 / 55,000 点</td>
+              <td class="mono">2027-01-01 00:00</td>
+            </tr>
+            <tr class="row">
+              <td>
+                <div class="row-gap">
+                  <span style="font-weight:500;">能量点加油包（5.5 万点）</span>
+                  <span class="pill mute">付费购买</span>
+                </div>
+              </td>
+              <td class="label">12 个月有效，不参与月度结转</td>
+              <td class="mono">55,000 / 55,000 点</td>
+              <td class="mono">2027-11-12 10:20</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- ==================== 2. 管理端：/billing ==================== -->
+<div id="view-admin-billing" class="shell" hidden>
+  <aside class="sidebar">
+    <div class="brand"><span class="brand-dot">灵</span><span>灵枢 AI · 管理端</span></div>
+    <div class="nav-group">
+      <div class="nav-title">运营中台</div>
+      <button class="nav-item" type="button" onclick="switchView('admin-tenants')">租户管理</button>
+      <button class="nav-item" type="button" onclick="switchView('admin-orders')">订单与退款</button>
+      <button class="nav-item active" type="button" onclick="switchView('admin-billing')">订阅与计费</button>
+    </div>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <span style="font-weight:600">订阅与计费</span>
+      <div class="row-gap">
+        <button class="btn" type="button" onclick="openModal('modal-jobs')">执行周期任务</button>
+        <button class="btn primary" id="admin-billing-cta" type="button" onclick="showToast('已打开新建商品表单')">新建商品</button>
+      </div>
+    </header>
+    <main class="workspace">
+      <div class="tabs">
+        <button class="tab active" id="tab-sku" type="button" onclick="switchAdminBillingTab('sku')">商品目录 SKU（7）</button>
+        <button class="tab" id="tab-meter" type="button" onclick="switchAdminBillingTab('meter')">计量与计价规则（7）</button>
+      </div>
+
+      <!-- Tab 1: SKU -->
+      <section id="panel-sku" class="card" style="display:grid; gap:14px;">
+        <div class="row-between">
+          <div class="row-gap">
+            <input class="input" style="width:220px;" placeholder="搜索商品编码或名称..." />
+            <select class="select" style="width:150px;">
+              <option>全部分类（3类）</option>
+              <option>订阅套餐</option>
+              <option>面试体验礼包</option>
+              <option>能量点加油包</option>
+            </select>
+            <select class="select" style="width:120px;">
+              <option>全部状态</option>
+              <option>已上架</option>
+              <option>草稿</option>
+              <option>已归档</option>
+            </select>
+          </div>
+          <span class="label">共 7 个商品方案</span>
+        </div>
+        <table class="table">
+          <thead>
+            <tr>
+              <th>商品名称 / 编码</th>
+              <th>分类 / 购买方式</th>
+              <th>基准价（元/月或单次）</th>
+              <th>核心权益与规则</th>
+              <th>版本 / 状态</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="row">
+              <td><div style="font-weight:500;">面试体验礼包</div><div class="label mono">TRIAL_PACK_990</div></td>
+              <td><span class="pill mute">体验礼包</span> <span class="pill ok">自助购买</span></td>
+              <td class="mono">¥9.90</td>
+              <td class="label">5,000 点 · 30 天有效 · 2 GB 空间 · 注册即可购买</td>
+              <td><span class="mono">v1</span> <span class="pill ok">已上架</span></td>
+              <td><button class="btn" type="button" onclick="showToast('查看版本记录 v1')">版本</button></td>
+            </tr>
+            <tr class="row">
+              <td><div style="font-weight:500;">轻量获客组</div><div class="label mono">PLAN_LITE</div></td>
+              <td><span class="pill mute">订阅套餐</span> <span class="pill ok">自助购买</span></td>
+              <td class="mono">¥199.00<div class="label" style="color:var(--brand-action);">首月特惠 ¥99</div></td>
+              <td class="label">15,000 点/月（未用结转 50%）· 20 GB · 3 路并发 · 支持临时雇佣</td>
+              <td><span class="mono">v1</span> <span class="pill ok">已上架</span></td>
+              <td><button class="btn" type="button" onclick="showToast('已打开「轻量获客组」编辑抽屉')">编辑</button></td>
+            </tr>
+            <tr class="row">
+              <td><div style="font-weight:500;">全能增长小队</div><div class="label mono">PLAN_PRO</div></td>
+              <td><span class="pill mute">订阅套餐</span> <span class="pill ok">自助购买</span></td>
+              <td class="mono">¥599.00</td>
+              <td class="label">55,000 点/月（未用结转 50%）· 100 GB · 10 路并发 · 加油包 85 折</td>
+              <td><span class="mono">v1</span> <span class="pill ok">已上架</span></td>
+              <td><button class="btn" type="button" onclick="showToast('已打开「全能增长小队」编辑抽屉')">编辑</button></td>
+            </tr>
+            <tr class="row">
+              <td><div style="font-weight:500;">企业定制版</div><div class="label mono">PLAN_ENTERPRISE</div></td>
+              <td><span class="pill mute">订阅套餐</span> <span class="pill warn">联系销售</span></td>
+              <td class="mono">¥1,999.00<div class="label" style="color:var(--warning);">内部参考指导价 · 商家不可见</div></td>
+              <td class="label">默认 200,000 点/月 · 500 GB · 30 路并发 · 支持按合同定制</td>
+              <td><span class="mono">v1</span> <span class="pill ok">已上架</span></td>
+              <td><button class="btn" type="button" onclick="showToast('已打开「企业定制版」内部指导价配置')">编辑</button></td>
+            </tr>
+            <tr class="row">
+              <td><div style="font-weight:500;">能量点加油包（1 万 / 5.5 万 / 24 万点）</div><div class="label mono">CREDIT_PACK_100 / 500 / 2000</div></td>
+              <td><span class="pill mute">加油包</span> <span class="pill ok">自助购买</span></td>
+              <td class="mono">¥100 / ¥500 / ¥2,000</td>
+              <td class="label">12 个月有效 · 全能增长小队与大客户自动享专属折扣</td>
+              <td><span class="mono">v1</span> <span class="pill ok">已上架</span></td>
+              <td><button class="btn" type="button" onclick="showToast('已打开加油包配置')">编辑</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- Tab 2: Meters + Margin Simulator -->
+      <section id="panel-meter" hidden class="grid-2" style="grid-template-columns: 1.35fr 1fr; align-items: start;">
+        <div class="card" style="display:grid; gap:12px;">
+          <div class="row-between">
+            <div style="font-weight:600;">计量与计价规则（7 条预置）</div>
+            <input class="input" style="width:200px;" placeholder="搜索规则键或名称..." />
+          </div>
+          <table class="table">
+            <thead>
+              <tr><th>规则键 / 名称</th><th>模式 / 策略</th><th>默认费率</th><th>状态</th></tr>
+            </thead>
+            <tbody>
+              <tr class="row"><td><b>llm.deepseek-chat</b><div class="label">DeepSeek 主力对话</div></td><td>LLM Token / 成本加价</td><td class="mono">2.0x · 峰谷红利</td><td><span class="pill ok">生效</span></td></tr>
+              <tr class="row"><td><b>llm.vision-rpa</b><div class="label">视觉多模态 RPA</div></td><td>按量 / 固定积分</td><td class="mono">3 点/次</td><td><span class="pill ok">生效</span></td></tr>
+              <tr class="row"><td><b>geo.probe</b><div class="label">GEO 全引擎探测</div></td><td>按量 / 固定积分</td><td class="mono">5 点/次</td><td><span class="pill ok">生效</span></td></tr>
+              <tr class="row"><td><b>media.video-remix</b><div class="label">弹性视频混剪</div></td><td>按量 / 固定积分</td><td class="mono">20 点/分钟</td><td><span class="pill ok">生效</span></td></tr>
+              <tr class="row"><td><b>kb.ingest</b> <span class="promo-tag">新增</span><div class="label">知识库深度解析</div></td><td>按量 / 固定积分</td><td class="mono">2 点/页</td><td><span class="pill ok">生效</span></td></tr>
+              <tr class="row"><td><b>storage.overage</b> <span class="promo-tag">新增</span><div class="label">超额素材日扣</div></td><td>按量 / 固定积分</td><td class="mono">10 点/GB·天</td><td><span class="pill ok">生效</span></td></tr>
+              <tr class="row"><td><b>agent.temp_hire</b> <span class="promo-tag">新增</span><div class="label">跨档临时雇佣 AI 员工</div></td><td>按量 / 固定积分</td><td class="mono">20 点/次</td><td><span class="pill ok">生效</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="card" style="display:grid; gap:12px;">
+          <div style="font-weight:600;">改价前毛利试算（实时）</div>
+          <div class="label">针对当前草稿规则模拟典型用量，验证高峰/低谷毛利是否触碰红线（默认 50%）。</div>
+          <div class="grid-2">
+            <div class="sub-card">
+              <div class="label">高峰时段毛利率</div>
+              <div class="metric-val mono" style="color:var(--success)">64.20%</div>
+              <div class="label mono">成本 ¥0.012 · 扣 3.4 点</div>
+            </div>
+            <div class="sub-card">
+              <div class="label">低谷时段毛利率</div>
+              <div class="metric-val mono" style="color:var(--danger)">42.10%</div>
+              <div class="label mono">低于红线 50.00%</div>
+            </div>
+          </div>
+          <div class="callout bad">
+            低谷时段毛利率为 42.10%，低于预设红线（50.00%），建议提高加价倍率或将红利归属调整为平台留存。
+          </div>
+          <button class="btn primary" type="button" onclick="showToast('已重新运行草稿毛利试算')">重新运行试算</button>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- ==================== 3. 管理端：/tenants 订阅与权益 ==================== -->
+<div id="view-admin-tenants" class="shell" hidden>
+  <aside class="sidebar">
+    <div class="brand"><span class="brand-dot">灵</span><span>灵枢 AI · 管理端</span></div>
+    <div class="nav-group">
+      <div class="nav-title">运营中台</div>
+      <button class="nav-item active" type="button" onclick="switchView('admin-tenants')">租户管理</button>
+      <button class="nav-item" type="button" onclick="switchView('admin-orders')">订单与退款</button>
+      <button class="nav-item" type="button" onclick="switchView('admin-billing')">订阅与计费</button>
+    </div>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <span style="font-weight:600">租户管理 / 租户详情 · 星火连锁餐饮集团</span>
+      <div class="row-gap">
+        <button class="btn" type="button" onclick="openModal('modal-manual-activate')">线下开通 / 定制覆写</button>
+        <button class="btn" type="button" onclick="showToast('打开人工延期弹窗')">人工延期</button>
+      </div>
+    </header>
+    <main class="workspace">
+      <div class="tabs">
+        <button class="tab" type="button">基本信息</button>
+        <button class="tab" type="button">算力积分</button>
+        <button class="tab active" type="button">订阅与权益</button>
+      </div>
+      <section class="card" style="display:grid; gap:16px;">
+        <div class="row-between">
+          <div class="row-gap">
+            <h2 class="h1">企业定制版</h2>
+            <span class="pill ok">生效中</span>
+            <span class="promo-tag">已定制覆写</span>
+          </div>
+          <span class="label mono">合同实收：¥18,000.00 / 年 · 有效期至 2027-12-06</span>
+        </div>
+        <div class="grid-4">
+          <div class="metric-box"><div class="label">月赠能量点（已定制）</div><div class="metric-val mono">300,000 点</div></div>
+          <div class="metric-box"><div class="label">免费素材空间（已定制）</div><div class="metric-val mono">1,000 GB</div></div>
+          <div class="metric-box"><div class="label">加油包折扣（已定制）</div><div class="metric-val mono">享 8 折</div></div>
+          <div class="metric-box"><div class="label">云端并发 / 结转比例</div><div class="metric-val mono">40 路 · 50%</div></div>
+        </div>
+        <div class="sub-card">
+          <div style="font-weight:600; margin-bottom:8px;">按月发分排期（最近 3 期）</div>
+          <table class="table">
+            <thead><tr><th>期次</th><th>类型</th><th>应发能量点</th><th>计划发放时间</th><th>状态</th></tr></thead>
+            <tbody>
+              <tr class="row"><td class="mono">第 1 期</td><td>月度赠分</td><td class="mono">300,000 点</td><td class="mono">2026-12-06</td><td><span class="pill ok">已发放</span></td></tr>
+              <tr class="row"><td class="mono">第 2 期</td><td>月度赠分</td><td class="mono">300,000 点</td><td class="mono">2027-01-06</td><td><span class="pill mute">待发放</span></td></tr>
+              <tr class="row"><td class="mono">年付赠月</td><td>年付额外赠分</td><td class="mono">300,000 点</td><td class="mono">2026-12-06</td><td><span class="pill ok">已发放</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- ==================== 4. 管理端：/orders 订单详情与退款分流 ==================== -->
+<div id="view-admin-orders" class="shell" hidden>
+  <aside class="sidebar">
+    <div class="brand"><span class="brand-dot">灵</span><span>灵枢 AI · 管理端</span></div>
+    <div class="nav-group">
+      <div class="nav-title">运营中台</div>
+      <button class="nav-item" type="button" onclick="switchView('admin-tenants')">租户管理</button>
+      <button class="nav-item active" type="button" onclick="switchView('admin-orders')">订单与退款</button>
+      <button class="nav-item" type="button" onclick="switchView('admin-billing')">订阅与计费</button>
+    </div>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <span style="font-weight:600">订单与退款 / 订单详情 · ORD_20261206001</span>
+      <span class="pill ok">已支付 · 已生效</span>
+    </header>
+    <main class="workspace">
+      <section class="card" style="display:grid; gap:16px;">
+        <div class="row-between">
+          <div>
+            <div style="font-weight:600; font-size:15px;">轻量获客组（首月转正特惠）</div>
+            <div class="label mono">下单企业：星火连锁餐饮 · 应付：¥99.00（原价 ¥199.00）· 支付时间：2026-12-06 10:15:22</div>
+          </div>
+          <span class="pill mute">订阅类订单</span>
+        </div>
+
+        <div class="sub-card" style="display:grid; gap:10px;">
+          <div style="font-weight:600; font-size:13.5px;">支付流水记录</div>
+          <table class="table">
+            <thead>
+              <tr>
+                <th>支付流水号</th>
+                <th>支付渠道</th>
+                <th>金额</th>
+                <th>流水状态</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="row">
+                <td class="mono">TX_20261206001_A</td>
+                <td>微信支付</td>
+                <td class="mono">¥99.00</td>
+                <td><span class="pill ok">支付成功（主支付单）</span></td>
+                <td><button class="btn primary" type="button" onclick="openModal('modal-refund')">发起退款</button></td>
+              </tr>
+              <tr class="row">
+                <td class="mono">TX_20261206001_B</td>
+                <td>微信支付</td>
+                <td class="mono">¥99.00</td>
+                <td><span class="pill warn">重复付款（多付一笔）</span></td>
+                <td><button class="btn" type="button" onclick="showToast('已打开原路退还多付款确认窗（只退多付的 ¥99，不影响当前正常套餐）')">退还多付款</button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- ==================== 抽屉 1：商家端定价选购抽屉（默认月付 + 年付 8 折引导） ==================== -->
+<div id="drawer-pricing" class="drawer-wrap drawer-z" hidden onclick="if(event.target===this) closeDrawer('drawer-pricing')">
+  <div class="drawer wide">
+    <header>
+      <div>
+        <div style="font-weight:600; font-size:16px;">雇佣 AI 增长小队</div>
+        <div class="label">门店、员工账号、桌面端与社媒绑定全部免费，只为干活的 AI 员工与算力付费</div>
+      </div>
+      <button class="btn" type="button" onclick="closeDrawer('drawer-pricing')">关闭</button>
+    </header>
+    <div class="body" style="display:grid; gap:16px;">
+      <!-- 周期切换：默认月付 + 年付醒目引导 -->
+      <div class="row-between">
+        <div class="seg" role="tablist" aria-label="计费周期">
+          <button type="button" id="cyc-MONTHLY" class="active" onclick="selectCycle('MONTHLY')">按月付费</button>
+          <button type="button" id="cyc-QUARTERLY" onclick="selectCycle('QUARTERLY')">按季付费 <span class="pill mute" style="font-size:11px;">9 折</span></button>
+          <button type="button" id="cyc-YEARLY" onclick="selectCycle('YEARLY')">按年付费 <span class="save-tag">省 20% · 赠 1 月</span></button>
+        </div>
+        <span class="label" id="pricing-cycle-tip" style="color:#0b8a76; font-weight:500;">切换按年付费立享 8 折，额外再送 1 个月基础能量点</span>
+      </div>
+
+      <!-- ¥9.9 面试体验礼包横条 -->
+      <div class="trial-strip" id="trial-pack-strip">
+        <div>
+          <div class="row-gap">
+            <span style="font-weight:600;">¥9.9 面试体验礼包</span>
+            <span class="promo-tag">新客限时体验</span>
+          </div>
+          <div class="label" style="margin-top:2px;">一次性立得 5,000 能量点（30 天有效）· 面试 1 名 AI 员工跑通首条线索 · 无需等待实名</div>
+        </div>
+        <button class="btn" type="button" onclick="selectSku('TRIAL_PACK_990')">选择 ¥9.9 体验</button>
+      </div>
+
+      <!-- 三档并排对比 -->
+      <div class="grid-3">
+        <!-- LITE -->
+        <div class="plan-card selected" id="card-PLAN_LITE" onclick="selectSku('PLAN_LITE')">
+          <div class="row-between">
+            <span style="font-weight:600; font-size:15px;">轻量获客组</span>
+            <span class="promo-tag" id="lite-badge">首月特惠</span>
+          </div>
+          <div class="label">雇佣 3 名核心 AI 员工 24 小时获客承接</div>
+          <div id="lite-price-box">
+            <div class="row-gap" style="align-items:baseline;">
+              <span class="price-lg mono" style="color:var(--brand-action);">¥99</span>
+              <span class="label">/ 首月</span>
+              <span class="strike mono">¥199/月</span>
+            </div>
+            <div class="label">次月按 ¥199/月 续费 · 每企业限享 1 次</div>
+          </div>
+          <div class="divider"></div>
+          <div class="label" style="display:grid; gap:6px; color:var(--content);">
+            <div>· 15,000 能量点/月（50% 结转）</div>
+            <div>· 总管家 + 获客官 / GEO / 企微客服</div>
+            <div>· 高阶 AI 员工按次临时雇佣（20点/次）</div>
+            <div>· 免费含 20 GB 素材空间 · 3 路并发</div>
+            <div>· 门店、成员、桌面端全免费</div>
+          </div>
+        </div>
+
+        <!-- PRO -->
+        <div class="plan-card recommended" id="card-PLAN_PRO" onclick="selectSku('PLAN_PRO')">
+          <div class="row-between">
+            <span style="font-weight:600; font-size:15px;">全能增长小队</span>
+            <span class="save-tag">省心主力</span>
+          </div>
+          <div class="label">全员 AI 增长小队 + 更高并发与算力 85 折</div>
+          <div id="pro-price-box">
+            <div class="row-gap" style="align-items:baseline;">
+              <span class="price-lg mono">¥599</span>
+              <span class="label">/ 月</span>
+            </div>
+            <div class="label">年付折合 ¥479/月，立省 ¥1,438 + 赠 5.5 万点</div>
+          </div>
+          <div class="divider"></div>
+          <div class="label" style="display:grid; gap:6px; color:var(--content);">
+            <div>· 55,000 能量点/月（50% 结转）</div>
+            <div>· <b>全员解锁</b>（评论截流/AI外呼/法务/直播）</div>
+            <div>· <b>算力加油包永久 85 折</b></div>
+            <div>· 免费含 100 GB 素材空间 · 10 路并发</div>
+            <div>· 专属销冠经验沉淀与多店大脑</div>
+          </div>
+        </div>
+
+        <!-- ENTERPRISE -->
+        <div class="plan-card enterprise" id="card-PLAN_ENTERPRISE">
+          <div class="row-between">
+            <span style="font-weight:600; font-size:15px;">企业定制版</span>
+            <span class="pill mute">连锁 / 集团</span>
+          </div>
+          <div class="label">按门店规模与算力需求量身定制专属方案</div>
+          <div>
+            <div class="price-lg">定制报价</div>
+            <div class="label">专属顾问 1 对 1 方案核算与线下对公签约</div>
+          </div>
+          <div class="divider"></div>
+          <div class="label" style="display:grid; gap:6px; color:var(--content);">
+            <div>· 默认 200,000+ 能量点/月（可定制）</div>
+            <div>· 全员 AI 员工 + 集团专属外呼线路</div>
+            <div>· 定制加油包专属折扣</div>
+            <div>· 默认 500 GB+ 素材空间 · 30+ 并发</div>
+          </div>
+          <button class="btn" style="margin-top:auto;" type="button" onclick="openModal('modal-advisor')">联系专属顾问</button>
+        </div>
+      </div>
+
+      <!-- 实时报价明细 -->
+      <div class="sub-card" id="quote-summary">
+        <div class="kv"><span>所选方案</span><b id="q-name">轻量获客组（按月付费）</b></div>
+        <div class="kv"><span>目录原价</span><span class="mono" id="q-list">¥199.00</span></div>
+        <div class="kv"><span>优惠减免</span><span class="mono" style="color:#0b8a76;" id="q-discount">首月转正特惠 -¥100.00</span></div>
+        <div class="kv"><span>预计发放能量点</span><span class="mono" id="q-points">15,000 点（未用 50% 可结转下月）</span></div>
+      </div>
+    </div>
+    <footer>
+      <div class="row-gap">
+        <span class="label">应付总额：</span>
+        <span class="price-lg mono" style="color:var(--brand-action);" id="q-total">¥99.00</span>
+        <span class="save-tag" id="q-save-pill">首月特惠已省 ¥100</span>
+      </div>
+      <button class="btn primary" id="q-pay-btn" type="button" onclick="openCashierFromPricing()">立即支付 ¥99.00 · 马上启用</button>
+    </footer>
+  </div>
+</div>
+
+<!-- ==================== 抽屉 2：能量点加油包（紧凑精装三卡 + 数量 + 实时算价） ==================== -->
+<div id="drawer-credit-pack" class="drawer-wrap drawer-z" hidden onclick="if(event.target===this) closeDrawer('drawer-credit-pack')">
+  <div class="drawer mid">
+    <header>
+      <div>
+        <div style="font-weight:600; font-size:16px;">补充能量点加油包</div>
+        <div class="label">12 个月有效、无月租；优先消耗月赠与结转额度，用完才扣加油包</div>
+      </div>
+      <button class="btn" type="button" onclick="closeDrawer('drawer-credit-pack')">关闭</button>
+    </header>
+    <div class="body" style="display:grid; gap:16px; align-content:start;">
+      <div class="cp-banner" id="cp-discount-banner">
+        <span>全能增长小队专属礼遇：所有加油包已自动为您应用 <b>85 折</b> 优惠</span>
+        <span class="save-tag">自动生效</span>
+      </div>
+
+      <div class="grid-3">
+        <div class="cp-card selected" id="cp-card-0" onclick="selectCreditPack(0)">
+          <div class="row-between">
+            <span style="font-weight:600; font-size:14px;">10,000 点</span>
+            <span class="cp-check" id="cp-chk-0">✓</span>
+          </div>
+          <div class="row-gap" style="align-items:baseline; margin-top:4px;">
+            <span class="price-lg mono" style="color:var(--brand-action);">¥85</span>
+            <span class="strike mono">¥100</span>
+          </div>
+          <div class="label mono">折合 ¥0.85 / 百点</div>
+        </div>
+
+        <div class="cp-card" id="cp-card-1" onclick="selectCreditPack(1)">
+          <div class="row-between">
+            <span style="font-weight:600; font-size:14px;">55,000 点</span>
+            <span class="save-tag" id="cp-chk-1">常用</span>
+          </div>
+          <div class="row-gap" style="align-items:baseline; margin-top:4px;">
+            <span class="price-lg mono">¥425</span>
+            <span class="strike mono">¥500</span>
+          </div>
+          <div class="label mono">折合 ¥0.77 / 百点</div>
+        </div>
+
+        <div class="cp-card" id="cp-card-2" onclick="selectCreditPack(2)">
+          <div class="row-between">
+            <span style="font-weight:600; font-size:14px;">240,000 点</span>
+            <span class="promo-tag" id="cp-chk-2">最划算</span>
+          </div>
+          <div class="row-gap" style="align-items:baseline; margin-top:4px;">
+            <span class="price-lg mono">¥1,700</span>
+            <span class="strike mono">¥2,000</span>
+          </div>
+          <div class="label mono">折合 ¥0.71 / 百点</div>
+        </div>
+      </div>
+
+      <!-- 购买份数与实时明细 -->
+      <div class="sub-card" style="display:grid; gap:6px;">
+        <div class="row-between" style="padding-bottom:6px;">
+          <span style="font-size:13px; font-weight:500;">购买份数</span>
+          <div class="qty-ctrl">
+            <button type="button" onclick="changeCreditPackQty(-1)" aria-label="减少份数">−</button>
+            <span class="mono" id="cp-qty">1</span>
+            <button type="button" onclick="changeCreditPackQty(1)" aria-label="增加份数">+</button>
+          </div>
+        </div>
+        <div class="kv"><span>本次到账能量点</span><b class="mono" id="cp-total-points">10,000 点</b></div>
+        <div class="kv"><span>有效期</span><span>自支付起 12 个月有效</span></div>
+        <div class="kv"><span>标准原价</span><span class="mono" id="cp-list-price">¥100.00</span></div>
+        <div class="kv"><span>全能增长小队 85 折优惠</span><span class="mono" style="color:#0b8a76;" id="cp-save-amount">-¥15.00</span></div>
+      </div>
+    </div>
+    <footer>
+      <div class="row-gap">
+        <span class="label">85 折实付：</span>
+        <span class="price-lg mono" style="color:var(--brand-action);" id="cp-pay-total">¥85.00</span>
+        <span class="save-tag" id="cp-save-pill">已为您省 ¥15</span>
+      </div>
+      <button class="btn primary" id="cp-pay-btn" type="button" onclick="openCashierFromCreditPack()">立即支付 ¥85.00 · 马上到账</button>
+    </footer>
+  </div>
+</div>
+
+<!-- ==================== 抽屉 3：途中升档补差 ==================== -->
+<div id="drawer-upgrade" class="drawer-wrap drawer-z" hidden onclick="if(event.target===this) closeDrawer('drawer-upgrade')">
+  <div class="drawer mid">
+    <header>
+      <div>
+        <div style="font-weight:600; font-size:16px;">升级为「全能增长小队」</div>
+        <div class="label">立即解锁全员 AI 员工、55,000 点/月、100 GB 免费空间与加油包 85 折</div>
+      </div>
+      <button class="btn" type="button" onclick="closeDrawer('drawer-upgrade')">关闭</button>
+    </header>
+    <div class="body" style="display:grid; gap:14px;">
+      <div class="sub-card">
+        <div class="kv"><span>目标方案折算价（剩余 15 天）</span><span class="mono">¥299.50</span></div>
+        <div class="kv"><span>当前周期实付残值抵扣（按首月实付 ¥99 折算）</span><span class="mono" style="color:#0b8a76;">-¥49.50</span></div>
+        <div class="kv"><span>立即补发当月能量点差额</span><span class="mono">+20,000 点</span></div>
+      </div>
+    </div>
+    <footer>
+      <div class="row-gap"><span class="label">本次补差应付：</span><span class="price-lg mono" style="color:var(--brand-action);">¥250.00</span></div>
+      <button class="btn primary" type="button" onclick="openCashierModal('升级为「全能增长小队」', '250', '.00', '当前周期剩余 15 天已抵扣 ¥49.50 · 支付后立即补发 20,000 能量点', '全能增长小队已就位！', '全员 10 位 AI 员工 + 补发 20,000 点')">立即支付 ¥250.00 · 马上升级</button>
+    </footer>
+  </div>
+</div>
+
+<!-- ==================== 弹窗 0：精装收银台（含权益摘要条 + 成交仪式感回执态） ==================== -->
+<div id="modal-cashier" class="modal-wrap" hidden onclick="if(event.target===this) closeModal('modal-cashier')">
+  <div class="modal">
+    <header>
+      <span style="font-weight:600;" id="cs-modal-title">订单支付</span>
+      <button class="btn" type="button" onclick="closeModal('modal-cashier')">关闭</button>
+    </header>
+    <!-- 扫码支付态 -->
+    <div id="cs-stage-pay" class="body" style="gap:16px;">
+      <div style="text-align:center; display:grid; gap:6px;">
+        <div class="row-gap" style="justify-content:center;">
+          <span style="color:var(--muted); font-weight:500;" id="cs-subject">轻量获客组（按月付费）</span>
+          <span class="pill mute mono">剩余 29:48</span>
+        </div>
+        <div class="mono" style="margin-top:2px;">
+          <span style="font-size:20px; color:var(--muted); margin-right:3px;">¥</span><span class="cashier-amount" id="cs-whole">99</span><span class="cashier-frac" id="cs-frac">.00</span>
+        </div>
+      </div>
+
+      <!-- 精装修 1：权益到账摘要条 -->
+      <div class="benefit-strip" id="cs-benefit">
+        轻量获客组（首月特惠已省 ¥100）· 支付后立得 15,000 能量点
+      </div>
+
+      <!-- 精装修 2：去占位，聚焦微信支付扫码区 -->
+      <div class="wechat-stage">
+        <div class="row-gap">
+          <span class="pill ok">微信支付</span>
+          <span style="font-weight:500; font-size:13.5px;">打开微信扫一扫，支付后权益即刻生效</span>
+        </div>
+        <div class="qr-box" style="width:156px; height:156px; background:var(--surface);">
+          微信支付二维码<br/><span class="label">（演示可点下方模拟支付）</span>
+        </div>
+        <button class="btn primary" type="button" onclick="simulateCashierPaid()">模拟微信扫码支付成功</button>
+        <div class="label">
+          如需企业对公转账或定制签约，请<button type="button" style="border:0;background:none;color:var(--brand-action);cursor:pointer;font:inherit;padding:0 2px;" onclick="closeModal('modal-cashier'); openModal('modal-advisor')">联系专属顾问办理</button>
+        </div>
+      </div>
+
+      <!-- 精装修 4：安全信任背书 -->
+      <div class="trust-foot">
+        <span>微信官方加密通道 · 支付后权益秒级到账 · 资金与数据安全保障</span>
+      </div>
+    </div>
+
+    <!-- 精装修 3：成交仪式感回执态 -->
+    <div id="cs-stage-success" class="body" hidden style="text-align:center; gap:16px; padding:26px 24px;">
+      <div class="success-ring">✓</div>
+      <div style="display:grid; gap:6px;">
+        <div style="font-size:19px; font-weight:600;" id="cs-success-title">轻量获客组已就位！</div>
+        <div class="label">您的 AI 增长小队与能量点已同步到账，现在就可以开始 24 小时获客。</div>
+      </div>
+      <div class="sub-card" style="text-align:left;">
+        <div class="kv"><span>本次生效权益</span><b id="cs-success-benefit">15,000 能量点/月 + 3 位核心 AI 员工</b></div>
+        <div class="kv"><span>团队与门店说明</span><span>门店、员工账号与桌面端全免费</span></div>
+        <div class="kv"><span>订单状态</span><span class="pill ok">已支付 · 已生效</span></div>
+      </div>
+      <div class="row-gap" style="justify-content:center; margin-top:4px;">
+        <button class="btn" type="button" onclick="closeModal('modal-cashier'); showToast('已刷新您的最新订阅与能量点余额')">留在订阅中心</button>
+        <button class="btn primary" type="button" onclick="closeModal('modal-cashier'); showToast('正在前往 AI 经营总管家工作台')">立即对话 AI 经营总管家</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== 弹窗 1：联系专属顾问（ENTERPRISE） ==================== -->
+<div id="modal-advisor" class="modal-wrap" hidden onclick="if(event.target===this) closeModal('modal-advisor')">
+  <div class="modal">
+    <header>
+      <span style="font-weight:600;">联系企业定制专属顾问</span>
+      <button class="btn" type="button" onclick="closeModal('modal-advisor')">关闭</button>
+    </header>
+    <div class="body">
+      <div class="row-gap" style="align-items:flex-start; gap:18px;">
+        <div class="qr-box">企业微信<br/>专属顾问二维码</div>
+        <div style="display:grid; gap:8px; flex:1;">
+          <div style="font-weight:600;">1 对 1 专属方案与对公签约</div>
+          <div class="label">支持按门店与算力需求定制月赠能量点、免费素材空间、专属加油包折扣与集团外呼线路。</div>
+          <div class="kv"><span>顾问专线</span><b class="mono">400-880-9600</b></div>
+          <div class="kv"><span>服务时间</span><span>工作日 09:00 – 21:00</span></div>
+        </div>
+      </div>
+      <div class="sub-card row-between">
+        <div>
+          <div class="label">发给顾问可加速开通</div>
+          <div class="mono" style="font-size:12.5px;">星火连锁餐饮 · 企业编号 889901</div>
+        </div>
+        <button class="btn" type="button" onclick="showToast('已复制企业名称与企业编号')">一键复制企业信息</button>
+      </div>
+    </div>
+    <footer>
+      <button class="btn primary" type="button" onclick="closeModal('modal-advisor')">我知道了</button>
+    </footer>
+  </div>
+</div>
+
+<!-- ==================== 弹窗 2：无损预约降级 ==================== -->
+<div id="modal-downgrade" class="modal-wrap" hidden onclick="if(event.target===this) closeModal('modal-downgrade')">
+  <div class="modal">
+    <header>
+      <span style="font-weight:600;">预约下周期切换为「轻量获客组」</span>
+      <button class="btn" type="button" onclick="closeModal('modal-downgrade')">关闭</button>
+    </header>
+    <div class="body">
+      <div class="callout info">
+        下周期切换为「轻量获客组」后，您的门店、员工账号、桌面端与全部历史数据均不受任何影响（零冻结、零删除）。仅高阶 AI 员工转为按次临时雇佣，免费素材空间调整为 20 GB（超额部分按天从能量点灵活抵扣，清理即停）。
+      </div>
+      <div class="sub-card">
+        <div class="kv"><span>当前周期权益</span><span>保留至 2027-06-01</span></div>
+        <div class="kv"><span>月赠能量点</span><span class="mono">55,000 → 15,000 点/月</span></div>
+        <div class="kv"><span>免费素材空间</span><span class="mono">100 GB → 20 GB</span></div>
+        <div class="kv"><span>云端并发 / 加油包</span><span class="mono">10 → 3 路 · 85 折 → 原价</span></div>
+      </div>
+    </div>
+    <footer>
+      <button class="btn" type="button" onclick="closeModal('modal-downgrade')">先不切换</button>
+      <button class="btn primary" type="button" onclick="closeModal('modal-downgrade'); document.getElementById('m-downgrade-bar').hidden=false; showToast('已预约下周期切换，期间可随时取消')">确认预约切换</button>
+    </footer>
+  </div>
+</div>
+
+<!-- ==================== 弹窗 3：管理端人工开通（折叠式大客定制覆写） ==================== -->
+<div id="modal-manual-activate" class="modal-wrap" hidden onclick="if(event.target===this) closeModal('modal-manual-activate')">
+  <div class="modal lg">
+    <header>
+      <span style="font-weight:600;">线下对公开通与定制覆写</span>
+      <button class="btn" type="button" onclick="closeModal('modal-manual-activate')">关闭</button>
+    </header>
+    <div class="body">
+      <div class="grid-2">
+        <label style="display:grid; gap:6px; font-size:13px;">
+          <span>选择正式套餐</span>
+          <select class="select" id="ma-sku" onchange="onManualSkuChange()">
+            <option value="PLAN_LITE">轻量获客组（¥199/月）</option>
+            <option value="PLAN_PRO">全能增长小队（¥599/月）</option>
+            <option value="PLAN_ENTERPRISE">企业定制版（内部指导价 ¥1,999/月）</option>
+          </select>
+        </label>
+        <label style="display:grid; gap:6px; font-size:13px;">
+          <span>计费周期</span>
+          <select class="select"><option>按年付费</option><option>按季付费</option><option>按月付费</option></select>
+        </label>
+      </div>
+      <div class="grid-2">
+        <label style="display:grid; gap:6px; font-size:13px;">
+          <span>线下打款凭据号</span>
+          <input class="input" placeholder="如 BANK-20261206-001" />
+        </label>
+        <label style="display:grid; gap:6px; font-size:13px;">
+          <span>开通原因（必填）</span>
+          <input class="input" placeholder="如：年度对公签约开通" />
+        </label>
+      </div>
+
+      <label class="row-gap" style="font-size:13px; cursor:pointer;">
+        <input type="checkbox" id="ma-override-toggle" onchange="document.getElementById('ma-override-panel').hidden=!this.checked" />
+        <span style="font-weight:500;">自定义合同实收价与租户权益覆写</span>
+        <span class="label">（选择企业定制版时自动展开，仅提交修改项）</span>
+      </label>
+
+      <div id="ma-override-panel" class="override-box" hidden>
+        <div class="grid-2">
+          <label style="display:grid; gap:4px; font-size:12.5px;">
+            <span>合同实收金额（元）</span>
+            <input class="input mono" value="18000.00" />
+          </label>
+          <label style="display:grid; gap:4px; font-size:12.5px;">
+            <span>月赠能量点（点/月）</span>
+            <input class="input mono" value="300000" />
+          </label>
+          <label style="display:grid; gap:4px; font-size:12.5px;">
+            <span>免费素材空间（GB）</span>
+            <input class="input mono" value="1000" />
+          </label>
+          <label style="display:grid; gap:4px; font-size:12.5px;">
+            <span>加油包专属折扣（如 8 折填 80%）</span>
+            <input class="input mono" value="80%" />
+          </label>
+          <label style="display:grid; gap:4px; font-size:12.5px;">
+            <span>云端并发上限（路）</span>
+            <input class="input mono" value="40" />
+          </label>
+          <label style="display:grid; gap:4px; font-size:12.5px;">
+            <span>月赠能量点结转比例（%）</span>
+            <input class="input mono" value="50%" />
+          </label>
+        </div>
+      </div>
+    </div>
+    <footer>
+      <button class="btn" type="button" onclick="closeModal('modal-manual-activate')">取消</button>
+      <button class="btn primary" type="button" onclick="closeModal('modal-manual-activate'); showToast('已提交线下开通并刷新租户权益与发分排期')">确认开通</button>
+    </footer>
+  </div>
+</div>
+
+<!-- ==================== 弹窗 4：管理端 4 类守护任务 ==================== -->
+<div id="modal-jobs" class="modal-wrap" hidden onclick="if(event.target===this) closeModal('modal-jobs')">
+  <div class="modal">
+    <header>
+      <span style="font-weight:600;">执行订阅周期守护任务</span>
+      <button class="btn" type="button" onclick="closeModal('modal-jobs')">关闭</button>
+    </header>
+    <div class="body">
+      <div class="label">以下周期任务均可安全重复执行，用于异常补偿或定期核对。</div>
+      <label style="display:grid; gap:6px; font-size:13px;">
+        <span>选择任务类型</span>
+        <select class="select">
+          <option value="monthly_grant">按月发放套餐赠送能量点</option>
+          <option value="credit_carryover">月赠能量点 50% 自动结转</option>
+          <option value="downgrade_switch">预约方案切换生效处理</option>
+          <option value="lifecycle_expiry">到期提醒与宽限保护状态流转</option>
+        </select>
+      </label>
+    </div>
+    <footer>
+      <button class="btn" type="button" onclick="closeModal('modal-jobs')">取消</button>
+      <button class="btn primary" type="button" onclick="closeModal('modal-jobs'); showToast('执行完成：扫描 12 条，处理 3 条，跳过 9 条')">确认执行</button>
+    </footer>
+  </div>
+</div>
+
+<!-- ==================== 弹窗 5：管理端商业退款向导 ==================== -->
+<div id="modal-refund" class="modal-wrap" hidden onclick="if(event.target===this) closeModal('modal-refund')">
+  <div class="modal">
+    <header>
+      <span style="font-weight:600;">商业订单退款向导</span>
+      <button class="btn" type="button" onclick="closeModal('modal-refund')">关闭</button>
+    </header>
+    <div class="body">
+      <div class="seg">
+        <button type="button" id="rf-std" class="active" onclick="selectRefundMode('std')">标准撤销退款</button>
+        <button type="button" id="rf-gw" onclick="selectRefundMode('gw')">客诉折让（不回滚权益）</button>
+      </div>
+      <div class="sub-card">
+        <div class="kv"><span>订单实付金额</span><span class="mono">¥99.00（首月特惠）</span></div>
+        <div class="kv"><span>当前最大可退上限</span><b class="mono" style="color:var(--brand-action);">¥99.00</b></div>
+        <div class="kv"><span>策略影响</span><span id="rf-impact">回收订阅权益、未用月赠与衍生结转桶（不恢复首月特惠资格）</span></div>
+      </div>
+      <div id="rf-gw-warn" class="callout warn" hidden>
+        客诉折让仅向原支付渠道退还指定金额，不会回收已生效的套餐周期、已发放能量点与结转余额。
+      </div>
+      <label style="display:grid; gap:6px; font-size:13px;">
+        <span>退款金额（元）</span>
+        <input class="input mono" value="99.00" />
+      </label>
+      <label style="display:grid; gap:6px; font-size:13px;">
+        <span>退款原因</span>
+        <input class="input" placeholder="请填写审核依据..." />
+      </label>
+    </div>
+    <footer>
+      <button class="btn" type="button" onclick="closeModal('modal-refund')">取消</button>
+      <button class="btn primary" type="button" onclick="closeModal('modal-refund'); showToast('已提交商业退款申请')">确认发起退款</button>
+    </footer>
+  </div>
+</div>
+
+<!-- ==================== 底部静态原型状态切换栏 ==================== -->
+<div class="proto-bar">
+  <span>静态演示，未接真实接口</span>
+  <button type="button" class="active" data-v="merchant" onclick="switchView('merchant'); setMerchantState('pro')">商家端·PRO</button>
+  <button type="button" data-v="merchant-lite" onclick="switchView('merchant'); setMerchantState('lite')">商家端·LITE</button>
+  <button type="button" data-v="merchant-inactive" onclick="switchView('merchant'); setMerchantState('inactive')">未订阅</button>
+  <button type="button" data-v="merchant-trial" onclick="switchView('merchant'); setMerchantState('trial')">体验临期</button>
+  <button type="button" data-v="merchant-trial-frozen" onclick="switchView('merchant'); setMerchantState('trial-frozen')">体验冻结</button>
+  <button type="button" data-v="merchant-grace" onclick="switchView('merchant'); setMerchantState('grace')">宽限期</button>
+  <button type="button" data-v="merchant-frozen" onclick="switchView('merchant'); setMerchantState('frozen')">正式冻结</button>
+  <button type="button" data-v="merchant-ent" onclick="switchView('merchant'); setMerchantState('enterprise')">企业定制</button>
+  <button type="button" data-v="merchant-ro" onclick="switchView('merchant'); setMerchantState('readonly')">店长只读</button>
+  <button type="button" data-v="admin-billing" onclick="switchView('admin-billing')">管理端·计费</button>
+  <button type="button" data-v="admin-tenants" onclick="switchView('admin-tenants')">管理端·大客开通</button>
+  <button type="button" data-v="admin-orders" onclick="switchView('admin-orders')">管理端·退款</button>
+</div>
+
+<script>
+  const AGENTS_TRIAL = ['AI 经营总管家', '体验数字员工'];
+  const AGENTS_LITE = ['AI 经营总管家', '获客官', 'GEO 专员', '企微基础客服'];
+  const AGENTS_PRO = ['AI 经营总管家', '获客官', 'GEO 专员', '企微基础客服', '评论截流雷达', 'AI 外呼专员', 'AI 法务官', '数字人直播场控', '多店大脑', '销冠私有技能'];
+
+  let currentCycle = 'MONTHLY';
+  let currentSku = 'PLAN_LITE';
+
+  function showToast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.hidden = false;
+    clearTimeout(window.__tt);
+    window.__tt = setTimeout(() => { el.hidden = true; }, 2400);
+  }
+  function openDrawer(id) { document.getElementById(id).hidden = false; }
+  function closeDrawer(id) { document.getElementById(id).hidden = true; }
+  function openModal(id) { document.getElementById(id).hidden = false; }
+  function closeModal(id) { document.getElementById(id).hidden = true; }
+
+  function switchView(v) {
+    ['view-merchant', 'view-admin-billing', 'view-admin-tenants', 'view-admin-orders'].forEach(id => {
+      document.getElementById(id).hidden = true;
+    });
+    const map = {
+      'merchant': 'view-merchant',
+      'admin-billing': 'view-admin-billing',
+      'admin-tenants': 'view-admin-tenants',
+      'admin-orders': 'view-admin-orders'
+    };
+    document.getElementById(map[v] || 'view-merchant').hidden = false;
+  }
+
+  const AGENT_DESC = {
+    'AI 经营总管家': '全局统筹与对话任务编排',
+    '体验数字员工': '跑通首条线索与追爆预览',
+    '获客官': '多平台内容创作与线索发布',
+    'GEO 专员': '品牌全域搜索排名优化',
+    '企微基础客服': '私域线索 24 小时自动承接',
+    '评论截流雷达': '全域意向评论实时捕捉',
+    'AI 外呼专员': '语音自动线索跟进与邀约',
+    'AI 法务官': '智能合同起草与合规审查',
+    '数字人直播场控': '直播间互动与智能场控',
+    '多店大脑': '跨门店经营复盘与协同',
+    '销冠私有技能': '沉淀专属销冠话术与连接器'
+  };
+
+  function renderChips(list) {
+    document.getElementById('m-agent-chips').innerHTML = list.map(n =>
+      `<span class="agent-chip" title="${n} · ${AGENT_DESC[n] || '随时响应业务任务'}"><i class="agent-dot"></i>${n}</span>`
+    ).join('');
+  }
+
+  function openCashierModal(subject, whole, frac, benefit, successTitle, successBenefit) {
+    closeDrawer('drawer-pricing');
+    closeDrawer('drawer-credit-pack');
+    closeDrawer('drawer-upgrade');
+    document.getElementById('cs-modal-title').textContent = '订单支付';
+    document.getElementById('cs-subject').textContent = subject;
+    document.getElementById('cs-whole').textContent = whole;
+    document.getElementById('cs-frac').textContent = frac;
+    document.getElementById('cs-benefit').textContent = benefit;
+    document.getElementById('cs-success-title').textContent = successTitle;
+    document.getElementById('cs-success-benefit').textContent = successBenefit;
+    document.getElementById('cs-stage-pay').hidden = false;
+    document.getElementById('cs-stage-success').hidden = true;
+    openModal('modal-cashier');
+  }
+
+  function simulateCashierPaid() {
+    document.getElementById('cs-modal-title').textContent = '支付成功';
+    document.getElementById('cs-stage-pay').hidden = true;
+    document.getElementById('cs-stage-success').hidden = false;
+  }
+
+  const CREDIT_PACKS = [
+    { name: '10,000 点', points: 10000, list: 100, pay: 85, badge: '' },
+    { name: '55,000 点', points: 55000, list: 500, pay: 425, badge: '常用' },
+    { name: '240,000 点', points: 240000, list: 2000, pay: 1700, badge: '最划算' }
+  ];
+  let selectedPackIdx = 0;
+  let creditPackQty = 1;
+
+  function selectCreditPack(idx) {
+    selectedPackIdx = idx;
+    updateCreditPackUI();
+  }
+  function changeCreditPackQty(delta) {
+    creditPackQty = Math.max(1, Math.min(20, creditPackQty + delta));
+    updateCreditPackUI();
+  }
+  function updateCreditPackUI() {
+    CREDIT_PACKS.forEach((p, i) => {
+      const card = document.getElementById('cp-card-' + i);
+      card.classList.toggle('selected', i === selectedPackIdx);
+      const priceEl = card.querySelector('.price-lg');
+      priceEl.style.color = i === selectedPackIdx ? 'var(--brand-action)' : 'var(--content)';
+    });
+    const pack = CREDIT_PACKS[selectedPackIdx];
+    const totalPts = pack.points * creditPackQty;
+    const totalList = pack.list * creditPackQty;
+    const totalPay = pack.pay * creditPackQty;
+    const save = totalList - totalPay;
+    document.getElementById('cp-qty').textContent = String(creditPackQty);
+    document.getElementById('cp-total-points').textContent = totalPts.toLocaleString() + ' 点';
+    document.getElementById('cp-list-price').textContent = '¥' + totalList.toLocaleString() + '.00';
+    document.getElementById('cp-save-amount').textContent = '-¥' + save.toLocaleString() + '.00';
+    document.getElementById('cp-pay-total').textContent = '¥' + totalPay.toLocaleString() + '.00';
+    document.getElementById('cp-save-pill').textContent = '已为您省 ¥' + save.toLocaleString();
+    document.getElementById('cp-pay-btn').textContent = `立即支付 ¥${totalPay.toLocaleString()}.00 · 马上到账`;
+  }
+  function openCashierFromCreditPack() {
+    const pack = CREDIT_PACKS[selectedPackIdx];
+    const totalPts = (pack.points * creditPackQty).toLocaleString();
+    const totalPay = (pack.pay * creditPackQty).toLocaleString();
+    const save = ((pack.list - pack.pay) * creditPackQty).toLocaleString();
+    const qtyLabel = creditPackQty > 1 ? ` × ${creditPackQty}` : '';
+    openCashierModal(
+      `能量点加油包（${pack.name}${qtyLabel}）`,
+      totalPay,
+      '.00',
+      `全能增长小队 85 折已为您省 ¥${save} · 支付后 ${totalPts} 能量点立即到账`,
+      `${totalPts} 能量点已到账！`,
+      `${totalPts} 点（12 个月有效）`
+    );
+  }
+
+  function openCashierFromPricing() {
+    const name = document.getElementById('q-name').textContent;
+    const total = document.getElementById('q-total').textContent.replace('¥', '');
+    const [whole, fracPart] = total.split('.');
+    const saveText = document.getElementById('q-save-pill').textContent;
+    const pts = document.getElementById('q-points').textContent;
+    const benefit = (saveText ? saveText + ' · ' : '') + '支付后立得 ' + pts;
+    const title = currentSku === 'PLAN_PRO' ? '全能增长小队已就位！' : currentSku === 'TRIAL_PACK_990' ? '面试体验礼包已生效！' : '轻量获客组已就位！';
+    openCashierModal(name, whole, '.' + (fracPart || '00'), benefit, title, pts);
+  }
+
+  function setMerchantState(st) {
+    const banner = document.getElementById('m-top-banner');
+    const bannerBox = document.getElementById('m-banner-box');
+    const bannerText = document.getElementById('m-banner-text');
+    const bannerBtn = document.getElementById('m-banner-action');
+    const actions = document.getElementById('m-actions-owner');
+    const inactiveGuide = document.getElementById('m-inactive-guide');
+    const agentsBlock = document.getElementById('m-agents-block');
+    const metricsGrid = document.getElementById('m-metrics-grid');
+    const tempHireNote = document.getElementById('m-temp-hire-note');
+    const entBar = document.getElementById('m-enterprise-bar');
+    const roHint = document.getElementById('m-readonly-hint');
+    const cpBtn = document.getElementById('m-credit-pack-btn');
+    const dgBar = document.getElementById('m-downgrade-bar');
+
+    banner.hidden = true; inactiveGuide.hidden = true; agentsBlock.hidden = false;
+    metricsGrid.hidden = false; tempHireNote.hidden = true; entBar.hidden = true;
+    roHint.hidden = true; dgBar.hidden = true; cpBtn.disabled = false;
+    document.getElementById('m-role-badge').textContent = '企业主理人';
+
+    if (st === 'pro') {
+      document.getElementById('m-plan-name').textContent = '全能增长小队';
+      document.getElementById('m-status-pill').className = 'pill ok';
+      document.getElementById('m-status-pill').textContent = '已就位';
+      document.getElementById('m-cycle-pill').textContent = '按年付费';
+      document.getElementById('m-period-text').textContent = '服务有效期：2026-06-01 至 2027-06-01（剩余 177 天）';
+      document.getElementById('m-agent-count-hint').textContent = '全员 10 位 AI 员工已就位';
+      renderChips(AGENTS_PRO);
+      document.getElementById('m-metric-points').textContent = '55,000 点/月';
+      document.getElementById('m-metric-points-sub').textContent = '未用部分 50% 自动结转下月';
+      document.getElementById('m-metric-storage').textContent = '100 GB';
+      document.getElementById('m-metric-concurrency').textContent = '10 路并行';
+      document.getElementById('m-metric-discount').textContent = '享 85 折';
+      document.getElementById('m-metric-discount-sub').textContent = '全能增长小队专属算力优惠';
+      actions.innerHTML = `
+        <button class="btn" type="button" onclick="openModal('modal-downgrade')">预约降级</button>
+        <button class="btn" type="button" onclick="openDrawer('drawer-credit-pack')">买加油包</button>
+        <button class="btn primary" type="button" onclick="openPricingDrawer('PLAN_PRO')">续费 / 切换</button>`;
+    } else if (st === 'lite') {
+      document.getElementById('m-plan-name').textContent = '轻量获客组';
+      document.getElementById('m-status-pill').className = 'pill ok';
+      document.getElementById('m-status-pill').textContent = '已就位';
+      document.getElementById('m-cycle-pill').textContent = '首月转正特惠';
+      document.getElementById('m-period-text').textContent = '服务有效期：2026-11-21 至 2026-12-21（剩余 15 天）';
+      document.getElementById('m-agent-count-hint').textContent = '4 位核心 AI 员工已就位';
+      renderChips(AGENTS_LITE);
+      tempHireNote.hidden = false;
+      document.getElementById('m-metric-points').textContent = '15,000 点/月';
+      document.getElementById('m-metric-storage').textContent = '20 GB';
+      document.getElementById('m-metric-concurrency').textContent = '3 路并行';
+      document.getElementById('m-metric-discount').textContent = '标准阶梯价';
+      document.getElementById('m-metric-discount-sub').textContent = '升级全能增长小队可享 85 折';
+      actions.innerHTML = `
+        <button class="btn" type="button" onclick="openDrawer('drawer-credit-pack')">买加油包</button>
+        <button class="btn primary" type="button" onclick="openDrawer('drawer-upgrade')">升级全能小队</button>`;
+    } else if (st === 'inactive') {
+      document.getElementById('m-plan-name').textContent = '暂未雇佣 AI 小队';
+      document.getElementById('m-status-pill').className = 'pill mute';
+      document.getElementById('m-status-pill').textContent = '未订阅';
+      document.getElementById('m-cycle-pill').textContent = '首月特惠可用';
+      document.getElementById('m-period-text').textContent = '选择适合您门店的 AI 增长小队，即刻开启 24 小时获客';
+      inactiveGuide.hidden = false; agentsBlock.hidden = true; metricsGrid.hidden = true;
+      cpBtn.disabled = true;
+      actions.innerHTML = `<button class="btn primary" type="button" onclick="openPricingDrawer('PLAN_LITE')">雇佣 AI 小队</button>`;
+    } else if (st === 'trial') {
+      banner.hidden = false; bannerBox.className = 'banner info';
+      bannerText.textContent = '面试体验期还剩 5 天，到期后将切换为只读查看，升级正式小队即可无缝延续业务。';
+      bannerBtn.textContent = '升级正式方案'; bannerBtn.onclick = () => openPricingDrawer('PLAN_LITE');
+      document.getElementById('m-plan-name').textContent = '面试体验版';
+      document.getElementById('m-status-pill').className = 'pill info';
+      document.getElementById('m-status-pill').textContent = '体验中';
+      document.getElementById('m-cycle-pill').textContent = '30 天体验';
+      document.getElementById('m-period-text').textContent = '体验有效期至 2026-12-11（剩余 5 天）';
+      renderChips(AGENTS_TRIAL);
+      document.getElementById('m-metric-points').textContent = '5,000 点';
+      document.getElementById('m-metric-points-sub').textContent = '体验礼包一次性发放，不结转';
+      document.getElementById('m-metric-storage').textContent = '2 GB';
+      document.getElementById('m-metric-concurrency').textContent = '1 路并行';
+      document.getElementById('m-metric-discount').textContent = '正式版可用';
+      cpBtn.disabled = true;
+      actions.innerHTML = `<button class="btn primary" type="button" onclick="openPricingDrawer('PLAN_LITE')">首月 ¥99 转正</button>`;
+    } else if (st === 'trial-frozen') {
+      banner.hidden = false; bannerBox.className = 'banner bad';
+      bannerText.textContent = '面试体验期已结束，当前为只读模式，您的历史数据已安全保留，升级正式方案后立即恢复。';
+      bannerBtn.textContent = '升级正式方案'; bannerBtn.onclick = () => openPricingDrawer('PLAN_LITE');
+      document.getElementById('m-plan-name').textContent = '面试体验版';
+      document.getElementById('m-status-pill').className = 'pill bad';
+      document.getElementById('m-status-pill').textContent = '只读冻结';
+      document.getElementById('m-cycle-pill').textContent = '体验已到期';
+      document.getElementById('m-period-text').textContent = '升级「轻量获客组」可享首月转正特惠 ¥99';
+      renderChips(AGENTS_TRIAL);
+      cpBtn.disabled = true;
+      actions.innerHTML = `<button class="btn primary" type="button" onclick="openPricingDrawer('PLAN_LITE')">升级正式方案</button>`;
+    } else if (st === 'grace') {
+      banner.hidden = false; bannerBox.className = 'banner warn';
+      bannerText.textContent = '当前方案已到期，处于 5 天宽限保护期，服务正常运行中，请及时续费。';
+      bannerBtn.textContent = '立即续费'; bannerBtn.onclick = () => openPricingDrawer('PLAN_PRO');
+      document.getElementById('m-plan-name').textContent = '全能增长小队';
+      document.getElementById('m-status-pill').className = 'pill warn';
+      document.getElementById('m-status-pill').textContent = '宽限保护';
+      renderChips(AGENTS_PRO);
+      actions.innerHTML = `
+        <button class="btn" type="button" onclick="openDrawer('drawer-credit-pack')">买加油包</button>
+        <button class="btn primary" type="button" onclick="openPricingDrawer('PLAN_PRO')">立即续费</button>`;
+    } else if (st === 'frozen') {
+      banner.hidden = false; bannerBox.className = 'banner bad';
+      bannerText.textContent = '订阅已暂停，当前为只读模式，您的历史数据与门店信息已安全保留，续费后立即恢复。';
+      bannerBtn.textContent = '立即续费恢复'; bannerBtn.onclick = () => openPricingDrawer('PLAN_PRO');
+      document.getElementById('m-plan-name').textContent = '全能增长小队';
+      document.getElementById('m-status-pill').className = 'pill bad';
+      document.getElementById('m-status-pill').textContent = '只读冻结';
+      renderChips(AGENTS_PRO);
+      cpBtn.disabled = true;
+      actions.innerHTML = `<button class="btn primary" type="button" onclick="openPricingDrawer('PLAN_PRO')">立即续费恢复</button>`;
+    } else if (st === 'enterprise') {
+      document.getElementById('m-plan-name').textContent = '企业定制版';
+      document.getElementById('m-status-pill').className = 'pill ok';
+      document.getElementById('m-status-pill').textContent = '已就位';
+      document.getElementById('m-cycle-pill').textContent = '专属定制';
+      document.getElementById('m-period-text').textContent = '合同有效期：2026-12-06 至 2027-12-06（剩余 365 天）';
+      entBar.hidden = false;
+      renderChips(AGENTS_PRO);
+      document.getElementById('m-metric-points').textContent = '300,000 点/月';
+      document.getElementById('m-metric-storage').textContent = '1,000 GB';
+      document.getElementById('m-metric-concurrency').textContent = '40 路并行';
+      document.getElementById('m-metric-discount').textContent = '享 80 折';
+      document.getElementById('m-metric-discount-sub').textContent = '企业定制专属算力折扣';
+      actions.innerHTML = `
+        <button class="btn" type="button" onclick="openModal('modal-advisor')">联系专属顾问</button>
+        <button class="btn primary" type="button" onclick="openDrawer('drawer-credit-pack')">买加油包</button>`;
+    } else if (st === 'readonly') {
+      setMerchantState('pro');
+      document.getElementById('m-role-badge').textContent = '店长（只读）';
+      actions.innerHTML = '';
+      cpBtn.hidden = true;
+      roHint.hidden = false;
+    }
+  }
+
+  function openPricingDrawer(sku) {
+    currentCycle = 'MONTHLY';
+    currentSku = sku || 'PLAN_LITE';
+    updatePricingUI();
+    openDrawer('drawer-pricing');
+  }
+  function selectCycle(c) { currentCycle = c; updatePricingUI(); }
+  function selectSku(s) { currentSku = s; updatePricingUI(); }
+
+  function updatePricingUI() {
+    ['MONTHLY', 'QUARTERLY', 'YEARLY'].forEach(c => {
+      document.getElementById('cyc-' + c).classList.toggle('active', c === currentCycle);
+    });
+    ['PLAN_LITE', 'PLAN_PRO'].forEach(s => {
+      document.getElementById('card-' + s).classList.toggle('selected', s === currentSku);
+    });
+    const litePrice = document.getElementById('lite-price-box');
+    const proPrice = document.getElementById('pro-price-box');
+    if (currentCycle === 'MONTHLY') {
+      litePrice.innerHTML = `<div class="row-gap" style="align-items:baseline;"><span class="price-lg mono" style="color:var(--brand-action);">¥99</span><span class="label">/ 首月</span><span class="strike mono">¥199/月</span></div><div class="label" style="color:var(--brand-action);">日均仅 ¥3.3 · 雇佣 3 位核心 AI 员工 24h 获客</div>`;
+      proPrice.innerHTML = `<div class="row-gap" style="align-items:baseline;"><span class="price-lg mono">¥599</span><span class="label">/ 月</span></div><div class="label">年付折合 ¥479/月，立省 ¥1,438 + 赠 5.5 万点</div>`;
+    } else if (currentCycle === 'QUARTERLY') {
+      litePrice.innerHTML = `<div class="row-gap" style="align-items:baseline;"><span class="price-lg mono">¥537</span><span class="label">/ 季</span><span class="strike mono">¥597</span></div><div class="label">季付享 9 折，折合 ¥179/月</div>`;
+      proPrice.innerHTML = `<div class="row-gap" style="align-items:baseline;"><span class="price-lg mono">¥1,617</span><span class="label">/ 季</span><span class="strike mono">¥1,797</span></div><div class="label">季付享 9 折，折合 ¥539/月</div>`;
+    } else {
+      litePrice.innerHTML = `<div class="row-gap" style="align-items:baseline;"><span class="price-lg mono" style="color:var(--brand-action);">¥1,910</span><span class="label">/ 年</span><span class="strike mono">¥2,388</span></div><div class="label" style="color:#0b8a76;">立省 ¥478 · 额外再送 15,000 能量点</div>`;
+      proPrice.innerHTML = `<div class="row-gap" style="align-items:baseline;"><span class="price-lg mono" style="color:var(--brand-action);">¥5,750</span><span class="label">/ 年</span><span class="strike mono">¥7,188</span></div><div class="label" style="color:#0b8a76;">立省 ¥1,438 · 额外再送 55,000 能量点</div>`;
+    }
+
+    let saveBadge = '';
+    if (currentSku === 'TRIAL_PACK_990') {
+      document.getElementById('q-name').textContent = '面试体验礼包（一次性 30 天）';
+      document.getElementById('q-list').textContent = '¥9.90';
+      document.getElementById('q-discount').textContent = '新客体验价';
+      document.getElementById('q-points').textContent = '5,000 点（30 天有效）';
+      document.getElementById('q-total').textContent = '¥9.90';
+      saveBadge = '新客专享 ¥9.9';
+    } else if (currentSku === 'PLAN_LITE') {
+      const m = {
+        MONTHLY: ['轻量获客组（按月付费）', '¥199.00', '首月转正特惠 -¥100.00', '15,000 点/月（未用 50% 可结转）', '¥99.00', '首月特惠已省 ¥100'],
+        QUARTERLY: ['轻量获客组（按季付费）', '¥597.00', '季付 9 折 -¥60.00', '15,000 点/月 × 3（未用 50% 可结转）', '¥537.00', '季付已省 ¥60'],
+        YEARLY: ['轻量获客组（按年付费）', '¥2,388.00', '年付 8 折 -¥478.00', '15,000 点/月 + 额外赠 15,000 点', '¥1,910.00', '年付已省 ¥478 + 赠 1 月']
+      }[currentCycle];
+      ['q-name','q-list','q-discount','q-points','q-total'].forEach((id, i) => document.getElementById(id).textContent = m[i]);
+      saveBadge = m[5];
+    } else {
+      const m = {
+        MONTHLY: ['全能增长小队（按月付费）', '¥599.00', '切换年付可立省 ¥1,438 + 赠 1 月', '55,000 点/月（未用 50% 可结转）', '¥599.00', '享加油包 85 折'],
+        QUARTERLY: ['全能增长小队（按季付费）', '¥1,797.00', '季付 9 折 -¥180.00', '55,000 点/月 × 3（未用 50% 可结转）', '¥1,617.00', '季付已省 ¥180'],
+        YEARLY: ['全能增长小队（按年付费）', '¥7,188.00', '年付 8 折 -¥1,438.00', '55,000 点/月 + 额外赠 55,000 点', '¥5,750.00', '年付已省 ¥1,438 + 赠 1 月']
+      }[currentCycle];
+      ['q-name','q-list','q-discount','q-points','q-total'].forEach((id, i) => document.getElementById(id).textContent = m[i]);
+      saveBadge = m[5];
+    }
+    const pill = document.getElementById('q-save-pill');
+    pill.textContent = saveBadge;
+    pill.hidden = !saveBadge;
+    document.getElementById('q-pay-btn').textContent = `立即支付 ${document.getElementById('q-total').textContent} · 马上启用`;
+  }
+
+  function switchAdminBillingTab(t) {
+    document.getElementById('tab-sku').classList.toggle('active', t === 'sku');
+    document.getElementById('tab-meter').classList.toggle('active', t === 'meter');
+    document.getElementById('panel-sku').hidden = t !== 'sku';
+    document.getElementById('panel-meter').hidden = t !== 'meter';
+    document.getElementById('admin-billing-cta').textContent = t === 'sku' ? '新建商品' : '新建计价规则';
+  }
+
+  function onManualSkuChange() {
+    const isEnt = document.getElementById('ma-sku').value === 'PLAN_ENTERPRISE';
+    document.getElementById('ma-override-toggle').checked = isEnt;
+    document.getElementById('ma-override-panel').hidden = !isEnt;
+  }
+
+  function selectRefundMode(m) {
+    document.getElementById('rf-std').classList.toggle('active', m === 'std');
+    document.getElementById('rf-gw').classList.toggle('active', m === 'gw');
+    document.getElementById('rf-gw-warn').hidden = m !== 'gw';
+    document.getElementById('rf-impact').textContent = m === 'std'
+      ? '回收订阅权益、未用月赠与衍生结转桶（不恢复首月特惠资格）'
+      : '仅原路退款，保留订阅周期、能量点与结转余额';
+  }
+
+  setMerchantState('pro');
+</script>
+</body>
+</html>

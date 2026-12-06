@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>商品目录、计价引擎与订阅中心双端前端工作台 · 技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#arch">设计原则与架构</a>
+        <a href="#data">只读契约扩展</a>
+        <a href="#flow">核心数据流</a>
+        <a href="#decisions">关键取舍</a>
+        <a href="#code">变更文件与核心代码</a>
+        <a href="#summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">商品目录、计价引擎与订阅中心双端前端工作台</h1>
+          <p class="hero-lead">基于商业模式 v2 底座，零数据库迁移、最小增量精装收银台、极轻量只读扩展，打通“平台商品与毛利试算 → 商家雇佣 AI 增长小队与精装收银台成交仪式 → 大客定制覆写开通与商业退款”双端全链路闭环。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 540 210" width="100%" role="img" aria-label="双端商业化前端与轻量后端架构示意">
+              <rect x="16" y="16" width="508" height="36" rx="8" fill="none" stroke="var(--doc-brand)" stroke-width="1.5"/>
+              <text x="270" y="39" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">packages/shared (SSOT) · AI 员工中文映射 / 零浮点金额工具 / 契约类型</text>
+              <rect x="16" y="72" width="160" height="118" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.5"/>
+              <text x="96" y="96" text-anchor="middle" fill="var(--doc-brand)" font-size="12.5" font-weight="600">apps/api (只读扩展)</text>
+              <text x="96" y="120" text-anchor="middle" fill="var(--doc-text)" font-size="11.5">CurrentSubscriptionView</text>
+              <text x="96" y="140" text-anchor="middle" fill="var(--doc-text)" font-size="11.5">发分排期 &amp; 退款明细</text>
+              <text x="96" y="160" text-anchor="middle" fill="var(--doc-text)" font-size="11.5">SKU / 规则 keyword 搜索</text>
+              <rect x="196" y="72" width="158" height="118" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.5"/>
+              <text x="275" y="96" text-anchor="middle" fill="var(--doc-brand)" font-size="12.5" font-weight="600">web-merchant 商家端</text>
+              <text x="275" y="120" text-anchor="middle" fill="var(--doc-text)" font-size="11.5">AI 增长小队权益卡</text>
+              <text x="275" y="140" text-anchor="middle" fill="var(--doc-text)" font-size="11.5">选购/升级/续费/加油包</text>
+              <text x="275" y="160" text-anchor="middle" fill="var(--doc-text)" font-size="11.5">TopBanner + 结转桶标识</text>
+              <rect x="372" y="72" width="152" height="118" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.5"/>
+              <text x="448" y="96" text-anchor="middle" fill="var(--doc-brand)" font-size="12.5" font-weight="600">web-admin 管理端</text>
+              <text x="448" y="120" text-anchor="middle" fill="var(--doc-text)" font-size="11.5">/billing SKU &amp; 毛利试算</text>
+              <text x="448" y="140" text-anchor="middle" fill="var(--doc-text)" font-size="11.5">/tenants 大客定制开通</text>
+              <text x="448" y="160" text-anchor="middle" fill="var(--doc-text)" font-size="11.5">/orders 商业退款双付分流</text>
+              <line x1="96" y1="52" x2="96" y2="72" stroke="var(--doc-brand)" stroke-width="1.2" stroke-dasharray="3 3"/>
+              <line x1="275" y1="52" x2="275" y2="72" stroke="var(--doc-brand)" stroke-width="1.2" stroke-dasharray="3 3"/>
+              <line x1="448" y1="52" x2="448" y2="72" stroke="var(--doc-brand)" stroke-width="1.2" stroke-dasharray="3 3"/>
+              <line x1="176" y1="130" x2="196" y2="130" stroke="var(--doc-text)" stroke-width="1.2"/>
+              <line x1="354" y1="130" x2="372" y2="130" stroke="var(--doc-text)" stroke-width="1.2"/>
+            </svg>
+          </div>
+          <figcaption>共享 SSOT 驱动轻量后端只读扩展与双端商业化前端闭环</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="arch">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>最小增量精装复用</strong>：全量复用 <code>@lingshu/ui</code> 既有组件与语义原语，本次仅做两处最小增量——① <code>packages/ui/src/banner.tsx</code> 扩展 <code>TopBanner</code> 支持 <code>info</code> 色阶与可选 <code>onDismiss</code>；② <code>packages/ui/src/cashier.tsx</code> 新增 <code>CashierBenefitStrip</code>（权益到账摘要条）与 <code>CashierSuccessView</code>（支付成功成交回执态），均同步登记画廊并补单测；严格遵循零紫色、零原生 HTML 表单/按钮、业务层仅写布局类门禁。</li>
+            <li><strong>极轻量后端扩展</strong>：全部交易状态机、防套利、50% 结转与大客脱敏沿用现有后端底座，仅在 <code>subscription-manual.service.ts</code> 写入 1 行 <code>_isCustomOverride: true</code> 审计标记并做 4 处向后兼容只读查询补齐（<code>keyword</code> 过滤落在 <code>packages/db</code> 仓储层）。</li>
+            <li><strong>单文件克制拆片</strong>：按业务动作将选购、升级、续费、加油包、降级、顾问联系、SKU/计价编辑与商业退款拆分为独立组件，控制单文件 ≤ 300 行。</li>
+            <li><strong>严格脱敏与幂等防重</strong>：商家端绝不接触大客内部指导价、进价成本与变更备注；所有写操作按意图会话生成唯一 <code>idempotencyKey</code> 并加提交锁。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>双端模块职责边界与公共底座依赖关系</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart TB
+    accTitle: 双端商业化前端与轻量后端架构图
+    subgraph Shared["packages/shared (SSOT)"]
+      S1["AI_AGENT_CATALOG&lt;br/&gt;11 位 AI 员工中文映射"]
+      S2["subscription.ts / catalog-pricing.ts&lt;br/&gt;Zod Schema + 零浮点 money 工具"]
+    end
+    subgraph API["apps/api (仅只读查询扩展)"]
+      A1["entitlement-sync.service.ts&lt;br/&gt;透出 enabledAgents / monthlyGrantPoints /&lt;br/&gt;hasEverSubscribedFormal / 定制覆写"]
+      A2["admin-subscription.routes.ts&lt;br/&gt;追加 creditSchedules &amp; refundRecords"]
+      A3["admin-catalog / admin-pricing&lt;br/&gt;追加可选 keyword 模糊检索"]
+    end
+    subgraph Merchant["apps/web-merchant"]
+      M0["MerchantAppShell&lt;br/&gt;TopBanner 分级提醒 + 全局刷新"]
+      M1["/settings/billing&lt;br/&gt;AI 小队权益卡 + 双账本结转增强"]
+      M2["业务抽屉与弹窗组&lt;br/&gt;选购 / 升级 / 续费 / 加油包 / 降级 / 顾问"]
+      M3["复用 OrderCashierModal 收银台"]
+    end
+    subgraph Admin["apps/web-admin"]
+      AD1["/billing 双 Tab 工作台&lt;br/&gt;3类SKU + 7条计价毛利试算 + 4类周期任务"]
+      AD2["/tenants 租户详情&lt;br/&gt;订阅与权益 Tab + 折叠式大客定制开通"]
+      AD3["/orders 详情抽屉&lt;br/&gt;商业退款向导 (双付流水走原通道)"]
+    end
+    Shared --&gt; API &amp; Merchant &amp; Admin
+    M0 &amp; M1 &amp; M2 --&gt; API
+    M2 --&gt; M3
+    AD1 &amp; AD2 &amp; AD3 --&gt; API</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="data">
+          <h2><span data-icon="database" aria-hidden="true"></span>只读契约扩展（零数据库迁移）</h2>
+          <p>本次不新增或修改任何 PostgreSQL 表、索引与 Redis Key，仅向后兼容扩展以下只读响应字段与查询参数：</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>接口 / 契约</th><th>权限与边界</th><th>新增只读字段 / 参数</th><th>业务用途与安全说明</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>GET /api/v1/merchant/subscriptions/current</code></td>
+                  <td><code>billing.view</code>（允许只读冻结）</td>
+                  <td><code>subscription.hasEverSubscribedFormal</code>、<code>enabledAgents</code>、<code>monthlyGrantPoints</code></td>
+                  <td>驱动 AI 员工标签组、月赠点展示及 <code>LITE</code> 首月 ¥99 / 体验礼包高亮；不暴露管理端定制审计字段。</td>
+                </tr>
+                <tr>
+                  <td><code>GET /api/v1/admin/subscriptions/:tenantId</code></td>
+                  <td><code>admin.tenants.manage</code></td>
+                  <td>在基线外追加 <code>isCustomOverride</code>、<code>currentPeriodPaidMicros</code>、<code>creditSchedules</code>（≤24）、<code>refundRecords</code>（≤20）</td>
+                  <td>支撑租户详情「订阅与权益」Tab 穿透查看定制覆写、合同实收、发分排期与退款记录直达。</td>
+                </tr>
+                <tr>
+                  <td><code>GET /api/v1/admin/catalog/skus</code> &amp; <code>/pricing/meters</code></td>
+                  <td><code>admin.pricing.manage</code></td>
+                  <td>Query 可选 <code>keyword?: string</code>（最大 64 字符，转义通配符）</td>
+                  <td>按编码/规则键或中文名称 <code>ILIKE</code> 模糊检索，空串时行为不变。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>核心数据流与失败恢复</h2>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>商家端实时报价 → 幂等建单 → 收银台支付 → 全站状态与 TopBanner 同步刷新</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+    accTitle: 商家端报价建单支付与全站刷新时序图
+    participant U as 企业主理人
+    participant D as 选购/升级/续费/加油包抽屉
+    participant API as apps/api
+    participant C as OrderCashierModal
+    participant S as MerchantSessionProvider
+
+    U-&gt;&gt;D: 切换周期 / 方案 / 数量
+    D-&gt;&gt;API: POST /merchant/subscriptions/quotes/*
+    API--&gt;&gt;D: 精准报价（原价 / 优惠 / 实付残值 / 应付总额）
+    U-&gt;&gt;D: 点击「确认并去支付」（生成唯一 idempotencyKey）
+    D-&gt;&gt;API: POST /merchant/subscriptions/orders/*
+    alt 零元直通（res.order.paymentStatus === 'PAID'）
+        API--&gt;&gt;D: { order (PAID), transaction, payParams }
+        D-&gt;&gt;S: refreshSubscription() + 刷新双账本
+    else 需支付或待确认（res.order.paymentStatus === 'UNPAID'）
+        API--&gt;&gt;D: { order (UNPAID) }
+        D-&gt;&gt;C: 关闭抽屉并原位打开收银台
+        C-&gt;&gt;API: 支付与轮询闭环
+        C--&gt;&gt;D: onPaidSuccess() 静默回调（不关闭弹窗）
+        D-&gt;&gt;S: refreshSubscription()（清除 TopBanner）+ 刷新双账本
+        C--&gt;&gt;U: 履约成功原位切换 CashierSuccessView；点击主/次按钮关闭或跳 /workbench
+    end</pre>
+            </details>
+          </figure>
+          <ul>
+            <li><strong>体验包资格不符降级</strong>：选中 ¥9.9 体验包调用报价失败时，原位温和提示原因并提供「一键切换轻量获客组（首月 ¥99）」。</li>
+            <li><strong>首月特惠并发未支付单</strong>：后端拦截重复建单时，原位提供「前往订单中心继续支付」快捷入口。</li>
+            <li><strong>TopBanner 严格优先级</strong>：平台风控冻结（<code>tenant.isFrozen</code>，不可自助续费） &gt; 商业只读冻结（体验到期走 <code>purchase</code>，正式套餐走 <code>renewal</code>，大客走联系顾问） &gt; 宽限保护 &gt; 体验期 ≤ 7 天（会话内可关闭）。</li>
+          </ul>
+        </section>
+
+        <section id="decisions">
+          <h2><span data-icon="module" aria-hidden="true"></span>关键取舍</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>决策点</th><th>选定方案</th><th>否决备选与取舍理由</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>商家端全局订阅状态</td>
+                  <td>挂载于现有 <code>MerchantSessionProvider</code>，暴露 <code>subscriptionView</code> 与 <code>refreshSubscription()</code></td>
+                  <td>拒绝引入新状态管理库；避免壳层 <code>TopBanner</code> 与账本页各自请求导致支付后状态撕裂。</td>
+                </tr>
+                <tr>
+                  <td>管理端大客定制覆写提交</td>
+                  <td>预填 SKU 基线，提交前浅比对仅发送有改动字段（差量覆写）</td>
+                  <td>拒绝全量提交覆写，避免把未修改的默认配额永久锁死在旧基线上。</td>
+                </tr>
+                <tr>
+                  <td>管理端商业单双付退款分流</td>
+                  <td>严格仅 <code>bizDomain === 'subscription' &amp;&amp; tx.status === 'SUCCEEDED' &amp;&amp; tx.id === order.paidTxId &amp;&amp; tx.channelCode !== 'ZERO_AMOUNT'</code> 走商业退款向导</td>
+                  <td>确保 <code>DUPLICATE_PAID</code> 多付款流水继续走原双付退还通道，零误伤正常订阅权益。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件与核心代码设计</h2>
+          <pre><code class="language-diff">! packages/shared/src/subscription.ts                                  # 新增 AI_AGENT_CATALOG (11位AI员工中文SSOT)
+! packages/db/src/repositories/catalog-pricing.repository.ts           # SKU 与计价规则分页查询追加安全转义 keyword ILIKE 过滤
+! apps/api/src/modules/subscription/subscription-manual.service.ts     # 定制覆写/合同价时向 mergedQuotaSnapshot 写入 _isCustomOverride: true
+! apps/api/src/modules/subscription/entitlement-sync.service.ts        # 透出 enabledAgents/monthlyGrantPoints/hasEverSubscribedFormal 与管理端明细视图
+! apps/api/src/modules/subscription/subscription.store.ts              # 新增按 tenantId 隔离的发分排期与退款只读查询
+! apps/api/src/modules/catalog-pricing/admin-*.routes.ts               # SKU 与计价规则列表追加可选 keyword 参数校验与透传
+! packages/ui/src/banner.tsx                                           # 扩展 TopBanner 支持 info 色阶与可选 onDismiss（登记画廊）
+! packages/ui/src/cashier.tsx                                          # 增量新增 CashierBenefitStrip 与 CashierSuccessView（登记画廊）
++ apps/web-merchant/src/api/subscription-api.ts                        # 商家端订阅与商品目录 API 客户端
++ apps/web-merchant/src/layout/subscription-banner.ts                  # TopBanner 优先级与体验/正式冻结分流纯函数
+! apps/web-merchant/src/session/merchant-session.tsx                   # 轻量挂载 subscriptionView 与 refreshSubscription()
+! apps/web-merchant/src/layout/MerchantAppShell.tsx                    # 集成全站 TopBanner 与大客顾问弹窗
+! apps/web-merchant/src/pages/billing/MerchantBillingPage.tsx          # 融合 AI 小队总览卡 + 991 结转桶标识（挂载抽屉编排容器防膨胀）
++ apps/web-merchant/src/pages/billing/SubscriptionActionDrawers.tsx    # 集中管理 6 个抽屉/弹窗、URL action 直达与收银台联动
++ apps/web-merchant/src/components/cashier/cashier-benefit.ts          # 从 order.bizSnapshot 安全解析权益摘要与成交回执纯函数
+! apps/web-merchant/src/components/cashier/OrderCashierContent.tsx     # 接入权益摘要条、去占位渠道区、信任背书与履约成功成交回执态
++ apps/web-merchant/src/pages/billing/SubscriptionOverviewCard.tsx &amp; 5 个业务抽屉/弹窗
++ apps/web-admin/src/api/billing-api.ts                                # 管理端目录/计价/订阅/退款 API 客户端
++ apps/web-admin/src/pages/billing/*                                   # /billing 双 Tab (SKU + 计价毛利试算 + 4 类守护任务)
+! apps/web-admin/src/pages/TenantsPage.tsx                             # 租户详情抽屉新增第 3 个「订阅与权益」Tab
++ apps/web-admin/src/pages/tenants/AdminTenantSubscriptionPanel.tsx &amp; AdminManualSubscriptionModals.tsx
++ apps/web-admin/src/pages/orders/AdminSubscriptionRefundModal.tsx &amp; 双付分流改造</code></pre>
+
+          <p><strong>拟议代码 · TopBanner 优先级与冻结分流（<code>subscription-banner.ts</code>）</strong></p>
+          <pre><code class="language-typescript">export function resolveMerchantTopBanner(input: {
+  readonly tenantIsFrozen: boolean;
+  readonly tenantFrozenReason?: string | null;
+  readonly view: MerchantSubscriptionViewDto | null;
+  readonly nowMs?: number;
+}): ResolvedMerchantBanner | null {
+  if (input.tenantIsFrozen) {
+    return { kind: 'risk_frozen', tone: 'error', dismissible: false, message: '...' };
+  }
+  const sub = input.view?.subscription;
+  if (!sub) return null;
+  if (sub.status === 'FROZEN_READONLY') {
+    if (sub.planCode === 'TRIAL') {
+      return { kind: 'frozen_readonly', tone: 'error', dismissible: false,
+        message: '面试体验期已结束，当前为只读模式，升级正式方案后立即恢复。',
+        actionLabel: '升级正式方案', actionTarget: 'pricing' };
+    }
+    return { kind: 'frozen_readonly', tone: 'error', dismissible: false,
+      message: '订阅已暂停，当前为只读模式，续费后立即恢复。',
+      actionLabel: sub.planCode === 'ENTERPRISE' ? '联系专属顾问' : '立即续费恢复',
+      actionTarget: sub.planCode === 'ENTERPRISE' ? 'advisor' : 'renewal' };
+  }
+  // 依次处理 GRACE_PERIOD（tone: 'warn'，常驻）与 TRIAL ≤ 7 天（tone: 'info'，可关闭）
+  return null;
+}</code></pre>
+        </section>
+
+        <section id="summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案严格遵循 MVP 原则：在不新增数据库表、不改写后端核心状态机、不向 <code>packages/ui</code> 新增冗余组件的前提下，通过 4 处向后兼容的只读接口补齐与模块化前端拆片，完整承接商业模式 v2 的双端体验闭环。所有关键防线（风控冻结与商业冻结优先级、体验冻结与正式冻结分流、大客定制差量覆写、双付多付款退还隔离）均已沉淀为独立纯函数并纳入自动化单测与门禁审计。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

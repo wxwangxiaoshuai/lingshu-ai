@@ -9,13 +9,15 @@
 | 优先级 | 容器 | 规格 | 适用 | 禁忌 |
 |---|---|---|---|---|
 | 1 | 行内展开 / 原位编辑 | 直接在卡片或列表行内展开 | 微调文案、改标签、快速开关 | 改一句话就弹 Modal |
-| 2 | 右侧抽屉 `Drawer` | 宽 480–640px，`Esc` 可关 | 线索交接单、知识库编辑、门店 / 账号配置 | 跳离当前页面 |
-| 3 | 居中弹窗 `Modal` | 宽 420–520px，`rounded-xl` | 高危不可逆确认、扫码支付、积分不足 | 超过 5 个字段的长表单 |
+| 2 | 右侧抽屉 `Drawer` | 宽 480–640px，`Esc` 可关 | 线索交接单、知识库编辑、门店 / 账号配置、单对象排障详情 | 塞入 ≥ 3 列方案对比矩阵导致文案挤压 |
+| 3 | 居中弹窗 `Modal` | `size="md"`(520px) / `lg`(760px) / `xl`(1040px)，`rounded-xl` | 高危确认、扫码支付、`xl` 用于 3 列套餐对比/高密度矩阵 | 超过 5 个字段的窄表单 |
 | 确认 | `AlertDialog` | 标题 + 影响说明 + 动作明确的确认键 | 删除、扣费、对外发布 | 用 `window.confirm` |
 
 ## 2. 按钮与表单
 
-- `Button`：变体 `primary` / `secondary` / `text` / `danger-outline` / `danger` / `ai` / `link`；尺寸 `sm 28` / `md 32` / `lg 40` / `icon`；加载态保持宽度不抖动；单个视觉区块最多 1 个 `primary`；`ai` 仅 AI 入口。
+- `Button`：变体 `primary` / `secondary` / `text` / `danger-outline` / `danger` / `ai` / `link`（**默认变体为 `secondary`**）；尺寸 `sm 28` / `md 32` / `lg 40` / `icon`；加载态保持宽度不抖动。**反「灰扑扑」主操作铁律**：每个页面、弹窗、抽屉必须有且仅有 1 个显式 `variant="primary"` 主操作（商业支付/续费/升级 CTA 必用 `variant="primary" size="lg"`，AI 入口用 `variant="ai"`），严禁漏写 `variant` 导致主按钮退化为灰白次按钮；商业动作须贴近业务上下文（如订单改价置于支付流水区而非顶部订单号栏）。
+- 表格行内操作规范：行内查看/编辑/版本等动作统一使用 `variant="text"`（品牌蓝轻量文字按钮），归档/删除等危险动作使用 `variant="danger-outline"`，高优待办（如「去支付」「待人工复核」）可用 `variant="primary" size="sm"`；**严禁在表格行内使用 `variant="ghost"` 造成悬停灰白浮起割裂感**。
+- `SegmentedControl`：选中态必须呈现品牌蓝高对比视觉焦点（`text-brand` + 轻量 `ring-brand/20`），禁止灰底黑字沉闷态。
 - 表单：`FormField` 统一承载标签 / 说明 / 错误并向控件注入 `id` 与 `aria-*`；控件有 `TextInput` / `PhoneInput` / `PasswordInput` / `SmsCodeInput` / `SelectInput` / `Combobox` / `Textarea` / `Checkbox` / `RadioGroup` / `Switch` / `SegmentedControl`。
 - 外壳聚焦：描边变品牌色 + 2px 柔和光环；错误：危险色描边 + 字段下方文案（给出怎么改）；禁用：不可交互且文字用 `content-disabled`。
 - 手机号 / 验证码 / 账号字段设置 `autoComplete`、`inputMode`，关闭拼写检查；验证码倒计时用等宽数字。
@@ -34,7 +36,8 @@
 
 ## 4. 数据与状态
 
-- `DataTable`：排序、数字右对齐等宽；必须覆盖加载 / 空 / 错误（可重试）/ 正常四态；> 50 行考虑分页（`Pagination`）。
+- `DataTable`：排序、数字右对齐等宽；必须覆盖加载 / 空 / 错误（可重试）/ 正常四态；> 50 行考虑分页（`Pagination`）。**宽表操作列永久可见铁律**：列数较多存在横向滚动时，首列主标识须设 `sticky: 'left'`，右侧「操作」列必须设 `sticky: 'right'` 永久固定可见，中间业务列自由横向滚动。
+- 运营审计与版本历史视图：面向运营/业务人员展示版本快照或配置变更时，必须呈现**结构化中文业务摘要 + 相邻版本字段级 Diff 对比**；**严禁直接裸铺 `JSON.stringify` 代码块**，原始技术快照仅允许折叠收纳于底部 `Accordion` 供研发排障。
 - `LightTable`：无竖向边框、仅水平轻线、表头浅灰 12px、悬停浅底；行高 ≥ 48px。**单元格颜色已由容器统一，业务不再写 `text-*` / `bg-*`**。
 - `StepRail`：`pending` / `current` / `complete` / `blocked` 四态；完成勾使用 `step-check` 动效。
 - `PageSkeleton` / `EmptyState` / `ComingSoonState` / `ErrorPage`：给出明确下一步；占位 =「数据接入中」。

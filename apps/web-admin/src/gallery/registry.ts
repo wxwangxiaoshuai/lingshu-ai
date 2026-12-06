@@ -42,6 +42,8 @@ export const covers: readonly string[] = [
   'CashierChannelSelector',
   'CashierQrStage',
   'CashierZeroCard',
+  'CashierBenefitStrip',
+  'CashierSuccessView',
   'ChartTrend',
   'ChartDistributionBar',
   'ScrollArea',

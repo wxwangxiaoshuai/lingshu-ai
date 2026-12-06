@@ -7,9 +7,18 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import type { PlanCode, StoreId, TenantId, TenantStatus, UserId, UserRole } from '@lingshu/shared';
+import type {
+  MerchantSubscriptionViewDto,
+  PlanCode,
+  StoreId,
+  TenantId,
+  TenantStatus,
+  UserId,
+  UserRole,
+} from '@lingshu/shared';
 import { hasPermission } from '@lingshu/shared/permissions';
 import { toast } from '@lingshu/ui';
+import { merchantSubscriptionApi } from '../api/subscription-api';
 import {
   clearStoredMerchantStoreId,
   MERCHANT_STORE_STORAGE_KEY,
@@ -55,6 +64,8 @@ export interface MerchantSessionValue {
   readonly tenant: MerchantTenantInfo | null;
   readonly stores: readonly StoreSummary[];
   readonly currentStoreId: StoreId | null;
+  readonly subscriptionView: MerchantSubscriptionViewDto | null;
+  readonly refreshSubscription: () => Promise<void>;
   readonly pendingApprovalCount: number;
   readonly kybPromptOpen: boolean;
   readonly kybPrompt: KybPromptRequest | null;
@@ -154,6 +165,8 @@ export interface MerchantSessionOverride {
   tenant?: MerchantTenantInfo | null;
   stores?: readonly StoreSummary[];
   currentStoreId?: StoreId | null;
+  subscriptionView?: MerchantSubscriptionViewDto | null;
+  refreshSubscription?: () => Promise<void>;
   pendingApprovalCount?: number;
   logout?: () => Promise<void> | void;
 }
@@ -176,6 +189,8 @@ export function MerchantSessionProvider(props: {
   const [remoteUser, setRemoteUser] = useState<MerchantSessionValue['user']>(null);
   const [remoteTenant, setRemoteTenant] = useState<MerchantTenantInfo | null>(null);
   const [remoteStores, setRemoteStores] = useState<readonly StoreSummary[]>([]);
+  const [remoteSubscriptionView, setRemoteSubscriptionView] =
+    useState<MerchantSubscriptionViewDto | null>(null);
   const [kybPromptOpen, setKybPromptOpen] = useState(false);
   const [kybPrompt, setKybPrompt] = useState<KybPromptRequest | null>(null);
 
@@ -224,6 +239,7 @@ export function MerchantSessionProvider(props: {
       setRemoteUser(null);
       setRemoteTenant(null);
       setRemoteStores([]);
+      setRemoteSubscriptionView(null);
       setRemoteStatus('unauthenticated');
     }
   }, [hasOverride, applyAuthPayload]);
@@ -235,6 +251,7 @@ export function MerchantSessionProvider(props: {
       setRemoteUser(null);
       setRemoteTenant(null);
       setRemoteStores([]);
+      setRemoteSubscriptionView(null);
       setRemoteStatus('unauthenticated');
       const path = typeof window !== 'undefined' ? window.location.pathname : '';
       const isAuthPage =
@@ -329,6 +346,44 @@ export function MerchantSessionProvider(props: {
   }, []);
   const closeKybPrompt = useCallback(() => setKybPromptOpen(false), []);
 
+  const remoteUserRole = remoteUser?.role ?? null;
+  const remoteTenantId = remoteTenant?.id ?? null;
+
+  const refreshSubscription = useCallback(async () => {
+    if (props.initialOverride?.refreshSubscription) {
+      await props.initialOverride.refreshSubscription();
+      return;
+    }
+    if (hasOverride) return;
+    if (remoteStatus !== 'authenticated' || !remoteUserRole || !hasPermission(remoteUserRole, 'billing.view')) {
+      setRemoteSubscriptionView(null);
+      return;
+    }
+    try {
+      const data = await merchantSubscriptionApi.getCurrent();
+      setRemoteSubscriptionView(data);
+    } catch {
+      // D-01 / FR-07：403 或网络抖动静默降级，不弹误导性错误提示
+    }
+  }, [hasOverride, props.initialOverride, remoteStatus, remoteUserRole]);
+
+  useEffect(() => {
+    if (hasOverride) return;
+    if (remoteStatus !== 'authenticated' || !remoteUserRole) {
+      setRemoteSubscriptionView(null);
+      return;
+    }
+    if (!hasPermission(remoteUserRole, 'billing.view')) {
+      setRemoteSubscriptionView(null);
+      return;
+    }
+    void refreshSubscription();
+  }, [hasOverride, remoteStatus, remoteUserRole, remoteTenantId, refreshSubscription]);
+
+  const subscriptionView = hasOverride
+    ? (props.initialOverride?.subscriptionView ?? null)
+    : remoteSubscriptionView;
+
   const value = useMemo<MerchantSessionValue>(
     () => ({
       status,
@@ -336,6 +391,8 @@ export function MerchantSessionProvider(props: {
       tenant,
       stores,
       currentStoreId,
+      subscriptionView,
+      refreshSubscription,
       pendingApprovalCount: props.initialOverride?.pendingApprovalCount ?? 0,
       kybPromptOpen,
       kybPrompt,
@@ -352,6 +409,8 @@ export function MerchantSessionProvider(props: {
       tenant,
       stores,
       currentStoreId,
+      subscriptionView,
+      refreshSubscription,
       props.initialOverride?.pendingApprovalCount,
       kybPromptOpen,
       kybPrompt,

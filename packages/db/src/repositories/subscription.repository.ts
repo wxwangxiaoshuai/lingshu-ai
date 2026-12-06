@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNotNull, isNull, lte, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, ne, sql } from 'drizzle-orm';
 import {
   IdFactory,
   type BillingCycle,
@@ -239,6 +239,26 @@ export const subscriptionRepository = {
       .orderBy(asc(subscriptionCreditSchedules.scheduledAt), asc(subscriptionCreditSchedules.periodIndex));
   },
 
+  /** 按租户与订阅查询按月发分排期列表（管理端租户详情展示，显式租户隔离） */
+  async listCreditSchedules(
+    tx: TenantTx,
+    tenantId: TenantId,
+    subscriptionId: SubscriptionId,
+    limit = 24,
+  ): Promise<SubscriptionCreditScheduleRow[]> {
+    return tx
+      .select()
+      .from(subscriptionCreditSchedules)
+      .where(
+        and(
+          eq(subscriptionCreditSchedules.tenantId, tenantId),
+          eq(subscriptionCreditSchedules.subscriptionId, subscriptionId),
+        ),
+      )
+      .orderBy(asc(subscriptionCreditSchedules.periodIndex), asc(subscriptionCreditSchedules.scheduledAt))
+      .limit(limit);
+  },
+
   async updatePendingMonthlyGrantPoints(
     tx: TenantTx,
     tenantId: TenantId,
@@ -398,6 +418,20 @@ export const subscriptionRepository = {
         ),
       )
       .orderBy(asc(subscriptionRefundRecords.createdAt));
+  },
+
+  /** 按租户查询近期商业退款记录（管理端租户详情展示，显式租户隔离） */
+  async listRefundRecordsByTenant(
+    tx: TenantTx,
+    tenantId: TenantId,
+    limit = 20,
+  ): Promise<SubscriptionRefundRecordRow[]> {
+    return tx
+      .select()
+      .from(subscriptionRefundRecords)
+      .where(eq(subscriptionRefundRecords.tenantId, tenantId))
+      .orderBy(desc(subscriptionRefundRecords.createdAt))
+      .limit(limit);
   },
 
   async bindRefundOrderId(

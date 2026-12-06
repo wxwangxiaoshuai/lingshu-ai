@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import type { CreditBucketCategory, CreditBucketStatus, CreditLedgerEntryType, StoreId } from '@lingshu/shared';
+import { hasPermission } from '@lingshu/shared/permissions';
 import {
   Button,
   Card,
@@ -20,7 +21,8 @@ import {
   Tabs,
   Tag,
   Text,
-  toast,
+  Tooltip,
+  TooltipProvider,
   type ChartDistributionSegment,
   type DataTableColumn,
   type DateRangeValue,
@@ -34,6 +36,7 @@ import {
 } from '../../api/credit-api';
 import { MerchantApiError } from '../../api-client';
 import { useMerchantSession } from '../../session/merchant-session';
+import { canBuyCreditPackStatus } from '../../layout/subscription-banner';
 import {
   BUCKET_CATEGORY_META,
   BUCKET_CATEGORY_OPTIONS,
@@ -43,20 +46,29 @@ import {
   formatDateOnly,
   formatDateTime,
   formatMeterKeyForMerchant,
+  getBucketCarryoverHint,
   isExpiringWithinDays,
   LEDGER_ENTRY_META,
   LEDGER_ENTRY_OPTIONS,
   MERCHANT_METER_OPTIONS,
 } from './credit-labels';
 import { MerchantLedgerDetailDrawer } from './MerchantLedgerDetailDrawer';
+import {
+  SubscriptionActionDrawers,
+  type SubscriptionDrawerAction,
+} from './SubscriptionActionDrawers';
+import { SubscriptionOverviewCard } from './SubscriptionOverviewCard';
 
 const PAGE_SIZE = 15;
 
 export function MerchantBillingPage() {
   const navigate = useNavigate();
-  const { tenant, stores } = useMerchantSession();
+  const { user, tenant, stores, subscriptionView, refreshSubscription } = useMerchantSession();
+  const canManageBilling = Boolean(user && hasPermission(user.role, 'billing.manage'));
+  const canBuyCreditPack = canBuyCreditPackStatus(subscriptionView?.subscription.status);
   const isMultiStore = stores.length > 1;
   const storeNameMap = useMemo(() => new Map(stores.map((s) => [s.id, s.name])), [stores]);
+  const [requestedAction, setRequestedAction] = useState<SubscriptionDrawerAction>(null);
 
   const [summary, setSummary] = useState<MerchantCreditSummaryDto | null>(null);
   const [trendDays, setTrendDays] = useState<'7' | '30'>('7');
@@ -151,6 +163,10 @@ export function MerchantBillingPage() {
   }, [ledgerPage, ledgerType, ledgerMeter, ledgerStore, ledgerRange, isMultiStore]);
 
   useEffect(() => {
+    void refreshSubscription();
+  }, [refreshSubscription]);
+
+  useEffect(() => {
     void loadSummaryAndTrend(trendDays === '30' ? 30 : 7);
   }, [loadSummaryAndTrend, trendDays]);
 
@@ -243,11 +259,24 @@ export function MerchantBillingPage() {
       {
         key: 'source',
         header: '来源说明',
-        cell: (row) => (
-          <Text size="label" tone="muted">
-            {formatBucketSourceForMerchant(row.sourceDomain, row.sourceRefId)}
-          </Text>
-        ),
+        cell: (row) => {
+          const carryoverHint = getBucketCarryoverHint(row.sourceType);
+          return (
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Text size="label" tone="muted">
+                  {formatBucketSourceForMerchant(row.sourceDomain, row.sourceRefId)}
+                </Text>
+                {carryoverHint.badge ? <Tag tone="turquoise">{carryoverHint.badge}</Tag> : null}
+              </div>
+              {carryoverHint.subtext ? (
+                <Text as="div" size="label" tone="subtle">
+                  {carryoverHint.subtext}
+                </Text>
+              ) : null}
+            </div>
+          );
+        },
       },
     ],
     [bucketPage, buckets],
@@ -308,10 +337,11 @@ export function MerchantBillingPage() {
         key: 'allocations',
         header: '扣减明细',
         align: 'right',
+        sticky: 'right',
         cell: (row) => (
           <Button
             type="button"
-            variant="ghost"
+            variant="text"
             size="sm"
             onClick={() => setSelectedLedger(row)}
           >
@@ -347,7 +377,20 @@ export function MerchantBillingPage() {
   ];
 
   return (
+    <TooltipProvider>
     <div className="space-y-5">
+      <SubscriptionOverviewCard
+        view={subscriptionView}
+        canManage={canManageBilling}
+        onOpenPricing={() => setRequestedAction('pricing')}
+        onOpenUpgrade={() => setRequestedAction('upgrade')}
+        onOpenRenewal={() => setRequestedAction('renewal')}
+        onOpenCreditPack={() => setRequestedAction('credit-pack')}
+        onOpenDowngrade={() => setRequestedAction('downgrade')}
+        onCancelDowngrade={() => setRequestedAction('cancel-downgrade')}
+        onOpenAdvisor={() => setRequestedAction('advisor')}
+      />
+
       {summary.status === 'FROZEN' ? (
         <InlineCallout tone="error">
           积分账户已冻结：{summary.frozenReason || '账户存在风控异常'}。当前暂无法发起新的 AI 消耗任务，历史记录仍可查阅，请联系平台顾问处理。
@@ -397,14 +440,26 @@ export function MerchantBillingPage() {
               <Button type="button" size="sm" variant="secondary" onClick={() => void navigate('/settings/orders')}>
                 查看历史订单
               </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="primary"
-                onClick={() => toast.info('能量点加油包自助选购即将上线，如需充值请联系专属顾问或查看历史订单。')}
-              >
-                购买加油包
-              </Button>
+              {canManageBilling ? (
+                canBuyCreditPack ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="primary"
+                    onClick={() => setRequestedAction('credit-pack')}
+                  >
+                    购买加油包
+                  </Button>
+                ) : (
+                  <Tooltip content="开通正式方案后即可随时按需补充能量点加油包。">
+                    <span className="inline-flex">
+                      <Button type="button" size="sm" variant="primary" disabled>
+                        购买加油包
+                      </Button>
+                    </span>
+                  </Tooltip>
+                )
+              ) : null}
             </div>
           </div>
 
@@ -685,6 +740,19 @@ export function MerchantBillingPage() {
           if (!open) setSelectedLedger(null);
         }}
       />
+
+      <SubscriptionActionDrawers
+        view={subscriptionView}
+        canManage={canManageBilling}
+        action={requestedAction}
+        onActionChange={setRequestedAction}
+        onRefreshAll={() => {
+          void refreshSubscription();
+          void loadSummaryAndTrend(trendDays === '30' ? 30 : 7);
+          void loadBuckets();
+        }}
+      />
     </div>
+    </TooltipProvider>
   );
 }

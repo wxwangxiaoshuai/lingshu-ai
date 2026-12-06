@@ -4,7 +4,6 @@
 
 | 需求 | 标题 | 规格 | 优先级 | 说明 |
 |---|---|---|---|---|
-| 983 | [商品目录、计价引擎与订阅中心双端前端工作台](983-catalog-pricing-subscription-ui/BRIEF.md) | standard | P1 | 承接 985（商品目录、计价引擎与用量计量中心）与 984（订阅生命周期、商业履约与权益中心）两大后端中台底座的双端前端闭环：商家端交付订阅与套餐中心（当前套餐/体验期/宽限期/冻结态、配额使用率、9.9元新手体验包与正式套餐选购、同周期补差与短升长升级试算、预约降级超限预警、续费合单、加油包与 Add-on 增购，直连 992 通用收银台支付）；管理端交付商品目录 SKU 可视化配置与版本追溯、双轨计量与计价规则（LLM 四维 Token + 峰谷时段 / 通用按量工具、红利归属与改价前毛利试算红线预警），以及租户订阅运营治理（B2B 线下对公/人工开通、人工延期与基于 RefundPolicyRegistry 的商业退款试算/门禁/客诉折让旁路）。 |
 
 ## 进行中
 
@@ -15,6 +14,7 @@
 
 | 需求 | 标题 | 规格 | 优先级 | 说明 |
 |---|---|---|---|---|
+| 983 | [商品目录、计价引擎与订阅中心双端前端工作台](983-catalog-pricing-subscription-ui/BRIEF.md) | standard | P1 | 承接 985/984/982 商业化底座的双端前端闭环：商家端交付去 ERP 化「AI 增长小队」订阅与权益总览、宽弹窗（`Modal size="xl"`）3 列方案选购（默认月付 + 年付 8 折赠 1 月引导 + ¥9.9 体验包 + LITE 首月 ¥99 特惠 + 大客顾问留资）、按实付残值途中升档、续费与加油包折扣、无损预约降级、全站分级 `TopBanner`、991 结转桶标识及收银台动态改价感知与支付回跳自动刷新；管理端交付 `/billing` 三类 SKU + 7 条双轨计量规则（含运营可读结构化版本对比 Diff 与毛利试算红线预警）+ 4 类受控守护任务、`/tenants` 租户订阅与企业版定制覆写人工开通/延期、`/orders` 商业退款向导与未支付订单改价（支持 `¥0.00` 免付直通与 `¥0.01` 小额测试单）；沉淀宽表固定操作列、反灰扑扑主操作层级与版本对比规范至 `lingshu-ui-ux` Skill，已通过代码复评、全量单测/构建、L3+U1–U5 门禁及本地真库双端走查验收。 |
 | 982 | [商业模式 v2 底座重构与业务扩展点位预留](982-billing-commercial-model-v2/BRIEF.md) | standard | P1 | 基于“雇佣 AI 增长小队”商业模式零技术债压实 985/984/996 商业化底座：四档重构为 `TRIAL/LITE/PRO/ENTERPRISE`（含 `CONTACT_SALES` 脱敏、管理端 `manualActivate` 人工定制合同额与权益覆写及在役租户线下升档/续签支持）、彻底删除月付 Add-on 与 `subscription_addons` 表、前后端清理门店/子账号配额卡点并落地降级无损软上限、实现 LITE 首月 ¥99 防套利与按实付残值升档、加油包按档位 85 折、995 窄扩展 + `subscription_credit_carryovers`（FORCE RLS）月赠 50% 单周期结转（免疫惰性过期竞态、优先消耗、不二次结转、退款联撤）、预留 `checkAgentAccess` 与 7 条计量规则并压实全局文档，已通过二轮代码复评、PG17+Redis7 真库全链路集成验收（17/17）与全仓工程/UI 门禁。 |
 | 984 | [订阅生命周期、商业履约与权益中心](984-subscription-entitlement-fulfillment/BRIEF.md) | standard | P1 | 顶层商业编排与权益中台（消费 985/994/995/996）：完成全仓历史枚举去 KYB 化清洗与 PG `0010` 幂等迁移（`KYB_TRIAL -> TRIAL`、`UNVERIFIED -> INACTIVE`、`TRIAL_KYB_990 -> TRIAL_PACK_990`），落地 `subscription_credit_schedules` 与 `subscription_refund_records`（零物理外键 + FORCE RLS）；升级 `@lingshu/billing` 状态机、配额快照、BigInt 同周期（含年付赠分差额）/短升长升级算价、Add-on 对齐及 `RefundPolicyRegistry` 三类策略+客诉折让旁路；扩展 994 `beforeRefundCreate`/`afterCommit` 退款钩子与 996 租户/门店/团队非老板子账号窄端口；交付 `apps/api/src/modules/subscription/` 报价下单、6 类 `bizType` 统一幂等履约、权益快照原子同步、商业退款逆向回滚、B2B 线下对公开通/延期、三大守护任务及双端物理隔离 API，已通过代码复评（P1-1~P1-4 & P2-1/P2-2 全部闭环）、PG+Redis 真库全链路集成验收与全仓工程门禁。 |
 | 985 | [商品目录、计价引擎与用量计量中心](985-catalog-pricing-metering/BRIEF.md) | standard | P1 | 商业化规则与计量中台底座：清除旧占位表 `pricing_rate_cards`，落地 4 张版本化 PG 表（`catalog_skus`/`catalog_sku_versions`/`pricing_meters`/`pricing_meter_versions` + 同 `planCode` 唯一 `ACTIVE` 部分唯一索引）与 11 SKU + 4 规则幂等 Seed；沉淀 `packages/shared` 零浮点 `yuanStringToMicros`/`microsToYuanString`/bps 纯函数与 `TenantContext.entitlements` 只读扩展；实现 `packages/billing` BigInt 单次向上取整动态算价、双轨用量计量（LLM 四维 Token + 峰谷时段 + 红利归属）、毛利试算与声明式购买资格求值器；落地 Redis 5 分钟 TTL + 写后主动失效热缓存、双端物理隔离 API（`/api/v1/admin/{catalog,pricing}/*` 与 `/api/v1/merchant/catalog/*`）及单向串联 995 积分中心的 `MeteringService` 四方法门面，已通过代码评审闭环（P1/P2 全修复）、PG16 + Redis 7 真机全链路验收与全仓工程门禁。 |

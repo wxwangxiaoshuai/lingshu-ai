@@ -15,6 +15,10 @@ import type { CatalogService } from './catalog.service.js';
 const ListAdminSkusQuerySchema = PageQuerySchema.extend({
   skuType: z.preprocess((v) => (v === '' || v === 'all' ? undefined : v), CatalogSkuTypeSchema.optional()),
   status: z.preprocess((v) => (v === '' || v === 'all' ? undefined : v), CatalogStatusSchema.optional()),
+  keyword: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.string().trim().max(64).optional(),
+  ),
 });
 
 const SkuCodeParamSchema = z.object({

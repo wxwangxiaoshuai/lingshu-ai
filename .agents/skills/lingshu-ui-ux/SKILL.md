@@ -51,4 +51,5 @@ description: 灵枢 AI（LingShu AI）企业级视觉与 AI-Native 交互体验�
 - [ ] 新增 `@lingshu/ui` 导出已登记画廊 `registry.ts`（U5），并带状态矩阵与键盘测试
 - [ ] 圆角、阴影、字阶与 `tokens.md` 一致；动效 ≤ 300ms 且尊重减少动态效果
 - [ ] 代码标识符、文件名、注释零外部产品 / 竞品品牌名
+- [ ] 页面/浮层主操作显式 `variant="primary"`（商业支付配 `size="lg"`），无大面积灰白次按钮替代主 CTA；宽表「操作」列已设 `sticky: 'right'` 永久可见；运营版本/审计视图无裸 `JSON.stringify`
 - [ ] 编码自检与评审均已叠加 `web-design-guidelines` 离线逐行审计，P0/P1 可访问性缺陷清零

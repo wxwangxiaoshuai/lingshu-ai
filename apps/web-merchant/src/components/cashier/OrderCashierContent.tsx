@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router';
 import QRCode from 'qrcode';
 import {
   formatMicrosCurrency,
@@ -12,9 +13,10 @@ import { hasPermission } from '@lingshu/shared/permissions';
 import {
   AlertDialog,
   Button,
-  CashierChannelSelector,
+  CashierBenefitStrip,
   CashierHeader,
   CashierQrStage,
+  CashierSuccessView,
   CashierZeroCard,
   Divider,
   InlineCallout,
@@ -24,40 +26,15 @@ import {
   Text,
   Textarea,
   toast,
-  type CashierChannelOption,
 } from '@lingshu/ui';
 import { CheckCircle2, RefreshCw, XCircle } from 'lucide-react';
 import { handleMerchantApiError } from '../../api-client';
 import { merchantOrderApi } from '../../api/order-api';
 import { useMerchantSession } from '../../session/merchant-session';
+import { extractCashierBenefitInfo } from './cashier-benefit';
 
 const POLL_INTERVAL_MS = 3_000;
 const SYNC_THROTTLE_SECONDS = 5;
-
-/** 收银台多渠道扩展位配置（当前启用微信扫码，支付宝/对公转账预留标准扩展槽） */
-const CASHIER_CHANNEL_SLOTS: readonly CashierChannelOption[] = [
-  {
-    code: 'WECHAT_NATIVE',
-    label: '微信支付',
-    desc: '扫码即刻到账',
-    badge: '推荐',
-    enabled: true,
-  },
-  {
-    code: 'ALIPAY_NATIVE',
-    label: '支付宝',
-    desc: '扫码快捷支付',
-    badge: '即将支持',
-    enabled: false,
-  },
-  {
-    code: 'BANK_TRANSFER',
-    label: '对公转账',
-    desc: '公对公汇款',
-    badge: '即将支持',
-    enabled: false,
-  },
-];
 
 function findReusableNativeCodeUrl(detail: OrderDetailDto): string | null {
   const pending = detail.transactions.find(
@@ -79,6 +56,8 @@ export interface OrderCashierContentProps {
   readonly onPaidSuccess?: (order: OrderSummaryDto) => void;
   readonly onOrderClosed?: (order: OrderSummaryDto) => void;
   readonly onViewOrderList?: () => void;
+  readonly onContactAdvisor?: () => void;
+  readonly secondaryDoneLabel?: string;
 }
 
 /** 商家端通用收银台核心组件（被 OrderCashierModal 与 /cashier/:orderId 共享） */
@@ -87,8 +66,11 @@ export function OrderCashierContent({
   onPaidSuccess,
   onOrderClosed,
   onViewOrderList,
+  onContactAdvisor,
+  secondaryDoneLabel,
 }: OrderCashierContentProps) {
-  const { user, tenant } = useMerchantSession();
+  const navigate = useNavigate();
+  const { user, tenant, refreshSubscription } = useMerchantSession();
   const canManageBilling = user ? hasPermission(user.role, 'billing.manage') : false;
   const isRiskFrozen = tenant?.isFrozen === true;
   const isFrozenReadonly = tenant?.status === 'FROZEN_READONLY' && !isRiskFrozen;
@@ -108,6 +90,7 @@ export function OrderCashierContent({
   const [closing, setClosing] = useState(false);
   const autoInitiatedRef = useRef<string | null>(null);
   const paidNotifiedRef = useRef(false);
+  const lastPayableMicrosRef = useRef<number | null>(null);
 
   const renderQrFromUrl = useCallback(async (codeUrl: string) => {
     const dataUrl = await QRCode.toDataURL(codeUrl, { width: 200, margin: 2 });
@@ -117,10 +100,19 @@ export function OrderCashierContent({
   const refreshDetail = useCallback(async (): Promise<OrderDetailDto | null> => {
     try {
       const next = await merchantOrderApi.getOrderDetail(orderId);
+      const prevPayable = lastPayableMicrosRef.current;
+      const nextPayable = next.order.payableAmountMicros;
+      if (prevPayable !== null && prevPayable !== nextPayable && next.order.paymentStatus === 'UNPAID') {
+        // FR-16：感知到管理端改价后立即清空旧微信二维码，改为 0 元时自动切换零元直通卡
+        setQrDataUrl(null);
+        toast.info(`订单应付金额已更新为 ${formatMicrosCurrency(nextPayable)}`);
+      }
+      lastPayableMicrosRef.current = nextPayable;
       setDetail(next);
       setLoadError(null);
       if (next.order.paymentStatus === 'PAID' && !paidNotifiedRef.current) {
         paidNotifiedRef.current = true;
+        void refreshSubscription();
         onPaidSuccess?.(next.order);
       }
       return next;
@@ -128,7 +120,7 @@ export function OrderCashierContent({
       handleMerchantApiError(err, { onFallback: (msg) => setLoadError(msg) });
       return null;
     }
-  }, [orderId, onPaidSuccess]);
+  }, [orderId, onPaidSuccess, refreshSubscription]);
 
   const handleInitiatePay = useCallback(
     async (channelCode: 'WECHAT_NATIVE' | 'ZERO_AMOUNT') => {
@@ -172,6 +164,7 @@ export function OrderCashierContent({
     let cancelled = false;
     paidNotifiedRef.current = false;
     autoInitiatedRef.current = null;
+    lastPayableMicrosRef.current = null;
     setQrDataUrl(null);
     setInlineError(null);
     setLoading(true);
@@ -302,7 +295,11 @@ export function OrderCashierContent({
     order.paymentStatus === 'PAID' ||
     order.paymentStatus === 'PARTIAL_REFUNDED' ||
     order.paymentStatus === 'REFUNDED';
+  const isFulfilledSuccess =
+    order.paymentStatus === 'PAID' &&
+    (order.fulfillmentStatus === 'SUCCEEDED' || order.fulfillmentStatus === 'MANUAL_RESOLVED');
   const fulfillmentMeta = getFulfillmentStatusMeta(order.paymentStatus, order.fulfillmentStatus);
+  const benefit = extractCashierBenefitInfo(order);
 
   return (
     <div className="flex flex-col gap-4">
@@ -338,9 +335,44 @@ export function OrderCashierContent({
         }}
       />
 
+      {order.paymentStatus === 'UNPAID' && !isExpired && benefit.stripSummary ? (
+        <CashierBenefitStrip summary={benefit.stripSummary} savingsText={benefit.savingsText} />
+      ) : null}
+
       {inlineError ? <InlineCallout tone="error">{inlineError}</InlineCallout> : null}
 
-      {isPaidLike ? (
+      {isFulfilledSuccess ? (
+        <CashierSuccessView
+          title={benefit.successTitle}
+          subtitle={benefit.successSubtitle}
+          receiptItems={benefit.receiptItems}
+          primaryAction={
+            benefit.isSubscriptionOrder ? (
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() => {
+                  onViewOrderList?.();
+                  void navigate('/workbench');
+                }}
+              >
+                立即对话 AI 经营总管家
+              </Button>
+            ) : onViewOrderList ? (
+              <Button size="sm" variant="primary" onClick={onViewOrderList}>
+                返回订单与账单
+              </Button>
+            ) : null
+          }
+          secondaryAction={
+            benefit.isSubscriptionOrder && onViewOrderList ? (
+              <Button size="sm" variant="secondary" onClick={onViewOrderList}>
+                {secondaryDoneLabel ?? '留在订阅中心'}
+              </Button>
+            ) : null
+          }
+        />
+      ) : isPaidLike ? (
         <Surface tone="subtle" radius="lg" border="hairline" className="flex flex-col items-center gap-3 p-6 text-center">
           <CheckCircle2 className="size-10" aria-hidden="true" />
           <Text as="p" size="section" weight="semibold">支付已完成</Text>
@@ -351,10 +383,10 @@ export function OrderCashierContent({
             <StatusBadge tone={fulfillmentMeta.tone}>{fulfillmentMeta.label}</StatusBadge>
           </div>
           <Text as="p" size="label" tone="muted">
-            {order.fulfillmentStatus === 'SUCCEEDED' || order.fulfillmentStatus === 'MANUAL_RESOLVED'
-              ? '相关权益已开通，可前往订单与账单查看完整记录。'
-              : order.fulfillmentStatus === 'PENDING'
-                ? '支付已完成，正在为您开通权益，请稍候片刻。'
+            {order.fulfillmentStatus === 'PENDING'
+              ? '支付已完成，正在为您开通权益，请稍候片刻。'
+              : order.paymentStatus === 'REFUNDED' || order.paymentStatus === 'PARTIAL_REFUNDED'
+                ? '该订单已发生退款，请前往订单与账单查看详情。'
                 : '支付已完成，权益开通异常，请联系客服处理，上方订单号可一键复制。'}
           </Text>
           {onViewOrderList ? (
@@ -405,7 +437,6 @@ export function OrderCashierContent({
         />
       ) : (
         <div className="flex flex-col gap-4">
-          <CashierChannelSelector options={CASHIER_CHANNEL_SLOTS} selectedCode="WECHAT_NATIVE" />
           <CashierQrStage
             qrDataUrl={qrDataUrl}
             loading={submitting}
@@ -421,6 +452,14 @@ export function OrderCashierContent({
               </Button>
             }
           />
+          {onContactAdvisor ? (
+            <div className="flex items-center justify-center gap-1">
+              <Text size="label" tone="subtle">如需企业对公转账或定制签约，</Text>
+              <Button type="button" size="sm" variant="text" onClick={onContactAdvisor}>
+                请联系专属顾问办理
+              </Button>
+            </div>
+          ) : null}
 
           <Divider />
 

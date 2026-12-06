@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import {
-  A2UISurface, Button, Card, ComingSoonState, DismissibleNoticeBar, DropdownMenu, DropdownMenuContent,
-  DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, EmptyState, FormField, InlineCallout, LightTable,
-  MetricCapsule, Notification, PageContainer, PageSkeleton, PasswordInput, PhoneInput, SelectInput, SmsCodeInput,
-  StatusBadge, StepRail, Textarea, TopBanner, Text, toast,
+  A2UISurface, Button, Card, CashierBenefitStrip, CashierSuccessView, ComingSoonState, DismissibleNoticeBar,
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, EmptyState,
+  FormField, InlineCallout, LightTable, MetricCapsule, Notification, PageContainer, PageSkeleton, PasswordInput,
+  PhoneInput, SelectInput, SmsCodeInput, StatusBadge, StepRail, Textarea, TopBanner, Text, toast,
 } from '@lingshu/ui';
 import { Section, Specimen } from '../Section';
 
@@ -20,9 +20,23 @@ export function FeedbackSection() {
         <div className="flex gap-2"><StatusBadge tone="green">正常</StatusBadge><StatusBadge tone="red">已冻结</StatusBadge><StatusBadge tone="orange">待核验</StatusBadge></div>
       </Specimen>
       <Specimen label="TopBanner / DismissibleNoticeBar / Notification" className="grid gap-2">
+        <TopBanner tone="info" message="面试体验期还剩 3 天，升级正式方案即可无缝延续业务" action={<Button size="sm">升级正式方案</Button>} onDismiss={() => toast.info('已关闭提示')} />
         <TopBanner tone="warn" message="桌面执行端离线" action={<Button size="sm">恢复连接</Button>} />
         {notice ? <DismissibleNoticeBar badge="新功能" message="画布支持固定为工作区" actionLabel="查看" onAction={() => undefined} onDismiss={() => setNotice(false)} /> : null}
         <div><Button onClick={() => Notification({ title: '内容已生成', description: '3 条草稿等待确认', action: { label: '去查看', onClick: () => undefined } })}>弹出 Notification</Button></div>
+      </Specimen>
+      <Specimen label="CashierBenefitStrip / CashierSuccessView（收银台精装扩展）" className="grid gap-3">
+        <CashierBenefitStrip summary="轻量获客组（首月特惠）· 支付后立得 15,000 能量点" savingsText="已省 ¥100.00" />
+        <CashierSuccessView
+          title="全能增长小队已就位！"
+          subtitle="在编 AI 员工与对应权益已秒级生效"
+          receiptItems={[
+            { label: '实付金额', value: '¥499.00' },
+            { label: '已到账能量点', value: '+55,000 点' },
+          ]}
+          primaryAction={<Button size="sm">立即对话 AI 经营总管家</Button>}
+          secondaryAction={<Button size="sm" variant="secondary">留在订阅中心</Button>}
+        />
       </Specimen>
       <Specimen label="EmptyState / ComingSoonState / PageSkeleton" className="grid gap-3 lg:grid-cols-3">
         <EmptyState title="暂无数据" description="创建后会在这里出现" actionLabel="立即创建" onAction={() => undefined} />

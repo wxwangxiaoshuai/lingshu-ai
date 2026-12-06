@@ -24,13 +24,40 @@ export function InlineCallout({ tone = 'info', children }: {
   );
 }
 
+const TOP_BANNER_TONE_CLS = {
+  info: 'bg-surface-selected text-brand-strong',
+  warn: 'bg-warning-subtle text-warning',
+  error: 'bg-danger-subtle text-danger',
+} as const;
+
 /** L3 系统级顶部单行告警横幅（紧贴主画布顶缘） */
-export function TopBanner(props: { tone: 'warn' | 'error'; message: string; action?: ReactNode }) {
-  const cls = props.tone === 'error' ? 'bg-danger-subtle text-danger' : 'bg-warning-subtle text-warning';
+export function TopBanner(props: {
+  tone: 'info' | 'warn' | 'error';
+  message: string;
+  action?: ReactNode;
+  onDismiss?: () => void;
+  dismissAriaLabel?: string;
+}) {
+  const cls = TOP_BANNER_TONE_CLS[props.tone];
   return (
-    <div className={`flex min-h-10 flex-wrap items-center justify-between gap-2 border-b border-hairline px-6 py-2 text-label font-medium ${cls}`}>
-      <span>{props.message}</span>
-      {props.action}
+    <div
+      role={props.tone === 'error' ? 'alert' : 'status'}
+      className={`flex min-h-10 flex-wrap items-center justify-between gap-2 border-b border-hairline px-6 py-2 text-label font-medium ${cls}`}
+    >
+      <span className="min-w-0 flex-1">{props.message}</span>
+      <div className="flex shrink-0 items-center gap-2">
+        {props.action}
+        {props.onDismiss ? (
+          <button
+            type="button"
+            aria-label={props.dismissAriaLabel ?? '关闭提示'}
+            onClick={props.onDismiss}
+            className="inline-flex h-6 w-6 items-center justify-center rounded-sm transition-colors hover:bg-surface/60 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus"
+          >
+            <X className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+          </button>
+        ) : null}
+      </div>
     </div>
   );
 }
