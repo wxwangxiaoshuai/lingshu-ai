@@ -16,7 +16,7 @@
 ## 2. 按钮与表单
 
 - `Button`：变体 `primary` / `secondary` / `text` / `danger-outline` / `danger` / `ai` / `link`（**默认变体为 `secondary`**）；尺寸 `sm 28` / `md 32` / `lg 40` / `icon`；加载态保持宽度不抖动。**反「灰扑扑」主操作铁律**：每个页面、弹窗、抽屉必须有且仅有 1 个显式 `variant="primary"` 主操作（商业支付/续费/升级 CTA 必用 `variant="primary" size="lg"`，AI 入口用 `variant="ai"`），严禁漏写 `variant` 导致主按钮退化为灰白次按钮；商业动作须贴近业务上下文（如订单改价置于支付流水区而非顶部订单号栏）。
-- 表格行内操作规范：行内查看/编辑/版本等动作统一使用 `variant="text"`（品牌蓝轻量文字按钮），归档/删除等危险动作使用 `variant="danger-outline"`，高优待办（如「去支付」「待人工复核」）可用 `variant="primary" size="sm"`；**严禁在表格行内使用 `variant="ghost"` 造成悬停灰白浮起割裂感**。
+- 表格行内操作规范（**全系统一铁律**）：所有列表/表格右侧操作列统一以管理端文字按钮样式为基准——常规查看/编辑/版本/恢复/启用/更多图标（`...`）一律使用 `variant="text"`（品牌蓝轻量文字按钮）；冻结/停用/归档/拒绝等负向或风险动作使用 `variant="danger-outline"`；仅极高优即时转化或审批动作（如「去支付」「通过」「待人工复核」）可使用 `variant="primary" size="sm"`；**严禁在表格行内使用 `variant="secondary"`（灰白描边块）或 `variant="ghost"`，杜绝灰扑扑的方框堆砌**。
 - `SegmentedControl`：选中态必须呈现品牌蓝高对比视觉焦点（`text-brand` + 轻量 `ring-brand/20`），禁止灰底黑字沉闷态。
 - 表单：`FormField` 统一承载标签 / 说明 / 错误并向控件注入 `id` 与 `aria-*`；控件有 `TextInput` / `PhoneInput` / `PasswordInput` / `SmsCodeInput` / `SelectInput` / `Combobox` / `Textarea` / `Checkbox` / `RadioGroup` / `Switch` / `SegmentedControl`。
 - 外壳聚焦：描边变品牌色 + 2px 柔和光环；错误：危险色描边 + 字段下方文案（给出怎么改）；禁用：不可交互且文字用 `content-disabled`。

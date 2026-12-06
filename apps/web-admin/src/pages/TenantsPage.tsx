@@ -277,10 +277,10 @@ export function TenantsPage() {
                     </Text>
                   </td>
                   <td className="px-5 text-right">
-                    <div className="inline-flex items-center justify-end gap-2">
+                    <div className="inline-flex items-center justify-end gap-1">
                       <Button
                         type="button"
-                        variant="secondary"
+                        variant="text"
                         size="sm"
                         onClick={() => {
                           setDetailTab('overview');
@@ -292,7 +292,7 @@ export function TenantsPage() {
                       {row.status !== 'ARCHIVED' ? (
                         <Button
                           type="button"
-                          variant="secondary"
+                          variant={row.isFrozen ? 'text' : 'danger-outline'}
                           size="sm"
                           onClick={() => {
                             setActionReason('');
@@ -310,10 +310,9 @@ export function TenantsPage() {
                         <DropdownMenuTrigger asChild>
                           <Button
                             type="button"
-                            variant="secondary"
+                            variant="text"
                             size="icon"
                             aria-label={`更多操作：${row.name}`}
-                            
                           >
                             <MoreHorizontal className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                           </Button>

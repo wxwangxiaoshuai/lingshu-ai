@@ -493,10 +493,10 @@ export function TeamSettingsPage() {
                       {m.role === 'tenant_owner' ? (
                         <Text tone="muted">—</Text>
                       ) : (
-                        <div className="inline-flex items-center justify-end gap-2">
+                        <div className="inline-flex items-center justify-end gap-1">
                           <Button
                             type="button"
-                            variant="secondary"
+                            variant="text"
                             size="sm"
                             disabled={isReadOnlyFrozen}
                             onClick={() => openEditMemberDrawer(m)}
@@ -506,7 +506,7 @@ export function TeamSettingsPage() {
                           {m.status === 'ACTIVE' ? (
                             <Button
                               type="button"
-                              variant="secondary"
+                              variant="danger-outline"
                               size="sm"
                               disabled={isReadOnlyFrozen}
                               onClick={() => setDisableTarget(m)}
@@ -516,7 +516,7 @@ export function TeamSettingsPage() {
                           ) : (
                             <Button
                               type="button"
-                              variant="secondary"
+                              variant="text"
                               size="sm"
                               disabled={isReadOnlyFrozen}
                               loading={enableMutation.isPending && enableMutation.variables?.id === m.id}
@@ -529,11 +529,10 @@ export function TeamSettingsPage() {
                             <DropdownMenuTrigger asChild>
                               <Button
                                 type="button"
-                                variant="secondary"
+                                variant="text"
                                 size="icon"
                                 disabled={isReadOnlyFrozen}
                                 aria-label={`更多操作：${m.displayName}`}
-                                
                               >
                                 <MoreHorizontal className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                               </Button>
@@ -644,7 +643,7 @@ export function TeamSettingsPage() {
                           </Button>
                           <Button
                             type="button"
-                            variant="secondary"
+                            variant="danger-outline"
                             size="sm"
                             disabled={isReadOnlyFrozen}
                             onClick={() => {
