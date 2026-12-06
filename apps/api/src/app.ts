@@ -655,8 +655,6 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
         orderService,
         orderQueryPort,
         tenantEntitlementPort,
-        storeSubscriptionPort,
-        teamSubscriptionPort,
         entitlementSync,
       });
       const subscriptionRefundService = createSubscriptionRefundService({
@@ -666,18 +664,12 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
         creditService,
         creditQueryPort,
         entitlementSync,
-        storeSubscriptionPort,
-        teamSubscriptionPort,
-        sessionStore,
         logger,
       });
       const fulfillmentDeps = {
         subStore,
         creditService,
         entitlementSync,
-        storeSubscriptionPort,
-        teamSubscriptionPort,
-        sessionStore,
         logger,
       };
       registerSubscriptionFulfillmentHandlers(orderFulfillmentRegistry, {
@@ -692,10 +684,8 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       const lifecycleJobs = createSubscriptionLifecycleJobs({
         subStore,
         creditService,
+        creditQueryPort,
         entitlementSync,
-        storeSubscriptionPort,
-        teamSubscriptionPort,
-        sessionStore,
         lock,
         logger,
       });

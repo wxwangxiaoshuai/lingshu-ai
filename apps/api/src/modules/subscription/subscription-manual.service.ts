@@ -26,8 +26,8 @@ export interface SubscriptionManualServiceDeps extends SubscriptionFulfillmentDe
 export type SubscriptionManualService = ReturnType<typeof createSubscriptionManualService>;
 
 /**
- * 984 管理端 B2B 线下对公/人工开通与人工延期服务（FR-17）：
- * 复用统一幂等履约引擎与权益快照原子刷新，强制幂等键与审计日志。
+ * 984 管理端 B2B 线下对公/人工开通与人工延期服务（FR-CHG-04 / BR-02）：
+ * 支持 ENTERPRISE 大客户及任意正式 PLAN 的合同实收金额与按租户定制权益覆写，绝不污染全局 catalog_skus。
  */
 export function createSubscriptionManualService(deps: SubscriptionManualServiceDeps) {
   return {
@@ -54,6 +54,45 @@ export function createSubscriptionManualService(deps: SubscriptionManualServiceD
         input.billingCycle,
       );
 
+      const override = input.customEntitlementsOverride;
+      const effectiveMonthlyGrantPoints =
+        override?.monthlyGrantPoints ?? Math.max(0, Math.trunc(planSku.payload.monthlyGrantPoints ?? 0));
+      const yearlyBonusMonths =
+        input.billingCycle === 'YEARLY'
+          ? Math.max(0, Math.trunc(planSku.cycleDiscounts.yearlyBonusMonths ?? 0))
+          : 0;
+      const effectiveBonusGrantPoints = effectiveMonthlyGrantPoints * yearlyBonusMonths;
+      const effectivePayAmountMicros = input.customContractAmountMicros ?? planQuote.payAmountMicros;
+
+      // BR-02：定制覆写仅合并到当前租户本次订阅的 quotaSnapshot，绝不修改全局 catalog_skus
+      const mergedQuotaSnapshot: Record<string, unknown> = {
+        ...planSku.payload,
+        ...(override
+          ? {
+              ...(override.monthlyGrantPoints !== undefined
+                ? { monthlyGrantPoints: override.monthlyGrantPoints }
+                : {}),
+              ...(override.freeStorageGb !== undefined ? { freeStorageGb: override.freeStorageGb } : {}),
+              ...(override.cloudConcurrencyLimit !== undefined
+                ? { cloudConcurrencyLimit: override.cloudConcurrencyLimit }
+                : {}),
+              ...(override.creditPackDiscountBps !== undefined
+                ? { creditPackDiscountBps: override.creditPackDiscountBps }
+                : {}),
+              ...(override.carryoverRateBps !== undefined
+                ? { carryoverRateBps: override.carryoverRateBps }
+                : {}),
+              ...(override.enabledAgents !== undefined ? { enabledAgents: [...override.enabledAgents] } : {}),
+              ...(override.maxStores !== undefined ? { maxStores: override.maxStores } : {}),
+              ...(override.maxSubAccounts !== undefined ? { maxSubAccounts: override.maxSubAccounts } : {}),
+              ...(override.maxDesktopNodes !== undefined ? { maxDesktopNodes: override.maxDesktopNodes } : {}),
+              ...(override.maxSocialAccounts !== undefined
+                ? { maxSocialAccounts: override.maxSocialAccounts }
+                : {}),
+            }
+          : {}),
+      };
+
       const lineItems: SubscriptionOrderLineItem[] = [
         {
           lineItemId: `li_manual_plan_${planSku.skuCode}`,
@@ -64,41 +103,14 @@ export function createSubscriptionManualService(deps: SubscriptionManualServiceD
           billingCycle: input.billingCycle,
           quantity: 1,
           listAmountMicros: planQuote.listAmountMicros,
-          payAmountMicros: planQuote.payAmountMicros,
-          monthlyGrantPoints: Math.max(0, Math.trunc(planSku.payload.monthlyGrantPoints ?? 0)),
-          bonusGrantPoints: planQuote.bonusGrantPoints,
+          payAmountMicros: effectivePayAmountMicros,
+          monthlyGrantPoints: effectiveMonthlyGrantPoints,
+          bonusGrantPoints: effectiveBonusGrantPoints,
           validDays: null,
           effectiveUnitValueMicros: null,
-          quotaSnapshot: { ...planSku.payload },
+          quotaSnapshot: mergedQuotaSnapshot,
         },
       ];
-
-      if (input.addons && input.addons.length > 0) {
-        for (let i = 0; i < input.addons.length; i++) {
-          const item = input.addons[i]!;
-          const addonSku = await deps.catalogService.getActiveSkuByCode(item.skuCode);
-          if (addonSku.skuType !== 'ADDON') {
-            throw AppError.validation({ addons: [`${item.skuCode} 不是有效的 ADDON 商品`] });
-          }
-          lineItems.push({
-            lineItemId: `li_manual_addon_${i + 1}`,
-            skuCode: addonSku.skuCode,
-            skuVersion: addonSku.version,
-            skuType: 'ADDON',
-            planCode: null,
-            billingCycle: null,
-            quantity: item.quantity,
-            listAmountMicros: addonSku.basePriceMicros * item.quantity,
-            payAmountMicros: addonSku.basePriceMicros * item.quantity,
-            monthlyUnitPriceMicros: addonSku.basePriceMicros,
-            monthlyGrantPoints: 0,
-            bonusGrantPoints: 0,
-            validDays: null,
-            effectiveUnitValueMicros: null,
-            quotaSnapshot: { ...addonSku.payload },
-          });
-        }
-      }
 
       const sourceRefId = `manual:${input.idempotencyKey}`;
       const now = new Date();
@@ -126,6 +138,8 @@ export function createSubscriptionManualService(deps: SubscriptionManualServiceD
           actorUserId: adminCtx.userId,
           traceId: adminCtx.traceId,
           anchorTime: now,
+          // 允许管理端对 ACTIVE / PENDING_DOWNGRADE / GRACE_PERIOD 租户执行线下升档或续签覆写
+          allowActiveOverride: true,
         });
         afterCommit = fulfillRes.afterCommit;
 
@@ -141,6 +155,8 @@ export function createSubscriptionManualService(deps: SubscriptionManualServiceD
             sourceRefId,
             skuCode: input.skuCode,
             billingCycle: input.billingCycle,
+            customContractAmountMicros: input.customContractAmountMicros ?? null,
+            customEntitlementsOverride: input.customEntitlementsOverride ?? null,
             offlinePaymentRef: input.offlinePaymentRef ?? null,
             reason: input.reason,
           },
@@ -189,15 +205,6 @@ export function createSubscriptionManualService(deps: SubscriptionManualServiceD
           lastOrderId: extendRefId,
         });
 
-        // 同步顺延所有生效中 Add-on 到期日（守住 Co-termination）
-        const activeAddons = await deps.subStore.listActiveAddons(tx, tenantId, now);
-        await deps.subStore.updateAddonsExpiresAt(
-          tx,
-          tenantId,
-          activeAddons.map((a) => a.id),
-          nextPeriodEnd,
-        );
-
         await deps.entitlementSync.syncInTx(tx, tenantId, now);
         await deps.subStore.appendAudit(tx, {
           tenantId,
@@ -216,7 +223,6 @@ export function createSubscriptionManualService(deps: SubscriptionManualServiceD
             currentPeriodEnd: updated.currentPeriodEnd.toISOString(),
             offlinePaymentRef: input.offlinePaymentRef ?? null,
             reason: input.reason,
-            extendedAddonCount: activeAddons.length,
           },
         });
 

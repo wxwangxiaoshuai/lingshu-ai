@@ -25,8 +25,8 @@ export interface EntitlementSyncServiceDeps {
 export type EntitlementSyncService = ReturnType<typeof createEntitlementSyncService>;
 
 /**
- * 984 租户权益中心与权威快照同步服务（FR-09 / FR-10）：
- * 任何订阅状态变更、Add-on 增购/过期/撤销后，必须在同一 PG 事务内原子刷新 tenants.status 与 entitlements_snapshot。
+ * 984 租户权益中心与权威快照同步服务（FR-05）：
+ * 任何订阅状态变更、人工定制覆写或降级切换后，必须在同一 PG 事务内原子刷新 tenants.status 与 entitlements_snapshot。
  */
 export function createEntitlementSyncService(deps: EntitlementSyncServiceDeps) {
   async function syncInTx(
@@ -37,13 +37,11 @@ export function createEntitlementSyncService(deps: EntitlementSyncServiceDeps) {
     const sub = await deps.subStore.findByTenant(tx, tenantId);
     const planCode = sub?.planCode ?? 'TRIAL';
     const subscriptionStatus = sub?.status ?? 'INACTIVE';
-    const activeAddons = await deps.subStore.listActiveAddons(tx, tenantId, now);
 
     const snapshot = buildTenantEntitlementsSnapshot({
       planCode,
       subscriptionStatus,
       planQuotaOverride: extractPlanQuotaOverride(sub?.planSnapshot),
-      activeAddons: activeAddons.map((a) => ({ quantity: a.quantity, quotaSnapshot: a.quotaSnapshot })),
       now,
     });
 
@@ -61,7 +59,6 @@ export function createEntitlementSyncService(deps: EntitlementSyncServiceDeps) {
   ): Promise<CurrentSubscriptionView> {
     return deps.subStore.runInTenantTx(tenantId, async (tx) => {
       const sub = await deps.subStore.findByTenant(tx, tenantId);
-      const activeAddons = await deps.subStore.listActiveAddons(tx, tenantId, now);
       const pendingSchedules = sub
         ? await deps.subStore.listPendingCreditSchedules(tx, tenantId, sub.id)
         : [];
@@ -74,7 +71,6 @@ export function createEntitlementSyncService(deps: EntitlementSyncServiceDeps) {
         planCode,
         subscriptionStatus,
         planQuotaOverride: extractPlanQuotaOverride(sub?.planSnapshot),
-        activeAddons: activeAddons.map((a) => ({ quantity: a.quantity, quotaSnapshot: a.quotaSnapshot })),
         now,
       });
       const quota = resolveTenantQuota(snapshot as unknown as Record<string, unknown>);
@@ -95,16 +91,6 @@ export function createEntitlementSyncService(deps: EntitlementSyncServiceDeps) {
           pendingEffectiveAt: sub?.pendingEffectiveAt ? sub.pendingEffectiveAt.toISOString() : null,
           pendingBillingCycle: sub?.pendingBillingCycle ?? null,
         },
-        activeAddons: activeAddons.map((a) => ({
-          id: a.id,
-          addonCode: a.addonCode,
-          skuCode: a.skuCode,
-          skuVersion: a.skuVersion,
-          quantity: a.quantity,
-          unitPriceMicros: a.unitPriceMicros,
-          quotaSnapshot: a.quotaSnapshot,
-          expiresAt: a.expiresAt.toISOString(),
-        })),
         quota,
         usage: {
           activeStores,

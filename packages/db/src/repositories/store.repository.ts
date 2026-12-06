@@ -61,25 +61,6 @@ export const storeRepository = {
     return Number(rows[0]?.value ?? 0);
   },
 
-  /** 按创建时间倒序冻结超额门店（强制保留最早 1 家总店，零数据删除），显式 tenantId 过滤 */
-  async freezeExcessStoresDesc(tx: TenantTx, tenantId: TenantId, maxStores: number): Promise<StoreId[]> {
-    const safeLimit = Math.max(1, Math.trunc(maxStores));
-    const activeStores = await tx
-      .select({ id: stores.id, createdAt: stores.createdAt })
-      .from(stores)
-      .where(and(eq(stores.tenantId, tenantId), eq(stores.status, 'ACTIVE'), isNull(stores.deletedAt)))
-      .orderBy(asc(stores.createdAt), asc(stores.id));
-
-    if (activeStores.length <= safeLimit) return [];
-
-    const toFreeze = activeStores.slice(safeLimit).map((s) => s.id as StoreId);
-    await tx
-      .update(stores)
-      .set({ status: 'FROZEN', updatedAt: new Date() })
-      .where(and(eq(stores.tenantId, tenantId), inArray(stores.id, toFreeze)));
-    return toFreeze;
-  },
-
   async listWithMemberStats(tx: TenantTx, tenantId: TenantId): Promise<StoreWithMemberStats[]> {
     const [storeRows, subUsers] = await Promise.all([
       tx

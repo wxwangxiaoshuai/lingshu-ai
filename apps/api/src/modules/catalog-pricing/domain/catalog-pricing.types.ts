@@ -21,20 +21,22 @@ export interface CatalogAdminContext {
   readonly actorId: UserId;
 }
 
-/** 将完整 SKU 实体脱敏为商家端公开 DTO（严格剔除内部审计字段） */
+/** 将完整 SKU 实体脱敏为商家端公开 DTO（严格剔除内部审计字段；CONTACT_SALES 强制置空指导价与周期折扣） */
 export function toPublicCatalogSkuDto(sku: CatalogSkuEntity): PublicCatalogSkuDto {
+  const isContactSales = sku.purchaseChannel === 'CONTACT_SALES';
   return {
     skuCode: sku.skuCode,
     skuType: sku.skuType,
     planCode: sku.planCode,
+    purchaseChannel: sku.purchaseChannel,
     displayName: sku.displayName,
     description: sku.description,
     badgeText: sku.badgeText,
     highlight: sku.highlight,
     sortOrder: sku.sortOrder,
     version: sku.version,
-    basePriceMicros: sku.basePriceMicros,
-    cycleDiscounts: sku.cycleDiscounts,
+    basePriceMicros: isContactSales ? null : sku.basePriceMicros,
+    cycleDiscounts: isContactSales ? {} : sku.cycleDiscounts,
     payload: sku.payload,
     eligibilityRule: sku.eligibilityRule,
   };

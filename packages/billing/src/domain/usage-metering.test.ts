@@ -122,13 +122,13 @@ describe('packages/billing dual-track usage metering & margin simulation (AC-04,
     // 显式 planDiscountBps 生效验证
     const discountedRule: PricingMeterRuleSnapshot = {
       ...deepseek,
-      planDiscountBps: { FLAGSHIP: 8_000 },
+      planDiscountBps: { ENTERPRISE: 8_000 },
     };
     const discRes = calculateUsageMetering({
       rule: discountedRule,
       usage: { mode: 'LLM_TOKEN', inputUncachedTokens: 0, outputTokens: 1_000_000 },
       occurredAt: peakAt,
-      planCode: 'FLAGSHIP',
+      planCode: 'ENTERPRISE',
     });
     // 原价 2_000 点 * 0.8 = 1_600 点
     expect(discRes.points).toBe(1_600);
@@ -152,6 +152,31 @@ describe('packages/billing dual-track usage metering & margin simulation (AC-04,
     });
     expect(videoRes.points).toBe(40);
     expect(videoRes.costCnyMicros).toBe(120_000);
+
+    // AC-07: 新增 3 条业务扩展点位计量规则
+    const kbRes = calculateUsageMetering({
+      rule: getRule('kb.ingest'),
+      usage: { mode: 'FLAT_UNIT', quantity: 10 },
+      occurredAt: peakAt,
+    });
+    expect(kbRes.points).toBe(20);
+    expect(kbRes.costCnyMicros).toBe(50_000);
+
+    const storageRes = calculateUsageMetering({
+      rule: getRule('storage.overage'),
+      usage: { mode: 'FLAT_UNIT', quantity: 5 },
+      occurredAt: peakAt,
+    });
+    expect(storageRes.points).toBe(50);
+    expect(storageRes.costCnyMicros).toBe(20_000);
+
+    const tempHireRes = calculateUsageMetering({
+      rule: getRule('agent.temp_hire'),
+      usage: { mode: 'FLAT_UNIT', quantity: 2 },
+      occurredAt: peakAt,
+    });
+    expect(tempHireRes.points).toBe(40);
+    expect(tempHireRes.costCnyMicros).toBe(60_000);
   });
 
   it('AC-06: 毛利试算与红线预警', () => {

@@ -5,7 +5,7 @@ import type {
   ListCreditLedgerFilter,
 } from '@lingshu/db';
 import { computeSignedNetAvailable } from '@lingshu/billing';
-import { PagedResult, type HoldId, type LedgerId, type TenantContext, type TenantId } from '@lingshu/shared';
+import { PagedResult, type BucketId, type HoldId, type LedgerId, type TenantContext, type TenantId } from '@lingshu/shared';
 import type { CreditStorePort } from './credit.store.js';
 import type {
   CreditAccountEntity,
@@ -52,6 +52,22 @@ export interface CreditQueryPort {
   listLedgerAdmin(filter: ListCreditLedgerFilter): Promise<PagedResult<CreditLedgerWithAllocations>>;
   listHoldsAdmin(filter: ListCreditHoldsFilter): Promise<PagedResult<CreditHoldEntity>>;
   getBalancesByTenantIds(tenantIds: readonly TenantId[]): Promise<Map<TenantId, number>>;
+
+  /** 平台级通用到期桶扫描（业务无关，支撑下游守护任务检索到期来源桶） */
+  listExpiredBucketsBySourcePlatform(filter: {
+    readonly sourceDomain: string;
+    readonly sourceType: string;
+    readonly expiredAfter: Date;
+    readonly expiredBefore: Date;
+    readonly excludeMetaFlag?: string;
+    readonly limit: number;
+  }): Promise<CreditBucketEntity[]>;
+
+  /** 查询租户指定桶对应的不可变 EXPIRE 核销流水真实过期点数（显式 tenantId 过滤） */
+  findExpiredBucketLedgerPoints(
+    tenantId: TenantId,
+    bucketIds: readonly BucketId[],
+  ): Promise<Map<BucketId, number>>;
 }
 
 export function createCreditQueryPort(store: CreditStorePort): CreditQueryPort {
@@ -236,6 +252,17 @@ export function createCreditQueryPort(store: CreditStorePort): CreditQueryPort {
     async getBalancesByTenantIds(tenantIds) {
       if (tenantIds.length === 0) return new Map();
       return store.withAdminTx((tx) => store.sumAvailablePointsByTenantIds(tx, tenantIds));
+    },
+
+    async listExpiredBucketsBySourcePlatform(filter) {
+      return store.withAdminTx((tx) => store.listExpiredBucketsBySourcePlatform(tx, filter));
+    },
+
+    async findExpiredBucketLedgerPoints(tenantId, bucketIds) {
+      if (bucketIds.length === 0) return new Map();
+      return store.withTenantTx(tenantId, (tx) =>
+        store.findExpiredBucketLedgerPoints(tx, tenantId, bucketIds),
+      );
     },
   };
 }

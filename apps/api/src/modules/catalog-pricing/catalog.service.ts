@@ -1,8 +1,6 @@
 import {
-  calculateDynamicAddonQuote,
   calculateDynamicUpgradeProration,
   calculateSkuCycleQuote,
-  type DynamicAddonQuoteResult,
   type DynamicUpgradeProrationResult,
   type SkuCycleQuoteResult,
 } from '@lingshu/billing';
@@ -38,8 +36,7 @@ export interface CatalogServiceDeps {
 export type CatalogService = ReturnType<typeof createCatalogService>;
 export type MerchantCatalogQuoteResult =
   | ({ readonly quoteType: 'CYCLE' } & SkuCycleQuoteResult)
-  | ({ readonly quoteType: 'UPGRADE_PRORATION' } & DynamicUpgradeProrationResult)
-  | ({ readonly quoteType: 'ADDON_COTERMINATION' } & DynamicAddonQuoteResult);
+  | ({ readonly quoteType: 'UPGRADE_PRORATION' } & DynamicUpgradeProrationResult);
 
 /**
  * 985 商品目录领域服务：
@@ -118,34 +115,35 @@ export function createCatalogService(deps: CatalogServiceDeps) {
     },
 
     async quotePrice(input: MerchantCatalogQuoteInput): Promise<MerchantCatalogQuoteResult> {
+      const assertSelfServe = (sku: CatalogSkuEntity) => {
+        if (sku.purchaseChannel === 'CONTACT_SALES') {
+          throw AppError.of({
+            code: 'CATALOG_CONTACT_SALES_ONLY',
+            httpStatus: 403,
+            message: '企业定制版仅支持联系销售线下签约，暂不支持商家端自助试算',
+          });
+        }
+      };
+
       if (input.quoteType === 'CYCLE') {
         const sku = await getActiveSkuByCode(input.skuCode);
+        assertSelfServe(sku);
         return { quoteType: 'CYCLE', ...calculateSkuCycleQuote(sku, input.cycle) };
       }
-      if (input.quoteType === 'UPGRADE_PRORATION') {
-        const [fromSku, toSku] = await Promise.all([
-          getActiveSkuByCode(input.fromSkuCode),
-          getActiveSkuByCode(input.toSkuCode),
-        ]);
-        return {
-          quoteType: 'UPGRADE_PRORATION',
-          ...calculateDynamicUpgradeProration({
-            fromSku,
-            toSku,
-            cycle: input.cycle,
-            remainingDays: input.remainingDays,
-            totalDays: input.totalDays,
-          }),
-        };
-      }
-      const addonSku = await getActiveSkuByCode(input.addonSkuCode);
+      const [fromSku, toSku] = await Promise.all([
+        getActiveSkuByCode(input.fromSkuCode),
+        getActiveSkuByCode(input.toSkuCode),
+      ]);
+      assertSelfServe(fromSku);
+      assertSelfServe(toSku);
       return {
-        quoteType: 'ADDON_COTERMINATION',
-        ...calculateDynamicAddonQuote({
-          addonSku,
-          quantity: input.quantity,
+        quoteType: 'UPGRADE_PRORATION',
+        ...calculateDynamicUpgradeProration({
+          fromSku,
+          toSku,
+          cycle: input.cycle,
           remainingDays: input.remainingDays,
-          cycleDays: input.cycleDays,
+          totalDays: input.totalDays,
         }),
       };
     },
@@ -188,6 +186,7 @@ export function createCatalogService(deps: CatalogServiceDeps) {
         skuCode: input.skuCode,
         skuType: input.skuType,
         planCode: input.planCode ?? null,
+        purchaseChannel: input.purchaseChannel,
         displayName: input.displayName,
         description: input.description,
         badgeText: input.badgeText ?? null,
@@ -227,6 +226,7 @@ export function createCatalogService(deps: CatalogServiceDeps) {
         fromVersion = current.version;
         return {
           next: {
+            purchaseChannel: input.purchaseChannel ?? current.purchaseChannel,
             displayName: input.displayName ?? current.displayName,
             description: input.description ?? current.description,
             badgeText: input.badgeText !== undefined ? input.badgeText : current.badgeText,
@@ -269,6 +269,7 @@ export function createCatalogService(deps: CatalogServiceDeps) {
         fromVersion = current.version;
         return {
           next: {
+            purchaseChannel: current.purchaseChannel,
             displayName: current.displayName,
             description: current.description,
             badgeText: current.badgeText,

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   BenefitAllocationModeSchema,
   BillingCycleSchema,
+  CatalogPurchaseChannelSchema,
   CatalogSkuTypeSchema,
   CatalogStatusSchema,
   ChargingStrategySchema,
@@ -9,6 +10,7 @@ import {
   PlanCodeSchema,
   PricingMeterModeSchema,
   PricingMeterStatusSchema,
+  type CatalogPurchaseChannel,
   type PlanCode,
 } from './enums.js';
 import type {
@@ -77,8 +79,9 @@ export type SkuEligibilityRejectReason =
   | 'PAID_TENANT_EXCLUDED'
   | 'KYB_REQUIRED';
 
-/** 商品周期折扣与年付赠分配置（适用于 PLAN） */
+/** 商品周期折扣与首月特惠/年付赠分配置（适用于 PLAN） */
 export const CatalogCycleDiscountsSchema = z.object({
+  firstMonthPromoPriceMicros: z.number().int().min(0).optional(),
   quarterlyDiscountBps: z.number().int().min(1).max(10_000).optional(),
   yearlyDiscountBps: z.number().int().min(1).max(10_000).optional(),
   yearlyBonusMonths: z.number().int().min(0).max(12).optional(),
@@ -92,14 +95,14 @@ export const CatalogSkuPayloadSchema = z
     maxSubAccounts: z.number().int().min(0).optional(),
     maxDesktopNodes: z.number().int().min(0).optional(),
     maxSocialAccounts: z.number().int().min(0).optional(),
+    freeStorageGb: z.number().int().min(0).optional(),
+    cloudConcurrencyLimit: z.number().int().min(1).optional(),
+    creditPackDiscountBps: z.number().int().min(1_000).max(10_000).optional(),
+    carryoverRateBps: z.number().int().min(0).max(10_000).optional(),
+    allowTempHire: z.boolean().optional(),
     monthlyGrantPoints: z.number().int().min(0).optional(),
     grantPoints: z.number().int().min(0).optional(),
     validDays: z.number().int().min(1).max(3650).optional(),
-    deltaStores: z.number().int().min(0).optional(),
-    deltaSubAccounts: z.number().int().min(0).optional(),
-    deltaDesktopNodes: z.number().int().min(0).optional(),
-    deltaSocialAccounts: z.number().int().min(0).optional(),
-    deltaStorageGb: z.number().int().min(0).optional(),
     features: z.array(z.string().min(1).max(64)).optional(),
   })
   .passthrough();
@@ -204,6 +207,7 @@ export const CreateCatalogSkuInputSchema = z.object({
   skuCode: z.string().trim().regex(SKU_CODE_PATTERN, 'skuCode 仅允许大写字母、数字、下划线或短横线'),
   skuType: CatalogSkuTypeSchema,
   planCode: PlanCodeSchema.nullable().optional(),
+  purchaseChannel: CatalogPurchaseChannelSchema.default('SELF_SERVE'),
   displayName: z.string().trim().min(1).max(64),
   description: z.string().trim().max(500).default(''),
   badgeText: z.string().trim().min(1).max(8, '角标文案最多 8 个字符').nullable().optional(),
@@ -220,6 +224,7 @@ export type CreateCatalogSkuInput = z.infer<typeof CreateCatalogSkuInputSchema>;
 
 /** 管理端：更新商品 SKU 入参 */
 export const UpdateCatalogSkuInputSchema = z.object({
+  purchaseChannel: CatalogPurchaseChannelSchema.optional(),
   displayName: z.string().trim().min(1).max(64).optional(),
   description: z.string().trim().max(500).optional(),
   badgeText: z.string().trim().min(1).max(8, '角标文案最多 8 个字符').nullable().optional(),
@@ -315,7 +320,7 @@ export const SimulateMarginInputSchema = z
   });
 export type SimulateMarginInput = z.infer<typeof SimulateMarginInputSchema>;
 
-/** 商家端：动态商品价格试算入参 */
+/** 商家端：动态商品价格试算入参（商业模式 v2 零月付 Add-on） */
 export const MerchantCatalogQuoteInputSchema = z
   .discriminatedUnion('quoteType', [
     z.object({
@@ -330,13 +335,6 @@ export const MerchantCatalogQuoteInputSchema = z
       cycle: BillingCycleSchema.default('MONTHLY'),
       remainingDays: z.number().int().min(0).max(366),
       totalDays: z.number().int().min(1).max(366),
-    }),
-    z.object({
-      quoteType: z.literal('ADDON_COTERMINATION'),
-      addonSkuCode: z.string().trim().min(1).max(64),
-      quantity: z.number().int().min(1).max(1000),
-      remainingDays: z.number().int().min(0).max(366),
-      cycleDays: z.number().int().min(1).max(366).default(30),
     }),
   ])
   .superRefine((v, ctx) => {
@@ -356,6 +354,7 @@ export interface CatalogSkuEntity {
   readonly skuCode: string;
   readonly skuType: z.infer<typeof CatalogSkuTypeSchema>;
   readonly planCode: PlanCode | null;
+  readonly purchaseChannel: CatalogPurchaseChannel;
   readonly displayName: string;
   readonly description: string;
   readonly badgeText: string | null;
@@ -373,18 +372,19 @@ export interface CatalogSkuEntity {
   readonly updatedAt: Date;
 }
 
-/** 商家端脱敏公开商品 DTO（严禁包含 updatedBy/changeNote 或任何进价成本） */
+/** 商家端脱敏公开商品 DTO（CONTACT_SALES 时 basePriceMicros 必须置为 null，严禁泄露内部指导价与进价成本） */
 export interface PublicCatalogSkuDto {
   readonly skuCode: string;
   readonly skuType: z.infer<typeof CatalogSkuTypeSchema>;
   readonly planCode: PlanCode | null;
+  readonly purchaseChannel: CatalogPurchaseChannel;
   readonly displayName: string;
   readonly description: string;
   readonly badgeText: string | null;
   readonly highlight: boolean;
   readonly sortOrder: number;
   readonly version: number;
-  readonly basePriceMicros: number;
+  readonly basePriceMicros: number | null;
   readonly cycleDiscounts: CatalogCycleDiscounts;
   readonly payload: CatalogSkuPayload;
   readonly eligibilityRule: SkuEligibilityRule | null;

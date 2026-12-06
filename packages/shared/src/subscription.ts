@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { BillingCycleSchema, PlanCodeSchema } from './enums.js';
-import { OrderIdSchema, SubscriptionAddonIdSchema, type OrderId } from './ids.js';
+import { OrderIdSchema, type OrderId } from './ids.js';
 
 /**
  * 984 订阅生命周期、商业履约与权益中心共享契约（SSOT）
@@ -10,12 +10,11 @@ import { OrderIdSchema, SubscriptionAddonIdSchema, type OrderId } from './ids.js
 /** 注册到 994 订单履约注册表的唯一业务域标识 */
 export const SUBSCRIPTION_BIZ_DOMAIN = 'subscription' as const;
 
-/** 6 类商业订阅订单业务类型 */
+/** 5 类商业订阅订单业务类型（商业模式 v2 零月付 Add-on） */
 export const SUBSCRIPTION_ORDER_BIZ_TYPES = [
   'TRIAL_PACK_PURCHASE',
   'PLAN_PURCHASE',
   'PLAN_UPGRADE',
-  'ADDON_PURCHASE',
   'PLAN_RENEWAL',
   'CREDIT_PACK_PURCHASE',
 ] as const;
@@ -27,10 +26,10 @@ export const SUBSCRIPTION_REFUND_MODES = ['STANDARD_REVOKE', 'GOODWILL_ALLOWANCE
 export const SubscriptionRefundModeSchema = z.enum(SUBSCRIPTION_REFUND_MODES);
 export type SubscriptionRefundMode = z.infer<typeof SubscriptionRefundModeSchema>;
 
-/** 增购项（Add-on）生命周期状态 */
-export const SUBSCRIPTION_ADDON_STATUSES = ['ACTIVE', 'EXPIRED', 'REVOKED'] as const;
-export const SubscriptionAddonStatusSchema = z.enum(SUBSCRIPTION_ADDON_STATUSES);
-export type SubscriptionAddonStatus = z.infer<typeof SubscriptionAddonStatusSchema>;
+/** 月赠积分结转记录状态 */
+export const SUBSCRIPTION_CARRYOVER_STATUSES = ['GRANTED', 'SKIPPED'] as const;
+export const SubscriptionCarryoverStatusSchema = z.enum(SUBSCRIPTION_CARRYOVER_STATUSES);
+export type SubscriptionCarryoverStatus = z.infer<typeof SubscriptionCarryoverStatusSchema>;
 
 /** 按月发分计划发分类型：周期月赠 / 提前续费年付额外赠分 */
 export const SUBSCRIPTION_CREDIT_GRANT_TYPES = ['MONTHLY_GRANT', 'YEARLY_BONUS'] as const;
@@ -60,6 +59,7 @@ export type ManualSubscriptionAction = z.infer<typeof ManualSubscriptionActionSc
 /** 管理端可手动触发的订阅守护任务类型 */
 export const SUBSCRIPTION_LIFECYCLE_JOBS = [
   'monthly_grant',
+  'credit_carryover',
   'downgrade_switch',
   'lifecycle_expiry',
 ] as const;
@@ -99,24 +99,10 @@ export const SubscriptionUpgradeOrderBodySchema = SubscriptionUpgradeQuoteBodySc
 });
 export type SubscriptionUpgradeOrderBody = z.infer<typeof SubscriptionUpgradeOrderBodySchema>;
 
-/** 商家端：增购 Add-on 报价预览 */
-export const SubscriptionAddonQuoteBodySchema = z.object({
-  addonSkuCode: SkuCodeInputSchema,
-  quantity: z.number().int().min(1).max(50).default(1),
-});
-export type SubscriptionAddonQuoteBody = z.infer<typeof SubscriptionAddonQuoteBodySchema>;
-
-/** 商家端：增购 Add-on 建单 */
-export const SubscriptionAddonOrderBodySchema = SubscriptionAddonQuoteBodySchema.extend({
-  idempotencyKey: IdempotencyKeySchema,
-});
-export type SubscriptionAddonOrderBody = z.infer<typeof SubscriptionAddonOrderBodySchema>;
-
-/** 商家端：合单续费报价预览 */
+/** 商家端：续费报价预览 */
 export const SubscriptionRenewalQuoteBodySchema = z.object({
   billingCycle: BillingCycleSchema.optional(),
   targetPlanCode: PlanCodeSchema.optional(),
-  retainedAddonIds: z.array(SubscriptionAddonIdSchema).optional(),
 });
 export type SubscriptionRenewalQuoteBody = z.infer<typeof SubscriptionRenewalQuoteBodySchema>;
 
@@ -170,18 +156,27 @@ export const AdminSubscriptionRefundCreateBodySchema: z.ZodType<
   targetLineItemIds: z.array(z.string().trim().min(1)).optional(),
 });
 
-/** 管理端：B2B 线下对公/人工开通 */
+/** 管理端：人工开通按租户定制权益覆写 Schema（BR-02 严格边界校验，绝不污染全局 catalog_skus） */
+export const CustomEntitlementsOverrideSchema = z.object({
+  monthlyGrantPoints: z.number().int().min(0).max(100_000_000).optional(),
+  freeStorageGb: z.number().int().min(1).max(100_000).optional(),
+  cloudConcurrencyLimit: z.number().int().min(1).max(1_000).optional(),
+  creditPackDiscountBps: z.number().int().min(1_000).max(10_000).optional(),
+  carryoverRateBps: z.number().int().min(0).max(10_000).optional(),
+  enabledAgents: z.array(z.string().trim().min(1).max(64)).min(1).max(64).optional(),
+  maxStores: z.number().int().min(1).max(100_000).optional(),
+  maxSubAccounts: z.number().int().min(1).max(100_000).optional(),
+  maxDesktopNodes: z.number().int().min(1).max(100_000).optional(),
+  maxSocialAccounts: z.number().int().min(1).max(100_000).optional(),
+});
+export type CustomEntitlementsOverride = z.infer<typeof CustomEntitlementsOverrideSchema>;
+
+/** 管理端：B2B 线下对公/人工开通（支持 ENTERPRISE 与任意正式 PLAN 的合同价与权益定制覆写） */
 export const AdminManualActivateBodySchema = z.object({
   skuCode: SkuCodeInputSchema,
   billingCycle: BillingCycleSchema,
-  addons: z
-    .array(
-      z.object({
-        skuCode: SkuCodeInputSchema,
-        quantity: z.number().int().min(1).max(50),
-      }),
-    )
-    .optional(),
+  customContractAmountMicros: z.number().int().min(0).optional(),
+  customEntitlementsOverride: CustomEntitlementsOverrideSchema.optional(),
   offlinePaymentRef: z.string().trim().min(1).max(128).optional(),
   reason: z.string().trim().min(2, '开通原因至少 2 个字符').max(500, '开通原因最长 500 字符'),
   idempotencyKey: IdempotencyKeySchema,

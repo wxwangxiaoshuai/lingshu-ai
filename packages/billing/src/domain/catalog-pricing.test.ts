@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
-  calculateDynamicAddonQuote,
+  calculateCreditPackQuote,
   calculateDynamicUpgradeProration,
   calculateSkuCycleQuote,
   evaluateSkuEligibility,
   type PricingCatalogSkuView,
 } from './catalog-pricing.js';
-import { DEFAULT_CATALOG_SKUS } from './catalog-seed-data.js';
+import { DEFAULT_CATALOG_SKUS, DEFAULT_PRICING_METERS } from './catalog-seed-data.js';
 
 function toView(skuCode: string, overrides: Partial<PricingCatalogSkuView> = {}): PricingCatalogSkuView {
   const seed = DEFAULT_CATALOG_SKUS.find((s) => s.skuCode === skuCode)!;
@@ -22,44 +22,66 @@ function toView(skuCode: string, overrides: Partial<PricingCatalogSkuView> = {})
   };
 }
 
-describe('packages/billing dynamic catalog pricing & eligibility (AC-03, AC-12, AC-13)', () => {
-  it('AC-03: 周期实付价、年付赠分与改价后动态算价精确无浮点误差', () => {
-    const growthV2 = toView('PLAN_GROWTH', {
+describe('packages/billing dynamic catalog pricing & eligibility (v2)', () => {
+  it('预置目录基线应恰好包含 7 个 SKU（零 ADDON）与 7 条计量规则', () => {
+    expect(DEFAULT_CATALOG_SKUS).toHaveLength(7);
+    expect(DEFAULT_CATALOG_SKUS.map((s) => s.skuCode)).toEqual([
+      'TRIAL_PACK_990',
+      'PLAN_LITE',
+      'PLAN_PRO',
+      'PLAN_ENTERPRISE',
+      'CREDIT_PACK_100',
+      'CREDIT_PACK_500',
+      'CREDIT_PACK_2000',
+    ]);
+    const enterprise = DEFAULT_CATALOG_SKUS.find((s) => s.skuCode === 'PLAN_ENTERPRISE')!;
+    expect(enterprise.purchaseChannel).toBe('CONTACT_SALES');
+    expect(enterprise.basePriceMicros).toBe(1_999_000_000);
+    const lite = DEFAULT_CATALOG_SKUS.find((s) => s.skuCode === 'PLAN_LITE')!;
+    expect(lite.cycleDiscounts.firstMonthPromoPriceMicros).toBe(99_000_000);
+    expect(DEFAULT_PRICING_METERS).toHaveLength(7);
+    expect(DEFAULT_PRICING_METERS.map((m) => m.meterKey)).toContain('kb.ingest');
+    expect(DEFAULT_PRICING_METERS.map((m) => m.meterKey)).toContain('storage.overage');
+    expect(DEFAULT_PRICING_METERS.map((m) => m.meterKey)).toContain('agent.temp_hire');
+  });
+
+  it('周期实付价、年付赠分与改价后动态算价精确无浮点误差', () => {
+    const proV2 = toView('PLAN_PRO', {
       version: 2,
       basePriceMicros: 799_000_000,
       cycleDiscounts: { quarterlyDiscountBps: 8_500, yearlyDiscountBps: 8_000, yearlyBonusMonths: 1 },
     });
 
-    const quarterly = calculateSkuCycleQuote(growthV2, 'QUARTERLY');
+    const quarterly = calculateSkuCycleQuote(proV2, 'QUARTERLY');
     expect(quarterly.payAmountMicros).toBe(2_037_450_000); // 799 * 3 * 0.85
     expect(quarterly.bonusGrantPoints).toBe(0);
-    expect(quarterly.totalPoints).toBe(135_000);
+    expect(quarterly.totalPoints).toBe(165_000);
 
-    const yearly = calculateSkuCycleQuote(growthV2, 'YEARLY');
+    const yearly = calculateSkuCycleQuote(proV2, 'YEARLY');
     expect(yearly.payAmountMicros).toBe(7_670_400_000); // 799 * 12 * 0.80
-    expect(yearly.grantPoints).toBe(540_000);
-    expect(yearly.bonusGrantPoints).toBe(45_000);
-    expect(yearly.totalPoints).toBe(585_000);
+    expect(yearly.grantPoints).toBe(660_000);
+    expect(yearly.bonusGrantPoints).toBe(55_000);
+    expect(yearly.totalPoints).toBe(715_000);
   });
 
-  it('AC-03: 途中升级 Proration 补差与非法降级拦截', () => {
-    const starter = toView('PLAN_STARTER');
-    const growth = toView('PLAN_GROWTH');
+  it('途中升级 Proration 补差与非法降级拦截', () => {
+    const lite = toView('PLAN_LITE');
+    const pro = toView('PLAN_PRO');
 
     const res = calculateDynamicUpgradeProration({
-      fromSku: starter,
-      toSku: growth,
+      fromSku: lite,
+      toSku: pro,
       cycle: 'MONTHLY',
       remainingDays: 15,
       totalDays: 30,
     });
-    expect(res.payDeltaMicros).toBe(200_000_000); // (699 - 299) * 15 / 30
-    expect(res.bonusGrantPoints).toBe(15_000); // (45000 - 15000) * 15 / 30
+    expect(res.payDeltaMicros).toBe(200_000_000); // (599 - 199) * 15 / 30
+    expect(res.bonusGrantPoints).toBe(20_000); // (55000 - 15000) * 15 / 30
 
     expect(() =>
       calculateDynamicUpgradeProration({
-        fromSku: growth,
-        toSku: starter,
+        fromSku: pro,
+        toSku: lite,
         cycle: 'MONTHLY',
         remainingDays: 15,
         totalDays: 30,
@@ -67,18 +89,25 @@ describe('packages/billing dynamic catalog pricing & eligibility (AC-03, AC-12, 
     ).toThrow(/等级必须高于/);
   });
 
-  it('AC-03: Add-on 同日到期对齐 Co-termination 折算', () => {
-    const addon = toView('ADDON_EXTRA_STORE');
-    const res = calculateDynamicAddonQuote({
-      addonSku: addon,
-      quantity: 2,
-      remainingDays: 12,
-      cycleDays: 30,
-    });
-    expect(res.payAmountMicros).toBe(79_200_000); // 99 * 2 * 12 / 30
+  it('FR-03 / NFR-01: calculateCreditPackQuote 应按 BigInt 单次向上取整计算 85 折与定制折扣', () => {
+    const pack100 = toView('CREDIT_PACK_100');
+    const fullPrice = calculateCreditPackQuote({ sku: pack100, quantity: 1, creditPackDiscountBps: 10_000 });
+    expect(fullPrice.payAmountMicros).toBe(100_000_000);
+    expect(fullPrice.effectiveUnitValueMicros).toBe(10_000);
+
+    const proDiscount = calculateCreditPackQuote({ sku: pack100, quantity: 1, creditPackDiscountBps: 8_500 });
+    expect(proDiscount.payAmountMicros).toBe(85_000_000);
+    expect(proDiscount.discountBps).toBe(8_500);
+    expect(proDiscount.grantPoints).toBe(10_000);
+    expect(proDiscount.effectiveUnitValueMicros).toBe(8_500);
+
+    // 非整除奇数边界验证 BigInt 向上取整：100_000_001 * 8500 / 10000 = 85_000_000.85 -> 85_000_001
+    const oddPack = toView('CREDIT_PACK_100', { basePriceMicros: 100_000_001 });
+    const oddRes = calculateCreditPackQuote({ sku: oddPack, quantity: 1, creditPackDiscountBps: 8_500 });
+    expect(oddRes.payAmountMicros).toBe(85_000_001);
   });
 
-  it('AC-12: 加油包单点折算价值 effectiveUnitValueMicros 向下取整', () => {
+  it('加油包单点折算价值 effectiveUnitValueMicros 向下取整', () => {
     const pack100 = calculateSkuCycleQuote(toView('CREDIT_PACK_100'), 'MONTHLY');
     const pack500 = calculateSkuCycleQuote(toView('CREDIT_PACK_500'), 'YEARLY');
     const pack2000 = calculateSkuCycleQuote(toView('CREDIT_PACK_2000'), 'QUARTERLY');
@@ -88,7 +117,7 @@ describe('packages/billing dynamic catalog pricing & eligibility (AC-03, AC-12, 
     expect(pack2000.effectiveUnitValueMicros).toBe(8_333);
   });
 
-  it('AC-13: 0 元体验包与声明式购买资格纯函数求值', () => {
+  it('0 元体验包与声明式购买资格纯函数求值', () => {
     const zeroTrial = toView('TRIAL_PACK_990', { basePriceMicros: 0 });
     const quote = calculateSkuCycleQuote(zeroTrial, 'YEARLY');
     expect(quote.payAmountMicros).toBe(0);

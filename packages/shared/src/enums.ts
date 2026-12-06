@@ -5,17 +5,17 @@ import { z } from 'zod';
  * 所有跨包、跨端传输与落库枚举统一在此定义，严禁在 apps/* 或其他子包重复声明字面量联合类型
  */
 
-/** 四档订阅套餐编码 */
-export const PLAN_CODES = ['TRIAL', 'STARTER', 'GROWTH', 'FLAGSHIP'] as const;
+/** 四档订阅套餐编码（商业模式 v2：雇佣 AI 增长小队） */
+export const PLAN_CODES = ['TRIAL', 'LITE', 'PRO', 'ENTERPRISE'] as const;
 export const PlanCodeSchema = z.enum(PLAN_CODES);
 export type PlanCode = z.infer<typeof PlanCodeSchema>;
 
 /** 套餐升降级权威业务等级序（严禁依赖前端展示 sortOrder） */
 export const PLAN_CODE_RANKS: Readonly<Record<PlanCode, number>> = {
   TRIAL: 0,
-  STARTER: 1,
-  GROWTH: 2,
-  FLAGSHIP: 3,
+  LITE: 1,
+  PRO: 2,
+  ENTERPRISE: 3,
 };
 
 /** 订阅计费周期 */
@@ -279,10 +279,15 @@ export const PAYMENT_CHANNEL_CODES = ['WECHAT_NATIVE', 'WECHAT_JSAPI', 'ZERO_AMO
 export const PaymentChannelCodeSchema = z.enum(PAYMENT_CHANNEL_CODES);
 export type PaymentChannelCode = z.infer<typeof PaymentChannelCodeSchema>;
 
-/** 商业化商品目录：SKU 分类 */
-export const CATALOG_SKU_TYPES = ['PLAN', 'TRIAL_PACK', 'CREDIT_PACK', 'ADDON'] as const;
+/** 商业化商品目录：SKU 分类（商业模式 v2 零月付 Add-on） */
+export const CATALOG_SKU_TYPES = ['PLAN', 'TRIAL_PACK', 'CREDIT_PACK'] as const;
 export const CatalogSkuTypeSchema = z.enum(CATALOG_SKU_TYPES);
 export type CatalogSkuType = z.infer<typeof CatalogSkuTypeSchema>;
+
+/** 商业化商品目录：SKU 销售渠道（SELF_SERVE 自助购买 / CONTACT_SALES 大客户联系销售线下签约） */
+export const CATALOG_PURCHASE_CHANNELS = ['SELF_SERVE', 'CONTACT_SALES'] as const;
+export const CatalogPurchaseChannelSchema = z.enum(CATALOG_PURCHASE_CHANNELS);
+export type CatalogPurchaseChannel = z.infer<typeof CatalogPurchaseChannelSchema>;
 
 /** 商业化商品目录：SKU 生命周期状态 */
 export const CATALOG_STATUSES = ['DRAFT', 'ACTIVE', 'ARCHIVED'] as const;

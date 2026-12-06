@@ -37,7 +37,7 @@ function makeOrder(patch: Partial<OrderSummaryDto> = {}): OrderSummaryDto {
     paidTxId: null,
     itemsSnapshot: [
       {
-        skuCode: 'GROWTH_QUARTERLY',
+        skuCode: 'PLAN_PRO',
         name: '成长版季付套餐',
         quantity: 1,
         unitPriceMicros: 299_000_000,
@@ -213,7 +213,7 @@ describe('商家端订单中心与双形态收银台（AC-03 ~ AC-06）', () => 
         name: '冻结企业',
         status: 'ACTIVE',
         isFrozen: true,
-        planCode: 'GROWTH',
+        planCode: 'PRO',
         planName: '成长版',
         creditBalance: 0,
         telecomBalanceMicros: 0,

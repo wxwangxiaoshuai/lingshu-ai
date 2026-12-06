@@ -1,13 +1,11 @@
-import type { AddonQuotaDelta } from '@lingshu/billing';
 import {
   auditRepository,
   subscriptionRepository,
   withPlatformAdminTransaction,
   withTenantTransaction,
-  type CreateAddonInput,
   type CreateCreditScheduleInput,
+  type InsertCreditCarryoverInput,
   type LingShuDb,
-  type SubscriptionAddonRow,
   type SubscriptionCreditScheduleRow,
   type SubscriptionRefundRecordRow,
   type SubscriptionRow,
@@ -16,10 +14,9 @@ import {
   type UpsertRefundRecordInput,
 } from '@lingshu/db';
 import {
+  type BucketId,
   type OrderId,
   type RefundOrderId,
-  type SubscriptionAddonId,
-  type SubscriptionAddonStatus,
   type SubscriptionCreditScheduleId,
   type SubscriptionId,
   type SubscriptionRefundRecordId,
@@ -29,7 +26,6 @@ import {
   type UserId,
 } from '@lingshu/shared';
 import type {
-  SubscriptionAddonEntity,
   SubscriptionCreditScheduleEntity,
   SubscriptionEntity,
   SubscriptionRefundRecordEntity,
@@ -55,27 +51,12 @@ function mapSubscription(row: SubscriptionRow): SubscriptionEntity {
     gracePeriodEnd: row.gracePeriodEnd,
     frozenAt: row.frozenAt,
     lastOrderId: row.lastOrderId,
+    hasEverSubscribedFormal: Boolean(row.hasEverSubscribedFormal),
+    currentPeriodPaidMicros:
+      row.currentPeriodPaidMicros === null || row.currentPeriodPaidMicros === undefined
+        ? null
+        : Number(row.currentPeriodPaidMicros),
     version: row.version,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-  };
-}
-
-function mapAddon(row: SubscriptionAddonRow): SubscriptionAddonEntity {
-  return {
-    id: row.id as SubscriptionAddonId,
-    tenantId: row.tenantId as TenantId,
-    subscriptionId: row.subscriptionId as SubscriptionId,
-    addonCode: row.addonCode,
-    skuCode: row.skuCode,
-    skuVersion: row.skuVersion,
-    quantity: row.quantity,
-    unitPriceMicros: Number(row.unitPriceMicros),
-    status: row.status,
-    sourceOrderId: row.sourceOrderId,
-    quotaSnapshot: (row.quotaSnapshot ?? {}) as AddonQuotaDelta,
-    expiresAt: row.expiresAt,
-    revokedAt: row.revokedAt,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -161,51 +142,21 @@ export function createPgSubscriptionStore(db: LingShuDb) {
       return mapSubscription(row);
     },
 
-    async listActiveAddons(tx: TenantTx, tenantId: TenantId, now: Date): Promise<SubscriptionAddonEntity[]> {
-      const rows = await subscriptionRepository.listActiveAddons(tx, tenantId, now);
-      return rows.map(mapAddon);
+    findProcessedCarryoverBucketIds(
+      tenantId: TenantId,
+      sourceBucketIds: readonly BucketId[],
+    ): Promise<Set<BucketId>> {
+      return withTenantTransaction(db, tenantId, (tx) =>
+        subscriptionRepository.findProcessedCarryoverBucketIds(tx, tenantId, sourceBucketIds),
+      );
     },
 
-    async listAddonsBySourceOrder(
+    insertCarryoverRecordIdempotent(
       tx: TenantTx,
       tenantId: TenantId,
-      sourceOrderId: string,
-    ): Promise<SubscriptionAddonEntity[]> {
-      const rows = await subscriptionRepository.listAddonsBySourceOrder(tx, tenantId, sourceOrderId);
-      return rows.map(mapAddon);
-    },
-
-    async insertAddon(
-      tx: TenantTx,
-      tenantId: TenantId,
-      input: CreateAddonInput,
-    ): Promise<SubscriptionAddonEntity> {
-      const row = await subscriptionRepository.insertAddon(tx, tenantId, input);
-      return mapAddon(row);
-    },
-
-    updateAddonsExpiresAt(
-      tx: TenantTx,
-      tenantId: TenantId,
-      addonIds: readonly SubscriptionAddonId[],
-      expiresAt: Date,
+      input: InsertCreditCarryoverInput,
     ): Promise<void> {
-      return subscriptionRepository.updateAddonsExpiresAt(tx, tenantId, addonIds, expiresAt);
-    },
-
-    updateAddonsStatus(
-      tx: TenantTx,
-      tenantId: TenantId,
-      addonIds: readonly SubscriptionAddonId[],
-      status: SubscriptionAddonStatus,
-      revokedAt?: Date,
-    ): Promise<void> {
-      return subscriptionRepository.updateAddonsStatus(tx, tenantId, addonIds, status, revokedAt);
-    },
-
-    async expireDueAddons(tx: TenantTx, tenantId: TenantId, now: Date): Promise<SubscriptionAddonEntity[]> {
-      const rows = await subscriptionRepository.expireDueAddons(tx, tenantId, now);
-      return rows.map(mapAddon);
+      return subscriptionRepository.insertCarryoverRecordIdempotent(tx, tenantId, input);
     },
 
     insertCreditSchedulesIdempotent(

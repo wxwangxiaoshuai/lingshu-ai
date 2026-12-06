@@ -81,7 +81,7 @@ export function createPgStoreDataStore(
             current: activeCount,
             limit: quota.maxStores,
             planCode: quota.planCode,
-            message: `当前套餐最多支持 ${quota.maxStores} 家营业中门店，请升级套餐或增购门店配额。`,
+            message: '已达系统防滥用上限，如需扩容请联系客服',
           });
         }
         const created = await storeRepository.create(tx, {
@@ -152,7 +152,7 @@ export function createPgStoreDataStore(
             current: activeCount,
             limit: quota.maxStores,
             planCode: quota.planCode,
-            message: `当前套餐最多支持 ${quota.maxStores} 家营业中门店，请升级套餐或增购门店配额。`,
+            message: '已达系统防滥用上限，如需扩容请联系客服',
           });
         }
         const updated = await storeRepository.updateStatus(tx, tenantId, storeId, 'ACTIVE');

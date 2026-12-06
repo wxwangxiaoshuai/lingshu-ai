@@ -102,9 +102,8 @@ export function createCreditReconcileService(deps: CreditServiceDeps, helpers: C
       };
     },
 
-    async expireTenantBuckets(tenantId: TenantId, traceId?: TraceId): Promise<number> {
+    async expireTenantBuckets(tenantId: TenantId, traceId?: TraceId, now: Date = new Date()): Promise<number> {
       const txOut = await deps.store.withTenantTx(tenantId, async (tx) => {
-        const now = new Date();
         const { account, expiredPoints } = await helpers.lazyExpireBuckets(tx, tenantId, now);
         if (expiredPoints === 0) return null;
         const activeBuckets = await deps.store.listActiveBuckets(tx, tenantId);

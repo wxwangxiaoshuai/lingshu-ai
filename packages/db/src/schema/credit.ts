@@ -94,6 +94,9 @@ export const creditBuckets = pgTable(
     index('idx_credit_buckets_active_expires')
       .on(t.expiresAt)
       .where(sql`${t.status} = 'ACTIVE' AND ${t.expiresAt} IS NOT NULL`),
+    index('idx_credit_buckets_source_expires')
+      .on(t.sourceDomain, t.sourceType, t.expiresAt)
+      .where(sql`${t.expiresAt} IS NOT NULL`),
   ],
 );
 

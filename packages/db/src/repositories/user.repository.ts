@@ -162,31 +162,6 @@ export const userRepository = {
     return Number(rows[0]?.value ?? 0);
   },
 
-  /** 按创建时间倒序停用超额非老板活跃子账号（绝不影响 tenant_owner），显式 tenantId 过滤 */
-  async disableExcessSubAccountsDesc(tx: TenantTx, tenantId: TenantId, maxSubAccounts: number): Promise<UserId[]> {
-    const safeLimit = Math.max(0, Math.trunc(maxSubAccounts));
-    const activeSubAccounts = await tx
-      .select({ id: users.id, createdAt: users.createdAt })
-      .from(users)
-      .where(
-        and(
-          eq(users.tenantId, tenantId),
-          eq(users.status, 'ACTIVE'),
-          inArray(users.role, ['store_manager', 'store_operator']),
-        ),
-      )
-      .orderBy(asc(users.createdAt), asc(users.id));
-
-    if (activeSubAccounts.length <= safeLimit) return [];
-
-    const toDisable = activeSubAccounts.slice(safeLimit).map((u) => u.id as UserId);
-    await tx
-      .update(users)
-      .set({ status: 'DISABLED', updatedAt: new Date() })
-      .where(and(eq(users.tenantId, tenantId), inArray(users.id, toDisable)));
-    return toDisable;
-  },
-
   async countNonOwnerByStore(tx: TenantTx, tenantId: TenantId, storeId: StoreId): Promise<number> {
     const rows = await tx
       .select({ value: count() })

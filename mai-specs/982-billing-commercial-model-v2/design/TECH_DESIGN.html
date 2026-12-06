@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>商业模式 v2 底座重构与业务扩展点位预留 — 技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#sec-arch">设计原则与架构</a>
+        <a href="#sec-data">数据结构与迁移</a>
+        <a href="#sec-flow">核心流程与防竞态</a>
+        <a href="#sec-modules">模块职责与契约</a>
+        <a href="#sec-code">变更文件与核心代码</a>
+        <a href="#sec-summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">商业模式 v2 底座重构与业务扩展点位预留</h1>
+          <p class="hero-lead">一次性零技术债压实商品目录、订阅履约、积分结转与配额底座：四档重构为 TRIAL / LITE / PRO / ENTERPRISE（含联系销售脱敏与人工定制覆写），彻底删除月付 Add-on 与降级冻结，补齐首月 ¥99 防套利、加油包 85 折、月赠 50% 单周期结转，并预留 AI 员工准入与三项扩展计量点位。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 640 240" width="100%" role="img" aria-label="商业模式 v2 底座分层与核心能力架构图">
+              <defs>
+                <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M0,1 L9,5 L0,9 z" fill="var(--doc-brand)" />
+                </marker>
+              </defs>
+              <rect x="16" y="18" width="176" height="204" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.6" />
+              <text x="104" y="42" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-brand)">四档商业目录 (985)</text>
+              <rect x="30" y="56" width="148" height="32" rx="6" fill="none" stroke="var(--doc-text)" stroke-opacity="0.35" />
+              <text x="104" y="76" text-anchor="middle" font-size="11.5" fill="var(--doc-text)">TRIAL / LITE / PRO</text>
+              <rect x="30" y="98" width="148" height="44" rx="6" fill="none" stroke="var(--doc-brand)" stroke-dasharray="4 3" />
+              <text x="104" y="117" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--doc-brand)">ENTERPRISE</text>
+              <text x="104" y="133" text-anchor="middle" font-size="10" fill="var(--doc-text)" opacity="0.8">CONTACT_SALES · 商家端脱敏</text>
+              <rect x="30" y="152" width="148" height="54" rx="6" fill="none" stroke="var(--doc-text)" stroke-opacity="0.35" />
+              <text x="104" y="172" text-anchor="middle" font-size="11" fill="var(--doc-text)">7 SKU · 7 计量规则</text>
+              <text x="104" y="190" text-anchor="middle" font-size="10" fill="var(--doc-text)" opacity="0.75">+kb.ingest / storage / temp_hire</text>
+
+              <rect x="230" y="18" width="184" height="204" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.6" />
+              <text x="322" y="42" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-brand)">订阅履约与权益 (984)</text>
+              <rect x="244" y="56" width="156" height="34" rx="6" fill="none" stroke="var(--doc-text)" stroke-opacity="0.35" />
+              <text x="322" y="77" text-anchor="middle" font-size="11" fill="var(--doc-text)">首月 ¥99 防刷 · 实付残值升档</text>
+              <rect x="244" y="100" width="156" height="34" rx="6" fill="none" stroke="var(--doc-text)" stroke-opacity="0.35" />
+              <text x="322" y="121" text-anchor="middle" font-size="11" fill="var(--doc-text)">加油包 85 折 · 人工定制覆写</text>
+              <rect x="244" y="144" width="156" height="30" rx="6" fill="none" stroke="var(--doc-text)" stroke-opacity="0.35" />
+              <text x="322" y="163" text-anchor="middle" font-size="11" fill="var(--doc-text)">零 Add-on · 降级无损软上限</text>
+              <rect x="244" y="182" width="156" height="28" rx="6" fill="none" stroke="var(--doc-brand)" />
+              <text x="322" y="200" text-anchor="middle" font-size="11" fill="var(--doc-brand)">checkAgentAccess 准入判定</text>
+
+              <rect x="452" y="18" width="172" height="204" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.6" />
+              <text x="538" y="42" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-brand)">独立双账本底座 (995)</text>
+              <rect x="466" y="58" width="144" height="68" rx="6" fill="none" stroke="var(--doc-text)" stroke-opacity="0.35" />
+              <text x="538" y="78" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--doc-text)">credit_ledger</text>
+              <text x="538" y="96" text-anchor="middle" font-size="10" fill="var(--doc-text)" opacity="0.8">EXPIRE 不可变流水权威基数</text>
+              <text x="538" y="112" text-anchor="middle" font-size="10" fill="var(--doc-brand)">50% 单周期结转 · 优先消耗</text>
+              <rect x="466" y="140" width="144" height="66" rx="6" fill="none" stroke="var(--doc-text)" stroke-dasharray="4 3" stroke-opacity="0.55" />
+              <text x="538" y="163" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--doc-text)">telecom_ledger</text>
+              <text x="538" y="181" text-anchor="middle" font-size="10" fill="var(--doc-text)" opacity="0.8">SIP 语音 / 短信物理隔离</text>
+              <text x="538" y="196" text-anchor="middle" font-size="10" fill="var(--doc-text)" opacity="0.7">保留表结构与边界声明</text>
+
+              <line x1="192" y1="118" x2="228" y2="118" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arr)" />
+              <line x1="414" y1="92" x2="450" y2="92" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arr)" />
+            </svg>
+          </div>
+          <figcaption>商业模式 v2 底座三域单向依赖与双账本物理隔离全景</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="sec-arch" aria-labelledby="h-arch">
+          <h2 id="h-arch"><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>首期零历史兼容</strong>：全仓一步到位清除旧枚举（<code>STARTER/GROWTH/FLAGSHIP</code>）、<code>ADDON</code> SKU、<code>subscription_addons</code> 表、<code>maxStorageGb</code> 双字段及降级冻结门店/子账号死代码。</li>
+            <li><strong>平台底座业务无关</strong>：积分中心与订单中心保持 100% 业务无关，不写入任何订阅特有字段；月赠 50% 结转状态表归属订阅域，仅通过积分中心通用只读端口消费不可变 <code>EXPIRE</code> 流水。</li>
+            <li><strong>纯函数领域层与整数精确</strong>：首月特惠、加油包 BigInt 向上取整折扣、实付口径升档残值折算、50% 结转计算及 <code>checkAgentAccess</code> 全部收口在零 I/O 纯函数层。</li>
+            <li><strong>多租户隔离与价格脱敏内建</strong>：租户侧仓储强制显式 <code>tenantId</code>；大客户 <code>CONTACT_SALES</code> 内部指导价在公开 DTO 映射层与报价/下单入口双重阻断脱敏。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>Monorepo 包分层与单向依赖边界</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>flowchart TB
+  accTitle: 商业模式 v2 底座分层架构图
+  subgraph Shared["packages/shared (SSOT 契约层)"]
+    S1["PlanCode v2 &amp; CatalogPurchaseChannel&lt;br/&gt;移除 ADDON / ADDON_PURCHASE"]
+    S2["firstMonthPromoPriceMicros&lt;br/&gt;CustomEntitlementsOverrideSchema&lt;br/&gt;credit_carryover 任务枚举"]
+  end
+  subgraph Billing["packages/billing (零 I/O 纯函数层)"]
+    B1["PLAN_CATALOG v2 / freeStorageGb&lt;br/&gt;checkAgentAccess 准入判定"]
+    B2["calculateCreditPackQuote (BigInt ceil)&lt;br/&gt;actualCurrentPeriodPaidMicros 升档残值&lt;br/&gt;7 SKU + 7 计量规则基线"]
+  end
+  subgraph DB["packages/db (迁移 0011)"]
+    D1["catalog_skus (+purchase_channel)&lt;br/&gt;subscriptions (+has_ever_subscribed_formal, +current_period_paid_micros)&lt;br/&gt;新增 subscription_credit_carryovers&lt;br/&gt;DROP TABLE subscription_addons"]
+  end
+  subgraph API["apps/api (用例编排层)"]
+    A1["catalog-pricing: CONTACT_SALES 脱敏"]
+    A2["subscription: 首月防刷 / 加油包折扣 / 人工定制 / 50%结转"]
+    A3["credit: 通用过期桶+EXPIRE 流水只读端口"]
+    A4["store &amp; team: 防滥用软上限文案 / 移除冻结逻辑"]
+  end
+  Shared --&gt; Billing --&gt; API
+  DB --&gt; API
+  A2 --&gt; A1
+  A2 --&gt; A3
+  A2 --&gt; A4</pre></details>
+          </figure>
+        </section>
+
+        <section id="sec-data" aria-labelledby="h-data">
+          <h2 id="h-data"><span data-icon="database" aria-hidden="true"></span>数据结构与幂等迁移</h2>
+          <p>通过单一幂等迁移脚本 <code>0011_commercial_model_v2.sql</code> 完成表结构升级与存量数据清洗（严禁物理外键 DDL，新增多租户表强制启用 <code>ENABLE + FORCE RLS</code> 与全中文注释）：同步 <code>UPDATE</code> 既有 <code>TRIAL_PACK_990</code>（软上限 <code>3/10/2/10</code>、<code>freeStorageGb: 2</code>）与 <code>CREDIT_PACK_*</code> 文案，为 <code>credit_buckets</code> 新增通用局部索引 <code>idx_credit_buckets_source_expires</code>，并在迁移后清理 Redis <code>ls:sys:catalog:*</code> 热缓存。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>商业模式 v2 核心表结构与逻辑关联（逻辑外键由应用层维护）</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>erDiagram
+  accTitle: 商业模式 v2 核心数据表 ER 图
+  catalog_skus {
+    text id PK "商品主键 sku_"
+    text sku_code UK "全局唯一编码"
+    text sku_type "PLAN / TRIAL_PACK / CREDIT_PACK"
+    text plan_code "TRIAL / LITE / PRO / ENTERPRISE"
+    text purchase_channel "新增: SELF_SERVE / CONTACT_SALES"
+    bigint base_price_micros "标价或内部默认指导价(微元)"
+    jsonb cycle_discounts "含 firstMonthPromoPriceMicros"
+    jsonb payload "含 freeStorageGb / allowTempHire 等"
+  }
+  subscriptions {
+    text id PK "订阅主键 sub_"
+    text tenant_id UK "所属租户 ID (RLS)"
+    text plan_code "TRIAL / LITE / PRO / ENTERPRISE"
+    text status "订阅状态机"
+    boolean has_ever_subscribed_formal "新增: 曾开通正式主套餐(永不回退)"
+    bigint current_period_paid_micros "新增: 当期实付金额(微元)"
+    jsonb plan_snapshot "含人工定制覆写权益"
+  }
+  subscription_credit_carryovers {
+    text id PK "结转记录主键 scr_"
+    text tenant_id UK "所属租户 ID (RLS)"
+    text source_bucket_id UK "来源原始月赠桶 ID (逻辑FK)"
+    text source_order_id "来源订单 ID (退款联动)"
+    bigint expired_points "EXPIRE 流水真实过期余量"
+    int carryover_rate_bps "结转比例基点(默认5000)"
+    bigint carryover_points "本次结转发放点数"
+    text status "GRANTED / SKIPPED"
+    text skip_reason "跳过原因"
+    text carryover_bucket_id "新建结转桶 ID (逻辑FK)"
+    text credit_ledger_id "入账流水 ID (逻辑FK)"
+  }
+  credit_buckets {
+    text id PK "积分桶主键 bkt_"
+    text tenant_id "所属租户 ID (RLS)"
+    text source_domain "subscription"
+    text source_type "PLAN_MONTHLY_GRANT / PLAN_MONTHLY_CARRYOVER"
+    text source_ref_id "原订单 ID"
+    timestamptz expires_at "过期时刻"
+    jsonb meta "isCarryover 标记"
+  }
+  subscriptions ||--o{ subscription_credit_carryovers : "按租户评估结转"
+  credit_buckets ||--o| subscription_credit_carryovers : "每原桶最多处理一次"</pre></details>
+          </figure>
+        </section>
+
+        <section id="sec-flow" aria-labelledby="h-flow">
+          <h2 id="h-flow"><span data-icon="flow" aria-hidden="true"></span>核心流程与防竞态设计</h2>
+          <h3>月赠能量点 50% 单周期结转（防惰性过期竞态）</h3>
+          <p>无论积分中心的惰性过期是否抢先将原桶核销为 <code>EXPIRED</code>，结转任务均以 <code>credit_ledger</code> 中唯一不可变记录 <code>idempotency_key = 'sys:expire:{bucketId}'</code> 的 <code>abs(deltaPoints)</code> 为权威基数；结转桶有效期取 <code>min(expiresAt + 30天, addCalendarMonths(expiresAt, 1)) - 1秒</code>，在 2 月短月等场景下同样严格优先于新月赠桶消耗，且继承 <code>sourceRefId</code> 支持原单退款连带回收。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>50% 单周期结转防竞态时序图</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>sequenceDiagram
+  accTitle: 月赠能量点 50% 单周期结转防竞态时序图
+  participant Job as 订阅结转守护任务
+  participant CQuery as 积分只读端口
+  participant CService as 积分核心服务
+  participant SubDB as 订阅存储 (PG)
+  Job-&gt;&gt;CQuery: 扫描到期原始月赠桶 (sourceType=PLAN_MONTHLY_GRANT, 非 isCarryover)
+  CQuery--&gt;&gt;Job: 返回候选桶 (含 ACTIVE 未核销 与 EXPIRED 已核销)
+  loop 按租户隔离处理
+    Job-&gt;&gt;SubDB: 过滤 subscription_credit_carryovers 已处理桶
+    opt 存在 ACTIVE 未核销到期桶
+      Job-&gt;&gt;CService: expireTenantBuckets(tenantId, traceId, now) 写入不可变 EXPIRE 流水
+    end
+    Job-&gt;&gt;CQuery: 按 sys:expire:{bucketId} 读取真实过期余量 expiredPoints
+    Job-&gt;&gt;SubDB: 租户事务内 FOR UPDATE 锁 subscriptions
+    alt 订阅非 ACTIVE/PENDING_DOWNGRADE 或结转点数为 0
+      Job-&gt;&gt;SubDB: 写入 status=SKIPPED (防宽限期后续费误回溯)
+    else 满足结转条件
+      Job-&gt;&gt;CService: grantCredits(idempotencyKey=carryover:{bucketId}, sourceRefId=原单ID, isCarryover=true)
+      Job-&gt;&gt;SubDB: 写入 status=GRANTED
+    end
+    Job-&gt;&gt;CService: 事务提交后执行 afterCommit 刷新 Redis 余额
+  end</pre></details>
+          </figure>
+
+          <h3>首月转正特惠 ¥99 防刷与升档防套利</h3>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>首月特惠并发防刷、实付残值升档与退款不恢复分支流</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>flowchart LR
+  accTitle: 首月特惠 ¥99 防刷与防套利流程图
+  A["请求 PLAN_LITE 月付建单"] --&gt; B{"hasEverSubscribedFormal=false&lt;br/&gt;且无历史正式主套餐已付/已退单?"}
+  B --&gt;|否| C["按标准月价 ¥199 计价"]
+  B --&gt;|是| D{"存在不同幂等键的&lt;br/&gt;UNPAID 首月特惠单?"}
+  D --&gt;|是| E["409 SUBSCRIPTION_PROMO_ORDER_EXISTS&lt;br/&gt;阻断并发双单"]
+  D --&gt;|否| F["建单实付 ¥99 (isFirstMonthPromo=true)"]
+  F --&gt; G["支付回调 onOrderPaid&lt;br/&gt;FOR UPDATE 二次校验首购资格"]
+  G --&gt;|并发冲突| H["抛 OrderSnapshotConflictError&lt;br/&gt;转订单 CONFLICT 人工处置"]
+  G --&gt;|通过| I["置 hasEverSubscribedFormal=true&lt;br/&gt;固化 currentPeriodPaidMicros=¥99"]
+  I --&gt; J["途中升档 PRO 或转 LITE 年付&lt;br/&gt;残值严格按 ¥99 折算"]
+  I --&gt; K["全额撤销退款&lt;br/&gt;保持 hasEverSubscribedFormal=true 不恢复资格"]</pre></details>
+          </figure>
+        </section>
+
+        <section id="sec-modules" aria-labelledby="h-modules">
+          <h2 id="h-modules"><span data-icon="module" aria-hidden="true"></span>模块职责与关键取舍</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>关键决策</th>
+                  <th>推荐方案与理由</th>
+                  <th>备选与取舍代价</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>结转状态追踪</td>
+                  <td>在订阅域新增 <code>subscription_credit_carryovers</code> 表，按 <code>(tenant_id, source_bucket_id)</code> 唯一约束记录 <code>GRANTED / SKIPPED</code></td>
+                  <td>避免在积分中心加业务字段破坏解耦；相比纯靠流水幂等键，可防止宽限期跳过的桶在续费后被回溯误发</td>
+                </tr>
+                <tr>
+                  <td>首月特惠与实付残值</td>
+                  <td><code>subscriptions</code> 增加 <code>has_ever_subscribed_formal</code>（永不回退）与 <code>current_period_paid_micros</code>（含同档提前续费累加、低配提前续费生效日切换及退款 <code>previousPeriodPaidMicros</code> 还原）</td>
+                  <td>同时兼容线上 ¥99 首月特惠、提前续费与大客户线下合同价；历史资格查询显式传 <code>fulfillmentStatuses: []</code> 与 <code>hasEverSubscribedFormal</code> 保持口径一致</td>
+                </tr>
+                <tr>
+                  <td>大客户内部指导价脱敏</td>
+                  <td><code>catalog_skus.purchase_channel</code> 一等列 + 商家端 DTO 置 <code>basePriceMicros: null</code> 且清空 <code>cycleDiscounts</code> + 禁止自助新购/升档/续费/降级</td>
+                  <td>在期大客户仍可自助购买加油包并享定制折扣；合约变更统一由管理端 <code>MANUAL_ACTIVATE</code> 管控</td>
+                </tr>
+                <tr>
+                  <td>零 Add-on 与降级无损</td>
+                  <td>彻底删除 <code>subscription_addons</code> 表、Add-on 路由/退款阻断与 <code>freezeExcessStoresDesc / disableExcessSubAccountsDesc</code></td>
+                  <td>门店/子账号/桌面/社媒改为防滥用软上限，降级只收回高阶 AI 员工与并发/折扣/免费空间额度</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-code" aria-labelledby="h-code">
+          <h2 id="h-code"><span data-icon="code" aria-hidden="true"></span>变更文件与核心代码</h2>
+          <pre><code class="language-diff">+ packages/db/migrations/0011_commercial_model_v2.sql  # 幂等迁移：四档映射、删 subscription_addons、建 subscription_credit_carryovers
+! packages/shared/src/enums.ts                       # PlanCode v2、CatalogPurchaseChannel、移除 ADDON
+! packages/shared/src/catalog-pricing.ts             # purchaseChannel、firstMonthPromoPriceMicros、freeStorageGb、脱敏 DTO
+! packages/shared/src/subscription.ts                # 移除 Add-on Schema、新增 CustomEntitlementsOverrideSchema 与 credit_carryover
+! packages/billing/src/domain/plans.ts               # 四档新定价与软上限、TEMP_HIREABLE_AGENT_CODES
+! packages/billing/src/domain/quota.ts               # freeStorageGb、扩展权益快照、checkAgentAccess 纯函数
+! packages/billing/src/domain/catalog-pricing.ts     # 新增 calculateCreditPackQuote (BigInt ceil)、移除 Add-on 算价
+! packages/billing/src/domain/subscription-pricing.ts # 支持 actualCurrentPeriodPaidMicros 实付残值折算
+! packages/billing/src/domain/refund-policy.ts       # 移除 ADDON 分支与门店/子账号超限退款阻断
+! packages/billing/src/domain/catalog-seed-data.ts   # 收敛 7 个预置 SKU + 新增 kb.ingest / storage.overage / agent.temp_hire
+! apps/api/src/modules/catalog-pricing/*             # 商家端 CONTACT_SALES 脱敏与禁试算
+! apps/api/src/modules/credit/*                      # 通用过期桶与 EXPIRE 流水只读端口、expireTenantBuckets 支持测试注入 now
+! apps/api/src/modules/subscription/*                # 首月 ¥99 防刷、加油包折扣、人工定制覆写、50% 结转守护任务、降级无损
+! apps/api/src/modules/store/* &amp; team/*              # 防滥用软上限提示文案更新、移除冻结门店/禁用子账号死代码
+! docs/subscription-billing-design.md                # 全局压实商业模式 v2 与 KYB 100% 正交</code></pre>
+
+          <div data-tabs>
+            <div data-tab="checkAgentAccess（拟议代码）">
+              <pre><code class="language-ts">// packages/billing/src/domain/quota.ts（拟议代码，零 I/O 纯函数）
+export function checkAgentAccess(
+  entitlements: Pick&lt;TenantEntitlementsSnapshot, 'canExecuteActiveAiTasks' | 'enabledAgents' | 'allowTempHire'&gt;,
+  agentCode: string,
+): AgentAccessDecision {
+  if (!entitlements.canExecuteActiveAiTasks) {
+    return { decision: 'DENIED', reasonCode: 'SUBSCRIPTION_INACTIVE' };
+  }
+  if (entitlements.enabledAgents.includes(agentCode)) {
+    return { decision: 'INCLUDED' };
+  }
+  if (!entitlements.allowTempHire) {
+    return { decision: 'DENIED', reasonCode: 'TEMP_HIRE_NOT_ALLOWED' };
+  }
+  if ((TEMP_HIREABLE_AGENT_CODES as readonly string[]).includes(agentCode)) {
+    return { decision: 'TEMP_HIRE_ALLOWED', meterKey: 'agent.temp_hire' };
+  }
+  return { decision: 'DENIED', reasonCode: 'AGENT_NOT_HIREABLE' };
+}</code></pre>
+            </div>
+            <div data-tab="加油包 BigInt 折扣（拟议代码）">
+              <pre><code class="language-ts">// packages/billing/src/domain/catalog-pricing.ts（拟议代码，BigInt 单次向上取整）
+export function calculateCreditPackQuote(params: {
+  readonly sku: PricingCatalogSkuView;
+  readonly quantity: number;
+  readonly creditPackDiscountBps?: number;
+}) {
+  const qty = Math.max(1, Math.trunc(params.quantity));
+  const discountBps = Math.max(1_000, Math.min(10_000, Math.trunc(params.creditPackDiscountBps ?? 10_000)));
+  const listAmount = BigInt(Math.max(0, Math.trunc(params.sku.basePriceMicros))) * BigInt(qty);
+  const payAmount = (listAmount * BigInt(discountBps) + 9_999n) / 10_000n;
+  const grantPoints = Math.max(0, Math.trunc(params.sku.payload.grantPoints ?? 0)) * qty;
+  const effectiveUnitValueMicros = grantPoints &gt; 0 ? Number(payAmount / BigInt(grantPoints)) : 0;
+  return { listAmountMicros: Number(listAmount), payAmountMicros: Number(payAmount), discountBps, grantPoints, effectiveUnitValueMicros };
+}</code></pre>
+            </div>
+            <div data-tab="CONTACT_SALES 脱敏（拟议代码）">
+              <pre><code class="language-ts">// apps/api/src/modules/catalog-pricing/domain/catalog-pricing.types.ts（拟议代码）
+export function toPublicCatalogSkuDto(sku: CatalogSkuEntity): PublicCatalogSkuDto {
+  const isContactSales = sku.purchaseChannel === 'CONTACT_SALES';
+  return {
+    skuCode: sku.skuCode,
+    skuType: sku.skuType,
+    planCode: sku.planCode,
+    purchaseChannel: sku.purchaseChannel,
+    displayName: sku.displayName,
+    description: sku.description,
+    badgeText: sku.badgeText,
+    highlight: sku.highlight,
+    sortOrder: sku.sortOrder,
+    version: sku.version,
+    basePriceMicros: isContactSales ? null : sku.basePriceMicros,
+    cycleDiscounts: isContactSales ? {} : sku.cycleDiscounts,
+    payload: sku.payload,
+    eligibilityRule: sku.eligibilityRule,
+  };
+}</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="sec-summary" aria-labelledby="h-summary">
+          <h2 id="h-summary"><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案以最小必要增量压实商业模式 v2 全链路：保持积分与订单底座 100% 业务无关，通过 <code>subscription_credit_carryovers</code> + 不可变 <code>EXPIRE</code> 流水彻底消灭 50% 月赠结转竞态，通过 <code>has_ever_subscribed_formal</code> 与 <code>current_period_paid_micros</code> 闭环首月 ¥99 防刷与实付残值升档，并在全仓一次性清零旧档位、月付 Add-on 与降级冻结历史债，为后续双端工作台与 Agent Runtime 接入提供干净契约。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

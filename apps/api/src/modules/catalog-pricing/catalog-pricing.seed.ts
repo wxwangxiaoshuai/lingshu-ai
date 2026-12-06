@@ -38,6 +38,7 @@ export async function seedCatalogAndPricing(
       skuCode: sku.skuCode,
       skuType: sku.skuType,
       planCode: sku.planCode ?? null,
+      purchaseChannel: sku.purchaseChannel,
       displayName: sku.displayName,
       description: sku.description,
       badgeText: sku.badgeText ?? null,

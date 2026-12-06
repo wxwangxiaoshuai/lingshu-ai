@@ -2,7 +2,7 @@ import {
   addCalendarMonths,
   billingCycleToMonths,
   buildTenantEntitlementsSnapshot,
-  calculateDynamicAddonQuote,
+  calculateCreditPackQuote,
   calculateRenewalPeriod,
   calculateSkuCycleQuote,
   calculateSubscriptionUpgradeQuote,
@@ -19,7 +19,6 @@ import {
   type BillingCycle,
   type CatalogSkuEntity,
   type PlanCode,
-  type SubscriptionAddonId,
   type SubscriptionDowngradeBody,
   type SubscriptionOrderBizType,
   type SubscriptionStatus,
@@ -28,13 +27,10 @@ import {
 import type { CatalogService } from '../catalog-pricing/catalog.service.js';
 import type { OrderQueryPort } from '../order/order-query.port.js';
 import type { OrderService } from '../order/order.service.js';
-import type { StoreSubscriptionPort } from '../store/store-query.port.js';
-import type { TeamSubscriptionPort } from '../team/team-query.port.js';
 import type { TenantEntitlementPort } from '../tenant/tenant-query.port.js';
 import {
   addDays,
-  type QuotaExcessWarning,
-  type SubscriptionAddonEntity,
+  extractPlanQuotaOverride,
   type SubscriptionEntity,
   type SubscriptionOrderBizSnapshot,
   type SubscriptionOrderLineItem,
@@ -48,8 +44,6 @@ export interface SubscriptionOrderServiceDeps {
   readonly orderService: OrderService;
   readonly orderQueryPort: OrderQueryPort;
   readonly tenantEntitlementPort: TenantEntitlementPort;
-  readonly storeSubscriptionPort: StoreSubscriptionPort;
-  readonly teamSubscriptionPort: TeamSubscriptionPort;
   readonly entitlementSync: EntitlementSyncService;
 }
 
@@ -67,13 +61,36 @@ function toPricingSkuView(sku: CatalogSkuEntity): PricingCatalogSkuView {
   };
 }
 
-function assertFormalSubscriptionForUpsell(status: SubscriptionStatus, allowed: readonly SubscriptionStatus[]): void {
+function assertSelfServeSku(sku: CatalogSkuEntity): void {
+  if (sku.purchaseChannel === 'CONTACT_SALES') {
+    throw AppError.of({
+      code: 'CATALOG_CONTACT_SALES_ONLY',
+      httpStatus: 403,
+      message: '企业定制版仅支持联系销售线下签约，暂不支持商家端自助下单',
+    });
+  }
+}
+
+function assertNotEnterpriseContract(planCode: PlanCode): void {
+  if (planCode === 'ENTERPRISE') {
+    throw AppError.of({
+      code: 'CATALOG_CONTACT_SALES_ONLY',
+      httpStatus: 403,
+      message: '企业定制版合约变更（升档/续约/降级）请联系专属客户经理在管理端处理',
+    });
+  }
+}
+
+function assertFormalSubscriptionForCreditPack(
+  status: SubscriptionStatus,
+  allowed: readonly SubscriptionStatus[],
+): void {
   if (!allowed.includes(status)) {
     throw AppError.of({
       code: 'SUBSCRIPTION_NOT_ACTIVE',
       httpStatus: 403,
       action: 'UPGRADE_PLAN',
-      message: '请先开通正式订阅套餐后再购买算力加油包或增购席位',
+      message: '请先开通正式订阅套餐后再购买能量点加油包',
     });
   }
 }
@@ -100,46 +117,17 @@ function computeCurrentBillMonthDays(
 }
 
 /**
- * 984 商业报价、建单与预约降级服务（FR-01 ~ FR-08）：
- * 仅编排 985 商品目录、994 订单中心、996 租户/门店/团队窄端口与 @lingshu/billing 纯函数。
+ * 984 商业报价、建单与预约降级服务（商业模式 v2：零月付 Add-on、首月特惠防刷、加油包档位折扣、大客户通道隔离）
  */
 export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDeps) {
-  async function loadCurrentSubAndAddons(tenantId: TenantContext['tenantId'], now: Date): Promise<{
+  async function loadCurrentSub(tenantId: TenantContext['tenantId']): Promise<{
     sub: SubscriptionEntity | null;
     status: SubscriptionStatus;
-    activeAddons: SubscriptionAddonEntity[];
   }> {
     return deps.subStore.runInTenantTx(tenantId, async (tx) => {
       const sub = await deps.subStore.findByTenant(tx, tenantId);
-      const activeAddons = await deps.subStore.listActiveAddons(tx, tenantId, now);
-      return { sub, status: sub?.status ?? 'INACTIVE', activeAddons };
+      return { sub, status: sub?.status ?? 'INACTIVE' };
     });
-  }
-
-  async function computeExcessWarning(
-    tenantId: TenantContext['tenantId'],
-    targetPlanCode: PlanCode,
-    retainedAddons: readonly SubscriptionAddonEntity[],
-    now: Date,
-  ): Promise<QuotaExcessWarning> {
-    const [activeStores, activeSubAccounts] = await Promise.all([
-      deps.storeSubscriptionPort.countActiveStores(tenantId),
-      deps.teamSubscriptionPort.countActiveSubAccounts(tenantId),
-    ]);
-    const targetSnap = buildTenantEntitlementsSnapshot({
-      planCode: targetPlanCode,
-      subscriptionStatus: 'ACTIVE',
-      activeAddons: retainedAddons.map((a) => ({ quantity: a.quantity, quotaSnapshot: a.quotaSnapshot })),
-      now,
-    });
-    return {
-      excessStores: Math.max(0, activeStores - targetSnap.maxStores),
-      excessSubAccounts: Math.max(0, activeSubAccounts - targetSnap.maxSubAccounts),
-      currentActiveStores: activeStores,
-      currentActiveSubAccounts: activeSubAccounts,
-      targetMaxStores: targetSnap.maxStores,
-      targetMaxSubAccounts: targetSnap.maxSubAccounts,
-    };
   }
 
   /** 内部复用：计算新购主套餐 / 9.9 元体验包 / 加油包报价与不可变快照 */
@@ -149,12 +137,9 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
     now: Date = new Date(),
   ) {
     const sku = await deps.catalogService.getActiveSkuByCode(input.skuCode);
-    const { status } = await loadCurrentSubAndAddons(ctx.tenantId, now);
+    assertSelfServeSku(sku);
+    const { sub, status } = await loadCurrentSub(ctx.tenantId);
     const qty = Math.max(1, Math.trunc(input.quantity ?? 1));
-
-    if (sku.skuType === 'ADDON') {
-      throw AppError.validation({ skuCode: ['增购项请通过 Add-on 专属接口下单'] });
-    }
 
     let bizType: SubscriptionOrderBizType;
     let cycle: BillingCycle = input.billingCycle ?? 'MONTHLY';
@@ -162,13 +147,23 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
     let servicePeriodEnd: string | null = null;
     let exclusiveGroup: string | undefined;
     let bizRefId: string | undefined;
+    let isFirstMonthPromo = false;
+    let creditPackDiscountBps: number | undefined;
+
+    let listAmountMicros: number;
+    let payAmountMicros: number;
+    let effectiveQty = 1;
+    let grantPoints = 0;
+    let bonusGrantPoints = 0;
+    let monthlyGrantPoints = 0;
+    let effectiveUnitValueMicros: number | null = null;
 
     if (sku.skuType === 'TRIAL_PACK') {
       if (status !== 'INACTIVE') {
         throw AppError.of({
           code: 'SUBSCRIPTION_ELIGIBILITY_DENIED',
           httpStatus: 403,
-          message: '仅未订阅的新注册商家可购买新手体验包',
+          message: '仅未订阅的新注册商家可购买面试体验包',
         });
       }
       const [tenantFacts, hasEverPaid, prevTrialOrders] = await Promise.all([
@@ -178,7 +173,7 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
           paymentStatuses: ['PAID', 'PARTIAL_REFUNDED'],
         }),
       ]);
-      // BR-02：9.9 元体验包与 KYB 实名认证 100% 正交解耦，显式剥离 requireKybApproved
+      // BR-11：9.9 元体验包与 KYB 实名认证 100% 正交解耦，显式剥离 requireKybApproved
       const ruleWithoutKyb = sku.eligibilityRule
         ? { ...sku.eligibilityRule, requireKybApproved: false }
         : null;
@@ -200,12 +195,17 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
           meta: { reasonCode: eligibility.reasonCode },
         });
       }
+      const quote = calculateSkuCycleQuote(toPricingSkuView(sku), 'MONTHLY');
       bizType = 'TRIAL_PACK_PURCHASE';
       cycle = 'MONTHLY';
       exclusiveGroup = 'subscription_change';
       bizRefId = sku.skuCode;
       servicePeriodStart = now.toISOString();
       servicePeriodEnd = addDays(now, sku.payload.validDays ?? 30).toISOString();
+      listAmountMicros = quote.listAmountMicros;
+      payAmountMicros = quote.payAmountMicros;
+      grantPoints = quote.grantPoints;
+      monthlyGrantPoints = quote.grantPoints;
     } else if (sku.skuType === 'PLAN') {
       if (status !== 'INACTIVE' && status !== 'TRIAL' && status !== 'FROZEN_READONLY') {
         throw AppError.of({
@@ -214,23 +214,61 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
           message: '当前已有生效中的正式订阅，请使用升级或续费入口',
         });
       }
+      const quote = calculateSkuCycleQuote(toPricingSkuView(sku), cycle);
       bizType = 'PLAN_PURCHASE';
       exclusiveGroup = 'subscription_change';
       bizRefId = sku.skuCode;
       servicePeriodStart = now.toISOString();
       servicePeriodEnd = addCalendarMonths(now, billingCycleToMonths(cycle)).toISOString();
+      listAmountMicros = quote.listAmountMicros;
+      payAmountMicros = quote.payAmountMicros;
+      grantPoints = quote.grantPoints;
+      bonusGrantPoints = quote.bonusGrantPoints;
+      monthlyGrantPoints = Math.max(0, Math.trunc(sku.payload.monthlyGrantPoints ?? 0));
+
+      // FR-02 / BR-03 / DR-04：声明式首月转正特惠（如 PLAN_LITE 月付 ¥99，每租户终身 1 次）
+      if (
+        cycle === 'MONTHLY' &&
+        sku.cycleDiscounts.firstMonthPromoPriceMicros !== undefined &&
+        sub?.hasEverSubscribedFormal !== true
+      ) {
+        const hasPaidFormal = await deps.orderQueryPort.hasPaidOrder(ctx.tenantId, {
+          bizDomain: SUBSCRIPTION_BIZ_DOMAIN,
+          bizTypes: ['PLAN_PURCHASE', 'PLAN_UPGRADE', 'PLAN_RENEWAL'],
+          paymentStatuses: ['PAID', 'PARTIAL_REFUNDED', 'REFUNDED'],
+          fulfillmentStatuses: [],
+        });
+        if (!hasPaidFormal) {
+          isFirstMonthPromo = true;
+          listAmountMicros = sku.basePriceMicros;
+          payAmountMicros = sku.cycleDiscounts.firstMonthPromoPriceMicros;
+        }
+      }
     } else {
-      // CREDIT_PACK：BR-17 仅正式订阅生效中/预约降级/宽限期允许购买
-      assertFormalSubscriptionForUpsell(status, ['ACTIVE', 'PENDING_DOWNGRADE', 'GRACE_PERIOD']);
+      // FR-03 / BR-06：CREDIT_PACK 仅正式订阅生效中/预约降级/宽限期可购（含 ENTERPRISE 大客户）
+      assertFormalSubscriptionForCreditPack(status, ['ACTIVE', 'PENDING_DOWNGRADE', 'GRACE_PERIOD']);
+      const snap = buildTenantEntitlementsSnapshot({
+        planCode: sub!.planCode,
+        subscriptionStatus: status,
+        planQuotaOverride: extractPlanQuotaOverride(sub?.planSnapshot),
+        now,
+      });
+      const packQuote = calculateCreditPackQuote({
+        sku: toPricingSkuView(sku),
+        quantity: qty,
+        creditPackDiscountBps: snap.creditPackDiscountBps,
+      });
       bizType = 'CREDIT_PACK_PURCHASE';
       cycle = 'MONTHLY';
       bizRefId = sku.skuCode;
+      effectiveQty = packQuote.quantity;
+      creditPackDiscountBps = packQuote.discountBps;
+      listAmountMicros = packQuote.listAmountMicros;
+      payAmountMicros = packQuote.payAmountMicros;
+      grantPoints = packQuote.grantPoints;
+      monthlyGrantPoints = Math.max(0, Math.trunc(sku.payload.grantPoints ?? 0));
+      effectiveUnitValueMicros = packQuote.effectiveUnitValueMicros;
     }
-
-    const quote = calculateSkuCycleQuote(toPricingSkuView(sku), cycle);
-    const effectiveQty = sku.skuType === 'CREDIT_PACK' ? qty : 1;
-    const listAmountMicros = quote.listAmountMicros * effectiveQty;
-    const payAmountMicros = quote.payAmountMicros * effectiveQty;
 
     const lineItem: SubscriptionOrderLineItem = {
       lineItemId: `li_${sku.skuCode}_1`,
@@ -242,13 +280,10 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
       quantity: effectiveQty,
       listAmountMicros,
       payAmountMicros,
-      monthlyGrantPoints:
-        sku.skuType === 'PLAN'
-          ? Math.max(0, Math.trunc(sku.payload.monthlyGrantPoints ?? 0))
-          : quote.grantPoints,
-      bonusGrantPoints: quote.bonusGrantPoints,
+      monthlyGrantPoints,
+      bonusGrantPoints,
       validDays: sku.payload.validDays ?? null,
-      effectiveUnitValueMicros: quote.effectiveUnitValueMicros,
+      effectiveUnitValueMicros,
       quotaSnapshot: { ...sku.payload },
     };
 
@@ -257,6 +292,8 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
       bizType,
       servicePeriodStart,
       servicePeriodEnd,
+      ...(isFirstMonthPromo ? { isFirstMonthPromo: true } : {}),
+      ...(creditPackDiscountBps !== undefined ? { creditPackDiscountBps } : {}),
       lineItems: [lineItem],
     };
 
@@ -266,22 +303,24 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
       cycle,
       exclusiveGroup,
       bizRefId,
+      isFirstMonthPromo,
+      creditPackDiscountBps,
       listAmountMicros,
       discountAmountMicros: Math.max(0, listAmountMicros - payAmountMicros),
       payableAmountMicros: payAmountMicros,
-      grantPoints: quote.grantPoints * effectiveQty,
-      bonusGrantPoints: quote.bonusGrantPoints * effectiveQty,
+      grantPoints,
+      bonusGrantPoints,
       bizSnapshot,
     };
   }
 
-  /** 内部复用：计算途中升级报价（自动识别同周期补差 / 短升长周期） */
+  /** 内部复用：计算途中升级报价（自动识别同周期补差 / 短升长周期，按当期实付残值防套利） */
   async function buildUpgradeQuote(
     ctx: TenantContext,
     input: { readonly targetSkuCode: string; readonly targetBillingCycle?: BillingCycle },
     now: Date = new Date(),
   ) {
-    const { sub, status, activeAddons } = await loadCurrentSubAndAddons(ctx.tenantId, now);
+    const { sub, status } = await loadCurrentSub(ctx.tenantId);
     if (!sub || (status !== 'ACTIVE' && status !== 'PENDING_DOWNGRADE')) {
       throw AppError.of({
         code: 'SUBSCRIPTION_NOT_ACTIVE',
@@ -290,6 +329,7 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
         message: '仅正式订阅生效中支持途中升级套餐',
       });
     }
+    assertNotEnterpriseContract(sub.planCode);
 
     const [fromSku, toSku] = await Promise.all([
       sub.skuCode
@@ -298,6 +338,7 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
       deps.catalogService.getActiveSkuByCode(input.targetSkuCode),
     ]);
 
+    assertSelfServeSku(toSku);
     if (toSku.skuType !== 'PLAN' || !toSku.planCode) {
       throw AppError.validation({ targetSkuCode: ['升级目标必须为在售正式主套餐'] });
     }
@@ -320,13 +361,7 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
       totalPeriodDays,
       remainingBillMonthDays: remainMonthDays,
       totalBillMonthDays: totalMonthDays,
-      activeAddons: activeAddons.map((a) => ({
-        addonId: a.id,
-        skuCode: a.skuCode,
-        skuVersion: a.skuVersion,
-        quantity: a.quantity,
-        monthlyUnitPriceMicros: a.unitPriceMicros,
-      })),
+      actualCurrentPeriodPaidMicros: sub.currentPeriodPaidMicros,
     });
 
     const planLine: SubscriptionOrderLineItem = {
@@ -346,27 +381,6 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
       quotaSnapshot: { ...toSku.payload },
     };
 
-    const addonLines: SubscriptionOrderLineItem[] = upgradeQuote.addonAlignLines.map((line, idx) => {
-      const origin = activeAddons.find((a) => a.id === line.addonId)!;
-      return {
-        lineItemId: `li_addon_align_${idx + 1}`,
-        skuCode: origin.skuCode,
-        skuVersion: origin.skuVersion,
-        skuType: 'ADDON',
-        planCode: null,
-        billingCycle: null,
-        quantity: origin.quantity,
-        listAmountMicros: line.alignDeltaMicros,
-        payAmountMicros: line.alignDeltaMicros,
-        monthlyGrantPoints: 0,
-        bonusGrantPoints: 0,
-        validDays: null,
-        effectiveUnitValueMicros: null,
-        quotaSnapshot: { ...origin.quotaSnapshot },
-        existingAddonId: origin.id,
-      };
-    });
-
     const servicePeriodStart = now.toISOString();
     const servicePeriodEnd =
       upgradeQuote.upgradeMode === 'SAME_CYCLE'
@@ -378,9 +392,10 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
       bizType: 'PLAN_UPGRADE',
       servicePeriodStart,
       servicePeriodEnd,
-      lineItems: [planLine, ...addonLines],
+      lineItems: [planLine],
       upgradeContext: {
         upgradeMode: upgradeQuote.upgradeMode,
+        oldResidualMicros: upgradeQuote.oldResidualMicros,
         immediateMonthlyGrantPoints: upgradeQuote.immediateMonthlyGrantPoints,
         immediateYearlyBonusPoints: upgradeQuote.immediateYearlyBonusPoints,
         previousSnapshot: {
@@ -394,10 +409,7 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
           pendingPlanCode: sub.pendingPlanCode,
           planSnapshot: sub.planSnapshot,
           monthlyGrantPoints: Math.max(0, Math.trunc(fromSku.payload.monthlyGrantPoints ?? 0)),
-          previousAddonExpires: activeAddons.map((a) => ({
-            addonId: a.id,
-            expiresAt: a.expiresAt.toISOString(),
-          })),
+          previousPeriodPaidMicros: sub.currentPeriodPaidMicros,
         },
       },
     };
@@ -413,71 +425,16 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
     };
   }
 
-  /** 内部复用：计算增购 Add-on 同日到期对齐报价 */
-  async function buildAddonQuote(
-    ctx: TenantContext,
-    input: { readonly addonSkuCode: string; readonly quantity: number },
-    now: Date = new Date(),
-  ) {
-    const { sub, status } = await loadCurrentSubAndAddons(ctx.tenantId, now);
-    assertFormalSubscriptionForUpsell(status, ['ACTIVE', 'PENDING_DOWNGRADE']);
-    const sku = await deps.catalogService.getActiveSkuByCode(input.addonSkuCode);
-    if (sku.skuType !== 'ADDON') {
-      throw AppError.validation({ addonSkuCode: ['目标商品不是增购项（ADDON）'] });
-    }
-
-    const remainingDays = Math.max(1, diffDaysCeil(now, sub!.currentPeriodEnd));
-    const quote = calculateDynamicAddonQuote({
-      addonSku: toPricingSkuView(sku),
-      quantity: input.quantity,
-      remainingDays,
-      cycleDays: 30,
-    });
-
-    const lineItem: SubscriptionOrderLineItem = {
-      lineItemId: `li_addon_${sku.skuCode}_1`,
-      skuCode: sku.skuCode,
-      skuVersion: sku.version,
-      skuType: 'ADDON',
-      planCode: null,
-      billingCycle: null,
-      quantity: quote.quantity,
-      listAmountMicros: quote.payAmountMicros,
-      payAmountMicros: quote.payAmountMicros,
-      monthlyUnitPriceMicros: quote.monthlyUnitPriceMicros,
-      monthlyGrantPoints: 0,
-      bonusGrantPoints: 0,
-      validDays: null,
-      effectiveUnitValueMicros: null,
-      quotaSnapshot: { ...sku.payload },
-    };
-
-    const bizSnapshot: SubscriptionOrderBizSnapshot = {
-      schemaVersion: 1,
-      bizType: 'ADDON_PURCHASE',
-      servicePeriodStart: now.toISOString(),
-      servicePeriodEnd: sub!.currentPeriodEnd.toISOString(),
-      lineItems: [lineItem],
-    };
-
-    return {
-      ...quote,
-      coterminateExpiresAt: sub!.currentPeriodEnd.toISOString(),
-      bizSnapshot,
-    };
-  }
-
-  /** 内部复用：计算主套餐 + 保留 Add-on 合并续费报价（含移除 Add-on 超额预警） */
+  /** 内部复用：计算主套餐续费报价（零 Add-on、零超额冻结预警、禁止大客户自助续费） */
   async function buildRenewalQuote(
     ctx: TenantContext,
     input: {
       readonly billingCycle?: BillingCycle;
       readonly targetPlanCode?: PlanCode;
-      readonly retainedAddonIds?: readonly SubscriptionAddonId[];
     },
     now: Date = new Date(),
   ) {
-    const { sub, status, activeAddons } = await loadCurrentSubAndAddons(ctx.tenantId, now);
+    const { sub, status } = await loadCurrentSub(ctx.tenantId);
     if (
       !sub ||
       (status !== 'ACTIVE' &&
@@ -491,18 +448,21 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
         message: '当前订阅状态不支持续费，请先新购正式套餐',
       });
     }
+    assertNotEnterpriseContract(sub.planCode);
 
     const targetPlanCode = input.targetPlanCode ?? sub.pendingPlanCode ?? sub.planCode;
     if (targetPlanCode === 'TRIAL') {
       throw AppError.of({
         code: 'SUBSCRIPTION_DOWNGRADE_NOT_ALLOWED',
         httpStatus: 409,
-        message: '不允许续费或降级至新手体验版',
+        message: '不允许续费或降级至面试体验版',
       });
     }
 
     const targetCycle = input.billingCycle ?? sub.billingCycle;
     const planSku = await deps.catalogService.getActiveSkuByPlanCode(targetPlanCode);
+    assertSelfServeSku(planSku);
+
     const planQuote = calculateSkuCycleQuote(toPricingSkuView(planSku), targetCycle);
     const renewalPeriod = calculateRenewalPeriod({
       status,
@@ -510,7 +470,6 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
       targetCycle,
       now,
     });
-    // P1-2：提前续费禁止直接指定更高档位（避免不补差白嫖当期剩余天数高配权益），升档请走途中升级入口
     if (renewalPeriod.isAdvanceRenewal && PLAN_CODE_RANKS[targetPlanCode] > PLAN_CODE_RANKS[sub.planCode]) {
       throw AppError.of({
         code: 'SUBSCRIPTION_UPGRADE_NOT_ALLOWED',
@@ -518,15 +477,6 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
         message: '提前续费不支持直接切换至更高档位套餐，请使用途中升级入口补差升档',
       });
     }
-
-    const retainedSet = input.retainedAddonIds
-      ? new Set<string>(input.retainedAddonIds)
-      : new Set<string>(activeAddons.map((a) => a.id));
-    const retainedAddons = activeAddons.filter((a) => retainedSet.has(a.id));
-    const removedAddons = activeAddons.filter((a) => !retainedSet.has(a.id));
-
-    const warning = await computeExcessWarning(ctx.tenantId, targetPlanCode, retainedAddons, now);
-    const cycleMonths = BigInt(billingCycleToMonths(targetCycle));
 
     const planLine: SubscriptionOrderLineItem = {
       lineItemId: `li_renew_plan_${planSku.skuCode}`,
@@ -545,51 +495,21 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
       quotaSnapshot: { ...planSku.payload },
     };
 
-    const addonLines: SubscriptionOrderLineItem[] = retainedAddons.map((addon, idx) => {
-      const addonPay = Number(BigInt(addon.unitPriceMicros) * BigInt(addon.quantity) * cycleMonths);
-      return {
-        lineItemId: `li_renew_addon_${idx + 1}`,
-        skuCode: addon.skuCode,
-        skuVersion: addon.skuVersion,
-        skuType: 'ADDON',
-        planCode: null,
-        billingCycle: null,
-        quantity: addon.quantity,
-        listAmountMicros: addonPay,
-        payAmountMicros: addonPay,
-        monthlyGrantPoints: 0,
-        bonusGrantPoints: 0,
-        validDays: null,
-        effectiveUnitValueMicros: null,
-        quotaSnapshot: { ...addon.quotaSnapshot },
-        existingAddonId: addon.id,
-      };
-    });
-
-    const allLines = [planLine, ...addonLines];
-    const totalListMicros = allLines.reduce((s, l) => s + l.listAmountMicros, 0);
-    const totalPayMicros = allLines.reduce((s, l) => s + l.payAmountMicros, 0);
-
     const bizSnapshot: SubscriptionOrderBizSnapshot = {
       schemaVersion: 1,
       bizType: 'PLAN_RENEWAL',
       servicePeriodStart: renewalPeriod.newPeriodStart.toISOString(),
       servicePeriodEnd: renewalPeriod.newPeriodEnd.toISOString(),
-      lineItems: allLines,
+      lineItems: [planLine],
       renewalContext: {
         targetPlanCode,
         targetBillingCycle: targetCycle,
-        retainedAddonIds: retainedAddons.map((a) => a.id),
-        removedAddonIds: removedAddons.map((a) => a.id),
         previousPeriodEnd: sub.currentPeriodEnd.toISOString(),
         previousStatus: sub.status,
         previousPlanCode: sub.planCode,
         previousBillingCycle: sub.billingCycle,
         previousPlanSnapshot: sub.planSnapshot,
-        previousAddonExpires: retainedAddons.map((a) => ({
-          addonId: a.id,
-          expiresAt: a.expiresAt.toISOString(),
-        })),
+        previousPeriodPaidMicros: sub.currentPeriodPaidMicros,
       },
     };
 
@@ -599,10 +519,9 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
       isAdvanceRenewal: renewalPeriod.isAdvanceRenewal,
       newPeriodStart: renewalPeriod.newPeriodStart.toISOString(),
       newPeriodEnd: renewalPeriod.newPeriodEnd.toISOString(),
-      lineItems: allLines,
-      totalListMicros,
-      totalPayMicros,
-      warning,
+      lineItems: [planLine],
+      totalListMicros: planLine.listAmountMicros,
+      totalPayMicros: planLine.payAmountMicros,
       bizSnapshot,
     };
   }
@@ -619,6 +538,8 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
         skuVersion: q.sku.version,
         displayName: q.sku.displayName,
         billingCycle: q.cycle,
+        isFirstMonthPromo: q.isFirstMonthPromo,
+        ...(q.creditPackDiscountBps !== undefined ? { creditPackDiscountBps: q.creditPackDiscountBps } : {}),
         listAmountMicros: q.listAmountMicros,
         discountAmountMicros: q.discountAmountMicros,
         payableAmountMicros: q.payableAmountMicros,
@@ -639,6 +560,30 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
       },
     ) {
       const q = await buildPurchaseQuote(ctx, input);
+
+      // D-03 / BR-03：首月特惠并发待支付单防刷，在调用 994 createOrder 前显式拦截
+      if (q.isFirstMonthPromo) {
+        const unpaidPromoOrders = await deps.orderQueryPort.listOrdersByBizRef(
+          ctx.tenantId,
+          SUBSCRIPTION_BIZ_DOMAIN,
+          q.sku.skuCode,
+          { bizTypes: ['PLAN_PURCHASE'], paymentStatuses: ['UNPAID'] },
+        );
+        const conflictOrder = unpaidPromoOrders.find(
+          (o) =>
+            o.idempotencyKey !== input.idempotencyKey &&
+            (o.bizSnapshot as SubscriptionOrderBizSnapshot | null)?.isFirstMonthPromo === true,
+        );
+        if (conflictOrder) {
+          throw AppError.of({
+            code: 'SUBSCRIPTION_PROMO_ORDER_EXISTS',
+            httpStatus: 409,
+            message: '您已有一笔待支付的首月特惠订单，请完成原单支付或关闭原单后再试',
+            meta: { existingOrderId: conflictOrder.id },
+          });
+        }
+      }
+
       return deps.orderService.createOrder(ctx, {
         bizDomain: SUBSCRIPTION_BIZ_DOMAIN,
         bizType: q.bizType,
@@ -675,7 +620,6 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
         oldResidualMicros: q.oldResidualMicros,
         newPlanCyclePriceMicros: q.newPlanCyclePriceMicros,
         planPayDeltaMicros: q.planPayDeltaMicros,
-        addonAlignLines: q.addonAlignLines,
         totalPayDeltaMicros: q.totalPayDeltaMicros,
         immediateMonthlyGrantPoints: q.immediateMonthlyGrantPoints,
         immediateYearlyBonusPoints: q.immediateYearlyBonusPoints,
@@ -705,7 +649,7 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
         payableAmountMicros: q.totalPayDeltaMicros,
         itemsSnapshot: q.bizSnapshot.lineItems.map((l) => ({
           skuCode: l.skuCode,
-          name: l.skuType === 'PLAN' ? `套餐升级（${targetName}）` : `增购项对齐（${l.skuCode}）`,
+          name: `套餐升级（${targetName}）`,
           quantity: l.quantity,
           unitPriceMicros: Math.trunc(l.payAmountMicros / Math.max(1, l.quantity)),
           subtotalMicros: l.payAmountMicros,
@@ -716,52 +660,11 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
       });
     },
 
-    async previewAddon(ctx: TenantContext, input: { readonly addonSkuCode: string; readonly quantity: number }) {
-      const q = await buildAddonQuote(ctx, input);
-      return {
-        addonSkuCode: q.addonSkuCode,
-        addonSkuVersion: q.addonSkuVersion,
-        quantity: q.quantity,
-        remainingDays: q.remainingDays,
-        cycleDays: q.cycleDays,
-        monthlyUnitPriceMicros: q.monthlyUnitPriceMicros,
-        payAmountMicros: q.payAmountMicros,
-        coterminateExpiresAt: q.coterminateExpiresAt,
-      };
-    },
-
-    async createAddonOrder(
-      ctx: TenantContext,
-      input: { readonly addonSkuCode: string; readonly quantity: number; readonly idempotencyKey: string },
-    ) {
-      const q = await buildAddonQuote(ctx, input);
-      return deps.orderService.createOrder(ctx, {
-        bizDomain: SUBSCRIPTION_BIZ_DOMAIN,
-        bizType: 'ADDON_PURCHASE',
-        bizRefId: q.addonSkuCode,
-        subject: `增购席位（${q.addonSkuCode} x${q.quantity}）`,
-        originalAmountMicros: q.payAmountMicros,
-        discountAmountMicros: 0,
-        payableAmountMicros: q.payAmountMicros,
-        itemsSnapshot: q.bizSnapshot.lineItems.map((l) => ({
-          skuCode: l.skuCode,
-          name: `增购项（${l.skuCode}）`,
-          quantity: l.quantity,
-          unitPriceMicros: Math.trunc(l.payAmountMicros / Math.max(1, l.quantity)),
-          subtotalMicros: l.payAmountMicros,
-        })),
-        bizPayload: { addonSkuCode: q.addonSkuCode, quantity: q.quantity },
-        bizSnapshot: q.bizSnapshot as unknown as Record<string, unknown>,
-        idempotencyKey: input.idempotencyKey,
-      });
-    },
-
     async previewRenewal(
       ctx: TenantContext,
       input: {
         readonly billingCycle?: BillingCycle;
         readonly targetPlanCode?: PlanCode;
-        readonly retainedAddonIds?: readonly SubscriptionAddonId[];
       },
     ) {
       const q = await buildRenewalQuote(ctx, input);
@@ -774,7 +677,6 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
         lineItems: q.lineItems,
         totalListMicros: q.totalListMicros,
         totalPayMicros: q.totalPayMicros,
-        warning: q.warning,
       };
     },
 
@@ -783,7 +685,6 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
       input: {
         readonly billingCycle?: BillingCycle;
         readonly targetPlanCode?: PlanCode;
-        readonly retainedAddonIds?: readonly SubscriptionAddonId[];
         readonly idempotencyKey: string;
       },
     ) {
@@ -800,7 +701,7 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
         payableAmountMicros: q.totalPayMicros,
         itemsSnapshot: q.lineItems.map((l) => ({
           skuCode: l.skuCode,
-          name: l.skuType === 'PLAN' ? `主套餐续费（${targetName}）` : `增购项续费（${l.skuCode}）`,
+          name: `主套餐续费（${targetName}）`,
           quantity: l.quantity,
           unitPriceMicros: Math.trunc(l.payAmountMicros / Math.max(1, l.quantity)),
           subtotalMicros: l.payAmountMicros,
@@ -808,18 +709,18 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
         bizPayload: {
           targetPlanCode: q.targetPlanCode,
           billingCycle: q.targetBillingCycle,
-          retainedAddonIds: q.bizSnapshot.renewalContext?.retainedAddonIds ?? [],
         },
         bizSnapshot: q.bizSnapshot as unknown as Record<string, unknown>,
         idempotencyKey: input.idempotencyKey,
       });
     },
 
-    /** FR-07：提交预约下周期降级（仅标记目标并返回超额预警，不立即剥夺当期高配权益） */
+    /** 提交预约下周期降级（降级无损：不冻结门店与子账号，禁止大客户自助预约降级） */
     async scheduleDowngrade(ctx: TenantContext, input: SubscriptionDowngradeBody) {
       const now = new Date();
       return deps.subStore.runInTenantTx(ctx.tenantId, async (tx) => {
         const sub = await deps.subStore.ensureAndLockSubscription(tx, ctx.tenantId, now);
+        assertNotEnterpriseContract(sub.planCode);
         if (sub.status !== 'ACTIVE' && sub.status !== 'PENDING_DOWNGRADE') {
           throw AppError.of({
             code: 'SUBSCRIPTION_DOWNGRADE_NOT_ALLOWED',
@@ -836,6 +737,7 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
         }
         if (
           input.targetPlanCode === 'TRIAL' ||
+          input.targetPlanCode === 'ENTERPRISE' ||
           PLAN_CODE_RANKS[input.targetPlanCode] >= PLAN_CODE_RANKS[sub.planCode]
         ) {
           throw AppError.of({
@@ -844,9 +746,6 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
             message: `目标套餐 ${input.targetPlanCode} 必须低于当前套餐 ${sub.planCode} 且不可降级至体验版`,
           });
         }
-
-        const activeAddons = await deps.subStore.listActiveAddons(tx, ctx.tenantId, now);
-        const warning = await computeExcessWarning(ctx.tenantId, input.targetPlanCode, activeAddons, now);
 
         const updated = await deps.subStore.updateSubscription(tx, ctx.tenantId, {
           status: 'PENDING_DOWNGRADE',
@@ -865,7 +764,7 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
           targetId: updated.id,
           traceId: ctx.traceId,
           beforeSnapshot: { status: sub.status, planCode: sub.planCode, pendingPlanCode: sub.pendingPlanCode },
-          afterSnapshot: { status: updated.status, pendingPlanCode: updated.pendingPlanCode, warning },
+          afterSnapshot: { status: updated.status, pendingPlanCode: updated.pendingPlanCode },
         });
 
         return {
@@ -873,12 +772,11 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
           currentPlanCode: updated.planCode,
           pendingPlanCode: updated.pendingPlanCode,
           currentPeriodEnd: updated.currentPeriodEnd.toISOString(),
-          warning,
         };
       });
     },
 
-    /** FR-08：取消尚未提前续费承接的预约降级，恢复 ACTIVE */
+    /** 取消尚未提前续费承接的预约降级，恢复 ACTIVE */
     async cancelDowngrade(ctx: TenantContext) {
       const now = new Date();
       return deps.subStore.runInTenantTx(ctx.tenantId, async (tx) => {

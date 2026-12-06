@@ -20,7 +20,7 @@ function toSku(skuCode: string): PricingCatalogSkuView {
   };
 }
 
-describe('packages/billing subscription-pricing (AC-03 & BR-06/BR-07)', () => {
+describe('packages/billing subscription-pricing (v2)', () => {
   it('addCalendarMonths 应正确钳位月末日期防止 1/31 + 1 月跳 3 月', () => {
     const jan31 = new Date('2026-01-31T08:00:00Z');
     expect(addCalendarMonths(jan31, 1).toISOString()).toBe('2026-02-28T08:00:00.000Z');
@@ -28,87 +28,88 @@ describe('packages/billing subscription-pricing (AC-03 & BR-06/BR-07)', () => {
     expect(addCalendarMonths(jan31, 12).toISOString()).toBe('2027-01-31T08:00:00.000Z');
   });
 
-  it('同周期年付升级（STARTER -> GROWTH）应按剩余比例补差并同步补发年付额外赠分差额', () => {
+  it('同周期年付升级（LITE -> PRO）应按剩余比例补差并同步补发年付额外赠分差额', () => {
     const res = calculateSubscriptionUpgradeQuote({
-      fromSku: toSku('PLAN_STARTER'),
-      toSku: toSku('PLAN_GROWTH'),
+      fromSku: toSku('PLAN_LITE'),
+      toSku: toSku('PLAN_PRO'),
       currentCycle: 'YEARLY',
       targetCycle: 'YEARLY',
       remainingPeriodDays: 180,
       totalPeriodDays: 365,
       remainingBillMonthDays: 15,
       totalBillMonthDays: 30,
-      activeAddons: [],
     });
     expect(res.upgradeMode).toBe('SAME_CYCLE');
-    // STARTER 年付 299*12*0.8 = 2870.4 元；GROWTH 年付 699*12*0.8 = 6710.4 元
-    // oldResidual = floor(2_870_400_000 * 180 / 365) = 1_415_539_726
-    // newProrated = floor(6_710_400_000 * 180 / 365) = 3_309_238_356
-    expect(res.oldResidualMicros).toBe(1_415_539_726);
-    expect(res.planPayDeltaMicros).toBe(3_309_238_356 - 1_415_539_726);
-    // 当月差额 (45000 - 15000) * 15 / 30 = 15000
-    expect(res.immediateMonthlyGrantPoints).toBe(15_000);
-    // 年付额外赠分差额 floor((45000 - 15000) * 180 / 365) = 14794
-    expect(res.immediateYearlyBonusPoints).toBe(14_794);
+    // LITE 年付 199*12*0.8 = 1910.4 元；PRO 年付 599*12*0.8 = 5750.4 元
+    // oldResidual = floor(1_910_400_000 * 180 / 365) = 942_115_068
+    // newProrated = floor(5_750_400_000 * 180 / 365) = 2_835_813_698
+    expect(res.oldResidualMicros).toBe(942_115_068);
+    expect(res.planPayDeltaMicros).toBe(2_835_813_698 - 942_115_068);
+    // 当月差额 (55000 - 15000) * 15 / 30 = 20000
+    expect(res.immediateMonthlyGrantPoints).toBe(20_000);
+    // 年付额外赠分差额 floor((55000 - 15000) * 180 / 365) = 19726
+    expect(res.immediateYearlyBonusPoints).toBe(19_726);
   });
 
-  it('短周期直升长周期（STARTER 月付 -> GROWTH 年付）应抵扣残值并纳入 Add-on 对齐补差', () => {
-    const res = calculateSubscriptionUpgradeQuote({
-      fromSku: toSku('PLAN_STARTER'),
-      toSku: toSku('PLAN_GROWTH'),
+  it('AC-03 / BR-04: 首月特惠 ¥99 途中升档 PRO 及同档短升长转 LITE 年付必须严格按实付 ¥99 折算残值', () => {
+    const promoToPro = calculateSubscriptionUpgradeQuote({
+      fromSku: toSku('PLAN_LITE'),
+      toSku: toSku('PLAN_PRO'),
+      currentCycle: 'MONTHLY',
+      targetCycle: 'MONTHLY',
+      remainingPeriodDays: 15,
+      totalPeriodDays: 30,
+      remainingBillMonthDays: 15,
+      totalBillMonthDays: 30,
+      actualCurrentPeriodPaidMicros: 99_000_000,
+    });
+    expect(promoToPro.upgradeMode).toBe('SAME_CYCLE');
+    // 旧残值按 99 元折算 = 49.5 元（绝非 199/2 = 99.5 元）
+    expect(promoToPro.oldResidualMicros).toBe(49_500_000);
+    // PRO 半月折算 = 299.5 元 -> 补差 250 元
+    expect(promoToPro.planPayDeltaMicros).toBe(299_500_000 - 49_500_000);
+
+    const promoToLiteYearly = calculateSubscriptionUpgradeQuote({
+      fromSku: toSku('PLAN_LITE'),
+      toSku: toSku('PLAN_LITE'),
       currentCycle: 'MONTHLY',
       targetCycle: 'YEARLY',
       remainingPeriodDays: 15,
       totalPeriodDays: 30,
       remainingBillMonthDays: 15,
       totalBillMonthDays: 30,
-      activeAddons: [
-        {
-          addonId: 'add_1',
-          skuCode: 'ADDON_EXTRA_STORE',
-          skuVersion: 1,
-          quantity: 1,
-          monthlyUnitPriceMicros: 99_000_000,
-        },
-      ],
+      actualCurrentPeriodPaidMicros: 99_000_000,
     });
-    expect(res.upgradeMode).toBe('SHORT_TO_LONG');
-    expect(res.oldResidualMicros).toBe(149_500_000);
-    expect(res.planPayDeltaMicros).toBe(6_710_400_000 - 149_500_000);
-    expect(res.addonAlignLines).toHaveLength(1);
-    // Add-on 新 12 月 = 99*12 = 1188 元，旧残值 = 99*15/30 = 49.5 元 -> 补差 1138.5 元
-    expect(res.addonAlignLines[0]!.alignDeltaMicros).toBe(1_138_500_000);
-    expect(res.totalPayDeltaMicros).toBe(res.planPayDeltaMicros + 1_138_500_000);
-    expect(res.immediateMonthlyGrantPoints).toBe(45_000);
-    expect(res.immediateYearlyBonusPoints).toBe(45_000);
+    expect(promoToLiteYearly.upgradeMode).toBe('SHORT_TO_LONG');
+    expect(promoToLiteYearly.oldResidualMicros).toBe(49_500_000);
+    expect(promoToLiteYearly.planPayDeltaMicros).toBe(1_910_400_000 - 49_500_000);
+    expect(promoToLiteYearly.totalPayDeltaMicros).toBe(1_910_400_000 - 49_500_000);
   });
 
   it('长周期变短周期或反向降档升级应被 409 拒绝', () => {
     expect(() =>
       calculateSubscriptionUpgradeQuote({
-        fromSku: toSku('PLAN_GROWTH'),
-        toSku: toSku('PLAN_GROWTH'),
+        fromSku: toSku('PLAN_PRO'),
+        toSku: toSku('PLAN_PRO'),
         currentCycle: 'YEARLY',
         targetCycle: 'MONTHLY',
         remainingPeriodDays: 100,
         totalPeriodDays: 365,
         remainingBillMonthDays: 10,
         totalBillMonthDays: 30,
-        activeAddons: [],
       }),
     ).toThrow(/禁止从长计费周期反向切换为短计费周期/);
 
     expect(() =>
       calculateSubscriptionUpgradeQuote({
-        fromSku: toSku('PLAN_GROWTH'),
-        toSku: toSku('PLAN_STARTER'),
+        fromSku: toSku('PLAN_PRO'),
+        toSku: toSku('PLAN_LITE'),
         currentCycle: 'MONTHLY',
         targetCycle: 'YEARLY',
         remainingPeriodDays: 15,
         totalPeriodDays: 30,
         remainingBillMonthDays: 15,
         totalBillMonthDays: 30,
-        activeAddons: [],
       }),
     ).toThrow(/不允许降低套餐档位/);
   });

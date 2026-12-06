@@ -1,5 +1,4 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy, Download, Link2, MoreHorizontal, Plus } from 'lucide-react';
 import QRCode from 'qrcode';
@@ -9,7 +8,7 @@ import {
   USER_ROLE_LABELS,
   type MerchantSubRole,
 } from '@lingshu/shared/enums';
-import { Drawer, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, EmptyState, Button, FormField, InlineCallout, Card, LightTable, Modal, PageSkeleton, PhoneInput, SelectInput, StatusBadge, TextInput, UnderlineTabs, toast, Text, Surface, linkClassName } from '@lingshu/ui';
+import { Drawer, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, EmptyState, Button, FormField, InlineCallout, Card, LightTable, Modal, PageSkeleton, PhoneInput, SelectInput, StatusBadge, TextInput, UnderlineTabs, toast, Text, Surface } from '@lingshu/ui';
 import {
   MerchantApiError,
   merchantTeamApi,
@@ -35,7 +34,6 @@ function formatDateTime(iso: string): string {
 }
 
 export function TeamSettingsPage() {
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { tenant, stores: activeStores } = useMerchantSession();
   const isReadOnlyFrozen = Boolean(tenant?.isFrozen || tenant?.status === 'FROZEN_READONLY');
@@ -74,7 +72,6 @@ export function TeamSettingsPage() {
   const [approveStoreId, setApproveStoreId] = useState<StoreId | ''>('');
   const [rejectTarget, setRejectTarget] = useState<TeamJoinRequestDto | null>(null);
   const [rejectReason, setRejectReason] = useState('');
-  const [quotaModalMsg, setQuotaModalMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (!storeId && activeStores[0]) {
@@ -164,11 +161,6 @@ export function TeamSettingsPage() {
       await invalidateTeam();
     },
     onError: (err) => {
-      if (err instanceof MerchantApiError && err.code === 'QUOTA_EXCEEDED') {
-        setMemberDrawerOpen(false);
-        setQuotaModalMsg(err.message);
-        return;
-      }
       setMemberFormError(err instanceof MerchantApiError ? err.message : '操作失败，请稍后重试');
     },
   });
@@ -192,10 +184,6 @@ export function TeamSettingsPage() {
       await invalidateTeam();
     },
     onError: (err) => {
-      if (err instanceof MerchantApiError && err.code === 'QUOTA_EXCEEDED') {
-        setQuotaModalMsg(err.message);
-        return;
-      }
       toast.error(err instanceof MerchantApiError ? err.message : '启用失败，请稍后重试');
     },
   });
@@ -260,11 +248,6 @@ export function TeamSettingsPage() {
       await invalidateTeam();
     },
     onError: (err) => {
-      if (err instanceof MerchantApiError && err.code === 'QUOTA_EXCEEDED') {
-        setApproveTarget(null);
-        setQuotaModalMsg(err.message);
-        return;
-      }
       toast.error(err instanceof MerchantApiError ? err.message : '审批通过失败');
     },
   });
@@ -340,7 +323,6 @@ export function TeamSettingsPage() {
   }
 
   const { items: members, quota, pendingJoinRequestCount } = membersQuery.data;
-  const isSubAccountFull = quota.activeCount >= quota.maxSubAccounts;
 
   return (
     <div className="space-y-4">
@@ -350,15 +332,10 @@ export function TeamSettingsPage() {
             <Text tone="muted">
               启用中子账号{' '}
               <Text as="strong" mono weight="semibold" tone="default">
-                {quota.activeCount} / {quota.maxSubAccounts}
+                {quota.activeCount}
               </Text>{' '}
-              人（不含企业主理人） · {quota.planName}
+              人（不含企业主理人）
             </Text>
-            {isSubAccountFull ? (
-              <Link to="/settings/billing" className={linkClassName({ tone: 'warning', size: 'label' })}>
-                升级套餐
-              </Link>
-            ) : null}
           </Text>
 
           <div className="flex items-center gap-2">
@@ -797,12 +774,6 @@ export function TeamSettingsPage() {
         description="生成有效期内可多人使用的邀请链接与二维码，员工自助申请后由您审批开通"
       >
         <div className="space-y-5">
-          {isSubAccountFull ? (
-            <InlineCallout tone="warn">
-              当前子账号配额已满（{quota.activeCount} / {quota.maxSubAccounts}），仍可发送邀请收集申请；审批通过前需升级套餐或停用闲置账号。
-            </InlineCallout>
-          ) : null}
-
           <Surface radius="lg" border="outline" className="space-y-3 p-4">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <FormField label="预设角色">
@@ -1125,41 +1096,6 @@ export function TeamSettingsPage() {
             />
           )}
         </FormField>
-      </Modal>
-
-      {/* 子账号配额超限弹窗 */}
-      <Modal
-        open={quotaModalMsg !== null}
-        onOpenChange={(open) => {
-          if (!open) setQuotaModalMsg(null);
-        }}
-        title="子账号配额已达上限"
-        description={quotaModalMsg ?? undefined}
-        footer={
-          <div className="flex items-center justify-end gap-2">
-            <Button type="button" variant="secondary" onClick={() => setQuotaModalMsg(null)}>
-              我知道了
-            </Button>
-            <Button
-              type="button"
-              variant="primary"
-              onClick={() => {
-                setQuotaModalMsg(null);
-                void navigate('/settings/billing');
-              }}
-            >
-              前往升级套餐
-            </Button>
-          </div>
-        }
-      >
-        <Text as="p" size="label" tone="muted">
-          当前已启用{' '}
-          <Text as="strong" mono tone="default">
-            {quota.activeCount} / {quota.maxSubAccounts}
-          </Text>{' '}
-          名子账号（{quota.planName}）。升级套餐或停用闲置账号后即可继续添加或审批通过。
-        </Text>
       </Modal>
     </div>
   );

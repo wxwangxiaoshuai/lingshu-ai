@@ -13,7 +13,7 @@ import {
 
 /**
  * 动态 SKU 商业化纯函数算价与购买资格求值引擎（零 I/O，全 BigInt 整数运算）
- * 覆盖：周期实付价、途中升级 Proration、Add-on 同日对齐折算、积分包单点折算价值与资格求值
+ * 覆盖：周期实付价、途中升级 Proration、算力加油包档位折扣（BigInt 向上取整）与资格求值
  */
 
 const BPS_BIGINT = BigInt(BPS_BASE);
@@ -55,6 +55,17 @@ export interface SkuCycleQuoteResult {
   readonly effectiveUnitValueMicros: number | null;
 }
 
+export interface CreditPackQuoteResult {
+  readonly skuCode: string;
+  readonly skuVersion: number;
+  readonly quantity: number;
+  readonly discountBps: number;
+  readonly listAmountMicros: number;
+  readonly payAmountMicros: number;
+  readonly grantPoints: number;
+  readonly effectiveUnitValueMicros: number;
+}
+
 export interface DynamicUpgradeProrationResult {
   readonly fromSkuCode: string;
   readonly fromSkuVersion: number;
@@ -69,16 +80,6 @@ export interface DynamicUpgradeProrationResult {
   readonly newProratedMicros: number;
   readonly payDeltaMicros: number;
   readonly bonusGrantPoints: number;
-}
-
-export interface DynamicAddonQuoteResult {
-  readonly addonSkuCode: string;
-  readonly addonSkuVersion: number;
-  readonly quantity: number;
-  readonly remainingDays: number;
-  readonly cycleDays: number;
-  readonly monthlyUnitPriceMicros: number;
-  readonly payAmountMicros: number;
 }
 
 export interface TenantEligibilityFacts {
@@ -104,7 +105,7 @@ export function calculateSkuCycleQuote(
 ): SkuCycleQuoteResult {
   const baseMicros = BigInt(Math.max(0, Math.trunc(sku.basePriceMicros)));
 
-  if (sku.skuType === 'TRIAL_PACK' || sku.skuType === 'CREDIT_PACK' || sku.skuType === 'ADDON') {
+  if (sku.skuType === 'TRIAL_PACK' || sku.skuType === 'CREDIT_PACK') {
     const grantPoints = Math.max(0, Math.trunc(sku.payload.grantPoints ?? sku.payload.monthlyGrantPoints ?? 0));
     const effectiveUnitValueMicros =
       sku.skuType === 'CREDIT_PACK' && grantPoints > 0
@@ -158,8 +159,45 @@ export function calculateSkuCycleQuote(
 }
 
 /**
+ * 算力加油包档位折扣算价纯函数（FR-03 / BR-06 / NFR-01）：
+ * 强制使用 BigInt 单次向上取整：ceil(basePriceMicros * quantity * discountBps / 10000)，
+ * 并按折后实付计算 effectiveUnitValueMicros = floor(payAmount / totalPoints)。
+ */
+export function calculateCreditPackQuote(params: {
+  readonly sku: PricingCatalogSkuView;
+  readonly quantity: number;
+  readonly creditPackDiscountBps?: number;
+}): CreditPackQuoteResult {
+  if (params.sku.skuType !== 'CREDIT_PACK') {
+    throw AppError.validation({ skuCode: ['目标商品不是算力加油包（CREDIT_PACK）'] });
+  }
+  const qty = Math.max(1, Math.trunc(params.quantity));
+  const discountBps = Math.max(
+    1_000,
+    Math.min(BPS_BASE, Math.trunc(params.creditPackDiscountBps ?? BPS_BASE)),
+  );
+  const listAmount = BigInt(Math.max(0, Math.trunc(params.sku.basePriceMicros))) * BigInt(qty);
+  // BigInt 单次向上取整，杜绝浮点精度漂移
+  const payAmount = (listAmount * BigInt(discountBps) + (BPS_BIGINT - 1n)) / BPS_BIGINT;
+  const grantPoints = Math.max(0, Math.trunc(params.sku.payload.grantPoints ?? 0)) * qty;
+  const effectiveUnitValueMicros =
+    grantPoints > 0 ? toSafeInteger(payAmount / BigInt(grantPoints), '单点折算价值') : 0;
+
+  return {
+    skuCode: params.sku.skuCode,
+    skuVersion: params.sku.version,
+    quantity: qty,
+    discountBps,
+    listAmountMicros: toSafeInteger(listAmount, '加油包原价'),
+    payAmountMicros: toSafeInteger(payAmount, '加油包折后实付价'),
+    grantPoints,
+    effectiveUnitValueMicros,
+  };
+}
+
+/**
  * 途中升级补差计算（Proration）：
- * 强制校验 PlanCode 权威等级序（TRIAL < STARTER < GROWTH < FLAGSHIP），防倒挂算价
+ * 强制校验 PlanCode 权威等级序（TRIAL < LITE < PRO < ENTERPRISE），防倒挂算价
  */
 export function calculateDynamicUpgradeProration(params: {
   readonly fromSku: PricingCatalogSkuView;
@@ -208,36 +246,6 @@ export function calculateDynamicUpgradeProration(params: {
     newProratedMicros: toSafeInteger(newProrated, '新周期折算价'),
     payDeltaMicros: toSafeInteger(payDelta, '升级补差价'),
     bonusGrantPoints,
-  };
-}
-
-/** Add-on 增购同日到期对齐折算（Co-termination） */
-export function calculateDynamicAddonQuote(params: {
-  readonly addonSku: PricingCatalogSkuView;
-  readonly quantity: number;
-  readonly remainingDays: number;
-  readonly cycleDays?: number;
-}): DynamicAddonQuoteResult {
-  if (params.addonSku.skuType !== 'ADDON') {
-    throw AppError.validation({ addonSkuCode: ['目标商品不是 ADDON 增购项'] });
-  }
-  const qty = Math.trunc(params.quantity);
-  if (qty < 1) {
-    throw AppError.validation({ quantity: ['增购数量必须为正整数'] });
-  }
-  const cycleDays = BigInt(Math.max(1, Math.trunc(params.cycleDays ?? 30)));
-  const remain = BigInt(Math.max(0, Math.trunc(params.remainingDays)));
-  const unitMicros = BigInt(Math.max(0, Math.trunc(params.addonSku.basePriceMicros)));
-  const payAmount = (unitMicros * BigInt(qty) * remain) / cycleDays;
-
-  return {
-    addonSkuCode: params.addonSku.skuCode,
-    addonSkuVersion: params.addonSku.version,
-    quantity: qty,
-    remainingDays: Number(remain),
-    cycleDays: Number(cycleDays),
-    monthlyUnitPriceMicros: toSafeInteger(unitMicros, '增购单价'),
-    payAmountMicros: toSafeInteger(payAmount, '增购实付价'),
   };
 }
 

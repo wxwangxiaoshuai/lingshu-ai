@@ -171,7 +171,7 @@ export function createInMemoryTeamInviteStore(
           current: activeSubCount,
           limit: quota.maxSubAccounts,
           planCode: quota.planCode,
-          message: `当前套餐最多支持 ${quota.maxSubAccounts} 名启用中子账号，请升级套餐或增购子账号配额。`,
+          message: '已达系统防滥用上限，如需扩容请联系客服',
         });
       }
       if ([...state.users.values()].some((u) => u.mobile === reqRec.mobile)) {

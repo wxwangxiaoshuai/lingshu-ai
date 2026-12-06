@@ -1,12 +1,13 @@
-import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, lte, ne, sql } from 'drizzle-orm';
 import {
   IdFactory,
   type BillingCycle,
+  type BucketId,
+  type LedgerId,
   type OrderId,
   type PlanCode,
   type RefundOrderId,
-  type SubscriptionAddonId,
-  type SubscriptionAddonStatus,
+  type SubscriptionCarryoverStatus,
   type SubscriptionCreditGrantType,
   type SubscriptionCreditScheduleId,
   type SubscriptionId,
@@ -19,14 +20,14 @@ import {
 } from '@lingshu/shared';
 import type { TenantTx } from '../client.js';
 import {
-  subscriptionAddons,
+  subscriptionCreditCarryovers,
   subscriptionCreditSchedules,
   subscriptionRefundRecords,
   subscriptions,
 } from '../schema/billing.js';
 
 export type SubscriptionRow = typeof subscriptions.$inferSelect;
-export type SubscriptionAddonRow = typeof subscriptionAddons.$inferSelect;
+export type SubscriptionCreditCarryoverRow = typeof subscriptionCreditCarryovers.$inferSelect;
 export type SubscriptionCreditScheduleRow = typeof subscriptionCreditSchedules.$inferSelect;
 export type SubscriptionRefundRecordRow = typeof subscriptionRefundRecords.$inferSelect;
 
@@ -47,18 +48,21 @@ export interface UpdateSubscriptionFields {
   readonly gracePeriodEnd?: Date | null;
   readonly frozenAt?: Date | null;
   readonly lastOrderId?: string | null;
+  readonly hasEverSubscribedFormal?: boolean;
+  readonly currentPeriodPaidMicros?: number | null;
 }
 
-export interface CreateAddonInput {
-  readonly subscriptionId: SubscriptionId;
-  readonly addonCode: string;
-  readonly skuCode: string;
-  readonly skuVersion: number;
-  readonly quantity: number;
-  readonly unitPriceMicros: number;
+export interface InsertCreditCarryoverInput {
+  readonly sourceBucketId: BucketId;
   readonly sourceOrderId: string;
-  readonly quotaSnapshot: Record<string, unknown>;
-  readonly expiresAt: Date;
+  readonly expiredPoints: number;
+  readonly carryoverRateBps: number;
+  readonly carryoverPoints: number;
+  readonly status: SubscriptionCarryoverStatus;
+  readonly skipReason: string | null;
+  readonly carryoverBucketId: BucketId | null;
+  readonly creditLedgerId: LedgerId | null;
+  readonly processedAt: Date;
 }
 
 export interface CreateCreditScheduleInput {
@@ -143,101 +147,50 @@ export const subscriptionRepository = {
     return rows[0]!;
   },
 
-  async listActiveAddons(tx: TenantTx, tenantId: TenantId, now: Date): Promise<SubscriptionAddonRow[]> {
-    return tx
-      .select()
-      .from(subscriptionAddons)
-      .where(
-        and(
-          eq(subscriptionAddons.tenantId, tenantId),
-          eq(subscriptionAddons.status, 'ACTIVE'),
-          gt(subscriptionAddons.expiresAt, now),
-        ),
-      )
-      .orderBy(asc(subscriptionAddons.createdAt), asc(subscriptionAddons.id));
-  },
-
-  async listAddonsBySourceOrder(
+  /** 批量查询本租户已评估结转过的来源积分桶 ID 集合（含 GRANTED 与 SKIPPED） */
+  async findProcessedCarryoverBucketIds(
     tx: TenantTx,
     tenantId: TenantId,
-    sourceOrderId: string,
-  ): Promise<SubscriptionAddonRow[]> {
-    return tx
-      .select()
-      .from(subscriptionAddons)
-      .where(
-        and(
-          eq(subscriptionAddons.tenantId, tenantId),
-          eq(subscriptionAddons.sourceOrderId, sourceOrderId),
-        ),
-      )
-      .orderBy(asc(subscriptionAddons.createdAt));
-  },
-
-  async insertAddon(tx: TenantTx, tenantId: TenantId, input: CreateAddonInput): Promise<SubscriptionAddonRow> {
+    sourceBucketIds: readonly BucketId[],
+  ): Promise<Set<BucketId>> {
+    if (sourceBucketIds.length === 0) return new Set();
     const rows = await tx
-      .insert(subscriptionAddons)
-      .values({
-        id: IdFactory.subscriptionAddon(),
-        tenantId,
-        subscriptionId: input.subscriptionId,
-        addonCode: input.addonCode,
-        skuCode: input.skuCode,
-        skuVersion: input.skuVersion,
-        quantity: input.quantity,
-        unitPriceMicros: input.unitPriceMicros,
-        status: 'ACTIVE',
-        sourceOrderId: input.sourceOrderId,
-        quotaSnapshot: input.quotaSnapshot,
-        expiresAt: input.expiresAt,
-      })
-      .returning();
-    return rows[0]!;
-  },
-
-  async updateAddonsExpiresAt(
-    tx: TenantTx,
-    tenantId: TenantId,
-    addonIds: readonly SubscriptionAddonId[],
-    expiresAt: Date,
-  ): Promise<void> {
-    if (addonIds.length === 0) return;
-    await tx
-      .update(subscriptionAddons)
-      .set({ expiresAt, updatedAt: new Date() })
-      .where(and(eq(subscriptionAddons.tenantId, tenantId), inArray(subscriptionAddons.id, [...addonIds])));
-  },
-
-  async updateAddonsStatus(
-    tx: TenantTx,
-    tenantId: TenantId,
-    addonIds: readonly SubscriptionAddonId[],
-    status: SubscriptionAddonStatus,
-    revokedAt?: Date,
-  ): Promise<void> {
-    if (addonIds.length === 0) return;
-    await tx
-      .update(subscriptionAddons)
-      .set({
-        status,
-        ...(revokedAt !== undefined ? { revokedAt } : {}),
-        updatedAt: new Date(),
-      })
-      .where(and(eq(subscriptionAddons.tenantId, tenantId), inArray(subscriptionAddons.id, [...addonIds])));
-  },
-
-  async expireDueAddons(tx: TenantTx, tenantId: TenantId, now: Date): Promise<SubscriptionAddonRow[]> {
-    return tx
-      .update(subscriptionAddons)
-      .set({ status: 'EXPIRED', updatedAt: now })
+      .select({ sourceBucketId: subscriptionCreditCarryovers.sourceBucketId })
+      .from(subscriptionCreditCarryovers)
       .where(
         and(
-          eq(subscriptionAddons.tenantId, tenantId),
-          eq(subscriptionAddons.status, 'ACTIVE'),
-          lte(subscriptionAddons.expiresAt, now),
+          eq(subscriptionCreditCarryovers.tenantId, tenantId),
+          inArray(subscriptionCreditCarryovers.sourceBucketId, [...sourceBucketIds]),
         ),
-      )
-      .returning();
+      );
+    return new Set(rows.map((r) => r.sourceBucketId as BucketId));
+  },
+
+  /** 幂等写入单原桶结转评估记录（依赖 uq_sub_carryover_tenant_source_bucket 防重复） */
+  async insertCarryoverRecordIdempotent(
+    tx: TenantTx,
+    tenantId: TenantId,
+    input: InsertCreditCarryoverInput,
+  ): Promise<void> {
+    await tx
+      .insert(subscriptionCreditCarryovers)
+      .values({
+        id: IdFactory.subscriptionCreditCarryover(),
+        tenantId,
+        sourceBucketId: input.sourceBucketId,
+        sourceOrderId: input.sourceOrderId,
+        expiredPoints: input.expiredPoints,
+        carryoverRateBps: input.carryoverRateBps,
+        carryoverPoints: input.carryoverPoints,
+        status: input.status,
+        skipReason: input.skipReason,
+        carryoverBucketId: input.carryoverBucketId,
+        creditLedgerId: input.creditLedgerId,
+        processedAt: input.processedAt,
+      })
+      .onConflictDoNothing({
+        target: [subscriptionCreditCarryovers.tenantId, subscriptionCreditCarryovers.sourceBucketId],
+      });
   },
 
   async insertCreditSchedulesIdempotent(
@@ -590,14 +543,8 @@ export const subscriptionRepository = {
         ),
       )
       .limit(limit);
-    const addonDue = await tx
-      .select({ tenantId: subscriptionAddons.tenantId })
-      .from(subscriptionAddons)
-      .where(and(eq(subscriptionAddons.status, 'ACTIVE'), lte(subscriptionAddons.expiresAt, now)))
-      .limit(limit);
-
     const set = new Set<TenantId>();
-    for (const r of [...trialDue, ...activeDue, ...graceDue, ...archiveDue, ...addonDue]) {
+    for (const r of [...trialDue, ...activeDue, ...graceDue, ...archiveDue]) {
       set.add(r.tenantId as TenantId);
     }
     return [...set];

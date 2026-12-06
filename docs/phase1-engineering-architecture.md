@@ -76,13 +76,13 @@ lingshu-ai/
 |---|---|---|
 | **租户与认证（KYB）** | `tenants`, `stores`, `users`, `kyb_verifications`, `cos_files` | 两级租户、多门店、RBAC 角色；企业实名认证（阿里云四要素 + 腾讯慧眼 + 2 次自动核验与人工复审，通过 `OrderQueryPort` 校验已付费门槛，与订阅正交解耦）；通用 COS 租户隔离直传元数据 |
 | **支付与订单中心** | `orders`, `payment_transactions`, `refund_orders` | **业务无关**的 1:N 商业化交易三表（全部 `BIGINT` 微元、`FORCE RLS`、无物理外键）：`orders` 存 `bizDomain`/`bizType`/`bizRefId`、价格三元组、`itemsSnapshot` 与正交双状态（`paymentStatus` × `fulfillmentStatus`）；`payment_transactions` 存多渠道支付尝试（≤32 位 `outTradeNo`、`DUPLICATE_PAID` 双付隔离）；`refund_orders` 存部分/全额及双付原路退款流水 |
-| **订阅与双账本** | `subscriptions`, `subscription_addons`, `credit_buckets`, `credit_ledger`, `telecom_ledger`, `pricing_rate_cards` | 四档套餐（含 `TRIAL_99` 首次体验）、同日对齐 Add-on；多 Bucket 积分池（临期赠分/月赠/加油包/透支缓冲）；复式记账流水（含 `idempotency_key`、`cost_cny_micros`、`revenue_cny_micros`）；通过 `OrderFulfillmentRegistry` 订阅订单中心履约 |
+| **订阅与双账本** | `subscriptions`, `subscription_credit_schedules`, `subscription_credit_carryovers`, `subscription_refund_records`, `catalog_skus`, `pricing_meters`, `credit_buckets`, `credit_ledger`, `telecom_ledger` | 四档套餐（`TRIAL / LITE / PRO / ENTERPRISE`，零月付 Add-on、降级无损、首月 ¥99 防套利、加油包 85 折、月赠 50% 单周期结转）；多 Bucket 积分池（体验赠分/月赠与结转/加油包/透支缓冲）；复式记账流水（含 `idempotency_key`、`cost_cny_micros`、`revenue_cny_micros`）；独立通讯余额物理隔离；通过 `OrderFulfillmentRegistry` 订阅订单中心履约 |
 | **Agent 与观测回放** | `sessions`, `session_handoffs`, `hitl_approvals`, `desktop_nodes`, `social_accounts` | `sessions` 存元数据索引 + 腾讯云 COS 归档路径；`session_handoffs` 按 `lead_id` 关联跨 Agent 会话；`hitl_approvals` 记录 L1/L2 审批及老板改稿 diff |
 | **业务与数据飞轮** | `brand_kb_chunks`, `geo_probes`, `content_jobs`, `leads`, `tenant_skills` | `brand_kb_chunks` 存 pgvector 向量切片；`geo_probes` 存各 AI 引擎探测排名；`leads` 存活码归因与生命周期；`tenant_skills` 存租户私有/官方热加载 Skill |
 
 **企业认证按业务触发。** 注册、浏览、基础功能及草稿准备无需完成企业认证。直播在开通直播权限时检查，AI 外呼在申请线路时检查。已有线路但尚未完成所需认证时，在启用正式外呼任务前检查。各能力接入时以实际供应商要求确定首个需要企业资质的动作，并在服务端执行检查。
 
-同一租户内同一企业主体复用认证结果。套餐权益、企业认证、合规与计费各自检查，展示认证提示不触发任务计量。落地时核查现有 `KYB_TRIAL` 状态对试用和订阅的影响，确保未认证用户可使用基础功能。
+同一租户内同一企业主体复用认证结果。套餐权益、企业认证、合规与计费各自检查，展示认证提示不触发任务计量。KYB 与商业订阅（`INACTIVE -> TRIAL -> ACTIVE`）100% 正交解耦，未认证用户可正常购买体验包与正式套餐并使用基础功能。
 
 ---
 

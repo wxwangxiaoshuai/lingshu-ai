@@ -31,6 +31,7 @@ export interface CreditInflowParams {
   readonly storeId: StoreId | null;
   readonly actorId: UserId;
   readonly meta: Record<string, unknown>;
+  readonly now?: Date;
 }
 
 /** 统一入账内部编排（先还透支债 + 余量建桶），供 grantCredits(GRANT) 与正向 adjustCredits(ADJUST) 复用 */
@@ -69,7 +70,7 @@ export async function applyCreditInflowInTx(
     };
   }
 
-  const now = new Date();
+  const now = params.now ?? new Date();
   const { account: locked } = await helpers.lazyExpireBuckets(tx, params.tenantId, now);
 
   const repayPoints = Math.min(params.points, locked.overdraftPoints);
@@ -235,6 +236,7 @@ export function createCreditInflowService(deps: CreditServiceDeps, helpers: Cred
           storeId: input.storeId ?? ctx.storeId ?? null,
           actorId: input.actorId ?? ctx.userId,
           meta: input.meta ?? {},
+          now: input.now,
         });
 
       const txOut = input.tx

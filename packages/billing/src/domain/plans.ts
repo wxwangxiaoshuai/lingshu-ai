@@ -1,9 +1,9 @@
-import type { BillingCycle, PlanCode } from '@lingshu/shared';
+import type { BillingCycle, CatalogPurchaseChannel, PlanCode } from '@lingshu/shared';
 
 export type { BillingCycle, PlanCode };
 
 /**
- * 四档订阅套餐目录与纯函数算价引擎（零 I/O 依赖）
+ * 四档订阅套餐目录与纯函数算价引擎（商业模式 v2：雇佣 AI 增长小队，零 I/O 依赖）
  * 所有金额一律采用整数微元（1 元 = 1,000,000 微元），严禁浮点数精度漂移
  */
 
@@ -11,80 +11,114 @@ export interface PlanSpec {
   readonly code: PlanCode;
   readonly name: string;
   readonly rank: number;
-  /** 月付标价（微元） */
+  readonly purchaseChannel: CatalogPurchaseChannel;
+  /** 月付标价（微元）；ENTERPRISE 为仅管理端可见的内部默认指导价 */
   readonly monthlyPriceMicros: number;
+  /** 以下四项为防滥用软上限，降级绝不冻结门店或禁用子账号 */
   readonly maxStores: number;
   readonly maxSubAccounts: number;
   readonly maxDesktopNodes: number;
   readonly maxSocialAccounts: number;
-  readonly maxStorageGb: number;
-  /** 月度赠送算力积分 */
+  /** 免费素材空间额度（GB，超额按 storage.overage 日扣而非硬拦截） */
+  readonly freeStorageGb: number;
+  /** 云端 AI 任务并发上限 */
+  readonly cloudConcurrencyLimit: number;
+  /** 算力加油包档位折扣基点（10000=原价，8500=85折） */
+  readonly creditPackDiscountBps: number;
+  /** 原始月赠能量点单周期结转比例基点（5000=50%，0=不结转） */
+  readonly carryoverRateBps: number;
+  /** 是否允许跨档按次临时雇佣高阶 AI 员工 */
+  readonly allowTempHire: boolean;
+  /** 月度赠送能量点 */
   readonly monthlyGrantPoints: number;
   readonly enabledAgents: readonly string[];
 }
 
+const FULL_SQUAD_AGENTS = [
+  'orchestrator',
+  'acquisition',
+  'geo',
+  'wecom_basic',
+  'radar',
+  'voice_outbound',
+  'legal',
+  'live_host',
+  'multi_store_brain',
+  'private_skill',
+] as const;
+
 export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
   TRIAL: {
     code: 'TRIAL',
-    name: '新手体验版',
+    name: '面试体验版',
     rank: 0,
+    purchaseChannel: 'SELF_SERVE',
     monthlyPriceMicros: 9_900_000,
-    maxStores: 1,
-    maxSubAccounts: 1,
-    maxDesktopNodes: 1,
-    maxSocialAccounts: 2,
-    maxStorageGb: 5,
-    monthlyGrantPoints: 5_000,
-    enabledAgents: ['orchestrator', 'growth_trial'],
-  },
-  STARTER: {
-    code: 'STARTER',
-    name: '单店启航版',
-    rank: 1,
-    monthlyPriceMicros: 299_000_000,
-    maxStores: 1,
-    maxSubAccounts: 3,
-    maxDesktopNodes: 1,
-    maxSocialAccounts: 5,
-    maxStorageGb: 20,
-    monthlyGrantPoints: 15_000,
-    enabledAgents: ['orchestrator', 'acquisition', 'geo', 'wecom_basic'],
-  },
-  GROWTH: {
-    code: 'GROWTH',
-    name: '全域增长版',
-    rank: 2,
-    monthlyPriceMicros: 699_000_000,
     maxStores: 3,
     maxSubAccounts: 10,
     maxDesktopNodes: 2,
-    maxSocialAccounts: 15,
-    maxStorageGb: 100,
-    monthlyGrantPoints: 45_000,
-    enabledAgents: ['orchestrator', 'acquisition', 'geo', 'wecom_basic', 'radar', 'voice_outbound', 'legal'],
+    maxSocialAccounts: 10,
+    freeStorageGb: 2,
+    cloudConcurrencyLimit: 1,
+    creditPackDiscountBps: 10_000,
+    carryoverRateBps: 0,
+    allowTempHire: false,
+    monthlyGrantPoints: 5_000,
+    enabledAgents: ['orchestrator', 'growth_trial'],
   },
-  FLAGSHIP: {
-    code: 'FLAGSHIP',
-    name: '连锁旗舰版',
+  LITE: {
+    code: 'LITE',
+    name: '轻量获客组',
+    rank: 1,
+    purchaseChannel: 'SELF_SERVE',
+    monthlyPriceMicros: 199_000_000,
+    maxStores: 50,
+    maxSubAccounts: 200,
+    maxDesktopNodes: 20,
+    maxSocialAccounts: 100,
+    freeStorageGb: 20,
+    cloudConcurrencyLimit: 3,
+    creditPackDiscountBps: 10_000,
+    carryoverRateBps: 5_000,
+    allowTempHire: true,
+    monthlyGrantPoints: 15_000,
+    enabledAgents: ['orchestrator', 'acquisition', 'geo', 'wecom_basic'],
+  },
+  PRO: {
+    code: 'PRO',
+    name: '全能增长小队',
+    rank: 2,
+    purchaseChannel: 'SELF_SERVE',
+    monthlyPriceMicros: 599_000_000,
+    maxStores: 50,
+    maxSubAccounts: 200,
+    maxDesktopNodes: 20,
+    maxSocialAccounts: 100,
+    freeStorageGb: 100,
+    cloudConcurrencyLimit: 10,
+    creditPackDiscountBps: 8_500,
+    carryoverRateBps: 5_000,
+    allowTempHire: false,
+    monthlyGrantPoints: 55_000,
+    enabledAgents: [...FULL_SQUAD_AGENTS],
+  },
+  ENTERPRISE: {
+    code: 'ENTERPRISE',
+    name: '企业定制版',
     rank: 3,
-    monthlyPriceMicros: 1_699_000_000,
-    maxStores: 10,
-    maxSubAccounts: 30,
-    maxDesktopNodes: 5,
-    maxSocialAccounts: 50,
-    maxStorageGb: 500,
-    monthlyGrantPoints: 150_000,
-    enabledAgents: [
-      'orchestrator',
-      'acquisition',
-      'geo',
-      'wecom_basic',
-      'radar',
-      'voice_outbound',
-      'legal',
-      'live_host',
-      'multi_store_brain',
-    ],
+    purchaseChannel: 'CONTACT_SALES',
+    monthlyPriceMicros: 1_999_000_000,
+    maxStores: 200,
+    maxSubAccounts: 1_000,
+    maxDesktopNodes: 100,
+    maxSocialAccounts: 500,
+    freeStorageGb: 500,
+    cloudConcurrencyLimit: 30,
+    creditPackDiscountBps: 8_500,
+    carryoverRateBps: 5_000,
+    allowTempHire: false,
+    monthlyGrantPoints: 200_000,
+    enabledAgents: [...FULL_SQUAD_AGENTS],
   },
 };
 
@@ -125,19 +159,4 @@ export function calculateUpgradeProration(params: {
   const bonusGrantPoints = Math.trunc((pointsDiff * safeRemain) / safeTotal);
 
   return { payDeltaMicros, bonusGrantPoints };
-}
-
-/**
- * 增购 Add-on 同日到期对齐折算（Co-termination）：
- * 按主订阅剩余天数折算首期费用，expiresAt 严格等于主订阅到期日
- */
-export function calculateCoterminatedAddonPriceMicros(params: {
-  monthlyUnitPriceMicros: number;
-  quantity: number;
-  remainingDays: number;
-  cycleDays?: number;
-}): number {
-  const days = Math.max(1, params.cycleDays ?? 30);
-  const remain = Math.max(1, params.remainingDays);
-  return Math.trunc((params.monthlyUnitPriceMicros * params.quantity * remain) / days);
 }

@@ -1,9 +1,9 @@
 import { sql } from 'drizzle-orm';
-import { bigint, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
+import { bigint, boolean, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
 import type {
   BillingCycle,
   PlanCode,
-  SubscriptionAddonStatus,
+  SubscriptionCarryoverStatus,
   SubscriptionCreditGrantType,
   SubscriptionCreditScheduleStatus,
   SubscriptionRefundMode,
@@ -25,7 +25,7 @@ export const subscriptions = pgTable(
     id: text('id').primaryKey(),
     /** 所属租户 ID（每租户唯一当前主订阅） */
     tenantId: text('tenant_id').notNull(),
-    /** 套餐编码：TRIAL / STARTER / GROWTH / FLAGSHIP */
+    /** 套餐编码：TRIAL / LITE / PRO / ENTERPRISE */
     planCode: text('plan_code').$type<PlanCode>().notNull(),
     /** 计费周期：MONTHLY / QUARTERLY / YEARLY */
     billingCycle: text('billing_cycle').$type<BillingCycle>().notNull().default('MONTHLY'),
@@ -57,6 +57,10 @@ export const subscriptions = pgTable(
     frozenAt: timestamp('frozen_at', { withTimezone: true }),
     /** 最近一次驱动生效的 994 订单 ID 或线下人工单号（逻辑外键） */
     lastOrderId: text('last_order_id'),
+    /** 是否曾开通或支付过正式主套餐（LITE/PRO/ENTERPRISE），一经置 true 永不回退，用于首月特惠防套利 */
+    hasEverSubscribedFormal: boolean('has_ever_subscribed_formal').notNull().default(false),
+    /** 当前计费周期生效订单实际实付金额（微元），用于途中升档残值按实付折算 */
+    currentPeriodPaidMicros: bigint('current_period_paid_micros', { mode: 'number' }),
     /** 行级乐观锁版本号 */
     version: integer('version').notNull().default(1),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -78,43 +82,39 @@ export const subscriptions = pgTable(
   ],
 );
 
-/** 订阅增购 Add-on 表（强制与主订阅同日到期对齐） */
-export const subscriptionAddons = pgTable(
-  'subscription_addons',
+/** 正式订阅原始月赠积分 50% 单周期结转处理记录表（每原桶至多评估一次，防竞态与重复发放） */
+export const subscriptionCreditCarryovers = pgTable(
+  'subscription_credit_carryovers',
   {
+    /** 结转处理记录主键 Branded ID（scr_ 前缀） */
     id: text('id').primaryKey(),
+    /** 所属租户 ID（逻辑外键，RLS 隔离键） */
     tenantId: text('tenant_id').notNull(),
-    /** 关联主订阅 ID（逻辑外键） */
-    subscriptionId: text('subscription_id').notNull(),
-    /** 增购资源编码（如 extra_store / extra_desktop_node） */
-    addonCode: text('addon_code').notNull(),
-    /** 关联商品目录 Add-on SKU 编码 */
-    skuCode: text('sku_code').notNull().default(''),
-    /** 购买时刻 Add-on SKU 版本号 */
-    skuVersion: integer('sku_version').notNull().default(1),
-    /** 增购数量 */
-    quantity: integer('quantity').notNull().default(1),
-    /** 增购月单价（微元） */
-    unitPriceMicros: bigint('unit_price_micros', { mode: 'number' }).notNull(),
-    /** 增购项状态：ACTIVE / EXPIRED / REVOKED */
-    status: text('status').$type<SubscriptionAddonStatus>().notNull().default('ACTIVE'),
-    /** 来源订单 ID 或人工开通单号（逻辑外键） */
-    sourceOrderId: text('source_order_id'),
-    /** 购买时刻固化的配额增量快照 */
-    quotaSnapshot: jsonb('quota_snapshot').$type<Record<string, unknown>>().notNull().default({}),
-    /** 强制与主订阅 current_period_end 同日到期对齐（Co-termination） */
-    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
-    /** 退款撤销时刻（UTC） */
-    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    /** 来源原始月赠积分桶 ID（逻辑外键，与 tenant_id 复合唯一） */
+    sourceBucketId: text('source_bucket_id').notNull(),
+    /** 来源订单 ID 或人工开通单号（用于退款联动追溯） */
+    sourceOrderId: text('source_order_id').notNull(),
+    /** 原桶到期核销时的真实未用过期点数（取自 995 不可变 EXPIRE 流水） */
+    expiredPoints: bigint('expired_points', { mode: 'number' }).notNull(),
+    /** 结转时刻应用的结转比例基点（如 5000 表示 50%） */
+    carryoverRateBps: integer('carryover_rate_bps').notNull(),
+    /** 本次实际结转发放点数（SKIPPED 时为 0） */
+    carryoverPoints: bigint('carryover_points', { mode: 'number' }).notNull(),
+    /** 处理状态：GRANTED / SKIPPED */
+    status: text('status').$type<SubscriptionCarryoverStatus>().notNull(),
+    /** 跳过原因（如 EXPIRED_ZERO / CARRYOVER_ZERO / SUBSCRIPTION_INELIGIBLE） */
+    skipReason: text('skip_reason'),
+    /** 995 新建结转积分桶 ID（逻辑外键，GRANTED 时填充） */
+    carryoverBucketId: text('carryover_bucket_id'),
+    /** 995 结转入账流水 ID（逻辑外键，GRANTED 时填充） */
+    creditLedgerId: text('credit_ledger_id'),
+    /** 结转处理完成时刻（UTC） */
+    processedAt: timestamp('processed_at', { withTimezone: true }).notNull().defaultNow(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    index('idx_addons_tenant_sub').on(t.tenantId, t.subscriptionId),
-    index('idx_addons_tenant_status_exp').on(t.tenantId, t.status, t.expiresAt),
-    index('idx_addons_tenant_source_order')
-      .on(t.tenantId, t.sourceOrderId)
-      .where(sql`${t.sourceOrderId} IS NOT NULL`),
+    uniqueIndex('uq_sub_carryover_tenant_source_bucket').on(t.tenantId, t.sourceBucketId),
+    index('idx_sub_carryover_tenant_time').on(t.tenantId, t.processedAt),
   ],
 );
 

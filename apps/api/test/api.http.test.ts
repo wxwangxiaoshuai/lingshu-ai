@@ -172,20 +172,30 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     expect(dupSms.statusCode).toBe(409);
     expect(dupSms.json().error.code).toBe('RESOURCE_CONFLICT');
 
-    // 默认 TRIAL 配额为 1 家门店，第 2 家命中 QUOTA_EXCEEDED；提升配额后 INACTIVE 仍可免 KYB 新建门店
+    // 默认 TRIAL 防滥用软上限为 3 家门店（已有总店），INACTIVE 租户可免 KYB 再建 2 家，第 4 家命中 QUOTA_EXCEEDED
+    for (const storeName of ['悦享轻食（滨江店）', '悦享轻食（西湖店）']) {
+      const okStore = await app.inject({
+        method: 'POST',
+        url: '/api/v1/merchant/stores',
+        headers: { cookie },
+        payload: { name: storeName, city: '杭州' },
+      });
+      expect(okStore.statusCode).toBe(201);
+    }
+
     const overQuota = await app.inject({
       method: 'POST',
       url: '/api/v1/merchant/stores',
       headers: { cookie },
-      payload: { name: '悦享轻食（滨江店）', city: '杭州' },
+      payload: { name: '悦享轻食（超限店）', city: '杭州' },
     });
     expect(overQuota.statusCode).toBe(403);
     expect(overQuota.json().error.code).toBe('QUOTA_EXCEEDED');
 
     memState.tenants.get(regData.tenant.id as TenantId)!.entitlementsSnapshot = {
-      planCode: 'GROWTH',
-      maxStores: 3,
-      maxSubAccounts: 10,
+      planCode: 'PRO',
+      maxStores: 50,
+      maxSubAccounts: 200,
     };
 
     // AC-10：INACTIVE 租户配额充足时可正常新增门店（基础经营能力免 KYB）
@@ -193,10 +203,10 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
       method: 'POST',
       url: '/api/v1/merchant/stores',
       headers: { cookie },
-      payload: { name: '悦享轻食（滨江店）', city: '杭州' },
+      payload: { name: '悦享轻食（拱墅店）', city: '杭州' },
     });
     expect(createStore.statusCode).toBe(201);
-    expect(createStore.json().data.store.name).toBe('悦享轻食（滨江店）');
+    expect(createStore.json().data.store.name).toBe('悦享轻食（拱墅店）');
 
     // AC-10：INACTIVE 租户触发实名准入接口返回 403 TENANT_UNVERIFIED + COMPLETE_KYB；旧 reach 占位路径返回 404
     const reachOld = await app.inject({

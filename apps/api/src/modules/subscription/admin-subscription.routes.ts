@@ -91,6 +91,10 @@ export function registerAdminSubscriptionRoutes(
       const data = await deps.lifecycleJobs.runMonthlyGrantJob(effectiveNow);
       return ApiResult.ok(data, req.traceId);
     }
+    if (body.job === 'credit_carryover') {
+      const data = await deps.lifecycleJobs.runCreditCarryoverJob(effectiveNow);
+      return ApiResult.ok(data, req.traceId);
+    }
     if (body.job === 'downgrade_switch') {
       const data = await deps.lifecycleJobs.runDowngradeSwitchJob(effectiveNow);
       return ApiResult.ok(data, req.traceId);

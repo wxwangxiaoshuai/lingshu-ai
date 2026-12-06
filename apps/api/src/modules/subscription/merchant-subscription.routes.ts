@@ -1,8 +1,6 @@
 import {
   ApiResult,
   AppError,
-  SubscriptionAddonOrderBodySchema,
-  SubscriptionAddonQuoteBodySchema,
   SubscriptionDowngradeBodySchema,
   SubscriptionPurchaseOrderBodySchema,
   SubscriptionPurchaseQuoteBodySchema,
@@ -78,18 +76,6 @@ export function registerMerchantSubscriptionRoutes(
   app.post('/subscriptions/orders/upgrade', { preHandler: [manageWrite] }, async (req) => {
     const body = parseOrThrow(SubscriptionUpgradeOrderBodySchema, req.body);
     const data = await deps.subscriptionOrderService.createUpgradeOrder(req.tenantContext!, body);
-    return ApiResult.ok(data, req.traceId);
-  });
-
-  app.post('/subscriptions/quotes/addon', { preHandler: [manageRead] }, async (req) => {
-    const body = parseOrThrow(SubscriptionAddonQuoteBodySchema, req.body);
-    const data = await deps.subscriptionOrderService.previewAddon(req.tenantContext!, body);
-    return ApiResult.ok(data, req.traceId);
-  });
-
-  app.post('/subscriptions/orders/addon', { preHandler: [manageWrite] }, async (req) => {
-    const body = parseOrThrow(SubscriptionAddonOrderBodySchema, req.body);
-    const data = await deps.subscriptionOrderService.createAddonOrder(req.tenantContext!, body);
     return ApiResult.ok(data, req.traceId);
   });
 

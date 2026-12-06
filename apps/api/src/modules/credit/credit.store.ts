@@ -253,6 +253,22 @@ export interface CreditStorePort {
     fromUtc: Date,
     toUtc: Date,
   ): Promise<Array<{ day: string; consumedPoints: number; grantedPoints: number }>>;
+  listExpiredBucketsBySourcePlatform(
+    tx: CreditTxHandle,
+    filter: {
+      readonly sourceDomain: string;
+      readonly sourceType: string;
+      readonly expiredAfter: Date;
+      readonly expiredBefore: Date;
+      readonly excludeMetaFlag?: string;
+      readonly limit: number;
+    },
+  ): Promise<CreditBucketEntity[]>;
+  findExpiredBucketLedgerPoints(
+    tx: CreditTxHandle,
+    tenantId: TenantId,
+    bucketIds: readonly BucketId[],
+  ): Promise<Map<BucketId, number>>;
 
   appendAuditLog(tx: CreditTxHandle, input: AppendAuditLogInput): Promise<void>;
 }
@@ -476,6 +492,11 @@ export function createPgCreditStore(db: LingShuDb): CreditStorePort {
       creditRepository.sumAvailablePointsByTenantIds(asPg(tx), tenantIds),
     aggregateDailyTrend: (tx, tenantId, fromUtc, toUtc) =>
       creditRepository.aggregateDailyTrend(asPg(tx), tenantId, fromUtc, toUtc),
+    async listExpiredBucketsBySourcePlatform(tx, filter) {
+      return (await creditRepository.listExpiredBucketsBySourcePlatform(asPg(tx), filter)).map(toBucket);
+    },
+    findExpiredBucketLedgerPoints: (tx, tenantId, bucketIds) =>
+      creditRepository.findExpiredBucketLedgerPoints(asPg(tx), tenantId, bucketIds),
 
     async appendAuditLog(tx, input) {
       await auditRepository.append(asPg(tx), input);

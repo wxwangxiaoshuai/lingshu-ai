@@ -141,28 +141,44 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         method: 'POST',
         url: '/api/v1/merchant/subscriptions/orders/purchase',
         headers: { cookie: managerCookie },
-        payload: { skuCode: 'PLAN_STARTER', billingCycle: 'MONTHLY', idempotencyKey: `mgr_forbid_${seq}` },
+        payload: { skuCode: 'PLAN_LITE', billingCycle: 'MONTHLY', idempotencyKey: `mgr_forbid_${seq}` },
       });
       expect(writeRes.statusCode).toBe(403);
     });
 
     it('商家主理人报价下单 + 管理端线下开通/查看 + 裸退款路由防绕过 + 手动触发守护任务', async () => {
+      // AC-02 / NFR-04: 商家端目录查询严格脱敏 PLAN_ENTERPRISE 内部指导价
+      const pubCatalog = await app.inject({
+        method: 'GET',
+        url: '/api/v1/merchant/catalog/skus',
+        headers: { cookie: ownerCookie },
+      });
+      expect(pubCatalog.statusCode).toBe(200);
+      expect(pubCatalog.body).not.toContain('1999000000');
+      const enterprisePub = (pubCatalog.json().data as Array<{ skuCode: string; purchaseChannel: string; basePriceMicros: number | null }>)
+        .find((s) => s.skuCode === 'PLAN_ENTERPRISE');
+      expect(enterprisePub?.purchaseChannel).toBe('CONTACT_SALES');
+      expect(enterprisePub?.basePriceMicros).toBeNull();
+
+      // 商家端报价 LITE 首月特惠 ¥99
       const quoteRes = await app.inject({
         method: 'POST',
         url: '/api/v1/merchant/subscriptions/quotes/purchase',
         headers: { cookie: ownerCookie },
-        payload: { skuCode: 'PLAN_STARTER', billingCycle: 'MONTHLY' },
+        payload: { skuCode: 'PLAN_LITE', billingCycle: 'MONTHLY' },
       });
       expect(quoteRes.statusCode).toBe(200);
       expect(quoteRes.json().data.bizType).toBe('PLAN_PURCHASE');
+      expect(quoteRes.json().data.isFirstMonthPromo).toBe(true);
+      expect(quoteRes.json().data.payableAmountMicros).toBe(99_000_000);
 
-      // 管理端线下开通 STARTER 月付
+      // 管理端线下开通 LITE 月付
       const actRes = await app.inject({
         method: 'POST',
         url: `/api/v1/admin/subscriptions/${tenantId}/manual-activate`,
         headers: { cookie: adminCookie },
         payload: {
-          skuCode: 'PLAN_STARTER',
+          skuCode: 'PLAN_LITE',
           billingCycle: 'MONTHLY',
           offlinePaymentRef: `SLIP_${seq}`,
           reason: 'HTTP测试对公开通',
@@ -179,7 +195,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         headers: { cookie: adminCookie },
       });
       expect(adminGet.statusCode).toBe(200);
-      expect(adminGet.json().data.subscription.planCode).toBe('STARTER');
+      expect(adminGet.json().data.subscription.planCode).toBe('LITE');
 
       // 商家端下单购买加油包，确认激活态放行
       const packRes = await app.inject({
@@ -191,7 +207,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       expect(packRes.statusCode).toBe(200);
       expect(packRes.json().data.order.bizType).toBe('CREDIT_PACK_PURCHASE');
 
-      // 管理端手动触发守护任务（NODE_ENV=test 允许注入 now）
+      // 管理端手动触发守护任务（含 credit_carryover，NODE_ENV=test 允许注入 now）
       const jobRes = await app.inject({
         method: 'POST',
         url: '/api/v1/admin/subscriptions/jobs/run',
@@ -200,6 +216,15 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       });
       expect(jobRes.statusCode).toBe(200);
       expect(jobRes.json().data.skipped).toBe(false);
+
+      const carryJobRes = await app.inject({
+        method: 'POST',
+        url: '/api/v1/admin/subscriptions/jobs/run',
+        headers: { cookie: adminCookie },
+        payload: { job: 'credit_carryover', now: new Date().toISOString() },
+      });
+      expect(carryJobRes.statusCode).toBe(200);
+      expect(carryJobRes.json().data.skipped).toBe(false);
     });
   },
 );

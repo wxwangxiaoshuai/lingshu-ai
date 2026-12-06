@@ -26,6 +26,7 @@ function mapSkuRow(row: CatalogSkuRow): CatalogSkuEntity {
     skuCode: row.skuCode,
     skuType: row.skuType,
     planCode: row.planCode ?? null,
+    purchaseChannel: row.purchaseChannel,
     displayName: row.displayName,
     description: row.description,
     badgeText: row.badgeText ?? null,

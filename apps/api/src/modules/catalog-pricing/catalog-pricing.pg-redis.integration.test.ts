@@ -109,57 +109,77 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       const logger = createLogger('catalog-seed-test', 'silent');
       const first = await seedCatalogAndPricing(dbHandle.db, logger);
       const second = await seedCatalogAndPricing(dbHandle.db, logger);
-      expect(first.insertedSkus + first.skippedSkus).toBe(11);
+      expect(first.insertedSkus + first.skippedSkus).toBe(7);
+      expect(first.insertedMeters + first.skippedMeters).toBe(7);
       expect(second.insertedSkus).toBe(0);
       expect(second.insertedMeters).toBe(0);
 
       const { catalogService } = app.catalogPricingCenter!;
+      // AC-02 / NFR-04：商家端目录查询对 PLAN_ENTERPRISE 严格脱敏，且禁止自助试算
+      const pubSkus = await catalogService.listPublicActiveSkus();
+      expect(pubSkus).toHaveLength(7);
+      expect(JSON.stringify(pubSkus)).not.toContain('1999000000');
+      const entPub = pubSkus.find((s) => s.skuCode === 'PLAN_ENTERPRISE');
+      expect(entPub?.purchaseChannel).toBe('CONTACT_SALES');
+      expect(entPub?.basePriceMicros).toBeNull();
+      expect(entPub?.cycleDiscounts).toEqual({});
+      await expect(
+        catalogService.quotePrice({ quoteType: 'CYCLE', skuCode: 'PLAN_ENTERPRISE', cycle: 'MONTHLY' }),
+      ).rejects.toMatchObject({ code: 'CATALOG_CONTACT_SALES_ONLY', httpStatus: 403 });
+
       // 首次读取回填 Redis 缓存
-      const before = await catalogService.getActiveSkuByCode('PLAN_GROWTH');
-      const cachedRaw = await redisHandle.client.get(RedisKeys.catalogSku('PLAN_GROWTH'));
+      const before = await catalogService.getActiveSkuByCode('PLAN_PRO');
+      const cachedRaw = await redisHandle.client.get(RedisKeys.catalogSku('PLAN_PRO'));
       expect(cachedRaw).not.toBeNull();
-      const ttl = await redisHandle.client.ttl(RedisKeys.catalogSku('PLAN_GROWTH'));
+      const ttl = await redisHandle.client.ttl(RedisKeys.catalogSku('PLAN_PRO'));
       expect(ttl).toBeGreaterThan(0);
 
       // 管理端调价（AC-01 & AC-09）
       const prevVersion = before.version;
-      const updated = await catalogService.updateSkuAdmin(adminCtx, 'PLAN_GROWTH', {
-        basePriceMicros: 799_000_000,
+      const updated = await catalogService.updateSkuAdmin(adminCtx, 'PLAN_PRO', {
+        basePriceMicros: 699_000_000,
         cycleDiscounts: { quarterlyDiscountBps: 8_500, yearlyDiscountBps: 8_000, yearlyBonusMonths: 1 },
         changeNote: 'AC-01 调价测试',
       });
       expect(updated.version).toBe(prevVersion + 1);
       // 写后主动失效 Redis 缓存
-      expect(await redisHandle.client.get(RedisKeys.catalogSku('PLAN_GROWTH'))).toBeNull();
+      expect(await redisHandle.client.get(RedisKeys.catalogSku('PLAN_PRO'))).toBeNull();
       // 紧随其后查询立即拿到新版本
-      const after = await catalogService.getActiveSkuByCode('PLAN_GROWTH');
+      const after = await catalogService.getActiveSkuByCode('PLAN_PRO');
       expect(after.version).toBe(prevVersion + 1);
-      expect(after.basePriceMicros).toBe(799_000_000);
+      expect(after.basePriceMicros).toBe(699_000_000);
       // 历史快照不可变追溯
-      const oldSnap = await catalogService.getSkuVersionSnapshot('PLAN_GROWTH', prevVersion);
+      const oldSnap = await catalogService.getSkuVersionSnapshot('PLAN_PRO', prevVersion);
       expect(oldSnap.snapshot.basePriceMicros).toBe(before.basePriceMicros);
 
       // 第三次 Seed 严禁覆盖管理端已修改的价格
       const third = await seedCatalogAndPricing(dbHandle.db, logger);
       expect(third.insertedSkus).toBe(0);
-      const afterSeed = await catalogService.getActiveSkuByCode('PLAN_GROWTH');
-      expect(afterSeed.basePriceMicros).toBe(799_000_000);
+      const afterSeed = await catalogService.getActiveSkuByCode('PLAN_PRO');
+      expect(afterSeed.basePriceMicros).toBe(699_000_000);
+      // 恢复 PLAN_PRO 基准价以免影响后续套件
+      await catalogService.updateSkuAdmin(adminCtx, 'PLAN_PRO', {
+        basePriceMicros: before.basePriceMicros,
+        cycleDiscounts: before.cycleDiscounts,
+        changeNote: '恢复测试前基准价',
+      });
     });
 
     it('AC-12 & AC-13: 同 planCode 唯一 ACTIVE 冲突拦截与 0 元体验包/资格规则快照', async () => {
       const { catalogService } = app.catalogPricingCenter!;
-      const dupCode = `PLAN_GROWTH_DUP_${Date.now()}`;
+      const dupCode = `PLAN_PRO_DUP_${Date.now()}`;
       await expect(
         catalogService.createSkuAdmin(adminCtx, {
           skuCode: dupCode,
           skuType: 'PLAN',
-          planCode: 'GROWTH',
-          displayName: '重复增长版',
+          planCode: 'PRO',
+          purchaseChannel: 'SELF_SERVE',
+          displayName: '重复全能版',
           description: '',
           highlight: false,
           sortOrder: 99,
           status: 'ACTIVE',
-          basePriceMicros: 699_000_000,
+          basePriceMicros: 599_000_000,
           cycleDiscounts: {},
           payload: {},
           changeNote: '冲突测试',
@@ -196,7 +216,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       const tenantId = reg.tenant.id as TenantId;
       const userId = reg.user.id as UserId;
       const ctxNoEnt = makeCtx(tenantId, userId);
-      const ctxWithEnt = makeCtx(tenantId, userId, { planCode: 'FLAGSHIP' });
+      const ctxWithEnt = makeCtx(tenantId, userId, { planCode: 'ENTERPRISE' });
 
       const { creditService } = app.creditCenter;
       const { pricingService, meteringService } = app.catalogPricingCenter!;
@@ -236,7 +256,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
           cacheBenefitMode: 'PASS_THROUGH',
         },
         freeOnFailure: true,
-        planDiscountBps: { FLAGSHIP: 10_000 },
+        planDiscountBps: { ENTERPRISE: 10_000 },
         changeNote: 'v1',
       });
 
@@ -374,6 +394,25 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       });
       expect(d2.replayed).toBe(true);
       expect(d2.ledgerId).toBe(d1.ledgerId);
+
+      // 5. AC-07：新增 3 条业务扩展点位计量规则（kb.ingest / storage.overage / agent.temp_hire）Hold + Commit 验证
+      for (const [mKey, qty, expectedPts] of [
+        ['kb.ingest', 3, 6],
+        ['storage.overage', 2, 20],
+        ['agent.temp_hire', 1, 20],
+      ] as const) {
+        const h = await meteringService.estimateAndHold(ctxNoEnt, {
+          meterKey: mKey,
+          estimatedUsage: { mode: 'FLAT_UNIT', quantity: qty },
+          idempotencyKey: `ext_hold_${mKey}_${Date.now()}`,
+        });
+        const c = await meteringService.settleCommit(ctxNoEnt, {
+          holdId: h.holdId,
+          actualUsage: { mode: 'FLAT_UNIT', quantity: qty },
+        });
+        expect(c.settledMode).toBe('COMMITTED');
+        expect(c.actualPoints).toBe(expectedPts);
+      }
 
       // 清理临时测试规则
       await dbHandle.pool.query('DELETE FROM pricing_meter_versions WHERE meter_key = $1', [meterKey]);

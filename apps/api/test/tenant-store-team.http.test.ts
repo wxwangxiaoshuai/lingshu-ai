@@ -81,7 +81,7 @@ describe('Feature 996：租户治理与门店/团队管理全链路测试', () =
     expect(list1.statusCode).toBe(200);
     expect(list1.json().data.items).toHaveLength(1);
     expect(list1.json().data.items[0].isPrimary).toBe(true);
-    expect(list1.json().data.quota).toMatchObject({ activeCount: 1, maxStores: 1, planCode: 'TRIAL' });
+    expect(list1.json().data.quota).toMatchObject({ activeCount: 1, maxStores: 3, planCode: 'TRIAL' });
 
     // 3. AC-03：仅 1 家活跃门店时禁止冻结与删除
     const freezeLast = await app.inject({
@@ -101,7 +101,7 @@ describe('Feature 996：租户治理与门店/团队管理全链路测试', () =
     expect(deleteLast.json().error.code).toBe('LAST_ACTIVE_STORE_PROTECTED');
 
     // 4. AC-02：升级配额至 maxStores=2 并新建分店 S2，并发新建第 3 家应拦截 403 QUOTA_EXCEEDED
-    memState.tenants.get(tenantId)!.entitlementsSnapshot = { planCode: 'GROWTH', maxStores: 2, maxSubAccounts: 5 };
+    memState.tenants.get(tenantId)!.entitlementsSnapshot = { planCode: 'PRO', maxStores: 2, maxSubAccounts: 5 };
     const createS2 = await app.inject({
       method: 'POST',
       url: '/api/v1/merchant/stores',
@@ -119,7 +119,8 @@ describe('Feature 996：租户治理与门店/团队管理全链路测试', () =
     });
     expect(createS3.statusCode).toBe(403);
     expect(createS3.json().error.code).toBe('QUOTA_EXCEEDED');
-    expect(createS3.json().error.action).toBe('UPGRADE_PLAN');
+    expect(createS3.json().error.action).toBeUndefined();
+    expect(createS3.json().error.message).toBe('已达系统防滥用上限，如需扩容请联系客服');
     expect(createS3.json().error.meta).toMatchObject({ resource: 'stores', current: 2, limit: 2 });
 
     // 5. AC-04：给 S2 建店长 U2 并登录 -> 冻结 S2 -> U2 旧会话立即 401 且重登被 403 STORE_FROZEN 拦截
@@ -312,7 +313,13 @@ describe('Feature 996：租户治理与门店/团队管理全链路测试', () =
     expect(reqList.json().data.pendingCount).toBe(2);
     const [r1, r2] = reqList.json().data.items as Array<{ id: string }>;
 
-    // 5. AC-14：maxSubAccounts=1，审批通过 r1 成功，审批 r2 返回 403 QUOTA_EXCEEDED 且 r2 保留 PENDING
+    // 5. AC-14：显式设软上限 maxSubAccounts=1 验证审批防超发，审批通过 r1 成功，审批 r2 返回 403 QUOTA_EXCEEDED 且 r2 保留 PENDING
+    const tenantIdForInvite = reg.json().data.tenant.id as TenantId;
+    memState.tenants.get(tenantIdForInvite)!.entitlementsSnapshot = {
+      planCode: 'TRIAL',
+      maxStores: 3,
+      maxSubAccounts: 1,
+    };
     const approve1 = await app.inject({
       method: 'POST',
       url: `/api/v1/merchant/team/join-requests/${r1!.id}/approve`,
@@ -583,7 +590,7 @@ describe('Feature 996：租户治理与门店/团队管理全链路测试', () =
 
     // 1. P1-2：租户 A 升级门店上限至 2，新建分店 S2 并冻结默认总店 hqAId；
     //    随后不带 X-Store-Id 访问非 loadStores 的 GET /api/v1/merchant/stores，断言 tenantContext.storeId 回退为 s2AId
-    memState.tenants.get(tenantAId)!.entitlementsSnapshot = { planCode: 'GROWTH', maxStores: 2, maxSubAccounts: 1 };
+    memState.tenants.get(tenantAId)!.entitlementsSnapshot = { planCode: 'PRO', maxStores: 2, maxSubAccounts: 1 };
     const createS2A = await app.inject({
       method: 'POST',
       url: '/api/v1/merchant/stores',

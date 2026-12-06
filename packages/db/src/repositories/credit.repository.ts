@@ -658,4 +658,71 @@ export const creditRepository = {
       grantedPoints: Number(r.grantedPoints ?? 0),
     }));
   },
+
+  /**
+   * 平台级通用到期桶扫描（995 业务无关窄扩展，命中 idx_credit_buckets_source_expires 局部索引）：
+   * 扫描窗口 [expiredAfter, expiredBefore] 内指定来源域与类型的 ACTIVE/EXPIRED 到期桶，
+   * 可选按 meta JSONB 布尔标记排除（如 excludeMetaFlag='isCarryover'）。
+   */
+  async listExpiredBucketsBySourcePlatform(
+    tx: TenantTx,
+    filter: {
+      readonly sourceDomain: string;
+      readonly sourceType: string;
+      readonly expiredAfter: Date;
+      readonly expiredBefore: Date;
+      readonly excludeMetaFlag?: string;
+      readonly limit: number;
+    },
+  ): Promise<CreditBucketRow[]> {
+    const conds: SQL[] = [
+      eq(creditBuckets.sourceDomain, filter.sourceDomain),
+      eq(creditBuckets.sourceType, filter.sourceType),
+      inArray(creditBuckets.status, ['ACTIVE', 'EXPIRED']),
+      isNotNull(creditBuckets.expiresAt),
+      gte(creditBuckets.expiresAt, filter.expiredAfter),
+      lte(creditBuckets.expiresAt, filter.expiredBefore),
+    ];
+    if (filter.excludeMetaFlag) {
+      conds.push(sql`COALESCE(${creditBuckets.meta}->>${filter.excludeMetaFlag}, 'false') <> 'true'`);
+    }
+    return tx
+      .select()
+      .from(creditBuckets)
+      .where(and(...conds))
+      .orderBy(asc(creditBuckets.expiresAt), asc(creditBuckets.id))
+      .limit(filter.limit);
+  },
+
+  /**
+   * 按桶 ID 批量查询 995 不可变 EXPIRE 核销流水中的真实过期点数（严格显式 tenantId 过滤）：
+   * 依赖 995 过期核销统一幂等键 `sys:expire:{bucketId}`，免疫惰性过期竞态。
+   */
+  async findExpiredBucketLedgerPoints(
+    tx: TenantTx,
+    tenantId: TenantId,
+    bucketIds: readonly BucketId[],
+  ): Promise<Map<BucketId, number>> {
+    const result = new Map<BucketId, number>();
+    if (bucketIds.length === 0) return result;
+    const keys = bucketIds.map((id) => `sys:expire:${id}`);
+    const rows = await tx
+      .select({
+        idempotencyKey: creditLedger.idempotencyKey,
+        deltaPoints: creditLedger.deltaPoints,
+      })
+      .from(creditLedger)
+      .where(
+        and(
+          eq(creditLedger.tenantId, tenantId),
+          eq(creditLedger.entryType, 'EXPIRE'),
+          inArray(creditLedger.idempotencyKey, keys),
+        ),
+      );
+    for (const row of rows) {
+      const bucketId = row.idempotencyKey.replace(/^sys:expire:/, '') as BucketId;
+      result.set(bucketId, Math.abs(Number(row.deltaPoints ?? 0)));
+    }
+    return result;
+  },
 };

@@ -1,12 +1,10 @@
-import type { AddonQuotaDelta, ResolvedTenantQuota } from '@lingshu/billing';
+import type { ResolvedTenantQuota } from '@lingshu/billing';
 import type {
   BillingCycle,
   CatalogSkuType,
   OrderId,
   PlanCode,
   RefundOrderId,
-  SubscriptionAddonId,
-  SubscriptionAddonStatus,
   SubscriptionCreditGrantType,
   SubscriptionCreditScheduleId,
   SubscriptionCreditScheduleStatus,
@@ -46,26 +44,11 @@ export interface SubscriptionEntity {
   readonly gracePeriodEnd: Date | null;
   readonly frozenAt: Date | null;
   readonly lastOrderId: string | null;
+  /** 是否曾开通或支付过正式主套餐（LITE/PRO/ENTERPRISE），永不回退，用于首月特惠防套利 */
+  readonly hasEverSubscribedFormal: boolean;
+  /** 当前计费周期生效订单实付金额（微元），用于途中升档残值按实付折算 */
+  readonly currentPeriodPaidMicros: number | null;
   readonly version: number;
-  readonly createdAt: Date;
-  readonly updatedAt: Date;
-}
-
-/** 生效中/历史 Add-on 实体 */
-export interface SubscriptionAddonEntity {
-  readonly id: SubscriptionAddonId;
-  readonly tenantId: TenantId;
-  readonly subscriptionId: SubscriptionId;
-  readonly addonCode: string;
-  readonly skuCode: string;
-  readonly skuVersion: number;
-  readonly quantity: number;
-  readonly unitPriceMicros: number;
-  readonly status: SubscriptionAddonStatus;
-  readonly sourceOrderId: string | null;
-  readonly quotaSnapshot: AddonQuotaDelta;
-  readonly expiresAt: Date;
-  readonly revokedAt: Date | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
 }
@@ -120,15 +103,11 @@ export interface SubscriptionOrderLineItem {
   readonly quantity: number;
   readonly listAmountMicros: number;
   readonly payAmountMicros: number;
-  /** P1-1：Add-on 商品月标价（微元），避免落库首期 Co-termination 折算价导致续费/短升长低价资损 */
-  readonly monthlyUnitPriceMicros?: number;
   readonly monthlyGrantPoints: number;
   readonly bonusGrantPoints: number;
   readonly validDays: number | null;
   readonly effectiveUnitValueMicros: number | null;
   readonly quotaSnapshot: Record<string, unknown>;
-  /** 续费合单或短升长对齐时关联既有 subscription_addons.id */
-  readonly existingAddonId?: SubscriptionAddonId;
 }
 
 /** 商业订单不可变业务快照（固化在 orders.biz_snapshot） */
@@ -138,9 +117,14 @@ export interface SubscriptionOrderBizSnapshot {
   /** 本单自身覆盖的服务期（用于退款按时间折算，不受后续续费改写影响） */
   readonly servicePeriodStart: string | null;
   readonly servicePeriodEnd: string | null;
+  /** FR-02：是否命中首月转正特惠（如 PLAN_LITE 首月 ¥99） */
+  readonly isFirstMonthPromo?: boolean;
+  /** FR-03：加油包下单时刻应用的档位/定制折扣基点（如 8500 表示 85 折） */
+  readonly creditPackDiscountBps?: number;
   readonly lineItems: readonly SubscriptionOrderLineItem[];
   readonly upgradeContext?: {
     readonly upgradeMode: 'SAME_CYCLE' | 'SHORT_TO_LONG';
+    readonly oldResidualMicros: number;
     readonly immediateMonthlyGrantPoints: number;
     readonly immediateYearlyBonusPoints: number;
     readonly previousSnapshot: {
@@ -153,30 +137,23 @@ export interface SubscriptionOrderBizSnapshot {
       readonly status: SubscriptionStatus;
       readonly pendingPlanCode: PlanCode | null;
       readonly planSnapshot: Record<string, unknown>;
-      /** P2-2：升级前原套餐月赠积分基数，支撑同周期升级退款还原未发月度计划 */
+      /** 升级前原套餐月赠积分基数，支撑同周期升级退款还原未发月度计划 */
       readonly monthlyGrantPoints?: number;
-      /** 短升长前各生效中 Add-on 的原到期日，支撑升级退款精准还原 */
-      readonly previousAddonExpires: readonly {
-        readonly addonId: SubscriptionAddonId;
-        readonly expiresAt: string;
-      }[];
+      /** DR-02：升级前当期实付金额快照，支撑退款精准还原 */
+      readonly previousPeriodPaidMicros?: number | null;
     };
   };
   readonly renewalContext?: {
     readonly targetPlanCode: PlanCode;
     readonly targetBillingCycle: BillingCycle;
-    readonly retainedAddonIds: readonly SubscriptionAddonId[];
-    readonly removedAddonIds: readonly SubscriptionAddonId[];
     /** 续费前原周期结束日，用于退款回退与提前续费低配切换锚点 */
     readonly previousPeriodEnd: string;
     readonly previousStatus: SubscriptionStatus;
     readonly previousPlanCode: PlanCode;
     readonly previousBillingCycle: BillingCycle;
     readonly previousPlanSnapshot: Record<string, unknown>;
-    readonly previousAddonExpires: readonly {
-      readonly addonId: SubscriptionAddonId;
-      readonly expiresAt: string;
-    }[];
+    /** DR-02：续费前当期实付金额快照，支撑退款精准还原 */
+    readonly previousPeriodPaidMicros?: number | null;
   };
 }
 
@@ -197,16 +174,6 @@ export interface CurrentSubscriptionView {
     readonly pendingEffectiveAt: string | null;
     readonly pendingBillingCycle: BillingCycle | null;
   };
-  readonly activeAddons: readonly {
-    readonly id: SubscriptionAddonId;
-    readonly addonCode: string;
-    readonly skuCode: string;
-    readonly skuVersion: number;
-    readonly quantity: number;
-    readonly unitPriceMicros: number;
-    readonly quotaSnapshot: AddonQuotaDelta;
-    readonly expiresAt: string;
-  }[];
   readonly quota: ResolvedTenantQuota;
   readonly usage: {
     readonly activeStores: number;
@@ -216,32 +183,28 @@ export interface CurrentSubscriptionView {
   readonly pendingCreditScheduleCount: number;
 }
 
-/** 降级或续费移除 Add-on 时的超额资源预警 */
-export interface QuotaExcessWarning {
-  readonly excessStores: number;
-  readonly excessSubAccounts: number;
-  readonly currentActiveStores: number;
-  readonly currentActiveSubAccounts: number;
-  readonly targetMaxStores: number;
-  readonly targetMaxSubAccounts: number;
-}
-
-/** 从 plan_snapshot 提取传给 buildTenantEntitlementsSnapshot 的配额覆写字段 */
+/** 从 plan_snapshot 提取传给 buildTenantEntitlementsSnapshot 的配额与权益覆写字段 */
 export function extractPlanQuotaOverride(planSnapshot: Record<string, unknown> | null | undefined) {
   if (!planSnapshot || typeof planSnapshot !== 'object') return undefined;
   const readNum = (k: string): number | undefined =>
     typeof planSnapshot[k] === 'number' && Number.isInteger(planSnapshot[k]) ? (planSnapshot[k] as number) : undefined;
-  const enabledAgents = Array.isArray(planSnapshot.features)
-    ? planSnapshot.features.filter((x): x is string => typeof x === 'string')
-    : Array.isArray(planSnapshot.enabledAgents)
-      ? planSnapshot.enabledAgents.filter((x): x is string => typeof x === 'string')
+  const readBool = (k: string): boolean | undefined =>
+    typeof planSnapshot[k] === 'boolean' ? (planSnapshot[k] as boolean) : undefined;
+  const enabledAgents = Array.isArray(planSnapshot.enabledAgents)
+    ? planSnapshot.enabledAgents.filter((x): x is string => typeof x === 'string')
+    : Array.isArray(planSnapshot.features)
+      ? planSnapshot.features.filter((x): x is string => typeof x === 'string')
       : undefined;
   return {
     maxStores: readNum('maxStores'),
     maxSubAccounts: readNum('maxSubAccounts'),
     maxDesktopNodes: readNum('maxDesktopNodes'),
     maxSocialAccounts: readNum('maxSocialAccounts'),
-    maxStorageGb: readNum('maxStorageGb'),
+    freeStorageGb: readNum('freeStorageGb'),
+    cloudConcurrencyLimit: readNum('cloudConcurrencyLimit'),
+    creditPackDiscountBps: readNum('creditPackDiscountBps'),
+    carryoverRateBps: readNum('carryoverRateBps'),
+    allowTempHire: readBool('allowTempHire'),
     ...(enabledAgents && enabledAgents.length > 0 ? { enabledAgents } : {}),
   };
 }

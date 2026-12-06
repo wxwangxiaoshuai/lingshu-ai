@@ -435,6 +435,36 @@ export function createInMemoryCreditStore(state: InMemoryDatabaseState): CreditS
       return map;
     },
 
+    async aggregateDailyTrend(_tx, _tenantId, _fromUtc, _toUtc) {
+      return [];
+    },
+
+    async listExpiredBucketsBySourcePlatform(_tx, filter) {
+      return [...state.creditBuckets.values()]
+        .filter((b) => b.sourceDomain === filter.sourceDomain && b.sourceType === filter.sourceType)
+        .filter((b) => b.status === 'ACTIVE' || b.status === 'EXPIRED')
+        .filter(
+          (b) =>
+            b.expiresAt !== null &&
+            b.expiresAt.getTime() >= filter.expiredAfter.getTime() &&
+            b.expiresAt.getTime() <= filter.expiredBefore.getTime(),
+        )
+        .filter((b) => !filter.excludeMetaFlag || b.meta[filter.excludeMetaFlag] !== true)
+        .slice(0, filter.limit);
+    },
+
+    async findExpiredBucketLedgerPoints(_tx, tenantId, bucketIds) {
+      const result = new Map<BucketId, number>();
+      const keys = new Set(bucketIds.map((id) => `sys:expire:${id}`));
+      for (const l of state.creditLedger.values()) {
+        if (l.tenantId === tenantId && l.entryType === 'EXPIRE' && keys.has(l.idempotencyKey)) {
+          const bid = l.idempotencyKey.replace(/^sys:expire:/, '') as BucketId;
+          result.set(bid, Math.abs(l.deltaPoints));
+        }
+      }
+      return result;
+    },
+
     async appendAuditLog(_tx, input) {
       state.auditLogs.push({ ...input, createdAt: new Date() });
     },

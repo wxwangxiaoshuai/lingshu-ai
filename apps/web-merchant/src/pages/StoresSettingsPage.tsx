@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MoreHorizontal, Plus } from 'lucide-react';
 import { Drawer, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, EmptyState, Button, FormField, InlineCallout, Card, LightTable, Modal, PageSkeleton, StatusBadge, TextInput, toast, Text, linkClassName } from '@lingshu/ui';
@@ -15,7 +15,6 @@ function truncateText(text: string, max = 30): string {
 }
 
 export function StoresSettingsPage() {
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { tenant, refreshSession } = useMerchantSession();
   const isReadOnlyFrozen = Boolean(tenant?.isFrozen || tenant?.status === 'FROZEN_READONLY');
@@ -31,7 +30,6 @@ export function StoresSettingsPage() {
   const [freezeTarget, setFreezeTarget] = useState<StoreManageItemDto | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<StoreManageItemDto | null>(null);
   const [deleteBlockedMsg, setDeleteBlockedMsg] = useState<{ message: string; hasMembers: boolean } | null>(null);
-  const [quotaModalMsg, setQuotaModalMsg] = useState<string | null>(null);
 
   const storesQuery = useQuery({
     queryKey: ['merchant-stores-manage'],
@@ -81,11 +79,6 @@ export function StoresSettingsPage() {
       await invalidateAll();
     },
     onError: (err) => {
-      if (err instanceof MerchantApiError && err.code === 'QUOTA_EXCEEDED') {
-        setDrawerOpen(false);
-        setQuotaModalMsg(err.message);
-        return;
-      }
       setFormError(err instanceof MerchantApiError ? err.message : '保存失败，请稍后重试');
     },
   });
@@ -114,10 +107,6 @@ export function StoresSettingsPage() {
       await invalidateAll();
     },
     onError: (err) => {
-      if (err instanceof MerchantApiError && err.code === 'QUOTA_EXCEEDED') {
-        setQuotaModalMsg(err.message);
-        return;
-      }
       toast.error(err instanceof MerchantApiError ? err.message : '恢复失败，请稍后重试');
     },
   });
@@ -176,7 +165,6 @@ export function StoresSettingsPage() {
   }
 
   const { items, quota } = storesQuery.data;
-  const isQuotaFull = quota.activeCount >= quota.maxStores;
 
   return (
     <div className="space-y-4">
@@ -185,18 +173,10 @@ export function StoresSettingsPage() {
           <Text tone="muted">
             营业中门店{' '}
             <Text as="strong" mono weight="semibold" tone="default">
-              {quota.activeCount} / {quota.maxStores}
+              {quota.activeCount}
             </Text>{' '}
-            家 · {quota.planName}
+            家
           </Text>
-          {isQuotaFull ? (
-            <Link
-              to="/settings/billing"
-              className={linkClassName({ tone: 'warning' })}
-            >
-              升级套餐
-            </Link>
-          ) : null}
         </Text>
         <Button
           type="button"
@@ -504,41 +484,6 @@ export function StoresSettingsPage() {
             企业至少需保留 1 家营业中门店，删除前系统将自动校验关联成员与活跃门店数。
           </Text>
         )}
-      </Modal>
-
-      {/* 配额超限升级引导弹窗 */}
-      <Modal
-        open={quotaModalMsg !== null}
-        onOpenChange={(open) => {
-          if (!open) setQuotaModalMsg(null);
-        }}
-        title="门店配额已达上限"
-        description={quotaModalMsg ?? undefined}
-        footer={
-          <div className="flex items-center justify-end gap-2">
-            <Button type="button" variant="secondary" onClick={() => setQuotaModalMsg(null)}>
-              我知道了
-            </Button>
-            <Button
-              type="button"
-              variant="primary"
-              onClick={() => {
-                setQuotaModalMsg(null);
-                void navigate('/settings/billing');
-              }}
-            >
-              前往升级套餐
-            </Button>
-          </div>
-        }
-      >
-        <Text as="p" size="label" tone="muted">
-          当前已用{' '}
-          <Text as="strong" mono tone="default">
-            {quota.activeCount} / {quota.maxStores}
-          </Text>{' '}
-          家营业中门店（{quota.planName}）。升级套餐或增购门店配额后即可继续新建或恢复门店。
-        </Text>
       </Modal>
     </div>
   );

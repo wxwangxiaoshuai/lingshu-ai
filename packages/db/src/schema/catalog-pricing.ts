@@ -12,6 +12,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import type {
   CatalogCycleDiscounts,
+  CatalogPurchaseChannel,
   CatalogSkuEntity,
   CatalogSkuPayload,
   CatalogSkuType,
@@ -37,12 +38,17 @@ export const catalogSkus = pgTable(
   {
     /** 商品 SKU 主键 Branded ID（sku_ 前缀） */
     id: text('id').primaryKey(),
-    /** 全局唯一商品编码（如 PLAN_STARTER / CREDIT_PACK_500） */
+    /** 全局唯一商品编码（如 PLAN_LITE / PLAN_PRO / PLAN_ENTERPRISE / CREDIT_PACK_500） */
     skuCode: text('sku_code').notNull(),
-    /** 商品分类：PLAN / TRIAL_PACK / CREDIT_PACK / ADDON */
+    /** 商品分类：PLAN / TRIAL_PACK / CREDIT_PACK */
     skuType: text('sku_type').$type<CatalogSkuType>().notNull(),
     /** 绑定套餐编码（仅 PLAN / TRIAL_PACK 填写，支持部分唯一约束） */
     planCode: text('plan_code').$type<PlanCode>(),
+    /** 销售渠道：SELF_SERVE-商家自助购买, CONTACT_SALES-大客户联系销售线下签约 */
+    purchaseChannel: text('purchase_channel')
+      .$type<CatalogPurchaseChannel>()
+      .notNull()
+      .default('SELF_SERVE'),
     /** 对外展示名称 */
     displayName: text('display_name').notNull(),
     /** 商品简述 */

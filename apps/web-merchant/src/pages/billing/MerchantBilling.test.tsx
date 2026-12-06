@@ -38,7 +38,7 @@ function renderBilling(multiStore = false) {
             isFrozen: false,
             frozenAt: null,
             frozenReason: null,
-            planCode: 'GROWTH',
+            planCode: 'PRO',
             planName: '全域增长版',
             creditBalance: 18450,
             telecomBalanceMicros: 286_400_000,

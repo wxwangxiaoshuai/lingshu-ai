@@ -105,7 +105,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     await waitFor(() => {
       expect(screen.getByText('星辰总店')).toBeTruthy();
     });
-    expect(screen.getByText('1 / 1')).toBeTruthy();
+    expect(screen.getByText(/营业中门店/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole('link', { name: '订阅与账本' }));
     expect(screen.getByRole('link', { name: '订阅与账本' }).getAttribute('aria-current')).toBe('page');
@@ -182,7 +182,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
       tenant: {
         id: 'tn_starter_01' as TenantId,
         name: '基础版门店',
-        planCode: 'STARTER',
+        planCode: 'LITE',
         planName: '基础版',
         creditBalance: 1000,
         telecomBalanceMicros: 0,
@@ -203,7 +203,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
       tenant: {
         id: 'tn_starter_01' as TenantId,
         name: '基础版门店',
-        planCode: 'STARTER',
+        planCode: 'LITE',
         planName: '基础版',
         creditBalance: 1000,
         telecomBalanceMicros: 0,
@@ -438,7 +438,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
         status: 'ACTIVE',
         isFrozen: true,
         frozenReason: '异常外呼核查',
-        planCode: 'GROWTH',
+        planCode: 'PRO',
         planName: '全域增长版',
         creditBalance: 0,
         telecomBalanceMicros: 0,

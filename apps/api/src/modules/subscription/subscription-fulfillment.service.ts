@@ -12,7 +12,6 @@ import {
   SYSTEM_PAYMENT_ACTOR_ID,
   type BillingCycle,
   type Logger,
-  type SubscriptionAddonId,
   type SubscriptionId,
   type SubscriptionOrderBizType,
   type TenantContext,
@@ -20,21 +19,17 @@ import {
   type TraceId,
   type UserId,
 } from '@lingshu/shared';
-import type { SessionStorePort } from '../../infra/session/session.store.js';
 import type { CreditService } from '../credit/credit.service.js';
 import { OrderSnapshotConflictError } from '../order/domain/order.errors.js';
 import type {
   OrderFulfillmentHandler,
   OrderFulfillmentRegistry,
 } from '../order/order-fulfillment.registry.js';
-import type { StoreSubscriptionPort } from '../store/store-query.port.js';
-import type { TeamSubscriptionPort } from '../team/team-query.port.js';
 import {
   addDays,
   runAllAfterCommits,
   type SubscriptionEntity,
   type SubscriptionOrderBizSnapshot,
-  type SubscriptionOrderLineItem,
 } from './domain/subscription.types.js';
 import type { EntitlementSyncService } from './entitlement-sync.service.js';
 import type { SubscriptionStore } from './subscription.store.js';
@@ -43,9 +38,6 @@ export interface SubscriptionFulfillmentDeps {
   readonly subStore: SubscriptionStore;
   readonly creditService: CreditService;
   readonly entitlementSync: EntitlementSyncService;
-  readonly storeSubscriptionPort: StoreSubscriptionPort;
-  readonly teamSubscriptionPort: TeamSubscriptionPort;
-  readonly sessionStore: SessionStorePort;
   readonly logger: Logger;
 }
 
@@ -57,8 +49,13 @@ export interface ApplyFulfillmentParams {
   readonly snapshot: SubscriptionOrderBizSnapshot;
   readonly actorUserId: UserId;
   readonly traceId: TraceId;
-  /** P1-4：严格锚定 order.paidAt ?? order.createdAt（人工开通锚定持久化时刻），防止重放触发 995 reqFp 冲突 */
+  /** 严格锚定 order.paidAt ?? order.createdAt（人工开通锚定持久化时刻），防止重放触发 995 reqFp 冲突 */
   readonly anchorTime: Date;
+  /**
+   * 仅限管理端人工开通/线下升档（manualActivate）传入 true：
+   * 放行 ACTIVE / PENDING_DOWNGRADE / GRACE_PERIOD 状态的覆盖开通，并在开启新周期前作废既有 PENDING 发分计划。
+   */
+  readonly allowActiveOverride?: boolean;
 }
 
 /** 构造第 startPeriod..months 期月度发分计划（及可选提前续费年付赠分计划） */
@@ -110,22 +107,28 @@ function buildCreditSchedules(params: {
   return items;
 }
 
-/** P1-2：校验快照前提一致性，不满足时抛出 OrderSnapshotConflictError 转入 994 CONFLICT 人工处置闭环 */
+/** 校验快照前提一致性（含 D-03 首月特惠二次防并发双享校验），不满足时抛出 OrderSnapshotConflictError 转入 994 CONFLICT */
 function assertFulfillmentPreconditionOrThrowConflict(
   bizType: SubscriptionOrderBizType,
   sub: SubscriptionEntity,
   snapshot: SubscriptionOrderBizSnapshot,
+  allowActiveOverride = false,
 ): void {
   if (bizType === 'TRIAL_PACK_PURCHASE' && sub.status !== 'INACTIVE') {
     throw new OrderSnapshotConflictError(`体验包履约前提冲突：当前订阅状态为 ${sub.status}，非 INACTIVE`);
   }
-  if (
-    bizType === 'PLAN_PURCHASE' &&
-    sub.status !== 'INACTIVE' &&
-    sub.status !== 'TRIAL' &&
-    sub.status !== 'FROZEN_READONLY'
-  ) {
-    throw new OrderSnapshotConflictError(`主套餐首购前提冲突：当前订阅已处于 ${sub.status}`);
+  if (bizType === 'PLAN_PURCHASE') {
+    if (
+      !allowActiveOverride &&
+      sub.status !== 'INACTIVE' &&
+      sub.status !== 'TRIAL' &&
+      sub.status !== 'FROZEN_READONLY'
+    ) {
+      throw new OrderSnapshotConflictError(`主套餐首购前提冲突：当前订阅已处于 ${sub.status}`);
+    }
+    if (snapshot.isFirstMonthPromo && sub.hasEverSubscribedFormal) {
+      throw new OrderSnapshotConflictError('首月特惠履约冲突：该租户已使用过正式主套餐首购资格');
+    }
   }
   if (bizType === 'PLAN_UPGRADE') {
     const prev = snapshot.upgradeContext?.previousSnapshot;
@@ -149,13 +152,10 @@ function assertFulfillmentPreconditionOrThrowConflict(
       );
     }
   }
-  if (bizType === 'ADDON_PURCHASE' && sub.status !== 'ACTIVE' && sub.status !== 'PENDING_DOWNGRADE') {
-    throw new OrderSnapshotConflictError(`增购项履约前提冲突：当前订阅状态为 ${sub.status}，非正式生效态`);
-  }
 }
 
 /**
- * 984 统一幂等履约引擎（供 994 onOrderPaid 与管理端 MANUAL_ACTIVATE 共用）：
+ * 984 统一幂等履约引擎（商业模式 v2：零 Add-on、降级无损、全路径维护 hasEverSubscribedFormal 与 currentPeriodPaidMicros）
  * 统一事务锁序：subscriptions (FOR UPDATE) -> subscription_credit_schedules -> credit_accounts。
  */
 export async function applyFulfillmentInTx(
@@ -175,6 +175,7 @@ export async function applyFulfillmentInTx(
     const line = params.snapshot.lineItems[0]!;
     const grantRes = await deps.creditService.grantCredits(ctx, {
       tx: params.tx,
+      now: params.anchorTime,
       idempotencyKey: `sub:grant:${params.sourceRefId}:credit_pack`,
       points: line.monthlyGrantPoints * line.quantity,
       bucketCategory: 'TOPUP',
@@ -185,7 +186,12 @@ export async function applyFulfillmentInTx(
       sourceDomain: SUBSCRIPTION_BIZ_DOMAIN,
       sourceType: 'CREDIT_PACK_PURCHASE',
       sourceRefId: params.sourceRefId,
-      meta: { skuCode: line.skuCode, skuVersion: line.skuVersion, quantity: line.quantity },
+      meta: {
+        skuCode: line.skuCode,
+        skuVersion: line.skuVersion,
+        quantity: line.quantity,
+        creditPackDiscountBps: params.snapshot.creditPackDiscountBps ?? 10_000,
+      },
     });
     if (grantRes.afterCommit) afterCommits.push(grantRes.afterCommit);
     return { afterCommit: () => runAllAfterCommits(afterCommits) };
@@ -195,12 +201,17 @@ export async function applyFulfillmentInTx(
   const sub = await deps.subStore.ensureAndLockSubscription(params.tx, params.tenantId, params.anchorTime);
 
   // 幂等短路
-  if (params.bizType !== 'ADDON_PURCHASE' && sub.lastOrderId === params.sourceRefId) {
+  if (sub.lastOrderId === params.sourceRefId) {
     return { afterCommit: async () => undefined };
   }
 
   // 快照前提一致性校验
-  assertFulfillmentPreconditionOrThrowConflict(params.bizType, sub, params.snapshot);
+  assertFulfillmentPreconditionOrThrowConflict(
+    params.bizType,
+    sub,
+    params.snapshot,
+    params.allowActiveOverride ?? false,
+  );
 
   const grantBucket = async (opts: {
     readonly keySuffix: string;
@@ -214,6 +225,7 @@ export async function applyFulfillmentInTx(
     if (opts.points <= 0) return;
     const res = await deps.creditService.grantCredits(ctx, {
       tx: params.tx,
+      now: params.anchorTime,
       idempotencyKey: `sub:grant:${params.sourceRefId}:${opts.keySuffix}`,
       points: opts.points,
       bucketCategory: opts.bucketCategory,
@@ -230,7 +242,6 @@ export async function applyFulfillmentInTx(
   };
 
   const planLine = params.snapshot.lineItems.find((l) => l.skuType === 'PLAN' || l.skuType === 'TRIAL_PACK');
-  let shouldFreezeExcessOnRenewal = false;
 
   if (params.bizType === 'TRIAL_PACK_PURCHASE') {
     const line = planLine!;
@@ -253,6 +264,7 @@ export async function applyFulfillmentInTx(
       pendingPlanSnapshot: null,
       pendingOrderId: null,
       lastOrderId: params.sourceRefId,
+      currentPeriodPaidMicros: line.payAmountMicros,
     });
     await grantBucket({
       keySuffix: 'trial_pack',
@@ -271,6 +283,16 @@ export async function applyFulfillmentInTx(
     const firstMonthEnd = addCalendarMonths(params.anchorTime, 1);
     const boundedFirstMonthEnd = firstMonthEnd.getTime() > periodEnd.getTime() ? periodEnd : firstMonthEnd;
 
+    if (params.allowActiveOverride) {
+      // 管理端人工覆盖升档/续约：先作废原周期尚未发放的 PENDING 计划，避免新旧计划叠加重复发分
+      await deps.subStore.cancelPendingSchedulesBySubscription(
+        params.tx,
+        params.tenantId,
+        sub.id,
+        params.sourceRefId,
+      );
+    }
+
     await deps.subStore.updateSubscription(params.tx, params.tenantId, {
       planCode: line.planCode!,
       billingCycle: cycle,
@@ -288,9 +310,11 @@ export async function applyFulfillmentInTx(
       pendingPlanSnapshot: null,
       pendingOrderId: null,
       lastOrderId: params.sourceRefId,
+      // D-02 / DR-02：一经开通正式主套餐永久置 true，并记录当期实付金额
+      hasEverSubscribedFormal: true,
+      currentPeriodPaidMicros: line.payAmountMicros,
     });
 
-    // 季/年付写入第 2..N 期月度发分计划
     const schedules = buildCreditSchedules({
       subscriptionId: sub.id,
       sourceOrderId: params.sourceRefId,
@@ -304,7 +328,6 @@ export async function applyFulfillmentInTx(
     });
     await deps.subStore.insertCreditSchedulesIdempotent(params.tx, params.tenantId, schedules);
 
-    // 即时发放第 1 期月赠 + 年付额外赠分独立桶
     await grantBucket({
       keySuffix: 'month_1',
       points: line.monthlyGrantPoints,
@@ -323,10 +346,6 @@ export async function applyFulfillmentInTx(
       sourceType: 'PLAN_YEARLY_BONUS',
       meta: { skuCode: line.skuCode },
     });
-
-    // 线下人工开通可能附带 Add-on 行
-    const addonLines = params.snapshot.lineItems.filter((l) => l.skuType === 'ADDON');
-    await insertAddonsIdempotent(deps.subStore, params.tx, params.tenantId, sub.id, params.sourceRefId, addonLines, periodEnd);
   } else if (params.bizType === 'PLAN_UPGRADE') {
     const line = planLine!;
     const upg = params.snapshot.upgradeContext!;
@@ -334,6 +353,8 @@ export async function applyFulfillmentInTx(
     assertValidSubscriptionTransition(sub.status, 'ACTIVE');
 
     if (upg.upgradeMode === 'SAME_CYCLE') {
+      const nextPeriodPaidMicros =
+        (sub.currentPeriodPaidMicros ?? upg.oldResidualMicros) + line.payAmountMicros;
       await deps.subStore.updateSubscription(params.tx, params.tenantId, {
         planCode: line.planCode!,
         billingCycle: targetCycle,
@@ -347,6 +368,8 @@ export async function applyFulfillmentInTx(
         pendingPlanSnapshot: null,
         pendingOrderId: null,
         lastOrderId: params.sourceRefId,
+        hasEverSubscribedFormal: true,
+        currentPeriodPaidMicros: nextPeriodPaidMicros,
       });
 
       await deps.subStore.updatePendingMonthlyGrantPoints(
@@ -382,6 +405,7 @@ export async function applyFulfillmentInTx(
       // SHORT_TO_LONG：取消原未发计划（记录 cancelledByOrderId 支撑退款精准恢复），开启新长周期
       const newPeriodEnd = addCalendarMonths(params.anchorTime, billingCycleToMonths(targetCycle));
       const firstMonthEnd = addCalendarMonths(params.anchorTime, 1);
+      const nextPeriodPaidMicros = upg.oldResidualMicros + line.payAmountMicros;
 
       await deps.subStore.cancelPendingSchedulesBySubscription(
         params.tx,
@@ -407,11 +431,9 @@ export async function applyFulfillmentInTx(
         pendingPlanSnapshot: null,
         pendingOrderId: null,
         lastOrderId: params.sourceRefId,
+        hasEverSubscribedFormal: true,
+        currentPeriodPaidMicros: nextPeriodPaidMicros,
       });
-
-      // 同步顺延所有生效中 Add-on 到新长周期结束日（Co-termination）
-      const alignAddonIds = upg.previousSnapshot.previousAddonExpires.map((a) => a.addonId);
-      await deps.subStore.updateAddonsExpiresAt(params.tx, params.tenantId, alignAddonIds, newPeriodEnd);
 
       const schedules = buildCreditSchedules({
         subscriptionId: sub.id,
@@ -445,17 +467,6 @@ export async function applyFulfillmentInTx(
         meta: { skuCode: line.skuCode },
       });
     }
-  } else if (params.bizType === 'ADDON_PURCHASE') {
-    const addonLines = params.snapshot.lineItems.filter((l) => l.skuType === 'ADDON');
-    await insertAddonsIdempotent(
-      deps.subStore,
-      params.tx,
-      params.tenantId,
-      sub.id,
-      params.sourceRefId,
-      addonLines,
-      sub.currentPeriodEnd,
-    );
   } else if (params.bizType === 'PLAN_RENEWAL') {
     const line = planLine!;
     const renew = params.snapshot.renewalContext!;
@@ -468,18 +479,10 @@ export async function applyFulfillmentInTx(
       now: params.anchorTime,
     });
 
-    // 保留的 Add-on 同步顺延到期日
-    await deps.subStore.updateAddonsExpiresAt(
-      params.tx,
-      params.tenantId,
-      renew.retainedAddonIds,
-      period.newPeriodEnd,
-    );
-
     if (period.isAdvanceRenewal) {
       const isDowngradeRenewal = PLAN_CODE_RANKS[targetPlan] < PLAN_CODE_RANKS[sub.planCode];
-      // P0-4：提前续费低配时保持当期高配 planCode/planSnapshot 不变，写 pending_effective_at = oldPeriodEnd 待到期切换
       if (isDowngradeRenewal) {
+        // DR-02：提前续费低配时当期实付不变，将下周期新实付写入 pendingPlanSnapshot.pendingPeriodPaidMicros 待切档生效日写入
         assertValidSubscriptionTransition(sub.status, 'PENDING_DOWNGRADE');
         await deps.subStore.updateSubscription(params.tx, params.tenantId, {
           status: 'PENDING_DOWNGRADE',
@@ -487,14 +490,22 @@ export async function applyFulfillmentInTx(
           pendingPlanCode: targetPlan,
           pendingEffectiveAt: period.newPeriodStart,
           pendingBillingCycle: targetCycle,
-          pendingPlanSnapshot: line.quotaSnapshot,
+          pendingPlanSnapshot: {
+            ...line.quotaSnapshot,
+            pendingPeriodPaidMicros: line.payAmountMicros,
+          },
           pendingOrderId: params.sourceRefId,
           gracePeriodEnd: null,
           frozenAt: null,
           lastOrderId: params.sourceRefId,
+          hasEverSubscribedFormal: true,
         });
       } else {
+        // DR-02：同档提前续费叠加实付金额，与顺延后的 currentPeriodEnd 总周期一致；
+        // 若为 0011 迁移前未回填的存量行（currentPeriodPaidMicros === null），保持 null 让后续升档走目录价兜底，避免将 NULL 当 0 漏算原周期实付
         assertValidSubscriptionTransition(sub.status, 'ACTIVE');
+        const nextPeriodPaidMicros =
+          sub.currentPeriodPaidMicros === null ? null : sub.currentPeriodPaidMicros + line.payAmountMicros;
         await deps.subStore.updateSubscription(params.tx, params.tenantId, {
           planCode: targetPlan,
           billingCycle: targetCycle,
@@ -511,10 +522,11 @@ export async function applyFulfillmentInTx(
           gracePeriodEnd: null,
           frozenAt: null,
           lastOrderId: params.sourceRefId,
+          hasEverSubscribedFormal: true,
+          currentPeriodPaidMicros: nextPeriodPaidMicros,
         });
       }
 
-      // 提前续费：1..N 期月赠 + 年付赠分全部进入发分计划表，到 newPeriodStart 自动触发
       const schedules = buildCreditSchedules({
         subscriptionId: sub.id,
         sourceOrderId: params.sourceRefId,
@@ -528,8 +540,7 @@ export async function applyFulfillmentInTx(
       });
       await deps.subStore.insertCreditSchedulesIdempotent(params.tx, params.tenantId, schedules);
     } else {
-      // 宽限期/冻结期恢复续费：立即切换为目标套餐并重启新周期，若降档或移除了 Add-on 需倒序冻结超额资源
-      shouldFreezeExcessOnRenewal = true;
+      // 宽限期/冻结期恢复续费：立即切换为目标套餐并重启新周期，降级无损不冻结门店或子账号
       assertValidSubscriptionTransition(sub.status, 'ACTIVE');
       const firstMonthEnd = addCalendarMonths(period.newPeriodStart, 1);
 
@@ -550,6 +561,8 @@ export async function applyFulfillmentInTx(
         pendingPlanSnapshot: null,
         pendingOrderId: null,
         lastOrderId: params.sourceRefId,
+        hasEverSubscribedFormal: true,
+        currentPeriodPaidMicros: line.payAmountMicros,
       });
 
       const schedules = buildCreditSchedules({
@@ -587,60 +600,12 @@ export async function applyFulfillmentInTx(
   }
 
   // 3. 原子刷新 tenants.status 与 tenants.entitlements_snapshot
-  const refreshedSnapshot = await deps.entitlementSync.syncInTx(params.tx, params.tenantId, params.anchorTime);
-
-  // 仅宽限/冻结恢复续费立即生效时检查超额资源倒序冻结（P1-2 & P1-4：同一 TenantTx 内顺序 await）
-  if (shouldFreezeExcessOnRenewal) {
-    const frozenStores = await deps.storeSubscriptionPort.freezeExcessStoresDesc(
-      params.tx,
-      params.tenantId,
-      refreshedSnapshot.maxStores,
-    );
-    const disabledSubs = await deps.teamSubscriptionPort.disableExcessSubAccountsDesc(
-      params.tx,
-      params.tenantId,
-      refreshedSnapshot.maxSubAccounts,
-    );
-    const kickUserIds = [...new Set([...frozenStores.affectedUserIds, ...disabledSubs.disabledUserIds])];
-    if (kickUserIds.length > 0) {
-      afterCommits.push(async () => {
-        await deps.sessionStore.revokeUsersSessions('merchant', kickUserIds);
-      });
-    }
-  }
+  await deps.entitlementSync.syncInTx(params.tx, params.tenantId, params.anchorTime);
 
   return { afterCommit: () => runAllAfterCommits(afterCommits) };
 }
 
-async function insertAddonsIdempotent(
-  subStore: SubscriptionStore,
-  tx: TenantTx,
-  tenantId: TenantId,
-  subscriptionId: SubscriptionId,
-  sourceOrderId: string,
-  addonLines: readonly SubscriptionOrderLineItem[],
-  expiresAt: Date,
-): Promise<void> {
-  if (addonLines.length === 0) return;
-  const existing = await subStore.listAddonsBySourceOrder(tx, tenantId, sourceOrderId);
-  if (existing.length > 0) return;
-  for (const line of addonLines) {
-    await subStore.insertAddon(tx, tenantId, {
-      subscriptionId,
-      addonCode: line.skuCode.toLowerCase(),
-      skuCode: line.skuCode,
-      skuVersion: line.skuVersion,
-      quantity: line.quantity,
-      unitPriceMicros:
-        line.monthlyUnitPriceMicros ?? Math.trunc(line.payAmountMicros / Math.max(1, line.quantity)),
-      sourceOrderId,
-      quotaSnapshot: line.quotaSnapshot,
-      expiresAt,
-    });
-  }
-}
-
-/** 向 994 OrderFulfillmentRegistry 注册 subscription 域全部 6 类 bizType 处理器 */
+/** 向 994 OrderFulfillmentRegistry 注册 subscription 域全部 5 类 bizType 处理器 */
 export function registerSubscriptionFulfillmentHandlers(
   registry: OrderFulfillmentRegistry,
   deps: SubscriptionFulfillmentDeps & {

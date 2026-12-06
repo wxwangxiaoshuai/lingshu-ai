@@ -130,6 +130,8 @@ export interface GrantCreditsInput {
   readonly actorId?: UserId | null;
   readonly meta?: Record<string, unknown>;
   readonly tx?: CreditTxHandle;
+  /** 可选注入当前时间（缺省取 new Date()，用于守护任务与时间推进确定性测试） */
+  readonly now?: Date;
 }
 
 export interface GrantCreditsResult {

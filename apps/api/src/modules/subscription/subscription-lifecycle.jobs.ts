@@ -1,4 +1,8 @@
-import { assertValidSubscriptionTransition } from '@lingshu/billing';
+import {
+  addCalendarMonths,
+  assertValidSubscriptionTransition,
+  buildTenantEntitlementsSnapshot,
+} from '@lingshu/billing';
 import type { DistributedLockPort } from '@lingshu/redis';
 import {
   IdFactory,
@@ -6,23 +10,24 @@ import {
   SYSTEM_SUBSCRIPTION_ACTOR_ID,
   type Logger,
   type TenantContext,
-  type UserId,
+  type TenantId,
 } from '@lingshu/shared';
-import type { SessionStorePort } from '../../infra/session/session.store.js';
+import type { CreditQueryPort } from '../credit/credit-query.port.js';
 import type { CreditService } from '../credit/credit.service.js';
-import type { StoreSubscriptionPort } from '../store/store-query.port.js';
-import type { TeamSubscriptionPort } from '../team/team-query.port.js';
-import { addDays, runAllAfterCommits } from './domain/subscription.types.js';
+import type { CreditBucketEntity } from '../credit/domain/credit.types.js';
+import {
+  addDays,
+  extractPlanQuotaOverride,
+  runAllAfterCommits,
+} from './domain/subscription.types.js';
 import type { EntitlementSyncService } from './entitlement-sync.service.js';
 import type { SubscriptionStore } from './subscription.store.js';
 
 export interface SubscriptionLifecycleJobsDeps {
   readonly subStore: SubscriptionStore;
   readonly creditService: CreditService;
+  readonly creditQueryPort: CreditQueryPort;
   readonly entitlementSync: EntitlementSyncService;
-  readonly storeSubscriptionPort: StoreSubscriptionPort;
-  readonly teamSubscriptionPort: TeamSubscriptionPort;
-  readonly sessionStore: SessionStorePort;
   readonly lock: DistributedLockPort;
   readonly logger: Logger;
 }
@@ -31,14 +36,25 @@ export type SubscriptionLifecycleJobs = ReturnType<typeof createSubscriptionLife
 
 const GRACE_PERIOD_DAYS = 7;
 const ARCHIVE_AFTER_FROZEN_DAYS = 90;
+const CARRYOVER_SCAN_WINDOW_DAYS = 35;
+
+function groupBucketsByTenant(buckets: readonly CreditBucketEntity[]): Map<TenantId, CreditBucketEntity[]> {
+  const map = new Map<TenantId, CreditBucketEntity[]>();
+  for (const b of buckets) {
+    const list = map.get(b.tenantId) ?? [];
+    list.push(b);
+    map.set(b.tenantId, list);
+  }
+  return map;
+}
 
 /**
- * 984 订阅生命周期三大守护任务（FR-14 ~ FR-16）：
+ * 984 订阅生命周期四大守护任务（按月发分、月赠 50% 单周期结转、预约降级无损切换、生命周期到期跃迁）：
  * - 多实例通过系统级 Redis 分布式锁互斥（waitTimeoutMs = 0）
- * - 严格遵守统一事务锁序：subscriptions (FOR UPDATE) -> subscription_credit_schedules -> credit_accounts
+ * - 严格遵守统一事务锁序：subscriptions (FOR UPDATE) -> schedules/carryovers -> credit_accounts
  */
 export function createSubscriptionLifecycleJobs(deps: SubscriptionLifecycleJobsDeps) {
-  /** FR-14：按月发分与提前续费到期发分守护任务 */
+  /** 按月发分与提前续费到期发分守护任务 */
   async function runMonthlyGrantJob(now: Date = new Date()) {
     const traceId = IdFactory.trace();
     const handle = await deps.lock.acquire({
@@ -62,7 +78,6 @@ export function createSubscriptionLifecycleJobs(deps: SubscriptionLifecycleJobsD
         try {
           const afterCommits: Array<() => Promise<void>> = [];
           await deps.subStore.runInTenantTx(tenantId, async (tx) => {
-            // P1-6：先锁 subscriptions 行再读/改 schedules，杜绝与升级并发死锁
             const sub = await deps.subStore.ensureAndLockSubscription(tx, tenantId, now);
             const schedules = await deps.subStore.listDueSchedulesForTenant(tx, tenantId, now);
             if (sub.status !== 'ACTIVE' && sub.status !== 'PENDING_DOWNGRADE') {
@@ -80,6 +95,7 @@ export function createSubscriptionLifecycleJobs(deps: SubscriptionLifecycleJobsD
             for (const sched of schedules) {
               const grantRes = await deps.creditService.grantCredits(ctx, {
                 tx,
+                now,
                 idempotencyKey: sched.idempotencyKey,
                 points: sched.grantPoints,
                 bucketCategory: 'SUBSCRIPTION',
@@ -115,7 +131,159 @@ export function createSubscriptionLifecycleJobs(deps: SubscriptionLifecycleJobsD
     }
   }
 
-  /** FR-15 + P0-4：预约降级生效日自动切换与超额门店/非老板子账号倒序冻结 */
+  /**
+   * FR-04 / BR-07 / BR-08 / DR-03：正式订阅原始月赠积分 50% 单周期结转守护任务
+   * 1. 命中 idx_credit_buckets_source_expires 局部索引扫描 35 天保护窗口内到期原始月赠桶（排除 isCarryover=true）
+   * 2. 若仍有 ACTIVE 到期桶，先触发 995 expireTenantBuckets(tenantId, traceId, now) 写入不可变 EXPIRE 流水
+   * 3. 统一以 EXPIRE 流水 abs(deltaPoints) 为权威过期余量，彻底免疫 995 惰性过期抢先清零竞态
+   * 4. 事务内先锁 subscriptions 再按 carryoverRateBps 发放单周期结转桶（有效期 min(30天, 1自然月)-1秒，继承 sourceRefId）
+   */
+  async function runCreditCarryoverJob(now: Date = new Date()) {
+    const traceId = IdFactory.trace();
+    const handle = await deps.lock.acquire({
+      target: { scope: 'system', resource: 'subscription:job:credit_carryover' },
+      ttlMs: 60_000,
+      waitTimeoutMs: 0,
+      traceId,
+    });
+    if (!handle) {
+      return { skipped: true, scannedTenants: 0, grantedCount: 0, skippedCount: 0, failedCount: 0 };
+    }
+
+    try {
+      const candidates = await deps.creditQueryPort.listExpiredBucketsBySourcePlatform({
+        sourceDomain: SUBSCRIPTION_BIZ_DOMAIN,
+        sourceType: 'PLAN_MONTHLY_GRANT',
+        expiredAfter: addDays(now, -CARRYOVER_SCAN_WINDOW_DAYS),
+        expiredBefore: now,
+        excludeMetaFlag: 'isCarryover',
+        limit: 500,
+      });
+      const byTenant = groupBucketsByTenant(candidates);
+      let grantedCount = 0;
+      let skippedCount = 0;
+      let failedCount = 0;
+
+      for (const [tenantId, buckets] of byTenant) {
+        try {
+          const processedIds = await deps.subStore.findProcessedCarryoverBucketIds(
+            tenantId,
+            buckets.map((b) => b.id),
+          );
+          const pending = buckets.filter((b) => !processedIds.has(b.id));
+          if (pending.length === 0) continue;
+
+          if (pending.some((b) => b.status === 'ACTIVE')) {
+            await deps.creditService.expireTenantBuckets(tenantId, traceId, now);
+          }
+
+          const expiredPointsMap = await deps.creditQueryPort.findExpiredBucketLedgerPoints(
+            tenantId,
+            pending.map((b) => b.id),
+          );
+
+          const afterCommits: Array<() => Promise<void>> = [];
+          await deps.subStore.runInTenantTx(tenantId, async (tx) => {
+            const sub = await deps.subStore.ensureAndLockSubscription(tx, tenantId, now);
+            const snap = buildTenantEntitlementsSnapshot({
+              planCode: sub.planCode,
+              subscriptionStatus: sub.status,
+              planQuotaOverride: extractPlanQuotaOverride(sub.planSnapshot),
+              now,
+            });
+            const eligibleSub = sub.status === 'ACTIVE' || sub.status === 'PENDING_DOWNGRADE';
+            const ctx: TenantContext = {
+              traceId,
+              tenantId,
+              userId: SYSTEM_SUBSCRIPTION_ACTOR_ID,
+              role: 'platform_admin',
+            };
+
+            for (const bucket of pending) {
+              const expiredPoints = expiredPointsMap.get(bucket.id) ?? 0;
+              const carryoverPoints =
+                eligibleSub && expiredPoints > 0
+                  ? Math.floor((expiredPoints * snap.carryoverRateBps) / 10_000)
+                  : 0;
+
+              if (!eligibleSub || expiredPoints <= 0 || carryoverPoints <= 0 || !bucket.expiresAt) {
+                const skipReason = !eligibleSub
+                  ? 'SUBSCRIPTION_INELIGIBLE'
+                  : expiredPoints <= 0
+                    ? 'EXPIRED_ZERO'
+                    : 'CARRYOVER_ZERO';
+                await deps.subStore.insertCarryoverRecordIdempotent(tx, tenantId, {
+                  sourceBucketId: bucket.id,
+                  sourceOrderId: bucket.sourceRefId,
+                  expiredPoints,
+                  carryoverRateBps: snap.carryoverRateBps,
+                  carryoverPoints: 0,
+                  status: 'SKIPPED',
+                  skipReason,
+                  carryoverBucketId: null,
+                  creditLedgerId: null,
+                  processedAt: now,
+                });
+                skippedCount += 1;
+                continue;
+              }
+
+              // 有效期取 min(30天, 1自然月) - 1秒，确保 2 月短月场景下同 priority=2 恒严格早于新月赠桶优先扣减
+              const thirtyDays = addDays(bucket.expiresAt, 30);
+              const oneCalMonth = addCalendarMonths(bucket.expiresAt, 1);
+              const carryoverExpiresAt = new Date(
+                Math.min(thirtyDays.getTime(), oneCalMonth.getTime()) - 1_000,
+              );
+
+              const grantRes = await deps.creditService.grantCredits(ctx, {
+                tx,
+                now,
+                idempotencyKey: `carryover:${bucket.id}`,
+                points: carryoverPoints,
+                bucketCategory: 'SUBSCRIPTION',
+                priority: 2,
+                expiresAt: carryoverExpiresAt,
+                refundable: true,
+                unitValueMicros: 0,
+                sourceDomain: SUBSCRIPTION_BIZ_DOMAIN,
+                sourceType: 'PLAN_MONTHLY_CARRYOVER',
+                sourceRefId: bucket.sourceRefId,
+                meta: { isCarryover: true, sourceBucketId: bucket.id },
+              });
+              if (grantRes.afterCommit) afterCommits.push(grantRes.afterCommit);
+
+              await deps.subStore.insertCarryoverRecordIdempotent(tx, tenantId, {
+                sourceBucketId: bucket.id,
+                sourceOrderId: bucket.sourceRefId,
+                expiredPoints,
+                carryoverRateBps: snap.carryoverRateBps,
+                carryoverPoints,
+                status: 'GRANTED',
+                skipReason: null,
+                carryoverBucketId: grantRes.bucketId ?? null,
+                creditLedgerId: grantRes.grantLedgerId ?? grantRes.repayLedgerId ?? null,
+                processedAt: now,
+              });
+              grantedCount += 1;
+            }
+          });
+
+          if (afterCommits.length > 0) {
+            await runAllAfterCommits(afterCommits);
+          }
+        } catch (err) {
+          failedCount += 1;
+          deps.logger.warn({ err, traceId, tenantId }, '月赠积分结转守护任务单租户处理失败，已隔离跳过');
+        }
+      }
+
+      return { skipped: false, scannedTenants: byTenant.size, grantedCount, skippedCount, failedCount };
+    } finally {
+      await handle.release();
+    }
+  }
+
+  /** FR-CHG-03 / BR-09：预约降级生效日无损自动切换（绝不冻结门店、绝不禁用子账号、绝不踢会话） */
   async function runDowngradeSwitchJob(now: Date = new Date()) {
     const traceId = IdFactory.trace();
     const handle = await deps.lock.acquire({
@@ -125,25 +293,16 @@ export function createSubscriptionLifecycleJobs(deps: SubscriptionLifecycleJobsD
       traceId,
     });
     if (!handle) {
-      return {
-        skipped: true,
-        scannedTenants: 0,
-        switchedCount: 0,
-        frozenStoresTotal: 0,
-        disabledSubAccountsTotal: 0,
-      };
+      return { skipped: true, scannedTenants: 0, switchedCount: 0, failedCount: 0 };
     }
 
     try {
       const tenantIds = await deps.subStore.listDueDowngradeTenantsPlatform(now, 200);
       let switchedCount = 0;
-      let frozenStoresTotal = 0;
-      let disabledSubAccountsTotal = 0;
       let failedCount = 0;
 
       for (const tenantId of tenantIds) {
         try {
-          let kickUserIds: UserId[] = [];
           await deps.subStore.runInTenantTx(tenantId, async (tx) => {
             const sub = await deps.subStore.ensureAndLockSubscription(tx, tenantId, now);
             if (
@@ -158,35 +317,27 @@ export function createSubscriptionLifecycleJobs(deps: SubscriptionLifecycleJobsD
             assertValidSubscriptionTransition(sub.status, 'ACTIVE');
             const targetPlan = sub.pendingPlanCode;
             const targetCycle = sub.pendingBillingCycle ?? sub.billingCycle;
-            const targetSnapshot = sub.pendingPlanSnapshot ?? {};
+            const rawPendingSnap = sub.pendingPlanSnapshot ?? {};
+            const pendingPeriodPaid =
+              typeof rawPendingSnap.pendingPeriodPaidMicros === 'number'
+                ? rawPendingSnap.pendingPeriodPaidMicros
+                : undefined;
+            const { pendingPeriodPaidMicros: _discarded, ...cleanPlanSnapshot } = rawPendingSnap;
 
             const updated = await deps.subStore.updateSubscription(tx, tenantId, {
               planCode: targetPlan,
               billingCycle: targetCycle,
-              planSnapshot: targetSnapshot,
+              planSnapshot: cleanPlanSnapshot,
               status: 'ACTIVE',
               pendingPlanCode: null,
               pendingEffectiveAt: null,
               pendingBillingCycle: null,
               pendingPlanSnapshot: null,
               pendingOrderId: null,
+              ...(pendingPeriodPaid !== undefined ? { currentPeriodPaidMicros: pendingPeriodPaid } : {}),
             });
 
-            const refreshedSnap = await deps.entitlementSync.syncInTx(tx, tenantId, now);
-            const frozenStores = await deps.storeSubscriptionPort.freezeExcessStoresDesc(
-              tx,
-              tenantId,
-              refreshedSnap.maxStores,
-            );
-            const disabledSubs = await deps.teamSubscriptionPort.disableExcessSubAccountsDesc(
-              tx,
-              tenantId,
-              refreshedSnap.maxSubAccounts,
-            );
-
-            frozenStoresTotal += frozenStores.frozenStoreIds.length;
-            disabledSubAccountsTotal += disabledSubs.disabledUserIds.length;
-            kickUserIds = [...new Set([...frozenStores.affectedUserIds, ...disabledSubs.disabledUserIds])];
+            await deps.entitlementSync.syncInTx(tx, tenantId, now);
             switchedCount += 1;
 
             await deps.subStore.appendAudit(tx, {
@@ -200,35 +351,22 @@ export function createSubscriptionLifecycleJobs(deps: SubscriptionLifecycleJobsD
               afterSnapshot: {
                 planCode: updated.planCode,
                 status: updated.status,
-                frozenStoreIds: frozenStores.frozenStoreIds,
-                disabledUserIds: disabledSubs.disabledUserIds,
               },
             });
           });
-
-          if (kickUserIds.length > 0) {
-            await deps.sessionStore.revokeUsersSessions('merchant', kickUserIds);
-          }
         } catch (err) {
           failedCount += 1;
           deps.logger.warn({ err, traceId, tenantId }, '预约降级切换守护任务处理单租户失败，已隔离跳过');
         }
       }
 
-      return {
-        skipped: false,
-        scannedTenants: tenantIds.length,
-        switchedCount,
-        frozenStoresTotal,
-        disabledSubAccountsTotal,
-        failedCount,
-      };
+      return { skipped: false, scannedTenants: tenantIds.length, switchedCount, failedCount };
     } finally {
       await handle.release();
     }
   }
 
-  /** FR-16 + BR-09 + P0-4：体验期直转冻结、正式订阅宽限→冻结→90天冷归档、Add-on 到期置 EXPIRED 并检查超额冻结 */
+  /** 体验期直转冻结、正式订阅宽限→冻结→90天冷归档守护任务 */
   async function runLifecycleExpiryJob(now: Date = new Date()) {
     const traceId = IdFactory.trace();
     const handle = await deps.lock.acquire({
@@ -238,25 +376,22 @@ export function createSubscriptionLifecycleJobs(deps: SubscriptionLifecycleJobsD
       traceId,
     });
     if (!handle) {
-      return { skipped: true, scannedTenants: 0, transitionedCount: 0, expiredAddonCount: 0 };
+      return { skipped: true, scannedTenants: 0, transitionedCount: 0, failedCount: 0 };
     }
 
     try {
       const archiveCutoff = addDays(now, -ARCHIVE_AFTER_FROZEN_DAYS);
       const tenantIds = await deps.subStore.listDueLifecycleTenantsPlatform(now, archiveCutoff, 200);
       let transitionedCount = 0;
-      let expiredAddonCount = 0;
       let failedCount = 0;
 
       for (const tenantId of tenantIds) {
         try {
-          let kickUserIds: UserId[] = [];
           await deps.subStore.runInTenantTx(tenantId, async (tx) => {
             const sub = await deps.subStore.ensureAndLockSubscription(tx, tenantId, now);
             let changed = false;
 
             if (sub.status === 'TRIAL' && sub.currentPeriodEnd.getTime() <= now.getTime()) {
-              // BR-03：体验期到期无宽限期，直接进入 FROZEN_READONLY
               assertValidSubscriptionTransition(sub.status, 'FROZEN_READONLY');
               await deps.subStore.updateSubscription(tx, tenantId, {
                 status: 'FROZEN_READONLY',
@@ -297,40 +432,18 @@ export function createSubscriptionLifecycleJobs(deps: SubscriptionLifecycleJobsD
               changed = true;
             }
 
-            const expiredAddons = await deps.subStore.expireDueAddons(tx, tenantId, now);
-            expiredAddonCount += expiredAddons.length;
-
-            if (changed || expiredAddons.length > 0) {
-              const refreshedSnap = await deps.entitlementSync.syncInTx(tx, tenantId, now);
-              if (changed) transitionedCount += 1;
-
-              // P0-4：续费移除的 Add-on 自然到期变 EXPIRED 后，若导致活跃门店/非老板子账号超限，同步倒序冻结
-              if (expiredAddons.length > 0) {
-                const frozenStores = await deps.storeSubscriptionPort.freezeExcessStoresDesc(
-                  tx,
-                  tenantId,
-                  refreshedSnap.maxStores,
-                );
-                const disabledSubs = await deps.teamSubscriptionPort.disableExcessSubAccountsDesc(
-                  tx,
-                  tenantId,
-                  refreshedSnap.maxSubAccounts,
-                );
-                kickUserIds = [...new Set([...frozenStores.affectedUserIds, ...disabledSubs.disabledUserIds])];
-              }
+            if (changed) {
+              await deps.entitlementSync.syncInTx(tx, tenantId, now);
+              transitionedCount += 1;
             }
           });
-
-          if (kickUserIds.length > 0) {
-            await deps.sessionStore.revokeUsersSessions('merchant', kickUserIds);
-          }
         } catch (err) {
           failedCount += 1;
           deps.logger.warn({ err, traceId, tenantId }, '订阅到期守护任务处理单租户失败，已隔离跳过');
         }
       }
 
-      return { skipped: false, scannedTenants: tenantIds.length, transitionedCount, expiredAddonCount, failedCount };
+      return { skipped: false, scannedTenants: tenantIds.length, transitionedCount, failedCount };
     } finally {
       await handle.release();
     }
@@ -338,6 +451,7 @@ export function createSubscriptionLifecycleJobs(deps: SubscriptionLifecycleJobsD
 
   return {
     runMonthlyGrantJob,
+    runCreditCarryoverJob,
     runDowngradeSwitchJob,
     runLifecycleExpiryJob,
   };

@@ -35,7 +35,7 @@ function makeOrder(patch: Partial<OrderSummaryDto> = {}): OrderSummaryDto {
     fulfillmentStatus: 'FAILED',
     paidTxId: 'pay_01main0000000000000001' as PaymentTransactionId,
     itemsSnapshot: [],
-    bizPayload: { planCode: 'FLAGSHIP' },
+    bizPayload: { planCode: 'ENTERPRISE' },
     bizSnapshot: null,
     fulfillmentError: '上游权益服务超时',
     resolutionNote: null,

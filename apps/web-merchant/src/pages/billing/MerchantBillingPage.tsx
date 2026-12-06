@@ -401,7 +401,7 @@ export function MerchantBillingPage() {
                 type="button"
                 size="sm"
                 variant="primary"
-                onClick={() => toast.info('算力加油包自助选购即将上线，如需增购请联系专属顾问或查看历史订单。')}
+                onClick={() => toast.info('能量点加油包自助选购即将上线，如需充值请联系专属顾问或查看历史订单。')}
               >
                 购买加油包
               </Button>

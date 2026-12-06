@@ -39,40 +39,20 @@ export function createStoreQueryPort(storeStore: StoreDataStorePort): StoreQuery
   };
 }
 
-/** 984 订阅域消费的 996 门店配额占用与降级倒序冻结窄端口 */
+/** 984 订阅域消费的 996 门店占用只读窄端口（商业模式 v2 降级无损，无冻结方法） */
 export interface StoreSubscriptionPort {
   countActiveStores(tenantId: TenantId, tx?: TenantTx): Promise<number>;
-  /** 按创建时间倒序冻结超额门店（强制保留最早 1 家总店，零数据删除），返回受影响非老板用户 ID */
-  freezeExcessStoresDesc(
-    tx: TenantTx,
-    tenantId: TenantId,
-    maxStores: number,
-  ): Promise<{ readonly frozenStoreIds: StoreId[]; readonly affectedUserIds: UserId[] }>;
 }
 
 export function createPgStoreSubscriptionPort(
   db: LingShuDb,
-  storeMemberPort: StoreMemberPort,
+  _storeMemberPort?: StoreMemberPort,
 ): StoreSubscriptionPort {
   return {
     async countActiveStores(tenantId, tx) {
       return tx
         ? storeRepository.countActive(tx, tenantId)
         : withTenantTransaction(db, tenantId, (curTx) => storeRepository.countActive(curTx, tenantId));
-    },
-
-    async freezeExcessStoresDesc(tx, tenantId, maxStores) {
-      const toFreeze = await storeRepository.freezeExcessStoresDesc(tx, tenantId, maxStores);
-      if (toFreeze.length === 0) {
-        return { frozenStoreIds: [], affectedUserIds: [] };
-      }
-
-      const affectedSet = new Set<UserId>();
-      for (const sid of toFreeze) {
-        const uids = await storeMemberPort.listNonOwnerIdsByStore(tenantId, sid, tx);
-        for (const uid of uids) affectedSet.add(uid);
-      }
-      return { frozenStoreIds: toFreeze, affectedUserIds: [...affectedSet] };
     },
   };
 }

@@ -64,12 +64,14 @@ export type ErrorCode =
   | 'CATALOG_SKU_CODE_CONFLICT'
   | 'CATALOG_PLAN_ACTIVE_CONFLICT'
   | 'CATALOG_VERSION_NOT_FOUND'
+  | 'CATALOG_CONTACT_SALES_ONLY'
   | 'PRICING_METER_NOT_FOUND'
   | 'PRICING_METER_KEY_CONFLICT'
   | 'PRICING_VERSION_NOT_FOUND'
   | 'METERING_HOLD_RELEASE_NOT_ALLOWED'
   | 'SUBSCRIPTION_NOT_ACTIVE'
   | 'SUBSCRIPTION_ELIGIBILITY_DENIED'
+  | 'SUBSCRIPTION_PROMO_ORDER_EXISTS'
   | 'SUBSCRIPTION_UPGRADE_NOT_ALLOWED'
   | 'SUBSCRIPTION_DOWNGRADE_NOT_ALLOWED'
   | 'SUBSCRIPTION_REFUND_BLOCKED'
@@ -237,7 +239,6 @@ export class AppError extends Error {
       code: 'QUOTA_EXCEEDED',
       httpStatus: 403,
       message: params.message,
-      action: 'UPGRADE_PLAN',
       meta: {
         resource: params.resource,
         current: params.current,

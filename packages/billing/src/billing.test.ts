@@ -39,14 +39,15 @@ describe('@lingshu/billing 订阅状态机、补差算价与独立积分中心�
 
   it('月付升级补差应严格使用整数微元计算且零浮点误差', () => {
     const proration = calculateUpgradeProration({
-      fromPlan: 'STARTER',
-      toPlan: 'GROWTH',
+      fromPlan: 'LITE',
+      toPlan: 'PRO',
       cycle: 'MONTHLY',
       remainingDays: 15,
       totalDays: 30,
     });
+    // (599 - 199) * 15 / 30 = 200 元；(55000 - 15000) * 15 / 30 = 20000 点
     expect(proration.payDeltaMicros).toBe(200_000_000);
-    expect(proration.bonusGrantPoints).toBe(15_000);
+    expect(proration.bonusGrantPoints).toBe(20_000);
   });
 
   it('PRIORITY_THEN_FEFO 跨桶扣减与纯整数毛利汇总应准确无误（含 FORCE_COMMIT 超额入透支）', () => {
