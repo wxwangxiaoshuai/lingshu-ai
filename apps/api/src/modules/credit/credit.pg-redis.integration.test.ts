@@ -6,7 +6,11 @@ import {
   withTenantTransaction,
   type DbPoolHandle,
 } from '@lingshu/db';
-import { createRedisClient, type RedisHandle } from '@lingshu/redis';
+import {
+  createCreditMaintenanceJobs,
+  createPgCreditStore,
+} from '@lingshu/core-domains/credit';
+import { createRedisClient, createRedisLock, type RedisHandle } from '@lingshu/redis';
 import {
   createLogger,
   IdFactory,
@@ -30,7 +34,6 @@ const PG_INT_ENV: ApiEnv = loadEnv({
   SMS_DEV_FIXED_CODE: '123456',
   WECHAT_PAY_MODE: 'mock',
   ORDER_SYNC_THROTTLE_MS: '5000',
-  ORDER_TIMEOUT_SWEEP_INTERVAL_MS: '0',
 });
 
 function makeCtx(tenantId: TenantId, role: TenantContext['role'] = 'tenant_owner', userId?: UserId): TenantContext {
@@ -276,7 +279,15 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       const tenantId = IdFactory.tenant();
       const ctx = makeCtx(tenantId);
       const adminCtx = makeCtx('tn_platform' as TenantId, 'platform_admin');
-      const { creditService, creditGate, jobs } = app.creditCenter;
+      const { creditService, creditGate } = app.creditCenter;
+      const jobs = createCreditMaintenanceJobs({
+        store: createPgCreditStore(dbHandle.db),
+        gate: creditGate,
+        creditService,
+        lock: createRedisLock(redisHandle.client, createLogger('test-995-jobs', 'silent')),
+        logger: createLogger('test-995-jobs', 'silent'),
+        redisAvailTtlSeconds: 21_600,
+      });
       const now = Date.now();
 
       // 准备 3 桶：40(p1,0) / 100(p2,1000) / 200(p3,1200)

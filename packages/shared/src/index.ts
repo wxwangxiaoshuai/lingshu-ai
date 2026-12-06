@@ -10,3 +10,4 @@ export * from './orders.js';
 export * from './money.js';
 export * from './catalog-pricing.js';
 export * from './subscription.js';
+export * from './jobs.js';

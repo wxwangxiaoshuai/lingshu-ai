@@ -11,7 +11,12 @@ import {
   withTenantTransaction,
   type DbPoolHandle,
 } from '@lingshu/db';
-import { createRedisClient, type RedisHandle } from '@lingshu/redis';
+import {
+  createPgSubscriptionStore,
+  createSubscriptionLifecycleJobs,
+  type SubscriptionLifecycleJobs,
+} from '@lingshu/core-domains/subscription';
+import { createRedisClient, createRedisLock, type RedisHandle } from '@lingshu/redis';
 import {
   createLogger,
   IdFactory,
@@ -40,8 +45,6 @@ const PG_INT_ENV: ApiEnv = loadEnv({
   SMS_DEV_FIXED_CODE: '123456',
   WECHAT_PAY_MODE: 'mock',
   ORDER_SYNC_THROTTLE_MS: '5000',
-  ORDER_TIMEOUT_SWEEP_INTERVAL_MS: '0',
-  SUBSCRIPTION_LIFECYCLE_SWEEP_INTERVAL_MS: '0',
 });
 
 function makeOwnerCtx(tenantId: TenantId, userId: UserId): TenantContext {
@@ -85,7 +88,7 @@ describe('984/982 架构边界与 SQL 迁移静态约束验收 (AC-01, BR-11)', 
     const files = readdirSync(moduleDir, { recursive: true })
       .map(String)
       .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'));
-    expect(files.length).toBeGreaterThanOrEqual(8);
+    expect(files.length).toBeGreaterThanOrEqual(6);
     for (const rel of files) {
       const content = readFileSync(join(moduleDir, rel), 'utf8');
       expect(content, `${rel} 禁止使用 console.log`).not.toMatch(/\bconsole\.log\b/);
@@ -105,6 +108,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
     let dbHandle: DbPoolHandle;
     let redisHandle: RedisHandle;
     let app: FastifyInstance;
+    let lifecycleJobs: SubscriptionLifecycleJobs;
     let adminUserId: UserId;
     let mobileSeq = Math.floor(Date.now() % 1_000_000);
 
@@ -158,6 +162,14 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       redisHandle = createRedisClient({ url: testRedisUrl!, purpose: 'general', logger });
       app = await buildApp({ env: PG_INT_ENV, db: dbHandle, redis: redisHandle });
       await app.ready();
+      lifecycleJobs = createSubscriptionLifecycleJobs({
+        subStore: createPgSubscriptionStore(dbHandle.db),
+        creditService: app.creditCenter.creditService,
+        creditQueryPort: app.creditCenter.creditQueryPort,
+        entitlementSync: app.subscriptionCenter!.entitlementSync,
+        lock: createRedisLock(redisHandle.client, logger),
+        logger,
+      });
       app.orderCenter.mockWechatState!.syncRefundTerminal = true;
 
       const admin = await authRepository.upsertPlatformAdmin(dbHandle.db, {
@@ -505,14 +517,14 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       await app.creditCenter.creditService.expireTenantBuckets(mGrace.tenantId, IdFactory.trace(), tMonth2);
 
       // 再跑生命周期到期使 mGrace 进入 GRACE_PERIOD，并跑月度发分给 mActive 发第 2 月 15,000 点
-      await app.subscriptionCenter!.lifecycleJobs.runLifecycleExpiryJob(tMonth2);
-      await app.subscriptionCenter!.lifecycleJobs.runMonthlyGrantJob(tMonth2);
+      await lifecycleJobs.runLifecycleExpiryJob(tMonth2);
+      await lifecycleJobs.runMonthlyGrantJob(tMonth2);
 
       // 再跑 984 runCreditCarryoverJob（并幂等重跑 1 次）
-      const carryRes1 = await app.subscriptionCenter!.lifecycleJobs.runCreditCarryoverJob(tMonth2);
+      const carryRes1 = await lifecycleJobs.runCreditCarryoverJob(tMonth2);
       expect(carryRes1.skipped).toBe(false);
       expect(carryRes1.grantedCount).toBeGreaterThanOrEqual(1);
-      const carryRes2 = await app.subscriptionCenter!.lifecycleJobs.runCreditCarryoverJob(tMonth2);
+      const carryRes2 = await lifecycleJobs.runCreditCarryoverJob(tMonth2);
       expect(carryRes2.grantedCount).toBe(0);
 
       // 校验 mActive 精确收到 floor(5001 * 50%) = 2500 点结转桶，且 mGrace 为 0
@@ -597,9 +609,9 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       // T+32d：TRIAL 过期、mNoDoubleCarry 第 1 月过期并发放第 2 月 15,000 点 + 结转 2,500 点
       await app.creditCenter.creditService.expireTenantBuckets(mTrialNoCarry.tenantId, IdFactory.trace(), tMonth2);
       await app.creditCenter.creditService.expireTenantBuckets(mNoDoubleCarry.tenantId, IdFactory.trace(), tMonth2);
-      await app.subscriptionCenter!.lifecycleJobs.runLifecycleExpiryJob(tMonth2);
-      await app.subscriptionCenter!.lifecycleJobs.runMonthlyGrantJob(tMonth2);
-      await app.subscriptionCenter!.lifecycleJobs.runCreditCarryoverJob(tMonth2);
+      await lifecycleJobs.runLifecycleExpiryJob(tMonth2);
+      await lifecycleJobs.runMonthlyGrantJob(tMonth2);
+      await lifecycleJobs.runCreditCarryoverJob(tMonth2);
 
       // TRIAL 绝不产生结转桶
       const trialBuckets = await app.creditCenter.creditQueryPort.listBuckets(mTrialNoCarry.ownerCtx, {
@@ -611,8 +623,8 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       // T+63d：第 1 次结转桶（2,500 点未消耗）与第 2 月月赠桶（15,000 点未消耗）均到期
       const tMonth3 = new Date(Date.now() + 63 * 86_400_000);
       await app.creditCenter.creditService.expireTenantBuckets(mNoDoubleCarry.tenantId, IdFactory.trace(), tMonth3);
-      await app.subscriptionCenter!.lifecycleJobs.runMonthlyGrantJob(tMonth3);
-      await app.subscriptionCenter!.lifecycleJobs.runCreditCarryoverJob(tMonth3);
+      await lifecycleJobs.runMonthlyGrantJob(tMonth3);
+      await lifecycleJobs.runCreditCarryoverJob(tMonth3);
 
       const doubleCarryBuckets = await app.creditCenter.creditQueryPort.listBuckets(mNoDoubleCarry.ownerCtx, {
         page: 1,
@@ -672,7 +684,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
 
       // 推进时间至生效日，触发 downgrade_switch
       const tSwitch = new Date(Date.now() + 35 * 86_400_000);
-      await app.subscriptionCenter!.lifecycleJobs.runDowngradeSwitchJob(tSwitch);
+      await lifecycleJobs.runDowngradeSwitchJob(tSwitch);
 
       const viewAfter = await app.subscriptionCenter!.entitlementSync.getCurrentSubscriptionView(mPro.tenantId);
       expect(viewAfter.subscription.planCode).toBe('LITE');

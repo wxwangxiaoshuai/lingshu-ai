@@ -23,8 +23,8 @@ import {
 } from '../../infra/kyb/kyb-provider.port.js';
 import { maskMobile } from '../../infra/sms/sms.port.js';
 import type { SmsService } from '../../infra/sms/sms.service.js';
-import type { FileQueryPort } from '../file/file-query.port.js';
-import type { OrderQueryPort } from '../order/order-query.port.js';
+import type { FileQueryPort } from '@lingshu/core-domains/file';
+import type { OrderQueryPort } from '@lingshu/core-domains/order';
 import {
   assertCanSubmitAuto,
   assertCanSubmitManualReview,

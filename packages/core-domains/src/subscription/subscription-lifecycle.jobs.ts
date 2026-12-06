@@ -20,14 +20,14 @@ import {
   extractPlanQuotaOverride,
   runAllAfterCommits,
 } from './domain/subscription.types.js';
-import type { EntitlementSyncService } from './entitlement-sync.service.js';
+import type { EntitlementSyncTxPort } from './tenant-entitlement.port.js';
 import type { SubscriptionStore } from './subscription.store.js';
 
 export interface SubscriptionLifecycleJobsDeps {
   readonly subStore: SubscriptionStore;
   readonly creditService: CreditService;
   readonly creditQueryPort: CreditQueryPort;
-  readonly entitlementSync: EntitlementSyncService;
+  readonly entitlementSync: EntitlementSyncTxPort;
   readonly lock: DistributedLockPort;
   readonly logger: Logger;
 }

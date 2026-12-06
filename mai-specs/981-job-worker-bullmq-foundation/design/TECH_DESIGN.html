@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>异步任务引擎底座与守护任务托管（BullMQ Job Worker）技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#sec-arch">设计原则与整体架构</a>
+        <a href="#sec-data">队列与数据结构</a>
+        <a href="#sec-flow">重试与死信流程</a>
+        <a href="#sec-api">控制面 API 与调度清单</a>
+        <a href="#sec-code">变更文件与核心代码</a>
+        <a href="#sec-summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">异步任务引擎底座与守护任务托管（BullMQ Job Worker）</h1>
+          <p class="hero-lead">建立独立运行的 BullMQ 异步任务进程 <code>apps/job-worker</code>，通过共享领域包 <code>@lingshu/core-domains</code> 实现与 <code>apps/api</code> 的多进程物理隔离，一次性托管全部 9 个商业化与存储周期守护任务，并落位管理端「任务与队列」后端控制面 API。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 560 220" role="img" aria-label="多进程隔离与 BullMQ 任务引擎架构示意" width="100%" height="auto">
+              <defs>
+                <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--doc-brand)" />
+                </marker>
+              </defs>
+              <rect x="16" y="18" width="160" height="56" rx="8" fill="none" stroke="var(--doc-brand)" stroke-width="1.6" />
+              <text x="96" y="42" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">apps/api</text>
+              <text x="96" y="60" text-anchor="middle" font-size="11" fill="var(--doc-muted)">控制面 /api/v1/admin/jobs/*</text>
+
+              <rect x="384" y="18" width="160" height="56" rx="8" fill="none" stroke="var(--doc-brand)" stroke-width="1.6" />
+              <text x="464" y="42" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">apps/job-worker</text>
+              <text x="464" y="60" text-anchor="middle" font-size="11" fill="var(--doc-muted)">BullMQ Worker · 9 项 Cron</text>
+
+              <rect x="196" y="96" width="168" height="48" rx="8" fill="none" stroke="var(--doc-text)" stroke-opacity="0.35" stroke-width="1.4" />
+              <text x="280" y="117" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">@lingshu/core-domains</text>
+              <text x="280" y="133" text-anchor="middle" font-size="10.5" fill="var(--doc-muted)">credit · subscription · order · file</text>
+
+              <rect x="44" y="164" width="196" height="42" rx="8" fill="none" stroke="var(--doc-brand)" stroke-width="1.4" stroke-dasharray="4 3" />
+              <text x="142" y="183" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">Redis 7 (ls:bullmq)</text>
+              <text x="142" y="198" text-anchor="middle" font-size="10.5" fill="var(--doc-muted)">业务队列 · Cron · *_dlq</text>
+
+              <rect x="320" y="164" width="196" height="42" rx="8" fill="none" stroke="var(--doc-text)" stroke-opacity="0.35" stroke-width="1.4" />
+              <text x="418" y="183" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">PostgreSQL 16</text>
+              <text x="418" y="198" text-anchor="middle" font-size="10.5" fill="var(--doc-muted)">显式 tenantId + FORCE RLS</text>
+
+              <line x1="176" y1="46" x2="384" y2="46" stroke="var(--doc-muted)" stroke-dasharray="3 4" stroke-width="1" />
+              <text x="280" y="39" text-anchor="middle" font-size="10" fill="var(--doc-muted)">严禁 apps/* 直接互引</text>
+
+              <path d="M 96 74 L 96 164" fill="none" stroke="var(--doc-brand)" stroke-width="1.4" marker-end="url(#arrow)" />
+              <path d="M 140 74 L 220 96" fill="none" stroke="var(--doc-brand)" stroke-width="1.4" marker-end="url(#arrow)" />
+              <path d="M 420 74 L 340 96" fill="none" stroke="var(--doc-brand)" stroke-width="1.4" marker-end="url(#arrow)" />
+              <path d="M 464 74 L 464 134 L 240 176" fill="none" stroke="var(--doc-brand)" stroke-width="1.4" marker-end="url(#arrow)" />
+              <path d="M 320 144 L 380 164" fill="none" stroke="var(--doc-brand)" stroke-width="1.4" marker-end="url(#arrow)" />
+            </svg>
+          </div>
+          <figcaption>多进程故障隔离：API 与 Job Worker 同级单向依赖共享领域包与 Redis BullMQ</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="sec-arch">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>多进程物理隔离</strong>：<code>apps/api</code> 与 <code>apps/job-worker</code> 独立构建、独立部署与独立扩缩容；通过 <code>@lingshu/core-domains</code> 子路径导出（<code>/credit</code>、<code>/order</code>、<code>/file</code>、<code>/subscription</code>、<code>/infra/payment</code>、<code>/infra/storage</code>）共享守护域逻辑，彻底杜绝 <code>apps/*</code> 互引与跨 HTTP 回调超时。</li>
+            <li><strong>最小充分下沉</strong>：<code>subscription</code> 仅下沉守护任务必需的 Store、LifecycleJobs 与 <code>syncTenantEntitlementsInTx</code>，避免牵连 <code>catalog-pricing</code> / <code>store</code> / <code>team</code> 等纯 HTTP 编排模块。</li>
+            <li><strong>零历史兼容与真库验证</strong>：彻底清理 <code>apps/api/src/server.ts</code> 残留的 <code>setInterval</code>、废弃 <code>*_SWEEP_INTERVAL_MS</code> 环境变量、<code>apps/api</code> 中 4 组守护任务装配，以及 Wave 1 遗留的两组同步触发端点与 <code>apps/web-admin</code> 旧手动触发入口（统一收口至 <code>/api/v1/admin/jobs/*</code>，仅保留单租户 <code>reconcileAccount</code>）；启动期缺 PG/Redis 配置 Fail-Fast，严禁任何内存假队列。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>Monorepo 模块分层与单向依赖拓扑</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>flowchart LR
+  accTitle: Monorepo 模块分层与单向依赖拓扑
+  subgraph Apps["应用进程层"]
+    API["apps/api\nHTTP 路由 + /api/v1/admin/jobs/*"]
+    WORKER["apps/job-worker\nBullMQ Worker + /healthz /readyz"]
+  end
+  subgraph Domains["共享领域层"]
+    CD["@lingshu/core-domains\ncredit / order / file / subscription / payment / storage"]
+  end
+  subgraph Infra["共享底座层"]
+    REDIS["@lingshu/redis\nRedis Client / Lock / BullMQ 适配器"]
+    DB["@lingshu/db\nDrizzle Pool + TenantTx"]
+    BILL["@lingshu/billing\n计价与状态机纯函数"]
+    SHARED["@lingshu/shared\nJobQueuePort / JobControlPort / RBAC"]
+  end
+  PG[("PostgreSQL 16")]
+  RD[("Redis 7 · ls:bullmq")]
+  API --&gt; CD
+  API --&gt; REDIS
+  WORKER --&gt; CD
+  WORKER --&gt; REDIS
+  CD --&gt; DB
+  CD --&gt; REDIS
+  CD --&gt; BILL
+  CD --&gt; SHARED
+  REDIS --&gt; SHARED
+  DB --&gt; PG
+  REDIS --&gt; RD</pre></details>
+          </figure>
+        </section>
+
+        <section id="sec-data">
+          <h2><span data-icon="database" aria-hidden="true"></span>队列拓扑与数据结构</h2>
+          <p>本次<strong>不新增 PostgreSQL 表或迁移</strong>，任务运行态与死信统一由 Redis（前缀 <code>ls:bullmq</code>）承载；所有队列名与 <code>jobId</code> 严格禁止冒号 <code>:</code>。</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>队列名称</th><th>对应死信队列</th><th>用途与定位</th><th>并发 / 锁定超时</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>system_maintenance</code></td><td><code>system_maintenance_dlq</code></td><td>Wave 1 全部 9 个周期守护任务（短事务批处理）</td><td>并发 2 / 120s</td></tr>
+                <tr><td><code>async_workload</code></td><td><code>async_workload_dlq</code></td><td>租户级长耗时异步任务（供 Wave 2+ 知识库/简报/GEO 复用）</td><td>并发 4 / 300s</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <h3>强制任务信封（<code>JobEnvelope</code>）与死信载荷（<code>DlqJobPayload</code>）</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>字段名</th><th>类型</th><th>约束与语义</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>traceId</code></td><td><code>TraceId</code></td><td>必填，全链路追踪 ID，入队缺省自动生成并透传至子 Logger</td></tr>
+                <tr><td><code>tenantId</code></td><td><code>TenantId | 'SYSTEM'</code></td><td>必填，系统跨租户守护任务显式为 <code>'SYSTEM'</code>，租户任务禁止为空</td></tr>
+                <tr><td><code>idempotencyKey</code></td><td><code>string (1..128)</code></td><td>必填，经 <code>sanitizeBullMqJobId</code>（超长/含非法字符走 SHA-256 防碰撞）映射为 <code>jobId</code>；手动触发与 DLQ 重放强制附带唯一 ID 防历史窗口静默忽略</td></tr>
+                <tr><td><code>triggerSource</code></td><td><code>'schedule' | 'manual' | 'event' | 'dlq_replay'</code></td><td>标识触发来源，人工触发与重放附带 <code>triggeredBy</code> 管理员 ID</td></tr>
+                <tr><td><code>DlqJobPayload</code></td><td>死信包装对象</td><td>完整保存 <code>sourceQueue</code>、<code>sourceJobName</code>、<code>originalEnvelope</code>、<code>errorCode</code>、<code>failedReason</code>、脱敏 <code>stacktrace</code>（≤10 帧）、<code>retryable</code> 与 <code>attemptsMade</code></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>执行、重试与死信队列流转</h2>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>任务消费、AppError.retryable 异常分级与 DLQ 搬运时序</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>sequenceDiagram
+  accTitle: 任务消费、异常分级与 DLQ 搬运时序
+  autonumber
+  participant Caller as 调度器 / Admin API
+  participant Q as BullMQ 业务队列
+  participant W as WorkerHost
+  participant D as @lingshu/core-domains
+  participant DLQ as 对应 *_dlq 队列
+
+  Caller-&gt;&gt;Q: enqueue(jobName, JobEnvelope)
+  Q-&gt;&gt;W: 拉取任务并派生子 Logger
+  W-&gt;&gt;D: 执行守护逻辑（PG + Redis Lock）
+  alt 执行成功
+    D--&gt;&gt;W: 返回结构化结果摘要
+    W--&gt;&gt;Q: completed + durationMs 日志
+  else AppError(retryable=false)
+    D--&gt;&gt;W: 不可恢复业务异常
+    W-&gt;&gt;DLQ: 立即写入 DlqJobPayload
+    W--&gt;&gt;Q: 抛 UnrecoverableError 终止重试
+  else retryable=true 或未知系统异常
+    D--&gt;&gt;W: 可重试异常
+    alt attempts &lt; 3
+      W--&gt;&gt;Q: 指数退避重试（2s → 4s → 8s）
+    else 重试耗尽
+      W-&gt;&gt;DLQ: 写入 DlqJobPayload + error 告警日志
+      W--&gt;&gt;Q: 标记最终 failed
+    end
+  end</pre></details>
+          </figure>
+          <p><strong>连接隔离与 DLQ 不变量</strong>：① 每个 BullMQ <code>Worker</code> 独占独立 <code>purpose: 'bullmq'</code> 连接，与 <code>Queue</code> 组和 <code>/readyz</code> 探活连接物理隔离，彻底避免阻塞命令导致探针假死；② DLQ 无 Worker 消费，控制面统一通过 <code>getWaiting()</code> 分页读取，并对路径参数做枚举白名单校验；③ 重放时严格先投递目标业务队列成功后再移除 DLQ 记录。</p>
+        </section>
+
+        <section id="sec-api">
+          <h2><span data-icon="module" aria-hidden="true"></span>管理端控制面 API 与 9 项守护调度清单</h2>
+          <p>所有控制面端点统一挂载在 <code>/api/v1/admin/jobs/*</code>，受新增权限位 <code>admin.jobs.read</code> / <code>admin.jobs.manage</code>（仅 <code>platform_admin</code>）保护；<code>apps/api</code> 直接经 <code>JobControlPort</code> 读写 Redis BullMQ 元数据，无状态且不依赖 Worker RPC。</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>端点</th><th>权限位</th><th>职责说明</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>GET /api/v1/admin/jobs/queues</code></td><td><code>admin.jobs.read</code></td><td>各队列水位（waiting/active/delayed/completed/failed/dlq）、暂停态与在线 Worker 数</td></tr>
+                <tr><td><code>POST /api/v1/admin/jobs/queues/:queueName/pause|resume</code></td><td><code>admin.jobs.manage</code></td><td>暂停或恢复指定业务队列消费</td></tr>
+                <tr><td><code>GET /api/v1/admin/jobs/schedulers</code></td><td><code>admin.jobs.read</code></td><td>查询全部 9 项东八区周期计划及下次触发时间</td></tr>
+                <tr><td><code>POST /api/v1/admin/jobs/schedulers/:jobName/trigger</code></td><td><code>admin.jobs.manage</code></td><td>立即异步入队触发一次指定守护任务，返回 <code>jobId / traceId</code></td></tr>
+                <tr><td><code>GET /api/v1/admin/jobs/queues/:queueName/jobs</code></td><td><code>admin.jobs.read</code></td><td>按状态分页查询队列任务列表（<code>PagedResult</code>）</td></tr>
+                <tr><td><code>GET /api/v1/admin/jobs/queues/:queueName/jobs/:jobId</code></td><td><code>admin.jobs.read</code></td><td>查看单条任务详情（含脱敏信封、返回值、重试次数与错误堆栈）</td></tr>
+                <tr><td><code>POST /api/v1/admin/jobs/queues/:queueName/jobs/:jobId/retry</code></td><td><code>admin.jobs.manage</code></td><td>重试单条失败任务</td></tr>
+                <tr><td><code>GET /api/v1/admin/jobs/dlq</code></td><td><code>admin.jobs.read</code></td><td>按来源队列分页查询死信队列</td></tr>
+                <tr><td><code>POST /api/v1/admin/jobs/dlq/:dlqQueueName/:jobId/replay</code></td><td><code>admin.jobs.manage</code></td><td>单条死信重放回原业务队列并清理 DLQ</td></tr>
+                <tr><td><code>POST /api/v1/admin/jobs/dlq/:dlqQueueName/replay-batch</code></td><td><code>admin.jobs.manage</code></td><td>批量重放死信（上限 50 条/次，返回逐条结果）</td></tr>
+                <tr><td><code>DELETE /api/v1/admin/jobs/dlq/:dlqQueueName/:jobId</code></td><td><code>admin.jobs.manage</code></td><td>人工确认后删除单条死信记录</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <h3>9 项周期守护任务默认 Cron（均使用 <code>tz: 'Asia/Shanghai'</code>）</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>任务名</th><th>默认 Cron</th><th>防重入与幂等防线</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>order.timeout-sweep</code></td><td><code>*/1 * * * *</code></td><td>系统锁 <code>order:timeout_sweep</code> + 渠道查单补单</td></tr>
+                <tr><td><code>credit.hold-expiry</code></td><td><code>*/2 * * * *</code></td><td>租户行锁 <code>FOR UPDATE</code> + Hold 状态条件更新</td></tr>
+                <tr><td><code>subscription.monthly-grant</code></td><td><code>*/10 * * * *</code></td><td>系统锁 <code>subscription:job:monthly_grant</code> + 幂等键</td></tr>
+                <tr><td><code>subscription.downgrade-switch</code></td><td><code>*/10 * * * *</code></td><td>系统锁 <code>subscription:job:downgrade_switch</code> + 行锁</td></tr>
+                <tr><td><code>subscription.lifecycle-expiry</code></td><td><code>*/15 * * * *</code></td><td>系统锁 <code>subscription:job:lifecycle_expiry</code> + 行锁</td></tr>
+                <tr><td><code>subscription.credit-carryover</code></td><td><code>0 * * * *</code></td><td>系统锁 <code>subscription:job:credit_carryover</code> + 唯一键</td></tr>
+                <tr><td><code>credit.bucket-expiry</code></td><td><code>*/30 * * * *</code></td><td>租户行锁 <code>FOR UPDATE</code> + 桶状态条件更新</td></tr>
+                <tr><td><code>storage.orphan-sweep</code></td><td><code>15 * * * *</code></td><td>本次补齐系统锁 <code>storage:orphan_sweep</code></td></tr>
+                <tr><td><code>credit.reconciliation</code></td><td><code>0 3 * * *</code></td><td>租户行锁 <code>FOR UPDATE</code> + Redis 版本比对</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件与核心代码设计</h2>
+          <pre><code class="language-diff">+ packages/shared/src/jobs.ts                     # JobQueuePort / JobControlPort / JobEnvelopeSchema / 9 项任务元数据
+! packages/shared/src/permissions.ts              # 新增 admin.jobs.read / admin.jobs.manage
+! packages/shared/src/errors.ts                   # 新增 JOB_* 错误码
+! packages/redis/package.json                     # 新增依赖 bullmq（仅此包引入）
++ packages/redis/src/bullmq/*                     # BullMQ QueueRegistry / WorkerHost / DLQ 搬运与真 Redis 集成测试
++ packages/core-domains/**                        # 下沉 payment/storage Adapter 与 credit/file/order/subscription 守护域
++ apps/job-worker/**                              # 独立 Worker 进程骨架（env / health-server / worker-app / server / 集成测试）
++ apps/api/src/modules/job-control/*              # /api/v1/admin/jobs/* 12 个控制面端点与集成测试
+! apps/api/src/server.ts                          # 彻底删除全部 setInterval 守护轮询
+! apps/api/src/config/env.ts                      # 彻底移除废弃的 *_SWEEP_INTERVAL_MS 环境变量
+! apps/api/src/app.ts                             # 移除 4 组守护任务实例化，仅装配 JobControlPort
+! apps/api/src/modules/{credit,subscription}/admin-*.routes.ts  # 删除旧同步触发守护任务端点（保留单租户 reconcileAccount）
+- apps/web-admin/src/pages/billing/AdminLifecycleJobsModal.tsx  # 删除旧订阅守护任务弹窗与按钮
+- apps/web-admin/src/pages/credits/AdminCreditCalibrationDrawer.tsx # 删除旧积分守护任务抽屉与 TenantsPage 按钮</code></pre>
+          <p><strong>拟议代码（节选 · WorkerHost 异常分级与优雅停机核心语义，完整代码见 <a href="CODE_DESIGN.md">CODE_DESIGN.md</a>）</strong>：</p>
+          <pre><code class="language-typescript">// 拟议代码：异常分级（retryable=false 立即入 DLQ 并中止重试；重试耗尽入 DLQ）
+const isNonRetryable = err instanceof AppError &amp;&amp; err.retryable === false;
+const isFinalAttempt = currentAttempt &gt;= maxAttempts;
+
+if (isNonRetryable) {
+  await moveToDlq({ dlqQueue, sourceQueue, job, envelope, err, retryable: false, logger });
+  throw new UnrecoverableError(err.message);
+}
+if (isFinalAttempt) {
+  await moveToDlq({ dlqQueue, sourceQueue, job, envelope, err, retryable: true, logger });
+}
+throw err;</code></pre>
+        </section>
+
+        <section id="sec-summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案通过新建 <code>@lingshu/core-domains</code> 与 <code>apps/job-worker</code>，彻底解除 <code>apps/api</code> 对后台批处理的进程耦合，并以单一 <code>bullmq</code> 依赖在 <code>@lingshu/redis</code> 收口队列、Cron 调度、退避重试与 DLQ 治理。方案零新增数据库迁移，同时完整落位 12 个管理端控制面端点，为后续 Wave 2 知识库异步向量化及 Wave 3 管理端「任务与队列」控制台打牢生产底座。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

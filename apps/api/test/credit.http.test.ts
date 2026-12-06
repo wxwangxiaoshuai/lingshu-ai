@@ -18,7 +18,11 @@ import {
 } from './fixtures/in-memory-db.js';
 import { hashPassword } from '../src/infra/security/password.js';
 import { createInMemoryCreditStore } from './fixtures/stores/credit.in-memory.store.js';
-import { createCreditService } from '../src/modules/credit/credit.service.js';
+import {
+  createCreditMaintenanceJobs,
+  createCreditService,
+  type CreditMaintenanceJobs,
+} from '@lingshu/core-domains/credit';
 
 function makeCtx(tenantId: TenantId, role: TenantContext['role'] = 'tenant_owner', userId?: UserId): TenantContext {
   return {
@@ -31,6 +35,7 @@ function makeCtx(tenantId: TenantId, role: TenantContext['role'] = 'tenant_owner
 
 describe('995 独立积分中心全链路验收与红队集成测试 (AC-01 ~ AC-07)', () => {
   let app: FastifyInstance;
+  let jobs: CreditMaintenanceJobs;
   let memDb: ReturnType<typeof createInMemoryDatabaseState>;
   let gate: ReturnType<typeof createInMemoryCreditGateAdapter>;
   const lowBalanceEvents: Array<{ tenantId: TenantId; signedNetAvailable: number; reason: string }> = [];
@@ -38,9 +43,10 @@ describe('995 独立积分中心全链路验收与红队集成测试 (AC-01 ~ AC
   beforeAll(async () => {
     memDb = createInMemoryDatabaseState();
     gate = createInMemoryCreditGateAdapter();
+    const creditStore = createInMemoryCreditStore(memDb);
     app = await buildApp({
       inMemoryDb: memDb,
-      creditStore: createInMemoryCreditStore(memDb),
+      creditStore,
       creditGate: gate,
       creditEventHooks: {
         onLowBalance(evt) {
@@ -51,6 +57,14 @@ describe('995 独立积分中心全链路验收与红队集成测试 (AC-01 ~ AC
           });
         },
       },
+    });
+    jobs = createCreditMaintenanceJobs({
+      store: creditStore,
+      gate,
+      creditService: app.creditCenter.creditService,
+      lock: createInMemoryLock(),
+      logger: createLogger('test-credit-jobs', 'silent'),
+      redisAvailTtlSeconds: 21_600,
     });
   });
 
@@ -193,7 +207,7 @@ describe('995 独立积分中心全链路验收与红队集成测试 (AC-01 ~ AC
   it('AC-03：跨桶 PRIORITY_THEN_FEFO 整数毛利结算、实耗超预估入透支与 EXPIRED 迟到结算', async () => {
     const tenantId = IdFactory.tenant();
     const ctx = makeCtx(tenantId);
-    const { creditService, jobs } = app.creditCenter;
+    const { creditService } = app.creditCenter;
     const now = Date.now();
 
     await creditService.grantCredits(ctx, {
@@ -489,7 +503,7 @@ describe('995 独立积分中心全链路验收与红队集成测试 (AC-01 ~ AC
   it('AC-06：三大守护任务（超时 Hold 回收、过期桶核销、PG↔Redis 对账自愈）', async () => {
     const tenantId = IdFactory.tenant();
     const ctx = makeCtx(tenantId);
-    const { creditService, jobs } = app.creditCenter;
+    const { creditService } = app.creditCenter;
 
     const gExp = await creditService.grantCredits(ctx, {
       points: 200,
@@ -881,20 +895,12 @@ describe('995 独立积分中心全链路验收与红队集成测试 (AC-01 ~ AC
     expect(reconRes.statusCode).toBe(200);
     expect(reconRes.json().data.invariantsOk).toBe(true);
 
-    const jobOk = await app.inject({
+    const removedOldJob = await app.inject({
       method: 'POST',
       url: '/api/v1/admin/credits/jobs/reconciliation/run',
       headers: { cookie: adminCookie },
       payload: { tenantId },
     });
-    expect(jobOk.statusCode).toBe(200);
-
-    const jobInvalid = await app.inject({
-      method: 'POST',
-      url: '/api/v1/admin/credits/jobs/unknown-job/run',
-      headers: { cookie: adminCookie },
-      payload: {},
-    });
-    expect(jobInvalid.statusCode).toBe(422);
+    expect(removedOldJob.statusCode).toBe(404);
   });
 });

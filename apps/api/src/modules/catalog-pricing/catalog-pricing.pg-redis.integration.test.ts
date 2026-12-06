@@ -33,7 +33,6 @@ const PG_INT_ENV: ApiEnv = loadEnv({
   SMS_DEV_FIXED_CODE: '123456',
   WECHAT_PAY_MODE: 'mock',
   ORDER_SYNC_THROTTLE_MS: '5000',
-  ORDER_TIMEOUT_SWEEP_INTERVAL_MS: '0',
 });
 
 function makeCtx(

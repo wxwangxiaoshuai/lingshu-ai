@@ -15,21 +15,21 @@ import {
   type Logger,
   type TenantContext,
 } from '@lingshu/shared';
-import type { CreditQueryPort } from '../credit/credit-query.port.js';
-import type { CreditService } from '../credit/credit.service.js';
-import type { OrderEntity } from '../order/domain/order.types.js';
+import type { CreditQueryPort } from '@lingshu/core-domains/credit';
+import type { CreditService } from '@lingshu/core-domains/credit';
+import type { OrderEntity } from '@lingshu/core-domains/order';
 import type {
   OrderBeforeRefundCreateContext,
   OrderFulfillmentHandler,
-} from '../order/order-fulfillment.registry.js';
-import type { OrderService } from '../order/order.service.js';
-import type { RefundService } from '../order/refund.service.js';
+} from '@lingshu/core-domains/order';
+import type { OrderService } from '@lingshu/core-domains/order';
+import type { RefundService } from '@lingshu/core-domains/order';
 import {
   runAllAfterCommits,
   type SubscriptionOrderBizSnapshot,
-} from './domain/subscription.types.js';
+} from '@lingshu/core-domains/subscription';
 import type { EntitlementSyncService } from './entitlement-sync.service.js';
-import type { SubscriptionStore } from './subscription.store.js';
+import type { SubscriptionStore } from '@lingshu/core-domains/subscription';
 
 export interface SubscriptionRefundServiceDeps {
   readonly subStore: SubscriptionStore;

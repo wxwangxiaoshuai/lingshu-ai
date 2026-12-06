@@ -9,7 +9,7 @@ import {
   type TenantContext,
   type TenantId,
 } from '@lingshu/shared';
-import type { FileQueryPort } from '../file/file-query.port.js';
+import type { FileQueryPort } from '@lingshu/core-domains/file';
 import { KYB_DEFAULT_FREE_ATTEMPTS } from './domain/kyb.domain.js';
 import { KYB_MUTATE_LOCK_RESOURCE } from './kyb.service.js';
 import { mapKybUniqueConstraintError, type KybStore } from './kyb.store.js';

@@ -10,7 +10,7 @@ import {
 import {
   StorageProviderUnavailableError,
   type StorageProviderRegistry,
-} from '../../infra/storage/storage-provider.port.js';
+} from '../infra/storage/storage-provider.port.js';
 import type { FileScenePolicyRegistry } from './file-scene-policy.registry.js';
 import type { FileStore } from './file.store.js';
 

@@ -1,0 +1,371 @@
+import { z } from 'zod';
+import type { ErrorCode } from './errors.js';
+import { TenantIdSchema, type TenantId, type TraceId } from './ids.js';
+
+/**
+ * BullMQ 业务物理队列名称（严格禁止含冒号 `:`，遵循 BullMQ 硬限制）
+ */
+export const JOB_QUEUES = {
+  SYSTEM_MAINTENANCE: 'system_maintenance',
+  ASYNC_WORKLOAD: 'async_workload',
+} as const;
+
+export type JobQueueName = (typeof JOB_QUEUES)[keyof typeof JOB_QUEUES];
+
+export const JOB_QUEUE_VALUES: readonly [JobQueueName, ...JobQueueName[]] = [
+  JOB_QUEUES.SYSTEM_MAINTENANCE,
+  JOB_QUEUES.ASYNC_WORKLOAD,
+];
+
+export const JobQueueNameSchema = z.enum(JOB_QUEUE_VALUES);
+
+/**
+ * 死信物理队列名称（无 Worker 消费，仅供控制面分页查看、安全重放与清理）
+ */
+export const JOB_DLQ_QUEUES = {
+  SYSTEM_MAINTENANCE_DLQ: 'system_maintenance_dlq',
+  ASYNC_WORKLOAD_DLQ: 'async_workload_dlq',
+} as const;
+
+export type JobDlqQueueName = (typeof JOB_DLQ_QUEUES)[keyof typeof JOB_DLQ_QUEUES];
+
+export const JOB_DLQ_QUEUE_VALUES: readonly [JobDlqQueueName, ...JobDlqQueueName[]] = [
+  JOB_DLQ_QUEUES.SYSTEM_MAINTENANCE_DLQ,
+  JOB_DLQ_QUEUES.ASYNC_WORKLOAD_DLQ,
+];
+
+export const JobDlqQueueNameSchema = z.enum(JOB_DLQ_QUEUE_VALUES);
+
+export const JOB_QUEUE_TO_DLQ: Record<JobQueueName, JobDlqQueueName> = {
+  system_maintenance: 'system_maintenance_dlq',
+  async_workload: 'async_workload_dlq',
+};
+
+export const JOB_DLQ_TO_QUEUE: Record<JobDlqQueueName, JobQueueName> = {
+  system_maintenance_dlq: 'system_maintenance',
+  async_workload_dlq: 'async_workload',
+};
+
+export const JOB_QUEUE_DESCRIPTIONS: Record<JobQueueName, string> = {
+  system_maintenance: '平台周期守护任务（订单超时、积分维护、订阅生命周期、孤儿存储清理）',
+  async_workload: '租户级异步重负载队列（向量化、AI 简报与探针等后续扩展）',
+};
+
+/**
+ * Wave 1 全部 9 个周期守护任务名（SSOT）
+ */
+export const MAINTENANCE_JOB_NAMES = {
+  ORDER_TIMEOUT_SWEEP: 'order.timeout-sweep',
+  CREDIT_HOLD_EXPIRY: 'credit.hold-expiry',
+  CREDIT_BUCKET_EXPIRY: 'credit.bucket-expiry',
+  CREDIT_RECONCILIATION: 'credit.reconciliation',
+  SUBSCRIPTION_MONTHLY_GRANT: 'subscription.monthly-grant',
+  SUBSCRIPTION_CREDIT_CARRYOVER: 'subscription.credit-carryover',
+  SUBSCRIPTION_DOWNGRADE_SWITCH: 'subscription.downgrade-switch',
+  SUBSCRIPTION_LIFECYCLE_EXPIRY: 'subscription.lifecycle-expiry',
+  STORAGE_ORPHAN_SWEEP: 'storage.orphan-sweep',
+} as const;
+
+export type MaintenanceJobName =
+  (typeof MAINTENANCE_JOB_NAMES)[keyof typeof MAINTENANCE_JOB_NAMES];
+
+export const MAINTENANCE_JOB_NAME_VALUES: readonly [MaintenanceJobName, ...MaintenanceJobName[]] = [
+  MAINTENANCE_JOB_NAMES.ORDER_TIMEOUT_SWEEP,
+  MAINTENANCE_JOB_NAMES.CREDIT_HOLD_EXPIRY,
+  MAINTENANCE_JOB_NAMES.CREDIT_BUCKET_EXPIRY,
+  MAINTENANCE_JOB_NAMES.CREDIT_RECONCILIATION,
+  MAINTENANCE_JOB_NAMES.SUBSCRIPTION_MONTHLY_GRANT,
+  MAINTENANCE_JOB_NAMES.SUBSCRIPTION_CREDIT_CARRYOVER,
+  MAINTENANCE_JOB_NAMES.SUBSCRIPTION_DOWNGRADE_SWITCH,
+  MAINTENANCE_JOB_NAMES.SUBSCRIPTION_LIFECYCLE_EXPIRY,
+  MAINTENANCE_JOB_NAMES.STORAGE_ORPHAN_SWEEP,
+];
+
+export const MaintenanceJobNameSchema = z.enum(MAINTENANCE_JOB_NAME_VALUES);
+
+export interface MaintenanceJobDefinition {
+  readonly schedulerId: string;
+  readonly jobName: MaintenanceJobName;
+  readonly queueName: JobQueueName;
+  readonly defaultCron: string;
+  readonly tz: 'Asia/Shanghai';
+  readonly description: string;
+}
+
+/**
+ * 9 项周期守护任务元数据单一事实来源：
+ * - apps/job-worker 启动时据此处幂等注册东八区 Cron Scheduler；
+ * - apps/api 控制面展示与手动触发白名单校验均复用此定义。
+ */
+export const MAINTENANCE_JOB_DEFINITIONS: readonly MaintenanceJobDefinition[] = [
+  {
+    schedulerId: 'sched_order_timeout_sweep',
+    jobName: MAINTENANCE_JOB_NAMES.ORDER_TIMEOUT_SWEEP,
+    queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
+    defaultCron: '*/1 * * * *',
+    tz: 'Asia/Shanghai',
+    description: '超时未支付订单自动关单与渠道补单核验',
+  },
+  {
+    schedulerId: 'sched_credit_hold_expiry',
+    jobName: MAINTENANCE_JOB_NAMES.CREDIT_HOLD_EXPIRY,
+    queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
+    defaultCron: '*/2 * * * *',
+    tz: 'Asia/Shanghai',
+    description: '回收超时僵尸 HELD 积分冻结单',
+  },
+  {
+    schedulerId: 'sched_subscription_monthly_grant',
+    jobName: MAINTENANCE_JOB_NAMES.SUBSCRIPTION_MONTHLY_GRANT,
+    queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
+    defaultCron: '*/10 * * * *',
+    tz: 'Asia/Shanghai',
+    description: '按月及提前续费到期自动发放套餐积分',
+  },
+  {
+    schedulerId: 'sched_subscription_downgrade_switch',
+    jobName: MAINTENANCE_JOB_NAMES.SUBSCRIPTION_DOWNGRADE_SWITCH,
+    queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
+    defaultCron: '*/10 * * * *',
+    tz: 'Asia/Shanghai',
+    description: '预约降级到期无损切换与租户权益快照同步',
+  },
+  {
+    schedulerId: 'sched_subscription_lifecycle_expiry',
+    jobName: MAINTENANCE_JOB_NAMES.SUBSCRIPTION_LIFECYCLE_EXPIRY,
+    queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
+    defaultCron: '*/15 * * * *',
+    tz: 'Asia/Shanghai',
+    description: '订阅到期宽限期、冻结与归档状态机跃迁',
+  },
+  {
+    schedulerId: 'sched_subscription_credit_carryover',
+    jobName: MAINTENANCE_JOB_NAMES.SUBSCRIPTION_CREDIT_CARRYOVER,
+    queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
+    defaultCron: '0 * * * *',
+    tz: 'Asia/Shanghai',
+    description: '月赠积分 50% 单周期自动结转',
+  },
+  {
+    schedulerId: 'sched_credit_bucket_expiry',
+    jobName: MAINTENANCE_JOB_NAMES.CREDIT_BUCKET_EXPIRY,
+    queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
+    defaultCron: '*/30 * * * *',
+    tz: 'Asia/Shanghai',
+    description: '到期 ACTIVE 积分桶自动核销',
+  },
+  {
+    schedulerId: 'sched_storage_orphan_sweep',
+    jobName: MAINTENANCE_JOB_NAMES.STORAGE_ORPHAN_SWEEP,
+    queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
+    defaultCron: '15 * * * *',
+    tz: 'Asia/Shanghai',
+    description: '过期未确认孤儿文件与已删除 COS 对象清理',
+  },
+  {
+    schedulerId: 'sched_credit_reconciliation',
+    jobName: MAINTENANCE_JOB_NAMES.CREDIT_RECONCILIATION,
+    queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
+    defaultCron: '0 3 * * *',
+    tz: 'Asia/Shanghai',
+    description: '每日积分账实三项恒等式对账与自愈',
+  },
+] as const;
+
+export const JobTriggerSourceSchema = z.enum(['schedule', 'manual', 'event', 'dlq_replay']);
+export type JobTriggerSource = z.infer<typeof JobTriggerSourceSchema>;
+
+export const JobQueryStateSchema = z.enum(['waiting', 'active', 'delayed', 'completed', 'failed']);
+export type JobQueryState = z.infer<typeof JobQueryStateSchema>;
+
+/** 所有进入 BullMQ 的任务必须包裹统一信封，严禁裸塞业务载荷 */
+export const JobEnvelopeSchema = z.object({
+  traceId: z.string().min(8).max(128),
+  tenantId: z.union([z.literal('SYSTEM'), z.string().min(8).max(64)]),
+  idempotencyKey: z.string().min(1).max(128),
+  triggerSource: JobTriggerSourceSchema,
+  triggeredBy: z.string().min(1).max(64).optional(),
+  enqueuedAt: z.string().datetime(),
+  payload: z.unknown(),
+});
+
+export interface JobEnvelope<TPayload = Record<string, unknown>> {
+  readonly traceId: TraceId;
+  readonly tenantId: TenantId | 'SYSTEM';
+  readonly idempotencyKey: string;
+  readonly triggerSource: JobTriggerSource;
+  readonly triggeredBy?: string;
+  readonly enqueuedAt: string;
+  readonly payload: TPayload;
+}
+
+export interface DlqJobPayload {
+  readonly sourceQueue: JobQueueName;
+  readonly sourceJobName: string;
+  readonly sourceJobId: string;
+  readonly originalEnvelope: JobEnvelope<unknown>;
+  readonly errorCode?: ErrorCode;
+  readonly failedReason: string;
+  readonly stacktrace: readonly string[];
+  readonly retryable: boolean;
+  readonly attemptsMade: number;
+  readonly failedAt: string;
+}
+
+export interface QueueCountsDto {
+  readonly waiting: number;
+  readonly active: number;
+  readonly delayed: number;
+  readonly completed: number;
+  readonly failed: number;
+  readonly dlq: number;
+}
+
+export interface QueueOverviewDto {
+  readonly queueName: JobQueueName;
+  readonly dlqQueueName: JobDlqQueueName;
+  readonly description: string;
+  readonly paused: boolean;
+  readonly counts: QueueCountsDto;
+  /** 云托管 Redis 禁用 CLIENT LIST 时优雅降级为 null */
+  readonly workerCount: number | null;
+}
+
+export interface JobSchedulerDto {
+  readonly schedulerId: string;
+  readonly jobName: string;
+  readonly queueName: JobQueueName;
+  readonly description: string;
+  readonly pattern: string;
+  readonly tz: string;
+  readonly nextRunAt: string | null;
+  readonly iterationCount: number;
+}
+
+export interface JobSummaryDto {
+  readonly jobId: string;
+  readonly queueName: JobQueueName;
+  readonly jobName: string;
+  readonly state: JobQueryState;
+  readonly traceId: string | null;
+  readonly tenantId: string | null;
+  readonly idempotencyKey: string | null;
+  readonly triggerSource: JobTriggerSource | null;
+  readonly attemptsMade: number;
+  readonly maxAttempts: number;
+  readonly failedReason: string | null;
+  readonly timestamp: string | null;
+  readonly processedOn: string | null;
+  readonly finishedOn: string | null;
+}
+
+export interface JobDetailDto extends JobSummaryDto {
+  readonly envelope: JobEnvelope<unknown> | null;
+  readonly returnvalue: unknown;
+  readonly stacktrace: readonly string[];
+}
+
+export interface DlqJobDto extends DlqJobPayload {
+  readonly dlqJobId: string;
+  readonly dlqQueueName: JobDlqQueueName;
+}
+
+export interface DlqBatchReplayItemDto {
+  readonly jobId: string;
+  readonly ok: boolean;
+  readonly replayedJobId?: string;
+  readonly targetQueue?: JobQueueName;
+  readonly error?: string;
+}
+
+export interface DlqBatchReplayResultDto {
+  readonly total: number;
+  readonly succeeded: number;
+  readonly failed: number;
+  readonly items: readonly DlqBatchReplayItemDto[];
+}
+
+export interface EnqueueJobOptions {
+  readonly delayMs?: number;
+  readonly priority?: number;
+  readonly attempts?: number;
+  readonly backoffDelayMs?: number;
+}
+
+/** 供业务模块与定时注册使用的异步任务入队抽象口 */
+export interface JobQueuePort {
+  enqueue<TPayload>(
+    queueName: JobQueueName,
+    jobName: string,
+    envelope: Omit<JobEnvelope<TPayload>, 'enqueuedAt'> & { readonly enqueuedAt?: string },
+    opts?: EnqueueJobOptions,
+  ): Promise<{ readonly jobId: string; readonly queueName: JobQueueName }>;
+
+  upsertScheduler<TPayload>(
+    queueName: JobQueueName,
+    scheduler: {
+      readonly schedulerId: string;
+      readonly jobName: string;
+      readonly pattern: string;
+      readonly tz: string;
+      readonly payload: TPayload;
+    },
+  ): Promise<void>;
+}
+
+/** 供 apps/api 管理端控制面消费，不暴露 BullMQ 内部类型 */
+export interface JobControlPort {
+  listQueueOverviews(): Promise<QueueOverviewDto[]>;
+  pauseQueue(queueName: JobQueueName): Promise<void>;
+  resumeQueue(queueName: JobQueueName): Promise<void>;
+  listSchedulers(): Promise<JobSchedulerDto[]>;
+  triggerMaintenanceJob(
+    jobName: MaintenanceJobName,
+    input: {
+      readonly traceId: TraceId;
+      readonly triggeredBy: string;
+      readonly payload?: Record<string, unknown>;
+    },
+  ): Promise<{ readonly jobId: string; readonly queueName: JobQueueName }>;
+  listJobs(
+    queueName: JobQueueName,
+    query: { readonly state: JobQueryState; readonly page: number; readonly pageSize: number },
+  ): Promise<{ readonly items: JobSummaryDto[]; readonly total: number }>;
+  getJobDetail(queueName: JobQueueName, jobId: string): Promise<JobDetailDto | null>;
+  retryFailedJob(queueName: JobQueueName, jobId: string): Promise<void>;
+  listDlqJobs(query: {
+    readonly sourceQueue?: JobQueueName;
+    readonly page: number;
+    readonly pageSize: number;
+  }): Promise<{ readonly items: DlqJobDto[]; readonly total: number }>;
+  replayDlqJob(
+    dlqQueueName: JobDlqQueueName,
+    dlqJobId: string,
+    actor: { readonly traceId: TraceId; readonly triggeredBy: string },
+  ): Promise<{ readonly replayedJobId: string; readonly targetQueue: JobQueueName }>;
+  deleteDlqJob(dlqQueueName: JobDlqQueueName, dlqJobId: string): Promise<void>;
+}
+
+/** 管理端控制面入参校验 Schema（SSOT） */
+export const TriggerMaintenanceJobBodySchema = z
+  .object({
+    batchSize: z.coerce.number().int().min(1).max(500).optional(),
+    tenantId: TenantIdSchema.optional(),
+  })
+  .default({});
+
+export const ListJobsQuerySchema = z.object({
+  state: JobQueryStateSchema.default('failed'),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(20),
+});
+
+export const ListDlqJobsQuerySchema = z.object({
+  sourceQueue: JobQueueNameSchema.optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(20),
+});
+
+export const BatchReplayDlqBodySchema = z.object({
+  jobIds: z.array(z.string().trim().min(1).max(128)).min(1).max(50),
+});

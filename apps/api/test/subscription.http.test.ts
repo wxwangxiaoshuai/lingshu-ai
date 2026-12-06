@@ -26,8 +26,6 @@ const HTTP_TEST_ENV: ApiEnv = loadEnv({
   SMS_DEV_FIXED_CODE: '123456',
   WECHAT_PAY_MODE: 'mock',
   ORDER_SYNC_THROTTLE_MS: '5000',
-  ORDER_TIMEOUT_SWEEP_INTERVAL_MS: '0',
-  SUBSCRIPTION_LIFECYCLE_SWEEP_INTERVAL_MS: '0',
 });
 
 function extractSessionCookie(setCookie: string | string[] | undefined): string {
@@ -207,24 +205,14 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       expect(packRes.statusCode).toBe(200);
       expect(packRes.json().data.order.bizType).toBe('CREDIT_PACK_PURCHASE');
 
-      // 管理端手动触发守护任务（含 credit_carryover，NODE_ENV=test 允许注入 now）
-      const jobRes = await app.inject({
+      // 981 架构收敛：旧同步触发守护任务端点已彻底下线（统一由 /api/v1/admin/jobs/* 与 job-worker 承接）
+      const removedJobRes = await app.inject({
         method: 'POST',
         url: '/api/v1/admin/subscriptions/jobs/run',
         headers: { cookie: adminCookie },
         payload: { job: 'monthly_grant', now: new Date().toISOString() },
       });
-      expect(jobRes.statusCode).toBe(200);
-      expect(jobRes.json().data.skipped).toBe(false);
-
-      const carryJobRes = await app.inject({
-        method: 'POST',
-        url: '/api/v1/admin/subscriptions/jobs/run',
-        headers: { cookie: adminCookie },
-        payload: { job: 'credit_carryover', now: new Date().toISOString() },
-      });
-      expect(carryJobRes.statusCode).toBe(200);
-      expect(carryJobRes.json().data.skipped).toBe(false);
+      expect(removedJobRes.statusCode).toBe(404);
     });
   },
 );

@@ -31,13 +31,13 @@ import {
   type SubscriptionEntity,
   type SubscriptionOrderBizSnapshot,
 } from './domain/subscription.types.js';
-import type { EntitlementSyncService } from './entitlement-sync.service.js';
+import type { EntitlementSyncTxPort } from './tenant-entitlement.port.js';
 import type { SubscriptionStore } from './subscription.store.js';
 
 export interface SubscriptionFulfillmentDeps {
   readonly subStore: SubscriptionStore;
   readonly creditService: CreditService;
-  readonly entitlementSync: EntitlementSyncService;
+  readonly entitlementSync: EntitlementSyncTxPort;
   readonly logger: Logger;
 }
 
@@ -609,8 +609,8 @@ export async function applyFulfillmentInTx(
 export function registerSubscriptionFulfillmentHandlers(
   registry: OrderFulfillmentRegistry,
   deps: SubscriptionFulfillmentDeps & {
-    readonly beforeRefundCreate: NonNullable<OrderFulfillmentHandler['beforeRefundCreate']>;
-    readonly onOrderRefunded: NonNullable<OrderFulfillmentHandler['onOrderRefunded']>;
+    readonly beforeRefundCreate?: OrderFulfillmentHandler['beforeRefundCreate'];
+    readonly onOrderRefunded?: OrderFulfillmentHandler['onOrderRefunded'];
   },
 ): void {
   const handler: OrderFulfillmentHandler = {

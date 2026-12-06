@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import type { MockTencentCosHandle } from '../../infra/storage/tencent-cos.adapter.js';
+import type { MockTencentCosHandle } from '@lingshu/core-domains/infra/storage';
 
 const MOCK_UPLOAD_BODY_LIMIT = 15 * 1024 * 1024;
 

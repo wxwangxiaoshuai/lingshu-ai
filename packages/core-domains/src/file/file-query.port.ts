@@ -1,5 +1,5 @@
 import { AppError, type FileId, type TenantId, type TraceId, type UserId } from '@lingshu/shared';
-import type { StorageProviderRegistry } from '../../infra/storage/storage-provider.port.js';
+import type { StorageProviderRegistry } from '../infra/storage/storage-provider.port.js';
 import type { FileStore } from './file.store.js';
 
 const DEFAULT_READ_TTL_SECONDS = 300;

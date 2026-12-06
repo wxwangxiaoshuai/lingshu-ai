@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { TenantContext, TenantId, UserId } from '@lingshu/shared';
-import { createAsiaShanghaiDateBoundSchema } from './credit-date-filter.js';
-import { createCreditQueryPort } from './credit-query.port.js';
-import type { CreditStorePort } from './credit.store.js';
+import { createAsiaShanghaiDateBoundSchema } from '@lingshu/core-domains/credit';
+import { createCreditQueryPort } from '@lingshu/core-domains/credit';
+import type { CreditStorePort } from '@lingshu/core-domains/credit';
 
 describe('credit 991 后端只读增量单测（P1-04）', () => {
   it('createAsiaShanghaiDateBoundSchema 将纯日期补齐东八区闭区间起止边界', () => {

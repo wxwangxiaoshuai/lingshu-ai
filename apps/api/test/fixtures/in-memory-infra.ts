@@ -16,7 +16,7 @@ import {
 } from '../../src/infra/session/session.store.js';
 import { maskMobile, type SmsProviderPort } from '../../src/infra/sms/sms.port.js';
 import type { SmsService } from '../../src/infra/sms/sms.service.js';
-import type { OrderSyncThrottlePort } from '../../src/modules/order/order-throttle.js';
+import type { OrderSyncThrottlePort } from '@lingshu/core-domains/order';
 
 interface MemorySessionEntry {
   record: SessionRecord;

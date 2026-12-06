@@ -9,7 +9,7 @@ import {
   PaymentChannelCodeSchema,
 } from '@lingshu/shared';
 import type { AuthGuards } from '../../plugins/auth-guard.js';
-import type { OrderService } from './order.service.js';
+import type { OrderService } from '@lingshu/core-domains/order';
 
 const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
 

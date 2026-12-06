@@ -9,7 +9,7 @@ import {
   type TraceId,
   type UserId,
 } from '@lingshu/shared';
-import type { ChannelPaymentResult } from '../../infra/payment/payment-channel.port.js';
+import type { ChannelPaymentResult } from '../infra/payment/payment-channel.port.js';
 import { OrderSnapshotConflictError } from './domain/order.errors.js';
 import type { OrderEntity } from './domain/order.types.js';
 import type { OrderFulfillmentRegistry } from './order-fulfillment.registry.js';

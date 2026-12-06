@@ -12,12 +12,12 @@ import {
   type TraceId,
   type UserId,
 } from '@lingshu/shared';
-import type { ChannelRefundResult } from '../../infra/payment/payment-channel.port.js';
-import type { PaymentChannelRegistry } from '../../infra/payment/payment-channel.registry.js';
+import type { ChannelRefundResult } from '../infra/payment/payment-channel.port.js';
+import type { PaymentChannelRegistry } from '../infra/payment/payment-channel.registry.js';
 import {
   MOCK_WECHAT_SIGNATURE_HEADER,
   MOCK_WECHAT_VALID_SIGNATURE,
-} from '../../infra/payment/wechat-pay.adapter.js';
+} from '../infra/payment/wechat-pay.adapter.js';
 import {
   assertRefundCreateIdempotencyMatch,
   resolveOrderPaymentStatusAfterRefund,

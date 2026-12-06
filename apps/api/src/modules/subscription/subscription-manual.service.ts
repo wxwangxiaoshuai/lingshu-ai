@@ -11,12 +11,12 @@ import {
   addDays,
   type SubscriptionOrderBizSnapshot,
   type SubscriptionOrderLineItem,
-} from './domain/subscription.types.js';
+} from '@lingshu/core-domains/subscription';
 import type { EntitlementSyncService } from './entitlement-sync.service.js';
 import {
   applyFulfillmentInTx,
   type SubscriptionFulfillmentDeps,
-} from './subscription-fulfillment.service.js';
+} from '@lingshu/core-domains/subscription';
 
 export interface SubscriptionManualServiceDeps extends SubscriptionFulfillmentDeps {
   readonly catalogService: CatalogService;

@@ -192,12 +192,4 @@ export const AdminManualExtendBodySchema = z.object({
 });
 export type AdminManualExtendBody = z.infer<typeof AdminManualExtendBodySchema>;
 
-/** 管理端：手动触发订阅守护任务 */
-export const AdminRunSubscriptionJobBodySchema = z.object({
-  job: SubscriptionLifecycleJobSchema,
-  /** 仅测试环境（NODE_ENV === 'test'）允许注入模拟时间 */
-  now: z.string().datetime().optional(),
-});
-export type AdminRunSubscriptionJobBody = z.infer<typeof AdminRunSubscriptionJobBodySchema>;
-
 export * from './subscription-views.js';

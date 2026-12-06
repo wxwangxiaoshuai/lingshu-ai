@@ -22,17 +22,22 @@ import {
   MOCK_WECHAT_SIGNATURE_HEADER,
   MOCK_WECHAT_VALID_SIGNATURE,
   verifyWechatSignature,
-} from '../src/infra/payment/wechat-pay.adapter.js';
+} from '@lingshu/core-domains/infra/payment';
 import { createLogger } from '@lingshu/shared';
 import { hashPassword } from '../src/infra/security/password.js';
-import { OrderSnapshotConflictError } from '../src/modules/order/domain/order.errors.js';
+import { createInMemoryLock } from '@lingshu/redis';
+import { createInMemoryOrderStore } from './fixtures/stores/order.in-memory.store.js';
+import {
+  createOrderTimeoutSweepJob,
+  OrderSnapshotConflictError,
+} from '@lingshu/core-domains/order';
 import {
   canRetryFulfillment,
   resolveOrderPaymentStatusAfterRefund,
   shouldAutoResolveFulfillmentOnFullRefund,
   validateChannelAmount,
   validatePriceTriple,
-} from '../src/modules/order/domain/order.rules.js';
+} from '@lingshu/core-domains/order';
 
 const BASE_TEST_ENV: ApiEnv = loadEnv({
   NODE_ENV: 'test',
@@ -44,7 +49,6 @@ const BASE_TEST_ENV: ApiEnv = loadEnv({
   SMS_DEV_FIXED_CODE: '123456',
   WECHAT_PAY_MODE: 'mock',
   ORDER_SYNC_THROTTLE_MS: '5000',
-  ORDER_TIMEOUT_SWEEP_INTERVAL_MS: '0',
 });
 
 function extractCookie(setCookie: string | string[] | undefined): string {
@@ -967,7 +971,13 @@ describe('994 独立支付与订单中心模块：单元测试与全链路闭环
     memDb.orders.set(o6b.order.id, { ...memDb.orders.get(o6b.order.id)!, expiresAt: past });
     mockWechat.markPaid(o6b.transaction!.outTradeNo, { paidAt: new Date(past.getTime() - 1000) });
 
-    const sweep = await app.orderCenter.timeoutSweepJob.sweepExpiredOrders();
+    const timeoutSweepJob = createOrderTimeoutSweepJob({
+      orderStore: createInMemoryOrderStore(memDb),
+      orderService: app.orderCenter.orderService,
+      lock: createInMemoryLock(),
+      logger: createLogger('test-order-sweep', 'silent'),
+    });
+    const sweep = await timeoutSweepJob.sweepExpiredOrders();
     expect(sweep).toMatchObject({ scanned: 2, closed: 1, compensatedPaid: 1, failed: 0 });
     expect((await app.orderCenter.orderService.getAdminOrderDetail(o6.order.id)).order.paymentStatus).toBe('CLOSED');
     expect((await app.orderCenter.orderService.getAdminOrderDetail(o6b.order.id)).order.paymentStatus).toBe('PAID');

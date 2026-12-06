@@ -193,14 +193,4 @@ export const adminCreditApi = {
       { method: 'POST', body: JSON.stringify({}) },
     );
   },
-
-  runMaintenanceJob(
-    jobName: 'hold-expiry' | 'bucket-expiry' | 'reconciliation',
-    body: { tenantId?: string; batchSize?: number },
-  ): Promise<Record<string, unknown>> {
-    return adminFetch<Record<string, unknown>>(`/api/v1/admin/credits/jobs/${jobName}/run`, {
-      method: 'POST',
-      body: JSON.stringify(body),
-    });
-  },
 };

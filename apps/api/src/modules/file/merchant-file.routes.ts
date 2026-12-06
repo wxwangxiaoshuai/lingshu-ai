@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { ApiResult, FileIdSchema } from '@lingshu/shared';
 import type { AuthGuards } from '../../plugins/auth-guard.js';
-import type { FileService } from './file.service.js';
+import type { FileService } from '@lingshu/core-domains/file';
 
 const PresignBodySchema = z.object({
   bizDomain: z.string().trim().min(1, '缺少业务域'),

@@ -1,9 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import { ApiResult, AppError } from '@lingshu/shared';
 import type { ApiEnv } from '../../config/env.js';
-import type { PaymentChannelRegistry } from '../../infra/payment/payment-channel.registry.js';
-import type { OrderService } from './order.service.js';
-import type { RefundService } from './refund.service.js';
+import type { PaymentChannelRegistry } from '@lingshu/core-domains/infra/payment';
+import type { OrderService } from '@lingshu/core-domains/order';
+import type { RefundService } from '@lingshu/core-domains/order';
 
 /**
  * 公开支付与退款异步回调路由（挂入 prefix: /api/v1/public）：

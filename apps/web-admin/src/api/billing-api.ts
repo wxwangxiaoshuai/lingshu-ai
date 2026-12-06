@@ -16,7 +16,6 @@ import type {
   PricingMeterStatus,
   PricingMeterVersionEntity,
   SimulateMarginInput,
-  SubscriptionLifecycleJob,
   UpdateCatalogSkuInput,
   UpdateCatalogStatusInput,
   UpdatePricingMeterInput,
@@ -55,14 +54,6 @@ export interface SubscriptionRefundPreviewDto {
   readonly willRevokeEntitlements: boolean;
   readonly willRevokeCredits: boolean;
   readonly effectiveLineItemIds: readonly string[];
-}
-
-export interface RunLifecycleJobResultDto {
-  readonly scanned: number;
-  readonly processed: number;
-  readonly skipped?: number;
-  readonly failed?: number;
-  readonly [key: string]: unknown;
 }
 
 export const adminBillingApi = {
@@ -180,13 +171,6 @@ export const adminBillingApi = {
       `/api/v1/admin/subscriptions/${encodeURIComponent(tenantId)}/manual-extend`,
       { method: 'POST', body: JSON.stringify(body) },
     );
-  },
-
-  runLifecycleJob(job: SubscriptionLifecycleJob): Promise<RunLifecycleJobResultDto> {
-    return adminFetch<RunLifecycleJobResultDto>('/api/v1/admin/subscriptions/jobs/run', {
-      method: 'POST',
-      body: JSON.stringify({ job }),
-    });
   },
 
   previewSubscriptionRefund(body: AdminSubscriptionRefundPreviewBody): Promise<SubscriptionRefundPreviewDto> {

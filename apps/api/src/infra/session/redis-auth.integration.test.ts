@@ -18,7 +18,6 @@ const REDIS_TEST_ENV: ApiEnv = loadEnv({
   SMS_DEV_FIXED_CODE: '123456',
   WECHAT_PAY_MODE: 'mock',
   ORDER_SYNC_THROTTLE_MS: '5000',
-  ORDER_TIMEOUT_SWEEP_INTERVAL_MS: '0',
 });
 
 describe.skipIf(!testRedisUrl)('Redis 7 真实 Lua 脚本集成测试 (V-02 / P0-1 / P1-2 / P1-3)', () => {

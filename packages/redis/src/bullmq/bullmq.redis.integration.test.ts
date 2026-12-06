@@ -1,0 +1,293 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  AppError,
+  createLogger,
+  IdFactory,
+  JOB_DLQ_QUEUES,
+  JOB_QUEUES,
+} from '@lingshu/shared';
+import {
+  createBullMqQueueRegistry,
+  createBullMqWorkerHost,
+  createRedisClient,
+  sanitizeBullMqJobId,
+  type BullMqQueueRegistry,
+  type BullMqWorkerHost,
+  type JobHandler,
+} from '../index.js';
+
+const RAW_REDIS_URL = process.env.TEST_REDIS_URL ?? process.env.REDIS_URL ?? 'redis://127.0.0.1:6379';
+// 使用独立 Redis DB /4，避免并行测试中其他套件 FLUSHDB 干扰
+const REDIS_URL = (() => {
+  const u = new URL(RAW_REDIS_URL);
+  u.pathname = '/4';
+  return u.toString();
+})();
+const logger = createLogger('redis-bullmq-test', 'error');
+
+async function waitFor(predicate: () => Promise<boolean> | boolean, timeoutMs = 6_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await predicate()) return;
+    await new Promise((r) => setTimeout(r, 40));
+  }
+  throw new Error(`waitFor 超时（${timeoutMs}ms）`);
+}
+
+describe('@lingshu/redis BullMQ 适配器与 DLQ 真 Redis 集成测试', () => {
+  const testPrefix = `ls:bullmq:test_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  let registry: BullMqQueueRegistry;
+  let workerHost: BullMqWorkerHost;
+  let succeedCount = 0;
+  let nonRetryableCount = 0;
+  let retryableCount = 0;
+  let replayTargetSucceed = false;
+
+  beforeAll(async () => {
+    registry = createBullMqQueueRegistry({
+      redisUrl: REDIS_URL,
+      logger,
+      prefix: testPrefix,
+      defaultAttempts: 2,
+      defaultBackoffDelayMs: 50,
+    });
+
+    const handlers = new Map<string, JobHandler>([
+      [
+        'test.ok',
+        async (ctx) => {
+          succeedCount += 1;
+          return { ok: true, traceId: ctx.envelope.traceId };
+        },
+      ],
+      [
+        'test.non-retryable',
+        async (ctx) => {
+          if (ctx.envelope.triggerSource === 'dlq_replay') {
+            replayTargetSucceed = true;
+            return { replayed: true };
+          }
+          nonRetryableCount += 1;
+          throw AppError.of({
+            code: 'VALIDATION_FAILED',
+            httpStatus: 422,
+            message: '业务参数不可恢复错误',
+            retryable: false,
+          });
+        },
+      ],
+      [
+        'test.retryable',
+        async () => {
+          retryableCount += 1;
+          throw new Error('模拟临时抖动错误');
+        },
+      ],
+    ]);
+
+    workerHost = createBullMqWorkerHost({
+      redisUrl: REDIS_URL,
+      queueRegistry: registry,
+      logger,
+      workers: [
+        { queueName: JOB_QUEUES.SYSTEM_MAINTENANCE, concurrency: 2, handlers },
+        { queueName: JOB_QUEUES.ASYNC_WORKLOAD, concurrency: 2, handlers: new Map() },
+      ],
+    });
+    await workerHost.start();
+  });
+
+  afterAll(async () => {
+    await workerHost.close();
+    await registry.close();
+
+    // 清理本次测试命名空间在 Redis 中的全部残留键
+    const cleaner = createRedisClient({ url: REDIS_URL, purpose: 'general', logger });
+    try {
+      const keys = await cleaner.client.keys(`${testPrefix}:*`);
+      if (keys.length > 0) {
+        await cleaner.client.del(...keys);
+      }
+    } finally {
+      await cleaner.close();
+    }
+  });
+
+  it('sanitizeBullMqJobId 应去除冒号并防止超长键截断碰撞', () => {
+    expect(sanitizeBullMqJobId('simple_key-123')).toBe('simple_key-123');
+    const withColon = sanitizeBullMqJobId('tenant:order:123');
+    expect(withColon).not.toContain(':');
+
+    const base = 'a'.repeat(80);
+    const k1 = sanitizeBullMqJobId(`${base}_suffix_1`);
+    const k2 = sanitizeBullMqJobId(`${base}_suffix_2`);
+    expect(k1).not.toBe(k2);
+    expect(k1).not.toContain(':');
+  });
+
+  it('入队强制校验 JobEnvelope 且相同 idempotencyKey 不重复执行', async () => {
+    await expect(
+      registry.enqueue(JOB_QUEUES.SYSTEM_MAINTENANCE, 'test.ok', {
+        traceId: '' as never,
+        tenantId: 'SYSTEM',
+        idempotencyKey: 'bad_env',
+        triggerSource: 'manual',
+        payload: {},
+      }),
+    ).rejects.toThrow();
+
+    const key = `idem:${IdFactory.trace()}`;
+    const first = await registry.enqueue(JOB_QUEUES.SYSTEM_MAINTENANCE, 'test.ok', {
+      traceId: IdFactory.trace(),
+      tenantId: 'SYSTEM',
+      idempotencyKey: key,
+      triggerSource: 'manual',
+      payload: { v: 1 },
+    });
+    const second = await registry.enqueue(JOB_QUEUES.SYSTEM_MAINTENANCE, 'test.ok', {
+      traceId: IdFactory.trace(),
+      tenantId: 'SYSTEM',
+      idempotencyKey: key,
+      triggerSource: 'manual',
+      payload: { v: 2 },
+    });
+    expect(first.jobId).toBe(second.jobId);
+    expect(first.jobId).not.toContain(':');
+
+    await waitFor(() => succeedCount >= 1);
+    await new Promise((r) => setTimeout(r, 150));
+    expect(succeedCount).toBe(1);
+  });
+
+  it('AppError(retryable=false) 绝不重试直入 DLQ，且支持单条安全重放', async () => {
+    const traceId = IdFactory.trace();
+    await registry.enqueue(
+      JOB_QUEUES.SYSTEM_MAINTENANCE,
+      'test.non-retryable',
+      {
+        traceId,
+        tenantId: 'SYSTEM',
+        idempotencyKey: `nr_${traceId}`,
+        triggerSource: 'manual',
+        payload: { test: true },
+      },
+      { attempts: 3, backoffDelayMs: 50 },
+    );
+
+    await waitFor(async () => {
+      const dlq = await registry.listDlqJobs({
+        sourceQueue: JOB_QUEUES.SYSTEM_MAINTENANCE,
+        page: 1,
+        pageSize: 20,
+      });
+      return dlq.items.some((i) => i.sourceJobName === 'test.non-retryable');
+    });
+
+    // 确认仅执行了 1 次（未做无效重试）
+    expect(nonRetryableCount).toBe(1);
+
+    const dlqBefore = await registry.listDlqJobs({
+      sourceQueue: JOB_QUEUES.SYSTEM_MAINTENANCE,
+      page: 1,
+      pageSize: 20,
+    });
+    const target = dlqBefore.items.find((i) => i.sourceJobName === 'test.non-retryable');
+    expect(target).toBeDefined();
+    expect(target!.retryable).toBe(false);
+    expect(target!.errorCode).toBe('VALIDATION_FAILED');
+    expect(target!.originalEnvelope.traceId).toBe(traceId);
+
+    // 重放 DLQ 任务并验证被 Worker 成功消费且 DLQ 记录已清理
+    const replayed = await registry.replayDlqJob(
+      JOB_DLQ_QUEUES.SYSTEM_MAINTENANCE_DLQ,
+      target!.dlqJobId,
+      { traceId: IdFactory.trace(), triggeredBy: 'usr_admin_test' },
+    );
+    expect(replayed.targetQueue).toBe(JOB_QUEUES.SYSTEM_MAINTENANCE);
+
+    await waitFor(() => replayTargetSucceed);
+    const dlqAfter = await registry.listDlqJobs({
+      sourceQueue: JOB_QUEUES.SYSTEM_MAINTENANCE,
+      page: 1,
+      pageSize: 20,
+    });
+    expect(dlqAfter.items.some((i) => i.dlqJobId === target!.dlqJobId)).toBe(false);
+  });
+
+  it('可重试错误按退避重试至上限后精确写入 DLQ 一次', async () => {
+    const traceId = IdFactory.trace();
+    await registry.enqueue(
+      JOB_QUEUES.SYSTEM_MAINTENANCE,
+      'test.retryable',
+      {
+        traceId,
+        tenantId: 'SYSTEM',
+        idempotencyKey: `rt_${traceId}`,
+        triggerSource: 'manual',
+        payload: {},
+      },
+      { attempts: 2, backoffDelayMs: 50 },
+    );
+
+    await waitFor(async () => {
+      const dlq = await registry.listDlqJobs({
+        sourceQueue: JOB_QUEUES.SYSTEM_MAINTENANCE,
+        page: 1,
+        pageSize: 20,
+      });
+      return dlq.items.some((i) => i.sourceJobName === 'test.retryable');
+    });
+
+    expect(retryableCount).toBe(2);
+    const dlq = await registry.listDlqJobs({
+      sourceQueue: JOB_QUEUES.SYSTEM_MAINTENANCE,
+      page: 1,
+      pageSize: 20,
+    });
+    const matched = dlq.items.filter((i) => i.sourceJobName === 'test.retryable');
+    expect(matched).toHaveLength(1);
+    expect(matched[0]!.retryable).toBe(true);
+    expect(matched[0]!.attemptsMade).toBe(2);
+  });
+
+  it('队列暂停/恢复、总览统计与 Scheduler 注册正常工作', async () => {
+    await registry.pauseQueue(JOB_QUEUES.ASYNC_WORKLOAD);
+    const overviewsPaused = await registry.listQueueOverviews();
+    const asyncPaused = overviewsPaused.find((q) => q.queueName === JOB_QUEUES.ASYNC_WORKLOAD);
+    expect(asyncPaused?.paused).toBe(true);
+
+    await registry.resumeQueue(JOB_QUEUES.ASYNC_WORKLOAD);
+    const overviewsResumed = await registry.listQueueOverviews();
+    const asyncResumed = overviewsResumed.find((q) => q.queueName === JOB_QUEUES.ASYNC_WORKLOAD);
+    expect(asyncResumed?.paused).toBe(false);
+
+    await registry.upsertScheduler(JOB_QUEUES.SYSTEM_MAINTENANCE, {
+      schedulerId: 'sched_test_cron',
+      jobName: 'order.timeout-sweep',
+      pattern: '0 4 * * *',
+      tz: 'Asia/Shanghai',
+      payload: {},
+    });
+    const schedulers = await registry.listSchedulers();
+    const found = schedulers.find((s) => s.schedulerId === 'sched_test_cron');
+    expect(found).toBeDefined();
+    expect(found?.tz).toBe('Asia/Shanghai');
+    expect(found?.pattern).toBe('0 4 * * *');
+  });
+
+  it('损坏的 DLQ 载荷重放应抛出标准 JOB_DLQ_REPLAY_FAILED 错误（P1-2）', async () => {
+    const dlqQueue = registry.getDlqQueue(JOB_DLQ_QUEUES.SYSTEM_MAINTENANCE_DLQ);
+    const brokenJob = await dlqQueue.add('dlq.broken', { broken: true });
+    await expect(
+      registry.replayDlqJob(
+        JOB_DLQ_QUEUES.SYSTEM_MAINTENANCE_DLQ,
+        String(brokenJob.id),
+        { traceId: IdFactory.trace(), triggeredBy: 'usr_admin_test' },
+      ),
+    ).rejects.toMatchObject({
+      code: 'JOB_DLQ_REPLAY_FAILED',
+      httpStatus: 422,
+    });
+    await brokenJob.remove();
+  });
+});

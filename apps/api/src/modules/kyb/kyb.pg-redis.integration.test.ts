@@ -5,7 +5,11 @@ import {
   createDbPool,
   type DbPoolHandle,
 } from '@lingshu/db';
-import { createRedisClient, type RedisHandle } from '@lingshu/redis';
+import {
+  createPgFileStore,
+  createStorageOrphanSweepJob,
+} from '@lingshu/core-domains/file';
+import { createRedisClient, createRedisLock, type RedisHandle } from '@lingshu/redis';
 import { createLogger, IdFactory, type FileId, type KybId, type TenantId } from '@lingshu/shared';
 import { buildApp } from '../../app.js';
 import { loadEnv, type ApiEnv } from '../../config/env.js';
@@ -37,7 +41,6 @@ const PG_ENV: ApiEnv = loadEnv({
   KYB_FACE_MODE: 'mock',
   TENCENT_HUIYAN_REDIRECT_URL: 'https://merchant.lingshu.ai/settings/kyb/callback',
   ORDER_SYNC_THROTTLE_MS: '5000',
-  ORDER_TIMEOUT_SWEEP_INTERVAL_MS: '0',
 });
 
 function extractCookie(setCookie: string | string[] | undefined): string {
@@ -310,7 +313,13 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       }
       await app.fileCenter!.fileQueryPort.markFileDeleted(merchantA.tenantId, fileIdA);
 
-      const sweepRes = await app.fileCenter!.orphanSweepJob.runOnce({ batchSize: 50 });
+      const orphanSweepJob = createStorageOrphanSweepJob({
+        fileStore: createPgFileStore(dbHandle.db),
+        storageRegistry: app.fileCenter!.storageRegistry,
+        lock: createRedisLock(redisHandle.client, createLogger('test-993-orphan', 'silent')),
+        logger: createLogger('test-993-orphan', 'silent'),
+      });
+      const sweepRes = await orphanSweepJob.runOnce({ batchSize: 50 });
       expect(sweepRes.expiredCount).toBeGreaterThanOrEqual(1);
       expect(sweepRes.purgedCount).toBeGreaterThanOrEqual(1);
     });

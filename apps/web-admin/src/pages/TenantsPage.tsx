@@ -8,7 +8,6 @@ import {
 } from '@lingshu/ui';
 import { hasPermission } from '@lingshu/shared/permissions';
 import { useAdminSession } from '../session/admin-session';
-import { AdminCreditCalibrationDrawer } from './credits/AdminCreditCalibrationDrawer';
 import { AdminTenantCreditPanel } from './credits/AdminTenantCreditPanel';
 import { AdminTenantSubscriptionPanel } from './tenants/AdminTenantSubscriptionPanel';
 import {
@@ -38,7 +37,6 @@ export function TenantsPage() {
   // 详情抽屉与操作弹窗
   const [detailTenantId, setDetailTenantId] = useState<TenantId | null>(null);
   const [detailTab, setDetailTab] = useState<'overview' | 'credits' | 'subscription'>('overview');
-  const [calibrationOpen, setCalibrationOpen] = useState(false);
   const [freezeAction, setFreezeAction] = useState<{
     mode: 'freeze' | 'unfreeze';
     tenant: { id: TenantId; name: string; status: TenantStatus };
@@ -126,13 +124,6 @@ export function TenantsPage() {
     <PageContainer
       title="商家/租户管理"
       description="按多条件筛选商家租户、查看组织与双账本详情，并执行风控治理与算力积分管理"
-      actions={
-        canAdjustCredits ? (
-          <Button type="button" size="sm" variant="secondary" onClick={() => setCalibrationOpen(true)}>
-            手动账务校准
-          </Button>
-        ) : undefined
-      }
     >
       {/* 顶部筛选栏（≤4 项） */}
       <Card className="mb-4 flex flex-wrap items-center gap-3 py-3.5">
@@ -513,14 +504,6 @@ export function TenantsPage() {
           </div>
         )}
       </Drawer>
-
-      {canAdjustCredits ? (
-        <AdminCreditCalibrationDrawer
-          open={calibrationOpen}
-          onOpenChange={setCalibrationOpen}
-          onCompleted={() => void invalidateAll()}
-        />
-      ) : null}
 
       {/* 冻结 / 解冻高危确认弹窗 */}
       <Modal

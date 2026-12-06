@@ -1,0 +1,347 @@
+import { createRedisCreditGateAdapter } from '@lingshu/billing';
+import {
+  createCreditMaintenanceJobs,
+  createCreditQueryPort,
+  createCreditService,
+  createPgCreditStore,
+} from '@lingshu/core-domains/credit';
+import {
+  createPgFileStore,
+  createStorageOrphanSweepJob,
+} from '@lingshu/core-domains/file';
+import {
+  createPaymentChannelRegistry,
+  createWechatPayAdapters,
+  createZeroAmountAdapter,
+  type MockWechatGatewayState,
+} from '@lingshu/core-domains/infra/payment';
+import {
+  createMockTencentCosAdapter,
+  createProdTencentCosAdapter,
+  createStorageProviderRegistry,
+} from '@lingshu/core-domains/infra/storage';
+import {
+  createOrderFulfillmentRegistry,
+  createOrderService,
+  createOrderTimeoutSweepJob,
+  createPgOrderStore,
+  createRedisOrderSyncThrottle,
+} from '@lingshu/core-domains/order';
+import {
+  createPgSubscriptionStore,
+  createPgTenantEntitlementPort,
+  createSubscriptionLifecycleJobs,
+  createTenantEntitlementSyncer,
+  registerSubscriptionFulfillmentHandlers,
+} from '@lingshu/core-domains/subscription';
+import { createDbPool } from '@lingshu/db';
+import {
+  createBullMqQueueRegistry,
+  createBullMqWorkerHost,
+  createRedisClient,
+  createRedisLock,
+  type BullMqQueueRegistry,
+  type JobHandler,
+} from '@lingshu/redis';
+import {
+  createLogger,
+  JOB_QUEUES,
+  MAINTENANCE_JOB_DEFINITIONS,
+  MAINTENANCE_JOB_NAMES,
+  type Logger,
+  type TenantId,
+} from '@lingshu/shared';
+import type { JobWorkerEnv } from './config/env.js';
+import type { ReadyCheckResult } from './health-server.js';
+
+export interface BuildJobWorkerAppOptions {
+  readonly env: JobWorkerEnv;
+  readonly logger?: Logger;
+  /** 仅用于集成测试命名空间隔离，必须以 `ls:bullmq` 开头 */
+  readonly bullmqPrefix?: string;
+  /** 可选扩展处理器（如测试或后续业务队列处理器注入） */
+  readonly extraMaintenanceHandlers?: ReadonlyMap<string, JobHandler>;
+  readonly asyncWorkloadHandlers?: ReadonlyMap<string, JobHandler>;
+  /** 仅非生产 mock 测试模式可选注入微信模拟状态 */
+  readonly mockWechatGatewayState?: MockWechatGatewayState;
+}
+
+export interface JobWorkerApp {
+  readonly logger: Logger;
+  readonly queueRegistry: BullMqQueueRegistry;
+  isReady(): Promise<ReadyCheckResult>;
+  start(): Promise<void>;
+  close(): Promise<void>;
+}
+
+function extractMaintenancePayload(raw: unknown): {
+  readonly batchSize?: number;
+  readonly tenantId?: TenantId;
+} {
+  if (!raw || typeof raw !== 'object') return {};
+  const obj = raw as Record<string, unknown>;
+  const batchSize =
+    typeof obj.batchSize === 'number' && Number.isInteger(obj.batchSize) && obj.batchSize > 0
+      ? obj.batchSize
+      : undefined;
+  const tenantId =
+    typeof obj.tenantId === 'string' && obj.tenantId.startsWith('tn_')
+      ? (obj.tenantId as TenantId)
+      : undefined;
+  return { batchSize, tenantId };
+}
+
+/**
+ * apps/job-worker 独立进程 Composition Root：
+ * - 连接严格隔离：Queue 组共用 1 条非阻塞 bullmq 连接，每个 Worker 独占 1 条独立 bullmq 连接；
+ * - 统一托管 Wave 1 全部 9 项周期守护任务，并预留 async_workload 租户异步重负载队列。
+ */
+export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise<JobWorkerApp> {
+  const { env } = opts;
+  const logger = opts.logger ?? createLogger('job-worker', env.LOG_LEVEL);
+
+  const dbPool = createDbPool({ connectionString: env.DATABASE_URL, logger });
+  const redisGeneral = createRedisClient({ url: env.REDIS_URL, purpose: 'general', logger });
+  const lock = createRedisLock(redisGeneral.client, logger);
+  const queueRegistry = createBullMqQueueRegistry({
+    redisUrl: env.REDIS_URL,
+    logger,
+    prefix: opts.bullmqPrefix,
+  });
+
+  // 1. 支付渠道与存储适配器
+  const channelRegistry = createPaymentChannelRegistry();
+  const wechat = createWechatPayAdapters({
+    mode: env.WECHAT_PAY_MODE,
+    prodConfig:
+      env.WECHAT_PAY_MODE === 'prod'
+        ? {
+            mchId: env.WECHAT_PAY_MCH_ID ?? '',
+            appId: env.WECHAT_PAY_APP_ID ?? '',
+            serialNo: env.WECHAT_PAY_SERIAL_NO ?? '',
+            privateKey: env.WECHAT_PAY_PRIVATE_KEY ?? '',
+            apiV3Key: env.WECHAT_PAY_API_V3_KEY ?? '',
+            platformPublicKey: env.WECHAT_PAY_PLATFORM_PUBLIC_KEY ?? '',
+            notifyUrl: env.WECHAT_PAY_NOTIFY_URL ?? '',
+            refundNotifyUrl: env.WECHAT_PAY_REFUND_NOTIFY_URL ?? '',
+          }
+        : undefined,
+    mockState: opts.mockWechatGatewayState,
+    logger,
+  });
+  channelRegistry.register(wechat.nativeAdapter);
+  channelRegistry.register(wechat.jsapiAdapter);
+  channelRegistry.register(createZeroAmountAdapter());
+
+  const storageRegistry = createStorageProviderRegistry('TENCENT_COS');
+  if (env.TENCENT_COS_MODE === 'prod') {
+    storageRegistry.register(
+      createProdTencentCosAdapter({
+        secretId: env.TENCENT_COS_SECRET_ID ?? '',
+        secretKey: env.TENCENT_COS_SECRET_KEY ?? '',
+        bucket: env.TENCENT_COS_BUCKET ?? '',
+        region: env.TENCENT_COS_REGION ?? '',
+        endpoint: env.TENCENT_COS_ENDPOINT,
+        logger,
+      }),
+    );
+  } else {
+    storageRegistry.register(createMockTencentCosAdapter().adapter);
+  }
+
+  // 2. 装配 4 组共 9 项周期守护任务（全部具备系统级非阻塞锁）
+  const creditAvailTtlSeconds = env.CREDIT_REDIS_AVAIL_TTL_SECONDS ?? 21_600;
+  const creditStore = createPgCreditStore(dbPool.db);
+  const creditGate = createRedisCreditGateAdapter(redisGeneral.client);
+  const creditService = createCreditService({
+    store: creditStore,
+    gate: creditGate,
+    lock,
+    logger,
+    config: {
+      redisAvailTtlSeconds: creditAvailTtlSeconds,
+      maxActiveHoldsPerTenant: env.CREDIT_MAX_ACTIVE_HOLDS_PER_TENANT ?? 100,
+      maxSingleHoldPoints: env.CREDIT_MAX_SINGLE_HOLD_POINTS ?? 1_000_000,
+      lowBalanceThresholdPoints: env.CREDIT_LOW_BALANCE_THRESHOLD_POINTS ?? 100,
+    },
+  });
+  const creditQueryPort = createCreditQueryPort(creditStore);
+  const creditJobs = createCreditMaintenanceJobs({
+    store: creditStore,
+    gate: creditGate,
+    creditService,
+    lock,
+    logger,
+    redisAvailTtlSeconds: creditAvailTtlSeconds,
+  });
+
+  const subStore = createPgSubscriptionStore(dbPool.db);
+  const tenantEntitlementPort = createPgTenantEntitlementPort(dbPool.db);
+  const entitlementSync = createTenantEntitlementSyncer({ subStore, tenantEntitlementPort });
+  const subscriptionLifecycleJobs = createSubscriptionLifecycleJobs({
+    subStore,
+    creditService,
+    creditQueryPort,
+    entitlementSync,
+    lock,
+    logger,
+  });
+
+  // 注册订阅/加油包履约处理器，保障 order.timeout-sweep 遇渠道已付时自动完成补单履约（P0-1）
+  const orderStore = createPgOrderStore(dbPool.db);
+  const orderFulfillmentRegistry = createOrderFulfillmentRegistry();
+  registerSubscriptionFulfillmentHandlers(orderFulfillmentRegistry, {
+    subStore,
+    creditService,
+    entitlementSync,
+    logger,
+  });
+  const orderSyncThrottle = createRedisOrderSyncThrottle(redisGeneral.client);
+  const orderService = createOrderService({
+    orderStore,
+    channelRegistry,
+    fulfillmentRegistry: orderFulfillmentRegistry,
+    lock,
+    syncThrottle: orderSyncThrottle,
+    syncThrottleMs: env.ORDER_SYNC_THROTTLE_MS,
+    logger,
+  });
+  const orderTimeoutSweepJob = createOrderTimeoutSweepJob({
+    orderStore,
+    orderService,
+    lock,
+    logger,
+  });
+
+  const fileStore = createPgFileStore(dbPool.db);
+  const storageOrphanSweepJob = createStorageOrphanSweepJob({
+    fileStore,
+    storageRegistry,
+    lock,
+    logger,
+  });
+
+  const maintenanceHandlers = new Map<string, JobHandler>([
+    [
+      MAINTENANCE_JOB_NAMES.ORDER_TIMEOUT_SWEEP,
+      (ctx) => {
+        const p = extractMaintenancePayload(ctx.envelope.payload);
+        return orderTimeoutSweepJob.sweepExpiredOrders({ batchSize: p.batchSize });
+      },
+    ],
+    [
+      MAINTENANCE_JOB_NAMES.CREDIT_HOLD_EXPIRY,
+      (ctx) => {
+        const p = extractMaintenancePayload(ctx.envelope.payload);
+        return creditJobs.holdExpirySweepJob.runOnce({ ...p, traceId: ctx.envelope.traceId });
+      },
+    ],
+    [
+      MAINTENANCE_JOB_NAMES.CREDIT_BUCKET_EXPIRY,
+      (ctx) => {
+        const p = extractMaintenancePayload(ctx.envelope.payload);
+        return creditJobs.bucketExpirySweepJob.runOnce({ ...p, traceId: ctx.envelope.traceId });
+      },
+    ],
+    [
+      MAINTENANCE_JOB_NAMES.CREDIT_RECONCILIATION,
+      (ctx) => {
+        const p = extractMaintenancePayload(ctx.envelope.payload);
+        return creditJobs.reconciliationJob.runOnce({ ...p, traceId: ctx.envelope.traceId });
+      },
+    ],
+    [MAINTENANCE_JOB_NAMES.SUBSCRIPTION_MONTHLY_GRANT, () => subscriptionLifecycleJobs.runMonthlyGrantJob()],
+    [MAINTENANCE_JOB_NAMES.SUBSCRIPTION_CREDIT_CARRYOVER, () => subscriptionLifecycleJobs.runCreditCarryoverJob()],
+    [MAINTENANCE_JOB_NAMES.SUBSCRIPTION_DOWNGRADE_SWITCH, () => subscriptionLifecycleJobs.runDowngradeSwitchJob()],
+    [MAINTENANCE_JOB_NAMES.SUBSCRIPTION_LIFECYCLE_EXPIRY, () => subscriptionLifecycleJobs.runLifecycleExpiryJob()],
+    [
+      MAINTENANCE_JOB_NAMES.STORAGE_ORPHAN_SWEEP,
+      (ctx) => {
+        const p = extractMaintenancePayload(ctx.envelope.payload);
+        return storageOrphanSweepJob.runOnce({ batchSize: p.batchSize, traceId: ctx.envelope.traceId });
+      },
+    ],
+  ]);
+
+  if (opts.extraMaintenanceHandlers) {
+    for (const [name, handler] of opts.extraMaintenanceHandlers) {
+      maintenanceHandlers.set(name, handler);
+    }
+  }
+
+  const workerHost = createBullMqWorkerHost({
+    redisUrl: env.REDIS_URL,
+    queueRegistry,
+    logger,
+    workers: [
+      {
+        queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
+        concurrency: env.JOB_MAINTENANCE_CONCURRENCY,
+        handlers: maintenanceHandlers,
+      },
+      {
+        queueName: JOB_QUEUES.ASYNC_WORKLOAD,
+        concurrency: 4,
+        handlers: opts.asyncWorkloadHandlers ?? new Map(),
+      },
+    ],
+  });
+
+  let shuttingDown = false;
+  let closed = false;
+
+  return {
+    logger,
+    queueRegistry,
+
+    async isReady(): Promise<ReadyCheckResult> {
+      if (shuttingDown || closed) {
+        return { ready: false, checks: { shuttingDown: false } };
+      }
+      // 仅探活非阻塞连接，绝不触碰 Worker 阻塞连接
+      const [pgOk, redisGeneralOk, queueRedisOk] = await Promise.all([
+        dbPool.ping(),
+        redisGeneral.ping(),
+        queueRegistry.ping(),
+      ]);
+      const workersRunning = workerHost.isRunning();
+      return {
+        ready: pgOk && redisGeneralOk && queueRedisOk && workersRunning,
+        checks: {
+          pg: pgOk,
+          redisGeneral: redisGeneralOk,
+          queueRedis: queueRedisOk,
+          workers: workersRunning,
+        },
+      };
+    },
+
+    async start() {
+      if (env.JOB_SCHEDULERS_ENABLED) {
+        for (const def of MAINTENANCE_JOB_DEFINITIONS) {
+          await queueRegistry.upsertScheduler(def.queueName, {
+            schedulerId: def.schedulerId,
+            jobName: def.jobName,
+            pattern: def.defaultCron,
+            tz: def.tz,
+            payload: {},
+          });
+        }
+        logger.info({ count: MAINTENANCE_JOB_DEFINITIONS.length }, '已幂等注册全部东八区周期守护任务计划');
+      }
+      await workerHost.start();
+      logger.info({ concurrency: env.JOB_MAINTENANCE_CONCURRENCY }, 'job-worker BullMQ 消费引擎已启动');
+    },
+
+    async close() {
+      if (closed) return;
+      shuttingDown = true;
+      closed = true;
+      // 严格停机顺序：停拉新任务并等待在途完成 -> 关 Queue -> 关 redisGeneral -> 关 PG
+      await workerHost.close();
+      await queueRegistry.close();
+      await redisGeneral.close();
+      await dbPool.close();
+    },
+  };
+}

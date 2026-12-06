@@ -26,12 +26,12 @@ import type {
   CreditHoldEntity,
   CreditLedgerAllocationEntity,
   CreditLedgerEntity,
-} from '../../src/modules/credit/domain/credit.types.js';
+} from '@lingshu/core-domains/credit';
 import type {
   OrderEntity,
   PaymentTransactionEntity,
   RefundOrderEntity,
-} from '../../src/modules/order/domain/order.types.js';
+} from '@lingshu/core-domains/order';
 
 export interface InMemoryTenantRecord {
   readonly id: TenantId;

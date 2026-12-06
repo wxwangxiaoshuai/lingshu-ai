@@ -7,12 +7,15 @@ import {
 } from '@lingshu/billing';
 import { createDbPool, type DbPoolHandle } from '@lingshu/db';
 import {
+  createBullMqQueueRegistry,
   createRedisClient,
   createRedisLock,
+  type BullMqQueueRegistry,
   type DistributedLockPort,
   type RedisHandle,
 } from '@lingshu/redis';
-import { ApiResult, createLogger } from '@lingshu/shared';
+import { ApiResult, createLogger, type JobControlPort } from '@lingshu/shared';
+import { registerAdminJobRoutes } from './modules/job-control/admin-job.routes.js';
 import { loadEnv, type ApiEnv } from './config/env.js';
 import {
   createRedisSessionStore,
@@ -21,12 +24,12 @@ import {
 import {
   createPaymentChannelRegistry,
   type PaymentChannelRegistry,
-} from './infra/payment/payment-channel.registry.js';
+} from '@lingshu/core-domains/infra/payment';
 import {
   createWechatPayAdapters,
   type MockWechatGatewayState,
-} from './infra/payment/wechat-pay.adapter.js';
-import { createZeroAmountAdapter } from './infra/payment/zero-amount.adapter.js';
+} from '@lingshu/core-domains/infra/payment';
+import { createZeroAmountAdapter } from '@lingshu/core-domains/infra/payment';
 import {
   createAliyunSmsAdapter,
   createDevFixedSmsAdapter,
@@ -43,11 +46,10 @@ import { createPgAuthDataStore } from './modules/auth/auth.store.js';
 import type { AuthDataStorePort } from './modules/auth/domain/auth.types.js';
 import { registerMerchantAuthRoutes } from './modules/auth/merchant-auth.routes.js';
 import { registerAdminCreditRoutes } from './modules/credit/admin-credit.routes.js';
-import { createCreditMaintenanceJobs, type CreditMaintenanceJobs } from './modules/credit/credit-maintenance.jobs.js';
-import { createCreditQueryPort, type CreditQueryPort } from './modules/credit/credit-query.port.js';
-import { createCreditService, type CreditService } from './modules/credit/credit.service.js';
-import { createPgCreditStore, type CreditStorePort } from './modules/credit/credit.store.js';
-import type { CreditEventHooks } from './modules/credit/domain/credit.types.js';
+import { createCreditQueryPort, type CreditQueryPort } from '@lingshu/core-domains/credit';
+import { createCreditService, type CreditService } from '@lingshu/core-domains/credit';
+import { createPgCreditStore, type CreditStorePort } from '@lingshu/core-domains/credit';
+import type { CreditEventHooks } from '@lingshu/core-domains/credit';
 import { registerMerchantCreditRoutes } from './modules/credit/merchant-credit.routes.js';
 import { registerAdminCatalogRoutes } from './modules/catalog-pricing/admin-catalog.routes.js';
 import { registerAdminPricingRoutes } from './modules/catalog-pricing/admin-pricing.routes.js';
@@ -79,25 +81,21 @@ import {
 import {
   createStorageProviderRegistry,
   type StorageProviderRegistry,
-} from './infra/storage/storage-provider.port.js';
+} from '@lingshu/core-domains/infra/storage';
 import {
   createMockTencentCosAdapter,
   createProdTencentCosAdapter,
   type MockTencentCosHandle,
-} from './infra/storage/tencent-cos.adapter.js';
-import { createFileQueryPort, type FileQueryPort } from './modules/file/file-query.port.js';
+} from '@lingshu/core-domains/infra/storage';
+import { createFileQueryPort, type FileQueryPort } from '@lingshu/core-domains/file';
 import {
   createFileScenePolicyRegistry,
   type FileScenePolicyRegistry,
-} from './modules/file/file-scene-policy.registry.js';
-import { createFileService, type FileService } from './modules/file/file.service.js';
-import { createPgFileStore } from './modules/file/file.store.js';
+} from '@lingshu/core-domains/file';
+import { createFileService, type FileService } from '@lingshu/core-domains/file';
+import { createPgFileStore } from '@lingshu/core-domains/file';
 import { registerMerchantFileRoutes } from './modules/file/merchant-file.routes.js';
 import { registerPublicMockStorageRoutes } from './modules/file/public-mock-storage.routes.js';
-import {
-  createStorageOrphanSweepJob,
-  type StorageOrphanSweepJob,
-} from './modules/file/storage-orphan-sweep.job.js';
 import { registerAdminKybRoutes } from './modules/kyb/admin-kyb.routes.js';
 import { createRedisFaceSessionStore } from './modules/kyb/face-session.store.js';
 import { createKybAdminService, type KybAdminService } from './modules/kyb/kyb-admin.service.js';
@@ -110,20 +108,16 @@ import { registerMerchantOrderRoutes } from './modules/order/merchant-order.rout
 import {
   createOrderFulfillmentRegistry,
   type OrderFulfillmentRegistry,
-} from './modules/order/order-fulfillment.registry.js';
-import { createOrderQueryPort, type OrderQueryPort } from './modules/order/order-query.port.js';
-import { createOrderService, type OrderService } from './modules/order/order.service.js';
-import { createPgOrderStore, type OrderStorePort } from './modules/order/order.store.js';
+} from '@lingshu/core-domains/order';
+import { createOrderQueryPort, type OrderQueryPort } from '@lingshu/core-domains/order';
+import { createOrderService, type OrderService } from '@lingshu/core-domains/order';
+import { createPgOrderStore, type OrderStorePort } from '@lingshu/core-domains/order';
 import {
   createRedisOrderSyncThrottle,
   type OrderSyncThrottlePort,
-} from './modules/order/order-throttle.js';
-import {
-  createOrderTimeoutSweepJob,
-  type OrderTimeoutSweepJob,
-} from './modules/order/order-timeout-sweep.job.js';
+} from '@lingshu/core-domains/order';
 import { registerPublicPaymentRoutes } from './modules/order/public-payment.routes.js';
-import { createRefundService, type RefundService } from './modules/order/refund.service.js';
+import { createRefundService, type RefundService } from '@lingshu/core-domains/order';
 import { registerAdminOverviewRoutes } from './modules/platform-overview/admin-overview.routes.js';
 import type { StoreDataStorePort } from './modules/store/domain/store.types.js';
 import { registerMerchantStoreRoutes } from './modules/store/merchant-store.routes.js';
@@ -140,11 +134,7 @@ import {
   type EntitlementSyncService,
 } from './modules/subscription/entitlement-sync.service.js';
 import { registerMerchantSubscriptionRoutes } from './modules/subscription/merchant-subscription.routes.js';
-import { registerSubscriptionFulfillmentHandlers } from './modules/subscription/subscription-fulfillment.service.js';
-import {
-  createSubscriptionLifecycleJobs,
-  type SubscriptionLifecycleJobs,
-} from './modules/subscription/subscription-lifecycle.jobs.js';
+import { registerSubscriptionFulfillmentHandlers } from '@lingshu/core-domains/subscription';
 import {
   createSubscriptionManualService,
   type SubscriptionManualService,
@@ -157,7 +147,7 @@ import {
   createSubscriptionRefundService,
   type SubscriptionRefundService,
 } from './modules/subscription/subscription-refund.service.js';
-import { createPgSubscriptionStore } from './modules/subscription/subscription.store.js';
+import { createPgSubscriptionStore } from '@lingshu/core-domains/subscription';
 import { createInviteService } from './modules/team/invite.service.js';
 import { registerMerchantTeamRoutes } from './modules/team/merchant-team.routes.js';
 import { registerPublicInviteRoutes } from './modules/team/public-invite.routes.js';
@@ -181,7 +171,6 @@ export interface OrderCenterRuntime {
   readonly orderQueryPort: OrderQueryPort;
   readonly fulfillmentRegistry: OrderFulfillmentRegistry;
   readonly channelRegistry: PaymentChannelRegistry;
-  readonly timeoutSweepJob: OrderTimeoutSweepJob;
   readonly mockWechatState?: MockWechatGatewayState;
 }
 
@@ -189,7 +178,6 @@ export interface CreditCenterRuntime {
   readonly creditService: CreditService;
   readonly creditQueryPort: CreditQueryPort;
   readonly creditGate: CreditGatePort;
-  readonly jobs: CreditMaintenanceJobs;
 }
 
 export interface FileCenterRuntime {
@@ -197,7 +185,6 @@ export interface FileCenterRuntime {
   readonly fileQueryPort: FileQueryPort;
   readonly policyRegistry: FileScenePolicyRegistry;
   readonly storageRegistry: StorageProviderRegistry;
-  readonly orphanSweepJob: StorageOrphanSweepJob;
   readonly mockCos?: MockTencentCosHandle;
 }
 
@@ -219,7 +206,6 @@ export interface SubscriptionCenterRuntime {
   readonly refundService: SubscriptionRefundService;
   readonly manualService: SubscriptionManualService;
   readonly entitlementSync: EntitlementSyncService;
-  readonly lifecycleJobs: SubscriptionLifecycleJobs;
 }
 
 declare module 'fastify' {
@@ -230,6 +216,7 @@ declare module 'fastify' {
     kybCenter?: KybCenterRuntime;
     catalogPricingCenter?: CatalogPricingCenterRuntime;
     subscriptionCenter?: SubscriptionCenterRuntime;
+    jobControl?: JobControlPort;
   }
 }
 
@@ -258,6 +245,8 @@ export interface BuildAppOptions {
   readonly orderSyncThrottle?: OrderSyncThrottlePort;
   readonly catalogPricingStore?: CatalogPricingStorePort;
   readonly catalogPricingCache?: CatalogPricingCachePort;
+  readonly jobControl?: JobControlPort;
+  readonly bullmqPrefix?: string;
   readonly readinessCheck?: () => Promise<boolean>;
 }
 
@@ -424,13 +413,6 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     },
   });
   const creditQueryPort = createCreditQueryPort(creditStore);
-  const creditJobs = createCreditMaintenanceJobs({
-    store: creditStore,
-    gate: creditGate,
-    creditService,
-    logger,
-    redisAvailTtlSeconds: creditAvailTtlSeconds,
-  });
 
   const guards = createAuthGuards({ sessionStore, dataStore: authDataStore, env });
   const authService = createAuthService({
@@ -466,12 +448,6 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     logger,
   });
   const orderQueryPort = createOrderQueryPort(orderStore);
-  const timeoutSweepJob = createOrderTimeoutSweepJob({
-    orderStore,
-    orderService,
-    lock,
-    logger,
-  });
 
   // 993 通用对象存储直传中心与独立 KYB 认证中心（严格全环境真实 PG16 + Redis 7，零 in-memory）
   let mockCos: MockTencentCosHandle | undefined;
@@ -569,13 +545,11 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       logger,
     });
     const fileQueryPort = createFileQueryPort({ fileStore, storageRegistry });
-    const orphanSweepJob = createStorageOrphanSweepJob({ fileStore, storageRegistry, logger });
     fileCenter = {
       fileService,
       fileQueryPort,
       policyRegistry: filePolicyRegistry,
       storageRegistry,
-      orphanSweepJob,
       mockCos,
     };
 
@@ -681,22 +655,24 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
         ...fulfillmentDeps,
         catalogService: catalogPricingCenter.catalogService,
       });
-      const lifecycleJobs = createSubscriptionLifecycleJobs({
-        subStore,
-        creditService,
-        creditQueryPort,
-        entitlementSync,
-        lock,
-        logger,
-      });
       subscriptionCenter = {
         orderService: subscriptionOrderService,
         refundService: subscriptionRefundService,
         manualService: subscriptionManualService,
         entitlementSync,
-        lifecycleJobs,
       };
     }
+  }
+
+  let ownedQueueRegistry: BullMqQueueRegistry | undefined;
+  let jobControl: JobControlPort | undefined = opts.jobControl;
+  if (!jobControl && env.REDIS_URL) {
+    ownedQueueRegistry = createBullMqQueueRegistry({
+      redisUrl: env.REDIS_URL,
+      logger,
+      prefix: opts.bullmqPrefix,
+    });
+    jobControl = ownedQueueRegistry;
   }
 
   const app = Fastify({
@@ -709,19 +685,18 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     orderQueryPort,
     fulfillmentRegistry: orderFulfillmentRegistry,
     channelRegistry,
-    timeoutSweepJob,
     mockWechatState,
   });
   app.decorate('creditCenter', {
     creditService,
     creditQueryPort,
     creditGate,
-    jobs: creditJobs,
   });
   if (fileCenter) app.decorate('fileCenter', fileCenter);
   if (kybCenter) app.decorate('kybCenter', kybCenter);
   if (catalogPricingCenter) app.decorate('catalogPricingCenter', catalogPricingCenter);
   if (subscriptionCenter) app.decorate('subscriptionCenter', subscriptionCenter);
+  if (jobControl) app.decorate('jobControl', jobControl);
 
   let isShuttingDown = false;
   const allowedOrigins = (env.CORS_ALLOWED_ORIGINS ?? '')
@@ -793,7 +768,10 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       registerAdminTenantRoutes(adminApp, { tenantService, guards });
       registerAdminOverviewRoutes(adminApp, { tenantQueryPort, guards });
       registerAdminOrderRoutes(adminApp, { orderService, refundService, guards });
-      registerAdminCreditRoutes(adminApp, { creditService, creditQueryPort, jobs: creditJobs, guards });
+      registerAdminCreditRoutes(adminApp, { creditService, creditQueryPort, guards });
+      if (jobControl) {
+        registerAdminJobRoutes(adminApp, { jobControl, guards });
+      }
       if (catalogPricingCenter) {
         registerAdminCatalogRoutes(adminApp, {
           catalogService: catalogPricingCenter.catalogService,
@@ -812,9 +790,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           entitlementSync: subscriptionCenter.entitlementSync,
           refundService: subscriptionCenter.refundService,
           manualService: subscriptionCenter.manualService,
-          lifecycleJobs: subscriptionCenter.lifecycleJobs,
           guards,
-          env,
         });
       }
     },
@@ -834,6 +810,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
 
   app.addHook('onClose', async () => {
     isShuttingDown = true;
+    if (ownedQueueRegistry) await ownedQueueRegistry.close();
     if (ownsRedis && redisHandle) await redisHandle.close();
     if (ownsDb && dbHandle) await dbHandle.close();
   });

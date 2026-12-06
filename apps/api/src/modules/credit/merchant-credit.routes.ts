@@ -9,8 +9,8 @@ import {
   StoreIdSchema,
 } from '@lingshu/shared';
 import type { AuthGuards } from '../../plugins/auth-guard.js';
-import { createAsiaShanghaiDateBoundSchema } from './credit-date-filter.js';
-import type { CreditQueryPort } from './credit-query.port.js';
+import { createAsiaShanghaiDateBoundSchema } from '@lingshu/core-domains/credit';
+import type { CreditQueryPort } from '@lingshu/core-domains/credit';
 
 const UsageTrendQuerySchema = z.object({
   days: z

@@ -2,7 +2,6 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
   ApiResult,
-  AppError,
   CreditAccountStatusSchema,
   CreditBucketCategorySchema,
   CreditBucketStatusSchema,
@@ -13,10 +12,8 @@ import {
   TenantIdSchema,
 } from '@lingshu/shared';
 import type { AuthGuards } from '../../plugins/auth-guard.js';
-import { createAsiaShanghaiDateBoundSchema } from './credit-date-filter.js';
-import type { CreditMaintenanceJobs } from './credit-maintenance.jobs.js';
-import type { CreditQueryPort } from './credit-query.port.js';
-import type { CreditService } from './credit.service.js';
+import { createAsiaShanghaiDateBoundSchema } from '@lingshu/core-domains/credit';
+import type { CreditQueryPort, CreditService } from '@lingshu/core-domains/credit';
 
 const ListAdminAccountsQuerySchema = PageQuerySchema.extend({
   tenantId: z.preprocess((v) => (v === '' ? undefined : v), TenantIdSchema.optional()),
@@ -78,20 +75,12 @@ const UpdateStatusBodySchema = z.object({
   reason: z.string().trim().min(2, '操作原因需为 2~200 字').max(200, '操作原因需为 2~200 字'),
 });
 
-const RunJobBodySchema = z
-  .object({
-    tenantId: TenantIdSchema.optional(),
-    batchSize: z.number().int().min(1).max(1000).optional(),
-  })
-  .optional();
-
 /** 平台管理端积分运维控制面路由（挂入 prefix: /api/v1/admin） */
 export function registerAdminCreditRoutes(
   app: FastifyInstance,
   deps: {
     readonly creditService: CreditService;
     readonly creditQueryPort: CreditQueryPort;
-    readonly jobs: CreditMaintenanceJobs;
     readonly guards: AuthGuards;
   },
 ): void {
@@ -144,21 +133,5 @@ export function registerAdminCreditRoutes(
     const { tenantId } = z.object({ tenantId: TenantIdSchema }).parse(req.params);
     const res = await deps.creditService.reconcileAccount(req.tenantContext!, tenantId, { writeAudit: true });
     return ApiResult.ok(res, req.traceId);
-  });
-
-  app.post('/credits/jobs/:jobName/run', { preHandler: writeGuard }, async (req) => {
-    const { jobName } = z.object({ jobName: z.string() }).parse(req.params);
-    const body = RunJobBodySchema.parse(req.body) ?? {};
-    const opts = { tenantId: body.tenantId, batchSize: body.batchSize, traceId: req.traceId };
-    if (jobName === 'hold-expiry') {
-      return ApiResult.ok(await deps.jobs.holdExpirySweepJob.runOnce(opts), req.traceId);
-    }
-    if (jobName === 'bucket-expiry') {
-      return ApiResult.ok(await deps.jobs.bucketExpirySweepJob.runOnce(opts), req.traceId);
-    }
-    if (jobName === 'reconciliation') {
-      return ApiResult.ok(await deps.jobs.reconciliationJob.runOnce(opts), req.traceId);
-    }
-    throw AppError.validation({ jobName: ['不支持的任务名，仅支持 hold-expiry / bucket-expiry / reconciliation'] });
   });
 }

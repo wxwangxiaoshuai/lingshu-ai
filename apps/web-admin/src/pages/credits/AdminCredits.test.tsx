@@ -2,7 +2,6 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TenantId } from '@lingshu/shared';
 import { adminCreditApi, yuanStringToMicros } from '../../api/credit-api';
-import { AdminCreditCalibrationDrawer } from './AdminCreditCalibrationDrawer';
 import { AdminTenantCreditPanel } from './AdminTenantCreditPanel';
 
 vi.mock('../../api/credit-api', async (importOriginal) => {
@@ -17,14 +16,13 @@ vi.mock('../../api/credit-api', async (importOriginal) => {
       adjustCredits: vi.fn(),
       updateAccountStatus: vi.fn(),
       reconcileAccount: vi.fn(),
-      runMaintenanceJob: vi.fn(),
     },
   };
 });
 
 const mockedApi = vi.mocked(adminCreditApi);
 
-describe('AdminTenantCreditPanel & AdminCreditCalibrationDrawer（991 方案 A 收拢至租户详情）', () => {
+describe('AdminTenantCreditPanel（991 方案 A 收拢至租户详情）', () => {
   afterEach(() => {
     cleanup();
   });
@@ -56,11 +54,6 @@ describe('AdminTenantCreditPanel & AdminCreditCalibrationDrawer（991 方案 A �
       pagination: { page: 1, pageSize: 30, total: 0, totalPages: 0, hasMore: false },
     });
     mockedApi.adjustCredits.mockResolvedValue({ deltaPoints: 500 });
-    mockedApi.runMaintenanceJob.mockResolvedValue({
-      scannedTenants: 3,
-      expiredCount: 5,
-      failedTenants: 0,
-    });
   });
 
   it('yuanStringToMicros 精确整数换算无浮点误差', () => {
@@ -114,22 +107,6 @@ describe('AdminTenantCreditPanel & AdminCreditCalibrationDrawer（991 方案 A �
           idempotencyKey: expect.stringMatching(/^adj_/),
         }),
       );
-    });
-  });
-
-  it('手动账务校准抽屉去英文术语并按后端真实字段回显统计（AC-09 / P1-01）', async () => {
-    render(
-      <AdminCreditCalibrationDrawer open onOpenChange={() => undefined} onCompleted={() => undefined} />,
-    );
-
-    expect(screen.getByText('释放超时暂扣额度')).toBeTruthy();
-    expect(screen.getByText(/由系统在后台定时自动运行/)).toBeTruthy();
-    expect(screen.queryByText(/hold-expiry|bucket-expiry|reconciliation/)).toBeNull();
-
-    const runButtons = screen.getAllByRole('button', { name: '立即执行' });
-    fireEvent.click(runButtons[0]!);
-    await waitFor(() => {
-      expect(screen.getByText('本次扫描 3 个租户，释放 5 笔超时暂扣记录')).toBeTruthy();
     });
   });
 });

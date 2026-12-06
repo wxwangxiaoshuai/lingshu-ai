@@ -15,6 +15,8 @@ export const PERMISSION_CODES = [
   'admin.pricing.manage',
   'admin.kyb.review',
   'admin.audit.read',
+  'admin.jobs.read',
+  'admin.jobs.manage',
   // 商家租户治理与账务（老板独占）
   'kyb.submit',
   'billing.view',
@@ -47,6 +49,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly PermissionCode[]> = {
     'admin.pricing.manage',
     'admin.kyb.review',
     'admin.audit.read',
+    'admin.jobs.read',
+    'admin.jobs.manage',
   ],
 
   /** 租户老板/主理人：全租户最高权限，覆盖全部门店与财务/认证/成员管理 */

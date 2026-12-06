@@ -22,8 +22,8 @@ import {
   createMockWechatGatewayState,
   MOCK_WECHAT_SIGNATURE_HEADER,
   MOCK_WECHAT_VALID_SIGNATURE,
-} from '../../infra/payment/wechat-pay.adapter.js';
-import { OrderSnapshotConflictError } from './domain/order.errors.js';
+} from '@lingshu/core-domains/infra/payment';
+import { OrderSnapshotConflictError } from '@lingshu/core-domains/order';
 
 const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const testRedisUrl = process.env.TEST_REDIS_URL;
@@ -38,7 +38,6 @@ const INT_ENV: ApiEnv = loadEnv({
   SMS_DEV_FIXED_CODE: '123456',
   WECHAT_PAY_MODE: 'mock',
   ORDER_SYNC_THROTTLE_MS: '5000',
-  ORDER_TIMEOUT_SWEEP_INTERVAL_MS: '0',
 });
 
 describe.skipIf(!testDbUrl || !testRedisUrl)(

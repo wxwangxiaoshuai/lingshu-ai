@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@lingshu/shared": "workspace:*",
+    "bullmq": "^6.7.12",
     "ioredis": "^5.6.0"
   }
 }

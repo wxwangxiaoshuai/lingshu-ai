@@ -6,9 +6,9 @@ import {
   type PricingMeterRuleSnapshot,
   type TenantContext,
 } from '@lingshu/shared';
-import type { CreditQueryPort } from '../credit/credit-query.port.js';
-import type { CreditService } from '../credit/credit.service.js';
-import type { ReleaseHoldResult } from '../credit/domain/credit.types.js';
+import type { CreditQueryPort } from '@lingshu/core-domains/credit';
+import type { CreditService } from '@lingshu/core-domains/credit';
+import type { ReleaseHoldResult } from '@lingshu/core-domains/credit';
 import {
   toPricingMeterRuleSnapshot,
   type EstimateAndHoldInput,

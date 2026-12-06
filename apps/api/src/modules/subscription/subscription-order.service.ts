@@ -25,8 +25,8 @@ import {
   type TenantContext,
 } from '@lingshu/shared';
 import type { CatalogService } from '../catalog-pricing/catalog.service.js';
-import type { OrderQueryPort } from '../order/order-query.port.js';
-import type { OrderService } from '../order/order.service.js';
+import type { OrderQueryPort } from '@lingshu/core-domains/order';
+import type { OrderService } from '@lingshu/core-domains/order';
 import type { TenantEntitlementPort } from '../tenant/tenant-query.port.js';
 import {
   addDays,
@@ -34,9 +34,9 @@ import {
   type SubscriptionEntity,
   type SubscriptionOrderBizSnapshot,
   type SubscriptionOrderLineItem,
-} from './domain/subscription.types.js';
+} from '@lingshu/core-domains/subscription';
 import type { EntitlementSyncService } from './entitlement-sync.service.js';
-import type { SubscriptionStore } from './subscription.store.js';
+import type { SubscriptionStore } from '@lingshu/core-domains/subscription';
 
 export interface SubscriptionOrderServiceDeps {
   readonly subStore: SubscriptionStore;

@@ -1,0 +1,44 @@
+{
+  "name": "@lingshu/core-domains",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./infra/payment": {
+      "types": "./dist/infra/payment/index.d.ts",
+      "import": "./dist/infra/payment/index.js"
+    },
+    "./infra/storage": {
+      "types": "./dist/infra/storage/index.d.ts",
+      "import": "./dist/infra/storage/index.js"
+    },
+    "./credit": {
+      "types": "./dist/credit/index.d.ts",
+      "import": "./dist/credit/index.js"
+    },
+    "./file": {
+      "types": "./dist/file/index.d.ts",
+      "import": "./dist/file/index.js"
+    },
+    "./order": {
+      "types": "./dist/order/index.d.ts",
+      "import": "./dist/order/index.js"
+    },
+    "./subscription": {
+      "types": "./dist/subscription/index.d.ts",
+      "import": "./dist/subscription/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@lingshu/billing": "workspace:*",
+    "@lingshu/db": "workspace:*",
+    "@lingshu/redis": "workspace:*",
+    "@lingshu/shared": "workspace:*",
+    "zod": "^3.24.2"
+  }
+}

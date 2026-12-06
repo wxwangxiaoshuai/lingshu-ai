@@ -1,22 +1,22 @@
 import {
   PLAN_CATALOG,
   buildTenantEntitlementsSnapshot,
-  mapSubscriptionToTenantStatus,
   resolveTenantQuota,
   type TenantEntitlementsSnapshot,
 } from '@lingshu/billing';
+import {
+  extractPlanQuotaOverride,
+  syncTenantEntitlementsInTx,
+  type AdminSubscriptionDetailView,
+  type CurrentSubscriptionView,
+  type SubscriptionEntity,
+  type SubscriptionStore,
+  type TenantEntitlementPort,
+} from '@lingshu/core-domains/subscription';
 import type { TenantTx } from '@lingshu/db';
 import type { PlanCode, TenantId } from '@lingshu/shared';
 import type { StoreSubscriptionPort } from '../store/store-query.port.js';
 import type { TeamSubscriptionPort } from '../team/team-query.port.js';
-import type { TenantEntitlementPort } from '../tenant/tenant-query.port.js';
-import {
-  extractPlanQuotaOverride,
-  type AdminSubscriptionDetailView,
-  type CurrentSubscriptionView,
-  type SubscriptionEntity,
-} from './domain/subscription.types.js';
-import type { SubscriptionStore } from './subscription.store.js';
 
 export interface EntitlementSyncServiceDeps {
   readonly subStore: SubscriptionStore;
@@ -49,23 +49,12 @@ export function createEntitlementSyncService(deps: EntitlementSyncServiceDeps) {
     tenantId: TenantId,
     now: Date,
   ): Promise<TenantEntitlementsSnapshot> {
-    const sub = await deps.subStore.findByTenant(tx, tenantId);
-    const planCode = sub?.planCode ?? 'TRIAL';
-    const subscriptionStatus = sub?.status ?? 'INACTIVE';
-
-    const snapshot = buildTenantEntitlementsSnapshot({
-      planCode,
-      subscriptionStatus,
-      planQuotaOverride: extractPlanQuotaOverride(sub?.planSnapshot),
+    return syncTenantEntitlementsInTx(
+      { subStore: deps.subStore, tenantEntitlementPort: deps.tenantEntitlementPort },
+      tx,
+      tenantId,
       now,
-    });
-
-    await deps.tenantEntitlementPort.updateTenantStatusAndEntitlements(tx, tenantId, {
-      status: mapSubscriptionToTenantStatus(subscriptionStatus),
-      entitlementsSnapshot: snapshot as unknown as Record<string, unknown>,
-    });
-
-    return snapshot;
+    );
   }
 
   async function buildBaseSubscriptionViewInTx(
