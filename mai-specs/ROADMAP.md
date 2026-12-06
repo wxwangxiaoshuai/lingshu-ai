@@ -4,7 +4,6 @@
 
 | 需求 | 标题 | 规格 | 优先级 | 说明 |
 |---|---|---|---|---|
-| 980 | [全域合规闸门、词库底座与双轨 A2UI/HITL 契约](980-compliance-guard-and-a2ui-contracts/BRIEF.md) | standard | P1 | 落地 packages/compliance 全域合规闸门引擎（多词库抗变体 DFA、结构化多字段检查、触达时段与 AI 标识校验及改写/语义复核 Port）、PG 词库表与 Redis 版本热刷新及双端隔离管理 API；在 packages/shared 定稿双轨 A2UI v0.9 协议（内置业务卡片 + LLM 自主生成声明式 Surface）、分级 HITL 与跨 Agent Handoff SSOT 契约，并同步更新多字段合规交互规范。 |
 
 ## 进行中
 
@@ -15,6 +14,7 @@
 
 | 需求 | 标题 | 规格 | 优先级 | 说明 |
 |---|---|---|---|---|
+| 980 | [全域合规闸门、词库底座与双轨 A2UI/HITL 契约](980-compliance-guard-and-a2ui-contracts/BRIEF.md) | standard | P1 | Wave 2（W2-2）全域合规与跨端交互底座：新建零框架耦合 `@lingshu/compliance` 纯领域引擎（抗变体归一化与原文区间映射、多词库 Trie/DFA、`WORD_BOUNDARY`/`safePhrases` 防误杀、非重叠区间归并、结构化多字段检查、东八区触达时段与 AI 标识分级、Tier 1 静态优先 + Tier 2 Port 兜底强制二次 DFA 复检、双层可进化改写候选池与校准决策打分 Port、Redis 版本号热刷新与 500ms 超时降级本地快照）；在 `@lingshu/db` 落地 4 张表 `0012` 迁移（零物理外键 + 显式 `owner_scope` + `FORCE RLS` 读写分离）、平台/租户/进化仓储与幂等 Seed；在 `@lingshu/shared` 定稿 A2UI v1.0 协议、固定 `catalogId`（`lingshu.basic` 16 原语 + `lingshu.business` 7 张强事务卡）、`A2UIMixedStreamParser` 交错流式解析器、统一高危写域黑名单升轨与防篡改 `A2UIUserAction`、分级 HITL 与 9 态防环 Handoff 契约并清理旧 `a2ui.block`；在 `apps/api` 注册 `compliance/qualification_doc` 私有直传场景并交付物理隔离双端 API 与 `audit_logs` 审计复用，同步更新 `a2ui-patterns.md`，已通过二轮代码复评（CR-01~CR-05 全闭环）、PG17（`lingshu_app` 非超管）+ Redis 7 真库集成验收与全仓工程门禁。 |
 | 981 | [异步任务引擎底座与守护任务托管（BullMQ Job Worker）](981-job-worker-bullmq-foundation/BRIEF.md) | standard | P1 | 独立多进程异步任务引擎底座：在 `@lingshu/shared` 与 `@lingshu/redis` 沉淀统一 `JobQueuePort`/`JobControlPort`/`JobEnvelopeSchema`、BullMQ 队列注册表与 WorkerHost（Worker 独占阻塞连接、SHA-256 防碰撞 `jobId`、`AppError(retryable=false)` 直入 DLQ、退避重试耗尽入 DLQ 与先加后删安全重放）；新建 `@lingshu/core-domains`（6 子路径导出）下沉 Wave 1 全部 9 项守护任务领域逻辑、支付/存储适配器及订阅履约处理器，补齐系统级非阻塞锁；新建 `apps/job-worker` 独立进程（东八区 9 项 Cron 注册、原生 `node:http` `/healthz` `/readyz` 无阻塞探活、优雅停机）；在 `apps/api` 交付 12 个 `/api/v1/admin/jobs/*` RBAC 控制面端点，彻底清理 `setInterval`、废弃轮询配置与前后端两处旧手动触发入口，已通过二轮代码复评（P0-1/P1-1/P1-2/P2 全闭环）、PG17+Redis7 真库全链路集成验收与全仓工程门禁。 |
 | 983 | [商品目录、计价引擎与订阅中心双端前端工作台](983-catalog-pricing-subscription-ui/BRIEF.md) | standard | P1 | 承接 985/984/982 商业化底座的双端前端闭环：商家端交付去 ERP 化「AI 增长小队」订阅与权益总览、宽弹窗（`Modal size="xl"`）3 列方案选购（默认月付 + 年付 8 折赠 1 月引导 + ¥9.9 体验包 + LITE 首月 ¥99 特惠 + 大客顾问留资）、按实付残值途中升档、续费与加油包折扣、无损预约降级、全站分级 `TopBanner`、991 结转桶标识及收银台动态改价感知与支付回跳自动刷新；管理端交付 `/billing` 三类 SKU + 7 条双轨计量规则（含运营可读结构化版本对比 Diff 与毛利试算红线预警）+ 4 类受控守护任务、`/tenants` 租户订阅与企业版定制覆写人工开通/延期、`/orders` 商业退款向导与未支付订单改价（支持 `¥0.00` 免付直通与 `¥0.01` 小额测试单）；沉淀宽表固定操作列、反灰扑扑主操作层级与版本对比规范至 `lingshu-ui-ux` Skill，已通过代码复评、全量单测/构建、L3+U1–U5 门禁及本地真库双端走查验收。 |
 | 982 | [商业模式 v2 底座重构与业务扩展点位预留](982-billing-commercial-model-v2/BRIEF.md) | standard | P1 | 基于“雇佣 AI 增长小队”商业模式零技术债压实 985/984/996 商业化底座：四档重构为 `TRIAL/LITE/PRO/ENTERPRISE`（含 `CONTACT_SALES` 脱敏、管理端 `manualActivate` 人工定制合同额与权益覆写及在役租户线下升档/续签支持）、彻底删除月付 Add-on 与 `subscription_addons` 表、前后端清理门店/子账号配额卡点并落地降级无损软上限、实现 LITE 首月 ¥99 防套利与按实付残值升档、加油包按档位 85 折、995 窄扩展 + `subscription_credit_carryovers`（FORCE RLS）月赠 50% 单周期结转（免疫惰性过期竞态、优先消耗、不二次结转、退款联撤）、预留 `checkAgentAccess` 与 7 条计量规则并压实全局文档，已通过二轮代码复评、PG17+Redis7 真库全链路集成验收（17/17）与全仓工程/UI 门禁。 |

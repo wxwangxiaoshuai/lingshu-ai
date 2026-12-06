@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>980 · 全域合规闸门、词库底座与双轨 A2UI/HITL 契约技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#sec-arch">整体架构</a>
+        <a href="#sec-data">数据结构</a>
+        <a href="#sec-flow">核心流程</a>
+        <a href="#sec-code">变更与核心代码</a>
+        <a href="#sec-summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">全域合规闸门、词库底座与双轨 A2UI v1.0 / Handoff 契约</h1>
+          <p class="hero-lead">构建 Wave 2 不可绕过的多词库抗变体合规引擎与双层自进化改写飞轮，统一 A2UI v1.0 交错流式液态渲染与高危黑名单护栏，定稿生产级分级 HITL 与跨 Agent Handoff 协议真源。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 560 220" width="100%" height="auto" role="img" aria-label="合规闸门与双轨 A2UI 架构示意">
+              <rect x="14" y="16" width="160" height="84" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.8"/>
+              <text x="94" y="44" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">packages/compliance</text>
+              <text x="94" y="66" text-anchor="middle" fill="var(--doc-muted, var(--doc-text))" font-size="11">五层 DFA · 防误杀 · 时段/AI标识</text>
+              <text x="94" y="84" text-anchor="middle" fill="var(--doc-muted, var(--doc-text))" font-size="11">分层改写 · 双层自进化 Port</text>
+
+              <rect x="200" y="16" width="160" height="84" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.8"/>
+              <text x="280" y="44" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">packages/shared</text>
+              <text x="280" y="66" text-anchor="middle" fill="var(--doc-muted, var(--doc-text))" font-size="11">A2UI v1.0 Catalog · JSONL 解析</text>
+              <text x="280" y="84" text-anchor="middle" fill="var(--doc-muted, var(--doc-text))" font-size="11">黑名单护栏 · HITL · Handoff</text>
+
+              <rect x="386" y="16" width="160" height="84" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.8"/>
+              <text x="466" y="44" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">apps/api (双端隔离)</text>
+              <text x="466" y="66" text-anchor="middle" fill="var(--doc-muted, var(--doc-text))" font-size="11">/admin/compliance/*</text>
+              <text x="466" y="84" text-anchor="middle" fill="var(--doc-muted, var(--doc-text))" font-size="11">/merchant/compliance/*</text>
+
+              <rect x="70" y="136" width="420" height="66" rx="10" fill="none" stroke="var(--doc-text)" stroke-opacity="0.4" stroke-width="1.4" stroke-dasharray="5 4"/>
+              <text x="280" y="162" text-anchor="middle" fill="var(--doc-text)" font-size="12" font-weight="600">PostgreSQL (ownerScope + tenantId + FORCE RLS) · Redis 版本热刷新</text>
+              <text x="280" y="184" text-anchor="middle" fill="var(--doc-muted, var(--doc-text))" font-size="11">复用既有 audit_logs 审计与 993 storage_files (compliance_qualification)</text>
+
+              <line x1="174" y1="58" x2="200" y2="58" stroke="var(--doc-brand)" stroke-width="1.5"/>
+              <line x1="360" y1="58" x2="386" y2="58" stroke="var(--doc-brand)" stroke-width="1.5"/>
+              <line x1="94" y1="100" x2="180" y2="136" stroke="var(--doc-text)" stroke-opacity="0.45" stroke-width="1.3"/>
+              <line x1="466" y1="100" x2="380" y2="136" stroke="var(--doc-text)" stroke-opacity="0.45" stroke-width="1.3"/>
+            </svg>
+          </div>
+          <figcaption>980 核心四层架构关系：纯领域合规引擎、A2UI v1.0 / Handoff SSOT 契约、双端隔离 API 与 PG/Redis 底座</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="sec-arch">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>显式归属 + 双保险隔离</strong>：词库表显式以 <code>owner_scope</code>（<code>PLATFORM</code> / <code>TENANT</code>）区分归属，代码层硬编码过滤 <code>ownerScope + tenantId</code>；PostgreSQL <code>FORCE RLS</code> 读写策略拆分并统一放行 <code>app.is_platform_admin = 'true'</code>（兼容管理端跨租户事务），作为第二道纵深防线。</li>
+            <li><strong>复用优先、克制抽象</strong>：直接复用既有 <code>audit_logs</code>（平台级变更统一写入 <code>tn_platform</code>）、<code>storage_files</code>（业务简称 <code>compliance_qualification</code>，底层注册 <code>compliance / qualification_doc</code>）、<code>TENANT_INDUSTRIES</code> 与 <code>AI_AGENT_CATALOG</code>；平台 Redis 版本 Key 统一以 <code>ls:sys:compliance:dict_ver</code> 为准。</li>
+            <li><strong>液态开放 + 统一黑名单护栏</strong>：A2UI v1.0 固定 <code>catalogId</code>（<code>lingshu.basic</code> / <code>lingshu.business</code>）与向下兼容 <code>catalogVersion</code>；开放液态语义动作，黑名单锁死脚本注入、直调写 API 及高危写域直执。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>模块边界与单向依赖总图</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>flowchart TB
+  accTitle: 980 模块依赖与边界架构
+  subgraph Shared["packages/shared (SSOT)"]
+    S1["compliance.ts / permissions / errors"]
+    S2["a2ui.ts + a2ui-catalog.ts + a2ui-stream-parser.ts"]
+    S3["hitl-handoff.ts + realtime.ts (a2ui.surface)"]
+  end
+  subgraph Compliance["packages/compliance"]
+    C1["normalizer + dfa-engine + policy-checks"]
+    C2["evolution + guard.service + versioned-snapshot"]
+    C3["Rewrite / SemanticReview / CandidateScorer / AuditSink Ports"]
+  end
+  subgraph DB["packages/db"]
+    D1["compliance 4 表 + 0012 迁移 + Seed"]
+    D2["既有 audit_logs + storage_files"]
+  end
+  subgraph API["apps/api/src/modules/compliance"]
+    A1["admin-compliance.routes.ts"]
+    A2["merchant-compliance.routes.ts"]
+  end
+  Compliance --&gt; Shared
+  DB --&gt; Shared
+  API --&gt; Compliance
+  API --&gt; DB
+  API --&gt; Shared</pre></details>
+          </figure>
+        </section>
+
+        <section id="sec-data">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构设计（零物理外键 + 显式归属）</h2>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>4 张新增合规与自进化核心表关系（全部采用逻辑外键与复合索引）</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>erDiagram
+  accTitle: 合规词库与自进化候选 ER 图
+  compliance_dictionaries {
+    text id PK "cdict_ 词库主键"
+    text owner_scope "PLATFORM 或 TENANT"
+    text tenant_id FK "逻辑租户ID (PLATFORM为NULL)"
+    text layer "五层词库分类"
+    text industry "适用行业"
+    text channel "适用渠道"
+    boolean is_active "是否启用"
+  }
+  compliance_word_entries {
+    text id PK "cword_ 词条主键"
+    text dictionary_id FK "逻辑关联词库ID"
+    text owner_scope "冗余归属字段"
+    text tenant_id FK "冗余租户ID"
+    text word "原始词条"
+    text normalized_word "归一化词条"
+    text match_mode "CONTAINS 或 WORD_BOUNDARY"
+    jsonb safe_phrases "防误杀安全词组"
+    text severity "BLOCK 或 WARN"
+    boolean allow_tenant_whitelist "是否允许租户持证加白"
+    text qualification_file_id FK "逻辑关联 storage_files.id"
+    timestamptz expires_at "资质有效期"
+  }
+  compliance_tenant_policies {
+    text id PK "cpol_ 策略主键"
+    text tenant_id UK "逻辑租户ID 1:1"
+    int reach_start_minute "东八区开始分钟(>=480)"
+    int reach_end_minute "东八区结束分钟(<=1260)"
+  }
+  compliance_rewrite_candidates {
+    text id PK "crwc_ 候选主键"
+    text owner_scope "PLATFORM 或 TENANT"
+    text tenant_id FK "逻辑租户ID"
+    text normalized_word "对应违禁词"
+    text candidate_replacement "候选替换短语"
+    text status "CANDIDATE/ACTIVE/ARCHIVED/REJECTED"
+    int accepted_count "商家采纳次数"
+    int rejected_count "拒绝或覆盖次数"
+    int wilson_score_bps "Wilson 置信下界(万分比)"
+    int decision_confidence_bps "轻量决策模型置信度"
+  }
+  compliance_dictionaries ||--o{ compliance_word_entries : "logic_ref"</pre></details>
+          </figure>
+        </section>
+
+        <section id="sec-flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>核心流程（流式 A2UI、分层进化与 Handoff）</h2>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>自然语言与 A2UI v1.0 JSONL 交错流式渲染与黑名单护栏</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>sequenceDiagram
+  accTitle: A2UI v1.0 交错流式解析与黑名单护栏
+  participant LLM as LLM 流式输出
+  participant Parser as A2UIMixedStreamParser
+  participant Guard as Catalog 与黑名单护栏
+  participant Client as Web 前端工作台
+  LLM-&gt;&gt;Parser: 自然语言文本 chunk
+  Parser-&gt;&gt;Client: SSE text.delta (打字机输出)
+  LLM-&gt;&gt;Parser: &lt;a2ui&gt; + createSurface JSONL
+  Parser-&gt;&gt;Guard: 校验 v1.0 + lingshu.basic + 黑名单
+  Guard--&gt;&gt;Parser: 通过
+  Parser-&gt;&gt;Client: SSE a2ui.surface (原位长出容器骨架)
+  LLM-&gt;&gt;Parser: updateComponents / updateDataModel JSONL
+  Parser-&gt;&gt;Guard: 逐行校验节点数/深度/零紫色/Action黑名单
+  alt 命中高危写域黑名单
+    Guard--&gt;&gt;Parser: ESCALATE_TO_TRACK_A
+    Parser-&gt;&gt;Client: SSE a2ui.surface (升轨服务端强事务审批卡)
+  else 合法液态组件
+    Guard--&gt;&gt;Parser: 通过
+    Parser-&gt;&gt;Client: SSE a2ui.surface (块级平滑生长)
+  end
+  LLM-&gt;&gt;Parser: &lt;/a2ui&gt; + 后续自然语言
+  Parser-&gt;&gt;Client: SSE text.delta (无缝续聊)</pre></details>
+          </figure>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>跨 Agent Handoff 9 态流转（4 非终态 + 5 终态）与防环/门禁/预算护栏（hopCount 1..5）</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>flowchart LR
+  accTitle: 跨 Agent Handoff 状态机与门禁
+  A["CREATED"] --&gt; B{"checkAgentAccess / HITL 门禁"}
+  B --&gt;|需临时雇佣或审批| C["PENDING_GATE"]
+  C --&gt;|通过| D["DISPATCHED"]
+  C --&gt;|拒绝或超时| E["REJECTED / EXPIRED"]
+  B --&gt;|直接放行| D
+  D --&gt; F["ACCEPTED (预算封顶内执行)"]
+  F --&gt; G["COMPLETED / FAILED"]</pre></details>
+          </figure>
+        </section>
+
+        <section id="sec-code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件清单与核心设计代码</h2>
+          <pre><code class="language-diff">+ packages/shared/src/compliance.ts               # 合规枚举、请求/响应 Zod Schema
++ packages/shared/src/a2ui.ts                     # A2UI v1.0 核心消息与防篡改 UserAction
++ packages/shared/src/a2ui-catalog.ts             # 固定 catalogId 目录、Prompt Manifest 与黑名单护栏
++ packages/shared/src/a2ui-stream-parser.ts       # 自然语言 + &lt;a2ui&gt; JSONL 混合流式解析状态机
++ packages/shared/src/hitl-handoff.ts           # 分级 HITL 与生产级 Handoff 9 态防环契约（hopCount 1..5）
+! packages/shared/src/ids.ts                      # 新增合规/A2UI/Handoff Branded ID（SurfaceId 采用 sfc_ 避让 srf_）与 tn_platform 常量
+! packages/shared/src/realtime.ts                 # 清理旧 a2ui.block，升级为 a2ui.surface
+! packages/shared/src/permissions.ts              # 新增 admin.compliance.manage / compliance.manage
++ packages/db/src/schema/compliance.ts            # 4 张核心表 Drizzle Schema
++ packages/db/migrations/0012_compliance_guard_and_evolution.sql
++ packages/db/src/repositories/compliance.repository.ts
++ packages/compliance/src/**                      # 纯领域 DFA、防误杀、进化飞轮、Port 与热刷新缓存
++ apps/api/src/modules/compliance/**              # 物理隔离管理端/商家端 API 与真库集成测试
+! apps/api/src/app.ts                             # 注册 compliance/qualification_doc 文件场景与模块装配
+! .agents/skills/lingshu-ui-ux/references/a2ui-patterns.md</code></pre>
+
+          <div data-tabs>
+            <button type="button" data-tab="guard">A2UI 黑名单护栏（拟议代码）</button>
+            <button type="button" data-tab="scorer">轻量决策打分 Port（拟议代码）</button>
+            <button type="button" data-tab="rls">双保险隔离（拟议代码）</button>
+            <div data-panel="guard">
+              <pre><code class="language-ts">const A2UI_FORBIDDEN_ACTION_DOMAIN_RE =
+  /^(billing|order|credit|publish|outbound|kyb|team|tenant)(?:[.:/_-]|$)/;
+
+const FORBIDDEN_PRIVILEGE_KEYS = new Set([
+  'approved', 'amount', 'amountmicros', 'credits', 'role', 'hitllevel', 'compliancepassed',
+]);
+
+export function evaluateA2UIActionGuard(actionName: string, payload?: unknown) {
+  const norm = actionName.trim().toLowerCase();
+  if (/^(javascript:|https?:\/\/|fetch:|eval:|exec:)/.test(norm)) {
+    return { decision: 'BLOCK_INJECTION', reason: '禁止脚本或外链直调' };
+  }
+  const match = A2UI_FORBIDDEN_ACTION_DOMAIN_RE.exec(norm);
+  if (match) {
+    return { decision: 'ESCALATE_TO_TRACK_A', domain: match[1]! };
+  }
+  const hitKey = findForbiddenPrivilegeKey(payload); // 大小写不敏感递归检查 formValues 及嵌套对象
+  if (hitKey) {
+    return { decision: 'BLOCK_INJECTION', reason: `禁止客户端透传特权裁决键：${hitKey}` };
+  }
+  return { decision: 'ALLOW_LOCAL_OR_AGENT' };
+}</code></pre>
+            </div>
+            <div data-panel="scorer">
+              <pre><code class="language-ts">// 轻量决策模型打分 Port（支持 Choice / Noul / Score 校准概率原语，W2-3 统一路由接入）
+export interface RewriteCandidateScorerPort {
+  compare(input: {
+    readonly word: string;
+    readonly incumbentReplacement: string;
+    readonly candidateReplacement: string;
+    readonly incumbentStats: { accepted: number; rejected: number; wilsonScoreBps: number };
+    readonly candidateStats: { accepted: number; rejected: number; wilsonScoreBps: number };
+  }): Promise&lt;{
+    readonly winner: 'incumbent' | 'candidate' | 'tie';
+    readonly confidenceBps: number;
+    readonly isGenericEnough: boolean;
+    readonly scoreDeltaBps: number;
+    readonly reason: string;
+  }&gt;;
+}</code></pre>
+            </div>
+            <div data-panel="rls">
+              <pre><code class="language-sql">-- 读写分离 FORCE RLS（全量放行 app.is_platform_admin = 'true' 兼容管理端跨租户事务）
+CREATE POLICY p_cword_select ON compliance_word_entries FOR SELECT
+  USING (
+    current_setting('app.is_platform_admin', true) = 'true'
+    OR owner_scope = 'PLATFORM'
+    OR tenant_id = current_setting('app.current_tenant_id', true)
+  );
+CREATE POLICY p_cword_insert ON compliance_word_entries FOR INSERT
+  WITH CHECK (
+    current_setting('app.is_platform_admin', true) = 'true'
+    OR (owner_scope = 'TENANT' AND tenant_id = current_setting('app.current_tenant_id', true))
+  );</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="sec-summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案在零前端侵入与零外部付费模型硬耦合的前提下，一次性立稳了 Wave 2 的两大底座：<strong>抗变体/防误杀/可进化的全域合规硬闸门</strong>，以及<strong>A2UI v1.0 交错流式液态渲染 + 统一黑名单护栏 + 生产级 Handoff 协议</strong>。通过复用既有 <code>audit_logs</code> 与 993 <code>storage_files</code>，将新增表控制在 4 张以内，确保后续 W2-3（LLM Runtime）、W2-5（Agent Worker）与 Wave 3 工作台零返工直接对接。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

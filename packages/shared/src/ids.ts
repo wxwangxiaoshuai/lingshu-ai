@@ -1,9 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 
-/** Branded ID 类型工具：在编译期防止不同业务主键互相混传 */
-declare const brand: unique symbol;
-export type Brand<T, B extends string> = T & { readonly [brand]: B };
+/** Branded ID 类型工具：在编译期防止不同业务主键互相混传（兼容 declaration emit） */
+export interface BrandTag<B extends string> {
+  readonly __brand: B;
+}
+export type Brand<T, B extends string> = T & BrandTag<B>;
 
 export type TenantId = Brand<string, 'TenantId'>;
 export type StoreId = Brand<string, 'StoreId'>;
@@ -29,6 +31,17 @@ export type CatalogSkuId = Brand<string, 'CatalogSkuId'>;
 export type CatalogSkuVersionId = Brand<string, 'CatalogSkuVersionId'>;
 export type PricingMeterId = Brand<string, 'PricingMeterId'>;
 export type PricingMeterVersionId = Brand<string, 'PricingMeterVersionId'>;
+export type ComplianceDictId = Brand<string, 'ComplianceDictId'>;
+export type ComplianceWordId = Brand<string, 'ComplianceWordId'>;
+export type CompliancePolicyId = Brand<string, 'CompliancePolicyId'>;
+export type RewriteCandidateId = Brand<string, 'RewriteCandidateId'>;
+export type SurfaceId = Brand<string, 'SurfaceId'>;
+export type HitlApprovalId = Brand<string, 'HitlApprovalId'>;
+export type HandoffId = Brand<string, 'HandoffId'>;
+export type SessionId = Brand<string, 'SessionId'>;
+
+/** 平台级合规等全局审计写入 audit_logs 时统一使用的平台租户 ID 常量 */
+export const PLATFORM_AUDIT_TENANT_ID = 'tn_platform' as TenantId;
 
 /** 无登录态系统支付/退款回调及定时关单任务专用审计操作人 ID */
 export const SYSTEM_PAYMENT_ACTOR_ID = 'usr_system_payment' as UserId;
@@ -43,7 +56,10 @@ export const SYSTEM_SUBSCRIPTION_ACTOR_ID = 'usr_system_subscription' as UserId;
  * 构造带前缀校验的 Zod Branded ID Schema：
  * 在入口校验阶段即完成类型收窄，杜绝业务层滥用 `as TenantId` 强转
  */
-export function brandedIdSchema<T extends string>(prefix: string, label = '业务 ID') {
+export function brandedIdSchema<T extends string>(
+  prefix: string,
+  label = '业务 ID',
+): z.ZodType<T, z.ZodTypeDef, string> {
   return z
     .string()
     .trim()
@@ -83,6 +99,14 @@ export const CatalogSkuIdSchema = brandedIdSchema<CatalogSkuId>('sku', '商品 S
 export const CatalogSkuVersionIdSchema = brandedIdSchema<CatalogSkuVersionId>('skuv', '商品版本快照 ID');
 export const PricingMeterIdSchema = brandedIdSchema<PricingMeterId>('mtr', '计量规则 ID');
 export const PricingMeterVersionIdSchema = brandedIdSchema<PricingMeterVersionId>('mtrv', '计量规则快照 ID');
+export const ComplianceDictIdSchema = brandedIdSchema<ComplianceDictId>('cdict', '合规词库 ID');
+export const ComplianceWordIdSchema = brandedIdSchema<ComplianceWordId>('cword', '合规词条 ID');
+export const CompliancePolicyIdSchema = brandedIdSchema<CompliancePolicyId>('cpol', '合规策略 ID');
+export const RewriteCandidateIdSchema = brandedIdSchema<RewriteCandidateId>('crwc', '改写候选词 ID');
+export const SurfaceIdSchema = brandedIdSchema<SurfaceId>('sfc', 'A2UI 画布 ID');
+export const HitlApprovalIdSchema = brandedIdSchema<HitlApprovalId>('hitl', '人工审批单 ID');
+export const HandoffIdSchema = brandedIdSchema<HandoffId>('hnd', '跨 Agent 交接单 ID');
+export const SessionIdSchema = brandedIdSchema<SessionId>('ses', '会话 ID');
 
 /**
  * 生成带业务前缀的全局唯一 ID（时间有序前缀 + 随机熵）
@@ -144,4 +168,12 @@ export const IdFactory = {
   catalogSkuVersion: () => createPrefixedId<CatalogSkuVersionId>('skuv'),
   pricingMeter: () => createPrefixedId<PricingMeterId>('mtr'),
   pricingMeterVersion: () => createPrefixedId<PricingMeterVersionId>('mtrv'),
+  complianceDict: () => createPrefixedId<ComplianceDictId>('cdict'),
+  complianceWord: () => createPrefixedId<ComplianceWordId>('cword'),
+  compliancePolicy: () => createPrefixedId<CompliancePolicyId>('cpol'),
+  rewriteCandidate: () => createPrefixedId<RewriteCandidateId>('crwc'),
+  surface: () => createPrefixedId<SurfaceId>('sfc'),
+  hitlApproval: () => createPrefixedId<HitlApprovalId>('hitl'),
+  handoff: () => createPrefixedId<HandoffId>('hnd'),
+  session: () => createPrefixedId<SessionId>('ses'),
 } as const;

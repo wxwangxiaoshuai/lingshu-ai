@@ -8,6 +8,7 @@ import * as creditSchema from './schema/credit.js';
 import * as orderSchema from './schema/order.js';
 import * as storageSchema from './schema/storage.js';
 import * as catalogPricingSchema from './schema/catalog-pricing.js';
+import * as complianceSchema from './schema/compliance.js';
 
 export const schema = {
   ...tenantSchema,
@@ -16,6 +17,7 @@ export const schema = {
   ...orderSchema,
   ...storageSchema,
   ...catalogPricingSchema,
+  ...complianceSchema,
 };
 export type LingShuDb = NodePgDatabase<typeof schema>;
 

@@ -1,7 +1,8 @@
+import type { A2UIV1Message } from './a2ui.js';
 import { AppError } from './errors.js';
 
-/** SSE 事件类型枚举 */
-export type SseEventType = 'step.update' | 'text.delta' | 'a2ui.block' | 'done' | 'error';
+/** SSE 事件类型枚举（已升级为 A2UI v1.0 a2ui.surface） */
+export type SseEventType = 'step.update' | 'text.delta' | 'a2ui.surface' | 'done' | 'error';
 
 export interface SseEvent<T = unknown> {
   readonly id: string;
@@ -19,8 +20,8 @@ export const SseEvent = {
     return { id, event: 'text.delta', data: { delta } };
   },
 
-  a2uiBlock<T>(id: string, block: { blockId: string; kind: string; payload: T }): SseEvent {
-    return { id, event: 'a2ui.block', data: block };
+  a2uiSurface(id: string, message: A2UIV1Message): SseEvent<A2UIV1Message> {
+    return { id, event: 'a2ui.surface', data: message };
   },
 
   done(id: string, summary?: { usagePoints?: number }): SseEvent {

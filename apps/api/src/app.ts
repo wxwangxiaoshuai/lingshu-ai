@@ -5,6 +5,14 @@ import {
   createRedisCreditGateAdapter,
   type CreditGatePort,
 } from '@lingshu/billing';
+import {
+  createComplianceGuardService,
+  createVersionedSnapshotCache,
+  type ComplianceGuardService,
+  type ComplianceRewritePort,
+  type RewriteCandidateScorerPort,
+  type VersionedSnapshotCache,
+} from '@lingshu/compliance';
 import { createDbPool, type DbPoolHandle } from '@lingshu/db';
 import {
   createBullMqQueueRegistry,
@@ -164,6 +172,21 @@ import { createTenantService } from './modules/tenant/tenant.service.js';
 import { createPgTenantStore, type TenantStorePort } from './modules/tenant/tenant.store.js';
 import { createAuthGuards } from './plugins/auth-guard.js';
 import { registerErrorAndTraceHooks } from './plugins/error-handler.js';
+import { registerAdminComplianceRoutes } from './modules/compliance/admin-compliance.routes.js';
+import {
+  createComplianceAdminService,
+  type ComplianceAdminService,
+} from './modules/compliance/compliance-admin.service.js';
+import {
+  createComplianceMerchantService,
+  type ComplianceMerchantService,
+} from './modules/compliance/compliance-merchant.service.js';
+import { registerMerchantComplianceRoutes } from './modules/compliance/merchant-compliance.routes.js';
+import {
+  createPgComplianceAuditSink,
+  createPgComplianceCandidateRecorder,
+  createPgComplianceSnapshotLoader,
+} from './modules/compliance/pg-snapshot-loader.js';
 
 export interface OrderCenterRuntime {
   readonly orderService: OrderService;
@@ -208,6 +231,13 @@ export interface SubscriptionCenterRuntime {
   readonly entitlementSync: EntitlementSyncService;
 }
 
+export interface ComplianceCenterRuntime {
+  readonly adminService: ComplianceAdminService;
+  readonly merchantService: ComplianceMerchantService;
+  readonly guardService: ComplianceGuardService;
+  readonly snapshotCache: VersionedSnapshotCache;
+}
+
 declare module 'fastify' {
   interface FastifyInstance {
     orderCenter: OrderCenterRuntime;
@@ -216,6 +246,7 @@ declare module 'fastify' {
     kybCenter?: KybCenterRuntime;
     catalogPricingCenter?: CatalogPricingCenterRuntime;
     subscriptionCenter?: SubscriptionCenterRuntime;
+    complianceCenter?: ComplianceCenterRuntime;
     jobControl?: JobControlPort;
   }
 }
@@ -246,6 +277,8 @@ export interface BuildAppOptions {
   readonly catalogPricingStore?: CatalogPricingStorePort;
   readonly catalogPricingCache?: CatalogPricingCachePort;
   readonly jobControl?: JobControlPort;
+  readonly complianceRewritePort?: ComplianceRewritePort;
+  readonly complianceCandidateScorer?: RewriteCandidateScorerPort;
   readonly bullmqPrefix?: string;
   readonly readinessCheck?: () => Promise<boolean>;
 }
@@ -489,11 +522,21 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     accessLevel: 'PRIVATE',
     requiredPermission: 'kyb.submit',
   });
+  // 980 合规资质证件私有直传场景（业务简称 compliance_qualification）
+  filePolicyRegistry.register({
+    bizDomain: 'compliance',
+    bizScene: 'qualification_doc',
+    allowedMimeTypes: ['image/jpeg', 'image/png', 'application/pdf'],
+    maxSizeBytes: 10 * 1024 * 1024,
+    accessLevel: 'PRIVATE',
+    requiredPermission: 'compliance.manage',
+  });
 
   let fileCenter: FileCenterRuntime | undefined;
   let kybCenter: KybCenterRuntime | undefined;
   let catalogPricingCenter: CatalogPricingCenterRuntime | undefined;
   let subscriptionCenter: SubscriptionCenterRuntime | undefined;
+  let complianceCenter: ComplianceCenterRuntime | undefined;
 
   if (opts.catalogPricingStore && opts.catalogPricingCache) {
     const catalogService = createCatalogService({
@@ -609,6 +652,38 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       const kybAdminService = createKybAdminService({ kybStore, fileQueryPort, lock });
       const kybQueryPort = createKybQueryPort(kybStore);
       kybCenter = { kybService, kybAdminService, kybQueryPort, mockHuiyanState };
+
+      // 980 全域合规闸门与词库治理装配（真实 PG + Redis 版本热刷新）
+      const complianceSnapshotCache = createVersionedSnapshotCache({
+        redis: redisHandle.client,
+        loader: createPgComplianceSnapshotLoader(dbHandle.db),
+        logger,
+      });
+      const complianceGuardService = createComplianceGuardService({
+        snapshotCache: complianceSnapshotCache,
+        logger,
+        rewritePort: opts.complianceRewritePort,
+        auditSink: createPgComplianceAuditSink(dbHandle.db, logger),
+        candidateRecorder: createPgComplianceCandidateRecorder(dbHandle.db, logger),
+      });
+      const complianceAdminService = createComplianceAdminService({
+        db: dbHandle.db,
+        snapshotCache: complianceSnapshotCache,
+      });
+      const complianceMerchantService = createComplianceMerchantService({
+        db: dbHandle.db,
+        snapshotCache: complianceSnapshotCache,
+        guardService: complianceGuardService,
+        fileQueryPort,
+        candidateScorer: opts.complianceCandidateScorer,
+        logger,
+      });
+      complianceCenter = {
+        adminService: complianceAdminService,
+        merchantService: complianceMerchantService,
+        guardService: complianceGuardService,
+        snapshotCache: complianceSnapshotCache,
+      };
     }
 
     if (catalogPricingCenter) {
@@ -696,6 +771,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   if (kybCenter) app.decorate('kybCenter', kybCenter);
   if (catalogPricingCenter) app.decorate('catalogPricingCenter', catalogPricingCenter);
   if (subscriptionCenter) app.decorate('subscriptionCenter', subscriptionCenter);
+  if (complianceCenter) app.decorate('complianceCenter', complianceCenter);
   if (jobControl) app.decorate('jobControl', jobControl);
 
   let isShuttingDown = false;
@@ -758,6 +834,12 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           guards,
         });
       }
+      if (complianceCenter) {
+        registerMerchantComplianceRoutes(merchantApp, {
+          merchantService: complianceCenter.merchantService,
+          guards,
+        });
+      }
     },
     { prefix: '/api/v1/merchant' },
   );
@@ -790,6 +872,12 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           entitlementSync: subscriptionCenter.entitlementSync,
           refundService: subscriptionCenter.refundService,
           manualService: subscriptionCenter.manualService,
+          guards,
+        });
+      }
+      if (complianceCenter) {
+        registerAdminComplianceRoutes(adminApp, {
+          adminService: complianceCenter.adminService,
           guards,
         });
       }

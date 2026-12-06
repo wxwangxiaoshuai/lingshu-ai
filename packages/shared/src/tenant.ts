@@ -73,6 +73,14 @@ export const RedisKeys = {
   pricingActiveList(): string {
     return 'ls:sys:pricing:active_list';
   },
+  /** 平台级合规词库与进化替换词全局版本号（ls:sys:compliance:dict_ver） */
+  compliancePlatformDictVersion(): string {
+    return RedisKeys.system('compliance', 'dict_ver');
+  },
+  /** 租户级合规词库与进化替换词版本号（ls:{tenantId}:compliance:dict_ver） */
+  complianceTenantDictVersion(tenantId: TenantId): string {
+    return RedisKeys.tenant(tenantId, 'compliance', 'dict_ver');
+  },
 } as const;
 
 /** 对象存储租户物理隔离路径构造器（业务无关） */

@@ -1,0 +1,340 @@
+import { z } from 'zod';
+import {
+  A2UIBindableBooleanSchema,
+  A2UIBindableNumberSchema,
+  A2UIBindableStringSchema,
+  A2UISemanticToneSchema,
+  A2UIV1MessageSchema,
+  type A2UICatalogId,
+  type A2UIComponentNode,
+  type A2UIV1Message,
+} from './a2ui.js';
+
+/**
+ * A2UI v1.0 组件目录注册表与统一安全黑名单护栏（SSOT）
+ */
+
+export const A2UI_BASIC_COMPONENTS = [
+  'Column',
+  'Row',
+  'Card',
+  'Divider',
+  'Tabs',
+  'Text',
+  'Heading',
+  'Badge',
+  'Metric',
+  'Table',
+  'List',
+  'Callout',
+  'Button',
+  'TextField',
+  'Select',
+  'Checkbox',
+] as const;
+export type A2UIBasicComponentName = (typeof A2UI_BASIC_COMPONENTS)[number];
+
+export const A2UI_BUSINESS_COMPONENTS = [
+  'step_rail',
+  'hitl_approval',
+  'compliance_rewrite',
+  'credit_insufficient',
+  'temp_hire_confirm',
+  'lead_handoff',
+  'content_preview',
+] as const;
+export type A2UIBusinessComponentName = (typeof A2UI_BUSINESS_COMPONENTS)[number];
+
+/** 轨道 B 禁止直执的高危写域前缀黑名单（覆盖点号/下划线/冒号/斜杠/连字符或裸域） */
+export const A2UI_FORBIDDEN_ACTION_DOMAINS = [
+  'billing',
+  'order',
+  'credit',
+  'publish',
+  'outbound',
+  'kyb',
+  'team',
+  'tenant',
+] as const;
+
+const A2UI_FORBIDDEN_ACTION_DOMAIN_RE =
+  /^(billing|order|credit|publish|outbound|kyb|team|tenant)(?:[.:/_-]|$)/;
+
+const A2UI_INJECTION_ACTION_RE = /^(?:javascript:|https?:\/\/|fetch:|eval:|exec:|data:text\/html)/i;
+
+const FORBIDDEN_PRIVILEGE_KEYS = new Set([
+  'approved',
+  'amount',
+  'amountmicros',
+  'credits',
+  'role',
+  'hitllevel',
+  'compliancepassed',
+]);
+
+const PURPLE_VALUE_RE = /\b(?:purple|violet|indigo|fuchsia|pink)\b/i;
+const HTML_JS_INJECTION_RE = /<\s*script\b|javascript\s*:|on(?:error|load|click|mouseover)\s*=/i;
+
+export const A2UI_LIMITS = {
+  MAX_COMPONENTS_PER_SURFACE: 60,
+  MAX_TREE_DEPTH: 6,
+  MAX_DATA_MODEL_BYTES: 64 * 1024,
+  SUPPORTED_MAJOR_VERSION: 1,
+} as const;
+
+const OptionItemSchema = z.object({ label: z.string().min(1), value: z.string().min(1) });
+
+/** lingshu.basic 16 个受控液态原语 Props Schema */
+export const A2UI_BASIC_COMPONENT_SCHEMAS: Readonly<Record<A2UIBasicComponentName, z.ZodTypeAny>> = {
+  Column: z.object({ gap: z.enum(['xs', 'sm', 'md', 'lg']).optional() }).strict(),
+  Row: z.object({ gap: z.enum(['xs', 'sm', 'md', 'lg']).optional(), wrap: z.boolean().optional() }).strict(),
+  Card: z.object({ title: A2UIBindableStringSchema.optional(), tone: A2UISemanticToneSchema.optional() }).strict(),
+  Divider: z.object({ label: z.string().max(40).optional() }).strict(),
+  Tabs: z.object({ activeTab: A2UIBindableStringSchema.optional(), items: z.array(OptionItemSchema).min(1).max(8) }).strict(),
+  Text: z.object({ text: A2UIBindableStringSchema, tone: A2UISemanticToneSchema.optional(), muted: z.boolean().optional() }).strict(),
+  Heading: z.object({ text: A2UIBindableStringSchema, level: z.enum(['h2', 'h3', 'h4']).default('h3') }).strict(),
+  Badge: z.object({ label: A2UIBindableStringSchema, tone: A2UISemanticToneSchema.default('neutral') }).strict(),
+  Metric: z.object({ label: A2UIBindableStringSchema, value: A2UIBindableStringSchema, delta: A2UIBindableStringSchema.optional(), tone: A2UISemanticToneSchema.optional() }).strict(),
+  Table: z.object({ columns: z.array(z.object({ key: z.string().min(1), label: z.string().min(1) })).min(1).max(12), rows: z.union([z.array(z.record(z.string(), z.unknown())).max(100), z.object({ path: z.string().startsWith('/') })]) }).strict(),
+  List: z.object({ items: z.union([z.array(z.string()).max(100), z.object({ path: z.string().startsWith('/') })]), ordered: z.boolean().optional() }).strict(),
+  Callout: z.object({ title: A2UIBindableStringSchema.optional(), message: A2UIBindableStringSchema, tone: A2UISemanticToneSchema.default('neutral') }).strict(),
+  Button: z.object({ label: A2UIBindableStringSchema, actionName: z.string().trim().min(1).max(128), tone: A2UISemanticToneSchema.optional(), disabled: A2UIBindableBooleanSchema.optional() }).strict(),
+  TextField: z.object({ name: z.string().min(1).max(64), label: z.string().min(1).max(64), value: A2UIBindableStringSchema.optional(), placeholder: z.string().max(120).optional() }).strict(),
+  Select: z.object({ name: z.string().min(1).max(64), label: z.string().min(1).max(64), value: A2UIBindableStringSchema.optional(), options: z.array(OptionItemSchema).min(1).max(50) }).strict(),
+  Checkbox: z.object({ name: z.string().min(1).max(64), label: z.string().min(1).max(120), checked: A2UIBindableBooleanSchema.optional() }).strict(),
+};
+
+/** lingshu.business 7 张 server_only 强事务业务卡 Props Schema */
+export const A2UI_BUSINESS_COMPONENT_SCHEMAS: Readonly<Record<A2UIBusinessComponentName, z.ZodTypeAny>> = {
+  step_rail: z.object({ steps: z.array(z.object({ key: z.string(), label: z.string(), status: z.enum(['pending', 'running', 'done', 'error']) })).min(1) }).strict(),
+  hitl_approval: z.object({ approvalId: z.string().startsWith('hitl_'), level: z.enum(['L1_AUTO', 'L2_INLINE_CONFIRM', 'L3_STRONG_APPROVAL']), title: z.string(), summary: z.string(), estimatedCreditPoints: A2UIBindableNumberSchema.optional() }).strict(),
+  compliance_rewrite: z.object({ decision: z.enum(['PASS', 'WARN', 'BLOCK']), blockCount: z.number().int().min(0), warnCount: z.number().int().min(0), affectedFields: z.array(z.string()), dataPath: z.string().startsWith('/').default('/compliance') }).strict(),
+  credit_insufficient: z.object({ requiredPoints: z.number().int().min(0), availablePoints: z.number().int().min(0), suggestedSkuCode: z.string().optional() }).strict(),
+  temp_hire_confirm: z.object({ handoffId: z.string().startsWith('hnd_'), agentCode: z.string().min(1), agentName: z.string().min(1), estimatedCreditPoints: z.number().int().min(0) }).strict(),
+  lead_handoff: z.object({ handoffId: z.string().startsWith('hnd_'), fromAgentCode: z.string(), toAgentCode: z.string(), summary: z.string() }).strict(),
+  content_preview: z.object({ channel: z.string().min(1), title: A2UIBindableStringSchema.optional(), body: A2UIBindableStringSchema, complianceDecision: z.enum(['PASS', 'WARN', 'BLOCK']).optional() }).strict(),
+};
+
+/** 导出供 LLM Prompt 注入的精简 lingshu.basic 目录清单 */
+export function exportBasicCatalogManifest(): {
+  readonly catalogId: 'lingshu.basic';
+  readonly catalogVersion: '1.0';
+  readonly components: readonly A2UIBasicComponentName[];
+  readonly forbiddenActionDomains: readonly string[];
+  readonly allowedSemanticTones: readonly string[];
+} {
+  return {
+    catalogId: 'lingshu.basic',
+    catalogVersion: '1.0',
+    components: A2UI_BASIC_COMPONENTS,
+    forbiddenActionDomains: A2UI_FORBIDDEN_ACTION_DOMAINS,
+    allowedSemanticTones: ['brand', 'neutral', 'success', 'warning', 'danger'],
+  };
+}
+
+/** 递归检查 payload（含 formValues 及嵌套对象/数组，带深度上限防恶意深层载荷） */
+function findForbiddenPrivilegeKey(value: unknown, depth = 0): string | null {
+  if (!value || typeof value !== 'object' || depth > 8) return null;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const hit = findForbiddenPrivilegeKey(item, depth + 1);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
+    if (FORBIDDEN_PRIVILEGE_KEYS.has(key.toLowerCase())) return key;
+    const hit = findForbiddenPrivilegeKey(nested, depth + 1);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+export type A2UIActionGuardResult =
+  | { readonly decision: 'ALLOW_LOCAL_OR_AGENT' }
+  | { readonly decision: 'BLOCK_INJECTION'; readonly reason: string }
+  | { readonly decision: 'ESCALATE_TO_TRACK_A'; readonly domain: string; readonly reason: string };
+
+/** 统一动作安全护栏（服务端流式下发前 & 客户端回传后双端校验） */
+export function evaluateA2UIActionGuard(actionName: string, payload?: unknown): A2UIActionGuardResult {
+  const normalized = actionName.trim().toLowerCase();
+  if (!normalized || A2UI_INJECTION_ACTION_RE.test(normalized)) {
+    return { decision: 'BLOCK_INJECTION', reason: '禁止声明脚本、外链跳转或原始 HTTP 请求' };
+  }
+  const domainMatch = A2UI_FORBIDDEN_ACTION_DOMAIN_RE.exec(normalized);
+  if (domainMatch) {
+    return {
+      decision: 'ESCALATE_TO_TRACK_A',
+      domain: domainMatch[1]!,
+      reason: '高危写操作禁止在液态 UI 直接执行，必须升轨至服务端强事务卡并走 HITL 审批',
+    };
+  }
+  const forbiddenKey = findForbiddenPrivilegeKey(payload);
+  if (forbiddenKey) {
+    return { decision: 'BLOCK_INJECTION', reason: `客户端禁止透传特权裁决字段：${forbiddenKey}` };
+  }
+  return { decision: 'ALLOW_LOCAL_OR_AGENT' };
+}
+
+/** 递归扫描字符串值，阻断 HTML/JS 注入与紫粉色值 */
+function scanUnsafeProps(value: unknown, depth = 0): string | null {
+  if (depth > 8 || value === null || value === undefined) return null;
+  if (typeof value === 'string') {
+    if (HTML_JS_INJECTION_RE.test(value)) return '检测到禁用 HTML/JS 注入载荷';
+    if (PURPLE_VALUE_RE.test(value)) return '检测到禁用紫粉系色值，违反零紫色视觉红线';
+    return null;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const hit = scanUnsafeProps(item, depth + 1);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  if (typeof value === 'object') {
+    for (const nested of Object.values(value as Record<string, unknown>)) {
+      const hit = scanUnsafeProps(nested, depth + 1);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+/** 计算组件邻接表的最大嵌套深度（同时检测环路） */
+function computeMaxDepth(nodes: readonly A2UIComponentNode[]): { depth: number; hasCycle: boolean } {
+  const byId = new Map<string, A2UIComponentNode>(nodes.map((n) => [n.id, n]));
+  const memo = new Map<string, number>();
+  const visiting = new Set<string>();
+
+  function dfs(id: string): number {
+    if (visiting.has(id)) return -1;
+    const cached = memo.get(id);
+    if (cached !== undefined) return cached;
+    const node = byId.get(id);
+    if (!node || !node.children || node.children.length === 0) {
+      memo.set(id, 1);
+      return 1;
+    }
+    visiting.add(id);
+    let maxChild = 0;
+    for (const cid of node.children) {
+      const d = dfs(cid);
+      if (d < 0) return -1;
+      if (d > maxChild) maxChild = d;
+    }
+    visiting.delete(id);
+    const total = maxChild + 1;
+    memo.set(id, total);
+    return total;
+  }
+
+  let maxDepth = 0;
+  for (const node of nodes) {
+    const d = dfs(node.id);
+    if (d < 0) return { depth: Infinity, hasCycle: true };
+    if (d > maxDepth) maxDepth = d;
+  }
+  return { depth: maxDepth, hasCycle: false };
+}
+
+export interface ValidateA2UIMessageOptions {
+  readonly allowServerBusinessCatalog?: boolean;
+  readonly existingComponentCount?: number;
+  readonly catalogId?: A2UICatalogId;
+}
+
+export type ValidateA2UIMessageResult =
+  | { readonly ok: true; readonly message: A2UIV1Message }
+  | {
+      readonly ok: false;
+      readonly reason: string;
+      readonly fallbackText: string;
+      readonly escalateDomain?: string;
+    };
+
+function fail(reason: string, escalateDomain?: string): ValidateA2UIMessageResult {
+  return {
+    ok: false,
+    reason,
+    fallbackText: `已自动降级为纯文本摘要（${reason}）`,
+    escalateDomain,
+  };
+}
+
+function validateComponentNodes(
+  components: readonly A2UIComponentNode[],
+  opts: ValidateA2UIMessageOptions,
+): ValidateA2UIMessageResult | null {
+  const totalCount = (opts.existingComponentCount ?? 0) + components.length;
+  if (totalCount > A2UI_LIMITS.MAX_COMPONENTS_PER_SURFACE) {
+    return fail(`单画布组件数超限（最大 ${A2UI_LIMITS.MAX_COMPONENTS_PER_SURFACE}）`);
+  }
+  const tree = computeMaxDepth(components);
+  if (tree.hasCycle || tree.depth > A2UI_LIMITS.MAX_TREE_DEPTH) {
+    return fail(`组件嵌套深度超限或存在环路（最大深度 ${A2UI_LIMITS.MAX_TREE_DEPTH}）`);
+  }
+  for (const node of components) {
+    const isBasic = Object.prototype.hasOwnProperty.call(A2UI_BASIC_COMPONENT_SCHEMAS, node.component);
+    const isBusiness = Object.prototype.hasOwnProperty.call(A2UI_BUSINESS_COMPONENT_SCHEMAS, node.component);
+    if (isBusiness && !opts.allowServerBusinessCatalog) {
+      return fail(`禁止自主生成服务端强事务业务卡：${node.component}`);
+    }
+    if (!isBasic && !isBusiness) {
+      return fail(`未注册的组件类型：${node.component}`);
+    }
+    const unsafeReason = scanUnsafeProps(node.props);
+    if (unsafeReason) return fail(unsafeReason);
+    const schema = isBasic
+      ? A2UI_BASIC_COMPONENT_SCHEMAS[node.component as A2UIBasicComponentName]
+      : A2UI_BUSINESS_COMPONENT_SCHEMAS[node.component as A2UIBusinessComponentName];
+    const parsedProps = schema.safeParse(node.props);
+    if (!parsedProps.success) {
+      return fail(`组件 ${node.component} 属性不符合 Catalog 契约`);
+    }
+    if (typeof node.props.actionName === 'string') {
+      const actionGuard = evaluateA2UIActionGuard(node.props.actionName, node.props);
+      if (actionGuard.decision === 'BLOCK_INJECTION') return fail(actionGuard.reason);
+      if (actionGuard.decision === 'ESCALATE_TO_TRACK_A' && !opts.allowServerBusinessCatalog) {
+        return fail(actionGuard.reason, actionGuard.domain);
+      }
+    }
+  }
+  return null;
+}
+
+/** 校验单条 A2UI v1.0 增量消息，不合规时返回结构化降级或升轨信号 */
+export function validateA2UIMessage(
+  raw: unknown,
+  opts: ValidateA2UIMessageOptions = {},
+): ValidateA2UIMessageResult {
+  const parsed = A2UIV1MessageSchema.safeParse(raw);
+  if (!parsed.success) {
+    return fail('A2UI v1.0 消息协议校验失败');
+  }
+  const msg = parsed.data;
+  if ('createSurface' in msg) {
+    if (msg.createSurface.catalogId === 'lingshu.business' && !opts.allowServerBusinessCatalog) {
+      return fail('禁止在开放液态通道声明 lingshu.business 目录');
+    }
+    const major = Number(msg.createSurface.catalogVersion.split('.')[0]);
+    if (major !== A2UI_LIMITS.SUPPORTED_MAJOR_VERSION) {
+      return fail(`不支持的 catalogVersion 主版本：${msg.createSurface.catalogVersion}`);
+    }
+    return { ok: true, message: msg };
+  }
+  if ('updateComponents' in msg) {
+    const err = validateComponentNodes(msg.updateComponents.components, opts);
+    if (err) return err;
+    return { ok: true, message: msg };
+  }
+  if ('updateDataModel' in msg) {
+    const bytes = Buffer.byteLength(JSON.stringify(msg.updateDataModel.value ?? null), 'utf8');
+    if (bytes > A2UI_LIMITS.MAX_DATA_MODEL_BYTES) {
+      return fail(`DataModel 体积超限（最大 ${A2UI_LIMITS.MAX_DATA_MODEL_BYTES} 字节）`);
+    }
+    const unsafeReason = scanUnsafeProps(msg.updateDataModel.value);
+    if (unsafeReason) return fail(unsafeReason);
+    return { ok: true, message: msg };
+  }
+  return { ok: true, message: msg };
+}

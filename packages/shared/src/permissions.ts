@@ -17,12 +17,14 @@ export const PERMISSION_CODES = [
   'admin.audit.read',
   'admin.jobs.read',
   'admin.jobs.manage',
+  'admin.compliance.manage',
   // 商家租户治理与账务（老板独占）
   'kyb.submit',
   'billing.view',
   'billing.manage',
   'team.manage',
   'store.manage',
+  'compliance.manage',
   // AI 工作台与经营动作
   'workspace.chat',
   'content.generate',
@@ -51,6 +53,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly PermissionCode[]> = {
     'admin.audit.read',
     'admin.jobs.read',
     'admin.jobs.manage',
+    'admin.compliance.manage',
   ],
 
   /** 租户老板/主理人：全租户最高权限，覆盖全部门店与财务/认证/成员管理 */
@@ -60,6 +63,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly PermissionCode[]> = {
     'billing.manage',
     'team.manage',
     'store.manage',
+    'compliance.manage',
     'workspace.chat',
     'content.generate',
     'content.publish',
@@ -75,6 +79,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly PermissionCode[]> = {
   /** 店长/运营主管：负责本店经营闭环与 L2 HITL 发布拍板，不接触公司认证、充值买套餐与删成员 */
   store_manager: [
     'billing.view',
+    'compliance.manage',
     'workspace.chat',
     'content.generate',
     'content.publish',
