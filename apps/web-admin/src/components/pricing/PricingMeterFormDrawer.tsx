@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type {
   BenefitAllocationMode,
   ChargingStrategy,
+  ModelType,
   PlanCode,
   PlanDiscountBpsMap,
   PricingChargeConfig,
@@ -9,6 +10,7 @@ import type {
   PricingMeterEntity,
   PricingMeterMode,
 } from '@lingshu/shared';
+import { inferModelTypeFromMeterKey, MODEL_TYPE_MANIFEST } from '@lingshu/shared/model-runtime';
 import { microsToYuanString, yuanStringToMicros } from '@lingshu/shared/money';
 import {
   Button,
@@ -32,15 +34,33 @@ export interface PricingMeterFormDrawerProps {
   readonly onOpenChange: (open: boolean) => void;
   readonly editingMeter: PricingMeterEntity | null;
   /** 从 /llm-gateway 原位唤起时锁定当前模型资产（1:1 modelKey === meterKey） */
-  readonly lockedModel?: { readonly modelKey: string; readonly displayName: string } | null;
+  readonly lockedModel?: {
+    readonly modelKey: string;
+    readonly displayName: string;
+    readonly modelType?: ModelType;
+  } | null;
   /** 原位配价开启后新建直接 ACTIVE，编辑非 ACTIVE 时串行保存+启用（F-03） */
   readonly activateImmediately?: boolean;
   readonly onSaved: () => void;
 }
 
+/** 按模型主类型 Manifest 推荐默认计量形态与计价单位（运营仍可手动切换） */
+export function resolveRecommendedPricingPreset(modelType: ModelType): {
+  readonly mode: PricingMeterMode;
+  readonly unitName: string;
+  readonly typeLabel: string;
+} {
+  const manifest = MODEL_TYPE_MANIFEST[modelType];
+  return {
+    mode: manifest.recommendedMeterMode,
+    unitName: manifest.recommendedUnitName,
+    typeLabel: manifest.label,
+  };
+}
+
 const MODE_OPTIONS = [
-  { value: 'LLM_TOKEN', label: '大模型 Token' },
-  { value: 'FLAT_UNIT', label: '通用按量工具' },
+  { value: 'LLM_TOKEN', label: '按词元计费（Token）' },
+  { value: 'FLAT_UNIT', label: '按量计费（次 / 页 / 张）' },
 ];
 
 const STRATEGY_OPTIONS = [
@@ -89,13 +109,20 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  const selectedAsset = modelAssets.find((a) => a.modelKey === meterKey);
+  const resolvedModelType: ModelType =
+    props.lockedModel?.modelType ?? selectedAsset?.modelType ?? inferModelTypeFromMeterKey(meterKey);
+  const typeManifest = MODEL_TYPE_MANIFEST[resolvedModelType];
+  const hasOutputTokens = typeManifest.hasOutputTokens;
+  const supportsPromptCache = typeManifest.supportsPromptCache;
+
   useEffect(() => {
-    if (!props.open || isEdit || isLockedModel || mode !== 'LLM_TOKEN') return;
+    if (!props.open || isEdit || isLockedModel) return;
     void adminModelGatewayApi
       .listModels()
       .then((list) => setModelAssets(list))
       .catch(() => setModelAssets([]));
-  }, [props.open, isEdit, isLockedModel, mode]);
+  }, [props.open, isEdit, isLockedModel]);
 
   useEffect(() => {
     if (!props.open) return;
@@ -120,7 +147,13 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
         setMarkupBps(String(m.chargeConfig.markupBps));
         setOffPeakBenefitMode(m.chargeConfig.offPeakBenefitMode);
       } else {
-        setPointsPerUnit(String(m.chargeConfig.pointsPerUnit ?? 20));
+        setPointsPerUnit(
+          String(
+            m.mode === 'LLM_TOKEN'
+              ? (m.chargeConfig.inputUncachedPointsPerMillion ?? 200)
+              : (m.chargeConfig.pointsPerUnit ?? 20),
+          ),
+        );
       }
       setPlanDiscountTexts({
         TRIAL: m.planDiscountBps.TRIAL ? String(m.planDiscountBps.TRIAL) : '',
@@ -130,17 +163,21 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
       });
       setChangeNote('');
     } else if (props.lockedModel) {
+      const preset = resolveRecommendedPricingPreset(props.lockedModel.modelType ?? 'llm');
       setMeterKey(props.lockedModel.modelKey);
       setDisplayName(props.lockedModel.displayName);
-      setMode('LLM_TOKEN');
-      setStrategy('COST_MARKUP');
+      setMode(preset.mode);
+      setStrategy(preset.mode === 'FLAT_UNIT' ? 'FIXED_POINTS' : 'COST_MARKUP');
       setFreeOnFailure(true);
+      setUnitName(preset.unitName);
       // 标准厂商接口不返回价格，新建待配价模型留空引导运营对照官方文档填写，避免误存假默认价
+      setUnitCostYuan('');
       setInputUncachedYuan('');
       setInputCachedYuan('0');
       setCacheWriteYuan('0');
       setOutputYuan('');
       setMarkupBps('25000');
+      setPointsPerUnit('1');
       setOffPeakBenefitMode('PLATFORM_ARBITRAGE');
       setPlanDiscountTexts({ TRIAL: '', LITE: '', PRO: '', ENTERPRISE: '' });
       setChangeNote('模型网关原位配价');
@@ -179,10 +216,15 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
         ? {
             mode: 'LLM_TOKEN',
             inputUncachedPricePerMillionMicros: yuanStringToMicros(inputUncachedYuan.trim()),
-            inputCachedPricePerMillionMicros: yuanStringToMicros(inputCachedYuan.trim() || '0'),
-            cacheWritePricePerMillionMicros: yuanStringToMicros(cacheWriteYuan.trim() || '0'),
-            outputPricePerMillionMicros: yuanStringToMicros(outputYuan.trim()),
-            ...(props.editingMeter?.costConfig.mode === 'LLM_TOKEN' &&
+            inputCachedPricePerMillionMicros: supportsPromptCache
+              ? yuanStringToMicros(inputCachedYuan.trim() || '0')
+              : 0,
+            cacheWritePricePerMillionMicros: supportsPromptCache
+              ? yuanStringToMicros(cacheWriteYuan.trim() || '0')
+              : 0,
+            outputPricePerMillionMicros: hasOutputTokens ? yuanStringToMicros(outputYuan.trim()) : 0,
+            ...(supportsPromptCache &&
+            props.editingMeter?.costConfig.mode === 'LLM_TOKEN' &&
             props.editingMeter.costConfig.offPeakSchedule
               ? { offPeakSchedule: props.editingMeter.costConfig.offPeakSchedule }
               : {}),
@@ -205,14 +247,16 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
             strategy: 'COST_MARKUP',
             markupBps: Math.max(10000, Number.parseInt(markupBps, 10) || 25000),
             pointFaceValueMicros: 10000,
-            offPeakBenefitMode,
-            cacheBenefitMode: offPeakBenefitMode,
+            offPeakBenefitMode: supportsPromptCache ? offPeakBenefitMode : 'PLATFORM_ARBITRAGE',
+            cacheBenefitMode: supportsPromptCache ? offPeakBenefitMode : 'PLATFORM_ARBITRAGE',
           }
         : mode === 'LLM_TOKEN'
           ? {
               strategy: 'FIXED_POINTS',
               inputUncachedPointsPerMillion: Math.max(0, Number.parseInt(pointsPerUnit, 10) || 200),
-              outputPointsPerMillion: Math.max(0, (Number.parseInt(pointsPerUnit, 10) || 200) * 4),
+              outputPointsPerMillion: hasOutputTokens
+                ? Math.max(0, (Number.parseInt(pointsPerUnit, 10) || 200) * 4)
+                : 0,
             }
           : {
               strategy: 'FIXED_POINTS',
@@ -291,7 +335,7 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
             ? `编辑计价规则 · ${props.editingMeter?.meterKey}`
             : '新建计量计价规则'
       }
-      description="配置四维采购成本与对外扣分策略，支持改价前实时毛利试算"
+      description="配置采购成本与对外扣分策略，支持改价前实时毛利试算"
       footer={
         <div className="flex w-full items-center justify-end gap-2">
           <Button type="button" variant="secondary" onClick={() => props.onOpenChange(false)}>
@@ -307,27 +351,57 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
         {error ? <InlineCallout tone="error">{error}</InlineCallout> : null}
         {!isEdit && isLockedModel ? (
           <InlineCallout tone="info">
-            标准厂商接口不返回实时单价，请对照厂商最新计费文档填写人民币采购成本（单位：元 / 百万 Token）。
+            {mode === 'LLM_TOKEN'
+              ? hasOutputTokens
+                ? '标准厂商接口不返回实时单价，请对照厂商最新计费文档填写人民币采购成本（单位：元 / 百万 Token）。'
+                : `已按「${typeManifest.label}」适配为仅按输入词元计费，请填写人民币输入采购成本（单位：元 / 百万 Token）。`
+              : `已按「${typeManifest.label}」自动推荐按量计价（单位：${unitName || '次'}），请对照厂商报价填写单次采购成本，如需改为按词元计费可直接切换计费模式。`}
           </InlineCallout>
         ) : null}
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {!isEdit && !isLockedModel && mode === 'LLM_TOKEN' && selectableModelOptions.length > 0 ? (
-            <FormField label="关联模型资产" id="meter-model-select">
-              {(c) => (
-                <SelectInput
-                  {...c}
-                  value={meterKey}
-                  onValueChange={(val) => {
-                    setMeterKey(val);
-                    const found = modelAssets.find((a) => a.modelKey === val);
-                    if (found && !displayName) setDisplayName(found.displayName);
-                  }}
-                  options={selectableModelOptions}
-                  placeholder="请选择待配价模型"
-                />
-              )}
-            </FormField>
+          {!isEdit && !isLockedModel && selectableModelOptions.length > 0 ? (
+            <>
+              <FormField label={mode === 'LLM_TOKEN' ? '关联模型资产' : '关联模型资产（可选）'} id="meter-model-select">
+                {(c) => (
+                  <SelectInput
+                    {...c}
+                    value={
+                      selectableModelOptions.some((opt) => opt.value === meterKey) ? meterKey : '__manual__'
+                    }
+                    onValueChange={(val) => {
+                      if (val === '__manual__') {
+                        setMeterKey('');
+                        return;
+                      }
+                      setMeterKey(val);
+                      const found = modelAssets.find((a) => a.modelKey === val);
+                      if (found && !displayName) setDisplayName(found.displayName);
+                    }}
+                    options={[
+                      ...(mode === 'FLAT_UNIT' ? [{ value: '__manual__', label: '手工填写规则标识（非模型类）' }] : []),
+                      ...selectableModelOptions,
+                    ]}
+                    placeholder="请选择待配价模型"
+                  />
+                )}
+              </FormField>
+              {mode === 'FLAT_UNIT' && !selectableModelOptions.some((opt) => opt.value === meterKey) ? (
+                <FormField label="规则唯一标识" id="meter-key">
+                  {(c) => (
+                    <TextInput
+                      {...c}
+                      name="meterKey"
+                      autoComplete="off"
+                      spellCheck={false}
+                      value={meterKey}
+                      onChange={(e) => setMeterKey(e.target.value)}
+                      placeholder="如 kb.ingest / ocr.local.mineru…"
+                    />
+                  )}
+                </FormField>
+              ) : null}
+            </>
           ) : (
             <FormField label="规则唯一标识" id="meter-key">
               {(c) => (
@@ -348,33 +422,47 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
             {(c) => <TextInput {...c} name="displayName" autoComplete="off" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />}
           </FormField>
           <FormField label="计费模式" id="meter-mode">
-            {(c) => <SelectInput {...c} disabled={isEdit || isLockedModel} value={mode} onValueChange={(v) => setMode(v as PricingMeterMode)} options={MODE_OPTIONS} />}
+            {(c) => (
+              <SelectInput
+                {...c}
+                disabled={isEdit}
+                value={mode}
+                onValueChange={(v) => setMode(v as PricingMeterMode)}
+                options={MODE_OPTIONS}
+              />
+            )}
           </FormField>
           <FormField label="对外扣分策略" id="meter-strategy">
             {(c) => <SelectInput {...c} value={strategy} onValueChange={(v) => setStrategy(v as ChargingStrategy)} options={STRATEGY_OPTIONS} />}
           </FormField>
           {mode === 'LLM_TOKEN' ? (
             <>
-              <FormField label="百万未缓存输入成本（元）" id="meter-in-cost">
-                {(c) => <TextInput {...c} name="inputUncachedYuan" inputMode="decimal" autoComplete="off" placeholder="如 2.00…" value={inputUncachedYuan} onChange={(e) => setInputUncachedYuan(e.target.value)} />}
+              <FormField label={supportsPromptCache ? '百万未缓存输入成本（元）' : '百万输入成本（元）'} id="meter-in-cost">
+                {(c) => <TextInput {...c} name="inputUncachedYuan" inputMode="decimal" autoComplete="off" placeholder="如 0.50…" value={inputUncachedYuan} onChange={(e) => setInputUncachedYuan(e.target.value)} />}
               </FormField>
-              <FormField label="百万输出成本（元）" id="meter-out-cost">
-                {(c) => <TextInput {...c} name="outputYuan" inputMode="decimal" autoComplete="off" placeholder="如 8.00…" value={outputYuan} onChange={(e) => setOutputYuan(e.target.value)} />}
-              </FormField>
-              <FormField
-                label="百万缓存命中输入成本（元）"
-                id="meter-cache-hit-cost"
-                tooltip="重复系统提示词命中厂商 Prompt 缓存时的优惠输入进价（元/百万 Token）；若该厂商不支持缓存优惠填 0。"
-              >
-                {(c) => <TextInput {...c} name="inputCachedYuan" inputMode="decimal" autoComplete="off" placeholder="无缓存优惠填 0…" value={inputCachedYuan} onChange={(e) => setInputCachedYuan(e.target.value)} />}
-              </FormField>
-              <FormField
-                label="百万缓存写入成本（元）"
-                id="meter-cache-write-cost"
-                tooltip="首次写入厂商 Prompt 缓存时收取的写入进价（如 Anthropic 协议有此项，DeepSeek 等国产厂商通常填 0）。"
-              >
-                {(c) => <TextInput {...c} name="cacheWriteYuan" inputMode="decimal" autoComplete="off" placeholder="无写入费用填 0…" value={cacheWriteYuan} onChange={(e) => setCacheWriteYuan(e.target.value)} />}
-              </FormField>
+              {hasOutputTokens ? (
+                <FormField label="百万输出成本（元）" id="meter-out-cost">
+                  {(c) => <TextInput {...c} name="outputYuan" inputMode="decimal" autoComplete="off" placeholder="如 8.00…" value={outputYuan} onChange={(e) => setOutputYuan(e.target.value)} />}
+                </FormField>
+              ) : null}
+              {supportsPromptCache ? (
+                <>
+                  <FormField
+                    label="百万缓存命中输入成本（元）"
+                    id="meter-cache-hit-cost"
+                    tooltip="重复系统提示词命中厂商 Prompt 缓存时的优惠输入进价（元/百万 Token）；若该厂商不支持缓存优惠填 0。"
+                  >
+                    {(c) => <TextInput {...c} name="inputCachedYuan" inputMode="decimal" autoComplete="off" placeholder="无缓存优惠填 0…" value={inputCachedYuan} onChange={(e) => setInputCachedYuan(e.target.value)} />}
+                  </FormField>
+                  <FormField
+                    label="百万缓存写入成本（元）"
+                    id="meter-cache-write-cost"
+                    tooltip="首次写入厂商 Prompt 缓存时收取的写入进价（如 Anthropic 协议有此项，DeepSeek 等国产厂商通常填 0）。"
+                  >
+                    {(c) => <TextInput {...c} name="cacheWriteYuan" inputMode="decimal" autoComplete="off" placeholder="无写入费用填 0…" value={cacheWriteYuan} onChange={(e) => setCacheWriteYuan(e.target.value)} />}
+                  </FormField>
+                </>
+              ) : null}
             </>
           ) : (
             <>
@@ -395,13 +483,15 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
               >
                 {(c) => <TextInput {...c} name="markupBps" autoComplete="off" type="number" value={markupBps} onChange={(e) => setMarkupBps(e.target.value)} />}
               </FormField>
-              <FormField
-                label="低谷/缓存红利归属"
-                id="meter-benefit"
-                tooltip="厂商缓存命中或夜间低谷降价省下的成本：选「让利商家」则商家同步少扣点；选「平台套利」则商家仍按标准价扣点、差额归平台毛利。"
-              >
-                {(c) => <SelectInput {...c} value={offPeakBenefitMode} onValueChange={(v) => setOffPeakBenefitMode(v as BenefitAllocationMode)} options={BENEFIT_OPTIONS} />}
-              </FormField>
+              {supportsPromptCache ? (
+                <FormField
+                  label="低谷/缓存红利归属"
+                  id="meter-benefit"
+                  tooltip="厂商缓存命中或夜间低谷降价省下的成本：选「让利商家」则商家同步少扣点；选「平台套利」则商家仍按标准价扣点、差额归平台毛利。"
+                >
+                  {(c) => <SelectInput {...c} value={offPeakBenefitMode} onValueChange={(v) => setOffPeakBenefitMode(v as BenefitAllocationMode)} options={BENEFIT_OPTIONS} />}
+                </FormField>
+              ) : null}
             </>
           ) : (
             <FormField label={mode === 'LLM_TOKEN' ? '百万输入固定扣分（点）' : '单次固定扣分（点）'} id="meter-fixed-pts">
@@ -442,6 +532,7 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
         <AdminMarginSimulatorPanel
           meterKey={meterKey}
           mode={mode}
+          hasOutputTokens={hasOutputTokens}
           freeOnFailure={freeOnFailure}
           planDiscountBps={buildPlanDiscountBps()}
           buildConfigs={buildConfigs}

@@ -6,7 +6,12 @@ import type {
   HoldCreditsResult,
   ReleaseHoldInput,
   ReleaseHoldResult,
+  RenewHoldInput,
+  RenewHoldResult,
 } from './domain/credit.types.js';
+
+const DEFAULT_MAX_HOLD_LIFETIME_SECONDS = 7_200;
+const HARD_MAX_HOLD_LIFETIME_SECONDS = 86_400;
 
 /** FR-03：高并发双层防穿仓预冻结与幂等释放 */
 export function createCreditHoldService(deps: CreditServiceDeps, helpers: CreditHelpers) {
@@ -253,6 +258,65 @@ export function createCreditHoldService(deps: CreditServiceDeps, helpers: Credit
         status: txOut.status,
         replayed: txOut.replayed,
       };
+    },
+
+    /** 978 长程任务探活续约：仅对单条 hold 行加 FOR UPDATE 锁，不锁账户行、不改 Redis 余额 */
+    async renewHold(ctx: TenantContext, input: RenewHoldInput): Promise<RenewHoldResult> {
+      if (!Number.isInteger(input.extendSeconds) || input.extendSeconds < 30 || input.extendSeconds > 600) {
+        throw AppError.validation({ extendSeconds: ['续约步长必须为 30~600 之间的整数秒'] });
+      }
+      if (
+        input.maxLifetimeSeconds !== undefined &&
+        (!Number.isInteger(input.maxLifetimeSeconds) ||
+          input.maxLifetimeSeconds < 60 ||
+          input.maxLifetimeSeconds > HARD_MAX_HOLD_LIFETIME_SECONDS)
+      ) {
+        throw AppError.validation({
+          maxLifetimeSeconds: [`最大累计生存上限必须为 60~${HARD_MAX_HOLD_LIFETIME_SECONDS} 之间的整数秒`],
+        });
+      }
+      const maxLifetimeSec = input.maxLifetimeSeconds ?? DEFAULT_MAX_HOLD_LIFETIME_SECONDS;
+
+      return deps.store.withTenantTx(ctx.tenantId, async (tx) => {
+        const hold = await deps.store.findHoldForUpdate(tx, ctx.tenantId, input.holdId);
+        if (!hold) {
+          throw AppError.of({ code: 'CREDIT_HOLD_NOT_FOUND', httpStatus: 404, message: '预冻结记录不存在' });
+        }
+        // BR-10：非 HELD 态幂等返回不阻断主链路（极端过期仍由 995 Late Commit 兜底）
+        if (hold.status !== 'HELD') {
+          return {
+            holdId: hold.id,
+            renewed: false,
+            status: hold.status,
+            expiresAt: hold.expiresAt,
+            reason: 'NON_HELD_STATUS' as const,
+          };
+        }
+
+        const nowMs = Date.now();
+        const maxExpiresMs = hold.createdAt.getTime() + maxLifetimeSec * 1000;
+        if (nowMs >= maxExpiresMs || hold.expiresAt.getTime() >= maxExpiresMs) {
+          return {
+            holdId: hold.id,
+            renewed: false,
+            status: 'HELD' as const,
+            expiresAt: hold.expiresAt,
+            reason: 'MAX_LIFETIME_REACHED' as const,
+          };
+        }
+
+        const candidateExpiresMs = Math.min(nowMs + input.extendSeconds * 1000, maxExpiresMs);
+        // 单调不回退：若当前 expiresAt 已晚于目标值，保持原值
+        const nextExpiresAt = new Date(Math.max(hold.expiresAt.getTime(), candidateExpiresMs));
+        await deps.store.updateHoldExpiresAt(tx, ctx.tenantId, hold.id, nextExpiresAt);
+
+        return {
+          holdId: hold.id,
+          renewed: true,
+          status: 'HELD' as const,
+          expiresAt: nextExpiresAt,
+        };
+      });
     },
   };
 }

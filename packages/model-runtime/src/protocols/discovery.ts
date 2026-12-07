@@ -1,11 +1,11 @@
-import { sanitizeModelSlug } from '@lingshu/shared';
+import { MODEL_PROTOCOL_MANIFEST, parseModelConfigByType, sanitizeModelSlug } from '@lingshu/shared';
 import type { DecryptedProviderConfig, DiscoveredVendorModel, DiscoveredVendorModelsResult } from '../types.js';
-import { inferModelCapabilities } from './presets.js';
+import { inferModelCapabilities, inferModelType } from './presets.js';
 
 const DISCOVERY_TIMEOUT_MS = 10_000;
 
-/** 按 4 大协议构造标准模型列表 URL 与鉴权头 */
-function buildModelsEndpoint(provider: DecryptedProviderConfig): { url: string; headers: Record<string, string> } {
+/** 按协议构造探活或标准模型列表 URL 与鉴权头 */
+function buildProbeEndpoint(provider: DecryptedProviderConfig): { url: string; headers: Record<string, string> } {
   const base = provider.baseUrl.replace(/\/+$/, '');
   const headers: Record<string, string> = {
     Accept: 'application/json',
@@ -19,25 +19,46 @@ function buildModelsEndpoint(provider: DecryptedProviderConfig): { url: string; 
     return { url, headers };
   }
 
-  if (provider.protocol === 'google_gemini') {
+  if (provider.protocol === 'google_gemini' || provider.protocol === 'embedding_gemini') {
     const root = base.includes('/v1beta') ? base : `${base}/v1beta`;
     const url = `${root}/models?key=${encodeURIComponent(provider.apiKey)}`;
     return { url, headers };
   }
 
-  // openai_chat / openai_responses
-  headers['Authorization'] = `Bearer ${provider.apiKey}`;
+  if (provider.apiKey.trim().length > 0 && !headers['Authorization']) {
+    headers['Authorization'] = `Bearer ${provider.apiKey}`;
+  }
+
+  if (provider.protocol === 'ocr_paddle') {
+    return { url: `${base}/health`, headers };
+  }
+
+  if (provider.protocol === 'ocr_zhipu_layout') {
+    const url = base.endsWith('/layout_parsing') ? base : `${base}/layout_parsing`;
+    return { url, headers };
+  }
+
+  if (
+    provider.protocol === 'rerank_standard' ||
+    provider.protocol === 'dashscope_rerank' ||
+    provider.protocol === 'ocr_cloud_aliyun' ||
+    provider.protocol === 'moderation_standard' ||
+    provider.protocol === 'moderation_aliyun'
+  ) {
+    return { url: base, headers };
+  }
+
   return { url: `${base}/models`, headers };
 }
 
 /**
- * 渠道联通性真实探活：尝试调用标准模型发现端点或校验凭证可达性
+ * 渠道联通性真实探活：覆盖 979 4 大协议与 978 新增 6 类协议（含内网免密开源 OCR /health 探活）
  */
 export async function probeProviderConnection(
   provider: DecryptedProviderConfig,
 ): Promise<{ ok: boolean; latencyMs: number; errorReason?: string }> {
   const start = Date.now();
-  const { url, headers } = buildModelsEndpoint(provider);
+  const { url, headers } = buildProbeEndpoint(provider);
   try {
     const res = await fetch(url, {
       method: 'GET',
@@ -45,12 +66,12 @@ export async function probeProviderConnection(
       signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS),
     });
     const latencyMs = Date.now() - start;
-    if (res.ok || res.status === 404 || res.status === 405) {
-      // 404/405 代表鉴权或网络可达但未开放 /models 列表接口
+    if (res.ok || res.status === 404 || res.status === 405 || res.status === 400 || res.status === 422) {
+      // 400/404/405/422 代表网络与鉴权已打通（例如 POST-only 端点拒绝 GET）
       return { ok: true, latencyMs };
     }
     if (res.status === 401 || res.status === 403) {
-      return { ok: false, latencyMs, errorReason: '凭证鉴权失败（HTTP 401/403），请核对 API Key' };
+      return { ok: false, latencyMs, errorReason: '凭证鉴权失败（HTTP 401/403），请核对 API Key 或自定义请求头' };
     }
     return { ok: false, latencyMs, errorReason: `上游返回异常状态码 HTTP ${res.status}` };
   } catch (err) {
@@ -63,14 +84,24 @@ export async function probeProviderConnection(
 }
 
 /**
- * 按 4 大协议拉取厂商可用模型清单（不支持标准 /models 时返回 supported: false 供前端渲染 COPY-09）
+ * 拉取厂商可用模型清单（978 V4-01：按协议与名称推断 inferredModelType + defaultConfigJson）
  */
 export async function discoverVendorModels(
   provider: DecryptedProviderConfig,
 ): Promise<DiscoveredVendorModelsResult> {
-  const { url, headers } = buildModelsEndpoint(provider);
+  if (!MODEL_PROTOCOL_MANIFEST[provider.protocol].supportsDiscovery) {
+    return {
+      supported: false,
+      reasonCode: 'DISCOVERY_NOT_SUPPORTED',
+      message: '该协议渠道不支持自动拉取模型列表，请在上方「已挂载模型」点击「新增模型」。',
+      models: [],
+    };
+  }
+
+  const { url, headers } = buildProbeEndpoint(provider);
+  const modelsUrl = url.endsWith('/models') ? url : `${provider.baseUrl.replace(/\/+$/, '')}/models`;
   try {
-    const res = await fetch(url, {
+    const res = await fetch(modelsUrl, {
       method: 'GET',
       headers,
       signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS),
@@ -112,13 +143,14 @@ export async function discoverVendorModels(
       if (!cleaned || seen.has(cleaned)) continue;
       seen.add(cleaned);
       const slug = sanitizeModelSlug(cleaned) || `model-${models.length + 1}`;
+      const inferredModelType = inferModelType(cleaned, provider.protocol);
       models.push({
         providerModelId: cleaned,
         suggestedSlug: slug,
         suggestedDisplayName: cleaned,
-        inferredCapabilities: inferModelCapabilities(cleaned, provider.protocol),
-        contextWindowTokens: 128_000,
-        maxOutputTokens: 8_192,
+        inferredModelType,
+        inferredCapabilities: inferModelCapabilities(cleaned, provider.protocol, inferredModelType),
+        defaultConfigJson: parseModelConfigByType(inferredModelType, {}),
       });
     }
 
@@ -137,7 +169,7 @@ function extractModelIdsFromPayload(protocol: DecryptedProviderConfig['protocol'
   if (!body || typeof body !== 'object') return [];
   const rec = body as Record<string, unknown>;
 
-  if (protocol === 'google_gemini' && Array.isArray(rec['models'])) {
+  if ((protocol === 'google_gemini' || protocol === 'embedding_gemini') && Array.isArray(rec['models'])) {
     return rec['models']
       .map((item) => {
         if (!item || typeof item !== 'object') return '';

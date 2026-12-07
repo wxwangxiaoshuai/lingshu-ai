@@ -200,6 +200,7 @@ import {
   createModelRuntimeSemanticReviewAdapter,
 } from './modules/compliance/adapters/model-runtime-compliance.adapters.js';
 import { createModelBillingAdapter } from './modules/model-gateway/model-billing.adapter.js';
+import { createModelFileResolverAdapter } from './modules/model-gateway/model-file-resolver.adapter.js';
 import { registerAdminModelGatewayRoutes } from './modules/model-gateway/model-gateway.routes.js';
 import {
   createModelGatewayService,
@@ -687,11 +688,15 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           pricingService: catalogPricingCenter.pricingService,
           meteringService: catalogPricingCenter.meteringService,
         });
+        const modelFileResolver = createModelFileResolverAdapter({
+          fileQueryPort,
+        });
         const modelRuntime = createModelRuntime({
           db: dbHandle.db,
           redis: redisHandle.client,
           credentialSecret: env.MODEL_CREDENTIAL_SECRET,
           billingPort: modelBillingPort,
+          fileResolver: modelFileResolver,
           protocolExecutor: opts.modelProtocolExecutor,
           l1TtlMs: env.MODEL_RUNTIME_L1_TTL_MS,
         });

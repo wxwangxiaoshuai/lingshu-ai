@@ -327,7 +327,7 @@ export const DEFAULT_PRICING_METERS: readonly CreatePricingMeterInput[] = [
     },
     chargeConfig: {
       strategy: 'FIXED_POINTS',
-      pointsPerUnit: 2,
+      pointsPerUnit: 3,
     },
     freeOnFailure: true,
     planDiscountBps: { ...DEFAULT_PLAN_DISCOUNT_BPS },

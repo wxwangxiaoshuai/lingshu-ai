@@ -1,8 +1,13 @@
 import { useEffect, useState } from 'react';
 import {
-  MODEL_CAPABILITIES,
   MODEL_CAPABILITY_LABELS,
+  MODEL_PROTOCOL_MANIFEST,
+  MODEL_TYPE_LABELS,
+  MODEL_TYPE_MANIFEST,
+  MODEL_TYPES,
   type ModelCapability,
+  type ModelConfigFieldManifest,
+  type ModelType,
 } from '@lingshu/shared/model-runtime';
 import {
   Button,
@@ -11,6 +16,7 @@ import {
   FormField,
   InlineCallout,
   SelectInput,
+  Tag,
   Text,
   TextInput,
   toast,
@@ -26,19 +32,94 @@ export interface ModelAssetFormDrawerProps {
   readonly onOpenChange: (open: boolean) => void;
   readonly providers: readonly AdminModelProviderDto[];
   readonly defaultProviderId?: string;
+  readonly lockProvider?: boolean;
   readonly editingModel: AdminModelAssetDto | null;
   readonly onSaved: () => void;
 }
 
-/** 模型资产注册 / 编辑抽屉：维护展示名称、能力标签、上下文窗口长度与最大输出上限 */
+const MODEL_ID_PLACEHOLDERS: Record<ModelType, string> = {
+  llm: '如 deepseek-chat / glm-4.5-air…',
+  embedding: '如 embedding-3 / text-embedding-v3…',
+  rerank: '如 gte-rerank / bge-reranker-v2-m3…',
+  ocr: '如 glm-ocr / paddle-ocr-v3…',
+  moderation: '如 omni-moderation-latest / aliyun-green…',
+};
+
+const MODEL_NAME_PLACEHOLDERS: Record<ModelType, string> = {
+  llm: '如 DeepSeek 对话旗舰 / 智谱视觉模型…',
+  embedding: '如 智谱向量检索 v3…',
+  rerank: '如 百炼文档重排模型…',
+  ocr: '如 智谱 GLM-OCR 版面解析…',
+  moderation: '如 阿里云图文内容安全…',
+};
+
+function buildInitialFieldTexts(
+  modelType: ModelType,
+  rawConfig?: Record<string, unknown>,
+): Record<string, string> {
+  const manifest = MODEL_TYPE_MANIFEST[modelType];
+  const result: Record<string, string> = {};
+  for (const field of manifest.fields) {
+    const val = rawConfig && rawConfig[field.key] !== undefined ? rawConfig[field.key] : field.defaultValue;
+    if (Array.isArray(val)) {
+      result[field.key] = val.join(', ');
+    } else if (val !== undefined && val !== null) {
+      result[field.key] = String(val);
+    } else {
+      result[field.key] = '';
+    }
+  }
+  return result;
+}
+
+function parseFieldTextsToConfig(
+  fields: readonly ModelConfigFieldManifest[],
+  fieldTexts: Record<string, string>,
+): Record<string, unknown> {
+  const config: Record<string, unknown> = {};
+  for (const field of fields) {
+    const raw = (fieldTexts[field.key] ?? '').trim();
+    if (!raw && !field.required) continue;
+    if (field.widget === 'number') {
+      const parsed = Number.parseInt(raw, 10);
+      if (Number.isNaN(parsed)) {
+        throw new Error(`「${field.label}」必须为有效整数`);
+      }
+      config[field.key] = parsed;
+    } else if (field.widget === 'number_list') {
+      const nums = raw
+        .split(/[,，\s]+/)
+        .map((s) => Number.parseInt(s.trim(), 10))
+        .filter((n) => !Number.isNaN(n));
+      if (nums.length === 0) {
+        throw new Error(`「${field.label}」至少填写一个有效数值`);
+      }
+      config[field.key] = nums;
+    } else if (field.widget === 'string_list') {
+      const items = raw
+        .split(/[,，\s]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (items.length === 0) {
+        throw new Error(`「${field.label}」至少填写一项`);
+      }
+      config[field.key] = items;
+    } else {
+      config[field.key] = raw;
+    }
+  }
+  return config;
+}
+
+/** 978 模型资产注册 / 编辑抽屉：渠道协议自动限定可选模型类型，MODEL_TYPE_MANIFEST 动态渲染专属参数 */
 export function ModelAssetFormDrawer(props: ModelAssetFormDrawerProps) {
   const isEdit = Boolean(props.editingModel);
   const [providerId, setProviderId] = useState('');
   const [vendorId, setVendorId] = useState('');
   const [displayName, setDisplayName] = useState('');
+  const [modelType, setModelType] = useState<ModelType>('llm');
   const [caps, setCaps] = useState<ModelCapability[]>(['chat', 'structured']);
-  const [contextWindow, setContextWindow] = useState('128000');
-  const [maxOutput, setMaxOutput] = useState('8192');
+  const [fieldTexts, setFieldTexts] = useState<Record<string, string>>(() => buildInitialFieldTexts('llm'));
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -50,34 +131,57 @@ export function ModelAssetFormDrawer(props: ModelAssetFormDrawerProps) {
       setProviderId(m.providerId);
       setVendorId(m.providerModelId);
       setDisplayName(m.displayName);
+      setModelType(m.modelType);
       setCaps([...m.capabilities]);
-      setContextWindow(String(m.contextWindowTokens));
-      setMaxOutput(String(m.maxOutputTokens));
+      setFieldTexts(buildInitialFieldTexts(m.modelType, m.configJson as unknown as Record<string, unknown>));
     } else {
-      setProviderId(props.defaultProviderId || props.providers[0]?.id || '');
+      const initProvId = props.defaultProviderId || props.providers[0]?.id || '';
+      const initProv = props.providers.find((p) => p.id === initProvId);
+      const allowedTypes = initProv
+        ? MODEL_PROTOCOL_MANIFEST[initProv.protocol].allowedModelTypes
+        : MODEL_TYPES;
+      const firstType = allowedTypes[0] ?? 'llm';
+      setProviderId(initProvId);
       setVendorId('');
       setDisplayName('');
-      setCaps(['chat', 'structured']);
-      setContextWindow('128000');
-      setMaxOutput('8192');
+      setModelType(firstType);
+      setCaps([...MODEL_TYPE_MANIFEST[firstType].defaultCapabilities]);
+      setFieldTexts(buildInitialFieldTexts(firstType));
     }
   }, [props.open, props.editingModel, props.defaultProviderId, props.providers]);
+
+  const selectedProvider = props.providers.find((p) => p.id === providerId);
+  const protocolSpec = selectedProvider ? MODEL_PROTOCOL_MANIFEST[selectedProvider.protocol] : null;
+  const allowedModelTypes = protocolSpec ? protocolSpec.allowedModelTypes : MODEL_TYPES;
+  const isSingleTypeLocked = allowedModelTypes.length === 1;
+
+  function applyModelType(nextType: ModelType) {
+    setModelType(nextType);
+    setCaps([...MODEL_TYPE_MANIFEST[nextType].defaultCapabilities]);
+    setFieldTexts(buildInitialFieldTexts(nextType));
+  }
+
+  function handleProviderChange(nextProviderId: string) {
+    setProviderId(nextProviderId);
+    const nextProv = props.providers.find((p) => p.id === nextProviderId);
+    if (!nextProv) return;
+    const allowed = MODEL_PROTOCOL_MANIFEST[nextProv.protocol].allowedModelTypes;
+    if (!allowed.includes(modelType)) {
+      applyModelType(allowed[0] ?? 'llm');
+    }
+  }
+
+  const manifest = MODEL_TYPE_MANIFEST[modelType];
 
   async function handleSubmit() {
     if (submitting) return;
     setError(null);
-    const ctxNum = Number.parseInt(contextWindow, 10);
-    const outNum = Number.parseInt(maxOutput, 10);
-    if (Number.isNaN(ctxNum) || ctxNum < 1024 || ctxNum > 10_000_000) {
-      setError('上下文窗口长度需在 1,024 ~ 10,000,000 Token 之间');
-      return;
-    }
-    if (Number.isNaN(outNum) || outNum < 64 || outNum > 1_000_000) {
-      setError('最大输出上限需在 64 ~ 1,000,000 Token 之间');
-      return;
-    }
-    if (outNum > ctxNum) {
-      setError('最大输出上限不能超过上下文窗口长度');
+
+    let configJson: Record<string, unknown>;
+    try {
+      configJson = parseFieldTextsToConfig(manifest.fields, fieldTexts);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '参数格式不正确');
       return;
     }
 
@@ -87,8 +191,7 @@ export function ModelAssetFormDrawer(props: ModelAssetFormDrawerProps) {
         await adminModelGatewayApi.updateModel(props.editingModel.id, {
           displayName: displayName.trim(),
           capabilities: caps,
-          contextWindowTokens: ctxNum,
-          maxOutputTokens: outNum,
+          configJson,
         });
         toast.success('模型配置已更新');
       } else {
@@ -96,9 +199,9 @@ export function ModelAssetFormDrawer(props: ModelAssetFormDrawerProps) {
           providerId,
           providerModelId: vendorId.trim(),
           displayName: displayName.trim(),
+          modelType,
           capabilities: caps,
-          contextWindowTokens: ctxNum,
-          maxOutputTokens: outNum,
+          configJson,
         });
         toast.success('模型资产已注册，请继续原位配置单价');
       }
@@ -116,11 +219,11 @@ export function ModelAssetFormDrawer(props: ModelAssetFormDrawerProps) {
       open={props.open}
       onOpenChange={props.onOpenChange}
       size="sm"
-      title={isEdit ? `编辑模型 · ${props.editingModel?.displayName}` : '手动注册模型资产'}
+      title={isEdit ? `编辑模型 · ${props.editingModel?.displayName}` : '注册模型资产'}
       description={
         isEdit
-          ? `模型标识 ${props.editingModel?.modelKey} 已只读锁定，可随时维护上下文参数与能力标签`
-          : '注册后将自动生成全局唯一且不可修改的模型标识，供原位配价与路由编排引用'
+          ? `模型标识 ${props.editingModel?.modelKey} 与模型类型已只读锁定，可维护专属配置与能力标签`
+          : '先选择所属渠道，系统将按渠道协议自动限定可选模型类型并展开对应参数'
       }
       footer={
         <div className="flex w-full items-center justify-end gap-2">
@@ -137,31 +240,69 @@ export function ModelAssetFormDrawer(props: ModelAssetFormDrawerProps) {
         {error ? <InlineCallout tone="error">{error}</InlineCallout> : null}
 
         {!isEdit ? (
-          <>
-            <FormField label="所属渠道" id="mod-prv">
-              {(c) => (
-                <SelectInput
-                  {...c}
-                  value={providerId}
-                  onValueChange={setProviderId}
-                  options={props.providers.map((p) => ({ value: p.id, label: `${p.displayName} (${p.providerCode})` }))}
-                />
-              )}
-            </FormField>
-            <FormField label="厂商原生模型 ID" id="mod-vid">
-              {(c) => (
-                <TextInput
-                  {...c}
-                  name="providerModelId"
-                  autoComplete="off"
-                  spellCheck={false}
-                  value={vendorId}
-                  onChange={(e) => setVendorId(e.target.value)}
-                  placeholder="如 deepseek-chat / qwen-max…"
-                />
-              )}
-            </FormField>
-          </>
+          <FormField
+            label="所属渠道"
+            id="mod-prv"
+            tooltip="渠道决定接口通信协议；选择渠道后，下方会自动过滤该渠道支持的模型类型。"
+          >
+            {(c) => (
+              <SelectInput
+                {...c}
+                disabled={Boolean(props.lockProvider)}
+                value={providerId}
+                onValueChange={handleProviderChange}
+                options={props.providers.map((p) => ({
+                  value: p.id,
+                  label: `${p.displayName}（${MODEL_PROTOCOL_MANIFEST[p.protocol].groupLabel}）`,
+                }))}
+              />
+            )}
+          </FormField>
+        ) : null}
+
+        {protocolSpec && !isEdit ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Tag tone="wathet">{protocolSpec.label}</Tag>
+            <Text size="label" tone="muted">
+              支持类型：{allowedModelTypes.map((t) => MODEL_TYPE_LABELS[t]).join(' / ')}
+            </Text>
+          </div>
+        ) : null}
+
+        <FormField
+          label="模型主类型"
+          id="mod-type"
+          tooltip={
+            isSingleTypeLocked
+              ? `当前渠道协议专用于「${MODEL_TYPE_LABELS[allowedModelTypes[0]!]}」模型，已自动锁定。`
+              : '决定模型唯一前缀与计费/参数形态；创建后只读锁定。'
+          }
+        >
+          {(c) => (
+            <SelectInput
+              {...c}
+              disabled={isEdit || isSingleTypeLocked}
+              value={modelType}
+              onValueChange={(v) => applyModelType(v as ModelType)}
+              options={allowedModelTypes.map((t) => ({ value: t, label: MODEL_TYPE_LABELS[t] }))}
+            />
+          )}
+        </FormField>
+
+        {!isEdit ? (
+          <FormField label="厂商原生模型 ID" id="mod-vid">
+            {(c) => (
+              <TextInput
+                {...c}
+                name="providerModelId"
+                autoComplete="off"
+                spellCheck={false}
+                value={vendorId}
+                onChange={(e) => setVendorId(e.target.value)}
+                placeholder={MODEL_ID_PLACEHOLDERS[modelType]}
+              />
+            )}
+          </FormField>
         ) : null}
 
         <FormField label="模型展示名称" id="mod-dname">
@@ -172,54 +313,55 @@ export function ModelAssetFormDrawer(props: ModelAssetFormDrawerProps) {
               autoComplete="off"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
-              placeholder="如 DeepSeek 主力对话模型…"
+              placeholder={MODEL_NAME_PLACEHOLDERS[modelType]}
             />
           )}
         </FormField>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <FormField
-            label="上下文窗口（Token）"
-            id="mod-ctx-win"
-            tooltip="模型单次请求可承载的输入提示词 + 历史对话 + 输出回复的总 Token 容量上限（如 1M 模型填 1000000）。"
-          >
-            {(c) => (
-              <TextInput
-                {...c}
-                name="contextWindowTokens"
-                type="number"
-                autoComplete="off"
-                value={contextWindow}
-                onChange={(e) => setContextWindow(e.target.value)}
-                placeholder="如 128000…"
-              />
-            )}
-          </FormField>
-          <FormField
-            label="最大输出上限（Token）"
-            id="mod-max-out"
-            tooltip="模型单次回复最多可生成的 Token 数（深度思考模型通常包含思考过程与最终正文）。"
-          >
-            {(c) => (
-              <TextInput
-                {...c}
-                name="maxOutputTokens"
-                type="number"
-                autoComplete="off"
-                value={maxOutput}
-                onChange={(e) => setMaxOutput(e.target.value)}
-                placeholder="如 8192…"
-              />
-            )}
-          </FormField>
+          {manifest.fields.map((field) => (
+            <FormField
+              key={field.key}
+              label={field.label}
+              id={`mod-cfg-${field.key}`}
+              tooltip={field.helpText}
+            >
+              {(c) =>
+                field.widget === 'select' && field.options ? (
+                  <SelectInput
+                    {...c}
+                    value={fieldTexts[field.key] ?? ''}
+                    onValueChange={(val) => setFieldTexts((prev) => ({ ...prev, [field.key]: val }))}
+                    options={[...field.options]}
+                  />
+                ) : (
+                  <TextInput
+                    {...c}
+                    name={`cfg_${field.key}`}
+                    type={field.widget === 'number' ? 'number' : 'text'}
+                    autoComplete="off"
+                    spellCheck={false}
+                    value={fieldTexts[field.key] ?? ''}
+                    onChange={(e) => setFieldTexts((prev) => ({ ...prev, [field.key]: e.target.value }))}
+                    placeholder={field.placeholder ?? ''}
+                  />
+                )
+              }
+            </FormField>
+          ))}
         </div>
 
         <div className="space-y-2">
-          <Text size="label" weight="medium">模型具备能力</Text>
+          <Text size="label" weight="medium">
+            {manifest.allowedCapabilities.length > 1
+              ? '模型具备能力（可多选，如视觉大模型可兼勾「文档解析 / 内容审核」作兜底）'
+              : '模型主能力'}
+          </Text>
           <div className="flex flex-wrap gap-3">
-            {MODEL_CAPABILITIES.map((cap) => (
+            {manifest.allowedCapabilities.map((cap) => (
               <Checkbox
                 key={cap}
+                disabled={manifest.allowedCapabilities.length === 1}
                 checked={caps.includes(cap)}
                 onCheckedChange={(checked) =>
                   setCaps((prev) =>

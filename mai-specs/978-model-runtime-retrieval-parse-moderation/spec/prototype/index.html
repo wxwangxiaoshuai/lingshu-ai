@@ -1,0 +1,869 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>模型网关（978 检索/解析/审核扩展）— 灵枢 AI 管理控制台静态原型</title>
+  <link rel="stylesheet" href="../../../_ui/base.css" />
+  <style>
+    /* 仅用于 PRD 静态原型评审还原，不进入业务源码；严禁紫粉色 */
+    :root {
+      --dv-1: #1a66ff;
+      --dv-2: #00c1a6;
+      --dv-3: #ff8800;
+      --dv-4: #14c0ff;
+      --dv-5: #34c724;
+    }
+    body { padding-bottom: 58px; overflow-x: hidden; }
+    .app-shell { display: grid; grid-template-columns: 232px 1fr; grid-template-rows: 48px 1fr; min-height: calc(100vh - 58px); }
+    .topbar { grid-column: 1 / -1; background: var(--surface); border-bottom: 1px solid var(--hairline); display: flex; align-items: center; justify-content: space-between; padding: 0 20px; position: sticky; top: 0; z-index: 20; }
+    .topbar-left { display: flex; align-items: center; gap: 10px; }
+    .brand-mark { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; color: var(--content); }
+    .brand-dot { width: 18px; height: 18px; border-radius: 5px; background: var(--brand); display: inline-block; position: relative; }
+    .brand-dot::after { content: ""; position: absolute; right: 3px; bottom: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+    .v-sep { width: 1px; height: 16px; background: var(--outline); }
+    .sidebar { background: var(--surface); border-right: 1px solid var(--hairline); padding: 12px 10px; display: flex; flex-direction: column; gap: 12px; }
+    .nav-group-title { font-size: 11px; color: var(--subtle); padding: 4px 10px; font-weight: 500; }
+    .nav-item { display: flex; align-items: center; height: 32px; padding: 0 10px; border-radius: var(--r-md); color: var(--muted); font-size: 13px; text-decoration: none; cursor: pointer; }
+    .nav-item:hover { background: var(--surface-hover); color: var(--content); }
+    .nav-item.active { background: var(--brand-subtle); color: var(--brand-action); font-weight: 500; }
+    .main { padding: 20px 24px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+    .page-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+    .page-sub { font-size: 13px; color: var(--muted); margin: 2px 0 0; }
+
+    /* 三级页签（零新增顶层 Tab） */
+    .tabs { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--outline); }
+    .tab-btn { height: 38px; padding: 0 16px; border: 0; background: transparent; color: var(--muted); font: inherit; font-weight: 500; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; transition: color .15s, border-color .15s; }
+    .tab-btn:hover { color: var(--content); }
+    .tab-btn[aria-selected="true"] { color: var(--brand-action); border-bottom-color: var(--brand); }
+    .tab-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; border-radius: var(--r-sm); }
+
+    .card { background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-xl); box-shadow: var(--shadow-1); padding: 16px 18px; min-width: 0; }
+    .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+    .card-desc { font-size: 12px; color: var(--muted); margin: 2px 0 0; }
+    .table-wrap { overflow-x: auto; border: 1px solid var(--hairline); border-radius: var(--r-lg); }
+    table th { white-space: nowrap; }
+    table td { vertical-align: middle; }
+    th.sticky-right, td.sticky-right { position: sticky; right: 0; background: var(--surface); box-shadow: -6px 0 10px rgba(10, 42, 110, .04); white-space: nowrap; z-index: 2; }
+    th.sticky-right { background: var(--workspace); }
+    tr.row:hover td, tr.row:hover td.sticky-right { background: var(--surface-hover); }
+
+    .actions { display: inline-flex; align-items: center; gap: 12px; }
+    .btn-text { border: 0; background: transparent; color: var(--brand-action); font: inherit; font-size: 13px; padding: 4px 2px; cursor: pointer; white-space: nowrap; }
+    .btn-text:hover { color: var(--brand); text-decoration: underline; }
+    .pill { white-space: nowrap; font-weight: 500; }
+    .pill.teal { background: #e0faf6; color: #007a68; }
+    .pill.info { background: #e8f1ff; color: #0f4cd6; }
+    .primary-title { font-weight: 600; color: var(--content); line-height: 20px; display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .sub-meta { font-size: 12px; color: var(--muted); line-height: 18px; margin-top: 2px; }
+
+    .metrics-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    .metric-card { background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-xl); padding: 14px 16px; box-shadow: var(--shadow-1); }
+    .metric-val { font-size: 24px; font-weight: 600; line-height: 32px; margin-top: 6px; color: var(--content); }
+    .metric-foot { font-size: 12px; color: var(--muted); margin-top: 4px; }
+
+    .seg { display: inline-flex; gap: 3px; background: var(--surface-subtle); padding: 3px; border-radius: var(--r-md); }
+    .seg button { height: 28px; padding: 0 12px; border: 1px solid transparent; background: transparent; border-radius: var(--r-sm); font: inherit; font-size: 12px; color: var(--muted); cursor: pointer; white-space: nowrap; }
+    .seg button[aria-pressed="true"] { background: var(--surface); color: var(--brand-action); font-weight: 600; border-color: rgba(26, 102, 255, .24); box-shadow: var(--shadow-1); }
+
+    .filter-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+    .filter-row .input { width: auto; min-width: 148px; height: 32px; font-size: 13px; }
+    .chip-check { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border: 1px solid var(--outline); border-radius: var(--r-md); background: var(--surface); font-size: 12px; color: var(--content); cursor: pointer; }
+    .chip-check.active { border-color: var(--brand); background: var(--brand-subtle); color: var(--brand-action); font-weight: 500; }
+
+    /* 抽屉 */
+    .backdrop { position: fixed; inset: 0; background: rgba(16, 24, 40, .28); z-index: 40; display: none; }
+    .backdrop.open { display: block; }
+    .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: 100%; max-width: 640px; background: var(--surface); box-shadow: var(--shadow-3); z-index: 50; display: none; flex-direction: column; }
+    .drawer.sm { max-width: 560px; }
+    .drawer.lg { max-width: 720px; }
+    .drawer.open { display: flex; }
+    .drawer-head { padding: 16px 20px; border-bottom: 1px solid var(--hairline); display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+    .drawer-body { flex: 1; overflow-y: auto; padding: 18px 20px; display: flex; flex-direction: column; gap: 16px; }
+    .drawer-foot { padding: 12px 20px; border-top: 1px solid var(--hairline); display: flex; align-items: center; justify-content: flex-end; gap: 10px; background: var(--surface); }
+
+    .field { display: flex; flex-direction: column; gap: 6px; }
+    .field label { font-size: 12px; font-weight: 500; color: var(--content); }
+    .field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .plan-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+    .plan-cell { background: var(--workspace); border: 1px solid var(--hairline); border-radius: var(--r-md); padding: 8px; display: flex; flex-direction: column; gap: 4px; }
+    .plan-cell span { font-size: 11px; color: var(--muted); }
+    .chain-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-md); }
+    .chain-row + .chain-row { margin-top: 8px; }
+    .alert-box { padding: 10px 12px; border-radius: var(--r-md); font-size: 12px; line-height: 18px; border: 1px solid transparent; }
+    .alert-box.danger { background: #fff1f0; border-color: #ffccc7; color: #cf1322; }
+    .alert-box.info { background: #eef5ff; border-color: #bdd7ff; color: #0f4cd6; }
+    .alert-box.success { background: #edfbf2; border-color: #b7ebca; color: #1b7a3d; }
+
+    /* 试跑结果可视化 */
+    .result-panel { background: var(--workspace); border: 1px solid var(--hairline); border-radius: var(--r-lg); padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+    .sim-bar-track { height: 10px; background: #e6ecf5; border-radius: 5px; overflow: hidden; }
+    .sim-bar-fill { height: 100%; background: var(--brand); border-radius: 5px; transition: width .25s ease; }
+    .sim-bar-fill.teal { background: var(--dv-2); }
+    .sim-bar-fill.danger { background: #f54a45; }
+    .sim-bar-fill.warn { background: #ff8800; }
+    .vec-preview { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-md); padding: 8px 10px; color: var(--muted); overflow-x: auto; white-space: nowrap; }
+    .rerank-card { background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-md); padding: 10px 12px; display: grid; gap: 6px; }
+    .md-preview { background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-md); padding: 12px 14px; font-size: 13px; line-height: 21px; color: var(--content); }
+    .md-preview h4 { margin: 0 0 6px; font-size: 14px; }
+    .md-preview table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12px; }
+    .md-preview th, .md-preview td { border: 1px solid var(--outline); padding: 5px 8px; text-align: left; }
+    .stat-strip { display: flex; flex-wrap: wrap; gap: 16px; font-size: 12px; color: var(--muted); padding-top: 8px; border-top: 1px solid var(--hairline); }
+
+    /* 底部状态切换栏（与业务 UI 隔离） */
+    .proto-bar { position: fixed; left: 0; right: 0; bottom: 0; height: 48px; background: #141b29; color: #d8e1f0; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; z-index: 90; font-size: 12px; gap: 12px; overflow-x: auto; }
+    .proto-bar-btns { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
+    .proto-btn { height: 28px; padding: 0 10px; border-radius: 6px; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.06); color: #e8eef9; font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
+    .proto-btn:hover { background: rgba(255,255,255,.14); }
+    .proto-btn.active { background: #1a66ff; border-color: #1a66ff; color: #fff; font-weight: 500; }
+    .hidden { display: none !important; }
+    @media (max-width: 960px) {
+      .app-shell { grid-template-columns: 1fr; }
+      .sidebar { display: none; }
+      .metrics-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="brand-mark"><span class="brand-dot"></span>灵枢 AI 管理控制台</span>
+        <span class="v-sep"></span>
+        <span style="font-size:13px;color:var(--muted)">平台运营 · 模型网关</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:12px;font-size:12px;color:var(--muted)">
+        <span>平台管理员</span>
+      </div>
+    </header>
+
+    <aside class="sidebar" aria-label="主导航">
+      <div>
+        <div class="nav-group-title">平台运营</div>
+        <a class="nav-item" href="javascript:void(0)">经营概览</a>
+        <a class="nav-item" href="javascript:void(0)">租户管理</a>
+        <a class="nav-item" href="javascript:void(0)">商品与计价</a>
+      </div>
+      <div>
+        <div class="nav-group-title">算力与能力底座</div>
+        <a class="nav-item active" href="javascript:void(0)">模型网关</a>
+        <a class="nav-item" href="javascript:void(0)">合规词库</a>
+        <a class="nav-item" href="javascript:void(0)">任务与队列</a>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="page-header">
+        <div>
+          <h1 style="margin:0;font-size:20px;line-height:28px">模型网关</h1>
+          <p class="page-sub">统一管理对话、视觉、向量检索、结果重排、文档解析与内容审核渠道、路由策略及成本观测。</p>
+        </div>
+        <button class="btn primary" id="primaryActionBtn" type="button" onclick="openPrimaryAction()">新增模型渠道</button>
+      </div>
+
+      <div class="tabs" role="tablist" aria-label="模型网关模块">
+        <button class="tab-btn" role="tab" id="tab-overview" aria-selected="true" onclick="switchTab('overview')">运行纵览</button>
+        <button class="tab-btn" role="tab" id="tab-profiles" aria-selected="false" onclick="switchTab('profiles')">路由策略</button>
+        <button class="tab-btn" role="tab" id="tab-models" aria-selected="false" onclick="switchTab('models')">渠道与模型</button>
+      </div>
+
+      <!-- TAB 1: 运行纵览（增量：能力类型 + 知识库入库聚合归因） -->
+      <section id="panel-overview" role="tabpanel" aria-labelledby="tab-overview">
+        <div class="metrics-grid" style="margin-bottom:14px">
+          <div class="metric-card">
+            <div class="sub-meta">近 24 小时总调用</div>
+            <div class="metric-val mono">48,920</div>
+            <div class="metric-foot">含检索/解析/审核 14,310 次</div>
+          </div>
+          <div class="metric-card">
+            <div class="sub-meta">整体成功率</div>
+            <div class="metric-val mono">99.84%</div>
+            <div class="metric-foot">自动主备切换 12 次</div>
+          </div>
+          <div class="metric-card">
+            <div class="sub-meta">知识库入库通道占用</div>
+            <div class="metric-val mono">2 / 12</div>
+            <div class="metric-foot">与在线对话池 100% 物理隔离</div>
+          </div>
+          <div class="metric-card">
+            <div class="sub-meta">近 24 小时采购成本</div>
+            <div class="metric-val mono">¥186.42</div>
+            <div class="metric-foot">其中知识库入库聚合归因 ¥24.18</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="primary-title">调用明细与聚合成本归因</div>
+              <div class="card-desc">支持按能力类型与「知识库入库」聚合业务单下钻核对每笔底层模型真实采购成本。</div>
+            </div>
+          </div>
+          <div class="filter-row">
+            <select class="input" id="capFilterOverview" onchange="renderOverviewTable()" aria-label="按能力类型筛选">
+              <option value="all">全部能力类型</option>
+              <option value="embedding">向量检索</option>
+              <option value="rerank">结果重排</option>
+              <option value="ocr">文档解析</option>
+              <option value="moderation">内容审核</option>
+              <option value="chat">对话与视觉</option>
+            </select>
+            <select class="input" id="billingFilterOverview" onchange="renderOverviewTable()" aria-label="按结算方式筛选">
+              <option value="all">全部结算方式</option>
+              <option value="atomic">独立原子扣费</option>
+              <option value="aggregated">复合业务聚合子调用</option>
+              <option value="platform">平台内部成本</option>
+            </select>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>时间</th>
+                  <th>能力类型</th>
+                  <th>路由策略 / 命中模型</th>
+                  <th>资源通道</th>
+                  <th>计费归属</th>
+                  <th>真实采购成本</th>
+                  <th>状态</th>
+                  <th class="sticky-right">操作</th>
+                </tr>
+              </thead>
+              <tbody id="overviewTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: 路由策略（增量：4条系统策略 + 向量维度护栏 + 入库专用通道） -->
+      <section id="panel-profiles" role="tabpanel" aria-labelledby="tab-profiles" class="hidden">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="primary-title">检索、解析与审核系统策略（978 新增）</div>
+              <div class="card-desc">向量策略强制绑定固定维度并拦截跨模型族混用；知识库入库策略默认分配至入库专用通道。</div>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>策略名称</th>
+                  <th>能力类型</th>
+                  <th>约束与通道</th>
+                  <th>主备模型链</th>
+                  <th>运行状态</th>
+                  <th class="sticky-right">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr class="row">
+                  <td>
+                    <div class="primary-title">知识库向量化 <span class="pill">系统内置</span></div>
+                    <div class="sub-meta">品牌知识库文档切片与召回向量化</div>
+                  </td>
+                  <td><span class="pill info">向量检索</span></td>
+                  <td>
+                    <span class="pill">固定 1024 维</span>
+                    <span class="pill teal">知识库入库专用通道</span>
+                  </td>
+                  <td>主：通义向量 v3（百炼） → 备：通义向量 v3（备用通道）</td>
+                  <td><span class="pill ok">主通道正常</span></td>
+                  <td class="sticky-right">
+                    <div class="actions">
+                      <button class="btn-text" onclick="openProfileDrawer('embedding')">配置策略</button>
+                      <button class="btn-text" onclick="openPlayground('embedding', '策略：知识库向量化')">测试策略</button>
+                    </div>
+                  </td>
+                </tr>
+                <tr class="row">
+                  <td>
+                    <div class="primary-title">检索结果重排 <span class="pill">系统内置</span></div>
+                    <div class="sub-meta">知识库混合召回 Top-K 精排</div>
+                  </td>
+                  <td><span class="pill info">结果重排</span></td>
+                  <td><span class="pill">标准 / 高优在线通道</span></td>
+                  <td>主：百炼重排 gte-rerank → 备：自建 BGE-Reranker-v2</td>
+                  <td><span class="pill ok">主通道正常</span></td>
+                  <td class="sticky-right">
+                    <div class="actions">
+                      <button class="btn-text" onclick="openProfileDrawer('rerank')">配置策略</button>
+                      <button class="btn-text" onclick="openPlayground('rerank', '策略：检索结果重排')">测试策略</button>
+                    </div>
+                  </td>
+                </tr>
+                <tr class="row">
+                  <td>
+                    <div class="primary-title">文档解析与识别 <span class="pill">系统内置</span></div>
+                    <div class="sub-meta">扫描件 PDF、菜单与商品长图转 Markdown</div>
+                  </td>
+                  <td><span class="pill info">文档解析</span></td>
+                  <td><span class="pill teal">知识库入库专用通道</span></td>
+                  <td>主：自建 MinerU 解析集群 → 备：通义视觉 VL-Max 兜底</td>
+                  <td><span class="pill ok">主通道正常</span></td>
+                  <td class="sticky-right">
+                    <div class="actions">
+                      <button class="btn-text" onclick="openProfileDrawer('ocr')">配置策略</button>
+                      <button class="btn-text" onclick="openPlayground('ocr', '策略：文档解析与识别')">测试策略</button>
+                    </div>
+                  </td>
+                </tr>
+                <tr class="row">
+                  <td>
+                    <div class="primary-title">内容安全审核 <span class="pill">系统内置</span></div>
+                    <div class="sub-meta">素材图片与文本涉黄涉政暴恐底线审核</div>
+                  </td>
+                  <td><span class="pill info">内容审核</span></td>
+                  <td><span class="pill">标准 / 高优在线通道</span></td>
+                  <td>主：阿里云内容安全 → 备：通义视觉安全兜底审核</td>
+                  <td><span class="pill ok">主通道正常</span></td>
+                  <td class="sticky-right">
+                    <div class="actions">
+                      <button class="btn-text" onclick="openProfileDrawer('moderation')">配置策略</button>
+                      <button class="btn-text" onclick="openPlayground('moderation', '策略：内容安全审核')">测试策略</button>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: 渠道与模型（增量：开源解析渠道、能力参数、按能力族原位配价） -->
+      <section id="panel-models" role="tabpanel" aria-labelledby="tab-models" class="hidden">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="primary-title">全部模型（含检索 / 解析 / 审核资产）</div>
+              <div class="card-desc">模型自然键与计价中心 1:1 绑定；点击「配置单价」按能力族自动推荐按词元或按量计费并立即生效。</div>
+            </div>
+            <div class="seg" role="group" aria-label="能力类型筛选">
+              <button type="button" aria-pressed="true" onclick="filterModels('all', this)">全部</button>
+              <button type="button" aria-pressed="false" onclick="filterModels('embedding', this)">向量检索</button>
+              <button type="button" aria-pressed="false" onclick="filterModels('rerank', this)">结果重排</button>
+              <button type="button" aria-pressed="false" onclick="filterModels('ocr', this)">文档解析</button>
+              <button type="button" aria-pressed="false" onclick="filterModels('moderation', this)">内容审核</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>模型名称 / 所属渠道</th>
+                  <th>能力类型</th>
+                  <th>关键能力参数</th>
+                  <th>计价状态</th>
+                  <th class="sticky-right">操作</th>
+                </tr>
+              </thead>
+              <tbody id="modelsTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="backdrop" id="backdrop" onclick="closeAllDrawers()"></div>
+
+  <!-- 720px 自适应试跑抽屉（四形态） -->
+  <aside class="drawer lg" id="playgroundDrawer" aria-label="模型试跑工作台">
+    <div class="drawer-head">
+      <div>
+        <div class="primary-title" id="pgTitle">试跑模型</div>
+        <div class="sub-meta">平台内部通道运行，不扣商家积分，结果实时展示</div>
+      </div>
+      <button class="btn-text" type="button" onclick="closeAllDrawers()">关闭</button>
+    </div>
+    <div class="drawer-body">
+      <div class="seg" style="align-self:flex-start" role="group" aria-label="试跑形态切换">
+        <button type="button" id="pg-mode-embedding" aria-pressed="true" onclick="setPlaygroundMode('embedding')">向量检索</button>
+        <button type="button" id="pg-mode-rerank" aria-pressed="false" onclick="setPlaygroundMode('rerank')">结果重排</button>
+        <button type="button" id="pg-mode-ocr" aria-pressed="false" onclick="setPlaygroundMode('ocr')">文档解析</button>
+        <button type="button" id="pg-mode-moderation" aria-pressed="false" onclick="setPlaygroundMode('moderation')">内容审核</button>
+      </div>
+
+      <!-- 形态 1：向量试跑 -->
+      <div id="pg-body-embedding" class="field" style="gap:12px">
+        <div class="field-grid">
+          <div class="field">
+            <label for="vecA">文本 A</label>
+            <textarea id="vecA" class="input" rows="3" style="height:auto;padding:8px 10px">门店营业时间为每天上午 10:00 至晚上 22:00，周末不休。</textarea>
+          </div>
+          <div class="field">
+            <label for="vecB">文本 B（用于校验语义相似度）</label>
+            <textarea id="vecB" class="input" rows="3" style="height:auto;padding:8px 10px">请问你们周六周日几点开门、晚上几点打烊？</textarea>
+          </div>
+        </div>
+        <div class="result-panel">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <span class="primary-title">两段文本语义相似度：<span class="mono" style="color:var(--brand)">91.4%</span></span>
+            <span class="pill ok">维度校验通过 · 1024 维</span>
+          </div>
+          <div class="sim-bar-track"><div class="sim-bar-fill" style="width:91.4%"></div></div>
+          <div class="sub-meta">向量 A 前 8 维预览（已 L2 归一化）：</div>
+          <div class="vec-preview">[0.0231, -0.0418, 0.0892, 0.0114, -0.0675, 0.0329, -0.0084, 0.0541, ... 共 1024 维]</div>
+          <div class="stat-strip mono">
+            <span>耗时：118 ms</span><span>输入词元：54</span><span>批次：1</span><span>估算成本：¥0.000038</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 形态 2：重排试跑 -->
+      <div id="pg-body-rerank" class="field hidden" style="gap:12px">
+        <div class="field">
+          <label for="rrQuery">查询问题</label>
+          <input id="rrQuery" class="input" value="套餐里的赠送积分月底会清空吗？" />
+        </div>
+        <div class="result-panel">
+          <div class="primary-title">重排结果（按相关度降序）</div>
+          <div class="rerank-card">
+            <div style="display:flex;justify-content:space-between"><span class="primary-title">#1 候选段落 2</span><span class="mono" style="color:var(--brand);font-weight:600">相关度 96.2%</span></div>
+            <div class="sim-bar-track"><div class="sim-bar-fill" style="width:96.2%"></div></div>
+            <div class="sub-meta">月度赠送积分支持 50% 单周期结转至下月，结转桶优先消耗，不进行二次结转。</div>
+          </div>
+          <div class="rerank-card">
+            <div style="display:flex;justify-content:space-between"><span class="primary-title">#2 候选段落 1</span><span class="mono" style="color:var(--dv-2);font-weight:600">相关度 61.5%</span></div>
+            <div class="sim-bar-track"><div class="sim-bar-fill teal" style="width:61.5%"></div></div>
+            <div class="sub-meta">加油包积分自购买日起 12 个月内有效，不受月度套餐重置影响。</div>
+          </div>
+          <div class="rerank-card">
+            <div style="display:flex;justify-content:space-between"><span class="primary-title">#3 候选段落 3</span><span class="mono" style="color:var(--muted)">相关度 12.8%</span></div>
+            <div class="sim-bar-track"><div class="sim-bar-fill" style="width:12.8%;background:#b8c4d9"></div></div>
+            <div class="sub-meta">企业实名认证通过后可开启多门店管理功能。</div>
+          </div>
+          <div class="stat-strip mono">
+            <span>耗时：164 ms</span><span>候选数：3</span><span>命中模型：百炼重排 gte-rerank</span><span>估算成本：¥0.0010</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 形态 3：文档解析试跑 -->
+      <div id="pg-body-ocr" class="field hidden" style="gap:12px">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <span class="chip-check active">示例：招牌菜价格单（JPG · 1 页）</span>
+          <span class="chip-check">示例：品牌加盟手册节选（PDF · 2 页）</span>
+          <button type="button" class="btn" style="height:32px;font-size:12px">上传本地文件（≤ 5MB）</button>
+        </div>
+        <div class="result-panel">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <span class="primary-title">结构化 Markdown 解析结果</span>
+            <span class="pill teal">开源自建引擎 · MinerU 集群</span>
+          </div>
+          <div class="md-preview">
+            <h4>秋季招牌套餐价目表</h4>
+            <table>
+              <thead><tr><th>菜品名称</th><th>规格</th><th>门店价</th></tr></thead>
+              <tbody>
+                <tr><td>鲜切吊龙双人餐</td><td>含锅底 + 2 份时蔬</td><td class="mono">¥168.00</td></tr>
+                <tr><td>手打牛肉丸</td><td>12 颗 / 份</td><td class="mono">¥38.00</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="stat-strip mono">
+            <span>耗时：1,420 ms</span><span>识别页数：1 页</span><span>媒体脱敏：已转存引用，零原图落日志</span><span>估算成本：¥0.0030</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 形态 4：内容安全审核试跑 -->
+      <div id="pg-body-moderation" class="field hidden" style="gap:12px">
+        <div class="field">
+          <label for="modInput">待审核内容（文本 / 图片示例）</label>
+          <textarea id="modInput" class="input" rows="2" style="height:auto;padding:8px 10px">点击下方非法引流二维码，领取违规违禁物品教程。</textarea>
+        </div>
+        <div class="result-panel">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <span class="primary-title">安全审核结论：<span class="pill danger" id="modBadge">已拦截</span></span>
+            <span class="sub-meta">命中渠道：阿里云内容安全</span>
+          </div>
+          <div class="field" style="gap:8px">
+            <div style="display:flex;justify-content:space-between;font-size:12px"><span>违禁品与违法违规</span><span class="mono" style="color:#cf1322;font-weight:600">94.8%</span></div>
+            <div class="sim-bar-track"><div class="sim-bar-fill danger" style="width:94.8%"></div></div>
+            <div style="display:flex;justify-content:space-between;font-size:12px"><span>违规引流二维码</span><span class="mono" style="color:#d46b08;font-weight:600">78.2%</span></div>
+            <div class="sim-bar-track"><div class="sim-bar-fill warn" style="width:78.2%"></div></div>
+            <div style="display:flex;justify-content:space-between;font-size:12px"><span>涉黄 / 涉政 / 暴恐</span><span class="mono">1.2%</span></div>
+            <div class="sim-bar-track"><div class="sim-bar-fill teal" style="width:1.2%"></div></div>
+          </div>
+          <div class="stat-strip mono">
+            <span>耗时：92 ms</span><span>审核模态：文本</span><span>估算成本：¥0.0015</span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <button class="btn" type="button" onclick="closeAllDrawers()">关闭</button>
+      <button class="btn primary" type="button">重新执行试跑</button>
+    </div>
+  </aside>
+
+  <!-- 560px 路由策略编排抽屉（展示维度红线 & 知识库入库专用通道） -->
+  <aside class="drawer sm" id="profileDrawer" aria-label="配置路由策略">
+    <div class="drawer-head">
+      <div>
+        <div class="primary-title" id="pfTitle">配置路由策略：知识库向量化</div>
+        <div class="sub-meta">系统内置策略 · 修改后 5 秒内全节点热生效</div>
+      </div>
+      <button class="btn-text" type="button" onclick="closeAllDrawers()">关闭</button>
+    </div>
+    <div class="drawer-body">
+      <div class="field">
+        <label>资源通道隔离</label>
+        <select class="input">
+          <option selected>知识库入库专用通道（与在线对话隔离）</option>
+          <option>按租户套餐自动分配（标准 / 高优在线通道）</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>入库通道单租户并发上限（按订阅套餐分档）</label>
+        <div class="plan-grid">
+          <div class="plan-cell"><span>体验版</span><input class="input mono" style="height:28px" value="1" aria-label="体验版并发上限" /></div>
+          <div class="plan-cell"><span>基础版</span><input class="input mono" style="height:28px" value="2" aria-label="基础版并发上限" /></div>
+          <div class="plan-cell"><span>专业版</span><input class="input mono" style="height:28px" value="5" aria-label="专业版并发上限" /></div>
+          <div class="plan-cell"><span>企业版</span><input class="input mono" style="height:28px" value="10" aria-label="企业版并发上限" /></div>
+        </div>
+      </div>
+      <div class="field" id="pfEmbedFields">
+        <label for="pfDimSelect">固定输出维度（必填）</label>
+        <select id="pfDimSelect" class="input" onchange="validateEmbeddingChain()">
+          <option value="1024" selected>1024 维</option>
+          <option value="1536">1536 维</option>
+          <option value="768">768 维</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>主备模型链（按优先级从上到下执行）</label>
+        <div id="embedChainList"></div>
+        <div style="display:flex;gap:8px;margin-top:6px">
+          <select id="addEmbedModelSelect" class="input" style="flex:1" aria-label="选择要添加的候选模型">
+            <option value="qwen-v3-bak">通义向量 v3（百炼备用渠道 · 1024 维 · 同模型）</option>
+            <option value="bge-m3">BGE-M3（硅基流动 · 1024 维 · 不同模型族）</option>
+            <option value="oai-small">Text-Embedding-3-Small（1536 维 · 维度不匹配）</option>
+          </select>
+          <button class="btn" type="button" onclick="addEmbedCandidate()">添加到备选链</button>
+        </div>
+      </div>
+      <div class="alert-box danger hidden" id="embedValidationAlert"></div>
+    </div>
+    <div class="drawer-foot">
+      <button class="btn" type="button" onclick="closeAllDrawers()">取消</button>
+      <button class="btn primary" id="saveProfileBtn" type="button" onclick="closeAllDrawers()">保存策略</button>
+    </div>
+  </aside>
+
+  <!-- 560px 原位共享计价抽屉（按能力族智能预选按量/按词元） -->
+  <aside class="drawer sm" id="pricingDrawer" aria-label="原位配置单价">
+    <div class="drawer-head">
+      <div>
+        <div class="primary-title" id="prTitle">配置单价：自建 MinerU 解析集群</div>
+        <div class="sub-meta">与计价中心 1:1 实时同步 · 保存后直接生效</div>
+      </div>
+      <button class="btn-text" type="button" onclick="closeAllDrawers()">关闭</button>
+    </div>
+    <div class="drawer-body">
+      <div class="alert-box info" id="prAutoHint">
+        已按「文档解析」自动推荐「按量计费」，保存后立即生效并可用于生产路由。
+      </div>
+      <div class="field-grid">
+        <div class="field">
+          <label>计费形态</label>
+          <select class="input" id="prModeSelect">
+            <option value="flat" selected>按量计费（按页 / 按次 / 按张）</option>
+            <option value="token">按词元计费（按百万输入/输出词元）</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>计价单位</label>
+          <input class="input" id="prUnit" value="页" />
+        </div>
+      </div>
+      <div class="field-grid">
+        <div class="field">
+          <label>平台真实采购进价（元 / 单位）</label>
+          <input class="input mono" value="0.0030" />
+        </div>
+        <div class="field">
+          <label>对外折算积分（点 / 单位）</label>
+          <input class="input mono" value="1" />
+        </div>
+      </div>
+      <div class="alert-box success">
+        毛利试算通过：预估毛利率 70.0%（高于红线 30%），知识库入库聚合结算时将自动按此真实进价与折算积分汇总。
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <button class="btn" type="button" onclick="closeAllDrawers()">取消</button>
+      <button class="btn primary" type="button" onclick="closeAllDrawers()">保存并立即生效</button>
+    </div>
+  </aside>
+
+  <!-- 640px 调用详情抽屉（展示 kb.ingest 聚合归因） -->
+  <aside class="drawer" id="detailDrawer" aria-label="调用明细详情">
+    <div class="drawer-head">
+      <div>
+        <div class="primary-title">调用详情 · 文档解析与识别</div>
+        <div class="sub-meta mono">追踪编号：trc_978a2f09c41b</div>
+      </div>
+      <button class="btn-text" type="button" onclick="closeAllDrawers()">关闭</button>
+    </div>
+    <div class="drawer-body">
+      <div class="alert-box info">
+        归属业务单：知识库入库（由父任务聚合单笔结算，本次仅核算真实采购成本）
+      </div>
+      <div class="field-grid">
+        <div class="metric-card">
+          <div class="sub-meta">本次真实采购成本</div>
+          <div class="metric-val mono" style="font-size:18px">¥0.0600</div>
+          <div class="sub-meta">20 页 × ¥0.0030 / 页</div>
+        </div>
+        <div class="metric-card">
+          <div class="sub-meta">聚合折算积分（汇总至父单）</div>
+          <div class="metric-val mono" style="font-size:18px">20 积分</div>
+          <div class="sub-meta">未单独扣碎账，已计入入库总账</div>
+        </div>
+      </div>
+      <div class="result-panel">
+        <div class="primary-title">执行与脱敏摘要</div>
+        <div class="sub-meta">资源通道：知识库入库专用通道 · 命中模型：自建 MinerU 解析集群 · 耗时：18.4s</div>
+        <div class="sub-meta">输入媒体：COS 文件引用（已脱敏，未落库原始 PDF 字节） · 输出：20 页结构化 Markdown（42,180 字）</div>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <button class="btn primary" type="button" onclick="closeAllDrawers()">知道了</button>
+    </div>
+  </aside>
+
+  <!-- 底部原型状态切换栏 -->
+  <div class="proto-bar" role="region" aria-label="原型状态切换栏">
+    <span>静态演示，未接真实接口（Feature 978 增量原型）</span>
+    <div class="proto-bar-btns">
+      <button class="proto-btn active" onclick="applyProtoState('default', this)">默认总览</button>
+      <button class="proto-btn" onclick="applyProtoState('pg-embed', this)">向量试跑</button>
+      <button class="proto-btn" onclick="applyProtoState('pg-rerank', this)">重排试跑</button>
+      <button class="proto-btn" onclick="applyProtoState('pg-ocr', this)">文档解析试跑</button>
+      <button class="proto-btn" onclick="applyProtoState('pg-mod', this)">内容审核拦截</button>
+      <button class="proto-btn" onclick="applyProtoState('cross-family', this)">向量跨族红线</button>
+      <button class="proto-btn" onclick="applyProtoState('pricing', this)">原位按量配价</button>
+      <button class="proto-btn" onclick="applyProtoState('agg-detail', this)">入库聚合详情</button>
+    </div>
+  </div>
+
+  <script>
+    const overviewRows = [
+      { time: '10:42:18', cap: 'ocr', capLabel: '文档解析', title: '文档解析与识别 · 自建 MinerU 集群', pool: '知识库入库通道', billing: '知识库入库聚合子调用', billingType: 'aggregated', cost: '¥0.0600', status: '成功' },
+      { time: '10:42:37', cap: 'embedding', capLabel: '向量检索', title: '知识库向量化 · 通义向量 v3（1024 维）', pool: '知识库入库通道', billing: '知识库入库聚合子调用', billingType: 'aggregated', cost: '¥0.0042', status: '成功' },
+      { time: '10:41:05', cap: 'rerank', capLabel: '结果重排', title: '检索结果重排 · 百炼重排 gte-rerank', pool: '高优在线通道', billing: '独立原子扣费（1 积分）', billingType: 'atomic', cost: '¥0.0010', status: '成功' },
+      { time: '10:39:52', cap: 'moderation', capLabel: '内容审核', title: '内容安全审核 · 阿里云内容安全', pool: '标准在线通道', billing: '独立原子扣费（1 积分）', billingType: 'atomic', cost: '¥0.0015', status: '已拦截' },
+      { time: '10:35:10', cap: 'embedding', capLabel: '向量检索', title: '平台内部试跑 · 通义向量 v3', pool: '平台内部通道', billing: '平台内部成本（免扣分）', billingType: 'platform', cost: '¥0.0001', status: '成功' }
+    ];
+
+    const embedCatalog = {
+      'qwen-v3-main': { id: 'qwen-v3-main', name: '通义向量 v3', channel: '百炼主渠道', family: 'text-embedding-v3', dims: [512, 1024] },
+      'qwen-v3-bak': { id: 'qwen-v3-bak', name: '通义向量 v3', channel: '百炼备用渠道', family: 'text-embedding-v3', dims: [512, 1024] },
+      'bge-m3': { id: 'bge-m3', name: 'BGE-M3', channel: '硅基流动', family: 'bge-m3', dims: [1024] },
+      'oai-small': { id: 'oai-small', name: 'Text-Embedding-3-Small', channel: '海外主渠道', family: 'text-embedding-3-small', dims: [1536] }
+    };
+    let embedChain = ['qwen-v3-main', 'qwen-v3-bak'];
+
+    const modelRows = [
+      { name: '通义向量 v3', channel: '阿里云百炼', cap: 'embedding', capLabel: '向量检索', params: '默认 1024 维 · 单批 25 条', priced: true, mode: 'token' },
+      { name: '百炼重排 gte-rerank', channel: '阿里云百炼', cap: 'rerank', capLabel: '结果重排', params: '单次最多 100 段候选', priced: true, mode: 'flat' },
+      { name: '自建 MinerU 解析集群', channel: '内网开源文档解析', cap: 'ocr', capLabel: '文档解析', params: '开源 HTTP · PDF/JPG/PNG · 单次 20 页', priced: false, mode: 'flat' },
+      { name: '阿里云内容安全', channel: '阿里云安全审核', cap: 'moderation', capLabel: '内容审核', params: '文本 + 图片多模态底线审核', priced: true, mode: 'flat' }
+    ];
+
+    let currentModelFilter = 'all';
+
+    function renderOverviewTable() {
+      const cap = document.getElementById('capFilterOverview').value;
+      const billingType = document.getElementById('billingFilterOverview').value;
+      const tbody = document.getElementById('overviewTbody');
+      const filtered = overviewRows.filter(r =>
+        (cap === 'all' || r.cap === cap) &&
+        (billingType === 'all' || r.billingType === billingType)
+      );
+      tbody.innerHTML = filtered.map(r => `
+        <tr class="row">
+          <td class="mono">${r.time}</td>
+          <td><span class="pill info">${r.capLabel}</span></td>
+          <td><div class="primary-title">${r.title}</div></td>
+          <td><span class="pill ${r.billingType === 'aggregated' ? 'teal' : ''}">${r.pool}</span></td>
+          <td><span class="sub-meta">${r.billing}</span></td>
+          <td class="mono">${r.cost}</td>
+          <td><span class="pill ${r.status === '成功' ? 'ok' : 'danger'}">${r.status}</span></td>
+          <td class="sticky-right"><button class="btn-text" onclick="openDetailDrawer()">查看详情</button></td>
+        </tr>
+      `).join('');
+    }
+
+    function renderEmbedChain() {
+      const list = document.getElementById('embedChainList');
+      const primaryFamily = embedChain.length ? embedCatalog[embedChain[0]].family : null;
+      list.innerHTML = embedChain.map((id, idx) => {
+        const m = embedCatalog[id];
+        const roleTag = idx === 0 ? '主模型' : `备选 ${idx}`;
+        const sameFamilyBadge = idx === 0
+          ? `<span class="pill ok">${m.dims.join('/')} 维 · 已配价</span>`
+          : (m.family === primaryFamily
+              ? '<span class="pill ok">同模型跨渠道容灾</span>'
+              : '<span class="pill danger">不同向量空间</span>');
+        return `
+          <div class="chain-row">
+            <div>
+              <div class="primary-title">${idx + 1}. ${roleTag}：${m.name}（${m.channel}） ${sameFamilyBadge}</div>
+            </div>
+            <div class="actions">
+              ${idx > 0 ? `<button class="btn-text" type="button" onclick="moveEmbed(${idx}, -1)">上移</button>` : ''}
+              ${idx < embedChain.length - 1 ? `<button class="btn-text" type="button" onclick="moveEmbed(${idx}, 1)">下移</button>` : ''}
+              ${embedChain.length > 1 ? `<button class="btn-text" style="color:var(--danger)" type="button" onclick="removeEmbed(${idx})">移除</button>` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+      validateEmbeddingChain();
+    }
+
+    function validateEmbeddingChain() {
+      const targetDim = Number(document.getElementById('pfDimSelect').value);
+      const alertBox = document.getElementById('embedValidationAlert');
+      const saveBtn = document.getElementById('saveProfileBtn');
+      const items = embedChain.map(id => embedCatalog[id]);
+      const dimBad = items.find(m => !m.dims.includes(targetDim));
+      const primaryFamily = items[0]?.family;
+      const familyBad = items.find(m => m.family !== primaryFamily);
+      if (dimBad) {
+        alertBox.textContent = `模型「${dimBad.name}」不支持 ${targetDim} 维输出，请更换模型或调整策略固定维度。`;
+        alertBox.classList.remove('hidden');
+        saveBtn.disabled = true;
+      } else if (familyBad) {
+        alertBox.textContent = '不同向量模型的向量空间不可混用，请仅为同一模型配置多渠道主备，避免污染知识库索引。';
+        alertBox.classList.remove('hidden');
+        saveBtn.disabled = true;
+      } else {
+        alertBox.classList.add('hidden');
+        saveBtn.disabled = false;
+      }
+    }
+
+    function addEmbedCandidate() {
+      const id = document.getElementById('addEmbedModelSelect').value;
+      if (!embedChain.includes(id)) embedChain.push(id);
+      renderEmbedChain();
+    }
+
+    function moveEmbed(idx, delta) {
+      const next = idx + delta;
+      [embedChain[idx], embedChain[next]] = [embedChain[next], embedChain[idx]];
+      renderEmbedChain();
+    }
+
+    function removeEmbed(idx) {
+      embedChain.splice(idx, 1);
+      renderEmbedChain();
+    }
+
+    function renderModelsTable() {
+      const tbody = document.getElementById('modelsTbody');
+      const filtered = modelRows.filter(m => currentModelFilter === 'all' || m.cap === currentModelFilter);
+      tbody.innerHTML = filtered.map(m => `
+        <tr class="row">
+          <td><div class="primary-title">${m.name}</div><div class="sub-meta">${m.channel}</div></td>
+          <td><span class="pill info">${m.capLabel}</span></td>
+          <td class="sub-meta">${m.params}</td>
+          <td><span class="pill ${m.priced ? 'ok' : 'warn'}">${m.priced ? '已配价' : '待配价'}</span></td>
+          <td class="sticky-right">
+            <div class="actions">
+              <button class="btn-text" onclick="openPricingDrawer('${m.name}', '${m.capLabel}', '${m.mode}')">${m.priced ? '调整单价' : '配置单价'}</button>
+              <button class="btn-text" onclick="openPlayground('${m.cap}', '模型：${m.name}')">试跑</button>
+            </div>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    function switchTab(tab) {
+      ['overview', 'profiles', 'models'].forEach(id => {
+        document.getElementById('tab-' + id).setAttribute('aria-selected', String(id === tab));
+        document.getElementById('panel-' + id).classList.toggle('hidden', id !== tab);
+      });
+      const btn = document.getElementById('primaryActionBtn');
+      btn.textContent = tab === 'profiles' ? '新建自定义策略' : '新增模型渠道';
+    }
+
+    function filterModels(cap, el) {
+      currentModelFilter = cap;
+      el.parentElement.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === el)));
+      renderModelsTable();
+    }
+
+    function closeAllDrawers() {
+      document.getElementById('backdrop').classList.remove('open');
+      ['playgroundDrawer', 'profileDrawer', 'pricingDrawer', 'detailDrawer'].forEach(id => {
+        document.getElementById(id).classList.remove('open');
+      });
+    }
+
+    function openPlayground(mode, title) {
+      closeAllDrawers();
+      document.getElementById('pgTitle').textContent = '正在试跑' + title;
+      setPlaygroundMode(mode);
+      document.getElementById('backdrop').classList.add('open');
+      document.getElementById('playgroundDrawer').classList.add('open');
+    }
+
+    function setPlaygroundMode(mode) {
+      ['embedding', 'rerank', 'ocr', 'moderation'].forEach(m => {
+        document.getElementById('pg-mode-' + m).setAttribute('aria-pressed', String(m === mode));
+        document.getElementById('pg-body-' + m).classList.toggle('hidden', m !== mode);
+      });
+    }
+
+    function openProfileDrawer(type) {
+      closeAllDrawers();
+      document.getElementById('pfEmbedFields').classList.toggle('hidden', type !== 'embedding');
+      renderEmbedChain();
+      document.getElementById('backdrop').classList.add('open');
+      document.getElementById('profileDrawer').classList.add('open');
+    }
+
+    function openPricingDrawer(name, capLabel, mode) {
+      closeAllDrawers();
+      document.getElementById('prTitle').textContent = '配置单价：' + name;
+      document.getElementById('prModeSelect').value = mode;
+      document.getElementById('prUnit').value = capLabel === '文档解析' ? '页' : '次';
+      document.getElementById('prAutoHint').textContent = `已按「${capLabel}」自动推荐「${mode === 'token' ? '按词元计费' : '按量计费'}」，保存后立即生效并可用于生产路由。`;
+      document.getElementById('backdrop').classList.add('open');
+      document.getElementById('pricingDrawer').classList.add('open');
+    }
+
+    function openDetailDrawer() {
+      closeAllDrawers();
+      document.getElementById('backdrop').classList.add('open');
+      document.getElementById('detailDrawer').classList.add('open');
+    }
+
+    function openPrimaryAction() {
+      switchTab('models');
+      openPricingDrawer('自建 MinerU 解析集群', '文档解析', 'flat');
+    }
+
+    function applyProtoState(state, btn) {
+      document.querySelectorAll('.proto-btn').forEach(b => b.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      closeAllDrawers();
+      if (state === 'default') { switchTab('overview'); }
+      else if (state === 'pg-embed') { switchTab('profiles'); openPlayground('embedding', '策略：知识库向量化'); }
+      else if (state === 'pg-rerank') { switchTab('profiles'); openPlayground('rerank', '策略：检索结果重排'); }
+      else if (state === 'pg-ocr') { switchTab('models'); openPlayground('ocr', '模型：自建 MinerU 解析集群'); }
+      else if (state === 'pg-mod') { switchTab('models'); openPlayground('moderation', '模型：阿里云内容安全'); }
+      else if (state === 'cross-family') { switchTab('profiles'); embedChain = ['qwen-v3-main', 'bge-m3']; openProfileDrawer('embedding'); }
+      else if (state === 'pricing') { switchTab('models'); openPricingDrawer('自建 MinerU 解析集群', '文档解析', 'flat'); }
+      else if (state === 'agg-detail') { switchTab('overview'); openDetailDrawer(); }
+    }
+
+    renderOverviewTable();
+    renderModelsTable();
+  </script>
+</body>
+</html>

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { ModelTarget } from '@lingshu/shared';
+import type { ModelTarget, ModelType } from '@lingshu/shared';
 import { PageContainer, Tabs } from '@lingshu/ui';
 import { OverviewTab } from './OverviewTab';
 import { RoutingProfilesTab } from './RoutingProfilesTab';
@@ -14,10 +14,12 @@ export function LlmGatewayPage() {
   const [playgroundOpen, setPlaygroundOpen] = useState(false);
   const [playgroundTarget, setPlaygroundTarget] = useState<ModelTarget | null>(null);
   const [playgroundLabel, setPlaygroundLabel] = useState('');
+  const [playgroundModelType, setPlaygroundModelType] = useState<ModelType>('llm');
 
-  function handleOpenPlayground(target: ModelTarget, label: string) {
+  function handleOpenPlayground(target: ModelTarget, label: string, modelType: ModelType = 'llm') {
     setPlaygroundTarget(target);
     setPlaygroundLabel(label);
+    setPlaygroundModelType(modelType);
     setPlaygroundOpen(true);
   }
 
@@ -54,6 +56,7 @@ export function LlmGatewayPage() {
         onOpenChange={setPlaygroundOpen}
         target={playgroundTarget}
         targetLabel={playgroundLabel}
+        modelType={playgroundModelType}
       />
     </PageContainer>
   );

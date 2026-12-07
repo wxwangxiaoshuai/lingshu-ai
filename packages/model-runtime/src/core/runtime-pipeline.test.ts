@@ -62,9 +62,9 @@ function createFixtureSnapshot(): ModelRuntimeSnapshot {
     providerModelId: 'deepseek-chat',
     modelSlug: 'deepseek-chat',
     displayName: 'DeepSeek Chat',
+    modelType: 'llm',
     capabilities: ['chat', 'structured', 'logprobs'],
-    contextWindowTokens: 128_000,
-    maxOutputTokens: 8_192,
+    configJson: { contextWindowTokens: 128_000, maxOutputTokens: 8_192 },
     status: 'ACTIVE',
     createdBy: 'usr_1',
     updatedBy: 'usr_1',
@@ -106,6 +106,9 @@ function createFixtureSnapshot(): ModelRuntimeSnapshot {
     tenantMaxConcurrency: 5,
     tenantRpmLimit: 60,
     tenantTpmLimit: 200_000,
+    embeddingDimensions: null,
+    allowCrossFamilyFallback: false,
+    planConcurrencyJson: null,
     status: 'ACTIVE',
     createdBy: 'usr_1',
     updatedBy: 'usr_1',
@@ -182,11 +185,13 @@ function createStubDeps(overrides?: {
     resetModels: vi.fn(async () => {}),
   };
   const billingPort: ModelBillingPort = {
-    getActiveMeterPolicy: vi.fn(async () => ({ active: true, freeOnFailure: true })),
+    getActiveMeterPolicy: vi.fn(async () => ({ active: true, freeOnFailure: true, mode: 'LLM_TOKEN' as const })),
     estimateAndHold: vi.fn(async (_ctx, input) => ({ holdId: `hld_${input.meterKey}` })),
     settleCommit: vi.fn(async () => ({ ledgerId: 'ldg_1', actualPoints: 12, costCnyMicros: 5_000 })),
     releaseHold: vi.fn(async () => {}),
+    calculateSubCallMetering: vi.fn(async () => ({ points: 6, costCnyMicros: 2_500 })),
     calculatePlatformCost: vi.fn(async () => ({ costCnyMicros: 3_000 })),
+    renewHold: vi.fn(async () => ({ renewed: true, status: 'HELD' })),
     ...overrides?.billingPort,
   };
   // 模拟观测写库抛出异常，验证 BR-08 观测异常绝不阻塞主推理
@@ -306,7 +311,9 @@ describe('packages/model-runtime 6 层可靠性治理管线', () => {
     // 累加两次调用：input=220, output=70
     expect(deps.billingPort.settleCommit).toHaveBeenCalledWith(
       tenantCtx,
-      expect.objectContaining({ inputUncachedTokens: 220, outputTokens: 70 }),
+      expect.objectContaining({
+        actualUsage: expect.objectContaining({ mode: 'LLM_TOKEN', inputUncachedTokens: 220, outputTokens: 70 }),
+      }),
     );
   });
 

@@ -1,5 +1,7 @@
-import { useRef, useState } from 'react';
-import type { ModelTarget } from '@lingshu/shared';
+import { useEffect, useRef, useState } from 'react';
+import type { ModelTarget, ModelType } from '@lingshu/shared';
+import { OCR_ENGINE_LABELS } from '@lingshu/shared/model-runtime';
+import { microsToYuanString } from '@lingshu/shared/money';
 import {
   AiConversation,
   AiDecisionCard,
@@ -7,9 +9,19 @@ import {
   AiPromptComposer,
   Button,
   Drawer,
+  FileUploader,
+  FormField,
   InlineCallout,
+  Progress,
   SegmentedControl,
+  SelectInput,
+  StatusBadge,
+  Surface,
   Tag,
+  Text,
+  Textarea,
+  TextInput,
+  type UploadedFile,
 } from '@lingshu/ui';
 import { adminModelGatewayApi } from '../../api/model-gateway-api';
 
@@ -18,7 +30,10 @@ export interface ModelPlaygroundDrawerProps {
   readonly onOpenChange: (open: boolean) => void;
   readonly target: ModelTarget | null;
   readonly targetLabel: string;
+  readonly modelType?: ModelType;
 }
+
+type PlaygroundMode = 'stream' | 'jev' | 'embedding' | 'rerank' | 'ocr' | 'moderation';
 
 interface PlaygroundTurn {
   readonly id: string;
@@ -32,7 +47,6 @@ interface PlaygroundTurn {
 const CHAT_QUICK_PROMPTS = [
   '请用一句简洁合规的中文介绍灵枢 AI 智能增长工作台。',
   '把「全场最低价，三天见效包治百病」改写为合规的门店推广文案，并列出修改点。',
-  '用 Markdown 表格对比固定主备路由与智能分级路由的适用场景。',
 ];
 
 const DECISION_QUICK_PROMPTS = [
@@ -40,20 +54,81 @@ const DECISION_QUICK_PROMPTS = [
   '判断以下推广文案是否符合广告法规范：「全网第一效果，七天根治敏感肌」。',
 ];
 
-/** 720px 产品级上下文试跑抽屉：复用 @lingshu/ui AI 组件族，支持多轮流式对话、思考过程折叠与智能判定卡片 */
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ''));
+    reader.onerror = () => reject(new Error('读取文件失败'));
+    reader.readAsDataURL(file);
+  });
+}
+
+/** 720px 产品级自适应上下文试跑抽屉：覆盖对话/判定/向量相似度/重排打分/文档解析/内容安全审核 */
 export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
-  const [mode, setMode] = useState<'stream' | 'jev'>('stream');
+  const [mode, setMode] = useState<PlaygroundMode>('stream');
   const [prompt, setPrompt] = useState('');
   const [turns, setTurns] = useState<readonly PlaygroundTurn[]>([]);
   const [running, setRunning] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  // Jev 状态
   const [jevResult, setJevResult] = useState<{
     readonly conclusion: string;
     readonly confidenceBps: number;
     readonly calibrated: boolean;
     readonly reason: string;
   } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
+
+  // Embedding 状态
+  const [textA, setTextA] = useState('灵枢 AI 帮助连锁门店自动撰写合规种草文案并沉淀品牌知识库。');
+  const [textB, setTextB] = useState('门店使用 AI 工具生成符合广告法的推广内容与商品卖点资料。');
+  const [embDims, setEmbDims] = useState('');
+  const [embResult, setEmbResult] = useState<{
+    readonly dimensions: number;
+    readonly vectorAPreview: readonly number[];
+    readonly cosineSimilarity: number;
+    readonly similarityPercent: number;
+    readonly inputTokens: number;
+    readonly costCnyMicros: number;
+    readonly latencyMs: number;
+  } | null>(null);
+
+  // Rerank 状态
+  const [rerankQuery, setRerankQuery] = useState('门店会员充值后如何申请退款？');
+  const [rerankDocsText, setRerankDocsText] = useState(
+    '门店营业时间为每日 09:00 至 21:00。\n会员储值卡余额未消费部分支持 7 天内原路退款，需由店长在后台发起审核。\n新客首单可享 9 折优惠券。',
+  );
+  const [rerankResult, setRerankResult] = useState<
+    ReadonlyArray<{ index: number; relevanceScore: number; relevanceBps: number; document?: string }>
+  >([]);
+
+  // OCR 状态
+  const [ocrSampleId, setOcrSampleId] = useState<'menu_table' | 'invoice_scan'>('menu_table');
+  const [ocrUploaded, setOcrUploaded] = useState<readonly UploadedFile[]>([]);
+  const [ocrFilePayload, setOcrFilePayload] = useState<{ base64: string; mimeType: string; fileName: string } | null>(null);
+  const [ocrResult, setOcrResult] = useState<{ markdown: string; pageCount: number; engineType: string; latencyMs: number } | null>(null);
+
+  // Moderation 状态
+  const [modText, setModText] = useState('精选天然草本精华，温和舒缓肌肤，适合日常护理。');
+  const [modSampleImage, setModSampleImage] = useState<'none' | 'clean_product' | 'promo_poster'>('none');
+  const [modResult, setModResult] = useState<{
+    decision: 'pass' | 'review' | 'block';
+    categories: ReadonlyArray<{ category: string; label: string; scoreBps: number; flagged: boolean }>;
+    reasonSummary: string;
+    latencyMs: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!props.open) return;
+    setError(null);
+    const mt = props.modelType ?? 'llm';
+    if (mt === 'embedding') setMode('embedding');
+    else if (mt === 'rerank') setMode('rerank');
+    else if (mt === 'ocr') setMode('ocr');
+    else if (mt === 'moderation') setMode('moderation');
+    else setMode('stream');
+  }, [props.open, props.modelType]);
 
   function handleStop() {
     abortRef.current?.abort();
@@ -68,10 +143,14 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
     handleStop();
     setTurns([]);
     setJevResult(null);
+    setEmbResult(null);
+    setRerankResult([]);
+    setOcrResult(null);
+    setModResult(null);
     setError(null);
   }
 
-  async function handleRun() {
+  async function handleRunChatOrJev() {
     const trimmed = prompt.trim();
     if (!props.target || running || !trimmed) return;
     setError(null);
@@ -118,14 +197,11 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
         body: JSON.stringify({ target: props.target, prompt: trimmed }),
         signal: ac.signal,
       });
-      if (!res.ok || !res.body) {
-        throw new Error(`流式试跑失败（HTTP ${res.status}）`);
-      }
+      if (!res.ok || !res.body) throw new Error(`流式试跑失败（HTTP ${res.status}）`);
 
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buf = '';
-
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -144,30 +220,20 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
               meta?: { modelKey: string; latencyMs: number; ttftMs?: number };
             };
             if (evt.type === 'text-delta' && evt.delta) {
-              setTurns((prev) =>
-                prev.map((t) => (t.id === assistantId ? { ...t, content: t.content + evt.delta } : t)),
-              );
+              setTurns((prev) => prev.map((t) => (t.id === assistantId ? { ...t, content: t.content + evt.delta } : t)));
             } else if (evt.type === 'reasoning-delta' && evt.delta) {
               setTurns((prev) =>
-                prev.map((t) =>
-                  t.id === assistantId ? { ...t, reasoning: (t.reasoning ?? '') + evt.delta } : t,
-                ),
+                prev.map((t) => (t.id === assistantId ? { ...t, reasoning: (t.reasoning ?? '') + evt.delta } : t)),
               );
             } else if (evt.type === 'finish' && evt.meta) {
-              // 剥离内部拼接前缀 llm.<provider>. 仅展示真实模型名称，更贴合业务阅读习惯
-              const displayModel = evt.meta.modelKey.startsWith('llm.')
-                ? evt.meta.modelKey.split('.').slice(2).join('.') || evt.meta.modelKey
-                : evt.meta.modelKey;
+              const displayModel = evt.meta.modelKey.split('.').slice(2).join('.') || evt.meta.modelKey;
               const summary = `命中模型 ${displayModel} · 首字 ${evt.meta.ttftMs ?? '-'} ms · 总耗时 ${evt.meta.latencyMs} ms`;
               setTurns((prev) =>
                 prev.map((t) => (t.id === assistantId ? { ...t, streaming: false, meta: summary } : t)),
               );
             } else if (evt.message) {
               setError(evt.message);
-              // 若尚未输出任何文本或思考内容，移除空助手气泡避免界面留白卡住感
-              setTurns((prev) =>
-                prev.filter((t) => !(t.id === assistantId && !t.content && !t.reasoning)),
-              );
+              setTurns((prev) => prev.filter((t) => !(t.id === assistantId && !t.content && !t.reasoning)));
             }
           } catch {
             // 忽略非 JSON 心跳行
@@ -181,14 +247,94 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
         );
       } else {
         setError(err instanceof Error ? err.message : '流式试跑异常');
-        setTurns((prev) =>
-          prev.filter((t) => !(t.id === assistantId && !t.content && !t.reasoning)),
-        );
+        setTurns((prev) => prev.filter((t) => !(t.id === assistantId && !t.content && !t.reasoning)));
       }
     } finally {
       abortRef.current = null;
       setRunning(false);
       setTurns((prev) => prev.map((t) => (t.id === assistantId ? { ...t, streaming: false } : t)));
+    }
+  }
+
+  async function handleRunModality() {
+    if (!props.target || running) return;
+    setError(null);
+    setRunning(true);
+    const ac = new AbortController();
+    abortRef.current = ac;
+    try {
+      if (mode === 'embedding') {
+        const parsedDim = Number.parseInt(embDims, 10);
+        const res = await adminModelGatewayApi.playgroundEmbedding(
+          {
+            target: props.target,
+            textA: textA.trim(),
+            textB: textB.trim(),
+            ...(!Number.isNaN(parsedDim) && parsedDim >= 64 ? { dimensions: parsedDim } : {}),
+          },
+          ac.signal,
+        );
+        setEmbResult({
+          dimensions: res.dimensions,
+          vectorAPreview: res.vectorAPreview ?? [],
+          cosineSimilarity: res.cosineSimilarity,
+          similarityPercent: res.similarityPercent,
+          inputTokens: res.meta.usage?.inputUncachedTokens ?? 0,
+          costCnyMicros: res.billingSummary?.costCnyMicros ?? 0,
+          latencyMs: res.meta.latencyMs,
+        });
+      } else if (mode === 'rerank') {
+        const docs = rerankDocsText
+          .split('\n')
+          .map((s) => s.trim())
+          .filter(Boolean);
+        const res = await adminModelGatewayApi.playgroundRerank(
+          { target: props.target, query: rerankQuery.trim(), documents: docs },
+          ac.signal,
+        );
+        setRerankResult(res.results);
+      } else if (mode === 'ocr') {
+        const res = await adminModelGatewayApi.playgroundOcr(
+          ocrFilePayload
+            ? {
+                target: props.target,
+                fileBase64: ocrFilePayload.base64,
+                mimeType: ocrFilePayload.mimeType,
+                fileName: ocrFilePayload.fileName,
+                outputFormat: 'markdown',
+              }
+            : { target: props.target, sampleId: ocrSampleId, outputFormat: 'markdown' },
+          ac.signal,
+        );
+        setOcrResult({
+          markdown: res.markdown,
+          pageCount: res.pageCount,
+          engineType: res.engineType,
+          latencyMs: res.meta.latencyMs,
+        });
+      } else if (mode === 'moderation') {
+        const res = await adminModelGatewayApi.playgroundModeration(
+          {
+            target: props.target,
+            text: modText.trim() || undefined,
+            sampleImageId: modSampleImage === 'none' ? undefined : modSampleImage,
+          },
+          ac.signal,
+        );
+        setModResult({
+          decision: res.decision,
+          categories: res.categories,
+          reasonSummary: res.reasonSummary,
+          latencyMs: res.meta.latencyMs,
+        });
+      }
+    } catch (err) {
+      if (!(err instanceof DOMException && err.name === 'AbortError')) {
+        setError(err instanceof Error ? err.message : '试跑请求失败');
+      }
+    } finally {
+      abortRef.current = null;
+      setRunning(false);
     }
   }
 
@@ -212,74 +358,307 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
             aria-label="试跑能力模式"
             value={mode}
             onValueChange={(v) => {
-              setMode(v as 'stream' | 'jev');
+              setMode(v as PlaygroundMode);
               setError(null);
             }}
             options={[
-              { value: 'stream', label: '对话与思考' },
-              { value: 'jev', label: '智能判定' },
+              { value: 'stream', label: '对话' },
+              { value: 'jev', label: '判定' },
+              { value: 'embedding', label: '向量相似度' },
+              { value: 'rerank', label: '重排打分' },
+              { value: 'ocr', label: '文档解析' },
+              { value: 'moderation', label: '安全审核' },
             ]}
           />
           <div className="flex items-center gap-2">
             <Tag tone="wathet">平台内部测试（不扣商家积分）</Tag>
-            {(turns.length > 0 || jevResult) ? (
-              <Button type="button" variant="text" size="sm" onClick={handleClear}>
-                清空记录
-              </Button>
-            ) : null}
+            <Button type="button" variant="text" size="sm" onClick={handleClear}>
+              清空记录
+            </Button>
           </div>
         </div>
 
         {error ? <InlineCallout tone="error">{error}</InlineCallout> : null}
 
-        {mode === 'stream' ? (
-          <AiConversation
-            isEmpty={turns.length === 0}
-            emptyTitle={`正在试跑：${props.targetLabel || '目标模型'}`}
-            emptyDescription="点击下方快捷样例或直接输入业务提示词，实时观察深度思考过程、Markdown 排版与首字耗时。"
-            autoScrollKey={scrollKey}
-          >
-            {turns.map((turn) => (
-              <AiMessageBubble
-                key={turn.id}
-                role={turn.role}
-                content={turn.content}
-                reasoning={turn.reasoning}
-                streaming={turn.streaming}
-                meta={turn.meta}
-              />
-            ))}
-          </AiConversation>
-        ) : (
-          <AiConversation
-            isEmpty={!jevResult}
-            emptyTitle="智能判定测试"
-            emptyDescription="输入需要二元裁决的业务命题，查看置信度分布条与「高置信度校准 / 普通自评」状态。"
-          >
-            {jevResult ? (
-              <AiDecisionCard
-                conclusion={jevResult.conclusion}
-                confidenceBps={jevResult.confidenceBps}
-                calibrated={jevResult.calibrated}
-                reason={jevResult.reason}
-              />
-            ) : null}
-          </AiConversation>
-        )}
+        {mode === 'stream' || mode === 'jev' ? (
+          <>
+            {mode === 'stream' ? (
+              <AiConversation
+                isEmpty={turns.length === 0}
+                emptyTitle={`正在试跑：${props.targetLabel || '目标模型'}`}
+                emptyDescription="点击下方快捷样例或直接输入业务提示词，实时观察深度思考过程、Markdown 排版与首字耗时。"
+                autoScrollKey={scrollKey}
+              >
+                {turns.map((turn) => (
+                  <AiMessageBubble
+                    key={turn.id}
+                    role={turn.role}
+                    content={turn.content}
+                    reasoning={turn.reasoning}
+                    streaming={turn.streaming}
+                    meta={turn.meta}
+                  />
+                ))}
+              </AiConversation>
+            ) : (
+              <AiConversation
+                isEmpty={!jevResult}
+                emptyTitle="智能判定测试"
+                emptyDescription="输入需要二元裁决的业务命题，查看置信度分布条与「高置信度校准 / 普通自评」状态。"
+              >
+                {jevResult ? (
+                  <AiDecisionCard
+                    conclusion={jevResult.conclusion}
+                    confidenceBps={jevResult.confidenceBps}
+                    calibrated={jevResult.calibrated}
+                    reason={jevResult.reason}
+                  />
+                ) : null}
+              </AiConversation>
+            )}
 
-        <AiPromptComposer
-          value={prompt}
-          onChange={setPrompt}
-          onSubmit={() => void handleRun()}
-          onStop={handleStop}
-          running={running}
-          quickPrompts={mode === 'stream' ? CHAT_QUICK_PROMPTS : DECISION_QUICK_PROMPTS}
-          placeholder={
-            mode === 'stream'
-              ? '输入对话提示词，按 Enter 发送，Shift + Enter 换行…'
-              : '输入待判定的合规或业务命题，按 Enter 发起判定…'
-          }
-        />
+            <AiPromptComposer
+              value={prompt}
+              onChange={setPrompt}
+              onSubmit={() => void handleRunChatOrJev()}
+              onStop={handleStop}
+              running={running}
+              quickPrompts={mode === 'stream' ? CHAT_QUICK_PROMPTS : DECISION_QUICK_PROMPTS}
+              placeholder={
+                mode === 'stream'
+                  ? '输入对话提示词，按 Enter 发送，Shift + Enter 换行…'
+                  : '输入待判定的合规或业务命题，按 Enter 发起判定…'
+              }
+            />
+          </>
+        ) : null}
+
+        {mode === 'embedding' ? (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <FormField label="对比文本 A" id="pg-emb-a">
+                {(c) => <Textarea {...c} name="textA" rows={4} value={textA} onChange={(e) => setTextA(e.target.value)} />}
+              </FormField>
+              <FormField label="对比文本 B" id="pg-emb-b">
+                {(c) => <Textarea {...c} name="textB" rows={4} value={textB} onChange={(e) => setTextB(e.target.value)} />}
+              </FormField>
+            </div>
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <FormField label="指定输出维度（留空采用策略或模型默认）" id="pg-emb-dim">
+                {(c) => (
+                  <TextInput
+                    {...c}
+                    name="embDims"
+                    type="number"
+                    autoComplete="off"
+                    placeholder="如 1024…"
+                    value={embDims}
+                    onChange={(e) => setEmbDims(e.target.value)}
+                  />
+                )}
+              </FormField>
+              <div className="flex items-center gap-2">
+                {running ? (
+                  <Button type="button" variant="secondary" onClick={handleStop}>停止试跑</Button>
+                ) : null}
+                <Button type="button" variant="primary" loading={running} onClick={() => void handleRunModality()}>
+                  计算向量相似度
+                </Button>
+              </div>
+            </div>
+            {embResult ? (
+              <Surface tone="subtle" padding="md" radius="lg" className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <Text weight="semibold">两段文本语义相似度</Text>
+                  <Text mono weight="semibold">{embResult.similarityPercent.toFixed(1)}%</Text>
+                </div>
+                <Progress aria-label="两段文本语义相似度" value={embResult.similarityPercent} tone="brand" />
+                <div className="flex flex-wrap items-center gap-3">
+                  <Tag tone="wathet">校验维度 {embResult.dimensions} 维</Tag>
+                  <Text size="label" tone="muted" mono>
+                    输入 {embResult.inputTokens} 词元 · 估算成本 ¥{microsToYuanString(embResult.costCnyMicros)} · 耗时 {embResult.latencyMs} ms
+                  </Text>
+                </div>
+                {embResult.vectorAPreview.length > 0 ? (
+                  <div className="space-y-1">
+                    <Text size="label" tone="muted">文本 A 向量前 8 维预览</Text>
+                    <Text size="label" mono>
+                      [{embResult.vectorAPreview.join(', ')}, …]
+                    </Text>
+                  </div>
+                ) : null}
+              </Surface>
+            ) : null}
+          </div>
+        ) : null}
+
+        {mode === 'rerank' ? (
+          <div className="space-y-4">
+            <FormField label="查询问题（Query）" id="pg-rr-q">
+              {(c) => <TextInput {...c} name="rerankQuery" autoComplete="off" value={rerankQuery} onChange={(e) => setRerankQuery(e.target.value)} />}
+            </FormField>
+            <FormField label="候选段落（每行 1 条）" id="pg-rr-docs">
+              {(c) => <Textarea {...c} name="rerankDocs" rows={5} value={rerankDocsText} onChange={(e) => setRerankDocsText(e.target.value)} />}
+            </FormField>
+            <div className="flex justify-end gap-2">
+              {running ? (
+                <Button type="button" variant="secondary" onClick={handleStop}>停止试跑</Button>
+              ) : null}
+              <Button type="button" variant="primary" loading={running} onClick={() => void handleRunModality()}>
+                执行重排打分
+              </Button>
+            </div>
+            {rerankResult.length > 0 ? (
+              <div className="space-y-2">
+                {rerankResult.map((item, rank) => {
+                  const pct = Math.round(item.relevanceBps / 100);
+                  return (
+                    <Surface key={`${item.index}_${rank}`} tone="subtle" padding="sm" radius="md" className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <Text size="label" weight="semibold">第 {rank + 1} 名（原序 #{item.index + 1}）</Text>
+                        <Text size="label" mono weight="semibold">{(item.relevanceBps / 100).toFixed(1)}%</Text>
+                      </div>
+                      <Progress aria-label={`第 ${rank + 1} 名相关性`} value={pct} tone="brand" />
+                      {item.document ? <Text size="label" tone="muted">{item.document}</Text> : null}
+                    </Surface>
+                  );
+                })}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
+        {mode === 'ocr' ? (
+          <div className="space-y-4">
+            <InlineCallout tone="info">
+              上传受控单文件（JPG / PNG / WebP / 单页 PDF，≤ 5MB）或使用内置样例测试文档解析，原图与 PDF 内容不会落库观测表。
+            </InlineCallout>
+            <FormField label="内置示例文档（未上传文件时使用）" id="pg-ocr-sample">
+              {(c) => (
+                <SelectInput
+                  {...c}
+                  value={ocrSampleId}
+                  onValueChange={(v) => setOcrSampleId(v as 'menu_table' | 'invoice_scan')}
+                  options={[
+                    { value: 'menu_table', label: '示例 1：门店价目表图片' },
+                    { value: 'invoice_scan', label: '示例 2：采购凭证扫描件' },
+                  ]}
+                />
+              )}
+            </FormField>
+            <FileUploader
+              label="上传测试文档（可选，≤ 5MB）"
+              accept={['image/jpeg', 'image/png', 'image/webp', 'application/pdf']}
+              maxSizeBytes={5 * 1024 * 1024}
+              maxCount={1}
+              value={ocrUploaded}
+              onUpload={async (file, _attempt, onProgress) => {
+                onProgress(0.4);
+                const base64 = await fileToBase64(file);
+                onProgress(1);
+                setOcrFilePayload({ base64, mimeType: file.type || 'image/png', fileName: file.name });
+                const item: UploadedFile = {
+                  fileId: `local_${Date.now()}`,
+                  name: file.name,
+                  sizeBytes: file.size,
+                  mimeType: file.type,
+                  previewUrl: file.type.startsWith('image/') ? base64 : undefined,
+                };
+                setOcrUploaded([item]);
+                return item;
+              }}
+              onPreview={async () => ocrFilePayload?.base64 ?? ''}
+              onRemove={() => {
+                setOcrUploaded([]);
+                setOcrFilePayload(null);
+              }}
+            />
+            <div className="flex justify-end gap-2">
+              {running ? (
+                <Button type="button" variant="secondary" onClick={handleStop}>停止试跑</Button>
+              ) : null}
+              <Button type="button" variant="primary" loading={running} onClick={() => void handleRunModality()}>
+                开始解析文档
+              </Button>
+            </div>
+            {ocrResult ? (
+              <Surface tone="subtle" padding="md" radius="lg" className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Tag tone="wathet">引擎：{OCR_ENGINE_LABELS[ocrResult.engineType] ?? '文档解析引擎'}</Tag>
+                  <Tag tone="gray">解析页数：{ocrResult.pageCount} 页</Tag>
+                  <Text size="label" tone="muted" mono>耗时 {ocrResult.latencyMs} ms</Text>
+                </div>
+                <div className="max-h-64 overflow-y-auto">
+                  <Text size="label" mono>{ocrResult.markdown || '（无提取文本）'}</Text>
+                </div>
+              </Surface>
+            ) : null}
+          </div>
+        ) : null}
+
+        {mode === 'moderation' ? (
+          <div className="space-y-4">
+            <FormField label="待审核文本内容" id="pg-mod-text">
+              {(c) => <Textarea {...c} name="modText" rows={4} value={modText} onChange={(e) => setModText(e.target.value)} />}
+            </FormField>
+            <FormField label="附加示例图片（可选）" id="pg-mod-img">
+              {(c) => (
+                <SelectInput
+                  {...c}
+                  value={modSampleImage}
+                  onValueChange={(v) => setModSampleImage(v as 'none' | 'clean_product' | 'promo_poster')}
+                  options={[
+                    { value: 'none', label: '不附加图片（仅审文本）' },
+                    { value: 'clean_product', label: '合规商品实拍示例图' },
+                    { value: 'promo_poster', label: '促销活动海报示例图' },
+                  ]}
+                />
+              )}
+            </FormField>
+            <div className="flex justify-end gap-2">
+              {running ? (
+                <Button type="button" variant="secondary" onClick={handleStop}>停止试跑</Button>
+              ) : null}
+              <Button type="button" variant="primary" loading={running} onClick={() => void handleRunModality()}>
+                执行安全审核
+              </Button>
+            </div>
+            {modResult ? (
+              <Surface tone="subtle" padding="md" radius="lg" className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <StatusBadge
+                    tone={modResult.decision === 'pass' ? 'green' : modResult.decision === 'review' ? 'orange' : 'red'}
+                  >
+                    {modResult.decision === 'pass'
+                      ? '审核通过'
+                      : modResult.decision === 'review'
+                        ? '建议人工复核'
+                        : '已拦截'}
+                  </StatusBadge>
+                  <Text size="label" tone="muted" mono>耗时 {modResult.latencyMs} ms</Text>
+                </div>
+                <Text size="label">{modResult.reasonSummary}</Text>
+                {modResult.categories.length > 0 ? (
+                  <div className="space-y-2">
+                    {modResult.categories.map((cat) => (
+                      <div key={cat.category} className="space-y-1">
+                        <div className="flex items-center justify-between">
+                          <Text size="label">{cat.label}</Text>
+                          <Text size="label" mono>{(cat.scoreBps / 100).toFixed(1)}%</Text>
+                        </div>
+                        <Progress
+                          aria-label={`${cat.label}风险分值`}
+                          value={Math.round(cat.scoreBps / 100)}
+                          tone={cat.scoreBps >= 8000 ? 'danger' : cat.scoreBps >= 4000 ? 'warning' : 'success'}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </Surface>
+            ) : null}
+          </div>
+        ) : null}
       </div>
     </Drawer>
   );

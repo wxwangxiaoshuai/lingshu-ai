@@ -6,9 +6,11 @@ import type { MeteringService } from '../catalog-pricing/metering.service.js';
 import type { PricingService } from '../catalog-pricing/pricing.service.js';
 
 /**
- * 979 × 985/995 计费适配器：
- * - getActiveMeterPolicy 复用 985 Redis 缓存一次返回 { active, freeOnFailure }（对齐 F-01）；
- * - calculatePlatformCost 仅匹配 985 ACTIVE 规则，未配价或 DRAFT/DISABLED 返回 null（对齐 F-02）。
+ * 979/978 × 985/995 计费适配器：
+ * - getActiveMeterPolicy 复用 985 Redis 缓存一次返回 { active, freeOnFailure, mode }；
+ * - 全面支持 LLM_TOKEN 与 FLAT_UNIT 多态用量输入；
+ * - calculateSubCallMetering 纯读 985 规则实时核算聚合子调用积分与进价（不写 995 账本）；
+ * - renewHold 透传 985/995 长程任务探活续约。
  */
 export function createModelBillingAdapter(deps: {
   readonly pricingService: PricingService;
@@ -18,7 +20,11 @@ export function createModelBillingAdapter(deps: {
     async getActiveMeterPolicy(meterKey) {
       try {
         const meter = await deps.pricingService.getActiveMeterByKey(meterKey);
-        return { active: meter.status === 'ACTIVE', freeOnFailure: meter.freeOnFailure };
+        return {
+          active: meter.status === 'ACTIVE',
+          freeOnFailure: meter.freeOnFailure,
+          mode: meter.mode,
+        };
       } catch {
         return { active: false, freeOnFailure: true };
       }
@@ -28,13 +34,8 @@ export function createModelBillingAdapter(deps: {
       const res = await deps.meteringService.estimateAndHold(ctx, {
         meterKey: input.meterKey,
         idempotencyKey: input.idempotencyKey,
-        estimatedUsage: {
-          mode: 'LLM_TOKEN',
-          inputUncachedTokens: input.estimatedInputTokens,
-          inputCachedTokens: 0,
-          cacheWriteTokens: 0,
-          outputTokens: input.estimatedOutputTokens,
-        },
+        estimatedUsage: input.estimatedUsage,
+        ttlSeconds: input.ttlSeconds,
         bizRefId: input.bizRefId,
       });
       return { holdId: res.holdId };
@@ -43,13 +44,7 @@ export function createModelBillingAdapter(deps: {
     async settleCommit(ctx, input) {
       const res = await deps.meteringService.settleCommit(ctx, {
         holdId: input.holdId as HoldId,
-        actualUsage: {
-          mode: 'LLM_TOKEN',
-          inputUncachedTokens: input.inputUncachedTokens,
-          inputCachedTokens: input.inputCachedTokens,
-          cacheWriteTokens: input.cacheWriteTokens,
-          outputTokens: input.outputTokens,
-        },
+        actualUsage: input.actualUsage,
       });
       return {
         ledgerId: res.ledgerId ?? undefined,
@@ -66,25 +61,42 @@ export function createModelBillingAdapter(deps: {
       });
     },
 
+    async calculateSubCallMetering(ctx, input) {
+      const meter = await deps.pricingService.getActiveMeterByKey(input.meterKey);
+      const calc = calculateUsageMetering({
+        rule: toPricingMeterRuleSnapshot(meter),
+        usage: input.actualUsage,
+        occurredAt: new Date(),
+        planCode: ctx.entitlements?.planCode,
+      });
+      return {
+        points: calc.points,
+        costCnyMicros: calc.costCnyMicros,
+      };
+    },
+
     async calculatePlatformCost(input) {
       try {
         const meter = await deps.pricingService.getActiveMeterByKey(input.meterKey);
         if (meter.status !== 'ACTIVE') return null;
         const calc = calculateUsageMetering({
           rule: toPricingMeterRuleSnapshot(meter),
-          usage: {
-            mode: 'LLM_TOKEN',
-            inputUncachedTokens: input.inputUncachedTokens,
-            inputCachedTokens: input.inputCachedTokens,
-            cacheWriteTokens: input.cacheWriteTokens,
-            outputTokens: input.outputTokens,
-          },
+          usage: input.actualUsage,
           occurredAt: new Date(),
         });
         return { costCnyMicros: calc.costCnyMicros };
       } catch {
         return null;
       }
+    },
+
+    async renewHold(ctx, input) {
+      const res = await deps.meteringService.renewHold(ctx, {
+        holdId: input.holdId as HoldId,
+        extendSeconds: input.extendSeconds,
+        maxLifetimeSeconds: input.maxLifetimeSeconds,
+      });
+      return { renewed: res.renewed, status: res.status };
     },
   };
 }

@@ -147,11 +147,16 @@ export async function* executeStreamWithGovernance<T = string>(
           const held = await deps.billingPort.estimateAndHold(ctx, {
             meterKey: candidate.modelKey,
             idempotencyKey: `${req.idempotencyKey}:a${idx + 1}:${candidate.modelKey}`,
-            estimatedInputTokens: plan.estimatedInputTokens,
-            estimatedOutputTokens: Math.max(
-              RUNTIME_HARD_CAPS.minOutputTokensForHoldFloor,
-              candidate.mergedParams.maxOutputTokens,
-            ),
+            estimatedUsage: {
+              mode: 'LLM_TOKEN',
+              inputUncachedTokens: plan.estimatedInputTokens,
+              inputCachedTokens: 0,
+              cacheWriteTokens: 0,
+              outputTokens: Math.max(
+                RUNTIME_HARD_CAPS.minOutputTokensForHoldFloor,
+                candidate.mergedParams.maxOutputTokens,
+              ),
+            },
             bizRefId: invocationId,
           });
           activeHold = {
@@ -254,12 +259,27 @@ export async function* executeStreamWithGovernance<T = string>(
           ? await (async () => {
               const cost = await deps.billingPort.calculatePlatformCost({
                 meterKey: candidate.modelKey,
-                ...finalUsage,
+                actualUsage: {
+                  mode: 'LLM_TOKEN',
+                  inputUncachedTokens: finalUsage.inputUncachedTokens,
+                  inputCachedTokens: finalUsage.inputCachedTokens,
+                  cacheWriteTokens: finalUsage.cacheWriteTokens,
+                  outputTokens: finalUsage.outputTokens,
+                },
               });
               return { actualPoints: 0, costCnyMicros: cost?.costCnyMicros ?? 0, costUnpriced: !cost, ledgerId: undefined };
             })()
           : {
-              ...(await deps.billingPort.settleCommit(ctx, { holdId: activeHold!.holdId, ...finalUsage })),
+              ...(await deps.billingPort.settleCommit(ctx, {
+                holdId: activeHold!.holdId,
+                actualUsage: {
+                  mode: 'LLM_TOKEN',
+                  inputUncachedTokens: finalUsage.inputUncachedTokens,
+                  inputCachedTokens: finalUsage.inputCachedTokens,
+                  cacheWriteTokens: finalUsage.cacheWriteTokens,
+                  outputTokens: finalUsage.outputTokens,
+                },
+              })),
               costUnpriced: false,
             };
         activeHold = null;

@@ -29,6 +29,8 @@ const SIM_PLAN_OPTIONS = [
 export interface AdminMarginSimulatorPanelProps {
   readonly meterKey: string;
   readonly mode: PricingMeterMode;
+  /** 按词元计费时是否包含输出 Token（向量/重排仅输入 Token，缺省 true） */
+  readonly hasOutputTokens?: boolean;
   readonly freeOnFailure: boolean;
   readonly planDiscountBps: PlanDiscountBpsMap;
   readonly buildConfigs: () => {
@@ -40,6 +42,7 @@ export interface AdminMarginSimulatorPanelProps {
 
 /** 改价前实时毛利试算面板（FR-11 / COPY-10，严格对齐后端 MarginSimulationReport 契约） */
 export function AdminMarginSimulatorPanel(props: AdminMarginSimulatorPanelProps) {
+  const hasOutputTokens = props.hasOutputTokens ?? true;
   const [simPlan, setSimPlan] = useState<PlanCode>('PRO');
   const [simThresholdPct, setSimThresholdPct] = useState('50');
   const [simSampleQty, setSimSampleQty] = useState('1');
@@ -68,7 +71,7 @@ export function AdminMarginSimulatorPanel(props: AdminMarginSimulatorPanelProps)
             ? {
                 mode: 'LLM_TOKEN',
                 inputUncachedTokens: Math.max(1, Number.parseInt(simInputTokens, 10) || 10000),
-                outputTokens: Math.max(1, Number.parseInt(simOutputTokens, 10) || 2000),
+                outputTokens: hasOutputTokens ? Math.max(1, Number.parseInt(simOutputTokens, 10) || 2000) : 0,
               }
             : {
                 mode: 'FLAT_UNIT',
@@ -138,18 +141,20 @@ export function AdminMarginSimulatorPanel(props: AdminMarginSimulatorPanelProps)
                 />
               )}
             </FormField>
-            <FormField label="输出 Tokens" id="sim-out-tok">
-              {(c) => (
-                <TextInput
-                  {...c}
-                  name="simOutputTokens"
-                  autoComplete="off"
-                  type="number"
-                  value={simOutputTokens}
-                  onChange={(e) => setSimOutputTokens(e.target.value)}
-                />
-              )}
-            </FormField>
+            {hasOutputTokens ? (
+              <FormField label="输出 Tokens" id="sim-out-tok">
+                {(c) => (
+                  <TextInput
+                    {...c}
+                    name="simOutputTokens"
+                    autoComplete="off"
+                    type="number"
+                    value={simOutputTokens}
+                    onChange={(e) => setSimOutputTokens(e.target.value)}
+                  />
+                )}
+              </FormField>
+            ) : null}
           </>
         )}
       </div>

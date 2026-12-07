@@ -47,7 +47,8 @@ if curTpm + estTokens > maxTpm then
 end
 
 redis.call('ZADD', concKey, expireAtMs, invocationId)
-redis.call('EXPIRE', concKey, 300)
+local ttlSec = math.max(300, math.ceil((expireAtMs - nowMs) / 1000) + 60)
+redis.call('EXPIRE', concKey, ttlSec)
 
 local nextRpm = redis.call('INCR', rpmKey)
 if nextRpm == 1 then redis.call('EXPIRE', rpmKey, 120) end

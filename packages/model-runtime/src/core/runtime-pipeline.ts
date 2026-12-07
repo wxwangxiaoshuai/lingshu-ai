@@ -20,6 +20,7 @@ import type {
   ChatToolDefinition,
   ModelBillingPort,
   ModelExecutionMeta,
+  ModelFileResolverPort,
   ModelInputGuardPort,
   ResolvedModelCandidate,
 } from '../types.js';
@@ -44,6 +45,7 @@ export interface PipelineDeps {
   readonly rateLimiter: ModelRateLimiter;
   readonly circuitBreaker: ModelCircuitBreaker;
   readonly billingPort: ModelBillingPort;
+  readonly fileResolver?: ModelFileResolverPort;
   readonly inputGuard?: ModelInputGuardPort;
   readonly customRouter?: ComplexityRouterPort;
 }
@@ -82,10 +84,13 @@ async function settlePlatformCostOnly(
 ): Promise<{ readonly ledgerId?: string; readonly actualPoints: number; readonly costCnyMicros: number; readonly costUnpriced: boolean }> {
   const res = await billingPort.calculatePlatformCost({
     meterKey: modelKey,
-    inputUncachedTokens: usage.inputUncachedTokens,
-    inputCachedTokens: usage.inputCachedTokens,
-    cacheWriteTokens: usage.cacheWriteTokens,
-    outputTokens: usage.outputTokens,
+    actualUsage: {
+      mode: 'LLM_TOKEN',
+      inputUncachedTokens: usage.inputUncachedTokens,
+      inputCachedTokens: usage.inputCachedTokens,
+      cacheWriteTokens: usage.cacheWriteTokens,
+      outputTokens: usage.outputTokens,
+    },
   });
   if (!res) {
     return { actualPoints: 0, costCnyMicros: 0, costUnpriced: true };
@@ -162,10 +167,13 @@ export async function cleanupUnsettledHold(input: {
     const settled = await input.billingPort
       .settleCommit(input.ctx, {
         holdId: activeHold.holdId,
-        inputUncachedTokens: input.producedUsage.inputUncachedTokens,
-        inputCachedTokens: input.producedUsage.inputCachedTokens,
-        cacheWriteTokens: input.producedUsage.cacheWriteTokens,
-        outputTokens: input.producedUsage.outputTokens,
+        actualUsage: {
+          mode: 'LLM_TOKEN',
+          inputUncachedTokens: input.producedUsage.inputUncachedTokens,
+          inputCachedTokens: input.producedUsage.inputCachedTokens,
+          cacheWriteTokens: input.producedUsage.cacheWriteTokens,
+          outputTokens: input.producedUsage.outputTokens,
+        },
       })
       .catch((e) => {
         logger.warn({ traceId: input.ctx.traceId, err: e }, '真实用量兜底结算失败');
@@ -197,10 +205,13 @@ export async function cleanupUnsettledHold(input: {
   const settled = await input.billingPort
     .settleCommit(input.ctx, {
       holdId: activeHold.holdId,
-      inputUncachedTokens: input.estimatedInputTokens,
-      inputCachedTokens: 0,
-      cacheWriteTokens: 0,
-      outputTokens: estOutputTokens,
+      actualUsage: {
+        mode: 'LLM_TOKEN',
+        inputUncachedTokens: input.estimatedInputTokens,
+        inputCachedTokens: 0,
+        cacheWriteTokens: 0,
+        outputTokens: estOutputTokens,
+      },
     })
     .catch((e) => {
       logger.warn({ traceId: input.ctx.traceId, err: e }, '保守字符估算兜底结算失败');
@@ -348,11 +359,16 @@ export async function executeSyncWithGovernance<T>(
           const held = await deps.billingPort.estimateAndHold(params.ctx, {
             meterKey: candidate.modelKey,
             idempotencyKey: subIdemKey,
-            estimatedInputTokens: plan.estimatedInputTokens,
-            estimatedOutputTokens: Math.max(
-              RUNTIME_HARD_CAPS.minOutputTokensForHoldFloor,
-              candidate.mergedParams.maxOutputTokens,
-            ),
+            estimatedUsage: {
+              mode: 'LLM_TOKEN',
+              inputUncachedTokens: plan.estimatedInputTokens,
+              inputCachedTokens: 0,
+              cacheWriteTokens: 0,
+              outputTokens: Math.max(
+                RUNTIME_HARD_CAPS.minOutputTokensForHoldFloor,
+                candidate.mergedParams.maxOutputTokens,
+              ),
+            },
             bizRefId: invocationId,
           });
           activeHold = {
@@ -381,10 +397,13 @@ export async function executeSyncWithGovernance<T>(
           : {
               ...(await deps.billingPort.settleCommit(params.ctx, {
                 holdId: activeHold!.holdId,
-                inputUncachedTokens: outcome.usage.inputUncachedTokens,
-                inputCachedTokens: outcome.usage.inputCachedTokens,
-                cacheWriteTokens: outcome.usage.cacheWriteTokens,
-                outputTokens: outcome.usage.outputTokens,
+                actualUsage: {
+                  mode: 'LLM_TOKEN',
+                  inputUncachedTokens: outcome.usage.inputUncachedTokens,
+                  inputCachedTokens: outcome.usage.inputCachedTokens,
+                  cacheWriteTokens: outcome.usage.cacheWriteTokens,
+                  outputTokens: outcome.usage.outputTokens,
+                },
               })),
               costUnpriced: false,
             };

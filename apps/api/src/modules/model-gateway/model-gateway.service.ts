@@ -2,19 +2,27 @@ import {
   AppError,
   IdFactory,
   MODEL_CAPABILITY_LABELS,
+  MODEL_PROTOCOL_MANIFEST,
+  MODEL_TYPE_LABELS,
   PLATFORM_TENANT_ID,
   buildModelKey,
+  parseModelConfigByType,
   sanitizeModelSlug,
   type AutoTierRules,
+  type EmbeddingModelConfig,
   type ModelAssetId,
+  type ModelBillingMode,
   type ModelCapability,
+  type ModelConfigJson,
   type ModelEntityStatus,
   type ModelInvocationLogId,
   type ModelInvocationStatus,
   type ModelProviderId,
   type ModelProviderPreset,
   type ModelResourcePool,
+  type ModelType,
   type ModelWireProtocol,
+  type PlanConcurrencyMap,
   type PricingMeterEntity,
   type RoutingMode,
   type TenantContext,
@@ -27,6 +35,7 @@ import {
   modelRoutingProfileRepository,
   withPlatformAdminTransaction,
   type LingShuDb,
+  type ModelAssetRow,
   type ModelProviderRow,
 } from '@lingshu/db';
 import {
@@ -71,19 +80,78 @@ function toSafeProviderDto(row: ModelProviderRow, modelCount: number) {
   };
 }
 
-/** 构造 985 计价状态摘要（原位配价展示用） */
+/** 构造 985 计价状态摘要（原位配价展示用，同时兼容 LLM_TOKEN 与 FLAT_UNIT） */
 function summarizeMeter(meter: PricingMeterEntity | null) {
   if (!meter) {
-    return { meterStatus: 'UNPRICED' as const, inputUncachedPricePerMillionMicros: null, inputCachedPricePerMillionMicros: null, cacheWritePricePerMillionMicros: null, outputPricePerMillionMicros: null };
+    return {
+      meterStatus: 'UNPRICED' as const,
+      meterMode: null,
+      unitName: null,
+      unitCostMicros: null,
+      pointsPerUnit: null,
+      inputUncachedPricePerMillionMicros: null,
+      inputCachedPricePerMillionMicros: null,
+      cacheWritePricePerMillionMicros: null,
+      outputPricePerMillionMicros: null,
+    };
   }
-  const cc = meter.costConfig.mode === 'LLM_TOKEN' ? meter.costConfig : null;
+  const llmCost = meter.costConfig.mode === 'LLM_TOKEN' ? meter.costConfig : null;
+  const flatCost = meter.costConfig.mode === 'FLAT_UNIT' ? meter.costConfig : null;
+  const fixedCharge = meter.chargeConfig.strategy === 'FIXED_POINTS' ? meter.chargeConfig : null;
   return {
     meterStatus: meter.status,
-    inputUncachedPricePerMillionMicros: cc?.inputUncachedPricePerMillionMicros ?? null,
-    inputCachedPricePerMillionMicros: cc?.inputCachedPricePerMillionMicros ?? null,
-    cacheWritePricePerMillionMicros: cc?.cacheWritePricePerMillionMicros ?? null,
-    outputPricePerMillionMicros: cc?.outputPricePerMillionMicros ?? null,
+    meterMode: meter.mode,
+    unitName: flatCost?.unitName ?? null,
+    unitCostMicros: flatCost?.unitCostMicros ?? null,
+    pointsPerUnit: fixedCharge?.pointsPerUnit ?? null,
+    inputUncachedPricePerMillionMicros: llmCost?.inputUncachedPricePerMillionMicros ?? null,
+    inputCachedPricePerMillionMicros: llmCost?.inputCachedPricePerMillionMicros ?? null,
+    cacheWritePricePerMillionMicros: llmCost?.cacheWritePricePerMillionMicros ?? null,
+    outputPricePerMillionMicros: llmCost?.outputPricePerMillionMicros ?? null,
   };
+}
+
+/** 978 BR-03 / COPY-03 / COPY-04：向量策略固定维度与跨族容灾红线校验 */
+function validateEmbeddingProfileConstraints(input: {
+  readonly requiredCapabilities: readonly ModelCapability[];
+  readonly embeddingDimensions?: number | null;
+  readonly allowCrossFamilyFallback?: boolean;
+  readonly orderedChainKeys: readonly string[];
+  readonly assetMap: ReadonlyMap<string, ModelAssetRow>;
+}): void {
+  if (!input.requiredCapabilities.includes('embedding')) return;
+
+  if (!input.embeddingDimensions || input.embeddingDimensions <= 0) {
+    throw AppError.validation({
+      embeddingDimensions: ['向量检索策略必须设置固定输出维度（如 1024 或 1536）'],
+    });
+  }
+
+  let baselineFamily: string | null = null;
+  for (const mk of input.orderedChainKeys) {
+    const asset = input.assetMap.get(mk);
+    if (!asset) continue;
+    const cfg = asset.configJson as Partial<EmbeddingModelConfig> | undefined;
+    const supported = cfg?.supportedDimensions ?? (cfg?.defaultDimensions ? [cfg.defaultDimensions] : []);
+    if (!supported.includes(input.embeddingDimensions)) {
+      throw AppError.validation({
+        fixedChainJson: [
+          `模型「${asset.displayName}」不支持 ${input.embeddingDimensions} 维输出，请更换模型或调整策略固定维度。`,
+        ],
+      });
+    }
+
+    const family = (cfg?.embeddingFamily?.trim() || asset.providerModelId).toLowerCase();
+    if (baselineFamily === null) {
+      baselineFamily = family;
+    } else if (family !== baselineFamily && !input.allowCrossFamilyFallback) {
+      throw AppError.validation({
+        fixedChainJson: [
+          '不同向量模型的向量空间不可混用，请仅为同一模型配置多渠道主备，避免污染知识库索引。',
+        ],
+      });
+    }
+  }
 }
 
 export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
@@ -124,8 +192,8 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
     return refs;
   }
 
-  async function loadAllLlmMetersMap(): Promise<Map<string, PricingMeterEntity>> {
-    const res = await deps.pricingService.listMetersAdmin({ mode: 'LLM_TOKEN', page: 1, pageSize: 500 });
+  async function loadAllModelMetersMap(): Promise<Map<string, PricingMeterEntity>> {
+    const res = await deps.pricingService.listMetersAdmin({ page: 1, pageSize: 500 });
     return new Map(res.items.map((m) => [m.meterKey, m]));
   }
 
@@ -168,7 +236,7 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
           protocol: input.protocol,
           baseUrl: input.baseUrl,
           encryptedApiKey: encryptApiKey(input.apiKey, deps.credentialSecret),
-          apiKeyMask: maskApiKey(input.apiKey),
+          apiKeyMask: input.apiKey.trim().length === 0 ? '无鉴权' : maskApiKey(input.apiKey),
           customHeadersJson: input.customHeaders ?? {},
           defaultTimeoutMs: input.defaultTimeoutMs ?? 60_000,
           createdBy: ctx.userId,
@@ -196,13 +264,24 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
         readonly status?: ModelEntityStatus;
       },
     ) {
-      if (input.status === 'DISABLED') {
+      if (input.protocol !== undefined || input.status === 'DISABLED') {
         const assets = await withPlatformAdminTransaction(deps.db, (tx) =>
           modelAssetRepository.listPlatform(tx, { providerId: id }),
         );
-        const refs = await findReferencingActiveProfiles(assets.map((a) => a.modelKey));
-        if (refs.length > 0) {
-          throw AppError.conflict(`该渠道下模型正被生效路由策略引用（${refs.join('、')}），请先从策略中移除后再停用`);
+        if (input.status === 'DISABLED') {
+          const refs = await findReferencingActiveProfiles(assets.map((a) => a.modelKey));
+          if (refs.length > 0) {
+            throw AppError.conflict(`该渠道下模型正被生效路由策略引用（${refs.join('、')}），请先从策略中移除后再停用`);
+          }
+        }
+        if (input.protocol !== undefined) {
+          const spec = MODEL_PROTOCOL_MANIFEST[input.protocol];
+          const incompatible = assets.filter((a) => !spec.allowedModelTypes.includes(a.modelType));
+          if (incompatible.length > 0) {
+            throw AppError.conflict(
+              `渠道协议「${spec.label}」不支持已挂载的「${MODEL_TYPE_LABELS[incompatible[0]!.modelType]}」模型（${incompatible[0]!.displayName}），请先调整或新建对应协议渠道`,
+            );
+          }
         }
       }
 
@@ -211,10 +290,10 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
           displayName: input.displayName,
           protocol: input.protocol,
           baseUrl: input.baseUrl,
-          ...(input.apiKey
+          ...(input.apiKey !== undefined
             ? {
                 encryptedApiKey: encryptApiKey(input.apiKey, deps.credentialSecret),
-                apiKeyMask: maskApiKey(input.apiKey),
+                apiKeyMask: input.apiKey.trim().length === 0 ? '无鉴权' : maskApiKey(input.apiKey),
               }
             : {}),
           customHeadersJson: input.customHeaders,
@@ -324,9 +403,9 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
         readonly providerModelId: string;
         readonly modelSlug?: string;
         readonly displayName?: string;
+        readonly modelType: ModelType;
         readonly capabilities: readonly ModelCapability[];
-        readonly contextWindowTokens?: number;
-        readonly maxOutputTokens?: number;
+        readonly configJson?: unknown;
       }>,
     ) {
       const provider = await withPlatformAdminTransaction(deps.db, (tx) =>
@@ -334,6 +413,16 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
       );
       if (!provider) throw AppError.notFound('模型渠道不存在');
 
+      const protocolSpec = MODEL_PROTOCOL_MANIFEST[provider.protocol];
+      for (const item of items) {
+        if (!protocolSpec.allowedModelTypes.includes(item.modelType)) {
+          throw AppError.validation({
+            modelType: [
+              `渠道协议「${protocolSpec.label}」仅允许挂载${protocolSpec.allowedModelTypes.map((t) => MODEL_TYPE_LABELS[t]).join(' / ')}模型`,
+            ],
+          });
+        }
+      }
       let importedCount = 0;
       let skippedCount = 0;
       const importedKeys: string[] = [];
@@ -350,12 +439,13 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
             continue;
           }
           const slug = sanitizeModelSlug(item.modelSlug || item.providerModelId) || 'model';
-          const modelKey = buildModelKey(provider.providerCode, slug);
+          const modelKey = buildModelKey(provider.providerCode, slug, item.modelType);
           const dupKey = await modelAssetRepository.findByModelKeyPlatform(tx, modelKey);
           if (dupKey) {
             skippedCount += 1;
             continue;
           }
+          const validatedConfig = parseModelConfigByType(item.modelType, item.configJson);
           await modelAssetRepository.createPlatform(tx, {
             id: IdFactory.modelAsset(),
             providerId,
@@ -363,9 +453,9 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
             providerModelId: item.providerModelId,
             modelSlug: slug,
             displayName: item.displayName?.trim() || item.providerModelId,
+            modelType: item.modelType,
             capabilities: item.capabilities.length > 0 ? item.capabilities : ['chat'],
-            contextWindowTokens: item.contextWindowTokens ?? 128_000,
-            maxOutputTokens: item.maxOutputTokens ?? 8_192,
+            configJson: validatedConfig,
             createdBy: ctx.userId,
           });
           importedCount += 1;
@@ -382,15 +472,29 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
       return { importedCount, skippedCount, importedKeys };
     },
 
-    /** 2. 模型资产管理（联查 985 计价状态） */
-    async listModels(filter?: { readonly providerId?: ModelProviderId; readonly status?: ModelEntityStatus }) {
+    /** 2. 模型资产管理（联查 985 计价状态，支持按 modelType / capability 筛选） */
+    async listModels(filter?: {
+      readonly providerId?: ModelProviderId;
+      readonly status?: ModelEntityStatus;
+      readonly modelType?: ModelType;
+      readonly capability?: ModelCapability;
+    }) {
       const [assets, providers, metersMap] = await Promise.all([
-        withPlatformAdminTransaction(deps.db, (tx) => modelAssetRepository.listPlatform(tx, filter)),
+        withPlatformAdminTransaction(deps.db, (tx) =>
+          modelAssetRepository.listPlatform(tx, {
+            providerId: filter?.providerId,
+            status: filter?.status,
+            modelType: filter?.modelType,
+          }),
+        ),
         withPlatformAdminTransaction(deps.db, (tx) => modelProviderRepository.listPlatform(tx)),
-        loadAllLlmMetersMap(),
+        loadAllModelMetersMap(),
       ]);
+      const filteredAssets = filter?.capability
+        ? assets.filter((a) => a.capabilities.includes(filter.capability!))
+        : assets;
       const providerMap = new Map(providers.map((p) => [p.id, p]));
-      return assets.map((a) => {
+      return filteredAssets.map((a) => {
         const prov = providerMap.get(a.providerId);
         const meterSummary = summarizeMeter(metersMap.get(a.modelKey) ?? null);
         return {
@@ -403,9 +507,9 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
           providerModelId: a.providerModelId,
           modelSlug: a.modelSlug,
           displayName: a.displayName,
+          modelType: a.modelType,
           capabilities: a.capabilities,
-          contextWindowTokens: a.contextWindowTokens,
-          maxOutputTokens: a.maxOutputTokens,
+          configJson: a.configJson,
           status: a.status,
           ...meterSummary,
           createdAt: a.createdAt.toISOString(),
@@ -421,9 +525,9 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
         readonly providerModelId: string;
         readonly modelSlug?: string;
         readonly displayName: string;
+        readonly modelType: ModelType;
         readonly capabilities: readonly ModelCapability[];
-        readonly contextWindowTokens?: number;
-        readonly maxOutputTokens?: number;
+        readonly configJson?: unknown;
       },
     ) {
       const provider = await withPlatformAdminTransaction(deps.db, (tx) =>
@@ -431,14 +535,30 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
       );
       if (!provider) throw AppError.notFound('所属模型渠道不存在');
 
+      const protocolSpec = MODEL_PROTOCOL_MANIFEST[provider.protocol];
+      if (!protocolSpec.allowedModelTypes.includes(input.modelType)) {
+        throw AppError.validation({
+          modelType: [
+            `渠道协议「${protocolSpec.label}」不支持「${MODEL_TYPE_LABELS[input.modelType]}」模型，请更换渠道或新建对应协议渠道`,
+          ],
+        });
+      }
+
       const slug = sanitizeModelSlug(input.modelSlug || input.providerModelId);
       if (!slug) throw AppError.validation({ modelSlug: ['模型标识片段无效'] });
 
       let modelKey: string;
       try {
-        modelKey = buildModelKey(provider.providerCode, slug);
+        modelKey = buildModelKey(provider.providerCode, slug, input.modelType);
       } catch (err) {
         throw AppError.validation({ modelSlug: [err instanceof Error ? err.message : 'modelKey 格式不合法'] });
+      }
+
+      let validatedConfig: ModelConfigJson;
+      try {
+        validatedConfig = parseModelConfigByType(input.modelType, input.configJson);
+      } catch (err) {
+        throw AppError.validation({ configJson: [err instanceof Error ? err.message : '模型配置参数校验失败'] });
       }
 
       const created = await withPlatformAdminTransaction(deps.db, async (tx) => {
@@ -451,15 +571,18 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
           providerModelId: input.providerModelId.trim(),
           modelSlug: slug,
           displayName: input.displayName.trim(),
+          modelType: input.modelType,
           capabilities: input.capabilities,
-          contextWindowTokens: input.contextWindowTokens ?? 128_000,
-          maxOutputTokens: input.maxOutputTokens ?? 8_192,
+          configJson: validatedConfig,
           createdBy: ctx.userId,
         });
       });
 
       await deps.configCache.invalidateAllInstances();
-      await writeAudit(ctx, 'model_gateway.model.create', 'model_asset', created.id, { modelKey });
+      await writeAudit(ctx, 'model_gateway.model.create', 'model_asset', created.id, {
+        modelKey,
+        modelType: input.modelType,
+      });
       return created;
     },
 
@@ -469,8 +592,7 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
       input: {
         readonly displayName?: string;
         readonly capabilities?: readonly ModelCapability[];
-        readonly contextWindowTokens?: number;
-        readonly maxOutputTokens?: number;
+        readonly configJson?: unknown;
         readonly status?: ModelEntityStatus;
       },
     ) {
@@ -479,6 +601,15 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
       );
       if (!existing) throw AppError.notFound('模型资产不存在');
 
+      let validatedConfig: ModelConfigJson | undefined;
+      if (input.configJson !== undefined) {
+        try {
+          validatedConfig = parseModelConfigByType(existing.modelType, input.configJson);
+        } catch (err) {
+          throw AppError.validation({ configJson: [err instanceof Error ? err.message : '模型配置参数校验失败'] });
+        }
+      }
+
       if (input.status === 'DISABLED') {
         const refs = await findReferencingActiveProfiles([existing.modelKey]);
         if (refs.length > 0) {
@@ -486,9 +617,53 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
         }
       }
 
+      // 978 P1-3：修改 capabilities 或 configJson 时，复检所有引用该模型的 ACTIVE 策略不变量
+      if (input.capabilities !== undefined || validatedConfig !== undefined) {
+        const nextAsset: ModelAssetRow = {
+          ...existing,
+          capabilities: input.capabilities ? [...input.capabilities] : existing.capabilities,
+          configJson: validatedConfig ?? existing.configJson,
+        };
+        const profiles = await withPlatformAdminTransaction(deps.db, (tx) =>
+          modelRoutingProfileRepository.listPlatform(tx),
+        );
+        const activeReferencing = profiles.filter(
+          (p) =>
+            p.status === 'ACTIVE' &&
+            [...p.fixedChainJson, ...p.fastChainJson, ...p.proChainJson].includes(existing.modelKey),
+        );
+        for (const p of activeReferencing) {
+          for (const reqCap of p.requiredCapabilities) {
+            if (reqCap !== 'logprobs' && !nextAsset.capabilities.includes(reqCap)) {
+              const capLabel = MODEL_CAPABILITY_LABELS[reqCap] ?? reqCap;
+              throw AppError.conflict(
+                `模型正被生效策略「${p.displayName}」引用，不可移除必需能力「${capLabel}」`,
+              );
+            }
+          }
+          if (p.requiredCapabilities.includes('embedding')) {
+            const chainAssets = await withPlatformAdminTransaction(deps.db, (tx) =>
+              modelAssetRepository.findByModelKeysPlatform(tx, p.fixedChainJson),
+            );
+            const map = new Map(chainAssets.map((a) => [a.modelKey, a]));
+            map.set(existing.modelKey, nextAsset);
+            validateEmbeddingProfileConstraints({
+              requiredCapabilities: p.requiredCapabilities,
+              embeddingDimensions: p.embeddingDimensions,
+              allowCrossFamilyFallback: p.allowCrossFamilyFallback,
+              orderedChainKeys: p.fixedChainJson,
+              assetMap: map,
+            });
+          }
+        }
+      }
+
       const updated = await withPlatformAdminTransaction(deps.db, (tx) =>
         modelAssetRepository.updatePlatform(tx, id, {
-          ...input,
+          displayName: input.displayName,
+          capabilities: input.capabilities,
+          configJson: validatedConfig,
+          status: input.status,
           updatedBy: ctx.userId,
         }),
       );
@@ -543,9 +718,20 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
         readonly tenantMaxConcurrency?: number;
         readonly tenantRpmLimit?: number;
         readonly tenantTpmLimit?: number;
+        readonly embeddingDimensions?: number | null;
+        readonly allowCrossFamilyFallback?: boolean;
+        readonly planConcurrencyJson?: PlanConcurrencyMap | null;
         readonly status?: ModelEntityStatus;
       },
     ) {
+      const isConversational = input.requiredCapabilities.some(
+        (c) => c === 'chat' || c === 'vision' || c === 'reasoning',
+      );
+      if (isConversational && input.defaultMaxOutputTokens !== undefined && input.defaultMaxOutputTokens < 64) {
+        throw AppError.validation({
+          defaultMaxOutputTokens: ['对话/视觉/推理策略的默认最大输出 Token 不能小于 64'],
+        });
+      }
       const chainKeys =
         input.routingMode === 'fixed'
           ? (input.fixedChainJson ?? [])
@@ -581,7 +767,7 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
       const uniqueKeys = [...new Set(chainKeys)];
       const [assets, metersMap] = await Promise.all([
         withPlatformAdminTransaction(deps.db, (tx) => modelAssetRepository.findByModelKeysPlatform(tx, uniqueKeys)),
-        loadAllLlmMetersMap(),
+        loadAllModelMetersMap(),
       ]);
       const assetMap = new Map(assets.map((a) => [a.modelKey, a]));
       const warnings: string[] = [];
@@ -615,6 +801,15 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
           }
         }
       }
+
+      // 978 BR-03 / COPY-03 / COPY-04：向量策略固定维度与跨族容灾红线校验
+      validateEmbeddingProfileConstraints({
+        requiredCapabilities: input.requiredCapabilities,
+        embeddingDimensions: input.embeddingDimensions,
+        allowCrossFamilyFallback: input.allowCrossFamilyFallback,
+        orderedChainKeys: input.routingMode === 'fixed' ? (input.fixedChainJson ?? []) : uniqueKeys,
+        assetMap,
+      });
 
       const saved = await withPlatformAdminTransaction(deps.db, async (tx) => {
         if (mode === 'create') {
@@ -692,13 +887,18 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
       const succeededCalls = rows.filter((r) => r.status === 'SUCCEEDED').length;
       const fallbackCalls = rows.filter((r) => r.fallbackCount > 0).length;
       const totalCostMicros = rows.reduce((sum, r) => sum + r.costCnyMicros, 0);
-      const totalChargedPoints = rows.reduce((sum, r) => sum + r.chargedPoints, 0);
+      const totalDirectChargedPoints = rows.reduce((sum, r) => sum + r.chargedPoints, 0);
+      const totalAggregatedComputedPoints = rows.reduce((sum, r) => sum + (r.computedPoints ?? 0), 0);
+      const totalChargedPoints = totalDirectChargedPoints + totalAggregatedComputedPoints;
 
       const latencies = rows.map((r) => r.totalLatencyMs).sort((a, b) => a - b);
       const p95LatencyMs = latencies.length > 0 ? latencies[Math.floor(latencies.length * 0.95)] ?? 0 : 0;
 
       const byModel = new Map<string, { calls: number; costMicros: number; tokens: number }>();
-      const byProfile = new Map<string, { calls: number; costMicros: number; points: number }>();
+      const byProfile = new Map<
+        string,
+        { calls: number; costMicros: number; points: number; directPoints: number; aggregatedPoints: number }
+      >();
       const byBucket = new Map<string, { calls: number; fallbacks: number }>();
 
       for (const r of rows) {
@@ -709,10 +909,12 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
         byModel.set(r.modelKey, m);
 
         const pk = r.profileKey ?? '直连指定模型';
-        const p = byProfile.get(pk) ?? { calls: 0, costMicros: 0, points: 0 };
+        const p = byProfile.get(pk) ?? { calls: 0, costMicros: 0, points: 0, directPoints: 0, aggregatedPoints: 0 };
         p.calls += 1;
         p.costMicros += r.costCnyMicros;
-        p.points += r.chargedPoints;
+        p.directPoints += r.chargedPoints;
+        p.aggregatedPoints += r.computedPoints ?? 0;
+        p.points += r.chargedPoints + (r.computedPoints ?? 0);
         byProfile.set(pk, p);
 
         const bucketKey = r.createdAt.toISOString().slice(0, input.window === '24h' ? 13 : 10);
@@ -729,6 +931,8 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
           p95LatencyMs,
           totalCostCnyMicros: totalCostMicros,
           totalChargedPoints,
+          totalDirectChargedPoints,
+          totalAggregatedComputedPoints,
           fallbackRateBps: totalCalls > 0 ? Math.round((fallbackCalls / totalCalls) * 10_000) : 0,
         },
         modelDistribution: [...byModel.entries()]
@@ -754,6 +958,10 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
       readonly modelKey?: string;
       readonly status?: ModelInvocationStatus;
       readonly traceId?: string;
+      readonly capabilityFamily?: string;
+      readonly billingMode?: ModelBillingMode;
+      readonly parentBizKey?: string;
+      readonly parentHoldId?: string;
     }) {
       const hours = filter.window === '24h' ? 24 : filter.window === '7d' ? 168 : filter.window === '30d' ? 720 : null;
       const since = hours ? new Date(Date.now() - hours * 60 * 60 * 1000) : undefined;

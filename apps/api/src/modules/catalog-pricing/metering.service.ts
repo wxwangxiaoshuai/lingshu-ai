@@ -6,9 +6,13 @@ import {
   type PricingMeterRuleSnapshot,
   type TenantContext,
 } from '@lingshu/shared';
-import type { CreditQueryPort } from '@lingshu/core-domains/credit';
-import type { CreditService } from '@lingshu/core-domains/credit';
-import type { ReleaseHoldResult } from '@lingshu/core-domains/credit';
+import type {
+  CreditQueryPort,
+  CreditService,
+  ReleaseHoldResult,
+  RenewHoldInput,
+  RenewHoldResult,
+} from '@lingshu/core-domains/credit';
 import {
   toPricingMeterRuleSnapshot,
   type EstimateAndHoldInput,
@@ -16,6 +20,7 @@ import {
   type MeterAndConsumeInput,
   type MeterAndConsumeResult,
   type ReleaseHoldMeteringInput,
+  type SettleAggregatedCommitInput,
   type SettleCommitInput,
   type SettleCommitResult,
 } from './domain/catalog-pricing.types.js';
@@ -181,6 +186,97 @@ export function createMeteringService(deps: MeteringServiceDeps) {
         lateCommitted: commitRes.lateCommitted,
         replayed: commitRes.replayed,
       };
+    },
+
+    /** 978 复合业务聚合结算（单笔多退少补，强校验 breakdown 汇总一致性，账实 0 误差） */
+    async settleAggregatedCommit(
+      ctx: TenantContext,
+      input: SettleAggregatedCommitInput,
+    ): Promise<SettleCommitResult> {
+      if (!Number.isInteger(input.actualPoints) || input.actualPoints < 0) {
+        throw AppError.validation({ actualPoints: ['聚合结算积分必须为非负整数'] });
+      }
+      if (!Number.isInteger(input.costCnyMicros) || input.costCnyMicros < 0) {
+        throw AppError.validation({ costCnyMicros: ['聚合结算成本必须为非负整数微元'] });
+      }
+      if (input.breakdown.length > 0) {
+        const sumPoints = input.breakdown.reduce((acc, item) => acc + item.points, 0);
+        const sumCost = input.breakdown.reduce((acc, item) => acc + item.costCnyMicros, 0);
+        if (sumPoints !== input.actualPoints || sumCost !== input.costCnyMicros) {
+          throw AppError.validation({
+            breakdown: [
+              `聚合明细加总（${sumPoints} 点 / ${sumCost} 微元）与申报总额（${input.actualPoints} 点 / ${input.costCnyMicros} 微元）不一致`,
+            ],
+          });
+        }
+      }
+      if (input.actualPoints === 0 && input.costCnyMicros > 0) {
+        throw AppError.validation({
+          actualPoints: ['存在正向采购成本时不可按零消耗释放 Hold，请核对子调用积分核算结果'],
+        });
+      }
+
+      const hold = await deps.creditQueryPort.getHoldById(ctx, input.holdId);
+      if (!hold) {
+        throw AppError.of({ code: 'CREDIT_HOLD_NOT_FOUND', httpStatus: 404, message: '预冻结记录不存在' });
+      }
+      const lockedMeta = extractLockedMeteringMeta(hold.meta);
+      const rateCardVersion = lockedMeta?.rateCardVersion ?? 1;
+
+      if (input.actualPoints === 0) {
+        if (hold.status === 'COMMITTED') {
+          throw AppError.conflict('预冻结单已结算扣款，不能以零用量重放释放', 'BILLING_IDEMPOTENCY_CONFLICT');
+        }
+        const rel = await deps.creditService.releaseHold(ctx, { holdId: input.holdId, reason: 'ZERO_USAGE' });
+        if (rel.status === 'COMMITTED') {
+          throw AppError.conflict('预冻结单已结算扣款，不能以零用量重放释放', 'BILLING_IDEMPOTENCY_CONFLICT');
+        }
+        return {
+          settledMode: 'RELEASED_ZERO_USAGE',
+          holdId: rel.holdId,
+          actualPoints: 0,
+          costCnyMicros: 0,
+          revenueCnyMicros: 0,
+          rateCardVersion,
+          isOffPeak: false,
+          replayed: rel.replayed,
+        };
+      }
+
+      const commitRes = await deps.creditService.commitHold(ctx, {
+        holdId: input.holdId,
+        actualPoints: input.actualPoints,
+        costCnyMicros: input.costCnyMicros,
+        meterKey: hold.meterKey,
+        meta: {
+          ...(input.meta ?? {}),
+          metering: {
+            rateCardVersion,
+            aggregated: true,
+            subCallCount: input.breakdown.length,
+            breakdown: input.breakdown,
+          },
+        },
+      });
+
+      return {
+        settledMode: 'COMMITTED',
+        holdId: commitRes.holdId,
+        ledgerId: commitRes.ledgerId,
+        actualPoints: commitRes.actualPoints,
+        costCnyMicros: input.costCnyMicros,
+        revenueCnyMicros: commitRes.revenueCnyMicros,
+        overdraftDelta: commitRes.overdraftDelta,
+        rateCardVersion,
+        isOffPeak: false,
+        lateCommitted: commitRes.lateCommitted,
+        replayed: commitRes.replayed,
+      };
+    },
+
+    /** 978 透传 995 长程任务探活续约 */
+    async renewHold(ctx: TenantContext, input: RenewHoldInput): Promise<RenewHoldResult> {
+      return deps.creditService.renewHold(ctx, input);
     },
 
     async releaseHold(ctx: TenantContext, input: ReleaseHoldMeteringInput): Promise<ReleaseHoldResult> {

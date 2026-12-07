@@ -202,6 +202,12 @@ export function createAuthGuards(deps: {
         req.authTenant = identity.tenant;
         req.authStores = activeStores;
         const quota = resolveTenantQuota(identity.tenant.entitlementsSnapshot);
+        const rawKbIngestConc = (identity.tenant.entitlementsSnapshot as Record<string, unknown> | null | undefined)
+          ?.kbIngestConcurrency;
+        const kbIngestConcurrency =
+          typeof rawKbIngestConc === 'number' && Number.isInteger(rawKbIngestConc) && rawKbIngestConc >= 1
+            ? rawKbIngestConc
+            : undefined;
         req.tenantContext = {
           traceId: req.traceId,
           tenantId: session.tenantId,
@@ -210,6 +216,7 @@ export function createAuthGuards(deps: {
           role: identity.user.role,
           entitlements: {
             planCode: quota.planCode,
+            ...(kbIngestConcurrency !== undefined ? { kbIngestConcurrency } : {}),
           },
         };
       };

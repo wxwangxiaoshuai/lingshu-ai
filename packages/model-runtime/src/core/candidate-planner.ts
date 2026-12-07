@@ -1,17 +1,24 @@
 import {
   AppError,
   DEFAULT_AUTO_TIER_RULES,
+  DEFAULT_KB_INGEST_PLAN_CONCURRENCY,
   PLATFORM_TENANT_ID,
+  type EmbeddingModelConfig,
+  type LlmModelConfig,
+  type ModelCapability,
   type ModelComplexityTier,
   type ModelResourcePool,
   type ModelTarget,
+  type PlanCode,
   type TenantContext,
   type TierDecisionSource,
 } from '@lingshu/shared';
+import type { ModelAssetRow, ModelRoutingProfileRow } from '@lingshu/db';
 import type {
   CandidateResolutionPlan,
   ChatMessage,
   ChatToolDefinition,
+  RateLimitConfig,
   ResolvedModelCandidate,
 } from '../types.js';
 import type { ModelRuntimeSnapshot } from '../infra/config-cache.js';
@@ -252,6 +259,161 @@ export async function resolveCandidatePlan(input: {
   };
 }
 
+/** 978 V4-04 兼容：从 asset.configJson 安全提取 maxOutputTokens（llm 缺省兜底 8192，非 llm 为 0） */
+export function extractAssetMaxOutputTokens(asset: ModelAssetRow): number {
+  if (asset.modelType !== 'llm') return 0;
+  const cfg = asset.configJson as Partial<LlmModelConfig> | null | undefined;
+  return typeof cfg?.maxOutputTokens === 'number' && cfg.maxOutputTokens > 0 ? cfg.maxOutputTokens : 8_192;
+}
+
+/**
+ * BR-07：按资源池与订阅套餐分档计算有效限流配置
+ * 优先级（kb_ingest 池）：企业版定制权益覆写 > 路由策略 planConcurrencyJson[planCode] > 默认分档表
+ */
+export function resolveEffectiveRateLimits(
+  ctx: TenantContext,
+  profile: ModelRoutingProfileRow | null,
+  pool: ModelResourcePool,
+): RateLimitConfig {
+  const baseConcurrency = profile?.tenantMaxConcurrency ?? 5;
+  const rpmLimit = profile?.tenantRpmLimit ?? 60;
+  const tpmLimit = profile?.tenantTpmLimit ?? 200_000;
+
+  if (pool !== 'kb_ingest') {
+    return { maxConcurrency: baseConcurrency, rpmLimit, tpmLimit };
+  }
+
+  const planCode: PlanCode = ctx.entitlements?.planCode ?? 'TRIAL';
+  const customEnterpriseCap =
+    planCode === 'ENTERPRISE' &&
+    typeof ctx.entitlements?.kbIngestConcurrency === 'number' &&
+    ctx.entitlements.kbIngestConcurrency >= 1
+      ? ctx.entitlements.kbIngestConcurrency
+      : undefined;
+
+  const profilePlanCap = profile?.planConcurrencyJson?.[planCode];
+  const maxConcurrency =
+    customEnterpriseCap ??
+    profilePlanCap ??
+    DEFAULT_KB_INGEST_PLAN_CONCURRENCY[planCode] ??
+    baseConcurrency;
+
+  return { maxConcurrency, rpmLimit, tpmLimit };
+}
+
+/** 978 多模态能力候选规划（embedding / rerank / ocr / moderation 共用） */
+export async function resolveModalityCandidatePlan(input: {
+  readonly ctx: TenantContext;
+  readonly target: ModelTarget;
+  readonly requiredCapability: 'embedding' | 'rerank' | 'ocr' | 'moderation';
+  readonly expectedEmbeddingDimensions?: number;
+  readonly snapshot: ModelRuntimeSnapshot;
+  readonly circuitBreaker: ModelCircuitBreaker;
+}): Promise<CandidateResolutionPlan & { readonly resolvedEmbeddingDimensions?: number }> {
+  let profile: ModelRoutingProfileRow | null = null;
+  let rawKeys: readonly string[] = [];
+  let pool: ModelResourcePool;
+  let profileDefaults = { maxOutputTokens: 0, attemptTimeoutMs: 60_000, totalTimeoutMs: 120_000 };
+  let cooldownSeconds = 60;
+  let failureThreshold = 5;
+
+  if (input.target.mode === 'model') {
+    rawKeys = [input.target.modelKey, ...(input.target.fallbackModelKeys ?? [])];
+    pool = resolveResourcePool(input.ctx, null);
+  } else {
+    profile = input.snapshot.profilesByKey.get(input.target.profileKey) ?? null;
+    if (!profile) {
+      throw AppError.of({
+        code: 'MODEL_PROFILE_NOT_FOUND',
+        httpStatus: 404,
+        message: `未找到生效的路由策略：${input.target.profileKey}`,
+      });
+    }
+    rawKeys = profile.fixedChainJson;
+    pool = resolveResourcePool(input.ctx, profile.poolOverride);
+    profileDefaults = {
+      maxOutputTokens: profile.defaultMaxOutputTokens,
+      attemptTimeoutMs: profile.attemptTimeoutMs,
+      totalTimeoutMs: profile.totalTimeoutMs,
+    };
+    cooldownSeconds = profile.circuitCooldownSeconds;
+    failureThreshold = profile.circuitFailureThreshold;
+  }
+
+  const allCandidates = await buildAvailableCandidates({
+    modelKeys: rawKeys,
+    snapshot: input.snapshot,
+    circuitBreaker: input.circuitBreaker,
+    cooldownSeconds,
+    profileDefaults,
+    requiredCapability: input.requiredCapability,
+  });
+
+  if (allCandidates.length === 0) {
+    const existsAny = rawKeys.some((k) => input.snapshot.assetsByKey.has(k));
+    throw AppError.of({
+      code: existsAny ? 'MODEL_CIRCUIT_OPEN' : 'MODEL_NOT_FOUND',
+      httpStatus: existsAny ? 503 : 404,
+      message: existsAny
+        ? '当前无可用模型通道（处于熔断保护期或缺少所需能力）'
+        : `未找到可用模型或路由策略未配置候选模型`,
+      retryable: existsAny,
+    });
+  }
+
+  let resolvedEmbeddingDimensions: number | undefined;
+  let filteredCandidates = allCandidates;
+  if (input.requiredCapability === 'embedding') {
+    const firstCfg = allCandidates[0]!.configJson as Partial<EmbeddingModelConfig> | undefined;
+    resolvedEmbeddingDimensions =
+      input.expectedEmbeddingDimensions ??
+      profile?.embeddingDimensions ??
+      firstCfg?.defaultDimensions ??
+      1024;
+
+    if (
+      profile?.embeddingDimensions &&
+      input.expectedEmbeddingDimensions &&
+      input.expectedEmbeddingDimensions !== profile.embeddingDimensions
+    ) {
+      throw AppError.of({
+        code: 'MODEL_EMBEDDING_DIMENSION_MISMATCH',
+        httpStatus: 422,
+        message: `请求向量维度（${input.expectedEmbeddingDimensions}）与策略绑定固定维度（${profile.embeddingDimensions}）不一致`,
+      });
+    }
+
+    filteredCandidates = allCandidates.filter((c) => {
+      const cfg = c.configJson as Partial<EmbeddingModelConfig> | undefined;
+      const supported = cfg?.supportedDimensions ?? (cfg?.defaultDimensions ? [cfg.defaultDimensions] : []);
+      return supported.length === 0 || supported.includes(resolvedEmbeddingDimensions!);
+    });
+    if (filteredCandidates.length === 0) {
+      throw AppError.of({
+        code: 'MODEL_EMBEDDING_DIMENSION_MISMATCH',
+        httpStatus: 422,
+        message: `候选向量模型均不支持目标维度 ${resolvedEmbeddingDimensions}`,
+      });
+    }
+  }
+
+  const rateLimits = resolveEffectiveRateLimits(input.ctx, profile, pool);
+  return {
+    callMode: input.target.mode,
+    profileKey: profile?.profileKey ?? null,
+    routingMode: profile?.routingMode ?? null,
+    resolvedTier: null,
+    tierDecisionSource: input.target.mode === 'model' ? 'direct_model' : 'fixed',
+    pool,
+    totalTimeoutMs: filteredCandidates[0]!.mergedParams.totalTimeoutMs,
+    estimatedInputTokens: 64,
+    rateLimits,
+    circuitPolicy: { failureThreshold, cooldownSeconds },
+    candidates: filteredCandidates,
+    resolvedEmbeddingDimensions,
+  };
+}
+
 async function buildAvailableCandidates(input: {
   readonly modelKeys: readonly string[];
   readonly snapshot: ModelRuntimeSnapshot;
@@ -269,31 +431,36 @@ async function buildAvailableCandidates(input: {
     readonly topP?: number;
     readonly reasoningEffort?: 'low' | 'medium' | 'high';
   };
+  readonly requiredCapability?: ModelCapability;
 }): Promise<ResolvedModelCandidate[]> {
   const result: ResolvedModelCandidate[] = [];
   for (const modelKey of input.modelKeys) {
     const asset = input.snapshot.assetsByKey.get(modelKey);
     if (!asset) continue;
+    if (input.requiredCapability && !asset.capabilities.includes(input.requiredCapability)) continue;
     const provider = input.snapshot.providersById.get(asset.providerId);
     if (!provider) continue;
 
     const allowed = await input.circuitBreaker.isAllowingTraffic(modelKey, input.cooldownSeconds);
     if (!allowed) continue;
 
+    const modelMaxOutputTokens = extractAssetMaxOutputTokens(asset);
     const mergedParams = mergeAndPruneParams({
       protocol: provider.protocol,
       capabilities: asset.capabilities,
       isReasoningOnlyModel: detectReasoningOnlyModel(asset.providerModelId),
       profileDefaults: input.profileDefaults,
       callerOverrides: input.callerOverrides,
-      modelMaxOutputTokens: asset.maxOutputTokens,
+      modelMaxOutputTokens: Math.max(1, modelMaxOutputTokens || 4_096),
     });
 
     result.push({
       modelKey: asset.modelKey,
       providerModelId: asset.providerModelId,
+      modelType: asset.modelType,
       capabilities: asset.capabilities,
-      maxOutputTokens: asset.maxOutputTokens,
+      configJson: asset.configJson,
+      maxOutputTokens: modelMaxOutputTokens,
       provider,
       mergedParams,
     });

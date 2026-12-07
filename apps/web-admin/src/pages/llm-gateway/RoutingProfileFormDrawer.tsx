@@ -1,9 +1,14 @@
 import { useEffect, useState } from 'react';
 import {
   DEFAULT_AUTO_TIER_RULES,
-  MODEL_CAPABILITY_LABELS,
+  DEFAULT_KB_INGEST_PLAN_CONCURRENCY,
   MODEL_CAPABILITIES,
+  MODEL_CAPABILITY_LABELS,
+  MODEL_RESOURCE_POOL_LABELS,
+  type EmbeddingModelConfig,
   type ModelCapability,
+  type ModelResourcePool,
+  type PlanConcurrencyMap,
   type RoutingMode,
 } from '@lingshu/shared/model-runtime';
 import {
@@ -14,6 +19,8 @@ import {
   FormField,
   InlineCallout,
   SelectInput,
+  Surface,
+  Switch,
   Text,
   TextInput,
   toast,
@@ -40,8 +47,8 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
   const [description, setDescription] = useState('');
   const [routingMode, setRoutingMode] = useState<RoutingMode>('fixed');
   const [requiredCaps, setRequiredCaps] = useState<ModelCapability[]>(['chat']);
-  const [fixedPrimary, setFixedPrimary] = useState('');
-  const [fixedBackup, setFixedBackup] = useState('');
+  const [fixedChain, setFixedChain] = useState<string[]>([]);
+  const [addModelKey, setAddModelKey] = useState('');
   const [fastPrimary, setFastPrimary] = useState('');
   const [fastBackup, setFastBackup] = useState('');
   const [proPrimary, setProPrimary] = useState('');
@@ -50,6 +57,15 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
   const [defaultMaxOut, setDefaultMaxOut] = useState('4096');
   const [attemptTimeoutMs, setAttemptTimeoutMs] = useState('45000');
   const [totalTimeoutMs, setTotalTimeoutMs] = useState('90000');
+  const [poolOverride, setPoolOverride] = useState<'__default__' | ModelResourcePool>('__default__');
+  const [embeddingDimensions, setEmbeddingDimensions] = useState('1024');
+  const [allowCrossFamilyFallback, setAllowCrossFamilyFallback] = useState(false);
+  const [planConc, setPlanConc] = useState({
+    TRIAL: String(DEFAULT_KB_INGEST_PLAN_CONCURRENCY.TRIAL),
+    LITE: String(DEFAULT_KB_INGEST_PLAN_CONCURRENCY.LITE),
+    PRO: String(DEFAULT_KB_INGEST_PLAN_CONCURRENCY.PRO),
+    ENTERPRISE: String(DEFAULT_KB_INGEST_PLAN_CONCURRENCY.ENTERPRISE),
+  });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -63,8 +79,8 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
       setDescription(p.description);
       setRoutingMode(p.routingMode);
       setRequiredCaps([...p.requiredCapabilities]);
-      setFixedPrimary(p.fixedChainJson[0] ?? '');
-      setFixedBackup(p.fixedChainJson[1] ?? '');
+      setFixedChain([...p.fixedChainJson]);
+      setAddModelKey('');
       setFastPrimary(p.fastChainJson[0] ?? '');
       setFastBackup(p.fastChainJson[1] ?? '');
       setProPrimary(p.proChainJson[0] ?? '');
@@ -73,14 +89,23 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
       setDefaultMaxOut(String(p.defaultMaxOutputTokens));
       setAttemptTimeoutMs(String(p.attemptTimeoutMs));
       setTotalTimeoutMs(String(p.totalTimeoutMs));
+      setPoolOverride(p.poolOverride ?? '__default__');
+      setEmbeddingDimensions(String(p.embeddingDimensions ?? 1024));
+      setAllowCrossFamilyFallback(Boolean(p.allowCrossFamilyFallback));
+      setPlanConc({
+        TRIAL: String(p.planConcurrencyJson?.TRIAL ?? DEFAULT_KB_INGEST_PLAN_CONCURRENCY.TRIAL),
+        LITE: String(p.planConcurrencyJson?.LITE ?? DEFAULT_KB_INGEST_PLAN_CONCURRENCY.LITE),
+        PRO: String(p.planConcurrencyJson?.PRO ?? DEFAULT_KB_INGEST_PLAN_CONCURRENCY.PRO),
+        ENTERPRISE: String(p.planConcurrencyJson?.ENTERPRISE ?? DEFAULT_KB_INGEST_PLAN_CONCURRENCY.ENTERPRISE),
+      });
     } else {
       setProfileKey('');
       setDisplayName('');
       setDescription('');
       setRoutingMode('fixed');
       setRequiredCaps(['chat']);
-      setFixedPrimary('');
-      setFixedBackup('');
+      setFixedChain([]);
+      setAddModelKey('');
       setFastPrimary('');
       setFastBackup('');
       setProPrimary('');
@@ -89,14 +114,32 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
       setDefaultMaxOut('4096');
       setAttemptTimeoutMs('45000');
       setTotalTimeoutMs('90000');
+      setPoolOverride('__default__');
+      setEmbeddingDimensions('1024');
+      setAllowCrossFamilyFallback(false);
+      setPlanConc({
+        TRIAL: String(DEFAULT_KB_INGEST_PLAN_CONCURRENCY.TRIAL),
+        LITE: String(DEFAULT_KB_INGEST_PLAN_CONCURRENCY.LITE),
+        PRO: String(DEFAULT_KB_INGEST_PLAN_CONCURRENCY.PRO),
+        ENTERPRISE: String(DEFAULT_KB_INGEST_PLAN_CONCURRENCY.ENTERPRISE),
+      });
     }
   }, [props.open, props.editingProfile]);
 
+  const isEmbeddingProfile = requiredCaps.includes('embedding');
+  const isConversational = requiredCaps.some((c) => c === 'chat' || c === 'vision' || c === 'reasoning');
   const activeModels = props.models.filter((m) => m.status === 'ACTIVE');
+  const modelMap = new Map(activeModels.map((m) => [m.modelKey, m]));
   const modelOptions = activeModels.map((m) => ({
     value: m.modelKey,
     label: `${m.displayName}（${m.meterStatus === 'ACTIVE' ? '已生效' : '未配价'}）`,
   }));
+  const addableFixedOptions = activeModels
+    .filter((m) => !fixedChain.includes(m.modelKey))
+    .map((m) => ({
+      value: m.modelKey,
+      label: `${m.displayName}（${m.meterStatus === 'ACTIVE' ? '已生效' : '未配价'}）`,
+    }));
   function buildBackupOptions(primaryKey: string) {
     return [
       { value: '__none__', label: '不配置备选模型' },
@@ -110,9 +153,46 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
       })),
     ];
   }
-  const backupModelOptions = buildBackupOptions(fixedPrimary);
   const fastBackupOptions = buildBackupOptions(fastPrimary);
   const proBackupOptions = buildBackupOptions(proPrimary);
+
+  function moveFixedItem(idx: number, delta: -1 | 1) {
+    const nextIdx = idx + delta;
+    if (nextIdx < 0 || nextIdx >= fixedChain.length) return;
+    setFixedChain((prev) => {
+      const copy = [...prev];
+      const [item] = copy.splice(idx, 1);
+      copy.splice(nextIdx, 0, item!);
+      return copy;
+    });
+  }
+
+  function validateEmbeddingDraft(chain: readonly string[]): string | null {
+    if (!isEmbeddingProfile) return null;
+    const dim = Number.parseInt(embeddingDimensions, 10);
+    if (Number.isNaN(dim) || dim < 64 || dim > 8192) {
+      return '向量检索策略必须设置 64~8192 之间的固定输出维度';
+    }
+    let baselineFamily: string | null = null;
+    for (const mk of chain) {
+      const asset = modelMap.get(mk);
+      if (!asset) continue;
+      const cfg = asset.configJson as Partial<EmbeddingModelConfig> | undefined;
+      const supported = cfg?.supportedDimensions ?? (cfg?.defaultDimensions ? [cfg.defaultDimensions] : []);
+      if (supported.length > 0 && !supported.includes(dim)) {
+        return `模型「${asset.displayName}」不支持 ${dim} 维输出，请更换模型或调整策略固定维度。`;
+      }
+      const family = (cfg?.embeddingFamily?.trim() || asset.providerModelId).toLowerCase();
+      if (baselineFamily === null) {
+        baselineFamily = family;
+      } else if (family !== baselineFamily && !allowCrossFamilyFallback) {
+        return '不同向量模型的向量空间不可混用，请仅为同一模型配置多渠道主备，避免污染知识库索引。';
+      }
+    }
+    return null;
+  }
+
+  const embeddingInlineWarning = routingMode === 'fixed' ? validateEmbeddingDraft(fixedChain) : null;
 
   function toggleCap(cap: ModelCapability) {
     setRequiredCaps((prev) =>
@@ -123,9 +203,16 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
   async function handleSubmit() {
     if (submitting) return;
     setError(null);
-    if (routingMode === 'fixed' && fixedPrimary && fixedBackup && fixedBackup !== '__none__' && fixedPrimary === fixedBackup) {
-      setError('主模型与备选故障切换模型不能相同，请选择不同模型或不配置备选模型。');
-      return;
+    if (routingMode === 'fixed') {
+      if (fixedChain.length === 0) {
+        setError('固定主备链至少需要添加 1 个主模型。');
+        return;
+      }
+      const embErr = validateEmbeddingDraft(fixedChain);
+      if (embErr) {
+        setError(embErr);
+        return;
+      }
     }
     if (routingMode === 'auto_tier') {
       if (fastPrimary && fastBackup && fastBackup !== '__none__' && fastPrimary === fastBackup) {
@@ -139,9 +226,23 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
     }
     setSubmitting(true);
     try {
-      const fixedChain = [fixedPrimary, fixedBackup].filter((v) => v && v !== '__none__');
       const fastChain = [fastPrimary, fastBackup].filter((v) => v && v !== '__none__');
       const proChain = [proPrimary, proBackup].filter((v) => v && v !== '__none__');
+      const parsedMaxOut = Number.parseInt(defaultMaxOut, 10);
+      const effectiveMaxOut = isConversational
+        ? Math.max(64, Number.isNaN(parsedMaxOut) ? 4096 : parsedMaxOut)
+        : Math.max(0, Number.isNaN(parsedMaxOut) ? 0 : parsedMaxOut);
+
+      const planConcurrencyJson: PlanConcurrencyMap | null =
+        poolOverride === 'kb_ingest'
+          ? {
+              TRIAL: Math.max(1, Number.parseInt(planConc.TRIAL, 10) || 1),
+              LITE: Math.max(1, Number.parseInt(planConc.LITE, 10) || 2),
+              PRO: Math.max(1, Number.parseInt(planConc.PRO, 10) || 5),
+              ENTERPRISE: Math.max(1, Number.parseInt(planConc.ENTERPRISE, 10) || 10),
+            }
+          : null;
+
       const payload = {
         profileKey: profileKey.trim(),
         displayName: displayName.trim(),
@@ -158,9 +259,13 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
                 inputCharThreshold: Math.max(200, Number.parseInt(inputCharThreshold, 10) || 4000),
               }
             : null,
-        defaultMaxOutputTokens: Math.max(64, Number.parseInt(defaultMaxOut, 10) || 4096),
+        defaultMaxOutputTokens: effectiveMaxOut,
         attemptTimeoutMs: Math.max(3000, Number.parseInt(attemptTimeoutMs, 10) || 45000),
         totalTimeoutMs: Math.max(5000, Number.parseInt(totalTimeoutMs, 10) || 90000),
+        poolOverride: poolOverride === '__default__' ? null : poolOverride,
+        embeddingDimensions: isEmbeddingProfile ? Number.parseInt(embeddingDimensions, 10) || 1024 : null,
+        allowCrossFamilyFallback: isEmbeddingProfile ? allowCrossFamilyFallback : false,
+        planConcurrencyJson,
       };
 
       const res = isEdit
@@ -263,31 +368,87 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
         </FormField>
 
         {routingMode === 'fixed' ? (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <FormField label="主模型" id="prf-fixed-1">
-              {(c) => (
-                <SelectInput
-                  {...c}
-                  value={fixedPrimary}
-                  onValueChange={(nextPrimary) => {
-                    setFixedPrimary(nextPrimary);
-                    if (fixedBackup === nextPrimary) setFixedBackup('');
-                  }}
-                  options={modelOptions}
-                  placeholder="选择主模型"
-                />
-              )}
-            </FormField>
-            <FormField label="备选故障切换模型" id="prf-fixed-2">
-              {(c) => (
-                <SelectInput
-                  {...c}
-                  value={fixedBackup && fixedBackup !== fixedPrimary ? fixedBackup : '__none__'}
-                  onValueChange={setFixedBackup}
-                  options={backupModelOptions}
-                />
-              )}
-            </FormField>
+          <div className="space-y-3">
+            <Text size="label" weight="medium">主备模型链（按顺序优先调用，故障自动切备）</Text>
+            {embeddingInlineWarning ? <InlineCallout tone="warn">{embeddingInlineWarning}</InlineCallout> : null}
+            {fixedChain.length > 0 ? (
+              <div className="space-y-2">
+                {fixedChain.map((mk, idx) => {
+                  const asset = modelMap.get(mk);
+                  return (
+                    <Surface
+                      key={mk}
+                      tone="subtle"
+                      padding="sm"
+                      radius="md"
+                      className="flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <Text size="label" weight="medium">
+                          {idx === 0 ? '主模型' : `备选 ${idx}`} · {asset?.displayName ?? mk}
+                        </Text>
+                        <div>
+                          <Text size="label" tone="muted" mono>{mk}</Text>
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <Button
+                          type="button"
+                          variant="text"
+                          size="sm"
+                          disabled={idx === 0}
+                          onClick={() => moveFixedItem(idx, -1)}
+                        >
+                          上移
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="text"
+                          size="sm"
+                          disabled={idx === fixedChain.length - 1}
+                          onClick={() => moveFixedItem(idx, 1)}
+                        >
+                          下移
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="text"
+                          size="sm"
+                          onClick={() => setFixedChain((prev) => prev.filter((k) => k !== mk))}
+                        >
+                          移出
+                        </Button>
+                      </div>
+                    </Surface>
+                  );
+                })}
+              </div>
+            ) : null}
+            <div className="grid grid-cols-[1fr_auto] items-end gap-2">
+              <FormField label="添加模型至路由链" id="prf-add-fixed">
+                {(c) => (
+                  <SelectInput
+                    {...c}
+                    value={addModelKey}
+                    onValueChange={setAddModelKey}
+                    options={addableFixedOptions}
+                    placeholder="选择要加入主备链的模型"
+                  />
+                )}
+              </FormField>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={!addModelKey}
+                onClick={() => {
+                  if (!addModelKey || fixedChain.includes(addModelKey)) return;
+                  setFixedChain((prev) => [...prev, addModelKey]);
+                  setAddModelKey('');
+                }}
+              >
+                添加模型
+              </Button>
+            </div>
           </div>
         ) : (
           <div className="space-y-3">
@@ -373,6 +534,90 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
             ))}
           </div>
         </div>
+
+        {isEmbeddingProfile ? (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <FormField
+              label="向量固定输出维度"
+              id="prf-emb-dim"
+              tooltip="所有主备向量模型必须支持此维度，运行时逐条强校验防止向量空间损坏。"
+            >
+              {(c) => (
+                <TextInput
+                  {...c}
+                  name="embeddingDimensions"
+                  type="number"
+                  autoComplete="off"
+                  value={embeddingDimensions}
+                  onChange={(e) => setEmbeddingDimensions(e.target.value)}
+                  placeholder="如 1024 或 1536…"
+                />
+              )}
+            </FormField>
+            <div className="flex items-end pb-1">
+              <Switch
+                checked={allowCrossFamilyFallback}
+                onCheckedChange={setAllowCrossFamilyFallback}
+                label="允许跨向量家族切换（不推荐）"
+              />
+            </div>
+          </div>
+        ) : null}
+
+        <FormField
+          label="资源隔离通道"
+          id="prf-pool"
+          tooltip="知识库入库专用通道与在线实时对话彻底隔离，并按商家订阅套餐分档控制单租户并发上限。"
+        >
+          {(c) => (
+            <SelectInput
+              {...c}
+              value={poolOverride}
+              onValueChange={(v) => setPoolOverride(v as '__default__' | ModelResourcePool)}
+              options={[
+                { value: '__default__', label: '默认（按租户套餐自动分流在线池）' },
+                { value: 'kb_ingest', label: MODEL_RESOURCE_POOL_LABELS.kb_ingest },
+                { value: 'standard', label: MODEL_RESOURCE_POOL_LABELS.standard },
+                { value: 'priority', label: MODEL_RESOURCE_POOL_LABELS.priority },
+                { value: 'platform', label: MODEL_RESOURCE_POOL_LABELS.platform },
+              ]}
+            />
+          )}
+        </FormField>
+
+        {poolOverride === 'kb_ingest' ? (
+          <div className="space-y-2">
+            <Text size="label" weight="medium">按订阅套餐分档并发上限（单租户同时入库任务数）</Text>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {(['TRIAL', 'LITE', 'PRO', 'ENTERPRISE'] as const).map((tier) => (
+                <FormField
+                  key={tier}
+                  label={
+                    tier === 'TRIAL'
+                      ? '体验版'
+                      : tier === 'LITE'
+                        ? '轻量版'
+                        : tier === 'PRO'
+                          ? '专业版'
+                          : '企业版'
+                  }
+                  id={`prf-conc-${tier}`}
+                >
+                  {(c) => (
+                    <TextInput
+                      {...c}
+                      name={`planConc_${tier}`}
+                      type="number"
+                      autoComplete="off"
+                      value={planConc[tier]}
+                      onChange={(e) => setPlanConc((prev) => ({ ...prev, [tier]: e.target.value }))}
+                    />
+                  )}
+                </FormField>
+              ))}
+            </div>
+          </div>
+        ) : null}
 
         <Divider />
 

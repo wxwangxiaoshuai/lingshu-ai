@@ -153,13 +153,13 @@ describe('packages/billing dual-track usage metering & margin simulation (AC-04,
     expect(videoRes.points).toBe(40);
     expect(videoRes.costCnyMicros).toBe(120_000);
 
-    // AC-07: 新增 3 条业务扩展点位计量规则
+    // AC-07: 新增 3 条业务扩展点位计量规则（978 升级 kb.ingest 基准预冻结为 3 点/页）
     const kbRes = calculateUsageMetering({
       rule: getRule('kb.ingest'),
       usage: { mode: 'FLAT_UNIT', quantity: 10 },
       occurredAt: peakAt,
     });
-    expect(kbRes.points).toBe(20);
+    expect(kbRes.points).toBe(30);
     expect(kbRes.costCnyMicros).toBe(50_000);
 
     const storageRes = calculateUsageMetering({

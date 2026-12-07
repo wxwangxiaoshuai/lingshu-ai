@@ -1,5 +1,9 @@
 import { useEffect, useState } from 'react';
-import { MODEL_PROTOCOL_LABELS } from '@lingshu/shared/model-runtime';
+import {
+  MODEL_BILLING_MODE_LABELS,
+  MODEL_PROTOCOL_LABELS,
+  PARENT_BIZ_KEY_LABELS,
+} from '@lingshu/shared/model-runtime';
 import { microsToYuanString } from '@lingshu/shared/money';
 import {
   Divider,
@@ -23,7 +27,7 @@ export interface InvocationDetailDrawerProps {
 }
 
 function formatModelDisplayName(modelKey: string): string {
-  return modelKey.startsWith('llm.') ? modelKey.split('.').slice(2).join('.') || modelKey : modelKey;
+  return modelKey.split('.').slice(2).join('.') || modelKey;
 }
 
 /** 640px 调用观测详情抽屉：展示路由切换轨（仅策略/多候选模式）、四维 Token 与脱敏正文摘要 */
@@ -98,7 +102,7 @@ export function InvocationDetailDrawer({ invocationId, onClose }: InvocationDeta
               </StatusBadge>
               <Tag tone="gray">{MODEL_PROTOCOL_LABELS[detail.protocol]}</Tag>
               <Tag tone={detail.billingMode === 'COST_ONLY' ? 'wathet' : 'turquoise'}>
-                {detail.billingMode === 'COST_ONLY' ? '平台内部仅记成本' : '商家能量点结算'}
+                {MODEL_BILLING_MODE_LABELS[detail.billingMode]}
               </Tag>
               {detail.resolvedTier ? (
                 <Tag tone={detail.resolvedTier === 'pro' ? 'blue' : 'gray'}>
@@ -111,6 +115,12 @@ export function InvocationDetailDrawer({ invocationId, onClose }: InvocationDeta
                 </Tag>
               ) : null}
             </div>
+
+            {detail.billingMode === 'AGGREGATED_SUB_CALL' ? (
+              <InlineCallout tone="info">
+                归属业务单：{detail.parentBizKey ? (PARENT_BIZ_KEY_LABELS[detail.parentBizKey] ?? detail.parentBizKey) : '知识库入库'}（由父任务聚合单笔结算，本次仅核算真实采购成本）
+              </InlineCallout>
+            ) : null}
 
             <Surface tone="subtle" padding="md" radius="lg" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <div>
@@ -142,8 +152,18 @@ export function InvocationDetailDrawer({ invocationId, onClose }: InvocationDeta
                 <div><Text mono weight="semibold">¥{microsToYuanString(detail.costCnyMicros)}</Text></div>
               </div>
               <div>
-                <Text size="label" tone="muted">实扣能量点</Text>
-                <div><Text mono weight="semibold">{detail.chargedPoints.toLocaleString()} 点</Text></div>
+                <Text size="label" tone="muted">
+                  {detail.billingMode === 'AGGREGATED_SUB_CALL' ? '折算归因积分' : '实扣能量点'}
+                </Text>
+                <div>
+                  <Text mono weight="semibold">
+                    {(detail.billingMode === 'AGGREGATED_SUB_CALL'
+                      ? (detail.computedPoints ?? 0)
+                      : detail.chargedPoints
+                    ).toLocaleString()}{' '}
+                    点
+                  </Text>
+                </div>
               </div>
             </Surface>
 

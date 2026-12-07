@@ -7,6 +7,8 @@ export type { UserRole };
 export interface TenantEntitlements {
   /** 租户当前生效套餐编码（缺失时按无套餐折扣 10000 bps 兜底） */
   readonly planCode?: PlanCode;
+  /** 企业版定制知识库入库并发上限覆写（从 tenants.entitlements_snapshot 透传，缺失时回落策略/套餐默认） */
+  readonly kbIngestConcurrency?: number;
 }
 
 /**

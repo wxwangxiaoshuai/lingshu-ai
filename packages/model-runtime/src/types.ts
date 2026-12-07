@@ -1,14 +1,20 @@
 import type { z } from 'zod';
 import type {
+  FileId,
   JsonRepairLevel,
+  MeteringUsageInput,
   ModelAttemptTrace,
+  ModelBillingMode,
   ModelCapability,
   ModelComplexityTier,
+  ModelConfigJson,
   ModelProviderId,
   ModelProviderPreset,
   ModelResourcePool,
   ModelTarget,
+  ModelType,
   ModelWireProtocol,
+  PricingMeterMode,
   RoutingMode,
   TenantContext,
   TierDecisionSource,
@@ -187,9 +193,9 @@ export interface DiscoveredVendorModel {
   readonly providerModelId: string;
   readonly suggestedSlug: string;
   readonly suggestedDisplayName: string;
+  readonly inferredModelType: ModelType;
   readonly inferredCapabilities: readonly ModelCapability[];
-  readonly contextWindowTokens: number;
-  readonly maxOutputTokens: number;
+  readonly defaultConfigJson: ModelConfigJson;
 }
 
 export interface DiscoveredVendorModelsResult {
@@ -199,17 +205,186 @@ export interface DiscoveredVendorModelsResult {
   readonly models: readonly DiscoveredVendorModel[];
 }
 
+/** 978 复合业务聚合子调用计费上下文（如 kb.ingest） */
+export interface SubCallBillingContext {
+  readonly mode: 'AGGREGATE_TO_PARENT';
+  /** 父业务键（如 kb.ingest） */
+  readonly parentBizKey: string;
+  /** 父级 995 预冻结单 ID（用于对账归因） */
+  readonly parentHoldId: string;
+}
+
+/** 978 多模态原语统一执行元信息 */
+export interface ModalityExecutionMeta {
+  readonly invocationId: string;
+  readonly modelKey: string;
+  readonly protocol: ModelWireProtocol;
+  readonly usage: NormalizedTokenUsage;
+  readonly latencyMs: number;
+  readonly attempts: readonly ModelAttemptTrace[];
+}
+
+/** 978 多模态原语统一计费摘要 */
+export interface ModalityBillingSummary {
+  readonly billingMode: ModelBillingMode;
+  readonly points: number;
+  readonly costCnyMicros: number;
+}
+
+/** 978 Embedding 原语契约 */
+export interface EmbeddingEmbedRequest {
+  readonly target: ModelTarget;
+  readonly idempotencyKey: string;
+  readonly text: string;
+  readonly dimensions?: number;
+  readonly normalizeL2?: boolean;
+  readonly billingContext?: SubCallBillingContext;
+  readonly signal?: AbortSignal;
+}
+
+export interface EmbeddingEmbedResult {
+  readonly vector: readonly number[];
+  readonly dimensions: number;
+  readonly meta: ModalityExecutionMeta;
+  readonly billingSummary: ModalityBillingSummary;
+}
+
+export interface EmbeddingEmbedBatchRequest {
+  readonly target: ModelTarget;
+  readonly idempotencyKey: string;
+  readonly texts: readonly string[];
+  readonly dimensions?: number;
+  readonly normalizeL2?: boolean;
+  readonly billingContext?: SubCallBillingContext;
+  readonly signal?: AbortSignal;
+}
+
+export interface EmbeddingEmbedBatchResult {
+  readonly vectors: readonly (readonly number[])[];
+  readonly dimensions: number;
+  readonly batchCount: number;
+  readonly meta: ModalityExecutionMeta;
+  readonly billingSummary: ModalityBillingSummary;
+}
+
+/** 978 Rerank 原语契约 */
+export interface RerankRequest {
+  readonly target: ModelTarget;
+  readonly idempotencyKey: string;
+  readonly query: string;
+  readonly documents: readonly string[];
+  readonly topN?: number;
+  readonly returnDocuments?: boolean;
+  readonly billingContext?: SubCallBillingContext;
+  readonly signal?: AbortSignal;
+}
+
+export interface RerankResultItem {
+  readonly index: number;
+  readonly relevanceScore: number;
+  readonly relevanceBps: number;
+  readonly document?: string;
+}
+
+export interface RerankResult {
+  readonly results: readonly RerankResultItem[];
+  readonly meta: ModalityExecutionMeta;
+  readonly billingSummary: ModalityBillingSummary;
+}
+
+/** 978 OCR 原语契约 */
+export type OcrEngineType = 'paddleocr' | 'zhipu_layout' | 'cloud_aliyun' | 'vlm_fallback';
+
+export interface OcrParseSource {
+  readonly cosFileId?: FileId;
+  readonly signedUrl?: string;
+  readonly buffer?: Uint8Array;
+  readonly mimeType: string;
+  readonly fileName?: string;
+}
+
+export interface OcrPageBlock {
+  readonly pageNumber: number;
+  readonly content: string;
+  readonly tables?: readonly string[];
+}
+
+export interface OcrParseRequest {
+  readonly target: ModelTarget;
+  readonly idempotencyKey: string;
+  readonly source: OcrParseSource;
+  readonly outputFormat?: 'markdown' | 'plain_text' | 'structured_json';
+  readonly pageRange?: { readonly start: number; readonly end: number };
+  readonly estimatedPages?: number;
+  readonly billingContext?: SubCallBillingContext;
+  readonly signal?: AbortSignal;
+}
+
+export interface OcrParseResult {
+  readonly markdown: string;
+  readonly pages: readonly OcrPageBlock[];
+  readonly pageCount: number;
+  readonly engineType: OcrEngineType;
+  readonly meta: ModalityExecutionMeta;
+  readonly billingSummary: ModalityBillingSummary;
+}
+
+/** 978 Moderation 原语契约 */
+export type ModerationDecision = 'pass' | 'review' | 'block';
+
+export type ModerationCategoryKey = 'porn' | 'politics' | 'violence' | 'illegal' | 'qr_risk' | 'other';
+
+export interface ModerationCategoryScore {
+  readonly category: ModerationCategoryKey;
+  readonly label: string;
+  readonly scoreBps: number;
+  readonly flagged: boolean;
+}
+
+export type ModerationItem =
+  | { readonly type: 'text'; readonly text: string }
+  | {
+      readonly type: 'image';
+      readonly cosFileId?: FileId;
+      readonly imageUrl?: string;
+      readonly mimeType?: string;
+    };
+
+export interface ModerationCheckRequest {
+  readonly target: ModelTarget;
+  readonly idempotencyKey: string;
+  readonly items: readonly ModerationItem[];
+  readonly policyProfile?: {
+    readonly reviewBps?: number;
+    readonly blockBps?: number;
+  };
+  readonly billingContext?: SubCallBillingContext;
+  readonly signal?: AbortSignal;
+}
+
+export interface ModerationCheckResult {
+  readonly decision: ModerationDecision;
+  readonly categories: readonly ModerationCategoryScore[];
+  readonly reasonSummary: string;
+  readonly meta: ModalityExecutionMeta;
+  readonly billingSummary: ModalityBillingSummary;
+}
+
 /** 985/995 计费对接 Port（由 apps/api 显式注入，避免循环依赖） */
 export interface ModelBillingPort {
-  getActiveMeterPolicy(meterKey: string): Promise<{ readonly active: boolean; readonly freeOnFailure: boolean }>;
+  getActiveMeterPolicy(meterKey: string): Promise<{
+    readonly active: boolean;
+    readonly freeOnFailure: boolean;
+    readonly mode?: PricingMeterMode;
+  }>;
 
   estimateAndHold(
     ctx: TenantContext,
     input: {
       readonly meterKey: string;
       readonly idempotencyKey: string;
-      readonly estimatedInputTokens: number;
-      readonly estimatedOutputTokens: number;
+      readonly estimatedUsage: MeteringUsageInput;
+      readonly ttlSeconds?: number;
       readonly bizRefId?: string;
     },
   ): Promise<{ readonly holdId: string }>;
@@ -218,10 +393,7 @@ export interface ModelBillingPort {
     ctx: TenantContext,
     input: {
       readonly holdId: string;
-      readonly inputUncachedTokens: number;
-      readonly inputCachedTokens: number;
-      readonly cacheWriteTokens: number;
-      readonly outputTokens: number;
+      readonly actualUsage: MeteringUsageInput;
     },
   ): Promise<{ readonly ledgerId?: string; readonly actualPoints: number; readonly costCnyMicros: number }>;
 
@@ -234,13 +406,41 @@ export interface ModelBillingPort {
     },
   ): Promise<void>;
 
+  /** 978 新增：聚合子调用实算（纯读 985 ACTIVE 规则 + calculateUsageMetering，不触碰 995 账本） */
+  calculateSubCallMetering(
+    ctx: TenantContext,
+    input: {
+      readonly meterKey: string;
+      readonly actualUsage: MeteringUsageInput;
+    },
+  ): Promise<{ readonly points: number; readonly costCnyMicros: number }>;
+
   calculatePlatformCost(input: {
     readonly meterKey: string;
-    readonly inputUncachedTokens: number;
-    readonly inputCachedTokens: number;
-    readonly cacheWriteTokens: number;
-    readonly outputTokens: number;
+    readonly actualUsage: MeteringUsageInput;
   }): Promise<{ readonly costCnyMicros: number } | null>;
+
+  /** 978 新增：透传 985/995 长程任务 Hold 心跳续约 */
+  renewHold(
+    ctx: TenantContext,
+    input: { readonly holdId: string; readonly extendSeconds: number; readonly maxLifetimeSeconds?: number },
+  ): Promise<{ readonly renewed: boolean; readonly status: string }>;
+}
+
+/**
+ * 978 新增：租户隔离的 COS 文件解析 Port（由 apps/api 复用 993 FileQueryPort 注入 PipelineDeps）
+ * 强制以 ctx.tenantId 显式校验文件归属，杜绝跨租户 cosFileId 越权访问（IDOR）
+ */
+export interface ModelFileResolverPort {
+  resolveFileForInference(
+    ctx: TenantContext,
+    fileId: FileId,
+  ): Promise<{
+    readonly signedUrl: string;
+    readonly mimeType: string;
+    readonly sizeBytes: number;
+    readonly fileName?: string;
+  }>;
 }
 
 /** 可插拔输入合规门禁 Port */
@@ -295,6 +495,19 @@ export interface ModelRuntimeClient {
     noul(ctx: TenantContext, req: JevNoulRequest): Promise<JevNoulResult>;
     score(ctx: TenantContext, req: JevScoreRequest): Promise<JevScoreResult>;
   };
+  readonly embedding: {
+    embed(ctx: TenantContext, req: EmbeddingEmbedRequest): Promise<EmbeddingEmbedResult>;
+    embedBatch(ctx: TenantContext, req: EmbeddingEmbedBatchRequest): Promise<EmbeddingEmbedBatchResult>;
+  };
+  readonly rerank: {
+    rerank(ctx: TenantContext, req: RerankRequest): Promise<RerankResult>;
+  };
+  readonly ocr: {
+    parse(ctx: TenantContext, req: OcrParseRequest): Promise<OcrParseResult>;
+  };
+  readonly moderation: {
+    check(ctx: TenantContext, req: ModerationCheckRequest): Promise<ModerationCheckResult>;
+  };
   readonly adminOps: {
     probeProvider(provider: DecryptedProviderConfig): Promise<{ ok: boolean; latencyMs: number; errorReason?: string }>;
     discoverVendorModels(provider: DecryptedProviderConfig): Promise<DiscoveredVendorModelsResult>;
@@ -310,7 +523,9 @@ export interface RateLimitConfig {
 export interface ResolvedModelCandidate {
   readonly modelKey: string;
   readonly providerModelId: string;
+  readonly modelType: ModelType;
   readonly capabilities: readonly ModelCapability[];
+  readonly configJson: ModelConfigJson;
   readonly maxOutputTokens: number;
   readonly provider: DecryptedProviderConfig;
   readonly mergedParams: MergedParams;

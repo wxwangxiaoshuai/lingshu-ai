@@ -1,19 +1,27 @@
 import type {
   AutoTierRules,
   ModelAttemptTrace,
+  ModelBillingMode,
   ModelCapability,
+  ModelConfigJson,
   ModelEntityStatus,
   ModelInvocationStatus,
   ModelProviderPreset,
+  ModelResourcePool,
   ModelTarget,
+  ModelType,
   ModelWireProtocol,
   PagedResult,
+  PlanConcurrencyMap,
+  PricingMeterMode,
   RoutingMode,
   RoutingProfileType,
 } from '@lingshu/shared';
 import { adminFetch } from '../api-client';
 
 export interface AdminProviderPresetDto {
+  readonly id: string;
+  readonly serviceType: ModelType;
   readonly preset: ModelProviderPreset;
   readonly displayName: string;
   readonly defaultProtocol: ModelWireProtocol;
@@ -50,11 +58,15 @@ export interface AdminModelAssetDto {
   readonly providerModelId: string;
   readonly modelSlug: string;
   readonly displayName: string;
+  readonly modelType: ModelType;
   readonly capabilities: readonly ModelCapability[];
-  readonly contextWindowTokens: number;
-  readonly maxOutputTokens: number;
+  readonly configJson: ModelConfigJson;
   readonly status: ModelEntityStatus;
   readonly meterStatus: 'ACTIVE' | 'DRAFT' | 'DISABLED' | 'UNPRICED';
+  readonly meterMode: PricingMeterMode | null;
+  readonly unitName: string | null;
+  readonly unitCostMicros: number | null;
+  readonly pointsPerUnit: number | null;
   readonly inputUncachedPricePerMillionMicros: number | null;
   readonly inputCachedPricePerMillionMicros: number | null;
   readonly cacheWritePricePerMillionMicros: number | null;
@@ -80,9 +92,13 @@ export interface AdminRoutingProfileDto {
   readonly totalTimeoutMs: number;
   readonly circuitFailureThreshold: number;
   readonly circuitCooldownSeconds: number;
+  readonly poolOverride: ModelResourcePool | null;
   readonly tenantMaxConcurrency: number;
   readonly tenantRpmLimit: number;
   readonly tenantTpmLimit: number;
+  readonly embeddingDimensions: number | null;
+  readonly allowCrossFamilyFallback: boolean;
+  readonly planConcurrencyJson: PlanConcurrencyMap | null;
   readonly status: ModelEntityStatus;
   readonly circuitStates: Record<string, string>;
 }
@@ -94,6 +110,8 @@ export interface AdminOverviewMetricsDto {
     readonly p95LatencyMs: number;
     readonly totalCostCnyMicros: number;
     readonly totalChargedPoints: number;
+    readonly totalDirectChargedPoints?: number;
+    readonly totalAggregatedComputedPoints?: number;
     readonly fallbackRateBps: number;
   };
   readonly modelDistribution: ReadonlyArray<{
@@ -107,6 +125,8 @@ export interface AdminOverviewMetricsDto {
     readonly calls: number;
     readonly costMicros: number;
     readonly points: number;
+    readonly directPoints?: number;
+    readonly aggregatedPoints?: number;
   }>;
   readonly trend: ReadonlyArray<{
     readonly bucket: string;
@@ -135,8 +155,11 @@ export interface AdminInvocationSummaryDto {
   readonly totalLatencyMs: number;
   readonly status: ModelInvocationStatus;
   readonly errorCode: string | null;
-  readonly billingMode: 'CREDIT_HOLD_COMMIT' | 'COST_ONLY';
+  readonly billingMode: ModelBillingMode;
   readonly chargedPoints: number;
+  readonly computedPoints: number | null;
+  readonly parentBizKey: string | null;
+  readonly parentHoldId: string | null;
   readonly costCnyMicros: number;
   readonly jsonRepairLevel: string | null;
   readonly jevCalibrated: boolean | null;
@@ -153,9 +176,9 @@ export interface DiscoveredModelItemDto {
   readonly providerModelId: string;
   readonly suggestedSlug: string;
   readonly suggestedDisplayName: string;
+  readonly inferredModelType: ModelType;
   readonly inferredCapabilities: readonly ModelCapability[];
-  readonly contextWindowTokens: number;
-  readonly maxOutputTokens: number;
+  readonly defaultConfigJson: ModelConfigJson;
   readonly alreadyImported: boolean;
 }
 
@@ -172,6 +195,10 @@ export const adminModelGatewayApi = {
     trafficSource?: 'all' | 'merchant' | 'platform';
     status?: ModelInvocationStatus;
     traceId?: string;
+    capabilityFamily?: string;
+    billingMode?: ModelBillingMode;
+    parentBizKey?: string;
+    parentHoldId?: string;
   }) {
     const q = new URLSearchParams();
     q.set('page', String(params.page));
@@ -180,6 +207,10 @@ export const adminModelGatewayApi = {
     if (params.trafficSource) q.set('trafficSource', params.trafficSource);
     if (params.status) q.set('status', params.status);
     if (params.traceId) q.set('traceId', params.traceId);
+    if (params.capabilityFamily) q.set('capabilityFamily', params.capabilityFamily);
+    if (params.billingMode) q.set('billingMode', params.billingMode);
+    if (params.parentBizKey) q.set('parentBizKey', params.parentBizKey);
+    if (params.parentHoldId) q.set('parentHoldId', params.parentHoldId);
     return adminFetch<PagedResult<AdminInvocationSummaryDto>>(
       `/api/v1/admin/model-gateway/invocations?${q.toString()}`,
     );
@@ -204,6 +235,7 @@ export const adminModelGatewayApi = {
     protocol: ModelWireProtocol;
     baseUrl: string;
     apiKey: string;
+    customHeaders?: Record<string, string>;
     defaultTimeoutMs?: number;
   }) {
     return adminFetch<AdminModelProviderDto>('/api/v1/admin/model-gateway/providers', {
@@ -214,7 +246,14 @@ export const adminModelGatewayApi = {
 
   updateProvider(
     id: string,
-    body: { displayName?: string; protocol?: ModelWireProtocol; baseUrl?: string; apiKey?: string; status?: ModelEntityStatus },
+    body: {
+      displayName?: string;
+      protocol?: ModelWireProtocol;
+      baseUrl?: string;
+      apiKey?: string;
+      customHeaders?: Record<string, string>;
+      status?: ModelEntityStatus;
+    },
   ) {
     return adminFetch<AdminModelProviderDto>(`/api/v1/admin/model-gateway/providers/${encodeURIComponent(id)}`, {
       method: 'PATCH',
@@ -253,7 +292,9 @@ export const adminModelGatewayApi = {
       providerModelId: string;
       modelSlug?: string;
       displayName?: string;
+      modelType: ModelType;
       capabilities: readonly ModelCapability[];
+      configJson?: Record<string, unknown>;
     }>,
   ) {
     return adminFetch<{ importedCount: number; skippedCount: number; importedKeys: readonly string[] }>(
@@ -262,10 +303,17 @@ export const adminModelGatewayApi = {
     );
   },
 
-  listModels(params?: { providerId?: string; status?: ModelEntityStatus }) {
+  listModels(params?: {
+    providerId?: string;
+    status?: ModelEntityStatus;
+    modelType?: ModelType;
+    capability?: ModelCapability;
+  }) {
     const q = new URLSearchParams();
     if (params?.providerId) q.set('providerId', params.providerId);
     if (params?.status) q.set('status', params.status);
+    if (params?.modelType) q.set('modelType', params.modelType);
+    if (params?.capability) q.set('capability', params.capability);
     const suffix = q.toString() ? `?${q.toString()}` : '';
     return adminFetch<AdminModelAssetDto[]>(`/api/v1/admin/model-gateway/models${suffix}`);
   },
@@ -275,9 +323,9 @@ export const adminModelGatewayApi = {
     providerModelId: string;
     modelSlug?: string;
     displayName: string;
+    modelType: ModelType;
     capabilities: readonly ModelCapability[];
-    contextWindowTokens?: number;
-    maxOutputTokens?: number;
+    configJson?: Record<string, unknown>;
   }) {
     return adminFetch<AdminModelAssetDto>('/api/v1/admin/model-gateway/models', {
       method: 'POST',
@@ -290,8 +338,7 @@ export const adminModelGatewayApi = {
     body: {
       displayName?: string;
       capabilities?: readonly ModelCapability[];
-      contextWindowTokens?: number;
-      maxOutputTokens?: number;
+      configJson?: Record<string, unknown>;
       status?: ModelEntityStatus;
     },
   ) {
@@ -350,6 +397,77 @@ export const adminModelGatewayApi = {
     }>('/api/v1/admin/model-gateway/playground/jev', {
       method: 'POST',
       body: JSON.stringify(body),
+    });
+  },
+
+  playgroundEmbedding(
+    body: { target: ModelTarget; textA: string; textB: string; dimensions?: number },
+    signal?: AbortSignal,
+  ) {
+    return adminFetch<{
+      dimensions: number;
+      vectorAPreview: readonly number[];
+      cosineSimilarity: number;
+      similarityPercent: number;
+      meta: { modelKey: string; latencyMs: number; usage?: { inputUncachedTokens: number } };
+      billingSummary?: { costCnyMicros: number };
+    }>('/api/v1/admin/model-gateway/playground/embedding', {
+      method: 'POST',
+      body: JSON.stringify(body),
+      signal,
+    });
+  },
+
+  playgroundRerank(
+    body: { target: ModelTarget; query: string; documents: readonly string[]; topN?: number },
+    signal?: AbortSignal,
+  ) {
+    return adminFetch<{
+      results: ReadonlyArray<{ index: number; relevanceScore: number; relevanceBps: number; document?: string }>;
+      meta: { modelKey: string; latencyMs: number };
+    }>('/api/v1/admin/model-gateway/playground/rerank', {
+      method: 'POST',
+      body: JSON.stringify(body),
+      signal,
+    });
+  },
+
+  playgroundOcr(
+    body: {
+      target: ModelTarget;
+      sampleId?: 'menu_table' | 'invoice_scan';
+      fileBase64?: string;
+      mimeType?: string;
+      fileName?: string;
+      outputFormat?: 'markdown' | 'plain_text' | 'structured_json';
+    },
+    signal?: AbortSignal,
+  ) {
+    return adminFetch<{
+      markdown: string;
+      pageCount: number;
+      engineType: string;
+      meta: { modelKey: string; latencyMs: number };
+    }>('/api/v1/admin/model-gateway/playground/ocr', {
+      method: 'POST',
+      body: JSON.stringify(body),
+      signal,
+    });
+  },
+
+  playgroundModeration(
+    body: { target: ModelTarget; text?: string; sampleImageId?: 'clean_product' | 'promo_poster' },
+    signal?: AbortSignal,
+  ) {
+    return adminFetch<{
+      decision: 'pass' | 'review' | 'block';
+      categories: ReadonlyArray<{ category: string; label: string; scoreBps: number; flagged: boolean }>;
+      reasonSummary: string;
+      meta: { modelKey: string; latencyMs: number };
+    }>('/api/v1/admin/model-gateway/playground/moderation', {
+      method: 'POST',
+      body: JSON.stringify(body),
+      signal,
     });
   },
 };

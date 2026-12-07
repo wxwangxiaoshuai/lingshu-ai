@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>检索、解析与安全审核模型引擎技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#sec-arch">设计原则与架构</a>
+        <a href="#sec-data">增量数据结构</a>
+        <a href="#sec-flow">聚合结算与续约链路</a>
+        <a href="#sec-modules">核心模块与契约</a>
+        <a href="#sec-code">变更清单与核心代码</a>
+        <a href="#sec-summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">检索、解析与安全审核模型引擎</h1>
+          <p class="hero-lead">在统一模型执行底座上增量扩展 Embedding、Reranker、OCR 与 Moderation 四大强类型原语，建立底层全原子实算 + 复合业务聚合结算 + 长程预冻结心跳续约闭环，并通过独立入库池按订阅套餐分档隔离离线与实时流量。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 560 220" role="img" aria-label="多模态能力族、隔离治理管线与聚合结算架构示意图" xmlns="http://www.w3.org/2000/svg">
+              <rect x="12" y="14" width="146" height="192" rx="10" fill="none" stroke="var(--doc-border)" stroke-width="1.5"/>
+              <text x="85" y="36" text-anchor="middle" fill="var(--doc-muted)" font-size="11" font-weight="600">四大强类型原语</text>
+              <rect x="24" y="48" width="122" height="30" rx="6" fill="var(--doc-brand-soft)" stroke="var(--doc-brand)" stroke-width="1.2"/>
+              <text x="85" y="67" text-anchor="middle" fill="var(--doc-text)" font-size="11.5" font-weight="600">embedding</text>
+              <rect x="24" y="86" width="122" height="30" rx="6" fill="var(--doc-surface)" stroke="var(--doc-border)" stroke-width="1.2"/>
+              <text x="85" y="105" text-anchor="middle" fill="var(--doc-text)" font-size="11.5">rerank</text>
+              <rect x="24" y="124" width="122" height="30" rx="6" fill="var(--doc-surface)" stroke="var(--doc-border)" stroke-width="1.2"/>
+              <text x="85" y="143" text-anchor="middle" fill="var(--doc-text)" font-size="11.5">ocr (云/开源/VLM)</text>
+              <rect x="24" y="162" width="122" height="30" rx="6" fill="var(--doc-surface)" stroke="var(--doc-border)" stroke-width="1.2"/>
+              <text x="85" y="181" text-anchor="middle" fill="var(--doc-text)" font-size="11.5">moderation</text>
+
+              <line x1="158" y1="110" x2="188" y2="110" stroke="var(--doc-brand)" stroke-width="1.8"/>
+              <polygon points="188,106 196,110 188,114" fill="var(--doc-brand)"/>
+
+              <rect x="198" y="14" width="168" height="192" rx="10" fill="var(--doc-surface)" stroke="var(--doc-brand)" stroke-width="1.6"/>
+              <text x="282" y="36" text-anchor="middle" fill="var(--doc-brand)" font-size="11.5" font-weight="700">多模态统一治理管线</text>
+              <text x="282" y="64" text-anchor="middle" fill="var(--doc-text)" font-size="11">维度 &amp; 同模型族红线</text>
+              <text x="282" y="92" text-anchor="middle" fill="var(--doc-text)" font-size="11">kb_ingest 套餐分档限流</text>
+              <text x="282" y="120" text-anchor="middle" fill="var(--doc-text)" font-size="11">分布式熔断 &amp; 自动分批</text>
+              <text x="282" y="148" text-anchor="middle" fill="var(--doc-text)" font-size="11">三轨计费 &amp; Watchdog 续约</text>
+              <text x="282" y="176" text-anchor="middle" fill="var(--doc-muted)" font-size="10.5">零 Base64 脱敏异步观测</text>
+
+              <line x1="366" y1="74" x2="396" y2="74" stroke="var(--doc-brand)" stroke-width="1.6"/>
+              <polygon points="396,70 404,74 396,78" fill="var(--doc-brand)"/>
+              <line x1="366" y1="152" x2="396" y2="152" stroke="var(--doc-muted)" stroke-width="1.5"/>
+              <polygon points="396,148 404,152 396,156" fill="var(--doc-muted)"/>
+
+              <rect x="406" y="24" width="142" height="86" rx="10" fill="var(--doc-brand-soft)" stroke="var(--doc-brand)" stroke-width="1.4"/>
+              <text x="477" y="48" text-anchor="middle" fill="var(--doc-brand)" font-size="11.5" font-weight="700">聚合结算与续约</text>
+              <text x="477" y="70" text-anchor="middle" fill="var(--doc-text)" font-size="10.5">settleAggregatedCommit</text>
+              <text x="477" y="92" text-anchor="middle" fill="var(--doc-muted)" font-size="10">单行 FOR UPDATE renewHold</text>
+
+              <rect x="406" y="124" width="142" height="76" rx="10" fill="none" stroke="var(--doc-border)" stroke-width="1.4"/>
+              <text x="477" y="148" text-anchor="middle" fill="var(--doc-text)" font-size="11.5" font-weight="600">PG16 + Redis 7</text>
+              <text x="477" y="170" text-anchor="middle" fill="var(--doc-muted)" font-size="10">4 表增量列与局部索引</text>
+              <text x="477" y="188" text-anchor="middle" fill="var(--doc-muted)" font-size="10">4 池独立 ZSET 限流</text>
+            </svg>
+          </div>
+          <figcaption>四大能力原语经统一多模态治理管线收敛协议差异、流量隔离与聚合账实对账</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="sec-arch">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>复用优先、零平行资产表</strong>：直接复用既有 4 张模型网关表，仅通过可空 JSONB 列承载能力专属参数，支持 VLM 等多能力模型同时服务视觉与文档解析。</li>
+            <li><strong>底层全原子计费 + 复合业务聚合</strong>：每个新增模型具备 1:1 自然键与生效单价；独立调用走自身预冻结结算，复合入库任务按子调用实算成本与积分，由父单单笔汇总扣费，杜绝毛利倒挂与账实失真。</li>
+            <li><strong>离线与实时彻底物理池隔离</strong>：新增 <code>kb_ingest</code> 独立限流池，按订阅套餐（TRIAL 1 / LITE 2 / PRO 5 / ENTERPRISE 10，支持企业版定制覆写）分档控制单租户并发，绝不挤占实时对话额度。</li>
+            <li><strong>向量空间与内容安全硬红线</strong>：向量策略强制固定维度并默认禁止跨向量模型族 Fallback（以 <code>embeddingFamily ?? providerModelId</code> 判定家族）；内容安全审核全通道不可用时严格 Fail-Close，不静默放行。</li>
+            <li><strong>零新增外部 SDK 依赖</strong>：重排、开源/商业云文档解析与内容安全驱动均基于 Node 24 原生 <code>fetch</code> 与既有视觉执行器实现，全仓继续由 L3 门禁阻断外部 SDK 与端点直连。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>多模态执行底座、985/995 计费中心与存储隔离边界</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart TB
+    accTitle: 多模态模型执行底座与计费隔离架构
+    subgraph Callers["上层调用方（L3 防逃逸门禁）"]
+        W24["品牌知识库入库 / 召回"]
+        MAT["素材中心 / Agent 审图"]
+        ADM["管理端 720px 四形态试跑"]
+    end
+    subgraph Runtime["packages/model-runtime"]
+        FAC["embedding / rerank / ocr / moderation"]
+        PIPE["modality-pipeline.ts\n维度与家族护栏 → kb_ingest 分档限流 → 熔断 → 三轨计费 + 续约"]
+        DRV["多路驱动\nOpenAI·Gemini / Standard·DashScope / Cloud·MinerU·Paddle·Docling·VLM"]
+        FAC --&gt; PIPE --&gt; DRV
+    end
+    subgraph Billing["计费与长程续约"]
+        M985["MeteringService\nestimateAndHold / settleAggregatedCommit / renewHold"]
+        C995["CreditService\nholdCredits / commitHold / releaseHold / renewHold"]
+        M985 --&gt; C995
+    end
+    subgraph Infra["PG16 与 Redis 7"]
+        PG["4 张模型网关表增量列与局部索引"]
+        RD["4 池独立 ZSET 并发与 RPM/TPM"]
+    end
+    W24 &amp; MAT &amp; ADM --&gt; FAC
+    W24 -.-&gt;|"父级 Hold + 聚合结算"| M985
+    PIPE --&gt; M985 &amp; PG &amp; RD</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-data">
+          <h2><span data-icon="database" aria-hidden="true"></span>增量数据结构</h2>
+          <p>严格零物理外键 DDL、全列中文 <code>COMMENT</code>；所有新增列均可空或带明确默认值，与既有对话资产 100% 向后兼容。观测表采用局部索引（<code>WHERE ... IS NOT NULL</code>）避免独立对话调用膨胀索引体积。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>模型网关三表增量字段与逻辑外键关系</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>erDiagram
+    accTitle: 模型网关增量表结构
+    model_assets {
+        text id PK "模型资产主键"
+        text model_key UK "5前缀自然键 llm/emb/rerank/ocr/mod"
+        jsonb capabilities "能力标签数组（增量4项）"
+        jsonb capability_config_json "新增：维度/家族/单批上限/OCR格式/审核模态"
+    }
+    model_routing_profiles {
+        text id PK "路由策略主键"
+        text profile_key UK "策略标识（新增4条系统内置Seed）"
+        text pool_override "资源池覆写（新增 kb_ingest）"
+        int embedding_dimensions "新增：向量策略固定维度"
+        boolean allow_cross_family_fallback "新增：默认 false 禁跨族混用"
+        jsonb plan_concurrency_json "新增：按套餐分档并发上限"
+    }
+    model_invocation_logs {
+        text id PK "调用日志主键"
+        text tenant_id "租户ID（显式过滤 + FORCE RLS）"
+        text billing_mode "新增 AGGREGATED_SUB_CALL"
+        text parent_biz_key "新增：聚合父业务键（局部索引）"
+        text parent_hold_id "新增：聚合父Hold逻辑外键（局部索引）"
+        int computed_points "新增：聚合子调用实算折算积分"
+        bigint cost_cny_micros "实算人民币采购成本（微元）"
+    }
+    model_routing_profiles ||--o{ model_assets : "候选链引用 model_key"
+    model_invocation_logs }o--|| model_assets : "归属 model_key"</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>聚合结算与长程续约链路</h2>
+          <p>长程入库任务保持 180 秒短初始 TTL，在活跃执行期间通过 Watchdog 每 60 秒调用 <code>renewHold</code> 顺延（受 7200 秒硬顶约束）；若进程崩溃则心跳停止并在 2~3 分钟内由僵尸回收器自动释放，极端误过期由 <code>Late Commit</code> 兜底不丢账。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>复合任务父级 Hold、心跳续约、子调用实算与单笔聚合结算时序</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+    accTitle: 复合任务聚合结算与长程续约时序
+    participant Caller as 上层复合任务
+    participant M985 as MeteringService
+    participant C995 as CreditService
+    participant RT as model-runtime
+    participant Prov as OCR / Embedding 上游
+
+    Caller-&gt;&gt;M985: estimateAndHold(kb.ingest, ttl=180s)
+    M985-&gt;&gt;C995: holdCredits(预冻结估算点)
+    C995--&gt;&gt;Caller: parentHoldId (HELD)
+
+    par 每 60s 心跳探活续约
+        Caller-&gt;&gt;M985: renewHold(parentHoldId, extendSeconds=120)
+        M985-&gt;&gt;C995: 单行 FOR UPDATE 顺延 expires_at (上限 7200s)
+        C995--&gt;&gt;Caller: renewed=true, status=HELD
+    and OCR 与分批 Embedding（kb_ingest 独立池）
+        Caller-&gt;&gt;RT: ocr.parse / embedBatch (AGGREGATE_TO_PARENT)
+        RT-&gt;&gt;RT: 校验子模型 ACTIVE + 套餐分档限流 + 维度护栏
+        RT-&gt;&gt;Prov: 执行解析或受控并发(&lt;=3)分批向量化
+        Prov--&gt;&gt;RT: 结构化结果 + 真实用量
+        RT-&gt;&gt;M985: calculateSubCallMetering(子模型, actualUsage)
+        RT--&gt;&gt;Caller: 结果 + billingSummary(points, costCnyMicros)
+    end
+
+    alt SUM(points) &gt; 0
+        Caller-&gt;&gt;M985: settleAggregatedCommit(parentHoldId, SUM(points), SUM(cost), breakdown)
+        M985-&gt;&gt;C995: commitHold(单笔多退少补 / 超预估自动补扣)
+        C995--&gt;&gt;Caller: 单条商家账本流水（账实误差=0）
+    else 全零消耗 / 失败取消
+        Caller-&gt;&gt;M985: settleAggregatedCommit(0) 或 releaseHold
+        M985-&gt;&gt;C995: releaseHold(释放预冻结)
+    end</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-modules">
+          <h2><span data-icon="module" aria-hidden="true"></span>核心模块与契约</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>模块</th>
+                  <th>核心职责与接口签名</th>
+                  <th>关键不变量与边界</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>Embedding 原语</strong></td>
+                  <td><code>embedding.embed</code> / <code>embedding.embedBatch</code></td>
+                  <td>按 <code>maxBatchSize</code> 自动分批（并发 ≤ 3）、逐条强校验 <code>vector.length === expectedDimensions</code>、可选 L2 归一化；中途 Abort 停发后续批次并按已完成批次真实 Token 结算。</td>
+                </tr>
+                <tr>
+                  <td><strong>Reranker 原语</strong></td>
+                  <td><code>rerank.rerank</code></td>
+                  <td>支持标准 <code>/rerank</code> 与百炼 DashScope 双协议；前置超限拦截 <code>MODEL_BATCH_LIMIT_EXCEEDED</code>；统一输出 <code>relevanceScore (0..1)</code> 与整数 <code>relevanceBps (0..10000)</code>。</td>
+                </tr>
+                <tr>
+                  <td><strong>OCR 原语</strong></td>
+                  <td><code>ocr.parse</code>（<code>OcrProviderDriver</code>）</td>
+                  <td>统一收敛商业云、开源 HTTP（MinerU / PaddleOCR / Docling）与 VLM 视觉兜底三路驱动；前置 MIME 白名单校验；观测表与日志零 Base64 载荷。</td>
+                </tr>
+                <tr>
+                  <td><strong>Moderation 原语</strong></td>
+                  <td><code>moderation.check</code></td>
+                  <td>底线多模态内容安全审核（与广告法改写正交）；统一输出 <code>pass / review / block</code> 与分类分值；全通道不可用时 Fail-Close 抛错。</td>
+                </tr>
+                <tr>
+                  <td><strong>计费与续约</strong></td>
+                  <td><code>renewHold</code> / <code>settleAggregatedCommit</code> / <code>ModelBillingPort</code></td>
+                  <td><code>renewHold</code> 仅锁单条 hold 行（显式 <code>tenantId</code> 过滤）、非 <code>HELD</code> 态幂等返回；<code>ModelBillingPort</code> 全面支持 <code>LLM_TOKEN</code> 与 <code>FLAT_UNIT</code> 多态计费。</td>
+                </tr>
+                <tr>
+                  <td><strong>管理端控制面</strong></td>
+                  <td>3 Tab 增量 + 720px 四形态试跑 + 共享计价抽屉</td>
+                  <td>零新增顶层 Tab、100% 中文业务语言；向量策略保存双红线拦截；运行纵览提供平台通用「能力类型 / 结算方式」筛选；试跑强制 <code>tn_platform</code> <code>COST_ONLY</code>。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更清单与核心代码</h2>
+          <pre><code class="language-diff">! packages/shared/src/model-runtime.ts              扩展5前缀自然键、6协议、4能力、kb_ingest池、能力参数与套餐并发契约
+! packages/shared/src/errors.ts                     新增向量维度不符、批量超限、不支持媒体类型3个错误码
++ packages/db/migrations/0014_model_runtime_retrieval_parse_moderation.sql  三表增量列、局部索引与4条系统策略幂等Seed
+! packages/db/src/schema/model-runtime.ts           同步三表增量列类型定义
+! packages/db/src/repositories/model-runtime.repository.ts  列表投影新增聚合归因列与通用筛选条件
+! packages/db/src/repositories/credit.repository.ts 新增单行 FOR UPDATE 查持与更新 expires_at（显式 tenantId）
+! packages/core-domains/src/credit/credit-hold.service.ts   新增业务无关长程任务 renewHold 心跳续约
+! apps/api/src/modules/catalog-pricing/metering.service.ts  新增 settleAggregatedCommit 与 renewHold 透传
+! apps/api/src/modules/model-gateway/model-billing.adapter.ts 升级支持 LLM_TOKEN / FLAT_UNIT 多态与聚合子调用实算
++ packages/model-runtime/src/core/modality-pipeline.ts      多模态统一治理管线（三轨计费 + Watchdog续约 + 部分结算）
+! packages/model-runtime/src/core/candidate-planner.ts      按订阅套餐分档计算 kb_ingest 有效并发上限
+! packages/model-runtime/src/domain/redactor.ts             追加 PDF 与二进制 Base64 载荷脱敏
++ packages/model-runtime/src/capabilities/{embedding,rerank,ocr,moderation}.ts 四大能力原语实现
++ packages/model-runtime/src/protocols/{embedding,rerank,ocr,moderation}-driver.ts 多路轻量 HTTP 与 VLM 兜底驱动
+! apps/api/src/modules/model-gateway/model-gateway.{service,routes}.ts 向量维度/跨族红线校验、FLAT_UNIT配价识别与4个试跑端点
+! apps/web-admin/src/components/pricing/PricingMeterFormDrawer.tsx     按能力族智能预选计量形态与 FLAT_UNIT 关联模型
+! apps/web-admin/src/pages/llm-gateway/*            3 Tab 增量交互与 720px 四形态自适应试跑抽屉
+! scripts/check-constraints.mjs                     L3 防逃逸门禁扩展至 Rerank / OCR / Moderation 外部 SDK 与云端点</code></pre>
+
+          <div data-tabs>
+            <div role="tablist" aria-label="核心代码示意">
+              <button type="button" role="tab" aria-selected="true">995 renewHold 事务</button>
+              <button type="button" role="tab" aria-selected="false">kb_ingest 分档限流</button>
+              <button type="button" role="tab" aria-selected="false">Embedding 维度与家族红线</button>
+            </div>
+            <div role="tabpanel">
+              <pre><code class="language-ts">// [拟议代码] packages/core-domains/src/credit/credit-hold.service.ts
+export async function renewHoldImpl(deps: CreditServiceDeps, ctx: TenantContext, input: RenewHoldInput) {
+  const maxLifetimeSec = Math.min(input.maxLifetimeSeconds ?? 7_200, 86_400);
+  return deps.store.withTenantTx(ctx.tenantId, async (tx) =&gt; {
+    // 仅锁定单条 hold 行（显式传入 tenantId），不锁账户行、不改 Redis 余额
+    const hold = await deps.store.findHoldForUpdate(tx, ctx.tenantId, input.holdId);
+    if (!hold) throw AppError.of({ code: 'CREDIT_HOLD_NOT_FOUND', httpStatus: 404, message: '预冻结记录不存在' });
+    if (hold.status !== 'HELD') {
+      return { holdId: hold.id, renewed: false, status: hold.status, expiresAt: hold.expiresAt, reason: 'NON_HELD_STATUS' };
+    }
+    const nowMs = Date.now();
+    const maxExpiresMs = hold.createdAt.getTime() + maxLifetimeSec * 1000;
+    if (nowMs &gt;= maxExpiresMs || hold.expiresAt.getTime() &gt;= maxExpiresMs) {
+      return { holdId: hold.id, renewed: false, status: 'HELD', expiresAt: hold.expiresAt, reason: 'MAX_LIFETIME_REACHED' };
+    }
+    const nextExpiresAt = new Date(Math.max(hold.expiresAt.getTime(), Math.min(nowMs + input.extendSeconds * 1000, maxExpiresMs)));
+    await deps.store.updateHoldExpiresAt(tx, ctx.tenantId, hold.id, nextExpiresAt);
+    return { holdId: hold.id, renewed: true, status: 'HELD', expiresAt: nextExpiresAt };
+  });
+}</code></pre>
+            </div>
+            <div role="tabpanel" hidden>
+              <pre><code class="language-ts">// [拟议代码] packages/model-runtime/src/core/candidate-planner.ts
+export function resolveEffectiveRateLimits(ctx: TenantContext, profile: ModelRoutingProfileRow | null, pool: ModelResourcePool): RateLimitConfig {
+  const baseConcurrency = profile?.tenantMaxConcurrency ?? 5;
+  const rpmLimit = profile?.tenantRpmLimit ?? 60;
+  const tpmLimit = profile?.tenantTpmLimit ?? 200_000;
+  if (pool !== 'kb_ingest') return { maxConcurrency: baseConcurrency, rpmLimit, tpmLimit };
+
+  const planCode: PlanCode = ctx.entitlements?.planCode ?? 'TRIAL';
+  const customEnterpriseCap =
+    planCode === 'ENTERPRISE'
+      ? (ctx.entitlements?.quotas as Record&lt;string, number | undefined&gt; | undefined)?.['kbIngestConcurrency']
+      : undefined;
+  const maxConcurrency =
+    customEnterpriseCap ??
+    profile?.planConcurrencyJson?.[planCode] ??
+    DEFAULT_KB_INGEST_PLAN_CONCURRENCY[planCode] ??
+    baseConcurrency;
+  return { maxConcurrency, rpmLimit, tpmLimit };
+}</code></pre>
+            </div>
+            <div role="tabpanel" hidden>
+              <pre><code class="language-ts">// [拟议代码] apps/api/src/modules/model-gateway/model-gateway.service.ts
+function validateEmbeddingProfileConstraints(input: {
+  readonly requiredCapabilities: readonly ModelCapability[];
+  readonly embeddingDimensions?: number | null;
+  readonly allowCrossFamilyFallback?: boolean;
+  readonly orderedChainKeys: readonly string[];
+  readonly assetMap: ReadonlyMap&lt;string, ModelAssetRow&gt;;
+}): void {
+  if (!input.requiredCapabilities.includes('embedding')) return;
+  if (!input.embeddingDimensions || input.embeddingDimensions &lt;= 0) {
+    throw AppError.validation({ embeddingDimensions: ['向量检索策略必须设置固定输出维度（如 1024 或 1536）'] });
+  }
+  let baselineFamily: string | null = null;
+  for (const mk of input.orderedChainKeys) {
+    const asset = input.assetMap.get(mk);
+    if (!asset) continue;
+    const cfg = asset.capabilityConfigJson;
+    const supported = cfg?.supportedDimensions ?? (cfg?.defaultDimensions ? [cfg.defaultDimensions] : []);
+    if (!supported.includes(input.embeddingDimensions)) {
+      throw AppError.validation({ fixedChainJson: [`模型「${asset.displayName}」不支持 ${input.embeddingDimensions} 维输出，请更换模型或调整策略固定维度。`] });
+    }
+    const family = (cfg?.embeddingFamily?.trim() || asset.providerModelId).toLowerCase();
+    if (baselineFamily === null) baselineFamily = family;
+    else if (family !== baselineFamily &amp;&amp; !input.allowCrossFamilyFallback) {
+      throw AppError.validation({ fixedChainJson: ['不同向量模型的向量空间不可混用，请仅为同一模型配置多渠道主备，避免污染知识库索引。'] });
+    }
+  }
+}</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="sec-summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案在 979 模型执行底座上以最小增量复杂度完成了检索、解析与安全审核四大能力族的统一收口，既不另建平行资产表、也不引入重型第三方 SDK。核心取舍集中在「独立多模态治理管线保障既有对话链路零破坏」、「单行行锁 <code>renewHold</code> 与 <code>settleAggregatedCommit</code> 实现长程任务零倒挂账实对账」及「<code>kb_ingest</code> 套餐分档池彻底隔离离线与在线流量」，为后续品牌知识库 RAG 与多模态素材审核提供稳固底座。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

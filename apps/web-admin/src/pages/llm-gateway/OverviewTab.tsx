@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { MODEL_BILLING_MODE_LABELS, type ModelBillingMode } from '@lingshu/shared/model-runtime';
 import { microsToYuanString } from '@lingshu/shared/money';
 import {
   Button,
@@ -12,6 +13,7 @@ import {
   MetricCapsule,
   Pagination,
   SegmentedControl,
+  SelectInput,
   StatusBadge,
   Tag,
   Text,
@@ -27,8 +29,26 @@ import { InvocationDetailDrawer } from './InvocationDetailDrawer';
 
 const PAGE_SIZE = 15;
 
+const CAPABILITY_FAMILY_OPTIONS = [
+  { value: '__all__', label: '全部能力类型' },
+  { value: 'chat.invoke', label: '同步对话' },
+  { value: 'chat.stream', label: '流式对话' },
+  { value: 'embedding.embedBatch', label: '批量向量化' },
+  { value: 'embedding.embed', label: '单条向量化' },
+  { value: 'rerank.rerank', label: '结果重排' },
+  { value: 'ocr.parse', label: '文档解析' },
+  { value: 'moderation.check', label: '内容安全审核' },
+];
+
+const BILLING_MODE_OPTIONS = [
+  { value: '__all__', label: '全部结算方式' },
+  { value: 'CREDIT_HOLD_COMMIT', label: MODEL_BILLING_MODE_LABELS.CREDIT_HOLD_COMMIT },
+  { value: 'AGGREGATED_SUB_CALL', label: MODEL_BILLING_MODE_LABELS.AGGREGATED_SUB_CALL },
+  { value: 'COST_ONLY', label: MODEL_BILLING_MODE_LABELS.COST_ONLY },
+];
+
 function formatModelDisplayName(modelKey: string): string {
-  return modelKey.startsWith('llm.') ? modelKey.split('.').slice(2).join('.') || modelKey : modelKey;
+  return modelKey.split('.').slice(2).join('.') || modelKey;
 }
 
 /** Tab 1：运行纵览（4 格 KPI + 模型占比环形图 + 趋势折线 + 策略排行 + 调用明细观测表） */
@@ -36,6 +56,8 @@ export function OverviewTab() {
   const [windowKey, setWindowKey] = useState<'24h' | '7d' | '30d'>('24h');
   const [trafficSource, setTrafficSource] = useState<'all' | 'merchant' | 'platform'>('all');
   const [donutMetric, setDonutMetric] = useState<'calls' | 'cost'>('calls');
+  const [capabilityFilter, setCapabilityFilter] = useState('__all__');
+  const [billingModeFilter, setBillingModeFilter] = useState<'__all__' | ModelBillingMode>('__all__');
   const [traceFilter, setTraceFilter] = useState('');
   const [page, setPage] = useState(1);
 
@@ -57,6 +79,8 @@ export function OverviewTab() {
           pageSize: PAGE_SIZE,
           window: windowKey,
           trafficSource,
+          capabilityFamily: capabilityFilter === '__all__' ? undefined : capabilityFilter,
+          billingMode: billingModeFilter === '__all__' ? undefined : billingModeFilter,
           traceId: traceFilter.trim() || undefined,
         }),
       ]);
@@ -68,7 +92,7 @@ export function OverviewTab() {
     } finally {
       setLoading(false);
     }
-  }, [windowKey, trafficSource, page, traceFilter]);
+  }, [windowKey, trafficSource, capabilityFilter, billingModeFilter, page, traceFilter]);
 
   useEffect(() => {
     void loadData();
@@ -116,11 +140,14 @@ export function OverviewTab() {
     },
     {
       key: 'cost',
-      header: '采购成本 / 扣分',
+      header: '采购成本 / 积分',
       numeric: true,
       cell: (r) => (
         <Text size="label" mono>
-          ¥{microsToYuanString(r.costCnyMicros)} / {r.chargedPoints} 点
+          ¥{microsToYuanString(r.costCnyMicros)} /{' '}
+          {r.billingMode === 'AGGREGATED_SUB_CALL'
+            ? `归因 ${r.computedPoints ?? 0} 点`
+            : `${r.chargedPoints} 点`}
         </Text>
       ),
     },
@@ -205,7 +232,13 @@ export function OverviewTab() {
         <MetricCapsule
           label="估算采购成本"
           value={`¥${microsToYuanString(k?.totalCostCnyMicros ?? 0)}`}
-          subText={k ? `实扣 ${k.totalChargedPoints.toLocaleString()} 能量点` : undefined}
+          subText={
+            k
+              ? k.totalAggregatedComputedPoints
+                ? `直扣 ${(k.totalDirectChargedPoints ?? 0).toLocaleString()} 点 · 聚合归因 ${k.totalAggregatedComputedPoints.toLocaleString()} 点`
+                : `实扣 ${k.totalChargedPoints.toLocaleString()} 能量点`
+              : undefined
+          }
         />
       </div>
 
@@ -264,7 +297,25 @@ export function OverviewTab() {
       <Card padding="md" className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Heading level={3} size="section">最近调用明细</Heading>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <SelectInput
+              aria-label="按能力类型筛选"
+              value={capabilityFilter}
+              onValueChange={(v) => {
+                setCapabilityFilter(v);
+                setPage(1);
+              }}
+              options={CAPABILITY_FAMILY_OPTIONS}
+            />
+            <SelectInput
+              aria-label="按结算方式筛选"
+              value={billingModeFilter}
+              onValueChange={(v) => {
+                setBillingModeFilter(v as '__all__' | ModelBillingMode);
+                setPage(1);
+              }}
+              options={BILLING_MODE_OPTIONS}
+            />
             <TextInput
               name="traceFilter"
               autoComplete="off"

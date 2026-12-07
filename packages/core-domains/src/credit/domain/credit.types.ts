@@ -199,6 +199,23 @@ export interface ReleaseHoldResult {
   readonly replayed: boolean;
 }
 
+/** 978 长程任务探活续约入参（业务无关，不修改 heldPoints 与账户余额） */
+export interface RenewHoldInput {
+  readonly holdId: HoldId;
+  /** 本次顺延秒数（自当前时间起算，范围 30..600） */
+  readonly extendSeconds: number;
+  /** 防死循环的最大累计生存上限秒数（自 hold.createdAt 起算，默认 7200，最大 86400） */
+  readonly maxLifetimeSeconds?: number;
+}
+
+export interface RenewHoldResult {
+  readonly holdId: HoldId;
+  readonly renewed: boolean;
+  readonly status: CreditHoldStatus;
+  readonly expiresAt: Date;
+  readonly reason?: 'NON_HELD_STATUS' | 'MAX_LIFETIME_REACHED';
+}
+
 export interface ConsumeDirectInput {
   readonly points: number;
   readonly meterKey: string;

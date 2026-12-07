@@ -9,6 +9,7 @@ import {
   type ModelCallMode,
   type ModelCapability,
   type ModelComplexityTier,
+  type ModelConfigJson,
   type ModelEntityStatus,
   type ModelInvocationLogId,
   type ModelInvocationStatus,
@@ -16,7 +17,9 @@ import {
   type ModelProviderPreset,
   type ModelResourcePool,
   type ModelRoutingProfileId,
+  type ModelType,
   type ModelWireProtocol,
+  type PlanConcurrencyMap,
   type RoutingMode,
   type RoutingProfileType,
   type TenantId,
@@ -67,6 +70,9 @@ export interface ModelInvocationLogSummaryRow {
   readonly holdId: string | null;
   readonly ledgerId: string | null;
   readonly chargedPoints: number;
+  readonly computedPoints: number | null;
+  readonly parentBizKey: string | null;
+  readonly parentHoldId: string | null;
   readonly costCnyMicros: number;
   readonly costUnpriced: boolean;
   readonly jsonRepairLevel: JsonRepairLevel | null;
@@ -202,11 +208,16 @@ export const modelProviderRepository = {
 export const modelAssetRepository = {
   async listPlatform(
     tx: PlatformTx,
-    filter?: { readonly providerId?: ModelProviderId; readonly status?: ModelEntityStatus },
+    filter?: {
+      readonly providerId?: ModelProviderId;
+      readonly status?: ModelEntityStatus;
+      readonly modelType?: ModelType;
+    },
   ): Promise<ModelAssetRow[]> {
     const conditions = [isNull(modelAssets.deletedAt)];
     if (filter?.providerId) conditions.push(eq(modelAssets.providerId, filter.providerId));
     if (filter?.status) conditions.push(eq(modelAssets.status, filter.status));
+    if (filter?.modelType) conditions.push(eq(modelAssets.modelType, filter.modelType));
     return tx
       .select()
       .from(modelAssets)
@@ -268,9 +279,9 @@ export const modelAssetRepository = {
       readonly providerModelId: string;
       readonly modelSlug: string;
       readonly displayName: string;
+      readonly modelType: ModelType;
       readonly capabilities: readonly ModelCapability[];
-      readonly contextWindowTokens: number;
-      readonly maxOutputTokens: number;
+      readonly configJson: ModelConfigJson;
       readonly status?: ModelEntityStatus;
       readonly createdBy: UserId;
     },
@@ -284,9 +295,9 @@ export const modelAssetRepository = {
         providerModelId: input.providerModelId,
         modelSlug: input.modelSlug,
         displayName: input.displayName,
+        modelType: input.modelType,
         capabilities: [...input.capabilities],
-        contextWindowTokens: input.contextWindowTokens,
-        maxOutputTokens: input.maxOutputTokens,
+        configJson: input.configJson,
         status: input.status ?? 'ACTIVE',
         createdBy: input.createdBy,
         updatedBy: input.createdBy,
@@ -301,8 +312,7 @@ export const modelAssetRepository = {
     input: {
       readonly displayName?: string;
       readonly capabilities?: readonly ModelCapability[];
-      readonly contextWindowTokens?: number;
-      readonly maxOutputTokens?: number;
+      readonly configJson?: ModelConfigJson;
       readonly status?: ModelEntityStatus;
       readonly updatedBy: UserId;
     },
@@ -312,8 +322,7 @@ export const modelAssetRepository = {
       .set({
         ...(input.displayName !== undefined ? { displayName: input.displayName } : {}),
         ...(input.capabilities !== undefined ? { capabilities: [...input.capabilities] } : {}),
-        ...(input.contextWindowTokens !== undefined ? { contextWindowTokens: input.contextWindowTokens } : {}),
-        ...(input.maxOutputTokens !== undefined ? { maxOutputTokens: input.maxOutputTokens } : {}),
+        ...(input.configJson !== undefined ? { configJson: input.configJson } : {}),
         ...(input.status !== undefined ? { status: input.status } : {}),
         updatedBy: input.updatedBy,
         updatedAt: new Date(),
@@ -367,6 +376,9 @@ export const modelRoutingProfileRepository = {
       readonly tenantMaxConcurrency?: number;
       readonly tenantRpmLimit?: number;
       readonly tenantTpmLimit?: number;
+      readonly embeddingDimensions?: number | null;
+      readonly allowCrossFamilyFallback?: boolean;
+      readonly planConcurrencyJson?: PlanConcurrencyMap | null;
       readonly status?: ModelEntityStatus;
       readonly createdBy: UserId;
     },
@@ -396,6 +408,9 @@ export const modelRoutingProfileRepository = {
         tenantMaxConcurrency: input.tenantMaxConcurrency ?? 5,
         tenantRpmLimit: input.tenantRpmLimit ?? 60,
         tenantTpmLimit: input.tenantTpmLimit ?? 200_000,
+        embeddingDimensions: input.embeddingDimensions ?? null,
+        allowCrossFamilyFallback: input.allowCrossFamilyFallback ?? false,
+        planConcurrencyJson: input.planConcurrencyJson ?? null,
         status: input.status ?? 'ACTIVE',
         createdBy: input.createdBy,
         updatedBy: input.createdBy,
@@ -426,6 +441,9 @@ export const modelRoutingProfileRepository = {
       readonly tenantMaxConcurrency?: number;
       readonly tenantRpmLimit?: number;
       readonly tenantTpmLimit?: number;
+      readonly embeddingDimensions?: number | null;
+      readonly allowCrossFamilyFallback?: boolean;
+      readonly planConcurrencyJson?: PlanConcurrencyMap | null;
       readonly status?: ModelEntityStatus;
       readonly updatedBy: UserId;
     },
@@ -451,6 +469,9 @@ export const modelRoutingProfileRepository = {
         ...(input.tenantMaxConcurrency !== undefined ? { tenantMaxConcurrency: input.tenantMaxConcurrency } : {}),
         ...(input.tenantRpmLimit !== undefined ? { tenantRpmLimit: input.tenantRpmLimit } : {}),
         ...(input.tenantTpmLimit !== undefined ? { tenantTpmLimit: input.tenantTpmLimit } : {}),
+        ...(input.embeddingDimensions !== undefined ? { embeddingDimensions: input.embeddingDimensions } : {}),
+        ...(input.allowCrossFamilyFallback !== undefined ? { allowCrossFamilyFallback: input.allowCrossFamilyFallback } : {}),
+        ...(input.planConcurrencyJson !== undefined ? { planConcurrencyJson: input.planConcurrencyJson } : {}),
         ...(input.status !== undefined ? { status: input.status } : {}),
         updatedBy: input.updatedBy,
         updatedAt: new Date(),
@@ -510,6 +531,9 @@ export interface InsertModelInvocationLogInput {
   readonly holdId?: string | null;
   readonly ledgerId?: string | null;
   readonly chargedPoints: number;
+  readonly computedPoints?: number | null;
+  readonly parentBizKey?: string | null;
+  readonly parentHoldId?: string | null;
   readonly costCnyMicros: number;
   readonly costUnpriced: boolean;
   readonly jsonRepairLevel?: JsonRepairLevel | null;
@@ -548,6 +572,9 @@ const SUMMARY_COLUMNS = {
   holdId: modelInvocationLogs.holdId,
   ledgerId: modelInvocationLogs.ledgerId,
   chargedPoints: modelInvocationLogs.chargedPoints,
+  computedPoints: modelInvocationLogs.computedPoints,
+  parentBizKey: modelInvocationLogs.parentBizKey,
+  parentHoldId: modelInvocationLogs.parentHoldId,
   costCnyMicros: modelInvocationLogs.costCnyMicros,
   costUnpriced: modelInvocationLogs.costUnpriced,
   jsonRepairLevel: modelInvocationLogs.jsonRepairLevel,
@@ -588,6 +615,9 @@ export const modelInvocationLogRepository = {
       holdId: input.holdId ?? null,
       ledgerId: input.ledgerId ?? null,
       chargedPoints: input.chargedPoints,
+      computedPoints: input.computedPoints ?? null,
+      parentBizKey: input.parentBizKey ?? null,
+      parentHoldId: input.parentHoldId ?? null,
       costCnyMicros: input.costCnyMicros,
       costUnpriced: input.costUnpriced,
       jsonRepairLevel: input.jsonRepairLevel ?? null,
@@ -630,6 +660,10 @@ export const modelInvocationLogRepository = {
       readonly modelKey?: string;
       readonly status?: ModelInvocationStatus;
       readonly traceId?: string;
+      readonly capabilityFamily?: string;
+      readonly billingMode?: ModelBillingMode;
+      readonly parentBizKey?: string;
+      readonly parentHoldId?: string;
     },
   ): Promise<{ items: ModelInvocationLogSummaryRow[]; total: number }> {
     const offset = Math.max(0, (filter.page - 1) * filter.pageSize);
@@ -644,6 +678,10 @@ export const modelInvocationLogRepository = {
     if (filter.modelKey) conditions.push(eq(modelInvocationLogs.modelKey, filter.modelKey));
     if (filter.status) conditions.push(eq(modelInvocationLogs.status, filter.status));
     if (filter.traceId) conditions.push(eq(modelInvocationLogs.traceId, filter.traceId));
+    if (filter.capabilityFamily) conditions.push(eq(modelInvocationLogs.capabilityFamily, filter.capabilityFamily));
+    if (filter.billingMode) conditions.push(eq(modelInvocationLogs.billingMode, filter.billingMode));
+    if (filter.parentBizKey) conditions.push(eq(modelInvocationLogs.parentBizKey, filter.parentBizKey));
+    if (filter.parentHoldId) conditions.push(eq(modelInvocationLogs.parentHoldId, filter.parentHoldId));
 
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
     const [items, totalRows] = await Promise.all([
@@ -733,6 +771,7 @@ export const modelInvocationLogRepository = {
       readonly fallbackCount: number;
       readonly totalLatencyMs: number;
       readonly chargedPoints: number;
+      readonly computedPoints: number | null;
       readonly costCnyMicros: number;
       readonly inputUncachedTokens: number;
       readonly inputCachedTokens: number;
@@ -754,6 +793,7 @@ export const modelInvocationLogRepository = {
         fallbackTraceJson: modelInvocationLogs.fallbackTraceJson,
         totalLatencyMs: modelInvocationLogs.totalLatencyMs,
         chargedPoints: modelInvocationLogs.chargedPoints,
+        computedPoints: modelInvocationLogs.computedPoints,
         costCnyMicros: modelInvocationLogs.costCnyMicros,
         inputUncachedTokens: modelInvocationLogs.inputUncachedTokens,
         inputCachedTokens: modelInvocationLogs.inputCachedTokens,
@@ -772,6 +812,7 @@ export const modelInvocationLogRepository = {
       fallbackCount: Math.max(0, (r.fallbackTraceJson?.length ?? 1) - 1),
       totalLatencyMs: r.totalLatencyMs,
       chargedPoints: r.chargedPoints,
+      computedPoints: r.computedPoints ?? null,
       costCnyMicros: Number(r.costCnyMicros ?? 0),
       inputUncachedTokens: r.inputUncachedTokens,
       inputCachedTokens: r.inputCachedTokens,

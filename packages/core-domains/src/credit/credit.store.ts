@@ -156,6 +156,8 @@ export interface CreditStorePort {
 
   insertHold(tx: CreditTxHandle, row: InsertHoldRecord): Promise<CreditHoldEntity>;
   findHoldById(tx: CreditTxHandle, tenantId: TenantId, holdId: HoldId): Promise<CreditHoldEntity | null>;
+  findHoldForUpdate(tx: CreditTxHandle, tenantId: TenantId, holdId: HoldId): Promise<CreditHoldEntity | null>;
+  updateHoldExpiresAt(tx: CreditTxHandle, tenantId: TenantId, holdId: HoldId, expiresAt: Date): Promise<void>;
   findHoldByIdempotencyKey(
     tx: CreditTxHandle,
     tenantId: TenantId,
@@ -428,6 +430,12 @@ export function createPgCreditStore(db: LingShuDb): CreditStorePort {
       const row = await creditRepository.findHoldById(asPg(tx), tenantId, holdId);
       return row ? toHold(row) : null;
     },
+    async findHoldForUpdate(tx, tenantId, holdId) {
+      const row = await creditRepository.findHoldForUpdate(asPg(tx), tenantId, holdId);
+      return row ? toHold(row) : null;
+    },
+    updateHoldExpiresAt: (tx, tenantId, holdId, expiresAt) =>
+      creditRepository.updateHoldExpiresAt(asPg(tx), tenantId, holdId, expiresAt),
     async findHoldByIdempotencyKey(tx, tenantId, idempotencyKey) {
       const row = await creditRepository.findHoldByIdempotencyKey(asPg(tx), tenantId, idempotencyKey);
       return row ? toHold(row) : null;

@@ -11,7 +11,7 @@ import type {
   StoreId,
   TenantId,
 } from '@lingshu/shared';
-import type { PlatformTx, TenantTx } from '../client.js';
+import type { AnyDbTx, PlatformTx, TenantTx } from '../client.js';
 import {
   creditAccounts,
   creditBuckets,
@@ -224,6 +224,25 @@ export const creditRepository = {
       .where(and(eq(creditHolds.tenantId, tenantId), eq(creditHolds.id, holdId)))
       .limit(1);
     return rows[0] ?? null;
+  },
+
+  /** 978 长程任务探活续约：仅对单条 hold 行加 FOR UPDATE 锁，严禁锁 credit_accounts 行 */
+  async findHoldForUpdate(tx: TenantTx, tenantId: TenantId, holdId: HoldId): Promise<CreditHoldRow | null> {
+    const rows = await tx
+      .select()
+      .from(creditHolds)
+      .where(and(eq(creditHolds.tenantId, tenantId), eq(creditHolds.id, holdId)))
+      .for('update')
+      .limit(1);
+    return rows[0] ?? null;
+  },
+
+  /** 978 长程任务探活续约：仅顺延 expires_at（强制显式 tenantId 隔离） */
+  async updateHoldExpiresAt(tx: TenantTx, tenantId: TenantId, holdId: HoldId, expiresAt: Date): Promise<void> {
+    await tx
+      .update(creditHolds)
+      .set({ expiresAt, updatedAt: new Date() })
+      .where(and(eq(creditHolds.tenantId, tenantId), eq(creditHolds.id, holdId)));
   },
 
   async findHoldByIdempotencyKey(

@@ -1,4 +1,5 @@
 import { generateText, streamText, tool, type CoreMessage, type LanguageModelV1 } from 'ai';
+import { AppError } from '@lingshu/shared';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
@@ -53,6 +54,12 @@ function createLanguageModel(provider: DecryptedProviderConfig, providerModelId:
       });
       return google(providerModelId);
     }
+    default:
+      throw AppError.of({
+        code: 'VALIDATION_FAILED',
+        httpStatus: 422,
+        message: `协议 ${provider.protocol} 不支持对话推理引擎`,
+      });
   }
 }
 

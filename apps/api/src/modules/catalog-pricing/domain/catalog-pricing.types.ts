@@ -150,6 +150,27 @@ export interface SettleCommitInput {
   readonly meta?: Record<string, unknown>;
 }
 
+/** 978 复合业务聚合子调用成本与积分归因明细项 */
+export interface AggregatedSubCallBreakdownItem {
+  readonly invocationId: string;
+  readonly modelKey: string;
+  readonly capabilityFamily: string;
+  readonly points: number;
+  readonly costCnyMicros: number;
+}
+
+/** 978 复合业务聚合结算入参（单笔多退少补） */
+export interface SettleAggregatedCommitInput {
+  readonly holdId: HoldId;
+  /** 全部子调用实算积分之和（>= 0 整型） */
+  readonly actualPoints: number;
+  /** 全部子调用实算采购成本之和（>= 0 微元整型） */
+  readonly costCnyMicros: number;
+  /** 子调用成本与积分归因明细（写入账本 meta 供审计与对账） */
+  readonly breakdown: readonly AggregatedSubCallBreakdownItem[];
+  readonly meta?: Record<string, unknown>;
+}
+
 export interface SettleCommitResult {
   readonly settledMode: 'COMMITTED' | 'RELEASED_ZERO_USAGE';
   readonly holdId: HoldId;

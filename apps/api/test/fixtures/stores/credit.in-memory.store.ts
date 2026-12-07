@@ -184,6 +184,18 @@ export function createInMemoryCreditStore(state: InMemoryDatabaseState): CreditS
       return h && h.tenantId === tenantId ? h : null;
     },
 
+    async findHoldForUpdate(_tx, tenantId, holdId) {
+      const h = state.creditHolds.get(holdId);
+      return h && h.tenantId === tenantId ? h : null;
+    },
+
+    async updateHoldExpiresAt(_tx, tenantId, holdId, expiresAt) {
+      const h = state.creditHolds.get(holdId);
+      if (h && h.tenantId === tenantId) {
+        state.creditHolds.set(holdId, { ...h, expiresAt, updatedAt: new Date() });
+      }
+    },
+
     async findHoldByIdempotencyKey(_tx, tenantId, idempotencyKey) {
       for (const h of state.creditHolds.values()) {
         if (h.tenantId === tenantId && h.idempotencyKey === idempotencyKey) return h;

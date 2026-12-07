@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { ModelTarget } from '@lingshu/shared';
+import {
+  inferModelTypeFromCapabilities,
+  MODEL_RESOURCE_POOL_LABELS,
+  type ModelTarget,
+  type ModelType,
+} from '@lingshu/shared/model-runtime';
 import { hasPermission } from '@lingshu/shared/permissions';
 import {
   AlertDialog,
@@ -22,7 +27,7 @@ import { useAdminSession } from '../../session/admin-session';
 import { RoutingProfileFormDrawer } from './RoutingProfileFormDrawer';
 
 export interface RoutingProfilesTabProps {
-  readonly onOpenPlayground: (target: ModelTarget, label: string) => void;
+  readonly onOpenPlayground: (target: ModelTarget, label: string, modelType?: ModelType) => void;
 }
 
 /** Tab 2：路由策略（系统内置不可删 + 自定义策略 + 熔断状态与一键恢复） */
@@ -104,6 +109,14 @@ export function RoutingProfilesTab({ onOpenPlayground }: RoutingProfilesTabProps
                 <Tag tone={p.routingMode === 'auto_tier' ? 'blue' : 'gray'}>
                   {p.routingMode === 'auto_tier' ? '2 档智能分级' : '固定主备'}
                 </Tag>
+                {p.embeddingDimensions ? (
+                  <Tag tone="gray">固定 {p.embeddingDimensions} 维</Tag>
+                ) : null}
+                {p.poolOverride ? (
+                  <Tag tone={p.poolOverride === 'kb_ingest' ? 'wathet' : 'gray'}>
+                    {MODEL_RESOURCE_POOL_LABELS[p.poolOverride]}
+                  </Tag>
+                ) : null}
               </div>
               <Text size="label" tone="muted" mono>{p.profileKey}</Text>
             </div>
@@ -133,7 +146,13 @@ export function RoutingProfilesTab({ onOpenPlayground }: RoutingProfilesTabProps
               type="button"
               variant="text"
               size="sm"
-              onClick={() => onOpenPlayground({ mode: 'profile', profileKey: p.profileKey }, p.displayName)}
+              onClick={() =>
+                onOpenPlayground(
+                  { mode: 'profile', profileKey: p.profileKey },
+                  p.displayName,
+                  inferModelTypeFromCapabilities(p.requiredCapabilities),
+                )
+              }
             >
               测试策略
             </Button>
