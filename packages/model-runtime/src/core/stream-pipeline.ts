@@ -1,0 +1,400 @@
+import {
+  AppError,
+  IdFactory,
+  PLATFORM_TENANT_ID,
+  type JsonRepairLevel,
+  type ModelAttemptTrace,
+  type ModelInvocationLogId,
+  type ModelInvocationStatus,
+  type TenantContext,
+} from '@lingshu/shared';
+import type {
+  ChatStreamChunk,
+  ChatStreamRequest,
+  ChatToolCall,
+  ProtocolExecutor,
+  ResolvedModelCandidate,
+} from '../types.js';
+import { RUNTIME_HARD_CAPS } from '../domain/param-merger.js';
+import { ZERO_TOKEN_USAGE, type NormalizedTokenUsage } from '../domain/token-normalizer.js';
+import { parseStructuredWithRepair, tryParsePartialObject } from '../domain/json-repair.js';
+import { redactPayload } from '../domain/redactor.js';
+import { classifyProviderError } from '../domain/error-classifier.js';
+import { resolveCandidatePlan } from './candidate-planner.js';
+import {
+  cleanupUnsettledHold,
+  recordObservationSafely,
+  type PipelineDeps,
+} from './runtime-pipeline.js';
+
+/**
+ * 流式 6 层可靠性治理管线（chat.stream）：
+ * 硬不变量：
+ * 1. 首字输出（hasYieldedOutput === true）前允许按 BR-03 换模型重 Hold；
+ * 2. 一旦吐出首个内容分片，严禁 Fallback 切换备模型；
+ * 3. 消费方 break / SSE 断开 / AbortSignal 均通过 try/finally 释放并发槽并按 BR-06 三分支结算/释放 Hold。
+ */
+export async function* executeStreamWithGovernance<T = string>(
+  deps: PipelineDeps,
+  executor: ProtocolExecutor,
+  ctx: TenantContext,
+  req: ChatStreamRequest<T>,
+): AsyncIterable<ChatStreamChunk<T>> {
+  const startMs = Date.now();
+  const invocationId: ModelInvocationLogId = IdFactory.modelInvocation();
+  const isPlatform = ctx.tenantId === PLATFORM_TENANT_ID;
+  const snapshot = await deps.configCache.getSnapshot();
+
+  const plan = await resolveCandidatePlan({
+    ctx,
+    target: req.target,
+    messages: req.messages,
+    tools: req.tools,
+    callerOverrides: {
+      maxOutputTokens: req.maxOutputTokens,
+      timeoutMs: req.timeoutMs,
+      temperature: req.temperature,
+      topP: req.topP,
+      reasoningEffort: req.reasoningEffort,
+    },
+    snapshot,
+    circuitBreaker: deps.circuitBreaker,
+    customRouter: deps.customRouter,
+  });
+
+  const deadlineMs = Date.now() + plan.totalTimeoutMs;
+  const totalTimeoutSignal = AbortSignal.timeout(plan.totalTimeoutMs);
+  const effectiveSignal = req.signal
+    ? AbortSignal.any([req.signal, totalTimeoutSignal])
+    : totalTimeoutSignal;
+
+  await deps.rateLimiter.acquireOrThrow({
+    tenantId: ctx.tenantId,
+    pool: plan.pool,
+    invocationId,
+    limits: plan.rateLimits,
+    leaseTtlMs: Math.max(plan.totalTimeoutMs + 15_000, 60_000),
+    estimatedTokens: plan.estimatedInputTokens + plan.candidates[0]!.mergedParams.maxOutputTokens,
+  });
+
+  let activeHold: { holdId: string; modelKey: string; freeOnFailure: boolean } | null = null;
+  let producedOutputChars = 0;
+  let producedUsage: NormalizedTokenUsage | null = null;
+  let hasYieldedOutput = false;
+  let ttftMs: number | undefined;
+  let lastCandidate: ResolvedModelCandidate = plan.candidates[0]!;
+  let finalStatus: ModelInvocationStatus = 'FAILED';
+  let lastErrorCode: string | null = null;
+  let repairLevel: JsonRepairLevel | undefined;
+  const attempts: ModelAttemptTrace[] = [];
+  const redactedReq = redactPayload(req.messages);
+  let fullText = '';
+
+  try {
+    if (req.guardMode !== 'bypass_for_compliance' && deps.inputGuard) {
+      const plainText = req.messages
+        .map((m) => (typeof m.content === 'string' ? m.content : m.content.map((p) => (p.type === 'text' ? p.text : '')).join(' ')))
+        .join('\n');
+      await deps.inputGuard.checkInput(ctx, plainText);
+    }
+
+    let lastError: AppError | null = null;
+
+    for (let idx = 0; idx < plan.candidates.length; idx++) {
+      const candidate = plan.candidates[idx]!;
+      lastCandidate = candidate;
+
+      if (req.signal?.aborted) {
+        finalStatus = 'ABORTED';
+        lastErrorCode = 'MODEL_ABORTED';
+        throw AppError.of({ code: 'MODEL_ABORTED', httpStatus: 499, message: '流式调用已主动中止' });
+      }
+      const remainingMs = deadlineMs - Date.now();
+      if (remainingMs < 500) {
+        lastErrorCode = lastError?.code ?? 'MODEL_PROVIDER_UNAVAILABLE';
+        throw lastError ?? AppError.of({
+          code: 'MODEL_PROVIDER_UNAVAILABLE',
+          httpStatus: 503,
+          message: '流式调用已超过总超时预算',
+          retryable: true,
+        });
+      }
+
+      if (!isPlatform) {
+        const meterPolicy = await deps.billingPort.getActiveMeterPolicy(candidate.modelKey);
+        if (!meterPolicy.active) {
+          lastError = AppError.of({
+            code: 'MODEL_METER_INACTIVE',
+            httpStatus: 422,
+            message: `模型 ${candidate.modelKey} 尚未配置生效计价规则`,
+          });
+          lastErrorCode = 'MODEL_METER_INACTIVE';
+          attempts.push({ attempt: idx + 1, modelKey: candidate.modelKey, status: 'SKIPPED_UNPRICED' });
+          continue;
+        }
+        if (activeHold && activeHold.modelKey !== candidate.modelKey) {
+          await deps.billingPort.releaseHold(ctx, {
+            holdId: activeHold.holdId,
+            failureReason: 'FALLBACK_MODEL_SWITCH',
+            forceCancel: true,
+          });
+          activeHold = null;
+        }
+        if (!activeHold) {
+          const held = await deps.billingPort.estimateAndHold(ctx, {
+            meterKey: candidate.modelKey,
+            idempotencyKey: `${req.idempotencyKey}:a${idx + 1}:${candidate.modelKey}`,
+            estimatedInputTokens: plan.estimatedInputTokens,
+            estimatedOutputTokens: Math.max(
+              RUNTIME_HARD_CAPS.minOutputTokensForHoldFloor,
+              candidate.mergedParams.maxOutputTokens,
+            ),
+            bizRefId: invocationId,
+          });
+          activeHold = {
+            holdId: held.holdId,
+            modelKey: candidate.modelKey,
+            freeOnFailure: meterPolicy.freeOnFailure,
+          };
+        }
+      }
+
+      const attemptStartMs = Date.now();
+      const attemptBudgetMs = Math.min(candidate.mergedParams.attemptTimeoutMs, remainingMs);
+      const attemptSignal = AbortSignal.any([effectiveSignal, AbortSignal.timeout(attemptBudgetMs)]);
+      let reasoningText = '';
+      const toolCalls: ChatToolCall[] = [];
+      fullText = '';
+
+      try {
+        const stream = executor.streamText({
+          provider: candidate.provider,
+          providerModelId: candidate.providerModelId,
+          messages: req.messages,
+          tools: req.tools,
+          params: candidate.mergedParams,
+          signal: attemptSignal,
+        });
+
+        for await (const part of stream) {
+          if (req.signal?.aborted) {
+            finalStatus = 'ABORTED';
+            lastErrorCode = 'MODEL_ABORTED';
+            throw AppError.of({ code: 'MODEL_ABORTED', httpStatus: 499, message: '流式调用已主动中止' });
+          }
+
+          if (part.type === 'reasoning-delta') {
+            if (!hasYieldedOutput) {
+              hasYieldedOutput = true;
+              ttftMs = Date.now() - startMs;
+            }
+            reasoningText += part.delta;
+            producedOutputChars += part.delta.length;
+            yield { type: 'reasoning-delta', delta: part.delta };
+          } else if (part.type === 'text-delta') {
+            if (!hasYieldedOutput) {
+              hasYieldedOutput = true;
+              ttftMs = Date.now() - startMs;
+            }
+            fullText += part.delta;
+            producedOutputChars += part.delta.length;
+            const partialObject = req.outputSchema ? tryParsePartialObject<T>(fullText) : undefined;
+            yield { type: 'text-delta', delta: part.delta, ...(partialObject ? { partialObject } : {}) };
+          } else if (part.type === 'tool-call') {
+            hasYieldedOutput = true;
+            toolCalls.push(part.toolCall);
+            yield { type: 'tool-call', toolCall: part.toolCall };
+          } else if (part.type === 'finish') {
+            producedUsage = part.usage;
+          }
+        }
+
+        // 流尾结构化校验 + L1/L2 轻量修复（流式不做 L3 二次上游调用）
+        let parsedObject: T | undefined;
+        if (req.outputSchema) {
+          const parsed = parseStructuredWithRepair(fullText, req.outputSchema);
+          if (!parsed.ok) {
+            repairLevel = 'FAILED';
+            lastErrorCode = 'MODEL_STRUCTURED_OUTPUT_FAILED';
+            throw AppError.of({
+              code: 'MODEL_STRUCTURED_OUTPUT_FAILED',
+              httpStatus: 422,
+              message: `流式结构化输出校验失败：${parsed.errorSummary}`,
+            });
+          }
+          parsedObject = parsed.data;
+          repairLevel = parsed.repairLevel;
+        }
+
+        const finalUsage = producedUsage ?? {
+          inputUncachedTokens: plan.estimatedInputTokens,
+          inputCachedTokens: 0,
+          cacheWriteTokens: 0,
+          outputTokens: Math.max(1, Math.ceil(producedOutputChars / 2)),
+          reasoningTokens: 0,
+        };
+        await deps.circuitBreaker.recordSuccess(candidate.modelKey);
+
+        const holdIdForLog = activeHold?.holdId ?? null;
+        const billingRes = isPlatform
+          ? await (async () => {
+              const cost = await deps.billingPort.calculatePlatformCost({
+                meterKey: candidate.modelKey,
+                ...finalUsage,
+              });
+              return { actualPoints: 0, costCnyMicros: cost?.costCnyMicros ?? 0, costUnpriced: !cost, ledgerId: undefined };
+            })()
+          : {
+              ...(await deps.billingPort.settleCommit(ctx, { holdId: activeHold!.holdId, ...finalUsage })),
+              costUnpriced: false,
+            };
+        activeHold = null;
+        finalStatus = 'SUCCEEDED';
+
+        const totalLatencyMs = Date.now() - startMs;
+        attempts.push({
+          attempt: idx + 1,
+          modelKey: candidate.modelKey,
+          protocol: candidate.provider.protocol,
+          status: 'SUCCEEDED',
+          latencyMs: Date.now() - attemptStartMs,
+        });
+
+        recordObservationSafely(deps.db, {
+          id: invocationId,
+          traceId: ctx.traceId,
+          idempotencyKey: req.idempotencyKey,
+          tenantId: ctx.tenantId,
+          userId: ctx.userId,
+          callMode: plan.callMode,
+          profileKey: plan.profileKey,
+          routingMode: plan.routingMode,
+          resolvedTier: plan.resolvedTier,
+          tierDecisionSource: plan.tierDecisionSource,
+          capabilityFamily: 'chat.stream',
+          resourcePool: plan.pool,
+          providerId: candidate.provider.id,
+          modelKey: candidate.modelKey,
+          protocol: candidate.provider.protocol,
+          fallbackTraceJson: attempts,
+          ...finalUsage,
+          ttftMs: ttftMs ?? null,
+          totalLatencyMs,
+          status: 'SUCCEEDED',
+          billingMode: isPlatform ? 'COST_ONLY' : 'CREDIT_HOLD_COMMIT',
+          holdId: holdIdForLog,
+          ledgerId: billingRes.ledgerId ?? null,
+          chargedPoints: billingRes.actualPoints,
+          costCnyMicros: billingRes.costCnyMicros,
+          costUnpriced: billingRes.costUnpriced,
+          jsonRepairLevel: repairLevel ?? null,
+          jevCalibrated: null,
+          redactedRequestBody: redactedReq,
+          redactedResponseBody: redactPayload(fullText),
+        });
+
+        yield {
+          type: 'finish',
+          text: fullText,
+          ...(reasoningText ? { reasoningText } : {}),
+          ...(parsedObject !== undefined ? { object: parsedObject } : {}),
+          toolCalls,
+          meta: {
+            invocationId,
+            modelKey: candidate.modelKey,
+            protocol: candidate.provider.protocol,
+            routingMode: plan.routingMode,
+            resolvedTier: plan.resolvedTier,
+            tierDecisionSource: plan.tierDecisionSource,
+            usage: finalUsage,
+            latencyMs: totalLatencyMs,
+            ttftMs,
+            chargedPoints: billingRes.actualPoints,
+            costCnyMicros: billingRes.costCnyMicros,
+            jsonRepairLevel: repairLevel,
+            attempts,
+          },
+        };
+        return;
+      } catch (err) {
+        const classified = classifyProviderError(err, req.signal);
+        lastErrorCode = classified.code;
+        if (classified.code === 'MODEL_ABORTED') finalStatus = 'ABORTED';
+        attempts.push({
+          attempt: idx + 1,
+          modelKey: candidate.modelKey,
+          protocol: candidate.provider.protocol,
+          status: 'FAILED',
+          latencyMs: Date.now() - attemptStartMs,
+          errorCode: classified.code,
+          reason: classified.appError.message,
+        });
+        if (classified.countsAsCircuitFailure) {
+          await deps.circuitBreaker.recordFailure(candidate.modelKey, plan.circuitPolicy);
+        }
+        lastError = classified.appError;
+        // F-01 硬不变量：首字已吐出后严禁 Fallback 切换备模型，直接向上抛错
+        if (hasYieldedOutput || !classified.retryable || classified.code === 'MODEL_ABORTED') {
+          throw classified.appError;
+        }
+      }
+    }
+
+    throw lastError ?? AppError.of({
+      code: 'MODEL_PROVIDER_UNAVAILABLE',
+      httpStatus: 503,
+      message: '当前无可用流式模型通道，请稍后重试',
+      retryable: true,
+    });
+  } finally {
+    await deps.rateLimiter.release(ctx.tenantId, plan.pool, invocationId);
+    if (finalStatus !== 'SUCCEEDED') {
+      const holdIdBeforeCleanup = activeHold?.holdId ?? null;
+      const cleanupSettlement = await cleanupUnsettledHold({
+        billingPort: deps.billingPort,
+        ctx,
+        activeHold,
+        producedOutputChars,
+        producedUsage,
+        estimatedInputTokens: plan.estimatedInputTokens,
+        aborted: Boolean(req.signal?.aborted),
+        modelKey: lastCandidate.modelKey,
+      });
+
+      const usageForLog = producedUsage ?? ZERO_TOKEN_USAGE;
+      recordObservationSafely(deps.db, {
+        id: invocationId,
+        traceId: ctx.traceId,
+        idempotencyKey: req.idempotencyKey,
+        tenantId: ctx.tenantId,
+        userId: ctx.userId,
+        callMode: plan.callMode,
+        profileKey: plan.profileKey,
+        routingMode: plan.routingMode,
+        resolvedTier: plan.resolvedTier,
+        tierDecisionSource: plan.tierDecisionSource,
+        capabilityFamily: 'chat.stream',
+        resourcePool: plan.pool,
+        providerId: lastCandidate.provider.id,
+        modelKey: lastCandidate.modelKey,
+        protocol: lastCandidate.provider.protocol,
+        fallbackTraceJson: attempts,
+        ...usageForLog,
+        ttftMs: ttftMs ?? null,
+        totalLatencyMs: Date.now() - startMs,
+        status: req.signal?.aborted ? 'ABORTED' : finalStatus,
+        errorCode: lastErrorCode ?? (req.signal?.aborted ? 'MODEL_ABORTED' : 'STREAM_INTERRUPTED'),
+        billingMode: isPlatform ? 'COST_ONLY' : 'CREDIT_HOLD_COMMIT',
+        holdId: holdIdBeforeCleanup,
+        ledgerId: cleanupSettlement.ledgerId,
+        chargedPoints: cleanupSettlement.actualPoints,
+        costCnyMicros: cleanupSettlement.costCnyMicros,
+        costUnpriced: cleanupSettlement.costUnpriced,
+        jsonRepairLevel: repairLevel ?? null,
+        jevCalibrated: null,
+        redactedRequestBody: redactedReq,
+        redactedResponseBody: fullText ? redactPayload(fullText) : null,
+      });
+    }
+  }
+}

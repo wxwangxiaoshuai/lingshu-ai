@@ -1,0 +1,204 @@
+import { sql } from 'drizzle-orm';
+import {
+  bigint,
+  boolean,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+} from 'drizzle-orm/pg-core';
+import type {
+  AutoTierRules,
+  JsonRepairLevel,
+  ModelAttemptTrace,
+  ModelBillingMode,
+  ModelCallMode,
+  ModelCapability,
+  ModelComplexityTier,
+  ModelEntityStatus,
+  ModelInvocationStatus,
+  ModelProviderPreset,
+  ModelResourcePool,
+  ModelWireProtocol,
+  RoutingMode,
+  RoutingProfileType,
+  TierDecisionSource,
+} from '@lingshu/shared';
+
+/**
+ * 1. 模型渠道配置表（model_providers）
+ * 平台级配置表（withPlatformAdminTransaction）；零物理外键；API Key 以 AES-256-GCM 加密存储。
+ */
+export const modelProviders = pgTable(
+  'model_providers',
+  {
+    id: text('id').primaryKey(),
+    providerCode: text('provider_code').notNull(),
+    displayName: text('display_name').notNull(),
+    preset: text('preset').$type<ModelProviderPreset>().notNull().default('custom'),
+    protocol: text('protocol').$type<ModelWireProtocol>().notNull(),
+    baseUrl: text('base_url').notNull(),
+    encryptedApiKey: text('encrypted_api_key').notNull(),
+    apiKeyMask: text('api_key_mask').notNull(),
+    customHeadersJson: jsonb('custom_headers_json').$type<Record<string, string>>().notNull().default(sql`'{}'::jsonb`),
+    defaultTimeoutMs: integer('default_timeout_ms').notNull().default(60_000),
+    status: text('status').$type<ModelEntityStatus>().notNull().default('ACTIVE'),
+    lastProbeAt: timestamp('last_probe_at', { withTimezone: true }),
+    lastProbeStatus: text('last_probe_status'),
+    lastProbeLatencyMs: integer('last_probe_latency_ms'),
+    createdBy: text('created_by').notNull(),
+    updatedBy: text('updated_by').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex('uq_mprv_provider_code')
+      .on(t.providerCode)
+      .where(sql`${t.deletedAt} IS NULL`),
+    index('idx_mprv_status').on(t.status),
+  ],
+);
+
+/**
+ * 2. 模型资产目录表（model_assets）
+ * 1:1 对齐 985 pricing_meters.meter_key（model_key 创建后只读锁定）；零物理外键。
+ */
+export const modelAssets = pgTable(
+  'model_assets',
+  {
+    id: text('id').primaryKey(),
+    providerId: text('provider_id').notNull(),
+    modelKey: text('model_key').notNull(),
+    providerModelId: text('provider_model_id').notNull(),
+    modelSlug: text('model_slug').notNull(),
+    displayName: text('display_name').notNull(),
+    capabilities: jsonb('capabilities').$type<ModelCapability[]>().notNull().default(sql`'["chat"]'::jsonb`),
+    contextWindowTokens: integer('context_window_tokens').notNull().default(128_000),
+    maxOutputTokens: integer('max_output_tokens').notNull().default(8_192),
+    status: text('status').$type<ModelEntityStatus>().notNull().default('ACTIVE'),
+    createdBy: text('created_by').notNull(),
+    updatedBy: text('updated_by').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex('uq_mmod_model_key')
+      .on(t.modelKey)
+      .where(sql`${t.deletedAt} IS NULL`),
+    uniqueIndex('uq_mmod_provider_model')
+      .on(t.providerId, t.providerModelId)
+      .where(sql`${t.deletedAt} IS NULL`),
+    index('idx_mmod_provider').on(t.providerId),
+    index('idx_mmod_status').on(t.status),
+  ],
+);
+
+/**
+ * 3. 模型路由策略表（model_routing_profiles）
+ * 支持系统内置（system，禁止删除）与自定义策略（custom），支持 fixed 固定主备与 auto_tier 2 档智能分级。
+ */
+export const modelRoutingProfiles = pgTable(
+  'model_routing_profiles',
+  {
+    id: text('id').primaryKey(),
+    profileKey: text('profile_key').notNull(),
+    displayName: text('display_name').notNull(),
+    description: text('description').notNull().default(''),
+    profileType: text('profile_type').$type<RoutingProfileType>().notNull().default('custom'),
+    ownerModule: text('owner_module').notNull().default('custom'),
+    triggerDescription: text('trigger_description').notNull().default(''),
+    requiredCapabilities: jsonb('required_capabilities').$type<ModelCapability[]>().notNull().default(sql`'["chat"]'::jsonb`),
+    routingMode: text('routing_mode').$type<RoutingMode>().notNull().default('fixed'),
+    fixedChainJson: jsonb('fixed_chain_json').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    fastChainJson: jsonb('fast_chain_json').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    proChainJson: jsonb('pro_chain_json').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    autoTierRulesJson: jsonb('auto_tier_rules_json').$type<AutoTierRules | null>(),
+    defaultMaxOutputTokens: integer('default_max_output_tokens').notNull().default(4_096),
+    attemptTimeoutMs: integer('attempt_timeout_ms').notNull().default(45_000),
+    totalTimeoutMs: integer('total_timeout_ms').notNull().default(90_000),
+    circuitFailureThreshold: integer('circuit_failure_threshold').notNull().default(5),
+    circuitCooldownSeconds: integer('circuit_cooldown_seconds').notNull().default(60),
+    poolOverride: text('pool_override').$type<ModelResourcePool | null>(),
+    tenantMaxConcurrency: integer('tenant_max_concurrency').notNull().default(5),
+    tenantRpmLimit: integer('tenant_rpm_limit').notNull().default(60),
+    tenantTpmLimit: integer('tenant_tpm_limit').notNull().default(200_000),
+    status: text('status').$type<ModelEntityStatus>().notNull().default('ACTIVE'),
+    createdBy: text('created_by').notNull(),
+    updatedBy: text('updated_by').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex('uq_mprf_profile_key')
+      .on(t.profileKey)
+      .where(sql`${t.deletedAt} IS NULL`),
+    index('idx_mprf_type_status').on(t.profileType, t.status),
+  ],
+);
+
+/**
+ * 4. 模型调用脱敏观测日志表（model_invocation_logs）
+ * 多租户业务观测表：商家侧强制 tenantId 显式过滤，管理端走 *Platform，PG FORCE RLS 作纵深防线。
+ * 正文大字段 30 天定时置空，结构化指标保留 180 天。
+ */
+export const modelInvocationLogs = pgTable(
+  'model_invocation_logs',
+  {
+    id: text('id').primaryKey(),
+    traceId: text('trace_id').notNull(),
+    idempotencyKey: text('idempotency_key').notNull(),
+    tenantId: text('tenant_id').notNull(),
+    userId: text('user_id').notNull(),
+    callMode: text('call_mode').$type<ModelCallMode>().notNull(),
+    profileKey: text('profile_key'),
+    routingMode: text('routing_mode').$type<RoutingMode | null>(),
+    resolvedTier: text('resolved_tier').$type<ModelComplexityTier | null>(),
+    tierDecisionSource: text('tier_decision_source').$type<TierDecisionSource | null>(),
+    capabilityFamily: text('capability_family').notNull(),
+    resourcePool: text('resource_pool').$type<ModelResourcePool>().notNull(),
+    providerId: text('provider_id'),
+    modelKey: text('model_key').notNull(),
+    protocol: text('protocol').$type<ModelWireProtocol>().notNull(),
+    fallbackTraceJson: jsonb('fallback_trace_json').$type<ModelAttemptTrace[]>().notNull().default(sql`'[]'::jsonb`),
+    inputUncachedTokens: integer('input_uncached_tokens').notNull().default(0),
+    inputCachedTokens: integer('input_cached_tokens').notNull().default(0),
+    cacheWriteTokens: integer('cache_write_tokens').notNull().default(0),
+    outputTokens: integer('output_tokens').notNull().default(0),
+    reasoningTokens: integer('reasoning_tokens').notNull().default(0),
+    ttftMs: integer('ttft_ms'),
+    totalLatencyMs: integer('total_latency_ms').notNull().default(0),
+    status: text('status').$type<ModelInvocationStatus>().notNull(),
+    errorCode: text('error_code'),
+    billingMode: text('billing_mode').$type<ModelBillingMode>().notNull(),
+    holdId: text('hold_id'),
+    ledgerId: text('ledger_id'),
+    chargedPoints: integer('charged_points').notNull().default(0),
+    costCnyMicros: bigint('cost_cny_micros', { mode: 'number' }).notNull().default(0),
+    costUnpriced: boolean('cost_unpriced').notNull().default(false),
+    jsonRepairLevel: text('json_repair_level').$type<JsonRepairLevel | null>(),
+    jevCalibrated: boolean('jev_calibrated'),
+    redactedRequestBody: text('redacted_request_body'),
+    redactedResponseBody: text('redacted_response_body'),
+    bodyEncryptionKeyId: text('body_encryption_key_id'),
+    bodyPurgedAt: timestamp('body_purged_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_minv_created_at').on(t.createdAt),
+    index('idx_minv_tenant_created').on(t.tenantId, t.createdAt),
+    index('idx_minv_model_created').on(t.modelKey, t.createdAt),
+    index('idx_minv_profile_created').on(t.profileKey, t.createdAt),
+    index('idx_minv_trace_id').on(t.traceId),
+  ],
+);
+
+export type ModelProviderRow = typeof modelProviders.$inferSelect;
+export type ModelAssetRow = typeof modelAssets.$inferSelect;
+export type ModelRoutingProfileRow = typeof modelRoutingProfiles.$inferSelect;
+export type ModelInvocationLogRow = typeof modelInvocationLogs.$inferSelect;

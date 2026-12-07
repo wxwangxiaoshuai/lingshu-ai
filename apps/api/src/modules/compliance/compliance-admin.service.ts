@@ -1,6 +1,6 @@
 import {
   AppError,
-  PLATFORM_AUDIT_TENANT_ID,
+  PLATFORM_TENANT_ID,
   type ComplianceChannel,
   type ComplianceDictId,
   type ComplianceDictLayer,
@@ -64,7 +64,7 @@ export function createComplianceAdminService(deps: ComplianceAdminServiceDeps) {
         created = await withPlatformAdminTransaction(deps.db, async (tx) => {
           const row = await complianceRepository.createPlatformDictionary(tx, input);
           await auditRepository.append(tx, {
-            tenantId: PLATFORM_AUDIT_TENANT_ID,
+            tenantId: PLATFORM_TENANT_ID,
             actorUserId: ctx.userId,
             action: 'admin.compliance.dict.create',
             targetType: 'compliance_dictionary',
@@ -105,7 +105,7 @@ export function createComplianceAdminService(deps: ComplianceAdminServiceDeps) {
           });
         }
         await auditRepository.append(tx, {
-          tenantId: PLATFORM_AUDIT_TENANT_ID,
+          tenantId: PLATFORM_TENANT_ID,
           actorUserId: ctx.userId,
           action: 'admin.compliance.dict.update',
           targetType: 'compliance_dictionary',
@@ -179,7 +179,7 @@ export function createComplianceAdminService(deps: ComplianceAdminServiceDeps) {
           createdBy: ctx.userId,
         });
         await auditRepository.append(tx, {
-          tenantId: PLATFORM_AUDIT_TENANT_ID,
+          tenantId: PLATFORM_TENANT_ID,
           actorUserId: ctx.userId,
           action: 'admin.compliance.entry.upsert',
           targetType: 'compliance_word_entry',
@@ -246,7 +246,7 @@ export function createComplianceAdminService(deps: ComplianceAdminServiceDeps) {
           else updated++;
         }
         await auditRepository.append(tx, {
-          tenantId: PLATFORM_AUDIT_TENANT_ID,
+          tenantId: PLATFORM_TENANT_ID,
           actorUserId: ctx.userId,
           action: 'admin.compliance.entry.batch_import',
           targetType: 'compliance_dictionary',
@@ -289,7 +289,7 @@ export function createComplianceAdminService(deps: ComplianceAdminServiceDeps) {
           });
         }
         await auditRepository.append(tx, {
-          tenantId: PLATFORM_AUDIT_TENANT_ID,
+          tenantId: PLATFORM_TENANT_ID,
           actorUserId: ctx.userId,
           action: 'admin.compliance.entry.update',
           targetType: 'compliance_word_entry',
@@ -314,7 +314,7 @@ export function createComplianceAdminService(deps: ComplianceAdminServiceDeps) {
           });
         }
         await auditRepository.append(tx, {
-          tenantId: PLATFORM_AUDIT_TENANT_ID,
+          tenantId: PLATFORM_TENANT_ID,
           actorUserId: ctx.userId,
           action: 'admin.compliance.entry.delete',
           targetType: 'compliance_word_entry',
@@ -389,7 +389,7 @@ export function createComplianceAdminService(deps: ComplianceAdminServiceDeps) {
           });
         }
         await auditRepository.append(tx, {
-          tenantId: PLATFORM_AUDIT_TENANT_ID,
+          tenantId: PLATFORM_TENANT_ID,
           actorUserId: ctx.userId,
           action: `admin.compliance.candidate.${action.toLowerCase()}`,
           targetType: 'compliance_rewrite_candidate',

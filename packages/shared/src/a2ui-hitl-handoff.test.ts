@@ -6,7 +6,7 @@ import {
   HandoffPacketSchema,
   HitlApprovalRequestSchema,
   IdFactory,
-  PLATFORM_AUDIT_TENANT_ID,
+  PLATFORM_TENANT_ID,
   RedisKeys,
   SseEvent,
   assertValidHandoffTransition,
@@ -290,7 +290,7 @@ describe('分级 HITL、生产级 9 态 Handoff 与合规权限/RedisKeys 契约
     expect(hasPermission('store_manager', 'compliance.manage')).toBe(true);
     expect(hasPermission('store_operator', 'compliance.manage')).toBe(false);
 
-    expect(PLATFORM_AUDIT_TENANT_ID).toBe('tn_platform');
+    expect(PLATFORM_TENANT_ID).toBe('tn_platform');
     expect(RedisKeys.compliancePlatformDictVersion()).toBe('ls:sys:compliance:dict_ver');
     expect(RedisKeys.complianceTenantDictVersion('tn_abc' as TenantId)).toBe('ls:tn_abc:compliance:dict_ver');
   });

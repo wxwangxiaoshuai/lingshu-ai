@@ -39,7 +39,7 @@ export {
   type DropdownMenuItemProps,
 } from './dropdown-menu.js';
 export { BrandMark, BrandLogo, type BrandMarkProps, type BrandLogoProps } from './brand-logo.js';
-export { Modal, Drawer } from './dialog.js';
+export { Modal, Drawer, type ModalSize, type DrawerSize } from './dialog.js';
 export { Notification } from './notification.js';
 export {
   FormField,
@@ -84,13 +84,29 @@ export { AppErrorBoundary, type AppErrorBoundaryProps } from './error-boundary.j
 export {
   ChartTrend,
   ChartDistributionBar,
+  ChartDonut,
   type ChartColorIndex,
   type ChartTrendSeries,
   type ChartTrendProps,
   type ChartDistributionSegment,
   type ChartDistributionBarProps,
+  type ChartDonutSegment,
+  type ChartDonutProps,
 } from './chart.js';
 export { ScrollArea, type ScrollAreaProps } from './scroll-area.js';
+export { AiMarkdown, type AiMarkdownProps } from './ai/ai-markdown.js';
+export {
+  AiConversation,
+  AiReasoningBlock,
+  AiMessageBubble,
+  AiDecisionCard,
+  AiPromptComposer,
+  type AiConversationProps,
+  type AiReasoningBlockProps,
+  type AiMessageBubbleProps,
+  type AiDecisionCardProps,
+  type AiPromptComposerProps,
+} from './ai/ai-chat.js';
 
 /** 灵枢 401/会话失效自动跳转过渡视图（免去用户手动点击确认，直接展示轻盈加载并跳转登录页） */
 export function AuthRedirectingView(props: { message?: string }) {

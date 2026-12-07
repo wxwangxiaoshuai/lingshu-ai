@@ -25,7 +25,7 @@ describe('packages/billing dual-track usage metering & margin simulation (AC-04,
   const offPeakAt = new Date('2026-01-07T23:00:00+08:00'); // 周三 23:00 CST（低谷）
 
   it('AC-04: LLM 四维 Token + 峰谷时段 + 双轨红利归属精准算价', () => {
-    const deepseek = getRule('llm.deepseek-chat');
+    const deepseek = getRule('llm.deepseek.deepseek-chat');
     const usage = {
       mode: 'LLM_TOKEN' as const,
       inputUncachedTokens: 10_000,
@@ -77,7 +77,7 @@ describe('packages/billing dual-track usage metering & margin simulation (AC-04,
   });
 
   it('AC-04 & F-01: 极小用量防白嫖最低 1 点、全零用量扣 0、单次 ceilDivBigInt 无叠加失真、1 亿 Token 防溢出', () => {
-    const deepseek = getRule('llm.deepseek-chat');
+    const deepseek = getRule('llm.deepseek.deepseek-chat');
 
     // 极小正向用量 -> 最低 1 点
     const tiny = calculateUsageMetering({
@@ -180,7 +180,7 @@ describe('packages/billing dual-track usage metering & margin simulation (AC-04,
   });
 
   it('AC-06: 毛利试算与红线预警', () => {
-    const deepseek = getRule('llm.deepseek-chat');
+    const deepseek = getRule('llm.deepseek.deepseek-chat');
     const lowMarkupRule: PricingMeterRuleSnapshot = {
       ...deepseek,
       chargeConfig:
@@ -206,7 +206,7 @@ describe('packages/billing dual-track usage metering & margin simulation (AC-04,
   });
 
   it('峰谷判定支持周末、节假日扩展位与非上海 IANA 时区', () => {
-    const deepseek = getRule('llm.deepseek-chat');
+    const deepseek = getRule('llm.deepseek.deepseek-chat');
     const schedule =
       deepseek.costConfig.mode === 'LLM_TOKEN' ? deepseek.costConfig.offPeakSchedule! : undefined;
     // 周六 10:00 CST 为低谷

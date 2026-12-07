@@ -1,0 +1,437 @@
+import { useEffect, useState } from 'react';
+import type {
+  BenefitAllocationMode,
+  ChargingStrategy,
+  PlanCode,
+  PlanDiscountBpsMap,
+  PricingChargeConfig,
+  PricingCostConfig,
+  PricingMeterEntity,
+  PricingMeterMode,
+} from '@lingshu/shared';
+import { microsToYuanString, yuanStringToMicros } from '@lingshu/shared/money';
+import {
+  Button,
+  Divider,
+  Drawer,
+  FormField,
+  InlineCallout,
+  SelectInput,
+  Switch,
+  Text,
+  TextInput,
+  toast,
+} from '@lingshu/ui';
+import { adminBillingApi } from '../../api/billing-api';
+import { adminModelGatewayApi, type AdminModelAssetDto } from '../../api/model-gateway-api';
+import { AdminMarginSimulatorPanel } from '../../pages/billing/AdminMarginSimulatorPanel';
+import { BENEFIT_ALLOCATION_LABELS, CHARGING_STRATEGY_LABELS } from '../../pages/billing/billing-labels';
+
+export interface PricingMeterFormDrawerProps {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly editingMeter: PricingMeterEntity | null;
+  /** 从 /llm-gateway 原位唤起时锁定当前模型资产（1:1 modelKey === meterKey） */
+  readonly lockedModel?: { readonly modelKey: string; readonly displayName: string } | null;
+  /** 原位配价开启后新建直接 ACTIVE，编辑非 ACTIVE 时串行保存+启用（F-03） */
+  readonly activateImmediately?: boolean;
+  readonly onSaved: () => void;
+}
+
+const MODE_OPTIONS = [
+  { value: 'LLM_TOKEN', label: '大模型 Token' },
+  { value: 'FLAT_UNIT', label: '通用按量工具' },
+];
+
+const STRATEGY_OPTIONS = [
+  { value: 'COST_MARKUP', label: CHARGING_STRATEGY_LABELS.COST_MARKUP },
+  { value: 'FIXED_POINTS', label: CHARGING_STRATEGY_LABELS.FIXED_POINTS },
+];
+
+const BENEFIT_OPTIONS = [
+  { value: 'PASS_THROUGH', label: BENEFIT_ALLOCATION_LABELS.PASS_THROUGH },
+  { value: 'PLATFORM_ARBITRAGE', label: BENEFIT_ALLOCATION_LABELS.PLATFORM_ARBITRAGE },
+];
+
+const PLAN_DISCOUNT_FIELDS: readonly { readonly code: PlanCode; readonly label: string }[] = [
+  { code: 'TRIAL', label: '体验版折扣（bps）' },
+  { code: 'LITE', label: '轻量获客组折扣（bps）' },
+  { code: 'PRO', label: '全能增长小队折扣（bps）' },
+  { code: 'ENTERPRISE', label: '企业定制版折扣（bps）' },
+];
+
+/** 跨页共享计量计价抽屉（/billing 与 /llm-gateway 原位配价复用，支持四维缓存进价与即刻生效） */
+export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
+  const isEdit = Boolean(props.editingMeter);
+  const isLockedModel = Boolean(props.lockedModel);
+  const [meterKey, setMeterKey] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [mode, setMode] = useState<PricingMeterMode>('FLAT_UNIT');
+  const [strategy, setStrategy] = useState<ChargingStrategy>('FIXED_POINTS');
+  const [freeOnFailure, setFreeOnFailure] = useState(true);
+  const [unitName, setUnitName] = useState('次');
+  const [unitCostYuan, setUnitCostYuan] = useState('0.05');
+  const [inputUncachedYuan, setInputUncachedYuan] = useState('2.00');
+  const [inputCachedYuan, setInputCachedYuan] = useState('0.04');
+  const [cacheWriteYuan, setCacheWriteYuan] = useState('0');
+  const [outputYuan, setOutputYuan] = useState('8.00');
+  const [markupBps, setMarkupBps] = useState('25000');
+  const [pointsPerUnit, setPointsPerUnit] = useState('20');
+  const [offPeakBenefitMode, setOffPeakBenefitMode] = useState<BenefitAllocationMode>('PLATFORM_ARBITRAGE');
+  const [planDiscountTexts, setPlanDiscountTexts] = useState<Record<PlanCode, string>>({
+    TRIAL: '',
+    LITE: '',
+    PRO: '',
+    ENTERPRISE: '',
+  });
+  const [changeNote, setChangeNote] = useState('');
+  const [modelAssets, setModelAssets] = useState<readonly AdminModelAssetDto[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!props.open || isEdit || isLockedModel || mode !== 'LLM_TOKEN') return;
+    void adminModelGatewayApi
+      .listModels()
+      .then((list) => setModelAssets(list))
+      .catch(() => setModelAssets([]));
+  }, [props.open, isEdit, isLockedModel, mode]);
+
+  useEffect(() => {
+    if (!props.open) return;
+    setError(null);
+    const m = props.editingMeter;
+    if (m) {
+      setMeterKey(m.meterKey);
+      setDisplayName(m.displayName);
+      setMode(m.mode);
+      setStrategy(m.chargeConfig.strategy);
+      setFreeOnFailure(m.freeOnFailure);
+      if (m.costConfig.mode === 'FLAT_UNIT') {
+        setUnitName(m.costConfig.unitName);
+        setUnitCostYuan(microsToYuanString(m.costConfig.unitCostMicros));
+      } else {
+        setInputUncachedYuan(microsToYuanString(m.costConfig.inputUncachedPricePerMillionMicros));
+        setInputCachedYuan(microsToYuanString(m.costConfig.inputCachedPricePerMillionMicros ?? 0));
+        setCacheWriteYuan(microsToYuanString(m.costConfig.cacheWritePricePerMillionMicros ?? 0));
+        setOutputYuan(microsToYuanString(m.costConfig.outputPricePerMillionMicros));
+      }
+      if (m.chargeConfig.strategy === 'COST_MARKUP') {
+        setMarkupBps(String(m.chargeConfig.markupBps));
+        setOffPeakBenefitMode(m.chargeConfig.offPeakBenefitMode);
+      } else {
+        setPointsPerUnit(String(m.chargeConfig.pointsPerUnit ?? 20));
+      }
+      setPlanDiscountTexts({
+        TRIAL: m.planDiscountBps.TRIAL ? String(m.planDiscountBps.TRIAL) : '',
+        LITE: m.planDiscountBps.LITE ? String(m.planDiscountBps.LITE) : '',
+        PRO: m.planDiscountBps.PRO ? String(m.planDiscountBps.PRO) : '',
+        ENTERPRISE: m.planDiscountBps.ENTERPRISE ? String(m.planDiscountBps.ENTERPRISE) : '',
+      });
+      setChangeNote('');
+    } else if (props.lockedModel) {
+      setMeterKey(props.lockedModel.modelKey);
+      setDisplayName(props.lockedModel.displayName);
+      setMode('LLM_TOKEN');
+      setStrategy('COST_MARKUP');
+      setFreeOnFailure(true);
+      // 标准厂商接口不返回价格，新建待配价模型留空引导运营对照官方文档填写，避免误存假默认价
+      setInputUncachedYuan('');
+      setInputCachedYuan('0');
+      setCacheWriteYuan('0');
+      setOutputYuan('');
+      setMarkupBps('25000');
+      setOffPeakBenefitMode('PLATFORM_ARBITRAGE');
+      setPlanDiscountTexts({ TRIAL: '', LITE: '', PRO: '', ENTERPRISE: '' });
+      setChangeNote('模型网关原位配价');
+    } else {
+      setMeterKey('');
+      setDisplayName('');
+      setMode('FLAT_UNIT');
+      setStrategy('FIXED_POINTS');
+      setFreeOnFailure(true);
+      setUnitName('次');
+      setUnitCostYuan('0.05');
+      setInputUncachedYuan('2.00');
+      setInputCachedYuan('0.04');
+      setCacheWriteYuan('0');
+      setOutputYuan('8.00');
+      setMarkupBps('25000');
+      setPointsPerUnit('20');
+      setOffPeakBenefitMode('PLATFORM_ARBITRAGE');
+      setPlanDiscountTexts({ TRIAL: '', LITE: '', PRO: '', ENTERPRISE: '' });
+      setChangeNote('');
+    }
+  }, [props.open, props.editingMeter, props.lockedModel]);
+
+  function buildPlanDiscountBps(): PlanDiscountBpsMap {
+    const map: Partial<Record<PlanCode, number>> = {};
+    for (const { code } of PLAN_DISCOUNT_FIELDS) {
+      const n = Number.parseInt(planDiscountTexts[code].trim(), 10);
+      if (!Number.isNaN(n) && n >= 1) map[code] = n;
+    }
+    return map;
+  }
+
+  function buildConfigs(): { costConfig: PricingCostConfig; chargeConfig: PricingChargeConfig } {
+    const costConfig: PricingCostConfig =
+      mode === 'LLM_TOKEN'
+        ? {
+            mode: 'LLM_TOKEN',
+            inputUncachedPricePerMillionMicros: yuanStringToMicros(inputUncachedYuan.trim()),
+            inputCachedPricePerMillionMicros: yuanStringToMicros(inputCachedYuan.trim() || '0'),
+            cacheWritePricePerMillionMicros: yuanStringToMicros(cacheWriteYuan.trim() || '0'),
+            outputPricePerMillionMicros: yuanStringToMicros(outputYuan.trim()),
+            ...(props.editingMeter?.costConfig.mode === 'LLM_TOKEN' &&
+            props.editingMeter.costConfig.offPeakSchedule
+              ? { offPeakSchedule: props.editingMeter.costConfig.offPeakSchedule }
+              : {}),
+          }
+        : {
+            mode: 'FLAT_UNIT',
+            unitName: unitName.trim() || '次',
+            unitStep:
+              props.editingMeter?.costConfig.mode === 'FLAT_UNIT' ? props.editingMeter.costConfig.unitStep : 1,
+            roundingMode:
+              props.editingMeter?.costConfig.mode === 'FLAT_UNIT'
+                ? props.editingMeter.costConfig.roundingMode
+                : 'CEIL',
+            unitCostMicros: yuanStringToMicros(unitCostYuan.trim()),
+          };
+
+    const chargeConfig: PricingChargeConfig =
+      strategy === 'COST_MARKUP'
+        ? {
+            strategy: 'COST_MARKUP',
+            markupBps: Math.max(10000, Number.parseInt(markupBps, 10) || 25000),
+            pointFaceValueMicros: 10000,
+            offPeakBenefitMode,
+            cacheBenefitMode: offPeakBenefitMode,
+          }
+        : mode === 'LLM_TOKEN'
+          ? {
+              strategy: 'FIXED_POINTS',
+              inputUncachedPointsPerMillion: Math.max(0, Number.parseInt(pointsPerUnit, 10) || 200),
+              outputPointsPerMillion: Math.max(0, (Number.parseInt(pointsPerUnit, 10) || 200) * 4),
+            }
+          : {
+              strategy: 'FIXED_POINTS',
+              pointsPerUnit: Math.max(0, Number.parseInt(pointsPerUnit, 10) || 1),
+            };
+
+    return { costConfig, chargeConfig };
+  }
+
+  async function handleSave() {
+    if (submitting) return;
+    setError(null);
+    setSubmitting(true);
+    try {
+      const { costConfig, chargeConfig } = buildConfigs();
+      const planDiscountBps = buildPlanDiscountBps();
+      if (isEdit && props.editingMeter) {
+        await adminBillingApi.updateMeter(props.editingMeter.meterKey, {
+          displayName: displayName.trim(),
+          costConfig,
+          chargeConfig,
+          freeOnFailure,
+          planDiscountBps,
+          changeNote: changeNote.trim() || '更新计价规则',
+        });
+        // F-03：编辑已有 DRAFT/DISABLED 规则且需即刻生效时，串行调用状态切换接口
+        if (props.activateImmediately && props.editingMeter.status !== 'ACTIVE') {
+          await adminBillingApi.updateMeterStatus(props.editingMeter.meterKey, {
+            status: 'ACTIVE',
+            changeNote: changeNote.trim() || '模型网关原位配价立即生效',
+          });
+        }
+        toast.success(`计量规则 ${props.editingMeter.meterKey} 已保存并生效`);
+      } else {
+        await adminBillingApi.createMeter({
+          meterKey: meterKey.trim(),
+          displayName: displayName.trim(),
+          mode,
+          status: props.activateImmediately ? 'ACTIVE' : 'DRAFT',
+          costConfig,
+          chargeConfig,
+          freeOnFailure,
+          planDiscountBps,
+          changeNote: changeNote.trim() || '新建计价规则',
+        });
+        toast.success(
+          props.activateImmediately
+            ? `已为 ${meterKey.trim()} 配置单价并立即生效`
+            : `已创建计量规则 ${meterKey.trim()}`,
+        );
+      }
+      props.onOpenChange(false);
+      props.onSaved();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '保存计量规则失败');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const selectableModelOptions = modelAssets.map((a) => ({
+    value: a.modelKey,
+    label: a.meterStatus === 'UNPRICED' ? `${a.displayName}（${a.modelKey}）` : `${a.displayName}（已配价）`,
+    disabled: a.meterStatus !== 'UNPRICED',
+  }));
+
+  return (
+    <Drawer
+      open={props.open}
+      onOpenChange={props.onOpenChange}
+      size="md"
+      title={
+        isLockedModel
+          ? `原位配置单价 · ${props.lockedModel?.displayName}`
+          : isEdit
+            ? `编辑计价规则 · ${props.editingMeter?.meterKey}`
+            : '新建计量计价规则'
+      }
+      description="配置四维采购成本与对外扣分策略，支持改价前实时毛利试算"
+      footer={
+        <div className="flex w-full items-center justify-end gap-2">
+          <Button type="button" variant="secondary" onClick={() => props.onOpenChange(false)}>
+            取消
+          </Button>
+          <Button type="button" variant="primary" loading={submitting} onClick={() => void handleSave()}>
+            {props.activateImmediately ? '保存并立即生效' : '保存规则'}
+          </Button>
+        </div>
+      }
+    >
+      <div className="space-y-5">
+        {error ? <InlineCallout tone="error">{error}</InlineCallout> : null}
+        {!isEdit && isLockedModel ? (
+          <InlineCallout tone="info">
+            标准厂商接口不返回实时单价，请对照厂商最新计费文档填写人民币采购成本（单位：元 / 百万 Token）。
+          </InlineCallout>
+        ) : null}
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {!isEdit && !isLockedModel && mode === 'LLM_TOKEN' && selectableModelOptions.length > 0 ? (
+            <FormField label="关联模型资产" id="meter-model-select">
+              {(c) => (
+                <SelectInput
+                  {...c}
+                  value={meterKey}
+                  onValueChange={(val) => {
+                    setMeterKey(val);
+                    const found = modelAssets.find((a) => a.modelKey === val);
+                    if (found && !displayName) setDisplayName(found.displayName);
+                  }}
+                  options={selectableModelOptions}
+                  placeholder="请选择待配价模型"
+                />
+              )}
+            </FormField>
+          ) : (
+            <FormField label="规则唯一标识" id="meter-key">
+              {(c) => (
+                <TextInput
+                  {...c}
+                  name="meterKey"
+                  autoComplete="off"
+                  spellCheck={false}
+                  disabled={isEdit || isLockedModel}
+                  value={meterKey}
+                  onChange={(e) => setMeterKey(e.target.value)}
+                  placeholder="如 llm.deepseek.deepseek-chat…"
+                />
+              )}
+            </FormField>
+          )}
+          <FormField label="规则名称" id="meter-name">
+            {(c) => <TextInput {...c} name="displayName" autoComplete="off" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />}
+          </FormField>
+          <FormField label="计费模式" id="meter-mode">
+            {(c) => <SelectInput {...c} disabled={isEdit || isLockedModel} value={mode} onValueChange={(v) => setMode(v as PricingMeterMode)} options={MODE_OPTIONS} />}
+          </FormField>
+          <FormField label="对外扣分策略" id="meter-strategy">
+            {(c) => <SelectInput {...c} value={strategy} onValueChange={(v) => setStrategy(v as ChargingStrategy)} options={STRATEGY_OPTIONS} />}
+          </FormField>
+          {mode === 'LLM_TOKEN' ? (
+            <>
+              <FormField label="百万未缓存输入成本（元）" id="meter-in-cost">
+                {(c) => <TextInput {...c} name="inputUncachedYuan" inputMode="decimal" autoComplete="off" placeholder="如 2.00…" value={inputUncachedYuan} onChange={(e) => setInputUncachedYuan(e.target.value)} />}
+              </FormField>
+              <FormField label="百万输出成本（元）" id="meter-out-cost">
+                {(c) => <TextInput {...c} name="outputYuan" inputMode="decimal" autoComplete="off" placeholder="如 8.00…" value={outputYuan} onChange={(e) => setOutputYuan(e.target.value)} />}
+              </FormField>
+              <FormField label="百万缓存命中输入成本（元）" id="meter-cache-hit-cost">
+                {(c) => <TextInput {...c} name="inputCachedYuan" inputMode="decimal" autoComplete="off" placeholder="无缓存优惠填 0…" value={inputCachedYuan} onChange={(e) => setInputCachedYuan(e.target.value)} />}
+              </FormField>
+              <FormField label="百万缓存写入成本（元）" id="meter-cache-write-cost">
+                {(c) => <TextInput {...c} name="cacheWriteYuan" inputMode="decimal" autoComplete="off" placeholder="无写入费用填 0…" value={cacheWriteYuan} onChange={(e) => setCacheWriteYuan(e.target.value)} />}
+              </FormField>
+            </>
+          ) : (
+            <>
+              <FormField label="计费单位名称" id="meter-unit-name">
+                {(c) => <TextInput {...c} name="unitName" autoComplete="off" value={unitName} onChange={(e) => setUnitName(e.target.value)} />}
+              </FormField>
+              <FormField label="单次进价成本（元）" id="meter-unit-cost">
+                {(c) => <TextInput {...c} name="unitCostYuan" inputMode="decimal" autoComplete="off" value={unitCostYuan} onChange={(e) => setUnitCostYuan(e.target.value)} />}
+              </FormField>
+            </>
+          )}
+          {strategy === 'COST_MARKUP' ? (
+            <>
+              <FormField label="成本加价倍率（bps，25000=2.5倍）" id="meter-markup">
+                {(c) => <TextInput {...c} name="markupBps" autoComplete="off" type="number" value={markupBps} onChange={(e) => setMarkupBps(e.target.value)} />}
+              </FormField>
+              <FormField label="低谷/缓存红利归属" id="meter-benefit">
+                {(c) => <SelectInput {...c} value={offPeakBenefitMode} onValueChange={(v) => setOffPeakBenefitMode(v as BenefitAllocationMode)} options={BENEFIT_OPTIONS} />}
+              </FormField>
+            </>
+          ) : (
+            <FormField label={mode === 'LLM_TOKEN' ? '百万输入固定扣分（点）' : '单次固定扣分（点）'} id="meter-fixed-pts">
+              {(c) => <TextInput {...c} name="pointsPerUnit" autoComplete="off" type="number" value={pointsPerUnit} onChange={(e) => setPointsPerUnit(e.target.value)} />}
+            </FormField>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          {PLAN_DISCOUNT_FIELDS.map(({ code, label }) => (
+            <FormField key={code} label={label} id={`meter-disc-${code}`}>
+              {(c) => (
+                <TextInput
+                  {...c}
+                  name={`discount_${code}`}
+                  autoComplete="off"
+                  type="number"
+                  placeholder="留空按 10000 原价"
+                  value={planDiscountTexts[code]}
+                  onChange={(e) => setPlanDiscountTexts((prev) => ({ ...prev, [code]: e.target.value }))}
+                />
+              )}
+            </FormField>
+          ))}
+        </div>
+
+        <div className="flex items-center justify-between">
+          <Text size="label" weight="medium">任务失败免扣能量点</Text>
+          <Switch checked={freeOnFailure} onCheckedChange={setFreeOnFailure} aria-label="任务失败免扣能量点" />
+        </div>
+
+        <FormField label="变更备注" id="meter-note">
+          {(c) => <TextInput {...c} name="changeNote" autoComplete="off" value={changeNote} onChange={(e) => setChangeNote(e.target.value)} placeholder="记录本次成本或扣分调整说明…" />}
+        </FormField>
+
+        <Divider />
+
+        <AdminMarginSimulatorPanel
+          meterKey={meterKey}
+          mode={mode}
+          freeOnFailure={freeOnFailure}
+          planDiscountBps={buildPlanDiscountBps()}
+          buildConfigs={buildConfigs}
+          onError={setError}
+        />
+      </div>
+    </Drawer>
+  );
+}

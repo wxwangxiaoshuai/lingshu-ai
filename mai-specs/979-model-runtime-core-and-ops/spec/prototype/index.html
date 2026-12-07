@@ -1,0 +1,1627 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>模型网关 — 灵枢 AI 管理控制台（静态原型 v3）</title>
+  <link rel="stylesheet" href="../../../_ui/base.css" />
+  <style>
+    /* 仅用于评审还原管理端壳层、可视化图表与工作区交互，不进入业务源码 */
+    :root {
+      --dv-1: #1a66ff;
+      --dv-2: #00c1a6;
+      --dv-3: #ff8800;
+      --dv-4: #14c0ff;
+      --dv-5: #34c724;
+      --dv-6: #ffc60a;
+    }
+    body { padding-bottom: 56px; overflow-x: hidden; }
+    .skip-link { position: absolute; left: -9999px; top: 8px; z-index: 100; background: var(--brand-action); color: #fff; padding: 6px 12px; border-radius: var(--r-md); text-decoration: none; }
+    .skip-link:focus { left: 12px; }
+
+    /* 壳层 */
+    .app-shell { display: grid; grid-template-columns: 232px 1fr; grid-template-rows: 48px 1fr; min-height: calc(100vh - 56px); }
+    .topbar { grid-column: 1 / -1; background: var(--surface); border-bottom: 1px solid var(--hairline); display: flex; align-items: center; justify-content: space-between; padding: 0 20px; position: sticky; top: 0; z-index: 20; }
+    .topbar-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .brand-mark { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; color: var(--content); white-space: nowrap; }
+    .brand-dot { width: 18px; height: 18px; border-radius: 5px; background: var(--brand); display: inline-block; position: relative; }
+    .brand-dot::after { content: ""; position: absolute; right: 3px; bottom: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+    .v-sep { width: 1px; height: 16px; background: var(--outline); }
+    .sidebar { background: var(--surface); border-right: 1px solid var(--hairline); padding: 12px 10px; display: flex; flex-direction: column; gap: 14px; }
+    .nav-group-title { font-size: 11px; color: var(--subtle); padding: 4px 10px; font-weight: 500; }
+    .nav-item { display: flex; align-items: center; height: 32px; padding: 0 10px; border-radius: var(--r-md); color: var(--muted); font-size: 13px; text-decoration: none; cursor: pointer; white-space: nowrap; }
+    .nav-item:hover { background: var(--surface-hover); color: var(--content); }
+    .nav-item.active { background: var(--brand-subtle); color: var(--brand-action); font-weight: 500; }
+    .main { padding: 20px 24px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+    .page-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+    .page-sub { font-size: 13px; color: var(--muted); margin: 2px 0 0; }
+
+    /* 一级页签 */
+    .tabs { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--outline); overflow-x: auto; }
+    .tab-btn { height: 38px; padding: 0 16px; border: 0; background: transparent; color: var(--muted); font: inherit; font-weight: 500; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; transition: color .15s, border-color .15s; }
+    .tab-btn:hover { color: var(--content); }
+    .tab-btn[aria-selected="true"] { color: var(--brand-action); border-bottom-color: var(--brand); }
+    .tab-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; border-radius: var(--r-sm); }
+
+    /* 卡片与表格 */
+    .card { background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-xl); box-shadow: var(--shadow-1); padding: 16px 18px; min-width: 0; }
+    .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+    .card-desc { font-size: 12px; color: var(--muted); margin: 2px 0 0; }
+    .table-wrap { overflow-x: auto; border: 1px solid var(--hairline); border-radius: var(--r-lg); }
+    table th { white-space: nowrap; }
+    table td { vertical-align: middle; }
+    th.sticky-left, td.sticky-left { position: sticky; left: 0; background: var(--surface); z-index: 2; }
+    th.sticky-left { background: var(--workspace); }
+    th.sticky-right, td.sticky-right { position: sticky; right: 0; background: var(--surface); box-shadow: -6px 0 10px rgba(10, 42, 110, .04); white-space: nowrap; z-index: 2; }
+    th.sticky-right { background: var(--workspace); }
+    tr.row:hover td, tr.row:hover td.sticky-left, tr.row:hover td.sticky-right { background: var(--surface-hover); }
+
+    /* 表格行内文字按钮（零灰白方框堆砌） */
+    .actions { display: inline-flex; align-items: center; gap: 12px; }
+    .btn-text { border: 0; background: transparent; color: var(--brand-action); font: inherit; font-size: 13px; padding: 4px 2px; cursor: pointer; white-space: nowrap; border-radius: var(--r-sm); }
+    .btn-text:hover { color: var(--brand); text-decoration: underline; }
+    .btn-text:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+    .btn-text.danger-link { color: var(--danger); }
+    .btn-text.muted-link { color: var(--muted); }
+    .btn.sm { height: 28px; padding: 0 12px; font-size: 12px; }
+
+    /* 徽标与文字层级 */
+    .pill { white-space: nowrap; font-weight: 500; }
+    .pill.teal { background: #e0faf6; color: #007a68; }
+    .primary-title { font-weight: 600; color: var(--content); line-height: 20px; display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .sub-meta { font-size: 12px; color: var(--muted); line-height: 18px; margin-top: 2px; }
+    .tech-hint { font-size: 11px; color: var(--subtle); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+    /* 指标胶囊与大盘图表 */
+    .metrics-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    .metric-card { background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-xl); padding: 14px 16px; box-shadow: var(--shadow-1); }
+    .metric-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .metric-val { font-size: 24px; font-weight: 600; line-height: 32px; margin-top: 6px; color: var(--content); }
+    .metric-foot { font-size: 12px; color: var(--muted); margin-top: 4px; display: flex; align-items: center; gap: 6px; }
+    .delta-up { color: var(--success); font-weight: 500; }
+
+    .charts-grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 14px; }
+    .donut-wrap { display: grid; grid-template-columns: 180px 1fr; gap: 18px; align-items: center; }
+    .donut-svg-box { position: relative; width: 180px; height: 180px; }
+    .donut-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; pointer-events: none; }
+    .donut-center-val { font-size: 18px; font-weight: 600; color: var(--content); line-height: 24px; }
+    .donut-center-lbl { font-size: 11px; color: var(--muted); }
+    .legend-list { display: grid; gap: 10px; }
+    .legend-item { display: grid; grid-template-columns: 10px 1fr auto auto; gap: 8px; align-items: center; font-size: 13px; }
+    .legend-dot { width: 10px; height: 10px; border-radius: 3px; }
+    .legend-name { color: var(--content); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .legend-val { color: var(--muted); font-size: 12px; }
+    .legend-pct { font-weight: 600; color: var(--content); min-width: 42px; text-align: right; }
+
+    .bar-list { display: grid; gap: 12px; }
+    .bar-row { display: grid; gap: 5px; }
+    .bar-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; gap: 8px; }
+    .bar-track { height: 8px; background: var(--surface-subtle); border-radius: 4px; overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 4px; transition: width .2s ease; }
+
+    .trend-wrap { width: 100%; overflow-x: auto; }
+    .trend-legend { display: inline-flex; gap: 14px; font-size: 12px; color: var(--muted); align-items: center; }
+    .trend-legend span { display: inline-flex; align-items: center; gap: 5px; }
+
+    /* 高对比分段控制器 */
+    .seg { display: inline-flex; gap: 3px; background: var(--surface-subtle); padding: 3px; border-radius: var(--r-md); }
+    .seg button { height: 28px; padding: 0 12px; border: 1px solid transparent; background: transparent; border-radius: var(--r-sm); font: inherit; font-size: 12px; color: var(--muted); cursor: pointer; white-space: nowrap; transition: background-color .15s, color .15s; }
+    .seg button:hover { color: var(--content); }
+    .seg button[aria-pressed="true"] { background: var(--surface); color: var(--brand-action); font-weight: 600; border-color: rgba(26, 102, 255, .24); box-shadow: var(--shadow-1); }
+    .seg.full { display: grid; grid-template-columns: repeat(4, 1fr); width: 100%; }
+    .seg.two { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+
+    .filter-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+    .filter-row .input { width: auto; min-width: 140px; height: 32px; font-size: 13px; }
+
+    /* 路由主备链展示 */
+    .chain-group { display: grid; gap: 6px; }
+    .chain { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .chain-node { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: 12px; font-size: 12px; white-space: nowrap; }
+    .chain-node.primary-node { background: var(--brand-subtle); color: var(--brand-action); font-weight: 500; }
+    .chain-node.teal-node { background: #e0faf6; color: #007a68; font-weight: 500; }
+    .chain-node.backup-node { background: var(--surface-subtle); color: var(--content); }
+    .chain-node.tripped-node { background: var(--danger-bg); color: var(--danger); text-decoration: line-through; }
+    .chain-role { font-size: 10px; opacity: .82; }
+    .arrow { color: var(--subtle); font-size: 12px; }
+
+    /* 路由编排排序卡片（干净白底 + 细描边，克制用色） */
+    .tier-box { border: 1px solid var(--outline); border-radius: var(--r-lg); padding: 12px 14px; background: var(--workspace); display: flex; flex-direction: column; gap: 10px; }
+    .tier-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .route-list { display: flex; flex-direction: column; gap: 6px; }
+    .route-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border: 1px solid var(--hairline); border-radius: var(--r-md); background: var(--surface); }
+    .route-item.is-primary { border-color: rgba(26, 102, 255, .28); }
+    .route-badge { display: inline-flex; align-items: center; justify-content: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 11px; font-weight: 500; white-space: nowrap; }
+    .route-badge.p0 { background: var(--brand-subtle); color: var(--brand-action); }
+    .route-badge.p1 { background: var(--surface-subtle); color: var(--muted); }
+    .route-ops { display: inline-flex; align-items: center; gap: 4px; }
+    .icon-btn { width: 24px; height: 24px; border-radius: var(--r-sm); border: 1px solid var(--hairline); background: var(--surface); color: var(--muted); cursor: pointer; display: inline-grid; place-items: center; font-size: 12px; }
+    .icon-btn:hover:not([disabled]) { background: var(--surface-hover); border-color: var(--outline); color: var(--content); }
+    .icon-btn[disabled] { opacity: .35; cursor: not-allowed; }
+    .add-route-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+    .add-route-row .input { height: 32px; font-size: 13px; }
+
+    /* 表单分组与开关 */
+    .section-box { border: 1px solid var(--hairline); border-radius: var(--r-lg); padding: 14px 16px; background: var(--surface); display: flex; flex-direction: column; gap: 12px; }
+    .section-title { font-size: 13px; font-weight: 600; color: var(--content); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .form-grid { display: flex; flex-direction: column; gap: 12px; }
+    .form-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border-radius: var(--r-md); background: var(--workspace); cursor: pointer; }
+    .switch-row input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--brand-action); cursor: pointer; }
+    .check-pill { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--outline); border-radius: var(--r-md); background: var(--surface); font-size: 12px; color: var(--content); cursor: pointer; }
+    .check-pill input { accent-color: var(--brand-action); margin: 0; }
+    details.fold { border: 1px solid var(--hairline); border-radius: var(--r-md); padding: 8px 12px; background: var(--workspace); }
+    details.fold summary { cursor: pointer; font-size: 12px; font-weight: 500; color: var(--muted); list-style: none; display: flex; align-items: center; justify-content: space-between; }
+    details.fold summary::-webkit-details-marker { display: none; }
+    details.fold[open] summary { margin-bottom: 10px; color: var(--content); }
+
+    /* 720px 上下文试跑抽屉内容 */
+    .out-box { background: var(--workspace); border: 1px solid var(--outline); border-radius: var(--r-lg); padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+    .think-box { background: var(--surface); border-left: 3px solid var(--brand); padding: 10px 12px; border-radius: var(--r-sm); font-size: 12px; color: var(--muted); }
+    .code-block { margin: 0; padding: 10px 12px; background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-md); font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; word-break: break-word; color: var(--content); }
+    .prob-row { display: grid; grid-template-columns: 150px 1fr 56px; gap: 10px; align-items: center; font-size: 13px; }
+    .prob-track { height: 10px; background: var(--surface-hover); border-radius: 5px; overflow: hidden; }
+    .prob-fill { height: 100%; background: var(--dv-1); border-radius: 5px; }
+    .prob-fill.teal { background: var(--dv-2); }
+    .kv-strip { display: flex; flex-wrap: wrap; gap: 14px; padding-top: 10px; border-top: 1px solid var(--hairline); font-size: 12px; color: var(--muted); }
+    .kv-strip strong { color: var(--content); font-weight: 600; }
+
+    /* 同步厂商模型列表 */
+    .sync-list { display: grid; gap: 8px; max-height: 260px; overflow: auto; padding-right: 2px; }
+    .sync-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid var(--hairline); border-radius: var(--r-md); background: var(--workspace); cursor: pointer; }
+    .sync-item.disabled { opacity: .6; cursor: not-allowed; }
+    .sync-item input { accent-color: var(--brand-action); width: 16px; height: 16px; }
+
+    /* 竖向步骤轨 */
+    .step-rail { display: grid; gap: 10px; padding-left: 16px; border-left: 2px solid var(--outline); margin-left: 6px; }
+    .step-node { position: relative; font-size: 13px; }
+    .step-node::before { content: ""; position: absolute; left: -22px; top: 5px; width: 10px; height: 10px; border-radius: 50%; background: var(--brand); border: 2px solid var(--surface); }
+    .step-node.warn::before { background: var(--dv-3); }
+    .step-node.ok::before { background: var(--dv-5); }
+
+    /* 抽屉与轻提示（彻底杜绝 body 垂直拉伸成大色块） */
+    .overlay { z-index: 30; }
+    .drawer { width: 580px; max-width: 94vw; z-index: 40; overscroll-behavior: contain; }
+    .drawer.wide { width: 640px; }
+    .drawer.playground { width: 720px; }
+    .drawer > .body { display: flex; flex-direction: column; gap: 14px; align-items: stretch; }
+    .drawer > .body > * { flex-shrink: 0; }
+    .empty-state { padding: 48px 20px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+    .callout { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-radius: var(--r-lg); background: var(--workspace); border: 1px solid var(--outline); border-left: 3px solid var(--brand); color: var(--content); font-size: 13px; line-height: 1.5; }
+    .callout.warn { background: #fff9f2; border-color: #f7d9b0; border-left: 3px solid var(--dv-3); }
+    .toast { position: fixed; top: 60px; left: 50%; transform: translateX(-50%); z-index: 60; background: var(--surface); color: var(--content); border: 1px solid var(--outline); padding: 10px 16px; border-radius: var(--r-lg); box-shadow: var(--shadow-3); font-size: 13px; display: flex; align-items: center; gap: 8px; }
+    .toast-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dv-5); flex-shrink: 0; }
+
+    @media (max-width: 1120px) { .charts-grid { grid-template-columns: 1fr; } }
+    @media (max-width: 960px) {
+      .app-shell { grid-template-columns: 1fr; }
+      .sidebar { display: none; }
+      .metrics-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">跳至主内容</a>
+
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="brand-mark"><span class="brand-dot" aria-hidden="true"></span>灵枢&nbsp;AI</span>
+        <span class="pill info">管理控制台</span>
+        <span class="v-sep" aria-hidden="true"></span>
+        <strong style="font-size:14px;">模型网关</strong>
+      </div>
+      <div class="actions">
+        <span class="label">平台管理员</span>
+      </div>
+    </header>
+
+    <aside class="sidebar" aria-label="管理端导航">
+      <div><a class="nav-item" href="#overview">系统概览</a></div>
+      <div>
+        <div class="nav-group-title">租户与客户</div>
+        <a class="nav-item" href="#tenants">商家/租户管理</a>
+        <a class="nav-item" href="#kyb">企业认证</a>
+        <a class="nav-item" href="#billing" onclick="event.preventDefault(); openPricingDrawer('Kimi K2', '月之暗面 Kimi', 'llm.moonshot_kimi.kimi-k2')">订阅与计费</a>
+        <a class="nav-item" href="#orders">订单与退款</a>
+      </div>
+      <div>
+        <div class="nav-group-title">AI 能力与运行</div>
+        <a class="nav-item active" href="#llm-gateway" aria-current="page">模型网关</a>
+        <a class="nav-item" href="#agent-templates">Agent 模板库</a>
+        <a class="nav-item" href="#jobs">任务与队列</a>
+      </div>
+      <div>
+        <div class="nav-group-title">运营与风控</div>
+        <a class="nav-item" href="#compliance">合规与风控</a>
+        <a class="nav-item" href="#audit-logs">审计日志</a>
+      </div>
+    </aside>
+
+    <main class="main" id="main-content">
+      <div class="page-header">
+        <div>
+          <h1 class="h1">模型网关</h1>
+          <p class="page-sub">统一管理大模型接入、路由策略与智能分级、原位配价及全平台运行成本。</p>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn primary" id="primary-cta">前往路由策略</button>
+        </div>
+      </div>
+
+      <div class="callout warn" id="probe-error-banner" hidden>
+        <div><strong>通道连通异常</strong>：火山方舟连通测试失败（鉴权未通过，请核对接入地址或密钥后重试）。</div>
+        <button type="button" class="btn sm" onclick="openProviderDrawer('volcengine_ark')">检查凭证</button>
+      </div>
+
+      <!-- 极简 3 个一级 Tab -->
+      <nav class="tabs" role="tablist" aria-label="模型网关工作区">
+        <button class="tab-btn" role="tab" aria-selected="true" data-tab="overview">运行纵览</button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-tab="profiles">路由策略</button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-tab="providers-models">渠道与模型</button>
+      </nav>
+
+      <!-- ================= Tab 1: 运行纵览（默认首屏） ================= -->
+      <section id="panel-overview" style="display:grid; gap:14px;">
+        <div class="metrics-grid">
+          <div class="metric-card">
+            <div class="metric-top"><span class="label">今日调用总量</span><span class="pill info">近 24 小时</span></div>
+            <div class="metric-val mono">14,820</div>
+            <div class="metric-foot"><span class="delta-up">较昨日 +12.4%</span><span>· 极速省钱档占 68%</span></div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-top"><span class="label">整体成功率</span><span class="pill ok">健康</span></div>
+            <div class="metric-val mono">99.64%</div>
+            <div class="metric-foot"><span>自动切备成功 <strong class="mono">43</strong> 次</span></div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-top"><span class="label">平均响应耗时</span><span class="pill mute">首字 / 总计</span></div>
+            <div class="metric-val mono">340 ms <span style="font-size:15px;color:var(--muted);font-weight:500;">/ 1.28 s</span></div>
+            <div class="metric-foot"><span>P95 总耗时 <strong class="mono">2.05 s</strong></span></div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-top"><span class="label">今日采购总成本</span><span class="pill mute">进价口径</span></div>
+            <div class="metric-val mono">¥128.45</div>
+            <div class="metric-foot"><span>商家 ¥121.20 · 平台内部 ¥7.25</span></div>
+          </div>
+        </div>
+
+        <div class="charts-grid">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="h2">模型使用分布</h2>
+                <p class="card-desc">直观掌握主力模型流量占比与采购费用大头，超过 6 个自动归并「其他」。</p>
+              </div>
+              <div class="seg" role="group" aria-label="环形图维度切换">
+                <button type="button" aria-pressed="true" onclick="switchDonutMode('calls', this)">按调用量</button>
+                <button type="button" aria-pressed="false" onclick="switchDonutMode('cost', this)">按采购成本</button>
+              </div>
+            </div>
+            <div class="donut-wrap">
+              <div class="donut-svg-box">
+                <svg viewBox="0 0 180 180" width="180" height="180" role="img" aria-label="模型使用分布环形图" id="donut-svg"></svg>
+                <div class="donut-center">
+                  <div class="donut-center-val mono" id="donut-total">14,820</div>
+                  <div class="donut-center-lbl" id="donut-sub">总调用次数</div>
+                </div>
+              </div>
+              <div class="legend-list" id="donut-legend"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="h2">各路由策略用量与成本排行</h2>
+                <p class="card-desc">定位最消耗算力的业务环节，辅助优化智能分级与模型选型。</p>
+              </div>
+              <span class="label">近 24 小时</span>
+            </div>
+            <div class="bar-list">
+              <div class="bar-row">
+                <div class="bar-head"><strong>通用对话与视觉 <span class="pill teal" style="margin-left:4px;">智能分级</span></strong><span class="mono label">6,820 次 · ¥68.40（53.2%）</span></div>
+                <div class="bar-track"><div class="bar-fill" style="width:100%; background:var(--dv-1);"></div></div>
+              </div>
+              <div class="bar-row">
+                <div class="bar-head"><strong>合规改写</strong><span class="mono label">4,310 次 · ¥34.10（26.5%）</span></div>
+                <div class="bar-track"><div class="bar-fill" style="width:63%; background:var(--dv-2);"></div></div>
+              </div>
+              <div class="bar-row">
+                <div class="bar-head"><strong>合规语义复核</strong><span class="mono label">2,770 次 · ¥18.70（14.6%）</span></div>
+                <div class="bar-track"><div class="bar-fill" style="width:41%; background:var(--dv-4);"></div></div>
+              </div>
+              <div class="bar-row">
+                <div class="bar-head"><strong>词库进化打分 <span class="pill mute" style="margin-left:4px;">平台内部</span></strong><span class="mono label">920 次 · ¥7.25（5.7%）</span></div>
+                <div class="bar-track"><div class="bar-fill" style="width:16%; background:var(--dv-3);"></div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="h2">近 24 小时调用量与故障切备趋势</h2>
+              <p class="card-desc">蓝线为每 2 小时总调用量，橙点标记触发自动切换备用的高峰时段。</p>
+            </div>
+            <div class="trend-legend">
+              <span><i class="legend-dot" style="background:var(--dv-1);"></i>总调用量</span>
+              <span><i class="legend-dot" style="background:var(--dv-3);border-radius:50%;"></i>触发自动切备</span>
+            </div>
+          </div>
+          <div class="trend-wrap">
+            <svg viewBox="0 0 820 150" width="100%" height="150" role="img" aria-label="近 24 小时调用趋势折线图">
+              <defs>
+                <linearGradient id="areaBlue" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#1a66ff" stop-opacity="0.16" />
+                  <stop offset="100%" stop-color="#1a66ff" stop-opacity="0.01" />
+                </linearGradient>
+              </defs>
+              <g stroke="#eff0f1" stroke-width="1">
+                <line x1="40" y1="20" x2="800" y2="20" /><line x1="40" y1="55" x2="800" y2="55" />
+                <line x1="40" y1="90" x2="800" y2="90" /><line x1="40" y1="125" x2="800" y2="125" />
+              </g>
+              <g fill="#646a73" font-size="11" class="mono">
+                <text x="6" y="24">2.4k</text><text x="6" y="59">1.6k</text><text x="6" y="94">800</text><text x="20" y="128">0</text>
+                <text x="40" y="144">00:00</text><text x="166" y="144">04:00</text><text x="292" y="144">08:00</text>
+                <text x="418" y="144">12:00</text><text x="544" y="144">16:00</text><text x="670" y="144">20:00</text><text x="772" y="144">24:00</text>
+              </g>
+              <path d="M40,115 L103,118 L166,120 L229,108 L292,82 L355,44 L418,32 L481,52 L544,36 L607,26 L670,48 L733,66 L800,74 L800,125 L40,125 Z" fill="url(#areaBlue)" />
+              <path d="M40,115 L103,118 L166,120 L229,108 L292,82 L355,44 L418,32 L481,52 L544,36 L607,26 L670,48 L733,66 L800,74" fill="none" stroke="#1a66ff" stroke-width="2" />
+              <circle cx="418" cy="32" r="4.5" fill="#ff8800" stroke="#fff" stroke-width="2" />
+              <circle cx="607" cy="26" r="4.5" fill="#ff8800" stroke="#fff" stroke-width="2" />
+            </svg>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="h2">近期调用明细</h2>
+              <p class="card-desc">点击任意记录可在右侧抽屉查看路由轨迹、智能分级档位与脱敏后的对话摘要。</p>
+            </div>
+          </div>
+          <div class="filter-row">
+            <select class="input" aria-label="时间范围"><option>近 24 小时</option><option>近 7 天</option><option>近 30 天</option></select>
+            <select class="input" aria-label="调用来源"><option>全部调用来源</option><option>仅商家调用</option><option>仅平台内部调用</option></select>
+            <select class="input" aria-label="路由策略"><option>全部路由策略</option><option>通用对话与视觉</option><option>合规改写</option><option>合规语义复核</option><option>词库进化打分</option></select>
+            <select class="input" aria-label="调用状态"><option>全部状态</option><option>成功</option><option>自动切备成功</option><option>失败 / 熔断</option></select>
+            <input class="input mono" autocomplete="off" spellcheck="false" placeholder="按追踪编号检索…" />
+            <button type="button" class="btn primary sm" onclick="showToast('已按筛选条件刷新调用记录')">查询</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th class="sticky-left">时间</th>
+                  <th>路由策略 / 档位</th>
+                  <th>实际执行模型</th>
+                  <th>调用来源</th>
+                  <th>用量（输入 / 输出）</th>
+                  <th>耗时</th>
+                  <th>采购成本</th>
+                  <th>状态</th>
+                  <th class="sticky-right">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr class="row" onclick="openObsDrawer('合规改写', 'trc_9a82f10c')">
+                  <td class="sticky-left mono">23:31:08</td>
+                  <td><div class="primary-title">合规改写</div><div class="sub-meta">固定主备</div></td>
+                  <td><div class="primary-title">通义千问 Max</div><div class="sub-meta">阿里云百炼</div></td>
+                  <td>鲜烤小馆（多店）</td>
+                  <td class="mono">768 / 184</td>
+                  <td class="mono">1,180 ms</td>
+                  <td class="mono">¥0.0042</td>
+                  <td><span class="pill warn">自动切备成功</span></td>
+                  <td class="sticky-right"><button type="button" class="btn-text" onclick="event.stopPropagation(); openObsDrawer('合规改写', 'trc_9a82f10c')">查看详情</button></td>
+                </tr>
+                <tr class="row" onclick="openObsDrawer('通用对话与视觉', 'trc_5e10a8b2')">
+                  <td class="sticky-left mono">23:25:19</td>
+                  <td><div class="primary-title">通用对话与视觉 <span class="pill teal">旗舰强推理档</span></div><div class="sub-meta">自动识别含图片升级</div></td>
+                  <td><div class="primary-title">豆包视觉 Pro</div><div class="sub-meta">火山方舟</div></td>
+                  <td>悦颜美甲（单店）</td>
+                  <td class="mono">1,240 / 412</td>
+                  <td class="mono">1,640 ms</td>
+                  <td class="mono">¥0.0086</td>
+                  <td><span class="pill ok">成功</span></td>
+                  <td class="sticky-right"><button type="button" class="btn-text" onclick="event.stopPropagation(); openObsDrawer('通用对话与视觉', 'trc_5e10a8b2')">查看详情</button></td>
+                </tr>
+                <tr class="row" onclick="openObsDrawer('词库进化打分', 'trc_7c31b04e')">
+                  <td class="sticky-left mono">23:29:44</td>
+                  <td><div class="primary-title">词库进化打分</div><div class="sub-meta">固定主备</div></td>
+                  <td><div class="primary-title">DeepSeek Chat</div><div class="sub-meta">DeepSeek 官方</div></td>
+                  <td><span class="pill info">平台内部调用</span></td>
+                  <td class="mono">198 / 12</td>
+                  <td class="mono">340 ms</td>
+                  <td class="mono">¥0.0002</td>
+                  <td><span class="pill ok">成功 · 已校准</span></td>
+                  <td class="sticky-right"><button type="button" class="btn-text" onclick="event.stopPropagation(); openObsDrawer('词库进化打分', 'trc_7c31b04e')">查看详情</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= Tab 2: 路由策略（系统内置 + 自定义 + 固定主备/智能分级） ================= -->
+      <section id="panel-profiles" hidden style="display:grid; gap:14px;">
+        <div class="callout">
+          <div><strong>关于路由策略</strong>：「系统内置」策略由平台核心业务自动登记（不可删除）；您也可以点击右上角「新建路由策略」沉淀可复用的模型策略，供后续在「Agent 模板库」编排 AI 员工时直接挂载。</div>
+          <button type="button" class="btn sm" onclick="showToast('已刷新全实例路由热缓存')">刷新路由缓存</button>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="h2">路由策略与智能分级管理</h2>
+              <p class="card-desc">支持「固定主备」与「智能分级（极速省钱档 ↔ 旗舰强推理档）」两种模式，所有修改保存后 5 秒内热生效。</p>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th class="sticky-left">路由策略与触发说明</th>
+                  <th>路由模式</th>
+                  <th>模型编排链</th>
+                  <th>通道隔离与熔断</th>
+                  <th>运行状态</th>
+                  <th class="sticky-right">操作</th>
+                </tr>
+              </thead>
+              <tbody id="profiles-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= Tab 3: 渠道与模型（清晰二级 Tab 拆分） ================= -->
+      <section id="panel-providers-models" hidden style="display:grid; gap:14px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px;">
+          <div class="seg" role="tablist" aria-label="渠道与模型二级切换">
+            <button type="button" role="tab" aria-pressed="true" id="subtab-providers" onclick="switchSubTab('providers')">模型渠道（3）</button>
+            <button type="button" role="tab" aria-pressed="false" id="subtab-models" onclick="switchSubTab('models')">全部模型（<span id="models-count-badge">4</span>）</button>
+          </div>
+          <div class="actions" id="subtab-actions"></div>
+        </div>
+
+        <!-- 二级 Tab 1: 模型渠道 -->
+        <div id="subpanel-providers" class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="h2">模型接入渠道</h2>
+              <p class="card-desc">点击渠道名称或「查看模型」进入渠道详情，支持一键从厂商拉取最新模型列表并批量导入。</p>
+            </div>
+          </div>
+          <div id="providers-content">
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th class="sticky-left">渠道名称</th>
+                    <th>所属厂商</th>
+                    <th>通信协议</th>
+                    <th>密钥状态</th>
+                    <th>连通性</th>
+                    <th>已导入模型</th>
+                    <th>状态</th>
+                    <th class="sticky-right">操作</th>
+                  </tr>
+                </thead>
+                <tbody id="providers-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+          <div id="providers-empty" class="empty-state" hidden>
+            <strong style="font-size:15px;">尚未接入模型渠道</strong>
+            <p class="label" style="margin:0;">尚未接入模型渠道，新增后即可同步模型并开启路由。</p>
+            <button type="button" class="btn primary" onclick="openProviderDrawer()">新增渠道</button>
+          </div>
+        </div>
+
+        <!-- 二级 Tab 2: 全部模型 -->
+        <div id="subpanel-models" class="card" hidden>
+          <div class="card-head">
+            <div>
+              <h2 class="h2">全部模型目录</h2>
+              <p class="card-desc">待配价模型可直接点击「配置单价」在当前页完成单价设置，无需跳转其他菜单；点击「试跑」即刻验证效果。</p>
+            </div>
+          </div>
+          <div class="filter-row">
+            <select class="input" id="filter-model-provider" aria-label="按渠道筛选" onchange="renderModelsTable()">
+              <option value="all">全部渠道</option>
+              <option value="DeepSeek 官方">DeepSeek 官方</option>
+              <option value="阿里云百炼">阿里云百炼</option>
+              <option value="火山方舟">火山方舟</option>
+              <option value="月之暗面 Kimi">月之暗面 Kimi</option>
+            </select>
+            <select class="input" id="filter-model-price" aria-label="按计价状态筛选" onchange="renderModelsTable()">
+              <option value="all">全部计价状态</option>
+              <option value="priced">已配价</option>
+              <option value="unpriced">待配价</option>
+            </select>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th class="sticky-left">模型名称</th>
+                  <th>所属渠道与协议</th>
+                  <th>支持能力</th>
+                  <th>计价状态</th>
+                  <th>上下文</th>
+                  <th class="sticky-right">操作</th>
+                </tr>
+              </thead>
+              <tbody id="models-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 抽屉遮罩 -->
+  <div class="overlay" id="drawer-overlay" hidden onclick="closeAllDrawers()"></div>
+
+  <!-- ================= 抽屉 1：渠道详情 + 一键从厂商同步模型 ================= -->
+  <aside class="drawer wide" id="drawer-provider-detail" hidden role="dialog" aria-modal="true" aria-labelledby="pd-title">
+    <header>
+      <div>
+        <strong id="pd-title">DeepSeek 官方</strong>
+        <div class="label" id="pd-sub">OpenAI Chat 协议 · 密钥已加密（sk-****8f2a）</div>
+      </div>
+      <button type="button" class="btn-text muted-link" onclick="closeAllDrawers()">关闭</button>
+    </header>
+    <div class="body">
+      <div class="callout" id="pd-status-bar">
+        <div id="pd-status-text"><strong>连通状态正常</strong>（耗时 186 ms）· 支持一键从厂商同步最新模型清单。</div>
+        <button type="button" class="btn primary sm" id="pd-sync-btn" onclick="openSyncPanel()">从厂商同步模型</button>
+      </div>
+
+      <!-- 一键同步发现面板（点击后展开） -->
+      <div class="section-box" id="sync-panel" hidden>
+        <div class="section-title">
+          <span>厂商可用模型清单</span>
+          <span class="pill info" id="sync-count-pill">发现 2 个未导入模型</span>
+        </div>
+        <div id="sync-unsupported-msg" class="callout warn" hidden>
+          <div>该渠道暂不支持自动拉取模型列表，请使用「手动注册模型」添加。</div>
+          <button type="button" class="btn sm" onclick="openModelDrawer()">手动注册模型</button>
+        </div>
+        <div id="sync-supported-box" style="display:flex; flex-direction:column; gap:10px;">
+          <input class="input" id="sync-search" autocomplete="off" placeholder="搜索模型名称或能力…" oninput="renderSyncCandidates()" />
+          <div class="sync-list" id="sync-candidates-list"></div>
+          <div style="display:flex; justify-content:flex-end; gap:8px;">
+            <button type="button" class="btn sm" onclick="document.getElementById('sync-panel').hidden = true">收起</button>
+            <button type="button" class="btn primary sm" onclick="importSelectedModels()">导入选中模型</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="section-box">
+        <div class="section-title">
+          <span>当前渠道下的已导入模型</span>
+          <button type="button" class="btn-text" style="font-size:12px;" onclick="openModelDrawer()">+ 手动注册</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>模型名称</th><th>支持能力</th><th>计价状态</th><th class="sticky-right">操作</th></tr>
+            </thead>
+            <tbody id="pd-models-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+    <footer>
+      <button type="button" class="btn" onclick="openProviderDrawer('deepseek')">编辑渠道凭证</button>
+      <button type="button" class="btn primary" onclick="closeAllDrawers()">完成</button>
+    </footer>
+  </aside>
+
+  <!-- ================= 抽屉 2：路由策略编排（支持固定主备 & 2档智能分级） ================= -->
+  <aside class="drawer" id="drawer-profile" hidden role="dialog" aria-modal="true" aria-labelledby="profile-drawer-title">
+    <header>
+      <div>
+        <strong id="profile-drawer-title">配置路由策略</strong>
+        <div class="label" id="profile-drawer-sub">合规改写</div>
+      </div>
+      <button type="button" class="btn-text muted-link" onclick="closeAllDrawers()">关闭</button>
+    </header>
+    <div class="body">
+      <div class="form-grid">
+        <div class="section-box" id="profile-meta-box">
+          <div class="section-title"><span>1. 策略基本信息</span><span class="pill info" id="profile-type-pill">系统内置</span></div>
+          <div class="field">
+            <label class="label" for="prof-name">策略名称</label>
+            <input class="input" id="prof-name" placeholder="例如：爆款文案创作·高性价比策略…" />
+          </div>
+          <div class="field">
+            <label class="label" for="prof-desc">用途与触发说明</label>
+            <input class="input" id="prof-desc" placeholder="说明哪个业务模块或哪类 AI 员工会使用此策略…" />
+          </div>
+        </div>
+
+        <div class="section-box">
+          <div class="section-title"><span>2. 路由模式与模型编排</span></div>
+          <div class="seg two" role="group" aria-label="路由模式切换">
+            <button type="button" id="rm-btn-fixed" aria-pressed="true" onclick="switchRoutingMode('fixed')">固定主备模式</button>
+            <button type="button" id="rm-btn-auto" aria-pressed="false" onclick="switchRoutingMode('auto_tier')">智能分级（极速 ↔ 旗舰）</button>
+          </div>
+
+          <!-- 固定主备编辑器 -->
+          <div id="editor-fixed" class="tier-box">
+            <div class="tier-head">
+              <strong style="font-size:13px;">主备切换链</strong>
+              <span class="label">主用故障时依次切换备用</span>
+            </div>
+            <div class="route-list" id="fixed-chain-list"></div>
+            <div class="add-route-row">
+              <select class="input" id="add-model-fixed" aria-label="添加固定主备模型"></select>
+              <button type="button" class="btn sm" onclick="addModelToDraft('fixed', 'add-model-fixed')">+ 添加备用</button>
+            </div>
+          </div>
+
+          <!-- 智能分级编辑器（严格 2 档对齐，每档各自拥有独立主备切换链！） -->
+          <div id="editor-auto" hidden style="display:flex; flex-direction:column; gap:12px;">
+            <div class="label">简单请求走「极速省钱档」，复杂任务走「旗舰强推理档」；<strong>两档各自独立配置主用与备用模型</strong>，保障任意档位无单点故障。</div>
+
+            <div class="tier-box">
+              <div class="tier-head">
+                <div style="display:flex;align-items:center;gap:6px;"><span class="pill info">极速省钱档</span><span class="label">日常短问答、提取、改写</span></div>
+                <span class="label">档内主备切换</span>
+              </div>
+              <div class="route-list" id="fast-chain-list"></div>
+              <div class="add-route-row">
+                <select class="input" id="add-model-fast" aria-label="为极速省钱档添加备用模型"></select>
+                <button type="button" class="btn sm" onclick="addModelToDraft('fast', 'add-model-fast')">+ 添加备用</button>
+              </div>
+            </div>
+
+            <div class="tier-box">
+              <div class="tier-head">
+                <div style="display:flex;align-items:center;gap:6px;"><span class="pill teal">旗舰强推理档</span><span class="label">复杂规划、长文分析、图文理解</span></div>
+                <span class="label">档内主备切换</span>
+              </div>
+              <div class="route-list" id="pro-chain-list"></div>
+              <div class="add-route-row">
+                <select class="input" id="add-model-pro" aria-label="为旗舰强推理档添加备用模型"></select>
+                <button type="button" class="btn sm" onclick="addModelToDraft('pro', 'add-model-pro')">+ 添加备用</button>
+              </div>
+            </div>
+
+            <div style="display:flex;flex-direction:column;gap:6px;">
+              <span class="label" style="font-weight:500;color:var(--content);">自动升级至旗舰档的判定条件（调用方未显式指定时生效）</span>
+              <div style="display:flex;flex-wrap:wrap;gap:6px;">
+                <label class="check-pill"><input type="checkbox" checked /> 包含图片</label>
+                <label class="check-pill"><input type="checkbox" checked /> 携带多个工具</label>
+                <label class="check-pill"><input type="checkbox" checked /> 要求深度思考</label>
+                <label class="check-pill"><input type="checkbox" checked /> 输入超过 4,000 字</label>
+              </div>
+            </div>
+          </div>
+          <div class="label">未配置单价的模型已置灰拦截；如需启用，可 <button type="button" class="btn-text" style="font-size:12px;" onclick="openPricingDrawer('Kimi K2', '月之暗面 Kimi', 'llm.moonshot_kimi.kimi-k2')">原位配置单价</button>。</div>
+        </div>
+
+        <div class="section-box">
+          <div class="section-title"><span>3. 故障切换、熔断与通道隔离</span></div>
+          <label class="switch-row">
+            <div>
+              <div style="font-size:13px;font-weight:500;">启用高低配套餐独立通道</div>
+              <div class="label">专业版 / 企业版走高优通道，防止体验版流量拥塞拖慢</div>
+            </div>
+            <input type="checkbox" checked />
+          </label>
+          <div class="form-row-2">
+            <div class="field"><label class="label" for="r-timeout">单次超时阈值（秒）</label><input class="input mono" id="r-timeout" type="number" value="30" /></div>
+            <div class="field"><label class="label" for="r-cb">连败几次触发熔断暂停</label><input class="input mono" id="r-cb" type="number" value="5" /></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <footer>
+      <button type="button" class="btn" onclick="closeAllDrawers()">取消</button>
+      <button type="button" class="btn primary" onclick="saveProfileDraft()">保存并热生效</button>
+    </footer>
+  </aside>
+
+  <!-- ================= 抽屉 3：原位复用 985 大模型计价抽屉（零跳转闭环！） ================= -->
+  <aside class="drawer" id="drawer-pricing" hidden role="dialog" aria-modal="true" aria-labelledby="pr-title">
+    <header>
+      <div>
+        <strong id="pr-title">配置模型单价（订阅与计费联动）</strong>
+        <div class="label" id="pr-sub">保存后立即生效，该模型即可加入生产路由策略</div>
+      </div>
+      <button type="button" class="btn-text muted-link" onclick="closeAllDrawers()">关闭</button>
+    </header>
+    <div class="body">
+      <div class="form-grid">
+        <div class="callout" style="font-size:12px;">
+          <div>本配置直接写入「订阅与计费」中心（唯一计价真源），无需跳转菜单；后续调价或查历史版本也可在订阅与计费页统一管理。</div>
+        </div>
+        <div class="form-row-2">
+          <div class="field">
+            <label class="label" for="pr-model-name">关联模型</label>
+            <input class="input" id="pr-model-name" readonly />
+          </div>
+          <div class="field">
+            <label class="label" for="pr-mode">计费模式</label>
+            <input class="input" id="pr-mode" value="大模型按量计费" disabled />
+          </div>
+        </div>
+        <div class="section-box">
+          <div class="section-title"><span>厂商进价成本（每百万 Token / 元）</span></div>
+          <div class="form-row-2">
+            <div class="field"><label class="label" for="pr-in">未缓存输入单价（元）</label><input class="input mono" id="pr-in" type="number" step="0.1" value="2.0" /></div>
+            <div class="field"><label class="label" for="pr-out">模型输出单价（元）</label><input class="input mono" id="pr-out" type="number" step="0.1" value="8.0" /></div>
+          </div>
+          <div class="form-row-2">
+            <div class="field"><label class="label" for="pr-cache-hit">缓存命中单价（元）</label><input class="input mono" id="pr-cache-hit" type="number" step="0.05" value="0.2" /></div>
+            <div class="field"><label class="label" for="pr-cache-w">缓存写入单价（元）</label><input class="input mono" id="pr-cache-w" type="number" step="0.1" value="0" /></div>
+          </div>
+        </div>
+        <div class="section-box">
+          <div class="section-title"><span>对外积分倍率与毛利试算</span><span class="pill ok">预估毛利率 60.0%</span></div>
+          <div class="field">
+            <label class="label" for="pr-markup">成本加价倍率（%）</label>
+            <input class="input mono" id="pr-markup" type="number" value="250" />
+          </div>
+        </div>
+      </div>
+    </div>
+    <footer>
+      <button type="button" class="btn" onclick="closeAllDrawers()">取消</button>
+      <button type="button" class="btn primary" onclick="saveInPlacePricing()">保存并立即生效</button>
+    </footer>
+  </aside>
+
+  <!-- ================= 抽屉 4：720px 上下文试跑抽屉（自动锁定模型或策略） ================= -->
+  <aside class="drawer playground" id="drawer-playground" hidden role="dialog" aria-modal="true" aria-labelledby="pg-title">
+    <header>
+      <div>
+        <strong id="pg-title">在线试跑 · 合规改写</strong>
+        <div class="label" id="pg-sub">已自动锁定当前路由策略 · 归属平台内部调用，不消耗商家积分</div>
+      </div>
+      <button type="button" class="btn-text muted-link" onclick="closeAllDrawers()">关闭</button>
+    </header>
+    <div class="body">
+      <div class="seg full" role="group" aria-label="测试类型">
+        <button type="button" aria-pressed="true" onclick="setPlayMode('chat', this)">对话与思考</button>
+        <button type="button" aria-pressed="false" onclick="setPlayMode('vision', this)">图文理解</button>
+        <button type="button" aria-pressed="false" onclick="setPlayMode('structured', this)">格式化输出</button>
+        <button type="button" aria-pressed="false" onclick="setPlayMode('judge', this)">智能判定</button>
+      </div>
+
+      <div class="field" id="play-input-general">
+        <label class="label" for="play-prompt" style="font-weight:500;color:var(--content);">测试内容</label>
+        <textarea class="input" id="play-prompt" rows="3" placeholder="输入想测试的业务文案或问题…">请帮我将这句餐饮推广文案改写为符合广告法的表达：「全城第一现烤牛排，吃过绝不后悔，国家级大厨亲制！」</textarea>
+      </div>
+
+      <div class="field" id="play-input-vision" hidden>
+        <label class="label" for="play-img-url">测试图片地址</label>
+        <input class="input" id="play-img-url" type="url" autocomplete="off" spellcheck="false" value="https://cos.lingshu.ai/samples/steak-poster.jpg" placeholder="粘贴图片链接…" />
+      </div>
+
+      <div class="form-grid" id="play-input-judge" hidden>
+        <div class="field">
+          <label class="label" for="judge-ctx">待评估内容</label>
+          <textarea class="input" id="judge-ctx" rows="2">餐饮行业广告法违禁词「全城第一」的推荐替换表达评估</textarea>
+        </div>
+        <div class="form-row-2">
+          <div class="field"><label class="label" for="judge-a">候选项 A</label><input class="input" id="judge-a" value="口碑优选" /></div>
+          <div class="field"><label class="label" for="judge-b">候选项 B</label><input class="input" id="judge-b" value="优质之选" /></div>
+        </div>
+      </div>
+
+      <details class="fold">
+        <summary><span>高级参数（温度、思考深度、输出上限）</span><span class="label">默认即可</span></summary>
+        <div class="form-row-2">
+          <div class="field"><label class="label" for="play-temp">创意度</label><input class="input mono" id="play-temp" type="number" step="0.1" value="0.3" /></div>
+          <div class="field">
+            <label class="label" for="play-effort">思考深度</label>
+            <select class="input" id="play-effort"><option>自动</option><option>关闭</option><option>轻量</option><option>深度</option></select>
+          </div>
+        </div>
+      </details>
+
+      <div class="out-box" id="play-output-box"></div>
+    </div>
+    <footer>
+      <span class="label" style="margin-right:auto;" id="pg-footer-tip">平台内部试跑，不扣商家积分</span>
+      <button type="button" class="btn" onclick="closeAllDrawers()">关闭</button>
+      <button type="button" class="btn primary" id="btn-run-play" onclick="togglePlayRun()">开始试跑</button>
+    </footer>
+  </aside>
+
+  <!-- ================= 抽屉 5：新增/编辑渠道 ================= -->
+  <aside class="drawer" id="drawer-provider" hidden role="dialog" aria-modal="true" aria-labelledby="provider-drawer-title">
+    <header>
+      <strong id="provider-drawer-title">新增模型渠道</strong>
+      <button type="button" class="btn-text muted-link" onclick="closeAllDrawers()">关闭</button>
+    </header>
+    <div class="body">
+      <div class="form-grid">
+        <div class="field">
+          <label class="label" for="p-preset">选择模型厂商</label>
+          <select class="input" id="p-preset" onchange="applyPreset()">
+            <option value="deepseek">DeepSeek</option>
+            <option value="aliyun_bailian">阿里云百炼（通义千问）</option>
+            <option value="volcengine_ark">火山方舟（豆包）</option>
+            <option value="moonshot_kimi">月之暗面 Kimi</option>
+            <option value="zhipu_glm">智谱 GLM</option>
+            <option value="custom">自定义渠道（OpenAI / Claude / Gemini / 内网网关）</option>
+          </select>
+        </div>
+        <div class="form-row-2">
+          <div class="field"><label class="label" for="p-name">渠道名称</label><input class="input" id="p-name" autocomplete="off" value="DeepSeek 官方" /></div>
+          <div class="field">
+            <label class="label" for="p-proto">通信协议</label>
+            <select class="input" id="p-proto">
+              <option value="openai_chat">OpenAI Chat 协议</option>
+              <option value="openai_responses">OpenAI Responses 协议</option>
+              <option value="anthropic_messages">Anthropic 协议</option>
+              <option value="google_gemini">Google Gemini 协议</option>
+            </select>
+          </div>
+        </div>
+        <div class="field"><label class="label" for="p-url">接口接入地址</label><input class="input mono" id="p-url" type="url" autocomplete="off" spellcheck="false" value="https://api.deepseek.com/v1" /></div>
+        <div class="field"><label class="label" for="p-key">访问密钥（加密存储，保存后仅展示掩码）</label><input class="input mono" id="p-key" type="password" autocomplete="new-password" spellcheck="false" placeholder="请输入厂商访问密钥…" /></div>
+      </div>
+    </div>
+    <footer>
+      <button type="button" class="btn" onclick="probeProvider(document.getElementById('p-name').value || '当前渠道', 198)">测试连通</button>
+      <button type="button" class="btn primary" onclick="closeAllDrawers(); showToast('渠道配置已保存并热生效')">保存渠道</button>
+    </footer>
+  </aside>
+
+  <!-- ================= 抽屉 6：手动注册模型 ================= -->
+  <aside class="drawer" id="drawer-model" hidden role="dialog" aria-modal="true" aria-labelledby="model-drawer-title">
+    <header>
+      <strong id="model-drawer-title">手动注册模型</strong>
+      <button type="button" class="btn-text muted-link" onclick="closeAllDrawers()">关闭</button>
+    </header>
+    <div class="body">
+      <div class="form-grid">
+        <div class="field">
+          <label class="label" for="m-provider">所属接入渠道</label>
+          <select class="input" id="m-provider">
+            <option value="DeepSeek 官方">DeepSeek 官方</option>
+            <option value="阿里云百炼">阿里云百炼</option>
+            <option value="火山方舟">火山方舟</option>
+            <option value="月之暗面 Kimi">月之暗面 Kimi</option>
+          </select>
+        </div>
+        <div class="form-row-2">
+          <div class="field"><label class="label" for="m-name">模型中文名称</label><input class="input" id="m-name" autocomplete="off" placeholder="例如：DeepSeek 深度思考…" /></div>
+          <div class="field"><label class="label" for="m-upstream">厂商模型标识</label><input class="input mono" id="m-upstream" autocomplete="off" spellcheck="false" placeholder="例如：deepseek-reasoner…" /></div>
+        </div>
+      </div>
+    </div>
+    <footer>
+      <button type="button" class="btn" onclick="closeAllDrawers()">取消</button>
+      <button type="button" class="btn primary" onclick="closeAllDrawers(); showToast('模型已注册，可直接点击「配置单价」上线')">保存模型</button>
+    </footer>
+  </aside>
+
+  <!-- ================= 抽屉 7：调用详情抽屉 ================= -->
+  <aside class="drawer wide" id="drawer-obs" hidden role="dialog" aria-modal="true" aria-labelledby="obs-drawer-title">
+    <header>
+      <div>
+        <strong id="obs-drawer-title">调用详情 · 合规改写</strong>
+        <div class="tech-hint" id="obs-trace-id">trc_9a82f10c</div>
+      </div>
+      <button type="button" class="btn-text muted-link" onclick="closeAllDrawers()">关闭</button>
+    </header>
+    <div class="body">
+      <div class="section-box">
+        <div class="section-title"><span>路由执行轨迹</span><span class="pill warn">已自动切备并按备模型结算</span></div>
+        <div class="step-rail">
+          <div class="step-node warn">
+            <strong>第 1 次尝试：DeepSeek Chat（DeepSeek 官方）</strong>
+            <div class="label">触发上游限流，已自动释放原预冻结并切换至备用模型 · 耗时 210 ms</div>
+          </div>
+          <div class="step-node ok">
+            <strong>第 2 次执行：通义千问 Max（阿里云百炼 · Anthropic 协议）</strong>
+            <div class="label">推理成功，完成格式校验与轻量修复，按备模型费率精确结算 · 耗时 970 ms</div>
+          </div>
+        </div>
+      </div>
+      <div class="section-box">
+        <div class="section-title"><span>费用与用量明细</span><span class="mono" style="font-weight:600;">¥0.0042</span></div>
+        <div style="display:grid; grid-template-columns:repeat(4,1fr); gap:8px; font-size:12px;">
+          <div><div class="label">未缓存输入</div><strong class="mono">512</strong></div>
+          <div><div class="label">缓存复用</div><strong class="mono">256</strong></div>
+          <div><div class="label">缓存写入</div><strong class="mono">0</strong></div>
+          <div><div class="label">模型输出</div><strong class="mono">184</strong></div>
+        </div>
+      </div>
+      <div class="section-box">
+        <div class="section-title"><span>输入与输出摘要（已自动脱敏）</span><span class="pill ok">密钥与隐私已清洗</span></div>
+        <div><div class="label" style="margin-bottom:4px;">用户提问</div><div style="background:var(--workspace);padding:10px 12px;border-radius:var(--r-md);font-size:13px;">将以下文案中绝对化用语替换为合规表达：「全城第一现烤牛排」</div></div>
+        <div><div class="label" style="margin-bottom:4px;">模型返回（自动清理了多余格式围栏）</div><div style="background:var(--workspace);padding:10px 12px;border-radius:var(--r-md);font-size:13px;">本店招牌现烤牛排，口碑优选，欢迎到店品鉴。（替换词：全城第一 → 口碑优选）</div></div>
+      </div>
+      <details class="fold">
+        <summary><span>查看原始脱敏技术报文（研发排障用）</span><span class="label">展开</span></summary>
+        <pre class="code-block">{\n  "headers": { "authorization": "[REDACTED]" },\n  "hitModel": "llm.aliyun_bailian.qwen-max",\n  "repairLevel": "L1_STRIP_FENCE"\n}</pre>
+      </details>
+    </div>
+    <footer>
+      <button type="button" class="btn" onclick="showToast('已复制追踪编号')">复制追踪编号</button>
+      <button type="button" class="btn primary" onclick="closeAllDrawers()">关闭</button>
+    </footer>
+  </aside>
+
+  <div class="toast" id="toast" hidden role="status" aria-live="polite">
+    <span class="toast-dot" aria-hidden="true"></span>
+    <span id="toast-msg"></span>
+  </div>
+
+  <!-- 原型状态切换栏（与业务 UI 视觉隔离） -->
+  <div class="proto-bar" role="region" aria-label="原型评审状态切换">
+    <span>静态交互原型 v3（3 Tab 精简版）</span>
+    <span class="sep">|</span>
+    <button type="button" aria-pressed="true" onclick="setProtoState('normal', this)">默认正常态</button>
+    <button type="button" aria-pressed="false" onclick="setProtoState('auto_tier_edit', this)">智能分级编排</button>
+    <button type="button" aria-pressed="false" onclick="setProtoState('channel_sync', this)">渠道一键同步模型</button>
+    <button type="button" aria-pressed="false" onclick="setProtoState('sync_unsupported', this)">同步不支持降级态</button>
+    <button type="button" aria-pressed="false" onclick="setProtoState('in_place_price', this)">原位配置单价</button>
+    <button type="button" aria-pressed="false" onclick="setProtoState('cb_open', this)">路由熔断态</button>
+    <button type="button" aria-pressed="false" onclick="setProtoState('judge_degraded', this)">智能判定降级试跑</button>
+  </div>
+
+  <script>
+    /* ========= 核心状态数据 ========= */
+    let PROVIDERS = [
+      { id: 'deepseek', name: 'DeepSeek 官方', vendor: 'DeepSeek', proto: 'OpenAI Chat', url: 'api.deepseek.com', mask: 'sk-****8f2a', probe: '正常 · 186 ms', ok: true, supportsSync: true },
+      { id: 'aliyun_bailian', name: '阿里云百炼', vendor: '阿里云百炼', proto: 'Anthropic 协议', url: 'dashscope.aliyuncs.com', mask: 'sk-****3b9c', probe: '正常 · 242 ms', ok: true, supportsSync: true },
+      { id: 'volcengine_ark', name: '火山方舟', vendor: '火山方舟', proto: 'OpenAI Responses', url: 'ark.cn-beijing.volces.com', mask: 'ak-****71e0', probe: '正常 · 310 ms', ok: true, supportsSync: false },
+    ];
+
+    let MODELS = [
+      { key: 'llm.deepseek.deepseek-chat', name: 'DeepSeek Chat', provider: 'DeepSeek 官方', proto: 'OpenAI Chat', caps: ['对话', '工具调用', '格式化输出', '高置信度校准'], priced: true, ctx: '128K' },
+      { key: 'llm.aliyun_bailian.qwen-max', name: '通义千问 Max', provider: '阿里云百炼', proto: 'Anthropic 协议', caps: ['对话', '深度思考', '工具调用', '格式化输出'], priced: true, ctx: '128K' },
+      { key: 'llm.volcengine_ark.doubao-1-5-vision-pro', name: '豆包视觉 Pro', provider: '火山方舟', proto: 'OpenAI Responses', caps: ['对话', '图文理解', '格式化输出'], priced: true, ctx: '64K' },
+      { key: 'llm.moonshot_kimi.kimi-k2', name: 'Kimi K2', provider: '月之暗面 Kimi', proto: 'Anthropic 协议', caps: ['对话', '深度思考', '工具调用'], priced: false, ctx: '256K' },
+    ];
+
+    let SYNC_CANDIDATES = [
+      { id: 'deepseek-chat', name: 'DeepSeek Chat', caps: ['对话', '工具调用'], ctx: '128K', imported: true, checked: false },
+      { id: 'deepseek-reasoner', name: 'DeepSeek 深度思考', caps: ['对话', '深度思考', '格式化输出'], ctx: '128K', imported: false, checked: true },
+      { id: 'deepseek-coder-v2', name: 'DeepSeek 代码助手', caps: ['对话', '工具调用'], ctx: '128K', imported: false, checked: false },
+    ];
+
+    let PROFILES = [
+      {
+        id: 'chat.general',
+        name: '通用对话与视觉',
+        type: 'system',
+        module: '商家工作台 · 日常经营问答与图片理解时调用',
+        mode: 'auto_tier',
+        fastChain: [{ name: 'DeepSeek Chat', provider: 'DeepSeek 官方' }, { name: '通义千问 Max', provider: '阿里云百炼' }],
+        proChain: [{ name: '豆包视觉 Pro', provider: '火山方舟' }, { name: '通义千问 Max', provider: '阿里云百炼' }],
+        fixedChain: [{ name: 'DeepSeek Chat', provider: 'DeepSeek 官方' }],
+        pool: '高低配套餐独立通道 · 连败 5 次暂停 60 秒',
+        state: 'ok',
+      },
+      {
+        id: 'compliance.rewrite',
+        name: '合规改写',
+        type: 'system',
+        module: '合规风控 · 商家文案命中违禁词时自动调用',
+        mode: 'fixed',
+        fixedChain: [{ name: 'DeepSeek Chat', provider: 'DeepSeek 官方' }, { name: '通义千问 Max', provider: '阿里云百炼' }],
+        fastChain: [{ name: 'DeepSeek Chat', provider: 'DeepSeek 官方' }],
+        proChain: [{ name: '通义千问 Max', provider: '阿里云百炼' }],
+        pool: '高低配套餐独立通道 · 连败 5 次暂停 60 秒',
+        state: 'ok',
+      },
+      {
+        id: 'compliance.candidate_scorer',
+        name: '词库进化打分',
+        type: 'system',
+        module: '合规风控 · 评估替换词优劣时调用（平台内部）',
+        mode: 'fixed',
+        fixedChain: [{ name: 'DeepSeek Chat', provider: 'DeepSeek 官方' }, { name: '通义千问 Max', provider: '阿里云百炼' }],
+        fastChain: [{ name: 'DeepSeek Chat', provider: 'DeepSeek 官方' }],
+        proChain: [{ name: '通义千问 Max', provider: '阿里云百炼' }],
+        pool: '平台内部专用通道 · 不扣商家积分',
+        state: 'ok',
+      },
+      {
+        id: 'custom.copywriting',
+        name: '爆款文案创作·高性价比版',
+        type: 'custom',
+        module: '自定义策略 · 供「小红书种草专员」等 AI 员工挂载',
+        mode: 'auto_tier',
+        fastChain: [{ name: 'DeepSeek Chat', provider: 'DeepSeek 官方' }],
+        proChain: [{ name: '通义千问 Max', provider: '阿里云百炼' }],
+        fixedChain: [{ name: 'DeepSeek Chat', provider: 'DeepSeek 官方' }],
+        pool: '高低配套餐独立通道 · 连败 5 次暂停 60 秒',
+        state: 'ok',
+      },
+    ];
+
+    /* ========= 1. 环形图 ========= */
+    const DONUT_DATA = {
+      calls: {
+        total: '14,820', sub: '总调用次数',
+        items: [
+          { name: 'DeepSeek Chat', value: '6,965 次', pct: 47, color: '#1a66ff' },
+          { name: '通义千问 Max', value: '4,150 次', pct: 28, color: '#00c1a6' },
+          { name: '豆包视觉 Pro', value: '2,668 次', pct: 18, color: '#14c0ff' },
+          { name: 'Kimi K2（内部试跑）', value: '1,037 次', pct: 7, color: '#ff8800' },
+        ],
+      },
+      cost: {
+        total: '¥128.45', sub: '今日采购总成本',
+        items: [
+          { name: '通义千问 Max', value: '¥56.52', pct: 44, color: '#00c1a6' },
+          { name: '豆包视觉 Pro', value: '¥41.10', pct: 32, color: '#14c0ff' },
+          { name: 'DeepSeek Chat', value: '¥26.97', pct: 21, color: '#1a66ff' },
+          { name: '其他模型', value: '¥3.86', pct: 3, color: '#ffc60a' },
+        ],
+      },
+    };
+
+    function renderDonut(mode) {
+      const data = DONUT_DATA[mode];
+      document.getElementById('donut-total').textContent = data.total;
+      document.getElementById('donut-sub').textContent = data.sub;
+      const r = 68, c = 2 * Math.PI * r;
+      let offset = 0;
+      let circles = `<circle cx="90" cy="90" r="${r}" fill="none" stroke="#eff0f1" stroke-width="20" />`;
+      for (const item of data.items) {
+        const dash = (item.pct / 100) * c;
+        circles += `<circle cx="90" cy="90" r="${r}" fill="none" stroke="${item.color}" stroke-width="20" stroke-dasharray="${dash - 1.5} ${c - dash + 1.5}" stroke-dashoffset="${-offset}" transform="rotate(-90 90 90)" />`;
+        offset += dash;
+      }
+      document.getElementById('donut-svg').innerHTML = circles;
+      document.getElementById('donut-legend').innerHTML = data.items.map((it) => `
+        <div class="legend-item">
+          <span class="legend-dot" style="background:${it.color};"></span>
+          <span class="legend-name">${it.name}</span>
+          <span class="legend-val mono">${it.value}</span>
+          <span class="legend-pct mono">${it.pct}%</span>
+        </div>
+      `).join('');
+    }
+    function switchDonutMode(mode, btn) {
+      btn.parentElement.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+      renderDonut(mode);
+    }
+
+    /* ========= 2. 路由策略渲染与编排 ========= */
+    let editingProfileId = null;
+    let draftMode = 'fixed';
+    let draftFixed = [];
+    let draftFast = [];
+    let draftPro = [];
+
+    function renderProfilesTable() {
+      document.getElementById('profiles-tbody').innerHTML = PROFILES.map((p) => {
+        const isTripped = p.state === 'open';
+        const typeBadge = p.type === 'system' ? '<span class="pill mute">系统内置</span>' : '<span class="pill info">自定义</span>';
+        const modeBadge = p.mode === 'auto_tier' ? '<span class="pill teal">智能分级</span>' : '<span class="pill mute">固定主备</span>';
+        let chainHtml = '';
+        if (p.mode === 'auto_tier') {
+          const fHtml = p.fastChain.map((m, i) => `${i > 0 ? '<span class="arrow">→</span>' : ''}<span class="chain-node primary-node">${m.name}</span>`).join('');
+          const pHtml = p.proChain.map((m, i) => `${i > 0 ? '<span class="arrow">→</span>' : ''}<span class="chain-node teal-node">${m.name}</span>`).join('');
+          chainHtml = `<div class="chain-group">
+            <div class="chain"><span class="label" style="min-width:44px;">极速档</span>${fHtml}</div>
+            <div class="chain"><span class="label" style="min-width:44px;">旗舰档</span>${pHtml}</div>
+          </div>`;
+        } else {
+          chainHtml = `<div class="chain">${p.fixedChain.map((m, i) => {
+            const cls = i === 0 ? (isTripped ? 'tripped-node' : 'primary-node') : 'backup-node';
+            return `${i > 0 ? '<span class="arrow">→</span>' : ''}<span class="chain-node ${cls}"><span class="chain-role">${i === 0 ? '主用' : '备用' + i}</span>${m.name}</span>`;
+          }).join('')}</div>`;
+        }
+        const statusHtml = isTripped ? '<span class="pill bad">主模型已熔断 · 备用接管</span>' : '<span class="pill ok">运行正常</span>';
+        return `
+          <tr class="row">
+            <td class="sticky-left">
+              <div class="primary-title">${p.name} ${typeBadge}</div>
+              <div class="sub-meta">${p.module}</div>
+            </td>
+            <td>${modeBadge}</td>
+            <td>${chainHtml}</td>
+            <td class="label">${p.pool}</td>
+            <td>${statusHtml}</td>
+            <td class="sticky-right">
+              <div class="actions">
+                <button type="button" class="btn-text" onclick="openProfileDrawer('${p.id}')">配置策略</button>
+                <button type="button" class="btn-text" onclick="openPlaygroundDrawer('profile', '${p.id}')">测试策略</button>
+                ${isTripped ? `<button type="button" class="btn-text" onclick="resetCircuit('${p.id}')">恢复主通道</button>` : ''}
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function openProfileDrawer(profileId) {
+      const isNew = !profileId;
+      const p = PROFILES.find((x) => x.id === profileId) || {
+        id: 'new', name: '', type: 'custom', module: '自定义策略 · 供 AI 员工挂载', mode: 'fixed',
+        fixedChain: [{ name: 'DeepSeek Chat', provider: 'DeepSeek 官方' }],
+        fastChain: [{ name: 'DeepSeek Chat', provider: 'DeepSeek 官方' }],
+        proChain: [{ name: '通义千问 Max', provider: '阿里云百炼' }],
+      };
+      editingProfileId = isNew ? null : p.id;
+      draftMode = p.mode;
+      draftFixed = p.fixedChain.map((x) => ({ ...x }));
+      draftFast = p.fastChain.map((x) => ({ ...x }));
+      draftPro = p.proChain.map((x) => ({ ...x }));
+
+      document.getElementById('profile-drawer-title').textContent = isNew ? '新建路由策略' : '配置路由策略';
+      document.getElementById('profile-drawer-sub').textContent = isNew ? '新建后可在「Agent 模板库」供 AI 员工挂载' : p.module;
+      document.getElementById('profile-type-pill').textContent = p.type === 'system' ? '系统内置（不可删除）' : '自定义策略';
+      document.getElementById('prof-name').value = p.name;
+      document.getElementById('prof-name').readOnly = p.type === 'system';
+      document.getElementById('prof-desc').value = p.module;
+
+      refreshAddModelDropdown();
+      switchRoutingMode(draftMode);
+      openDrawer('drawer-profile');
+    }
+
+    function refreshAddModelDropdown() {
+      const html = MODELS.map((m) =>
+        `<option value="${m.name}|${m.provider}" ${m.priced ? '' : 'disabled'}>${m.name}（${m.provider} · ${m.priced ? '已配价' : '待配价，暂不可加入'}）</option>`
+      ).join('');
+      ['add-model-fixed', 'add-model-fast', 'add-model-pro'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.innerHTML = html;
+      });
+    }
+
+    function switchRoutingMode(mode) {
+      draftMode = mode;
+      document.getElementById('rm-btn-fixed').setAttribute('aria-pressed', String(mode === 'fixed'));
+      document.getElementById('rm-btn-auto').setAttribute('aria-pressed', String(mode === 'auto_tier'));
+      document.getElementById('editor-fixed').hidden = mode !== 'fixed';
+      document.getElementById('editor-auto').hidden = mode !== 'auto_tier';
+      renderDraftList('fixed', draftFixed, 'fixed-chain-list');
+      renderDraftList('fast', draftFast, 'fast-chain-list');
+      renderDraftList('pro', draftPro, 'pro-chain-list');
+    }
+
+    function renderDraftList(listKey, arr, elId) {
+      document.getElementById(elId).innerHTML = arr.map((m, i) => `
+        <div class="route-item ${i === 0 ? 'is-primary' : ''}">
+          <div style="display:flex;align-items:center;gap:10px;">
+            <span class="route-badge ${i === 0 ? 'p0' : 'p1'}">${i === 0 ? '主用模型' : '第 ' + i + ' 备用'}</span>
+            <div><div class="primary-title">${m.name}</div><div class="label">${m.provider}</div></div>
+          </div>
+          <div class="route-ops">
+            <button type="button" class="icon-btn" aria-label="上移优先级" ${i === 0 ? 'disabled' : ''} onclick="moveDraft('${listKey}', ${i}, -1)">↑</button>
+            <button type="button" class="icon-btn" aria-label="下移优先级" ${i === arr.length - 1 ? 'disabled' : ''} onclick="moveDraft('${listKey}', ${i}, 1)">↓</button>
+            <button type="button" class="icon-btn" aria-label="移除该模型" ${arr.length <= 1 ? 'disabled' : ''} onclick="removeDraft('${listKey}', ${i})">×</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function getDraftArr(k) { return k === 'fixed' ? draftFixed : k === 'fast' ? draftFast : draftPro; }
+    function moveDraft(k, i, d) {
+      const a = getDraftArr(k), n = i + d;
+      if (n < 0 || n >= a.length) return;
+      [a[i], a[n]] = [a[n], a[i]];
+      switchRoutingMode(draftMode);
+    }
+    function removeDraft(k, i) {
+      const a = getDraftArr(k);
+      if (a.length <= 1) return;
+      a.splice(i, 1);
+      switchRoutingMode(draftMode);
+    }
+    function addModelToDraft(k, selectId) {
+      const [name, provider] = document.getElementById(selectId || 'add-model-fixed').value.split('|');
+      const a = getDraftArr(k);
+      if (a.some((x) => x.name === name)) { showToast(`「${name}」已在当前档位路由链中`); return; }
+      a.push({ name, provider });
+      switchRoutingMode(draftMode);
+    }
+    function saveProfileDraft() {
+      const name = document.getElementById('prof-name').value.trim() || '新自定义路由策略';
+      const desc = document.getElementById('prof-desc').value.trim() || '自定义策略 · 供 AI 员工挂载';
+      if (editingProfileId) {
+        const p = PROFILES.find((x) => x.id === editingProfileId);
+        if (p) {
+          p.name = name; p.module = desc; p.mode = draftMode;
+          p.fixedChain = draftFixed.map((x) => ({ ...x }));
+          p.fastChain = draftFast.map((x) => ({ ...x }));
+          p.proChain = draftPro.map((x) => ({ ...x }));
+        }
+      } else {
+        PROFILES.push({
+          id: 'custom.' + Date.now(), name, type: 'custom', module: desc, mode: draftMode,
+          fixedChain: draftFixed.map((x) => ({ ...x })),
+          fastChain: draftFast.map((x) => ({ ...x })),
+          proChain: draftPro.map((x) => ({ ...x })),
+          pool: '高低配套餐独立通道 · 连败 5 次暂停 60 秒', state: 'ok',
+        });
+      }
+      renderProfilesTable();
+      closeAllDrawers();
+      showToast('路由策略已保存并热生效');
+    }
+    function resetCircuit(id) {
+      const p = PROFILES.find((x) => x.id === id);
+      if (p) p.state = 'ok';
+      renderProfilesTable();
+      showToast(`已恢复「${p ? p.name : ''}」主通道运行`);
+    }
+
+    /* ========= 3. 渠道与模型（二级 Tab + 渠道详情 + 一键同步 + 原位配价） ========= */
+    let currentSubTab = 'providers';
+    let activeProviderDetail = PROVIDERS[0];
+    let pricingTargetKey = null;
+
+    function switchSubTab(sub) {
+      currentSubTab = sub;
+      document.getElementById('subtab-providers').setAttribute('aria-pressed', String(sub === 'providers'));
+      document.getElementById('subtab-models').setAttribute('aria-pressed', String(sub === 'models'));
+      document.getElementById('subpanel-providers').hidden = sub !== 'providers';
+      document.getElementById('subpanel-models').hidden = sub !== 'models';
+      updateTopCta('providers-models');
+    }
+
+    function renderProvidersTable() {
+      document.getElementById('providers-tbody').innerHTML = PROVIDERS.map((pr) => {
+        const cnt = MODELS.filter((m) => m.provider === pr.name).length;
+        return `
+          <tr class="row" onclick="openProviderDetail('${pr.id}')">
+            <td class="sticky-left"><div class="primary-title">${pr.name}</div><div class="sub-meta">${pr.url}</div></td>
+            <td>${pr.vendor}</td>
+            <td><span class="pill mute">${pr.proto}</span></td>
+            <td class="mono label">${pr.mask}</td>
+            <td><span class="pill ${pr.ok ? 'ok' : 'bad'}">${pr.probe}</span></td>
+            <td class="mono">${cnt} 个</td>
+            <td><span class="pill ok">启用中</span></td>
+            <td class="sticky-right">
+              <div class="actions">
+                <button type="button" class="btn-text" onclick="event.stopPropagation(); openProviderDetail('${pr.id}')">查看模型</button>
+                <button type="button" class="btn-text" onclick="event.stopPropagation(); probeProvider('${pr.name}', 198)">测试连通</button>
+                <button type="button" class="btn-text" onclick="event.stopPropagation(); openProviderDrawer('${pr.id}')">编辑</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function renderModelsTable() {
+      const fProv = document.getElementById('filter-model-provider').value;
+      const fPrice = document.getElementById('filter-model-price').value;
+      const list = MODELS.filter((m) => {
+        if (fProv !== 'all' && m.provider !== fProv) return false;
+        if (fPrice === 'priced' && !m.priced) return false;
+        if (fPrice === 'unpriced' && m.priced) return false;
+        return true;
+      });
+      document.getElementById('models-count-badge').textContent = String(MODELS.length);
+      document.getElementById('models-tbody').innerHTML = list.map((m) => `
+        <tr class="row">
+          <td class="sticky-left">
+            <div class="primary-title">${m.name}</div>
+            <div class="tech-hint">${m.key}</div>
+          </td>
+          <td>${m.provider} · <span class="label">${m.proto}</span></td>
+          <td>${m.caps.map((c) => `<span class="pill ${c === '高置信度校准' ? 'teal' : c === '图文理解' ? 'info' : 'mute'}" style="margin-right:4px;">${c}</span>`).join('')}</td>
+          <td><span class="pill ${m.priced ? 'ok' : 'warn'}">${m.priced ? '已配价' : '待配价'}</span></td>
+          <td class="mono">${m.ctx}</td>
+          <td class="sticky-right">
+            <div class="actions">
+              ${!m.priced ? `<button type="button" class="btn-text" onclick="openPricingDrawer('${m.name}', '${m.provider}', '${m.key}')">配置单价</button>` : ''}
+              <button type="button" class="btn-text" onclick="openPlaygroundDrawer('model', '${m.key}')">试跑</button>
+              <button type="button" class="btn-text" onclick="openModelDrawer('${m.name}')">编辑</button>
+            </div>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    function openProviderDetail(providerId, autoOpenSync = false) {
+      activeProviderDetail = PROVIDERS.find((x) => x.id === providerId) || PROVIDERS[0];
+      document.getElementById('pd-title').textContent = activeProviderDetail.name;
+      document.getElementById('pd-sub').textContent = `${activeProviderDetail.proto} · 密钥已加密（${activeProviderDetail.mask}）`;
+      document.getElementById('pd-status-text').innerHTML = activeProviderDetail.supportsSync
+        ? `<strong>连通状态：${activeProviderDetail.probe}</strong> · 支持一键同步厂商可用模型清单。`
+        : `<strong>连通状态：${activeProviderDetail.probe}</strong> · 该渠道采用自定义接入点，请手动注册模型。`;
+      document.getElementById('pd-sync-btn').hidden = !activeProviderDetail.supportsSync;
+      document.getElementById('sync-panel').hidden = !autoOpenSync;
+      renderProviderDetailModels();
+      if (autoOpenSync) openSyncPanel();
+      openDrawer('drawer-provider-detail');
+    }
+
+    function renderProviderDetailModels() {
+      const list = MODELS.filter((m) => m.provider === activeProviderDetail.name);
+      document.getElementById('pd-models-tbody').innerHTML = list.map((m) => `
+        <tr class="row">
+          <td><div class="primary-title">${m.name}</div><div class="tech-hint">${m.key}</div></td>
+          <td>${m.caps.slice(0, 3).map((c) => `<span class="pill mute" style="margin-right:4px;">${c}</span>`).join('')}</td>
+          <td><span class="pill ${m.priced ? 'ok' : 'warn'}">${m.priced ? '已配价' : '待配价'}</span></td>
+          <td class="sticky-right">
+            <div class="actions">
+              ${!m.priced ? `<button type="button" class="btn-text" onclick="openPricingDrawer('${m.name}', '${m.provider}', '${m.key}')">配置单价</button>` : ''}
+              <button type="button" class="btn-text" onclick="openPlaygroundDrawer('model', '${m.key}')">试跑</button>
+            </div>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    function openSyncPanel() {
+      document.getElementById('sync-panel').hidden = false;
+      const supported = activeProviderDetail.supportsSync;
+      document.getElementById('sync-unsupported-msg').hidden = supported;
+      document.getElementById('sync-supported-box').hidden = !supported;
+      document.getElementById('sync-count-pill').hidden = !supported;
+      if (supported) renderSyncCandidates();
+    }
+
+    function renderSyncCandidates() {
+      const q = (document.getElementById('sync-search').value || '').trim().toLowerCase();
+      const filtered = SYNC_CANDIDATES.filter((c) => !q || c.name.toLowerCase().includes(q) || c.id.toLowerCase().includes(q));
+      const newCnt = SYNC_CANDIDATES.filter((c) => !c.imported).length;
+      document.getElementById('sync-count-pill').textContent = newCnt > 0 ? `发现 ${newCnt} 个未导入模型` : '已全部同步';
+      document.getElementById('sync-candidates-list').innerHTML = filtered.map((c, idx) => `
+        <label class="sync-item ${c.imported ? 'disabled' : ''}">
+          <div style="display:flex;align-items:center;gap:10px;">
+            <input type="checkbox" ${c.imported ? 'disabled checked' : c.checked ? 'checked' : ''} onchange="SYNC_CANDIDATES[${idx}].checked = this.checked" />
+            <div>
+              <div class="primary-title">${c.name} ${c.imported ? '<span class="pill mute">已导入</span>' : '<span class="pill info">新发现</span>'}</div>
+              <div class="label">${c.caps.join(' · ')} · 上下文 ${c.ctx}</div>
+            </div>
+          </div>
+          <span class="tech-hint">${c.id}</span>
+        </label>
+      `).join('');
+    }
+
+    function importSelectedModels() {
+      const toAdd = SYNC_CANDIDATES.filter((c) => !c.imported && c.checked);
+      if (toAdd.length === 0) { showToast('请先勾选需要导入的模型'); return; }
+      for (const c of toAdd) {
+        c.imported = true;
+        c.checked = false;
+        MODELS.unshift({
+          key: `llm.${activeProviderDetail.id}.${c.id}`,
+          name: c.name,
+          provider: activeProviderDetail.name,
+          proto: activeProviderDetail.proto,
+          caps: c.caps,
+          priced: false,
+          ctx: c.ctx,
+        });
+      }
+      renderProvidersTable();
+      renderModelsTable();
+      renderProviderDetailModels();
+      renderSyncCandidates();
+      showToast(`已成功导入 ${toAdd.length} 个模型，可直接点击「配置单价」上线`);
+    }
+
+    /* 原位 985 计价抽屉 */
+    function openPricingDrawer(modelName, providerName, modelKey) {
+      pricingTargetKey = modelKey;
+      document.getElementById('pr-model-name').value = `${modelName}（${providerName}）`;
+      openDrawer('drawer-pricing');
+    }
+
+    function saveInPlacePricing() {
+      const m = MODELS.find((x) => x.key === pricingTargetKey);
+      if (m) m.priced = true;
+      renderModelsTable();
+      renderProviderDetailModels();
+      closeAllDrawers();
+      showToast(`「${m ? m.name : ''}」单价已生效，现可直接加入生产路由策略`);
+    }
+
+    /* ========= 4. 720px 上下文试跑抽屉 ========= */
+    let pgContext = { kind: 'profile', id: 'compliance.rewrite', title: '合规改写', isAutoTier: false, isUnpriced: false };
+    let playMode = 'chat';
+    let playRunning = false;
+    let judgeDegraded = false;
+
+    function openPlaygroundDrawer(kind, targetId, forceMode) {
+      if (kind === 'profile') {
+        const p = PROFILES.find((x) => x.id === targetId) || PROFILES[0];
+        pgContext = { kind: 'profile', id: p.id, title: p.name, isAutoTier: p.mode === 'auto_tier', isUnpriced: false };
+        document.getElementById('pg-title').textContent = `测试路由策略 · ${p.name}`;
+        document.getElementById('pg-sub').textContent = `${p.mode === 'auto_tier' ? '智能分级（极速 ↔ 旗舰）' : '固定主备模式'} · 平台内部试跑，不扣商家积分`;
+      } else {
+        const m = MODELS.find((x) => x.key === targetId) || MODELS[0];
+        pgContext = { kind: 'model', id: m.key, title: m.name, isAutoTier: false, isUnpriced: !m.priced };
+        document.getElementById('pg-title').textContent = `试跑模型 · ${m.name}`;
+        document.getElementById('pg-sub').textContent = `${m.provider} · ${m.priced ? '已配价' : '待配价（内部试跑成本暂未核算）'}`;
+      }
+      const modeToUse = forceMode || (targetId.includes('vision') ? 'vision' : targetId.includes('scorer') ? 'judge' : 'chat');
+      const idxMap = { chat: 1, vision: 2, structured: 3, judge: 4 };
+      const btn = document.querySelector(`#drawer-playground .seg.full button:nth-child(${idxMap[modeToUse]})`);
+      setPlayMode(modeToUse, btn);
+      openDrawer('drawer-playground');
+    }
+
+    function setPlayMode(mode, btn) {
+      playMode = mode;
+      if (btn) btn.parentElement.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+      document.getElementById('play-input-general').hidden = mode === 'judge';
+      document.getElementById('play-input-vision').hidden = mode !== 'vision';
+      document.getElementById('play-input-judge').hidden = mode !== 'judge';
+      renderPlayOutput();
+    }
+
+    function renderPlayOutput() {
+      const box = document.getElementById('play-output-box');
+      const costText = pgContext.isUnpriced ? '未配置单价，成本暂未核算' : '¥0.0004';
+      const tierBadge = pgContext.isAutoTier
+        ? `<span class="pill teal">智能分级命中：${playMode === 'vision' ? '旗舰强推理档' : '极速省钱档'}</span>`
+        : '';
+
+      if (playMode === 'judge') {
+        const badge = judgeDegraded ? '<span class="pill warn">普通自评（未校准）</span>' : '<span class="pill teal">高置信度校准</span>';
+        const pA = judgeDegraded ? 78 : 89, pB = judgeDegraded ? 22 : 11;
+        const tip = judgeDegraded
+          ? '<div class="callout warn" style="font-size:12px;"><div>当前模型不支持底层概率校准，置信度已自动封顶至 80%，不触发自动替换现役词。</div></div>'
+          : '';
+        box.innerHTML = `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <strong>智能判定结论：推荐「口碑优选」</strong>${badge}
+          </div>
+          ${tip}
+          <div style="display:grid;gap:10px;">
+            <div class="prob-row"><span>方案 A：口碑优选</span><div class="prob-track"><div class="prob-fill teal" style="width:${pA}%;"></div></div><strong class="mono" style="text-align:right;">${pA}%</strong></div>
+            <div class="prob-row"><span>方案 B：优质之选</span><div class="prob-track"><div class="prob-fill" style="width:${pB}%;"></div></div><strong class="mono" style="text-align:right;">${pB}%</strong></div>
+          </div>
+          <div class="kv-strip mono"><span>首字 <strong>190 ms</strong></span><span>总耗时 <strong>340 ms</strong></span><span>输入/输出 <strong>198 / 12</strong></span><span>估算成本 <strong>${costText}</strong></span></div>
+        `;
+        return;
+      }
+
+      if (playMode === 'structured') {
+        box.innerHTML = `
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;">
+            <strong>格式化输出校验通过</strong><span class="pill ok">已自动清理多余格式围栏</span>
+          </div>
+          <div style="background:var(--surface);border:1px solid var(--hairline);border-radius:var(--r-md);padding:12px;display:grid;gap:6px;font-size:13px;">
+            <div><span class="label">改写后文案：</span>本店招牌现烤牛排，口碑优选，匠心出品，欢迎到店品鉴。</div>
+            <div><span class="label">替换词明细：</span>全城第一 → 口碑优选；国家级大厨 → 资深主厨</div>
+          </div>
+          <div class="kv-strip mono"><span>首字 <strong>260 ms</strong></span><span>总耗时 <strong>820 ms</strong></span><span>输入/输出 <strong>245 / 96</strong></span><span>估算成本 <strong>${costText}</strong></span></div>
+        `;
+        return;
+      }
+
+      box.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;">
+          <strong>执行命中：${pgContext.kind === 'model' ? pgContext.title : (playMode === 'vision' ? '豆包视觉 Pro' : 'DeepSeek Chat')}</strong>
+          ${tierBadge}
+        </div>
+        <div class="think-box"><strong>思考过程：</strong>识别到「全城第一」「国家级」属于广告法绝对化高风险词，建议保留“现烤牛排”卖点，用“口碑优选”“资深主厨”进行柔和替换。</div>
+        <div style="font-size:14px;line-height:1.7;">建议改写为：<br /><strong>「本店招牌现烤牛排，口碑优选，资深主厨匠心烹制，欢迎到店品鉴！」</strong></div>
+        <div class="kv-strip mono">
+          <span>首字 <strong>295 ms</strong></span><span>总耗时 <strong>980 ms</strong></span>
+          <span>未缓存 <strong>180</strong> · 缓存复用 <strong>128</strong> · 输出 <strong>86</strong></span>
+          <span>估算成本 <strong>${costText}</strong></span>
+        </div>
+      `;
+    }
+
+    function togglePlayRun() {
+      const btn = document.getElementById('btn-run-play');
+      if (!playRunning) {
+        playRunning = true; btn.textContent = '停止生成'; btn.className = 'btn danger';
+      } else {
+        playRunning = false; btn.textContent = '开始试跑'; btn.className = 'btn primary';
+        showToast('已停止本次生成');
+      }
+    }
+
+    /* ========= 5. 导航、抽屉与状态切换 ========= */
+    function updateTopCta(tabId) {
+      const cta = document.getElementById('primary-cta');
+      if (tabId === 'overview') { cta.textContent = '前往路由策略'; cta.onclick = () => switchTab('profiles'); }
+      else if (tabId === 'profiles') { cta.textContent = '新建路由策略'; cta.onclick = () => openProfileDrawer(); }
+      else if (currentSubTab === 'providers') { cta.textContent = '新增渠道'; cta.onclick = () => openProviderDrawer(); }
+      else { cta.textContent = '手动注册模型'; cta.onclick = () => openModelDrawer(); }
+    }
+
+    function switchTab(tabId) {
+      document.querySelectorAll('.tab-btn').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tabId)));
+      ['overview', 'profiles', 'providers-models'].forEach((id) => {
+        document.getElementById('panel-' + id).hidden = id !== tabId;
+      });
+      updateTopCta(tabId);
+    }
+
+    document.querySelectorAll('.tab-btn').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+
+    function openDrawer(id) {
+      closeAllDrawers();
+      document.getElementById('drawer-overlay').hidden = false;
+      document.getElementById(id).hidden = false;
+    }
+    function closeAllDrawers() {
+      document.getElementById('drawer-overlay').hidden = true;
+      ['drawer-provider-detail', 'drawer-profile', 'drawer-pricing', 'drawer-playground', 'drawer-provider', 'drawer-model', 'drawer-obs'].forEach((id) => {
+        document.getElementById(id).hidden = true;
+      });
+    }
+
+    function openProviderDrawer(preset) {
+      document.getElementById('provider-drawer-title').textContent = preset ? '编辑模型渠道' : '新增模型渠道';
+      if (preset) { document.getElementById('p-preset').value = preset; applyPreset(); }
+      openDrawer('drawer-provider');
+    }
+    function applyPreset() {
+      const map = {
+        deepseek: ['DeepSeek 官方', 'openai_chat', 'https://api.deepseek.com/v1'],
+        aliyun_bailian: ['阿里云百炼', 'anthropic_messages', 'https://dashscope.aliyuncs.com/apps/anthropic/v1'],
+        volcengine_ark: ['火山方舟', 'openai_responses', 'https://ark.cn-beijing.volces.com/api/v3'],
+        moonshot_kimi: ['月之暗面 Kimi', 'anthropic_messages', 'https://api.moonshot.cn/anthropic'],
+        zhipu_glm: ['智谱 GLM', 'openai_chat', 'https://open.bigmodel.cn/api/paas/v4'],
+        custom: ['自定义渠道', 'openai_chat', 'https://gateway.internal.example/v1'],
+      };
+      const [name, proto, url] = map[document.getElementById('p-preset').value] || map.custom;
+      document.getElementById('p-name').value = name;
+      document.getElementById('p-proto').value = proto;
+      document.getElementById('p-url').value = url;
+    }
+    function openModelDrawer(name) {
+      document.getElementById('model-drawer-title').textContent = name ? `编辑模型 · ${name}` : '手动注册模型';
+      openDrawer('drawer-model');
+    }
+    function openObsDrawer(title, traceId) {
+      document.getElementById('obs-drawer-title').textContent = `调用详情 · ${title}`;
+      document.getElementById('obs-trace-id').textContent = traceId;
+      openDrawer('drawer-obs');
+    }
+    function probeProvider(name, ms) { showToast(`渠道「${name}」连通正常（耗时 ${ms} ms）`); }
+
+    let toastTimer;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      document.getElementById('toast-msg').textContent = msg;
+      el.hidden = false;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { el.hidden = true; }, 2600);
+    }
+
+    function setProtoState(state, btn) {
+      document.querySelectorAll('.proto-bar button').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+      if (btn) btn.setAttribute('aria-pressed', 'true');
+      closeAllDrawers();
+      judgeDegraded = state === 'judge_degraded';
+      PROFILES[1].state = state === 'cb_open' ? 'open' : 'ok';
+      renderProfilesTable();
+
+      if (state === 'normal') switchTab('overview');
+      if (state === 'auto_tier_edit') { switchTab('profiles'); openProfileDrawer('chat.general'); }
+      if (state === 'channel_sync') { switchTab('providers-models'); switchSubTab('providers'); openProviderDetail('deepseek', true); }
+      if (state === 'sync_unsupported') { switchTab('providers-models'); switchSubTab('providers'); openProviderDetail('volcengine_ark', true); }
+      if (state === 'in_place_price') { switchTab('providers-models'); switchSubTab('models'); openPricingDrawer('Kimi K2', '月之暗面 Kimi', 'llm.moonshot_kimi.kimi-k2'); }
+      if (state === 'cb_open') switchTab('profiles');
+      if (state === 'judge_degraded') { switchTab('profiles'); openPlaygroundDrawer('profile', 'compliance.candidate_scorer', 'judge'); }
+    }
+
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeAllDrawers(); });
+
+    /* 初始化 */
+    renderDonut('calls');
+    renderProfilesTable();
+    renderProvidersTable();
+    renderModelsTable();
+    switchTab('overview');
+  </script>
+</body>
+</html>

@@ -252,6 +252,7 @@ describe('994 独立支付与订单中心模块：单元测试与全链路闭环
               ALIYUN_SMS_SIGN_NAME: '灵枢',
               ALIYUN_SMS_TEMPLATE_CODE: 'SMS_1',
               KYB_ID_HASH_SALT: 'prod-kyb-id-hash-salt-123456',
+              MODEL_CREDENTIAL_SECRET: 'prod-model-credential-secret-at-least-32-chars!',
             }
           : { NODE_ENV: nodeEnv };
 

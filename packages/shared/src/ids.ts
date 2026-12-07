@@ -39,9 +39,13 @@ export type SurfaceId = Brand<string, 'SurfaceId'>;
 export type HitlApprovalId = Brand<string, 'HitlApprovalId'>;
 export type HandoffId = Brand<string, 'HandoffId'>;
 export type SessionId = Brand<string, 'SessionId'>;
+export type ModelProviderId = Brand<string, 'ModelProviderId'>;
+export type ModelAssetId = Brand<string, 'ModelAssetId'>;
+export type ModelRoutingProfileId = Brand<string, 'ModelRoutingProfileId'>;
+export type ModelInvocationLogId = Brand<string, 'ModelInvocationLogId'>;
 
-/** 平台级合规等全局审计写入 audit_logs 时统一使用的平台租户 ID 常量 */
-export const PLATFORM_AUDIT_TENANT_ID = 'tn_platform' as TenantId;
+/** 平台级合规审计与内部模型调用统一使用的平台租户 ID 常量 */
+export const PLATFORM_TENANT_ID = 'tn_platform' as TenantId;
 
 /** 无登录态系统支付/退款回调及定时关单任务专用审计操作人 ID */
 export const SYSTEM_PAYMENT_ACTOR_ID = 'usr_system_payment' as UserId;
@@ -107,6 +111,10 @@ export const SurfaceIdSchema = brandedIdSchema<SurfaceId>('sfc', 'A2UI 画布 ID
 export const HitlApprovalIdSchema = brandedIdSchema<HitlApprovalId>('hitl', '人工审批单 ID');
 export const HandoffIdSchema = brandedIdSchema<HandoffId>('hnd', '跨 Agent 交接单 ID');
 export const SessionIdSchema = brandedIdSchema<SessionId>('ses', '会话 ID');
+export const ModelProviderIdSchema = brandedIdSchema<ModelProviderId>('mprv', '模型渠道 ID');
+export const ModelAssetIdSchema = brandedIdSchema<ModelAssetId>('mmod', '模型资产 ID');
+export const ModelRoutingProfileIdSchema = brandedIdSchema<ModelRoutingProfileId>('mprf', '路由策略 ID');
+export const ModelInvocationLogIdSchema = brandedIdSchema<ModelInvocationLogId>('minv', '模型调用日志 ID');
 
 /**
  * 生成带业务前缀的全局唯一 ID（时间有序前缀 + 随机熵）
@@ -176,4 +184,8 @@ export const IdFactory = {
   hitlApproval: () => createPrefixedId<HitlApprovalId>('hitl'),
   handoff: () => createPrefixedId<HandoffId>('hnd'),
   session: () => createPrefixedId<SessionId>('ses'),
+  modelProvider: () => createPrefixedId<ModelProviderId>('mprv'),
+  modelAsset: () => createPrefixedId<ModelAssetId>('mmod'),
+  modelRoutingProfile: () => createPrefixedId<ModelRoutingProfileId>('mprf'),
+  modelInvocation: () => createPrefixedId<ModelInvocationLogId>('minv'),
 } as const;

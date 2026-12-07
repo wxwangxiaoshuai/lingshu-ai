@@ -46,7 +46,14 @@ export const covers: readonly string[] = [
   'CashierSuccessView',
   'ChartTrend',
   'ChartDistributionBar',
+  'ChartDonut',
   'ScrollArea',
+  'AiMarkdown',
+  'AiConversation',
+  'AiReasoningBlock',
+  'AiMessageBubble',
+  'AiDecisionCard',
+  'AiPromptComposer',
 ];
 
 export const exempt: Readonly<Record<string, string>> = {

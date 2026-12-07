@@ -1,5 +1,5 @@
 import { and, count, desc, eq, ilike, inArray, isNull, ne, or, sql } from 'drizzle-orm';
-import type { TenantId, TenantIndustry, TenantStatus } from '@lingshu/shared';
+import { PLATFORM_TENANT_ID, type TenantId, type TenantIndustry, type TenantStatus } from '@lingshu/shared';
 import type { TenantTx } from '../client.js';
 import { telecomLedger } from '../schema/billing.js';
 import { stores, tenants, users } from '../schema/tenant.js';
@@ -56,7 +56,7 @@ export const tenantRepository = {
     filter: ListTenantsFilter,
   ): Promise<{ items: TenantRow[]; total: number }> {
     const offset = Math.max(0, (filter.page - 1) * filter.pageSize);
-    const conditions = [isNull(tenants.deletedAt), ne(tenants.id, 'tn_platform')];
+    const conditions = [isNull(tenants.deletedAt), ne(tenants.id, PLATFORM_TENANT_ID)];
 
     if (filter.status) {
       conditions.push(eq(tenants.status, filter.status));
@@ -213,7 +213,7 @@ export const tenantRepository = {
     const rows = await tx
       .select({ value: count() })
       .from(tenants)
-      .where(and(isNull(tenants.deletedAt), ne(tenants.id, 'tn_platform'), ne(tenants.status, 'ARCHIVED')));
+      .where(and(isNull(tenants.deletedAt), ne(tenants.id, PLATFORM_TENANT_ID), ne(tenants.status, 'ARCHIVED')));
     return Number(rows[0]?.value ?? 0);
   },
 

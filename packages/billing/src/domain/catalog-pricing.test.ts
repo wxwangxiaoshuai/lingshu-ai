@@ -23,7 +23,7 @@ function toView(skuCode: string, overrides: Partial<PricingCatalogSkuView> = {})
 }
 
 describe('packages/billing dynamic catalog pricing & eligibility (v2)', () => {
-  it('预置目录基线应恰好包含 7 个 SKU（零 ADDON）与 7 条计量规则', () => {
+  it('预置目录基线应恰好包含 7 个 SKU（零 ADDON）与 8 条计量规则', () => {
     expect(DEFAULT_CATALOG_SKUS).toHaveLength(7);
     expect(DEFAULT_CATALOG_SKUS.map((s) => s.skuCode)).toEqual([
       'TRIAL_PACK_990',
@@ -39,7 +39,9 @@ describe('packages/billing dynamic catalog pricing & eligibility (v2)', () => {
     expect(enterprise.basePriceMicros).toBe(1_999_000_000);
     const lite = DEFAULT_CATALOG_SKUS.find((s) => s.skuCode === 'PLAN_LITE')!;
     expect(lite.cycleDiscounts.firstMonthPromoPriceMicros).toBe(99_000_000);
-    expect(DEFAULT_PRICING_METERS).toHaveLength(7);
+    expect(DEFAULT_PRICING_METERS).toHaveLength(8);
+    expect(DEFAULT_PRICING_METERS.map((m) => m.meterKey)).toContain('llm.deepseek.deepseek-chat');
+    expect(DEFAULT_PRICING_METERS.map((m) => m.meterKey)).toContain('llm.aliyun_bailian.qwen-max');
     expect(DEFAULT_PRICING_METERS.map((m) => m.meterKey)).toContain('kb.ingest');
     expect(DEFAULT_PRICING_METERS.map((m) => m.meterKey)).toContain('storage.overage');
     expect(DEFAULT_PRICING_METERS.map((m) => m.meterKey)).toContain('agent.temp_hire');

@@ -1,0 +1,782 @@
+import { and, count, desc, eq, gte, inArray, isNull, lt, ne } from 'drizzle-orm';
+import {
+  PLATFORM_TENANT_ID,
+  type AutoTierRules,
+  type JsonRepairLevel,
+  type ModelAssetId,
+  type ModelAttemptTrace,
+  type ModelBillingMode,
+  type ModelCallMode,
+  type ModelCapability,
+  type ModelComplexityTier,
+  type ModelEntityStatus,
+  type ModelInvocationLogId,
+  type ModelInvocationStatus,
+  type ModelProviderId,
+  type ModelProviderPreset,
+  type ModelResourcePool,
+  type ModelRoutingProfileId,
+  type ModelWireProtocol,
+  type RoutingMode,
+  type RoutingProfileType,
+  type TenantId,
+  type TierDecisionSource,
+  type TraceId,
+  type UserId,
+} from '@lingshu/shared';
+import type { TenantTx } from '../client.js';
+import {
+  modelAssets,
+  modelInvocationLogs,
+  modelProviders,
+  modelRoutingProfiles,
+  type ModelAssetRow,
+  type ModelInvocationLogRow,
+  type ModelProviderRow,
+  type ModelRoutingProfileRow,
+} from '../schema/model-runtime.js';
+
+/** 列表投影：严禁 SELECT redactedRequestBody / redactedResponseBody 大字段 */
+export interface ModelInvocationLogSummaryRow {
+  readonly id: string;
+  readonly traceId: string;
+  readonly idempotencyKey: string;
+  readonly tenantId: string;
+  readonly userId: string;
+  readonly callMode: ModelCallMode;
+  readonly profileKey: string | null;
+  readonly routingMode: RoutingMode | null;
+  readonly resolvedTier: ModelComplexityTier | null;
+  readonly tierDecisionSource: TierDecisionSource | null;
+  readonly capabilityFamily: string;
+  readonly resourcePool: ModelResourcePool;
+  readonly providerId: string | null;
+  readonly modelKey: string;
+  readonly protocol: ModelWireProtocol;
+  readonly fallbackTraceJson: ModelAttemptTrace[];
+  readonly inputUncachedTokens: number;
+  readonly inputCachedTokens: number;
+  readonly cacheWriteTokens: number;
+  readonly outputTokens: number;
+  readonly reasoningTokens: number;
+  readonly ttftMs: number | null;
+  readonly totalLatencyMs: number;
+  readonly status: ModelInvocationStatus;
+  readonly errorCode: string | null;
+  readonly billingMode: ModelBillingMode;
+  readonly holdId: string | null;
+  readonly ledgerId: string | null;
+  readonly chargedPoints: number;
+  readonly costCnyMicros: number;
+  readonly costUnpriced: boolean;
+  readonly jsonRepairLevel: JsonRepairLevel | null;
+  readonly jevCalibrated: boolean | null;
+  readonly bodyPurgedAt: Date | null;
+  readonly createdAt: Date;
+}
+
+export const modelProviderRepository = {
+  async listPlatform(tx: TenantTx): Promise<ModelProviderRow[]> {
+    return tx
+      .select()
+      .from(modelProviders)
+      .where(isNull(modelProviders.deletedAt))
+      .orderBy(desc(modelProviders.createdAt));
+  },
+
+  async findByIdPlatform(tx: TenantTx, id: ModelProviderId): Promise<ModelProviderRow | null> {
+    const rows = await tx
+      .select()
+      .from(modelProviders)
+      .where(and(eq(modelProviders.id, id), isNull(modelProviders.deletedAt)))
+      .limit(1);
+    return rows[0] ?? null;
+  },
+
+  async findByCodePlatform(tx: TenantTx, providerCode: string): Promise<ModelProviderRow | null> {
+    const rows = await tx
+      .select()
+      .from(modelProviders)
+      .where(and(eq(modelProviders.providerCode, providerCode), isNull(modelProviders.deletedAt)))
+      .limit(1);
+    return rows[0] ?? null;
+  },
+
+  async createPlatform(
+    tx: TenantTx,
+    input: {
+      readonly id: ModelProviderId;
+      readonly providerCode: string;
+      readonly displayName: string;
+      readonly preset: ModelProviderPreset;
+      readonly protocol: ModelWireProtocol;
+      readonly baseUrl: string;
+      readonly encryptedApiKey: string;
+      readonly apiKeyMask: string;
+      readonly customHeadersJson?: Record<string, string>;
+      readonly defaultTimeoutMs?: number;
+      readonly status?: ModelEntityStatus;
+      readonly createdBy: UserId;
+    },
+  ): Promise<ModelProviderRow> {
+    const rows = await tx
+      .insert(modelProviders)
+      .values({
+        id: input.id,
+        providerCode: input.providerCode,
+        displayName: input.displayName,
+        preset: input.preset,
+        protocol: input.protocol,
+        baseUrl: input.baseUrl,
+        encryptedApiKey: input.encryptedApiKey,
+        apiKeyMask: input.apiKeyMask,
+        customHeadersJson: input.customHeadersJson ?? {},
+        defaultTimeoutMs: input.defaultTimeoutMs ?? 60_000,
+        status: input.status ?? 'ACTIVE',
+        createdBy: input.createdBy,
+        updatedBy: input.createdBy,
+      })
+      .returning();
+    return rows[0]!;
+  },
+
+  async updatePlatform(
+    tx: TenantTx,
+    id: ModelProviderId,
+    input: {
+      readonly displayName?: string;
+      readonly protocol?: ModelWireProtocol;
+      readonly baseUrl?: string;
+      readonly encryptedApiKey?: string;
+      readonly apiKeyMask?: string;
+      readonly customHeadersJson?: Record<string, string>;
+      readonly defaultTimeoutMs?: number;
+      readonly status?: ModelEntityStatus;
+      readonly updatedBy: UserId;
+    },
+  ): Promise<ModelProviderRow | null> {
+    const rows = await tx
+      .update(modelProviders)
+      .set({
+        ...(input.displayName !== undefined ? { displayName: input.displayName } : {}),
+        ...(input.protocol !== undefined ? { protocol: input.protocol } : {}),
+        ...(input.baseUrl !== undefined ? { baseUrl: input.baseUrl } : {}),
+        ...(input.encryptedApiKey !== undefined ? { encryptedApiKey: input.encryptedApiKey } : {}),
+        ...(input.apiKeyMask !== undefined ? { apiKeyMask: input.apiKeyMask } : {}),
+        ...(input.customHeadersJson !== undefined ? { customHeadersJson: input.customHeadersJson } : {}),
+        ...(input.defaultTimeoutMs !== undefined ? { defaultTimeoutMs: input.defaultTimeoutMs } : {}),
+        ...(input.status !== undefined ? { status: input.status } : {}),
+        updatedBy: input.updatedBy,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(modelProviders.id, id), isNull(modelProviders.deletedAt)))
+      .returning();
+    return rows[0] ?? null;
+  },
+
+  async updateProbeResultPlatform(
+    tx: TenantTx,
+    id: ModelProviderId,
+    input: { readonly status: 'OK' | 'FAILED'; readonly latencyMs: number },
+  ): Promise<void> {
+    await tx
+      .update(modelProviders)
+      .set({
+        lastProbeAt: new Date(),
+        lastProbeStatus: input.status,
+        lastProbeLatencyMs: input.latencyMs,
+      })
+      .where(and(eq(modelProviders.id, id), isNull(modelProviders.deletedAt)));
+  },
+
+  async softDeletePlatform(tx: TenantTx, id: ModelProviderId, updatedBy: UserId): Promise<boolean> {
+    const rows = await tx
+      .update(modelProviders)
+      .set({ deletedAt: new Date(), updatedBy, updatedAt: new Date() })
+      .where(and(eq(modelProviders.id, id), isNull(modelProviders.deletedAt)))
+      .returning({ id: modelProviders.id });
+    return rows.length > 0;
+  },
+};
+
+export const modelAssetRepository = {
+  async listPlatform(
+    tx: TenantTx,
+    filter?: { readonly providerId?: ModelProviderId; readonly status?: ModelEntityStatus },
+  ): Promise<ModelAssetRow[]> {
+    const conditions = [isNull(modelAssets.deletedAt)];
+    if (filter?.providerId) conditions.push(eq(modelAssets.providerId, filter.providerId));
+    if (filter?.status) conditions.push(eq(modelAssets.status, filter.status));
+    return tx
+      .select()
+      .from(modelAssets)
+      .where(and(...conditions))
+      .orderBy(desc(modelAssets.createdAt));
+  },
+
+  async findByIdPlatform(tx: TenantTx, id: ModelAssetId): Promise<ModelAssetRow | null> {
+    const rows = await tx
+      .select()
+      .from(modelAssets)
+      .where(and(eq(modelAssets.id, id), isNull(modelAssets.deletedAt)))
+      .limit(1);
+    return rows[0] ?? null;
+  },
+
+  async findByModelKeyPlatform(tx: TenantTx, modelKey: string): Promise<ModelAssetRow | null> {
+    const rows = await tx
+      .select()
+      .from(modelAssets)
+      .where(and(eq(modelAssets.modelKey, modelKey), isNull(modelAssets.deletedAt)))
+      .limit(1);
+    return rows[0] ?? null;
+  },
+
+  async findByModelKeysPlatform(tx: TenantTx, modelKeys: readonly string[]): Promise<ModelAssetRow[]> {
+    if (modelKeys.length === 0) return [];
+    return tx
+      .select()
+      .from(modelAssets)
+      .where(and(inArray(modelAssets.modelKey, [...modelKeys]), isNull(modelAssets.deletedAt)));
+  },
+
+  async findByProviderAndVendorIdPlatform(
+    tx: TenantTx,
+    providerId: ModelProviderId,
+    providerModelId: string,
+  ): Promise<ModelAssetRow | null> {
+    const rows = await tx
+      .select()
+      .from(modelAssets)
+      .where(
+        and(
+          eq(modelAssets.providerId, providerId),
+          eq(modelAssets.providerModelId, providerModelId),
+          isNull(modelAssets.deletedAt),
+        ),
+      )
+      .limit(1);
+    return rows[0] ?? null;
+  },
+
+  async createPlatform(
+    tx: TenantTx,
+    input: {
+      readonly id: ModelAssetId;
+      readonly providerId: ModelProviderId;
+      readonly modelKey: string;
+      readonly providerModelId: string;
+      readonly modelSlug: string;
+      readonly displayName: string;
+      readonly capabilities: readonly ModelCapability[];
+      readonly contextWindowTokens: number;
+      readonly maxOutputTokens: number;
+      readonly status?: ModelEntityStatus;
+      readonly createdBy: UserId;
+    },
+  ): Promise<ModelAssetRow> {
+    const rows = await tx
+      .insert(modelAssets)
+      .values({
+        id: input.id,
+        providerId: input.providerId,
+        modelKey: input.modelKey,
+        providerModelId: input.providerModelId,
+        modelSlug: input.modelSlug,
+        displayName: input.displayName,
+        capabilities: [...input.capabilities],
+        contextWindowTokens: input.contextWindowTokens,
+        maxOutputTokens: input.maxOutputTokens,
+        status: input.status ?? 'ACTIVE',
+        createdBy: input.createdBy,
+        updatedBy: input.createdBy,
+      })
+      .returning();
+    return rows[0]!;
+  },
+
+  async updatePlatform(
+    tx: TenantTx,
+    id: ModelAssetId,
+    input: {
+      readonly displayName?: string;
+      readonly capabilities?: readonly ModelCapability[];
+      readonly contextWindowTokens?: number;
+      readonly maxOutputTokens?: number;
+      readonly status?: ModelEntityStatus;
+      readonly updatedBy: UserId;
+    },
+  ): Promise<ModelAssetRow | null> {
+    const rows = await tx
+      .update(modelAssets)
+      .set({
+        ...(input.displayName !== undefined ? { displayName: input.displayName } : {}),
+        ...(input.capabilities !== undefined ? { capabilities: [...input.capabilities] } : {}),
+        ...(input.contextWindowTokens !== undefined ? { contextWindowTokens: input.contextWindowTokens } : {}),
+        ...(input.maxOutputTokens !== undefined ? { maxOutputTokens: input.maxOutputTokens } : {}),
+        ...(input.status !== undefined ? { status: input.status } : {}),
+        updatedBy: input.updatedBy,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(modelAssets.id, id), isNull(modelAssets.deletedAt)))
+      .returning();
+    return rows[0] ?? null;
+  },
+};
+
+export const modelRoutingProfileRepository = {
+  async listPlatform(tx: TenantTx): Promise<ModelRoutingProfileRow[]> {
+    return tx
+      .select()
+      .from(modelRoutingProfiles)
+      .where(isNull(modelRoutingProfiles.deletedAt))
+      .orderBy(modelRoutingProfiles.profileType, desc(modelRoutingProfiles.createdAt));
+  },
+
+  async findByProfileKeyPlatform(tx: TenantTx, profileKey: string): Promise<ModelRoutingProfileRow | null> {
+    const rows = await tx
+      .select()
+      .from(modelRoutingProfiles)
+      .where(and(eq(modelRoutingProfiles.profileKey, profileKey), isNull(modelRoutingProfiles.deletedAt)))
+      .limit(1);
+    return rows[0] ?? null;
+  },
+
+  async createPlatform(
+    tx: TenantTx,
+    input: {
+      readonly id: ModelRoutingProfileId;
+      readonly profileKey: string;
+      readonly displayName: string;
+      readonly description?: string;
+      readonly profileType: RoutingProfileType;
+      readonly ownerModule?: string;
+      readonly triggerDescription?: string;
+      readonly requiredCapabilities: readonly ModelCapability[];
+      readonly routingMode: RoutingMode;
+      readonly fixedChainJson?: readonly string[];
+      readonly fastChainJson?: readonly string[];
+      readonly proChainJson?: readonly string[];
+      readonly autoTierRulesJson?: AutoTierRules | null;
+      readonly defaultMaxOutputTokens?: number;
+      readonly attemptTimeoutMs?: number;
+      readonly totalTimeoutMs?: number;
+      readonly circuitFailureThreshold?: number;
+      readonly circuitCooldownSeconds?: number;
+      readonly poolOverride?: ModelResourcePool | null;
+      readonly tenantMaxConcurrency?: number;
+      readonly tenantRpmLimit?: number;
+      readonly tenantTpmLimit?: number;
+      readonly status?: ModelEntityStatus;
+      readonly createdBy: UserId;
+    },
+  ): Promise<ModelRoutingProfileRow> {
+    const rows = await tx
+      .insert(modelRoutingProfiles)
+      .values({
+        id: input.id,
+        profileKey: input.profileKey,
+        displayName: input.displayName,
+        description: input.description ?? '',
+        profileType: input.profileType,
+        ownerModule: input.ownerModule ?? 'custom',
+        triggerDescription: input.triggerDescription ?? '',
+        requiredCapabilities: [...input.requiredCapabilities],
+        routingMode: input.routingMode,
+        fixedChainJson: [...(input.fixedChainJson ?? [])],
+        fastChainJson: [...(input.fastChainJson ?? [])],
+        proChainJson: [...(input.proChainJson ?? [])],
+        autoTierRulesJson: input.autoTierRulesJson ?? null,
+        defaultMaxOutputTokens: input.defaultMaxOutputTokens ?? 4_096,
+        attemptTimeoutMs: input.attemptTimeoutMs ?? 45_000,
+        totalTimeoutMs: input.totalTimeoutMs ?? 90_000,
+        circuitFailureThreshold: input.circuitFailureThreshold ?? 5,
+        circuitCooldownSeconds: input.circuitCooldownSeconds ?? 60,
+        poolOverride: input.poolOverride ?? null,
+        tenantMaxConcurrency: input.tenantMaxConcurrency ?? 5,
+        tenantRpmLimit: input.tenantRpmLimit ?? 60,
+        tenantTpmLimit: input.tenantTpmLimit ?? 200_000,
+        status: input.status ?? 'ACTIVE',
+        createdBy: input.createdBy,
+        updatedBy: input.createdBy,
+      })
+      .returning();
+    return rows[0]!;
+  },
+
+  async updateByProfileKeyPlatform(
+    tx: TenantTx,
+    profileKey: string,
+    input: {
+      readonly displayName?: string;
+      readonly description?: string;
+      readonly triggerDescription?: string;
+      readonly requiredCapabilities?: readonly ModelCapability[];
+      readonly routingMode?: RoutingMode;
+      readonly fixedChainJson?: readonly string[];
+      readonly fastChainJson?: readonly string[];
+      readonly proChainJson?: readonly string[];
+      readonly autoTierRulesJson?: AutoTierRules | null;
+      readonly defaultMaxOutputTokens?: number;
+      readonly attemptTimeoutMs?: number;
+      readonly totalTimeoutMs?: number;
+      readonly circuitFailureThreshold?: number;
+      readonly circuitCooldownSeconds?: number;
+      readonly poolOverride?: ModelResourcePool | null;
+      readonly tenantMaxConcurrency?: number;
+      readonly tenantRpmLimit?: number;
+      readonly tenantTpmLimit?: number;
+      readonly status?: ModelEntityStatus;
+      readonly updatedBy: UserId;
+    },
+  ): Promise<ModelRoutingProfileRow | null> {
+    const rows = await tx
+      .update(modelRoutingProfiles)
+      .set({
+        ...(input.displayName !== undefined ? { displayName: input.displayName } : {}),
+        ...(input.description !== undefined ? { description: input.description } : {}),
+        ...(input.triggerDescription !== undefined ? { triggerDescription: input.triggerDescription } : {}),
+        ...(input.requiredCapabilities !== undefined ? { requiredCapabilities: [...input.requiredCapabilities] } : {}),
+        ...(input.routingMode !== undefined ? { routingMode: input.routingMode } : {}),
+        ...(input.fixedChainJson !== undefined ? { fixedChainJson: [...input.fixedChainJson] } : {}),
+        ...(input.fastChainJson !== undefined ? { fastChainJson: [...input.fastChainJson] } : {}),
+        ...(input.proChainJson !== undefined ? { proChainJson: [...input.proChainJson] } : {}),
+        ...(input.autoTierRulesJson !== undefined ? { autoTierRulesJson: input.autoTierRulesJson } : {}),
+        ...(input.defaultMaxOutputTokens !== undefined ? { defaultMaxOutputTokens: input.defaultMaxOutputTokens } : {}),
+        ...(input.attemptTimeoutMs !== undefined ? { attemptTimeoutMs: input.attemptTimeoutMs } : {}),
+        ...(input.totalTimeoutMs !== undefined ? { totalTimeoutMs: input.totalTimeoutMs } : {}),
+        ...(input.circuitFailureThreshold !== undefined ? { circuitFailureThreshold: input.circuitFailureThreshold } : {}),
+        ...(input.circuitCooldownSeconds !== undefined ? { circuitCooldownSeconds: input.circuitCooldownSeconds } : {}),
+        ...(input.poolOverride !== undefined ? { poolOverride: input.poolOverride } : {}),
+        ...(input.tenantMaxConcurrency !== undefined ? { tenantMaxConcurrency: input.tenantMaxConcurrency } : {}),
+        ...(input.tenantRpmLimit !== undefined ? { tenantRpmLimit: input.tenantRpmLimit } : {}),
+        ...(input.tenantTpmLimit !== undefined ? { tenantTpmLimit: input.tenantTpmLimit } : {}),
+        ...(input.status !== undefined ? { status: input.status } : {}),
+        updatedBy: input.updatedBy,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(modelRoutingProfiles.profileKey, profileKey), isNull(modelRoutingProfiles.deletedAt)))
+      .returning();
+    return rows[0] ?? null;
+  },
+
+  async softDeleteByProfileKeyPlatform(
+    tx: TenantTx,
+    profileKey: string,
+    updatedBy: UserId,
+  ): Promise<boolean> {
+    const rows = await tx
+      .update(modelRoutingProfiles)
+      .set({ deletedAt: new Date(), updatedBy, updatedAt: new Date() })
+      .where(
+        and(
+          eq(modelRoutingProfiles.profileKey, profileKey),
+          eq(modelRoutingProfiles.profileType, 'custom'),
+          isNull(modelRoutingProfiles.deletedAt),
+        ),
+      )
+      .returning({ id: modelRoutingProfiles.id });
+    return rows.length > 0;
+  },
+};
+
+export interface InsertModelInvocationLogInput {
+  readonly id: ModelInvocationLogId;
+  readonly traceId: TraceId;
+  readonly idempotencyKey: string;
+  readonly tenantId: TenantId;
+  readonly userId: UserId;
+  readonly callMode: ModelCallMode;
+  readonly profileKey?: string | null;
+  readonly routingMode?: RoutingMode | null;
+  readonly resolvedTier?: ModelComplexityTier | null;
+  readonly tierDecisionSource?: TierDecisionSource | null;
+  readonly capabilityFamily: string;
+  readonly resourcePool: ModelResourcePool;
+  readonly providerId?: string | null;
+  readonly modelKey: string;
+  readonly protocol: ModelWireProtocol;
+  readonly fallbackTraceJson: readonly ModelAttemptTrace[];
+  readonly inputUncachedTokens: number;
+  readonly inputCachedTokens: number;
+  readonly cacheWriteTokens: number;
+  readonly outputTokens: number;
+  readonly reasoningTokens: number;
+  readonly ttftMs?: number | null;
+  readonly totalLatencyMs: number;
+  readonly status: ModelInvocationStatus;
+  readonly errorCode?: string | null;
+  readonly billingMode: ModelBillingMode;
+  readonly holdId?: string | null;
+  readonly ledgerId?: string | null;
+  readonly chargedPoints: number;
+  readonly costCnyMicros: number;
+  readonly costUnpriced: boolean;
+  readonly jsonRepairLevel?: JsonRepairLevel | null;
+  readonly jevCalibrated?: boolean | null;
+  readonly redactedRequestBody?: string | null;
+  readonly redactedResponseBody?: string | null;
+}
+
+const SUMMARY_COLUMNS = {
+  id: modelInvocationLogs.id,
+  traceId: modelInvocationLogs.traceId,
+  idempotencyKey: modelInvocationLogs.idempotencyKey,
+  tenantId: modelInvocationLogs.tenantId,
+  userId: modelInvocationLogs.userId,
+  callMode: modelInvocationLogs.callMode,
+  profileKey: modelInvocationLogs.profileKey,
+  routingMode: modelInvocationLogs.routingMode,
+  resolvedTier: modelInvocationLogs.resolvedTier,
+  tierDecisionSource: modelInvocationLogs.tierDecisionSource,
+  capabilityFamily: modelInvocationLogs.capabilityFamily,
+  resourcePool: modelInvocationLogs.resourcePool,
+  providerId: modelInvocationLogs.providerId,
+  modelKey: modelInvocationLogs.modelKey,
+  protocol: modelInvocationLogs.protocol,
+  fallbackTraceJson: modelInvocationLogs.fallbackTraceJson,
+  inputUncachedTokens: modelInvocationLogs.inputUncachedTokens,
+  inputCachedTokens: modelInvocationLogs.inputCachedTokens,
+  cacheWriteTokens: modelInvocationLogs.cacheWriteTokens,
+  outputTokens: modelInvocationLogs.outputTokens,
+  reasoningTokens: modelInvocationLogs.reasoningTokens,
+  ttftMs: modelInvocationLogs.ttftMs,
+  totalLatencyMs: modelInvocationLogs.totalLatencyMs,
+  status: modelInvocationLogs.status,
+  errorCode: modelInvocationLogs.errorCode,
+  billingMode: modelInvocationLogs.billingMode,
+  holdId: modelInvocationLogs.holdId,
+  ledgerId: modelInvocationLogs.ledgerId,
+  chargedPoints: modelInvocationLogs.chargedPoints,
+  costCnyMicros: modelInvocationLogs.costCnyMicros,
+  costUnpriced: modelInvocationLogs.costUnpriced,
+  jsonRepairLevel: modelInvocationLogs.jsonRepairLevel,
+  jevCalibrated: modelInvocationLogs.jevCalibrated,
+  bodyPurgedAt: modelInvocationLogs.bodyPurgedAt,
+  createdAt: modelInvocationLogs.createdAt,
+};
+
+export const modelInvocationLogRepository = {
+  async insert(tx: TenantTx, input: InsertModelInvocationLogInput): Promise<void> {
+    await tx.insert(modelInvocationLogs).values({
+      id: input.id,
+      traceId: input.traceId,
+      idempotencyKey: input.idempotencyKey,
+      tenantId: input.tenantId,
+      userId: input.userId,
+      callMode: input.callMode,
+      profileKey: input.profileKey ?? null,
+      routingMode: input.routingMode ?? null,
+      resolvedTier: input.resolvedTier ?? null,
+      tierDecisionSource: input.tierDecisionSource ?? null,
+      capabilityFamily: input.capabilityFamily,
+      resourcePool: input.resourcePool,
+      providerId: input.providerId ?? null,
+      modelKey: input.modelKey,
+      protocol: input.protocol,
+      fallbackTraceJson: [...input.fallbackTraceJson],
+      inputUncachedTokens: input.inputUncachedTokens,
+      inputCachedTokens: input.inputCachedTokens,
+      cacheWriteTokens: input.cacheWriteTokens,
+      outputTokens: input.outputTokens,
+      reasoningTokens: input.reasoningTokens,
+      ttftMs: input.ttftMs ?? null,
+      totalLatencyMs: input.totalLatencyMs,
+      status: input.status,
+      errorCode: input.errorCode ?? null,
+      billingMode: input.billingMode,
+      holdId: input.holdId ?? null,
+      ledgerId: input.ledgerId ?? null,
+      chargedPoints: input.chargedPoints,
+      costCnyMicros: input.costCnyMicros,
+      costUnpriced: input.costUnpriced,
+      jsonRepairLevel: input.jsonRepairLevel ?? null,
+      jevCalibrated: input.jevCalibrated ?? null,
+      redactedRequestBody: input.redactedRequestBody ?? null,
+      redactedResponseBody: input.redactedResponseBody ?? null,
+    });
+  },
+
+  /** 租户侧查询：强制显式传入必填 tenantId 并在 SQL WHERE 显式过滤 */
+  async listByTenant(
+    tx: TenantTx,
+    tenantId: TenantId,
+    filter: { readonly page: number; readonly pageSize: number },
+  ): Promise<{ items: ModelInvocationLogSummaryRow[]; total: number }> {
+    const offset = Math.max(0, (filter.page - 1) * filter.pageSize);
+    const whereClause = eq(modelInvocationLogs.tenantId, tenantId);
+    const [items, totalRows] = await Promise.all([
+      tx
+        .select(SUMMARY_COLUMNS)
+        .from(modelInvocationLogs)
+        .where(whereClause)
+        .orderBy(desc(modelInvocationLogs.createdAt))
+        .limit(filter.pageSize)
+        .offset(offset),
+      tx.select({ value: count() }).from(modelInvocationLogs).where(whereClause),
+    ]);
+    return { items, total: Number(totalRows[0]?.value ?? 0) };
+  },
+
+  /** 管理端跨租户分页查询（严禁 SELECT 正文大字段） */
+  async listPlatform(
+    tx: TenantTx,
+    filter: {
+      readonly page: number;
+      readonly pageSize: number;
+      readonly since?: Date;
+      readonly trafficSource?: 'all' | 'merchant' | 'platform';
+      readonly profileKey?: string;
+      readonly modelKey?: string;
+      readonly status?: ModelInvocationStatus;
+      readonly traceId?: string;
+    },
+  ): Promise<{ items: ModelInvocationLogSummaryRow[]; total: number }> {
+    const offset = Math.max(0, (filter.page - 1) * filter.pageSize);
+    const conditions = [];
+    if (filter.since) conditions.push(gte(modelInvocationLogs.createdAt, filter.since));
+    if (filter.trafficSource === 'platform') {
+      conditions.push(eq(modelInvocationLogs.tenantId, PLATFORM_TENANT_ID));
+    } else if (filter.trafficSource === 'merchant') {
+      conditions.push(ne(modelInvocationLogs.tenantId, PLATFORM_TENANT_ID));
+    }
+    if (filter.profileKey) conditions.push(eq(modelInvocationLogs.profileKey, filter.profileKey));
+    if (filter.modelKey) conditions.push(eq(modelInvocationLogs.modelKey, filter.modelKey));
+    if (filter.status) conditions.push(eq(modelInvocationLogs.status, filter.status));
+    if (filter.traceId) conditions.push(eq(modelInvocationLogs.traceId, filter.traceId));
+
+    const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+    const [items, totalRows] = await Promise.all([
+      tx
+        .select(SUMMARY_COLUMNS)
+        .from(modelInvocationLogs)
+        .where(whereClause)
+        .orderBy(desc(modelInvocationLogs.createdAt))
+        .limit(filter.pageSize)
+        .offset(offset),
+      tx.select({ value: count() }).from(modelInvocationLogs).where(whereClause),
+    ]);
+    return { items, total: Number(totalRows[0]?.value ?? 0) };
+  },
+
+  /** 管理端单条详情（含脱敏正文摘要） */
+  async findByIdPlatform(tx: TenantTx, id: ModelInvocationLogId): Promise<ModelInvocationLogRow | null> {
+    const rows = await tx
+      .select()
+      .from(modelInvocationLogs)
+      .where(eq(modelInvocationLogs.id, id))
+      .limit(1);
+    return rows[0] ?? null;
+  },
+
+  /** 981 守护任务：分批置空超过 30 天的脱敏请求/响应正文大字段 */
+  async purgeExpiredBodiesPlatform(
+    tx: TenantTx,
+    cutoffDate: Date,
+    batchSize = 1000,
+  ): Promise<number> {
+    const targetIds = await tx
+      .select({ id: modelInvocationLogs.id })
+      .from(modelInvocationLogs)
+      .where(
+        and(
+          lt(modelInvocationLogs.createdAt, cutoffDate),
+          isNull(modelInvocationLogs.bodyPurgedAt),
+        ),
+      )
+      .limit(batchSize);
+
+    if (targetIds.length === 0) return 0;
+    const ids = targetIds.map((r) => r.id);
+    const updated = await tx
+      .update(modelInvocationLogs)
+      .set({
+        redactedRequestBody: null,
+        redactedResponseBody: null,
+        bodyPurgedAt: new Date(),
+      })
+      .where(inArray(modelInvocationLogs.id, ids))
+      .returning({ id: modelInvocationLogs.id });
+    return updated.length;
+  },
+
+  /** 981 守护任务：分批物理清理超过 180 天的结构化调用记录 */
+  async deleteExpiredLogsPlatform(
+    tx: TenantTx,
+    cutoffDate: Date,
+    batchSize = 1000,
+  ): Promise<number> {
+    const targetIds = await tx
+      .select({ id: modelInvocationLogs.id })
+      .from(modelInvocationLogs)
+      .where(lt(modelInvocationLogs.createdAt, cutoffDate))
+      .limit(batchSize);
+
+    if (targetIds.length === 0) return 0;
+    const ids = targetIds.map((r) => r.id);
+    const deleted = await tx
+      .delete(modelInvocationLogs)
+      .where(inArray(modelInvocationLogs.id, ids))
+      .returning({ id: modelInvocationLogs.id });
+    return deleted.length;
+  },
+
+  /** 管理端运行纵览大盘：在指定时间窗与流量来源内拉取结构化统计行（不读正文大字段） */
+  async listMetricsWindowPlatform(
+    tx: TenantTx,
+    input: { readonly since: Date; readonly trafficSource: 'all' | 'merchant' | 'platform' },
+  ): Promise<
+    Array<{
+      readonly status: ModelInvocationStatus;
+      readonly modelKey: string;
+      readonly profileKey: string | null;
+      readonly fallbackCount: number;
+      readonly totalLatencyMs: number;
+      readonly chargedPoints: number;
+      readonly costCnyMicros: number;
+      readonly inputUncachedTokens: number;
+      readonly inputCachedTokens: number;
+      readonly outputTokens: number;
+      readonly createdAt: Date;
+    }>
+  > {
+    const conditions = [gte(modelInvocationLogs.createdAt, input.since)];
+    if (input.trafficSource === 'platform') {
+      conditions.push(eq(modelInvocationLogs.tenantId, PLATFORM_TENANT_ID));
+    } else if (input.trafficSource === 'merchant') {
+      conditions.push(ne(modelInvocationLogs.tenantId, PLATFORM_TENANT_ID));
+    }
+    const rows = await tx
+      .select({
+        status: modelInvocationLogs.status,
+        modelKey: modelInvocationLogs.modelKey,
+        profileKey: modelInvocationLogs.profileKey,
+        fallbackTraceJson: modelInvocationLogs.fallbackTraceJson,
+        totalLatencyMs: modelInvocationLogs.totalLatencyMs,
+        chargedPoints: modelInvocationLogs.chargedPoints,
+        costCnyMicros: modelInvocationLogs.costCnyMicros,
+        inputUncachedTokens: modelInvocationLogs.inputUncachedTokens,
+        inputCachedTokens: modelInvocationLogs.inputCachedTokens,
+        outputTokens: modelInvocationLogs.outputTokens,
+        createdAt: modelInvocationLogs.createdAt,
+      })
+      .from(modelInvocationLogs)
+      .where(and(...conditions))
+      .orderBy(desc(modelInvocationLogs.createdAt))
+      .limit(10_000);
+
+    return rows.map((r) => ({
+      status: r.status,
+      modelKey: r.modelKey,
+      profileKey: r.profileKey,
+      fallbackCount: Math.max(0, (r.fallbackTraceJson?.length ?? 1) - 1),
+      totalLatencyMs: r.totalLatencyMs,
+      chargedPoints: r.chargedPoints,
+      costCnyMicros: Number(r.costCnyMicros ?? 0),
+      inputUncachedTokens: r.inputUncachedTokens,
+      inputCachedTokens: r.inputCachedTokens,
+      outputTokens: r.outputTokens,
+      createdAt: r.createdAt,
+    }));
+  },
+};

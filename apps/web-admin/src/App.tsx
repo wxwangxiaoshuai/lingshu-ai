@@ -9,6 +9,7 @@ import { AdminBillingPage } from './pages/billing/AdminBillingPage';
 import { AdminOrdersPage } from './pages/orders/AdminOrdersPage';
 import { AdminKybPage } from './pages/kyb/AdminKybPage';
 import { AdminKybDetailPage } from './pages/kyb/AdminKybDetailPage';
+import { LlmGatewayPage } from './pages/llm-gateway/LlmGatewayPage';
 import { AdminNotFoundPage, AdminRouteGuard } from './router/route-guard';
 import { ADMIN_ALL_ROUTES } from './router/routes';
 
@@ -97,6 +98,15 @@ export function App() {
                 requiredPermissions={['admin.overview.read', 'admin.tenants.manage', 'admin.orders.manage']}
               >
                 <AdminOrdersPage />
+              </AdminRouteGuard>
+            }
+          />
+
+          <Route
+            path="/llm-gateway"
+            element={
+              <AdminRouteGuard requiredPermissions={['admin.model_gateway.read']}>
+                <LlmGatewayPage />
               </AdminRouteGuard>
             }
           />

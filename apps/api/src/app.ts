@@ -10,10 +10,17 @@ import {
   createVersionedSnapshotCache,
   type ComplianceGuardService,
   type ComplianceRewritePort,
+  type ComplianceSemanticReviewPort,
   type RewriteCandidateScorerPort,
   type VersionedSnapshotCache,
 } from '@lingshu/compliance';
 import { createDbPool, type DbPoolHandle } from '@lingshu/db';
+import {
+  createModelRuntime,
+  type ModelRuntimeClient,
+  type ModelRuntimeInstance,
+  type ProtocolExecutor,
+} from '@lingshu/model-runtime';
 import {
   createBullMqQueueRegistry,
   createRedisClient,
@@ -187,6 +194,17 @@ import {
   createPgComplianceCandidateRecorder,
   createPgComplianceSnapshotLoader,
 } from './modules/compliance/pg-snapshot-loader.js';
+import {
+  createModelRuntimeCandidateScorerAdapter,
+  createModelRuntimeComplianceRewriteAdapter,
+  createModelRuntimeSemanticReviewAdapter,
+} from './modules/compliance/adapters/model-runtime-compliance.adapters.js';
+import { createModelBillingAdapter } from './modules/model-gateway/model-billing.adapter.js';
+import { registerAdminModelGatewayRoutes } from './modules/model-gateway/model-gateway.routes.js';
+import {
+  createModelGatewayService,
+  type ModelGatewayService,
+} from './modules/model-gateway/model-gateway.service.js';
 
 export interface OrderCenterRuntime {
   readonly orderService: OrderService;
@@ -238,6 +256,12 @@ export interface ComplianceCenterRuntime {
   readonly snapshotCache: VersionedSnapshotCache;
 }
 
+export interface ModelRuntimeCenterRuntime {
+  readonly runtime: ModelRuntimeInstance;
+  readonly client: ModelRuntimeClient;
+  readonly gatewayService: ModelGatewayService;
+}
+
 declare module 'fastify' {
   interface FastifyInstance {
     orderCenter: OrderCenterRuntime;
@@ -247,6 +271,7 @@ declare module 'fastify' {
     catalogPricingCenter?: CatalogPricingCenterRuntime;
     subscriptionCenter?: SubscriptionCenterRuntime;
     complianceCenter?: ComplianceCenterRuntime;
+    modelRuntimeCenter?: ModelRuntimeCenterRuntime;
     jobControl?: JobControlPort;
   }
 }
@@ -278,7 +303,9 @@ export interface BuildAppOptions {
   readonly catalogPricingCache?: CatalogPricingCachePort;
   readonly jobControl?: JobControlPort;
   readonly complianceRewritePort?: ComplianceRewritePort;
+  readonly complianceSemanticReviewPort?: ComplianceSemanticReviewPort;
   readonly complianceCandidateScorer?: RewriteCandidateScorerPort;
+  readonly modelProtocolExecutor?: ProtocolExecutor;
   readonly bullmqPrefix?: string;
   readonly readinessCheck?: () => Promise<boolean>;
 }
@@ -537,6 +564,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   let catalogPricingCenter: CatalogPricingCenterRuntime | undefined;
   let subscriptionCenter: SubscriptionCenterRuntime | undefined;
   let complianceCenter: ComplianceCenterRuntime | undefined;
+  let modelRuntimeCenter: ModelRuntimeCenterRuntime | undefined;
 
   if (opts.catalogPricingStore && opts.catalogPricingCache) {
     const catalogService = createCatalogService({
@@ -653,16 +681,55 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       const kybQueryPort = createKybQueryPort(kybStore);
       kybCenter = { kybService, kybAdminService, kybQueryPort, mockHuiyanState };
 
-      // 980 全域合规闸门与词库治理装配（真实 PG + Redis 版本热刷新）
+      // 979 全模态模型执行底座与控制面装配（真实 PG + Redis + 985 计费中心）
+      if (catalogPricingCenter) {
+        const modelBillingPort = createModelBillingAdapter({
+          pricingService: catalogPricingCenter.pricingService,
+          meteringService: catalogPricingCenter.meteringService,
+        });
+        const modelRuntime = createModelRuntime({
+          db: dbHandle.db,
+          redis: redisHandle.client,
+          credentialSecret: env.MODEL_CREDENTIAL_SECRET,
+          billingPort: modelBillingPort,
+          protocolExecutor: opts.modelProtocolExecutor,
+          l1TtlMs: env.MODEL_RUNTIME_L1_TTL_MS,
+        });
+        const gatewayService = createModelGatewayService({
+          db: dbHandle.db,
+          credentialSecret: env.MODEL_CREDENTIAL_SECRET,
+          pricingService: catalogPricingCenter.pricingService,
+          runtimeClient: modelRuntime.client,
+          configCache: modelRuntime.configCache,
+          circuitBreaker: modelRuntime.circuitBreaker,
+        });
+        modelRuntimeCenter = {
+          runtime: modelRuntime,
+          client: modelRuntime.client,
+          gatewayService,
+        };
+      }
+
+      // 980 全域合规闸门与词库治理装配（真实 PG + Redis 版本热刷新 + 979 模型底座接入）
       const complianceSnapshotCache = createVersionedSnapshotCache({
         redis: redisHandle.client,
         loader: createPgComplianceSnapshotLoader(dbHandle.db),
         logger,
       });
+      const defaultRewritePort = modelRuntimeCenter
+        ? createModelRuntimeComplianceRewriteAdapter(modelRuntimeCenter.client)
+        : undefined;
+      const defaultSemanticReviewPort = modelRuntimeCenter
+        ? createModelRuntimeSemanticReviewAdapter(modelRuntimeCenter.client)
+        : undefined;
+      const defaultCandidateScorer = modelRuntimeCenter
+        ? createModelRuntimeCandidateScorerAdapter(modelRuntimeCenter.client)
+        : undefined;
       const complianceGuardService = createComplianceGuardService({
         snapshotCache: complianceSnapshotCache,
         logger,
-        rewritePort: opts.complianceRewritePort,
+        rewritePort: opts.complianceRewritePort ?? defaultRewritePort,
+        semanticReviewPort: opts.complianceSemanticReviewPort ?? defaultSemanticReviewPort,
         auditSink: createPgComplianceAuditSink(dbHandle.db, logger),
         candidateRecorder: createPgComplianceCandidateRecorder(dbHandle.db, logger),
       });
@@ -675,7 +742,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
         snapshotCache: complianceSnapshotCache,
         guardService: complianceGuardService,
         fileQueryPort,
-        candidateScorer: opts.complianceCandidateScorer,
+        candidateScorer: opts.complianceCandidateScorer ?? defaultCandidateScorer,
         logger,
       });
       complianceCenter = {
@@ -772,6 +839,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   if (catalogPricingCenter) app.decorate('catalogPricingCenter', catalogPricingCenter);
   if (subscriptionCenter) app.decorate('subscriptionCenter', subscriptionCenter);
   if (complianceCenter) app.decorate('complianceCenter', complianceCenter);
+  if (modelRuntimeCenter) app.decorate('modelRuntimeCenter', modelRuntimeCenter);
   if (jobControl) app.decorate('jobControl', jobControl);
 
   let isShuttingDown = false;
@@ -878,6 +946,13 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       if (complianceCenter) {
         registerAdminComplianceRoutes(adminApp, {
           adminService: complianceCenter.adminService,
+          guards,
+        });
+      }
+      if (modelRuntimeCenter) {
+        registerAdminModelGatewayRoutes(adminApp, {
+          service: modelRuntimeCenter.gatewayService,
+          runtimeClient: modelRuntimeCenter.client,
           guards,
         });
       }

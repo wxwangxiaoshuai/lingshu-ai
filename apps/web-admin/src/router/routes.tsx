@@ -112,9 +112,10 @@ export const ADMIN_NAV_GROUPS: readonly AdminNavGroupMeta[] = [
         id: 'llm-gateway',
         label: '模型网关',
         path: '/llm-gateway',
-        description: '配置多模型路由策略、Fallback 降级规则与 Token 成本监控。',
+        description: '管理模型渠道、智能路由策略、原位配价与运行大盘。',
         icon: <Cpu className="h-4 w-4" strokeWidth={1.75} />,
-        requiredPermissions: ['admin.overview.read'],
+        requiredPermissions: ['admin.model_gateway.read'],
+        implemented: true,
       },
       {
         id: 'agent-templates',

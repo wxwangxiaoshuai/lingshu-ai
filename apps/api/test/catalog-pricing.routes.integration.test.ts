@@ -152,7 +152,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         headers: { cookie: adminCookie },
         payload: {
           draftRule: {
-            meterKey: 'llm.deepseek-chat',
+            meterKey: 'llm.deepseek.deepseek-chat',
             mode: 'LLM_TOKEN',
             costConfig: {
               mode: 'LLM_TOKEN',

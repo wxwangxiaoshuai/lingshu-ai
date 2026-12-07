@@ -1,0 +1,173 @@
+import { useEffect, useState } from 'react';
+import { MODEL_PROTOCOL_LABELS } from '@lingshu/shared/model-runtime';
+import { microsToYuanString } from '@lingshu/shared/money';
+import {
+  Divider,
+  Drawer,
+  InlineCallout,
+  Skeleton,
+  StatusBadge,
+  StepRail,
+  Surface,
+  Tag,
+  Text,
+} from '@lingshu/ui';
+import {
+  adminModelGatewayApi,
+  type AdminInvocationDetailDto,
+} from '../../api/model-gateway-api';
+
+export interface InvocationDetailDrawerProps {
+  readonly invocationId: string | null;
+  readonly onClose: () => void;
+}
+
+/** 640px 调用观测详情抽屉：展示中文路由切换轨、四维 Token 与脱敏正文摘要 */
+export function InvocationDetailDrawer({ invocationId, onClose }: InvocationDetailDrawerProps) {
+  const [detail, setDetail] = useState<AdminInvocationDetailDto | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!invocationId) {
+      setDetail(null);
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    void adminModelGatewayApi
+      .getInvocationDetail(invocationId)
+      .then((res) => setDetail(res))
+      .catch((err) => setError(err instanceof Error ? err.message : '加载调用详情失败'))
+      .finally(() => setLoading(false));
+  }, [invocationId]);
+
+  const railSteps = (detail?.fallbackTraceJson ?? []).map((t) => ({
+    id: `${t.attempt}_${t.modelKey}`,
+    label: `第 ${t.attempt} 次尝试 · ${t.modelKey}`,
+    detail: t.reason ?? (t.latencyMs !== undefined ? `耗时 ${t.latencyMs} ms` : t.status),
+    status:
+      t.status === 'SUCCEEDED'
+        ? ('complete' as const)
+        : t.status === 'FAILED'
+          ? ('blocked' as const)
+          : ('pending' as const),
+  }));
+
+  return (
+    <Drawer
+      open={Boolean(invocationId)}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      size="md"
+      title="调用链路与脱敏详情"
+      description={detail ? `链路追踪：${detail.traceId}` : '查看本次模型路由尝试轨迹、用量与脱敏摘要'}
+    >
+      <div className="space-y-5">
+        {loading ? <Skeleton className="h-32 w-full" /> : null}
+        {error ? <InlineCallout tone="error">{error}</InlineCallout> : null}
+
+        {detail ? (
+          <>
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusBadge
+                tone={
+                  detail.status === 'SUCCEEDED'
+                    ? 'green'
+                    : detail.status === 'ABORTED'
+                      ? 'orange'
+                      : 'red'
+                }
+              >
+                {detail.status === 'SUCCEEDED'
+                  ? '调用成功'
+                  : detail.status === 'ABORTED'
+                    ? '已主动中止'
+                    : '调用失败'}
+              </StatusBadge>
+              <Tag tone="gray">{MODEL_PROTOCOL_LABELS[detail.protocol]}</Tag>
+              <Tag tone={detail.billingMode === 'COST_ONLY' ? 'wathet' : 'turquoise'}>
+                {detail.billingMode === 'COST_ONLY' ? '平台内部仅记成本' : '商家能量点结算'}
+              </Tag>
+              {detail.resolvedTier ? (
+                <Tag tone={detail.resolvedTier === 'pro' ? 'blue' : 'gray'}>
+                  {detail.resolvedTier === 'pro' ? '旗舰强推理档' : '极速省钱档'}
+                </Tag>
+              ) : null}
+              {detail.jevCalibrated !== null ? (
+                <Tag tone={detail.jevCalibrated ? 'green' : 'orange'}>
+                  {detail.jevCalibrated ? '概率已校准' : '降级自评（未校准）'}
+                </Tag>
+              ) : null}
+            </div>
+
+            <Surface tone="subtle" padding="md" radius="lg" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div>
+                <Text size="label" tone="muted">未缓存输入</Text>
+                <div><Text mono weight="semibold">{detail.inputUncachedTokens.toLocaleString()}</Text></div>
+              </div>
+              <div>
+                <Text size="label" tone="muted">缓存命中输入</Text>
+                <div><Text mono weight="semibold">{detail.inputCachedTokens.toLocaleString()}</Text></div>
+              </div>
+              <div>
+                <Text size="label" tone="muted">缓存写入</Text>
+                <div><Text mono weight="semibold">{detail.cacheWriteTokens.toLocaleString()}</Text></div>
+              </div>
+              <div>
+                <Text size="label" tone="muted">输出 Token</Text>
+                <div><Text mono weight="semibold">{detail.outputTokens.toLocaleString()}</Text></div>
+              </div>
+              <div>
+                <Text size="label" tone="muted">深度思考 Token</Text>
+                <div><Text mono weight="semibold">{detail.reasoningTokens.toLocaleString()}</Text></div>
+              </div>
+              <div>
+                <Text size="label" tone="muted">首字 / 总耗时</Text>
+                <div><Text mono weight="semibold">{detail.ttftMs ?? '-'} / {detail.totalLatencyMs} ms</Text></div>
+              </div>
+              <div>
+                <Text size="label" tone="muted">采购成本</Text>
+                <div><Text mono weight="semibold">¥{microsToYuanString(detail.costCnyMicros)}</Text></div>
+              </div>
+              <div>
+                <Text size="label" tone="muted">实扣能量点</Text>
+                <div><Text mono weight="semibold">{detail.chargedPoints.toLocaleString()} 点</Text></div>
+              </div>
+            </Surface>
+
+            {railSteps.length > 0 ? (
+              <div className="space-y-2">
+                <Text size="label" weight="semibold">路由尝试与故障切换轨</Text>
+                <StepRail label="路由尝试与故障切换轨" steps={railSteps} />
+              </div>
+            ) : null}
+
+            <Divider />
+
+            <div className="space-y-3">
+              <Text size="label" weight="semibold">脱敏请求摘要</Text>
+              <Surface tone="subtle" padding="md" radius="md" className="max-h-48 overflow-y-auto">
+                <Text size="label" mono>
+                  {detail.bodyPurgedAt
+                    ? '正文已按 30 天安全保留策略自动清理。'
+                    : detail.redactedRequestBody || '无请求正文记录'}
+                </Text>
+              </Surface>
+
+              <Text size="label" weight="semibold">脱敏响应摘要</Text>
+              <Surface tone="subtle" padding="md" radius="md" className="max-h-48 overflow-y-auto">
+                <Text size="label" mono>
+                  {detail.bodyPurgedAt
+                    ? '正文已按 30 天安全保留策略自动清理。'
+                    : detail.redactedResponseBody || '无响应正文记录'}
+                </Text>
+              </Surface>
+            </div>
+          </>
+        ) : null}
+      </div>
+    </Drawer>
+  );
+}

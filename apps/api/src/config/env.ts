@@ -3,6 +3,7 @@ import { z } from 'zod';
 const DEV_COOKIE_SECRET = 'lingshu-dev-cookie-secret-change-me';
 const DEV_KYB_ID_HASH_SALT = 'lingshu-dev-kyb-id-hash-salt';
 const DEV_HUIYAN_REDIRECT_URL = 'http://localhost:5173/settings/kyb/face-callback';
+const DEV_MODEL_CREDENTIAL_SECRET = 'lingshu-dev-model-credential-secret-32chars!';
 
 /** 启动期环境变量强校验（Fail-Fast）：缺项、生产环境使用默认密钥或生产误配 mock/dev 直接阻断启动 */
 export const EnvSchema = z
@@ -64,6 +65,8 @@ export const EnvSchema = z
     CREDIT_MAX_ACTIVE_HOLDS_PER_TENANT: z.coerce.number().int().min(1).optional(),
     CREDIT_MAX_SINGLE_HOLD_POINTS: z.coerce.number().int().min(1).optional(),
     CREDIT_LOW_BALANCE_THRESHOLD_POINTS: z.coerce.number().int().min(0).optional(),
+    MODEL_CREDENTIAL_SECRET: z.string().min(16).default(DEV_MODEL_CREDENTIAL_SECRET),
+    MODEL_RUNTIME_L1_TTL_MS: z.coerce.number().int().min(500).max(60_000).default(5000),
   })
   .superRefine((data, ctx) => {
     // 任意 NODE_ENV 下只要配置 WECHAT_PAY_MODE=prod 即强制 fail-fast 校验全部 8 项凭证（严禁回退 mock）
@@ -187,6 +190,16 @@ export const EnvSchema = z
         code: z.ZodIssueCode.custom,
         path: ['COOKIE_SECRET'],
         message: '生产环境严禁使用默认或短于 32 位的 COOKIE_SECRET',
+      });
+    }
+    if (
+      data.MODEL_CREDENTIAL_SECRET === DEV_MODEL_CREDENTIAL_SECRET ||
+      data.MODEL_CREDENTIAL_SECRET.length < 32
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['MODEL_CREDENTIAL_SECRET'],
+        message: '生产环境严禁使用默认或短于 32 位的 MODEL_CREDENTIAL_SECRET',
       });
     }
     if (!data.DATABASE_URL?.trim()) {

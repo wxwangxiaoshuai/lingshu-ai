@@ -2,9 +2,10 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 import { useRef, type ReactElement, type ReactNode } from 'react';
 
-type DialogSize = 'md' | 'lg' | 'xl';
+export type ModalSize = 'md' | 'lg' | 'xl';
+export type DrawerSize = 'sm' | 'md' | 'lg';
 
-type DialogProps = {
+type BaseDialogProps = {
   trigger?: ReactElement;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -12,19 +13,33 @@ type DialogProps = {
   description?: string;
   footer?: ReactNode;
   children: ReactNode;
+};
+
+type ModalProps = BaseDialogProps & {
   /** 仅 Modal 生效：md(520px 默认) / lg(760px 表单或双栏) / xl(1040px 多列对比矩阵) */
-  size?: DialogSize;
+  size?: ModalSize;
 };
 
 type DrawerMode = 'browse' | 'form';
-const modalSizeClass: Record<DialogSize, string> = {
+type DrawerProps = BaseDialogProps & {
+  mode?: DrawerMode;
+  /** 仅 Drawer 生效：sm(560px) / md(640px 默认) / lg(720px 全高宽抽屉)，小视口均自适应满宽 */
+  size?: DrawerSize;
+};
+
+const modalSizeClass: Record<ModalSize, string> = {
   md: 'w-[min(520px,calc(100%_-_2rem))]',
   lg: 'w-[min(760px,calc(100%_-_2rem))]',
   xl: 'w-[min(1040px,calc(100%_-_2rem))]',
 };
+const drawerSizeClass: Record<DrawerSize, string> = {
+  sm: 'w-full max-w-[560px]',
+  md: 'w-full max-w-[640px]',
+  lg: 'w-full max-w-[720px]',
+};
 const panelLayout = {
   modal: 'top-1/2 left-1/2 max-h-[calc(100dvh_-_2rem)] -translate-x-1/2 -translate-y-1/2 rounded-xl',
-  drawer: 'inset-y-0 right-0 w-full max-w-[640px] rounded-l-xl',
+  drawer: 'inset-y-0 right-0 rounded-l-xl',
 };
 
 function DialogPanel({
@@ -35,10 +50,11 @@ function DialogPanel({
   description,
   footer,
   children,
-  size = 'md',
+  sizeClass,
   layout,
   modal,
-}: DialogProps & {
+}: BaseDialogProps & {
+  sizeClass: string;
   layout: keyof typeof panelLayout;
   modal: boolean;
 }) {
@@ -54,7 +70,7 @@ function DialogPanel({
           />
         )}
         <Dialog.Content
-          className={`fixed z-40 flex flex-col bg-surface text-content ${layout === 'drawer' ? 'border-l border-outline shadow-drawer' : `${modalSizeClass[size]} shadow-overlay`} ${panelLayout[layout]}`}
+          className={`fixed z-40 flex flex-col bg-surface text-content ${sizeClass} ${layout === 'drawer' ? 'border-l border-outline shadow-drawer' : 'shadow-overlay'} ${panelLayout[layout]}`}
           {...(!description && { 'aria-describedby': undefined })}
           onCloseAutoFocus={(event) => {
             if (!triggerRef.current?.isConnected) return;
@@ -91,12 +107,12 @@ function DialogPanel({
   );
 }
 
-export function Modal(props: DialogProps) {
-  return <DialogPanel {...props} layout="modal" modal />;
+export function Modal({ size = 'md', ...props }: ModalProps) {
+  return <DialogPanel {...props} sizeClass={modalSizeClass[size]} layout="modal" modal />;
 }
 
-export function Drawer({ mode = 'browse', ...props }: DialogProps & { mode?: DrawerMode }) {
+export function Drawer({ mode = 'browse', size = 'md', ...props }: DrawerProps) {
   // 所有抽屉均启用遮罩与点击空白关闭（保持 mode 属性向后兼容）
   void mode;
-  return <DialogPanel {...props} layout="drawer" modal />;
+  return <DialogPanel {...props} sizeClass={drawerSizeClass[size]} layout="drawer" modal />;
 }

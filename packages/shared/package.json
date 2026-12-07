@@ -29,6 +29,10 @@
     "./subscription-views": {
       "types": "./dist/subscription-views.d.ts",
       "import": "./dist/subscription-views.js"
+    },
+    "./model-runtime": {
+      "types": "./dist/model-runtime.d.ts",
+      "import": "./dist/model-runtime.js"
     }
   },
   "scripts": {

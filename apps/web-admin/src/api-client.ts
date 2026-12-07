@@ -187,13 +187,43 @@ export async function adminFetch<T>(path: string, init?: RequestInit): Promise<T
       if (response.status === 401 && code === 'AUTH_SESSION_EXPIRED') {
         adminSessionExpiredListener?.();
       }
-      throw new ApiHttpError(response.status, payload.error.message, code);
+      const readableDetail = extractReadableErrorDetail(
+        'detail' in payload.error ? payload.error.detail : undefined,
+      );
+      const finalMsg = readableDetail
+        ? `${payload.error.message}：${readableDetail}`
+        : payload.error.message;
+      throw new ApiHttpError(response.status, finalMsg, code);
     }
   }
   throw new ApiHttpError(
     response.status,
     response.ok ? '服务器响应格式有误' : `请求失败（${response.status}）`,
   );
+}
+
+/** 提取后端 AppError.validation / Zod 错误明细为可读中文提示，避免仅展示泛化的“请求参数校验失败” */
+function extractReadableErrorDetail(detail: unknown): string | null {
+  if (!detail || typeof detail !== 'object') return null;
+  const rec = detail as Record<string, unknown>;
+  const messages: string[] = [];
+
+  const fieldBag =
+    rec['fieldErrors'] && typeof rec['fieldErrors'] === 'object'
+      ? (rec['fieldErrors'] as Record<string, unknown>)
+      : rec;
+
+  for (const val of Object.values(fieldBag)) {
+    if (Array.isArray(val)) {
+      for (const item of val) {
+        if (typeof item === 'string' && item.trim()) messages.push(item.trim());
+      }
+    } else if (typeof val === 'string' && val.trim()) {
+      messages.push(val.trim());
+    }
+  }
+
+  return messages.length > 0 ? messages.slice(0, 3).join('；') : null;
 }
 
 export const adminAuthApi = {

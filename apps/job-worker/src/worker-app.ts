@@ -34,7 +34,7 @@ import {
   createTenantEntitlementSyncer,
   registerSubscriptionFulfillmentHandlers,
 } from '@lingshu/core-domains/subscription';
-import { createDbPool } from '@lingshu/db';
+import { createDbPool, modelInvocationLogRepository, withPlatformAdminTransaction } from '@lingshu/db';
 import {
   createBullMqQueueRegistry,
   createBullMqWorkerHost,
@@ -259,6 +259,29 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
       (ctx) => {
         const p = extractMaintenancePayload(ctx.envelope.payload);
         return storageOrphanSweepJob.runOnce({ batchSize: p.batchSize, traceId: ctx.envelope.traceId });
+      },
+    ],
+    [
+      MAINTENANCE_JOB_NAMES.MODEL_INVOCATION_BODY_PURGE,
+      async (ctx) => {
+        const p = extractMaintenancePayload(ctx.envelope.payload);
+        const batchSize = p.batchSize ?? 1000;
+        const now = Date.now();
+        const bodyCutoff = new Date(now - 30 * 24 * 60 * 60 * 1000);
+        const logCutoff = new Date(now - 180 * 24 * 60 * 60 * 1000);
+        return withPlatformAdminTransaction(dbPool.db, async (tx) => {
+          const bodiesPurged = await modelInvocationLogRepository.purgeExpiredBodiesPlatform(
+            tx,
+            bodyCutoff,
+            batchSize,
+          );
+          const logsDeleted = await modelInvocationLogRepository.deleteExpiredLogsPlatform(
+            tx,
+            logCutoff,
+            batchSize,
+          );
+          return { bodiesPurged, logsDeleted };
+        });
       },
     ],
   ]);

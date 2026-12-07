@@ -244,6 +244,49 @@ if (uiScan.warnings.length > 0) {
   for (const warn of uiScan.warnings.slice(0, 8)) process.stdout.write(`  ${warn.replace('[体量提示 U6] ', '')}\n`);
 }
 
+// 9. 全仓 L3 防直连外部模型逃逸门禁（979 / FR-11）：仅允许 packages/model-runtime 引入外部模型 SDK 或硬编码厂商端点
+const MODEL_SDK_IMPORT_REGEX =
+  /(?:from\s+['"]|import\s*\(\s*['"]|require\s*\(\s*['"])(?:ai|@ai-sdk\/[^'"]+|openai|@anthropic-ai\/sdk|@google\/genai|@google\/generative-ai)['"]/;
+const VENDOR_ENDPOINT_REGEX =
+  /https?:\/\/(?:api\.deepseek\.com|dashscope\.aliyuncs\.com|ark\.cn-beijing\.volces\.com|api\.moonshot\.cn|open\.bigmodel\.cn|api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com)/i;
+const FORBIDDEN_MODEL_SDK_DEP =
+  /^(?:ai|@ai-sdk\/.+|openai|@anthropic-ai\/sdk|@google\/genai|@google\/generative-ai)$/;
+
+// 9a. 扫描源码直连 import 与厂商端点硬编码
+for (const file of tsFiles) {
+  const rel = path.relative(ROOT, file).replace(/\\/g, '/');
+  if (rel.startsWith('packages/model-runtime/') || rel.endsWith('.d.ts')) continue;
+  const content = fs.readFileSync(file, 'utf8');
+  if (MODEL_SDK_IMPORT_REGEX.test(content)) {
+    errors.push(`[L3 禁直连模型 SDK] ${rel} 严禁绕过 packages/model-runtime 直接引入外部模型 SDK`);
+  }
+  if (!rel.endsWith('.test.ts') && !rel.endsWith('.test.tsx') && VENDOR_ENDPOINT_REGEX.test(content)) {
+    errors.push(`[L3 禁硬编码厂商端点] ${rel} 严禁在 packages/model-runtime 之外硬编码模型厂商 API 域名`);
+  }
+}
+
+// 9b. 扫描非 packages/model-runtime 包的 package.json 依赖声明
+for (const dir of ['apps', 'packages']) {
+  const parent = path.join(ROOT, dir);
+  if (!fs.existsSync(parent)) continue;
+  for (const entry of fs.readdirSync(parent, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    if (dir === 'packages' && entry.name === 'model-runtime') continue;
+    const pkgPath = path.join(parent, entry.name, 'package.json');
+    if (!fs.existsSync(pkgPath)) continue;
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+    for (const field of ['dependencies', 'devDependencies', 'peerDependencies']) {
+      for (const dep of Object.keys(pkg[field] ?? {})) {
+        if (FORBIDDEN_MODEL_SDK_DEP.test(dep)) {
+          errors.push(
+            `[L3 禁声明模型 SDK 依赖] ${dir}/${entry.name}/package.json (${field}.${dep}) 仅允许 packages/model-runtime 声明模型 SDK`,
+          );
+        }
+      }
+    }
+  }
+}
+
 if (errors.length > 0) {
   process.stderr.write(`L3 工程约束门禁未通过（共 ${errors.length} 项）：\n` + errors.map((e) => `  - ${e}`).join('\n') + '\n');
   process.exit(1);

@@ -64,6 +64,7 @@ export const MAINTENANCE_JOB_NAMES = {
   SUBSCRIPTION_DOWNGRADE_SWITCH: 'subscription.downgrade-switch',
   SUBSCRIPTION_LIFECYCLE_EXPIRY: 'subscription.lifecycle-expiry',
   STORAGE_ORPHAN_SWEEP: 'storage.orphan-sweep',
+  MODEL_INVOCATION_BODY_PURGE: 'model.invocation-body-purge',
 } as const;
 
 export type MaintenanceJobName =
@@ -79,6 +80,7 @@ export const MAINTENANCE_JOB_NAME_VALUES: readonly [MaintenanceJobName, ...Maint
   MAINTENANCE_JOB_NAMES.SUBSCRIPTION_DOWNGRADE_SWITCH,
   MAINTENANCE_JOB_NAMES.SUBSCRIPTION_LIFECYCLE_EXPIRY,
   MAINTENANCE_JOB_NAMES.STORAGE_ORPHAN_SWEEP,
+  MAINTENANCE_JOB_NAMES.MODEL_INVOCATION_BODY_PURGE,
 ];
 
 export const MaintenanceJobNameSchema = z.enum(MAINTENANCE_JOB_NAME_VALUES);
@@ -169,6 +171,14 @@ export const MAINTENANCE_JOB_DEFINITIONS: readonly MaintenanceJobDefinition[] = 
     defaultCron: '0 3 * * *',
     tz: 'Asia/Shanghai',
     description: '每日积分账实三项恒等式对账与自愈',
+  },
+  {
+    schedulerId: 'sched_model_invocation_body_purge',
+    jobName: MAINTENANCE_JOB_NAMES.MODEL_INVOCATION_BODY_PURGE,
+    queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
+    defaultCron: '30 3 * * *',
+    tz: 'Asia/Shanghai',
+    description: '模型调用观测正文 30 天置空与 180 天历史记录清理',
   },
 ] as const;
 

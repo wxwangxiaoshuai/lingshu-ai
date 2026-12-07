@@ -361,3 +361,157 @@ export function ChartDistributionBar({
     </div>
   );
 }
+
+export interface ChartDonutSegment {
+  readonly key: string;
+  readonly label: string;
+  readonly value: number;
+  readonly colorIndex?: ChartColorIndex;
+}
+
+export interface ChartDonutProps {
+  readonly segments: readonly ChartDonutSegment[];
+  readonly centerLabel?: string;
+  readonly centerValue?: string;
+  readonly size?: number;
+  readonly unit?: string;
+  readonly ariaLabel?: string;
+  readonly emptyText?: string;
+  readonly valueFormatter?: (value: number) => string;
+  readonly className?: string;
+}
+
+/** L2 环形占比图：纯 SVG + 语义色板（dataviz-1..6），支持中心汇总值、鼠标与键盘焦点交互 */
+export function ChartDonut({
+  segments,
+  centerLabel = '总计',
+  centerValue,
+  size = 160,
+  unit = '',
+  ariaLabel = '占比分布图',
+  emptyText = '暂无分布数据',
+  valueFormatter = (v) => `${v.toLocaleString()}${unit}`,
+  className,
+}: ChartDonutProps) {
+  const [activeKey, setActiveKey] = useState<string | null>(null);
+  const descId = useId();
+  const positive = segments.filter((s) => s.value > 0);
+  const total = positive.reduce((sum, s) => sum + s.value, 0);
+
+  if (total <= 0) {
+    return (
+      <div
+        role="status"
+        className={cn(
+          'flex min-h-36 items-center justify-center rounded-lg border border-hairline bg-surface-subtle/60 px-4 text-body text-content-muted',
+          className,
+        )}
+      >
+        {emptyText}
+      </div>
+    );
+  }
+
+  const radius = 58;
+  const strokeWidth = 18;
+  const circumference = 2 * Math.PI * radius;
+  let accumulated = 0;
+
+  const activeSegment = activeKey ? positive.find((s) => s.key === activeKey) ?? null : null;
+  const displayCenterLabel = activeSegment ? activeSegment.label : centerLabel;
+  const displayCenterValue = activeSegment
+    ? valueFormatter(activeSegment.value)
+    : (centerValue ?? valueFormatter(total));
+
+  return (
+    <div className={cn('flex flex-col items-center gap-4 sm:flex-row sm:items-center', className)}>
+      <div className="relative shrink-0" style={{ width: size, height: size }}>
+        <svg
+          role="img"
+          aria-label={ariaLabel}
+          aria-describedby={descId}
+          viewBox="0 0 160 160"
+          className="h-full w-full -rotate-90"
+        >
+          <desc id={descId}>
+            {`${ariaLabel}，共 ${positive.length} 项，总计 ${valueFormatter(total)}`}
+          </desc>
+          <circle
+            cx="80"
+            cy="80"
+            r={radius}
+            fill="none"
+            stroke="var(--color-surface-subtle)"
+            strokeWidth={strokeWidth}
+          />
+          {positive.map((seg, idx) => {
+            const ratio = seg.value / total;
+            const dash = ratio * circumference;
+            const offset = -accumulated * circumference;
+            accumulated += ratio;
+            const colorVar = DATAVIZ_VAR[seg.colorIndex ?? (((idx % 6) + 1) as ChartColorIndex)];
+            const isActive = activeKey === seg.key;
+            return (
+              <circle
+                key={seg.key}
+                cx="80"
+                cy="80"
+                r={radius}
+                fill="none"
+                stroke={colorVar}
+                strokeWidth={isActive ? strokeWidth + 3 : strokeWidth}
+                strokeDasharray={`${dash} ${circumference}`}
+                strokeDashoffset={offset}
+                tabIndex={0}
+                role="button"
+                aria-label={`${seg.label}：${valueFormatter(seg.value)}（${(ratio * 100).toFixed(1)}%）`}
+                className="cursor-pointer transition-[stroke-width] duration-fast focus-visible:outline-2 focus-visible:outline-brand motion-reduce:transition-none"
+                onMouseEnter={() => setActiveKey(seg.key)}
+                onMouseLeave={() => setActiveKey(null)}
+                onFocus={() => setActiveKey(seg.key)}
+                onBlur={() => setActiveKey(null)}
+              />
+            );
+          })}
+        </svg>
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-4 text-center">
+          <span className="max-w-full truncate text-caption text-content-muted">{displayCenterLabel}</span>
+          <span className="max-w-full truncate font-mono text-body font-semibold text-content tabular-nums">
+            {displayCenterValue}
+          </span>
+        </div>
+      </div>
+
+      <div className="min-w-0 flex-1 space-y-2">
+        {positive.map((seg, idx) => {
+          const pct = (seg.value / total) * 100;
+          const colorVar = DATAVIZ_VAR[seg.colorIndex ?? (((idx % 6) + 1) as ChartColorIndex)];
+          const isActive = activeKey === seg.key;
+          return (
+            <div
+              key={seg.key}
+              className={cn(
+                'flex items-center justify-between gap-2 rounded-sm px-2 py-1 text-label transition-colors duration-fast',
+                isActive ? 'bg-surface-hover' : '',
+              )}
+              onMouseEnter={() => setActiveKey(seg.key)}
+              onMouseLeave={() => setActiveKey(null)}
+            >
+              <span className="inline-flex min-w-0 items-center gap-1.5 text-content-muted">
+                <span
+                  aria-hidden="true"
+                  className="h-2 w-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: colorVar }}
+                />
+                <span className="truncate">{seg.label}</span>
+              </span>
+              <span className="shrink-0 font-mono text-content tabular-nums">
+                {valueFormatter(seg.value)} ({pct.toFixed(1)}%)
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

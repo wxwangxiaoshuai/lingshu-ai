@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>全模态模型执行底座核心、对话/视觉/Jev 决策引擎与运营台 v1 — 技术方案审阅</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#architecture">原则与架构</a>
+        <a href="#database">数据结构</a>
+        <a href="#flow">核心数据流</a>
+        <a href="#modules">模块与接口</a>
+        <a href="#code">变更与代码</a>
+        <a href="#summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">全模态模型执行底座、Jev 决策引擎与模型网关运营台 v1</h1>
+          <p class="hero-lead">建立全平台唯一可控的模型执行与治理边界（<code>packages/model-runtime</code>），以「4 大协议驱动 × 6 层纵深可靠性 × 2 档智能分级 × 1:1 复接 985/995 计费」彻底杜绝直连逃逸与资损穿仓，并交付去研发化的管理端 3 Tab 运营台。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 640 250" width="100%" role="img" aria-label="灵枢模型执行底座与控制面架构关系图">
+              <defs>
+                <marker id="arrow-brand" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--doc-brand)"/>
+                </marker>
+              </defs>
+              <!-- 左侧调用方 -->
+              <rect x="14" y="22" width="132" height="54" rx="8" fill="none" stroke="var(--doc-text)" stroke-opacity="0.35" stroke-width="1.5"/>
+              <text x="80" y="45" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">业务与合规调用方</text>
+              <text x="80" y="63" text-anchor="middle" font-size="10" fill="var(--doc-text)" fill-opacity="0.7">compliance / API / Agent</text>
+
+              <rect x="14" y="102" width="132" height="54" rx="8" fill="none" stroke="var(--doc-brand)" stroke-width="1.5"/>
+              <text x="80" y="125" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-brand)">管理端模型网关</text>
+              <text x="80" y="143" text-anchor="middle" font-size="10" fill="var(--doc-text)" fill-opacity="0.7">3 Tab · 原位配价 · 试跑</text>
+
+              <rect x="14" y="182" width="132" height="48" rx="8" fill="none" stroke="var(--doc-text)" stroke-opacity="0.35" stroke-dasharray="4 3" stroke-width="1.5"/>
+              <text x="80" y="203" text-anchor="middle" font-size="11" font-weight="600" fill="var(--doc-text)">全仓 L3 防逃逸门禁</text>
+              <text x="80" y="219" text-anchor="middle" font-size="10" fill="var(--doc-text)" fill-opacity="0.7">零外部 SDK 直连</text>
+
+              <!-- 中央底座 -->
+              <rect x="184" y="18" width="260" height="214" rx="12" fill="var(--doc-brand)" fill-opacity="0.06" stroke="var(--doc-brand)" stroke-width="2"/>
+              <text x="314" y="42" text-anchor="middle" font-size="13" font-weight="700" fill="var(--doc-brand)">packages/model-runtime</text>
+              <rect x="200" y="54" width="228" height="34" rx="6" fill="none" stroke="var(--doc-brand)" stroke-opacity="0.6" stroke-width="1.2"/>
+              <text x="314" y="75" text-anchor="middle" font-size="11" font-weight="600" fill="var(--doc-text)">chat.invoke / stream · jev.choice / noul / score</text>
+
+              <rect x="200" y="98" width="228" height="62" rx="6" fill="none" stroke="var(--doc-text)" stroke-opacity="0.4" stroke-width="1.2"/>
+              <text x="314" y="117" text-anchor="middle" font-size="11" font-weight="600" fill="var(--doc-text)">6 层可靠性治理管线</text>
+              <text x="314" y="135" text-anchor="middle" font-size="10" fill="var(--doc-text)" fill-opacity="0.75">2档智能分级 · 三池限流 · 分布式熔断</text>
+              <text x="314" y="150" text-anchor="middle" font-size="10" fill="var(--doc-text)" fill-opacity="0.75">985 Hold/换Hold · JSON三级修复 · 脱敏观测</text>
+
+              <rect x="200" y="170" width="228" height="48" rx="6" fill="none" stroke="var(--doc-text)" stroke-opacity="0.4" stroke-width="1.2"/>
+              <text x="314" y="190" text-anchor="middle" font-size="11" font-weight="600" fill="var(--doc-text)">4 大协议驱动 (Vercel AI SDK)</text>
+              <text x="314" y="207" text-anchor="middle" font-size="9.5" fill="var(--doc-text)" fill-opacity="0.7">Responses · Chat · Anthropic · Gemini</text>
+
+              <!-- 右侧依赖 -->
+              <rect x="482" y="22" width="144" height="54" rx="8" fill="none" stroke="var(--doc-text)" stroke-opacity="0.4" stroke-width="1.5"/>
+              <text x="554" y="45" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">PG16 + Redis 7</text>
+              <text x="554" y="63" text-anchor="middle" font-size="10" fill="var(--doc-text)" fill-opacity="0.7">4 表 · 热缓存 · ZSET 并发</text>
+
+              <rect x="482" y="96" width="144" height="58" rx="8" fill="none" stroke="var(--doc-brand)" stroke-width="1.5"/>
+              <text x="554" y="119" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-brand)">985/995 计费中心</text>
+              <text x="554" y="138" text-anchor="middle" font-size="10" fill="var(--doc-text)" fill-opacity="0.7">modelKey === meterKey</text>
+
+              <rect x="482" y="174" width="144" height="56" rx="8" fill="none" stroke="var(--doc-text)" stroke-opacity="0.4" stroke-width="1.5"/>
+              <text x="554" y="197" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">上游模型厂商集群</text>
+              <text x="554" y="215" text-anchor="middle" font-size="10" fill="var(--doc-text)" fill-opacity="0.7">DeepSeek / 百炼 / 方舟等</text>
+
+              <!-- 连线 -->
+              <line x1="146" y1="49" x2="182" y2="68" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arrow-brand)"/>
+              <line x1="146" y1="129" x2="182" y2="129" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arrow-brand)"/>
+              <line x1="444" y1="68" x2="480" y2="49" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arrow-brand)"/>
+              <line x1="444" y1="125" x2="480" y2="125" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arrow-brand)"/>
+              <line x1="444" y1="194" x2="480" y2="200" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arrow-brand)"/>
+            </svg>
+          </div>
+          <figcaption>全平台唯一模型出口、6 层治理管线与 985 计费/控制面闭环</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <!-- 1. 设计原则与整体架构 -->
+        <section id="architecture">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>唯一可控出口与防逃逸</strong>：仅 <code>packages/model-runtime</code> 允许引入 <code>ai</code> 与 <code>@ai-sdk/*</code>，其余业务包与服务由静态门禁禁止直连外部模型 SDK 或硬编码厂商域名。</li>
+            <li><strong>先定模型后 Hold 与 1:1 计价契约</strong>：自然键 <code>modelKey = llm.&lt;providerCode&gt;.&lt;modelSlug&gt;</code> 直接对齐 985 <code>meterKey</code>（创建后只读锁定）；2 档智能分级在 <code>estimateAndHold</code> 前完成，未配 <code>ACTIVE</code> 单价模型禁止入租户生产路由。</li>
+            <li><strong>无状态水平扩展与弱依赖观测</strong>：进程内存仅保留短 TTL 只读 L1 配置缓存（Redis <code>config_ver</code> 驱动 ≤5s 热生效）；并发限流与熔断全托管于 Redis 7；观测表异步非阻塞落库，失败绝不阻塞主推理链路。</li>
+            <li><strong>显式多租户与零物理外键</strong>：所有新表严禁物理外键 DDL，全中文表/列注释；全局统一平台租户常量 <code>PLATFORM_TENANT_ID = 'tn_platform'</code>（移除旧名 <code>PLATFORM_AUDIT_TENANT_ID</code>），走 <code>COST_ONLY</code> 并从商家统计排除。</li>
+          </ul>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>模块边界、单向依赖与三域隔离架构</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart TB
+    accTitle: 模型执行底座与控制面整体架构
+    subgraph Callers["调用方（严禁直连外部 SDK）"]
+      C1["packages/compliance 真实 Adapter"]
+      C2["apps/api 管理端试跑/探活"]
+      C3["未来 Agent Worker"]
+    end
+    subgraph Runtime["packages/model-runtime"]
+      FAC["能力门面：chat.invoke / stream · jev.choice / noul / score"]
+      GOV["6层治理：2档分级 → 三池限流/熔断 → 门禁 → 参数合并 → 985计费 → 修复与观测"]
+      DRV["4大协议驱动：openai_responses / openai_chat / anthropic_messages / google_gemini"]
+      FAC --&gt; GOV --&gt; DRV
+    end
+    subgraph Infra["底座设施（Port 注入）"]
+      PG["PG16：4张模型网关表"]
+      RD["Redis 7：热缓存版本 / 熔断 / ZSET并发与RPM/TPM"]
+      B985["985 MeteringService &amp; PricingService"]
+      JOB["apps/job-worker：30天正文置空 / 180天清理"]
+    end
+    subgraph Admin["管理端 Control Plane"]
+      API["/api/v1/admin/model-gateway/*"]
+      WEB["apps/web-admin /llm-gateway + 共享 PricingMeterFormDrawer"]
+    end
+    C1 &amp; C2 &amp; C3 --&gt; FAC
+    GOV --&gt; PG &amp; RD &amp; B985
+    JOB --&gt; PG
+    WEB --&gt; API --&gt; Runtime
+    API --&gt; PG &amp; B985</pre>
+            </details>
+          </figure>
+        </section>
+
+        <!-- 2. 数据结构 -->
+        <section id="database">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构设计（零物理外键 · 全中文注释）</h2>
+          <p>新增迁移 <code>packages/db/migrations/0013_model_runtime_gateway.sql</code> 与 Drizzle Schema <code>packages/db/src/schema/model-runtime.ts</code>。前 3 张为平台级配置表，<code>model_invocation_logs</code> 为多租户观测表（显式 <code>tenant_id</code> 过滤 + 管理端 <code>*Platform</code> 查询）。</p>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>模型网关 4 张核心表逻辑实体关系（表间关联由应用层与索引维护，无物理 FK）</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>erDiagram
+    accTitle: 模型网关四张核心表结构
+    model_providers ||--o{ model_assets : "逻辑外键 provider_id"
+    model_assets ||--o{ model_invocation_logs : "逻辑关联 model_key"
+    model_routing_profiles ||--o{ model_invocation_logs : "逻辑关联 profile_key"
+
+    model_providers {
+      text id PK "主键 mprv_*"
+      text provider_code UK "渠道编码(未删唯一)"
+      text display_name "渠道中文名称"
+      text preset "供应商预设"
+      text protocol "通信协议4选1"
+      text base_url "接入地址"
+      text encrypted_api_key "AES-256-GCM密文"
+      text api_key_mask "前端展示掩码"
+      jsonb custom_headers_json "自定义请求头"
+      integer default_timeout_ms "默认超时毫秒"
+      text status "ACTIVE/DISABLED"
+      timestamptz deleted_at "软删除时间"
+    }
+
+    model_assets {
+      text id PK "主键 mmod_*"
+      text provider_id FK "逻辑外键->model_providers"
+      text model_key UK "只读自然键 llm.provider.slug(<=64)"
+      text provider_model_id UK "厂商模型ID(渠道内唯一)"
+      text model_slug "清洗后模型短名"
+      text display_name "中文展示名"
+      jsonb capabilities "能力标签数组"
+      integer context_window_tokens "上下文窗口"
+      integer max_output_tokens "最大输出上限"
+      text status "ACTIVE/DISABLED"
+      timestamptz deleted_at "软删除时间"
+    }
+
+    model_routing_profiles {
+      text id PK "主键 mprf_*"
+      text profile_key UK "策略标识(未删唯一)"
+      text display_name "策略中文名"
+      text profile_type "system不可删/custom"
+      jsonb required_capabilities "强依赖能力"
+      text routing_mode "fixed/auto_tier"
+      jsonb fixed_chain_json "固定主备modelKey链"
+      jsonb fast_chain_json "极速省钱档链"
+      jsonb pro_chain_json "旗舰强推理档链"
+      jsonb auto_tier_rules_json "2档智能分级规则"
+      integer attempt_timeout_ms "单次超时"
+      integer total_timeout_ms "总超时"
+      integer circuit_failure_threshold "熔断连续失败数"
+      integer circuit_cooldown_seconds "熔断冷却秒数"
+      integer tenant_max_concurrency "单租户最大并发"
+      text status "ACTIVE/DISABLED"
+    }
+
+    model_invocation_logs {
+      text id PK "主键 minv_*"
+      text trace_id "链路追踪ID"
+      text tenant_id "租户ID或tn_platform"
+      text call_mode "profile/model"
+      text profile_key "命中策略标识"
+      text resolved_tier "fast/pro"
+      text resource_pool "standard/priority/platform"
+      text model_key "实际执行模型"
+      jsonb fallback_trace_json "跨模型切换轨迹"
+      integer input_uncached_tokens "985未缓存输入Token"
+      integer input_cached_tokens "985命中缓存Token"
+      integer cache_write_tokens "985缓存写入Token"
+      integer output_tokens "985输出Token"
+      integer reasoning_tokens "独立思考Token观测"
+      bigint cost_cny_micros "采购成本微元"
+      boolean cost_unpriced "平台试跑未配价标记"
+      text json_repair_level "none/L1/L2/L3"
+      boolean jev_calibrated "Jev概率校准标记"
+      text redacted_request_body "脱敏请求正文(30天置空)"
+      text redacted_response_body "脱敏响应正文(30天置空)"
+      text body_encryption_key_id "正文信封加密预留位"
+      timestamptz body_purged_at "正文清理时间"
+      timestamptz created_at "创建时间(180天保留)"
+    }</pre>
+            </details>
+          </figure>
+        </section>
+
+        <!-- 3. 核心数据流 -->
+        <section id="flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>核心数据流与异常恢复</h2>
+          <p>覆盖「先分级后 Hold → 跨模型切换 <code>forceCancel: true</code> 重 Hold → 余额不足终止 → Abort 三分支兜底清理 → 异步弱依赖观测」全链路。</p>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>统一治理执行、跨协议故障切换与计费一致性时序</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+    accTitle: 统一模型执行与跨模型换Hold时序
+    autonumber
+    participant Caller as 业务调用方
+    participant RT as ModelRuntime 治理管线
+    participant RD as Redis 7 (缓存/限流/熔断)
+    participant B985 as 985 MeteringService
+    participant UP as 上游模型协议驱动
+    participant PG as PG 观测表 (异步)
+
+    Caller-&gt;&gt;RT: chat.invoke / stream / jev.* (ctx, target, idempotencyKey)
+    RT-&gt;&gt;RD: 校验 config_ver &amp; 解析路由策略 (auto_tier 先判 fast/pro)
+    RT-&gt;&gt;RD: ZSET 原子占并发槽 + RPM/TPM 门禁 + 过滤熔断 open 模型
+    Note over RT,RD: fast 全熔断可升档 pro；pro 全熔断直接抛 MODEL_CIRCUIT_OPEN
+    alt 租户流量 (tenantId != tn_platform)
+      RT-&gt;&gt;B985: estimateAndHold(modelKey_A, subKey_a1, max(128, maxOut))
+      B985--&gt;&gt;RT: holdId_1 (余额不足立即抛 BILLING_INSUFFICIENT_CREDITS)
+    end
+    RT-&gt;&gt;UP: 调用主模型 A (透传 cacheable / 裁剪不兼容参数)
+    alt 主模型可重试故障 (429/5xx/超时)
+      UP--xRT: 返回可重试错误
+      RT-&gt;&gt;RD: recordFailure(modelKey_A)
+      RT-&gt;&gt;B985: releaseHold(holdId_1, forceCancel=true)
+      RT-&gt;&gt;B985: estimateAndHold(modelKey_B, subKey_a2)
+      Note over RT,B985: 若备模型单价更高致余额不足，立即终止切换
+      RT-&gt;&gt;UP: 跨协议无感切换至备模型 B
+      UP--&gt;&gt;RT: 返回响应与原始 usage
+    else 主动 Abort 或异常
+      RT-&gt;&gt;RD: finally 必释放 ZSET 并发槽
+      RT-&gt;&gt;B985: 零输出 releaseHold(forceCancel=true) / 有输出按规则结算
+    end
+    RT-&gt;&gt;RT: 四维 Token 归一化 + JSON 三级修复 / Jev 校准 + 输出门禁
+    RT-&gt;&gt;B985: settleCommit (或 tn_platform 核算 COST_ONLY)
+    RT--)PG: 异步脱敏落库 (失败仅打 warn，不阻塞返回)
+    RT--&gt;&gt;Caller: 返回强类型结果</pre>
+            </details>
+          </figure>
+        </section>
+
+        <!-- 4. 模块抽象与接口 -->
+        <section id="modules">
+          <h2><span data-icon="module" aria-hidden="true"></span>模块抽象与关键契约</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>模块 / 接口</th>
+                  <th>核心职责与不变量</th>
+                  <th>权限 / 安全 / 兼容约束</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>packages/model-runtime</code><br><code>ModelRuntimeClient</code></td>
+                  <td>暴露 <code>chat.{invoke,stream}</code>、<code>jev.{choice,noul,score}</code> 与 <code>adminOps.{probeProvider,discoverVendorModels}</code>；内核纯函数零 I/O 可单测。</td>
+                  <td>唯一允许依赖 Vercel AI SDK；<code>guardMode: 'bypass_for_compliance'</code> 阻断 980 递归。</td>
+                </tr>
+                <tr>
+                  <td><code>apps/api</code><br><code>/api/v1/admin/model-gateway/*</code></td>
+                  <td>提供大盘 KPI/图表聚合、调用明细/详情、渠道 CRUD/探活/同步导入、模型目录（联查 985 计价态）、路由策略编排与 720px SSE 试跑。</td>
+                  <td>物理隔离于管理端前缀；读需 <code>admin.model_gateway.read</code>，写需 <code>admin.model_gateway.manage</code>；列表禁返正文大字段。</td>
+                </tr>
+                <tr>
+                  <td><code>apps/web-admin</code><br><code>PricingMeterFormDrawer</code></td>
+                  <td>抽离升级 983 <code>AdminMeterFormDrawer</code>：补齐缓存命中/写入进价字段；在模型网关原位锁定模型（新建直传 <code>ACTIVE</code>，编辑已有草稿/停用规则串行 <code>PUT</code> + <code>PATCH status</code> 一键生效）；<code>/billing</code> <code>LLM_TOKEN</code> 走模型下拉锁定。</td>
+                  <td>受 <code>admin.pricing.manage</code> 权限守卫；无权限置灰提示；严禁硬编码 Hex 与原生表单标签。</td>
+                </tr>
+                <tr>
+                  <td><code>packages/compliance</code> + <code>apps/api</code><br>3 个真实 LLM Adapter</td>
+                  <td>接通 <code>ComplianceRewritePort</code>、<code>ComplianceSemanticReviewPort</code>、<code>RewriteCandidateScorerPort</code>；扩展 <code>calibrated?: boolean</code>，未校准时禁止自动替换租户现役静态词。</td>
+                  <td>改写/复核带业务租户与防递归标记；词库打分走 <code>PLATFORM_TENANT_ID</code>。</td>
+                </tr>
+                <tr>
+                  <td><code>apps/job-worker</code><br><code>model.invocation-body-purge</code></td>
+                  <td>每日 03:30（Asia/Shanghai）分批置空 &gt;30 天脱敏正文大字段，清理 &gt;180 天历史记录。</td>
+                  <td>幂等批量执行，复用 981 <code>system_maintenance</code> 队列与分布式锁。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- 5. 变更文件与核心代码 -->
+        <section id="code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件与供评审核心代码</h2>
+          <pre><code class="language-diff">! packages/shared/src/ids.ts                                 # 一步到位 PLATFORM_AUDIT_TENANT_ID -> PLATFORM_TENANT_ID，新增 4 个 Branded ID
+! packages/shared/src/errors.ts                              # 新增 8 个 MODEL_* 错误码
+! packages/shared/src/permissions.ts                         # 新增 admin.model_gateway.read / manage
+! packages/shared/src/tenant.ts                              # 新增 RedisKeys 模型网关缓存/熔断/三池限流键
+! packages/shared/src/jobs.ts                                # 新增 model.invocation-body-purge 守护任务定义
++ packages/shared/src/model-runtime.ts                       # 模型协议、能力、2档智能分级、ModelTarget 共享 Schema
++ packages/db/src/schema/model-runtime.ts                    # 4 张表 Drizzle Schema（零物理外键）
++ packages/db/migrations/0013_model_runtime_gateway.sql      # 4 张表迁移 SQL（全中文表/列 COMMENT）
++ packages/db/src/repositories/model-runtime.repository.ts   # 配置仓储、观测异步写入与大盘聚合查询
+! packages/billing/src/domain/catalog-seed-data.ts           # 删除旧 llm.deepseek-chat，重建三段式 Seed
++ packages/model-runtime/src/**                              # 4 协议驱动、6 层治理管线、chat/jev 引擎、加密与脱敏
+! packages/compliance/src/ports/index.ts                     # RewriteCandidateScorerPort 增加 calibrated?: boolean
+! apps/api/src/modules/compliance/compliance-merchant.service.ts # calibrated === false 禁止自动替换现役静态词
++ apps/api/src/modules/compliance/adapters/model-runtime-compliance.adapters.ts # 3 个真实 LLM Port Adapter
++ apps/api/src/modules/model-gateway/**                      # 管理端模型网关 routes / service / store
+! apps/job-worker/src/worker-app.ts                          # 注册 30/180 天观测清理处理器
+! packages/ui/src/chart.tsx                                  # 新增 ChartDonut（纯 SVG，dataviz-1..6）
+! packages/ui/src/dialog.tsx                                 # 拆分 ModalSize 与 DrawerSize（w-full max-w-560/640/720）
++ apps/web-admin/src/components/pricing/PricingMeterFormDrawer.tsx # 抽离升级共享原位计价抽屉（含缓存进价与双接口即生效）
++ apps/web-admin/src/pages/llm-gateway/**                    # 3 Tab 运营台、渠道一键同步与 720px SSE 试跑抽屉
+! apps/web-admin/src/router/routes.tsx                       # /llm-gateway 权限、去研发化文案与 implemented: true
+! scripts/check-constraints.mjs                              # 新增全仓 L3 防直连模型 SDK（源码+package.json）与硬编码端点门禁</code></pre>
+
+          <div data-tabs>
+            <div role="tablist" aria-label="核心代码设计片段">
+              <button type="button" role="tab" aria-selected="true">四维 Token 归一化（拟议代码）</button>
+              <button type="button" role="tab" aria-selected="false">Jev Logprobs 校准（拟议代码）</button>
+              <button type="button" role="tab" aria-selected="false">L3 防逃逸门禁（拟议代码）</button>
+            </div>
+            <div role="tabpanel">
+              <pre><code class="language-typescript">// [拟议代码 — 未落盘] packages/model-runtime/src/domain/token-normalizer.ts
+export function normalizeTokenUsage(
+  protocol: ModelWireProtocol,
+  raw: RawProviderUsage,
+): NormalizedTokenUsage {
+  const cached = Math.max(0, Math.trunc(raw.cachedInputTokens ?? 0));
+  const cacheWrite = Math.max(0, Math.trunc(raw.cacheCreationInputTokens ?? 0));
+  const reasoning = Math.max(0, Math.trunc(raw.reasoningTokens ?? 0));
+
+  // Anthropic input_tokens 已排除缓存；OpenAI/DeepSeek/Gemini 需扣减 cached 防双算
+  const rawInput = Math.max(0, Math.trunc(raw.inputTokens ?? raw.promptTokens ?? 0));
+  const inputUncachedTokens =
+    protocol === 'anthropic_messages' ? rawInput : Math.max(0, rawInput - cached);
+
+  const rawOutput = Math.max(0, Math.trunc(raw.outputTokens ?? raw.completionTokens ?? 0));
+  const outputTokens = (raw.outputIncludesReasoning ?? true) ? rawOutput : rawOutput + reasoning;
+
+  return {
+    inputUncachedTokens,
+    inputCachedTokens: cached,
+    cacheWriteTokens: cacheWrite,
+    outputTokens,
+    reasoningTokens: reasoning, // 仅独立观测，绝不二次加总
+  };
+}</code></pre>
+            </div>
+            <div role="tabpanel" hidden>
+              <pre><code class="language-typescript">// [拟议代码 — 未落盘] packages/model-runtime/src/domain/jev-calibrator.ts
+export const JEV_UNCALIBRATED_MAX_CONFIDENCE_BPS = 8_000;
+
+export function calibrateFromLogprobs(
+  labelToLetter: ReadonlyMap&lt;string, string&gt;,
+  topLogprobs: ReadonlyArray&lt;{ readonly token: string; readonly logprob: number }&gt;,
+  temperature = 1.0,
+): CalibratedDistribution | null {
+  // 单字符字母映射避免多 Token 拆分偏差；softmax 归一化为整型万分比(和为 10000)
+  // 无有效 topLogprobs 时返回 null，由上层降级为结构化输出并封顶 &lt;= 8000 bps (calibrated: false)
+}
+
+export function capUncalibratedConfidence(rawBps: number): number {
+  return Math.max(0, Math.min(JEV_UNCALIBRATED_MAX_CONFIDENCE_BPS, Math.trunc(rawBps)));
+}</code></pre>
+            </div>
+            <div role="tabpanel" hidden>
+              <pre><code class="language-javascript">// [拟议代码 — 未落盘] scripts/check-constraints.mjs
+const MODEL_SDK_IMPORT_REGEX =
+  /(?:from\s+['"]|import\s*\(\s*['"]|require\s*\(\s*['"])(?:ai|@ai-sdk\/[^'"]+|openai|@anthropic-ai\/sdk|@google\/genai|@google\/generative-ai)['"]/;
+const VENDOR_ENDPOINT_REGEX =
+  /https?:\/\/(?:api\.deepseek\.com|dashscope\.aliyuncs\.com|ark\.cn-beijing\.volces\.com|api\.moonshot\.cn|open\.bigmodel\.cn|api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com)/i;
+
+// 除 packages/model-runtime/** 外全仓阻断外部模型 SDK 引入、package.json 依赖声明与厂商端点硬编码</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <!-- 6. 方案小结 -->
+        <section id="summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案以 <code>packages/model-runtime</code> 为平台唯一模型执行边界，复接既有的 985/995 双轨计量积分中心与 981 异步守护体系，通过 4 大协议归一化、2 档智能分级、ZSET 租约并发控制、跨模型 <code>forceCancel: true</code> 换 Hold 与全仓 L3 防逃逸门禁，在不引入过度基础设施的前提下补齐了安全、成本、可靠性与管理端零跳转运营闭环。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

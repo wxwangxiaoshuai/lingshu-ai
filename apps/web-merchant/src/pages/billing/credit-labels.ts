@@ -70,7 +70,7 @@ export const LEDGER_ENTRY_OPTIONS: readonly SelectOption[] = [
 /** 常见消费动作中文映射（商家端绝不暴露英文 meterKey） */
 const METER_KEY_LABELS: Readonly<Record<string, string>> = {
   'content.generate': 'AI 图文与脚本生成',
-  'llm.deepseek-chat': 'AI 总管家对话',
+  'llm.deepseek.deepseek-chat': 'AI 总管家对话',
   'geo.probe': '全域获客线索监测',
   'kb.ingest': '知识库文档解析',
   'storage.overage': '素材空间超额抵扣',
@@ -83,7 +83,7 @@ const METER_KEY_LABELS: Readonly<Record<string, string>> = {
 export const MERCHANT_METER_OPTIONS: readonly SelectOption[] = [
   { value: 'all', label: '全部业务动作' },
   { value: 'content.generate', label: 'AI 图文与脚本生成' },
-  { value: 'llm.deepseek-chat', label: 'AI 总管家对话' },
+  { value: 'llm.deepseek.deepseek-chat', label: 'AI 总管家对话' },
   { value: 'geo.probe', label: '全域获客线索监测' },
 ];
 

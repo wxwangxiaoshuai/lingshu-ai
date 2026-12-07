@@ -81,6 +81,26 @@ export const RedisKeys = {
   complianceTenantDictVersion(tenantId: TenantId): string {
     return RedisKeys.tenant(tenantId, 'compliance', 'dict_ver');
   },
+  /** 模型网关全局配置版本号（ls:sys:model_runtime:config_ver） */
+  modelRuntimeConfigVersion(): string {
+    return RedisKeys.system('model_runtime', 'config_ver');
+  },
+  /** 模型级分布式熔断器 Hash（ls:sys:model_runtime:cb:{modelKey}） */
+  modelRuntimeCircuitBreaker(modelKey: string): string {
+    return RedisKeys.system('model_runtime', `cb:${modelKey}`);
+  },
+  /** 租户分钟请求数限流计数（ls:{tenantId}:model_runtime:rpm:{pool}:{yyyyMMddHHmm}） */
+  modelRuntimeRpm(tenantId: TenantId, pool: string, minuteKey: string): string {
+    return RedisKeys.tenant(tenantId, 'model_runtime', `rpm:${pool}:${minuteKey}`);
+  },
+  /** 租户分钟 Token 数限流计数（ls:{tenantId}:model_runtime:tpm:{pool}:{yyyyMMddHHmm}） */
+  modelRuntimeTpm(tenantId: TenantId, pool: string, minuteKey: string): string {
+    return RedisKeys.tenant(tenantId, 'model_runtime', `tpm:${pool}:${minuteKey}`);
+  },
+  /** 租户活跃并发 ZSET 租约池（ls:{tenantId}:model_runtime:conc:{pool}） */
+  modelRuntimeConcurrency(tenantId: TenantId, pool: string): string {
+    return RedisKeys.tenant(tenantId, 'model_runtime', `conc:${pool}`);
+  },
 } as const;
 
 /** 对象存储租户物理隔离路径构造器（业务无关） */

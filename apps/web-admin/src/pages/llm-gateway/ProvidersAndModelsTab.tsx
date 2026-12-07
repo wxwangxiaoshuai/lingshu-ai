@@ -1,0 +1,382 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  MODEL_CAPABILITY_LABELS,
+  MODEL_PROTOCOL_LABELS,
+  type ModelTarget,
+} from '@lingshu/shared/model-runtime';
+import type { PricingMeterEntity } from '@lingshu/shared';
+import { hasPermission } from '@lingshu/shared/permissions';
+import { microsToYuanString } from '@lingshu/shared/money';
+import {
+  Button,
+  Card,
+  DataTable,
+  EmptyState,
+  InlineCallout,
+  SegmentedControl,
+  StatusBadge,
+  Tag,
+  Text,
+  toast,
+  type DataTableColumn,
+} from '@lingshu/ui';
+import { useAdminSession } from '../../session/admin-session';
+import { adminBillingApi } from '../../api/billing-api';
+import {
+  adminModelGatewayApi,
+  type AdminModelAssetDto,
+  type AdminModelProviderDto,
+} from '../../api/model-gateway-api';
+import { PricingMeterFormDrawer } from '../../components/pricing/PricingMeterFormDrawer';
+import { ModelAssetFormDrawer } from './ModelAssetFormDrawer';
+import { ProviderDetailDrawer } from './ProviderDetailDrawer';
+
+export interface ProvidersAndModelsTabProps {
+  readonly onOpenPlayground: (target: ModelTarget, label: string) => void;
+}
+
+function formatTokenShort(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+  if (n >= 1_000) return `${Math.round(n / 1_000)}K`;
+  return String(n);
+}
+
+/** Tab 3：渠道与模型（模型渠道卡片视图 / 全部模型表格视图 + 一键同步 + 模型上下文编辑 + 原位配价） */
+export function ProvidersAndModelsTab({ onOpenPlayground }: ProvidersAndModelsTabProps) {
+  const { user } = useAdminSession();
+  const canManageGateway = Boolean(user && hasPermission(user.role, 'admin.model_gateway.manage'));
+  const canManagePricing = Boolean(user && hasPermission(user.role, 'admin.pricing.manage'));
+
+  const [subTab, setSubTab] = useState<'providers' | 'models'>('providers');
+  const [providers, setProviders] = useState<readonly AdminModelProviderDto[]>([]);
+  const [models, setModels] = useState<readonly AdminModelAssetDto[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [providerDrawerOpen, setProviderDrawerOpen] = useState(false);
+  const [editingProvider, setEditingProvider] = useState<AdminModelProviderDto | null>(null);
+
+  const [pricingDrawerOpen, setPricingDrawerOpen] = useState(false);
+  const [pricingEditingMeter, setPricingEditingMeter] = useState<PricingMeterEntity | null>(null);
+  const [pricingLockedModel, setPricingLockedModel] = useState<{ modelKey: string; displayName: string } | null>(null);
+
+  const [modelDrawerOpen, setModelDrawerOpen] = useState(false);
+  const [editingModel, setEditingModel] = useState<AdminModelAssetDto | null>(null);
+  const [defaultRegProviderId, setDefaultRegProviderId] = useState('');
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [pList, mList] = await Promise.all([
+        adminModelGatewayApi.listProviders(),
+        adminModelGatewayApi.listModels(),
+      ]);
+      setProviders(pList);
+      setModels(mList);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '加载渠道与模型目录失败');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  async function handleProbe(id: string) {
+    try {
+      const res = await adminModelGatewayApi.probeProvider(id);
+      if (res.ok) {
+        toast.success(`探活成功，响应耗时 ${res.latencyMs} ms`);
+      } else {
+        toast.error(res.errorReason ?? '渠道探活失败');
+      }
+      void loadData();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '探活请求异常');
+    }
+  }
+
+  async function handleOpenInPlacePricing(asset: AdminModelAssetDto) {
+    if (!canManagePricing) {
+      toast.warning('当前账号无定价管理权限，请联系定价管理员配置单价');
+      return;
+    }
+    setPricingLockedModel({ modelKey: asset.modelKey, displayName: asset.displayName });
+    if (asset.meterStatus !== 'UNPRICED') {
+      try {
+        const res = await adminBillingApi.listMeters({ mode: 'LLM_TOKEN', keyword: asset.modelKey, page: 1, pageSize: 20 });
+        const found = res.items.find((m) => m.meterKey === asset.modelKey) ?? null;
+        setPricingEditingMeter(found);
+      } catch {
+        setPricingEditingMeter(null);
+      }
+    } else {
+      setPricingEditingMeter(null);
+    }
+    setPricingDrawerOpen(true);
+  }
+
+  const modelColumns: DataTableColumn<AdminModelAssetDto>[] = [
+    {
+      key: 'displayName',
+      header: '模型名称',
+      sticky: 'left',
+      cell: (r) => (
+        <div className="space-y-0.5">
+          <div><Text weight="medium">{r.displayName}</Text></div>
+          <div><Text size="label" tone="muted" mono>{r.modelKey}</Text></div>
+        </div>
+      ),
+    },
+    {
+      key: 'providerName',
+      header: '所属渠道',
+      cell: (r) => <Text size="label">{r.providerName}</Text>,
+    },
+    {
+      key: 'limits',
+      header: '上下文 / 最大输出',
+      numeric: true,
+      cell: (r) => (
+        <Text size="label" mono>
+          {formatTokenShort(r.contextWindowTokens)} / {formatTokenShort(r.maxOutputTokens)}
+        </Text>
+      ),
+    },
+    {
+      key: 'capabilities',
+      header: '能力标签',
+      cell: (r) => (
+        <div className="flex flex-wrap gap-1">
+          {r.capabilities.map((c) => (
+            <Tag key={c} tone="gray">{MODEL_CAPABILITY_LABELS[c]}</Tag>
+          ))}
+        </div>
+      ),
+    },
+    {
+      key: 'meterStatus',
+      header: '计价状态',
+      cell: (r) => (
+        <div className="space-y-0.5">
+          <StatusBadge
+            tone={
+              r.meterStatus === 'ACTIVE'
+                ? 'green'
+                : r.meterStatus === 'UNPRICED'
+                  ? 'orange'
+                  : 'gray'
+            }
+          >
+            {r.meterStatus === 'ACTIVE'
+              ? '已生效'
+              : r.meterStatus === 'UNPRICED'
+                ? '待配价'
+                : r.meterStatus === 'DRAFT'
+                  ? '草稿未启用'
+                  : '已停用'}
+          </StatusBadge>
+          {r.inputUncachedPricePerMillionMicros !== null ? (
+            <div>
+              <Text size="label" tone="muted" mono>
+                入 ¥{microsToYuanString(r.inputUncachedPricePerMillionMicros)} / 出 ¥
+                {microsToYuanString(r.outputPricePerMillionMicros ?? 0)}
+              </Text>
+            </div>
+          ) : null}
+        </div>
+      ),
+    },
+    {
+      key: 'actions',
+      header: '操作',
+      sticky: 'right',
+      cell: (r) => (
+        <div className="flex items-center gap-1.5">
+          {canManageGateway ? (
+            <Button
+              type="button"
+              variant="text"
+              size="sm"
+              onClick={() => {
+                setEditingModel(r);
+                setModelDrawerOpen(true);
+              }}
+            >
+              编辑
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            variant="text"
+            size="sm"
+            disabled={!canManagePricing}
+            onClick={() => void handleOpenInPlacePricing(r)}
+          >
+            {r.meterStatus === 'ACTIVE' ? '调整单价' : '配置单价'}
+          </Button>
+          {canManageGateway ? (
+            <Button
+              type="button"
+              variant="text"
+              size="sm"
+              onClick={() => onOpenPlayground({ mode: 'model', modelKey: r.modelKey }, r.displayName)}
+            >
+              试跑
+            </Button>
+          ) : null}
+        </div>
+      ),
+    },
+  ];
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <SegmentedControl
+          aria-label="渠道与模型子视图切换"
+          value={subTab}
+          onValueChange={(v) => setSubTab(v as 'providers' | 'models')}
+          options={[
+            { value: 'providers', label: `模型渠道（${providers.length}）` },
+            { value: 'models', label: `全部模型（${models.length}）` },
+          ]}
+        />
+        <div className="flex items-center gap-2">
+          {canManageGateway ? (
+            subTab === 'providers' ? (
+              <Button
+                type="button"
+                variant="primary"
+                onClick={() => {
+                  setEditingProvider(null);
+                  setProviderDrawerOpen(true);
+                }}
+              >
+                新增渠道
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="primary"
+                disabled={providers.length === 0}
+                onClick={() => {
+                  setEditingModel(null);
+                  setDefaultRegProviderId(providers[0]?.id ?? '');
+                  setModelDrawerOpen(true);
+                }}
+              >
+                手动注册模型
+              </Button>
+            )
+          ) : null}
+        </div>
+      </div>
+
+      {error ? <InlineCallout tone="error">{error}</InlineCallout> : null}
+
+      {subTab === 'providers' ? (
+        !loading && providers.length === 0 ? (
+          <EmptyState
+            title="尚未接入任何上游模型渠道"
+            description="点击右上角「新增渠道」选择预设供应商，填写访问密钥即可快速连通。"
+          />
+        ) : (
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+            {providers.map((p) => (
+              <Card key={p.id} padding="md" className="flex flex-col justify-between gap-4">
+                <div className="space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 space-y-0.5">
+                      <div><Text weight="semibold">{p.displayName}</Text></div>
+                      <div><Text size="label" tone="muted" mono>{p.providerCode}</Text></div>
+                    </div>
+                    {p.lastProbeStatus ? (
+                      <StatusBadge tone={p.lastProbeStatus === 'OK' ? 'green' : 'red'}>
+                        {p.lastProbeStatus === 'OK' ? `连通 ${p.lastProbeLatencyMs ?? 0}ms` : '连接异常'}
+                      </StatusBadge>
+                    ) : (
+                      <StatusBadge tone="gray">未探活</StatusBadge>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Tag tone="gray">{MODEL_PROTOCOL_LABELS[p.protocol]}</Tag>
+                    <Tag tone="wathet">已挂载 {p.modelCount} 个模型</Tag>
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="truncate"><Text size="label" tone="muted" mono>{p.baseUrl}</Text></div>
+                    <div><Text size="label" tone="muted" mono>凭证：{p.apiKeyMask}</Text></div>
+                  </div>
+                </div>
+
+                {canManageGateway ? (
+                  <div className="flex items-center justify-end gap-2">
+                    <Button type="button" variant="text" size="sm" onClick={() => void handleProbe(p.id)}>
+                      测试连通
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="text"
+                      size="sm"
+                      onClick={() => {
+                        setEditingProvider(p);
+                        setProviderDrawerOpen(true);
+                      }}
+                    >
+                      查看模型与同步
+                    </Button>
+                  </div>
+                ) : null}
+              </Card>
+            ))}
+          </div>
+        )
+      ) : (
+        <DataTable
+          label="模型资产目录"
+          columns={modelColumns}
+          rows={models}
+          getRowKey={(r) => r.id}
+          loading={loading}
+          emptyText="暂无模型资产，可在渠道卡片中一键同步或点击「手动注册模型」"
+        />
+      )}
+
+      <ProviderDetailDrawer
+        open={providerDrawerOpen}
+        onOpenChange={setProviderDrawerOpen}
+        editingProvider={editingProvider}
+        onSaved={() => void loadData()}
+        onRequestManualRegister={(pid) => {
+          setEditingModel(null);
+          setDefaultRegProviderId(pid);
+          setSubTab('models');
+          setModelDrawerOpen(true);
+        }}
+      />
+
+      <PricingMeterFormDrawer
+        open={pricingDrawerOpen}
+        onOpenChange={setPricingDrawerOpen}
+        editingMeter={pricingEditingMeter}
+        lockedModel={pricingLockedModel}
+        activateImmediately
+        onSaved={() => void loadData()}
+      />
+
+      <ModelAssetFormDrawer
+        open={modelDrawerOpen}
+        onOpenChange={setModelDrawerOpen}
+        providers={providers}
+        defaultProviderId={defaultRegProviderId}
+        editingModel={editingModel}
+        onSaved={() => void loadData()}
+      />
+    </div>
+  );
+}

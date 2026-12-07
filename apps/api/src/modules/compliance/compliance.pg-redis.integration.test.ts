@@ -12,12 +12,16 @@ import { createRedisClient, type RedisHandle } from '@lingshu/redis';
 import {
   IdFactory,
   createLogger,
-  PLATFORM_AUDIT_TENANT_ID,
+  PLATFORM_TENANT_ID,
   type FileId,
   type StoreId,
   type TenantId,
 } from '@lingshu/shared';
-import type { ComplianceRewritePort, RewriteCandidateScorerPort } from '@lingshu/compliance';
+import type {
+  ComplianceRewritePort,
+  ComplianceSemanticReviewPort,
+  RewriteCandidateScorerPort,
+} from '@lingshu/compliance';
 import { buildApp } from '../../app.js';
 import { loadEnv, type ApiEnv } from '../../config/env.js';
 import { hashPassword } from '../../infra/security/password.js';
@@ -145,6 +149,12 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       return extractCookie(loginRes.headers['set-cookie']);
     }
 
+    const stubSemanticReviewPort: ComplianceSemanticReviewPort = {
+      async review() {
+        return { decision: 'PASS', confidenceBps: 9000, reason: '测试桩语义复核通过' };
+      },
+    };
+
     beforeAll(async () => {
       const testLogger = createLogger('compliance-it', 'silent');
       dbHandle = createDbPool({ connectionString: testDbUrl!, applicationName: 'compliance-it', logger: testLogger });
@@ -161,6 +171,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         db: dbHandle,
         redis: redisHandle,
         complianceRewritePort: stubRewritePort,
+        complianceSemanticReviewPort: stubSemanticReviewPort,
         complianceCandidateScorer: stubCandidateScorer,
       });
       appB = await buildApp({
@@ -168,6 +179,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         db: dbHandle,
         redis: redisHandle,
         complianceRewritePort: stubRewritePort,
+        complianceSemanticReviewPort: stubSemanticReviewPort,
       });
     });
 
@@ -642,7 +654,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         await auditClient.query(`SELECT set_config('app.is_platform_admin', 'true', true)`);
         const res = await auditClient.query<{ cnt: number }>(
           'SELECT count(*)::int AS cnt FROM audit_logs WHERE tenant_id = $1',
-          [PLATFORM_AUDIT_TENANT_ID],
+          [PLATFORM_TENANT_ID],
         );
         auditCount = res.rows[0]?.cnt ?? 0;
         await auditClient.query('COMMIT');

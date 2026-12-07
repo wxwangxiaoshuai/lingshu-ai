@@ -16,3 +16,4 @@ export * from './a2ui.js';
 export * from './a2ui-catalog.js';
 export * from './a2ui-stream-parser.js';
 export * from './hitl-handoff.js';
+export * from './model-runtime.js';

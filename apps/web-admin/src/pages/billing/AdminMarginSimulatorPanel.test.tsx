@@ -11,7 +11,7 @@ afterEach(() => {
 describe('AdminMarginSimulatorPanel（真实 MarginSimulationReport 契约回归）', () => {
   it('正确渲染高峰健康与低谷红线告警（COPY-10）', async () => {
     vi.spyOn(adminBillingApi, 'simulateMargin').mockResolvedValue({
-      meterKey: 'llm.deepseek-chat',
+      meterKey: 'llm.deepseek.deepseek-chat',
       revenuePerPointMicros: 10000,
       minGrossMarginBps: 5000,
       peak: {
@@ -42,7 +42,7 @@ describe('AdminMarginSimulatorPanel（真实 MarginSimulationReport 契约回归
 
     render(
       <AdminMarginSimulatorPanel
-        meterKey="llm.deepseek-chat"
+        meterKey="llm.deepseek.deepseek-chat"
         mode="LLM_TOKEN"
         freeOnFailure
         planDiscountBps={{}}

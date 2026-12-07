@@ -64,6 +64,8 @@ export interface RewriteCandidateScorerPort {
     /** Score 原语映射后的相对领先分差（bps） */
     readonly scoreDeltaBps: number;
     readonly reason: string;
+    /** FR-18 / BR-07：是否由 logprobs 概率校准产出；缺省视为 true 兼容 Wilson 默认实现 */
+    readonly calibrated?: boolean;
   }>;
 }
 

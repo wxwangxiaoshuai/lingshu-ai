@@ -397,13 +397,18 @@ export function createComplianceMerchantService(deps: ComplianceMerchantServiceD
             wilsonScoreBps: candidate.wilsonScoreBps,
           },
         });
-        shouldPromote = shouldPromoteCandidateOverIncumbent({
-          winner: verdict.winner,
-          scoreDeltaBps: verdict.scoreDeltaBps,
-        });
+        const isCalibrated = verdict.calibrated ?? true;
+        shouldPromote =
+          isCalibrated &&
+          shouldPromoteCandidateOverIncumbent({
+            winner: verdict.winner,
+            scoreDeltaBps: verdict.scoreDeltaBps,
+          });
         isGeneric = verdict.isGenericEnough;
         confidenceBps = verdict.confidenceBps;
-        reason = verdict.reason;
+        reason = isCalibrated
+          ? verdict.reason
+          : `${verdict.reason}（模型未支持 logprobs 校准，已阻断自动替换现役词）`;
       }
 
       if (!shouldPromote) {

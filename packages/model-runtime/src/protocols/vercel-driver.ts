@@ -1,0 +1,259 @@
+import { generateText, streamText, tool, type CoreMessage, type LanguageModelV1 } from 'ai';
+import { createOpenAI } from '@ai-sdk/openai';
+import { createAnthropic } from '@ai-sdk/anthropic';
+import { createGoogleGenerativeAI } from '@ai-sdk/google';
+import type {
+  ChatMessage,
+  ChatToolCall,
+  ChatToolDefinition,
+  DecryptedProviderConfig,
+  ProtocolExecutor,
+  ProtocolStreamPart,
+} from '../types.js';
+import { normalizeTokenUsage, ZERO_TOKEN_USAGE } from '../domain/token-normalizer.js';
+import { normalizeToolArguments } from '../domain/json-repair.js';
+import {
+  invokeOpenAiCompatibleChat,
+  streamOpenAiCompatibleChat,
+} from './openai-compat-driver.js';
+
+/** 按协议构造 Vercel AI SDK LanguageModelV1 实例（openai_responses / anthropic_messages / google_gemini） */
+function createLanguageModel(provider: DecryptedProviderConfig, providerModelId: string): LanguageModelV1 {
+  switch (provider.protocol) {
+    case 'openai_responses': {
+      const openai = createOpenAI({
+        baseURL: provider.baseUrl,
+        apiKey: provider.apiKey,
+        headers: provider.customHeaders,
+      });
+      return openai.responses(providerModelId);
+    }
+    case 'openai_chat': {
+      const openai = createOpenAI({
+        baseURL: provider.baseUrl,
+        apiKey: provider.apiKey,
+        headers: provider.customHeaders,
+        compatibility: 'compatible',
+      });
+      return openai.chat(providerModelId);
+    }
+    case 'anthropic_messages': {
+      const anthropic = createAnthropic({
+        baseURL: provider.baseUrl,
+        apiKey: provider.apiKey,
+        headers: provider.customHeaders,
+      });
+      return anthropic(providerModelId);
+    }
+    case 'google_gemini': {
+      const google = createGoogleGenerativeAI({
+        baseURL: provider.baseUrl,
+        apiKey: provider.apiKey,
+        headers: provider.customHeaders,
+      });
+      return google(providerModelId);
+    }
+  }
+}
+
+/** 将统一消息数组映射为 Vercel AI SDK CoreMessage，透传 cacheable 缓存控制提示 */
+function toCoreMessages(
+  messages: readonly ChatMessage[],
+  protocol: DecryptedProviderConfig['protocol'],
+): CoreMessage[] {
+  return messages.map((msg) => {
+    const cacheOpts =
+      protocol === 'anthropic_messages' && msg.cacheable
+        ? { anthropic: { cacheControl: { type: 'ephemeral' } } }
+        : undefined;
+
+    if (typeof msg.content === 'string') {
+      if (msg.role === 'tool') {
+        return {
+          role: 'tool',
+          content: [{ type: 'tool-result', toolCallId: msg.toolCallId ?? 'tool', toolName: 'tool', result: msg.content }],
+        };
+      }
+      return {
+        role: msg.role,
+        content: msg.content,
+        ...(cacheOpts ? { providerOptions: cacheOpts } : {}),
+      };
+    }
+
+    const parts = msg.content.map((part) => {
+      if (part.type === 'text') {
+        const partCacheOpts =
+          protocol === 'anthropic_messages' && (part.cacheable || msg.cacheable)
+            ? { anthropic: { cacheControl: { type: 'ephemeral' } } }
+            : undefined;
+        return {
+          type: 'text' as const,
+          text: part.text,
+          ...(partCacheOpts ? { providerOptions: partCacheOpts } : {}),
+        };
+      }
+      return {
+        type: 'image' as const,
+        image: new URL(part.imageUrl),
+        ...(part.mimeType ? { mimeType: part.mimeType } : {}),
+      };
+    });
+
+    if (msg.role === 'user') {
+      return { role: 'user', content: parts };
+    }
+    const textOnly = msg.content
+      .filter((p): p is { type: 'text'; text: string } => p.type === 'text')
+      .map((p) => p.text)
+      .join('\n');
+    return {
+      role: msg.role === 'tool' ? 'user' : msg.role,
+      content: textOnly,
+      ...(cacheOpts ? { providerOptions: cacheOpts } : {}),
+    };
+  });
+}
+
+function buildSdkTools(tools?: readonly ChatToolDefinition[]) {
+  if (!tools || tools.length === 0) return undefined;
+  const record: Record<string, ReturnType<typeof tool>> = {};
+  for (const t of tools) {
+    record[t.name] = tool({
+      description: t.description,
+      parameters: t.parameters,
+    });
+  }
+  return record;
+}
+
+function normalizeSdkToolCalls(
+  rawCalls: ReadonlyArray<{ toolCallId: string; toolName: string; args: unknown }> | undefined,
+  tools?: readonly ChatToolDefinition[],
+): ChatToolCall[] {
+  if (!rawCalls || rawCalls.length === 0) return [];
+  const toolMap = new Map(tools?.map((t) => [t.name, t]) ?? []);
+  return rawCalls.map((call) => {
+    const def = toolMap.get(call.toolName);
+    if (def) {
+      const normalized = normalizeToolArguments(call.args, def.parameters);
+      if (normalized.ok && normalized.data && typeof normalized.data === 'object') {
+        return {
+          toolCallId: call.toolCallId,
+          toolName: call.toolName,
+          args: normalized.data as Record<string, unknown>,
+        };
+      }
+    }
+    return {
+      toolCallId: call.toolCallId,
+      toolName: call.toolName,
+      args: (call.args && typeof call.args === 'object' ? call.args : {}) as Record<string, unknown>,
+    };
+  });
+}
+
+function extractRawUsage(
+  usage: { promptTokens?: number; completionTokens?: number } | undefined,
+  providerMetadata: Record<string, Record<string, unknown>> | undefined,
+) {
+  const openaiMeta = providerMetadata?.['openai'] ?? {};
+  const anthropicMeta = providerMetadata?.['anthropic'] ?? {};
+  const cachedInputTokens =
+    toNum(openaiMeta['cachedPromptTokens']) ||
+    toNum(anthropicMeta['cacheReadInputTokens']) ||
+    0;
+  const cacheCreationInputTokens = toNum(anthropicMeta['cacheCreationInputTokens']) || 0;
+  const reasoningTokens = toNum(openaiMeta['reasoningTokens']) || 0;
+
+  return {
+    promptTokens: usage?.promptTokens ?? 0,
+    completionTokens: usage?.completionTokens ?? 0,
+    cachedInputTokens,
+    cacheCreationInputTokens,
+    reasoningTokens,
+    outputIncludesReasoning: true,
+  };
+}
+
+function toNum(v: unknown): number {
+  return typeof v === 'number' && Number.isFinite(v) ? v : 0;
+}
+
+/** 默认生产级协议驱动：openai_chat 走完整国产兼容驱动，其余 3 协议走 Vercel AI SDK */
+export function createVercelProtocolExecutor(): ProtocolExecutor {
+  return {
+    async generateText(input) {
+      if (
+        input.provider.protocol === 'openai_chat' ||
+        (input.requestLogprobs && input.provider.protocol === 'openai_responses')
+      ) {
+        return invokeOpenAiCompatibleChat(input);
+      }
+
+      const model = createLanguageModel(input.provider, input.providerModelId);
+      const res = await generateText({
+        model,
+        messages: toCoreMessages(input.messages, input.provider.protocol),
+        tools: buildSdkTools(input.tools),
+        maxTokens: input.params.maxOutputTokens,
+        temperature: input.params.temperature,
+        topP: input.params.topP,
+        abortSignal: input.signal,
+      });
+
+      const usage = normalizeTokenUsage(
+        input.provider.protocol,
+        extractRawUsage(res.usage, res.experimental_providerMetadata as Record<string, Record<string, unknown>> | undefined),
+      );
+
+      return {
+        text: res.text,
+        reasoningText: res.reasoning ?? undefined,
+        toolCalls: normalizeSdkToolCalls(res.toolCalls, input.tools),
+        usage,
+      };
+    },
+
+    async *streamText(input): AsyncIterable<ProtocolStreamPart> {
+      if (input.provider.protocol === 'openai_chat') {
+        yield* streamOpenAiCompatibleChat(input);
+        return;
+      }
+
+      const model = createLanguageModel(input.provider, input.providerModelId);
+      const result = streamText({
+        model,
+        messages: toCoreMessages(input.messages, input.provider.protocol),
+        tools: buildSdkTools(input.tools),
+        maxTokens: input.params.maxOutputTokens,
+        temperature: input.params.temperature,
+        topP: input.params.topP,
+        abortSignal: input.signal,
+      });
+
+      let finishedUsage = ZERO_TOKEN_USAGE;
+
+      for await (const part of result.fullStream) {
+        if (part.type === 'reasoning') {
+          yield { type: 'reasoning-delta', delta: part.textDelta };
+        } else if (part.type === 'text-delta') {
+          yield { type: 'text-delta', delta: part.textDelta };
+        } else if (part.type === 'tool-call') {
+          const normalized = normalizeSdkToolCalls([part], input.tools);
+          if (normalized[0]) {
+            yield { type: 'tool-call', toolCall: normalized[0] };
+          }
+        } else if (part.type === 'finish') {
+          finishedUsage = normalizeTokenUsage(
+            input.provider.protocol,
+            extractRawUsage(part.usage, part.providerMetadata as Record<string, Record<string, unknown>> | undefined),
+          );
+          yield { type: 'finish', usage: finishedUsage };
+        } else if (part.type === 'error') {
+          throw part.error;
+        }
+      }
+    },
+  };
+}
