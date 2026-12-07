@@ -12,7 +12,7 @@ import type {
   ReleaseHoldResult,
   RenewHoldInput,
   RenewHoldResult,
-} from '@lingshu/core-domains/credit';
+} from '../credit/index.js';
 import {
   toPricingMeterRuleSnapshot,
   type EstimateAndHoldInput,

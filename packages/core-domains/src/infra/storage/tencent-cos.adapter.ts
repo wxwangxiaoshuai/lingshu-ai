@@ -5,6 +5,10 @@ import {
   type HeadObjectOutput,
   type StorageProviderPort,
 } from './storage-provider.port.js';
+import {
+  collectReadableToBuffer,
+  putTencentCosObjectStream,
+} from './tencent-cos-stream.js';
 
 const COS_HTTP_TIMEOUT_MS = 5_000;
 
@@ -26,7 +30,7 @@ function hmacSha1Hex(key: string, data: string): string {
 export interface CosV5SignInput {
   readonly secretId: string;
   readonly secretKey: string;
-  readonly method: 'PUT' | 'GET' | 'HEAD' | 'DELETE';
+  readonly method: 'PUT' | 'POST' | 'GET' | 'HEAD' | 'DELETE';
   readonly pathname: string;
   readonly headers: Record<string, string>;
   readonly queryParams?: Record<string, string>;
@@ -147,6 +151,21 @@ export function createMockTencentCosAdapter(opts: {
       };
     },
 
+    async putObjectStream(input) {
+      const body = await collectReadableToBuffer(input.body);
+      const etag = `"${createHash('md5').update(body).digest('hex')}"`;
+      const normalizedType = input.contentType.split(';')[0]?.trim().toLowerCase() || 'application/octet-stream';
+      objects.set(input.objectKey, {
+        objectKey: input.objectKey,
+        contentType: normalizedType,
+        contentLength: body.byteLength,
+        etag,
+        body,
+        uploadedAt: nowFn(),
+      });
+      return { etag, contentLength: body.byteLength };
+    },
+
     async headObject(objectKey): Promise<HeadObjectOutput> {
       const obj = objects.get(objectKey);
       if (!obj) return { exists: false };
@@ -259,6 +278,31 @@ export function createProdTencentCosAdapter(config: ProdTencentCosConfig): Stora
         },
         expiresAt: new Date(endSec * 1000),
       };
+    },
+
+    async putObjectStream(input) {
+      return putTencentCosObjectStream(
+        {
+          host,
+          protocol,
+          buildObjectUrl,
+          logger: config.logger,
+          signRequest({ method, pathname, headers, queryParams, expiresSec = 300 }) {
+            const nowSec = Math.floor(Date.now() / 1000);
+            return buildCosV5Authorization({
+              secretId: config.secretId,
+              secretKey: config.secretKey,
+              method,
+              pathname,
+              headers,
+              queryParams,
+              startTimestampSec: nowSec,
+              endTimestampSec: nowSec + expiresSec,
+            }).authorization;
+          },
+        },
+        input,
+      );
     },
 
     async headObject(objectKey): Promise<HeadObjectOutput> {

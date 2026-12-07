@@ -1,3 +1,4 @@
+import type { Readable } from 'node:stream';
 import type { StorageProviderCode } from '@lingshu/shared';
 
 /** 对象存储上游 5xx / 网络超时 / 不可用异常 */
@@ -39,11 +40,24 @@ export interface PresignDownloadOutput {
   readonly expiresAt: Date;
 }
 
+export interface PutObjectStreamInput {
+  readonly objectKey: string;
+  readonly contentType: string;
+  readonly contentLength?: number;
+  readonly body: Readable;
+}
+
+export interface PutObjectStreamOutput {
+  readonly etag: string;
+  readonly contentLength: number;
+}
+
 /** 云厂商无关对象存储网关 Port（支持多云零侵入扩展） */
 export interface StorageProviderPort {
   getProviderCode(): StorageProviderCode;
   getBucketName(): string;
   presignUpload(input: PresignUploadInput): Promise<PresignUploadOutput>;
+  putObjectStream(input: PutObjectStreamInput): Promise<PutObjectStreamOutput>;
   headObject(objectKey: string): Promise<HeadObjectOutput>;
   presignDownload(input: { objectKey: string; expiresInSeconds: number }): Promise<PresignDownloadOutput>;
   deleteObject(objectKey: string): Promise<void>;

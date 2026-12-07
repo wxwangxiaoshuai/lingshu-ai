@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>模型网关（977 异步媒资与语音引擎）— 灵枢 AI 管理控制台静态原型</title>
+  <link rel="stylesheet" href="../../../_ui/base.css" />
+  <style>
+    /* 100% 沿用 978/979 静态原型视觉体系，仅用于 PRD 评审还原，不进入业务源码；严禁紫粉色 */
+    :root {
+      --dv-1: #1a66ff;
+      --dv-2: #00c1a6;
+      --dv-3: #ff8800;
+      --dv-4: #14c0ff;
+      --dv-5: #34c724;
+    }
+    body { padding-bottom: 58px; overflow-x: hidden; }
+    .app-shell { display: grid; grid-template-columns: 232px 1fr; grid-template-rows: 48px 1fr; min-height: calc(100vh - 58px); }
+    .topbar { grid-column: 1 / -1; background: var(--surface); border-bottom: 1px solid var(--hairline); display: flex; align-items: center; justify-content: space-between; padding: 0 20px; position: sticky; top: 0; z-index: 20; }
+    .topbar-left { display: flex; align-items: center; gap: 10px; }
+    .brand-mark { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; color: var(--content); }
+    .brand-dot { width: 18px; height: 18px; border-radius: 5px; background: var(--brand); display: inline-block; position: relative; }
+    .brand-dot::after { content: ""; position: absolute; right: 3px; bottom: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+    .v-sep { width: 1px; height: 16px; background: var(--outline); }
+    .sidebar { background: var(--surface); border-right: 1px solid var(--hairline); padding: 12px 10px; display: flex; flex-direction: column; gap: 12px; }
+    .nav-group-title { font-size: 11px; color: var(--subtle); padding: 4px 10px; font-weight: 500; }
+    .nav-item { display: flex; align-items: center; height: 32px; padding: 0 10px; border-radius: var(--r-md); color: var(--muted); font-size: 13px; text-decoration: none; cursor: pointer; }
+    .nav-item:hover { background: var(--surface-hover); color: var(--content); }
+    .nav-item.active { background: var(--brand-subtle); color: var(--brand-action); font-weight: 500; }
+    .main { padding: 20px 24px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+    .page-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+    .page-sub { font-size: 13px; color: var(--muted); margin: 2px 0 0; }
+
+    /* 四级页签（977 新增「异步任务」） */
+    .tabs { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--outline); }
+    .tab-btn { height: 38px; padding: 0 16px; border: 0; background: transparent; color: var(--muted); font: inherit; font-weight: 500; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; transition: color .15s, border-color .15s; display: inline-flex; align-items: center; gap: 6px; }
+    .tab-btn:hover { color: var(--content); }
+    .tab-btn[aria-selected="true"] { color: var(--brand-action); border-bottom-color: var(--brand); }
+    .tab-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; border-radius: var(--r-sm); }
+    .tab-count { font-size: 11px; padding: 1px 6px; border-radius: 999px; background: var(--brand-subtle); color: var(--brand-action); font-weight: 600; }
+
+    .card { background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-xl); box-shadow: var(--shadow-1); padding: 16px 18px; min-width: 0; }
+    .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+    .card-desc { font-size: 12px; color: var(--muted); margin: 2px 0 0; }
+    .table-wrap { overflow-x: auto; border: 1px solid var(--hairline); border-radius: var(--r-lg); }
+    table th { white-space: nowrap; }
+    table td { vertical-align: middle; }
+    th.sticky-right, td.sticky-right { position: sticky; right: 0; background: var(--surface); box-shadow: -6px 0 10px rgba(10, 42, 110, .04); white-space: nowrap; z-index: 2; }
+    th.sticky-right { background: var(--workspace); }
+    tr.row:hover td, tr.row:hover td.sticky-right { background: var(--surface-hover); }
+
+    .actions { display: inline-flex; align-items: center; gap: 12px; }
+    .btn-text { border: 0; background: transparent; color: var(--brand-action); font: inherit; font-size: 13px; padding: 4px 2px; cursor: pointer; white-space: nowrap; }
+    .btn-text:hover { color: var(--brand); text-decoration: underline; }
+    .btn-text.danger { color: var(--danger); }
+    .btn-text:disabled { color: var(--disabled); cursor: not-allowed; text-decoration: none; }
+    .pill { white-space: nowrap; font-weight: 500; }
+    .pill.teal { background: #e0faf6; color: #007a68; }
+    .primary-title { font-weight: 600; color: var(--content); line-height: 20px; display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .sub-meta { font-size: 12px; color: var(--muted); line-height: 18px; margin-top: 2px; }
+
+    .metrics-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    .metric-card { background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-xl); padding: 14px 16px; box-shadow: var(--shadow-1); }
+    .metric-val { font-size: 24px; font-weight: 600; line-height: 32px; margin-top: 6px; color: var(--content); }
+    .metric-foot { font-size: 12px; color: var(--muted); margin-top: 4px; }
+
+    .seg { display: inline-flex; gap: 3px; background: var(--surface-subtle); padding: 3px; border-radius: var(--r-md); flex-wrap: wrap; }
+    .seg button { height: 28px; padding: 0 12px; border: 1px solid transparent; background: transparent; border-radius: var(--r-sm); font: inherit; font-size: 12px; color: var(--muted); cursor: pointer; white-space: nowrap; }
+    .seg button[aria-pressed="true"] { background: var(--surface); color: var(--brand-action); font-weight: 600; border-color: rgba(26, 102, 255, .24); box-shadow: var(--shadow-1); }
+
+    .filter-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+    .filter-row .input { width: auto; min-width: 148px; height: 32px; font-size: 13px; }
+
+    /* 抽屉与弹窗 */
+    .backdrop { position: fixed; inset: 0; background: rgba(16, 24, 40, .28); z-index: 40; display: none; }
+    .backdrop.open { display: block; }
+    .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: 100%; max-width: 640px; background: var(--surface); box-shadow: var(--shadow-3); z-index: 50; display: none; flex-direction: column; }
+    .drawer.lg { max-width: 720px; }
+    .drawer.open { display: flex; }
+    .drawer-head { padding: 16px 20px; border-bottom: 1px solid var(--hairline); display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+    .drawer-body { flex: 1; overflow-y: auto; padding: 18px 20px; display: flex; flex-direction: column; gap: 16px; }
+    .drawer-foot { padding: 12px 20px; border-top: 1px solid var(--hairline); display: flex; align-items: center; justify-content: flex-end; gap: 10px; background: var(--surface); }
+
+    .modal-wrap { position: fixed; inset: 0; z-index: 60; display: none; align-items: center; justify-content: center; }
+    .modal-wrap.open { display: flex; }
+    .modal-card { width: 440px; max-width: 92vw; background: var(--surface); border-radius: var(--r-xl); box-shadow: var(--shadow-3); padding: 20px; border: 1px solid var(--hairline); }
+
+    .field { display: flex; flex-direction: column; gap: 6px; }
+    .field label { font-size: 12px; font-weight: 500; color: var(--content); }
+    .field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .kv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; font-size: 13px; }
+    .result-panel { background: var(--workspace); border: 1px solid var(--hairline); border-radius: var(--r-lg); padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+    .stat-strip { display: flex; flex-wrap: wrap; gap: 16px; font-size: 12px; color: var(--muted); padding-top: 8px; border-top: 1px solid var(--hairline); }
+    .step-rail { display: flex; flex-direction: column; gap: 10px; }
+    .step-item { display: flex; align-items: flex-start; gap: 10px; font-size: 13px; line-height: 20px; }
+    .step-dot { width: 9px; height: 9px; border-radius: 50%; margin-top: 6px; flex-shrink: 0; background: var(--outline); }
+    .step-dot.done { background: var(--dv-2); }
+    .step-dot.active { background: var(--brand); box-shadow: 0 0 0 3px var(--brand-subtle); }
+    .media-box { border-radius: var(--r-lg); border: 1px solid var(--hairline); background: #141b29; color: #e8eef9; padding: 24px 16px; text-align: center; }
+    .img-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .img-tile { height: 124px; border-radius: var(--r-md); border: 1px solid var(--outline); background: var(--workspace); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 12px; color: var(--muted); }
+    .seg-item { background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-md); padding: 8px 10px; display: flex; gap: 10px; align-items: baseline; font-size: 13px; }
+    .empty-state { padding: 48px 20px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+    .alert-box { padding: 10px 12px; border-radius: var(--r-md); font-size: 12px; line-height: 18px; border: 1px solid #bdd7ff; background: #eef5ff; color: #0f4cd6; }
+
+    /* 底部状态切换栏（与 978 完全一致） */
+    .proto-bar { position: fixed; left: 0; right: 0; bottom: 0; height: 48px; background: #141b29; color: #d8e1f0; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; z-index: 90; font-size: 12px; gap: 12px; overflow-x: auto; }
+    .proto-bar-btns { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
+    .proto-btn { height: 28px; padding: 0 10px; border-radius: 6px; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.06); color: #e8eef9; font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
+    .proto-btn:hover { background: rgba(255,255,255,.14); }
+    .proto-btn.active { background: #1a66ff; border-color: #1a66ff; color: #fff; font-weight: 500; }
+    .hidden { display: none !important; }
+    @media (max-width: 960px) {
+      .app-shell { grid-template-columns: 1fr; }
+      .sidebar { display: none; }
+      .metrics-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="brand-mark"><span class="brand-dot"></span>灵枢 AI 管理控制台</span>
+        <span class="v-sep"></span>
+        <span style="font-size:13px;color:var(--muted)">平台运营 · 模型网关</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:12px;font-size:12px;color:var(--muted)">
+        <span>平台管理员</span>
+      </div>
+    </header>
+
+    <aside class="sidebar" aria-label="主导航">
+      <div>
+        <div class="nav-group-title">平台运营</div>
+        <a class="nav-item" href="javascript:void(0)">经营概览</a>
+        <a class="nav-item" href="javascript:void(0)">租户管理</a>
+        <a class="nav-item" href="javascript:void(0)">商品与计价</a>
+      </div>
+      <div>
+        <div class="nav-group-title">算力与能力底座</div>
+        <a class="nav-item active" href="javascript:void(0)">模型网关</a>
+        <a class="nav-item" href="javascript:void(0)">合规词库</a>
+        <a class="nav-item" href="javascript:void(0)">任务与队列</a>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="page-header">
+        <div>
+          <h1 class="h1">模型网关</h1>
+          <p class="page-sub">统一管理全模态模型渠道、路由策略、异步媒资任务与运行成本。</p>
+        </div>
+        <button class="btn primary" type="button">新增模型渠道</button>
+      </div>
+
+      <div class="tabs" role="tablist" aria-label="模型网关模块">
+        <button class="tab-btn" role="tab" id="tab-overview" aria-selected="false" onclick="switchTab('overview')">运行纵览</button>
+        <button class="tab-btn" role="tab" id="tab-async" aria-selected="true" onclick="switchTab('async')">
+          异步任务 <span class="tab-count mono">3</span>
+        </button>
+        <button class="tab-btn" role="tab" id="tab-profiles" aria-selected="false" onclick="switchTab('profiles')">路由策略</button>
+        <button class="tab-btn" role="tab" id="tab-models" aria-selected="false" onclick="switchTab('models')">渠道与模型</button>
+      </div>
+
+      <!-- TAB 2: 异步任务（977 新增） -->
+      <section id="panel-async" role="tabpanel" aria-labelledby="tab-async">
+        <div class="metrics-grid" style="margin-bottom:14px">
+          <div class="metric-card">
+            <div class="sub-meta">在途异步任务</div>
+            <div class="metric-val mono">3</div>
+            <div class="metric-foot">视频生成 2 · 语音转写 1</div>
+          </div>
+          <div class="metric-card">
+            <div class="sub-meta">近 24 小时成功率</div>
+            <div class="metric-val mono">97.4%</div>
+            <div class="metric-foot">共 154 单 · 回调唤醒占比 86%</div>
+          </div>
+          <div class="metric-card">
+            <div class="sub-meta">平均视频生成耗时</div>
+            <div class="metric-val mono">84.2s</div>
+            <div class="metric-foot">安全存储转存平均 1.8s</div>
+          </div>
+          <div class="metric-card">
+            <div class="sub-meta">今日媒资采购成本</div>
+            <div class="metric-val mono">¥128.40</div>
+            <div class="metric-foot">已按规格倍率全额计入账本</div>
+          </div>
+        </div>
+
+        <div class="card" id="asyncListCard">
+          <div class="card-head">
+            <div>
+              <div class="primary-title">全平台异步模型作业</div>
+              <div class="card-desc">追踪图像生成、视频生成与长语音转写进度，支持成品安全存储预览与异常预扣释放。</div>
+            </div>
+          </div>
+          <div class="filter-row">
+            <select class="input" aria-label="按状态筛选">
+              <option>全部状态</option>
+              <option>排队中</option>
+              <option>生成中</option>
+              <option>成品转存中</option>
+              <option>已完成</option>
+              <option>失败</option>
+              <option>超时</option>
+              <option>已取消</option>
+            </select>
+            <select class="input" aria-label="按能力类型筛选">
+              <option>全部能力类型</option>
+              <option>图像生成</option>
+              <option>视频生成</option>
+              <option>语音转写</option>
+              <option>语音合成</option>
+            </select>
+            <input class="input" type="text" placeholder="搜索作业号 / 租户名称…" style="min-width:220px" />
+            <button class="btn primary" type="button">查询</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>作业号</th>
+                  <th>能力类型</th>
+                  <th>模型与渠道</th>
+                  <th>所属租户</th>
+                  <th>状态</th>
+                  <th>规格与倍率</th>
+                  <th>耗时 / 轮询</th>
+                  <th>积分 / 采购成本</th>
+                  <th class="sticky-right">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr class="row">
+                  <td class="mono">maj_01JFQ8X2A9</td>
+                  <td><span class="pill info">视频生成</span></td>
+                  <td><div class="primary-title">通义万相 Wan 2.7</div><div class="sub-meta">阿里云百炼</div></td>
+                  <td>星火美妆旗舰店</td>
+                  <td><span class="pill ok">已完成</span></td>
+                  <td class="mono">5s · 1080P · 有声<div class="sub-meta">2.70x（等效 14s）</div></td>
+                  <td class="mono">78s / 4 次</td>
+                  <td class="mono">140 分<div class="sub-meta">¥7.50</div></td>
+                  <td class="sticky-right">
+                    <div class="actions">
+                      <button class="btn-text" type="button" onclick="openJobDetail()">查看详情</button>
+                    </div>
+                  </td>
+                </tr>
+                <tr class="row">
+                  <td class="mono">maj_01JFQ9K4M2</td>
+                  <td><span class="pill info">视频生成</span></td>
+                  <td><div class="primary-title">Seedance 2.5</div><div class="sub-meta">火山方舟</div></td>
+                  <td>青禾餐饮连锁</td>
+                  <td><span class="pill teal">生成中</span></td>
+                  <td class="mono">10s · 720P · 无声<div class="sub-meta">1.00x（等效 10s）</div></td>
+                  <td class="mono">42s / 3 次</td>
+                  <td class="mono">预扣 100 分<div class="sub-meta">待结算</div></td>
+                  <td class="sticky-right">
+                    <div class="actions">
+                      <button class="btn-text" type="button" onclick="openJobDetail()">查看详情</button>
+                      <button class="btn-text danger" type="button" onclick="openReleaseModal()">释放预扣</button>
+                    </div>
+                  </td>
+                </tr>
+                <tr class="row">
+                  <td class="mono">maj_01JFQ7P1V8</td>
+                  <td><span class="pill info">图像生成</span></td>
+                  <td><div class="primary-title">Wanx 文生图</div><div class="sub-meta">阿里云百炼</div></td>
+                  <td>平台内部试跑</td>
+                  <td><span class="pill bad">安全拦截</span></td>
+                  <td class="mono">2 张 · 高清<div class="sub-meta">1.50x（等效 3 张）</div></td>
+                  <td class="mono">14s / 2 次</td>
+                  <td class="mono">0 分<div class="sub-meta">平台成本 ¥0.40</div></td>
+                  <td class="sticky-right">
+                    <div class="actions">
+                      <button class="btn-text" type="button" onclick="openJobDetail()">查看详情</button>
+                      <button class="btn-text" type="button">重新发起</button>
+                    </div>
+                  </td>
+                </tr>
+                <tr class="row">
+                  <td class="mono">maj_01JFQ6B3N0</td>
+                  <td><span class="pill mute">语音转写</span></td>
+                  <td><div class="primary-title">Paraformer v2</div><div class="sub-meta">阿里云百炼</div></td>
+                  <td>智汇教培中心</td>
+                  <td><span class="pill warn">超时</span></td>
+                  <td class="mono">预估 1800s<div class="sub-meta">说话人分离</div></td>
+                  <td class="mono">1800s / 62 次</td>
+                  <td class="mono">已退还 180 分<div class="sub-meta">¥0.00</div></td>
+                  <td class="sticky-right">
+                    <div class="actions">
+                      <button class="btn-text" type="button" onclick="openJobDetail()">查看详情</button>
+                      <button class="btn-text" type="button">重新发起</button>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card hidden" id="asyncEmptyCard">
+          <div class="empty-state">
+            <div class="primary-title">暂无异步模型任务</div>
+            <div class="sub-meta">发起图像生成、视频生成或长音频转写后，任务进度与安全存储成品将展示在此处。</div>
+            <button class="btn primary" type="button" style="margin-top:8px" onclick="switchTab('models')">前往渠道与模型试跑</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: 渠道与模型（展示按具体模型点击「试跑」，表单 100% 由模型内置规格驱动） -->
+      <section id="panel-models" role="tabpanel" aria-labelledby="tab-models" class="hidden">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="primary-title">全部模型资产（含 977 新增 4+1 模态）</div>
+              <div class="card-desc">图像分辨率、视频时长/音效及语音音色均归属具体模型配置；点击行内「试跑」将锁定该模型并加载其专属可选规格。</div>
+            </div>
+            <div class="seg" role="group" aria-label="按模型类型筛选">
+              <button type="button" aria-pressed="true">全部新增</button>
+              <button type="button" aria-pressed="false">图像生成</button>
+              <button type="button" aria-pressed="false">视频生成</button>
+              <button type="button" aria-pressed="false">语音转写</button>
+              <button type="button" aria-pressed="false">语音合成</button>
+              <button type="button" aria-pressed="false">实时语音（预留）</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>模型名称 / 标识</th>
+                  <th>模型类型</th>
+                  <th>所属渠道 / 协议</th>
+                  <th>内置模型规格摘要（config_json）</th>
+                  <th>计价状态</th>
+                  <th class="sticky-right">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr class="row">
+                  <td><div class="primary-title">火山方舟 Seedream 3.0</div><div class="sub-meta mono">img.volcengine_ark.doubao-seedream-3-0</div></td>
+                  <td><span class="pill info">图像生成</span></td>
+                  <td>火山方舟 · OpenAI 兼容</td>
+                  <td><div class="sub-meta">1024×1024 / 2048×2048 / 1920×1080 · 标清/高清/超清倍率</div></td>
+                  <td><span class="pill ok">已定价 · 按张</span></td>
+                  <td class="sticky-right">
+                    <div class="actions">
+                      <button class="btn-text" type="button" onclick="openModelPlayground('seedream')">试跑</button>
+                      <button class="btn-text" type="button">配置单价</button>
+                      <button class="btn-text" type="button">编辑</button>
+                    </div>
+                  </td>
+                </tr>
+                <tr class="row">
+                  <td><div class="primary-title">通义万相 Wan 2.7 视频</div><div class="sub-meta mono">vid.aliyun_bailian.wan2-7-i2v</div></td>
+                  <td><span class="pill info">视频生成</span></td>
+                  <td>阿里云百炼 · 百炼万相视频</td>
+                  <td><div class="sub-meta">480P/720P/1080P · 5s/10s · 支持首尾帧与原生音效（1.5x）</div></td>
+                  <td><span class="pill ok">已定价 · 按秒</span></td>
+                  <td class="sticky-right">
+                    <div class="actions">
+                      <button class="btn-text" type="button" onclick="openModelPlayground('wan_video')">试跑</button>
+                      <button class="btn-text" type="button">配置单价</button>
+                      <button class="btn-text" type="button">编辑</button>
+                    </div>
+                  </td>
+                </tr>
+                <tr class="row">
+                  <td><div class="primary-title">智谱 CogVideoX-3</div><div class="sub-meta mono">vid.zhipu_glm.cogvideox-3</div></td>
+                  <td><span class="pill info">视频生成</span></td>
+                  <td>智谱 GLM · 智谱视频异步</td>
+                  <td><div class="sub-meta">720P/1080P · 5s/10s · 支持首尾帧 · 不含原生音效</div></td>
+                  <td><span class="pill ok">已定价 · 按秒</span></td>
+                  <td class="sticky-right">
+                    <div class="actions">
+                      <button class="btn-text" type="button" onclick="openModelPlayground('cogvideo')">试跑</button>
+                      <button class="btn-text" type="button">配置单价</button>
+                      <button class="btn-text" type="button">编辑</button>
+                    </div>
+                  </td>
+                </tr>
+                <tr class="row">
+                  <td><div class="primary-title">百炼 Paraformer v2</div><div class="sub-meta mono">asr.aliyun_bailian.paraformer-v2</div></td>
+                  <td><span class="pill teal">语音转写</span></td>
+                  <td>阿里云百炼 · 百炼语音异步</td>
+                  <td><div class="sub-meta">支持说话人分离、行业热词 · 最长 3600s</div></td>
+                  <td><span class="pill ok">已定价 · 按秒</span></td>
+                  <td class="sticky-right">
+                    <div class="actions">
+                      <button class="btn-text" type="button" onclick="openModelPlayground('paraformer')">试跑</button>
+                      <button class="btn-text" type="button">配置单价</button>
+                      <button class="btn-text" type="button">编辑</button>
+                    </div>
+                  </td>
+                </tr>
+                <tr class="row">
+                  <td><div class="primary-title">百炼 CosyVoice v3 Flash</div><div class="sub-meta mono">tts.aliyun_bailian.cosyvoice-v3-flash</div></td>
+                  <td><span class="pill teal">语音合成</span></td>
+                  <td>阿里云百炼 · 百炼语音合成</td>
+                  <td><div class="sub-meta">内置 4 款龙系列音色 + 自定义音色 ID · 中文按双字符计费</div></td>
+                  <td><span class="pill ok">已定价 · 千字符</span></td>
+                  <td class="sticky-right">
+                    <div class="actions">
+                      <button class="btn-text" type="button" onclick="openModelPlayground('cosyvoice')">试跑</button>
+                      <button class="btn-text" type="button">配置单价</button>
+                      <button class="btn-text" type="button">编辑</button>
+                    </div>
+                  </td>
+                </tr>
+                <tr class="row">
+                  <td><div class="primary-title">百炼 Qwen3-TTS Flash</div><div class="sub-meta mono">tts.aliyun_bailian.qwen3-tts-flash</div></td>
+                  <td><span class="pill teal">语音合成</span></td>
+                  <td>阿里云百炼 · 百炼语音合成</td>
+                  <td><div class="sub-meta">内置 Cherry / Serena / Ethan 等 5 款专属音色 · 中文按双字符计费</div></td>
+                  <td><span class="pill ok">已定价 · 千字符</span></td>
+                  <td class="sticky-right">
+                    <div class="actions">
+                      <button class="btn-text" type="button" onclick="openModelPlayground('qwen_tts')">试跑</button>
+                      <button class="btn-text" type="button">配置单价</button>
+                      <button class="btn-text" type="button">编辑</button>
+                    </div>
+                  </td>
+                </tr>
+                <tr class="row">
+                  <td><div class="primary-title">实时语音预留资产 <span class="pill mute">预留</span></div><div class="sub-meta mono">rtv.aliyun_bailian.qwen-omni-realtime</div></td>
+                  <td><span class="pill mute">实时语音</span></td>
+                  <td>阿里云百炼 · 实时语音协议</td>
+                  <td><div class="sub-meta">由独立语音网关承接运行时，当前仅资产与价格预留登记</div></td>
+                  <td><span class="pill mute">未定价</span></td>
+                  <td class="sticky-right">
+                    <div class="actions">
+                      <button class="btn-text" type="button" disabled title="实时语音由独立语音网关承接运行时，当前仅支持资产与价格预留登记。">试跑</button>
+                      <button class="btn-text" type="button">配置单价</button>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 1 / TAB 3 简示占位 -->
+      <section id="panel-overview" role="tabpanel" class="hidden">
+        <div class="card">
+          <div class="primary-title">运行纵览（增量接入媒资/语音维度）</div>
+          <div class="sub-meta" style="margin-top:6px">承接 979/978 既有运行纵览视图，新增「在途异步任务」快链、异步成功率指标及媒资采购成本占比。</div>
+        </div>
+      </section>
+      <section id="panel-profiles" role="tabpanel" class="hidden">
+        <div class="card">
+          <div class="primary-title">路由策略（新增 4 条媒资/语音内置策略）</div>
+          <div class="sub-meta" style="margin-top:6px">新增「图像生成与编辑」「AI 视频生成」「离线语音转写」「语音合成配音」4 条系统策略，支持媒资异步通道、成品安全复检开关与音色容灾开关。</div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="backdrop" id="backdrop" onclick="closeAll()"></div>
+
+  <!-- 640px 异步作业详情抽屉 -->
+  <aside class="drawer" id="drawerJob" aria-label="异步任务详情">
+    <div class="drawer-head">
+      <div>
+        <div class="primary-title">异步任务详情 · <span class="mono">maj_01JFQ8X2A9</span></div>
+        <div class="sub-meta">视频生成 · 星火美妆旗舰店 · 通义万相 Wan 2.7</div>
+      </div>
+      <button class="btn-text" type="button" onclick="closeAll()">关闭</button>
+    </div>
+    <div class="drawer-body">
+      <div class="media-box">
+        <div style="font-size:14px;font-weight:600;margin-bottom:6px">已转存至租户隔离安全存储 · MP4（1920×1080 · 5.0s · 原生有声）</div>
+        <div class="mono" style="font-size:12px;color:#98a2b3;margin-bottom:14px">文件编号：fil_01JFQ8Z9T3 · 大小：14.6 MB · 安全复检：通过</div>
+        <button class="btn primary" type="button">播放成品视频</button>
+      </div>
+
+      <div class="result-panel">
+        <div class="primary-title">执行时间轨</div>
+        <div class="step-rail">
+          <div class="step-item"><span class="step-dot done"></span><div><strong>作业提交与预扣</strong> · <span class="mono">20:10:02</span>（预扣 140 积分，上游任务号 <span class="mono">wan_9821a0</span>）</div></div>
+          <div class="step-item"><span class="step-dot done"></span><div><strong>Webhook 唤醒查单</strong> · <span class="mono">20:11:18</span>（累计轮询 4 次，心跳续约 1 次）</div></div>
+          <div class="step-item"><span class="step-dot done"></span><div><strong>成品安全转存与复检</strong> · <span class="mono">20:11:20</span>（耗时 1.8s，首帧内容安全复检通过）</div></div>
+          <div class="step-item"><span class="step-dot done"></span><div><strong>按规格倍率结算完成</strong> · <span class="mono">20:11:20</span>（实扣 140 积分，已触发上游业务回调）</div></div>
+        </div>
+      </div>
+
+      <div class="result-panel">
+        <div class="primary-title">规格计费倍率与成本明细</div>
+        <div class="kv-grid">
+          <div><div class="sub-meta">实际规格</div><div class="mono" style="font-weight:500">5 秒 · 1080P · 原生音效</div></div>
+          <div><div class="sub-meta">规格换算倍率</div><div class="mono" style="font-weight:500">1.80 × 1.50 = 2.70x</div></div>
+          <div><div class="sub-meta">等效计费单位</div><div class="mono" style="font-weight:500">14 标准秒（向上取整）</div></div>
+          <div><div class="sub-meta">实扣积分 / 采购成本</div><div class="mono" style="font-weight:500">140 积分 / ¥7.50</div></div>
+        </div>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <button class="btn" type="button" onclick="closeAll()">关闭</button>
+    </div>
+  </aside>
+
+  <!-- 720px 上下文锁定模型试跑抽屉（严格无模态切换 Tab，100% 由目标模型 config_json 驱动） -->
+  <aside class="drawer lg" id="drawerPlayground" aria-label="模型试跑">
+    <div class="drawer-head">
+      <div>
+        <div class="primary-title" id="pgTitle">试跑模型</div>
+        <div class="sub-meta" id="pgSub">锁定具体模型 · 平台内部成本（不扣商家积分）</div>
+      </div>
+      <button class="btn-text" type="button" onclick="closeAll()">关闭</button>
+    </div>
+    <div class="drawer-body" id="pgBody"></div>
+    <div class="drawer-foot">
+      <button class="btn" type="button" onclick="closeAll()">关闭</button>
+      <button class="btn primary" type="button" id="pgSubmitBtn">执行试跑</button>
+    </div>
+  </aside>
+
+  <!-- 释放预扣二次确认弹窗 -->
+  <div class="modal-wrap" id="modalRelease" role="dialog" aria-modal="true" aria-label="确认释放预扣积分">
+    <div class="modal-card">
+      <div class="primary-title" style="margin-bottom:8px">确认人工释放预扣积分</div>
+      <p style="font-size:13px;color:var(--muted);line-height:20px;margin:0 0 18px">
+        释放后该任务将标记为已取消，冻结的 <strong class="mono" style="color:var(--content)">100</strong> 积分将立即退回租户账户。请确认上游任务已终止或不会产生计费。
+      </p>
+      <div style="display:flex;justify-content:flex-end;gap:8px">
+        <button class="btn" type="button" onclick="closeAll()">取消</button>
+        <button class="btn danger" type="button" onclick="closeAll()">确认释放预扣</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 底部状态切换栏（与 978 完全一致） -->
+  <div class="proto-bar">
+    <span>静态演示，未接真实接口 · 977 模型网关原型（与 978/979 视觉体系一致）</span>
+    <div class="proto-bar-btns">
+      <button class="proto-btn active" onclick="setDemo('async', this)">异步任务列表</button>
+      <button class="proto-btn" onclick="setDemo('empty', this)">异步空态</button>
+      <button class="proto-btn" onclick="setDemo('detail', this)">640px 详情与成品</button>
+      <button class="proto-btn" onclick="setDemo('models', this)">模型列表（点行内试跑）</button>
+      <button class="proto-btn" onclick="setDemo('pg-wan', this)">试跑：Wan 视频</button>
+      <button class="proto-btn" onclick="setDemo('pg-cog', this)">试跑：CogVideoX（无音效）</button>
+      <button class="proto-btn" onclick="setDemo('pg-cosy', this)">试跑：CosyVoice 音色</button>
+      <button class="proto-btn" onclick="setDemo('pg-qwen', this)">试跑：Qwen-TTS 音色</button>
+      <button class="proto-btn" onclick="setDemo('release', this)">释放预扣确认</button>
+    </div>
+  </div>
+
+  <script>
+    var MODEL_CONFIGS = {
+      seedream: {
+        name: '火山方舟 Seedream 3.0',
+        key: 'img.volcengine_ark.doubao-seedream-3-0',
+        typeLabel: '图像生成',
+        submitLabel: '提交图像生成',
+        html:
+          '<div class="field"><label>画面提示词</label><textarea class="input">极简护肤品精华瓶置于浅灰石材台面，柔和晨光，电商主图质感</textarea></div>' +
+          '<div class="field-grid">' +
+            '<div class="field"><label>输出尺寸（来自模型内置规格）</label><select class="input"><option>1024×1024（1:1）</option><option>2048×2048（1:1 高清）</option><option>1920×1080（16:9）</option><option>1080×1920（9:16）</option></select></div>' +
+            '<div class="field"><label>画质与张数</label><select class="input"><option>高清（1.5x）· 2 张</option><option>标准（1.0x）· 1 张</option><option>超清（2.0x）· 1 张</option></select></div>' +
+          '</div>' +
+          '<div class="result-panel"><div class="primary-title">安全存储成品预览</div>' +
+            '<div class="img-grid"><div class="img-tile"><strong>COS 成品图 1</strong><span class="mono">2048×2048 · 安全复检通过</span></div><div class="img-tile"><strong>COS 成品图 2</strong><span class="mono">2048×2048 · 安全复检通过</span></div></div>' +
+            '<div class="stat-strip"><span>耗时：<strong class="mono">11.4s</strong></span><span>换算倍率：<strong class="mono">1.50x</strong></span><span>估算成本：<strong class="mono">¥0.45</strong></span></div>' +
+          '</div>'
+      },
+      wan_video: {
+        name: '通义万相 Wan 2.7 视频',
+        key: 'vid.aliyun_bailian.wan2-7-i2v',
+        typeLabel: '视频生成',
+        submitLabel: '提交视频生成',
+        html:
+          '<div class="field"><label>视频提示词</label><textarea class="input">镜头缓慢推进，玻璃精华瓶表面水珠滑落，光影流转</textarea></div>' +
+          '<div class="field-grid">' +
+            '<div class="field"><label>分辨率（来自模型内置规格）</label><select class="input"><option>1080P（1.8x）</option><option>720P（1.0x）</option><option>480P（0.7x）</option></select></div>' +
+            '<div class="field"><label>时长与原生音效</label><select class="input"><option>5 秒 · 开启原生音效（1.5x）</option><option>5 秒 · 静音画面</option><option>10 秒 · 开启原生音效（1.5x）</option></select></div>' +
+          '</div>' +
+          '<div class="alert-box">任务已提交至后台队列处理，可留在当前页等待成品，或关闭抽屉后在「异步任务」中查看进度。</div>' +
+          '<div class="result-panel"><div class="primary-title">实时生成进度（支持首尾帧与原生音效）</div>' +
+            '<div class="step-rail">' +
+              '<div class="step-item"><span class="step-dot done"></span><div>已提交至阿里云百炼（上游任务号 <span class="mono">wan_8320f1</span>）</div></div>' +
+              '<div class="step-item"><span class="step-dot active"></span><div>上游渲染中… 已等待 <span class="mono">36s</span>（支持 Webhook 唤醒）</div></div>' +
+              '<div class="step-item"><span class="step-dot"></span><div>转存至安全对象存储并展示视频播放器</div></div>' +
+            '</div>' +
+          '</div>'
+      },
+      cogvideo: {
+        name: '智谱 CogVideoX-3',
+        key: 'vid.zhipu_glm.cogvideox-3',
+        typeLabel: '视频生成',
+        submitLabel: '提交视频生成',
+        html:
+          '<div class="field"><label>视频提示词（本模型支持首尾帧，不含原生音效，音效选项已自动隐藏）</label><textarea class="input">清晨阳光洒在木质咖啡馆吧台，热拿铁升起细腻蒸汽</textarea></div>' +
+          '<div class="field-grid">' +
+            '<div class="field"><label>分辨率（来自模型内置规格）</label><select class="input"><option>720P（1.0x）</option><option>1080P（1.8x）</option></select></div>' +
+            '<div class="field"><label>视频时长</label><select class="input"><option>5 秒</option><option>10 秒</option></select></div>' +
+          '</div>' +
+          '<div class="result-panel"><div class="primary-title">规格自适应说明</div><div class="sub-meta">由于该模型配置中 supportsAudio = false，试跑表单自动隐藏原生音效开关，避免误传上游不支持参数。</div></div>'
+      },
+      paraformer: {
+        name: '百炼 Paraformer v2',
+        key: 'asr.aliyun_bailian.paraformer-v2',
+        typeLabel: '语音转写',
+        submitLabel: '开始语音转写',
+        html:
+          '<div class="field-grid">' +
+            '<div class="field"><label>测试音频</label><select class="input"><option>示例：商家客服回访录音（32s）</option><option>上传本地音频（≤ 10MB）</option></select></div>' +
+            '<div class="field"><label>行业热词（模型支持）</label><input class="input" value="灵枢AI, 精华液, 满减活动" /></div>' +
+          '</div>' +
+          '<div class="result-panel"><div class="primary-title">分句时间轴与说话人（有效时长 <span class="mono">32s</span>）</div>' +
+            '<div class="seg-item"><span class="mono" style="color:var(--brand-action);font-size:12px">00:00-00:08</span><span class="pill info">说话人 1</span><span>您好，这里是星火美妆客服，回访您上周购买的精华液使用体验。</span></div>' +
+            '<div class="seg-item"><span class="mono" style="color:var(--brand-action);font-size:12px">00:09-00:18</span><span class="pill ok">说话人 2</span><span>整体挺清爽的，想问下月底满减活动什么时候开始？</span></div>' +
+          '</div>'
+      },
+      cosyvoice: {
+        name: '百炼 CosyVoice v3 Flash',
+        key: 'tts.aliyun_bailian.cosyvoice-v3-flash',
+        typeLabel: '语音合成',
+        submitLabel: '立即合成试听',
+        html:
+          '<div class="field"><label>合成文本</label><textarea class="input">欢迎来到灵枢 AI 品牌直播间，今天为大家带来春季新品限时专享福利。</textarea></div>' +
+          '<div class="field-grid">' +
+            '<div class="field"><label>音色（CosyVoice 专属内置清单）</label><select class="input"><option>龙安洋（阳光男 · longanyang · 默认）</option><option>龙安欢（元气女 · longanhuan）</option><option>龙小春（自然女 · longxiaochun）</option><option>龙老铁（东北男 · longlaotie）</option></select></div>' +
+            '<div class="field"><label>自定义复刻音色 ID（可选，覆盖下拉）</label><input class="input" placeholder="如 cosyvoice-custom-01…" /></div>' +
+          '</div>' +
+          '<div class="result-panel"><div class="primary-title">音频试听</div><div class="sub-meta">音频播放器占位（MP3 · 时长 <span class="mono">6.4s</span> · 已转存安全存储 <span class="mono">fil_01JFQ9A1C2</span>）</div>' +
+            '<div class="stat-strip"><span>计量口径：<strong>中文按双字符计费</strong></span><span>计费字符：<strong class="mono">62 字符</strong></span><span>估算成本：<strong class="mono">¥0.01</strong></span></div>' +
+          '</div>'
+      },
+      qwen_tts: {
+        name: '百炼 Qwen3-TTS Flash',
+        key: 'tts.aliyun_bailian.qwen3-tts-flash',
+        typeLabel: '语音合成',
+        submitLabel: '立即合成试听',
+        html:
+          '<div class="field"><label>合成文本</label><textarea class="input">您好，您的预约已确认，期待明天下午三点与您见面。</textarea></div>' +
+          '<div class="field-grid">' +
+            '<div class="field"><label>音色（Qwen-TTS 内置 + 自定义条目）</label><select class="input"><option>芊悦（Cherry · 阳光女 · 默认）</option><option>苏瑶（Serena · 温柔女）</option><option>晨煦（Ethan · 温暖男）</option><option>千雪（Chelsie · 二次元女）</option><option>茉兔（Momo · 活泼女）</option><option>品牌专属女声（my_brand_v1 · 自定义）</option></select></div>' +
+            '<div class="field"><label>自定义音色 ID（可选，覆盖下拉）</label><input class="input" placeholder="输入该模型自定义/新增音色 ID…" /></div>' +
+          '</div>' +
+          '<div class="result-panel"><div class="primary-title">同渠道不同模型音色隔离 + 按模型自定义音色示意</div><div class="sub-meta">同属阿里云百炼渠道，Qwen3-TTS 仅呈现自身内置音色与模型下自定义的「品牌专属女声」，且默认允许按模型输入临时自定义音色 ID。</div></div>'
+      }
+    };
+
+    function closeAll() {
+      document.getElementById('backdrop').classList.remove('open');
+      document.getElementById('drawerJob').classList.remove('open');
+      document.getElementById('drawerPlayground').classList.remove('open');
+      document.getElementById('modalRelease').classList.remove('open');
+    }
+    function switchTab(tab) {
+      ['overview', 'async', 'profiles', 'models'].forEach(function(k) {
+        document.getElementById('panel-' + k).classList.toggle('hidden', k !== tab);
+        document.getElementById('tab-' + k).setAttribute('aria-selected', k === tab ? 'true' : 'false');
+      });
+    }
+    function openJobDetail() {
+      closeAll();
+      document.getElementById('backdrop').classList.add('open');
+      document.getElementById('drawerJob').classList.add('open');
+    }
+    function openModelPlayground(id) {
+      var cfg = MODEL_CONFIGS[id] || MODEL_CONFIGS.wan_video;
+      closeAll();
+      document.getElementById('pgTitle').textContent = '试跑 · ' + cfg.name;
+      document.getElementById('pgSub').textContent = cfg.typeLabel + ' · ' + cfg.key + ' · 平台内部成本（不扣商家积分）';
+      document.getElementById('pgBody').innerHTML = cfg.html;
+      document.getElementById('pgSubmitBtn').textContent = cfg.submitLabel;
+      document.getElementById('backdrop').classList.add('open');
+      document.getElementById('drawerPlayground').classList.add('open');
+    }
+    function openReleaseModal() {
+      closeAll();
+      document.getElementById('backdrop').classList.add('open');
+      document.getElementById('modalRelease').classList.add('open');
+    }
+    function setDemo(mode, btn) {
+      document.querySelectorAll('.proto-btn').forEach(function(b) { b.classList.remove('active'); });
+      if (btn) btn.classList.add('active');
+      closeAll();
+      document.getElementById('asyncListCard').classList.toggle('hidden', mode === 'empty');
+      document.getElementById('asyncEmptyCard').classList.toggle('hidden', mode !== 'empty');
+      if (mode === 'async' || mode === 'empty' || mode === 'detail' || mode === 'release') switchTab('async');
+      if (mode === 'models' || mode.indexOf('pg-') === 0) switchTab('models');
+      if (mode === 'detail') openJobDetail();
+      if (mode === 'release') openReleaseModal();
+      if (mode === 'pg-wan') openModelPlayground('wan_video');
+      if (mode === 'pg-cog') openModelPlayground('cogvideo');
+      if (mode === 'pg-cosy') openModelPlayground('cosyvoice');
+      if (mode === 'pg-qwen') openModelPlayground('qwen_tts');
+    }
+  </script>
+</body>
+</html>

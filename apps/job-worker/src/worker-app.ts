@@ -1,4 +1,10 @@
-import { createRedisCreditGateAdapter } from '@lingshu/billing';
+import { calculateUsageMetering, createRedisCreditGateAdapter } from '@lingshu/billing';
+import {
+  createMeteringService,
+  createPgCatalogPricingStore,
+  createPricingService,
+  createRedisCatalogPricingCache,
+} from '@lingshu/core-domains/catalog-pricing';
 import {
   createCreditMaintenanceJobs,
   createCreditQueryPort,
@@ -6,6 +12,9 @@ import {
   createPgCreditStore,
 } from '@lingshu/core-domains/credit';
 import {
+  createFileQueryPort,
+  createFileScenePolicyRegistry,
+  createFileService,
   createPgFileStore,
   createStorageOrphanSweepJob,
 } from '@lingshu/core-domains/file';
@@ -36,6 +45,13 @@ import {
 } from '@lingshu/core-domains/subscription';
 import { createDbPool, modelInvocationLogRepository, withPlatformAdminTransaction } from '@lingshu/db';
 import {
+  createModelBillingAdapter,
+  createModelFileResolverAdapter,
+  createModelMediaStorageAdapter,
+  createModelRuntime,
+  type ModelRuntimeInstance,
+} from '@lingshu/model-runtime';
+import {
   createBullMqQueueRegistry,
   createBullMqWorkerHost,
   createRedisClient,
@@ -44,11 +60,13 @@ import {
   type JobHandler,
 } from '@lingshu/redis';
 import {
+  ASYNC_WORKLOAD_JOB_NAMES,
   createLogger,
   JOB_QUEUES,
   MAINTENANCE_JOB_DEFINITIONS,
   MAINTENANCE_JOB_NAMES,
   type Logger,
+  type ModelAsyncJobId,
   type TenantId,
 } from '@lingshu/shared';
 import type { JobWorkerEnv } from './config/env.js';
@@ -69,6 +87,7 @@ export interface BuildJobWorkerAppOptions {
 export interface JobWorkerApp {
   readonly logger: Logger;
   readonly queueRegistry: BullMqQueueRegistry;
+  readonly modelRuntime: ModelRuntimeInstance;
   isReady(): Promise<ReadyCheckResult>;
   start(): Promise<void>;
   close(): Promise<void>;
@@ -214,6 +233,75 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
   });
 
   const fileStore = createPgFileStore(dbPool.db);
+  const filePolicyRegistry = createFileScenePolicyRegistry();
+  filePolicyRegistry.register({
+    bizDomain: 'model_runtime',
+    bizScene: 'generated_media',
+    allowedMimeTypes: ['image/png', 'image/jpeg', 'image/webp', 'video/mp4', 'video/webm'],
+    maxSizeBytes: 300 * 1024 * 1024,
+    accessLevel: 'PRIVATE',
+  });
+  filePolicyRegistry.register({
+    bizDomain: 'model_runtime',
+    bizScene: 'generated_audio',
+    allowedMimeTypes: ['audio/mpeg', 'audio/wav', 'audio/ogg', 'audio/opus', 'audio/flac', 'audio/pcm'],
+    maxSizeBytes: 100 * 1024 * 1024,
+    accessLevel: 'PRIVATE',
+  });
+  const fileService = createFileService({
+    fileStore,
+    policyRegistry: filePolicyRegistry,
+    storageRegistry,
+    logger,
+  });
+  const fileQueryPort = createFileQueryPort({ fileStore, storageRegistry });
+
+  // 2.5 装配全模态 ModelRuntime（共享 catalog-pricing + 993 流式转存 + BullMQ 轮询队列）
+  const catalogPricingStore = createPgCatalogPricingStore(dbPool.db);
+  const catalogPricingCache = createRedisCatalogPricingCache(redisGeneral.client, logger);
+  const pricingService = createPricingService({
+    store: catalogPricingStore,
+    cache: catalogPricingCache,
+    logger,
+  });
+  const meteringService = createMeteringService({
+    pricingService,
+    creditService,
+    creditQueryPort,
+    logger,
+  });
+  const modelRuntime = createModelRuntime({
+    db: dbPool.db,
+    redis: redisGeneral.client,
+    redisLock: lock,
+    credentialSecret: env.MODEL_CREDENTIAL_SECRET,
+    webhookBaseUrl: env.MODEL_RUNTIME_WEBHOOK_BASE_URL,
+    ssrfOptions: { allowHttpForLocalMock: env.NODE_ENV !== 'production' },
+    billingPort: createModelBillingAdapter({
+      pricingService,
+      meteringService,
+      calculateUsageMetering,
+    }),
+    fileResolver: createModelFileResolverAdapter({ fileQueryPort }),
+    mediaStoragePort: createModelMediaStorageAdapter({ fileService, fileQueryPort }),
+    asyncQueuePort: {
+      async enqueuePollJob(input) {
+        await queueRegistry.enqueue(
+          JOB_QUEUES.ASYNC_WORKLOAD,
+          ASYNC_WORKLOAD_JOB_NAMES.MODEL_ASYNC_POLL,
+          {
+            traceId: input.traceId,
+            tenantId: input.tenantId,
+            idempotencyKey: `poll:${input.jobId}:${Date.now()}`,
+            triggerSource: 'event',
+            payload: { jobId: input.jobId },
+          },
+          { delayMs: input.delayMs, priority: input.priority ?? 5, attempts: 1 },
+        );
+      },
+    },
+  });
+
   const storageOrphanSweepJob = createStorageOrphanSweepJob({
     fileStore,
     storageRegistry,
@@ -284,7 +372,31 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
         });
       },
     ],
+    [
+      MAINTENANCE_JOB_NAMES.MODEL_ASYNC_RECONCILE,
+      (ctx) => {
+        const p = extractMaintenancePayload(ctx.envelope.payload);
+        return modelRuntime.client.asyncOps.reconcileStaleJobs(p.batchSize ?? 100);
+      },
+    ],
   ]);
+
+  const asyncWorkloadHandlers = new Map<string, JobHandler>([
+    [
+      ASYNC_WORKLOAD_JOB_NAMES.MODEL_ASYNC_POLL,
+      async (ctx) => {
+        const raw = ctx.envelope.payload as { jobId?: string } | null;
+        if (!raw?.jobId) return { skipped: true };
+        await modelRuntime.client.asyncOps.processPollTick(raw.jobId as ModelAsyncJobId);
+        return { ok: true, jobId: raw.jobId };
+      },
+    ],
+  ]);
+  if (opts.asyncWorkloadHandlers) {
+    for (const [name, handler] of opts.asyncWorkloadHandlers) {
+      asyncWorkloadHandlers.set(name, handler);
+    }
+  }
 
   if (opts.extraMaintenanceHandlers) {
     for (const [name, handler] of opts.extraMaintenanceHandlers) {
@@ -304,8 +416,8 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
       },
       {
         queueName: JOB_QUEUES.ASYNC_WORKLOAD,
-        concurrency: 4,
-        handlers: opts.asyncWorkloadHandlers ?? new Map(),
+        concurrency: 5,
+        handlers: asyncWorkloadHandlers,
       },
     ],
   });
@@ -316,6 +428,7 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
   return {
     logger,
     queueRegistry,
+    modelRuntime,
 
     async isReady(): Promise<ReadyCheckResult> {
       if (shuttingDown || closed) {

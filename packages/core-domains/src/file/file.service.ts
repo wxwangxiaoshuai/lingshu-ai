@@ -1,3 +1,4 @@
+import { Transform, type Readable } from 'node:stream';
 import {
   AppError,
   assertPermission,
@@ -23,6 +24,14 @@ const MIME_TO_DEFAULT_EXT: Record<string, string> = {
   'image/png': 'png',
   'image/webp': 'webp',
   'application/pdf': 'pdf',
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
+  'audio/mpeg': 'mp3',
+  'audio/wav': 'wav',
+  'audio/ogg': 'ogg',
+  'audio/opus': 'opus',
+  'audio/flac': 'flac',
+  'audio/pcm': 'pcm',
 };
 
 function extractSafeExt(fileName: string, mimeType: string): string {
@@ -41,6 +50,23 @@ export interface PresignFileRequest {
   readonly mimeType: string;
   readonly declaredSizeBytes: number;
   readonly idempotencyKey: string;
+}
+
+export interface IngestServerStreamInput {
+  readonly bizDomain: string;
+  readonly bizScene: string;
+  readonly fileName: string;
+  readonly mimeType: string;
+  readonly stream: Readable;
+  readonly contentLength?: number;
+  readonly maxSizeBytes?: number;
+  readonly idempotencyKey: string;
+}
+
+export interface IngestServerStreamOutput {
+  readonly fileId: FileId;
+  readonly sizeBytes: number;
+  readonly mimeType: string;
 }
 
 export interface FileService {
@@ -70,6 +96,11 @@ export interface FileService {
     fileId: FileId,
     ttlSeconds?: number,
   ): Promise<{ fileId: FileId; downloadUrl: string; expiresAt: string }>;
+  /** 服务端内部流式代传（供异步模型作业转存成品；跳过前端用户权限校验，按 idempotencyKey 幂等） */
+  ingestServerStream(
+    ctx: TenantContext,
+    input: IngestServerStreamInput,
+  ): Promise<IngestServerStreamOutput>;
 }
 
 function isStorageIdemUniqueViolation(err: unknown): boolean {
@@ -348,6 +379,151 @@ export function createFileService(deps: {
         fileId: record.id as FileId,
         downloadUrl: signed.downloadUrl,
         expiresAt: signed.expiresAt.toISOString(),
+      };
+    },
+
+    async ingestServerStream(ctx, input) {
+      const policy = deps.policyRegistry.getOrThrow(input.bizDomain, input.bizScene);
+      const normalizedMime = input.mimeType.split(';')[0]?.trim().toLowerCase() ?? '';
+      if (!policy.allowedMimeTypes.includes(normalizedMime)) {
+        input.stream.resume();
+        throw AppError.of({
+          code: 'FILE_POLICY_VIOLATION',
+          httpStatus: 422,
+          message: `不支持的成品文件类型：${normalizedMime}`,
+        });
+      }
+
+      const effectiveMaxBytes =
+        input.maxSizeBytes !== undefined
+          ? Math.min(input.maxSizeBytes, policy.maxSizeBytes)
+          : policy.maxSizeBytes;
+      if (input.contentLength !== undefined && input.contentLength > effectiveMaxBytes) {
+        input.stream.resume();
+        throw AppError.of({
+          code: 'FILE_POLICY_VIOLATION',
+          httpStatus: 413,
+          message: `成品文件大小超出上限（>${effectiveMaxBytes} 字节）`,
+        });
+      }
+
+      // 幂等检查：重试转存命中同一 idempotencyKey 且已 CONFIRMED 直接返回
+      const existing = await deps.fileStore.runInTenantTx(ctx.tenantId, (tx) =>
+        deps.fileStore.findByIdempotencyKey(tx, ctx.tenantId, input.idempotencyKey),
+      );
+      if (existing && existing.status === 'CONFIRMED') {
+        input.stream.resume();
+        return {
+          fileId: existing.id as FileId,
+          sizeBytes: existing.actualSizeBytes ?? existing.declaredSizeBytes,
+          mimeType: existing.actualMimeType ?? existing.declaredMimeType,
+        };
+      }
+
+      const provider = deps.storageRegistry.getDefault();
+      const now = nowFn();
+      const fileId = (existing?.id as FileId | undefined) ?? IdFactory.file();
+      const ext = extractSafeExt(input.fileName, normalizedMime);
+      const objectKey =
+        existing?.objectKey ??
+        CosPaths.tenantObject({
+          tenantId: ctx.tenantId,
+          bizDomain: policy.bizDomain,
+          bizScene: policy.bizScene,
+          fileId,
+          ext,
+          now,
+        });
+
+      // 事务外通过流式字节守卫直传对象存储（零全量缓冲）
+      let bytesRead = 0;
+      const limiter = new Transform({
+        transform(chunk: Buffer, _enc, cb) {
+          bytesRead += chunk.byteLength;
+          if (bytesRead > effectiveMaxBytes) {
+            cb(
+              AppError.of({
+                code: 'FILE_POLICY_VIOLATION',
+                httpStatus: 413,
+                message: `成品文件流超出大小上限（>${effectiveMaxBytes} 字节）`,
+              }),
+            );
+            return;
+          }
+          cb(null, chunk);
+        },
+      });
+      input.stream.on('error', (err) => limiter.destroy(err));
+      const guardedStream = input.stream.pipe(limiter);
+
+      let uploaded;
+      try {
+        uploaded = await provider.putObjectStream({
+          objectKey,
+          contentType: normalizedMime,
+          contentLength: input.contentLength,
+          body: guardedStream,
+        });
+      } catch (err) {
+        if (err instanceof AppError) throw err;
+        if (err instanceof StorageProviderUnavailableError) {
+          throw AppError.of({
+            code: 'STORAGE_PROVIDER_UNAVAILABLE',
+            httpStatus: 503,
+            retryable: true,
+            message: '对象存储流式写入服务暂时不可用',
+          });
+        }
+        throw err;
+      }
+
+      const confirmedAt = nowFn();
+      const finalRecord = await deps.fileStore.runInTenantTx(ctx.tenantId, async (tx) => {
+        const current = await deps.fileStore.findByIdempotencyKey(tx, ctx.tenantId, input.idempotencyKey);
+        if (current?.status === 'CONFIRMED') return current;
+        if (!current) {
+          await deps.fileStore.createPending(tx, {
+            id: fileId,
+            tenantId: ctx.tenantId,
+            bizDomain: policy.bizDomain,
+            bizScene: policy.bizScene,
+            providerCode: provider.getProviderCode(),
+            bucketName: provider.getBucketName(),
+            objectKey,
+            originalFileName: input.fileName.trim(),
+            declaredMimeType: normalizedMime,
+            declaredSizeBytes: uploaded.contentLength,
+            accessLevel: policy.accessLevel,
+            idempotencyKey: input.idempotencyKey,
+            uploadedBy: ctx.userId,
+            expiresAt: new Date(confirmedAt.getTime() + DEFAULT_PRESIGN_TTL_SECONDS * 1000),
+          });
+        }
+        const confirmed = await deps.fileStore.markConfirmed(tx, ctx.tenantId, (current?.id as FileId) ?? fileId, {
+          actualMimeType: normalizedMime,
+          actualSizeBytes: uploaded.contentLength,
+          etag: uploaded.etag || null,
+          confirmedAt,
+        });
+        return confirmed;
+      });
+
+      deps.logger.info(
+        {
+          traceId: ctx.traceId,
+          tenantId: ctx.tenantId,
+          fileId: finalRecord?.id ?? fileId,
+          bizDomain: policy.bizDomain,
+          bizScene: policy.bizScene,
+          sizeBytes: uploaded.contentLength,
+        },
+        '服务端流式转存 COS 成功',
+      );
+
+      return {
+        fileId: (finalRecord?.id as FileId | undefined) ?? fileId,
+        sizeBytes: uploaded.contentLength,
+        mimeType: normalizedMime,
       };
     },
   };

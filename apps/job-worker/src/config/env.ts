@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+const DEV_MODEL_CREDENTIAL_SECRET = 'lingshu-dev-model-credential-secret-32chars!';
+
 const BooleanFromEnv = z.preprocess((val) => {
   if (val === 'true' || val === true || val === '1') return true;
   if (val === 'false' || val === false || val === '0') return false;
@@ -42,6 +44,8 @@ export const JobWorkerEnvSchema = z
     CREDIT_MAX_ACTIVE_HOLDS_PER_TENANT: z.coerce.number().int().min(1).optional(),
     CREDIT_MAX_SINGLE_HOLD_POINTS: z.coerce.number().int().min(1).optional(),
     CREDIT_LOW_BALANCE_THRESHOLD_POINTS: z.coerce.number().int().min(0).optional(),
+    MODEL_CREDENTIAL_SECRET: z.string().min(16).default(DEV_MODEL_CREDENTIAL_SECRET),
+    MODEL_RUNTIME_WEBHOOK_BASE_URL: z.string().trim().optional(),
   })
   .superRefine((data, ctx) => {
     const requireNonEmpty = (key: keyof typeof data, scopeLabel: string) => {
@@ -60,6 +64,14 @@ export const JobWorkerEnvSchema = z
       requireNonEmpty('TENCENT_COS_SECRET_KEY', 'TENCENT_COS_MODE=prod');
       requireNonEmpty('TENCENT_COS_BUCKET', 'TENCENT_COS_MODE=prod');
       requireNonEmpty('TENCENT_COS_REGION', 'TENCENT_COS_MODE=prod');
+    }
+
+    if (data.NODE_ENV === 'production' && data.MODEL_CREDENTIAL_SECRET === DEV_MODEL_CREDENTIAL_SECRET) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['MODEL_CREDENTIAL_SECRET'],
+        message: '生产环境严禁使用默认 MODEL_CREDENTIAL_SECRET',
+      });
     }
 
     if (data.WECHAT_PAY_MODE === 'prod') {

@@ -16,6 +16,10 @@
       "types": "./dist/credit/index.d.ts",
       "import": "./dist/credit/index.js"
     },
+    "./catalog-pricing": {
+      "types": "./dist/catalog-pricing/index.d.ts",
+      "import": "./dist/catalog-pricing/index.js"
+    },
     "./file": {
       "types": "./dist/file/index.d.ts",
       "import": "./dist/file/index.js"

@@ -4,6 +4,7 @@ import {
   MODEL_PROTOCOL_MANIFEST,
   MODEL_TYPE_LABELS,
   MODEL_TYPES,
+  type ModelConfigJson,
   type ModelProviderPreset,
   type ModelTarget,
   type ModelType,
@@ -55,7 +56,12 @@ export interface ProviderDetailDrawerProps {
   readonly onRequestManualRegister: (providerId: string) => void;
   readonly onEditModel: (asset: AdminModelAssetDto) => void;
   readonly onConfigurePricing: (asset: AdminModelAssetDto) => void;
-  readonly onOpenPlayground: (target: ModelTarget, label: string, modelType?: ModelType) => void;
+  readonly onOpenPlayground: (
+    target: ModelTarget,
+    label: string,
+    modelType?: ModelType,
+    configJson?: ModelConfigJson,
+  ) => void;
 }
 
 /** 模型渠道接入/编辑 + 已挂载模型管理 + 一键同步厂商模型抽屉 */
@@ -355,7 +361,7 @@ export function ProviderDetailDrawer(props: ProviderDetailDrawerProps) {
                           size="sm"
                           onClick={() => {
                             props.onOpenChange(false);
-                            props.onOpenPlayground({ mode: 'model', modelKey: m.modelKey }, m.displayName, m.modelType);
+                            props.onOpenPlayground({ mode: 'model', modelKey: m.modelKey }, m.displayName, m.modelType, m.configJson);
                           }}
                         >
                           试跑

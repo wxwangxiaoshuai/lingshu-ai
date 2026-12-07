@@ -1,5 +1,7 @@
 import type {
   AutoTierRules,
+  ModelAsyncCapabilityFamily,
+  ModelAsyncJobStatus,
   ModelAttemptTrace,
   ModelBillingMode,
   ModelCapability,
@@ -98,6 +100,8 @@ export interface AdminRoutingProfileDto {
   readonly tenantTpmLimit: number;
   readonly embeddingDimensions: number | null;
   readonly allowCrossFamilyFallback: boolean;
+  readonly enableOutputModeration: boolean;
+  readonly allowVoiceFallback: boolean;
   readonly planConcurrencyJson: PlanConcurrencyMap | null;
   readonly status: ModelEntityStatus;
   readonly circuitStates: Record<string, string>;
@@ -113,7 +117,16 @@ export interface AdminOverviewMetricsDto {
     readonly totalDirectChargedPoints?: number;
     readonly totalAggregatedComputedPoints?: number;
     readonly fallbackRateBps: number;
+    readonly activeAsyncJobsCount?: number;
+    readonly asyncSuccessRate24h?: number;
+    readonly asyncFinished24h?: number;
   };
+  readonly capabilityCostBreakdown?: ReadonlyArray<{
+    readonly capabilityFamily: string;
+    readonly calls: number;
+    readonly costMicros: number;
+    readonly points: number;
+  }>;
   readonly modelDistribution: ReadonlyArray<{
     readonly modelKey: string;
     readonly calls: number;
@@ -160,6 +173,8 @@ export interface AdminInvocationSummaryDto {
   readonly computedPoints: number | null;
   readonly parentBizKey: string | null;
   readonly parentHoldId: string | null;
+  readonly asyncJobId?: string | null;
+  readonly billingMultiplierBps?: number;
   readonly costCnyMicros: number;
   readonly jsonRepairLevel: string | null;
   readonly jevCalibrated: boolean | null;
@@ -182,7 +197,196 @@ export interface DiscoveredModelItemDto {
   readonly alreadyImported: boolean;
 }
 
+export interface ModelPresetSpecDto {
+  readonly id: string;
+  readonly modelType: 'image_gen' | 'video_gen' | 'asr' | 'tts';
+  readonly protocols?: readonly ModelWireProtocol[];
+  readonly modelIdPrefixes: readonly string[];
+  readonly vendorLabel: string;
+  readonly config: Record<string, unknown>;
+}
+
+export interface AdminModelGatewayMetaDto {
+  readonly modelPresetSpecs: readonly ModelPresetSpecDto[];
+}
+
+export interface AdminAsyncJobOutputFileDto {
+  readonly fileId: string;
+  readonly mimeType: string;
+  readonly sizeBytes: number;
+  readonly width?: number;
+  readonly height?: number;
+  readonly durationSeconds?: number;
+  readonly hasAudio?: boolean;
+  readonly role?: 'primary' | 'cover';
+  readonly previewUrl?: string | null;
+}
+
+export interface AdminAsyncJobDto {
+  readonly jobId: string;
+  readonly tenantId: string;
+  readonly capabilityFamily: ModelAsyncCapabilityFamily;
+  readonly status: ModelAsyncJobStatus;
+  readonly callMode: 'profile' | 'model';
+  readonly profileKey: string | null;
+  readonly modelKey: string | null;
+  readonly protocol: ModelWireProtocol | null;
+  readonly vendorTaskId: string | null;
+  readonly billingMode: ModelBillingMode;
+  readonly holdId: string | null;
+  readonly billingMultiplierBps: number;
+  readonly cancelRequested: boolean;
+  readonly bizType: string | null;
+  readonly bizRefId: string | null;
+  readonly retriedFromJobId: string | null;
+  readonly inputSummary: Record<string, unknown>;
+  readonly outputFiles: readonly AdminAsyncJobOutputFileDto[];
+  readonly result: Record<string, unknown> | null;
+  readonly usage: Record<string, unknown> | null;
+  readonly billingSummary: {
+    readonly estimatedPoints?: number;
+    readonly chargedPoints?: number;
+    readonly computedPoints?: number | null;
+    readonly costCnyMicros?: number;
+    readonly ledgerId?: string;
+  } | null;
+  readonly fallbackTrace: readonly ModelAttemptTrace[];
+  readonly errorCode: string | null;
+  readonly errorMessage: string | null;
+  readonly pollCount: number;
+  readonly transferAttempts: number;
+  readonly nextPollAt: string | null;
+  readonly expiresAt: string;
+  readonly finishedAt: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface AdminAsyncJobHandleDto {
+  readonly jobId: string;
+  readonly status: ModelAsyncJobStatus;
+  readonly capabilityFamily: ModelAsyncCapabilityFamily;
+  readonly modelKey: string | null;
+  readonly estimatedPoints?: number;
+  readonly createdAt: string;
+}
+
 export const adminModelGatewayApi = {
+  getMeta() {
+    return adminFetch<AdminModelGatewayMetaDto>('/api/v1/admin/model-gateway/meta');
+  },
+
+  listAsyncJobs(params: {
+    page?: number;
+    pageSize?: number;
+    status?: ModelAsyncJobStatus;
+    activeOnly?: boolean;
+    capabilityFamily?: ModelAsyncCapabilityFamily;
+    tenantId?: string;
+    jobId?: string;
+  }) {
+    const q = new URLSearchParams();
+    if (params.page) q.set('page', String(params.page));
+    if (params.pageSize) q.set('pageSize', String(params.pageSize));
+    if (params.status) q.set('status', params.status);
+    if (params.activeOnly) q.set('activeOnly', 'true');
+    if (params.capabilityFamily) q.set('capabilityFamily', params.capabilityFamily);
+    if (params.tenantId) q.set('tenantId', params.tenantId);
+    if (params.jobId) q.set('jobId', params.jobId);
+    return adminFetch<PagedResult<AdminAsyncJobDto>>(`/api/v1/admin/model-gateway/async-jobs?${q.toString()}`);
+  },
+
+  getAsyncJobDetail(jobId: string) {
+    return adminFetch<AdminAsyncJobDto>(`/api/v1/admin/model-gateway/async-jobs/${encodeURIComponent(jobId)}`);
+  },
+
+  retryAsyncJob(jobId: string) {
+    return adminFetch<AdminAsyncJobHandleDto>(
+      `/api/v1/admin/model-gateway/async-jobs/${encodeURIComponent(jobId)}/retry`,
+      { method: 'POST', body: JSON.stringify({}) },
+    );
+  },
+
+  releaseAsyncJobHold(jobId: string, reason?: string) {
+    return adminFetch<AdminAsyncJobDto>(
+      `/api/v1/admin/model-gateway/async-jobs/${encodeURIComponent(jobId)}/release-hold`,
+      { method: 'POST', body: JSON.stringify({ reason }) },
+    );
+  },
+
+  playgroundMediaImage(body: {
+    target: ModelTarget;
+    prompt: string;
+    negativePrompt?: string;
+    size?: string;
+    aspectRatio?: '1:1' | '16:9' | '9:16' | '4:3' | '3:4';
+    quality?: 'standard' | 'hd' | 'ultra';
+    n?: number;
+  }) {
+    return adminFetch<AdminAsyncJobHandleDto>('/api/v1/admin/model-gateway/playground/media-image', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  playgroundMediaVideo(body: {
+    target: ModelTarget;
+    prompt: string;
+    resolution?: '480p' | '720p' | '1080p';
+    durationSeconds?: number;
+    aspectRatio?: '16:9' | '9:16' | '1:1' | '4:3' | '3:4';
+    generateAudio?: boolean;
+    firstFrameUrl?: string;
+    lastFrameUrl?: string;
+  }) {
+    return adminFetch<AdminAsyncJobHandleDto>('/api/v1/admin/model-gateway/playground/media-video', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  playgroundSpeechAsr(body: {
+    target: ModelTarget;
+    audioBase64?: string;
+    mimeType?: string;
+    fileName?: string;
+    enableDiarization?: boolean;
+    hotwords?: readonly string[];
+  }) {
+    return adminFetch<{
+      text: string;
+      segments: ReadonlyArray<{ startMs: number; endMs: number; text: string; speakerId?: string }>;
+      language?: string;
+      durationMs: number;
+      meta: { modelKey: string; latencyMs: number };
+      billingSummary?: { costCnyMicros: number };
+    }>('/api/v1/admin/model-gateway/playground/speech-asr', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  playgroundSpeechTts(body: {
+    target: ModelTarget;
+    text: string;
+    voiceId?: string;
+    speed?: number;
+    format?: 'mp3' | 'wav' | 'pcm' | 'opus' | 'aac' | 'flac';
+  }) {
+    return adminFetch<{
+      audioDataUrl: string | null;
+      mimeType: string;
+      billedChars: number;
+      charCountMode: 'unicode' | 'cjk_double';
+      voiceId: string;
+      voiceFallbackApplied: boolean;
+      meta: { modelKey: string; latencyMs: number };
+      billingSummary?: { costCnyMicros: number };
+    }>('/api/v1/admin/model-gateway/playground/speech-tts', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
   getOverviewMetrics(params: { window: '24h' | '7d' | '30d'; trafficSource: 'all' | 'merchant' | 'platform' }) {
     const q = new URLSearchParams(params);
     return adminFetch<AdminOverviewMetricsDto>(`/api/v1/admin/model-gateway/overview/metrics?${q.toString()}`);

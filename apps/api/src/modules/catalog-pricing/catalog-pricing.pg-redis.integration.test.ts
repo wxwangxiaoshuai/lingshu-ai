@@ -57,13 +57,20 @@ describe('985 架构边界与 SQL 静态约束验收 (AC-10, AC-11, NFR-03, NFR-
   );
 
   it('AC-11 & NFR-05: 985 生产源码零导入 modules/order 与 subscriptions，且零 console.log', () => {
-    const files = readdirSync(moduleDir, { recursive: true })
-      .map(String)
-      .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'));
+    const coreDomainDir = resolve(import.meta.dirname, '../../../../../packages/core-domains/src/catalog-pricing');
+    const scanDirs = [moduleDir, coreDomainDir];
+    const allFiles: Array<{ readonly dir: string; readonly rel: string }> = [];
+    for (const dir of scanDirs) {
+      for (const rel of readdirSync(dir, { recursive: true })
+        .map(String)
+        .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))) {
+        allFiles.push({ dir, rel });
+      }
+    }
 
-    expect(files.length).toBeGreaterThanOrEqual(8);
-    for (const rel of files) {
-      const content = readFileSync(join(moduleDir, rel), 'utf8');
+    expect(allFiles.length).toBeGreaterThanOrEqual(8);
+    for (const { dir, rel } of allFiles) {
+      const content = readFileSync(join(dir, rel), 'utf8');
       expect(content, `${rel} 禁止导入 modules/order`).not.toMatch(/modules\/order|\.\.\/order/);
       expect(content, `${rel} 禁止引用 subscriptions 表`).not.toMatch(/\bsubscriptions\b/);
       expect(content, `${rel} 禁止使用 console.log`).not.toMatch(/\bconsole\.log\b/);

@@ -2,6 +2,7 @@ import {
   AppError,
   DEFAULT_AUTO_TIER_RULES,
   DEFAULT_KB_INGEST_PLAN_CONCURRENCY,
+  DEFAULT_MEDIA_ASYNC_PLAN_CONCURRENCY,
   PLATFORM_TENANT_ID,
   type EmbeddingModelConfig,
   type LlmModelConfig,
@@ -279,34 +280,50 @@ export function resolveEffectiveRateLimits(
   const rpmLimit = profile?.tenantRpmLimit ?? 60;
   const tpmLimit = profile?.tenantTpmLimit ?? 200_000;
 
-  if (pool !== 'kb_ingest') {
+  if (pool !== 'kb_ingest' && pool !== 'media_async') {
     return { maxConcurrency: baseConcurrency, rpmLimit, tpmLimit };
   }
 
   const planCode: PlanCode = ctx.entitlements?.planCode ?? 'TRIAL';
+  const rawEnterpriseCap =
+    pool === 'kb_ingest'
+      ? ctx.entitlements?.kbIngestConcurrency
+      : ctx.entitlements?.mediaAsyncConcurrency;
   const customEnterpriseCap =
-    planCode === 'ENTERPRISE' &&
-    typeof ctx.entitlements?.kbIngestConcurrency === 'number' &&
-    ctx.entitlements.kbIngestConcurrency >= 1
-      ? ctx.entitlements.kbIngestConcurrency
+    planCode === 'ENTERPRISE' && typeof rawEnterpriseCap === 'number' && rawEnterpriseCap >= 1
+      ? rawEnterpriseCap
       : undefined;
 
   const profilePlanCap = profile?.planConcurrencyJson?.[planCode];
+  const defaultMap =
+    pool === 'kb_ingest' ? DEFAULT_KB_INGEST_PLAN_CONCURRENCY : DEFAULT_MEDIA_ASYNC_PLAN_CONCURRENCY;
   const maxConcurrency =
     customEnterpriseCap ??
     profilePlanCap ??
-    DEFAULT_KB_INGEST_PLAN_CONCURRENCY[planCode] ??
+    defaultMap[planCode] ??
     baseConcurrency;
 
   return { maxConcurrency, rpmLimit, tpmLimit };
 }
 
-/** 978 多模态能力候选规划（embedding / rerank / ocr / moderation 共用） */
+/** 978/977 多模态能力候选规划（embedding / rerank / ocr / moderation / image_gen / video_gen / asr / tts 共用） */
 export async function resolveModalityCandidatePlan(input: {
   readonly ctx: TenantContext;
   readonly target: ModelTarget;
-  readonly requiredCapability: 'embedding' | 'rerank' | 'ocr' | 'moderation';
+  readonly requiredCapability:
+    | 'embedding'
+    | 'rerank'
+    | 'ocr'
+    | 'moderation'
+    | 'image_gen'
+    | 'image_edit'
+    | 'video_gen'
+    | 'asr'
+    | 'tts';
   readonly expectedEmbeddingDimensions?: number;
+  readonly forcePool?: ModelResourcePool;
+  /** BR-10：同步短语音快捷入口自动将 media_async 降级映射至实时池（standard/priority），避免被长视频阻塞 */
+  readonly preferRealtimePoolForSync?: boolean;
   readonly snapshot: ModelRuntimeSnapshot;
   readonly circuitBreaker: ModelCircuitBreaker;
 }): Promise<CandidateResolutionPlan & { readonly resolvedEmbeddingDimensions?: number }> {
@@ -319,7 +336,7 @@ export async function resolveModalityCandidatePlan(input: {
 
   if (input.target.mode === 'model') {
     rawKeys = [input.target.modelKey, ...(input.target.fallbackModelKeys ?? [])];
-    pool = resolveResourcePool(input.ctx, null);
+    pool = resolveResourcePool(input.ctx, input.forcePool ?? null);
   } else {
     profile = input.snapshot.profilesByKey.get(input.target.profileKey) ?? null;
     if (!profile) {
@@ -330,7 +347,11 @@ export async function resolveModalityCandidatePlan(input: {
       });
     }
     rawKeys = profile.fixedChainJson;
-    pool = resolveResourcePool(input.ctx, profile.poolOverride);
+    const rawPool = resolveResourcePool(input.ctx, input.forcePool ?? profile.poolOverride);
+    pool =
+      input.preferRealtimePoolForSync && rawPool === 'media_async'
+        ? resolveResourcePool(input.ctx, null)
+        : rawPool;
     profileDefaults = {
       maxOutputTokens: profile.defaultMaxOutputTokens,
       attemptTimeoutMs: profile.attemptTimeoutMs,
@@ -409,6 +430,8 @@ export async function resolveModalityCandidatePlan(input: {
     estimatedInputTokens: 64,
     rateLimits,
     circuitPolicy: { failureThreshold, cooldownSeconds },
+    enableOutputModeration: profile?.enableOutputModeration ?? false,
+    allowVoiceFallback: profile?.allowVoiceFallback ?? false,
     candidates: filteredCandidates,
     resolvedEmbeddingDimensions,
   };

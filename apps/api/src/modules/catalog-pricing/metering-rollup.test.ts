@@ -12,8 +12,7 @@ import {
 import { createCreditService, type CreditServiceDeps } from '@lingshu/core-domains/credit';
 import { createInMemoryDatabaseState } from '../../../test/fixtures/in-memory-db.js';
 import { createInMemoryCreditStore } from '../../../test/fixtures/stores/credit.in-memory.store.js';
-import { createMeteringService } from './metering.service.js';
-import type { PricingService } from './pricing.service.js';
+import { createMeteringService, type PricingService } from '@lingshu/core-domains/catalog-pricing';
 
 const ctx: TenantContext = {
   traceId: IdFactory.trace() as TraceId,

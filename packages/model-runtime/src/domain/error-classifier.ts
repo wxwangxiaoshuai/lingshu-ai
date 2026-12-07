@@ -27,6 +27,8 @@ export interface ClassifiedProviderError {
   readonly code: ErrorCode;
   readonly retryable: boolean;
   readonly countsAsCircuitFailure: boolean;
+  readonly httpStatus: number | null;
+  readonly isTimeout: boolean;
   readonly appError: AppError;
 }
 
@@ -39,6 +41,8 @@ export function classifyProviderError(err: unknown, callerSignal?: AbortSignal):
       code: 'MODEL_ABORTED',
       retryable: false,
       countsAsCircuitFailure: false,
+      httpStatus: 499,
+      isTimeout: false,
       appError: AppError.of({
         code: 'MODEL_ABORTED',
         httpStatus: 499,
@@ -53,6 +57,8 @@ export function classifyProviderError(err: unknown, callerSignal?: AbortSignal):
       code: 'MODEL_STRUCTURED_OUTPUT_FAILED',
       retryable: false,
       countsAsCircuitFailure: false,
+      httpStatus: 422,
+      isTimeout: false,
       appError: AppError.of({
         code: 'MODEL_STRUCTURED_OUTPUT_FAILED',
         httpStatus: 422,
@@ -69,6 +75,8 @@ export function classifyProviderError(err: unknown, callerSignal?: AbortSignal):
       code: err.code,
       retryable: err.retryable,
       countsAsCircuitFailure: circuitFailure,
+      httpStatus: err.httpStatus,
+      isTimeout: err.httpStatus === 504,
       appError: err,
     };
   }
@@ -84,6 +92,8 @@ export function classifyProviderError(err: unknown, callerSignal?: AbortSignal):
       code: 'MODEL_PROVIDER_UNAVAILABLE',
       retryable: true,
       countsAsCircuitFailure: true,
+      httpStatus: 504,
+      isTimeout: true,
       appError: AppError.of({
         code: 'MODEL_PROVIDER_UNAVAILABLE',
         httpStatus: 504,
@@ -99,6 +109,8 @@ export function classifyProviderError(err: unknown, callerSignal?: AbortSignal):
       code: 'MODEL_PROVIDER_UNAVAILABLE',
       retryable: true,
       countsAsCircuitFailure: true,
+      httpStatus: statusCode,
+      isTimeout: false,
       appError: AppError.of({
         code: 'MODEL_PROVIDER_UNAVAILABLE',
         httpStatus: 503,
@@ -115,6 +127,8 @@ export function classifyProviderError(err: unknown, callerSignal?: AbortSignal):
       code: 'VALIDATION_FAILED',
       retryable: false,
       countsAsCircuitFailure: false,
+      httpStatus: statusCode,
+      isTimeout: false,
       appError: AppError.of({
         code: 'VALIDATION_FAILED',
         httpStatus: 422,
@@ -129,6 +143,8 @@ export function classifyProviderError(err: unknown, callerSignal?: AbortSignal):
     code: 'MODEL_PROVIDER_UNAVAILABLE',
     retryable: true,
     countsAsCircuitFailure: true,
+    httpStatus: statusCode,
+    isTimeout: false,
     appError: AppError.of({
       code: 'MODEL_PROVIDER_UNAVAILABLE',
       httpStatus: 503,

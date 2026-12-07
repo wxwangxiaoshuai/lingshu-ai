@@ -24,5 +24,6 @@ export * from './repositories/subscription.repository.js';
 export * from './repositories/compliance.repository.js';
 export * from './repositories/compliance-evolution.repository.js';
 export * from './repositories/model-runtime.repository.js';
+export * from './repositories/model-async-job.repository.js';
 export * from './seeds/compliance.seed.js';
 export * from './seeds/model-runtime.seed.js';

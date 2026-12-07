@@ -67,6 +67,7 @@ export const EnvSchema = z
     CREDIT_LOW_BALANCE_THRESHOLD_POINTS: z.coerce.number().int().min(0).optional(),
     MODEL_CREDENTIAL_SECRET: z.string().min(16).default(DEV_MODEL_CREDENTIAL_SECRET),
     MODEL_RUNTIME_L1_TTL_MS: z.coerce.number().int().min(500).max(60_000).default(5000),
+    MODEL_RUNTIME_WEBHOOK_BASE_URL: z.string().trim().optional(),
   })
   .superRefine((data, ctx) => {
     // 任意 NODE_ENV 下只要配置 WECHAT_PAY_MODE=prod 即强制 fail-fast 校验全部 8 项凭证（严禁回退 mock）

@@ -41,7 +41,7 @@ import { AdminOrderDetailDrawer } from './AdminOrderDetailDrawer';
 
 type QuickView = 'all' | 'failed' | 'conflict' | 'duplicate';
 
-const PAGE_SIZE = 20;
+const DEFAULT_PAGE_SIZE = 10;
 
 const QUICK_VIEW_OPTIONS: readonly { readonly value: QuickView; readonly label: string }[] = [
   { value: 'all', label: '全部' },
@@ -95,6 +95,7 @@ export function AdminOrdersPage() {
   const [fulfillmentFilter, setFulfillmentFilter] = useState<'all' | OrderFulfillmentStatus>('all');
   const [dateRange, setDateRange] = useState<DateRangeValue>({ from: null, to: null });
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
 
   const [items, setItems] = useState<readonly OrderSummaryDto[]>([]);
   const [total, setTotal] = useState(0);
@@ -131,7 +132,7 @@ export function AdminOrdersPage() {
               : fulfillmentFilter;
       const res = await adminOrderApi.listOrders({
         page,
-        pageSize: PAGE_SIZE,
+        pageSize,
         tenantId: appliedSearch.tenantId.trim() || undefined,
         orderId: appliedSearch.orderId.trim() || undefined,
         outTradeNo: appliedSearch.outTradeNo.trim() || undefined,
@@ -150,7 +151,7 @@ export function AdminOrdersPage() {
     } finally {
       setLoading(false);
     }
-  }, [appliedSearch, dateRange.from, dateRange.to, fulfillmentFilter, page, paymentFilter, quickView]);
+  }, [appliedSearch, dateRange.from, dateRange.to, fulfillmentFilter, page, pageSize, paymentFilter, quickView]);
 
   useEffect(() => {
     void loadOrders();
@@ -409,16 +410,18 @@ export function AdminOrdersPage() {
           </Card>
         )}
 
-        {total > PAGE_SIZE ? (
-          <div className="flex justify-end">
-            <Pagination
-              aria-label="管理端订单分页"
-              page={page}
-              pageSize={PAGE_SIZE}
-              total={total}
-              onPageChange={setPage}
-            />
-          </div>
+        {total > 0 ? (
+          <Pagination
+            aria-label="管理端订单分页"
+            page={page}
+            pageSize={pageSize}
+            total={total}
+            onPageChange={setPage}
+            onPageSizeChange={(next) => {
+              setPageSize(next);
+              setPage(1);
+            }}
+          />
         ) : null}
       </div>
 

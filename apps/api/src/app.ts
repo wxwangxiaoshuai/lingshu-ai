@@ -2,6 +2,7 @@ import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
 import {
+  calculateUsageMetering,
   createRedisCreditGateAdapter,
   type CreditGatePort,
 } from '@lingshu/billing';
@@ -16,6 +17,9 @@ import {
 } from '@lingshu/compliance';
 import { createDbPool, type DbPoolHandle } from '@lingshu/db';
 import {
+  createModelBillingAdapter,
+  createModelFileResolverAdapter,
+  createModelMediaStorageAdapter,
   createModelRuntime,
   type ModelRuntimeClient,
   type ModelRuntimeInstance,
@@ -29,7 +33,13 @@ import {
   type DistributedLockPort,
   type RedisHandle,
 } from '@lingshu/redis';
-import { ApiResult, createLogger, type JobControlPort } from '@lingshu/shared';
+import {
+  ASYNC_WORKLOAD_JOB_NAMES,
+  ApiResult,
+  JOB_QUEUES,
+  createLogger,
+  type JobControlPort,
+} from '@lingshu/shared';
 import { registerAdminJobRoutes } from './modules/job-control/admin-job.routes.js';
 import { loadEnv, type ApiEnv } from './config/env.js';
 import {
@@ -68,16 +78,18 @@ import type { CreditEventHooks } from '@lingshu/core-domains/credit';
 import { registerMerchantCreditRoutes } from './modules/credit/merchant-credit.routes.js';
 import { registerAdminCatalogRoutes } from './modules/catalog-pricing/admin-catalog.routes.js';
 import { registerAdminPricingRoutes } from './modules/catalog-pricing/admin-pricing.routes.js';
-import { createRedisCatalogPricingCache } from './modules/catalog-pricing/catalog-pricing.cache.js';
-import { createPgCatalogPricingStore } from './modules/catalog-pricing/catalog-pricing.store.js';
 import { createCatalogService, type CatalogService } from './modules/catalog-pricing/catalog.service.js';
-import type {
-  CatalogPricingCachePort,
-  CatalogPricingStorePort,
-} from './modules/catalog-pricing/domain/catalog-pricing.types.js';
 import { registerMerchantCatalogRoutes } from './modules/catalog-pricing/merchant-catalog.routes.js';
-import { createMeteringService, type MeteringService } from './modules/catalog-pricing/metering.service.js';
-import { createPricingService, type PricingService } from './modules/catalog-pricing/pricing.service.js';
+import {
+  createMeteringService,
+  createPgCatalogPricingStore,
+  createPricingService,
+  createRedisCatalogPricingCache,
+  type CatalogPricingCachePort,
+  type CatalogPricingStorePort,
+  type MeteringService,
+  type PricingService,
+} from '@lingshu/core-domains/catalog-pricing';
 import {
   createMockAliyunFourFactorAdapter,
   createProdAliyunFourFactorAdapter,
@@ -199,9 +211,8 @@ import {
   createModelRuntimeComplianceRewriteAdapter,
   createModelRuntimeSemanticReviewAdapter,
 } from './modules/compliance/adapters/model-runtime-compliance.adapters.js';
-import { createModelBillingAdapter } from './modules/model-gateway/model-billing.adapter.js';
-import { createModelFileResolverAdapter } from './modules/model-gateway/model-file-resolver.adapter.js';
 import { registerAdminModelGatewayRoutes } from './modules/model-gateway/model-gateway.routes.js';
+import { registerModelRuntimeWebhookRoutes } from './modules/model-gateway/model-runtime-webhook.routes.js';
 import {
   createModelGatewayService,
   type ModelGatewayService,
@@ -682,21 +693,61 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       const kybQueryPort = createKybQueryPort(kybStore);
       kybCenter = { kybService, kybAdminService, kybQueryPort, mockHuiyanState };
 
-      // 979 全模态模型执行底座与控制面装配（真实 PG + Redis + 985 计费中心）
+      filePolicyRegistry.register({
+        bizDomain: 'model_runtime',
+        bizScene: 'generated_media',
+        allowedMimeTypes: ['image/png', 'image/jpeg', 'image/webp', 'video/mp4', 'video/webm'],
+        maxSizeBytes: 300 * 1024 * 1024,
+        accessLevel: 'PRIVATE',
+      });
+      filePolicyRegistry.register({
+        bizDomain: 'model_runtime',
+        bizScene: 'generated_audio',
+        allowedMimeTypes: ['audio/mpeg', 'audio/wav', 'audio/ogg', 'audio/opus', 'audio/flac', 'audio/pcm'],
+        maxSizeBytes: 100 * 1024 * 1024,
+        accessLevel: 'PRIVATE',
+      });
+
+      // 979/978/977 全模态模型执行底座与控制面装配（真实 PG + Redis + 985 计费中心 + 993 COS）
       if (catalogPricingCenter) {
         const modelBillingPort = createModelBillingAdapter({
           pricingService: catalogPricingCenter.pricingService,
           meteringService: catalogPricingCenter.meteringService,
+          calculateUsageMetering,
         });
         const modelFileResolver = createModelFileResolverAdapter({
+          fileQueryPort,
+        });
+        const modelMediaStorage = createModelMediaStorageAdapter({
+          fileService,
           fileQueryPort,
         });
         const modelRuntime = createModelRuntime({
           db: dbHandle.db,
           redis: redisHandle.client,
           credentialSecret: env.MODEL_CREDENTIAL_SECRET,
+          webhookBaseUrl: env.MODEL_RUNTIME_WEBHOOK_BASE_URL,
+          ssrfOptions: { allowHttpForLocalMock: env.NODE_ENV !== 'production' },
           billingPort: modelBillingPort,
           fileResolver: modelFileResolver,
+          mediaStoragePort: modelMediaStorage,
+          asyncQueuePort: {
+            async enqueuePollJob(input) {
+              if (!ownedQueueRegistry) return;
+              await ownedQueueRegistry.enqueue(
+                JOB_QUEUES.ASYNC_WORKLOAD,
+                ASYNC_WORKLOAD_JOB_NAMES.MODEL_ASYNC_POLL,
+                {
+                  traceId: input.traceId,
+                  tenantId: input.tenantId,
+                  idempotencyKey: `poll:${input.jobId}:${Date.now()}`,
+                  triggerSource: 'event',
+                  payload: { jobId: input.jobId },
+                },
+                { delayMs: input.delayMs, priority: input.priority ?? 5, attempts: 1 },
+              );
+            },
+          },
           protocolExecutor: opts.modelProtocolExecutor,
           l1TtlMs: env.MODEL_RUNTIME_L1_TTL_MS,
         });
@@ -707,6 +758,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           runtimeClient: modelRuntime.client,
           configCache: modelRuntime.configCache,
           circuitBreaker: modelRuntime.circuitBreaker,
+          fileQueryPort,
         });
         modelRuntimeCenter = {
           runtime: modelRuntime,
@@ -975,6 +1027,18 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     },
     { prefix: '/api/v1/public' },
   );
+
+  if (dbHandle) {
+    await app.register(
+      async (webhookApp) => {
+        registerModelRuntimeWebhookRoutes(webhookApp, {
+          db: dbHandle.db,
+          jobQueuePort: ownedQueueRegistry,
+        });
+      },
+      { prefix: '/api/v1/webhooks' },
+    );
+  }
 
   app.addHook('onClose', async () => {
     isShuttingDown = true;

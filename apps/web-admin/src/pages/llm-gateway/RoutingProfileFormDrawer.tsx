@@ -60,6 +60,8 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
   const [poolOverride, setPoolOverride] = useState<'__default__' | ModelResourcePool>('__default__');
   const [embeddingDimensions, setEmbeddingDimensions] = useState('1024');
   const [allowCrossFamilyFallback, setAllowCrossFamilyFallback] = useState(false);
+  const [enableOutputModeration, setEnableOutputModeration] = useState(false);
+  const [allowVoiceFallback, setAllowVoiceFallback] = useState(false);
   const [planConc, setPlanConc] = useState({
     TRIAL: String(DEFAULT_KB_INGEST_PLAN_CONCURRENCY.TRIAL),
     LITE: String(DEFAULT_KB_INGEST_PLAN_CONCURRENCY.LITE),
@@ -92,6 +94,8 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
       setPoolOverride(p.poolOverride ?? '__default__');
       setEmbeddingDimensions(String(p.embeddingDimensions ?? 1024));
       setAllowCrossFamilyFallback(Boolean(p.allowCrossFamilyFallback));
+      setEnableOutputModeration(Boolean(p.enableOutputModeration));
+      setAllowVoiceFallback(Boolean(p.allowVoiceFallback));
       setPlanConc({
         TRIAL: String(p.planConcurrencyJson?.TRIAL ?? DEFAULT_KB_INGEST_PLAN_CONCURRENCY.TRIAL),
         LITE: String(p.planConcurrencyJson?.LITE ?? DEFAULT_KB_INGEST_PLAN_CONCURRENCY.LITE),
@@ -117,6 +121,8 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
       setPoolOverride('__default__');
       setEmbeddingDimensions('1024');
       setAllowCrossFamilyFallback(false);
+      setEnableOutputModeration(false);
+      setAllowVoiceFallback(false);
       setPlanConc({
         TRIAL: String(DEFAULT_KB_INGEST_PLAN_CONCURRENCY.TRIAL),
         LITE: String(DEFAULT_KB_INGEST_PLAN_CONCURRENCY.LITE),
@@ -234,7 +240,7 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
         : Math.max(0, Number.isNaN(parsedMaxOut) ? 0 : parsedMaxOut);
 
       const planConcurrencyJson: PlanConcurrencyMap | null =
-        poolOverride === 'kb_ingest'
+        poolOverride === 'kb_ingest' || poolOverride === 'media_async'
           ? {
               TRIAL: Math.max(1, Number.parseInt(planConc.TRIAL, 10) || 1),
               LITE: Math.max(1, Number.parseInt(planConc.LITE, 10) || 2),
@@ -242,6 +248,9 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
               ENTERPRISE: Math.max(1, Number.parseInt(planConc.ENTERPRISE, 10) || 10),
             }
           : null;
+
+      const isMediaProfile = requiredCaps.includes('image_gen') || requiredCaps.includes('video_gen');
+      const isTtsProfile = requiredCaps.includes('tts');
 
       const payload = {
         profileKey: profileKey.trim(),
@@ -265,6 +274,8 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
         poolOverride: poolOverride === '__default__' ? null : poolOverride,
         embeddingDimensions: isEmbeddingProfile ? Number.parseInt(embeddingDimensions, 10) || 1024 : null,
         allowCrossFamilyFallback: isEmbeddingProfile ? allowCrossFamilyFallback : false,
+        enableOutputModeration: isMediaProfile ? enableOutputModeration : false,
+        allowVoiceFallback: isTtsProfile ? allowVoiceFallback : false,
         planConcurrencyJson,
       };
 
@@ -576,6 +587,7 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
               onValueChange={(v) => setPoolOverride(v as '__default__' | ModelResourcePool)}
               options={[
                 { value: '__default__', label: '默认（按租户套餐自动分流在线池）' },
+                { value: 'media_async', label: MODEL_RESOURCE_POOL_LABELS.media_async },
                 { value: 'kb_ingest', label: MODEL_RESOURCE_POOL_LABELS.kb_ingest },
                 { value: 'standard', label: MODEL_RESOURCE_POOL_LABELS.standard },
                 { value: 'priority', label: MODEL_RESOURCE_POOL_LABELS.priority },
@@ -585,9 +597,39 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
           )}
         </FormField>
 
-        {poolOverride === 'kb_ingest' ? (
+        {requiredCaps.includes('image_gen') || requiredCaps.includes('video_gen') ? (
+          <div className="space-y-1">
+            <Switch
+              checked={enableOutputModeration}
+              onCheckedChange={setEnableOutputModeration}
+              label="生成成品自动安全复检"
+            />
+            <Text size="label" tone="muted">
+              开启后，生成的图片与视频封面在交付前自动经过内容安全复检，命中高风险自动拦截。
+            </Text>
+          </div>
+        ) : null}
+
+        {requiredCaps.includes('tts') ? (
+          <div className="space-y-1">
+            <Switch
+              checked={allowVoiceFallback}
+              onCheckedChange={setAllowVoiceFallback}
+              label="允许跨渠道回退默认音色"
+            />
+            <Text size="label" tone="muted">
+              关闭时，指定音色在主渠道失败后不会静默切换为其他渠道默认音色，避免声音突变。
+            </Text>
+          </div>
+        ) : null}
+
+        {poolOverride === 'kb_ingest' || poolOverride === 'media_async' ? (
           <div className="space-y-2">
-            <Text size="label" weight="medium">按订阅套餐分档并发上限（单租户同时入库任务数）</Text>
+            <Text size="label" weight="medium">
+              {poolOverride === 'media_async'
+                ? '按订阅套餐分档并发上限（单租户同时在途媒资异步任务数）'
+                : '按订阅套餐分档并发上限（单租户同时入库任务数）'}
+            </Text>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {(['TRIAL', 'LITE', 'PRO', 'ENTERPRISE'] as const).map((tier) => (
                 <FormField

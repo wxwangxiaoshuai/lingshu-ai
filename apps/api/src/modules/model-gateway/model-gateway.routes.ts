@@ -1,11 +1,19 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
   ApiResult,
   AppError,
   AutoTierRulesSchema,
+  MODEL_ASYNC_CAPABILITY_FAMILY_LABELS,
+  MODEL_ASYNC_JOB_STATUS_LABELS,
   MODEL_PROTOCOL_MANIFEST,
   MODEL_SEGMENT_PATTERN,
+  MODEL_TYPE_MANIFEST,
+  ModelAsyncCapabilityFamilySchema,
+  ModelAsyncJobIdSchema,
+  ModelAsyncJobStatusSchema,
   ModelAssetIdSchema,
   ModelBillingModeSchema,
   ModelCapabilitySchema,
@@ -24,7 +32,12 @@ import {
   RoutingModeSchema,
   type TenantContext,
 } from '@lingshu/shared';
-import { cosineSimilarity, SERVICE_PROVIDER_PRESETS, type ModelRuntimeClient } from '@lingshu/model-runtime';
+import {
+  cosineSimilarity,
+  MODEL_PRESET_SPECS,
+  SERVICE_PROVIDER_PRESETS,
+  type ModelRuntimeClient,
+} from '@lingshu/model-runtime';
 import type { AuthGuards } from '../../plugins/auth-guard.js';
 import type { ModelGatewayService } from './model-gateway.service.js';
 
@@ -102,7 +115,7 @@ const ProfileBodySchema = z.object({
   autoTierRulesJson: AutoTierRulesSchema.nullable().optional(),
   defaultMaxOutputTokens: z.coerce.number().int().min(0).max(1_000_000).optional(),
   attemptTimeoutMs: z.coerce.number().int().min(3_000).max(120_000).optional(),
-  totalTimeoutMs: z.coerce.number().int().min(5_000).max(180_000).optional(),
+  totalTimeoutMs: z.coerce.number().int().min(5_000).max(3_600_000).optional(),
   circuitFailureThreshold: z.coerce.number().int().min(1).max(50).optional(),
   circuitCooldownSeconds: z.coerce.number().int().min(10).max(600).optional(),
   poolOverride: ModelResourcePoolSchema.nullable().optional(),
@@ -111,6 +124,8 @@ const ProfileBodySchema = z.object({
   tenantTpmLimit: z.coerce.number().int().min(1000).max(50_000_000).optional(),
   embeddingDimensions: z.coerce.number().int().min(64).max(8192).nullable().optional(),
   allowCrossFamilyFallback: z.boolean().optional(),
+  enableOutputModeration: z.boolean().optional(),
+  allowVoiceFallback: z.boolean().optional(),
   planConcurrencyJson: PlanConcurrencyMapSchema.nullable().optional(),
   status: ModelEntityStatusSchema.optional(),
 });
@@ -131,9 +146,27 @@ const PlaygroundRerankBodySchema = z.object({
 
 const PLAYGROUND_OCR_ALLOWED_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']);
 const PLAYGROUND_MAX_FILE_BYTES = 5 * 1024 * 1024;
-// 1x1 透明 PNG 受控示例图（避免外部网络依赖与真实客户隐私）
+// 1x1 透明 PNG 兜底占位（仅用于找不到内置 PNG 样例文件时兜底）
 const SAMPLE_PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+/** 读取文档解析内置受控 PNG 样例（避免 1x1 占位图被智谱 GLM-OCR 等版面引擎以 HTTP 400 拒绝） */
+function loadOcrSamplePng(sampleId: 'menu_table' | 'invoice_scan' | undefined): {
+  readonly buffer: Buffer;
+  readonly fileName: string;
+} {
+  const fileName = sampleId === 'invoice_scan' ? 'sample-invoice.png' : 'sample-menu.png';
+  const candidatePaths = [
+    fileURLToPath(new URL(`./samples/${fileName}`, import.meta.url)),
+    fileURLToPath(new URL(`../../src/modules/model-gateway/samples/${fileName}`, import.meta.url)),
+  ];
+  for (const p of candidatePaths) {
+    if (existsSync(p)) {
+      return { buffer: readFileSync(p), fileName };
+    }
+  }
+  return { buffer: Buffer.from(SAMPLE_PNG_BASE64, 'base64'), fileName };
+}
 
 const PlaygroundOcrBodySchema = z.object({
   target: ModelTargetSchema,
@@ -232,6 +265,55 @@ export function registerAdminModelGatewayRoutes(
   // 2. 供应商预设与渠道管理 + 探活 + 厂商模型同步导入
   app.get('/model-gateway/presets', { preHandler: [readGuard] }, async (req) => {
     return ApiResult.ok(SERVICE_PROVIDER_PRESETS, req.traceId);
+  });
+
+  app.get('/model-gateway/meta', { preHandler: [readGuard] }, async (req) => {
+    return ApiResult.ok(
+      {
+        modelPresetSpecs: MODEL_PRESET_SPECS,
+        modelTypeManifest: MODEL_TYPE_MANIFEST,
+        protocolManifest: MODEL_PROTOCOL_MANIFEST,
+        asyncJobStatusLabels: MODEL_ASYNC_JOB_STATUS_LABELS,
+        asyncCapabilityFamilyLabels: MODEL_ASYNC_CAPABILITY_FAMILY_LABELS,
+      },
+      req.traceId,
+    );
+  });
+
+  // 2.5 全平台异步模型作业监控与运维（977 FR-10）
+  app.get('/model-gateway/async-jobs', { preHandler: [readGuard] }, async (req) => {
+    const q = z
+      .object({
+        page: z.coerce.number().int().min(1).default(1),
+        pageSize: z.coerce.number().int().min(1).max(100).default(20),
+        status: ModelAsyncJobStatusSchema.optional(),
+        activeOnly: z.coerce.boolean().optional(),
+        capabilityFamily: ModelAsyncCapabilityFamilySchema.optional(),
+        tenantId: z.string().trim().optional(),
+        jobId: z.string().trim().optional(),
+      })
+      .parse(req.query);
+    const { items, total } = await deps.service.listAsyncJobs(q);
+    return ApiResult.ok(PagedResult.of(items, { page: q.page, pageSize: q.pageSize, total }), req.traceId);
+  });
+
+  app.get('/model-gateway/async-jobs/:jobId', { preHandler: [readGuard] }, async (req) => {
+    const { jobId } = z.object({ jobId: ModelAsyncJobIdSchema }).parse(req.params);
+    const data = await deps.service.getAsyncJobDetail(req.tenantContext!, jobId);
+    return ApiResult.ok(data, req.traceId);
+  });
+
+  app.post('/model-gateway/async-jobs/:jobId/retry', { preHandler: [manageGuard] }, async (req) => {
+    const { jobId } = z.object({ jobId: ModelAsyncJobIdSchema }).parse(req.params);
+    const data = await deps.service.retryAsyncJob(req.tenantContext!, jobId);
+    return ApiResult.ok(data, req.traceId);
+  });
+
+  app.post('/model-gateway/async-jobs/:jobId/release-hold', { preHandler: [manageGuard] }, async (req) => {
+    const { jobId } = z.object({ jobId: ModelAsyncJobIdSchema }).parse(req.params);
+    const body = z.object({ reason: z.string().trim().max(200).optional() }).parse(req.body ?? {});
+    const data = await deps.service.releaseAsyncJobHold(req.tenantContext!, jobId, body.reason);
+    return ApiResult.ok(data, req.traceId);
   });
 
   app.get('/model-gateway/providers', { preHandler: [readGuard] }, async (req) => {
@@ -489,9 +571,10 @@ export function registerAdminModelGatewayRoutes(
       }
       fileName = body.fileName ?? 'playground-upload';
     } else {
-      buffer = Buffer.from(SAMPLE_PNG_BASE64, 'base64');
+      const sample = loadOcrSamplePng(body.sampleId);
+      buffer = sample.buffer;
       mimeType = 'image/png';
-      fileName = body.sampleId === 'invoice_scan' ? 'sample-invoice.png' : 'sample-menu.png';
+      fileName = sample.fileName;
     }
 
     const res = await deps.runtimeClient.ocr.parse(ctx, {
@@ -525,5 +608,127 @@ export function registerAdminModelGatewayRoutes(
       items,
     });
     return ApiResult.ok(res, req.traceId);
+  });
+
+  // 977 新增 4 个媒资与语音试跑端点（强制 PLATFORM_TENANT_ID / COST_ONLY）
+  app.post('/model-gateway/playground/media-image', { preHandler: [manageGuard] }, async (req) => {
+    const body = z
+      .object({
+        target: ModelTargetSchema,
+        prompt: z.string().trim().min(1).max(4_000),
+        negativePrompt: z.string().trim().max(2_000).optional(),
+        size: z.string().trim().max(24).optional(),
+        aspectRatio: z.enum(['1:1', '16:9', '9:16', '4:3', '3:4']).optional(),
+        quality: z.enum(['standard', 'hd', 'ultra']).default('standard'),
+        n: z.coerce.number().int().min(1).max(4).default(1),
+      })
+      .parse(req.body);
+    const ctx = buildPlatformPlaygroundCtx(req.tenantContext!);
+    const handle = await deps.runtimeClient.media.submitImageJob(ctx, {
+      target: body.target,
+      idempotencyKey: `pg_img:${ctx.traceId}`,
+      prompt: body.prompt,
+      negativePrompt: body.negativePrompt,
+      size: body.size,
+      aspectRatio: body.aspectRatio,
+      quality: body.quality,
+      n: body.n,
+    });
+    return ApiResult.ok(handle, req.traceId);
+  });
+
+  app.post('/model-gateway/playground/media-video', { preHandler: [manageGuard] }, async (req) => {
+    const body = z
+      .object({
+        target: ModelTargetSchema,
+        prompt: z.string().trim().min(1).max(4_000),
+        resolution: z.enum(['480p', '720p', '1080p']).default('720p'),
+        durationSeconds: z.coerce.number().int().min(1).max(30).default(5),
+        aspectRatio: z.enum(['16:9', '9:16', '1:1', '4:3', '3:4']).optional(),
+        generateAudio: z.boolean().default(false),
+        firstFrameUrl: z.string().trim().optional(),
+        lastFrameUrl: z.string().trim().optional(),
+      })
+      .parse(req.body);
+    const ctx = buildPlatformPlaygroundCtx(req.tenantContext!);
+    const handle = await deps.runtimeClient.media.submitVideoJob(ctx, {
+      target: body.target,
+      idempotencyKey: `pg_vid:${ctx.traceId}`,
+      prompt: body.prompt,
+      resolution: body.resolution,
+      durationSeconds: body.durationSeconds,
+      aspectRatio: body.aspectRatio,
+      generateAudio: body.generateAudio,
+      firstFrame: body.firstFrameUrl ? { imageUrl: body.firstFrameUrl } : undefined,
+      lastFrame: body.lastFrameUrl ? { imageUrl: body.lastFrameUrl } : undefined,
+    });
+    return ApiResult.ok(handle, req.traceId);
+  });
+
+  app.post('/model-gateway/playground/speech-asr', { preHandler: [manageGuard] }, async (req) => {
+    const body = z
+      .object({
+        target: ModelTargetSchema,
+        audioBase64: z.string().max(15_000_000).optional(),
+        mimeType: z.string().trim().default('audio/wav'),
+        fileName: z.string().trim().max(128).default('sample.wav'),
+        enableDiarization: z.boolean().default(false),
+        hotwords: z.array(z.string().trim().min(1)).max(32).optional(),
+      })
+      .parse(req.body);
+    const ctx = buildPlatformPlaygroundCtx(req.tenantContext!);
+    const cleanBase64 = body.audioBase64?.replace(/^data:[^;]+;base64,/, '');
+    const buffer = cleanBase64
+      ? Buffer.from(cleanBase64, 'base64')
+      : Buffer.from('UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=', 'base64');
+    if (buffer.byteLength > 10 * 1024 * 1024) {
+      throw AppError.validation({ audioBase64: ['试跑音频大小不能超过 10MB'] });
+    }
+    const res = await deps.runtimeClient.speech.transcribe(ctx, {
+      target: body.target,
+      idempotencyKey: `pg_asr:${ctx.traceId}`,
+      source: { buffer, mimeType: body.mimeType, fileName: body.fileName },
+      enableDiarization: body.enableDiarization,
+      hotwords: body.hotwords,
+    });
+    return ApiResult.ok(res, req.traceId);
+  });
+
+  app.post('/model-gateway/playground/speech-tts', { preHandler: [manageGuard] }, async (req) => {
+    const body = z
+      .object({
+        target: ModelTargetSchema,
+        text: z.string().trim().min(1).max(2_000),
+        voiceId: z.string().trim().max(96).optional(),
+        speed: z.coerce.number().min(0.5).max(2.0).default(1.0),
+        format: z.enum(['mp3', 'wav', 'pcm', 'opus', 'aac', 'flac']).default('mp3'),
+      })
+      .parse(req.body);
+    const ctx = buildPlatformPlaygroundCtx(req.tenantContext!);
+    const res = await deps.runtimeClient.speech.synthesize(ctx, {
+      target: body.target,
+      idempotencyKey: `pg_tts:${ctx.traceId}`,
+      text: body.text,
+      voiceId: body.voiceId || undefined,
+      speed: body.speed,
+      format: body.format,
+      saveToCos: false,
+    });
+    const audioDataUrl = res.audioBuffer
+      ? `data:${res.mimeType};base64,${res.audioBuffer.toString('base64')}`
+      : null;
+    return ApiResult.ok(
+      {
+        audioDataUrl,
+        mimeType: res.mimeType,
+        billedChars: res.billedChars,
+        charCountMode: res.charCountMode,
+        voiceId: res.voiceId,
+        voiceFallbackApplied: res.voiceFallbackApplied,
+        meta: res.meta,
+        billingSummary: res.billingSummary,
+      },
+      req.traceId,
+    );
   });
 }

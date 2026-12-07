@@ -225,15 +225,18 @@ export async function executeModalityWithGovernance<T>(
     readonly ctx: TenantContext;
     readonly target: ModelTarget;
     readonly idempotencyKey: string;
-    readonly requiredCapability: 'embedding' | 'rerank' | 'ocr' | 'moderation';
+    readonly requiredCapability: 'embedding' | 'rerank' | 'ocr' | 'moderation' | 'asr' | 'tts';
     readonly capabilityFamily:
       | 'embedding.embed'
       | 'embedding.embedBatch'
       | 'rerank.rerank'
       | 'ocr.parse'
-      | 'moderation.check';
+      | 'moderation.check'
+      | 'speech.asr'
+      | 'speech.tts';
     readonly billingContext?: SubCallBillingContext;
     readonly expectedEmbeddingDimensions?: number;
+    readonly preferRealtimePoolForSync?: boolean;
     readonly redactedRequestSummary: unknown;
     readonly estimateForMode: (
       meterMode: PricingMeterMode,
@@ -245,6 +248,7 @@ export async function executeModalityWithGovernance<T>(
       attemptSignal: AbortSignal,
       reportPartialUsage: (partial: ModalityPartialProgress) => void,
       resolvedEmbeddingDimensions?: number,
+      attemptMeta?: { readonly attemptIndex: number; readonly allowVoiceFallback: boolean },
     ) => Promise<ModalityAttemptOutcome<T>>;
   },
 ): Promise<{
@@ -263,6 +267,7 @@ export async function executeModalityWithGovernance<T>(
     target: params.target,
     requiredCapability: params.requiredCapability,
     expectedEmbeddingDimensions: params.expectedEmbeddingDimensions,
+    preferRealtimePoolForSync: params.preferRealtimePoolForSync,
     snapshot,
     circuitBreaker: deps.circuitBreaker,
   });
@@ -398,6 +403,7 @@ export async function executeModalityWithGovernance<T>(
             lastAttemptPartialProgress = p;
           },
           plan.resolvedEmbeddingDimensions,
+          { attemptIndex: idx, allowVoiceFallback: plan.allowVoiceFallback ?? false },
         );
       } catch (err) {
         const classified = classifyProviderError(err, params.signal);

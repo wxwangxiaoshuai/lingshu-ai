@@ -10,7 +10,11 @@ import {
   sanitizeModelSlug,
   type AutoTierRules,
   type EmbeddingModelConfig,
+  type FileId,
   type ModelAssetId,
+  type ModelAsyncCapabilityFamily,
+  type ModelAsyncJobId,
+  type ModelAsyncJobStatus,
   type ModelBillingMode,
   type ModelCapability,
   type ModelConfigJson,
@@ -26,10 +30,12 @@ import {
   type PricingMeterEntity,
   type RoutingMode,
   type TenantContext,
+  type TenantId,
 } from '@lingshu/shared';
 import {
   auditRepository,
   modelAssetRepository,
+  modelAsyncJobRepository,
   modelInvocationLogRepository,
   modelProviderRepository,
   modelRoutingProfileRepository,
@@ -42,11 +48,13 @@ import {
   decryptApiKey,
   encryptApiKey,
   maskApiKey,
+  toAsyncJobSnapshot,
   type ModelCircuitBreaker,
   type ModelConfigCache,
   type ModelRuntimeClient,
 } from '@lingshu/model-runtime';
-import type { PricingService } from '../catalog-pricing/pricing.service.js';
+import type { PricingService } from '@lingshu/core-domains/catalog-pricing';
+import type { FileQueryPort } from '@lingshu/core-domains/file';
 
 export interface ModelGatewayServiceDeps {
   readonly db: LingShuDb;
@@ -55,6 +63,7 @@ export interface ModelGatewayServiceDeps {
   readonly runtimeClient: ModelRuntimeClient;
   readonly configCache: ModelConfigCache;
   readonly circuitBreaker: ModelCircuitBreaker;
+  readonly fileQueryPort?: FileQueryPort;
 }
 
 export type ModelGatewayService = ReturnType<typeof createModelGatewayService>;
@@ -720,6 +729,8 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
         readonly tenantTpmLimit?: number;
         readonly embeddingDimensions?: number | null;
         readonly allowCrossFamilyFallback?: boolean;
+        readonly enableOutputModeration?: boolean;
+        readonly allowVoiceFallback?: boolean;
         readonly planConcurrencyJson?: PlanConcurrencyMap | null;
         readonly status?: ModelEntityStatus;
       },
@@ -876,11 +887,16 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
     }) {
       const hours = input.window === '24h' ? 24 : input.window === '7d' ? 168 : 720;
       const since = new Date(Date.now() - hours * 60 * 60 * 1000);
-      const rows = await withPlatformAdminTransaction(deps.db, (tx) =>
-        modelInvocationLogRepository.listMetricsWindowPlatform(tx, {
-          since,
-          trafficSource: input.trafficSource,
-        }),
+      const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
+      const [rows, activeAsyncJobsCount, async24h] = await withPlatformAdminTransaction(deps.db, (tx) =>
+        Promise.all([
+          modelInvocationLogRepository.listMetricsWindowPlatform(tx, {
+            since,
+            trafficSource: input.trafficSource,
+          }),
+          modelAsyncJobRepository.countActivePlatform(tx),
+          modelAsyncJobRepository.getSuccessRate24hPlatform(tx, since24h),
+        ]),
       );
 
       const totalCalls = rows.length;
@@ -900,8 +916,14 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
         { calls: number; costMicros: number; points: number; directPoints: number; aggregatedPoints: number }
       >();
       const byBucket = new Map<string, { calls: number; fallbacks: number }>();
+      const byCapability = new Map<string, { calls: number; costMicros: number; points: number }>();
 
       for (const r of rows) {
+        const cap = byCapability.get(r.capabilityFamily) ?? { calls: 0, costMicros: 0, points: 0 };
+        cap.calls += 1;
+        cap.costMicros += r.costCnyMicros;
+        cap.points += r.chargedPoints + (r.computedPoints ?? 0);
+        byCapability.set(r.capabilityFamily, cap);
         const m = byModel.get(r.modelKey) ?? { calls: 0, costMicros: 0, tokens: 0 };
         m.calls += 1;
         m.costMicros += r.costCnyMicros;
@@ -934,7 +956,13 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
           totalDirectChargedPoints,
           totalAggregatedComputedPoints,
           fallbackRateBps: totalCalls > 0 ? Math.round((fallbackCalls / totalCalls) * 10_000) : 0,
+          activeAsyncJobsCount,
+          asyncSuccessRate24h: async24h.successRate,
+          asyncFinished24h: async24h.totalFinished,
         },
+        capabilityCostBreakdown: [...byCapability.entries()]
+          .map(([capabilityFamily, v]) => ({ capabilityFamily, ...v }))
+          .sort((a, b) => b.costMicros - a.costMicros),
         modelDistribution: [...byModel.entries()]
           .map(([modelKey, v]) => ({ modelKey, ...v }))
           .sort((a, b) => b.calls - a.calls)
@@ -976,6 +1004,75 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
       );
       if (!row) throw AppError.notFound('调用记录不存在');
       return row;
+    },
+
+    /** 5. 全平台异步模型作业监控、成品预览与人工止损（977 FR-10） */
+    async listAsyncJobs(filter: {
+      readonly page: number;
+      readonly pageSize: number;
+      readonly status?: ModelAsyncJobStatus;
+      readonly activeOnly?: boolean;
+      readonly capabilityFamily?: ModelAsyncCapabilityFamily;
+      readonly tenantId?: string;
+      readonly jobId?: string;
+    }) {
+      const { items, total } = await withPlatformAdminTransaction(deps.db, (tx) =>
+        modelAsyncJobRepository.listPagePlatform(tx, filter),
+      );
+      return { items: items.map(toAsyncJobSnapshot), total };
+    },
+
+    async getAsyncJobDetail(ctx: TenantContext, jobId: ModelAsyncJobId) {
+      const row = await withPlatformAdminTransaction(deps.db, (tx) =>
+        modelAsyncJobRepository.findByIdPlatform(tx, jobId),
+      );
+      if (!row) {
+        throw AppError.of({ code: 'MODEL_ASYNC_JOB_NOT_FOUND', httpStatus: 404, message: '异步模型作业不存在' });
+      }
+      const snapshot = toAsyncJobSnapshot(row);
+      const previewFiles = await Promise.all(
+        snapshot.outputFiles.map(async (f) => {
+          if (!deps.fileQueryPort) return { ...f, previewUrl: null as string | null };
+          try {
+            const signed = await deps.fileQueryPort.getSignedReadUrl(row.tenantId as TenantId, f.fileId as FileId, 300);
+            return { ...f, previewUrl: signed.url };
+          } catch {
+            return { ...f, previewUrl: null as string | null };
+          }
+        }),
+      );
+      if (previewFiles.some((f) => f.previewUrl !== null)) {
+        await writeAudit(ctx, 'model_gateway.async_job.preview', 'model_async_job', row.id, {
+          targetTenantId: row.tenantId,
+          fileCount: previewFiles.length,
+        });
+      }
+      return { ...snapshot, outputFiles: previewFiles };
+    },
+
+    async retryAsyncJob(ctx: TenantContext, jobId: ModelAsyncJobId) {
+      const handle = await deps.runtimeClient.asyncOps.retryJobPlatform(jobId, {
+        userId: ctx.userId,
+        traceId: ctx.traceId,
+      });
+      await writeAudit(ctx, 'model_gateway.async_job.retry', 'model_async_job', jobId, {
+        newJobId: handle.jobId,
+      });
+      return handle;
+    },
+
+    async releaseAsyncJobHold(ctx: TenantContext, jobId: ModelAsyncJobId, reason?: string) {
+      const updated = await deps.runtimeClient.asyncOps.releaseStuckHoldPlatform(jobId, {
+        userId: ctx.userId,
+        traceId: ctx.traceId,
+        reason,
+      });
+      await writeAudit(ctx, 'model_gateway.async_job.release_hold', 'model_async_job', jobId, {
+        targetTenantId: updated.tenantId,
+        holdId: updated.holdId,
+        reason: reason ?? '管理员人工释放预扣',
+      });
+      return updated;
     },
   };
 }

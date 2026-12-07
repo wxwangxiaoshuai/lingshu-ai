@@ -73,6 +73,8 @@ export interface ModelInvocationLogSummaryRow {
   readonly computedPoints: number | null;
   readonly parentBizKey: string | null;
   readonly parentHoldId: string | null;
+  readonly asyncJobId: string | null;
+  readonly billingMultiplierBps: number;
   readonly costCnyMicros: number;
   readonly costUnpriced: boolean;
   readonly jsonRepairLevel: JsonRepairLevel | null;
@@ -378,6 +380,8 @@ export const modelRoutingProfileRepository = {
       readonly tenantTpmLimit?: number;
       readonly embeddingDimensions?: number | null;
       readonly allowCrossFamilyFallback?: boolean;
+      readonly enableOutputModeration?: boolean;
+      readonly allowVoiceFallback?: boolean;
       readonly planConcurrencyJson?: PlanConcurrencyMap | null;
       readonly status?: ModelEntityStatus;
       readonly createdBy: UserId;
@@ -410,6 +414,8 @@ export const modelRoutingProfileRepository = {
         tenantTpmLimit: input.tenantTpmLimit ?? 200_000,
         embeddingDimensions: input.embeddingDimensions ?? null,
         allowCrossFamilyFallback: input.allowCrossFamilyFallback ?? false,
+        enableOutputModeration: input.enableOutputModeration ?? false,
+        allowVoiceFallback: input.allowVoiceFallback ?? false,
         planConcurrencyJson: input.planConcurrencyJson ?? null,
         status: input.status ?? 'ACTIVE',
         createdBy: input.createdBy,
@@ -443,6 +449,8 @@ export const modelRoutingProfileRepository = {
       readonly tenantTpmLimit?: number;
       readonly embeddingDimensions?: number | null;
       readonly allowCrossFamilyFallback?: boolean;
+      readonly enableOutputModeration?: boolean;
+      readonly allowVoiceFallback?: boolean;
       readonly planConcurrencyJson?: PlanConcurrencyMap | null;
       readonly status?: ModelEntityStatus;
       readonly updatedBy: UserId;
@@ -471,6 +479,8 @@ export const modelRoutingProfileRepository = {
         ...(input.tenantTpmLimit !== undefined ? { tenantTpmLimit: input.tenantTpmLimit } : {}),
         ...(input.embeddingDimensions !== undefined ? { embeddingDimensions: input.embeddingDimensions } : {}),
         ...(input.allowCrossFamilyFallback !== undefined ? { allowCrossFamilyFallback: input.allowCrossFamilyFallback } : {}),
+        ...(input.enableOutputModeration !== undefined ? { enableOutputModeration: input.enableOutputModeration } : {}),
+        ...(input.allowVoiceFallback !== undefined ? { allowVoiceFallback: input.allowVoiceFallback } : {}),
         ...(input.planConcurrencyJson !== undefined ? { planConcurrencyJson: input.planConcurrencyJson } : {}),
         ...(input.status !== undefined ? { status: input.status } : {}),
         updatedBy: input.updatedBy,
@@ -534,6 +544,8 @@ export interface InsertModelInvocationLogInput {
   readonly computedPoints?: number | null;
   readonly parentBizKey?: string | null;
   readonly parentHoldId?: string | null;
+  readonly asyncJobId?: string | null;
+  readonly billingMultiplierBps?: number;
   readonly costCnyMicros: number;
   readonly costUnpriced: boolean;
   readonly jsonRepairLevel?: JsonRepairLevel | null;
@@ -575,6 +587,8 @@ const SUMMARY_COLUMNS = {
   computedPoints: modelInvocationLogs.computedPoints,
   parentBizKey: modelInvocationLogs.parentBizKey,
   parentHoldId: modelInvocationLogs.parentHoldId,
+  asyncJobId: modelInvocationLogs.asyncJobId,
+  billingMultiplierBps: modelInvocationLogs.billingMultiplierBps,
   costCnyMicros: modelInvocationLogs.costCnyMicros,
   costUnpriced: modelInvocationLogs.costUnpriced,
   jsonRepairLevel: modelInvocationLogs.jsonRepairLevel,
@@ -618,6 +632,8 @@ export const modelInvocationLogRepository = {
       computedPoints: input.computedPoints ?? null,
       parentBizKey: input.parentBizKey ?? null,
       parentHoldId: input.parentHoldId ?? null,
+      asyncJobId: input.asyncJobId ?? null,
+      billingMultiplierBps: input.billingMultiplierBps ?? 10_000,
       costCnyMicros: input.costCnyMicros,
       costUnpriced: input.costUnpriced,
       jsonRepairLevel: input.jsonRepairLevel ?? null,
@@ -766,6 +782,7 @@ export const modelInvocationLogRepository = {
   ): Promise<
     Array<{
       readonly status: ModelInvocationStatus;
+      readonly capabilityFamily: string;
       readonly modelKey: string;
       readonly profileKey: string | null;
       readonly fallbackCount: number;
@@ -788,6 +805,7 @@ export const modelInvocationLogRepository = {
     const rows = await tx
       .select({
         status: modelInvocationLogs.status,
+        capabilityFamily: modelInvocationLogs.capabilityFamily,
         modelKey: modelInvocationLogs.modelKey,
         profileKey: modelInvocationLogs.profileKey,
         fallbackTraceJson: modelInvocationLogs.fallbackTraceJson,
@@ -807,6 +825,7 @@ export const modelInvocationLogRepository = {
 
     return rows.map((r) => ({
       status: r.status,
+      capabilityFamily: r.capabilityFamily,
       modelKey: r.modelKey,
       profileKey: r.profileKey,
       fallbackCount: Math.max(0, (r.fallbackTraceJson?.length ?? 1) - 1),

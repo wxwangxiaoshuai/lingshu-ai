@@ -1,0 +1,1090 @@
+import { createHash, randomBytes } from 'node:crypto';
+import {
+  AppError,
+  IdFactory,
+  PLATFORM_TENANT_ID,
+  type ImageGenModelConfig,
+  type ModelAsyncCapabilityFamily,
+  type ModelAsyncJobId,
+  type ModelAttemptTrace,
+  type ModelBillingMode,
+  type ModelTarget,
+  type TenantContext,
+  type TenantId,
+  type TraceId,
+  type TtsModelConfig,
+  type UserId,
+} from '@lingshu/shared';
+import {
+  modelAsyncJobRepository,
+  withPlatformAdminTransaction,
+  withTenantTransaction,
+  type ModelAsyncJobRow,
+} from '@lingshu/db';
+import type {
+  AsyncJobHandle,
+  ModelAsyncJobSnapshot,
+  ResolvedModelCandidate,
+  SubCallBillingContext,
+} from '../types.js';
+import { resolveModalityCandidatePlan } from './candidate-planner.js';
+import { classifyProviderError } from '../domain/error-classifier.js';
+import {
+  resolveImageMultiplierBps,
+  scaleUnitsByMultiplierBps,
+  toAsrBilledSeconds,
+  toTtsKiloCharUnits,
+  countTtsChars,
+} from '../domain/media-metering.js';
+import {
+  ASYNC_MODALITY_MAX_LIFETIME_SEC,
+  INITIAL_HOLD_TTL_SEC,
+  MAX_TRANSFER_RETRIES,
+  MEDIA_MAX_BYTES,
+  buildWebhookUrlIfEnabled,
+  finalizeJobAsTerminal,
+  isAsyncJobIdemUniqueViolation,
+  isTerminalAsyncStatus,
+  nextPollDelayMs,
+  rebuildJobTenantContext,
+  safeReleaseHold,
+  toAsyncJobHandle,
+  toAsyncJobSnapshot,
+  transferAssetsAndModerate,
+  type AsyncEngineDeps,
+  type RawTransferItem,
+} from './async-job-helpers.js';
+
+export interface SubmitAsyncJobInput {
+  readonly ctx: TenantContext;
+  readonly target: ModelTarget;
+  readonly idempotencyKey: string;
+  readonly capabilityFamily: ModelAsyncCapabilityFamily;
+  readonly requiredCapability: 'image_gen' | 'image_edit' | 'video_gen' | 'asr' | 'tts';
+  readonly billingContext?: SubCallBillingContext;
+  readonly bizType?: string;
+  readonly bizRefId?: string;
+  readonly retriedFromJobId?: ModelAsyncJobId;
+  readonly redactedInputSummary: Record<string, unknown>;
+  readonly deferredWorkerPayload?: Record<string, unknown>;
+  readonly validateCandidateConfig: (candidate: ResolvedModelCandidate) => void;
+  readonly estimateForCandidate: (candidate: ResolvedModelCandidate) => {
+    readonly multiplierBps: number;
+    readonly estimatedUnits: number;
+  };
+  readonly submitToVendor: (
+    candidate: ResolvedModelCandidate,
+    webhookUrl: string | undefined,
+  ) => Promise<{ readonly vendorTaskId: string | null; readonly immediateWorkerExec?: boolean; readonly supportsWebhook: boolean }>;
+}
+
+function resolveBillingMode(ctx: TenantContext, billingContext?: SubCallBillingContext): ModelBillingMode {
+  if (ctx.tenantId === PLATFORM_TENANT_ID) return 'COST_ONLY';
+  if (billingContext?.mode === 'AGGREGATE_TO_PARENT') return 'AGGREGATED_SUB_CALL';
+  return 'CREDIT_HOLD_COMMIT';
+}
+
+/** 1. 范式 B 异步作业幂等提交（两阶段 PENDING 占位 -> 占槽 -> Hold -> Submit Failover -> CAS QUEUED -> 解耦入队） */
+export async function submitAsyncModelJob(
+  deps: AsyncEngineDeps,
+  input: SubmitAsyncJobInput,
+): Promise<AsyncJobHandle> {
+  const snapshot = await deps.configCache.getSnapshot();
+  const plan = await resolveModalityCandidatePlan({
+    ctx: input.ctx,
+    target: input.target,
+    requiredCapability: input.requiredCapability,
+    forcePool: 'media_async',
+    snapshot,
+    circuitBreaker: deps.circuitBreaker,
+  });
+
+  const jobId = IdFactory.modelAsyncJob();
+  const maxLifetimeSec = ASYNC_MODALITY_MAX_LIFETIME_SEC[input.capabilityFamily];
+  const rawCallbackToken = randomBytes(32).toString('hex');
+  const callbackTokenHash = createHash('sha256').update(rawCallbackToken).digest('hex');
+  const billingMode = resolveBillingMode(input.ctx, input.billingContext);
+
+  // 两阶段落库第 1 步：写 PENDING 占位，借 uq_majob_tenant_idem 彻底串行化同幂等键并发（DR-02）
+  try {
+    await withTenantTransaction(deps.db, input.ctx.tenantId, (tx) =>
+      modelAsyncJobRepository.createPendingPlaceholder(tx, input.ctx.tenantId, {
+        id: jobId,
+        tenantId: input.ctx.tenantId,
+        userId: input.ctx.userId,
+        actorRole: input.ctx.role,
+        planCode: input.ctx.entitlements?.planCode ?? null,
+        traceId: input.ctx.traceId,
+        idempotencyKey: input.idempotencyKey,
+        capabilityFamily: input.capabilityFamily,
+        callMode: input.target.mode,
+        profileKey: input.target.mode === 'profile' ? input.target.profileKey : null,
+        billingMode,
+        parentBizKey: input.billingContext?.mode === 'AGGREGATE_TO_PARENT' ? input.billingContext.parentBizKey : null,
+        parentHoldId: input.billingContext?.mode === 'AGGREGATE_TO_PARENT' ? input.billingContext.parentHoldId : null,
+        freeOnFailure: true,
+        enableOutputModeration: plan.enableOutputModeration ?? false,
+        billingMultiplierBps: 10_000,
+        callbackTokenHash,
+        bizType: input.bizType ?? null,
+        bizRefId: input.bizRefId ?? null,
+        retriedFromJobId: input.retriedFromJobId ?? null,
+        expiresAt: new Date(Date.now() + maxLifetimeSec * 1000),
+        inputSummaryJson: input.redactedInputSummary,
+        workerPayloadJson: input.deferredWorkerPayload ?? null,
+      }),
+    );
+  } catch (err) {
+    if (isAsyncJobIdemUniqueViolation(err)) {
+      const existing = await withTenantTransaction(deps.db, input.ctx.tenantId, (tx) =>
+        modelAsyncJobRepository.findByIdempotencyKey(tx, input.ctx.tenantId, input.idempotencyKey),
+      );
+      if (existing) return toAsyncJobHandle(existing);
+    }
+    throw err;
+  }
+
+  let slotAcquired = false;
+  const attempts: ModelAttemptTrace[] = [];
+  let activeHold: { holdId: string; modelKey: string; freeOnFailure: boolean; estimatedPoints?: number } | null = null;
+  let queuedRow: ModelAsyncJobRow | null = null;
+  let queuedInitialDelayMs = 0;
+  let queuedImmediateExec = false;
+
+  try {
+    await deps.rateLimiter.acquireOrThrow({
+      tenantId: input.ctx.tenantId,
+      pool: 'media_async',
+      invocationId: jobId,
+      limits: plan.rateLimits,
+      leaseTtlMs: (maxLifetimeSec + 60) * 1000,
+      estimatedTokens: 1,
+    });
+    slotAcquired = true;
+
+    for (const candidate of plan.candidates) {
+      input.validateCandidateConfig(candidate);
+      const { multiplierBps, estimatedUnits } = input.estimateForCandidate(candidate);
+
+      if (activeHold && activeHold.modelKey !== candidate.modelKey) {
+        await safeReleaseHold(deps, input.ctx, activeHold.holdId, 'SUBMIT_FAILOVER_SWITCH', true);
+        activeHold = null;
+      }
+
+      if (!activeHold && billingMode === 'CREDIT_HOLD_COMMIT') {
+        const policy = await deps.billingPort.getActiveMeterPolicy(candidate.modelKey);
+        if (!policy.active) {
+          attempts.push({ attempt: attempts.length + 1, modelKey: candidate.modelKey, status: 'SKIPPED_UNPRICED' });
+          continue;
+        }
+        const held = await deps.billingPort.estimateAndHold(input.ctx, {
+          meterKey: candidate.modelKey,
+          idempotencyKey: `${input.idempotencyKey}:${candidate.modelKey}`,
+          estimatedUsage: { mode: 'FLAT_UNIT', quantity: estimatedUnits },
+          ttlSeconds: INITIAL_HOLD_TTL_SEC,
+          bizRefId: jobId,
+        });
+        activeHold = {
+          holdId: held.holdId,
+          modelKey: candidate.modelKey,
+          freeOnFailure: policy.freeOnFailure,
+          estimatedPoints: held.estimatedPoints,
+        };
+      }
+
+      const webhookUrl = buildWebhookUrlIfEnabled(
+        deps.webhookBaseUrl,
+        candidate.provider.providerCode,
+        jobId,
+        rawCallbackToken,
+      );
+
+      try {
+        const submitRes = await input.submitToVendor(candidate, webhookUrl);
+        queuedInitialDelayMs = submitRes.immediateWorkerExec
+          ? 0
+          : nextPollDelayMs(0, Boolean(webhookUrl && submitRes.supportsWebhook));
+        queuedImmediateExec = Boolean(submitRes.immediateWorkerExec);
+
+        queuedRow = await withPlatformAdminTransaction(deps.db, (tx) =>
+          modelAsyncJobRepository.transitionStatusPlatform(tx, {
+            jobId,
+            expectedStatuses: ['PENDING'],
+            nextStatus: 'QUEUED',
+            patch: {
+              providerId: candidate.provider.id,
+              modelKey: candidate.modelKey,
+              protocol: candidate.provider.protocol,
+              vendorTaskId: submitRes.vendorTaskId,
+              holdId: activeHold?.holdId ?? null,
+              freeOnFailure: activeHold?.freeOnFailure ?? true,
+              billingMultiplierBps: multiplierBps,
+              nextPollAt: new Date(Date.now() + queuedInitialDelayMs),
+              fallbackTraceJson: [
+                ...attempts,
+                { attempt: attempts.length + 1, modelKey: candidate.modelKey, protocol: candidate.provider.protocol, status: 'SUCCEEDED' },
+              ],
+              billingSummaryJson: activeHold?.estimatedPoints !== undefined ? { estimatedPoints: activeHold.estimatedPoints } : null,
+            },
+          }),
+        );
+        break;
+      } catch (err) {
+        const classified = classifyProviderError(err);
+        attempts.push({
+          attempt: attempts.length + 1,
+          modelKey: candidate.modelKey,
+          protocol: candidate.provider.protocol,
+          status: 'FAILED',
+          errorCode: classified.code,
+        });
+        if (classified.countsAsCircuitFailure) {
+          await deps.circuitBreaker.recordFailure(candidate.modelKey, plan.circuitPolicy);
+        }
+        if (!classified.retryable) throw classified.appError;
+      }
+    }
+
+    if (!queuedRow) {
+      throw AppError.of({
+        code: 'MODEL_PROVIDER_UNAVAILABLE',
+        httpStatus: 503,
+        message: '所有候选模型提交均失败，请稍后重试',
+        retryable: true,
+      });
+    }
+  } catch (err) {
+    if (activeHold) await safeReleaseHold(deps, input.ctx, activeHold.holdId, 'ALL_SUBMIT_ATTEMPTS_FAILED', true);
+    if (slotAcquired) await deps.rateLimiter.release(input.ctx.tenantId, 'media_async', jobId).catch(() => undefined);
+    const classified = classifyProviderError(err);
+    await withPlatformAdminTransaction(deps.db, (tx) =>
+      modelAsyncJobRepository.transitionStatusPlatform(tx, {
+        jobId,
+        expectedStatuses: ['PENDING'],
+        nextStatus: 'FAILED',
+        patch: {
+          errorCode: classified.code,
+          errorMessage: classified.appError.message,
+          fallbackTraceJson: attempts,
+          finishedAt: new Date(),
+          workerPayloadJson: null,
+        },
+      }),
+    ).catch(() => undefined);
+    throw err;
+  }
+
+  // 入队与提交解耦（DR-02）：QUEUED 已落库，入队失败不回滚 Hold，等待 reconcile 补队自愈
+  if (deps.asyncQueuePort) {
+    try {
+      await deps.asyncQueuePort.enqueuePollJob({
+        jobId: queuedRow.id as ModelAsyncJobId,
+        tenantId: input.ctx.tenantId,
+        traceId: input.ctx.traceId,
+        delayMs: queuedInitialDelayMs,
+        priority: queuedImmediateExec ? 2 : 5,
+        attempts: 1,
+      });
+    } catch (enqueueErr) {
+      deps.logger.warn(
+        { err: enqueueErr, jobId: queuedRow.id, tenantId: input.ctx.tenantId, traceId: input.ctx.traceId },
+        '异步作业 QUEUED 后入队失败，已保留作业与 Hold 等待 reconcile 自动补队',
+      );
+    }
+  }
+
+  return toAsyncJobHandle(queuedRow, activeHold?.estimatedPoints);
+}
+
+type PollOutcome =
+  | { readonly state: 'RUNNING'; readonly supportsWebhook: boolean }
+  | { readonly state: 'FAILED'; readonly errorCode: string; readonly errorMessage: string }
+  | {
+      readonly state: 'SUCCEEDED';
+      readonly latestJob?: ModelAsyncJobRow;
+      readonly transferItems: readonly RawTransferItem[];
+      readonly rawUnits: number;
+      readonly resultJson?: Record<string, unknown> | null;
+      readonly usageJson?: Record<string, unknown>;
+    };
+
+/** 2. Worker 单次查单推进（Webhook 唤醒与定时轮询共用，DistributedLockPort + Watchdog 自动续期） */
+export async function processAsyncPollTick(
+  deps: AsyncEngineDeps,
+  jobId: ModelAsyncJobId,
+): Promise<void> {
+  const lockHandle = await deps.redisLock.acquire({
+    target: { scope: 'system', resource: `model_async_poll:${jobId}` },
+    ttlMs: 60_000,
+    waitTimeoutMs: 0,
+    autoRenew: true,
+  });
+  if (!lockHandle) return;
+
+  try {
+    const job = await withPlatformAdminTransaction(deps.db, (tx) =>
+      modelAsyncJobRepository.findByIdPlatform(tx, jobId),
+    );
+    if (!job || isTerminalAsyncStatus(job.status) || job.status === 'PENDING') return;
+
+    const jobCtx = rebuildJobTenantContext(job);
+    const maxLifetimeSec = ASYNC_MODALITY_MAX_LIFETIME_SEC[job.capabilityFamily];
+
+    if (Date.now() >= job.expiresAt.getTime()) {
+      await safeReleaseHold(deps, jobCtx, job.holdId, 'MODEL_ASYNC_JOB_TIMEOUT', true);
+      await finalizeJobAsTerminal(deps, {
+        job,
+        jobCtx,
+        nextStatus: 'TIMEOUT',
+        expectedStatuses: ['QUEUED', 'RUNNING', 'TRANSFERRING'],
+        errorCode: 'MODEL_ASYNC_JOB_TIMEOUT',
+        errorMessage: '异步模型作业超出最大等待时长，已自动超时并释放预扣积分',
+      });
+      return;
+    }
+
+    if (job.holdId) {
+      await deps.billingPort.renewHold(jobCtx, {
+        holdId: job.holdId,
+        extendSeconds: INITIAL_HOLD_TTL_SEC,
+        maxLifetimeSeconds: maxLifetimeSec,
+      });
+    }
+
+    let outcome: PollOutcome;
+    try {
+      outcome = await executePollOrDeferredWorkerTask(deps, job, jobCtx);
+    } catch (err) {
+      // 查单网络抖动：严禁向备渠道重提（BR-03），仅对当前锁定渠道做退避重试查单
+      const classified = classifyProviderError(err);
+      if (classified.retryable && job.vendorTaskId !== null) {
+        outcome = { state: 'RUNNING', supportsWebhook: false };
+      } else {
+        outcome = { state: 'FAILED', errorCode: classified.code, errorMessage: classified.appError.message };
+      }
+    }
+
+    if (outcome.state === 'RUNNING') {
+      const nextCount = job.pollCount + 1;
+      const delayMs = nextPollDelayMs(nextCount, Boolean(deps.webhookBaseUrl && outcome.supportsWebhook));
+      await withPlatformAdminTransaction(deps.db, (tx) =>
+        modelAsyncJobRepository.transitionStatusPlatform(tx, {
+          jobId,
+          expectedStatuses: ['QUEUED', 'RUNNING'],
+          nextStatus: 'RUNNING',
+          patch: { pollCount: nextCount, nextPollAt: new Date(Date.now() + delayMs) },
+        }),
+      );
+      if (deps.asyncQueuePort) {
+        await deps.asyncQueuePort.enqueuePollJob({
+          jobId,
+          tenantId: jobCtx.tenantId,
+          traceId: jobCtx.traceId,
+          delayMs,
+          priority: 5,
+          attempts: 1,
+        });
+      }
+      return;
+    }
+
+    if (outcome.state === 'FAILED') {
+      await safeReleaseHold(deps, jobCtx, job.holdId, outcome.errorCode, job.freeOnFailure);
+      await finalizeJobAsTerminal(deps, {
+        job,
+        jobCtx,
+        nextStatus: 'FAILED',
+        expectedStatuses: ['QUEUED', 'RUNNING', 'TRANSFERRING'],
+        errorCode: outcome.errorCode,
+        errorMessage: outcome.errorMessage,
+      });
+      return;
+    }
+
+    const activeJob = outcome.latestJob ?? job;
+    await withPlatformAdminTransaction(deps.db, (tx) =>
+      modelAsyncJobRepository.transitionStatusPlatform(tx, {
+        jobId,
+        expectedStatuses: ['QUEUED', 'RUNNING', 'TRANSFERRING'],
+        nextStatus: 'TRANSFERRING',
+      }),
+    );
+
+    let transferRes: Awaited<ReturnType<typeof transferAssetsAndModerate>> | undefined;
+    const isDeferredSyncProtocol = activeJob.vendorTaskId === null;
+    const maxInlineAttempts = isDeferredSyncProtocol ? MAX_TRANSFER_RETRIES : 1;
+
+    for (let inlineAttempt = 1; inlineAttempt <= maxInlineAttempts; inlineAttempt += 1) {
+      try {
+        transferRes = await transferAssetsAndModerate(deps, activeJob, jobCtx, outcome.transferItems);
+        break;
+      } catch (err) {
+        const classified = classifyProviderError(err);
+        if (classified.code === 'MODEL_OUTPUT_BLOCKED') {
+          const done = await finalizeJobAsTerminal(deps, {
+            job: activeJob,
+            jobCtx,
+            nextStatus: 'FAILED',
+            expectedStatuses: ['TRANSFERRING', 'RUNNING', 'QUEUED'],
+            errorCode: 'MODEL_OUTPUT_BLOCKED',
+            errorMessage: classified.appError.message,
+          });
+          if (done) {
+            await safeReleaseHold(deps, jobCtx, done.holdId, 'MODEL_OUTPUT_BLOCKED', done.freeOnFailure);
+          }
+          return;
+        }
+
+        // 无 vendorTaskId 的延迟同步协议（image_openai / speech.tts）成品仅驻留当次 Worker 内存，
+        // 严禁回落 TRANSFERRING 重入轮询导致死循环；在当次锁内执行有限短退避重试，耗尽即失败释放 Hold。
+        if (isDeferredSyncProtocol) {
+          if (classified.retryable && inlineAttempt < MAX_TRANSFER_RETRIES) {
+            await withPlatformAdminTransaction(deps.db, (tx) =>
+              modelAsyncJobRepository.transitionStatusPlatform(tx, {
+                jobId,
+                expectedStatuses: ['TRANSFERRING'],
+                nextStatus: 'TRANSFERRING',
+                patch: { transferAttempts: inlineAttempt },
+              }),
+            );
+            await new Promise((resolve) => setTimeout(resolve, inlineAttempt * 1_000));
+            continue;
+          }
+        } else {
+          const nextTransferAttempts = activeJob.transferAttempts + 1;
+          if (nextTransferAttempts < MAX_TRANSFER_RETRIES && deps.asyncQueuePort && classified.retryable) {
+            await withPlatformAdminTransaction(deps.db, (tx) =>
+              modelAsyncJobRepository.transitionStatusPlatform(tx, {
+                jobId,
+                expectedStatuses: ['TRANSFERRING'],
+                nextStatus: 'TRANSFERRING',
+                patch: { transferAttempts: nextTransferAttempts, nextPollAt: new Date(Date.now() + 5_000) },
+              }),
+            );
+            await deps.asyncQueuePort.enqueuePollJob({
+              jobId,
+              tenantId: jobCtx.tenantId,
+              traceId: jobCtx.traceId,
+              delayMs: 5_000,
+              priority: 3,
+              attempts: 1,
+            });
+            return;
+          }
+        }
+
+        const done = await finalizeJobAsTerminal(deps, {
+          job: activeJob,
+          jobCtx,
+          nextStatus: 'FAILED',
+          expectedStatuses: ['TRANSFERRING', 'RUNNING', 'QUEUED'],
+          errorCode: 'MODEL_MEDIA_TRANSFER_FAILED',
+          errorMessage: classified.appError.message,
+        });
+        if (done) {
+          await safeReleaseHold(deps, jobCtx, done.holdId, 'MODEL_MEDIA_TRANSFER_FAILED', true);
+        }
+        return;
+      }
+    }
+    if (!transferRes) return;
+
+    // 按规格倍率万分比换算等效基准单位并结算（BR-07）
+    const billedUnits = scaleUnitsByMultiplierBps(outcome.rawUnits, activeJob.billingMultiplierBps);
+    const actualUsage = { mode: 'FLAT_UNIT' as const, quantity: billedUnits };
+    let billingSummary: {
+      ledgerId?: string;
+      chargedPoints: number;
+      computedPoints?: number | null;
+      costCnyMicros: number;
+      costUnpriced?: boolean;
+    } = { chargedPoints: 0, costCnyMicros: 0 };
+
+    if (activeJob.billingMode === 'CREDIT_HOLD_COMMIT' && activeJob.holdId) {
+      const committed = await deps.billingPort.settleCommit(jobCtx, {
+        holdId: activeJob.holdId,
+        actualUsage,
+      });
+      billingSummary = {
+        ledgerId: committed.ledgerId,
+        chargedPoints: committed.actualPoints,
+        costCnyMicros: committed.costCnyMicros,
+      };
+    } else if (activeJob.billingMode === 'AGGREGATED_SUB_CALL' && activeJob.modelKey) {
+      const calc = await deps.billingPort.calculateSubCallMetering(jobCtx, {
+        meterKey: activeJob.modelKey,
+        actualUsage,
+      });
+      billingSummary = {
+        chargedPoints: 0,
+        computedPoints: calc.points,
+        costCnyMicros: calc.costCnyMicros,
+      };
+    } else if (activeJob.modelKey) {
+      const cost = await deps.billingPort.calculatePlatformCost({
+        meterKey: activeJob.modelKey,
+        actualUsage,
+      });
+      billingSummary = {
+        chargedPoints: 0,
+        costCnyMicros: cost?.costCnyMicros ?? 0,
+        costUnpriced: cost === null,
+      };
+    }
+
+    const finalResult =
+      transferRes.moderationDecision !== undefined
+        ? { ...(outcome.resultJson ?? {}), moderationDecision: transferRes.moderationDecision }
+        : outcome.resultJson ?? null;
+
+    await finalizeJobAsTerminal(deps, {
+      job: activeJob,
+      jobCtx,
+      nextStatus: 'SUCCEEDED',
+      expectedStatuses: ['TRANSFERRING', 'RUNNING', 'QUEUED'],
+      outputFiles: transferRes.outputFiles,
+      result: finalResult,
+      usage: { ...(outcome.usageJson ?? {}), rawUnits: outcome.rawUnits, billedUnits, multiplierBps: activeJob.billingMultiplierBps },
+      billingSummary,
+    });
+  } finally {
+    await lockHandle.release().catch(() => undefined);
+  }
+}
+
+async function executePollOrDeferredWorkerTask(
+  deps: AsyncEngineDeps,
+  job: ModelAsyncJobRow,
+  jobCtx: TenantContext,
+): Promise<PollOutcome> {
+  const snapshot = await deps.configCache.getSnapshot();
+  const asset = job.modelKey ? snapshot.assetsByKey.get(job.modelKey) : undefined;
+  const provider = job.providerId ? snapshot.providersById.get(job.providerId) : undefined;
+  if (!asset || !provider) {
+    return { state: 'FAILED', errorCode: 'MODEL_NOT_FOUND', errorMessage: '锁定模型或渠道已失效' };
+  }
+
+  // D2 方案 A：image_openai 与延迟异步 TTS 在 Worker 内先 CAS QUEUED->RUNNING 防重跑
+  if (job.protocol === 'image_openai' && job.vendorTaskId === null) {
+    return executeSyncImageWithPlanAFailover(deps, job, jobCtx, provider, asset.providerModelId);
+  }
+
+  if (job.capabilityFamily === 'speech.tts' && job.vendorTaskId === null) {
+    const claimed = await withPlatformAdminTransaction(deps.db, (tx) =>
+      modelAsyncJobRepository.transitionStatusPlatform(tx, {
+        jobId: job.id as ModelAsyncJobId,
+        expectedStatuses: ['QUEUED'],
+        nextStatus: 'RUNNING',
+        patch: { pollCount: job.pollCount + 1 },
+      }),
+    );
+    if (!claimed) return { state: 'RUNNING', supportsWebhook: false };
+    const payload = (claimed.workerPayloadJson ?? {}) as {
+      text: string;
+      voiceId?: string;
+      speed: number;
+      format: 'mp3' | 'wav' | 'pcm' | 'opus' | 'aac' | 'flac';
+      sampleRate?: number;
+      vendorExtras?: Record<string, unknown>;
+    };
+    const ttsCfg = asset.configJson as TtsModelConfig;
+    const charCountMode = ttsCfg.charCountMode ?? 'unicode';
+    const effectiveVoiceId = payload.voiceId?.trim() || ttsCfg.defaultVoice || '';
+    if (!effectiveVoiceId) {
+      return {
+        state: 'FAILED',
+        errorCode: 'VALIDATION_FAILED',
+        errorMessage: '该语音合成模型未配置默认音色，请显式指定 voiceId',
+      };
+    }
+    const res = await deps.ttsDriver.synthesize({
+      provider,
+      providerModelId: asset.providerModelId,
+      text: payload.text,
+      voiceId: effectiveVoiceId,
+      speed: payload.speed,
+      format: payload.format,
+      sampleRate: payload.sampleRate,
+      vendorExtras: payload.vendorExtras,
+      signal: AbortSignal.timeout(120_000),
+    });
+    const billedChars = res.upstreamBilledChars ?? countTtsChars(payload.text, charCountMode);
+    return {
+      state: 'SUCCEEDED',
+      latestJob: claimed,
+      transferItems: [
+        {
+          base64: res.audioBuffer.toString('base64'),
+          mimeType: res.mimeType,
+          fileName: `${claimed.id}.${payload.format}`,
+          bizScene: 'generated_audio',
+          maxSizeBytes: MEDIA_MAX_BYTES.audio,
+          durationSeconds: res.durationMs ? Math.ceil(res.durationMs / 1000) : undefined,
+          role: 'primary',
+        },
+      ],
+      rawUnits: toTtsKiloCharUnits(billedChars),
+      resultJson: { voiceId: effectiveVoiceId, billedChars, charCountMode },
+      usageJson: { billedChars, charCountMode },
+    };
+  }
+
+  // 标准异步协议查单（锁定单渠道，严禁切换）
+  if (!job.vendorTaskId) {
+    return { state: 'FAILED', errorCode: 'MODEL_PROVIDER_UNAVAILABLE', errorMessage: '缺少上游任务号' };
+  }
+  const signal = AbortSignal.timeout(30_000);
+
+  if (job.capabilityFamily === 'media.image_gen') {
+    const res = await deps.imageDriver.pollAsync({ provider, vendorTaskId: job.vendorTaskId, signal });
+    if (res.state === 'RUNNING') return { state: 'RUNNING', supportsWebhook: false };
+    if (res.state === 'FAILED') return res;
+    return {
+      state: 'SUCCEEDED',
+      transferItems: res.images.map((img, i) => ({
+        url: img.url,
+        base64: img.base64,
+        mimeType: img.mimeType ?? 'image/png',
+        fileName: `${job.id}_${i}.png`,
+        bizScene: 'generated_media' as const,
+        maxSizeBytes: MEDIA_MAX_BYTES.image,
+        width: img.width,
+        height: img.height,
+        role: 'primary' as const,
+      })),
+      rawUnits: Math.max(1, res.images.length),
+      resultJson: { imageCount: res.images.length },
+      usageJson: { imageCount: res.images.length },
+    };
+  }
+
+  if (job.capabilityFamily === 'media.video_gen') {
+    const res = await deps.videoDriver.pollAsync({ provider, vendorTaskId: job.vendorTaskId, signal });
+    if (res.state === 'RUNNING') {
+      return { state: 'RUNNING', supportsWebhook: job.protocol === 'ark_video_async' };
+    }
+    if (res.state === 'FAILED') return res;
+    const declaredDuration = Number((job.inputSummaryJson as { durationSeconds?: number }).durationSeconds ?? 5);
+    const actualDuration = res.durationSeconds && res.durationSeconds > 0 ? res.durationSeconds : declaredDuration;
+    const transferItems: RawTransferItem[] = [
+      {
+        url: res.videoUrl,
+        mimeType: 'video/mp4',
+        fileName: `${job.id}.mp4`,
+        bizScene: 'generated_media',
+        maxSizeBytes: MEDIA_MAX_BYTES.video,
+        width: res.width,
+        height: res.height,
+        durationSeconds: actualDuration,
+        hasAudio: res.hasAudio,
+        role: 'primary',
+      },
+    ];
+    if (res.coverUrl) {
+      transferItems.push({
+        url: res.coverUrl,
+        mimeType: 'image/jpeg',
+        fileName: `${job.id}_cover.jpg`,
+        bizScene: 'generated_media',
+        maxSizeBytes: MEDIA_MAX_BYTES.image,
+        role: 'cover',
+      });
+    }
+    return {
+      state: 'SUCCEEDED',
+      transferItems,
+      rawUnits: Math.max(1, Math.ceil(actualDuration)),
+      resultJson: {
+        durationSeconds: actualDuration,
+        width: res.width,
+        height: res.height,
+        hasAudio: res.hasAudio ?? Boolean((job.inputSummaryJson as { generateAudio?: boolean }).generateAudio),
+      },
+      usageJson: { durationSeconds: actualDuration },
+    };
+  }
+
+  // speech.asr 异步查单
+  const res = await deps.asrDriver.pollAsync({ provider, vendorTaskId: job.vendorTaskId, signal });
+  if (res.state === 'RUNNING') return { state: 'RUNNING', supportsWebhook: false };
+  if (res.state === 'FAILED') return res;
+  return {
+    state: 'SUCCEEDED',
+    transferItems: [],
+    rawUnits: toAsrBilledSeconds(res.durationMs),
+    resultJson: {
+      text: res.text,
+      segments: res.segments,
+      language: res.language,
+      durationMs: res.durationMs,
+    },
+    usageJson: { durationMs: res.durationMs },
+  };
+}
+
+/** D2 方案 A：image_openai Worker 执行器（CAS QUEUED->RUNNING 防超时重跑；仅明确 HTTP 429/5xx 允许单次 Failover） */
+async function executeSyncImageWithPlanAFailover(
+  deps: AsyncEngineDeps,
+  job: ModelAsyncJobRow,
+  jobCtx: TenantContext,
+  provider: NonNullable<ReturnType<Awaited<ReturnType<AsyncEngineDeps['configCache']['getSnapshot']>>['providersById']['get']>>,
+  providerModelId: string,
+): Promise<PollOutcome> {
+  const claimed = await withPlatformAdminTransaction(deps.db, (tx) =>
+    modelAsyncJobRepository.transitionStatusPlatform(tx, {
+      jobId: job.id as ModelAsyncJobId,
+      expectedStatuses: ['QUEUED'],
+      nextStatus: 'RUNNING',
+      patch: { pollCount: job.pollCount + 1 },
+    }),
+  );
+  if (!claimed) {
+    return { state: 'RUNNING', supportsWebhook: false };
+  }
+
+  const payload = (claimed.workerPayloadJson ?? {}) as {
+    prompt: string;
+    negativePrompt?: string;
+    referenceImageUrls?: string[];
+    maskImageUrl?: string;
+    size?: string;
+    aspectRatio?: string;
+    quality?: 'standard' | 'hd' | 'ultra';
+    n?: number;
+    seed?: number;
+    watermark?: boolean;
+  };
+
+  try {
+    const res = await deps.imageDriver.generateSync({
+      provider,
+      providerModelId,
+      prompt: payload.prompt,
+      negativePrompt: payload.negativePrompt,
+      referenceImageUrls: payload.referenceImageUrls,
+      maskImageUrl: payload.maskImageUrl,
+      size: payload.size,
+      aspectRatio: payload.aspectRatio,
+      quality: payload.quality,
+      n: payload.n ?? 1,
+      seed: payload.seed,
+      watermark: payload.watermark,
+      signal: AbortSignal.timeout(90_000),
+    });
+    return {
+      state: 'SUCCEEDED',
+      latestJob: claimed,
+      transferItems: res.images.map((img, i) => ({
+        url: img.url,
+        base64: img.base64,
+        mimeType: img.mimeType ?? 'image/png',
+        fileName: `${claimed.id}_${i}.png`,
+        bizScene: 'generated_media' as const,
+        maxSizeBytes: MEDIA_MAX_BYTES.image,
+        width: img.width,
+        height: img.height,
+        role: 'primary' as const,
+      })),
+      rawUnits: Math.max(1, res.images.length),
+      resultJson: { imageCount: res.images.length },
+      usageJson: { imageCount: res.images.length },
+    };
+  } catch (err) {
+    const classified = classifyProviderError(err);
+    const isExplicitHttp429Or5xx =
+      classified.httpStatus === 429 ||
+      (classified.httpStatus !== null && classified.httpStatus >= 500 && classified.httpStatus < 600 && !classified.isTimeout);
+    if (!isExplicitHttp429Or5xx || claimed.callMode !== 'profile' || !claimed.profileKey) {
+      return { state: 'FAILED', errorCode: classified.code, errorMessage: classified.appError.message };
+    }
+
+    // 方案 A 单次备候选容灾
+    const snapshot = await deps.configCache.getSnapshot();
+    const plan = await resolveModalityCandidatePlan({
+      ctx: jobCtx,
+      target: { mode: 'profile', profileKey: claimed.profileKey },
+      requiredCapability: 'image_gen',
+      forcePool: 'media_async',
+      snapshot,
+      circuitBreaker: deps.circuitBreaker,
+    });
+    const backup = plan.candidates.find((c) => c.modelKey !== claimed.modelKey);
+    if (!backup) {
+      return { state: 'FAILED', errorCode: classified.code, errorMessage: classified.appError.message };
+    }
+
+    const n = payload.n ?? 1;
+    const backupBps = resolveImageMultiplierBps(backup.configJson as ImageGenModelConfig, payload.quality);
+    let nextHoldId = claimed.holdId;
+    if (claimed.billingMode === 'CREDIT_HOLD_COMMIT') {
+      await safeReleaseHold(deps, jobCtx, claimed.holdId, 'WORKER_IMAGE_FAILOVER', true);
+      const held = await deps.billingPort.estimateAndHold(jobCtx, {
+        meterKey: backup.modelKey,
+        idempotencyKey: `${claimed.idempotencyKey}:failover:${backup.modelKey}`,
+        estimatedUsage: { mode: 'FLAT_UNIT', quantity: scaleUnitsByMultiplierBps(n, backupBps) },
+        ttlSeconds: INITIAL_HOLD_TTL_SEC,
+        bizRefId: claimed.id,
+      });
+      nextHoldId = held.holdId;
+    }
+
+    try {
+      if (backup.provider.protocol === 'dashscope_image_async') {
+        const sub = await deps.imageDriver.submitAsync({
+          provider: backup.provider,
+          providerModelId: backup.providerModelId,
+          prompt: payload.prompt,
+          negativePrompt: payload.negativePrompt,
+          referenceImageUrls: payload.referenceImageUrls,
+          size: payload.size,
+          quality: payload.quality,
+          n,
+          seed: payload.seed,
+          watermark: payload.watermark,
+          signal: AbortSignal.timeout(30_000),
+        });
+        await withPlatformAdminTransaction(deps.db, (tx) =>
+          modelAsyncJobRepository.transitionStatusPlatform(tx, {
+            jobId: claimed.id as ModelAsyncJobId,
+            expectedStatuses: ['RUNNING'],
+            nextStatus: 'RUNNING',
+            patch: {
+              providerId: backup.provider.id,
+              modelKey: backup.modelKey,
+              protocol: backup.provider.protocol,
+              vendorTaskId: sub.vendorTaskId,
+              holdId: nextHoldId,
+              billingMultiplierBps: backupBps,
+            },
+          }),
+        );
+        return { state: 'RUNNING', supportsWebhook: false };
+      }
+
+      const res = await deps.imageDriver.generateSync({
+        provider: backup.provider,
+        providerModelId: backup.providerModelId,
+        prompt: payload.prompt,
+        negativePrompt: payload.negativePrompt,
+        referenceImageUrls: payload.referenceImageUrls,
+        maskImageUrl: payload.maskImageUrl,
+        size: payload.size,
+        aspectRatio: payload.aspectRatio,
+        quality: payload.quality,
+        n,
+        seed: payload.seed,
+        watermark: payload.watermark,
+        signal: AbortSignal.timeout(90_000),
+      });
+      const updatedJob =
+        (await withPlatformAdminTransaction(deps.db, (tx) =>
+          modelAsyncJobRepository.transitionStatusPlatform(tx, {
+            jobId: claimed.id as ModelAsyncJobId,
+            expectedStatuses: ['RUNNING'],
+            nextStatus: 'RUNNING',
+            patch: {
+              providerId: backup.provider.id,
+              modelKey: backup.modelKey,
+              protocol: backup.provider.protocol,
+              holdId: nextHoldId,
+              billingMultiplierBps: backupBps,
+            },
+          }),
+        )) ?? claimed;
+      return {
+        state: 'SUCCEEDED',
+        latestJob: updatedJob,
+        transferItems: res.images.map((img, i) => ({
+          url: img.url,
+          base64: img.base64,
+          mimeType: img.mimeType ?? 'image/png',
+          fileName: `${claimed.id}_${i}.png`,
+          bizScene: 'generated_media' as const,
+          maxSizeBytes: MEDIA_MAX_BYTES.image,
+          width: img.width,
+          height: img.height,
+          role: 'primary' as const,
+        })),
+        rawUnits: Math.max(1, res.images.length),
+        resultJson: { imageCount: res.images.length },
+        usageJson: { imageCount: res.images.length },
+      };
+    } catch (backupErr) {
+      // 备模型执行失败时必须立即释放新创建的 nextHoldId，防止资金泄漏直至 TTL 过期
+      if (nextHoldId && nextHoldId !== claimed.holdId) {
+        await safeReleaseHold(deps, jobCtx, nextHoldId, 'WORKER_BACKUP_FAILED', true);
+      }
+      const backupClassified = classifyProviderError(backupErr);
+      return {
+        state: 'FAILED',
+        errorCode: backupClassified.code,
+        errorMessage: backupClassified.appError.message,
+      };
+    }
+  }
+}
+
+/** 3. 5 分钟巡检守护任务：超时置 TIMEOUT + 清理滞留 PENDING + 失联补队（严禁重跑 image_openai RUNNING） */
+export async function reconcileStaleAsyncJobs(
+  deps: AsyncEngineDeps,
+  batchSize = 100,
+): Promise<{ readonly timedOut: number; readonly cleanedPending: number; readonly reEnqueued: number }> {
+  const lock = await deps.redisLock.acquire({
+    target: { scope: 'system', resource: 'model_async_reconcile' },
+    ttlMs: 120_000,
+    waitTimeoutMs: 0,
+  });
+  if (!lock) return { timedOut: 0, cleanedPending: 0, reEnqueued: 0 };
+
+  let timedOut = 0;
+  let cleanedPending = 0;
+  let reEnqueued = 0;
+
+  try {
+    const now = new Date();
+    const staleBefore = new Date(now.getTime() - 2 * 60_000);
+
+    // 分支 1：已超期活跃作业 -> 先 DB CAS 抢占 TIMEOUT 终态权，再释放 Hold（防并发误放正在结算的 Hold）
+    const expired = await withPlatformAdminTransaction(deps.db, (tx) =>
+      modelAsyncJobRepository.listExpiredActiveJobsPlatform(tx, now, batchSize),
+    );
+    for (const job of expired) {
+      const jobCtx = rebuildJobTenantContext(job);
+      const done = await finalizeJobAsTerminal(deps, {
+        job,
+        jobCtx,
+        nextStatus: 'TIMEOUT',
+        expectedStatuses: ['QUEUED', 'RUNNING', 'TRANSFERRING'],
+        errorCode: 'MODEL_ASYNC_JOB_TIMEOUT',
+        errorMessage: '异步模型作业已超时，系统已自动终止并释放预扣积分',
+      });
+      if (done) {
+        await safeReleaseHold(deps, jobCtx, done.holdId, 'MODEL_ASYNC_JOB_TIMEOUT', true);
+        timedOut += 1;
+      }
+    }
+
+    // 分支 2：滞留 PENDING 占位（提交中断）-> 先 CAS 抢占 FAILED 终态权，再释放 Hold
+    const stalePending = await withPlatformAdminTransaction(deps.db, (tx) =>
+      modelAsyncJobRepository.listStalePendingJobsPlatform(tx, staleBefore, batchSize),
+    );
+    for (const job of stalePending) {
+      const jobCtx = rebuildJobTenantContext(job);
+      const done = await finalizeJobAsTerminal(deps, {
+        job,
+        jobCtx,
+        nextStatus: 'FAILED',
+        expectedStatuses: ['PENDING'],
+        errorCode: 'MODEL_PROVIDER_UNAVAILABLE',
+        errorMessage: '异步作业提交过程异常中断，已自动清理并释放资源',
+      });
+      if (done) {
+        await safeReleaseHold(deps, jobCtx, done.holdId, 'SUBMIT_INTERRUPTED', true);
+        cleanedPending += 1;
+      }
+    }
+
+    // 分支 3：未超期但失联作业 -> 补投轮询任务（无 vendorTaskId 的延迟同步协议进入 RUNNING 后严禁重跑）
+    const staleActive = await withPlatformAdminTransaction(deps.db, (tx) =>
+      modelAsyncJobRepository.listStaleActiveJobsPlatform(tx, now, staleBefore, batchSize),
+    );
+    for (const job of staleActive) {
+      if (job.status === 'RUNNING' && job.vendorTaskId === null) {
+        continue;
+      }
+      if (!deps.asyncQueuePort) continue;
+      await deps.asyncQueuePort.enqueuePollJob({
+        jobId: job.id as ModelAsyncJobId,
+        tenantId: job.tenantId as TenantId,
+        traceId: job.traceId as TraceId,
+        delayMs: 0,
+        priority: 3,
+        attempts: 1,
+      });
+      await withPlatformAdminTransaction(deps.db, (tx) =>
+        modelAsyncJobRepository.transitionStatusPlatform(tx, {
+          jobId: job.id as ModelAsyncJobId,
+          expectedStatuses: [job.status],
+          nextStatus: job.status,
+          patch: { nextPollAt: new Date(Date.now() + 60_000) },
+        }),
+      );
+      reEnqueued += 1;
+    }
+
+    return { timedOut, cleanedPending, reEnqueued };
+  } finally {
+    await lock.release().catch(() => undefined);
+  }
+}
+
+/** 4. 租户侧取消作业（BR-08 三态取消口径） */
+export async function cancelAsyncModelJob(
+  deps: AsyncEngineDeps,
+  ctx: TenantContext,
+  jobId: ModelAsyncJobId,
+): Promise<ModelAsyncJobSnapshot> {
+  const existing = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+    modelAsyncJobRepository.findById(tx, ctx.tenantId, jobId),
+  );
+  if (!existing) {
+    throw AppError.of({ code: 'MODEL_ASYNC_JOB_NOT_FOUND', httpStatus: 404, message: '异步模型作业不存在' });
+  }
+  if (isTerminalAsyncStatus(existing.status)) {
+    return toAsyncJobSnapshot(existing);
+  }
+
+  // PENDING / QUEUED 且尚未拿到上游任务号 -> 先 DB CAS 抢占取消终态，赢得终态权后再 100% 释放 Hold
+  if ((existing.status === 'PENDING' || existing.status === 'QUEUED') && existing.vendorTaskId === null) {
+    const done = await finalizeJobAsTerminal(deps, {
+      job: existing,
+      jobCtx: ctx,
+      nextStatus: 'CANCELLED',
+      expectedStatuses: ['PENDING', 'QUEUED'],
+      errorCode: 'MODEL_ABORTED',
+      errorMessage: '作业已在排队阶段取消，预扣积分已全额退回',
+    });
+    if (done) {
+      await safeReleaseHold(deps, ctx, done.holdId, 'USER_CANCELLED', true);
+      return toAsyncJobSnapshot(done);
+    }
+  }
+
+  // 上游已受理运行中且厂商不支持取消：仅标记 cancelRequested = true 静默停止对外推送，后台继续追踪至终态防白嫖资损
+  const marked = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+    modelAsyncJobRepository.markCancelRequested(tx, ctx.tenantId, jobId),
+  );
+  return toAsyncJobSnapshot(marked ?? existing);
+}
+
+/** 5. 管理端人工释放卡死预扣（非终态 -> 释放 Hold + 归还槽位 + 置 CANCELLED） */
+export async function releaseStuckHoldPlatform(
+  deps: AsyncEngineDeps,
+  jobId: ModelAsyncJobId,
+  actor: { readonly userId: UserId; readonly traceId: TraceId; readonly reason?: string },
+): Promise<ModelAsyncJobSnapshot> {
+  const existing = await withPlatformAdminTransaction(deps.db, (tx) =>
+    modelAsyncJobRepository.findByIdPlatform(tx, jobId),
+  );
+  if (!existing) {
+    throw AppError.of({ code: 'MODEL_ASYNC_JOB_NOT_FOUND', httpStatus: 404, message: '异步模型作业不存在' });
+  }
+  if (isTerminalAsyncStatus(existing.status)) {
+    throw AppError.conflict('该异步作业已进入终态，无法重复释放预扣', 'RESOURCE_CONFLICT');
+  }
+
+  const jobCtx = rebuildJobTenantContext(existing);
+  const done = await finalizeJobAsTerminal(deps, {
+    job: existing,
+    jobCtx,
+    nextStatus: 'CANCELLED',
+    expectedStatuses: ['PENDING', 'QUEUED', 'RUNNING', 'TRANSFERRING'],
+    errorCode: 'MODEL_ABORTED',
+    errorMessage: actor.reason || '管理员已人工释放预扣积分并取消该任务',
+  });
+  if (!done) {
+    throw AppError.conflict('该异步作业已进入终态，无法重复释放预扣', 'RESOURCE_CONFLICT');
+  }
+  await safeReleaseHold(deps, jobCtx, done.holdId, actor.reason || 'ADMIN_MANUAL_RELEASE_HOLD', true);
+  return toAsyncJobSnapshot(done);
+}

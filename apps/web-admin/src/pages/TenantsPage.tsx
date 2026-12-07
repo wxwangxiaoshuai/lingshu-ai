@@ -4,7 +4,7 @@ import { MoreHorizontal } from 'lucide-react';
 import type { TenantId, TenantStatus } from '@lingshu/shared';
 import { TENANT_INDUSTRIES, TENANT_INDUSTRY_LABELS } from '@lingshu/shared/enums';
 import {
-  Drawer, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, EmptyState, Button, FormField, InlineCallout, Card, LightTable, Modal, PageContainer, PageSkeleton, SelectInput, StatusBadge, Tabs, Textarea, TextInput, toast, Text, Surface,
+  Drawer, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, EmptyState, Button, FormField, InlineCallout, Card, LightTable, Modal, PageContainer, PageSkeleton, Pagination, SelectInput, StatusBadge, Tabs, Textarea, TextInput, toast, Text, Surface,
 } from '@lingshu/ui';
 import { hasPermission } from '@lingshu/shared/permissions';
 import { useAdminSession } from '../session/admin-session';
@@ -28,11 +28,13 @@ export function TenantsPage() {
   const { user } = useAdminSession();
   const canAdjustCredits = Boolean(user && hasPermission(user.role, 'admin.billing.adjust'));
 
-  // 4 项筛选栏
+  // 4 项筛选栏 + 分页状态（默认 10 条/页）
   const [keyword, setKeyword] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [isFrozenFilter, setIsFrozenFilter] = useState<'all' | 'true' | 'false'>('all');
   const [industryFilter, setIndustryFilter] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   // 详情抽屉与操作弹窗
   const [detailTenantId, setDetailTenantId] = useState<TenantId | null>(null);
@@ -46,11 +48,11 @@ export function TenantsPage() {
   const [kickTarget, setKickTarget] = useState<AdminTenantSummaryDto | null>(null);
 
   const tenants = useQuery({
-    queryKey: ['admin-tenants', keyword, statusFilter, isFrozenFilter, industryFilter],
+    queryKey: ['admin-tenants', keyword, statusFilter, isFrozenFilter, industryFilter, page, pageSize],
     queryFn: () =>
       adminTenantsApi.list({
-        page: 1,
-        pageSize: 20,
+        page,
+        pageSize,
         keyword: keyword.trim() || undefined,
         status: statusFilter || undefined,
         isFrozen: isFrozenFilter,
@@ -132,14 +134,20 @@ export function TenantsPage() {
             aria-label="搜索商家名称或主理人手机号"
             placeholder="搜索商家名称 / 主理人手机号"
             value={keyword}
-            onChange={(e) => setKeyword(e.target.value)}
+            onChange={(e) => {
+              setKeyword(e.target.value);
+              setPage(1);
+            }}
           />
         </div>
         <div className="w-36">
           <SelectInput
             aria-label="按业务状态筛选"
             value={statusFilter}
-            onValueChange={setStatusFilter}
+            onValueChange={(v) => {
+              setStatusFilter(v);
+              setPage(1);
+            }}
             options={[
               { value: '', label: '全部业务状态' },
               ...(Object.keys(TENANT_STATUS_LABELS) as TenantStatus[]).map((st) => ({
@@ -153,7 +161,10 @@ export function TenantsPage() {
           <SelectInput
             aria-label="按风控状态筛选"
             value={isFrozenFilter}
-            onValueChange={(v) => setIsFrozenFilter(v as 'all' | 'true' | 'false')}
+            onValueChange={(v) => {
+              setIsFrozenFilter(v as 'all' | 'true' | 'false');
+              setPage(1);
+            }}
             options={[
               { value: 'all', label: '全部风控态' },
               { value: 'false', label: '风控正常' },
@@ -165,7 +176,10 @@ export function TenantsPage() {
           <SelectInput
             aria-label="按行业筛选"
             value={industryFilter}
-            onValueChange={setIndustryFilter}
+            onValueChange={(v) => {
+              setIndustryFilter(v);
+              setPage(1);
+            }}
             options={[
               { value: '', label: '全部行业' },
               ...TENANT_INDUSTRIES.map((ind) => ({
@@ -185,6 +199,7 @@ export function TenantsPage() {
               setStatusFilter('');
               setIsFrozenFilter('all');
               setIndustryFilter('');
+              setPage(1);
             }}
           >
             重置
@@ -331,6 +346,21 @@ export function TenantsPage() {
               ))}
             </tbody>
           </LightTable>
+          {tenants.data.pagination.total > 0 ? (
+            <div className="px-5 py-3">
+              <Pagination
+                aria-label="商家租户分页"
+                page={page}
+                pageSize={pageSize}
+                total={tenants.data.pagination.total}
+                onPageChange={setPage}
+                onPageSizeChange={(next) => {
+                  setPageSize(next);
+                  setPage(1);
+                }}
+              />
+            </div>
+          ) : null}
         </Card>
       )}
 

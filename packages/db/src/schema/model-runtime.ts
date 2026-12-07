@@ -13,6 +13,8 @@ import {
 import type {
   AutoTierRules,
   JsonRepairLevel,
+  ModelAsyncCapabilityFamily,
+  ModelAsyncJobStatus,
   ModelAttemptTrace,
   ModelBillingMode,
   ModelCallMode,
@@ -25,10 +27,12 @@ import type {
   ModelResourcePool,
   ModelType,
   ModelWireProtocol,
+  PlanCode,
   PlanConcurrencyMap,
   RoutingMode,
   RoutingProfileType,
   TierDecisionSource,
+  UserRole,
 } from '@lingshu/shared';
 
 /**
@@ -133,6 +137,8 @@ export const modelRoutingProfiles = pgTable(
     tenantTpmLimit: integer('tenant_tpm_limit').notNull().default(200_000),
     embeddingDimensions: integer('embedding_dimensions'),
     allowCrossFamilyFallback: boolean('allow_cross_family_fallback').notNull().default(false),
+    enableOutputModeration: boolean('enable_output_moderation').notNull().default(false),
+    allowVoiceFallback: boolean('allow_voice_fallback').notNull().default(false),
     planConcurrencyJson: jsonb('plan_concurrency_json').$type<PlanConcurrencyMap | null>(),
     status: text('status').$type<ModelEntityStatus>().notNull().default('ACTIVE'),
     createdBy: text('created_by').notNull(),
@@ -189,6 +195,8 @@ export const modelInvocationLogs = pgTable(
     computedPoints: integer('computed_points'),
     parentBizKey: text('parent_biz_key'),
     parentHoldId: text('parent_hold_id'),
+    asyncJobId: text('async_job_id'),
+    billingMultiplierBps: integer('billing_multiplier_bps').notNull().default(10_000),
     costCnyMicros: bigint('cost_cny_micros', { mode: 'number' }).notNull().default(0),
     costUnpriced: boolean('cost_unpriced').notNull().default(false),
     jsonRepairLevel: text('json_repair_level').$type<JsonRepairLevel | null>(),
@@ -206,6 +214,76 @@ export const modelInvocationLogs = pgTable(
     index('idx_minv_profile_created').on(t.profileKey, t.createdAt),
     index('idx_minv_trace_id').on(t.traceId),
     index('idx_minv_billing_mode_created').on(t.billingMode, t.createdAt),
+    index('idx_minv_async_job_id')
+      .on(t.asyncJobId)
+      .where(sql`${t.asyncJobId} IS NOT NULL`),
+  ],
+);
+
+/**
+ * 5. 范式 B 异步模型作业表（model_async_jobs）
+ * 多租户异步长耗时 AIGC 媒资与语音作业主表：租户侧强制显式 tenantId + createTenantScope，PG FORCE RLS 作纵深防线；零物理外键。
+ */
+export const modelAsyncJobs = pgTable(
+  'model_async_jobs',
+  {
+    id: text('id').primaryKey(),
+    tenantId: text('tenant_id').notNull(),
+    userId: text('user_id').notNull(),
+    actorRole: text('actor_role').$type<UserRole>().notNull(),
+    planCode: text('plan_code').$type<PlanCode | null>(),
+    traceId: text('trace_id').notNull(),
+    idempotencyKey: text('idempotency_key').notNull(),
+    capabilityFamily: text('capability_family').$type<ModelAsyncCapabilityFamily>().notNull(),
+    status: text('status').$type<ModelAsyncJobStatus>().notNull().default('PENDING'),
+    callMode: text('call_mode').$type<ModelCallMode>().notNull(),
+    profileKey: text('profile_key'),
+    providerId: text('provider_id'),
+    modelKey: text('model_key'),
+    protocol: text('protocol').$type<ModelWireProtocol | null>(),
+    vendorTaskId: text('vendor_task_id'),
+    billingMode: text('billing_mode').$type<ModelBillingMode>().notNull(),
+    holdId: text('hold_id'),
+    parentBizKey: text('parent_biz_key'),
+    parentHoldId: text('parent_hold_id'),
+    freeOnFailure: boolean('free_on_failure').notNull().default(true),
+    enableOutputModeration: boolean('enable_output_moderation').notNull().default(false),
+    billingMultiplierBps: integer('billing_multiplier_bps').notNull().default(10_000),
+    callbackTokenHash: text('callback_token_hash').notNull(),
+    cancelRequested: boolean('cancel_requested').notNull().default(false),
+    bizType: text('biz_type'),
+    bizRefId: text('biz_ref_id'),
+    retriedFromJobId: text('retried_from_job_id'),
+    inputSummaryJson: jsonb('input_summary_json').$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+    workerPayloadJson: jsonb('worker_payload_json').$type<Record<string, unknown> | null>(),
+    outputFilesJson: jsonb('output_files_json').$type<Array<Record<string, unknown>>>().notNull().default(sql`'[]'::jsonb`),
+    resultJson: jsonb('result_json').$type<Record<string, unknown> | null>(),
+    usageJson: jsonb('usage_json').$type<Record<string, unknown> | null>(),
+    billingSummaryJson: jsonb('billing_summary_json').$type<Record<string, unknown> | null>(),
+    fallbackTraceJson: jsonb('fallback_trace_json').$type<ModelAttemptTrace[]>().notNull().default(sql`'[]'::jsonb`),
+    errorCode: text('error_code'),
+    errorMessage: text('error_message'),
+    pollCount: integer('poll_count').notNull().default(0),
+    transferAttempts: integer('transfer_attempts').notNull().default(0),
+    nextPollAt: timestamp('next_poll_at', { withTimezone: true }),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('uq_majob_tenant_idem').on(t.tenantId, t.idempotencyKey),
+    index('idx_majob_poll_scan')
+      .on(t.status, t.nextPollAt)
+      .where(sql`${t.status} IN ('QUEUED', 'RUNNING', 'TRANSFERRING')`),
+    index('idx_majob_expires_scan')
+      .on(t.status, t.expiresAt)
+      .where(sql`${t.status} IN ('PENDING', 'QUEUED', 'RUNNING', 'TRANSFERRING')`),
+    index('idx_majob_tenant_created').on(t.tenantId, t.createdAt),
+    index('idx_majob_status_cap_created').on(t.status, t.capabilityFamily, t.createdAt),
+    index('idx_majob_retried_from')
+      .on(t.retriedFromJobId)
+      .where(sql`${t.retriedFromJobId} IS NOT NULL`),
   ],
 );
 
@@ -213,3 +291,4 @@ export type ModelProviderRow = typeof modelProviders.$inferSelect;
 export type ModelAssetRow = typeof modelAssets.$inferSelect;
 export type ModelRoutingProfileRow = typeof modelRoutingProfiles.$inferSelect;
 export type ModelInvocationLogRow = typeof modelInvocationLogs.$inferSelect;
+export type ModelAsyncJobRow = typeof modelAsyncJobs.$inferSelect;

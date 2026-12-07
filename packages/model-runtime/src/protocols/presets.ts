@@ -223,6 +223,133 @@ export const SERVICE_PROVIDER_PRESETS: readonly ProviderPresetSpec[] = [
     defaultBaseUrl: '',
     defaultProviderCode: '',
   },
+
+  // 6. 图像生成
+  {
+    id: 'image_gen:aliyun_bailian',
+    serviceType: 'image_gen',
+    preset: 'aliyun_bailian',
+    displayName: '阿里云百炼万相',
+    defaultProtocol: 'dashscope_image_async',
+    defaultBaseUrl: 'https://dashscope.aliyuncs.com/api/v1',
+    defaultProviderCode: 'bailian_img',
+  },
+  {
+    id: 'image_gen:volcengine_ark',
+    serviceType: 'image_gen',
+    preset: 'volcengine_ark',
+    displayName: '火山方舟 Seedream',
+    defaultProtocol: 'image_openai',
+    defaultBaseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+    defaultProviderCode: 'ark_img',
+  },
+  {
+    id: 'image_gen:zhipu_glm',
+    serviceType: 'image_gen',
+    preset: 'zhipu_glm',
+    displayName: '智谱 CogView',
+    defaultProtocol: 'image_openai',
+    defaultBaseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+    defaultProviderCode: 'zhipu_img',
+  },
+  {
+    id: 'image_gen:custom',
+    serviceType: 'image_gen',
+    preset: 'custom',
+    displayName: '自定义接入',
+    defaultProtocol: 'image_openai',
+    defaultBaseUrl: '',
+    defaultProviderCode: '',
+  },
+
+  // 7. 视频生成
+  {
+    id: 'video_gen:aliyun_bailian',
+    serviceType: 'video_gen',
+    preset: 'aliyun_bailian',
+    displayName: '阿里云百炼万相视频',
+    defaultProtocol: 'dashscope_video_async',
+    defaultBaseUrl: 'https://dashscope.aliyuncs.com/api/v1',
+    defaultProviderCode: 'bailian_vid',
+  },
+  {
+    id: 'video_gen:volcengine_ark',
+    serviceType: 'video_gen',
+    preset: 'volcengine_ark',
+    displayName: '火山方舟 Seedance',
+    defaultProtocol: 'ark_video_async',
+    defaultBaseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+    defaultProviderCode: 'ark_vid',
+  },
+  {
+    id: 'video_gen:zhipu_glm',
+    serviceType: 'video_gen',
+    preset: 'zhipu_glm',
+    displayName: '智谱 CogVideoX',
+    defaultProtocol: 'zhipu_video_async',
+    defaultBaseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+    defaultProviderCode: 'zhipu_vid',
+  },
+  {
+    id: 'video_gen:custom',
+    serviceType: 'video_gen',
+    preset: 'custom',
+    displayName: '自定义接入',
+    defaultProtocol: 'dashscope_video_async',
+    defaultBaseUrl: '',
+    defaultProviderCode: '',
+  },
+
+  // 8. 语音转写
+  {
+    id: 'asr:aliyun_bailian',
+    serviceType: 'asr',
+    preset: 'aliyun_bailian',
+    displayName: '阿里云百炼语音',
+    defaultProtocol: 'dashscope_asr_async',
+    defaultBaseUrl: 'https://dashscope.aliyuncs.com/api/v1',
+    defaultProviderCode: 'bailian_asr',
+  },
+  {
+    id: 'asr:custom',
+    serviceType: 'asr',
+    preset: 'custom',
+    displayName: '自定义 / 私有化接入',
+    defaultProtocol: 'asr_openai',
+    defaultBaseUrl: '',
+    defaultProviderCode: '',
+  },
+
+  // 9. 语音合成
+  {
+    id: 'tts:aliyun_bailian',
+    serviceType: 'tts',
+    preset: 'aliyun_bailian',
+    displayName: '阿里云百炼语音',
+    defaultProtocol: 'dashscope_tts',
+    defaultBaseUrl: 'https://dashscope.aliyuncs.com/api/v1',
+    defaultProviderCode: 'bailian_tts',
+  },
+  {
+    id: 'tts:custom',
+    serviceType: 'tts',
+    preset: 'custom',
+    displayName: '自定义 / 私有化接入',
+    defaultProtocol: 'tts_openai',
+    defaultBaseUrl: '',
+    defaultProviderCode: '',
+  },
+
+  // 10. 实时语音（预留）
+  {
+    id: 'realtime_voice:custom',
+    serviceType: 'realtime_voice',
+    preset: 'custom',
+    displayName: '实时语音网关（预留）',
+    defaultProtocol: 'realtime_ws',
+    defaultBaseUrl: '',
+    defaultProviderCode: '',
+  },
 ];
 
 /** 978：渠道协议与模型主类型严格 1:1 确定性映射（由 MODEL_PROTOCOL_MANIFEST 唯一决定） */

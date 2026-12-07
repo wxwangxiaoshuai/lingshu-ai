@@ -1,7 +1,7 @@
 import { DEFAULT_CATALOG_SKUS, DEFAULT_PRICING_METERS } from '@lingshu/billing';
 import type { LingShuDb } from '@lingshu/db';
 import { IdFactory, type Logger } from '@lingshu/shared';
-import { createPgCatalogPricingStore } from './catalog-pricing.store.js';
+import { createPgCatalogPricingStore } from '@lingshu/core-domains/catalog-pricing';
 
 export interface SeedCatalogPricingResult {
   readonly insertedSkus: number;

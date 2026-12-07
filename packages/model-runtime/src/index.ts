@@ -1,13 +1,21 @@
 import type { Redis } from 'ioredis';
-import type { LingShuDb } from '@lingshu/db';
+import { AppError, createLogger, type ModelAsyncJobId, type ModelTarget, type TraceId, type UserId } from '@lingshu/shared';
+import { modelAsyncJobRepository, withPlatformAdminTransaction, type LingShuDb } from '@lingshu/db';
+import { createRedisLock, type DistributedLockPort } from '@lingshu/redis';
 import type {
+  AsyncJobHandle,
+  ModelAsyncQueuePort,
   ModelBillingPort,
   ModelFileResolverPort,
   ModelInputGuardPort,
+  ModelMediaStoragePort,
   ModelRuntimeClient,
+  ModerationCheckRequest,
+  ModerationCheckResult,
   ProtocolExecutor,
 } from './types.js';
 import type { ComplexityRouterPort } from './domain/tier-router.js';
+import type { SsrfGuardOptions } from './domain/ssrf-guard.js';
 import { createModelConfigCache, type ModelConfigCache } from './infra/config-cache.js';
 import { createRedisRateLimiter, type ModelRateLimiter } from './infra/redis-rate-limiter.js';
 import { createRedisCircuitBreaker, type ModelCircuitBreaker } from './infra/redis-circuit-breaker.js';
@@ -16,6 +24,10 @@ import { createHttpEmbeddingDriver, type EmbeddingProtocolDriver } from './proto
 import { createHttpRerankDriver, type RerankProtocolDriver } from './protocols/rerank-driver.js';
 import { createHttpOcrDriver, type OcrProviderDriver } from './protocols/ocr-driver.js';
 import { createHttpModerationDriver, type ModerationProtocolDriver } from './protocols/moderation-driver.js';
+import { createHttpImageDriver, type ImageProtocolDriver } from './protocols/image-driver.js';
+import { createHttpVideoDriver, type VideoProtocolDriver } from './protocols/video-driver.js';
+import { createHttpAsrDriver, type AsrProtocolDriver } from './protocols/asr-driver.js';
+import { createHttpTtsDriver, type TtsProtocolDriver } from './protocols/tts-driver.js';
 import { discoverVendorModels, probeProviderConnection } from './protocols/discovery.js';
 import { createChatCapability } from './capabilities/chat.js';
 import { createJevCapability } from './capabilities/jev.js';
@@ -23,6 +35,16 @@ import { createEmbeddingCapability } from './capabilities/embedding.js';
 import { createRerankCapability } from './capabilities/rerank.js';
 import { createOcrCapability } from './capabilities/ocr.js';
 import { createModerationCapability } from './capabilities/moderation.js';
+import { createMediaCapability } from './capabilities/media.js';
+import { createSpeechCapability } from './capabilities/speech.js';
+import { createRealtimeVoiceCapability } from './capabilities/realtime-voice.js';
+import { createModelAsyncJobCompletionRegistry } from './core/completion-registry.js';
+import {
+  processAsyncPollTick,
+  reconcileStaleAsyncJobs,
+  releaseStuckHoldPlatform,
+} from './core/async-job-engine.js';
+import { rebuildJobTenantContext, type AsyncEngineDeps } from './core/async-job-helpers.js';
 
 export * from './types.js';
 export * from './domain/tier-router.js';
@@ -32,19 +54,35 @@ export * from './domain/json-repair.js';
 export * from './domain/jev-calibrator.js';
 export * from './domain/redactor.js';
 export * from './domain/error-classifier.js';
+export * from './domain/media-metering.js';
+export * from './domain/ssrf-guard.js';
 export * from './security/credential-cipher.js';
 export * from './protocols/presets.js';
+export * from './protocols/model-preset-specs.js';
 export * from './protocols/discovery.js';
 export * from './protocols/embedding-driver.js';
 export * from './protocols/rerank-driver.js';
 export * from './protocols/ocr-driver.js';
 export * from './protocols/moderation-driver.js';
+export * from './protocols/image-driver.js';
+export * from './protocols/video-driver.js';
+export * from './protocols/asr-driver.js';
+export * from './protocols/tts-driver.js';
 export * from './capabilities/embedding.js';
 export * from './capabilities/rerank.js';
 export * from './capabilities/ocr.js';
 export * from './capabilities/moderation.js';
+export * from './capabilities/media.js';
+export * from './capabilities/speech.js';
+export * from './capabilities/realtime-voice.js';
 export * from './core/candidate-planner.js';
 export * from './core/modality-pipeline.js';
+export * from './core/async-job-helpers.js';
+export * from './core/async-job-engine.js';
+export * from './core/completion-registry.js';
+export * from './adapters/model-billing.adapter.js';
+export * from './adapters/model-file-resolver.adapter.js';
+export * from './adapters/model-media-storage.adapter.js';
 export * from './infra/config-cache.js';
 export * from './infra/redis-rate-limiter.js';
 export * from './infra/redis-circuit-breaker.js';
@@ -52,9 +90,18 @@ export * from './infra/redis-circuit-breaker.js';
 export interface CreateModelRuntimeDeps {
   readonly db: LingShuDb;
   readonly redis: Redis;
+  readonly redisLock?: DistributedLockPort;
   readonly credentialSecret: string;
   readonly billingPort: ModelBillingPort;
   readonly fileResolver?: ModelFileResolverPort;
+  readonly mediaStoragePort?: ModelMediaStoragePort;
+  readonly asyncQueuePort?: ModelAsyncQueuePort;
+  readonly webhookBaseUrl?: string;
+  readonly ssrfOptions?: SsrfGuardOptions;
+  readonly moderationCheck?: (
+    ctx: import('@lingshu/shared').TenantContext,
+    req: ModerationCheckRequest,
+  ) => Promise<ModerationCheckResult>;
   readonly inputGuard?: ModelInputGuardPort;
   readonly customRouter?: ComplexityRouterPort;
   readonly protocolExecutor?: ProtocolExecutor;
@@ -62,6 +109,10 @@ export interface CreateModelRuntimeDeps {
   readonly rerankDriver?: RerankProtocolDriver;
   readonly ocrDriver?: OcrProviderDriver;
   readonly moderationDriver?: ModerationProtocolDriver;
+  readonly imageDriver?: ImageProtocolDriver;
+  readonly videoDriver?: VideoProtocolDriver;
+  readonly asrDriver?: AsrProtocolDriver;
+  readonly ttsDriver?: TtsProtocolDriver;
   readonly l1TtlMs?: number;
 }
 
@@ -73,9 +124,10 @@ export interface ModelRuntimeInstance {
 }
 
 /**
- * 显式工厂注入构造全平台唯一的 ModelRuntime 执行底座
+ * 显式工厂注入构造全平台唯一的 ModelRuntime 执行底座（979 + 978 + 977 全模态）
  */
 export function createModelRuntime(deps: CreateModelRuntimeDeps): ModelRuntimeInstance {
+  const logger = createLogger('model-runtime');
   const configCache = createModelConfigCache({
     db: deps.db,
     redis: deps.redis,
@@ -84,11 +136,16 @@ export function createModelRuntime(deps: CreateModelRuntimeDeps): ModelRuntimeIn
   });
   const rateLimiter = createRedisRateLimiter(deps.redis);
   const circuitBreaker = createRedisCircuitBreaker(deps.redis);
+  const redisLock = deps.redisLock ?? createRedisLock(deps.redis, logger);
   const executor = deps.protocolExecutor ?? createVercelProtocolExecutor();
   const embeddingDriver = deps.embeddingDriver ?? createHttpEmbeddingDriver();
   const rerankDriver = deps.rerankDriver ?? createHttpRerankDriver();
   const ocrDriver = deps.ocrDriver ?? createHttpOcrDriver(executor);
   const moderationDriver = deps.moderationDriver ?? createHttpModerationDriver(executor);
+  const imageDriver = deps.imageDriver ?? createHttpImageDriver();
+  const videoDriver = deps.videoDriver ?? createHttpVideoDriver();
+  const asrDriver = deps.asrDriver ?? createHttpAsrDriver({ ssrfOptions: deps.ssrfOptions });
+  const ttsDriver = deps.ttsDriver ?? createHttpTtsDriver({ ssrfOptions: deps.ssrfOptions });
 
   const pipelineDeps = {
     db: deps.db,
@@ -101,13 +158,141 @@ export function createModelRuntime(deps: CreateModelRuntimeDeps): ModelRuntimeIn
     customRouter: deps.customRouter,
   };
 
+  const moderationCap = createModerationCapability(pipelineDeps, moderationDriver);
+  const completionRegistry = createModelAsyncJobCompletionRegistry(logger);
+
+  const asyncDeps: AsyncEngineDeps = {
+    db: deps.db,
+    redis: deps.redis,
+    redisLock,
+    configCache,
+    circuitBreaker,
+    rateLimiter,
+    billingPort: deps.billingPort,
+    fileResolver: deps.fileResolver,
+    mediaStoragePort: deps.mediaStoragePort,
+    asyncQueuePort: deps.asyncQueuePort,
+    completionRegistry,
+    imageDriver,
+    videoDriver,
+    asrDriver,
+    ttsDriver,
+    moderationCheck: deps.moderationCheck ?? ((ctx, req) => moderationCap.check(ctx, req)),
+    webhookBaseUrl: deps.webhookBaseUrl,
+    ssrfOptions: deps.ssrfOptions,
+    logger,
+  };
+
+  const mediaCap = createMediaCapability(asyncDeps);
+  const speechCap = createSpeechCapability(pipelineDeps, asyncDeps);
+  const realtimeVoiceCap = createRealtimeVoiceCapability();
+
+  async function retryJobPlatform(
+    jobId: ModelAsyncJobId,
+    actor: { readonly userId: UserId; readonly traceId: TraceId },
+  ): Promise<AsyncJobHandle> {
+    const oldJob = await withPlatformAdminTransaction(deps.db, (tx) =>
+      modelAsyncJobRepository.findByIdPlatform(tx, jobId),
+    );
+    if (!oldJob) {
+      throw AppError.of({ code: 'MODEL_ASYNC_JOB_NOT_FOUND', httpStatus: 404, message: '异步模型作业不存在' });
+    }
+    if (oldJob.status !== 'FAILED' && oldJob.status !== 'TIMEOUT') {
+      throw AppError.conflict('仅失败或超时终态作业允许重新发起', 'RESOURCE_CONFLICT');
+    }
+
+    const baseCtx = rebuildJobTenantContext(oldJob);
+    const retryCtx = { ...baseCtx, traceId: actor.traceId };
+    const target: ModelTarget =
+      oldJob.callMode === 'profile' && oldJob.profileKey
+        ? { mode: 'profile', profileKey: oldJob.profileKey }
+        : { mode: 'model', modelKey: oldJob.modelKey ?? '' };
+    const summary = oldJob.inputSummaryJson ?? {};
+    const retryIdem = `retry:${oldJob.id}:${Date.now()}`;
+
+    if (oldJob.capabilityFamily === 'media.image_gen') {
+      return mediaCap.submitImageJob(
+        retryCtx,
+        {
+          target,
+          idempotencyKey: retryIdem,
+          prompt: String(summary['promptPreview'] ?? '重新生成'),
+          size: typeof summary['size'] === 'string' ? summary['size'] : undefined,
+          aspectRatio:
+            typeof summary['aspectRatio'] === 'string'
+              ? (summary['aspectRatio'] as '1:1' | '16:9' | '9:16' | '4:3' | '3:4')
+              : undefined,
+          quality: (summary['quality'] as 'standard' | 'hd' | 'ultra' | undefined) ?? 'standard',
+          n: typeof summary['n'] === 'number' ? summary['n'] : 1,
+          bizType: oldJob.bizType ?? undefined,
+          bizRefId: oldJob.bizRefId ?? undefined,
+        },
+        jobId,
+      );
+    }
+    if (oldJob.capabilityFamily === 'media.video_gen') {
+      return mediaCap.submitVideoJob(
+        retryCtx,
+        {
+          target,
+          idempotencyKey: retryIdem,
+          prompt: String(summary['promptPreview'] ?? '重新生成视频'),
+          resolution: (summary['resolution'] as '480p' | '720p' | '1080p' | undefined) ?? '720p',
+          aspectRatio:
+            typeof summary['aspectRatio'] === 'string'
+              ? (summary['aspectRatio'] as '1:1' | '16:9' | '9:16' | '4:3' | '3:4')
+              : undefined,
+          durationSeconds: typeof summary['durationSeconds'] === 'number' ? summary['durationSeconds'] : 5,
+          generateAudio: Boolean(summary['generateAudio']),
+          bizType: oldJob.bizType ?? undefined,
+          bizRefId: oldJob.bizRefId ?? undefined,
+        },
+        jobId,
+      );
+    }
+    if (oldJob.capabilityFamily === 'speech.tts') {
+      return speechCap.submitSynthesizeJob(
+        retryCtx,
+        {
+          target,
+          idempotencyKey: retryIdem,
+          text: String(summary['textPreview'] ?? '重新合成语音'),
+          voiceId: typeof summary['voiceId'] === 'string' ? summary['voiceId'] : undefined,
+          format:
+            typeof summary['format'] === 'string'
+              ? (summary['format'] as 'mp3' | 'wav' | 'pcm' | 'opus' | 'aac' | 'flac')
+              : undefined,
+          speed: typeof summary['speed'] === 'number' ? summary['speed'] : undefined,
+          bizType: oldJob.bizType ?? undefined,
+          bizRefId: oldJob.bizRefId ?? undefined,
+        },
+        jobId,
+      );
+    }
+    throw AppError.of({
+      code: 'VALIDATION_FAILED',
+      httpStatus: 422,
+      message: '语音转写任务请由业务方携带原始音频文件重新发起',
+    });
+  }
+
   const client: ModelRuntimeClient = {
     chat: createChatCapability(pipelineDeps, executor),
     jev: createJevCapability(pipelineDeps, executor),
     embedding: createEmbeddingCapability(pipelineDeps, embeddingDriver),
     rerank: createRerankCapability(pipelineDeps, rerankDriver),
     ocr: createOcrCapability(pipelineDeps, ocrDriver),
-    moderation: createModerationCapability(pipelineDeps, moderationDriver),
+    moderation: moderationCap,
+    media: mediaCap,
+    speech: speechCap,
+    realtimeVoice: realtimeVoiceCap,
+    asyncOps: {
+      processPollTick: (jobId) => processAsyncPollTick(asyncDeps, jobId),
+      reconcileStaleJobs: (batchSize) => reconcileStaleAsyncJobs(asyncDeps, batchSize),
+      retryJobPlatform,
+      releaseStuckHoldPlatform: (jobId, actor) => releaseStuckHoldPlatform(asyncDeps, jobId, actor),
+      completionRegistry,
+    },
     adminOps: {
       probeProvider: probeProviderConnection,
       discoverVendorModels,

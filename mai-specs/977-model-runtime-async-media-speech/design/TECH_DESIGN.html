@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>异步 AIGC 媒资与语音模型引擎技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#arch">整体架构</a>
+        <a href="#data">数据结构</a>
+        <a href="#flow">核心数据流</a>
+        <a href="#modules">模块与取舍</a>
+        <a href="#code">变更与核心代码</a>
+        <a href="#summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">异步 AIGC 媒资与语音模型引擎技术方案</h1>
+          <p class="hero-lead">在统一模型底座引入范式 B 异步长耗时作业引擎、993 COS 流式隔离转存、规格倍率万分比换算与 ImageGen / VideoGen / ASR / TTS 四模态驱动，并预留实时语音资产注册位，完成全模态算力治理闭环。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 640 210" width="100%" role="img" aria-label="范式 B 异步媒资与短语音双轨架构示意">
+              <defs>
+                <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--doc-brand)"/>
+                </marker>
+              </defs>
+              <rect x="14" y="24" width="136" height="62" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.8"/>
+              <text x="82" y="50" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">API / 业务调用</text>
+              <text x="82" y="70" text-anchor="middle" fill="var(--doc-text)" opacity="0.72" font-size="11">media.* / speech.*</text>
+
+              <rect x="14" y="122" width="136" height="62" rx="10" fill="none" stroke="var(--doc-text)" stroke-opacity="0.35" stroke-width="1.5" stroke-dasharray="4 3"/>
+              <text x="82" y="148" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">Webhook 唤醒</text>
+              <text x="82" y="168" text-anchor="middle" fill="var(--doc-text)" opacity="0.72" font-size="11">SHA-256 零信任验签</text>
+
+              <rect x="200" y="20" width="190" height="72" rx="10" fill="var(--doc-brand)" fill-opacity="0.08" stroke="var(--doc-brand)" stroke-width="2"/>
+              <text x="295" y="47" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="700">范式 B 异步作业引擎</text>
+              <text x="295" y="68" text-anchor="middle" fill="var(--doc-text)" opacity="0.78" font-size="11">幂等提交 · 仅 Submit 容灾 · media_async</text>
+
+              <rect x="200" y="118" width="190" height="70" rx="10" fill="none" stroke="var(--doc-text)" stroke-opacity="0.4" stroke-width="1.5"/>
+              <text x="295" y="145" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">job-worker 互斥轮询</text>
+              <text x="295" y="166" text-anchor="middle" fill="var(--doc-text)" opacity="0.75" font-size="11">renewHold · 阶梯退避 · 5m 自愈</text>
+
+              <rect x="444" y="20" width="182" height="72" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.8"/>
+              <text x="535" y="47" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">993 COS 流式隔离转存</text>
+              <text x="535" y="68" text-anchor="middle" fill="var(--doc-text)" opacity="0.75" font-size="11">SSRF 防护 · &lt;32MB 内存 · 复检</text>
+
+              <rect x="444" y="118" width="182" height="70" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.8"/>
+              <text x="535" y="145" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">985/995 倍率精准结算</text>
+              <text x="535" y="166" text-anchor="middle" fill="var(--doc-text)" opacity="0.75" font-size="11">BigInt bps · TTS 双口径 · 终态通知</text>
+
+              <line x1="150" y1="55" x2="198" y2="55" stroke="var(--doc-brand)" stroke-width="1.8" marker-end="url(#arr)"/>
+              <line x1="150" y1="153" x2="198" y2="153" stroke="var(--doc-brand)" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr)"/>
+              <line x1="295" y1="92" x2="295" y2="116" stroke="var(--doc-brand)" stroke-width="1.8" marker-end="url(#arr)"/>
+              <line x1="390" y1="142" x2="442" y2="68" stroke="var(--doc-brand)" stroke-width="1.8" marker-end="url(#arr)"/>
+              <line x1="535" y1="92" x2="535" y2="116" stroke="var(--doc-brand)" stroke-width="1.8" marker-end="url(#arr)"/>
+            </svg>
+          </div>
+          <figcaption>API 幂等提交与 Webhook 零信任唤醒汇入 BullMQ 互斥轮询，成品流式落租户隔离 COS 后再执行万分比倍率结算。</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="arch">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>复用优先与零进程互引</strong>：复用 978 v5 四层 1:1 Manifest、981 BullMQ、993 COS 与 985/995 双账本；将 <code>catalog-pricing</code> 非路由核心最小下沉至 <code>packages/core-domains</code>，并将 3 个薄适配器统一收口至 <code>packages/model-runtime/src/adapters/</code>，供 <code>apps/api</code> 与 <code>apps/job-worker</code> 共享。</li>
+            <li><strong>防双提与防资损</strong>：Submit 阶段采用 <code>PENDING → QUEUED</code> 两阶段落库（DB 唯一约束串行化同幂等键并发，入队与提交解耦不误释 Hold）；固化 <code>plan_code</code> 与 <code>actor_role</code> 保障异步终态套餐折扣一致；<code>image_openai</code> 按方案 A 在 CAS <code>QUEUED → RUNNING</code> 后仅对明确 429/5xx 允许单次 Failover；Webhook 仅触发高优查单不直接入账。</li>
+            <li><strong>四重多租户隔离</strong>：<code>model_async_jobs</code> 启用 <code>FORCE RLS</code>，租户侧仓储强制必填 <code>tenantId</code> 并使用 <code>createTenantScope</code>，平台侧严格使用 <code>*Platform(tx: PlatformTx)</code>。</li>
+            <li><strong>精确整型计量</strong>：规格倍率统一采用整数万分比（<code>bps</code>）与 <code>BigInt</code> 向上取整换算等效基准单位，零改 985 表结构；短语音与长异步作业自动分流至不同资源池。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>跨子系统职责边界与依赖流向</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart TB
+    accTitle: 977 跨子系统整体架构图
+    subgraph Callers["调用入口"]
+        BIZ["业务模块\n(内容工厂 / 知识库 / Agent)"]
+        ADM["管理端 /llm-gateway"]
+        EXT["外部厂商 Webhook"]
+    end
+    subgraph Api["apps/api"]
+        GWR["model-gateway.routes\n(4+1 运维与上下文试跑)"]
+        WHR["model-runtime-webhook.routes\n(验签 -> 入队高优查单)"]
+    end
+    subgraph Runtime["packages/model-runtime"]
+        SYNC["短语音同步通路\nspeech.transcribe / synthesize"]
+        ASYNC["范式 B 异步引擎\nsubmitImage / Video / Transcribe / Synthesize"]
+        DRV["9 类可执行协议驱动 + realtime_ws(501)"]
+        METER["纯函数领域层\n万分比 bps / TTS计数 / SSRF / 19组预设"]
+    end
+    subgraph Worker["apps/job-worker"]
+        POLL["ASYNC_WORKLOAD: poll-async-job"]
+        REC["SYSTEM_MAINTENANCE(*/5): reconcile-stale-async-jobs"]
+    end
+    subgraph Shared["packages/core-domains &amp; DB &amp; Redis"]
+        CP["catalog-pricing (下沉共享)"]
+        FILE["file + storage (putObjectStream)"]
+        DB[("PG16: model_async_jobs")]
+        RD[("Redis7: BullMQ / 锁 / 并发池 / PubSub")]
+    end
+    BIZ --&gt; SYNC &amp; ASYNC
+    ADM --&gt; GWR --&gt; SYNC &amp; ASYNC
+    EXT --&gt; WHR --&gt; RD
+    ASYNC --&gt; DB &amp; RD &amp; DRV &amp; METER
+    SYNC --&gt; DRV &amp; METER &amp; CP &amp; FILE
+    RD --&gt; POLL &amp; REC
+    POLL --&gt; DRV &amp; CP &amp; FILE &amp; DB
+    REC --&gt; CP &amp; DB &amp; RD</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="data">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构设计（迁移 0015）</h2>
+          <p>严格零物理外键（逻辑外键全建索引）、全表与全字段中文 <code>COMMENT</code>、<code>model_async_jobs</code> 全表启用 <code>FORCE RLS</code>，并幂等预置 <code>media.image_gen</code>、<code>media.video_gen</code>、<code>speech.asr</code>、<code>speech.tts</code> 四条系统内置路由策略。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>异步作业主表与增量表实体关系（逻辑外键）</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>erDiagram
+    accTitle: 977 数据库实体关系图
+    model_providers ||--o{ model_assets : "provider_id"
+    model_assets ||--o{ model_async_jobs : "model_key"
+    model_routing_profiles ||--o{ model_async_jobs : "profile_key"
+    model_async_jobs ||--o| model_invocation_logs : "async_job_id"
+    model_async_jobs ||--o{ model_async_jobs : "retried_from_job_id"
+
+    model_async_jobs {
+        text id PK "异步作业主键 majob_xxx"
+        text tenant_id UK "租户ID (FORCE RLS)"
+        text idempotency_key UK "租户内幂等键"
+        text actor_role "提交时固化的发起人角色"
+        text plan_code "提交时固化的套餐编码快照"
+        text capability_family "能力族"
+        text status "8态生命周期"
+        text provider_id "已锁定渠道ID(PENDING可空)"
+        text model_key "已锁定模型键(PENDING可空)"
+        text vendor_task_id "上游任务号(受理后锁定)"
+        jsonb worker_payload_json "延迟执行参数(终态清空,管理端禁返)"
+        text hold_id "995预冻结单ID"
+        boolean enable_output_moderation "成品复检开关快照"
+        integer billing_multiplier_bps "规格计费倍率万分比"
+        text callback_token_hash "回调Token SHA-256哈希"
+        boolean cancel_requested "业务取消标记"
+        text retried_from_job_id "重试溯源作业ID"
+        jsonb output_files_json "COS隔离成品列表"
+        jsonb result_json "结构化结果"
+        timestamptz next_poll_at "下次预期轮询时间"
+        timestamptz expires_at "模态超时截止时间"
+    }
+
+    model_routing_profiles {
+        boolean enable_output_moderation "新增：成品安全复检开关"
+        boolean allow_voice_fallback "新增：允许跨渠道回退默认音色"
+    }
+
+    model_invocation_logs {
+        text async_job_id "新增：关联异步作业ID"
+        integer billing_multiplier_bps "新增：规格计费倍率万分比"
+    }</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>核心数据流与失败恢复</h2>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>范式 B 异步作业提交、双引擎推进、COS 流式转存与防资损结算时序</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+    accTitle: 范式 B 异步作业全生命周期时序图
+    autonumber
+    participant Caller as 调用方
+    participant RT as ModelRuntime
+    participant DB as PostgreSQL
+    participant RD as Redis/BullMQ
+    participant B995 as 985/995 计费
+    participant WK as job-worker
+    participant Vendor as 上游厂商
+    participant COS as 993 COS
+
+    Caller-&gt;&gt;RT: submitImage/Video/Transcribe/SynthesizeJob
+    RT-&gt;&gt;DB: 先占位 INSERT (status=PENDING, plan_code, actor_role)
+    alt 命中唯一键 (23505 并发/重放)
+        RT-&gt;&gt;DB: 回读既有作业
+        DB--&gt;&gt;Caller: 幂等返回既有 jobId (零调上游/零重复Hold)
+    else 占位成功
+        RT-&gt;&gt;RD: 占 media_async 按套餐分档并发槽位
+        RT-&gt;&gt;B995: 保守预冻结 Hold (TTL=180s)
+        RT-&gt;&gt;Vendor: Submit 候选链 (仅此阶段允许 Failover)
+        RT-&gt;&gt;DB: CAS PENDING -&gt; QUEUED + callbackTokenHash
+        RT-&gt;&gt;RD: 解耦入队 poll-async-job (attempts=1, 失败不回滚Hold)
+        RT--&gt;&gt;Caller: 返回 AsyncJobHandle
+    end
+    RD-&gt;&gt;WK: 消费 poll-async-job (定时或 Webhook 高优唤醒)
+    WK-&gt;&gt;RD: DistributedLockPort.acquire(model_async_poll:{jobId}, autoRenew=true)
+    WK-&gt;&gt;B995: renewHold 续约 (受模态上限保护)
+    WK-&gt;&gt;Vendor: 锁定查单 (或 image_openai CAS QUEUED-&gt;RUNNING + 方案A明确429/5xx单次Failover)
+    alt 成功返回临时 URL
+        WK-&gt;&gt;Vendor: SSRF 校验(去方括号+fe80::/10+Pinned IP) + 流式 GET
+        Vendor--&gt;&gt;COS: Stream 直传(Multipart异常Abort)落库 storage_files
+        opt enable_output_moderation = true
+            WK-&gt;&gt;RT: moderation.check (COST_ONLY, 拦截调 markFileDeleted)
+        end
+        WK-&gt;&gt;B995: 倍率 bps 换算等效量 -&gt; settleCommit (按固化 planCode 享折扣)
+        WK-&gt;&gt;DB: 置 SUCCEEDED + 写调用日志
+        WK-&gt;&gt;RD: 归还槽位(release) + 触发回调与 PubSub
+    else 失败或超期
+        WK-&gt;&gt;B995: releaseHold 全额释放
+        WK-&gt;&gt;DB: 置 FAILED / TIMEOUT
+        WK-&gt;&gt;RD: 归还槽位(release) + 终态通知
+    end</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="modules">
+          <h2><span data-icon="module" aria-hidden="true"></span>关键架构取舍与模块边界</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>核心取舍</th>
+                  <th>选定方案与理由</th>
+                  <th>放弃备选与风险控制</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>985/995 计费与薄适配器下沉</strong></td>
+                  <td>将 <code>catalog-pricing</code> 非路由核心下沉 <code>packages/core-domains</code>，3 个薄适配器统一收口 <code>packages/model-runtime/src/adapters/</code>，<code>apps/api</code> 与 <code>apps/job-worker</code> 共享。</td>
+                  <td>拒绝 Worker 跨进程 HTTP 调 API 或复制适配器副本；遵守零 <code>apps/*</code> 互引红线。</td>
+                </tr>
+                <tr>
+                  <td><strong>同步型生图入队（方案 A）</strong></td>
+                  <td><code>image_openai</code> 统一由 <code>submitImageJob</code> 落 <code>QUEUED</code> 后在 Worker 先 CAS <code>QUEUED → RUNNING</code> 再执行；明确 429/5xx（非读超时）允许 Worker 内单次 Failover（换 Hold），超时严禁重跑。</td>
+                  <td>拒绝在 API HTTP 线程同步阻塞等待 60s 生图，同时兼顾 AC-03 容灾与防双倍账单。</td>
+                </tr>
+                <tr>
+                  <td><strong>COS 流式管道</strong></td>
+                  <td><code>StorageProviderPort</code> 新增 <code>putObjectStream</code>（未知长度走 5MB 分片上传，异常必须 <code>AbortMultipartUpload</code>），<code>ingestServerStream</code> 跳前端权限校验并按 <code>majob:{jobId}:{index}</code> 幂等。</td>
+                  <td>拒绝落本地临时盘或全量 Buffer，确保 300MB 视频转存堆内存增量 &lt; 32MB 且无分片泄漏。</td>
+                </tr>
+                <tr>
+                  <td><strong>同步/异步池分流</strong></td>
+                  <td>短语音同步入口自动将 <code>media_async</code> 降级映射至实时池，<code>media_async</code> 支持套餐分档与企业版 <code>mediaAsyncConcurrency</code> 覆写。</td>
+                  <td>拒绝拆两套重复系统策略，降低运营配置复杂度。</td>
+                </tr>
+                <tr>
+                  <td><strong>互斥查单与续锁</strong></td>
+                  <td>Worker 查单复用 <code>DistributedLockPort.acquire(..., autoRenew: true)</code> Watchdog 自动续期 + DB CAS 状态跃迁 + 995 幂等结算三重防护。</td>
+                  <td>拒绝用 DB 长事务行锁，且开启 Watchdog 防止 300MB 转存超 60s 锁过期重入。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件清单与核心代码设计</h2>
+          <pre><code class="language-diff">! packages/shared/src/model-runtime.ts        # 扩展 4+1 ModelType、10 协议、5 类 config_json、media_async 池
+! packages/shared/src/{ids,errors,jobs,tenant}.ts  # 新增 ModelAsyncJobId、6 错误码、mediaAsyncConcurrency、异步/守护任务名与 PubSub Key
++ packages/db/migrations/0015_model_runtime_async_media_speech.sql  # 建 model_async_jobs(含 plan_code/actor_role, FORCE RLS) + 增量列 + 4 条系统策略 Seed
+! packages/db/src/schema/model-runtime.ts     # 同步 Drizzle Schema 映射
++ packages/db/src/repositories/model-async-job.repository.ts        # 租户显式隔离仓储(PENDING 占位) + 平台 CAS 跃迁方法
++ packages/core-domains/src/catalog-pricing/* # 下沉 PricingService / MeteringService 供 api 与 job-worker 共享
+! packages/core-domains/src/infra/storage/{storage-provider.port,tencent-cos.adapter}.ts  # 新增 putObjectStream 流式/分片上传(异常 Abort)
+! packages/core-domains/src/file/file.service.ts                    # 新增 ingestServerStream 服务端直传(跳前端权限+幂等键)
++ packages/model-runtime/src/adapters/{model-billing,model-file-resolver,model-media-storage}.adapter.ts  # 跨进程共享薄适配器
++ packages/model-runtime/src/domain/{media-metering,ssrf-guard}.ts  # BigInt 倍率换算、TTS 双口径计数、SSRF(去方括号+Pinned IP)与字节限流
++ packages/model-runtime/src/protocols/{model-preset-specs,image-driver,video-driver,asr-driver,tts-driver}.ts
++ packages/model-runtime/src/core/{async-job-engine,completion-registry}.ts  # 两阶段落库、方案 A 容灾、Watchdog 互斥轮询与终态回调
+! packages/model-runtime/src/core/candidate-planner.ts              # 补齐 media_async 套餐分档与企业覆写、短语音实时池分流
++ packages/model-runtime/src/capabilities/{media,speech,realtime-voice}.ts   # 强类型原语与 realtime_voice 501 预留
+! apps/job-worker/src/{config/env,worker-app}.ts                    # 注册 poll-async-job(attempts=1) 与 5 分钟 reconcile 守护任务
++ apps/api/src/modules/model-gateway/model-runtime-webhook.routes.ts
+- apps/api/src/modules/model-gateway/{model-billing,model-file-resolver}.adapter.ts  # 改为复用 @lingshu/model-runtime 共享适配器
+! apps/api/src/modules/model-gateway/{model-gateway.routes,model-gateway.service}.ts
++ apps/web-admin/src/pages/llm-gateway/{AsyncJobsTab,AsyncJobDetailDrawer,VoiceCatalogEditor,BpsMultiplierEditor}.tsx
++ apps/web-admin/src/pages/llm-gateway/playground/{ImageGen,VideoGen,Asr,Tts}Playground.tsx
+! apps/web-admin/src/pages/llm-gateway/{LlmGatewayPage,OverviewTab,ProvidersAndModelsTab,ModelAssetFormDrawer,RoutingProfileFormDrawer,ModelPlaygroundDrawer}.tsx
+! scripts/check-constraints.mjs               # L3 防逃逸门禁追加媒资与语音外部端点/SDK 拦截</code></pre>
+
+          <div class="code-tabs" data-tabs>
+            <div role="tablist" aria-label="核心代码片段切换">
+              <button type="button" role="tab" aria-selected="true" data-tab="meter">万分比倍率与 TTS 计数（拟议代码）</button>
+              <button type="button" role="tab" aria-selected="false" data-tab="ssrf">SSRF 与流式守卫（拟议代码）</button>
+              <button type="button" role="tab" aria-selected="false" data-tab="voice">跨渠道音色保护（拟议代码）</button>
+            </div>
+            <div role="tabpanel" data-panel="meter">
+              <pre><code class="language-ts">const BPS_BASE = 10_000n;
+const CJK_CHAR_REGEX = /[\u4e00-\u9fff\u3400-\u4dbf]/;
+const SSML_TAG_REGEX = /&lt;[^&gt;]+&gt;/g;
+
+export function scaleUnitsByMultiplierBps(rawUnits: number, multiplierBps: number): number {
+  const safeRaw = BigInt(Math.max(1, Math.ceil(rawUnits)));
+  const safeBps = BigInt(Math.max(1, Math.trunc(multiplierBps)));
+  const scaled = (safeRaw * safeBps + BPS_BASE - 1n) / BPS_BASE;
+  return Number(scaled &lt; 1n ? 1n : scaled);
+}
+
+export function resolveVideoMultiplierBps(
+  config: VideoGenModelConfig,
+  resolution: '480p' | '720p' | '1080p',
+  generateAudio: boolean,
+): number {
+  const resBps = BigInt(config.resolutionMultipliers[resolution] ?? 10_000);
+  const audioBps = generateAudio ? BigInt(config.audioMultiplier ?? 15_000) : BPS_BASE;
+  const combined = (resBps * audioBps + 5_000n) / BPS_BASE;
+  return Number(combined &lt; 1_000n ? 1_000n : combined);
+}
+
+export function countTtsChars(text: string, mode: 'unicode' | 'cjk_double'): number {
+  const codePoints = Array.from(text.replace(SSML_TAG_REGEX, ''));
+  if (mode === 'unicode') return codePoints.length;
+  return codePoints.reduce((acc, ch) =&gt; acc + (CJK_CHAR_REGEX.test(ch) ? 2 : 1), 0);
+}</code></pre>
+            </div>
+            <div role="tabpanel" data-panel="ssrf" hidden>
+              <pre><code class="language-ts">export async function assertSafeRemoteMediaUrl(
+  rawUrl: string,
+  opts: { readonly allowHttpForLocalMock?: boolean } = {},
+): Promise&lt;SafeResolvedMediaUrl&gt; {
+  const parsed = new URL(rawUrl);
+  const allowed = opts.allowHttpForLocalMock ? ['https:', 'http:'] : ['https:'];
+  if (!allowed.includes(parsed.protocol)) {
+    throw AppError.of({ code: 'MODEL_MEDIA_TRANSFER_FAILED', httpStatus: 502, message: '上游媒资协议不被允许' });
+  }
+  const host = parsed.hostname.replace(/^\[|\]$/g, ''); // 剥离 IPv6 URL 方括号
+  const ipVersion = net.isIP(host);
+  if (ipVersion === 4 || ipVersion === 6) {
+    if (isPrivateOrReservedIp(host)) {
+      throw AppError.of({ code: 'MODEL_MEDIA_TRANSFER_FAILED', httpStatus: 502, message: '拦截私网媒资地址（SSRF 防护）' });
+    }
+    return { url: parsed, pinnedAddress: host, family: ipVersion };
+  }
+  const records = await dns.lookup(host, { all: true });
+  if (records.length === 0 || records.some((r) =&gt; isPrivateOrReservedIp(r.address))) {
+    throw AppError.of({ code: 'MODEL_MEDIA_TRANSFER_FAILED', httpStatus: 502, message: '拦截解析至私网的媒资域名（SSRF 防护）' });
+  }
+  const chosen = records[0]!;
+  return { url: parsed, pinnedAddress: chosen.address, family: chosen.family === 6 ? 6 : 4 };
+}</code></pre>
+            </div>
+            <div role="tabpanel" data-panel="voice" hidden>
+              <pre><code class="language-ts">export function resolveTtsVoiceForCandidate(input: {
+  readonly requestedVoiceId?: string;
+  readonly candidate: ResolvedModelCandidate;
+  readonly attemptIndex: number;
+  readonly allowVoiceFallback: boolean;
+}): { readonly voiceId: string; readonly voiceFallbackApplied: boolean } {
+  const cfg = input.candidate.configJson as TtsModelConfig;
+  if (!input.requestedVoiceId) {
+    return { voiceId: cfg.defaultVoice, voiceFallbackApplied: false };
+  }
+  const inCatalog = cfg.voiceCatalog.some((v) =&gt; v.id === input.requestedVoiceId);
+  if (input.attemptIndex === 0) {
+    if (!inCatalog &amp;&amp; !cfg.allowCustomVoiceId) {
+      throw AppError.of({ code: 'MODEL_CAPABILITY_MISMATCH', httpStatus: 422, message: `不支持自定义音色：${input.requestedVoiceId}` });
+    }
+    return { voiceId: input.requestedVoiceId, voiceFallbackApplied: false };
+  }
+  if (inCatalog) return { voiceId: input.requestedVoiceId, voiceFallbackApplied: false };
+  if (!input.allowVoiceFallback) {
+    throw AppError.of({ code: 'MODEL_CAPABILITY_MISMATCH', httpStatus: 503, message: '路由策略禁止跨渠道静默切换音色', retryable: false });
+  }
+  return { voiceId: cfg.defaultVoice, voiceFallbackApplied: true };
+}</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案通过 <strong>1 张新表（<code>model_async_jobs</code>）+ 1 次计费核心下沉 + 1 个流式转存口扩展</strong>，以最小侵入度补齐了灵枢 AI 全模态模型执行底座的最后一块拼图。所有长耗时异步作业在 Submit 阶段容灾、轮询阶段锁单并受 5 分钟巡检自愈兜底，成品 100% 流式落入 993 租户隔离 COS 并支持可选底线复检，配合万分比规格倍率与管理端上下文试跑闭环，可直接支撑后续内容工厂、短视频制作与音视频知识入库业务。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

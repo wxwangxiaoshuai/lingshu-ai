@@ -1,8 +1,13 @@
+import type { Readable } from 'node:stream';
 import type { z } from 'zod';
 import type {
   FileId,
+  HoldId,
   JsonRepairLevel,
   MeteringUsageInput,
+  ModelAsyncCapabilityFamily,
+  ModelAsyncJobId,
+  ModelAsyncJobStatus,
   ModelAttemptTrace,
   ModelBillingMode,
   ModelCapability,
@@ -17,7 +22,9 @@ import type {
   PricingMeterMode,
   RoutingMode,
   TenantContext,
+  TenantId,
   TierDecisionSource,
+  TraceId,
 } from '@lingshu/shared';
 import type { NormalizedTokenUsage } from './domain/token-normalizer.js';
 import type { MergedParams } from './domain/param-merger.js';
@@ -387,7 +394,7 @@ export interface ModelBillingPort {
       readonly ttlSeconds?: number;
       readonly bizRefId?: string;
     },
-  ): Promise<{ readonly holdId: string }>;
+  ): Promise<{ readonly holdId: string; readonly estimatedPoints?: number }>;
 
   settleCommit(
     ctx: TenantContext,
@@ -446,6 +453,225 @@ export interface ModelFileResolverPort {
 /** 可插拔输入合规门禁 Port */
 export interface ModelInputGuardPort {
   checkInput(ctx: TenantContext, text: string): Promise<void>;
+}
+
+/** 977 新增：异步模型轮询队列 Port（适配 981 JobQueuePort） */
+export interface ModelAsyncQueuePort {
+  enqueuePollJob(input: {
+    readonly jobId: ModelAsyncJobId;
+    readonly tenantId: TenantId;
+    readonly traceId: TraceId;
+    readonly delayMs: number;
+    readonly priority?: number;
+    readonly attempts: 1;
+  }): Promise<void>;
+}
+
+/** 977 新增：成品媒资租户隔离流式转存 Port（适配 993 FileService + FileQueryPort） */
+export interface ModelMediaStoragePort {
+  transferFromStream(
+    ctx: TenantContext,
+    input: {
+      readonly bizScene: 'generated_media' | 'generated_audio';
+      readonly fileName: string;
+      readonly mimeType: string;
+      readonly stream: Readable;
+      readonly contentLength?: number;
+      readonly maxSizeBytes: number;
+      readonly idempotencyKey: string;
+    },
+  ): Promise<{ readonly fileId: FileId; readonly sizeBytes: number; readonly mimeType: string }>;
+
+  quarantineFile(tenantId: TenantId, fileId: FileId): Promise<void>;
+
+  getSignedReadUrl(tenantId: TenantId, fileId: FileId, ttlSeconds?: number): Promise<{ readonly url: string }>;
+}
+
+/** 977 新增：异步作业产出 COS 文件元数据（仅存 fileId，绝不透出上游临时裸链） */
+export interface ModelAsyncJobOutputFile {
+  readonly fileId: FileId;
+  readonly mimeType: string;
+  readonly sizeBytes: number;
+  readonly width?: number;
+  readonly height?: number;
+  readonly durationSeconds?: number;
+  readonly hasAudio?: boolean;
+  readonly role?: 'primary' | 'cover';
+}
+
+export interface AsyncJobHandle {
+  readonly jobId: ModelAsyncJobId;
+  readonly status: ModelAsyncJobStatus;
+  readonly capabilityFamily: ModelAsyncCapabilityFamily;
+  readonly modelKey: string | null;
+  readonly estimatedPoints?: number;
+  readonly createdAt: string;
+}
+
+export interface ModelAsyncJobSnapshot {
+  readonly jobId: ModelAsyncJobId;
+  readonly tenantId: TenantId;
+  readonly capabilityFamily: ModelAsyncCapabilityFamily;
+  readonly status: ModelAsyncJobStatus;
+  readonly callMode: 'profile' | 'model';
+  readonly profileKey: string | null;
+  readonly modelKey: string | null;
+  readonly protocol: ModelWireProtocol | null;
+  readonly vendorTaskId: string | null;
+  readonly billingMode: ModelBillingMode;
+  readonly holdId: HoldId | null;
+  readonly billingMultiplierBps: number;
+  readonly cancelRequested: boolean;
+  readonly bizType: string | null;
+  readonly bizRefId: string | null;
+  readonly retriedFromJobId: ModelAsyncJobId | null;
+  readonly inputSummary: Record<string, unknown>;
+  readonly outputFiles: readonly ModelAsyncJobOutputFile[];
+  readonly result: Record<string, unknown> | null;
+  readonly usage: Record<string, unknown> | null;
+  readonly billingSummary: Record<string, unknown> | null;
+  readonly fallbackTrace: readonly ModelAttemptTrace[];
+  readonly errorCode: string | null;
+  readonly errorMessage: string | null;
+  readonly pollCount: number;
+  readonly transferAttempts: number;
+  readonly nextPollAt: string | null;
+  readonly expiresAt: string;
+  readonly finishedAt: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface ModelAsyncJobDoneEvent {
+  readonly jobId: ModelAsyncJobId;
+  readonly tenantId: TenantId;
+  readonly traceId: TraceId;
+  readonly capabilityFamily: ModelAsyncCapabilityFamily;
+  readonly status: 'SUCCEEDED' | 'FAILED' | 'TIMEOUT' | 'CANCELLED';
+  readonly bizType: string | null;
+  readonly bizRefId: string | null;
+  readonly outputFiles: readonly ModelAsyncJobOutputFile[];
+  readonly result: Record<string, unknown> | null;
+  readonly errorCode: string | null;
+  readonly errorMessage: string | null;
+  readonly finishedAt: string;
+}
+
+export interface MediaImageRef {
+  readonly cosFileId?: FileId;
+  readonly imageUrl?: string;
+}
+
+export interface ImageGenSubmitRequest {
+  readonly target: ModelTarget;
+  readonly idempotencyKey: string;
+  readonly prompt: string;
+  readonly negativePrompt?: string;
+  readonly referenceImages?: readonly MediaImageRef[];
+  readonly maskImage?: MediaImageRef;
+  readonly aspectRatio?: '1:1' | '16:9' | '9:16' | '4:3' | '3:4';
+  readonly size?: string;
+  readonly quality?: 'standard' | 'hd' | 'ultra';
+  readonly n?: number;
+  readonly seed?: number;
+  readonly watermark?: boolean;
+  readonly billingContext?: SubCallBillingContext;
+  readonly bizType?: string;
+  readonly bizRefId?: string;
+}
+
+export interface VideoGenSubmitRequest {
+  readonly target: ModelTarget;
+  readonly idempotencyKey: string;
+  readonly prompt: string;
+  readonly firstFrame?: MediaImageRef;
+  readonly lastFrame?: MediaImageRef;
+  readonly referenceImages?: readonly MediaImageRef[];
+  readonly durationSeconds?: number;
+  readonly resolution?: '480p' | '720p' | '1080p';
+  readonly aspectRatio?: '16:9' | '9:16' | '1:1' | '4:3' | '3:4';
+  readonly generateAudio?: boolean;
+  readonly seed?: number;
+  readonly watermark?: boolean;
+  readonly billingContext?: SubCallBillingContext;
+  readonly bizType?: string;
+  readonly bizRefId?: string;
+}
+
+export interface AsrAudioSource {
+  readonly cosFileId?: FileId;
+  readonly signedUrl?: string;
+  readonly buffer?: Uint8Array;
+  readonly mimeType: string;
+  readonly fileName?: string;
+}
+
+export interface AsrTranscribeRequest {
+  readonly target: ModelTarget;
+  readonly idempotencyKey: string;
+  readonly source: AsrAudioSource;
+  readonly languageHint?: string;
+  readonly enableDiarization?: boolean;
+  readonly hotwords?: readonly string[];
+  readonly estimatedDurationSeconds?: number;
+  readonly billingContext?: SubCallBillingContext;
+  readonly signal?: AbortSignal;
+}
+
+export interface AsrAsyncSubmitRequest extends Omit<AsrTranscribeRequest, 'signal'> {
+  readonly bizType?: string;
+  readonly bizRefId?: string;
+}
+
+export interface AsrTranscribeResult {
+  readonly text: string;
+  readonly segments: ReadonlyArray<{
+    readonly startMs: number;
+    readonly endMs: number;
+    readonly text: string;
+    readonly speakerId?: string;
+  }>;
+  readonly language?: string;
+  readonly durationMs: number;
+  readonly meta: ModalityExecutionMeta;
+  readonly billingSummary: ModalityBillingSummary;
+}
+
+export interface TtsSynthesizeRequest {
+  readonly target: ModelTarget;
+  readonly idempotencyKey: string;
+  readonly text: string;
+  readonly voiceId?: string;
+  readonly speed?: number;
+  readonly format?: 'mp3' | 'wav' | 'pcm' | 'opus' | 'aac' | 'flac';
+  readonly sampleRate?: number;
+  readonly saveToCos?: boolean;
+  readonly vendorExtras?: Record<string, unknown>;
+  readonly billingContext?: SubCallBillingContext;
+  readonly signal?: AbortSignal;
+}
+
+export interface TtsAsyncSubmitRequest extends Omit<TtsSynthesizeRequest, 'signal' | 'saveToCos'> {
+  readonly bizType?: string;
+  readonly bizRefId?: string;
+}
+
+export interface TtsSynthesizeResult {
+  readonly fileId?: FileId;
+  readonly audioBuffer?: Buffer;
+  readonly mimeType: string;
+  readonly durationMs?: number;
+  readonly billedChars: number;
+  readonly charCountMode: 'unicode' | 'cjk_double';
+  readonly voiceId: string;
+  readonly voiceFallbackApplied: boolean;
+  readonly meta: ModalityExecutionMeta;
+  readonly billingSummary: ModalityBillingSummary;
+}
+
+export interface ModelAsyncJobCompletionRegistry {
+  register(bizType: string, handler: (event: ModelAsyncJobDoneEvent) => Promise<void>): void;
+  dispatch(event: ModelAsyncJobDoneEvent): Promise<void>;
 }
 
 /** 协议底层执行结果 */
@@ -508,6 +734,38 @@ export interface ModelRuntimeClient {
   readonly moderation: {
     check(ctx: TenantContext, req: ModerationCheckRequest): Promise<ModerationCheckResult>;
   };
+  readonly media: {
+    submitImageJob(ctx: TenantContext, req: ImageGenSubmitRequest): Promise<AsyncJobHandle>;
+    submitVideoJob(ctx: TenantContext, req: VideoGenSubmitRequest): Promise<AsyncJobHandle>;
+    getJob(ctx: TenantContext, jobId: ModelAsyncJobId): Promise<ModelAsyncJobSnapshot>;
+    cancelJob(ctx: TenantContext, jobId: ModelAsyncJobId): Promise<ModelAsyncJobSnapshot>;
+  };
+  readonly speech: {
+    transcribe(ctx: TenantContext, req: AsrTranscribeRequest): Promise<AsrTranscribeResult>;
+    submitTranscribeJob(ctx: TenantContext, req: AsrAsyncSubmitRequest): Promise<AsyncJobHandle>;
+    synthesize(ctx: TenantContext, req: TtsSynthesizeRequest): Promise<TtsSynthesizeResult>;
+    submitSynthesizeJob(ctx: TenantContext, req: TtsAsyncSubmitRequest): Promise<AsyncJobHandle>;
+  };
+  readonly realtimeVoice: {
+    connect(ctx: TenantContext): Promise<never>;
+  };
+  readonly asyncOps: {
+    processPollTick(jobId: ModelAsyncJobId): Promise<void>;
+    reconcileStaleJobs(batchSize?: number): Promise<{
+      readonly timedOut: number;
+      readonly cleanedPending: number;
+      readonly reEnqueued: number;
+    }>;
+    retryJobPlatform(
+      jobId: ModelAsyncJobId,
+      actor: { readonly userId: TenantContext['userId']; readonly traceId: TraceId },
+    ): Promise<AsyncJobHandle>;
+    releaseStuckHoldPlatform(
+      jobId: ModelAsyncJobId,
+      actor: { readonly userId: TenantContext['userId']; readonly traceId: TraceId; readonly reason?: string },
+    ): Promise<ModelAsyncJobSnapshot>;
+    readonly completionRegistry: ModelAsyncJobCompletionRegistry;
+  };
   readonly adminOps: {
     probeProvider(provider: DecryptedProviderConfig): Promise<{ ok: boolean; latencyMs: number; errorReason?: string }>;
     discoverVendorModels(provider: DecryptedProviderConfig): Promise<DiscoveredVendorModelsResult>;
@@ -542,5 +800,7 @@ export interface CandidateResolutionPlan {
   readonly estimatedInputTokens: number;
   readonly rateLimits: RateLimitConfig;
   readonly circuitPolicy: { readonly failureThreshold: number; readonly cooldownSeconds: number };
+  readonly enableOutputModeration?: boolean;
+  readonly allowVoiceFallback?: boolean;
   readonly candidates: readonly ResolvedModelCandidate[];
 }

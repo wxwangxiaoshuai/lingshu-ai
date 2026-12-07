@@ -19,7 +19,7 @@ import { handleAdminApiError } from '../../api-client';
 import { adminKybApi, type AdminKybRecord } from '../../api/kyb-api';
 import { formatDateTime, KYB_STATUS_LABEL, KYB_STATUS_TONE } from './kyb-labels';
 
-const PAGE_SIZE = 20;
+const DEFAULT_PAGE_SIZE = 10;
 type Queue = 'pending' | 'all';
 
 interface DraftFilters {
@@ -43,6 +43,7 @@ export function AdminKybPage() {
   const [draft, setDraft] = useState<DraftFilters>(EMPTY_FILTERS);
   const [applied, setApplied] = useState<DraftFilters>(EMPTY_FILTERS);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [rows, setRows] = useState<readonly AdminKybRecord[]>([]);
   const [total, setTotal] = useState(0);
   const [pendingTotal, setPendingTotal] = useState(0);
@@ -56,7 +57,7 @@ export function AdminKybPage() {
       const status = queue === 'pending' ? 'MANUAL_REVIEW_PENDING' : applied.status || undefined;
       const result = await adminKybApi.list({
         page,
-        pageSize: PAGE_SIZE,
+        pageSize,
         status,
         tenantId: applied.tenantId,
         companyName: applied.companyName,
@@ -75,7 +76,7 @@ export function AdminKybPage() {
     } finally {
       setLoading(false);
     }
-  }, [applied, page, queue]);
+  }, [applied, page, pageSize, queue]);
 
   useEffect(() => {
     void load();
@@ -232,7 +233,17 @@ export function AdminKybPage() {
           onRetry={() => void load()}
           emptyText="没有符合条件的认证档案"
         />
-        <Pagination page={page} pageSize={PAGE_SIZE} total={total} onPageChange={setPage} aria-label="认证列表分页" />
+        <Pagination
+          page={page}
+          pageSize={pageSize}
+          total={total}
+          onPageChange={setPage}
+          onPageSizeChange={(next) => {
+            setPageSize(next);
+            setPage(1);
+          }}
+          aria-label="认证列表分页"
+        />
       </div>
     </PageContainer>
   );

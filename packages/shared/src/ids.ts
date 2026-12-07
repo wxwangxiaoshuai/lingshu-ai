@@ -43,6 +43,7 @@ export type ModelProviderId = Brand<string, 'ModelProviderId'>;
 export type ModelAssetId = Brand<string, 'ModelAssetId'>;
 export type ModelRoutingProfileId = Brand<string, 'ModelRoutingProfileId'>;
 export type ModelInvocationLogId = Brand<string, 'ModelInvocationLogId'>;
+export type ModelAsyncJobId = Brand<string, 'ModelAsyncJobId'>;
 
 /** 平台级合规审计与内部模型调用统一使用的平台租户 ID 常量 */
 export const PLATFORM_TENANT_ID = 'tn_platform' as TenantId;
@@ -115,6 +116,7 @@ export const ModelProviderIdSchema = brandedIdSchema<ModelProviderId>('mprv', '�
 export const ModelAssetIdSchema = brandedIdSchema<ModelAssetId>('mmod', '模型资产 ID');
 export const ModelRoutingProfileIdSchema = brandedIdSchema<ModelRoutingProfileId>('mprf', '路由策略 ID');
 export const ModelInvocationLogIdSchema = brandedIdSchema<ModelInvocationLogId>('minv', '模型调用日志 ID');
+export const ModelAsyncJobIdSchema = brandedIdSchema<ModelAsyncJobId>('majob', '异步模型作业 ID');
 
 /**
  * 生成带业务前缀的全局唯一 ID（时间有序前缀 + 随机熵）
@@ -188,4 +190,5 @@ export const IdFactory = {
   modelAsset: () => createPrefixedId<ModelAssetId>('mmod'),
   modelRoutingProfile: () => createPrefixedId<ModelRoutingProfileId>('mprf'),
   modelInvocation: () => createPrefixedId<ModelInvocationLogId>('minv'),
+  modelAsyncJob: () => createPrefixedId<ModelAsyncJobId>('majob'),
 } as const;

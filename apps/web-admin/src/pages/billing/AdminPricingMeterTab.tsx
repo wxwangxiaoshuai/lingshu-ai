@@ -26,7 +26,7 @@ import {
   METER_MODE_OPTIONS,
 } from './billing-labels';
 
-const PAGE_SIZE = 15;
+const DEFAULT_PAGE_SIZE = 10;
 
 export interface AdminPricingMeterTabProps {
   readonly createTrigger: number;
@@ -38,6 +38,7 @@ export function AdminPricingMeterTab(props: AdminPricingMeterTabProps) {
   const [mode, setMode] = useState('all');
   const [status, setStatus] = useState('all');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [rows, setRows] = useState<readonly PricingMeterEntity[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -58,7 +59,7 @@ export function AdminPricingMeterTab(props: AdminPricingMeterTabProps) {
     try {
       const res = await adminBillingApi.listMeters({
         page,
-        pageSize: PAGE_SIZE,
+        pageSize,
         mode: mode === 'all' ? undefined : (mode as PricingMeterMode),
         status: status === 'all' ? undefined : (status as PricingMeterStatus),
         keyword: keyword.trim() || undefined,
@@ -70,7 +71,7 @@ export function AdminPricingMeterTab(props: AdminPricingMeterTabProps) {
     } finally {
       setLoading(false);
     }
-  }, [page, mode, status, keyword]);
+  }, [page, pageSize, mode, status, keyword]);
 
   useEffect(() => {
     void loadList();
@@ -262,10 +263,18 @@ export function AdminPricingMeterTab(props: AdminPricingMeterTabProps) {
         />
       )}
 
-      {total > PAGE_SIZE ? (
-        <div className="flex justify-end">
-          <Pagination aria-label="计量规则分页" page={page} pageSize={PAGE_SIZE} total={total} onPageChange={setPage} />
-        </div>
+      {total > 0 ? (
+        <Pagination
+          aria-label="计量规则分页"
+          page={page}
+          pageSize={pageSize}
+          total={total}
+          onPageChange={setPage}
+          onPageSizeChange={(next) => {
+            setPageSize(next);
+            setPage(1);
+          }}
+        />
       ) : null}
 
       <AdminMeterFormDrawer

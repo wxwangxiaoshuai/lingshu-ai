@@ -9,6 +9,8 @@ export interface TenantEntitlements {
   readonly planCode?: PlanCode;
   /** 企业版定制知识库入库并发上限覆写（从 tenants.entitlements_snapshot 透传，缺失时回落策略/套餐默认） */
   readonly kbIngestConcurrency?: number;
+  /** 企业版定制媒资异步并发上限覆写（从 tenants.entitlements_snapshot 透传，缺失时回落策略/套餐默认） */
+  readonly mediaAsyncConcurrency?: number;
 }
 
 /**
@@ -102,6 +104,10 @@ export const RedisKeys = {
   /** 租户活跃并发 ZSET 租约池（ls:{tenantId}:model_runtime:conc:{pool}） */
   modelRuntimeConcurrency(tenantId: TenantId, pool: string): string {
     return RedisKeys.tenant(tenantId, 'model_runtime', `conc:${pool}`);
+  },
+  /** 租户异步模型作业终态通知频道（ls:{tenantId}:model_runtime:async_job_done） */
+  modelAsyncJobDoneChannel(tenantId: TenantId): string {
+    return RedisKeys.tenant(tenantId, 'model_runtime', 'async_job_done');
   },
 } as const;
 

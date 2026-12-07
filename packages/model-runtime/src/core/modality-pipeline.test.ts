@@ -173,6 +173,8 @@ function createModalitySnapshot(): ModelRuntimeSnapshot {
     tenantTpmLimit: 500_000,
     embeddingDimensions: 4,
     allowCrossFamilyFallback: false,
+    enableOutputModeration: false,
+    allowVoiceFallback: false,
     planConcurrencyJson: { TRIAL: 1, LITE: 2, PRO: 5, ENTERPRISE: 10 },
     status: 'ACTIVE',
     createdBy: 'usr_1',

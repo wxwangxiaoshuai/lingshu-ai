@@ -25,7 +25,7 @@ import {
   type CatalogAdminContext,
   type CatalogPricingCachePort,
   type CatalogPricingStorePort,
-} from './domain/catalog-pricing.types.js';
+} from '@lingshu/core-domains/catalog-pricing';
 
 export interface CatalogServiceDeps {
   readonly store: CatalogPricingStorePort;

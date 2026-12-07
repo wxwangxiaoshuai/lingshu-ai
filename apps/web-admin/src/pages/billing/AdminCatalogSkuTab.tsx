@@ -32,7 +32,7 @@ import {
   SKU_TYPE_OPTIONS,
 } from './billing-labels';
 
-const PAGE_SIZE = 15;
+const DEFAULT_PAGE_SIZE = 10;
 
 export interface AdminCatalogSkuTabProps {
   readonly createTrigger: number;
@@ -44,6 +44,7 @@ export function AdminCatalogSkuTab(props: AdminCatalogSkuTabProps) {
   const [skuType, setSkuType] = useState('all');
   const [status, setStatus] = useState('all');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [rows, setRows] = useState<readonly CatalogSkuEntity[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -64,7 +65,7 @@ export function AdminCatalogSkuTab(props: AdminCatalogSkuTabProps) {
     try {
       const res = await adminBillingApi.listSkus({
         page,
-        pageSize: PAGE_SIZE,
+        pageSize,
         skuType: skuType === 'all' ? undefined : (skuType as CatalogSkuType),
         status: status === 'all' ? undefined : (status as CatalogStatus),
         keyword: keyword.trim() || undefined,
@@ -76,7 +77,7 @@ export function AdminCatalogSkuTab(props: AdminCatalogSkuTabProps) {
     } finally {
       setLoading(false);
     }
-  }, [page, skuType, status, keyword]);
+  }, [page, pageSize, skuType, status, keyword]);
 
   useEffect(() => {
     void loadList();
@@ -283,10 +284,18 @@ export function AdminCatalogSkuTab(props: AdminCatalogSkuTabProps) {
         />
       )}
 
-      {total > PAGE_SIZE ? (
-        <div className="flex justify-end">
-          <Pagination aria-label="商品目录分页" page={page} pageSize={PAGE_SIZE} total={total} onPageChange={setPage} />
-        </div>
+      {total > 0 ? (
+        <Pagination
+          aria-label="商品目录分页"
+          page={page}
+          pageSize={pageSize}
+          total={total}
+          onPageChange={setPage}
+          onPageSizeChange={(next) => {
+            setPageSize(next);
+            setPage(1);
+          }}
+        />
       ) : null}
 
       <AdminSkuFormDrawer

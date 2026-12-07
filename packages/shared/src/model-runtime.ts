@@ -25,6 +25,21 @@ export const MODEL_WIRE_PROTOCOLS = [
   // 内容安全审核
   'moderation_standard',
   'moderation_aliyun',
+  // 图像生成
+  'image_openai',
+  'dashscope_image_async',
+  // 视频生成
+  'dashscope_video_async',
+  'ark_video_async',
+  'zhipu_video_async',
+  // 语音转写
+  'asr_openai',
+  'dashscope_asr_async',
+  // 语音合成
+  'tts_openai',
+  'dashscope_tts',
+  // 实时语音（预留）
+  'realtime_ws',
 ] as const;
 export const ModelWireProtocolSchema = z.enum(MODEL_WIRE_PROTOCOLS);
 export type ModelWireProtocol = z.infer<typeof ModelWireProtocolSchema>;
@@ -52,15 +67,44 @@ export const MODEL_CAPABILITIES = [
   'rerank',
   'ocr',
   'moderation',
+  // 977 新增 6 类媒资与语音能力
+  'image_gen',
+  'image_edit',
+  'video_gen',
+  'asr',
+  'tts',
+  'realtime_voice',
 ] as const;
 export const ModelCapabilitySchema = z.enum(MODEL_CAPABILITIES);
 export type ModelCapability = z.infer<typeof ModelCapabilitySchema>;
 
-export const MODEL_TYPES = ['llm', 'embedding', 'rerank', 'ocr', 'moderation'] as const;
+export const MODEL_TYPES = [
+  'llm',
+  'embedding',
+  'rerank',
+  'ocr',
+  'moderation',
+  'image_gen',
+  'video_gen',
+  'asr',
+  'tts',
+  'realtime_voice',
+] as const;
 export const ModelTypeSchema = z.enum(MODEL_TYPES);
 export type ModelType = z.infer<typeof ModelTypeSchema>;
 
-export const MODEL_KEY_PREFIXES = ['llm', 'emb', 'rerank', 'ocr', 'mod'] as const;
+export const MODEL_KEY_PREFIXES = [
+  'llm',
+  'emb',
+  'rerank',
+  'ocr',
+  'mod',
+  'img',
+  'vid',
+  'asr',
+  'tts',
+  'rtv',
+] as const;
 export type ModelKeyPrefix = (typeof MODEL_KEY_PREFIXES)[number];
 
 /** BR-01：模型主类型与 model_key 前缀 1:1 确定性映射（创建后只读） */
@@ -70,6 +114,11 @@ export const MODEL_TYPE_TO_KEY_PREFIX: Record<ModelType, ModelKeyPrefix> = {
   rerank: 'rerank',
   ocr: 'ocr',
   moderation: 'mod',
+  image_gen: 'img',
+  video_gen: 'vid',
+  asr: 'asr',
+  tts: 'tts',
+  realtime_voice: 'rtv',
 };
 
 export const MODEL_ENTITY_STATUSES = ['ACTIVE', 'DISABLED'] as const;
@@ -85,8 +134,36 @@ export type RoutingMode = z.infer<typeof RoutingModeSchema>;
 export const ModelComplexityTierSchema = z.enum(['fast', 'pro']);
 export type ModelComplexityTier = z.infer<typeof ModelComplexityTierSchema>;
 
-export const ModelResourcePoolSchema = z.enum(['standard', 'priority', 'platform', 'kb_ingest']);
+export const ModelResourcePoolSchema = z.enum([
+  'standard',
+  'priority',
+  'platform',
+  'kb_ingest',
+  'media_async',
+]);
 export type ModelResourcePool = z.infer<typeof ModelResourcePoolSchema>;
+
+export const MODEL_ASYNC_JOB_STATUSES = [
+  'PENDING',
+  'QUEUED',
+  'RUNNING',
+  'TRANSFERRING',
+  'SUCCEEDED',
+  'FAILED',
+  'TIMEOUT',
+  'CANCELLED',
+] as const;
+export const ModelAsyncJobStatusSchema = z.enum(MODEL_ASYNC_JOB_STATUSES);
+export type ModelAsyncJobStatus = z.infer<typeof ModelAsyncJobStatusSchema>;
+
+export const MODEL_ASYNC_CAPABILITY_FAMILIES = [
+  'media.image_gen',
+  'media.video_gen',
+  'speech.asr',
+  'speech.tts',
+] as const;
+export const ModelAsyncCapabilityFamilySchema = z.enum(MODEL_ASYNC_CAPABILITY_FAMILIES);
+export type ModelAsyncCapabilityFamily = z.infer<typeof ModelAsyncCapabilityFamilySchema>;
 
 export const CircuitBreakerStateSchema = z.enum(['closed', 'open', 'half_open']);
 export type CircuitBreakerState = z.infer<typeof CircuitBreakerStateSchema>;
@@ -119,7 +196,8 @@ export type TierDecisionSource = z.infer<typeof TierDecisionSourceSchema>;
 
 /** BR-01：providerCode / modelSlug 仅限小写字母、数字、下划线、连字符；modelKey 总长 <= 64（对齐 985 METER_KEY_PATTERN） */
 export const MODEL_SEGMENT_PATTERN = /^[a-z0-9][a-z0-9_-]{0,47}$/;
-export const MODEL_KEY_PATTERN = /^(?:llm|emb|rerank|ocr|mod)\.[a-z0-9][a-z0-9_-]*\.[a-z0-9][a-z0-9_-]*$/;
+export const MODEL_KEY_PATTERN =
+  /^(?:llm|emb|rerank|ocr|mod|img|vid|asr|tts|rtv)\.[a-z0-9][a-z0-9_-]*\.[a-z0-9][a-z0-9_-]*$/;
 
 /** 将厂商原始模型名规范化为合法的 modelSlug */
 export function sanitizeModelSlug(raw: string): string {
@@ -140,6 +218,11 @@ export function inferModelTypeFromCapabilities(capabilities: readonly ModelCapab
   if (capabilities.includes('rerank')) return 'rerank';
   if (capabilities.includes('ocr')) return 'ocr';
   if (capabilities.includes('moderation')) return 'moderation';
+  if (capabilities.includes('image_gen') || capabilities.includes('image_edit')) return 'image_gen';
+  if (capabilities.includes('video_gen')) return 'video_gen';
+  if (capabilities.includes('asr')) return 'asr';
+  if (capabilities.includes('tts')) return 'tts';
+  if (capabilities.includes('realtime_voice')) return 'realtime_voice';
   return 'llm';
 }
 
@@ -213,17 +296,125 @@ export const ModerationModelConfigSchema = z
   })
   .strict();
 
+const BpsMultiplierSchema = z.number().int().min(1_000).max(500_000);
+
+export const ImageGenModelConfigSchema = z
+  .object({
+    supportedSizes: z.array(z.string().trim().min(3).max(24)).min(1).max(16).default(['1024x1024']),
+    supportedAspectRatios: z
+      .array(z.enum(['1:1', '16:9', '9:16', '4:3', '3:4']))
+      .min(1)
+      .max(5)
+      .default(['1:1', '16:9', '9:16']),
+    maxImagesPerCall: z.number().int().min(1).max(4).default(4),
+    maxReferenceImages: z.number().int().min(0).max(8).default(0),
+    supportsEdit: z.boolean().default(false),
+    /** 画质档位倍率（整数万分比 bps，10000 = 1.0x） */
+    qualityMultipliers: z
+      .object({
+        standard: BpsMultiplierSchema.default(10_000),
+        hd: BpsMultiplierSchema.optional(),
+        ultra: BpsMultiplierSchema.optional(),
+      })
+      .strict()
+      .default({ standard: 10_000 }),
+  })
+  .strict();
+
+export const VideoGenModelConfigSchema = z
+  .object({
+    supportedResolutions: z.array(z.enum(['480p', '720p', '1080p'])).min(1).max(3).default(['720p']),
+    supportedDurations: z.array(z.number().int().min(1).max(30)).min(1).max(8).default([5]),
+    supportedAspectRatios: z
+      .array(z.enum(['16:9', '9:16', '1:1', '4:3', '3:4']))
+      .min(1)
+      .max(5)
+      .default(['16:9', '9:16', '1:1']),
+    supportsFirstFrame: z.boolean().default(true),
+    supportsLastFrame: z.boolean().default(false),
+    maxReferenceImages: z.number().int().min(0).max(4).default(0),
+    supportsAudio: z.boolean().default(false),
+    /** 分辨率倍率（bps）与原生音效倍率（bps） */
+    resolutionMultipliers: z
+      .object({
+        '480p': BpsMultiplierSchema.optional(),
+        '720p': BpsMultiplierSchema.default(10_000),
+        '1080p': BpsMultiplierSchema.optional(),
+      })
+      .strict()
+      .default({ '720p': 10_000 }),
+    audioMultiplier: BpsMultiplierSchema.default(15_000),
+  })
+  .strict();
+
+export const AsrModelConfigSchema = z
+  .object({
+    supportedFormats: z
+      .array(z.enum(['mp3', 'wav', 'm4a', 'ogg', 'flac', 'webm', 'mp4']))
+      .min(1)
+      .max(7)
+      .default(['mp3', 'wav', 'm4a', 'mp4']),
+    maxSyncDurationSeconds: z.number().int().min(10).max(60).default(60),
+    maxSyncFileSizeBytes: z.number().int().min(1024 * 1024).max(25 * 1024 * 1024).default(25 * 1024 * 1024),
+    maxAsyncDurationSeconds: z.number().int().min(60).max(7200).default(3600),
+    supportsDiarization: z.boolean().default(false),
+    supportsHotwords: z.boolean().default(true),
+  })
+  .strict();
+
+export const TtsVoiceEntrySchema = z
+  .object({
+    id: z.string().trim().min(1).max(96),
+    label: z.string().trim().min(1).max(64),
+    gender: z.enum(['female', 'male', 'neutral']).optional(),
+    style: z.string().trim().max(32).optional(),
+  })
+  .strict();
+
+export const TtsModelConfigSchema = z
+  .object({
+    voiceCatalog: z.array(TtsVoiceEntrySchema).max(64).default([]),
+    defaultVoice: z.string().trim().max(96).default(''),
+    allowCustomVoiceId: z.boolean().default(true),
+    supportedFormats: z
+      .array(z.enum(['mp3', 'wav', 'pcm', 'opus', 'aac', 'flac']))
+      .min(1)
+      .max(6)
+      .default(['mp3', 'wav']),
+    maxSyncChars: z.number().int().min(100).max(10_000).default(2_000),
+    maxAsyncChars: z.number().int().min(1_000).max(100_000).default(50_000),
+    charCountMode: z.enum(['unicode', 'cjk_double']).default('unicode'),
+  })
+  .strict();
+
+export const RealtimeVoiceModelConfigSchema = z
+  .object({
+    note: z.string().trim().max(256).default('由独立语音网关承接运行时，当前仅资产预留'),
+  })
+  .strict();
+
 export type LlmModelConfig = z.infer<typeof LlmModelConfigSchema>;
 export type EmbeddingModelConfig = z.infer<typeof EmbeddingModelConfigSchema>;
 export type RerankModelConfig = z.infer<typeof RerankModelConfigSchema>;
 export type OcrModelConfig = z.infer<typeof OcrModelConfigSchema>;
 export type ModerationModelConfig = z.infer<typeof ModerationModelConfigSchema>;
+export type ImageGenModelConfig = z.infer<typeof ImageGenModelConfigSchema>;
+export type VideoGenModelConfig = z.infer<typeof VideoGenModelConfigSchema>;
+export type AsrModelConfig = z.infer<typeof AsrModelConfigSchema>;
+export type TtsVoiceEntry = z.infer<typeof TtsVoiceEntrySchema>;
+export type TtsModelConfig = z.infer<typeof TtsModelConfigSchema>;
+export type RealtimeVoiceModelConfig = z.infer<typeof RealtimeVoiceModelConfigSchema>;
 export type ModelConfigJson =
   | LlmModelConfig
   | EmbeddingModelConfig
   | RerankModelConfig
   | OcrModelConfig
-  | ModerationModelConfig;
+  | ModerationModelConfig
+  | ImageGenModelConfig
+  | VideoGenModelConfig
+  | AsrModelConfig
+  | TtsModelConfig
+  | RealtimeVoiceModelConfig;
 
 export const MODEL_CONFIG_SCHEMAS: Record<ModelType, z.ZodType<ModelConfigJson, z.ZodTypeDef, unknown>> = {
   llm: LlmModelConfigSchema,
@@ -231,6 +422,11 @@ export const MODEL_CONFIG_SCHEMAS: Record<ModelType, z.ZodType<ModelConfigJson, 
   rerank: RerankModelConfigSchema,
   ocr: OcrModelConfigSchema,
   moderation: ModerationModelConfigSchema,
+  image_gen: ImageGenModelConfigSchema,
+  video_gen: VideoGenModelConfigSchema,
+  asr: AsrModelConfigSchema,
+  tts: TtsModelConfigSchema,
+  realtime_voice: RealtimeVoiceModelConfigSchema,
 };
 
 /** 后端唯一校验入口：按 modelType 解析并补齐 config_json 默认值 */
@@ -242,7 +438,15 @@ export function parseModelConfigByType(modelType: ModelType, raw: unknown): Mode
 export interface ModelConfigFieldManifest {
   readonly key: string;
   readonly label: string;
-  readonly widget: 'number' | 'text' | 'select' | 'number_list' | 'string_list';
+  readonly widget:
+    | 'number'
+    | 'text'
+    | 'select'
+    | 'number_list'
+    | 'string_list'
+    | 'boolean'
+    | 'bps_map'
+    | 'voice_catalog';
   readonly required?: boolean;
   readonly defaultValue?: unknown;
   readonly min?: number;
@@ -259,6 +463,11 @@ export function inferModelTypeFromMeterKey(meterKey: string): ModelType {
   if (prefix === 'rerank') return 'rerank';
   if (prefix === 'ocr') return 'ocr';
   if (prefix === 'mod') return 'moderation';
+  if (prefix === 'img') return 'image_gen';
+  if (prefix === 'vid') return 'video_gen';
+  if (prefix === 'asr') return 'asr';
+  if (prefix === 'tts') return 'tts';
+  if (prefix === 'rtv') return 'realtime_voice';
   return 'llm';
 }
 
@@ -351,6 +560,108 @@ export const MODEL_TYPE_MANIFEST: Record<ModelType, ModelTypeManifest> = {
     supportsPromptCache: false,
     fields: [
       { key: 'supportedModalities', label: '支持审核模态', widget: 'string_list', required: true, defaultValue: ['text', 'image'] },
+    ],
+  },
+  image_gen: {
+    type: 'image_gen',
+    label: '图像生成',
+    keyPrefix: 'img',
+    defaultCapabilities: ['image_gen'],
+    allowedCapabilities: ['image_gen', 'image_edit'],
+    recommendedMeterMode: 'FLAT_UNIT',
+    recommendedUnitName: '张',
+    hasOutputTokens: false,
+    supportsPromptCache: false,
+    fields: [
+      { key: 'supportedSizes', label: '支持输出尺寸', widget: 'string_list', required: true, defaultValue: ['1024x1024'], placeholder: '如 1024x1024, 1280x720…' },
+      { key: 'supportedAspectRatios', label: '支持画幅比例', widget: 'string_list', required: true, defaultValue: ['1:1', '16:9', '9:16'] },
+      { key: 'maxImagesPerCall', label: '单次最大出图张数', widget: 'number', required: true, defaultValue: 4, min: 1, max: 4 },
+      { key: 'maxReferenceImages', label: '最大参考图张数', widget: 'number', required: true, defaultValue: 0, min: 0, max: 8 },
+      { key: 'supportsEdit', label: '支持局部编辑/图生图', widget: 'boolean', defaultValue: false },
+      { key: 'qualityMultipliers', label: '画质档位计费倍率', widget: 'bps_map', defaultValue: { standard: 10_000 } },
+    ],
+  },
+  video_gen: {
+    type: 'video_gen',
+    label: '视频生成',
+    keyPrefix: 'vid',
+    defaultCapabilities: ['video_gen'],
+    allowedCapabilities: ['video_gen'],
+    recommendedMeterMode: 'FLAT_UNIT',
+    recommendedUnitName: '秒',
+    hasOutputTokens: false,
+    supportsPromptCache: false,
+    fields: [
+      { key: 'supportedResolutions', label: '支持视频分辨率', widget: 'string_list', required: true, defaultValue: ['720p'] },
+      { key: 'supportedDurations', label: '支持生成时长（秒）', widget: 'number_list', required: true, defaultValue: [5] },
+      { key: 'supportedAspectRatios', label: '支持画幅比例', widget: 'string_list', required: true, defaultValue: ['16:9', '9:16', '1:1'] },
+      { key: 'supportsFirstFrame', label: '支持首帧参考图', widget: 'boolean', defaultValue: true },
+      { key: 'supportsLastFrame', label: '支持尾帧参考图', widget: 'boolean', defaultValue: false },
+      { key: 'supportsAudio', label: '支持原生音画同步', widget: 'boolean', defaultValue: false },
+      { key: 'resolutionMultipliers', label: '分辨率计费倍率', widget: 'bps_map', defaultValue: { '720p': 10_000 } },
+      { key: 'audioMultiplier', label: '原生音效附加倍率（万分比）', widget: 'number', defaultValue: 15_000, min: 1_000, max: 500_000 },
+    ],
+  },
+  asr: {
+    type: 'asr',
+    label: '语音转写',
+    keyPrefix: 'asr',
+    defaultCapabilities: ['asr'],
+    allowedCapabilities: ['asr'],
+    recommendedMeterMode: 'FLAT_UNIT',
+    recommendedUnitName: '秒',
+    hasOutputTokens: false,
+    supportsPromptCache: false,
+    fields: [
+      { key: 'supportedFormats', label: '支持音频格式', widget: 'string_list', required: true, defaultValue: ['mp3', 'wav', 'm4a', 'mp4'] },
+      { key: 'maxSyncDurationSeconds', label: '同步转写最大时长（秒）', widget: 'number', required: true, defaultValue: 60, min: 10, max: 60 },
+      { key: 'maxAsyncDurationSeconds', label: '异步转写最大时长（秒）', widget: 'number', required: true, defaultValue: 3600, min: 60, max: 7200 },
+      { key: 'supportsDiarization', label: '支持说话人分离', widget: 'boolean', defaultValue: false },
+      { key: 'supportsHotwords', label: '支持行业热词增强', widget: 'boolean', defaultValue: true },
+    ],
+  },
+  tts: {
+    type: 'tts',
+    label: '语音合成',
+    keyPrefix: 'tts',
+    defaultCapabilities: ['tts'],
+    allowedCapabilities: ['tts'],
+    recommendedMeterMode: 'FLAT_UNIT',
+    recommendedUnitName: '千字符',
+    hasOutputTokens: false,
+    supportsPromptCache: false,
+    fields: [
+      { key: 'voiceCatalog', label: '可用音色清单', widget: 'voice_catalog', defaultValue: [] },
+      { key: 'defaultVoice', label: '默认音色标识', widget: 'text', defaultValue: '', placeholder: '如 longanyang、Cherry、alloy…' },
+      { key: 'allowCustomVoiceId', label: '允许透传自定义音色标识', widget: 'boolean', defaultValue: true },
+      { key: 'supportedFormats', label: '支持输出音频格式', widget: 'string_list', required: true, defaultValue: ['mp3', 'wav'] },
+      { key: 'maxSyncChars', label: '同步合成最大字符数', widget: 'number', required: true, defaultValue: 2_000, min: 100, max: 10_000 },
+      { key: 'maxAsyncChars', label: '异步合成最大字符数', widget: 'number', required: true, defaultValue: 50_000, min: 1_000, max: 100_000 },
+      {
+        key: 'charCountMode',
+        label: '字符计量口径',
+        widget: 'select',
+        required: true,
+        defaultValue: 'unicode',
+        options: [
+          { value: 'unicode', label: '按统一字符数计费（1 字 = 1 字符）' },
+          { value: 'cjk_double', label: '中文按双字符计费（1 汉字 = 2 字符）' },
+        ],
+      },
+    ],
+  },
+  realtime_voice: {
+    type: 'realtime_voice',
+    label: '实时语音（预留）',
+    keyPrefix: 'rtv',
+    defaultCapabilities: ['realtime_voice'],
+    allowedCapabilities: ['realtime_voice'],
+    recommendedMeterMode: 'FLAT_UNIT',
+    recommendedUnitName: '分钟',
+    hasOutputTokens: false,
+    supportsPromptCache: false,
+    fields: [
+      { key: 'note', label: '预留说明', widget: 'text', defaultValue: '由独立语音网关承接运行时，当前仅资产预留' },
     ],
   },
 };
@@ -521,6 +832,116 @@ export const MODEL_PROTOCOL_MANIFEST: Record<ModelWireProtocol, ProtocolManifest
     supportsDiscovery: false,
     baseUrlPlaceholder: 'https://safety.example.com/api…',
   },
+  image_openai: {
+    protocol: 'image_openai',
+    serviceType: 'image_gen',
+    groupLabel: '图像生成',
+    label: 'OpenAI 兼容',
+    description: '标准 /images/generations 与 /images/edits 协议，兼容火山方舟、智谱、OpenAI 及私有化生图网关。',
+    allowedModelTypes: ['image_gen'],
+    allowEmptyApiKey: true,
+    supportsDiscovery: true,
+    baseUrlPlaceholder: 'https://api.example.com/v1…',
+  },
+  dashscope_image_async: {
+    protocol: 'dashscope_image_async',
+    serviceType: 'image_gen',
+    groupLabel: '图像生成',
+    label: '百炼万相异步',
+    description: '阿里云百炼通义万相异步生图接口（X-DashScope-Async + 任务轮询）。',
+    allowedModelTypes: ['image_gen'],
+    allowEmptyApiKey: false,
+    supportsDiscovery: false,
+    baseUrlPlaceholder: 'https://media.example.com/api/v1…',
+  },
+  dashscope_video_async: {
+    protocol: 'dashscope_video_async',
+    serviceType: 'video_gen',
+    groupLabel: '视频生成',
+    label: '百炼万相视频',
+    description: '阿里云百炼通义万相异步视频生成接口，支持文生视频、首尾帧与原生音效。',
+    allowedModelTypes: ['video_gen'],
+    allowEmptyApiKey: false,
+    supportsDiscovery: false,
+    baseUrlPlaceholder: 'https://media.example.com/api/v1…',
+  },
+  ark_video_async: {
+    protocol: 'ark_video_async',
+    serviceType: 'video_gen',
+    groupLabel: '视频生成',
+    label: '火山方舟视频',
+    description: '火山方舟 Seedance 异步视频生成协议，支持首尾帧、原生音效与回调唤醒。',
+    allowedModelTypes: ['video_gen'],
+    allowEmptyApiKey: false,
+    supportsDiscovery: false,
+    baseUrlPlaceholder: 'https://video.example.com/api/v3…',
+  },
+  zhipu_video_async: {
+    protocol: 'zhipu_video_async',
+    serviceType: 'video_gen',
+    groupLabel: '视频生成',
+    label: '智谱视频异步',
+    description: '智谱 CogVideoX 异步视频生成协议，支持文生视频与首尾帧图生视频。',
+    allowedModelTypes: ['video_gen'],
+    allowEmptyApiKey: false,
+    supportsDiscovery: false,
+    baseUrlPlaceholder: 'https://video.example.com/api/paas/v4…',
+  },
+  asr_openai: {
+    protocol: 'asr_openai',
+    serviceType: 'asr',
+    groupLabel: '语音转写',
+    label: 'Whisper 兼容',
+    description: '标准 /audio/transcriptions 语音转写接口，兼容 OpenAI 及私有化 Faster-Whisper / FunASR 网关。',
+    allowedModelTypes: ['asr'],
+    allowEmptyApiKey: true,
+    supportsDiscovery: true,
+    baseUrlPlaceholder: 'https://api.example.com/v1…',
+  },
+  dashscope_asr_async: {
+    protocol: 'dashscope_asr_async',
+    serviceType: 'asr',
+    groupLabel: '语音转写',
+    label: '百炼语音异步',
+    description: '阿里云百炼 Paraformer / SenseVoice 异步录音文件转写协议，支持说话人分离与分句时间戳。',
+    allowedModelTypes: ['asr'],
+    allowEmptyApiKey: false,
+    supportsDiscovery: false,
+    baseUrlPlaceholder: 'https://media.example.com/api/v1…',
+  },
+  tts_openai: {
+    protocol: 'tts_openai',
+    serviceType: 'tts',
+    groupLabel: '语音合成',
+    label: 'OpenAI 语音',
+    description: '标准 /audio/speech 语音合成接口，兼容 OpenAI 及私有化 Fish-Speech / GPT-SoVITS 网关。',
+    allowedModelTypes: ['tts'],
+    allowEmptyApiKey: true,
+    supportsDiscovery: true,
+    baseUrlPlaceholder: 'https://api.example.com/v1…',
+  },
+  dashscope_tts: {
+    protocol: 'dashscope_tts',
+    serviceType: 'tts',
+    groupLabel: '语音合成',
+    label: '百炼语音合成',
+    description: '阿里云百炼 CosyVoice / Qwen-TTS 语音合成接口，支持按中文双字符精确计量。',
+    allowedModelTypes: ['tts'],
+    allowEmptyApiKey: false,
+    supportsDiscovery: false,
+    baseUrlPlaceholder: 'https://media.example.com/api/v1…',
+  },
+  realtime_ws: {
+    protocol: 'realtime_ws',
+    serviceType: 'realtime_voice',
+    groupLabel: '实时语音（预留）',
+    label: '实时语音协议',
+    description: '实时语音由独立语音网关承接运行时，当前仅支持资产与价格预留登记。',
+    allowedModelTypes: ['realtime_voice'],
+    allowEmptyApiKey: false,
+    supportsDiscovery: false,
+    baseUrlPlaceholder: 'wss://realtime.example.com/v1…',
+  },
 };
 
 /** 按渠道服务类型列出对应的可选协议（供新增/编辑渠道二级联动） */
@@ -563,6 +984,14 @@ export const DEFAULT_KB_INGEST_PLAN_CONCURRENCY: Record<PlanCode, number> = {
   ENTERPRISE: 10,
 };
 
+/** BR-10：media_async 池默认按套餐分档在途异步并发上限 */
+export const DEFAULT_MEDIA_ASYNC_PLAN_CONCURRENCY: Record<PlanCode, number> = {
+  TRIAL: 1,
+  LITE: 2,
+  PRO: 5,
+  ENTERPRISE: 10,
+};
+
 /** 互斥调用目标：按路由策略 或 指定具体模型 */
 export const ModelTargetSchema = z.discriminatedUnion('mode', [
   z.object({
@@ -589,6 +1018,11 @@ export const SYSTEM_ROUTING_PROFILE_KEYS = {
   KB_RERANK: 'kb.rerank',
   DOC_OCR: 'doc.ocr',
   SAFETY_MODERATION: 'safety.moderation',
+  // 977 新增 4 条系统策略
+  MEDIA_IMAGE_GEN: 'media.image_gen',
+  MEDIA_VIDEO_GEN: 'media.video_gen',
+  SPEECH_ASR: 'speech.asr',
+  SPEECH_TTS: 'speech.tts',
 } as const;
 
 export type SystemRoutingProfileKey =
@@ -605,7 +1039,7 @@ export interface ModelAttemptTrace {
   readonly reason?: string;
 }
 
-/** 13 类通信协议中文展示名（从 MODEL_PROTOCOL_MANIFEST 派生） */
+/** 23 类通信协议中文展示名（从 MODEL_PROTOCOL_MANIFEST 派生） */
 export const MODEL_PROTOCOL_LABELS: Record<ModelWireProtocol, string> = {
   openai_responses: MODEL_PROTOCOL_MANIFEST.openai_responses.label,
   openai_chat: MODEL_PROTOCOL_MANIFEST.openai_chat.label,
@@ -620,6 +1054,16 @@ export const MODEL_PROTOCOL_LABELS: Record<ModelWireProtocol, string> = {
   ocr_cloud_aliyun: MODEL_PROTOCOL_MANIFEST.ocr_cloud_aliyun.label,
   moderation_standard: MODEL_PROTOCOL_MANIFEST.moderation_standard.label,
   moderation_aliyun: MODEL_PROTOCOL_MANIFEST.moderation_aliyun.label,
+  image_openai: MODEL_PROTOCOL_MANIFEST.image_openai.label,
+  dashscope_image_async: MODEL_PROTOCOL_MANIFEST.dashscope_image_async.label,
+  dashscope_video_async: MODEL_PROTOCOL_MANIFEST.dashscope_video_async.label,
+  ark_video_async: MODEL_PROTOCOL_MANIFEST.ark_video_async.label,
+  zhipu_video_async: MODEL_PROTOCOL_MANIFEST.zhipu_video_async.label,
+  asr_openai: MODEL_PROTOCOL_MANIFEST.asr_openai.label,
+  dashscope_asr_async: MODEL_PROTOCOL_MANIFEST.dashscope_asr_async.label,
+  tts_openai: MODEL_PROTOCOL_MANIFEST.tts_openai.label,
+  dashscope_tts: MODEL_PROTOCOL_MANIFEST.dashscope_tts.label,
+  realtime_ws: MODEL_PROTOCOL_MANIFEST.realtime_ws.label,
 };
 
 /** 6 类供应商预设中文展示名 */
@@ -644,6 +1088,12 @@ export const MODEL_CAPABILITY_LABELS: Record<ModelCapability, string> = {
   rerank: '结果重排',
   ocr: '文档解析',
   moderation: '内容审核',
+  image_gen: '图像生成',
+  image_edit: '图像编辑',
+  video_gen: '视频生成',
+  asr: '语音转写',
+  tts: '语音合成',
+  realtime_voice: '实时语音',
 };
 
 /** 模型主类型中文展示名 */
@@ -653,6 +1103,11 @@ export const MODEL_TYPE_LABELS: Record<ModelType, string> = {
   rerank: '结果重排',
   ocr: '文档解析',
   moderation: '内容审核',
+  image_gen: '图像生成',
+  video_gen: '视频生成',
+  asr: '语音转写',
+  tts: '语音合成',
+  realtime_voice: '实时语音（预留）',
 };
 
 /** 资源隔离池中文展示名 */
@@ -661,6 +1116,27 @@ export const MODEL_RESOURCE_POOL_LABELS: Record<ModelResourcePool, string> = {
   priority: '高优实时通道',
   platform: '平台内部通道',
   kb_ingest: '知识库入库专用通道',
+  media_async: '媒资异步专用通道',
+};
+
+/** 异步模型作业状态中文展示名 */
+export const MODEL_ASYNC_JOB_STATUS_LABELS: Record<ModelAsyncJobStatus, string> = {
+  PENDING: '提交占位中',
+  QUEUED: '排队中',
+  RUNNING: '生成中',
+  TRANSFERRING: '成品转存中',
+  SUCCEEDED: '已完成',
+  FAILED: '已失败',
+  TIMEOUT: '已超时',
+  CANCELLED: '已取消',
+};
+
+/** 异步作业能力类型中文展示名 */
+export const MODEL_ASYNC_CAPABILITY_FAMILY_LABELS: Record<ModelAsyncCapabilityFamily, string> = {
+  'media.image_gen': '图像生成',
+  'media.video_gen': '视频生成',
+  'speech.asr': '语音转写',
+  'speech.tts': '语音合成',
 };
 
 /** 计费结算方式中文展示名 */

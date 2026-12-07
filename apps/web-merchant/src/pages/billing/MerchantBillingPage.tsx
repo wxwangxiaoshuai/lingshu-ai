@@ -59,7 +59,7 @@ import {
 } from './SubscriptionActionDrawers';
 import { SubscriptionOverviewCard } from './SubscriptionOverviewCard';
 
-const PAGE_SIZE = 15;
+const DEFAULT_PAGE_SIZE = 10;
 
 export function MerchantBillingPage() {
   const navigate = useNavigate();
@@ -85,6 +85,7 @@ export function MerchantBillingPage() {
   const [bucketStatus, setBucketStatus] = useState<string>('ACTIVE');
   const [expiringOnly, setExpiringOnly] = useState(false);
   const [bucketPage, setBucketPage] = useState(1);
+  const [bucketPageSize, setBucketPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [buckets, setBuckets] = useState<readonly MerchantCreditBucketDto[]>([]);
   const [bucketsTotal, setBucketsTotal] = useState(0);
   const [bucketsLoading, setBucketsLoading] = useState(false);
@@ -96,6 +97,7 @@ export function MerchantBillingPage() {
   const [ledgerStore, setLedgerStore] = useState<string>('all');
   const [ledgerRange, setLedgerRange] = useState<DateRangeValue>({ from: null, to: null });
   const [ledgerPage, setLedgerPage] = useState(1);
+  const [ledgerPageSize, setLedgerPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [ledgers, setLedgers] = useState<readonly MerchantCreditLedgerDto[]>([]);
   const [ledgersTotal, setLedgersTotal] = useState(0);
   const [ledgersLoading, setLedgersLoading] = useState(false);
@@ -126,7 +128,7 @@ export function MerchantBillingPage() {
     try {
       const res = await merchantCreditApi.listBuckets({
         page: bucketPage,
-        pageSize: PAGE_SIZE,
+        pageSize: bucketPageSize,
         bucketCategory: bucketCategory === 'all' ? undefined : (bucketCategory as CreditBucketCategory),
         status: expiringOnly ? 'ACTIVE' : bucketStatus === 'all' ? undefined : (bucketStatus as CreditBucketStatus),
         expiringWithinDays: expiringOnly ? 7 : undefined,
@@ -138,7 +140,7 @@ export function MerchantBillingPage() {
     } finally {
       setBucketsLoading(false);
     }
-  }, [bucketPage, bucketCategory, bucketStatus, expiringOnly]);
+  }, [bucketPage, bucketPageSize, bucketCategory, bucketStatus, expiringOnly]);
 
   const loadLedgers = useCallback(async () => {
     setLedgersLoading(true);
@@ -146,7 +148,7 @@ export function MerchantBillingPage() {
     try {
       const res = await merchantCreditApi.listLedger({
         page: ledgerPage,
-        pageSize: PAGE_SIZE,
+        pageSize: ledgerPageSize,
         entryType: ledgerType === 'all' ? undefined : (ledgerType as CreditLedgerEntryType),
         meterKey: ledgerMeter === 'all' ? undefined : ledgerMeter,
         storeId: isMultiStore && ledgerStore !== 'all' ? (ledgerStore as StoreId) : undefined,
@@ -160,7 +162,7 @@ export function MerchantBillingPage() {
     } finally {
       setLedgersLoading(false);
     }
-  }, [ledgerPage, ledgerType, ledgerMeter, ledgerStore, ledgerRange, isMultiStore]);
+  }, [ledgerPage, ledgerPageSize, ledgerType, ledgerMeter, ledgerStore, ledgerRange, isMultiStore]);
 
   useEffect(() => {
     void refreshSubscription();
@@ -200,7 +202,7 @@ export function MerchantBillingPage() {
         cell: (row) => {
           const idx = buckets.findIndex((b) => b.id === row.id);
           return row.status === 'ACTIVE' && idx >= 0 ? (
-            <Tag tone="gray">#{(bucketPage - 1) * PAGE_SIZE + idx + 1}</Tag>
+            <Tag tone="gray">#{(bucketPage - 1) * bucketPageSize + idx + 1}</Tag>
           ) : (
             <Text size="label" tone="subtle">—</Text>
           );
@@ -639,16 +641,18 @@ export function MerchantBillingPage() {
               />
             )}
 
-            {bucketsTotal > PAGE_SIZE ? (
-              <div className="flex justify-end">
-                <Pagination
-                  aria-label="积分构成分页"
-                  page={bucketPage}
-                  pageSize={PAGE_SIZE}
-                  total={bucketsTotal}
-                  onPageChange={setBucketPage}
-                />
-              </div>
+            {bucketsTotal > 0 ? (
+              <Pagination
+                aria-label="积分构成分页"
+                page={bucketPage}
+                pageSize={bucketPageSize}
+                total={bucketsTotal}
+                onPageChange={setBucketPage}
+                onPageSizeChange={(next) => {
+                  setBucketPageSize(next);
+                  setBucketPage(1);
+                }}
+              />
             ) : null}
           </div>
         ) : (
@@ -716,16 +720,18 @@ export function MerchantBillingPage() {
               />
             )}
 
-            {ledgersTotal > PAGE_SIZE ? (
-              <div className="flex justify-end">
-                <Pagination
-                  aria-label="变动流水分页"
-                  page={ledgerPage}
-                  pageSize={PAGE_SIZE}
-                  total={ledgersTotal}
-                  onPageChange={setLedgerPage}
-                />
-              </div>
+            {ledgersTotal > 0 ? (
+              <Pagination
+                aria-label="变动流水分页"
+                page={ledgerPage}
+                pageSize={ledgerPageSize}
+                total={ledgersTotal}
+                onPageChange={setLedgerPage}
+                onPageSizeChange={(next) => {
+                  setLedgerPageSize(next);
+                  setLedgerPage(1);
+                }}
+              />
             ) : null}
           </div>
         )}

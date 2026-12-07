@@ -245,13 +245,13 @@ if (uiScan.warnings.length > 0) {
   for (const warn of uiScan.warnings.slice(0, 8)) process.stdout.write(`  ${warn.replace('[体量提示 U6] ', '')}\n`);
 }
 
-// 9. 全仓 L3 防直连外部模型逃逸门禁（979 / 978）：仅允许 packages/model-runtime 引入外部模型 SDK 或硬编码厂商端点
+// 9. 全仓 L3 防直连外部模型逃逸门禁（979 / 978 / 977）：仅允许 packages/model-runtime 引入外部模型 SDK 或硬编码厂商端点
 const MODEL_SDK_IMPORT_REGEX =
-  /(?:from\s+['"]|import\s*\(\s*['"]|require\s*\(\s*['"])(?:ai|@ai-sdk\/[^'"]+|openai|@anthropic-ai\/sdk|@google\/genai|@google\/generative-ai|cohere-ai|@jina-ai\/[^'"]+)['"]/;
+  /(?:from\s+['"]|import\s*\(\s*['"]|require\s*\(\s*['"])(?:ai|@ai-sdk\/[^'"]+|openai|@anthropic-ai\/sdk|@google\/genai|@google\/generative-ai|cohere-ai|@jina-ai\/[^'"]+|@volcengine\/openapi|@alicloud\/dashscope|elevenlabs|@elevenlabs\/[^'"]+|kling-sdk)['"]/;
 const VENDOR_ENDPOINT_REGEX =
-  /https?:\/\/(?:api\.deepseek\.com|dashscope\.aliyuncs\.com|ark\.cn-beijing\.volces\.com|api\.moonshot\.cn|open\.bigmodel\.cn|api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com|api\.jina\.ai|api\.cohere\.com|green-cip\.cn-[a-z0-9-]+\.aliyuncs\.com|tms\.tencentcloudapi\.com|ims\.tencentcloudapi\.com|ocr\.tencentcloudapi\.com)/i;
+  /https?:\/\/(?:api\.deepseek\.com|dashscope\.aliyuncs\.com|ark\.cn-beijing\.volces\.com|api\.moonshot\.cn|open\.bigmodel\.cn|api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com|api\.jina\.ai|api\.cohere\.com|green-cip\.cn-[a-z0-9-]+\.aliyuncs\.com|tms\.tencentcloudapi\.com|ims\.tencentcloudapi\.com|ocr\.tencentcloudapi\.com|openspeech\.bytedance\.com|api\.klingai\.com|api\.minimax\.chat)/i;
 const FORBIDDEN_MODEL_SDK_DEP =
-  /^(?:ai|@ai-sdk\/.+|openai|@anthropic-ai\/sdk|@google\/genai|@google\/generative-ai|cohere-ai|@jina-ai\/.+)$/;
+  /^(?:ai|@ai-sdk\/.+|openai|@anthropic-ai\/sdk|@google\/genai|@google\/generative-ai|cohere-ai|@jina-ai\/.+|@volcengine\/openapi|@alicloud\/dashscope|elevenlabs|@elevenlabs\/.+|kling-sdk)$/;
 
 // 9a. 扫描源码直连 import 与厂商端点硬编码
 for (const file of tsFiles) {

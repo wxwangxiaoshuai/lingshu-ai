@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ModelTarget, ModelType } from '@lingshu/shared';
+import type {
+  AsrModelConfig,
+  ImageGenModelConfig,
+  ModelConfigJson,
+  ModelTarget,
+  ModelType,
+  TtsModelConfig,
+  VideoGenModelConfig,
+} from '@lingshu/shared';
 import { OCR_ENGINE_LABELS } from '@lingshu/shared/model-runtime';
 import { microsToYuanString } from '@lingshu/shared/money';
 import {
@@ -24,6 +32,10 @@ import {
   type UploadedFile,
 } from '@lingshu/ui';
 import { adminModelGatewayApi } from '../../api/model-gateway-api';
+import { ImageGenPlayground } from './playground/ImageGenPlayground';
+import { VideoGenPlayground } from './playground/VideoGenPlayground';
+import { AsrPlayground } from './playground/AsrPlayground';
+import { TtsPlayground } from './playground/TtsPlayground';
 
 export interface ModelPlaygroundDrawerProps {
   readonly open: boolean;
@@ -31,9 +43,32 @@ export interface ModelPlaygroundDrawerProps {
   readonly target: ModelTarget | null;
   readonly targetLabel: string;
   readonly modelType?: ModelType;
+  readonly configJson?: ModelConfigJson;
 }
 
 type PlaygroundMode = 'stream' | 'jev' | 'embedding' | 'rerank' | 'ocr' | 'moderation';
+
+/** 根据模型主类型返回该模型允许试跑的能力模式（严禁展示模型不具备的无关能力） */
+function getAllowedPlaygroundModes(
+  modelType: ModelType,
+): ReadonlyArray<{ readonly value: PlaygroundMode; readonly label: string }> {
+  switch (modelType) {
+    case 'embedding':
+      return [{ value: 'embedding', label: '向量相似度' }];
+    case 'rerank':
+      return [{ value: 'rerank', label: '重排打分' }];
+    case 'ocr':
+      return [{ value: 'ocr', label: '文档解析' }];
+    case 'moderation':
+      return [{ value: 'moderation', label: '安全审核' }];
+    case 'llm':
+    default:
+      return [
+        { value: 'stream', label: '对话' },
+        { value: 'jev', label: '判定' },
+      ];
+  }
+}
 
 interface PlaygroundTurn {
   readonly id: string;
@@ -119,15 +154,14 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
     latencyMs: number;
   } | null>(null);
 
+  const effectiveModelType: ModelType = props.modelType ?? 'llm';
+  const allowedModes = getAllowedPlaygroundModes(effectiveModelType);
+
   useEffect(() => {
     if (!props.open) return;
     setError(null);
-    const mt = props.modelType ?? 'llm';
-    if (mt === 'embedding') setMode('embedding');
-    else if (mt === 'rerank') setMode('rerank');
-    else if (mt === 'ocr') setMode('ocr');
-    else if (mt === 'moderation') setMode('moderation');
-    else setMode('stream');
+    const firstMode = getAllowedPlaygroundModes(props.modelType ?? 'llm')[0]?.value ?? 'stream';
+    setMode(firstMode);
   }, [props.open, props.modelType]);
 
   function handleStop() {
@@ -352,24 +386,45 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
       title={`在线试跑 · ${props.targetLabel}`}
       description="平台内部测试免扣商家能量点，仅记录平台采购成本与脱敏观测明细"
     >
+      {props.target && props.modelType === 'image_gen' ? (
+        <ImageGenPlayground
+          target={props.target}
+          config={props.configJson as Partial<ImageGenModelConfig> | undefined}
+          onCloseDrawer={() => props.onOpenChange(false)}
+        />
+      ) : props.target && props.modelType === 'video_gen' ? (
+        <VideoGenPlayground
+          target={props.target}
+          config={props.configJson as Partial<VideoGenModelConfig> | undefined}
+          onCloseDrawer={() => props.onOpenChange(false)}
+        />
+      ) : props.target && props.modelType === 'asr' ? (
+        <AsrPlayground
+          target={props.target}
+          config={props.configJson as Partial<AsrModelConfig> | undefined}
+        />
+      ) : props.target && props.modelType === 'tts' ? (
+        <TtsPlayground
+          target={props.target}
+          config={props.configJson as Partial<TtsModelConfig> | undefined}
+        />
+      ) : (
       <div className="flex h-full min-h-[520px] flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <SegmentedControl
-            aria-label="试跑能力模式"
-            value={mode}
-            onValueChange={(v) => {
-              setMode(v as PlaygroundMode);
-              setError(null);
-            }}
-            options={[
-              { value: 'stream', label: '对话' },
-              { value: 'jev', label: '判定' },
-              { value: 'embedding', label: '向量相似度' },
-              { value: 'rerank', label: '重排打分' },
-              { value: 'ocr', label: '文档解析' },
-              { value: 'moderation', label: '安全审核' },
-            ]}
-          />
+          {allowedModes.length > 1 ? (
+            <SegmentedControl
+              aria-label="试跑能力模式"
+              size="sm"
+              value={mode}
+              onValueChange={(v) => {
+                setMode(v as PlaygroundMode);
+                setError(null);
+              }}
+              options={allowedModes}
+            />
+          ) : (
+            <Tag tone="blue">{allowedModes[0]?.label ?? '在线试跑'}</Tag>
+          )}
           <div className="flex items-center gap-2">
             <Tag tone="wathet">平台内部测试（不扣商家积分）</Tag>
             <Button type="button" variant="text" size="sm" onClick={handleClear}>
@@ -588,9 +643,14 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
                   <Tag tone="gray">解析页数：{ocrResult.pageCount} 页</Tag>
                   <Text size="label" tone="muted" mono>耗时 {ocrResult.latencyMs} ms</Text>
                 </div>
-                <div className="max-h-64 overflow-y-auto">
+                <div className="max-h-64 overflow-y-auto whitespace-pre-wrap">
                   <Text size="label" mono>{ocrResult.markdown || '（无提取文本）'}</Text>
                 </div>
+                {/^!\[\]\(page=\d+,bbox=\[[^\]]+\]\)$/.test(ocrResult.markdown.trim()) ? (
+                  <InlineCallout tone="info">
+                    该图片被版面解析引擎识别为整块插图/流程图区域（如思维导图、架构图），因此仅返回坐标占位符。如需提取思维导图中的文字，建议改用多模态视觉模型，或上传文字/表格/票据类文档测试。
+                  </InlineCallout>
+                ) : null}
               </Surface>
             ) : null}
           </div>
@@ -660,6 +720,7 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
           </div>
         ) : null}
       </div>
+      )}
     </Drawer>
   );
 }

@@ -36,7 +36,7 @@ import { OrderCashierModal } from '../../components/cashier/OrderCashierModal';
 import { useMerchantSession } from '../../session/merchant-session';
 import { MerchantOrderDetailDrawer } from './MerchantOrderDetailDrawer';
 
-const PAGE_SIZE = 20;
+const DEFAULT_PAGE_SIZE = 10;
 
 const PAYMENT_FILTER_OPTIONS = [
   { value: 'all', label: '全部支付状态' },
@@ -66,6 +66,7 @@ export function MerchantOrdersPage() {
   const [fulfillmentFilter, setFulfillmentFilter] = useState<'all' | OrderFulfillmentStatus>('all');
   const [dateRange, setDateRange] = useState<DateRangeValue>({ from: null, to: null });
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
 
   const [items, setItems] = useState<readonly OrderSummaryDto[]>([]);
   const [total, setTotal] = useState(0);
@@ -86,7 +87,7 @@ export function MerchantOrdersPage() {
       const createdTo = dateRange.to ? localDateToIsoBoundary(dateRange.to, 'end') ?? undefined : undefined;
       const res = await merchantOrderApi.listOrders({
         page,
-        pageSize: PAGE_SIZE,
+        pageSize,
         paymentStatus: paymentFilter === 'all' ? undefined : paymentFilter,
         fulfillmentStatus: fulfillmentFilter === 'all' ? undefined : fulfillmentFilter,
         createdFrom,
@@ -99,7 +100,7 @@ export function MerchantOrdersPage() {
     } finally {
       setLoading(false);
     }
-  }, [dateRange.from, dateRange.to, fulfillmentFilter, page, paymentFilter]);
+  }, [dateRange.from, dateRange.to, fulfillmentFilter, page, pageSize, paymentFilter]);
 
   useEffect(() => {
     void loadOrders();
@@ -302,16 +303,18 @@ export function MerchantOrdersPage() {
         </Card>
       )}
 
-      {total > PAGE_SIZE ? (
-        <div className="flex justify-end">
-          <Pagination
-            aria-label="订单分页"
-            page={page}
-            pageSize={PAGE_SIZE}
-            total={total}
-            onPageChange={setPage}
-          />
-        </div>
+      {total > 0 ? (
+        <Pagination
+          aria-label="订单分页"
+          page={page}
+          pageSize={pageSize}
+          total={total}
+          onPageChange={setPage}
+          onPageSizeChange={(next) => {
+            setPageSize(next);
+            setPage(1);
+          }}
+        />
       ) : null}
 
       <MerchantOrderDetailDrawer

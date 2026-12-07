@@ -9,6 +9,7 @@ import {
   Divider,
   Drawer,
   InlineCallout,
+  Button,
   Skeleton,
   StatusBadge,
   StepRail,
@@ -24,6 +25,7 @@ import {
 export interface InvocationDetailDrawerProps {
   readonly invocationId: string | null;
   readonly onClose: () => void;
+  readonly onOpenAsyncJob?: (jobId: string) => void;
 }
 
 function formatModelDisplayName(modelKey: string): string {
@@ -31,7 +33,11 @@ function formatModelDisplayName(modelKey: string): string {
 }
 
 /** 640px 调用观测详情抽屉：展示路由切换轨（仅策略/多候选模式）、四维 Token 与脱敏正文摘要 */
-export function InvocationDetailDrawer({ invocationId, onClose }: InvocationDetailDrawerProps) {
+export function InvocationDetailDrawer({
+  invocationId,
+  onClose,
+  onOpenAsyncJob,
+}: InvocationDetailDrawerProps) {
   const [detail, setDetail] = useState<AdminInvocationDetailDto | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -120,6 +126,38 @@ export function InvocationDetailDrawer({ invocationId, onClose }: InvocationDeta
               <InlineCallout tone="info">
                 归属业务单：{detail.parentBizKey ? (PARENT_BIZ_KEY_LABELS[detail.parentBizKey] ?? detail.parentBizKey) : '知识库入库'}（由父任务聚合单笔结算，本次仅核算真实采购成本）
               </InlineCallout>
+            ) : null}
+
+            {detail.asyncJobId || (detail.billingMultiplierBps && detail.billingMultiplierBps !== 10_000) ? (
+              <Surface tone="subtle" padding="sm" radius="md" className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-3">
+                  {detail.billingMultiplierBps ? (
+                    <Text size="label">
+                      规格计费倍率：
+                      <Text mono weight="semibold">
+                        {(detail.billingMultiplierBps / 10_000).toFixed(2).replace(/\.?0+$/, '')}x
+                      </Text>
+                    </Text>
+                  ) : null}
+                  {detail.asyncJobId ? (
+                    <Text size="label" mono tone="muted">关联异步作业：{detail.asyncJobId}</Text>
+                  ) : null}
+                </div>
+                {detail.asyncJobId && onOpenAsyncJob ? (
+                  <Button
+                    type="button"
+                    variant="text"
+                    size="sm"
+                    onClick={() => {
+                      const jid = detail.asyncJobId!;
+                      onClose();
+                      onOpenAsyncJob(jid);
+                    }}
+                  >
+                    查看异步作业详情
+                  </Button>
+                ) : null}
+              </Surface>
             ) : null}
 
             <Surface tone="subtle" padding="md" radius="lg" className="grid grid-cols-2 gap-3 sm:grid-cols-4">

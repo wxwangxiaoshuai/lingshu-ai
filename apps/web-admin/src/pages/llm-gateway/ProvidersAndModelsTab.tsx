@@ -5,13 +5,18 @@ import {
   MODEL_PROTOCOL_MANIFEST,
   MODEL_TYPE_LABELS,
   MODEL_TYPES,
+  type AsrModelConfig,
   type EmbeddingModelConfig,
+  type ImageGenModelConfig,
   type LlmModelConfig,
+  type ModelConfigJson,
   type ModelTarget,
   type ModelType,
   type ModerationModelConfig,
   type OcrModelConfig,
   type RerankModelConfig,
+  type TtsModelConfig,
+  type VideoGenModelConfig,
 } from '@lingshu/shared/model-runtime';
 import type { PricingMeterEntity } from '@lingshu/shared';
 import { hasPermission } from '@lingshu/shared/permissions';
@@ -41,7 +46,12 @@ import { ModelAssetFormDrawer } from './ModelAssetFormDrawer';
 import { ProviderDetailDrawer } from './ProviderDetailDrawer';
 
 export interface ProvidersAndModelsTabProps {
-  readonly onOpenPlayground: (target: ModelTarget, label: string, modelType?: ModelType) => void;
+  readonly onOpenPlayground: (
+    target: ModelTarget,
+    label: string,
+    modelType?: ModelType,
+    configJson?: ModelConfigJson,
+  ) => void;
 }
 
 function formatTokenShort(n: number): string {
@@ -69,9 +79,31 @@ function formatModelSpecSummary(r: AdminModelAssetDto): string {
     const fmtCount = cfg?.supportedMimeTypes?.length ?? 4;
     return `≤${cfg?.maxPagesPerCall ?? 20}页 · ${fmtCount}种格式`;
   }
-  const cfg = r.configJson as Partial<ModerationModelConfig> | undefined;
-  const mods = (cfg?.supportedModalities ?? ['text', 'image']).map((m) => (m === 'text' ? '文本' : '图片'));
-  return mods.join(' / ');
+  if (r.modelType === 'moderation') {
+    const cfg = r.configJson as Partial<ModerationModelConfig> | undefined;
+    const mods = (cfg?.supportedModalities ?? ['text', 'image']).map((m) => (m === 'text' ? '文本' : '图片'));
+    return mods.join(' / ');
+  }
+  if (r.modelType === 'image_gen') {
+    const cfg = r.configJson as Partial<ImageGenModelConfig> | undefined;
+    const sizes = cfg?.supportedSizes?.length ?? 0;
+    return `≤${cfg?.maxImagesPerCall ?? 4}张 · ${sizes || 1}种尺寸`;
+  }
+  if (r.modelType === 'video_gen') {
+    const cfg = r.configJson as Partial<VideoGenModelConfig> | undefined;
+    const res = (cfg?.supportedResolutions ?? ['720p']).join('/');
+    const dur = (cfg?.supportedDurations ?? [5]).map((d) => `${d}s`).join('/');
+    return `${res} · ${dur}`;
+  }
+  if (r.modelType === 'asr') {
+    const cfg = r.configJson as Partial<AsrModelConfig> | undefined;
+    return `≤${Math.round((cfg?.maxAsyncDurationSeconds ?? 3600) / 60)}分钟${cfg?.supportsDiarization ? ' · 说话人分离' : ''}`;
+  }
+  if (r.modelType === 'tts') {
+    const cfg = r.configJson as Partial<TtsModelConfig> | undefined;
+    return `${cfg?.voiceCatalog?.length ?? 0}种音色 · ${cfg?.charCountMode === 'cjk_double' ? '汉字×2' : 'Unicode'}`;
+  }
+  return '实时语音（预留）';
 }
 
 /** Tab 3：渠道与模型（模型渠道卡片视图 / 全部模型表格视图 + 一键同步 + 模型上下文编辑 + 原位配价） */
@@ -268,14 +300,28 @@ export function ProvidersAndModelsTab({ onOpenPlayground }: ProvidersAndModelsTa
             {r.meterStatus === 'ACTIVE' ? '调整单价' : '配置单价'}
           </Button>
           {canManageGateway ? (
-            <Button
-              type="button"
-              variant="text"
-              size="sm"
-              onClick={() => onOpenPlayground({ mode: 'model', modelKey: r.modelKey }, r.displayName, r.modelType)}
-            >
-              试跑
-            </Button>
+            r.modelType === 'realtime_voice' ? (
+              <Button
+                type="button"
+                variant="text"
+                size="sm"
+                disabled
+                title="实时语音由独立语音网关承接运行时，当前仅支持资产与价格预留登记。"
+              >
+                试跑（预留）
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="text"
+                size="sm"
+                onClick={() =>
+                  onOpenPlayground({ mode: 'model', modelKey: r.modelKey }, r.displayName, r.modelType, r.configJson)
+                }
+              >
+                试跑
+              </Button>
+            )
           ) : null}
         </div>
       ),
@@ -338,13 +384,14 @@ export function ProvidersAndModelsTab({ onOpenPlayground }: ProvidersAndModelsTa
           <div className="space-y-3">
             <SegmentedControl
               aria-label="按渠道服务类型筛选"
+              size="sm"
               value={providerTypeFilter}
               onValueChange={(v) => setProviderTypeFilter(v as 'all' | ModelType)}
               options={[
-                { value: 'all', label: `全部（${providers.length}）` },
+                { value: 'all', label: `全部 (${providers.length})` },
                 ...MODEL_TYPES.map((t) => ({
                   value: t,
-                  label: `${MODEL_TYPE_LABELS[t]}（${providers.filter((p) => MODEL_PROTOCOL_MANIFEST[p.protocol].serviceType === t).length}）`,
+                  label: `${t === 'realtime_voice' ? '实时语音' : MODEL_TYPE_LABELS[t]} (${providers.filter((p) => MODEL_PROTOCOL_MANIFEST[p.protocol].serviceType === t).length})`,
                 })),
               ]}
             />
@@ -408,13 +455,14 @@ export function ProvidersAndModelsTab({ onOpenPlayground }: ProvidersAndModelsTa
         <div className="space-y-3">
           <SegmentedControl
             aria-label="按模型主类型筛选"
+            size="sm"
             value={modelTypeFilter}
             onValueChange={(v) => setModelTypeFilter(v as 'all' | ModelType)}
             options={[
-              { value: 'all', label: `全部（${models.length}）` },
+              { value: 'all', label: `全部 (${models.length})` },
               ...MODEL_TYPES.map((t) => ({
                 value: t,
-                label: `${MODEL_TYPE_LABELS[t]}（${models.filter((m) => m.modelType === t).length}）`,
+                label: `${t === 'realtime_voice' ? '实时语音' : MODEL_TYPE_LABELS[t]} (${models.filter((m) => m.modelType === t).length})`,
               })),
             ]}
           />

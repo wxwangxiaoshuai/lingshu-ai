@@ -11,7 +11,7 @@ import {
   UpdatePricingMeterStatusInputSchema,
 } from '@lingshu/shared';
 import type { AuthGuards } from '../../plugins/auth-guard.js';
-import type { PricingService } from './pricing.service.js';
+import type { PricingService } from '@lingshu/core-domains/catalog-pricing';
 
 const ListAdminMetersQuerySchema = PageQuerySchema.extend({
   mode: z.preprocess((v) => (v === '' || v === 'all' ? undefined : v), PricingMeterModeSchema.optional()),

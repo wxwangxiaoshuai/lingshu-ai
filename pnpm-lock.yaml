@@ -72,6 +72,9 @@ importers:
       '@lingshu/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@lingshu/model-runtime':
+        specifier: workspace:*
+        version: link:../../packages/model-runtime
       '@lingshu/redis':
         specifier: workspace:*
         version: link:../../packages/redis

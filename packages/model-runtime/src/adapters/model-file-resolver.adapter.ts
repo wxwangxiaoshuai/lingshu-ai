@@ -1,15 +1,23 @@
-import type { FileQueryPort } from '@lingshu/core-domains/file';
-import type { ModelFileResolverPort } from '@lingshu/model-runtime';
+import type { FileId, TenantId } from '@lingshu/shared';
+import type { ModelFileResolverPort } from '../types.js';
 
 const DEFAULT_INFERENCE_URL_TTL_SECONDS = 300;
 
-/**
- * 978 × 993 租户隔离文件解析适配器：
- * 强制以 ctx.tenantId 显式过滤查询 storage_files，杜绝跨租户 cosFileId 越权访问（IDOR），
- * 并签发短时只读下载 URL 供 ocr.parse / moderation.check 消费。
- */
+export interface NarrowFileQueryPort {
+  getConfirmedFile(
+    tenantId: TenantId,
+    fileId: FileId,
+  ): Promise<{ readonly mimeType: string; readonly sizeBytes: number; readonly originalFileName: string }>;
+  getSignedReadUrl(
+    tenantId: TenantId,
+    fileId: FileId,
+    ttlSeconds?: number,
+  ): Promise<{ readonly url: string }>;
+}
+
+/** 共享 ModelFileResolverPort 薄适配器（apps/api 与 apps/job-worker 共同复用） */
 export function createModelFileResolverAdapter(deps: {
-  readonly fileQueryPort: FileQueryPort;
+  readonly fileQueryPort: NarrowFileQueryPort;
 }): ModelFileResolverPort {
   return {
     async resolveFileForInference(ctx, fileId) {

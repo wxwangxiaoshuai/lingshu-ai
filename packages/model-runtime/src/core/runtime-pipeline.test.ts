@@ -108,6 +108,8 @@ function createFixtureSnapshot(): ModelRuntimeSnapshot {
     tenantTpmLimit: 200_000,
     embeddingDimensions: null,
     allowCrossFamilyFallback: false,
+    enableOutputModeration: false,
+    allowVoiceFallback: false,
     planConcurrencyJson: null,
     status: 'ACTIVE',
     createdBy: 'usr_1',
