@@ -22,7 +22,11 @@ export interface InvocationDetailDrawerProps {
   readonly onClose: () => void;
 }
 
-/** 640px 调用观测详情抽屉：展示中文路由切换轨、四维 Token 与脱敏正文摘要 */
+function formatModelDisplayName(modelKey: string): string {
+  return modelKey.startsWith('llm.') ? modelKey.split('.').slice(2).join('.') || modelKey : modelKey;
+}
+
+/** 640px 调用观测详情抽屉：展示路由切换轨（仅策略/多候选模式）、四维 Token 与脱敏正文摘要 */
 export function InvocationDetailDrawer({ invocationId, onClose }: InvocationDetailDrawerProps) {
   const [detail, setDetail] = useState<AdminInvocationDetailDto | null>(null);
   const [loading, setLoading] = useState(false);
@@ -44,7 +48,7 @@ export function InvocationDetailDrawer({ invocationId, onClose }: InvocationDeta
 
   const railSteps = (detail?.fallbackTraceJson ?? []).map((t) => ({
     id: `${t.attempt}_${t.modelKey}`,
-    label: `第 ${t.attempt} 次尝试 · ${t.modelKey}`,
+    label: `第 ${t.attempt} 次尝试 · ${formatModelDisplayName(t.modelKey)}`,
     detail: t.reason ?? (t.latencyMs !== undefined ? `耗时 ${t.latencyMs} ms` : t.status),
     status:
       t.status === 'SUCCEEDED'
@@ -53,6 +57,12 @@ export function InvocationDetailDrawer({ invocationId, onClose }: InvocationDeta
           ? ('blocked' as const)
           : ('pending' as const),
   }));
+  // 直连单模型且未发生多候选切换时，不展示「路由尝试与故障切换轨」以免误解
+  const showRoutingRail = Boolean(detail && (detail.callMode === 'profile' || railSteps.length > 1) && railSteps.length > 0);
+  const directFailureReason =
+    detail && !showRoutingRail && detail.status !== 'SUCCEEDED'
+      ? (detail.fallbackTraceJson[0]?.reason ?? detail.errorCode ?? '调用未完成')
+      : null;
 
   return (
     <Drawer
@@ -137,11 +147,13 @@ export function InvocationDetailDrawer({ invocationId, onClose }: InvocationDeta
               </div>
             </Surface>
 
-            {railSteps.length > 0 ? (
+            {showRoutingRail ? (
               <div className="space-y-2">
                 <Text size="label" weight="semibold">路由尝试与故障切换轨</Text>
                 <StepRail label="路由尝试与故障切换轨" steps={railSteps} />
               </div>
+            ) : directFailureReason ? (
+              <InlineCallout tone="error">{directFailureReason}</InlineCallout>
             ) : null}
 
             <Divider />

@@ -87,7 +87,7 @@ export function classifyProviderError(err: unknown, callerSignal?: AbortSignal):
       appError: AppError.of({
         code: 'MODEL_PROVIDER_UNAVAILABLE',
         httpStatus: 504,
-        message: '上游模型响应超时，正在尝试备选通道',
+        message: '上游模型响应超时（长时间未返回新内容），请稍后重试',
         retryable: true,
       }),
     };

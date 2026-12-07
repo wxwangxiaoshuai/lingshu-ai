@@ -63,10 +63,13 @@ export async function* executeStreamWithGovernance<T = string>(
   });
 
   const deadlineMs = Date.now() + plan.totalTimeoutMs;
-  const totalTimeoutSignal = AbortSignal.timeout(plan.totalTimeoutMs);
-  const effectiveSignal = req.signal
-    ? AbortSignal.any([req.signal, totalTimeoutSignal])
-    : totalTimeoutSignal;
+  // 流式阶段采用「首字预算 + 分片空闲超时（45s）+ 10 分钟极端兜底」，正在持续输出分片绝不误杀
+  const STREAM_CHUNK_IDLE_TIMEOUT_MS = 45_000;
+  const STREAM_MAX_WALL_MS = 10 * 60 * 1000;
+  const maxWallSignal = AbortSignal.timeout(Math.max(plan.totalTimeoutMs, STREAM_MAX_WALL_MS));
+  const streamLifecycleSignal = req.signal
+    ? AbortSignal.any([req.signal, maxWallSignal])
+    : maxWallSignal;
 
   await deps.rateLimiter.acquireOrThrow({
     tenantId: ctx.tenantId,
@@ -161,7 +164,16 @@ export async function* executeStreamWithGovernance<T = string>(
 
       const attemptStartMs = Date.now();
       const attemptBudgetMs = Math.min(candidate.mergedParams.attemptTimeoutMs, remainingMs);
-      const attemptSignal = AbortSignal.any([effectiveSignal, AbortSignal.timeout(attemptBudgetMs)]);
+      const idleAc = new AbortController();
+      let idleTimer: ReturnType<typeof setTimeout> | null = null;
+      const armIdleTimer = (ms: number) => {
+        if (idleTimer) clearTimeout(idleTimer);
+        idleTimer = setTimeout(() => {
+          idleAc.abort(new DOMException('上游流式输出空闲超时', 'TimeoutError'));
+        }, ms);
+      };
+      armIdleTimer(attemptBudgetMs);
+      const attemptSignal = AbortSignal.any([streamLifecycleSignal, idleAc.signal]);
       let reasoningText = '';
       const toolCalls: ChatToolCall[] = [];
       fullText = '';
@@ -177,6 +189,8 @@ export async function* executeStreamWithGovernance<T = string>(
         });
 
         for await (const part of stream) {
+          // 只要上游持续吐出分片，重置空闲超时计时器，避免健康长思考/长文本输出被误判超时
+          armIdleTimer(STREAM_CHUNK_IDLE_TIMEOUT_MS);
           if (req.signal?.aborted) {
             finalStatus = 'ABORTED';
             lastErrorCode = 'MODEL_ABORTED';
@@ -336,6 +350,11 @@ export async function* executeStreamWithGovernance<T = string>(
         // F-01 硬不变量：首字已吐出后严禁 Fallback 切换备模型，直接向上抛错
         if (hasYieldedOutput || !classified.retryable || classified.code === 'MODEL_ABORTED') {
           throw classified.appError;
+        }
+      } finally {
+        if (idleTimer) {
+          clearTimeout(idleTimer);
+          idleTimer = null;
         }
       }
     }
