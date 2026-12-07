@@ -7,6 +7,8 @@ export * from './schema/catalog-pricing.js';
 export * from './schema/compliance.js';
 export * from './schema/model-runtime.js';
 export * from './client.js';
+export * from './tenant-guard.js';
+export * from './tenant-scope.js';
 export * from './repositories/tenant.repository.js';
 export * from './repositories/store.repository.js';
 export * from './repositories/user.repository.js';

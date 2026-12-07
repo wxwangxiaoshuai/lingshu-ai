@@ -1,6 +1,6 @@
 import { and, count, desc, eq, ilike, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { PLATFORM_TENANT_ID, type TenantId, type TenantIndustry, type TenantStatus } from '@lingshu/shared';
-import type { TenantTx } from '../client.js';
+import type { AnyDbTx, PlatformTx, TenantTx } from '../client.js';
 import { telecomLedger } from '../schema/billing.js';
 import { stores, tenants, users } from '../schema/tenant.js';
 
@@ -24,7 +24,7 @@ export interface ListTenantsFilter {
 }
 
 export const tenantRepository = {
-  async findById(tx: TenantTx, id: TenantId): Promise<TenantRow | null> {
+  async findById(tx: AnyDbTx, id: TenantId): Promise<TenantRow | null> {
     const rows = await tx
       .select()
       .from(tenants)
@@ -33,7 +33,7 @@ export const tenantRepository = {
     return rows[0] ?? null;
   },
 
-  async findByIdForUpdate(tx: TenantTx, id: TenantId): Promise<TenantRow | null> {
+  async findByIdForUpdate(tx: AnyDbTx, id: TenantId): Promise<TenantRow | null> {
     const rows = await tx
       .select()
       .from(tenants)
@@ -44,7 +44,7 @@ export const tenantRepository = {
   },
 
   async listPaged(
-    tx: TenantTx,
+    tx: PlatformTx,
     page: number,
     pageSize: number,
   ): Promise<{ items: TenantRow[]; total: number }> {
@@ -52,7 +52,7 @@ export const tenantRepository = {
   },
 
   async listPagedFiltered(
-    tx: TenantTx,
+    tx: PlatformTx,
     filter: ListTenantsFilter,
   ): Promise<{ items: TenantRow[]; total: number }> {
     const offset = Math.max(0, (filter.page - 1) * filter.pageSize);
@@ -103,7 +103,7 @@ export const tenantRepository = {
   },
 
   async updateFreezeState(
-    tx: TenantTx,
+    tx: AnyDbTx,
     id: TenantId,
     input: { isFrozen: boolean; frozenAt: Date | null; frozenReason: string | null },
   ): Promise<TenantRow | null> {
@@ -120,7 +120,7 @@ export const tenantRepository = {
     return rows[0] ?? null;
   },
 
-  async getTelecomBalance(tx: TenantTx, tenantId: TenantId): Promise<number> {
+  async getTelecomBalance(tx: AnyDbTx, tenantId: TenantId): Promise<number> {
     const telecomRows = await tx
       .select({
         balanceAfterMicros: telecomLedger.balanceAfterMicros,
@@ -134,7 +134,7 @@ export const tenantRepository = {
   },
 
   async listTenantStats(
-    tx: TenantTx,
+    tx: PlatformTx,
     tenantIds: readonly TenantId[],
   ): Promise<
     Map<
@@ -209,7 +209,7 @@ export const tenantRepository = {
     return result;
   },
 
-  async countActive(tx: TenantTx): Promise<number> {
+  async countActive(tx: PlatformTx): Promise<number> {
     const rows = await tx
       .select({ value: count() })
       .from(tenants)

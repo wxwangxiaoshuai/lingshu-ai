@@ -14,6 +14,7 @@ import {
   type ListCreditBucketsFilter,
   type ListCreditHoldsFilter,
   type ListCreditLedgerFilter,
+  type PlatformTx,
   type TenantTx,
 } from '@lingshu/db';
 import type {
@@ -378,6 +379,7 @@ function toAllocation(r: CreditLedgerAllocationRow): CreditLedgerAllocationEntit
 
 export function createPgCreditStore(db: LingShuDb): CreditStorePort {
   const asPg = (tx: CreditTxHandle) => tx as TenantTx;
+  const asPlatformPg = (tx: CreditTxHandle) => tx as PlatformTx;
 
   return {
     withTenantTx: (tenantId, fn) => withTenantTransaction(db, tenantId, (tx) => fn(tx)),
@@ -493,7 +495,7 @@ export function createPgCreditStore(db: LingShuDb): CreditStorePort {
     aggregateDailyTrend: (tx, tenantId, fromUtc, toUtc) =>
       creditRepository.aggregateDailyTrend(asPg(tx), tenantId, fromUtc, toUtc),
     async listExpiredBucketsBySourcePlatform(tx, filter) {
-      return (await creditRepository.listExpiredBucketsBySourcePlatform(asPg(tx), filter)).map(toBucket);
+      return (await creditRepository.listExpiredBucketsBySourcePlatform(asPlatformPg(tx), filter)).map(toBucket);
     },
     findExpiredBucketLedgerPoints: (tx, tenantId, bucketIds) =>
       creditRepository.findExpiredBucketLedgerPoints(asPg(tx), tenantId, bucketIds),

@@ -1,5 +1,5 @@
 import { createPrefixedId, type TenantId, type TraceId, type UserId } from '@lingshu/shared';
-import type { TenantTx } from '../client.js';
+import type { AnyDbTx } from '../client.js';
 import { auditLogs } from '../schema/tenant.js';
 
 export type AuditLogRow = typeof auditLogs.$inferSelect;
@@ -16,7 +16,7 @@ export interface AppendAuditLogInput {
 }
 
 export const auditRepository = {
-  async append(tx: TenantTx, input: AppendAuditLogInput): Promise<AuditLogRow> {
+  async append(tx: AnyDbTx, input: AppendAuditLogInput): Promise<AuditLogRow> {
     const rows = await tx
       .insert(auditLogs)
       .values({

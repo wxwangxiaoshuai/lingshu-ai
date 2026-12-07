@@ -1,4 +1,4 @@
-import type { OrderItemSnapshot, TenantTx } from '@lingshu/db';
+import type { AnyDbTx, OrderItemSnapshot } from '@lingshu/db';
 import type {
   OrderFulfillmentStatus,
   OrderId,
@@ -92,4 +92,4 @@ export interface RefundOrderEntity {
 }
 
 /** 订单事务句柄：PG 模式下承载真实 TenantTx，内存模式下为标记对象 */
-export type OrderTxHandle = TenantTx | { readonly __inMemoryTx: true };
+export type OrderTxHandle = AnyDbTx | { readonly __inMemoryTx: true };

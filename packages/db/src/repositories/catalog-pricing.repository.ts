@@ -6,7 +6,7 @@ import type {
   PricingMeterMode,
   PricingMeterStatus,
 } from '@lingshu/shared';
-import type { LingShuDb, TenantTx } from '../client.js';
+import type { AnyDbTx, LingShuDb } from '../client.js';
 import {
   catalogSkus,
   catalogSkuVersions,
@@ -14,7 +14,7 @@ import {
   pricingMeterVersions,
 } from '../schema/catalog-pricing.js';
 
-export type DbOrTx = LingShuDb | TenantTx;
+export type DbOrTx = LingShuDb | AnyDbTx;
 export type CatalogSkuRow = typeof catalogSkus.$inferSelect;
 export type InsertCatalogSkuRow = typeof catalogSkus.$inferInsert;
 export type CatalogSkuVersionRow = typeof catalogSkuVersions.$inferSelect;
@@ -53,7 +53,7 @@ export const catalogPricingRepository = {
     return rows[0] ?? null;
   },
 
-  async lockSkuByCode(tx: TenantTx, skuCode: string): Promise<CatalogSkuRow | null> {
+  async lockSkuByCode(tx: AnyDbTx, skuCode: string): Promise<CatalogSkuRow | null> {
     const rows = await tx
       .select()
       .from(catalogSkus)
@@ -125,13 +125,13 @@ export const catalogPricingRepository = {
     return { items, total: countRows[0]?.count ?? 0 };
   },
 
-  async insertSku(tx: TenantTx, values: InsertCatalogSkuRow): Promise<CatalogSkuRow> {
+  async insertSku(tx: AnyDbTx, values: InsertCatalogSkuRow): Promise<CatalogSkuRow> {
     const rows = await tx.insert(catalogSkus).values(values).returning();
     return rows[0]!;
   },
 
   async updateSku(
-    tx: TenantTx,
+    tx: AnyDbTx,
     skuCode: string,
     patch: Partial<InsertCatalogSkuRow>,
   ): Promise<CatalogSkuRow> {
@@ -143,7 +143,7 @@ export const catalogPricingRepository = {
     return rows[0]!;
   },
 
-  async insertSkuVersion(tx: TenantTx, values: InsertCatalogSkuVersionRow): Promise<CatalogSkuVersionRow> {
+  async insertSkuVersion(tx: AnyDbTx, values: InsertCatalogSkuVersionRow): Promise<CatalogSkuVersionRow> {
     const rows = await tx.insert(catalogSkuVersions).values(values).returning();
     return rows[0]!;
   },
@@ -189,7 +189,7 @@ export const catalogPricingRepository = {
     return rows[0] ?? null;
   },
 
-  async lockMeterByKey(tx: TenantTx, meterKey: string): Promise<PricingMeterRow | null> {
+  async lockMeterByKey(tx: AnyDbTx, meterKey: string): Promise<PricingMeterRow | null> {
     const rows = await tx
       .select()
       .from(pricingMeters)
@@ -237,13 +237,13 @@ export const catalogPricingRepository = {
     return { items, total: countRows[0]?.count ?? 0 };
   },
 
-  async insertMeter(tx: TenantTx, values: InsertPricingMeterRow): Promise<PricingMeterRow> {
+  async insertMeter(tx: AnyDbTx, values: InsertPricingMeterRow): Promise<PricingMeterRow> {
     const rows = await tx.insert(pricingMeters).values(values).returning();
     return rows[0]!;
   },
 
   async updateMeter(
-    tx: TenantTx,
+    tx: AnyDbTx,
     meterKey: string,
     patch: Partial<InsertPricingMeterRow>,
   ): Promise<PricingMeterRow> {
@@ -256,7 +256,7 @@ export const catalogPricingRepository = {
   },
 
   async insertMeterVersion(
-    tx: TenantTx,
+    tx: AnyDbTx,
     values: InsertPricingMeterVersionRow,
   ): Promise<PricingMeterVersionRow> {
     const rows = await tx.insert(pricingMeterVersions).values(values).returning();

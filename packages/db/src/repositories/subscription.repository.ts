@@ -18,7 +18,7 @@ import {
   type TenantId,
   type UserId,
 } from '@lingshu/shared';
-import type { TenantTx } from '../client.js';
+import type { PlatformTx, TenantTx } from '../client.js';
 import {
   subscriptionCreditCarryovers,
   subscriptionCreditSchedules,
@@ -494,7 +494,7 @@ export const subscriptionRepository = {
   // === 平台守护任务跨租户扫描方法（强制 *Platform 后缀） ===
 
   async listDueCreditScheduleTenantsPlatform(
-    tx: TenantTx,
+    tx: PlatformTx,
     now: Date,
     limit = 200,
   ): Promise<Array<{ tenantId: TenantId; scheduleId: SubscriptionCreditScheduleId }>> {
@@ -518,7 +518,7 @@ export const subscriptionRepository = {
     }));
   },
 
-  async listDueDowngradeTenantsPlatform(tx: TenantTx, now: Date, limit = 200): Promise<TenantId[]> {
+  async listDueDowngradeTenantsPlatform(tx: PlatformTx, now: Date, limit = 200): Promise<TenantId[]> {
     const rows = await tx
       .select({ tenantId: subscriptions.tenantId })
       .from(subscriptions)
@@ -534,7 +534,7 @@ export const subscriptionRepository = {
   },
 
   async listDueLifecycleTenantsPlatform(
-    tx: TenantTx,
+    tx: PlatformTx,
     now: Date,
     archiveCutoff: Date,
     limit = 200,

@@ -11,7 +11,7 @@ import type {
   StoreId,
   TenantId,
 } from '@lingshu/shared';
-import type { TenantTx } from '../client.js';
+import type { PlatformTx, TenantTx } from '../client.js';
 import {
   creditAccounts,
   creditBuckets,
@@ -665,7 +665,7 @@ export const creditRepository = {
    * 可选按 meta JSONB 布尔标记排除（如 excludeMetaFlag='isCarryover'）。
    */
   async listExpiredBucketsBySourcePlatform(
-    tx: TenantTx,
+    tx: PlatformTx,
     filter: {
       readonly sourceDomain: string;
       readonly sourceType: string;

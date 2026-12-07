@@ -24,7 +24,7 @@ import {
   type TraceId,
   type UserId,
 } from '@lingshu/shared';
-import type { TenantTx } from '../client.js';
+import type { AnyDbTx, PlatformTx, TenantTx } from '../client.js';
 import {
   modelAssets,
   modelInvocationLogs,
@@ -76,7 +76,7 @@ export interface ModelInvocationLogSummaryRow {
 }
 
 export const modelProviderRepository = {
-  async listPlatform(tx: TenantTx): Promise<ModelProviderRow[]> {
+  async listPlatform(tx: PlatformTx): Promise<ModelProviderRow[]> {
     return tx
       .select()
       .from(modelProviders)
@@ -84,7 +84,7 @@ export const modelProviderRepository = {
       .orderBy(desc(modelProviders.createdAt));
   },
 
-  async findByIdPlatform(tx: TenantTx, id: ModelProviderId): Promise<ModelProviderRow | null> {
+  async findByIdPlatform(tx: PlatformTx, id: ModelProviderId): Promise<ModelProviderRow | null> {
     const rows = await tx
       .select()
       .from(modelProviders)
@@ -93,7 +93,7 @@ export const modelProviderRepository = {
     return rows[0] ?? null;
   },
 
-  async findByCodePlatform(tx: TenantTx, providerCode: string): Promise<ModelProviderRow | null> {
+  async findByCodePlatform(tx: PlatformTx, providerCode: string): Promise<ModelProviderRow | null> {
     const rows = await tx
       .select()
       .from(modelProviders)
@@ -103,7 +103,7 @@ export const modelProviderRepository = {
   },
 
   async createPlatform(
-    tx: TenantTx,
+    tx: PlatformTx,
     input: {
       readonly id: ModelProviderId;
       readonly providerCode: string;
@@ -141,7 +141,7 @@ export const modelProviderRepository = {
   },
 
   async updatePlatform(
-    tx: TenantTx,
+    tx: PlatformTx,
     id: ModelProviderId,
     input: {
       readonly displayName?: string;
@@ -175,7 +175,7 @@ export const modelProviderRepository = {
   },
 
   async updateProbeResultPlatform(
-    tx: TenantTx,
+    tx: PlatformTx,
     id: ModelProviderId,
     input: { readonly status: 'OK' | 'FAILED'; readonly latencyMs: number },
   ): Promise<void> {
@@ -189,7 +189,7 @@ export const modelProviderRepository = {
       .where(and(eq(modelProviders.id, id), isNull(modelProviders.deletedAt)));
   },
 
-  async softDeletePlatform(tx: TenantTx, id: ModelProviderId, updatedBy: UserId): Promise<boolean> {
+  async softDeletePlatform(tx: PlatformTx, id: ModelProviderId, updatedBy: UserId): Promise<boolean> {
     const rows = await tx
       .update(modelProviders)
       .set({ deletedAt: new Date(), updatedBy, updatedAt: new Date() })
@@ -201,7 +201,7 @@ export const modelProviderRepository = {
 
 export const modelAssetRepository = {
   async listPlatform(
-    tx: TenantTx,
+    tx: PlatformTx,
     filter?: { readonly providerId?: ModelProviderId; readonly status?: ModelEntityStatus },
   ): Promise<ModelAssetRow[]> {
     const conditions = [isNull(modelAssets.deletedAt)];
@@ -214,7 +214,7 @@ export const modelAssetRepository = {
       .orderBy(desc(modelAssets.createdAt));
   },
 
-  async findByIdPlatform(tx: TenantTx, id: ModelAssetId): Promise<ModelAssetRow | null> {
+  async findByIdPlatform(tx: PlatformTx, id: ModelAssetId): Promise<ModelAssetRow | null> {
     const rows = await tx
       .select()
       .from(modelAssets)
@@ -223,7 +223,7 @@ export const modelAssetRepository = {
     return rows[0] ?? null;
   },
 
-  async findByModelKeyPlatform(tx: TenantTx, modelKey: string): Promise<ModelAssetRow | null> {
+  async findByModelKeyPlatform(tx: PlatformTx, modelKey: string): Promise<ModelAssetRow | null> {
     const rows = await tx
       .select()
       .from(modelAssets)
@@ -232,7 +232,7 @@ export const modelAssetRepository = {
     return rows[0] ?? null;
   },
 
-  async findByModelKeysPlatform(tx: TenantTx, modelKeys: readonly string[]): Promise<ModelAssetRow[]> {
+  async findByModelKeysPlatform(tx: PlatformTx, modelKeys: readonly string[]): Promise<ModelAssetRow[]> {
     if (modelKeys.length === 0) return [];
     return tx
       .select()
@@ -241,7 +241,7 @@ export const modelAssetRepository = {
   },
 
   async findByProviderAndVendorIdPlatform(
-    tx: TenantTx,
+    tx: PlatformTx,
     providerId: ModelProviderId,
     providerModelId: string,
   ): Promise<ModelAssetRow | null> {
@@ -260,7 +260,7 @@ export const modelAssetRepository = {
   },
 
   async createPlatform(
-    tx: TenantTx,
+    tx: PlatformTx,
     input: {
       readonly id: ModelAssetId;
       readonly providerId: ModelProviderId;
@@ -296,7 +296,7 @@ export const modelAssetRepository = {
   },
 
   async updatePlatform(
-    tx: TenantTx,
+    tx: PlatformTx,
     id: ModelAssetId,
     input: {
       readonly displayName?: string;
@@ -325,7 +325,7 @@ export const modelAssetRepository = {
 };
 
 export const modelRoutingProfileRepository = {
-  async listPlatform(tx: TenantTx): Promise<ModelRoutingProfileRow[]> {
+  async listPlatform(tx: PlatformTx): Promise<ModelRoutingProfileRow[]> {
     return tx
       .select()
       .from(modelRoutingProfiles)
@@ -333,7 +333,7 @@ export const modelRoutingProfileRepository = {
       .orderBy(modelRoutingProfiles.profileType, desc(modelRoutingProfiles.createdAt));
   },
 
-  async findByProfileKeyPlatform(tx: TenantTx, profileKey: string): Promise<ModelRoutingProfileRow | null> {
+  async findByProfileKeyPlatform(tx: PlatformTx, profileKey: string): Promise<ModelRoutingProfileRow | null> {
     const rows = await tx
       .select()
       .from(modelRoutingProfiles)
@@ -343,7 +343,7 @@ export const modelRoutingProfileRepository = {
   },
 
   async createPlatform(
-    tx: TenantTx,
+    tx: PlatformTx,
     input: {
       readonly id: ModelRoutingProfileId;
       readonly profileKey: string;
@@ -405,7 +405,7 @@ export const modelRoutingProfileRepository = {
   },
 
   async updateByProfileKeyPlatform(
-    tx: TenantTx,
+    tx: PlatformTx,
     profileKey: string,
     input: {
       readonly displayName?: string;
@@ -461,7 +461,7 @@ export const modelRoutingProfileRepository = {
   },
 
   async softDeleteByProfileKeyPlatform(
-    tx: TenantTx,
+    tx: PlatformTx,
     profileKey: string,
     updatedBy: UserId,
   ): Promise<boolean> {
@@ -557,7 +557,7 @@ const SUMMARY_COLUMNS = {
 };
 
 export const modelInvocationLogRepository = {
-  async insert(tx: TenantTx, input: InsertModelInvocationLogInput): Promise<void> {
+  async insert(tx: AnyDbTx, input: InsertModelInvocationLogInput): Promise<void> {
     await tx.insert(modelInvocationLogs).values({
       id: input.id,
       traceId: input.traceId,
@@ -620,7 +620,7 @@ export const modelInvocationLogRepository = {
 
   /** 管理端跨租户分页查询（严禁 SELECT 正文大字段） */
   async listPlatform(
-    tx: TenantTx,
+    tx: PlatformTx,
     filter: {
       readonly page: number;
       readonly pageSize: number;
@@ -660,7 +660,7 @@ export const modelInvocationLogRepository = {
   },
 
   /** 管理端单条详情（含脱敏正文摘要） */
-  async findByIdPlatform(tx: TenantTx, id: ModelInvocationLogId): Promise<ModelInvocationLogRow | null> {
+  async findByIdPlatform(tx: PlatformTx, id: ModelInvocationLogId): Promise<ModelInvocationLogRow | null> {
     const rows = await tx
       .select()
       .from(modelInvocationLogs)
@@ -671,7 +671,7 @@ export const modelInvocationLogRepository = {
 
   /** 981 守护任务：分批置空超过 30 天的脱敏请求/响应正文大字段 */
   async purgeExpiredBodiesPlatform(
-    tx: TenantTx,
+    tx: PlatformTx,
     cutoffDate: Date,
     batchSize = 1000,
   ): Promise<number> {
@@ -702,7 +702,7 @@ export const modelInvocationLogRepository = {
 
   /** 981 守护任务：分批物理清理超过 180 天的结构化调用记录 */
   async deleteExpiredLogsPlatform(
-    tx: TenantTx,
+    tx: PlatformTx,
     cutoffDate: Date,
     batchSize = 1000,
   ): Promise<number> {
@@ -723,7 +723,7 @@ export const modelInvocationLogRepository = {
 
   /** 管理端运行纵览大盘：在指定时间窗与流量来源内拉取结构化统计行（不读正文大字段） */
   async listMetricsWindowPlatform(
-    tx: TenantTx,
+    tx: PlatformTx,
     input: { readonly since: Date; readonly trafficSource: 'all' | 'merchant' | 'platform' },
   ): Promise<
     Array<{

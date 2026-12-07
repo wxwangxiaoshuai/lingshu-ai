@@ -6,6 +6,7 @@ import {
   type ConfirmStorageFileInput,
   type CreateStorageFileInput,
   type LingShuDb,
+  type PlatformTx,
   type StorageFileRow,
   type TenantTx,
 } from '@lingshu/db';
@@ -14,9 +15,9 @@ import type { FileId, TenantId, TraceId, UserId } from '@lingshu/shared';
 /** 文件中心唯一真实 PG16 存储封装（严禁新增 in-memory 假实现） */
 export interface FileStore {
   runInTenantTx<T>(tenantId: TenantId, fn: (tx: TenantTx) => Promise<T>): Promise<T>;
-  runInPlatformTx<T>(fn: (tx: TenantTx) => Promise<T>): Promise<T>;
+  runInPlatformTx<T>(fn: (tx: PlatformTx) => Promise<T>): Promise<T>;
   findById(tx: TenantTx, tenantId: TenantId, fileId: FileId): Promise<StorageFileRow | null>;
-  findByIdPlatform(tx: TenantTx, fileId: FileId): Promise<StorageFileRow | null>;
+  findByIdPlatform(tx: PlatformTx, fileId: FileId): Promise<StorageFileRow | null>;
   findByIdempotencyKey(tx: TenantTx, tenantId: TenantId, idempotencyKey: string): Promise<StorageFileRow | null>;
   countActivePendingByTenant(tx: TenantTx, tenantId: TenantId, now: Date): Promise<number>;
   createPending(tx: TenantTx, input: CreateStorageFileInput): Promise<StorageFileRow>;
@@ -27,12 +28,12 @@ export interface FileStore {
     input: ConfirmStorageFileInput,
   ): Promise<StorageFileRow | null>;
   markDeleted(tx: TenantTx, tenantId: TenantId, fileId: FileId, now: Date): Promise<StorageFileRow | null>;
-  listExpiredPendingPlatform(tx: TenantTx, now: Date, limit: number): Promise<StorageFileRow[]>;
-  listUnpurgedDeletedPlatform(tx: TenantTx, limit: number): Promise<StorageFileRow[]>;
-  markExpiredPlatform(tx: TenantTx, fileId: FileId, now: Date): Promise<void>;
-  markPurgedPlatform(tx: TenantTx, fileId: FileId, now: Date): Promise<void>;
+  listExpiredPendingPlatform(tx: PlatformTx, now: Date, limit: number): Promise<StorageFileRow[]>;
+  listUnpurgedDeletedPlatform(tx: PlatformTx, limit: number): Promise<StorageFileRow[]>;
+  markExpiredPlatform(tx: PlatformTx, fileId: FileId, now: Date): Promise<void>;
+  markPurgedPlatform(tx: PlatformTx, fileId: FileId, now: Date): Promise<void>;
   writeAdminPreviewAuditPlatform(
-    tx: TenantTx,
+    tx: PlatformTx,
     input: {
       tenantId: TenantId;
       actorUserId: UserId;

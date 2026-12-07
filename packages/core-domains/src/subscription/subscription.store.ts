@@ -6,6 +6,7 @@ import {
   type CreateCreditScheduleInput,
   type InsertCreditCarryoverInput,
   type LingShuDb,
+  type PlatformTx,
   type SubscriptionCreditScheduleRow,
   type SubscriptionRefundRecordRow,
   type SubscriptionRow,
@@ -115,7 +116,7 @@ export function createPgSubscriptionStore(db: LingShuDb) {
       return withTenantTransaction(db, tenantId, fn);
     },
 
-    runInPlatformTx<T>(fn: (tx: TenantTx) => Promise<T>): Promise<T> {
+    runInPlatformTx<T>(fn: (tx: PlatformTx) => Promise<T>): Promise<T> {
       return withPlatformAdminTransaction(db, fn);
     },
 

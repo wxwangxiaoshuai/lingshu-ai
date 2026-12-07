@@ -1,6 +1,6 @@
 import { and, asc, count, eq, inArray } from 'drizzle-orm';
 import type { MerchantSubRole, StoreId, TenantId, UserId, UserStatus } from '@lingshu/shared';
-import type { TenantTx } from '../client.js';
+import type { AnyDbTx, PlatformTx, TenantTx } from '../client.js';
 import { stores, tenants, users } from '../schema/tenant.js';
 import type { StoreRow } from './store.repository.js';
 import type { TenantRow } from './tenant.repository.js';
@@ -41,7 +41,7 @@ export const userRepository = {
   },
 
   /** 平台管理端跨租户按 userId 查询（仅限管理端强踢等平台治理接口调用） */
-  async findByIdPlatform(tx: TenantTx, id: UserId): Promise<UserRow | null> {
+  async findByIdPlatform(tx: PlatformTx, id: UserId): Promise<UserRow | null> {
     const rows = await tx.select().from(users).where(eq(users.id, id)).limit(1);
     return rows[0] ?? null;
   },
@@ -68,7 +68,7 @@ export const userRepository = {
     };
   },
 
-  async listByTenant(tx: TenantTx, tenantId: TenantId): Promise<UserRow[]> {
+  async listByTenant(tx: AnyDbTx, tenantId: TenantId): Promise<UserRow[]> {
     return tx
       .select()
       .from(users)

@@ -6,7 +6,7 @@ import type {
   TenantId,
   UserId,
 } from '@lingshu/shared';
-import type { TenantTx } from '../client.js';
+import type { PlatformTx, TenantTx } from '../client.js';
 import { storageFiles } from '../schema/storage.js';
 
 export type StorageFileRow = typeof storageFiles.$inferSelect;
@@ -46,7 +46,7 @@ export const fileRepository = {
   },
 
   /** 平台管理端合规审核按 fileId 查询（仅限 withPlatformAdminTransaction 调用） */
-  async findByIdPlatform(tx: TenantTx, fileId: FileId): Promise<StorageFileRow | null> {
+  async findByIdPlatform(tx: PlatformTx, fileId: FileId): Promise<StorageFileRow | null> {
     const rows = await tx
       .select()
       .from(storageFiles)
@@ -142,7 +142,7 @@ export const fileRepository = {
   },
 
   /** 后台孤儿扫描：查询超时未确认的 PENDING 文件（仅限 withPlatformAdminTransaction 调用） */
-  async listExpiredPendingPlatform(tx: TenantTx, now: Date, limit: number): Promise<StorageFileRow[]> {
+  async listExpiredPendingPlatform(tx: PlatformTx, now: Date, limit: number): Promise<StorageFileRow[]> {
     return tx
       .select()
       .from(storageFiles)
@@ -151,7 +151,7 @@ export const fileRepository = {
   },
 
   /** 后台已删文件扫描：查询已逻辑删除但尚未物理清理云端的记录（仅限 withPlatformAdminTransaction 调用） */
-  async listUnpurgedDeletedPlatform(tx: TenantTx, limit: number): Promise<StorageFileRow[]> {
+  async listUnpurgedDeletedPlatform(tx: PlatformTx, limit: number): Promise<StorageFileRow[]> {
     return tx
       .select()
       .from(storageFiles)
@@ -159,14 +159,14 @@ export const fileRepository = {
       .limit(limit);
   },
 
-  async markExpiredPlatform(tx: TenantTx, fileId: FileId, now: Date): Promise<void> {
+  async markExpiredPlatform(tx: PlatformTx, fileId: FileId, now: Date): Promise<void> {
     await tx
       .update(storageFiles)
       .set({ status: 'EXPIRED', updatedAt: now })
       .where(and(eq(storageFiles.id, fileId), eq(storageFiles.status, 'PENDING')));
   },
 
-  async markPurgedPlatform(tx: TenantTx, fileId: FileId, now: Date): Promise<void> {
+  async markPurgedPlatform(tx: PlatformTx, fileId: FileId, now: Date): Promise<void> {
     await tx
       .update(storageFiles)
       .set({ purgedAt: now, updatedAt: now })

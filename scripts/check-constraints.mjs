@@ -12,6 +12,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { runTenantIsolationGate } from './constraints/tenant-isolation-rules.mjs';
 
 const ROOT = process.cwd();
 const errors = [];
@@ -286,6 +287,9 @@ for (const dir of ['apps', 'packages']) {
     }
   }
 }
+
+// 10. L3 多租户逻辑隔离静态门禁（T1 禁绕过仓储直写 SQL/裸事务，T2 AST 扫描 Repository 租户隔离）
+errors.push(...runTenantIsolationGate(ROOT, tsFiles));
 
 if (errors.length > 0) {
   process.stderr.write(`L3 工程约束门禁未通过（共 ${errors.length} 项）：\n` + errors.map((e) => `  - ${e}`).join('\n') + '\n');

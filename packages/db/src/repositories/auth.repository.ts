@@ -1,6 +1,7 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { AppError, IdFactory, type TenantIndustry } from '@lingshu/shared';
-import type { LingShuDb, TenantTx } from '../client.js';
+import type { LingShuDb, RawTx } from '../client.js';
+import { tenantGuardStorage } from '../tenant-guard.js';
 import { stores, tenants, users } from '../schema/tenant.js';
 import type { StoreRow } from './store.repository.js';
 import type { TenantRow } from './tenant.repository.js';
@@ -10,11 +11,13 @@ import type { UserRow } from './user.repository.js';
  * 认证前无 tenantId 上下文专用窄事务（D3）：
  * 严禁从 @lingshu/db 顶层导出，仅限 authRepository 内部按 mobile 查找、商家自助注册建租户与管理员种子脚本使用
  */
-async function withAuthLookupTransaction<T>(db: LingShuDb, fn: (tx: TenantTx) => Promise<T>): Promise<T> {
-  return db.transaction(async (tx) => {
-    await tx.execute(sql`SELECT set_config('app.is_platform_admin', 'true', true)`);
-    return fn(tx);
-  });
+async function withAuthLookupTransaction<T>(db: LingShuDb, fn: (tx: RawTx) => Promise<T>): Promise<T> {
+  return tenantGuardStorage.run({ mode: 'platform' }, () =>
+    db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT set_config('app.is_platform_admin', 'true', true)`);
+      return fn(tx);
+    }),
+  );
 }
 
 function getPgUniqueViolationConstraint(err: unknown): string | null {

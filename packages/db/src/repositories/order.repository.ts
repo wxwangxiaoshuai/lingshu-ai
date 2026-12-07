@@ -7,7 +7,8 @@ import type {
   RefundOrderId,
   TenantId,
 } from '@lingshu/shared';
-import type { LingShuDb, TenantTx } from '../client.js';
+import type { AnyDbTx, LingShuDb, PlatformTx, RawTx, TenantTx } from '../client.js';
+import { tenantGuardStorage } from '../tenant-guard.js';
 import {
   orders,
   paymentTransactions,
@@ -27,12 +28,14 @@ import {
  */
 async function withPaymentLookupTransaction<T>(
   db: LingShuDb,
-  fn: (tx: TenantTx) => Promise<T>,
+  fn: (tx: RawTx) => Promise<T>,
 ): Promise<T> {
-  return db.transaction(async (tx) => {
-    await tx.execute(sql`SELECT set_config('app.is_platform_admin', 'true', true)`);
-    return fn(tx);
-  });
+  return tenantGuardStorage.run({ mode: 'platform' }, () =>
+    db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT set_config('app.is_platform_admin', 'true', true)`);
+      return fn(tx);
+    }),
+  );
 }
 
 export interface PaymentTxRouteKey {
@@ -176,7 +179,7 @@ export const orderRepository = {
   },
 
   /** 平台管理端跨租户按 orderId 读取单据详情（仅限 withPlatformAdminTransaction 调用） */
-  async findOrderByIdPlatform(tx: TenantTx, orderId: OrderId): Promise<OrderRow | null> {
+  async findOrderByIdPlatform(tx: PlatformTx, orderId: OrderId): Promise<OrderRow | null> {
     const rows = await tx.select().from(orders).where(eq(orders.id, orderId)).limit(1);
     return rows[0] ?? null;
   },
@@ -439,7 +442,7 @@ export const orderRepository = {
   },
 
   /** 平台管理端跨租户按 orderId 查支付流水（仅限 withPlatformAdminTransaction 调用） */
-  async listTransactionsByOrderIdPlatform(tx: TenantTx, orderId: OrderId): Promise<PaymentTransactionRow[]> {
+  async listTransactionsByOrderIdPlatform(tx: PlatformTx, orderId: OrderId): Promise<PaymentTransactionRow[]> {
     return tx
       .select()
       .from(paymentTransactions)
@@ -501,7 +504,7 @@ export const orderRepository = {
   },
 
   /** 平台管理端跨租户按 orderId 查退款单（仅限 withPlatformAdminTransaction 调用） */
-  async listRefundsByOrderIdPlatform(tx: TenantTx, orderId: OrderId): Promise<RefundOrderRow[]> {
+  async listRefundsByOrderIdPlatform(tx: PlatformTx, orderId: OrderId): Promise<RefundOrderRow[]> {
     return tx
       .select()
       .from(refundOrders)

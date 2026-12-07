@@ -21,7 +21,7 @@ apps/
   desktop-agent/  # Electron 托盘 + 指纹浏览器执行端
 packages/
   shared/         # SSOT：enums(PlanCodeSchema等)、permissions(ROLE_PERMISSIONS/assertPermission)、Branded ID Schema、ApiResult/PagedResult/CursorResult、AppError、SseEvent/WsMessage、RedisKeys/CosPaths、createLogger
-  db/             # Drizzle Schema（绑定 shared 枚举类型）、RLS 策略、createDbPool(ping/close)、withTenantTransaction / TenantTx、迁移脚本
+  db/             # Drizzle Schema（绑定 shared 枚举类型）、RLS 策略、createDbPool(含运行时租户SQL守卫)、withTenantTransaction(TenantTx)/withPlatformAdminTransaction(PlatformTx)/AnyDbTx、createTenantScope/tenantWhere、迁移脚本
   redis/          # 统一 Redis 客户端工厂（createRedisClient general/bullmq/pubsub）与分布式锁（createRedisLock / withLock / Watchdog）
   billing/        # 四档套餐目录、Proration/Co-termination 纯函数、状态机、多 Bucket 扣减、Redis Lua 防穿仓预冻结
   compliance/     # 广告法/平台敏感词闸门
@@ -33,11 +33,11 @@ packages/
 
 1. **先查复用，禁止造轮子、禁裸用原生 UI 控件与代码去外部品牌化**：新增工具、Schema、业务能力前先检索上方 `packages/*` 公共资产；跨模块共享一律下沉到 `packages/*`，禁止 `apps/*` 间直接互引。**所有前端/桌面端 UI 交互与表单组件必须基于 `Radix UI + shadcn/ui` 范式封装在 `packages/ui`（`@lingshu/ui`）中统一复用；`apps/*` 只写布局类，颜色 / 字阶 / 圆角 / 阴影经 `Text / Heading / Surface` 等语义原语表达（门禁 U4），业务代码（`apps/web-*`、`apps/desktop-agent`）严禁直接使用原生 `<button>`、`<input>`、`<select>`、`<option>`、`<textarea>`**；若缺少某控件或变体，必须先沉淀到 `packages/ui` 再引用。**严禁在代码标识符（组件、函数、类型、变量、文件名、CSS Token）和源码注释中体现任何外部产品/竞品品牌名称（如 `Feishu*`、`Lark*`、`ChatGPT*`、`Notion*` 等）**——我们只借鉴设计理念，代码命名必须保持中立或灵枢自身语义（如 `Button`、`Card`）。
 2. **高内聚、低耦合、可替换与目录归属严格**：外部 SDK（LLM/COS/KYB/支付/企微）必须经 `Port/Adapter` 接口隔离；跨业务域只调公开 Service 或发事件，禁止跨域直查表。`apps/api/src/infra/` 下必须按能力建子目录（如 `sms/`、`session/`、`payment/`、`storage/`、`kyb/`），严禁在 `src/` 或 `src/infra/` 根目录散落无归属业务/基础设施/测试文件，严禁以需求编号命名测试（如 `feature-996.test.ts`）。
-3. **服务严格无状态与全环境真实中间件**：`api` / `agent-worker` / `job-worker` 进程内存中严禁保存业务会话、鉴权、限流或本地持久化状态，统一外置 PG / Redis / COS。**所有环境（开发、测试、预发、生产）一律使用真实中间件（PostgreSQL / Redis 等），严禁新增任何 `in-memory` 假库、内存版 Store / Lock / Session / Queue 替代实现**（零 I/O 纯函数 `domain/` 单元测试除外；外部付费三方供应商如支付/短信/COS/核验仍保留可插拔 `mock`/`prod` 适配器）。
+3. **服务严格无状态、全环境真实中间件与改动后强制真机验证**：`api` / `agent-worker` / `job-worker` 进程内存中严禁保存业务会话、鉴权、限流或本地持久化状态，统一外置 PG / Redis / COS。**所有环境（开发、测试、预发、生产）一律使用真实中间件（PostgreSQL / Redis 等），严禁新增任何 `in-memory` 假库、内存版 Store / Lock / Session / Queue 替代实现**（零 I/O 纯函数 `domain/` 单元测试除外；外部付费三方供应商如支付/短信/COS/核验仍保留可插拔 `mock`/`prod` 适配器）。**每次涉及数据库、仓储、缓存、队列、鉴权或后端接口的代码改动后，必须直接传入本地真机连接串（`TEST_DATABASE_URL=postgres://lingshu_app:lingshu_app_dev@localhost:5432/lingshu_ai`、`TEST_RLS_DATABASE_URL`、`TEST_REDIS_URL=redis://localhost:6379/0`）运行受影响模块的真实 PG + Redis 集成测试，严禁因默认环境变量未注入而静默跳过并把“未跑真机测试”留给用户；若探测真机 PG/Redis 未启动或连接失败，必须先明确向用户询问/提示启动，不得直接跳步结项。**
 4. **逻辑外键，禁止物理外键 DDL**：表间关联由应用层维护，建表与迁移 SQL **严禁出现 `FOREIGN KEY` / `REFERENCES`**；逻辑外键列必须建索引。
 5. **强制中文注释**：核心业务流程、状态机、计费/并发逻辑必须写中文注释说明意图（Why）；**每张数据库表和业务字段必须带中文 `COMMENT`**。
 6. **结构化日志与脱敏**：统一使用结构化 Logger（禁 `console.log`），关键节点必打日志且带 `traceId` / `tenantId`；严禁打印密钥、Token、手机号/证件原文或聊天原文。
-7. **多租户绝对隔离（业务逻辑显式传参优先）**：所有业务表强制 `tenant_id`；**所有商家端/租户侧业务数据的查询、更新与软删除必须在 Repository/Store 方法签名中强制显式传入必填参数 `tenantId: TenantId`，并在 SQL `WHERE` 条件中显式过滤 `eq(table.tenantId, tenantId)`**（严禁仅依赖 PG RLS 等特定数据库中间件机制，严禁将 `tenantId` 设为可选或走隐式上下文）；管理端跨租户查询必须独立命名为 `*Platform`。PG RLS 仅作为可选底层纵深防线，Redis Key 强制前缀 `ls:{tenantId}:{module}:{key}`，入口必注 `TenantContext`。
+7. **多租户绝对隔离（四重代码级防线，不依赖 PG RLS）**：所有业务表强制 `tenant_id`；**所有商家端/租户侧业务数据的查询、更新与软删除必须在 Repository/Store 方法签名中强制显式传入必填参数 `tenantId: TenantId`，新建/重构单表查询优先使用 `createTenantScope(tx, tenantId)` 或 `tenantWhere(table, tenantId, ...)`，复杂 SQL 必须在 `WHERE` 中显式叠加 `eq(table.tenantId, tenantId)`**（严禁可选 `tenantId?:`、严禁隐式上下文取值、严禁在 `@lingshu/db` 之外直引 `drizzle-orm` 或裸调 `db.transaction()`）；管理端跨租户方法必须以 `*Platform` 命名且事务参数强制为 `PlatformTx`（与 `TenantTx` 品牌类型互斥）。`createDbPool` 默认启用运行时 SQL 只读熔断守卫（`TenantIsolationViolationError`），且由 `pnpm check:constraints`（门禁 T1/T2）静态兜底；PG RLS 仅作底层纵深防线，Redis Key 强制前缀 `ls:{tenantId}:{module}:{key}`，入口必注 `TenantContext`。
 8. **资金/积分精确与幂等**：金额与积分一律使用整数（分/微元 `*_micros`），严禁浮点数；所有计费、回调、交接、异步任务强制 `idempotency_key`。
 9. **契约单一事实来源（SSOT）**：枚举、Zod Schema、权限包、跨端 DTO、A2UI、WSS、错误码统一定义在 `packages/shared`，严禁在 `apps/*` 重复手写。
 10. **人类可读与克制依赖**：严禁 `any`；早返回、浅嵌套（≤ 3 层）、单函数 ≤ 50 行、单文件 ≤ 300 行；未经确认禁止随意新增第三方 npm 依赖。

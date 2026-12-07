@@ -1,5 +1,6 @@
 import {
   catalogPricingRepository,
+  withPlatformAdminTransaction,
   type CatalogSkuRow,
   type CatalogSkuVersionRow,
   type LingShuDb,
@@ -147,7 +148,7 @@ export function createPgCatalogPricingStore(db: LingShuDb): CatalogPricingStoreP
 
     async createSkuWithSnapshot(input) {
       try {
-        return await db.transaction(async (tx) => {
+        return await withPlatformAdminTransaction(db, async (tx) => {
           if (
             input.status === 'ACTIVE' &&
             input.planCode &&
@@ -181,7 +182,7 @@ export function createPgCatalogPricingStore(db: LingShuDb): CatalogPricingStoreP
 
     async updateSkuWithSnapshot(skuCode, updater) {
       try {
-        return await db.transaction(async (tx) => {
+        return await withPlatformAdminTransaction(db, async (tx) => {
           const locked = await catalogPricingRepository.lockSkuByCode(tx, skuCode);
           if (!locked) {
             throw AppError.of({ code: 'CATALOG_SKU_NOT_FOUND', httpStatus: 404, message: `商品 ${skuCode} 不存在` });
@@ -256,7 +257,7 @@ export function createPgCatalogPricingStore(db: LingShuDb): CatalogPricingStoreP
 
     async createMeterWithSnapshot(input) {
       try {
-        return await db.transaction(async (tx) => {
+        return await withPlatformAdminTransaction(db, async (tx) => {
           const inserted = await catalogPricingRepository.insertMeter(tx, input);
           const entity = mapMeterRow(inserted);
           await catalogPricingRepository.insertMeterVersion(tx, {
@@ -277,7 +278,7 @@ export function createPgCatalogPricingStore(db: LingShuDb): CatalogPricingStoreP
 
     async updateMeterWithSnapshot(meterKey, updater) {
       try {
-        return await db.transaction(async (tx) => {
+        return await withPlatformAdminTransaction(db, async (tx) => {
           const locked = await catalogPricingRepository.lockMeterByKey(tx, meterKey);
           if (!locked) {
             throw AppError.of({

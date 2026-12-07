@@ -11,6 +11,7 @@ import {
   type OrderRow,
   type PaymentTransactionRow,
   type PaymentTxRouteKey,
+  type PlatformTx,
   type RefundOrderRow,
   type RefundRouteKey,
   type TenantTx,
@@ -286,6 +287,10 @@ function asPgTx(tx: OrderTxHandle): TenantTx {
   return tx as TenantTx;
 }
 
+function asPlatformPgTx(tx: OrderTxHandle): PlatformTx {
+  return tx as PlatformTx;
+}
+
 /** 生产级 PostgreSQL 订单存储适配器（全租户 RLS + Drizzle SAVEPOINT 支持） */
 export function createPgOrderStore(db: LingShuDb): OrderStorePort {
   return {
@@ -297,7 +302,7 @@ export function createPgOrderStore(db: LingShuDb): OrderStorePort {
     },
     runInSavepoint(tx, fn) {
       // Drizzle 嵌套 transaction 在 PG 底层自动映射为 SAVEPOINT / RELEASE / ROLLBACK TO SAVEPOINT
-      return asPgTx(tx).transaction((spTx) => fn(spTx));
+      return asPgTx(tx).transaction((spTx) => fn(spTx as TenantTx));
     },
 
     lookupTxRouteByOutTradeNo: (outTradeNo) => orderRepository.lookupTxRouteByOutTradeNo(db, outTradeNo),
@@ -332,7 +337,7 @@ export function createPgOrderStore(db: LingShuDb): OrderStorePort {
       return row ? toOrderEntity(row) : null;
     },
     async findOrderByIdPlatform(tx, orderId) {
-      const row = await orderRepository.findOrderByIdPlatform(asPgTx(tx), orderId);
+      const row = await orderRepository.findOrderByIdPlatform(asPlatformPgTx(tx), orderId);
       return row ? toOrderEntity(row) : null;
     },
     async findOrderForUpdate(tx, tenantId, orderId) {
@@ -393,7 +398,7 @@ export function createPgOrderStore(db: LingShuDb): OrderStorePort {
       return rows.map(toTxEntity);
     },
     async listTransactionsByOrderIdPlatform(tx, orderId) {
-      const rows = await orderRepository.listTransactionsByOrderIdPlatform(asPgTx(tx), orderId);
+      const rows = await orderRepository.listTransactionsByOrderIdPlatform(asPlatformPgTx(tx), orderId);
       return rows.map(toTxEntity);
     },
     async updateTransaction(tx, tenantId, txId, patch) {
@@ -430,7 +435,7 @@ export function createPgOrderStore(db: LingShuDb): OrderStorePort {
       return rows.map(toRefundEntity);
     },
     async listRefundsByOrderIdPlatform(tx, orderId) {
-      const rows = await orderRepository.listRefundsByOrderIdPlatform(asPgTx(tx), orderId);
+      const rows = await orderRepository.listRefundsByOrderIdPlatform(asPlatformPgTx(tx), orderId);
       return rows.map(toRefundEntity);
     },
     sumActiveRegularRefundsByOrder: (tx, tenantId, orderId) =>

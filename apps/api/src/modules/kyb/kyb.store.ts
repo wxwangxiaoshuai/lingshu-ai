@@ -3,11 +3,13 @@ import {
   kybRepository,
   withPlatformAdminTransaction,
   withTenantTransaction,
+  type AnyDbTx,
   type InsertKybAttemptInput,
   type KybAttemptRow,
   type KybVerificationRow,
   type LingShuDb,
   type ListAdminKybFilter,
+  type PlatformTx,
   type SaveKybVerificationInput,
   type TenantTx,
 } from '@lingshu/db';
@@ -61,20 +63,20 @@ export interface KybAuditInput {
 /** KYB 唯一真实 PG16 存储封装（严禁新增 in-memory 假实现） */
 export interface KybStore {
   runInTenantTx<T>(tenantId: TenantId, fn: (tx: TenantTx) => Promise<T>): Promise<T>;
-  runInPlatformTx<T>(fn: (tx: TenantTx) => Promise<T>): Promise<T>;
+  runInPlatformTx<T>(fn: (tx: PlatformTx) => Promise<T>): Promise<T>;
   findByTenant(tx: TenantTx, tenantId: TenantId): Promise<KybVerificationRow | null>;
-  listByTenant(tx: TenantTx, tenantId: TenantId): Promise<KybVerificationRow[]>;
-  getTenantKybQuota(tx: TenantTx, tenantId: TenantId): Promise<{ kybStatus: KybStatus; remainingFreeAttempts: number }>;
-  findByIdPlatform(tx: TenantTx, kybId: KybId): Promise<KybVerificationRow | null>;
+  listByTenant(tx: AnyDbTx, tenantId: TenantId): Promise<KybVerificationRow[]>;
+  getTenantKybQuota(tx: AnyDbTx, tenantId: TenantId): Promise<{ kybStatus: KybStatus; remainingFreeAttempts: number }>;
+  findByIdPlatform(tx: PlatformTx, kybId: KybId): Promise<KybVerificationRow | null>;
   isCreditCodeOccupiedByOtherTenant(creditCode: string, excludeTenantId: TenantId): Promise<boolean>;
   createVerificationAndSyncTenant(tx: TenantTx, input: SaveKybVerificationInput): Promise<KybVerificationRow>;
-  updateVerificationByIdAndSyncTenant(tx: TenantTx, input: SaveKybVerificationInput): Promise<KybVerificationRow>;
-  insertAttempt(tx: TenantTx, input: InsertKybAttemptInput): Promise<KybAttemptRow>;
-  findNonErrorAttemptByIdempotencyKey(tx: TenantTx, tenantId: TenantId, idempotencyKey: string): Promise<KybAttemptRow | null>;
+  updateVerificationByIdAndSyncTenant(tx: AnyDbTx, input: SaveKybVerificationInput): Promise<KybVerificationRow>;
+  insertAttempt(tx: AnyDbTx, input: InsertKybAttemptInput): Promise<KybAttemptRow>;
+  findNonErrorAttemptByIdempotencyKey(tx: AnyDbTx, tenantId: TenantId, idempotencyKey: string): Promise<KybAttemptRow | null>;
   findLatestAttemptByType(tx: TenantTx, tenantId: TenantId, attemptType: KybAttemptType): Promise<KybAttemptRow | null>;
-  listAttemptsByTenant(tx: TenantTx, tenantId: TenantId): Promise<KybAttemptRow[]>;
-  listAdminPagedPlatform(tx: TenantTx, filter: ListAdminKybFilter): Promise<{ items: KybVerificationRow[]; total: number }>;
-  writeAuditLog(tx: TenantTx, input: KybAuditInput): Promise<void>;
+  listAttemptsByTenant(tx: AnyDbTx, tenantId: TenantId): Promise<KybAttemptRow[]>;
+  listAdminPagedPlatform(tx: PlatformTx, filter: ListAdminKybFilter): Promise<{ items: KybVerificationRow[]; total: number }>;
+  writeAuditLog(tx: AnyDbTx, input: KybAuditInput): Promise<void>;
 }
 
 export function createPgKybStore(db: LingShuDb): KybStore {

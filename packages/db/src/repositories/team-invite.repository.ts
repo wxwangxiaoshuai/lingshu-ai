@@ -9,7 +9,8 @@ import {
   type TenantId,
   type UserId,
 } from '@lingshu/shared';
-import type { LingShuDb, TenantTx } from '../client.js';
+import type { LingShuDb, RawTx, TenantTx } from '../client.js';
+import { tenantGuardStorage } from '../tenant-guard.js';
 import { stores, teamInvites, teamJoinRequests, tenants, users } from '../schema/tenant.js';
 import type { StoreRow } from './store.repository.js';
 import type { TenantRow } from './tenant.repository.js';
@@ -23,12 +24,14 @@ export type TeamJoinRequestRow = typeof teamJoinRequests.$inferSelect;
  */
 async function withPublicInviteLookupTransaction<T>(
   db: LingShuDb,
-  fn: (tx: TenantTx) => Promise<T>,
+  fn: (tx: RawTx) => Promise<T>,
 ): Promise<T> {
-  return db.transaction(async (tx) => {
-    await tx.execute(sql`SELECT set_config('app.is_platform_admin', 'true', true)`);
-    return fn(tx);
-  });
+  return tenantGuardStorage.run({ mode: 'platform' }, () =>
+    db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT set_config('app.is_platform_admin', 'true', true)`);
+      return fn(tx);
+    }),
+  );
 }
 
 function isPgUniqueViolation(err: unknown): boolean {

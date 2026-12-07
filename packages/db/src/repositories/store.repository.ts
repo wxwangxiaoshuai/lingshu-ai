@@ -1,6 +1,6 @@
 import { and, asc, count, eq, inArray, isNull } from 'drizzle-orm';
 import type { StoreId, StoreStatus, TenantId } from '@lingshu/shared';
-import type { TenantTx } from '../client.js';
+import type { AnyDbTx, TenantTx } from '../client.js';
 import { stores, users } from '../schema/tenant.js';
 
 export type StoreRow = typeof stores.$inferSelect;
@@ -28,7 +28,7 @@ export interface StoreWithMemberStats {
 
 /** 门店仓储：所有查询/更新/软删除均由业务逻辑显式绑定 tenantId，不依赖数据库特定 RLS 机制 */
 export const storeRepository = {
-  async listByTenant(tx: TenantTx, tenantId: TenantId): Promise<StoreRow[]> {
+  async listByTenant(tx: AnyDbTx, tenantId: TenantId): Promise<StoreRow[]> {
     return tx
       .select()
       .from(stores)

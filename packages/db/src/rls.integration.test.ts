@@ -12,6 +12,7 @@ import {
 import {
   authRepository,
   createDbPool,
+  TenantIsolationViolationError,
   creditAccounts,
   creditBuckets,
   creditHolds,
@@ -44,7 +45,9 @@ describe.skipIf(!rlsDbUrl)('PG16 多租户 RLS 硬隔离真库集成测试 (AC-1
   const mobileB = `138${String(Date.now()).slice(-8)}`;
 
   beforeAll(async () => {
-    handle = createDbPool(rlsDbUrl!);
+    // 本套件专测 PG 底层 RLS 策略：有意执行不带 WHERE tenant_id 的裸查询，故将应用层运行时守卫设为 warn，
+    // 并额外在末尾用例单独验证默认 enforce 模式的真库运行时熔断行为。
+    handle = createDbPool({ connectionString: rlsDbUrl!, tenantGuardMode: 'warn' });
     const resA = await authRepository.registerMerchantAtomic(handle.db, {
       mobile: mobileA,
       passwordHash: 'scrypt$16384$8$1$00$00',
@@ -410,5 +413,25 @@ describe.skipIf(!rlsDbUrl)('PG16 多租户 RLS 硬隔离真库集成测试 (AC-1
         });
       }),
     ).rejects.toThrow();
+  });
+
+  it('默认 enforce 模式下，租户事务漏写 WHERE tenant_id 在发送到真库前直接抛出 TenantIsolationViolationError 熔断', async () => {
+    const enforceHandle = createDbPool(rlsDbUrl!);
+    try {
+      // 1. 漏写 WHERE tenant_id 直接熔断
+      await expect(
+        withTenantTransaction(enforceHandle.db, tenantA, async (tx) => {
+          await tx.select().from(stores);
+        }),
+      ).rejects.toThrow(TenantIsolationViolationError);
+
+      // 2. 显式带 WHERE tenant_id = tenantA 正常放行
+      const rows = await withTenantTransaction(enforceHandle.db, tenantA, async (tx) =>
+        tx.select().from(stores).where(eq(stores.tenantId, tenantA)),
+      );
+      expect(rows.length).toBeGreaterThanOrEqual(1);
+    } finally {
+      await enforceHandle.close();
+    }
   });
 });

@@ -13,10 +13,10 @@ import type {
   TenantId,
   UserId,
 } from '@lingshu/shared';
-import type { TenantTx } from '@lingshu/db';
+import type { AnyDbTx } from '@lingshu/db';
 
 /** 透传外部 PG 事务句柄（与 994 OrderTxHandle 一致，兼容内存态占位） */
-export type CreditTxHandle = TenantTx | { readonly __inMemoryCreditTx: true };
+export type CreditTxHandle = AnyDbTx | { readonly __inMemoryCreditTx: true };
 
 export interface CreditAccountEntity {
   readonly tenantId: TenantId;

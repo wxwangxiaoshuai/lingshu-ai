@@ -6,7 +6,7 @@ import {
   type RewriteCandidateStatus,
   type TenantId,
 } from '@lingshu/shared';
-import type { TenantTx } from '../client.js';
+import type { PlatformTx, TenantTx } from '../client.js';
 import {
   complianceRewriteCandidates,
   type ComplianceRewriteCandidateRow,
@@ -152,7 +152,7 @@ export const complianceEvolutionRepository = {
    * 并基于所有已晋升租户记录重算 distinct_tenant_count 与聚合采纳统计。
    */
   async syncPlatformCandidateFromTenantActivePlatform(
-    tx: TenantTx,
+    tx: PlatformTx,
     normalizedWord: string,
     candidateReplacement: string,
     wilsonScoreBps: number,
@@ -223,7 +223,7 @@ export const complianceEvolutionRepository = {
 
   /** 管理端：分页查看平台级进化候选池（按 distinctTenantCount 与 wilsonScoreBps 排序） */
   async listPlatformCandidatesPlatform(
-    tx: TenantTx,
+    tx: PlatformTx,
     q: { page: number; pageSize: number; status?: RewriteCandidateStatus },
   ): Promise<{ items: ComplianceRewriteCandidateRow[]; total: number }> {
     const conds = [
@@ -251,7 +251,7 @@ export const complianceEvolutionRepository = {
 
   /** 管理端：采纳晋升或驳回平台级候选词 */
   async decidePlatformCandidatePlatform(
-    tx: TenantTx,
+    tx: PlatformTx,
     candidateId: RewriteCandidateId,
     action: 'PROMOTE' | 'REJECT',
     reason: string,

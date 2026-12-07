@@ -284,10 +284,16 @@ export const complianceTenantRepository = {
           isNull(complianceWordEntries.deletedAt),
           isNull(complianceDictionaries.deletedAt),
           or(
-            eq(complianceWordEntries.ownerScope, 'PLATFORM'),
+            and(
+              eq(complianceWordEntries.ownerScope, 'PLATFORM'),
+              eq(complianceDictionaries.ownerScope, 'PLATFORM'),
+              isNull(complianceDictionaries.tenantId),
+            ),
             and(
               eq(complianceWordEntries.ownerScope, 'TENANT'),
               eq(complianceWordEntries.tenantId, tenantId),
+              eq(complianceDictionaries.ownerScope, 'TENANT'),
+              eq(complianceDictionaries.tenantId, tenantId),
             ),
           ),
         ),

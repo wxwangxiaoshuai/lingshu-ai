@@ -10,7 +10,7 @@ import type {
   TenantId,
   UserId,
 } from '@lingshu/shared';
-import type { TenantTx } from '../client.js';
+import type { AnyDbTx, PlatformTx, TenantTx } from '../client.js';
 import { kybVerificationAttempts, kybVerifications, tenants } from '../schema/tenant.js';
 
 export type KybVerificationRow = typeof kybVerifications.$inferSelect;
@@ -84,7 +84,7 @@ export const kybRepository = {
   },
 
   /** 读取租户全部历史认证单据（含已撤销/已撤回/已驳回与当前生效单据） */
-  async listByTenant(tx: TenantTx, tenantId: TenantId): Promise<KybVerificationRow[]> {
+  async listByTenant(tx: AnyDbTx, tenantId: TenantId): Promise<KybVerificationRow[]> {
     return tx
       .select()
       .from(kybVerifications)
@@ -94,7 +94,7 @@ export const kybRepository = {
 
   /** 读取租户级 KYB 状态与剩余免费自动核验额度 */
   async getTenantKybQuota(
-    tx: TenantTx,
+    tx: AnyDbTx,
     tenantId: TenantId,
   ): Promise<{ kybStatus: KybStatus; remainingFreeAttempts: number }> {
     const rows = await tx
@@ -108,7 +108,7 @@ export const kybRepository = {
     return rows[0] ?? { kybStatus: 'UNSUBMITTED', remainingFreeAttempts: 2 };
   },
 
-  async findByIdPlatform(tx: TenantTx, kybId: KybId): Promise<KybVerificationRow | null> {
+  async findByIdPlatform(tx: PlatformTx, kybId: KybId): Promise<KybVerificationRow | null> {
     const rows = await tx
       .select()
       .from(kybVerifications)
@@ -119,7 +119,7 @@ export const kybRepository = {
 
   /** 极窄跨租户查重：仅返回布尔值，严禁泄露他租户信息（需在 withPlatformAdminTransaction 内调用） */
   async isCreditCodeOccupiedByOtherTenantPlatform(
-    tx: TenantTx,
+    tx: PlatformTx,
     creditCode: string,
     excludeTenantId: TenantId,
   ): Promise<boolean> {
@@ -186,7 +186,7 @@ export const kybRepository = {
 
   /** 按单据 ID 更新现有活跃单据（撤回/解除/管理端审批/管理端撤销）并原子同步 tenants */
   async updateVerificationByIdAndSyncTenant(
-    tx: TenantTx,
+    tx: AnyDbTx,
     input: SaveKybVerificationInput,
   ): Promise<KybVerificationRow> {
     const rows = await tx
@@ -229,7 +229,7 @@ export const kybRepository = {
     return rows[0]!;
   },
 
-  async insertAttempt(tx: TenantTx, input: InsertKybAttemptInput): Promise<KybAttemptRow> {
+  async insertAttempt(tx: AnyDbTx, input: InsertKybAttemptInput): Promise<KybAttemptRow> {
     const rows = await tx
       .insert(kybVerificationAttempts)
       .values({
@@ -255,7 +255,7 @@ export const kybRepository = {
   },
 
   async findNonErrorAttemptByIdempotencyKey(
-    tx: TenantTx,
+    tx: AnyDbTx,
     tenantId: TenantId,
     idempotencyKey: string,
   ): Promise<KybAttemptRow | null> {
@@ -288,7 +288,7 @@ export const kybRepository = {
   },
 
   /** 按租户查询完整 1:N 认证历史（覆盖首次 503、撤销与重新发起等多轮全生命周期记录） */
-  async listAttemptsByTenant(tx: TenantTx, tenantId: TenantId): Promise<KybAttemptRow[]> {
+  async listAttemptsByTenant(tx: AnyDbTx, tenantId: TenantId): Promise<KybAttemptRow[]> {
     return tx
       .select()
       .from(kybVerificationAttempts)
@@ -297,7 +297,7 @@ export const kybRepository = {
   },
 
   async listAdminPagedPlatform(
-    tx: TenantTx,
+    tx: PlatformTx,
     filter: ListAdminKybFilter,
   ): Promise<{ items: KybVerificationRow[]; total: number }> {
     const offset = Math.max(0, (filter.page - 1) * filter.pageSize);

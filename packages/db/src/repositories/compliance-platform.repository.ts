@@ -11,7 +11,7 @@ import {
   type TenantIndustry,
   type UserId,
 } from '@lingshu/shared';
-import type { TenantTx } from '../client.js';
+import type { AnyDbTx, PlatformTx } from '../client.js';
 import {
   complianceDictionaries,
   complianceWordEntries,
@@ -37,7 +37,7 @@ export interface ListWordEntriesQuery {
 /** 平台级合规词库、词条与跨租户白名单巡检仓储 */
 export const compliancePlatformRepository = {
   async listPlatformDictionaries(
-    tx: TenantTx,
+    tx: PlatformTx,
     q: ListPlatformDictionariesQuery,
   ): Promise<{ items: ComplianceDictionaryRow[]; total: number }> {
     const conds = [
@@ -62,7 +62,7 @@ export const compliancePlatformRepository = {
   },
 
   async findPlatformDictionaryById(
-    tx: TenantTx,
+    tx: PlatformTx,
     dictId: ComplianceDictId,
   ): Promise<ComplianceDictionaryRow | null> {
     const rows = await tx
@@ -80,7 +80,7 @@ export const compliancePlatformRepository = {
   },
 
   async createPlatformDictionary(
-    tx: TenantTx,
+    tx: PlatformTx,
     input: {
       readonly layer: ComplianceDictLayer;
       readonly code: string;
@@ -110,7 +110,7 @@ export const compliancePlatformRepository = {
   },
 
   async updatePlatformDictionary(
-    tx: TenantTx,
+    tx: PlatformTx,
     dictId: ComplianceDictId,
     patch: {
       readonly name?: string;
@@ -135,7 +135,7 @@ export const compliancePlatformRepository = {
   },
 
   async listPlatformEntriesByDict(
-    tx: TenantTx,
+    tx: PlatformTx,
     dictId: ComplianceDictId,
     q: ListWordEntriesQuery,
   ): Promise<{ items: ComplianceWordEntryRow[]; total: number }> {
@@ -163,7 +163,7 @@ export const compliancePlatformRepository = {
   },
 
   async findPlatformEntryById(
-    tx: TenantTx,
+    tx: PlatformTx,
     entryId: ComplianceWordId,
   ): Promise<ComplianceWordEntryRow | null> {
     const rows = await tx
@@ -181,7 +181,7 @@ export const compliancePlatformRepository = {
   },
 
   async upsertPlatformWordEntry(
-    tx: TenantTx,
+    tx: PlatformTx,
     input: {
       readonly dictionaryId: ComplianceDictId;
       readonly word: string;
@@ -254,7 +254,7 @@ export const compliancePlatformRepository = {
   },
 
   async updatePlatformWordEntry(
-    tx: TenantTx,
+    tx: PlatformTx,
     entryId: ComplianceWordId,
     patch: Partial<{
       word: string;
@@ -283,7 +283,7 @@ export const compliancePlatformRepository = {
     return rows[0] ?? null;
   },
 
-  async softDeletePlatformWordEntry(tx: TenantTx, entryId: ComplianceWordId): Promise<boolean> {
+  async softDeletePlatformWordEntry(tx: PlatformTx, entryId: ComplianceWordId): Promise<boolean> {
     const rows = await tx
       .update(complianceWordEntries)
       .set({ deletedAt: new Date(), updatedAt: new Date() })
@@ -299,13 +299,14 @@ export const compliancePlatformRepository = {
   },
 
   /** 校验平台是否存在允许租户持证加白的有效词条（红线防绕过） */
-  async hasWhitelistablePlatformWord(tx: TenantTx, normalizedWord: string): Promise<boolean> {
+  async hasWhitelistablePlatformWord(tx: AnyDbTx, normalizedWord: string): Promise<boolean> {
     const rows = await tx
       .select({ id: complianceWordEntries.id })
       .from(complianceWordEntries)
       .where(
         and(
           eq(complianceWordEntries.ownerScope, 'PLATFORM'),
+          isNull(complianceWordEntries.tenantId),
           eq(complianceWordEntries.normalizedWord, normalizedWord),
           eq(complianceWordEntries.allowTenantWhitelist, true),
           eq(complianceWordEntries.isActive, true),
@@ -318,7 +319,7 @@ export const compliancePlatformRepository = {
 
   /** 平台管理端跨租户巡检持证白名单（显式 *Platform 命名） */
   async listTenantWhitelistsPlatform(
-    tx: TenantTx,
+    tx: PlatformTx,
     q: { page: number; pageSize: number; tenantId?: TenantId; expiredOnly?: boolean },
   ): Promise<{ items: ComplianceWordEntryRow[]; total: number }> {
     const conds = [
@@ -350,7 +351,7 @@ export const compliancePlatformRepository = {
 
   /** 平台管理端强制禁用/撤回租户持证白名单（显式 *Platform 命名） */
   async revokeTenantWhitelistPlatform(
-    tx: TenantTx,
+    tx: PlatformTx,
     entryId: ComplianceWordId,
   ): Promise<ComplianceWordEntryRow | null> {
     const rows = await tx

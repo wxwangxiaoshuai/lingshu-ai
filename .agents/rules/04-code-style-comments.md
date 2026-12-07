@@ -23,7 +23,7 @@
 - **克制引入依赖**：新增第三方 npm 包前必须先确认 Monorepo 内无现成替代，并在技术方案中说明理由。
 - **前端 UI 组件 Radix UI + shadcn 强制封装红线**：所有前端交互与表单组件（按钮、输入框、多行文本、下拉选择、弹窗、抽屉、下拉菜单、选项卡、提示浮层等）必须基于 **Radix UI 原语 + shadcn/ui 范式（`cva` + `cn` + `@radix-ui/react-*`）** 统一封装为 `packages/ui`（`@lingshu/ui`）公用组件。**业务应用（`apps/web-admin`、`apps/web-merchant`、`apps/desktop-agent`）源码严禁直接使用原生 `<button>`、`<input>`、`<select>`、`<option>`、`<textarea>` 标签**；若现有组件缺少变体或能力，必须先在 `packages/ui` 扩展后再使用（由 `scripts/check-constraints.mjs` L3 门禁强制拦截）。
 - **代码命名去外部品牌化红线**：UI 与交互方案可借鉴外部优秀产品，但**严禁在代码标识符（组件名、类型名、函数名、变量名、文件名、Token）及源码注释中冠以任何第三方/竞品品牌标识（如 `Feishu*`、`Lark*`、`ChatGPT*`、`Notion*` 等）**，必须采用中立语义命名（如 `Button`、`Card`），由 `scripts/check-constraints.mjs` 门禁强制拦截。
-- **核心逻辑必带测试与真实中间件验证**：`domain/` 纯函数、计费/状态机/权限/RLS 边界改动必须配套测试；**集成测试一律直连真实 PostgreSQL / Redis 中间件，严禁新增 `in-memory` 假库/假 Redis/假锁来替代真实中间件**，禁止为了跑通测试而 mock 掉核心业务不变量或数据库约束（外部付费三方 API 仍使用协议级 `mock` 适配器）。
+- **核心逻辑必带测试与改动后强制真机验证**：`domain/` 纯函数、计费/状态机/权限/RLS 边界改动必须配套测试；**集成测试一律直连真实 PostgreSQL / Redis 中间件，严禁新增 `in-memory` 假库/假 Redis/假锁来替代真实中间件**，禁止为了跑通测试而 mock 掉核心业务不变量或数据库约束（外部付费三方 API 仍使用协议级 `mock` 适配器）。**每次后端/数据库/缓存相关代码改动完成后，AI Coding 必须主动使用本地真机环境（`docker-compose.yml` 默认连接：`TEST_DATABASE_URL="postgres://lingshu_app:lingshu_app_dev@localhost:5432/lingshu_ai"`、`TEST_RLS_DATABASE_URL`、`TEST_REDIS_URL="redis://localhost:6379/0"`）执行受影响模块的真实 PG + Redis 集成测试，禁止让 `describe.skipIf` 静默跳过；若真机中间件未启动或连不上，必须立刻向用户询问处理，严禁跳过真机验证直接结项。**
 
 ## 4. AI 协作与决策提问规范
 
