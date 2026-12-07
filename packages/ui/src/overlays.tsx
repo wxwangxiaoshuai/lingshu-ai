@@ -27,7 +27,7 @@ export function Tooltip(props: {
         <TooltipPrimitive.Content
           side={props.side ?? 'right'}
           sideOffset={8}
-          className="z-50 rounded-md border border-hairline bg-surface px-2.5 py-1.5 text-label font-medium text-content shadow-overlay"
+          className="z-50 max-w-72 whitespace-normal rounded-md border border-hairline bg-surface px-2.5 py-1.5 text-label leading-relaxed font-normal text-content shadow-overlay"
         >
           {props.content}
         </TooltipPrimitive.Content>

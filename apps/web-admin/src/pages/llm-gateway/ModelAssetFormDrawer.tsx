@@ -178,7 +178,11 @@ export function ModelAssetFormDrawer(props: ModelAssetFormDrawerProps) {
         </FormField>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <FormField label="上下文窗口（Token）" id="mod-ctx-win">
+          <FormField
+            label="上下文窗口（Token）"
+            id="mod-ctx-win"
+            tooltip="模型单次请求可承载的输入提示词 + 历史对话 + 输出回复的总 Token 容量上限（如 1M 模型填 1000000）。"
+          >
             {(c) => (
               <TextInput
                 {...c}
@@ -191,7 +195,11 @@ export function ModelAssetFormDrawer(props: ModelAssetFormDrawerProps) {
               />
             )}
           </FormField>
-          <FormField label="最大输出上限（Token）" id="mod-max-out">
+          <FormField
+            label="最大输出上限（Token）"
+            id="mod-max-out"
+            tooltip="模型单次回复最多可生成的 Token 数（深度思考模型通常包含思考过程与最终正文）。"
+          >
             {(c) => (
               <TextInput
                 {...c}

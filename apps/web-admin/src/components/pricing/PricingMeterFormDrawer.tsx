@@ -361,10 +361,18 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
               <FormField label="百万输出成本（元）" id="meter-out-cost">
                 {(c) => <TextInput {...c} name="outputYuan" inputMode="decimal" autoComplete="off" placeholder="如 8.00…" value={outputYuan} onChange={(e) => setOutputYuan(e.target.value)} />}
               </FormField>
-              <FormField label="百万缓存命中输入成本（元）" id="meter-cache-hit-cost">
+              <FormField
+                label="百万缓存命中输入成本（元）"
+                id="meter-cache-hit-cost"
+                tooltip="重复系统提示词命中厂商 Prompt 缓存时的优惠输入进价（元/百万 Token）；若该厂商不支持缓存优惠填 0。"
+              >
                 {(c) => <TextInput {...c} name="inputCachedYuan" inputMode="decimal" autoComplete="off" placeholder="无缓存优惠填 0…" value={inputCachedYuan} onChange={(e) => setInputCachedYuan(e.target.value)} />}
               </FormField>
-              <FormField label="百万缓存写入成本（元）" id="meter-cache-write-cost">
+              <FormField
+                label="百万缓存写入成本（元）"
+                id="meter-cache-write-cost"
+                tooltip="首次写入厂商 Prompt 缓存时收取的写入进价（如 Anthropic 协议有此项，DeepSeek 等国产厂商通常填 0）。"
+              >
                 {(c) => <TextInput {...c} name="cacheWriteYuan" inputMode="decimal" autoComplete="off" placeholder="无写入费用填 0…" value={cacheWriteYuan} onChange={(e) => setCacheWriteYuan(e.target.value)} />}
               </FormField>
             </>
@@ -380,10 +388,18 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
           )}
           {strategy === 'COST_MARKUP' ? (
             <>
-              <FormField label="成本加价倍率（bps，25000=2.5倍）" id="meter-markup">
+              <FormField
+                label="成本加价倍率（bps，25000=2.5倍）"
+                id="meter-markup"
+                tooltip="按采购成本折算商家能量点的加价倍数，单位万分比（bps）：10000 为 1 倍原价，25000 为 2.5 倍。"
+              >
                 {(c) => <TextInput {...c} name="markupBps" autoComplete="off" type="number" value={markupBps} onChange={(e) => setMarkupBps(e.target.value)} />}
               </FormField>
-              <FormField label="低谷/缓存红利归属" id="meter-benefit">
+              <FormField
+                label="低谷/缓存红利归属"
+                id="meter-benefit"
+                tooltip="厂商缓存命中或夜间低谷降价省下的成本：选「让利商家」则商家同步少扣点；选「平台套利」则商家仍按标准价扣点、差额归平台毛利。"
+              >
                 {(c) => <SelectInput {...c} value={offPeakBenefitMode} onValueChange={(v) => setOffPeakBenefitMode(v as BenefitAllocationMode)} options={BENEFIT_OPTIONS} />}
               </FormField>
             </>

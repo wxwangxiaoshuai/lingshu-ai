@@ -43,7 +43,9 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
   const [fixedPrimary, setFixedPrimary] = useState('');
   const [fixedBackup, setFixedBackup] = useState('');
   const [fastPrimary, setFastPrimary] = useState('');
+  const [fastBackup, setFastBackup] = useState('');
   const [proPrimary, setProPrimary] = useState('');
+  const [proBackup, setProBackup] = useState('');
   const [inputCharThreshold, setInputCharThreshold] = useState('4000');
   const [defaultMaxOut, setDefaultMaxOut] = useState('4096');
   const [attemptTimeoutMs, setAttemptTimeoutMs] = useState('45000');
@@ -64,7 +66,9 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
       setFixedPrimary(p.fixedChainJson[0] ?? '');
       setFixedBackup(p.fixedChainJson[1] ?? '');
       setFastPrimary(p.fastChainJson[0] ?? '');
+      setFastBackup(p.fastChainJson[1] ?? '');
       setProPrimary(p.proChainJson[0] ?? '');
+      setProBackup(p.proChainJson[1] ?? '');
       setInputCharThreshold(String(p.autoTierRulesJson?.inputCharThreshold ?? 4000));
       setDefaultMaxOut(String(p.defaultMaxOutputTokens));
       setAttemptTimeoutMs(String(p.attemptTimeoutMs));
@@ -78,7 +82,9 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
       setFixedPrimary('');
       setFixedBackup('');
       setFastPrimary('');
+      setFastBackup('');
       setProPrimary('');
+      setProBackup('');
       setInputCharThreshold('4000');
       setDefaultMaxOut('4096');
       setAttemptTimeoutMs('45000');
@@ -91,18 +97,22 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
     value: m.modelKey,
     label: `${m.displayName}（${m.meterStatus === 'ACTIVE' ? '已生效' : '未配价'}）`,
   }));
-  // 备选故障切换模型禁止选择与主模型相同的模型
-  const backupModelOptions = [
-    { value: '__none__', label: '不配置备选模型' },
-    ...activeModels.map((m) => ({
-      value: m.modelKey,
-      label:
-        m.modelKey === fixedPrimary
-          ? `${m.displayName}（已选为主模型）`
-          : `${m.displayName}（${m.meterStatus === 'ACTIVE' ? '已生效' : '未配价'}）`,
-      disabled: m.modelKey === fixedPrimary,
-    })),
-  ];
+  function buildBackupOptions(primaryKey: string) {
+    return [
+      { value: '__none__', label: '不配置备选模型' },
+      ...activeModels.map((m) => ({
+        value: m.modelKey,
+        label:
+          m.modelKey === primaryKey
+            ? `${m.displayName}（已选为主模型）`
+            : `${m.displayName}（${m.meterStatus === 'ACTIVE' ? '已生效' : '未配价'}）`,
+        disabled: m.modelKey === primaryKey,
+      })),
+    ];
+  }
+  const backupModelOptions = buildBackupOptions(fixedPrimary);
+  const fastBackupOptions = buildBackupOptions(fastPrimary);
+  const proBackupOptions = buildBackupOptions(proPrimary);
 
   function toggleCap(cap: ModelCapability) {
     setRequiredCaps((prev) =>
@@ -117,9 +127,21 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
       setError('主模型与备选故障切换模型不能相同，请选择不同模型或不配置备选模型。');
       return;
     }
+    if (routingMode === 'auto_tier') {
+      if (fastPrimary && fastBackup && fastBackup !== '__none__' && fastPrimary === fastBackup) {
+        setError('极速省钱档的主模型与备选模型不能相同。');
+        return;
+      }
+      if (proPrimary && proBackup && proBackup !== '__none__' && proPrimary === proBackup) {
+        setError('旗舰强推理档的主模型与备选模型不能相同。');
+        return;
+      }
+    }
     setSubmitting(true);
     try {
       const fixedChain = [fixedPrimary, fixedBackup].filter((v) => v && v !== '__none__');
+      const fastChain = [fastPrimary, fastBackup].filter((v) => v && v !== '__none__');
+      const proChain = [proPrimary, proBackup].filter((v) => v && v !== '__none__');
       const payload = {
         profileKey: profileKey.trim(),
         displayName: displayName.trim(),
@@ -127,8 +149,8 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
         requiredCapabilities: requiredCaps,
         routingMode,
         fixedChainJson: routingMode === 'fixed' ? fixedChain : [],
-        fastChainJson: routingMode === 'auto_tier' && fastPrimary ? [fastPrimary] : [],
-        proChainJson: routingMode === 'auto_tier' && proPrimary ? [proPrimary] : [],
+        fastChainJson: routingMode === 'auto_tier' ? fastChain : [],
+        proChainJson: routingMode === 'auto_tier' ? proChain : [],
         autoTierRulesJson:
           routingMode === 'auto_tier'
             ? {
@@ -222,7 +244,11 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
           )}
         </FormField>
 
-        <FormField label="路由模式" id="prf-mode">
+        <FormField
+          label="路由模式"
+          id="prf-mode"
+          tooltip="固定主备：所有请求按顺序走主备链；2 档智能分级：简单任务走极速省钱档，复杂任务自动升档至旗舰强推理档（极速档全熔断可自动升档兜底，旗舰档故障绝不静默降档）。"
+        >
           {(c) => (
             <SelectInput
               {...c}
@@ -266,30 +292,60 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
         ) : (
           <div className="space-y-3">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <FormField label="极速省钱档模型" id="prf-fast-1">
+              <FormField label="极速省钱档 · 主模型" id="prf-fast-1">
                 {(c) => (
                   <SelectInput
                     {...c}
                     value={fastPrimary}
-                    onValueChange={setFastPrimary}
+                    onValueChange={(nextPrimary) => {
+                      setFastPrimary(nextPrimary);
+                      if (fastBackup === nextPrimary) setFastBackup('');
+                    }}
                     options={modelOptions}
-                    placeholder="选择极速省钱档模型"
+                    placeholder="选择极速省钱档主模型"
                   />
                 )}
               </FormField>
-              <FormField label="旗舰强推理档模型" id="prf-pro-1">
+              <FormField label="极速省钱档 · 备选模型" id="prf-fast-2">
+                {(c) => (
+                  <SelectInput
+                    {...c}
+                    value={fastBackup && fastBackup !== fastPrimary ? fastBackup : '__none__'}
+                    onValueChange={setFastBackup}
+                    options={fastBackupOptions}
+                  />
+                )}
+              </FormField>
+              <FormField label="旗舰强推理档 · 主模型" id="prf-pro-1">
                 {(c) => (
                   <SelectInput
                     {...c}
                     value={proPrimary}
-                    onValueChange={setProPrimary}
+                    onValueChange={(nextPrimary) => {
+                      setProPrimary(nextPrimary);
+                      if (proBackup === nextPrimary) setProBackup('');
+                    }}
                     options={modelOptions}
-                    placeholder="选择旗舰强推理档模型"
+                    placeholder="选择旗舰强推理档主模型"
+                  />
+                )}
+              </FormField>
+              <FormField label="旗舰强推理档 · 备选模型" id="prf-pro-2">
+                {(c) => (
+                  <SelectInput
+                    {...c}
+                    value={proBackup && proBackup !== proPrimary ? proBackup : '__none__'}
+                    onValueChange={setProBackup}
+                    options={proBackupOptions}
                   />
                 )}
               </FormField>
             </div>
-            <FormField label="自动升档输入字符阈值" id="prf-threshold">
+            <FormField
+              label="自动升档输入字符阈值"
+              id="prf-threshold"
+              tooltip="当智能分级未显式指定档位时，日常短文本默认走「极速省钱档」；若单次输入总字数超过此阈值（或包含图片、多工具、深度思考），系统将自动升档路由到「旗舰强推理档」保障效果。"
+            >
               {(c) => (
                 <TextInput
                   {...c}
@@ -321,13 +377,25 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
         <Divider />
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <FormField label="默认最大输出长度" id="prf-max-out">
+          <FormField
+            label="默认最大输出长度"
+            id="prf-max-out"
+            tooltip="单次回复允许生成的最大 Token 数；运行时取策略默认、调用方覆写与模型自身上限的最小值。"
+          >
             {(c) => <TextInput {...c} name="defaultMaxOutputTokens" autoComplete="off" type="number" value={defaultMaxOut} onChange={(e) => setDefaultMaxOut(e.target.value)} />}
           </FormField>
-          <FormField label="单次超时（ms）" id="prf-attempt-to">
+          <FormField
+            label="单次超时（ms）"
+            id="prf-attempt-to"
+            tooltip="单次模型调用或流式首字等待的最长超时时间（毫秒）。流式开始输出后按 45 秒分片空闲计时，不会误杀正在持续生成的长回复。"
+          >
             {(c) => <TextInput {...c} name="attemptTimeoutMs" autoComplete="off" type="number" value={attemptTimeoutMs} onChange={(e) => setAttemptTimeoutMs(e.target.value)} />}
           </FormField>
-          <FormField label="总预算超时（ms）" id="prf-total-to">
+          <FormField
+            label="总预算超时（ms）"
+            id="prf-total-to"
+            tooltip="包含主备故障切换在内的整次请求最大总等待预算（毫秒），防止多备模型串联导致响应时间失控。"
+          >
             {(c) => <TextInput {...c} name="totalTimeoutMs" autoComplete="off" type="number" value={totalTimeoutMs} onChange={(e) => setTotalTimeoutMs(e.target.value)} />}
           </FormField>
         </div>

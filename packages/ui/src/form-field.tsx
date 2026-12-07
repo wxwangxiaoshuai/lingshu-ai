@@ -4,8 +4,9 @@ import {
   type InputHTMLAttributes,
   type ReactNode,
 } from 'react';
-import { ChevronDown, Eye, EyeOff } from 'lucide-react';
+import { ChevronDown, Eye, EyeOff, HelpCircle } from 'lucide-react';
 import { CONTROL_INNER_CLS, controlShellVariants, type ControlSize } from './control-styles.js';
+import { Tooltip, TooltipProvider } from './overlays.js';
 import { cn } from './utils/cn.js';
 
 type FieldControlProps = {
@@ -18,6 +19,7 @@ type FieldControlProps = {
 export function FormField({
   id,
   label,
+  tooltip,
   description,
   error,
   hideLabel = false,
@@ -25,6 +27,7 @@ export function FormField({
 }: {
   id?: string;
   label: ReactNode;
+  tooltip?: ReactNode;
   description?: ReactNode;
   error?: ReactNode;
   hideLabel?: boolean;
@@ -37,12 +40,27 @@ export function FormField({
 
   return (
     <div className="space-y-1.5">
-      <label
-        htmlFor={fieldId}
-        className={hideLabel ? 'sr-only' : 'block text-label font-medium text-content'}
-      >
-        {label}
-      </label>
+      <div className={hideLabel ? 'sr-only' : 'flex items-center gap-1'}>
+        <label
+          htmlFor={fieldId}
+          className="text-label font-medium text-content"
+        >
+          {label}
+        </label>
+        {tooltip ? (
+          <TooltipProvider delayDuration={150}>
+            <Tooltip content={tooltip} side="top">
+              <button
+                type="button"
+                aria-label="查看字段说明"
+                className="inline-flex h-4 w-4 items-center justify-center rounded-full text-content-subtle transition-colors duration-fast hover:text-brand focus-visible:outline-2 focus-visible:outline-brand"
+              >
+                <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </Tooltip>
+          </TooltipProvider>
+        ) : null}
+      </div>
       {children({
         id: fieldId,
         'aria-describedby': [descriptionId, errorId].filter(Boolean).join(' ') || undefined,
