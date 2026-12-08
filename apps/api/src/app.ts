@@ -83,12 +83,14 @@ import { registerMerchantCatalogRoutes } from './modules/catalog-pricing/merchan
 import {
   createMeteringService,
   createPgCatalogPricingStore,
+  createPgTenantAccessGuard,
   createPricingService,
   createRedisCatalogPricingCache,
   type CatalogPricingCachePort,
   type CatalogPricingStorePort,
   type MeteringService,
   type PricingService,
+  type TenantAccessGuardPort,
 } from '@lingshu/core-domains/catalog-pricing';
 import {
   createMockAliyunFourFactorAdapter,
@@ -200,6 +202,19 @@ import {
   createComplianceMerchantService,
   type ComplianceMerchantService,
 } from './modules/compliance/compliance-merchant.service.js';
+import {
+  createJiebaTokenizer,
+  createKbAssetService,
+  createKbManagementService,
+  createKbReindexService,
+  createKbSearchService,
+  type KbAssetService,
+  type KbManagementService,
+  type KbReindexService,
+  type KbSearchService,
+} from '@lingshu/kb';
+import { registerMerchantKbRoutes } from './modules/kb/merchant-kb.routes.js';
+import { registerAdminKbRoutes } from './modules/kb/admin-kb.routes.js';
 import { registerMerchantComplianceRoutes } from './modules/compliance/merchant-compliance.routes.js';
 import {
   createPgComplianceAuditSink,
@@ -589,10 +604,18 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       cache: opts.catalogPricingCache,
       logger,
     });
+    const tenantAccessGuard: TenantAccessGuardPort = dbHandle
+      ? createPgTenantAccessGuard(dbHandle.db)
+      : {
+          async getTenantAccessState(tenantId) {
+            return { tenantId, status: 'ACTIVE', isFrozen: false };
+          },
+        };
     const meteringService = createMeteringService({
       pricingService,
       creditService,
       creditQueryPort,
+      tenantAccessGuard,
       logger,
     });
     catalogPricingCenter = { catalogService, pricingService, meteringService };
@@ -614,6 +637,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       pricingService,
       creditService,
       creditQueryPort,
+      tenantAccessGuard: createPgTenantAccessGuard(dbHandle.db),
       logger,
     });
     catalogPricingCenter = { catalogService, pricingService, meteringService };
@@ -699,6 +723,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
         allowedMimeTypes: ['image/png', 'image/jpeg', 'image/webp', 'video/mp4', 'video/webm'],
         maxSizeBytes: 300 * 1024 * 1024,
         accessLevel: 'PRIVATE',
+        uploadMode: 'SERVER_ONLY',
       });
       filePolicyRegistry.register({
         bizDomain: 'model_runtime',
@@ -706,6 +731,40 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
         allowedMimeTypes: ['audio/mpeg', 'audio/wav', 'audio/ogg', 'audio/opus', 'audio/flac', 'audio/pcm'],
         maxSizeBytes: 100 * 1024 * 1024,
         accessLevel: 'PRIVATE',
+        uploadMode: 'SERVER_ONLY',
+      });
+      filePolicyRegistry.register({
+        bizDomain: 'kb',
+        bizScene: 'document',
+        allowedMimeTypes: [
+          'application/pdf',
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'text/csv',
+          'text/markdown',
+          'text/plain',
+        ],
+        maxSizeBytes: 50 * 1024 * 1024,
+        accessLevel: 'PRIVATE',
+        uploadMode: 'CLIENT_PRESIGN',
+        requiredPermission: 'kb.manage',
+      });
+      filePolicyRegistry.register({
+        bizDomain: 'kb',
+        bizScene: 'image',
+        allowedMimeTypes: ['image/png', 'image/jpeg', 'image/webp'],
+        maxSizeBytes: 20 * 1024 * 1024,
+        accessLevel: 'PRIVATE',
+        uploadMode: 'CLIENT_PRESIGN',
+        requiredPermission: 'kb.manage',
+      });
+      filePolicyRegistry.register({
+        bizDomain: 'kb',
+        bizScene: 'extracted_asset',
+        allowedMimeTypes: ['image/png', 'image/jpeg', 'image/webp'],
+        maxSizeBytes: 20 * 1024 * 1024,
+        accessLevel: 'PRIVATE',
+        uploadMode: 'SERVER_ONLY',
       });
 
       // 979/978/977 全模态模型执行底座与控制面装配（真实 PG + Redis + 985 计费中心 + 993 COS）
@@ -874,6 +933,47 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     jobControl = ownedQueueRegistry;
   }
 
+  let kbCenter:
+    | {
+        managementService: KbManagementService;
+        searchService: KbSearchService;
+        assetService: KbAssetService;
+        reindexService: KbReindexService;
+      }
+    | undefined;
+  if (dbHandle && redisHandle && catalogPricingCenter && fileCenter && modelRuntimeCenter && ownedQueueRegistry) {
+    const kbTokenizer = createJiebaTokenizer();
+    kbCenter = {
+      managementService: createKbManagementService({
+        db: dbHandle.db,
+        jobQueue: ownedQueueRegistry,
+        fileService: fileCenter.fileService,
+        fileQueryPort: fileCenter.fileQueryPort,
+        modelRuntime: modelRuntimeCenter.client,
+        meteringService: catalogPricingCenter.meteringService,
+        tokenizer: kbTokenizer,
+        logger,
+      }),
+      searchService: createKbSearchService({
+        db: dbHandle.db,
+        modelRuntime: modelRuntimeCenter.client,
+        tokenizer: kbTokenizer,
+        logger,
+      }),
+      assetService: createKbAssetService({
+        db: dbHandle.db,
+        fileService: fileCenter.fileService,
+      }),
+      reindexService: createKbReindexService({
+        db: dbHandle.db,
+        redis: redisHandle.client,
+        modelRuntime: modelRuntimeCenter.client,
+        jobQueue: ownedQueueRegistry,
+        logger,
+      }),
+    };
+  }
+
   const app = Fastify({
     loggerInstance: logger as unknown as FastifyBaseLogger,
   });
@@ -965,6 +1065,14 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           guards,
         });
       }
+      if (kbCenter) {
+        registerMerchantKbRoutes(merchantApp, {
+          managementService: kbCenter.managementService,
+          searchService: kbCenter.searchService,
+          assetService: kbCenter.assetService,
+          guards,
+        });
+      }
     },
     { prefix: '/api/v1/merchant' },
   );
@@ -1010,6 +1118,13 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
         registerAdminModelGatewayRoutes(adminApp, {
           service: modelRuntimeCenter.gatewayService,
           runtimeClient: modelRuntimeCenter.client,
+          guards,
+        });
+      }
+      if (kbCenter) {
+        registerAdminKbRoutes(adminApp, {
+          managementService: kbCenter.managementService,
+          reindexService: kbCenter.reindexService,
           guards,
         });
       }

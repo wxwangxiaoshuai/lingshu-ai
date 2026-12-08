@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>企业级知识库底座与多租户混合检索（@lingshu/kb）技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#sec-arch">整体架构</a>
+        <a href="#sec-data">数据结构</a>
+        <a href="#sec-flow">核心流程</a>
+        <a href="#sec-modules">模块与底座变更</a>
+        <a href="#sec-code">变更与核心代码</a>
+        <a href="#sec-summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">企业级知识库底座与多租户混合检索（@lingshu/kb）</h1>
+          <p class="hero-lead">建设 100% TypeScript、业务无关的多租户知识库内核：4 层防碎片化解析与多模态图文桥接、独立多版本向量表（pgvector HNSW）+ 应用层中文分词（tsvector GIN）混合召回、双事务隔离零放宽 FORCE RLS，以及全平台统一算力/冻结门禁与聚合结算闭环。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 640 240" width="100%" height="100%" role="img" aria-label="灵枢知识库内核架构关系图">
+              <defs>
+                <marker id="kb-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--doc-brand)"/>
+                </marker>
+              </defs>
+              <rect x="14" y="20" width="142" height="58" rx="8" fill="none" stroke="var(--doc-brand)" stroke-width="1.6"/>
+              <text x="85" y="45" text-anchor="middle" fill="var(--doc-text)" font-size="12" font-weight="600">多源知识输入</text>
+              <text x="85" y="63" text-anchor="middle" fill="var(--doc-muted)" font-size="10">文件 / 独立图 / 文本 / Q&amp;A</text>
+
+              <rect x="14" y="156" width="142" height="62" rx="8" fill="none" stroke="var(--doc-text)" stroke-opacity="0.45" stroke-width="1.4"/>
+              <text x="85" y="182" text-anchor="middle" fill="var(--doc-text)" font-size="12" font-weight="600">混合检索入口</text>
+              <text x="85" y="200" text-anchor="middle" fill="var(--doc-muted)" font-size="10">KbSearchPort / 沙箱 API</text>
+
+              <rect x="208" y="20" width="196" height="90" rx="10" fill="var(--doc-brand)" fill-opacity="0.08" stroke="var(--doc-brand)" stroke-width="1.8"/>
+              <text x="306" y="46" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="700">@lingshu/kb 入库管线</text>
+              <text x="306" y="66" text-anchor="middle" fill="var(--doc-muted)" font-size="10">Parent-Child · 表格表头注入 · VLM锚定</text>
+              <text x="306" y="84" text-anchor="middle" fill="var(--doc-muted)" font-size="10">Moderation Fail-Close · kb.ingest 结算</text>
+
+              <rect x="208" y="132" width="196" height="86" rx="10" fill="var(--doc-brand)" fill-opacity="0.08" stroke="var(--doc-brand)" stroke-width="1.8"/>
+              <text x="306" y="158" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="700">双事务混合检索引擎</text>
+              <text x="306" y="178" text-anchor="middle" fill="var(--doc-muted)" font-size="10">租户库 ∥ 已挂载平台库 · RRF + 门店加权</text>
+              <text x="306" y="196" text-anchor="middle" fill="var(--doc-muted)" font-size="10">Rerank 精排 · 父块去重 · 观测日志</text>
+
+              <rect x="458" y="20" width="168" height="90" rx="8" fill="none" stroke="var(--doc-text)" stroke-opacity="0.55" stroke-width="1.5"/>
+              <text x="542" y="46" text-anchor="middle" fill="var(--doc-text)" font-size="12" font-weight="600">PG16 + FORCE RLS</text>
+              <text x="542" y="66" text-anchor="middle" fill="var(--doc-muted)" font-size="10">kb_chunk_vectors (HNSW)</text>
+              <text x="542" y="84" text-anchor="middle" fill="var(--doc-muted)" font-size="10">kb_child_chunks (GIN FTS)</text>
+
+              <rect x="458" y="132" width="168" height="86" rx="8" fill="none" stroke="var(--doc-text)" stroke-opacity="0.55" stroke-width="1.5"/>
+              <text x="542" y="158" text-anchor="middle" fill="var(--doc-text)" font-size="12" font-weight="600">平台复用底座</text>
+              <text x="542" y="178" text-anchor="middle" fill="var(--doc-muted)" font-size="10">Model Runtime (OCR/VLM/Emb)</text>
+              <text x="542" y="196" text-anchor="middle" fill="var(--doc-muted)" font-size="10">COS SERVER_ONLY · 全局冻结门禁</text>
+
+              <line x1="156" y1="49" x2="204" y2="49" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#kb-arrow)"/>
+              <line x1="156" y1="184" x2="204" y2="184" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#kb-arrow)"/>
+              <line x1="404" y1="62" x2="454" y2="62" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#kb-arrow)"/>
+              <line x1="404" y1="158" x2="454" y2="95" stroke="var(--doc-brand)" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#kb-arrow)"/>
+              <line x1="404" y1="184" x2="454" y2="184" stroke="var(--doc-brand)" stroke-width="1.4" marker-end="url(#kb-arrow)"/>
+            </svg>
+          </div>
+          <figcaption>@lingshu/kb 入库管线、双事务混合检索与底座复用关系</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="sec-arch">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>业务无关与单向依赖</strong>：<code>packages/kb</code> 仅依赖 <code>@lingshu/shared</code>、<code>@lingshu/db</code>、<code>@lingshu/model-runtime</code> 及窄 Port，不反向耦合上层业务域；接入层严格物理隔离 <code>/api/v1/merchant/kb/*</code> 与 <code>/api/v1/admin/kb/*</code>。</li>
+            <li><strong>零放宽多租户隔离</strong>：8 张表全部启用 <code>FORCE RLS</code> 与 <code>tenant-guard.ts</code> 强租户校验；挂载平台官方库（<code>PLATFORM_SHARED</code>）采用双事务并行查询并在应用层 RRF 融合，图片资产签发经 <code>kb_tenant_mounts</code> 挂载校验后以 <code>PLATFORM_TENANT_ID</code> 签发短期链接。</li>
+            <li><strong>云托管 RDS 零插件与最小依赖</strong>：中文分词采用 Node 24 原生 <code>Intl.Segmenter</code> + 型号正则写入 PG 原生 <code>tsvector</code>；仅在 <code>packages/kb</code> 引入 3 个纯 JS/TS 依赖（<code>pdf-lib</code>、<code>mammoth</code>、<code>exceljs</code>，待评审确认）。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>双域 API、异步 Worker、@lingshu/kb 内核与平台底座依赖边界</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>flowchart TB
+    accTitle: 灵枢知识库整体架构图
+    subgraph API["apps/api (Fastify v5 双域入口)"]
+        MRoute["/api/v1/merchant/kb/*&lt;br/&gt;RBAC + isWriteAction"]
+        ARoute["/api/v1/admin/kb/*&lt;br/&gt;admin.kb.read / manage"]
+    end
+    subgraph Worker["apps/job-worker (BullMQ)"]
+        IngestH["kb.ingest-document"]
+        ReindexH["kb.reindex"]
+        SweepH["kb.search-log-purge (每日03:30)"]
+    end
+    subgraph KB["packages/kb (@lingshu/kb)"]
+        KBMgmt["KbManagementService"]
+        KBIngest["KbIngestPipeline"]
+        KBSearch["KbSearchService (KbSearchPort)"]
+        KBReindex["KbReindexService"]
+        KBToken["TokenizerPort (Intl.Segmenter)"]
+    end
+    subgraph Base["既有底座 (含 CHG-01~05 增强)"]
+        MR["model-runtime (OCR子图 / VLM聚合计费)"]
+        Core["core-domains (SERVER_ONLY / 全局冻结门禁)"]
+        DB["PG16 (pgvector HNSW + GIN + FORCE RLS)"]
+        Redis["Redis (BullMQ + kb_ingest并发池)"]
+    end
+    MRoute --&gt; KBMgmt &amp; KBSearch
+    ARoute --&gt; KBMgmt &amp; KBReindex
+    KBMgmt --&gt; Redis
+    KBReindex --&gt; Redis
+    IngestH --&gt; KBIngest
+    ReindexH --&gt; KBReindex
+    SweepH --&gt; DB
+    KBIngest --&gt; MR &amp; Core &amp; DB &amp; KBToken
+    KBSearch --&gt; MR &amp; Core &amp; DB &amp; KBToken
+    KBReindex --&gt; MR &amp; DB
+    KBMgmt --&gt; Core &amp; DB</pre></details>
+          </figure>
+        </section>
+
+        <section id="sec-data">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构与向量多版本设计</h2>
+          <p>新增 8 张逻辑外键表（严禁 DDL <code>FOREIGN KEY</code>，全表与字段带中文 <code>COMMENT</code> 与 <code>FORCE RLS</code>）。核心取舍是将向量列独立拆为 <code>kb_chunk_vectors</code>，配合 <code>1024</code> / <code>1536</code> 维 partial expression HNSW 索引，实现 Embedding 模型/维度升级 Re-index 时不复制文本与 GIN 倒排索引、稳定 <code>child_chunk_id</code> 引用。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>知识库 8 张核心实体与逻辑外键关系图</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>erDiagram
+    accTitle: 知识库核心实体 ER 图
+    knowledge_bases {
+        text id PK "知识库ID (kb_)"
+        text tenant_id "租户ID (平台库为tn_platform)"
+        text store_id "门店ID (STORE_SCOPED必填)"
+        text scope "TENANT_GLOBAL/STORE_SCOPED/PLATFORM_SHARED"
+        text status "ACTIVE/PUBLISHED/ARCHIVED"
+        text embedding_model_key "当前绑定Embedding模型"
+        int embedding_dimensions "当前向量维度"
+        int active_index_version "当前生效索引版本"
+    }
+    kb_tenant_mounts {
+        text id PK "挂载ID (kbm_)"
+        text tenant_id UK "挂载租户ID"
+        text kb_id UK "目标平台库ID"
+        timestamptz deleted_at "软删除时间"
+    }
+    kb_documents {
+        text id PK "文档ID (kbd_)"
+        text tenant_id "租户ID"
+        text kb_id FK "所属知识库ID"
+        text source_type "FILE/IMAGE/PLAIN_TEXT/QA_SET"
+        text content_hash "SHA-256内容指纹"
+        int active_version "线上生效版本号(零停机覆盖)"
+        int latest_version "最新构建版本号"
+        text status "QUEUED/PARSING/MODERATION/EMBEDDING/READY/REJECTED_UNSAFE/FAILED"
+        timestamptz effective_from "生效时间"
+        timestamptz expires_at "过期时间"
+    }
+    kb_parent_chunks {
+        text id PK "父块ID (kbp_)"
+        text tenant_id "租户ID"
+        text document_id FK "所属文档ID"
+        int doc_version "文档版本号"
+        text chunk_type "TEXT/TABLE/IMAGE_DESC/QA"
+        text_arr section_path "章节面包屑路径"
+        text content "完整父块上下文"
+        bool is_enabled "启停状态"
+    }
+    kb_child_chunks {
+        text id PK "子块ID (kbc_)"
+        text tenant_id "租户ID"
+        text parent_chunk_id FK "所属父块ID"
+        int doc_version "文档版本号"
+        text content "召回子块正文"
+        tsvector search_tokens "应用层分词GIN倒排向量"
+        bool is_enabled "启停状态"
+        bigint hit_count "累计命中次数"
+    }
+    kb_chunk_vectors {
+        text id PK "向量行ID (kbv_)"
+        text tenant_id "租户ID"
+        text child_chunk_id UK "关联子块ID"
+        int index_version UK "索引版本号"
+        int embedding_dimensions "向量维度(1024/1536等)"
+        vector embedding "无固定维度vector列"
+        bool is_active "与子块启用状态同步"
+    }
+    kb_chunk_assets {
+        text id PK "资产映射ID (kba_)"
+        text tenant_id "租户ID"
+        text parent_chunk_id FK "所属父块ID"
+        text media_type "IMAGE(预留AUDIO/VIDEO)"
+        text storage_file_id FK "COS文件ID"
+    }
+    kb_reindex_jobs {
+        text id PK "重建任务ID (kbr_)"
+        text tenant_id "租户ID"
+        text kb_id FK "目标知识库ID"
+        int target_index_version "目标索引版本"
+        text billing_owner "PLATFORM或TENANT"
+        text status "QUEUED/RUNNING/COMPLETED/FAILED"
+    }
+    kb_search_logs {
+        text id PK "检索日志ID (kbl_)"
+        text tenant_id "租户ID"
+        text caller_source "调用来源(agent_chat/sandbox等)"
+        bool is_zero_hit "是否零命中"
+        int latency_ms "检索耗时ms"
+        timestamptz created_at "创建时间(30天滚动清理)"
+    }
+    knowledge_bases ||--o{ kb_tenant_mounts : "平台库挂载"
+    knowledge_bases ||--o{ kb_documents : "包含文档"
+    knowledge_bases ||--o{ kb_reindex_jobs : "索引重建"
+    kb_documents ||--o{ kb_parent_chunks : "父块"
+    kb_parent_chunks ||--o{ kb_child_chunks : "子块"
+    kb_child_chunks ||--o{ kb_chunk_vectors : "多版本向量"
+    kb_parent_chunks ||--o{ kb_chunk_assets : "关联图片资产"
+    knowledge_bases ||--o{ kb_search_logs : "检索观测"</pre></details>
+          </figure>
+        </section>
+
+        <section id="sec-flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>核心业务与异常数据流</h2>
+          <p><strong>入库与计费流</strong>：严格区分系统异常（<code>FAILED</code> + <code>releaseHold</code> 全额免单）与内容安全违规（<code>block</code>/<code>review</code> 均 Fail-Close 置 <code>REJECTED_UNSAFE</code> + <code>settleAggregatedCommit</code> 按实结算防白嫖）；所有 OCR/VLM/Moderation/Embedding 子调用透传 <code>AGGREGATE_TO_PARENT</code>，零重复扣费。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>多源知识异步入库、多模态安全审核与聚合结算时序</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>sequenceDiagram
+    accTitle: 知识库异步入库与聚合结算时序图
+    participant API as Merchant/Admin API
+    participant Q as BullMQ (async_workload)
+    participant W as KbIngestPipeline
+    participant M as MeteringService
+    participant MR as Model Runtime (OCR/VLM/Mod/Emb)
+    participant DB as PG16 (FORCE RLS)
+
+    API-&gt;&gt;DB: 校验权限/护栏/指纹去重，写 kb_documents(QUEUED)
+    API-&gt;&gt;Q: 投递 kb.ingest-document (带 idempotencyKey)
+    Q-&gt;&gt;W: 消费任务 + 获取 kb_ingest 套餐并发槽
+    W-&gt;&gt;M: estimateAndHold(kb.ingest, estimatedPages) + 60s renewHold 心跳
+    W-&gt;&gt;MR: ocr.parse(分批) + VLM chat.invoke(AGGREGATE_TO_PARENT)
+    W-&gt;&gt;MR: moderation.check(父块文本 + 全部关联图片)
+    alt 任一文本或图片命中 block / review (Fail-Close)
+        W-&gt;&gt;DB: 标记 REJECTED_UNSAFE (不写向量与FTS索引)
+        W-&gt;&gt;M: settleAggregatedCommit (按实结算防白嫖)
+    else 全部 pass
+        W-&gt;&gt;MR: embedding.embedBatch(AGGREGATE_TO_PARENT)
+        W-&gt;&gt;DB: 单事务写父/子块/向量/资产 + 原子翻切 active_version=V (READY)
+        W-&gt;&gt;M: settleAggregatedCommit (一次性扣减 kb.ingest)
+    else 系统级异常重试耗尽
+        W-&gt;&gt;DB: 标记 FAILED (保留旧 active_version 零中断)
+        W-&gt;&gt;M: releaseHold (freeOnFailure=true 全额免单)
+    end</pre></details>
+          </figure>
+
+          <p><strong>双事务混合检索流</strong>：先在租户事务校验挂载关系，再并行执行租户库与已挂载平台库的向量（HNSW 过采样）+ 全文（GIN）召回，经应用层 RRF 融合、<code>STORE_SCOPED</code> 1.15x 轻量加权与 978 Rerank 精排，按父块去重及 <code>maxContextChars</code> 预算截断，并异步非阻塞写观测日志。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>多层级混合检索、RRF 融合与父块归并流程</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>flowchart LR
+    accTitle: 多层级混合检索流程
+    A["KbSearchPort.search&lt;br/&gt;(query, storeId, filters)"] --&gt; B["解析可见库集合&lt;br/&gt;(租户库 + kb_tenant_mounts)"]
+    B --&gt; C["Query Embedding (含全局冻结/余额门禁)&lt;br/&gt;+ Intl.Segmenter tsquery"]
+    C --&gt; D1["TenantTx 并行&lt;br/&gt;向量 HNSW + 全文 GIN"]
+    C --&gt; D2["PlatformTx 并行 (若已挂载)&lt;br/&gt;向量 HNSW + 全文 GIN"]
+    D1 --&gt; E["RRF 融合 (k=60)&lt;br/&gt;+ STORE_SCOPED 1.15x 加权"]
+    D2 --&gt; E
+    E --&gt; F["978 rerank.rerank 精排&lt;br/&gt;+ scoreThreshold 过滤"]
+    F --&gt; G["child-&gt;parent 去重归并&lt;br/&gt;+ maxContextChars 截断 + Q&amp;A 高置信标记"]
+    G --&gt; H["返回父块 + Citation + 资产引用&lt;br/&gt;(异步写 kb_search_logs 与 hit_count)"]</pre></details>
+          </figure>
+        </section>
+
+        <section id="sec-modules">
+          <h2><span data-icon="module" aria-hidden="true"></span>模块职责与底座增强清单</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>模块 / 变更项</th><th>核心职责与关键约束</th><th>防错与兼容性边界</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><strong>权限与契约扩展</strong><br/><code>packages/shared</code></td><td>新增 <code>admin.kb.read</code> / <code>admin.kb.manage</code>、9 个 <code>KB_*</code> 错误码、8 个 Branded ID、KB 枚举/DTO 与 3 个 BullMQ 任务名。</td><td>商家端 <code>kb.manage</code> 归属老板与店长；平台库挂载独占 <code>tenant_owner</code>。</td></tr>
+                <tr><td><strong>对象存储模式收口</strong><br/><code>packages/core-domains/file</code></td><td><code>FileScenePolicy</code> 新增 <code>uploadMode: CLIENT_PRESIGN | SERVER_ONLY</code>；将 <code>kb/extracted_asset</code> 与 <code>model_runtime/generated_*</code> 统一收口为 <code>SERVER_ONLY</code>。</td><td>默认 <code>CLIENT_PRESIGN</code> 向后兼容；<code>presignUpload</code>/<code>confirmUpload</code> 拒绝 <code>SERVER_ONLY</code>。</td></tr>
+                <tr><td><strong>OCR 子图与分页增强</strong><br/><code>packages/model-runtime/ocr</code></td><td><code>OcrPageBlock</code> 新增可选 <code>extractedImages</code>；补齐智谱 <code>start_page_id</code>/<code>end_page_id</code>/<code>return_crop_images</code> 与 Paddle <code>markdown.images</code> 解析。</td><td>不支持原分页的引擎由 <code>packages/kb</code> 用 <code>pdf-lib</code> 拆子 PDF Buffer 分批调用；无子图优雅降级。</td></tr>
+                <tr><td><strong>全局算力与冻结门禁</strong><br/><code>MeteringService</code> + 合规路由</td><td>经只读 <code>TenantAccessGuardPort</code> 在 <code>estimateAndHold</code>/<code>meterAndConsume</code> 统一拦截冻结与不可执行态；补齐合规 <code>/check</code>、<code>/rewrite</code> <code>isWriteAction: true</code>。</td><td>绝不拦截在途 <code>settleCommit</code>/<code>releaseHold</code>（零僵尸 Hold）；放行 <code>PENDING_DOWNGRADE</code> 与只读列表/导出。</td></tr>
+                <tr><td><strong>Chat 聚合子调用计费</strong><br/><code>model-runtime/chat</code></td><td><code>ChatCommonRequest</code> 新增可选 <code>billingContext</code>，<code>executeSyncWithGovernance</code> 支持 <code>AGGREGATED_SUB_CALL</code>。</td><td>VLM 描述纳入 <code>kb.ingest</code> 一次性结算，异常免单不二次扣费；100% 向后兼容。</td></tr>
+                <tr><td><strong>平滑 Re-index 服务</strong><br/><code>KbReindexService</code></td><td>分配 <code>targetIndexVersion = N+1</code> 分批重建向量，切换前执行差集补扫（catch-up）后 <code>FOR UPDATE</code> 原子切换，再异步清理旧版向量。</td><td>重建期间旧版 <code>N</code> 零中断；平台模型升级 <code>billingOwner=PLATFORM</code> 免扣租户积分。</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件与核心设计代码</h2>
+          <pre><code class="language-diff">! packages/shared/src/permissions.ts                     # 新增 admin.kb.read / admin.kb.manage
+! packages/shared/src/errors.ts                          # 新增 9 个 KB_* 分域错误码
+! packages/shared/src/ids.ts                             # 新增 8 个 KB Branded ID 与 IdFactory
+! packages/shared/src/jobs.ts                            # 新增 kb.ingest-document / kb.reindex / kb.search-log-purge
++ packages/shared/src/kb.ts                              # KB 枚举、Zod DTO 与契约 SSOT
+! packages/core-domains/src/file/file-scene-policy.registry.ts  # 新增 uploadMode: CLIENT_PRESIGN | SERVER_ONLY
+! packages/core-domains/src/file/file.service.ts         # presignUpload/confirmUpload 拦截 SERVER_ONLY
+! packages/core-domains/src/catalog-pricing/metering.service.ts # 注入 TenantAccessGuardPort 全局算力/冻结门禁
+! packages/model-runtime/src/protocols/ocr-driver.ts     # 智谱/Paddle 分页与 extractedImages 解析
+! packages/model-runtime/src/core/runtime-pipeline.ts    # Chat 支持 AGGREGATED_SUB_CALL 聚合子调用
++ packages/db/migrations/0016_knowledge_base_foundation.sql     # 8 张 KB 表 + partial HNSW + GIN + FORCE RLS
++ packages/db/src/schema/kb.ts                           # Drizzle Schema（零物理外键 + 中文注释）
++ packages/db/src/repositories/kb*.repository.ts         # 租户隔离仓储与混合检索 SQL
++ packages/kb/src/**                                     # @lingshu/kb 解析/防碎片化切片/分词/检索/Re-index 内核
+! apps/api/src/modules/compliance/merchant-compliance.routes.ts # 补齐 /check &amp; /rewrite isWriteAction: true
++ apps/api/src/modules/kb/merchant-kb.routes.ts          # 商家端 /api/v1/merchant/kb/* 路由
++ apps/api/src/modules/kb/admin-kb.routes.ts             # 管理端 /api/v1/admin/kb/* 路由
++ apps/job-worker/src/handlers/kb-*.handler.ts           # 入库、Re-index 与 30 天日志清理处理器</code></pre>
+
+          <div data-tabs>
+            <div data-tab="拟议代码 · 全局算力冻结门禁">
+              <pre><code class="language-ts">// packages/core-domains/src/catalog-pricing/metering.service.ts (拟议代码)
+async function assertTenantCanConsumeCompute(ctx: TenantContext): Promise&lt;void&gt; {
+  if (ctx.tenantId === PLATFORM_TENANT_ID || !deps.tenantAccessGuard) return;
+
+  const state = await deps.tenantAccessGuard.getTenantAccessState(ctx.tenantId);
+  if (!state || state.isFrozen || state.status === 'FROZEN_READONLY') {
+    throw AppError.of({
+      code: 'TENANT_FROZEN_READONLY',
+      httpStatus: 403,
+      message: '当前企业处于冻结或只读状态，无法执行算力消耗操作',
+    });
+  }
+  if (!canExecuteActiveAiTasks(state.status as SubscriptionStatus)) {
+    throw AppError.of({
+      code: 'SUBSCRIPTION_NOT_ACTIVE',
+      httpStatus: 403,
+      message: '当前企业订阅状态不可执行 AI 算力任务',
+      action: 'UPGRADE_PLAN',
+    });
+  }
+}
+// 仅在 estimateAndHold 与 meterAndConsume 入口调用；绝不拦截 settleCommit / releaseHold</code></pre>
+            </div>
+            <div data-tab="拟议代码 · 平台库图片受控签发">
+              <pre><code class="language-ts">// packages/kb/src/services/kb-asset.service.ts (拟议代码)
+export async function getControlledAssetDownloadUrl(ctx: TenantContext, assetId: KbChunkAssetId) {
+  const own = await withTenantTransaction(db, ctx.tenantId, (tx) =&gt;
+    kbRepo.findAssetById(tx, ctx.tenantId, assetId),
+  );
+  if (own) return fileService.getDownloadUrl(ctx, own.storageFileId, 300);
+
+  // 非私有资产：先校验租户活跃挂载关系，再以 PLATFORM_TENANT_ID 签发短期链接
+  const mountedKbIds = await withTenantTransaction(db, ctx.tenantId, (tx) =&gt;
+    kbRepo.listActiveMountedPlatformKbIds(tx, ctx.tenantId),
+  );
+  if (mountedKbIds.length === 0) throw AppError.notFound('无权访问该图片资产', 'KB_PLATFORM_MOUNT_REQUIRED');
+
+  const platformAsset = await withTenantTransaction(db, PLATFORM_TENANT_ID, (tx) =&gt;
+    kbRepo.findPublishedPlatformAssetById(tx, PLATFORM_TENANT_ID, assetId, mountedKbIds),
+  );
+  if (!platformAsset) throw AppError.notFound('平台知识库未发布或未挂载', 'KB_PLATFORM_MOUNT_REQUIRED');
+
+  return fileService.getDownloadUrl({ ...ctx, tenantId: PLATFORM_TENANT_ID }, platformAsset.storageFileId, 300);
+}</code></pre>
+            </div>
+            <div data-tab="拟议代码 · 局部表达式 HNSW 索引">
+              <pre><code class="language-sql">-- packages/db/migrations/0016_knowledge_base_foundation.sql (拟议 DDL)
+CREATE TABLE kb_chunk_vectors (
+  id                   TEXT PRIMARY KEY,
+  tenant_id            TEXT NOT NULL,
+  kb_id                TEXT NOT NULL,
+  document_id          TEXT NOT NULL,
+  child_chunk_id       TEXT NOT NULL,
+  doc_version          INTEGER NOT NULL DEFAULT 1,
+  index_version        INTEGER NOT NULL DEFAULT 1,
+  embedding_model_key  TEXT NOT NULL,
+  embedding_dimensions INTEGER NOT NULL,
+  embedding            VECTOR NOT NULL,
+  is_active            BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at           TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_kb_chunk_vectors_hnsw_1024
+  ON kb_chunk_vectors USING hnsw ((embedding::vector(1024)) vector_cosine_ops)
+  WITH (m = 16, ef_construction = 64)
+  WHERE is_active = TRUE AND embedding_dimensions = 1024;
+
+CREATE INDEX idx_kb_chunk_vectors_hnsw_1536
+  ON kb_chunk_vectors USING hnsw ((embedding::vector(1536)) vector_cosine_ops)
+  WITH (m = 16, ef_construction = 64)
+  WHERE is_active = TRUE AND embedding_dimensions = 1536;</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="sec-summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案在完全复用 993 对象存储、981 BullMQ、978/979 Model Runtime 与 985/995 计费中心的基础上，以最小必要改动补齐 5 项底座契约（权限、<code>SERVER_ONLY</code> 上传保护、OCR 内嵌图/分页、<code>MeteringService</code> 全局算力冻结门禁与 Chat VLM 聚合子调用），并构建彻底业务无关的 <code>@lingshu/kb</code> 知识库内核。</p>
+          <p>核心取舍为：向量拆表（<code>kb_chunk_vectors</code>）配合局部表达式 HNSW 索引实现零停机多维度 Re-index；平台共享库采用双事务并行召回与受控签发以守住全表 <code>FORCE RLS</code>；文档解析仅引入 <code>pdf-lib</code>、<code>mammoth</code>、<code>exceljs</code> 三个纯 JS/TS 依赖（待评审确认后进入实施）。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

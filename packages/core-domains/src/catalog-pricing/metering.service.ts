@@ -1,6 +1,7 @@
-import { calculateUsageMetering } from '@lingshu/billing';
+import { calculateUsageMetering, canExecuteActiveAiTasks, type SubscriptionStatus } from '@lingshu/billing';
 import {
   AppError,
+  PLATFORM_TENANT_ID,
   type Logger,
   type MeteringUsageInput,
   type PricingMeterRuleSnapshot,
@@ -23,6 +24,7 @@ import {
   type SettleAggregatedCommitInput,
   type SettleCommitInput,
   type SettleCommitResult,
+  type TenantAccessGuardPort,
 } from './domain/catalog-pricing.types.js';
 import type { PricingService } from './pricing.service.js';
 
@@ -30,6 +32,8 @@ export interface MeteringServiceDeps {
   readonly pricingService: PricingService;
   readonly creditService: CreditService;
   readonly creditQueryPort: CreditQueryPort;
+  /** CHG-04 必填：全局算力/冻结状态只读守卫，由 TS 编译期兜底防止新入口漏接 */
+  readonly tenantAccessGuard: TenantAccessGuardPort;
   readonly logger: Logger;
 }
 
@@ -62,8 +66,33 @@ function extractLockedMeteringMeta(meta: Record<string, unknown> | null | undefi
  * 4. meterAndConsume：轻量同步工具一步直扣
  */
 export function createMeteringService(deps: MeteringServiceDeps) {
+  /**
+   * CHG-04 全局算力/冻结硬卡点：
+   * 仅拦截新建扣费入口（estimateAndHold / meterAndConsume），绝不阻断在途 settleCommit / settleAggregatedCommit / releaseHold / renewHold。
+   */
+  async function assertTenantCanConsumeCompute(ctx: TenantContext): Promise<void> {
+    if (ctx.tenantId === PLATFORM_TENANT_ID) return;
+    const state = await deps.tenantAccessGuard.getTenantAccessState(ctx.tenantId);
+    if (!state || state.isFrozen || state.status === 'FROZEN_READONLY') {
+      throw AppError.of({
+        code: 'TENANT_FROZEN_READONLY',
+        httpStatus: 403,
+        message: '当前企业处于冻结或只读状态，无法执行算力消耗操作',
+      });
+    }
+    if (!canExecuteActiveAiTasks(state.status as SubscriptionStatus)) {
+      throw AppError.of({
+        code: 'SUBSCRIPTION_NOT_ACTIVE',
+        httpStatus: 403,
+        message: '当前企业订阅状态不可执行 AI 算力任务，请先激活或续费订阅',
+        action: 'UPGRADE_PLAN',
+      });
+    }
+  }
+
   return {
     async estimateAndHold(ctx: TenantContext, input: EstimateAndHoldInput): Promise<EstimateAndHoldResult> {
+      await assertTenantCanConsumeCompute(ctx);
       const rule = await deps.pricingService.getActiveMeterByKey(input.meterKey);
       // BR-14：LLM 预估未显式传 inputCachedTokens 时按无缓存（0）保守估算
       const conservativeUsage: MeteringUsageInput =
@@ -301,6 +330,7 @@ export function createMeteringService(deps: MeteringServiceDeps) {
     },
 
     async meterAndConsume(ctx: TenantContext, input: MeterAndConsumeInput): Promise<MeterAndConsumeResult> {
+      await assertTenantCanConsumeCompute(ctx);
       const rule = await deps.pricingService.getActiveMeterByKey(input.meterKey);
       const calc = calculateUsageMetering({
         rule: toPricingMeterRuleSnapshot(rule),

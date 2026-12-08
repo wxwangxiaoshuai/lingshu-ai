@@ -1,0 +1,975 @@
+import { createHash } from 'node:crypto';
+import {
+  AppError,
+  ASYNC_WORKLOAD_JOB_NAMES,
+  IdFactory,
+  JOB_QUEUES,
+  KB_CONSTANTS,
+  KB_FILE_SCENES,
+  PLATFORM_TENANT_ID,
+  SYSTEM_ROUTING_PROFILE_KEYS,
+  type CreateKbBody,
+  type CreateKbDocumentBody,
+  type CreateKbQaBatchBody,
+  type CreatePlatformKbBody,
+  type FileId,
+  type JobQueuePort,
+  type KbCleanupDeletedJobPayload,
+  type KbDocumentId,
+  type KbDocumentStatus,
+  type KbId,
+  type KbIngestJobPayload,
+  type KbParentChunkId,
+  type Logger,
+  type OverrideKbDocumentBody,
+  type TenantContext,
+  type TenantId,
+  type TraceId,
+  type UpdateKbBody,
+  type UpdateKbChunkBody,
+  type UpdateKbDocumentBody,
+  type UserId,
+} from '@lingshu/shared';
+import {
+  auditRepository,
+  kbDocumentRepository,
+  kbRepository,
+  withPlatformAdminTransaction,
+  withTenantTransaction,
+  type KbDocumentRow,
+  type KbParentChunkRow,
+  type KnowledgeBaseRow,
+  type LingShuDb,
+} from '@lingshu/db';
+import type { FileQueryPort, FileService } from '@lingshu/core-domains/file';
+import type { AggregatedSubCallBreakdownItem, MeteringService } from '@lingshu/core-domains/catalog-pricing';
+import type { ModelRuntimeClient, SubCallBillingContext } from '@lingshu/model-runtime';
+import type { TokenizerPort } from '../tokenizer/jieba.tokenizer.js';
+import { splitTextIntoChildren } from '../ingest/chunker.js';
+
+export interface KbManagementServiceDeps {
+  readonly db: LingShuDb;
+  readonly jobQueue: JobQueuePort;
+  readonly fileService: FileService;
+  readonly fileQueryPort: FileQueryPort;
+  readonly modelRuntime: ModelRuntimeClient;
+  readonly meteringService: MeteringService;
+  readonly tokenizer: TokenizerPort;
+  readonly logger: Logger;
+}
+
+export type KbManagementService = ReturnType<typeof createKbManagementService>;
+
+function sha256Text(text: string): string {
+  return createHash('sha256').update(text).digest('hex');
+}
+
+function isStoreScopedRole(role: TenantContext['role']): boolean {
+  return role === 'store_manager' || role === 'store_operator';
+}
+
+/** 校验读操作门店边界：门店角色仅可查看品牌通用库与本门店专属库（BR-04 / AC-08） */
+function canReadOwnKb(ctx: TenantContext, kb: KnowledgeBaseRow): boolean {
+  if (isStoreScopedRole(ctx.role) && kb.scope === 'STORE_SCOPED') {
+    return Boolean(ctx.storeId && kb.storeId === ctx.storeId);
+  }
+  return true;
+}
+
+/** 校验写操作角色边界：store_manager 仅可写本店 STORE_SCOPED，store_operator 禁止写，禁止修改 TENANT_GLOBAL/PLATFORM_SHARED */
+function assertCanWriteKb(ctx: TenantContext, kb: KnowledgeBaseRow): void {
+  if (kb.scope === 'PLATFORM_SHARED' && ctx.role !== 'platform_admin') {
+    throw AppError.forbidden('平台官方行业知识库为只读，商家端不可修改');
+  }
+  if (ctx.role === 'store_operator') {
+    throw AppError.forbidden('门店专员仅具备只读权限，不可修改知识库');
+  }
+  if (ctx.role === 'store_manager') {
+    if (kb.scope !== 'STORE_SCOPED' || !ctx.storeId || kb.storeId !== ctx.storeId) {
+      throw AppError.forbidden('店长仅可管理本门店专属知识库，对品牌通用库与其他门店库为只读');
+    }
+  }
+}
+
+/** 解析知识库绑定向量模型目标：具体模型键直连，占位默认键走系统路由 Profile */
+function resolveEmbeddingTarget(modelKey: string) {
+  if (modelKey && modelKey !== 'embedding.default') {
+    return { mode: 'model' as const, modelKey };
+  }
+  return { mode: 'profile' as const, profileKey: SYSTEM_ROUTING_PROFILE_KEYS.KB_EMBEDDING };
+}
+
+/** 知识库管理、平台库发布挂载、文档/Q&A/切片编排与双端观测服务 */
+export function createKbManagementService(deps: KbManagementServiceDeps) {
+  async function enqueueIngest(ctx: TenantContext, payload: KbIngestJobPayload, idempotencyKey: string): Promise<void> {
+    await deps.jobQueue.enqueue(JOB_QUEUES.ASYNC_WORKLOAD, ASYNC_WORKLOAD_JOB_NAMES.KB_INGEST_DOCUMENT, {
+      traceId: ctx.traceId,
+      tenantId: ctx.tenantId,
+      idempotencyKey,
+      triggerSource: 'event',
+      triggeredBy: ctx.userId,
+      payload,
+    });
+  }
+
+  return {
+    async listMerchantKbs(ctx: TenantContext): Promise<{
+      readonly ownKbs: KnowledgeBaseRow[];
+      readonly mountedPlatformKbs: KnowledgeBaseRow[];
+    }> {
+      const { ownKbs, mountedIds } = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => ({
+        ownKbs: (await kbRepository.listByTenant(tx, ctx.tenantId)).filter((kb) => canReadOwnKb(ctx, kb)),
+        mountedIds: await kbRepository.listActiveMountedPlatformKbIds(tx, ctx.tenantId),
+      }));
+      const mountedPlatformKbs =
+        mountedIds.length > 0
+          ? await withTenantTransaction(deps.db, PLATFORM_TENANT_ID, (tx) =>
+              kbRepository.listByTenant(tx, PLATFORM_TENANT_ID, {
+                scope: 'PLATFORM_SHARED',
+                status: 'PUBLISHED',
+                kbIds: mountedIds,
+              }),
+            )
+          : [];
+      return { ownKbs, mountedPlatformKbs };
+    },
+
+    async createMerchantKb(ctx: TenantContext, body: CreateKbBody): Promise<KnowledgeBaseRow> {
+      const scope = body.scope;
+      const storeId = scope === 'STORE_SCOPED' ? (body.storeId ?? ctx.storeId) : null;
+      if (scope === 'STORE_SCOPED' && !storeId) {
+        throw AppError.validation({ storeId: ['门店专属知识库必须指定所属门店'] });
+      }
+      if (ctx.role === 'store_operator') {
+        throw AppError.forbidden('门店专员仅具备只读权限，不可创建知识库');
+      }
+      if (ctx.role === 'store_manager' && (scope !== 'STORE_SCOPED' || storeId !== ctx.storeId)) {
+        throw AppError.forbidden('店长仅可创建本门店专属知识库');
+      }
+
+      const softLimit = ctx.entitlements?.kbLimitPerTenant ?? KB_CONSTANTS.DEFAULT_KB_LIMIT_PER_TENANT;
+      return withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const count = await kbRepository.countActiveByTenant(tx, ctx.tenantId);
+        if (count >= softLimit) {
+          throw AppError.of({
+            code: 'KB_QUOTA_EXCEEDED',
+            httpStatus: 403,
+            message: `知识库数量已达当前上限（${softLimit} 个），请联系客服或升级企业版扩容`,
+            action: 'UPGRADE_PLAN',
+          });
+        }
+        return kbRepository.create(tx, ctx.tenantId, {
+          id: IdFactory.kb(),
+          storeId,
+          name: body.name,
+          description: body.description ?? null,
+          scope,
+          bizScope: body.bizScope ?? null,
+          status: 'ACTIVE',
+          metadataJson: body.metadata ?? {},
+          embeddingModelKey: body.embeddingModelKey ?? 'embedding.default',
+          embeddingDimensions: body.embeddingDimensions ?? KB_CONSTANTS.DEFAULT_EMBEDDING_DIMENSIONS,
+          createdBy: ctx.userId,
+        });
+      });
+    },
+
+    async getKbDetail(ctx: TenantContext, kbId: KbId): Promise<KnowledgeBaseRow> {
+      const own = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+        kbRepository.findById(tx, ctx.tenantId, kbId),
+      );
+      if (own) {
+        if (!canReadOwnKb(ctx, own)) {
+          throw AppError.forbidden('门店角色无权访问其他门店专属知识库');
+        }
+        return own;
+      }
+
+      const mountedIds = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+        kbRepository.listActiveMountedPlatformKbIds(tx, ctx.tenantId),
+      );
+      if (mountedIds.includes(kbId)) {
+        const platformKb = await withTenantTransaction(deps.db, PLATFORM_TENANT_ID, (tx) =>
+          kbRepository.findById(tx, PLATFORM_TENANT_ID, kbId),
+        );
+        if (platformKb && platformKb.status === 'PUBLISHED') return platformKb;
+      }
+      throw AppError.of({ code: 'KB_NOT_FOUND', httpStatus: 404, message: '知识库不存在或无权访问' });
+    },
+
+    async updateMerchantKb(ctx: TenantContext, kbId: KbId, body: UpdateKbBody): Promise<KnowledgeBaseRow> {
+      return withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const kb = await kbRepository.findById(tx, ctx.tenantId, kbId);
+        if (!kb) throw AppError.of({ code: 'KB_NOT_FOUND', httpStatus: 404, message: '知识库不存在' });
+        assertCanWriteKb(ctx, kb);
+        const updated = await kbRepository.update(tx, ctx.tenantId, kbId, {
+          ...(body.name !== undefined ? { name: body.name } : {}),
+          ...(body.description !== undefined ? { description: body.description } : {}),
+          ...(body.bizScope !== undefined ? { bizScope: body.bizScope } : {}),
+          ...(body.metadata !== undefined ? { metadataJson: body.metadata } : {}),
+          ...(body.status !== undefined && body.status !== 'PUBLISHED' ? { status: body.status } : {}),
+        });
+        return updated!;
+      });
+    },
+
+    async deleteMerchantKb(ctx: TenantContext, kbId: KbId): Promise<void> {
+      await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const kb = await kbRepository.findById(tx, ctx.tenantId, kbId);
+        if (!kb) throw AppError.of({ code: 'KB_NOT_FOUND', httpStatus: 404, message: '知识库不存在' });
+        assertCanWriteKb(ctx, kb);
+        await kbRepository.softDelete(tx, ctx.tenantId, kbId);
+      });
+      const cleanupPayload: KbCleanupDeletedJobPayload = { tenantId: ctx.tenantId, kbId };
+      await deps.jobQueue.enqueue(JOB_QUEUES.ASYNC_WORKLOAD, ASYNC_WORKLOAD_JOB_NAMES.KB_CLEANUP_DELETED, {
+        traceId: ctx.traceId,
+        tenantId: ctx.tenantId,
+        idempotencyKey: `kb_cleanup_kb:${kbId}`,
+        triggerSource: 'event',
+        triggeredBy: ctx.userId,
+        payload: cleanupPayload,
+      });
+    },
+
+    async listPlatformCatalog(ctx: TenantContext): Promise<Array<KnowledgeBaseRow & { mounted: boolean }>> {
+      const [published, mountedIds] = await Promise.all([
+        withTenantTransaction(deps.db, PLATFORM_TENANT_ID, (tx) =>
+          kbRepository.listByTenant(tx, PLATFORM_TENANT_ID, { scope: 'PLATFORM_SHARED', status: 'PUBLISHED' }),
+        ),
+        withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+          kbRepository.listActiveMountedPlatformKbIds(tx, ctx.tenantId),
+        ),
+      ]);
+      const mountedSet = new Set<string>(mountedIds);
+      return published.map((kb) => ({ ...kb, mounted: mountedSet.has(kb.id) }));
+    },
+
+    async mountPlatformKb(ctx: TenantContext, kbId: KbId): Promise<void> {
+      if (ctx.role !== 'tenant_owner') {
+        throw AppError.forbidden('仅企业老板（tenant_owner）可挂载或卸载平台官方行业知识库');
+      }
+      const platformKb = await withTenantTransaction(deps.db, PLATFORM_TENANT_ID, (tx) =>
+        kbRepository.findById(tx, PLATFORM_TENANT_ID, kbId),
+      );
+      if (!platformKb || platformKb.scope !== 'PLATFORM_SHARED' || platformKb.status !== 'PUBLISHED') {
+        throw AppError.of({ code: 'KB_NOT_FOUND', httpStatus: 404, message: '目标平台官方知识库不存在或尚未发布' });
+      }
+      await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+        kbRepository.mountPlatformKb(tx, ctx.tenantId, {
+          id: IdFactory.kbMount(),
+          kbId,
+          mountedBy: ctx.userId,
+        }),
+      );
+    },
+
+    async unmountPlatformKb(ctx: TenantContext, kbId: KbId): Promise<void> {
+      if (ctx.role !== 'tenant_owner') {
+        throw AppError.forbidden('仅企业老板（tenant_owner）可挂载或卸载平台官方行业知识库');
+      }
+      await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+        kbRepository.unmountPlatformKb(tx, ctx.tenantId, kbId),
+      );
+    },
+
+    async submitDocument(ctx: TenantContext, kbId: KbId, body: CreateKbDocumentBody): Promise<KbDocumentRow> {
+      const kb = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+        kbRepository.findById(tx, ctx.tenantId, kbId),
+      );
+      if (!kb) throw AppError.of({ code: 'KB_NOT_FOUND', httpStatus: 404, message: '知识库不存在' });
+      assertCanWriteKb(ctx, kb);
+
+      let fileInfo: { originalFileName: string; mimeType: string; sizeBytes: number } | undefined;
+      let contentHash: string | null = null;
+      if (body.sourceType === 'FILE' || body.sourceType === 'IMAGE') {
+        if (!body.storageFileId) {
+          throw AppError.validation({ storageFileId: ['文件或图片入库必须提供已确认的 storageFileId'] });
+        }
+        const expectedScene = body.sourceType === 'IMAGE' ? KB_FILE_SCENES.IMAGE : KB_FILE_SCENES.DOCUMENT;
+        const confirmed = await deps.fileQueryPort.getConfirmedFile(ctx.tenantId, body.storageFileId, expectedScene);
+        const maxBytes = body.sourceType === 'IMAGE' ? KB_CONSTANTS.MAX_IMAGE_BYTES : KB_CONSTANTS.MAX_DOCUMENT_BYTES;
+        if (confirmed.sizeBytes > maxBytes) {
+          throw AppError.of({
+            code: 'KB_GUARDRAIL_EXCEEDED',
+            httpStatus: 422,
+            message: `文件体积超出上限（${Math.round(maxBytes / (1024 * 1024))}MB）`,
+          });
+        }
+        fileInfo = confirmed;
+        contentHash = sha256Text(`${confirmed.originalFileName}:${confirmed.sizeBytes}:${confirmed.mimeType}`);
+      } else {
+        if (!body.plainText?.trim()) {
+          throw AppError.validation({ plainText: ['纯文本入库内容不能为空'] });
+        }
+        contentHash = sha256Text(body.plainText.trim());
+      }
+
+      // FR-15 内容指纹去重（REJECT 拒绝并返回已有 ID；OVERWRITE 递增版本零停机覆盖）
+      const existingDup = contentHash
+        ? await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+            kbDocumentRepository.findDocumentByContentHash(tx, ctx.tenantId, kbId, contentHash!),
+          )
+        : null;
+
+      if (existingDup) {
+        if (body.duplicatePolicy === 'REJECT') {
+          throw AppError.of({
+            code: 'KB_DUPLICATE_DOCUMENT',
+            httpStatus: 409,
+            message: '知识库中已存在相同内容的文档，如需覆盖请指定 duplicatePolicy=OVERWRITE',
+            meta: { existingDocumentId: existingDup.id },
+          });
+        }
+        return this.overrideDocument(ctx, kbId, existingDup.id as KbDocumentId, {
+          title: body.title,
+          storageFileId: body.storageFileId,
+          plainText: body.plainText,
+          forceOcr: body.forceOcr,
+          imageParseMode: body.imageParseMode,
+          effectiveFrom: body.effectiveFrom,
+          expiresAt: body.expiresAt,
+        });
+      }
+
+      const doc = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+        kbDocumentRepository.createDocument(tx, ctx.tenantId, {
+          id: IdFactory.kbDocument(),
+          kbId,
+          title: body.title,
+          sourceType: body.sourceType,
+          sourceChannel: body.sourceChannel,
+          storageFileId: body.storageFileId ?? null,
+          originalFileName: fileInfo?.originalFileName ?? null,
+          mimeType: fileInfo?.mimeType ?? null,
+          fileSizeBytes: fileInfo?.sizeBytes ?? 0,
+          contentHash,
+          metadataJson: body.metadata ?? {},
+          effectiveFrom: body.effectiveFrom ? new Date(body.effectiveFrom) : null,
+          expiresAt: body.expiresAt ? new Date(body.expiresAt) : null,
+          createdBy: ctx.userId,
+        }),
+      );
+
+      await enqueueIngest(
+        ctx,
+        {
+          tenantId: ctx.tenantId,
+          kbId,
+          documentId: doc.id as KbDocumentId,
+          targetVersion: 1,
+          sourceType: body.sourceType,
+          storageFileId: body.storageFileId,
+          plainText: body.plainText,
+          forceOcr: body.forceOcr,
+          imageParseMode: body.imageParseMode,
+        },
+        body.idempotencyKey ?? `kb_doc:${doc.id}:v1`,
+      );
+
+      return doc;
+    },
+
+    async overrideDocument(
+      ctx: TenantContext,
+      kbId: KbId,
+      docId: KbDocumentId,
+      body: OverrideKbDocumentBody,
+    ): Promise<KbDocumentRow> {
+      const updated = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const kb = await kbRepository.findById(tx, ctx.tenantId, kbId);
+        if (!kb) throw AppError.of({ code: 'KB_NOT_FOUND', httpStatus: 404, message: '知识库不存在' });
+        assertCanWriteKb(ctx, kb);
+        const doc = await kbDocumentRepository.findDocumentById(tx, ctx.tenantId, docId);
+        if (!doc || doc.kbId !== kbId) {
+          throw AppError.of({ code: 'KB_DOCUMENT_NOT_FOUND', httpStatus: 404, message: '文档不存在' });
+        }
+        const nextVersion = doc.latestVersion + 1;
+        // 覆盖期间 activeVersion 保持旧版不变，确保零停机检索
+        return kbDocumentRepository.updateDocument(tx, ctx.tenantId, docId, {
+          ...(body.title ? { title: body.title } : {}),
+          ...(body.storageFileId ? { storageFileId: body.storageFileId } : {}),
+          ...(body.effectiveFrom !== undefined
+            ? { effectiveFrom: body.effectiveFrom ? new Date(body.effectiveFrom) : null }
+            : {}),
+          ...(body.expiresAt !== undefined ? { expiresAt: body.expiresAt ? new Date(body.expiresAt) : null } : {}),
+          latestVersion: nextVersion,
+          status: 'QUEUED',
+          errorCode: null,
+          errorMessage: null,
+        });
+      });
+
+      await enqueueIngest(
+        ctx,
+        {
+          tenantId: ctx.tenantId,
+          kbId,
+          documentId: docId,
+          targetVersion: updated!.latestVersion,
+          sourceType: updated!.sourceType,
+          storageFileId: (body.storageFileId ?? updated!.storageFileId ?? undefined) as FileId | undefined,
+          plainText: body.plainText,
+          forceOcr: body.forceOcr,
+          imageParseMode: body.imageParseMode,
+        },
+        `kb_doc:${docId}:v${updated!.latestVersion}`,
+      );
+      return updated!;
+    },
+
+    async submitQaBatch(ctx: TenantContext, kbId: KbId, body: CreateKbQaBatchBody): Promise<KbDocumentRow> {
+      if (body.items.length > KB_CONSTANTS.MAX_QA_BATCH_SIZE) {
+        throw AppError.of({
+          code: 'KB_GUARDRAIL_EXCEEDED',
+          httpStatus: 422,
+          message: `单次批量导入 Q&A 不能超过 ${KB_CONSTANTS.MAX_QA_BATCH_SIZE} 条`,
+        });
+      }
+      const doc = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const kb = await kbRepository.findById(tx, ctx.tenantId, kbId);
+        if (!kb) throw AppError.of({ code: 'KB_NOT_FOUND', httpStatus: 404, message: '知识库不存在' });
+        assertCanWriteKb(ctx, kb);
+        return kbDocumentRepository.createDocument(tx, ctx.tenantId, {
+          id: IdFactory.kbDocument(),
+          kbId,
+          title: body.title ?? `结构化 Q&A（${body.items.length} 条）`,
+          sourceType: 'QA_SET',
+          sourceChannel: body.sourceChannel,
+          createdBy: ctx.userId,
+        });
+      });
+
+      await enqueueIngest(
+        ctx,
+        {
+          tenantId: ctx.tenantId,
+          kbId,
+          documentId: doc.id as KbDocumentId,
+          targetVersion: 1,
+          sourceType: 'QA_SET',
+          qaItems: body.items,
+        },
+        body.idempotencyKey ?? `kb_qa:${doc.id}:v1`,
+      );
+      return doc;
+    },
+
+    async listDocuments(
+      ctx: TenantContext,
+      kbId: KbId,
+      query: { status?: KbDocumentStatus; page: number; pageSize: number },
+    ) {
+      const kb = await this.getKbDetail(ctx, kbId);
+      const targetTenantId = kb.tenantId as TenantId;
+      return withTenantTransaction(deps.db, targetTenantId, (tx) =>
+        kbDocumentRepository.listDocuments(tx, targetTenantId, kbId, query),
+      );
+    },
+
+    async updateDocumentMeta(
+      ctx: TenantContext,
+      kbId: KbId,
+      docId: KbDocumentId,
+      body: UpdateKbDocumentBody,
+    ): Promise<KbDocumentRow> {
+      return withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const kb = await kbRepository.findById(tx, ctx.tenantId, kbId);
+        if (!kb) throw AppError.of({ code: 'KB_NOT_FOUND', httpStatus: 404, message: '知识库不存在' });
+        assertCanWriteKb(ctx, kb);
+        const updated = await kbDocumentRepository.updateDocument(tx, ctx.tenantId, docId, {
+          ...(body.title !== undefined ? { title: body.title } : {}),
+          ...(body.metadata !== undefined ? { metadataJson: body.metadata } : {}),
+          ...(body.effectiveFrom !== undefined
+            ? { effectiveFrom: body.effectiveFrom ? new Date(body.effectiveFrom) : null }
+            : {}),
+          ...(body.expiresAt !== undefined ? { expiresAt: body.expiresAt ? new Date(body.expiresAt) : null } : {}),
+        });
+        if (!updated) throw AppError.of({ code: 'KB_DOCUMENT_NOT_FOUND', httpStatus: 404, message: '文档不存在' });
+        return updated;
+      });
+    },
+
+    async retryFailedDocument(ctx: TenantContext, kbId: KbId, docId: KbDocumentId): Promise<KbDocumentRow> {
+      const doc = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const kb = await kbRepository.findById(tx, ctx.tenantId, kbId);
+        if (!kb) throw AppError.of({ code: 'KB_NOT_FOUND', httpStatus: 404, message: '知识库不存在' });
+        assertCanWriteKb(ctx, kb);
+        const existing = await kbDocumentRepository.findDocumentById(tx, ctx.tenantId, docId);
+        if (!existing || existing.kbId !== kbId) {
+          throw AppError.of({ code: 'KB_DOCUMENT_NOT_FOUND', httpStatus: 404, message: '文档不存在' });
+        }
+        if (existing.status !== 'FAILED') {
+          throw AppError.conflict('仅 FAILED 状态的文档支持手动重跑', 'RESOURCE_CONFLICT');
+        }
+        return kbDocumentRepository.updateDocument(tx, ctx.tenantId, docId, {
+          status: 'QUEUED',
+          errorCode: null,
+          errorMessage: null,
+        });
+      });
+
+      await enqueueIngest(
+        ctx,
+        {
+          tenantId: ctx.tenantId,
+          kbId,
+          documentId: docId,
+          targetVersion: doc!.latestVersion,
+          sourceType: doc!.sourceType,
+          storageFileId: (doc!.storageFileId ?? undefined) as FileId | undefined,
+        },
+        `kb_doc_retry:${docId}:${Date.now()}`,
+      );
+      return doc!;
+    },
+
+    async getDocumentDownloadUrl(ctx: TenantContext, kbId: KbId, docId: KbDocumentId) {
+      const kb = await this.getKbDetail(ctx, kbId);
+      const targetTenantId = kb.tenantId as TenantId;
+      const doc = await withTenantTransaction(deps.db, targetTenantId, (tx) =>
+        kbDocumentRepository.findDocumentById(tx, targetTenantId, docId),
+      );
+      if (!doc || doc.kbId !== kbId || !doc.storageFileId) {
+        throw AppError.of({ code: 'KB_DOCUMENT_NOT_FOUND', httpStatus: 404, message: '文档或原文件不存在' });
+      }
+      const targetCtx: TenantContext = { ...ctx, tenantId: targetTenantId };
+      return deps.fileService.getDownloadUrl(targetCtx, doc.storageFileId as FileId, 300);
+    },
+
+    async deleteDocument(ctx: TenantContext, kbId: KbId, docId: KbDocumentId): Promise<void> {
+      await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const kb = await kbRepository.findById(tx, ctx.tenantId, kbId);
+        if (!kb) throw AppError.of({ code: 'KB_NOT_FOUND', httpStatus: 404, message: '知识库不存在' });
+        assertCanWriteKb(ctx, kb);
+        const doc = await kbDocumentRepository.findDocumentById(tx, ctx.tenantId, docId);
+        if (!doc || doc.kbId !== kbId) {
+          throw AppError.of({ code: 'KB_DOCUMENT_NOT_FOUND', httpStatus: 404, message: '文档不存在' });
+        }
+        await kbDocumentRepository.softDeleteDocument(tx, ctx.tenantId, docId);
+        if (doc.activeVersion > 0) {
+          await kbRepository.adjustStats(tx, ctx.tenantId, kbId, {
+            docCount: -1,
+            storageBytes: -doc.fileSizeBytes,
+          });
+        }
+      });
+    },
+
+    async listQa(ctx: TenantContext, kbId: KbId, page: number, pageSize: number) {
+      const kb = await this.getKbDetail(ctx, kbId);
+      const targetTenantId = kb.tenantId as TenantId;
+      return withTenantTransaction(deps.db, targetTenantId, (tx) =>
+        kbDocumentRepository.listQaParentChunks(tx, targetTenantId, kbId, page, pageSize),
+      );
+    },
+
+    async exportQa(ctx: TenantContext, kbId: KbId, format: 'json' | 'csv'): Promise<{ contentType: string; body: string }> {
+      const { items } = await this.listQa(ctx, kbId, 1, 5000);
+      if (format === 'json') {
+        return {
+          contentType: 'application/json; charset=utf-8',
+          body: JSON.stringify(
+            items.map((i) => ({
+              id: i.id,
+              question: i.qaQuestion,
+              similarQuestions: i.qaSimilarQuestions,
+              answer: i.qaAnswer,
+              isEnabled: i.isEnabled,
+              effectiveFrom: i.effectiveFrom,
+              expiresAt: i.expiresAt,
+            })),
+            null,
+            2,
+          ),
+        };
+      }
+      const esc = (v: string) => `"${v.replace(/"/g, '""')}"`;
+      const lines = ['question,similar_questions,answer,is_enabled'];
+      for (const i of items) {
+        lines.push(
+          [
+            esc(i.qaQuestion ?? ''),
+            esc((i.qaSimilarQuestions ?? []).join('|')),
+            esc(i.qaAnswer ?? ''),
+            String(i.isEnabled),
+          ].join(','),
+        );
+      }
+      return { contentType: 'text/csv; charset=utf-8', body: lines.join('\n') };
+    },
+
+    async listDocChunks(ctx: TenantContext, kbId: KbId, docId: KbDocumentId, page: number, pageSize: number) {
+      const kb = await this.getKbDetail(ctx, kbId);
+      const targetTenantId = kb.tenantId as TenantId;
+      return withTenantTransaction(deps.db, targetTenantId, async (tx) => {
+        const doc = await kbDocumentRepository.findDocumentById(tx, targetTenantId, docId);
+        if (!doc || doc.kbId !== kbId) {
+          throw AppError.of({ code: 'KB_DOCUMENT_NOT_FOUND', httpStatus: 404, message: '文档不存在' });
+        }
+        const ver = doc.activeVersion > 0 ? doc.activeVersion : doc.latestVersion;
+        return kbDocumentRepository.listParentChunksByDoc(tx, targetTenantId, docId, ver, page, pageSize);
+      });
+    },
+
+    async updateChunk(
+      ctx: TenantContext,
+      kbId: KbId,
+      chunkId: KbParentChunkId,
+      body: UpdateKbChunkBody,
+    ): Promise<KbParentChunkRow> {
+      const { kb, chunk } = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const foundKb = await kbRepository.findById(tx, ctx.tenantId, kbId);
+        if (!foundKb) throw AppError.of({ code: 'KB_NOT_FOUND', httpStatus: 404, message: '知识库不存在' });
+        assertCanWriteKb(ctx, foundKb);
+        const foundChunk = await kbDocumentRepository.findParentChunkById(tx, ctx.tenantId, chunkId);
+        if (!foundChunk || foundChunk.kbId !== kbId) {
+          throw AppError.of({ code: 'KB_CHUNK_NOT_FOUND', httpStatus: 404, message: '切片不存在' });
+        }
+        return { kb: foundKb, chunk: foundChunk };
+      });
+
+      const contentChanged =
+        body.content !== undefined ||
+        body.qaQuestion !== undefined ||
+        body.qaSimilarQuestions !== undefined ||
+        body.qaAnswer !== undefined;
+
+      // 仅改启停/标签/有效期：免算力立即生效
+      if (!contentChanged) {
+        const updated = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+          kbDocumentRepository.updateParentChunkAndChildrenFlags(tx, ctx.tenantId, chunkId, {
+            ...(body.isEnabled !== undefined ? { isEnabled: body.isEnabled } : {}),
+            ...(body.metadata !== undefined ? { metadataJson: body.metadata } : {}),
+            ...(body.effectiveFrom !== undefined
+              ? { effectiveFrom: body.effectiveFrom ? new Date(body.effectiveFrom) : null }
+              : {}),
+            ...(body.expiresAt !== undefined ? { expiresAt: body.expiresAt ? new Date(body.expiresAt) : null } : {}),
+          }),
+        );
+        return updated!;
+      }
+
+      // 改正文：走 kb.ingest 聚合结算（FR-06/FR-09/BR-08）→ 安全审核 Fail-Close → 重新切分与向量化
+      const nextQuestion = body.qaQuestion ?? chunk.qaQuestion;
+      const nextSimilar = body.qaSimilarQuestions ?? chunk.qaSimilarQuestions;
+      const nextAnswer = body.qaAnswer ?? chunk.qaAnswer;
+      const nextContent =
+        chunk.chunkType === 'QA'
+          ? `问：${nextQuestion ?? ''}\n答：${nextAnswer ?? ''}`
+          : (body.content ?? chunk.content);
+
+      const childDrafts =
+        chunk.chunkType === 'QA'
+          ? [nextQuestion ?? '', ...nextSimilar]
+              .map((q) => q.trim())
+              .filter(Boolean)
+              .map((q) => ({ content: `${q}\n${(nextAnswer ?? '').slice(0, 120)}` }))
+          : splitTextIntoChildren(nextContent, chunk.sectionPath, chunk.pageStart ?? undefined);
+
+      if (!nextContent.trim() || childDrafts.length === 0) {
+        throw AppError.validation({ content: ['切片正文不能为空'] });
+      }
+
+      const editSeq = Date.now();
+      const isPlatform = ctx.tenantId === PLATFORM_TENANT_ID;
+      const breakdown: AggregatedSubCallBreakdownItem[] = [];
+      let holdId: string | undefined;
+      let billingContext: SubCallBillingContext | undefined;
+
+      if (!isPlatform) {
+        const estimatedPages = Math.max(1, Math.ceil(nextContent.length / KB_CONSTANTS.CHARS_PER_ESTIMATED_PAGE));
+        const hold = await deps.meteringService.estimateAndHold(ctx, {
+          meterKey: 'kb.ingest',
+          idempotencyKey: `kb_chunk_hold:${chunkId}:${editSeq}`,
+          estimatedUsage: { mode: 'FLAT_UNIT', quantity: estimatedPages },
+          ttlSeconds: 300,
+          bizRefId: chunkId,
+        });
+        holdId = hold.holdId;
+        billingContext = {
+          mode: 'AGGREGATE_TO_PARENT',
+          parentBizKey: 'kb.ingest',
+          parentHoldId: hold.holdId,
+        };
+      }
+
+      const settleSubCalls = async () => {
+        if (!holdId) return;
+        const actualPoints = breakdown.reduce((sum, item) => sum + item.points, 0);
+        const costCnyMicros = breakdown.reduce((sum, item) => sum + item.costCnyMicros, 0);
+        await deps.meteringService.settleAggregatedCommit(ctx, {
+          holdId: holdId as Parameters<MeteringService['settleAggregatedCommit']>[1]['holdId'],
+          actualPoints,
+          costCnyMicros,
+          breakdown,
+        });
+        holdId = undefined;
+      };
+
+      try {
+        const modRes = await deps.modelRuntime.moderation.check(ctx, {
+          target: { mode: 'profile', profileKey: SYSTEM_ROUTING_PROFILE_KEYS.SAFETY_MODERATION },
+          idempotencyKey: `kb_chunk_mod:${chunkId}:${editSeq}`,
+          items: [{ type: 'text', text: nextContent.slice(0, 4000) }],
+          billingContext,
+        });
+        breakdown.push({
+          invocationId: modRes.meta.invocationId,
+          modelKey: modRes.meta.modelKey,
+          capabilityFamily: 'moderation.check',
+          points: modRes.billingSummary.points,
+          costCnyMicros: modRes.billingSummary.costCnyMicros,
+        });
+
+        if (modRes.decision !== 'pass') {
+          // 违规驳回按已消耗子调用实算结算防白嫖（BR-08）
+          await settleSubCalls();
+          throw AppError.of({
+            code: 'KB_DOCUMENT_UNSAFE',
+            httpStatus: 422,
+            message: modRes.reasonSummary || '修改后的内容未通过平台内容安全审核',
+          });
+        }
+
+        const embRes = await deps.modelRuntime.embedding.embedBatch(ctx, {
+          target: resolveEmbeddingTarget(kb.embeddingModelKey),
+          idempotencyKey: `kb_chunk_emb:${chunkId}:${editSeq}`,
+          texts: childDrafts.map((c) => c.content),
+          dimensions: kb.embeddingDimensions,
+          billingContext,
+        });
+        breakdown.push({
+          invocationId: embRes.meta.invocationId,
+          modelKey: embRes.meta.modelKey,
+          capabilityFamily: 'embedding.embed',
+          points: embRes.billingSummary.points,
+          costCnyMicros: embRes.billingSummary.costCnyMicros,
+        });
+
+        const updatedParent = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+          const updated = await kbDocumentRepository.updateParentChunkAndChildrenFlags(tx, ctx.tenantId, chunkId, {
+            content: nextContent,
+            qaQuestion: nextQuestion,
+            qaSimilarQuestions: nextSimilar,
+            qaAnswer: nextAnswer,
+            ...(body.isEnabled !== undefined ? { isEnabled: body.isEnabled } : {}),
+            ...(body.metadata !== undefined ? { metadataJson: body.metadata } : {}),
+            ...(body.effectiveFrom !== undefined
+              ? { effectiveFrom: body.effectiveFrom ? new Date(body.effectiveFrom) : null }
+              : {}),
+            ...(body.expiresAt !== undefined ? { expiresAt: body.expiresAt ? new Date(body.expiresAt) : null } : {}),
+          });
+          await kbDocumentRepository.replaceChildrenForParent(tx, ctx.tenantId, chunkId);
+          // 同步父切片启停状态，严禁在编辑停用切片时误激活子块与向量（P1-5）
+          const nextEnabled = updated!.isEnabled;
+          const childRows = childDrafts.map((c, idx) => ({
+            id: IdFactory.kbChildChunk(),
+            kbId,
+            documentId: chunk.documentId as KbDocumentId,
+            parentChunkId: chunkId,
+            docVersion: chunk.docVersion,
+            chunkIndex: idx,
+            chunkType: chunk.chunkType,
+            sectionPath: chunk.sectionPath,
+            pageNo: chunk.pageStart ?? null,
+            content: c.content,
+            tokenString: deps.tokenizer.tokenizeForIndex(c.content),
+            isEnabled: nextEnabled,
+            effectiveFrom: updated!.effectiveFrom,
+            expiresAt: updated!.expiresAt,
+          }));
+          await kbDocumentRepository.insertChildChunks(tx, ctx.tenantId, childRows);
+          await kbDocumentRepository.insertChunkVectors(
+            tx,
+            ctx.tenantId,
+            childRows.map((c, idx) => ({
+              id: IdFactory.kbChunkVector(),
+              kbId,
+              documentId: chunk.documentId as KbDocumentId,
+              childChunkId: c.id,
+              docVersion: chunk.docVersion,
+              indexVersion: kb.activeIndexVersion,
+              embeddingModelKey: embRes.meta.modelKey,
+              embeddingDimensions: embRes.dimensions,
+              embedding: embRes.vectors[idx]!,
+              isActive: nextEnabled,
+            })),
+          );
+          return updated!;
+        });
+
+        await settleSubCalls();
+        return updatedParent;
+      } catch (err) {
+        if (holdId) {
+          await deps.meteringService
+            .releaseHold(ctx, {
+              holdId: holdId as Parameters<MeteringService['releaseHold']>[1]['holdId'],
+              failureReason: err instanceof Error ? err.message : 'KB_CHUNK_UPDATE_FAILED',
+            })
+            .catch(() => undefined);
+        }
+        throw err;
+      }
+    },
+
+    async getMerchantAnalyticsOverview(ctx: TenantContext, days = 7) {
+      const since = new Date(Date.now() - Math.min(30, Math.max(1, days)) * 86_400_000);
+      return withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const [summary, topZeroHitQueries, topHitDocs] = await Promise.all([
+          kbRepository.getSearchAnalytics(tx, ctx.tenantId, since),
+          kbRepository.listTopZeroHitQueries(tx, ctx.tenantId, since, 10),
+          kbDocumentRepository.listTopHitDocuments(tx, ctx.tenantId, 10),
+        ]);
+        return {
+          days,
+          ...summary,
+          zeroHitRateBps:
+            summary.totalSearches > 0 ? Math.round((summary.zeroHitCount / summary.totalSearches) * 10000) : 0,
+          topZeroHitQueries,
+          topHitDocuments: topHitDocs.map((d) => ({
+            documentId: d.id,
+            kbId: d.kbId,
+            title: d.title,
+            hitCount: d.hitCount,
+            lastHitAt: d.lastHitAt,
+          })),
+        };
+      });
+    },
+
+    // ==================== 管理端平台官方库与跨租户运维 ====================
+
+    async listPlatformKbsAdmin(): Promise<KnowledgeBaseRow[]> {
+      return withTenantTransaction(deps.db, PLATFORM_TENANT_ID, (tx) =>
+        kbRepository.listByTenant(tx, PLATFORM_TENANT_ID, { scope: 'PLATFORM_SHARED' }),
+      );
+    },
+
+    async createPlatformKbAdmin(actor: { traceId: TraceId; actorId: UserId }, body: CreatePlatformKbBody) {
+      return withPlatformAdminTransaction(deps.db, async (tx) => {
+        const kb = await kbRepository.create(tx, PLATFORM_TENANT_ID, {
+          id: IdFactory.kb(),
+          name: body.name,
+          description: body.description ?? null,
+          scope: 'PLATFORM_SHARED',
+          bizScope: body.bizScope ?? null,
+          status: 'ACTIVE',
+          metadataJson: body.metadata ?? {},
+          embeddingModelKey: body.embeddingModelKey ?? 'embedding.default',
+          embeddingDimensions: body.embeddingDimensions ?? KB_CONSTANTS.DEFAULT_EMBEDDING_DIMENSIONS,
+          createdBy: actor.actorId,
+        });
+        await auditRepository.append(tx, {
+          tenantId: PLATFORM_TENANT_ID,
+          actorUserId: actor.actorId,
+          action: 'kb.platform.create',
+          targetType: 'knowledge_base',
+          targetId: kb.id,
+          traceId: actor.traceId,
+          afterSnapshot: { name: kb.name, status: kb.status },
+        });
+        return kb;
+      });
+    },
+
+    async updatePlatformKbAdmin(actor: { traceId: TraceId; actorId: UserId }, kbId: KbId, body: UpdateKbBody) {
+      return withPlatformAdminTransaction(deps.db, async (tx) => {
+        const updated = await kbRepository.update(tx, PLATFORM_TENANT_ID, kbId, {
+          ...(body.name !== undefined ? { name: body.name } : {}),
+          ...(body.description !== undefined ? { description: body.description } : {}),
+          ...(body.bizScope !== undefined ? { bizScope: body.bizScope } : {}),
+          ...(body.metadata !== undefined ? { metadataJson: body.metadata } : {}),
+          ...(body.status !== undefined ? { status: body.status } : {}),
+        });
+        if (!updated) throw AppError.of({ code: 'KB_NOT_FOUND', httpStatus: 404, message: '平台官方知识库不存在' });
+        await auditRepository.append(tx, {
+          tenantId: PLATFORM_TENANT_ID,
+          actorUserId: actor.actorId,
+          action: 'kb.platform.update',
+          targetType: 'knowledge_base',
+          targetId: kbId,
+          traceId: actor.traceId,
+          afterSnapshot: { status: updated.status, name: updated.name },
+        });
+        return updated;
+      });
+    },
+
+    async getTenantsOverviewAdmin() {
+      return withPlatformAdminTransaction(deps.db, (tx) => kbRepository.getTenantsOverviewPlatform(tx));
+    },
+
+    async listTenantDocumentsAdmin(filter: {
+      tenantId?: TenantId;
+      status?: KbDocumentStatus;
+      page: number;
+      pageSize: number;
+    }) {
+      return withPlatformAdminTransaction(deps.db, async (tx) => {
+        const res = await kbRepository.listDocumentsPlatform(tx, filter);
+        // 严禁跨租户返回文档原文，仅返回脱敏元信息与状态摘要
+        return {
+          total: res.total,
+          items: res.items.map((d) => ({
+            id: d.id,
+            tenantId: d.tenantId,
+            kbId: d.kbId,
+            title: d.title,
+            sourceType: d.sourceType,
+            status: d.status,
+            errorCode: d.errorCode,
+            errorMessage: d.errorMessage,
+            fileSizeBytes: d.fileSizeBytes,
+            pageCount: d.pageCount,
+            updatedAt: d.updatedAt,
+          })),
+        };
+      });
+    },
+
+    async retryTenantDocumentAdmin(actor: { traceId: TraceId; actorId: UserId }, tenantId: TenantId, docId: KbDocumentId) {
+      const doc = await withPlatformAdminTransaction(deps.db, async (tx) => {
+        const existing = await kbDocumentRepository.findDocumentById(tx, tenantId, docId);
+        if (!existing) throw AppError.of({ code: 'KB_DOCUMENT_NOT_FOUND', httpStatus: 404, message: '文档不存在' });
+        if (existing.status !== 'FAILED') {
+          throw AppError.conflict('仅 FAILED 状态文档支持重跑', 'RESOURCE_CONFLICT');
+        }
+        const updated = await kbDocumentRepository.updateDocument(tx, tenantId, docId, {
+          status: 'QUEUED',
+          errorCode: null,
+          errorMessage: null,
+        });
+        await auditRepository.append(tx, {
+          tenantId,
+          actorUserId: actor.actorId,
+          action: 'kb.admin.retry_document',
+          targetType: 'kb_document',
+          targetId: docId,
+          traceId: actor.traceId,
+        });
+        return updated!;
+      });
+
+      const targetCtx: TenantContext = {
+        traceId: actor.traceId,
+        tenantId,
+        userId: actor.actorId,
+        role: 'platform_admin',
+      };
+      await enqueueIngest(
+        targetCtx,
+        {
+          tenantId,
+          kbId: doc.kbId as KbId,
+          documentId: docId,
+          targetVersion: doc.latestVersion,
+          sourceType: doc.sourceType,
+          storageFileId: (doc.storageFileId ?? undefined) as FileId | undefined,
+        },
+        `kb_admin_retry:${docId}:${Date.now()}`,
+      );
+      return doc;
+    },
+  };
+}

@@ -39,6 +39,7 @@ export function registerMerchantComplianceRoutes(
     isWriteAction: true,
   });
   const useAuth = deps.guards.requireMerchantAuth();
+  const useWriteAuth = deps.guards.requireMerchantAuth({ isWriteAction: true });
 
   function assertCheckOrRewritePerm(role: Parameters<typeof hasAnyPermission>[0]): void {
     if (!hasAnyPermission(role, ['workspace.chat', 'content.generate'])) {
@@ -90,7 +91,7 @@ export function registerMerchantComplianceRoutes(
     return parsed.success ? parsed.data : fallback;
   }
 
-  app.post('/compliance/check', { preHandler: [useAuth] }, async (req) => {
+  app.post('/compliance/check', { preHandler: [useWriteAuth] }, async (req) => {
     const ctx = req.tenantContext!;
     assertCheckOrRewritePerm(ctx.role);
     const body = ComplianceCheckRequestSchema.parse(req.body);
@@ -100,7 +101,7 @@ export function registerMerchantComplianceRoutes(
     return ApiResult.ok(data, req.traceId);
   });
 
-  app.post('/compliance/rewrite', { preHandler: [useAuth] }, async (req) => {
+  app.post('/compliance/rewrite', { preHandler: [useWriteAuth] }, async (req) => {
     const ctx = req.tenantContext!;
     assertCheckOrRewritePerm(ctx.role);
     const body = ComplianceRewriteRequestSchema.parse(req.body);

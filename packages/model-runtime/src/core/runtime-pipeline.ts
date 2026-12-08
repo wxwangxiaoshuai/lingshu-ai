@@ -5,6 +5,7 @@ import {
   createLogger,
   type JsonRepairLevel,
   type ModelAttemptTrace,
+  type ModelBillingMode,
   type ModelInvocationLogId,
   type ModelInvocationStatus,
   type ModelTarget,
@@ -18,11 +19,13 @@ import {
 import type {
   ChatMessage,
   ChatToolDefinition,
+  ModalityBillingSummary,
   ModelBillingPort,
   ModelExecutionMeta,
   ModelFileResolverPort,
   ModelInputGuardPort,
   ResolvedModelCandidate,
+  SubCallBillingContext,
 } from '../types.js';
 import type { ModelConfigCache } from '../infra/config-cache.js';
 import type { ModelRateLimiter } from '../infra/redis-rate-limiter.js';
@@ -247,16 +250,23 @@ export async function executeSyncWithGovernance<T>(
       readonly reasoningEffort?: 'low' | 'medium' | 'high';
     };
     readonly guardMode?: 'enforce' | 'bypass_for_compliance';
+    readonly billingContext?: SubCallBillingContext;
     readonly signal?: AbortSignal;
     readonly executeAttempt: (
       candidate: ResolvedModelCandidate,
       attemptSignal: AbortSignal,
     ) => Promise<SyncAttemptOutcome<T>>;
   },
-): Promise<{ readonly data: T; readonly meta: ModelExecutionMeta }> {
+): Promise<{ readonly data: T; readonly meta: ModelExecutionMeta; readonly billingSummary: ModalityBillingSummary }> {
   const startMs = Date.now();
   const invocationId: ModelInvocationLogId = IdFactory.modelInvocation();
   const isPlatform = params.ctx.tenantId === PLATFORM_TENANT_ID;
+  const isAggregated = !isPlatform && params.billingContext?.mode === 'AGGREGATE_TO_PARENT';
+  const resolvedBillingMode: ModelBillingMode = isPlatform
+    ? 'COST_ONLY'
+    : isAggregated
+      ? 'AGGREGATED_SUB_CALL'
+      : 'CREDIT_HOLD_COMMIT';
   const snapshot = await deps.configCache.getSnapshot();
 
   const plan = await resolveCandidatePlan({
@@ -345,37 +355,40 @@ export async function executeSyncWithGovernance<T>(
           continue;
         }
 
-        // BR-03：切换不同模型前强制 forceCancel 释放旧 Hold，再以子幂等键重 Hold
-        if (activeHold && activeHold.modelKey !== candidate.modelKey) {
-          await deps.billingPort.releaseHold(params.ctx, {
-            holdId: activeHold.holdId,
-            failureReason: 'FALLBACK_MODEL_SWITCH',
-            forceCancel: true,
-          });
-          activeHold = null;
-        }
-        if (!activeHold) {
-          const subIdemKey = `${params.idempotencyKey}:a${idx + 1}:${candidate.modelKey}`;
-          const held = await deps.billingPort.estimateAndHold(params.ctx, {
-            meterKey: candidate.modelKey,
-            idempotencyKey: subIdemKey,
-            estimatedUsage: {
-              mode: 'LLM_TOKEN',
-              inputUncachedTokens: plan.estimatedInputTokens,
-              inputCachedTokens: 0,
-              cacheWriteTokens: 0,
-              outputTokens: Math.max(
-                RUNTIME_HARD_CAPS.minOutputTokensForHoldFloor,
-                candidate.mergedParams.maxOutputTokens,
-              ),
-            },
-            bizRefId: invocationId,
-          });
-          activeHold = {
-            holdId: held.holdId,
-            modelKey: candidate.modelKey,
-            freeOnFailure: meterPolicy.freeOnFailure,
-          };
+        // CHG-05：聚合子调用（AGGREGATED_SUB_CALL）跳过独立 Hold，交由父业务一次性聚合结算
+        if (!isAggregated) {
+          // BR-03：切换不同模型前强制 forceCancel 释放旧 Hold，再以子幂等键重 Hold
+          if (activeHold && activeHold.modelKey !== candidate.modelKey) {
+            await deps.billingPort.releaseHold(params.ctx, {
+              holdId: activeHold.holdId,
+              failureReason: 'FALLBACK_MODEL_SWITCH',
+              forceCancel: true,
+            });
+            activeHold = null;
+          }
+          if (!activeHold) {
+            const subIdemKey = `${params.idempotencyKey}:a${idx + 1}:${candidate.modelKey}`;
+            const held = await deps.billingPort.estimateAndHold(params.ctx, {
+              meterKey: candidate.modelKey,
+              idempotencyKey: subIdemKey,
+              estimatedUsage: {
+                mode: 'LLM_TOKEN',
+                inputUncachedTokens: plan.estimatedInputTokens,
+                inputCachedTokens: 0,
+                cacheWriteTokens: 0,
+                outputTokens: Math.max(
+                  RUNTIME_HARD_CAPS.minOutputTokensForHoldFloor,
+                  candidate.mergedParams.maxOutputTokens,
+                ),
+              },
+              bizRefId: invocationId,
+            });
+            activeHold = {
+              holdId: held.holdId,
+              modelKey: candidate.modelKey,
+              freeOnFailure: meterPolicy.freeOnFailure,
+            };
+          }
         }
       }
 
@@ -392,21 +405,46 @@ export async function executeSyncWithGovernance<T>(
         await deps.circuitBreaker.recordSuccess(candidate.modelKey);
 
         const holdIdForLog = activeHold?.holdId ?? null;
-        const billingRes = isPlatform
-          ? await settlePlatformCostOnly(deps.billingPort, candidate.modelKey, outcome.usage)
-          : {
-              ...(await deps.billingPort.settleCommit(params.ctx, {
-                holdId: activeHold!.holdId,
-                actualUsage: {
-                  mode: 'LLM_TOKEN',
-                  inputUncachedTokens: outcome.usage.inputUncachedTokens,
-                  inputCachedTokens: outcome.usage.inputCachedTokens,
-                  cacheWriteTokens: outcome.usage.cacheWriteTokens,
-                  outputTokens: outcome.usage.outputTokens,
-                },
-              })),
-              costUnpriced: false,
-            };
+        const actualLlmUsage = {
+          mode: 'LLM_TOKEN' as const,
+          inputUncachedTokens: outcome.usage.inputUncachedTokens,
+          inputCachedTokens: outcome.usage.inputCachedTokens,
+          cacheWriteTokens: outcome.usage.cacheWriteTokens,
+          outputTokens: outcome.usage.outputTokens,
+        };
+        let billingRes: {
+          readonly ledgerId?: string;
+          readonly actualPoints: number;
+          readonly costCnyMicros: number;
+          readonly costUnpriced: boolean;
+        };
+        let billingSummary: ModalityBillingSummary;
+        if (isPlatform) {
+          billingRes = await settlePlatformCostOnly(deps.billingPort, candidate.modelKey, outcome.usage);
+          billingSummary = { billingMode: 'COST_ONLY', points: 0, costCnyMicros: billingRes.costCnyMicros };
+        } else if (isAggregated) {
+          const subCalc = await deps.billingPort.calculateSubCallMetering(params.ctx, {
+            meterKey: candidate.modelKey,
+            actualUsage: actualLlmUsage,
+          });
+          billingRes = { actualPoints: 0, costCnyMicros: subCalc.costCnyMicros, costUnpriced: false };
+          billingSummary = {
+            billingMode: 'AGGREGATED_SUB_CALL',
+            points: subCalc.points,
+            costCnyMicros: subCalc.costCnyMicros,
+          };
+        } else {
+          const committed = await deps.billingPort.settleCommit(params.ctx, {
+            holdId: activeHold!.holdId,
+            actualUsage: actualLlmUsage,
+          });
+          billingRes = { ...committed, costUnpriced: false };
+          billingSummary = {
+            billingMode: 'CREDIT_HOLD_COMMIT',
+            points: committed.actualPoints,
+            costCnyMicros: committed.costCnyMicros,
+          };
+        }
         activeHold = null;
         finalStatus = 'SUCCEEDED';
 
@@ -439,7 +477,9 @@ export async function executeSyncWithGovernance<T>(
           ...outcome.usage,
           totalLatencyMs,
           status: 'SUCCEEDED',
-          billingMode: isPlatform ? 'COST_ONLY' : 'CREDIT_HOLD_COMMIT',
+          billingMode: resolvedBillingMode,
+          parentBizKey: isAggregated ? params.billingContext?.parentBizKey ?? null : null,
+          parentHoldId: isAggregated ? params.billingContext?.parentHoldId ?? null : null,
           holdId: holdIdForLog,
           ledgerId: billingRes.ledgerId ?? null,
           chargedPoints: billingRes.actualPoints,
@@ -467,6 +507,7 @@ export async function executeSyncWithGovernance<T>(
             jsonRepairLevel: outcome.jsonRepairLevel,
             attempts,
           },
+          billingSummary,
         };
       } catch (err) {
         if (err instanceof StructuredOutputRepairError) {
@@ -539,7 +580,9 @@ export async function executeSyncWithGovernance<T>(
         totalLatencyMs: Date.now() - startMs,
         status: finalStatus,
         errorCode: lastErrorCode,
-        billingMode: isPlatform ? 'COST_ONLY' : 'CREDIT_HOLD_COMMIT',
+        billingMode: resolvedBillingMode,
+        parentBizKey: isAggregated ? params.billingContext?.parentBizKey ?? null : null,
+        parentHoldId: isAggregated ? params.billingContext?.parentHoldId ?? null : null,
         holdId: holdIdBeforeCleanup,
         ledgerId: cleanupSettlement.ledgerId,
         chargedPoints: cleanupSettlement.actualPoints,

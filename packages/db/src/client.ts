@@ -10,6 +10,7 @@ import * as storageSchema from './schema/storage.js';
 import * as catalogPricingSchema from './schema/catalog-pricing.js';
 import * as complianceSchema from './schema/compliance.js';
 import * as modelRuntimeSchema from './schema/model-runtime.js';
+import * as kbSchema from './schema/kb.js';
 import {
   buildTenantTableRegistry,
   createTenantGuardLogger,
@@ -26,6 +27,7 @@ export const schema = {
   ...catalogPricingSchema,
   ...complianceSchema,
   ...modelRuntimeSchema,
+  ...kbSchema,
 };
 export type LingShuDb = NodePgDatabase<typeof schema>;
 

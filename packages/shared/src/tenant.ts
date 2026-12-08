@@ -11,6 +11,8 @@ export interface TenantEntitlements {
   readonly kbIngestConcurrency?: number;
   /** 企业版定制媒资异步并发上限覆写（从 tenants.entitlements_snapshot 透传，缺失时回落策略/套餐默认） */
   readonly mediaAsyncConcurrency?: number;
+  /** 企业版定制单租户知识库数量软上限覆写（默认 50） */
+  readonly kbLimitPerTenant?: number;
 }
 
 /**
@@ -108,6 +110,10 @@ export const RedisKeys = {
   /** 租户异步模型作业终态通知频道（ls:{tenantId}:model_runtime:async_job_done） */
   modelAsyncJobDoneChannel(tenantId: TenantId): string {
     return RedisKeys.tenant(tenantId, 'model_runtime', 'async_job_done');
+  },
+  /** 租户知识库入库/重建任务并发槽 ZSET（ls:{tenantId}:kb:ingest_conc） */
+  kbIngestConcurrency(tenantId: TenantId): string {
+    return RedisKeys.tenant(tenantId, 'kb', 'ingest_conc');
   },
 } as const;
 

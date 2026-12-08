@@ -72,6 +72,11 @@ function createTestCreditAndMetering() {
     pricingService,
     creditService,
     creditQueryPort,
+    tenantAccessGuard: {
+      async getTenantAccessState(tenantId) {
+        return { tenantId, status: 'ACTIVE', isFrozen: false };
+      },
+    },
     logger: createLogger('test:metering-978'),
   });
 
@@ -207,5 +212,85 @@ describe('Feature 978: 995 renewHold 与 985 settleAggregatedCommit 契约验证
       breakdown: [],
     });
     expect(zeroRes.settledMode).toBe('RELEASED_ZERO_USAGE');
+  });
+
+  it('CHG-04: 冻结态/非活跃订阅拦截 estimateAndHold 与 meterAndConsume，但放行在途 settleAggregatedCommit 与 PENDING_DOWNGRADE', async () => {
+    let currentState: { status: 'ACTIVE' | 'PENDING_DOWNGRADE' | 'FROZEN_READONLY' | 'INACTIVE'; isFrozen: boolean } = {
+      status: 'PENDING_DOWNGRADE',
+      isFrozen: false,
+    };
+    const { creditService, state } = createTestCreditAndMetering();
+    await creditService.grantCredits(ctx, {
+      points: 500,
+      bucketCategory: 'TOPUP',
+      priority: 10,
+      unitValueMicros: 10_000,
+      sourceDomain: 'order',
+      sourceType: 'pack',
+      sourceRefId: 'ord_chg04',
+      idempotencyKey: 'grant_chg04',
+    });
+    const pricingService = {
+      getActiveMeterByKey: vi.fn(async () => ({
+        id: 'mtr_kb',
+        meterKey: 'kb.ingest',
+        displayName: '知识库入库',
+        mode: 'FLAT_UNIT',
+        status: 'ACTIVE',
+        version: 1,
+        costConfig: { mode: 'FLAT_UNIT' as const, unitName: '页', unitStep: 1, roundingMode: 'CEIL' as const, unitCostMicros: 5_000 },
+        chargeConfig: { strategy: 'FIXED_POINTS' as const, pointsPerUnit: 3 },
+        freeOnFailure: true,
+        planDiscountBps: {},
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      })),
+    } as unknown as PricingService;
+    const creditQueryPort = {
+      getHoldById: vi.fn(async (_c: TenantContext, holdId: HoldId) => state.creditHolds.get(holdId) ?? null),
+    } as unknown as Parameters<typeof createMeteringService>[0]['creditQueryPort'];
+    const metering = createMeteringService({
+      pricingService,
+      creditService,
+      creditQueryPort,
+      tenantAccessGuard: {
+        async getTenantAccessState(tenantId) {
+          return { tenantId, status: currentState.status, isFrozen: currentState.isFrozen };
+        },
+      },
+      logger: createLogger('test:metering-chg04'),
+    });
+
+    const hold = await metering.estimateAndHold(ctx, {
+      meterKey: 'kb.ingest',
+      estimatedUsage: { mode: 'FLAT_UNIT', quantity: 2 },
+      idempotencyKey: 'chg04_hold_1',
+    });
+
+    currentState = { status: 'ACTIVE', isFrozen: true };
+    await expect(
+      metering.estimateAndHold(ctx, {
+        meterKey: 'kb.ingest',
+        estimatedUsage: { mode: 'FLAT_UNIT', quantity: 1 },
+        idempotencyKey: 'chg04_hold_blocked',
+      }),
+    ).rejects.toMatchObject({ code: 'TENANT_FROZEN_READONLY', httpStatus: 403 });
+
+    await expect(
+      metering.meterAndConsume(ctx, {
+        meterKey: 'kb.ingest',
+        actualUsage: { mode: 'FLAT_UNIT', quantity: 1 },
+        idempotencyKey: 'chg04_direct_blocked',
+      }),
+    ).rejects.toMatchObject({ code: 'TENANT_FROZEN_READONLY', httpStatus: 403 });
+
+    const settled = await metering.settleAggregatedCommit(ctx, {
+      holdId: hold.holdId,
+      actualPoints: 4,
+      costCnyMicros: 1200,
+      breakdown: [{ invocationId: 'inv_1', modelKey: 'ocr.zhipu.glm', capabilityFamily: 'ocr.parse', points: 4, costCnyMicros: 1200 }],
+    });
+    expect(settled.settledMode).toBe('COMMITTED');
+    expect(settled.actualPoints).toBe(4);
   });
 });

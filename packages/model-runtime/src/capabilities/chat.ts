@@ -28,7 +28,7 @@ export function createChatCapability(deps: PipelineDeps, executor: ProtocolExecu
         readonly toolCalls: readonly import('../types.js').ChatToolCall[];
       }
 
-      const { data, meta } = await executeSyncWithGovernance<ChatAttemptData>(deps, {
+      const { data, meta, billingSummary } = await executeSyncWithGovernance<ChatAttemptData>(deps, {
         ctx,
         target: req.target,
         idempotencyKey: req.idempotencyKey,
@@ -43,6 +43,7 @@ export function createChatCapability(deps: PipelineDeps, executor: ProtocolExecu
           reasoningEffort: req.reasoningEffort,
         },
         guardMode: req.guardMode,
+        billingContext: req.billingContext,
         signal: req.signal,
         executeAttempt: async (candidate, attemptSignal) => {
           const first = await executor.generateText({
@@ -134,6 +135,7 @@ export function createChatCapability(deps: PipelineDeps, executor: ProtocolExecu
         ...(data.object !== undefined ? { object: data.object } : {}),
         toolCalls: data.toolCalls,
         meta,
+        billingSummary,
       };
     },
 

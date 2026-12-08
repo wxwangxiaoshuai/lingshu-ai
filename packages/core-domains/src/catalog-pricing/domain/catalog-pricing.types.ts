@@ -10,6 +10,8 @@ import type {
   PricingMeterRuleSnapshot,
   PricingMeterVersionEntity,
   PublicCatalogSkuDto,
+  TenantId,
+  TenantStatus,
   TraceId,
   UserId,
 } from '@lingshu/shared';
@@ -19,6 +21,17 @@ import type { ListCatalogSkusFilter, ListPricingMetersFilter } from '@lingshu/db
 export interface CatalogAdminContext {
   readonly traceId: TraceId;
   readonly actorId: UserId;
+}
+
+/** CHG-04：算力消耗前实时核验租户冻结与订阅激活状态的只读端口（守住域边界，禁止直查 tenants 表） */
+export interface TenantAccessState {
+  readonly tenantId: TenantId;
+  readonly status: TenantStatus | 'PENDING_DOWNGRADE';
+  readonly isFrozen: boolean;
+}
+
+export interface TenantAccessGuardPort {
+  getTenantAccessState(tenantId: TenantId): Promise<TenantAccessState | null>;
 }
 
 /** 将完整 SKU 实体脱敏为商家端公开 DTO（严格剔除内部审计字段；CONTACT_SALES 强制置空指导价与周期折扣） */

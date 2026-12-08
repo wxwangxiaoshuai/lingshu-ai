@@ -10,6 +10,7 @@ import {
 import {
   createMeteringService,
   createPgCatalogPricingStore,
+  createPgTenantAccessGuard,
   createPricingService,
   createRedisCatalogPricingCache,
 } from '@lingshu/core-domains/catalog-pricing';
@@ -34,6 +35,7 @@ import {
   modelAsyncJobRepository,
   modelProviderRepository,
   modelRoutingProfileRepository,
+  tenantRepository,
   withPlatformAdminTransaction,
   withTenantTransaction,
   type DbPoolHandle,
@@ -147,6 +149,24 @@ describe('Feature 977: 范式 B 异步媒资与语音引擎（PG + Redis 真机�
     });
     const creditQueryPort = createCreditQueryPort(creditStore);
 
+    // 预置租户 A（ACTIVE）与租户 B（TRIAL），满足 CHG-04 TenantAccessGuard 真机校验
+    await withTenantTransaction(dbHandle.db, tenantA, (tx) =>
+      tenantRepository.create(tx, {
+        id: tenantA,
+        name: `测试租户A_${suffix}`,
+        industry: 'beauty_health',
+        status: 'ACTIVE',
+      }),
+    );
+    await withTenantTransaction(dbHandle.db, tenantB, (tx) =>
+      tenantRepository.create(tx, {
+        id: tenantB,
+        name: `测试租户B_${suffix}`,
+        industry: 'beauty_health',
+        status: 'TRIAL',
+      }),
+    );
+
     // 给租户 A / B 发放充足测试积分（租户 B 为 TRIAL 套餐，用于验证 AC-08 限流池隔离）
     await creditService.grantCredits(ctxAPro, {
       bucketCategory: 'TOPUP',
@@ -174,7 +194,13 @@ describe('Feature 977: 范式 B 异步媒资与语音引擎（PG + Redis 真机�
     const cpStore = createPgCatalogPricingStore(dbHandle.db);
     const cpCache = createRedisCatalogPricingCache(redisHandle.client, logger);
     pricingService = createPricingService({ store: cpStore, cache: cpCache, logger });
-    meteringService = createMeteringService({ pricingService, creditService, creditQueryPort, logger });
+    meteringService = createMeteringService({
+      pricingService,
+      creditService,
+      creditQueryPort,
+      tenantAccessGuard: createPgTenantAccessGuard(dbHandle.db),
+      logger,
+    });
 
     const storageRegistry = createStorageProviderRegistry('TENCENT_COS');
     storageRegistry.register(createMockTencentCosAdapter().adapter);
@@ -479,6 +505,7 @@ describe('Feature 977: 范式 B 异步媒资与语音引擎（PG + Redis 真机�
         await pgClient.query(`DELETE FROM credit_holds WHERE tenant_id = ANY($1::text[])`, [tenants]);
         await pgClient.query(`DELETE FROM credit_buckets WHERE tenant_id = ANY($1::text[])`, [tenants]);
         await pgClient.query(`DELETE FROM credit_accounts WHERE tenant_id = ANY($1::text[])`, [tenants]);
+        await pgClient.query(`DELETE FROM tenants WHERE id = ANY($1::text[])`, [tenants]);
         await pgClient.query('COMMIT');
       } catch {
         await pgClient.query('ROLLBACK').catch(() => undefined);

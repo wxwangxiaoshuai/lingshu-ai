@@ -24,6 +24,11 @@ const MIME_TO_DEFAULT_EXT: Record<string, string> = {
   'image/png': 'png',
   'image/webp': 'webp',
   'application/pdf': 'pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+  'text/csv': 'csv',
+  'text/markdown': 'md',
+  'text/plain': 'txt',
   'video/mp4': 'mp4',
   'video/webm': 'webm',
   'audio/mpeg': 'mp3',
@@ -138,6 +143,13 @@ export function createFileService(deps: {
   return {
     async presignUpload(ctx, input) {
       const policy = deps.policyRegistry.getOrThrow(input.bizDomain, input.bizScene);
+      if (policy.uploadMode === 'SERVER_ONLY') {
+        throw AppError.of({
+          code: 'FILE_SCENE_SERVER_ONLY',
+          httpStatus: 403,
+          message: `文件场景 ${policy.bizDomain}/${policy.bizScene} 仅允许服务端内部转存，禁止客户端直传`,
+        });
+      }
       if (policy.requiredPermission) {
         assertPermission({ role: ctx.role }, policy.requiredPermission);
       }
@@ -289,6 +301,13 @@ export function createFileService(deps: {
       }
 
       const policy = deps.policyRegistry.getOrThrow(record.bizDomain, record.bizScene);
+      if (policy.uploadMode === 'SERVER_ONLY') {
+        throw AppError.of({
+          code: 'FILE_SCENE_SERVER_ONLY',
+          httpStatus: 403,
+          message: `文件场景 ${policy.bizDomain}/${policy.bizScene} 仅允许服务端内部转存，禁止客户端确认`,
+        });
+      }
       const provider = deps.storageRegistry.get(record.providerCode);
 
       // 事务外 headObject 核验对象真实存在、大小与类型合规

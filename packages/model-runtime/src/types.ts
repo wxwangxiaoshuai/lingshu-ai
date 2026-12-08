@@ -75,6 +75,8 @@ export interface ChatCommonRequest<T = string> {
   readonly timeoutMs?: number;
   readonly reasoningEffort?: 'low' | 'medium' | 'high';
   readonly guardMode?: 'enforce' | 'bypass_for_compliance';
+  /** CHG-05：复合业务聚合子调用计费上下文（如 kb.ingest VLM 描述），跳过独立 Hold/Commit */
+  readonly billingContext?: SubCallBillingContext;
   readonly signal?: AbortSignal;
 }
 
@@ -103,6 +105,8 @@ export interface ChatInvokeResult<T = string> {
   readonly object?: T;
   readonly toolCalls: readonly ChatToolCall[];
   readonly meta: ModelExecutionMeta;
+  /** CHG-05：聚合子调用或独立结算时的计费摘要 */
+  readonly billingSummary?: ModalityBillingSummary;
 }
 
 export type ChatStreamChunk<T = string> =
@@ -310,10 +314,21 @@ export interface OcrParseSource {
   readonly fileName?: string;
 }
 
+/** CHG-03：OCR 版面解析提取的内嵌图片结构（向后兼容扩展） */
+export interface OcrExtractedImage {
+  readonly imageId?: string;
+  readonly url?: string;
+  readonly base64?: string;
+  readonly mimeType?: string;
+  readonly caption?: string;
+  readonly bbox?: readonly number[];
+}
+
 export interface OcrPageBlock {
   readonly pageNumber: number;
   readonly content: string;
   readonly tables?: readonly string[];
+  readonly extractedImages?: readonly OcrExtractedImage[];
 }
 
 export interface OcrParseRequest {

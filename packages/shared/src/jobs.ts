@@ -66,11 +66,15 @@ export const MAINTENANCE_JOB_NAMES = {
   STORAGE_ORPHAN_SWEEP: 'storage.orphan-sweep',
   MODEL_INVOCATION_BODY_PURGE: 'model.invocation-body-purge',
   MODEL_ASYNC_RECONCILE: 'model-runtime.reconcile-stale-async-jobs',
+  KB_SEARCH_LOG_PURGE: 'kb.search-log-purge',
 } as const;
 
 /** 异步重负载队列任务名（SSOT） */
 export const ASYNC_WORKLOAD_JOB_NAMES = {
   MODEL_ASYNC_POLL: 'model-runtime.poll-async-job',
+  KB_INGEST_DOCUMENT: 'kb.ingest-document',
+  KB_REINDEX: 'kb.reindex',
+  KB_CLEANUP_DELETED: 'kb.cleanup-deleted',
 } as const;
 
 export type AsyncWorkloadJobName =
@@ -91,6 +95,7 @@ export const MAINTENANCE_JOB_NAME_VALUES: readonly [MaintenanceJobName, ...Maint
   MAINTENANCE_JOB_NAMES.STORAGE_ORPHAN_SWEEP,
   MAINTENANCE_JOB_NAMES.MODEL_INVOCATION_BODY_PURGE,
   MAINTENANCE_JOB_NAMES.MODEL_ASYNC_RECONCILE,
+  MAINTENANCE_JOB_NAMES.KB_SEARCH_LOG_PURGE,
 ];
 
 export const MaintenanceJobNameSchema = z.enum(MAINTENANCE_JOB_NAME_VALUES);
@@ -197,6 +202,14 @@ export const MAINTENANCE_JOB_DEFINITIONS: readonly MaintenanceJobDefinition[] = 
     defaultCron: '*/5 * * * *',
     tz: 'Asia/Shanghai',
     description: '异步模型作业失联补队、滞留占位清理与超时预扣释放巡检',
+  },
+  {
+    schedulerId: 'sched_kb_search_log_purge',
+    jobName: MAINTENANCE_JOB_NAMES.KB_SEARCH_LOG_PURGE,
+    queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
+    defaultCron: '30 3 * * *',
+    tz: 'Asia/Shanghai',
+    description: '知识库检索观测日志 30 天滚动清理',
   },
 ] as const;
 

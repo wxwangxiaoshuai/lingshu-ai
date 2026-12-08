@@ -44,6 +44,15 @@ export type ModelAssetId = Brand<string, 'ModelAssetId'>;
 export type ModelRoutingProfileId = Brand<string, 'ModelRoutingProfileId'>;
 export type ModelInvocationLogId = Brand<string, 'ModelInvocationLogId'>;
 export type ModelAsyncJobId = Brand<string, 'ModelAsyncJobId'>;
+export type KbId = Brand<string, 'KbId'>;
+export type KbMountId = Brand<string, 'KbMountId'>;
+export type KbDocumentId = Brand<string, 'KbDocumentId'>;
+export type KbParentChunkId = Brand<string, 'KbParentChunkId'>;
+export type KbChildChunkId = Brand<string, 'KbChildChunkId'>;
+export type KbChunkVectorId = Brand<string, 'KbChunkVectorId'>;
+export type KbChunkAssetId = Brand<string, 'KbChunkAssetId'>;
+export type KbReindexJobId = Brand<string, 'KbReindexJobId'>;
+export type KbSearchLogId = Brand<string, 'KbSearchLogId'>;
 
 /** 平台级合规审计与内部模型调用统一使用的平台租户 ID 常量 */
 export const PLATFORM_TENANT_ID = 'tn_platform' as TenantId;
@@ -117,6 +126,15 @@ export const ModelAssetIdSchema = brandedIdSchema<ModelAssetId>('mmod', '模型�
 export const ModelRoutingProfileIdSchema = brandedIdSchema<ModelRoutingProfileId>('mprf', '路由策略 ID');
 export const ModelInvocationLogIdSchema = brandedIdSchema<ModelInvocationLogId>('minv', '模型调用日志 ID');
 export const ModelAsyncJobIdSchema = brandedIdSchema<ModelAsyncJobId>('majob', '异步模型作业 ID');
+export const KbIdSchema = brandedIdSchema<KbId>('kb', '知识库 ID');
+export const KbMountIdSchema = brandedIdSchema<KbMountId>('kbm', '平台知识库挂载 ID');
+export const KbDocumentIdSchema = brandedIdSchema<KbDocumentId>('kbd', '知识库文档 ID');
+export const KbParentChunkIdSchema = brandedIdSchema<KbParentChunkId>('kbp', '知识库父切片 ID');
+export const KbChildChunkIdSchema = brandedIdSchema<KbChildChunkId>('kbc', '知识库子切片 ID');
+export const KbChunkVectorIdSchema = brandedIdSchema<KbChunkVectorId>('kbv', '知识库向量 ID');
+export const KbChunkAssetIdSchema = brandedIdSchema<KbChunkAssetId>('kba', '知识库媒体资产 ID');
+export const KbReindexJobIdSchema = brandedIdSchema<KbReindexJobId>('kbr', '知识库重建任务 ID');
+export const KbSearchLogIdSchema = brandedIdSchema<KbSearchLogId>('kbl', '知识库检索日志 ID');
 
 /**
  * 生成带业务前缀的全局唯一 ID（时间有序前缀 + 随机熵）
@@ -191,4 +209,13 @@ export const IdFactory = {
   modelRoutingProfile: () => createPrefixedId<ModelRoutingProfileId>('mprf'),
   modelInvocation: () => createPrefixedId<ModelInvocationLogId>('minv'),
   modelAsyncJob: () => createPrefixedId<ModelAsyncJobId>('majob'),
+  kb: () => createPrefixedId<KbId>('kb'),
+  kbMount: () => createPrefixedId<KbMountId>('kbm'),
+  kbDocument: () => createPrefixedId<KbDocumentId>('kbd'),
+  kbParentChunk: () => createPrefixedId<KbParentChunkId>('kbp'),
+  kbChildChunk: () => createPrefixedId<KbChildChunkId>('kbc'),
+  kbChunkVector: () => createPrefixedId<KbChunkVectorId>('kbv'),
+  kbChunkAsset: () => createPrefixedId<KbChunkAssetId>('kba'),
+  kbReindexJob: () => createPrefixedId<KbReindexJobId>('kbr'),
+  kbSearchLog: () => createPrefixedId<KbSearchLogId>('kbl'),
 } as const;

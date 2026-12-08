@@ -49,7 +49,7 @@
 | **`W2-1` · `job-worker-bullmq-foundation`**<br/>异步任务引擎底座（前置） | `my-auto-design`（standard） | `packages/redis`、`995`、`984` | `JobQueuePort`（入队/定时/延迟/幂等键）、标准 Worker 注册规范、DLQ 与优雅停机 | 1. 新建 `apps/job-worker` 最小生产骨架（BullMQ 独立进程 + `/healthz` `/readyz` + 优雅停机 + 指数退避重试 + 死信队列 DLQ）；<br/>2. 抽象统一任务入队与注册契约（强制携带 `traceId` / `tenantId` / `idempotencyKey`）；<br/>3. 首批托管 `995`（15 分钟超时僵尸 Hold 回收）与 `984`（`monthly_grant` / `credit_carryover` / `downgrade_switch` / `lifecycle_expiry`）周期守护任务并过真库集成验证。 |
 | **`W2-2` · `compliance-guard-and-a2ui-contracts`**<br/>全域合规闸门与 A2UI/HITL 契约底座 | `my-auto-design`（standard） | `packages/shared` | `ComplianceEngine`、`ComplianceRewritePort`、`A2UIBlock` / `HitlDecision` / `HandoffPayload` Zod SSOT | 1. 新建 `packages/compliance`：广告法极限词/行业禁词/平台违禁词高性能 DFA 检测引擎（分级拦截/预警 + 租户词库扩展），输出精确高亮区间 `{ start, end, word, category, reason, severity }`；<br/>2. 实现合规触达时段（8:30–20:00）与 AI 标识强制校验，定义 `ComplianceRewritePort`；<br/>3. 在 `packages/shared` 定稿 `A2UIBlock`（竖向步骤轨、L2 审批卡、违禁词高亮改写卡、余额不足充值引导卡、临时雇佣确认卡、线索交接卡）、`HitlLevel` 与 `HandoffPayload` 契约，100% 单测覆盖。 |
 | **`W2-3` · `llm-runtime-layer`**<br/>LLM Runtime 运行时层（开工前专项讨论细化） | `my-auto-feature` 或 `my-auto-design`（待定） | `985`、`995`、`W2-1`、`W2-2` | `LlmRuntimePort`（流式推理/结构化输出/Embedding/多模态扩展位）、`ComplianceRewritePort` 适配器实现 | *（待推进至本项时专项讨论定稿）* 预留核心范围：<br/>1. 多模型供应商统一适配（DeepSeek/Qwen 等，`mock`/`prod` 切换）、场景与档位路由、Prompt Cache 透传、主备 Failover 降级；<br/>2. 与 `985` `MeteringService` + `995` Redis Lua 防穿仓深度闭环（四维 Token + 峰谷时段结算、余额不足结构化信号）；<br/>3. 租户级 RPM/TPM 限流、异常消耗熔断与调用观测（TTFT/耗时/成本毛利归因）；是否含 PG 配置表在开工前讨论拍板。 |
-| **`W2-4` · `brand-kb-pgvector-rag`**<br/>企业品牌知识库与多租户向量召回 | `my-auto-design`（standard） | `993`、`W2-1`、`W2-3`、`985` | `BrandKbSearchPort`（多租户+门店隔离 Top-K 混合召回与出处引用）、知识库文档管理 API | 1. 复用 `993` `FileScenePolicyRegistry` 注册 `brand_kb_doc` 直传场景（PDF/Docx/MD/TXT + 纯文本录入）；<br/>2. 落库 `brand_kb_documents` 与 `brand_kb_chunks`（PG `pgvector` + 零物理外键 + FORCE RLS + 中文 COMMENT，支持单店全局/多店隔离）；<br/>3. 通过 `W2-1` 异步切片并调用 `W2-3` Embedding 入库，按 `985` `kb.ingest` 规则计量扣分；<br/>4. 提供 Top-K 混合召回端口并通过跨租户向量隔离真库验证。 |
+| **`W2-4` · `976-knowledge-base-foundation`**<br/>企业级知识库底座与多租户混合检索（`@lingshu/kb`） | `my-auto-feature`（standard） | `993`、`981`、`978`、`979`、`985` | `KbSearchPort`（多租户+门店优先 Top-K 混合召回、L0 Q&A 信号与带图 Citation）、双端知识库管理与召回测试 API | 1. 新建平台级业务无关包 `@lingshu/kb` 与 PG16 迁移（`pgvector` HNSW + 应用层 `Intl.Segmenter` `tsvector` GIN、零物理外键 + FORCE RLS + 中文 COMMENT），支持三层作用域（品牌通用/门店专属/平台官方只读库）、`contentHash` 去重、有效期过滤与 `kb_search_logs`（30 天清理）；<br/>2. 复用 993 `FileScenePolicyRegistry`（`kb/document`、`kb/image`、`kb/extracted_asset`）+ 981 BullMQ + 978 `ocr.parse`（含 `OcrPageBlock.extractedImages` 扩展）/VLM/`moderation.check`（文本+图片多模态）/`embedding.embedBatch`/`rerank.rerank` 与 `kb.ingest` 聚合结算，落地 Parent-Child/表格原子化/图文锚定/Q&A 四层防碎片化与平滑 Re-index；<br/>3. 借 `CHG-04` 在 `MeteringService` 下沉 `isFrozen`/`FROZEN_READONLY` 全局算力统一硬卡点（同步修复 980 合规路由漏口）并通过跨租户真库集成验收。 |
 | **`W2-5` · `agent-worker-dsh-host-and-sse`**<br/>DSH 多租户 Agent Runtime 宿主、流式网关与 HITL | `my-auto-design`（standard） | `982`、`993`、`W2-1`~`W2-4` | `apps/api` SSE 对话网关、`HitlService`、5 大 Cordis 插件、`SessionReplayQueryPort` | 1. 落库 `sessions` 与 `hitl_approvals`（L0/L1/L2 分级审批 + 老板行内改稿 diff 记录，预留渐进式授权与偏好提炼字段）；<br/>2. 新建 `apps/agent-worker` 与 `packages/dsh-plugins`：`tenant-context`（`FROZEN_READONLY` 拦截、`checkAgentAccess`、`LITE` 按次 `agent.temp_hire` 确认流、`maxConcurrency` 并发信号量）、`metering-guard`、`compliance-guard`、`session-pg-cos`（PG 索引 + `993` COS JSONL.zstd 归档）、`lingshu-presets`（总管家 + 获客官/GEO 专员/企微基础客服）；<br/>3. 打通 `apps/api` SSE ↔ 内网 HTTP ↔ `agent-worker` ↔ Redis Stream，支持 `Last-Event-ID` 跨实例断线续流、Abort 中止按实扣费与流内 `event: error` 原位降级。 |
 | **`W2-6` · `handoff-bus-and-lead-pool`**<br/>跨 Agent 线索交接总线与统一线索池 | `my-auto-design`（standard） | `W2-5`、`packages/redis` | `emit_lead_handoff` 工具、`LeadQueryPort`、跨会话串联回放契约 | 1. 落库 `leads`（统一线索池与来源归因骨架）与 `session_handoffs`（按 `leadId` 关联 `fromSessionId → toSessionId`，零物理外键 + FORCE RLS）；<br/>2. 实现 `packages/dsh-plugins/handoff-bus`：获客侧幂等产出标准化《线索交接单》→ 发布 Redis `lead/captured` → 自动唤醒下游私域销售 Agent 注入上下文接力跟进，并向商家端推送交接动态；<br/>3. 通过双 Agent 接力与按 `leadId` 串联回放端到端真库验收。 |
 
@@ -59,8 +59,8 @@
 
 | 产品规划项与 Slug | 推荐 `mai` 工作流 | 依赖 | 核心交付范围与生产级验收标准（DoD） |
 |---|---|---|---|
-| **`007-web-merchant-workspace`**<br/>商家端画布式 AI 工作台与流式 A2UI | `my-auto-feature`（standard） | `986`, `W2-2`, `W2-4`, `W2-5`, `W2-6` | 1. 激活 `apps/web-merchant` `/workbench` 画布式主工作台（100% 消费 `@lingshu/ui` v4 Token 与组件，严格对照 `docs/design/lingshu-design-v4.html`）；<br/>2. 实现 Fetch SSE 4 生命周期态渲染、无外框对话流 + 原生 A2UI 块 + 竖向步骤轨、L2 HITL 行内改稿（写回 diff 偏好）、违禁词高亮一键合规改写、余额不足/临时雇佣原位确认卡；<br/>3. 交付企业品牌知识库管理界面（上传/解析进度/召回测试）。 |
-| **`008-admin-llm-runtime-and-session-replay`**<br/>管理端 LLM Runtime 控制台与 Session 回放器 | `my-auto-feature`（standard） | `986`, `W2-3`, `W2-5`, `W2-6` | 1. 激活 `apps/web-admin`「模型网关 / Agent 模板库 / 任务与队列」运营控制台；<br/>2. 上线跨 Agent `SessionEvent` 时间轴回放器（从腾讯云 COS 读取归档 JSONL.zstd，按 `leadId` 串联上下游会话，展示合规检查、缓存命中与成本毛利，并支持一键 Fork 沙箱复现）。 |
+| **`007-web-merchant-workspace`**<br/>商家端画布式 AI 工作台与流式 A2UI | `my-auto-feature`（standard） | `986`, `W2-2`, `W2-4`, `W2-5`, `W2-6` | 1. 激活 `apps/web-merchant` `/workbench` 画布式主工作台（100% 消费 `@lingshu/ui` v4 Token 与组件，严格对照 `docs/design/lingshu-design-v4.html`）；<br/>2. 实现 Fetch SSE 4 生命周期态渲染、无外框对话流 + 原生 A2UI 块 + 竖向步骤轨、L2 HITL 行内改稿（写回 diff 偏好并支持**一键写回知识库**）、违禁词高亮一键合规改写、余额不足/临时雇佣原位确认卡；<br/>3. 交付企业级知识库工作台与 A2UI 入库卡片：文档/表格/独立图片/纯文本/Q&A 上传与有效期设置、异步解析进度、切片原位微调与启停、召回测试沙箱（多路打分+原文/原图溯源）、单店折叠/多店切换，以及消费 976 `kb_search_logs` 的**轻量效果洞察与治理闭环**（收录总量、近 7 天高频引用知识 Top、高频零命中待补问题一键转标准 Q&A、临期/长期 0 命中僵尸知识提醒）。 |
+| **`008-admin-llm-runtime-and-session-replay`**<br/>管理端 LLM Runtime 控制台与 Session 回放器 | `my-auto-feature`（standard） | `986`, `W2-3`, `W2-4`, `W2-5`, `W2-6` | 1. 激活 `apps/web-admin`「模型网关 / Agent 模板库 / 任务与队列」运营控制台；<br/>2. 上线跨 Agent `SessionEvent` 时间轴回放器（从腾讯云 COS 读取归档 JSONL.zstd，按 `leadId` 串联上下游会话，展示合规检查、缓存命中与成本毛利，并支持一键 Fork 沙箱复现）；<br/>3. 承接 976 知识库管理端前端补债：平台官方行业只读知识包运营台、跨租户知识库容量/零命中率/延迟观测大盘及入库失败任务重跑入口。 |
 
 ---
 
@@ -68,7 +68,7 @@
 
 | 产品规划项与 Slug | 推荐 `mai` 工作流 | 依赖 | 核心交付范围与生产级验收标准（DoD） |
 |---|---|---|---|
-| **`009-business-batch-jobs-and-briefing`**<br/>AI 经营简报与 Skill 候选提炼任务 | `my-auto-design`（standard） | `W2-1`, `W2-5` | 1. 复用 `W2-1` 已就绪的 `apps/job-worker`，新增每日/每周 AI 经营诊断简报定时生成任务；<br/>2. 新增 `Session → Skill` 候选提炼任务（扫描高转化与高频纠偏 `SessionEvent`，产出待确认候选 Skill）。 |
+| **`009-business-batch-jobs-and-briefing`**<br/>AI 经营简报与 Skill 候选提炼任务 | `my-auto-design`（standard） | `W2-1`, `W2-4`, `W2-5` | 1. 复用 `W2-1` 已就绪的 `apps/job-worker`，新增每日/每周 AI 经营诊断简报定时生成任务；<br/>2. 新增 `Session → Skill / 知识库` 候选提炼任务（扫描高转化与高频纠偏 `SessionEvent`，产出待确认候选 Skill 与高频话术知识库候选 Q&A）。 |
 | **`010-desktop-agent-wss-rpa`**<br/>WSS 信令网关与 Electron 桌面执行端 | `my-auto-feature`（standard） | `986`, `W2-5` | 1. 在 `apps/api` 补齐加密 WSS 网关（设备签名凭证握手、30s 心跳、Redis `deviceId → apiInstanceId` 跨实例 Pub/Sub 路由）；<br/>2. 新建 `apps/desktop-agent`（400×580 极简托盘窗，消费 `@lingshu/ui` v4 Token），集成独立指纹浏览器账号槽位与小红书/抖音拟人去重发布 + 截图直传 COS。 |
 | **`011-growth-viral-and-geo-sandwich`**<br/>追爆内容工厂与无官网 GEO 三明治 | `my-auto-feature`（standard） | `007`, `009`, `010` | 1. 追爆热点拆解 + 多平台差异化文案/素材生成 + 经 HITL 审批后派发桌面端发布；<br/>2. 无官网 GEO 探针（豆包/DeepSeek/元宝/Kimi）定时探测排名 + 平台免费托管 Schema.org/JSON-LD 结构化品牌名片页。 |
 | **`012-wecom-scrm-and-beta-hardening`**<br/>企微私域承接与内测稳定性加固 | `my-auto-feature`（standard） | `W2-6`, `007`, `011` | 1. 企微官方合规集成（活码归因 + 接收 `lead/captured` 自动带上下文发券跟进 + `-50` 点私域应急透支验证）；<br/>2. 商家端文档式 AI 经营简报上线；<br/>3. 完成多租户越权渗透测试、并发压测防穿仓验证与首批种子商家内测发版。 |
@@ -80,4 +80,13 @@
 1. **先立规矩再铺页面（Wave 1）**：将视觉 Token、商业化账本与多租户安全底座收敛为单一事实来源，避免后续三端返工；
 2. **自底向上、端口先行（Wave 2）**：按 `job-worker → compliance/contracts → LLM Runtime → brand-kb → agent-worker/SSE → handoff-bus` 逐层筑基，确保每层开工时下层端口均已真库验收；
 3. **契约驱动前后端解耦（Wave 2 → Wave 3）**：A2UI / HITL / Handoff 协议与回放接口在 Wave 2 锁定 SSOT，Wave 3 专注打磨 AI-Native 交互体验与可视化观测。
+
+---
+
+## 四、 Phase 2 / 规模化运营期规划登记（防遗忘追踪）
+
+- **企业级知识库（976 后续演进）**：
+  1. **多模态与来源扩展**：音视频文件直接入库（复用 977 `speech.transcribe` 按 `timeRangeMs` 时间轴切片）、网页 URL 自动抓取入库（复用 `DocumentSourceAdapter`）；
+  2. **离线 RAG 质量评测（Golden Eval）**：待真实客户上线积累足够 QA 样本后，建设自动化黄金评测集与回归评测脚本（Recall@K / MRR / NDCG），量化验证 Embedding/Rerank 升级与切片策略收益；
+  3. **高阶企业治理（按大客需求开启）**：跨文档自动语义冲突检测、原生跨模态视觉向量“以图搜图”及大企业多级文档发布审批流。
 

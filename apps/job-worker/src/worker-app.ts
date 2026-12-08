@@ -2,6 +2,7 @@ import { calculateUsageMetering, createRedisCreditGateAdapter } from '@lingshu/b
 import {
   createMeteringService,
   createPgCatalogPricingStore,
+  createPgTenantAccessGuard,
   createPricingService,
   createRedisCatalogPricingCache,
 } from '@lingshu/core-domains/catalog-pricing';
@@ -44,6 +45,12 @@ import {
   registerSubscriptionFulfillmentHandlers,
 } from '@lingshu/core-domains/subscription';
 import { createDbPool, modelInvocationLogRepository, withPlatformAdminTransaction } from '@lingshu/db';
+import {
+  createJiebaTokenizer,
+  createKbIngestPipeline,
+  createKbReindexService,
+} from '@lingshu/kb';
+import { createKbWorkerHandlers } from './handlers/kb-handlers.js';
 import {
   createModelBillingAdapter,
   createModelFileResolverAdapter,
@@ -240,6 +247,7 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
     allowedMimeTypes: ['image/png', 'image/jpeg', 'image/webp', 'video/mp4', 'video/webm'],
     maxSizeBytes: 300 * 1024 * 1024,
     accessLevel: 'PRIVATE',
+    uploadMode: 'SERVER_ONLY',
   });
   filePolicyRegistry.register({
     bizDomain: 'model_runtime',
@@ -247,6 +255,40 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
     allowedMimeTypes: ['audio/mpeg', 'audio/wav', 'audio/ogg', 'audio/opus', 'audio/flac', 'audio/pcm'],
     maxSizeBytes: 100 * 1024 * 1024,
     accessLevel: 'PRIVATE',
+    uploadMode: 'SERVER_ONLY',
+  });
+  filePolicyRegistry.register({
+    bizDomain: 'kb',
+    bizScene: 'document',
+    allowedMimeTypes: [
+      'application/pdf',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'text/csv',
+      'text/markdown',
+      'text/plain',
+    ],
+    maxSizeBytes: 50 * 1024 * 1024,
+    accessLevel: 'PRIVATE',
+    uploadMode: 'CLIENT_PRESIGN',
+    requiredPermission: 'kb.manage',
+  });
+  filePolicyRegistry.register({
+    bizDomain: 'kb',
+    bizScene: 'image',
+    allowedMimeTypes: ['image/png', 'image/jpeg', 'image/webp'],
+    maxSizeBytes: 20 * 1024 * 1024,
+    accessLevel: 'PRIVATE',
+    uploadMode: 'CLIENT_PRESIGN',
+    requiredPermission: 'kb.manage',
+  });
+  filePolicyRegistry.register({
+    bizDomain: 'kb',
+    bizScene: 'extracted_asset',
+    allowedMimeTypes: ['image/png', 'image/jpeg', 'image/webp'],
+    maxSizeBytes: 20 * 1024 * 1024,
+    accessLevel: 'PRIVATE',
+    uploadMode: 'SERVER_ONLY',
   });
   const fileService = createFileService({
     fileStore,
@@ -268,6 +310,7 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
     pricingService,
     creditService,
     creditQueryPort,
+    tenantAccessGuard: createPgTenantAccessGuard(dbPool.db),
     logger,
   });
   const modelRuntime = createModelRuntime({
@@ -307,6 +350,31 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
     storageRegistry,
     lock,
     logger,
+  });
+
+  const kbTokenizer = createJiebaTokenizer();
+  const kbIngestPipeline = createKbIngestPipeline({
+    db: dbPool.db,
+    redis: redisGeneral.client,
+    modelRuntime: modelRuntime.client,
+    meteringService,
+    fileService,
+    fileQueryPort,
+    tokenizer: kbTokenizer,
+    logger,
+  });
+  const kbReindexService = createKbReindexService({
+    db: dbPool.db,
+    redis: redisGeneral.client,
+    modelRuntime: modelRuntime.client,
+    jobQueue: queueRegistry,
+    logger,
+  });
+  const kbHandlers = createKbWorkerHandlers({
+    db: dbPool.db,
+    jobQueue: queueRegistry,
+    kbIngestPipeline,
+    kbReindexService,
   });
 
   const maintenanceHandlers = new Map<string, JobHandler>([
@@ -379,6 +447,7 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
         return modelRuntime.client.asyncOps.reconcileStaleJobs(p.batchSize ?? 100);
       },
     ],
+    [MAINTENANCE_JOB_NAMES.KB_SEARCH_LOG_PURGE, kbHandlers.searchLogPurge],
   ]);
 
   const asyncWorkloadHandlers = new Map<string, JobHandler>([
@@ -391,6 +460,9 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
         return { ok: true, jobId: raw.jobId };
       },
     ],
+    [ASYNC_WORKLOAD_JOB_NAMES.KB_INGEST_DOCUMENT, kbHandlers.ingestDocument],
+    [ASYNC_WORKLOAD_JOB_NAMES.KB_REINDEX, kbHandlers.reindex],
+    [ASYNC_WORKLOAD_JOB_NAMES.KB_CLEANUP_DELETED, kbHandlers.cleanupDeleted],
   ]);
   if (opts.asyncWorkloadHandlers) {
     for (const [name, handler] of opts.asyncWorkloadHandlers) {

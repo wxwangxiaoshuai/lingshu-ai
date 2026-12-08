@@ -5,6 +5,8 @@ import type { FastifyInstance } from 'fastify';
 import {
   authRepository,
   createDbPool,
+  tenantRepository,
+  withTenantTransaction,
   type DbPoolHandle,
 } from '@lingshu/db';
 import { createRedisClient, type RedisHandle } from '@lingshu/redis';
@@ -116,7 +118,8 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       const first = await seedCatalogAndPricing(dbHandle.db, logger);
       const second = await seedCatalogAndPricing(dbHandle.db, logger);
       expect(first.insertedSkus + first.skippedSkus).toBe(7);
-      expect(first.insertedMeters + first.skippedMeters).toBe(7);
+      // 985 初始 7 个计费项 + 976 新增 kb.ingest 共 8 个计费项
+      expect(first.insertedMeters + first.skippedMeters).toBe(8);
       expect(second.insertedSkus).toBe(0);
       expect(second.insertedMeters).toBe(0);
 
@@ -221,6 +224,13 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       });
       const tenantId = reg.tenant.id as TenantId;
       const userId = reg.user.id as UserId;
+      // 适配 976 CHG-04 全局算力门禁：新注册租户默认 INACTIVE，先置为 ACTIVE 再执行计量测试
+      await withTenantTransaction(dbHandle.db, tenantId, (tx) =>
+        tenantRepository.updateStatusAndEntitlements(tx, tenantId, {
+          status: 'ACTIVE',
+          entitlementsSnapshot: { planCode: 'ENTERPRISE' },
+        }),
+      );
       const ctxNoEnt = makeCtx(tenantId, userId);
       const ctxWithEnt = makeCtx(tenantId, userId, { planCode: 'ENTERPRISE' });
 

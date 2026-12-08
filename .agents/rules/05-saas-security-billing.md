@@ -14,6 +14,7 @@
 - 算力积分（多 Bucket 优先级扣减）与通讯余额（独立实名账户）严格分离，严禁混扣。
 - 所有扣费/入账/充值/Hold/Commit/Release/支付回调/线索交接/BullMQ 任务必须携带全局唯一的 `idempotency_key`，重放请求返回原结果，绝不重复扣费或重复发单。
 - LLM 与高消耗工具调用必须先经 `metering-guard`（Redis Lua 原子预冻结 `Hold`），结束后按实耗 `Commit` 并退还差额 `Release`；超时未结算的 Hold 由 `job-worker` 定时回收。
+- **复合业务聚合结算唯一口径（978 `settleAggregatedCommit` 铁律，禁止偏移）**：对于 `kb.ingest` 等多子调用复合业务，父业务 `meterKey`（如 `kb.ingest` 3 点/页）**仅作为 `estimateAndHold` 的保守预冻结基线**；所有下游子调用（OCR、VLM `chat.invoke`、Moderation、Embedding 等）必须透传 `billingContext: { mode: 'AGGREGATE_TO_PARENT', parentBizKey, parentHoldId }` 走 `AGGREGATED_SUB_CALL`（子调用不独立扣分，各自按模型费率核算 `points` 与 `costCnyMicros`）；终态严格按全部子调用实算之和 `actualPoints = sum(subCall.points)` 与 `costCnyMicros = sum(subCall.costCnyMicros)` 调用 `meteringService.settleAggregatedCommit` 单笔多退少补（`breakdown` 加总必须与 `actualPoints`/`costCnyMicros` 100% 相等，零误差），**严禁改为父级固定单价覆盖子调用实算之和**。
 
 ## 3. 外部调用韧性与合规前置
 

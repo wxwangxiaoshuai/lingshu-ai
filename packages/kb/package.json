@@ -1,0 +1,33 @@
+{
+  "name": "@lingshu/kb",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@lingshu/core-domains": "workspace:*",
+    "@lingshu/db": "workspace:*",
+    "@lingshu/model-runtime": "workspace:*",
+    "@lingshu/redis": "workspace:*",
+    "@lingshu/shared": "workspace:*",
+    "@node-rs/jieba": "^2.0.4",
+    "exceljs": "^4.4.0",
+    "ioredis": "^5.6.0",
+    "mammoth": "^1.13.1",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438",
+    "zod": "^3.24.2"
+  }
+}

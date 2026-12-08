@@ -2,6 +2,7 @@ import { AppError, type ModelConfigJson } from '@lingshu/shared';
 import type {
   DecryptedProviderConfig,
   OcrEngineType,
+  OcrExtractedImage,
   OcrPageBlock,
   OcrParseSource,
   ProtocolExecutor,
@@ -51,6 +52,86 @@ function toDataUri(source: OcrParseSource): string | null {
   return null;
 }
 
+function extractPaddleImages(images?: Record<string, string>): OcrExtractedImage[] | undefined {
+  if (!images || typeof images !== 'object') return undefined;
+  const entries = Object.entries(images).filter(([, v]) => typeof v === 'string' && v.trim().length > 0);
+  if (entries.length === 0) return undefined;
+  return entries.map(([imageId, raw]) => {
+    const val = raw.trim();
+    if (val.startsWith('http://') || val.startsWith('https://')) {
+      return { imageId, url: val };
+    }
+    const dataUriMatch = val.match(/^data:([^;]+);base64,(.+)$/s);
+    if (dataUriMatch) {
+      return { imageId, mimeType: dataUriMatch[1], base64: dataUriMatch[2] };
+    }
+    return { imageId, base64: val };
+  });
+}
+
+function extractZhipuLayoutImagesByPage(layoutDetails: unknown): Map<number, OcrExtractedImage[]> {
+  const byPage = new Map<number, OcrExtractedImage[]>();
+  if (!Array.isArray(layoutDetails)) return byPage;
+
+  const pushItem = (pageNo: number, item: Record<string, unknown>, idx: number) => {
+    const label = typeof item.label === 'string' ? item.label.toLowerCase() : '';
+    const imgUrl =
+      typeof item.image_url === 'string'
+        ? item.image_url
+        : typeof item.url === 'string'
+          ? item.url
+          : undefined;
+    const crop =
+      typeof item.crop_image === 'string'
+        ? item.crop_image
+        : typeof item.image_base64 === 'string'
+          ? item.image_base64
+          : typeof item.content === 'string' && label === 'image' && item.content.startsWith('http')
+            ? item.content
+            : undefined;
+    if (label !== 'image' && !imgUrl && !crop) return;
+
+    const list = byPage.get(pageNo) ?? [];
+    const bbox = Array.isArray(item.bbox_2d) ? item.bbox_2d.filter((n): n is number => typeof n === 'number') : undefined;
+    const caption = typeof item.caption === 'string' ? item.caption : undefined;
+    if (imgUrl || (crop && (crop.startsWith('http://') || crop.startsWith('https://')))) {
+      list.push({ imageId: `p${pageNo}_img_${idx + 1}`, url: imgUrl ?? crop, caption, bbox });
+    } else if (crop) {
+      const dataUriMatch = crop.match(/^data:([^;]+);base64,(.+)$/s);
+      list.push({
+        imageId: `p${pageNo}_img_${idx + 1}`,
+        mimeType: dataUriMatch?.[1],
+        base64: dataUriMatch ? dataUriMatch[2] : crop,
+        caption,
+        bbox,
+      });
+    }
+    if (list.length > 0) byPage.set(pageNo, list);
+  };
+
+  // 支持二维数组（每页一个数组）或扁平对象数组（含 page_index / page_number）
+  layoutDetails.forEach((entry, outerIdx) => {
+    if (Array.isArray(entry)) {
+      entry.forEach((item, innerIdx) => {
+        if (item && typeof item === 'object') {
+          pushItem(outerIdx + 1, item as Record<string, unknown>, innerIdx);
+        }
+      });
+    } else if (entry && typeof entry === 'object') {
+      const rec = entry as Record<string, unknown>;
+      const pageNo =
+        typeof rec.page_number === 'number'
+          ? rec.page_number
+          : typeof rec.page_index === 'number'
+            ? rec.page_index + 1
+            : 1;
+      pushItem(pageNo, rec, outerIdx);
+    }
+  });
+
+  return byPage;
+}
+
 function extractPagesFromMarkdown(markdown: string): OcrPageBlock[] {
   const trimmed = markdown.trim();
   if (!trimmed) return [];
@@ -95,13 +176,24 @@ export function createHttpOcrDriver(executor: ProtocolExecutor): OcrProviderDriv
           });
         }
         const json = (await res.json()) as {
-          result?: { layoutParsingResults?: Array<{ markdown?: { text?: string } }> };
+          result?: {
+            layoutParsingResults?: Array<{
+              markdown?: { text?: string; images?: Record<string, string> };
+            }>;
+          };
           md_content?: string;
         };
         const rawPages = json.result?.layoutParsingResults ?? [];
         const pages: OcrPageBlock[] =
           rawPages.length > 0
-            ? rawPages.map((p, idx) => ({ pageNumber: idx + 1, content: (p.markdown?.text ?? '').trim() }))
+            ? rawPages.map((p, idx) => {
+                const extractedImages = extractPaddleImages(p.markdown?.images);
+                return {
+                  pageNumber: idx + 1,
+                  content: (p.markdown?.text ?? '').trim(),
+                  ...(extractedImages ? { extractedImages } : {}),
+                };
+              })
             : extractPagesFromMarkdown(json.md_content ?? '');
         const markdown = pages.map((p) => p.content).join('\n\n---\n\n');
         return {
@@ -120,13 +212,18 @@ export function createHttpOcrDriver(executor: ProtocolExecutor): OcrProviderDriv
         if (!fileParam) {
           throw AppError.validation({ source: ['智谱 GLM-OCR 需要有效的图片/PDF URL 或文件内容'] });
         }
+        const body: Record<string, unknown> = {
+          model: input.providerModelId || 'glm-ocr',
+          file: fileParam,
+          return_crop_images: true,
+          ...(input.pageRange
+            ? { start_page_id: input.pageRange.start, end_page_id: input.pageRange.end }
+            : {}),
+        };
         const res = await fetch(url, {
           method: 'POST',
           headers: buildAuthHeaders(input.provider, 'application/json'),
-          body: JSON.stringify({
-            model: input.providerModelId || 'glm-ocr',
-            file: fileParam,
-          }),
+          body: JSON.stringify(body),
           signal: input.signal,
         });
         if (!res.ok) {
@@ -140,11 +237,17 @@ export function createHttpOcrDriver(executor: ProtocolExecutor): OcrProviderDriv
         }
         const json = (await res.json()) as {
           md_results?: string;
+          layout_details?: unknown;
           data_info?: { num_pages?: number };
           usage?: { prompt_tokens?: number; completion_tokens?: number };
         };
         const markdown = (json.md_results ?? '').trim();
-        const pages = extractPagesFromMarkdown(markdown);
+        const imagesByPage = extractZhipuLayoutImagesByPage(json.layout_details);
+        const basePages = extractPagesFromMarkdown(markdown);
+        const pages: OcrPageBlock[] = basePages.map((p) => {
+          const imgs = imagesByPage.get(p.pageNumber);
+          return imgs?.length ? { ...p, extractedImages: imgs } : p;
+        });
         return {
           markdown,
           pages,
@@ -187,11 +290,32 @@ export function createHttpOcrDriver(executor: ProtocolExecutor): OcrProviderDriv
           markdown?: string;
           content?: string;
           page_count?: number;
-          pages?: Array<{ page_number?: number; content?: string }>;
+          pages?: Array<{
+            page_number?: number;
+            content?: string;
+            images?: Array<{ id?: string; url?: string; base64?: string; mime_type?: string; caption?: string }>;
+          }>;
         };
         const markdown = (json.markdown ?? json.content ?? '').trim();
         const pages: OcrPageBlock[] = json.pages?.length
-          ? json.pages.map((p, i) => ({ pageNumber: p.page_number ?? i + 1, content: (p.content ?? '').trim() }))
+          ? json.pages.map((p, i) => {
+              const extractedImages: OcrExtractedImage[] | undefined = p.images?.length
+                ? p.images
+                    .filter((img) => Boolean(img.url || img.base64))
+                    .map((img, idx) => ({
+                      imageId: img.id ?? `aliyun_p${p.page_number ?? i + 1}_${idx + 1}`,
+                      url: img.url,
+                      base64: img.base64,
+                      mimeType: img.mime_type,
+                      caption: img.caption,
+                    }))
+                : undefined;
+              return {
+                pageNumber: p.page_number ?? i + 1,
+                content: (p.content ?? '').trim(),
+                ...(extractedImages?.length ? { extractedImages } : {}),
+              };
+            })
           : extractPagesFromMarkdown(markdown);
         return {
           markdown,

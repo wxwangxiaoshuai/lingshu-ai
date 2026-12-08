@@ -1,11 +1,15 @@
 import { AppError, type PermissionCode, type StorageAccessLevel } from '@lingshu/shared';
 
+export type FileSceneUploadMode = 'CLIENT_PRESIGN' | 'SERVER_ONLY';
+
 export interface FileScenePolicy {
   readonly bizDomain: string;
   readonly bizScene: string;
   readonly allowedMimeTypes: readonly string[];
   readonly maxSizeBytes: number;
   readonly accessLevel: StorageAccessLevel;
+  /** 上传模式：默认 CLIENT_PRESIGN；设为 SERVER_ONLY 时拒绝客户端 presignUpload/confirmUpload */
+  readonly uploadMode?: FileSceneUploadMode;
   readonly requiredPermission?: PermissionCode;
   /** 单租户未过期活跃 PENDING 文件上限（默认 50，防恶意刷预签名） */
   readonly maxPendingPerTenant?: number;

@@ -24,8 +24,8 @@ describe('@lingshu/shared jobs contracts', () => {
     }
   });
 
-  it('10 个周期守护任务元数据完整且全部采用东八区时区', () => {
-    expect(MAINTENANCE_JOB_DEFINITIONS).toHaveLength(10);
+  it('12 个周期守护任务元数据完整且全部采用东八区时区', () => {
+    expect(MAINTENANCE_JOB_DEFINITIONS).toHaveLength(12);
     const definedNames = new Set(MAINTENANCE_JOB_DEFINITIONS.map((d) => d.jobName));
     for (const name of Object.values(MAINTENANCE_JOB_NAMES)) {
       expect(definedNames.has(name)).toBe(true);
@@ -68,12 +68,16 @@ describe('@lingshu/shared jobs contracts', () => {
     expect(missingTenant.success).toBe(false);
   });
 
-  it('admin.jobs.read 与 admin.jobs.manage 仅授予 platform_admin', () => {
+  it('admin.jobs.read / admin.jobs.manage / admin.kb.read / admin.kb.manage 仅授予 platform_admin', () => {
     expect(hasPermission('platform_admin', 'admin.jobs.read')).toBe(true);
     expect(hasPermission('platform_admin', 'admin.jobs.manage')).toBe(true);
+    expect(hasPermission('platform_admin', 'admin.kb.read')).toBe(true);
+    expect(hasPermission('platform_admin', 'admin.kb.manage')).toBe(true);
     for (const role of ['tenant_owner', 'store_manager', 'store_operator'] as const) {
       expect(hasPermission(role, 'admin.jobs.read')).toBe(false);
       expect(hasPermission(role, 'admin.jobs.manage')).toBe(false);
+      expect(hasPermission(role, 'admin.kb.read')).toBe(false);
+      expect(hasPermission(role, 'admin.kb.manage')).toBe(false);
     }
   });
 });

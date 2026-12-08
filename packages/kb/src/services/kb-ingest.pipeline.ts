@@ -1,0 +1,761 @@
+import type { Redis } from 'ioredis';
+import {
+  AppError,
+  IdFactory,
+  KB_CONSTANTS,
+  PLATFORM_TENANT_ID,
+  SYSTEM_ROUTING_PROFILE_KEYS,
+  type FileId,
+  type HoldId,
+  type KbChildChunkId,
+  type KbDocumentId,
+  type KbIngestJobPayload,
+  type KbParentChunkId,
+  type Logger,
+  type TenantContext,
+} from '@lingshu/shared';
+import { kbDocumentRepository, kbRepository, withTenantTransaction, type LingShuDb } from '@lingshu/db';
+import type { FileQueryPort, FileService } from '@lingshu/core-domains/file';
+import type { AggregatedSubCallBreakdownItem, MeteringService } from '@lingshu/core-domains/catalog-pricing';
+import type { ModelRuntimeClient, ModerationItem, SubCallBillingContext } from '@lingshu/model-runtime';
+import type { TokenizerPort } from '../tokenizer/jieba.tokenizer.js';
+import { chunkParsedBlocks, type ParentChildDraft, type ParsedBlock } from '../ingest/chunker.js';
+import {
+  parseCsvBuffer,
+  parseDocxBuffer,
+  parseMarkdownToBlocks,
+  parseXlsxBuffer,
+} from '../ingest/document-parser.js';
+import { bridgeExtractedImages, fetchExtractedImageFromUrl, type RawExtractedImage } from '../ingest/image-bridge.js';
+import {
+  classifyPdfPage,
+  coalescePageRanges,
+  extractPdfPageRangeBuffer,
+  getPdfPageCount,
+  probePdfPages,
+} from '../ingest/pdf-router.js';
+import { acquireKbIngestSlot } from './kb-ingest-concurrency.js';
+
+export interface KbIngestPipelineDeps {
+  readonly db: LingShuDb;
+  readonly redis: Redis;
+  readonly modelRuntime: ModelRuntimeClient;
+  readonly meteringService: MeteringService;
+  readonly fileService: FileService;
+  readonly fileQueryPort: FileQueryPort;
+  readonly tokenizer: TokenizerPort;
+  readonly logger: Logger;
+  /** 可选自定义文件字节下载器（测试或内网场景注入；默认经 fileQueryPort 签发 URL 拉取） */
+  readonly downloadFileBuffer?: (
+    ctx: TenantContext,
+    fileId: FileId,
+  ) => Promise<{ readonly buffer: Buffer; readonly mimeType: string; readonly fileName: string }>;
+}
+
+export type KbIngestPipeline = ReturnType<typeof createKbIngestPipeline>;
+
+const VLM_IMAGE_PROMPT =
+  '请仔细阅读这张图片：1）逐字忠实抄录图片中的全部可见文字、价格、型号、日期与表格；2）用简洁准确的中文描述图片核心画面与商品信息，供知识库精准检索使用。禁止编造图中不存在的内容。';
+
+/** 知识库异步入库与聚合计费编排引擎（FR-02/03/04/05/06/09, BR-06/08） */
+export function createKbIngestPipeline(deps: KbIngestPipelineDeps) {
+  async function loadFileBuffer(
+    ctx: TenantContext,
+    fileId: FileId,
+  ): Promise<{ buffer: Buffer; mimeType: string; fileName: string }> {
+    if (deps.downloadFileBuffer) {
+      const res = await deps.downloadFileBuffer(ctx, fileId);
+      return { buffer: res.buffer, mimeType: res.mimeType, fileName: res.fileName };
+    }
+    const meta = await deps.fileQueryPort.getConfirmedFile(ctx.tenantId, fileId);
+    const { url } = await deps.fileQueryPort.getSignedReadUrl(ctx.tenantId, fileId, 300);
+    const res = await fetch(url);
+    if (!res.ok) {
+      throw AppError.of({
+        code: 'STORAGE_PROVIDER_UNAVAILABLE',
+        httpStatus: 503,
+        retryable: true,
+        message: `下载待解析文档失败（HTTP ${res.status}）`,
+      });
+    }
+    const arr = await res.arrayBuffer();
+    return { buffer: Buffer.from(arr), mimeType: meta.mimeType, fileName: meta.originalFileName };
+  }
+
+  async function describeImageViaVlm(params: {
+    ctx: TenantContext;
+    idemKey: string;
+    buffer: Buffer;
+    mimeType: string;
+    caption?: string;
+    billingContext?: SubCallBillingContext;
+    breakdown: AggregatedSubCallBreakdownItem[];
+  }): Promise<string> {
+    const dataUri = `data:${params.mimeType};base64,${params.buffer.toString('base64')}`;
+    const res = await deps.modelRuntime.chat.invoke(params.ctx, {
+      target: { mode: 'profile', profileKey: SYSTEM_ROUTING_PROFILE_KEYS.CHAT_GENERAL },
+      idempotencyKey: params.idemKey,
+      messages: [
+        { role: 'system', content: VLM_IMAGE_PROMPT },
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: params.caption ? `图片标题参考：${params.caption}` : '请解析此图片内容。' },
+            { type: 'image', imageUrl: dataUri, mimeType: params.mimeType },
+          ],
+        },
+      ],
+      maxOutputTokens: 1024,
+      billingContext: params.billingContext,
+    });
+    if (res.billingSummary) {
+      params.breakdown.push({
+        invocationId: res.meta.invocationId,
+        modelKey: res.meta.modelKey,
+        capabilityFamily: 'chat.invoke',
+        points: res.billingSummary.points,
+        costCnyMicros: res.billingSummary.costCnyMicros,
+      });
+    }
+    return res.text.trim();
+  }
+
+  async function estimatePages(
+    ctx: TenantContext,
+    payload: KbIngestJobPayload,
+    loadedFile?: { buffer: Buffer; mimeType: string; fileName: string },
+  ): Promise<number> {
+    if (payload.sourceType === 'IMAGE') return 1;
+    if (payload.sourceType === 'PLAIN_TEXT') {
+      return Math.max(1, Math.ceil((payload.plainText?.length ?? 0) / KB_CONSTANTS.CHARS_PER_ESTIMATED_PAGE));
+    }
+    if (payload.sourceType === 'QA_SET') {
+      const totalChars = (payload.qaItems ?? []).reduce(
+        (sum, q) => sum + q.question.length + q.answer.length + q.similarQuestions.join('').length,
+        0,
+      );
+      return Math.max(1, Math.ceil(totalChars / KB_CONSTANTS.CHARS_PER_ESTIMATED_PAGE));
+    }
+    if (loadedFile?.mimeType === 'application/pdf') {
+      const pages = await getPdfPageCount(loadedFile.buffer);
+      if (pages > KB_CONSTANTS.MAX_PDF_PAGES) {
+        throw AppError.of({
+          code: 'KB_GUARDRAIL_EXCEEDED',
+          httpStatus: 422,
+          message: `PDF 页数（${pages} 页）超过平台单文档上限（${KB_CONSTANTS.MAX_PDF_PAGES} 页），请拆分后上传`,
+        });
+      }
+      return Math.max(1, pages);
+    }
+    const approxChars = loadedFile ? Math.ceil(loadedFile.buffer.byteLength / 2) : 2000;
+    return Math.max(1, Math.ceil(approxChars / KB_CONSTANTS.CHARS_PER_ESTIMATED_PAGE));
+  }
+
+  async function parsePdfToBlocks(params: {
+    ctx: TenantContext;
+    payload: KbIngestJobPayload;
+    buffer: Buffer;
+    fileName: string;
+    maxVlmConcurrency: number;
+    billingContext?: SubCallBillingContext;
+    breakdown: AggregatedSubCallBreakdownItem[];
+  }): Promise<{ blocks: ParsedBlock[]; pageCount: number }> {
+    let probes;
+    try {
+      probes = await probePdfPages(params.buffer);
+    } catch {
+      const total = await getPdfPageCount(params.buffer);
+      probes = Array.from({ length: total }, (_, idx) => ({
+        pageNo: idx + 1,
+        extractedText: '',
+        nonWsChars: 0,
+        garbledCharRatio: 1,
+        hasImageOp: true,
+        hasMultiColumnOrTable: false,
+      }));
+    }
+
+    const pageMarkdownMap = new Map<number, string>();
+    const ocrPages: number[] = [];
+    for (const p of probes) {
+      if (classifyPdfPage(p, Boolean(params.payload.forceOcr)) === 'LOCAL_TEXT') {
+        pageMarkdownMap.set(p.pageNo, p.extractedText);
+      } else {
+        ocrPages.push(p.pageNo);
+      }
+    }
+
+    const rawImages: RawExtractedImage[] = [];
+    const ranges = coalescePageRanges(ocrPages, 20);
+    for (let rIdx = 0; rIdx < ranges.length; rIdx++) {
+      const range = ranges[rIdx]!;
+      const subBuf = await extractPdfPageRangeBuffer(params.buffer, range.start, range.end);
+      const ocrRes = await deps.modelRuntime.ocr.parse(params.ctx, {
+        target: { mode: 'profile', profileKey: SYSTEM_ROUTING_PROFILE_KEYS.DOC_OCR },
+        idempotencyKey: `kb_ocr:${params.payload.documentId}:v${params.payload.targetVersion}:r${rIdx}`,
+        source: {
+          buffer: subBuf,
+          mimeType: 'application/pdf',
+          fileName: params.fileName,
+        },
+        outputFormat: 'markdown',
+        // subBuf 已按区间拆分为 1..K 页子 PDF，严禁再传原文档绝对 pageRange，避免上游按绝对页码越界报错
+        estimatedPages: range.end - range.start + 1,
+        billingContext: params.billingContext,
+      });
+      params.breakdown.push({
+        invocationId: ocrRes.meta.invocationId,
+        modelKey: ocrRes.meta.modelKey,
+        capabilityFamily: 'ocr.parse',
+        points: ocrRes.billingSummary.points,
+        costCnyMicros: ocrRes.billingSummary.costCnyMicros,
+      });
+
+      for (let idx = 0; idx < ocrRes.pages.length; idx++) {
+        const p = ocrRes.pages[idx]!;
+        const realPageNo = range.start + idx;
+        pageMarkdownMap.set(realPageNo, p.content);
+        if (!p.extractedImages?.length) continue;
+        for (let imgIdx = 0; imgIdx < p.extractedImages.length; imgIdx++) {
+          const img = p.extractedImages[imgIdx]!;
+          const imageId = img.imageId ?? `pdf_p${realPageNo}_${imgIdx + 1}`;
+          if (img.base64) {
+            rawImages.push({
+              imageId,
+              buffer: Buffer.from(img.base64, 'base64'),
+              mimeType: img.mimeType ?? 'image/png',
+              pageNo: realPageNo,
+              caption: img.caption,
+            });
+          } else if (img.url) {
+            // 智谱 GLM-OCR / 阿里云 OCR / URL 模式 PaddleOCR 以 url 返回内嵌图，受控拉取并优雅降级
+            try {
+              const downloaded = await fetchExtractedImageFromUrl(img.url);
+              rawImages.push({
+                imageId,
+                buffer: downloaded.buffer,
+                mimeType: img.mimeType ?? downloaded.mimeType,
+                pageNo: realPageNo,
+                caption: img.caption,
+              });
+            } catch (err) {
+              deps.logger.warn(
+                {
+                  traceId: params.ctx.traceId,
+                  tenantId: params.ctx.tenantId,
+                  documentId: params.payload.documentId,
+                  pageNo: realPageNo,
+                  imageId,
+                  err,
+                },
+                '拉取 OCR 内嵌图 URL 失败，已降级跳过该子图',
+              );
+            }
+          }
+        }
+      }
+    }
+
+    const anchoredImages = await bridgeExtractedImages({
+      ctx: params.ctx,
+      documentId: params.payload.documentId,
+      images: rawImages,
+      fileService: deps.fileService,
+      maxConcurrency: params.maxVlmConcurrency,
+      describeImage: async (img) =>
+        describeImageViaVlm({
+          ctx: params.ctx,
+          idemKey: `kb_vlm:${params.payload.documentId}:v${params.payload.targetVersion}:${img.storageFileId}`,
+          buffer: img.buffer,
+          mimeType: img.mimeType,
+          caption: img.caption,
+          billingContext: params.billingContext,
+          breakdown: params.breakdown,
+        }),
+    });
+
+    const blocks: ParsedBlock[] = [];
+    for (let pageNo = 1; pageNo <= probes.length; pageNo++) {
+      const md = pageMarkdownMap.get(pageNo) ?? '';
+      if (md) blocks.push(...parseMarkdownToBlocks(md, pageNo));
+      for (const img of anchoredImages.filter((a) => a.pageNo === pageNo)) {
+        blocks.push({
+          kind: 'IMAGE',
+          text: img.vlmDescription,
+          pageNo,
+          assetRef: {
+            storageFileId: img.storageFileId,
+            caption: img.caption,
+            vlmDescription: img.vlmDescription,
+          },
+        });
+      }
+    }
+
+    return { blocks, pageCount: probes.length };
+  }
+
+  async function parseDocumentToDrafts(params: {
+    ctx: TenantContext;
+    payload: KbIngestJobPayload;
+    loadedFile?: { buffer: Buffer; mimeType: string; fileName: string };
+    maxVlmConcurrency: number;
+    billingContext?: SubCallBillingContext;
+    breakdown: AggregatedSubCallBreakdownItem[];
+  }): Promise<{ drafts: ParentChildDraft[]; pageCount: number; charCount: number }> {
+    const { payload, loadedFile } = params;
+    let blocks: ParsedBlock[] = [];
+    let pageCount = 1;
+
+    if (payload.sourceType === 'PLAIN_TEXT') {
+      blocks = parseMarkdownToBlocks(payload.plainText ?? '');
+    } else if (payload.sourceType === 'QA_SET') {
+      blocks = (payload.qaItems ?? []).map((item) => ({
+        kind: 'QA',
+        text: `${item.question}\n${item.answer}`,
+        qa: {
+          question: item.question,
+          similarQuestions: item.similarQuestions,
+          answer: item.answer,
+          attachmentFileIds: item.attachmentFileIds,
+          metadata: item.metadata,
+          effectiveFrom: item.effectiveFrom ? new Date(item.effectiveFrom) : null,
+          expiresAt: item.expiresAt ? new Date(item.expiresAt) : null,
+        },
+      }));
+    } else if (payload.sourceType === 'IMAGE' && loadedFile && payload.storageFileId) {
+      const vlmDesc = await describeImageViaVlm({
+        ctx: params.ctx,
+        idemKey: `kb_img_vlm:${payload.documentId}:v${payload.targetVersion}`,
+        buffer: loadedFile.buffer,
+        mimeType: loadedFile.mimeType,
+        billingContext: params.billingContext,
+        breakdown: params.breakdown,
+      });
+      let fullText = vlmDesc;
+      if (payload.imageParseMode === 'HIGH_DENSITY_OCR') {
+        const ocrRes = await deps.modelRuntime.ocr.parse(params.ctx, {
+          target: { mode: 'profile', profileKey: SYSTEM_ROUTING_PROFILE_KEYS.DOC_OCR },
+          idempotencyKey: `kb_img_ocr:${payload.documentId}:v${payload.targetVersion}`,
+          source: { buffer: loadedFile.buffer, mimeType: loadedFile.mimeType, fileName: loadedFile.fileName },
+          outputFormat: 'markdown',
+          estimatedPages: 1,
+          billingContext: params.billingContext,
+        });
+        params.breakdown.push({
+          invocationId: ocrRes.meta.invocationId,
+          modelKey: ocrRes.meta.modelKey,
+          capabilityFamily: 'ocr.parse',
+          points: ocrRes.billingSummary.points,
+          costCnyMicros: ocrRes.billingSummary.costCnyMicros,
+        });
+        if (ocrRes.markdown.trim()) fullText = `${vlmDesc}\n\n${ocrRes.markdown.trim()}`;
+      }
+      blocks = [
+        {
+          kind: 'IMAGE',
+          text: fullText,
+          pageNo: 1,
+          assetRef: {
+            storageFileId: payload.storageFileId,
+            caption: loadedFile.fileName,
+            vlmDescription: fullText,
+          },
+        },
+      ];
+    } else if (payload.sourceType === 'FILE' && loadedFile) {
+      const mime = loadedFile.mimeType.toLowerCase();
+      if (mime === 'application/pdf') {
+        const pdfRes = await parsePdfToBlocks({
+          ctx: params.ctx,
+          payload,
+          buffer: loadedFile.buffer,
+          fileName: loadedFile.fileName,
+          maxVlmConcurrency: params.maxVlmConcurrency,
+          billingContext: params.billingContext,
+          breakdown: params.breakdown,
+        });
+        blocks = pdfRes.blocks;
+        pageCount = pdfRes.pageCount;
+      } else if (mime.includes('wordprocessingml')) {
+        const docx = await parseDocxBuffer(loadedFile.buffer);
+        blocks = [...docx.blocks];
+        const anchored = await bridgeExtractedImages({
+          ctx: params.ctx,
+          documentId: payload.documentId,
+          images: docx.extractedImages,
+          fileService: deps.fileService,
+          maxConcurrency: params.maxVlmConcurrency,
+          describeImage: async (img) =>
+            describeImageViaVlm({
+              ctx: params.ctx,
+              idemKey: `kb_vlm:${payload.documentId}:v${payload.targetVersion}:${img.storageFileId}`,
+              buffer: img.buffer,
+              mimeType: img.mimeType,
+              caption: img.caption,
+              billingContext: params.billingContext,
+              breakdown: params.breakdown,
+            }),
+        });
+        for (const img of anchored) {
+          blocks.push({
+            kind: 'IMAGE',
+            text: img.vlmDescription,
+            assetRef: {
+              storageFileId: img.storageFileId,
+              caption: img.caption,
+              vlmDescription: img.vlmDescription,
+            },
+          });
+        }
+      } else if (mime.includes('spreadsheetml')) {
+        blocks = await parseXlsxBuffer(loadedFile.buffer);
+      } else if (mime === 'text/csv') {
+        blocks = parseCsvBuffer(loadedFile.buffer, loadedFile.fileName);
+      } else {
+        blocks = parseMarkdownToBlocks(loadedFile.buffer.toString('utf8'));
+      }
+    }
+
+    const drafts = chunkParsedBlocks(blocks);
+    const charCount = drafts.reduce((sum, d) => sum + d.content.length, 0);
+    return { drafts, pageCount, charCount };
+  }
+
+  async function runModerationFailClose(params: {
+    ctx: TenantContext;
+    documentId: KbDocumentId;
+    targetVersion: number;
+    drafts: readonly ParentChildDraft[];
+    billingContext?: SubCallBillingContext;
+    breakdown: AggregatedSubCallBreakdownItem[];
+  }): Promise<{ passed: boolean; reasonSummary?: string; categories?: unknown }> {
+    const items: ModerationItem[] = [];
+    for (const d of params.drafts) {
+      if (d.content.trim()) items.push({ type: 'text', text: d.content.slice(0, 4000) });
+      for (const a of d.assets ?? []) {
+        items.push({ type: 'image', cosFileId: a.storageFileId });
+      }
+    }
+    if (items.length === 0) return { passed: true };
+
+    const BATCH_SIZE = 16;
+    for (let i = 0; i < items.length; i += BATCH_SIZE) {
+      const batch = items.slice(i, i + BATCH_SIZE);
+      const res = await deps.modelRuntime.moderation.check(params.ctx, {
+        target: { mode: 'profile', profileKey: SYSTEM_ROUTING_PROFILE_KEYS.SAFETY_MODERATION },
+        idempotencyKey: `kb_mod:${params.documentId}:v${params.targetVersion}:b${i}`,
+        items: batch,
+        billingContext: params.billingContext,
+      });
+      params.breakdown.push({
+        invocationId: res.meta.invocationId,
+        modelKey: res.meta.modelKey,
+        capabilityFamily: 'moderation.check',
+        points: res.billingSummary.points,
+        costCnyMicros: res.billingSummary.costCnyMicros,
+      });
+      // FR-04 / BR-06 Fail-Close：任一 block 或 review 立即阻断整篇入库
+      if (res.decision !== 'pass') {
+        return { passed: false, reasonSummary: res.reasonSummary, categories: res.categories };
+      }
+    }
+    return { passed: true };
+  }
+
+  async function settleAggregated(
+    ctx: TenantContext,
+    holdId: HoldId,
+    breakdown: readonly AggregatedSubCallBreakdownItem[],
+  ): Promise<void> {
+    const actualPoints = breakdown.reduce((s, i) => s + i.points, 0);
+    const costCnyMicros = breakdown.reduce((s, i) => s + i.costCnyMicros, 0);
+    await deps.meteringService.settleAggregatedCommit(ctx, {
+      holdId,
+      actualPoints,
+      costCnyMicros,
+      breakdown,
+    });
+  }
+
+  return {
+    async executeIngestJob(ctx: TenantContext, payload: KbIngestJobPayload): Promise<void> {
+      const isPlatform = ctx.tenantId === PLATFORM_TENANT_ID;
+      const slot = isPlatform
+        ? { limit: 10, release: async () => undefined }
+        : await acquireKbIngestSlot(deps.redis, ctx, `${payload.documentId}:v${payload.targetVersion}`);
+
+      const breakdown: AggregatedSubCallBreakdownItem[] = [];
+      let holdId: HoldId | null = null;
+      let renewTimer: ReturnType<typeof setInterval> | null = null;
+
+      try {
+        const kb = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+          kbRepository.findById(tx, ctx.tenantId, payload.kbId),
+        );
+        if (!kb) return;
+
+        const loadedFile = payload.storageFileId ? await loadFileBuffer(ctx, payload.storageFileId) : undefined;
+        const estimatedPages = await estimatePages(ctx, payload, loadedFile);
+
+        if (!isPlatform) {
+          const hold = await deps.meteringService.estimateAndHold(ctx, {
+            meterKey: 'kb.ingest',
+            idempotencyKey: `kb_ingest:${payload.documentId}:v${payload.targetVersion}`,
+            estimatedUsage: { mode: 'FLAT_UNIT', quantity: estimatedPages },
+            ttlSeconds: 300,
+            bizRefId: payload.documentId,
+          });
+          holdId = hold.holdId;
+          await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+            kbDocumentRepository.updateDocument(tx, ctx.tenantId, payload.documentId, { activeHoldId: hold.holdId }),
+          );
+          renewTimer = setInterval(() => {
+            void deps.meteringService.renewHold(ctx, { holdId: hold.holdId, extendSeconds: 120 }).catch((err) => {
+              deps.logger.warn({ traceId: ctx.traceId, holdId: hold.holdId, err }, 'kb.ingest Hold 心跳续期失败');
+            });
+          }, 60_000);
+        }
+
+        const billingContext: SubCallBillingContext | undefined = holdId
+          ? { mode: 'AGGREGATE_TO_PARENT', parentBizKey: 'kb.ingest', parentHoldId: holdId }
+          : undefined;
+
+        // 1) 解析与防碎片化切片
+        await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+          kbDocumentRepository.updateDocument(tx, ctx.tenantId, payload.documentId, {
+            status: 'PARSING',
+            errorCode: null,
+            errorMessage: null,
+          }),
+        );
+        const { drafts, pageCount, charCount } = await parseDocumentToDrafts({
+          ctx,
+          payload,
+          loadedFile,
+          maxVlmConcurrency: Math.min(3, slot.limit),
+          billingContext,
+          breakdown,
+        });
+
+        // 2) 多模态安全审核（Fail-Close）
+        await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+          kbDocumentRepository.updateDocument(tx, ctx.tenantId, payload.documentId, { status: 'MODERATION' }),
+        );
+        const mod = await runModerationFailClose({
+          ctx,
+          documentId: payload.documentId,
+          targetVersion: payload.targetVersion,
+          drafts,
+          billingContext,
+          breakdown,
+        });
+        if (!mod.passed) {
+          await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+            kbDocumentRepository.updateDocument(tx, ctx.tenantId, payload.documentId, {
+              status: 'REJECTED_UNSAFE',
+              errorCode: 'KB_DOCUMENT_UNSAFE',
+              errorMessage: mod.reasonSummary ?? '文档内容未通过平台内容安全审核',
+              moderationReasonJson: { reasonSummary: mod.reasonSummary, categories: mod.categories },
+              activeHoldId: null,
+            }),
+          );
+          // 违规驳回按已消耗子调用实算结算（方案 A 防白嫖）
+          if (holdId) await settleAggregated(ctx, holdId, breakdown);
+          return;
+        }
+
+        // 3) 批量向量化
+        await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+          kbDocumentRepository.updateDocument(tx, ctx.tenantId, payload.documentId, { status: 'EMBEDDING' }),
+        );
+
+        const parentRows: Array<{ id: KbParentChunkId; draft: ParentChildDraft; index: number }> = drafts.map(
+          (draft, index) => ({ id: IdFactory.kbParentChunk(), draft, index }),
+        );
+        const flatChildren: Array<{
+          id: KbChildChunkId;
+          parentId: KbParentChunkId;
+          chunkIndex: number;
+          chunkType: ParentChildDraft['chunkType'];
+          sectionPath: readonly string[];
+          pageNo?: number;
+          content: string;
+          effectiveFrom?: Date | null;
+          expiresAt?: Date | null;
+        }> = [];
+
+        for (const p of parentRows) {
+          p.draft.children.forEach((child, cIdx) => {
+            flatChildren.push({
+              id: IdFactory.kbChildChunk(),
+              parentId: p.id,
+              chunkIndex: cIdx,
+              chunkType: p.draft.chunkType,
+              sectionPath: p.draft.sectionPath,
+              pageNo: child.pageNo,
+              content: child.content,
+              effectiveFrom: p.draft.effectiveFrom,
+              expiresAt: p.draft.expiresAt,
+            });
+          });
+        }
+
+        const vectorsByChildId = new Map<string, readonly number[]>();
+        let resolvedModelKey = kb.embeddingModelKey;
+        let resolvedDimensions = kb.embeddingDimensions;
+        const EMB_BATCH = 32;
+        for (let i = 0; i < flatChildren.length; i += EMB_BATCH) {
+          const batch = flatChildren.slice(i, i + EMB_BATCH);
+          const embRes = await deps.modelRuntime.embedding.embedBatch(ctx, {
+            // 与检索/Re-index/切片微调保持一致：知识库已绑定具体向量模型键时直连，避免与全局 Profile 错位
+            target:
+              kb.embeddingModelKey && kb.embeddingModelKey !== 'embedding.default'
+                ? { mode: 'model', modelKey: kb.embeddingModelKey }
+                : { mode: 'profile', profileKey: SYSTEM_ROUTING_PROFILE_KEYS.KB_EMBEDDING },
+            idempotencyKey: `kb_emb:${payload.documentId}:v${payload.targetVersion}:b${i}`,
+            texts: batch.map((c) => c.content),
+            dimensions: kb.embeddingDimensions,
+            billingContext,
+          });
+          resolvedModelKey = embRes.meta.modelKey;
+          resolvedDimensions = embRes.dimensions;
+          breakdown.push({
+            invocationId: embRes.meta.invocationId,
+            modelKey: embRes.meta.modelKey,
+            capabilityFamily: 'embedding.embedBatch',
+            points: embRes.billingSummary.points,
+            costCnyMicros: embRes.billingSummary.costCnyMicros,
+          });
+          batch.forEach((c, idx) => {
+            if (embRes.vectors[idx]) vectorsByChildId.set(c.id, embRes.vectors[idx]!);
+          });
+        }
+
+        // 4) 单事务原子落库父/子切片、向量、资产 + 切换 active_version + 淘汰旧版本
+        await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+          const currentDoc = await kbDocumentRepository.findDocumentById(tx, ctx.tenantId, payload.documentId);
+          if (!currentDoc) return;
+          const isFirstReady = currentDoc.activeVersion === 0;
+
+          await kbDocumentRepository.insertParentChunks(
+            tx,
+            ctx.tenantId,
+            parentRows.map((p) => ({
+              id: p.id,
+              kbId: payload.kbId,
+              documentId: payload.documentId,
+              docVersion: payload.targetVersion,
+              chunkIndex: p.index,
+              chunkType: p.draft.chunkType,
+              sectionPath: p.draft.sectionPath,
+              pageStart: p.draft.pageStart ?? null,
+              pageEnd: p.draft.pageEnd ?? null,
+              content: p.draft.content,
+              qaQuestion: p.draft.qaQuestion ?? null,
+              qaSimilarQuestions: p.draft.qaSimilarQuestions ?? [],
+              qaAnswer: p.draft.qaAnswer ?? null,
+              metadataJson: p.draft.metadata ?? currentDoc.metadataJson,
+              effectiveFrom: p.draft.effectiveFrom ?? currentDoc.effectiveFrom,
+              expiresAt: p.draft.expiresAt ?? currentDoc.expiresAt,
+            })),
+          );
+
+          await kbDocumentRepository.insertChildChunks(
+            tx,
+            ctx.tenantId,
+            flatChildren.map((c) => ({
+              id: c.id,
+              kbId: payload.kbId,
+              documentId: payload.documentId,
+              parentChunkId: c.parentId,
+              docVersion: payload.targetVersion,
+              chunkIndex: c.chunkIndex,
+              chunkType: c.chunkType,
+              sectionPath: c.sectionPath,
+              pageNo: c.pageNo ?? null,
+              content: c.content,
+              tokenString: deps.tokenizer.tokenizeForIndex(c.content),
+              effectiveFrom: c.effectiveFrom ?? currentDoc.effectiveFrom,
+              expiresAt: c.expiresAt ?? currentDoc.expiresAt,
+            })),
+          );
+
+          await kbDocumentRepository.insertChunkVectors(
+            tx,
+            ctx.tenantId,
+            flatChildren
+              .filter((c) => vectorsByChildId.has(c.id))
+              .map((c) => ({
+                id: IdFactory.kbChunkVector(),
+                kbId: payload.kbId,
+                documentId: payload.documentId,
+                childChunkId: c.id,
+                docVersion: payload.targetVersion,
+                indexVersion: kb.activeIndexVersion,
+                embeddingModelKey: resolvedModelKey,
+                embeddingDimensions: resolvedDimensions,
+                embedding: vectorsByChildId.get(c.id)!,
+              })),
+          );
+
+          const assetsToInsert = parentRows.flatMap((p) =>
+            (p.draft.assets ?? []).map((a, sIdx) => ({
+              id: IdFactory.kbChunkAsset(),
+              kbId: payload.kbId,
+              documentId: payload.documentId,
+              parentChunkId: p.id,
+              docVersion: payload.targetVersion,
+              mediaType: 'IMAGE' as const,
+              storageFileId: a.storageFileId,
+              pageNo: a.pageNo ?? null,
+              caption: a.caption ?? null,
+              vlmDescription: a.vlmDescription ?? null,
+              sortOrder: sIdx,
+            })),
+          );
+          await kbDocumentRepository.insertChunkAssets(tx, ctx.tenantId, assetsToInsert);
+
+          await kbDocumentRepository.updateDocument(tx, ctx.tenantId, payload.documentId, {
+            status: 'READY',
+            activeVersion: payload.targetVersion,
+            pageCount,
+            charCount,
+            activeHoldId: null,
+          });
+          await kbDocumentRepository.retirePreviousVersions(tx, ctx.tenantId, payload.documentId, payload.targetVersion);
+
+          await kbRepository.adjustStats(tx, ctx.tenantId, payload.kbId, {
+            docCount: isFirstReady ? 1 : 0,
+            chunkCount: parentRows.length,
+            storageBytes: isFirstReady ? currentDoc.fileSizeBytes : 0,
+          });
+        });
+
+        // 5) 聚合结算（方案 A 单笔多退少补）
+        if (holdId) await settleAggregated(ctx, holdId, breakdown);
+      } catch (err) {
+        const errorCode = err instanceof AppError ? err.code : 'SYS_INTERNAL_ERROR';
+        const errorMessage = err instanceof AppError ? err.message : '文档解析入库发生系统异常，请重试';
+        await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+          kbDocumentRepository.updateDocument(tx, ctx.tenantId, payload.documentId, {
+            status: 'FAILED',
+            errorCode,
+            errorMessage: errorMessage.slice(0, 240),
+            activeHoldId: null,
+          }),
+        ).catch(() => undefined);
+        // 系统异常按 freeOnFailure=true 全额免单释放预冻结
+        if (holdId) {
+          await deps.meteringService
+            .releaseHold(ctx, { holdId, failureReason: 'KB_INGEST_SYSTEM_FAILURE' })
+            .catch((e) => deps.logger.warn({ traceId: ctx.traceId, holdId, err: e }, 'kb.ingest 异常释放 Hold 失败'));
+        }
+        throw err;
+      } finally {
+        if (renewTimer) clearInterval(renewTimer);
+        await slot.release();
+      }
+    },
+  };
+}
