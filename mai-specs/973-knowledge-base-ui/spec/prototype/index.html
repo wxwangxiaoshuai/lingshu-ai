@@ -1,0 +1,737 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>灵枢 AI · 企业级知识库双端工作台（973 静态高保真原型）</title>
+  <link rel="stylesheet" href="../../../_ui/base.css" />
+  <style>
+    body { padding-bottom: 56px; }
+    .app { display: flex; min-height: 100vh; }
+    .sidebar { width: 224px; background: var(--surface); border-right: 1px solid var(--hairline); padding: 16px 12px; display: flex; flex-direction: column; gap: 4px; flex-shrink: 0; }
+    .brand { display: flex; align-items: center; gap: 8px; padding: 6px 8px 14px; font-weight: 600; font-size: 15px; }
+    .brand-dot { width: 22px; height: 22px; border-radius: 6px; background: linear-gradient(135deg, #1a66ff, #00d6b9); }
+    .nav-group { font-size: 11px; color: var(--subtle); padding: 10px 8px 4px; }
+    .nav-item { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border-radius: var(--r-md); color: var(--muted); font-size: 13px; cursor: pointer; }
+    .nav-item.active { background: var(--brand-subtle); color: var(--brand-action); font-weight: 500; }
+    .main { flex: 1; min-width: 0; padding: 20px 24px; display: flex; flex-direction: column; gap: 16px; }
+    .page-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    .tabs { display: flex; gap: 24px; border-bottom: 1px solid var(--outline); }
+    .tab { padding: 10px 2px; font-size: 14px; color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; background: none; border-top: 0; border-left: 0; border-right: 0; font-family: inherit; }
+    .tab.active { color: var(--brand-action); border-bottom-color: var(--brand); font-weight: 500; }
+    .split { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 16px; align-items: start; }
+    .kb-list { padding: 12px; display: flex; flex-direction: column; gap: 6px; }
+    .kb-group-title { font-size: 12px; color: var(--subtle); padding: 8px 8px 2px; display: flex; justify-content: space-between; }
+    .kb-item { padding: 9px 10px; border-radius: var(--r-lg); cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 8px; border: 1px solid transparent; }
+    .kb-item:hover { background: var(--surface-hover); }
+    .kb-item.active { background: var(--brand-subtle); border-color: rgba(26,102,255,.18); }
+    .kb-item.active .kb-name { color: var(--brand-action); font-weight: 500; }
+    .kb-name { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .work { padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+    .work-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .seg { display: inline-flex; padding: 2px; background: var(--surface-subtle); border-radius: var(--r-md); border: 1px solid var(--hairline); }
+    .seg button { height: 28px; padding: 0 12px; border: 0; background: transparent; border-radius: 4px; font-size: 13px; color: var(--muted); cursor: pointer; font-family: inherit; }
+    .seg button.active { background: var(--surface); color: var(--brand-action); font-weight: 500; box-shadow: 0 0 0 1px rgba(26,102,255,.2); }
+    .table-wrap { overflow-x: auto; border: 1px solid var(--hairline); border-radius: var(--r-lg); }
+    .act-cell { white-space: nowrap; display: flex; gap: 4px; justify-content: flex-end; }
+    .btn-text { background: transparent; border: 0; color: var(--brand-action); font-size: 13px; padding: 4px 6px; border-radius: 4px; cursor: pointer; font-family: inherit; }
+    .btn-text:hover { background: var(--brand-subtle); }
+    .btn-danger-outline { background: transparent; border: 1px solid rgba(208,63,59,.35); color: var(--danger); font-size: 12px; padding: 3px 8px; border-radius: 4px; cursor: pointer; font-family: inherit; }
+    .btn-danger-outline:hover { background: var(--danger-bg); }
+    .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    .stat { padding: 14px 16px; }
+    .stat-val { font-size: 24px; font-weight: 600; margin-top: 4px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+    .catalog-card { padding: 16px; display: flex; flex-direction: column; gap: 10px; justify-content: space-between; }
+    .hit-card { padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+    .thumb-row { display: flex; gap: 10px; flex-wrap: wrap; }
+    .thumb { width: 136px; border: 1px solid var(--outline); border-radius: var(--r-lg); overflow: hidden; background: var(--workspace); cursor: pointer; }
+    .thumb-img { height: 76px; background: linear-gradient(135deg, #e8f0ff 0%, #f5f6f7 60%, #d9f5d6 100%); display: flex; align-items: center; justify-content: center; font-size: 12px; color: var(--brand-action); }
+    .thumb-cap { padding: 6px 8px; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .diag { background: var(--workspace); border: 1px solid var(--hairline); border-radius: var(--r-lg); padding: 10px 12px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; font-size: 12px; }
+    .bar { height: 5px; border-radius: 3px; background: var(--outline); margin-top: 4px; overflow: hidden; }
+    .bar > i { display: block; height: 100%; background: var(--brand); }
+    .pulse { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--brand); margin-right: 5px; }
+    .chunk-card { border: 1px solid var(--outline); border-radius: var(--r-lg); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
+    .modal-wrap { position: fixed; inset: 0; background: rgba(31,35,41,.36); display: flex; align-items: center; justify-content: center; z-index: 60; }
+    .modal { width: 520px; max-width: 92vw; background: var(--surface); border-radius: var(--r-xl); box-shadow: var(--shadow-3); overflow: hidden; }
+    .modal header, .modal footer { padding: 14px 20px; border-bottom: 1px solid var(--hairline); display: flex; justify-content: space-between; align-items: center; }
+    .modal footer { border-top: 1px solid var(--hairline); border-bottom: 0; justify-content: flex-end; gap: 8px; }
+    .modal .body { padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; }
+    .dropzone { border: 1px dashed var(--control-outline); border-radius: var(--r-lg); padding: 22px; text-align: center; background: var(--workspace); }
+    .toast { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); background: var(--surface); border: 1px solid var(--outline); box-shadow: var(--shadow-3); border-radius: var(--r-lg); padding: 9px 16px; font-size: 13px; z-index: 120; }
+    .row-flex { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  </style>
+</head>
+<body>
+  <!-- ==================== 商家端 /knowledge ==================== -->
+  <div id="view-merchant" class="app">
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-dot"></span>灵枢 AI · 商家端</div>
+      <div class="nav-group">经营中枢</div>
+      <div class="nav-item">AI 经营总管家</div>
+      <div class="nav-item">经营驾驶舱</div>
+      <div class="nav-group">数字员工</div>
+      <div class="nav-item">数字员工团队</div>
+      <div class="nav-item">审批中心</div>
+      <div class="nav-item active">知识库</div>
+      <div class="nav-group">设置</div>
+      <div class="nav-item">合规与词库</div>
+      <div class="nav-item">订阅与账本</div>
+    </aside>
+
+    <main class="main">
+      <div class="page-head">
+        <div>
+          <h1 class="h1">知识库</h1>
+          <div class="label">维护品牌资料、门店知识、标准 Q&A 与平台行业库，为数字员工提供精准检索依据。</div>
+        </div>
+      </div>
+
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-mtab="content" onclick="switchMerchantTab('content')">知识库</button>
+        <button class="tab" data-mtab="catalog" onclick="switchMerchantTab('catalog')">平台行业库</button>
+        <button class="tab" data-mtab="sandbox" onclick="switchMerchantTab('sandbox')">召回测试</button>
+        <button class="tab" data-mtab="analytics" onclick="switchMerchantTab('analytics')">效果洞察</button>
+      </div>
+
+      <!-- Tab 1: 知识库 Master-Detail -->
+      <section id="mtab-content" class="split">
+        <div class="canvas-card kb-list">
+          <button class="btn" style="width:100%;justify-content:center;margin-bottom:4px" onclick="openModal('modal-new-kb')">+ 新建知识库</button>
+          <div class="kb-group-title"><span>品牌通用</span><span class="mono">2</span></div>
+          <div class="kb-item active" data-kb="brand" onclick="selectMerchantKb('brand')">
+            <span class="kb-name">品牌项目与价目手册</span>
+            <span class="pill mute mono">12</span>
+          </div>
+          <div class="kb-item" data-kb="sop" onclick="selectMerchantKb('sop')">
+            <span class="kb-name">企微私域客服标准话术</span>
+            <span class="pill mute mono">8</span>
+          </div>
+
+          <div id="merchant-store-group">
+            <div class="kb-group-title"><span>门店专属</span><span class="mono">1</span></div>
+            <div class="kb-item" data-kb="store" onclick="selectMerchantKb('store')">
+              <span class="kb-name">静安旗舰店 · 停车与预约</span>
+              <span class="pill mute mono">5</span>
+            </div>
+          </div>
+
+          <div class="kb-group-title"><span>已挂载平台库</span><span class="mono">1</span></div>
+          <div class="kb-item" data-kb="platform" onclick="selectMerchantKb('platform')">
+            <span class="kb-name">医美轻光电术后护理常识</span>
+            <span class="pill info">只读</span>
+          </div>
+        </div>
+
+        <div class="canvas-card work">
+          <div class="work-head">
+            <div class="row-flex">
+              <h2 class="h2" id="m-kb-title">品牌项目与价目手册</h2>
+              <span class="pill info" id="m-kb-scope">品牌通用</span>
+              <span class="label mono" id="m-kb-meta">1024 维 · 4 秒静默刷新解析中文档</span>
+            </div>
+            <div class="row-flex">
+              <div class="seg">
+                <button class="active" id="seg-doc" onclick="switchSubView('doc')">文档资料</button>
+                <button id="seg-qa" onclick="switchSubView('qa')">标准 Q&A</button>
+              </div>
+              <button class="btn primary" id="m-primary-act" onclick="openDrawer('drawer-upload')">上传资料</button>
+            </div>
+          </div>
+
+          <div id="m-readonly-banner" class="banner" hidden>
+            <span id="m-readonly-text">平台官方行业库为只读资产，可查阅资料并参与数字员工检索，如需调整可取消挂载或补充自有资料。</span>
+            <button id="m-unmount-btn" class="btn-danger-outline" onclick="showToast('已确认取消挂载，该官方库已从召回范围移除')">取消挂载</button>
+          </div>
+
+          <div id="m-credit-banner" class="banner warn" hidden>
+            <span>当前算力积分不足或账户已冻结，暂无法执行入库或召回测试。</span>
+            <button class="btn primary" onclick="showToast('即将跳转至 /settings/billing 订阅与账本')">前往订阅与账本</button>
+          </div>
+
+          <!-- 文档列表 -->
+          <div id="subview-doc" class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>文档标题</th>
+                  <th>来源</th>
+                  <th>状态</th>
+                  <th>大小 / 页数</th>
+                  <th>有效期</th>
+                  <th>更新时间</th>
+                  <th style="text-align:right">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr class="row">
+                  <td><strong>2026 春季光电项目价目表.pdf</strong></td>
+                  <td>文件</td>
+                  <td><span class="pill ok">已就绪</span></td>
+                  <td class="mono">4.2 MB · 18 页</td>
+                  <td class="mono muted">长期有效</td>
+                  <td class="mono muted">12-08 18:20</td>
+                  <td>
+                    <div class="act-cell">
+                      <button class="btn-text" onclick="openDrawer('drawer-chunks')">查看切片</button>
+                      <button class="btn-text m-write" onclick="openDrawer('drawer-upload')">覆盖版本</button>
+                      <button class="btn-text" onclick="showToast('正在获取受控下载链接…')">下载</button>
+                      <button class="btn-danger-outline m-write" onclick="showToast('弹出删除确认框')">删除</button>
+                    </div>
+                  </td>
+                </tr>
+                <tr class="row">
+                  <td><strong>双十二会员储值活动海报.png</strong></td>
+                  <td>图片</td>
+                  <td><span class="pill info"><span class="pulse"></span>解析中</span></td>
+                  <td class="mono">3.1 MB</td>
+                  <td class="mono muted">至 12-31</td>
+                  <td class="mono muted">刚刚</td>
+                  <td>
+                    <div class="act-cell">
+                      <button class="btn-text" disabled>查看切片</button>
+                    </div>
+                  </td>
+                </tr>
+                <tr class="row">
+                  <td><strong>旧版供应商扫描合同.pdf</strong></td>
+                  <td>文件</td>
+                  <td><span class="pill bad">处理失败</span><div class="label" style="color:var(--danger)">OCR 超时：扫描件分辨率过低</div></td>
+                  <td class="mono">18.6 MB · 42 页</td>
+                  <td class="mono muted">长期有效</td>
+                  <td class="mono muted">12-08 14:05</td>
+                  <td>
+                    <div class="act-cell">
+                      <button class="btn-text m-write" onclick="showToast('已重新入队解析，状态更新为排队中')">重试</button>
+                      <button class="btn-danger-outline m-write" onclick="showToast('弹出删除确认框')">删除</button>
+                    </div>
+                  </td>
+                </tr>
+                <tr class="row">
+                  <td><strong>夸大疗效宣传文案草稿.txt</strong></td>
+                  <td>纯文本</td>
+                  <td><span class="pill bad">审核未通过</span><div class="label" style="color:var(--danger)">内容未通过安全审核，已阻止入库</div></td>
+                  <td class="mono">12 KB</td>
+                  <td class="mono muted">长期有效</td>
+                  <td class="mono muted">12-07 20:11</td>
+                  <td>
+                    <div class="act-cell">
+                      <button class="btn-danger-outline m-write" onclick="showToast('弹出删除确认框')">删除</button>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Q&A 列表 -->
+          <div id="subview-qa" hidden>
+            <div class="row-flex" style="justify-content:space-between;margin-bottom:10px">
+              <span class="label">共 <strong class="mono">36</strong> 条标准问答，高置信命中将优先直答</span>
+              <div class="row-flex">
+                <button class="btn" onclick="showToast('已开始导出 CSV 文件')">导出 CSV</button>
+                <button class="btn" onclick="showToast('已开始导出 JSON 文件')">导出 JSON</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>标准问</th><th>相似问</th><th>标准答摘要</th><th>来源</th><th>状态</th><th style="text-align:right">操作</th></tr>
+                </thead>
+                <tbody>
+                  <tr class="row">
+                    <td><strong>光子嫩肤做完多久可以洗脸化妆？</strong></td>
+                    <td class="mono">4 条</td>
+                    <td class="muted">当天可用温和清水洁面，24 小时后可化淡妆，一周内加强防晒与医用敷料补水…</td>
+                    <td><span class="pill info">零命中转化</span></td>
+                    <td><span class="pill ok">已启用</span></td>
+                    <td><div class="act-cell"><button class="btn-text" onclick="openDrawer('drawer-chunks')">微调</button></div></td>
+                  </tr>
+                  <tr class="row">
+                    <td><strong>门店支持免费停车吗？</strong></td>
+                    <td class="mono">3 条</td>
+                    <td class="muted">凭当日到店核销记录可在 B2 停车场领取 2 小时免费停车券…</td>
+                    <td><span class="pill mute">手动录入</span></td>
+                    <td><span class="pill ok">已启用</span></td>
+                    <td><div class="act-cell"><button class="btn-text" onclick="openDrawer('drawer-chunks')">微调</button></div></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tab 2: 平台行业库 -->
+      <section id="mtab-catalog" class="grid-3" hidden>
+        <div class="canvas-card catalog-card">
+          <div>
+            <div class="row-flex" style="justify-content:space-between">
+              <h2 class="h2">医美轻光电术后护理常识</h2>
+              <span class="pill ok">已挂载</span>
+            </div>
+            <p class="muted" style="margin:8px 0">覆盖光子、水光、热玛吉等常见项目术前注意事项与术后修复问答，由平台合规团队维护。</p>
+            <div class="label mono">文档 28 份 · 行业：轻医美 · 只读</div>
+          </div>
+          <div class="row-flex" style="justify-content:flex-end">
+            <button class="btn-danger-outline" onclick="showToast('确认后取消挂载')">取消挂载</button>
+          </div>
+        </div>
+        <div class="canvas-card catalog-card">
+          <div>
+            <div class="row-flex" style="justify-content:space-between">
+              <h2 class="h2">餐饮连锁到店核销与客诉话术</h2>
+              <span class="pill mute">未挂载</span>
+            </div>
+            <p class="muted" style="margin:8px 0">涵盖美团/抖音团购核销规则、等位安抚、食材过敏说明与高情商差评回复标准 Q&A。</p>
+            <div class="label mono">文档 19 份 · 行业：餐饮零售 · 只读</div>
+          </div>
+          <div class="row-flex" style="justify-content:flex-end">
+            <button class="btn primary" onclick="showToast('已一键挂载，现在可在知识库左栏与召回测试中使用')">一键挂载</button>
+          </div>
+        </div>
+        <div class="canvas-card catalog-card">
+          <div>
+            <div class="row-flex" style="justify-content:space-between">
+              <h2 class="h2">本地生活团购合规表达指南</h2>
+              <span class="pill mute">未挂载</span>
+            </div>
+            <p class="muted" style="margin:8px 0">主流平台直播与图文笔记安全表达替换案例，辅助内容增长数字员工规避限流。</p>
+            <div class="label mono">文档 15 份 · 行业：通用合规 · 只读</div>
+          </div>
+          <div class="row-flex" style="justify-content:flex-end">
+            <button class="btn primary" onclick="showToast('已一键挂载')">一键挂载</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tab 3: 召回测试沙箱 -->
+      <section id="mtab-sandbox" class="canvas-card work" hidden>
+        <div class="row-flex">
+          <input class="input" style="flex:1;min-width:260px" value="光子嫩肤价目表和术后多久能化妆？" aria-label="测试提问" />
+          <select class="input" style="width:160px" aria-label="模拟门店"><option>静安旗舰店</option><option>全部门店</option></select>
+          <select class="input" style="width:130px" aria-label="TopK"><option>Top 5</option><option>Top 10</option></select>
+          <button class="btn primary" onclick="showToast('召回完成，耗时 186 ms，命中 2 条')">开始测试</button>
+        </div>
+        <div class="row-flex label">
+          <span>检索耗时：<strong class="mono">186 ms</strong></span>
+          <span>·</span>
+          <span class="pill ok">高置信 Q&A 直答命中</span>
+          <span>·</span>
+          <span>包含已挂载平台库 · 已开启重排</span>
+        </div>
+
+        <div class="canvas-card hit-card">
+          <div class="row-flex" style="justify-content:space-between">
+            <div class="row-flex">
+              <span class="pill info">品牌通用</span>
+              <strong>2026 春季光电项目价目表.pdf</strong>
+              <span class="label">第 4 页 · 光子嫩肤系列</span>
+            </div>
+            <span class="pill ok mono">相关度 94%</span>
+          </div>
+          <div>AOPT 超光子全模式单次体验价 680 元，三次疗程卡 1,880 元（含医用冷敷贴）。术后当天温和洁面，24 小时后可化淡妆，7 天内避免暴晒。</div>
+          <div class="thumb-row">
+            <div class="thumb" onclick="showToast('打开原图灯箱预览（受控临时签名 URL）')">
+              <div class="thumb-img">内嵌价目图 · P4</div>
+              <div class="thumb-cap">春季光电套餐对比图</div>
+            </div>
+          </div>
+          <details open>
+            <summary class="label" style="cursor:pointer">展开检索诊断（向量 / 全文 / RRF / 重排）</summary>
+            <div class="diag" style="margin-top:8px">
+              <div>向量分 <strong class="mono">0.89</strong><div class="bar"><i style="width:89%"></i></div></div>
+              <div>全文分 <strong class="mono">0.76</strong><div class="bar"><i style="width:76%"></i></div></div>
+              <div>RRF 融合 <strong class="mono">0.032</strong><div class="bar"><i style="width:82%"></i></div></div>
+              <div>重排分 <strong class="mono">0.94</strong><div class="bar"><i style="width:94%"></i></div></div>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <!-- Tab 4: 效果洞察 -->
+      <section id="mtab-analytics" style="display:flex;flex-direction:column;gap:16px" hidden>
+        <div class="row-flex" style="justify-content:space-between">
+          <span class="label">统计范围包含 AI 经营总管家、企微客服与内容增长的真实检索日志</span>
+          <div class="seg">
+            <button class="active">近 7 天</button>
+            <button onclick="showToast('已切换近 30 天统计')">近 30 天</button>
+          </div>
+        </div>
+        <div class="stats">
+          <div class="canvas-card stat"><div class="label">总检索次数</div><div class="stat-val mono">4,826</div></div>
+          <div class="canvas-card stat"><div class="label">零命中次数</div><div class="stat-val mono" style="color:var(--warning)">312</div></div>
+          <div class="canvas-card stat"><div class="label">零命中率</div><div class="stat-val mono">6.46%</div></div>
+          <div class="canvas-card stat"><div class="label">P95 检索耗时</div><div class="stat-val mono">164 ms</div></div>
+        </div>
+        <div class="grid-2">
+          <div class="canvas-card work">
+            <h2 class="h2">高频零命中问题（Top 10）</h2>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>用户提问</th><th>次数</th><th style="text-align:right">操作</th></tr></thead>
+                <tbody>
+                  <tr class="row">
+                    <td>生理期可以做超光子吗？</td>
+                    <td class="mono">48</td>
+                    <td style="text-align:right"><button class="btn-text" onclick="openZeroHitModal('生理期可以做超光子吗？')">转为标准 Q&A</button></td>
+                  </tr>
+                  <tr class="row">
+                    <td>静安店周末最晚几点停止接待？</td>
+                    <td class="mono">31</td>
+                    <td style="text-align:right"><button class="btn-text" onclick="openZeroHitModal('静安店周末最晚几点停止接待？')">转为标准 Q&A</button></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div class="canvas-card work">
+            <h2 class="h2">高频命中文档（Top 10）</h2>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>文档标题</th><th>命中次数</th><th>最近命中</th></tr></thead>
+                <tbody>
+                  <tr class="row"><td>2026 春季光电项目价目表.pdf</td><td class="mono">1,284</td><td class="mono muted">3 分钟前</td></tr>
+                  <tr class="row"><td>静安旗舰店 · 停车与预约</td><td class="mono">642</td><td class="mono muted">12 分钟前</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ==================== 管理端 /kb ==================== -->
+  <div id="view-admin" class="app" hidden>
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-dot"></span>灵枢 AI · 管理端</div>
+      <div class="nav-group">AI 能力与运行</div>
+      <div class="nav-item">模型网关</div>
+      <div class="nav-item active">知识库</div>
+      <div class="nav-item">任务与队列</div>
+      <div class="nav-group">运营与风控</div>
+      <div class="nav-item">合规与风控</div>
+      <div class="nav-item">审计日志</div>
+    </aside>
+
+    <main class="main">
+      <div class="page-head">
+        <div>
+          <h1 class="h1">知识库</h1>
+          <div class="label">维护平台官方行业知识库，观测跨租户解析状态与向量索引重建。</div>
+        </div>
+      </div>
+
+      <div class="tabs">
+        <button class="tab active" data-atab="platform" onclick="switchAdminTab('platform')">平台官方行业库</button>
+        <button class="tab" data-atab="ops" onclick="switchAdminTab('ops')">跨租户运维与重建</button>
+      </div>
+
+      <!-- Admin Tab 1: 平台官方行业库 -->
+      <section id="atab-platform" class="split">
+        <div class="canvas-card kb-list">
+          <button class="btn" style="width:100%;justify-content:center;margin-bottom:4px" onclick="showToast('打开新建平台官方行业库弹窗')">+ 新建官方库</button>
+          <div class="kb-group-title"><span>官方行业库（PLATFORM_SHARED）</span><span class="mono">3</span></div>
+          <div class="kb-item active">
+            <span class="kb-name">医美轻光电术后护理常识</span>
+            <span class="pill ok">已发布</span>
+          </div>
+          <div class="kb-item">
+            <span class="kb-name">餐饮连锁到店核销与客诉话术</span>
+            <span class="pill ok">已发布</span>
+          </div>
+          <div class="kb-item">
+            <span class="kb-name">口腔齿科种植合规科普（筹备）</span>
+            <span class="pill mute">草稿</span>
+          </div>
+        </div>
+        <div class="canvas-card work">
+          <div class="work-head">
+            <div class="row-flex">
+              <h2 class="h2">医美轻光电术后护理常识</h2>
+              <span class="pill ok">已发布</span>
+              <span class="label mono">embedding.default · 1024 维</span>
+            </div>
+            <div class="row-flex">
+              <button class="btn" onclick="openDrawer('drawer-reindex')">平滑 Re-index</button>
+              <button class="btn primary" onclick="openDrawer('drawer-upload')">上传官方资料</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>文档标题</th><th>来源</th><th>状态</th><th>更新时间</th><th style="text-align:right">操作</th></tr></thead>
+              <tbody>
+                <tr class="row">
+                  <td><strong>轻光电术后 7 天修复标准指南.pdf</strong></td>
+                  <td>文件</td>
+                  <td><span class="pill ok">已就绪</span></td>
+                  <td class="mono muted">12-08 16:40</td>
+                  <td><div class="act-cell"><button class="btn-danger-outline" onclick="showToast('确认后删除官方文档')">删除</button></div></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Admin Tab 2: 跨租户运维与重建 -->
+      <section id="atab-ops" style="display:flex;flex-direction:column;gap:16px" hidden>
+        <div class="banner">
+          <span>隐私保护生效中：当前视图仅展示文档元信息（标题、类型、状态、大小）与错误摘要，无法查看任何租户的文档原文、切片正文、问答内容或下载原件。</span>
+        </div>
+        <div class="stats">
+          <div class="canvas-card stat"><div class="label">全平台知识库数</div><div class="stat-val mono">1,248</div></div>
+          <div class="canvas-card stat"><div class="label">全平台文档总数</div><div class="stat-val mono">18,930</div></div>
+          <div class="canvas-card stat"><div class="label">解析中文档</div><div class="stat-val mono" style="color:var(--brand-action)">14</div></div>
+          <div class="canvas-card stat"><div class="label">失败待处理</div><div class="stat-val mono" style="color:var(--danger)">6</div></div>
+        </div>
+        <div class="canvas-card work">
+          <div class="row-flex">
+            <input class="input" style="width:220px" placeholder="按租户 ID 精确筛选" aria-label="租户ID" />
+            <select class="input" style="width:160px" aria-label="状态筛选"><option>全部状态</option><option selected>处理失败</option><option>解析中</option><option>审核未通过</option></select>
+            <button class="btn primary" onclick="showToast('已按条件查询跨租户脱敏文档列表')">查询</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>租户 ID</th><th>知识库 ID</th><th>文档标题</th><th>状态</th><th>错误码 / 脱敏摘要</th><th>更新时间</th><th style="text-align:right">操作</th></tr></thead>
+              <tbody>
+                <tr class="row">
+                  <td class="mono">ten_01J9X8...</td>
+                  <td class="mono">kb_01J9Y2...</td>
+                  <td>2026 春季价格表.pdf</td>
+                  <td><span class="pill bad">处理失败</span></td>
+                  <td class="muted mono">OCR_TIMEOUT · 上游解析超时</td>
+                  <td class="mono muted">12-08 19:12</td>
+                  <td>
+                    <div class="act-cell">
+                      <button class="btn-text" onclick="showToast('已触发跨租户失败文档重试并写入审计日志')">重试</button>
+                      <button class="btn-text" onclick="openDrawer('drawer-reindex')">重建索引</button>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ==================== 抽屉 1：上传资料 / 覆盖版本 ==================== -->
+  <div id="drawer-upload" class="overlay" hidden onclick="if(event.target===this)closeDrawers()">
+    <div class="drawer" style="width:640px;max-width:95vw">
+      <header>
+        <h2 class="h2">上传资料</h2>
+        <button class="btn-text" onclick="closeDrawers()">关闭</button>
+      </header>
+      <div class="body" style="display:flex;flex-direction:column;gap:14px">
+        <div class="seg" style="align-self:flex-start">
+          <button class="active">上传文件</button>
+          <button>上传图片</button>
+          <button>粘贴纯文本</button>
+        </div>
+        <div class="dropzone">
+          <div><strong>点击或拖拽文件至此上传</strong></div>
+          <div class="label" style="margin-top:4px">支持 PDF / DOCX / XLSX / CSV / MD / TXT，单文件不超过 50 MB，PDF 不超过 200 页</div>
+        </div>
+        <div class="field"><label class="label">文档标题</label><input class="input" value="2026 夏季新品价目表" /></div>
+        <div class="field">
+          <label class="label">重复文件处理</label>
+          <select class="input"><option>跳过重复（默认）</option><option>零停机覆盖已有文档</option></select>
+        </div>
+        <div class="field"><label class="label">有效期（可选）</label><input class="input" placeholder="长期有效，可设置生效与失效时间" /></div>
+      </div>
+      <footer>
+        <button class="btn" onclick="closeDrawers()">取消</button>
+        <button class="btn primary" onclick="closeDrawers();showToast('已提交入库，正在后台解析（4 秒静默刷新）')">提交入库</button>
+      </footer>
+    </div>
+  </div>
+
+  <!-- ==================== 抽屉 2：切片浏览与原位微调 ==================== -->
+  <div id="drawer-chunks" class="overlay" hidden onclick="if(event.target===this)closeDrawers()">
+    <div class="drawer" style="width:640px;max-width:95vw">
+      <header>
+        <h2 class="h2">文档切片 · 2026 春季光电项目价目表.pdf</h2>
+        <button class="btn-text" onclick="closeDrawers()">关闭</button>
+      </header>
+      <div class="body">
+        <div class="chunk-card">
+          <div class="row-flex" style="justify-content:space-between">
+            <div class="row-flex"><span class="pill info">文本</span><span class="label">第 4 页 · 光子嫩肤系列 · 142 字</span></div>
+            <div class="row-flex"><span class="pill ok">已启用</span><button class="btn-text" onclick="showToast('已展开原位编辑框')">编辑</button></div>
+          </div>
+          <div>AOPT 超光子全模式单次体验价 680 元，三次疗程卡 1,880 元（含医用冷敷贴）。术后当天温和洁面，24 小时后可化淡妆。</div>
+          <div class="thumb-row">
+            <div class="thumb"><div class="thumb-img">关联内嵌图 · P4</div><div class="thumb-cap">春季光电套餐对比图</div></div>
+          </div>
+        </div>
+      </div>
+      <footer><button class="btn primary" onclick="closeDrawers()">完成</button></footer>
+    </div>
+  </div>
+
+  <!-- ==================== 抽屉 3：平滑 Re-index ==================== -->
+  <div id="drawer-reindex" class="overlay" hidden onclick="if(event.target===this)closeDrawers()">
+    <div class="drawer" style="width:640px;max-width:95vw">
+      <header>
+        <h2 class="h2">平滑重建向量索引（Re-index）</h2>
+        <button class="btn-text" onclick="closeDrawers()">关闭</button>
+      </header>
+      <div class="body" style="display:flex;flex-direction:column;gap:14px">
+        <div class="banner">后台双版本重建并在完成后原子切换，期间检索零停机。选择「平台承担」时免扣租户算力积分。</div>
+        <div class="field">
+          <label class="label">目标向量模型（来自模型网关已启用 EMBEDDING 模型）</label>
+          <select class="input mono">
+            <option>embedding.default（系统默认路由 · 1024 维）</option>
+            <option selected>embedding.bge_m3_v2（1024 维）</option>
+            <option>embedding.text_embedding_v3（1536 维）</option>
+          </select>
+        </div>
+        <div class="field"><label class="label">目标向量维度</label><select class="input mono"><option>1024</option><option>1536</option></select></div>
+        <div class="field"><label class="label">计费归属</label><select class="input"><option>平台承担（免扣租户积分）</option><option>租户承担</option></select></div>
+        <button class="btn primary" style="align-self:flex-start" onclick="showToast('已创建 Re-index 重建任务，后台双版本平滑执行中')">触发平滑重建</button>
+        <h3 class="h2" style="margin-top:8px">重建任务记录</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>目标模型</th><th>维度</th><th>计费归属</th><th>状态</th><th>时间</th></tr></thead>
+            <tbody>
+              <tr><td class="mono">embedding.default</td><td class="mono">1024</td><td>平台承担</td><td><span class="pill ok">已完成</span></td><td class="mono muted">12-01 03:00</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <footer><button class="btn" onclick="closeDrawers()">关闭</button></footer>
+    </div>
+  </div>
+
+  <!-- ==================== 弹窗：零命中转标准 Q&A ==================== -->
+  <div id="modal-zero-hit" class="modal-wrap" hidden onclick="if(event.target===this)closeModals()">
+    <div class="modal">
+      <header><h2 class="h2">转为标准 Q&A</h2><button class="btn-text" onclick="closeModals()">关闭</button></header>
+      <div class="body">
+        <div class="field"><label class="label">写入目标知识库（仅自有库）</label><select class="input"><option>品牌项目与价目手册（品牌通用）</option><option>静安旗舰店 · 停车与预约（门店专属）</option></select></div>
+        <div class="field"><label class="label">标准问</label><input class="input" id="zh-q" value="" /></div>
+        <div class="field"><label class="label">标准答</label><textarea class="input" placeholder="输入数字员工的标准回复口径…"></textarea></div>
+      </div>
+      <footer>
+        <button class="btn" onclick="closeModals()">取消</button>
+        <button class="btn primary" onclick="closeModals();showToast('已写入标准 Q&A（来源：zero_hit_convert），可前往召回测试验证')">保存并入库</button>
+      </footer>
+    </div>
+  </div>
+
+  <!-- ==================== 弹窗：新建知识库 ==================== -->
+  <div id="modal-new-kb" class="modal-wrap" hidden onclick="if(event.target===this)closeModals()">
+    <div class="modal">
+      <header><h2 class="h2">新建知识库</h2><button class="btn-text" onclick="closeModals()">关闭</button></header>
+      <div class="body">
+        <div class="field"><label class="label">知识库名称</label><input class="input" placeholder="例如：2026 会员权益说明" /></div>
+        <div class="field" id="new-kb-scope-field"><label class="label">作用域</label><select class="input"><option>品牌通用（全部门店共享）</option><option>门店专属（绑定指定门店）</option></select></div>
+        <div class="field"><label class="label">说明（可选）</label><textarea class="input" placeholder="简述该知识库的适用场景…"></textarea></div>
+      </div>
+      <footer>
+        <button class="btn" onclick="closeModals()">取消</button>
+        <button class="btn primary" onclick="closeModals();showToast('知识库已创建')">创建知识库</button>
+      </footer>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <!-- 原型状态切换栏（与业务 UI 视觉隔离） -->
+  <div class="proto-bar">
+    <span>静态演示，未接真实接口</span>
+    <span class="sep">|</span>
+    <button aria-pressed="true" onclick="setSide('merchant', this)">商家端 /knowledge</button>
+    <button aria-pressed="false" onclick="setSide('admin', this)">管理端 /kb</button>
+    <span class="sep">|</span>
+    <button onclick="toggleSingleStore()">切换单店/多店</button>
+    <button onclick="toggleManagerRole()">切换老板/店长视角</button>
+    <button onclick="toggleCreditWarn()">切换算力不足态</button>
+    <button onclick="openDrawer('drawer-upload')">上传抽屉</button>
+    <button onclick="openDrawer('drawer-chunks')">切片微调抽屉</button>
+    <button onclick="openDrawer('drawer-reindex')">Re-index 抽屉</button>
+  </div>
+
+  <script>
+    let singleStore = false;
+    let isStoreManager = false;
+    let currentMerchantKb = 'brand';
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg; el.hidden = false;
+      clearTimeout(window._t); window._t = setTimeout(() => { el.hidden = true; }, 2600);
+    }
+    function setSide(side, btn) {
+      document.getElementById('view-merchant').hidden = side !== 'merchant';
+      document.getElementById('view-admin').hidden = side !== 'admin';
+      document.querySelectorAll('.proto-bar button[aria-pressed]').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+    }
+    function switchMerchantTab(tab) {
+      ['content','catalog','sandbox','analytics'].forEach(t => {
+        document.getElementById('mtab-' + t).hidden = t !== tab;
+      });
+      document.querySelectorAll('[data-mtab]').forEach(b => b.classList.toggle('active', b.dataset.mtab === tab));
+    }
+    function switchAdminTab(tab) {
+      ['platform','ops'].forEach(t => {
+        document.getElementById('atab-' + t).hidden = t !== tab;
+      });
+      document.querySelectorAll('[data-atab]').forEach(b => b.classList.toggle('active', b.dataset.atab === tab));
+    }
+    function selectMerchantKb(key) {
+      currentMerchantKb = key;
+      document.querySelectorAll('#mtab-content .kb-item').forEach(el => el.classList.toggle('active', el.dataset.kb === key));
+      const isPlatform = key === 'platform';
+      const isBrandReadonly = isStoreManager && (key === 'brand' || key === 'sop');
+      const isReadonly = isPlatform || isBrandReadonly;
+      const titles = { brand: '品牌项目与价目手册', sop: '企微私域客服标准话术', store: '静安旗舰店 · 停车与预约', platform: '医美轻光电术后护理常识' };
+      const scopes = {
+        brand: isBrandReadonly ? '品牌通用 · 只读' : '品牌通用',
+        sop: isBrandReadonly ? '品牌通用 · 只读' : '品牌通用',
+        store: '门店专属',
+        platform: '平台官方 · 只读',
+      };
+      document.getElementById('m-kb-title').textContent = titles[key];
+      document.getElementById('m-kb-scope').textContent = scopes[key];
+      document.getElementById('m-readonly-banner').hidden = !isReadonly;
+      document.getElementById('m-readonly-text').textContent = isPlatform
+        ? '平台官方行业库为只读资产，可查阅资料并参与数字员工检索，如需调整可取消挂载或补充自有资料。'
+        : '品牌通用知识库由企业老板统一维护，当前为只读视图。如需补充本店专属资料，请切换或新建门店专属知识库。';
+      document.getElementById('m-unmount-btn').hidden = !isPlatform || isStoreManager;
+      document.getElementById('m-primary-act').hidden = isReadonly;
+      document.querySelectorAll('.m-write').forEach(el => { el.hidden = isReadonly; });
+    }
+    function toggleManagerRole() {
+      isStoreManager = !isStoreManager;
+      selectMerchantKb(currentMerchantKb);
+      showToast(isStoreManager ? '已切换为店长视角（品牌通用与平台库只读，仅本门店库可写）' : '已切换为老板视角（全自有库可写，可挂载平台库）');
+    }
+    function switchSubView(v) {
+      document.getElementById('subview-doc').hidden = v !== 'doc';
+      document.getElementById('subview-qa').hidden = v !== 'qa';
+      document.getElementById('seg-doc').classList.toggle('active', v === 'doc');
+      document.getElementById('seg-qa').classList.toggle('active', v === 'qa');
+    }
+    function toggleSingleStore() {
+      singleStore = !singleStore;
+      document.getElementById('merchant-store-group').hidden = singleStore;
+      document.getElementById('new-kb-scope-field').hidden = singleStore;
+      showToast(singleStore ? '已切换为单店模式（已自动折叠门店专属概念）' : '已切换为多店模式');
+    }
+    function toggleCreditWarn() {
+      const b = document.getElementById('m-credit-banner');
+      b.hidden = !b.hidden;
+    }
+    function openDrawer(id) { closeDrawers(); document.getElementById(id).hidden = false; }
+    function closeDrawers() { ['drawer-upload','drawer-chunks','drawer-reindex'].forEach(id => { document.getElementById(id).hidden = true; }); }
+    function openModal(id) { closeModals(); document.getElementById(id).hidden = false; }
+    function openZeroHitModal(q) { document.getElementById('zh-q').value = q; openModal('modal-zero-hit'); }
+    function closeModals() { ['modal-zero-hit','modal-new-kb'].forEach(id => { document.getElementById(id).hidden = true; }); }
+  </script>
+</body>
+</html>
