@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>企业级知识库双端前端工作台技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#arch">架构与原则</a>
+        <a href="#contract">契约与数据结构</a>
+        <a href="#flow">核心数据流</a>
+        <a href="#modules">分模块设计</a>
+        <a href="#code">变更与核心代码</a>
+        <a href="#risk">风险与兼容</a>
+        <a href="#summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">企业级知识库双端前端工作台技术方案</h1>
+          <p class="hero-lead">承接知识库底座的双端前端闭环：激活商家端 /knowledge（三层作用域、多源入库与 4s 静默轮询、切片原位微调、带图溯源召回沙箱与零命中一键转 Q&amp;A），新增管理端 /kb（平台官方库维护、跨租户脱敏监控与平滑 Re-index），并以最小后端薄路由补齐权限与查询缺口。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 560 220" width="100%" height="auto" role="img" aria-label="双端知识库工作台与隔离控制面架构简图">
+              <rect x="16" y="18" width="160" height="78" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.8"/>
+              <text x="96" y="44" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">商家端 /knowledge</text>
+              <text x="96" y="64" text-anchor="middle" font-size="11" fill="var(--doc-muted)">4 Tab · Master-Detail</text>
+              <text x="96" y="80" text-anchor="middle" font-size="10.5" fill="var(--doc-brand)">kb.manage · 租户隔离</text>
+
+              <rect x="16" y="122" width="160" height="78" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.8" stroke-dasharray="5 3"/>
+              <text x="96" y="148" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">管理端 /kb</text>
+              <text x="96" y="168" text-anchor="middle" font-size="11" fill="var(--doc-muted)">官方库 · 跨租户脱敏</text>
+              <text x="96" y="184" text-anchor="middle" font-size="10.5" fill="var(--doc-brand)">admin.kb.* · 零原文泄露</text>
+
+              <line x1="176" y1="57" x2="218" y2="57" stroke="var(--doc-brand)" stroke-width="1.6"/>
+              <line x1="176" y1="161" x2="218" y2="161" stroke="var(--doc-brand)" stroke-width="1.6"/>
+
+              <rect x="218" y="24" width="144" height="170" rx="10" fill="none" stroke="var(--doc-text)" stroke-opacity="0.35" stroke-width="1.5"/>
+              <text x="290" y="50" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--doc-text)">API 控制面</text>
+              <rect x="232" y="64" width="116" height="34" rx="6" fill="var(--doc-brand)" fill-opacity="0.1" stroke="var(--doc-brand)" stroke-opacity="0.4"/>
+              <text x="290" y="85" text-anchor="middle" font-size="11" fill="var(--doc-text)">商家端 23 端点 + 直传</text>
+              <rect x="232" y="108" width="116" height="34" rx="6" fill="var(--doc-brand)" fill-opacity="0.1" stroke="var(--doc-brand)" stroke-opacity="0.4"/>
+              <text x="290" y="129" text-anchor="middle" font-size="11" fill="var(--doc-text)">管理端 15 端点 + 直传</text>
+              <text x="290" y="172" text-anchor="middle" font-size="10" fill="var(--doc-muted)">白名单 + 平台租户隔离</text>
+
+              <line x1="362" y1="109" x2="402" y2="109" stroke="var(--doc-brand)" stroke-width="1.6"/>
+
+              <rect x="402" y="34" width="142" height="66" rx="10" fill="none" stroke="var(--doc-text)" stroke-opacity="0.35" stroke-width="1.5"/>
+              <text x="473" y="62" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">@lingshu/kb</text>
+              <text x="473" y="82" text-anchor="middle" font-size="10.5" fill="var(--doc-muted)">复用底座 · 零新表</text>
+
+              <rect x="402" y="118" width="142" height="66" rx="10" fill="none" stroke="var(--doc-text)" stroke-opacity="0.35" stroke-width="1.5"/>
+              <text x="473" y="146" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">FileService + COS</text>
+              <text x="473" y="166" text-anchor="middle" font-size="10.5" fill="var(--doc-muted)">多权限策略 + 签名预览</text>
+            </svg>
+          </div>
+          <figcaption>双端知识库前端复用既有领域底座与对象存储直传，严格区分租户隔离与管理端脱敏隐私边界。</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="arch">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>零新表、零新 UI 组件导出</strong>：不新增数据库表或迁移 SQL；前端 100% 复用 <code>@lingshu/ui</code> 既有组件，仅对 <code>FileUploader</code> 做向后兼容的扩展名 MIME 兜底、短名补充、正向图片白名单预览与可选 <code>onPreview</code> 兼容。</li>
+            <li><strong>严格视觉与工程红线</strong>：业务层仅写布局类，零紫色、零硬编码色值/圆角/阴影/字阶类、零原生表单控件；同屏唯一主操作按钮；宽表操作列右侧固定；编码后执行离线可访问性逐行审计。</li>
+            <li><strong>多租户与管理端隐私隔离</strong>：管理端平台库薄路由全部绑定 <code>PLATFORM_TENANT_ID</code> 并校验 <code>scope === 'PLATFORM_SHARED'</code>；跨租户运维视图绝不返回、不渲染任何租户文档原文、切片正文、Q&amp;A 内容或原件下载链接。</li>
+            <li><strong>批量 I/O 与可控轮询</strong>：切片内嵌图按当前页父切片 ID 集合一次批量查出（零 N+1）；仅当列表存在非终态处理中文档时以 4 秒间隔静默轮询，全部终态、切后台或卸载时立即停表。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>双端知识库前端、控制面路由补齐与领域底座依赖关系</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart TB
+  accTitle: 企业级知识库双端整体架构图
+  subgraph Merchant["商家端 apps/web-merchant (/knowledge)"]
+    MPage["KnowledgePage (4 Tab)"]
+    MHooks["useKbSilentPolling + useKbAssetPreview + useFileUpload"]
+    MApi["kb-api.ts + file-api.ts"]
+  end
+  subgraph Admin["管理端 apps/web-admin (/kb)"]
+    APage["AdminKbPage (2 Tab + Re-index 抽屉)"]
+    AHooks["useAdminFileUpload + useKbSilentPolling"]
+    AApi["kb-api.ts + file-api.ts + model-gateway-api.ts"]
+  end
+  subgraph Control["API 控制面 apps/api"]
+    MKB["merchant-kb.routes.ts (既有 23 端点)"]
+    MFile["merchant-file.routes.ts (既有直传)"]
+    AKB["admin-kb.routes.ts (既有 10 + 新增 5 薄路由)"]
+    AFile["admin-file.routes.ts (新增白名单直传)"]
+  end
+  subgraph Core["领域与数据层"]
+    KBSvc["@lingshu/kb (KbManagementService / Search / Asset / Reindex)"]
+    FileSvc["@lingshu/core-domains/file (FileService 多权限策略)"]
+    DB["@lingshu/db (kbRepository / kbDocumentRepository)"]
+  end
+  MPage --&gt; MHooks --&gt; MApi
+  APage --&gt; AHooks --&gt; AApi
+  MApi --&gt; MKB --&gt; KBSvc
+  MApi --&gt; MFile --&gt; FileSvc
+  AApi --&gt; AKB --&gt; KBSvc
+  AApi --&gt; AFile --&gt; FileSvc
+  KBSvc --&gt; DB
+  FileSvc --&gt; DB</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="contract">
+          <h2><span data-icon="database" aria-hidden="true"></span>契约与数据结构变更</h2>
+          <p>本次不新增数据表，仅扩展共享校验契约、枚举中文映射 SSOT 与 7 个新增/增强控制面端点。</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>端点 / 契约</th>
+                  <th>权限与隔离</th>
+                  <th>输入 / 变更要点</th>
+                  <th>输出与错误边界</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>GET /admin/kb/platform/:kbId/documents</code><br><code>GET /admin/kb/platform/:kbId/qa</code></td>
+                  <td><code>admin.kb.read</code> + <code>PLATFORM_TENANT_ID</code></td>
+                  <td>分页、状态与 <code>keyword</code> 标题模糊查询</td>
+                  <td>分页列表；传入租户私域 <code>kbId</code> 必返 <code>404</code></td>
+                </tr>
+                <tr>
+                  <td><code>PATCH /admin/kb/platform/:kbId/chunks/:chunkId</code><br><code>DELETE /admin/kb/platform/:kbId/documents/:docId</code><br><code>POST /admin/kb/platform/:kbId/documents/:docId/retry</code></td>
+                  <td><code>admin.kb.manage</code> + <code>PLATFORM_TENANT_ID</code></td>
+                  <td>复用 <code>KbManagementService</code>；平台库不走租户积分扣费</td>
+                  <td>审核不通过返 <code>422</code>；非 <code>FAILED</code> 重试返 <code>409</code>；越权返 <code>404</code></td>
+                </tr>
+                <tr>
+                  <td><code>GET /admin/kb/tenants/overview</code>（扩展）</td>
+                  <td><code>admin.kb.read</code>（<code>PlatformTx</code> 只读聚合）</td>
+                  <td>无入参</td>
+                  <td>返回 <code>{ summary: { totalKbs, totalDocs, processingDocCount, failedDocCount }, tenants }</code></td>
+                </tr>
+                <tr>
+                  <td><code>POST /admin/files/presign</code><br><code>POST /admin/files/:fileId/confirm</code></td>
+                  <td><code>admin.kb.manage</code> + <code>PLATFORM_TENANT_ID</code></td>
+                  <td>白名单仅放行 <code>kb/document</code>、<code>kb/image</code>；扩展 <code>FileScenePolicy.requiredPermissions</code></td>
+                  <td>非白名单场景返 <code>403 AUTH_FORBIDDEN</code>（复用 <code>AppError.forbidden</code>）；不破坏商家端原权限</td>
+                </tr>
+                <tr>
+                  <td><code>GET /merchant/kb/:kbId/documents</code> &amp; <code>chunks</code>（增强）</td>
+                  <td>既有商家鉴权</td>
+                  <td><code>listDocuments</code> 补齐 <code>keyword</code> 转义 <code>ilike</code>；<code>listDocChunks</code> 批量查 <code>assets</code></td>
+                  <td>切片附带 <code>assets[]</code> 零 N+1；5 处有效期支持 <code>+08:00</code> 偏移</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>核心数据流与失败恢复</h2>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>多源直传入库、4 秒静默轮询与 409/403 原位恢复链路</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+  accTitle: 多源直传入库与静默轮询时序图
+  participant U as 用户(商家/平台运营)
+  participant UI as FileUploader + 抽屉
+  participant API as /files/presign &amp; confirm
+  participant COS as 对象存储
+  participant KB as /kb/:kbId/documents
+  participant Poll as useKbSilentPolling(4s)
+
+  U-&gt;&gt;UI: 选择文件或图片
+  UI-&gt;&gt;UI: resolveCanonicalMimeType + 体积校验
+  UI-&gt;&gt;API: POST presign (idempotencyKey)
+  API--&gt;&gt;UI: fileId + uploadUrl
+  UI-&gt;&gt;COS: XHR PUT (实时进度条)
+  UI-&gt;&gt;API: POST /files/:fileId/confirm
+  U-&gt;&gt;UI: 提交入库
+  UI-&gt;&gt;KB: POST documents
+  alt 正常入库
+    KB--&gt;&gt;UI: 201 QUEUED
+    loop 存在非终态文档且页面可见
+      Poll-&gt;&gt;KB: GET documents (静默刷新不闪烁)
+      KB--&gt;&gt;Poll: 最新文档状态
+    end
+    Poll-&gt;&gt;Poll: 全部到达终态自动停表
+  else 重复文档 409
+    KB--&gt;&gt;UI: 409 KB_DUPLICATE_DOCUMENT
+    UI--&gt;&gt;U: 原位提示并一键切换 OVERWRITE 零停机覆盖
+  else 配额或算力不足 403/402
+    KB--&gt;&gt;UI: KB_QUOTA_EXCEEDED / BILLING_INSUFFICIENT_CREDITS
+    UI--&gt;&gt;U: InlineCallout 附直达 /settings/billing
+  end</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="modules">
+          <h2><span data-icon="module" aria-hidden="true"></span>模块职责与关键决策</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>模块</th>
+                  <th>核心职责与边界</th>
+                  <th>关键取舍</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>packages/shared/src/kb.ts</code></td>
+                  <td>放宽 5 处有效期 <code>datetime({ offset: true })</code>；集中导出 8 组中文枚举标签与状态集合、切片附件及概览汇总 DTO。</td>
+                  <td>双端共用标签 SSOT，避免页面层各自硬编码枚举中文。</td>
+                </tr>
+                <tr>
+                  <td><code>packages/core-domains/file</code> + <code>admin-file.routes.ts</code></td>
+                  <td><code>FileScenePolicy</code> 增加多权限 OR 语义 <code>requiredPermissions</code>；管理端仅暴露白名单直传薄路由。</td>
+                  <td>复用 <code>kb/document</code>、<code>kb/image</code> 场景，不破坏 <code>submitDocument</code> 的场景校验。</td>
+                </tr>
+                <tr>
+                  <td><code>packages/db</code> + <code>packages/kb</code> + <code>admin-kb.routes.ts</code></td>
+                  <td>直接复用既有 <code>listAssetsByParentIds</code>（<code>sortOrder</code> 升序）；补齐 <code>keyword</code> 模糊检索、跨租户健康汇总、<code>assertPlatformSharedKb</code> 显式作用域断言与 5 个平台库薄路由。</td>
+                  <td>薄路由前置断言 <code>scope === 'PLATFORM_SHARED'</code> 后直接复用 <code>KbManagementService</code>，省去重复业务编排与双份测试成本。</td>
+                </tr>
+                <tr>
+                  <td><code>packages/ui/src/file-uploader.tsx</code></td>
+                  <td>补充 DOCX/XLSX/CSV/MD/TXT/WEBP 短名、空 MIME 扩展名兜底映射、正向图片白名单 <code>isImageFile</code>（避免非图片文档裂图）与可选 <code>onPreview</code>。</td>
+                  <td>解决 Windows 浏览器 <code>.md</code>/<code>.csv</code> 空 MIME 误拒及非图片文档裂图报错，同时兼容无下载端点的管理端直传，零新增导出。</td>
+                </tr>
+                <tr>
+                  <td><code>apps/web-merchant</code>（<code>/knowledge</code>）</td>
+                  <td>激活路由并清理“违禁词”残余文案；拆分为 10 个 ≤300 行子组件，纯函数 <code>kb-permissions.ts</code> 同构后端角色与单/多店边界；<code>useKbAssetPreview</code> 组件级缓存签名 URL。</td>
+                  <td>单店老板折叠门店分组；店长锁定本门店可写、对品牌通用与平台库只读，避免误触 403。</td>
+                </tr>
+                <tr>
+                  <td><code>apps/web-admin</code>（<code>/kb</code>）</td>
+                  <td>「AI 能力与运行」下紧邻模型网关新增入口；Tab 1 维护官方库，Tab 2 严格脱敏展示与重试，Re-index 抽屉复用模型网关 <code>status=ACTIVE&amp;modelType=embedding</code>，按 <code>defaultDimensions</code> / <code>supportedDimensions</code> 联动维度并置顶 <code>embedding.default</code>。</td>
+                  <td>计费归属默认 <code>PLATFORM</code>，切换 <code>TENANT</code> 弹出醒目警示；模型网关为空仍可走默认路由。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件清单与核心设计代码</h2>
+          <pre><code class="language-diff">! packages/shared/src/kb.ts                                    # 5 处有效期 offset:true + 中文枚举标签与 DTO SSOT
+! packages/core-domains/src/file/file-scene-policy.registry.ts # 扩展 FileScenePolicy.requiredPermissions
+! packages/core-domains/src/file/file.service.ts               # presignUpload 多权限 OR 校验
++ apps/api/src/modules/file/admin-file.routes.ts               # 管理端白名单受控直传薄路由 (kb/document|image)
+! apps/api/src/app.ts                                          # 升级 kb 文件策略多权限并注册管理端文件路由
+! apps/api/src/modules/file/public-mock-storage.routes.ts      # 本地 Mock 上传上限放宽至 52 MiB（支持 50MB 文档联调）
+! packages/db/src/repositories/kb-document.repository.ts       # listDocuments 新增 keyword 筛选（复用既有 listAssetsByParentIds）
+! packages/db/src/repositories/kb.repository.ts                # getTenantsOverviewPlatform 跨租户健康汇总
+! packages/kb/src/services/kb-management.service.ts            # 新增 assertPlatformSharedKb + listDocChunks 批量组装 assets + keyword 透传
+! apps/api/src/modules/kb/admin-kb.routes.ts                   # 补齐 5 个平台官方库薄路由（统一前置 assertPlatformSharedKb）
+! packages/ui/src/file-uploader.tsx                            # MIME 扩展名兜底 + 正向 isImageFile 白名单预览 + onPreview 可选（零新增导出）
+! apps/web-merchant/src/hooks/use-file-upload.ts               # 规范化 MIME + 透出后端错误文案 + 修复 413 硬编码 10 MB
+! apps/web-merchant/src/router/routes.tsx &amp; App.tsx            # 激活 /knowledge 并清理违禁词残余文案
++ apps/web-merchant/src/api/kb-api.ts                          # 商家端 23 端点封装
++ apps/web-merchant/src/pages/knowledge/**                     # 4 Tab 工作台、权限纯函数、4s 轮询与签名图缓存
+! apps/web-admin/src/router/routes.tsx &amp; App.tsx               # 新增 /kb 侧栏入口与路由守卫
++ apps/web-admin/src/api/kb-api.ts &amp; file-api.ts               # 管理端 KB 15 端点 + 直传 API
++ apps/web-admin/src/pages/kb/**                               # 官方库维护、跨租户脱敏监控与 Re-index 抽屉</code></pre>
+
+          <div data-tabs>
+            <div role="tablist" aria-label="核心设计代码片段">
+              <button type="button" role="tab" aria-selected="true">管理端直传与权限策略（拟议）</button>
+              <button type="button" role="tab" aria-selected="false">切片批量查图与越权隔离（拟议）</button>
+              <button type="button" role="tab" aria-selected="false">前端权限与 4s 静默轮询（拟议）</button>
+              <button type="button" role="tab" aria-selected="false">MIME 扩展名兜底（拟议）</button>
+            </div>
+            <div role="tabpanel">
+              <pre><code class="language-typescript">// [拟议代码] packages/core-domains/src/file/file.service.ts
+if (policy.requiredPermissions &amp;&amp; policy.requiredPermissions.length &gt; 0) {
+  const allowed = policy.requiredPermissions.some((perm) =&gt; hasPermission(ctx.role, perm));
+  if (!allowed) {
+    throw AppError.forbidden(`当前角色无权上传场景 ${policy.bizDomain}/${policy.bizScene} 的文件`);
+  }
+} else if (policy.requiredPermission) {
+  assertPermission({ role: ctx.role }, policy.requiredPermission);
+}
+
+// [拟议代码] apps/api/src/modules/file/admin-file.routes.ts
+const ADMIN_ALLOWED_KB_SCENES = new Set(['kb:document', 'kb:image']);
+app.post('/files/presign', { preHandler: [kbManage] }, async (req) =&gt; {
+  const body = PresignBodySchema.parse(req.body);
+  const key = `${body.bizDomain.toLowerCase()}:${body.bizScene.toLowerCase()}`;
+  if (!ADMIN_ALLOWED_KB_SCENES.has(key)) {
+    throw AppError.forbidden('管理端仅允许直传平台官方行业知识库文档或图片');
+  }
+  return ApiResult.ok(await deps.fileService.presignUpload(buildPlatformCtx(req), body), req.traceId);
+});</code></pre>
+            </div>
+            <div role="tabpanel" hidden>
+              <pre><code class="language-typescript">// [拟议代码] packages/kb/src/services/kb-management.service.ts — 平台库作用域显式断言
+async assertPlatformSharedKb(kbId: KbId): Promise&lt;KnowledgeBaseRow&gt; {
+  const kb = await withTenantTransaction(deps.db, PLATFORM_TENANT_ID, (tx) =&gt;
+    kbRepository.findById(tx, PLATFORM_TENANT_ID, kbId),
+  );
+  if (!kb || kb.scope !== 'PLATFORM_SHARED') {
+    throw AppError.of({ code: 'KB_NOT_FOUND', httpStatus: 404, message: '平台知识库不存在' });
+  }
+  return kb;
+}
+
+// [拟议代码] apps/api/src/modules/kb/admin-kb.routes.ts — 5 个平台库薄路由统一前置断言
+app.get('/kb/platform/:kbId/documents', { preHandler: [kbRead] }, async (req) =&gt; {
+  const { kbId } = KbIdParamSchema.parse(req.params);
+  await deps.kbManagementService.assertPlatformSharedKb(kbId);
+  return ApiResult.ok(await deps.kbManagementService.listDocuments(buildPlatformCtx(req), kbId, query), req.traceId);
+});
+// 切片批量查图：直接复用既有 kbDocumentRepository.listAssetsByParentIds（按 sortOrder 升序）
+
+// [拟议代码] packages/db/src/repositories/kb.repository.ts — 跨租户脱敏聚合（不碰原文表）
+const [tenantRows, docSummaryRows] = await Promise.all([
+  tx.select({ tenantId: knowledgeBases.tenantId, kbCount: sql&lt;number&gt;`count(*)::int`, /* ... */ })
+    .from(knowledgeBases).where(isNull(knowledgeBases.deletedAt)).groupBy(knowledgeBases.tenantId),
+  tx.select({
+    totalDocs: sql&lt;number&gt;`count(*)::int`,
+    processingDocCount: sql&lt;number&gt;`count(*) filter (where ${kbDocuments.status} in ('QUEUED','PARSING','MODERATION','EMBEDDING'))::int`,
+    failedDocCount: sql&lt;number&gt;`count(*) filter (where ${kbDocuments.status} = 'FAILED')::int`,
+  }).from(kbDocuments).where(isNull(kbDocuments.deletedAt)),
+]);</code></pre>
+            </div>
+            <div role="tabpanel" hidden>
+              <pre><code class="language-typescript">// [拟议代码] apps/web-merchant/src/pages/knowledge/kb-permissions.ts
+export function canWriteKb(ctx: KbRoleContext, kb: { scope: KbScope; storeId: string | null }): boolean {
+  if (kb.scope === 'PLATFORM_SHARED') return false;
+  if (ctx.role === 'tenant_owner') return true;
+  if (ctx.role === 'store_manager') {
+    return kb.scope === 'STORE_SCOPED' &amp;&amp; Boolean(ctx.currentStoreId &amp;&amp; kb.storeId === ctx.currentStoreId);
+  }
+  return false;
+}
+
+// [拟议代码] apps/web-merchant/src/pages/knowledge/use-kb-polling.ts
+export function useKbSilentPolling(enabled: boolean, onTick: () =&gt; Promise&lt;void&gt;, intervalMs = 4000): void {
+  const tickRef = useRef(onTick);
+  tickRef.current = onTick;
+  useEffect(() =&gt; {
+    if (!enabled) return;
+    let inFlight = false, disposed = false;
+    const run = async () =&gt; {
+      if (disposed || inFlight || document.visibilityState !== 'visible') return;
+      inFlight = true;
+      try { await tickRef.current(); } catch { /* 静默不打断 */ } finally { inFlight = false; }
+    };
+    const timer = window.setInterval(() =&gt; void run(), intervalMs);
+    return () =&gt; { disposed = true; window.clearInterval(timer); };
+  }, [enabled, intervalMs]);
+}</code></pre>
+            </div>
+            <div role="tabpanel" hidden>
+              <pre><code class="language-typescript">// [拟议代码] 解决 Windows 浏览器 .md / .csv 空 file.type 导致前端误拒
+const EXT_TO_MIME: Readonly&lt;Record&lt;string, string&gt;&gt; = {
+  pdf: 'application/pdf',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  csv: 'text/csv', md: 'text/markdown', markdown: 'text/markdown', txt: 'text/plain',
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp',
+};
+
+export function resolveCanonicalMimeType(file: Pick&lt;File, 'name' | 'type'&gt;): string {
+  const raw = file.type.trim().toLowerCase();
+  if (raw &amp;&amp; raw !== 'application/octet-stream' &amp;&amp; raw !== 'application/vnd.ms-excel') return raw;
+  const ext = file.name.slice(file.name.lastIndexOf('.') + 1).toLowerCase();
+  return EXT_TO_MIME[ext] ?? (raw || 'application/octet-stream');
+}</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="risk">
+          <h2><span data-icon="metrics" aria-hidden="true"></span>风险与兼容性</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>风险 / 兼容点</th>
+                  <th>影响</th>
+                  <th>缓解与验证方式</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>管理端平台库薄路由被传入租户私域 ID</td>
+                  <td>越权访问或修改租户私域资料</td>
+                  <td>强制 <code>PLATFORM_TENANT_ID</code> 事务 + 校验 <code>scope === 'PLATFORM_SHARED'</code>；真机集成测试断言 404。</td>
+                </tr>
+                <tr>
+                  <td>Windows 浏览器 <code>.md</code>/<code>.csv</code> 空 MIME</td>
+                  <td><code>FileUploader</code> 拒选或 <code>presign</code> 报 400</td>
+                  <td>统一走 <code>resolveCanonicalMimeType</code> 规范化并补充单测。</td>
+                </tr>
+                <tr>
+                  <td>内嵌图短时效签名地址重复签发或过期</td>
+                  <td>高频请求或灯箱裂图</td>
+                  <td>组件级 TTL 缓存（提前 30s 失效）按需签发，不落持久化存储。</td>
+                </tr>
+                <tr>
+                  <td><code>GET /admin/kb/tenants/overview</code> 返回形态升级</td>
+                  <td>数组变为 <code>{ summary, tenants }</code></td>
+                  <td>全仓检索无既有调用方；先发 API 再发前端平滑上线。</td>
+                </tr>
+                <tr>
+                  <td><code>FileScenePolicy</code> 与有效期格式兼容</td>
+                  <td>可能影响既有 KYB / 商家端调用</td>
+                  <td>保留 <code>requiredPermission</code> 字段；<code>offset: true</code> 兼容 UTC <code>Z</code> 与东八区 <code>+08:00</code>。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案在不新增数据表、不新增 UI 组件库导出的最小复杂度前提下，完整承接企业级知识库的双端前端工作台闭环：商家端通过 4 Tab + Master-Detail 与纯函数角色/单多店适配实现零 403 体验，管理端通过白名单直传与平台租户薄路由实现官方库维护与跨租户脱敏监控，同时提前消除 Windows 空 MIME、切片 N+1 查图与硬编码 10 MB 报错等真实工程隐患。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

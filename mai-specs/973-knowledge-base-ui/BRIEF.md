@@ -29,3 +29,5 @@ Wave 2 底座 976（W2-4 @lingshu/kb）已完成后端双端隔离 API（商家�
 - [素材索引](context/_INDEX.md)
 - [产品规格 PRD](spec/PRD.md)（有效需求与验收唯一维护源，Profile: standard）
 - [双端交互静态原型](spec/prototype/index.html)
+- [技术方案](design/TECH_DESIGN.md)（Profile: standard，待评审）
+- [技术方案 HTML 审阅版](design/TECH_DESIGN.html)
