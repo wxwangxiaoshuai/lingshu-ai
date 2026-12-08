@@ -172,7 +172,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
 
     renderMerchantApp('/dashboard', { status: 'unauthenticated', user: null, tenant: null });
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: '登录灵枢 AI' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: '登录商家工作台' })).toBeTruthy();
     });
     expect(screen.queryByRole('navigation', { name: '商家端主导航' })).toBeNull();
     cleanup();
@@ -216,7 +216,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
 
   it('AC-04 & BR-03: /login 与 /register 渲染独立 AuthLayout；单店/多店判定符合规则', () => {
     renderMerchantApp('/login');
-    expect(screen.getByRole('heading', { name: '登录灵枢 AI' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '登录商家工作台' })).toBeTruthy();
     expect(screen.queryByRole('navigation', { name: '商家端主导航' })).toBeNull();
     cleanup();
 
@@ -234,16 +234,24 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
 
   it('997 UI-01~03: 登录页双 Tab、注册页 6 字段、找回密码页完整渲染', () => {
     renderMerchantApp('/login', { status: 'unauthenticated', user: null, tenant: null });
+    expect(screen.getByRole('heading', { name: /让经营，有一位\s*全天候总管家/ })).toBeTruthy();
+    expect(screen.getByText('把新品卖点写成种草笔记')).toBeTruthy();
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['密码登录', '验证码登录']);
     expect(screen.getByRole('tab', { name: '密码登录' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByLabelText('登录密码')).toBeTruthy();
+    expect(screen.getByRole('link', { name: '忘记密码？' }).getAttribute('href')).toBe('/forgot-password');
+    expect(screen.getByRole('link', { name: '免费注册' }).getAttribute('href')).toBe('/register');
 
     fireEvent.mouseDown(screen.getByRole('tab', { name: '验证码登录' }), { button: 0 });
     expect(screen.getByRole('tab', { name: '验证码登录' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByRole('button', { name: '获取验证码' })).toBeTruthy();
 
-    // C-04 / C-05：第三个标签为扫码登录（暂未接入，给出降级说明）；自动登录复选框默认勾选
-    expect(screen.getByRole('checkbox', { name: /7 天内自动登录/ }).getAttribute('aria-checked')).toBe('true');
-    fireEvent.mouseDown(screen.getByRole('tab', { name: '扫码登录' }), { button: 0 });
-    expect(screen.getByText('扫码登录即将上线')).toBeTruthy();
+    expect(screen.queryByLabelText('登录密码')).toBeNull();
+    expect(screen.getByRole('checkbox', { name: '记住我' }).getAttribute('aria-checked')).toBe('true');
+    const placeholders = screen.getByRole('group', { name: '其他方式登录' });
+    const unavailable = Array.from(placeholders.querySelectorAll('button'));
+    expect(unavailable).toHaveLength(4);
+    expect(unavailable.every((button) => button.disabled)).toBe(true);
     cleanup();
 
     renderMerchantApp('/register', { status: 'unauthenticated', user: null, tenant: null });
@@ -364,7 +372,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: '登录灵枢 AI' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: '登录商家工作台' })).toBeTruthy();
     });
     expect(warnSpy).toHaveBeenCalledWith('登录状态已过期，请重新登录', { id: 'merchant-session-expired' });
 

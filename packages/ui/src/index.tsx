@@ -68,6 +68,7 @@ export {
   type RenderNavLink,
 } from './shell/index.js';
 export { AuthLayout, type AuthLayoutProps } from './auth/auth-layout.js';
+export { AuthScene, type AuthSceneProps } from './auth/auth-scene.js';
 export { AuthHero, type AuthHeroProps } from './auth/auth-hero.js';
 export {
   PageSkeleton,

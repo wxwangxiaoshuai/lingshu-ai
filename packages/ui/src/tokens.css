@@ -6,10 +6,29 @@
 @import "@fontsource-variable/inter/wght.css";
 @import "./fonts/harmonyos-sans-sc/harmonyos-sans-sc.css";
 
+@import "./auth/auth-scene.css";
+@import "./auth/auth-street.css";
+
 @source "./";
 
 /* ① 原始层 */
 :root {
+  /* 商家登录街景样张：从图中面板取色，便于真实表单与原画衔接。 */
+  --shadow-auth-shop-sign: 0 .06em .12em rgb(10 31 65 / 75%);
+  --color-auth-sky: #c9e9fb;
+  --color-auth-panel: #f2f7fc;
+  --color-auth-ink: #101a36;
+  --color-auth-muted: #485572;
+  --color-auth-line: #d5dfeb;
+  --color-auth-field: #f4f6f9;
+  --color-auth-glass: rgb(247 251 255 / 94%);
+  --color-auth-glass-border: rgb(255 255 255 / 84%);
+  --color-auth-street-success: #0a7e60;
+  --gradient-auth-canvas: linear-gradient(140deg, #e2f6ff, #a7dafa 70%, #b4eff8);
+  --gradient-auth-street-sky: linear-gradient(180deg, #d5f2fe 0%, #d5f2feeb 12%, #caecfa9c 68%, transparent);
+  --gradient-auth-panel: radial-gradient(ellipse at 92% 2%, #deedfa, transparent 50%), linear-gradient(104deg, #f8fbfc, #eff6fd);
+  --gradient-auth-submit: linear-gradient(100deg, #046ddb, #0959ed);
+
   /* 品牌 */
   --ref-blue-600: #1a66ff;
   --ref-blue-500: #2a6deb;

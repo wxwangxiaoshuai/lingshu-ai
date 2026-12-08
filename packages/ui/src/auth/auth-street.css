@@ -1,0 +1,143 @@
+.auth-scene-street { display: none; }
+
+@media (min-width: 1000px) {
+  .auth-scene-street {
+    display: block;
+    grid-area: 1 / 1;
+    position: relative;
+    isolation: isolate;
+    container-type: size;
+    overflow: hidden;
+    min-width: 0;
+    background: var(--color-auth-sky);
+  }
+
+  /* 招牌使用插画原始比例中的坐标，裁切时跟随店面一起移动。 */
+  .auth-scene-art-frame {
+    --auth-art-size: max(100cqw, 100cqh);
+    position: absolute;
+    z-index: -2;
+    inset: 50% auto auto 50%;
+    width: var(--auth-art-size);
+    aspect-ratio: 1;
+    transform: translate(-50%, -50%);
+  }
+
+  .auth-scene-art {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .auth-scene-shop-sign {
+    position: absolute;
+    left: 36.6%;
+    top: 40.9%;
+    display: flex;
+    align-items: center;
+    gap: .13em;
+    color: var(--color-on-action);
+    font-size: calc(var(--auth-art-size) * .031);
+    font-weight: 750;
+    line-height: 1;
+    text-shadow: var(--shadow-auth-shop-sign);
+    transform: translate(-50%, -50%) rotate(8deg);
+  }
+
+  .auth-scene-shop-sign svg {
+    width: 1.55em;
+    height: 1.55em;
+  }
+
+  .auth-scene-intro {
+    padding: clamp(16px, 5svh, 60px) 3% clamp(18px, 4svh, 52px);
+    text-align: center;
+    background: var(--gradient-auth-street-sky);
+  }
+
+  .auth-scene-eyebrow {
+    display: inline-block;
+    padding: .2em .95em;
+    border: 1px solid var(--color-auth-glass-border);
+    border-radius: 999px;
+    background: var(--gradient-auth-submit);
+    color: var(--color-on-action);
+    font-size: clamp(14px, 1.45vw, 23px);
+    font-weight: 550;
+  }
+
+  .auth-scene-intro h2 {
+    margin-block: clamp(6px, 1.25svh, 16px) .18em;
+    color: var(--color-auth-ink);
+    font-size: clamp(26px, min(3.32vw, 6.1svh), 56px);
+    font-weight: 800;
+    letter-spacing: -.035em;
+    line-height: 1.18;
+    text-wrap: balance;
+  }
+
+  .auth-scene-intro h2 em {
+    color: var(--color-brand-action);
+    text-decoration: underline var(--color-accent) .09em;
+    text-underline-offset: .18em;
+    white-space: nowrap;
+  }
+
+  .auth-scene-intro p:last-child {
+    margin-top: .65em;
+    font-size: clamp(12px, min(1.34vw, 2.5svh), 21px);
+    text-wrap: balance;
+  }
+
+  .auth-scene-street-actions li, .auth-scene-capabilities li {
+    display: flex;
+    align-items: center;
+    gap: clamp(8px, .8vw, 13px);
+  }
+
+  .auth-scene-street-actions li {
+    position: absolute;
+    padding: .48em .8em;
+    border: 1px solid var(--color-auth-glass-border);
+    border-radius: var(--radius-lg);
+    background: var(--color-auth-glass);
+    box-shadow: var(--shadow-xs);
+    font-size: clamp(12px, min(1.3vw, 2.55svh), 20px);
+  }
+
+  .auth-scene-street-actions li:nth-child(1) { top: 43%; left: 10%; }
+  .auth-scene-street-actions li:nth-child(2) { top: 54%; left: 51%; }
+  .auth-scene-street-actions li:nth-child(3) { top: 33%; right: 8%; }
+
+  .auth-scene-street-actions li svg, .auth-scene-capabilities li svg {
+    flex: none;
+    width: 1.4em;
+    height: 1.4em;
+    color: var(--color-brand-action);
+  }
+
+  .auth-scene-street-actions strong, .auth-scene-capabilities strong { display: block; }
+  .auth-scene-street-actions strong { color: var(--color-brand-action); }
+  .auth-scene-street-actions span, .auth-scene-capabilities span {
+    display: block;
+    font-size: .8em;
+    color: var(--color-auth-muted);
+  }
+
+  .auth-scene-capabilities {
+    position: absolute;
+    inset: auto 4% clamp(13px, 3.8svh, 44px);
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: clamp(4px, .9vw, 15px);
+    padding: clamp(10px, 1.6svh, 22px) clamp(10px, 1.5vw, 25px);
+    border: 1px solid var(--color-auth-glass-border);
+    border-radius: var(--radius-xl);
+    background: var(--color-auth-glass);
+    font-size: clamp(11px, 1vw, 16px);
+  }
+}
+
+@media (max-height: 540px) and (min-width: 1000px) {
+  .auth-scene-street-actions { display: none; }
+}

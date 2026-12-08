@@ -407,6 +407,10 @@ tbody tr:hover td{background:var(--n50)}
 </svg>
 
 <!-- ================= 登录 ================= -->
+<section class="view" id="v-merchant-login">
+ <img id="merchant-login-reference" width="1586" height="992"
+  style="display:block;width:100%;height:auto" alt="商家登录页参考图。街区插画与品牌能力说明占左侧，右侧提供手机号密码、短信验证码登录，其余方式为占位。">
+</section>
 <section class="view on" id="v-login">
  <div class="login">
   <div class="l-left">
@@ -650,7 +654,7 @@ tbody tr:hover td{background:var(--n50)}
  </div>
 </section>
 
-<div class="demo-bar"><button data-v="login" class="on">登录</button><button data-v="merchant">商家首页</button><button data-v="admin">管理端</button><button data-v="spec">设计语言</button></div>
+<div class="demo-bar"><button data-v="login" class="on">通用认证</button><button data-v="merchant-login">商家登录</button><button data-v="merchant">商家首页</button><button data-v="admin">管理端</button><button data-v="spec">设计语言</button></div>
 
 <script>
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
@@ -731,6 +735,9 @@ $('#inmx').innerHTML='<span></span>'+IN.map(s=>`<span class="h">${s[0]}</span>`)
 $('#apps').innerHTML=[['blue','target','目标'],['wathet','flow','计划'],['turq','robot','数字员工'],['green','check','合规'],['yellow','lock','权益'],['orange','edit','内容'],['red','bell','异常']].map(([c,i,n])=>`<span style="display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px;color:var(--n600)">${app(i,c)}${n}</span>`).join('');
 $('#lay').innerHTML=[['商家端壳层与侧栏','顶栏 48（三段式居中 ⌘K）+ 侧栏 220，透明融入冷灰微光底板','无十字硬分割线；「AI 经营总管家」顶部 ai-border/ai-solid 强化+青绿在线点；普通选中项纯白浮雕；「设置」沉底固定'],['顶栏门店与用户区','门店 subtle 轻胶囊（32px）· 通知/帮助 ghost 图标 · 32px 品牌渐变头像 + 14px 用户名','门店悬停平滑浮起纯白不突兀变蓝，不弹重复 Tooltip；头像带 2px 白环清晰识别'],['悬浮主画布','右侧/底部距视口 8，圆角 12，极轻描边 + shadow-xs + 顶部微光','标准页最大宽 1200；内容与壳层层次分明'],['画布栅格','12 列，间距 16','块内边距 20；块头图标块 32 + 标题 16'],['AI 输入坞','宽 ≤ 760，距底 22，圆角 16','1.5px AI 渐变描边 + 白色内框，投影 shadow-dock'],['空态 / 即将上线卡','圆角 12/16，顶部叠加精密点阵肌理 tech-grid','ai-border 图标容器 + 能力接入中微标 + 能力预告胶囊 + btn ai 主按钮，避免与页头副标题复读'],['管理端侧栏','宽 232，项高 36','分组标题 12px tertiary；激活项纯白浮雕抬升'],['登录卡','宽 420，内边距 36，圆角 16','投影 shadow-overlay；输入框用大号 40']].map(([a,b,c])=>`<tr><td style="padding-left:20px;font-weight:500">${a}</td><td><code>${b}</code></td><td style="color:var(--n600)">${c}</td></tr>`).join('');
 renderWs();home();playGen();
+// 设计稿可从 docs/design 软链接或 Feature 原目录打开。
+$('#merchant-login-reference').src =
+ (location.pathname.includes('/mai-specs/') ? './' : '../../mai-specs/986-ui-visual-language-v4/spec/design/') + 'merchant-login-reference.webp';
 const qs=new URLSearchParams(location.search);if(qs.get('v'))setView(qs.get('v'));if(qs.get('i')&&INTENTS[qs.get('i')])run(qs.get('i'),true);
 </script>
 </body>

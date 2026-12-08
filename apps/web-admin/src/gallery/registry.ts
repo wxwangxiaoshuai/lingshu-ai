@@ -60,6 +60,7 @@ export const exempt: Readonly<Record<string, string>> = {
   'UnderlineTabs': '与 Tabs 为同一实现的别名，已在 Tabs 样张中展示',
   'AuthRedirectingView': '整页跳转占位，依赖会话路由上下文，由商家端 / 管理端路由测试覆盖',
   'AppShell': '整屏壳层，无法内嵌；由 shell.test.tsx 与两端 App.test.tsx 覆盖，画廊以三屏样张展示其内容区',
+  'AuthScene': '整屏街景认证布局，在商家登录页测试和 v4 设计稿中展示',
   'AuthLayout': '整屏认证布局，无法内嵌；其主视觉 AuthHero 已在画廊展示，页面由两端认证页测试覆盖',
   'ErrorPage': '整屏错误页，无法内嵌；由 error-page 相关测试与两端 404/403 路由测试覆盖',
   'AppErrorBoundary': '行为型边界组件，无自身视觉；由 error-boundary 测试覆盖',
