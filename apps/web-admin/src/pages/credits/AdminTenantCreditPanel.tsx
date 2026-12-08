@@ -43,7 +43,7 @@ export interface AdminTenantCreditPanelProps {
   readonly onMutated?: () => void;
 }
 
-/** 嵌入「商家/租户管理」详情抽屉的单租户算力积分面板（方案 A 收拢） */
+/** 嵌入「租户管理」详情抽屉的单租户算力积分面板（方案 A 收拢） */
 export function AdminTenantCreditPanel(props: AdminTenantCreditPanelProps) {
   const [summary, setSummary] = useState<AdminCreditSummaryDto | null>(null);
   const [loading, setLoading] = useState(true);

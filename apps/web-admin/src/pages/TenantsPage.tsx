@@ -124,15 +124,15 @@ export function TenantsPage() {
 
   return (
     <PageContainer
-      title="商家/租户管理"
-      description="按多条件筛选商家租户、查看组织与双账本详情，并执行风控治理与算力积分管理"
+      title="租户管理"
+      description="按多条件筛选租户、查看组织与双账本详情，并执行风控治理与算力积分管理"
     >
       {/* 顶部筛选栏（≤4 项） */}
       <Card className="mb-4 flex flex-wrap items-center gap-3 py-3.5">
         <div className="w-60">
           <TextInput
-            aria-label="搜索商家名称或主理人手机号"
-            placeholder="搜索商家名称 / 主理人手机号"
+            aria-label="搜索租户名称或主理人手机号"
+            placeholder="搜索租户名称 / 主理人手机号"
             value={keyword}
             onChange={(e) => {
               setKeyword(e.target.value);
@@ -208,7 +208,7 @@ export function TenantsPage() {
       </Card>
 
       {tenants.isPending ? (
-        <PageSkeleton variant="table" label="正在加载商家租户列表" />
+        <PageSkeleton variant="table" label="正在加载租户列表" />
       ) : tenants.isError ? (
         <AdminApiErrorPage
           error={tenants.error}
@@ -349,7 +349,7 @@ export function TenantsPage() {
           {tenants.data.pagination.total > 0 ? (
             <div className="px-5 py-3">
               <Pagination
-                aria-label="商家租户分页"
+                aria-label="租户分页"
                 page={page}
                 pageSize={pageSize}
                 total={tenants.data.pagination.total}

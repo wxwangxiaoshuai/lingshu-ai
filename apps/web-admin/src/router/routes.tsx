@@ -60,7 +60,7 @@ export const ADMIN_NAV_GROUPS: readonly AdminNavGroupMeta[] = [
     items: [
       {
         id: 'tenants',
-        label: '商家/租户管理',
+        label: '租户管理',
         path: '/tenants',
         description: '查看与治理入驻商家租户、订阅套餐与双账本余额状态。',
         icon: <Building2 className="h-4 w-4" strokeWidth={1.75} />,
