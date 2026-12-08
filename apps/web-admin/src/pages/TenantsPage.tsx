@@ -217,18 +217,12 @@ export function TenantsPage() {
         />
       ) : tenants.data.items.length === 0 ? (
         <EmptyState
-          title="暂无匹配的商家租户"
-          description={hasFilters ? '请调整筛选条件后重试。' : '新注册的商家将自动出现在此处。'}
+          title="暂无匹配的租户"
+          description={hasFilters ? '请调整筛选条件后重试。' : '新注册的租户将自动出现在此处。'}
         />
       ) : (
         <Card className="overflow-hidden p-0">
-          <Surface border="bottom-hairline" className="flex items-center justify-between px-5 py-4">
-            <Text as="h2" size="body" weight="semibold" tone="default">商家租户与风控治理</Text>
-            <Text size="label" tone="muted">
-              共 {tenants.data.pagination.total} 家租户
-            </Text>
-          </Surface>
-          <LightTable label="商家租户">
+          <LightTable label="租户列表">
             <thead>
               <tr>
                 <th scope="col" className="px-5 py-3 font-medium">商家名称</th>

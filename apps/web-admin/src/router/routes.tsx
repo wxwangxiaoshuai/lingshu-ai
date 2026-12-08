@@ -62,7 +62,7 @@ export const ADMIN_NAV_GROUPS: readonly AdminNavGroupMeta[] = [
         id: 'tenants',
         label: '租户管理',
         path: '/tenants',
-        description: '查看与治理入驻商家租户、订阅套餐与双账本余额状态。',
+        description: '查看与治理入驻租户、订阅套餐与双账本余额状态。',
         icon: <Building2 className="h-4 w-4" strokeWidth={1.75} />,
         requiredPermissions: ['admin.tenants.manage'],
         implemented: true,
