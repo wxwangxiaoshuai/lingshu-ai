@@ -4,6 +4,7 @@
 
 | 需求 | 标题 | 规格 | 优先级 | 说明 |
 |---|---|---|---|---|
+| 976 | [企业级知识库底座与多租户混合检索（@lingshu/kb）](976-knowledge-base-foundation/BRIEF.md) | standard | P1 | 建设平台级业务无关知识库底座 @lingshu/kb（对应 W2-4）：复用 993 COS 直传、981 BullMQ 异步管线、978 OCR/Embedding/Rerank/Moderation 与 kb.ingest 聚合结算，一步到位支持文件/纯文本/结构化 Q&A 多源抽象、Parent-Child 父子切片、PG16 pgvector + 应用层中文分词 tsvector 混合召回、RRF 融合与 Rerank 精排，提供双端 API 与跨租户真库隔离验收（后端先行并显式登记前端待补债务）。 |
 
 ## 进行中
 
