@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import {
   authRepository,
@@ -12,6 +12,7 @@ import { createRedisClient, type RedisHandle } from '@lingshu/redis';
 import {
   IdFactory,
   PLATFORM_TENANT_ID,
+  RedisKeys,
   createLogger,
   type TenantId,
   type UserId,
@@ -67,9 +68,12 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
     let redisHandle: RedisHandle;
     let app: FastifyInstance;
     let adminCookie = '';
+    let adminUserId: UserId | undefined;
     const providerCode = `itprv_${Date.now().toString(36)}`;
     let createdProviderId = '';
     let createdModelKey = '';
+    let moderationProviderId: string | undefined;
+    const moderationProviderCode = `itmod_${Date.now().toString(36)}`;
 
     const mockProtocolExecutor: ProtocolExecutor = {
       async generateText(input) {
@@ -113,8 +117,6 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         logger: testLogger,
       });
 
-      await seedModelRoutingProfiles(dbHandle.db);
-
       app = await buildApp({
         env: TEST_ENV,
         db: dbHandle,
@@ -124,11 +126,12 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
 
       const mobile = `138${String(Date.now()).slice(-8)}`;
       const passwordHash = await hashPassword('Admin123456!');
-      await authRepository.upsertPlatformAdmin(dbHandle.db, {
+      const admin = await authRepository.upsertPlatformAdmin(dbHandle.db, {
         mobile,
         passwordHash,
         displayName: '模型网关测试管理员',
       });
+      adminUserId = admin.id as UserId;
       const loginRes = await app.inject({
         method: 'POST',
         url: '/api/v1/admin/auth/login',
@@ -139,14 +142,30 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
     });
 
     afterAll(async () => {
+      if (app && adminCookie) {
+        await app.inject({ method: 'POST', url: '/api/v1/admin/auth/logout', headers: { cookie: adminCookie } });
+      }
       if (dbHandle) {
         const pgClient = await dbHandle.pool.connect();
         try {
           await pgClient.query('BEGIN');
           await pgClient.query(`SELECT set_config('app.is_platform_admin', 'true', true)`);
+          if (moderationProviderId) {
+            await pgClient.query(
+              'DELETE FROM model_invocation_logs WHERE model_key IN (SELECT model_key FROM model_assets WHERE provider_id = $1)',
+              [moderationProviderId],
+            );
+            await pgClient.query('DELETE FROM model_assets WHERE provider_id = $1', [moderationProviderId]);
+          }
+          await pgClient.query('DELETE FROM model_providers WHERE provider_code = $1', [moderationProviderCode]);
+          if (adminUserId) {
+            await pgClient.query('DELETE FROM audit_logs WHERE actor_user_id = $1', [adminUserId]);
+            await pgClient.query('DELETE FROM users WHERE id = $1', [adminUserId]);
+          }
           if (createdModelKey) {
             await pgClient.query(`DELETE FROM model_invocation_logs WHERE model_key = $1`, [createdModelKey]);
             await pgClient.query(`DELETE FROM model_assets WHERE model_key = $1`, [createdModelKey]);
+            await pgClient.query('DELETE FROM pricing_meter_versions WHERE meter_key = $1', [createdModelKey]);
             await pgClient.query(`DELETE FROM pricing_meters WHERE meter_key = $1`, [createdModelKey]);
           }
           if (createdProviderId) {
@@ -158,11 +177,122 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         }
       }
       if (app) await app.close();
-      if (redisHandle) await redisHandle.close();
+      if (redisHandle) {
+        await redisHandle.client.incr(RedisKeys.modelRuntimeConfigVersion());
+        await redisHandle.close();
+      }
       if (dbHandle) await dbHandle.close();
     });
 
+    it('审核渠道拒绝无效凭证，导入内置服务并执行签名探活和图文试跑', async () => {
+      const url = '/api/v1/admin/model-gateway/providers';
+      const headers = { cookie: adminCookie };
+      const payload = {
+        providerCode: moderationProviderCode,
+        displayName: '审核渠道测试',
+        protocol: 'moderation_aliyun',
+        baseUrl: 'https://moderation.example.test',
+        apiKey: 'invalid-bearer',
+      };
+      const invalid = await app.inject({ method: 'POST', url, headers, payload });
+      expect(invalid.statusCode).toBe(422);
+
+      const created = await app.inject({
+        method: 'POST', url, headers,
+        payload: { ...payload, apiKey: JSON.stringify({ accessKeyId: 'LTAI1234567890', accessKeySecret: 'sample-secret' }) },
+      });
+      expect(created.statusCode).toBe(201);
+      const { id, apiKeyMask } = created.json<{ data: { id: string; apiKeyMask: string } }>().data;
+      moderationProviderId = id;
+      expect(apiKeyMask).toBe('AK:LTAI****7890');
+      const update = await app.inject({ method: 'PATCH', url: `${url}/${id}`, headers, payload: { apiKey: 'invalid-bearer' } });
+      expect(update.statusCode).toBe(422);
+
+      const upstream = vi.fn<typeof fetch>().mockImplementation(async () =>
+        Response.json({ Code: 200, RequestId: 'guard-test-001', Data: { Suggestion: 'block' } }),
+      );
+      vi.stubGlobal('fetch', upstream);
+      try {
+        const discoverUrl = `${url}/${id}/discover-models`;
+        const discovered = await app.inject({ method: 'POST', url: discoverUrl, headers });
+        expect(discovered.statusCode).toBe(200);
+        const { models } = discovered.json().data;
+        expect(models).toHaveLength(6);
+        expect(upstream).not.toHaveBeenCalled();
+        const imported = await app.inject({
+          method: 'POST', url: `${url}/${id}/import-models`, headers,
+          payload: {
+            models: [{
+              providerModelId: 'text_img_security_check',
+              modelType: 'moderation',
+              capabilities: ['moderation'],
+              configJson: { supportedModalities: ['image'] },
+            }, {
+              providerModelId: 'text_file_sec_sync_check',
+              modelType: 'moderation',
+              capabilities: ['moderation'],
+            }],
+          },
+        });
+        expect(imported.statusCode).toBe(201);
+        const modelKey = imported.json().data.importedKeys[0];
+        const afterImport = await app.inject({ method: 'POST', url: discoverUrl, headers });
+        expect(afterImport.json().data.models).toContainEqual(expect.objectContaining({
+          providerModelId: 'text_img_security_check', alreadyImported: true,
+        }));
+
+        const probe = await app.inject({ method: 'POST', url: `${url}/${id}/probe`, headers });
+        expect(probe.statusCode).toBe(200);
+        expect(probe.json().data.ok).toBe(true);
+        expect(new Headers(upstream.mock.calls[0]?.[1]?.headers).get('x-acs-action')).toBe('MultiModalGuard');
+
+        const trial = await app.inject({
+          method: 'POST', url: '/api/v1/admin/model-gateway/playground/moderation', headers,
+          payload: { target: { mode: 'model', modelKey }, text: '测试文案', imageUrl: 'https://example.test/image.png' },
+        });
+        expect(trial.statusCode, trial.body).toBe(200);
+        expect(trial.json().data).toMatchObject({ decision: 'block', upstreamRequestId: 'guard-test-001' });
+        expect(upstream).toHaveBeenCalledTimes(2);
+        const form = new URLSearchParams(String(upstream.mock.calls[1]?.[1]?.body));
+        expect(form.get('Service')).toBe('text_img_security_check');
+        expect(JSON.parse(form.get('ServiceParameters')!)).toEqual({
+          content: '测试文案',
+          imageUrls: ['https://example.test/image.png'],
+        });
+
+        const uploaded = await app.inject({
+          method: 'POST', url: '/api/v1/admin/model-gateway/playground/moderation', headers,
+          payload: { target: { mode: 'model', modelKey }, text: '测试文案', imageDataUrl: 'data:image/png;base64,AA==' },
+        });
+        expect(uploaded.statusCode).toBe(200);
+        const request = upstream.mock.calls[2]?.[1];
+        expect(new Headers(request?.headers).get('x-acs-action')).toBe('MultiModalGuardForBase64');
+        expect(new URLSearchParams(String(request?.body)).get('ImageBase64Str')).toBe('AA==');
+
+        const fileTrial = await app.inject({
+          method: 'POST', url: '/api/v1/admin/model-gateway/playground/moderation', headers,
+          payload: {
+            target: { mode: 'model', modelKey: imported.json().data.importedKeys[1] },
+            text: '测试文案',
+            fileUrl: 'https://example.test/document.pdf',
+          },
+        });
+        expect(fileTrial.statusCode).toBe(200);
+        const fileRequest = upstream.mock.calls[3]?.[1];
+        expect(new Headers(fileRequest?.headers).get('x-acs-action')).toBe('MultiModalGuard');
+        const fileForm = new URLSearchParams(String(fileRequest?.body));
+        expect(fileForm.get('Service')).toBe('text_file_sec_sync_check');
+        expect(JSON.parse(fileForm.get('ServiceParameters')!)).toEqual({
+          content: '测试文案',
+          fileUrls: ['https://example.test/document.pdf'],
+        });
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
     it('AC-05 / CR-01 / CR-02 / NFR-01: 渠道加密建档 → 模型注册 → 原位配价 → SSE 试跑不误中止 → 30/180天清理', async () => {
+      await seedModelRoutingProfiles(dbHandle.db);
       // 1. 新增渠道，验证仅返掩码不返明文 API Key
       const prvRes = await app.inject({
         method: 'POST',

@@ -7,6 +7,7 @@ import {
   PLATFORM_TENANT_ID,
   buildModelKey,
   parseModelConfigByType,
+  resolveBuiltInModerationConfig,
   sanitizeModelSlug,
   type AutoTierRules,
   type EmbeddingModelConfig,
@@ -48,6 +49,7 @@ import {
   decryptApiKey,
   encryptApiKey,
   maskApiKey,
+  parseAcs3Credential,
   toAsyncJobSnapshot,
   type ModelCircuitBreaker,
   type ModelConfigCache,
@@ -232,6 +234,7 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
         readonly defaultTimeoutMs?: number;
       },
     ) {
+      if (input.protocol === 'moderation_aliyun') parseAcs3Credential(input.apiKey);
       const created = await withPlatformAdminTransaction(deps.db, async (tx) => {
         const dup = await modelProviderRepository.findByCodePlatform(tx, input.providerCode);
         if (dup) {
@@ -294,8 +297,20 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
         }
       }
 
-      const updated = await withPlatformAdminTransaction(deps.db, (tx) =>
-        modelProviderRepository.updatePlatform(tx, id, {
+      const updated = await withPlatformAdminTransaction(deps.db, async (tx) => {
+        if (input.apiKey !== undefined || input.protocol !== undefined) {
+          // 串行校验凭证与协议，避免两次并发编辑保存出不匹配的组合。
+          const current = await modelProviderRepository.findByIdPlatform(tx, id, { forUpdate: true });
+          if (!current) throw AppError.notFound('模型渠道不存在');
+          const nextProtocol = input.protocol ?? current.protocol;
+          if (nextProtocol === 'moderation_aliyun' && (input.apiKey !== undefined || nextProtocol !== current.protocol)) {
+            parseAcs3Credential(input.apiKey ?? '');
+          }
+          if (nextProtocol !== current.protocol && current.protocol === 'moderation_aliyun' && input.apiKey === undefined) {
+            throw AppError.validation({ apiKey: ['切换审核协议时，请提交新协议的凭证配置'] });
+          }
+        }
+        return modelProviderRepository.updatePlatform(tx, id, {
           displayName: input.displayName,
           protocol: input.protocol,
           baseUrl: input.baseUrl,
@@ -309,8 +324,8 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
           defaultTimeoutMs: input.defaultTimeoutMs,
           status: input.status,
           updatedBy: ctx.userId,
-        }),
-      );
+        });
+      });
       if (!updated) throw AppError.notFound('模型渠道不存在');
 
       await deps.configCache.invalidateAllInstances();
@@ -454,7 +469,8 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
             skippedCount += 1;
             continue;
           }
-          const validatedConfig = parseModelConfigByType(item.modelType, item.configJson);
+          const validatedConfig = resolveBuiltInModerationConfig(provider.protocol, item.providerModelId)
+            ?? parseModelConfigByType(item.modelType, item.configJson);
           await modelAssetRepository.createPlatform(tx, {
             id: IdFactory.modelAsset(),
             providerId,
@@ -518,7 +534,7 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
           displayName: a.displayName,
           modelType: a.modelType,
           capabilities: a.capabilities,
-          configJson: a.configJson,
+          configJson: resolveBuiltInModerationConfig(prov?.protocol, a.providerModelId) ?? a.configJson,
           status: a.status,
           ...meterSummary,
           createdAt: a.createdAt.toISOString(),
@@ -565,7 +581,8 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
 
       let validatedConfig: ModelConfigJson;
       try {
-        validatedConfig = parseModelConfigByType(input.modelType, input.configJson);
+        validatedConfig = resolveBuiltInModerationConfig(provider.protocol, input.providerModelId.trim())
+          ?? parseModelConfigByType(input.modelType, input.configJson);
       } catch (err) {
         throw AppError.validation({ configJson: [err instanceof Error ? err.message : '模型配置参数校验失败'] });
       }

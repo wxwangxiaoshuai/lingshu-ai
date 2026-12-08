@@ -355,7 +355,8 @@ export type ModerationItem =
       readonly cosFileId?: FileId;
       readonly imageUrl?: string;
       readonly mimeType?: string;
-    };
+    }
+  | { readonly type: 'file'; readonly fileUrl: string };
 
 export interface ModerationCheckRequest {
   readonly target: ModelTarget;
@@ -370,6 +371,7 @@ export interface ModerationCheckRequest {
 }
 
 export interface ModerationCheckResult {
+  readonly upstreamRequestId?: string;
   readonly decision: ModerationDecision;
   readonly categories: readonly ModerationCategoryScore[];
   readonly reasonSummary: string;

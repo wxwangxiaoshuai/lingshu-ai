@@ -3,6 +3,7 @@ import type {
   BenefitAllocationMode,
   ChargingStrategy,
   ModelType,
+  ModelWireProtocol,
   PlanCode,
   PlanDiscountBpsMap,
   PricingChargeConfig,
@@ -10,7 +11,12 @@ import type {
   PricingMeterEntity,
   PricingMeterMode,
 } from '@lingshu/shared';
-import { inferModelTypeFromMeterKey, MODEL_TYPE_MANIFEST } from '@lingshu/shared/model-runtime';
+import {
+  inferModelTypeFromMeterKey,
+  MODEL_TYPE_MANIFEST,
+  resolveAllowedMeterModes,
+  resolveRecommendedMeterMode,
+} from '@lingshu/shared/model-runtime';
 import { microsToYuanString, yuanStringToMicros } from '@lingshu/shared/money';
 import {
   Button,
@@ -38,21 +44,25 @@ export interface PricingMeterFormDrawerProps {
     readonly modelKey: string;
     readonly displayName: string;
     readonly modelType?: ModelType;
+    readonly protocol?: ModelWireProtocol;
   } | null;
   /** 原位配价开启后新建直接 ACTIVE，编辑非 ACTIVE 时串行保存+启用（F-03） */
   readonly activateImmediately?: boolean;
   readonly onSaved: () => void;
 }
 
-/** 按模型主类型 Manifest 推荐默认计量形态与计价单位（运营仍可手动切换） */
-export function resolveRecommendedPricingPreset(modelType: ModelType): {
+/** 按模型主类型与协议 Manifest 解析默认计量形态与计价单位 */
+export function resolveRecommendedPricingPreset(
+  modelType: ModelType,
+  protocol?: ModelWireProtocol,
+): {
   readonly mode: PricingMeterMode;
   readonly unitName: string;
   readonly typeLabel: string;
 } {
   const manifest = MODEL_TYPE_MANIFEST[modelType];
   return {
-    mode: manifest.recommendedMeterMode,
+    mode: resolveRecommendedMeterMode(modelType, protocol),
     unitName: manifest.recommendedUnitName,
     typeLabel: manifest.label,
   };
@@ -109,10 +119,20 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const selectedAsset = modelAssets.find((a) => a.modelKey === meterKey);
+  const selectedAsset = modelAssets.find((a) => a.modelKey === meterKey.trim());
+  const isModelBound = isLockedModel || Boolean(selectedAsset);
   const resolvedModelType: ModelType =
     props.lockedModel?.modelType ?? selectedAsset?.modelType ?? inferModelTypeFromMeterKey(meterKey);
+  const resolvedProtocol: ModelWireProtocol | undefined =
+    props.lockedModel?.protocol ?? selectedAsset?.protocol;
   const typeManifest = MODEL_TYPE_MANIFEST[resolvedModelType];
+  const allowedMeterModes: readonly PricingMeterMode[] = isModelBound
+    ? resolveAllowedMeterModes(resolvedModelType, resolvedProtocol)
+    : ['LLM_TOKEN', 'FLAT_UNIT'];
+  const isMeterModeLocked = isEdit || allowedMeterModes.length === 1;
+  const visibleModeOptions = MODE_OPTIONS.filter((opt) =>
+    isEdit ? opt.value === mode : allowedMeterModes.includes(opt.value as PricingMeterMode),
+  );
   const hasOutputTokens = typeManifest.hasOutputTokens;
   const supportsPromptCache = typeManifest.supportsPromptCache;
 
@@ -163,7 +183,10 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
       });
       setChangeNote('');
     } else if (props.lockedModel) {
-      const preset = resolveRecommendedPricingPreset(props.lockedModel.modelType ?? 'llm');
+      const preset = resolveRecommendedPricingPreset(
+        props.lockedModel.modelType ?? 'llm',
+        props.lockedModel.protocol,
+      );
       setMeterKey(props.lockedModel.modelKey);
       setDisplayName(props.lockedModel.displayName);
       setMode(preset.mode);
@@ -269,6 +292,10 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
   async function handleSave() {
     if (submitting) return;
     setError(null);
+    if (!isEdit && !allowedMeterModes.includes(mode)) {
+      setError('所选模型不支持当前计费模式，请重新选择计费模式');
+      return;
+    }
     setSubmitting(true);
     try {
       const { costConfig, chargeConfig } = buildConfigs();
@@ -355,7 +382,9 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
               ? hasOutputTokens
                 ? '标准厂商接口不返回实时单价，请对照厂商最新计费文档填写人民币采购成本（单位：元 / 百万 Token）。'
                 : `已按「${typeManifest.label}」适配为仅按输入词元计费，请填写人民币输入采购成本（单位：元 / 百万 Token）。`
-              : `已按「${typeManifest.label}」自动推荐按量计价（单位：${unitName || '次'}），请对照厂商报价填写单次采购成本，如需改为按词元计费可直接切换计费模式。`}
+              : allowedMeterModes.length > 1
+                ? `已按「${typeManifest.label}」自动推荐按量计价（单位：${unitName || '次'}），请对照厂商报价填写单次采购成本，如需改为按词元计费可直接切换计费模式。`
+                : `已按「${typeManifest.label}」锁定为按量计价（单位：${unitName || '次'}），请对照厂商报价填写单次采购成本。`}
           </InlineCallout>
         ) : null}
 
@@ -372,14 +401,23 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
                     onValueChange={(val) => {
                       if (val === '__manual__') {
                         setMeterKey('');
+                        setMode('FLAT_UNIT');
+                        setStrategy('FIXED_POINTS');
+                        setUnitName('次');
                         return;
                       }
                       setMeterKey(val);
                       const found = modelAssets.find((a) => a.modelKey === val);
-                      if (found && !displayName) setDisplayName(found.displayName);
+                      if (found) {
+                        if (!displayName) setDisplayName(found.displayName);
+                        const preset = resolveRecommendedPricingPreset(found.modelType, found.protocol);
+                        setMode(preset.mode);
+                        setStrategy(preset.mode === 'FLAT_UNIT' ? 'FIXED_POINTS' : 'COST_MARKUP');
+                        setUnitName(preset.unitName);
+                      }
                     }}
                     options={[
-                      ...(mode === 'FLAT_UNIT' ? [{ value: '__manual__', label: '手工填写规则标识（非模型类）' }] : []),
+                      { value: '__manual__', label: '手工填写规则标识（非模型类）' },
                       ...selectableModelOptions,
                     ]}
                     placeholder="请选择待配价模型"
@@ -425,10 +463,10 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
             {(c) => (
               <SelectInput
                 {...c}
-                disabled={isEdit}
+                disabled={isMeterModeLocked}
                 value={mode}
                 onValueChange={(v) => setMode(v as PricingMeterMode)}
-                options={MODE_OPTIONS}
+                options={visibleModeOptions}
               />
             )}
           </FormField>

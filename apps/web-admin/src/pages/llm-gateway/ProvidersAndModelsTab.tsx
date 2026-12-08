@@ -12,6 +12,7 @@ import {
   type ModelConfigJson,
   type ModelTarget,
   type ModelType,
+  type ModelWireProtocol,
   type ModerationModelConfig,
   type OcrModelConfig,
   type RerankModelConfig,
@@ -68,7 +69,7 @@ function formatModelSpecSummary(r: AdminModelAssetDto): string {
   }
   if (r.modelType === 'embedding') {
     const cfg = r.configJson as Partial<EmbeddingModelConfig> | undefined;
-    return `${cfg?.defaultDimensions ?? 1024}维 · ${cfg?.maxBatchSize ?? 32}条/批`;
+    return `${formatTokenShort(cfg?.maxInputTokens ?? 8_192)} · ${cfg?.defaultDimensions ?? 1024}维 · ${cfg?.maxBatchSize ?? 32}条/批`;
   }
   if (r.modelType === 'rerank') {
     const cfg = r.configJson as Partial<RerankModelConfig> | undefined;
@@ -129,6 +130,7 @@ export function ProvidersAndModelsTab({ onOpenPlayground }: ProvidersAndModelsTa
     modelKey: string;
     displayName: string;
     modelType: ModelType;
+    protocol: ModelWireProtocol;
   } | null>(null);
 
   const [modelDrawerOpen, setModelDrawerOpen] = useState(false);
@@ -176,7 +178,12 @@ export function ProvidersAndModelsTab({ onOpenPlayground }: ProvidersAndModelsTa
       toast.warning('当前账号无定价管理权限，请联系定价管理员配置单价');
       return;
     }
-    setPricingLockedModel({ modelKey: asset.modelKey, displayName: asset.displayName, modelType: asset.modelType });
+    setPricingLockedModel({
+      modelKey: asset.modelKey,
+      displayName: asset.displayName,
+      modelType: asset.modelType,
+      protocol: asset.protocol,
+    });
     if (asset.meterStatus !== 'UNPRICED') {
       try {
         const res = await adminBillingApi.listMeters({ keyword: asset.modelKey, page: 1, pageSize: 20 });
@@ -419,7 +426,7 @@ export function ProvidersAndModelsTab({ onOpenPlayground }: ProvidersAndModelsTa
                     <div className="flex flex-wrap items-center gap-1.5">
                       <Tag tone="blue">{MODEL_PROTOCOL_MANIFEST[p.protocol].groupLabel}</Tag>
                       <Tag tone="gray">{MODEL_PROTOCOL_LABELS[p.protocol]}</Tag>
-                      <Tag tone="wathet">已挂载 {p.modelCount} 个模型</Tag>
+                      <Tag tone="wathet">已挂载 {p.modelCount} 个{p.protocol === 'moderation_aliyun' ? '审核服务' : '模型'}</Tag>
                     </div>
 
                     <div className="space-y-1">
@@ -442,7 +449,7 @@ export function ProvidersAndModelsTab({ onOpenPlayground }: ProvidersAndModelsTa
                           setProviderDrawerOpen(true);
                         }}
                       >
-                        查看模型与同步
+                        {p.protocol === 'moderation_aliyun' ? '管理审核服务' : '查看模型与同步'}
                       </Button>
                     </div>
                   ) : null}

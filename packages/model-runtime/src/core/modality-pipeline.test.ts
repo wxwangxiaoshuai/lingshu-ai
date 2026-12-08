@@ -99,7 +99,7 @@ function createModalitySnapshot(): ModelRuntimeSnapshot {
     displayName: '向量 v3',
     modelType: 'embedding',
     capabilities: ['embedding'],
-    configJson: { defaultDimensions: 4, supportedDimensions: [4, 8], maxBatchSize: 2, embeddingFamily: 'text-emb-v3' },
+    configJson: { maxInputTokens: 8_192, defaultDimensions: 4, supportedDimensions: [4, 8], maxBatchSize: 2, embeddingFamily: 'text-emb-v3' },
     status: 'ACTIVE',
     createdBy: 'usr_1',
     updatedBy: 'usr_1',

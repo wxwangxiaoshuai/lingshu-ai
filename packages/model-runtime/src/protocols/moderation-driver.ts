@@ -1,4 +1,4 @@
-import { AppError } from '@lingshu/shared';
+import { AppError, findBuiltInGuardrailService } from '@lingshu/shared';
 import type {
   ChatContentPart,
   DecryptedProviderConfig,
@@ -9,6 +9,8 @@ import type {
 } from '../types.js';
 import { ZERO_TOKEN_USAGE, type NormalizedTokenUsage } from '../domain/token-normalizer.js';
 import { mergeAndPruneParams } from '../domain/param-merger.js';
+import { requestCloudModeration } from './cloud-moderation.js';
+import { checkGuardrailModeration } from './guardrail-moderation.js';
 
 /** 默认三态裁决阈值（万分比 bps，可按 policyProfile 覆写） */
 export const MODERATION_DEFAULT_THRESHOLDS = {
@@ -26,13 +28,17 @@ export const MODERATION_CATEGORY_LABELS: Record<ModerationCategoryKey, string> =
 };
 
 export interface ResolvedModerationItem {
-  readonly type: 'text' | 'image';
+  readonly type: 'text' | 'image' | 'file';
   readonly text?: string;
   readonly imageUrl?: string;
+  readonly fileUrl?: string;
   readonly mimeType?: string;
 }
 
 export interface ModerationDriverOutput {
+  readonly decision?: ModerationDecision;
+  readonly flatUnits?: number;
+  readonly upstreamRequestId?: string;
   readonly categories: readonly ModerationCategoryScore[];
   readonly reasonSummary: string;
   readonly tokenUsage: NormalizedTokenUsage;
@@ -43,8 +49,10 @@ export interface ModerationProtocolDriver {
     readonly provider: DecryptedProviderConfig;
     readonly providerModelId: string;
     readonly items: readonly ResolvedModerationItem[];
+    readonly supportedModalities?: readonly ResolvedModerationItem['type'][];
     readonly reviewBps: number;
     readonly blockBps: number;
+    readonly reportFlatUnits?: (quantity: number) => void;
     readonly signal: AbortSignal;
   }): Promise<ModerationDriverOutput>;
 }
@@ -75,10 +83,10 @@ function clampBpsDirect(bps: number): number {
 function mapRawCategoryKey(raw: string): ModerationCategoryKey {
   const k = raw.toLowerCase();
   if (k.includes('sexual') || k.includes('porn') || k.includes('adult')) return 'porn';
-  if (k.includes('politic') || k.includes('terror')) return 'politics';
-  if (k.includes('violence') || k.includes('self-harm') || k.includes('hate') || k.includes('harass')) return 'violence';
+  if (k.includes('politic')) return 'politics';
+  if (k.includes('violent') || k.includes('violence') || k.includes('terror') || k.includes('self-harm') || k.includes('hate') || k.includes('harass')) return 'violence';
   if (k.includes('illegal') || k.includes('illicit') || k.includes('contraband')) return 'illegal';
-  if (k.includes('qr') || k.includes('spam') || k.includes('ad')) return 'qr_risk';
+  if (k.includes('qr') || k.includes('spam') || k === 'ad' || k.startsWith('ad_') || k.startsWith('advertising')) return 'qr_risk';
   return 'other';
 }
 
@@ -97,12 +105,17 @@ function buildHeaders(provider: DecryptedProviderConfig): Record<string, string>
 /**
  * 978 Moderation 三路驱动（零重型云 SDK）：
  * 1. moderation_standard（OpenAI 兼容 /moderations）
- * 2. moderation_aliyun（阿里云内容安全 HTTP Bearer/Header 契约）
+ * 2. moderation_aliyun（ACS3 签名的内容安全协议）
  * 3. VLM/Chat 兜底（复用 979 ProtocolExecutor.generateText）
  */
 export function createHttpModerationDriver(executor: ProtocolExecutor): ModerationProtocolDriver {
   return {
     async check(input) {
+      const service = findBuiltInGuardrailService(input.provider.protocol, input.providerModelId);
+      if (service) return checkGuardrailModeration(service, input);
+      if (input.items.some((item) => item.type === 'file')) {
+        throw AppError.validation({ items: ['请选择支持文件送审的审核服务'] });
+      }
       const base = input.provider.baseUrl.replace(/\/+$/, '');
 
       if (input.provider.protocol === 'moderation_standard') {
@@ -150,42 +163,7 @@ export function createHttpModerationDriver(executor: ProtocolExecutor): Moderati
         };
       }
 
-      if (input.provider.protocol === 'moderation_aliyun') {
-        const res = await fetch(base, {
-          method: 'POST',
-          headers: buildHeaders(input.provider),
-          body: JSON.stringify({ model: input.providerModelId, items: input.items }),
-          signal: input.signal,
-        });
-        if (!res.ok) {
-          throw AppError.of({
-            code: 'MODEL_PROVIDER_UNAVAILABLE',
-            httpStatus: res.status >= 500 || res.status === 429 ? 503 : 502,
-            message: `商业云内容安全接口调用失败（HTTP ${res.status}）`,
-            retryable: res.status >= 500 || res.status === 429,
-          });
-        }
-        const json = (await res.json()) as {
-          categories?: Array<{ category?: string; score?: number; scoreBps?: number }>;
-          reasonSummary?: string;
-        };
-        const categories: ModerationCategoryScore[] = (json.categories ?? []).map((c) => {
-          const key = mapRawCategoryKey(c.category ?? 'other');
-          const scoreBps =
-            c.scoreBps !== undefined ? clampBpsDirect(c.scoreBps) : clampRatioToBps(c.score ?? 0);
-          return {
-            category: key,
-            label: MODERATION_CATEGORY_LABELS[key],
-            scoreBps,
-            flagged: scoreBps >= input.reviewBps,
-          };
-        });
-        return {
-          categories,
-          reasonSummary: json.reasonSummary ?? (categories.some((c) => c.flagged) ? '命中商业云内容安全风险规则' : '未发现底线安全风险'),
-          tokenUsage: ZERO_TOKEN_USAGE,
-        };
-      }
+      if (input.provider.protocol === 'moderation_aliyun') return checkCloudModeration(input);
 
       // VLM / Chat 兜底审核
       const contentParts: ChatContentPart[] = [
@@ -262,5 +240,52 @@ export function createHttpModerationDriver(executor: ProtocolExecutor): Moderati
         tokenUsage: out.usage,
       };
     },
+  };
+}
+
+
+async function checkCloudModeration(
+  input: Parameters<ModerationProtocolDriver['check']>[0],
+): Promise<ModerationDriverOutput> {
+  const modalities = input.supportedModalities ?? ['text', 'image'];
+  if (input.items.some((item) => !modalities.includes(item.type))) {
+    throw AppError.of({
+      code: 'MODEL_PROVIDER_UNAVAILABLE',
+      httpStatus: 502,
+      message: '当前审核模型未配置请求所需的模态',
+      retryable: true,
+    });
+  }
+  const merged = new Map<ModerationCategoryKey, number>();
+  for (const item of input.items) {
+    // 双模态资产以模型标识配置文本服务码，图片使用默认服务码。单模态资产使用其自身服务码。
+    const service = item.type === 'image' && modalities.includes('text')
+      ? 'baselineCheck'
+      : input.providerModelId;
+    const risks = await requestCloudModeration({
+      provider: input.provider,
+      service,
+      item: item.type === 'text'
+        ? { type: 'text', content: item.text ?? '' }
+        : { type: 'image', imageUrl: item.imageUrl ?? '' },
+      reviewBps: input.reviewBps,
+      signal: input.signal,
+    });
+    for (const { label, scoreBps } of risks) {
+      const key = mapRawCategoryKey(label);
+      merged.set(key, Math.max(merged.get(key) ?? 0, scoreBps));
+    }
+  }
+  const categories = [...merged].map(([category, scoreBps]) => ({
+    category,
+    label: MODERATION_CATEGORY_LABELS[category],
+    scoreBps,
+    flagged: scoreBps >= input.reviewBps,
+  }));
+  const top = categories.filter((category) => category.flagged).sort((a, b) => b.scoreBps - a.scoreBps)[0];
+  return {
+    categories,
+    reasonSummary: top ? `检测到${top.label}风险` : '未发现达到审核阈值的风险',
+    tokenUsage: ZERO_TOKEN_USAGE,
   };
 }

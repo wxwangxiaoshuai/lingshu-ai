@@ -57,6 +57,7 @@ export * from './domain/error-classifier.js';
 export * from './domain/media-metering.js';
 export * from './domain/ssrf-guard.js';
 export * from './security/credential-cipher.js';
+export { parseAcs3Credential } from './protocols/acs3-signer.js';
 export * from './protocols/presets.js';
 export * from './protocols/model-preset-specs.js';
 export * from './protocols/discovery.js';

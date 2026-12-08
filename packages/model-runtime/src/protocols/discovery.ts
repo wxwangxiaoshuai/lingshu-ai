@@ -1,6 +1,7 @@
-import { MODEL_PROTOCOL_MANIFEST, parseModelConfigByType, sanitizeModelSlug } from '@lingshu/shared';
+import { AppError, BUILT_IN_GUARDRAIL_SERVICES, resolveBuiltInModerationConfig, MODEL_PROTOCOL_MANIFEST, parseModelConfigByType, sanitizeModelSlug } from '@lingshu/shared';
 import type { DecryptedProviderConfig, DiscoveredVendorModel, DiscoveredVendorModelsResult } from '../types.js';
 import { inferModelCapabilities, inferModelType } from './presets.js';
+import { requestGuardrail } from './guardrail-moderation.js';
 
 const DISCOVERY_TIMEOUT_MS = 10_000;
 
@@ -42,8 +43,7 @@ function buildProbeEndpoint(provider: DecryptedProviderConfig): { url: string; h
     provider.protocol === 'rerank_standard' ||
     provider.protocol === 'dashscope_rerank' ||
     provider.protocol === 'ocr_cloud_aliyun' ||
-    provider.protocol === 'moderation_standard' ||
-    provider.protocol === 'moderation_aliyun'
+    provider.protocol === 'moderation_standard'
   ) {
     return { url: base, headers };
   }
@@ -58,6 +58,23 @@ export async function probeProviderConnection(
   provider: DecryptedProviderConfig,
 ): Promise<{ ok: boolean; latencyMs: number; errorReason?: string }> {
   const start = Date.now();
+  if (provider.protocol === 'moderation_aliyun') {
+    try {
+      await requestGuardrail({
+        provider,
+        service: BUILT_IN_GUARDRAIL_SERVICES[0],
+        parameters: { content: '连通性测试' },
+        signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS),
+      });
+      return { ok: true, latencyMs: Date.now() - start };
+    } catch (err) {
+      return {
+        ok: false,
+        latencyMs: Date.now() - start,
+        errorReason: err instanceof AppError ? err.message : '阿里云内容安全连通探活失败',
+      };
+    }
+  }
   const { url, headers } = buildProbeEndpoint(provider);
   try {
     const res = await fetch(url, {
@@ -89,6 +106,19 @@ export async function probeProviderConnection(
 export async function discoverVendorModels(
   provider: DecryptedProviderConfig,
 ): Promise<DiscoveredVendorModelsResult> {
+  if (provider.protocol === 'moderation_aliyun') {
+    return {
+      supported: true,
+      models: BUILT_IN_GUARDRAIL_SERVICES.map((service) => ({
+        providerModelId: service.serviceCode,
+        suggestedSlug: service.serviceCode,
+        suggestedDisplayName: service.displayName,
+        inferredModelType: 'moderation',
+        inferredCapabilities: ['moderation'],
+        defaultConfigJson: resolveBuiltInModerationConfig(provider.protocol, service.serviceCode)!,
+      })),
+    };
+  }
   if (!MODEL_PROTOCOL_MANIFEST[provider.protocol].supportsDiscovery) {
     return {
       supported: false,

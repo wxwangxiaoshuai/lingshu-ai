@@ -46,9 +46,21 @@ export function decryptApiKey(cipherText: string, secret: string): string {
   return Buffer.concat([decipher.update(encrypted), decipher.final()]).toString('utf8');
 }
 
-/** 构造脱敏后的 API Key 掩码（如 sk-****7a9f），列表与详情接口永不返回明文 */
+/** 构造脱敏后的 API Key / AK 掩码（如 sk-****7a9f 或 AK:LTAI****7a9f），永不返回明文或 SK */
 export function maskApiKey(plainKey: string): string {
   const trimmed = plainKey.trim();
+  if (trimmed.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(trimmed) as { accessKeyId?: unknown };
+      if (typeof parsed.accessKeyId === 'string' && parsed.accessKeyId.trim().length > 0) {
+        const ak = parsed.accessKeyId.trim();
+        return ak.length <= 8 ? 'AK:****' : `AK:${ak.slice(0, 4)}****${ak.slice(-4)}`;
+      }
+    } catch {
+      // 凭证 JSON 的尾部可能含有 Secret，统一遮蔽。
+    }
+    return '****';
+  }
   if (trimmed.length <= 8) return '****';
   const prefix = trimmed.slice(0, Math.min(4, trimmed.indexOf('-') > 0 ? trimmed.indexOf('-') + 1 : 3));
   const suffix = trimmed.slice(-4);

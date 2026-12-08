@@ -57,13 +57,14 @@ import {
   type TtsProtocolDriver,
   type VideoProtocolDriver,
 } from '@lingshu/model-runtime';
-import { createRedisClient, createRedisLock, type RedisHandle } from '@lingshu/redis';
+import { createBullMqQueueRegistry, createRedisClient, createRedisLock, type RedisHandle } from '@lingshu/redis';
 import {
   AppError,
   IdFactory,
   createLogger,
   parseModelConfigByType,
-  type JobQueuePort,
+  JOB_QUEUES,
+  RedisKeys,
   type ModelAsyncJobId,
   type TenantContext,
   type TenantId,
@@ -148,7 +149,7 @@ describe('Feature 977: 范式 B 异步媒资与语音引擎（PG + Redis 真机�
 
     // 给租户 A / B 发放充足测试积分（租户 B 为 TRIAL 套餐，用于验证 AC-08 限流池隔离）
     await creditService.grantCredits(ctxAPro, {
-      bucketCategory: 'PURCHASED',
+      bucketCategory: 'TOPUP',
       points: 50_000,
       priority: 100,
       unitValueMicros: 1000,
@@ -159,7 +160,7 @@ describe('Feature 977: 范式 B 异步媒资与语音引擎（PG + Redis 真机�
       expiresAt: null,
     });
     await creditService.grantCredits(ctxB, {
-      bucketCategory: 'PURCHASED',
+      bucketCategory: 'TOPUP',
       points: 10_000,
       priority: 100,
       unitValueMicros: 1000,
@@ -420,10 +421,11 @@ describe('Feature 977: 范式 B 异步媒资与语音引擎（PG + Redis 真机�
       [asrModelKey, '秒', 1, 10_000],
       [ttsModelKey, '千字符', 5, 10_000],
     ] as const) {
-      const created = await pricingService.createMeterAdmin(adminCtx, {
+      await pricingService.createMeterAdmin(adminCtx, {
         meterKey: mk,
         displayName: mk,
         mode: 'FLAT_UNIT',
+        status: 'DRAFT',
         costConfig: {
           mode: 'FLAT_UNIT',
           unitName,
@@ -437,11 +439,11 @@ describe('Feature 977: 范式 B 异步媒资与语音引擎（PG + Redis 真机�
         },
         planDiscountBps: { PRO: proDiscount },
         freeOnFailure: true,
-        changeReason: 'test-977',
+        changeNote: '测试计价规则',
       });
       await pricingService.updateMeterStatusAdmin(adminCtx, mk, {
         status: 'ACTIVE',
-        changeReason: 'activate-test-977',
+        changeNote: '启用测试计价规则',
       });
     }
   });
@@ -485,7 +487,7 @@ describe('Feature 977: 范式 B 异步媒资与语音引擎（PG + Redis 真机�
       }
     }
     if (redisHandle) {
-      const patterns = [`*${tenantA}*`, `*${tenantB}*`, `*${suffix}*`, '*model_runtime:config*'];
+      const patterns = [`*${tenantA}*`, `*${tenantB}*`, `*${suffix}*`];
       for (const pat of patterns) {
         const keys = await redisHandle.client.keys(pat).catch(() => [] as string[]);
         if (keys.length > 0) {
@@ -493,6 +495,7 @@ describe('Feature 977: 范式 B 异步媒资与语音引擎（PG + Redis 真机�
         }
       }
     }
+    await redisHandle?.client.incr(RedisKeys.modelRuntimeConfigVersion());
     await redisHandle?.close();
     await dbHandle?.close();
   });
@@ -1076,52 +1079,45 @@ describe('Feature 977: 范式 B 异步媒资与语音引擎（PG + Redis 真机�
     const realToken = parsedUrl.searchParams.get('token')!;
     expect(realToken.length).toBeGreaterThanOrEqual(16);
 
-    const webhookEnqueued: Array<{ queue: string; name: string; jobId: string; priority?: number }> = [];
-    const mockJobQueuePort: JobQueuePort = {
-      async enqueue(queue, name, data, opts) {
-        webhookEnqueued.push({
-          queue,
-          name,
-          jobId: (data.payload as { jobId: string }).jobId,
-          priority: opts?.priority,
-        });
-        return 'bull_1';
-      },
-    };
-
+    const queues = createBullMqQueueRegistry({ redisUrl: REDIS_URL, logger, prefix: `ls:bullmq:test:${suffix}` });
+    const queue = queues.getQueue(JOB_QUEUES.ASYNC_WORKLOAD);
     const app = Fastify();
     app.decorateRequest('traceId', IdFactory.trace());
     app.setErrorHandler((err, _req, reply) => {
       if (err instanceof AppError) {
         return reply.status(err.httpStatus).send({ code: err.code, message: err.message });
       }
-      return reply.status(500).send({ message: err.message });
+      return reply.status(500).send({ message: err instanceof Error ? err.message : '内部错误' });
     });
-    registerModelRuntimeWebhookRoutes(app, { db: dbHandle.db, jobQueuePort: mockJobQueuePort });
+    registerModelRuntimeWebhookRoutes(app, { db: dbHandle.db, jobQueuePort: queues });
 
-    // 1. 伪造 token -> 401 且不入队
-    const badRes = await app.inject({
-      method: 'POST',
-      url: `/model-runtime/${vidProviderCode}/${handle.jobId}?token=forged-token-0000000000000000`,
-      payload: { status: 'SUCCEEDED', videoUrl: 'https://evil.example/a.mp4' },
-    });
-    expect(badRes.statusCode).toBe(401);
-    expect(webhookEnqueued).toHaveLength(0);
+    try {
+      // 1. 伪造 token -> 401 且不入队
+      const badRes = await app.inject({
+        method: 'POST',
+        url: `/model-runtime/${vidProviderCode}/${handle.jobId}?token=forged-token-0000000000000000`,
+        payload: { status: 'SUCCEEDED', videoUrl: 'https://evil.example/a.mp4' },
+      });
+      expect(badRes.statusCode).toBe(401);
+      expect(await queue.getJobs(['prioritized'])).toHaveLength(0);
 
-    // 2. 合法 token + 伪造体 -> 200、仅入队高优查单、DB 状态仍为 QUEUED
-    const okRes = await app.inject({
-      method: 'POST',
-      url: `/model-runtime/${vidProviderCode}/${handle.jobId}?token=${encodeURIComponent(realToken)}`,
-      payload: { status: 'SUCCEEDED', videoUrl: 'https://evil.example/a.mp4' },
-    });
-    expect(okRes.statusCode).toBe(200);
-    expect(webhookEnqueued).toHaveLength(1);
-    expect(webhookEnqueued[0]!.jobId).toBe(handle.jobId);
-    expect(webhookEnqueued[0]!.priority).toBe(1);
-    const snap = await instance.client.media.getJob(ctxAPro, handle.jobId);
-    expect(snap.status).toBe('QUEUED');
-
-    await app.close();
+      // 2. 合法 token + 伪造体 -> 200、仅入队高优查单、DB 状态仍为 QUEUED
+      const okRes = await app.inject({
+        method: 'POST',
+        url: `/model-runtime/${vidProviderCode}/${handle.jobId}?token=${encodeURIComponent(realToken)}`,
+        payload: { status: 'SUCCEEDED', videoUrl: 'https://evil.example/a.mp4' },
+      });
+      expect(okRes.statusCode).toBe(200);
+      const jobs = await queue.getJobs(['prioritized']);
+      expect(jobs).toHaveLength(1);
+      expect(jobs[0]?.data.payload.jobId).toBe(handle.jobId);
+      expect(jobs[0]?.opts.priority).toBe(1);
+      const snap = await instance.client.media.getJob(ctxAPro, handle.jobId);
+      expect(snap.status).toBe('QUEUED');
+    } finally {
+      await app.close();
+      await queues.close();
+    }
     await instance.client.asyncOps.releaseStuckHoldPlatform(handle.jobId, {
       userId: userA,
       traceId: IdFactory.trace(),
@@ -1143,19 +1139,17 @@ describe('Feature 977: 范式 B 异步媒资与语音引擎（PG + Redis 真机�
       mediaStoragePort: spyStorage,
       moderationCheck: async () => ({
         decision: 'block',
-        categories: [{ category: 'porn', scoreBps: 9_500 }],
+        categories: [{ category: 'porn', label: '涉黄低俗', scoreBps: 9_500, flagged: true }],
         reasonSummary: '命中违规内容',
         meta: {
+          invocationId: 'minv_moderation_test',
           modelKey: 'mod.test',
-          providerId: IdFactory.modelProvider(),
-          providerCode: 'test',
-          protocol: 'moderation_openai',
-          attemptCount: 1,
-          fallbackTrace: [],
+          protocol: 'moderation_standard',
+          attempts: [],
           latencyMs: 10,
-          tokenUsage: { inputUncachedTokens: 0, inputCachedTokens: 0, cacheWriteTokens: 0, outputTokens: 0, reasoningTokens: 0 },
+          usage: { inputUncachedTokens: 0, inputCachedTokens: 0, cacheWriteTokens: 0, outputTokens: 0, reasoningTokens: 0 },
         },
-        billingSummary: { billingMode: 'COST_ONLY', chargedPoints: 0, costCnyMicros: 0 },
+        billingSummary: { billingMode: 'COST_ONLY', points: 0, costCnyMicros: 0 },
       }),
       imageDriver: {
         async generateSync() {

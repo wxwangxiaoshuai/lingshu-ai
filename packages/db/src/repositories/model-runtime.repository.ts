@@ -92,12 +92,17 @@ export const modelProviderRepository = {
       .orderBy(desc(modelProviders.createdAt));
   },
 
-  async findByIdPlatform(tx: PlatformTx, id: ModelProviderId): Promise<ModelProviderRow | null> {
-    const rows = await tx
+  async findByIdPlatform(
+    tx: PlatformTx,
+    id: ModelProviderId,
+    options?: { readonly forUpdate: boolean },
+  ): Promise<ModelProviderRow | null> {
+    const query = tx
       .select()
       .from(modelProviders)
       .where(and(eq(modelProviders.id, id), isNull(modelProviders.deletedAt)))
       .limit(1);
+    const rows = await (options?.forUpdate ? query.for('update') : query);
     return rows[0] ?? null;
   },
 

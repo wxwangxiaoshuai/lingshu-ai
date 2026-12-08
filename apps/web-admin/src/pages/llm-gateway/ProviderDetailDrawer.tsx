@@ -67,6 +67,8 @@ export interface ProviderDetailDrawerProps {
 /** 模型渠道接入/编辑 + 已挂载模型管理 + 一键同步厂商模型抽屉 */
 export function ProviderDetailDrawer(props: ProviderDetailDrawerProps) {
   const isEdit = Boolean(props.editingProvider);
+  const hasBuiltInServices = props.editingProvider?.protocol === 'moderation_aliyun';
+  const assetLabel = hasBuiltInServices ? '审核服务' : '模型';
   const [presets, setPresets] = useState<readonly AdminProviderPresetDto[]>([]);
   const [serviceType, setServiceType] = useState<ProviderServiceType>('llm');
   const [presetId, setPresetId] = useState('llm:deepseek');
@@ -76,6 +78,8 @@ export function ProviderDetailDrawer(props: ProviderDetailDrawerProps) {
   const [protocol, setProtocol] = useState<ModelWireProtocol>('openai_chat');
   const [baseUrl, setBaseUrl] = useState('');
   const [apiKey, setApiKey] = useState('');
+  const [accessKeyId, setAccessKeyId] = useState('');
+  const [accessKeySecret, setAccessKeySecret] = useState('');
   const [headerRows, setHeaderRows] = useState<Array<{ id: string; key: string; value: string }>>([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -133,12 +137,16 @@ export function ProviderDetailDrawer(props: ProviderDetailDrawerProps) {
       setProtocol(p.protocol);
       setBaseUrl(p.baseUrl);
       setApiKey('');
+      setAccessKeyId('');
+      setAccessKeySecret('');
       setHeaderRows(Object.entries(p.customHeaders ?? {}).map(([key, value], i) => ({ id: `hdr_${i}_${key}`, key, value })));
     } else {
       setServiceType('llm');
       const firstLlm = presets.find((item) => item.serviceType === 'llm') ?? buildFallbackCustomPreset('llm');
       applyPresetSpec(firstLlm);
       setApiKey('');
+      setAccessKeyId('');
+      setAccessKeySecret('');
       setHeaderRows([]);
     }
     // 仅在打开抽屉或切换编辑对象时重置表单，避免异步 presets 返回覆盖用户输入（CR-08）
@@ -174,6 +182,31 @@ export function ProviderDetailDrawer(props: ProviderDetailDrawerProps) {
   async function handleSave() {
     if (submitting) return;
     setError(null);
+    const requiresAccessKey = protocolSpec.credentialMode === 'aliyun_ak_sk';
+    const previousProtocol = props.editingProvider?.protocol;
+    const changesCredentialMode = previousProtocol !== undefined &&
+      MODEL_PROTOCOL_MANIFEST[previousProtocol].credentialMode !== protocolSpec.credentialMode;
+    let resolvedApiKey = apiKey.trim();
+    if (requiresAccessKey) {
+      const ak = accessKeyId.trim();
+      const sk = accessKeySecret.trim();
+      if (ak || sk) {
+        if (!ak || !sk) {
+          setError('请同时填写 AccessKey ID 与 AccessKey Secret');
+          return;
+        }
+        resolvedApiKey = JSON.stringify({ accessKeyId: ak, accessKeySecret: sk });
+      } else if (!isEdit || changesCredentialMode) {
+        setError('阿里云内容安全渠道必须填写 AccessKey ID 与 AccessKey Secret');
+        return;
+      } else {
+        resolvedApiKey = '';
+      }
+    }
+    if (changesCredentialMode && !protocolSpec.allowEmptyApiKey && !resolvedApiKey) {
+      setError('切换协议后，请填写新协议的访问密钥');
+      return;
+    }
     setSubmitting(true);
     try {
       const customHeaders: Record<string, string> = {};
@@ -187,7 +220,7 @@ export function ProviderDetailDrawer(props: ProviderDetailDrawerProps) {
           protocol,
           baseUrl: baseUrl.trim(),
           customHeaders,
-          ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
+          ...(resolvedApiKey || changesCredentialMode ? { apiKey: resolvedApiKey } : {}),
         });
         toast.success('模型渠道配置已更新');
       } else {
@@ -197,7 +230,7 @@ export function ProviderDetailDrawer(props: ProviderDetailDrawerProps) {
           preset,
           protocol,
           baseUrl: baseUrl.trim(),
-          apiKey: apiKey.trim(),
+          apiKey: resolvedApiKey,
           customHeaders,
         });
         toast.success('已接入新模型渠道');
@@ -222,10 +255,11 @@ export function ProviderDetailDrawer(props: ProviderDetailDrawerProps) {
         setDiscoveryUnsupportedMsg(res.message ?? '该渠道暂不支持自动拉取模型列表，请在上方点击「新增模型」。');
       } else {
         setDiscovered(res.models);
-        setSelectedVendorIds(res.models.filter((m) => !m.alreadyImported).slice(0, 5).map((m) => m.providerModelId));
+        const available = res.models.filter((m) => !m.alreadyImported);
+        setSelectedVendorIds((hasBuiltInServices ? available : available.slice(0, 5)).map((m) => m.providerModelId));
       }
     } catch (err) {
-      setDiscoveryUnsupportedMsg(err instanceof Error ? err.message : '拉取厂商模型失败，请改为新增模型');
+      setDiscoveryUnsupportedMsg(err instanceof Error ? err.message : '读取可导入清单失败，请重试');
     } finally {
       setDiscovering(false);
     }
@@ -246,11 +280,11 @@ export function ProviderDetailDrawer(props: ProviderDetailDrawerProps) {
           configJson: m.defaultConfigJson as unknown as Record<string, unknown>,
         }));
       const res = await adminModelGatewayApi.importVendorModels(props.editingProvider.id, chosen);
-      toast.success(`已导入 ${res.importedCount} 个模型（跳过已存在 ${res.skippedCount} 个）`);
+      toast.success(`已导入 ${res.importedCount} 个${assetLabel}（跳过已存在 ${res.skippedCount} 个）`);
       props.onSaved();
       void handleDiscover();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '批量导入模型失败');
+      toast.error(err instanceof Error ? err.message : '批量导入失败');
     } finally {
       setImporting(false);
     }
@@ -275,14 +309,14 @@ export function ProviderDetailDrawer(props: ProviderDetailDrawerProps) {
       }
     >
       <div className="space-y-5">
-        {error ? <InlineCallout tone="error">{error}</InlineCallout> : null}
+        <div aria-live="polite">{error ? <InlineCallout tone="error">{error}</InlineCallout> : null}</div>
 
         {isEdit && props.editingProvider ? (
           <>
             <Surface tone="subtle" padding="md" radius="lg" className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <Text size="label" weight="semibold">已挂载模型（{props.mountedModels.length}）</Text>
+                  <Text size="label" weight="semibold">已挂载{assetLabel}（{props.mountedModels.length}）</Text>
                   <Tag tone="wathet">
                     支持：{protocolSpec.allowedModelTypes.map((t) => MODEL_TYPE_LABELS[t]).join(' / ')}
                   </Tag>
@@ -290,7 +324,7 @@ export function ProviderDetailDrawer(props: ProviderDetailDrawerProps) {
                 <div className="flex items-center gap-2">
                   {protocolSpec.supportsDiscovery ? (
                     <Button type="button" variant="secondary" size="sm" loading={discovering} onClick={() => void handleDiscover()}>
-                      同步厂商清单
+                      {hasBuiltInServices ? '内置审核服务' : '同步厂商清单'}
                     </Button>
                   ) : null}
                   <Button
@@ -302,14 +336,16 @@ export function ProviderDetailDrawer(props: ProviderDetailDrawerProps) {
                       props.onRequestManualRegister(props.editingProvider!.id);
                     }}
                   >
-                    新增模型
+                    {hasBuiltInServices ? '手动登记' : '新增模型'}
                   </Button>
                 </div>
               </div>
 
               {props.mountedModels.length === 0 ? (
                 <Text size="label" tone="muted">
-                  当前渠道尚未挂载模型，点击右上角「新增模型」{protocolSpec.supportsDiscovery ? '或「同步厂商清单」' : ''}即可添加。
+                  {hasBuiltInServices
+                    ? '选择内置审核服务，导入后逐项试跑，确认当前账号和地域可用。'
+                    : '当前渠道尚未挂载模型，可通过上方操作添加。'}
                 </Text>
               ) : (
                 <div className="space-y-2">
@@ -391,7 +427,7 @@ export function ProviderDetailDrawer(props: ProviderDetailDrawerProps) {
                                 v ? [...prev, m.providerModelId] : prev.filter((id) => id !== m.providerModelId),
                               );
                             }}
-                            label={m.providerModelId}
+                            label={hasBuiltInServices ? `${m.suggestedDisplayName} · ${m.providerModelId}` : m.providerModelId}
                           />
                           <div className="flex items-center gap-1.5">
                             <Tag tone="wathet">{MODEL_TYPE_LABELS[m.inferredModelType]}</Tag>
@@ -410,7 +446,7 @@ export function ProviderDetailDrawer(props: ProviderDetailDrawerProps) {
                       loading={importing}
                       onClick={() => void handleImportSelected()}
                     >
-                      批量导入选中模型（{selectedVendorIds.length}）
+                      导入选中{assetLabel}（{selectedVendorIds.length}）
                     </Button>
                   </div>
                 </Surface>
@@ -562,38 +598,87 @@ export function ProviderDetailDrawer(props: ProviderDetailDrawerProps) {
           )}
         </FormField>
 
-        <FormField
-          label={
-            isEdit
-              ? `更新访问密钥（当前：${props.editingProvider?.apiKeyMask}，留空不修改）`
-              : protocolSpec.allowEmptyApiKey
-                ? '访问密钥（内网免密服务可留空）'
-                : '访问密钥（API Key）'
-          }
-          id="prv-key"
-        >
-          {(c) => (
-            <TextInput
-              {...c}
-              name="apiKey"
-              type="password"
-              autoComplete="new-password"
-              spellCheck={false}
-              value={apiKey}
-              onChange={(e) => {
-                userTouchedRef.current = true;
-                setApiKey(e.target.value);
-              }}
-              placeholder={
-                isEdit
-                  ? '留空保持原凭证不变…'
-                  : protocolSpec.allowEmptyApiKey
-                    ? '内网免密服务可留空，或输入 Bearer Token…'
-                    : '请输入厂商访问密钥…'
-              }
-            />
-          )}
-        </FormField>
+        {protocolSpec.credentialMode === 'aliyun_ak_sk' ? (
+          <div className="space-y-3">
+            <InlineCallout tone="info">
+              填写 RAM 账号的一对访问密钥。保存渠道后可导入文本输入、文本输出、图片输入、图片输出和图文联合审核服务。
+            </InlineCallout>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <FormField
+                label={isEdit ? `更新 AccessKey ID（当前：${props.editingProvider?.apiKeyMask}）` : 'AccessKey ID'}
+                id="prv-ak"
+              >
+                {(c) => (
+                  <TextInput
+                    {...c}
+                    name="accessKeyId"
+                    autoComplete="off"
+                    spellCheck={false}
+                    value={accessKeyId}
+                    onChange={(e) => {
+                      userTouchedRef.current = true;
+                      setAccessKeyId(e.target.value);
+                    }}
+                    placeholder={isEdit ? '留空保持原 AK/SK 不变…' : '如 LTAI5t…'}
+                  />
+                )}
+              </FormField>
+              <FormField
+                label={isEdit ? '更新 AccessKey Secret（留空不修改）' : 'AccessKey Secret'}
+                id="prv-sk"
+              >
+                {(c) => (
+                  <TextInput
+                    {...c}
+                    name="accessKeySecret"
+                    type="password"
+                    autoComplete="new-password"
+                    spellCheck={false}
+                    value={accessKeySecret}
+                    onChange={(e) => {
+                      userTouchedRef.current = true;
+                      setAccessKeySecret(e.target.value);
+                    }}
+                    placeholder={isEdit ? '留空保持原 AK/SK 不变…' : '请输入 AccessKey Secret…'}
+                  />
+                )}
+              </FormField>
+            </div>
+          </div>
+        ) : (
+          <FormField
+            label={
+              isEdit
+                ? `更新访问密钥（当前：${props.editingProvider?.apiKeyMask}，留空不修改）`
+                : protocolSpec.allowEmptyApiKey
+                  ? '访问密钥（内网免密服务可留空）'
+                  : '访问密钥（API Key）'
+            }
+            id="prv-key"
+          >
+            {(c) => (
+              <TextInput
+                {...c}
+                name="apiKey"
+                type="password"
+                autoComplete="new-password"
+                spellCheck={false}
+                value={apiKey}
+                onChange={(e) => {
+                  userTouchedRef.current = true;
+                  setApiKey(e.target.value);
+                }}
+                placeholder={
+                  isEdit
+                    ? '留空保持原凭证不变…'
+                    : protocolSpec.allowEmptyApiKey
+                      ? '内网免密服务可留空，或输入 Bearer Token…'
+                      : '请输入厂商访问密钥…'
+                }
+              />
+            )}
+          </FormField>
+        )}
 
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">

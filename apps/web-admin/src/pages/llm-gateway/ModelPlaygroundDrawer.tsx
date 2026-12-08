@@ -5,10 +5,11 @@ import type {
   ModelConfigJson,
   ModelTarget,
   ModelType,
+  ModerationModelConfig,
   TtsModelConfig,
   VideoGenModelConfig,
 } from '@lingshu/shared';
-import { OCR_ENGINE_LABELS } from '@lingshu/shared/model-runtime';
+import { GUARDRAIL_IMAGE_MAX_BYTES, OCR_ENGINE_LABELS } from '@lingshu/shared/model-runtime';
 import { microsToYuanString } from '@lingshu/shared/money';
 import {
   AiConversation,
@@ -146,20 +147,38 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
 
   // Moderation 状态
   const [modText, setModText] = useState('精选天然草本精华，温和舒缓肌肤，适合日常护理。');
+  const [modFileUrl, setModFileUrl] = useState('');
+  const [modImageUrl, setModImageUrl] = useState('');
+  const [modImageFiles, setModImageFiles] = useState<readonly UploadedFile[]>([]);
   const [modSampleImage, setModSampleImage] = useState<'none' | 'clean_product' | 'promo_poster'>('none');
   const [modResult, setModResult] = useState<{
     decision: 'pass' | 'review' | 'block';
     categories: ReadonlyArray<{ category: string; label: string; scoreBps: number; flagged: boolean }>;
     reasonSummary: string;
+    upstreamRequestId?: string;
     latencyMs: number;
   } | null>(null);
 
   const effectiveModelType: ModelType = props.modelType ?? 'llm';
   const allowedModes = getAllowedPlaygroundModes(effectiveModelType);
 
+  const moderationConfig = effectiveModelType === 'moderation'
+    ? props.configJson as ModerationModelConfig | undefined
+    : undefined;
+  const moderationModalities = moderationConfig?.supportedModalities ?? ['text', 'image'];
+  const canModerateText = moderationModalities.includes('text');
+  const canModerateImage = moderationModalities.includes('image');
+  const canModerateFile = moderationModalities.includes('file');
+  const usesCloudImage = moderationConfig?.imageSource !== undefined;
+  const modImageDataUrl = modImageFiles[0]?.previewUrl;
+
   useEffect(() => {
     if (!props.open) return;
     setError(null);
+    setModResult(null);
+    setModImageUrl('');
+    setModFileUrl('');
+    setModImageFiles([]);
     const firstMode = getAllowedPlaygroundModes(props.modelType ?? 'llm')[0]?.value ?? 'stream';
     setMode(firstMode);
   }, [props.open, props.modelType]);
@@ -293,6 +312,13 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
   async function handleRunModality() {
     if (!props.target || running) return;
     setError(null);
+    if (mode === 'moderation') {
+      setModResult(null);
+      if (canModerateFile && !modFileUrl.trim()) {
+        setError('此服务需要文件链接。只审核文本时，请选用文本输入或文本输出审核服务。');
+        return;
+      }
+    }
     setRunning(true);
     const ac = new AbortController();
     abortRef.current = ac;
@@ -350,8 +376,11 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
         const res = await adminModelGatewayApi.playgroundModeration(
           {
             target: props.target,
-            text: modText.trim() || undefined,
-            sampleImageId: modSampleImage === 'none' ? undefined : modSampleImage,
+            text: canModerateText ? modText.trim() || undefined : undefined,
+            fileUrl: canModerateFile ? modFileUrl.trim() || undefined : undefined,
+            imageUrl: canModerateImage && usesCloudImage && !modImageDataUrl ? modImageUrl.trim() || undefined : undefined,
+            imageDataUrl: canModerateImage && usesCloudImage ? modImageDataUrl : undefined,
+            sampleImageId: canModerateImage && !usesCloudImage && modSampleImage !== 'none' ? modSampleImage : undefined,
           },
           ac.signal,
         );
@@ -359,6 +388,7 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
           decision: res.decision,
           categories: res.categories,
           reasonSummary: res.reasonSummary,
+          upstreamRequestId: res.upstreamRequestId,
           latencyMs: res.meta.latencyMs,
         });
       }
@@ -658,23 +688,84 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
 
         {mode === 'moderation' ? (
           <div className="space-y-4">
-            <FormField label="待审核文本内容" id="pg-mod-text">
-              {(c) => <Textarea {...c} name="modText" rows={4} value={modText} onChange={(e) => setModText(e.target.value)} />}
-            </FormField>
-            <FormField label="附加示例图片（可选）" id="pg-mod-img">
-              {(c) => (
-                <SelectInput
-                  {...c}
-                  value={modSampleImage}
-                  onValueChange={(v) => setModSampleImage(v as 'none' | 'clean_product' | 'promo_poster')}
-                  options={[
-                    { value: 'none', label: '不附加图片（仅审文本）' },
-                    { value: 'clean_product', label: '合规商品实拍示例图' },
-                    { value: 'promo_poster', label: '促销活动海报示例图' },
-                  ]}
+            {canModerateText ? (
+              <FormField label="待审核文本" id="pg-mod-text" description={usesCloudImage ? '最多 2000 字符。' : undefined}>
+                {(c) => <Textarea {...c} name="modText" autoComplete="off" rows={4} value={modText} onChange={(e) => setModText(e.target.value)} />}
+              </FormField>
+            ) : null}
+            {canModerateFile ? (
+              <FormField label="待审核文件链接" id="pg-mod-file-url" description="此服务需要可访问的 HTTPS 文件链接，文件不超过 10 MB。">
+                {(c) => (
+                  <TextInput
+                    {...c}
+                    type="url"
+                    name="fileUrl"
+                    autoComplete="off"
+                    spellCheck={false}
+                    required
+                    placeholder="https://example.com/document.pdf…"
+                    value={modFileUrl}
+                    onChange={(event) => setModFileUrl(event.target.value)}
+                  />
+                )}
+              </FormField>
+            ) : null}
+            {canModerateImage && usesCloudImage ? (
+              <div className="space-y-3">
+                <FileUploader
+                  label="上传待审核图片（PNG / JPEG，最多 512 KiB）"
+                  accept={['image/png', 'image/jpeg']}
+                  maxSizeBytes={GUARDRAIL_IMAGE_MAX_BYTES}
+                  maxCount={1}
+                  value={modImageFiles}
+                  onUpload={async (file, _attempt, onProgress) => {
+                    const item = {
+                      fileId: `local_${Date.now()}`,
+                      name: file.name,
+                      sizeBytes: file.size,
+                      mimeType: file.type,
+                      previewUrl: await fileToBase64(file),
+                    };
+                    setModImageFiles([item]);
+                    onProgress(1);
+                    return item;
+                  }}
+                  onPreview={async () => modImageDataUrl ?? ''}
+                  onRemove={() => setModImageFiles([])}
                 />
-              )}
-            </FormField>
+                <FormField label="或填写 HTTPS 图片链接" id="pg-mod-image-url" description="使用审核服务可访问的链接。">
+                  {(c) => (
+                    <TextInput
+                      {...c}
+                      type="url"
+                      name="imageUrl"
+                      disabled={modImageFiles.length > 0}
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder="https://example.com/image.png…"
+                      value={modImageUrl}
+                      onChange={(event) => setModImageUrl(event.target.value)}
+                    />
+                  )}
+                </FormField>
+              </div>
+            ) : null}
+            {canModerateImage && !usesCloudImage ? (
+              <FormField label="附加示例图片（可选）" id="pg-mod-img">
+                {(c) => (
+                  <SelectInput
+                    {...c}
+                    value={modSampleImage}
+                    onValueChange={(v) => setModSampleImage(v as 'none' | 'clean_product' | 'promo_poster')}
+                    options={[
+                      { value: 'none', label: '不附加图片（仅审文本）' },
+                      { value: 'clean_product', label: '合规商品实拍示例图' },
+                      { value: 'promo_poster', label: '促销活动海报示例图' },
+                    ]}
+                  />
+                )}
+              </FormField>
+            ) : null}
             <div className="flex justify-end gap-2">
               {running ? (
                 <Button type="button" variant="secondary" onClick={handleStop}>停止试跑</Button>
@@ -684,7 +775,7 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
               </Button>
             </div>
             {modResult ? (
-              <Surface tone="subtle" padding="md" radius="lg" className="space-y-3">
+              <Surface tone="subtle" padding="md" radius="lg" className="space-y-3" aria-live="polite">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <StatusBadge
                     tone={modResult.decision === 'pass' ? 'green' : modResult.decision === 'review' ? 'orange' : 'red'}
@@ -698,6 +789,9 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
                   <Text size="label" tone="muted" mono>耗时 {modResult.latencyMs} ms</Text>
                 </div>
                 <Text size="label">{modResult.reasonSummary}</Text>
+                {modResult.upstreamRequestId ? (
+                  <Text size="label" tone="muted" mono>厂商请求 ID {modResult.upstreamRequestId}</Text>
+                ) : null}
                 {modResult.categories.length > 0 ? (
                   <div className="space-y-2">
                     {modResult.categories.map((cat) => (

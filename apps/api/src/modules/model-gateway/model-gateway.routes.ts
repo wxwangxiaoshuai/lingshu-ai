@@ -6,6 +6,7 @@ import {
   ApiResult,
   AppError,
   AutoTierRulesSchema,
+  GUARDRAIL_IMAGE_MAX_BYTES,
   MODEL_ASYNC_CAPABILITY_FAMILY_LABELS,
   MODEL_ASYNC_JOB_STATUS_LABELS,
   MODEL_PROTOCOL_MANIFEST,
@@ -37,6 +38,7 @@ import {
   MODEL_PRESET_SPECS,
   SERVICE_PROVIDER_PRESETS,
   type ModelRuntimeClient,
+  type ModerationItem,
 } from '@lingshu/model-runtime';
 import type { AuthGuards } from '../../plugins/auth-guard.js';
 import type { ModelGatewayService } from './model-gateway.service.js';
@@ -180,7 +182,13 @@ const PlaygroundOcrBodySchema = z.object({
 const PlaygroundModerationBodySchema = z.object({
   target: ModelTargetSchema,
   text: z.string().trim().max(8_000).optional(),
+  imageUrl: z.string().max(4_096).url().refine((value) => value.startsWith('https://'), '请输入 HTTPS 图片链接').optional(),
+  fileUrl: z.string().max(4_096).url().refine((value) => value.startsWith('https://'), '请输入 HTTPS 文件链接').optional(),
+  imageDataUrl: z.string().max(Math.ceil(GUARDRAIL_IMAGE_MAX_BYTES / 3) * 4 + 24)
+    .regex(/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/).optional(),
   sampleImageId: z.enum(['clean_product', 'promo_poster']).optional(),
+}).refine((input) => [input.imageUrl, input.imageDataUrl, input.sampleImageId].filter(Boolean).length <= 1, {
+  message: '请选择一种图片来源',
 });
 
 const PlaygroundChatBodySchema = z.object({
@@ -590,9 +598,13 @@ export function registerAdminModelGatewayRoutes(
   app.post('/model-gateway/playground/moderation', { preHandler: [manageGuard] }, async (req) => {
     const body = PlaygroundModerationBodySchema.parse(req.body);
     const ctx = buildPlatformPlaygroundCtx(req.tenantContext!);
-    const items: Array<{ readonly type: 'text'; readonly text: string } | { readonly type: 'image'; readonly imageUrl: string; readonly mimeType: string }> = [];
+    const items: ModerationItem[] = [];
     if (body.text) items.push({ type: 'text', text: body.text });
-    if (body.sampleImageId) {
+    if (body.fileUrl) items.push({ type: 'file', fileUrl: body.fileUrl });
+    const image = body.imageDataUrl ?? body.imageUrl;
+    if (image) {
+      items.push({ type: 'image', imageUrl: image });
+    } else if (body.sampleImageId) {
       items.push({
         type: 'image',
         imageUrl: `data:image/png;base64,${SAMPLE_PNG_BASE64}`,
@@ -600,7 +612,7 @@ export function registerAdminModelGatewayRoutes(
       });
     }
     if (items.length === 0) {
-      throw AppError.validation({ text: ['请输入待审核文本或选择示例图片'] });
+      throw AppError.validation({ text: ['请输入待审核文本、图片或文件链接'] });
     }
     const res = await deps.runtimeClient.moderation.check(ctx, {
       target: body.target,

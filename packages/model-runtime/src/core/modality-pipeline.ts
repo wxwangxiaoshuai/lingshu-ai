@@ -94,6 +94,7 @@ async function settlePartialOrReleaseOnFailure(
     readonly attempts: readonly ModelAttemptTrace[];
     readonly startMs: number;
     readonly redactedRequestSummary: unknown;
+    readonly platformMeterMode?: (candidate: ResolvedModelCandidate) => PricingMeterMode | undefined;
   },
 ): Promise<{ readonly points: number; readonly costCnyMicros: number }> {
   const hasProgress = hasPositiveProgress(input.partialProgress);
@@ -238,6 +239,7 @@ export async function executeModalityWithGovernance<T>(
     readonly expectedEmbeddingDimensions?: number;
     readonly preferRealtimePoolForSync?: boolean;
     readonly redactedRequestSummary: unknown;
+    readonly platformMeterMode?: (candidate: ResolvedModelCandidate) => PricingMeterMode | undefined;
     readonly estimateForMode: (
       meterMode: PricingMeterMode,
       candidate: ResolvedModelCandidate,
@@ -325,7 +327,7 @@ export async function executeModalityWithGovernance<T>(
         );
       }
 
-      let resolvedMeterMode: PricingMeterMode = 'LLM_TOKEN';
+      let resolvedMeterMode: PricingMeterMode = (isPlatform && params.platformMeterMode?.(candidate)) || 'LLM_TOKEN';
       if (!isPlatform) {
         const policy = await deps.billingPort.getActiveMeterPolicy(candidate.modelKey);
         if (!policy.active || !policy.mode) {

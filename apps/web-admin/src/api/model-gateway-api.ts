@@ -660,13 +660,14 @@ export const adminModelGatewayApi = {
   },
 
   playgroundModeration(
-    body: { target: ModelTarget; text?: string; sampleImageId?: 'clean_product' | 'promo_poster' },
+    body: { target: ModelTarget; text?: string; imageUrl?: string; imageDataUrl?: string; fileUrl?: string; sampleImageId?: 'clean_product' | 'promo_poster' },
     signal?: AbortSignal,
   ) {
     return adminFetch<{
       decision: 'pass' | 'review' | 'block';
       categories: ReadonlyArray<{ category: string; label: string; scoreBps: number; flagged: boolean }>;
       reasonSummary: string;
+      upstreamRequestId?: string;
       meta: { modelKey: string; latencyMs: number };
     }>('/api/v1/admin/model-gateway/playground/moderation', {
       method: 'POST',

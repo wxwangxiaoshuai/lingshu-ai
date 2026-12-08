@@ -260,6 +260,8 @@ export const LlmModelConfigSchema = z
 
 export const EmbeddingModelConfigSchema = z
   .object({
+    /** 模型单条最大上下文长度（Token），供知识库切片按模型上限自动防截断（主流默认 8K） */
+    maxInputTokens: z.number().int().min(128).max(131_072).default(8_192),
     defaultDimensions: z.number().int().min(64).max(8192).default(1024),
     supportedDimensions: z.array(z.number().int().min(64).max(8192)).min(1).max(16).default([1024]),
     maxBatchSize: z.number().int().min(1).max(256).default(32),
@@ -292,9 +294,36 @@ export const OcrModelConfigSchema = z
 
 export const ModerationModelConfigSchema = z
   .object({
-    supportedModalities: z.array(z.enum(['text', 'image'])).min(1).max(2).default(['text', 'image']),
+    supportedModalities: z.array(z.enum(['text', 'image', 'file'])).min(1).max(2).default(['text', 'image']),
+    imageSource: z.enum(['https_url', 'https_or_inline']).optional(),
   })
   .strict();
+
+export const GUARDRAIL_IMAGE_MAX_BYTES = 512 * 1024;
+
+/** 独立同步审核 API 的内置服务目录。服务码直接作为渠道内模型 ID。 */
+export const BUILT_IN_GUARDRAIL_SERVICES = [
+  { serviceCode: 'query_security_check_pro', displayName: '文本输入审核 Pro', modalities: ['text'], direction: 'input' },
+  { serviceCode: 'response_security_check_pro', displayName: '文本输出审核 Pro', modalities: ['text'], direction: 'output' },
+  { serviceCode: 'img_query_security_check', displayName: '图片输入审核', modalities: ['image'], direction: 'input' },
+  { serviceCode: 'img_response_security_check', displayName: '图片输出审核', modalities: ['image'], direction: 'output' },
+  { serviceCode: 'text_img_security_check', displayName: '图文联合审核', modalities: ['text', 'image'], direction: 'both' },
+  { serviceCode: 'text_file_sec_sync_check', displayName: '文本与文件审核', modalities: ['text', 'file'], direction: 'both' },
+] as const;
+
+export function findBuiltInGuardrailService(protocol: ModelWireProtocol | undefined, serviceCode: string) {
+  if (protocol !== 'moderation_aliyun') return undefined;
+  return BUILT_IN_GUARDRAIL_SERVICES.find((entry) => entry.serviceCode === serviceCode);
+}
+
+export function resolveBuiltInModerationConfig(protocol: ModelWireProtocol | undefined, serviceCode: string) {
+  const service = findBuiltInGuardrailService(protocol, serviceCode);
+  if (!service) return undefined;
+  const supportedModalities: ModerationModelConfig['supportedModalities'] = [...service.modalities];
+  return { supportedModalities, ...(supportedModalities.includes('image') || !supportedModalities.includes('file')
+    ? { imageSource: 'https_or_inline' as const }
+    : {}) };
+}
 
 const BpsMultiplierSchema = z.number().int().min(1_000).max(500_000);
 
@@ -477,6 +506,8 @@ export interface ModelTypeManifest {
   readonly keyPrefix: ModelKeyPrefix;
   readonly defaultCapabilities: readonly ModelCapability[];
   readonly allowedCapabilities: readonly ModelCapability[];
+  /** 该模型类型允许的计费模式（用于计价表单约束） */
+  readonly allowedMeterModes: readonly ('LLM_TOKEN' | 'FLAT_UNIT')[];
   readonly recommendedMeterMode: 'LLM_TOKEN' | 'FLAT_UNIT';
   readonly recommendedUnitName: string;
   /** 按词元计费时是否产生输出 Token（embedding / rerank 仅输入 Token） */
@@ -493,6 +524,7 @@ export const MODEL_TYPE_MANIFEST: Record<ModelType, ModelTypeManifest> = {
     keyPrefix: 'llm',
     defaultCapabilities: ['chat', 'structured'],
     allowedCapabilities: ['chat', 'reasoning', 'vision', 'tool_use', 'structured', 'logprobs', 'ocr', 'moderation'],
+    allowedMeterModes: ['LLM_TOKEN'],
     recommendedMeterMode: 'LLM_TOKEN',
     recommendedUnitName: '百万词元',
     hasOutputTokens: true,
@@ -508,11 +540,13 @@ export const MODEL_TYPE_MANIFEST: Record<ModelType, ModelTypeManifest> = {
     keyPrefix: 'emb',
     defaultCapabilities: ['embedding'],
     allowedCapabilities: ['embedding'],
+    allowedMeterModes: ['LLM_TOKEN'],
     recommendedMeterMode: 'LLM_TOKEN',
     recommendedUnitName: '百万词元',
     hasOutputTokens: false,
     supportsPromptCache: false,
     fields: [
+      { key: 'maxInputTokens', label: '上下文长度（Token）', widget: 'number', required: true, defaultValue: 8_192, min: 128, max: 131_072 },
       { key: 'defaultDimensions', label: '默认向量维度', widget: 'number', required: true, defaultValue: 1024, min: 64, max: 8192 },
       { key: 'supportedDimensions', label: '支持维度列表', widget: 'number_list', required: true, defaultValue: [1024], placeholder: '如 1024, 1536…' },
       { key: 'maxBatchSize', label: '单批最大条数', widget: 'number', required: true, defaultValue: 32, min: 1, max: 256 },
@@ -525,6 +559,7 @@ export const MODEL_TYPE_MANIFEST: Record<ModelType, ModelTypeManifest> = {
     keyPrefix: 'rerank',
     defaultCapabilities: ['rerank'],
     allowedCapabilities: ['rerank'],
+    allowedMeterModes: ['FLAT_UNIT', 'LLM_TOKEN'],
     recommendedMeterMode: 'FLAT_UNIT',
     recommendedUnitName: '次',
     hasOutputTokens: false,
@@ -539,6 +574,7 @@ export const MODEL_TYPE_MANIFEST: Record<ModelType, ModelTypeManifest> = {
     keyPrefix: 'ocr',
     defaultCapabilities: ['ocr'],
     allowedCapabilities: ['ocr'],
+    allowedMeterModes: ['FLAT_UNIT', 'LLM_TOKEN'],
     recommendedMeterMode: 'FLAT_UNIT',
     recommendedUnitName: '页',
     hasOutputTokens: true,
@@ -554,8 +590,9 @@ export const MODEL_TYPE_MANIFEST: Record<ModelType, ModelTypeManifest> = {
     keyPrefix: 'mod',
     defaultCapabilities: ['moderation'],
     allowedCapabilities: ['moderation'],
+    allowedMeterModes: ['FLAT_UNIT', 'LLM_TOKEN'],
     recommendedMeterMode: 'FLAT_UNIT',
-    recommendedUnitName: '张',
+    recommendedUnitName: '次',
     hasOutputTokens: true,
     supportsPromptCache: false,
     fields: [
@@ -568,6 +605,7 @@ export const MODEL_TYPE_MANIFEST: Record<ModelType, ModelTypeManifest> = {
     keyPrefix: 'img',
     defaultCapabilities: ['image_gen'],
     allowedCapabilities: ['image_gen', 'image_edit'],
+    allowedMeterModes: ['FLAT_UNIT'],
     recommendedMeterMode: 'FLAT_UNIT',
     recommendedUnitName: '张',
     hasOutputTokens: false,
@@ -587,6 +625,7 @@ export const MODEL_TYPE_MANIFEST: Record<ModelType, ModelTypeManifest> = {
     keyPrefix: 'vid',
     defaultCapabilities: ['video_gen'],
     allowedCapabilities: ['video_gen'],
+    allowedMeterModes: ['FLAT_UNIT'],
     recommendedMeterMode: 'FLAT_UNIT',
     recommendedUnitName: '秒',
     hasOutputTokens: false,
@@ -608,6 +647,7 @@ export const MODEL_TYPE_MANIFEST: Record<ModelType, ModelTypeManifest> = {
     keyPrefix: 'asr',
     defaultCapabilities: ['asr'],
     allowedCapabilities: ['asr'],
+    allowedMeterModes: ['FLAT_UNIT'],
     recommendedMeterMode: 'FLAT_UNIT',
     recommendedUnitName: '秒',
     hasOutputTokens: false,
@@ -626,6 +666,7 @@ export const MODEL_TYPE_MANIFEST: Record<ModelType, ModelTypeManifest> = {
     keyPrefix: 'tts',
     defaultCapabilities: ['tts'],
     allowedCapabilities: ['tts'],
+    allowedMeterModes: ['FLAT_UNIT'],
     recommendedMeterMode: 'FLAT_UNIT',
     recommendedUnitName: '千字符',
     hasOutputTokens: false,
@@ -656,6 +697,7 @@ export const MODEL_TYPE_MANIFEST: Record<ModelType, ModelTypeManifest> = {
     keyPrefix: 'rtv',
     defaultCapabilities: ['realtime_voice'],
     allowedCapabilities: ['realtime_voice'],
+    allowedMeterModes: ['FLAT_UNIT'],
     recommendedMeterMode: 'FLAT_UNIT',
     recommendedUnitName: '分钟',
     hasOutputTokens: false,
@@ -680,6 +722,11 @@ export interface ProtocolManifestSpec {
   readonly description: string;
   /** 该通信协议下允许注册的模型主类型（严格 1:1 单类型，零歧义） */
   readonly allowedModelTypes: readonly [ModelType];
+  /** 协议级计费模式覆写（缺省继承 MODEL_TYPE_MANIFEST[serviceType]；用于区分 GLM-OCR 按 Token vs PaddleOCR 按页） */
+  readonly allowedMeterModes?: readonly ('LLM_TOKEN' | 'FLAT_UNIT')[];
+  readonly recommendedMeterMode?: 'LLM_TOKEN' | 'FLAT_UNIT';
+  /** 凭证录入形态：默认单框 api_key；阿里云 OpenAPI V3 渠道使用双框 aliyun_ak_sk */
+  readonly credentialMode?: 'api_key' | 'aliyun_ak_sk';
   /** 内网私有化服务允许不填 API Key */
   readonly allowEmptyApiKey: boolean;
   /** 是否支持标准 GET /models 自动拉取模型列表 */
@@ -784,6 +831,8 @@ export const MODEL_PROTOCOL_MANIFEST: Record<ModelWireProtocol, ProtocolManifest
     label: '智谱版面解析',
     description: '智谱 GLM-OCR 专用版面解析接口（/layout_parsing），支持图片与 PDF 转 Markdown。',
     allowedModelTypes: ['ocr'],
+    allowedMeterModes: ['LLM_TOKEN'],
+    recommendedMeterMode: 'LLM_TOKEN',
     allowEmptyApiKey: false,
     supportsDiscovery: false,
     baseUrlPlaceholder: 'https://ocr.example.com/api/paas/v4…',
@@ -795,6 +844,8 @@ export const MODEL_PROTOCOL_MANIFEST: Record<ModelWireProtocol, ProtocolManifest
     label: 'PaddleOCR 协议',
     description: '私有化部署 PaddleOCR / PP-StructureV3 版面解析接口（/layout-parsing），支持内网免密。',
     allowedModelTypes: ['ocr'],
+    allowedMeterModes: ['FLAT_UNIT'],
+    recommendedMeterMode: 'FLAT_UNIT',
     allowEmptyApiKey: true,
     supportsDiscovery: false,
     baseUrlPlaceholder: 'http://127.0.0.1:8080…',
@@ -806,6 +857,8 @@ export const MODEL_PROTOCOL_MANIFEST: Record<ModelWireProtocol, ProtocolManifest
     label: '阿里云文档解析',
     description: '阿里云商业文档解析 HTTP 接口。',
     allowedModelTypes: ['ocr'],
+    allowedMeterModes: ['FLAT_UNIT', 'LLM_TOKEN'],
+    recommendedMeterMode: 'FLAT_UNIT',
     allowEmptyApiKey: false,
     supportsDiscovery: false,
     baseUrlPlaceholder: 'https://ocr.example.com/api/v1…',
@@ -826,11 +879,14 @@ export const MODEL_PROTOCOL_MANIFEST: Record<ModelWireProtocol, ProtocolManifest
     serviceType: 'moderation',
     groupLabel: '内容安全审核',
     label: '阿里云内容安全',
-    description: '阿里云内容安全（增强版）商业审核接口。',
+    description: '阿里云 AI 安全护栏及内容安全接口。通过 AccessKey ID / Secret 连接，按服务码调用。',
     allowedModelTypes: ['moderation'],
+    allowedMeterModes: ['FLAT_UNIT'],
+    recommendedMeterMode: 'FLAT_UNIT',
+    credentialMode: 'aliyun_ak_sk',
     allowEmptyApiKey: false,
-    supportsDiscovery: false,
-    baseUrlPlaceholder: 'https://safety.example.com/api…',
+    supportsDiscovery: true,
+    baseUrlPlaceholder: 'https://moderation.example.com',
   },
   image_openai: {
     protocol: 'image_openai',
@@ -1158,3 +1214,21 @@ export const OCR_ENGINE_LABELS: Record<string, string> = {
 export const PARENT_BIZ_KEY_LABELS: Record<string, string> = {
   'kb.ingest': '知识库入库',
 };
+
+/** 结合模型主类型与通信协议，解析该模型资产允许的计费模式（协议级覆写优先于类型默认） */
+export function resolveAllowedMeterModes(
+  modelType: ModelType,
+  protocol?: ModelWireProtocol,
+): readonly ('LLM_TOKEN' | 'FLAT_UNIT')[] {
+  const protocolOverride = protocol ? MODEL_PROTOCOL_MANIFEST[protocol]?.allowedMeterModes : undefined;
+  return protocolOverride ?? MODEL_TYPE_MANIFEST[modelType].allowedMeterModes;
+}
+
+/** 结合模型主类型与通信协议，解析该模型资产推荐的默认计费模式 */
+export function resolveRecommendedMeterMode(
+  modelType: ModelType,
+  protocol?: ModelWireProtocol,
+): 'LLM_TOKEN' | 'FLAT_UNIT' {
+  const protocolOverride = protocol ? MODEL_PROTOCOL_MANIFEST[protocol]?.recommendedMeterMode : undefined;
+  return protocolOverride ?? MODEL_TYPE_MANIFEST[modelType].recommendedMeterMode;
+}

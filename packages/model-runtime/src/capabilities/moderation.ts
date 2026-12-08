@@ -1,7 +1,8 @@
-import { AppError, type TenantContext } from '@lingshu/shared';
+import { AppError, findBuiltInGuardrailService, ModerationModelConfigSchema, type TenantContext } from '@lingshu/shared';
 import type { ModerationCheckRequest, ModerationCheckResult } from '../types.js';
 import type { PipelineDeps } from '../core/runtime-pipeline.js';
 import { executeModalityWithGovernance } from '../core/modality-pipeline.js';
+import { ZERO_TOKEN_USAGE } from '../domain/token-normalizer.js';
 import {
   decideModerationOutcome,
   MODERATION_DEFAULT_THRESHOLDS,
@@ -21,6 +22,8 @@ export function createModerationCapability(deps: PipelineDeps, driver: Moderatio
       for (const item of req.items) {
         if (item.type === 'text') {
           resolvedItems.push({ type: 'text', text: item.text });
+        } else if (item.type === 'file') {
+          resolvedItems.push({ type: 'file', fileUrl: item.fileUrl });
         } else if (item.cosFileId) {
           if (!deps.fileResolver) {
             throw AppError.of({
@@ -58,11 +61,18 @@ export function createModerationCapability(deps: PipelineDeps, driver: Moderatio
           itemCount: resolvedItems.length,
           textItems: resolvedItems.filter((i) => i.type === 'text').length,
           imageItems: resolvedItems.filter((i) => i.type === 'image').length,
+          fileItems: resolvedItems.filter((i) => i.type === 'file').length,
         },
-        estimateForMode: (meterMode) => ({
+        platformMeterMode: (candidate) =>
+          findBuiltInGuardrailService(candidate.provider.protocol, candidate.providerModelId) ? 'FLAT_UNIT' : undefined,
+        estimateForMode: (meterMode, candidate) => ({
           usage:
             meterMode === 'FLAT_UNIT'
-              ? { mode: 'FLAT_UNIT', quantity: resolvedItems.length }
+              ? {
+                  mode: 'FLAT_UNIT',
+                  quantity: findBuiltInGuardrailService(candidate.provider.protocol, candidate.providerModelId)?.modalities.length === 2
+                    ? 1 : resolvedItems.length,
+                }
               : {
                   mode: 'LLM_TOKEN',
                   inputUncachedTokens: estInputTokens,
@@ -73,28 +83,35 @@ export function createModerationCapability(deps: PipelineDeps, driver: Moderatio
           rateLimitEstimatedTokens: estInputTokens + 256,
         }),
         signal: req.signal,
-        executeAttempt: async (candidate, attemptSignal) => {
+        executeAttempt: async (candidate, attemptSignal, reportPartialUsage) => {
+          const supportedModalities = candidate.provider.protocol === 'moderation_aliyun'
+            ? ModerationModelConfigSchema.parse(candidate.configJson ?? {}).supportedModalities
+            : undefined;
           const out = await driver.check({
             provider: candidate.provider,
             providerModelId: candidate.providerModelId,
             items: resolvedItems,
+            supportedModalities,
             reviewBps,
             blockBps,
             signal: attemptSignal,
+            reportFlatUnits: (flatUnits) => reportPartialUsage({ flatUnits, tokenUsage: ZERO_TOKEN_USAGE }),
           });
-          const decision = decideModerationOutcome(out.categories, reviewBps, blockBps);
+          const decision = out.decision ?? decideModerationOutcome(out.categories, reviewBps, blockBps);
           return {
             data: {
               decision,
               categories: out.categories,
               reasonSummary: out.reasonSummary,
+              upstreamRequestId: out.upstreamRequestId,
             },
             tokenUsage: out.tokenUsage,
-            flatUnits: resolvedItems.length,
+            flatUnits: out.flatUnits ?? resolvedItems.length,
             responseSummary: {
               decision,
               flaggedCategories: out.categories.filter((c) => c.flagged).map((c) => c.category),
               reasonSummary: out.reasonSummary,
+              upstreamRequestId: out.upstreamRequestId,
             },
           };
         },
@@ -104,6 +121,7 @@ export function createModerationCapability(deps: PipelineDeps, driver: Moderatio
         decision: res.data.decision,
         categories: res.data.categories,
         reasonSummary: res.data.reasonSummary,
+        upstreamRequestId: res.data.upstreamRequestId,
         meta: res.meta,
         billingSummary: res.billingSummary,
       };
