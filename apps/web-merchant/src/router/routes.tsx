@@ -146,9 +146,16 @@ export const MERCHANT_PRIMARY_ROUTES: readonly MerchantNavRouteMeta[] = [
     group: 'settings',
     label: '设置',
     path: '/settings',
-    description: '管理门店、团队成员、企业认证、订阅账本与桌面执行端。',
+    description: '管理门店、团队成员、企业认证、合规与词库、订阅账本与桌面执行端。',
     icon: <Settings className="h-4 w-4" strokeWidth={1.75} />,
-    requiredPermissions: ['store.manage', 'team.manage', 'kyb.submit', 'billing.view', 'desktop.bind'],
+    requiredPermissions: [
+      'store.manage',
+      'team.manage',
+      'kyb.submit',
+      'compliance.manage',
+      'billing.view',
+      'desktop.bind',
+    ],
     canvasMode: 'standard',
   },
 ];
@@ -188,6 +195,13 @@ export const MERCHANT_SETTINGS_ROUTES: readonly MerchantSettingsSubRouteMeta[] =
     label: '订单与账单',
     description: '查看企业消费订单、支付流水与退款记录，处理待支付账单。',
     permission: 'billing.view',
+  },
+  {
+    id: 'compliance',
+    path: '/settings/compliance',
+    label: '合规与词库',
+    description: '维护企业黑名单、持证白名单、东八区触达时段与合规改写试跑。',
+    permission: 'compliance.manage',
   },
   {
     id: 'desktop',

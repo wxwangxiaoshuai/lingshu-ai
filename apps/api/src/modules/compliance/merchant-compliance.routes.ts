@@ -19,13 +19,21 @@ import {
 import type { AuthGuards } from '../../plugins/auth-guard.js';
 import type { ComplianceMerchantService } from './compliance-merchant.service.js';
 
+/** HTTP query string 显式布尔解析：严禁使用 z.coerce.boolean()，避免 "false" 被误解析为 true */
+const QueryBooleanSchema = z.preprocess((raw) => {
+  if (raw === undefined || raw === '') return undefined;
+  if (raw === true || raw === 'true') return true;
+  if (raw === false || raw === 'false') return false;
+  return raw;
+}, z.boolean().optional());
+
 const ListTenantEntriesQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
   layer: TenantComplianceDictLayerSchema.optional(),
   keyword: z.string().trim().max(64).optional(),
   severity: ComplianceSeveritySchema.optional(),
-  isActive: z.coerce.boolean().optional(),
+  isActive: QueryBooleanSchema,
 });
 
 /** 商家端合规词库、触达策略、自检、分层改写与反馈路由（挂入 prefix: /api/v1/merchant） */

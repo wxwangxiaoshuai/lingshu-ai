@@ -1,0 +1,250 @@
+import { Copy } from 'lucide-react';
+import {
+  getJobDisplayName,
+  JOB_QUEUE_LABELS,
+  JOB_STATE_LABELS,
+  JOB_TRIGGER_SOURCE_LABELS,
+  type DlqJobDto,
+  type JobDetailDto,
+} from '@lingshu/shared';
+import {
+  Accordion,
+  Button,
+  Divider,
+  Drawer,
+  InlineCallout,
+  PageSkeleton,
+  StatusBadge,
+  Surface,
+  Text,
+  toast,
+} from '@lingshu/ui';
+
+export interface JobDetailDrawerProps {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly loading?: boolean;
+  readonly jobDetail?: JobDetailDto | null;
+  readonly dlqDetail?: DlqJobDto | null;
+}
+
+function formatIsoTime(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('zh-CN', { hour12: false });
+}
+
+function copyText(value: string, label: string): void {
+  if (typeof navigator !== 'undefined' && navigator.clipboard) {
+    void navigator.clipboard.writeText(value).then(
+      () => toast.success(`已复制${label}`),
+      () => toast.error(`复制${label}失败`),
+    );
+  }
+}
+
+function MetaItem(props: {
+  readonly label: string;
+  readonly value: string;
+  readonly mono?: boolean;
+  readonly copyLabel?: string;
+}) {
+  return (
+    <div className="space-y-1">
+      <Text as="div" size="label" tone="muted">
+        {props.label}
+      </Text>
+      <div className="flex items-center gap-1.5">
+        <Text size="body" mono={props.mono} className="break-all">
+          {props.value}
+        </Text>
+        {props.copyLabel && props.value !== '—' ? (
+          <Button
+            variant="text"
+            size="sm"
+            aria-label={`复制${props.copyLabel}`}
+            onClick={() => copyText(props.value, props.copyLabel!)}
+          >
+            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+          </Button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/** 结构化任务/死信详情抽屉（640px）：基础信封中文化呈现，堆栈与原始载荷默认折叠在 Accordion 内 */
+export function JobDetailDrawer({
+  open,
+  onOpenChange,
+  loading = false,
+  jobDetail,
+  dlqDetail,
+}: JobDetailDrawerProps) {
+  const isDlq = Boolean(dlqDetail);
+  const title = dlqDetail
+    ? `死信详情 · ${getJobDisplayName(dlqDetail.sourceJobName)}`
+    : jobDetail
+      ? `任务详情 · ${getJobDisplayName(jobDetail.jobName)}`
+      : '任务详情';
+
+  const traceId = dlqDetail ? dlqDetail.originalEnvelope.traceId : jobDetail?.traceId ?? null;
+  const tenantId = dlqDetail ? dlqDetail.originalEnvelope.tenantId : jobDetail?.tenantId ?? null;
+  const triggerSource = dlqDetail
+    ? dlqDetail.originalEnvelope.triggerSource
+    : jobDetail?.triggerSource ?? null;
+  const idempotencyKey = dlqDetail
+    ? dlqDetail.originalEnvelope.idempotencyKey
+    : jobDetail?.idempotencyKey ?? null;
+  const failedReason = dlqDetail ? dlqDetail.failedReason : jobDetail?.failedReason ?? null;
+  const stacktrace = dlqDetail ? dlqDetail.stacktrace : jobDetail?.stacktrace ?? [];
+  const rawEnvelope = dlqDetail ? dlqDetail.originalEnvelope : jobDetail?.envelope ?? null;
+
+  const accordionItems = [
+    ...(stacktrace.length > 0
+      ? [
+          {
+            value: 'stacktrace',
+            title: `错误堆栈（${stacktrace.length} 段）`,
+            content: (
+              <Surface tone="subtle" padding="sm" className="max-h-60 overflow-auto">
+                <Text as="pre" size="label" mono className="whitespace-pre-wrap break-all">
+                  {stacktrace.join('\n\n')}
+                </Text>
+              </Surface>
+            ),
+          },
+        ]
+      : []),
+    ...(rawEnvelope
+      ? [
+          {
+            value: 'envelope',
+            title: '原始任务信封（诊断折叠）',
+            content: (
+              <Surface tone="subtle" padding="sm" className="max-h-60 overflow-auto">
+                <Text as="pre" size="label" mono className="whitespace-pre-wrap break-all">
+                  {JSON.stringify(rawEnvelope, null, 2)}
+                </Text>
+              </Surface>
+            ),
+          },
+        ]
+      : []),
+    ...(!isDlq && jobDetail && jobDetail.returnvalue !== undefined && jobDetail.returnvalue !== null
+      ? [
+          {
+            value: 'returnvalue',
+            title: '任务返回值（诊断折叠）',
+            content: (
+              <Surface tone="subtle" padding="sm" className="max-h-60 overflow-auto">
+                <Text as="pre" size="label" mono className="whitespace-pre-wrap break-all">
+                  {JSON.stringify(jobDetail.returnvalue, null, 2)}
+                </Text>
+              </Surface>
+            ),
+          },
+        ]
+      : []),
+  ];
+
+  return (
+    <Drawer open={open} onOpenChange={onOpenChange} size="md" title={title}>
+      {loading ? (
+        <PageSkeleton variant="detail" />
+      ) : !jobDetail && !dlqDetail ? (
+        <Text tone="muted">暂无任务详情数据。</Text>
+      ) : (
+        <div className="space-y-5">
+          <div className="flex flex-wrap items-center gap-2">
+            {isDlq ? (
+              <StatusBadge tone="red">死信记录</StatusBadge>
+            ) : jobDetail ? (
+              <StatusBadge
+                tone={
+                  jobDetail.state === 'failed'
+                    ? 'red'
+                    : jobDetail.state === 'completed'
+                      ? 'green'
+                      : jobDetail.state === 'active'
+                        ? 'blue'
+                        : 'orange'
+                }
+              >
+                {JOB_STATE_LABELS[jobDetail.state]}
+              </StatusBadge>
+            ) : null}
+            <Text size="label" tone="muted">
+              所属队列：
+              {JOB_QUEUE_LABELS[dlqDetail ? dlqDetail.sourceQueue : jobDetail!.queueName]}
+            </Text>
+            {dlqDetail ? (
+              <StatusBadge tone={dlqDetail.retryable ? 'blue' : 'gray'}>
+                {dlqDetail.retryable ? '可安全重放' : '不可自动重试'}
+              </StatusBadge>
+            ) : null}
+          </div>
+
+          {failedReason ? (
+            <InlineCallout tone="error">
+              失败原因：{failedReason}
+            </InlineCallout>
+          ) : null}
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <MetaItem
+              label={isDlq ? '死信记录 ID' : '任务 ID'}
+              value={dlqDetail ? dlqDetail.dlqJobId : jobDetail!.jobId}
+              mono
+              copyLabel="任务 ID"
+            />
+            <MetaItem
+              label="链路追踪 ID（TraceId）"
+              value={traceId ?? '—'}
+              mono
+              copyLabel="TraceId"
+            />
+            <MetaItem
+              label="归属租户"
+              value={tenantId === 'SYSTEM' ? '系统级（平台）' : (tenantId ?? '—')}
+              mono={tenantId !== 'SYSTEM'}
+            />
+            <MetaItem
+              label="触发来源"
+              value={triggerSource ? JOB_TRIGGER_SOURCE_LABELS[triggerSource] : '—'}
+            />
+            <MetaItem label="幂等键" value={idempotencyKey ?? '—'} mono />
+            <MetaItem
+              label="尝试次数"
+              value={
+                dlqDetail
+                  ? String(dlqDetail.attemptsMade)
+                  : `${jobDetail!.attemptsMade} / ${jobDetail!.maxAttempts}`
+              }
+              mono
+            />
+            {dlqDetail ? (
+              <>
+                <MetaItem label="原任务 ID" value={dlqDetail.sourceJobId} mono />
+                <MetaItem label="进入死信时间" value={formatIsoTime(dlqDetail.failedAt)} mono />
+              </>
+            ) : (
+              <>
+                <MetaItem label="入队时间" value={formatIsoTime(jobDetail!.timestamp)} mono />
+                <MetaItem label="开始执行时间" value={formatIsoTime(jobDetail!.processedOn)} mono />
+                <MetaItem label="结束时间" value={formatIsoTime(jobDetail!.finishedOn)} mono />
+              </>
+            )}
+          </div>
+
+          {accordionItems.length > 0 ? (
+            <>
+              <Divider />
+              <Accordion items={accordionItems} />
+            </>
+          ) : null}
+        </div>
+      )}
+    </Drawer>
+  );
+}

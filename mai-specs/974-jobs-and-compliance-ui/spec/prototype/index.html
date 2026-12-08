@@ -1,0 +1,958 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>灵枢 AI · 974 任务队列与全域合规双端前端原型</title>
+  <link rel="stylesheet" href="../../../_ui/base.css" />
+  <style>
+    body { padding-bottom: 52px; }
+    .app-frame { display: flex; min-height: calc(100vh - 52px); }
+    .sidebar { width: 224px; background: var(--surface); border-right: 1px solid var(--outline); padding: 16px 12px; flex-shrink: 0; display: flex; flex-direction: column; gap: 16px; }
+    .brand { display: flex; align-items: center; gap: 8px; padding: 4px 8px; font-weight: 600; font-size: 15px; }
+    .brand-dot { width: 22px; height: 22px; border-radius: 6px; background: linear-gradient(135deg, var(--brand), var(--accent)); display: inline-block; }
+    .nav-group-title { font-size: 11px; color: var(--subtle); padding: 0 8px 4px; }
+    .nav-item { display: flex; align-items: center; justify-content: space-between; padding: 7px 10px; border-radius: var(--r-md); color: var(--muted); cursor: pointer; font-size: 13px; border: 0; background: transparent; width: 100%; text-align: left; }
+    .nav-item:hover { background: var(--surface-hover); color: var(--content); }
+    .nav-item.active { background: var(--brand-subtle); color: var(--brand-action); font-weight: 500; }
+    .main { flex: 1; padding: 20px 24px; min-width: 0; }
+    .page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 16px; }
+    .toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .tabs { display: flex; gap: 20px; border-bottom: 1px solid var(--outline); margin-bottom: 16px; }
+    .tab-btn { padding: 8px 2px 10px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); font: inherit; font-weight: 500; cursor: pointer; }
+    .tab-btn.active { color: var(--brand-action); border-bottom-color: var(--brand); }
+    .seg { display: inline-flex; background: var(--surface-subtle); padding: 3px; border-radius: var(--r-md); gap: 2px; }
+    .seg button { border: 0; background: transparent; padding: 4px 10px; border-radius: 4px; font-size: 13px; color: var(--muted); cursor: pointer; }
+    .seg button.active { background: var(--surface); color: var(--brand-action); font-weight: 500; box-shadow: var(--shadow-1); }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    .grid-6 { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+    .card { background: var(--surface); border: 1px solid var(--outline); border-radius: var(--r-xl); padding: 16px; }
+    .kpi-box { background: var(--workspace); border: 1px solid var(--hairline); border-radius: var(--r-lg); padding: 8px 10px; }
+    .kpi-val { font-size: 18px; font-weight: 600; line-height: 24px; margin-top: 2px; }
+    .btn.danger-outline { border-color: #f7a19d; background: #fff0ef; color: var(--danger); }
+    .btn.danger-outline:hover { background: var(--danger-bg); }
+    .btn.ai { background: linear-gradient(135deg, #1a66ff, #00c1a6); border: 0; color: #fff; }
+    .btn.sm { height: 28px; padding: 0 10px; font-size: 12px; }
+    .live-dot { width: 8px; height: 8px; border-radius: 99px; background: var(--accent); display: inline-block; margin-right: 4px; }
+    .master-detail { display: grid; grid-template-columns: 272px minmax(0, 1fr); gap: 16px; align-items: start; }
+    .dict-item { padding: 10px 12px; border: 1px solid var(--hairline); border-radius: var(--r-lg); cursor: pointer; margin-bottom: 8px; background: var(--surface); }
+    .dict-item:hover { background: var(--workspace); }
+    .dict-item.active { border-color: var(--brand); background: var(--brand-subtle); }
+    .sub-nav { display: flex; gap: 6px; border-bottom: 1px solid var(--hairline); padding-bottom: 10px; margin-bottom: 16px; flex-wrap: wrap; }
+    .sub-nav span { padding: 5px 10px; border-radius: var(--r-md); font-size: 13px; color: var(--muted); }
+    .sub-nav span.active { background: var(--brand-subtle); color: var(--brand-action); font-weight: 500; }
+    .hit-block { background: var(--danger-bg); color: var(--danger); border-bottom: 2px solid var(--danger-solid); padding: 1px 3px; border-radius: 3px; cursor: pointer; font-weight: 500; }
+    .hit-warn { background: var(--warning-bg); color: var(--warning); border-bottom: 2px solid #ff8800; padding: 1px 3px; border-radius: 3px; cursor: pointer; font-weight: 500; }
+    .modal-wrap { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; }
+    .modal { position: relative; z-index: 61; background: var(--surface); border-radius: var(--r-2xl); box-shadow: var(--shadow-3); width: 680px; max-width: calc(100vw - 32px); max-height: calc(100vh - 80px); display: flex; flex-direction: column; }
+    .modal > header, .modal > footer { padding: 14px 20px; border-bottom: 1px solid var(--hairline); display: flex; justify-content: space-between; align-items: center; }
+    .modal > footer { border-top: 1px solid var(--hairline); border-bottom: 0; justify-content: flex-end; gap: 8px; }
+    .modal > .body { padding: 18px 20px; overflow: auto; }
+    .kv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; background: var(--workspace); border: 1px solid var(--hairline); border-radius: var(--r-lg); padding: 12px; }
+    details.acc { border: 1px solid var(--outline); border-radius: var(--r-lg); padding: 10px 12px; background: var(--surface); margin-top: 12px; }
+    details.acc summary { cursor: pointer; font-weight: 500; font-size: 13px; }
+    pre.code { background: var(--surface-subtle); padding: 10px; border-radius: var(--r-md); font-size: 12px; overflow: auto; margin: 8px 0 0; }
+    .range-track { height: 10px; background: var(--surface-subtle); border-radius: 99px; position: relative; margin: 12px 0; overflow: hidden; }
+    .range-legal { position: absolute; left: 33.3%; width: 54.1%; top: 0; bottom: 0; background: var(--brand-subtle); }
+    .range-active { position: absolute; left: 35.4%; width: 47.9%; top: 0; bottom: 0; background: var(--brand); border-radius: 99px; }
+    .empty-box { text-align: center; padding: 48px 24px; color: var(--muted); }
+    .sticky-op { white-space: nowrap; text-align: right; }
+  </style>
+</head>
+<body>
+
+  <!-- ===================== 视图 1：管理端 /jobs 任务与队列 ===================== -->
+  <div id="view-admin-jobs" class="app-frame">
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-dot"></span>灵枢管理端</div>
+      <div>
+        <div class="nav-group-title">AI 能力与运行</div>
+        <button class="nav-item" type="button">模型网关</button>
+        <button class="nav-item active" type="button">任务与队列</button>
+      </div>
+      <div>
+        <div class="nav-group-title">运营与风控</div>
+        <button class="nav-item" type="button" onclick="switchView('admin-compliance')">合规与风控</button>
+        <button class="nav-item" type="button">审计日志</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="page-head">
+        <div>
+          <h1 class="h1">任务与队列</h1>
+          <div class="label">观测异步任务队列吞吐、手动触发周期守护任务及处理死信队列</div>
+        </div>
+        <div class="toolbar">
+          <span id="poll-badge" class="pill info" hidden><span class="live-dot"></span>每 10 秒自动刷新</span>
+          <select id="poll-select" class="input" style="width:146px;height:32px;" onchange="togglePoll(this.value)">
+            <option value="off">自动刷新：关闭</option>
+            <option value="10s">自动刷新：每 10 秒</option>
+            <option value="30s">自动刷新：每 30 秒</option>
+          </select>
+          <button class="btn primary" type="button" onclick="flashToast('已刷新队列与任务状态')">立即刷新</button>
+        </div>
+      </div>
+
+      <!-- 顶部队列健康卡片 -->
+      <div class="grid-2" style="margin-bottom:16px;">
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <div>
+              <span class="h2">系统守护队列</span>
+              <span id="q1-status" class="pill ok" style="margin-left:8px;">运行中</span>
+            </div>
+            <button id="q1-btn" class="btn sm danger-outline" type="button" onclick="toggleQueuePause()">暂停队列</button>
+          </div>
+          <div class="grid-6">
+            <div class="kpi-box"><div class="label">等待</div><div class="kpi-val mono">0</div></div>
+            <div class="kpi-box"><div class="label">执行中</div><div class="kpi-val mono">1</div></div>
+            <div class="kpi-box"><div class="label">延迟</div><div class="kpi-val mono">12</div></div>
+            <div class="kpi-box"><div class="label">已完成</div><div class="kpi-val mono">4,821</div></div>
+            <div class="kpi-box"><div class="label">失败</div><div class="kpi-val mono" style="color:var(--danger);">2</div></div>
+            <div class="kpi-box"><div class="label">死信</div><div class="kpi-val mono" style="color:var(--warning);">3</div></div>
+          </div>
+          <div class="label" style="margin-top:10px;display:flex;justify-content:space-between;">
+            <span>平台周期守护任务（订单超时、积分维护、订阅生命周期等）</span>
+            <span class="mono">在线 Worker：2</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <div>
+              <span class="h2">异步重负载队列</span>
+              <span class="pill ok" style="margin-left:8px;">运行中</span>
+            </div>
+            <button class="btn sm danger-outline" type="button" onclick="flashToast('确认弹窗：暂停异步重负载队列')">暂停队列</button>
+          </div>
+          <div class="grid-6">
+            <div class="kpi-box"><div class="label">等待</div><div class="kpi-val mono">4</div></div>
+            <div class="kpi-box"><div class="label">执行中</div><div class="kpi-val mono">3</div></div>
+            <div class="kpi-box"><div class="label">延迟</div><div class="kpi-val mono">2</div></div>
+            <div class="kpi-box"><div class="label">已完成</div><div class="kpi-val mono">1,206</div></div>
+            <div class="kpi-box"><div class="label">失败</div><div class="kpi-val mono">0</div></div>
+            <div class="kpi-box"><div class="label">死信</div><div class="kpi-val mono">1</div></div>
+          </div>
+          <div class="label" style="margin-top:10px;display:flex;justify-content:space-between;">
+            <span>租户级异步重负载队列（向量化、异步媒资轮询、知识库入库）</span>
+            <span class="mono">在线 Worker：托管模式不可见</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3 Tab -->
+      <div class="card">
+        <div class="tabs">
+          <button class="tab-btn active" type="button" onclick="switchJobsTab('list', this)">队列与任务</button>
+          <button class="tab-btn" type="button" onclick="switchJobsTab('schedulers', this)">定时守护任务 (12)</button>
+          <button class="tab-btn" type="button" onclick="switchJobsTab('dlq', this)">死信队列 (4)</button>
+        </div>
+
+        <!-- Tab 1: 队列与任务 -->
+        <div id="jobs-tab-list">
+          <div class="toolbar" style="justify-content:space-between;margin-bottom:12px;">
+            <div class="seg">
+              <button class="active" type="button">系统守护队列</button>
+              <button type="button">异步重负载队列</button>
+            </div>
+            <div class="seg">
+              <button class="active" type="button">失败 (2)</button>
+              <button type="button">等待中</button>
+              <button type="button">执行中</button>
+              <button type="button">延迟中</button>
+              <button type="button">已完成</button>
+            </div>
+          </div>
+          <div id="jobs-list-normal">
+            <table>
+              <thead>
+                <tr>
+                  <th>任务 ID</th><th>任务名称</th><th>状态</th><th>归属租户</th><th>触发来源</th><th>尝试次数</th><th>失败原因</th><th>入队时间</th><th class="sticky-op">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr class="row" onclick="openJobDrawer()">
+                  <td class="mono">job_9f2a8c10</td>
+                  <td>订单超时关单巡检</td>
+                  <td><span class="pill bad">失败</span></td>
+                  <td class="mono">SYSTEM</td>
+                  <td>定时调度</td>
+                  <td class="mono">3 / 3</td>
+                  <td class="muted">支付渠道查单超时（504）</td>
+                  <td class="mono">2026-12-08 20:32:00</td>
+                  <td class="sticky-op" onclick="event.stopPropagation()">
+                    <button class="btn sm ghost" type="button" onclick="openJobDrawer()">详情</button>
+                    <button class="btn sm ghost" type="button" onclick="flashToast('已提交重试，任务重新入队')">重试</button>
+                  </td>
+                </tr>
+                <tr class="row" onclick="openJobDrawer()">
+                  <td class="mono">job_7c11e402</td>
+                  <td>积分账实三项对账</td>
+                  <td><span class="pill bad">失败</span></td>
+                  <td class="mono">SYSTEM</td>
+                  <td>手动触发</td>
+                  <td class="mono">1 / 3</td>
+                  <td class="muted">分布式锁被占用，等待下轮重试</td>
+                  <td class="mono">2026-12-08 19:15:11</td>
+                  <td class="sticky-op" onclick="event.stopPropagation()">
+                    <button class="btn sm ghost" type="button" onclick="openJobDrawer()">详情</button>
+                    <button class="btn sm ghost" type="button" onclick="flashToast('已提交重试，任务重新入队')">重试</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div id="jobs-list-empty" class="empty-box" hidden>
+            <div class="h2" style="margin-bottom:6px;">当前队列运行平稳，暂无失败任务</div>
+            <div class="label">可切换上方状态筛选查看执行中或已完成记录</div>
+          </div>
+        </div>
+
+        <!-- Tab 2: 定时守护任务 -->
+        <div id="jobs-tab-schedulers" hidden>
+          <table>
+            <thead>
+              <tr>
+                <th>任务名称与说明</th><th>所属队列</th><th>调度周期（东八区）</th><th>下次执行时间</th><th>累计次数</th><th class="sticky-op">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><div>超时未支付订单自动关单</div><div class="label">超时未支付订单自动关单与渠道补单核验</div></td>
+                <td>系统守护队列</td>
+                <td class="mono">*/1 * * * * · 每分钟</td>
+                <td class="mono">2026-12-08 20:41:00</td>
+                <td class="mono">1,420</td>
+                <td class="sticky-op"><button class="btn sm ghost" type="button" onclick="openModal('modal-trigger')">手动触发</button></td>
+              </tr>
+              <tr>
+                <td><div>月赠积分 50% 单周期自动结转</div><div class="label">订阅周期到期自动生成 50% 结转桶</div></td>
+                <td>系统守护队列</td>
+                <td class="mono">0 * * * * · 每小时整点</td>
+                <td class="mono">2026-12-08 21:00:00</td>
+                <td class="mono">96</td>
+                <td class="sticky-op"><button class="btn sm ghost" type="button" onclick="openModal('modal-trigger')">手动触发</button></td>
+              </tr>
+              <tr>
+                <td><div>异步模型作业失联补队巡检</div><div class="label">滞留占位清理与超时预扣释放巡检</div></td>
+                <td>系统守护队列</td>
+                <td class="mono">*/5 * * * * · 每 5 分钟</td>
+                <td class="mono">2026-12-08 20:45:00</td>
+                <td class="mono">288</td>
+                <td class="sticky-op"><button class="btn sm ghost" type="button" onclick="openModal('modal-trigger')">手动触发</button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Tab 3: 死信队列 -->
+        <div id="jobs-tab-dlq" hidden>
+          <div class="toolbar" style="justify-content:space-between;margin-bottom:12px;">
+            <div class="seg">
+              <button class="active" type="button">系统守护死信 (3)</button>
+              <button type="button">异步重负载死信 (1)</button>
+            </div>
+            <div class="toolbar">
+              <span class="label">已选 <strong class="mono">2</strong> / 50 条</span>
+              <button class="btn primary" type="button" onclick="openModal('modal-dlq-replay')">批量重放 (2)</button>
+            </div>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th style="width:36px;"><input type="checkbox" checked /></th>
+                <th>死信 ID</th><th>原任务名</th><th>错误码</th><th>失败原因</th><th>可重试</th><th>失败时间</th><th class="sticky-op">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><input type="checkbox" checked /></td>
+                <td class="mono">dlq_a1029</td>
+                <td>订阅月赠发放</td>
+                <td class="mono">UPSTREAM_TIMEOUT</td>
+                <td>数据库连接池繁忙，3 次退避后入死信</td>
+                <td><span class="pill ok">可重试</span></td>
+                <td class="mono">2026-12-08 18:02:14</td>
+                <td class="sticky-op">
+                  <button class="btn sm ghost" type="button" onclick="openJobDrawer()">详情</button>
+                  <button class="btn sm ghost" type="button" onclick="flashToast('单条死信已安全重放')">重放</button>
+                  <button class="btn sm danger-outline" type="button" onclick="flashToast('二次确认：删除后无法再重放')">删除</button>
+                </td>
+              </tr>
+              <tr>
+                <td><input type="checkbox" checked /></td>
+                <td class="mono">dlq_a1030</td>
+                <td>孤儿文件清扫</td>
+                <td class="mono">COS_AUTH_ERR</td>
+                <td>COS 临时凭证过期，等待凭据刷新后重放</td>
+                <td><span class="pill warn">人工核验</span></td>
+                <td class="mono">2026-12-08 17:15:09</td>
+                <td class="sticky-op">
+                  <button class="btn sm ghost" type="button" onclick="openJobDrawer()">详情</button>
+                  <button class="btn sm ghost" type="button" onclick="flashToast('单条死信已安全重放')">重放</button>
+                  <button class="btn sm danger-outline" type="button" onclick="flashToast('二次确认：删除后无法再重放')">删除</button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- ===================== 视图 2：管理端 /compliance 合规与风控 ===================== -->
+  <div id="view-admin-compliance" class="app-frame" hidden>
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-dot"></span>灵枢管理端</div>
+      <div>
+        <div class="nav-group-title">AI 能力与运行</div>
+        <button class="nav-item" type="button">模型网关</button>
+        <button class="nav-item" type="button" onclick="switchView('admin-jobs')">任务与队列</button>
+      </div>
+      <div>
+        <div class="nav-group-title">运营与风控</div>
+        <button class="nav-item active" type="button">合规与风控</button>
+        <button class="nav-item" type="button">审计日志</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="page-head">
+        <div>
+          <h1 class="h1">合规与风控</h1>
+          <div class="label">维护平台三层违禁词库、巡检租户资质白名单与审批改写进化候选</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="tabs">
+          <button class="tab-btn active" type="button" onclick="switchCompTab('dicts', this)">平台词库与词条</button>
+          <button class="tab-btn" type="button" onclick="switchCompTab('whitelists', this)">租户白名单巡检 (3)</button>
+          <button class="tab-btn" type="button" onclick="switchCompTab('evolution', this)">改写进化审批 (2)</button>
+        </div>
+
+        <!-- Tab 1: Master-Detail 平台词库 -->
+        <div id="comp-tab-dicts" class="master-detail">
+          <div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+              <span class="label">三层平台词库（3）</span>
+              <button class="btn sm primary" type="button" onclick="flashToast('打开新建平台词库抽屉')">新建词库</button>
+            </div>
+            <div class="dict-item active">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong>广告法极限词基线</strong><span class="pill ok">启用</span>
+              </div>
+              <div class="label" style="margin-top:4px;">基础广告法 · 通用渠道 · <span class="mono">base_ad_law</span></div>
+            </div>
+            <div class="dict-item">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong>医美与轻医疗专项库</strong><span class="pill ok">启用</span>
+              </div>
+              <div class="label" style="margin-top:4px;">行业词库 · 医美 · <span class="mono">ind_medical</span></div>
+            </div>
+            <div class="dict-item">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong>小红书社区引流红线</strong><span class="pill ok">启用</span>
+              </div>
+              <div class="label" style="margin-top:4px;">渠道词库 · 小红书 · <span class="mono">ch_xiaohongshu</span></div>
+            </div>
+          </div>
+
+          <div>
+            <div class="toolbar" style="justify-content:space-between;margin-bottom:12px;">
+              <div class="toolbar">
+                <input class="input" style="width:200px;height:32px;" placeholder="搜索敏感词..." />
+                <select class="input" style="width:120px;height:32px;"><option>全部级别</option><option>强制拦截</option><option>风险预警</option></select>
+              </div>
+              <div class="toolbar">
+                <button class="btn" type="button" onclick="openModal('modal-batch-import')">批量导入</button>
+                <button class="btn primary" type="button" onclick="flashToast('打开新增平台词条抽屉')">新增词条</button>
+              </div>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th>敏感词</th><th>匹配模式</th><th>级别</th><th>允许持证白名单</th><th>分类</th><th>建议替换词</th><th>安全短语</th><th class="sticky-op">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>国家级</strong></td>
+                  <td>包含匹配</td>
+                  <td><span class="pill bad">强制拦截</span></td>
+                  <td>允许</td>
+                  <td>绝对化用语</td>
+                  <td>行业领先</td>
+                  <td class="mono">2 项</td>
+                  <td class="sticky-op">
+                    <button class="btn sm ghost" type="button">编辑</button>
+                    <button class="btn sm danger-outline" type="button">删除</button>
+                  </td>
+                </tr>
+                <tr>
+                  <td><strong>根治</strong></td>
+                  <td>包含匹配</td>
+                  <td><span class="pill bad">强制拦截</span></td>
+                  <td>不允许</td>
+                  <td>医疗功效承诺</td>
+                  <td>科学改善</td>
+                  <td class="mono">0 项</td>
+                  <td class="sticky-op">
+                    <button class="btn sm ghost" type="button">编辑</button>
+                    <button class="btn sm danger-outline" type="button">删除</button>
+                  </td>
+                </tr>
+                <tr>
+                  <td><strong>全网最低</strong></td>
+                  <td>包含匹配</td>
+                  <td><span class="pill warn">风险预警</span></td>
+                  <td>不允许</td>
+                  <td>价格承诺</td>
+                  <td>诚意优惠</td>
+                  <td class="mono">1 项</td>
+                  <td class="sticky-op">
+                    <button class="btn sm ghost" type="button">编辑</button>
+                    <button class="btn sm danger-outline" type="button">删除</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Tab 2: 租户白名单巡检 -->
+        <div id="comp-tab-whitelists" hidden>
+          <div class="toolbar" style="margin-bottom:12px;">
+            <input class="input" style="width:220px;height:32px;" placeholder="按租户 ID 精确筛选" />
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;">
+              <input type="checkbox" /> 仅看已过期
+            </label>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>租户 ID</th><th>白名单词</th><th>资质说明</th><th>资质凭证</th><th>有效期</th><th>状态</th><th class="sticky-op">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="mono">tnt_8821a09</td>
+                <td><strong>中华老字号</strong></td>
+                <td>商务部颁布第 3 批中华老字号证书</td>
+                <td><button class="btn sm ghost" type="button" onclick="openModal('modal-qual-preview')">查看凭证</button></td>
+                <td class="mono">2027-06-30</td>
+                <td><span class="pill ok">生效中</span></td>
+                <td class="sticky-op"><button class="btn sm danger-outline" type="button" onclick="openModal('modal-revoke')">撤回</button></td>
+              </tr>
+              <tr>
+                <td class="mono">tnt_3910c42</td>
+                <td><strong>专利配方</strong></td>
+                <td>国家知识产权局发明专利证书 ZL2021...</td>
+                <td><button class="btn sm ghost" type="button" onclick="openModal('modal-qual-preview')">查看凭证</button></td>
+                <td class="mono">2026-11-30</td>
+                <td><span class="pill bad">已过期</span></td>
+                <td class="sticky-op"><button class="btn sm danger-outline" type="button" onclick="openModal('modal-revoke')">撤回</button></td>
+              </tr>
+              <tr>
+                <td class="mono">tnt_1044b18</td>
+                <td><strong>国家级</strong></td>
+                <td>历史荣誉证书（平台已核实撤回）</td>
+                <td><span class="muted">未上传</span></td>
+                <td class="mono">2027-01-01</td>
+                <td><span class="pill mute">已停用/已撤回</span></td>
+                <td class="sticky-op"><span class="label">—</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Tab 3: 改写进化审批 -->
+        <div id="comp-tab-evolution" hidden>
+          <div class="toolbar" style="margin-bottom:12px;">
+            <div class="seg">
+              <button class="active" type="button">待审批 (2)</button>
+              <button type="button">已晋升</button>
+              <button type="button">已驳回</button>
+              <button type="button">已归档</button>
+            </div>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>原敏感词 → 候选替换词</th><th>来源</th><th>采纳率（采纳/拒绝）</th><th>Wilson 置信分</th><th>覆盖租户数</th><th>系统说明</th><th>状态</th><th class="sticky-op">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><span class="pill bad">最有效</span> → <span class="pill ok">备受好评</span></td>
+                <td>AI 进化</td>
+                <td class="mono">92.3% (24 / 2)</td>
+                <td class="mono">79.40%</td>
+                <td class="mono">8 家</td>
+                <td class="muted">跨多租户连续高采纳，无合规复检风险</td>
+                <td><span class="pill info">待审批</span></td>
+                <td class="sticky-op">
+                  <button class="btn sm primary" type="button" onclick="flashToast('已采纳晋升至平台静态改写库')">采纳晋升</button>
+                  <button class="btn sm danger-outline" type="button" onclick="flashToast('已驳回该候选替换词')">驳回</button>
+                </td>
+              </tr>
+              <tr>
+                <td><span class="pill bad">秒杀全网</span> → <span class="pill ok">限时礼遇</span></td>
+                <td>商家编辑</td>
+                <td class="mono">85.7% (12 / 2)</td>
+                <td class="mono">65.10%</td>
+                <td class="mono">5 家</td>
+                <td class="muted">商家高频手动修正汇聚</td>
+                <td><span class="pill info">待审批</span></td>
+                <td class="sticky-op">
+                  <button class="btn sm primary" type="button" onclick="flashToast('已采纳晋升至平台静态改写库')">采纳晋升</button>
+                  <button class="btn sm danger-outline" type="button" onclick="flashToast('已驳回该候选替换词')">驳回</button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- ===================== 视图 3：商家端 /settings/compliance 合规与词库 ===================== -->
+  <div id="view-merchant-compliance" class="app-frame" hidden>
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-dot"></span>灵枢 AI 商家端</div>
+      <div>
+        <div class="nav-group-title">经营中枢</div>
+        <button class="nav-item" type="button">AI 经营总管家</button>
+        <button class="nav-item" type="button">知识库</button>
+      </div>
+      <div style="margin-top:auto;">
+        <div class="nav-group-title">设置</div>
+        <button class="nav-item active" type="button">设置</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="page-head">
+        <div>
+          <h1 class="h1">设置</h1>
+          <div class="label">管理门店、团队成员、企业认证、合规与词库、订阅账本与桌面执行端</div>
+        </div>
+      </div>
+
+      <div class="sub-nav">
+        <span>门店管理</span><span>团队成员</span><span>企业认证</span><span class="active">合规与词库</span><span>订阅与账本</span><span>订单与账单</span><span>桌面执行端</span>
+      </div>
+
+      <div class="card">
+        <div class="tabs">
+          <button class="tab-btn active" type="button" onclick="switchMerchantTab('words', this)">企业词库</button>
+          <button class="tab-btn" type="button" onclick="switchMerchantTab('policy', this)">触达与 AI 规范</button>
+          <button class="tab-btn" type="button" onclick="switchMerchantTab('playground', this)">检测与改写试跑</button>
+        </div>
+
+        <!-- 商家 Tab 1: 企业词库 -->
+        <div id="m-tab-words">
+          <div class="toolbar" style="justify-content:space-between;margin-bottom:12px;">
+            <div class="seg">
+              <button class="active" type="button" onclick="toggleMerchantDict('black', this)">企业黑名单</button>
+              <button type="button" onclick="toggleMerchantDict('white', this)">持证白名单</button>
+            </div>
+            <div class="toolbar">
+              <span id="m-quota-pill" class="pill mute mono">已用 2 / 500</span>
+              <button class="btn primary" type="button" onclick="openDrawer('drawer-m-word')">新增词条</button>
+            </div>
+          </div>
+
+          <div id="m-dict-black">
+            <table>
+              <thead>
+                <tr><th>敏感词</th><th>匹配模式</th><th>级别</th><th>建议替换词</th><th>安全短语</th><th>启停</th><th class="sticky-op">操作</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>同行竞品A</strong></td><td>包含匹配</td><td><span class="pill bad">强制拦截</span></td><td>市面常见品牌</td><td class="mono">0 项</td><td><input type="checkbox" checked /></td>
+                  <td class="sticky-op"><button class="btn sm ghost" type="button" onclick="openDrawer('drawer-m-word')">编辑</button><button class="btn sm danger-outline" type="button">删除</button></td>
+                </tr>
+                <tr>
+                  <td><strong>永久保修</strong></td><td>包含匹配</td><td><span class="pill warn">风险预警</span></td><td>质保期内无忧保障</td><td class="mono">1 项</td><td><input type="checkbox" checked /></td>
+                  <td class="sticky-op"><button class="btn sm ghost" type="button" onclick="openDrawer('drawer-m-word')">编辑</button><button class="btn sm danger-outline" type="button">删除</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div id="m-dict-white" hidden>
+            <table>
+              <thead>
+                <tr><th>白名单词</th><th>资质说明</th><th>资质凭证</th><th>有效期</th><th>启停</th><th class="sticky-op">操作</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>中华老字号</strong></td><td>商务部颁布第 3 批中华老字号证书</td><td><span class="pill ok">已上传凭证</span></td><td class="mono">2027-06-30</td><td><input type="checkbox" checked /></td>
+                  <td class="sticky-op"><button class="btn sm ghost" type="button" onclick="openDrawer('drawer-m-word')">编辑</button><button class="btn sm danger-outline" type="button">删除</button></td>
+                </tr>
+                <tr>
+                  <td><strong>有机认证</strong></td><td>有机产品认证证书（需续期）</td><td><span class="pill ok">已上传凭证</span></td><td class="mono">2026-11-20 <span class="pill bad">已过期</span></td><td><input type="checkbox" /></td>
+                  <td class="sticky-op"><button class="btn sm ghost" type="button" onclick="openDrawer('drawer-m-word')">编辑</button><button class="btn sm danger-outline" type="button">删除</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 商家 Tab 2: 触达与 AI 规范 -->
+        <div id="m-tab-policy" hidden>
+          <div class="grid-2">
+            <div class="card">
+              <div class="h2" style="margin-bottom:4px;">东八区触达时段策略</div>
+              <div class="label" style="margin-bottom:12px;">控制外呼与私域主动触达的允许时间窗口，全门店共享生效。</div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+                <div class="field"><label class="label">开始时间</label><input class="input mono" value="08:30" /></div>
+                <div class="field"><label class="label">结束时间</label><input class="input mono" value="20:00" /></div>
+              </div>
+              <div class="range-track" title="蓝色为当前配置时段，浅蓝为法定允许红线 08:00–21:00">
+                <div class="range-legal"></div>
+                <div class="range-active"></div>
+              </div>
+              <div class="label" style="display:flex;justify-content:space-between;margin-bottom:14px;">
+                <span class="mono">00:00</span>
+                <span>法定允许红线：<strong class="mono">08:00 – 21:00</strong></span>
+                <span class="mono">24:00</span>
+              </div>
+              <button class="btn primary" type="button" onclick="flashToast('触达时段策略已保存并热生效')">保存触达时段</button>
+            </div>
+
+            <div class="card" style="background:var(--workspace);">
+              <div class="h2" style="margin-bottom:4px;">平台 AI 标识分级规范（法定只读）</div>
+              <div class="label" style="margin-bottom:12px;">依据监管要求由平台统一执行，不可关闭。</div>
+              <div style="display:grid;gap:10px;font-size:13px;">
+                <div><span class="pill bad">强制</span> <strong>AI 外呼场景</strong>：开场必须播报「您好，我是智能客服助手…」</div>
+                <div><span class="pill bad">强制</span> <strong>公开发布场景</strong>：小红书/抖音/朋友圈等需附带 AI 辅助创作标识</div>
+                <div><span class="pill warn">提醒</span> <strong>企微私域辅助</strong>：建议显著提示智能助手协助回复</div>
+                <div><span class="pill mute">免标识</span> <strong>内部草稿</strong>：仅企业内部审阅，无需对外附加标识</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 商家 Tab 3: 检测与改写试跑（全宽左右双栏） -->
+        <div id="m-tab-playground" hidden>
+          <div class="grid-2" style="align-items:start;">
+            <!-- 左栏输入 -->
+            <div class="card">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+                <span class="h2">待检文案与场景</span>
+                <div class="seg"><button class="active" type="button">纯文本</button><button type="button">多字段（标题/正文/标签）</button></div>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;">
+                <div class="field"><label class="label">投放渠道</label><select class="input" style="height:32px;"><option>小红书</option><option>抖音</option><option>通用渠道</option><option>AI 外呼</option></select></div>
+                <div class="field"><label class="label">AI 标识场景</label><select class="input" style="height:32px;"><option>公开发布</option><option>AI 外呼</option><option>私域辅助</option><option>内部草稿</option></select></div>
+              </div>
+              <div class="field" style="margin-bottom:12px;">
+                <label class="label">待检测文案</label>
+                <textarea class="input" style="height:140px;">新品限时首发！本产品采用国家级科研配方，全网最低价，7 天根治肌肤暗沉问题，效果最有效！</textarea>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <label style="font-size:13px;display:inline-flex;align-items:center;gap:6px;"><input type="checkbox" checked /> 文案已包含 AI 标识</label>
+                <button class="btn primary" type="button" onclick="flashToast('检测完成：发现 2 处拦截、1 处预警')">开始合规检测</button>
+              </div>
+            </div>
+
+            <!-- 右栏诊断与改写 -->
+            <div class="card">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+                <div class="toolbar">
+                  <span class="pill bad">已拦截</span>
+                  <span class="label mono">拦截 2 处 · 预警 1 处</span>
+                </div>
+                <span class="pill ok">AI 标识合规</span>
+              </div>
+
+              <div style="background:var(--workspace);border:1px solid var(--outline);border-radius:var(--r-lg);padding:12px;line-height:1.8;margin-bottom:12px;">
+                新品限时首发！本产品采用<span class="hit-block" title="绝对化用语 · 建议：行业领先">国家级</span>科研配方，<span class="hit-warn" title="价格承诺 · 建议：诚意优惠">全网最低</span>价，7 天<span class="hit-block" title="医疗功效承诺 · 建议：科学改善">根治</span>肌肤暗沉问题！
+              </div>
+
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+                <div class="seg"><button class="active" type="button">自动改写（静态优先）</button><button type="button">全文深度润色</button></div>
+                <button class="btn ai" type="button" onclick="document.getElementById('rewrite-result').hidden=false;">一键合规改写</button>
+              </div>
+
+              <div id="rewrite-result" style="border-top:1px solid var(--hairline);padding-top:12px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                  <div><strong style="font-size:13px;">改写后文案</strong> <span class="pill info" style="margin-left:6px;">静态规则</span></div>
+                  <button class="btn sm ghost" type="button" onclick="flashToast('已复制改写后文案')">复制全文</button>
+                </div>
+                <div style="background:var(--success-bg);color:var(--content);border-radius:var(--r-lg);padding:10px 12px;font-size:13px;margin-bottom:12px;">
+                  新品限时首发！本产品采用<strong>行业领先</strong>科研配方，<strong>诚意优惠</strong>价，7 天<strong>科学改善</strong>肌肤暗沉问题！
+                </div>
+                <div class="label" style="margin-bottom:6px;">逐条替换反馈（同步至企业改写记忆）</div>
+                <div style="display:grid;gap:8px;font-size:13px;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 10px;border:1px solid var(--hairline);border-radius:var(--r-md);">
+                    <span>「国家级」 → 「行业领先」</span>
+                    <div class="toolbar">
+                      <button class="btn sm ghost" type="button" onclick="flashToast('已采纳，反哺企业改写库')">采纳</button>
+                      <button class="btn sm ghost" type="button" onclick="flashToast('已标记不合适')">不合适</button>
+                      <button class="btn sm ghost" type="button" onclick="flashToast('展开原位自定义替换输入')">手动修改</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- ===================== 抽屉：640px 结构化任务详情 ===================== -->
+  <div id="drawer-job-overlay" class="overlay" hidden onclick="closeAllOverlays()"></div>
+  <div id="drawer-job" class="drawer" style="width:640px;" hidden>
+    <header>
+      <div><strong>任务详情</strong> <span class="pill bad" style="margin-left:8px;">失败</span></div>
+      <button class="btn sm" type="button" onclick="closeAllOverlays()">关闭</button>
+    </header>
+    <div class="body">
+      <div class="kv-grid" style="margin-bottom:12px;">
+        <div><div class="label">任务 ID</div><div class="mono">job_9f2a8c10</div></div>
+        <div><div class="label">Trace ID</div><div class="mono">trc_20261208_88a9 <button class="btn sm ghost" type="button" onclick="flashToast('已复制 TraceId')">复制</button></div></div>
+        <div><div class="label">任务名称</div><div>订单超时关单巡检</div></div>
+        <div><div class="label">触发来源</div><div>定时调度</div></div>
+        <div><div class="label">归属租户</div><div class="mono">SYSTEM</div></div>
+        <div><div class="label">重试进度</div><div class="mono">3 / 3 次</div></div>
+      </div>
+      <div class="banner warn" style="margin-bottom:12px;">
+        <div><strong>失败原因：</strong>支付渠道主动查单网关超时（HTTP 504），已耗尽自动重试次数。</div>
+      </div>
+      <details class="acc">
+        <summary>错误堆栈（点击展开供研发排障）</summary>
+        <pre class="code">AppError: UPSTREAM_TIMEOUT (504)
+  at WechatPayAdapter.queryOrder (wechat-pay.adapter.ts:142)
+  at OrderTimeoutSweepHandler.run (order-timeout.ts:58)</pre>
+      </details>
+      <details class="acc">
+        <summary>原始任务信封与载荷（折叠收纳）</summary>
+        <pre class="code">{ "traceId": "trc_20261208_88a9", "tenantId": "SYSTEM", "triggerSource": "schedule", "payload": { "batchSize": 100 } }</pre>
+      </details>
+    </div>
+    <footer>
+      <button class="btn" type="button" onclick="closeAllOverlays()">关闭</button>
+      <button class="btn primary" type="button" onclick="closeAllOverlays();flashToast('已重新提交至队列')">重试该任务</button>
+    </footer>
+  </div>
+
+  <!-- ===================== 抽屉：商家新增白名单词条 ===================== -->
+  <div id="drawer-m-word" class="drawer" style="width:520px;" hidden>
+    <header><strong>新增持证白名单词条</strong><button class="btn sm" type="button" onclick="closeAllOverlays()">关闭</button></header>
+    <div class="body" style="display:grid;gap:12px;">
+      <div class="banner"><span>仅平台允许持证豁免的词条可申请加白，须填写资质说明并建议上传证明材料。</span></div>
+      <div class="field"><label class="label">白名单词 *（编辑态不可修改原文）</label><input class="input" placeholder="如：中华老字号、有机认证" /></div>
+      <div class="field"><label class="label">资质说明 *</label><textarea class="input" placeholder="必填：填写证书编号或授权说明，供平台风控巡检核验"></textarea></div>
+      <div class="field"><label class="label">资质有效期</label><input class="input mono" type="date" value="2027-06-30" /></div>
+      <div class="field">
+        <label class="label">资质证明文件（仅支持 JPG / PNG / PDF，最大 10MB）</label>
+        <div style="border:1px dashed var(--control-outline);border-radius:var(--r-lg);padding:20px;text-align:center;background:var(--workspace);">
+          <div style="font-weight:500;margin-bottom:4px;">点击或拖拽上传资质证书</div>
+          <div class="label">复用通用文件直传（JPG / PNG / PDF，≤ 10MB）</div>
+        </div>
+      </div>
+    </div>
+    <footer>
+      <button class="btn" type="button" onclick="closeAllOverlays()">取消</button>
+      <button class="btn primary" type="button" onclick="closeAllOverlays();flashToast('白名单词条已保存并热生效')">保存词条</button>
+    </footer>
+  </div>
+
+  <!-- ===================== 弹窗：手动触发守护任务 ===================== -->
+  <div id="modal-trigger" class="modal-wrap" hidden>
+    <div class="overlay" onclick="closeAllOverlays()"></div>
+    <div class="modal" style="width:480px;">
+      <header><strong>手动触发守护任务</strong><button class="btn sm" type="button" onclick="closeAllOverlays()">关闭</button></header>
+      <div class="body" style="display:grid;gap:12px;">
+        <div class="label">目标任务：<strong>超时未支付订单自动关单</strong>（system_maintenance）</div>
+        <div class="field"><label class="label">单批处理上限（可选，1–500）</label><input class="input mono" placeholder="留空使用默认批次大小" /></div>
+        <div class="field"><label class="label">指定租户 ID（可选）</label><input class="input mono" placeholder="留空表示全平台扫描" /></div>
+      </div>
+      <footer>
+        <button class="btn" type="button" onclick="closeAllOverlays()">取消</button>
+        <button class="btn primary" type="button" onclick="closeAllOverlays();flashToast('已触发，返回 jobId: job_m9102')">立即触发</button>
+      </footer>
+    </div>
+  </div>
+
+  <!-- ===================== 弹窗：DLQ 批量重放与逐条明细 ===================== -->
+  <div id="modal-dlq-replay" class="modal-wrap" hidden>
+    <div class="overlay" onclick="closeAllOverlays()"></div>
+    <div class="modal">
+      <header><strong>批量重放死信结果明细</strong><button class="btn sm" type="button" onclick="closeAllOverlays()">关闭</button></header>
+      <div class="body">
+        <div class="banner" style="margin-bottom:12px;">
+          <span>本次共提交 <strong class="mono">2</strong> 条：成功 <strong class="mono" style="color:var(--success);">1</strong> 条，失败 <strong class="mono" style="color:var(--danger);">1</strong> 条</span>
+        </div>
+        <table>
+          <thead><tr><th>原死信 ID</th><th>结果</th><th>新任务 ID / 失败原因</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">dlq_a1029</td><td><span class="pill ok">成功</span></td><td class="mono">replayed_88120a（已入系统守护队列）</td></tr>
+            <tr><td class="mono">dlq_a1030</td><td><span class="pill bad">失败</span></td><td class="muted">任务信封已过期，已被其他运维删除</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <footer><button class="btn primary" type="button" onclick="closeAllOverlays()">完成</button></footer>
+    </div>
+  </div>
+
+  <!-- ===================== 弹窗：平台词条双模式批量导入 ===================== -->
+  <div id="modal-batch-import" class="modal-wrap" hidden>
+    <div class="overlay" onclick="closeAllOverlays()"></div>
+    <div class="modal">
+      <header><strong>批量导入词条（广告法极限词基线）</strong><button class="btn sm" type="button" onclick="closeAllOverlays()">关闭</button></header>
+      <div class="body">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+          <div class="seg"><button class="active" type="button">CSV 文件上传</button><button type="button">多行文本粘贴</button></div>
+          <button class="btn sm ghost" type="button" onclick="flashToast('已下载标准 CSV 模板')">下载 CSV 模板</button>
+        </div>
+        <div class="label" style="margin-bottom:8px;">前端校验预览：有效 <strong class="mono" style="color:var(--success);">2</strong> 条 · 格式异常 <strong class="mono" style="color:var(--danger);">1</strong> 条（单次上限 1000 条）</div>
+        <table>
+          <thead><tr><th>行号</th><th>敏感词</th><th>级别</th><th>建议替换词</th><th>校验状态</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">2</td><td>第一品牌</td><td>强制拦截</td><td>优选品牌</td><td><span class="pill ok">通过</span></td></tr>
+            <tr><td class="mono">3</td><td>绝对安全</td><td>强制拦截</td><td>安心之选</td><td><span class="pill ok">通过</span></td></tr>
+            <tr><td class="mono">4</td><td></td><td>未知枚举</td><td>—</td><td><span class="pill bad">第 4 行：敏感词必填</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <footer>
+        <button class="btn" type="button" onclick="closeAllOverlays()">取消</button>
+        <button class="btn primary" type="button" onclick="closeAllOverlays();flashToast('导入完成：新增 2 条，更新 0 条，跳过 0 条')">忽略异常并导入 (2 条)</button>
+      </footer>
+    </div>
+  </div>
+
+  <!-- ===================== 弹窗：资质凭证原位预览 & 撤回 ===================== -->
+  <div id="modal-qual-preview" class="modal-wrap" hidden>
+    <div class="overlay" onclick="closeAllOverlays()"></div>
+    <div class="modal">
+      <header><strong>资质证明原位预览（中华老字号）</strong><button class="btn sm" type="button" onclick="closeAllOverlays()">关闭</button></header>
+      <div class="body" style="text-align:center;">
+        <div style="background:var(--workspace);border:1px solid var(--outline);border-radius:var(--r-lg);padding:48px 24px;color:var(--muted);">
+          <div class="h2" style="color:var(--content);margin-bottom:6px;">商务部中华老字号证书扫描件.png</div>
+          <div class="label">通过受控只读短时签名 URL 加载（有效期 15 分钟）</div>
+        </div>
+      </div>
+      <footer>
+        <button class="btn" type="button" onclick="flashToast('已刷新签名预览地址')">重新加载</button>
+        <button class="btn primary" type="button" onclick="closeAllOverlays()">关闭</button>
+      </footer>
+    </div>
+  </div>
+
+  <div id="modal-revoke" class="modal-wrap" hidden>
+    <div class="overlay" onclick="closeAllOverlays()"></div>
+    <div class="modal" style="width:480px;">
+      <header><strong>撤回租户资质白名单</strong><button class="btn sm" type="button" onclick="closeAllOverlays()">关闭</button></header>
+      <div class="body">
+        <div class="label" style="margin-bottom:10px;">撤回后将立即失效并热刷新该租户合规规则，操作会记入审计日志。</div>
+        <div class="field"><label class="label">撤回原因 *（2–300 字）</label><textarea class="input" placeholder="如：资质证书已过期且未补充续期证明"></textarea></div>
+      </div>
+      <footer>
+        <button class="btn" type="button" onclick="closeAllOverlays()">取消</button>
+        <button class="btn danger" type="button" onclick="closeAllOverlays();flashToast('已撤回白名单并热刷新租户规则')">确认撤回</button>
+      </footer>
+    </div>
+  </div>
+
+  <div id="toast-box" style="position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:120;background:var(--surface);border:1px solid var(--outline);box-shadow:var(--shadow-3);padding:8px 16px;border-radius:var(--r-lg);font-size:13px;" hidden></div>
+
+  <!-- 底部原型切换栏 -->
+  <div class="proto-bar">
+    <span>静态演示，未接真实接口</span>
+    <span class="sep">|</span>
+    <button type="button" aria-pressed="true" onclick="switchView('admin-jobs', this)">管理端 · 任务与队列 (/jobs)</button>
+    <button type="button" aria-pressed="false" onclick="switchView('admin-compliance', this)">管理端 · 合规与风控 (/compliance)</button>
+    <button type="button" aria-pressed="false" onclick="switchView('merchant-compliance', this)">商家端 · 合规与词库 (/settings/compliance)</button>
+    <span class="sep">|</span>
+    <button type="button" aria-pressed="false" onclick="toggleEmptyDemo(this)">切换空态示意</button>
+  </div>
+
+  <script>
+    function switchView(id, btn) {
+      ['view-admin-jobs', 'view-admin-compliance', 'view-merchant-compliance'].forEach(v => {
+        document.getElementById(v).hidden = v !== 'view-' + id;
+      });
+      document.querySelectorAll('.proto-bar button').forEach(b => {
+        if (b.textContent.includes('/')) b.setAttribute('aria-pressed', 'false');
+      });
+      if (btn) btn.setAttribute('aria-pressed', 'true');
+      closeAllOverlays();
+    }
+    function switchJobsTab(tab, btn) {
+      ['list', 'schedulers', 'dlq'].forEach(t => document.getElementById('jobs-tab-' + t).hidden = t !== tab);
+      btn.parentElement.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+    }
+    function switchCompTab(tab, btn) {
+      ['dicts', 'whitelists', 'evolution'].forEach(t => document.getElementById('comp-tab-' + t).hidden = t !== tab);
+      btn.parentElement.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+    }
+    function switchMerchantTab(tab, btn) {
+      ['words', 'policy', 'playground'].forEach(t => document.getElementById('m-tab-' + t).hidden = t !== tab);
+      btn.parentElement.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+    }
+    function toggleMerchantDict(kind, btn) {
+      document.getElementById('m-dict-black').hidden = kind !== 'black';
+      document.getElementById('m-dict-white').hidden = kind !== 'white';
+      document.getElementById('m-quota-pill').textContent = kind === 'black' ? '已用 2 / 500' : '已用 2 / 200';
+      btn.parentElement.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+    }
+    function togglePoll(val) {
+      const b = document.getElementById('poll-badge');
+      b.hidden = val === 'off';
+      if (val !== 'off') b.innerHTML = '<span class="live-dot"></span>每 ' + (val === '10s' ? '10' : '30') + ' 秒自动刷新';
+    }
+    function toggleQueuePause() {
+      const st = document.getElementById('q1-status');
+      const btn = document.getElementById('q1-btn');
+      const paused = st.textContent === '已暂停';
+      st.textContent = paused ? '运行中' : '已暂停';
+      st.className = paused ? 'pill ok' : 'pill warn';
+      btn.textContent = paused ? '暂停队列' : '恢复队列';
+      btn.className = paused ? 'btn sm danger-outline' : 'btn sm primary';
+      flashToast(paused ? '队列已恢复消费' : '队列已暂停，新任务将排队等待');
+    }
+    function openJobDrawer() {
+      document.getElementById('drawer-job-overlay').hidden = false;
+      document.getElementById('drawer-job').hidden = false;
+    }
+    function openDrawer(id) {
+      document.getElementById('drawer-job-overlay').hidden = false;
+      document.getElementById(id).hidden = false;
+    }
+    function openModal(id) {
+      document.getElementById(id).hidden = false;
+    }
+    function closeAllOverlays() {
+      ['drawer-job-overlay', 'drawer-job', 'drawer-m-word', 'modal-trigger', 'modal-dlq-replay', 'modal-batch-import', 'modal-qual-preview', 'modal-revoke'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.hidden = true;
+      });
+    }
+    function toggleEmptyDemo(btn) {
+      const isEmpty = btn.getAttribute('aria-pressed') === 'true';
+      btn.setAttribute('aria-pressed', String(!isEmpty));
+      document.getElementById('jobs-list-normal').hidden = !isEmpty;
+      document.getElementById('jobs-list-empty').hidden = isEmpty;
+    }
+    let toastTimer;
+    function flashToast(msg) {
+      const box = document.getElementById('toast-box');
+      box.textContent = msg;
+      box.hidden = false;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { box.hidden = true; }, 2400);
+    }
+  </script>
+</body>
+</html>

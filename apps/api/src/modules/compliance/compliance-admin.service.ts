@@ -7,12 +7,15 @@ import {
   type ComplianceMatchMode,
   type ComplianceSeverity,
   type ComplianceWordId,
+  type FileId,
   type RewriteCandidateId,
   type RewriteCandidateStatus,
   type TenantContext,
   type TenantId,
   type TenantIndustry,
+  type WhitelistQualificationDownloadUrlDto,
 } from '@lingshu/shared';
+import type { FileQueryPort } from '@lingshu/core-domains/file';
 import {
   auditRepository,
   complianceEvolutionRepository,
@@ -25,6 +28,7 @@ import { normalizeComplianceWord, type VersionedSnapshotCache } from '@lingshu/c
 export interface ComplianceAdminServiceDeps {
   readonly db: LingShuDb;
   readonly snapshotCache: VersionedSnapshotCache;
+  readonly fileQueryPort: FileQueryPort;
 }
 
 function isPgUniqueViolation(err: unknown): boolean {
@@ -335,6 +339,44 @@ export function createComplianceAdminService(deps: ComplianceAdminServiceDeps) {
       return withPlatformAdminTransaction(deps.db, (tx) =>
         complianceRepository.listTenantWhitelistsPlatform(tx, q),
       );
+    },
+
+    /** 受控签发租户白名单绑定资质文件的短时只读预览 URL（CHG-03，经 FileQueryPort 自动落审计） */
+    async getTenantWhitelistQualificationDownloadUrl(
+      ctx: TenantContext,
+      entryId: ComplianceWordId,
+    ): Promise<WhitelistQualificationDownloadUrlDto> {
+      const entry = await withPlatformAdminTransaction(deps.db, (tx) =>
+        complianceRepository.findTenantWhitelistByIdPlatform(tx, entryId),
+      );
+      if (!entry) {
+        throw AppError.of({
+          code: 'COMPLIANCE_WORD_NOT_FOUND',
+          httpStatus: 404,
+          message: '目标租户白名单记录不存在',
+        });
+      }
+      if (!entry.qualificationFileId) {
+        throw AppError.of({
+          code: 'FILE_NOT_FOUND',
+          httpStatus: 404,
+          message: '该白名单词条未上传资质证明文件',
+        });
+      }
+      const signed = await deps.fileQueryPort.getSignedReadUrlPlatform({
+        fileId: entry.qualificationFileId as FileId,
+        actorUserId: ctx.userId,
+        traceId: ctx.traceId,
+        ttlSeconds: 300,
+      });
+      return {
+        entryId: entry.id as ComplianceWordId,
+        fileId: entry.qualificationFileId as FileId,
+        downloadUrl: signed.url,
+        expiresAt: signed.expiresAt,
+        mimeType: signed.mimeType,
+        originalFileName: signed.originalFileName,
+      };
     },
 
     async revokeTenantWhitelist(ctx: TenantContext, entryId: ComplianceWordId, reason: string) {

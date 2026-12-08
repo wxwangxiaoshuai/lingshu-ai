@@ -663,5 +663,215 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       }
       expect(auditCount).toBeGreaterThanOrEqual(1);
     });
+
+    it('974 CHG-03 & DR-01：管理端白名单凭证受控只读预览、防越权与 ?isActive=false 布尔筛选回归', async () => {
+      const adminCookie = await loginPlatformAdmin(appA);
+      const merchant = await registerAndLoginMerchant(appA, '9741', 'beauty_health');
+
+      // 1. 商家上传并确认资质文件
+      const presignRes = await appA.inject({
+        method: 'POST',
+        url: '/api/v1/merchant/files/presign',
+        headers: { cookie: merchant.cookie },
+        payload: {
+          bizDomain: 'compliance',
+          bizScene: 'qualification_doc',
+          fileName: 'whitelist-proof-974.pdf',
+          mimeType: 'application/pdf',
+          declaredSizeBytes: 512,
+          idempotencyKey: `idem_974_proof_${Date.now()}`,
+        },
+      });
+      expect(presignRes.statusCode).toBe(200);
+      const { fileId, uploadUrl } = presignRes.json().data as { fileId: FileId; uploadUrl: string };
+      const uploadPath = uploadUrl.startsWith('http') ? new URL(uploadUrl).pathname : uploadUrl;
+      await appA.inject({
+        method: 'PUT',
+        url: uploadPath,
+        headers: { 'content-type': 'application/pdf' },
+        payload: Buffer.alloc(512, 66),
+      });
+      const confirmRes = await appA.inject({
+        method: 'POST',
+        url: `/api/v1/merchant/files/${fileId}/confirm`,
+        headers: { cookie: merchant.cookie },
+      });
+      expect(confirmRes.statusCode).toBe(200);
+
+      // 2. 创建带凭证白名单 + 无凭证白名单 + 租户黑名单
+      const wlWithFile = await appA.inject({
+        method: 'POST',
+        url: '/api/v1/merchant/compliance/entries',
+        headers: { cookie: merchant.cookie },
+        payload: {
+          layer: 'TENANT_WHITELIST',
+          word: '美白淡斑',
+          qualificationNote: '国妆特字 G20269741',
+          qualificationFileId: fileId,
+          expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+        },
+      });
+      expect(wlWithFile.statusCode).toBe(201);
+      const wlWithFileId = wlWithFile.json().data.id as string;
+
+      const blEntry = await appA.inject({
+        method: 'POST',
+        url: '/api/v1/merchant/compliance/entries',
+        headers: { cookie: merchant.cookie },
+        payload: {
+          layer: 'TENANT_BLACKLIST',
+          word: '停用测试违禁词974',
+          severity: 'BLOCK',
+        },
+      });
+      expect(blEntry.statusCode).toBe(201);
+      const blEntryId = blEntry.json().data.id as string;
+
+      // 3. CHG-03 权限与边界校验
+      const forbiddenPreview = await appA.inject({
+        method: 'GET',
+        url: `/api/v1/admin/compliance/tenant-whitelists/${wlWithFileId}/qualification-download-url`,
+        headers: { cookie: merchant.cookie },
+      });
+      expect([401, 403]).toContain(forbiddenPreview.statusCode);
+
+      const blacklistProbe = await appA.inject({
+        method: 'GET',
+        url: `/api/v1/admin/compliance/tenant-whitelists/${blEntryId}/qualification-download-url`,
+        headers: { cookie: adminCookie },
+      });
+      expect(blacklistProbe.statusCode).toBe(404);
+      expect(blacklistProbe.json().error.code).toBe('COMPLIANCE_WORD_NOT_FOUND');
+
+      const missingIdProbe = await appA.inject({
+        method: 'GET',
+        url: `/api/v1/admin/compliance/tenant-whitelists/${IdFactory.complianceWord()}/qualification-download-url`,
+        headers: { cookie: adminCookie },
+      });
+      expect(missingIdProbe.statusCode).toBe(404);
+
+      const okPreview = await appA.inject({
+        method: 'GET',
+        url: `/api/v1/admin/compliance/tenant-whitelists/${wlWithFileId}/qualification-download-url`,
+        headers: { cookie: adminCookie },
+      });
+      expect(okPreview.statusCode).toBe(200);
+      const previewData = okPreview.json().data as {
+        entryId: string;
+        fileId: string;
+        downloadUrl: string;
+        expiresAt: string;
+        mimeType: string;
+        originalFileName: string;
+      };
+      expect(previewData.entryId).toBe(wlWithFileId);
+      expect(previewData.fileId).toBe(fileId);
+      expect(previewData.downloadUrl).toBeTruthy();
+      expect(previewData.mimeType).toBe('application/pdf');
+      expect(previewData.originalFileName).toBe('whitelist-proof-974.pdf');
+
+      // 4. DR-01 回归：?isActive=false 必须准确筛出停用记录（不被 Boolean("false") 误解析为 true）
+      const disableRes = await appA.inject({
+        method: 'PATCH',
+        url: `/api/v1/merchant/compliance/entries/${blEntryId}`,
+        headers: { cookie: merchant.cookie },
+        payload: { isActive: false },
+      });
+      expect(disableRes.statusCode).toBe(200);
+
+      const inactiveList = await appA.inject({
+        method: 'GET',
+        url: '/api/v1/merchant/compliance/entries?layer=TENANT_BLACKLIST&isActive=false',
+        headers: { cookie: merchant.cookie },
+      });
+      expect(inactiveList.statusCode).toBe(200);
+      const inactiveIds = (inactiveList.json().data.items as Array<{ id: string }>).map((i) => i.id);
+      expect(inactiveIds).toContain(blEntryId);
+
+      const activeList = await appA.inject({
+        method: 'GET',
+        url: '/api/v1/merchant/compliance/entries?layer=TENANT_BLACKLIST&isActive=true',
+        headers: { cookie: merchant.cookie },
+      });
+      expect(activeList.statusCode).toBe(200);
+      const activeIds = (activeList.json().data.items as Array<{ id: string }>).map((i) => i.id);
+      expect(activeIds).not.toContain(blEntryId);
+
+      // 管理端停用平台词库 ?isActive=false 筛选 + 非法布尔返回 400
+      const inactiveDictRes = await appA.inject({
+        method: 'POST',
+        url: '/api/v1/admin/compliance/dictionaries',
+        headers: { cookie: adminCookie },
+        payload: {
+          layer: 'PLATFORM_CHANNEL',
+          code: `test_inactive_974_${Date.now()}`,
+          name: '停用测试词库974',
+          channel: 'GENERAL',
+          isActive: false,
+        },
+      });
+      expect(inactiveDictRes.statusCode).toBe(201);
+      const inactiveDictId = inactiveDictRes.json().data.id as string;
+      createdDictIds.push(inactiveDictId);
+
+      const adminInactiveDicts = await appA.inject({
+        method: 'GET',
+        url: '/api/v1/admin/compliance/dictionaries?isActive=false&pageSize=100',
+        headers: { cookie: adminCookie },
+      });
+      expect(adminInactiveDicts.statusCode).toBe(200);
+      const adminInactiveIds = (adminInactiveDicts.json().data.items as Array<{ id: string }>).map((d) => d.id);
+      expect(adminInactiveIds).toContain(inactiveDictId);
+
+      const invalidBoolQuery = await appA.inject({
+        method: 'GET',
+        url: '/api/v1/admin/compliance/dictionaries?isActive=notabool',
+        headers: { cookie: adminCookie },
+      });
+      expect(invalidBoolQuery.statusCode).toBe(422);
+
+      // 5. CR-01 回归：白名单 expiresAt 与试跑 scheduledAt 同时支持 +08:00 与 UTC Z
+      const patchOffsetRes = await appA.inject({
+        method: 'PATCH',
+        url: `/api/v1/merchant/compliance/entries/${wlWithFileId}`,
+        headers: { cookie: merchant.cookie },
+        payload: { expiresAt: '2027-12-31T23:59:59+08:00' },
+      });
+      expect(patchOffsetRes.statusCode).toBe(200);
+
+      const patchUtcRes = await appA.inject({
+        method: 'PATCH',
+        url: `/api/v1/merchant/compliance/entries/${wlWithFileId}`,
+        headers: { cookie: merchant.cookie },
+        payload: { expiresAt: '2027-12-31T15:59:59.000Z' },
+      });
+      expect(patchUtcRes.statusCode).toBe(200);
+
+      const checkOffsetLate = await appA.inject({
+        method: 'POST',
+        url: '/api/v1/merchant/compliance/check',
+        headers: { cookie: merchant.cookie },
+        payload: {
+          text: '春季上新欢迎选购',
+          channel: 'GENERAL',
+          scheduledAt: '2026-12-08T22:30:00+08:00',
+        },
+      });
+      expect(checkOffsetLate.statusCode).toBe(200);
+      expect(checkOffsetLate.json().data.scheduleCheck.allowed).toBe(false);
+
+      const checkUtcAllowed = await appA.inject({
+        method: 'POST',
+        url: '/api/v1/merchant/compliance/check',
+        headers: { cookie: merchant.cookie },
+        payload: {
+          text: '春季上新欢迎选购',
+          channel: 'GENERAL',
+          scheduledAt: '2026-12-08T02:30:00.000Z', // 东八区 10:30
+        },
+      });
+      expect(checkUtcAllowed.statusCode).toBe(200);
+      expect(checkUtcAllowed.json().data.scheduleCheck.allowed).toBe(true);
+    });
   },
 );

@@ -1,0 +1,458 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>任务队列与全域合规双端前端工作台 · 技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#sec-arch">设计原则与架构</a>
+        <a href="#sec-data">数据结构与契约</a>
+        <a href="#sec-flow">核心数据流</a>
+        <a href="#sec-modules">模块职责</a>
+        <a href="#sec-code">变更与核心代码</a>
+        <a href="#sec-risk">风险与兼容</a>
+        <a href="#sec-summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">任务队列与全域合规双端前端工作台</h1>
+          <p class="hero-lead">激活管理端任务与队列运维台、平台合规与风控台，以及商家端合规词库与双栏检测改写试跑工作台；后端仅增量补齐 1 个受控白名单资质只读预览端点，零新表、零新依赖。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 560 220" role="img" aria-label="双端前端工作台与公共资产及后端接口拓扑">
+              <rect x="14" y="16" width="164" height="58" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.8" />
+              <text x="96" y="39" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">管理端 · /jobs</text>
+              <text x="96" y="59" text-anchor="middle" fill="var(--doc-text)" font-size="11" opacity="0.78">队列观测 · 守护任务 · DLQ</text>
+
+              <rect x="14" y="88" width="164" height="58" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.8" />
+              <text x="96" y="111" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">管理端 · /compliance</text>
+              <text x="96" y="131" text-anchor="middle" fill="var(--doc-text)" font-size="11" opacity="0.78">三层词库 · 白名单 · 进化审批</text>
+
+              <rect x="14" y="160" width="164" height="46" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.8" />
+              <text x="96" y="180" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">商家端 · /settings/compliance</text>
+              <text x="96" y="197" text-anchor="middle" fill="var(--doc-text)" font-size="11" opacity="0.78">黑白名单 · 触达时段 · 双栏试跑</text>
+
+              <rect x="218" y="42" width="132" height="136" rx="10" fill="none" stroke="var(--doc-text)" stroke-width="1.4" stroke-dasharray="4 3" opacity="0.75" />
+              <text x="284" y="68" text-anchor="middle" fill="var(--doc-text)" font-size="12" font-weight="600">公共底座 SSOT</text>
+              <text x="284" y="96" text-anchor="middle" fill="var(--doc-brand)" font-size="11">@lingshu/ui</text>
+              <text x="284" y="114" text-anchor="middle" fill="var(--doc-text)" font-size="10" opacity="0.75">+ LocalFilePicker</text>
+              <text x="284" y="129" text-anchor="middle" fill="var(--doc-text)" font-size="10" opacity="0.75">+ TextMark</text>
+              <text x="284" y="154" text-anchor="middle" fill="var(--doc-brand)" font-size="11">@lingshu/shared</text>
+              <text x="284" y="170" text-anchor="middle" fill="var(--doc-text)" font-size="10" opacity="0.75">DTO 与中文枚举映射</text>
+
+              <rect x="388" y="24" width="158" height="172" rx="10" fill="none" stroke="var(--doc-text)" stroke-width="1.6" />
+              <text x="467" y="48" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">apps/api 控制面与 BFF</text>
+              <text x="467" y="76" text-anchor="middle" fill="var(--doc-text)" font-size="11" opacity="0.82">12 个任务队列端点（复用）</text>
+              <text x="467" y="102" text-anchor="middle" fill="var(--doc-text)" font-size="11" opacity="0.82">12 个管理合规端点（复用）</text>
+              <text x="467" y="128" text-anchor="middle" fill="var(--doc-brand)" font-size="11" font-weight="600">+1 白名单凭证预览（受控）</text>
+              <text x="467" y="154" text-anchor="middle" fill="var(--doc-text)" font-size="11" opacity="0.82">9 个商家合规端点（复用）</text>
+              <text x="467" y="180" text-anchor="middle" fill="var(--doc-text)" font-size="10" opacity="0.72">FileQueryPort · 自动审计</text>
+
+              <line x1="178" y1="45" x2="218" y2="85" stroke="var(--doc-brand)" stroke-width="1.4" />
+              <line x1="178" y1="117" x2="218" y2="110" stroke="var(--doc-brand)" stroke-width="1.4" />
+              <line x1="178" y1="183" x2="218" y2="145" stroke="var(--doc-brand)" stroke-width="1.4" />
+              <line x1="350" y1="110" x2="388" y2="110" stroke="var(--doc-brand)" stroke-width="1.6" />
+            </svg>
+          </div>
+          <figcaption>三工作台复⽤既有 33 个控制面与 BFF 端点，仅增量补齐 1 个受控凭证只读预览接口与 2 个 UI 原语</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="sec-arch">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>存量复用与最小增量</strong>：复用 33 个既有任务与合规后端端点及通用对象存储直传；后端仅新增 1 个按白名单记录签发短时只读 URL 的端点（复用内置审计的 <code>FileQueryPort.getSignedReadUrlPlatform</code>），并同步修复既有合规列表路由 4 处 <code>z.coerce.boolean()</code> 查询参数解析缺陷。</li>
+            <li><strong>视觉与组件工程门禁</strong>：全量采用 <code>@lingshu/ui</code> 语义原语与组件；<code>apps/*</code> 零颜色/字阶/圆角/阴影类、零原生表单控件、零紫粉系色值；新增 <code>LocalFilePicker</code> 与 <code>TextMark</code> 两个通用原语并登记画廊。</li>
+            <li><strong>契约单一事实来源</strong>：任务队列与合规中文枚举映射统一下沉至 <code>@lingshu/shared</code>，双端零裸枚举、零裸 <code>JSON.stringify</code>。</li>
+            <li><strong>权限与隔离硬约束</strong>：管理端 <code>/jobs</code> 按 <code>admin.jobs.read</code> / <code>admin.jobs.manage</code> 双级控制；<code>/compliance</code> 全量校验 <code>admin.compliance.manage</code>；商家端 <code>/settings/compliance</code> 校验 <code>compliance.manage</code>（老板/店长可见，运营 403）。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>双端页面、共享资产与后端控制面分层依赖关系</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart TB
+  accTitle: 双端前端与后端服务分层架构
+  subgraph Admin["apps/web-admin"]
+    AJ["/jobs AdminJobsPage"]
+    AC["/compliance AdminCompliancePage"]
+    AApi["jobs-api / compliance-api"]
+  end
+  subgraph Merchant["apps/web-merchant"]
+    MC["/settings/compliance MerchantCompliancePage"]
+    MApi["compliance-api / useFileUpload"]
+  end
+  subgraph Shared["packages/*"]
+    UI["@lingshu/ui (+ LocalFilePicker, TextMark)"]
+    SH["@lingshu/shared (+ 中文枚举标签)"]
+  end
+  subgraph Api["apps/api + core-domains + db"]
+    RJob["admin-job.routes (12)"]
+    RCompA["admin-compliance.routes (12+1)"]
+    RCompM["merchant-compliance.routes (9)"]
+    FPort["FileQueryPort.getSignedReadUrlPlatform"]
+    Repo["compliancePlatformRepository"]
+  end
+  AJ --&gt; AApi --&gt; RJob
+  AC --&gt; AApi --&gt; RCompA
+  MC --&gt; MApi --&gt; RCompM
+  RCompA --&gt; Repo
+  RCompA --&gt; FPort
+  Admin --&gt; UI
+  Admin --&gt; SH
+  Merchant --&gt; UI
+  Merchant --&gt; SH</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-data">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构与接口契约</h2>
+          <p>本次零数据库表结构变更，完全复用既有表与共享 DTO。下表列出新增受控接口与关键前端视图结构：</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>契约 / 结构</th>
+                  <th>归属位置</th>
+                  <th>核心字段与不变量</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>GET /api/v1/admin/compliance/tenant-whitelists/:entryId/qualification-download-url</code></td>
+                  <td><code>apps/api</code>（新增）</td>
+                  <td>权限 <code>admin.compliance.manage</code>；仅接受白名单 <code>entryId</code>，联表强校验 <code>TENANT_WHITELIST</code> 后返回 <code>{ entryId, fileId, downloadUrl, expiresAt, mimeType, originalFileName }</code>（300s 有效并自动写审计日志）。</td>
+                </tr>
+                <tr>
+                  <td><code>PlatformSignedReadUrl</code></td>
+                  <td><code>packages/core-domains/file</code>（向后兼容扩展）</td>
+                  <td>在原 <code>{ url, expiresAt }</code> 上补充 <code>mimeType</code> 与 <code>originalFileName</code>，零额外 SQL，供预览弹窗精准区分图片与 PDF。</td>
+                </tr>
+                <tr>
+                  <td><code>ParsedWordImportRow</code></td>
+                  <td><code>apps/web-admin</code>（前端纯函数）</td>
+                  <td><code>{ rowNumber, rawLine, entry?, errors }</code>；逐行经 <code>PlatformWordEntryInputSchema</code> 校验，强制 1000 条上限阻断。</td>
+                </tr>
+                <tr>
+                  <td><code>HighlightSegment</code></td>
+                  <td><code>apps/web-merchant</code>（前端纯函数）</td>
+                  <td><code>{ key, text, hit?, hitIndex? }</code>；严格按后端 <code>ComplianceHit.start/end</code> 切片并防御越界与重叠，严禁前端二次正则匹配。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>核心交互数据流</h2>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>管理端租户白名单资质受控预览时序（防跨租户任意 fileId 越权）</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+  accTitle: 管理端白名单资质凭证受控预览时序
+  participant UI as 管理端白名单列表
+  participant Route as admin-compliance.routes
+  participant Svc as ComplianceAdminService
+  participant Repo as compliancePlatformRepository
+  participant File as FileQueryPort
+
+  UI-&gt;&gt;Route: GET /tenant-whitelists/:entryId/qualification-download-url
+  Route-&gt;&gt;Route: 校验 admin.compliance.manage 与 entryId 格式
+  Route-&gt;&gt;Svc: getTenantWhitelistQualificationDownloadUrl(ctx, entryId)
+  Svc-&gt;&gt;Repo: findTenantWhitelistByIdPlatform(tx, entryId)
+  alt 不存在或非 TENANT_WHITELIST
+    Svc--&gt;&gt;UI: 404 COMPLIANCE_WORD_NOT_FOUND
+  else 未上传资质文件
+    Svc--&gt;&gt;UI: 404 FILE_NOT_FOUND
+  else 绑定文件存在
+    Svc-&gt;&gt;File: getSignedReadUrlPlatform(fileId, actorUserId, traceId, 300s)
+    Note over File: 校验 CONFIRMED 并自动写 audit_logs
+    File--&gt;&gt;Svc: { url, expiresAt, mimeType, originalFileName }
+    Svc--&gt;&gt;UI: 200 返回短时预览链接与元信息
+  end</pre>
+            </details>
+          </figure>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>商家端双栏检测、高亮定位、一键改写与进化反馈闭环</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart LR
+  accTitle: 商家端合规试跑检测与改写反馈闭环
+  A["输入文案 / 多字段 + 渠道与场景"] --&gt; B["POST /merchant/compliance/check"]
+  B --&gt; C["按 start/end 构建非重叠 TextMark 高亮"]
+  C --&gt; D{"存在拦截或预警?"}
+  D --&gt;|"否"| E["展示检测通过与一键复制"]
+  D --&gt;|"是"| F["选择自动改写 / 全文润色"]
+  F --&gt; G["POST /merchant/compliance/rewrite"]
+  G --&gt; H["展示改写结果与逐条替换明细"]
+  H --&gt; I["采纳 / 不合适 / 手动修改"]
+  I --&gt; J["POST /merchant/compliance/rewrite-feedback"]</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-modules">
+          <h2><span data-icon="module" aria-hidden="true"></span>模块职责与关键设计取舍</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>模块</th>
+                  <th>核心职责与不变量</th>
+                  <th>关键取舍</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>packages/shared</code></td>
+                  <td>沉淀任务与合规中文枚举映射、<code>formatCronZh</code>、<code>formatMinuteOfDay</code>、AI 标识四档只读规范与新增下载 DTO。</td>
+                  <td>集中维护避免管理端与商家端文案漂移。</td>
+                </tr>
+                <tr>
+                  <td><code>packages/ui</code></td>
+                  <td>新增 <code>LocalFilePicker</code>（本地 CSV 拖拽/键盘选取）与 <code>TextMark</code>（段落内交互高亮词块），同步登记画廊与单测。</td>
+                  <td>不改造与 COS 强绑定的 <code>FileUploader</code>，保持原语职责单一并满足 U4/U5 门禁。</td>
+                </tr>
+                <tr>
+                  <td><code>apps/api</code> + <code>db</code> + <code>core-domains</code></td>
+                  <td>新增受控白名单凭证只读预览端点（联表强校验 <code>TENANT_WHITELIST</code>，复用 <code>FileQueryPort.getSignedReadUrlPlatform</code>）；将合规列表路由 4 处 <code>z.coerce.boolean()</code> 替换为显式字符串布尔解析 <code>QueryBooleanSchema</code>。</td>
+                  <td>严禁开放任意 <code>fileId</code> 预览接口；修复 <code>?isActive=false</code> 被误判为 <code>true</code> 的查询缺陷。</td>
+                </tr>
+                <tr>
+                  <td><code>apps/web-admin</code></td>
+                  <td>激活 <code>/jobs</code>（<code>usePolling</code> 自动暂停、防重入与异常兜底、结构化 640px 抽屉、DLQ 单队列分段最多 50 条批量重放）与 <code>/compliance</code>（三层词库双栏与 <code>Drawer size="sm"</code>、CSV/文本双模式导入含未闭合引号/布尔/中文枚举校验、白名单 <code>tenantId</code> 预检与三态预览撤回、进化候选审批）。</td>
+                  <td>以 <code>session.permissions.includes(...)</code> 精确控制读写按钮态，与路由守卫口径一致。</td>
+                </tr>
+                <tr>
+                  <td><code>apps/web-merchant</code></td>
+                  <td>接入 <code>/settings/compliance</code>：无筛选独立配额查询（500/200）、白名单直传与 422 原位提示、编辑态词条只读、东八区 <code>00:00–23:45</code> 选择器叠加 <code>08:00–21:00</code> 法定红线校验、全宽双栏检测（含多字段 <code>tags[i]</code> 映射）与改写试跑。</td>
+                  <td>提升 <code>useFileUpload</code> 为通用 Hook（原 KYB 路径保留 re-export），避免重复封装直传逻辑。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件与核心代码设计</h2>
+          <pre><code class="language-diff">+ packages/shared/src/jobs-labels.ts                # 任务队列、状态与 Cron 中文映射
++ packages/shared/src/compliance-labels.ts          # 双端共享合规枚举中文映射与只读 AI 规范
+! packages/shared/src/compliance.ts                 # 补充 WhitelistQualificationDownloadUrlDto
++ packages/ui/src/local-file-picker.tsx             # 本地文件选取原语（CSV 导入）
++ packages/ui/src/text-mark.tsx                     # 段落内可交互高亮词块原语
+! packages/ui/src/index.tsx                         # 导出新增原语
+! packages/core-domains/src/file/file-query.port.ts # getSignedReadUrlPlatform 补充 mimeType/originalFileName
+! packages/db/src/repositories/compliance-platform.repository.ts # 新增 findTenantWhitelistByIdPlatform
+! apps/api/src/modules/compliance/compliance-admin.service.ts    # 注入 fileQueryPort + 凭证只读预览方法
+! apps/api/src/modules/compliance/admin-compliance.routes.ts     # 新增受控凭证只读预览 GET 路由 + 修复 3 处布尔 query 解析
+! apps/api/src/modules/compliance/merchant-compliance.routes.ts  # 修复 isActive 布尔 query 解析
+! apps/api/src/app.ts                               # complianceAdminService 装配传入 fileQueryPort
++ apps/web-admin/src/api/{jobs,compliance}-api.ts   # 管理端双域类型化 API 客户端
++ apps/web-admin/src/pages/jobs/*                   # /jobs 队列卡片、任务表、详情抽屉、守护任务、DLQ 与 usePolling
++ apps/web-admin/src/pages/compliance/*             # /compliance 词库双栏、双模式批量导入、白名单巡检、进化审批
+! apps/web-admin/src/{App.tsx,router/routes.tsx,gallery/*}       # 激活路由、校准权限与登记画廊
++ apps/web-merchant/src/hooks/use-file-upload.ts    # 提升通用对象存储直传 Hook（原 KYB 路径保留 re-export）
++ apps/web-merchant/src/api/compliance-api.ts       # 商家端合规 API 客户端
++ apps/web-merchant/src/pages/compliance/*          # /settings/compliance 企业词库、触达策略、双栏试跑与高亮分段
+! apps/web-merchant/src/{App.tsx,router/routes.tsx,pages/SettingsLayout.tsx} # 设置权限与子导航接入</code></pre>
+
+          <div data-tabs>
+            <div data-tab="后端受控凭证预览（拟议代码）">
+              <pre><code class="language-ts">// apps/api/src/modules/compliance/compliance-admin.service.ts
+async getTenantWhitelistQualificationDownloadUrl(
+  ctx: TenantContext,
+  entryId: ComplianceWordId,
+): Promise&lt;WhitelistQualificationDownloadUrlDto&gt; {
+  const entry = await withPlatformAdminTransaction(deps.db, (tx) =&gt;
+    complianceRepository.findTenantWhitelistByIdPlatform(tx, entryId),
+  );
+  if (!entry) {
+    throw AppError.of({
+      code: 'COMPLIANCE_WORD_NOT_FOUND',
+      httpStatus: 404,
+      message: '目标租户白名单记录不存在',
+    });
+  }
+  if (!entry.qualificationFileId) {
+    throw AppError.of({
+      code: 'FILE_NOT_FOUND',
+      httpStatus: 404,
+      message: '该白名单词条未上传资质证明文件',
+    });
+  }
+  const signed = await deps.fileQueryPort.getSignedReadUrlPlatform({
+    fileId: entry.qualificationFileId as FileId,
+    actorUserId: ctx.userId,
+    traceId: ctx.traceId,
+    ttlSeconds: 300,
+  });
+  return {
+    entryId: entry.id as ComplianceWordId,
+    fileId: entry.qualificationFileId as FileId,
+    downloadUrl: signed.url,
+    expiresAt: signed.expiresAt,
+    mimeType: signed.mimeType,
+    originalFileName: signed.originalFileName,
+  };
+}</code></pre>
+            </div>
+            <div data-tab="管理端防重入轮询（拟议代码）">
+              <pre><code class="language-ts">// apps/web-admin/src/pages/jobs/use-polling.ts
+export function usePolling(options: {
+  readonly intervalMs: 0 | 10_000 | 30_000;
+  readonly paused: boolean;
+  readonly onTick: () =&gt; Promise&lt;void&gt;;
+}): { readonly isSuspended: boolean } {
+  const [isDocHidden, setIsDocHidden] = useState(
+    () =&gt; typeof document !== 'undefined' &amp;&amp; document.hidden,
+  );
+  const onTickRef = useRef(options.onTick);
+  onTickRef.current = options.onTick;
+  const inFlightRef = useRef(false);
+
+  useEffect(() =&gt; {
+    const handleVisibility = () =&gt; setIsDocHidden(document.hidden);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () =&gt; document.removeEventListener('visibilitychange', handleVisibility);
+  }, []);
+
+  const isSuspended = options.intervalMs &gt; 0 &amp;&amp; (options.paused || isDocHidden);
+
+  useEffect(() =&gt; {
+    if (options.intervalMs &lt;= 0 || options.paused || isDocHidden) return;
+    const timer = window.setInterval(() =&gt; {
+      if (inFlightRef.current) return;
+      inFlightRef.current = true;
+      void onTickRef
+        .current()
+        .catch(() =&gt; undefined)
+        .finally(() =&gt; {
+          inFlightRef.current = false;
+        });
+    }, options.intervalMs);
+    return () =&gt; window.clearInterval(timer);
+  }, [options.intervalMs, options.paused, isDocHidden]);
+
+  return { isSuspended };
+}</code></pre>
+            </div>
+            <div data-tab="商家端区间高亮算法（拟议代码）">
+              <pre><code class="language-ts">// apps/web-merchant/src/pages/compliance/highlight-segments.ts
+export function buildHighlightSegments(
+  text: string,
+  hits: readonly ComplianceHit[],
+): HighlightSegment[] {
+  if (!text) return [];
+  if (hits.length === 0) return [{ key: 'plain-0', text }];
+
+  const indexed = hits
+    .map((hit, hitIndex) =&gt; ({
+      hit,
+      hitIndex,
+      start: Math.max(0, Math.min(text.length, hit.start)),
+      end: Math.max(0, Math.min(text.length, hit.end)),
+    }))
+    .filter((item) =&gt; item.end &gt; item.start)
+    .sort((a, b) =&gt; {
+      if (a.start !== b.start) return a.start - b.start;
+      if (a.hit.severity !== b.hit.severity) return a.hit.severity === 'BLOCK' ? -1 : 1;
+      return b.end - a.end;
+    });
+
+  const segments: HighlightSegment[] = [];
+  let cursor = 0;
+  for (const item of indexed) {
+    if (item.start &lt; cursor) continue;
+    if (item.start &gt; cursor) {
+      segments.push({ key: `plain-${cursor}`, text: text.slice(cursor, item.start) });
+    }
+    segments.push({
+      key: `hit-${item.hitIndex}-${item.start}`,
+      text: text.slice(item.start, item.end),
+      hit: item.hit,
+      hitIndex: item.hitIndex,
+    });
+    cursor = item.end;
+  }
+  if (cursor &lt; text.length) {
+    segments.push({ key: `plain-${cursor}`, text: text.slice(cursor) });
+  }
+  return segments;
+}</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="sec-risk">
+          <h2><span data-icon="metrics" aria-hidden="true"></span>风险与上线兼容性</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>关注点</th>
+                  <th>触发条件与影响</th>
+                  <th>缓解与上线策略</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>既有合规路由布尔 query 解析失效</td>
+                  <td><code>z.coerce.boolean()</code> 会将 <code>?isActive=false</code> 误判为 <code>true</code>，导致双端「仅看已停用」筛选静默失效</td>
+                  <td>替换为显式 <code>QueryBooleanSchema</code> 并在真机 PG+Redis 集成测试断言 <code>?isActive=false</code>。</td>
+                </tr>
+                <tr>
+                  <td>跨租户凭证预览越权</td>
+                  <td>若按任意 <code>fileId</code> 签发 URL 可能泄露他租户资质文件</td>
+                  <td>仅按白名单 <code>entryId</code> 联表校验 <code>TENANT_WHITELIST</code> 后签发 300s URL，并由 <code>FileQueryPort</code> 强制写审计日志。</td>
+                </tr>
+                <tr>
+                  <td>轮询打断编辑与请求堆积</td>
+                  <td>抽屉/弹窗开启或弱网时定时刷新导致表单抖动或并发重叠</td>
+                  <td><code>usePolling</code> 在 <code>document.hidden || anyOverlayOpen</code> 时暂停，且通过 <code>inFlightRef</code> 串行防重入。</td>
+                </tr>
+                <tr>
+                  <td>多词命中区间重叠</td>
+                  <td>后端返回重叠或越界 <code>start/end</code> 导致文本重复切片</td>
+                  <td>按 <code>start</code> 升序 + <code>BLOCK</code> 优先排序并钳制边界，重叠次优先级词跳过正文切片但保留于命中列表。</td>
+                </tr>
+                <tr>
+                  <td>前后端发布顺序</td>
+                  <td>管理端点击「查看凭证」依赖新增受控预览端点</td>
+                  <td>先发 <code>apps/api</code>（<code>getSignedReadUrlPlatform</code> 返回扩展完全向后兼容 KYB），再发管理端与商家端前端。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案以最小增量打通双端三个核心工作台：全量复用既有 33 个控制面与商家 BFF 端点，仅在后端补齐 1 个受控白名单凭证只读预览端点（复用 <code>FileQueryPort</code> 审计能力），在 <code>@lingshu/ui</code> 沉淀 <code>LocalFilePicker</code> 与 <code>TextMark</code> 两个通用原语守住 U1–U5 视觉门禁，并在 <code>@lingshu/shared</code> 统一双端中文枚举映射。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

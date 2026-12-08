@@ -15,6 +15,7 @@ import { CashierPage } from './pages/orders/CashierPage';
 import { MerchantOrdersPage } from './pages/orders/MerchantOrdersPage';
 import { MerchantBillingPage } from './pages/billing/MerchantBillingPage';
 import { MerchantKybPage } from './pages/kyb/MerchantKybPage';
+import { MerchantCompliancePage } from './pages/compliance/MerchantCompliancePage';
 import { MerchantNotFoundPage, MerchantRouteGuard } from './router/route-guard';
 import { MERCHANT_PRIMARY_ROUTES, MERCHANT_SETTINGS_ROUTES } from './router/routes';
 import { useMerchantSession } from './session/merchant-session';
@@ -213,6 +214,7 @@ export function App() {
                   'store.manage',
                   'team.manage',
                   'kyb.submit',
+                  'compliance.manage',
                   'billing.view',
                   'desktop.bind',
                 ]}
@@ -234,6 +236,8 @@ export function App() {
                       <TeamSettingsPage />
                     ) : sub.id === 'kyb' ? (
                       <MerchantKybPage />
+                    ) : sub.id === 'compliance' ? (
+                      <MerchantCompliancePage />
                     ) : sub.id === 'orders' ? (
                       <MerchantOrdersPage />
                     ) : sub.id === 'billing' ? (

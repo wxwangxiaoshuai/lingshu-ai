@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import {
-  AppIcon, Avatar, Button, ButtonGroup, Checkbox, Combobox, DatePicker, DateRange, FileUploader, FormField, Progress, RadioGroup,
-  SegmentedControl, Skeleton, Switch, Tag, TextInput, Textarea, type DateRangeValue, type UploadedFile,
+  AppIcon, Avatar, Button, ButtonGroup, Checkbox, Combobox, DatePicker, DateRange, FileUploader, FormField, LocalFilePicker, Progress, RadioGroup,
+  SegmentedControl, Skeleton, Switch, Tag, TextInput, TextMark, Textarea, type DateRangeValue, type UploadedFile,
 } from '@lingshu/ui';
 import { Section, Specimen } from '../Section';
 
@@ -91,6 +91,23 @@ export function ControlSection() {
         <FileUploader label="已选" accept={['application/pdf']} maxSizeBytes={1024} value={LICENSE} onUpload={async () => LICENSE[0]!} onPreview={async () => 'about:blank'} onRemove={() => undefined} />
         <FileUploader label="失败" accept={['image/png']} maxSizeBytes={1024} value={[]} fixture={{ name: '执照.png', progress: 0, error: '上传失败，请重试' }} onUpload={async () => LICENSE[0]!} onPreview={async () => 'about:blank'} onRemove={() => undefined} />
         <FileUploader label="达到上限" accept={['image/png']} maxSizeBytes={1024} maxCount={1} value={LICENSE} onUpload={async () => LICENSE[0]!} onPreview={async () => 'about:blank'} onRemove={() => undefined} />
+      </Specimen>
+      <Specimen label="LocalFilePicker 与 TextMark（高亮词块）" className="grid gap-4 sm:grid-cols-2">
+        <LocalFilePicker
+          accept={['.csv', 'text/csv']}
+          label="选择本地 CSV 词库文件"
+          hint="支持 UTF-8 编码，单次最多 1000 条"
+          selectedFileName="platform-words.csv"
+          onSelect={() => undefined}
+          onClear={() => undefined}
+        />
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <TextMark tone="danger" active onClick={() => undefined}>强制拦截词</TextMark>
+            <TextMark tone="warning" onClick={() => undefined}>风险预警词</TextMark>
+            <TextMark tone="brand">建议替换词</TextMark>
+          </div>
+        </div>
       </Specimen>
     </Section>
   );

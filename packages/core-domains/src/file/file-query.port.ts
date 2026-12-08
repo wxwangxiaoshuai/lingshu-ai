@@ -15,6 +15,14 @@ export interface ConfirmedFileInfo {
   readonly confirmedAt: string;
 }
 
+/** 管理端受控预览签发的只读下载信息（向后兼容 KYB 与合规白名单预览） */
+export interface PlatformSignedReadUrl {
+  readonly url: string;
+  readonly expiresAt: string;
+  readonly mimeType: string;
+  readonly originalFileName: string;
+}
+
 /** 跨模块统一只读与访问 Port：严禁上层业务域直查 storage_files 表或导入 StorageProviderPort */
 export interface FileQueryPort {
   getConfirmedFile(
@@ -29,7 +37,7 @@ export interface FileQueryPort {
     actorUserId: UserId;
     traceId: TraceId;
     ttlSeconds?: number;
-  }): Promise<{ url: string; expiresAt: string }>;
+  }): Promise<PlatformSignedReadUrl>;
   markFileDeleted(tenantId: TenantId, fileId: FileId): Promise<void>;
 }
 
@@ -81,7 +89,12 @@ export function createFileQueryPort(deps: {
       }
       const provider = deps.storageRegistry.get(row.providerCode);
       const signed = await provider.presignDownload({ objectKey: row.objectKey, expiresInSeconds: ttlSeconds });
-      return { url: signed.downloadUrl, expiresAt: signed.expiresAt.toISOString() };
+      return {
+        url: signed.downloadUrl,
+        expiresAt: signed.expiresAt.toISOString(),
+        mimeType: row.actualMimeType ?? row.declaredMimeType,
+        originalFileName: row.originalFileName,
+      };
     },
 
     async getSignedReadUrlPlatform({ fileId, actorUserId, traceId, ttlSeconds = DEFAULT_READ_TTL_SECONDS }) {
@@ -106,7 +119,12 @@ export function createFileQueryPort(deps: {
       }
       const provider = deps.storageRegistry.get(row.providerCode);
       const signed = await provider.presignDownload({ objectKey: row.objectKey, expiresInSeconds: ttlSeconds });
-      return { url: signed.downloadUrl, expiresAt: signed.expiresAt.toISOString() };
+      return {
+        url: signed.downloadUrl,
+        expiresAt: signed.expiresAt.toISOString(),
+        mimeType: row.actualMimeType ?? row.declaredMimeType,
+        originalFileName: row.originalFileName,
+      };
     },
 
     async markFileDeleted(tenantId, fileId) {

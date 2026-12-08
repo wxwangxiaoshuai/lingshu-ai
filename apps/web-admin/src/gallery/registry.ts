@@ -54,6 +54,8 @@ export const covers: readonly string[] = [
   'AiMessageBubble',
   'AiDecisionCard',
   'AiPromptComposer',
+  'LocalFilePicker',
+  'TextMark',
 ];
 
 export const exempt: Readonly<Record<string, string>> = {

@@ -1,0 +1,104 @@
+import type {
+  AsyncWorkloadJobName,
+  JobQueryState,
+  JobQueueName,
+  JobTriggerSource,
+  MaintenanceJobName,
+} from './jobs.js';
+
+/**
+ * 异步任务与队列中文展示映射（SSOT）
+ * 界面严禁裸露后端队列名、状态枚举或任务标识符
+ */
+
+export const JOB_QUEUE_LABELS: Readonly<Record<JobQueueName, string>> = {
+  system_maintenance: '系统守护队列',
+  async_workload: '异步重负载队列',
+};
+
+export const JOB_STATE_LABELS: Readonly<Record<JobQueryState, string>> = {
+  failed: '失败',
+  waiting: '等待中',
+  active: '执行中',
+  delayed: '延迟中',
+  completed: '已完成',
+};
+
+export const JOB_TRIGGER_SOURCE_LABELS: Readonly<Record<JobTriggerSource, string>> = {
+  schedule: '定时调度',
+  manual: '手动触发',
+  event: '业务事件',
+  dlq_replay: '死信重放',
+};
+
+export const MAINTENANCE_JOB_LABELS: Readonly<Record<MaintenanceJobName, string>> = {
+  'order.timeout-sweep': '超时订单自动关单',
+  'credit.hold-expiry': '积分冻结单超时回收',
+  'credit.bucket-expiry': '到期积分桶自动核销',
+  'credit.reconciliation': '每日积分账实对账',
+  'subscription.monthly-grant': '套餐月度积分自动发放',
+  'subscription.credit-carryover': '月赠积分自动结转',
+  'subscription.downgrade-switch': '预约降级到期切换',
+  'subscription.lifecycle-expiry': '订阅到期生命周期跃迁',
+  'storage.orphan-sweep': '孤儿存储文件清理',
+  'model.invocation-body-purge': '模型调用正文滚动清理',
+  'model-runtime.reconcile-stale-async-jobs': '异步模型作业失联巡检',
+  'kb.search-log-purge': '知识库检索日志清理',
+};
+
+export const ASYNC_WORKLOAD_JOB_LABELS: Readonly<Record<AsyncWorkloadJobName, string>> = {
+  'model-runtime.poll-async-job': '异步模型作业状态轮询',
+  'kb.ingest-document': '知识库文档解析入库',
+  'kb.reindex': '知识库向量重建',
+  'kb.cleanup-deleted': '知识库已删文档清理',
+};
+
+/** 将任务名映射为中文展示名，未知任务保留原名 */
+export function getJobDisplayName(jobName: string): string {
+  if (jobName in MAINTENANCE_JOB_LABELS) {
+    return MAINTENANCE_JOB_LABELS[jobName as MaintenanceJobName];
+  }
+  if (jobName in ASYNC_WORKLOAD_JOB_LABELS) {
+    return ASYNC_WORKLOAD_JOB_LABELS[jobName as AsyncWorkloadJobName];
+  }
+  return jobName;
+}
+
+function padTwo(value: number): string {
+  return String(value).padStart(2, '0');
+}
+
+/**
+ * 将常见东八区 5 段 Cron 表达式转换为可读中文频次；
+ * 遇到无法识别的复杂表达式时降级返回原表达式。
+ */
+export function formatCronZh(pattern: string): string {
+  const trimmed = pattern.trim();
+  const parts = trimmed.split(/\s+/);
+  if (parts.length !== 5) return trimmed;
+  const [minute, hour, dom, month, dow] = parts as [string, string, string, string, string];
+  if (dom !== '*' || month !== '*' || dow !== '*') return trimmed;
+
+  const everyMin = /^\*\/(\d+)$/.exec(minute);
+  if (everyMin && hour === '*') {
+    return `每 ${Number(everyMin[1])} 分钟`;
+  }
+  if (minute === '*' && hour === '*') {
+    return '每 1 分钟';
+  }
+  const everyHour = /^\*\/(\d+)$/.exec(hour);
+  if (everyHour && /^\d+$/.test(minute)) {
+    const minVal = Number(minute);
+    return minVal === 0
+      ? `每 ${Number(everyHour[1])} 小时整点`
+      : `每 ${Number(everyHour[1])} 小时第 ${minVal} 分`;
+  }
+  if (/^\d+$/.test(minute) && hour === '*') {
+    const minVal = Number(minute);
+    return minVal === 0 ? '每小时整点' : `每小时第 ${minVal} 分钟`;
+  }
+  if (/^\d+$/.test(minute) && /^\d+$/.test(hour)) {
+    return `每日 ${padTwo(Number(hour))}:${padTwo(Number(minute))}`;
+  }
+  return trimmed;
+}

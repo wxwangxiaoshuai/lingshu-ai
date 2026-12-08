@@ -5,6 +5,8 @@ import {
   ComplianceWordIdSchema,
   FileIdSchema,
   RewriteCandidateIdSchema,
+  type ComplianceWordId,
+  type FileId,
 } from './ids.js';
 
 /**
@@ -165,7 +167,7 @@ export const ComplianceCheckRequestSchema = z
     industry: TenantIndustrySchema.optional(),
     channel: ComplianceChannelSchema.default('GENERAL'),
     scene: ComplianceAiSceneSchema.optional(),
-    scheduledAt: z.string().datetime().optional(),
+    scheduledAt: z.string().datetime({ offset: true }).optional(),
     aiDisclosureIncluded: z.boolean().optional(),
   })
   .refine((v) => v.text !== undefined || (v.fields !== undefined && Object.keys(v.fields).length > 0), {
@@ -295,7 +297,7 @@ export const CreateTenantWordEntryRequestSchema = z.object({
   suggestedReplacement: z.string().trim().min(1).max(64).nullable().optional(),
   qualificationNote: z.string().trim().min(1).max(500).optional(),
   qualificationFileId: FileIdSchema.nullable().optional(),
-  expiresAt: z.string().datetime().nullable().optional(),
+  expiresAt: z.string().datetime({ offset: true }).nullable().optional(),
 });
 
 /** 商家端更新租户词条请求 */
@@ -306,7 +308,7 @@ export const UpdateTenantWordEntryRequestSchema = z.object({
   suggestedReplacement: z.string().trim().min(1).max(64).nullable().optional(),
   qualificationNote: z.string().trim().min(1).max(500).optional(),
   qualificationFileId: FileIdSchema.nullable().optional(),
-  expiresAt: z.string().datetime().nullable().optional(),
+  expiresAt: z.string().datetime({ offset: true }).nullable().optional(),
   isActive: z.boolean().optional(),
 });
 
@@ -327,6 +329,16 @@ export const DecideEvolutionCandidateRequestSchema = z.object({
   action: z.enum(['PROMOTE', 'REJECT']),
   reason: z.string().trim().max(300).optional(),
 });
+
+/** 管理端受控白名单资质文件只读下载链接响应（CHG-03） */
+export interface WhitelistQualificationDownloadUrlDto {
+  readonly entryId: ComplianceWordId;
+  readonly fileId: FileId;
+  readonly downloadUrl: string;
+  readonly expiresAt: string;
+  readonly mimeType: string;
+  readonly originalFileName: string;
+}
 
 /** 常用参数 ID Schema 导出方便路由复用 */
 export { ComplianceDictIdSchema, ComplianceWordIdSchema, RewriteCandidateIdSchema };

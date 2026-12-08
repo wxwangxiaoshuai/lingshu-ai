@@ -36,7 +36,7 @@ export function SettingsLayout() {
     : [];
 
   return (
-    <PageContainer title="设置" description="管理门店、团队成员、企业认证、订阅账本与桌面执行端">
+    <PageContainer title="设置" description="管理门店、团队成员、企业认证、合规与词库、订阅账本与桌面执行端">
       <Surface as="nav" border="bottom-hairline" aria-label="设置子导航" className="flex flex-wrap gap-1 pb-3">
         {visibleTabs.map((tab) => (
           <NavLink

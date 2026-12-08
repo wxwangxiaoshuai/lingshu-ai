@@ -17,6 +17,8 @@ export {
   type UploadedFile,
   type UploadAttempt,
 } from './file-uploader.js';
+export { LocalFilePicker, type LocalFilePickerProps } from './local-file-picker.js';
+export { TextMark, type TextMarkProps } from './text-mark.js';
 export { Skeleton } from './skeleton.js';
 export { AppIcon, type AppIconHue } from './app-icon.js';
 export { Breadcrumb, type BreadcrumbItem, type BreadcrumbProps } from './breadcrumb.js';

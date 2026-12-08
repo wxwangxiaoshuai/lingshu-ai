@@ -10,6 +10,8 @@ import { AdminOrdersPage } from './pages/orders/AdminOrdersPage';
 import { AdminKybPage } from './pages/kyb/AdminKybPage';
 import { AdminKybDetailPage } from './pages/kyb/AdminKybDetailPage';
 import { LlmGatewayPage } from './pages/llm-gateway/LlmGatewayPage';
+import { AdminJobsPage } from './pages/jobs/AdminJobsPage';
+import { AdminCompliancePage } from './pages/compliance/AdminCompliancePage';
 import { AdminNotFoundPage, AdminRouteGuard } from './router/route-guard';
 import { ADMIN_ALL_ROUTES } from './router/routes';
 
@@ -107,6 +109,24 @@ export function App() {
             element={
               <AdminRouteGuard requiredPermissions={['admin.model_gateway.read']}>
                 <LlmGatewayPage />
+              </AdminRouteGuard>
+            }
+          />
+
+          <Route
+            path="/jobs"
+            element={
+              <AdminRouteGuard requiredPermissions={['admin.jobs.read']}>
+                <AdminJobsPage />
+              </AdminRouteGuard>
+            }
+          />
+
+          <Route
+            path="/compliance"
+            element={
+              <AdminRouteGuard requiredPermissions={['admin.compliance.manage']}>
+                <AdminCompliancePage />
               </AdminRouteGuard>
             }
           />

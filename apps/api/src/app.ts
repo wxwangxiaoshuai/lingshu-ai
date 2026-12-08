@@ -852,6 +852,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       const complianceAdminService = createComplianceAdminService({
         db: dbHandle.db,
         snapshotCache: complianceSnapshotCache,
+        fileQueryPort,
       });
       const complianceMerchantService = createComplianceMerchantService({
         db: dbHandle.db,

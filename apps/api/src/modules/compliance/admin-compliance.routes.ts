@@ -21,6 +21,14 @@ import {
 import type { AuthGuards } from '../../plugins/auth-guard.js';
 import type { ComplianceAdminService } from './compliance-admin.service.js';
 
+/** HTTP query string 显式布尔解析：严禁使用 z.coerce.boolean()，避免 "false" 被误解析为 true */
+const QueryBooleanSchema = z.preprocess((raw) => {
+  if (raw === undefined || raw === '') return undefined;
+  if (raw === true || raw === 'true') return true;
+  if (raw === false || raw === 'false') return false;
+  return raw;
+}, z.boolean().optional());
+
 const PagingSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
@@ -28,18 +36,18 @@ const PagingSchema = z.object({
 
 const ListDictsQuerySchema = PagingSchema.extend({
   layer: ComplianceDictLayerSchema.optional(),
-  isActive: z.coerce.boolean().optional(),
+  isActive: QueryBooleanSchema,
 });
 
 const ListEntriesQuerySchema = PagingSchema.extend({
   keyword: z.string().trim().max(64).optional(),
   severity: ComplianceSeveritySchema.optional(),
-  isActive: z.coerce.boolean().optional(),
+  isActive: QueryBooleanSchema,
 });
 
 const ListWhitelistsQuerySchema = PagingSchema.extend({
   tenantId: TenantIdSchema.optional(),
-  expiredOnly: z.coerce.boolean().optional(),
+  expiredOnly: QueryBooleanSchema,
 });
 
 const ListCandidatesQuerySchema = PagingSchema.extend({
@@ -111,6 +119,19 @@ export function registerAdminComplianceRoutes(
     const { items, total } = await deps.adminService.listTenantWhitelists(q);
     return ApiResult.ok(PagedResult.of(items, { page: q.page, pageSize: q.pageSize, total }), req.traceId);
   });
+
+  app.get(
+    '/compliance/tenant-whitelists/:entryId/qualification-download-url',
+    { preHandler: [guard] },
+    async (req) => {
+      const { entryId } = z.object({ entryId: ComplianceWordIdSchema }).parse(req.params);
+      const data = await deps.adminService.getTenantWhitelistQualificationDownloadUrl(
+        req.tenantContext!,
+        entryId,
+      );
+      return ApiResult.ok(data, req.traceId);
+    },
+  );
 
   app.post('/compliance/tenant-whitelists/:entryId/revoke', { preHandler: [guard] }, async (req) => {
     const { entryId } = z.object({ entryId: ComplianceWordIdSchema }).parse(req.params);

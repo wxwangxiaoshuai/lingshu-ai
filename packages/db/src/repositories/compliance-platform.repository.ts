@@ -349,6 +349,30 @@ export const compliancePlatformRepository = {
     return { items: rows.map((r) => r.entry), total: Number(totalRows[0]?.total ?? 0) };
   },
 
+  /** 平台管理端按白名单 entryId 精确查询单条租户持证白名单（强过滤 TENANT_WHITELIST，防探针越权） */
+  async findTenantWhitelistByIdPlatform(
+    tx: PlatformTx,
+    entryId: ComplianceWordId,
+  ): Promise<ComplianceWordEntryRow | null> {
+    const rows = await tx
+      .select({ entry: complianceWordEntries })
+      .from(complianceWordEntries)
+      .innerJoin(
+        complianceDictionaries,
+        eq(complianceWordEntries.dictionaryId, complianceDictionaries.id),
+      )
+      .where(
+        and(
+          eq(complianceWordEntries.id, entryId),
+          eq(complianceWordEntries.ownerScope, 'TENANT'),
+          eq(complianceDictionaries.layer, 'TENANT_WHITELIST'),
+          isNull(complianceWordEntries.deletedAt),
+        ),
+      )
+      .limit(1);
+    return rows[0]?.entry ?? null;
+  },
+
   /** 平台管理端强制禁用/撤回租户持证白名单（显式 *Platform 命名） */
   async revokeTenantWhitelistPlatform(
     tx: PlatformTx,
