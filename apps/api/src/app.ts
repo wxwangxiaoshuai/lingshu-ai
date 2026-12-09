@@ -124,6 +124,7 @@ import {
 import { createFileService, type FileService } from '@lingshu/core-domains/file';
 import { createPgFileStore } from '@lingshu/core-domains/file';
 import { registerMerchantFileRoutes } from './modules/file/merchant-file.routes.js';
+import { registerAdminFileRoutes } from './modules/file/admin-file.routes.js';
 import { registerPublicMockStorageRoutes } from './modules/file/public-mock-storage.routes.js';
 import { registerAdminKybRoutes } from './modules/kyb/admin-kyb.routes.js';
 import { createRedisFaceSessionStore } from './modules/kyb/face-session.store.js';
@@ -747,7 +748,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
         maxSizeBytes: 50 * 1024 * 1024,
         accessLevel: 'PRIVATE',
         uploadMode: 'CLIENT_PRESIGN',
-        requiredPermission: 'kb.manage',
+        requiredPermissions: ['kb.manage', 'admin.kb.manage'],
       });
       filePolicyRegistry.register({
         bizDomain: 'kb',
@@ -756,7 +757,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
         maxSizeBytes: 20 * 1024 * 1024,
         accessLevel: 'PRIVATE',
         uploadMode: 'CLIENT_PRESIGN',
-        requiredPermission: 'kb.manage',
+        requiredPermissions: ['kb.manage', 'admin.kb.manage'],
       });
       filePolicyRegistry.register({
         bizDomain: 'kb',
@@ -1123,6 +1124,12 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
         });
       }
       if (kbCenter) {
+        if (fileCenter) {
+          registerAdminFileRoutes(adminApp, {
+            fileService: fileCenter.fileService,
+            guards,
+          });
+        }
         registerAdminKbRoutes(adminApp, {
           managementService: kbCenter.managementService,
           reindexService: kbCenter.reindexService,

@@ -49,12 +49,14 @@
     .thumb { width: 136px; border: 1px solid var(--outline); border-radius: var(--r-lg); overflow: hidden; background: var(--workspace); cursor: pointer; }
     .thumb-img { height: 76px; background: linear-gradient(135deg, #e8f0ff 0%, #f5f6f7 60%, #d9f5d6 100%); display: flex; align-items: center; justify-content: center; font-size: 12px; color: var(--brand-action); }
     .thumb-cap { padding: 6px 8px; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .diag { background: var(--workspace); border: 1px solid var(--hairline); border-radius: var(--r-lg); padding: 10px 12px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; font-size: 12px; }
-    .bar { height: 5px; border-radius: 3px; background: var(--outline); margin-top: 4px; overflow: hidden; }
-    .bar > i { display: block; height: 100%; background: var(--brand); }
+    .hit-why { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--r-lg); background: var(--workspace); border: 1px solid var(--hairline); }
+    .hit-quote { padding-left: 10px; border-left: 2px solid var(--brand); font-size: 13px; }
+    .dup-callout { padding: 12px 14px; border-radius: var(--r-lg); background: var(--warning-bg, #fffbeb); border: 1px solid rgba(217,119,6,.28); display: flex; flex-direction: column; gap: 8px; }
+    .dup-callout[hidden] { display: none !important; }
     .pulse { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--brand); margin-right: 5px; }
     .chunk-card { border: 1px solid var(--outline); border-radius: var(--r-lg); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
-    .modal-wrap { position: fixed; inset: 0; background: rgba(31,35,41,.36); display: flex; align-items: center; justify-content: center; z-index: 60; }
+    .modal-wrap { position: fixed; inset: 0; background: rgba(31,35,41,.36); display: flex; align-items: center; justify-content: center; z-index: 80; }
+    .modal-wrap[hidden] { display: none !important; }
     .modal { width: 520px; max-width: 92vw; background: var(--surface); border-radius: var(--r-xl); box-shadow: var(--shadow-3); overflow: hidden; }
     .modal header, .modal footer { padding: 14px 20px; border-bottom: 1px solid var(--hairline); display: flex; justify-content: space-between; align-items: center; }
     .modal footer { border-top: 1px solid var(--hairline); border-bottom: 0; justify-content: flex-end; gap: 8px; }
@@ -330,7 +332,11 @@
               <strong>2026 春季光电项目价目表.pdf</strong>
               <span class="label">第 4 页 · 光子嫩肤系列</span>
             </div>
-            <span class="pill ok mono">相关度 94%</span>
+            <span class="pill ok">高度匹配 · <span class="mono">94%</span></span>
+          </div>
+          <div class="row-flex" style="gap:6px">
+            <span class="pill info">当前门店优先</span>
+            <span class="pill">关键词 + 语义双命中</span>
           </div>
           <div>AOPT 超光子全模式单次体验价 680 元，三次疗程卡 1,880 元（含医用冷敷贴）。术后当天温和洁面，24 小时后可化淡妆，7 天内避免暴晒。</div>
           <div class="thumb-row">
@@ -339,13 +345,17 @@
               <div class="thumb-cap">春季光电套餐对比图</div>
             </div>
           </div>
-          <details open>
-            <summary class="label" style="cursor:pointer">展开检索诊断（向量 / 全文 / RRF / 重排）</summary>
-            <div class="diag" style="margin-top:8px">
-              <div>向量分 <strong class="mono">0.89</strong><div class="bar"><i style="width:89%"></i></div></div>
-              <div>全文分 <strong class="mono">0.76</strong><div class="bar"><i style="width:76%"></i></div></div>
-              <div>RRF 融合 <strong class="mono">0.032</strong><div class="bar"><i style="width:82%"></i></div></div>
-              <div>重排分 <strong class="mono">0.94</strong><div class="bar"><i style="width:94%"></i></div></div>
+          <details>
+            <summary class="label" style="cursor:pointer">为什么找到这条？</summary>
+            <div class="hit-why">
+              <div class="label">触发命中的原文片段：</div>
+              <div class="hit-quote">「AOPT 超光子全模式单次体验价 680 元……术后当天温和洁面，24 小时后可化淡妆。」</div>
+              <div class="label">归因说明：系统同时理解了语义并匹配到关键信息，且该内容适用当前模拟门店，AI 会优先采纳此条作为回复依据。</div>
+              <div class="row-flex" style="gap:8px;margin-top:2px">
+                <button class="btn-text" onclick="openDrawer('drawer-chunks')">微调该片段</button>
+                <span class="label">·</span>
+                <button class="btn-text" onclick="openZeroHitModal('光子嫩肤价目表和术后多久能化妆？')">转为标准 Q&A</button>
+              </div>
             </div>
           </details>
         </div>
@@ -490,17 +500,23 @@
         </div>
         <div class="canvas-card work">
           <div class="row-flex">
-            <input class="input" style="width:220px" placeholder="按租户 ID 精确筛选" aria-label="租户ID" />
+            <input class="input" style="width:240px" placeholder="按租户名称或 ID 筛选" aria-label="按租户名称或 ID 筛选" />
             <select class="input" style="width:160px" aria-label="状态筛选"><option>全部状态</option><option selected>处理失败</option><option>解析中</option><option>审核未通过</option></select>
             <button class="btn primary" onclick="showToast('已按条件查询跨租户脱敏文档列表')">查询</button>
           </div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>租户 ID</th><th>知识库 ID</th><th>文档标题</th><th>状态</th><th>错误码 / 脱敏摘要</th><th>更新时间</th><th style="text-align:right">操作</th></tr></thead>
+              <thead><tr><th>租户</th><th>知识库</th><th>文档标题</th><th>状态</th><th>错误码 / 脱敏摘要</th><th>更新时间</th><th style="text-align:right">操作</th></tr></thead>
               <tbody>
                 <tr class="row">
-                  <td class="mono">ten_01J9X8...</td>
-                  <td class="mono">kb_01J9Y2...</td>
+                  <td>
+                    <div><strong>星悦医美连锁</strong></div>
+                    <div class="label mono">ten_01J9X8...</div>
+                  </td>
+                  <td>
+                    <div>品牌通用知识库</div>
+                    <div class="label mono">kb_01J9Y2...</div>
+                  </td>
                   <td>2026 春季价格表.pdf</td>
                   <td><span class="pill bad">处理失败</span></td>
                   <td class="muted mono">OCR_TIMEOUT · 上游解析超时</td>
@@ -538,13 +554,10 @@
           <div class="label" style="margin-top:4px">支持 PDF / DOCX / XLSX / CSV / MD / TXT，单文件不超过 50 MB，PDF 不超过 200 页</div>
         </div>
         <div class="field"><label class="label">文档标题</label><input class="input" value="2026 夏季新品价目表" /></div>
-        <div class="field">
-          <label class="label">重复文件处理</label>
-          <select class="input"><option>跳过重复（默认）</option><option>零停机覆盖已有文档</option></select>
-        </div>
         <div class="field"><label class="label">有效期（可选）</label><input class="input" placeholder="长期有效，可设置生效与失效时间" /></div>
       </div>
       <footer>
+        <button class="btn-text" style="margin-right:auto" onclick="openModal('modal-duplicate-doc')">模拟命中重复(409)</button>
         <button class="btn" onclick="closeDrawers()">取消</button>
         <button class="btn primary" onclick="closeDrawers();showToast('已提交入库，正在后台解析（4 秒静默刷新）')">提交入库</button>
       </footer>
@@ -640,6 +653,21 @@
     </div>
   </div>
 
+  <!-- ==================== 弹窗：重复文件冲突确认（仅 409 按需弹出） ==================== -->
+  <div id="modal-duplicate-doc" class="modal-wrap" hidden onclick="if(event.target===this)closeModals()">
+    <div class="modal" style="width:460px">
+      <header><h2 class="h2">检测到重复文件</h2><button class="btn-text" onclick="closeModals()">关闭</button></header>
+      <div class="body">
+        <div style="font-size:14px;line-height:1.6">知识库中已存在 <strong>《2026 夏季新品价目表》</strong>（与本次上传内容相同），是否用本次文件零停机覆盖已有文档？</div>
+        <div class="label" style="line-height:1.6">新版本解析完成前，原有版本将继续为数字员工提供检索服务；确认覆盖将直接复用已上传文件，无需重新上传。</div>
+      </div>
+      <footer>
+        <button class="btn" onclick="closeModals();showToast('已取消覆盖，保留原有文档')">取消，保留原文档</button>
+        <button class="btn primary" onclick="closeModals();closeDrawers();showToast('已复用上传文件触发零停机覆盖，正在后台解析')">零停机覆盖已有文档</button>
+      </footer>
+    </div>
+  </div>
+
   <div id="toast" class="toast" hidden></div>
 
   <!-- 原型状态切换栏（与业务 UI 视觉隔离） -->
@@ -653,6 +681,7 @@
     <button onclick="toggleManagerRole()">切换老板/店长视角</button>
     <button onclick="toggleCreditWarn()">切换算力不足态</button>
     <button onclick="openDrawer('drawer-upload')">上传抽屉</button>
+    <button onclick="openDuplicateDemo()">重复文件弹窗</button>
     <button onclick="openDrawer('drawer-chunks')">切片微调抽屉</button>
     <button onclick="openDrawer('drawer-reindex')">Re-index 抽屉</button>
   </div>
@@ -730,8 +759,9 @@
     function openDrawer(id) { closeDrawers(); document.getElementById(id).hidden = false; }
     function closeDrawers() { ['drawer-upload','drawer-chunks','drawer-reindex'].forEach(id => { document.getElementById(id).hidden = true; }); }
     function openModal(id) { closeModals(); document.getElementById(id).hidden = false; }
+    function openDuplicateDemo() { openDrawer('drawer-upload'); openModal('modal-duplicate-doc'); }
     function openZeroHitModal(q) { document.getElementById('zh-q').value = q; openModal('modal-zero-hit'); }
-    function closeModals() { ['modal-zero-hit','modal-new-kb'].forEach(id => { document.getElementById(id).hidden = true; }); }
+    function closeModals() { ['modal-zero-hit','modal-new-kb','modal-duplicate-doc'].forEach(id => { document.getElementById(id).hidden = true; }); }
   </script>
 </body>
 </html>

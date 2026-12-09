@@ -33,6 +33,10 @@
     "./model-runtime": {
       "types": "./dist/model-runtime.d.ts",
       "import": "./dist/model-runtime.js"
+    },
+    "./kb-labels": {
+      "types": "./dist/kb-labels.d.ts",
+      "import": "./dist/kb-labels.js"
     }
   },
   "scripts": {

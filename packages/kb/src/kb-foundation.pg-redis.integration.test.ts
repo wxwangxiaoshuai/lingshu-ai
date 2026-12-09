@@ -282,6 +282,7 @@ describe.skipIf(!SHOULD_RUN)('Feature 976: @lingshu/kb 真机 PG16 + Redis 全�
         await tx.execute(`DELETE FROM knowledge_bases WHERE tenant_id = '${tid}'`);
         await tx.execute(`DELETE FROM file_objects WHERE tenant_id = '${tid}'`);
         await tx.execute(`DELETE FROM audit_logs WHERE tenant_id = '${tid}'`);
+        await tx.execute(`DELETE FROM tenants WHERE id = '${tid}'`);
       }
       await tx.execute(`DELETE FROM audit_logs WHERE actor_user_id = '${adminUser}'`);
       if (createdPlatformKbId) {
@@ -384,7 +385,14 @@ describe.skipIf(!SHOULD_RUN)('Feature 976: @lingshu/kb 真机 PG16 + Redis 全�
         plainText: '# 项目价目\n热玛吉单次特惠 3999 元，美容仪 X200Pro 享两年全国联保。',
         duplicatePolicy: 'REJECT',
       }),
-    ).rejects.toMatchObject({ code: 'KB_DUPLICATE_DOCUMENT', httpStatus: 409 });
+    ).rejects.toMatchObject({
+      code: 'KB_DUPLICATE_DOCUMENT',
+      httpStatus: 409,
+      meta: {
+        existingDocumentId: docA.id,
+        existingDocumentTitle: '热玛吉与 X200Pro 价目手册',
+      },
+    });
 
     // 2. 租户 A 混合检索命中，租户 B 严禁召回租户 A 数据（AC-11）
     const searchResA = await search.search(ctxA, {
@@ -739,5 +747,57 @@ describe.skipIf(!SHOULD_RUN)('Feature 976: @lingshu/kb 真机 PG16 + Redis 全�
     );
     expect(anchoredAssets.rows.length).toBeGreaterThanOrEqual(1);
     expect(anchoredAssets.rows[0]?.caption).toBe('热玛吉套餐对比图');
+
+    // 12. 973 T-03：listDocChunks 批量附带 assets、listDocuments keyword 筛选、assertPlatformSharedKb 越权 404、
+    // tenants/overview 汇总统计与 listTenantDocumentsAdmin 租户/知识库可读名 + keyword 过滤
+    const pdfChunks = await mgmt.listDocChunks(ctxA, kbGlobalA.id as KbId, pdfKbDoc.id as KbDocumentId, 1, 20);
+    expect(pdfChunks.items.some((c) => c.assets.some((a) => a.caption === '热玛吉套餐对比图'))).toBe(true);
+
+    const kwFiltered = await mgmt.listDocuments(ctxA, kbGlobalA.id as KbId, {
+      keyword: '混合三页',
+      page: 1,
+      pageSize: 10,
+    });
+    expect(kwFiltered.total).toBe(1);
+    expect(kwFiltered.items[0]?.id).toBe(pdfKbDoc.id);
+
+    // 非 PLATFORM_SHARED 的租户私域库调用 assertPlatformSharedKb 必抛 404 KB_NOT_FOUND
+    await expect(mgmt.assertPlatformSharedKb(kbGlobalA.id as KbId)).rejects.toMatchObject({
+      code: 'KB_NOT_FOUND',
+      httpStatus: 404,
+    });
+    const verifiedPlatformKb = await mgmt.assertPlatformSharedKb(createdPlatformKbId);
+    expect(verifiedPlatformKb.scope).toBe('PLATFORM_SHARED');
+
+    // 跨租户概览包含 summary + tenants
+    const tenantsOverview = await mgmt.getTenantsOverviewAdmin();
+    expect(tenantsOverview.summary.totalKbs).toBeGreaterThanOrEqual(2);
+    expect(tenantsOverview.summary.totalDocs).toBeGreaterThanOrEqual(1);
+    expect(tenantsOverview.tenants.some((t) => t.tenantId === tenantA)).toBe(true);
+
+    // 跨租户脱敏文档列表返回 tenantName / kbName 且支持按 tenantId 精确与名称模糊过滤
+    const tenantAName = `知识库测试租户A_${tenantA}`;
+    await withPlatformAdminTransaction(dbHandle.db, async (tx) => {
+      await tx.execute(
+        `INSERT INTO tenants (id, name) VALUES ('${tenantA}', '${tenantAName}') ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name`,
+      );
+    });
+    const adminDocsById = await mgmt.listTenantDocumentsAdmin({
+      keyword: tenantA,
+      page: 1,
+      pageSize: 20,
+    });
+    expect(adminDocsById.total).toBeGreaterThanOrEqual(1);
+    expect(adminDocsById.items.every((d) => d.tenantId === tenantA)).toBe(true);
+    expect(adminDocsById.items[0]?.tenantName).toBe(tenantAName);
+    expect(adminDocsById.items[0]?.kbName).toBeTruthy();
+
+    const adminDocsByName = await mgmt.listTenantDocumentsAdmin({
+      keyword: tenantAName,
+      page: 1,
+      pageSize: 20,
+    });
+    expect(adminDocsByName.total).toBe(adminDocsById.total);
+    expect(adminDocsByName.items.some((d) => d.id === pdfKbDoc.id)).toBe(true);
   });
 });

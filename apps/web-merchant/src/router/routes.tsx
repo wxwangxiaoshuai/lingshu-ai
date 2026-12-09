@@ -135,11 +135,10 @@ export const MERCHANT_PRIMARY_ROUTES: readonly MerchantNavRouteMeta[] = [
     group: 'agents',
     label: '知识库',
     path: '/knowledge',
-    description: '维护品牌话术、商品资料、违禁词清单与门店 SOP 知识库。',
+    description: '维护品牌资料、门店知识、标准 Q&A 与平台行业库，为数字员工提供精准检索依据。',
     icon: <BookOpen className="h-4 w-4" strokeWidth={1.75} />,
     requiredPermissions: ['kb.manage'],
     canvasMode: 'standard',
-    capabilities: ['品牌话术库', '商品卖点卡片', '行业违禁词清单', '门店服务 SOP'],
   },
   {
     id: 'settings',

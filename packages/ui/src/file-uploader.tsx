@@ -42,7 +42,7 @@ export interface FileUploaderProps {
     onProgress: (ratio: number) => void,
     signal: AbortSignal,
   ) => Promise<UploadedFile>;
-  readonly onPreview: (fileId: string) => Promise<string>;
+  readonly onPreview?: (fileId: string) => Promise<string>;
   readonly onRemove: (fileId: string) => void;
 }
 
@@ -60,11 +60,54 @@ const MIME_SHORT: Record<string, string> = {
   'image/jpeg': 'JPG',
   'image/jpg': 'JPG',
   'image/png': 'PNG',
+  'image/webp': 'WEBP',
   'application/pdf': 'PDF',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'DOCX',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'XLSX',
+  'text/csv': 'CSV',
+  'text/markdown': 'MD',
+  'text/plain': 'TXT',
 };
 
-function isPdfFile(file: UploadedFile): boolean {
-  return file.mimeType === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+const EXT_TO_MIME: Record<string, string> = {
+  pdf: 'application/pdf',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  csv: 'text/csv',
+  md: 'text/markdown',
+  markdown: 'text/markdown',
+  txt: 'text/plain',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+};
+
+const IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/webp']);
+const IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'webp']);
+
+function resolveFileMime(file: Pick<File, 'name' | 'type'>): string {
+  const raw = file.type.trim().toLowerCase();
+  if (raw && raw !== 'application/octet-stream' && raw !== 'application/vnd.ms-excel') {
+    return raw;
+  }
+  const dot = file.name.lastIndexOf('.');
+  if (dot > 0 && dot < file.name.length - 1) {
+    const ext = file.name.slice(dot + 1).toLowerCase();
+    if (EXT_TO_MIME[ext]) return EXT_TO_MIME[ext];
+  }
+  return raw;
+}
+
+/** 正向图片白名单判断，避免将 .docx/.xlsx/.csv/.md/.txt 渲染为 <img> 触发裂图 */
+function isImageFile(file: UploadedFile): boolean {
+  const mime = file.mimeType?.trim().toLowerCase() ?? '';
+  if (IMAGE_MIMES.has(mime)) return true;
+  const dot = file.name.lastIndexOf('.');
+  if (dot > 0 && dot < file.name.length - 1) {
+    return IMAGE_EXTS.has(file.name.slice(dot + 1).toLowerCase());
+  }
+  return false;
 }
 
 function formatBytes(size: number): string {
@@ -82,7 +125,8 @@ function defaultHint(accept: readonly string[], maxSizeBytes: number): string {
 }
 
 function rejectReason(file: File, accept: readonly string[], maxSizeBytes: number): string | null {
-  if (!accept.some((item) => item.toLowerCase() === file.type.toLowerCase())) return '文件类型不符合要求';
+  const resolvedMime = resolveFileMime(file);
+  if (!accept.some((item) => item.toLowerCase() === resolvedMime)) return '文件类型不符合要求';
   if (file.size <= 0) return '文件是空的';
   if (file.size > maxSizeBytes) return '文件超过大小限制';
   return null;
@@ -183,6 +227,7 @@ export function FileUploader(props: FileUploaderProps) {
   };
 
   const handleOpenPreview = async (fileId: string) => {
+    if (!props.onPreview) return;
     setLocalError(null);
     try {
       const url = await props.onPreview(fileId);
@@ -221,7 +266,7 @@ export function FileUploader(props: FileUploaderProps) {
           file={file}
           disabled={props.disabled}
           onFetchPreview={props.onPreview}
-          onPreview={() => void handleOpenPreview(file.fileId)}
+          onPreview={props.onPreview ? () => void handleOpenPreview(file.fileId) : undefined}
           onReplace={() => openPicker(file.fileId)}
           onRemove={() => props.onRemove(file.fileId)}
         />
@@ -293,12 +338,12 @@ function FileInput(props: {
 function FileRow(props: {
   file: UploadedFile;
   disabled?: boolean;
-  onFetchPreview: (fileId: string) => Promise<string>;
-  onPreview: () => void;
+  onFetchPreview?: (fileId: string) => Promise<string>;
+  onPreview?: () => void;
   onReplace: () => void;
   onRemove: () => void;
 }) {
-  const isPdf = isPdfFile(props.file);
+  const isImage = isImageFile(props.file);
   const [imgUrl, setImgUrl] = useState<string | null>(props.file.previewUrl ?? null);
   const [expired, setExpired] = useState(false);
 
@@ -308,6 +353,7 @@ function FileRow(props: {
   }, [props.file.fileId, props.file.previewUrl]);
 
   const refreshPreview = async () => {
+    if (!props.onFetchPreview) return;
     setExpired(false);
     try {
       const next = await props.onFetchPreview(props.file.fileId);
@@ -319,7 +365,7 @@ function FileRow(props: {
 
   return (
     <Surface tone="plain" radius="md" border="hairline" padding="sm" className="space-y-2.5">
-      {!isPdf && imgUrl && !expired ? (
+      {isImage && imgUrl && !expired ? (
         <div className="overflow-hidden rounded-md border border-hairline bg-surface-subtle">
           <img
             src={imgUrl}
@@ -331,7 +377,7 @@ function FileRow(props: {
           />
         </div>
       ) : null}
-      {!isPdf && expired ? (
+      {isImage && expired && props.onFetchPreview ? (
         <div className="flex items-center justify-between rounded-md border border-hairline bg-surface-subtle px-3 py-2">
           <Text size="label" tone="muted">预览已失效，点击刷新重新加载</Text>
           <Button type="button" variant="text" size="sm" onClick={() => void refreshPreview()}>
@@ -349,10 +395,12 @@ function FileRow(props: {
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          <Button type="button" variant="text" size="sm" aria-label={`预览 ${props.file.name}`} disabled={props.disabled} onClick={props.onPreview}>
-            查看原图
-            <ExternalLink className="size-3.5" aria-hidden="true" />
-          </Button>
+          {props.onPreview ? (
+            <Button type="button" variant="text" size="sm" aria-label={`预览 ${props.file.name}`} disabled={props.disabled} onClick={props.onPreview}>
+              {isImage ? '查看原图' : '查看文件'}
+              <ExternalLink className="size-3.5" aria-hidden="true" />
+            </Button>
+          ) : null}
           <Button type="button" variant="text" size="sm" aria-label={`替换 ${props.file.name}`} disabled={props.disabled} onClick={props.onReplace}>替换</Button>
           <Button type="button" variant="text" size="sm" aria-label={`移除 ${props.file.name}`} disabled={props.disabled} onClick={props.onRemove}>移除</Button>
         </div>

@@ -3,6 +3,7 @@ import {
   AppError,
   assertPermission,
   CosPaths,
+  hasPermission,
   IdFactory,
   type FileId,
   type Logger,
@@ -150,7 +151,12 @@ export function createFileService(deps: {
           message: `文件场景 ${policy.bizDomain}/${policy.bizScene} 仅允许服务端内部转存，禁止客户端直传`,
         });
       }
-      if (policy.requiredPermission) {
+      if (policy.requiredPermissions && policy.requiredPermissions.length > 0) {
+        const allowed = policy.requiredPermissions.some((perm) => hasPermission(ctx.role, perm));
+        if (!allowed) {
+          throw AppError.forbidden(`当前角色无权上传场景 ${policy.bizDomain}/${policy.bizScene} 的文件`);
+        }
+      } else if (policy.requiredPermission) {
         assertPermission({ role: ctx.role }, policy.requiredPermission);
       }
 

@@ -2,7 +2,7 @@
 
 > [返回需求简报](../BRIEF.md)
 >
-> Feature：`973-knowledge-base-ui` | 有效需求来源：[PRD.md](../spec/PRD.md)（已通过评审，含一轮代码对照审查修订） | Profile：`standard` | 模板：`mai-specs/_templates/TECH_DESIGN.tmpl.md` | 代码基线：`main @ 05b7b59` | 状态：已按评审 P1-1~P1-4 修订，待复评
+> Feature：`973-knowledge-base-ui` | 有效需求来源：[PRD.md](../spec/PRD.md)（已通过评审，含一轮代码对照审查修订）+ 会话补充确认（2026-12-09：Q&A 批量导入 JSON 模板下载） | Profile：`standard` | 模板：`mai-specs/_templates/TECH_DESIGN.tmpl.md` | 代码基线：`main @ 879a7a0` | 状态：已按二轮复评 P1-5/P1-6 及 Q&A JSON 模板下载需求修订，待复评
 
 ## 需求依据与验收
 
@@ -12,6 +12,7 @@
 - **管理端 `/kb` 运营台**：`FR-09` ~ `FR-12`、`UI-02`、`BR-06`、`BR-07`，对应验收 `AC-08` ~ `AC-10`。
 - **976 后端与契约最小闭环补齐**：`CHG-02`（管理端平台库 5 个薄路由 + `tenants/overview` 汇总统计）、`CHG-03`（`FileScenePolicy` 多权限匹配 + 管理端受控文件直传薄路由）、`CHG-04`（切片批量附带 `assets`、文档标题 `keyword` 筛选、东八区 `+08:00` 有效期兼容），对应验收 `AC-08`、`AC-09`、`NFR-04`。
 - **视觉与工程红线**：`NFR-01` ~ `NFR-03`（U1–U5、零紫色、零原生交互控件、同屏唯一 `variant="primary"`、宽表操作列固定右侧、`web-design-guidelines` 离线逐行审计），对应验收 `AC-11`。
+- **会话补充需求（2026-12-09 用户明确确认，关联 `FR-04` / `FR-10` / `AC-04` / `AC-08`）**：双端知识库批量导入标准 Q&A（JSON 模式）均须提供「下载 JSON 模板」入口，下载符合 `KbQaItemInputSchema` 的标准示例模板文件（`kb-qa-import-template.json`），并在导入提交前给出行级可读校验提示，避免用户不知如何填写。
 - **不做范围**：音视频/网页爬虫入库、对话流内 A2UI 直接入库与 HITL 回写、管理端平台库文档覆盖/切片微调、无限多级文件夹树与在线协同编辑器（见 PRD §7）。
 
 ---
@@ -92,6 +93,7 @@ flowchart TB
 | D-05：解析中文档 / Re-index 静默轮询机制 | 抽离轻量通用 Hook `useKbSilentPolling(hasActiveItems, onTick, intervalMs = 4000)`：仅当列表存在非终态项且 `document.visibilityState === 'visible'` 时每 4 秒触发静默刷新（不置 `loading = true`），全部终态、切后台或组件卸载时立即清理定时器，且内置并发防重入锁（上一次请求未完成不叠发）。 | 备选：接入 SSE/WebSocket 推送文档解析状态。代价：976 后端未提供文档解析 SSE 推送通道，新增推流会引入跨进程 Pub/Sub 复杂度，超出 MVP 范围。 | 已确认（对齐 PRD BR-03） | 见 §2.3.5 与 §2.4.4 |
 | D-06：内嵌图受控签名 URL 缓存策略 | 抽离 `useKbAssetPreview` Hook：组件级 `Map<assetId, { url, expiresAtMs }>` 缓存 `/kb/assets/:assetId/download-url` 返回的短时效签名地址（提前 30 秒视为过期），配合交集可见/按需请求，避免切片分页切换或诊断面板展开时重复签发，且不持久化至 `localStorage`。 | 备选：每次渲染重新请求或服务端拼裸链。前者浪费请求，后者违反 BR-04 私有资产安全红线。 | 建议采用，待设计评审确认 | 见 §2.3.5 |
 | D-07：`GET /kb/tenants/overview` 汇总返回结构 | 将 `getTenantsOverviewPlatform` 返回升级为 `{ summary: { totalKbs, totalDocs, processingDocCount, failedDocCount }, tenants: [...] }`（经核查全仓目前无其他调用方消费该接口）。 | 备选：另开新接口 `/kb/tenants/summary`。代价：管理端多一次 HTTP 往返且与 PRD CHG-02 约定不符。 | 已确认（对齐 PRD CHG-02） | 见 §2.1.3 与 §2.4.3 |
+| D-08：Q&A 批量导入 JSON 模板下载路径 | 在 `@lingshu/shared`（`packages/shared/src/kb.ts`）统一导出 `KB_QA_IMPORT_TEMPLATE_ITEMS`（SSOT，与 `KbQaItemInputSchema` 同源并通过单测校验），商家端与管理端 Q&A 批量导入抽屉均采用纯前端 `Blob` 下载 `kb-qa-import-template.json`（零后端接口、零网络往返）。 | 备选：后端新增 `/qa/import-template` 下载接口。代价：多维护双端路由且增加无意义网络开销，模板内容本即静态契约示例。 | 已确认（对齐 2026-12-09 会话补充需求） | 见 §2.2.1、§2.2.5 与 §2.2.6 |
 
 ---
 
@@ -115,9 +117,11 @@ flowchart TB
    - `KB_IMAGE_PARSE_MODE_LABELS`（`标准图文理解（推荐）` / `高密票据与合同 OCR`）
    - `KB_REINDEX_STATUS_LABELS`（`排队中` / `重建中` / `已完成` / `失败`）与 `KB_REINDEX_ACTIVE_STATUSES = ['QUEUED', 'RUNNING'] as const`
    - `KB_REINDEX_BILLING_OWNER_LABELS`（`平台承担（免扣租户积分）` / `租户承担`）
-3. **切片附件 DTO 与跨租户概览汇总 DTO**：
+3. **切片附件 DTO、跨租户概览/文档 DTO 与 Q&A JSON 导入模板 SSOT**：
    - `KbParentChunkAssetDto`：`{ id: KbChunkAssetId; mediaType: KbAssetMediaType; caption: string | null; pageNo: number | null }`
    - `AdminKbTenantsOverviewDto`：`{ summary: { totalKbs: number; totalDocs: number; processingDocCount: number; failedDocCount: number }; tenants: readonly { tenantId: string; kbCount: number; docCount: number; chunkCount: number; storageBytes: number }[] }`
+   - `AdminTenantKbDocItem`：在既有脱敏字段基础上补齐 `tenantName: string | null` 与 `kbName: string | null`（严禁含正文/切片/下载链接）。
+   - `KB_QA_IMPORT_TEMPLATE_ITEMS`：只读示例数组（含 2 条真实业务场景示例，覆盖必填 `question`/`answer` 及可选 `similarQuestions`/`effectiveFrom`/`expiresAt` 字段，且单测断言 100% 通过 `KbQaItemInputSchema` 校验），供双端前端生成 `kb-qa-import-template.json` 模板下载。
 
 #### 2.1.2 数据流设计
 
@@ -140,7 +144,7 @@ sequenceDiagram
     UI->>API: POST /files/:fileId/confirm
     API-->>UI: { status: CONFIRMED }
     U->>UI: 点击提交入库
-    UI->>KB: POST documents { storageFileId, duplicatePolicy, ... }
+    UI->>KB: POST documents { storageFileId, duplicatePolicy: 'REJECT', ... }
     alt 正常入库
         KB-->>UI: 201 { status: QUEUED }
         UI->>Poll: 检测到处理中文档 → 启动 4s 静默轮询
@@ -150,8 +154,8 @@ sequenceDiagram
         end
         Poll->>Poll: 全部到达 READY/FAILED/REJECTED_UNSAFE → 自动停表
     else 命中 409 KB_DUPLICATE_DOCUMENT
-        KB-->>UI: 409 { meta: { existingDocumentId } }
-        UI-->>U: 原位提示 COPY-10 + 一键切换「零停机覆盖已有文档」
+        KB-->>UI: 409 { meta: { existingDocumentId, existingDocumentTitle } }
+        UI-->>U: 原位提示已有文档标题(COPY-10) + 选项「零停机覆盖已有文档」(免重传) / 「取消」
     else 命中 403/402 算力不足或配额超限
         KB-->>UI: 403/402 KB_QUOTA_EXCEEDED / BILLING_INSUFFICIENT_CREDITS
         UI-->>U: InlineCallout 提示原因 + 直达 /settings/billing
@@ -176,6 +180,7 @@ sequenceDiagram
 | `/api/v1/admin/kb/platform/:kbId/documents/:docId` | `DELETE` | `admin.kb.manage`；强制 `PLATFORM_TENANT_ID` + `scope='PLATFORM_SHARED'` | Path: `kbId`, `docId` | `ApiResult<{ deleted: true; docId }>` | 非平台库或文档不存在返回 `404` |
 | `/api/v1/admin/kb/platform/:kbId/documents/:docId/retry` | `POST` | `admin.kb.manage`；强制 `PLATFORM_TENANT_ID` + `scope='PLATFORM_SHARED'` | Path: `kbId`, `docId` | `ApiResult<KbDocumentRow>` | 非 `FAILED` 态返回 `409 RESOURCE_CONFLICT` |
 | `/api/v1/admin/kb/tenants/overview`（扩展） | `GET` | `admin.kb.read`；跨租户只读聚合 | 无 | `ApiResult<AdminKbTenantsOverviewDto>`（含 `summary` + `tenants`） | — |
+| `/api/v1/admin/kb/tenants/documents`（扩展） | `GET` | `admin.kb.read`；跨租户只读脱敏 | `AdminListTenantKbDocsQuerySchema`（新增 `keyword?` 支持租户名称模糊或租户 ID 精确筛选，保留 `tenantId?`） | `ApiResult<PagedResult<AdminTenantKbDocItem>>`（每项补齐 `tenantName`、`kbName` 脱敏元信息） | — |
 | `/api/v1/admin/files/presign`（新增） | `POST` | `admin.kb.manage`；强制 `PLATFORM_TENANT_ID`；白名单仅放行 `kb/document`、`kb/image` | `PresignBodySchema`（复用商家端字段） | `ApiResult<PresignFileResult>` | 非白名单场景返回 `403 AUTH_FORBIDDEN`（复用 `AppError.forbidden`）；超限返回 `422 FILE_POLICY_VIOLATION` |
 | `/api/v1/admin/files/:fileId/confirm`（新增） | `POST` | `admin.kb.manage`；强制 `PLATFORM_TENANT_ID` | Path: `fileId` | `ApiResult<ConfirmFileResult>` | 文件不存在返回 `404`；校验失败 `422` |
 | `/api/v1/merchant/kb/:kbId/documents`（扩展） | `GET` | 既有 `authRead` | 新增生效 `keyword`（标题模糊搜索） | 既有 `PagedResult<KbDocumentRow>` | 既有不变 |
@@ -197,7 +202,7 @@ sequenceDiagram
 - **变更内容**：
   1. 5 处 `effectiveFrom` / `expiresAt` 改为 `z.string().datetime({ offset: true }).nullable().optional()`（CHG-04）。
   2. 新增 PRD §8 枚举的中文展示名常量与处理中状态常量集合（`KB_SCOPE_LABELS`、`KB_DOCUMENT_STATUS_LABELS`、`KB_DOCUMENT_PROCESSING_STATUSES`、`KB_REINDEX_ACTIVE_STATUSES` 等）。
-  3. 新增 `KbParentChunkAssetDto` 与 `AdminKbTenantsOverviewDto` 类型导出。
+  3. 新增 `KbParentChunkAssetDto`、`AdminKbTenantsOverviewDto`、`AdminTenantKbDocItem` 类型导出与 `KB_QA_IMPORT_TEMPLATE_ITEMS` 模板常量；`AdminListTenantKbDocsQuerySchema` 新增可选 `keyword`（按租户名称模糊或租户 ID 精确筛选，保留 `tenantId` 向后兼容）。
 
 #### 2.2.2 `packages/core-domains/file` 与 `apps/api/src/modules/file`（CHG-03）
 
@@ -218,11 +223,13 @@ sequenceDiagram
     1. `listDocuments` 参数新增 `keyword?: string`，当 `keyword?.trim()` 非空时转义 `%`、`_`、`\` 后叠加 `ilike(kbDocuments.title, `%${escaped}%`)`。
     2. 既有 `listAssetsByParentIds(tx, tenantId, parentIds)`（见 `kb-document.repository.ts:637-650`，已按 `asc(kbChunkAssets.sortOrder)` 排序且空数组早返回）直接复用，不重复新增。
   - `packages/db/src/repositories/kb.repository.ts`：
-    - `getTenantsOverviewPlatform(tx: PlatformTx)` 增加一次针对 `kb_documents`（`isNull(deletedAt)`）的聚合查询：`count(*) filter (where status in ('QUEUED','PARSING','MODERATION','EMBEDDING'))` 与 `count(*) filter (where status = 'FAILED')` 及总文档数，连同各租户明细一并返回 `{ summary, tenants }`。
+    1. `getTenantsOverviewPlatform(tx: PlatformTx)` 增加一次针对 `kb_documents`（`isNull(deletedAt)`）的聚合查询：`count(*) filter (where status in ('QUEUED','PARSING','MODERATION','EMBEDDING'))` 与 `count(*) filter (where status = 'FAILED')` 及总文档数，连同各租户明细一并返回 `{ summary, tenants }`。
+    2. `listDocumentsPlatform(tx: PlatformTx, filter)` 在 **`count(*)` 与 `items` 两次查询中均显式 `leftJoin(tenants, eq(kbDocuments.tenantId, tenants.id))`**（避免仅在 `items` 联表导致 `count(*)` 报 `missing FROM-clause entry for table "tenants"`），并在 `items` 查询同步 `leftJoin(knowledgeBases, eq(kbDocuments.kbId, knowledgeBases.id))` 补齐 `tenantName: string | null`、`kbName: string | null` 脱敏元信息；当 `filter.keyword?.trim()` 非空时先经 `escapeLikePattern` 转义 `%`/`_`/`\` 再叠加 `or(ilike(tenants.name, pattern), eq(kbDocuments.tenantId, trimmed))`（严禁返回切片原文）。
   - `packages/kb/src/services/kb-management.service.ts`：
     1. `listDocuments` 透传 `query.keyword`。
     2. `listDocChunks` 查出当前页父切片后，直接调用既有 `kbDocumentRepository.listAssetsByParentIds` 并按 `parentChunkId` 组装 `assets: KbParentChunkAssetDto[]`（零 N+1）。
     3. 新增公开方法 `assertPlatformSharedKb(kbId: KbId): Promise<KnowledgeBaseRow>`：在 `PLATFORM_TENANT_ID` 租户事务内查询知识库并显式校验 `kb && kb.scope === 'PLATFORM_SHARED'`，否则抛 `404 KB_NOT_FOUND`。
+    4. `listTenantDocumentsAdmin` 透传 `keyword` 并在脱敏返回项中附带 `tenantName` 与 `kbName`。
   - `apps/api/src/modules/kb/admin-kb.routes.ts`：
     - 补齐 5 个薄路由（`GET /kb/platform/:kbId/documents`、`GET /kb/platform/:kbId/qa`、`PATCH /kb/platform/:kbId/chunks/:chunkId`、`DELETE /kb/platform/:kbId/documents/:docId`、`POST /kb/platform/:kbId/documents/:docId/retry`），每个路由先调用 `await deps.kbManagementService.assertPlatformSharedKb(kbId)`，再复用统一 `buildPlatformCtx(req)` 委托 `KbManagementService`。
 
@@ -256,19 +263,26 @@ sequenceDiagram
         KbSidebarList.tsx               # 左栏 260px：分组（品牌通用/门店专属/已挂载平台库）+ 轻量操作菜单
         KbFormModal.tsx                 # 新建/编辑知识库弹窗（单店老板自动隐藏选店；店长锁定本店）
         KbDocumentsPanel.tsx            # 右栏文档视图：筛选条 + 唯一主按钮 + DataTable(sticky left/right) + 4s 轮询
-        KbUploadDrawer.tsx              # 640px 抽屉：上传文件/图片/纯文本 & 零停机覆盖 + 409 一键切换覆盖 + 算力降级提示
+        KbUploadDrawer.tsx              # 640px 抽屉：上传文件/图片/纯文本 & 零停机覆盖（不常驻重复策略，仅 409 按需弹出覆盖确认）+ 算力降级提示
         KbDocMetaModal.tsx              # 编辑文档标题与有效期（DateRange → +08:00 ISO）
         KbChunksDrawer.tsx              # 640px 抽屉：父切片分页 + 内嵌图缩略/灯箱 + 自有库原位微调/启停（平台/只读库隐藏）
         KbQaPanel.tsx                   # 右栏 Q&A 视图：列表 + 启停 + 导出 JSON/CSV + 640px 批量/单条录入抽屉
         KbPlatformCatalogTab.tsx        # Tab 2：平台行业库目录卡片 + 老板一键挂载/卸载（店长只读轻提示）
-        KbSandboxTab.tsx                # Tab 3：召回测试参数区 + 耗时/高置信标记 + 带图溯源卡片 + 折叠检索诊断
+        KbSandboxTab.tsx                # Tab 3：召回测试参数区 + 耗时/高置信标记 + 匹配度定性/人话命中依据 + 带图溯源 + 「为什么找到这条？」(含原文子片段/归因/微调与转 Q&A)
         KbAnalyticsTab.tsx              # Tab 4：7/30 天 4 张 StatCard + Top 10 零命中/命中双栏 + 一键转标准 Q&A 弹窗
   ```
 - **关键交互与异常降级细节**：
   - **同屏唯一主操作（NFR-02）**：页头右侧不放 `primary` 按钮；左栏顶部「新建知识库」用 `variant="secondary"`；右栏当前视图核心动作（「上传资料」或「新增 Q&A」）为 `variant="primary"`；召回测试「开始测试」为 `variant="primary"`；空态无库时「新建首个知识库」为 `variant="primary"`。
   - **算力与配额降级（BR-04 / COPY-06）**：统一拦截错误码 `KB_QUOTA_EXCEEDED`、`BILLING_INSUFFICIENT_CREDITS`、`TENANT_FROZEN_READONLY`、`CREDIT_ACCOUNT_FROZEN` 或 `action ∈ {'TOPUP_CREDITS', 'UPGRADE_PLAN'}`，原位渲染 `InlineCallout` 附带 `前往订阅与账本`（跳转 `/settings/billing`）。
-  - **重复文档 409 原位恢复（COPY-10）**：在 `KbUploadDrawer` 捕获 `409 KB_DUPLICATE_DOCUMENT`，读取 `err.meta?.existingDocumentId`，展示 `InlineCallout` 提供「切换为零停机覆盖已有文档」按钮，点击后以 `duplicatePolicy: 'OVERWRITE'` 重提（无需用户重传 COS 文件）。
-  - **Q&A 导出下载**：调用 `GET /api/v1/merchant/kb/:kbId/qa/export?format=json|csv` 时使用 `fetch(..., { credentials: 'include' })` 读取 `Blob` 触发浏览器下载，避免 `merchantFetch` 尝试按 JSON 解析 CSV 文本。
+  - **重复文档 409 按需弹出与原位恢复（COPY-10）**：`KbUploadDrawer` 表单**不常驻**「重复文件处理」下拉框，默认以 `duplicatePolicy: 'REJECT'` 提交；仅当捕获 `409 KB_DUPLICATE_DOCUMENT` 时，读取 `err.meta?.existingDocumentId` 与 `err.meta?.existingDocumentTitle`，弹出确认弹窗（`AlertDialog`/`Modal`）提示已有文档标题并提供「零停机覆盖已有文档」与「取消，保留原文档」按钮，点击覆盖后复用已上传 `storageFileId` 以 `duplicatePolicy: 'OVERWRITE'` 秒级重提（无需用户重传 COS 文件）。
+  - **召回测试业务化交付与纠偏边界（FR-07 / 评审 P1-5）**：
+    - `KbSandboxTab` 严禁向商家暴露向量分、全文分、RRF、重排分等原始算法分值；前端纯函数将 `score` 映射为定性标签（`≥0.80` 高度匹配 / `0.50~0.79` 相关参考 / `<0.50` 弱相关），将 `chunkType`、`debug.storeBoosted`、`debug.ftsScore`、`debug.vectorScore` 映射为人话命中依据胶囊；折叠区「为什么找到这条？」展示 `debug.matchedChildSnippet`、自然语言归因总结及「微调该片段」「转为标准 Q&A」快捷纠偏入口。
+    - **权限守卫**：通过父级已加载的知识库列表按 `hit.kbId` 查找元数据并调用 `canWriteKb(roleCtx, kb)`，仅对当前角色可写自有库展示「微调该片段」（`PLATFORM_SHARED` 平台库及店长视角下的 `TENANT_GLOBAL` 品牌通用库一律隐藏，防止误触 403）。
+    - **按切片类型分流编辑（防 QA 静默丢修改且扣费）**：核查 `kb-management.service.ts:656-662`，后端对 `chunkType === 'QA'` 会按 `qaQuestion`/`qaAnswer` 重拼正文并忽略 `body.content`（但提交 `content` 仍会触发 `kb.ingest` 扣费）。因此：`hit.chunkType !== 'QA'`（文本/表格/图注）支持原位微调并提交 `{ content }` 至 `PATCH /kb/:kbId/chunks/:parentChunkId`；`hit.chunkType === 'QA'` **严禁提交 `{ content }`**，点击「微调该片段」直接切换至 Tab 1 选中 `hit.kbId` 的「标准 Q&A」子视图进行完整表单编辑（提交 `qaQuestion`/`qaSimilarQuestions`/`qaAnswer`）。
+    - **「转为标准 Q&A」**：弹窗预填 `question = 当前测试提问`、`answer = hit.content`，目标库下拉复用 `canWriteKb` 仅展示可写自有库，提交固定携带 `sourceChannel: 'manual_upload'`（不与 Tab 4 的 `zero_hit_convert` 混用）。
+  - **Q&A 批量 JSON 导入模板下载与导出下载（D-08）**：
+    - 在 `KbQaPanel` 的 640px 批量录入抽屉 JSON 导入区，提供 `variant="text"` 按钮「下载 JSON 模板」，基于 `@lingshu/shared` 的 `KB_QA_IMPORT_TEMPLATE_ITEMS` 生成格式化 UTF-8 `Blob` 下载 `kb-qa-import-template.json`（零后端请求）；同时支持上传 `.json` 文件或直接粘贴 JSON，提交前逐条用 `KbQaItemInputSchema` 做前端校验并给出行号级可读错误提示（上限 500 条）。
+    - 导出调用 `GET /api/v1/merchant/kb/:kbId/qa/export?format=json|csv` 时使用 `fetch(..., { credentials: 'include' })` 读取 `Blob` 触发浏览器下载，避免 `merchantFetch` 尝试按 JSON 解析 CSV 文本。
 
 #### 2.2.6 `apps/web-admin`（管理端 `/kb` 运营台）
 
@@ -294,7 +308,8 @@ sequenceDiagram
   ```
 - **隐私红线与写权限守卫（BR-06 / BR-07）**：
   - 从 `useAdminSession()` 读取 `permissions.includes('admin.kb.manage')` 作为 `canManage`；无写权限时隐藏或禁用全部写操作按钮并给出提示。
-  - Tab 2 顶部常驻 `InlineCallout` 展示 `COPY-07`；表格列严格限定为：租户 ID、知识库 ID、文档标题、来源类型、状态、文件大小/页数、错误码与脱敏摘要、更新时间、操作列（`sticky: 'right'`，仅「重试」与「重建索引」），绝无查看原文/切片/下载入口。
+  - Tab 2 顶部常驻 `InlineCallout` 展示 `COPY-07`；筛选条支持按**租户名称或租户 ID**与状态筛选；表格列严格限定为：租户（主行 `tenantName`，当 `tenantName` 为空时若 `tenantId === PLATFORM_TENANT_ID` 兜底显示「平台官方」否则显示「未知租户」+ 次行等宽 `tenantId`）、知识库（主行 `kbName ?? '未命名知识库'` + 次行等宽 `kbId`）、文档标题、来源类型、状态、文件大小/页数、错误码与脱敏摘要、更新时间、操作列（`sticky: 'right'`，仅「重试」与「重建索引」），绝无查看原文/切片/下载入口。
+  - `AdminPlatformUploadDrawer` 批量录入官方库 Q&A 的 JSON 模式复用 `@lingshu/shared` 的 `KB_QA_IMPORT_TEMPLATE_ITEMS`，同样提供 `variant="text"`「下载 JSON 模板」按钮（下载 `kb-qa-import-template.json`）、支持上传 `.json` 文件或粘贴文本，并在提交前做 `KbQaItemInputSchema` 校验。
   - `AdminReindexDrawer` 加载 `modelGatewayApi.listModels({ status: 'ACTIVE', modelType: 'embedding' })`，将 `embedding.default`（系统默认路由）置顶，选中具体模型时读取 `model.configJson.defaultDimensions ?? 1024` 作为默认维度，并按 `model.configJson.supportedDimensions`（回退 `[1024, 1536]`）动态渲染可选维度。`billingOwner` 默认 `'PLATFORM'`；切换 `'TENANT'` 时展示醒目 `InlineCallout` 警示将扣除租户算力积分。
 
 ---
@@ -474,6 +489,47 @@ async getTenantsOverviewPlatform(tx: PlatformTx): Promise<AdminKbTenantsOverview
     tenants,
   };
 }
+
+// [设计示意] packages/db/src/repositories/kb.repository.ts — listDocumentsPlatform（P1-6：count 与 items 同步 leftJoin）
+async listDocumentsPlatform(
+  tx: PlatformTx,
+  filter: { tenantId?: TenantId; keyword?: string; status?: KbDocumentStatus; page: number; pageSize: number },
+): Promise<{ items: Array<KbDocumentRow & { tenantName: string | null; kbName: string | null }>; total: number }> {
+  const conds = [isNull(kbDocuments.deletedAt)];
+  if (filter.tenantId) conds.push(eq(kbDocuments.tenantId, filter.tenantId));
+  if (filter.status) conds.push(eq(kbDocuments.status, filter.status));
+  const trimmed = filter.keyword?.trim();
+  if (trimmed) {
+    const pattern = `%${escapeLikePattern(trimmed)}%`;
+    conds.push(or(ilike(tenants.name, pattern), eq(kbDocuments.tenantId, trimmed))!);
+  }
+  const whereClause = and(...conds);
+
+  const [cnt] = await tx
+    .select({ total: sql<number>`count(*)::int` })
+    .from(kbDocuments)
+    .leftJoin(tenants, eq(kbDocuments.tenantId, tenants.id))
+    .where(whereClause);
+
+  const rows = await tx
+    .select({
+      doc: kbDocuments,
+      tenantName: tenants.name,
+      kbName: knowledgeBases.name,
+    })
+    .from(kbDocuments)
+    .leftJoin(tenants, eq(kbDocuments.tenantId, tenants.id))
+    .leftJoin(knowledgeBases, eq(kbDocuments.kbId, knowledgeBases.id))
+    .where(whereClause)
+    .orderBy(desc(kbDocuments.updatedAt))
+    .limit(filter.pageSize)
+    .offset((filter.page - 1) * filter.pageSize);
+
+  return {
+    items: rows.map((r) => ({ ...r.doc, tenantName: r.tenantName ?? null, kbName: r.kbName ?? null })),
+    total: cnt?.total ?? 0,
+  };
+}
 ```
 
 #### 2.3.4 商家端角色权限与单/多店自适应纯函数 + 静默轮询 Hook
@@ -619,13 +675,13 @@ export function resolveCanonicalMimeType(file: Pick<File, 'name' | 'type'>): str
 
 | 任务 | 关联模块/决策 | 变更文件（新增/修改/删除） | 前置依赖 | 交付物与验收条件 |
 | --- | --- | --- | --- | --- |
-| T-01：共享契约与枚举标签 SSOT 补齐 | `@lingshu/shared`（CHG-04） | 修改：`packages/shared/src/kb.ts` | 无 | 5 处有效期支持 `offset: true`；导出中文标签与状态集合、DTO 类型；`pnpm --filter @lingshu/shared typecheck` 通过 |
+| T-01：共享契约与枚举标签 SSOT 补齐 | `@lingshu/shared`（CHG-02、CHG-04、D-08） | 修改：`packages/shared/src/kb.ts` | 无 | 5 处有效期支持 `offset: true`；`AdminListTenantKbDocsQuerySchema` 新增 `keyword`；导出中文标签与状态集合、`KbParentChunkAssetDto`、`AdminKbTenantsOverviewDto`、`AdminTenantKbDocItem` 与 `KB_QA_IMPORT_TEMPLATE_ITEMS`（单测验证模板 100% 通过 `KbQaItemInputSchema`）；`pnpm --filter @lingshu/shared typecheck` 通过 |
 | T-02：文件直传多权限策略与管理端薄路由 | `@lingshu/core-domains/file`、`apps/api`（CHG-03、D-02） | 修改：`packages/core-domains/src/file/file-scene-policy.registry.ts`、`packages/core-domains/src/file/file.service.ts`、`apps/api/src/app.ts`、`apps/api/src/modules/file/public-mock-storage.routes.ts`；新增：`apps/api/src/modules/file/admin-file.routes.ts` | T-01 | `platform_admin` 可通过 `/api/v1/admin/files/presign` & `confirm` 直传 `kb/document` 与 `kb/image`，非白名单场景返回 `403 AUTH_FORBIDDEN`，Mock 上传上限放宽至 `52 MiB`，商家端直传回归正常 |
-| T-03：平台库 5 端点、跨租户汇总与 CHG-04 查询补齐 | `@lingshu/db`、`@lingshu/kb`、`apps/api`（CHG-02、CHG-04、D-01、D-03、D-07） | 修改：`packages/db/src/repositories/kb-document.repository.ts`（仅增 `keyword` 筛选，复用既有 `listAssetsByParentIds`）、`packages/db/src/repositories/kb.repository.ts`、`packages/kb/src/services/kb-management.service.ts`（增 `assertPlatformSharedKb` 与 `listDocChunks` 附带 `assets`）、`apps/api/src/modules/kb/admin-kb.routes.ts`；新增/补充：真实 PG+Redis 集成测试 | T-01、T-02 | 本地真机 PG+Redis 集成测试全绿（验证跨租户及非 `PLATFORM_SHARED` 越权 404、`tenants/overview.summary`、`listDocChunks` 附带 `assets`、`keyword` 筛选、`+08:00` 有效期与测试数据零残留）（AC-08/09、NFR-04） |
+| T-03：平台库 5 端点、跨租户汇总与 CHG-04 查询补齐 | `@lingshu/db`、`@lingshu/kb`、`apps/api`（CHG-02、CHG-04、D-01、D-03、D-07、P1-6） | 修改：`packages/db/src/repositories/kb-document.repository.ts`（仅增 `keyword` 筛选，复用既有 `listAssetsByParentIds`）、`packages/db/src/repositories/kb.repository.ts`（`getTenantsOverviewPlatform` 补 `summary`、`listDocumentsPlatform` 补 `leftJoin(tenants/knowledgeBases)` 含 `count(*)` 联表与 `keyword` 转义过滤）、`packages/kb/src/services/kb-management.service.ts`（增 `assertPlatformSharedKb`、`listDocChunks` 附带 `assets`、`listTenantDocumentsAdmin` 透传 `keyword` 并返回 `tenantName`/`kbName`）、`apps/api/src/modules/kb/admin-kb.routes.ts`；新增/补充：真实 PG+Redis 集成测试 | T-01、T-02 | 本地真机 PG+Redis 集成测试全绿（验证跨租户及非 `PLATFORM_SHARED` 越权 404、`tenants/overview.summary`、`listDocumentsPlatform` 返回 `tenantName`/`kbName` 且按租户名称模糊/ID 精确筛选及分页 `total` 正确、`listDocChunks` 附带 `assets`、`keyword` 筛选、`+08:00` 有效期与测试数据零残留）（AC-08/09、NFR-04） |
 | T-04：`FileUploader` MIME 兜底、非图片预览兼容与上传 Hook 修复 | `@lingshu/ui`、`apps/web-merchant`（D-04） | 修改：`packages/ui/src/file-uploader.tsx`、`packages/ui/src/file-uploader.test.tsx`、`apps/web-merchant/src/hooks/use-file-upload.ts` | T-01 | `.md`/`.csv`/`.docx`/`.xlsx`/`.webp` 友好提示且空 `file.type` 可通过校验；正向 `isImageFile` 白名单避免非图片文档裂图，`onPreview` 可选；`mapFileUploadError` 与 `parseXhrError`(413) 不再硬编码 “10 MB”；`@lingshu/ui` 单测全绿 |
-| T-05：商家端 `/knowledge` 核心工作台（Tab 1 + 路由激活） | `apps/web-merchant`（FR-01~05、CHG-01、D-05、D-06） | 修改：`apps/web-merchant/src/router/routes.tsx`、`apps/web-merchant/src/App.tsx`；新增：`api/kb-api.ts`、`pages/knowledge/{kb-permissions.ts,use-kb-polling.ts,use-kb-asset-preview.ts,MerchantKnowledgePage.tsx}` 及 `components/{KbSidebarList,KbFormModal,KbDocumentsPanel,KbUploadDrawer,KbDocMetaModal,KbChunksDrawer,KbQaPanel}.tsx` | T-03、T-04 | 路由激活且无“违禁词”残余；单/多店与老板/店长权限对齐；多源入库、4s 静默轮询、409 一键覆盖、切片原位微调与附图预览、Q&A 批量导入/导出闭环（AC-01~04） |
-| T-06：商家端平台行业库、召回测试与效果洞察（Tab 2~4） | `apps/web-merchant`（FR-06~08） | 新增：`apps/web-merchant/src/pages/knowledge/components/{KbPlatformCatalogTab,KbSandboxTab,KbAnalyticsTab}.tsx` 及核心纯函数/组件单测 | T-05 | 平台库挂载/卸载（店长只读）、带图溯源召回沙箱（灯箱+折叠诊断）、7/30 天洞察与高频零命中一键转标准 Q&A（`zero_hit_convert`）全部打通（AC-05~07） |
-| T-07：管理端 `/kb` 知识库运营台 | `apps/web-admin`（FR-09~12） | 修改：`apps/web-admin/src/router/routes.tsx`、`apps/web-admin/src/App.tsx`；新增：`api/kb-api.ts`、`api/file-api.ts`、`hooks/use-admin-file-upload.ts`、`pages/kb/AdminKbPage.tsx` 及 `components/{AdminPlatformKbTab,AdminPlatformUploadDrawer,AdminTenantOpsTab,AdminReindexDrawer}.tsx` 与单测 | T-03、T-04 | 侧栏入口紧邻模型网关；平台官方库全生命周期闭环；跨租户脱敏运维严守隐私红线（COPY-07）；Re-index 下拉已启用 `embedding` 模型并读取 `defaultDimensions` / `supportedDimensions`，默认 `PLATFORM` 计费（AC-08~10） |
+| T-05：商家端 `/knowledge` 核心工作台（Tab 1 + 路由激活） | `apps/web-merchant`（FR-01~05、CHG-01、D-05、D-06、D-08） | 修改：`apps/web-merchant/src/router/routes.tsx`、`apps/web-merchant/src/App.tsx`；新增：`api/kb-api.ts`、`pages/knowledge/{kb-permissions.ts,use-kb-polling.ts,use-kb-asset-preview.ts,MerchantKnowledgePage.tsx}` 及 `components/{KbSidebarList,KbFormModal,KbDocumentsPanel,KbUploadDrawer,KbDocMetaModal,KbChunksDrawer,KbQaPanel}.tsx` | T-03、T-04 | 路由激活且无“违禁词”残余；单/多店与老板/店长权限对齐；多源入库、4s 静默轮询、409 按需弹窗展示 `existingDocumentTitle` 一键覆盖、切片原位微调与附图预览、Q&A 批量录入（含「下载 JSON 模板」`kb-qa-import-template.json` 与行级校验）及导出闭环（AC-01~04） |
+| T-06：商家端平台行业库、召回测试与效果洞察（Tab 2~4） | `apps/web-merchant`（FR-06~08、P1-5） | 新增：`apps/web-merchant/src/pages/knowledge/components/{KbPlatformCatalogTab,KbSandboxTab,KbAnalyticsTab}.tsx` 及核心纯函数/组件单测 | T-05 | 平台库挂载/卸载（店长只读）；带图溯源召回沙箱（定性匹配度、人话依据、灯箱、折叠「为什么找到这条？」）；单测覆盖「微调该片段」按 `canWriteKb` 隐藏只读库按钮且 `QA` 切片跳转 Tab 1 Q&A 编辑（严禁提交 `{ content }`）；7/30 天洞察与高频零命中一键转标准 Q&A（`zero_hit_convert`）全部打通（AC-05~07） |
+| T-07：管理端 `/kb` 知识库运营台 | `apps/web-admin`（FR-09~12、D-08） | 修改：`apps/web-admin/src/router/routes.tsx`、`apps/web-admin/src/App.tsx`；新增：`api/kb-api.ts`、`api/file-api.ts`、`hooks/use-admin-file-upload.ts`、`pages/kb/AdminKbPage.tsx` 及 `components/{AdminPlatformKbTab,AdminPlatformUploadDrawer,AdminTenantOpsTab,AdminReindexDrawer}.tsx` 与单测 | T-03、T-04 | 侧栏入口紧邻模型网关；平台官方库全生命周期闭环（含 Q&A 批量导入「下载 JSON 模板」与校验）；跨租户脱敏运维严守隐私红线（COPY-07），租户/知识库列主行展示可读名称（`PLATFORM_TENANT_ID` 兜底「平台官方」）+ 次行等宽 ID，支持名称/ID 筛选；Re-index 下拉已启用 `embedding` 模型并读取 `defaultDimensions` / `supportedDimensions`，默认 `PLATFORM` 计费（AC-08~10） |
 | T-08：全仓门禁、双端构建与 `web-design-guidelines` 离线逐行审计 | 全仓（NFR-01~03） | 无业务功能变更；修复审计发现的 P0/P1 缺陷 | T-05、T-06、T-07 | `pnpm check:constraints`、`pnpm typecheck`、双端 `build` 与单测全绿；按 `.agents/skills/web-design-guidelines/references/command.md` 输出 `file:line` 审计报告且 P0/P1 清零（AC-11） |
 
 ---

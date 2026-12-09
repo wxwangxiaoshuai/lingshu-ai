@@ -1,18 +1,24 @@
 import { useCallback } from 'react';
+import { resolveCanonicalMimeType } from '@lingshu/shared/kb-labels';
 import type { UploadAttempt, UploadedFile } from '@lingshu/ui';
 import { MerchantApiError } from '../api-client';
 import { fileApi, type PresignFileResult } from '../api/file-api';
 
 const FILE_ERROR_COPY: Readonly<Record<string, string>> = {
-  FILE_POLICY_VIOLATION: '文件格式或大小不符合要求，请更换为 10 MB 以内的 JPG、PNG 或 PDF 文件',
+  FILE_POLICY_VIOLATION: '文件格式或大小不符合当前场景要求，请检查后重试',
   FILE_PENDING_LIMIT_EXCEEDED: '待确认上传任务过多，请稍后再试',
   FILE_UPLOAD_VERIFY_FAILED: '文件上传校验未通过，请点击重试',
   STORAGE_PROVIDER_UNAVAILABLE: '文件存储服务暂时繁忙，请稍后重试',
 };
 
 function mapFileUploadError(err: unknown): Error {
-  if (err instanceof MerchantApiError && err.code && FILE_ERROR_COPY[err.code]) {
-    return new Error(FILE_ERROR_COPY[err.code]);
+  if (err instanceof MerchantApiError && err.code) {
+    if (err.code === 'FILE_POLICY_VIOLATION' && err.message.trim().length > 0) {
+      return new Error(err.message);
+    }
+    if (FILE_ERROR_COPY[err.code]) {
+      return new Error(FILE_ERROR_COPY[err.code]);
+    }
   }
   return err instanceof Error ? err : new Error('上传失败，请重试');
 }
@@ -24,7 +30,7 @@ function parseXhrError(xhr: XMLHttpRequest): string {
   } catch {
     // 非 JSON 响应走状态码友好映射
   }
-  if (xhr.status === 413) return '文件超过服务器单次上传上限，请压缩至 10 MB 以内后重试';
+  if (xhr.status === 413) return '文件超过服务器单次上传上限，请压缩后重试';
   if (xhr.status === 403) return '上传凭证已失效或文件类型不匹配，请点击重试';
   if (xhr.status >= 500) return '文件上传服务暂时异常，请稍后点击重试';
   return `文件上传失败（${xhr.status}），请点击重试`;
@@ -105,17 +111,18 @@ export function useFileUpload(scene: { readonly bizDomain: string; readonly bizS
       signal: AbortSignal,
     ): Promise<UploadedFile> => {
       if (signal.aborted) throw aborted();
+      const canonicalMime = resolveCanonicalMimeType(file);
       try {
         if (attempt.putDone && attempt.fileId) {
           await fileApi.confirm(attempt.fileId);
           const previewUrl = await safePreviewUrl(attempt.fileId);
-          return { fileId: attempt.fileId, name: file.name, sizeBytes: file.size, mimeType: file.type, previewUrl };
+          return { fileId: attempt.fileId, name: file.name, sizeBytes: file.size, mimeType: canonicalMime, previewUrl };
         }
         const presign = await fileApi.presign({
           bizDomain: scene.bizDomain,
           bizScene: scene.bizScene,
           fileName: file.name,
-          mimeType: file.type,
+          mimeType: canonicalMime,
           declaredSizeBytes: file.size,
           idempotencyKey: attempt.key,
         });
@@ -126,7 +133,7 @@ export function useFileUpload(scene: { readonly bizDomain: string; readonly bizS
           await fileApi.confirm(presign.fileId);
         }
         const previewUrl = await safePreviewUrl(presign.fileId);
-        return { fileId: presign.fileId, name: file.name, sizeBytes: file.size, mimeType: file.type, previewUrl };
+        return { fileId: presign.fileId, name: file.name, sizeBytes: file.size, mimeType: canonicalMime, previewUrl };
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') throw err;
         throw mapFileUploadError(err);

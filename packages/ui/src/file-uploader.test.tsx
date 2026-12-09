@@ -143,4 +143,46 @@ describe('FileUploader', () => {
     fireEvent.click(screen.getByRole('button', { name: '取消' }));
     expect(onRemove).not.toHaveBeenCalled();
   });
+
+  it('空 MIME 的 .md/.csv 文档按扩展名兜底放行，非图片不渲染 img 裂图且支持省略 onPreview', async () => {
+    const onUpload = vi.fn(async (file: File) => ({
+      fileId: 'file_md',
+      name: file.name,
+      sizeBytes: file.size,
+      mimeType: 'text/markdown',
+      previewUrl: 'https://files.example/manual.md',
+    }));
+    const onRemove = vi.fn();
+    render(
+      <FileUploader
+        label="知识文档"
+        accept={[
+          'application/pdf',
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          'text/markdown',
+          'text/csv',
+        ]}
+        maxSizeBytes={50 * 1024 * 1024}
+        value={[
+          {
+            fileId: 'file_docx',
+            name: 'handbook.docx',
+            sizeBytes: 2048,
+            mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            previewUrl: 'https://files.example/handbook.docx',
+          },
+        ]}
+        maxCount={3}
+        onUpload={onUpload}
+        onRemove={onRemove}
+      />,
+    );
+    // 非图片不渲染 <img>，且未传 onPreview 时隐藏预览按钮
+    expect(document.querySelector('img')).toBeNull();
+    expect(screen.queryByRole('button', { name: '预览 handbook.docx' })).toBeNull();
+
+    // Windows 浏览器 .md 文件 file.type 可能为空
+    pick(new File(['# 标题'], 'guide.md', { type: '' }));
+    await waitFor(() => expect(onUpload).toHaveBeenCalledTimes(1));
+  });
 });

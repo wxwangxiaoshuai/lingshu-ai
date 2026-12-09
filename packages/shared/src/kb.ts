@@ -157,8 +157,8 @@ export const CreateKbDocumentBodySchema = z.object({
   forceOcr: z.boolean().optional(),
   imageParseMode: KbImageParseModeSchema.optional(),
   metadata: KbMetadataSchema.optional(),
-  effectiveFrom: z.string().datetime().nullable().optional(),
-  expiresAt: z.string().datetime().nullable().optional(),
+  effectiveFrom: z.string().datetime({ offset: true }).nullable().optional(),
+  expiresAt: z.string().datetime({ offset: true }).nullable().optional(),
 });
 export type CreateKbDocumentBody = z.infer<typeof CreateKbDocumentBodySchema>;
 
@@ -169,8 +169,8 @@ export const OverrideKbDocumentBodySchema = z.object({
   plainText: z.string().min(1).max(500_000).optional(),
   forceOcr: z.boolean().optional(),
   imageParseMode: KbImageParseModeSchema.optional(),
-  effectiveFrom: z.string().datetime().nullable().optional(),
-  expiresAt: z.string().datetime().nullable().optional(),
+  effectiveFrom: z.string().datetime({ offset: true }).nullable().optional(),
+  expiresAt: z.string().datetime({ offset: true }).nullable().optional(),
 });
 export type OverrideKbDocumentBody = z.infer<typeof OverrideKbDocumentBodySchema>;
 
@@ -178,8 +178,8 @@ export type OverrideKbDocumentBody = z.infer<typeof OverrideKbDocumentBodySchema
 export const UpdateKbDocumentBodySchema = z.object({
   title: z.string().trim().min(1).max(200).optional(),
   metadata: KbMetadataSchema.optional(),
-  effectiveFrom: z.string().datetime().nullable().optional(),
-  expiresAt: z.string().datetime().nullable().optional(),
+  effectiveFrom: z.string().datetime({ offset: true }).nullable().optional(),
+  expiresAt: z.string().datetime({ offset: true }).nullable().optional(),
 });
 export type UpdateKbDocumentBody = z.infer<typeof UpdateKbDocumentBodySchema>;
 
@@ -190,8 +190,8 @@ export const KbQaItemInputSchema = z.object({
   answer: z.string().trim().min(1, '标准答不能为空').max(10_000),
   attachmentFileIds: z.array(FileIdSchema).max(10).default([]),
   metadata: KbMetadataSchema.optional(),
-  effectiveFrom: z.string().datetime().nullable().optional(),
-  expiresAt: z.string().datetime().nullable().optional(),
+  effectiveFrom: z.string().datetime({ offset: true }).nullable().optional(),
+  expiresAt: z.string().datetime({ offset: true }).nullable().optional(),
 });
 export type KbQaItemInput = z.infer<typeof KbQaItemInputSchema>;
 
@@ -212,8 +212,8 @@ export const UpdateKbChunkBodySchema = z.object({
   qaAnswer: z.string().trim().min(1).max(10_000).optional(),
   isEnabled: z.boolean().optional(),
   metadata: KbMetadataSchema.optional(),
-  effectiveFrom: z.string().datetime().nullable().optional(),
-  expiresAt: z.string().datetime().nullable().optional(),
+  effectiveFrom: z.string().datetime({ offset: true }).nullable().optional(),
+  expiresAt: z.string().datetime({ offset: true }).nullable().optional(),
 });
 export type UpdateKbChunkBody = z.infer<typeof UpdateKbChunkBodySchema>;
 
@@ -244,6 +244,7 @@ export type TriggerKbReindexBody = z.infer<typeof TriggerKbReindexBodySchema>;
 /** 管理端跨租户异常文档筛选查询 */
 export const AdminListTenantKbDocsQuerySchema = z.object({
   tenantId: TenantIdSchema.optional(),
+  keyword: z.string().trim().max(100).optional(),
   status: KbDocumentStatusSchema.optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(50).default(20),

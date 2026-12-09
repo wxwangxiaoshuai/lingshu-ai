@@ -2,7 +2,7 @@
 
 | 项 | 值 |
 |---|---|
-| Phase | draft |
+| Phase | done |
 | Profile | standard |
 | 优先级 | P1 |
 | 负责人 | wangxing |
@@ -29,5 +29,7 @@ Wave 2 底座 976（W2-4 @lingshu/kb）已完成后端双端隔离 API（商家�
 - [素材索引](context/_INDEX.md)
 - [产品规格 PRD](spec/PRD.md)（有效需求与验收唯一维护源，Profile: standard）
 - [双端交互静态原型](spec/prototype/index.html)
-- [技术方案](design/TECH_DESIGN.md)（Profile: standard，待评审）
+- [技术方案](design/TECH_DESIGN.md)（Profile: standard）
 - [技术方案 HTML 审阅版](design/TECH_DESIGN.html)
+- [方案评审报告](review/design_review.md)
+- [代码审查报告](review/code_review.md)（Round 2 复评通过）

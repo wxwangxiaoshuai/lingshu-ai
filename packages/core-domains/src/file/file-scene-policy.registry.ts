@@ -11,6 +11,8 @@ export interface FileScenePolicy {
   /** 上传模式：默认 CLIENT_PRESIGN；设为 SERVER_ONLY 时拒绝客户端 presignUpload/confirmUpload */
   readonly uploadMode?: FileSceneUploadMode;
   readonly requiredPermission?: PermissionCode;
+  /** 多权限白名单（满足任一即可放行，优先级高于 requiredPermission） */
+  readonly requiredPermissions?: readonly PermissionCode[];
   /** 单租户未过期活跃 PENDING 文件上限（默认 50，防恶意刷预签名） */
   readonly maxPendingPerTenant?: number;
   /** 预签名有效期（秒，默认 900） */

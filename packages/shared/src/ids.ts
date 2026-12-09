@@ -1,5 +1,19 @@
-import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
+
+/** 跨端安全随机字节（同时兼容 Node 24 与浏览器 Web Crypto，避免引入 node:crypto 破坏前端打包） */
+function getRandomBytes(length: number): Uint8Array {
+  const buf = new Uint8Array(length);
+  globalThis.crypto.getRandomValues(buf);
+  return buf;
+}
+
+function bytesToHex(bytes: Uint8Array): string {
+  let out = '';
+  for (let i = 0; i < bytes.length; i++) {
+    out += bytes[i]!.toString(16).padStart(2, '0');
+  }
+  return out;
+}
 
 /** Branded ID 类型工具：在编译期防止不同业务主键互相混传（兼容 declaration emit） */
 export interface BrandTag<B extends string> {
@@ -142,7 +156,7 @@ export const KbSearchLogIdSchema = brandedIdSchema<KbSearchLogId>('kbl', '知识
  */
 export function createPrefixedId<T extends string>(prefix: string): T {
   const ts = Date.now().toString(36);
-  const rand = randomBytes(8).toString('hex');
+  const rand = bytesToHex(getRandomBytes(8));
   return `${prefix}_${ts}${rand}` as T;
 }
 
@@ -163,7 +177,7 @@ export function createOrderNo(now: Date = new Date()): OrderId {
     String(cst.getUTCMinutes()).padStart(2, '0'),
     String(cst.getUTCSeconds()).padStart(2, '0'),
   ].join('');
-  const bytes = randomBytes(6);
+  const bytes = getRandomBytes(6);
   let nonce = '';
   for (let i = 0; i < 6; i++) {
     nonce += ORDER_NONCE_ALPHABET[bytes[i]! & 31]!;

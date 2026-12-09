@@ -14,11 +14,13 @@ import {
   type CreatePlatformKbBody,
   type FileId,
   type JobQueuePort,
+  type KbChunkAssetId,
   type KbCleanupDeletedJobPayload,
   type KbDocumentId,
   type KbDocumentStatus,
   type KbId,
   type KbIngestJobPayload,
+  type KbParentChunkAssetDto,
   type KbParentChunkId,
   type Logger,
   type OverrideKbDocumentBody,
@@ -317,7 +319,10 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
             code: 'KB_DUPLICATE_DOCUMENT',
             httpStatus: 409,
             message: '知识库中已存在相同内容的文档，如需覆盖请指定 duplicatePolicy=OVERWRITE',
-            meta: { existingDocumentId: existingDup.id },
+            meta: {
+              existingDocumentId: existingDup.id,
+              existingDocumentTitle: existingDup.title,
+            },
           });
         }
         return this.overrideDocument(ctx, kbId, existingDup.id as KbDocumentId, {
@@ -457,7 +462,7 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
     async listDocuments(
       ctx: TenantContext,
       kbId: KbId,
-      query: { status?: KbDocumentStatus; page: number; pageSize: number },
+      query: { status?: KbDocumentStatus; keyword?: string; page: number; pageSize: number },
     ) {
       const kb = await this.getKbDetail(ctx, kbId);
       const targetTenantId = kb.tenantId as TenantId;
@@ -607,7 +612,34 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
           throw AppError.of({ code: 'KB_DOCUMENT_NOT_FOUND', httpStatus: 404, message: '文档不存在' });
         }
         const ver = doc.activeVersion > 0 ? doc.activeVersion : doc.latestVersion;
-        return kbDocumentRepository.listParentChunksByDoc(tx, targetTenantId, docId, ver, page, pageSize);
+        const { items, total } = await kbDocumentRepository.listParentChunksByDoc(
+          tx,
+          targetTenantId,
+          docId,
+          ver,
+          page,
+          pageSize,
+        );
+        const assets = await kbDocumentRepository.listAssetsByParentIds(
+          tx,
+          targetTenantId,
+          items.map((c) => c.id as KbParentChunkId),
+        );
+        const assetMap = new Map<string, KbParentChunkAssetDto[]>();
+        for (const a of assets) {
+          const list = assetMap.get(a.parentChunkId) ?? [];
+          list.push({
+            id: a.id as KbChunkAssetId,
+            mediaType: a.mediaType,
+            caption: a.caption,
+            pageNo: a.pageNo,
+          });
+          assetMap.set(a.parentChunkId, list);
+        }
+        return {
+          total,
+          items: items.map((c) => ({ ...c, assets: assetMap.get(c.id) ?? [] })),
+        };
       });
     },
 
@@ -896,12 +928,24 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
       });
     },
 
+    /** 显式断言目标知识库属于平台官方行业库（防管理端路由越权访问租户私域库） */
+    async assertPlatformSharedKb(kbId: KbId): Promise<KnowledgeBaseRow> {
+      const kb = await withTenantTransaction(deps.db, PLATFORM_TENANT_ID, (tx) =>
+        kbRepository.findById(tx, PLATFORM_TENANT_ID, kbId),
+      );
+      if (!kb || kb.scope !== 'PLATFORM_SHARED') {
+        throw AppError.of({ code: 'KB_NOT_FOUND', httpStatus: 404, message: '平台知识库不存在' });
+      }
+      return kb;
+    },
+
     async getTenantsOverviewAdmin() {
       return withPlatformAdminTransaction(deps.db, (tx) => kbRepository.getTenantsOverviewPlatform(tx));
     },
 
     async listTenantDocumentsAdmin(filter: {
       tenantId?: TenantId;
+      keyword?: string;
       status?: KbDocumentStatus;
       page: number;
       pageSize: number;
@@ -914,7 +958,9 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
           items: res.items.map((d) => ({
             id: d.id,
             tenantId: d.tenantId,
+            tenantName: d.tenantName,
             kbId: d.kbId,
+            kbName: d.kbName,
             title: d.title,
             sourceType: d.sourceType,
             status: d.status,

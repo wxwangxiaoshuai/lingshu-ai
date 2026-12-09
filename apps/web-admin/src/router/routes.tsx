@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import {
   Activity,
   Bell,
+  BookOpen,
   Bot,
   Building2,
   Cpu,
@@ -115,6 +116,15 @@ export const ADMIN_NAV_GROUPS: readonly AdminNavGroupMeta[] = [
         description: '管理模型渠道、智能路由策略、原位配价与运行大盘。',
         icon: <Cpu className="h-4 w-4" strokeWidth={1.75} />,
         requiredPermissions: ['admin.model_gateway.read'],
+        implemented: true,
+      },
+      {
+        id: 'kb',
+        label: '知识库',
+        path: '/kb',
+        description: '维护平台官方行业知识库，观测跨租户解析状态与向量索引重建。',
+        icon: <BookOpen className="h-4 w-4" strokeWidth={1.75} />,
+        requiredPermissions: ['admin.kb.read'],
         implemented: true,
       },
       {

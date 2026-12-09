@@ -1,5 +1,6 @@
-import { and, desc, eq, ilike, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, ilike, inArray, isNull, or, sql } from 'drizzle-orm';
 import type {
+  AdminKbTenantsOverviewDto,
   KbDocumentStatus,
   KbId,
   KbMetadata,
@@ -25,7 +26,12 @@ import {
   type KbTenantMountRow,
   type KnowledgeBaseRow,
 } from '../schema/kb.js';
+import { tenants } from '../schema/tenant.js';
 import { tenantWhere } from '../tenant-scope.js';
+
+function escapeLikePattern(raw: string): string {
+  return raw.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+}
 
 /** 知识库主表、平台库挂载与 Re-index 任务仓储（严格显式 tenantId 与 PlatformTx 隔离） */
 export const kbRepository = {
@@ -272,17 +278,10 @@ export const kbRepository = {
     return row ?? null;
   },
 
-  /** 管理端跨租户：聚合租户知识库运行态概览 */
-  async getTenantsOverviewPlatform(tx: PlatformTx): Promise<
-    Array<{
-      tenantId: string;
-      kbCount: number;
-      docCount: number;
-      chunkCount: number;
-      storageBytes: number;
-    }>
-  > {
-    const rows = await tx
+  /** 管理端跨租户：聚合租户知识库运行态概览（含全局 summary 与各租户明细） */
+  async getTenantsOverviewPlatform(tx: PlatformTx): Promise<AdminKbTenantsOverviewDto> {
+    // 同一 pg 事务连接上顺序执行，避免触发 pg@9 并发查询弃用警告
+    const tenantRows = await tx
       .select({
         tenantId: knowledgeBases.tenantId,
         kbCount: sql<number>`count(*)::int`,
@@ -293,27 +292,73 @@ export const kbRepository = {
       .from(knowledgeBases)
       .where(isNull(knowledgeBases.deletedAt))
       .groupBy(knowledgeBases.tenantId);
-    return rows.map((r) => ({ ...r, storageBytes: Number(r.storageBytes) }));
+
+    const docSummaryRows = await tx
+      .select({
+        totalDocs: sql<number>`count(*)::int`,
+        processingDocCount: sql<number>`count(*) filter (where ${kbDocuments.status} in ('QUEUED','PARSING','MODERATION','EMBEDDING'))::int`,
+        failedDocCount: sql<number>`count(*) filter (where ${kbDocuments.status} = 'FAILED')::int`,
+      })
+      .from(kbDocuments)
+      .where(isNull(kbDocuments.deletedAt));
+
+    const tenantList = tenantRows.map((r) => ({ ...r, storageBytes: Number(r.storageBytes) }));
+    const totalKbs = tenantList.reduce((sum, t) => sum + t.kbCount, 0);
+    const docRow = docSummaryRows[0];
+    return {
+      summary: {
+        totalKbs,
+        totalDocs: docRow?.totalDocs ?? 0,
+        processingDocCount: docRow?.processingDocCount ?? 0,
+        failedDocCount: docRow?.failedDocCount ?? 0,
+      },
+      tenants: tenantList,
+    };
   },
 
-  /** 管理端跨租户：分页查询异常入库文档清单（严禁返回切片原文） */
+  /** 管理端跨租户：分页查询脱敏文档清单（含租户/知识库可读名称，严禁返回切片原文） */
   async listDocumentsPlatform(
     tx: PlatformTx,
-    filter: { tenantId?: TenantId; status?: KbDocumentStatus; page: number; pageSize: number },
-  ): Promise<{ items: KbDocumentRow[]; total: number }> {
+    filter: { tenantId?: TenantId; keyword?: string; status?: KbDocumentStatus; page: number; pageSize: number },
+  ): Promise<{ items: Array<KbDocumentRow & { tenantName: string | null; kbName: string | null }>; total: number }> {
     const conds = [isNull(kbDocuments.deletedAt)];
     if (filter.tenantId) conds.push(eq(kbDocuments.tenantId, filter.tenantId));
     if (filter.status) conds.push(eq(kbDocuments.status, filter.status));
+    const trimmed = filter.keyword?.trim();
+    if (trimmed) {
+      const pattern = `%${escapeLikePattern(trimmed)}%`;
+      conds.push(or(ilike(tenants.name, pattern), eq(kbDocuments.tenantId, trimmed))!);
+    }
     const whereClause = and(...conds);
-    const [cnt] = await tx.select({ total: sql<number>`count(*)::int` }).from(kbDocuments).where(whereClause);
-    const items = await tx
-      .select()
+
+    const [cnt] = await tx
+      .select({ total: sql<number>`count(*)::int` })
       .from(kbDocuments)
+      .leftJoin(tenants, eq(kbDocuments.tenantId, tenants.id))
+      .where(whereClause);
+
+    const rows = await tx
+      .select({
+        doc: kbDocuments,
+        tenantName: tenants.name,
+        kbName: knowledgeBases.name,
+      })
+      .from(kbDocuments)
+      .leftJoin(tenants, eq(kbDocuments.tenantId, tenants.id))
+      .leftJoin(knowledgeBases, eq(kbDocuments.kbId, knowledgeBases.id))
       .where(whereClause)
       .orderBy(desc(kbDocuments.updatedAt))
       .limit(filter.pageSize)
       .offset((filter.page - 1) * filter.pageSize);
-    return { items, total: cnt?.total ?? 0 };
+
+    return {
+      items: rows.map((r) => ({
+        ...r.doc,
+        tenantName: r.tenantName ?? null,
+        kbName: r.kbName ?? null,
+      })),
+      total: cnt?.total ?? 0,
+    };
   },
 
   /** 管理端/商家端：检索观测汇总（7/30 天） */

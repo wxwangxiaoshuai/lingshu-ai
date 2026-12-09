@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, isNull, lt, sql } from 'drizzle-orm';
 import type {
   FileId,
   KbAssetMediaType,
@@ -29,6 +29,10 @@ import {
   type KbParentChunkRow,
 } from '../schema/kb.js';
 import { tenantWhere } from '../tenant-scope.js';
+
+function escapeLikePattern(raw: string): string {
+  return raw.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+}
 
 /** 知识文档、父/子切片、多模态资产与多版本向量仓储 */
 export const kbDocumentRepository = {
@@ -112,11 +116,16 @@ export const kbDocumentRepository = {
     tx: AnyDbTx,
     tenantId: TenantId,
     kbId: KbId,
-    filter: { status?: KbDocumentStatus; sourceType?: KbSourceType; page: number; pageSize: number },
+    filter: { status?: KbDocumentStatus; sourceType?: KbSourceType; keyword?: string; page: number; pageSize: number },
   ): Promise<{ items: KbDocumentRow[]; total: number }> {
     const conds = [eq(kbDocuments.kbId, kbId), isNull(kbDocuments.deletedAt)];
     if (filter.status) conds.push(eq(kbDocuments.status, filter.status));
     if (filter.sourceType) conds.push(eq(kbDocuments.sourceType, filter.sourceType));
+    const trimmed = filter.keyword?.trim();
+    if (trimmed) {
+      const pattern = `%${escapeLikePattern(trimmed)}%`;
+      conds.push(ilike(kbDocuments.title, pattern));
+    }
     const whereClause = tenantWhere(kbDocuments, tenantId, ...conds);
     const [cnt] = await tx.select({ total: sql<number>`count(*)::int` }).from(kbDocuments).where(whereClause);
     const items = await tx

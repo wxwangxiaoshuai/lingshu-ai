@@ -123,7 +123,7 @@
 
         <section id="contract">
           <h2><span data-icon="database" aria-hidden="true"></span>契约与数据结构变更</h2>
-          <p>本次不新增数据表，仅扩展共享校验契约、枚举中文映射 SSOT 与 7 个新增/增强控制面端点。</p>
+          <p>本次不新增数据表，仅扩展共享校验契约、枚举中文映射与 Q&amp;A 导入模板 SSOT，以及 8 个新增/增强控制面端点。</p>
           <div class="table-wrap">
             <table>
               <thead>
@@ -152,6 +152,12 @@
                   <td><code>admin.kb.read</code>（<code>PlatformTx</code> 只读聚合）</td>
                   <td>无入参</td>
                   <td>返回 <code>{ summary: { totalKbs, totalDocs, processingDocCount, failedDocCount }, tenants }</code></td>
+                </tr>
+                <tr>
+                  <td><code>GET /admin/kb/tenants/documents</code>（扩展）</td>
+                  <td><code>admin.kb.read</code>（<code>PlatformTx</code> 跨租户只读脱敏）</td>
+                  <td>新增 <code>keyword?</code>（租户名称模糊 / 租户 ID 精确，保留 <code>tenantId?</code>）；<code>count(*)</code> 与 <code>items</code> 同步 <code>leftJoin(tenants)</code></td>
+                  <td>每项补齐 <code>tenantName</code>、<code>kbName</code>（<code>string | null</code>，<code>tn_platform</code> 前端兜底「平台官方」），严禁返回正文/切片</td>
                 </tr>
                 <tr>
                   <td><code>POST /admin/files/presign</code><br><code>POST /admin/files/:fileId/confirm</code></td>
@@ -193,7 +199,7 @@
   UI-&gt;&gt;COS: XHR PUT (实时进度条)
   UI-&gt;&gt;API: POST /files/:fileId/confirm
   U-&gt;&gt;UI: 提交入库
-  UI-&gt;&gt;KB: POST documents
+  UI-&gt;&gt;KB: POST documents (duplicatePolicy: REJECT)
   alt 正常入库
     KB--&gt;&gt;UI: 201 QUEUED
     loop 存在非终态文档且页面可见
@@ -202,8 +208,8 @@
     end
     Poll-&gt;&gt;Poll: 全部到达终态自动停表
   else 重复文档 409
-    KB--&gt;&gt;UI: 409 KB_DUPLICATE_DOCUMENT
-    UI--&gt;&gt;U: 原位提示并一键切换 OVERWRITE 零停机覆盖
+    KB--&gt;&gt;UI: 409 KB_DUPLICATE_DOCUMENT (existingDocumentId, existingDocumentTitle)
+    UI--&gt;&gt;U: 原位弹窗提示已有文档标题 + 一键零停机覆盖(复用 storageFileId 免重传) / 取消
   else 配额或算力不足 403/402
     KB--&gt;&gt;UI: KB_QUOTA_EXCEEDED / BILLING_INSUFFICIENT_CREDITS
     UI--&gt;&gt;U: InlineCallout 附直达 /settings/billing
@@ -226,8 +232,8 @@
               <tbody>
                 <tr>
                   <td><code>packages/shared/src/kb.ts</code></td>
-                  <td>放宽 5 处有效期 <code>datetime({ offset: true })</code>；集中导出 8 组中文枚举标签与状态集合、切片附件及概览汇总 DTO。</td>
-                  <td>双端共用标签 SSOT，避免页面层各自硬编码枚举中文。</td>
+                  <td>放宽 5 处有效期 <code>datetime({ offset: true })</code>；<code>AdminListTenantKbDocsQuerySchema</code> 增 <code>keyword</code>；集中导出 8 组中文枚举标签、切片附件、概览与跨租户文档 DTO，以及 <code>KB_QA_IMPORT_TEMPLATE_ITEMS</code> 导入模板常量。</td>
+                  <td>双端共用标签与 Q&amp;A JSON 导入模板 SSOT，纯前端 Blob 下载模板（零后端路由）且单测确保模板 100% 通过 <code>KbQaItemInputSchema</code>。</td>
                 </tr>
                 <tr>
                   <td><code>packages/core-domains/file</code> + <code>admin-file.routes.ts</code></td>
@@ -236,7 +242,7 @@
                 </tr>
                 <tr>
                   <td><code>packages/db</code> + <code>packages/kb</code> + <code>admin-kb.routes.ts</code></td>
-                  <td>直接复用既有 <code>listAssetsByParentIds</code>（<code>sortOrder</code> 升序）；补齐 <code>keyword</code> 模糊检索、跨租户健康汇总、<code>assertPlatformSharedKb</code> 显式作用域断言与 5 个平台库薄路由。</td>
+                  <td>直接复用既有 <code>listAssetsByParentIds</code>（<code>sortOrder</code> 升序）；补齐 <code>keyword</code> 模糊检索、跨租户健康汇总、<code>listDocumentsPlatform</code> 双联表补齐 <code>tenantName</code>/<code>kbName</code>（<code>count(*)</code> 同步 <code>leftJoin(tenants)</code>）、<code>assertPlatformSharedKb</code> 显式作用域断言与 5 个平台库薄路由。</td>
                   <td>薄路由前置断言 <code>scope === 'PLATFORM_SHARED'</code> 后直接复用 <code>KbManagementService</code>，省去重复业务编排与双份测试成本。</td>
                 </tr>
                 <tr>
@@ -246,12 +252,12 @@
                 </tr>
                 <tr>
                   <td><code>apps/web-merchant</code>（<code>/knowledge</code>）</td>
-                  <td>激活路由并清理“违禁词”残余文案；拆分为 10 个 ≤300 行子组件，纯函数 <code>kb-permissions.ts</code> 同构后端角色与单/多店边界；<code>useKbAssetPreview</code> 组件级缓存签名 URL。</td>
-                  <td>单店老板折叠门店分组；店长锁定本门店可写、对品牌通用与平台库只读，避免误触 403。</td>
+                  <td>激活路由并清理“违禁词”残余文案；拆分为 10 个 ≤300 行子组件，纯函数 <code>kb-permissions.ts</code> 同构后端角色与单/多店边界；召回测试去算法分值并提供「为什么找到这条？」与快捷纠偏；Q&amp;A 批量导入提供「下载 JSON 模板」与行级校验；<code>useKbAssetPreview</code> 组件级缓存签名 URL。</td>
+                  <td>单店老板折叠门店分组；店长锁定本门店可写、对品牌通用与平台库只读；召回「微调该片段」按 <code>canWriteKb</code> 显隐且 <code>QA</code> 切片跳转 Tab 1 编辑（严禁提交 <code>{ content }</code> 防扣费丢修改）。</td>
                 </tr>
                 <tr>
                   <td><code>apps/web-admin</code>（<code>/kb</code>）</td>
-                  <td>「AI 能力与运行」下紧邻模型网关新增入口；Tab 1 维护官方库，Tab 2 严格脱敏展示与重试，Re-index 抽屉复用模型网关 <code>status=ACTIVE&amp;modelType=embedding</code>，按 <code>defaultDimensions</code> / <code>supportedDimensions</code> 联动维度并置顶 <code>embedding.default</code>。</td>
+                  <td>「AI 能力与运行」下紧邻模型网关新增入口；Tab 1 维护官方库（含 Q&amp;A 批量导入「下载 JSON 模板」），Tab 2 严格脱敏展示（租户/知识库主行可读名称 + 次行等宽 ID，<code>PLATFORM_TENANT_ID</code> 兜底「平台官方」），Re-index 抽屉复用模型网关 <code>status=ACTIVE&amp;modelType=embedding</code>，按 <code>defaultDimensions</code> / <code>supportedDimensions</code> 联动维度并置顶 <code>embedding.default</code>。</td>
                   <td>计费归属默认 <code>PLATFORM</code>，切换 <code>TENANT</code> 弹出醒目警示；模型网关为空仍可走默认路由。</td>
                 </tr>
               </tbody>
@@ -261,15 +267,15 @@
 
         <section id="code">
           <h2><span data-icon="code" aria-hidden="true"></span>变更文件清单与核心设计代码</h2>
-          <pre><code class="language-diff">! packages/shared/src/kb.ts                                    # 5 处有效期 offset:true + 中文枚举标签与 DTO SSOT
+          <pre><code class="language-diff">! packages/shared/src/kb.ts                                    # 5 处有效期 offset:true + 中文枚举标签、DTO 与 Q&amp;A JSON 导入模板 SSOT
 ! packages/core-domains/src/file/file-scene-policy.registry.ts # 扩展 FileScenePolicy.requiredPermissions
 ! packages/core-domains/src/file/file.service.ts               # presignUpload 多权限 OR 校验
 + apps/api/src/modules/file/admin-file.routes.ts               # 管理端白名单受控直传薄路由 (kb/document|image)
 ! apps/api/src/app.ts                                          # 升级 kb 文件策略多权限并注册管理端文件路由
 ! apps/api/src/modules/file/public-mock-storage.routes.ts      # 本地 Mock 上传上限放宽至 52 MiB（支持 50MB 文档联调）
 ! packages/db/src/repositories/kb-document.repository.ts       # listDocuments 新增 keyword 筛选（复用既有 listAssetsByParentIds）
-! packages/db/src/repositories/kb.repository.ts                # getTenantsOverviewPlatform 跨租户健康汇总
-! packages/kb/src/services/kb-management.service.ts            # 新增 assertPlatformSharedKb + listDocChunks 批量组装 assets + keyword 透传
+! packages/db/src/repositories/kb.repository.ts                # getTenantsOverviewPlatform 健康汇总 + listDocumentsPlatform 双联表 tenantName/kbName 与 keyword 筛选
+! packages/kb/src/services/kb-management.service.ts            # 新增 assertPlatformSharedKb + listDocChunks 批量组装 assets + listTenantDocumentsAdmin 补可读名称
 ! apps/api/src/modules/kb/admin-kb.routes.ts                   # 补齐 5 个平台官方库薄路由（统一前置 assertPlatformSharedKb）
 ! packages/ui/src/file-uploader.tsx                            # MIME 扩展名兜底 + 正向 isImageFile 白名单预览 + onPreview 可选（零新增导出）
 ! apps/web-merchant/src/hooks/use-file-upload.ts               # 规范化 MIME + 透出后端错误文案 + 修复 413 硬编码 10 MB
@@ -338,7 +344,16 @@ const [tenantRows, docSummaryRows] = await Promise.all([
     processingDocCount: sql&lt;number&gt;`count(*) filter (where ${kbDocuments.status} in ('QUEUED','PARSING','MODERATION','EMBEDDING'))::int`,
     failedDocCount: sql&lt;number&gt;`count(*) filter (where ${kbDocuments.status} = 'FAILED')::int`,
   }).from(kbDocuments).where(isNull(kbDocuments.deletedAt)),
-]);</code></pre>
+]);
+
+// [拟议代码] listDocumentsPlatform — count(*) 与 items 同步 leftJoin(tenants)，支持名称模糊 / ID 精确筛选
+const [cnt] = await tx.select({ total: sql&lt;number&gt;`count(*)::int` })
+  .from(kbDocuments).leftJoin(tenants, eq(kbDocuments.tenantId, tenants.id)).where(whereClause);
+const rows = await tx.select({ doc: kbDocuments, tenantName: tenants.name, kbName: knowledgeBases.name })
+  .from(kbDocuments)
+  .leftJoin(tenants, eq(kbDocuments.tenantId, tenants.id))
+  .leftJoin(knowledgeBases, eq(kbDocuments.kbId, knowledgeBases.id))
+  .where(whereClause).orderBy(desc(kbDocuments.updatedAt)).limit(filter.pageSize).offset((filter.page - 1) * filter.pageSize);</code></pre>
             </div>
             <div role="tabpanel" hidden>
               <pre><code class="language-typescript">// [拟议代码] apps/web-merchant/src/pages/knowledge/kb-permissions.ts

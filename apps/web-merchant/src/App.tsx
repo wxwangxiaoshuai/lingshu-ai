@@ -16,6 +16,7 @@ import { MerchantOrdersPage } from './pages/orders/MerchantOrdersPage';
 import { MerchantBillingPage } from './pages/billing/MerchantBillingPage';
 import { MerchantKybPage } from './pages/kyb/MerchantKybPage';
 import { MerchantCompliancePage } from './pages/compliance/MerchantCompliancePage';
+import { MerchantKnowledgePage } from './pages/knowledge/MerchantKnowledgePage';
 import { MerchantNotFoundPage, MerchantRouteGuard } from './router/route-guard';
 import { MERCHANT_PRIMARY_ROUTES, MERCHANT_SETTINGS_ROUTES } from './router/routes';
 import { useMerchantSession } from './session/merchant-session';
@@ -146,7 +147,11 @@ function ReachCapabilityCard(props: {
 
 export function App() {
   const placeholderPrimaryRoutes = MERCHANT_PRIMARY_ROUTES.filter(
-    (route) => route.id !== 'workbench' && route.id !== 'settings' && route.id !== 'reach',
+    (route) =>
+      route.id !== 'workbench' &&
+      route.id !== 'settings' &&
+      route.id !== 'reach' &&
+      route.id !== 'knowledge',
   );
   const reachRoute = MERCHANT_PRIMARY_ROUTES.find((route) => route.id === 'reach');
 
@@ -185,6 +190,15 @@ export function App() {
               }
             />
           ) : null}
+
+          <Route
+            path="/knowledge"
+            element={
+              <MerchantRouteGuard requiredPermissions={['kb.manage']}>
+                <MerchantKnowledgePage />
+              </MerchantRouteGuard>
+            }
+          />
 
           {placeholderPrimaryRoutes.map((route) => (
             <Route
