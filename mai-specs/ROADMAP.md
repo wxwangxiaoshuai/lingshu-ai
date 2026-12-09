@@ -5,6 +5,7 @@
 | 需求 | 标题 | 规格 | 优先级 | 说明 |
 |---|---|---|---|---|
 | 972 | [DSH 多租户 Agent Runtime 宿主内核、流式网关与基础持久化（W2-5a）](972-agent-runtime-core-and-sse/BRIEF.md) | standard | P1 | Wave 2（W2-5a）Agent Runtime 底层核心：精选 deepseek-harness Headless Core + Seam 包构建无状态独立进程 apps/agent-worker 与 packages/dsh-plugins，落库 agent_sessions（预埋 W2-6 谱系字段）与 agent_runs（含用户主动中断时机与 4 维运行指标），落地 tenant-context/llm-model-runtime/session-pg-cos（Redis 写锁 + PG + 993 COS JSONL.zstd）/harness-guard 四大插件、Cache-Friendly 5 层上下文工程与两级 Compaction、Tool Plane（kb_search/合规工具 + MCP 与 Sandbox Seam 预留）及 apps/api SSE ↔ Redis Stream 跨实例断线续流网关。 |
+| 971 | [分级 HITL 挂起恢复、可配置数字员工/技能/偏好记忆与回放观测（W2-5b）](971-agent-hitl-presets-skills-and-replay/BRIEF.md) | standard | P1 | Wave 2（W2-5b）承接 972（W2-5a）DSH 多租户 Runtime 核心：落库 hitl_approvals（含行内改稿 diff）、agent_presets/agent_preset_versions（100% 数据驱动支持管理端新建/灰度/回滚与代际保留 + 11 位官方员工 Seed）、agent_skills（平台/行业/租户三层 + DSH ctx.skills 按需加载）与 tenant_agent_memories（L3 偏好记忆与渐进授权）；交付 hitl-guard 跨实例无状态挂起/恢复（APPROVED / APPROVED_WITH_EDITS / REJECTED 及 LITE 临时雇佣流）、SessionReplayQueryPort（COS 时间轴回放 + DSH Fork 沙箱复现）、4 维观测聚合 API 与管理端紧急 Kill Switch。 |
 
 ## 进行中
 
