@@ -60,6 +60,8 @@ export interface StorageProviderPort {
   putObjectStream(input: PutObjectStreamInput): Promise<PutObjectStreamOutput>;
   headObject(objectKey: string): Promise<HeadObjectOutput>;
   presignDownload(input: { objectKey: string; expiresInSeconds: number }): Promise<PresignDownloadOutput>;
+  /** 服务端直读对象二进制内容（免预签名二次绕行与 SSRF 风险） */
+  getObjectBuffer(objectKey: string): Promise<Buffer>;
   deleteObject(objectKey: string): Promise<void>;
 }
 

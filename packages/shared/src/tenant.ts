@@ -1,5 +1,5 @@
 import type { PlanCode, SessionScope, SmsScene, UserRole } from './enums.js';
-import type { FileId, StoreId, TenantId, TraceId, UserId } from './ids.js';
+import type { AgentRunId, FileId, SessionId, StoreId, TenantId, TraceId, UserId } from './ids.js';
 
 export type { UserRole };
 
@@ -13,6 +13,8 @@ export interface TenantEntitlements {
   readonly mediaAsyncConcurrency?: number;
   /** 企业版定制单租户知识库数量软上限覆写（默认 50） */
   readonly kbLimitPerTenant?: number;
+  /** 租户云端 Agent 并发上限（由 982 entitlementsSnapshot 透传，缺失时按套餐目录或兜底 2） */
+  readonly cloudConcurrencyLimit?: number;
 }
 
 /**
@@ -114,6 +116,30 @@ export const RedisKeys = {
   /** 租户知识库入库/重建任务并发槽 ZSET（ls:{tenantId}:kb:ingest_conc） */
   kbIngestConcurrency(tenantId: TenantId): string {
     return RedisKeys.tenant(tenantId, 'kb', 'ingest_conc');
+  },
+  /** 单会话活跃写锁（ls:{tenantId}:agent:sess_active:{sessionId}） */
+  agentSessionActive(tenantId: TenantId, sessionId: SessionId): string {
+    return RedisKeys.tenant(tenantId, 'agent', `sess_active:${sessionId}`);
+  },
+  /** 单会话排队消息队列 LIST（ls:{tenantId}:agent:sess_queue:{sessionId}） */
+  agentSessionQueue(tenantId: TenantId, sessionId: SessionId): string {
+    return RedisKeys.tenant(tenantId, 'agent', `sess_queue:${sessionId}`);
+  },
+  /** 租户 Agent 并发槽租约 ZSET（ls:{tenantId}:agent:conc） */
+  agentTenantConcurrency(tenantId: TenantId): string {
+    return RedisKeys.tenant(tenantId, 'agent', 'conc');
+  },
+  /** 单次 Run 的 SSE 帧 Redis Stream（ls:{tenantId}:agent:stream:{runId}） */
+  agentRunStream(tenantId: TenantId, runId: AgentRunId): string {
+    return RedisKeys.tenant(tenantId, 'agent', `stream:${runId}`);
+  },
+  /** 单次 Run 主动取消状态 Key（防 Pub/Sub 竞态漏信号） */
+  agentRunCancelKey(tenantId: TenantId, runId: AgentRunId): string {
+    return RedisKeys.tenant(tenantId, 'agent', `cancel:${runId}`);
+  },
+  /** 单次 Run 主动取消实时广播频道 */
+  agentRunCancelChannel(tenantId: TenantId, runId: AgentRunId): string {
+    return RedisKeys.tenant(tenantId, 'agent', `cancel_ch:${runId}`);
   },
 } as const;
 

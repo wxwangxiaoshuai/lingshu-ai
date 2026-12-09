@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>DSH 多租户 Agent Runtime 宿主内核、流式网关与基础持久化（W2-5a）技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#sec-arch">整体架构与原则</a>
+        <a href="#sec-config">三层参数边界</a>
+        <a href="#sec-data">数据结构</a>
+        <a href="#sec-flow">并发与流式闭环</a>
+        <a href="#sec-modules">核心模块与协议</a>
+        <a href="#sec-code">变更与核心代码</a>
+        <a href="#sec-summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">DSH 多租户 Agent Runtime 宿主内核、流式网关与基础持久化（W2-5a）</h1>
+          <p class="hero-lead">基于精选 deepseek-harness Headless Core + Seam 包构建无状态独立执行进程 <code>apps/agent-worker</code> 与原生 Cordis 插件集，配合 Redis Lua 原子并发闭环、PG + 993 COS <code>.jsonl.zst</code> 混合持久化与跨实例 SSE 续流网关，为商家端 B2B 对话与未来私域/交接奠定高隔离、可治理底座。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 640 240" width="100%" role="img" aria-label="API 网关、Redis 协调层与 DSH Worker 拓扑">
+              <rect x="16" y="24" width="160" height="192" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="2"/>
+              <text x="96" y="54" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">apps/api 控制面</text>
+              <text x="96" y="82" text-anchor="middle" fill="var(--doc-muted)" font-size="11">鉴权 / 可见性 / 积分预检</text>
+              <text x="96" y="108" text-anchor="middle" fill="var(--doc-muted)" font-size="11">SSE XREAD 续流网关</text>
+              <text x="96" y="134" text-anchor="middle" fill="var(--doc-muted)" font-size="11">Abort / Disconnect 分流</text>
+              <text x="96" y="166" text-anchor="middle" fill="var(--doc-brand)" font-size="11">无状态水平扩展</text>
+
+              <rect x="228" y="24" width="176" height="192" rx="10" fill="none" stroke="var(--doc-border)" stroke-width="2" stroke-dasharray="5 3"/>
+              <text x="316" y="54" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">共享中间件（真实实例）</text>
+              <text x="316" y="86" text-anchor="middle" fill="var(--doc-muted)" font-size="11">Redis Lua 写锁 / 排队 / ZSET槽</text>
+              <text x="316" y="114" text-anchor="middle" fill="var(--doc-muted)" font-size="11">Redis Stream 帧流（15m TTL）</text>
+              <text x="316" y="142" text-anchor="middle" fill="var(--doc-muted)" font-size="11">PG 16（FORCE RLS 2表）</text>
+              <text x="316" y="170" text-anchor="middle" fill="var(--doc-muted)" font-size="11">993 COS（.jsonl.zst / spill）</text>
+
+              <rect x="456" y="24" width="168" height="192" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="2"/>
+              <text x="540" y="54" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">apps/agent-worker</text>
+              <text x="540" y="82" text-anchor="middle" fill="var(--doc-muted)" font-size="11">dsh-scope 单 Run 隔离</text>
+              <text x="540" y="108" text-anchor="middle" fill="var(--doc-muted)" font-size="11">5层上下文 + 979 模型路由</text>
+              <text x="540" y="134" text-anchor="middle" fill="var(--doc-muted)" font-size="11">Tool Plane + 4重熔断</text>
+              <text x="540" y="166" text-anchor="middle" fill="var(--doc-brand)" font-size="11">双通道合规 + 检查点保底</text>
+
+              <line x1="176" y1="78" x2="228" y2="78" stroke="var(--doc-brand)" stroke-width="1.8"/>
+              <line x1="404" y1="78" x2="456" y2="78" stroke="var(--doc-brand)" stroke-width="1.8"/>
+              <line x1="176" y1="146" x2="228" y2="146" stroke="var(--doc-muted)" stroke-width="1.5"/>
+              <line x1="404" y1="146" x2="456" y2="146" stroke="var(--doc-muted)" stroke-width="1.5"/>
+            </svg>
+          </div>
+          <figcaption>API 控制面与无状态 DSH 执行宿主经内网 HTTP 派发与 Redis 原子状态机解耦</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="sec-arch">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>把方便留给用户，把复杂留给系统</strong>：基础设施不变量硬钉死在内核；容量参数归运维 env；业务护栏与通道策略由 Agent Harness 按员工/入口声明式装配并受系统硬天花板钳制，商家端仅暴露极简 <code>thinkingMode</code> 开关。</li>
+            <li><strong>纯净 Headless + GitHub Packages 私有源锁版本</strong>：通过 GitHub Packages（<code>https://npm.pkg.github.com</code> + scoped <code>.npmrc</code>）引入精准白名单 DSH Headless Core + Seam 包（已确认由自研 <code>harness-guard</code> 整合 <code>repeat-tool-reminder</code> / <code>timeout-policy</code> 四重熔断），未来上游升级直接发新版并 <code>pnpm up</code> 零改动升级；L3 静态门禁强制拦截 <code>fs-local</code> / <code>shell</code> / <code>terminal</code> / <code>sandbox-local</code> / <code>spill-local</code> / <code>llm-deepseek*</code> / <code>session-persistence-sqlite</code> 等本地副作用包。</li>
+            <li><strong>SSOT 全底座复用与真实 COS 直读</strong>：直接复用 979 <code>@lingshu/model-runtime</code>（增量补齐多步 <code>assistant.toolCalls</code> 与 <code>tool.toolName</code> 序列化）、976 <code>KbSearchPort</code>、980 <code>ComplianceGuardService</code> / <code>A2UIMixedStreamParser</code>、993 <code>FileService</code> / <code>FileQueryPort.getObjectBuffer</code>（全环境真实腾讯云 COS 跨进程直读）、995 <code>CreditQueryPort</code>、982 <code>cloudConcurrencyLimit</code>（经 <code>auth-guard.ts</code> 透传）及 Node 24 异步 <code>node:zlib</code> Zstd。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>W2-5a 分层依赖与多租户隔离架构</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart TB
+    accTitle: W2-5a Agent Runtime 整体架构
+    Web["商家 Web / 无头内部调用"] --&gt; API["apps/api: 路由 / 鉴权 / 积分预检 / SSE网关"]
+    API --&gt;|Lua原子写锁与并发槽| Redis[("Redis: 锁 / 队列 / ZSET / Stream / Cancel")]
+    API --&gt;|内网 HTTP POST 202| Worker["apps/agent-worker: 无状态 DSH 宿主"]
+    Worker --&gt; Plugins["packages/dsh-plugins: 4大插件 + 5层上下文 + Tool Plane + 输出管线"]
+    Plugins --&gt; MR["979 @lingshu/model-runtime"]
+    Plugins --&gt; KB["976 @lingshu/kb"]
+    Plugins --&gt; Comp["980 @lingshu/compliance"]
+    Plugins --&gt; DB[("PG 16: agent_sessions / agent_runs")]
+    Plugins --&gt; COS[("993 COS: .jsonl.zst / tool_spill")]
+    Plugins --&gt;|XADD 帧流 / Lua原地Coalesce| Redis</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-config">
+          <h2><span data-icon="metrics" aria-hidden="true"></span>三层参数权限边界</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>层级</th>
+                  <th>参数项</th>
+                  <th>默认值 / 钉死值</th>
+                  <th>硬天花板 / 约束</th>
+                  <th>变更归属</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>第一层：内核硬钉死</strong></td>
+                  <td>写锁 TTL &amp; 续期 / 队列上限 / Cancel Key TTL / 5层顺序 / 并发上限来源</td>
+                  <td><code>30s / 10s</code> · 上限 <code>5</code> 条 · <code>300s</code> · 继承 982 <code>cloudConcurrencyLimit</code></td>
+                  <td>代码常量，严禁外部覆盖</td>
+                  <td>系统内核</td>
+                </tr>
+                <tr>
+                  <td><strong>第二层：运维容量 env</strong></td>
+                  <td>Stream TTL / MAXLEN / 单机 Inflight / 停机宽限 / Spill 阈值 / 真实 COS 凭证</td>
+                  <td><code>900s</code> · <code>2000</code> 帧 · <code>50</code> · <code>15s</code> · <code>8000</code> 字符 · <code>TENCENT_COS_MODE=prod</code></td>
+                  <td>Zod 启动校验；内网 URL/Token 与 <code>TENCENT_COS_*</code> 缺配 Fail-Fast</td>
+                  <td>部署运维</td>
+                </tr>
+                <tr>
+                  <td><strong>第三层：Harness 声明式</strong></td>
+                  <td><code>maxSteps</code> / <code>maxRunCredits</code> / <code>maxRunDurationMs</code> / 工具超时</td>
+                  <td><code>12</code> 步 · <code>500</code> 分 · <code>300s</code> · <code>10s</code></td>
+                  <td><code>≤30</code> · <code>≤5000</code> · <code>≤600s</code> · <code>≤60s</code></td>
+                  <td>员工 Preset / 工具声明（用户不可见）</td>
+                </tr>
+                <tr>
+                  <td><strong>第三层：通道策略</strong></td>
+                  <td><code>sessionQueuePolicy</code> / <code>outputComplianceMode</code> / <code>visibilityScope</code></td>
+                  <td>工作台 <code>QUEUE_COALESCE</code> + <code>POST_AUDIT_ANNOTATE</code> + <code>PRIVATE</code></td>
+                  <td>私域自动 <code>DEBOUNCE_COALESCE</code> + <code>BUFFER_BEFORE_SEND</code>；交接 <code>STORE_SHARED</code></td>
+                  <td>入口通道自动装配</td>
+                </tr>
+                <tr>
+                  <td><strong>用户轻量开关</strong></td>
+                  <td><code>thinkingMode</code></td>
+                  <td><code>AUTO</code>（979 智能分级）</td>
+                  <td><code>AUTO</code> / <code>DEEP</code></td>
+                  <td>工作台单次对话切换</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-data">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构设计（零物理外键 + FORCE RLS）</h2>
+          <p>新增 <code>agent_sessions</code> 与 <code>agent_runs</code> 两张强租户表（迁移 <code>0017_agent_runtime_core.sql</code>），逻辑外键全部建立 <code>(tenant_id, ...)</code> 复合索引，全表全字段带中文 <code>COMMENT</code>，积分与万分比指标严格采用整数；全量事件以 DSH Format v4 JSONL 经 Node 24 原生 Zstd 压缩归档至 993 COS（常规 20 轮仅 10~30 KB）。</p>
+          <h3>COS 归档结构：<code>SessionHeader</code> + <code>SessionEvent</code>（<code>.jsonl.zst</code>）</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>行位与类别</th>
+                  <th>核心字段 / 事件类型</th>
+                  <th>用途与读取路径</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>第 1 行：<code>SessionHeader</code></td>
+                  <td><code>version: 4</code>、<code>id</code>、<code>createdAt</code>、<code>isSeeded</code>、<code>parentSession?</code>、<code>agentPreset?</code> + <code>inheritedEventCount</code></td>
+                  <td>会话归档元信息与 W2-6 Fork/交接继承切分点</td>
+                </tr>
+                <tr>
+                  <td>第 2..N 行：Surface 消息事件</td>
+                  <td><code>{ type, seq, time, data, surfaceOp, sourceEventSeqs? }</code>：<code>system/message</code>、<code>user/message</code>、<code>assistant/message</code>、<code>tool/result</code></td>
+                  <td>点开聊天记录（<code>GET /sessions/:id</code>）拉取 COS → 内存 Zstd 解压 + <code>SessionProjection</code> 投影（~20–50ms，可按 <code>archiveVersion</code> 做 ETag 缓存）</td>
+                </tr>
+                <tr>
+                  <td>第 2..N 行：治理与扩展事件</td>
+                  <td><code>turn/start|end</code>、<code>step/start|end</code>、<code>tool/call</code>、<code>compaction/*</code>、<code>session/title</code>、<code>session/end-seed</code>；灵枢 <code>plugin:lingshu/*</code>（标 <code>ignorable: true</code>）</td>
+                  <td>不占 LLM 消息槽，完整支撑步骤检查点恢复与 W2-5b 时间轴回放 / Fork 沙箱</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>agent_sessions 与 agent_runs 实体关系与核心列</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>erDiagram
+    accTitle: Agent 会话与运行观测表结构
+    agent_sessions ||--o{ agent_runs : "逻辑外键 session_id"
+    agent_sessions {
+        text id PK "ses_* 会话主键"
+        text tenant_id "租户ID (FORCE RLS)"
+        text store_id "门店ID (STORE_SHARED隔离)"
+        text created_by "创建人用户ID"
+        text agent_code "数字员工编码 (默认orchestrator)"
+        text title "截断占位或异步语义标题"
+        text title_source "TRUNCATED/LLM_GENERATED/USER_RENAMED"
+        text status "ACTIVE / ARCHIVED"
+        text visibility_scope "PRIVATE / STORE_SHARED / TENANT_SHARED"
+        text spawn_source "USER_CHAT/HEADLESS_API/HANDOFF/..."
+        text parent_session_id "W2-6 父会话ID"
+        text root_session_id "W2-6 根会话ID"
+        text handoff_id "W2-6 交接单ID"
+        text archive_file_id "993 COS .jsonl.zst 归档ID"
+        int archive_version "乐观版本防乱序覆盖"
+        timestamptz deleted_at "软删时间(COS留存)"
+    }
+    agent_runs {
+        text id PK "arun_* 运行主键"
+        text tenant_id "租户ID (FORCE RLS)"
+        text session_id "所属会话ID"
+        text idempotency_key UK "租户内幂等唯一键"
+        text status "RUNNING/COMPLETED/ABORTED/FAILED"
+        text turn_end_reason "10态终态原因(含HITL预留)"
+        text abort_timing "BEFORE_FIRST_TOKEN/DURING_STREAMING/DURING_TOOL"
+        boolean client_disconnected "SSE意外断连标记"
+        int ttft_ms "首字延迟(ms)"
+        int tool_call_count "工具调用总次数"
+        int cache_hit_rate_bps "缓存命中率(万分比整数)"
+        int consumed_credits "实耗积分(整数)"
+        int wasted_credit_ratio_bps "无效消耗占比(万分比)"
+    }</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>并发闭环与断线续流</h2>
+          <p>通过两段 Redis Lua 原子脚本封死“跨实例抢锁（含排队 <code>idempotencyKey</code> 去重）”与“收尾查队释锁竞态”；<code>COALESCE_NEXT</code> 严格先执行 <code>LUA_SWAP_CONCURRENCY</code> → <code>INSERT agent_runs(nextRunId)</code> → 写首帧占位 → 最后发原 Run <code>done(nextRunId)</code>（杜绝前端续订 404），且在 <code>draining</code> 停机期改为内网 LB 转派健康 Worker（失败则回填队列不丢消息）。<strong>Redis Stream 运行期每次 <code>XADD</code> / Watchdog 滑动刷新 15 分钟 TTL</strong>，仅在写入终态后进入 15 分钟重连倒计时；首次订阅已过期终态 Run 或 <code>Last-Event-ID</code> 已被裁剪均在 <code>hijack</code> 前立返 <code>410 AGENT_STREAM_EXPIRED</code>。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>多实例并发裁决、原地 Coalesce 合并与 SSE 跨实例续流时序</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+    accTitle: 并发裁决与原地 Coalesce 时序
+    participant U as 商家 Web
+    participant API as apps/api
+    participant R as Redis (Lua + Stream)
+    participant W as apps/agent-worker
+    participant DB as PG + 993 COS
+
+    U-&gt;&gt;API: POST /sessions/:id/messages (含可选 fileIds)
+    API-&gt;&gt;R: LUA_ACQUIRE_OR_ENQUEUE(sess_active, sess_queue, idemKey)
+    alt 空闲 → DISPATCH
+        API-&gt;&gt;R: LUA_ACQUIRE_CONCURRENCY(concZset, cloudConcurrencyLimit)
+        API-&gt;&gt;DB: INSERT agent_runs (RUNNING)
+        API-&gt;&gt;W: 内网 HTTP POST /internal/runs/dispatch (202)
+        W-&gt;&gt;DB: 直读真实 COS 异步 Zstd 解压还原 SessionEvent
+        W-&gt;&gt;R: XADD stream (thinking/step/text/a2ui/compliance.annotate)
+        W-&gt;&gt;DB: 最终归档 COS + 更新 4 维指标
+        W-&gt;&gt;R: LUA_FINISH_OR_DEQUEUE(myRunId, nextRunId)
+        alt 队列非空 → COALESCE_NEXT
+            W-&gt;&gt;R: LUA_SWAP_CONCURRENCY(myRunId → nextRunId)
+            W-&gt;&gt;DB: 先 INSERT agent_runs(nextRunId) + 写首帧占位
+            alt draining === false
+                W-&gt;&gt;R: 再发原 Run XADD done(含 nextRunId)
+                W-&gt;&gt;W: 原地合并 1~5 条消息执行 nextRunId
+            else draining === true
+                W-&gt;&gt;W: 内网 LB 转派健康 Worker（失败则回填队列）
+            end
+        else 队列为空 → RELEASED
+            W-&gt;&gt;R: XADD done + EXPIRE 900s + 释放并发槽
+        end
+    else 运行中 &amp; QUEUE_COALESCE（含幂等去重）
+        API--&gt;&gt;U: 202 { mode: QUEUED, activeRunId, queuePosition }
+    end</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-modules">
+          <h2><span data-icon="module" aria-hidden="true"></span>核心模块、插件与协议</h2>
+          <ul>
+            <li><strong>四大 Cordis 插件（<code>packages/dsh-plugins</code>）</strong>：<code>tenant-context</code>（<code>dsh-scope</code> 单 Run 隔离）、<code>llm-model-runtime</code>（桥接 979 <code>chat.stream</code> + 多步工具回传 + VLM + <code>thinkingMode</code>）、<code>session-pg-cos</code>（Node 24 异步 Zstd + 993 真实 COS <code>getObjectBuffer</code> 直读 + 步骤检查点保底 + 乐观版本防覆盖）、<code>harness-guard</code>（步数/积分/重复调用/连续失败四重熔断）。</li>
+            <li><strong>5 层 Cache-Friendly 装配 + 2 级 Compaction</strong>：第 1~3 层（底线 / Preset+按名 ASCII 稳定排序的 <code>sortedTools</code> / 租户画像）严格字节不变并标记 <code>cacheable: true</code>，且将工具清单摘要纳入 <code>stablePrefixHash</code>；第 4 层超水位触发 Rolling Summary；第 5 层放东八区时间与文档指针；超长工具输出（&gt;8000 字符）脱敏转存 993 COS <code>agent/tool_spill</code>。</li>
+            <li><strong>双通道输出合规</strong>：商家端 <code>POST_AUDIT_ANNOTATE</code> 零阻塞流式推送，尾帧经 980 DFA 扫描下发 <code>compliance.annotate</code>（基于纯 <code>text.delta</code> 拼接串的 UTF-16 <code>start/end</code> 偏移）；私域/无头 <code>BUFFER_BEFORE_SEND</code> 整条缓冲、命中 <code>BLOCK</code> 自动静默改写并强校验 <code>rewritten.passed === true</code>，二次 DFA 仍不通过时严禁放行原文并降级为固定安全兜底文案。</li>
+            <li><strong>W2-5b / W2-6 扩展挂点</strong>：导出 <code>AgentSessionLauncherPort</code> 与 6 大 Seam 端口（<code>HitlGatePort</code> / <code>PresetResolverPort</code> / <code>SkillCatalogPort</code> / <code>MemorySlotPort</code> / <code>McpToolProvider</code> / <code>SandboxExecutorPort</code>）。</li>
+          </ul>
+        </section>
+
+        <section id="sec-code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更清单与核心设计示意</h2>
+          <pre><code class="language-diff">+ scripts/publish-dsh-headless.mjs              # 按精准白名单发布精选 DSH Headless 包至 GitHub Packages
++ .npmrc                                        # scoped @deepseek-ai:registry=https://npm.pkg.github.com
+! scripts/check-constraints.mjs                 # 新增禁装 11 个 DSH 本地副作用包 L3 静态门禁
++ packages/shared/src/agent.ts                  # Agent 枚举、内核常量与三层参数钳制纯函数
+! packages/shared/src/{ids,errors,realtime,tenant}.ts  # AgentRunId / SSE 扩展 / RedisKeys
+! packages/model-runtime/src/{types,protocols/*}.ts    # 补齐多步 assistant.toolCalls 与 tool.toolName 序列化
+! packages/core-domains/src/{file,infra/storage}/*     # 注册 agent 私有场景 + 真实 COS getObjectBuffer 服务端直读
++ packages/db/src/schema/agent.ts               # agent_sessions 与 agent_runs Drizzle Schema
++ packages/db/migrations/0017_agent_runtime_core.sql   # 零物理外键 + 中文 COMMENT + FORCE RLS
++ packages/db/src/repositories/agent-{session,run}.repo.ts # createTenantScope 强租户仓储
++ packages/dsh-plugins/src/**                   # 4大插件、异步Zstd、Lua协调器、5层装配、Tool Plane、双通道合规
++ apps/agent-worker/src/**                      # 无状态 DSH 宿主（真实COS / /healthz / /readyz / draining转派）
+! apps/api/src/plugins/auth-guard.ts            # 从 resolveTenantQuota 透传 cloudConcurrencyLimit
++ apps/api/src/modules/agent/**                 # 商家端 REST 控制面、SSE 跨实例续流网关与 Cancel 控制</code></pre>
+
+          <div data-tabs>
+            <div data-tab="Lua 原子收尾 Coalesce（拟议代码）">
+              <pre><code class="language-lua">-- LUA_FINISH_OR_DEQUEUE：彻底封死「查队列 + 释锁」收尾竞态
+local active = redis.call('GET', KEYS[1])
+if active ~= ARGV[1] then return { 'LOCK_MISMATCH' } end
+
+if ARGV[4] == '1' then
+  redis.call('DEL', KEYS[2])
+  redis.call('DEL', KEYS[1])
+  return { 'RELEASED' }
+end
+
+if redis.call('LLEN', KEYS[2]) &gt; 0 then
+  local items = redis.call('LRANGE', KEYS[2], 0, -1)
+  redis.call('DEL', KEYS[2])
+  redis.call('SET', KEYS[1], ARGV[2], 'PX', tonumber(ARGV[3])) -- 写锁不释放，原地交接
+  local res = { 'COALESCE_NEXT', ARGV[2] }
+  for i = 1, #items do res[#res + 1] = items[i] end
+  return res
+end
+
+redis.call('DEL', KEYS[1])
+return { 'RELEASED' }</code></pre>
+            </div>
+            <div data-tab="三层参数钳制（拟议代码）">
+              <pre><code class="language-ts">// packages/shared/src/agent.ts（设计示意）
+export function resolveHarnessRunPolicy(input: HarnessRunPolicyInput = {}): ResolvedHarnessRunPolicy {
+  return {
+    maxSteps: clampInt(input.maxSteps, { default: 12, min: 1, max: 30 }),
+    maxRunCredits: clampInt(input.maxRunCredits, { default: 500, min: 1, max: 5_000 }),
+    maxRunDurationMs: clampInt(input.maxRunDurationMs, { default: 300_000, min: 10_000, max: 600_000 }),
+    consecutiveToolFailureLimit: clampInt(input.consecutiveToolFailureLimit, { default: 3, min: 1, max: 5 }),
+    repeatToolCallThreshold: clampInt(input.repeatToolCallThreshold, { default: 3, min: 2, max: 5 }),
+    sessionQueuePolicy: input.sessionQueuePolicy ?? 'QUEUE_COALESCE',
+    debounceMs: clampInt(input.debounceMs, { default: 0, min: 0, max: 10_000 }),
+    outputComplianceMode: input.outputComplianceMode ?? 'POST_AUDIT_ANNOTATE',
+    thinkingMode: input.thinkingMode ?? 'AUTO',
+  };
+}</code></pre>
+            </div>
+            <div data-tab="SSE 续流与断连分流（拟议代码）">
+              <pre><code class="language-ts">// apps/api/src/modules/agent/agent-sse.gateway.ts（设计示意）
+if (deps.lastEventId &amp;&amp; !STREAM_ID_RE.test(deps.lastEventId)) {
+  throw AppError.validation({ lastEventId: ['格式非法'] });
+}
+// 同时防御首次订阅已过期终态 Run、Stream 过期与 MAXLEN 裁剪中间帧
+const oldest = await deps.blockingRedis.xrange(streamKey, '-', '+', 'COUNT', 1);
+const streamMissing = oldest.length === 0;
+const cursorTrimmed = !streamMissing &amp;&amp; deps.lastEventId &amp;&amp; compareRedisStreamId(oldest[0]![0], deps.lastEventId) &gt; 0;
+if ((streamMissing &amp;&amp; (deps.runStatus !== 'RUNNING' || Boolean(deps.lastEventId))) || cursorTrimmed) {
+  throw AppError.of({ code: 'AGENT_STREAM_EXPIRED', httpStatus: 410, message: '流式会话已过期或早期帧已裁剪' });
+}
+deps.req.raw.on('close', () =&gt; {
+  closed = true;
+  // 仅在未收到 done/error 终态帧时记 clientDisconnected=true，绝不发 Cancel
+  if (!reachedTerminal) void deps.onClientUnexpectedDisconnect();
+});</code></pre>
+            </div>
+          </div>
+          <p>完整 5 模块代码骨架、类型签名与 Review 关注点详见同目录 <a href="./CODE_DESIGN.md">CODE_DESIGN.md</a>。</p>
+        </section>
+
+        <section id="sec-summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案在零造轮子复用 Wave 2 全底座的前提下，用 <strong>GitHub Packages 精选 Headless 锁版本</strong>、<strong>Redis Lua 原子并发与原地 Coalesce 合并</strong>、<strong>三层参数权限边界</strong>与 <strong>Node 24 原生 Zstd 检查点归档</strong>，交付高隔离、可水平扩展的 Agent Runtime 内核；同时以零返工的表谱系字段与 6 大 Seam 挂点为 W2-5b（971）与 W2-6 平滑铺路。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

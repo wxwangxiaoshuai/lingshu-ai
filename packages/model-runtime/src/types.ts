@@ -49,6 +49,10 @@ export interface ChatMessage {
   readonly content: string | readonly ChatContentPart[];
   readonly cacheable?: boolean;
   readonly toolCallId?: string;
+  /** F-01：assistant 历史消息中回传上一轮模型发出的工具调用列表 */
+  readonly toolCalls?: readonly ChatToolCall[];
+  /** F-01：tool 结果消息关联的工具名（避免协议驱动硬编码 'tool'） */
+  readonly toolName?: string;
 }
 
 export interface ChatToolDefinition {

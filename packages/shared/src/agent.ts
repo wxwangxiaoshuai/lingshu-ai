@@ -1,0 +1,146 @@
+import { z } from 'zod';
+
+/** Agent 会话生命周期状态 */
+export const AGENT_SESSION_STATUSES = ['ACTIVE', 'ARCHIVED'] as const;
+export const AgentSessionStatusSchema = z.enum(AGENT_SESSION_STATUSES);
+export type AgentSessionStatus = z.infer<typeof AgentSessionStatusSchema>;
+
+/** Agent 会话标题来源 */
+export const AGENT_SESSION_TITLE_SOURCES = ['TRUNCATED', 'LLM_GENERATED', 'USER_RENAMED'] as const;
+export const AgentSessionTitleSourceSchema = z.enum(AGENT_SESSION_TITLE_SOURCES);
+export type AgentSessionTitleSource = z.infer<typeof AgentSessionTitleSourceSchema>;
+
+/** Agent 会话可见范围 */
+export const AGENT_SESSION_VISIBILITIES = ['PRIVATE', 'STORE_SHARED', 'TENANT_SHARED'] as const;
+export const AgentSessionVisibilitySchema = z.enum(AGENT_SESSION_VISIBILITIES);
+export type AgentSessionVisibility = z.infer<typeof AgentSessionVisibilitySchema>;
+
+/** Agent 会话发起源 */
+export const AGENT_SPAWN_SOURCES = [
+  'USER_CHAT',
+  'HEADLESS_API',
+  'HANDOFF',
+  'SCHEDULED_JOB',
+  'SUBAGENT',
+] as const;
+export const AgentSpawnSourceSchema = z.enum(AGENT_SPAWN_SOURCES);
+export type AgentSpawnSource = z.infer<typeof AgentSpawnSourceSchema>;
+
+/** 同会话并发排队策略 */
+export const SESSION_QUEUE_POLICIES = ['QUEUE_COALESCE', 'DEBOUNCE_COALESCE', 'REJECT'] as const;
+export const SessionQueuePolicySchema = z.enum(SESSION_QUEUE_POLICIES);
+export type SessionQueuePolicy = z.infer<typeof SessionQueuePolicySchema>;
+
+/** 商家端轻量思考模式切换（唯一暴露给工作台用户的运行偏好） */
+export const AGENT_THINKING_MODES = ['AUTO', 'DEEP'] as const;
+export const AgentThinkingModeSchema = z.enum(AGENT_THINKING_MODES);
+export type AgentThinkingMode = z.infer<typeof AgentThinkingModeSchema>;
+
+/** 双通道输出合规策略 */
+export const AGENT_OUTPUT_COMPLIANCE_MODES = ['POST_AUDIT_ANNOTATE', 'BUFFER_BEFORE_SEND'] as const;
+export const AgentOutputComplianceModeSchema = z.enum(AGENT_OUTPUT_COMPLIANCE_MODES);
+export type AgentOutputComplianceMode = z.infer<typeof AgentOutputComplianceModeSchema>;
+
+/** Agent 单轮执行状态 */
+export const AGENT_RUN_STATUSES = ['RUNNING', 'COMPLETED', 'ABORTED', 'FAILED'] as const;
+export const AgentRunStatusSchema = z.enum(AGENT_RUN_STATUSES);
+export type AgentRunStatus = z.infer<typeof AgentRunStatusSchema>;
+
+/** Agent 单轮终态结束原因（10 枚举，含 W2-5b 预留 HITL_SUSPENDED） */
+export const AGENT_TURN_END_REASONS = [
+  'COMPLETED',
+  'USER_ABORTED',
+  'BUDGET_EXCEEDED',
+  'MAX_STEPS_EXCEEDED',
+  'LOOP_DETECTED',
+  'TOOL_FAILURE_CIRCUIT_OPEN',
+  'MODEL_ERROR',
+  'TIMEOUT',
+  'INTERNAL_ERROR',
+  'HITL_SUSPENDED',
+] as const;
+export const AgentTurnEndReasonSchema = z.enum(AGENT_TURN_END_REASONS);
+export type AgentTurnEndReason = z.infer<typeof AgentTurnEndReasonSchema>;
+
+/** 用户主动中止时机（仅 USER_ABORTED 时落库，与 client_disconnected 正交） */
+export const AGENT_ABORT_TIMINGS = ['BEFORE_FIRST_TOKEN', 'DURING_STREAMING', 'DURING_TOOL'] as const;
+export const AgentAbortTimingSchema = z.enum(AGENT_ABORT_TIMINGS);
+export type AgentAbortTiming = z.infer<typeof AgentAbortTimingSchema>;
+
+/** 第一层：系统内核硬钉死常量（禁止外部配置覆盖） */
+export const AGENT_KERNEL_INVARIANTS = {
+  SESSION_LOCK_TTL_MS: 30_000,
+  SESSION_LOCK_RENEW_INTERVAL_MS: 10_000,
+  SESSION_QUEUE_MAX_LENGTH: 5,
+  SESSION_QUEUE_TTL_MS: 600_000,
+  CANCEL_KEY_TTL_SECONDS: 300,
+  DEFAULT_CONCURRENCY_FALLBACK: 2,
+  IMMEDIATE_TITLE_MAX_CHARS: 24,
+  DEFAULT_AGENT_CODE: 'orchestrator',
+} as const;
+
+/** 第三层：Agent Harness 声明式配置 + 系统硬天花板 */
+export const AGENT_HARNESS_CEILINGS = {
+  maxSteps: { default: 12, min: 1, max: 30 },
+  maxRunCredits: { default: 500, min: 1, max: 5_000 },
+  maxRunDurationMs: { default: 300_000, min: 10_000, max: 600_000 },
+  consecutiveToolFailureLimit: { default: 3, min: 1, max: 5 },
+  repeatToolCallThreshold: { default: 3, min: 2, max: 5 },
+  toolTimeoutMs: { default: 10_000, min: 1_000, max: 60_000 },
+  debounceMs: { default: 0, min: 0, max: 10_000 },
+} as const;
+
+export interface HarnessRunPolicyInput {
+  readonly maxSteps?: number;
+  readonly maxRunCredits?: number;
+  readonly maxRunDurationMs?: number;
+  readonly consecutiveToolFailureLimit?: number;
+  readonly repeatToolCallThreshold?: number;
+  readonly sessionQueuePolicy?: SessionQueuePolicy;
+  readonly debounceMs?: number;
+  readonly outputComplianceMode?: AgentOutputComplianceMode;
+  readonly thinkingMode?: AgentThinkingMode;
+}
+
+export interface ResolvedHarnessRunPolicy {
+  readonly maxSteps: number;
+  readonly maxRunCredits: number;
+  readonly maxRunDurationMs: number;
+  readonly consecutiveToolFailureLimit: number;
+  readonly repeatToolCallThreshold: number;
+  readonly sessionQueuePolicy: SessionQueuePolicy;
+  readonly debounceMs: number;
+  readonly outputComplianceMode: AgentOutputComplianceMode;
+  readonly thinkingMode: AgentThinkingMode;
+}
+
+function clampInt(val: number | undefined, spec: { readonly default: number; readonly min: number; readonly max: number }): number {
+  if (val === undefined || !Number.isFinite(val)) return spec.default;
+  return Math.min(spec.max, Math.max(spec.min, Math.trunc(val)));
+}
+
+/** 统一钳制函数：任何 Preset / 通道传参均受系统硬天花板保护，杜绝配错拖垮系统 */
+export function resolveHarnessRunPolicy(input: HarnessRunPolicyInput = {}): ResolvedHarnessRunPolicy {
+  return {
+    maxSteps: clampInt(input.maxSteps, AGENT_HARNESS_CEILINGS.maxSteps),
+    maxRunCredits: clampInt(input.maxRunCredits, AGENT_HARNESS_CEILINGS.maxRunCredits),
+    maxRunDurationMs: clampInt(input.maxRunDurationMs, AGENT_HARNESS_CEILINGS.maxRunDurationMs),
+    consecutiveToolFailureLimit: clampInt(
+      input.consecutiveToolFailureLimit,
+      AGENT_HARNESS_CEILINGS.consecutiveToolFailureLimit,
+    ),
+    repeatToolCallThreshold: clampInt(
+      input.repeatToolCallThreshold,
+      AGENT_HARNESS_CEILINGS.repeatToolCallThreshold,
+    ),
+    sessionQueuePolicy: input.sessionQueuePolicy ?? 'QUEUE_COALESCE',
+    debounceMs: clampInt(input.debounceMs, AGENT_HARNESS_CEILINGS.debounceMs),
+    outputComplianceMode: input.outputComplianceMode ?? 'POST_AUDIT_ANNOTATE',
+    thinkingMode: input.thinkingMode ?? 'AUTO',
+  };
+}
+
+/** 钳制单个工具的超时时间（默认 10s，硬天花板 60s） */
+export function clampAgentToolTimeoutMs(timeoutMs?: number): number {
+  return clampInt(timeoutMs, AGENT_HARNESS_CEILINGS.toolTimeoutMs);
+}

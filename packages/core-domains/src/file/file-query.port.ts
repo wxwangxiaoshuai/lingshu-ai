@@ -31,6 +31,11 @@ export interface FileQueryPort {
     expected?: { readonly bizDomain?: string; readonly bizScene?: string },
   ): Promise<ConfirmedFileInfo>;
   getSignedReadUrl(tenantId: TenantId, fileId: FileId, ttlSeconds?: number): Promise<{ url: string; expiresAt: string }>;
+  /** 服务端直读已确认文件的二进制内容（租户隔离 + CONFIRMED 强校验） */
+  getObjectBuffer(
+    tenantId: TenantId,
+    fileId: FileId,
+  ): Promise<{ readonly buffer: Buffer; readonly mimeType: string; readonly originalFileName: string }>;
   /** 仅限平台管理端合规审核预览使用，强制写入 audit_logs */
   getSignedReadUrlPlatform(input: {
     fileId: FileId;
@@ -92,6 +97,25 @@ export function createFileQueryPort(deps: {
       return {
         url: signed.downloadUrl,
         expiresAt: signed.expiresAt.toISOString(),
+        mimeType: row.actualMimeType ?? row.declaredMimeType,
+        originalFileName: row.originalFileName,
+      };
+    },
+
+    async getObjectBuffer(tenantId, fileId) {
+      const row = await deps.fileStore.runInTenantTx(tenantId, (tx) =>
+        deps.fileStore.findById(tx, tenantId, fileId),
+      );
+      if (!row) {
+        throw AppError.of({ code: 'FILE_NOT_FOUND', httpStatus: 404, message: '文件不存在' });
+      }
+      if (row.status !== 'CONFIRMED') {
+        throw AppError.of({ code: 'FILE_NOT_CONFIRMED', httpStatus: 409, message: '文件尚未确认完成' });
+      }
+      const provider = deps.storageRegistry.get(row.providerCode);
+      const buffer = await provider.getObjectBuffer(row.objectKey);
+      return {
+        buffer,
         mimeType: row.actualMimeType ?? row.declaredMimeType,
         originalFileName: row.originalFileName,
       };

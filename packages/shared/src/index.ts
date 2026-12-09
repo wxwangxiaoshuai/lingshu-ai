@@ -21,3 +21,4 @@ export * from './hitl-handoff.js';
 export * from './model-runtime.js';
 export * from './kb.js';
 export * from './kb-labels.js';
+export * from './agent.js';

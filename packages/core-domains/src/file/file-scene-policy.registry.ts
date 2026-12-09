@@ -49,3 +49,23 @@ export function createFileScenePolicyRegistry(): FileScenePolicyRegistry {
     },
   };
 }
+
+/** 注册 Agent Runtime 专用的 SERVER_ONLY 私有场景策略（session_archive 与 tool_spill） */
+export function registerAgentFileScenePolicies(registry: FileScenePolicyRegistry): void {
+  registry.register({
+    bizDomain: 'agent',
+    bizScene: 'session_archive',
+    allowedMimeTypes: ['application/zstd', 'application/octet-stream'],
+    maxSizeBytes: 50 * 1024 * 1024,
+    accessLevel: 'PRIVATE',
+    uploadMode: 'SERVER_ONLY',
+  });
+  registry.register({
+    bizDomain: 'agent',
+    bizScene: 'tool_spill',
+    allowedMimeTypes: ['text/plain', 'application/json', 'application/octet-stream'],
+    maxSizeBytes: 10 * 1024 * 1024,
+    accessLevel: 'PRIVATE',
+    uploadMode: 'SERVER_ONLY',
+  });
+}

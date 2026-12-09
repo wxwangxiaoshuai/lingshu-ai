@@ -63,8 +63,17 @@ function createLanguageModel(provider: DecryptedProviderConfig, providerModelId:
   }
 }
 
-/** 将统一消息数组映射为 Vercel AI SDK CoreMessage，透传 cacheable 缓存控制提示 */
-function toCoreMessages(
+/** 提取消息中的纯文本内容（兼容字符串与多模态部分数组） */
+function extractPlainText(content: ChatMessage['content']): string {
+  if (typeof content === 'string') return content;
+  return content
+    .filter((p): p is { type: 'text'; text: string } => p.type === 'text')
+    .map((p) => p.text)
+    .join('\n');
+}
+
+/** 将统一消息数组映射为 Vercel AI SDK v4 CoreMessage（支持多步 toolCalls/toolName 与 cacheable 缓存提示） */
+export function toCoreMessages(
   messages: readonly ChatMessage[],
   protocol: DecryptedProviderConfig['protocol'],
 ): CoreMessage[] {
@@ -74,13 +83,48 @@ function toCoreMessages(
         ? { anthropic: { cacheControl: { type: 'ephemeral' } } }
         : undefined;
 
-    if (typeof msg.content === 'string') {
-      if (msg.role === 'tool') {
-        return {
-          role: 'tool',
-          content: [{ type: 'tool-result', toolCallId: msg.toolCallId ?? 'tool', toolName: 'tool', result: msg.content }],
-        };
+    // F-01 / R2-01：tool 结果消息严格按 AI SDK v4 CoreToolMessage 结构映射（含真实 toolName 与 result）
+    if (msg.role === 'tool') {
+      const textContent = extractPlainText(msg.content);
+      return {
+        role: 'tool',
+        content: [
+          {
+            type: 'tool-result',
+            toolCallId: msg.toolCallId ?? '',
+            toolName: msg.toolName ?? 'tool',
+            result: textContent,
+          },
+        ],
+      };
+    }
+
+    // F-01 / R2-01：assistant 历史消息携带 toolCalls 时构造 AI SDK v4 CoreAssistantMessage content 数组（使用 args 字段）
+    if (msg.role === 'assistant' && msg.toolCalls && msg.toolCalls.length > 0) {
+      const textContent = extractPlainText(msg.content);
+      const assistantParts: Array<
+        | { type: 'text'; text: string }
+        | { type: 'tool-call'; toolCallId: string; toolName: string; args: Record<string, unknown> }
+      > = [];
+      if (textContent) {
+        assistantParts.push({ type: 'text', text: textContent });
       }
+      for (const tc of msg.toolCalls) {
+        assistantParts.push({
+          type: 'tool-call',
+          toolCallId: tc.toolCallId,
+          toolName: tc.toolName,
+          args: tc.args,
+        });
+      }
+      return {
+        role: 'assistant',
+        content: assistantParts,
+        ...(cacheOpts ? { providerOptions: cacheOpts } : {}),
+      };
+    }
+
+    if (typeof msg.content === 'string') {
       return {
         role: msg.role,
         content: msg.content,
@@ -110,12 +154,9 @@ function toCoreMessages(
     if (msg.role === 'user') {
       return { role: 'user', content: parts };
     }
-    const textOnly = msg.content
-      .filter((p): p is { type: 'text'; text: string } => p.type === 'text')
-      .map((p) => p.text)
-      .join('\n');
+    const textOnly = extractPlainText(msg.content);
     return {
-      role: msg.role === 'tool' ? 'user' : msg.role,
+      role: msg.role,
       content: textOnly,
       ...(cacheOpts ? { providerOptions: cacheOpts } : {}),
     };

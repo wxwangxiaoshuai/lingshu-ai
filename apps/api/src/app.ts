@@ -119,6 +119,7 @@ import {
 import { createFileQueryPort, type FileQueryPort } from '@lingshu/core-domains/file';
 import {
   createFileScenePolicyRegistry,
+  registerAgentFileScenePolicies,
   type FileScenePolicyRegistry,
 } from '@lingshu/core-domains/file';
 import { createFileService, type FileService } from '@lingshu/core-domains/file';
@@ -180,6 +181,9 @@ import {
 import { createPgSubscriptionStore } from '@lingshu/core-domains/subscription';
 import { createInviteService } from './modules/team/invite.service.js';
 import { registerMerchantTeamRoutes } from './modules/team/merchant-team.routes.js';
+import { createAgentWorkerHttpClient, type AgentWorkerClient } from './modules/agent/agent-worker.client.js';
+import { createMerchantAgentService } from './modules/agent/agent.service.js';
+import { registerMerchantAgentRoutes } from './modules/agent/merchant-agent.routes.js';
 import { registerPublicInviteRoutes } from './modules/team/public-invite.routes.js';
 import { createPgTeamSubscriptionPort, createStoreMemberAdapter } from './modules/team/team-query.port.js';
 import { createTeamService } from './modules/team/team.service.js';
@@ -334,6 +338,7 @@ export interface BuildAppOptions {
   readonly complianceSemanticReviewPort?: ComplianceSemanticReviewPort;
   readonly complianceCandidateScorer?: RewriteCandidateScorerPort;
   readonly modelProtocolExecutor?: ProtocolExecutor;
+  readonly agentWorkerClient?: AgentWorkerClient;
   readonly bullmqPrefix?: string;
   readonly readinessCheck?: () => Promise<boolean>;
 }
@@ -767,6 +772,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
         accessLevel: 'PRIVATE',
         uploadMode: 'SERVER_ONLY',
       });
+      registerAgentFileScenePolicies(filePolicyRegistry);
 
       // 979/978/977 全模态模型执行底座与控制面装配（真实 PG + Redis + 985 计费中心 + 993 COS）
       if (catalogPricingCenter) {
@@ -1073,6 +1079,29 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           searchService: kbCenter.searchService,
           assetService: kbCenter.assetService,
           guards,
+        });
+      }
+      if (dbHandle && redisHandle && fileCenter) {
+        const agentWorkerClient =
+          opts.agentWorkerClient ??
+          createAgentWorkerHttpClient({
+            internalUrl: env.AGENT_WORKER_INTERNAL_URL,
+            internalToken: env.AGENT_INTERNAL_TOKEN,
+            logger,
+          });
+        const merchantAgentService = createMerchantAgentService({
+          db: dbHandle.db,
+          redis: redisHandle.client,
+          fileQueryPort: fileCenter.fileQueryPort,
+          creditQueryPort,
+          workerClient: agentWorkerClient,
+          logger,
+        });
+        registerMerchantAgentRoutes(merchantApp, {
+          guards,
+          agentService: merchantAgentService,
+          redisUrl: env.REDIS_URL ?? 'redis://localhost:6379/0',
+          logger,
         });
       }
     },

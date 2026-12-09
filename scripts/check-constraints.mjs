@@ -291,6 +291,53 @@ for (const dir of ['apps', 'packages']) {
 // 10. L3 多租户逻辑隔离静态门禁（T1 禁绕过仓储直写 SQL/裸事务，T2 AST 扫描 Repository 租户隔离）
 errors.push(...runTenantIsolationGate(ROOT, tsFiles));
 
+// 11. L3 DSH Headless 精选包黑名单门禁（Feature 972 / D-01 / BR-05）：严禁安装或引用 11 个本地副作用/直连模型商 DSH 包
+const FORBIDDEN_DSH_PACKAGES = new Set([
+  '@deepseek-ai/dsh-fs-local',
+  '@deepseek-ai/dsh-shell',
+  '@deepseek-ai/dsh-terminal',
+  '@deepseek-ai/dsh-sandbox-local',
+  '@deepseek-ai/dsh-spill-local',
+  '@deepseek-ai/dsh-llm-deepseek',
+  '@deepseek-ai/dsh-llm-deepseek-account',
+  '@deepseek-ai/dsh-llm-deepseek-api-key',
+  '@deepseek-ai/dsh-session-persistence-sqlite',
+  '@deepseek-ai/dsh-skill-filesystem',
+  '@deepseek-ai/dsh-file-reference-local',
+]);
+const FORBIDDEN_DSH_IMPORT_REGEX =
+  /(?:from\s+['"]|import\s*\(\s*['"]|require\s*\(\s*['"])(@deepseek-ai\/dsh-(?:fs-local|shell|terminal|sandbox-local|spill-local|llm-deepseek(?:-account|-api-key)?|session-persistence-sqlite|skill-filesystem|file-reference-local))(?:\/[^'"]*)?['"]/;
+
+for (const file of tsFiles) {
+  const rel = path.relative(ROOT, file).replace(/\\/g, '/');
+  if (rel.endsWith('.d.ts')) continue;
+  const content = fs.readFileSync(file, 'utf8');
+  const match = content.match(FORBIDDEN_DSH_IMPORT_REGEX);
+  if (match) {
+    errors.push(`[L3 禁引 DSH 本地/直连黑名单包] ${rel} 严禁引用禁用包 ${match[1]}`);
+  }
+}
+
+for (const dir of ['apps', 'packages']) {
+  const parent = path.join(ROOT, dir);
+  if (!fs.existsSync(parent)) continue;
+  for (const entry of fs.readdirSync(parent, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const pkgPath = path.join(parent, entry.name, 'package.json');
+    if (!fs.existsSync(pkgPath)) continue;
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+    for (const field of ['dependencies', 'devDependencies', 'peerDependencies']) {
+      for (const dep of Object.keys(pkg[field] ?? {})) {
+        if (FORBIDDEN_DSH_PACKAGES.has(dep)) {
+          errors.push(
+            `[L3 禁装 DSH 本地/直连黑名单包] ${dir}/${entry.name}/package.json (${field}.${dep}) 严禁安装本地副作用或直连模型商 DSH 包`,
+          );
+        }
+      }
+    }
+  }
+}
+
 if (errors.length > 0) {
   process.stderr.write(`L3 工程约束门禁未通过（共 ${errors.length} 项）：\n` + errors.map((e) => `  - ${e}`).join('\n') + '\n');
   process.exit(1);

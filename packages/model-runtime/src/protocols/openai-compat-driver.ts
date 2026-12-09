@@ -30,17 +30,36 @@ interface OpenAiCompatInput {
   readonly signal: AbortSignal;
 }
 
-/** 序列化统一消息数组为 OpenAI Chat Completions 报文格式（支持文本、图像与 tool 角色） */
-function serializeMessages(messages: readonly ChatMessage[]) {
+/** 序列化统一消息数组为 OpenAI Chat Completions 报文格式（支持文本、图像、多步 assistant.tool_calls 与 tool.name） */
+export function serializeMessages(messages: readonly ChatMessage[]) {
   return messages.map((m) => {
     if (m.role === 'tool') {
       return {
         role: 'tool',
         tool_call_id: m.toolCallId ?? 'tool_call',
+        ...(m.toolName ? { name: m.toolName } : {}),
         content:
           typeof m.content === 'string'
             ? m.content
             : m.content.map((p) => (p.type === 'text' ? p.text : '')).join('\n'),
+      };
+    }
+    if (m.role === 'assistant' && m.toolCalls && m.toolCalls.length > 0) {
+      const textContent =
+        typeof m.content === 'string'
+          ? m.content
+          : m.content.map((p) => (p.type === 'text' ? p.text : '')).join('\n');
+      return {
+        role: 'assistant',
+        content: textContent || null,
+        tool_calls: m.toolCalls.map((tc) => ({
+          id: tc.toolCallId,
+          type: 'function' as const,
+          function: {
+            name: tc.toolName,
+            arguments: JSON.stringify(tc.args),
+          },
+        })),
       };
     }
     if (typeof m.content === 'string') {

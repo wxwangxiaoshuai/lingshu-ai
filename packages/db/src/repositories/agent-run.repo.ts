@@ -1,0 +1,179 @@
+import { desc, eq } from 'drizzle-orm';
+import type {
+  AgentAbortTiming,
+  AgentOutputComplianceMode,
+  AgentRunId,
+  AgentRunStatus,
+  AgentThinkingMode,
+  AgentTurnEndReason,
+  SessionId,
+  StoreId,
+  TenantId,
+  TraceId,
+  UserId,
+} from '@lingshu/shared';
+import type { TenantTx } from '../client.js';
+import { createTenantScope } from '../tenant-scope.js';
+import { agentRuns } from '../schema/agent.js';
+
+export type AgentRunRow = typeof agentRuns.$inferSelect;
+
+export interface CreateAgentRunInput {
+  readonly id: AgentRunId;
+  readonly sessionId: SessionId;
+  readonly storeId?: StoreId | null;
+  readonly triggeredBy: UserId;
+  readonly traceId: TraceId;
+  readonly idempotencyKey: string;
+  readonly agentCode: string;
+  readonly thinkingMode: AgentThinkingMode;
+  readonly outputComplianceMode: AgentOutputComplianceMode;
+  readonly coalescedMessageCount?: number;
+  readonly maxSteps: number;
+  readonly maxRunCredits: number;
+  readonly startedAt?: Date;
+}
+
+export interface CompleteAgentRunInput {
+  readonly status: Exclude<AgentRunStatus, 'RUNNING'>;
+  readonly turnEndReason: AgentTurnEndReason;
+  readonly abortTiming?: AgentAbortTiming | null;
+  readonly stepCount: number;
+  readonly ttftMs?: number | null;
+  readonly firstStepMs?: number | null;
+  readonly totalDurationMs: number;
+  readonly toolCallCount: number;
+  readonly toolSuccessCount: number;
+  readonly toolErrorCount: number;
+  readonly toolTotalMs: number;
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly cacheHitTokens: number;
+  readonly cacheHitRateBps: number;
+  readonly consumedCredits: number;
+  readonly wastedCredits: number;
+  readonly wastedCreditRatioBps: number;
+  readonly errorCode?: string | null;
+  readonly finishedAt?: Date;
+}
+
+export const agentRunRepository = {
+  async create(tx: TenantTx, tenantId: TenantId, input: CreateAgentRunInput): Promise<AgentRunRow> {
+    const scope = createTenantScope(tx, tenantId);
+    const now = input.startedAt ?? new Date();
+    const rows = await scope.tx
+      .insert(agentRuns)
+      .values({
+        id: input.id,
+        tenantId,
+        sessionId: input.sessionId,
+        storeId: input.storeId ?? null,
+        triggeredBy: input.triggeredBy,
+        traceId: input.traceId,
+        idempotencyKey: input.idempotencyKey,
+        agentCode: input.agentCode,
+        status: 'RUNNING',
+        thinkingMode: input.thinkingMode,
+        outputComplianceMode: input.outputComplianceMode,
+        coalescedMessageCount: input.coalescedMessageCount ?? 1,
+        maxSteps: input.maxSteps,
+        maxRunCredits: input.maxRunCredits,
+        startedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning();
+    return rows[0]!;
+  },
+
+  async findById(tx: TenantTx, tenantId: TenantId, runId: AgentRunId): Promise<AgentRunRow | null> {
+    const scope = createTenantScope(tx, tenantId);
+    const rows = await scope.selectFrom(agentRuns, eq(agentRuns.id, runId)).limit(1);
+    return rows[0] ?? null;
+  },
+
+  async findByIdempotencyKey(
+    tx: TenantTx,
+    tenantId: TenantId,
+    idempotencyKey: string,
+  ): Promise<AgentRunRow | null> {
+    const scope = createTenantScope(tx, tenantId);
+    const rows = await scope
+      .selectFrom(agentRuns, eq(agentRuns.idempotencyKey, idempotencyKey))
+      .limit(1);
+    return rows[0] ?? null;
+  },
+
+  async listBySession(
+    tx: TenantTx,
+    tenantId: TenantId,
+    sessionId: SessionId,
+    limit = 20,
+  ): Promise<AgentRunRow[]> {
+    const scope = createTenantScope(tx, tenantId);
+    return scope
+      .selectFrom(agentRuns, eq(agentRuns.sessionId, sessionId))
+      .orderBy(desc(agentRuns.createdAt))
+      .limit(Math.max(1, Math.min(100, limit)));
+  },
+
+  async completeRun(
+    tx: TenantTx,
+    tenantId: TenantId,
+    runId: AgentRunId,
+    input: CompleteAgentRunInput,
+  ): Promise<AgentRunRow | null> {
+    const scope = createTenantScope(tx, tenantId);
+    const finishedAt = input.finishedAt ?? new Date();
+    const rows = await scope
+      .update(
+        agentRuns,
+        {
+          status: input.status,
+          turnEndReason: input.turnEndReason,
+          abortTiming: input.abortTiming ?? null,
+          stepCount: input.stepCount,
+          ttftMs: input.ttftMs ?? null,
+          firstStepMs: input.firstStepMs ?? null,
+          totalDurationMs: input.totalDurationMs,
+          toolCallCount: input.toolCallCount,
+          toolSuccessCount: input.toolSuccessCount,
+          toolErrorCount: input.toolErrorCount,
+          toolTotalMs: input.toolTotalMs,
+          inputTokens: input.inputTokens,
+          outputTokens: input.outputTokens,
+          cacheHitTokens: input.cacheHitTokens,
+          cacheHitRateBps: input.cacheHitRateBps,
+          consumedCredits: input.consumedCredits,
+          wastedCredits: input.wastedCredits,
+          wastedCreditRatioBps: input.wastedCreditRatioBps,
+          errorCode: input.errorCode ?? null,
+          finishedAt,
+          updatedAt: finishedAt,
+        },
+        eq(agentRuns.id, runId),
+      )
+      .returning();
+    return rows[0] ?? null;
+  },
+
+  /** 标记客户端 SSE 意外断连（与主动 Abort 正交，不更改运行状态） */
+  async markClientDisconnected(
+    tx: TenantTx,
+    tenantId: TenantId,
+    runId: AgentRunId,
+  ): Promise<boolean> {
+    const scope = createTenantScope(tx, tenantId);
+    const rows = await scope
+      .update(
+        agentRuns,
+        {
+          clientDisconnected: true,
+          updatedAt: new Date(),
+        },
+        eq(agentRuns.id, runId),
+      )
+      .returning({ id: agentRuns.id });
+    return rows.length > 0;
+  },
+};

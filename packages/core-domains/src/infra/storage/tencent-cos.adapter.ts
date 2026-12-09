@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
-import type { Logger } from '@lingshu/shared';
+import { AppError, type Logger } from '@lingshu/shared';
 import {
   StorageProviderUnavailableError,
   type HeadObjectOutput,
@@ -186,6 +186,14 @@ export function createMockTencentCosAdapter(opts: {
       };
     },
 
+    async getObjectBuffer(objectKey) {
+      const obj = objects.get(objectKey);
+      if (!obj) {
+        throw AppError.of({ code: 'FILE_NOT_FOUND', httpStatus: 404, message: '模拟对象存储文件不存在' });
+      }
+      return Buffer.from(obj.body);
+    },
+
     async deleteObject(objectKey) {
       objects.delete(objectKey);
     },
@@ -356,6 +364,37 @@ export function createProdTencentCosAdapter(config: ProdTencentCosConfig): Stora
         downloadUrl: buildObjectUrl(input.objectKey, signed.authorization),
         expiresAt: new Date(endSec * 1000),
       };
+    },
+
+    async getObjectBuffer(objectKey) {
+      const nowSec = Math.floor(Date.now() / 1000);
+      const signed = buildCosV5Authorization({
+        secretId: config.secretId,
+        secretKey: config.secretKey,
+        method: 'GET',
+        pathname: `/${objectKey}`,
+        headers: { host },
+        startTimestampSec: nowSec,
+        endTimestampSec: nowSec + 120,
+      });
+      try {
+        const res = await fetch(buildObjectUrl(objectKey), {
+          method: 'GET',
+          headers: { Authorization: signed.authorization },
+          signal: AbortSignal.timeout(COS_HTTP_TIMEOUT_MS * 3),
+        });
+        if (res.status === 404) {
+          throw AppError.of({ code: 'FILE_NOT_FOUND', httpStatus: 404, message: '对象存储文件不存在' });
+        }
+        if (!res.ok) {
+          throw new StorageProviderUnavailableError('TENCENT_COS', `COS getObjectBuffer 返回异常状态 ${res.status}`);
+        }
+        return Buffer.from(await res.arrayBuffer());
+      } catch (err) {
+        if (err instanceof AppError || err instanceof StorageProviderUnavailableError) throw err;
+        config.logger.warn({ err, objectKey }, 'COS getObjectBuffer 网络调用失败');
+        throw new StorageProviderUnavailableError('TENCENT_COS', '对象存储读取服务暂时不可用', err);
+      }
     },
 
     async deleteObject(objectKey) {

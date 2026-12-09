@@ -216,6 +216,7 @@ export function createAuthGuards(deps: {
           role: identity.user.role,
           entitlements: {
             planCode: quota.planCode,
+            cloudConcurrencyLimit: quota.cloudConcurrencyLimit,
             ...(kbIngestConcurrency !== undefined ? { kbIngestConcurrency } : {}),
           },
         };
