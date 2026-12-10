@@ -40,7 +40,7 @@ export const tenants = pgTable(
     frozenAt: timestamp('frozen_at', { withTimezone: true }),
     /** 最近一次平台风控冻结原因说明 */
     frozenReason: text('frozen_reason'),
-    /** 当前生效的租户能力权益声明快照（下发至 DSH） */
+    /** 当前生效的租户能力权益快照，认证层解析后用于 Agent Runtime 准入 */
     entitlementsSnapshot: jsonb('entitlements_snapshot').$type<Record<string, unknown>>().notNull().default({}),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

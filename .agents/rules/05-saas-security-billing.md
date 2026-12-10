@@ -1,6 +1,6 @@
 # 多租户安全、双账本计费与 AI 韧性规范（05-saas-security-billing）
 
-> 适用场景：租户/鉴权、订阅计费、DSH Agent Worker、异步队列与合规闸门开发。
+> 适用场景：租户/鉴权、订阅计费、Agent Worker、异步队列与合规闸门开发。
 
 ## 1. 多租户绝对隔离
 
@@ -26,7 +26,7 @@
 - **全仓统一入口与防直连逃逸约束**：
   - 平台所有模型调用（文本/思考/VLM/Jev 决策/向量/重排/OCR/审核/AIGC 媒资/语音）必须统一经由 `packages/model-runtime` 执行，计费（`Hold/Commit/Release`）、限流、熔断 Fallback、输入输出门禁与脱敏观测均内建于该层。
   - **严禁业务代码直连外部模型厂商或直接 import 底层模型 SDK（如 `@ai-sdk/*`、`openai`）**，由 L3 静态门禁强制拦截。
-  - **所有 Agent（无论再小）统一走平台 Agent Runtime 体系**，禁止业务模块自行拼装模型循环；仅纯无状态单次原子推理（如合规改写/复核、Jev 决策打分、单次 GEO 探针）可经窄 Port 直接调用 `packages/model-runtime`。
+  - **所有 Agent（无论再小）统一经自研 `@lingshu/agent-runtime` 执行**，禁止业务模块自行拼装模型循环；仅纯无状态单次原子推理（如合规改写/复核、Jev 决策打分、单次 GEO 探针）可经窄 Port 直接调用 `packages/model-runtime`。
 - **通用接口命名范式**：LLM Chat 原语遵循业内通用命名（`invoke` / `stream` / `invokeStructured`），各模态按能力族暴露强类型 Facade（`chat` / `decision` / `embedding` / `rerank` / `ocr` / `moderation` / `media` / `speech`）。
 - **Jev 决策模型（System 1 轻量决策与打分模型）**：
   - **概念定位**：指以 TypeSafe Jev（及同类 System 1 判别式决策模型，如 Decisions API、OpenJev 等）为代表的**非文本生成型快速决策与打分模型**。不同于逐字自回归生成的 LLM（System 2），Jev 通过单次前向传播在限定输出空间上直接返回**类型安全、经过概率校准（Calibrated Probabilities）的决策结果**，具备极低延迟（70–500ms）、极低成本与零格式幻觉特性。

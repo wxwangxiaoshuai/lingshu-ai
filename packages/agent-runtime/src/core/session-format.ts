@@ -32,7 +32,7 @@ export interface SequencedChatMessage {
   readonly isSummary?: true;
 }
 
-/** 使用 Node 24 原生异步 Zstd 编码为 DSH Format v4 .jsonl.zst（不阻塞主事件循环） */
+/** 使用 Node 24 原生异步 Zstd 编码为 Session Format v4 的 .jsonl.zst 归档（不阻塞主事件循环） */
 export async function encodeSessionArchiveZstd(
   header: LingshuSessionHeader,
   inheritedEventCount: number,

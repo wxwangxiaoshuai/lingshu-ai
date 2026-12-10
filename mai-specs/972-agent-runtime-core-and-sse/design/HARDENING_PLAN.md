@@ -10,7 +10,7 @@
 2026-12-10 对已归档的 Feature 972 从**产品能力、核心能力沉淀、系统架构**三大维度开展了全链路源码审计，发现若干隐藏的高危缺陷（Compaction 丢上下文、`SUSPEND_HITL` 穿透、Watchdog 锁易主继续烧积分、SSE 每连接独占 Redis TCP 等）以及 DSH 集成名实不符问题。经 6 大议题逐项讨论，达成以下核心定调：
 
 1. **架构定调（路线 A + 高度插件化）**：
-   - 正式将 Agent 运行时定调为 **「灵枢独立可演进的多租户 Agent Runtime」**，保留与 **DSH Session Format v4** 的归档协议兼容，**彻底脱钩 `@deepseek-ai/*` alpha 运行时依赖与 GitHub Packages 私有源（`.npmrc` / `DSH_NPM_TOKEN`）**；
+   - 正式将 Agent 运行时定调为 **「灵枢自研多租户 Agent Runtime」**，以自研编解码器保留 **Session Format v4** 的归档兼容，**彻底脱钩 `@deepseek-ai/*` alpha 运行时依赖与 GitHub Packages 私有源（`.npmrc` / `DSH_NPM_TOKEN`）**；
    - 借鉴并强化其**插件化思想**：将核心引擎抽象为**零业务耦合的纯多租户 Runtime 内核 + 标准 `AgentHarnessPlugin` 生命周期钩子管线 + 可替换业务适配层**，使内核具备独立演进能力，并为 971（W2-5b：HITL / 数字员工 / 三层 Skill / L3 记忆 / Kill Switch）与 W2-6（Handoff / Subagent）提供零返工的插件化扩展底座。
 2. **本次加固一次性收口范围**：覆盖 6 大议题全部已确认修复与重构项，所有受影响文件严格压至 `≤ 300` 行（落实 `AGENTS.md` 铁律 10），并通过全量 `pnpm check:constraints`、`pnpm typecheck` 与本地真机 PG + Redis 零残留集成测试验收。
 
@@ -24,7 +24,7 @@
 packages/agent-runtime/src/
 ├── core/                         # 【零业务耦合】可独立演进的多租户 Agent Runtime 纯内核
 │   ├── types.ts                  # Runtime 纯抽象端口：RunScope, LlmStreamPort, ArchiveStorePort, StreamSinkPort, ToolSpec
-│   ├── run-scope.ts              # 零外部依赖的不可变 RunScope（替代 cordis/dsh-scope，单 Run 多租户隔离 + AbortController）
+│   ├── run-scope.ts              # 独立 RunScope（单 Run 多租户隔离与 AbortController）
 │   ├── plugin.ts                 # AgentHarnessPlugin 标准生命周期钩子接口与有序管线执行器
 │   ├── engine.ts                 # 极简 AgentRuntimeEngine（编排 Scope -> Plugin Pipeline -> StepLoop -> Checkpoint -> Finalize）
 │   ├── step-loop.ts              # 单步 LLM 流式推理 + 工具执行 + 四重熔断 / 中止 / HITL_SUSPENDED 挂起处理
@@ -32,7 +32,7 @@ packages/agent-runtime/src/
 │   ├── guard.ts                  # HarnessGuardTracker（步数/预算/重复调用/连续失败四重熔断 + 中断时机追踪）
 │   ├── context.ts                # Cache-Friendly 5 层上下文装配器（前 3 层字节级稳定 + 工具 ASCII 排序 + stablePrefixHash）
 │   ├── compaction.ts             # Token 估算 + 微观 Spill + 宏观 Rolling Summary Compaction（精准 coveredUntilSeq）
-│   └── session-format.ts         # DSH Format v4 Session Archive Zstd 编解码与投影器（支持 coveredUntilSeq & a2uiSurfaces）
+│   └── session-format.ts         # Session Format v4 Zstd 编解码与投影器（支持 coveredUntilSeq & a2uiSurfaces）
 ├── coordination/                 # 【分布式协调层】可复用的 Redis 多租户状态与流协调
 │   ├── lua-scripts.ts            # 原子 Lua 脚本集合（写锁/排队/并发槽/交接/原子释放）
 │   ├── redis-coordinator.ts      # RedisAgentCoordinator（含 Stream XADD + Pub/Sub 唤醒通知同 Pipeline）

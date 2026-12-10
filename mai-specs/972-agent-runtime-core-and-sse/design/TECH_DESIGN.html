@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>DSH 多租户 Agent Runtime 宿主内核、流式网关与基础持久化（W2-5a）技术方案</title>
+  <title>自研多租户 Agent Runtime 宿主内核、流式网关与基础持久化（W2-5a）技术方案</title>
   <link rel="stylesheet" href="../../_design/review-base.css">
   <link rel="stylesheet" href="../../_design/project-theme.css">
   <script defer src="../../_design/review-runtime.js"></script>
@@ -31,12 +31,13 @@
     <main id="main-content">
       <section class="hero" aria-labelledby="doc-title">
         <div>
-          <h1 id="doc-title">DSH 多租户 Agent Runtime 宿主内核、流式网关与基础持久化（W2-5a）</h1>
-          <p class="hero-lead">基于精选 deepseek-harness Headless Core + Seam 包构建无状态独立执行进程 <code>apps/agent-worker</code> 与原生 Cordis 插件集，配合 Redis Lua 原子并发闭环、PG + 993 COS <code>.jsonl.zst</code> 混合持久化与跨实例 SSE 续流网关，为商家端 B2B 对话与未来私域/交接奠定高隔离、可治理底座。</p>
+          <h1 id="doc-title">自研多租户 Agent Runtime 宿主内核、流式网关与基础持久化（W2-5a）</h1>
+          <p class="hero-lead">灵枢通过 pnpm Workspace 将自研 <code>@lingshu/agent-runtime</code> 装配到 <code>apps/agent-worker</code>，使用 Redis 协调多实例、PG 保存会话索引、COS 保存 Session Format v4 归档，由 API 负责跨实例 SSE 续流。</p>
+          <p><a href="../../../docs/architecture/agent-runtime.html">完整架构评审图</a> · <a href="TECH_DESIGN.md">现行技术方案</a> · <a href="HARDENING_PLAN.md">加固记录</a></p>
         </div>
         <figure class="hero-graphic">
           <div class="svg-stage">
-            <svg viewBox="0 0 640 240" width="100%" role="img" aria-label="API 网关、Redis 协调层与 DSH Worker 拓扑">
+            <svg viewBox="0 0 640 240" width="100%" role="img" aria-label="API 网关、Redis 协调层与 自研 Agent Worker 拓扑">
               <rect x="16" y="24" width="160" height="192" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="2"/>
               <text x="96" y="54" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">apps/api 控制面</text>
               <text x="96" y="82" text-anchor="middle" fill="var(--doc-muted)" font-size="11">鉴权 / 可见性 / 积分预检</text>
@@ -53,7 +54,7 @@
 
               <rect x="456" y="24" width="168" height="192" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="2"/>
               <text x="540" y="54" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">apps/agent-worker</text>
-              <text x="540" y="82" text-anchor="middle" fill="var(--doc-muted)" font-size="11">dsh-scope 单 Run 隔离</text>
+              <text x="540" y="82" text-anchor="middle" fill="var(--doc-muted)" font-size="11">RunScope 单轮隔离</text>
               <text x="540" y="108" text-anchor="middle" fill="var(--doc-muted)" font-size="11">5层上下文 + 979 模型路由</text>
               <text x="540" y="134" text-anchor="middle" fill="var(--doc-muted)" font-size="11">Tool Plane + 4重熔断</text>
               <text x="540" y="166" text-anchor="middle" fill="var(--doc-brand)" font-size="11">双通道合规 + 检查点保底</text>
@@ -64,7 +65,7 @@
               <line x1="404" y1="146" x2="456" y2="146" stroke="var(--doc-muted)" stroke-width="1.5"/>
             </svg>
           </div>
-          <figcaption>API 控制面与无状态 DSH 执行宿主经内网 HTTP 派发与 Redis 原子状态机解耦</figcaption>
+          <figcaption>API 控制面与无状态 Agent Worker经内网 HTTP 派发与 Redis 原子状态机解耦</figcaption>
         </figure>
       </section>
 
@@ -73,7 +74,7 @@
           <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
           <ul>
             <li><strong>把方便留给用户，把复杂留给系统</strong>：基础设施不变量硬钉死在内核；容量参数归运维 env；业务护栏与通道策略由 Agent Harness 按员工/入口声明式装配并受系统硬天花板钳制，商家端仅暴露极简 <code>thinkingMode</code> 开关。</li>
-            <li><strong>纯净 Headless + GitHub Packages 私有源锁版本</strong>：通过 GitHub Packages（<code>https://npm.pkg.github.com</code> + scoped <code>.npmrc</code>）引入精准白名单 DSH Headless Core + Seam 包（已确认由自研 <code>harness-guard</code> 整合 <code>repeat-tool-reminder</code> / <code>timeout-policy</code> 四重熔断），未来上游升级直接发新版并 <code>pnpm up</code> 零改动升级；L3 静态门禁强制拦截 <code>fs-local</code> / <code>shell</code> / <code>terminal</code> / <code>sandbox-local</code> / <code>spill-local</code> / <code>llm-deepseek*</code> / <code>session-persistence-sqlite</code> 等本地副作用包。</li>
+            <li><strong>自研执行内核与 Workspace 装配</strong>。Worker 通过 <code>workspace:*</code> 使用 <code>@lingshu/agent-runtime</code>。RunScope 隔离单轮上下文，模型、存储和治理经 Ports/Adapters 装配。</li>
             <li><strong>SSOT 全底座复用与真实 COS 直读</strong>：直接复用 979 <code>@lingshu/model-runtime</code>（增量补齐多步 <code>assistant.toolCalls</code> 与 <code>tool.toolName</code> 序列化）、976 <code>KbSearchPort</code>、980 <code>ComplianceGuardService</code> / <code>A2UIMixedStreamParser</code>、993 <code>FileService</code> / <code>FileQueryPort.getObjectBuffer</code>（全环境真实腾讯云 COS 跨进程直读）、995 <code>CreditQueryPort</code>、982 <code>cloudConcurrencyLimit</code>（经 <code>auth-guard.ts</code> 透传）及 Node 24 异步 <code>node:zlib</code> Zstd。</li>
           </ul>
           <figure class="diagram-card" data-diagram>
@@ -83,16 +84,18 @@
               <summary>查看图源</summary>
               <pre data-mermaid>flowchart TB
     accTitle: W2-5a Agent Runtime 整体架构
-    Web["商家 Web / 无头内部调用"] --&gt; API["apps/api: 路由 / 鉴权 / 积分预检 / SSE网关"]
+    Web["商家 Web"] --&gt; API["apps/api: 路由 / 鉴权 / 积分预检 / SSE网关"]
     API --&gt;|Lua原子写锁与并发槽| Redis[("Redis: 锁 / 队列 / ZSET / Stream / Cancel")]
-    API --&gt;|内网 HTTP POST 202| Worker["apps/agent-worker: 无状态 DSH 宿主"]
-    Worker --&gt; Plugins["packages/dsh-plugins: 4大插件 + 5层上下文 + Tool Plane + 输出管线"]
-    Plugins --&gt; MR["979 @lingshu/model-runtime"]
-    Plugins --&gt; KB["976 @lingshu/kb"]
-    Plugins --&gt; Comp["980 @lingshu/compliance"]
-    Plugins --&gt; DB[("PG 16: agent_sessions / agent_runs")]
-    Plugins --&gt; COS[("993 COS: .jsonl.zst / tool_spill")]
-    Plugins --&gt;|XADD 帧流 / Lua原地Coalesce| Redis</pre>
+    API --&gt;|内网 HTTP POST 202| Worker["apps/agent-worker: 无状态 Agent Worker"]
+    Headless["无头唤醒端口"] --&gt; Runtime
+    Redis --&gt;|XREAD / Pub/Sub 唤醒| API
+    Worker --&gt; Runtime["@lingshu/agent-runtime: RunScope、Step Loop、ToolPlane 与输出管线"]
+    Runtime --&gt; MR["979 @lingshu/model-runtime"]
+    Runtime --&gt; KB["976 @lingshu/kb"]
+    Runtime --&gt; Comp["980 @lingshu/compliance"]
+    Runtime --&gt; DB[("PG 16: agent_sessions / agent_runs")]
+    Runtime --&gt; COS[("993 COS: .jsonl.zst / tool_spill")]
+    Runtime --&gt;|XADD 帧流 / Lua原地Coalesce| Redis</pre>
             </details>
           </figure>
         </section>
@@ -153,7 +156,7 @@
 
         <section id="sec-data">
           <h2><span data-icon="database" aria-hidden="true"></span>数据结构设计（零物理外键 + FORCE RLS）</h2>
-          <p>新增 <code>agent_sessions</code> 与 <code>agent_runs</code> 两张强租户表（迁移 <code>0017_agent_runtime_core.sql</code>），逻辑外键全部建立 <code>(tenant_id, ...)</code> 复合索引，全表全字段带中文 <code>COMMENT</code>，积分与万分比指标严格采用整数；全量事件以 DSH Format v4 JSONL 经 Node 24 原生 Zstd 压缩归档至 993 COS（常规 20 轮仅 10~30 KB）。</p>
+          <p>新增 <code>agent_sessions</code> 与 <code>agent_runs</code> 两张强租户表（迁移 <code>0017_agent_runtime_core.sql</code>），逻辑外键全部建立 <code>(tenant_id, ...)</code> 复合索引，全表全字段带中文 <code>COMMENT</code>，积分与万分比指标严格采用整数；全量事件以 Session Format v4 JSONL 经 Node 24 原生 Zstd 压缩归档至 993 COS（常规 20 轮仅 10~30 KB）。</p>
           <h3>COS 归档结构：<code>SessionHeader</code> + <code>SessionEvent</code>（<code>.jsonl.zst</code>）</h3>
           <div class="table-wrap">
             <table>
@@ -276,30 +279,25 @@
         <section id="sec-modules">
           <h2><span data-icon="module" aria-hidden="true"></span>核心模块、插件与协议</h2>
           <ul>
-            <li><strong>四大 Cordis 插件（<code>packages/dsh-plugins</code>）</strong>：<code>tenant-context</code>（<code>dsh-scope</code> 单 Run 隔离）、<code>llm-model-runtime</code>（桥接 979 <code>chat.stream</code> + 多步工具回传 + VLM + <code>thinkingMode</code>）、<code>session-pg-cos</code>（Node 24 异步 Zstd + 993 真实 COS <code>getObjectBuffer</code> 直读 + 步骤检查点保底 + 乐观版本防覆盖）、<code>harness-guard</code>（步数/积分/重复调用/连续失败四重熔断）。</li>
+            <li><strong>执行内核与端口</strong>。<code>RunScope</code> 隔离租户上下文，<code>LlmStreamPort</code> 接入 979 模型运行时，<code>ArchiveStorePort</code> 经 PG/COS 读写会话检查点，<code>HarnessGuardTracker</code> 约束步数、积分、重复工具与连续失败。</li>
             <li><strong>5 层 Cache-Friendly 装配 + 2 级 Compaction</strong>：第 1~3 层（底线 / Preset+按名 ASCII 稳定排序的 <code>sortedTools</code> / 租户画像）严格字节不变并标记 <code>cacheable: true</code>，且将工具清单摘要纳入 <code>stablePrefixHash</code>；第 4 层超水位触发 Rolling Summary；第 5 层放东八区时间与文档指针；超长工具输出（&gt;8000 字符）脱敏转存 993 COS <code>agent/tool_spill</code>。</li>
             <li><strong>双通道输出合规</strong>：商家端 <code>POST_AUDIT_ANNOTATE</code> 零阻塞流式推送，尾帧经 980 DFA 扫描下发 <code>compliance.annotate</code>（基于纯 <code>text.delta</code> 拼接串的 UTF-16 <code>start/end</code> 偏移）；私域/无头 <code>BUFFER_BEFORE_SEND</code> 整条缓冲、命中 <code>BLOCK</code> 自动静默改写并强校验 <code>rewritten.passed === true</code>，二次 DFA 仍不通过时严禁放行原文并降级为固定安全兜底文案。</li>
-            <li><strong>W2-5b / W2-6 扩展挂点</strong>：导出 <code>AgentSessionLauncherPort</code> 与 6 大 Seam 端口（<code>HitlGatePort</code> / <code>PresetResolverPort</code> / <code>SkillCatalogPort</code> / <code>MemorySlotPort</code> / <code>McpToolProvider</code> / <code>SandboxExecutorPort</code>）。</li>
+            <li><strong>W2-5b / W2-6 扩展挂点</strong>：导出 <code>AgentSessionLauncherPort</code> 与扩展端口（<code>HitlGatePort</code> / <code>PresetResolverPort</code> / <code>SkillCatalogPort</code> / <code>MemorySlotPort</code> / <code>McpToolProvider</code> / <code>SandboxExecutorPort</code>）。</li>
           </ul>
         </section>
 
         <section id="sec-code">
           <h2><span data-icon="code" aria-hidden="true"></span>变更清单与核心设计示意</h2>
-          <pre><code class="language-diff">+ scripts/publish-dsh-headless.mjs              # 按精准白名单发布精选 DSH Headless 包至 GitHub Packages
-+ .npmrc                                        # scoped @deepseek-ai:registry=https://npm.pkg.github.com
-! scripts/check-constraints.mjs                 # 新增禁装 11 个 DSH 本地副作用包 L3 静态门禁
-+ packages/shared/src/agent.ts                  # Agent 枚举、内核常量与三层参数钳制纯函数
-! packages/shared/src/{ids,errors,realtime,tenant}.ts  # AgentRunId / SSE 扩展 / RedisKeys
-! packages/model-runtime/src/{types,protocols/*}.ts    # 补齐多步 assistant.toolCalls 与 tool.toolName 序列化
-! packages/core-domains/src/{file,infra/storage}/*     # 注册 agent 私有场景 + 真实 COS getObjectBuffer 服务端直读
-+ packages/db/src/schema/agent.ts               # agent_sessions 与 agent_runs Drizzle Schema
-+ packages/db/migrations/0017_agent_runtime_core.sql   # 零物理外键 + 中文 COMMENT + FORCE RLS
-+ packages/db/src/repositories/agent-{session,run}.repo.ts # createTenantScope 强租户仓储
-+ packages/dsh-plugins/src/**                   # 4大插件、异步Zstd、Lua协调器、5层装配、Tool Plane、双通道合规
-+ apps/agent-worker/src/**                      # 无状态 DSH 宿主（真实COS / /healthz / /readyz / draining转派）
-! apps/api/src/plugins/auth-guard.ts            # 从 resolveTenantQuota 透传 cloudConcurrencyLimit
-+ apps/api/src/modules/agent/**                 # 商家端 REST 控制面、SSE 跨实例续流网关与 Cancel 控制</code></pre>
+          <pre><code class="language-diff">+ packages/agent-runtime/src/core/                # RunScope、Step Loop 与 ToolPlane
++ packages/agent-runtime/src/coordination/        # Redis 协调与 Lua 原子操作
++ packages/agent-runtime/src/adapters/            # 模型、归档、合规与治理扩展
++ packages/agent-runtime/src/ports/               # 无头唤醒、配置与治理端口
++ apps/agent-worker/src/                          # 独立执行进程与 Composition Root
++ apps/api/src/modules/agent/                     # API 控制面和共享 SSE Hub
++ packages/db/migrations/0017_agent_runtime_core.sql   # 会话索引与 Run 指标
+</code></pre>
 
+          <p>以下代码片段为 972 设计示意。实际实现见 <a href="../../../packages/agent-runtime/src/coordination/lua-scripts.ts">Lua 协调脚本</a>、<a href="../../../apps/api/src/modules/agent/agent-sse-hub.ts">共享 SSE Hub</a> 与 <a href="CODE_DESIGN.md">代码设计附录</a>。</p>
           <div data-tabs>
             <div data-tab="Lua 原子收尾 Coalesce（拟议代码）">
               <pre><code class="language-lua">-- LUA_FINISH_OR_DEQUEUE：彻底封死「查队列 + 释锁」收尾竞态
@@ -364,7 +362,7 @@ deps.req.raw.on('close', () =&gt; {
 
         <section id="sec-summary">
           <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
-          <p>本方案在零造轮子复用 Wave 2 全底座的前提下，用 <strong>GitHub Packages 精选 Headless 锁版本</strong>、<strong>Redis Lua 原子并发与原地 Coalesce 合并</strong>、<strong>三层参数权限边界</strong>与 <strong>Node 24 原生 Zstd 检查点归档</strong>，交付高隔离、可水平扩展的 Agent Runtime 内核；同时以零返工的表谱系字段与 6 大 Seam 挂点为 W2-5b（971）与 W2-6 平滑铺路。</p>
+          <p>本方案在零造轮子复用 Wave 2 全底座的前提下，用 <strong>自研执行内核与 pnpm Workspace 装配</strong>、<strong>Redis Lua 原子并发与原地 Coalesce 合并</strong>、<strong>三层参数权限边界</strong>与 <strong>Node 24 原生 Zstd 检查点归档</strong>，交付高隔离、可水平扩展的 Agent Runtime 内核；同时以零返工的表谱系字段与 标准扩展端口为 W2-5b（971）与 W2-6 平滑铺路。</p>
         </section>
       </div>
     </main>

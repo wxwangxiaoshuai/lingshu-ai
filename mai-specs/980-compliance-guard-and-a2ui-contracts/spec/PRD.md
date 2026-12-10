@@ -186,7 +186,7 @@ flowchart LR
 - **不包含**：
   - `apps/web-merchant` 与 `apps/web-admin` 前端页面与 React A2UI 渲染器组件开发（留待 Wave 3）；
   - 真实 LLM 改写/语义复核适配器与 System-One 轻量决策模型类型（如 Jev 及同类国产决策模型）的统一路由适配器对接（留待 W2-3 `llm-runtime-layer` 按模型类型实现本 Feature 暴露的 Port）；
-  - `session_handoffs` / `hitl_approvals` 运行时落库表、DSH Cordis `tools/pre-execute` 插件与 Agent Worker 调度接线（留待 W2-5 `agent-worker`）；
+  - `session_handoffs` / `hitl_approvals` 运行时落库表、自研 ToolPlane 合规检查与 Agent Worker 调度接线（留待 W2-5 `agent-worker`）；
   - CSV 文件上传解析导入（MVP 仅支持 JSON 数组批量导入）。
 - **依赖**：
   - 已完成的 `packages/db`（PG16 + FORCE RLS + `audit_logs` + `storage_files`）、`packages/redis`、`packages/shared`（含 `AI_AGENT_CATALOG`）、`apps/api` 认证与 `FileScenePolicyRegistry` 底座（997/996/993/990/982）。

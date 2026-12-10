@@ -1,6 +1,6 @@
 # 日志与可观测性规范（03-logging-observability）
 
-> 适用场景：后端路由、Service、Worker、DSH 插件与第三方 Adapter 开发。
+> 适用场景：后端路由、Service、Worker、Agent Runtime 生命周期插件与第三方 Adapter 开发。
 
 ## 1. 结构化日志标准
 

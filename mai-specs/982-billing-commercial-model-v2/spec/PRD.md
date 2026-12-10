@@ -9,7 +9,7 @@
 - **背景/痛点**：
   - 平台最新商业模式已定稿为**“雇佣 AI 增长小队”极简订阅 + 真人/门店/电脑/自媒体全免费（零月付 Add-on）+ 统一能量点弹性消耗 + 独立通讯余额账本**（详见 [subscription-billing-design.md](../../../docs/subscription-billing-design.md)）。
   - 已结项的 985（商品目录与计量计价）、984（订阅生命周期与商业履约）、996（门店与团队治理）仍基于旧版商业模型构建：套餐编码为 `STARTER(¥299) / GROWTH(¥699) / FLAGSHIP(¥1699)`、存在 4 类月付 Add-on 与 `subscription_addons` 表、对门店与员工子账号按套餐档位做硬拦截并在降级时倒序冻结门店/禁用子账号、缺少 `ENTERPRISE` 大客户联系销售渠道与人工定制覆写、缺少 `LITE` 首月转正特惠 `¥99` 防套利机制、缺少 `PRO` 加油包 85 折、缺少月赠能量点 50% 单周期结转。
-  - 同时，架构文档 `docs/subscription-billing-design.md` 中仍残留旧版 `UNVERIFIED -> KYB_TRIAL`（KYB 与 9.9 元强耦合）及旧占位表名 `pricing_rate_cards` 等不一致表述；未来 DSH Agent Runtime 所需的 AI 员工在编/跨档按次临时雇佣、素材超额日扣、知识库解析计量与独立通讯余额边界也尚未在商业底座预留统一契约与规则模板。
+  - 同时，架构文档 `docs/subscription-billing-design.md` 中仍残留旧版 `UNVERIFIED -> KYB_TRIAL`（KYB 与 9.9 元强耦合）及旧占位表名 `pricing_rate_cards` 等不一致表述；未来 Agent Runtime 所需的 AI 员工在编/跨档按次临时雇佣、素材超额日扣、知识库解析计量与独立通讯余额边界也尚未在商业底座预留统一契约与规则模板。
   - 983（双端订阅与计价前端工作台）即将启动，必须在前端对接前一次性零技术债压实后端、共享契约、数据库与全局文档。
 - **目标**：
   - 一次性重构 `PlanCode` 为 `TRIAL / LITE / PRO / ENTERPRISE`，落地大客户 `CONTACT_SALES` 销售渠道（含仅管理端可见的内部默认指导价与按租户人工定制覆写）。
@@ -30,7 +30,7 @@
 | US-03 | 企业主理人（`tenant_owner`） | 淡季月赠积分未用完 | 作为正式订阅商家，我希望当月套餐赠送的能量点未用完部分按 50% 自动结转到下一账期且优先消耗，避免月底清零焦虑。 | FR-04 |
 | US-04 | 企业主理人（`tenant_owner`） | 加门店/加员工/预约降级 | 作为商家老板，我希望免费新增门店和真人员工账号（仅受系统防滥用软上限保护），且降级套餐时绝不冻结我的门店或禁用员工账号，以便安心扩张团队。 | FR-CHG-02, FR-CHG-03 |
 | US-05 | 平台管理员（`platform_admin`） | 大客户线下签单开通 | 作为平台管理员/销售运营，我希望在后台看到企业定制版（`ENTERPRISE`）的内部默认指导价（客户不可见），并在线下签约后按合同为指定租户覆写权益配额与实收金额开通订阅。 | FR-01, FR-CHG-04 |
-| US-06 | 上层业务模块 / DSH Runtime | 运行时鉴权与按量计量 | 作为 Agent Runtime、素材库或知识库模块，我希望通过统一的权益快照、AI 员工准入判定函数和预置计量规则直接校验“在编 / 允许按次临时雇佣 / 拒绝”及扣减能量点，无需重复写商业逻辑。 | FR-05, FR-06 |
+| US-06 | 上层业务模块 / Runtime | 运行时鉴权与按量计量 | 作为 Agent Runtime、素材库或知识库模块，我希望通过统一的权益快照、AI 员工准入判定函数和预置计量规则直接校验“在编 / 允许按次临时雇佣 / 拒绝”及扣减能量点，无需重复写商业逻辑。 | FR-05, FR-06 |
 | US-07 | 研发与产品团队 | 查阅商业与架构文档 | 作为团队成员，我希望全局架构与计费文档与最新商业模式 v2 及 KYB 正交设计 100% 一致，消除历史冲突表述。 | FR-07 |
 
 ## 3. 总体业务流程
@@ -107,7 +107,7 @@ flowchart LR
 | FR-02 | 租户发起 `PLAN_LITE` 月付报价或下单 | `skuCode='PLAN_LITE'`, `billingCycle='MONTHLY'`，及租户历史付费主套餐与待支付订单记录 | 1）在 `PLAN` SKU 扩展声明式首月特惠字段 `firstMonthPromoPriceMicros`（`PLAN_LITE` 预置 `99_000_000`，即 ¥99）。<br>2）报价与建单时校验：目标为 `MONTHLY` 且该租户历史上从未支付过任何正式主套餐（`LITE`/`PRO`/`ENTERPRISE`）时，自动按 `firstMonthPromoPriceMicros` 计价并在报价/订单快照中显式标记 `isFirstMonthPromo: true`、`listPriceMicros: 199_000_000`、`payableAmountMicros: 99_000_000`。<br>3）**并发待支付单防刷**：建单时若该租户已存在 `UNPAID` 的首月特惠订单，拒绝重复创建第二笔首月特惠单（提示复用原单或关单后再试）；履约 `onOrderPaid` 时二次校验，若已非首购则路由至 994 `CONFLICT` 人工处置。<br>4）升档补差（含升档 `PRO` 及同档短升长转 `LITE` 季/年付）严格以当前周期订单的**实际实付金额**（如 ¥99）而非目录原价（¥199）计算旧档位未用残值。 | 首月特惠 ¥99 自动生效；并发防刷、升档防套利、退款不恢复特惠资格 | FR-CHG-01 |
 | FR-03 | 处于 `ACTIVE` / `PENDING_DOWNGRADE` / `GRACE_PERIOD` 状态的租户（含 `ENTERPRISE` 大客户）发起 `CREDIT_PACK` 加油包报价或下单 | `skuCode`（`CREDIT_PACK_*`）、`quantity` 及租户当前有效权益快照中的 `creditPackDiscountBps` | 1）读取租户当前有效订阅档位对应的 `creditPackDiscountBps`（`LITE=10000`、`PRO=8500`、`ENTERPRISE` 默认 `8500` 或定制值）。<br>2）基于 BigInt 单次向上取整计算实付：`ceil(basePriceMicros * quantity * discountBps / 10000)`。<br>3）在报价与订单 `bizSnapshot` 中固化原价、折扣 bps 与实付金额；非正式有效订阅态仍禁止购买加油包。 | `PRO` 与 `ENTERPRISE` 在期租户自助购买加油包自动按档位/定制折扣计价并固化到订单快照 | FR-01, FR-CHG-01 |
 | FR-04 | 正式订阅原始月赠积分桶到期后由守护任务触发结转（或与 995 惰性过期联动） | 到期的 `SUBSCRIPTION` 原始月赠桶（`meta.isCarryover !== true` 且 `sourceType === 'PLAN_MONTHLY_GRANT'`）、对应 `EXPIRE` 核销流水中的实际过期余量、租户当前订阅状态及 `carryoverRateBps` | 1）新增订阅月赠结转处理逻辑（集成至订阅生命周期守护任务，支持管理端手动触发与测试时间注入）。<br>2）**防 995 惰性过期竞态**：扫描到期原始月赠桶时，若桶仍为 `ACTIVE` 则先触发 995 过期核销，随后统一读取该桶不可变 `EXPIRE` 流水记录的真实过期余量 `expiredPoints`（无论 995 惰性过期是否已抢先执行，均可准确读出过期余量）。<br>3）若 `expiredPoints > 0`、尚未执行过结转且租户当前订阅为 `ACTIVE` 或 `PENDING_DOWNGRADE`，按 `floor(expiredPoints * carryoverRateBps / 10000)` 计算结转点数。<br>4）结转点数 `> 0` 时，通过 995 `grantCredits` 以确定性幂等键 `carryover:{sourceBucketId}` 发放新桶（`bucketCategory: 'SUBSCRIPTION'`、`sourceType: 'PLAN_MONTHLY_CARRYOVER'`、**继承原桶 `sourceRefId = sourceOrderId`**、`expiresAt = 原桶到期时刻 + 30 天 - 1 秒` 确保早于新月赠桶优先扣减、`meta: { isCarryover: true, sourceBucketId }`）。<br>5）若原桶已标记 `isCarryover: true` 或订阅已进入 `GRACE_PERIOD`/`FROZEN_READONLY`/已退款，则跳过不结转。 | 原始月赠未用积分 50% 确定性结转 1 个周期、优先消耗、退款可连带回收、严防竞态丢失与二次滚存 | BR-07, BR-08 |
-| FR-05 | 订阅履约、升级、降级、人工开通或读取租户权益时 | 主套餐快照（含人工定制覆写）与订阅状态 | 1）扩展 `TenantEntitlementsSnapshot`（同步更新 `tenants.entitlements_snapshot` 与 `TenantContext.entitlements`）：**将既有 `maxStorageGb` 统一重命名为 `freeStorageGb`**（避免双字段并存，语义为免费素材额度而非硬拦截上限），并新增 `allowTempHire: boolean`、`cloudConcurrencyLimit: number`、`creditPackDiscountBps: number`、`carryoverRateBps: number`；`maxStores / maxSubAccounts / maxDesktopNodes / maxSocialAccounts` 语义明确为防滥用软上限。<br>2）在 `@lingshu/billing` 沉淀纯函数 `checkAgentAccess(entitlements, agentCode)`，返回 `'INCLUDED'`（在编直用）\| `'TEMP_HIRE_ALLOWED'`（未在编但允许跨档按次临时雇佣，且订阅可执行 AI 任务）\| `'DENIED'`（不可用，附带原因码）。 | 无双字段技术债；DSH Agent Runtime 及上层业务可直接消费标准权益快照与 AI 员工准入判定 | FR-06, FR-CHG-01 |
+| FR-05 | 订阅履约、升级、降级、人工开通或读取租户权益时 | 主套餐快照（含人工定制覆写）与订阅状态 | 1）扩展 `TenantEntitlementsSnapshot`（同步更新 `tenants.entitlements_snapshot` 与 `TenantContext.entitlements`）：**将既有 `maxStorageGb` 统一重命名为 `freeStorageGb`**（避免双字段并存，语义为免费素材额度而非硬拦截上限），并新增 `allowTempHire: boolean`、`cloudConcurrencyLimit: number`、`creditPackDiscountBps: number`、`carryoverRateBps: number`；`maxStores / maxSubAccounts / maxDesktopNodes / maxSocialAccounts` 语义明确为防滥用软上限。<br>2）在 `@lingshu/billing` 沉淀纯函数 `checkAgentAccess(entitlements, agentCode)`，返回 `'INCLUDED'`（在编直用）\| `'TEMP_HIRE_ALLOWED'`（未在编但允许跨档按次临时雇佣，且订阅可执行 AI 任务）\| `'DENIED'`（不可用，附带原因码）。 | 无双字段技术债；Agent Runtime 及上层业务可直接消费标准权益快照与 AI 员工准入判定 | FR-06, FR-CHG-01 |
 | FR-06 | 系统初始化 Seed 或管理端查询计量规则列表 | 预置计量规则基线 | 在 985 现有 4 条规则（`llm.deepseek-chat`、`llm.vision-rpa`、`geo.probe`、`media.video-remix`）基础上，新增 3 条业务扩展点位预置规则（`ACTIVE` / `v1`）：<br>1）`kb.ingest`（知识库深度解析，`FLAT_UNIT`，`页`，默认 `2 点 / 页`）；<br>2）`storage.overage`（超额素材空间日扣，`FLAT_UNIT`，`GB·天`，默认 `10 点 / GB·天`）；<br>3）`agent.temp_hire`（跨档按次临时雇佣高阶 AI 员工，`FLAT_UNIT`，`次`，默认 `20 点 / 次`）。<br>同时保留 `telecom_ledger` 表并明确与 `credit_ledger` 物理隔离边界。 | 7 条预置计量规则即插即用，未来知识库/素材日扣/临时雇佣可直接复用 `MeteringService` | FR-05 |
 | FR-07 | 本次重构交付时同步更新全局文档 | `docs/subscription-billing-design.md` 及相关架构文档 | 1）压实 [subscription-billing-design.md](../../../docs/subscription-billing-design.md)：补齐 `ENTERPRISE` 大客户档位说明、清洗残留的 `UNVERIFIED -> KYB_TRIAL` / `认证礼包` 表述为 `INACTIVE -> TRIAL` 且明确与 KYB 100% 正交、将旧占位表名 `pricing_rate_cards` 更新为 985 现网 `pricing_meters` / `catalog_skus`。<br>2）检索并清理 `docs/phase1-engineering-architecture.md`、`docs/system-technical-architecture.md` 中冲突的旧档位名与 Add-on 描述。 | 全局架构与计费文档与商业模式 v2 及现网实现 100% 一致 | FR-CHG-01, FR-CHG-02 |
 
@@ -162,7 +162,7 @@ flowchart LR
   - 全局文档压实（`docs/subscription-billing-design.md` 等）与 `apps/web-*` 既有 `PlanCode` 引用的最小编译/单测同步（FR-07、FR-CHG-01）。
 - **不包含**：
   - 商家端与管理端商业模式 v2 完整可视化页面与收银台交互（归属 983）。
-  - DSH Agent Runtime 真实拦截器接入、跨档按次临时雇佣完整对话流卡片（仅预留权益快照、判定函数与 `agent.temp_hire` 计量规则）。
+  - Agent Runtime 真实拦截器接入、跨档按次临时雇佣完整对话流卡片（仅预留权益快照、判定函数与 `agent.temp_hire` 计量规则）。
   - COS 每日素材容量真实扫描 Cron 与知识库 PDF/音视频解析业务流水线（仅预留 `freeStorageGb` 与 `storage.overage` / `kb.ingest` 计量规则）。
   - 独立通讯余额充值订单、SIP 拨号预冻结、话单结算与外呼合规备案流程（仅保留 `telecom_ledger` 表与边界文档）。
   - 大客户基于人工定制项的自动公式定价计算器 UI（本次预留内部默认指导价与合同实收金额字段，后续按实际销售报价体系迭代）。

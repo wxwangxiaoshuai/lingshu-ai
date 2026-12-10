@@ -77,12 +77,12 @@ stateDiagram-v2
 
 ```mermaid
 sequenceDiagram
-    participant Agent as Agent Runtime (DSH)
+    participant Agent as Agent Runtime / 计量调用方
     participant Meter as Metering 计费拦截器
     participant Redis as Redis 原子额度缓存
     participant Ledger as PostgreSQL 复式账本
 
-    Agent->>Meter: tools/pre-execute 或 llm/stream 发起前
+    Agent->>Meter: 模型运行时或声明计量的工具执行前
     Meter->>Redis: Lua 原子脚本：校验余额并预冻结估算积分 (Hold: hold_id)
     alt 余额不足
         Redis-->>Meter: REJECT (附带当前池状态)
@@ -90,7 +90,7 @@ sequenceDiagram
     else 预冻结成功
         Redis-->>Meter: OK (hold_id)
         Agent->>Agent: 执行 LLM 推理 / 视频生成 / GEO 探测
-        Agent->>Meter: llm/stream 结束 / tools/post-execute（携带真实 Token/时长）
+        Agent->>Meter: 执行返回真实 Token 或时长后结算
         Meter->>Ledger: 按管理端计价倍率计算真实消耗，写入幂等流水 (idempotency_key=hold_id)
         Meter->>Redis: Commit 真实扣减并 Release 多余预冻结额度
     end
@@ -120,11 +120,8 @@ sequenceDiagram
 
 ---
 
-## 五、 与 `deepseek-harness` 的零侵入集成点
+## 五、与自研 Agent Runtime 的集成
 
-1. **权益下发（Entitlements → Cordis Patch）**：租户订阅档位变更时，管理端生成一份该租户的声明式能力配置快照（启用哪些 Preset/数字员工、是否允许按次临时雇佣高阶员工、工具白名单、云端并发上限、免费存储额度、加油包折扣率），写入 Redis + PG，共享 Agent Runtime 池在组装 `Agent` 时直接生效。
-2. **计费拦截（DSH 事件钩子）**：
-   - `agent/pre-step`：校验租户订阅状态（是否 `FROZEN_READONLY`）与并发上限。
-   - `llm/stream`（waterfall 监听器）：请求前 Hold 估算积分，流结算后按真实 `usage`（含 Prompt Cache 命中折扣）Commit。
-   - `tools/pre-execute` / `tools/post-execute`（waterfall 监听器）：对高耗能工具（GEO 探针、视频混剪、外呼拨号、合同审查）执行按次/按时长 Hold 与 Commit。
-3. **优雅降级通知**：当 `Metering` 拦截器返回余额不足时，通过 `agent.inject()` 向商家对话流注入一张 **A2UI「余额不足 / 一键买加油包或开启自动续购」交互卡片**，把风控拦截直接转化为增购转化入口。
+1. **权益**。订阅履约维护 `tenants.entitlements_snapshot`，认证层将权益解析到 `TenantContext.entitlements`。服务以套餐和租户权益判定员工准入，按 `cloudConcurrencyLimit` 获取 Redis 并发槽。
+2. **计量**。API 发起 Run 前只读检查积分状态。每步推理通过 `@lingshu/model-runtime` 执行 Hold、Commit 或 Release，Agent Runtime 负责累计实耗、预算限制与 Run 指标。高耗能工具可按声明的业务用量接入 `MeteringService`。
+3. **按次授权与反馈**。971 的临时雇佣由审批服务按 `agent.temp_hire` 计量项幂等扣费，并将授权保存到当前会话。余额不足沿结构化错误和 SSE 回传，客户端据此展示处理入口。详见 [971 技术方案](../mai-specs/971-agent-hitl-presets-skills-and-replay/design/TECH_DESIGN.md)。

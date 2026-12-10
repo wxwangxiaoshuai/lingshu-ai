@@ -228,9 +228,9 @@
           <div class="lg:col-span-5 arch-card clickable p-4" data-node="agent-worker">
             <div class="flex items-center justify-between">
               <span class="text-sm font-semibold text-[#1F2329]">apps/agent-worker × N</span>
-              <span class="text-[11px] px-2 py-0.5 rounded-full bg-[#EBF2FF] text-[#3370FF] font-mono">DSH Cordis 宿主</span>
+              <span class="text-[11px] px-2 py-0.5 rounded-full bg-[#EBF2FF] text-[#3370FF] font-mono">自研 Agent 执行</span>
             </div>
-            <p class="text-xs text-[#646A73] mt-1.5">运行 <code class="font-mono text-[#1F2329]">dsh --profile lingshu-cloud</code>，动态注入租户 Entitlements Patch，挂载计费/合规/交接/COS 归档插件</p>
+            <p class="text-xs text-[#646A73] mt-1.5">装配 <code class="font-mono text-[#1F2329]">@lingshu/agent-runtime</code>，通过租户上下文、业务端口与生命周期插件完成执行、合规和归档</p>
           </div>
           <div class="lg:col-span-4 arch-card clickable p-4" data-node="job-worker">
             <div class="flex items-center justify-between">
@@ -275,9 +275,9 @@
             <div class="font-mono font-semibold text-[#1F2329]">packages/compliance</div>
             <p class="text-[#646A73] mt-1">广告法/平台词库 DFA、时段与 AI 标识闸门</p>
           </div>
-          <div class="arch-card clickable p-3" data-node="pkg-dsh">
-            <div class="font-mono font-semibold text-[#1F2329]">packages/dsh-plugins</div>
-            <p class="text-[#646A73] mt-1">Metering/合规/交接/PG+COS 持久化 Cordis 插件</p>
+          <div class="arch-card clickable p-3" data-node="pkg-agent-runtime">
+            <div class="font-mono font-semibold text-[#1F2329]">packages/agent-runtime</div>
+            <p class="text-[#646A73] mt-1">自研执行内核、ToolPlane、生命周期插件与 PG/COS 归档</p>
           </div>
           <div class="arch-card clickable p-3" data-node="pkg-ui">
             <div class="font-mono font-semibold text-[#1F2329]">packages/ui</div>
@@ -369,7 +369,7 @@
             <span class="px-2 py-0.5 rounded-full bg-[#E8FFEA] text-[#00B42A]">全局必经</span>
           </div>
           <p class="text-[#646A73] leading-relaxed">广告法极限词与平台违禁词 DFA + 语义复核、合规时段校验、AI 标识、一键合规改写。</p>
-          <div class="pt-2 border-t border-[#EBEDF0] font-mono text-[11px] text-[#8F959E]">Hook: tools/pre-execute · agent/pre-step</div>
+          <div class="pt-2 border-t border-[#EBEDF0] font-mono text-[11px] text-[#8F959E]">ToolPlane 前置检查 · 双通道输出</div>
         </div>
         <div class="arch-card p-5 space-y-2.5">
           <div class="flex items-center justify-between">
@@ -558,7 +558,7 @@
         title: 'SSE 流式转发网关',
         stack: 'Fastify SSE + 内部 HTTP (LB) + Redis Stream',
         scaling: '随 apps/api 独立扩缩容，支持断线跨实例无缝续流',
-        responsibilities: ['校验租户订阅状态后，经内网 LB 触发 agent-worker 执行 Turn', '订阅 Redis Stream (ls:{tenantId}:stream:{turnId}) 透传 SseEvent', '支持 Last-Event-ID 断线续流，流内异常走 event: error 下发 A2UI 引导块'],
+        responsibilities: ['校验租户订阅状态后，经内网 LB 触发 agent-worker 执行 Turn', '订阅 Redis Stream (ls:{tenantId}:agent:stream:{runId}) 透传 SseEvent', '支持 Last-Event-ID 断线续流，流内异常走 event: error 下发 A2UI 引导块'],
         isolation: '即使 agent-worker 正在高负载推理，也不阻塞 API 其他路由'
       },
       'api-wss': {
@@ -571,10 +571,10 @@
       },
       'agent-worker': {
         badge: 'AI 运行时 · 独立进程池',
-        title: 'apps/agent-worker × N（DSH Cordis 宿主）',
-        stack: 'Node 24 + deepseek-harness (dsh --profile lingshu-cloud) + packages/dsh-plugins',
+        title: 'apps/agent-worker × N（自研 Agent 执行）',
+        stack: 'Node 24 + @lingshu/agent-runtime（pnpm Workspace）',
         scaling: '完全独立于 apps/api 水平扩缩容（按并发 Turn 数自动伸缩）',
-        responsibilities: ['按租户 Entitlements Patch 动态组装总管家与数字员工 Preset', '原生挂载 metering-guard（Lua 防穿仓）与 compliance-guard（合规闸门）', '将流式输出写入 Redis Stream，将 SessionEvent 归档至 PG + 腾讯云 COS'],
+        responsibilities: ['经 TenantContext 校验租户权益，按会话固定版本加载员工 Preset', '模型运行时负责用量计量，ToolPlane 负责工具权限、合规与 HITL', '将流式输出写入 Redis Stream，将 SessionEvent 归档至 PG + 腾讯云 COS'],
         isolation: '故障域与 API 彻底隔离；单 Turn 强制步数与预算熔断，优雅停机等待计费 Commit'
       },
       'job-worker': {
@@ -625,13 +625,13 @@
         responsibilities: ['广告法极限词、行业禁词、平台违禁词毫秒级检测', '返回精确违禁词高亮区间与一键合规改写建议', '外呼时段（8:30–20:00）与 AI 主播标识强制校验'],
         isolation: '严禁提供绕过合规闸门的后门开关'
       },
-      'pkg-dsh': {
-        badge: '共享领域包 · DSH 扩展',
-        title: 'packages/dsh-plugins',
-        stack: 'Cordis 插件集（对接 deepseek-harness）',
+      'pkg-agent-runtime': {
+        badge: '共享领域包 · 自研 Agent Runtime',
+        title: 'packages/agent-runtime',
+        stack: 'TypeScript 执行内核 + Ports/Adapters',
         scaling: '由 apps/agent-worker 统一加载',
-        responsibilities: ['tenant-context、metering-guard、compliance-guard', 'session-pg-cos（PG 索引 + COS JSONL.zstd）', 'handoff-bus（lead/captured 唤醒下游数字员工）与 lingshu-presets'],
-        isolation: '通过私有 npm 版本锁定 DSH 底座，无痛跟随上游升级'
+        responsibilities: ['RunScope、Step Loop 和 Harness Guard', 'Session Format v4（PG 指针 + COS JSONL.zstd）', 'AgentHarnessPlugin、无头唤醒与 Handoff 扩展端口'],
+        isolation: 'API 和 Worker 共享 Redis 协调器，单 Run 上下文通过 RunScope 隔离'
       },
       'pkg-ui': {
         badge: '共享领域包 · 设计系统',
@@ -809,7 +809,7 @@
           ['web-merchant 发起 Fetch SSE 请求', '携带 HttpOnly Cookie、X-Trace-Id、X-Store-Id（断线重连时自动附带 Last-Event-ID）。'],
           ['apps/api 鉴权与 TenantContext 注入', '从 Redis 恢复 Session，校验租户订阅状态非 FROZEN_READONLY，经内网 LB 调用任意健康 agent-worker。'],
           ['apps/agent-worker 装载租户运行时', '按 Entitlements Patch 组装总管家与数字员工，触发 metering-guard 预冻结与 compliance-guard 守护。'],
-          ['实时写入 Redis Stream', 'agent-worker 将 step.update / text.delta / a2ui.block 写入 ls:{tenantId}:stream:{turnId}，同时归档 SessionEvent。'],
+          ['实时写入 Redis Stream', 'agent-worker 将 step.update / text.delta / a2ui.surface 写入 ls:{tenantId}:agent:stream:{runId}，同时归档 SessionEvent。'],
           ['apps/api 订阅 Stream 推流至前端', '哪怕网络抖动重连到另一台 API 实例，仍可凭 Last-Event-ID 无缝续流；流内异常走 event: error 原位渲染 A2UI 引导块。']
         ]
       },
@@ -817,7 +817,7 @@
         title: '链路 2：Redis Lua 并发预冻结（Hold）与双账本精确结算',
         desc: '防止多数字员工并发执行导致算力积分穿仓，严格隔离算力积分与独立通讯余额。',
         steps: [
-          ['DSH llm/stream 或 tools/pre-execute 触发拦截', 'metering-guard 估算本次消耗点数，生成唯一 hold_id 作为 idempotency_key。'],
+          ['模型或计量工具执行前预检', '模型运行时或计量调用方通过 MeteringService 估算用量并以幂等键预冻结。'],
           ['Redis Lua 原子校验并预冻结（Hold）', '按 Bucket 优先级（临期赠分 → 月赠 → 加油包 → 私域 -50 缓冲）原子扣减可用额度。'],
           ['余额不足优雅降级转化', '返回 BILLING_INSUFFICIENT_CREDITS，对话流原位注入 A2UI 充值加油包卡片，不硬崩。'],
           ['执行完成按真实用量精确结算（Commit / Release）', '写入 PostgreSQL 复式账本（记录 cost_cny_micros 与 revenue_cny_micros），Redis 退还多余预冻结额度。'],

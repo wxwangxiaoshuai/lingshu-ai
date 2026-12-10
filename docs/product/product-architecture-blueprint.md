@@ -1,7 +1,7 @@
 # 灵枢 AI（LingShu AI）产品功能与架构蓝图
 
 > **Slogan：连接全域流量，驱动数字员工自主经营**
-> 基于 `deepseek-harness`（Cordis 插件化 Agent 底座）构建，面向中国中小企业（本地生活、农业、制造业、文旅、企业服务、社区服务等）的前场增长与经营闭环 AI-Native SaaS 系统。
+> 基于灵枢自研多租户 Agent Runtime 构建，面向中国中小企业（本地生活、农业、制造业、文旅、企业服务、社区服务等）的前场增长与经营闭环 AI-Native SaaS 系统。
 > 配套文档：[品牌与 UI 规范效果图](../brand-and-ui.html) · [订阅与计费引擎详细设计](../subscription-billing-design.md) · [生产级交互式架构图](./saas-architecture-diagram.html)
 
 ---
@@ -11,7 +11,7 @@
 | 决策维度 | 最终方案 |
 |---|---|
 | **规划与落地策略** | 先做“大而全”的模块化产品蓝图，实施阶段按套餐域/插件包分期落地 |
-| **端云部署形态** | **云端大脑 + 轻量桌面执行端（复用 DSH Desktop，可选直播/执行硬件盒子）**混合架构 |
+| **端云部署形态** | **云端大脑 + 独立 Electron 桌面执行端（可选直播/执行硬件盒子）**混合架构 |
 | **商家端交互范式** | **统一「AI 经营总管家」入口 + 角色化数字员工团队（支持多 Agent 事件驱动无缝交接）+ 经营驾驶舱 + 分级 HITL 审批流**，深度融合 **A2UI 动态交互卡片** |
 | **业务边界** | 聚焦**前场获客与客户经营闭环**；**不碰订单、代收付、重 ERP/财务/HR**，通过 **MCP / HTTP 连接器 + Skill** 外挂外部业务系统；原生保留**合规风控 + AI 合同生成/审查（轻量 AI 法务）** |
 | **自研与集成策略** | **合理自研 + 优秀开源 + 插件化 Capability Seam**；仅电信合规专线/B24 底层通道采购，尽量不依赖第三方 SaaS |
@@ -23,20 +23,20 @@
 
 ## 二、 总体系统架构
 
-> 打开架构图后，点击任意模块可查看 DSH 底座映射、开源选型与合规/计费细节；顶部支持按分期阶段或核心业务链路高亮追踪。如需全屏浏览，可点击：[全屏打开生产级架构图](./saas-architecture-diagram.html)
+> 打开架构图后，点击任意模块可查看灵枢工程映射、开源选型与合规/计费细节；顶部支持按分期阶段或核心业务链路高亮追踪。如需全屏浏览，可点击：[全屏打开生产级架构图](./saas-architecture-diagram.html)
 
 ---
 
 ## 三、 管理端（Control Plane）功能设计
 
-管理端是整个商业化 SaaS 的运营、调度与风控中枢，直接对接 `deepseek-harness` 底层能力：
+管理端是整个商业化 SaaS 的运营、调度与风控中枢，通过业务服务管理灵枢运行时的配置、回放与应急控制：
 
 ### 1. 租户、客户与订阅管理
 - **两级租户档案与企业实名认证（KYB）**：
   - **技术方案**：营业执照 OCR + **阿里云企业四要素核验 V2** + **腾讯云慧眼人脸核身**（单家综合硬成本 ≈ 1.5–1.8 元，3 分钟自动过审；对公打款仅作法人不在场时的免费兜底）。
   - **成本转移与防薅机制**：采用**“支付 9.9 元完成企业认证，立返价值 50 元算力积分”**新手礼包策略（默认含 2 次免费核验机会，超次复审扣积分），既 100% 覆盖接口成本又彻底拦截批量刷接口羊毛党。
   - 行业标签、多门店/子账号配额管理、启停与冻结。
-- **订阅与权益引擎（Entitlements）**：按套餐（如基础版/增长版/旗舰版）动态下发 Cordis 插件清单（`profile` + 租户级 `patch`），控制可用 AI 员工角色、绑定渠道账号数、并发任务数、存储空间与知识库容量。
+- **订阅与权益引擎（Entitlements）**：按套餐（如基础版/增长版/旗舰版）生成租户权益快照，由 API 与 Runtime 按 `TenantContext.entitlements` 校验可用 AI 员工角色、绑定渠道账号数、并发任务数、存储空间与知识库容量。
 - **客户生命周期与试用运营**：自助注册/试用期自动发放体验积分、到期续费提醒、人工调账与工单支持。
 
 ### 2. LLM Runtime 网关
@@ -51,7 +51,7 @@
 
 ### 4. 全链路观测与 Session 回放（核心壁垒）
 - **实时观测大盘**：按租户/数字员工/模型/工具维度展示调用量、Token 消耗、成本毛利、工具成功率、平均响应耗时（尤其监控直播弹幕与外呼的首字延迟）。
-- **精确时间轴回放（基于 DSH `SessionEvent`）**：运维/客服可按任意 Session ID 完整重放 AI 员工的思考、检索、工具调用、A2UI 渲染与人工审批过程；支持 **Fork 到测试环境复现**，快速定位 Bad Case 并迭代 Prompt/Skill。
+- **精确时间轴回放（基于自研 Runtime 的 Session Format v4 归档）**：运维/客服可按任意 Session ID 完整重放 AI 员工的思考、检索、工具调用、A2UI 渲染与人工审批过程；支持 **Fork 到测试环境复现**，快速定位 Bad Case 并迭代 Prompt/Skill。
 - **异常与幻觉审计**：自动捕获工具报错、高频重试、触发合规拦截的会话，生成质量优化清单。
 
 ### 5. 计价配置与计量账本
@@ -131,23 +131,22 @@
 
 ---
 
-## 五、 `deepseek-harness` 底座映射与开源选型建议
+## 五、自研运行时与产品能力映射
 
-### 1. 与 `deepseek-harness` 现有包架构的映射
-
-| 业务需求 | 复用的 DSH 底座包 / 机制 | SaaS 化扩展重点 |
+| 业务需求 | 工程归属 | 扩展方向 |
 |---|---|---|
-| 统一总管家与多 Agent 交接 | `core/agent-loop`, `preset`, `subagent`, `team`, `goal`, `schedule`, `workflow` | 增加租户级 `tenantId`/`storeId` 隔离与基于 `leadId` 的跨 Agent 事件交接（Handoff）总线 |
-| 全链路观测、回放与 Skill 提炼 | `core/session`（append-only `SessionEvent`）, `session-projection` | 实现 PostgreSQL + **腾讯云 COS** 的多租户 `SessionPersistence` 后端、跨 Agent 接力回放与 Skill 提炼引擎 |
-| A2UI 对话内交互卡片 | `ConversationNodeDefinition` + keyed renderer, `interaction`（HITL） | 定义业务域 A2UI 卡片协议（审批卡/排期卡/GEO 雷达卡/合同批注卡） |
-| 桌面执行端与 RPA | `apps/desktop`, `browser-use`, `computer-use`, `sandbox` | 增加云端控制面加密信令通道、多账号指纹浏览器隔离与任务心跳 |
-| 外部系统外挂 | `mcp`, `skill`, `core/tools` | 提供零代码 HTTP-to-MCP 连接器配置器与商家私有 Skill 市场 |
-| 品牌知识库与记忆 | `context`, `compaction`, `storage` | 新增多租户向量检索（pgvector/Qdrant）与结构化业务知识库 |
+| 总管家与数字员工 | `@lingshu/agent-runtime` 执行内核、`apps/agent-worker` 与版本化 Preset | W2-6 通过 Handoff 和无头唤醒端口接力 |
+| 观测、回放与 Skill | PG 会话索引、Run 指标、COS Session Format v4、`SessionReplayQueryPort`、`SkillCatalogPort` | 跨会话关联回放与 Skill 候选提炼 |
+| A2UI 工作台与分级人工审批 | `@lingshu/shared` A2UI 契约、`@lingshu/ui`、ToolPlane、HITL 审批服务 | 原位审批、排期、GEO 与合同批注卡 |
+| 桌面执行端与 RPA | 独立 `apps/desktop-agent` 与设备 WSS 契约 | 受控发布、账号隔离、任务回执 |
+| 业务连接器 | `McpToolProvider` 与业务 Port/Adapter | 连接器管理和租户级凭证 |
+| 知识库与偏好记忆 | `@lingshu/kb`、`MemorySlotPort`、上下文装配与压缩 | 品牌知识检索、偏好提示与人工治理 |
 
-### 2. 重能力开源参考方向（插件化 Capability Seam）
-- **AI 外呼（`ctx.voiceOutbound`）**：`FreeSWITCH` / `Asterisk`（SIP 协议栈对接合规专线）+ `LiveKit Agents` / `Pipecat`（实时全双工语音流管线）+ `FunASR`（中文语音识别）+ `CosyVoice` / `Fish Speech`（低延迟中文语音合成）。
-- **AI 数字人直播（`ctx.liveStream`）**：`LiveTalking` / `MuseTalk`（实时唇形同步与 WebRTC/RTMP 推流）+ `OBS` / `FFmpeg` 本地推流 + DSH Agent 实时弹幕互动服务。
-- **多平台矩阵发布（`ctx.socialPublish`）**：基于 DSH `browser-use`（Playwright/Patchright）结合开源 `social-auto-upload` 的各平台适配经验，叠加视觉定位兜底与指纹隔离。
+### 重能力接入方向
+
+- **AI 外呼**。独立语音执行服务经业务端口对接 SIP、实时语音和转写适配器。
+- **AI 数字人直播**。直播业务进程接入实时唇形同步及 OBS/FFmpeg 推流等候选能力，通过业务事件与运行时协作。
+- **多平台矩阵发布**。桌面执行端承载授权后的发布任务，云端负责排期、审批和回执。
 
 ---
 

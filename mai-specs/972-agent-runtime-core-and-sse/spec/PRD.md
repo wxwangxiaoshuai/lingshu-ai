@@ -1,4 +1,4 @@
-# PRD：DSH 多租户 Agent Runtime 宿主内核、流式网关与基础持久化（W2-5a）
+# PRD：自研多租户 Agent Runtime 宿主内核、流式网关与基础持久化（W2-5a）
 
 > 状态：draft | 负责人：wangxing | Profile：standard | 模板：`mai-specs/_templates/PRD.tmpl.md` | 有效需求来源：`BRIEF.md`、`context/_INDEX.md`、`docs/system-technical-architecture.md`、`docs/phase1-engineering-architecture.md`、2026-12-09 需求对齐共识
 
@@ -14,7 +14,7 @@
   2. 若直接沿用单机 CLI 形态的本地文件/Shell 工具，将破坏 SaaS 无状态水平扩展与多租户安全隔离；
   3. 缺乏跨实例断线续流、同会话排队合并、租户并发隔离、检查点保底与预算/步数/死循环护栏时，用户在网络抖动、连发多条消息或中途中断时会丢失成果，且单租户异常循环可能空耗算力或波及“吵闹邻居”。
 - **目标**：
-  基于精选 `deepseek-harness`（DSH）Headless Core + Seam 包，交付多租户无状态独立进程 `apps/agent-worker`、原生 Cordis 插件集 `packages/dsh-plugins`、`agent_sessions`/`agent_runs` 持久化模型与 `apps/api` 跨实例 SSE ↔ Redis Stream 流式网关，同时优雅承接商家端 B2B 多模态对话工作台与未来 B2C 私域/企微连发自动客服，并为 W2-5b（971 分级 HITL/数据驱动数字员工/技能/偏好记忆/回放观测）与 W2-6（跨 Agent 线索交接）提供零返工扩展位。
+  交付灵枢自研多租户 Runtime `@lingshu/agent-runtime` 与无状态独立进程 `apps/agent-worker`、`agent_sessions`/`agent_runs` 持久化模型与 `apps/api` 跨实例 SSE ↔ Redis Stream 流式网关，同时优雅承接商家端 B2B 多模态对话工作台与未来 B2C 私域/企微连发自动客服，并为 W2-5b（971 分级 HITL/数据驱动数字员工/技能/偏好记忆/回放观测）与 W2-6（跨 Agent 线索交接）提供零返工扩展位。
 - **成功指标**：
   - **流式体验与断线续流**：SSE 转发额外开销 P95 ≤ 50ms；TTL 窗口内携带 `Last-Event-ID` 跨实例重连 0 丢帧；用户主动中止（Abort）在 2 秒内停止上游生成与工具派发并精确结算已消耗积分。
   - **多租户与安全隔离**：100% 业务表显式 `tenant_id` + PG `FORCE RLS` + 零物理外键；Redis 与 COS 100% 租户前缀隔离；0 本地 fs/shell/terminal/sandbox-local 依赖引入。
@@ -39,7 +39,7 @@
 
 ### BF-01：商家对话发起、排队合并、多租户执行与跨实例 SSE 断线续流
 
-**参与者与起止**：商家用户（Web 端）→ `apps/api`（控制面与 SSE 网关）→ Redis（写锁/排队队列/并发信号量/Stream）→ `apps/agent-worker`（DSH 宿主）→ PG / 979 Model Runtime / 976 KB / 980 Compliance / 993 COS。起于用户发送消息（含可选附件与 `thinkingMode`）或携带 `Last-Event-ID` 重连，止于 `done`/`error` 帧送达、步骤检查点归档完成、排空待处理队列并释放锁与并发槽。
+**参与者与起止**：商家用户（Web 端）→ `apps/api`（控制面与 SSE 网关）→ Redis（写锁/排队队列/并发信号量/Stream）→ `apps/agent-worker`（无状态执行进程）→ PG / 979 Model Runtime / 976 KB / 980 Compliance / 993 COS。起于用户发送消息（含可选附件与 `thinkingMode`）或携带 `Last-Event-ID` 重连，止于 `done`/`error` 帧送达、步骤检查点归档完成、排空待处理队列并释放锁与并发槽。
 
 ```mermaid
 flowchart LR
@@ -52,7 +52,7 @@ flowchart LR
     C -->|是且策略=QUEUE_COALESCE| Q1[入 Redis 会话队列上限5条, 返回排队回执]
     C -->|是且策略=REJECT| E3[返回 409 AGENT_SESSION_BUSY]
     C -->|否| D[申请租户并发槽与写锁, 落库 agent_runs 派发 Worker]
-    D --> F[DSH Scope 执行: 5层装配 -> Model Runtime -> A2UI/思考流 -> Tool治理 -> 步骤检查点]
+    D --> F[RunScope 执行: 5层装配 -> Model Runtime -> A2UI/思考流 -> Tool治理 -> 步骤检查点]
     F --> G[尾帧合规策略: B2B 零阻塞高亮标注 / B2C 缓冲审改]
     G --> H[写入 Redis Stream -> API XREAD 推送 SSE]
     F --> I[归档 PG+COS JSONL.zstd 与 4维指标; 若队列非空则 Coalesce 合并拉起下一轮, 否则释放锁与并发槽]
@@ -62,7 +62,7 @@ flowchart LR
 1. `apps/api` 校验登录态、`workspace.chat` 权限、会话 `visibilityScope` 可见性、租户状态与入口积分快速预检（账户非冻结且净可用积分 > 0，不预扣）（BR-02）；若携带 `fileIds`，校验 993 文件租户归属与 `CONFIRMED` 状态（FR-09）；
 2. 若同会话已有活跃 Run：按 `SessionQueuePolicy` 处理——默认 `QUEUE_COALESCE` 将新消息入 Redis 队列（单会话最多排队 5 条），待当前 Run 收敛后自动将队列中 1~N 条消息合并（Coalesce）为下一轮统一输入并拉起新 Run；`REJECT` 模式返回 `409 AGENT_SESSION_BUSY`（BR-03）；
 3. 申请租户级并发信号量（依据 `cloudConcurrencyLimit`）与同会话分布式写锁，创建 `agent_runs`（`RUNNING`）后经内网 HTTP 派发至任意无状态 `apps/agent-worker` 实例；
-4. `agent-worker` 在 `dsh-scope` 内执行 5 层上下文装配（FR-06）、经 979 Model Runtime 流式推理（支持 `thinkingMode` 与 VLM 图片附件，FR-03）、实时输出 `thinking.delta`、`step.update`、`text.delta` 与 `a2ui.surface`（FR-09）、经 Tool Plane 治理管线执行工具（FR-07），并在每完成关键步骤后增量落盘检查点（FR-05）；
+4. `agent-worker` 在 `RunScope` 内执行 5 层上下文装配（FR-06）、经 979 Model Runtime 流式推理（支持 `thinkingMode` 与 VLM 图片附件，FR-03）、实时输出 `thinking.delta`、`step.update`、`text.delta` 与 `a2ui.surface`（FR-09）、经 Tool Plane 治理管线执行工具（FR-07），并在每完成关键步骤后增量落盘检查点（FR-05）；
 5. 输出结束前执行双通道合规策略：B2B 工作台执行毫秒级 980 DFA 扫描并在命中时下发 `compliance.annotate`（含原文精确 `start`/`end` 偏移供前端高亮与一键改写）；B2C/私域通道执行 `BUFFER_BEFORE_SEND` 整条审改（FR-09、BR-07）；
 6. 首轮收敛后异步由低成本快模型提炼 8~16 字语义标题（即时标题先由首条消息清洗截断 ≤24 字占位）（FR-04）；收敛完成归档 COS 与 4 维指标，排空队列或释放锁与并发槽。
 
@@ -98,7 +98,7 @@ flowchart TD
 flowchart LR
     A[内部服务传入 TenantContext + 可选 HandoffPacket/谱系/策略] --> B[按策略执行 DEBOUNCE_COALESCE 或排队与并发槽校验]
     B --> C[创建/复用 agent_sessions 写入谱系字段、visibilityScope 与 seed 上下文]
-    C --> D[无 SSE 订阅者模式下执行 DSH Agent Loop]
+    C --> D[无 SSE 订阅者模式下执行 自研 Step Loop]
     D --> E[按 BUFFER_BEFORE_SEND 合规审改输出并归档 COS JSONL.zstd 与 4维指标]
     E --> F[返回 runId / turnEndReason / 最终合规输出与汇总指标]
 ```
@@ -114,17 +114,17 @@ flowchart LR
 
 | 需求编号 | 触发条件 | 输入 | 预期行为 | 输出/结果 | 关联需求编号 |
 |---|---|---|---|---|---|
-| FR-01 | 独立进程 `apps/agent-worker` 启动、运行或收到停机信号 | 经 Zod 校验的环境变量、PG/Redis/COS 连接配置与精选 DSH Headless Core + Seam 包 | 1. 仅集成 DSH 纯净 Headless Core + Seam 包（`cordis`、`dsh-scope`、`dsh-session`、`dsh-session-persistence`、`dsh-session-projection`、`dsh-system-prompt`、`dsh-tools`、`dsh-agent`、`dsh-agent-loop`、`dsh-llm`、`dsh-tool-executor-native`、`dsh-guard`、`dsh-compaction`、`dsh-session-checkpoint-policy`、`dsh-token-meter`），严禁引入 `fs-local`/`shell`/`terminal`/`sandbox-local`/`llm-deepseek`；<br>2. 在 `packages/dsh-plugins` 封装多租户原生 Cordis 插件集并装配进无状态 `apps/agent-worker`；<br>3. 暴露 `/healthz`（零外部依赖）与 `/readyz`（探活 PG/Redis），监听 `SIGTERM`/`SIGINT` 执行 15 秒宽限优雅停机（置 `/readyz` 为 503、排空在途 Run、释放写锁与并发槽、刷盘日志）。 | `apps/agent-worker` 可独立启动、水平扩缩容并安全停机；缺关键配置时 Fail-Fast 退出。 | BR-05, NFR-01, NFR-02 |
-| FR-02 | 商家发起对话或内部无头唤醒请求进入运行时 | `TenantContext`（含 `tenantId`、`storeId`、`userId`、`role`、`traceId`、`entitlements`）、目标 `sessionId`、`SessionQueuePolicy` | 1. `tenant-context` 插件通过 DSH `dsh-scope`（`agentCtx`）将不可变 `TenantContext` 隔离注入当前 Run 作用域，确保单进程多租户并发执行零串扰；<br>2. 入口执行租户状态校验（非冻结/归档）与快速积分预检（账户非冻结且净可用积分 > 0，不预扣）；<br>3. 申请租户级 Redis 并发信号量，上限取 `entitlements.cloudConcurrencyLimit`（缺省按套餐默认兜底），超限返回 `429 AGENT_CONCURRENCY_LIMITED`；<br>4. 同 `sessionId` 采用 Redis 分布式写锁（Watchdog 续期）保证单写者，并按 `SessionQueuePolicy` 处理并发入参：`QUEUE_COALESCE`（默认，入 Redis 队列上限 5 条，当前 Run 结束前合并 1~N 条待处理消息拉起下一轮；超限返回 `429 AGENT_SESSION_QUEUE_FULL`）、`DEBOUNCE_COALESCE`（预留 `debounceMs` 静默聚合窗口服务未来私域连发）、`REJECT`（返回 `409 AGENT_SESSION_BUSY`）；<br>5. Run 结束、中止或异常时在 `finally` 中保证释放写锁与并发槽。 | 同进程多租户严格隔离；同会话写操作串行一致且优雅支持连续追问与未来私域连发聚合；吵闹邻居被按套餐并发限流。 | BR-01, BR-02, BR-03 |
-| FR-03 | Agent Loop 发起每一步 LLM 推理 | 装配后的多轮消息（含多模态图片附件）、工具声明、模型路由目标、可选 `thinkingMode`（`AUTO`/`DEEP`）、`AbortSignal` 与 `maxRunCredits` | 1. `llm-model-runtime` 插件将 DSH `dsh-llm` 桥接至 979 `@lingshu/model-runtime`（严禁直连模型供应商），复用 979 的 2 档智能路由、流式输出（含 `reasoning_content` / `prompt_cache_hit_tokens` / 分片 `tool_calls`）、VLM 视觉输入、容灾切换、脱敏观测及单步 Hold/Commit/Release 精确结算；<br>2. 支持可选 `thinkingMode`（`AUTO` 默认交由 979 智能分级，`DEEP` 显式路由至强推理档位）；<br>3. 维护单次 Run 累计积分预算上限 `maxRunCredits`（全局默认兜底 `500` 积分，支持调用方及后续 971 员工配置覆写），每步调用前校验剩余预算，触顶立即熔断（`TurnEndReason=BUDGET_EXCEEDED`）；<br>4. 透传 `AbortSignal` 以便中止时立即断流并结算实际消耗；汇总本次 Run 的总积分消耗与 Token/Cache 数据。 | 全部 LLM 调用受 979 统一治理与精确计费；支持智能/深度思考切换与 VLM 读图；Run 级积分预算可控、消耗可归因。 | FR-04, FR-08, BR-04 |
+| FR-01 | 独立进程 `apps/agent-worker` 启动、运行或收到停机信号 | 经 Zod 校验的环境变量及 PG/Redis/COS 连接配置 | 1. 通过 pnpm Workspace 装配灵枢自研 `@lingshu/agent-runtime`，由 RunScope、Step Loop、Harness Guard、ToolPlane 和 Session Format v4 编解码器提供执行能力。<br>2. 通过 Ports/Adapters 与 `AgentHarnessPlugin` 生命周期接入业务扩展。<br>3. 暴露 `/healthz` 与 `/readyz`，监听 `SIGTERM` / `SIGINT` 执行有界排空和资源清理。 | Worker 独立启动、水平扩缩容与安全停机。缺关键配置时 Fail-Fast。 | BR-05, NFR-01, NFR-02 |
+| FR-02 | 商家发起对话或内部无头唤醒请求进入运行时 | `TenantContext`（含 `tenantId`、`storeId`、`userId`、`role`、`traceId`、`entitlements`）、目标 `sessionId`、`SessionQueuePolicy` | 1. `RunScope` 将不可变 `TenantContext` 隔离在当前 Run 作用域，确保单进程多租户并发执行零串扰；<br>2. 入口执行租户状态校验（非冻结/归档）与快速积分预检（账户非冻结且净可用积分 > 0，不预扣）；<br>3. 申请租户级 Redis 并发信号量，上限取 `entitlements.cloudConcurrencyLimit`（缺省按套餐默认兜底），超限返回 `429 AGENT_CONCURRENCY_LIMITED`；<br>4. 同 `sessionId` 采用 Redis 分布式写锁（Watchdog 续期）保证单写者，并按 `SessionQueuePolicy` 处理并发入参：`QUEUE_COALESCE`（默认，入 Redis 队列上限 5 条，当前 Run 结束前合并 1~N 条待处理消息拉起下一轮；超限返回 `429 AGENT_SESSION_QUEUE_FULL`）、`DEBOUNCE_COALESCE`（预留 `debounceMs` 静默聚合窗口服务未来私域连发）、`REJECT`（返回 `409 AGENT_SESSION_BUSY`）；<br>5. Run 结束、中止或异常时在 `finally` 中保证释放写锁与并发槽。 | 同进程多租户严格隔离；同会话写操作串行一致且优雅支持连续追问与未来私域连发聚合；吵闹邻居被按套餐并发限流。 | BR-01, BR-02, BR-03 |
+| FR-03 | Agent Loop 发起每一步 LLM 推理 | 装配后的多轮消息（含多模态图片附件）、工具声明、模型路由目标、可选 `thinkingMode`（`AUTO`/`DEEP`）、`AbortSignal` 与 `maxRunCredits` | 1. `LlmStreamPort` 的模型适配器调用 979 `@lingshu/model-runtime`（严禁直连模型供应商），复用 979 的 2 档智能路由、流式输出（含 `reasoning_content` / `prompt_cache_hit_tokens` / 分片 `tool_calls`）、VLM 视觉输入、容灾切换、脱敏观测及单步 Hold/Commit/Release 精确结算；<br>2. 支持可选 `thinkingMode`（`AUTO` 默认交由 979 智能分级，`DEEP` 显式路由至强推理档位）；<br>3. 维护单次 Run 累计积分预算上限 `maxRunCredits`（全局默认兜底 `500` 积分，支持调用方及后续 971 员工配置覆写），每步调用前校验剩余预算，触顶立即熔断（`TurnEndReason=BUDGET_EXCEEDED`）；<br>4. 透传 `AbortSignal` 以便中止时立即断流并结算实际消耗；汇总本次 Run 的总积分消耗与 Token/Cache 数据。 | 全部 LLM 调用受 979 统一治理与精确计费；支持智能/深度思考切换与 VLM 读图；Run 级积分预算可控、消耗可归因。 | FR-04, FR-08, BR-04 |
 | FR-04 | 创建/更新/归档/软删会话或启动/收敛一次 Agent Run | 会话元信息、可见性、谱系字段、运行起止时间戳、模型/工具执行记录、中断信息 | 1. 在 `@lingshu/db` 落地 `agent_sessions` 与 `agent_runs` 两张表（零物理外键、逻辑外键建索引、全中文表/列 `COMMENT`、强制 `tenant_id` + PG `FORCE RLS`）；<br>2. `agent_sessions` 维护租户/门店/创建人归属、`visibilityScope`（`PRIVATE` / `STORE_SHARED` / `TENANT_SHARED`）、标题、状态（`ACTIVE`/`ARCHIVED`）、软删标记（`deletedAt`，COS 归档留存备查）、事件计数、COS 归档指针（`archiveFileId` / `archiveVersion`），并预埋 W2-6 谱系字段（`parentSessionId`、`rootSessionId`、`rootTraceId`、`handoffId`、`leadId`、`spawnSource`、`inheritedEventCount`）；<br>3. **会话标题生命周期**：首条用户消息清洗去换行截断（≤24 字）作为即时标题；首轮收敛后异步调用低成本快模型提炼 8~16 字业务语义标题（失败静默保留截断标题）；支持用户手动重命名；<br>4. `agent_runs` 完整记录 `turnEndReason`、`abortTiming`、`clientDisconnected`、`thinkingMode` 及 4 维运行指标：时延维（`ttftMs`/`firstStepMs`/`totalDurationMs`）、工具维（`toolCallCount`/`toolSuccessCount`/`toolErrorCount`/`toolTotalMs`）、缓存与 Token 维（`inputTokens`/`outputTokens`/`cacheHitTokens`/`cacheHitRateBps`）、成本与有效率维（`consumedCredits`/`wastedCredits`/`wastedCreditRatioBps`）。 | PG 中持久化完整的会话索引、权限可见范围、谱系关系与 4 维运行观测指标，支持归档与软删，供 W2-5b 回放/大盘与 W2-6 交接直接消费。 | FR-05, FR-10, FR-11, BR-01, BR-09 |
-| FR-05 | 会话加载历史、关键步骤检查点落盘或 Run 结束归档 | `sessionId`、DSH `SessionEvent` 增量事件列表（含多模态附件指针）、写锁归属令牌 | 1. `session-pg-cos` 插件实现 DSH `SessionPersistence` 契约：会话索引与检查点元数据存 PG，全量 `SessionEvent` 序列化为 JSONL 经 Zstd 压缩（`.jsonl.zst`）写入 993 通用对象存储底座（私有 `SERVER_ONLY` 场景 `agent/session_archive`，路径严格归属 `tenants/{tenantId}/...`）；<br>2. **步骤级检查点保底（Checkpoint Persistence）**：结合 `dsh-session-checkpoint-policy`，每完成关键步骤（工具执行完成/阶段产出）即增量刷盘检查点，确保中途因预算触顶、模型故障或用户主动中止中断时，已完成步骤的事实与半成品全部保留，用户充值或发“继续”即可无缝衔接不重复扣分；<br>3. 写入前校验写锁仍有效，归档成功后原子更新 `agent_sessions` 的 `archiveFileId`、`archiveVersion` 与 `eventCount`；后续轮次在任意 `agent-worker` 实例按 `archiveFileId` 解压还原投影上下文。 | 会话历史全量无损归档至租户隔离 COS；中途中断不丢已完成步骤成果；任意 Worker 实例可无缝接管续聊。 | FR-02, FR-04, BR-01 |
-| FR-06 | 每轮推理前构建模型输入上下文，或工具输出/历史长度超限时 | 系统底线、默认总管家基础人设、租户/门店画像、历史事件、本轮用户输入（含附件指针）及工具返回 | 1. **Cache-Friendly 5 层前缀装配**：严格按 ① 平台安全与输出协议底线 → ② 数字员工 Preset 人设、可用 Tool 声明与 Skill 目录摘要（W2-5a 仅内置 1 个默认「AI 经营总管家 `orchestrator`」基础人设，预留 W2-5b 数据驱动 Preset/Skill 注入槽）→ ③ 租户/门店基础画像与偏好记忆插槽（预留 W2-5b L3 记忆槽）→ ④ 历史对话与 Compaction 滚动摘要 → ⑤ 本轮瞬时尾注（东八区当前时间、门店上下文、文档附件摘要指针等动态信息）装配，禁止动态内容污染前 3 层；<br>2. **Token 预算分配器**：按模型上下文窗口动态分配各层预算；<br>3. **微观压缩（Tool Result Spill）**：单次工具返回超过安全阈值时，截断保留结构化摘要进入上下文，完整脱敏内容转存 993 COS 私有场景 `agent/tool_spill` 并附引用说明；<br>4. **宏观压缩（Rolling Summary Compaction）**：历史上下文逼近窗口水位时，调用 `dsh-compaction` 生成滚动摘要替换早期轮次，COS 全量事件保持无损。 | 跨轮次稳定命中 Prompt Cache；长工具输出与超长多轮会话不撑爆上下文窗口。 | FR-05, FR-07, BR-06 |
-| FR-07 | Agent 决定调用工具或系统注册扩展能力 | 工具名、JSON 参数、`TenantContext`、工具治理配置（含 `timeoutMs` / `retryable`） | 1. 统一在 Tool Plane（`ctx.tools`）承载所有工具，强制经过 `tools/pre-execute`（RBAC 权限检查、参数 Zod 校验、980 合规前置闸门、W2-5b HITL 挂点预留）与 `tools/post-execute`（敏感信息脱敏、Spill 截断、耗时与成败统计、审计埋点）；<br>2. **工具分级超时与容错**：每个工具声明分级 `timeoutMs`（默认检索/合规类 10s，外部 MCP/慢工具上限 60s）与 `retryable`；单次超时或业务错误包装为结构化工具错误交回模型自主降级，不直接粗暴杀停整轮 Run；连续失败达阈值交由 `harness-guard` 熔断；<br>3. 内置首批生产工具：`kb_search`（对接 976 `KbSearchPort`，强制透传租户/门店上下文与 `callerSource='agent_tool'`，返回带文档/切片/内嵌图溯源结果）、`compliance_check` 与 `compliance_rewrite`（对接 980 `ComplianceGuardService`）；<br>4. 按 DSH Capability Seam 预留标准抽象端口：`McpToolProvider`（外部 MCP 工具挂点）、`SandboxExecutorPort`（代码执行沙箱挂点，W2-5a 不启动容器）及未来桌面 RPA 工具注册协议。 | 工具调用 100% 受权限、分级超时、合规与预算治理；知识库检索与合规改写开箱即用；MCP 与 Sandbox 可平滑热插拔。 | FR-06, FR-08, BR-05 |
-| FR-08 | Agent Loop 多步推进与工具连续调用期间 | 当前步数、已消耗积分、历史工具调用签名、连续工具失败次数 | `harness-guard` 插件基于 `dsh-guard` 落地四重实时熔断护栏：<br>1. 步数上限（`maxSteps`，全局默认兜底 `12`，支持调用方/后续 971 覆写）超限触发 `MAX_STEPS_EXCEEDED`；<br>2. 单次 Run 累计积分触及 `maxRunCredits`（全局默认兜底 `500`）触发 `BUDGET_EXCEEDED`；<br>3. 重复调用检测（相同工具与等价参数连续出现达到阈值）拦截并触发纠偏或 `LOOP_DETECTED`；<br>4. 连续工具失败达到阈值（默认 `3` 次）触发 `TOOL_FAILURE_CIRCUIT_OPEN` 熔断降级。<br>所有触发事件写入脱敏结构化日志并沉淀到 `agent_runs.turnEndReason`。 | 杜绝死循环与异常重试空耗算力，保障成本与稳定性红线。 | FR-03, FR-04, FR-07, BR-04 |
+| FR-05 | 会话加载历史、关键步骤检查点落盘或 Run 结束归档 | `sessionId`、Session Format v4 会话事件列表（含多模态附件指针）、写锁归属令牌 | 1. PG/COS 归档适配器实现 `ArchiveStorePort`：会话索引与检查点元数据存 PG，全量 `SessionEvent` 序列化为 JSONL 经 Zstd 压缩（`.jsonl.zst`）写入 993 通用对象存储底座（私有 `SERVER_ONLY` 场景 `agent/session_archive`，路径严格归属 `tenants/{tenantId}/...`）；<br>2. **步骤级检查点保底（Checkpoint Persistence）**：每完成关键步骤（工具执行完成/阶段产出）即增量刷盘检查点，确保中途因预算触顶、模型故障或用户主动中止中断时，已完成步骤的事实与半成品全部保留，用户充值或发“继续”即可无缝衔接不重复扣分；<br>3. 写入前校验写锁仍有效，归档成功后原子更新 `agent_sessions` 的 `archiveFileId`、`archiveVersion` 与 `eventCount`；后续轮次在任意 `agent-worker` 实例按 `archiveFileId` 解压还原投影上下文。 | 会话历史全量无损归档至租户隔离 COS；中途中断不丢已完成步骤成果；任意 Worker 实例可无缝接管续聊。 | FR-02, FR-04, BR-01 |
+| FR-06 | 每轮推理前构建模型输入上下文，或工具输出/历史长度超限时 | 系统底线、默认总管家基础人设、租户/门店画像、历史事件、本轮用户输入（含附件指针）及工具返回 | 1. **Cache-Friendly 5 层前缀装配**：严格按 ① 平台安全与输出协议底线 → ② 数字员工 Preset 人设、可用 Tool 声明与 Skill 目录摘要（W2-5a 仅内置 1 个默认「AI 经营总管家 `orchestrator`」基础人设，预留 W2-5b 数据驱动 Preset/Skill 注入槽）→ ③ 租户/门店基础画像与偏好记忆插槽（预留 W2-5b L3 记忆槽）→ ④ 历史对话与 Compaction 滚动摘要 → ⑤ 本轮瞬时尾注（东八区当前时间、门店上下文、文档附件摘要指针等动态信息）装配，禁止动态内容污染前 3 层；<br>2. **Token 预算分配器**：按模型上下文窗口动态分配各层预算；<br>3. **微观压缩（Tool Result Spill）**：单次工具返回超过安全阈值时，截断保留结构化摘要进入上下文，完整脱敏内容转存 993 COS 私有场景 `agent/tool_spill` 并附引用说明；<br>4. **宏观压缩（Rolling Summary Compaction）**：历史上下文逼近窗口水位时，由运行时通过模型端口生成滚动摘要替换早期轮次，COS 全量事件保持无损。 | 跨轮次稳定命中 Prompt Cache；长工具输出与超长多轮会话不撑爆上下文窗口。 | FR-05, FR-07, BR-06 |
+| FR-07 | Agent 决定调用工具或系统注册扩展能力 | 工具名、JSON 参数、`TenantContext`、工具治理配置（含 `timeoutMs` / `retryable`） | 1. 统一在 ToolPlane 承载工具，执行前检查（RBAC 权限检查、参数 Zod 校验、980 合规前置闸门、W2-5b HITL 挂点预留），执行后治理（敏感信息脱敏、Spill 截断、耗时与成败统计、审计埋点）；<br>2. **工具分级超时与容错**：每个工具声明分级 `timeoutMs`（默认检索/合规类 10s，外部 MCP/慢工具上限 60s）与 `retryable`；单次超时或业务错误包装为结构化工具错误交回模型自主降级，不直接粗暴杀停整轮 Run；连续失败达阈值交由 `harness-guard` 熔断；<br>3. 内置首批生产工具：`kb_search`（对接 976 `KbSearchPort`，强制透传租户/门店上下文与 `callerSource='agent_chat'`，返回带文档/切片/内嵌图溯源结果）、`compliance_check` 与 `compliance_rewrite`（对接 980 `ComplianceGuardService`）；<br>4. 预留标准扩展端口：`McpToolProvider`（外部 MCP 工具挂点）、`SandboxExecutorPort`（代码执行沙箱挂点，W2-5a 不启动容器）及未来桌面 RPA 工具注册协议。 | 工具调用 100% 受权限、分级超时、合规与预算治理；知识库检索与合规改写开箱即用；MCP 与 Sandbox 可平滑热插拔。 | FR-06, FR-08, BR-05 |
+| FR-08 | Agent Loop 多步推进与工具连续调用期间 | 当前步数、已消耗积分、历史工具调用签名、连续工具失败次数 | `HarnessGuardTracker` 执行四重实时熔断护栏：<br>1. 步数上限（`maxSteps`，全局默认兜底 `12`，支持调用方/后续 971 覆写）超限触发 `MAX_STEPS_EXCEEDED`；<br>2. 单次 Run 累计积分触及 `maxRunCredits`（全局默认兜底 `500`）触发 `BUDGET_EXCEEDED`；<br>3. 重复调用检测（相同工具与等价参数连续出现达到阈值）拦截并触发纠偏或 `LOOP_DETECTED`；<br>4. 连续工具失败达到阈值（默认 `3` 次）触发 `TOOL_FAILURE_CIRCUIT_OPEN` 熔断降级。<br>所有触发事件写入脱敏结构化日志并沉淀到 `agent_runs.turnEndReason`。 | 杜绝死循环与异常重试空耗算力，保障成本与稳定性红线。 | FR-03, FR-04, FR-07, BR-04 |
 | FR-09 | 商家端管理会话、发送多模态消息、订阅 SSE 流或携带 `Last-Event-ID` 重连 | 商家登录 Cookie、`X-Store-Id`、`X-Trace-Id`、消息体（含可选 `fileIds`、`thinkingMode`）或 `Last-Event-ID` | 1. 在 `apps/api` 提供物理隔离的商家端接口（`/api/v1/merchant/agent/*`）：创建会话、游标分页查询会话列表（`CursorResult`）、查询会话详情与历史消息、重命名/手动归档/软删会话、发起对话并订阅 SSE 流、按 `runId` + `Last-Event-ID` 断线续流；<br>2. **多模态附件直通**：支持消息携带 993 已确认 `fileIds`（强制校验租户归属），图片类直通 979 VLM 视觉输入，文档类作为结构化引用进入上下文/工具，严禁大文件经 API 内存中转；<br>3. **扩展 SSE 流式协议**：在 `@lingshu/shared` 增量扩展 `thinking.delta`（脱敏思考流，前端折叠）与 `compliance.annotate`（尾帧命中词原文 `start`/`end` 精确偏移、`matchedText`、`severity`、`suggestedReplacement` 供前端原位高亮与一键改写）；`done` 附带 `runId`、`turnEndReason`、`usagePoints`；模型文本经 980 `A2UIMixedStreamParser` 拆分为 `text.delta` 与 `a2ui.surface`（坏 JSONL 仅单块降级不中断流）；<br>4. **双通道输出合规策略（`outputComplianceMode`）**：`POST_AUDIT_ANNOTATE`（商家端默认）零阻塞流式推送并在 `done` 前毫秒级 980 DFA 扫描下发 `compliance.annotate`；`BUFFER_BEFORE_SEND`（私域/无头通道可选）整条缓冲扫描，命中 `BLOCK` 自动静默改写并二次 DFA 复检后才输出；<br>5. 全部事件经 `SseEvent` 写入 Redis Stream（`ls:{tenantId}:agent:stream:{runId}`），`apps/api` 任意实例 `XREAD` 推送；过期 ID 返回 `410 AGENT_STREAM_EXPIRED`。 | 跨实例无缝 SSE 实时对话与断线续流；支持图/文多模态输入、思考流折叠、A2UI 安全交错渲染与命中词原位高亮。 | FR-02, FR-05, BR-07, NFR-03 |
 | FR-10 | 用户点击“停止生成”或客户端 SSE TCP 连接意外断开 | `runId`、`TenantContext`（主动取消接口）或 HTTP `raw close` 事件 | 1. 提供幂等取消接口 `POST /api/v1/merchant/agent/runs/:runId/cancel`，校验租户与会话可见性归属后，清空该会话未执行的排队消息并通过 Redis 控制通道通知目标 `agent-worker`；<br>2. Worker 收到取消信号后立即触发 `AbortController`，按当前执行阶段精确打标 `abortTiming`（`BEFORE_FIRST_TOKEN` / `DURING_STREAMING` / `DURING_TOOL`），中止上游模型流与后续步骤，结算真实已耗积分、保留已完成步骤检查点，推送 `done` 帧并落库 `TurnEndReason=USER_ABORTED`；<br>3. 仅客户端 SSE TCP 断开而未调用取消接口时，不发取消信号，在 `agent_runs` 记录 `clientDisconnected=true`，后台继续执行至本轮结束并保留 Redis Stream 供重连续流。 | 精准区分主动中止与网络断连；主动中止快速止损并清空未执行队列；网络抖动不误杀长任务。 | FR-03, FR-04, FR-05, FR-09, BR-10 |
-| FR-11 | 内部服务发起无头会话唤醒，或 W2-5b / W2-6 挂载扩展插件 | `TenantContext`、目标 `agentCode`、初始输入（含可选附件）、可选 980 `HandoffPacket` / 谱系字段 / `seed` 事件 / 策略配置 | 1. 导出 `AgentSessionLauncherPort`，支持无 SSE 客户端场景下创建或唤醒会话并运行至终态，支持注入脱敏 `HandoffPacket` 简报与 `seed`/`inheritedEventCount`，支持指定 `visibilityScope`（交接默认 `STORE_SHARED`）、`SessionQueuePolicy`（含 `DEBOUNCE_COALESCE` 预留参数）与 `outputComplianceMode`（私域默认 `BUFFER_BEFORE_SEND`）；<br>2. 在 `packages/dsh-plugins` 与宿主装配层预留标准扩展挂点：`HitlGatePort`、`PresetResolverPort`、`SkillCatalogPort`、`MemorySlotPort`（供 W2-5b 971 接入）及 `HandoffBusPort`、`SubagentPort`（供 W2-6 接入）。 | 无需前端连线即可后台驱动 Agent 运行并优雅承接私域与跨 Agent 交接；W2-5b 与 W2-6 零改表、零重写主循环即可平滑接入。 | FR-04, FR-06, FR-07, BR-11 |
+| FR-11 | 内部服务发起无头会话唤醒，或 W2-5b / W2-6 挂载扩展插件 | `TenantContext`、目标 `agentCode`、初始输入（含可选附件）、可选 980 `HandoffPacket` / 谱系字段 / `seed` 事件 / 策略配置 | 1. 导出 `AgentSessionLauncherPort`，支持无 SSE 客户端场景下创建或唤醒会话并运行至终态，支持注入脱敏 `HandoffPacket` 简报与 `seed`/`inheritedEventCount`，支持指定 `visibilityScope`（交接默认 `STORE_SHARED`）、`SessionQueuePolicy`（含 `DEBOUNCE_COALESCE` 预留参数）与 `outputComplianceMode`（私域默认 `BUFFER_BEFORE_SEND`）；<br>2. 在 `packages/agent-runtime` 与宿主装配层预留标准扩展挂点：`HitlGatePort`、`PresetResolverPort`、`SkillCatalogPort`、`MemorySlotPort`（供 W2-5b 971 接入）及 `HandoffBusPort`、`SubagentPort`（供 W2-6 接入）。 | 无需前端连线即可后台驱动 Agent 运行并优雅承接私域与跨 Agent 交接；W2-5b 与 W2-6 零改表、零重写主循环即可平滑接入。 | FR-04, FR-06, FR-07, BR-11 |
 
 ### 4.2 变更需求
 
@@ -146,13 +146,13 @@ flowchart LR
 
 | 规则 ID | 业务规则、状态流转、权限或数据约束 | 关联需求 |
 |---|---|---|
-| BR-01 | **多租户四重强隔离**：所有商家侧 DB 读写签名必须显式传入必填 `tenantId: TenantId`（优先 `createTenantScope`/`tenantWhere`）并启用 PG `FORCE RLS`；Redis Key 强制前缀 `ls:{tenantId}:agent:*`；COS 归档、Spill 与附件访问强制校验租户归属；单进程内通过 DSH `dsh-scope` 隔离每个 Run 的 `TenantContext`，严禁跨租户共享可变状态。 | FR-02, FR-04, FR-05 |
+| BR-01 | **多租户四重强隔离**：所有商家侧 DB 读写签名必须显式传入必填 `tenantId: TenantId`（优先 `createTenantScope`/`tenantWhere`）并启用 PG `FORCE RLS`；Redis Key 强制前缀 `ls:{tenantId}:agent:*`；COS 归档、Spill 与附件访问强制校验租户归属；单进程内通过 `RunScope` 隔离每个 Run 的 `TenantContext`，严禁跨租户共享可变状态。 | FR-02, FR-04, FR-05 |
 | BR-02 | **权限、可见性与入口准入**：商家端会话接口必须校验 `workspace.chat` 权限（`platform_admin` 严禁越权调用 `/api/v1/merchant/*`）；按 `visibilityScope` 隔离读写：`PRIVATE` 仅创建人可读写（`tenant_owner` 可只读审计），`STORE_SHARED` 同 `storeId` 成员与 `tenant_owner` 可读写，`TENANT_SHARED` 全租户成员可读写；租户处于 `FROZEN_READONLY`/`ARCHIVED` 或会话已 `ARCHIVED` 时禁止发起新 Run（仅只读）；入口执行积分账户快速预检（账户非冻结且净可用积分 > 0，不预扣），不满足即返回 `TOPUP_CREDITS` 或冻结提示。 | FR-02, FR-04, FR-09 |
 | BR-03 | **同会话单写者、排队合并与租户并发信号量**：同一 `sessionId` 同一时刻仅允许 1 个活跃 Run 持有 Redis 写锁（Watchdog 续期）；并发消息按 `SessionQueuePolicy` 处理：`QUEUE_COALESCE`（默认，单会话排队上限 5 条，当前 Run 结束前合并 1~N 条排队消息拉起下一轮；主动 Abort 时清空待执行队列）、`DEBOUNCE_COALESCE`（预留私域静默防抖聚合）、`REJECT`（返回 `409 AGENT_SESSION_BUSY`）；同一租户活跃 Run 总数不得超过套餐 `cloudConcurrencyLimit`，超限返回 `429 AGENT_CONCURRENCY_LIMITED`；任何退出路径必须在 `finally` 释放锁与并发槽。 | FR-02, FR-09, FR-10, FR-11 |
 | BR-04 | **计费归因与整数精度**：所有 LLM 调用必须经 979 `@lingshu/model-runtime` 完成单步 Hold/Commit/Release 精确扣费，Agent Runtime 严禁绕过 979 自行扣分；Run 级 `maxRunCredits`（默认 `500`）与 `maxSteps`（默认 `12`）作为熔断上限与汇总归因；积分一律整数，命中率/无效消耗占比一律万分比 `bps` 整数（0..10000），严禁浮点数。 | FR-03, FR-04, FR-08 |
-| BR-05 | **纯净 Headless 与零本地副作用红线**：`apps/agent-worker` 与 `packages/dsh-plugins` 严禁引入 `fs-local`/`shell`/`terminal`/`sandbox-local`/`llm-deepseek`；严禁在进程内存保存跨请求的会话状态或鉴权状态；W2-5a 严禁启动重型 Sandbox 容器，仅保留 `SandboxExecutorPort` 抽象契约；所有工具声明分级 `timeoutMs`（默认 10s，最高 60s）。 | FR-01, FR-07 |
+| BR-05 | **纯净 Headless 与零本地副作用红线**：`apps/agent-worker` 通过同仓库 `@lingshu/agent-runtime` 执行，禁止引入本地 Shell、终端、文件型会话存储或直接面向供应商的模型工具；严禁在进程内存保存跨请求的会话状态或鉴权状态；W2-5a 严禁启动重型 Sandbox 容器，仅保留 `SandboxExecutorPort` 抽象契约；所有工具声明分级 `timeoutMs`（默认 10s，最高 60s）。 | FR-01, FR-07 |
 | BR-06 | **Cache-Friendly 前缀不变式**：5 层上下文装配必须保证第 1~3 层（平台底线、Preset/工具/Skill 目录、租户/门店画像）在单会话多轮次内字节级稳定，禁止将当前时间戳、随机 `traceId` 或瞬时状态拼入前 3 层；动态信息一律放入第 5 层瞬时尾注。 | FR-06 |
-| BR-07 | **A2UI 流式降级与双通道合规策略**：模型输出经 980 `A2UIMixedStreamParser` 解析，坏 JSONL 或非法组件仅就地降级为纯文本摘要不中断流；外发写工具 100% 经过 `tools/pre-execute` 强拦截；纯文本输出按 `outputComplianceMode` 执行：`POST_AUDIT_ANNOTATE` 零阻塞流式输出并在 `done` 前执行毫秒级 DFA 扫描下发 `compliance.annotate`（精确 `start`/`end` 区间供前端高亮），`BUFFER_BEFORE_SEND` 整条审改并二次 DFA 复检通过后才投递。 | FR-07, FR-09, FR-11 |
+| BR-07 | **A2UI 流式降级与双通道合规策略**：模型输出经 980 `A2UIMixedStreamParser` 解析，坏 JSONL 或非法组件仅就地降级为纯文本摘要不中断流；外发写工具 100% 通过 ToolPlane 前置合规检查；纯文本输出按 `outputComplianceMode` 执行：`POST_AUDIT_ANNOTATE` 零阻塞流式输出并在 `done` 前执行毫秒级 DFA 扫描下发 `compliance.annotate`（精确 `start`/`end` 区间供前端高亮），`BUFFER_BEFORE_SEND` 整条审改并二次 DFA 复检通过后才投递。 | FR-07, FR-09, FR-11 |
 | BR-08 | **脱敏与隐私红线**：结构化日志、`thinking.delta`、`agent_runs`、`agent/tool_spill` 与 COS 归档不得泄露模型 API Key、用户 Cookie/Session Token、内部系统提示词原文或未脱敏敏感凭证；未预期系统异常对外一律脱敏为 `SYS_INTERNAL_ERROR`。 | FR-01, FR-04, FR-05, FR-07, FR-09 |
 | BR-09 | **数据建模红线**：`agent_sessions` 与 `agent_runs` 严禁物理外键（`FOREIGN KEY` / `REFERENCES`），所有逻辑外键列建索引，每张表与每个业务字段带中文 `COMMENT`；软删除会话仅置 `deleted_at`（对普通列表不可见），COS 归档按合规策略留存备查；严禁在 `@lingshu/db` 之外直引 `drizzle-orm` 或裸调 `db.transaction()`。 | FR-04 |
 | BR-10 | **主动中止与意外断连语义分离 + 步骤检查点保底**：仅显式取消接口将 `turnEndReason` 记为 `USER_ABORTED` 并记录 `abortTiming`、清空该会话待执行队列；单纯 SSE TCP 断开仅记 `clientDisconnected=true`，后台继续执行至本轮结束；任何中途中断（主动中止/预算触顶/模型故障）均保留已完成步骤的检查点成果。 | FR-05, FR-09, FR-10 |
@@ -171,20 +171,20 @@ flowchart LR
 ## 7. 范围与边界（Scope）
 
 - **包含**：
-  - 独立无状态进程 `apps/agent-worker` 与原生 Cordis 插件集 `packages/dsh-plugins`（`tenant-context`、`llm-model-runtime`、`session-pg-cos`、`harness-guard`）（FR-01 ~ FR-03, FR-05, FR-08）；
+  - 独立无状态进程 `apps/agent-worker` 与自研执行内核 `@lingshu/agent-runtime`（`RunScope`、`LlmStreamPort`、`ArchiveStorePort`、`HarnessGuardTracker`）（FR-01 ~ FR-03, FR-05, FR-08）；
   - `agent_sessions`（含 `visibilityScope`、软删/归档、W2-6 谱系字段与异步语义标题）与 `agent_runs`（含 `abortTiming`、`clientDisconnected`、`thinkingMode` 与 4 维指标）Schema、迁移 SQL 与多租户仓储（FR-04）；
   - Cache-Friendly 5 层上下文装配（内置默认 `orchestrator` 总管家基础人设）、Token 预算分配与两级 Compaction（Tool Result Spill + Rolling Summary）（FR-06）；
   - Tool Plane 统一治理管线（分级 `timeoutMs`、容错与熔断）、内置工具（`kb_search`、`compliance_check`、`compliance_rewrite`）及 `McpToolProvider` / `SandboxExecutorPort` Seam 预留（FR-07）；
   - `apps/api` 商家端会话管理、多模态 993 `fileIds` 附件直通、单会话 `SessionQueuePolicy` 排队合并、双通道输出合规策略、扩展 SSE ↔ Redis Stream 断线续流网关（含 `thinking.delta` 与 `compliance.annotate`）及 Abort/Disconnect 区分（FR-02, FR-09, FR-10）；
   - 无头唤醒端口 `AgentSessionLauncherPort`（含 `DEBOUNCE_COALESCE` 预留）及 W2-5b / W2-6 插件扩展挂点（FR-11）。
 - **不包含**：
-  - 分级 HITL 挂起/恢复与行内改稿（`hitl_approvals`）、数据驱动数字员工表与 11 位官方 Seed（`agent_presets`/`agent_preset_versions`）、三层技能库（`agent_skills`）、L3 偏好记忆（`tenant_agent_memories`）、COS 时间轴回放与 DSH Fork 沙箱、4 维观测聚合 API 与管理端紧急 Kill Switch（归属 **971 / W2-5b**）；
+  - 分级 HITL 挂起/恢复与行内改稿（`hitl_approvals`）、数据驱动数字员工表与 11 位官方 Seed（`agent_presets`/`agent_preset_versions`）、三层技能库（`agent_skills`）、L3 偏好记忆（`tenant_agent_memories`）、COS 时间轴回放与 Dry-Run Fork 沙箱、4 维观测聚合 API 与管理端紧急 Kill Switch（归属 **971 / W2-5b**）；
   - 跨 Agent 线索交接完整调度闭环与 `session_handoffs`（归属 **W2-6**）；
   - 企微/微信具体通道适配器、重型 Sandbox 容器集群、外部 MCP 市场管理台、桌面端 RPA 执行器（归属后续阶段）；
   - 商家端与管理端前端 UI 工作台（归属 **Wave 3**）。
 - **依赖**：
   - 内部已就绪底座：997/996（鉴权/租户/门店）、993（COS `SERVER_ONLY` 直传与 `fileIds` 校验）、982/984（订阅 `cloudConcurrencyLimit` 与 `entitlements_snapshot`）、995（积分账户状态与可用余额只读查询）、980（`ComplianceGuardService` 与 A2UI v1.0 / `A2UIMixedStreamParser` / `HandoffPacket`）、979（`@lingshu/model-runtime` 与 Metering）、976（`@lingshu/kb` `KbSearchPort`）、981（BullMQ 与无状态 Worker 工程范式）；
-  - 外部依赖：`deepseek-harness` Headless Core + Seam 制品包（分发与锁版本策略见待确认事项 Q-01，在技术设计中落地）。
+  - 运行时集成由同仓库 pnpm Workspace 完成。Node 24 提供异步 Zstd 编解码能力，归档经文件中心使用腾讯云 COS。
 
 ---
 
@@ -193,7 +193,7 @@ flowchart LR
 | 资源 ID | 类型 | 实际链接/路径或本文位置 | 用途/关联需求 | 确认与核验状态 |
 |---|---|---|---|---|
 | RES-01 | 架构基准 | `docs/system-technical-architecture.md` | 多进程拓扑、SSE/Redis Stream、统一异常与优雅停机基线（FR-01, FR-09） | 已核验 |
-| RES-02 | 工程架构 | `docs/phase1-engineering-architecture.md` | Monorepo 目录、DSH 集成模式与 COS 归档约束（FR-01, FR-05） | 已核验 |
+| RES-02 | 工程架构 | `docs/phase1-engineering-architecture.md` | Monorepo 目录、自研 Runtime 装配与 COS 归档约束（FR-01, FR-05） | 已核验 |
 | RES-03 | 共享契约 | `packages/shared/src/realtime.ts`、`a2ui-stream-parser.ts`、`hitl-handoff.ts` | `SseEvent`、`A2UIMixedStreamParser`、`HandoffPacket` 既有契约（FR-09, FR-11） | 已核验 |
 | RES-04 | 底座端口 | `packages/kb/src/ports/kb-search.port.ts`、`packages/compliance/src/guard.service.ts`、`packages/model-runtime/src/index.ts` | `kb_search`、合规工具、LLM 流式调用与计费集成（FR-03, FR-07） | 已核验 |
 
@@ -219,11 +219,11 @@ flowchart LR
 
 ## 9. 验收标准（Acceptance Criteria）
 
-### AC-01：独立无状态 Worker 宿主与纯净 DSH 依赖校验
+### AC-01：独立无状态 Worker 宿主与自研运行时依赖校验
 **关联**：FR-01, BR-05, NFR-01, NFR-02, NFR-05
-- **Given**：`apps/agent-worker` 与 `packages/dsh-plugins` 已构建并配置有效 PG/Redis 环境
+- **Given**：`apps/agent-worker` 与 `packages/agent-runtime` 已构建并配置有效 PG/Redis 环境
 - **When**：检查包依赖清单并启动 `apps/agent-worker`，访问 `/healthz`、`/readyz`，随后发送 `SIGTERM`
-- **Then**：依赖清单中不存在 `fs-local`/`shell`/`terminal`/`sandbox-local`/`llm-deepseek`；`/healthz` 与 `/readyz` 均返回 200；收到 `SIGTERM` 后 `/readyz` 立即转为 503，在途 Run 收敛且释放锁/并发槽后进程干净退出（退出码 0）。
+- **Then**：`apps/agent-worker` 经 Workspace 依赖自研 Runtime，构建和启动只使用现行依赖配置；`/healthz` 与 `/readyz` 均返回 200；收到 `SIGTERM` 后 `/readyz` 立即转为 503，在途 Run 收敛且释放锁/并发槽后进程干净退出（退出码 0）。
 - **验证方式**：依赖静态检查 + 真机启停集成测试。
 
 ### AC-02：多租户隔离、会话可见性、入口积分预检与套餐并发信号量
@@ -271,8 +271,8 @@ flowchart LR
 ### AC-08：Tool Plane 治理管线、分级超时容错、内置工具与 Seam 预留
 **关联**：FR-07, BR-05, BR-08
 - **Given**：租户已入库品牌知识库并配置企业合规黑名单；注册 1 个短超时模拟工具
-- **When**：① 调用 `kb_search`；② 调用 `compliance_check` / `compliance_rewrite`；③ 构造越权或触发 `pre-execute` 合规拦截的调用；④ 触发单次工具超时；⑤ 核验 `McpToolProvider` 与 `SandboxExecutorPort` 导出
-- **Then**：① `kb_search` 仅召回有权限切片并带溯源引用；② 合规工具检出并改写违禁词；③ 越权/违规调用在 `pre-execute` 拦截；④ 单次超时包装为结构化错误交由模型降级而非直接杀停 Run；⑤ `McpToolProvider` 与 `SandboxExecutorPort` 抽象契约就绪且无容器逻辑。
+- **When**：① 调用 `kb_search`；② 调用 `compliance_check` / `compliance_rewrite`；③ 构造越权或触发 ToolPlane 前置合规拦截的调用；④ 触发单次工具超时；⑤ 核验 `McpToolProvider` 与 `SandboxExecutorPort` 导出
+- **Then**：① `kb_search` 仅召回有权限切片并带溯源引用；② 合规工具检出并改写违禁词；③ 越权/违规调用由 ToolPlane 前置检查拦截；④ 单次超时包装为结构化错误交由模型降级而非直接杀停 Run；⑤ `McpToolProvider` 与 `SandboxExecutorPort` 抽象契约就绪且无容器逻辑。
 - **验证方式**：真机 PG + Redis 集成测试（串联 976 & 980）+ 类型检查。
 
 ### AC-09：Harness Guard 四重熔断与 Run 级预算归因
@@ -302,7 +302,7 @@ flowchart LR
 
 | 问题/假设 | 来源 | 影响的编号/范围 | 是否阻塞 | 决策人/状态 |
 |---|---|---|---|---|
-| **Q-01**：本地联调与 CI 引入 `deepseek-harness` Headless 包的制品策略（私有 npm 源 Verdaccio vs 本地打包 `.tgz` 锁定），在技术方案中敲定具体锁版本与 CI 拉取命令。 | `context/_INDEX.md` | FR-01 | 否（技术设计期拍板） | wangxing / 待技术设计确认 |
+| **Q-01**：运行时包的联调与交付策略。 | [972 加固方案](../design/HARDENING_PLAN.md) | FR-01 | 已确认 | 自研运行时通过 pnpm Workspace 构建，使用仓库锁文件 |
 | **Q-02**：Redis Stream 帧保留时长（TTL，建议默认 15 分钟）、单 Run `MAXLEN` 上限（建议 `~ 2000` 帧）及客户端意外断连后后台 Run 最大续航超时（建议默认 5 分钟），在技术方案中敲定默认参数与环境变量覆盖项。 | `context/_INDEX.md` | FR-09, FR-10 | 否（技术设计期拍板） | wangxing / 待技术设计确认 |
 
 ---
@@ -313,3 +313,4 @@ flowchart LR
 |---|---|---|
 | 2026-12-09 | 初稿创建：依据 `BRIEF.md`、`context/_INDEX.md` 及 Wave 2 既有底座契约（976/979/980/982/993）完成 972（W2-5a）标准 PRD。 | 全文 |
 | 2026-12-09 | 需求深度对齐修订：落盘 12 项产品与架构共识——单会话 `SessionQueuePolicy`（`QUEUE_COALESCE` 排队合并 + 私域 `DEBOUNCE_COALESCE` 预留 + Abort 清队列）、多模态 993 `fileIds` 直通、`thinkingMode` 与 `thinking.delta`、多门店 `visibilityScope`、双通道输出合规（B2B 零阻塞尾帧 `compliance.annotate` 精确高亮 + B2C `BUFFER_BEFORE_SEND` 缓冲审改）、步骤检查点保底、默认 `orchestrator` + 入口积分预检、`maxSteps=12`/`maxRunCredits=500`、会话归档/软删与异步语义标题、工具分级超时容错；清空 `Q-03`。 | 第 1~9 节、待确认事项 |
+| 2026-12-10 | 将运行时依赖、装配、归档和验收术语统一到自研加固基线。 | FR-01/02/03/05/06/07/08/11、BR-01/05、AC-01 |

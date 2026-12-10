@@ -110,6 +110,6 @@
 <text x="1022" y="1117" font-size="15" fill="#9a611b" font-weight="650" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="6" stroke-linejoin="round">僵尸 Run 清扫前复核会话锁</text></g>
 <path d="M 40 1150 L 1784 1150" fill="none" stroke="#c6d8e3" stroke-width="1"/>
 <text x="42" y="1181" font-size="15" fill="#245b92" font-weight="700" text-anchor="start">评审口径</text>
-<text x="130" y="1181" font-size="15" fill="#496275" font-weight="400" text-anchor="start">972 以独立 Runtime 加固版为准。971 按当前工作区后端实现绘制，BRIEF 为 draft；通用 HITL 工具需 API 与 Worker 装配一致的治理注册表。</text>
-<text x="1784" y="1203" font-size="14" fill="#496275" font-weight="500" text-anchor="end">基线 ea0fc61 + 工作区</text>
+<text x="130" y="1181" font-size="15" fill="#496275" font-weight="400" text-anchor="start">972 与 971 均已结项。执行面装配灵枢自研 Runtime，Session Format v4 为独立归档协议。通用 HITL 工具需 API 与 Worker 注册一致。</text>
+<text x="1784" y="1203" font-size="14" fill="#496275" font-weight="500" text-anchor="end">972 ea0fc61 · 971 440e259</text>
 </svg>

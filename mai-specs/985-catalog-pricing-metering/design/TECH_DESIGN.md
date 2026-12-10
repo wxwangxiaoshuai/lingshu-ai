@@ -41,7 +41,7 @@ flowchart TB
         AdminCat["/api/v1/admin/catalog/*<br/>admin.pricing.manage"]
         AdminPri["/api/v1/admin/pricing/*<br/>admin.pricing.manage"]
         MerchCat["/api/v1/merchant/catalog/*<br/>billing.view"]
-        InternalCaller["DSH Agent / Worker / 下游订阅中心<br/>进程内 Service 调用"]
+        InternalCaller["Agent / Worker / 下游订阅中心<br/>进程内 Service 调用"]
     end
 
     subgraph Module985["apps/api/src/modules/catalog-pricing（985 核心域）"]
@@ -313,7 +313,7 @@ sequenceDiagram
 | `GET /catalog/skus/:skuCode` | 查询单个在售商品详情 | Params: `skuCode` | `PublicCatalogSkuDto`；非 `ACTIVE` 返回 `404 CATALOG_SKU_NOT_FOUND` |
 | `POST /catalog/quote` | 动态商业化价格试算（只读，不设 `isWriteAction: true`，允许欠费只读租户试算续费） | Body 区分 `quoteType`: `CYCLE`（`skuCode, cycle`）/ `UPGRADE_PRORATION`（`fromSkuCode, toSkuCode, cycle, remainingDays, totalDays`）/ `ADDON_COTERMINATION`（`addonSkuCode, quantity, remainingDays, cycleDays?`） | 整数微元实付价、折算明细、应赠/补发积分、`effectiveUnitValueMicros` |
 
-##### D. 进程内服务与门面接口（供下游订阅中心与 DSH Agent / Worker 调用）
+##### D. 进程内服务与门面接口（供下游订阅中心与 Agent / Worker 调用）
 
 - `app.catalogPricingCenter`:
   - `catalogService`: 除管理端/商家端方法外，提供 `getActiveSkuByCode(skuCode)`、`getActiveSkuByPlanCode(planCode)`、`getSkuVersionSnapshot(skuCode, version)`、`quotePrice(input)` 供未来订阅中心直调。

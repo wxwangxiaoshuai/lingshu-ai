@@ -303,78 +303,20 @@ export interface AgentSessionRepo {
 - 所有方法签名首参 `tx: TenantTx` + 必填 `tenantId: TenantId`，是否 100% 通过 `pnpm check:constraints`（T1/T2 规则）？
 - `advanceArchivePointer` 乐观版本号校验是否彻底杜绝双 Worker 乱序覆盖？
 
-### 2.2 `SessionHeader` / `SessionEvent` 与 COS `.jsonl.zst` 归档结构
+### 2.2 Session Format v4 与 COS `.jsonl.zst` 归档
 
-严格对齐 `@deepseek-ai/dsh-session`（Format v4），单次归档写入 993 COS `agent/session_archive` 的 `.jsonl.zst` 解压后为逐行 JSONL：
-
-```ts
-// [设计示意] packages/dsh-plugins/src/persistence/session-archive-codec.ts（F-08：异步 Zstd 不阻塞事件循环）
-import { promisify } from 'node:util';
-import { zstdCompress, zstdDecompress } from 'node:zlib';
-import type { SessionEvent, SessionHeader, SessionLogOffset } from '@deepseek-ai/dsh-session';
-
-const zstdCompressAsync = promisify(zstdCompress);
-const zstdDecompressAsync = promisify(zstdDecompress);
-
-/** 第 1 行：归档头信封（独立于可重放事件日志） */
-export interface SessionArchiveHeaderLine {
-  readonly kind: 'header';
-  readonly header: SessionHeader; // version: 4, id, createdAt, isSeeded, parentSession?, origin?, agentPreset?
-  readonly inheritedEventCount: SessionLogOffset;
-}
-
-/** 第 2..N 行：DSH 标准 SessionEvent（seq 严格从 0 单调连续递增） */
-export type SessionArchiveEventLine = SessionEvent;
-// 核心字段结构（来自 @deepseek-ai/dsh-session）：
-// {
-//   type: 'user/message' | 'assistant/message' | 'tool/call' | 'tool/result'
-//       | 'turn/start' | 'turn/end' | 'step/start' | 'step/end'
-//       | 'compaction/start' | 'compaction/summary' | 'compaction/end'
-//       | 'session/title' | 'session/end-seed'
-//       | 'plugin:lingshu/compliance-annotate' | 'plugin:lingshu/handoff-seed',
-//   seq: number,          // 单调递增事件序号（0-based）
-//   time: number,         // Unix 毫秒时间戳
-//   data: unknown,        // 按 type 判别联合的强类型载荷
-//   ignorable?: true,     // 灵枢自定义 plugin:* 事件强制置 true，保证上游 reader 向前兼容
-//   // 仅 SurfaceEventType（system/developer/user/assistant/tool/result）携带：
-//   surfaceOp?: 'append' | { op: 'replace'; startSeq: number; endSeq: number },
-//   sourceEventSeqs?: number[],
-// }
-
-export async function encodeSessionArchiveZstd(
-  header: SessionHeader,
-  inheritedEventCount: SessionLogOffset,
-  events: readonly SessionEvent[],
-): Promise<Buffer> {
-  const lines = [
-    JSON.stringify({ kind: 'header', header, inheritedEventCount } satisfies SessionArchiveHeaderLine),
-    ...events.map((evt) => JSON.stringify(evt)),
-  ];
-  return zstdCompressAsync(Buffer.from(`${lines.join('\n')}\n`, 'utf8'));
-}
-
-export async function decodeSessionArchiveZstd(compressed: Buffer): Promise<{
-  readonly header: SessionHeader;
-  readonly inheritedEventCount: SessionLogOffset;
-  readonly events: readonly SessionEvent[];
-}> {
-  const raw = (await zstdDecompressAsync(compressed)).toString('utf8').trim();
-  const [first, ...rest] = raw.split('\n');
-  const parsedHeader = JSON.parse(first!) as SessionArchiveHeaderLine;
-  const events = rest.filter(Boolean).map((line) => JSON.parse(line) as SessionEvent);
-  return {
-    header: parsedHeader.header,
-    inheritedEventCount: parsedHeader.inheritedEventCount,
-    events,
-  };
-}
-```
+- 以 [运行时编解码器](../../../packages/agent-runtime/src/core/session-format.ts) 与 [会话类型](../../../packages/agent-runtime/src/core/types.ts) 为准。Node 24 内置异步 Zstd 压缩 UTF-8 JSONL。
+- 首行是 `{ kind: 'header', header: LingshuSessionHeader, inheritedEventCount: number }`。其中 `header.version` 为 `4`，`inheritedEventCount` 标记会话继承事件前缀。
+- 后续各行对应 `LingshuSessionEvent`，含 `type`、`seq`、`time` 和 `data`，按事件类型携带投影操作或可忽略标记。历史摘要使用 `coveredUntilSeq`，结构化输出保存 `a2uiSurfaces`。
+- [PG/COS 归档适配器](../../../packages/agent-runtime/src/adapters/session-pg-cos.adapter.ts) 先验证 Redis 锁归属，经文件中心写入 `agent/session_archive`，再以预期版本推进 PG 指针。读取时按租户和最新指针取回对象。旧归档在指针推进成功后异步标记删除。
 
 ---
 
 ## 3. Redis Lua 原子并发与排队合并闭环
 
-**拟新增文件**：`packages/dsh-plugins/src/coordination/redis-agent-coordinator.ts`（同时被 `apps/api` 与 `apps/agent-worker` 复用，避免跨 `apps/*` 互引）
+本节为 972 并发设计示意。脚本真源见 [lua-scripts.ts](../../../packages/agent-runtime/src/coordination/lua-scripts.ts)，971 在同一队列中按消息与 HITL Resume 分段出队。
+
+**拟新增文件**：`packages/agent-runtime/src/coordination/redis-coordinator.ts`（同时被 `apps/api` 与 `apps/agent-worker` 复用，避免跨 `apps/*` 互引）
 
 ```lua
 -- [设计示意] LUA_ACQUIRE_OR_ENQUEUE（F-06：QUEUED 分支支持 idempotencyKey 原子去重）
@@ -482,7 +424,7 @@ return 1
 ```
 
 ```ts
-// [设计示意] packages/dsh-plugins/src/coordination/coalesce.ts（F-02：排队消息契约与合并纯函数）
+// [设计示意] packages/agent-runtime/src/coordination/coalesce.ts（F-02：排队消息契约与合并纯函数）
 export interface QueuedMessagePayload {
   readonly idempotencyKey: string;
   readonly triggeredBy: UserId;
@@ -543,12 +485,12 @@ export function coalesceQueuedMessages(
 
 ---
 
-## 4. `packages/dsh-plugins`：DSH 插件与执行内核
+## 4. packages/agent-runtime：执行内核与扩展端口
 
 ### 4.1 5 层 Cache-Friendly 上下文装配器（不变量：前 3 层字节级稳定）
 
 ```ts
-// [设计示意] packages/dsh-plugins/src/context/five-layer-assembler.ts
+// [设计示意] packages/agent-runtime/src/core/context.ts
 import type { ChatContentPart, ChatMessage, ChatToolDefinition } from '@lingshu/model-runtime';
 
 export interface FiveLayerAssembleInput {
@@ -628,7 +570,7 @@ export function assembleFiveLayerMessages(input: FiveLayerAssembleInput): {
 ### 4.2 双通道输出管线与 `compliance.annotate` 精确偏移计算
 
 ```ts
-// [设计示意] packages/dsh-plugins/src/output/dual-channel-output.ts
+// [设计示意] packages/agent-runtime/src/adapters/dual-channel-output.ts
 import {
   createA2UIMixedStreamParser,
   type AgentOutputComplianceMode,
@@ -729,7 +671,7 @@ export function createDualChannelOutputPipeline(deps: {
 ### 4.3 `harness-guard` 四重实时熔断与 `abortTiming` 追踪
 
 ```ts
-// [设计示意] packages/dsh-plugins/src/plugins/harness-guard.ts
+// [设计示意] packages/agent-runtime/src/core/guard.ts
 import type { AgentAbortTiming, AgentTurnEndReason, ResolvedHarnessRunPolicy } from '@lingshu/shared';
 
 export type RunExecutionPhase = 'BEFORE_FIRST_TOKEN' | 'DURING_STREAMING' | 'DURING_TOOL';
@@ -811,7 +753,7 @@ export class HarnessGuardTracker {
 ### 4.4 无头唤醒端口与 W2-5b / W2-6 扩展挂点
 
 ```ts
-// [设计示意] packages/dsh-plugins/src/ports/extension-ports.ts
+// [设计示意] packages/agent-runtime/src/ports/extension-ports.ts
 import type {
   AgentRunId,
   AgentSessionVisibility,
@@ -855,7 +797,7 @@ export interface AgentSessionLauncherPort {
   }>;
 }
 
-/** 预留给 W2-5b（971）与 W2-6 的标准 Seam 挂点（W2-5a 默认提供 Noop/Default 实现） */
+/** 预留给 W2-5b（971）与 W2-6 的扩展端口（W2-5a 默认提供 Noop/Default 实现） */
 export interface HitlGatePort {
   evaluateBeforeTool(ctx: TenantContext, toolName: string, args: unknown): Promise<'ALLOW' | 'SUSPEND_HITL' | 'DENY'>;
 }
@@ -880,6 +822,8 @@ export interface SandboxExecutorPort {
 ---
 
 ## 5. `apps/api` SSE 网关与 `apps/agent-worker` 宿主
+
+SSE 草案的阻塞读已由 972 加固 H-11 替换为进程级共享 Hub 与非阻塞 XREAD。现行实现见 [agent-sse.gateway.ts](../../../apps/api/src/modules/agent/agent-sse.gateway.ts) 与 [agent-sse-hub.ts](../../../apps/api/src/modules/agent/agent-sse-hub.ts)。
 
 ### 5.1 跨实例 SSE ↔ Redis Stream 续流与 Disconnect 分流
 

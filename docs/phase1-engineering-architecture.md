@@ -1,6 +1,6 @@
 # 灵枢 AI（LingShu AI）Phase 1 工程架构设计方案
 
-> 本文档定义「灵枢 AI」商业化独立 Monorepo（`lingshu-ai`）的工程结构、服务拓扑、与 `deepseek-harness` 的集成方式、核心数据模型与 Phase 1 开发里程碑。
+> 本文档定义「灵枢 AI」商业化独立 Monorepo（`lingshu-ai`）的工程结构、服务拓扑、自研 Agent Runtime 的装配方式、核心数据模型与 Phase 1 开发里程碑。
 
 ---
 
@@ -8,9 +8,9 @@
 
 | 工程维度 | 决策方案 | 核心理由 |
 |---|---|---|
-| **仓库模式** | **新建独立私有 Monorepo（`lingshu-ai`）**，通过包版本依赖 `deepseek-harness` | 商业闭源资产与开源 MIT 底座彻底隔离；无痛跟随 DSH 版本升级，不受上游仓库门禁与冲突牵制 |
-| **全栈技术栈** | **100% TypeScript（Node 24 ESM + pnpm + Turborepo）**：Fastify/Hono + Drizzle ORM + PostgreSQL/pgvector + Redis/BullMQ + React 19/Vite + Electron | 前后端、桌面端与 DSH Cordis 插件共享同一套领域类型、A2UI 协议与 Handoff Schema，研发效率最高 |
-| **DSH 运行时集成** | **模式 A：独立 `apps/agent-worker` 服务作为 `dsh --profile lingshu-cloud` Cordis 插件宿主** | 共享 PG/Redis/COS 连接池，单机高并发低成本；原生挂载 `llm/stream` / `tools/pre-execute` 实时计费与合规拦截；与 `apps/api` 进程解耦保证故障隔离 |
+| **仓库模式** | **独立私有 Monorepo（`lingshu-ai`）**，通过 pnpm Workspace 共享自研运行时 | 运行时、共享契约与宿主在同一仓库演进 |
+| **全栈技术栈** | **100% TypeScript（Node 24 ESM + pnpm + Turborepo）**：Fastify/Hono + Drizzle ORM + PostgreSQL/pgvector + Redis/BullMQ + React 19/Vite + Electron | 前后端、桌面端与 Agent Runtime 复用共享领域类型、A2UI 协议和 Handoff 契约 |
+| **Agent 执行进程** | **独立无状态 `apps/agent-worker` 装配 `@lingshu/agent-runtime`** | RunScope 隔离单轮上下文，Redis 协调跨实例状态，模型、合规和存储经端口调用，执行面与 `apps/api` 独立扩缩容 |
 | **桌面执行端** | **独立轻量 Electron 客户端（`apps/desktop-agent`）** | 专注多账号指纹浏览器管理（Playwright/Patchright）与加密 WSS 指令执行；安装包轻（~100MB）、自动热更新快、不暴露开发者终端给普通商家 |
 | **对象存储** | **腾讯云 COS**（归档 `SessionEvent`、AIGC 素材、合同与 180 天 WORM 合规录音） | 国内访问稳、CDN 配套完善、支持合规不可变保留策略 |
 
@@ -35,7 +35,7 @@ lingshu-ai/
 ├── docker/                         # 生产 Dockerfile 与 docker-compose（PG/pgvector, Redis）
 ├── apps/
 │   ├── api/                        # 云端控制面 + 商家 BFF + 支付与订单中心 + 订阅/KYB + WSS 桌面端信令网关 + SSE 流
-│   ├── agent-worker/               # DSH Cordis 插件宿主（dsh --profile lingshu-cloud），无状态水平扩展
+│   ├── agent-worker/               # 自研 Agent Runtime 的无状态执行进程
 │   ├── job-worker/                 # BullMQ 异步队列（超时订单关单 / GEO 探针 / 追爆生产 / Skill 提炼 / Hold 超时回收）
 │   ├── web-merchant/               # 商家端（React 19 + Vite + Tailwind，零紫色极简 + A2UI 渲染引擎）
 │   ├── web-admin/                  # 管理端 Control Plane（租户 KYB / 计价配置 / 毛利大盘 / Session 回放）
@@ -45,13 +45,11 @@ lingshu-ai/
     ├── db/                         # Drizzle ORM Schema、PostgreSQL RLS 租户策略、pgvector 迁移脚本
     ├── billing/                    # 四档套餐、Add-on 同日对齐、Redis Lua 预冻结 Hold/Commit/Release 双账本
     ├── compliance/                 # 广告法/平台敏感词 DFA 引擎 + 语义复核 + AI 标识策略
-    ├── dsh-plugins/                # 挂载到 DSH 的灵枢原生 Cordis 插件集
-    │   ├── session-pg-cos/         #   多租户 SessionPersistence（PG 索引 + 腾讯云 COS JSONL.zstd）
-    │   ├── tenant-context/         #   TenantContext（tenantId/storeId/entitlements）上下文注入
-    │   ├── metering-guard/         #   llm/stream & tools/* 实时积分预冻结与结算拦截器
-    │   ├── compliance-guard/       #   tools/pre-execute & agent/pre-step 全局合规拦截器
-    │   ├── handoff-bus/            #   跨 Agent 事件总线（lead/captured → 自动唤醒下游数字员工）
-    │   └── lingshu-presets/        #   总管家 + 获客官 / GEO专员 / 私域销售 等 Preset 与官方 Skill
+    ├── agent-runtime/              # 自研多租户 Agent Runtime
+    │   ├── src/core/                #   RunScope、Step Loop、上下文、ToolPlane、插件生命周期
+    │   ├── src/coordination/        #   Redis 写锁、并发槽、队列、取消与流
+    │   ├── src/adapters/            #   模型运行时、PG/COS 归档、配置与治理适配器
+    │   └── src/ports/                #   Preset、Skill、HITL、无头唤醒和交接等扩展端口
     └── ui/                         # 零紫色极简共享组件库（#1a66ff / #00d6b9 / #f5f6f7）与 A2UI 卡片
 ```
 
@@ -62,7 +60,7 @@ lingshu-ai/
 [打开 Phase 1 生产部署与通信拓扑图](architecture/phase1-production-topology.html)。图中标出客户端、云端服务、数据基础设施与模型网关，并按通信类型区分连线。
 
 ### 关键通信链路说明
-1. **商家发指令 → 流式 A2UI 渲染**：`web-merchant` 发起 SSE 到 `apps/api` → 校验租户与订阅状态 → 路由至 `apps/agent-worker` → DSH `agent/assistant-stream` 实时吐出文本流与结构化 A2UI 卡片事件 → 经 `apps/api` 透传给前端。
+1. **商家发指令 → 流式 A2UI 渲染**：`apps/api` 校验租户、会话权限与积分，取得 Redis 会话写锁和租户并发槽后派发 Run。Worker 经模型运行时推理，把文本和 A2UI 事件写入 Redis Stream。API 的共享 SSE Hub 负责回传与断线续流。
 2. **多 Agent 线索交接（Handoff）**：获客 Agent 在 `agent-worker` 中调用 `emit_lead_handoff` → 写入 PG `leads` 与 `session_handoffs` → 通过 Redis 发布 `lead/captured` → 调度器自动在 `agent-worker` 中唤醒私域销售 Agent（注入《线索交接单》上下文）并把交接实时动态推给商家端。
 3. **云端派发桌面端发布**：`agent-worker` 生成内容并过合规闸门 → 经 HITL 审批通过 → `apps/api` 通过加密 WSS 向商家在线的 `desktop-agent` 下发发布指令（含 COS 临时签名素材 URL、去重文案、目标账号槽位）→ 桌面端在本地指纹浏览器执行发布并回传结果与截图。
 
@@ -86,11 +84,11 @@ lingshu-ai/
 
 ---
 
-## 五、 与 `deepseek-harness` 的依赖与联调策略
+## 五、自研 Agent Runtime 的依赖与联调
 
-1. **消费方式**：`lingshu-ai` 在 `package.json` 中显式锁定 `deepseek-harness` 内部发布版本（例如 `@deepseek-ai/cordis`、`@deepseek-ai/dsh-core-agent-loop`、`@deepseek-ai/dsh-core-session`、`@deepseek-ai/dsh-llm` 等）。
-2. **包分发**：搭建轻量私有 npm 仓库（如 **Verdaccio** 或 GitHub/CODING 私有制品库），从 `deepseek-harness` 仓库打包构建后发布内部版本，供 `lingshu-ai` 的 CI/CD 稳定拉取。
-3. **本地双仓联调**：本地开发需要临时验证 DSH 扩展点时，通过 `pnpm.overrides` 临时指向本地 `d:\dev\deepseek-harness` 构建产物，确认无误后发私有小版本锁定。
+1. `apps/agent-worker` 通过 `workspace:*` 使用 `@lingshu/agent-runtime`。引擎、RunScope、Step Loop、Harness Guard 和 ToolPlane 位于 `packages/agent-runtime/src/core/`。
+2. 应用入口显式装配存储、模型、工具、Preset、Skill、记忆和 HITL 适配器。运行时插件遵循 `AgentHarnessPlugin` 生命周期。模型调用与计量统一由 `@lingshu/model-runtime` 执行。
+3. 本地和 CI 使用仓库锁文件以及标准 pnpm Workspace 流程。Session Format v4 是由灵枢编解码的归档协议，按 PG 指针从 COS 读取 JSONL.zstd。实现和验证见 [972 技术方案](../mai-specs/972-agent-runtime-core-and-sse/design/TECH_DESIGN.md) 与 [Agent Runtime 架构评审](architecture/agent-runtime.html)。
 
 ---
 
@@ -99,5 +97,5 @@ lingshu-ai/
 | 里程碑 | 周期 | 交付目标（可演示、可验收） |
 |---|---|---|
 | **M1：工程底座与商业化闭环** | 第 1~3 周 | 初始化 `lingshu-ai` Monorepo、PG/Redis/COS 环境、两级租户 + 独立支付与订单中心（1:N 三表与多渠道/履约双注册表）+ 四档订阅与 Redis Lua 防穿仓双账本 + 独立企业 KYB（阿里云四要素 + 腾讯慧眼）与通用 COS 直传、管理端基础框架 |
-| **M2：DSH 多租户 Runtime 与画布式 AI 工作台** | 第 4~6 周 | 完成 `apps/agent-worker`（PG+COS `SessionPersistence`、实时 Metering 拦截器、全局合规闸门、跨 Agent Handoff 总线）、商家端飞书极简主工作台（总管家 + A2UI 卡片引擎 + 分级 HITL + 品牌知识库） |
+| **M2：多租户 Agent Runtime 与画布式 AI 工作台** | 第 4~6 周 | 完成 `apps/agent-worker`（PG 索引与 COS Session Format v4 归档、模型运行时计量、ToolPlane 合规与 Handoff 扩展端口）、商家端飞书极简主工作台（总管家 + A2UI 卡片引擎 + 分级 HITL + 品牌知识库） |
 | **M3：首个增长闭环（追爆 + 桌面发布 + GEO + 企微）** | 第 7~10 周 | 完成 `apps/desktop-agent`（Electron 托盘 + 指纹浏览器 RPA 多平台发布）、追爆内容工厂、无官网 GEO 三明治探针与托管名片页、企微基础私域承接 + 管理端 SessionEvent 回放器上线，启动首批种子商家内测 |

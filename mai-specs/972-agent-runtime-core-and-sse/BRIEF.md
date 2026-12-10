@@ -1,4 +1,4 @@
-# 972: DSH 多租户 Agent Runtime 宿主内核、流式网关与基础持久化（W2-5a）
+# 972: 自研多租户 Agent Runtime 宿主内核、流式网关与基础持久化（W2-5a）
 
 | 项 | 值 |
 |---|---|
@@ -11,11 +11,11 @@
 
 ## 一句话描述
 
-Wave 2（W2-5a）Agent Runtime 底层核心：精选 deepseek-harness Headless Core + Seam 包构建无状态独立进程 apps/agent-worker 与 packages/dsh-plugins，落库 agent_sessions（预埋 W2-6 谱系字段）与 agent_runs（含用户主动中断时机与 4 维运行指标），落地 tenant-context/llm-model-runtime/session-pg-cos（Redis 写锁 + PG + 993 COS JSONL.zstd）/harness-guard 四大插件、Cache-Friendly 5 层上下文工程与两级 Compaction、Tool Plane（kb_search/合规工具 + MCP 与 Sandbox Seam 预留）及 apps/api SSE ↔ Redis Stream 跨实例断线续流网关。
+Wave 2（W2-5a）交付灵枢自研多租户执行内核 `@lingshu/agent-runtime` 和无状态独立进程 `apps/agent-worker`。内核提供 RunScope、Step Loop、Harness Guard、五层上下文装配与 ToolPlane。Redis 协调会话锁、并发槽和流式事件，PG 保存会话索引与 Run 指标，腾讯云 COS 保存 Session Format v4 归档。API 经 Redis Stream 提供跨实例 SSE 续流。
 
 ## 背景
 
-Wave 2 前 4 层底座（981 Job Worker、980 合规与 A2UI/HITL/Handoff 契约、979/978/977 全模态 Model Runtime、976 企业级知识库）已真库验收就绪。本阶段基于 deepseek-harness 的 Cordis/Scope/Seam 能力沉淀多租户无状态 Agent Runtime 核心执行层与流式通道，为 W2-5b（HITL 挂起恢复、数据驱动员工/技能/记忆与回放观测）、W2-6（跨 Agent 线索交接）及 Wave 3 双端工作台奠定高并发、可治理、可扩展的运行时基座。
+本阶段承接 Job Worker（981）、合规与 A2UI 契约（980）、模型运行时（979/978/977）与知识库（976），为 971 的人工审批、员工与技能、记忆和回放，以及 W2-6 的跨 Agent 交接提供公共执行能力。
 
 ## 关键决策
 
@@ -24,7 +24,7 @@ Wave 2 前 4 层底座（981 Job Worker、980 合规与 A2UI/HITL/Handoff 契约
 - **双通道输出合规**：商家端默认 `POST_AUDIT_ANNOTATE`（流式零阻塞 + 尾帧 980 DFA 扫描下发 `compliance.annotate` 原文区间高亮）；私域/无头通道可选 `BUFFER_BEFORE_SEND`（整条审改后投递）。
 - **多模态、思考与可见性**：直接支持 993 `fileIds`（图片直通 VLM、文档结构化引用）；支持 `thinkingMode`（`AUTO`/`DEEP`）与 `thinking.delta` 折叠流；会话支持 `visibilityScope`（`PRIVATE`/`STORE_SHARED`/`TENANT_SHARED`）、手动归档/软删及首轮异步语义标题。
 - **默认人设与护栏**：W2-5a 仅内置默认 `orchestrator` 总管家基础人设；入口做账户非冻结 & 可用积分 > 0 快速预检；默认兜底 `maxSteps=12`、`maxRunCredits=500`、工具分级超时（默认 10s，上限 60s）。
-- **独立多租户 Agent Runtime 演进定调（2026-12-10 复审加固共识）**：定调为「灵枢独立可演进的多租户 Agent Runtime + 兼容 Session Format v4 协议 + 标准 `AgentHarnessPlugin` 插件化生命周期钩子」，彻底脱钩 `@deepseek-ai/*` alpha 运行时依赖与私有 npm 源，并将原 `packages/dsh-plugins` 正式更名为 `packages/agent-runtime`（`@lingshu/agent-runtime`）；详见 [HARDENING_PLAN.md](design/HARDENING_PLAN.md)。
+- **自研 Runtime（2026-12-10 加固基线）**。Worker 经 pnpm Workspace 装配 `@lingshu/agent-runtime`，模型、归档和工具经端口调用。扩展遵循 `AgentHarnessPlugin` 生命周期，Session Format v4 兼容范围限于归档协议。架构与演进见 [972 加固方案](design/HARDENING_PLAN.md) 和 [架构评审图](../../docs/architecture/agent-runtime.html)。
 
 ## 上下文索引
 

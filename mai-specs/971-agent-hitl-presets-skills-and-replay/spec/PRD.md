@@ -9,7 +9,7 @@
 ## 1. 背景与目标（Why）
 
 - **背景/痛点**：
-  972（W2-5a）已完成灵枢自研独立多租户无状态 Agent Runtime 执行内核（`@lingshu/agent-runtime` + `apps/agent-worker`，兼容 DSH Session Format v4）、PG+COS 会话持久化与 `apps/api` 跨实例 SSE 断线续流网关。但要支撑企业级 SaaS 商用与 Wave 3 双端工作台，仍存在 6 项核心能力缺口：
+  972（W2-5a）已完成灵枢自研独立多租户无状态 Agent Runtime 执行内核（`@lingshu/agent-runtime` + `apps/agent-worker`，沿用 Session Format v4 归档协议）、PG+COS 会话持久化与 `apps/api` 跨实例 SSE 断线续流网关。但要支撑企业级 SaaS 商用与 Wave 3 双端工作台，仍存在 6 项核心能力缺口：
   1. **审批无法跨无状态实例挂起与行内改稿**：972 仅在 `ToolPlane` 与 `Extension Ports` 预留了 `HitlGatePort` 挂点，尚未实现跨无状态实例的持久化挂起恢复，且无法支持商家最核心的“改两个字直接发布”（行内改稿 + 合规复检 + diff 审计）；
   2. **数字员工与套餐权益硬编码**：现有 11 位官方员工散落在代码常量（`AI_AGENT_CATALOG`、`PLAN_CATALOG`、`TEMP_HIREABLE_AGENT_CODES`）中，运营团队无法在不发版的情况下新建行业数字员工、配置灰度切流、按版本回滚或动态调整套餐包含关系；
   3. **缺少方法论（Skill）与偏好记忆（Memory）分层进化能力**：企业知识库（976 `@lingshu/kb`）承接事实性资料检索，但尚无面向指令/方法论的平台-行业-租户三层按需加载机制，也无沉淀品牌语调、禁区习惯与渐进授权信任计数的可溯源 L3 偏好记忆；
@@ -45,7 +45,7 @@
 
 ```mermaid
 flowchart TD
-    A[Worker tools/pre-execute 命中 L2/L3 动作] --> B{检查门店/租户渐进授权已降级 L1 且发起人有权限?}
+    A[Worker ToolPlane 命中 L2/L3 动作] --> B{检查门店/租户渐进授权已降级 L1 且发起人有权限?}
     B -->|是且动作非 L3| Z1[直接放行 L1 执行]
     B -->|否 可代批动作跳过前置403| C[先完成L1并发工具, 作废同会话同 actionType 旧 PENDING 单]
     C --> D[落库 hitl_approvals PENDING 24h TTL]
@@ -63,7 +63,7 @@ flowchart TD
 ```
 
 **流程说明**：
-1. Worker 在 `tools/pre-execute` 钩子中结合工具风险等级与当前门店/租户渐进授权配置判定是否需人工介入：若已获有效 L1 降级（仅限 L2 动作，L3 永久禁止降级）则需校验发起人权限后直接放行；若工具属于可代批 L2/L3 HITL 动作且发起人（如 `store_operator`）无该工具 `requiredPermission`，**不在 `pre-execute` 直接 403 拦截**，而是放行进入 HITL 挂起等待上级代批（FR-01、FR-04、BR-02、BR-04）；
+1. Worker 在 ToolPlane 前置检查中结合工具风险等级与当前门店/租户渐进授权配置判定是否需人工介入：若已获有效 L1 降级（仅限 L2 动作，L3 永久禁止降级）则需校验发起人权限后直接放行；若工具属于可代批 L2/L3 HITL 动作且发起人（如 `store_operator`）无该工具 `requiredPermission`，**允许进入 HITL 挂起，等待上级代批**（FR-01、FR-04、BR-02、BR-04）；
 2. 单步若存在 LLM 并发多工具调用（Parallel Tool Calls），先执行所有非拦截 L1 工具并持久化结果，遇首个 L2/L3 拦截即触发挂起（其余未执行工具待恢复后由模型基于新上下文决定）；需拦截时采用**方案 A+**并发策略：先将同会话同 `actionType` 尚未裁决的旧 `PENDING` 审批单自动置为 `CANCELLED`，再落库新审批单（保存 `toolName`、`originalArgs`、工具调用上下文指针与默认 24h 过期时间），下发 `hitl_approval` A2UI 卡并优雅结束当前 Turn（`turnEndReason=HITL_SUSPENDED`，挂起前推理消耗计为有效消耗），立即释放会话写锁与租户并发槽（FR-01、BR-01）；
 3. 挂起期间允许同会话继续发起普通对话，避免僵死；若同一会话再次触发同 `actionType` 的高危工具，旧审批卡自动作废以防重复提交（BR-01）；
 4. 审批人提交裁决时支持同租户/同门店有权限上级（老板/店长）跨角色代批，全程受 `idempotencyKey` 与乐观状态机保护；代批通过后由审批人（`decidedBy`）的权限背书执行工具，并同时留存发起人与审批人双审计记录（FR-02、BR-02）；
@@ -148,7 +148,7 @@ flowchart LR
 
 | 需求编号 | 触发条件 | 输入 | 预期行为 | 输出/结果 | 关联需求编号 |
 |---|---|---|---|---|---|
-| FR-01 | `agent-worker` 执行工具前钩子（`tools/pre-execute`）命中需人工确认的 L2/L3 动作 | 当前 `TenantContext`、`sessionId`、`runId`、`agentCode`、工具名、参数载荷、风险等级（`L2_INLINE_CONFIRM` / `L3_STRONG_APPROVAL`）、所需权限码、预估积分 | 1. 调整 `ToolPlane` 前置管线：若工具标注为可代批 L2/L3 HITL 工具且发起人（如 `store_operator`）不具备该工具 `requiredPermission`，**不直接抛 403**，放行进入 HITL 门禁挂起等待上级代批；<br>2. 查询当前门店/租户对 `(tenantId, storeId, agentCode, actionType)` 的渐进授权状态：若已显式降级为 L1、动作等级非 `L3_STRONG_APPROVAL` 且发起人具备 `requiredPermission`，直接放行；<br>3. 单步并发多工具调用（Parallel Tool Calls）时，先完成非拦截 L1 工具并持久化结果，遇首个 L2/L3 拦截即挂起（其余未执行工具待恢复后由模型按新上下文决定）；<br>4. 执行**方案 A+**并发去重：将同会话同 `actionType` 仍处于 `PENDING` 的旧审批单自动置为 `CANCELLED`；<br>5. 在 `hitl_approvals` 落库新审批单（记录 `tenantId`、`storeId`、`sessionId`、`runId`、`agentCode`、`actionType`、`toolName`、`level`、`requiredPermission`、`originalArgs`、挂起检查点引用、`expiresAt` 默认当前时间 + 24h）；<br>6. 经 SSE 下发 `hitl_approval`（含可编辑字段摘要与渐进授权提示位）或 `temp_hire_confirm` A2UI 业务卡，随后优雅结束当前 Turn（`turnEndReason=HITL_SUSPENDED`，挂起前推理消耗计为有效消耗），立即释放会话写锁与租户并发槽。 | 审批单持久化落库；无发布权限的一线专员亦可平滑挂起转上级代批；前端收到审批卡；Worker 立即释放并发槽与写锁，挂起期间同会话仍可继续普通对话。 | BR-01, BR-02, BR-04, FR-02 |
+| FR-01 | `agent-worker` 的 ToolPlane 执行前检查命中需人工确认的 L2/L3 动作 | 当前 `TenantContext`、`sessionId`、`runId`、`agentCode`、工具名、参数载荷、风险等级（`L2_INLINE_CONFIRM` / `L3_STRONG_APPROVAL`）、所需权限码、预估积分 | 1. 调整 `ToolPlane` 前置管线：若工具标注为可代批 L2/L3 HITL 工具且发起人（如 `store_operator`）不具备该工具 `requiredPermission`，**不直接抛 403**，放行进入 HITL 门禁挂起等待上级代批；<br>2. 查询当前门店/租户对 `(tenantId, storeId, agentCode, actionType)` 的渐进授权状态：若已显式降级为 L1、动作等级非 `L3_STRONG_APPROVAL` 且发起人具备 `requiredPermission`，直接放行；<br>3. 单步并发多工具调用（Parallel Tool Calls）时，先完成非拦截 L1 工具并持久化结果，遇首个 L2/L3 拦截即挂起（其余未执行工具待恢复后由模型按新上下文决定）；<br>4. 执行**方案 A+**并发去重：将同会话同 `actionType` 仍处于 `PENDING` 的旧审批单自动置为 `CANCELLED`；<br>5. 在 `hitl_approvals` 落库新审批单（记录 `tenantId`、`storeId`、`sessionId`、`runId`、`agentCode`、`actionType`、`toolName`、`level`、`requiredPermission`、`originalArgs`、挂起检查点引用、`expiresAt` 默认当前时间 + 24h）；<br>6. 经 SSE 下发 `hitl_approval`（含可编辑字段摘要与渐进授权提示位）或 `temp_hire_confirm` A2UI 业务卡，随后优雅结束当前 Turn（`turnEndReason=HITL_SUSPENDED`，挂起前推理消耗计为有效消耗），立即释放会话写锁与租户并发槽。 | 审批单持久化落库；无发布权限的一线专员亦可平滑挂起转上级代批；前端收到审批卡；Worker 立即释放并发槽与写锁，挂起期间同会话仍可继续普通对话。 | BR-01, BR-02, BR-04, FR-02 |
 | FR-02 | 商家端用户查询审批待办列表、查看详情或提交审批裁决（`APPROVED` / `APPROVED_WITH_EDITS` / `REJECTED`） | `approvalId`、裁决类型、`editedArgs`（改稿时必填）、`reason`（可选）、`rememberPreference`（可选）、`idempotencyKey` | 1. 提供商家端审批查询与裁决 API（按租户/门店与当前角色可见范围筛选 `PENDING` 与历史审批单）；<br>2. 裁决前校验：审批单归属当前租户、当前用户具备该审批单要求的 `requiredPermission` 且门店范围匹配（原生支持老板/店长跨角色代批）、审批单处于 `PENDING` 且未超 `expiresAt`（若已超期则惰性置为 `EXPIRED` 并返回 `409`）；<br>3. `idempotencyKey` 保证重复点击幂等返回同一裁决结果；<br>4. `APPROVED`：更新状态并派发新 Resume Run 至任意无状态 `agent-worker`，以审批人（`decidedBy`）的权限背书执行原工具并同时留存发起人/审批人双审计记录，结果并入当前会话最新时间轴续跑；若批准瞬间该会话写锁被普通对话占用，复用 `QUEUE_COALESCE` 队列等待；<br>5. `REJECTED`：若附带非空 `reason`，更新状态并派发新 Resume Run 将拒绝原因注入上下文让 Agent 自动重试/改写；若无原因则静默结束不派发新 Run；<br>6. 接入 981 `apps/job-worker` 注册定时兜底清扫任务，定期将超期仍为 `PENDING` 的审批单批量置为 `EXPIRED`。 | 审批状态原子跃迁；跨任意 Worker 实例幂等续跑；支持跨角色代批权限背书与双审计、写锁排队与超时双保险清理。 | BR-01, BR-02, FR-01, FR-03 |
 | FR-03 | 审批人以 `APPROVED_WITH_EDITS` 提交行内改稿载荷 | `approvalId`、`editedArgs`（修改后的工具参数/文案载荷）、可选 `rememberPreference` 与偏好摘要 | 1. 使用被拦截工具对应的原始 Zod Schema 严格校验 `editedArgs` 结构与字段约束，不合法返回 `422`；<br>2. 按工具元数据声明的待审文本提取规则与合规渠道 `complianceChannel`（缺省 `GENERAL`），调用 980 `@lingshu/compliance` DFA 进行二次合规复检：若命中 `BLOCK` 级禁词，**保持审批单 `PENDING` 不消耗**，返回 `422` 附带命中词与改写建议，允许用户原地修改后重提；若仅命中 `WARN` 或通过则放行；<br>3. 计算并持久化 `originalArgs` 与 `editedArgs` 的结构化 `before/after` diff 及改稿幅度（编辑距离占比 bps，供 4 维观测聚合）；<br>4. 将审批单置为 `APPROVED_WITH_EDITS`，以 `editedArgs` 及审批人权限背书派发 Resume Run 执行工具；若用户勾选 `rememberPreference`，同步写回一条来源溯源为该 `approvalId` 的 L3 偏好记忆（`store_manager` 仅可写 `STORE` 门店级，`tenant_owner` 可选 `TENANT` 品牌级或 `STORE` 门店级，见 FR-09）。 | 行内改稿 100% 经过参数与按渠道合规双重闸门；完整留存改稿审计 diff；按角色作用域安全沉淀偏好记忆。 | BR-03, FR-02, FR-09, FR-11 |
 | FR-04 | 审批裁决完成，或老板/店长配置渐进授权规则 | `(tenantId, storeId, agentCode, actionType)`、裁决类型、老板/店长显式确认或撤回请求 | 1. 按门店粒度 `(tenantId, storeId, agentCode, actionType)` 维护连续原样过审计数 `consecutiveApprovedCount`（存储于 `tenant_agent_memories` 渐进授权条目）：仅 `APPROVED` 累加 `+1`；`APPROVED_WITH_EDITS` 不累加（保持不变）；`REJECTED` 归零；<br>2. 当 `consecutiveApprovedCount >= 5` 且该动作等级为 `L2_INLINE_CONFIRM`（非 L3）且尚未降级时，在审批裁决回执中返回 `progressiveTrust` 升级建议信号（`eligibleForUpgradeToAuto: true`）；<br>3. 提供渐进授权显式确认与撤回 API：`store_manager` 仅可启停本门店（`storeId`）规则，`tenant_owner` 可管理全租户或指定门店规则；确认后该动作在对应作用域降级为 L1 自动执行（仅对具备工具执行权限的角色自动放行），撤回后立即恢复为 L2 确认；<br>4. `L3_STRONG_APPROVAL` 动作永久禁止降级为 L1，即使调用确认 API 也强制拒绝返回 `422`。 | 减少高频安全操作打扰，同时守住“门店权限隔离、显式确认、随时可撤、L3 永不降级”安全底线。 | BR-04, FR-01, FR-09 |
@@ -185,7 +185,7 @@ flowchart LR
 | 规则 ID | 业务规则、状态流转、权限或数据约束 | 关联需求 |
 |---|---|---|
 | BR-01 | **HITL 挂起、并发工具与方案 A+ 策略**：命中 L2/L3 拦截时，若单步存在并发多工具调用，先完成非拦截 L1 工具并持久化结果，遇首个 L2/L3 拦截即挂起；同会话内同 `actionType` 仅允许存在 1 条 `PENDING` 审批单（新单自动将旧单置为 `CANCELLED`），不同 `actionType` 允许并存；挂起后当前 Turn 以 `HITL_SUSPENDED` 优雅结束（挂起前推理计为有效消耗）并立即释放写锁与租户并发槽，允许用户继续在同会话对话；批准恢复时若会话写锁被占用则复用 `QUEUE_COALESCE` 队列等待。审批单默认 TTL 为 24 小时，采用“访问/裁决时惰性判定 + 981 Job Worker 定时扫描兜底”双保险置为 `EXPIRED`。 | FR-01, FR-02 |
-| BR-02 | **跨角色代批与审批权限隔离**：对于标注为可代批的 L2/L3 HITL 工具，发起人（如 `store_operator`）即使缺少该工具 `requiredPermission` 也允许触发并挂起审批（不在 `pre-execute` 直接 403）。审批人必须与审批单同属一个 `tenantId`；若审批单绑定了 `storeId`，审批人须为全租户角色（`tenant_owner`）或归属该门店的 `store_manager`；且审批人角色必须拥有审批单声明的 `requiredPermission`（如 `content.publish`）。代批通过后 Resume Run 以审批人（`decidedBy`）的权限背书执行工具，并保留发起人与审批人双审计记录。审批裁决强制 `idempotencyKey` 幂等，已进入终态（`APPROVED`/`APPROVED_WITH_EDITS`/`REJECTED`/`EXPIRED`/`CANCELLED`）的审批单不可再次裁决（重复相同 `idempotencyKey` 返回原结果，不同键返回 `409`）。 | FR-01, FR-02 |
+| BR-02 | **跨角色代批与审批权限隔离**：对于标注为可代批的 L2/L3 HITL 工具，发起人（如 `store_operator`）即使缺少该工具 `requiredPermission` 也允许触发并挂起审批。审批人必须与审批单同属一个 `tenantId`；若审批单绑定了 `storeId`，审批人须为全租户角色（`tenant_owner`）或归属该门店的 `store_manager`；且审批人角色必须拥有审批单声明的 `requiredPermission`（如 `content.publish`）。代批通过后 Resume Run 以审批人（`decidedBy`）的权限背书执行工具，并保留发起人与审批人双审计记录。审批裁决强制 `idempotencyKey` 幂等，已进入终态（`APPROVED`/`APPROVED_WITH_EDITS`/`REJECTED`/`EXPIRED`/`CANCELLED`）的审批单不可再次裁决（重复相同 `idempotencyKey` 返回原结果，不同键返回 `409`）。 | FR-01, FR-02 |
 | BR-03 | **行内改稿校验与按渠道合规复检铁律**：`APPROVED_WITH_EDITS` 必须依次通过：(1) 目标工具原始参数 Zod Schema 校验；(2) 按工具元数据声明的 `complianceChannel`（缺省 `GENERAL`）与待审文本提取规则，经 980 `@lingshu/compliance` DFA 二次合规复检。任一环节失败（Zod 校验不通过或 DFA 命中 `BLOCK`）时，**必须保持审批单为 `PENDING`** 并返回 `422`（携带字段错误或命中词/改写建议），允许用户原地修改后重新提交；通过后必须将 `before/after` 结构化 diff 落库留存审计。 | FR-03 |
 | BR-04 | **渐进授权门店隔离与安全红线**：`consecutiveApprovedCount` 按门店粒度 `(tenantId, storeId, agentCode, actionType)` 独立累计，仅在 `APPROVED`（原样批准）时 `+1`，`APPROVED_WITH_EDITS` 不累加，`REJECTED` 清零；达到 `5` 次后仅发出升级建议信号，**严禁系统静默自动降级**；确认与撤回权限按作用域严格隔离：`store_manager` 仅可操作本门店（`storeId`）规则，`tenant_owner` 可管理全租户或指定门店规则，严禁单店店长跨门店降级。降级为 L1 后仅对具备该工具执行权限的角色自动放行；`L3_STRONG_APPROVAL` 动作永久禁止降级为 L1。 | FR-04 |
 | BR-05 | **LITE 临时雇佣扣费与生效粒度**：LITE 套餐调用套餐外可临时雇佣员工走 L2 `agent.temp_hire` 审批（卡片携带 `approvalId`）；用户在确认卡点击批准时，按 `agent.temp_hire` 一次性幂等扣除门禁费；余额不足时保持审批单 `PENDING` 并返回 `402` 提示充值（不消耗审批单，充值后可直接再点确认）；扣费成功后放行粒度为**单会话有效**，本会话内后续继续使用该员工不重复扣门禁费。 | FR-05 |
@@ -282,7 +282,7 @@ flowchart LR
 **关联**：FR-01, BR-01, NFR-01
 
 - **Given**：租户会话正在执行一轮 Run，触发了一个标注为 `L2_INLINE_CONFIRM` 的外部工具（如 `content.publish`）。
-- **When**：`hitl-guard` 在 `tools/pre-execute` 拦截该工具调用；随后用户在审批单仍为 `PENDING` 时于同会话继续发送普通提问，并再次触发同一 `actionType` 的高危工具。
+- **When**：ToolPlane 经 `HitlGatePort` 挂起该工具调用；随后用户在审批单仍为 `PENDING` 时于同会话继续发送普通提问，并再次触发同一 `actionType` 的高危工具。
 - **Then**：
   1. 首次拦截落库 `hitl_approvals`（状态 `PENDING`，`expiresAt ≈ now + 24h`），SSE 下发符合扩展契约的 `hitl_approval` A2UI 卡并以 `turnEndReason=HITL_SUSPENDED` 优雅结束（挂起前推理计为有效消耗，不计入 `wasted_credits`）；会话写锁与租户并发槽立即释放；
   2. 挂起期间同会话普通提问可正常执行不报忙碌；若批准恢复瞬间会话写锁正被普通对话占用，Resume Run 自动进入 `QUEUE_COALESCE` 排队等待；

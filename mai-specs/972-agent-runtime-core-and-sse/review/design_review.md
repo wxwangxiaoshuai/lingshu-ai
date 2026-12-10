@@ -1,5 +1,7 @@
 # 972（W2-5a）技术方案与代码设计评审报告
 
+> **历史评审（2026-12-09）**。依赖选型与发布步骤已被 2026-12-10 的自研运行时决策取代，现行方案见 [972 加固](../design/HARDENING_PLAN.md) 与 [技术方案](../design/TECH_DESIGN.md)。
+
 > Feature：972（DSH 多租户 Agent Runtime 宿主内核、流式网关与基础持久化）
 > 评审对象：[TECH_DESIGN.md](../design/TECH_DESIGN.md)、[CODE_DESIGN.md](../design/CODE_DESIGN.md)
 > 有效需求来源：[spec/PRD.md](../spec/PRD.md)（`FR-01` ~ `FR-11`、`BR-01` ~ `BR-11`、`NFR-01` ~ `NFR-05`、`AC-01` ~ `AC-11`）

@@ -27,7 +27,7 @@
 | US-02 | 企业主理人（`tenant_owner`） | 经营扩张途中升级或转年付 | 作为企业主理人，我希望随时升级到更高套餐（同周期补差价，年付同步补足年付额外赠分差额），也支持直接从月付升到季/年付（旧残值抵扣新单并享受长周期折扣），以便趁热锁定更优权益。 | FR-03, FR-06 |
 | US-03 | 企业主理人（`tenant_owner`） | 正式订阅中增购 Add-on 或加油包 | 作为正式订阅中的企业主理人，我希望随时增购额外门店/节点/账号/存储（与主套餐同日到期对齐）或购买算力加油包（365 天有效），以便业务扩张与算力补给不断档。 | FR-02, FR-04, FR-06 |
 | US-04 | 企业主理人（`tenant_owner`） | 套餐续费或降级调整 | 作为企业主理人，我希望续费时自动带入生效中的 Add-on 合并成一张单（也允许勾选移除部分 Add-on），并可预约下周期降级或随时取消预约，以便降低续费操作成本且不影响当期高配权益。 | FR-05, FR-07, FR-08 |
-| US-05 | 商家端成员 / DSH Runtime | 日常查看订阅与权益配额 | 作为商家成员或上层业务模块，我希望实时查询当前租户订阅状态、到期日、生效中 Add-on、预约降级信息与最新合并配额快照，以便准确控制功能门禁与门店/成员上限。 | FR-09, FR-10 |
+| US-05 | 商家端成员 / Runtime | 日常查看订阅与权益配额 | 作为商家成员或上层业务模块，我希望实时查询当前租户订阅状态、到期日、生效中 Add-on、预约降级信息与最新合并配额快照，以便准确控制功能门禁与门店/成员上限。 | FR-09, FR-10 |
 | US-06 | 平台管理员（`platform_admin`） | B2B 线下对公签单交付与延期 | 作为平台管理员/销售运营，我希望在客户完成对公打款或需定向延长试用/服务期时，通过后台受控入口直接开通套餐/Add-on 或办理延期并记录对公凭据，以便支撑大客户线下成交。 | FR-17 |
 | US-07 | 平台管理员（`platform_admin`） | 处理商家退款与客诉折让 | 作为平台管理员，我希望在发起退款前先试算建议可退金额与资源占用风险，明确区分「标准撤销退款（回滚权益）」与「客诉折让旁路（仅退钱不回滚）」，以便在防资损的同时安全处理客诉。 | FR-11, FR-12, FR-13 |
 | US-08 | 平台运维 / 系统守护任务 | 账期演进与周期履约 | 作为系统后台，我希望按账单日自动逐月发放季/年付套餐月赠积分、自动执行到期预约降级切换、到期进入 7 天宽限期、宽限期满冻结只读及 90 天后冷归档，以便全自动维持订阅生命周期准确。 | FR-14, FR-15, FR-16 |
@@ -139,7 +139,7 @@ flowchart LR
 |---|---|---|---|---|---|
 | FR-CHG-01 | 全仓历史枚举与 Seed 彻底去 KYB 化清洗 | `packages/shared`、`packages/db`、`packages/billing`、`apps/*` | 原行为：商业订阅/租户状态与体验版套餐使用 `KYB_TRIAL` / `UNVERIFIED` / `TRIAL_KYB_990` / `认证体验版`。<br>本次行为：全仓一次性重命名为 `TRIAL`（新手体验期/新手体验版）、`INACTIVE`（未订阅）、`TRIAL_PACK_990`、`新手体验版`，配套 PG 数据迁移脚本将存量 `tenants.status`、`subscriptions.status`/`plan_code`、`catalog_skus.sku_code`/`plan_code`、`tenants.entitlements_snapshot`、`pricing_meters.plan_discount_bps` 同步迁移，并全面回归 985/993/996/997/991/992/987 既有测试。 | 全仓商业订阅与 993 企业实名认证在命名与数据层面 100% 物理正交，零 `KYB_TRIAL` / `UNVERIFIED` 残留。 | BR-01, BR-02 |
 | FR-CHG-02 | 校验订阅状态跃迁（`packages/billing/src/domain/state-machine.ts`） | `from: SubscriptionStatus`, `to: SubscriptionStatus` | 原行为：仅允许 `UNVERIFIED -> KYB_TRIAL -> ACTIVE`。<br>本次行为：按新枚举更新合法跃迁表，**新增允许 `INACTIVE -> ACTIVE`**（支持新注册商家跳过 9.9 元直接购买正式套餐），同时允许退款回滚与管理端人工恢复所需的受控跃迁。 | 新商家跳过 9.9 元直购正式套餐不再被状态机拦截。 | FR-01, FR-06, BR-01 |
-| FR-CHG-03 | 解析租户权益快照（`packages/billing/src/domain/quota.ts`） | `tenants.entitlements_snapshot` JSONB | 原行为：仅解析 `planCode`（兜底 `KYB_TRIAL`）与 4 项基础配额上限。<br>本次行为：更新默认兜底为 `TRIAL`，扩展解析并透出 `subscriptionStatus`、`maxStorageGb`、`enabledAgents`、`canExecuteActiveAiTasks` 等字段，供 985 `TenantContext.entitlements` 与 DSH Runtime 直接消费。 | 上层业务与鉴权上下文直接获取权威能力与配额快照。 | FR-10, BR-03 |
+| FR-CHG-03 | 解析租户权益快照（`packages/billing/src/domain/quota.ts`） | `tenants.entitlements_snapshot` JSONB | 原行为：仅解析 `planCode`（兜底 `KYB_TRIAL`）与 4 项基础配额上限。<br>本次行为：更新默认兜底为 `TRIAL`，扩展解析并透出 `subscriptionStatus`、`maxStorageGb`、`enabledAgents`、`canExecuteActiveAiTasks` 等字段，供 985 `TenantContext.entitlements` 与 Runtime 直接消费。 | 上层业务与鉴权上下文直接获取权威能力与配额快照。 | FR-10, BR-03 |
 
 ## 6. 业务规则与约束（Rules）
 

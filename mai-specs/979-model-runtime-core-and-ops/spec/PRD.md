@@ -185,7 +185,7 @@ flowchart TD
 - **不包含**：
   - Embedding / Reranker / OCR / Moderation 四类模型引擎与知识库 `kb.ingest` 资源池（归 **978**）；
   - 异步长耗时文生图 / 视频混剪 / ASR / TTS 与 BullMQ 轮询转存、COS 媒资转存及实时语音预留（归 **977**）；
-  - `apps/agent-worker` DSH 运行时挂载、Agent 模板库绑定 UI、商家端对话画布与 A2UI 渲染（归后续 Agent 需求）；
+  - `apps/agent-worker` 自研运行时装配、Agent 模板库绑定 UI、商家端对话画布与 A2UI 渲染（归后续 Agent 需求）；
   - 基于训练小模型/Embedding 的付费智能路由器实现（979 预留 `ComplexityRouterPort`，v1 先交付零成本毫秒级规则引擎）；
   - 商家自带 API Key（BYOK）、模型微调及观测正文信封加密存储（仅预留字段位）。
 - **依赖**：

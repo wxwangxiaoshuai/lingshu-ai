@@ -11,11 +11,11 @@
 - **背景/痛点**：
   - 994（独立支付与订单中心）与 995（独立积分中心）两大业务无关底座已完成交付，其中 995 已提供复式积分账本、多桶优先级扣减、预冻结/结算/释放/直扣能力，并在 `credit_ledger` 中预留了 `cost_cny_micros`（平台进价成本）与自动归因的 `revenue_cny_micros`（确认收入）。
   - 当前四档套餐目录仍写死在 `packages/billing/src/domain/plans.ts` 的静态常量 `PLAN_CATALOG` 中，缺少数据库持久化、管理端热更新及版本化价格快照；`packages/db/src/schema/billing.ts` 中仅有初版单维度占位表 `pricing_rate_cards`，无法承接大模型多维 Token（输入未命中 / 缓存命中 / 缓存写入 / 输出）与峰谷时段（Peak / Off-Peak）真实成本核算。
-  - 上游 AI Agent Runtime（DSH）与高耗能工具（GEO 探针、视频混剪、视觉 RPA 等）缺少统一的“物理用量 → 算分与算成本 → 串联 995 扣积分”一站式计量门面。
+  - 上游 自研 Agent Runtime与高耗能工具（GEO 探针、视频混剪、视觉 RPA 等）缺少统一的“物理用量 → 算分与算成本 → 串联 995 扣积分”一站式计量门面。
 - **目标**：
   1. 建设 PG 持久化、版本化、支持管理端秒级热更新的**商品 SKU 目录**（覆盖四档套餐、9.9 元认证体验包、积分加油包、同日对齐 Add-on），为下游订阅中心与商家端提供统一商品与周期算价真源。
   2. 废弃原初版 `pricing_rate_cards` 占位表，重建**双轨解耦的用量计价引擎**（真实进价成本 COGS 轨道 + 对外积分定价轨道），扎实覆盖 LLM 四维 Token、Prompt Cache、峰谷时段与通用按量工具计费，并提供管理端改价前毛利试算与红线预警。
-  3. 建设单向串联 995 积分中心的一站式 **`MeteringService` 计量扣费门面**，严格零依赖 994 订单中心与下游订阅中心，支撑未来 DSH Agent 与高耗能 Worker 零侵入接入。
+  3. 建设单向串联 995 积分中心的一站式 **`MeteringService` 计量扣费门面**，严格零依赖 994 订单中心与下游订阅中心，支撑未来 Agent 与高耗能 Worker 零侵入接入。
 - **成功指标**：
   - 管理端修改商品标价或计价倍率后，Redis 缓存主动失效，新请求 **≤ 1 秒**生效；历史订单与在途预冻结单（`Hold`）严格按当时锁定版本结算，零账务错乱。
   - 全链路金额、进价成本、倍率、折扣均采用整数（微元 `*_micros` / 基点 `*_bps`）运算，零浮点精度漂移。
@@ -82,7 +82,7 @@ flowchart LR
 
 ### BF-03：AI Agent / Worker 全链路计量扣费流程
 
-**参与者与起止**：DSH Agent Runtime 或高耗能 Worker 发起计量拦截，经 `MeteringService` 单向串联 995 积分中心完成预冻结、结算、释放或直扣。
+**参与者与起止**：Agent Runtime 或高耗能 Worker 发起计量拦截，经 `MeteringService` 单向串联 995 积分中心完成预冻结、结算、释放或直扣。
 
 ```mermaid
 sequenceDiagram

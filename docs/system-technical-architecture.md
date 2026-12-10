@@ -33,8 +33,8 @@
 | **2. Payment & Order Center** | `apps/api` + `apps/api/src/infra/payment` + `packages/db` | **业务无关**的独立商业化交易底座：`orders` / `payment_transactions` / `refund_orders` 1:N 三表模型（`FORCE RLS`）、价格三元组与明细快照；向下 `PaymentChannelRegistry` 多渠道可插拔（微信 `mock`/`prod` + `ZERO_AMOUNT`，支付宝/对公零改造扩展）；向上 `OrderFulfillmentRegistry` 按 `(bizDomain, bizType)` 动态注册履约；正交双状态机（`paymentStatus` × `fulfillmentStatus`）、极端双付隔离（`DUPLICATE_PAID`）、主动查单补单、超时自动关单与管理端原路退款闭环 | `OrderService`、`OrderFulfillmentRegistry`、`OrderQueryPort`（只读）、`PaymentChannelPort` | Phase 1 |
 | **3. KYB & Onboarding** | `apps/api` | 独立企业实名认证（与商业订阅正交）：阿里云四要素、腾讯慧眼、2 次自动核验 + 人工复审，通过 `OrderQueryPort` 校验已付费防刷门槛；通用腾讯云 COS 租户隔离直传底座 | `kyb/approved`、`requireKyb` 门禁 | Phase 1 |
 | **4. Billing & Metering** | `packages/billing` + `apps/api` | 四档套餐（含 `TRIAL_99` 首购体验）、同日对齐 Add-on、双账本、Redis Lua 防穿仓、毛利统计；向 `OrderFulfillmentRegistry` 注册订阅/加油包/通讯充值履约处理器 | `subscription/changed`、`entitlements/updated` | Phase 1 |
-| **5. Agent Runtime & Handoff** | `apps/agent-worker` + `dsh-plugins` | 总管家编排、数字员工 Preset、PG+COS `SessionPersistence`、回放 | `lead/captured`、`hitl/requested`、`skill/proposed` | Phase 1 |
-| **6. Compliance Guard** | `packages/compliance` | 广告法/平台词库 DFA + 语义复核、合规时段、AI 标识、一键改写 | 同步拦截接口（`tools/pre-execute` 必经） | Phase 1 |
+| **5. Agent Runtime & Handoff** | `apps/agent-worker` + `@lingshu/agent-runtime` | 总管家编排、数字员工 Preset、PG 索引 + COS Session Format v4 归档、回放 | `lead/captured`、`hitl/requested`、`skill/proposed` | Phase 1 |
+| **6. Compliance Guard** | `packages/compliance` | 广告法/平台词库 DFA + 语义复核、合规时段、AI 标识、一键改写 | 同步拦截接口（ToolPlane 执行前检查） | Phase 1 |
 | **7. Growth & GEO** | `apps/job-worker` + `apps/api` | 追爆热点拆解、AIGC 素材、无官网 GEO 探针与托管名片页 | `content/ready`、`geo/probe-completed` | Phase 1 |
 | **8. Desktop & Social RPA** | `apps/api (WSS)` + `desktop-agent` | 设备注册/心跳、指纹浏览器账号槽位、多平台发布指令与回传 | `desktop/task-dispatched`、`publish/completed` | Phase 1 |
 | **9. CRM / CDP & 私域** | `apps/api` + `agent-worker` | 线索归因、企微 SCRM、评论区截流、AI 合同、外部 MCP 连接器 | `lead/qualified`、`customer/replied` | Phase 1~2 |
@@ -127,6 +127,6 @@ AppError.validation(fieldErrors); / AppError.unauthorized(); / AppError.insuffic
 
 ## 五、 扩展性、稳定性与持续迭代保障机制
 
-1. **高扩展性**：租户能力通过 `Entitlements → Cordis Patch` 动态热装配；外部通道（LLM/KYB/支付/COS/企微/专线）100% 经 Port/Adapter 隔离；Phase 2/3 重能力（外呼/直播）作为独立进程经事件总线热插拔。
+1. **高扩展性**：租户权益通过 `TenantContext.entitlements` 注入，Preset、Skill 与记忆通过运行时端口装配；外部通道（LLM/KYB/支付/COS/企微/专线）100% 经 Port/Adapter 隔离；Phase 2/3 重能力（外呼/直播）作为独立进程经事件总线热插拔。
 2. **高稳定性**：全服务无状态 + 多进程故障域隔离 + Redis Lua 防穿仓 + 单租户日耗 5 倍熔断 + 四层多租户隔离（`TenantContext` / PG RLS / Redis 前缀 / COS 租户路径）。
 3. **持续迭代**：`packages/shared` SSOT 契约 + `SessionEvent` COS 全量回放与沙箱 Fork + `Session → Skill` 热加载数据飞轮 + `my-ai-infra` SDD 与 L3 CI 静态门禁。

@@ -31,7 +31,7 @@
   4. 接通并扩展 980 `packages/compliance` 3 个真实 LLM Port；在 `apps/job-worker` 注册 30 天正文置空 / 180 天记录清理守护任务；
   5. 在 `apps/api` 提供 `/api/v1/admin/model-gateway/*` 控制面接口；在 `packages/ui` 增量沉淀 `ChartDonut` 与 `Drawer` 宽度变体（560/640/720px）；在 `apps/web-admin` 交付 `/llm-gateway` 3 Tab 运营台并将 `AdminMeterFormDrawer` 抽离升级为跨页共享原位计价抽屉；
   6. 在 `scripts/check-constraints.mjs` 上线全仓 L3 防直连逃逸门禁。
-- **不做范围**：Embedding/Reranker/OCR/Moderation（归 978）、异步媒资/语音（归 977）、DSH Agent Worker 挂载、付费小模型智能路由器实现（仅留 `ComplexityRouterPort`）、BYOK、正文信封加密（仅留 `body_encryption_key_id` 字段位）。
+- **不做范围**：Embedding/Reranker/OCR/Moderation（归 978）、异步媒资/语音（归 977）、Agent Worker 挂载、付费小模型智能路由器实现（仅留 `ComplexityRouterPort`）、BYOK、正文信封加密（仅留 `body_encryption_key_id` 字段位）。
 - **硬约束与 UI 门禁复用**：
   - 复用 `packages/shared`（Branded ID / `AppError` / `RedisKeys` / `ROLE_PERMISSIONS`）、`packages/db`（`withPlatformAdminTransaction` / `withTenantTransaction`）、`packages/redis`、`apps/api/src/modules/catalog-pricing`（985 `MeteringService` 与 `PricingService`）、`apps/job-worker`（981 BullMQ）；
   - 已核对 `.agents/skills/lingshu-ui-ux/SKILL.md` 与 `docs/design/lingshu-design-v4.html`：严禁紫粉色与硬编码 Hex，`apps/web-admin` 零原生表单控件与视觉原子类，新增 `@lingshu/ui` 导出（`ChartDonut`）须登记画廊 `registry.ts` 并配单测，任务分解已纳入 `web-design-guidelines` 离线逐行审计。

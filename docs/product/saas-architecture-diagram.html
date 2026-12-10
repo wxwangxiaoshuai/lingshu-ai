@@ -51,7 +51,7 @@
             <h1 class="text-lg font-bold tracking-tight">中小企业 AI-Native 获客与经营 SaaS 生产级系统架构图</h1>
           </div>
           <p class="text-xs text-[var(--muted-foreground)] mt-1">
-            基于 <code class="text-[var(--code-foreground)]">deepseek-harness</code>（Cordis 插件化底座）· 两级直营多租户 · 云端大脑 + 桌面执行端混合架构 · 点击任意节点查看技术映射与开源选型
+            灵枢自研 <code class="text-[var(--code-foreground)]">@lingshu/agent-runtime</code>· 两级直营多租户 · 云端大脑 + 桌面执行端混合架构 · 点击任意节点查看技术映射与开源选型
           </p>
         </div>
         <div class="flex items-center gap-2 text-xs">
@@ -324,14 +324,14 @@
           </div>
         </section>
 
-        <!-- LAYER 4: 云端核心运行时底座（DeepSeek Harness） -->
+        <!-- LAYER 4: 云端自研 Agent Runtime -->
         <section class="bg-[var(--card)] border-2 border-[var(--primary)] rounded-xl p-3 flex gap-3">
           <div class="w-8 shrink-0 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] flex items-center justify-center">
             <span class="layer-tag text-xs font-bold">核心底座</span>
           </div>
           <div class="flex-1 space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="text-xs font-bold">云端 AI-Native 运行时底座（基于 <code class="text-[var(--code-foreground)]">deepseek-harness</code> Cordis 多租户扩展）</span>
+              <span class="text-xs font-bold">云端 AI-Native 运行时底座（<code class="text-[var(--code-foreground)]">@lingshu/agent-runtime</code>）</span>
               <span class="text-xs text-[var(--muted-foreground)]">共享 Worker 池 · 按 tenantId / storeId 逻辑强隔离</span>
             </div>
             <div class="grid grid-cols-1 md:grid-cols-4 gap-2.5">
@@ -344,7 +344,7 @@
                 <p class="text-xs text-[var(--muted-foreground)] mt-1">agent-loop / subagent / team / goal / 跨 Agent 线索交接总线</p>
               </div>
               <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="rt_seams" data-phase="2" data-flows="outbound,livestream">
-                <div class="flex items-center justify-between"><span class="text-xs font-semibold">开源能力插件 Seams</span><span class="w-2 h-2 rounded-full bg-[var(--chart-2)]"></span></div>
+                <div class="flex items-center justify-between"><span class="text-xs font-semibold">外部能力端口</span><span class="w-2 h-2 rounded-full bg-[var(--chart-2)]"></span></div>
                 <p class="text-xs text-[var(--muted-foreground)] mt-1">FreeSWITCH+LiveKit+FunASR+CosyVoice / LiveTalking</p>
               </div>
               <div class="arch-node rounded-lg border border-[var(--card-border)] bg-[var(--content)] p-2.5" data-id="rt_sandbox" data-phase="1" data-flows="geo_publish,order_pay,credit_meter">
@@ -366,7 +366,7 @@
           </div>
           <div class="flex-1 space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="text-xs font-bold">商家桌面执行端（复用 <code class="text-[var(--code-foreground)]">DSH Desktop</code> Electron · 可选预装直播硬件盒子）</span>
+              <span class="text-xs font-bold">商家桌面执行端（独立 <code class="text-[var(--code-foreground)]">apps/desktop-agent</code> · Electron）</span>
               <span class="text-xs text-[var(--muted-foreground)]">本地真实网络环境 · 规避云端异地登录风控</span>
             </div>
             <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5">
@@ -426,8 +426,8 @@
 
         <div class="space-y-2.5 pt-1 text-xs">
           <div class="rounded-lg bg-[var(--content)] border border-[var(--card-border)] p-2.5">
-            <div class="font-semibold text-[var(--foreground)] mb-1">DSH 底座映射 / 插件机制</div>
-            <div id="insp-dsh" class="text-[var(--muted-foreground)] leading-relaxed"></div>
+            <div class="font-semibold text-[var(--foreground)] mb-1">灵枢工程映射</div>
+            <div id="insp-implementation" class="text-[var(--muted-foreground)] leading-relaxed"></div>
           </div>
 
           <div class="rounded-lg bg-[var(--content)] border border-[var(--card-border)] p-2.5">
@@ -454,7 +454,7 @@
         title: "公域自媒体矩阵",
         phase: "Phase 1",
         summary: "覆盖抖音、小红书、快手、视频号、公众号、知乎、百家号等国内核心公域流量入口。",
-        dsh: "通过 ctx.socialPublish Capability Seam 统一抽象发布、评论抓取与数据回传接口。",
+        implementation: "通过发布业务端口抽象发布、评论采集与回传。",
         oss: "有官方接口的走 ISV API；无发布 API 的小红书/视频号由桌面端 Playwright/视觉 RPA 承接。",
         comp: "严禁多平台原样搬运，发布前自动做文案微调与轻量视频去重（抽帧/MD5），避免矩阵连坐限流。"
       },
@@ -462,7 +462,7 @@
         title: "国内 AI 搜索引擎",
         phase: "Phase 1",
         summary: "豆包、DeepSeek、腾讯元宝、Kimi、文心一言、通义千问、百度 AI 搜索等生成式流量新入口。",
-        dsh: "通过 schedule 定时任务 + 异步 worker 发起多维度消费提问探针。",
+        implementation: "经 BullMQ 定时任务和 Job Worker 发起多维度消费提问探针。",
         oss: "自研多引擎探针抓取器 + 结构化引用源分析引擎（解析回答中的品牌位次、情感倾向与参考链接）。",
         comp: "按“每次探测任务”折算算力积分计费；严禁伪造医疗/资质类虚假事实，防止合规风险。"
       },
@@ -470,7 +470,7 @@
         title: "私域与本地生活",
         phase: "Phase 1",
         summary: "企业微信 SCRM 作为私域主阵地，辅以美团、大众点评、抖音团购等本地生活门店评价与核销触达。",
-        dsh: "企微官方 Webhook 接入 ctx.webhookRuntime，自动唤醒对应租户的私域销售 Agent。",
+        implementation: "企微 Webhook 经通道适配器接入，使用租户上下文和无头唤醒端口派发后续会话。",
         oss: "自研轻量企微 SCRM 插件（基于企微官方自建/代开发接口），不买第三方重型 SCRM。",
         comp: "严格遵守企微群发频次与客户同意规则；差评回复默认进入 HITL 审批流。"
       },
@@ -478,7 +478,7 @@
         title: "运营商合规通讯网",
         phase: "Phase 2",
         summary: "AI 外呼唯一需要外部采购的硬资源：持 B24 呼叫中心资质的运营商直签 SIP 专线与挂机短信网关。",
-        dsh: "作为 ctx.voiceOutbound 的底层 SIP Trunk Provider 挂载，支持多专线商故障自动切换。",
+        implementation: "作为语音业务端口的 SIP 专线适配器，支持按策略切换线路。",
         oss: "底座使用开源 FreeSWITCH / Asterisk 软交换对接运营商 SIP 中继，不买成品 AI 外呼 SaaS。",
         comp: "硬性合规：一企一档号码备案、独立通讯余额按分钟预存扣费、强制 180 天录音留存。"
       },
@@ -486,7 +486,7 @@
         title: "AI 经营总管家 & 数字员工团队",
         phase: "Phase 1",
         summary: "一个统一的「AI 经营总管家（Orchestrator）」作为老板主入口，负责拆解目标并调度获客官/GEO专员/私域销售/外呼专员/直播场控/AI法务；支持从协同任务卡一键钻取各员工明细，以及跨 Agent 无缝交接。",
-        dsh: "基于 DSH 的 preset + subagent + team（共享任务板）+ 业务事件交接总线（lead/captured 携带标准化《线索交接单》自动唤醒私域 Agent）。",
+        implementation: "自研 Runtime 提供版本化 Preset、SubagentPort、HandoffBusPort 和 AgentSessionLauncherPort。业务事件交接由 W2-6 承接。",
         oss: "自研总管家路由与交接协议（Handoff Payload），通过共享 leadId 串联多员工 Session。",
         comp: "按订阅套餐限制可同时雇佣的 AI 员工数量，是核心商业化分层锚点。"
       },
@@ -494,7 +494,7 @@
         title: "A2UI 动态交互流",
         phase: "Phase 1",
         summary: "在对话流中直接渲染结构化交互卡片（协同任务进度卡、排期日历、爆款对比、GEO 雷达图、数字人预览、合同风险批注、候选 Skill 上架卡），告别传统表单跳来跳去。",
-        dsh: "基于 DSH Client 的 ConversationNodeDefinition + keyed renderer 扩展标准业务 A2UI 卡片协议。",
+        implementation: "商家端消费 @lingshu/shared 的 A2UI 契约与 @lingshu/ui 业务卡片。",
         oss: "自研轻量 JSON Schema 驱动的 A2UI 组件库，支持 Web 与移动端自适应。",
         comp: "所有 A2UI 卡片状态变更均记录为 durable SessionEvent，确保可回放、可审计。"
       },
@@ -502,7 +502,7 @@
         title: "分级 HITL 审批与渐进式信任",
         phase: "Phase 1",
         summary: "三级分级避免审批疲劳：L0 低风险/内部动作全自动；L1 单点对外给短撤销窗口或日报汇总；L2 批量群发/外呼/差评/价格/合同强制 HITL。新员工新手期走审批，连续 N 次过审后主动提议升级为自动执行。",
-        dsh: "复用 DSH 的 interaction（human interaction）与 agent/pre-step 风险评级拦截机制。",
+        implementation: "ToolPlane 经 HitlGatePort 拦截待批工具，审批服务处理裁决与跨实例恢复。",
         oss: "自研分级策略引擎 + 改稿 diff 提取器（自动沉淀为该商家的偏好记忆）。",
         comp: "兼顾老板安全感与低打扰体验，是商家留存的关键机制。"
       },
@@ -510,7 +510,7 @@
         title: "经营驾驶舱 & ROI 归因",
         phase: "Phase 2",
         summary: "面向老板与多门店店长的经营中枢，量化“内容/GEO/直播/外呼 → 活码进私域 → 意向转化”的全链路 ROI。",
-        dsh: "通过 dsh-session-projection 聚合业务事件流 + 定时生成《经营诊断简报》。",
+        implementation: "消费运行时会话投影及业务数据，由 Job Worker 承接定时简报任务。",
         oss: "自研多门店看板与一键行动下发（在简报中直接点“派给获客官执行”）。",
         comp: "支持多门店数据隔离（店长仅看本店，总部看全品牌汇总）。"
       },
@@ -518,7 +518,7 @@
         title: "两级租户、独立企业实名认证（KYB）与权限",
         phase: "Phase 1",
         summary: "直营 SaaS 两级组织模型（平台总控 → 商家租户 → 多门店/子账号）。企业实名认证与商业订阅正交解耦，通过订单中心 OrderQueryPort 校验已付费防刷门槛，不阻断基础功能与常规购买。",
-        dsh: "为每次 Agent 请求注入强类型的 TenantContext（tenantId, storeId, role, entitlements），高敏场景按需挂载 requireKyb 门禁。",
+        implementation: "为每次 Agent 请求注入强类型的 TenantContext（tenantId, storeId, role, entitlements），高敏场景按需挂载 requireKyb 门禁。",
         oss: "营业执照 OCR + 阿里云企业四要素核验 V2 + 腾讯云慧眼人脸核身（mock/prod 双适配器）；通用腾讯云 COS 租户隔离直传底座。",
         comp: "每账号默认 2 次自动核验试错上限 + 人工复审审批；企业实名作为开通外呼、直播等强合规能力的前置门槛。"
       },
@@ -526,7 +526,7 @@
         title: "独立支付与订单中心（Payment & Order Center）",
         phase: "Phase 1",
         summary: "彻底业务无关、渠道可插拔的商业化交易底座：拆分 orders / payment_transactions / refund_orders 1:N 三表，支持价格三元组与明细快照、同单换渠道支付、正交双状态（paymentStatus × fulfillmentStatus）、主动查单补单与超时自动关单。",
-        dsh: "向上提供 OrderFulfillmentRegistry 按 (bizDomain, bizType) 动态注册履约（事务内 tx + 事务后 afterCommit 钩子）与只读 OrderQueryPort；向下通过 PaymentChannelRegistry（归位 infra/payment/）解耦外部支付网关。",
+        implementation: "向上提供 OrderFulfillmentRegistry 按 (bizDomain, bizType) 动态注册履约（事务内 tx + 事务后 afterCommit 钩子）与只读 OrderQueryPort；向下通过 PaymentChannelRegistry（归位 infra/payment/）解耦外部支付网关。",
         oss: "内置微信支付（WECHAT_NATIVE / WECHAT_JSAPI，mock/prod 双模 + 生产 fail-fast）与 ZERO_AMOUNT 零元抵扣渠道；支付宝/对公转账/Stripe 零改造扩展；PG16 FORCE RLS + Redis 分布式锁。",
         comp: "四重防线（验签/金额/锁/RLS 回切）；极端双付标记 DUPLICATE_PAID 绝不重复履约并支持指定交易原路退款；超时/快照冲突标记 CONFLICT 拒覆业务，管理端支持重试履约、人工处置与部分/全额原路退款，全程写 audit_logs。"
       },
@@ -534,7 +534,7 @@
         title: "订阅套餐、计价倍率与通讯余额",
         phase: "Phase 1",
         summary: "负责商业化编排与独立通讯钱包：管理分层订阅套餐（TRIAL_99 / STARTER / GROWTH / FLAGSHIP）、升降级补差/降级预约、动态计价倍率（pricing_rate_cards）与独立通讯现金余额账本；自身不维护积分账本底层，通过调用独立订单中心收款、调用独立积分中心发放/回收积分。",
-        dsh: "向订单中心 OrderFulfillmentRegistry 注册订阅/加油包/通讯充值履约处理器；向 LLM/工具执行链路提供 meterKey 计价换算能力。",
+        implementation: "向订单中心 OrderFulfillmentRegistry 注册订阅/加油包/通讯充值履约处理器；向 LLM/工具执行链路提供 meterKey 计价换算能力。",
         oss: "PG 真库 pricing_rate_cards（管理端精确编辑实时生效）+ 独立 telecom_ledger 现金微元账本（永不过期，与积分物理隔离）。",
         comp: "订阅与 KYB 正交解耦，欠费只读冻结放行续费；通讯余额与算力积分严格物理隔离，严禁混扣。"
       },
@@ -542,7 +542,7 @@
         title: "独立积分中心（Credit Center）",
         phase: "Phase 1",
         summary: "彻底业务无关、高内聚、防资损的平台级积分资产底座：以 PG 五表复式账本（credit_accounts / credit_buckets / credit_holds / credit_ledger / credit_ledger_allocations）为唯一事实源，配合 Redis Lua 高并发预冻结闸门，统一承接发放、预冻结/结算/释放、直扣、过期核销、消费回冲、订单退款回收、透支还债与人工调账。",
-        dsh: "向上通过标准化 CreditService / CreditQueryPort 服务订阅履约、营销赠分、Agent 实时扣费（llm/stream & tools/post-execute）、管理端调账与毛利归因；不耦合任何上层套餐或营销枚举，通过 (sourceDomain, sourceType, sourceRefId) 与 storeId/actorId 归因。",
+        implementation: "向上通过标准化 CreditService / CreditQueryPort 服务订阅履约、营销赠分、Agent 实时扣费（模型运行时与声明计量的工具）、管理端调账与毛利归因；不耦合任何上层套餐或营销枚举，通过 (sourceDomain, sourceType, sourceRefId) 与 storeId/actorId 归因。",
         oss: "PG16 FORCE RLS + 账户行锁 + 1:N 跨桶分摊明细表 + Redis Lua 原子脚本（带冷启动自动回填）；后台定时任务支撑超时 Hold 回收、过期桶核销与 PG↔Redis 对账自愈。",
         comp: "所有写操作强制幂等键；支持应急透支（下次正向入账自动先还债）；消费回冲优先退回原桶，原桶已过期统一退入短有效期补偿桶（如 7 天）；按单桶折算单价精确核算递延收入与单笔毛利，管理端调账扣除在途 Hold 防穿仓并全程写 audit_logs。"
       },
@@ -550,7 +550,7 @@
         title: "全链路观测与 Session 回放",
         phase: "Phase 1",
         summary: "管理端核心护城河：实时观测多租户 Token/耗时/成功率，并支持任意会话的精确时间轴回放与 Fork 复现。",
-        dsh: "原生基于 DSH 的 append-only SessionEvent 日志与 Fork 机制（ctx.agents.create + inheritedEventCount）。",
+        implementation: "自研运行时维护 Session Format v4 事件归档，回放适配器提供脱敏时间轴与 Dry-Run Fork。",
         oss: "PostgreSQL 索引 + S3 归档，结合 OpenTelemetry 导出指标大盘。",
         comp: "回放界面自动脱敏客户手机号与隐私凭证，满足数据安全审计要求。"
       },
@@ -558,7 +558,7 @@
         title: "平台级合规风控库",
         phase: "Phase 1",
         summary: "由平台统一维护并热更新的中国市场合规规则底座：广告法极限词、行业违禁词、AI 标识策略与全局 DNC 拒呼名单。",
-        dsh: "挂载为最高优先级的 tools/pre-execute 拦截插件，租户无法绕过。",
+        implementation: "由 ToolPlane 在调用前执行合规检查，输出由双通道合规策略治理。",
         oss: "规则引擎（DFA 敏感词树）+ 小模型语义复核双层架构。",
         comp: "降低商家因 AI 幻觉导致的虚假宣传、封号和 12321 投诉风险，保护平台主体安全。"
       },
@@ -566,7 +566,7 @@
         title: "追爆引擎与 AIGC 素材工厂",
         phase: "Phase 1",
         summary: "自动监测行业爆款笔记/短视频，拆解钩子结构与评论痛点，结合商家知识库批量重构图文、脚本与混剪视频。",
-        dsh: "编排为标准 workflow + schedule，生成结果以 A2UI 预览卡推送给商家确认。",
+        implementation: "经业务编排与定时任务，生成结果以 A2UI 预览卡推送给商家确认。",
         oss: "开源 FFmpeg 智能混剪管线 + 多模态生图/生视频模型路由。",
         comp: "输出前自动过合规闸门；按生成条数/视频时长扣减算力积分。"
       },
@@ -574,7 +574,7 @@
         title: "无官网 GEO 获客系统（三明治信源打法）",
         phase: "Phase 1",
         summary: "专治中国中小企业无官网痛点：① 平台免费托管带 Schema/JSON-LD 的结构化品牌名片页；② 寄生高权重权威信源（公众号→元宝/微信搜索，头条/抖音→豆包，知乎/小红书/百家号→DeepSeek/Kimi 交叉印证）；③ 同步完善高德/百度地图/大众点评/抖音本地 POI。",
-        dsh: "由 GEO 专员 Agent 通过 goal 驱动长期闭环（探测 → 诊断失分点 → 生成评测/FAQ → 寄生信源分发 → 复测）。",
+        implementation: "由 GEO 专员 Agent 通过 goal 驱动长期闭环（探测 → 诊断失分点 → 生成评测/FAQ → 寄生信源分发 → 复测）。",
         oss: "自研 GEO 评分引擎 + 平台托管结构化品牌名片生成器。",
         comp: "强调真实案例与结构化事实，严禁低质垃圾灌水或伪造资质。"
       },
@@ -582,7 +582,7 @@
         title: "全域评论截流 & 本地生活团购",
         phase: "Phase 2",
         summary: "覆盖小红书评论私信、抖音/快手/视频号短视频评论、企业号私信自动发留资卡、自家直播弹幕实时承接+行业直播痛点洞察；并扩展至知乎/贴吧“求推荐”贴、美团/点评“问大家”与 1688 询盘评论。",
-        dsh: "桌面端 RPA + 平台 API 采集意向流 → 云端意图分类 → 生成《线索交接单》自动移交私域销售 Agent。",
+        implementation: "桌面端 RPA + 平台 API 采集意向流 → 云端意图分类 → 生成《线索交接单》自动移交私域销售 Agent。",
         oss: "轻量语义意图分类模型 + 桌面端拟人化低频触达策略。",
         comp: "严格控制私信与评论频次阈值，严禁恶意骚扰挖人，防止触发平台营销号风控。"
       },
@@ -590,7 +590,7 @@
         title: "企微私域 & AI 智能客服",
         phase: "Phase 1",
         summary: "7×24 自动问答、商品推荐、智能打标、意向分级、沉默唤醒、朋友圈排期发布与人工销售实时话术 Copilot。",
-        dsh: "企微消息事件驱动独立 Session，自动挂载商家品牌知识库与客户画像 Context。",
+        implementation: "企微消息事件驱动独立 Session，自动挂载商家品牌知识库与客户画像 Context。",
         oss: "自研轻量企微 SCRM 底座，天然 AI-Native，无历史包袱。",
         comp: "高敏议价/售后纠纷自动转人工坐席接管，保障成交体验。"
       },
@@ -598,7 +598,7 @@
         title: "AI 智能外呼引擎",
         phase: "Phase 2",
         summary: "低延迟拟人化语音外呼，支持自然打断、多轮筛选意向（A/B/C/D 级），高意向自动发挂机短信并推送企微活码。",
-        dsh: "通过 ctx.voiceOutbound 插件接入 Agent Loop，通话摘要与意向自动写入 CDP。",
+        implementation: "通过语音业务端口对接运行时，通话摘要与意向自动写入 CDP。",
         oss: "FreeSWITCH（SIP）+ LiveKit / Pipecat（全双工实时管线）+ FunASR + CosyVoice。",
         comp: "强合规前置：任务提交前强制校验前 3 秒 AI 身份播报、8:30–20:00 时段、DNC 过滤与 180 天录音留存。"
       },
@@ -606,7 +606,7 @@
         title: "AI 数字人直播大脑",
         phase: "Phase 3",
         summary: "云端实时弹幕理解与动态话术生成大脑，协同桌面端/盒子完成非黄金时段合规无人播或真人+AI 混播。",
-        dsh: "低延迟流式 llm/stream 通道，优先路由高速模型确保弹幕回复 < 3 秒。",
+        implementation: "经模型运行时的低延迟推理通道，优先路由高速模型确保弹幕回复 < 3 秒。",
         oss: "动态变量脚本引擎 + 弹幕意图过滤 + 场控自动复盘分析。",
         comp: "严守平台红线：强制真实弹幕互动（防判纯录播）、画面显式 AI 主播标识、规避视频号严打区。"
       },
@@ -614,7 +614,7 @@
         title: "全域合规前置闸门",
         phase: "Phase 1",
         summary: "横跨内容发布、GEO、外呼、直播、私域的统一安全审核中间件，不通过则自动给出合规改写建议。",
-        dsh: "作为 DSH 全局 tools/pre-execute 与 agent/pre-step 拦截层实现。",
+        implementation: "由 ToolPlane 前置检查和 AgentHarnessPlugin 生命周期钩子承接。",
         oss: "自研行业合规知识图谱 + 实时敏感词引擎。",
         comp: "拦截记录进入管理端审计大盘，作为企业合规留痕证据。"
       },
@@ -622,7 +622,7 @@
         title: "轻量 CDP 与活码归因",
         phase: "Phase 2",
         summary: "按手机号/企微 UnionID/渠道活码打通公域触达与私域承接，构建统一客户生命周期档案。",
-        dsh: "以结构化业务表 + Session 关联键实现，随时注入私域/外呼 Agent 的上下文。",
+        implementation: "以结构化业务表 + Session 关联键实现，随时注入私域/外呼 Agent 的上下文。",
         oss: "PostgreSQL 关系模型 + 渠道活码归因引擎。",
         comp: "严格按 tenantId 隔离数据，遵循《个人信息保护法》最小必要与退订删除原则。"
       },
@@ -630,7 +630,7 @@
         title: "AI 合同生成与审查",
         phase: "Phase 2",
         summary: "面向中小企业的轻量 AI 法务：采购、经销、服务、租赁、劳动等常用合同智能起草与风险条款逐条审查。",
-        dsh: "作为独立 AI 法务数字员工（Skill + 合同模板库 + A2UI 逐条批注卡片）交付。",
+        implementation: "作为独立 AI 法务数字员工（Skill + 合同模板库 + A2UI 逐条批注卡片）交付。",
         oss: "自研中文商事合同审查 Prompt/Skill 体系 + DOCX/PDF 解析与批注导出。",
         comp: "明确标注“AI 辅助审查建议，重大交易请咨询执业律师”免责提示。"
       },
@@ -638,7 +638,7 @@
         title: "MCP / HTTP-to-MCP 连接器",
         phase: "Phase 2",
         summary: "不碰交易和代收付，通过标准化连接器把外部电商平台、收银与业务系统安全接入 Agent 工具箱。",
-        dsh: "直接复用 DSH 原生 mcp 与 skill 生态，扩展租户级 OAuth/API Key 凭证加密托管。",
+        implementation: "通过 McpToolProvider、SkillCatalogPort 与连接器业务端口扩展租户级凭证托管。",
         oss: "自研零代码 HTTP-to-MCP 转换网关，把任意 REST API 快速封装为 Agent Tool。",
         comp: "默认只授予只读权限（查单/查库存），写操作强制走 HITL 审批。"
       },
@@ -646,7 +646,7 @@
         title: "外部 ERP / 财务协同",
         phase: "Phase 2",
         summary: "对接金蝶、用友、有赞、微盟、抖音小店、美团等现有系统，服务于客服查单、核销后复购唤醒与经营看板汇总。",
-        dsh: "通过连接器域以标准 Tool/Webhook 方式挂载，保持核心系统轻量化。",
+        implementation: "通过连接器域以标准 Tool/Webhook 方式挂载，保持核心系统轻量化。",
         oss: "社区与官方共建标准连接器模板库。",
         comp: "不留存支付密码与敏感资金凭证，彻底规避支付清算牌照问题。"
       },
@@ -654,7 +654,7 @@
         title: "品牌知识库 & 三层数据飞轮（Skill 沉淀）",
         phase: "Phase 1",
         summary: "不仅是静态商品卖点库，更是 AI 员工自进化中枢：① 租户内（HITL 改稿 diff + 真实转化结果 A/B 归因）；② 跨租户脱敏提炼行业方法论；③ 定期从高转化 Good Case 与高频纠偏 Bad Case 提炼可复用 Skill（SKILL.md），经 A2UI 一键上架。",
-        dsh: "结合 DSH 的 context / skill 热加载机制与 SessionEvent 回放分析引擎。",
+        implementation: "结合运行时的五层上下文、按需 skill_load 和会话回放。",
         oss: "pgvector 混合检索 + 自动化 Skill 提炼工作流。",
         comp: "严格按租户隔离原始业务数据，平台级飞轮仅抽取脱敏后的结构化策略模式。"
       },
@@ -662,23 +662,23 @@
         title: "LLM Runtime 网关",
         phase: "Phase 1",
         summary: "统一代理所有文本、视觉、生图、语音模型调用，负责多模型路由、熔断降级、缓存与精准 Token 计量。",
-        dsh: "实现为多租户 ctx.llm 适配器，无缝接入 DeepSeek、Qwen、豆包、Kimi 等模型。",
+        implementation: "由 @lingshu/model-runtime 统一适配 DeepSeek、Qwen、豆包、Kimi 等模型。",
         oss: "自研轻量网关（或基于开源 LiteLLM / One-API 思路深度定制并与积分账本直连）。",
         comp: "支持按场景指定国产合规备案大模型，实时回传真实成本供管理端核算毛利。"
       },
       rt_agent: {
         title: "共享 Agent Runtime 池",
         phase: "Phase 1",
-        summary: "无状态云端 Worker 集群，基于 deepseek-harness 运行成百上千租户的数字员工任务，高并发低成本。",
-        dsh: "复用 core/agent-loop、preset、subagent、team、goal、schedule、workflow，改造上下文为 tenantId/storeId 强隔离。",
-        oss: "全栈 TypeScript/ESM（与 DSH 一致），容器化水平扩缩容。",
+        summary: "无状态 Agent Worker 集群装配自研 @lingshu/agent-runtime，按租户并发配额执行数字员工任务。",
+        implementation: "自研 RunScope、Step Loop、ToolPlane 和生命周期插件，贯穿租户与门店作用域。",
+        oss: "TypeScript / Node ESM，pnpm Workspace 内部装配，容器化水平扩缩容。",
         comp: "内置单 Turn 最大步数与超时保护，防止异常任务无限循环消耗算力。"
       },
       rt_seams: {
-        title: "开源能力插件 Seams",
+        title: "外部能力端口",
         phase: "Phase 2",
-        summary: "遵循 DSH Capability Seam 规范，把重型语音/视频/外呼能力抽象为可插拔 Provider，优先开源自建，商业 API 作兜底。",
-        dsh: "定义 ctx.voiceOutbound、ctx.liveStream、ctx.socialPublish 三大核心业务 Seam。",
+        summary: "通过业务 Port/Adapter 抽象语音、视频、外呼与发布执行服务。",
+        implementation: "语音、直播和发布各自定义业务端口，按渠道装配适配器。",
         oss: "外呼：FreeSWITCH + LiveKit/Pipecat + FunASR + CosyVoice；直播：LiveTalking / MuseTalk。",
         comp: "插件化设计保证了当某个开源方案或底层通道出现合规/性能瓶颈时，可零业务改动热切换。"
       },
@@ -686,7 +686,7 @@
         title: "按需云端沙箱 & 任务队列",
         phase: "Phase 1",
         summary: "承接需要隔离执行的脚本任务、批量 GEO 探针、异步视频混剪与定时内容生产。",
-        dsh: "复用 DSH 的 ctx.sandbox 与 ctx.jobs，按需拉起容器并在任务结束后销毁。",
+        implementation: "异步任务由 Job Worker 消费 BullMQ。通用代码沙箱通过 SandboxExecutorPort 预留，972 仅定义端口。",
         oss: "容器沙箱 + Redis/BullMQ 异步任务调度集群。",
         comp: "网络出站白名单与 CPU/内存硬限制，杜绝租户间逃逸风险。"
       },
@@ -694,7 +694,7 @@
         title: "桌面端指纹浏览器 & 视觉 RPA",
         phase: "Phase 1",
         summary: "运行在商家本地电脑/盒子上，利用真实网络与独立浏览器指纹承载小红书、抖音、视频号登录态，完成一键多平台发布与评论截流。",
-        dsh: "直接复用 DSH Desktop（Electron）+ browser-use + computer-use 视觉定位兜底 DOM 变动。",
+        implementation: "独立 Electron 托盘执行端经加密 WSS 接收受控任务，按需使用浏览器与视觉定位适配器。",
         oss: "Playwright / Patchright + 借鉴 social-auto-upload 平台适配方案 + 持久化 Cookie 隔离。",
         comp: "本地登录态不出商家设备，大幅降低异地登录风控与封号概率。"
       },
@@ -702,7 +702,7 @@
         title: "本地数字人推流与弹幕采集",
         phase: "Phase 3",
         summary: "商家桌面端或预装硬件盒子直接完成开源数字人实时口型渲染、OBS/FFmpeg 本地推流与直播间弹幕实时采集上报。",
-        dsh: "通过加密 WSS 与云端直播大脑双向低延迟通信，接收流式回复音频/文本并驱动口型。",
+        implementation: "通过加密 WSS 与云端直播大脑双向低延迟通信，接收流式回复音频/文本并驱动口型。",
         oss: "LiveTalking / MuseTalk + OBS WebSocket / FFmpeg 推流。",
         comp: "推流画面硬编码强制叠加“AI 主播/虚拟演练”显式合规标识，支持真人随时一键切麦接管。"
       },
@@ -710,7 +710,7 @@
         title: "本地私域辅助执行器",
         phase: "Phase 2",
         summary: "在企微官方 API 之外，为有强个微/本地群运营需求的中小商家提供可选的桌面端辅助执行能力。",
-        dsh: "作为桌面端可选插件按需启用，默认关闭以保证极致合规。",
+        implementation: "作为桌面端可选插件按需启用，默认关闭以保证极致合规。",
         oss: "基于桌面端无障碍/视觉自动化辅助，模拟人工低频操作。",
         comp: "强提示风险边界，主力私域能力始终引导走合规企业微信通道。"
       },
@@ -718,7 +718,7 @@
         title: "PostgreSQL + pgvector",
         phase: "Phase 1",
         summary: "核心结构化与向量统一存储：租户/门店、积分与通讯账本、轻量 CDP、品牌知识库向量、SessionEvent 元数据索引。",
-        dsh: "实现多租户 SessionPersistence 后端，替代本地文件存储。",
+        implementation: "PG 保存 agent_sessions、agent_runs、归档指针与版本。",
         oss: "PostgreSQL 16+ + pgvector + RLS（行级安全策略）强化租户隔离。",
         comp: "全库开启 RLS 与加密存储敏感字段（OAuth Token/手机号）。"
       },
@@ -726,7 +726,7 @@
         title: "腾讯云 COS 对象存储",
         phase: "Phase 1",
         summary: "基于腾讯云 COS 持久化归档完整 SessionEvent JSONL.zstd、AIGC 音视频素材、合同文档以及 AI 外呼 180 天合规录音，配合腾讯云 CDN 加速分发。",
-        dsh: "直接沿用 DSH 的 Session 压缩归档格式，通过 COS SDK 实现极速冷加载回放。",
+        implementation: "运行时自行编解码 Session Format v4 JSONL.zstd，经文件中心存储与读取。",
         oss: "腾讯云 COS + 合规保留策略（WORM 不可变存储）。",
         comp: "外呼录音桶开启 WORM 至少 180 天不可删改，满足工信部及 12321 倒查要求。"
       },
@@ -734,7 +734,7 @@
         title: "Redis / 消息队列 MQ",
         phase: "Phase 1",
         summary: "支撑高并发租户限流、积分预扣锁、GEO/发布异步调度队列，以及云端与桌面端的实时弹幕/信令缓冲。",
-        dsh: "作为共享 Agent Runtime 池的跨节点事件总线与桌面端长连接路由表。",
+        implementation: "作为共享 Agent Runtime 池的跨节点事件总线与桌面端长连接路由表。",
         oss: "Redis + BullMQ / NATS。",
         comp: "关键计费与审批消息保证至少一次投递与幂等消费。"
       },
@@ -742,7 +742,7 @@
         title: "弹性 GPU 推理与渲染池",
         phase: "Phase 2",
         summary: "按需弹性伸缩的自建开源模型推理集群，运行 FunASR、CosyVoice、LiveTalking/MuseTalk 与视频混剪。",
-        dsh: "由管理端 LLM/Media Runtime 统一调度与成本计量。",
+        implementation: "由管理端 LLM/Media Runtime 统一调度与成本计量。",
         oss: "vLLM / Triton / K8s GPU 自动缩容，闲时释放算力控成本。",
         comp: "与算力积分倍率联动，实时监控 GPU 利用率与单分钟渲染成本。"
       }
@@ -775,7 +775,7 @@
       document.getElementById("insp-title").textContent = d.title;
       document.getElementById("insp-phase").textContent = d.phase;
       document.getElementById("insp-summary").textContent = d.summary;
-      document.getElementById("insp-dsh").textContent = d.dsh;
+      document.getElementById("insp-implementation").textContent = d.implementation;
       document.getElementById("insp-oss").textContent = d.oss;
       document.getElementById("insp-comp").textContent = d.comp;
       nodes.forEach(n => n.classList.toggle("is-selected", n.dataset.id === id));

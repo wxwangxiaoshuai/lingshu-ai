@@ -5,7 +5,7 @@
 
 ## 1. 项目概览与技术栈
 
-- **定位**：基于 `deepseek-harness` 的中国中小企业 AI-Native 获客与经营闭环 SaaS。
+- **定位**：基于灵枢自研多租户 Agent Runtime 的中国中小企业 AI-Native 获客与经营闭环 SaaS。
 - **技术栈**：100% TypeScript（Node 24 ESM + pnpm + Turborepo）、Fastify/Hono、Drizzle ORM + PostgreSQL 16/pgvector、Redis/BullMQ、腾讯云 COS、React 19 + Vite + Tailwind、Electron。
 - **架构范式**：**战略 DDD（按业务域垂直切分）+ 战术轻量六边形（模块化单体 + 纯函数领域逻辑 + Ports/Adapters + 显式工厂注入）**。禁用重型反射 DI 容器与四层无意义对象拷贝。
 
@@ -14,7 +14,7 @@
 ```text
 apps/
   api/            # 控制面 + 商家 BFF + 订阅/KYB + WSS 桌面端网关 + SSE
-  agent-worker/   # DSH Cordis 宿主（dsh --profile lingshu-cloud），无状态水平扩展
+  agent-worker/   # 无状态 Agent 执行进程，装配 @lingshu/agent-runtime 与业务适配器
   job-worker/     # BullMQ 异步队列消费者
   web-merchant/   # 商家端（零紫色极简 + 画布式 AI 工作台 + A2UI 引擎）
   web-admin/      # 管理端 Control Plane
@@ -25,7 +25,7 @@ packages/
   redis/          # 统一 Redis 客户端工厂（createRedisClient general/bullmq/pubsub）与分布式锁（createRedisLock / withLock / Watchdog）
   billing/        # 四档套餐目录、Proration/Co-termination 纯函数、状态机、多 Bucket 扣减、Redis Lua 防穿仓预冻结
   compliance/     # 广告法/平台敏感词闸门
-  agent-runtime/  # 灵枢独立多租户 Agent Runtime 内核、插件管线、Redis 协调层与扩展挂点
+  agent-runtime/  # 灵枢自研 Runtime 内核、AgentHarnessPlugin、Redis 协调与 Session Format v4 归档协议
   ui/             # 共享组件库（Button/Card/StatusBadge/MetricCapsule/SelectInput/DropdownMenu/Textarea/TopBanner/AppToaster/toast）与 A2UI 卡片
 ```
 
