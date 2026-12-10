@@ -129,6 +129,10 @@ export const modelProviderRepository = {
       readonly customHeadersJson?: Record<string, string>;
       readonly defaultTimeoutMs?: number;
       readonly status?: ModelEntityStatus;
+      /** 接入向导草稿探活通过后原子写入初始探活状态 */
+      readonly lastProbeStatus?: 'OK' | 'FAILED';
+      readonly lastProbeAt?: Date;
+      readonly lastProbeLatencyMs?: number;
       readonly createdBy: UserId;
     },
   ): Promise<ModelProviderRow> {
@@ -146,6 +150,9 @@ export const modelProviderRepository = {
         customHeadersJson: input.customHeadersJson ?? {},
         defaultTimeoutMs: input.defaultTimeoutMs ?? 60_000,
         status: input.status ?? 'ACTIVE',
+        ...(input.lastProbeStatus !== undefined ? { lastProbeStatus: input.lastProbeStatus } : {}),
+        ...(input.lastProbeAt !== undefined ? { lastProbeAt: input.lastProbeAt } : {}),
+        ...(input.lastProbeLatencyMs !== undefined ? { lastProbeLatencyMs: input.lastProbeLatencyMs } : {}),
         createdBy: input.createdBy,
         updatedBy: input.createdBy,
       })

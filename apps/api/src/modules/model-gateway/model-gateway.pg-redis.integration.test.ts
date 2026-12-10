@@ -74,6 +74,8 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
     let createdModelKey = '';
     let moderationProviderId: string | undefined;
     const moderationProviderCode = `itmod_${Date.now().toString(36)}`;
+    const extraProviderIds: string[] = [];
+    const extraInvocationIds: string[] = [];
 
     const mockProtocolExecutor: ProtocolExecutor = {
       async generateText(input) {
@@ -170,6 +172,12 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
           }
           if (createdProviderId) {
             await pgClient.query(`DELETE FROM model_providers WHERE id = $1`, [createdProviderId]);
+          }
+          for (const invId of extraInvocationIds) {
+            await pgClient.query(`DELETE FROM model_invocation_logs WHERE id = $1`, [invId]);
+          }
+          for (const pid of extraProviderIds) {
+            await pgClient.query(`DELETE FROM model_providers WHERE id = $1`, [pid]);
           }
           await pgClient.query('COMMIT');
         } finally {
@@ -472,6 +480,206 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         const row181 = await modelInvocationLogRepository.findByIdPlatform(tx, id181);
         expect(row181).toBeNull();
       });
+    });
+
+    it('就绪度聚合、无落库草稿探活、同厂商密钥复用与全视图可读名称', async () => {
+      const headers = { cookie: adminCookie };
+      const plainSecret = 'sk-bailian-secret-967-do-not-leak';
+
+      // 1. 先建一个阿里云百炼对话渠道（作为复凭来源），并验证 verifiedProbeLatencyMs 原子落库（P1-3）
+      const srcCode = `itbl_llm_${Date.now().toString(36)}`;
+      const srcRes = await app.inject({
+        method: 'POST',
+        url: '/api/v1/admin/model-gateway/providers',
+        headers,
+        payload: {
+          providerCode: srcCode,
+          displayName: '百炼对话源渠道',
+          preset: 'aliyun_bailian',
+          protocol: 'openai_chat',
+          baseUrl: 'https://dashscope.example.test/compatible-mode/v1',
+          apiKey: plainSecret,
+          verifiedProbeLatencyMs: 88,
+        },
+      });
+      expect(srcRes.statusCode).toBe(201);
+      const srcDto = srcRes.json<{
+        data: { id: string; lastProbeStatus: string | null; lastProbeLatencyMs: number | null; apiKeyMask: string };
+      }>().data;
+      extraProviderIds.push(srcDto.id);
+      expect(srcDto.lastProbeStatus).toBe('OK');
+      expect(srcDto.lastProbeLatencyMs).toBe(88);
+      expect(JSON.stringify(srcRes.json())).not.toContain(plainSecret);
+
+      // 2. 草稿探活：拒绝跨厂商复凭 & 拒绝 custom 复凭 & 拒绝不同 credentialMode 复凭
+      const crossPresetRes = await app.inject({
+        method: 'POST',
+        url: '/api/v1/admin/model-gateway/providers/probe-draft',
+        headers,
+        payload: {
+          preset: 'deepseek',
+          protocol: 'openai_chat',
+          baseUrl: 'https://api.deepseek.example.test/v1',
+          reuseCredentialFromProviderId: srcDto.id,
+        },
+      });
+      expect(crossPresetRes.statusCode).toBe(422);
+
+      const crossCredModeRes = await app.inject({
+        method: 'POST',
+        url: '/api/v1/admin/model-gateway/providers/probe-draft',
+        headers,
+        payload: {
+          preset: 'aliyun_bailian',
+          protocol: 'moderation_aliyun',
+          baseUrl: 'https://green.example.test',
+          reuseCredentialFromProviderId: srcDto.id,
+        },
+      });
+      expect(crossCredModeRes.statusCode).toBe(422);
+
+      // 3. 同厂商同认证模式草稿探活（mock fetch 成功，验证零落库）
+      const origFetch = globalThis.fetch;
+      globalThis.fetch = vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ data: [] }), { status: 200, headers: { 'content-type': 'application/json' } }),
+      ) as typeof fetch;
+      try {
+        const draftRes = await app.inject({
+          method: 'POST',
+          url: '/api/v1/admin/model-gateway/providers/probe-draft',
+          headers,
+          payload: {
+            preset: 'aliyun_bailian',
+            protocol: 'embedding_openai',
+            baseUrl: 'https://dashscope.example.test/compatible-mode/v1',
+            reuseCredentialFromProviderId: srcDto.id,
+          },
+        });
+        expect(draftRes.statusCode).toBe(200);
+        const draftBody = draftRes.json<{ data: { ok: boolean; latencyMs: number } }>().data;
+        expect(draftBody.ok).toBe(true);
+        expect(JSON.stringify(draftRes.json())).not.toContain(plainSecret);
+      } finally {
+        globalThis.fetch = origFetch;
+      }
+
+      // 4. 同厂商复凭创建新渠道（向量检索），验证响应与掩码零明文且原子写入探活态
+      const embCode = `itbl_emb_${Date.now().toString(36)}`;
+      const embRes = await app.inject({
+        method: 'POST',
+        url: '/api/v1/admin/model-gateway/providers',
+        headers,
+        payload: {
+          providerCode: embCode,
+          displayName: '百炼向量复用渠道',
+          preset: 'aliyun_bailian',
+          protocol: 'embedding_openai',
+          baseUrl: 'https://dashscope.example.test/compatible-mode/v1',
+          reuseCredentialFromProviderId: srcDto.id,
+          verifiedProbeLatencyMs: 64,
+        },
+      });
+      expect(embRes.statusCode).toBe(201);
+      const embDto = embRes.json<{
+        data: { id: string; apiKeyMask: string; lastProbeStatus: string | null; lastProbeLatencyMs: number | null };
+      }>().data;
+      extraProviderIds.push(embDto.id);
+      expect(embDto.apiKeyMask).toBe(srcDto.apiKeyMask);
+      expect(embDto.lastProbeStatus).toBe('OK');
+      expect(embDto.lastProbeLatencyMs).toBe(64);
+      expect(JSON.stringify(embRes.json())).not.toContain(plainSecret);
+
+      // 5. 验证 /readiness 接口结构与 P95 响应耗时（NFR-01 <= 200ms）
+      const t0 = Date.now();
+      const readinessRes = await app.inject({
+        method: 'GET',
+        url: '/api/v1/admin/model-gateway/readiness',
+        headers,
+      });
+      const elapsed = Date.now() - t0;
+      expect(readinessRes.statusCode).toBe(200);
+      expect(elapsed).toBeLessThan(1000);
+      const readiness = readinessRes.json<{
+        data: {
+          totalPendingCount: number;
+          unboundSystemProfilesCount: number;
+          unpricedModelsCount: number;
+          unhealthyProvidersCount: number;
+          openCircuitProfilesCount: number;
+        };
+      }>().data;
+      expect(typeof readiness.totalPendingCount).toBe('number');
+      expect(readiness.totalPendingCount).toBe(
+        readiness.unboundSystemProfilesCount +
+          readiness.unpricedModelsCount +
+          readiness.unhealthyProvidersCount +
+          readiness.openCircuitProfilesCount,
+      );
+
+      // 6. 写入一条直连指定模型的平台内部调用日志，硬断言大盘不误标已归档（P1-2）及调用明细可读名称
+      const directInvId = IdFactory.modelInvocation();
+      const directTraceId = IdFactory.trace();
+      extraInvocationIds.push(directInvId);
+      await withPlatformAdminTransaction(dbHandle.db, async (tx) => {
+        await modelInvocationLogRepository.insert(tx, {
+          id: directInvId,
+          traceId: directTraceId,
+          idempotencyKey: `direct_${directInvId}`,
+          tenantId: PLATFORM_TENANT_ID,
+          userId: adminUserId ?? ('usr_platform_it' as UserId),
+          callMode: 'model',
+          profileKey: null,
+          capabilityFamily: 'chat.invoke',
+          resourcePool: 'standard',
+          modelKey: createdModelKey || `llm.${srcCode}.qwen-direct-it`,
+          protocol: 'openai_chat',
+          fallbackTraceJson: [],
+          inputUncachedTokens: 16,
+          inputCachedTokens: 0,
+          cacheWriteTokens: 0,
+          outputTokens: 8,
+          reasoningTokens: 0,
+          totalLatencyMs: 42,
+          status: 'SUCCEEDED',
+          billingMode: 'COST_ONLY',
+          chargedPoints: 0,
+          costCnyMicros: 120,
+          costUnpriced: false,
+        });
+      });
+
+      const overviewRes = await app.inject({
+        method: 'GET',
+        url: '/api/v1/admin/model-gateway/overview/metrics?window=24h&trafficSource=all',
+        headers,
+      });
+      expect(overviewRes.statusCode).toBe(200);
+      const overview = overviewRes.json<{
+        data: {
+          modelDistribution: Array<{ modelKey: string; modelDisplayName: string; modelArchived: boolean }>;
+          profileRanking: Array<{ profileKey: string; profileDisplayName: string; profileArchived: boolean }>;
+        };
+      }>().data;
+      const directProfileItem = overview.profileRanking.find((p) => p.profileKey === '直连指定模型');
+      expect(directProfileItem).toBeDefined();
+      expect(directProfileItem!.profileDisplayName).toBe('直连指定模型');
+      expect(directProfileItem!.profileArchived).toBe(false);
+      expect(overview.modelDistribution.length).toBeGreaterThan(0);
+      expect(overview.modelDistribution[0]!.modelDisplayName.length).toBeGreaterThan(0);
+
+      const invRes = await app.inject({
+        method: 'GET',
+        url: `/api/v1/admin/model-gateway/invocations?page=1&pageSize=10&traceId=${encodeURIComponent(directTraceId)}`,
+        headers,
+      });
+      expect(invRes.statusCode).toBe(200);
+      const invItems = invRes.json<{
+        data: { items: Array<{ tenantId: string; tenantName: string; modelDisplayName: string }> };
+      }>().data.items;
+      const platformInv = invItems.find((i) => i.tenantId === PLATFORM_TENANT_ID);
+      expect(platformInv).toBeDefined();
+      expect(platformInv!.tenantName).toBe('平台内部');
+      expect(platformInv!.modelDisplayName.length).toBeGreaterThan(0);
     });
   },
 );

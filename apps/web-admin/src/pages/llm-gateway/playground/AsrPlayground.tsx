@@ -12,11 +12,17 @@ import {
   TextInput,
   type UploadedFile,
 } from '@lingshu/ui';
-import { adminModelGatewayApi } from '../../../api/model-gateway-api';
+import { adminModelGatewayApi, type AdminModelAssetDto } from '../../../api/model-gateway-api';
+import {
+  buildPlaygroundSummary,
+  PlaygroundExecutionSummaryBar,
+  type PlaygroundExecutionSummary,
+} from '../PlaygroundExecutionSummaryBar';
 
 export interface AsrPlaygroundProps {
   readonly target: ModelTarget;
   readonly config?: Partial<AsrModelConfig>;
+  readonly modelsByKey?: ReadonlyMap<string, AdminModelAssetDto>;
 }
 
 function fileToBase64(file: File): Promise<string> {
@@ -34,7 +40,7 @@ function formatMs(ms: number): string {
 }
 
 /** 语音转写上下文试跑面板（复用 @lingshu/ui FileUploader，支持示例音频与分句时间轴） */
-export function AsrPlayground({ target, config }: AsrPlaygroundProps) {
+export function AsrPlayground({ target, config, modelsByKey }: AsrPlaygroundProps) {
   const supportsDiarization = config?.supportsDiarization ?? false;
   const supportsHotwords = config?.supportsHotwords ?? true;
 
@@ -51,10 +57,12 @@ export function AsrPlayground({ target, config }: AsrPlaygroundProps) {
     segments: ReadonlyArray<{ startMs: number; endMs: number; text: string; speakerId?: string }>;
     durationMs: number;
   } | null>(null);
+  const [summary, setSummary] = useState<PlaygroundExecutionSummary | null>(null);
 
   async function handleRun() {
     setRunning(true);
     setError(null);
+    setSummary(null);
     try {
       const hotwords = hotwordsText
         .split(/[,，、\s]+/)
@@ -69,6 +77,7 @@ export function AsrPlayground({ target, config }: AsrPlaygroundProps) {
         hotwords: hotwords.length > 0 ? hotwords : undefined,
       });
       setResult(res);
+      setSummary(buildPlaygroundSummary(target, res.meta, res.billingSummary, modelsByKey));
     } catch (err) {
       setError(err instanceof Error ? err.message : '语音转写试跑失败');
     } finally {
@@ -136,6 +145,8 @@ export function AsrPlayground({ target, config }: AsrPlaygroundProps) {
       </Button>
 
       {error ? <InlineCallout tone="error">{error}</InlineCallout> : null}
+
+      <PlaygroundExecutionSummaryBar summary={summary} />
 
       {result ? (
         <Surface tone="subtle" padding="md" radius="lg" className="space-y-3">

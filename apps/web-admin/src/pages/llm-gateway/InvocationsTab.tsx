@@ -102,12 +102,27 @@ export function InvocationsTab({ onJumpToAsyncJobs }: InvocationsTabProps) {
       key: 'profileKey',
       header: '策略 / 模式',
       cell: (r) => (
-        <div className="flex items-center gap-1.5">
-          <Text size="label">{r.profileKey ?? '指定模型'}</Text>
-          {r.resolvedTier ? (
-            <Tag tone={r.resolvedTier === 'pro' ? 'blue' : 'gray'}>
-              {r.resolvedTier === 'pro' ? '旗舰' : '极速'}
-            </Tag>
+        <div className="space-y-0.5">
+          <div className="flex items-center gap-1.5">
+            <Text size="label">
+              {r.profileDisplayName
+                ? r.profileArchived
+                  ? `${r.profileDisplayName}（已归档）`
+                  : r.profileDisplayName
+                : r.profileKey ?? '指定模型'}
+            </Text>
+            {r.resolvedTier ? (
+              <Tag tone={r.resolvedTier === 'pro' ? 'blue' : 'gray'}>
+                {r.resolvedTier === 'pro' ? '旗舰' : '极速'}
+              </Tag>
+            ) : null}
+          </div>
+          {r.profileKey ? (
+            <div>
+              <Text size="label" tone="muted" mono>
+                {r.profileKey}
+              </Text>
+            </div>
           ) : null}
         </div>
       ),
@@ -115,7 +130,40 @@ export function InvocationsTab({ onJumpToAsyncJobs }: InvocationsTabProps) {
     {
       key: 'modelKey',
       header: '执行模型',
-      cell: (r) => <Text size="label" mono>{formatModelDisplayName(r.modelKey)}</Text>,
+      cell: (r) => (
+        <div className="space-y-0.5">
+          <div>
+            <Text size="label">
+              {r.modelDisplayName
+                ? r.modelArchived
+                  ? `${r.modelDisplayName}（已归档）`
+                  : r.modelDisplayName
+                : formatModelDisplayName(r.modelKey)}
+            </Text>
+          </div>
+          <div>
+            <Text size="label" tone="muted" mono>
+              {r.modelKey}
+            </Text>
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: 'tenantName',
+      header: '归属租户',
+      cell: (r) => (
+        <div className="space-y-0.5">
+          <div>
+            <Text size="label">{r.tenantName ?? r.tenantId}</Text>
+          </div>
+          <div>
+            <Text size="label" tone="muted" mono>
+              {r.tenantId}
+            </Text>
+          </div>
+        </div>
+      ),
     },
     {
       key: 'status',

@@ -14,11 +14,21 @@ import {
   Textarea,
   type UploadedFile,
 } from '@lingshu/ui';
-import { adminModelGatewayApi, type AdminAsyncJobDto } from '../../../api/model-gateway-api';
+import {
+  adminModelGatewayApi,
+  type AdminAsyncJobDto,
+  type AdminAsyncJobHandleDto,
+  type AdminModelAssetDto,
+} from '../../../api/model-gateway-api';
+import {
+  buildAsyncJobPlaygroundSummary,
+  PlaygroundExecutionSummaryBar,
+} from '../PlaygroundExecutionSummaryBar';
 
 export interface VideoGenPlaygroundProps {
   readonly target: ModelTarget;
   readonly config?: Partial<VideoGenModelConfig>;
+  readonly modelsByKey?: ReadonlyMap<string, AdminModelAssetDto>;
   readonly onCloseDrawer?: () => void;
 }
 
@@ -32,7 +42,12 @@ function fileToDataUrl(file: File): Promise<string> {
 }
 
 /** 视频生成上下文试跑面板（按模型 config_json 条件展示分辨率/时长/首尾帧/原生音效） */
-export function VideoGenPlayground({ target, config, onCloseDrawer }: VideoGenPlaygroundProps) {
+export function VideoGenPlayground({
+  target,
+  config,
+  modelsByKey,
+  onCloseDrawer,
+}: VideoGenPlaygroundProps) {
   const resolutions = config?.supportedResolutions?.length ? config.supportedResolutions : ['720p'];
   const durations = config?.supportedDurations?.length ? config.supportedDurations : [5];
   const supportsFirstFrame = config?.supportsFirstFrame ?? true;
@@ -48,6 +63,7 @@ export function VideoGenPlayground({ target, config, onCloseDrawer }: VideoGenPl
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
+  const [jobHandle, setJobHandle] = useState<AdminAsyncJobHandleDto | null>(null);
   const [jobDetail, setJobDetail] = useState<AdminAsyncJobDto | null>(null);
 
   useEffect(() => {
@@ -78,6 +94,7 @@ export function VideoGenPlayground({ target, config, onCloseDrawer }: VideoGenPl
     if (!prompt.trim()) return;
     setSubmitting(true);
     setError(null);
+    setJobHandle(null);
     setJobDetail(null);
     try {
       const handle = await adminModelGatewayApi.playgroundMediaVideo({
@@ -89,6 +106,7 @@ export function VideoGenPlayground({ target, config, onCloseDrawer }: VideoGenPl
         firstFrameUrl: firstFrames[0]?.previewUrl,
         lastFrameUrl: lastFrames[0]?.previewUrl,
       });
+      setJobHandle(handle);
       setJobId(handle.jobId);
     } catch (err) {
       setError(err instanceof Error ? err.message : '提交视频生成试跑失败');
@@ -213,6 +231,9 @@ export function VideoGenPlayground({ target, config, onCloseDrawer }: VideoGenPl
 
       {jobId ? (
         <div className="space-y-3">
+          <PlaygroundExecutionSummaryBar
+            summary={buildAsyncJobPlaygroundSummary(target, jobHandle, jobDetail, modelsByKey)}
+          />
           <InlineCallout tone="info">
             任务已提交至后台队列处理，可留在当前页等待成品，或关闭抽屉后在「异步任务」中查看进度。
           </InlineCallout>

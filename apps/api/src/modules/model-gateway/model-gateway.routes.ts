@@ -50,13 +50,32 @@ const CreateProviderBodySchema = z
     preset: ModelProviderPresetSchema.default('custom'),
     protocol: ModelWireProtocolSchema,
     baseUrl: z.string().trim().url('请输入合法的 HTTP/HTTPS 地址'),
-    apiKey: z.string().trim(),
+    apiKey: z.string().trim().optional(),
+    reuseCredentialFromProviderId: ModelProviderIdSchema.optional(),
+    verifiedProbeLatencyMs: z.coerce.number().int().min(0).max(120_000).optional(),
     customHeaders: z.record(z.string(), z.string()).optional(),
     defaultTimeoutMs: z.coerce.number().int().min(3_000).max(120_000).optional(),
   })
   .superRefine((val, ctx) => {
     const allowEmptyKey = MODEL_PROTOCOL_MANIFEST[val.protocol].allowEmptyApiKey;
-    if (!allowEmptyKey && val.apiKey.length < 4) {
+    if (!val.reuseCredentialFromProviderId && !allowEmptyKey && (val.apiKey ?? '').length < 4) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['apiKey'], message: 'API Key 不能为空且不少于 4 位' });
+    }
+  });
+
+const ProbeProviderDraftBodySchema = z
+  .object({
+    preset: ModelProviderPresetSchema.default('custom'),
+    protocol: ModelWireProtocolSchema,
+    baseUrl: z.string().trim().url('请输入合法的 HTTP/HTTPS 地址'),
+    apiKey: z.string().trim().optional(),
+    reuseCredentialFromProviderId: ModelProviderIdSchema.optional(),
+    customHeaders: z.record(z.string(), z.string()).optional(),
+    defaultTimeoutMs: z.coerce.number().int().min(3_000).max(120_000).optional(),
+  })
+  .superRefine((val, ctx) => {
+    const allowEmptyKey = MODEL_PROTOCOL_MANIFEST[val.protocol].allowEmptyApiKey;
+    if (!val.reuseCredentialFromProviderId && !allowEmptyKey && (val.apiKey ?? '').length < 4) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['apiKey'], message: 'API Key 不能为空且不少于 4 位' });
     }
   });
@@ -231,6 +250,12 @@ export function registerAdminModelGatewayRoutes(
   const readGuard = deps.guards.requireAdminAuth({ permission: 'admin.model_gateway.read' });
   const manageGuard = deps.guards.requireAdminAuth({ permission: 'admin.model_gateway.manage' });
 
+  // 0. 网关就绪度聚合
+  app.get('/model-gateway/readiness', { preHandler: [readGuard] }, async (req) => {
+    const data = await deps.service.getReadiness();
+    return ApiResult.ok(data, req.traceId);
+  });
+
   // 1. 运行纵览大盘与调用明细
   app.get('/model-gateway/overview/metrics', { preHandler: [readGuard] }, async (req) => {
     const q = z
@@ -326,6 +351,12 @@ export function registerAdminModelGatewayRoutes(
 
   app.get('/model-gateway/providers', { preHandler: [readGuard] }, async (req) => {
     const data = await deps.service.listProviders();
+    return ApiResult.ok(data, req.traceId);
+  });
+
+  app.post('/model-gateway/providers/probe-draft', { preHandler: [manageGuard] }, async (req) => {
+    const body = ProbeProviderDraftBodySchema.parse(req.body);
+    const data = await deps.service.probeProviderDraft(req.tenantContext!, body);
     return ApiResult.ok(data, req.traceId);
   });
 

@@ -32,7 +32,12 @@ import {
   TextInput,
   type UploadedFile,
 } from '@lingshu/ui';
-import { adminModelGatewayApi } from '../../api/model-gateway-api';
+import { adminModelGatewayApi, type AdminModelAssetDto } from '../../api/model-gateway-api';
+import {
+  buildPlaygroundSummary,
+  PlaygroundExecutionSummaryBar,
+  type PlaygroundExecutionSummary,
+} from './PlaygroundExecutionSummaryBar';
 import { ImageGenPlayground } from './playground/ImageGenPlayground';
 import { VideoGenPlayground } from './playground/VideoGenPlayground';
 import { AsrPlayground } from './playground/AsrPlayground';
@@ -45,6 +50,7 @@ export interface ModelPlaygroundDrawerProps {
   readonly targetLabel: string;
   readonly modelType?: ModelType;
   readonly configJson?: ModelConfigJson;
+  readonly modelsByKey?: ReadonlyMap<string, AdminModelAssetDto>;
 }
 
 type PlaygroundMode = 'stream' | 'jev' | 'embedding' | 'rerank' | 'ocr' | 'moderation';
@@ -106,6 +112,7 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
   const [turns, setTurns] = useState<readonly PlaygroundTurn[]>([]);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [executionSummary, setExecutionSummary] = useState<PlaygroundExecutionSummary | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   // Jev 状态
@@ -175,6 +182,7 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
   useEffect(() => {
     if (!props.open) return;
     setError(null);
+    setExecutionSummary(null);
     setModResult(null);
     setModImageUrl('');
     setModFileUrl('');
@@ -200,6 +208,7 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
     setRerankResult([]);
     setOcrResult(null);
     setModResult(null);
+    setExecutionSummary(null);
     setError(null);
   }
 
@@ -223,6 +232,7 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
           calibrated: res.calibrated,
           reason: res.degradedReason ? `${res.reason}（${res.degradedReason}）` : res.reason,
         });
+        setExecutionSummary(buildPlaygroundSummary(props.target, res.meta, res.billingSummary, props.modelsByKey));
       } catch (err) {
         setError(err instanceof Error ? err.message : '智能判定试跑失败');
       } finally {
@@ -270,7 +280,15 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
               type?: string;
               delta?: string;
               message?: string;
-              meta?: { modelKey: string; latencyMs: number; ttftMs?: number };
+              meta?: {
+                modelKey: string;
+                latencyMs: number;
+                ttftMs?: number;
+                attempts?: readonly import('@lingshu/shared').ModelAttemptTrace[];
+                resolvedTier?: 'fast' | 'pro' | null;
+                tierDecisionSource?: string | null;
+              };
+              billingSummary?: { costCnyMicros?: number; chargedPoints?: number };
             };
             if (evt.type === 'text-delta' && evt.delta) {
               setTurns((prev) => prev.map((t) => (t.id === assistantId ? { ...t, content: t.content + evt.delta } : t)));
@@ -278,8 +296,10 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
               setTurns((prev) =>
                 prev.map((t) => (t.id === assistantId ? { ...t, reasoning: (t.reasoning ?? '') + evt.delta } : t)),
               );
-            } else if (evt.type === 'finish' && evt.meta) {
-              const displayModel = evt.meta.modelKey.split('.').slice(2).join('.') || evt.meta.modelKey;
+            } else if ((evt.type === 'finish' || evt.type === 'done') && evt.meta) {
+              const built = buildPlaygroundSummary(props.target, evt.meta, evt.billingSummary, props.modelsByKey);
+              setExecutionSummary(built);
+              const displayModel = built?.modelDisplayName ?? evt.meta.modelKey;
               const summary = `命中模型 ${displayModel} · 首字 ${evt.meta.ttftMs ?? '-'} ms · 总耗时 ${evt.meta.latencyMs} ms`;
               setTurns((prev) =>
                 prev.map((t) => (t.id === assistantId ? { ...t, streaming: false, meta: summary } : t)),
@@ -343,6 +363,7 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
           costCnyMicros: res.billingSummary?.costCnyMicros ?? 0,
           latencyMs: res.meta.latencyMs,
         });
+        setExecutionSummary(buildPlaygroundSummary(props.target, res.meta, res.billingSummary, props.modelsByKey));
       } else if (mode === 'rerank') {
         const docs = rerankDocsText
           .split('\n')
@@ -353,6 +374,7 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
           ac.signal,
         );
         setRerankResult(res.results);
+        setExecutionSummary(buildPlaygroundSummary(props.target, res.meta, res.billingSummary, props.modelsByKey));
       } else if (mode === 'ocr') {
         const res = await adminModelGatewayApi.playgroundOcr(
           ocrFilePayload
@@ -372,6 +394,7 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
           engineType: res.engineType,
           latencyMs: res.meta.latencyMs,
         });
+        setExecutionSummary(buildPlaygroundSummary(props.target, res.meta, res.billingSummary, props.modelsByKey));
       } else if (mode === 'moderation') {
         const res = await adminModelGatewayApi.playgroundModeration(
           {
@@ -391,6 +414,7 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
           upstreamRequestId: res.upstreamRequestId,
           latencyMs: res.meta.latencyMs,
         });
+        setExecutionSummary(buildPlaygroundSummary(props.target, res.meta, res.billingSummary, props.modelsByKey));
       }
     } catch (err) {
       if (!(err instanceof DOMException && err.name === 'AbortError')) {
@@ -420,23 +444,27 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
         <ImageGenPlayground
           target={props.target}
           config={props.configJson as Partial<ImageGenModelConfig> | undefined}
+          modelsByKey={props.modelsByKey}
           onCloseDrawer={() => props.onOpenChange(false)}
         />
       ) : props.target && props.modelType === 'video_gen' ? (
         <VideoGenPlayground
           target={props.target}
           config={props.configJson as Partial<VideoGenModelConfig> | undefined}
+          modelsByKey={props.modelsByKey}
           onCloseDrawer={() => props.onOpenChange(false)}
         />
       ) : props.target && props.modelType === 'asr' ? (
         <AsrPlayground
           target={props.target}
           config={props.configJson as Partial<AsrModelConfig> | undefined}
+          modelsByKey={props.modelsByKey}
         />
       ) : props.target && props.modelType === 'tts' ? (
         <TtsPlayground
           target={props.target}
           config={props.configJson as Partial<TtsModelConfig> | undefined}
+          modelsByKey={props.modelsByKey}
         />
       ) : (
       <div className="flex h-full min-h-[520px] flex-col gap-3">
@@ -464,6 +492,7 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
         </div>
 
         {error ? <InlineCallout tone="error">{error}</InlineCallout> : null}
+        <PlaygroundExecutionSummaryBar summary={executionSummary} />
 
         {mode === 'stream' || mode === 'jev' ? (
           <>

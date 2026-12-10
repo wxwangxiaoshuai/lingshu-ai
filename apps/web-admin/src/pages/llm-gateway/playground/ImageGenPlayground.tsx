@@ -11,11 +11,21 @@ import {
   Text,
   Textarea,
 } from '@lingshu/ui';
-import { adminModelGatewayApi, type AdminAsyncJobDto } from '../../../api/model-gateway-api';
+import {
+  adminModelGatewayApi,
+  type AdminAsyncJobDto,
+  type AdminAsyncJobHandleDto,
+  type AdminModelAssetDto,
+} from '../../../api/model-gateway-api';
+import {
+  buildAsyncJobPlaygroundSummary,
+  PlaygroundExecutionSummaryBar,
+} from '../PlaygroundExecutionSummaryBar';
 
 export interface ImageGenPlaygroundProps {
   readonly target: ModelTarget;
   readonly config?: Partial<ImageGenModelConfig>;
+  readonly modelsByKey?: ReadonlyMap<string, AdminModelAssetDto>;
   readonly onCloseDrawer?: () => void;
 }
 
@@ -26,7 +36,12 @@ const QUALITY_LABELS: Record<string, string> = {
 };
 
 /** 图像生成上下文试跑面板（选项 100% 由目标模型 config_json 驱动） */
-export function ImageGenPlayground({ target, config, onCloseDrawer }: ImageGenPlaygroundProps) {
+export function ImageGenPlayground({
+  target,
+  config,
+  modelsByKey,
+  onCloseDrawer,
+}: ImageGenPlaygroundProps) {
   const sizes = config?.supportedSizes?.length ? config.supportedSizes : ['1024x1024'];
   const ratios = config?.supportedAspectRatios?.length ? config.supportedAspectRatios : ['1:1', '16:9', '9:16'];
   const maxN = config?.maxImagesPerCall ?? 4;
@@ -42,6 +57,7 @@ export function ImageGenPlayground({ target, config, onCloseDrawer }: ImageGenPl
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
+  const [jobHandle, setJobHandle] = useState<AdminAsyncJobHandleDto | null>(null);
   const [jobDetail, setJobDetail] = useState<AdminAsyncJobDto | null>(null);
 
   useEffect(() => {
@@ -72,6 +88,7 @@ export function ImageGenPlayground({ target, config, onCloseDrawer }: ImageGenPl
     if (!prompt.trim()) return;
     setSubmitting(true);
     setError(null);
+    setJobHandle(null);
     setJobDetail(null);
     try {
       const handle = await adminModelGatewayApi.playgroundMediaImage({
@@ -82,6 +99,7 @@ export function ImageGenPlayground({ target, config, onCloseDrawer }: ImageGenPl
         quality,
         n: Number(n),
       });
+      setJobHandle(handle);
       setJobId(handle.jobId);
     } catch (err) {
       setError(err instanceof Error ? err.message : '提交图像生成试跑失败');
@@ -165,6 +183,9 @@ export function ImageGenPlayground({ target, config, onCloseDrawer }: ImageGenPl
 
       {jobId ? (
         <div className="space-y-3">
+          <PlaygroundExecutionSummaryBar
+            summary={buildAsyncJobPlaygroundSummary(target, jobHandle, jobDetail, modelsByKey)}
+          />
           <InlineCallout tone="info">
             任务已提交至后台队列处理，可留在当前页等待成品，或关闭抽屉后在「异步任务」中查看进度。
           </InlineCallout>

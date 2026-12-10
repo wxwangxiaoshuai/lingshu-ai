@@ -12,15 +12,21 @@ import {
   Textarea,
   TextInput,
 } from '@lingshu/ui';
-import { adminModelGatewayApi } from '../../../api/model-gateway-api';
+import { adminModelGatewayApi, type AdminModelAssetDto } from '../../../api/model-gateway-api';
+import {
+  buildPlaygroundSummary,
+  PlaygroundExecutionSummaryBar,
+  type PlaygroundExecutionSummary,
+} from '../PlaygroundExecutionSummaryBar';
 
 export interface TtsPlaygroundProps {
   readonly target: ModelTarget;
   readonly config?: Partial<TtsModelConfig>;
+  readonly modelsByKey?: ReadonlyMap<string, AdminModelAssetDto>;
 }
 
 /** 语音合成上下文试跑面板（下拉渲染目标模型 voiceCatalog，并支持透传自定义音色 ID） */
-export function TtsPlayground({ target, config }: TtsPlaygroundProps) {
+export function TtsPlayground({ target, config, modelsByKey }: TtsPlaygroundProps) {
   const catalog = config?.voiceCatalog ?? [];
   const allowCustomVoiceId = config?.allowCustomVoiceId ?? true;
   const formats = config?.supportedFormats?.length ? config.supportedFormats : ['mp3', 'wav'];
@@ -39,11 +45,13 @@ export function TtsPlayground({ target, config }: TtsPlaygroundProps) {
     voiceId: string;
     billingSummary?: { costCnyMicros: number };
   } | null>(null);
+  const [summary, setSummary] = useState<PlaygroundExecutionSummary | null>(null);
 
   async function handleRun() {
     if (!text.trim()) return;
     setRunning(true);
     setError(null);
+    setSummary(null);
     try {
       const effectiveVoiceId = customVoiceId.trim() || selectedVoice || undefined;
       const res = await adminModelGatewayApi.playgroundSpeechTts({
@@ -54,6 +62,7 @@ export function TtsPlayground({ target, config }: TtsPlaygroundProps) {
         format: format as 'mp3' | 'wav' | 'pcm' | 'opus' | 'aac' | 'flac',
       });
       setResult(res);
+      setSummary(buildPlaygroundSummary(target, res.meta, res.billingSummary, modelsByKey));
     } catch (err) {
       setError(err instanceof Error ? err.message : '语音合成试跑失败');
     } finally {
@@ -136,6 +145,8 @@ export function TtsPlayground({ target, config }: TtsPlaygroundProps) {
       </Button>
 
       {error ? <InlineCallout tone="error">{error}</InlineCallout> : null}
+
+      <PlaygroundExecutionSummaryBar summary={summary} />
 
       {result ? (
         <Surface tone="subtle" padding="md" radius="lg" className="space-y-3">

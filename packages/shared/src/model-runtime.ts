@@ -476,6 +476,8 @@ export interface ModelConfigFieldManifest {
     | 'boolean'
     | 'bps_map'
     | 'voice_catalog';
+  /** 字段披露层级：缺省为 basic，低频规格标为 advanced 收纳至折叠区 */
+  readonly fieldGroup?: 'basic' | 'advanced';
   readonly required?: boolean;
   readonly defaultValue?: unknown;
   readonly min?: number;
@@ -546,11 +548,11 @@ export const MODEL_TYPE_MANIFEST: Record<ModelType, ModelTypeManifest> = {
     hasOutputTokens: false,
     supportsPromptCache: false,
     fields: [
-      { key: 'maxInputTokens', label: '上下文长度（Token）', widget: 'number', required: true, defaultValue: 8_192, min: 128, max: 131_072 },
-      { key: 'defaultDimensions', label: '默认向量维度', widget: 'number', required: true, defaultValue: 1024, min: 64, max: 8192 },
-      { key: 'supportedDimensions', label: '支持维度列表', widget: 'number_list', required: true, defaultValue: [1024], placeholder: '如 1024, 1536…' },
-      { key: 'maxBatchSize', label: '单批最大条数', widget: 'number', required: true, defaultValue: 32, min: 1, max: 256 },
-      { key: 'embeddingFamily', label: '向量家族标识（可选）', widget: 'text', placeholder: '同开源模型多渠道容灾时填写，如 bge-m3…' },
+      { key: 'maxInputTokens', label: '上下文长度（Token）', widget: 'number', fieldGroup: 'basic', required: true, defaultValue: 8_192, min: 128, max: 131_072 },
+      { key: 'defaultDimensions', label: '默认向量维度', widget: 'number', fieldGroup: 'basic', required: true, defaultValue: 1024, min: 64, max: 8192 },
+      { key: 'supportedDimensions', label: '支持维度列表', widget: 'number_list', fieldGroup: 'advanced', required: true, defaultValue: [1024], placeholder: '如 1024, 1536…' },
+      { key: 'maxBatchSize', label: '单批最大条数', widget: 'number', fieldGroup: 'advanced', required: true, defaultValue: 32, min: 1, max: 256 },
+      { key: 'embeddingFamily', label: '向量家族标识（可选）', widget: 'text', fieldGroup: 'advanced', placeholder: '同开源模型多渠道容灾时填写，如 bge-m3…' },
     ],
   },
   rerank: {
@@ -580,8 +582,8 @@ export const MODEL_TYPE_MANIFEST: Record<ModelType, ModelTypeManifest> = {
     hasOutputTokens: true,
     supportsPromptCache: false,
     fields: [
-      { key: 'maxPagesPerCall', label: '单次最大解析页数', widget: 'number', required: true, defaultValue: 20, min: 1, max: 200 },
-      { key: 'supportedMimeTypes', label: '支持文件格式', widget: 'string_list', required: true, defaultValue: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'] },
+      { key: 'maxPagesPerCall', label: '单次最大解析页数', widget: 'number', fieldGroup: 'basic', required: true, defaultValue: 20, min: 1, max: 200 },
+      { key: 'supportedMimeTypes', label: '支持文件格式', widget: 'string_list', fieldGroup: 'advanced', required: true, defaultValue: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'] },
     ],
   },
   moderation: {
@@ -611,12 +613,12 @@ export const MODEL_TYPE_MANIFEST: Record<ModelType, ModelTypeManifest> = {
     hasOutputTokens: false,
     supportsPromptCache: false,
     fields: [
-      { key: 'supportedSizes', label: '支持输出尺寸', widget: 'string_list', required: true, defaultValue: ['1024x1024'], placeholder: '如 1024x1024, 1280x720…' },
-      { key: 'supportedAspectRatios', label: '支持画幅比例', widget: 'string_list', required: true, defaultValue: ['1:1', '16:9', '9:16'] },
-      { key: 'maxImagesPerCall', label: '单次最大出图张数', widget: 'number', required: true, defaultValue: 4, min: 1, max: 4 },
-      { key: 'maxReferenceImages', label: '最大参考图张数', widget: 'number', required: true, defaultValue: 0, min: 0, max: 8 },
-      { key: 'supportsEdit', label: '支持局部编辑/图生图', widget: 'boolean', defaultValue: false },
-      { key: 'qualityMultipliers', label: '画质档位计费倍率', widget: 'bps_map', defaultValue: { standard: 10_000 } },
+      { key: 'supportedSizes', label: '支持输出尺寸', widget: 'string_list', fieldGroup: 'basic', required: true, defaultValue: ['1024x1024'], placeholder: '如 1024x1024, 1280x720…' },
+      { key: 'maxImagesPerCall', label: '单次最大出图张数', widget: 'number', fieldGroup: 'basic', required: true, defaultValue: 4, min: 1, max: 4 },
+      { key: 'supportedAspectRatios', label: '支持画幅比例', widget: 'string_list', fieldGroup: 'advanced', required: true, defaultValue: ['1:1', '16:9', '9:16'] },
+      { key: 'maxReferenceImages', label: '最大参考图张数', widget: 'number', fieldGroup: 'advanced', required: true, defaultValue: 0, min: 0, max: 8 },
+      { key: 'supportsEdit', label: '支持局部编辑/图生图', widget: 'boolean', fieldGroup: 'advanced', defaultValue: false },
+      { key: 'qualityMultipliers', label: '画质档位计费倍率', widget: 'bps_map', fieldGroup: 'advanced', defaultValue: { standard: 10_000 } },
     ],
   },
   video_gen: {
@@ -631,14 +633,14 @@ export const MODEL_TYPE_MANIFEST: Record<ModelType, ModelTypeManifest> = {
     hasOutputTokens: false,
     supportsPromptCache: false,
     fields: [
-      { key: 'supportedResolutions', label: '支持视频分辨率', widget: 'string_list', required: true, defaultValue: ['720p'] },
-      { key: 'supportedDurations', label: '支持生成时长（秒）', widget: 'number_list', required: true, defaultValue: [5] },
-      { key: 'supportedAspectRatios', label: '支持画幅比例', widget: 'string_list', required: true, defaultValue: ['16:9', '9:16', '1:1'] },
-      { key: 'supportsFirstFrame', label: '支持首帧参考图', widget: 'boolean', defaultValue: true },
-      { key: 'supportsLastFrame', label: '支持尾帧参考图', widget: 'boolean', defaultValue: false },
-      { key: 'supportsAudio', label: '支持原生音画同步', widget: 'boolean', defaultValue: false },
-      { key: 'resolutionMultipliers', label: '分辨率计费倍率', widget: 'bps_map', defaultValue: { '720p': 10_000 } },
-      { key: 'audioMultiplier', label: '原生音效附加倍率（万分比）', widget: 'number', defaultValue: 15_000, min: 1_000, max: 500_000 },
+      { key: 'supportedResolutions', label: '支持视频分辨率', widget: 'string_list', fieldGroup: 'basic', required: true, defaultValue: ['720p'] },
+      { key: 'supportedDurations', label: '支持生成时长（秒）', widget: 'number_list', fieldGroup: 'basic', required: true, defaultValue: [5] },
+      { key: 'supportedAspectRatios', label: '支持画幅比例', widget: 'string_list', fieldGroup: 'advanced', required: true, defaultValue: ['16:9', '9:16', '1:1'] },
+      { key: 'supportsFirstFrame', label: '支持首帧参考图', widget: 'boolean', fieldGroup: 'advanced', defaultValue: true },
+      { key: 'supportsLastFrame', label: '支持尾帧参考图', widget: 'boolean', fieldGroup: 'advanced', defaultValue: false },
+      { key: 'supportsAudio', label: '支持原生音画同步', widget: 'boolean', fieldGroup: 'advanced', defaultValue: false },
+      { key: 'resolutionMultipliers', label: '分辨率计费倍率', widget: 'bps_map', fieldGroup: 'advanced', defaultValue: { '720p': 10_000 } },
+      { key: 'audioMultiplier', label: '原生音效附加倍率（万分比）', widget: 'number', fieldGroup: 'advanced', defaultValue: 15_000, min: 1_000, max: 500_000 },
     ],
   },
   asr: {
@@ -653,11 +655,11 @@ export const MODEL_TYPE_MANIFEST: Record<ModelType, ModelTypeManifest> = {
     hasOutputTokens: false,
     supportsPromptCache: false,
     fields: [
-      { key: 'supportedFormats', label: '支持音频格式', widget: 'string_list', required: true, defaultValue: ['mp3', 'wav', 'm4a', 'mp4'] },
-      { key: 'maxSyncDurationSeconds', label: '同步转写最大时长（秒）', widget: 'number', required: true, defaultValue: 60, min: 10, max: 60 },
-      { key: 'maxAsyncDurationSeconds', label: '异步转写最大时长（秒）', widget: 'number', required: true, defaultValue: 3600, min: 60, max: 7200 },
-      { key: 'supportsDiarization', label: '支持说话人分离', widget: 'boolean', defaultValue: false },
-      { key: 'supportsHotwords', label: '支持行业热词增强', widget: 'boolean', defaultValue: true },
+      { key: 'maxAsyncDurationSeconds', label: '异步转写最大时长（秒）', widget: 'number', fieldGroup: 'basic', required: true, defaultValue: 3600, min: 60, max: 7200 },
+      { key: 'supportsDiarization', label: '支持说话人分离', widget: 'boolean', fieldGroup: 'basic', defaultValue: false },
+      { key: 'supportedFormats', label: '支持音频格式', widget: 'string_list', fieldGroup: 'advanced', required: true, defaultValue: ['mp3', 'wav', 'm4a', 'mp4'] },
+      { key: 'maxSyncDurationSeconds', label: '同步转写最大时长（秒）', widget: 'number', fieldGroup: 'advanced', required: true, defaultValue: 60, min: 10, max: 60 },
+      { key: 'supportsHotwords', label: '支持行业热词增强', widget: 'boolean', fieldGroup: 'advanced', defaultValue: true },
     ],
   },
   tts: {
@@ -672,16 +674,17 @@ export const MODEL_TYPE_MANIFEST: Record<ModelType, ModelTypeManifest> = {
     hasOutputTokens: false,
     supportsPromptCache: false,
     fields: [
-      { key: 'voiceCatalog', label: '可用音色清单', widget: 'voice_catalog', defaultValue: [] },
-      { key: 'defaultVoice', label: '默认音色标识', widget: 'text', defaultValue: '', placeholder: '如 longanyang、Cherry、alloy…' },
-      { key: 'allowCustomVoiceId', label: '允许透传自定义音色标识', widget: 'boolean', defaultValue: true },
-      { key: 'supportedFormats', label: '支持输出音频格式', widget: 'string_list', required: true, defaultValue: ['mp3', 'wav'] },
-      { key: 'maxSyncChars', label: '同步合成最大字符数', widget: 'number', required: true, defaultValue: 2_000, min: 100, max: 10_000 },
-      { key: 'maxAsyncChars', label: '异步合成最大字符数', widget: 'number', required: true, defaultValue: 50_000, min: 1_000, max: 100_000 },
+      { key: 'defaultVoice', label: '默认音色标识', widget: 'text', fieldGroup: 'basic', defaultValue: '', placeholder: '如 longanyang、Cherry、alloy…' },
+      { key: 'supportedFormats', label: '支持输出音频格式', widget: 'string_list', fieldGroup: 'basic', required: true, defaultValue: ['mp3', 'wav'] },
+      { key: 'voiceCatalog', label: '可用音色清单', widget: 'voice_catalog', fieldGroup: 'advanced', defaultValue: [] },
+      { key: 'allowCustomVoiceId', label: '允许透传自定义音色标识', widget: 'boolean', fieldGroup: 'advanced', defaultValue: true },
+      { key: 'maxSyncChars', label: '同步合成最大字符数', widget: 'number', fieldGroup: 'advanced', required: true, defaultValue: 2_000, min: 100, max: 10_000 },
+      { key: 'maxAsyncChars', label: '异步合成最大字符数', widget: 'number', fieldGroup: 'advanced', required: true, defaultValue: 50_000, min: 1_000, max: 100_000 },
       {
         key: 'charCountMode',
         label: '字符计量口径',
         widget: 'select',
+        fieldGroup: 'advanced',
         required: true,
         defaultValue: 'unicode',
         options: [

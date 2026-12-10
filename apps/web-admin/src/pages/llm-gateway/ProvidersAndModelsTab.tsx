@@ -45,8 +45,15 @@ import {
 import { PricingMeterFormDrawer } from '../../components/pricing/PricingMeterFormDrawer';
 import { ModelAssetFormDrawer } from './ModelAssetFormDrawer';
 import { ProviderDetailDrawer } from './ProviderDetailDrawer';
+import { ProviderSetupWizardDrawer } from './ProviderSetupWizardDrawer';
 
 export interface ProvidersAndModelsTabProps {
+  readonly initialSubTab?: 'providers' | 'models';
+  readonly initialPricingFilter?: 'all' | 'unpriced';
+  readonly focusUnhealthyProviders?: boolean;
+  readonly focusSeq?: number;
+  readonly onGatewayMutated?: () => void;
+  readonly onGoToProfiles?: () => void;
   readonly onOpenPlayground: (
     target: ModelTarget,
     label: string,
@@ -108,21 +115,39 @@ function formatModelSpecSummary(r: AdminModelAssetDto): string {
 }
 
 /** Tab 3：渠道与模型（模型渠道卡片视图 / 全部模型表格视图 + 一键同步 + 模型上下文编辑 + 原位配价） */
-export function ProvidersAndModelsTab({ onOpenPlayground }: ProvidersAndModelsTabProps) {
+export function ProvidersAndModelsTab({
+  initialSubTab,
+  initialPricingFilter,
+  focusUnhealthyProviders,
+  focusSeq,
+  onGatewayMutated,
+  onGoToProfiles,
+  onOpenPlayground,
+}: ProvidersAndModelsTabProps) {
   const { user } = useAdminSession();
   const canManageGateway = Boolean(user && hasPermission(user.role, 'admin.model_gateway.manage'));
   const canManagePricing = Boolean(user && hasPermission(user.role, 'admin.pricing.manage'));
 
-  const [subTab, setSubTab] = useState<'providers' | 'models'>('providers');
+  const [subTab, setSubTab] = useState<'providers' | 'models'>(initialSubTab ?? 'providers');
   const [providerTypeFilter, setProviderTypeFilter] = useState<'all' | ModelType>('all');
+  const [providerHealthFilter, setProviderHealthFilter] = useState<'all' | 'unhealthy'>('all');
   const [modelTypeFilter, setModelTypeFilter] = useState<'all' | ModelType>('all');
+  const [pricingFilter, setPricingFilter] = useState<'all' | 'unpriced'>(initialPricingFilter ?? 'all');
   const [providers, setProviders] = useState<readonly AdminModelProviderDto[]>([]);
   const [models, setModels] = useState<readonly AdminModelAssetDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const [wizardOpen, setWizardOpen] = useState(false);
   const [providerDrawerOpen, setProviderDrawerOpen] = useState(false);
   const [editingProvider, setEditingProvider] = useState<AdminModelProviderDto | null>(null);
+
+  useEffect(() => {
+    if (!focusSeq) return;
+    if (initialSubTab) setSubTab(initialSubTab);
+    if (initialPricingFilter) setPricingFilter(initialPricingFilter);
+    setProviderHealthFilter(focusUnhealthyProviders ? 'unhealthy' : 'all');
+  }, [focusSeq, initialSubTab, initialPricingFilter, focusUnhealthyProviders]);
 
   const [pricingDrawerOpen, setPricingDrawerOpen] = useState(false);
   const [pricingEditingMeter, setPricingEditingMeter] = useState<PricingMeterEntity | null>(null);
@@ -168,6 +193,7 @@ export function ProvidersAndModelsTab({ onOpenPlayground }: ProvidersAndModelsTa
         toast.error(res.errorReason ?? '渠道探活失败');
       }
       void loadData();
+      onGatewayMutated?.();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '探活请求异常');
     }
@@ -353,12 +379,9 @@ export function ProvidersAndModelsTab({ onOpenPlayground }: ProvidersAndModelsTa
               <Button
                 type="button"
                 variant="primary"
-                onClick={() => {
-                  setEditingProvider(null);
-                  setProviderDrawerOpen(true);
-                }}
+                onClick={() => setWizardOpen(true)}
               >
-                新增渠道
+                接入新渠道
               </Button>
             ) : (
               <Button
@@ -385,28 +408,58 @@ export function ProvidersAndModelsTab({ onOpenPlayground }: ProvidersAndModelsTa
         !loading && providers.length === 0 ? (
           <EmptyState
             title="尚未接入任何上游模型渠道"
-            description="点击右上角「新增渠道」选择预设供应商，填写访问密钥即可快速连通。"
+            description="点击「接入新渠道」按步骤完成探活、挂载模型、快捷配价与试跑验证。"
+            action={
+              canManageGateway ? (
+                <Button type="button" variant="primary" onClick={() => setWizardOpen(true)}>
+                  接入新渠道
+                </Button>
+              ) : undefined
+            }
           />
         ) : (
           <div className="space-y-3">
-            <SegmentedControl
-              aria-label="按渠道服务类型筛选"
-              size="sm"
-              value={providerTypeFilter}
-              onValueChange={(v) => setProviderTypeFilter(v as 'all' | ModelType)}
-              options={[
-                { value: 'all', label: `全部 (${providers.length})` },
-                ...MODEL_TYPES.map((t) => ({
-                  value: t,
-                  label: `${t === 'realtime_voice' ? '实时语音' : MODEL_TYPE_LABELS[t]} (${providers.filter((p) => MODEL_PROTOCOL_MANIFEST[p.protocol].serviceType === t).length})`,
-                })),
-              ]}
-            />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <SegmentedControl
+                aria-label="按渠道服务类型筛选"
+                size="sm"
+                value={providerTypeFilter}
+                onValueChange={(v) => setProviderTypeFilter(v as 'all' | ModelType)}
+                options={[
+                  { value: 'all', label: `全部 (${providers.length})` },
+                  ...MODEL_TYPES.map((t) => ({
+                    value: t,
+                    label: `${t === 'realtime_voice' ? '实时语音' : MODEL_TYPE_LABELS[t]} (${providers.filter((p) => MODEL_PROTOCOL_MANIFEST[p.protocol].serviceType === t).length})`,
+                  })),
+                ]}
+              />
+              <SegmentedControl
+                aria-label="按渠道健康态筛选"
+                size="sm"
+                value={providerHealthFilter}
+                onValueChange={(v) => setProviderHealthFilter(v as 'all' | 'unhealthy')}
+                options={[
+                  { value: 'all', label: '全部状态' },
+                  {
+                    value: 'unhealthy',
+                    label: `异常/未探活 (${providers.filter((p) => p.status === 'ACTIVE' && (p.lastProbeStatus === 'FAILED' || p.lastProbeStatus === null)).length})`,
+                  },
+                ]}
+              />
+            </div>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-              {(providerTypeFilter === 'all'
-                ? providers
-                : providers.filter((p) => MODEL_PROTOCOL_MANIFEST[p.protocol].serviceType === providerTypeFilter)
-              ).map((p) => (
+              {providers
+                .filter((p) =>
+                  providerTypeFilter === 'all'
+                    ? true
+                    : MODEL_PROTOCOL_MANIFEST[p.protocol].serviceType === providerTypeFilter,
+                )
+                .filter((p) =>
+                  providerHealthFilter === 'all'
+                    ? true
+                    : p.status === 'ACTIVE' && (p.lastProbeStatus === 'FAILED' || p.lastProbeStatus === null),
+                )
+                .map((p) => (
                 <Card key={p.id} padding="md" className="flex flex-col justify-between gap-4">
                   <div className="space-y-2.5">
                     <div className="flex items-start justify-between gap-2">
@@ -427,6 +480,9 @@ export function ProvidersAndModelsTab({ onOpenPlayground }: ProvidersAndModelsTa
                       <Tag tone="blue">{MODEL_PROTOCOL_MANIFEST[p.protocol].groupLabel}</Tag>
                       <Tag tone="gray">{MODEL_PROTOCOL_LABELS[p.protocol]}</Tag>
                       <Tag tone="wathet">已挂载 {p.modelCount} 个{p.protocol === 'moderation_aliyun' ? '审核服务' : '模型'}</Tag>
+                      {(p.unpricedModelCount ?? 0) > 0 ? (
+                        <Tag tone="orange">待配价 {p.unpricedModelCount}</Tag>
+                      ) : null}
                     </div>
 
                     <div className="space-y-1">
@@ -460,23 +516,44 @@ export function ProvidersAndModelsTab({ onOpenPlayground }: ProvidersAndModelsTa
         )
       ) : (
         <div className="space-y-3">
-          <SegmentedControl
-            aria-label="按模型主类型筛选"
-            size="sm"
-            value={modelTypeFilter}
-            onValueChange={(v) => setModelTypeFilter(v as 'all' | ModelType)}
-            options={[
-              { value: 'all', label: `全部 (${models.length})` },
-              ...MODEL_TYPES.map((t) => ({
-                value: t,
-                label: `${t === 'realtime_voice' ? '实时语音' : MODEL_TYPE_LABELS[t]} (${models.filter((m) => m.modelType === t).length})`,
-              })),
-            ]}
-          />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <SegmentedControl
+              aria-label="按模型主类型筛选"
+              size="sm"
+              value={modelTypeFilter}
+              onValueChange={(v) => setModelTypeFilter(v as 'all' | ModelType)}
+              options={[
+                { value: 'all', label: `全部 (${models.length})` },
+                ...MODEL_TYPES.map((t) => ({
+                  value: t,
+                  label: `${t === 'realtime_voice' ? '实时语音' : MODEL_TYPE_LABELS[t]} (${models.filter((m) => m.modelType === t).length})`,
+                })),
+              ]}
+            />
+            <SegmentedControl
+              aria-label="按配价状态筛选"
+              size="sm"
+              value={pricingFilter}
+              onValueChange={(v) => setPricingFilter(v as 'all' | 'unpriced')}
+              options={[
+                { value: 'all', label: '全部状态' },
+                {
+                  value: 'unpriced',
+                  label: `待配价 (${models.filter((m) => m.status === 'ACTIVE' && m.modelType !== 'realtime_voice' && m.meterStatus !== 'ACTIVE').length})`,
+                },
+              ]}
+            />
+          </div>
           <DataTable
             label="模型资产目录"
             columns={modelColumns}
-            rows={modelTypeFilter === 'all' ? models : models.filter((m) => m.modelType === modelTypeFilter)}
+            rows={models
+              .filter((m) => (modelTypeFilter === 'all' ? true : m.modelType === modelTypeFilter))
+              .filter((m) =>
+                pricingFilter === 'all'
+                  ? true
+                  : m.status === 'ACTIVE' && m.modelType !== 'realtime_voice' && m.meterStatus !== 'ACTIVE',
+              )}
             getRowKey={(r) => r.id}
             loading={loading}
             emptyText="暂无符合条件的模型资产，可在渠道卡片中一键同步或点击「手动注册模型」"
@@ -484,12 +561,28 @@ export function ProvidersAndModelsTab({ onOpenPlayground }: ProvidersAndModelsTa
         </div>
       )}
 
+      <ProviderSetupWizardDrawer
+        open={wizardOpen}
+        onOpenChange={setWizardOpen}
+        existingProviders={providers}
+        canManagePricing={canManagePricing}
+        onGatewayMutated={() => {
+          void loadData();
+          onGatewayMutated?.();
+        }}
+        onOpenPlayground={onOpenPlayground}
+        onGoToProfiles={() => onGoToProfiles?.()}
+      />
+
       <ProviderDetailDrawer
         open={providerDrawerOpen}
         onOpenChange={setProviderDrawerOpen}
         editingProvider={editingProvider}
         mountedModels={editingProvider ? models.filter((m) => m.providerId === editingProvider.id) : []}
-        onSaved={() => void loadData()}
+        onSaved={() => {
+          void loadData();
+          onGatewayMutated?.();
+        }}
         onRequestManualRegister={(pid) => {
           setEditingModel(null);
           setDefaultRegProviderId(pid);
@@ -511,7 +604,10 @@ export function ProvidersAndModelsTab({ onOpenPlayground }: ProvidersAndModelsTa
         editingMeter={pricingEditingMeter}
         lockedModel={pricingLockedModel}
         activateImmediately
-        onSaved={() => void loadData()}
+        onSaved={() => {
+          void loadData();
+          onGatewayMutated?.();
+        }}
       />
 
       <ModelAssetFormDrawer
@@ -521,7 +617,10 @@ export function ProvidersAndModelsTab({ onOpenPlayground }: ProvidersAndModelsTa
         defaultProviderId={defaultRegProviderId}
         lockProvider={lockRegProvider}
         editingModel={editingModel}
-        onSaved={() => void loadData()}
+        onSaved={() => {
+          void loadData();
+          onGatewayMutated?.();
+        }}
       />
     </div>
   );
