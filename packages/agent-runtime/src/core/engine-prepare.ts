@@ -1,0 +1,174 @@
+import type { AgentAbortTiming, AgentTurnEndReason, Logger } from '@lingshu/shared';
+import {
+  DEFAULT_PLATFORM_BASELINE_PROMPT,
+  type MemorySlotPort,
+  type ResolvedAgentPreset,
+  type SkillCatalogPort,
+  type TenantProfilePort,
+} from '../ports/extension-ports.js';
+import { compactHistoryIfNeeded } from './compaction.js';
+import { assembleFiveLayerMessages, formatShanghaiNowIso } from './context.js';
+import {
+  buildHandoffSeedData,
+  formatHandoffPrefix,
+  formatTenantProfileLayer3,
+} from './engine-helpers.js';
+import type { HarnessGuardTracker } from './guard.js';
+import type { AgentPluginPipeline, RunPluginContext } from './plugin.js';
+import { projectHistoryWithSeqs } from './session-format.js';
+import type { StepLoopCounters } from './step-loop.js';
+import type {
+  AttachmentResolverPort,
+  ExecuteAgentRunInput,
+  LingshuSessionEvent,
+  LlmStreamPort,
+  RunMetricsRecorderPort,
+} from './types.js';
+
+/** H-01 & H-13：在写入 user/message 前执行宏观压缩，归因消耗，再完成 5 层上下文装配 */
+export async function prepareRunContext(deps: {
+  readonly pluginCtx: RunPluginContext;
+  readonly plugins: AgentPluginPipeline;
+  readonly preset: ResolvedAgentPreset;
+  readonly loadedEvents: readonly LingshuSessionEvent[];
+  readonly llmPort: LlmStreamPort;
+  readonly skillCatalog: SkillCatalogPort;
+  readonly memorySlot: MemorySlotPort;
+  readonly tenantProfile: TenantProfilePort;
+  readonly attachmentResolver: AttachmentResolverPort;
+  readonly guard: HarnessGuardTracker;
+  readonly counters: StepLoopCounters;
+  readonly maxHistoryTokens?: number;
+  readonly keepRecentMessages?: number;
+  readonly pushEvent: (
+    type: LingshuSessionEvent['type'],
+    data: Record<string, unknown>,
+    extra?: { readonly ignorable?: true; readonly surfaceOp?: LingshuSessionEvent['surfaceOp'] },
+  ) => void;
+  readonly logger: Logger;
+}): Promise<{ readonly turnStartIndex: number; readonly stablePrefixHash: string }> {
+  const { pluginCtx, preset, guard, counters, pushEvent } = deps;
+  const { input, scope, agentCode } = pluginCtx;
+
+  const compacted = await compactHistoryIfNeeded({
+    ctx: input.ctx,
+    llmPort: deps.llmPort,
+    sequencedHistory: projectHistoryWithSeqs(deps.loadedEvents),
+    maxHistoryTokens: deps.maxHistoryTokens,
+    keepRecentMessages: deps.keepRecentMessages,
+    profileKey: pluginCtx.modelProfileKey,
+    idempotencyKey: `compact:${input.runId}`,
+    logger: deps.logger,
+  });
+  if (compacted.usage) {
+    counters.inputTokens += compacted.usage.inputTokens;
+    counters.outputTokens += compacted.usage.outputTokens;
+    counters.cacheHitTokens += compacted.usage.cacheHitTokens;
+    guard.recordStepCredits(compacted.usage.chargedPoints, false);
+  }
+  if (compacted.compacted && compacted.summaryText && compacted.coveredUntilSeq !== undefined) {
+    pushEvent(
+      'compaction/summary',
+      { summary: compacted.summaryText, coveredUntilSeq: compacted.coveredUntilSeq },
+      { surfaceOp: { op: 'replace', startSeq: compacted.startSeq ?? 0, endSeq: compacted.coveredUntilSeq } },
+    );
+  }
+
+  for (const seed of input.seedEvents ?? []) {
+    pushEvent(seed.type, seed.data, seed.ignorable ? { ignorable: true } : undefined);
+  }
+
+  const turnStartIndex = pluginCtx.events.length;
+  pushEvent('turn/start', { runId: input.runId, agentCode, thinkingMode: scope.policy.thinkingMode });
+  if (input.handoffPacket) {
+    pushEvent('plugin:lingshu/handoff-seed', buildHandoffSeedData(input.handoffPacket), { ignorable: true });
+  }
+  pushEvent(
+    'user/message',
+    { text: input.userText, ...(input.fileIds?.length ? { fileIds: input.fileIds } : {}) },
+    { surfaceOp: 'append' },
+  );
+
+  const [skillSummary, memorySummary, profileSnapshot, attachments] = await Promise.all([
+    deps.skillCatalog.buildCatalogSummary(input.ctx, agentCode),
+    deps.memorySlot.buildMemorySummary(input.ctx, agentCode),
+    deps.tenantProfile.getProfile(input.ctx.tenantId, input.ctx.storeId),
+    deps.attachmentResolver.resolve(input.ctx, input.fileIds ?? []),
+  ]);
+  await deps.plugins.runAssembleContext(pluginCtx);
+
+  const assembled = assembleFiveLayerMessages({
+    platformBaselinePrompt: DEFAULT_PLATFORM_BASELINE_PROMPT,
+    presetPrompt: preset.prompt,
+    toolDefinitions: pluginCtx.availableTools,
+    skillCatalogSummary: skillSummary,
+    tenantProfileSummary: formatTenantProfileLayer3(profileSnapshot),
+    memorySlotSummary: memorySummary,
+    extraSystemSections: pluginCtx.systemPromptExtras,
+    historyMessages: compacted.messages,
+    shanghaiNowIso: formatShanghaiNowIso(),
+    storeRuntimeHint: profileSnapshot.storeName
+      ? `${profileSnapshot.storeName}(${profileSnapshot.storeId})`
+      : input.ctx.storeId
+        ? `门店ID=${input.ctx.storeId}`
+        : undefined,
+    documentAttachments: attachments.documentAttachments,
+    userText: input.handoffPacket ? `${formatHandoffPrefix(input.handoffPacket)}\n\n${input.userText}` : input.userText,
+    userImages: attachments.userImages,
+  });
+
+  pluginCtx.stablePrefixHash = assembled.stablePrefixHash;
+  pluginCtx.availableTools = [...assembled.sortedTools];
+  pluginCtx.loopMessages = [...assembled.messages];
+
+  return { turnStartIndex, stablePrefixHash: assembled.stablePrefixHash };
+}
+
+/** 统一持久化单轮 4 维观测指标 */
+export async function persistRunMetrics(deps: {
+  readonly metricsRecorder: RunMetricsRecorderPort;
+  readonly input: ExecuteAgentRunInput;
+  readonly counters: StepLoopCounters;
+  readonly guard: HarnessGuardTracker;
+  readonly startedAtMs: number;
+  readonly status: 'COMPLETED' | 'ABORTED' | 'FAILED';
+  readonly turnEndReason: AgentTurnEndReason;
+  readonly abortTiming: AgentAbortTiming | null;
+  readonly errorCode: string | null;
+  readonly forceAllWasted?: boolean;
+}): Promise<void> {
+  const g = deps.guard.summary();
+  const { counters } = deps;
+  const cacheHitRateBps =
+    counters.inputTokens > 0
+      ? Math.min(10_000, Math.round((counters.cacheHitTokens * 10_000) / counters.inputTokens))
+      : 0;
+  const wastedCredits = deps.forceAllWasted ? g.consumedCredits : g.wastedCredits;
+  const wastedCreditRatioBps = deps.forceAllWasted
+    ? g.consumedCredits > 0
+      ? 10_000
+      : 0
+    : g.wastedCreditRatioBps;
+
+  await deps.metricsRecorder.completeRun(deps.input.ctx.tenantId, deps.input.runId, {
+    status: deps.status,
+    turnEndReason: deps.turnEndReason,
+    abortTiming: deps.abortTiming,
+    stepCount: g.stepCount,
+    ttftMs: counters.ttftMs,
+    firstStepMs: counters.firstStepMs,
+    totalDurationMs: Math.max(0, Date.now() - deps.startedAtMs),
+    toolCallCount: counters.toolCallCount,
+    toolSuccessCount: counters.toolSuccessCount,
+    toolErrorCount: counters.toolErrorCount,
+    toolTotalMs: counters.toolTotalMs,
+    inputTokens: counters.inputTokens,
+    outputTokens: counters.outputTokens,
+    cacheHitTokens: counters.cacheHitTokens,
+    cacheHitRateBps,
+    consumedCredits: g.consumedCredits,
+    wastedCredits,
+    wastedCreditRatioBps,
+    errorCode: deps.errorCode,
+  });
+}

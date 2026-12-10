@@ -3,8 +3,6 @@ import type { FileQueryPort } from '@lingshu/core-domains/file';
 import {
   agentRunRepository,
   agentSessionRepository,
-  canReadAgentSession,
-  canWriteAgentSession,
   withTenantTransaction,
   type AgentRunRow,
   type AgentSessionRow,
@@ -13,93 +11,30 @@ import {
 import {
   buildImmediateSessionTitle,
   createRedisAgentCoordinator,
-  decodeSessionArchiveZstd,
-  projectDisplayMessages,
-  type ProjectedSessionMessage,
+  type PresetResolverPort,
   type RedisAgentCoordinator,
-} from '@lingshu/dsh-plugins';
+} from '@lingshu/agent-runtime';
 import type { RedisHandle } from '@lingshu/redis';
 import {
   AGENT_KERNEL_INVARIANTS,
   AppError,
   IdFactory,
-  RedisKeys,
   resolveHarnessRunPolicy,
   type AgentRunId,
-  type AgentSessionStatus,
-  type AgentSessionVisibility,
+  type AgentSessionDetailDto,
+  type AgentSessionDto,
   type AgentThinkingMode,
   type FileId,
   type Logger,
+  type SendMessageReceiptDto,
   type SessionId,
   type SessionQueuePolicy,
   type TenantContext,
 } from '@lingshu/shared';
+import { createMerchantAgentSessionOperations } from './agent-session.service.js';
 import type { AgentWorkerClient } from './agent-worker.client.js';
 
-export interface AgentSessionDto {
-  readonly id: SessionId;
-  readonly storeId: string | null;
-  readonly createdBy: string;
-  readonly agentCode: string;
-  readonly title: string;
-  readonly titleSource: string;
-  readonly status: AgentSessionStatus;
-  readonly visibilityScope: AgentSessionVisibility;
-  readonly spawnSource: string;
-  readonly eventCount: number;
-  readonly archiveVersion: number;
-  readonly lastRunId: string | null;
-  readonly lastActiveAt: string;
-  readonly archivedAt: string | null;
-  readonly createdAt: string;
-}
-
-export interface AgentSessionDetailDto extends AgentSessionDto {
-  readonly messages: readonly ProjectedSessionMessage[];
-}
-
-export type SendMessageReceiptDto =
-  | { readonly mode: 'DISPATCHED'; readonly runId: AgentRunId }
-  | { readonly mode: 'QUEUED'; readonly activeRunId: AgentRunId; readonly queuePosition: number };
-
-function toSessionDto(row: AgentSessionRow): AgentSessionDto {
-  return {
-    id: row.id as SessionId,
-    storeId: row.storeId,
-    createdBy: row.createdBy,
-    agentCode: row.agentCode,
-    title: row.title,
-    titleSource: row.titleSource,
-    status: row.status,
-    visibilityScope: row.visibilityScope,
-    spawnSource: row.spawnSource,
-    eventCount: row.eventCount,
-    archiveVersion: row.archiveVersion,
-    lastRunId: row.lastRunId,
-    lastActiveAt: row.lastActiveAt.toISOString(),
-    archivedAt: row.archivedAt ? row.archivedAt.toISOString() : null,
-    createdAt: row.createdAt.toISOString(),
-  };
-}
-
-function encodeCursor(row: AgentSessionRow): string {
-  return Buffer.from(`${row.lastActiveAt.toISOString()}|${row.id}`, 'utf8').toString('base64url');
-}
-
-function decodeCursor(raw?: string): { readonly lastActiveAt: Date; readonly id: SessionId } | undefined {
-  if (!raw) return undefined;
-  try {
-    const decoded = Buffer.from(raw, 'base64url').toString('utf8');
-    const [iso, id] = decoded.split('|');
-    if (!iso || !id) return undefined;
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return undefined;
-    return { lastActiveAt: d, id: id as SessionId };
-  } catch {
-    return undefined;
-  }
-}
+export type { AgentSessionDetailDto, AgentSessionDto, SendMessageReceiptDto };
 
 export interface MerchantAgentServiceDeps {
   readonly db: LingShuDb;
@@ -107,152 +42,28 @@ export interface MerchantAgentServiceDeps {
   readonly fileQueryPort: FileQueryPort;
   readonly creditQueryPort: CreditQueryPort;
   readonly workerClient: AgentWorkerClient;
+  readonly presetResolver?: PresetResolverPort;
   readonly logger: Logger;
 }
 
 /** 商家端 Agent 会话控制面、入口预检与并发调度服务 */
 export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
   const coordinator: RedisAgentCoordinator = createRedisAgentCoordinator(deps.redis);
-
-  function actorOf(ctx: TenantContext) {
-    return { userId: ctx.userId, role: ctx.role, storeId: ctx.storeId };
-  }
-
-  async function requireReadableSession(ctx: TenantContext, sessionId: SessionId): Promise<AgentSessionRow> {
-    const row = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-      agentSessionRepository.findById(tx, ctx.tenantId, sessionId),
-    );
-    if (!row) {
-      throw AppError.of({ code: 'AGENT_SESSION_NOT_FOUND', httpStatus: 404, message: '会话不存在' });
-    }
-    if (!canReadAgentSession(row, actorOf(ctx))) {
-      throw AppError.forbidden('您无权查看该会话');
-    }
-    return row;
-  }
-
-  async function requireWritableSession(ctx: TenantContext, sessionId: SessionId): Promise<AgentSessionRow> {
-    const row = await requireReadableSession(ctx, sessionId);
-    if (!canWriteAgentSession(row, actorOf(ctx))) {
-      throw AppError.forbidden('您仅对该会话具有只读权限');
-    }
-    return row;
-  }
+  const sessionOps = createMerchantAgentSessionOperations({
+    db: deps.db,
+    redis: deps.redis,
+    fileQueryPort: deps.fileQueryPort,
+    presetResolver: deps.presetResolver,
+  });
 
   return {
-    async createSession(
-      ctx: TenantContext,
-      input: {
-        readonly title?: string;
-        readonly visibilityScope?: AgentSessionVisibility;
-        readonly agentCode?: string;
-      },
-    ): Promise<AgentSessionDto> {
-      const sessionId = IdFactory.session();
-      const row = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-        agentSessionRepository.create(tx, ctx.tenantId, {
-          id: sessionId,
-          storeId: ctx.storeId ?? null,
-          createdBy: ctx.userId,
-          agentCode: input.agentCode ?? AGENT_KERNEL_INVARIANTS.DEFAULT_AGENT_CODE,
-          title: input.title ? buildImmediateSessionTitle(input.title) : '新对话',
-          titleSource: input.title ? 'USER_RENAMED' : 'TRUNCATED',
-          visibilityScope: input.visibilityScope ?? 'PRIVATE',
-          spawnSource: 'USER_CHAT',
-        }),
-      );
-      return toSessionDto(row);
-    },
-
-    async listSessions(
-      ctx: TenantContext,
-      filter: {
-        readonly cursor?: string;
-        readonly limit?: number;
-        readonly status?: AgentSessionStatus;
-        readonly includeStoreShared?: boolean;
-      },
-    ): Promise<{ readonly items: AgentSessionDto[]; readonly nextCursor: string | null; readonly hasMore: boolean }> {
-      const limit = Math.max(1, Math.min(50, filter.limit ?? 20));
-      const rows = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-        agentSessionRepository.listVisible(tx, ctx.tenantId, {
-          ...actorOf(ctx),
-          status: filter.status,
-          includeStoreShared: filter.includeStoreShared,
-          cursor: decodeCursor(filter.cursor),
-          limit: limit + 1,
-        }),
-      );
-      const hasMore = rows.length > limit;
-      const sliced = hasMore ? rows.slice(0, limit) : rows;
-      const nextCursor = hasMore && sliced.length > 0 ? encodeCursor(sliced[sliced.length - 1]!) : null;
-      return {
-        items: sliced.map(toSessionDto),
-        nextCursor,
-        hasMore,
-      };
-    },
-
-    async getSessionDetail(ctx: TenantContext, sessionId: SessionId): Promise<AgentSessionDetailDto> {
-      const row = await requireReadableSession(ctx, sessionId);
-      let messages: ProjectedSessionMessage[] = [];
-
-      if (row.archiveFileId) {
-        const { buffer } = await deps.fileQueryPort.getObjectBuffer(
-          ctx.tenantId,
-          row.archiveFileId as FileId,
-        );
-        const decoded = await decodeSessionArchiveZstd(buffer);
-        messages = projectDisplayMessages(decoded.events);
-      }
-
-      return {
-        ...toSessionDto(row),
-        messages,
-      };
-    },
-
-    async updateSession(
-      ctx: TenantContext,
-      sessionId: SessionId,
-      patch: { readonly title?: string; readonly visibilityScope?: AgentSessionVisibility },
-    ): Promise<AgentSessionDto> {
-      await requireWritableSession(ctx, sessionId);
-      const updated = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-        agentSessionRepository.updateMetadata(tx, ctx.tenantId, sessionId, patch),
-      );
-      if (!updated) {
-        throw AppError.of({ code: 'AGENT_SESSION_NOT_FOUND', httpStatus: 404, message: '会话不存在' });
-      }
-      return toSessionDto(updated);
-    },
-
-    async archiveSession(ctx: TenantContext, sessionId: SessionId): Promise<AgentSessionDto> {
-      await requireWritableSession(ctx, sessionId);
-      const updated = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-        agentSessionRepository.updateArchiveStatus(tx, ctx.tenantId, sessionId),
-      );
-      if (!updated) {
-        throw AppError.of({ code: 'AGENT_SESSION_NOT_FOUND', httpStatus: 404, message: '会话不存在' });
-      }
-      return toSessionDto(updated);
-    },
-
-    async deleteSession(ctx: TenantContext, sessionId: SessionId): Promise<{ readonly deleted: true }> {
-      await requireWritableSession(ctx, sessionId);
-      const activeRun = await deps.redis.get(RedisKeys.agentSessionActive(ctx.tenantId, sessionId));
-      if (activeRun) {
-        throw AppError.of({
-          code: 'AGENT_SESSION_BUSY',
-          httpStatus: 409,
-          message: '当前会话有运行中的任务，请先中止后再删除',
-        });
-      }
-      await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-        agentSessionRepository.softDelete(tx, ctx.tenantId, sessionId),
-      );
-      return { deleted: true };
-    },
+    createSession: sessionOps.createSession,
+    listSessions: sessionOps.listSessions,
+    getSessionDetail: sessionOps.getSessionDetail,
+    updateSession: sessionOps.updateSession,
+    archiveSession: sessionOps.archiveSession,
+    unarchiveSession: sessionOps.unarchiveSession,
+    deleteSession: sessionOps.deleteSession,
 
     async sendMessage(
       ctx: TenantContext,
@@ -265,7 +76,7 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
         readonly idempotencyKey: string;
       },
     ): Promise<SendMessageReceiptDto> {
-      const session = await requireWritableSession(ctx, sessionId);
+      const session = await sessionOps.requireWritableSession(ctx, sessionId);
       if (session.status === 'ARCHIVED') {
         throw AppError.of({
           code: 'AGENT_SESSION_ARCHIVED',
@@ -274,7 +85,6 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
         });
       }
 
-      // 幂等重放检查：已创建过同 idempotencyKey 的 Run 直接返回
       const existingRun = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
         agentRunRepository.findByIdempotencyKey(tx, ctx.tenantId, input.idempotencyKey),
       );
@@ -282,7 +92,6 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
         return { mode: 'DISPATCHED', runId: existingRun.id as AgentRunId };
       }
 
-      // 入口快速只读积分预检（不预扣，仅拦截冻结账户与净可用余额 <= 0）
       const balance = await deps.creditQueryPort.getAccountSummary(ctx);
       if (balance.status === 'FROZEN') {
         throw AppError.of({
@@ -295,13 +104,11 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
         throw AppError.insufficientCredits('算力积分不足，请先充值后再发起对话');
       }
 
-      // 校验所有引用 993 fileIds 归属本租户且为 CONFIRMED
       const fileIds = input.fileIds ?? [];
       for (const fid of fileIds) {
         await deps.fileQueryPort.getConfirmedFile(ctx.tenantId, fid);
       }
 
-      // 若为默认“新对话”占位标题，首条消息立刻截断更新标题（保持 titleSource='TRUNCATED' 供异步语义标题升级）
       if (session.title === '新对话' && session.titleSource === 'TRUNCATED') {
         const immediateTitle = buildImmediateSessionTitle(input.content);
         await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
@@ -355,7 +162,6 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
         });
       }
 
-      // DISPATCH 分支：申请租户 ZSET 并发槽（F-05 透传套餐 cloudConcurrencyLimit）
       const concLimit =
         ctx.entitlements?.cloudConcurrencyLimit ?? AGENT_KERNEL_INVARIANTS.DEFAULT_CONCURRENCY_FALLBACK;
       const slotAcquired = await coordinator.acquireConcurrencySlot({
@@ -364,7 +170,6 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
         limit: concLimit,
       });
       if (!slotAcquired) {
-        // 立刻回滚刚刚占住的会话写锁，防止 30s 空锁残留
         await coordinator.finishOrDequeue({
           tenantId: ctx.tenantId,
           sessionId,
@@ -381,7 +186,6 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
         });
       }
 
-      // 落库 RUNNING 记录并派发至 agent-worker
       await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
         agentRunRepository.create(tx, ctx.tenantId, {
           id: candidateRunId,
@@ -420,17 +224,8 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
           },
         });
       } catch (err) {
-        // 派发失败立即回滚并发槽、会话锁与 Run 状态
         await coordinator.releaseConcurrencySlot(ctx.tenantId, candidateRunId).catch(() => {});
-        await coordinator
-          .finishOrDequeue({
-            tenantId: ctx.tenantId,
-            sessionId,
-            currentRunId: candidateRunId,
-            nextRunId: IdFactory.agentRun(),
-            skipDequeue: true,
-          })
-          .catch(() => {});
+        await coordinator.releaseLockIfOwner(ctx.tenantId, sessionId, candidateRunId).catch(() => {});
         await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
           agentRunRepository.completeRun(tx, ctx.tenantId, candidateRunId, {
             status: 'FAILED',
@@ -457,14 +252,17 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
       return { mode: 'DISPATCHED', runId: candidateRunId };
     },
 
-    async getRunForStream(ctx: TenantContext, runId: AgentRunId): Promise<{ readonly run: AgentRunRow; readonly session: AgentSessionRow }> {
+    async getRunForStream(
+      ctx: TenantContext,
+      runId: AgentRunId,
+    ): Promise<{ readonly run: AgentRunRow; readonly session: AgentSessionRow }> {
       const run = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
         agentRunRepository.findById(tx, ctx.tenantId, runId),
       );
       if (!run) {
         throw AppError.of({ code: 'AGENT_RUN_NOT_FOUND', httpStatus: 404, message: '运行记录不存在' });
       }
-      const session = await requireReadableSession(ctx, run.sessionId as SessionId);
+      const session = await sessionOps.requireReadableSession(ctx, run.sessionId as SessionId);
       return { run, session };
     },
 
@@ -481,12 +279,10 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
       if (!run) {
         throw AppError.of({ code: 'AGENT_RUN_NOT_FOUND', httpStatus: 404, message: '运行记录不存在' });
       }
-      await requireWritableSession(ctx, run.sessionId as SessionId);
-
+      await sessionOps.requireWritableSession(ctx, run.sessionId as SessionId);
       if (run.status !== 'RUNNING') {
         return { runId, status: run.status };
       }
-
       await coordinator.requestCancel({
         tenantId: ctx.tenantId,
         sessionId: run.sessionId as SessionId,

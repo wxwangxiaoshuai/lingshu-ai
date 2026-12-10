@@ -1,5 +1,4 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import type { RedisHandle } from '@lingshu/redis';
 import {
   AppError,
   RedisKeys,
@@ -9,8 +8,10 @@ import {
   type SseEventType,
   type TenantId,
 } from '@lingshu/shared';
+import type { AgentSseStreamHub } from './agent-sse-hub.js';
 
 const STREAM_ID_RE = /^(0-0|\d+-\d+)$/;
+const KEEPALIVE_INTERVAL_MS = 15_000;
 
 /** 严格按 Redis Stream `<ms>-<seq>` 语义比较两个 Stream ID */
 export function compareRedisStreamId(a: string, b: string): number {
@@ -41,102 +42,110 @@ function parseRedisStreamEntry(id: string, fields: string[]): SseEvent {
 }
 
 /**
- * 跨实例 SSE ↔ Redis Stream 续流网关（F-06）：
- * 1. 在 reply.hijack() 前先检测 Stream 是否缺失/过期/裁剪：
- *    - 若 Stream 不存在且（Run 已终态 或 携带 Last-Event-ID）-> 立返 410 AGENT_STREAM_EXPIRED，绝不死等；
- *    - 若最早留存帧 ID > lastEventId（已被 MAXLEN 裁剪）-> 立返 410 AGENT_STREAM_EXPIRED；
- * 2. 使用独立阻塞 Redis 连接循环 XREAD BLOCK 15000，无帧发 `: keepalive\n\n`；
- * 3. 客户端在未达 done/error 终态前断开仅触发 onClientUnexpectedDisconnect（绝不发 Cancel）。
+ * 跨实例 SSE ↔ Redis Stream 续流网关（H-11 共享 Hub 版）：
+ * 1. 在 reply.hijack() 前校验连接数上限（503）与 Stream 过期/裁剪（410）；
+ * 2. 订阅进程级共享 Hub 的 Pub/Sub 唤醒频道，再循环非阻塞 XREAD 追平历史与新增帧；
+ * 3. 无新帧时挂内存唤醒等待器，辅以 15s keepalive + 兜底 XREAD；
+ * 4. 客户端意外断连仅触发 onClientUnexpectedDisconnect（绝不发 Cancel）。
  */
 export async function streamRunFromRedis(deps: {
-  readonly blockingRedis: RedisHandle['client'];
+  readonly hub: AgentSseStreamHub;
   readonly req: FastifyRequest;
   readonly reply: FastifyReply;
   readonly tenantId: TenantId;
   readonly runId: AgentRunId;
   readonly runStatus: AgentRunStatus;
   readonly lastEventId?: string;
+  readonly keepaliveIntervalMs?: number;
   readonly onClientUnexpectedDisconnect: () => Promise<void>;
 }): Promise<void> {
   const streamKey = RedisKeys.agentRunStream(deps.tenantId, deps.runId);
+  const notifyChannel = RedisKeys.agentRunStreamNotify(deps.tenantId, deps.runId);
 
   if (deps.lastEventId && !STREAM_ID_RE.test(deps.lastEventId)) {
     throw AppError.validation({ lastEventId: ['非法的 Last-Event-ID 格式'] });
   }
 
-  const oldest = await deps.blockingRedis.xrange(streamKey, '-', '+', 'COUNT', 1);
-  const streamMissing = oldest.length === 0;
-  const cursorTrimmed =
-    !streamMissing &&
-    Boolean(deps.lastEventId) &&
-    compareRedisStreamId(oldest[0]![0], deps.lastEventId!) > 0;
-
-  if ((streamMissing && (deps.runStatus !== 'RUNNING' || Boolean(deps.lastEventId))) || cursorTrimmed) {
-    throw AppError.of({
-      code: 'AGENT_STREAM_EXPIRED',
-      httpStatus: 410,
-      message: '流式会话已过期或早期帧已裁剪，请刷新拉取完整历史快照',
-    });
-  }
-
-  deps.reply.hijack();
-  deps.reply.raw.writeHead(200, {
-    'content-type': 'text/event-stream; charset=utf-8',
-    'cache-control': 'no-cache, no-transform',
-    connection: 'keep-alive',
-    'x-accel-buffering': 'no',
-  });
-
-  let closed = false;
-  let reachedTerminal = false;
-  deps.req.raw.on('close', () => {
-    closed = true;
-    // 客户端断开时立即唤醒可能处于 15s BLOCK 中的独立连接，防止连接悬挂
-    deps.blockingRedis.disconnect();
-    if (!reachedTerminal) {
-      void deps.onClientUnexpectedDisconnect().catch(() => {});
-    }
-  });
-
-  let cursor = deps.lastEventId ?? '0-0';
+  const releaseConn = deps.hub.acquireConnection();
   try {
-    while (!closed && !reachedTerminal) {
-      let res: Array<[string, Array<[string, string[]]>]> | null = null;
-      try {
-        res = (await deps.blockingRedis.xread(
+    const oldest = await deps.hub.readRedis.xrange(streamKey, '-', '+', 'COUNT', 1);
+    const streamMissing = oldest.length === 0;
+    const cursorTrimmed =
+      !streamMissing &&
+      Boolean(deps.lastEventId) &&
+      compareRedisStreamId(oldest[0]![0], deps.lastEventId!) > 0;
+
+    if ((streamMissing && (deps.runStatus !== 'RUNNING' || Boolean(deps.lastEventId))) || cursorTrimmed) {
+      throw AppError.of({
+        code: 'AGENT_STREAM_EXPIRED',
+        httpStatus: 410,
+        message: '流式会话已过期或早期帧已裁剪，请刷新拉取完整历史快照',
+      });
+    }
+
+    const subscription = await deps.hub.subscribeChannel(notifyChannel);
+    const disconnectController = new AbortController();
+    let closed = false;
+    let reachedTerminal = false;
+
+    deps.reply.hijack();
+    deps.reply.raw.writeHead(200, {
+      'content-type': 'text/event-stream; charset=utf-8',
+      'cache-control': 'no-cache, no-transform',
+      connection: 'keep-alive',
+      'x-accel-buffering': 'no',
+    });
+
+    deps.req.raw.on('close', () => {
+      closed = true;
+      disconnectController.abort();
+      if (!reachedTerminal) {
+        void deps.onClientUnexpectedDisconnect().catch(() => {});
+      }
+    });
+
+    let cursor = deps.lastEventId ?? '0-0';
+    const keepaliveMs = deps.keepaliveIntervalMs ?? KEEPALIVE_INTERVAL_MS;
+
+    try {
+      while (!closed && !reachedTerminal) {
+        const res = (await deps.hub.readRedis.xread(
           'COUNT',
           50,
-          'BLOCK',
-          15_000,
           'STREAMS',
           streamKey,
           cursor,
         )) as Array<[string, Array<[string, string[]]>]> | null;
-      } catch {
+
         if (closed) break;
-        throw AppError.internal();
-      }
 
-      if (closed) break;
-      if (!res) {
-        deps.reply.raw.write(': keepalive\n\n');
-        continue;
-      }
-
-      const [, entries] = res[0]!;
-      for (const [id, fields] of entries) {
-        cursor = id;
-        const evt = parseRedisStreamEntry(id, fields);
-        deps.reply.raw.write(SseEvent.format(evt));
-        if (evt.event === 'done' || evt.event === 'error') {
-          reachedTerminal = true;
-          break;
+        if (res && res.length > 0) {
+          const [, entries] = res[0]!;
+          for (const [id, fields] of entries) {
+            cursor = id;
+            const evt = parseRedisStreamEntry(id, fields);
+            deps.reply.raw.write(SseEvent.format(evt));
+            if (evt.event === 'done' || evt.event === 'error') {
+              reachedTerminal = true;
+              break;
+            }
+          }
+          continue;
         }
+
+        const wakeReason = await subscription.wait(keepaliveMs, disconnectController.signal);
+        if (wakeReason === 'aborted' || closed) break;
+        if (wakeReason === 'timeout') {
+          deps.reply.raw.write(': keepalive\n\n');
+        }
+      }
+    } finally {
+      await subscription.unsubscribe();
+      if (!deps.reply.raw.writableEnded) {
+        deps.reply.raw.end();
       }
     }
   } finally {
-    if (!deps.reply.raw.writableEnded) {
-      deps.reply.raw.end();
-    }
+    releaseConn();
   }
 }

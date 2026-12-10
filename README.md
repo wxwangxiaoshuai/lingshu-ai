@@ -69,5 +69,5 @@ lingshu-ai/
 ├── assets/                 # 品牌视觉资产（Logo / App Icon）
 ├── docs/                   # 产品语料、架构设计、订阅规范与高保真交互原型
 ├── apps/                   # (Phase 1 建设中) api / agent-worker / job-worker / web-merchant / web-admin / desktop-agent
-└── packages/               # (Phase 1 建设中) shared / db / billing / compliance / dsh-plugins / ui
+└── packages/               # (Phase 1 建设中) shared / db / billing / compliance / agent-runtime / ui
 ```

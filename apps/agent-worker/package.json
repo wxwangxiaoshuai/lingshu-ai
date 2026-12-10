@@ -15,7 +15,7 @@
     "@lingshu/compliance": "workspace:*",
     "@lingshu/core-domains": "workspace:*",
     "@lingshu/db": "workspace:*",
-    "@lingshu/dsh-plugins": "workspace:*",
+    "@lingshu/agent-runtime": "workspace:*",
     "@lingshu/kb": "workspace:*",
     "@lingshu/model-runtime": "workspace:*",
     "@lingshu/redis": "workspace:*",

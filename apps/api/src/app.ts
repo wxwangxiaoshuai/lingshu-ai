@@ -181,6 +181,7 @@ import {
 import { createPgSubscriptionStore } from '@lingshu/core-domains/subscription';
 import { createInviteService } from './modules/team/invite.service.js';
 import { registerMerchantTeamRoutes } from './modules/team/merchant-team.routes.js';
+import { createAgentSseStreamHub, type AgentSseStreamHub } from './modules/agent/agent-sse-hub.js';
 import { createAgentWorkerHttpClient, type AgentWorkerClient } from './modules/agent/agent-worker.client.js';
 import { createMerchantAgentService } from './modules/agent/agent.service.js';
 import { registerMerchantAgentRoutes } from './modules/agent/merchant-agent.routes.js';
@@ -1008,6 +1009,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   if (jobControl) app.decorate('jobControl', jobControl);
 
   let isShuttingDown = false;
+  let agentSseHub: AgentSseStreamHub | undefined;
   const allowedOrigins = (env.CORS_ALLOWED_ORIGINS ?? '')
     .split(',')
     .map((s) => s.trim())
@@ -1097,11 +1099,16 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           workerClient: agentWorkerClient,
           logger,
         });
+        agentSseHub = createAgentSseStreamHub({
+          readRedis: redisHandle.client,
+          redisUrl: env.REDIS_URL ?? 'redis://localhost:6379/0',
+          maxConnections: env.AGENT_API_MAX_SSE_CONNECTIONS,
+          logger,
+        });
         registerMerchantAgentRoutes(merchantApp, {
           guards,
           agentService: merchantAgentService,
-          redisUrl: env.REDIS_URL ?? 'redis://localhost:6379/0',
-          logger,
+          sseHub: agentSseHub,
         });
       }
     },
@@ -1194,6 +1201,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
 
   app.addHook('onClose', async () => {
     isShuttingDown = true;
+    if (agentSseHub) await agentSseHub.close();
     if (ownedQueueRegistry) await ownedQueueRegistry.close();
     if (ownsRedis && redisHandle) await redisHandle.close();
     if (ownsDb && dbHandle) await dbHandle.close();

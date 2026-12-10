@@ -1,0 +1,298 @@
+import {
+  AGENT_KERNEL_INVARIANTS,
+  AppError,
+  resolveHarnessRunPolicy,
+  type Logger,
+} from '@lingshu/shared';
+import {
+  createDefaultPresetResolverPort,
+  createFallbackTenantProfilePort,
+  createNoopMemorySlotPort,
+  createNoopSkillCatalogPort,
+  type MemorySlotPort,
+  type PresetResolverPort,
+  type SkillCatalogPort,
+  type TenantProfilePort,
+} from '../ports/extension-ports.js';
+import {
+  finalizeTurnOutput,
+  resolveRunTerminalAppError,
+  startRunTimers,
+} from './engine-helpers.js';
+import { persistRunMetrics, prepareRunContext } from './engine-prepare.js';
+import { HarnessGuardTracker } from './guard.js';
+import { AgentPluginPipeline, type AgentHarnessPlugin, type RunPluginContext } from './plugin.js';
+import { createRunScope } from './run-scope.js';
+import { executeAgentStepLoop, type StepLoopCounters } from './step-loop.js';
+import type { CoreToolPlane } from './tool-plane.js';
+import type {
+  ArchiveStorePort,
+  AttachmentResolverPort,
+  ExecuteAgentRunInput,
+  ExecuteAgentRunResult,
+  LingshuSessionEvent,
+  LlmStreamPort,
+  OutputPipelineFactory,
+  RunCoordinationPort,
+  RunMetricsRecorderPort,
+  StreamSinkPort,
+} from './types.js';
+
+export { resolveRunTerminalAppError };
+
+export interface AgentRuntimeEngineDeps {
+  readonly llmPort: LlmStreamPort;
+  readonly archiveStore: ArchiveStorePort;
+  readonly toolPlane: CoreToolPlane;
+  readonly outputPipelineFactory: OutputPipelineFactory;
+  readonly attachmentResolver: AttachmentResolverPort;
+  readonly coordination: RunCoordinationPort;
+  readonly metricsRecorder: RunMetricsRecorderPort;
+  readonly createStreamSink: (input: ExecuteAgentRunInput) => StreamSinkPort;
+  readonly presetResolver?: PresetResolverPort;
+  readonly skillCatalog?: SkillCatalogPort;
+  readonly memorySlot?: MemorySlotPort;
+  readonly tenantProfile?: TenantProfilePort;
+  readonly plugins?: readonly AgentHarnessPlugin[];
+  readonly maxHistoryTokens?: number;
+  readonly keepRecentMessages?: number;
+  readonly logger: Logger;
+}
+
+function createInitialCounters(): StepLoopCounters {
+  return {
+    ttftMs: null,
+    firstStepMs: null,
+    toolCallCount: 0,
+    toolSuccessCount: 0,
+    toolErrorCount: 0,
+    toolTotalMs: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheHitTokens: 0,
+    archiveVersion: 0,
+    archiveFileId: null,
+    errorCode: null,
+  };
+}
+
+/** 极简独立多租户 AgentRuntimeEngine（零业务域耦合） */
+export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
+  const presetResolver = deps.presetResolver ?? createDefaultPresetResolverPort();
+  const skillCatalog = deps.skillCatalog ?? createNoopSkillCatalogPort();
+  const memorySlot = deps.memorySlot ?? createNoopMemorySlotPort();
+  const tenantProfile = deps.tenantProfile ?? createFallbackTenantProfilePort();
+  const pluginPipeline = new AgentPluginPipeline(deps.plugins ?? []);
+
+  async function executeRun(input: ExecuteAgentRunInput): Promise<ExecuteAgentRunResult> {
+    const startedAtMs = Date.now();
+    const agentCode = input.agentCode ?? AGENT_KERNEL_INVARIANTS.DEFAULT_AGENT_CODE;
+    const preset = await presetResolver.resolve(input.ctx, agentCode);
+    const policy = resolveHarnessRunPolicy({ ...preset.harnessPolicy, ...input.policy });
+    const scope = createRunScope({
+      tenantContext: input.ctx,
+      sessionId: input.sessionId,
+      runId: input.runId,
+      policy,
+      parentSignal: input.externalAbortSignal,
+    });
+    const guard = new HarnessGuardTracker(policy);
+    const sink = input.streamSinkOverride ?? deps.createStreamSink(input);
+    const stopTimers = startRunTimers({
+      scope,
+      coordination: deps.coordination,
+      skipLockCheck: input.skipLockCheck,
+      publishToStream: input.publishToStream ?? true,
+      streamTtlSeconds: input.streamTtlSeconds ?? 900,
+      logger: deps.logger,
+    });
+
+    const counters = createInitialCounters();
+    let finalPlainText = '';
+    let stablePrefixHash = '';
+
+    try {
+      if (await deps.coordination.isCancelled(input.ctx.tenantId, input.runId)) {
+        scope.abortWithReason('USER_ABORTED');
+      }
+
+      const loaded = await deps.archiveStore.loadSessionArchive(input.ctx.tenantId, input.sessionId);
+      counters.archiveVersion = loaded.archiveVersion;
+      counters.archiveFileId = loaded.archiveFileId;
+      const events: LingshuSessionEvent[] = [...loaded.events];
+      const pushEvent = (
+        type: LingshuSessionEvent['type'],
+        data: Record<string, unknown>,
+        extra?: { readonly ignorable?: true; readonly surfaceOp?: LingshuSessionEvent['surfaceOp'] },
+      ) => {
+        events.push({
+          type,
+          seq: events.length,
+          time: Date.now(),
+          data,
+          ...(extra?.ignorable ? { ignorable: true } : {}),
+          ...(extra?.surfaceOp ? { surfaceOp: extra.surfaceOp } : {}),
+        });
+      };
+
+      const pluginCtx: RunPluginContext = {
+        scope,
+        input,
+        agentCode,
+        sink,
+        events,
+        loadedEventCount: loaded.events.length,
+        systemPromptExtras: [],
+        modelProfileKey: preset.modelProfileKey ?? 'chat.default',
+        availableTools: deps.toolPlane.getToolDefinitions(preset.allowedTools),
+        loopMessages: [],
+        stablePrefixHash: '',
+        state: new Map(),
+      };
+      await pluginPipeline.runBeforeRun(pluginCtx);
+
+      const prepared = await prepareRunContext({
+        pluginCtx,
+        plugins: pluginPipeline,
+        preset,
+        loadedEvents: loaded.events,
+        llmPort: deps.llmPort,
+        skillCatalog,
+        memorySlot,
+        tenantProfile,
+        attachmentResolver: deps.attachmentResolver,
+        guard,
+        counters,
+        maxHistoryTokens: deps.maxHistoryTokens,
+        keepRecentMessages: deps.keepRecentMessages,
+        pushEvent,
+        logger: deps.logger,
+      });
+      stablePrefixHash = prepared.stablePrefixHash;
+
+      const outputPipeline = deps.outputPipelineFactory({ ctx: input.ctx, mode: policy.outputComplianceMode, sink });
+      const { turnEndReason, abortTiming } = await executeAgentStepLoop({
+        pluginCtx,
+        plugins: pluginPipeline,
+        guard,
+        llmPort: deps.llmPort,
+        toolPlane: deps.toolPlane,
+        outputPipeline,
+        archiveStore: deps.archiveStore,
+        header: loaded.header,
+        inheritedEventCount: loaded.inheritedEventCount,
+        startedAtMs,
+        counters,
+        pushEvent,
+        logger: deps.logger,
+      });
+
+      finalPlainText = await finalizeTurnOutput({
+        turnEndReason,
+        mode: policy.outputComplianceMode,
+        outputPipeline,
+        events,
+        turnStartIndex: prepared.turnStartIndex,
+        guard,
+        pushEvent,
+      });
+
+      pushEvent('turn/end', {
+        runId: input.runId,
+        turnEndReason,
+        ...(abortTiming ? { abortTiming } : {}),
+        ...(counters.hitlApprovalId ? { hitlApprovalId: counters.hitlApprovalId } : {}),
+      });
+
+      if (!scope.isLockLost()) {
+        await deps.archiveStore.saveSessionCheckpoint(input.ctx, {
+          sessionId: input.sessionId,
+          runId: input.runId,
+          header: loaded.header,
+          inheritedEventCount: loaded.inheritedEventCount,
+          events,
+          expectedVersion: counters.archiveVersion,
+          previousArchiveFileId: counters.archiveFileId,
+          skipLockCheck: input.skipLockCheck,
+        });
+      }
+
+      const terminalAppError = resolveRunTerminalAppError(turnEndReason, counters.appError);
+      const effectiveErrorCode = counters.errorCode ?? terminalAppError?.code ?? null;
+      const finalStatus: 'COMPLETED' | 'ABORTED' | 'FAILED' =
+        turnEndReason === 'COMPLETED' || turnEndReason === 'HITL_SUSPENDED'
+          ? 'COMPLETED'
+          : turnEndReason === 'USER_ABORTED'
+            ? 'ABORTED'
+            : 'FAILED';
+
+      await persistRunMetrics({
+        metricsRecorder: deps.metricsRecorder,
+        input,
+        counters,
+        guard,
+        startedAtMs,
+        status: finalStatus,
+        turnEndReason,
+        abortTiming,
+        errorCode: effectiveErrorCode,
+      });
+
+      const g = guard.summary();
+      const result: ExecuteAgentRunResult = {
+        runId: input.runId,
+        sessionId: input.sessionId,
+        status: finalStatus,
+        turnEndReason,
+        abortTiming,
+        finalText: finalPlainText,
+        consumedCredits: g.consumedCredits,
+        stepCount: g.stepCount,
+        stablePrefixHash,
+        errorCode: effectiveErrorCode,
+        appError: terminalAppError,
+        ...(counters.hitlApprovalId ? { hitlApprovalId: counters.hitlApprovalId } : {}),
+      };
+      await pluginPipeline.runAfterRun(pluginCtx, result);
+      return result;
+    } catch (err) {
+      deps.logger.error(
+        { err, traceId: input.ctx.traceId, tenantId: input.ctx.tenantId, runId: input.runId },
+        'Agent Run 执行发生未预期异常',
+      );
+      const appErr = err instanceof AppError ? err : AppError.internal(err);
+      await persistRunMetrics({
+        metricsRecorder: deps.metricsRecorder,
+        input,
+        counters,
+        guard,
+        startedAtMs,
+        status: 'FAILED',
+        turnEndReason: 'INTERNAL_ERROR',
+        abortTiming: null,
+        errorCode: appErr.code,
+        forceAllWasted: true,
+      }).catch(() => {});
+
+      const g = guard.summary();
+      return {
+        runId: input.runId,
+        sessionId: input.sessionId,
+        status: 'FAILED',
+        turnEndReason: 'INTERNAL_ERROR',
+        abortTiming: null,
+        finalText: finalPlainText,
+        consumedCredits: g.consumedCredits,
+        stepCount: g.stepCount,
+        stablePrefixHash,
+        errorCode: appErr.code,
+        appError: appErr,
+      };
+    } finally {
+      stopTimers();
+      scope.dispose();
+    }
+  }
+
+  return { executeRun };
+}

@@ -1,4 +1,4 @@
-import { desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, lt } from 'drizzle-orm';
 import type {
   AgentAbortTiming,
   AgentOutputComplianceMode,
@@ -12,7 +12,7 @@ import type {
   TraceId,
   UserId,
 } from '@lingshu/shared';
-import type { TenantTx } from '../client.js';
+import type { PlatformTx, TenantTx } from '../client.js';
 import { createTenantScope } from '../tenant-scope.js';
 import { agentRuns } from '../schema/agent.js';
 
@@ -173,6 +173,40 @@ export const agentRunRepository = {
         },
         eq(agentRuns.id, runId),
       )
+      .returning({ id: agentRuns.id });
+    return rows.length > 0;
+  },
+
+  /** 平台守护任务（H-05）：跨租户查询超时仍处于 RUNNING 的僵尸 Run 候选 */
+  async findStaleRunningRunsPlatform(
+    tx: PlatformTx,
+    staleBefore: Date,
+    limit = 100,
+  ): Promise<AgentRunRow[]> {
+    return tx
+      .select()
+      .from(agentRuns)
+      .where(and(eq(agentRuns.status, 'RUNNING'), lt(agentRuns.startedAt, staleBefore)))
+      .orderBy(asc(agentRuns.startedAt))
+      .limit(Math.max(1, Math.min(500, limit)));
+  },
+
+  /** 平台守护任务（H-05）：仅当记录仍为 RUNNING 时收敛为 FAILED（AGENT_WORKER_CRASHED） */
+  async markZombieRunFailedPlatform(
+    tx: PlatformTx,
+    runId: AgentRunId,
+    finishedAt: Date = new Date(),
+  ): Promise<boolean> {
+    const rows = await tx
+      .update(agentRuns)
+      .set({
+        status: 'FAILED',
+        turnEndReason: 'INTERNAL_ERROR',
+        errorCode: 'AGENT_WORKER_CRASHED',
+        finishedAt,
+        updatedAt: finishedAt,
+      })
+      .where(and(eq(agentRuns.id, runId), eq(agentRuns.status, 'RUNNING')))
       .returning({ id: agentRuns.id });
     return rows.length > 0;
   },

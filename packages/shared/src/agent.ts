@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import type { A2UIV1Message } from './a2ui.js';
+import type { AgentRunId, FileId, SessionId } from './ids.js';
+import type { ComplianceAnnotationItem } from './realtime.js';
 
 /** Agent 会话生命周期状态 */
 export const AGENT_SESSION_STATUSES = ['ACTIVE', 'ARCHIVED'] as const;
@@ -144,3 +147,55 @@ export function resolveHarnessRunPolicy(input: HarnessRunPolicyInput = {}): Reso
 export function clampAgentToolTimeoutMs(timeoutMs?: number): number {
   return clampInt(timeoutMs, AGENT_HARNESS_CEILINGS.toolTimeoutMs);
 }
+
+/** 投影到前端展示的工具调用摘要 */
+export interface ProjectedSessionToolCall {
+  readonly toolCallId: string;
+  readonly toolName: string;
+  readonly args: unknown;
+}
+
+/** 面向前端详情页投影的结构化展示消息（SSOT） */
+export interface ProjectedSessionMessage {
+  readonly seq: number;
+  readonly role: 'user' | 'assistant' | 'tool';
+  readonly content: string;
+  readonly thinking?: string;
+  readonly fileIds?: readonly FileId[];
+  readonly toolCalls?: readonly ProjectedSessionToolCall[];
+  readonly toolCallId?: string;
+  readonly toolName?: string;
+  readonly a2uiSurfaces?: readonly A2UIV1Message[];
+  readonly annotations?: readonly ComplianceAnnotationItem[];
+  readonly createdAt: string;
+}
+
+/** 商家端 Agent 会话列表项 DTO（SSOT） */
+export interface AgentSessionDto {
+  readonly id: SessionId;
+  readonly storeId: string | null;
+  readonly createdBy: string;
+  readonly agentCode: string;
+  readonly title: string;
+  readonly titleSource: AgentSessionTitleSource;
+  readonly status: AgentSessionStatus;
+  readonly visibilityScope: AgentSessionVisibility;
+  readonly spawnSource: AgentSpawnSource;
+  readonly eventCount: number;
+  readonly archiveVersion: number;
+  readonly lastRunId: string | null;
+  readonly lastActiveAt: string;
+  readonly archivedAt: string | null;
+  readonly createdAt: string;
+}
+
+/** 商家端 Agent 会话详情 DTO（含实时活跃 Run ID 与投影消息列表） */
+export interface AgentSessionDetailDto extends AgentSessionDto {
+  readonly activeRunId: AgentRunId | null;
+  readonly messages: readonly ProjectedSessionMessage[];
+}
+
+/** 商家端发送消息回执 DTO（SSOT） */
+export type SendMessageReceiptDto =
+  | { readonly mode: 'DISPATCHED'; readonly runId: AgentRunId }
+  | { readonly mode: 'QUEUED'; readonly activeRunId: AgentRunId; readonly queuePosition: number };

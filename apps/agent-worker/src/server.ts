@@ -78,6 +78,9 @@ async function main(): Promise<void> {
 
   const app = await buildAgentWorkerApp({
     env,
+    dbHandle: mrDb,
+    redisHandle: mrRedis,
+    creditQueryPort,
     modelRuntime: modelRuntime.client,
     kbSearchPort,
     logger,

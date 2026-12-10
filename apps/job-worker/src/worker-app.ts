@@ -51,6 +51,7 @@ import {
   createKbReindexService,
 } from '@lingshu/kb';
 import { createKbWorkerHandlers } from './handlers/kb-handlers.js';
+import { createAgentZombieRunSweepJob } from './handlers/agent-zombie-sweep.js';
 import {
   createModelBillingAdapter,
   createModelFileResolverAdapter,
@@ -377,6 +378,12 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
     kbReindexService,
   });
 
+  const agentZombieRunSweepJob = createAgentZombieRunSweepJob({
+    db: dbPool.db,
+    redis: redisGeneral.client,
+    logger,
+  });
+
   const maintenanceHandlers = new Map<string, JobHandler>([
     [
       MAINTENANCE_JOB_NAMES.ORDER_TIMEOUT_SWEEP,
@@ -448,6 +455,13 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
       },
     ],
     [MAINTENANCE_JOB_NAMES.KB_SEARCH_LOG_PURGE, kbHandlers.searchLogPurge],
+    [
+      MAINTENANCE_JOB_NAMES.AGENT_ZOMBIE_RUN_SWEEP,
+      (ctx) => {
+        const p = extractMaintenancePayload(ctx.envelope.payload);
+        return agentZombieRunSweepJob.runOnce({ batchSize: p.batchSize });
+      },
+    ],
   ]);
 
   const asyncWorkloadHandlers = new Map<string, JobHandler>([

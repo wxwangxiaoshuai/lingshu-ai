@@ -133,6 +133,10 @@ export const RedisKeys = {
   agentRunStream(tenantId: TenantId, runId: AgentRunId): string {
     return RedisKeys.tenant(tenantId, 'agent', `stream:${runId}`);
   },
+  /** 单次 Run 的 SSE 帧到达唤醒广播频道（ls:{tenantId}:agent:stream_notify:{runId}） */
+  agentRunStreamNotify(tenantId: TenantId, runId: AgentRunId): string {
+    return RedisKeys.tenant(tenantId, 'agent', `stream_notify:${runId}`);
+  },
   /** 单次 Run 主动取消状态 Key（防 Pub/Sub 竞态漏信号） */
   agentRunCancelKey(tenantId: TenantId, runId: AgentRunId): string {
     return RedisKeys.tenant(tenantId, 'agent', `cancel:${runId}`);

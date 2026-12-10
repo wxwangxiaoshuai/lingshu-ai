@@ -1,0 +1,47 @@
+import type { StoreId, UserId, UserRole } from '@lingshu/shared';
+import type { agentSessions } from '../schema/agent.js';
+
+export type AgentSessionRow = typeof agentSessions.$inferSelect;
+
+export interface AgentSessionVisibilityActor {
+  readonly userId: UserId;
+  readonly role: UserRole;
+  readonly storeId?: StoreId;
+}
+
+/** 校验当前操作人是否拥有该会话的读权限（tenant_owner 可审计全租户未删会话） */
+export function canReadAgentSession(
+  row: Pick<AgentSessionRow, 'createdBy' | 'storeId' | 'visibilityScope' | 'deletedAt'>,
+  actor: AgentSessionVisibilityActor,
+): boolean {
+  if (row.deletedAt) return false;
+  if (actor.role === 'tenant_owner' || actor.role === 'platform_admin') return true;
+  if (row.visibilityScope === 'TENANT_SHARED') return true;
+  if (row.visibilityScope === 'PRIVATE') return row.createdBy === actor.userId;
+  if (row.visibilityScope === 'STORE_SHARED') {
+    return Boolean(actor.storeId && row.storeId && row.storeId === actor.storeId);
+  }
+  return false;
+}
+
+/** 校验当前操作人是否拥有该会话的写权限（PRIVATE 仅创建人可写，老板只读审计） */
+export function canWriteAgentSession(
+  row: Pick<AgentSessionRow, 'createdBy' | 'storeId' | 'visibilityScope' | 'deletedAt'>,
+  actor: AgentSessionVisibilityActor,
+): boolean {
+  if (row.deletedAt) return false;
+  if (row.visibilityScope === 'PRIVATE') {
+    return row.createdBy === actor.userId;
+  }
+  if (actor.role === 'tenant_owner' || actor.role === 'platform_admin') return true;
+  if (row.visibilityScope === 'TENANT_SHARED') return true;
+  if (row.visibilityScope === 'STORE_SHARED') {
+    return Boolean(actor.storeId && row.storeId && row.storeId === actor.storeId);
+  }
+  return false;
+}
+
+/** 转义 SQL LIKE/ILIKE 通配符，防止用户搜索词中的 % / _ / \ 注入通配行为 */
+export function escapeLikePattern(raw: string): string {
+  return raw.replace(/[\\%_]/g, '\\$&');
+}

@@ -1,0 +1,299 @@
+import type { z } from 'zod';
+import type {
+  A2UIV1Message,
+  AgentAbortTiming,
+  AgentOutputComplianceMode,
+  AgentRunId,
+  AgentTurnEndReason,
+  AppError,
+  ComplianceAnnotationItem,
+  FileId,
+  HandoffPacket,
+  HarnessRunPolicyInput,
+  PermissionCode,
+  ResolvedHarnessRunPolicy,
+  SessionId,
+  TenantContext,
+  TenantId,
+} from '@lingshu/shared';
+import type { HitlBeforeToolDecision } from '../ports/extension-ports.js';
+
+export type CoreChatContentPart =
+  | { readonly type: 'text'; readonly text: string }
+  | { readonly type: 'image'; readonly imageUrl: string; readonly mimeType?: string };
+
+export interface CoreToolCall {
+  readonly toolCallId: string;
+  readonly toolName: string;
+  readonly args: unknown;
+}
+
+export interface CoreChatMessage {
+  readonly role: 'system' | 'user' | 'assistant' | 'tool';
+  readonly content: string | readonly CoreChatContentPart[];
+  readonly cacheable?: boolean;
+  readonly toolCalls?: readonly CoreToolCall[];
+  readonly toolCallId?: string;
+  readonly toolName?: string;
+}
+
+export interface CoreToolDefinition {
+  readonly name: string;
+  readonly description: string;
+  readonly parameters: z.ZodTypeAny;
+}
+
+export interface ToolSpec<TParams extends z.ZodTypeAny = z.ZodTypeAny> {
+  readonly name: string;
+  readonly description: string;
+  readonly parameters: TParams;
+  readonly requiredPermission?: PermissionCode;
+  readonly timeoutMs?: number;
+  readonly retryable?: boolean;
+  readonly complianceCheckInput?: boolean;
+  execute(ctx: TenantContext, args: z.infer<TParams>, signal: AbortSignal): Promise<unknown>;
+}
+
+export interface ToolExecutionOutcome {
+  readonly ok: boolean;
+  readonly output: string;
+  readonly durationMs: number;
+  readonly spilled: boolean;
+  readonly spillFileId?: FileId;
+  readonly errorCode?: string;
+  readonly suspendedHitl?: {
+    readonly approvalId: string;
+    readonly a2uiCard?: A2UIV1Message;
+    readonly summary?: string;
+  };
+}
+
+export interface LlmUsageStats {
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly cacheHitTokens: number;
+  readonly chargedPoints: number;
+}
+
+export type LlmStreamChunk =
+  | { readonly type: 'reasoning-delta'; readonly delta: string }
+  | { readonly type: 'text-delta'; readonly delta: string }
+  | { readonly type: 'tool-call'; readonly toolCall: CoreToolCall }
+  | { readonly type: 'finish'; readonly usage: LlmUsageStats };
+
+export interface LlmStreamPort {
+  stream(
+    ctx: TenantContext,
+    input: {
+      readonly profileKey: string;
+      readonly idempotencyKey: string;
+      readonly messages: readonly CoreChatMessage[];
+      readonly tools: readonly CoreToolDefinition[];
+      readonly reasoningEffort?: 'high';
+      readonly signal: AbortSignal;
+    },
+  ): AsyncIterable<LlmStreamChunk>;
+
+  summarize?(
+    ctx: TenantContext,
+    input: {
+      readonly profileKey: string;
+      readonly idempotencyKey: string;
+      readonly systemPrompt: string;
+      readonly userPrompt: string;
+      readonly maxOutputTokens?: number;
+    },
+  ): Promise<{ readonly text: string; readonly usage: LlmUsageStats }>;
+}
+
+export interface LingshuSessionHeader {
+  readonly version: 4;
+  readonly id: SessionId;
+  readonly createdAt: number;
+  readonly isSeeded: boolean;
+  readonly parentSession?: SessionId;
+  readonly rootSession?: SessionId;
+  readonly agentPreset?: string;
+}
+
+export interface LingshuSessionEvent {
+  readonly type:
+    | 'user/message'
+    | 'assistant/message'
+    | 'tool/call'
+    | 'tool/result'
+    | 'turn/start'
+    | 'turn/end'
+    | 'step/start'
+    | 'step/end'
+    | 'compaction/summary'
+    | 'session/title'
+    | 'session/end-seed'
+    | 'plugin:lingshu/compliance-annotate'
+    | 'plugin:lingshu/handoff-seed';
+  readonly seq: number;
+  readonly time: number;
+  readonly data: Record<string, unknown>;
+  readonly ignorable?: true;
+  readonly surfaceOp?: 'append' | { readonly op: 'replace'; readonly startSeq: number; readonly endSeq: number };
+  readonly sourceEventSeqs?: readonly number[];
+}
+
+export interface LoadedSessionArchive {
+  readonly header: LingshuSessionHeader;
+  readonly inheritedEventCount: number;
+  readonly events: LingshuSessionEvent[];
+  readonly archiveVersion: number;
+  readonly archiveFileId: FileId | null;
+}
+
+export interface ArchiveStorePort {
+  loadSessionArchive(tenantId: TenantId, sessionId: SessionId): Promise<LoadedSessionArchive>;
+  saveSessionCheckpoint(
+    ctx: TenantContext,
+    input: {
+      readonly sessionId: SessionId;
+      readonly runId: AgentRunId;
+      readonly header: LingshuSessionHeader;
+      readonly inheritedEventCount: number;
+      readonly events: readonly LingshuSessionEvent[];
+      readonly expectedVersion: number;
+      readonly previousArchiveFileId?: FileId | null;
+      readonly skipLockCheck?: boolean;
+    },
+  ): Promise<{ readonly saved: boolean; readonly nextVersion: number; readonly archiveFileId?: FileId }>;
+}
+
+export interface StreamSinkPort {
+  emitStepUpdate(payload: { readonly step: string; readonly status: 'running' | 'done'; readonly summary?: string }): Promise<void>;
+  emitThinking(delta: string): Promise<void>;
+  emitText(delta: string): Promise<void>;
+  emitA2ui(message: A2UIV1Message): Promise<void>;
+  emitComplianceAnnotate(annotations: readonly ComplianceAnnotationItem[]): Promise<void>;
+}
+
+export interface OutputPipelineInstance {
+  pushModelText(rawDelta: string): Promise<void>;
+  getAccumulatedPlainText(): string;
+  getCollectedA2uiSurfaces(): readonly A2UIV1Message[];
+  drainStepSnapshot(): Promise<{ readonly plainText: string; readonly a2uiSurfaces: readonly A2UIV1Message[] }>;
+  finalize(): Promise<{
+    readonly finalPlainText: string;
+    readonly a2uiSurfaces: readonly A2UIV1Message[];
+    readonly annotations: readonly ComplianceAnnotationItem[];
+    readonly complianceFallbackApplied: boolean;
+  }>;
+}
+
+export type OutputPipelineFactory = (input: {
+  readonly ctx: TenantContext;
+  readonly mode: AgentOutputComplianceMode;
+  readonly sink: StreamSinkPort;
+}) => OutputPipelineInstance;
+
+export interface InputComplianceChecker {
+  checkInputBlocked(ctx: TenantContext, serializedInput: string): Promise<boolean>;
+}
+
+export interface SpillStoragePort {
+  saveSpill(ctx: TenantContext, input: { readonly toolName: string; readonly toolCallId: string; readonly content: string }): Promise<FileId>;
+}
+
+export interface AttachmentResolverPort {
+  resolve(ctx: TenantContext, fileIds: readonly FileId[]): Promise<{
+    readonly userImages: readonly { readonly imageUrl: string; readonly mimeType: string }[];
+    readonly documentAttachments: readonly { readonly fileId: string; readonly fileName: string; readonly mimeType: string }[];
+  }>;
+}
+
+export interface RunCoordinationPort {
+  isCancelled(tenantId: TenantId, runId: AgentRunId): Promise<boolean>;
+  renewLockAndSlot(input: { readonly tenantId: TenantId; readonly sessionId: SessionId; readonly runId: AgentRunId }): Promise<boolean>;
+  refreshStreamTtl(tenantId: TenantId, runId: AgentRunId, ttlSeconds: number): Promise<void>;
+}
+
+export interface RunMetricsRecorderPort {
+  completeRun(
+    tenantId: TenantId,
+    runId: AgentRunId,
+    metrics: {
+      readonly status: 'COMPLETED' | 'ABORTED' | 'FAILED';
+      readonly turnEndReason: AgentTurnEndReason;
+      readonly abortTiming: AgentAbortTiming | null;
+      readonly stepCount: number;
+      readonly ttftMs: number | null;
+      readonly firstStepMs: number | null;
+      readonly totalDurationMs: number;
+      readonly toolCallCount: number;
+      readonly toolSuccessCount: number;
+      readonly toolErrorCount: number;
+      readonly toolTotalMs: number;
+      readonly inputTokens: number;
+      readonly outputTokens: number;
+      readonly cacheHitTokens: number;
+      readonly cacheHitRateBps: number;
+      readonly consumedCredits: number;
+      readonly wastedCredits: number;
+      readonly wastedCreditRatioBps: number;
+      readonly errorCode: string | null;
+    },
+  ): Promise<void>;
+}
+
+export interface ExecuteAgentRunInput {
+  readonly ctx: TenantContext;
+  readonly sessionId: SessionId;
+  readonly runId: AgentRunId;
+  readonly agentCode?: string;
+  readonly userText: string;
+  readonly fileIds?: readonly FileId[];
+  readonly policy?: HarnessRunPolicyInput;
+  readonly streamTtlSeconds?: number;
+  readonly streamMaxLen?: number;
+  readonly publishToStream?: boolean;
+  readonly skipLockCheck?: boolean;
+  readonly externalAbortSignal?: AbortSignal;
+  readonly handoffPacket?: HandoffPacket;
+  readonly seedEvents?: readonly {
+    readonly type: 'plugin:lingshu/handoff-seed' | 'session/end-seed';
+    readonly data: Record<string, unknown>;
+    readonly ignorable?: true;
+  }[];
+  readonly streamSinkOverride?: StreamSinkPort;
+}
+
+export interface ExecuteAgentRunResult {
+  readonly runId: AgentRunId;
+  readonly sessionId: SessionId;
+  readonly status: 'COMPLETED' | 'ABORTED' | 'FAILED';
+  readonly turnEndReason: AgentTurnEndReason;
+  readonly abortTiming: AgentAbortTiming | null;
+  readonly finalText: string;
+  readonly consumedCredits: number;
+  readonly stepCount: number;
+  readonly stablePrefixHash: string;
+  readonly errorCode?: string | null;
+  readonly appError?: AppError;
+  readonly hitlApprovalId?: string;
+}
+
+export type BeforeToolDecision = HitlBeforeToolDecision;
+
+export interface PendingToolCall {
+  readonly toolCallId: string;
+  readonly toolName: string;
+  readonly args: unknown;
+}
+
+export interface RunScope {
+  readonly runId: AgentRunId;
+  readonly sessionId: SessionId;
+  readonly tenantContext: TenantContext;
+  readonly policy: ResolvedHarnessRunPolicy;
+  readonly abortController: AbortController;
+  readonly signal: AbortSignal;
+  isLockLost(): boolean;
+  isUserAborted(): boolean;
+  abortWithReason(reason: 'USER_ABORTED' | 'RUN_TIMEOUT' | 'LOCK_LOST' | 'PARENT_ABORTED'): void;
+  dispose(): void;
+}

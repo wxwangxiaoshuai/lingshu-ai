@@ -28,7 +28,7 @@ import {
   createRedisAgentCoordinator,
   createSessionPgCosStore,
   createToolPlane,
-} from '@lingshu/dsh-plugins';
+} from '@lingshu/agent-runtime';
 import type { ChatStreamChunk, ChatStreamRequest, ModelRuntimeClient } from '@lingshu/model-runtime';
 import { createRedisClient, type RedisHandle } from '@lingshu/redis';
 import {
@@ -1176,6 +1176,100 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         () => withTenantTransaction(dbHandle.db, tenantId, (tx) => agentRunRepository.findById(tx, tenantId, c1RunId)),
         (row) => row !== null && row.status !== 'RUNNING',
       );
+
+      // 4. H-08 & H-12 端到端回归：activeRunId、archive/unarchive 幂等、keyword 通配符转义与非老板 PATCH 升权 403
+      // 4.1 非老板（一店店长）PATCH 将自有会话升级为 TENANT_SHARED 必须返回 403
+      const promotePatch = await app.inject({
+        method: 'PATCH',
+        url: `/api/v1/merchant/agent/sessions/${privId}`,
+        headers: { cookie: mgr1Cookie },
+        payload: { visibilityScope: 'TENANT_SHARED' },
+      });
+      expect(promotePatch.statusCode).toBe(403);
+      expect((promotePatch.json() as { error: { code: string } }).error.code).toBe('AUTH_FORBIDDEN');
+
+      // 4.2 GET /sessions?keyword=... 转义 % 与 _ 通配符，精确匹配字面量
+      const literalSess = (
+        (
+          await app.inject({
+            method: 'POST',
+            url: '/api/v1/merchant/agent/sessions',
+            headers: { cookie: ownerCookie },
+            payload: { title: '活动100%_test专享' },
+          })
+        ).json() as { data: { id: SessionId } }
+      ).data.id;
+      await app.inject({
+        method: 'POST',
+        url: '/api/v1/merchant/agent/sessions',
+        headers: { cookie: ownerCookie },
+        payload: { title: '活动1000Xtest干扰项' },
+      });
+      const kwRes = await app.inject({
+        method: 'GET',
+        url: `/api/v1/merchant/agent/sessions?keyword=${encodeURIComponent('100%_test')}`,
+        headers: { cookie: ownerCookie },
+      });
+      expect(kwRes.statusCode).toBe(200);
+      const kwItems = (kwRes.json() as { data: { items: Array<{ id: string; title: string }> } }).data.items;
+      expect(kwItems.map((item) => item.id)).toEqual([literalSess]);
+
+      // 4.3 POST /archive 与 POST /unarchive 幂等恢复
+      const archRes = await app.inject({
+        method: 'POST',
+        url: `/api/v1/merchant/agent/sessions/${literalSess}/archive`,
+        headers: { cookie: ownerCookie },
+      });
+      expect(archRes.statusCode).toBe(200);
+      expect((archRes.json() as { data: { status: string; archivedAt: string | null } }).data.status).toBe('ARCHIVED');
+
+      const unarch1 = await app.inject({
+        method: 'POST',
+        url: `/api/v1/merchant/agent/sessions/${literalSess}/unarchive`,
+        headers: { cookie: ownerCookie },
+      });
+      expect(unarch1.statusCode).toBe(200);
+      expect((unarch1.json() as { data: { status: string; archivedAt: string | null } }).data).toMatchObject({
+        status: 'ACTIVE',
+        archivedAt: null,
+      });
+      const unarch2 = await app.inject({
+        method: 'POST',
+        url: `/api/v1/merchant/agent/sessions/${literalSess}/unarchive`,
+        headers: { cookie: ownerCookie },
+      });
+      expect(unarch2.statusCode).toBe(200);
+      expect((unarch2.json() as { data: { status: string } }).data.status).toBe('ACTIVE');
+
+      // 4.4 GET /sessions/:sessionId 在运行期返回 activeRunId，结束后返回 null
+      const slowSend = await app.inject({
+        method: 'POST',
+        url: `/api/v1/merchant/agent/sessions/${literalSess}/messages`,
+        headers: { cookie: ownerCookie },
+        payload: { content: '[SLOW] 验证活跃任务指针', idempotencyKey: `active_run_ptr_${seq}` },
+      });
+      expect(slowSend.statusCode).toBe(202);
+      const slowRunId = (slowSend.json() as { data: { runId: AgentRunId } }).data.runId;
+
+      const detailDuringRun = await app.inject({
+        method: 'GET',
+        url: `/api/v1/merchant/agent/sessions/${literalSess}`,
+        headers: { cookie: ownerCookie },
+      });
+      expect(detailDuringRun.statusCode).toBe(200);
+      expect((detailDuringRun.json() as { data: { activeRunId: string | null } }).data.activeRunId).toBe(slowRunId);
+
+      await pollUntil(
+        () => withTenantTransaction(dbHandle.db, tenantId, (tx) => agentRunRepository.findById(tx, tenantId, slowRunId)),
+        (row) => row !== null && row.status !== 'RUNNING',
+      );
+      const detailAfterRun = await app.inject({
+        method: 'GET',
+        url: `/api/v1/merchant/agent/sessions/${literalSess}`,
+        headers: { cookie: ownerCookie },
+      });
+      expect(detailAfterRun.statusCode).toBe(200);
+      expect((detailAfterRun.json() as { data: { activeRunId: string | null } }).data.activeRunId).toBeNull();
     });
 
     it('rejects default AGENT_INTERNAL_TOKEN in production loadEnv (CR-05)', () => {

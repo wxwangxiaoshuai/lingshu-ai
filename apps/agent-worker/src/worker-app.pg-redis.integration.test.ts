@@ -15,7 +15,7 @@ import {
 import {
   createRedisAgentCoordinator,
   decodeSessionArchiveZstd,
-} from '@lingshu/dsh-plugins';
+} from '@lingshu/agent-runtime';
 import type { KbSearchPort } from '@lingshu/kb';
 import type { ChatStreamChunk, ChatStreamRequest, ModelRuntimeClient } from '@lingshu/model-runtime';
 import { createRedisClient, type RedisHandle } from '@lingshu/redis';

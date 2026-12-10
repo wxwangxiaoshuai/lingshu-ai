@@ -71,6 +71,7 @@ export const EnvSchema = z
     MODEL_RUNTIME_WEBHOOK_BASE_URL: z.string().trim().optional(),
     AGENT_WORKER_INTERNAL_URL: z.string().url().default('http://127.0.0.1:4102'),
     AGENT_INTERNAL_TOKEN: z.string().min(16).default(DEV_AGENT_INTERNAL_TOKEN),
+    AGENT_API_MAX_SSE_CONNECTIONS: z.coerce.number().int().min(1).max(100_000).default(1000),
   })
   .superRefine((data, ctx) => {
     // 任意 NODE_ENV 下只要配置 WECHAT_PAY_MODE=prod 即强制 fail-fast 校验全部 8 项凭证（严禁回退 mock）

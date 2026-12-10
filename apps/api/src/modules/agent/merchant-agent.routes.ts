@@ -1,6 +1,5 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { createRedisClient } from '@lingshu/redis';
 import {
   AgentRunIdSchema,
   AgentSessionStatusSchema,
@@ -11,9 +10,9 @@ import {
   FileIdSchema,
   SessionIdSchema,
   SessionQueuePolicySchema,
-  type Logger,
 } from '@lingshu/shared';
 import type { AuthGuards } from '../../plugins/auth-guard.js';
+import type { AgentSseStreamHub } from './agent-sse-hub.js';
 import { streamRunFromRedis } from './agent-sse.gateway.js';
 import type { MerchantAgentService } from './agent.service.js';
 
@@ -27,6 +26,7 @@ const ListSessionsQuerySchema = z.object({
   cursor: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(50).optional(),
   status: AgentSessionStatusSchema.optional(),
+  keyword: z.string().trim().min(1).max(100).optional(),
   includeStoreShared: z
     .enum(['true', 'false'])
     .transform((v) => v === 'true')
@@ -64,14 +64,13 @@ function parseOrThrow<TOut, TDef extends z.ZodTypeDef, TIn>(
   return res.data;
 }
 
-/** 注册商家端 Agent 会话管理、多模态发消息、跨实例 SSE 续流与取消路由 */
+/** 注册商家端 Agent 会话管理、多模态发消息、共享 Hub SSE 续流与取消路由 */
 export function registerMerchantAgentRoutes(
   app: FastifyInstance,
   deps: {
     readonly guards: AuthGuards;
     readonly agentService: MerchantAgentService;
-    readonly redisUrl: string;
-    readonly logger: Logger;
+    readonly sseHub: AgentSseStreamHub;
   },
 ): void {
   const writeAuth = deps.guards.requireMerchantAuth({ permission: 'workspace.chat' });
@@ -111,6 +110,12 @@ export function registerMerchantAgentRoutes(
     return reply.code(200).send(ApiResult.ok(data, req.traceId));
   });
 
+  app.post('/agent/sessions/:sessionId/unarchive', { preHandler: [writeAuth] }, async (req, reply) => {
+    const { sessionId } = parseOrThrow(z.object({ sessionId: SessionIdSchema }), req.params);
+    const data = await deps.agentService.unarchiveSession(req.tenantContext!, sessionId);
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
   app.delete('/agent/sessions/:sessionId', { preHandler: [writeAuth] }, async (req, reply) => {
     const { sessionId } = parseOrThrow(z.object({ sessionId: SessionIdSchema }), req.params);
     const data = await deps.agentService.deleteSession(req.tenantContext!, sessionId);
@@ -134,26 +139,16 @@ export function registerMerchantAgentRoutes(
     const ctx = req.tenantContext!;
     const { run } = await deps.agentService.getRunForStream(ctx, runId);
 
-    // 每个 SSE 订阅使用独立阻塞连接，严禁复用 general 单例执行 XREAD BLOCK
-    const blockingHandle = createRedisClient({
-      url: deps.redisUrl,
-      purpose: 'general',
-      logger: deps.logger,
+    await streamRunFromRedis({
+      hub: deps.sseHub,
+      req,
+      reply,
+      tenantId: ctx.tenantId,
+      runId,
+      runStatus: run.status,
+      lastEventId,
+      onClientUnexpectedDisconnect: () => deps.agentService.markClientDisconnected(ctx, runId),
     });
-    try {
-      await streamRunFromRedis({
-        blockingRedis: blockingHandle.client,
-        req,
-        reply,
-        tenantId: ctx.tenantId,
-        runId,
-        runStatus: run.status,
-        lastEventId,
-        onClientUnexpectedDisconnect: () => deps.agentService.markClientDisconnected(ctx, runId),
-      });
-    } finally {
-      await blockingHandle.close().catch(() => {});
-    }
   });
 
   app.post('/agent/runs/:runId/cancel', { preHandler: [writeAuth] }, async (req, reply) => {

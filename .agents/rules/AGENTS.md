@@ -25,7 +25,7 @@ packages/
   redis/          # 统一 Redis 客户端工厂（createRedisClient general/bullmq/pubsub）与分布式锁（createRedisLock / withLock / Watchdog）
   billing/        # 四档套餐目录、Proration/Co-termination 纯函数、状态机、多 Bucket 扣减、Redis Lua 防穿仓预冻结
   compliance/     # 广告法/平台敏感词闸门
-  dsh-plugins/    # DSH 原生 Cordis 插件集
+  agent-runtime/  # 灵枢独立多租户 Agent Runtime 内核、插件管线、Redis 协调层与扩展挂点
   ui/             # 共享组件库（Button/Card/StatusBadge/MetricCapsule/SelectInput/DropdownMenu/Textarea/TopBanner/AppToaster/toast）与 A2UI 卡片
 ```
 

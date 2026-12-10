@@ -44,6 +44,7 @@ export const MAINTENANCE_JOB_LABELS: Readonly<Record<MaintenanceJobName, string>
   'model.invocation-body-purge': '模型调用正文滚动清理',
   'model-runtime.reconcile-stale-async-jobs': '异步模型作业失联巡检',
   'kb.search-log-purge': '知识库检索日志清理',
+  'agent.zombie-run-sweep': '僵尸 Agent 运行记录清扫',
 };
 
 export const ASYNC_WORKLOAD_JOB_LABELS: Readonly<Record<AsyncWorkloadJobName, string>> = {
