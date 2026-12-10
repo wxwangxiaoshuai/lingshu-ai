@@ -51,6 +51,23 @@ export const UI_RULES = [
       /(?<![\w-])text-(?:label|body|section|heading|metric|display-(?:sm|md|lg))(?![\w-])/g,
     ],
   },
+  {
+    id: 'U7-workbench-no-drawer',
+    title: '工作台零抽屉门禁',
+    scopeFilter: (rel) =>
+      rel.startsWith('apps/web-merchant/src/pages/workbench/') ||
+      rel === 'apps/web-merchant/src/pages/WorkbenchPage.tsx' ||
+      rel.startsWith('packages/ui/src/ai/'),
+    hint: '聊天工作台与 A2UI 对话流组件严禁使用 Drawer（侧滑抽屉），重型检视与配置请统一使用居中 Modal 或 AlertDialog',
+    patterns: [/\bDrawer\b/g],
+  },
+  {
+    id: 'U8-ai-no-direct-network',
+    title: 'A2UI 禁直调底层网络与外链导航',
+    scopeFilter: (rel) => rel.startsWith('packages/ui/src/ai/'),
+    hint: 'packages/ui/src/ai/** 禁止直接调用 fetch / apiClient / window.open / window.location，所有副作用必须经 5 类动作契约与宿主 Dispatcher 注入',
+    patterns: [/\bfetch\s*\(/g, /\bapiClient\b/g, /\bwindow\.open\s*\(/g, /\bwindow\.location\b/g],
+  },
 ];
 
 /** 把注释替换为等长空白，保持行号不变；避免注释里的示例触发误报 */
@@ -78,6 +95,7 @@ export function scanUiSource(rel, text) {
   const found = [];
   for (const rule of UI_RULES) {
     if (rule.appsOnly && !isApp) continue;
+    if (rule.scopeFilter && !rule.scopeFilter(rel)) continue;
     for (const pattern of rule.patterns) {
       for (const match of code.matchAll(new RegExp(pattern.source, pattern.flags))) {
         const line = code.slice(0, match.index).split('\n').length;

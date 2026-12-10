@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>商家端多会话 AI 工作台与审批中心 · 技术方案审阅</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#sec-arch">设计原则与架构</a>
+        <a href="#sec-data">增量契约与结构</a>
+        <a href="#sec-flow">核心流程与边界</a>
+        <a href="#sec-modules">模块与动作分轨</a>
+        <a href="#sec-code">变更与核心代码</a>
+        <a href="#sec-summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">商家端多会话 AI 工作台与审批中心</h1>
+          <p class="hero-lead">零 DDL 迁移、7 项向后兼容后端最小增量契约 + <code>@lingshu/ui</code> A2UI v1.0 双轨安全渲染底座 + 单轴液态工作台（零抽屉）与集中审批中心，打通多会话续流、合规改写、分级 HITL 审批与渐进授权闭环。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 560 220" width="100%" height="auto" role="img" aria-label="工作台单轴流、A2UI 渲染底座与后端增量架构示意">
+              <rect x="12" y="16" width="164" height="188" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.6"/>
+              <text x="94" y="42" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">apps/web-merchant</text>
+              <rect x="24" y="58" width="140" height="36" rx="6" fill="none" stroke="var(--doc-border)" stroke-width="1.2"/>
+              <text x="94" y="80" text-anchor="middle" font-size="11" fill="var(--doc-text)">/workbench 单轴工作台</text>
+              <rect x="24" y="104" width="140" height="36" rx="6" fill="none" stroke="var(--doc-border)" stroke-width="1.2"/>
+              <text x="94" y="126" text-anchor="middle" font-size="11" fill="var(--doc-text)">/approvals 审批中心</text>
+              <rect x="24" y="150" width="140" height="36" rx="6" fill="none" stroke="var(--doc-border)" stroke-width="1.2"/>
+              <text x="94" y="172" text-anchor="middle" font-size="11" fill="var(--doc-text)">SSE 续流 &amp; 30s 角标</text>
+
+              <rect x="198" y="16" width="164" height="188" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.6"/>
+              <text x="280" y="42" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">@lingshu/ui 渲染底座</text>
+              <rect x="210" y="58" width="140" height="36" rx="6" fill="none" stroke="var(--doc-border)" stroke-width="1.2"/>
+              <text x="280" y="80" text-anchor="middle" font-size="11" fill="var(--doc-text)">LiquidSurfaceFrame</text>
+              <rect x="210" y="104" width="140" height="36" rx="6" fill="none" stroke="var(--doc-border)" stroke-width="1.2"/>
+              <text x="280" y="126" text-anchor="middle" font-size="11" fill="var(--doc-text)">5 类预置动作分轨</text>
+              <rect x="210" y="150" width="140" height="36" rx="6" fill="none" stroke="var(--doc-border)" stroke-width="1.2"/>
+              <text x="280" y="172" text-anchor="middle" font-size="11" fill="var(--doc-text)">Basic 16 + Business 7</text>
+
+              <rect x="384" y="16" width="164" height="188" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.6"/>
+              <text x="466" y="42" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">apps/api + Runtime</text>
+              <rect x="396" y="58" width="140" height="36" rx="6" fill="none" stroke="var(--doc-border)" stroke-width="1.2"/>
+              <text x="466" y="80" text-anchor="middle" font-size="11" fill="var(--doc-text)">批量可读名称投影</text>
+              <rect x="396" y="104" width="140" height="36" rx="6" fill="none" stroke="var(--doc-border)" stroke-width="1.2"/>
+              <text x="466" y="126" text-anchor="middle" font-size="11" fill="var(--doc-text)">回放 DB 终态合并</text>
+              <rect x="396" y="150" width="140" height="36" rx="6" fill="none" stroke="var(--doc-border)" stroke-width="1.2"/>
+              <text x="466" y="172" text-anchor="middle" font-size="11" fill="var(--doc-text)">技能/动作透传与护栏</text>
+
+              <line x1="176" y1="110" x2="198" y2="110" stroke="var(--doc-brand)" stroke-width="1.6"/>
+              <line x1="362" y1="110" x2="384" y2="110" stroke="var(--doc-brand)" stroke-width="1.6"/>
+            </svg>
+          </div>
+          <figcaption>三层解耦：业务编排零视觉类 → <code>@lingshu/ui</code> 托管液态组件与安全动作 → 后端 7 项向后兼容最小增量</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="sec-arch" class="doc-section">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>MVP 零 DDL 迁移</strong>：完全复用 972/971/993/980 既有表与服务，仅补齐 7 项向后兼容 API 最小增量，禁止重复造轮子。</li>
+            <li><strong>单轴液态画布 + 工作台零抽屉</strong>：<code>/workbench</code> 维持 <code>760px</code> 单一居中阅读流与智能粘底滚动，所有业务卡原生生长、原位变形、原地收敛（单卡单态单操作栏）；脱离流的重操作（「AI 偏好」、首屏待拍板快审、附件大图、收敛卡 Diff）统一使用居中 <code>Modal</code>。</li>
+            <li><strong>双 UI 门禁与批量 I/O</strong>：<code>apps/web-merchant</code> 零颜色/字阶/圆角/阴影类（U4）、零原生表单控件、零紫色；新增组件全部沉淀至 <code>@lingshu/ui</code> 并登记画廊（U5）；可读名称通过单次 <code>inArray</code> 批量查询，严禁 N+1。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>商家端工作台、审批中心、@lingshu/ui 渲染底座与后端增量契约的依赖关系</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart TB
+  accTitle: 整体架构与分层依赖
+  subgraph Merchant["apps/web-merchant（业务编排层）"]
+    Shell["MerchantSessionProvider (30s 角标轮询 / 切店联动)"]
+    WB["WorkbenchPage (/workbench 单轴流 + AI偏好 Modal)"]
+    AP["ApprovalsPage (/approvals 三Tab + 640px 详情抽屉)"]
+    SSE["agent-api.ts + fetch ReadableStream SSE 客户端"]
+  end
+  subgraph UI["packages/ui（@lingshu/ui，登记画廊 U5）"]
+    A2UI["A2UISurfaceRenderer (5 类动作 + Basic 16 + Business 7 + 968 注册点)"]
+    Prim["WorkbenchPrimitives + ComplianceHighlightedText + AiMarkdown"]
+  end
+  subgraph API["apps/api + packages/agent-runtime + apps/agent-worker"]
+    AgentRoute["merchant-agent.routes (selectedSkillCodes / a2uiAction / 回放终态合并)"]
+    GovRoute["merchant-agent-governance.routes (pending-count / 筛选分页可读投影 / skills)"]
+    FilePol["fileScenePolicyRegistry (agent/chat_attachment CLIENT_PRESIGN)"]
+  end
+  WB --&gt; A2UI &amp; Prim &amp; SSE
+  AP --&gt; A2UI &amp; SSE
+  Shell --&gt; SSE
+  SSE --&gt; AgentRoute &amp; GovRoute &amp; FilePol</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-data" class="doc-section">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构与 7 项后端最小增量契约</h2>
+          <p>本方案不新增任何数据库表或迁移脚本，仅对现有 DTO 与 API 进行向后兼容扩展：</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>接口 / 契约</th>
+                  <th>最小增量变更</th>
+                  <th>权限与兼容约束</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>agent/chat_attachment</code></td>
+                  <td>在 <code>registerAgentFileScenePolicies</code> 注册 <code>CLIENT_PRESIGN</code> 直传场景（图片/文档 ≤ 20MB，前端即时校验图片 ≤ 10MB）。</td>
+                  <td><code>workspace.chat</code>；纯新增场景</td>
+                </tr>
+                <tr>
+                  <td><code>POST /agent/sessions/:id/messages</code></td>
+                  <td>新增可选 <code>selectedSkillCodes</code> 与 <code>a2uiAction</code>（<code>A2UIUserActionSchema</code>）；后端必调 <code>evaluateA2UIActionGuard</code> 防注入与高危越权后透传 Worker。</td>
+                  <td>字段可选，100% 向后兼容</td>
+                </tr>
+                <tr>
+                  <td><code>GET /agent/skills</code></td>
+                  <td>新增可选 <code>includeOfficial=true&amp;enabledOnly=true</code>，合并返回平台/行业 + 租户已启用技能供 <code>/</code> 菜单消费。</td>
+                  <td>不传参保持原仅返 <code>TENANT</code> 层</td>
+                </tr>
+                <tr>
+                  <td><code>GET /agent/approvals</code> &amp; <code>/:id</code></td>
+                  <td>新增 <code>storeId</code> / <code>keyword</code> / <code>sort=expires_asc|created_desc</code> / 分页，批量投影 <code>requestedByName / decidedByName / storeName / agentName / actionLabel / authScope / editableFields / canDecide</code>。</td>
+                  <td>保留 <code>items</code> 兼容既有调用</td>
+                </tr>
+                <tr>
+                  <td><code>GET /agent/approvals/pending-count</code></td>
+                  <td>新增轻量计数接口，仅统计当前用户<strong>有权处理</strong>的未过期 <code>PENDING</code> 单（排除他人 <code>USER_PERSONAL</code> 与跨店单；执行专员返回 <code>0</code>）。</td>
+                  <td>供 30s 静默轮询与首屏脉搏带</td>
+                </tr>
+                <tr>
+                  <td><code>GET /agent/sessions</code> &amp; <code>/:id</code></td>
+                  <td>批量补充 <code>agentName / createdByName / storeName / canWrite / hasActiveRun / hasPendingApproval</code>；详情并发查 DB <code>hitl_approvals</code> 覆盖历史卡片 <code>resolvedState</code>；消息投影 <code>selectedSkillCodes</code> 与 <code>usagePoints</code>。</td>
+                  <td>零 COS 写锁冲突；向后兼容</td>
+                </tr>
+                <tr>
+                  <td><code>GET /agent/progressive-trust</code></td>
+                  <td>批量投影补充 <code>agentName / storeName / actionLabel / upgradedByName</code>。</td>
+                  <td>仅 <code>agent.config.manage</code> 可读</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-flow" class="doc-section">
+          <h2><span data-icon="flow" aria-hidden="true"></span>核心数据流与失败恢复</h2>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>发送消息、fetch ReadableStream SSE 续流、断线重连与排队合并无缝接力</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+  accTitle: 多会话发消息与 SSE 续流时序
+  participant U as 商家用户
+  participant WB as WorkbenchPage
+  participant SSE as sse-stream.ts (fetch)
+  participant API as apps/api
+  U-&gt;&gt;WB: 输入目标 + /技能 + 附件 + 发送
+  opt 空态首条消息
+    WB-&gt;&gt;API: POST /agent/sessions (agentCode, visibilityScope)
+    API--&gt;&gt;WB: 201 { id: sessionId }
+  end
+  WB-&gt;&gt;API: POST /agent/sessions/:id/messages (selectedSkillCodes, a2uiAction?, idempotencyKey)
+  alt DISPATCHED
+    API--&gt;&gt;WB: 202 { mode: DISPATCHED, runId }
+    WB-&gt;&gt;SSE: GET /agent/runs/:runId/stream (X-Store-Id, credentials)
+    SSE--&gt;&gt;WB: step.update / thinking.delta / text.delta / a2ui.surface / compliance.annotate
+    Note over WB,SSE: 断网或刷新 -&gt; 3s 内带 Last-Event-ID 续流，401/403 立即终止
+    SSE--&gt;&gt;WB: done { usagePoints, nextRunId? }
+    opt 存在 nextRunId
+      WB-&gt;&gt;SSE: 自动续订 nextRunId SSE 流
+    end
+  else QUEUED 排队合并
+    API--&gt;&gt;WB: 202 { mode: QUEUED, activeRunId, queuePosition }
+    WB-&gt;&gt;U: 展示排队轻提示并保持订阅 activeRunId
+  end</pre>
+            </details>
+          </figure>
+          <p><strong>审批并发与复检失败恢复</strong>：提交强制携带唯一 <code>idempotencyKey</code>；422 <code>COMPLIANCE_BLOCKED</code> 保留用户编辑态并原位标红问题字段；409 <code>ALREADY_DECIDED / EXPIRED</code> 自动拉取最新终态并收敛卡片；裁决成功立即刷新侧栏角标并自动接管 <code>resumeRunId</code> 续跑。</p>
+        </section>
+
+        <section id="sec-modules" class="doc-section">
+          <h2><span data-icon="module" aria-hidden="true"></span>5 类预置操作组件与权限防呆边界</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>动作类别</th>
+                  <th>允许下发轨道</th>
+                  <th>核心不变量与串联机制</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>LOCAL_UI</code></td>
+                  <td><code>basic</code> &amp; <code>business</code></td>
+                  <td>纯端侧零请求（Tabs、折叠、排序、一键复制切 <code>✓ 已复制</code>）。</td>
+                </tr>
+                <tr>
+                  <td><code>INSPECT_NAV</code></td>
+                  <td><code>business</code>（<code>basic</code> 限白名单内联）</td>
+                  <td>工作台仅限居中 <code>Modal</code> 或站内白名单路径（<code>/workbench</code>、<code>/approvals</code>、<code>/settings/*</code>），禁止外链与脚本。</td>
+                </tr>
+                <tr>
+                  <td><code>AGENT_CONTINUE</code></td>
+                  <td><code>basic</code> &amp; <code>business</code></td>
+                  <td>采集受控 <code>formValues</code> → 经 <code>evaluateA2UIActionGuard</code> 校验 → 调 <code>sendMessage + a2uiAction</code> → 原地锁定「已触发」防连点。</td>
+                </tr>
+                <tr>
+                  <td><code>DIRECT_API</code></td>
+                  <td>仅服务端 <code>business</code></td>
+                  <td>白名单 <code>handlerKey</code>（复用 980 <code>compliance.rewrite / check</code>），成功后可显露 <code>AGENT_CONTINUE</code> 接力回传 Agent。</td>
+                </tr>
+                <tr>
+                  <td><code>HITL_DECISION</code></td>
+                  <td>仅服务端 <code>business</code></td>
+                  <td>绑定 <code>approvalId</code> + <code>idempotencyKey</code>；单卡单态单操作栏；裁决后原地收敛、刷新角标并接管 <code>resumeRunId</code> 续流。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p><strong>单多店防 403 与切店防呆</strong>：单店租户非老板选「团队共享」映射 <code>STORE_SHARED</code>（不传 <code>TENANT_SHARED</code>）；店长偏好新建自动落 <code>STORE</code>；多店切换门店时若当前会话属于其他门店，自动切回新门店空态工作台。</p>
+        </section>
+
+        <section id="sec-code" class="doc-section">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件清单与核心代码设计</h2>
+          <pre><code class="language-diff">+ packages/shared/src/agent-labels.ts                        # Agent/HITL/记忆/工具步骤中文标签 SSOT
+! packages/shared/src/agent.ts                               # 增量 DTO（可读名称、canWrite、usagePoints、selectedSkillCodes）
+! packages/shared/src/hitl-handoff.ts                        # 新增 HitlApprovalViewDto
+! packages/shared/src/a2ui-catalog.ts                        # hitl_approval / temp_hire_confirm 回放 resolvedState
++ apps/api/src/modules/agent/agent-projection.helpers.ts     # 批量名称投影（最多 3 次 inArray）+ evaluateCanDecideApproval 单一口径
+! apps/api/src/modules/agent/merchant-agent*.routes.ts       # 7 项最小增量契约与 pending-count 路由
+! packages/db/src/repositories/hitl-approval.repo.ts         # keyword/sort/分页、listBySession、轻量 pending 计数查询
++ packages/ui/src/ai/a2ui-renderer.tsx                       # LiquidSurfaceFrame + 5 类动作 + 双轨渲染 + 968 注册表
++ packages/ui/src/ai/hitl-approval-card.tsx                  # 单卡单态原位变形审批卡
++ packages/ui/src/ai/compliance-rewrite-card.tsx             # 多字段单卡合规改写 + 接力续聊
++ packages/ui/src/ai/compliance-highlighted-text.tsx         # UTF-16 区间合规尾帧高亮 + Popover 法规依据
++ packages/ui/src/ai/workbench-primitives.tsx                # 沉浸工作台视觉原语（收敛所有视觉类，登记画廊 U5）
++ apps/web-merchant/src/api/agent-api.ts &amp; sse-stream.ts     # fetch ReadableStream SSE 续流客户端与 Agent API
+! apps/web-merchant/src/session/merchant-session.tsx         # 30s 轻量角标轮询（隐藏暂停、专员不请求）
+! apps/web-merchant/src/router/routes.tsx &amp; App.tsx          # /approvals 放宽至 workspace.chat 并挂载审批中心
+! apps/web-merchant/src/pages/WorkbenchPage.tsx              # 多会话单轴工作台 + AI 偏好居中 Modal + 968 槽位
++ apps/web-merchant/src/pages/approvals/*                    # 审批中心三 Tab + 专员只读视图 + 640px 抽屉 + 自动授权规则</code></pre>
+
+          <div data-tabs>
+            <button type="button" data-tab="m1">拟议代码 · 批量投影与审批口径</button>
+            <button type="button" data-tab="m2">拟议代码 · A2UI 安全降级与注册表</button>
+            <button type="button" data-tab="m3">拟议代码 · SSE 续流客户端</button>
+            <button type="button" data-tab="m4">拟议代码 · 单多店防 403 规则</button>
+
+            <div data-panel="m1">
+              <pre><code class="language-ts">// 拟议代码：apps/api/src/modules/agent/agent-projection.helpers.ts
+export function evaluateCanDecideApproval(
+  ctx: Pick&lt;TenantContext, 'userId' | 'role' | 'storeId'&gt;,
+  row: Pick&lt;HitlApprovalRow, 'status' | 'storeId' | 'requestedBy' | 'requiredPermission' | 'checkpointRef' | 'expiresAt'&gt;,
+  nowMs = Date.now(),
+) {
+  const cpRef = (row.checkpointRef ?? null) as Record&lt;string, unknown&gt; | null;
+  const authScope = cpRef?.authScope === 'USER_PERSONAL' ? 'USER_PERSONAL' : 'TENANT';
+  if (row.status !== 'PENDING' || row.expiresAt.getTime() &lt;= nowMs) {
+    return { canDecide: false, authScope, reason: '该审批单已处理或已过期' };
+  }
+  if (ctx.role !== 'tenant_owner' &amp;&amp; row.storeId &amp;&amp; row.storeId !== ctx.storeId) {
+    return { canDecide: false, authScope, reason: '仅限所属门店负责人审批' };
+  }
+  if (authScope === 'USER_PERSONAL' &amp;&amp; row.requestedBy !== ctx.userId) {
+    return { canDecide: false, authScope, reason: '个人授权操作仅限发起人本人确认，不支持他人代批' };
+  }
+  if (!hasPermission(ctx.role, row.requiredPermission)) {
+    return { canDecide: false, authScope, reason: '当前账号角色无权审批该操作' };
+  }
+  return { canDecide: true, authScope };
+}</code></pre>
+            </div>
+
+            <div data-panel="m2">
+              <pre><code class="language-ts">// 拟议代码：packages/ui/src/ai/a2ui-renderer.tsx
+export function registerA2UIBusinessCard(name: string, renderer: A2UIBusinessCardRenderer): void {
+  businessCardRegistry.set(name, renderer); // 预留 968 零改动注册 connector_auth
+}
+
+export function reduceA2UISurfaces(frames: readonly A2UIV1Message[], allowBusiness = true) {
+  const surfaces = new Map&lt;string, ReducedSurfaceState&gt;();
+  for (const frame of frames) {
+    const check = validateA2UIMessage(frame, { allowServerBusinessCatalog: allowBusiness });
+    if (!check.ok) {
+      // 未知组件、高危越权或主版本不兼容：原位降级纯文本摘要，绝不白屏
+      const sid = extractSurfaceId(frame) ?? `fallback_${surfaces.size}`;
+      surfaces.set(sid, { surfaceId: sid, catalogId: 'lingshu.basic', components: new Map(), dataModel: {}, deleted: false, fallbackText: check.fallbackText });
+      continue;
+    }
+    applyValidatedFrame(surfaces, check.message);
+  }
+  return [...surfaces.values()].filter((s) =&gt; !s.deleted);
+}</code></pre>
+            </div>
+
+            <div data-panel="m3">
+              <pre><code class="language-ts">// 拟议代码：apps/web-merchant/src/api/sse-stream.ts
+const headers = new Headers({ Accept: 'text/event-stream' });
+const storeId = globalThis.localStorage?.getItem(MERCHANT_STORE_STORAGE_KEY);
+if (storeId) headers.set('X-Store-Id', storeId);
+if (lastEventId) headers.set('Last-Event-ID', lastEventId);
+
+const res = await fetch(`/api/v1/merchant/agent/runs/${encodeURIComponent(opts.runId)}/stream`, {
+  method: 'GET',
+  credentials: 'include',
+  headers,
+  signal: opts.signal,
+});
+if (res.status === 401 || res.status === 403 || res.status === 404) {
+  opts.onFatalError({ code: `HTTP_${res.status}`, message: '会话连接无权限或已失效', httpStatus: res.status });
+  return;
+}</code></pre>
+            </div>
+
+            <div data-panel="m4">
+              <pre><code class="language-ts">// 拟议代码：apps/web-merchant/src/pages/workbench/workbench-rules.ts
+export function getSessionVisibilityOptions(input: { role: MerchantRole; isSingleStore: boolean }) {
+  if (input.isSingleStore) {
+    const teamValue = input.role === 'tenant_owner' ? 'TENANT_SHARED' : 'STORE_SHARED';
+    return [{ value: 'PRIVATE', label: '仅自己可见' }, { value: teamValue, label: '团队共享' }];
+  }
+  const base = [{ value: 'PRIVATE', label: '仅自己可见' }, { value: 'STORE_SHARED', label: '本店共享' }];
+  return input.role === 'tenant_owner' ? [...base, { value: 'TENANT_SHARED', label: '全企共享' }] : base;
+}</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="sec-summary" class="doc-section">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案在不新增任何数据库表的前提下，通过 7 项向后兼容的后端最小增量契约补齐可读投影、直传场景、技能清单、轻量角标与动作续聊；在 <code>@lingshu/ui</code> 沉淀 A2UI v1.0 双轨安全渲染底座与 5 类预置操作组件，在 <code>apps/web-merchant</code> 交付零抽屉单轴工作台与分级审批中心，同时为 968 预留干净的输入框扩展槽与业务卡注册点。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

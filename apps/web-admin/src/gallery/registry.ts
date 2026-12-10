@@ -58,6 +58,21 @@ export const covers: readonly string[] = [
   'AiPromptComposer',
   'LocalFilePicker',
   'TextMark',
+  'LiquidSurfaceFrame',
+  'LiquidActionButton',
+  'A2UISurfaceRenderer',
+  'HitlApprovalCard',
+  'HitlDiffView',
+  'ComplianceRewriteCard',
+  'ComplianceHighlightedText',
+  'SessionListItem',
+  'WorkbenchHeader',
+  'WorkbenchMessageStream',
+  'WorkbenchUserBubble',
+  'WorkbenchAssistantTurn',
+  'IntentComposerShell',
+  'PulseStrip',
+  'IntentStarterGrid',
 ];
 
 export const exempt: Readonly<Record<string, string>> = {
@@ -68,4 +83,6 @@ export const exempt: Readonly<Record<string, string>> = {
   'AuthLayout': '整屏认证布局，无法内嵌；其主视觉 AuthHero 已在画廊展示，页面由两端认证页测试覆盖',
   'ErrorPage': '整屏错误页，无法内嵌；由 error-page 相关测试与两端 404/403 路由测试覆盖',
   'AppErrorBoundary': '行为型边界组件，无自身视觉；由 error-boundary 测试覆盖',
+  'LiquidActionProvider': '行为型上下文 Provider，无自身视觉；由 a2ui-renderer.test.tsx 覆盖',
+  'WorkbenchLayout': '整屏工作台双栏布局容器，无法内嵌；由 workbench.test.tsx 覆盖',
 };

@@ -1,0 +1,410 @@
+import {
+  HITL_APPROVAL_STATUS_LABELS,
+  HITL_LEVEL_LABELS,
+  type HitlApprovalResolvedState,
+  type HitlEditDiff,
+  type HitlEditableField,
+  type HitlLevel,
+  type HitlProgressiveTrustSignal,
+} from '@lingshu/shared';
+import { AlertTriangle, CheckCircle2, Edit3, ShieldCheck, WifiOff } from 'lucide-react';
+import { useState } from 'react';
+import { InlineCallout } from '../banner.js';
+import { Button } from '../button.js';
+import { Checkbox } from '../checkbox.js';
+import { TextInput } from '../form-field.js';
+import { StatusBadge } from '../tag.js';
+import { Textarea } from '../textarea.js';
+import { cn } from '../utils/cn.js';
+import { LiquidSurfaceFrame, useLiquidActionDispatch } from './liquid-action-button.js';
+
+/** 结构化字段级 Diff 展示组件（旧值删除线 → 新值高亮，零裸 JSON，供工作台弹窗与审批中心抽屉复用） */
+export function HitlDiffView({
+  diff,
+  className,
+}: {
+  readonly diff?: HitlEditDiff | null;
+  readonly className?: string;
+}) {
+  if (!diff || diff.changes.length === 0) {
+    return <p className="text-label text-content-muted">本次审批按原方案执行，无字段修改记录。</p>;
+  }
+  return (
+    <div className={cn('space-y-2.5', className)}>
+      {diff.changes.map((item, idx) => (
+        <div key={`${item.field}_${idx}`} className="rounded-md border border-hairline bg-surface-subtle/50 p-3 space-y-1.5">
+          <div className="text-caption font-semibold text-content">{item.field}</div>
+          <div className="rounded-sm bg-danger-soft/50 px-2.5 py-1.5 text-label text-danger line-through break-words">
+            {String(item.before ?? '（空）')}
+          </div>
+          <div className="rounded-sm bg-success-soft/50 px-2.5 py-1.5 text-label text-content break-words">
+            {String(item.after ?? '（空）')}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** HitlApprovalCard 互斥状态机：严格保证单卡单态单操作栏（BR-11） */
+export type HitlCardViewMode = 'preview' | 'editing' | 'rejecting' | 'converged';
+
+export interface HitlApprovalCardProps {
+  readonly approvalId: string;
+  readonly level: HitlLevel;
+  readonly title: string;
+  readonly summary: string;
+  readonly estimatedCreditPoints?: number | null;
+  readonly editableFields?: readonly HitlEditableField[];
+  readonly progressiveTrust?: HitlProgressiveTrustSignal;
+  readonly allowAutoApproveOverride?: boolean;
+  readonly desktopOffline?: boolean;
+  readonly resolvedState?: HitlApprovalResolvedState | null;
+  readonly canDecide?: boolean;
+  readonly cannotDecideReason?: string;
+  readonly readonlyMode?: boolean;
+  readonly className?: string;
+}
+
+function makeDecisionKey(approvalId: string, decision: string): string {
+  const rand = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  return `hitl_${approvalId}_${decision}_${rand}`;
+}
+
+/** 分级 HITL 原位确认卡（支持预览 / 原位变形微调 / 原位变形驳回 / 原地收敛四态互斥） */
+export function HitlApprovalCard({
+  approvalId,
+  level,
+  title,
+  summary,
+  estimatedCreditPoints,
+  editableFields = [],
+  progressiveTrust,
+  allowAutoApproveOverride = false,
+  desktopOffline = false,
+  resolvedState,
+  canDecide = true,
+  cannotDecideReason,
+  readonlyMode = false,
+  className,
+}: HitlApprovalCardProps) {
+  const { dispatch } = useLiquidActionDispatch();
+  const [localResolved, setLocalResolved] = useState<HitlApprovalResolvedState | null>(null);
+  const [preferenceCreatedId, setPreferenceCreatedId] = useState<string | null>(null);
+  const effectiveResolved = resolvedState ?? localResolved;
+
+  const [mode, setMode] = useState<HitlCardViewMode>(effectiveResolved ? 'converged' : 'preview');
+  const [fieldValues, setFieldValues] = useState<Record<string, string>>(() =>
+    Object.fromEntries(editableFields.map((f) => [f.key, f.value])),
+  );
+  const [rememberPreference, setRememberPreference] = useState(false);
+  const [preferenceSummary, setPreferenceSummary] = useState('');
+  const [autoApproveFuture, setAutoApproveFuture] = useState(false);
+  const [rejectReason, setRejectReason] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [complianceHits, setComplianceHits] = useState<readonly string[]>([]);
+
+  const viewMode: HitlCardViewMode = effectiveResolved ? 'converged' : mode;
+  const isActionDisabled = readonlyMode || !canDecide || desktopOffline || submitting;
+  const isL2 = level === 'L2_INLINE_CONFIRM';
+
+  async function submitDecision(decision: 'APPROVED' | 'APPROVED_WITH_EDITS' | 'REJECTED') {
+    setSubmitting(true);
+    setErrorMessage(null);
+    setComplianceHits([]);
+    try {
+      const result = (await dispatch({
+        kind: 'HITL_DECISION',
+        approvalId,
+        decision,
+        ...(decision === 'APPROVED_WITH_EDITS'
+          ? {
+              editedArgs: fieldValues,
+              rememberPreference,
+              ...(preferenceSummary.trim() ? { preferenceSummary: preferenceSummary.trim() } : {}),
+            }
+          : {}),
+        ...(decision === 'REJECTED' && rejectReason.trim() ? { reason: rejectReason.trim() } : {}),
+        ...(isL2 && allowAutoApproveOverride && autoApproveFuture ? { autoApproveFuture: true } : {}),
+        idempotencyKey: makeDecisionKey(approvalId, decision),
+      })) as { readonly preferenceCreatedId?: string | null } | undefined;
+
+      if (result?.preferenceCreatedId) {
+        setPreferenceCreatedId(result.preferenceCreatedId);
+      }
+      setLocalResolved({
+        status: decision,
+        decidedAt: new Date().toISOString(),
+        decisionReason: decision === 'REJECTED' ? rejectReason.trim() || null : null,
+      });
+      setMode('converged');
+    } catch (err) {
+      const apiErr = err as { code?: string; message?: string; meta?: { hits?: Array<{ reason?: string; matched?: string }> } };
+      if (apiErr?.code === 'COMPLIANCE_BLOCKED') {
+        const hits = (apiErr.meta?.hits ?? []).map((h) => `${h.matched ? `「${h.matched}」` : ''}${h.reason ?? '命中合规红线'}`);
+        setComplianceHits(hits.length > 0 ? hits : [apiErr.message ?? '改稿内容命中合规红线，请调整后重试']);
+      } else {
+        setErrorMessage(apiErr?.message ?? '提交审批失败，请稍后重试');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if (viewMode === 'converged' && effectiveResolved) {
+    const statusLabel = HITL_APPROVAL_STATUS_LABELS[effectiveResolved.status] ?? '已处理';
+    return (
+      <LiquidSurfaceFrame
+        state="converged"
+        className={className}
+        convergedSummary={
+          <span className="flex flex-wrap items-center gap-1.5">
+            <span className="font-medium text-content">{title}</span>
+            <span>·</span>
+            <span>{statusLabel}</span>
+            {effectiveResolved.decidedByName ? <span>（{effectiveResolved.decidedByName}）</span> : null}
+          </span>
+        }
+        convergedAction={
+          <>
+            {preferenceCreatedId ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() =>
+                  void dispatch({
+                    kind: 'INSPECT_NAV',
+                    target: { modalKind: 'preference_highlight', refId: preferenceCreatedId },
+                  })
+                }
+              >
+                已沉淀至 AI 偏好 · 查看
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() =>
+                void dispatch({
+                  kind: 'INSPECT_NAV',
+                  target: { modalKind: 'approval_diff', refId: approvalId },
+                })
+              }
+            >
+              查看详情
+            </Button>
+          </>
+        }
+      />
+    );
+  }
+
+  return (
+    <LiquidSurfaceFrame
+      state="interactive"
+      title={title}
+      className={className}
+      headerExtra={
+        <>
+          <StatusBadge tone={level === 'L3_STRONG_APPROVAL' ? 'orange' : 'blue'}>
+            {HITL_LEVEL_LABELS[level]}
+          </StatusBadge>
+          {typeof estimatedCreditPoints === 'number' ? (
+            <span className="font-mono text-caption tabular-nums text-content-muted">
+              预计 {estimatedCreditPoints} 积分
+            </span>
+          ) : null}
+        </>
+      }
+      footerActions={
+        !canDecide || readonlyMode ? null : viewMode === 'preview' ? (
+          <>
+            {editableFields.length > 0 ? (
+              <Button type="button" variant="secondary" size="sm" disabled={submitting} onClick={() => setMode('editing')}>
+                <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                行内微调
+              </Button>
+            ) : null}
+            <Button type="button" variant="ghost" size="sm" disabled={submitting} onClick={() => setMode('rejecting')}>
+              驳回
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              disabled={isActionDisabled}
+              onClick={() => void submitDecision('APPROVED')}
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+              {submitting ? '提交中…' : '确认执行'}
+            </Button>
+          </>
+        ) : viewMode === 'editing' ? (
+          <>
+            <Button type="button" variant="ghost" size="sm" disabled={submitting} onClick={() => setMode('preview')}>
+              取消编辑
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              disabled={isActionDisabled}
+              onClick={() => void submitDecision('APPROVED_WITH_EDITS')}
+            >
+              {submitting ? '复检并提交中…' : '保存并批准执行'}
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button type="button" variant="ghost" size="sm" disabled={submitting} onClick={() => setMode('preview')}>
+              返回
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              size="sm"
+              disabled={readonlyMode || !canDecide || submitting}
+              onClick={() => void submitDecision('REJECTED')}
+            >
+              {submitting ? '驳回中…' : '确认驳回'}
+            </Button>
+          </>
+        )
+      }
+    >
+      <p className="text-body text-content-muted leading-relaxed">{summary}</p>
+
+      <div className="flex items-center gap-1.5 text-caption text-success">
+        <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span>广告法与平台合规闸门已前置校验</span>
+      </div>
+
+      {desktopOffline ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning/40 bg-warning-soft/50 px-3 py-2 text-label text-content">
+          <span className="inline-flex items-center gap-1.5">
+            <WifiOff className="h-4 w-4 text-warning" aria-hidden="true" />
+            <span>桌面执行端当前离线，暂无法派发执行</span>
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => void dispatch({ kind: 'INSPECT_NAV', target: { routePath: '/settings/desktop' } })}
+          >
+            查看重连指引
+          </Button>
+        </div>
+      ) : null}
+
+      {!canDecide ? (
+        <InlineCallout tone="warn">
+          {cannotDecideReason || '已提交门店负责人确认，通过后将自动继续执行'}
+        </InlineCallout>
+      ) : null}
+
+      {viewMode === 'preview' && editableFields.length > 0 ? (
+        <div className="space-y-2 rounded-md border border-hairline bg-surface-subtle/50 p-3">
+          {editableFields.map((field) => (
+            <div key={field.key} className="space-y-0.5">
+              <div className="text-caption font-medium text-content-muted">{field.label}</div>
+              <div className="whitespace-pre-wrap break-words text-label text-content">{field.value}</div>
+            </div>
+          ))}
+        </div>
+      ) : null}
+
+      {viewMode === 'editing' ? (
+        <div className="space-y-3 rounded-md border border-outline bg-surface-subtle/30 p-3">
+          {editableFields.map((field) => (
+            <div key={field.key} className="space-y-1">
+              <label htmlFor={`hitl_edit_${approvalId}_${field.key}`} className="block text-label font-medium text-content">
+                {field.label}
+              </label>
+              {field.multiline ? (
+                <Textarea
+                  id={`hitl_edit_${approvalId}_${field.key}`}
+                  rows={4}
+                  value={fieldValues[field.key] ?? ''}
+                  maxLength={field.maxLength}
+                  onChange={(e) => setFieldValues((prev) => ({ ...prev, [field.key]: e.target.value }))}
+                />
+              ) : (
+                <TextInput
+                  id={`hitl_edit_${approvalId}_${field.key}`}
+                  value={fieldValues[field.key] ?? ''}
+                  maxLength={field.maxLength}
+                  onChange={(e) => setFieldValues((prev) => ({ ...prev, [field.key]: e.target.value }))}
+                />
+              )}
+            </div>
+          ))}
+          <div className="space-y-2 border-t border-hairline pt-2.5">
+            <Checkbox
+              checked={rememberPreference}
+              onCheckedChange={(v) => setRememberPreference(v === true)}
+              label="记住本次修改偏好（自动沉淀至 AI 偏好记忆）"
+            />
+            {rememberPreference ? (
+              <TextInput
+                aria-label="偏好摘要（可选）"
+                placeholder="可选：补充一条偏好说明，留空将按改稿差异自动归纳…"
+                value={preferenceSummary}
+                onChange={(e) => setPreferenceSummary(e.target.value)}
+              />
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {viewMode === 'rejecting' ? (
+        <div className="space-y-1.5">
+          <label htmlFor={`hitl_reject_${approvalId}`} className="block text-label font-medium text-content">
+            驳回原因（填写后 AI 将按您的意见重新调整方案）
+          </label>
+          <Textarea
+            id={`hitl_reject_${approvalId}`}
+            rows={2}
+            placeholder="例如：语气太硬，请更偏本地邻里亲切风格…"
+            value={rejectReason}
+            onChange={(e) => setRejectReason(e.target.value)}
+          />
+        </div>
+      ) : null}
+
+      {isL2 && allowAutoApproveOverride && viewMode === 'preview' && canDecide && !readonlyMode ? (
+        <Checkbox
+          checked={autoApproveFuture}
+          onCheckedChange={(v) => setAutoApproveFuture(v === true)}
+          label="同类低风险操作今后自动执行（可随时在审批中心撤回）"
+        />
+      ) : null}
+
+      {progressiveTrust?.eligibleForUpgradeToAuto && isL2 ? (
+        <p className="text-caption text-content-muted">
+          已连续 {progressiveTrust.consecutiveApprovedCount} 次原样通过，可在审批中心「自动授权规则」中一键升级为 L1 自动执行。
+        </p>
+      ) : null}
+
+      {complianceHits.length > 0 ? (
+        <div role="alert" className="rounded-md border border-danger/40 bg-danger-soft/50 p-3 space-y-1 text-label text-danger">
+          <div className="flex items-center gap-1.5 font-semibold">
+            <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>改稿二次合规复检未通过，请修改后重新提交：</span>
+          </div>
+          <ul className="list-disc pl-5 space-y-0.5">
+            {complianceHits.map((h, i) => (
+              <li key={i}>{h}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {errorMessage ? (
+        <InlineCallout tone="error">{errorMessage}</InlineCallout>
+      ) : null}
+    </LiquidSurfaceFrame>
+  );
+}

@@ -31,9 +31,12 @@ import {
   type FileId,
   type HitlApprovalId,
   type HitlApprovalStatus,
+  type HitlApprovalViewDto,
+  type HitlEditDiff,
   type Logger,
   type SessionId,
   type StoreId,
+  type TenantAgentMemoryId,
   type TenantAgentMemoryScope,
   type TenantContext,
   type UserRole,
@@ -43,6 +46,11 @@ import {
   updateProgressiveTrustInTx,
   writeHitlPreferenceMemoryInTx,
 } from './agent-hitl.helpers.js';
+import {
+  evaluateCanDecideApproval,
+  resolveAgentDisplayNames,
+  toHitlApprovalViewDto,
+} from './agent-projection.helpers.js';
 import type { AgentWorkerClient } from './agent-worker.client.js';
 
 export interface DecideHitlInput {
@@ -210,57 +218,118 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
   return {
     async listApprovals(
       ctx: TenantContext,
-      filter: { readonly status?: HitlApprovalStatus; readonly sessionId?: SessionId; readonly limit?: number },
-    ): Promise<{ readonly items: HitlApprovalRow[] }> {
-      const rows = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-        hitlApprovalRepository.list(tx, ctx.tenantId, {
-          status: filter.status,
-          sessionId: filter.sessionId,
-          storeId: ctx.role === 'tenant_owner' ? undefined : ctx.storeId,
-          requestedBy: ctx.role === 'store_operator' ? ctx.userId : undefined,
-          limit: filter.limit ?? 30,
-        }),
-      );
+      filter: {
+        readonly status?: HitlApprovalStatus;
+        readonly sessionId?: SessionId;
+        readonly storeId?: StoreId;
+        readonly keyword?: string;
+        readonly sort?: 'created_desc' | 'expires_asc';
+        readonly page?: number;
+        readonly pageSize?: number;
+        readonly limit?: number;
+      },
+    ): Promise<{
+      readonly items: HitlApprovalViewDto[];
+      readonly total: number;
+      readonly page: number;
+      readonly pageSize: number;
+    }> {
+      const pageSize = Math.max(1, Math.min(100, filter.pageSize ?? filter.limit ?? 20));
+      const page = Math.max(1, filter.page ?? 1);
+      const offset = (page - 1) * pageSize;
+      const effectiveStoreId = ctx.role === 'tenant_owner' ? filter.storeId : ctx.storeId;
+      const requestedBy = ctx.role === 'store_operator' ? ctx.userId : undefined;
       const now = new Date();
       const nowMs = now.getTime();
-      const overdueIds: HitlApprovalId[] = [];
-      for (const r of rows) {
-        if (r.status === 'PENDING' && r.expiresAt.getTime() <= nowMs) {
-          overdueIds.push(r.id as HitlApprovalId);
+
+      const { rows, total, lookup } = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const baseFilter = {
+          status: filter.status,
+          sessionId: filter.sessionId,
+          storeId: effectiveStoreId,
+          requestedBy,
+          keyword: filter.keyword,
+          now,
+        };
+        const [listRows, totalCount] = await Promise.all([
+          hitlApprovalRepository.list(tx, ctx.tenantId, {
+            ...baseFilter,
+            sort: filter.sort ?? 'created_desc',
+            offset,
+            limit: pageSize,
+          }),
+          hitlApprovalRepository.count(tx, ctx.tenantId, baseFilter),
+        ]);
+        const overdueIds = listRows
+          .filter((r) => r.status === 'PENDING' && r.expiresAt.getTime() <= nowMs)
+          .map((r) => r.id as HitlApprovalId);
+        if (overdueIds.length > 0) {
+          await hitlApprovalRepository.markExpiredBatch(tx, ctx.tenantId, overdueIds, now);
         }
-      }
-      if (overdueIds.length > 0) {
-        await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-          hitlApprovalRepository.markExpiredBatch(tx, ctx.tenantId, overdueIds, now),
-        );
-      }
-      const overdueSet = new Set<string>(overdueIds);
-      const normalized: HitlApprovalRow[] = [];
-      for (const r of rows) {
-        if (overdueSet.has(r.id)) {
-          if (filter.status === 'PENDING') continue;
-          normalized.push({ ...r, status: 'EXPIRED' });
-        } else {
-          normalized.push(r);
-        }
-      }
-      return { items: normalized };
+        const displayLookup = await resolveAgentDisplayNames(deps.db, tx, ctx.tenantId, {
+          userIds: listRows.flatMap((r) => [r.requestedBy, r.decidedBy]),
+          storeIds: listRows.map((r) => r.storeId),
+          agentCodes: listRows.map((r) => r.agentCode),
+        });
+        return { rows: listRows, total: totalCount, lookup: displayLookup };
+      });
+
+      const normalized = rows.map((r) => {
+        const effectiveRow =
+          r.status === 'PENDING' && r.expiresAt.getTime() <= nowMs
+            ? { ...r, status: 'EXPIRED' as const }
+            : r;
+        return toHitlApprovalViewDto(ctx, effectiveRow, lookup, nowMs);
+      });
+      return { items: normalized, total, page, pageSize };
     },
 
-    async getApproval(ctx: TenantContext, approvalId: HitlApprovalId): Promise<HitlApprovalRow> {
-      const row = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-        hitlApprovalRepository.findById(tx, ctx.tenantId, approvalId),
+    async getPendingCount(ctx: TenantContext): Promise<{ readonly pendingCount: number }> {
+      if (!hasPermission(ctx.role, 'content.publish') && !hasPermission(ctx.role, 'lead.handoff')) {
+        return { pendingCount: 0 };
+      }
+      const now = new Date();
+      const nowMs = now.getTime();
+      const rows = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+        hitlApprovalRepository.listActivePendingForCount(tx, ctx.tenantId, {
+          storeId: ctx.role === 'tenant_owner' ? undefined : ctx.storeId,
+          now,
+        }),
       );
-      if (!row) {
-        throw AppError.of({ code: 'HITL_APPROVAL_NOT_FOUND', httpStatus: 404, message: '审批单不存在' });
+      let pendingCount = 0;
+      for (const row of rows) {
+        if (evaluateCanDecideApproval(ctx, row, nowMs).canDecide) {
+          pendingCount += 1;
+        }
       }
-      if (ctx.role !== 'tenant_owner' && row.storeId && row.storeId !== ctx.storeId) {
-        throw AppError.forbidden('您无权查看该门店的审批单');
-      }
-      if (ctx.role === 'store_operator' && row.requestedBy !== ctx.userId) {
-        throw AppError.forbidden('您无权查看他人发起的审批单');
-      }
-      return row;
+      return { pendingCount };
+    },
+
+    async getApproval(ctx: TenantContext, approvalId: HitlApprovalId): Promise<HitlApprovalViewDto> {
+      const { row, lookup } = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const found = await hitlApprovalRepository.findById(tx, ctx.tenantId, approvalId);
+        if (!found) {
+          throw AppError.of({ code: 'HITL_APPROVAL_NOT_FOUND', httpStatus: 404, message: '审批单不存在' });
+        }
+        if (ctx.role !== 'tenant_owner' && found.storeId && found.storeId !== ctx.storeId) {
+          throw AppError.forbidden('您无权查看该门店的审批单');
+        }
+        if (ctx.role === 'store_operator' && found.requestedBy !== ctx.userId) {
+          throw AppError.forbidden('您无权查看他人发起的审批单');
+        }
+        const displayLookup = await resolveAgentDisplayNames(deps.db, tx, ctx.tenantId, {
+          userIds: [found.requestedBy, found.decidedBy],
+          storeIds: [found.storeId],
+          agentCodes: [found.agentCode],
+        });
+        return { row: found, lookup: displayLookup };
+      });
+      const nowMs = Date.now();
+      const effectiveRow =
+        row.status === 'PENDING' && row.expiresAt.getTime() <= nowMs
+          ? { ...row, status: 'EXPIRED' as const }
+          : row;
+      return toHitlApprovalViewDto(ctx, effectiveRow, lookup, nowMs);
     },
 
     async decideApproval(ctx: TenantContext, approvalId: HitlApprovalId, input: DecideHitlInput) {
@@ -307,7 +376,7 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
             });
           }
 
-          let editDiff: Record<string, unknown> | null = null;
+          let editDiff: HitlEditDiff | null = null;
           let editDistanceBps: number | null = null;
           const cpRef = (approval.checkpointRef ?? null) as Record<string, unknown> | null;
           if (input.decision === 'APPROVED_WITH_EDITS') {
@@ -357,7 +426,7 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
               (approval.originalArgs ?? {}) as Record<string, unknown>,
               validatedEditedArgs,
             );
-            editDiff = { changes: diff.changes };
+            editDiff = { changes: [...diff.changes] };
             editDistanceBps = diff.editDistanceBps;
           }
 
@@ -401,8 +470,9 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
               throw AppError.of({ code: 'HITL_APPROVAL_ALREADY_DECIDED', httpStatus: 409, message: '审批状态并发变更，请刷新' });
             }
             const progressiveTrust = await updateProgressiveTrustInTx(tx, ctx, approval, input.decision);
+            let preferenceCreatedId: TenantAgentMemoryId | null = null;
             if (input.decision === 'APPROVED_WITH_EDITS' && input.rememberPreference) {
-              await writeHitlPreferenceMemoryInTx(tx, ctx, approval, input);
+              preferenceCreatedId = await writeHitlPreferenceMemoryInTx(tx, ctx, approval, input, editDiff);
             }
             if (approval.actionType === 'agent.temp_hire' && input.decision === 'APPROVED') {
               const orig = (approval.originalArgs ?? {}) as Record<string, unknown>;
@@ -451,18 +521,24 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
                 });
               }
             }
-            return { updated, progressiveTrust };
+            return { updated, progressiveTrust, preferenceCreatedId };
           });
 
           if (input.decision === 'REJECTED' && !input.reason?.trim()) {
             return {
               approval: txResult.updated,
               progressiveTrust: txResult.progressiveTrust,
+              preferenceCreatedId: txResult.preferenceCreatedId,
               resume: { mode: 'NONE' as const },
             };
           }
           const resume = await dispatchOrEnqueueResumeRun(ctx, txResult.updated, input);
-          return { approval: txResult.updated, progressiveTrust: txResult.progressiveTrust, resume };
+          return {
+            approval: txResult.updated,
+            progressiveTrust: txResult.progressiveTrust,
+            preferenceCreatedId: txResult.preferenceCreatedId,
+            resume,
+          };
         },
       );
     },

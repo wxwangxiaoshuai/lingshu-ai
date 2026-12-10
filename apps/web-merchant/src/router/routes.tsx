@@ -125,7 +125,7 @@ export const MERCHANT_PRIMARY_ROUTES: readonly MerchantNavRouteMeta[] = [
     path: '/approvals',
     description: '集中处理内容对外发布、敏感外呼与高敏经营动作的分级人工确认。',
     icon: <CheckCircle2 className="h-4 w-4" strokeWidth={1.75} />,
-    requiredPermissions: ['content.publish', 'lead.handoff'],
+    requiredPermissions: ['workspace.chat'],
     canvasMode: 'standard',
     showApprovalBadge: true,
     capabilities: ['发布前原位确认', '高敏外呼审批', '合规风险标注', '一键批量通过'],

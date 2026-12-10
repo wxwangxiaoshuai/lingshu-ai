@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import { z } from 'zod';
 import {
+  A2UIUserActionSchema,
   AgentOutputComplianceModeSchema,
   AgentRunIdSchema,
   AgentThinkingModeSchema,
@@ -61,6 +62,8 @@ export const RunDispatchPayloadSchema = z
     userText: z.string(),
     fileIds: z.array(FileIdSchema).default([]),
     selectedConnectorIds: z.array(z.string().min(1)).max(20).optional(),
+    selectedSkillCodes: z.array(z.string().trim().min(1).max(64)).max(10).optional(),
+    a2uiAction: A2UIUserActionSchema.optional(),
     resumeContext: HitlResumeContextSchema.optional(),
     authResumeContext: AuthResumeContextSchema.optional(),
     entitlements: z

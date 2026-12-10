@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
+  A2UIUserActionSchema,
   AgentRunIdSchema,
   AgentSessionStatusSchema,
   AgentSessionVisibilitySchema,
@@ -45,6 +46,8 @@ const SendMessageBodySchema = z.object({
   content: z.string().trim().min(1, '消息内容不能为空').max(20_000),
   fileIds: z.array(FileIdSchema).max(10).optional(),
   selectedConnectorIds: z.array(ConnectorIdSchema).max(20).optional(),
+  selectedSkillCodes: z.array(z.string().trim().min(1).max(64)).max(10).optional(),
+  a2uiAction: A2UIUserActionSchema.optional(),
   thinkingMode: AgentThinkingModeSchema.optional(),
   sessionQueuePolicy: SessionQueuePolicySchema.optional(),
   idempotencyKey: z.string().trim().min(4, 'idempotencyKey 无效').max(128),

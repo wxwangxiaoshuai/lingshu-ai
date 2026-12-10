@@ -17,6 +17,7 @@ import { MerchantBillingPage } from './pages/billing/MerchantBillingPage';
 import { MerchantKybPage } from './pages/kyb/MerchantKybPage';
 import { MerchantCompliancePage } from './pages/compliance/MerchantCompliancePage';
 import { MerchantKnowledgePage } from './pages/knowledge/MerchantKnowledgePage';
+import { ApprovalsPage } from './pages/approvals/ApprovalsPage';
 import { MerchantForbiddenPage, MerchantNotFoundPage, MerchantRouteGuard } from './router/route-guard';
 import { MERCHANT_PRIMARY_ROUTES, MERCHANT_SETTINGS_ROUTES } from './router/routes';
 import { useMerchantSession } from './session/merchant-session';
@@ -149,6 +150,7 @@ export function App() {
   const placeholderPrimaryRoutes = MERCHANT_PRIMARY_ROUTES.filter(
     (route) =>
       route.id !== 'workbench' &&
+      route.id !== 'approvals' &&
       route.id !== 'settings' &&
       route.id !== 'reach' &&
       route.id !== 'knowledge',
@@ -190,6 +192,15 @@ export function App() {
               }
             />
           ) : null}
+
+          <Route
+            path="/approvals"
+            element={
+              <MerchantRouteGuard requiredPermissions={['workspace.chat']}>
+                <ApprovalsPage />
+              </MerchantRouteGuard>
+            }
+          />
 
           <Route
             path="/knowledge"

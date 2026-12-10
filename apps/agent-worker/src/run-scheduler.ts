@@ -125,6 +125,8 @@ export function createAgentRunScheduler(deps: RunSchedulerDeps) {
           userText: payload.userText,
           fileIds: payload.fileIds,
           selectedConnectorIds: payload.selectedConnectorIds,
+          selectedSkillCodes: payload.selectedSkillCodes,
+          a2uiAction: payload.a2uiAction,
           resumeContext: payload.resumeContext,
           authResumeContext: payload.authResumeContext as never,
           policy: payload.policy,
@@ -239,6 +241,8 @@ export function createAgentRunScheduler(deps: RunSchedulerDeps) {
                 }
               : { userText: coalesced.content }),
             fileIds: [...coalesced.fileIds],
+            ...(coalesced.selectedSkillCodes?.length ? { selectedSkillCodes: [...coalesced.selectedSkillCodes] } : {}),
+            ...(coalesced.a2uiAction ? { a2uiAction: coalesced.a2uiAction } : {}),
             ...(payload.entitlements ? { entitlements: payload.entitlements } : {}),
             policy: { ...payload.policy, thinkingMode: coalesced.thinkingMode },
             alreadyLocked: true,

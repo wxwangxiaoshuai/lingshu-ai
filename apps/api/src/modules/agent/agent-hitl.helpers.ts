@@ -7,6 +7,7 @@ import {
 import {
   HITL_PROGRESSIVE_TRUST_THRESHOLD,
   IdFactory,
+  type HitlEditDiff,
   type HitlProgressiveTrustSignal,
   type StoreId,
   type TenantAgentMemoryId,
@@ -130,7 +131,7 @@ export async function updateProgressiveTrustInTx(
   };
 }
 
-/** 审批改稿勾选“记住偏好”时事务内写回 L3 偏好记忆（严守 TENANT/STORE 权限边界） */
+/** 审批改稿勾选“记住偏好”时事务内写回 L3 偏好记忆（严守 TENANT/STORE 权限边界，未填摘要时由 editDiff 自动兜底） */
 export async function writeHitlPreferenceMemoryInTx(
   tx: TenantTx,
   ctx: TenantContext,
@@ -139,16 +140,22 @@ export async function writeHitlPreferenceMemoryInTx(
     readonly preferenceSummary?: string;
     readonly preferenceScope?: TenantAgentMemoryScope;
   },
-): Promise<void> {
-  const summary = input.preferenceSummary?.trim();
-  if (!summary) return;
+  editDiff: HitlEditDiff | null = null,
+): Promise<TenantAgentMemoryId | null> {
+  const fallbackSummary =
+    editDiff?.changes
+      .slice(0, 3)
+      .map((c) => `将「${c.field}」调整为「${String(c.after ?? '').slice(0, 40)}」`)
+      .join('；') ?? '';
+  const summary = input.preferenceSummary?.trim() || fallbackSummary;
+  if (!summary) return null;
   const requestedScope: TenantAgentMemoryScope =
     input.preferenceScope ?? (ctx.role === 'tenant_owner' ? 'TENANT' : 'STORE');
   const effectiveScope: TenantAgentMemoryScope =
     requestedScope === 'TENANT' && ctx.role !== 'tenant_owner' ? 'STORE' : requestedScope;
   const storeId = effectiveScope === 'STORE' ? ((approval.storeId ?? ctx.storeId ?? null) as StoreId | null) : null;
 
-  await tenantAgentMemoryRepository.create(tx, ctx.tenantId, {
+  const created = await tenantAgentMemoryRepository.create(tx, ctx.tenantId, {
     id: IdFactory.tenantAgentMemory(),
     storeId,
     scope: effectiveScope,
@@ -161,4 +168,5 @@ export async function writeHitlPreferenceMemoryInTx(
     sourceRefId: approval.id,
     actorUserId: ctx.userId,
   });
+  return created.id as TenantAgentMemoryId;
 }

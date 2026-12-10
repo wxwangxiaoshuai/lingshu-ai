@@ -40,6 +40,15 @@ export const userRepository = {
     return rows[0] ?? null;
   },
 
+  /** 按租户批量查询用户，避免可读名称投影 N+1 */
+  async findByIds(tx: TenantTx, tenantId: TenantId, ids: readonly UserId[]): Promise<UserRow[]> {
+    if (ids.length === 0) return [];
+    return tx
+      .select()
+      .from(users)
+      .where(and(eq(users.tenantId, tenantId), inArray(users.id, [...ids])));
+  },
+
   /** 平台管理端跨租户按 userId 查询（仅限管理端强踢等平台治理接口调用） */
   async findByIdPlatform(tx: PlatformTx, id: UserId): Promise<UserRow | null> {
     const rows = await tx.select().from(users).where(eq(users.id, id)).limit(1);

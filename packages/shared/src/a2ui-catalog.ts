@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  HitlApprovalResolvedStateSchema,
   HitlEditableFieldSchema,
   HitlProgressiveTrustSignalSchema,
 } from './hitl-handoff.js';
@@ -122,6 +123,8 @@ export const A2UI_BUSINESS_COMPONENT_SCHEMAS: Readonly<Record<A2UIBusinessCompon
       editableFields: z.array(HitlEditableFieldSchema).max(20).optional(),
       progressiveTrust: HitlProgressiveTrustSignalSchema.optional(),
       allowAutoApproveOverride: z.boolean().optional(),
+      desktopOffline: z.boolean().optional(),
+      resolvedState: HitlApprovalResolvedStateSchema.optional(),
     })
     .strict(),
   compliance_rewrite: z.object({ decision: z.enum(['PASS', 'WARN', 'BLOCK']), blockCount: z.number().int().min(0), warnCount: z.number().int().min(0), affectedFields: z.array(z.string()), dataPath: z.string().startsWith('/').default('/compliance') }).strict(),
@@ -134,6 +137,7 @@ export const A2UI_BUSINESS_COMPONENT_SCHEMAS: Readonly<Record<A2UIBusinessCompon
       agentName: z.string().min(1),
       estimatedCreditPoints: z.number().int().min(0),
       sessionScoped: z.boolean().optional(),
+      resolvedState: HitlApprovalResolvedStateSchema.optional(),
     })
     .strict(),
   lead_handoff: z.object({ handoffId: z.string().startsWith('hnd_'), fromAgentCode: z.string(), toAgentCode: z.string(), summary: z.string() }).strict(),
@@ -367,7 +371,7 @@ export function validateA2UIMessage(
     return { ok: true, message: msg };
   }
   if ('updateDataModel' in msg) {
-    const bytes = Buffer.byteLength(JSON.stringify(msg.updateDataModel.value ?? null), 'utf8');
+    const bytes = new TextEncoder().encode(JSON.stringify(msg.updateDataModel.value ?? null)).byteLength;
     if (bytes > A2UI_LIMITS.MAX_DATA_MODEL_BYTES) {
       return fail(`DataModel 体积超限（最大 ${A2UI_LIMITS.MAX_DATA_MODEL_BYTES} 字节）`);
     }

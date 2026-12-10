@@ -1,0 +1,94 @@
+import { describe, expect, it } from 'vitest';
+import {
+  A2UI_DIRECT_API_KEYS,
+  formatAgentToolStepLabel,
+  formatHitlActionTypeLabel,
+  isAllowedMerchantPath,
+  LIQUID_ACTION_KINDS,
+  LiquidActionSpecSchema,
+  validateA2UIMessage,
+} from './index.js';
+
+describe('a2ui-actions & agent-labels', () => {
+  it('锁定 5 类动作与白名单直调键', () => {
+    expect(LIQUID_ACTION_KINDS).toEqual([
+      'LOCAL_UI',
+      'INSPECT_NAV',
+      'AGENT_CONTINUE',
+      'DIRECT_API',
+      'HITL_DECISION',
+    ]);
+    expect(A2UI_DIRECT_API_KEYS).toEqual(['compliance.rewrite', 'compliance.check']);
+  });
+
+  it('站内路由白名单拦截外链、脚本与越界路径', () => {
+    expect(isAllowedMerchantPath('/workbench')).toBe(true);
+    expect(isAllowedMerchantPath('/workbench?sessionId=sess_1')).toBe(true);
+    expect(isAllowedMerchantPath('/approvals')).toBe(true);
+    expect(isAllowedMerchantPath('/settings/billing')).toBe(true);
+    expect(isAllowedMerchantPath('/agents')).toBe(true);
+    expect(isAllowedMerchantPath('/knowledge')).toBe(true);
+
+    expect(isAllowedMerchantPath('https://evil.example.com')).toBe(false);
+    expect(isAllowedMerchantPath('javascript:alert(1)')).toBe(false);
+    expect(isAllowedMerchantPath('//evil.example.com/workbench')).toBe(false);
+    expect(isAllowedMerchantPath('/admin/tenants')).toBe(false);
+    expect(isAllowedMerchantPath('/workbench-evil')).toBe(false);
+  });
+
+  it('校验 LiquidActionSpecSchema 判别联合类型', () => {
+    expect(
+      LiquidActionSpecSchema.safeParse({
+        kind: 'DIRECT_API',
+        handlerKey: 'compliance.rewrite',
+        payload: { text: '测试' },
+      }).success,
+    ).toBe(true);
+    expect(
+      LiquidActionSpecSchema.safeParse({
+        kind: 'DIRECT_API',
+        handlerKey: 'billing.charge',
+        payload: {},
+      }).success,
+    ).toBe(false);
+  });
+
+  it('校验 hitl_approval 支持回放 resolvedState 与 desktopOffline', () => {
+    const res = validateA2UIMessage(
+      {
+        version: '1.0',
+        updateComponents: {
+          surfaceId: 'sfc_01',
+          components: [
+            {
+              id: 'c1',
+              component: 'hitl_approval',
+              props: {
+                approvalId: 'hitl_01',
+                level: 'L2_INLINE_CONFIRM',
+                title: '发布小红书笔记',
+                summary: '确认发布',
+                desktopOffline: true,
+                resolvedState: {
+                  status: 'APPROVED_WITH_EDITS',
+                  decidedByName: '王总',
+                  decidedAt: '2026-12-10T10:00:00.000Z',
+                  editDiff: { changes: [{ field: 'title', before: '旧', after: '新' }] },
+                },
+              },
+            },
+          ],
+        },
+      },
+      { allowServerBusinessCatalog: true },
+    );
+    expect(res.ok).toBe(true);
+  });
+
+  it('中文标签字典兜底未知项，不暴露英文原值', () => {
+    expect(formatHitlActionTypeLabel('content.publish')).toBe('对外发布内容');
+    expect(formatHitlActionTypeLabel('unknown.op')).toBe('高风险业务操作');
+    expect(formatAgentToolStepLabel('kb_search')).toBe('检索企业知识库');
+    expect(formatAgentToolStepLabel('some_custom_tool')).toBe('执行业务工具处理');
+  });
+});

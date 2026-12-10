@@ -20,8 +20,10 @@ import type { RedisHandle } from '@lingshu/redis';
 import {
   AGENT_KERNEL_INVARIANTS,
   AppError,
+  evaluateA2UIActionGuard,
   IdFactory,
   resolveHarnessRunPolicy,
+  type A2UIUserAction,
   type AgentRunId,
   type AgentSessionDetailDto,
   type AgentSessionDto,
@@ -80,11 +82,23 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
         readonly content: string;
         readonly fileIds?: readonly FileId[];
         readonly selectedConnectorIds?: readonly string[];
+        readonly selectedSkillCodes?: readonly string[];
+        readonly a2uiAction?: A2UIUserAction;
         readonly thinkingMode?: AgentThinkingMode;
         readonly sessionQueuePolicy?: SessionQueuePolicy;
         readonly idempotencyKey: string;
       },
     ): Promise<SendMessageReceiptDto> {
+      if (input.a2uiAction) {
+        const guard = evaluateA2UIActionGuard(input.a2uiAction.actionName, input.a2uiAction.formValues);
+        if (guard.decision === 'BLOCK_INJECTION') {
+          throw AppError.validation({ a2uiAction: [guard.reason] }, guard.reason);
+        }
+        if (guard.decision === 'ESCALATE_TO_TRACK_A') {
+          throw AppError.forbidden(guard.reason);
+        }
+      }
+
       const session = await sessionOps.requireWritableSession(ctx, sessionId);
       await circuitBreaker.assertNotCircuitOpen(ctx.tenantId, session.agentCode);
       if (session.status === 'ARCHIVED') {
@@ -146,6 +160,8 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
           traceId: ctx.traceId,
           content: input.content,
           fileIds,
+          ...(input.selectedSkillCodes?.length ? { selectedSkillCodes: input.selectedSkillCodes } : {}),
+          ...(input.a2uiAction ? { a2uiAction: input.a2uiAction } : {}),
           thinkingMode: policy.thinkingMode,
           enqueuedAtIso: new Date().toISOString(),
           ...(session.presetVersion != null ? { presetVersion: session.presetVersion } : {}),
@@ -230,6 +246,8 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
           userText: input.content,
           fileIds,
           ...(input.selectedConnectorIds?.length ? { selectedConnectorIds: input.selectedConnectorIds } : {}),
+          ...(input.selectedSkillCodes?.length ? { selectedSkillCodes: input.selectedSkillCodes } : {}),
+          ...(input.a2uiAction ? { a2uiAction: input.a2uiAction } : {}),
           ...(ctx.entitlements ? { entitlements: ctx.entitlements } : {}),
           policy: {
             maxSteps: policy.maxSteps,

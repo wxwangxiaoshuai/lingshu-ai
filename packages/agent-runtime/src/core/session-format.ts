@@ -154,11 +154,15 @@ export function projectDisplayMessages(events: readonly LingshuSessionEvent[]): 
   for (const evt of events) {
     if (evt.type === 'user/message') {
       const fileIds = Array.isArray(evt.data['fileIds']) ? (evt.data['fileIds'] as FileId[]) : undefined;
+      const selectedSkillCodes = Array.isArray(evt.data['selectedSkillCodes'])
+        ? (evt.data['selectedSkillCodes'] as string[])
+        : undefined;
       result.push({
         seq: evt.seq,
         role: 'user',
         content: String(evt.data['text'] ?? ''),
         ...(fileIds && fileIds.length > 0 ? { fileIds } : {}),
+        ...(selectedSkillCodes && selectedSkillCodes.length > 0 ? { selectedSkillCodes } : {}),
         createdAt: new Date(evt.time).toISOString(),
       });
     } else if (evt.type === 'assistant/message') {
@@ -169,11 +173,13 @@ export function projectDisplayMessages(events: readonly LingshuSessionEvent[]): 
         ? (evt.data['a2uiSurfaces'] as A2UIV1Message[])
         : undefined;
       const thinking = typeof evt.data['thinking'] === 'string' ? evt.data['thinking'] : undefined;
+      const usagePoints = typeof evt.data['usagePoints'] === 'number' ? evt.data['usagePoints'] : undefined;
       result.push({
         seq: evt.seq,
         role: 'assistant',
         content: String(evt.data['text'] ?? ''),
         ...(thinking ? { thinking } : {}),
+        ...(usagePoints !== undefined ? { usagePoints } : {}),
         ...(toolCalls && toolCalls.length > 0 ? { toolCalls } : {}),
         ...(a2uiSurfaces && a2uiSurfaces.length > 0 ? { a2uiSurfaces } : {}),
         createdAt: new Date(evt.time).toISOString(),

@@ -1,6 +1,7 @@
 import {
   agentSkillRepository,
   auditRepository,
+  tenantRepository,
   withPlatformAdminTransaction,
   withTenantTransaction,
   type AgentSkillRow,
@@ -19,12 +20,55 @@ import {
 /** 三层 Skill Plane 业务服务（商家端私有 TENANT Skill + 管理端 PLATFORM/INDUSTRY Skill） */
 export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
   return {
-    /** 商家端：列出本租户私有技能 */
-    async listTenantSkills(ctx: TenantContext): Promise<{ readonly items: AgentSkillRow[] }> {
-      const items = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-        agentSkillRepository.listByTenant(tx, ctx.tenantId, { scope: 'TENANT' }),
-      );
-      return { items };
+    /** 商家端：列出本租户私有技能；支持 includeOfficial=true 合并平台/行业官方技能（D-04 向后兼容） */
+    async listTenantSkills(
+      ctx: TenantContext,
+      opts?: { readonly includeOfficial?: boolean; readonly enabledOnly?: boolean },
+    ): Promise<{ readonly items: AgentSkillRow[] }> {
+      if (!opts?.includeOfficial) {
+        const items = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+          agentSkillRepository.listByTenant(tx, ctx.tenantId, { scope: 'TENANT' }),
+        );
+        return { items: opts?.enabledOnly ? items.filter((s) => s.enabled) : items };
+      }
+
+      const [{ tenantSkills, industryCode }, platformSkills] = await Promise.all([
+        withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+          const [skills, tenant] = await Promise.all([
+            agentSkillRepository.listByTenant(tx, ctx.tenantId, { scope: 'TENANT' }),
+            tenantRepository.findById(tx, ctx.tenantId),
+          ]);
+          return { tenantSkills: skills, industryCode: tenant?.industry ?? null };
+        }),
+        withPlatformAdminTransaction(deps.db, (ptx) =>
+          agentSkillRepository.listPlatformSkillsPlatform(ptx, {}),
+        ),
+      ]);
+
+      // 按 skillCode 合并：PLATFORM < INDUSTRY（匹配本租户行业）< TENANT（非锁定允许同名覆盖）
+      const merged = new Map<string, AgentSkillRow>();
+      for (const s of platformSkills) {
+        if (s.scope === 'PLATFORM') {
+          merged.set(s.skillCode, s);
+        }
+      }
+      for (const s of platformSkills) {
+        if (s.scope === 'INDUSTRY' && (!s.industryCode || s.industryCode === industryCode)) {
+          const prev = merged.get(s.skillCode);
+          if (!prev?.locked) {
+            merged.set(s.skillCode, s);
+          }
+        }
+      }
+      for (const s of tenantSkills) {
+        const prev = merged.get(s.skillCode);
+        if (!prev?.locked) {
+          merged.set(s.skillCode, s);
+        }
+      }
+
+      const items = [...merged.values()];
+      return { items: opts.enabledOnly ? items.filter((s) => s.enabled) : items };
     },
 
     /** 商家端：创建租户私有技能（受平台 locked=true 防覆写、字数 <= 8000 与数量 <= 50 保护） */

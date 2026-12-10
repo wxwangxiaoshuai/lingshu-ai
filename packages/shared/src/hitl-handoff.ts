@@ -48,6 +48,67 @@ export const HitlEditableFieldSchema = z.object({
 });
 export type HitlEditableField = z.infer<typeof HitlEditableFieldSchema>;
 
+/** HITL 审批单改稿差异记录（与后端落库 { changes: [...] } 严格对齐） */
+export const HitlEditDiffChangeSchema = z.object({
+  field: z.string().min(1),
+  before: z.unknown(),
+  after: z.unknown(),
+});
+export type HitlEditDiffChange = z.infer<typeof HitlEditDiffChangeSchema>;
+
+export const HitlEditDiffSchema = z.object({
+  changes: z.array(HitlEditDiffChangeSchema),
+});
+export type HitlEditDiff = z.infer<typeof HitlEditDiffSchema>;
+
+/** 历史会话回放态审批卡终态覆盖结构 */
+export const HitlApprovalResolvedStateSchema = z.object({
+  status: HitlApprovalStatusSchema,
+  decidedByName: z.string().nullable().optional(),
+  decidedAt: z.string().nullable().optional(),
+  decisionReason: z.string().nullable().optional(),
+  editDiff: HitlEditDiffSchema.nullable().optional(),
+});
+export type HitlApprovalResolvedState = z.infer<typeof HitlApprovalResolvedStateSchema>;
+
+/** 审批中心与详情可读投影 DTO（SSOT） */
+export interface HitlApprovalViewDto {
+  readonly id: string;
+  readonly tenantId: string;
+  readonly storeId: string | null;
+  readonly sessionId: string;
+  readonly runId: string;
+  readonly agentCode: string;
+  readonly traceId: string;
+  readonly level: HitlLevel;
+  readonly actionType: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly payloadJson: Record<string, unknown>;
+  readonly requiredPermission: (typeof PERMISSION_CODES)[number];
+  readonly status: HitlApprovalStatus;
+  readonly requestedBy: string;
+  readonly decidedBy: string | null;
+  readonly decisionReason: string | null;
+  readonly editedPayloadJson: Record<string, unknown> | null;
+  readonly editDiff: HitlEditDiff | null;
+  readonly expiresAt: string;
+  readonly decidedAt: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  /** 可读名称与权限投影（批量查询补齐，前端严禁裸 ID 替代业务名） */
+  readonly requestedByName: string;
+  readonly decidedByName: string | null;
+  readonly storeName: string | null;
+  readonly agentName: string;
+  readonly actionLabel: string;
+  readonly authScope: 'TENANT' | 'USER_PERSONAL';
+  readonly estimatedCreditPoints: number | null;
+  readonly editableFields: readonly HitlEditableField[];
+  readonly canDecide: boolean;
+  readonly cannotDecideReason?: string;
+}
+
 /** 渐进授权信号：连续稳定通过后可提示主理人降级为 L1 自动或放宽额度 */
 export const HitlProgressiveTrustSignalSchema = z.object({
   consecutiveApprovedCount: z.number().int().min(0),

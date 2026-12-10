@@ -114,11 +114,22 @@ export function registerMerchantAgentGovernanceRoutes(
       z.object({
         status: HitlApprovalStatusSchema.optional(),
         sessionId: SessionIdSchema.optional(),
+        storeId: StoreIdSchema.optional(),
+        keyword: z.string().trim().min(1).max(100).optional(),
+        sort: z.enum(['created_desc', 'expires_asc']).optional(),
+        page: z.coerce.number().int().min(1).optional(),
+        pageSize: z.coerce.number().int().min(1).max(100).optional(),
         limit: z.coerce.number().int().min(1).max(100).optional(),
       }),
       req.query ?? {},
     );
     const data = await deps.hitlService.listApprovals(req.tenantContext!, q);
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  // 静态路由置于参数路由之前（F-09），专供 30s 轻量角标轮询与首屏脉搏计数
+  app.get('/agent/approvals/pending-count', { preHandler: [chatReadAuth] }, async (req, reply) => {
+    const data = await deps.hitlService.getPendingCount(req.tenantContext!);
     return reply.code(200).send(ApiResult.ok(data, req.traceId));
   });
 
@@ -148,7 +159,20 @@ export function registerMerchantAgentGovernanceRoutes(
   });
 
   app.get('/agent/skills', { preHandler: [chatReadAuth] }, async (req, reply) => {
-    const data = await deps.skillService.listTenantSkills(req.tenantContext!);
+    const q = parseOrThrow(
+      z.object({
+        includeOfficial: z
+          .enum(['true', 'false'])
+          .transform((v) => v === 'true')
+          .optional(),
+        enabledOnly: z
+          .enum(['true', 'false'])
+          .transform((v) => v === 'true')
+          .optional(),
+      }),
+      req.query ?? {},
+    );
+    const data = await deps.skillService.listTenantSkills(req.tenantContext!, q);
     return reply.code(200).send(ApiResult.ok(data, req.traceId));
   });
 

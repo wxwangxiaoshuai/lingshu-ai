@@ -35,7 +35,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
   it('AC-01: tenant_owner 访问 / 自动重定向至 /workbench，侧栏按分组直接展示全部 10 条一级路由，账本摘要位于头像弹层', () => {
     renderMerchantApp('/');
 
-    expect(screen.getByRole('heading', { level: 1, name: '有什么经营任务需要协助？' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'AI 经营总管家' })).toBeTruthy();
     const nav = screen.getByRole('navigation', { name: '商家端主导航' });
     // 分组直接展示：无需悬停，10 个入口全部可达，路径与 998 注册表一致（CR-01 路径不变）
     const reachable = Array.from(nav.querySelectorAll('li > a')).map((a) => a.getAttribute('href'));
@@ -149,7 +149,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     };
 
     renderMerchantApp('/workbench', operatorOverride);
-    expect(screen.queryByRole('link', { name: '审批中心' })).toBeNull();
+    expect(screen.getByRole('link', { name: '审批中心' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: '知识库' })).toBeNull();
     expect(screen.queryByRole('link', { name: '设置' })).toBeNull();
     expect(screen.queryByText('12,800 点')).toBeNull();
@@ -169,7 +169,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     renderMerchantApp('/unknown-page');
     expect(screen.getByRole('heading', { name: '404 页面未找到' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '上一步' }));
-    expect(screen.getByRole('heading', { level: 1, name: '有什么经营任务需要协助？' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'AI 经营总管家' })).toBeTruthy();
     cleanup();
 
     renderMerchantApp('/dashboard', { status: 'unauthenticated', user: null, tenant: null });

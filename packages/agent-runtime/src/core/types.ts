@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 import type {
+  A2UIUserAction,
   A2UIV1Message,
   AgentAbortTiming,
   AgentOutputComplianceMode,
@@ -276,6 +277,8 @@ export interface ExecuteAgentRunInput {
   readonly resumeContext?: HitlResumeContext;
   readonly authResumeContext?: AuthResumeContext;
   readonly selectedConnectorIds?: readonly string[];
+  readonly selectedSkillCodes?: readonly string[];
+  readonly a2uiAction?: A2UIUserAction;
   readonly isHeadless?: boolean;
   readonly userText: string;
   readonly fileIds?: readonly FileId[];

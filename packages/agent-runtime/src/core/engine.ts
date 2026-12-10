@@ -295,9 +295,19 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
         pushEvent,
       });
 
+      const turnConsumedCredits = guard.summary().consumedCredits;
+      for (let i = events.length - 1; i >= prepared.turnStartIndex; i -= 1) {
+        const evt = events[i];
+        if (evt && evt.type === 'assistant/message') {
+          events[i] = { ...evt, data: { ...evt.data, usagePoints: turnConsumedCredits } };
+          break;
+        }
+      }
+
       pushEvent('turn/end', {
         runId: input.runId,
         turnEndReason,
+        usagePoints: turnConsumedCredits,
         ...(abortTiming ? { abortTiming } : {}),
         ...(counters.hitlApprovalId ? { hitlApprovalId: counters.hitlApprovalId } : {}),
         ...(counters.authRequestId ? { authRequestId: counters.authRequestId } : {}),

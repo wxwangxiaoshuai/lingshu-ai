@@ -53,6 +53,15 @@ export const storeRepository = {
     return rows[0] ?? null;
   },
 
+  /** 按租户批量查询门店（含已软删门店以保历史审批/会话可读性） */
+  async findByIds(tx: TenantTx, tenantId: TenantId, storeIds: readonly StoreId[]): Promise<StoreRow[]> {
+    if (storeIds.length === 0) return [];
+    return tx
+      .select()
+      .from(stores)
+      .where(and(eq(stores.tenantId, tenantId), inArray(stores.id, [...storeIds])));
+  },
+
   async countActive(tx: TenantTx, tenantId: TenantId): Promise<number> {
     const rows = await tx
       .select({ value: count() })

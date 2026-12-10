@@ -110,6 +110,62 @@ export {
   type AiDecisionCardProps,
   type AiPromptComposerProps,
 } from './ai/ai-chat.js';
+import './ai/a2ui-business-cards.js';
+export {
+  LiquidActionProvider,
+  useLiquidActionDispatch,
+  LiquidSurfaceFrame,
+  LiquidActionButton,
+  type LiquidActionHostAdapter,
+  type LiquidActionProviderProps,
+  type LiquidSurfaceState,
+  type LiquidSurfaceFrameProps,
+  type LiquidActionButtonProps,
+} from './ai/liquid-action-button.js';
+export {
+  A2UISurfaceRenderer,
+  registerA2UIBusinessCard,
+  reduceA2UISurfaces,
+  type A2UIBusinessCardSpec,
+  type A2UIBusinessCardRenderContext,
+  type ReducedSurfaceState,
+  type A2UISurfaceRendererProps,
+} from './ai/a2ui-renderer.js';
+export {
+  HitlApprovalCard,
+  HitlDiffView,
+  type HitlCardViewMode,
+  type HitlApprovalCardProps,
+} from './ai/hitl-approval-card.js';
+export {
+  ComplianceRewriteCard,
+  type ComplianceFieldDraft,
+  type ComplianceRewriteCardProps,
+} from './ai/compliance-rewrite-card.js';
+export {
+  ComplianceHighlightedText,
+  type ComplianceHighlightedTextProps,
+} from './ai/compliance-highlighted-text.js';
+export {
+  WorkbenchLayout,
+  SessionListItem,
+  WorkbenchHeader,
+  WorkbenchMessageStream,
+  WorkbenchUserBubble,
+  WorkbenchAssistantTurn,
+  IntentComposerShell,
+  PulseStrip,
+  IntentStarterGrid,
+  type WorkbenchLayoutProps,
+  type SessionListItemProps,
+  type WorkbenchHeaderProps,
+  type WorkbenchMessageStreamProps,
+  type WorkbenchUserBubbleProps,
+  type WorkbenchAssistantTurnProps,
+  type IntentComposerShellProps,
+  type PulseStripItem,
+  type IntentStarterItem,
+} from './ai/workbench-primitives.js';
 
 /** 灵枢 401/会话失效自动跳转过渡视图（免去用户手动点击确认，直接展示轻盈加载并跳转登录页） */
 export function AuthRedirectingView(props: { message?: string }) {

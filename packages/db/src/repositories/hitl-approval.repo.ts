@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, lt, or } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, ilike, inArray, lt, or, type SQL } from 'drizzle-orm';
 import type {
   AgentRunId,
   HitlApprovalId,
@@ -53,8 +53,40 @@ export interface ListHitlApprovalsFilter {
   readonly sessionId?: SessionId;
   readonly storeId?: StoreId;
   readonly requestedBy?: UserId;
+  readonly keyword?: string;
+  readonly sort?: 'created_desc' | 'expires_asc';
   readonly cursor?: { readonly createdAt: Date; readonly id: HitlApprovalId };
+  readonly offset?: number;
   readonly limit: number;
+  readonly now?: Date;
+}
+
+function buildHitlListConditions(filter: Omit<ListHitlApprovalsFilter, 'limit' | 'offset' | 'sort'>): SQL[] {
+  const conds: SQL[] = [];
+  if (filter.status) {
+    conds.push(eq(hitlApprovals.status, filter.status));
+    if (filter.status === 'PENDING') {
+      // 与 pending-count 保持一致：未惰性过期的超期单不计入 PENDING 列表与分页总数（F-09）
+      conds.push(gt(hitlApprovals.expiresAt, filter.now ?? new Date()));
+    }
+  }
+  if (filter.sessionId) conds.push(eq(hitlApprovals.sessionId, filter.sessionId));
+  if (filter.storeId) conds.push(eq(hitlApprovals.storeId, filter.storeId));
+  if (filter.requestedBy) conds.push(eq(hitlApprovals.requestedBy, filter.requestedBy));
+  const kw = filter.keyword?.trim();
+  if (kw) {
+    const pattern = `%${kw}%`;
+    conds.push(or(ilike(hitlApprovals.title, pattern), ilike(hitlApprovals.summary, pattern))!);
+  }
+  if (filter.cursor) {
+    conds.push(
+      or(
+        lt(hitlApprovals.createdAt, filter.cursor.createdAt),
+        and(eq(hitlApprovals.createdAt, filter.cursor.createdAt), lt(hitlApprovals.id, filter.cursor.id)),
+      )!,
+    );
+  }
+  return conds;
 }
 
 export const hitlApprovalRepository = {
@@ -141,23 +173,100 @@ export const hitlApprovalRepository = {
     filter: ListHitlApprovalsFilter,
   ): Promise<HitlApprovalRow[]> {
     const scope = createTenantScope(tx, tenantId);
-    const conds = [];
-    if (filter.status) conds.push(eq(hitlApprovals.status, filter.status));
-    if (filter.sessionId) conds.push(eq(hitlApprovals.sessionId, filter.sessionId));
-    if (filter.storeId) conds.push(eq(hitlApprovals.storeId, filter.storeId));
-    if (filter.requestedBy) conds.push(eq(hitlApprovals.requestedBy, filter.requestedBy));
-    if (filter.cursor) {
-      conds.push(
-        or(
-          lt(hitlApprovals.createdAt, filter.cursor.createdAt),
-          and(eq(hitlApprovals.createdAt, filter.cursor.createdAt), lt(hitlApprovals.id, filter.cursor.id)),
-        )!,
-      );
-    }
-    return scope
+    const conds = buildHitlListConditions(filter);
+    const orderByClauses =
+      filter.sort === 'expires_asc'
+        ? [asc(hitlApprovals.expiresAt), desc(hitlApprovals.createdAt), desc(hitlApprovals.id)]
+        : [desc(hitlApprovals.createdAt), desc(hitlApprovals.id)];
+    const query = scope
       .selectFrom(hitlApprovals, ...conds)
-      .orderBy(desc(hitlApprovals.createdAt), desc(hitlApprovals.id))
+      .orderBy(...orderByClauses)
       .limit(Math.max(1, Math.min(100, filter.limit)));
+    if (filter.offset && filter.offset > 0) {
+      return query.offset(filter.offset);
+    }
+    return query;
+  },
+
+  /** 同筛选条件统计审批单总数，供分页器使用 */
+  async count(
+    tx: TenantTx,
+    tenantId: TenantId,
+    filter: Omit<ListHitlApprovalsFilter, 'limit' | 'offset' | 'sort' | 'cursor'>,
+  ): Promise<number> {
+    const conds = buildHitlListConditions(filter);
+    const rows = await tx
+      .select({ value: count() })
+      .from(hitlApprovals)
+      .where(and(eq(hitlApprovals.tenantId, tenantId), ...conds));
+    return Number(rows[0]?.value ?? 0);
+  },
+
+  /** 租户侧按会话查询全部审批单（供 getSessionDetail 回放终态合并） */
+  async listBySession(
+    tx: TenantTx,
+    tenantId: TenantId,
+    sessionId: SessionId,
+  ): Promise<HitlApprovalRow[]> {
+    const scope = createTenantScope(tx, tenantId);
+    return scope
+      .selectFrom(hitlApprovals, eq(hitlApprovals.sessionId, sessionId))
+      .orderBy(asc(hitlApprovals.createdAt));
+  },
+
+  /** 批量查询多个会话下尚未过期的 PENDING 审批单所属 sessionId（供会话轨道徽标） */
+  async listPendingBySessionIds(
+    tx: TenantTx,
+    tenantId: TenantId,
+    sessionIds: readonly SessionId[],
+    now: Date = new Date(),
+  ): Promise<SessionId[]> {
+    if (sessionIds.length === 0) return [];
+    const rows = await tx
+      .select({ sessionId: hitlApprovals.sessionId })
+      .from(hitlApprovals)
+      .where(
+        and(
+          eq(hitlApprovals.tenantId, tenantId),
+          inArray(hitlApprovals.sessionId, [...sessionIds]),
+          eq(hitlApprovals.status, 'PENDING'),
+          gt(hitlApprovals.expiresAt, now),
+        ),
+      );
+    return [...new Set(rows.map((r) => r.sessionId as SessionId))];
+  },
+
+  /** 轻量投影查询未过期 PENDING 审批单，供 pending-count 权限精确计数 */
+  async listActivePendingForCount(
+    tx: TenantTx,
+    tenantId: TenantId,
+    filter: { readonly storeId?: StoreId; readonly now?: Date } = {},
+  ): Promise<
+    Array<
+      Pick<
+        HitlApprovalRow,
+        'id' | 'status' | 'storeId' | 'requestedBy' | 'requiredPermission' | 'checkpointRef' | 'expiresAt'
+      >
+    >
+  > {
+    const conds: SQL[] = [
+      eq(hitlApprovals.tenantId, tenantId),
+      eq(hitlApprovals.status, 'PENDING'),
+      gt(hitlApprovals.expiresAt, filter.now ?? new Date()),
+    ];
+    if (filter.storeId) conds.push(eq(hitlApprovals.storeId, filter.storeId));
+    return tx
+      .select({
+        id: hitlApprovals.id,
+        status: hitlApprovals.status,
+        storeId: hitlApprovals.storeId,
+        requestedBy: hitlApprovals.requestedBy,
+        requiredPermission: hitlApprovals.requiredPermission,
+        checkpointRef: hitlApprovals.checkpointRef,
+        expiresAt: hitlApprovals.expiresAt,
+      })
+      .from(hitlApprovals)
+      .where(and(...conds));
   },
 
   /** 乐观状态跃迁：仅当原状态为 PENDING 时更新为裁决终态 */

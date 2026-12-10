@@ -29,7 +29,12 @@ export function buildMerchantNav(input: MerchantNavInput): MerchantNavResult {
       const locked = Boolean(
         route.entitlementKey && input.tenant && !input.tenant.entitlementKeys.includes(route.entitlementKey),
       );
-      const badge = route.showApprovalBadge && input.pendingApprovalCount > 0 ? input.pendingApprovalCount : undefined;
+      const badge =
+        route.showApprovalBadge && input.pendingApprovalCount > 0
+          ? input.pendingApprovalCount > 99
+            ? '99+'
+            : input.pendingApprovalCount
+          : undefined;
       return {
         id: route.id,
         label: route.label,

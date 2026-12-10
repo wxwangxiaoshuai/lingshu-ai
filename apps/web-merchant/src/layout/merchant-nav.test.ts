@@ -23,20 +23,22 @@ describe('buildMerchantNav：角色 × 权益矩阵（BR-06）', () => {
     expect(reach).toMatchObject({ path: '/reach', locked: true, lockHint: '需升级套餐开通' });
   });
 
-  it('待审批数：徽标挂在审批中心；为 0 时不显示', () => {
+  it('待审批数：徽标挂在审批中心；>99 显示 99+；为 0 时不显示', () => {
     const withBadge = buildMerchantNav({ role: 'tenant_owner', tenant: { entitlementKeys: [] }, pendingApprovalCount: 3 });
     const agents = withBadge.groups.find((g) => g.id === 'agents');
     expect(agents?.items.find((i) => i.id === 'approvals')?.badge).toBe(3);
+    const capped = buildMerchantNav({ role: 'tenant_owner', tenant: { entitlementKeys: [] }, pendingApprovalCount: 120 });
+    expect(capped.groups.find((g) => g.id === 'agents')?.items.find((i) => i.id === 'approvals')?.badge).toBe('99+');
     const none = buildMerchantNav({ role: 'tenant_owner', tenant: { entitlementKeys: [] }, pendingApprovalCount: 0 });
     expect(none.groups.flatMap((g) => g.items).every((i) => i.badge === undefined)).toBe(true);
   });
 
-  it('店长：全部一级入口可见；运营：无审批 / 知识库 / 设置，设置底部分组隐藏', () => {
+  it('店长：全部一级入口可见；运营：可见审批中心（我发起的审批），无知识库 / 设置，设置底部分组隐藏', () => {
     const manager = buildMerchantNav({ role: 'store_manager', tenant: { entitlementKeys: ['reach'] }, pendingApprovalCount: 0 });
     expect(paths(manager).sort()).toEqual([...ALL_PATHS].sort());
 
     const operator = buildMerchantNav({ role: 'store_operator', tenant: { entitlementKeys: ['reach'] }, pendingApprovalCount: 0 });
-    expect(paths(operator)).not.toContain('/approvals');
+    expect(paths(operator)).toContain('/approvals');
     expect(paths(operator)).not.toContain('/knowledge');
     expect(paths(operator)).not.toContain('/settings');
     expect(operator.footerGroup).toBeUndefined();

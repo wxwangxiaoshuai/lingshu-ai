@@ -164,6 +164,8 @@ export interface ProjectedSessionMessage {
   readonly content: string;
   readonly thinking?: string;
   readonly fileIds?: readonly FileId[];
+  readonly selectedSkillCodes?: readonly string[];
+  readonly usagePoints?: number;
   readonly toolCalls?: readonly ProjectedSessionToolCall[];
   readonly toolCallId?: string;
   readonly toolName?: string;
@@ -246,6 +248,33 @@ export interface AgentSessionDto {
   readonly lastActiveAt: string;
   readonly archivedAt: string | null;
   readonly createdAt: string;
+  /** 批量投影的可读名称、写权限与会话轨道状态（向后兼容可选） */
+  readonly agentName?: string;
+  readonly createdByName?: string;
+  readonly storeName?: string | null;
+  readonly canWrite?: boolean;
+  readonly hasActiveRun?: boolean;
+  readonly hasPendingApproval?: boolean;
+}
+
+/** 渐进授权规则可读投影 DTO（SSOT） */
+export interface ProgressiveTrustViewDto {
+  readonly id: string;
+  readonly tenantId: string;
+  readonly scope: TenantAgentMemoryScope;
+  readonly storeId: string | null;
+  readonly agentCode: string | null;
+  readonly memoryKey: string;
+  readonly actionType: string;
+  readonly content: string;
+  readonly consecutiveApprovedCount: number;
+  readonly upgradedToAuto: boolean;
+  readonly upgradedAt: string | null;
+  readonly updatedAt: string;
+  readonly agentName: string;
+  readonly storeName: string | null;
+  readonly actionLabel: string;
+  readonly upgradedByName: string | null;
 }
 
 /** 商家端 Agent 会话详情 DTO（含实时活跃 Run ID 与投影消息列表） */

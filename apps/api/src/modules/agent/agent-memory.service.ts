@@ -8,13 +8,16 @@ import {
 } from '@lingshu/db';
 import {
   AppError,
+  formatHitlActionTypeLabel,
   IdFactory,
+  type ProgressiveTrustViewDto,
   type StoreId,
   type TenantAgentMemoryCategory,
   type TenantAgentMemoryId,
   type TenantAgentMemoryScope,
   type TenantContext,
 } from '@lingshu/shared';
+import { resolveAgentDisplayNames } from './agent-projection.helpers.js';
 
 function assertMemoryWriteScope(
   ctx: TenantContext,
@@ -141,23 +144,44 @@ export function createAgentMemoryService(deps: {
       return { deleted: true };
     },
 
-    /** 查询当前可见门店的渐进授权计数与降级状态 */
+    /** 查询当前可见门店的渐进授权计数与降级状态（含可读名称批量投影） */
     async listProgressiveTrust(
       ctx: TenantContext,
       filter?: { readonly storeId?: StoreId },
-    ): Promise<{ readonly items: TenantAgentMemoryRow[] }> {
+    ): Promise<{ readonly items: Array<TenantAgentMemoryRow & ProgressiveTrustViewDto> }> {
       if (ctx.role === 'store_manager' && filter?.storeId && filter.storeId !== ctx.storeId) {
         throw AppError.forbidden('店长仅可查看所属门店的渐进授权配置');
       }
       const targetStoreId = ctx.role === 'tenant_owner' ? filter?.storeId : ctx.storeId;
-      const items = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-        tenantAgentMemoryRepository.list(tx, ctx.tenantId, {
+      const { rows, lookup } = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const listRows = await tenantAgentMemoryRepository.list(tx, ctx.tenantId, {
           scope: 'STORE',
           storeId: targetStoreId,
           category: 'PROGRESSIVE_TRUST',
-        }),
-      );
-      return { items };
+        });
+        const displayLookup = await resolveAgentDisplayNames(deps.db, tx, ctx.tenantId, {
+          userIds: listRows.map((r) => r.trustState?.upgradedBy),
+          storeIds: listRows.map((r) => r.storeId),
+          agentCodes: listRows.map((r) => r.agentCode),
+        });
+        return { rows: listRows, lookup: displayLookup };
+      });
+      return {
+        items: rows.map((row) => ({
+          ...row,
+          actionType: row.memoryKey,
+          consecutiveApprovedCount: row.trustState?.consecutiveApprovedCount ?? 0,
+          upgradedToAuto: row.trustState?.upgradedToAuto ?? false,
+          upgradedAt: row.trustState?.upgradedAt ?? null,
+          updatedAt: row.updatedAt.toISOString(),
+          agentName: row.agentCode ? (lookup.agents.get(row.agentCode) ?? row.agentCode) : '全部数字员工',
+          storeName: row.storeId ? (lookup.stores.get(row.storeId) ?? null) : null,
+          actionLabel: formatHitlActionTypeLabel(row.memoryKey),
+          upgradedByName: row.trustState?.upgradedBy
+            ? (lookup.users.get(row.trustState.upgradedBy) ?? '企业成员')
+            : null,
+        })) as Array<TenantAgentMemoryRow & ProgressiveTrustViewDto>,
+      };
     },
 
     /** 显式确认或撤回门店级渐进授权降级（L3_STRONG_APPROVAL 永久禁止降级为 L1） */

@@ -1,113 +1,301 @@
-import { useState, type KeyboardEvent } from 'react';
-import { Link } from 'react-router';
-import { ArrowRight, Send, Sparkles } from 'lucide-react';
+import {
+  AGENT_VISIBILITY_LABELS,
+  OFFICIAL_AI_AGENT_CATALOG,
+  type SessionId,
+} from '@lingshu/shared';
 import { hasAnyPermission } from '@lingshu/shared/permissions';
-import { Button, Card, Heading, Icon, PageContainer, Surface, Text, Textarea, toast } from '@lingshu/ui';
-import { MERCHANT_PRIMARY_ROUTES } from '../router/routes';
+import {
+  Button,
+  Modal,
+  StatusBadge,
+  Text,
+  WorkbenchHeader,
+  WorkbenchLayout,
+  toast,
+  type LiquidActionHostAdapter,
+  type PulseStripItem,
+} from '@lingshu/ui';
+import { PanelLeft, SlidersHorizontal } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router';
+import { previewUploadedFile } from '../api/file-api';
 import { useMerchantSession } from '../session/merchant-session';
+import { AiPreferenceModal } from './workbench/AiPreferenceModal';
+import { ApprovalInspectModal } from './workbench/ApprovalInspectModal';
+import { WorkbenchComposer } from './workbench/WorkbenchComposer';
+import { WorkbenchEmptyCanvas } from './workbench/WorkbenchEmptyCanvas';
+import { WorkbenchMessageFeed } from './workbench/WorkbenchMessageFeed';
+import { WorkbenchSidebarPanel } from './workbench/WorkbenchSidebarPanel';
+import { useWorkbenchController } from './workbench/useWorkbenchController';
 
-const QUICK_ENTRY_IDS = ['dashboard', 'content', 'approvals', 'settings'] as const;
-
-const SAMPLE_PROMPTS = [
-  {
-    label: '策划周末小红书笔记',
-    text: '为本周末策划 3 条小红书引流笔记并跟进高意向线索',
-  },
-  {
-    label: '汇总本周线索转化',
-    text: '汇总本周门店各渠道线索转化率与待跟进客户清单',
-  },
-  {
-    label: '制定会员复购活动',
-    text: '制定下月会员复购活动方案与企微触达话术',
-  },
-] as const;
-
+/** 商家端 /workbench 多会话画布式 AI 工作台（工作台零抽屉，重型配置/检视统一居中 Modal） */
 export function WorkbenchPage() {
-  const { user, stores, currentStoreId } = useMerchantSession();
-  const [prompt, setPrompt] = useState('');
-  const currentStore = stores.find((s) => s.id === currentStoreId) ?? stores[0];
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const {
+    user,
+    tenant,
+    stores,
+    currentStoreId,
+    pendingApprovalCount,
+    refreshPendingApprovalCount,
+  } = useMerchantSession();
 
-  const quickEntries = MERCHANT_PRIMARY_ROUTES.filter(
-    (route) =>
-      QUICK_ENTRY_IDS.includes(route.id as (typeof QUICK_ENTRY_IDS)[number]) &&
-      user !== null &&
-      hasAnyPermission(user.role, route.requiredPermissions),
+  const role = user?.role ?? 'store_operator';
+  const isSingleStore = stores.length <= 1;
+  const urlAgentCode = searchParams.get('agentCode');
+  const urlSessionId = searchParams.get('sessionId') as SessionId | null;
+  const urlApprovalId = searchParams.get('approvalId');
+
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [prefOpen, setPrefOpen] = useState(false);
+  const [highlightMemoryId, setHighlightMemoryId] = useState<string | null>(null);
+  const [inspectApprovalId, setInspectApprovalId] = useState<string | null>(urlApprovalId);
+  const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
+
+  const ctrl = useWorkbenchController({
+    currentStoreId,
+    initialAgentCode: urlAgentCode,
+    initialSessionId: urlSessionId,
+    onRefreshPendingBadge: refreshPendingApprovalCount,
+  });
+
+  const activeAgentCode = ctrl.activeSession?.agentCode ?? urlAgentCode ?? 'orchestrator';
+  const agentLabel =
+    ctrl.activeSession?.agentName ??
+    OFFICIAL_AI_AGENT_CATALOG[activeAgentCode as keyof typeof OFFICIAL_AI_AGENT_CATALOG]?.name ??
+    'AI 经营总管家';
+
+  const canApprove = hasAnyPermission(role, ['content.publish', 'lead.handoff']);
+  const disabledReason = tenant?.isFrozen
+    ? '企业账户已冻结，仅支持只读查看历史对话。'
+    : ctrl.activeSession?.status === 'ARCHIVED'
+      ? '该对话已归档，如需继续请先在左侧恢复会话。'
+      : ctrl.activeSession && ctrl.activeSession.canWrite === false
+        ? '您当前以只读权限查看该会话，无法发送新消息。'
+        : null;
+
+  const pulseItems = useMemo<PulseStripItem[]>(() => {
+    const items: PulseStripItem[] = [];
+    if (canApprove && pendingApprovalCount > 0) {
+      items.push({
+        id: 'pending_approvals',
+        tone: 'warning',
+        label: `有 ${pendingApprovalCount} 条业务操作待您拍板`,
+        actionLabel: '前往审批',
+        onClick: () => navigate('/approvals'),
+      });
+    }
+    const runningSession = ctrl.sessions.find((s) => s.hasActiveRun);
+    if (runningSession) {
+      items.push({
+        id: 'active_run',
+        tone: 'info',
+        label: `「${runningSession.title}」正在执行中`,
+        actionLabel: '查看进度',
+        onClick: () => void ctrl.selectSession(runningSession.id),
+      });
+    }
+    if (tenant?.isFrozen || (tenant && tenant.creditBalance <= 0)) {
+      items.push({
+        id: 'credits_low',
+        tone: 'danger',
+        label: tenant.isFrozen ? '企业账户已冻结' : '算力积分不足',
+        actionLabel: '前往订阅与账本',
+        onClick: () => navigate('/settings/billing'),
+      });
+    }
+    return items;
+  }, [canApprove, pendingApprovalCount, ctrl.sessions, ctrl.selectSession, tenant, navigate]);
+
+  const a2uiAdapter = useMemo<LiquidActionHostAdapter>(
+    () => ({
+      canDecide: canApprove,
+      readonlyMode: Boolean(disabledReason),
+      onSafeNavigate: (path) => navigate(path),
+      onInspectModal: (req) => {
+        if (req.modalKind === 'approval_diff') {
+          setInspectApprovalId(req.refId);
+        } else if (req.modalKind === 'preference_highlight') {
+          setHighlightMemoryId(req.refId);
+          setPrefOpen(true);
+        } else if (req.modalKind === 'image') {
+          void previewUploadedFile(req.refId)
+            .then((url) => setPreviewImageUrl(url))
+            .catch(() => toast.error('无法加载附件预览'));
+        }
+      },
+      onAgentContinue: async (action, readableIntent) => {
+        await ctrl.sendMessage({ content: readableIntent, a2uiAction: action });
+      },
+      directApiHandlers: ctrl.directApiHandlers,
+      onHitlDecide: ctrl.handleHitlDecide,
+    }),
+    [canApprove, disabledReason, navigate, ctrl.sendMessage, ctrl.directApiHandlers, ctrl.handleHitlDecide],
   );
 
-  const handleSubmit = () => {
-    toast.info('AI 对话引擎接入中，请先通过左侧菜单管理门店与团队');
-  };
-
-  const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-      event.preventDefault();
-      handleSubmit();
-    }
-  };
+  const composerElement = (
+    <WorkbenchComposer
+      value={ctrl.draft.text}
+      onChange={(text) => ctrl.updateDraft((prev) => ({ ...prev, text }))}
+      selectedSkills={ctrl.draft.skills}
+      onAddSkill={(skill) =>
+        ctrl.updateDraft((prev) => ({
+          ...prev,
+          skills: prev.skills.some((s) => s.skillCode === skill.skillCode) ? prev.skills : [...prev.skills, skill],
+        }))
+      }
+      onRemoveSkill={(code) =>
+        ctrl.updateDraft((prev) => ({ ...prev, skills: prev.skills.filter((s) => s.skillCode !== code) }))
+      }
+      availableSkills={ctrl.availableSkills}
+      attachments={ctrl.draft.attachments}
+      onAddAttachment={(att) => ctrl.updateDraft((prev) => ({ ...prev, attachments: [...prev.attachments, att] }))}
+      onRemoveAttachment={(fileId) =>
+        ctrl.updateDraft((prev) => ({ ...prev, attachments: prev.attachments.filter((a) => a.fileId !== fileId) }))
+      }
+      thinkingMode={ctrl.draft.thinkingMode}
+      onToggleThinkingMode={() =>
+        ctrl.updateDraft((prev) => ({ ...prev, thinkingMode: prev.thinkingMode === 'DEEP' ? 'AUTO' : 'DEEP' }))
+      }
+      isStreaming={Boolean(ctrl.streaming && !ctrl.streaming.errorMessage)}
+      disabledReason={disabledReason}
+      sending={ctrl.sending}
+      onSend={() => ctrl.sendMessage()}
+      onStop={ctrl.stopGeneration}
+    />
+  );
 
   return (
-    <PageContainer mode="immersive">
-      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center gap-8 px-6 py-12">
-        <div className="space-y-2.5 text-center">
-          <Surface tone="plain" radius="full" border="outline" className="mx-auto inline-flex max-w-60 items-center gap-1.5 px-3 py-1">
-            <Icon tone="brand"><Sparkles className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" /></Icon>
-            <Text size="label" weight="medium" tone="muted" truncate>{currentStore?.name ?? 'AI 经营工作台'}</Text>
-          </Surface>
-          <Heading level={1} size="display-sm">有什么经营任务需要协助？</Heading>
-          <Text as="p" tone="muted">输入经营目标或选择下方场景，由数字员工协同推进</Text>
-        </div>
-
-        {/* 一体化输入容器（复用 @lingshu/ui Textarea 与 Button） */}
-        <Surface tone="plain" radius="xl" border="hairline" elevation="card" className="p-4">
-          <Textarea
-            rows={3}
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-            onKeyDown={handleKeyDown}
-            aria-label="输入经营目标"
-            placeholder="描述你的经营目标，例如：为本周末策划 3 条小红书引流笔记并跟进高意向线索…"
-            className="resize-none border-0 bg-transparent px-1 py-0.5 focus:border-0 focus:ring-0"
+    <>
+      <WorkbenchLayout
+        sidebarOpen={sidebarOpen}
+        sidebar={
+          <WorkbenchSidebarPanel
+            sessions={ctrl.sessions}
+            activeSessionId={ctrl.activeSession?.id ?? null}
+            unreadSessionIds={ctrl.unreadSessionIds}
+            loading={ctrl.sessionsLoading}
+            hasMore={ctrl.hasMore}
+            statusFilter={ctrl.statusFilter}
+            keyword={ctrl.keyword}
+            role={role}
+            isSingleStore={isSingleStore}
+            onKeywordChange={ctrl.setKeyword}
+            onStatusFilterChange={ctrl.setStatusFilter}
+            onCreateNew={ctrl.startNewSession}
+            onSelectSession={(id) => void ctrl.selectSession(id)}
+            onLoadMore={ctrl.loadMoreSessions}
+            onRename={ctrl.renameSession}
+            onChangeVisibility={ctrl.changeVisibility}
+            onArchiveToggle={ctrl.toggleArchiveSession}
+            onDelete={ctrl.deleteSession}
           />
-          <Surface border="top-hairline" className="mt-2.5 flex flex-wrap items-center justify-between gap-2 pt-2.5">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {SAMPLE_PROMPTS.map((item) => (
-                <Button key={item.label} type="button" variant="secondary" size="sm" onClick={() => setPrompt(item.text)}>
-                  {item.label}
-                </Button>
-              ))}
-            </div>
-            <Button type="button" variant="primary" size="sm" onClick={handleSubmit} className="gap-1.5 px-3">
-              <Send className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
-              <span>发送</span>
+        }
+      >
+        <WorkbenchHeader
+          leading={
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-label={sidebarOpen ? '收起历史会话栏' : '展开历史会话栏'}
+              onClick={() => setSidebarOpen((v) => !v)}
+            >
+              <PanelLeft className="h-4 w-4" aria-hidden="true" />
             </Button>
-          </Surface>
-        </Surface>
+          }
+          title={ctrl.activeSession?.title ?? agentLabel}
+          meta={
+            ctrl.activeSession ? (
+              <StatusBadge tone="gray">{AGENT_VISIBILITY_LABELS[ctrl.activeSession.visibilityScope]}</StatusBadge>
+            ) : null
+          }
+          actions={
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setHighlightMemoryId(null);
+                setPrefOpen(true);
+              }}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+              AI 偏好
+            </Button>
+          }
+        />
 
-        {quickEntries.length > 0 ? (
-          <section aria-label="常用场景入口" className="space-y-3">
-            <Heading level={2} size="section">快捷场景入口</Heading>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {quickEntries.map((entry) => (
-                <Link key={entry.id} to={entry.path} className="block">
-                  <Card interactive padding="md">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex items-center gap-2">
-                          <Icon tone="brand">{entry.icon}</Icon>
-                          <Text weight="medium">{entry.label}</Text>
-                        </div>
-                        <Text as="p" size="label" tone="muted" className="line-clamp-2">{entry.description}</Text>
-                      </div>
-                      <Icon tone="subtle"><ArrowRight className="mt-0.5 size-4" strokeWidth={1.75} aria-hidden="true" /></Icon>
-                    </div>
-                  </Card>
-                </Link>
-              ))}
-            </div>
-          </section>
+        {ctrl.activeSession ? (
+          <>
+            <WorkbenchMessageFeed
+              agentLabel={agentLabel}
+              messages={ctrl.activeSession.messages}
+              streaming={ctrl.streaming}
+              adapter={a2uiAdapter}
+              onPreviewAttachment={(fileId) =>
+                void previewUploadedFile(fileId)
+                  .then((url) => setPreviewImageUrl(url))
+                  .catch(() => toast.error('无法加载附件预览'))
+              }
+              onRefillPrompt={(content) => ctrl.updateDraft((prev) => ({ ...prev, text: content }))}
+              onRetryLast={ctrl.retryLast}
+            />
+            <div className="mx-auto w-full max-w-[760px] shrink-0 px-4 pb-4 pt-2">{composerElement}</div>
+          </>
+        ) : (
+          <WorkbenchEmptyCanvas
+            userName={user?.name}
+            role={role}
+            agentLabel={agentLabel}
+            composerSlot={composerElement}
+            pulseItems={pulseItems}
+            onPickStarter={(prompt) => ctrl.updateDraft((prev) => ({ ...prev, text: prompt }))}
+          />
+        )}
+      </WorkbenchLayout>
+
+      <AiPreferenceModal
+        open={prefOpen}
+        onOpenChange={setPrefOpen}
+        role={role}
+        isSingleStore={isSingleStore}
+        stores={stores}
+        currentStoreId={currentStoreId}
+        highlightMemoryId={highlightMemoryId}
+      />
+
+      <ApprovalInspectModal
+        approvalId={inspectApprovalId}
+        onClose={() => setInspectApprovalId(null)}
+        onDecide={ctrl.handleHitlDecide}
+        onNavigate={(path) => navigate(path)}
+      />
+
+      <Modal
+        open={Boolean(previewImageUrl)}
+        onOpenChange={(open) => {
+          if (!open) setPreviewImageUrl(null);
+        }}
+        title="附件预览"
+        size="lg"
+      >
+        {previewImageUrl ? (
+          <div className="flex flex-col items-center gap-3">
+            <img
+              src={previewImageUrl}
+              alt="对话附件预览"
+              width={800}
+              height={600}
+              className="max-h-[70vh] w-auto max-w-full object-contain"
+            />
+            <Text size="label" tone="muted">
+              如需下载原文件，可右键图片另存为。
+            </Text>
+          </div>
         ) : null}
-      </div>
-    </PageContainer>
+      </Modal>
+    </>
   );
 }

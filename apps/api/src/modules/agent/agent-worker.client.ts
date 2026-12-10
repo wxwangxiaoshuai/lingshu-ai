@@ -6,6 +6,7 @@ import type {
 } from '@lingshu/agent-runtime';
 import {
   AppError,
+  type A2UIUserAction,
   type AgentOutputComplianceMode,
   type AgentRunId,
   type AgentThinkingMode,
@@ -34,6 +35,8 @@ export interface AgentWorkerDispatchRequest {
   readonly userText: string;
   readonly fileIds: readonly FileId[];
   readonly selectedConnectorIds?: readonly string[];
+  readonly selectedSkillCodes?: readonly string[];
+  readonly a2uiAction?: A2UIUserAction;
   readonly resumeContext?: HitlResumeContext;
   readonly authResumeContext?: AuthResumeContext;
   readonly entitlements?: TenantEntitlements;

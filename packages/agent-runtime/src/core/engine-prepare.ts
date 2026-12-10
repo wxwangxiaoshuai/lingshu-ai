@@ -112,19 +112,35 @@ export async function prepareRunContext(deps: {
     effectiveUserText = resumed.effectiveUserText;
     effectiveFileIds = resumed.effectiveFileIds;
   } else {
+    const selectedSkillCodes = input.selectedSkillCodes?.filter(Boolean) ?? [];
     pushEvent(
       'user/message',
-      { text: input.userText, ...(effectiveFileIds.length > 0 ? { fileIds: effectiveFileIds } : {}) },
+      {
+        text: input.userText,
+        ...(effectiveFileIds.length > 0 ? { fileIds: effectiveFileIds } : {}),
+        ...(selectedSkillCodes.length > 0 ? { selectedSkillCodes } : {}),
+      },
       { surfaceOp: 'append' },
     );
+    const actionContext = input.a2uiAction
+      ? `\n\n[受控卡片动作回传]\nactionName=${input.a2uiAction.actionName}\nsurfaceId=${input.a2uiAction.surfaceId}\ncomponentId=${input.a2uiAction.componentId}${
+          input.a2uiAction.targetRefId ? `\ntargetRefId=${input.a2uiAction.targetRefId}` : ''
+        }${
+          input.a2uiAction.formValues ? `\nformValues=${JSON.stringify(input.a2uiAction.formValues)}` : ''
+        }`
+      : '';
+    const baseText = `${input.userText}${actionContext}`;
     effectiveUserText = input.handoffPacket
-      ? `${formatHandoffPrefix(input.handoffPacket)}\n\n${input.userText}`
-      : input.userText;
+      ? `${formatHandoffPrefix(input.handoffPacket)}\n\n${baseText}`
+      : baseText;
   }
 
   const allowExternal = preset.allowExternalConnectors !== false;
+  const mergedBoundSkills = input.selectedSkillCodes?.length
+    ? [...new Set([...(preset.boundSkillCodes ?? []), ...input.selectedSkillCodes])]
+    : preset.boundSkillCodes;
   const [skillSummary, memorySummary, profileSnapshot, attachments, connectorCatalogSummary] = await Promise.all([
-    deps.skillCatalog.buildCatalogSummary(input.ctx, agentCode, { boundSkillCodes: preset.boundSkillCodes }),
+    deps.skillCatalog.buildCatalogSummary(input.ctx, agentCode, { boundSkillCodes: mergedBoundSkills }),
     deps.memorySlot.buildMemorySummary(input.ctx, agentCode),
     deps.tenantProfile.getProfile(input.ctx.tenantId, input.ctx.storeId),
     deps.attachmentResolver.resolve(input.ctx, effectiveFileIds),
@@ -134,6 +150,11 @@ export async function prepareRunContext(deps: {
   ]);
   if (connectorCatalogSummary) {
     pluginCtx.systemPromptExtras.push(connectorCatalogSummary);
+  }
+  if (input.selectedSkillCodes?.length) {
+    pluginCtx.systemPromptExtras.push(
+      `本轮用户显式点选了以下技能，请优先遵循对应技能规范执行：${input.selectedSkillCodes.join(', ')}`,
+    );
   }
   // 若用户显式勾选连接器，首轮直接预挂载其工具 Schema 至 runToolSession 与 availableTools
   if (allowExternal && deps.capabilityProvider && input.selectedConnectorIds?.length) {

@@ -58,3 +58,18 @@ test('棘轮基线：新增文件命中失败，超过基线失败，不超过�
   assert.equal(ok.errors.length, 0);
   assert.equal(ok.hints.length, 1);
 });
+
+test('U7 工作台零抽屉门禁：拦截工作台与 packages/ui/src/ai 中的 Drawer，放行审批中心', () => {
+  assert.ok(rules('apps/web-merchant/src/pages/workbench/Foo.tsx', 'import { Drawer } from "@lingshu/ui";').includes('U7-workbench-no-drawer'));
+  assert.ok(rules('apps/web-merchant/src/pages/WorkbenchPage.tsx', '<Drawer open />').includes('U7-workbench-no-drawer'));
+  assert.ok(rules('packages/ui/src/ai/a2ui-renderer.tsx', '<Drawer open />').includes('U7-workbench-no-drawer'));
+  assert.deepEqual(rules('apps/web-merchant/src/pages/approvals/ApprovalDetailDrawer.tsx', '<Drawer open />'), []);
+});
+
+test('U8 A2UI 禁直调底层网络：拦截 packages/ui/src/ai 中的 fetch/apiClient/window.open/window.location', () => {
+  assert.ok(rules('packages/ui/src/ai/card.tsx', 'await fetch("/api/v1/x")').includes('U8-ai-no-direct-network'));
+  assert.ok(rules('packages/ui/src/ai/card.tsx', 'apiClient.post("/x")').includes('U8-ai-no-direct-network'));
+  assert.ok(rules('packages/ui/src/ai/card.tsx', 'window.open("https://a.com")').includes('U8-ai-no-direct-network'));
+  assert.ok(rules('packages/ui/src/ai/card.tsx', 'window.location.href = "/"').includes('U8-ai-no-direct-network'));
+  assert.deepEqual(rules('apps/web-merchant/src/api/sse-stream.ts', 'await fetch("/api/v1/x")'), []);
+});

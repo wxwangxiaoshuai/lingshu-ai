@@ -24,7 +24,7 @@
    - 块内必须清晰呈现 3 要素：**合规闸门状态绿标**（`✓ 广告法与违禁词全通过`）、**HITL 级别与预计积分**（`L2 需确认 · 预计 145 点`）、**明确双动作**（左次「行内微调文案」+ 右主「确认并派发」）；
    - 点击「微调文案」时**直接在当前块内展开可编辑区**，保存后自动记录改稿 diff 沉淀为租户偏好记忆；
    - 底部左侧可附带极轻渐进授权提示（如“连续 20 条一次通过，可一键升级为 L1 自动执行”）。
-4. **已执行 / 归档态**：收起操作按钮，仅保留结果摘要与轻量「查看交接单 / 回放详情」（点击唤起右侧 Drawer）。
+4. **已执行 / 归档态**：收起操作按钮，仅保留结果摘要与轻量「查看交接单 / 改稿对比」（工作台内统一唤起居中 `Modal`，严禁侧滑 `Drawer`；独立 `/approvals` 审批中心属集中处理视图除外）。
 
 ## 3. 合规拦截、多字段改写单卡与桌面端离线内联 UX
 
@@ -46,3 +46,39 @@
   - `lingshu.basic` 仅允许 `brand / neutral / success / warning / danger` 五种受控语义色，严禁紫粉系色值与 HTML/JS 注入；
   - 液态按钮开放任意语义 `actionName` 用于本地筛选、对比或续聊，但命中高危写域黑名单（`billing` / `order` / `credit` / `publish` / `outbound` / `kyb` / `team` / `tenant`）时，服务端强制拦截直执并升轨为 `lingshu.business` 强事务卡 + HITL 确认；
   - 客户端回传 `A2UIUserAction` 仅承载意图、受控表单值、服务端引用 ID 与幂等键，严禁透传金额、积分、权限或审批裁决字段。
+
+## 5. 工作台五类前端交互组件与四层防漂移规范（强约束）
+
+> **核心原则**：工作台对话流内的所有卡片与交互操作，必须严格收口在下方 **5 类预置操作组件（`LiquidActionKind`）** 内。**如后续业务遇到超出这 5 类交互语义的新场景（包括但不限于：新增第 6 类动作、突破单卡单态单操作栏、突破工作台零抽屉），必须先停止编码并与用户（主理人）讨论对齐方案后方可实现，严禁 AI Coding 或开发者自行发挥、私自发明新类别或绕过契约写裸回调。**
+
+### 5.1 五类前端交互组件硬约束矩阵（SSOT 口径）
+
+| 动作类（`LiquidActionKind`） | 允许来源（Track） | 允许副作用 | 必填契约字段 | 统一运行时行为（框架强制托管） | 严禁红线 |
+|---|---|---|---|---|---|
+| **`LOCAL_UI`**<br>前端原地交互 | `basic` & `business` | **零网络请求**、仅限当前卡片/页面纯前端状态 | `kind: 'LOCAL_UI'`, `op: 'copy' \| 'toggle' \| 'tab' \| 'anchor' \| 'sort'` | 复制自动切 `✓ 已复制`（1.5s 恢复）；Tab/折叠受控键盘可访问 | 禁发请求、禁改 URL、禁弹窗 |
+| **`INSPECT_NAV`**<br>居中检视与白名单导航 | `business`（`basic` 仅限只读 Modal 检视） | 仅限打开工作台**居中 `Modal`** 或跳转**白名单站内路由** | `kind: 'INSPECT_NAV'`, `target: { modalKind, refId } \| { routePath }` | 强制过 `isAllowedMerchantPath(path)` 白名单；工作台内强制只唤起居中 `Modal` | **禁外链/`javascript:`**；**工作台内严禁唤起 `Drawer`** |
+| **`AGENT_CONTINUE`**<br>意图续聊 | `basic` & `business` | 仅限调用 `sendMessage + a2uiAction` 开启下一轮 Agent SSE | `kind: 'AGENT_CONTINUE'`, `actionName`, `readableIntent`, `collectForm?: boolean` | 强制过 `A2UIUserActionSchema` + `evaluateA2UIActionGuard`；自动生成 `idempotencyKey`；点击后**原地锁定「已触发」防连点** | 禁命中 8 个高危写域黑名单；禁透传 `amount/credits/role/approved` 等特权键 |
+| **`DIRECT_API`**<br>白名单直调业务接口 | **仅限 `business`** | 仅限调用 `@lingshu/shared` 登记的白名单 `DirectApiActionKey` | `kind: 'DIRECT_API'`, `handlerKey`（联合枚举）, `payload`, `idempotencyKey?` | 框架统一托管 Loading、原位错误提示、卡片原地刷新；完成后可声明式衔接 `AGENT_CONTINUE` | 严禁 `basic` 触发；严禁自由拼 URL/Method；严禁跳过合规/幂等直接落不可逆写 |
+| **`HITL_DECISION`**<br>强事务审批确认 | **仅限 `business`** | 仅限调用审批/授权裁决接口（`/approvals/:id/decide` 或 OAuth 确认） | `kind: 'HITL_DECISION'`, `approvalId \| authRequestId`, `decision`, `idempotencyKey`（必填） | 强制单卡单态单操作栏（In-Place Morph）；409 冲突自动刷新终态；成功后原地收敛 + 自动接管 `resumeRunId` SSE + 刷新侧栏角标 | 严禁非本人代批 `USER_PERSONAL`；严禁 L3 展示自动执行勾选；严禁刷新后复活按钮 |
+
+### 5.2 四层防漂移架构（代码与门禁强制执行）
+
+1. **第一层：SSOT 类型契约锁死（`packages/shared/src/a2ui-actions.ts`）**
+   - 定义 5 类动作的判别联合类型 `LiquidActionSpec`（按 `kind: 'LOCAL_UI' | 'INSPECT_NAV' | 'AGENT_CONTINUE' | 'DIRECT_API' | 'HITL_DECISION'` 收口）。
+   - 定义白名单 `DIRECT_API` 动作键联合枚举 `A2UI_DIRECT_API_KEYS`（新增直调动作必须先在此登记评审，禁止组件私自 `fetch`）。
+   - 定义站内路由白名单 `ALLOWED_MERCHANT_ROUTE_PREFIXES` 与 `isAllowedMerchantPath` 守卫函数（统一收口在 `@lingshu/shared`，禁止散落在 `packages/ui` 或 `apps/*`）。
+2. **第二层：组件库封闭式封装（`packages/ui/src/ai/`）**
+   - 所有工作台卡片必须包裹在 `<LiquidSurfaceFrame state={...} footerActions={...}>` 内，由壳层强制约束 4 态（`skeleton / streaming / interactive / converged`）与**唯一底部操作栏槽位 `footerActions`**（结构上杜绝卡片套卡片与双排操作栏）。
+   - 统一通过 `<LiquidActionButton action={LiquidActionSpec} />` 与 `useLiquidActionDispatch()` 触发交互：业务卡**不直接接收任意 `onClick` 调后端**，由统一 Dispatcher 自动执行 Track 校验、`evaluateA2UIActionGuard`、幂等键生成、防连点锁、409 终态刷新、SSE 续订与角标刷新。
+   - 开放式业务卡注册表 `registerA2UIBusinessCard(cardName, spec)` 强制要求 `cardName: A2UIBusinessComponentName`（受 `@lingshu/shared` 联合类型约束）并显式声明 `allowedActionKinds`，**编译期校验边界**。
+3. **第三层：L3 零 Token 静态门禁（`scripts/constraints/ui-rules.mjs`）**
+   - **U7（工作台零抽屉门禁）**：在 `apps/web-merchant/src/pages/workbench/**` 与 `packages/ui/src/ai/**` 中，禁止导入或渲染 `Drawer`（仅允许 `Modal` / `AlertDialog`；`/approvals` 审批中心不在该目录，不受影响）。
+   - **U8（A2UI 业务卡禁直调底层网络）**：在 `packages/ui/src/ai/**` 中，禁止出现 `fetch(`、`apiClient`、`window.open(`、`window.location`，确保所有网络与导航副作用经 5 类动作契约与宿主 Dispatcher 注入。
+   - **U5（画廊登记门禁）**：新增的 `@lingshu/ui` 业务卡与动作组件必须登记到 `apps/web-admin/src/gallery/registry.ts`。
+4. **第四层：AI Coding 规则真源与新增交互 5 步 SOP**
+   - 本文件与 `.agents/rules/AGENTS.md` 为跨会话唯一真源。后续新增工作台交互或卡片必须严格按以下 5 步执行：
+     1. **定类（超界必停）**：先判定交互归属上述 5 类中的哪一类（优先 `LOCAL_UI` → `AGENT_CONTINUE`，仅合规改写/强事务才用 `DIRECT_API`/`HITL_DECISION`）；**若无法归入这 5 类，必须立即暂停并与用户讨论对齐，严禁自行发挥**；
+     2. **登契约**：若新增业务卡或 `DIRECT_API` `handlerKey`，先在 `packages/shared/src/a2ui-catalog.ts` & `a2ui-actions.ts` 登记 Zod Schema 与联合类型；
+     3. **沉组件**：在 `packages/ui/src/ai/` 基于 `LiquidSurfaceFrame` + `LiquidActionButton` 实现（必须覆盖 4 态 + 刷新回放终态 + 单卡单态单操作栏）；
+     4. **登画廊**：登记 `apps/web-admin/src/gallery/registry.ts` 并补齐状态/安全/降级单测；
+     5. **过门禁**：执行 `pnpm check:constraints`（含 U1–U5 + U7/U8）与 `web-design-guidelines` 离线逐行审计。

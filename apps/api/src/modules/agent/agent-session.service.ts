@@ -5,8 +5,10 @@ import {
   canReadAgentSession,
   canWriteAgentSession,
   capabilityAuthRequestRepository,
+  hitlApprovalRepository,
   withTenantTransaction,
   type AgentSessionRow,
+  type HitlApprovalRow,
   type LingShuDb,
 } from '@lingshu/db';
 import {
@@ -27,20 +29,31 @@ import {
   type AgentSessionStatus,
   type AgentSessionVisibility,
   type FileId,
+  type HitlEditDiff,
   type PlanCode,
   type ProjectedSessionMessage,
   type SessionId,
   type TenantContext,
 } from '@lingshu/shared';
+import { resolveAgentDisplayNames, type AgentDisplayNameLookup } from './agent-projection.helpers.js';
 
-function toSessionDto(row: AgentSessionRow, tempHireRequired?: boolean): AgentSessionDto {
+function toSessionDto(
+  row: AgentSessionRow,
+  extra?: {
+    readonly tempHireRequired?: boolean;
+    readonly lookup?: AgentDisplayNameLookup;
+    readonly canWrite?: boolean;
+    readonly hasActiveRun?: boolean;
+    readonly hasPendingApproval?: boolean;
+  },
+): AgentSessionDto {
   return {
     id: row.id as SessionId,
     storeId: row.storeId,
     createdBy: row.createdBy,
     agentCode: row.agentCode,
     presetVersion: row.presetVersion,
-    ...(tempHireRequired !== undefined ? { tempHireRequired } : {}),
+    ...(extra?.tempHireRequired !== undefined ? { tempHireRequired: extra.tempHireRequired } : {}),
     title: row.title,
     titleSource: row.titleSource,
     status: row.status,
@@ -52,7 +65,73 @@ function toSessionDto(row: AgentSessionRow, tempHireRequired?: boolean): AgentSe
     lastActiveAt: row.lastActiveAt.toISOString(),
     archivedAt: row.archivedAt ? row.archivedAt.toISOString() : null,
     createdAt: row.createdAt.toISOString(),
+    ...(extra?.lookup
+      ? {
+          agentName: extra.lookup.agents.get(row.agentCode) ?? row.agentCode,
+          createdByName: extra.lookup.users.get(row.createdBy) ?? '企业成员',
+          storeName: row.storeId ? (extra.lookup.stores.get(row.storeId) ?? null) : null,
+        }
+      : {}),
+    ...(extra?.canWrite !== undefined ? { canWrite: extra.canWrite } : {}),
+    ...(extra?.hasActiveRun !== undefined ? { hasActiveRun: extra.hasActiveRun } : {}),
+    ...(extra?.hasPendingApproval !== undefined ? { hasPendingApproval: extra.hasPendingApproval } : {}),
   };
+}
+
+/** 回放态合并：按 DB hitl_approvals 最新终态覆写历史 hitl_approval / temp_hire_confirm 卡片（零 COS 写锁冲突） */
+function mergeReplayCardStates(
+  rawMessages: readonly ProjectedSessionMessage[],
+  authStatusMap: ReadonlyMap<string, string>,
+  approvals: readonly HitlApprovalRow[],
+  userNames: ReadonlyMap<string, string>,
+): ProjectedSessionMessage[] {
+  if (authStatusMap.size === 0 && approvals.length === 0) return [...rawMessages];
+  const approvalById = new Map(approvals.map((a) => [a.id, a]));
+  const nowMs = Date.now();
+
+  return rawMessages.map((msg) => {
+    if (!msg.a2uiSurfaces?.length) return msg;
+    const nextSurfaces = msg.a2uiSurfaces.map((surface) => {
+      if (!('updateComponents' in surface)) return surface;
+      const nextComps = surface.updateComponents.components.map((comp) => {
+        if (comp.component === 'connector_auth') {
+          const reqId = typeof comp.props.authRequestId === 'string' ? comp.props.authRequestId : '';
+          const latestStatus = authStatusMap.get(reqId);
+          if (!latestStatus || latestStatus === comp.props.status) return comp;
+          return { ...comp, props: { ...comp.props, status: latestStatus } };
+        }
+        if (comp.component === 'hitl_approval' || comp.component === 'temp_hire_confirm') {
+          const approvalId = typeof comp.props.approvalId === 'string' ? comp.props.approvalId : '';
+          const approvalRow = approvalById.get(approvalId);
+          if (!approvalRow) return comp;
+          const effectiveStatus =
+            approvalRow.status === 'PENDING' && approvalRow.expiresAt.getTime() <= nowMs
+              ? 'EXPIRED'
+              : approvalRow.status;
+          if (effectiveStatus === 'PENDING') return comp;
+          return {
+            ...comp,
+            props: {
+              ...comp.props,
+              resolvedState: {
+                status: effectiveStatus,
+                decidedByName: approvalRow.decidedBy ? (userNames.get(approvalRow.decidedBy) ?? '企业成员') : null,
+                decidedAt: approvalRow.decidedAt ? approvalRow.decidedAt.toISOString() : null,
+                decisionReason: approvalRow.decisionReason ?? null,
+                editDiff: (approvalRow.editDiff as HitlEditDiff | null) ?? null,
+              },
+            },
+          };
+        }
+        return comp;
+      });
+      return {
+        ...surface,
+        updateComponents: { ...surface.updateComponents, components: nextComps },
+      };
+    });
+    return { ...msg, a2uiSurfaces: nextSurfaces };
+  });
 }
 
 function encodeCursor(row: AgentSessionRow): string {
@@ -188,7 +267,7 @@ export function createMerchantAgentSessionOperations(deps: {
           spawnSource: 'USER_CHAT',
         }),
       );
-      return toSessionDto(row, tempHireRequired);
+      return toSessionDto(row, { tempHireRequired, canWrite: true });
     },
 
     async listSessions(
@@ -202,25 +281,59 @@ export function createMerchantAgentSessionOperations(deps: {
       },
     ): Promise<{ readonly items: AgentSessionDto[]; readonly nextCursor: string | null; readonly hasMore: boolean }> {
       const limit = Math.max(1, Math.min(50, filter.limit ?? 20));
-      const rows = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-        agentSessionRepository.listVisible(tx, ctx.tenantId, {
-          ...actorOf(ctx),
-          status: filter.status,
-          includeStoreShared: filter.includeStoreShared,
-          keyword: filter.keyword,
-          cursor: decodeCursor(filter.cursor),
-          limit: limit + 1,
-        }),
+      const { sliced, hasMore, nextCursor, lookup, pendingSessionSet } = await withTenantTransaction(
+        deps.db,
+        ctx.tenantId,
+        async (tx) => {
+          const rows = await agentSessionRepository.listVisible(tx, ctx.tenantId, {
+            ...actorOf(ctx),
+            status: filter.status,
+            includeStoreShared: filter.includeStoreShared,
+            keyword: filter.keyword,
+            cursor: decodeCursor(filter.cursor),
+            limit: limit + 1,
+          });
+          const more = rows.length > limit;
+          const pageRows = more ? rows.slice(0, limit) : rows;
+          const cursor = more && pageRows.length > 0 ? encodeCursor(pageRows[pageRows.length - 1]!) : null;
+          const sessionIds = pageRows.map((r) => r.id as SessionId);
+          const [displayLookup, pendingIds] = await Promise.all([
+            resolveAgentDisplayNames(deps.db, tx, ctx.tenantId, {
+              userIds: pageRows.map((r) => r.createdBy),
+              storeIds: pageRows.map((r) => r.storeId),
+              agentCodes: pageRows.map((r) => r.agentCode),
+            }),
+            hitlApprovalRepository.listPendingBySessionIds(tx, ctx.tenantId, sessionIds),
+          ]);
+          return {
+            sliced: pageRows,
+            hasMore: more,
+            nextCursor: cursor,
+            lookup: displayLookup,
+            pendingSessionSet: new Set<string>(pendingIds),
+          };
+        },
       );
-      const hasMore = rows.length > limit;
-      const sliced = hasMore ? rows.slice(0, limit) : rows;
-      const nextCursor = hasMore && sliced.length > 0 ? encodeCursor(sliced[sliced.length - 1]!) : null;
-      return { items: sliced.map((r) => toSessionDto(r)), nextCursor, hasMore };
+      const activeKeys = sliced.map((r) => RedisKeys.agentSessionActive(ctx.tenantId, r.id as SessionId));
+      const activeValues = activeKeys.length > 0 ? await deps.redis.mget(...activeKeys) : [];
+      const actor = actorOf(ctx);
+      return {
+        items: sliced.map((r, idx) =>
+          toSessionDto(r, {
+            lookup,
+            canWrite: canWriteAgentSession(r, actor),
+            hasActiveRun: Boolean(activeValues[idx]),
+            hasPendingApproval: pendingSessionSet.has(r.id),
+          }),
+        ),
+        nextCursor,
+        hasMore,
+      };
     },
 
     async getSessionDetail(ctx: TenantContext, sessionId: SessionId): Promise<AgentSessionDetailDto> {
       const row = await requireReadableSession(ctx, sessionId);
-      const [activeRunRaw, rawMessages, authRequests] = await Promise.all([
+      const [activeRunRaw, rawMessages, authRequests, sessionApprovals] = await Promise.all([
         deps.redis.get(RedisKeys.agentSessionActive(ctx.tenantId, sessionId)),
         (async (): Promise<ProjectedSessionMessage[]> => {
           if (!row.archiveFileId) return [];
@@ -234,34 +347,33 @@ export function createMerchantAgentSessionOperations(deps: {
         withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
           capabilityAuthRequestRepository.listBySession(tx, ctx.tenantId, sessionId),
         ).catch(() => []),
+        withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+          hitlApprovalRepository.listBySession(tx, ctx.tenantId, sessionId),
+        ).catch(() => []),
       ]);
 
-      // P1-4 回放态状态合并：按 DB connector_auth_requests 最新终态覆写历史冻结的 connector_auth 卡片 status（零 COS 写锁冲突）
+      const lookup = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+        resolveAgentDisplayNames(deps.db, tx, ctx.tenantId, {
+          userIds: [row.createdBy, ...sessionApprovals.map((a) => a.decidedBy)],
+          storeIds: [row.storeId],
+          agentCodes: [row.agentCode],
+        }),
+      );
+
       const authStatusMap = new Map(authRequests.map((r) => [r.id, r.status]));
-      const messages =
-        authStatusMap.size === 0
-          ? rawMessages
-          : rawMessages.map((msg) => {
-              if (!msg.a2uiSurfaces?.length) return msg;
-              const nextSurfaces = msg.a2uiSurfaces.map((surface) => {
-                if (!('updateComponents' in surface)) return surface;
-                const nextComps = surface.updateComponents.components.map((comp) => {
-                  if (comp.component !== 'connector_auth') return comp;
-                  const reqId = typeof comp.props.authRequestId === 'string' ? comp.props.authRequestId : '';
-                  const latestStatus = authStatusMap.get(reqId);
-                  if (!latestStatus || latestStatus === comp.props.status) return comp;
-                  return { ...comp, props: { ...comp.props, status: latestStatus } };
-                });
-                return {
-                  ...surface,
-                  updateComponents: { ...surface.updateComponents, components: nextComps },
-                };
-              });
-              return { ...msg, a2uiSurfaces: nextSurfaces };
-            });
+      const messages = mergeReplayCardStates(rawMessages, authStatusMap, sessionApprovals, lookup.users);
+      const nowMs = Date.now();
+      const hasPendingApproval = sessionApprovals.some(
+        (a) => a.status === 'PENDING' && a.expiresAt.getTime() > nowMs,
+      );
 
       return {
-        ...toSessionDto(row),
+        ...toSessionDto(row, {
+          lookup,
+          canWrite: canWriteAgentSession(row, actorOf(ctx)),
+          hasActiveRun: Boolean(activeRunRaw),
+          hasPendingApproval,
+        }),
         activeRunId: (activeRunRaw as AgentRunId | null) ?? null,
         messages,
       };

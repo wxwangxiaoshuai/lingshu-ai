@@ -68,4 +68,23 @@ export function registerAgentFileScenePolicies(registry: FileScenePolicyRegistry
     accessLevel: 'PRIVATE',
     uploadMode: 'SERVER_ONLY',
   });
+  registry.register({
+    bizDomain: 'agent',
+    bizScene: 'chat_attachment',
+    allowedMimeTypes: [
+      'image/jpeg',
+      'image/png',
+      'image/webp',
+      'application/pdf',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'text/csv',
+      'text/markdown',
+      'text/plain',
+    ],
+    maxSizeBytes: 20 * 1024 * 1024,
+    accessLevel: 'PRIVATE',
+    uploadMode: 'CLIENT_PRESIGN',
+    requiredPermissions: ['workspace.chat'],
+  });
 }

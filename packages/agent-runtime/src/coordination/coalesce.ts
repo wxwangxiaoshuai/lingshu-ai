@@ -1,4 +1,4 @@
-import type { AgentRunId, AgentThinkingMode, FileId, TraceId, UserId, UserRole } from '@lingshu/shared';
+import type { A2UIUserAction, AgentRunId, AgentThinkingMode, FileId, TraceId, UserId, UserRole } from '@lingshu/shared';
 import type { HitlResumeContext } from '../core/hitl-types.js';
 
 /** 排队等待合并或独占续跑的消息载荷（序列化存入 Redis LIST） */
@@ -11,6 +11,8 @@ export interface QueuedMessagePayload {
   readonly traceId: TraceId;
   readonly content: string;
   readonly fileIds: readonly FileId[];
+  readonly selectedSkillCodes?: readonly string[];
+  readonly a2uiAction?: A2UIUserAction;
   readonly thinkingMode: AgentThinkingMode;
   readonly enqueuedAtIso: string;
   readonly presetVersion?: number;
@@ -24,6 +26,8 @@ export interface CoalescedRunInput {
   readonly traceId: TraceId;
   readonly content: string;
   readonly fileIds: readonly FileId[];
+  readonly selectedSkillCodes?: readonly string[];
+  readonly a2uiAction?: A2UIUserAction;
   readonly thinkingMode: AgentThinkingMode;
   readonly coalescedMessageCount: number;
 }
@@ -47,16 +51,28 @@ export function coalesceQueuedMessages(
   const last = items[items.length - 1]!;
   const seenFiles = new Set<FileId>();
   const mergedFileIds: FileId[] = [];
+  const seenSkills = new Set<string>();
+  const mergedSkillCodes: string[] = [];
+  let lastA2uiAction: A2UIUserAction | undefined;
   let thinkingMode: AgentThinkingMode = 'AUTO';
 
   for (const item of items) {
     if (item.thinkingMode === 'DEEP') {
       thinkingMode = 'DEEP';
     }
+    if (item.a2uiAction) {
+      lastA2uiAction = item.a2uiAction;
+    }
     for (const fid of item.fileIds) {
       if (!seenFiles.has(fid)) {
         seenFiles.add(fid);
         mergedFileIds.push(fid);
+      }
+    }
+    for (const code of item.selectedSkillCodes ?? []) {
+      if (!seenSkills.has(code)) {
+        seenSkills.add(code);
+        mergedSkillCodes.push(code);
       }
     }
   }
@@ -70,6 +86,8 @@ export function coalesceQueuedMessages(
       .filter(Boolean)
       .join('\n'),
     fileIds: mergedFileIds,
+    ...(mergedSkillCodes.length > 0 ? { selectedSkillCodes: mergedSkillCodes } : {}),
+    ...(lastA2uiAction ? { a2uiAction: lastA2uiAction } : {}),
     thinkingMode,
     coalescedMessageCount: items.length,
   };

@@ -16,7 +16,7 @@ import type {
   UserId,
   UserRole,
 } from '@lingshu/shared';
-import { hasPermission } from '@lingshu/shared/permissions';
+import { hasAnyPermission, hasPermission } from '@lingshu/shared/permissions';
 import { toast } from '@lingshu/ui';
 import { merchantSubscriptionApi } from '../api/subscription-api';
 import {
@@ -29,6 +29,7 @@ import {
   type MerchantAuthPayload,
 } from '../api-client';
 import { isTransientMerchantSessionProbe, SESSION_PROBE_RETRY_MS } from './session-probe';
+import { useApprovalBadgePolling } from './use-approval-badge';
 
 export type MerchantRole = Exclude<UserRole, 'platform_admin'>;
 
@@ -72,6 +73,7 @@ export interface MerchantSessionValue {
   readonly subscriptionView: MerchantSubscriptionViewDto | null;
   readonly refreshSubscription: () => Promise<void>;
   readonly pendingApprovalCount: number;
+  readonly refreshPendingApprovalCount: () => Promise<void>;
   readonly kybPromptOpen: boolean;
   readonly kybPrompt: KybPromptRequest | null;
   readonly openKybPrompt: (request?: KybPromptRequest) => void;
@@ -173,6 +175,7 @@ export interface MerchantSessionOverride {
   subscriptionView?: MerchantSubscriptionViewDto | null;
   refreshSubscription?: () => Promise<void>;
   pendingApprovalCount?: number;
+  refreshPendingApprovalCount?: () => Promise<void>;
   logout?: () => Promise<void> | void;
 }
 
@@ -427,6 +430,26 @@ export function MerchantSessionProvider(props: {
     ? (props.initialOverride?.subscriptionView ?? null)
     : remoteSubscriptionView;
 
+  const canPollApprovalBadge = Boolean(
+    !hasOverride &&
+      status === 'authenticated' &&
+      user &&
+      hasAnyPermission(user.role, ['content.publish', 'lead.handoff']),
+  );
+  const approvalBadge = useApprovalBadgePolling({
+    enabled: canPollApprovalBadge,
+    currentStoreId,
+  });
+
+  const refreshPendingApprovalCount = useCallback(async () => {
+    if (props.initialOverride?.refreshPendingApprovalCount) {
+      await props.initialOverride.refreshPendingApprovalCount();
+      return;
+    }
+    if (hasOverride) return;
+    await approvalBadge.refresh();
+  }, [approvalBadge, hasOverride, props.initialOverride]);
+
   const value = useMemo<MerchantSessionValue>(
     () => ({
       status,
@@ -437,7 +460,10 @@ export function MerchantSessionProvider(props: {
       currentStoreId,
       subscriptionView,
       refreshSubscription,
-      pendingApprovalCount: props.initialOverride?.pendingApprovalCount ?? 0,
+      pendingApprovalCount: hasOverride
+        ? (props.initialOverride?.pendingApprovalCount ?? 0)
+        : approvalBadge.count,
+      refreshPendingApprovalCount,
       kybPromptOpen,
       kybPrompt,
       openKybPrompt,
@@ -458,6 +484,8 @@ export function MerchantSessionProvider(props: {
       subscriptionView,
       refreshSubscription,
       props.initialOverride?.pendingApprovalCount,
+      approvalBadge.count,
+      refreshPendingApprovalCount,
       kybPromptOpen,
       kybPrompt,
       openKybPrompt,
