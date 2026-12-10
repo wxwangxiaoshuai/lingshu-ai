@@ -1,0 +1,264 @@
+// 灵枢 AI Agent Runtime 架构与核心流程，972 / 971，2026-12-10。
+// 按文件顺序保留 7 个 digraph。用 dot -Tsvg 渲染时，每个 digraph 独立输出 SVG 文档。
+// 运行时代码基线 ea0fc61 + 2026-12-10 工作区中的 971 实现。
+digraph architecture {
+  graph [bgcolor="transparent", pad=.15, nodesep=.28, ranksep=.5, splines=polyline, fontname="Hiragino Sans GB"];
+  node [shape=box, style="rounded,filled", color="#95aebc", fillcolor="#f3f8fb", fontcolor="#17354a", fontname="Hiragino Sans GB", fontsize=14, margin=".20,.12"];
+  edge [color="#4b6678", fontcolor="#365470", fontname="Hiragino Sans GB", fontsize=11, arrowsize=.65];
+
+  merchant [label="商家调用方"];
+  admin [label="平台管理员"];
+  background [label="后台调用方\n无头唤醒端口"];
+  {rank=same; merchant; admin; background}
+
+  subgraph cluster_api {
+    label="apps/api · HTTP 与 SSE 网关"; color="#b2c9d6"; fontcolor="#365470"; style=rounded; margin=16;
+    m [label="商家域 /merchant/agent\n会话、消息、SSE、取消\n审批裁决、私有 Skill、偏好"];
+    a [label="管理域 /admin/agent\nPreset、平台/行业 Skill\n回放、Fork、观测、强停"];
+    {rank=same; m; a}
+  }
+
+  subgraph cluster_worker {
+    label="apps/agent-worker · 无状态执行进程"; color="#a7c5ba"; fontcolor="#295747"; style=rounded; margin=16;
+    edge [color="#3d685b"];
+    ingress [label="内部 HTTP · 令牌 / 容量校验\nRun Scheduler / Fork 入口", fillcolor="#e8f4ed", color="#8eb9a6"];
+    core [label="@lingshu/agent-runtime\nEngine / RunScope / Step Loop\nHarnessGuard / AgentHarnessPlugin\nToolPlane / Session Format v4", fillcolor="#e8f4ed", color="#8eb9a6"];
+    ports [label="运行时适配器与端口\n模型流、双通道输出、归档\nPreset、Skill、Memory、HITL", fillcolor="#e8f4ed", color="#8eb9a6"];
+    ingress -> core -> ports;
+  }
+
+  service [label="业务能力端口\n979 模型运行时与计量\n980 合规 DFA · 976 知识库\n985 套餐定价 · 982 积分"];
+  job [label="apps/job-worker\nBullMQ 周期维护\n僵尸 Run / 过期审批"];
+  redis [label="Redis\n会话锁 / 租户并发槽 / FIFO\nSSE Stream / Pub/Sub / 熔断开关", shape=cylinder, fillcolor="#fbf7ec", color="#c4ab73"];
+  pg [label="PostgreSQL\n会话索引 / Run 指标\n审批 / Preset 版本 / Skill / 记忆", shape=cylinder, fillcolor="#fbf7ec", color="#c4ab73"];
+  cos [label="腾讯云 COS · 经 993 文件中心\n完整会话 JSONL.zstd\n附件与工具结果外溢", shape=cylinder, fillcolor="#fbf7ec", color="#c4ab73"];
+
+  merchant -> m [dir=both, label="HTTP / SSE"];
+  admin -> a [dir=both, label="HTTP"];
+  m -> ingress [label="Dispatch / Resume"];
+  a -> ingress [label="Fork"];
+  background -> core [label="Launcher", style=dashed];
+  {rank=same; ingress; job}
+  {rank=same; ports; service}
+  {rank=same; redis; pg; cos}
+  m -> redis [label="准入协调 / XREAD", minlen=2];
+  a -> pg [label="治理与观测"];
+  a -> cos [label="回放读取"];
+  job -> pg [label="维护终态"];
+  ingress -> redis [label="锁接力 / 取消订阅"];
+  ports -> redis [label="事件与续租"];
+  ports -> pg [label="租户事务"];
+  ports -> cos [label="经文件端口"];
+  ports -> service [constraint=false];
+}
+
+digraph dispatch_and_stream {
+  graph [bgcolor="transparent", pad=.15, nodesep=.27, ranksep=.47, splines=polyline];
+  node [shape=box, style="rounded,filled", color="#95aebc", fillcolor="#f3f8fb", fontcolor="#17354a", fontname="Hiragino Sans GB", fontsize=14, margin=".18,.11"];
+  edge [color="#4b6678", fontcolor="#365470", fontname="Hiragino Sans GB", fontsize=11, arrowsize=.65];
+
+  message [label="商家发消息\nPOST /sessions/{id}/messages"];
+  checks [label="API：会话写权限、熔断、幂等\n积分预检、附件归属"];
+  lock [label="Redis Lua\n会话锁空闲？", shape=diamond, fillcolor="#fbf7ec", color="#c4ab73"];
+  queue [label="QUEUE_COALESCE\n入队去重、返回 activeRunId\n拒绝策略或队满则返回错误"];
+  dispatch [label="获取租户并发槽\nPG 建 Run → 内网 HTTP 派发"];
+  worker [label="Worker 执行 Run\n输出 Redis Stream，Pub/Sub 唤醒", fillcolor="#e8f4ed", color="#8eb9a6"];
+  stream [label="API 进程级 SSE Hub\n校验会话读权限\n按 Last-Event-ID XREAD"];
+  reconnect [label="SSE 客户端\n断连仅记标记，重连可换 API 实例\n游标遭裁剪 / 流过期 → 410，取会话快照"];
+  finish [label="Worker 收尾 · finishOrDequeue\n取消/强停清队；无后续则释放锁和槽\n有后续则原子交棒", fillcolor="#e8f4ed", color="#8eb9a6"];
+  next [label="分段出队 + 积分预检（已注入时）\n相邻普通消息合并，HITL_RESUME 单条\n换并发槽，先建新 Run 与起始帧"];
+  terminal [label="旧流发 done / error 后关闭\n有接力且旧流为 done 时附 nextRunId"];
+  cancel [label="主动 cancel / 管理员 kill\nRedis 取消标记 + Pub/Sub → AbortSignal", fillcolor="#fff3ed", color="#ce9a84"];
+
+  message -> checks -> lock;
+  lock -> dispatch [label="是"];
+  lock -> queue [label="否"];
+  queue -> finish [style=dashed, label="等待现有 Run 收尾", constraint=false];
+  dispatch -> worker;
+  worker -> finish;
+  worker -> stream [label="Stream ID"];
+  stream -> reconnect [dir=both, label="SSE 帧 / 重连"];
+  cancel -> worker [color="#a15f48"];
+  finish -> next [label="有后续"];
+  finish -> terminal [label="释放"];
+  next -> terminal [label="交棒已准备"];
+  next -> worker [style=dashed, label="新 Run", constraint=false];
+  {rank=same; dispatch; queue}
+  {rank=same; worker; cancel; stream}
+  {rank=same; finish; reconnect}
+}
+
+digraph execution {
+  graph [bgcolor="transparent", pad=.15, nodesep=.26, ranksep=.46, splines=polyline];
+  node [shape=box, style="rounded,filled", color="#95aebc", fillcolor="#f3f8fb", fontcolor="#17354a", fontname="Hiragino Sans GB", fontsize=14, margin=".18,.11"];
+  edge [color="#4b6678", fontcolor="#365470", fontname="Hiragino Sans GB", fontsize=11, arrowsize=.65];
+
+  init [label="Engine：解析 Preset / Policy\n建立 RunScope，加载历史归档\nbeforeRun 检查熔断，临时雇佣门禁"];
+  prepare [label="准备上下文\n历史投影 / Compaction / Resume\n五层消息装配"];
+  before [label="每步预算 / 步数预检\nbeforeStep 校验租户 / Preset 开关"];
+  llm [label="模型流 · LlmStreamPort\n按 Profile 调用，回收 Token 与积分", fillcolor="#e8f4ed", color="#8eb9a6"];
+  output [label="双通道输出\n思考与步骤直接发事件\n文本 / A2UI 解析，合规标注或缓冲替换"];
+  decision [label="有工具调用？", shape=diamond, fillcolor="#fbf7ec", color="#c4ab73"];
+  tools [label="ToolPlane\n查工具 / Dry-Run 拦截 / 参数校验\nRBAC → 前置合规 → HITL → 执行\n超时信号、失败回执、大输出外溢", fillcolor="#e8f4ed", color="#8eb9a6"];
+  checkpoint [label="写入工具结果和本步检查点\n结果回填模型上下文"];
+  final [label="结束输出并追加 turn/end\n保存末次检查点（仍持锁时）\n记录终态与指标 → 调度器发终态帧"];
+  guard [label="RunScope / HarnessGuard\n超时、中止信号、锁/槽续租\n步数、积分、重复工具、连续失败", fillcolor="#fff3ed", color="#ce9a84"];
+
+  init -> prepare -> before -> llm -> decision;
+  llm -> output [label="流式增量"];
+  output -> final [style=dashed, label="收尾排空输出"];
+  decision -> final [label="无"];
+  decision -> tools [label="有"];
+  tools -> checkpoint;
+  checkpoint -> before [style=dashed, label="继续下一步", constraint=false];
+  checkpoint -> final [label="挂起 / 熔断"];
+  guard -> final [label="中止时收尾", color="#a15f48"];
+  init -> final [style=dashed, label="雇佣待批", constraint=false];
+  {rank=same; llm; output}
+  {rank=same; checkpoint; guard}
+}
+
+digraph checkpoint {
+  graph [bgcolor="transparent", pad=.15, nodesep=.28, ranksep=.44, splines=polyline];
+  node [shape=box, style="rounded,filled", color="#95aebc", fillcolor="#f3f8fb", fontcolor="#17354a", fontname="Hiragino Sans GB", fontsize=14, margin=".20,.12"];
+  edge [color="#4b6678", fontcolor="#365470", fontname="Hiragino Sans GB", fontsize=11, arrowsize=.65];
+
+  trigger [label="工具批次结束 / Turn 结束 / 临时雇佣挂起"];
+  owner [label="校验 Redis 会话写锁归属"];
+  encode [label="编码全量事件\nSession Format v4 · JSONL + Zstd"];
+  ingest [label="文件中心幂等摄取至 COS\n返回 archiveFileId", fillcolor="#fbf7ec", color="#c4ab73"];
+  advance [label="PG 乐观推进归档指针\nexpectedVersion → archiveVersion + 1", fillcolor="#fbf7ec", color="#c4ab73"];
+  old [label="异步标记上一归档对象删除\n由文件中心清扫回收"];
+  skip [label="锁失效或版本冲突\n保留现有归档指针", fillcolor="#fff3ed", color="#ce9a84"];
+  load [label="读取方按 PG 当前指针读 COS\nRuntime 恢复历史 / API 会话快照 / 回放"];
+
+  trigger -> owner -> encode -> ingest -> advance;
+  owner -> skip [label="非锁持有者"];
+  advance -> skip [label="版本冲突"];
+  advance -> old [label="更新成功"];
+  advance -> load [style=dashed, label="有效指针"];
+  {rank=same; advance; skip}
+  {rank=same; old; load}
+}
+
+digraph hitl {
+  graph [bgcolor="transparent", pad=.15, nodesep=.24, ranksep=.47, splines=polyline, fontname="Hiragino Sans GB"];
+  node [shape=box, style="rounded,filled", color="#95aebc", fillcolor="#f3f8fb", fontcolor="#17354a", fontname="Hiragino Sans GB", fontsize=14, margin=".17,.11"];
+  edge [color="#4b6678", fontcolor="#365470", fontname="Hiragino Sans GB", fontsize=11, arrowsize=.65];
+
+  subgraph cluster_pause {
+    label="挂起 · Agent Worker"; color="#a7c5ba"; fontcolor="#295747"; style=rounded; margin=15;
+    gate [label="ToolPlane + HitlGatePort\n按注册动作、Preset 覆写、渐进授权分级"];
+    auto [label="L1 自动 · 通过权限校验后执行", fillcolor="#e8f4ed", color="#8eb9a6"];
+    hire [label="LITE 临时雇佣入口\n本会话未放行目标员工"];
+    pending [label="PG 创建 PENDING 审批\n同会话同动作的旧 PENDING 作废", fillcolor="#fbf7ec", color="#c4ab73"];
+    suspend [label="SSE 发 A2UI 审批卡，归档挂起事件\n工具路径闭合未完成 tool_calls\nHITL_SUSPENDED 后释放或交接锁/槽", fillcolor="#e8f4ed", color="#8eb9a6"];
+    {rank=same; gate; hire}
+    gate -> auto [label="允许"];
+    gate -> pending [label="L2 / L3 待批"];
+    hire -> pending [label="确认卡"];
+    pending -> suspend;
+  }
+
+  subgraph cluster_decide {
+    label="裁决 · 商家 API"; color="#b2c9d6"; fontcolor="#365470"; style=rounded; margin=15;
+    validate [label="审批幂等键 / 分布式锁\n权限、门店、熔断、PENDING 与有效期"];
+    expire [label="超期 → EXPIRED\n查询/裁决判定，Job Worker 兜底"];
+    edit [label="改稿批准\n工具 Zod + 按渠道 DFA 复检\n计算前后差异"];
+    pay [label="临时雇佣批准\n按 meter 幂等扣费\n余额不足保持 PENDING"];
+    write [label="PG 条件迁移审批状态\n落裁决与 diff，按需写偏好 / 渐进授权\n临时雇佣仅授予本会话", fillcolor="#fbf7ec", color="#c4ab73"];
+    stop [label="拒绝且无原因 · 结束"];
+    {rank=same; edit; pay; expire}
+    validate -> edit [label="改稿"];
+    validate -> pay [label="雇佣"];
+    validate -> expire [label="超期"];
+    validate -> write [label="原样批准 / 拒绝"];
+    edit -> write [label="复检通过"];
+    pay -> write [label="扣费成功"];
+    write -> stop [label="无原因拒绝"];
+  }
+
+  subgraph cluster_resume {
+    label="续跑 · 新 Run"; color="#a7c5ba"; fontcolor="#295747"; style=rounded; margin=15;
+    route [label="幂等键 hitl_resume:{approvalId}\n空闲直接派发，锁忙以 HITL_RESUME 单独排队"];
+    resume [label="任一 Worker 从 PG / COS 恢复历史\n原样/改稿批准 → 以审批人权限执行工具并回填\n带原因拒绝 → 以意见重新生成\n雇佣批准 → 恢复原问题与附件"];
+    route -> resume [label="携带 resumeContext"];
+  }
+
+  suspend -> validate [label="审批人提交"];
+  write -> route [label="批准 / 带原因拒绝"];
+}
+
+digraph context {
+  graph [bgcolor="transparent", pad=.15, nodesep=.26, ranksep=.43, splines=polyline, fontname="Hiragino Sans GB"];
+  node [shape=box, style="rounded,filled", color="#95aebc", fillcolor="#f3f8fb", fontcolor="#17354a", fontname="Hiragino Sans GB", fontsize=14, margin=".18,.11"];
+  edge [color="#4b6678", fontcolor="#365470", fontname="Hiragino Sans GB", fontsize=11, arrowsize=.65];
+
+  catalogue [label="会话准入：985 套餐配置 + 租户权益\n套餐包含 / 可临时雇佣 / 拒绝"];
+  preset [label="PG Preset 与版本\n管理端草稿、发布、灰度、重发旧版"];
+  pin [label="新会话：白名单 / 确定性分桶选版本\n会话和 Run 记录 presetVersion"];
+  resolved [label="Runtime 解析会话固定版本\nPrompt、模型 Profile、工具白名单、策略"];
+  skills [label="Skill：租户 > 行业 > 平台\n平台 locked 阻止覆写\n按 skillCode 稳定排序"];
+  memory [label="偏好记忆：本门店优先于品牌\n确定性排序，按 Token 预算裁剪"];
+  history [label="会话历史投影 + 滚动摘要"];
+  request [label="当前消息、时点、门店、图片\n文档指针由 read_attachment 按需读"];
+  {rank=same; catalogue; preset}
+  {rank=same; resolved; skills; memory}
+  catalogue -> pin;
+  preset -> pin -> resolved;
+
+  subgraph cluster_layers {
+    label="五层上下文 · 从上到下拼装"; color="#a7c5ba"; fontcolor="#295747"; style=rounded; margin=16;
+    one [label="1 · 平台安全与 A2UI 协议", fillcolor="#e8f4ed", color="#8eb9a6"];
+    two [label="2 · 员工 Prompt、工具目录、Skill 摘要", fillcolor="#e8f4ed", color="#8eb9a6"];
+    three [label="3 · 租户/门店静态画像 + 偏好快照", fillcolor="#e8f4ed", color="#8eb9a6"];
+    four [label="4 · 历史和 Compaction 摘要"];
+    five [label="5 · 当轮动态尾注和多模态输入"];
+    one -> two -> three -> four -> five;
+  }
+
+  resolved -> two;
+  skills -> two [label="摘要"];
+  memory -> three;
+  history -> four;
+  request -> five;
+  skills -> load [style=dashed, label="模型按需"];
+  load [label="skill_load 读取正文"];
+  digest [label="前 3 层 + 排序工具摘要\n计算 stablePrefixHash"];
+
+  three -> digest [style=dashed, constraint=false];
+  {rank=same; two; load}
+  {rank=same; three; digest}
+  {rank=same; four; history}
+  {rank=same; five; request}
+}
+
+digraph operations {
+  graph [bgcolor="transparent", pad=.15, nodesep=.25, ranksep=.50, splines=polyline];
+  node [shape=box, style="rounded,filled", color="#95aebc", fillcolor="#f3f8fb", fontcolor="#17354a", fontname="Hiragino Sans GB", fontsize=14, margin=".16,.11"];
+  edge [color="#4b6678", fontcolor="#365470", fontname="Hiragino Sans GB", fontsize=11, arrowsize=.65];
+
+  ops [label="管理端 · AgentOpsService"];
+  replay [label="会话回放\n读取 PG 会话、Run、审批与 COS"];
+  fork [label="Fork 沙箱\nWorker 读取归档并按事件索引切片"];
+  obs [label="四维观测 · 窗口 ≤ 30 天\n时延与中断 / 质量与审批\n效率与缓存 / 成本与有效率\nPG 分别聚合 Run 与审批"];
+  kill [label="单 Run 强停\nRedis 标记与通知"];
+  breaker [label="租户 / Preset 熔断\nRedis 开关"];
+  {rank=same; replay; fork; obs; kill; breaker}
+  view [label="返回脱敏时间轴\n记录管理审计", fillcolor="#e8f4ed", color="#8eb9a6"];
+  sandbox [label="平台租户上下文 · dryRun\n只读归档、空指标/SSE 适配器\n拦截声明为外部写的工具", fillcolor="#e8f4ed", color="#8eb9a6"];
+  abort [label="Worker AbortSignal\nADMIN_KILLED · 收尾清队", fillcolor="#fff3ed", color="#ce9a84"];
+  guard [label="入口与 Worker 步前复检\n阻止发起或继续推理", fillcolor="#fff3ed", color="#ce9a84"];
+  result [label="同步返回脱敏输出、事件、拦截记录、用量\n平台租户模型计费，管理端追加审计", fillcolor="#e8f4ed", color="#8eb9a6"];
+
+  ops -> replay;
+  ops -> fork;
+  ops -> obs;
+  ops -> kill;
+  ops -> breaker;
+  replay -> view;
+  fork -> sandbox -> result;
+  kill -> abort;
+  breaker -> guard;
+  {rank=same; view; sandbox; abort; guard}
+}

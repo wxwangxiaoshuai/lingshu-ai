@@ -1,0 +1,1322 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>灵枢 AI Agent Runtime 架构评审</title>
+<style>
+  :root {
+    color: #183348;
+    background: #f4f7f8;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans GB", "PingFang SC",
+      "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+    line-height: 1.65;
+  }
+  body { margin: 0; }
+  main { max-width: 1340px; margin: 0 auto; padding: 32px clamp(14px, 4vw, 48px) 56px; }
+  header { border-bottom: 1px solid #c7d7df; padding-bottom: 22px; }
+  h1, h2 { color: #153148; line-height: 1.3; }
+  h1 { font-size: clamp(27px, 4vw, 40px); margin: 0 0 10px; }
+  h2 { font-size: clamp(19px, 2.6vw, 26px); margin: 0 0 14px; }
+  p, ul { margin: 8px 0; }
+  a { color: #215c78; text-underline-offset: .18em; }
+  nav ul { display: flex; flex-wrap: wrap; gap: 7px 20px; padding: 0; list-style: none; }
+  section { padding: 25px 0 20px; border-bottom: 1px solid #d4e1e7; scroll-margin-top: 12px; }
+  figure { margin: 0; }
+  .diagram { overflow-x: auto; border: 1px solid #d4e1e7; border-radius: 8px; background: #fff; }
+  .diagram:focus-visible { outline: 2px solid #215c78; outline-offset: 2px; }
+  .diagram svg {
+    height: auto;
+    display: block;
+    width: 100%;
+    max-width: min(100%, var(--natural-width));
+    min-width: var(--minimum-width);
+    margin: 0 auto;
+  }
+  .diagram svg text {
+    font-family: "Hiragino Sans GB", "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+  }
+  figcaption { margin-top: 9px; font-weight: 500; }
+  .details { padding-inline-start: 1.45em; }
+  .details li { margin-block: 5px; }
+  .references { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: .91rem; color: #436070; }
+  footer { padding-top: 18px; font-size: .91rem; }
+  @page { size: A4 landscape; margin: 12mm; }
+  @media print {
+    :root { background: #fff; font-size: 9pt; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+    main { padding: 0; max-width: none; }
+    header { padding: 0 0 7px; }
+    h1 { font-size: 21pt; margin-bottom: 2px; }
+    h2 { font-size: 16pt; margin-bottom: 6px; }
+    nav, footer { display: none; }
+    section { break-before: page; break-inside: avoid; padding: 0; border: none; }
+    section:first-of-type { break-before: auto; padding-top: 10px; }
+    .diagram { border: none; overflow: visible; }
+    .diagram svg { min-width: 0; width: auto; max-width: 100%; max-height: 119mm; }
+    section:first-of-type svg { max-height: 103mm; }
+    p, ul, figcaption { margin-block: 4px; }
+    .details li { margin-block: 2px; }
+  }
+
+  .review-figure { margin-top: 20px; }
+  .review-canvas { overflow-x: auto; border: 1px solid #c7d7df; border-radius: 9px; background: #fff; }
+  .review-canvas:focus-visible { outline: 2px solid #215c78; outline-offset: 2px; }
+  .review-canvas img { display: block; width: 100%; min-width: 1080px; height: auto; }
+  .review-notes { margin-top: 22px; padding-block: 20px 10px; border-top: 1px solid #c7d7df; }
+  .review-notes dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 20px; margin: 0; }
+  .review-notes dt { font-weight: 650; }
+  .review-notes dd { margin: 0; }
+  .archive-detail { margin-block: 20px; }
+  .archive-detail > summary { font-weight: 600; cursor: pointer; padding-block: 9px; }
+  .prompts pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+  @media (max-width: 640px) {
+    .review-notes dl { display: block; }
+    .review-notes dd { margin-bottom: 12px; }
+  }
+  @media print {
+    .review-figure { margin-top: 4px; break-inside: avoid; }
+    .review-canvas { border: none; overflow: visible; }
+    .review-canvas img { min-width: 0; width: auto; max-width: 100%; max-height: 151mm; margin: 0 auto; }
+    .review-figure figcaption, .review-notes, .archive-detail { display: none; }
+  }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>Agent Runtime 架构评审</h1>
+  <p>灵枢 AI · Feature 972 / 971 · <time datetime="2026-12-10">2026-12-10</time></p>
+  <p>快照基线为 <code>ea0fc61</code> 与当日工作区。972 按加固方案和已完成记录归档。971 的 BRIEF 仍为 <code>draft</code>，本页记录可追踪的后端路径与装配条件，验收状态以 Feature 记录为准。</p>
+  <p class="references"><a href="../../mai-specs/972-agent-runtime-core-and-sse/design/HARDENING_PLAN.md">972 加固方案</a><a href="../../mai-specs/971-agent-hitl-presets-skills-and-replay/BRIEF.md">971 状态与决策</a><a href="../../mai-specs/971-agent-hitl-presets-skills-and-replay/design/TECH_DESIGN.md">971 技术设计</a><a href="agent-runtime.dot">Graphviz 图源</a></p>
+</header>
+<figure class="review-figure">
+  <div class="review-canvas" role="group" aria-label="Agent Runtime 主架构图，可横向滚动" tabindex="0">
+    <a href="agent-runtime-review.svg" aria-label="打开可无损放大的架构评审图">
+      <img src="agent-runtime-review.svg" width="1824" height="1220"
+           alt="Agent Runtime 的 API、无状态 Worker、业务端口与共享状态。图中标出 Run 派发与恢复、SSE 回传、归档存储和运维干预的调用方向。">
+    </a>
+  </div>
+  <figcaption class="references"><a href="agent-runtime-review.svg">打开 SVG 原图</a><a href="agent-runtime-review.png">下载 3648 × 2440 PNG</a></figcaption>
+</figure>
+<aside class="review-notes" aria-labelledby="review-notes-title">
+  <h2 id="review-notes-title">评审时核对的链路</h2>
+  <dl>
+    <dt>执行与流式返回</dt>
+    <dd>商家服务获取会话锁和租户并发槽后派发。Worker 发布 Redis 事件帧，任一 API 实例可按 Last-Event-ID 续流。断连记录状态，显式取消通过 Redis 通知 Worker。</dd>
+    <dt>检查点的一致性</dt>
+    <dd>Worker 校验会话锁归属，先经文件中心写 COS，再按预期版本推进 PostgreSQL 归档指针。版本冲突保留当前指针，旧归档在推进成功后异步清理。</dd>
+    <dt>审批挂起和恢复</dt>
+    <dd>待批记录写 PostgreSQL，当前轮以 HITL_SUSPENDED 收尾。裁决后创建新 Run，锁忙时以 HITL_RESUME 单条入队，恢复可在另一 Worker 执行。</dd>
+    <dt>971 的装配条件</dt>
+    <dd>通用工具审批要求 API 与 Worker 使用一致的治理注册。当前默认装配分别创建空注册表，带 L2/L3 的工具要在两端注册后才可验证完整链路。</dd>
+  </dl>
+</aside>
+<details class="archive-detail" id="implementation">
+<summary>查看七张实现细图与对应源码</summary>
+<nav aria-label="图表目录"><ul>
+  <li><a href="#architecture">运行时总体架构</a></li>
+  <li><a href="#dispatch">对话派发、排队接力与 SSE 续流</a></li>
+  <li><a href="#execution">单轮执行、模型流与工具治理</a></li>
+  <li><a href="#checkpoint">会话检查点与 PG / COS 持久化</a></li>
+  <li><a href="#hitl">人工审批挂起、裁决与跨实例恢复</a></li>
+  <li><a href="#context">Preset 选版、Skill、记忆与五层上下文</a></li>
+  <li><a href="#operations">脱敏回放、Dry-Run Fork、观测与应急控制</a></li>
+</ul></nav>
+<section id="architecture" aria-labelledby="architecture-title">
+  <h2 id="architecture-title">运行时总体架构</h2>
+  <figure>
+    <div class="diagram" role="group" aria-labelledby="architecture-title" tabindex="0" style="--minimum-width:860px; --natural-width:1280px">
+<svg role="img" aria-labelledby="architecture-svg-title architecture-svg-description" width="1058pt" height="730pt"
+ viewBox="0.00 0.00 1057.85 729.63" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<title id="architecture-svg-title">运行时总体架构</title>
+<desc id="architecture-svg-description">商家与管理请求从各自的 API 域进入。Agent Worker 装配运行时内核与适配器，PostgreSQL、Redis 和 COS 承担跨实例状态与数据共享。</desc>
+<g id="architecture-graph0" class="graph" transform="scale(1 1) rotate(0) translate(10.8 718.83)">
+<title>architecture</title>
+<g id="architecture-clust4" class="cluster">
+<title>cluster_worker</title>
+<path fill="none" stroke="#a7c5ba" d="M413,-247.41C413,-247.41 707,-247.41 707,-247.41 713,-247.41 719,-253.41 719,-259.41 719,-259.41 719,-367.69 719,-367.69 719,-373.69 713,-379.69 707,-379.69 707,-379.69 413,-379.69 413,-379.69 407,-379.69 401,-373.69 401,-367.69 401,-367.69 401,-259.41 401,-259.41 401,-253.41 407,-247.41 413,-247.41"/>
+<text text-anchor="middle" x="560" y="-362.39" font-family="Hiragino Sans GB" font-size="14.00" fill="#295747">apps/agent&#45;worker · 无状态执行进程</text>
+</g>
+<g id="architecture-clust2" class="cluster">
+<title>cluster_api</title>
+<path fill="none" stroke="#b2c9d6" d="M20,-506.22C20,-506.22 438,-506.22 438,-506.22 444,-506.22 450,-512.22 450,-518.22 450,-518.22 450,-611.5 450,-611.5 450,-617.5 444,-623.5 438,-623.5 438,-623.5 20,-623.5 20,-623.5 14,-623.5 8,-617.5 8,-611.5 8,-611.5 8,-518.22 8,-518.22 8,-512.22 14,-506.22 20,-506.22"/>
+<text text-anchor="middle" x="229" y="-606.2" font-family="Hiragino Sans GB" font-size="14.00" fill="#365470">apps/api · HTTP 与 SSE 网关</text>
+</g>
+<g id="architecture-node1" class="node">
+<title>merchant</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M163.03,-702.39C163.03,-702.39 86.97,-702.39 86.97,-702.39 80.97,-702.39 74.97,-696.39 74.97,-690.39 74.97,-690.39 74.97,-678.39 74.97,-678.39 74.97,-672.39 80.97,-666.39 86.97,-666.39 86.97,-666.39 163.03,-666.39 163.03,-666.39 169.03,-666.39 175.03,-672.39 175.03,-678.39 175.03,-678.39 175.03,-690.39 175.03,-690.39 175.03,-696.39 169.03,-702.39 163.03,-702.39"/>
+<text text-anchor="middle" x="125" y="-678.59" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">商家调用方</text>
+</g>
+<g id="architecture-node4" class="node">
+<title>m</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M214.03,-584.5C214.03,-584.5 35.97,-584.5 35.97,-584.5 29.97,-584.5 23.97,-578.5 23.97,-572.5 23.97,-572.5 23.97,-534.22 23.97,-534.22 23.97,-528.22 29.97,-522.22 35.97,-522.22 35.97,-522.22 214.03,-522.22 214.03,-522.22 220.03,-522.22 226.03,-528.22 226.03,-534.22 226.03,-534.22 226.03,-572.5 226.03,-572.5 226.03,-578.5 220.03,-584.5 214.03,-584.5"/>
+<text text-anchor="middle" x="125" y="-562.56" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">商家域 /merchant/agent</text>
+<text text-anchor="middle" x="125" y="-547.56" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">会话、消息、SSE、取消</text>
+<text text-anchor="middle" x="125" y="-532.56" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">审批裁决、私有 Skill、偏好</text>
+</g>
+<g id="architecture-edge3" class="edge">
+<title>merchant&#45;&gt;m</title>
+<path fill="none" stroke="#4b6678" d="M125,-658.14C125,-639.51 125,-613.83 125,-592.67"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="122.73,-657.98 125,-664.48 127.28,-657.98 122.73,-657.98"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="127.28,-592.83 125,-586.33 122.73,-592.83 127.28,-592.83"/>
+<text text-anchor="middle" x="157.62" y="-632.3" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">HTTP / SSE</text>
+</g>
+<g id="architecture-node2" class="node">
+<title>admin</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M378.02,-702.39C378.02,-702.39 301.98,-702.39 301.98,-702.39 295.98,-702.39 289.98,-696.39 289.98,-690.39 289.98,-690.39 289.98,-678.39 289.98,-678.39 289.98,-672.39 295.98,-666.39 301.98,-666.39 301.98,-666.39 378.02,-666.39 378.02,-666.39 384.02,-666.39 390.02,-672.39 390.02,-678.39 390.02,-678.39 390.02,-690.39 390.02,-690.39 390.02,-696.39 384.02,-702.39 378.02,-702.39"/>
+<text text-anchor="middle" x="340" y="-678.59" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">平台管理员</text>
+</g>
+<g id="architecture-node5" class="node">
+<title>a</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M422.27,-584.5C422.27,-584.5 257.73,-584.5 257.73,-584.5 251.72,-584.5 245.72,-578.5 245.72,-572.5 245.72,-572.5 245.72,-534.22 245.72,-534.22 245.72,-528.22 251.72,-522.22 257.73,-522.22 257.73,-522.22 422.27,-522.22 422.27,-522.22 428.27,-522.22 434.27,-528.22 434.27,-534.22 434.27,-534.22 434.27,-572.5 434.27,-572.5 434.27,-578.5 428.27,-584.5 422.27,-584.5"/>
+<text text-anchor="middle" x="340" y="-562.56" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">管理域 /admin/agent</text>
+<text text-anchor="middle" x="340" y="-547.56" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">Preset、平台/行业 Skill</text>
+<text text-anchor="middle" x="340" y="-532.56" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">回放、Fork、观测、强停</text>
+</g>
+<g id="architecture-edge4" class="edge">
+<title>admin&#45;&gt;a</title>
+<path fill="none" stroke="#4b6678" d="M340,-658.14C340,-639.51 340,-613.83 340,-592.67"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="337.73,-657.98 340,-664.48 342.28,-657.98 337.73,-657.98"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="342.28,-592.83 340,-586.33 337.73,-592.83 342.28,-592.83"/>
+<text text-anchor="middle" x="355.38" y="-632.3" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">HTTP</text>
+</g>
+<g id="architecture-node3" class="node">
+<title>background</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M605.15,-708.03C605.15,-708.03 514.85,-708.03 514.85,-708.03 508.85,-708.03 502.85,-702.03 502.85,-696.03 502.85,-696.03 502.85,-672.75 502.85,-672.75 502.85,-666.75 508.85,-660.75 514.85,-660.75 514.85,-660.75 605.15,-660.75 605.15,-660.75 611.15,-660.75 617.15,-666.75 617.15,-672.75 617.15,-672.75 617.15,-696.03 617.15,-696.03 617.15,-702.03 611.15,-708.03 605.15,-708.03"/>
+<text text-anchor="middle" x="560" y="-686.09" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">后台调用方</text>
+<text text-anchor="middle" x="560" y="-671.09" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">无头唤醒端口</text>
+</g>
+<g id="architecture-node7" class="node">
+<title>core</title>
+<path fill="#e8f4ed" stroke="#8eb9a6" d="M691.4,-340.69C691.4,-340.69 428.6,-340.69 428.6,-340.69 422.6,-340.69 416.6,-334.69 416.6,-328.69 416.6,-328.69 416.6,-275.41 416.6,-275.41 416.6,-269.41 422.6,-263.41 428.6,-263.41 428.6,-263.41 691.4,-263.41 691.4,-263.41 697.4,-263.41 703.4,-269.41 703.4,-275.41 703.4,-275.41 703.4,-328.69 703.4,-328.69 703.4,-334.69 697.4,-340.69 691.4,-340.69"/>
+<text text-anchor="middle" x="560" y="-318.75" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">@lingshu/agent&#45;runtime</text>
+<text text-anchor="middle" x="560" y="-303.75" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">Engine / RunScope / Step Loop</text>
+<text text-anchor="middle" x="560" y="-288.75" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">HarnessGuard / AgentHarnessPlugin</text>
+<text text-anchor="middle" x="560" y="-273.75" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">ToolPlane / Session Format v4</text>
+</g>
+<g id="architecture-edge7" class="edge">
+<title>background&#45;&gt;core</title>
+<path fill="none" stroke="#4b6678" stroke-dasharray="5,2" d="M560,-660.46C560,-599.16 560,-430.63 560,-348.81"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="562.28,-349.19 560,-342.69 557.73,-349.19 562.28,-349.19"/>
+<text text-anchor="middle" x="585.12" y="-487.77" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">Launcher</text>
+</g>
+<g id="architecture-node6" class="node">
+<title>ingress</title>
+<path fill="#e8f4ed" stroke="#8eb9a6" d="M297.27,-461.47C297.27,-461.47 96.72,-461.47 96.72,-461.47 90.72,-461.47 84.72,-455.47 84.72,-449.47 84.72,-449.47 84.72,-426.19 84.72,-426.19 84.72,-420.19 90.72,-414.19 96.72,-414.19 96.72,-414.19 297.27,-414.19 297.27,-414.19 303.27,-414.19 309.27,-420.19 309.27,-426.19 309.27,-426.19 309.27,-449.47 309.27,-449.47 309.27,-455.47 303.27,-461.47 297.27,-461.47"/>
+<text text-anchor="middle" x="197" y="-439.53" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">内部 HTTP · 令牌 / 容量校验</text>
+<text text-anchor="middle" x="197" y="-424.53" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">Run Scheduler / Fork 入口</text>
+</g>
+<g id="architecture-edge5" class="edge">
+<title>m&#45;&gt;ingress</title>
+<path fill="none" stroke="#4b6678" d="M135.58,-521.97C141.52,-504.89 147.75,-486.97 147.75,-486.97 147.75,-486.97 157.25,-477.69 167.9,-467.28"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="169.39,-469.01 172.45,-462.84 166.21,-465.75 169.39,-469.01"/>
+<text text-anchor="middle" x="199.12" y="-487.77" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">Dispatch / Resume</text>
+</g>
+<g id="architecture-node11" class="node">
+<title>redis</title>
+<path fill="#fbf7ec" stroke="#c4ab73" d="M326.52,-77.85C326.52,-82.15 268.47,-85.64 197,-85.64 125.53,-85.64 67.47,-82.15 67.47,-77.85 67.47,-77.85 67.47,-7.79 67.47,-7.79 67.47,-3.49 125.53,0 197,0 268.47,0 326.52,-3.49 326.52,-7.79 326.52,-7.79 326.52,-77.85 326.52,-77.85"/>
+<path fill="none" stroke="#c4ab73" d="M326.52,-77.85C326.52,-73.55 268.47,-70.06 197,-70.06 125.53,-70.06 67.47,-73.55 67.47,-77.85"/>
+<text text-anchor="middle" x="197" y="-52.02" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">Redis</text>
+<text text-anchor="middle" x="197" y="-37.02" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">会话锁 / 租户并发槽 / FIFO</text>
+<text text-anchor="middle" x="197" y="-22.02" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">SSE Stream / Pub/Sub / 熔断开关</text>
+</g>
+<g id="architecture-edge8" class="edge">
+<title>m&#45;&gt;redis</title>
+<path fill="none" stroke="#4b6678" d="M105.97,-521.94C84.94,-488.31 54,-438.83 54,-438.83 54,-438.83 54,-438.83 54,-170.52 54,-170.52 102.86,-127.23 143.46,-91.26"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="144.89,-93.03 148.25,-87.01 141.88,-89.62 144.89,-93.03"/>
+<text text-anchor="middle" x="102.75" y="-297.23" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">准入协调 / XREAD</text>
+</g>
+<g id="architecture-edge6" class="edge">
+<title>a&#45;&gt;ingress</title>
+<path fill="none" stroke="#4b6678" d="M301.68,-521.94C279.99,-504.72 253.07,-483.35 231.97,-466.59"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="233.59,-464.98 227.08,-462.72 230.76,-468.54 233.59,-464.98"/>
+<text text-anchor="middle" x="280" y="-487.77" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">Fork</text>
+</g>
+<g id="architecture-node12" class="node">
+<title>pg</title>
+<path fill="#fbf7ec" stroke="#c4ab73" d="M1011.27,-77.85C1011.27,-82.15 958.26,-85.64 893,-85.64 827.74,-85.64 774.73,-82.15 774.73,-77.85 774.73,-77.85 774.73,-7.79 774.73,-7.79 774.73,-3.49 827.74,0 893,0 958.26,0 1011.27,-3.49 1011.27,-7.79 1011.27,-7.79 1011.27,-77.85 1011.27,-77.85"/>
+<path fill="none" stroke="#c4ab73" d="M1011.27,-77.85C1011.27,-73.55 958.26,-70.06 893,-70.06 827.74,-70.06 774.73,-73.55 774.73,-77.85"/>
+<text text-anchor="middle" x="893" y="-52.02" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">PostgreSQL</text>
+<text text-anchor="middle" x="893" y="-37.02" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">会话索引 / Run 指标</text>
+<text text-anchor="middle" x="893" y="-22.02" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">审批 / Preset 版本 / Skill / 记忆</text>
+</g>
+<g id="architecture-edge9" class="edge">
+<title>a&#45;&gt;pg</title>
+<path fill="none" stroke="#4b6678" d="M434.69,-539.61C608.09,-516.25 959,-468.97 959,-468.97 959,-468.97 980,-438.83 980,-438.83 980,-438.83 980,-438.83 980,-170.52 980,-170.52 951,-128.29 926.49,-92.59"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="928.38,-91.33 922.83,-87.26 924.63,-93.9 928.38,-91.33"/>
+<text text-anchor="middle" x="1008.12" y="-297.23" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">治理与观测</text>
+</g>
+<g id="architecture-node13" class="node">
+<title>cos</title>
+<path fill="#fbf7ec" stroke="#c4ab73" d="M589.65,-77.85C589.65,-82.15 536.47,-85.64 471,-85.64 405.53,-85.64 352.35,-82.15 352.35,-77.85 352.35,-77.85 352.35,-7.79 352.35,-7.79 352.35,-3.49 405.53,0 471,0 536.47,0 589.65,-3.49 589.65,-7.79 589.65,-7.79 589.65,-77.85 589.65,-77.85"/>
+<path fill="none" stroke="#c4ab73" d="M589.65,-77.85C589.65,-73.55 536.47,-70.06 471,-70.06 405.53,-70.06 352.35,-73.55 352.35,-77.85"/>
+<text text-anchor="middle" x="471" y="-52.02" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">腾讯云 COS · 经 993 文件中心</text>
+<text text-anchor="middle" x="471" y="-37.02" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">完整会话 JSONL.zstd</text>
+<text text-anchor="middle" x="471" y="-22.02" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">附件与工具结果外溢</text>
+</g>
+<g id="architecture-edge10" class="edge">
+<title>a&#45;&gt;cos</title>
+<path fill="none" stroke="#4b6678" d="M340,-521.94C340,-488.31 340,-438.83 340,-438.83 340,-438.83 340,-438.83 340,-170.52 340,-170.52 361,-132.88 361,-132.88 361,-132.88 386.47,-112.26 412.9,-90.86"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="414.1,-92.81 417.72,-86.96 411.24,-89.28 414.1,-92.81"/>
+<text text-anchor="middle" x="362.5" y="-297.23" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">回放读取</text>
+</g>
+<g id="architecture-edge1" class="edge">
+<title>ingress&#45;&gt;core</title>
+<path fill="none" stroke="#3d685b" d="M274.94,-413.76C328.51,-397.9 390,-379.69 390,-379.69 390,-379.69 428.28,-362.44 468.5,-344.3"/>
+<polygon fill="#3d685b" stroke="#3d685b" points="469.13,-346.52 474.12,-341.77 467.26,-342.37 469.13,-346.52"/>
+</g>
+<g id="architecture-edge12" class="edge">
+<title>ingress&#45;&gt;redis</title>
+<path fill="none" stroke="#4b6678" d="M197,-413.72C197,-351.49 197,-179.37 197,-93.65"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="199.28,-93.9 197,-87.4 194.73,-93.9 199.28,-93.9"/>
+<text text-anchor="middle" x="242.75" y="-228.96" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">锁接力 / 取消订阅</text>
+</g>
+<g id="architecture-node8" class="node">
+<title>ports</title>
+<path fill="#e8f4ed" stroke="#8eb9a6" d="M590.65,-202.66C590.65,-202.66 383.35,-202.66 383.35,-202.66 377.35,-202.66 371.35,-196.66 371.35,-190.66 371.35,-190.66 371.35,-152.38 371.35,-152.38 371.35,-146.38 377.35,-140.38 383.35,-140.38 383.35,-140.38 590.65,-140.38 590.65,-140.38 596.65,-140.38 602.65,-146.38 602.65,-152.38 602.65,-152.38 602.65,-190.66 602.65,-190.66 602.65,-196.66 596.65,-202.66 590.65,-202.66"/>
+<text text-anchor="middle" x="487" y="-180.72" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">运行时适配器与端口</text>
+<text text-anchor="middle" x="487" y="-165.72" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">模型流、双通道输出、归档</text>
+<text text-anchor="middle" x="487" y="-150.72" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">Preset、Skill、Memory、HITL</text>
+</g>
+<g id="architecture-edge2" class="edge">
+<title>core&#45;&gt;ports</title>
+<path fill="none" stroke="#3d685b" d="M538.49,-263.19C528.84,-246.19 517.49,-226.21 507.91,-209.34"/>
+<polygon fill="#3d685b" stroke="#3d685b" points="510.13,-208.65 504.94,-204.12 506.18,-210.89 510.13,-208.65"/>
+</g>
+<g id="architecture-node9" class="node">
+<title>service</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M850.02,-210.16C850.02,-210.16 653.98,-210.16 653.98,-210.16 647.98,-210.16 641.98,-204.16 641.98,-198.16 641.98,-198.16 641.98,-144.88 641.98,-144.88 641.98,-138.88 647.98,-132.88 653.98,-132.88 653.98,-132.88 850.02,-132.88 850.02,-132.88 856.02,-132.88 862.02,-138.88 862.02,-144.88 862.02,-144.88 862.02,-198.16 862.02,-198.16 862.02,-204.16 856.02,-210.16 850.02,-210.16"/>
+<text text-anchor="middle" x="752" y="-188.22" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">业务能力端口</text>
+<text text-anchor="middle" x="752" y="-173.22" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">979 模型运行时与计量</text>
+<text text-anchor="middle" x="752" y="-158.22" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">980 合规 DFA · 976 知识库</text>
+<text text-anchor="middle" x="752" y="-143.22" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">985 套餐定价 · 982 积分</text>
+</g>
+<g id="architecture-edge16" class="edge">
+<title>ports&#45;&gt;service</title>
+<path fill="none" stroke="#4b6678" d="M602.8,-171.52C612.63,-171.52 623.75,-171.52 633.78,-171.52"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="633.52,-173.8 640.02,-171.53 633.52,-169.25 633.52,-173.8"/>
+</g>
+<g id="architecture-edge13" class="edge">
+<title>ports&#45;&gt;redis</title>
+<path fill="none" stroke="#4b6678" d="M417.17,-140.01C381.43,-124.4 337.27,-105.11 297.91,-87.91"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="298.87,-85.84 292,-85.33 297.05,-90.01 298.87,-85.84"/>
+<text text-anchor="middle" x="387.12" y="-104.43" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">事件与续租</text>
+</g>
+<g id="architecture-edge14" class="edge">
+<title>ports&#45;&gt;pg</title>
+<path fill="none" stroke="#4b6678" d="M585.02,-139.93C639.71,-122.87 708.41,-101.43 767.05,-83.13"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="767.54,-85.36 773.07,-81.25 766.18,-81.01 767.54,-85.36"/>
+<text text-anchor="middle" x="712.5" y="-104.43" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">租户事务</text>
+</g>
+<g id="architecture-edge15" class="edge">
+<title>ports&#45;&gt;cos</title>
+<path fill="none" stroke="#4b6678" d="M483.17,-140.18C481.4,-126.21 479.27,-109.27 477.28,-93.52"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="479.57,-93.56 476.5,-87.4 475.06,-94.13 479.57,-93.56"/>
+<text text-anchor="middle" x="507.12" y="-104.43" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">经文件端口</text>
+</g>
+<g id="architecture-node10" class="node">
+<title>job</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M936.52,-468.97C936.52,-468.97 797.48,-468.97 797.48,-468.97 791.48,-468.97 785.48,-462.97 785.48,-456.97 785.48,-456.97 785.48,-418.69 785.48,-418.69 785.48,-412.69 791.48,-406.69 797.48,-406.69 797.48,-406.69 936.52,-406.69 936.52,-406.69 942.52,-406.69 948.52,-412.69 948.52,-418.69 948.52,-418.69 948.52,-456.97 948.52,-456.97 948.52,-462.97 942.52,-468.97 936.52,-468.97"/>
+<text text-anchor="middle" x="867" y="-447.03" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">apps/job&#45;worker</text>
+<text text-anchor="middle" x="867" y="-432.03" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">BullMQ 周期维护</text>
+<text text-anchor="middle" x="867" y="-417.03" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">僵尸 Run / 过期审批</text>
+</g>
+<g id="architecture-edge11" class="edge">
+<title>job&#45;&gt;pg</title>
+<path fill="none" stroke="#4b6678" d="M869.02,-406.32C873.48,-338.86 884.22,-176.5 889.69,-93.9"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="891.96,-94.06 890.12,-87.43 887.42,-93.76 891.96,-94.06"/>
+<text text-anchor="middle" x="902.5" y="-228.96" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">维护终态</text>
+</g>
+</g>
+</svg>
+    </div>
+    <figcaption>商家与管理请求从各自的 API 域进入。Agent Worker 装配运行时内核与适配器，PostgreSQL、Redis 和 COS 承担跨实例状态与数据共享。</figcaption>
+  </figure>
+  <ul class="details">
+      <li>多租户边界贯穿鉴权、显式 TenantContext、仓储租户条件与 PostgreSQL RLS。平台运维查询通过 PlatformTx，执行侧协调 Key 带租户前缀。</li>
+      <li>无头端口可新建或复用会话，承载种子事件和会话谱系，SSE 默认关闭。MCP 工具、通用代码沙箱和 W2-6 的业务交接属于扩展端口。</li>
+  </ul>
+  <p class="references"><a href="../../apps/agent-worker/src/worker-app.ts">Worker 装配</a> <a href="../../packages/agent-runtime/src/ports/extension-ports.ts">扩展端口</a> <a href="../../packages/agent-runtime/src/adapters/headless-launcher.ts">无头唤醒</a></p>
+</section>
+<section id="dispatch" aria-labelledby="dispatch-title">
+  <h2 id="dispatch-title">对话派发、排队接力与 SSE 续流</h2>
+  <figure>
+    <div class="diagram" role="group" aria-labelledby="dispatch-title" tabindex="0" style="--minimum-width:940px; --natural-width:1301px">
+<svg role="img" aria-labelledby="dispatch-svg-title dispatch-svg-description" width="1075pt" height="780pt"
+ viewBox="0.00 0.00 1075.06 780.16" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<title id="dispatch-svg-title">对话派发、排队接力与 SSE 续流</title>
+<desc id="dispatch-svg-description">商家发消息后，API 取得会话锁和租户并发槽再派发。Worker 将事件写入 Redis，任何 API 实例均可按游标提供 SSE。调度器负责终态和接力。</desc>
+<g id="dispatch-page0,1_graph0" class="graph" transform="scale(1 1) rotate(0) translate(10.8 769.36)">
+<title>dispatch_and_stream</title>
+<g id="dispatch-node1" class="node">
+<title>message</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M569.84,-758.56C569.84,-758.56 355.67,-758.56 355.67,-758.56 349.67,-758.56 343.67,-752.56 343.67,-746.56 343.67,-746.56 343.67,-724.72 343.67,-724.72 343.67,-718.72 349.67,-712.72 355.67,-712.72 355.67,-712.72 569.84,-712.72 569.84,-712.72 575.84,-712.72 581.84,-718.72 581.84,-724.72 581.84,-724.72 581.84,-746.56 581.84,-746.56 581.84,-752.56 575.84,-758.56 569.84,-758.56"/>
+<text text-anchor="middle" x="462.75" y="-737.34" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">商家发消息</text>
+<text text-anchor="middle" x="462.75" y="-722.34" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">POST /sessions/{id}/messages</text>
+</g>
+<g id="dispatch-node2" class="node">
+<title>checks</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M560.84,-677.72C560.84,-677.72 364.66,-677.72 364.66,-677.72 358.66,-677.72 352.66,-671.72 352.66,-665.72 352.66,-665.72 352.66,-643.88 352.66,-643.88 352.66,-637.88 358.66,-631.88 364.66,-631.88 364.66,-631.88 560.84,-631.88 560.84,-631.88 566.84,-631.88 572.84,-637.88 572.84,-643.88 572.84,-643.88 572.84,-665.72 572.84,-665.72 572.84,-671.72 566.84,-677.72 560.84,-677.72"/>
+<text text-anchor="middle" x="462.75" y="-656.5" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">API：会话写权限、熔断、幂等</text>
+<text text-anchor="middle" x="462.75" y="-641.5" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">积分预检、附件归属</text>
+</g>
+<g id="dispatch-edge1" class="edge">
+<title>message&#45;&gt;checks</title>
+<path fill="none" stroke="#4b6678" d="M462.75,-712.26C462.75,-704.03 462.75,-694.58 462.75,-685.79"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="465.03,-685.98 462.75,-679.48 460.48,-685.98 465.03,-685.98"/>
+</g>
+<g id="dispatch-node3" class="node">
+<title>lock</title>
+<path fill="#fbf7ec" stroke="#c4ab73" d="M451.65,-592.31C451.65,-592.31 362.43,-555.61 362.43,-555.61 356.88,-553.32 356.88,-548.76 362.43,-546.47 362.43,-546.47 451.65,-509.77 451.65,-509.77 457.2,-507.48 468.3,-507.48 473.85,-509.77 473.85,-509.77 563.07,-546.47 563.07,-546.47 568.62,-548.76 568.62,-553.32 563.07,-555.61 563.07,-555.61 473.85,-592.31 473.85,-592.31 468.3,-594.6 457.2,-594.6 451.65,-592.31"/>
+<text text-anchor="middle" x="462.75" y="-552.74" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">Redis Lua</text>
+<text text-anchor="middle" x="462.75" y="-537.74" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">会话锁空闲？</text>
+</g>
+<g id="dispatch-edge2" class="edge">
+<title>checks&#45;&gt;lock</title>
+<path fill="none" stroke="#4b6678" d="M462.75,-631.47C462.75,-623.61 462.75,-614.4 462.75,-605.1"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="465.03,-605.3 462.75,-598.8 460.48,-605.3 465.03,-605.3"/>
+</g>
+<g id="dispatch-node4" class="node">
+<title>queue</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M438.71,-459.95C438.71,-459.95 250.79,-459.95 250.79,-459.95 244.79,-459.95 238.79,-453.95 238.79,-447.95 238.79,-447.95 238.79,-411.11 238.79,-411.11 238.79,-405.11 244.79,-399.11 250.79,-399.11 250.79,-399.11 438.71,-399.11 438.71,-399.11 444.71,-399.11 450.71,-405.11 450.71,-411.11 450.71,-411.11 450.71,-447.95 450.71,-447.95 450.71,-453.95 444.71,-459.95 438.71,-459.95"/>
+<text text-anchor="middle" x="344.75" y="-438.73" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">QUEUE_COALESCE</text>
+<text text-anchor="middle" x="344.75" y="-423.73" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">入队去重、返回 activeRunId</text>
+<text text-anchor="middle" x="344.75" y="-408.73" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">拒绝策略或队满则返回错误</text>
+</g>
+<g id="dispatch-edge4" class="edge">
+<title>lock&#45;&gt;queue</title>
+<path fill="none" stroke="#4b6678" d="M431.13,-518.01C415.18,-501.86 395.81,-482.24 379.45,-465.67"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="381.28,-464.29 375.09,-461.26 378.04,-467.48 381.28,-464.29"/>
+<text text-anchor="middle" x="406.38" y="-477.75" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">否</text>
+</g>
+<g id="dispatch-node5" class="node">
+<title>dispatch</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M682.09,-452.45C682.09,-452.45 481.42,-452.45 481.42,-452.45 475.42,-452.45 469.42,-446.45 469.42,-440.45 469.42,-440.45 469.42,-418.61 469.42,-418.61 469.42,-412.61 475.42,-406.61 481.42,-406.61 481.42,-406.61 682.09,-406.61 682.09,-406.61 688.09,-406.61 694.09,-412.61 694.09,-418.61 694.09,-418.61 694.09,-440.45 694.09,-440.45 694.09,-446.45 688.09,-452.45 682.09,-452.45"/>
+<text text-anchor="middle" x="581.75" y="-431.23" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">获取租户并发槽</text>
+<text text-anchor="middle" x="581.75" y="-416.23" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">PG 建 Run → 内网 HTTP 派发</text>
+</g>
+<g id="dispatch-edge3" class="edge">
+<title>lock&#45;&gt;dispatch</title>
+<path fill="none" stroke="#4b6678" d="M494.64,-518.01C513.23,-499.34 536.45,-476.03 554.23,-458.16"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="555.53,-460.09 558.5,-453.88 552.3,-456.88 555.53,-460.09"/>
+<text text-anchor="middle" x="539.38" y="-477.75" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">是</text>
+</g>
+<g id="dispatch-node9" class="node">
+<title>finish</title>
+<path fill="#e8f4ed" stroke="#8eb9a6" d="M657.09,-258.02C657.09,-258.02 420.41,-258.02 420.41,-258.02 414.41,-258.02 408.41,-252.02 408.41,-246.02 408.41,-246.02 408.41,-209.18 408.41,-209.18 408.41,-203.18 414.41,-197.18 420.41,-197.18 420.41,-197.18 657.09,-197.18 657.09,-197.18 663.09,-197.18 669.09,-203.18 669.09,-209.18 669.09,-209.18 669.09,-246.02 669.09,-246.02 669.09,-252.02 663.09,-258.02 657.09,-258.02"/>
+<text text-anchor="middle" x="538.75" y="-236.8" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">Worker 收尾 · finishOrDequeue</text>
+<text text-anchor="middle" x="538.75" y="-221.8" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">取消/强停清队；无后续则释放锁和槽</text>
+<text text-anchor="middle" x="538.75" y="-206.8" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">有后续则原子交棒</text>
+</g>
+<g id="dispatch-edge5" class="edge">
+<title>queue&#45;&gt;finish</title>
+<path fill="none" stroke="#4b6678" stroke-dasharray="5,2" d="M238.5,-408.68C137.2,-389.75 0,-364.11 0,-364.11 0,-364.11 0,-303.27 0,-303.27 0,-303.27 240.83,-269.89 400.45,-247.77"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="400.36,-250.08 406.49,-246.93 399.74,-245.57 400.36,-250.08"/>
+<text text-anchor="middle" x="49.12" y="-328.87" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">等待现有 Run 收尾</text>
+</g>
+<g id="dispatch-node6" class="node">
+<title>worker</title>
+<path fill="#e8f4ed" stroke="#8eb9a6" d="M699.34,-356.61C699.34,-356.61 464.16,-356.61 464.16,-356.61 458.16,-356.61 452.16,-350.61 452.16,-344.61 452.16,-344.61 452.16,-322.77 452.16,-322.77 452.16,-316.77 458.16,-310.77 464.16,-310.77 464.16,-310.77 699.34,-310.77 699.34,-310.77 705.34,-310.77 711.34,-316.77 711.34,-322.77 711.34,-322.77 711.34,-344.61 711.34,-344.61 711.34,-350.61 705.34,-356.61 699.34,-356.61"/>
+<text text-anchor="middle" x="581.75" y="-335.39" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">Worker 执行 Run</text>
+<text text-anchor="middle" x="581.75" y="-320.39" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">输出 Redis Stream，Pub/Sub 唤醒</text>
+</g>
+<g id="dispatch-edge6" class="edge">
+<title>dispatch&#45;&gt;worker</title>
+<path fill="none" stroke="#4b6678" d="M581.75,-406.29C581.75,-393.88 581.75,-378.24 581.75,-364.75"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="584.03,-365.11 581.75,-358.61 579.48,-365.11 584.03,-365.11"/>
+</g>
+<g id="dispatch-node7" class="node">
+<title>stream</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M975.96,-364.11C975.96,-364.11 807.54,-364.11 807.54,-364.11 801.54,-364.11 795.54,-358.11 795.54,-352.11 795.54,-352.11 795.54,-315.27 795.54,-315.27 795.54,-309.27 801.54,-303.27 807.54,-303.27 807.54,-303.27 975.96,-303.27 975.96,-303.27 981.96,-303.27 987.96,-309.27 987.96,-315.27 987.96,-315.27 987.96,-352.11 987.96,-352.11 987.96,-358.11 981.96,-364.11 975.96,-364.11"/>
+<text text-anchor="middle" x="891.75" y="-342.89" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">API 进程级 SSE Hub</text>
+<text text-anchor="middle" x="891.75" y="-327.89" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">校验会话读权限</text>
+<text text-anchor="middle" x="891.75" y="-312.89" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">按 Last&#45;Event&#45;ID XREAD</text>
+</g>
+<g id="dispatch-edge8" class="edge">
+<title>worker&#45;&gt;stream</title>
+<path fill="none" stroke="#4b6678" d="M711.42,-333.69C736.72,-333.69 762.95,-333.69 787.31,-333.69"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="787.13,-335.97 793.63,-333.69 787.13,-331.42 787.13,-335.97"/>
+<text text-anchor="middle" x="753.44" y="-337.49" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">Stream ID</text>
+</g>
+<g id="dispatch-edge7" class="edge">
+<title>worker&#45;&gt;finish</title>
+<path fill="none" stroke="#4b6678" d="M572.53,-310.36C567.14,-297.32 560.21,-280.54 554.02,-265.58"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="556.22,-264.94 551.64,-259.8 552.02,-266.68 556.22,-264.94"/>
+</g>
+<g id="dispatch-node8" class="node">
+<title>reconnect</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M1041.46,-258.02C1041.46,-258.02 774.04,-258.02 774.04,-258.02 768.04,-258.02 762.04,-252.02 762.04,-246.02 762.04,-246.02 762.04,-209.18 762.04,-209.18 762.04,-203.18 768.04,-197.18 774.04,-197.18 774.04,-197.18 1041.46,-197.18 1041.46,-197.18 1047.46,-197.18 1053.46,-203.18 1053.46,-209.18 1053.46,-209.18 1053.46,-246.02 1053.46,-246.02 1053.46,-252.02 1047.46,-258.02 1041.46,-258.02"/>
+<text text-anchor="middle" x="907.75" y="-236.8" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">SSE 客户端</text>
+<text text-anchor="middle" x="907.75" y="-221.8" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">断连仅记标记，重连可换 API 实例</text>
+<text text-anchor="middle" x="907.75" y="-206.8" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">游标遭裁剪 / 流过期 → 410，取会话快照</text>
+</g>
+<g id="dispatch-edge9" class="edge">
+<title>stream&#45;&gt;reconnect</title>
+<path fill="none" stroke="#4b6678" d="M897.52,-295.13C898.97,-285.7 900.53,-275.58 901.98,-266.16"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="895.3,-294.6 896.56,-301.37 899.8,-295.29 895.3,-294.6"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="904.2,-266.7 902.93,-259.93 899.7,-266.01 904.2,-266.7"/>
+<text text-anchor="middle" x="936.75" y="-275.82" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">SSE 帧 / 重连</text>
+</g>
+<g id="dispatch-node10" class="node">
+<title>next</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M572.59,-151.93C572.59,-151.93 308.91,-151.93 308.91,-151.93 302.91,-151.93 296.91,-145.93 296.91,-139.93 296.91,-139.93 296.91,-103.09 296.91,-103.09 296.91,-97.09 302.91,-91.09 308.91,-91.09 308.91,-91.09 572.59,-91.09 572.59,-91.09 578.59,-91.09 584.59,-97.09 584.59,-103.09 584.59,-103.09 584.59,-139.93 584.59,-139.93 584.59,-145.93 578.59,-151.93 572.59,-151.93"/>
+<text text-anchor="middle" x="440.75" y="-130.71" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">分段出队 + 积分预检（已注入时）</text>
+<text text-anchor="middle" x="440.75" y="-115.71" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">相邻普通消息合并，HITL_RESUME 单条</text>
+<text text-anchor="middle" x="440.75" y="-100.71" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">换并发槽，先建新 Run 与起始帧</text>
+</g>
+<g id="dispatch-edge11" class="edge">
+<title>finish&#45;&gt;next</title>
+<path fill="none" stroke="#4b6678" d="M510.67,-196.77C499.29,-184.69 486.06,-170.63 474.18,-158.02"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="475.99,-156.62 469.87,-153.44 472.67,-159.74 475.99,-156.62"/>
+<text text-anchor="middle" x="509.62" y="-169.73" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">有后续</text>
+</g>
+<g id="dispatch-node11" class="node">
+<title>terminal</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M656.84,-45.84C656.84,-45.84 406.66,-45.84 406.66,-45.84 400.66,-45.84 394.66,-39.84 394.66,-33.84 394.66,-33.84 394.66,-12 394.66,-12 394.66,-6 400.66,0 406.66,0 406.66,0 656.84,0 656.84,0 662.84,0 668.84,-6 668.84,-12 668.84,-12 668.84,-33.84 668.84,-33.84 668.84,-39.84 662.84,-45.84 656.84,-45.84"/>
+<text text-anchor="middle" x="531.75" y="-24.62" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">旧流发 done / error 后关闭</text>
+<text text-anchor="middle" x="531.75" y="-9.62" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">有接力且旧流为 done 时附 nextRunId</text>
+</g>
+<g id="dispatch-edge12" class="edge">
+<title>finish&#45;&gt;terminal</title>
+<path fill="none" stroke="#4b6678" d="M560.49,-197.09C575.86,-176.22 593.75,-151.93 593.75,-151.93 593.75,-151.93 593.75,-91.09 593.75,-91.09 593.75,-91.09 574.6,-70.34 557.58,-51.91"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="559.5,-50.63 553.42,-47.4 556.16,-53.72 559.5,-50.63"/>
+<text text-anchor="middle" x="605" y="-116.69" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">释放</text>
+</g>
+<g id="dispatch-edge14" class="edge">
+<title>next&#45;&gt;worker</title>
+<path fill="none" stroke="#4b6678" stroke-dasharray="5,2" d="M535.84,-152.34C602.13,-173.14 678.75,-197.18 678.75,-197.18 678.75,-197.18 678.75,-258.02 678.75,-258.02 678.75,-258.02 644.76,-284.18 617.02,-305.54"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="615.82,-303.6 612.05,-309.36 618.59,-307.2 615.82,-303.6"/>
+<text text-anchor="middle" x="697.12" y="-222.78" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">新 Run</text>
+</g>
+<g id="dispatch-edge13" class="edge">
+<title>next&#45;&gt;terminal</title>
+<path fill="none" stroke="#4b6678" d="M468.8,-90.74C480.46,-78.36 493.94,-64.06 505.42,-51.87"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="507.04,-53.47 509.84,-47.18 503.73,-50.35 507.04,-53.47"/>
+<text text-anchor="middle" x="522.88" y="-63.64" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">交棒已准备</text>
+</g>
+<g id="dispatch-node12" class="node">
+<title>cancel</title>
+<path fill="#fff3ed" stroke="#ce9a84" d="M403.09,-356.61C403.09,-356.61 118.41,-356.61 118.41,-356.61 112.41,-356.61 106.41,-350.61 106.41,-344.61 106.41,-344.61 106.41,-322.77 106.41,-322.77 106.41,-316.77 112.41,-310.77 118.41,-310.77 118.41,-310.77 403.09,-310.77 403.09,-310.77 409.09,-310.77 415.09,-316.77 415.09,-322.77 415.09,-322.77 415.09,-344.61 415.09,-344.61 415.09,-350.61 409.09,-356.61 403.09,-356.61"/>
+<text text-anchor="middle" x="260.75" y="-335.39" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">主动 cancel / 管理员 kill</text>
+<text text-anchor="middle" x="260.75" y="-320.39" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">Redis 取消标记 + Pub/Sub → AbortSignal</text>
+</g>
+<g id="dispatch-edge10" class="edge">
+<title>cancel&#45;&gt;worker</title>
+<path fill="none" stroke="#a15f48" d="M415.3,-333.69C425.05,-333.69 435.06,-333.69 444.02,-333.69"/>
+<polygon fill="#a15f48" stroke="#a15f48" points="443.9,-335.97 450.4,-333.69 443.9,-331.42 443.9,-335.97"/>
+</g>
+</g>
+</svg>
+    </div>
+    <figcaption>商家发消息后，API 取得会话锁和租户并发槽再派发。Worker 将事件写入 Redis，任何 API 实例均可按游标提供 SSE。调度器负责终态和接力。</figcaption>
+  </figure>
+  <ul class="details">
+      <li>续跑单独占一段队列。普通消息只合并相邻条目，遇到首个 HITL_RESUME 即停。Worker 排空期间，后继 Run 可经内部 HTTP 转派给其他实例。</li>
+      <li>COMPLETED、USER_ABORTED、HITL_SUSPENDED 发送 done，其余异常发送 error。意外断连记录 clientDisconnected，主动取消才触发 Run 中止。</li>
+  </ul>
+  <p class="references"><a href="../../apps/api/src/modules/agent/agent.service.ts">消息服务</a> <a href="../../packages/agent-runtime/src/coordination/lua-scripts.ts">Redis Lua</a> <a href="../../apps/agent-worker/src/run-scheduler.ts">Run 调度</a> <a href="../../apps/api/src/modules/agent/agent-sse.gateway.ts">SSE 网关</a></p>
+</section>
+<section id="execution" aria-labelledby="execution-title">
+  <h2 id="execution-title">单轮执行、模型流与工具治理</h2>
+  <figure>
+    <div class="diagram" role="group" aria-labelledby="execution-title" tabindex="0" style="--minimum-width:620px; --natural-width:897px">
+<svg role="img" aria-labelledby="execution-svg-title execution-svg-description" width="742pt" height="795pt"
+ viewBox="0.00 0.00 741.52 795.16" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<title id="execution-svg-title">单轮执行、模型流与工具治理</title>
+<desc id="execution-svg-description">引擎准备上下文后进入模型与工具循环。每步先检查预算和熔断，随后调用模型。工具结果回填下一步，上限、挂起、取消或模型结束触发收尾。</desc>
+<g id="execution-page0,1_graph0" class="graph" transform="scale(1 1) rotate(0) translate(10.8 784.36)">
+<title>execution</title>
+<g id="execution-node1" class="node">
+<title>init</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M250.17,-773.56C250.17,-773.56 12,-773.56 12,-773.56 6,-773.56 0,-767.56 0,-761.56 0,-761.56 0,-724.72 0,-724.72 0,-718.72 6,-712.72 12,-712.72 12,-712.72 250.17,-712.72 250.17,-712.72 256.17,-712.72 262.17,-718.72 262.17,-724.72 262.17,-724.72 262.17,-761.56 262.17,-761.56 262.17,-767.56 256.17,-773.56 250.17,-773.56"/>
+<text text-anchor="middle" x="131.09" y="-752.34" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">Engine：解析 Preset / Policy</text>
+<text text-anchor="middle" x="131.09" y="-737.34" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">建立 RunScope，加载历史归档</text>
+<text text-anchor="middle" x="131.09" y="-722.34" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">beforeRun 检查熔断，临时雇佣门禁</text>
+</g>
+<g id="execution-node2" class="node">
+<title>prepare</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M246.42,-677.72C246.42,-677.72 15.75,-677.72 15.75,-677.72 9.75,-677.72 3.75,-671.72 3.75,-665.72 3.75,-665.72 3.75,-628.88 3.75,-628.88 3.75,-622.88 9.75,-616.88 15.75,-616.88 15.75,-616.88 246.42,-616.88 246.42,-616.88 252.42,-616.88 258.42,-622.88 258.42,-628.88 258.42,-628.88 258.42,-665.72 258.42,-665.72 258.42,-671.72 252.42,-677.72 246.42,-677.72"/>
+<text text-anchor="middle" x="131.09" y="-656.5" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">准备上下文</text>
+<text text-anchor="middle" x="131.09" y="-641.5" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">历史投影 / Compaction / Resume</text>
+<text text-anchor="middle" x="131.09" y="-626.5" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">五层消息装配</text>
+</g>
+<g id="execution-edge1" class="edge">
+<title>init&#45;&gt;prepare</title>
+<path fill="none" stroke="#4b6678" d="M131.09,-712.45C131.09,-704.06 131.09,-694.82 131.09,-686.03"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="133.36,-686.13 131.09,-679.63 128.81,-686.13 133.36,-686.13"/>
+</g>
+<g id="execution-node9" class="node">
+<title>final</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M480.42,-60.84C480.42,-60.84 255.75,-60.84 255.75,-60.84 249.75,-60.84 243.75,-54.84 243.75,-48.84 243.75,-48.84 243.75,-12 243.75,-12 243.75,-6 249.75,0 255.75,0 255.75,0 480.42,0 480.42,0 486.42,0 492.42,-6 492.42,-12 492.42,-12 492.42,-48.84 492.42,-48.84 492.42,-54.84 486.42,-60.84 480.42,-60.84"/>
+<text text-anchor="middle" x="368.09" y="-39.62" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">结束输出并追加 turn/end</text>
+<text text-anchor="middle" x="368.09" y="-24.62" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">保存末次检查点（仍持锁时）</text>
+<text text-anchor="middle" x="368.09" y="-9.62" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">记录终态与指标 → 调度器发终态帧</text>
+</g>
+<g id="execution-edge13" class="edge">
+<title>init&#45;&gt;final</title>
+<path fill="none" stroke="#4b6678" stroke-dasharray="5,2" d="M194.37,-712.38C230.27,-695.5 268.09,-677.72 268.09,-677.72 268.09,-677.72 627.09,-501.04 627.09,-501.04 627.09,-501.04 627.09,-440.2 627.09,-440.2 627.09,-440.2 437.09,-316.27 437.09,-316.27 437.09,-316.27 428.09,-288.02 428.09,-288.02 428.09,-288.02 393.39,-139.66 376.77,-68.56"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="379.07,-68.39 375.37,-62.58 374.64,-69.43 379.07,-68.39"/>
+<text text-anchor="middle" x="622.59" y="-412.75" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">雇佣待批</text>
+</g>
+<g id="execution-node3" class="node">
+<title>before</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M248.3,-581.88C248.3,-581.88 13.88,-581.88 13.88,-581.88 7.88,-581.88 1.88,-575.88 1.88,-569.88 1.88,-569.88 1.88,-548.04 1.88,-548.04 1.88,-542.04 7.88,-536.04 13.88,-536.04 13.88,-536.04 248.3,-536.04 248.3,-536.04 254.3,-536.04 260.3,-542.04 260.3,-548.04 260.3,-548.04 260.3,-569.88 260.3,-569.88 260.3,-575.88 254.3,-581.88 248.3,-581.88"/>
+<text text-anchor="middle" x="131.09" y="-560.66" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">每步预算 / 步数预检</text>
+<text text-anchor="middle" x="131.09" y="-545.66" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">beforeStep 校验租户 / Preset 开关</text>
+</g>
+<g id="execution-edge2" class="edge">
+<title>prepare&#45;&gt;before</title>
+<path fill="none" stroke="#4b6678" d="M131.09,-616.59C131.09,-608.08 131.09,-598.81 131.09,-590.27"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="133.36,-590.37 131.09,-583.87 128.81,-590.37 133.36,-590.37"/>
+</g>
+<g id="execution-node4" class="node">
+<title>llm</title>
+<path fill="#e8f4ed" stroke="#8eb9a6" d="M249.05,-493.54C249.05,-493.54 13.12,-493.54 13.12,-493.54 7.12,-493.54 1.12,-487.54 1.12,-481.54 1.12,-481.54 1.12,-459.7 1.12,-459.7 1.12,-453.7 7.12,-447.7 13.12,-447.7 13.12,-447.7 249.05,-447.7 249.05,-447.7 255.05,-447.7 261.05,-453.7 261.05,-459.7 261.05,-459.7 261.05,-481.54 261.05,-481.54 261.05,-487.54 255.05,-493.54 249.05,-493.54"/>
+<text text-anchor="middle" x="131.09" y="-472.32" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">模型流 · LlmStreamPort</text>
+<text text-anchor="middle" x="131.09" y="-457.32" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">按 Profile 调用，回收 Token 与积分</text>
+</g>
+<g id="execution-edge3" class="edge">
+<title>before&#45;&gt;llm</title>
+<path fill="none" stroke="#4b6678" d="M131.09,-535.73C131.09,-525.35 131.09,-512.85 131.09,-501.65"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="133.36,-501.79 131.09,-495.29 128.81,-501.79 133.36,-501.79"/>
+</g>
+<g id="execution-node5" class="node">
+<title>output</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M591.8,-501.04C591.8,-501.04 336.38,-501.04 336.38,-501.04 330.38,-501.04 324.38,-495.04 324.38,-489.04 324.38,-489.04 324.38,-452.2 324.38,-452.2 324.38,-446.2 330.38,-440.2 336.38,-440.2 336.38,-440.2 591.8,-440.2 591.8,-440.2 597.8,-440.2 603.8,-446.2 603.8,-452.2 603.8,-452.2 603.8,-489.04 603.8,-489.04 603.8,-495.04 597.8,-501.04 591.8,-501.04"/>
+<text text-anchor="middle" x="464.09" y="-479.82" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">双通道输出</text>
+<text text-anchor="middle" x="464.09" y="-464.82" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">思考与步骤直接发事件</text>
+<text text-anchor="middle" x="464.09" y="-449.82" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">文本 / A2UI 解析，合规标注或缓冲替换</text>
+</g>
+<g id="execution-edge5" class="edge">
+<title>llm&#45;&gt;output</title>
+<path fill="none" stroke="#4b6678" d="M261.26,-470.62C279.3,-470.62 297.93,-470.62 316.26,-470.62"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="316.08,-472.9 322.58,-470.62 316.08,-468.35 316.08,-472.9"/>
+<text text-anchor="middle" x="292.71" y="-474.42" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">流式增量</text>
+</g>
+<g id="execution-node6" class="node">
+<title>decision</title>
+<path fill="#fbf7ec" stroke="#c4ab73" d="M157.52,-391.75C157.52,-391.75 69.23,-367.31 69.23,-367.31 63.45,-365.71 63.45,-362.51 69.23,-360.91 69.23,-360.91 157.52,-336.47 157.52,-336.47 163.3,-334.87 174.87,-334.87 180.65,-336.47 180.65,-336.47 268.94,-360.91 268.94,-360.91 274.72,-362.51 274.72,-365.71 268.94,-367.31 268.94,-367.31 180.65,-391.75 180.65,-391.75 174.87,-393.35 163.3,-393.35 157.52,-391.75"/>
+<text text-anchor="middle" x="169.09" y="-358.31" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">有工具调用？</text>
+</g>
+<g id="execution-edge4" class="edge">
+<title>llm&#45;&gt;decision</title>
+<path fill="none" stroke="#4b6678" d="M139.14,-447.46C144.16,-433.66 150.72,-415.61 156.43,-399.93"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="158.54,-400.76 158.63,-393.87 154.27,-399.2 158.54,-400.76"/>
+</g>
+<g id="execution-edge6" class="edge">
+<title>output&#45;&gt;final</title>
+<path fill="none" stroke="#4b6678" stroke-dasharray="5,2" d="M460.39,-439.95C456.55,-409.05 451.09,-365.11 451.09,-365.11 451.09,-365.11 451.09,-365.11 451.09,-135.51 451.09,-135.51 418.09,-77.84 418.09,-77.84 418.09,-77.84 412.84,-72.98 405.76,-66.4"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="407.45,-64.87 401.14,-62.11 404.36,-68.2 407.45,-64.87"/>
+<text text-anchor="middle" x="484.84" y="-245.28" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">收尾排空输出</text>
+</g>
+<g id="execution-node7" class="node">
+<title>tools</title>
+<path fill="#e8f4ed" stroke="#8eb9a6" d="M284.42,-288.02C284.42,-288.02 53.75,-288.02 53.75,-288.02 47.75,-288.02 41.75,-282.02 41.75,-276.02 41.75,-276.02 41.75,-224.18 41.75,-224.18 41.75,-218.18 47.75,-212.18 53.75,-212.18 53.75,-212.18 284.42,-212.18 284.42,-212.18 290.42,-212.18 296.42,-218.18 296.42,-224.18 296.42,-224.18 296.42,-276.02 296.42,-276.02 296.42,-282.02 290.42,-288.02 284.42,-288.02"/>
+<text text-anchor="middle" x="169.09" y="-266.8" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">ToolPlane</text>
+<text text-anchor="middle" x="169.09" y="-251.8" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">查工具 / Dry&#45;Run 拦截 / 参数校验</text>
+<text text-anchor="middle" x="169.09" y="-236.8" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">RBAC → 前置合规 → HITL → 执行</text>
+<text text-anchor="middle" x="169.09" y="-221.8" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">超时信号、失败回执、大输出外溢</text>
+</g>
+<g id="execution-edge8" class="edge">
+<title>decision&#45;&gt;tools</title>
+<path fill="none" stroke="#4b6678" d="M169.09,-332.8C169.09,-321.53 169.09,-308.49 169.09,-296.19"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="171.36,-296.24 169.09,-289.74 166.81,-296.24 171.36,-296.24"/>
+<text text-anchor="middle" x="174.71" y="-305.82" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">有</text>
+</g>
+<g id="execution-edge7" class="edge">
+<title>decision&#45;&gt;final</title>
+<path fill="none" stroke="#4b6678" d="M205.8,-342.99C246.38,-320.74 306.09,-288.02 306.09,-288.02 306.09,-288.02 341.93,-139.66 359.11,-68.56"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="361.24,-69.43 360.56,-62.58 356.82,-68.36 361.24,-69.43"/>
+<text text-anchor="middle" x="335.71" y="-184.73" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">无</text>
+</g>
+<g id="execution-node8" class="node">
+<title>checkpoint</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M277.55,-159.43C277.55,-159.43 104.62,-159.43 104.62,-159.43 98.62,-159.43 92.63,-153.43 92.63,-147.43 92.63,-147.43 92.63,-125.59 92.63,-125.59 92.63,-119.59 98.63,-113.59 104.63,-113.59 104.63,-113.59 277.55,-113.59 277.55,-113.59 283.55,-113.59 289.55,-119.59 289.55,-125.59 289.55,-125.59 289.55,-147.43 289.55,-147.43 289.55,-153.43 283.55,-159.43 277.55,-159.43"/>
+<text text-anchor="middle" x="191.09" y="-138.21" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">写入工具结果和本步检查点</text>
+<text text-anchor="middle" x="191.09" y="-123.21" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">结果回填模型上下文</text>
+</g>
+<g id="execution-edge9" class="edge">
+<title>tools&#45;&gt;checkpoint</title>
+<path fill="none" stroke="#4b6678" d="M176.41,-211.94C179.25,-197.53 182.46,-181.23 185.16,-167.58"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="187.36,-168.18 186.38,-161.36 182.89,-167.3 187.36,-168.18"/>
+</g>
+<g id="execution-edge10" class="edge">
+<title>checkpoint&#45;&gt;before</title>
+<path fill="none" stroke="#4b6678" stroke-dasharray="5,2" d="M265.38,-159.9C304.76,-171.77 345.09,-183.93 345.09,-183.93 345.09,-183.93 345.09,-195.18 345.09,-195.18 345.09,-195.18 314.09,-411.95 314.09,-411.95 314.09,-411.95 314.09,-423.2 314.09,-423.2 314.09,-423.2 613.09,-440.2 613.09,-440.2 613.09,-440.2 613.09,-501.04 613.09,-501.04 613.09,-501.04 248.09,-518.04 248.09,-518.04 248.09,-518.04 227.84,-524.95 204.2,-533.01"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="203.62,-530.81 198.2,-535.06 205.09,-535.11 203.62,-530.81"/>
+<text text-anchor="middle" x="353.21" y="-359.29" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">继续下一步</text>
+</g>
+<g id="execution-edge11" class="edge">
+<title>checkpoint&#45;&gt;final</title>
+<path fill="none" stroke="#4b6678" d="M214.97,-113.38C232.53,-97.11 253.34,-77.84 253.34,-77.84 253.34,-77.84 268.21,-71.82 287.25,-64.12"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="287.86,-66.33 293.04,-61.78 286.16,-62.11 287.86,-66.33"/>
+<text text-anchor="middle" x="281.96" y="-78.64" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">挂起 / 熔断</text>
+</g>
+<g id="execution-node10" class="node">
+<title>guard</title>
+<path fill="#fff3ed" stroke="#ce9a84" d="M707.92,-166.93C707.92,-166.93 492.25,-166.93 492.25,-166.93 486.25,-166.93 480.25,-160.93 480.25,-154.93 480.25,-154.93 480.25,-118.09 480.25,-118.09 480.25,-112.09 486.25,-106.09 492.25,-106.09 492.25,-106.09 707.92,-106.09 707.92,-106.09 713.92,-106.09 719.92,-112.09 719.92,-118.09 719.92,-118.09 719.92,-154.93 719.92,-154.93 719.92,-160.93 713.92,-166.93 707.92,-166.93"/>
+<text text-anchor="middle" x="600.09" y="-145.71" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">RunScope / HarnessGuard</text>
+<text text-anchor="middle" x="600.09" y="-130.71" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">超时、中止信号、锁/槽续租</text>
+<text text-anchor="middle" x="600.09" y="-115.71" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">步数、积分、重复工具、连续失败</text>
+</g>
+<g id="execution-edge12" class="edge">
+<title>guard&#45;&gt;final</title>
+<path fill="none" stroke="#a15f48" d="M533.6,-105.68C504.84,-92.78 471.09,-77.63 441.59,-64.4"/>
+<polygon fill="#a15f48" stroke="#a15f48" points="442.82,-62.46 435.96,-61.87 440.96,-66.61 442.82,-62.46"/>
+<text text-anchor="middle" x="518.21" y="-78.64" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">中止时收尾</text>
+</g>
+</g>
+</svg>
+    </div>
+    <figcaption>引擎准备上下文后进入模型与工具循环。每步先检查预算和熔断，随后调用模型。工具结果回填下一步，上限、挂起、取消或模型结束触发收尾。</figcaption>
+  </figure>
+  <ul class="details">
+      <li>AgentHarnessPlugin 提供 beforeRun、assembleContext、beforeStep、beforeTool、afterTool、afterStep、afterRun。所装配的 971 熔断插件在 beforeRun 和 beforeStep 检查开关。</li>
+      <li>POST_AUDIT_ANNOTATE 先发文本，再发合规尾帧。BUFFER_BEFORE_SEND 缓冲文本，必要时改写并复检。两条路径都可解析并发送 A2UI。模型和摘要用量归因到 Run，大工具结果可外溢到文件中心。</li>
+  </ul>
+  <p class="references"><a href="../../packages/agent-runtime/src/core/engine.ts">引擎</a> <a href="../../packages/agent-runtime/src/core/step-loop.ts">步骤循环</a> <a href="../../packages/agent-runtime/src/core/tool-plane.ts">工具治理</a> <a href="../../packages/agent-runtime/src/adapters/dual-channel-output.ts">输出适配器</a></p>
+</section>
+<section id="checkpoint" aria-labelledby="checkpoint-title">
+  <h2 id="checkpoint-title">会话检查点与 PG / COS 持久化</h2>
+  <figure>
+    <div class="diagram" role="group" aria-labelledby="checkpoint-title" tabindex="0" style="--minimum-width:525px; --natural-width:739px">
+<svg role="img" aria-labelledby="checkpoint-svg-title checkpoint-svg-description" width="611pt" height="468pt"
+ viewBox="0.00 0.00 610.90 468.22" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<title id="checkpoint-svg-title">会话检查点与 PG / COS 持久化</title>
+<desc id="checkpoint-svg-description">持锁的 Run 经文件中心上传 Session Format v4 归档，以预期版本推进 PostgreSQL 指针。旧对象在指针更新成功后异步标记删除，读取方跟随当前指针。</desc>
+<g id="checkpoint-page0,1_graph0" class="graph" transform="scale(1 1) rotate(0) translate(10.8 457.42)">
+<title>checkpoint</title>
+<g id="checkpoint-node1" class="node">
+<title>trigger</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M566.55,-446.62C566.55,-446.62 293.25,-446.62 293.25,-446.62 287.25,-446.62 281.25,-440.62 281.25,-434.62 281.25,-434.62 281.25,-422.62 281.25,-422.62 281.25,-416.62 287.25,-410.62 293.25,-410.62 293.25,-410.62 566.55,-410.62 566.55,-410.62 572.55,-410.62 578.55,-416.62 578.55,-422.62 578.55,-422.62 578.55,-434.62 578.55,-434.62 578.55,-440.62 572.55,-446.62 566.55,-446.62"/>
+<text text-anchor="middle" x="429.9" y="-422.82" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">工具批次结束 / Turn 结束 / 临时雇佣挂起</text>
+</g>
+<g id="checkpoint-node2" class="node">
+<title>owner</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M512.92,-377.62C512.92,-377.62 346.88,-377.62 346.88,-377.62 340.88,-377.62 334.88,-371.62 334.88,-365.62 334.88,-365.62 334.88,-353.62 334.88,-353.62 334.88,-347.62 340.88,-341.62 346.88,-341.62 346.88,-341.62 512.92,-341.62 512.92,-341.62 518.92,-341.62 524.92,-347.62 524.92,-353.62 524.92,-353.62 524.92,-365.62 524.92,-365.62 524.92,-371.62 518.92,-377.62 512.92,-377.62"/>
+<text text-anchor="middle" x="429.9" y="-353.82" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">校验 Redis 会话写锁归属</text>
+</g>
+<g id="checkpoint-edge1" class="edge">
+<title>trigger&#45;&gt;owner</title>
+<path fill="none" stroke="#4b6678" d="M429.9,-410.37C429.9,-402.92 429.9,-394.06 429.9,-385.9"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="432.18,-386.06 429.9,-379.56 427.63,-386.06 432.18,-386.06"/>
+</g>
+<g id="checkpoint-node3" class="node">
+<title>encode</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M467.3,-308.62C467.3,-308.62 216.5,-308.62 216.5,-308.62 210.5,-308.62 204.5,-302.62 204.5,-296.62 204.5,-296.62 204.5,-273.34 204.5,-273.34 204.5,-267.34 210.5,-261.34 216.5,-261.34 216.5,-261.34 467.3,-261.34 467.3,-261.34 473.3,-261.34 479.3,-267.34 479.3,-273.34 479.3,-273.34 479.3,-296.62 479.3,-296.62 479.3,-302.62 473.3,-308.62 467.3,-308.62"/>
+<text text-anchor="middle" x="341.9" y="-286.68" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">编码全量事件</text>
+<text text-anchor="middle" x="341.9" y="-271.68" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">Session Format v4 · JSONL + Zstd</text>
+</g>
+<g id="checkpoint-edge2" class="edge">
+<title>owner&#45;&gt;encode</title>
+<path fill="none" stroke="#4b6678" d="M409.05,-341.41C399.18,-333.26 387.15,-323.33 376.01,-314.14"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="377.56,-312.47 371.1,-310.08 374.66,-315.97 377.56,-312.47"/>
+</g>
+<g id="checkpoint-node7" class="node">
+<title>skip</title>
+<path fill="#fff3ed" stroke="#ce9a84" d="M577.3,-137.81C577.3,-137.81 458.5,-137.81 458.5,-137.81 452.5,-137.81 446.5,-131.81 446.5,-125.81 446.5,-125.81 446.5,-102.53 446.5,-102.53 446.5,-96.53 452.5,-90.53 458.5,-90.53 458.5,-90.53 577.3,-90.53 577.3,-90.53 583.3,-90.53 589.3,-96.53 589.3,-102.53 589.3,-102.53 589.3,-125.81 589.3,-125.81 589.3,-131.81 583.3,-137.81 577.3,-137.81"/>
+<text text-anchor="middle" x="517.9" y="-115.87" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">锁失效或版本冲突</text>
+<text text-anchor="middle" x="517.9" y="-100.87" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">保留现有归档指针</text>
+</g>
+<g id="checkpoint-edge5" class="edge">
+<title>owner&#45;&gt;skip</title>
+<path fill="none" stroke="#4b6678" d="M450.54,-341.13C467.55,-326.71 488.9,-308.62 488.9,-308.62 488.9,-308.62 505.14,-200.28 513.31,-145.76"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="515.52,-146.38 514.24,-139.62 511.02,-145.71 515.52,-146.38"/>
+<text text-anchor="middle" x="529.02" y="-234.89" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">非锁持有者</text>
+</g>
+<g id="checkpoint-node4" class="node">
+<title>ingest</title>
+<path fill="#fbf7ec" stroke="#c4ab73" d="M404.05,-218.09C404.05,-218.09 235.75,-218.09 235.75,-218.09 229.75,-218.09 223.75,-212.09 223.75,-206.09 223.75,-206.09 223.75,-182.81 223.75,-182.81 223.75,-176.81 229.75,-170.81 235.75,-170.81 235.75,-170.81 404.05,-170.81 404.05,-170.81 410.05,-170.81 416.05,-176.81 416.05,-182.81 416.05,-182.81 416.05,-206.09 416.05,-206.09 416.05,-212.09 410.05,-218.09 404.05,-218.09"/>
+<text text-anchor="middle" x="319.9" y="-196.15" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">文件中心幂等摄取至 COS</text>
+<text text-anchor="middle" x="319.9" y="-181.15" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">返回 archiveFileId</text>
+</g>
+<g id="checkpoint-edge3" class="edge">
+<title>encode&#45;&gt;ingest</title>
+<path fill="none" stroke="#4b6678" d="M336.23,-261.18C333.59,-250.53 330.39,-237.68 327.54,-226.18"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="329.76,-225.71 325.99,-219.95 325.35,-226.8 329.76,-225.71"/>
+</g>
+<g id="checkpoint-node5" class="node">
+<title>advance</title>
+<path fill="#fbf7ec" stroke="#c4ab73" d="M369.92,-137.81C369.92,-137.81 95.88,-137.81 95.88,-137.81 89.88,-137.81 83.87,-131.81 83.87,-125.81 83.87,-125.81 83.87,-102.53 83.87,-102.53 83.87,-96.53 89.87,-90.53 95.87,-90.53 95.87,-90.53 369.92,-90.53 369.92,-90.53 375.92,-90.53 381.92,-96.53 381.92,-102.53 381.92,-102.53 381.92,-125.81 381.92,-125.81 381.92,-131.81 375.92,-137.81 369.92,-137.81"/>
+<text text-anchor="middle" x="232.9" y="-115.87" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">PG 乐观推进归档指针</text>
+<text text-anchor="middle" x="232.9" y="-100.87" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">expectedVersion → archiveVersion + 1</text>
+</g>
+<g id="checkpoint-edge4" class="edge">
+<title>ingest&#45;&gt;advance</title>
+<path fill="none" stroke="#4b6678" d="M294.27,-170.39C284.8,-161.87 273.96,-152.12 264.06,-143.2"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="265.83,-141.74 259.47,-139.08 262.78,-145.12 265.83,-141.74"/>
+</g>
+<g id="checkpoint-node6" class="node">
+<title>old</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M187.8,-47.28C187.8,-47.28 12,-47.28 12,-47.28 6,-47.28 0,-41.28 0,-35.28 0,-35.28 0,-12 0,-12 0,-6 6,0 12,0 12,0 187.8,0 187.8,0 193.8,0 199.8,-6 199.8,-12 199.8,-12 199.8,-35.28 199.8,-35.28 199.8,-41.28 193.8,-47.28 187.8,-47.28"/>
+<text text-anchor="middle" x="99.9" y="-25.34" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">异步标记上一归档对象删除</text>
+<text text-anchor="middle" x="99.9" y="-10.34" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">由文件中心清扫回收</text>
+</g>
+<g id="checkpoint-edge7" class="edge">
+<title>advance&#45;&gt;old</title>
+<path fill="none" stroke="#4b6678" d="M198.3,-90.14C180.75,-78.46 159.32,-64.19 140.94,-51.96"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="142.26,-50.1 135.58,-48.39 139.73,-53.89 142.26,-50.1"/>
+<text text-anchor="middle" x="197.4" y="-64.08" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">更新成功</text>
+</g>
+<g id="checkpoint-edge6" class="edge">
+<title>advance&#45;&gt;skip</title>
+<path fill="none" stroke="#4b6678" d="M382.08,-114.17C401.47,-114.17 420.69,-114.17 438.3,-114.17"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="438.27,-116.45 444.77,-114.17 438.27,-111.9 438.27,-116.45"/>
+<text text-anchor="middle" x="414.21" y="-117.97" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">版本冲突</text>
+</g>
+<g id="checkpoint-node8" class="node">
+<title>load</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M500.3,-47.28C500.3,-47.28 231.5,-47.28 231.5,-47.28 225.5,-47.28 219.5,-41.28 219.5,-35.28 219.5,-35.28 219.5,-12 219.5,-12 219.5,-6 225.5,0 231.5,0 231.5,0 500.3,0 500.3,0 506.3,0 512.3,-6 512.3,-12 512.3,-12 512.3,-35.28 512.3,-35.28 512.3,-41.28 506.3,-47.28 500.3,-47.28"/>
+<text text-anchor="middle" x="365.9" y="-25.34" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">读取方按 PG 当前指针读 COS</text>
+<text text-anchor="middle" x="365.9" y="-10.34" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">Runtime 恢复历史 / API 会话快照 / 回放</text>
+</g>
+<g id="checkpoint-edge8" class="edge">
+<title>advance&#45;&gt;load</title>
+<path fill="none" stroke="#4b6678" stroke-dasharray="5,2" d="M267.5,-90.14C285.05,-78.46 306.48,-64.19 324.86,-51.96"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="326.07,-53.89 330.22,-48.39 323.54,-50.1 326.07,-53.89"/>
+<text text-anchor="middle" x="330.4" y="-64.08" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">有效指针</text>
+</g>
+</g>
+</svg>
+    </div>
+    <figcaption>持锁的 Run 经文件中心上传 Session Format v4 归档，以预期版本推进 PostgreSQL 指针。旧对象在指针更新成功后异步标记删除，读取方跟随当前指针。</figcaption>
+  </figure>
+  <ul class="details">
+      <li>agent_sessions 保存可见性、归档指针和版本。agent_runs 记录单轮状态、结束原因和指标。实时帧由 Redis Stream 提供，归档快照从 COS 读取。</li>
+  </ul>
+  <p class="references"><a href="../../packages/agent-runtime/src/adapters/session-pg-cos.adapter.ts">归档适配器</a> <a href="../../packages/agent-runtime/src/core/session-format.ts">会话格式</a> <a href="../../packages/db/src/repositories/agent-session.repo.ts">会话仓储</a></p>
+</section>
+<section id="hitl" aria-labelledby="hitl-title">
+  <h2 id="hitl-title">人工审批挂起、裁决与跨实例恢复</h2>
+  <figure>
+    <div class="diagram" role="group" aria-labelledby="hitl-title" tabindex="0" style="--minimum-width:880px; --natural-width:1478px">
+<svg role="img" aria-labelledby="hitl-svg-title hitl-svg-description" width="1222pt" height="904pt"
+ viewBox="0.00 0.00 1221.60 903.90" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<title id="hitl-svg-title">人工审批挂起、裁决与跨实例恢复</title>
+<desc id="hitl-svg-description">工具门禁或临时雇佣入口产生待审批记录。当前轮次以 HITL_SUSPENDED 结束，审批人完成裁决后可排队并启动新 Run，从已保存历史恢复。</desc>
+<g id="hitl-page0,1_graph0" class="graph" transform="scale(1 1) rotate(0) translate(10.8 893.1)">
+<title>hitl</title>
+<g id="hitl-clust3" class="cluster">
+<title>cluster_decide</title>
+<path fill="none" stroke="#b2c9d6" d="M20,-135.09C20,-135.09 808,-135.09 808,-135.09 814,-135.09 820,-141.09 820,-147.09 820,-147.09 820,-549.28 820,-549.28 820,-555.28 814,-561.28 808,-561.28 808,-561.28 20,-561.28 20,-561.28 14,-561.28 8,-555.28 8,-549.28 8,-549.28 8,-147.09 8,-147.09 8,-141.09 14,-135.09 20,-135.09"/>
+<text text-anchor="middle" x="414" y="-543.98" font-family="Hiragino Sans GB" font-size="14.00" fill="#365470">裁决 · 商家 API</text>
+</g>
+<g id="hitl-clust5" class="cluster">
+<title>cluster_resume</title>
+<path fill="none" stroke="#a7c5ba" d="M840,-8C840,-8 1180,-8 1180,-8 1186,-8 1192,-14 1192,-20 1192,-20 1192,-217.01 1192,-217.01 1192,-223.01 1186,-229.01 1180,-229.01 1180,-229.01 840,-229.01 840,-229.01 834,-229.01 828,-223.01 828,-217.01 828,-217.01 828,-20 828,-20 828,-14 834,-8 840,-8"/>
+<text text-anchor="middle" x="1010" y="-211.71" font-family="Hiragino Sans GB" font-size="14.00" fill="#295747">续跑 · 新 Run</text>
+</g>
+<g id="hitl-clust1" class="cluster">
+<title>cluster_pause</title>
+<path fill="none" stroke="#a7c5ba" d="M334,-588.53C334,-588.53 823,-588.53 823,-588.53 829,-588.53 835,-594.53 835,-600.53 835,-600.53 835,-862.3 835,-862.3 835,-868.3 829,-874.3 823,-874.3 823,-874.3 334,-874.3 334,-874.3 328,-874.3 322,-868.3 322,-862.3 322,-862.3 322,-600.53 322,-600.53 322,-594.53 328,-588.53 334,-588.53"/>
+<text text-anchor="middle" x="578.5" y="-857" font-family="Hiragino Sans GB" font-size="14.00" fill="#295747">挂起 · Agent Worker</text>
+</g>
+<g id="hitl-node1" class="node">
+<title>gate</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M808.49,-836.3C808.49,-836.3 545.51,-836.3 545.51,-836.3 539.51,-836.3 533.51,-830.3 533.51,-824.3 533.51,-824.3 533.51,-802.46 533.51,-802.46 533.51,-796.46 539.51,-790.46 545.51,-790.46 545.51,-790.46 808.49,-790.46 808.49,-790.46 814.49,-790.46 820.49,-796.46 820.49,-802.46 820.49,-802.46 820.49,-824.3 820.49,-824.3 820.49,-830.3 814.49,-836.3 808.49,-836.3"/>
+<text text-anchor="middle" x="677" y="-815.08" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">ToolPlane + HitlGatePort</text>
+<text text-anchor="middle" x="677" y="-800.08" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">按注册动作、Preset 覆写、渐进授权分级</text>
+</g>
+<g id="hitl-node2" class="node">
+<title>auto</title>
+<path fill="#e8f4ed" stroke="#8eb9a6" d="M808.12,-740.29C808.12,-740.29 605.88,-740.29 605.88,-740.29 599.88,-740.29 593.88,-734.29 593.88,-728.29 593.88,-728.29 593.88,-716.29 593.88,-716.29 593.88,-710.29 599.88,-704.29 605.88,-704.29 605.88,-704.29 808.12,-704.29 808.12,-704.29 814.12,-704.29 820.12,-710.29 820.12,-716.29 820.12,-716.29 820.12,-728.29 820.12,-728.29 820.12,-734.29 814.12,-740.29 808.12,-740.29"/>
+<text text-anchor="middle" x="707" y="-716.49" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">L1 自动 · 通过权限校验后执行</text>
+</g>
+<g id="hitl-edge1" class="edge">
+<title>gate&#45;&gt;auto</title>
+<path fill="none" stroke="#4b6678" d="M684.42,-790.36C688.74,-777.52 694.2,-761.3 698.67,-748.03"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="700.77,-748.92 700.69,-742.03 696.46,-747.47 700.77,-748.92"/>
+<text text-anchor="middle" x="704.25" y="-763.01" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">允许</text>
+</g>
+<g id="hitl-node4" class="node">
+<title>pending</title>
+<path fill="#fbf7ec" stroke="#c4ab73" d="M564.87,-745.21C564.87,-745.21 349.13,-745.21 349.13,-745.21 343.13,-745.21 337.13,-739.21 337.13,-733.21 337.13,-733.21 337.13,-711.37 337.13,-711.37 337.13,-705.37 343.13,-699.37 349.13,-699.37 349.13,-699.37 564.87,-699.37 564.87,-699.37 570.87,-699.37 576.87,-705.37 576.87,-711.37 576.87,-711.37 576.87,-733.21 576.87,-733.21 576.87,-739.21 570.87,-745.21 564.87,-745.21"/>
+<text text-anchor="middle" x="457" y="-723.99" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">PG 创建 PENDING 审批</text>
+<text text-anchor="middle" x="457" y="-708.99" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">同会话同动作的旧 PENDING 作废</text>
+</g>
+<g id="hitl-edge2" class="edge">
+<title>gate&#45;&gt;pending</title>
+<path fill="none" stroke="#4b6678" d="M621.77,-790.01C590.65,-777.41 551.67,-761.63 519.44,-748.58"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="520.54,-746.56 513.66,-746.23 518.83,-750.78 520.54,-746.56"/>
+<text text-anchor="middle" x="613.75" y="-763.01" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">L2 / L3 待批</text>
+</g>
+<g id="hitl-node3" class="node">
+<title>hire</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M504.49,-836.3C504.49,-836.3 361.51,-836.3 361.51,-836.3 355.51,-836.3 349.51,-830.3 349.51,-824.3 349.51,-824.3 349.51,-802.46 349.51,-802.46 349.51,-796.46 355.51,-790.46 361.51,-790.46 361.51,-790.46 504.49,-790.46 504.49,-790.46 510.49,-790.46 516.49,-796.46 516.49,-802.46 516.49,-802.46 516.49,-824.3 516.49,-824.3 516.49,-830.3 510.49,-836.3 504.49,-836.3"/>
+<text text-anchor="middle" x="433" y="-815.08" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">LITE 临时雇佣入口</text>
+<text text-anchor="middle" x="433" y="-800.08" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">本会话未放行目标员工</text>
+</g>
+<g id="hitl-edge3" class="edge">
+<title>hire&#45;&gt;pending</title>
+<path fill="none" stroke="#4b6678" d="M438.93,-790.36C441.94,-779.2 445.63,-765.48 448.9,-753.37"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="451.08,-754.01 450.58,-747.14 446.69,-752.82 451.08,-754.01"/>
+<text text-anchor="middle" x="462.88" y="-763.01" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">确认卡</text>
+</g>
+<g id="hitl-node5" class="node">
+<title>suspend</title>
+<path fill="#e8f4ed" stroke="#8eb9a6" d="M600.87,-664.37C600.87,-664.37 349.13,-664.37 349.13,-664.37 343.13,-664.37 337.13,-658.37 337.13,-652.37 337.13,-652.37 337.13,-615.53 337.13,-615.53 337.13,-609.53 343.13,-603.53 349.13,-603.53 349.13,-603.53 600.87,-603.53 600.87,-603.53 606.87,-603.53 612.87,-609.53 612.87,-615.53 612.87,-615.53 612.87,-652.37 612.87,-652.37 612.87,-658.37 606.87,-664.37 600.87,-664.37"/>
+<text text-anchor="middle" x="475" y="-643.15" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">SSE 发 A2UI 审批卡，归档挂起事件</text>
+<text text-anchor="middle" x="475" y="-628.15" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">工具路径闭合未完成 tool_calls</text>
+<text text-anchor="middle" x="475" y="-613.15" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">HITL_SUSPENDED 后释放或交接锁/槽</text>
+</g>
+<g id="hitl-edge4" class="edge">
+<title>pending&#45;&gt;suspend</title>
+<path fill="none" stroke="#4b6678" d="M461.64,-699.06C463.34,-690.86 465.33,-681.33 467.24,-672.17"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="469.41,-672.91 468.51,-666.08 464.96,-671.98 469.41,-672.91"/>
+</g>
+<g id="hitl-node6" class="node">
+<title>validate</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M601.99,-523.28C601.99,-523.28 348.01,-523.28 348.01,-523.28 342.01,-523.28 336.01,-517.28 336.01,-511.28 336.01,-511.28 336.01,-489.44 336.01,-489.44 336.01,-483.44 342.01,-477.44 348.01,-477.44 348.01,-477.44 601.99,-477.44 601.99,-477.44 607.99,-477.44 613.99,-483.44 613.99,-489.44 613.99,-489.44 613.99,-511.28 613.99,-511.28 613.99,-517.28 607.99,-523.28 601.99,-523.28"/>
+<text text-anchor="middle" x="475" y="-502.06" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">审批幂等键 / 分布式锁</text>
+<text text-anchor="middle" x="475" y="-487.06" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">权限、门店、熔断、PENDING 与有效期</text>
+</g>
+<g id="hitl-edge13" class="edge">
+<title>suspend&#45;&gt;validate</title>
+<path fill="none" stroke="#4b6678" d="M475,-603.09C475,-581.71 475,-553.02 475,-531.56"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="477.28,-531.74 475,-525.24 472.73,-531.74 477.28,-531.74"/>
+<text text-anchor="middle" x="503.12" y="-570.08" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">审批人提交</text>
+</g>
+<g id="hitl-node7" class="node">
+<title>expire</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M255.49,-424.69C255.49,-424.69 34.51,-424.69 34.51,-424.69 28.51,-424.69 22.51,-418.69 22.51,-412.69 22.51,-412.69 22.51,-390.85 22.51,-390.85 22.51,-384.85 28.51,-378.85 34.51,-378.85 34.51,-378.85 255.49,-378.85 255.49,-378.85 261.49,-378.85 267.49,-384.85 267.49,-390.85 267.49,-390.85 267.49,-412.69 267.49,-412.69 267.49,-418.69 261.49,-424.69 255.49,-424.69"/>
+<text text-anchor="middle" x="145" y="-403.47" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">超期 → EXPIRED</text>
+<text text-anchor="middle" x="145" y="-388.47" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">查询/裁决判定，Job Worker 兜底</text>
+</g>
+<g id="hitl-edge7" class="edge">
+<title>validate&#45;&gt;expire</title>
+<path fill="none" stroke="#4b6678" d="M398.46,-476.96C347.74,-462.11 281.18,-442.63 229,-427.36"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="229.74,-425.2 222.86,-425.56 228.46,-429.57 229.74,-425.2"/>
+<text text-anchor="middle" x="350.25" y="-449.99" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">超期</text>
+</g>
+<g id="hitl-node8" class="node">
+<title>edit</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M483.99,-432.19C483.99,-432.19 296.01,-432.19 296.01,-432.19 290.01,-432.19 284.01,-426.19 284.01,-420.19 284.01,-420.19 284.01,-383.35 284.01,-383.35 284.01,-377.35 290.01,-371.35 296.01,-371.35 296.01,-371.35 483.99,-371.35 483.99,-371.35 489.99,-371.35 495.99,-377.35 495.99,-383.35 495.99,-383.35 495.99,-420.19 495.99,-420.19 495.99,-426.19 489.99,-432.19 483.99,-432.19"/>
+<text text-anchor="middle" x="390" y="-410.97" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">改稿批准</text>
+<text text-anchor="middle" x="390" y="-395.97" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">工具 Zod + 按渠道 DFA 复检</text>
+<text text-anchor="middle" x="390" y="-380.97" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">计算前后差异</text>
+</g>
+<g id="hitl-edge5" class="edge">
+<title>validate&#45;&gt;edit</title>
+<path fill="none" stroke="#4b6678" d="M455.29,-476.96C445.16,-465.46 432.59,-451.17 421.19,-438.22"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="423.05,-436.89 417.05,-433.51 419.64,-439.89 423.05,-436.89"/>
+<text text-anchor="middle" x="451.25" y="-449.99" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">改稿</text>
+</g>
+<g id="hitl-node9" class="node">
+<title>pay</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M679.12,-432.19C679.12,-432.19 524.88,-432.19 524.88,-432.19 518.88,-432.19 512.88,-426.19 512.88,-420.19 512.88,-420.19 512.88,-383.35 512.88,-383.35 512.88,-377.35 518.88,-371.35 524.88,-371.35 524.88,-371.35 679.12,-371.35 679.12,-371.35 685.12,-371.35 691.12,-377.35 691.12,-383.35 691.12,-383.35 691.12,-420.19 691.12,-420.19 691.12,-426.19 685.12,-432.19 679.12,-432.19"/>
+<text text-anchor="middle" x="602" y="-410.97" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">临时雇佣批准</text>
+<text text-anchor="middle" x="602" y="-395.97" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">按 meter 幂等扣费</text>
+<text text-anchor="middle" x="602" y="-380.97" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">余额不足保持 PENDING</text>
+</g>
+<g id="hitl-edge6" class="edge">
+<title>validate&#45;&gt;pay</title>
+<path fill="none" stroke="#4b6678" d="M504.46,-476.96C519.99,-465.14 539.38,-450.4 556.77,-437.17"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="558.07,-439.04 561.87,-433.29 555.32,-435.41 558.07,-439.04"/>
+<text text-anchor="middle" x="549.25" y="-449.99" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">雇佣</text>
+</g>
+<g id="hitl-node10" class="node">
+<title>write</title>
+<path fill="#fbf7ec" stroke="#c4ab73" d="M775.12,-326.1C775.12,-326.1 530.88,-326.1 530.88,-326.1 524.88,-326.1 518.88,-320.1 518.88,-314.1 518.88,-314.1 518.88,-277.26 518.88,-277.26 518.88,-271.26 524.88,-265.26 530.88,-265.26 530.88,-265.26 775.12,-265.26 775.12,-265.26 781.12,-265.26 787.12,-271.26 787.12,-277.26 787.12,-277.26 787.12,-314.1 787.12,-314.1 787.12,-320.1 781.12,-326.1 775.12,-326.1"/>
+<text text-anchor="middle" x="653" y="-304.88" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">PG 条件迁移审批状态</text>
+<text text-anchor="middle" x="653" y="-289.88" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">落裁决与 diff，按需写偏好 / 渐进授权</text>
+<text text-anchor="middle" x="653" y="-274.88" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">临时雇佣仅授予本会话</text>
+</g>
+<g id="hitl-edge8" class="edge">
+<title>validate&#45;&gt;write</title>
+<path fill="none" stroke="#4b6678" d="M549.92,-476.99C615.37,-457.45 700,-432.19 700,-432.19 700,-432.19 700,-371.35 700,-371.35 700,-371.35 687.66,-351.75 675.63,-332.63"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="677.77,-331.76 672.38,-327.47 673.92,-334.19 677.77,-331.76"/>
+<text text-anchor="middle" x="740.12" y="-396.95" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">原样批准 / 拒绝</text>
+</g>
+<g id="hitl-edge9" class="edge">
+<title>edit&#45;&gt;write</title>
+<path fill="none" stroke="#4b6678" d="M465.37,-370.94C498.24,-357.93 536.88,-342.64 570.52,-329.32"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="571.01,-331.58 576.22,-327.07 569.34,-327.35 571.01,-331.58"/>
+<text text-anchor="middle" x="551.5" y="-343.9" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">复检通过</text>
+</g>
+<g id="hitl-edge10" class="edge">
+<title>pay&#45;&gt;write</title>
+<path fill="none" stroke="#4b6678" d="M616.61,-370.94C622.32,-359.29 628.93,-345.81 634.93,-333.56"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="636.9,-334.71 637.72,-327.87 632.81,-332.71 636.9,-334.71"/>
+<text text-anchor="middle" x="651.5" y="-343.9" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">扣费成功</text>
+</g>
+<g id="hitl-node11" class="node">
+<title>stop</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M721.87,-186.09C721.87,-186.09 584.13,-186.09 584.13,-186.09 578.13,-186.09 572.13,-180.09 572.13,-174.09 572.13,-174.09 572.13,-162.09 572.13,-162.09 572.13,-156.09 578.13,-150.09 584.13,-150.09 584.13,-150.09 721.87,-150.09 721.87,-150.09 727.87,-150.09 733.87,-156.09 733.87,-162.09 733.87,-162.09 733.87,-174.09 733.87,-174.09 733.87,-180.09 727.87,-186.09 721.87,-186.09"/>
+<text text-anchor="middle" x="653" y="-162.29" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">拒绝且无原因 · 结束</text>
+</g>
+<g id="hitl-edge11" class="edge">
+<title>write&#45;&gt;stop</title>
+<path fill="none" stroke="#4b6678" d="M653,-264.92C653,-243.37 653,-214.57 653,-194.18"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="655.28,-194.29 653,-187.79 650.73,-194.29 655.28,-194.29"/>
+<text text-anchor="middle" x="681.12" y="-237.81" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">无原因拒绝</text>
+</g>
+<g id="hitl-node12" class="node">
+<title>route</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M1164.74,-191.01C1164.74,-191.01 855.26,-191.01 855.26,-191.01 849.26,-191.01 843.26,-185.01 843.26,-179.01 843.26,-179.01 843.26,-157.17 843.26,-157.17 843.26,-151.17 849.26,-145.17 855.26,-145.17 855.26,-145.17 1164.74,-145.17 1164.74,-145.17 1170.74,-145.17 1176.74,-151.17 1176.74,-157.17 1176.74,-157.17 1176.74,-179.01 1176.74,-179.01 1176.74,-185.01 1170.74,-191.01 1164.74,-191.01"/>
+<text text-anchor="middle" x="1010" y="-169.79" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">幂等键 hitl_resume:{approvalId}</text>
+<text text-anchor="middle" x="1010" y="-154.79" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">空闲直接派发，锁忙以 HITL_RESUME 单独排队</text>
+</g>
+<g id="hitl-edge14" class="edge">
+<title>write&#45;&gt;route</title>
+<path fill="none" stroke="#4b6678" d="M737.6,-264.92C799,-243.32 881.12,-214.43 939.08,-194.04"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="939.58,-196.27 944.96,-191.97 938.07,-191.98 939.58,-196.27"/>
+<text text-anchor="middle" x="855.75" y="-237.81" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">批准 / 带原因拒绝</text>
+</g>
+<g id="hitl-node13" class="node">
+<title>resume</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M1160.62,-98.84C1160.62,-98.84 859.38,-98.84 859.38,-98.84 853.38,-98.84 847.38,-92.84 847.38,-86.84 847.38,-86.84 847.38,-35 847.38,-35 847.38,-29 853.38,-23 859.38,-23 859.38,-23 1160.62,-23 1160.62,-23 1166.62,-23 1172.62,-29 1172.62,-35 1172.62,-35 1172.62,-86.84 1172.62,-86.84 1172.62,-92.84 1166.62,-98.84 1160.62,-98.84"/>
+<text text-anchor="middle" x="1010" y="-77.62" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">任一 Worker 从 PG / COS 恢复历史</text>
+<text text-anchor="middle" x="1010" y="-62.62" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">原样/改稿批准 → 以审批人权限执行工具并回填</text>
+<text text-anchor="middle" x="1010" y="-47.62" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">带原因拒绝 → 以意见重新生成</text>
+<text text-anchor="middle" x="1010" y="-32.62" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">雇佣批准 → 恢复原问题与附件</text>
+</g>
+<g id="hitl-edge12" class="edge">
+<title>route&#45;&gt;resume</title>
+<path fill="none" stroke="#4b6678" d="M1010,-144.79C1010,-133.8 1010,-120.14 1010,-107.1"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="1012.28,-107.11 1010,-100.61 1007.73,-107.11 1012.28,-107.11"/>
+<text text-anchor="middle" x="1065.5" y="-116.64" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">携带 resumeContext</text>
+</g>
+</g>
+</svg>
+    </div>
+    <figcaption>工具门禁或临时雇佣入口产生待审批记录。当前轮次以 HITL_SUSPENDED 结束，审批人完成裁决后可排队并启动新 Run，从已保存历史恢复。</figcaption>
+  </figure>
+  <ul class="details">
+      <li>挂起期间允许继续对话。同一步先处理非审批候选工具，遇到首个挂起即以 PENDING_HITL_APPROVAL 和 DEFERRED_BY_HITL 闭合本步工具调用。审批默认 24 小时过期。</li>
+      <li>渐进授权按门店、员工和动作统计。连续 5 次原样批准触发建议，仍需显式确认才允许 L2 自动执行。L3 始终要求人工审批。</li>
+      <li>通用 L2/L3 工具审批依赖 API 与 Worker 注入一致的工具治理注册表。当前默认装配分别创建空注册表，预置工具注册与两端端到端验收仍需单独核对。</li>
+  </ul>
+  <p class="references"><a href="../../packages/agent-runtime/src/adapters/db-hitl-gate.ts">挂起适配器</a> <a href="../../packages/agent-runtime/src/core/step-loop-tools.ts">工具批次</a> <a href="../../apps/api/src/modules/agent/agent-hitl.service.ts">审批服务</a> <a href="../../packages/agent-runtime/src/core/resume-handler.ts">恢复处理</a></p>
+</section>
+<section id="context" aria-labelledby="context-title">
+  <h2 id="context-title">Preset 选版、Skill、记忆与五层上下文</h2>
+  <figure>
+    <div class="diagram" role="group" aria-labelledby="context-title" tabindex="0" style="--minimum-width:960px; --natural-width:1725px">
+<svg role="img" aria-labelledby="context-svg-title context-svg-description" width="1426pt" height="565pt"
+ viewBox="0.00 0.00 1425.89 564.63" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<title id="context-svg-title">Preset 选版、Skill、记忆与五层上下文</title>
+<desc id="context-svg-description">新会话通过套餐准入并固定员工版本。运行时按版本解析配置，把 Skill 摘要、偏好快照、历史和本轮输入装为五层消息。</desc>
+<g id="context-page0,1_graph0" class="graph" transform="scale(1 1) rotate(0) translate(10.8 553.83)">
+<title>context</title>
+<g id="context-clust3" class="cluster">
+<title>cluster_layers</title>
+<path fill="none" stroke="#a7c5ba" d="M755.34,-302.35C755.34,-302.35 963.34,-302.35 963.34,-302.35 969.34,-302.35 975.34,-308.35 975.34,-314.35 975.34,-314.35 975.34,-381.35 975.34,-381.35 975.34,-387.35 969.34,-393.35 963.34,-393.35 963.34,-393.35 755.34,-393.35 755.34,-393.35 749.34,-393.35 743.34,-387.35 743.34,-381.35 743.34,-381.35 743.34,-314.35 743.34,-314.35 743.34,-308.35 749.34,-302.35 755.34,-302.35"/>
+<text text-anchor="middle" x="859.34" y="-376.05" font-family="Hiragino Sans GB" font-size="14.00" fill="#295747">五层上下文 · 从上到下拼装</text>
+</g>
+<g id="context-node1" class="node">
+<title>catalogue</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M1119.67,-543.03C1119.67,-543.03 883,-543.03 883,-543.03 877,-543.03 871,-537.03 871,-531.03 871,-531.03 871,-509.19 871,-509.19 871,-503.19 877,-497.19 883,-497.19 883,-497.19 1119.67,-497.19 1119.67,-497.19 1125.67,-497.19 1131.67,-503.19 1131.67,-509.19 1131.67,-509.19 1131.67,-531.03 1131.67,-531.03 1131.67,-537.03 1125.67,-543.03 1119.67,-543.03"/>
+<text text-anchor="middle" x="1001.34" y="-521.81" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">会话准入：985 套餐配置 + 租户权益</text>
+<text text-anchor="middle" x="1001.34" y="-506.81" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">套餐包含 / 可临时雇佣 / 拒绝</text>
+</g>
+<g id="context-node3" class="node">
+<title>pin</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M1255.05,-464.19C1255.05,-464.19 1023.62,-464.19 1023.62,-464.19 1017.62,-464.19 1011.62,-458.19 1011.62,-452.19 1011.62,-452.19 1011.62,-430.35 1011.62,-430.35 1011.62,-424.35 1017.62,-418.35 1023.62,-418.35 1023.62,-418.35 1255.05,-418.35 1255.05,-418.35 1261.05,-418.35 1267.05,-424.35 1267.05,-430.35 1267.05,-430.35 1267.05,-452.19 1267.05,-452.19 1267.05,-458.19 1261.05,-464.19 1255.05,-464.19"/>
+<text text-anchor="middle" x="1139.34" y="-442.97" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">新会话：白名单 / 确定性分桶选版本</text>
+<text text-anchor="middle" x="1139.34" y="-427.97" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">会话和 Run 记录 presetVersion</text>
+</g>
+<g id="context-edge1" class="edge">
+<title>catalogue&#45;&gt;pin</title>
+<path fill="none" stroke="#4b6678" d="M1041.25,-496.88C1057.41,-487.88 1076.18,-477.43 1092.95,-468.1"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="1093.61,-470.33 1098.19,-465.18 1091.4,-466.36 1093.61,-470.33"/>
+</g>
+<g id="context-node2" class="node">
+<title>preset</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M1392.3,-543.03C1392.3,-543.03 1162.38,-543.03 1162.38,-543.03 1156.38,-543.03 1150.38,-537.03 1150.38,-531.03 1150.38,-531.03 1150.38,-509.19 1150.38,-509.19 1150.38,-503.19 1156.38,-497.19 1162.38,-497.19 1162.38,-497.19 1392.3,-497.19 1392.3,-497.19 1398.3,-497.19 1404.3,-503.19 1404.3,-509.19 1404.3,-509.19 1404.3,-531.03 1404.3,-531.03 1404.3,-537.03 1398.3,-543.03 1392.3,-543.03"/>
+<text text-anchor="middle" x="1277.34" y="-521.81" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">PG Preset 与版本</text>
+<text text-anchor="middle" x="1277.34" y="-506.81" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">管理端草稿、发布、灰度、重发旧版</text>
+</g>
+<g id="context-edge2" class="edge">
+<title>preset&#45;&gt;pin</title>
+<path fill="none" stroke="#4b6678" d="M1237.42,-496.88C1221.26,-487.88 1202.49,-477.43 1185.72,-468.1"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="1187.27,-466.36 1180.48,-465.18 1185.06,-470.33 1187.27,-466.36"/>
+</g>
+<g id="context-node4" class="node">
+<title>resolved</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M1275.67,-359.27C1275.67,-359.27 1003,-359.27 1003,-359.27 997,-359.27 991,-353.27 991,-347.27 991,-347.27 991,-325.43 991,-325.43 991,-319.43 997,-313.43 1003,-313.43 1003,-313.43 1275.67,-313.43 1275.67,-313.43 1281.67,-313.43 1287.67,-319.43 1287.67,-325.43 1287.67,-325.43 1287.67,-347.27 1287.67,-347.27 1287.67,-353.27 1281.67,-359.27 1275.67,-359.27"/>
+<text text-anchor="middle" x="1139.34" y="-338.05" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">Runtime 解析会话固定版本</text>
+<text text-anchor="middle" x="1139.34" y="-323.05" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">Prompt、模型 Profile、工具白名单、策略</text>
+</g>
+<g id="context-edge3" class="edge">
+<title>pin&#45;&gt;resolved</title>
+<path fill="none" stroke="#4b6678" d="M1139.34,-417.94C1139.34,-403.1 1139.34,-383.45 1139.34,-367.27"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="1141.61,-367.65 1139.34,-361.15 1137.06,-367.65 1141.61,-367.65"/>
+</g>
+<g id="context-node10" class="node">
+<title>two</title>
+<path fill="#e8f4ed" stroke="#8eb9a6" d="M990.8,-262.68C990.8,-262.68 727.88,-262.68 727.88,-262.68 721.88,-262.68 715.88,-256.68 715.88,-250.68 715.88,-250.68 715.88,-238.68 715.88,-238.68 715.88,-232.68 721.88,-226.68 727.88,-226.68 727.88,-226.68 990.8,-226.68 990.8,-226.68 996.8,-226.68 1002.8,-232.68 1002.8,-238.68 1002.8,-238.68 1002.8,-250.68 1002.8,-250.68 1002.8,-256.68 996.8,-262.68 990.8,-262.68"/>
+<text text-anchor="middle" x="859.34" y="-238.88" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">2 · 员工 Prompt、工具目录、Skill 摘要</text>
+</g>
+<g id="context-edge8" class="edge">
+<title>resolved&#45;&gt;two</title>
+<path fill="none" stroke="#4b6678" d="M1069.4,-312.95C1023.92,-298.39 965.16,-279.57 921.35,-265.54"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="922.23,-263.43 915.34,-263.62 920.84,-267.77 922.23,-263.43"/>
+</g>
+<g id="context-node5" class="node">
+<title>skills</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M715.8,-366.77C715.8,-366.77 554.88,-366.77 554.88,-366.77 548.88,-366.77 542.88,-360.77 542.88,-354.77 542.88,-354.77 542.88,-317.93 542.88,-317.93 542.88,-311.93 548.88,-305.93 554.88,-305.93 554.88,-305.93 715.8,-305.93 715.8,-305.93 721.8,-305.93 727.8,-311.93 727.8,-317.93 727.8,-317.93 727.8,-354.77 727.8,-354.77 727.8,-360.77 721.8,-366.77 715.8,-366.77"/>
+<text text-anchor="middle" x="635.34" y="-345.55" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">Skill：租户 &gt; 行业 &gt; 平台</text>
+<text text-anchor="middle" x="635.34" y="-330.55" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">平台 locked 阻止覆写</text>
+<text text-anchor="middle" x="635.34" y="-315.55" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">按 skillCode 稳定排序</text>
+</g>
+<g id="context-edge9" class="edge">
+<title>skills&#45;&gt;two</title>
+<path fill="none" stroke="#4b6678" d="M709.92,-305.49C742.31,-292.53 779.4,-277.68 808.53,-266.02"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="809.16,-268.22 814.35,-263.69 807.47,-263.99 809.16,-268.22"/>
+<text text-anchor="middle" x="784.59" y="-279.48" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">摘要</text>
+</g>
+<g id="context-node14" class="node">
+<title>load</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M684.42,-262.68C684.42,-262.68 560.25,-262.68 560.25,-262.68 554.25,-262.68 548.25,-256.68 548.25,-250.68 548.25,-250.68 548.25,-238.68 548.25,-238.68 548.25,-232.68 554.25,-226.68 560.25,-226.68 560.25,-226.68 684.42,-226.68 684.42,-226.68 690.42,-226.68 696.42,-232.68 696.42,-238.68 696.42,-238.68 696.42,-250.68 696.42,-250.68 696.42,-256.68 690.42,-262.68 684.42,-262.68"/>
+<text text-anchor="middle" x="622.34" y="-238.88" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">skill_load 读取正文</text>
+</g>
+<g id="context-edge13" class="edge">
+<title>skills&#45;&gt;load</title>
+<path fill="none" stroke="#4b6678" stroke-dasharray="5,2" d="M631.01,-305.49C629.38,-294.29 627.55,-281.67 625.99,-270.92"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="628.27,-270.73 625.08,-264.62 623.76,-271.38 628.27,-270.73"/>
+<text text-anchor="middle" x="651.84" y="-279.48" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">模型按需</text>
+</g>
+<g id="context-node6" class="node">
+<title>memory</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M511.92,-359.27C511.92,-359.27 300.75,-359.27 300.75,-359.27 294.75,-359.27 288.75,-353.27 288.75,-347.27 288.75,-347.27 288.75,-325.43 288.75,-325.43 288.75,-319.43 294.75,-313.43 300.75,-313.43 300.75,-313.43 511.92,-313.43 511.92,-313.43 517.92,-313.43 523.92,-319.43 523.92,-325.43 523.92,-325.43 523.92,-347.27 523.92,-347.27 523.92,-353.27 517.92,-359.27 511.92,-359.27"/>
+<text text-anchor="middle" x="406.34" y="-338.05" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">偏好记忆：本门店优先于品牌</text>
+<text text-anchor="middle" x="406.34" y="-323.05" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">确定性排序，按 Token 预算裁剪</text>
+</g>
+<g id="context-node11" class="node">
+<title>three</title>
+<path fill="#e8f4ed" stroke="#8eb9a6" d="M533.3,-188.76C533.3,-188.76 303.38,-188.76 303.38,-188.76 297.38,-188.76 291.38,-182.76 291.38,-176.76 291.38,-176.76 291.38,-164.76 291.38,-164.76 291.38,-158.76 297.38,-152.76 303.38,-152.76 303.38,-152.76 533.3,-152.76 533.3,-152.76 539.3,-152.76 545.3,-158.76 545.3,-164.76 545.3,-164.76 545.3,-176.76 545.3,-176.76 545.3,-182.76 539.3,-188.76 533.3,-188.76"/>
+<text text-anchor="middle" x="418.34" y="-164.96" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">3 · 租户/门店静态画像 + 偏好快照</text>
+</g>
+<g id="context-edge10" class="edge">
+<title>memory&#45;&gt;three</title>
+<path fill="none" stroke="#4b6678" d="M407.98,-312.95C410.21,-282.58 414.17,-228.53 416.5,-196.84"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="418.76,-197.07 416.97,-190.42 414.22,-196.74 418.76,-197.07"/>
+</g>
+<g id="context-node7" class="node">
+<title>history</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M257.55,-114.84C257.55,-114.84 95.13,-114.84 95.13,-114.84 89.13,-114.84 83.13,-108.84 83.13,-102.84 83.13,-102.84 83.13,-90.84 83.13,-90.84 83.13,-84.84 89.13,-78.84 95.13,-78.84 95.13,-78.84 257.55,-78.84 257.55,-78.84 263.55,-78.84 269.55,-84.84 269.55,-90.84 269.55,-90.84 269.55,-102.84 269.55,-102.84 269.55,-108.84 263.55,-114.84 257.55,-114.84"/>
+<text text-anchor="middle" x="176.34" y="-91.04" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">会话历史投影 + 滚动摘要</text>
+</g>
+<g id="context-node12" class="node">
+<title>four</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M517.55,-114.84C517.55,-114.84 319.13,-114.84 319.13,-114.84 313.13,-114.84 307.13,-108.84 307.13,-102.84 307.13,-102.84 307.13,-90.84 307.13,-90.84 307.13,-84.84 313.13,-78.84 319.13,-78.84 319.13,-78.84 517.55,-78.84 517.55,-78.84 523.55,-78.84 529.55,-84.84 529.55,-90.84 529.55,-90.84 529.55,-102.84 529.55,-102.84 529.55,-108.84 523.55,-114.84 517.55,-114.84"/>
+<text text-anchor="middle" x="418.34" y="-91.04" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">4 · 历史和 Compaction 摘要</text>
+</g>
+<g id="context-edge11" class="edge">
+<title>history&#45;&gt;four</title>
+<path fill="none" stroke="#4b6678" d="M269.96,-96.84C277.84,-96.84 288.36,-96.84 298.75,-96.84"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="298.61,-99.12 305.11,-96.84 298.61,-94.57 298.61,-99.12"/>
+</g>
+<g id="context-node8" class="node">
+<title>request</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M254.67,-45.84C254.67,-45.84 12,-45.84 12,-45.84 6,-45.84 0,-39.84 0,-33.84 0,-33.84 0,-12 0,-12 0,-6 6,0 12,0 12,0 254.67,0 254.67,0 260.67,0 266.67,-6 266.67,-12 266.67,-12 266.67,-33.84 266.67,-33.84 266.67,-39.84 260.67,-45.84 254.67,-45.84"/>
+<text text-anchor="middle" x="133.34" y="-24.62" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">当前消息、时点、门店、图片</text>
+<text text-anchor="middle" x="133.34" y="-9.62" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">文档指针由 read_attachment 按需读</text>
+</g>
+<g id="context-node13" class="node">
+<title>five</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M520.92,-40.92C520.92,-40.92 315.75,-40.92 315.75,-40.92 309.75,-40.92 303.75,-34.92 303.75,-28.92 303.75,-28.92 303.75,-16.92 303.75,-16.92 303.75,-10.92 309.75,-4.92 315.75,-4.92 315.75,-4.92 520.92,-4.92 520.92,-4.92 526.92,-4.92 532.92,-10.92 532.92,-16.92 532.92,-16.92 532.92,-28.92 532.92,-28.92 532.92,-34.92 526.92,-40.92 520.92,-40.92"/>
+<text text-anchor="middle" x="418.34" y="-17.12" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">5 · 当轮动态尾注和多模态输入</text>
+</g>
+<g id="context-edge12" class="edge">
+<title>request&#45;&gt;five</title>
+<path fill="none" stroke="#4b6678" d="M266.98,-22.92C276.57,-22.92 286.67,-22.92 295.62,-22.92"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="295.46,-25.2 301.96,-22.92 295.46,-20.65 295.46,-25.2"/>
+</g>
+<g id="context-node9" class="node">
+<title>one</title>
+<path fill="#e8f4ed" stroke="#8eb9a6" d="M947.67,-354.35C947.67,-354.35 771,-354.35 771,-354.35 765,-354.35 759,-348.35 759,-342.35 759,-342.35 759,-330.35 759,-330.35 759,-324.35 765,-318.35 771,-318.35 771,-318.35 947.67,-318.35 947.67,-318.35 953.67,-318.35 959.67,-324.35 959.67,-330.35 959.67,-330.35 959.67,-342.35 959.67,-342.35 959.67,-348.35 953.67,-354.35 947.67,-354.35"/>
+<text text-anchor="middle" x="859.34" y="-330.55" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">1 · 平台安全与 A2UI 协议</text>
+</g>
+<g id="context-edge4" class="edge">
+<title>one&#45;&gt;two</title>
+<path fill="none" stroke="#4b6678" d="M859.34,-318.06C859.34,-304.66 859.34,-285.91 859.34,-270.85"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="861.61,-270.93 859.34,-264.43 857.06,-270.93 861.61,-270.93"/>
+</g>
+<g id="context-edge5" class="edge">
+<title>two&#45;&gt;three</title>
+<path fill="none" stroke="#4b6678" d="M752.3,-226.22C686.02,-215.42 600.94,-201.54 533.25,-190.5"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="533.78,-188.28 526.99,-189.48 533.04,-192.77 533.78,-188.28"/>
+</g>
+<g id="context-edge6" class="edge">
+<title>three&#45;&gt;four</title>
+<path fill="none" stroke="#4b6678" d="M418.34,-152.35C418.34,-143.58 418.34,-132.79 418.34,-123.12"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="420.61,-123.35 418.34,-116.85 416.06,-123.35 420.61,-123.35"/>
+</g>
+<g id="context-node15" class="node">
+<title>digest</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M746.3,-193.68C746.3,-193.68 594.38,-193.68 594.38,-193.68 588.38,-193.68 582.38,-187.68 582.38,-181.68 582.38,-181.68 582.38,-159.84 582.38,-159.84 582.38,-153.84 588.38,-147.84 594.38,-147.84 594.38,-147.84 746.3,-147.84 746.3,-147.84 752.3,-147.84 758.3,-153.84 758.3,-159.84 758.3,-159.84 758.3,-181.68 758.3,-181.68 758.3,-187.68 752.3,-193.68 746.3,-193.68"/>
+<text text-anchor="middle" x="670.34" y="-172.46" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">前 3 层 + 排序工具摘要</text>
+<text text-anchor="middle" x="670.34" y="-157.46" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">计算 stablePrefixHash</text>
+</g>
+<g id="context-edge14" class="edge">
+<title>three&#45;&gt;digest</title>
+<path fill="none" stroke="#4b6678" stroke-dasharray="5,2" d="M545.32,-170.76C555.88,-170.76 566.36,-170.76 574.08,-170.76"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="573.94,-173.04 580.44,-170.76 573.94,-168.49 573.94,-173.04"/>
+</g>
+<g id="context-edge7" class="edge">
+<title>four&#45;&gt;five</title>
+<path fill="none" stroke="#4b6678" d="M418.34,-78.43C418.34,-69.66 418.34,-58.87 418.34,-49.2"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="420.61,-49.43 418.34,-42.93 416.06,-49.43 420.61,-49.43"/>
+</g>
+</g>
+</svg>
+    </div>
+    <figcaption>新会话通过套餐准入并固定员工版本。运行时按版本解析配置，把 Skill 摘要、偏好快照、历史和本轮输入装为五层消息。</figcaption>
+  </figure>
+  <ul class="details">
+      <li>企业版显式定制的员工清单优先。层 3 记忆独立于知识库，按门店与品牌作用域选取。工具结果外溢与历史摘要分别控制内容体积，摘要失败降级为截断摘要。</li>
+      <li>商家会话准入接入 985 套餐读取。Worker 的临时雇佣门禁支持注入套餐、预估价格查询，当前默认装配使用传入权益与默认预估，审批服务按已配置的计量项扣费。</li>
+  </ul>
+  <p class="references"><a href="../../packages/agent-runtime/src/adapters/db-preset-resolver.ts">Preset 解析</a> <a href="../../packages/agent-runtime/src/adapters/db-skill-catalog.ts">Skill 合并</a> <a href="../../packages/agent-runtime/src/adapters/db-memory-slot.ts">偏好裁剪</a> <a href="../../packages/agent-runtime/src/core/context.ts">上下文装配</a></p>
+</section>
+<section id="operations" aria-labelledby="operations-title">
+  <h2 id="operations-title">脱敏回放、Dry-Run Fork、观测与应急控制</h2>
+  <figure>
+    <div class="diagram" role="group" aria-labelledby="operations-title" tabindex="0" style="--minimum-width:855px; --natural-width:1361px">
+<svg role="img" aria-labelledby="operations-svg-title operations-svg-description" width="1125pt" height="348pt"
+ viewBox="0.00 0.00 1125.14 348.12" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<title id="operations-svg-title">脱敏回放、Dry-Run Fork、观测与应急控制</title>
+<desc id="operations-svg-description">平台管理员可读取脱敏归档、派发只读 Fork、查询四维聚合，或通过 Redis 强停指定 Run、熔断租户或数字员工。</desc>
+<g id="operations-page0,1_graph0" class="graph" transform="scale(1 1) rotate(0) translate(10.8 337.32)">
+<title>operations</title>
+<g id="operations-node1" class="node">
+<title>ops</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M720.29,-326.52C720.29,-326.52 535.25,-326.52 535.25,-326.52 529.25,-326.52 523.25,-320.52 523.25,-314.52 523.25,-314.52 523.25,-302.52 523.25,-302.52 523.25,-296.52 529.25,-290.52 535.25,-290.52 535.25,-290.52 720.29,-290.52 720.29,-290.52 726.29,-290.52 732.29,-296.52 732.29,-302.52 732.29,-302.52 732.29,-314.52 732.29,-314.52 732.29,-320.52 726.29,-326.52 720.29,-326.52"/>
+<text text-anchor="middle" x="627.77" y="-302.72" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">管理端 · AgentOpsService</text>
+</g>
+<g id="operations-node2" class="node">
+<title>replay</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M231.54,-239.52C231.54,-239.52 12,-239.52 12,-239.52 6,-239.52 0,-233.52 0,-227.52 0,-227.52 0,-205.68 0,-205.68 0,-199.68 6,-193.68 12,-193.68 12,-193.68 231.54,-193.68 231.54,-193.68 237.54,-193.68 243.54,-199.68 243.54,-205.68 243.54,-205.68 243.54,-227.52 243.54,-227.52 243.54,-233.52 237.54,-239.52 231.54,-239.52"/>
+<text text-anchor="middle" x="121.77" y="-218.3" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">会话回放</text>
+<text text-anchor="middle" x="121.77" y="-203.3" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">读取 PG 会话、Run、审批与 COS</text>
+</g>
+<g id="operations-edge1" class="edge">
+<title>ops&#45;&gt;replay</title>
+<path fill="none" stroke="#4b6678" d="M522.81,-292.69C411.87,-277.01 252.77,-254.52 252.77,-254.52 252.77,-254.52 232.91,-248.92 208.65,-242.08"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="209.33,-239.91 202.45,-240.34 208.09,-244.29 209.33,-239.91"/>
+</g>
+<g id="operations-node3" class="node">
+<title>fork</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M499.91,-239.52C499.91,-239.52 273.62,-239.52 273.62,-239.52 267.62,-239.52 261.62,-233.52 261.62,-227.52 261.62,-227.52 261.62,-205.68 261.62,-205.68 261.62,-199.68 267.62,-193.68 273.62,-193.68 273.62,-193.68 499.91,-193.68 499.91,-193.68 505.91,-193.68 511.91,-199.68 511.91,-205.68 511.91,-205.68 511.91,-227.52 511.91,-227.52 511.91,-233.52 505.91,-239.52 499.91,-239.52"/>
+<text text-anchor="middle" x="386.77" y="-218.3" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">Fork 沙箱</text>
+<text text-anchor="middle" x="386.77" y="-203.3" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">Worker 读取归档并按事件索引切片</text>
+</g>
+<g id="operations-edge2" class="edge">
+<title>ops&#45;&gt;fork</title>
+<path fill="none" stroke="#4b6678" d="M581.02,-290.08C544.94,-276.61 494.52,-257.8 454.09,-242.72"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="454.97,-240.62 448.09,-240.48 453.38,-244.88 454.97,-240.62"/>
+</g>
+<g id="operations-node4" class="node">
+<title>obs</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M713.54,-254.52C713.54,-254.52 542,-254.52 542,-254.52 536,-254.52 530,-248.52 530,-242.52 530,-242.52 530,-190.68 530,-190.68 530,-184.68 536,-178.68 542,-178.68 542,-178.68 713.54,-178.68 713.54,-178.68 719.54,-178.68 725.54,-184.68 725.54,-190.68 725.54,-190.68 725.54,-242.52 725.54,-242.52 725.54,-248.52 719.54,-254.52 713.54,-254.52"/>
+<text text-anchor="middle" x="627.77" y="-233.3" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">四维观测 · 窗口 ≤ 30 天</text>
+<text text-anchor="middle" x="627.77" y="-218.3" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">时延与中断 / 质量与审批</text>
+<text text-anchor="middle" x="627.77" y="-203.3" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">效率与缓存 / 成本与有效率</text>
+<text text-anchor="middle" x="627.77" y="-188.3" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">PG 分别聚合 Run 与审批</text>
+</g>
+<g id="operations-edge3" class="edge">
+<title>ops&#45;&gt;obs</title>
+<path fill="none" stroke="#4b6678" d="M627.77,-290.18C627.77,-282.29 627.77,-272.54 627.77,-262.78"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="630.05,-263 627.77,-256.5 625.5,-263 630.05,-263"/>
+</g>
+<g id="operations-node5" class="node">
+<title>kill</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M868.29,-239.52C868.29,-239.52 755.25,-239.52 755.25,-239.52 749.25,-239.52 743.25,-233.52 743.25,-227.52 743.25,-227.52 743.25,-205.68 743.25,-205.68 743.25,-199.68 749.25,-193.68 755.25,-193.68 755.25,-193.68 868.29,-193.68 868.29,-193.68 874.29,-193.68 880.29,-199.68 880.29,-205.68 880.29,-205.68 880.29,-227.52 880.29,-227.52 880.29,-233.52 874.29,-239.52 868.29,-239.52"/>
+<text text-anchor="middle" x="811.77" y="-218.3" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">单 Run 强停</text>
+<text text-anchor="middle" x="811.77" y="-203.3" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">Redis 标记与通知</text>
+</g>
+<g id="operations-edge4" class="edge">
+<title>ops&#45;&gt;kill</title>
+<path fill="none" stroke="#4b6678" d="M663.25,-290.18C690.43,-276.9 728.37,-258.36 759.09,-243.34"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="759.73,-245.56 764.57,-240.67 757.73,-241.48 759.73,-245.56"/>
+</g>
+<g id="operations-node6" class="node">
+<title>breaker</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M1058.04,-239.52C1058.04,-239.52 937.5,-239.52 937.5,-239.52 931.5,-239.52 925.5,-233.52 925.5,-227.52 925.5,-227.52 925.5,-205.68 925.5,-205.68 925.5,-199.68 931.5,-193.68 937.5,-193.68 937.5,-193.68 1058.04,-193.68 1058.04,-193.68 1064.04,-193.68 1070.04,-199.68 1070.04,-205.68 1070.04,-205.68 1070.04,-227.52 1070.04,-227.52 1070.04,-233.52 1064.04,-239.52 1058.04,-239.52"/>
+<text text-anchor="middle" x="997.77" y="-218.3" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">租户 / Preset 熔断</text>
+<text text-anchor="middle" x="997.77" y="-203.3" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">Redis 开关</text>
+</g>
+<g id="operations-edge5" class="edge">
+<title>ops&#45;&gt;breaker</title>
+<path fill="none" stroke="#4b6678" d="M713.92,-290.09C790.28,-274.64 889.77,-254.52 889.77,-254.52 889.77,-254.52 905.59,-249.11 925.11,-242.44"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="925.61,-244.67 931.02,-240.42 924.14,-240.37 925.61,-244.67"/>
+</g>
+<g id="operations-node7" class="node">
+<title>view</title>
+<path fill="#e8f4ed" stroke="#8eb9a6" d="M171.16,-135.18C171.16,-135.18 72.38,-135.18 72.38,-135.18 66.37,-135.18 60.37,-129.18 60.37,-123.18 60.37,-123.18 60.37,-101.34 60.37,-101.34 60.37,-95.34 66.37,-89.34 72.37,-89.34 72.37,-89.34 171.16,-89.34 171.16,-89.34 177.16,-89.34 183.16,-95.34 183.16,-101.34 183.16,-101.34 183.16,-123.18 183.16,-123.18 183.16,-129.18 177.16,-135.18 171.16,-135.18"/>
+<text text-anchor="middle" x="121.77" y="-113.96" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">返回脱敏时间轴</text>
+<text text-anchor="middle" x="121.77" y="-98.96" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">记录管理审计</text>
+</g>
+<g id="operations-edge6" class="edge">
+<title>replay&#45;&gt;view</title>
+<path fill="none" stroke="#4b6678" d="M121.77,-193.39C121.77,-178.64 121.77,-159.1 121.77,-143.01"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="124.05,-143.44 121.77,-136.94 119.5,-143.44 124.05,-143.44"/>
+</g>
+<g id="operations-node8" class="node">
+<title>sandbox</title>
+<path fill="#e8f4ed" stroke="#8eb9a6" d="M483.79,-142.68C483.79,-142.68 289.75,-142.68 289.75,-142.68 283.75,-142.68 277.75,-136.68 277.75,-130.68 277.75,-130.68 277.75,-93.84 277.75,-93.84 277.75,-87.84 283.75,-81.84 289.75,-81.84 289.75,-81.84 483.79,-81.84 483.79,-81.84 489.79,-81.84 495.79,-87.84 495.79,-93.84 495.79,-93.84 495.79,-130.68 495.79,-130.68 495.79,-136.68 489.79,-142.68 483.79,-142.68"/>
+<text text-anchor="middle" x="386.77" y="-121.46" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">平台租户上下文 · dryRun</text>
+<text text-anchor="middle" x="386.77" y="-106.46" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">只读归档、空指标/SSE 适配器</text>
+<text text-anchor="middle" x="386.77" y="-91.46" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">拦截声明为外部写的工具</text>
+</g>
+<g id="operations-edge7" class="edge">
+<title>fork&#45;&gt;sandbox</title>
+<path fill="none" stroke="#4b6678" d="M386.77,-193.39C386.77,-180.89 386.77,-164.96 386.77,-150.59"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="389.05,-150.82 386.77,-144.32 384.5,-150.82 389.05,-150.82"/>
+</g>
+<g id="operations-node9" class="node">
+<title>abort</title>
+<path fill="#fff3ed" stroke="#ce9a84" d="M889.91,-135.18C889.91,-135.18 705.62,-135.18 705.62,-135.18 699.62,-135.18 693.62,-129.18 693.62,-123.18 693.62,-123.18 693.62,-101.34 693.62,-101.34 693.62,-95.34 699.62,-89.34 705.62,-89.34 705.62,-89.34 889.91,-89.34 889.91,-89.34 895.91,-89.34 901.91,-95.34 901.91,-101.34 901.91,-101.34 901.91,-123.18 901.91,-123.18 901.91,-129.18 895.91,-135.18 889.91,-135.18"/>
+<text text-anchor="middle" x="797.77" y="-113.96" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">Worker AbortSignal</text>
+<text text-anchor="middle" x="797.77" y="-98.96" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">ADMIN_KILLED · 收尾清队</text>
+</g>
+<g id="operations-edge9" class="edge">
+<title>kill&#45;&gt;abort</title>
+<path fill="none" stroke="#4b6678" d="M808.73,-193.39C806.71,-178.64 804.04,-159.1 801.84,-143.01"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="804.14,-143.05 801.01,-136.92 799.63,-143.67 804.14,-143.05"/>
+</g>
+<g id="operations-node10" class="node">
+<title>guard</title>
+<path fill="#fff3ed" stroke="#ce9a84" d="M1091.54,-135.18C1091.54,-135.18 932,-135.18 932,-135.18 926,-135.18 920,-129.18 920,-123.18 920,-123.18 920,-101.34 920,-101.34 920,-95.34 926,-89.34 932,-89.34 932,-89.34 1091.54,-89.34 1091.54,-89.34 1097.54,-89.34 1103.54,-95.34 1103.54,-101.34 1103.54,-101.34 1103.54,-123.18 1103.54,-123.18 1103.54,-129.18 1097.54,-135.18 1091.54,-135.18"/>
+<text text-anchor="middle" x="1011.77" y="-113.96" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">入口与 Worker 步前复检</text>
+<text text-anchor="middle" x="1011.77" y="-98.96" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">阻止发起或继续推理</text>
+</g>
+<g id="operations-edge10" class="edge">
+<title>breaker&#45;&gt;guard</title>
+<path fill="none" stroke="#4b6678" d="M1000.81,-193.39C1002.83,-178.64 1005.5,-159.1 1007.7,-143.01"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="1009.91,-143.67 1008.53,-136.92 1005.4,-143.05 1009.91,-143.67"/>
+</g>
+<g id="operations-node11" class="node">
+<title>result</title>
+<path fill="#e8f4ed" stroke="#8eb9a6" d="M521.66,-45.84C521.66,-45.84 251.88,-45.84 251.88,-45.84 245.88,-45.84 239.87,-39.84 239.87,-33.84 239.87,-33.84 239.87,-12 239.87,-12 239.87,-6 245.87,0 251.87,0 251.87,0 521.66,0 521.66,0 527.66,0 533.66,-6 533.66,-12 533.66,-12 533.66,-33.84 533.66,-33.84 533.66,-39.84 527.66,-45.84 521.66,-45.84"/>
+<text text-anchor="middle" x="386.77" y="-24.62" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">同步返回脱敏输出、事件、拦截记录、用量</text>
+<text text-anchor="middle" x="386.77" y="-9.62" font-family="Hiragino Sans GB" font-size="14.00" fill="#17354a">平台租户模型计费，管理端追加审计</text>
+</g>
+<g id="operations-edge8" class="edge">
+<title>sandbox&#45;&gt;result</title>
+<path fill="none" stroke="#4b6678" d="M386.77,-81.69C386.77,-72.82 386.77,-63.09 386.77,-54.18"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="389.05,-54.29 386.77,-47.79 384.5,-54.29 389.05,-54.29"/>
+</g>
+</g>
+</svg>
+    </div>
+    <figcaption>平台管理员可读取脱敏归档、派发只读 Fork、查询四维聚合，或通过 Redis 强停指定 Run、熔断租户或数字员工。</figcaption>
+  </figure>
+  <ul class="details">
+      <li>Fork 的 fromStepIndex 在当前代码中作为事件切片边界。Fork 复用模型运行时，采用平台租户上下文。工具拦截以 isWriteExternal 声明为准。</li>
+      <li>Job Worker 周期标记超期审批。清扫僵尸 Run 时先核对 Redis 会话锁，Run 超时且已失去锁才收敛为失败。</li>
+  </ul>
+  <p class="references"><a href="../../apps/api/src/modules/agent/agent-ops.service.ts">平台运维服务</a> <a href="../../packages/agent-runtime/src/adapters/session-replay.ts">回放适配器</a> <a href="../../packages/agent-runtime/src/adapters/fork-sandbox.ts">Fork 沙箱</a> <a href="../../packages/db/src/repositories/agent-observability.repo.ts">PG 观测查询</a></p>
+</section>
+<footer>
+  <p>实线表示调用、读取或推进方向。虚线表示独立调用入口、续接路径或异步关联。蓝色为接入和编排，绿色为执行，暖黄色为共享状态和决策，橙色为中止或失败分支。</p>
+  <p>图使用 Graphviz 生成，SVG 内嵌在本页。<a href="agent-runtime.dot">可编辑原稿</a></p>
+</footer>
+</details>
+<details class="archive-detail prompts"><summary>查看 ImageGen 复刻提示词</summary>
+<pre>Use case: infographic-diagram. Edit target: the reference image is the exact, complete internal software architecture diagram under review. Render a precise high-fidelity raster edition of this reference. It represents the actual connections and boundaries in production source code, so enforce pixel-perfect topology and text fidelity. Preserve all spatial positions, boxes, line styles and weights, arrowhead number and direction, connector port locations, gaps at line crossings, and every word, word order, punctuation, and technical acronym. The entire full-page composition must be visible, including top legend and bottom state layer. Preserve the flat white background, subtle blue-tinted process boundaries, dark blue text, green stream lines, amber governance paths, thin strokes, and wide landscape 3:2 crop. Finish like a flat engineering schematic with sharp aligned shapes and highly readable labels. Keep Simplified Chinese labels verbatim and retain the exact text &quot;apps/api&quot;, &quot;apps/agent-worker&quot;, &quot;@lingshu/agent-runtime&quot;, &quot;Dispatch / Resume&quot;, &quot;AgentSseStreamHub&quot;, &quot;Last-Event-ID&quot;, &quot;PostgreSQL&quot;, &quot;腾讯云 COS&quot;, &quot;JSONL.zstd&quot; and all remaining text. The role of the image is an exact technical reproduction. Do not redesign, simplify, reinterpret, add cards, change color semantics, summarize, omit, invent arrows or labels, change line positions, apply decoration, add a PPT frame, or convert into a dark poster. High-resolution print-ready copy.</pre>
+</details>
+</main>
+</body>
+</html>
