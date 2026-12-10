@@ -22,7 +22,9 @@ import {
 import { persistRunMetrics, prepareRunContext } from './engine-prepare.js';
 import { HarnessGuardTracker } from './guard.js';
 import { AgentPluginPipeline, type AgentHarnessPlugin, type RunPluginContext } from './plugin.js';
+import { buildTempHireSuspendResult, evaluateTempHireEntryGate } from './resume-handler.js';
 import { createRunScope } from './run-scope.js';
+import type { TempHireGatePort } from './hitl-types.js';
 import { executeAgentStepLoop, type StepLoopCounters } from './step-loop.js';
 import type { CoreToolPlane } from './tool-plane.js';
 import type {
@@ -53,6 +55,7 @@ export interface AgentRuntimeEngineDeps {
   readonly skillCatalog?: SkillCatalogPort;
   readonly memorySlot?: MemorySlotPort;
   readonly tenantProfile?: TenantProfilePort;
+  readonly tempHireGate?: TempHireGatePort;
   readonly plugins?: readonly AgentHarnessPlugin[];
   readonly maxHistoryTokens?: number;
   readonly keepRecentMessages?: number;
@@ -87,7 +90,7 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
   async function executeRun(input: ExecuteAgentRunInput): Promise<ExecuteAgentRunResult> {
     const startedAtMs = Date.now();
     const agentCode = input.agentCode ?? AGENT_KERNEL_INVARIANTS.DEFAULT_AGENT_CODE;
-    const preset = await presetResolver.resolve(input.ctx, agentCode);
+    const preset = await presetResolver.resolve(input.ctx, agentCode, { pinnedVersion: input.presetVersion });
     const policy = resolveHarnessRunPolicy({ ...preset.harnessPolicy, ...input.policy });
     const scope = createRunScope({
       tenantContext: input.ctx,
@@ -112,9 +115,12 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
     let stablePrefixHash = '';
 
     try {
-      if (await deps.coordination.isCancelled(input.ctx.tenantId, input.runId)) {
-        scope.abortWithReason('USER_ABORTED');
-      }
+      const initialCancelReason = deps.coordination.getCancelReason
+        ? await deps.coordination.getCancelReason(input.ctx.tenantId, input.runId)
+        : (await deps.coordination.isCancelled(input.ctx.tenantId, input.runId))
+          ? 'USER_ABORTED'
+          : null;
+      if (initialCancelReason) scope.abortWithReason(initialCancelReason);
 
       const loaded = await deps.archiveStore.loadSessionArchive(input.ctx.tenantId, input.sessionId);
       counters.archiveVersion = loaded.archiveVersion;
@@ -147,9 +153,33 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
         availableTools: deps.toolPlane.getToolDefinitions(preset.allowedTools),
         loopMessages: [],
         stablePrefixHash: '',
-        state: new Map(),
+        state: new Map<string, unknown>(
+          preset.hitlActionOverrides ? [['hitlActionOverrides', preset.hitlActionOverrides]] : [],
+        ),
       };
       await pluginPipeline.runBeforeRun(pluginCtx);
+
+      const tempHireSuspend = await evaluateTempHireEntryGate({
+        tempHireGate: deps.tempHireGate, input, agentCode, sink, pushEvent,
+      });
+      if (tempHireSuspend) {
+        counters.hitlApprovalId = tempHireSuspend.suspendedApprovalId;
+        pushEvent('turn/end', { runId: input.runId, turnEndReason: 'HITL_SUSPENDED', hitlApprovalId: tempHireSuspend.suspendedApprovalId });
+        if (!scope.isLockLost()) {
+          await deps.archiveStore.saveSessionCheckpoint(input.ctx, {
+            sessionId: input.sessionId, runId: input.runId, header: loaded.header,
+            inheritedEventCount: loaded.inheritedEventCount, events, expectedVersion: counters.archiveVersion,
+            previousArchiveFileId: counters.archiveFileId, skipLockCheck: input.skipLockCheck,
+          });
+        }
+        await persistRunMetrics({
+          metricsRecorder: deps.metricsRecorder, input, counters, guard, startedAtMs,
+          status: 'COMPLETED', turnEndReason: 'HITL_SUSPENDED', abortTiming: null, errorCode: null,
+        });
+        const suspendRes = buildTempHireSuspendResult(input, tempHireSuspend.suspendedApprovalId);
+        await pluginPipeline.runAfterRun(pluginCtx, suspendRes);
+        return suspendRes;
+      }
 
       const prepared = await prepareRunContext({
         pluginCtx,
@@ -157,6 +187,7 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
         preset,
         loadedEvents: loaded.events,
         llmPort: deps.llmPort,
+        toolPlane: deps.toolPlane,
         skillCatalog,
         memorySlot,
         tenantProfile,
@@ -222,7 +253,7 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
       const finalStatus: 'COMPLETED' | 'ABORTED' | 'FAILED' =
         turnEndReason === 'COMPLETED' || turnEndReason === 'HITL_SUSPENDED'
           ? 'COMPLETED'
-          : turnEndReason === 'USER_ABORTED'
+          : turnEndReason === 'USER_ABORTED' || turnEndReason === 'ADMIN_KILLED'
             ? 'ABORTED'
             : 'FAILED';
 

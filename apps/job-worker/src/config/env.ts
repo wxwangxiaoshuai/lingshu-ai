@@ -46,6 +46,8 @@ export const JobWorkerEnvSchema = z
     CREDIT_LOW_BALANCE_THRESHOLD_POINTS: z.coerce.number().int().min(0).optional(),
     MODEL_CREDENTIAL_SECRET: z.string().min(16).default(DEV_MODEL_CREDENTIAL_SECRET),
     MODEL_RUNTIME_WEBHOOK_BASE_URL: z.string().trim().optional(),
+    /** 任务进程回源控制面的内部地址。本地 mock 存储签发的是相对路径，必须补成这个源站才能下载文档。 */
+    API_INTERNAL_BASE_URL: z.string().trim().url().optional(),
   })
   .superRefine((data, ctx) => {
     const requireNonEmpty = (key: keyof typeof data, scopeLabel: string) => {

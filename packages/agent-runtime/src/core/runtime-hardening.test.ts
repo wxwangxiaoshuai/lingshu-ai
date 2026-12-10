@@ -243,7 +243,7 @@ describe('972 Hardening Core & Adapter Regression Suite (H-01 ~ H-13)', () => {
       createStreamSink: () => sink,
       presetResolver: {
         async resolve() {
-          return { agentCode: 'orchestrator', prompt: 'test', allowedTools: ['send_campaign'] };
+          return { agentCode: 'orchestrator', presetVersion: 1, prompt: 'test', allowedTools: ['send_campaign'] };
         },
       },
       logger: silentLogger,
@@ -447,7 +447,7 @@ describe('972 Hardening Core & Adapter Regression Suite (H-01 ~ H-13)', () => {
       },
       metricsRecorder: { async completeRun() {} },
       createStreamSink: () => createRecordingSink().sink,
-      presetResolver: { async resolve() { return { agentCode: 'orchestrator', prompt: 'p', allowedTools: ['noop'] }; } },
+      presetResolver: { async resolve() { return { agentCode: 'orchestrator', presetVersion: 1, prompt: 'p', allowedTools: ['noop'] }; } },
       logger: silentLogger,
     });
 
@@ -686,7 +686,7 @@ describe('972 Hardening Core & Adapter Regression Suite (H-01 ~ H-13)', () => {
       },
       metricsRecorder: { async completeRun() {} },
       createStreamSink: () => sink,
-      presetResolver: { async resolve() { return { agentCode: 'orchestrator', prompt: 'p', allowedTools: ['send_notice'] }; } },
+      presetResolver: { async resolve() { return { agentCode: 'orchestrator', presetVersion: 1, prompt: 'p', allowedTools: ['send_notice'] }; } },
       plugins: [
         {
           name: 'test-hitl-plugin',

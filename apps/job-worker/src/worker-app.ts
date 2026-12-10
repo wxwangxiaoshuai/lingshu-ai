@@ -52,6 +52,7 @@ import {
 } from '@lingshu/kb';
 import { createKbWorkerHandlers } from './handlers/kb-handlers.js';
 import { createAgentZombieRunSweepJob } from './handlers/agent-zombie-sweep.js';
+import { createHitlApprovalExpiryJob } from './handlers/hitl-approval-expiry.handler.js';
 import {
   createModelBillingAdapter,
   createModelFileResolverAdapter,
@@ -173,7 +174,13 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
       }),
     );
   } else {
-    storageRegistry.register(createMockTencentCosAdapter().adapter);
+    const apiOrigin = (env.API_INTERNAL_BASE_URL ?? 'http://127.0.0.1:3000').replace(/\/$/, '');
+    storageRegistry.register(
+      createMockTencentCosAdapter({
+        baseDownloadUrl: `${apiOrigin}/api/v1/public/storage/mock-download`,
+        baseUploadUrl: `${apiOrigin}/api/v1/public/storage/mock-upload`,
+      }).adapter,
+    );
   }
 
   // 2. 装配 4 组共 9 项周期守护任务（全部具备系统级非阻塞锁）
@@ -363,6 +370,7 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
     fileQueryPort,
     tokenizer: kbTokenizer,
     logger,
+    internalApiOrigin: (env.API_INTERNAL_BASE_URL ?? 'http://127.0.0.1:3000').replace(/\/$/, ''),
   });
   const kbReindexService = createKbReindexService({
     db: dbPool.db,
@@ -381,6 +389,12 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
   const agentZombieRunSweepJob = createAgentZombieRunSweepJob({
     db: dbPool.db,
     redis: redisGeneral.client,
+    logger,
+  });
+  const hitlApprovalExpiryJob = createHitlApprovalExpiryJob({
+    db: dbPool.db,
+    redis: redisGeneral.client,
+    lock,
     logger,
   });
 
@@ -460,6 +474,13 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
       (ctx) => {
         const p = extractMaintenancePayload(ctx.envelope.payload);
         return agentZombieRunSweepJob.runOnce({ batchSize: p.batchSize });
+      },
+    ],
+    [
+      MAINTENANCE_JOB_NAMES.AGENT_HITL_APPROVAL_EXPIRY,
+      (ctx) => {
+        const p = extractMaintenancePayload(ctx.envelope.payload);
+        return hitlApprovalExpiryJob.runOnce({ batchSize: p.batchSize });
       },
     ],
   ]);

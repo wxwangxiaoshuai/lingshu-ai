@@ -9,12 +9,14 @@ import {
   type HandoffId,
   type HandoffPacket,
   type HarnessRunPolicyInput,
+  type HitlLevel,
   type SessionId,
   type StoreId,
   type TenantContext,
   type TenantId,
   type TraceId,
 } from '@lingshu/shared';
+import type { HitlCheckpointRef } from '../core/hitl-types.js';
 
 /** 无头后台唤醒端口（供 W2-6 Handoff、未来企微私域通道、job-worker 复用） */
 export interface AgentSessionLauncherPort {
@@ -75,6 +77,9 @@ export interface HitlEvaluateInput {
   readonly toolCallId: string;
   readonly toolName: string;
   readonly args: unknown;
+  /** 当前 Preset 动作级 HITL 覆写与挂起检查点引用 */
+  readonly hitlActionOverrides?: Readonly<Record<string, HitlLevel>>;
+  readonly checkpointRef?: HitlCheckpointRef;
 }
 
 /** 预留给 W2-5b（971）HITL 人工审批门禁挂点 */
@@ -82,30 +87,36 @@ export interface HitlGatePort {
   evaluateBeforeTool(input: HitlEvaluateInput): Promise<HitlBeforeToolDecision>;
 }
 
-/** 数字员工人设解析结果（H-14 升级，供 971 版本锁定与模型档位路由） */
+/** 数字员工人设解析结果（DR-11：统一 number 版本号，补齐绑定 Skill 与动作级 HITL 覆写） */
 export interface ResolvedAgentPreset {
   readonly agentCode: string;
-  readonly presetVersion?: string;
+  readonly presetVersion: number;
   readonly prompt: string;
   readonly allowedTools: readonly string[];
+  readonly boundSkillCodes?: readonly string[];
   readonly harnessPolicy?: HarnessRunPolicyInput;
+  readonly hitlActionOverrides?: Readonly<Record<string, HitlLevel>>;
   readonly modelProfileKey?: string;
 }
 
-/** 预留给 W2-5b（971）数字员工人设解析挂点 */
+/** 数字员工人设解析挂点 */
 export interface PresetResolverPort {
   resolve(
     ctx: TenantContext,
     agentCode: string,
-    opts?: { readonly pinnedVersion?: string },
+    opts?: { readonly pinnedVersion?: number },
   ): Promise<ResolvedAgentPreset>;
   /** 可选白名单/存在性校验（供会话创建入口校验 agentCode 合法性） */
   exists?(ctx: TenantContext, agentCode: string): Promise<boolean>;
 }
 
-/** 预留给 W2-5b（971）三层 Skill 目录注入挂点 */
+/** 三层 Skill 目录注入挂点 */
 export interface SkillCatalogPort {
-  buildCatalogSummary(ctx: TenantContext, agentCode: string): Promise<string | undefined>;
+  buildCatalogSummary(
+    ctx: TenantContext,
+    agentCode: string,
+    opts?: { readonly boundSkillCodes?: readonly string[] },
+  ): Promise<string | undefined>;
 }
 
 /** 预留给 W2-5b（971）L3 长期记忆注入挂点 */
@@ -180,9 +191,9 @@ export function createDefaultPresetResolverPort(): PresetResolverPort {
     async resolve(_ctx, agentCode) {
       return {
         agentCode: agentCode || 'orchestrator',
-        presetVersion: 'v1',
+        presetVersion: 1,
         prompt: DEFAULT_ORCHESTRATOR_PROMPT,
-        allowedTools: ['kb_search', 'compliance_check', 'compliance_rewrite', 'read_attachment'],
+        allowedTools: ['kb_search', 'compliance_check', 'compliance_rewrite', 'read_attachment', 'skill_load'],
         modelProfileKey: 'chat.default',
       };
     },

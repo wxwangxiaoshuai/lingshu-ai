@@ -1,5 +1,9 @@
 import { z } from 'zod';
 import {
+  HitlEditableFieldSchema,
+  HitlProgressiveTrustSignalSchema,
+} from './hitl-handoff.js';
+import {
   A2UIBindableBooleanSchema,
   A2UIBindableNumberSchema,
   A2UIBindableStringSchema,
@@ -107,10 +111,29 @@ export const A2UI_BASIC_COMPONENT_SCHEMAS: Readonly<Record<A2UIBasicComponentNam
 /** lingshu.business 7 张 server_only 强事务业务卡 Props Schema */
 export const A2UI_BUSINESS_COMPONENT_SCHEMAS: Readonly<Record<A2UIBusinessComponentName, z.ZodTypeAny>> = {
   step_rail: z.object({ steps: z.array(z.object({ key: z.string(), label: z.string(), status: z.enum(['pending', 'running', 'done', 'error']) })).min(1) }).strict(),
-  hitl_approval: z.object({ approvalId: z.string().startsWith('hitl_'), level: z.enum(['L1_AUTO', 'L2_INLINE_CONFIRM', 'L3_STRONG_APPROVAL']), title: z.string(), summary: z.string(), estimatedCreditPoints: A2UIBindableNumberSchema.optional() }).strict(),
+  hitl_approval: z
+    .object({
+      approvalId: z.string().startsWith('hitl_'),
+      level: z.enum(['L1_AUTO', 'L2_INLINE_CONFIRM', 'L3_STRONG_APPROVAL']),
+      title: z.string(),
+      summary: z.string(),
+      estimatedCreditPoints: A2UIBindableNumberSchema.optional(),
+      editableFields: z.array(HitlEditableFieldSchema).max(20).optional(),
+      progressiveTrust: HitlProgressiveTrustSignalSchema.optional(),
+    })
+    .strict(),
   compliance_rewrite: z.object({ decision: z.enum(['PASS', 'WARN', 'BLOCK']), blockCount: z.number().int().min(0), warnCount: z.number().int().min(0), affectedFields: z.array(z.string()), dataPath: z.string().startsWith('/').default('/compliance') }).strict(),
   credit_insufficient: z.object({ requiredPoints: z.number().int().min(0), availablePoints: z.number().int().min(0), suggestedSkuCode: z.string().optional() }).strict(),
-  temp_hire_confirm: z.object({ handoffId: z.string().startsWith('hnd_'), agentCode: z.string().min(1), agentName: z.string().min(1), estimatedCreditPoints: z.number().int().min(0) }).strict(),
+  temp_hire_confirm: z
+    .object({
+      approvalId: z.string().startsWith('hitl_'),
+      handoffId: z.string().startsWith('hnd_').optional(),
+      agentCode: z.string().min(1),
+      agentName: z.string().min(1),
+      estimatedCreditPoints: z.number().int().min(0),
+      sessionScoped: z.boolean().optional(),
+    })
+    .strict(),
   lead_handoff: z.object({ handoffId: z.string().startsWith('hnd_'), fromAgentCode: z.string(), toAgentCode: z.string(), summary: z.string() }).strict(),
   content_preview: z.object({ channel: z.string().min(1), title: A2UIBindableStringSchema.optional(), body: A2UIBindableStringSchema, complianceDecision: z.enum(['PASS', 'WARN', 'BLOCK']).optional() }).strict(),
 };

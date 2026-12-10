@@ -1,0 +1,488 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>分级 HITL 挂起恢复、可配置数字员工/技能/偏好记忆与回放观测（W2-5b）技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#sec-arch">设计原则与架构</a>
+        <a href="#sec-db">数据结构</a>
+        <a href="#sec-flow">核心数据流</a>
+        <a href="#sec-api">双域接口与模块</a>
+        <a href="#sec-code">变更与核心代码</a>
+        <a href="#sec-summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">分级 HITL 挂起恢复、可配置数字员工/技能/偏好记忆与回放观测（W2-5b）</h1>
+          <p class="hero-lead">承接 972 独立多租户 <code>@lingshu/agent-runtime</code> 四层底座与 <code>AgentHarnessPlugin</code> 管线，落地跨无状态实例 HITL 挂起与行内改稿复检、100% 数据驱动数字员工与套餐实时联动、三层 Skill 按需披露、层 3 缓存稳定 L3 偏好记忆，以及 COS 脱敏回放、只读隔离 Dry-Run Fork 沙箱、4 维实时观测与秒级 Kill Switch。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 640 240" width="100%" height="auto" role="img" aria-label="W2-5b 治理与进化闭环架构关系图">
+              <defs>
+                <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--doc-brand)"/>
+                </marker>
+              </defs>
+              <rect x="16" y="18" width="170" height="84" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.8"/>
+              <text x="101" y="44" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">分级 HITL 引擎</text>
+              <text x="101" y="65" text-anchor="middle" fill="var(--doc-text)" font-size="11" opacity="0.8">挂起释锁 · 行内改稿复检</text>
+              <text x="101" y="83" text-anchor="middle" fill="var(--doc-text)" font-size="11" opacity="0.8">代批背书 · 渐进授权 · 临雇</text>
+
+              <rect x="235" y="18" width="170" height="84" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.8"/>
+              <text x="320" y="44" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">@lingshu/agent-runtime 内核</text>
+              <text x="320" y="65" text-anchor="middle" fill="var(--doc-text)" font-size="11" opacity="0.8">ToolPlane · 5层Cache · Plugin</text>
+              <text x="320" y="83" text-anchor="middle" fill="var(--doc-text)" font-size="11" opacity="0.8">QUEUE_COALESCE · Dry-Run</text>
+
+              <rect x="454" y="18" width="170" height="84" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.8"/>
+              <text x="539" y="44" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">回放 · 观测 · Kill Switch</text>
+              <text x="539" y="65" text-anchor="middle" fill="var(--doc-text)" font-size="11" opacity="0.8">COS 脱敏回放 · Fork 沙箱</text>
+              <text x="539" y="83" text-anchor="middle" fill="var(--doc-text)" font-size="11" opacity="0.8">4维索引聚合 · 秒级强停/熔断</text>
+
+              <rect x="48" y="142" width="166" height="76" rx="10" fill="none" stroke="var(--doc-text)" stroke-opacity="0.45" stroke-width="1.4"/>
+              <text x="131" y="168" text-anchor="middle" fill="var(--doc-text)" font-size="12.5" font-weight="600">数据驱动 Preset</text>
+              <text x="131" y="188" text-anchor="middle" fill="var(--doc-text)" font-size="11" opacity="0.78">灰度分桶 · 代际保留</text>
+              <text x="131" y="205" text-anchor="middle" fill="var(--doc-text)" font-size="11" opacity="0.78">套餐实时双向联动</text>
+
+              <rect x="237" y="142" width="166" height="76" rx="10" fill="none" stroke="var(--doc-text)" stroke-opacity="0.45" stroke-width="1.4"/>
+              <text x="320" y="168" text-anchor="middle" fill="var(--doc-text)" font-size="12.5" font-weight="600">三层 Skill Plane</text>
+              <text x="320" y="188" text-anchor="middle" fill="var(--doc-text)" font-size="11" opacity="0.78">租户 &gt; 行业 &gt; 平台(locked)</text>
+              <text x="320" y="205" text-anchor="middle" fill="var(--doc-text)" font-size="11" opacity="0.78">层2目录 + skill_load 按需</text>
+
+              <rect x="426" y="142" width="166" height="76" rx="10" fill="none" stroke="var(--doc-text)" stroke-opacity="0.45" stroke-width="1.4"/>
+              <text x="509" y="168" text-anchor="middle" fill="var(--doc-text)" font-size="12.5" font-weight="600">L3 偏好记忆</text>
+              <text x="509" y="188" text-anchor="middle" fill="var(--doc-text)" font-size="11" opacity="0.78">品牌/门店双作用域隔离</text>
+              <text x="509" y="205" text-anchor="middle" fill="var(--doc-text)" font-size="11" opacity="0.78">层3静态快照 1000 Token</text>
+
+              <line x1="186" y1="60" x2="233" y2="60" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arr)"/>
+              <line x1="405" y1="60" x2="452" y2="60" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arr)"/>
+              <line x1="131" y1="142" x2="285" y2="104" stroke="var(--doc-brand)" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arr)"/>
+              <line x1="320" y1="142" x2="320" y2="104" stroke="var(--doc-brand)" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arr)"/>
+              <line x1="509" y1="142" x2="355" y2="104" stroke="var(--doc-brand)" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arr)"/>
+            </svg>
+          </div>
+          <figcaption>W2-5b 六大治理与进化能力沿 972 Extension Ports 与 AgentHarnessPlugin 零侵入装配至 @lingshu/agent-runtime</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="sec-arch">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>对齐 972 四层架构与零耦合内核</strong>：严格遵循 <code>packages/agent-runtime/src/{core,coordination,adapters,ports}</code> 边界与单文件 ≤ 300 行红线（拆出 <code>core/resume-handler.ts</code>、<code>core/hitl-types.ts</code>、<code>coordination/circuit-breaker.ts</code>、<code>adapters/circuit-breaker.plugin.ts</code>、<code>adapters/fork-sandbox.ts</code>），实现 <code>HitlGatePort</code>、<code>PresetResolverPort</code>（<code>presetVersion: number</code>）、<code>SkillCatalogPort</code>、<code>MemorySlotPort</code> 四个生产级 Adapter 并平滑接入 <code>core/context.ts</code> 与 <code>AgentHarnessPlugin</code>。</li>
+            <li><strong>严格无状态与真机中间件</strong>：审批挂起态、渐进授权计数、临时雇佣单会话授权全部持久化至 PostgreSQL；单 Run 强停与租户/Preset 实时熔断基于 Redis 同步，进程内存零业务状态。</li>
+            <li><strong>四重多租户防线</strong>：所有新增租户表强制 <code>tenant_id NOT NULL</code> + <code>FORCE RLS</code> + 显式 <code>tenantId</code> 入参 + 零物理外键；<code>agent_skills</code> 平台/行业共享行统一归属 <code>PLATFORM_TENANT_ID</code>，双事务查询合并；管理端跨租户读写强制 <code>*Platform</code> + <code>PlatformTx</code>。</li>
+            <li><strong>Prompt Cache 字节级稳定</strong>：层 2 Skill 目录按 <code>skillCode</code> ASCII 升序稳定输出，层 3 偏好记忆按“当前门店 &gt; 品牌级、静态权重降序、ID 升序”确定性裁剪，严禁混入时间戳或实时衰减分值。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>双域 API、业务编排层、无状态 Worker 与共享中间件依赖边界</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart TB
+    accTitle: W2-5b 整体分层架构与模块依赖
+    subgraph Entry["接入层（物理双域隔离）"]
+        MAPI["/api/v1/merchant/agent/*&lt;br/&gt;审批/裁决 · 可用员工 · 私有Skill · 偏好记忆 · 渐进授权"]
+        AAPI["/api/v1/admin/agent/*&lt;br/&gt;Preset灰度/回滚 · 平台/行业Skill · 回放/Fork · 4维观测 · Kill Switch"]
+    end
+    subgraph Core["编排与领域层（apps/api/src/modules/agent）"]
+        HitlSvc["AgentHitlService&lt;br/&gt;裁决 · Zod+DFA复检 · diff · 临时雇佣扣费 · Resume"]
+        PresetSvc["AgentPresetService&lt;br/&gt;版本状态机 · 确定性灰度 · 套餐实时联动"]
+        SkillMemSvc["AgentSkillService &amp; AgentMemoryService&lt;br/&gt;三层合并/locked · 双作用域权限 · 渐进授权"]
+        OpsSvc["AgentOpsService&lt;br/&gt;COS脱敏回放 · Dry-Run Fork · 4维聚合 · Kill Switch"]
+    end
+    subgraph Worker["无状态执行与守护层"]
+        AW["apps/agent-worker&lt;br/&gt;ToolPlane HITL挂起/Resume · Dry-Run Fork · AdminKill"]
+        JW["apps/job-worker&lt;br/&gt;agent.hitl-approval-expiry 定时清扫"]
+    end
+    subgraph Infra["持久化与共享中间件"]
+        PG[("PostgreSQL 16 (FORCE RLS)")]
+        Redis[("Redis (写锁/队列/PubSub/熔断/缓存)")]
+        COS[("腾讯云 COS (JSONL.zstd)")]
+        Comp["@lingshu/compliance DFA"]
+        Credit["计费与套餐权益端口"]
+    end
+    MAPI --&gt; HitlSvc &amp; PresetSvc &amp; SkillMemSvc
+    AAPI --&gt; PresetSvc &amp; SkillMemSvc &amp; OpsSvc
+    HitlSvc --&gt; Comp &amp; Credit &amp; PG &amp; Redis
+    HitlSvc --&gt;|"HTTP 202 / QUEUE_COALESCE"| AW
+    OpsSvc --&gt;|"HTTP /internal/runs/fork"| AW
+    OpsSvc --&gt; PG &amp; Redis &amp; COS
+    PresetSvc --&gt; PG &amp; Redis
+    SkillMemSvc --&gt; PG
+    AW --&gt; PG &amp; Redis &amp; COS &amp; Comp
+    JW --&gt; PG</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-db">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构设计（迁移 0018）</h2>
+          <p>承接 <code>0017_agent_runtime_core.sql</code>，增量扩展 <code>agent_sessions</code> 与 <code>agent_runs</code>，新增 5 张核心表（全部零物理外键、全中文 <code>COMMENT</code>、租户表统一 <code>FORCE RLS</code>）。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>新增与扩展数据表逻辑关系与核心列设计</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>erDiagram
+    accTitle: W2-5b 数据表逻辑关系图
+    agent_sessions ||--o{ agent_runs : "session_id"
+    agent_sessions ||--o{ hitl_approvals : "session_id"
+    agent_runs ||--o{ hitl_approvals : "run_id / resume_run_id"
+    agent_presets ||--o{ agent_preset_versions : "preset_id"
+    hitl_approvals ||--o{ tenant_agent_memories : "source_ref_id"
+
+    agent_sessions {
+        text id PK "ses_*"
+        text tenant_id "NOT NULL FORCE RLS"
+        text agent_code "员工编码"
+        int preset_version "新增: 锁定版本号(代际保留)"
+        jsonb temp_hired_agents "新增: 单会话临时雇佣授权"
+    }
+    agent_runs {
+        text id PK "arun_*"
+        text tenant_id "NOT NULL FORCE RLS"
+        text session_id "所属会话"
+        int preset_version "新增: 冗余版本号(无JOIN聚合)"
+        text resumed_from_approval_id "新增: 恢复来源审批单"
+        text turn_end_reason "扩展: 新增 ADMIN_KILLED"
+    }
+    hitl_approvals {
+        text id PK "hitl_*"
+        text tenant_id "NOT NULL FORCE RLS"
+        text store_id "归属门店"
+        text session_id "所属会话"
+        text run_id "挂起RunID"
+        text action_type "动作类型"
+        text level "L2_INLINE_CONFIRM|L3_STRONG_APPROVAL"
+        text required_permission "所需权限码"
+        text status "PENDING|APPROVED|APPROVED_WITH_EDITS|REJECTED|EXPIRED|CANCELLED"
+        jsonb original_args "原始入参"
+        jsonb edited_args "改稿入参"
+        jsonb edit_diff "before/after diff"
+        int edit_distance_bps "改稿幅度万分比"
+        text requested_by "发起人(双审计)"
+        text decided_by "审批人(代批背书)"
+        text decision_idempotency_key "裁决幂等键UK"
+        timestamptz expires_at "24h过期时间"
+    }
+    agent_presets {
+        text id PK "aprs_*"
+        text agent_code UK "唯一slug"
+        text name "显示名"
+        text icon "可选员工图标(为空按首字兜底)"
+        text category "业务分类"
+        bool is_official "11位官方Seed标记"
+        bool is_protected "orchestrator禁删保护"
+        text status "ACTIVE|DISABLED"
+        int published_version "当前正式版"
+        int canary_version "唯一灰度版"
+        int canary_percent "灰度分桶比例0..100"
+    }
+    agent_preset_versions {
+        text id PK "aprsv_*"
+        text preset_id "所属Preset"
+        int version "不可变单调版本号"
+        text status "DRAFT|PUBLISHED|CANARY|ARCHIVED"
+        text system_prompt "系统提示词"
+        jsonb allowed_tools "工具白名单"
+        jsonb bound_skill_codes "绑定Skill"
+        jsonb harness_policy "受硬天花板钳制"
+    }
+    agent_skills {
+        text id PK "askl_*"
+        text tenant_id "NOT NULL FORCE RLS(平台/行业=PLATFORM_TENANT_ID)"
+        text skill_code "技能编码"
+        text scope "PLATFORM|INDUSTRY|TENANT"
+        text summary "层2目录摘要"
+        text content "按需加载正文"
+        bool locked "平台锁定防覆写"
+    }
+    tenant_agent_memories {
+        text id PK "amem_*"
+        text tenant_id "NOT NULL FORCE RLS"
+        text store_id "门店ID(TENANT级NULL)"
+        text scope "TENANT|STORE"
+        text category "TONE|TABOO|HABIT|PROFILE|PROGRESSIVE_TRUST"
+        text content "静态偏好文本(禁含时间)"
+        int weight "静态权重0..1000"
+        jsonb trust_state "渐进授权计数与降级态"
+    }</pre>
+            </details>
+          </figure>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>表名</th><th>关键索引</th><th>保障的不变量 / 性能目标</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>hitl_approvals</code></td><td><code>(tenant_id, session_id, action_type) WHERE status='PENDING'</code>（唯一）</td><td>数据库层原子兜底方案 A+：同会话同动作仅 1 条活跃待审批单</td></tr>
+                <tr><td><code>hitl_approvals</code></td><td><code>(tenant_id, decision_idempotency_key) WHERE NOT NULL</code>（唯一）</td><td>裁决并发防重放，杜绝重复执行外部工具或重复扣费</td></tr>
+                <tr><td><code>hitl_approvals</code></td><td><code>(expires_at ASC) WHERE status='PENDING'</code></td><td>定时任务超时清扫走部分索引，零全表扫描</td></tr>
+                <tr><td><code>agent_runs</code></td><td><code>(created_at DESC, tenant_id, agent_code, preset_version)</code></td><td>30 天时间窗 4 维观测无 JOIN 实时聚合，P95 ≤ 500ms</td></tr>
+                <tr><td><code>agent_preset_versions</code></td><td><code>(agent_code) WHERE status='PUBLISHED'</code> / <code>WHERE status='CANARY'</code></td><td>单员工最多 1 个正式版与 1 个灰度版</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>核心数据流：HITL 挂起、行内改稿复检与跨实例 Resume</h2>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>跨无状态实例 HITL 挂起、改稿二次合规复检与 QUEUE_COALESCE 恢复时序</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+    accTitle: HITL 跨实例挂起、行内改稿复检与恢复时序
+    participant U as 发起人/审批人
+    participant API as apps/api
+    participant PG as PostgreSQL (RLS)
+    participant Comp as Compliance DFA
+    participant Redis as Redis (锁/队列/Stream)
+    participant W1 as agent-worker A
+    participant W2 as agent-worker B
+
+    W1-&gt;&gt;W1: core/tool-plane: DryRun-&gt;Zod-&gt;非可代批RBAC-&gt;合规-&gt;HitlGatePort
+    W1-&gt;&gt;W1: core/step-loop-tools 先执行同 step 所有 L1 工具并落盘 tool/result
+    W1-&gt;&gt;PG: DbHitlGateAdapter 事务: 方案 A+ 去重 + INSERT 新审批单 + 构建 A2UI 卡
+    W1-&gt;&gt;W1: 闭合 PENDING_HITL_APPROVAL / DEFERRED_BY_HITL + 写 hitl-suspended(含a2uiCard)
+    W1-&gt;&gt;Redis: XADD a2ui.surface(hitl_approval) + done(HITL_SUSPENDED)
+    W1-&gt;&gt;Redis: run-scheduler finishOrDequeue(skipDequeue仅含USER_ABORTED|ADMIN_KILLED) 释放锁不删排队消息
+
+    Note over U,W1: 挂起期间同会话可继续普通对话（COS 消息闭合合法且刷新详情页不丢审批卡）
+
+    U-&gt;&gt;API: POST /merchant/agent/approvals/:id/decide (APPROVED_WITH_EDITS)
+    API-&gt;&gt;Redis: withLock(ls:{tenantId}:hitl:decide:{approvalId}) 串行化裁决
+    API-&gt;&gt;PG: 校验权限/门店归属 + 惰性检查 expiresAt
+    API-&gt;&gt;API: 查共享 AgentToolGovernanceRegistry 校验 editedArgs
+    API-&gt;&gt;Comp: 按工具 complianceChannel 执行 DFA 复检
+    alt 校验失败或命中 BLOCK
+        API--&gt;&gt;U: 422 (命中词+改写建议), 审批单保持 PENDING
+    else 复检通过
+        API-&gt;&gt;PG: 事务: 乐观更新终态 + 写 edit_diff + 渐进授权/记忆写回
+        API-&gt;&gt;Redis: acquireOrEnqueue(kind='HITL_RESUME', role=ctx.role, resumeContext)
+        alt 立即获得写锁
+            API-&gt;&gt;W2: POST /internal/runs/dispatch (携带 resumeContext + 审批人 role)
+            W2-&gt;&gt;W2: engine-prepare + resume-handler 独立分支 -&gt; 执行工具(双审计) -&gt; 注入 effectiveUserText 续跑
+        else 写锁被普通对话占用
+            API--&gt;&gt;U: 200 { resumeMode: 'QUEUED', activeRunId }
+            Note over Redis,W2: lua-scripts 独占弹出单条 HITL_RESUME，run-scheduler 写 presetVersion/resumedFromApprovalId 并回填 resume_run_id
+        end
+    end</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-api">
+          <h2><span data-icon="module" aria-hidden="true"></span>双域接口与关键取舍</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>信任域与入口</th><th>核心能力</th><th>关键权限 / 隔离与幂等约束</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><strong>商家端</strong><br/><code>/api/v1/merchant/agent/*</code></td><td>可用员工列表、审批查询与裁决（含 LITE 临时雇佣 <code>sendMessage</code> 入口确认与 <code>consumeDirect</code> 扣费）、渐进授权配置、私有 Skill CRUD、L3 偏好记忆 CRUD</td><td>外层 <code>withLock</code> 串行化裁决；审批动态校验 <code>requiredPermission</code>（<code>agent.temp_hire</code> 固定 <code>workspace.chat</code> 且禁 <code>APPROVED_WITH_EDITS</code>）；<code>TENANT</code> 记忆仅老板可写、<code>STORE</code> 仅老板与本店店长可写；L3 永禁降级（422）</td></tr>
+                <tr><td><strong>管理端</strong><br/><code>/api/v1/admin/agent/*</code></td><td>Preset 主记录与版本/灰度/回滚、平台/行业 Skill（含 <code>locked</code>）、COS 脱敏回放、Dry-Run Fork 沙箱、4 维观测聚合（<code>summary + series</code>）、Kill Switch 与实时熔断</td><td>严格要求 <code>admin.agent.read</code> / <code>admin.agent.manage</code> 与 <code>PlatformTx</code>；<code>orchestrator</code> 禁删；观测窗口硬上限 30 天（422）并按 <code>Asia/Shanghai</code> 分桶；Fork 强制注入只读 <code>ArchiveStorePort</code>（隔离 H-13 COS 清理）+ <code>dryRun=true</code> + <code>PLATFORM_TENANT_ID</code></td></tr>
+                <tr><td><strong>内网协议</strong><br/><code>apps/agent-worker</code></td><td><code>POST /internal/runs/dispatch</code>（扩展 <code>presetVersion</code> &amp; <code>resumeContext</code>，有 <code>resumeContext</code> 时允许空 <code>userText</code>）与 <code>POST /internal/runs/fork</code>（同步 Dry-Run 沙箱）</td><td>常量时间 <code>X-Internal-Token</code> 校验；复用 <code>agentRunCancelChannel</code> 广播 <code>ADMIN_KILLED</code>（<code>RunScope</code> + <code>engine-helpers.ts</code> + <code>run-scheduler.ts</code> 5 处断层全闭环，<code>skipDequeue</code> 移除 <code>HITL_SUSPENDED</code>）</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件清单与核心代码设计</h2>
+          <pre><code class="language-diff">! packages/shared/src/hitl-handoff.ts            # 新增 APPROVED_WITH_EDITS、放宽 AiAgentCodeSchema、保留 OfficialAiAgentCode
+! packages/shared/src/a2ui-catalog.ts            # 扩展 hitl_approval(editableFields/progressiveTrust) 与 temp_hire_confirm(approvalId)
+! packages/shared/src/agent.ts                   # 新增 ADMIN_KILLED 终态及 Preset/Skill/Memory 枚举
+! packages/shared/src/permissions.ts             # 新增 admin.agent.read/manage 与 agent.config.manage
+! packages/shared/src/tenant.ts                  # TenantEntitlements 透传 canExecuteActiveAiTasks/allowTempHire/enabledAgents/customEnabledAgentsOverride
+! packages/shared/src/catalog-pricing.ts         # CatalogSkuPayloadSchema 正向声明 enabledAgents / tempHireableAgents（985 套餐关联底层员工）
+! packages/billing/src/domain/quota.ts           # buildTenantEntitlementsSnapshot 与 checkAgentAccess 改为消费 985 套餐 PlanAgentAccessPolicy 与定制覆写
+! packages/core-domains/src/subscription/domain/subscription.types.ts # extractPlanQuotaOverride 提取 _customEnabledAgentsOverride
+! apps/api/src/modules/subscription/subscription-manual.service.ts  # 显式定制员工列表写入 _customEnabledAgentsOverride
+! apps/api/src/plugins/auth-guard.ts             # 从 entitlementsSnapshot 透传完整 AI 权益至 TenantContext
+
++ packages/db/migrations/0018_agent_hitl_presets_skills_memories.sql # 扩展 2 表 + 新增 5 表（FORCE RLS/零物理外键/全中文COMMENT）
++ packages/db/src/repositories/hitl-approval.repo.ts                 # HITL 审批单仓储（方案 A+ 与裁决幂等）
++ packages/db/src/repositories/agent-preset.repo.ts                  # 数字员工与不可变版本仓储（*Platform）
++ packages/db/src/repositories/agent-skill.repo.ts                   # 三层 Skill 仓储（PLATFORM_TENANT_ID + TenantTx）
++ packages/db/src/repositories/tenant-agent-memory.repo.ts           # L3 偏好记忆与渐进授权仓储
++ packages/db/src/repositories/agent-observability.repo.ts           # 4 维观测总览与 Asia/Shanghai 时区分桶聚合仓储（*Platform）
++ packages/db/src/seeds/agent-presets.seed.ts                        # 11 位官方数字员工幂等 Seed（含 read_attachment 与 skill_load）
+
++ packages/agent-runtime/src/core/hitl-types.ts                      # 独立 HITL/Resume 核心类型（保 core/types.ts ≤ 300 行）
++ packages/agent-runtime/src/core/resume-handler.ts                  # Resume 独立上下文装配与临时雇佣入口（保 engine.ts ≤ 300 行）
++ packages/agent-runtime/src/core/tool-governance-registry.ts        # 零执行依赖共享声明式工具治理注册表（API 与 Worker 共用）
++ packages/agent-runtime/src/coordination/circuit-breaker.ts         # 租户/Preset Redis 实时熔断（保 redis-coordinator.ts ≤ 300 行）
++ packages/agent-runtime/src/adapters/db-hitl-gate.ts                # HitlGatePort 生产实现（门禁内落库 + 方案 A+ 去重 + A2UI 构建）
++ packages/agent-runtime/src/adapters/db-preset-resolver.ts          # PresetResolverPort（presetVersion: number + 灰度分桶 + 代际锁定）
++ packages/agent-runtime/src/adapters/db-skill-catalog.ts            # SkillCatalogPort（双事务合并 + locked 防覆写）
++ packages/agent-runtime/src/adapters/db-memory-slot.ts              # MemorySlotPort（静态快照 + 1000 Token 预算）
++ packages/agent-runtime/src/adapters/circuit-breaker.plugin.ts      # AgentHarnessPlugin 零侵入熔断插件（beforeRun + beforeStep）
++ packages/agent-runtime/src/adapters/session-replay.ts              # COS 脱敏回放查询端口
++ packages/agent-runtime/src/adapters/fork-sandbox.ts                # Dry-Run Fork 沙箱（只读 ArchiveStorePort 隔离 H-13 COS 清理）
+! packages/agent-runtime/src/ports/extension-ports.ts                # 统一 presetVersion: number、补齐 boundSkillCodes/hitlActionOverrides
+! packages/agent-runtime/src/core/tool-plane.ts                      # DryRun->Zod->非可代批RBAC->合规->HitlGatePort->可代批补RBAC
+! packages/agent-runtime/src/core/step-loop-tools.ts                 # L1 优先 + 剩余工具 DEFERRED_BY_HITL 闭合 + 审批卡持久化
+! packages/agent-runtime/src/core/engine-prepare.ts                  # Resume 独立分支不写空 user/message
+! packages/agent-runtime/src/core/session-format.ts                  # 投影 hitl-resumed（跨轮记忆）与 hitl-suspended（刷新还原审批卡）
+! packages/agent-runtime/src/core/run-scope.ts &amp; engine-helpers.ts   # ADMIN_KILLED 5 处断层全闭环（标废积分 + AGENT_ADMIN_KILLED）
+! packages/agent-runtime/src/coordination/lua-scripts.ts &amp; coalesce.ts # 分段出队隔离 HITL_RESUME + QueuedMessagePayload 扩展
+! apps/agent-worker/src/run-scheduler.ts                             # 移除 HITL_SUSPENDED skipDequeue、透传 role/presetVersion、回填 resume_run_id
+
+! apps/api/src/modules/agent/agent-session.service.ts                # 接入 presetResolver.exists + checkAgentAccess + 灰度锁定 preset_version
++ apps/api/src/modules/agent/agent-hitl.service.ts                   # withLock 串行裁决、共享治理表 Zod+DFA 复检、pricing_meters + consumeDirect 扣费
++ apps/api/src/modules/agent/agent-preset.service.ts                 # Preset 版本发布/灰度/回滚与套餐实时联动
++ apps/api/src/modules/agent/agent-skill.service.ts                  # 平台/行业/租户三层 Skill 服务
++ apps/api/src/modules/agent/agent-memory.service.ts                 # L3 记忆与渐进授权服务
++ apps/api/src/modules/agent/agent-ops.service.ts                    # 回放/Fork、4 维观测（summary+series）与 Kill Switch 服务
++ apps/api/src/modules/agent/admin-agent.routes.ts                   # 管理端 /api/v1/admin/agent/* 路由
++ apps/job-worker/src/handlers/hitl-approval-expiry.handler.ts       # 超时 PENDING 审批单定时清扫任务</code></pre>
+
+          <div data-tabs>
+            <div role="tablist" aria-label="核心代码设计片段">
+              <button role="tab" type="button" aria-selected="true" data-tab="tab-access">套餐联动判定</button>
+              <button role="tab" type="button" aria-selected="false" data-tab="tab-skill">三层 Skill 合并</button>
+              <button role="tab" type="button" aria-selected="false" data-tab="tab-memory">L3 记忆预算裁剪</button>
+              <button role="tab" type="button" aria-selected="false" data-tab="tab-kill">Kill Switch 与熔断</button>
+            </div>
+            <div role="tabpanel" data-panel="tab-access">
+              <p><strong>拟议代码</strong>（<code>packages/billing/src/domain/quota.ts</code>）：底层 <code>agent_presets</code> 零商业化字段，由 985 <code>catalog_skus.payload</code> 正向声明 <code>enabledAgents</code> / <code>tempHireableAgents</code>，对在役老租户实时生效，仅显式定制员工列表的企业大客覆写优先。</p>
+              <pre><code class="language-ts">export interface PlanAgentAccessPolicy {
+  readonly enabledAgents: readonly string[];
+  readonly tempHireableAgents?: readonly string[];
+}
+
+export function checkAgentAccess(
+  entitlements: Pick&lt;TenantEntitlementsSnapshot, 'canExecuteActiveAiTasks' | 'enabledAgents' | 'allowTempHire'&gt; &amp; {
+    readonly planCode?: PlanCode;
+    readonly customEnabledAgentsOverride?: boolean;
+  },
+  agentCode: string,
+  planAgentPolicy?: PlanAgentAccessPolicy,
+): AgentAccessDecision {
+  if (!entitlements.canExecuteActiveAiTasks) return { decision: 'DENIED', reasonCode: 'SUBSCRIPTION_INACTIVE' };
+  const effectiveEnabled = entitlements.customEnabledAgentsOverride
+    ? entitlements.enabledAgents
+    : (planAgentPolicy?.enabledAgents ?? entitlements.enabledAgents);
+  if (effectiveEnabled.includes(agentCode)) return { decision: 'INCLUDED' };
+  if (!entitlements.allowTempHire) return { decision: 'DENIED', reasonCode: 'TEMP_HIRE_NOT_ALLOWED' };
+  const hireablePool = planAgentPolicy?.tempHireableAgents ?? TEMP_HIREABLE_AGENT_CODES;
+  return hireablePool.includes(agentCode)
+    ? { decision: 'TEMP_HIRE_ALLOWED', meterKey: AGENT_TEMP_HIRE_METER_KEY }
+    : { decision: 'DENIED', reasonCode: 'AGENT_NOT_HIREABLE' };
+}</code></pre>
+            </div>
+            <div role="tabpanel" data-panel="tab-skill" hidden>
+              <p><strong>拟议代码</strong>（<code>packages/agent-runtime/src/adapters/db-skill-catalog.ts</code>）：双事务查询后纯函数合并，<code>TENANT &gt; INDUSTRY &gt; PLATFORM</code>，受 <code>locked=true</code> 防覆写保护，按 <code>skillCode</code> 字典序稳定输出。</p>
+              <pre><code class="language-ts">export function resolveEffectiveSkills(input: {
+  readonly platformSkills: readonly AgentSkillRow[];
+  readonly industrySkills: readonly AgentSkillRow[];
+  readonly tenantSkills: readonly AgentSkillRow[];
+  readonly boundSkillCodes?: readonly string[];
+}): EffectiveAgentSkill[] {
+  const lockedCodes = new Set&lt;string&gt;();
+  const merged = new Map&lt;string, EffectiveAgentSkill&gt;();
+  for (const row of input.platformSkills) {
+    if (!row.enabled) continue;
+    if (row.locked) lockedCodes.add(row.skillCode);
+    merged.set(row.skillCode, toEffectiveSkill(row));
+  }
+  for (const row of input.industrySkills) {
+    if (!row.enabled || lockedCodes.has(row.skillCode)) continue;
+    merged.set(row.skillCode, toEffectiveSkill(row));
+  }
+  for (const row of input.tenantSkills) {
+    if (!row.enabled || lockedCodes.has(row.skillCode)) continue;
+    merged.set(row.skillCode, toEffectiveSkill(row));
+  }
+  // 显式配置空数组 [] 表示不加载任何平台/行业 Skill（仅保留租户私有 Skill）
+  const boundSet = input.boundSkillCodes !== undefined ? new Set(input.boundSkillCodes) : null;
+  return [...merged.values()]
+    .filter((s) =&gt; !boundSet || boundSet.has(s.skillCode) || s.scope === 'TENANT')
+    .sort((a, b) =&gt; (a.skillCode &lt; b.skillCode ? -1 : a.skillCode &gt; b.skillCode ? 1 : 0));
+}</code></pre>
+            </div>
+            <div role="tabpanel" data-panel="tab-memory" hidden>
+              <p><strong>拟议代码</strong>（<code>packages/agent-runtime/src/adapters/db-memory-slot.ts</code>）：混合模型（<code>agentCode=NULL</code> 全员工共享、非空限定单员工）；按当前门店 &gt; 品牌级、员工专属 &gt; 全局共享、静态权重降序 + ID 升序裁剪至 1000 Tokens，严禁混入时间戳保障层 3 Prompt Cache 字节级稳定。</p>
+              <pre><code class="language-ts">export function formatMemorySlotSummary(
+  rows: readonly TenantAgentMemoryRow[],
+  options?: { readonly currentAgentCode?: string; readonly tokenBudget?: number },
+): string | undefined {
+  const tokenBudget = options?.tokenBudget ?? 1000;
+  const currentAgentCode = options?.currentAgentCode;
+  const eligible = rows
+    .filter((r) =&gt; r.enabled &amp;&amp; !r.deletedAt &amp;&amp; r.category !== 'PROGRESSIVE_TRUST' &amp;&amp; (!r.agentCode || !currentAgentCode || r.agentCode === currentAgentCode))
+    .sort((a, b) =&gt; {
+      const rankA = a.scope === 'STORE' ? 0 : 1;
+      const rankB = b.scope === 'STORE' ? 0 : 1;
+      if (rankA !== rankB) return rankA - rankB;
+      const agentA = a.agentCode ? 0 : 1;
+      const agentB = b.agentCode ? 0 : 1;
+      if (agentA !== agentB) return agentA - agentB;
+      if (a.weight !== b.weight) return b.weight - a.weight;
+      return a.id &lt; b.id ? -1 : a.id &gt; b.id ? 1 : 0;
+    });
+  if (eligible.length === 0) return undefined;
+  const lines: string[] = ['[企业与门店偏好记忆]'];
+  let usedTokens = Math.ceil(lines[0]!.length / 2);
+  for (const item of eligible) {
+    const line = `- [${item.scope === 'STORE' ? '门店' : '品牌'}/${item.category}] ${item.content.trim()}`;
+    const cost = Math.ceil(line.length / 2);
+    if (usedTokens + cost &gt; tokenBudget) break;
+    lines.push(line);
+    usedTokens += cost;
+  }
+  return lines.length &gt; 1 ? lines.join('\n') : undefined;
+}</code></pre>
+            </div>
+            <div role="tabpanel" data-panel="tab-kill" hidden>
+              <p><strong>拟议代码</strong>（<code>coordination/redis-coordinator.ts</code> &amp; <code>apps/agent-worker/src/run-scheduler.ts</code>）：复用 Cancel 频道零新增订阅，补齐 <code>RunScope</code> / <code>engine-helpers.ts</code> / <code>run-scheduler.ts</code> 5 处 <code>ADMIN_KILLED</code> 断层，并移除 <code>HITL_SUSPENDED</code> 的 <code>skipDequeue</code>。</p>
+              <pre><code class="language-ts">async getCancelReason(tenantId: TenantId, runId: AgentRunId): Promise&lt;'USER_ABORTED' | 'ADMIN_KILLED' | null&gt; {
+  const val = await redis.get(RedisKeys.agentRunCancelKey(tenantId, runId));
+  if (!val) return null;
+  return val === 'ADMIN_KILLED' ? 'ADMIN_KILLED' : 'USER_ABORTED'; // 兼容历史 '1'
+}
+
+async requestAdminKill(input: { tenantId: TenantId; sessionId: SessionId; runId: AgentRunId }): Promise&lt;void&gt; {
+  await redis.multi()
+    .del(RedisKeys.agentSessionQueue(input.tenantId, input.sessionId))
+    .set(RedisKeys.agentRunCancelKey(input.tenantId, input.runId), 'ADMIN_KILLED', 'EX', AGENT_KERNEL_INVARIANTS.CANCEL_KEY_TTL_SECONDS)
+    .publish(RedisKeys.agentRunCancelChannel(input.tenantId, input.runId), 'ADMIN_KILLED')
+    .exec();
+}
+
+// run-scheduler.ts: onPubSubMessage(channel, message) 读取原因；skipDequeue 仅含 USER_ABORTED | ADMIN_KILLED
+const onPubSubMessage = (channel: string, message: string) =&gt; {
+  if (channel === cancelChannel) abortController.abort(message === 'ADMIN_KILLED' ? 'ADMIN_KILLED' : 'USER_ABORTED');
+};</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="sec-summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案全面对齐 972 独立多租户 <code>@lingshu/agent-runtime</code> 四层架构与 <code>AgentHarnessPlugin</code> 管线，通过 1 份增量迁移（0018）、4 个生产级 Adapter、1 个零侵入熔断插件与双域隔离 API，完整补齐了无状态分级 HITL 挂起/改稿复检/渐进授权、数据驱动数字员工与套餐实时联动、三层 Skill 按需披露、层 3 缓存稳定偏好记忆以及脱敏回放/只读隔离 Dry-Run Fork/4 维观测/Kill Switch 治理闭环。方案严守 <code>core/</code> 零业务耦合与单文件 ≤ 300 行红线，所有关键不变量与 972 加固回归点均可由真机 PG + Redis 集成测试完整验证。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

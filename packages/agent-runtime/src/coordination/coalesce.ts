@@ -1,14 +1,20 @@
-import type { AgentRunId, AgentThinkingMode, FileId, TraceId, UserId } from '@lingshu/shared';
+import type { AgentRunId, AgentThinkingMode, FileId, TraceId, UserId, UserRole } from '@lingshu/shared';
+import type { HitlResumeContext } from '../core/hitl-types.js';
 
-/** 排队等待合并的用户消息载荷（序列化存入 Redis LIST） */
+/** 排队等待合并或独占续跑的消息载荷（序列化存入 Redis LIST） */
 export interface QueuedMessagePayload {
+  readonly kind?: 'USER_MESSAGE' | 'HITL_RESUME';
   readonly idempotencyKey: string;
   readonly triggeredBy: UserId;
+  /** 保留入队发起人/审批人角色，杜绝交接继承旧 Run 角色 */
+  readonly role?: UserRole;
   readonly traceId: TraceId;
   readonly content: string;
   readonly fileIds: readonly FileId[];
   readonly thinkingMode: AgentThinkingMode;
   readonly enqueuedAtIso: string;
+  readonly presetVersion?: number;
+  readonly resumeContext?: HitlResumeContext;
 }
 
 /** 排队合并后生成的下一轮 Run 输入 */

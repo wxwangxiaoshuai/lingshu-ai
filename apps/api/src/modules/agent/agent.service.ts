@@ -1,3 +1,4 @@
+import type { PlanAgentAccessPolicy } from '@lingshu/billing';
 import type { CreditQueryPort } from '@lingshu/core-domains/credit';
 import type { FileQueryPort } from '@lingshu/core-domains/file';
 import {
@@ -10,6 +11,7 @@ import {
 } from '@lingshu/db';
 import {
   buildImmediateSessionTitle,
+  createAgentCircuitBreaker,
   createRedisAgentCoordinator,
   type PresetResolverPort,
   type RedisAgentCoordinator,
@@ -26,6 +28,7 @@ import {
   type AgentThinkingMode,
   type FileId,
   type Logger,
+  type PlanCode,
   type SendMessageReceiptDto,
   type SessionId,
   type SessionQueuePolicy,
@@ -43,17 +46,22 @@ export interface MerchantAgentServiceDeps {
   readonly creditQueryPort: CreditQueryPort;
   readonly workerClient: AgentWorkerClient;
   readonly presetResolver?: PresetResolverPort;
+  readonly resolvePresetVersion?: (tenantId: TenantContext['tenantId'], agentCode: string) => Promise<number>;
+  readonly getPlanAgentPolicy?: (planCode: PlanCode) => Promise<PlanAgentAccessPolicy>;
   readonly logger: Logger;
 }
 
 /** 商家端 Agent 会话控制面、入口预检与并发调度服务 */
 export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
   const coordinator: RedisAgentCoordinator = createRedisAgentCoordinator(deps.redis);
+  const circuitBreaker = createAgentCircuitBreaker(deps.redis);
   const sessionOps = createMerchantAgentSessionOperations({
     db: deps.db,
     redis: deps.redis,
     fileQueryPort: deps.fileQueryPort,
     presetResolver: deps.presetResolver,
+    resolvePresetVersion: deps.resolvePresetVersion,
+    getPlanAgentPolicy: deps.getPlanAgentPolicy,
   });
 
   return {
@@ -77,6 +85,7 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
       },
     ): Promise<SendMessageReceiptDto> {
       const session = await sessionOps.requireWritableSession(ctx, sessionId);
+      await circuitBreaker.assertNotCircuitOpen(ctx.tenantId, session.agentCode);
       if (session.status === 'ARCHIVED') {
         throw AppError.of({
           code: 'AGENT_SESSION_ARCHIVED',
@@ -129,13 +138,16 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
         candidateRunId,
         policy: policy.sessionQueuePolicy,
         payload: {
+          kind: 'USER_MESSAGE',
           idempotencyKey: input.idempotencyKey,
           triggeredBy: ctx.userId,
+          role: ctx.role,
           traceId: ctx.traceId,
           content: input.content,
           fileIds,
           thinkingMode: policy.thinkingMode,
           enqueuedAtIso: new Date().toISOString(),
+          ...(session.presetVersion != null ? { presetVersion: session.presetVersion } : {}),
         },
       });
 
@@ -195,6 +207,7 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
           traceId: ctx.traceId,
           idempotencyKey: input.idempotencyKey,
           agentCode: session.agentCode,
+          presetVersion: session.presetVersion,
           thinkingMode: policy.thinkingMode,
           outputComplianceMode: policy.outputComplianceMode,
           maxSteps: policy.maxSteps,
@@ -212,8 +225,10 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
           role: ctx.role,
           traceId: ctx.traceId,
           agentCode: session.agentCode,
+          ...(session.presetVersion != null ? { presetVersion: session.presetVersion } : {}),
           userText: input.content,
           fileIds,
+          ...(ctx.entitlements ? { entitlements: ctx.entitlements } : {}),
           policy: {
             maxSteps: policy.maxSteps,
             maxRunCredits: policy.maxRunCredits,

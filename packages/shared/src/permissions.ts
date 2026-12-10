@@ -22,6 +22,8 @@ export const PERMISSION_CODES = [
   'admin.model_gateway.manage',
   'admin.kb.read',
   'admin.kb.manage',
+  'admin.agent.read',
+  'admin.agent.manage',
   // 商家租户治理与账务（老板独占）
   'kyb.submit',
   'billing.view',
@@ -37,6 +39,7 @@ export const PERMISSION_CODES = [
   'lead.follow',
   'lead.handoff',
   'kb.manage',
+  'agent.config.manage',
   'desktop.bind',
   'desktop.operate',
   'brief.view',
@@ -62,6 +65,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly PermissionCode[]> = {
     'admin.model_gateway.manage',
     'admin.kb.read',
     'admin.kb.manage',
+    'admin.agent.read',
+    'admin.agent.manage',
   ],
 
   /** 租户老板/主理人：全租户最高权限，覆盖全部门店与财务/认证/成员管理 */
@@ -79,6 +84,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly PermissionCode[]> = {
     'lead.follow',
     'lead.handoff',
     'kb.manage',
+    'agent.config.manage',
     'desktop.bind',
     'desktop.operate',
     'brief.view',
@@ -95,6 +101,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly PermissionCode[]> = {
     'lead.follow',
     'lead.handoff',
     'kb.manage',
+    'agent.config.manage',
     'desktop.bind',
     'desktop.operate',
     'brief.view',

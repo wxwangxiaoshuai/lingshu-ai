@@ -17,6 +17,7 @@ import type {
   TenantId,
 } from '@lingshu/shared';
 import type { HitlBeforeToolDecision } from '../ports/extension-ports.js';
+import type { HitlResumeContext, RunCancelReason, ToolGovernanceMetadata } from './hitl-types.js';
 
 export type CoreChatContentPart =
   | { readonly type: 'text'; readonly text: string }
@@ -43,7 +44,7 @@ export interface CoreToolDefinition {
   readonly parameters: z.ZodTypeAny;
 }
 
-export interface ToolSpec<TParams extends z.ZodTypeAny = z.ZodTypeAny> {
+export interface ToolSpec<TParams extends z.ZodTypeAny = z.ZodTypeAny> extends ToolGovernanceMetadata {
   readonly name: string;
   readonly description: string;
   readonly parameters: TParams;
@@ -130,7 +131,9 @@ export interface LingshuSessionEvent {
     | 'session/title'
     | 'session/end-seed'
     | 'plugin:lingshu/compliance-annotate'
-    | 'plugin:lingshu/handoff-seed';
+    | 'plugin:lingshu/handoff-seed'
+    | 'plugin:lingshu/hitl-suspended'
+    | 'plugin:lingshu/hitl-resumed';
   readonly seq: number;
   readonly time: number;
   readonly data: Record<string, unknown>;
@@ -208,6 +211,7 @@ export interface AttachmentResolverPort {
 
 export interface RunCoordinationPort {
   isCancelled(tenantId: TenantId, runId: AgentRunId): Promise<boolean>;
+  getCancelReason?(tenantId: TenantId, runId: AgentRunId): Promise<RunCancelReason | null>;
   renewLockAndSlot(input: { readonly tenantId: TenantId; readonly sessionId: SessionId; readonly runId: AgentRunId }): Promise<boolean>;
   refreshStreamTtl(tenantId: TenantId, runId: AgentRunId, ttlSeconds: number): Promise<void>;
 }
@@ -245,6 +249,9 @@ export interface ExecuteAgentRunInput {
   readonly sessionId: SessionId;
   readonly runId: AgentRunId;
   readonly agentCode?: string;
+  readonly presetVersion?: number;
+  readonly dryRun?: boolean;
+  readonly resumeContext?: HitlResumeContext;
   readonly userText: string;
   readonly fileIds?: readonly FileId[];
   readonly policy?: HarnessRunPolicyInput;
@@ -294,6 +301,7 @@ export interface RunScope {
   readonly signal: AbortSignal;
   isLockLost(): boolean;
   isUserAborted(): boolean;
-  abortWithReason(reason: 'USER_ABORTED' | 'RUN_TIMEOUT' | 'LOCK_LOST' | 'PARENT_ABORTED'): void;
+  isAdminKilled(): boolean;
+  abortWithReason(reason: 'USER_ABORTED' | 'ADMIN_KILLED' | 'RUN_TIMEOUT' | 'LOCK_LOST' | 'PARENT_ABORTED'): void;
   dispose(): void;
 }

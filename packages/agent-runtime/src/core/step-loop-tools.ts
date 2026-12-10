@@ -1,5 +1,6 @@
-import type { AgentAbortTiming, AgentTurnEndReason } from '@lingshu/shared';
+import type { AgentAbortTiming, AgentTurnEndReason, HitlLevel } from '@lingshu/shared';
 import { resolveScopeAbortReason } from './engine-helpers.js';
+import type { DryRunInterceptRecord } from './hitl-types.js';
 import type { HarnessGuardTracker } from './guard.js';
 import type { AgentPluginPipeline, RunPluginContext } from './plugin.js';
 import type { StepLoopCounters } from './step-loop.js';
@@ -20,13 +21,20 @@ export interface ExecuteToolCallsBatchDeps {
   ) => void;
 }
 
-/** 执行单步中的工具调用批次（含循环检测、插件/ToolPlane HITL 拦截与连续失败熔断） */
+/**
+ * 执行单步中的工具调用批次（DR-10 升级）：
+ * 1. 先分组完成同 step 全部 L1 工具并写 tool/result；
+ * 2. 再依次执行候选 HITL 工具，遇首个 SUSPEND_HITL 立即闭合当前 tc（PENDING_HITL_APPROVAL）
+ *    以及同 step 剩余未执行候选工具（DEFERRED_BY_HITL），并写入 plugin:lingshu/hitl-suspended（含 a2uiCard）。
+ */
 export async function executeToolCallsBatch(deps: ExecuteToolCallsBatchDeps): Promise<{
   readonly circuitBroken: AgentTurnEndReason | null;
   readonly abortTiming: AgentAbortTiming | null;
 }> {
   const { pluginCtx, plugins, guard, counters, toolCalls } = deps;
   const { scope, input, sink } = pluginCtx;
+  const hitlOverrides = pluginCtx.state.get('hitlActionOverrides') as Readonly<Record<string, HitlLevel>> | undefined;
+  const dryRunIntercepts = pluginCtx.state.get('dryRunIntercepts') as DryRunInterceptRecord[] | undefined;
 
   const recordAbort = () => {
     const res = resolveScopeAbortReason(scope, guard);
@@ -35,7 +43,38 @@ export async function executeToolCallsBatch(deps: ExecuteToolCallsBatchDeps): Pr
     return { circuitBroken: res.turnEndReason, abortTiming: res.abortTiming };
   };
 
+  const l1Calls: CoreToolCall[] = [];
+  const hitlCandidates: CoreToolCall[] = [];
   for (const tc of toolCalls) {
+    if (deps.toolPlane.isPotentialHitlTool(tc.toolName, hitlOverrides)) {
+      hitlCandidates.push(tc);
+    } else {
+      l1Calls.push(tc);
+    }
+  }
+  const orderedCalls = [...l1Calls, ...hitlCandidates];
+
+  const closeDeferredCalls = (deferredCalls: readonly CoreToolCall[], approvalId: string) => {
+    for (const deferred of deferredCalls) {
+      deps.pushEvent(
+        'tool/result',
+        {
+          toolCallId: deferred.toolCallId,
+          toolName: deferred.toolName,
+          ok: true,
+          output: JSON.stringify({
+            status: 'DEFERRED_BY_HITL',
+            blockedByApprovalId: approvalId,
+            message: '因前序高风险操作待审批，本步剩余写操作已延后',
+          }),
+        },
+        { surfaceOp: 'append' },
+      );
+    }
+  };
+
+  for (let idx = 0; idx < orderedCalls.length; idx += 1) {
+    const tc = orderedCalls[idx]!;
     if (scope.signal.aborted) return recordAbort();
 
     const loopStop = guard.checkAndRecordToolCall(tc.toolName, tc.args);
@@ -45,21 +84,29 @@ export async function executeToolCallsBatch(deps: ExecuteToolCallsBatchDeps): Pr
     if (pluginDecision?.decision === 'SUSPEND_HITL') {
       counters.hitlApprovalId = pluginDecision.approvalId;
       if (pluginDecision.a2uiCard) await sink.emitA2ui(pluginDecision.a2uiCard);
-      // 与 ToolPlane HITL 路径保持协议对称：补写配对 tool/result，避免下轮恢复时 LLM 校验 tool_calls 失配报 400
       deps.pushEvent(
         'tool/result',
         {
           toolCallId: tc.toolCallId,
           toolName: tc.toolName,
-          ok: false,
+          ok: true,
           output: JSON.stringify({
-            ok: false,
-            status: 'HITL_SUSPENDED',
+            status: 'PENDING_HITL_APPROVAL',
             approvalId: pluginDecision.approvalId,
-            summary: pluginDecision.summary ?? '等待人工审批确认',
+            message: pluginDecision.summary ?? '该操作已提交人工审批，等待确认后执行',
           }),
         },
         { surfaceOp: 'append' },
+      );
+      closeDeferredCalls(orderedCalls.slice(idx + 1), pluginDecision.approvalId);
+      deps.pushEvent(
+        'plugin:lingshu/hitl-suspended',
+        {
+          approvalId: pluginDecision.approvalId,
+          toolName: tc.toolName,
+          ...(pluginDecision.a2uiCard ? { a2uiCard: pluginDecision.a2uiCard } : {}),
+        },
+        { ignorable: true },
       );
       await sink.emitStepUpdate({
         step: `tool_${tc.toolName}`,
@@ -99,10 +146,17 @@ export async function executeToolCallsBatch(deps: ExecuteToolCallsBatchDeps): Pr
             toolName: tc.toolName,
             rawArgs: tc.args,
             runSignal: scope.signal,
+            dryRun: input.dryRun,
+            hitlActionOverrides: hitlOverrides,
+            checkpointRef: {
+              archiveVersion: counters.archiveVersion,
+              stepIndex: guard.summary().stepCount,
+              toolCallId: tc.toolCallId,
+            },
+            onDryRunIntercept: dryRunIntercepts ? (rec) => dryRunIntercepts.push(rec) : undefined,
           });
 
     if (scope.signal.aborted) return recordAbort();
-
     await plugins.runAfterTool(pluginCtx, tc, outcome);
 
     if (outcome.suspendedHitl) {
@@ -110,8 +164,27 @@ export async function executeToolCallsBatch(deps: ExecuteToolCallsBatchDeps): Pr
       if (outcome.suspendedHitl.a2uiCard) await sink.emitA2ui(outcome.suspendedHitl.a2uiCard);
       deps.pushEvent(
         'tool/result',
-        { toolCallId: tc.toolCallId, toolName: tc.toolName, ok: false, output: outcome.output },
+        {
+          toolCallId: tc.toolCallId,
+          toolName: tc.toolName,
+          ok: true,
+          output: JSON.stringify({
+            status: 'PENDING_HITL_APPROVAL',
+            approvalId: outcome.suspendedHitl.approvalId,
+            message: outcome.suspendedHitl.summary ?? '该操作已提交人工审批，等待确认后执行',
+          }),
+        },
         { surfaceOp: 'append' },
+      );
+      closeDeferredCalls(orderedCalls.slice(idx + 1), outcome.suspendedHitl.approvalId);
+      deps.pushEvent(
+        'plugin:lingshu/hitl-suspended',
+        {
+          approvalId: outcome.suspendedHitl.approvalId,
+          toolName: tc.toolName,
+          ...(outcome.suspendedHitl.a2uiCard ? { a2uiCard: outcome.suspendedHitl.a2uiCard } : {}),
+        },
+        { ignorable: true },
       );
       await sink.emitStepUpdate({ step: `tool_${tc.toolName}`, status: 'done', summary: '等待人工审批确认' });
       return { circuitBroken: 'HITL_SUSPENDED', abortTiming: null };

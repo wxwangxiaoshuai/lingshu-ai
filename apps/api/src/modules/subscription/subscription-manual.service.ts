@@ -86,7 +86,9 @@ export function createSubscriptionManualService(deps: SubscriptionManualServiceD
               ...(override.carryoverRateBps !== undefined
                 ? { carryoverRateBps: override.carryoverRateBps }
                 : {}),
-              ...(override.enabledAgents !== undefined ? { enabledAgents: [...override.enabledAgents] } : {}),
+              ...(override.enabledAgents !== undefined
+                ? { enabledAgents: [...override.enabledAgents], _customEnabledAgentsOverride: true }
+                : {}),
               ...(override.maxStores !== undefined ? { maxStores: override.maxStores } : {}),
               ...(override.maxSubAccounts !== undefined ? { maxSubAccounts: override.maxSubAccounts } : {}),
               ...(override.maxDesktopNodes !== undefined ? { maxDesktopNodes: override.maxDesktopNodes } : {}),

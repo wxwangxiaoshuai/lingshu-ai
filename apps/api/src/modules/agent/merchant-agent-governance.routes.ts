@@ -1,0 +1,200 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import {
+  AgentSkillIdSchema,
+  AiAgentCodeSchema,
+  ApiResult,
+  AppError,
+  HitlApprovalIdSchema,
+  HitlApprovalStatusSchema,
+  SessionIdSchema,
+  StoreIdSchema,
+  TenantAgentMemoryIdSchema,
+  TenantAgentMemoryScopeSchema,
+} from '@lingshu/shared';
+import type { AuthGuards } from '../../plugins/auth-guard.js';
+import type { AgentHitlService } from './agent-hitl.service.js';
+import type { AgentMemoryService } from './agent-memory.service.js';
+import type { AgentPresetService } from './agent-preset.service.js';
+import type { AgentSkillService } from './agent-skill.service.js';
+
+function parseOrThrow<TOut, TDef extends z.ZodTypeDef, TIn>(
+  schema: z.ZodType<TOut, TDef, TIn>,
+  raw: unknown,
+): TOut {
+  const res = schema.safeParse(raw);
+  if (!res.success) {
+    const fieldErrors: Record<string, string[]> = {};
+    for (const issue of res.error.issues) {
+      const k = issue.path.join('.') || '_root';
+      fieldErrors[k] = [...(fieldErrors[k] ?? []), issue.message];
+    }
+    throw AppError.validation(fieldErrors);
+  }
+  return res.data;
+}
+
+const DecideApprovalBodySchema = z.object({
+  decision: z.enum(['APPROVED', 'APPROVED_WITH_EDITS', 'REJECTED']),
+  editedArgs: z.record(z.unknown()).optional(),
+  reason: z.string().trim().max(2000).optional(),
+  rememberPreference: z.boolean().optional(),
+  preferenceSummary: z.string().trim().max(500).optional(),
+  preferenceScope: TenantAgentMemoryScopeSchema.optional(),
+  idempotencyKey: z.string().trim().min(4).max(128),
+});
+
+const PutProgressiveTrustBodySchema = z.object({
+  storeId: StoreIdSchema.optional(),
+  agentCode: AiAgentCodeSchema,
+  actionType: z.string().trim().min(1).max(100),
+  upgradedToAuto: z.boolean(),
+});
+
+const CreateTenantSkillBodySchema = z.object({
+  skillCode: z.string().trim().regex(/^[a-z][a-z0-9_-]{1,63}$/, 'skillCode 格式无效'),
+  title: z.string().trim().min(1).max(100),
+  summary: z.string().trim().min(1).max(300),
+  content: z.string().trim().min(1).max(10_000),
+  enabled: z.boolean().optional(),
+});
+
+const UpdateTenantSkillBodySchema = z.object({
+  title: z.string().trim().min(1).max(100).optional(),
+  summary: z.string().trim().min(1).max(300).optional(),
+  content: z.string().trim().min(1).max(10_000).optional(),
+  enabled: z.boolean().optional(),
+});
+
+const CreateMemoryBodySchema = z.object({
+  scope: TenantAgentMemoryScopeSchema,
+  storeId: StoreIdSchema.optional(),
+  category: z.enum(['TONE', 'TABOO', 'HABIT', 'PROFILE']),
+  agentCode: AiAgentCodeSchema.nullable().optional(),
+  memoryKey: z.string().trim().min(1).max(100),
+  content: z.string().trim().min(1).max(2000),
+  weight: z.number().int().min(0).max(1000).optional(),
+  enabled: z.boolean().optional(),
+});
+
+const UpdateMemoryBodySchema = z.object({
+  content: z.string().trim().min(1).max(2000).optional(),
+  weight: z.number().int().min(0).max(1000).optional(),
+  enabled: z.boolean().optional(),
+});
+
+/** 注册商家端 Agent 治理路由（可用员工、HITL 审批裁决、渐进授权、私有技能、L3 偏好记忆） */
+export function registerMerchantAgentGovernanceRoutes(
+  app: FastifyInstance,
+  deps: {
+    readonly guards: AuthGuards;
+    readonly presetService: AgentPresetService;
+    readonly hitlService: AgentHitlService;
+    readonly skillService: AgentSkillService;
+    readonly memoryService: AgentMemoryService;
+  },
+): void {
+  const chatReadAuth = deps.guards.requireMerchantAuth({ permission: 'workspace.chat', allowFrozenReadonly: true });
+  const chatWriteAuth = deps.guards.requireMerchantAuth({ permission: 'workspace.chat', isWriteAction: true });
+  const configManageAuth = deps.guards.requireMerchantAuth({ permission: 'agent.config.manage', isWriteAction: true });
+  const configReadAuth = deps.guards.requireMerchantAuth({ permission: 'agent.config.manage', allowFrozenReadonly: true });
+
+  app.get('/agent/presets', { preHandler: [chatReadAuth] }, async (req, reply) => {
+    const data = await deps.presetService.listVisiblePresetsForMerchant(req.tenantContext!);
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.get('/agent/approvals', { preHandler: [chatReadAuth] }, async (req, reply) => {
+    const q = parseOrThrow(
+      z.object({
+        status: HitlApprovalStatusSchema.optional(),
+        sessionId: SessionIdSchema.optional(),
+        limit: z.coerce.number().int().min(1).max(100).optional(),
+      }),
+      req.query ?? {},
+    );
+    const data = await deps.hitlService.listApprovals(req.tenantContext!, q);
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.get('/agent/approvals/:approvalId', { preHandler: [chatReadAuth] }, async (req, reply) => {
+    const { approvalId } = parseOrThrow(z.object({ approvalId: HitlApprovalIdSchema }), req.params);
+    const data = await deps.hitlService.getApproval(req.tenantContext!, approvalId);
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.post('/agent/approvals/:approvalId/decide', { preHandler: [chatWriteAuth] }, async (req, reply) => {
+    const { approvalId } = parseOrThrow(z.object({ approvalId: HitlApprovalIdSchema }), req.params);
+    const body = parseOrThrow(DecideApprovalBodySchema, req.body ?? {});
+    const data = await deps.hitlService.decideApproval(req.tenantContext!, approvalId, body);
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.get('/agent/progressive-trust', { preHandler: [configReadAuth] }, async (req, reply) => {
+    const q = parseOrThrow(z.object({ storeId: StoreIdSchema.optional() }), req.query ?? {});
+    const data = await deps.memoryService.listProgressiveTrust(req.tenantContext!, q);
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.put('/agent/progressive-trust', { preHandler: [configManageAuth] }, async (req, reply) => {
+    const body = parseOrThrow(PutProgressiveTrustBodySchema, req.body ?? {});
+    const data = await deps.memoryService.setProgressiveTrust(req.tenantContext!, body);
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.get('/agent/skills', { preHandler: [chatReadAuth] }, async (req, reply) => {
+    const data = await deps.skillService.listTenantSkills(req.tenantContext!);
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.post('/agent/skills', { preHandler: [configManageAuth] }, async (req, reply) => {
+    const body = parseOrThrow(CreateTenantSkillBodySchema, req.body ?? {});
+    const data = await deps.skillService.createTenantSkill(req.tenantContext!, body);
+    return reply.code(201).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.patch('/agent/skills/:skillId', { preHandler: [configManageAuth] }, async (req, reply) => {
+    const { skillId } = parseOrThrow(z.object({ skillId: AgentSkillIdSchema }), req.params);
+    const body = parseOrThrow(UpdateTenantSkillBodySchema, req.body ?? {});
+    const data = await deps.skillService.updateTenantSkill(req.tenantContext!, skillId, body);
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.delete('/agent/skills/:skillId', { preHandler: [configManageAuth] }, async (req, reply) => {
+    const { skillId } = parseOrThrow(z.object({ skillId: AgentSkillIdSchema }), req.params);
+    const data = await deps.skillService.deleteTenantSkill(req.tenantContext!, skillId);
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.get('/agent/memories', { preHandler: [chatReadAuth] }, async (req, reply) => {
+    const q = parseOrThrow(
+      z.object({
+        scope: TenantAgentMemoryScopeSchema.optional(),
+        storeId: StoreIdSchema.optional(),
+        category: z.enum(['TONE', 'TABOO', 'HABIT', 'PROFILE']).optional(),
+      }),
+      req.query ?? {},
+    );
+    const data = await deps.memoryService.listMemories(req.tenantContext!, q);
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.post('/agent/memories', { preHandler: [chatWriteAuth] }, async (req, reply) => {
+    const body = parseOrThrow(CreateMemoryBodySchema, req.body ?? {});
+    const data = await deps.memoryService.createMemory(req.tenantContext!, body);
+    return reply.code(201).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.patch('/agent/memories/:memoryId', { preHandler: [chatWriteAuth] }, async (req, reply) => {
+    const { memoryId } = parseOrThrow(z.object({ memoryId: TenantAgentMemoryIdSchema }), req.params);
+    const body = parseOrThrow(UpdateMemoryBodySchema, req.body ?? {});
+    const data = await deps.memoryService.updateMemory(req.tenantContext!, memoryId, body);
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.delete('/agent/memories/:memoryId', { preHandler: [chatWriteAuth] }, async (req, reply) => {
+    const { memoryId } = parseOrThrow(z.object({ memoryId: TenantAgentMemoryIdSchema }), req.params);
+    const data = await deps.memoryService.deleteMemory(req.tenantContext!, memoryId);
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+}

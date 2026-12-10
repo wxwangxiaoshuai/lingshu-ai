@@ -6,6 +6,7 @@ import type {
   AgentRunStatus,
   AgentThinkingMode,
   AgentTurnEndReason,
+  HitlApprovalId,
   SessionId,
   StoreId,
   TenantId,
@@ -26,6 +27,8 @@ export interface CreateAgentRunInput {
   readonly traceId: TraceId;
   readonly idempotencyKey: string;
   readonly agentCode: string;
+  readonly presetVersion?: number | null;
+  readonly resumedFromApprovalId?: HitlApprovalId | null;
   readonly thinkingMode: AgentThinkingMode;
   readonly outputComplianceMode: AgentOutputComplianceMode;
   readonly coalescedMessageCount?: number;
@@ -72,6 +75,8 @@ export const agentRunRepository = {
         traceId: input.traceId,
         idempotencyKey: input.idempotencyKey,
         agentCode: input.agentCode,
+        presetVersion: input.presetVersion ?? null,
+        resumedFromApprovalId: input.resumedFromApprovalId ?? null,
         status: 'RUNNING',
         thinkingMode: input.thinkingMode,
         outputComplianceMode: input.outputComplianceMode,
@@ -175,6 +180,35 @@ export const agentRunRepository = {
       )
       .returning({ id: agentRuns.id });
     return rows.length > 0;
+  },
+
+  /** 平台回放与运维查询：按租户+RunID 定位单条 Run */
+  async findByIdPlatform(
+    tx: PlatformTx,
+    tenantId: TenantId,
+    runId: AgentRunId,
+  ): Promise<AgentRunRow | null> {
+    const rows = await tx
+      .select()
+      .from(agentRuns)
+      .where(and(eq(agentRuns.tenantId, tenantId), eq(agentRuns.id, runId)))
+      .limit(1);
+    return rows[0] ?? null;
+  },
+
+  /** 平台回放查询：按租户+会话列出 Run 摘要 */
+  async listBySessionPlatform(
+    tx: PlatformTx,
+    tenantId: TenantId,
+    sessionId: SessionId,
+    limit = 100,
+  ): Promise<AgentRunRow[]> {
+    return tx
+      .select()
+      .from(agentRuns)
+      .where(and(eq(agentRuns.tenantId, tenantId), eq(agentRuns.sessionId, sessionId)))
+      .orderBy(asc(agentRuns.createdAt))
+      .limit(Math.max(1, Math.min(200, limit)));
   },
 
   /** 平台守护任务（H-05）：跨租户查询超时仍处于 RUNNING 的僵尸 Run 候选 */

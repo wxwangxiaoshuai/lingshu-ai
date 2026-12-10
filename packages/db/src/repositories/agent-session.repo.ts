@@ -1,56 +1,31 @@
 import { and, desc, eq, ilike, isNull, lt, or } from 'drizzle-orm';
 import type {
   AgentRunId,
-  AgentSessionStatus,
-  AgentSessionTitleSource,
   AgentSessionVisibility,
-  AgentSpawnSource,
   FileId,
-  HandoffId,
   SessionId,
-  StoreId,
   TenantId,
-  TraceId,
-  UserId,
 } from '@lingshu/shared';
-import type { TenantTx } from '../client.js';
+import type { PlatformTx, TenantTx } from '../client.js';
 import { createTenantScope } from '../tenant-scope.js';
-import { agentSessions } from '../schema/agent.js';
+import { agentSessions, type TempHiredAgentRecord } from '../schema/agent.js';
 import {
   canReadAgentSession,
   canWriteAgentSession,
   escapeLikePattern,
   type AgentSessionRow,
   type AgentSessionVisibilityActor,
+  type CreateAgentSessionInput,
+  type ListVisibleAgentSessionsFilter,
 } from './agent-session-visibility.js';
 
 export { canReadAgentSession, canWriteAgentSession };
-export type { AgentSessionRow, AgentSessionVisibilityActor };
-
-export interface CreateAgentSessionInput {
-  readonly id: SessionId;
-  readonly storeId?: StoreId | null;
-  readonly createdBy: UserId;
-  readonly agentCode?: string;
-  readonly title: string;
-  readonly titleSource?: AgentSessionTitleSource;
-  readonly visibilityScope?: AgentSessionVisibility;
-  readonly spawnSource?: AgentSpawnSource;
-  readonly parentSessionId?: SessionId | null;
-  readonly rootSessionId?: SessionId | null;
-  readonly rootTraceId?: TraceId | null;
-  readonly handoffId?: HandoffId | null;
-  readonly leadId?: string | null;
-  readonly inheritedEventCount?: number;
-}
-
-export interface ListVisibleAgentSessionsFilter extends AgentSessionVisibilityActor {
-  readonly status?: AgentSessionStatus;
-  readonly includeStoreShared?: boolean;
-  readonly keyword?: string;
-  readonly cursor?: { readonly lastActiveAt: Date; readonly id: SessionId };
-  readonly limit: number;
-}
+export type {
+  AgentSessionRow,
+  AgentSessionVisibilityActor,
+  CreateAgentSessionInput,
+  ListVisibleAgentSessionsFilter,
+};
 
 export const agentSessionRepository = {
   async create(
@@ -68,6 +43,8 @@ export const agentSessionRepository = {
         storeId: input.storeId ?? null,
         createdBy: input.createdBy,
         agentCode: input.agentCode ?? 'orchestrator',
+        presetVersion: input.presetVersion ?? null,
+        tempHiredAgents: [],
         title: input.title,
         titleSource: input.titleSource ?? 'TRUNCATED',
         status: 'ACTIVE',
@@ -89,11 +66,7 @@ export const agentSessionRepository = {
     return rows[0]!;
   },
 
-  async findById(
-    tx: TenantTx,
-    tenantId: TenantId,
-    sessionId: SessionId,
-  ): Promise<AgentSessionRow | null> {
+  async findById(tx: TenantTx, tenantId: TenantId, sessionId: SessionId): Promise<AgentSessionRow | null> {
     const scope = createTenantScope(tx, tenantId);
     const rows = await scope
       .selectFrom(agentSessions, eq(agentSessions.id, sessionId), isNull(agentSessions.deletedAt))
@@ -281,16 +254,43 @@ export const agentSessionRepository = {
     return rows[0] ?? null;
   },
 
+  async findByIdPlatform(tx: PlatformTx, tenantId: TenantId, sessionId: SessionId): Promise<AgentSessionRow | null> {
+    const rows = await tx
+      .select()
+      .from(agentSessions)
+      .where(and(eq(agentSessions.tenantId, tenantId), eq(agentSessions.id, sessionId)))
+      .limit(1);
+    return rows[0] ?? null;
+  },
+
+  /** 追加本会话已付费放行的 LITE 临时雇佣员工（单会话有效，幂等去重） */
+  async appendTempHiredAgent(
+    tx: TenantTx,
+    tenantId: TenantId,
+    sessionId: SessionId,
+    entry: TempHiredAgentRecord,
+  ): Promise<AgentSessionRow | null> {
+    const existing = await this.findById(tx, tenantId, sessionId);
+    if (!existing) return null;
+    const current = Array.isArray(existing.tempHiredAgents) ? existing.tempHiredAgents : [];
+    if (current.some((item) => item.agentCode === entry.agentCode)) return existing;
+    const scope = createTenantScope(tx, tenantId);
+    const rows = await scope
+      .update(
+        agentSessions,
+        { tempHiredAgents: [...current, entry], updatedAt: new Date() },
+        eq(agentSessions.id, sessionId),
+        isNull(agentSessions.deletedAt),
+      )
+      .returning();
+    return rows[0] ?? null;
+  },
+
   async softDelete(tx: TenantTx, tenantId: TenantId, sessionId: SessionId): Promise<boolean> {
     const scope = createTenantScope(tx, tenantId);
     const now = new Date();
     const rows = await scope
-      .update(
-        agentSessions,
-        { deletedAt: now, updatedAt: now },
-        eq(agentSessions.id, sessionId),
-        isNull(agentSessions.deletedAt),
-      )
+      .update(agentSessions, { deletedAt: now, updatedAt: now }, eq(agentSessions.id, sessionId), isNull(agentSessions.deletedAt))
       .returning({ id: agentSessions.id });
     return rows.length > 0;
   },

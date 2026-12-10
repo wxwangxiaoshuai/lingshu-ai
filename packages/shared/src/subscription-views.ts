@@ -24,7 +24,8 @@ export interface AiAgentDisplayInfo {
   readonly summary: string;
 }
 
-export const AI_AGENT_CATALOG: Readonly<Record<string, { readonly name: string; readonly summary: string }>> = {
+/** 11 位官方初始数字员工强类型字典（供 Seed 与 OfficialAiAgentCode 类型推导） */
+export const OFFICIAL_AI_AGENT_CATALOG = {
   orchestrator: { name: 'AI 经营总管家', summary: '全局统筹与对话任务编排' },
   growth_trial: { name: '体验数字员工', summary: '跑通首条线索与追爆预览' },
   acquisition: { name: '获客官', summary: '多平台内容与获客发布' },
@@ -36,7 +37,11 @@ export const AI_AGENT_CATALOG: Readonly<Record<string, { readonly name: string; 
   live_host: { name: '数字人直播场控', summary: '直播间互动与场控' },
   multi_store_brain: { name: '多店经营大脑', summary: '跨店经营复盘与协同' },
   private_skill: { name: '销冠私有技能', summary: '沉淀专属销冠话术与连接器' },
-};
+} as const satisfies Readonly<Record<string, { readonly name: string; readonly summary: string }>>;
+
+/** 兼容下游按 string 索引访问的只读员工展示字典 */
+export const AI_AGENT_CATALOG: Readonly<Record<string, { readonly name: string; readonly summary: string }>> =
+  OFFICIAL_AI_AGENT_CATALOG;
 
 /** 未知编码兜底原样返回，避免后端扩展新员工时前端渲染异常 */
 export function getAiAgentDisplay(code: string): AiAgentDisplayInfo {

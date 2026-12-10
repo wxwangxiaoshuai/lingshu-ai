@@ -250,6 +250,9 @@ importers:
 
   packages/agent-runtime:
     dependencies:
+      '@lingshu/billing':
+        specifier: workspace:*
+        version: link:../billing
       '@lingshu/compliance':
         specifier: workspace:*
         version: link:../compliance

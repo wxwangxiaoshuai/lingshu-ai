@@ -16,6 +16,8 @@ import {
 import type { HarnessGuardTracker } from './guard.js';
 import type { AgentPluginPipeline, RunPluginContext } from './plugin.js';
 import { projectHistoryWithSeqs } from './session-format.js';
+import { prepareResumeTurn } from './resume-handler.js';
+import type { CoreToolPlane } from './tool-plane.js';
 import type { StepLoopCounters } from './step-loop.js';
 import type {
   AttachmentResolverPort,
@@ -32,6 +34,7 @@ export async function prepareRunContext(deps: {
   readonly preset: ResolvedAgentPreset;
   readonly loadedEvents: readonly LingshuSessionEvent[];
   readonly llmPort: LlmStreamPort;
+  readonly toolPlane: CoreToolPlane;
   readonly skillCatalog: SkillCatalogPort;
   readonly memorySlot: MemorySlotPort;
   readonly tenantProfile: TenantProfilePort;
@@ -83,17 +86,34 @@ export async function prepareRunContext(deps: {
   if (input.handoffPacket) {
     pushEvent('plugin:lingshu/handoff-seed', buildHandoffSeedData(input.handoffPacket), { ignorable: true });
   }
-  pushEvent(
-    'user/message',
-    { text: input.userText, ...(input.fileIds?.length ? { fileIds: input.fileIds } : {}) },
-    { surfaceOp: 'append' },
-  );
+
+  let effectiveUserText: string;
+  let effectiveFileIds = input.fileIds ?? [];
+  if (input.resumeContext) {
+    const resumed = await prepareResumeTurn({
+      input,
+      toolPlane: deps.toolPlane,
+      signal: scope.signal,
+      pushEvent,
+    });
+    effectiveUserText = resumed.effectiveUserText;
+    effectiveFileIds = resumed.effectiveFileIds;
+  } else {
+    pushEvent(
+      'user/message',
+      { text: input.userText, ...(effectiveFileIds.length > 0 ? { fileIds: effectiveFileIds } : {}) },
+      { surfaceOp: 'append' },
+    );
+    effectiveUserText = input.handoffPacket
+      ? `${formatHandoffPrefix(input.handoffPacket)}\n\n${input.userText}`
+      : input.userText;
+  }
 
   const [skillSummary, memorySummary, profileSnapshot, attachments] = await Promise.all([
-    deps.skillCatalog.buildCatalogSummary(input.ctx, agentCode),
+    deps.skillCatalog.buildCatalogSummary(input.ctx, agentCode, { boundSkillCodes: preset.boundSkillCodes }),
     deps.memorySlot.buildMemorySummary(input.ctx, agentCode),
     deps.tenantProfile.getProfile(input.ctx.tenantId, input.ctx.storeId),
-    deps.attachmentResolver.resolve(input.ctx, input.fileIds ?? []),
+    deps.attachmentResolver.resolve(input.ctx, effectiveFileIds),
   ]);
   await deps.plugins.runAssembleContext(pluginCtx);
 
@@ -113,7 +133,7 @@ export async function prepareRunContext(deps: {
         ? `门店ID=${input.ctx.storeId}`
         : undefined,
     documentAttachments: attachments.documentAttachments,
-    userText: input.handoffPacket ? `${formatHandoffPrefix(input.handoffPacket)}\n\n${input.userText}` : input.userText,
+    userText: effectiveUserText,
     userImages: attachments.userImages,
   });
 

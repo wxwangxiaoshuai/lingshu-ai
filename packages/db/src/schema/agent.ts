@@ -1,23 +1,52 @@
-import { boolean, integer, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
+import { boolean, integer, jsonb, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
 import type {
   AgentAbortTiming,
   AgentOutputComplianceMode,
+  AgentPresetStatus,
+  AgentPresetVersionStatus,
   AgentRunStatus,
   AgentSessionStatus,
   AgentSessionTitleSource,
   AgentSessionVisibility,
+  AgentSkillScope,
   AgentSpawnSource,
   AgentThinkingMode,
   AgentTurnEndReason,
+  HarnessRunPolicyInput,
+  HitlApprovalStatus,
+  HitlLevel,
+  PermissionCode,
+  TenantAgentMemoryCategory,
+  TenantAgentMemoryScope,
+  TenantAgentMemorySourceType,
+  UserRole,
 } from '@lingshu/shared';
 
-/** 1. Agent 会话主表（预埋 W2-6 谱系字段与可见性协同字段，零物理外键） */
+/** 会话级已付费临时雇佣员工记录项 */
+export interface TempHiredAgentRecord {
+  readonly agentCode: string;
+  readonly approvalId: string;
+  readonly grantedAt: string;
+}
+
+/** 门店级渐进授权状态 JSONB 结构 */
+export interface ProgressiveTrustState {
+  readonly consecutiveApprovedCount: number;
+  readonly upgradedToAuto: boolean;
+  readonly upgradedBy?: string | null;
+  readonly upgradedAt?: string | null;
+  readonly updatedAt: string;
+}
+
+/** 1. Agent 会话主表（预埋 W2-6 谱系字段与 W2-5b 代际版本/临时雇佣清单，零物理外键） */
 export const agentSessions = pgTable('agent_sessions', {
   id: text('id').primaryKey(),
   tenantId: text('tenant_id').notNull(),
   storeId: text('store_id'),
   createdBy: text('created_by').notNull(),
   agentCode: text('agent_code').notNull().default('orchestrator'),
+  presetVersion: integer('preset_version'),
+  tempHiredAgents: jsonb('temp_hired_agents').$type<TempHiredAgentRecord[]>().notNull().default([]),
   title: text('title').notNull(),
   titleSource: text('title_source').$type<AgentSessionTitleSource>().notNull().default('TRUNCATED'),
   status: text('status').$type<AgentSessionStatus>().notNull().default('ACTIVE'),
@@ -40,7 +69,7 @@ export const agentSessions = pgTable('agent_sessions', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
-/** 2. Agent 单轮执行与 4 维观测主表（含用户主动中断时机与意外断连正交标记，零物理外键） */
+/** 2. Agent 单轮执行与 4 维观测主表（含 preset_version 冗余与 Resume 溯源，零物理外键） */
 export const agentRuns = pgTable('agent_runs', {
   id: text('id').primaryKey(),
   tenantId: text('tenant_id').notNull(),
@@ -50,6 +79,8 @@ export const agentRuns = pgTable('agent_runs', {
   traceId: text('trace_id').notNull(),
   idempotencyKey: text('idempotency_key').notNull(),
   agentCode: text('agent_code').notNull(),
+  presetVersion: integer('preset_version'),
+  resumedFromApprovalId: text('resumed_from_approval_id'),
   status: text('status').$type<AgentRunStatus>().notNull().default('RUNNING'),
   turnEndReason: text('turn_end_reason').$type<AgentTurnEndReason>(),
   abortTiming: text('abort_timing').$type<AgentAbortTiming>(),
@@ -80,6 +111,120 @@ export const agentRuns = pgTable('agent_runs', {
   errorCode: text('error_code'),
   startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
   finishedAt: timestamp('finished_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** 3. 分级 HITL 人工审批表（跨无状态实例挂起/恢复、行内改稿 diff 与双审计，零物理外键） */
+export const hitlApprovals = pgTable('hitl_approvals', {
+  id: text('id').primaryKey(),
+  tenantId: text('tenant_id').notNull(),
+  storeId: text('store_id'),
+  sessionId: text('session_id').notNull(),
+  runId: text('run_id').notNull(),
+  resumeRunId: text('resume_run_id'),
+  agentCode: text('agent_code').notNull(),
+  actionType: text('action_type').notNull(),
+  toolName: text('tool_name').notNull(),
+  toolCallId: text('tool_call_id').notNull(),
+  level: text('level').$type<Exclude<HitlLevel, 'L1_AUTO'>>().notNull(),
+  requiredPermission: text('required_permission').$type<PermissionCode>().notNull(),
+  title: text('title').notNull(),
+  summary: text('summary').notNull(),
+  status: text('status').$type<HitlApprovalStatus>().notNull().default('PENDING'),
+  originalArgs: jsonb('original_args').$type<Record<string, unknown>>().notNull().default({}),
+  editedArgs: jsonb('edited_args').$type<Record<string, unknown> | null>(),
+  editDiff: jsonb('edit_diff').$type<Record<string, unknown> | null>(),
+  editDistanceBps: integer('edit_distance_bps'),
+  checkpointRef: jsonb('checkpoint_ref').$type<Record<string, unknown> | null>(),
+  requestedBy: text('requested_by').notNull(),
+  decidedBy: text('decided_by'),
+  decidedByRole: text('decided_by_role').$type<UserRole>(),
+  decisionReason: text('decision_reason'),
+  decisionIdempotencyKey: text('decision_idempotency_key'),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  decidedAt: timestamp('decided_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** 4. 平台数字员工 Preset 主表（纯粹底层能力资产，零商业化字段） */
+export const agentPresets = pgTable('agent_presets', {
+  id: text('id').primaryKey(),
+  agentCode: text('agent_code').notNull(),
+  name: text('name').notNull(),
+  description: text('description').notNull().default(''),
+  icon: text('icon'),
+  category: text('category').notNull().default('GENERAL'),
+  isOfficial: boolean('is_official').notNull().default(false),
+  isProtected: boolean('is_protected').notNull().default(false),
+  status: text('status').$type<AgentPresetStatus>().notNull().default('ACTIVE'),
+  publishedVersion: integer('published_version'),
+  canaryVersion: integer('canary_version'),
+  canaryPercent: integer('canary_percent').notNull().default(0),
+  canaryTenantIds: jsonb('canary_tenant_ids').$type<string[]>().notNull().default([]),
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** 5. 平台数字员工 Preset 版本快照表（草稿/发布/单灰度/回滚，零物理外键） */
+export const agentPresetVersions = pgTable('agent_preset_versions', {
+  id: text('id').primaryKey(),
+  presetId: text('preset_id').notNull(),
+  agentCode: text('agent_code').notNull(),
+  version: integer('version').notNull(),
+  status: text('status').$type<AgentPresetVersionStatus>().notNull().default('DRAFT'),
+  systemPrompt: text('system_prompt').notNull(),
+  modelProfileKey: text('model_profile_key').notNull().default('chat.default'),
+  allowedTools: jsonb('allowed_tools').$type<string[]>().notNull().default([]),
+  boundSkillCodes: jsonb('bound_skill_codes').$type<string[] | null>(),
+  harnessPolicy: jsonb('harness_policy').$type<HarnessRunPolicyInput>().notNull().default({}),
+  hitlActionOverrides: jsonb('hitl_action_overrides').$type<Record<string, HitlLevel>>().notNull().default({}),
+  changeNote: text('change_note').notNull().default(''),
+  createdBy: text('created_by').notNull(),
+  publishedAt: timestamp('published_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** 6. 三层 Skill Plane 主表（PLATFORM/INDUSTRY 统一归属 PLATFORM_TENANT_ID + FORCE RLS） */
+export const agentSkills = pgTable('agent_skills', {
+  id: text('id').primaryKey(),
+  tenantId: text('tenant_id').notNull(),
+  skillCode: text('skill_code').notNull(),
+  scope: text('scope').$type<AgentSkillScope>().notNull(),
+  industryCode: text('industry_code'),
+  title: text('title').notNull(),
+  summary: text('summary').notNull(),
+  content: text('content').notNull(),
+  locked: boolean('locked').notNull().default(false),
+  enabled: boolean('enabled').notNull().default(true),
+  createdBy: text('created_by').notNull(),
+  updatedBy: text('updated_by').notNull(),
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** 7. L3 租户偏好记忆与渐进授权状态主表（TENANT / STORE 双作用域 + FORCE RLS） */
+export const tenantAgentMemories = pgTable('tenant_agent_memories', {
+  id: text('id').primaryKey(),
+  tenantId: text('tenant_id').notNull(),
+  storeId: text('store_id'),
+  scope: text('scope').$type<TenantAgentMemoryScope>().notNull(),
+  category: text('category').$type<TenantAgentMemoryCategory>().notNull(),
+  agentCode: text('agent_code'),
+  memoryKey: text('memory_key').notNull(),
+  content: text('content').notNull(),
+  weight: integer('weight').notNull().default(100),
+  trustState: jsonb('trust_state').$type<ProgressiveTrustState | null>(),
+  sourceType: text('source_type').$type<TenantAgentMemorySourceType>().notNull().default('MANUAL'),
+  sourceRefId: text('source_ref_id'),
+  enabled: boolean('enabled').notNull().default(true),
+  createdBy: text('created_by').notNull(),
+  updatedBy: text('updated_by').notNull(),
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });

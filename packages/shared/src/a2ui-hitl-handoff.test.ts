@@ -285,13 +285,73 @@ describe('分级 HITL、生产级 9 态 Handoff 与合规权限/RedisKeys 契约
 
   it('验证权限包与合规 Redis Key / 平台审计常量口径（DR-06）', () => {
     expect(hasPermission('platform_admin', 'admin.compliance.manage')).toBe(true);
+    expect(hasPermission('platform_admin', 'admin.agent.read')).toBe(true);
+    expect(hasPermission('platform_admin', 'admin.agent.manage')).toBe(true);
     expect(hasPermission('tenant_owner', 'admin.compliance.manage')).toBe(false);
+    expect(hasPermission('tenant_owner', 'admin.agent.read')).toBe(false);
     expect(hasPermission('tenant_owner', 'compliance.manage')).toBe(true);
+    expect(hasPermission('tenant_owner', 'agent.config.manage')).toBe(true);
     expect(hasPermission('store_manager', 'compliance.manage')).toBe(true);
+    expect(hasPermission('store_manager', 'agent.config.manage')).toBe(true);
     expect(hasPermission('store_operator', 'compliance.manage')).toBe(false);
+    expect(hasPermission('store_operator', 'agent.config.manage')).toBe(false);
 
     expect(PLATFORM_TENANT_ID).toBe('tn_platform');
     expect(RedisKeys.compliancePlatformDictVersion()).toBe('ls:sys:compliance:dict_ver');
     expect(RedisKeys.complianceTenantDictVersion('tn_abc' as TenantId)).toBe('ls:tn_abc:compliance:dict_ver');
+    expect(RedisKeys.agentCircuitBreakerTenant('tn_abc' as TenantId)).toBe('ls:tn_abc:agent:cb');
+    expect(RedisKeys.agentCircuitBreakerPreset('acquisition')).toBe('ls:sys:agent:cb:preset:acquisition');
+  });
+
+  it('校验 W2-5b 扩展的 hitl_approval editableFields 与 temp_hire_confirm 业务卡', () => {
+    const surfaceId = IdFactory.surface();
+    const hitlCard = validateA2UIMessage(
+      {
+        version: '1.0',
+        updateComponents: {
+          surfaceId,
+          components: [
+            {
+              id: 'hitl_1',
+              component: 'hitl_approval',
+              props: {
+                approvalId: IdFactory.hitlApproval(),
+                level: 'L2_INLINE_CONFIRM',
+                title: '确认发布小红书笔记',
+                summary: '拟发布 1 篇门店活动笔记',
+                editableFields: [{ key: 'content', label: '正文', value: '新品限时体验', multiline: true }],
+                progressiveTrust: { consecutiveApprovedCount: 5, eligibleForUpgradeToAuto: true },
+              },
+            },
+          ],
+        },
+      },
+      { allowServerBusinessCatalog: true },
+    );
+    expect(hitlCard.ok).toBe(true);
+
+    const tempHireCard = validateA2UIMessage(
+      {
+        version: '1.0',
+        updateComponents: {
+          surfaceId,
+          components: [
+            {
+              id: 'th_1',
+              component: 'temp_hire_confirm',
+              props: {
+                approvalId: IdFactory.hitlApproval(),
+                agentCode: 'radar',
+                agentName: '评论截流雷达',
+                estimatedCreditPoints: 50,
+                sessionScoped: true,
+              },
+            },
+          ],
+        },
+      },
+      { allowServerBusinessCatalog: true },
+    );
+    expect(tempHireCard.ok).toBe(true);
   });
 });

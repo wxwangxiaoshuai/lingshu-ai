@@ -1,5 +1,5 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { resolveTenantQuota } from '@lingshu/billing';
+import { PLAN_CATALOG, resolveTenantQuota } from '@lingshu/billing';
 import {
   AppError,
   assertPermission,
@@ -206,12 +206,16 @@ export function createAuthGuards(deps: {
         req.authTenant = identity.tenant;
         req.authStores = activeStores;
         const quota = resolveTenantQuota(identity.tenant.entitlementsSnapshot);
-        const rawKbIngestConc = (identity.tenant.entitlementsSnapshot as Record<string, unknown> | null | undefined)
-          ?.kbIngestConcurrency;
+        const snap = (identity.tenant.entitlementsSnapshot ?? {}) as Record<string, unknown>;
+        const rawKbIngestConc = snap.kbIngestConcurrency;
         const kbIngestConcurrency =
           typeof rawKbIngestConc === 'number' && Number.isInteger(rawKbIngestConc) && rawKbIngestConc >= 1
             ? rawKbIngestConc
             : undefined;
+        const fallbackEnabledAgents = PLAN_CATALOG[quota.planCode].enabledAgents;
+        const enabledAgents = Array.isArray(snap.enabledAgents)
+          ? snap.enabledAgents.filter((x): x is string => typeof x === 'string')
+          : fallbackEnabledAgents;
         req.tenantContext = {
           traceId: req.traceId,
           tenantId: session.tenantId,
@@ -221,6 +225,10 @@ export function createAuthGuards(deps: {
           entitlements: {
             planCode: quota.planCode,
             cloudConcurrencyLimit: quota.cloudConcurrencyLimit,
+            canExecuteActiveAiTasks: snap.canExecuteActiveAiTasks === true,
+            allowTempHire: typeof snap.allowTempHire === 'boolean' ? snap.allowTempHire : quota.allowTempHire,
+            enabledAgents,
+            ...(snap.customEnabledAgentsOverride === true ? { customEnabledAgentsOverride: true } : {}),
             ...(kbIngestConcurrency !== undefined ? { kbIngestConcurrency } : {}),
           },
         };

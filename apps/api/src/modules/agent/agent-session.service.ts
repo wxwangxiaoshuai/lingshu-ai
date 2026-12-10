@@ -1,3 +1,4 @@
+import { checkAgentAccess, type PlanAgentAccessPolicy } from '@lingshu/billing';
 import type { FileQueryPort } from '@lingshu/core-domains/file';
 import {
   agentSessionRepository,
@@ -25,17 +26,20 @@ import {
   type AgentSessionStatus,
   type AgentSessionVisibility,
   type FileId,
+  type PlanCode,
   type ProjectedSessionMessage,
   type SessionId,
   type TenantContext,
 } from '@lingshu/shared';
 
-function toSessionDto(row: AgentSessionRow): AgentSessionDto {
+function toSessionDto(row: AgentSessionRow, tempHireRequired?: boolean): AgentSessionDto {
   return {
     id: row.id as SessionId,
     storeId: row.storeId,
     createdBy: row.createdBy,
     agentCode: row.agentCode,
+    presetVersion: row.presetVersion,
+    ...(tempHireRequired !== undefined ? { tempHireRequired } : {}),
     title: row.title,
     titleSource: row.titleSource,
     status: row.status,
@@ -78,6 +82,8 @@ export function createMerchantAgentSessionOperations(deps: {
   readonly redis: RedisHandle['client'];
   readonly fileQueryPort: FileQueryPort;
   readonly presetResolver?: PresetResolverPort;
+  readonly resolvePresetVersion?: (tenantId: TenantContext['tenantId'], agentCode: string) => Promise<number>;
+  readonly getPlanAgentPolicy?: (planCode: PlanCode) => Promise<PlanAgentAccessPolicy>;
 }) {
   async function requireReadableSession(ctx: TenantContext, sessionId: SessionId): Promise<AgentSessionRow> {
     const row = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
@@ -113,7 +119,6 @@ export function createMerchantAgentSessionOperations(deps: {
       },
     ): Promise<AgentSessionDto> {
       const agentCode = input.agentCode ?? AGENT_KERNEL_INVARIANTS.DEFAULT_AGENT_CODE;
-      // H-12：创建会话校验 agentCode 合法性（W2-5a 白名单校验 'orchestrator'，留口走 PresetResolverPort）
       const validAgent = deps.presetResolver?.exists
         ? await deps.presetResolver.exists(ctx, agentCode)
         : agentCode === AGENT_KERNEL_INVARIANTS.DEFAULT_AGENT_CODE;
@@ -125,9 +130,48 @@ export function createMerchantAgentSessionOperations(deps: {
         });
       }
 
+      // 商业化套餐正向准入校验（D3 / D7：INCLUDED 与 TEMP_HIRE_ALLOWED 均允许建会话，DENIED 抛 403）
+      let tempHireRequired: boolean | undefined;
+      if (ctx.entitlements && ctx.entitlements.canExecuteActiveAiTasks !== undefined) {
+        const planPolicy =
+          ctx.entitlements.planCode && deps.getPlanAgentPolicy
+            ? await deps.getPlanAgentPolicy(ctx.entitlements.planCode).catch(() => undefined)
+            : undefined;
+        const access = checkAgentAccess(
+          {
+            canExecuteActiveAiTasks: ctx.entitlements.canExecuteActiveAiTasks,
+            allowTempHire: ctx.entitlements.allowTempHire ?? false,
+            enabledAgents: ctx.entitlements.enabledAgents ?? [],
+            planCode: ctx.entitlements.planCode,
+            customEnabledAgentsOverride: ctx.entitlements.customEnabledAgentsOverride,
+          },
+          agentCode,
+          planPolicy,
+        );
+        if (access.decision === 'DENIED') {
+          const isTrialOrchestrator =
+            access.reasonCode === 'SUBSCRIPTION_INACTIVE' &&
+            ctx.entitlements.planCode === 'TRIAL' &&
+            agentCode === AGENT_KERNEL_INVARIANTS.DEFAULT_AGENT_CODE;
+          if (!isTrialOrchestrator) {
+            throw AppError.of({
+              code: 'AUTH_FORBIDDEN',
+              httpStatus: 403,
+              message: `当前套餐无权使用数字员工 ${agentCode}（${access.reasonCode}）`,
+              action: 'UPGRADE_PLAN',
+            });
+          }
+        }
+        tempHireRequired = access.decision === 'TEMP_HIRE_ALLOWED';
+      }
+
       if (input.visibilityScope === 'TENANT_SHARED' && ctx.role !== 'tenant_owner') {
         throw AppError.forbidden('仅企业主可创建全企业共享对话');
       }
+
+      const presetVersion = deps.resolvePresetVersion
+        ? await deps.resolvePresetVersion(ctx.tenantId, agentCode)
+        : null;
 
       const sessionId = IdFactory.session();
       const row = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
@@ -136,13 +180,14 @@ export function createMerchantAgentSessionOperations(deps: {
           storeId: ctx.storeId ?? null,
           createdBy: ctx.userId,
           agentCode,
+          presetVersion,
           title: input.title ? buildImmediateSessionTitle(input.title) : '新对话',
           titleSource: input.title ? 'USER_RENAMED' : 'TRUNCATED',
           visibilityScope: input.visibilityScope ?? 'PRIVATE',
           spawnSource: 'USER_CHAT',
         }),
       );
-      return toSessionDto(row);
+      return toSessionDto(row, tempHireRequired);
     },
 
     async listSessions(
@@ -169,7 +214,7 @@ export function createMerchantAgentSessionOperations(deps: {
       const hasMore = rows.length > limit;
       const sliced = hasMore ? rows.slice(0, limit) : rows;
       const nextCursor = hasMore && sliced.length > 0 ? encodeCursor(sliced[sliced.length - 1]!) : null;
-      return { items: sliced.map(toSessionDto), nextCursor, hasMore };
+      return { items: sliced.map((r) => toSessionDto(r)), nextCursor, hasMore };
     },
 
     async getSessionDetail(ctx: TenantContext, sessionId: SessionId): Promise<AgentSessionDetailDto> {

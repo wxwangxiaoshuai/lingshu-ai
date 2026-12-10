@@ -68,6 +68,7 @@ export const MAINTENANCE_JOB_NAMES = {
   MODEL_ASYNC_RECONCILE: 'model-runtime.reconcile-stale-async-jobs',
   KB_SEARCH_LOG_PURGE: 'kb.search-log-purge',
   AGENT_ZOMBIE_RUN_SWEEP: 'agent.zombie-run-sweep',
+  AGENT_HITL_APPROVAL_EXPIRY: 'agent.hitl-approval-expiry',
 } as const;
 
 /** 异步重负载队列任务名（SSOT） */
@@ -98,6 +99,7 @@ export const MAINTENANCE_JOB_NAME_VALUES: readonly [MaintenanceJobName, ...Maint
   MAINTENANCE_JOB_NAMES.MODEL_ASYNC_RECONCILE,
   MAINTENANCE_JOB_NAMES.KB_SEARCH_LOG_PURGE,
   MAINTENANCE_JOB_NAMES.AGENT_ZOMBIE_RUN_SWEEP,
+  MAINTENANCE_JOB_NAMES.AGENT_HITL_APPROVAL_EXPIRY,
 ];
 
 export const MaintenanceJobNameSchema = z.enum(MAINTENANCE_JOB_NAME_VALUES);
@@ -220,6 +222,14 @@ export const MAINTENANCE_JOB_DEFINITIONS: readonly MaintenanceJobDefinition[] = 
     defaultCron: '*/5 * * * *',
     tz: 'Asia/Shanghai',
     description: '僵尸 RUNNING Agent Run 失联检测与兜底收敛',
+  },
+  {
+    schedulerId: 'sched_agent_hitl_approval_expiry',
+    jobName: MAINTENANCE_JOB_NAMES.AGENT_HITL_APPROVAL_EXPIRY,
+    queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
+    defaultCron: '*/5 * * * *',
+    tz: 'Asia/Shanghai',
+    description: '超时 PENDING HITL 审批单定时清扫与过期标记',
   },
 ] as const;
 

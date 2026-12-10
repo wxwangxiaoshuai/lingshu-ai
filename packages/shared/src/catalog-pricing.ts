@@ -100,6 +100,10 @@ export const CatalogSkuPayloadSchema = z
     creditPackDiscountBps: z.number().int().min(1_000).max(10_000).optional(),
     carryoverRateBps: z.number().int().min(0).max(10_000).optional(),
     allowTempHire: z.boolean().optional(),
+    /** 商业化套餐正向声明的内置数字员工编码列表 */
+    enabledAgents: z.array(z.string().min(1).max(64)).optional(),
+    /** 商业化套餐正向声明的允许按次临时雇佣员工编码列表 */
+    tempHireableAgents: z.array(z.string().min(1).max(64)).optional(),
     monthlyGrantPoints: z.number().int().min(0).optional(),
     grantPoints: z.number().int().min(0).optional(),
     validDays: z.number().int().min(1).max(3650).optional(),

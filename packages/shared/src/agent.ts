@@ -49,10 +49,11 @@ export const AGENT_RUN_STATUSES = ['RUNNING', 'COMPLETED', 'ABORTED', 'FAILED'] 
 export const AgentRunStatusSchema = z.enum(AGENT_RUN_STATUSES);
 export type AgentRunStatus = z.infer<typeof AgentRunStatusSchema>;
 
-/** Agent 单轮终态结束原因（10 枚举，含 W2-5b 预留 HITL_SUSPENDED） */
+/** Agent 单轮终态结束原因（11 枚举，含 HITL_SUSPENDED 与 ADMIN_KILLED） */
 export const AGENT_TURN_END_REASONS = [
   'COMPLETED',
   'USER_ABORTED',
+  'ADMIN_KILLED',
   'BUDGET_EXCEEDED',
   'MAX_STEPS_EXCEEDED',
   'LOOP_DETECTED',
@@ -170,12 +171,69 @@ export interface ProjectedSessionMessage {
   readonly createdAt: string;
 }
 
+/** L3 偏好记忆层 3 注入 Token 预算硬上限 */
+export const AGENT_MEMORY_TOKEN_BUDGET = 1_000;
+/** 租户私有 Skill 单条正文字数上限与单租户最大条数 */
+export const AGENT_PRIVATE_SKILL_MAX_CHARS = 8_000;
+export const AGENT_PRIVATE_SKILL_MAX_COUNT = 50;
+/** 4 维观测单次查询最大时间窗（天） */
+export const AGENT_OBSERVABILITY_MAX_WINDOW_DAYS = 30;
+
+/** 数字员工 Preset 主记录状态 */
+export const AGENT_PRESET_STATUSES = ['ACTIVE', 'DISABLED'] as const;
+export const AgentPresetStatusSchema = z.enum(AGENT_PRESET_STATUSES);
+export type AgentPresetStatus = z.infer<typeof AgentPresetStatusSchema>;
+
+/** 数字员工 Preset 版本状态 */
+export const AGENT_PRESET_VERSION_STATUSES = ['DRAFT', 'PUBLISHED', 'CANARY', 'ARCHIVED'] as const;
+export const AgentPresetVersionStatusSchema = z.enum(AGENT_PRESET_VERSION_STATUSES);
+export type AgentPresetVersionStatus = z.infer<typeof AgentPresetVersionStatusSchema>;
+
+/** 三层 Skill 作用域 */
+export const AGENT_SKILL_SCOPES = ['PLATFORM', 'INDUSTRY', 'TENANT'] as const;
+export const AgentSkillScopeSchema = z.enum(AGENT_SKILL_SCOPES);
+export type AgentSkillScope = z.infer<typeof AgentSkillScopeSchema>;
+
+/** L3 偏好记忆双作用域 */
+export const TENANT_AGENT_MEMORY_SCOPES = ['TENANT', 'STORE'] as const;
+export const TenantAgentMemoryScopeSchema = z.enum(TENANT_AGENT_MEMORY_SCOPES);
+export type TenantAgentMemoryScope = z.infer<typeof TenantAgentMemoryScopeSchema>;
+
+/** L3 偏好记忆分类（含渐进授权状态记录） */
+export const TENANT_AGENT_MEMORY_CATEGORIES = [
+  'TONE',
+  'TABOO',
+  'HABIT',
+  'PROFILE',
+  'PROGRESSIVE_TRUST',
+] as const;
+export const TenantAgentMemoryCategorySchema = z.enum(TENANT_AGENT_MEMORY_CATEGORIES);
+export type TenantAgentMemoryCategory = z.infer<typeof TenantAgentMemoryCategorySchema>;
+
+/** L3 偏好记忆来源 */
+export const TENANT_AGENT_MEMORY_SOURCE_TYPES = [
+  'MANUAL',
+  'HITL_EDIT',
+  'PROGRESSIVE_TRUST',
+] as const;
+export const TenantAgentMemorySourceTypeSchema = z.enum(TENANT_AGENT_MEMORY_SOURCE_TYPES);
+export type TenantAgentMemorySourceType = z.infer<typeof TenantAgentMemorySourceTypeSchema>;
+
+/** 管理端实时熔断目标类型 */
+export const AGENT_CIRCUIT_BREAKER_TARGETS = ['TENANT', 'AGENT_PRESET'] as const;
+export const AgentCircuitBreakerTargetSchema = z.enum(AGENT_CIRCUIT_BREAKER_TARGETS);
+export type AgentCircuitBreakerTarget = z.infer<typeof AgentCircuitBreakerTargetSchema>;
+
 /** 商家端 Agent 会话列表项 DTO（SSOT） */
 export interface AgentSessionDto {
   readonly id: SessionId;
   readonly storeId: string | null;
   readonly createdBy: string;
   readonly agentCode: string;
+  /** 会话锁定的数字员工模板版本号（历史会话为 null） */
+  readonly presetVersion?: number | null;
+  /** 创建会话时若为 LITE 临时雇佣员工返回 true，提示前端首轮将弹出确认卡 */
+  readonly tempHireRequired?: boolean;
   readonly title: string;
   readonly titleSource: AgentSessionTitleSource;
   readonly status: AgentSessionStatus;

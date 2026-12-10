@@ -9,7 +9,7 @@ import {
   UserIdSchema,
 } from './ids.js';
 import { PERMISSION_CODES } from './permissions.js';
-import { AI_AGENT_CATALOG } from './subscription-views.js';
+import { OFFICIAL_AI_AGENT_CATALOG } from './subscription-views.js';
 
 /**
  * 分级人工确认（HITL）与生产级跨 Agent 交接（Handoff）契约（SSOT）
@@ -20,16 +20,33 @@ export const HITL_LEVELS = ['L1_AUTO', 'L2_INLINE_CONFIRM', 'L3_STRONG_APPROVAL'
 export const HitlLevelSchema = z.enum(HITL_LEVELS);
 export type HitlLevel = z.infer<typeof HitlLevelSchema>;
 
+/** 审批单默认有效期（24 小时） */
+export const HITL_DEFAULT_TTL_MS = 24 * 60 * 60 * 1000;
+
+/** 触发渐进授权升级建议的连续原样批准次数阈值 */
+export const HITL_PROGRESSIVE_TRUST_THRESHOLD = 5;
+
 /** HITL 审批单生命周期状态 */
 export const HITL_APPROVAL_STATUSES = [
   'PENDING',
   'APPROVED',
+  'APPROVED_WITH_EDITS',
   'REJECTED',
   'EXPIRED',
   'CANCELLED',
 ] as const;
 export const HitlApprovalStatusSchema = z.enum(HITL_APPROVAL_STATUSES);
 export type HitlApprovalStatus = z.infer<typeof HitlApprovalStatusSchema>;
+
+/** HITL 审批卡片行内可编辑字段定义（供前端原位改稿） */
+export const HitlEditableFieldSchema = z.object({
+  key: z.string().min(1).max(64),
+  label: z.string().min(1).max(64),
+  value: z.string().max(10_000),
+  multiline: z.boolean().optional(),
+  maxLength: z.number().int().positive().max(10_000).optional(),
+});
+export type HitlEditableField = z.infer<typeof HitlEditableFieldSchema>;
 
 /** 渐进授权信号：连续稳定通过后可提示主理人降级为 L1 自动或放宽额度 */
 export const HitlProgressiveTrustSignalSchema = z.object({
@@ -59,7 +76,7 @@ export type HitlApprovalRequest = z.infer<typeof HitlApprovalRequestSchema>;
 /** HITL 审批裁决回执 */
 export const HitlApprovalDecisionSchema = z.object({
   approvalId: HitlApprovalIdSchema,
-  decision: z.enum(['APPROVED', 'REJECTED']),
+  decision: z.enum(['APPROVED', 'APPROVED_WITH_EDITS', 'REJECTED']),
   decidedBy: UserIdSchema,
   decidedAt: z.string().datetime(),
   reason: z.string().trim().max(300).optional(),
@@ -122,13 +139,23 @@ export function assertValidHandoffTransition(from: HandoffStatus, to: HandoffSta
   }
 }
 
-/** 11 位数字员工编码校验（SSOT 来自 AI_AGENT_CATALOG） */
-export const AI_AGENT_CODES = Object.keys(AI_AGENT_CATALOG) as [string, ...string[]];
-export const AiAgentCodeSchema = z.string().refine(
-  (code) => Object.prototype.hasOwnProperty.call(AI_AGENT_CATALOG, code),
-  '未知的数字员工编码',
-);
-export type AiAgentCode = keyof typeof AI_AGENT_CATALOG;
+/** 11 位官方初始数字员工编码（Seed 与静态字典强类型引用） */
+export const OFFICIAL_AI_AGENT_CODES = Object.keys(OFFICIAL_AI_AGENT_CATALOG) as [
+  keyof typeof OFFICIAL_AI_AGENT_CATALOG,
+  ...(keyof typeof OFFICIAL_AI_AGENT_CATALOG)[],
+];
+export type OfficialAiAgentCode = keyof typeof OFFICIAL_AI_AGENT_CATALOG;
+
+/** 兼容旧引用的官方员工编码列表别名 */
+export const AI_AGENT_CODES: readonly OfficialAiAgentCode[] = OFFICIAL_AI_AGENT_CODES;
+
+/** 去硬编码：支持管理端新建自定义 slug 员工，同时保留 OfficialAiAgentCode 供 Seed/字典强类型引用 */
+export const AI_AGENT_CODE_PATTERN = /^[a-z][a-z0-9_]{1,63}$/;
+export const AiAgentCodeSchema = z
+  .string()
+  .trim()
+  .regex(AI_AGENT_CODE_PATTERN, '数字员工编码须为 2~64 位小写字母、数字或下划线且以字母开头');
+export type AiAgentCode = string;
 
 /** 权益与门禁决策（对接 checkAgentAccess：允许直通 / 需临时雇佣 / 需审批 / 拒绝） */
 export const HANDOFF_ACCESS_DECISIONS = [

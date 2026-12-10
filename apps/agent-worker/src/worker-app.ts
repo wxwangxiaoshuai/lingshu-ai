@@ -26,14 +26,27 @@ import {
   type DbPoolHandle,
 } from '@lingshu/db';
 import {
+  AgentToolGovernanceRegistry,
+  createAgentCircuitBreaker,
   createAgentRunExecutor,
   createBuiltinAgentTools,
-  createNoopHitlGatePort,
+  createCircuitBreakerPlugin,
+  createDbHitlGateAdapter,
+  createDbMemorySlotAdapter,
+  createDbPresetResolverAdapter,
+  createDbSkillCatalogAdapter,
+  createDbTempHireGateAdapter,
+  createDualChannelOutputPipeline,
+  createModelRuntimeLlmAdapter,
+  createPgTenantProfileAdapter,
   createRedisAgentCoordinator,
   createSessionPgCosStore,
+  createSessionReplayQueryAdapter,
   createToolPlane,
+  executeForkSandboxRun,
   type AgentSessionLauncherPort,
   type HitlGatePort,
+  type ToolSpec,
 } from '@lingshu/agent-runtime';
 import type { KbSearchPort } from '@lingshu/kb';
 import type { ModelRuntimeClient } from '@lingshu/model-runtime';
@@ -52,17 +65,19 @@ import {
   type RunDispatchPayload,
 } from './internal-server.js';
 import { createAgentRunScheduler } from './run-scheduler.js';
+import { loadWorkerPlanAgentPolicy, loadWorkerTempHireUnitPoints } from './plan-policy.js';
 
 export interface BuildAgentWorkerAppOptions {
   readonly env: AgentWorkerEnv;
   readonly modelRuntime: ModelRuntimeClient;
-  /** H-15：支持直接复用上层 server.ts 创建的连接池，消除双倍连接池 */
   readonly dbHandle?: DbPoolHandle;
   readonly redisHandle?: RedisHandle;
   readonly creditQueryPort?: CreditQueryPort;
   readonly kbSearchPort?: KbSearchPort;
   readonly complianceGuard?: ComplianceGuardService;
   readonly hitlGate?: HitlGatePort;
+  readonly toolGovernanceRegistry?: AgentToolGovernanceRegistry;
+  readonly extraTools?: readonly ToolSpec[];
   readonly storageProviderOverride?: StorageProviderPort;
   readonly logger?: Logger;
 }
@@ -129,7 +144,7 @@ function buildDefaultComplianceGuard(
   return createComplianceGuardService({ snapshotCache, logger });
 }
 
-/** 组装无状态 apps/agent-worker 宿主应用 */
+/** 组装无状态 apps/agent-worker 宿主应用（全量装配 W2-5b DB Adapters、熔断插件与 Fork 沙箱） */
 export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Promise<AgentWorkerApp> {
   const logger = opts.logger ?? createLogger('agent-worker');
   const ownsDb = !opts.dbHandle;
@@ -159,33 +174,34 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
   const filePolicyRegistry = createFileScenePolicyRegistry();
   registerAgentFileScenePolicies(filePolicyRegistry);
   const fileStore = createPgFileStore(dbHandle.db);
-  const fileService = createFileService({
-    fileStore,
-    policyRegistry: filePolicyRegistry,
-    storageRegistry,
-    logger,
-  });
+  const fileService = createFileService({ fileStore, policyRegistry: filePolicyRegistry, storageRegistry, logger });
   const fileQueryPort = createFileQueryPort({ fileStore, storageRegistry });
 
   const complianceGuard =
     opts.complianceGuard ?? buildDefaultComplianceGuard(dbHandle.db, redisHandle.client, logger);
   const coordinator = createRedisAgentCoordinator(redisHandle.client);
-  const sessionStore = createSessionPgCosStore({
+  const circuitBreaker = createAgentCircuitBreaker(redisHandle.client);
+  const tenantProfile = createPgTenantProfileAdapter({ db: dbHandle.db, logger });
+  const presetResolver = createDbPresetResolverAdapter({ db: dbHandle.db });
+  const skillCatalog = createDbSkillCatalogAdapter({ db: dbHandle.db, tenantProfile });
+  const memorySlot = createDbMemorySlotAdapter({ db: dbHandle.db });
+  const toolGovernanceRegistry = opts.toolGovernanceRegistry ?? new AgentToolGovernanceRegistry();
+  const hitlGate = opts.hitlGate ?? createDbHitlGateAdapter({ db: dbHandle.db, toolGovernanceRegistry });
+  const tempHireGate = createDbTempHireGateAdapter({
     db: dbHandle.db,
-    fileService,
-    fileQueryPort,
-    coordinator,
-    logger,
+    getPlanAgentPolicy: (planCode) => loadWorkerPlanAgentPolicy(dbHandle.db, planCode),
+    getTempHireUnitPoints: () => loadWorkerTempHireUnitPoints(dbHandle.db),
   });
+  const sessionStore = createSessionPgCosStore({ db: dbHandle.db, fileService, fileQueryPort, coordinator, logger });
 
+  const allTools: ToolSpec[] = [
+    ...createBuiltinAgentTools({ kbSearchPort: opts.kbSearchPort, complianceGuard, fileQueryPort, skillCatalog }),
+    ...(opts.extraTools ?? []),
+  ];
   const toolPlane = createToolPlane({
-    tools: createBuiltinAgentTools({
-      kbSearchPort: opts.kbSearchPort,
-      complianceGuard,
-      fileQueryPort,
-    }),
+    tools: allTools,
     complianceGuard,
-    hitlGate: opts.hitlGate ?? createNoopHitlGatePort(),
+    hitlGate,
     fileService,
     spillThresholdChars: opts.env.AGENT_TOOL_SPILL_THRESHOLD_CHARS,
     logger,
@@ -199,8 +215,17 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     sessionStore,
     coordinator,
     toolPlane,
+    presetResolver,
+    skillCatalog,
+    memorySlot,
+    tenantProfile,
+    tempHireGate,
+    plugins: [createCircuitBreakerPlugin(circuitBreaker)],
     logger,
   });
+
+  const replayQuery = createSessionReplayQueryAdapter({ db: dbHandle.db, fileQueryPort });
+  const llmPort = createModelRuntimeLlmAdapter(opts.modelRuntime);
 
   const inFlight = createInFlightRegistry(opts.env.AGENT_WORKER_MAX_INFLIGHT);
   const scheduler = createAgentRunScheduler({
@@ -231,6 +256,27 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     canAccept: () => inFlight.canAccept(),
     inFlightCount: () => inFlight.count(),
     onDispatch: scheduler.scheduleRun,
+    onFork: (forkPayload) =>
+      executeForkSandboxRun(
+        {
+          replayQuery,
+          llmPort,
+          toolPlane,
+          outputPipelineFactory: ({ ctx, mode, sink }) =>
+            createDualChannelOutputPipeline({ ctx, mode, complianceGuard, emitter: sink, logger }),
+          attachmentResolver: {
+            async resolve() {
+              return { userImages: [], documentAttachments: [] };
+            },
+          },
+          presetResolver,
+          skillCatalog,
+          memorySlot,
+          tenantProfile,
+          logger,
+        },
+        forkPayload,
+      ),
     logger,
   });
 

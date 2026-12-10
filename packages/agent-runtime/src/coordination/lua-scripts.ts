@@ -36,7 +36,11 @@ redis.call('PEXPIRE', KEYS[2], tonumber(ARGV[6]))
 return { 'QUEUED', active, tostring(newLen) }
 `;
 
-/** LUA_FINISH_OR_DEQUEUE：原子校验写锁归属并在队列非空时原地将写锁交接给 nextRunId */
+/**
+ * LUA_FINISH_OR_DEQUEUE（DR-02 分段出队隔离 HITL_RESUME 与普通消息）：
+ * - 若队头为 HITL_RESUME：仅 LPOP 单条交给 nextRunId 独占执行，其余留队；
+ * - 若队头为 USER_MESSAGE：连续 LPOP 相邻 USER_MESSAGE 合并，遇首个 HITL_RESUME 即停止。
+ */
 export const LUA_FINISH_OR_DEQUEUE = `
 local active = redis.call('GET', KEYS[1])
 if active ~= ARGV[1] then
@@ -49,20 +53,29 @@ if ARGV[4] == '1' then
   return { 'RELEASED' }
 end
 
-local qlen = redis.call('LLEN', KEYS[2])
-if qlen > 0 then
-  local items = redis.call('LRANGE', KEYS[2], 0, -1)
-  redis.call('DEL', KEYS[2])
-  redis.call('SET', KEYS[1], ARGV[2], 'PX', tonumber(ARGV[3]))
-  local res = { 'COALESCE_NEXT', ARGV[2] }
-  for i = 1, #items do
-    res[#res + 1] = items[i]
-  end
-  return res
+local first = redis.call('LINDEX', KEYS[2], 0)
+if not first then
+  redis.call('DEL', KEYS[1])
+  return { 'RELEASED' }
 end
 
-redis.call('DEL', KEYS[1])
-return { 'RELEASED' }
+local firstObj = cjson.decode(first)
+redis.call('SET', KEYS[1], ARGV[2], 'PX', tonumber(ARGV[3]))
+
+if firstObj.kind == 'HITL_RESUME' then
+  local item = redis.call('LPOP', KEYS[2])
+  return { 'COALESCE_NEXT', ARGV[2], item }
+end
+
+local res = { 'COALESCE_NEXT', ARGV[2] }
+while true do
+  local head = redis.call('LINDEX', KEYS[2], 0)
+  if not head then break end
+  local obj = cjson.decode(head)
+  if obj.kind == 'HITL_RESUME' then break end
+  res[#res + 1] = redis.call('LPOP', KEYS[2])
+end
+return res
 `;
 
 /** LUA_ACQUIRE_CONCURRENCY：租户级 ZSET 并发槽（自动清理过期僵尸槽） */

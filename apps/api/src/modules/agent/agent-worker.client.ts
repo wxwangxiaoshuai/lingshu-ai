@@ -1,3 +1,4 @@
+import type { ForkSandboxRunInput, ForkSandboxRunResult, HitlResumeContext } from '@lingshu/agent-runtime';
 import {
   AppError,
   type AgentOutputComplianceMode,
@@ -8,6 +9,7 @@ import {
   type SessionId,
   type SessionQueuePolicy,
   type StoreId,
+  type TenantEntitlements,
   type TenantId,
   type TraceId,
   type UserId,
@@ -23,8 +25,11 @@ export interface AgentWorkerDispatchRequest {
   readonly role: UserRole;
   readonly traceId: TraceId;
   readonly agentCode: string;
+  readonly presetVersion?: number;
   readonly userText: string;
   readonly fileIds: readonly FileId[];
+  readonly resumeContext?: HitlResumeContext;
+  readonly entitlements?: TenantEntitlements;
   readonly policy?: {
     readonly maxSteps?: number;
     readonly maxRunCredits?: number;
@@ -37,9 +42,10 @@ export interface AgentWorkerDispatchRequest {
 
 export interface AgentWorkerClient {
   dispatchRun(req: AgentWorkerDispatchRequest): Promise<void>;
+  forkSandbox(req: ForkSandboxRunInput): Promise<ForkSandboxRunResult>;
 }
 
-/** API -> agent-worker 内网 HTTP POST (202 Accepted) 派发客户端 */
+/** API -> agent-worker 内网 HTTP 派发与 Dry-Run Fork 沙箱客户端 */
 export function createAgentWorkerHttpClient(deps: {
   readonly internalUrl: string;
   readonly internalToken: string;
@@ -88,6 +94,40 @@ export function createAgentWorkerHttpClient(deps: {
           retryable: true,
         });
       }
+    },
+
+    async forkSandbox(req) {
+      let res: Response;
+      try {
+        res = await fetch(`${baseUrl}/internal/runs/fork`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-internal-token': deps.internalToken,
+          },
+          body: JSON.stringify(req),
+          signal: AbortSignal.timeout(65_000),
+        });
+      } catch (err) {
+        deps.logger.error({ err, traceId: req.traceId, sessionId: req.sessionId }, '调用 agent-worker Fork 沙箱失败');
+        throw AppError.of({
+          code: 'AGENT_WORKER_UNAVAILABLE',
+          httpStatus: 503,
+          message: 'Fork 沙箱执行服务暂时不可用，请稍后重试',
+          retryable: true,
+        });
+      }
+      if (!res.ok) {
+        const body = await res.text().catch(() => '');
+        throw AppError.of({
+          code: 'AGENT_WORKER_UNAVAILABLE',
+          httpStatus: 503,
+          message: `Fork 沙箱执行失败（HTTP ${res.status}）`,
+          detail: body.slice(0, 200),
+        });
+      }
+      const json = (await res.json()) as { ok: boolean; data: ForkSandboxRunResult };
+      return json.data;
     },
   };
 }

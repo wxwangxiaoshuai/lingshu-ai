@@ -99,6 +99,40 @@ describe('resolveTenantQuota, buildTenantEntitlementsSnapshot & checkAgentAccess
     });
   });
 
+  it('W2-5b D7: checkAgentAccess 优先读取 985 套餐正向配置，仅在 customEnabledAgentsOverride 时以定制为准', () => {
+    const now = new Date('2026-12-10T00:00:00Z');
+    const liteSnap = buildTenantEntitlementsSnapshot({ planCode: 'LITE', subscriptionStatus: 'ACTIVE', now });
+    const dynamicPolicy = {
+      enabledAgents: ['orchestrator', 'acquisition', 'custom_sales_bot'],
+      tempHireableAgents: ['radar', 'custom_vip_bot'],
+    };
+
+    // 动态套餐新增的 custom_sales_bot 对老租户实时生效
+    expect(checkAgentAccess(liteSnap, 'custom_sales_bot', dynamicPolicy)).toEqual({ decision: 'INCLUDED' });
+    // 动态可临时雇佣池生效
+    expect(checkAgentAccess(liteSnap, 'custom_vip_bot', dynamicPolicy)).toEqual({
+      decision: 'TEMP_HIRE_ALLOWED',
+      meterKey: AGENT_TEMP_HIRE_METER_KEY,
+    });
+
+    // 企业版显式定制 enabledAgents 时，customEnabledAgentsOverride=true 优先于套餐配置
+    const customEnt = buildTenantEntitlementsSnapshot({
+      planCode: 'ENTERPRISE',
+      subscriptionStatus: 'ACTIVE',
+      planQuotaOverride: {
+        enabledAgents: ['orchestrator', 'only_custom_agent'],
+        customEnabledAgentsOverride: true,
+      },
+      now,
+    });
+    expect(customEnt.customEnabledAgentsOverride).toBe(true);
+    expect(checkAgentAccess(customEnt, 'only_custom_agent', dynamicPolicy)).toEqual({ decision: 'INCLUDED' });
+    expect(checkAgentAccess(customEnt, 'custom_sales_bot', dynamicPolicy)).toEqual({
+      decision: 'DENIED',
+      reasonCode: 'TEMP_HIRE_NOT_ALLOWED',
+    });
+  });
+
   it('非法配额数字回退到对应套餐基准值', () => {
     const quota = resolveTenantQuota({
       planCode: 'LITE',

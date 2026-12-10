@@ -87,6 +87,9 @@ function eventToChatMessage(evt: LingshuSessionEvent): CoreChatMessage | null {
       content: String(evt.data['output'] ?? ''),
     };
   }
+  if (evt.type === 'plugin:lingshu/hitl-resumed' && typeof evt.data['summaryText'] === 'string') {
+    return { role: 'user', content: evt.data['summaryText'] };
+  }
   return null;
 }
 
@@ -192,6 +195,21 @@ export function projectDisplayMessages(events: readonly LingshuSessionEvent[]): 
       if (lastAssistant && annotations.length > 0) {
         const idx = result.indexOf(lastAssistant);
         result[idx] = { ...lastAssistant, annotations };
+      }
+    } else if (evt.type === 'plugin:lingshu/hitl-suspended' && evt.data['a2uiCard']) {
+      const card = evt.data['a2uiCard'] as A2UIV1Message;
+      const lastAssistant = [...result].reverse().find((m) => m.role === 'assistant');
+      if (lastAssistant) {
+        const idx = result.indexOf(lastAssistant);
+        result[idx] = { ...lastAssistant, a2uiSurfaces: [...(lastAssistant.a2uiSurfaces ?? []), card] };
+      } else {
+        result.push({
+          seq: evt.seq,
+          role: 'assistant',
+          content: '',
+          a2uiSurfaces: [card],
+          createdAt: new Date(evt.time).toISOString(),
+        });
       }
     }
   }

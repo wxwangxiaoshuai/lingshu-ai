@@ -23,10 +23,12 @@ export function createRunScope(input: CreateRunScopeInput): RunScope {
   const abortController = new AbortController();
   let lockLost = false;
   let userAborted = false;
+  let adminKilled = false;
 
   const abortWithReason: RunScope['abortWithReason'] = (reason) => {
     if (reason === 'LOCK_LOST') lockLost = true;
     if (reason === 'USER_ABORTED') userAborted = true;
+    if (reason === 'ADMIN_KILLED') adminKilled = true;
     if (!abortController.signal.aborted) {
       abortController.abort(reason);
     }
@@ -34,7 +36,9 @@ export function createRunScope(input: CreateRunScopeInput): RunScope {
 
   const onParentAbort = () => {
     const rawReason = input.parentSignal?.reason;
-    if (rawReason === 'USER_ABORTED') {
+    if (rawReason === 'ADMIN_KILLED') {
+      abortWithReason('ADMIN_KILLED');
+    } else if (rawReason === 'USER_ABORTED') {
       abortWithReason('USER_ABORTED');
     } else if (rawReason === 'LOCK_LOST') {
       abortWithReason('LOCK_LOST');
@@ -60,6 +64,7 @@ export function createRunScope(input: CreateRunScopeInput): RunScope {
     signal: abortController.signal,
     isLockLost: () => lockLost || abortController.signal.reason === 'LOCK_LOST',
     isUserAborted: () => userAborted || abortController.signal.reason === 'USER_ABORTED',
+    isAdminKilled: () => adminKilled || abortController.signal.reason === 'ADMIN_KILLED',
     abortWithReason,
     dispose() {
       if (input.parentSignal) {

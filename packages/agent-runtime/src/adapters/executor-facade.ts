@@ -6,6 +6,7 @@ import type { ModelRuntimeClient } from '@lingshu/model-runtime';
 import type { Logger } from '@lingshu/shared';
 import type { RedisAgentCoordinator } from '../coordination/redis-coordinator.js';
 import { createAgentRuntimeEngine } from '../core/engine.js';
+import type { TempHireGatePort } from '../core/hitl-types.js';
 import type { AgentHarnessPlugin } from '../core/plugin.js';
 import { createCoreToolPlane, type CoreToolPlane } from '../core/tool-plane.js';
 import type {
@@ -98,6 +99,7 @@ export interface AgentRunExecutorDeps {
   readonly skillCatalog?: SkillCatalogPort;
   readonly memorySlot?: MemorySlotPort;
   readonly tenantProfile?: TenantProfilePort;
+  readonly tempHireGate?: TempHireGatePort;
   readonly plugins?: readonly AgentHarnessPlugin[];
   readonly maxHistoryTokens?: number;
   readonly keepRecentMessages?: number;
@@ -184,6 +186,7 @@ export function createAgentRunExecutor(deps: AgentRunExecutorDeps) {
     skillCatalog: deps.skillCatalog,
     memorySlot: deps.memorySlot,
     tenantProfile,
+    tempHireGate: deps.tempHireGate,
     plugins: [
       ...(deps.plugins ?? []),
       createAsyncTitlePlugin({ db: deps.db, modelRuntime: deps.modelRuntime, logger: deps.logger }),

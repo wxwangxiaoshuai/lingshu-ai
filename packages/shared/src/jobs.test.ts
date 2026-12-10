@@ -24,8 +24,8 @@ describe('@lingshu/shared jobs contracts', () => {
     }
   });
 
-  it('12 个周期守护任务元数据完整且全部采用东八区时区', () => {
-    expect(MAINTENANCE_JOB_DEFINITIONS).toHaveLength(12);
+  it('全部周期守护任务元数据完整且全部采用东八区时区', () => {
+    expect(MAINTENANCE_JOB_DEFINITIONS).toHaveLength(Object.keys(MAINTENANCE_JOB_NAMES).length);
     const definedNames = new Set(MAINTENANCE_JOB_DEFINITIONS.map((d) => d.jobName));
     for (const name of Object.values(MAINTENANCE_JOB_NAMES)) {
       expect(definedNames.has(name)).toBe(true);

@@ -1,5 +1,5 @@
 import type { CreditQueryPort } from '@lingshu/core-domains/credit';
-import { agentRunRepository, withTenantTransaction, type LingShuDb } from '@lingshu/db';
+import { agentRunRepository, hitlApprovalRepository, withTenantTransaction, type LingShuDb } from '@lingshu/db';
 import {
   coalesceQueuedMessages,
   type AgentRunExecutor,
@@ -94,9 +94,9 @@ export function createAgentRunScheduler(deps: RunSchedulerDeps) {
     const abortController = new AbortController();
     const cancelChannel = RedisKeys.agentRunCancelChannel(payload.tenantId, payload.runId);
 
-    const onPubSubMessage = (channel: string) => {
+    const onPubSubMessage = (channel: string, message: string) => {
       if (channel === cancelChannel) {
-        abortController.abort('USER_ABORTED');
+        abortController.abort(message === 'ADMIN_KILLED' ? 'ADMIN_KILLED' : 'USER_ABORTED');
       }
     };
 
@@ -111,6 +111,7 @@ export function createAgentRunScheduler(deps: RunSchedulerDeps) {
           storeId: payload.storeId,
           userId: payload.userId,
           role: payload.role,
+          ...(payload.entitlements ? { entitlements: payload.entitlements } : {}),
         };
 
         const result = await executor.executeRun({
@@ -118,8 +119,10 @@ export function createAgentRunScheduler(deps: RunSchedulerDeps) {
           sessionId: payload.sessionId,
           runId: payload.runId,
           agentCode: payload.agentCode,
+          presetVersion: payload.presetVersion,
           userText: payload.userText,
           fileIds: payload.fileIds,
+          resumeContext: payload.resumeContext,
           policy: payload.policy,
           streamTtlSeconds: env.AGENT_STREAM_TTL_SECONDS,
           streamMaxLen: env.AGENT_STREAM_MAXLEN,
@@ -128,12 +131,13 @@ export function createAgentRunScheduler(deps: RunSchedulerDeps) {
         });
 
         const candidateNextRunId = IdFactory.agentRun();
+        // DR-12：移除 HITL_SUSPENDED 的 skipDequeue，防止挂起收尾瞬间误删排队消息
         const finishOutcome = await coordinator.finishOrDequeue({
           tenantId: payload.tenantId,
           sessionId: payload.sessionId,
           currentRunId: payload.runId,
           nextRunId: candidateNextRunId,
-          skipDequeue: result.turnEndReason === 'USER_ABORTED' || result.turnEndReason === 'HITL_SUSPENDED',
+          skipDequeue: result.turnEndReason === 'USER_ABORTED' || result.turnEndReason === 'ADMIN_KILLED',
         });
 
         if (finishOutcome.outcome === 'COALESCE_NEXT') {
@@ -157,8 +161,13 @@ export function createAgentRunScheduler(deps: RunSchedulerDeps) {
             }
           }
 
+          const isResumeItem = finishOutcome.items.length === 1 && finishOutcome.items[0]?.kind === 'HITL_RESUME';
+          const resumeItem = isResumeItem ? finishOutcome.items[0]! : undefined;
           const coalesced = coalesceQueuedMessages(payload.runId, finishOutcome.nextRunId, finishOutcome.items);
           const nextPolicy = resolveHarnessRunPolicy({ ...payload.policy, thinkingMode: coalesced.thinkingMode });
+          const nextRole = resumeItem?.role ?? finishOutcome.items[finishOutcome.items.length - 1]?.role ?? payload.role;
+          const nextPresetVersion = resumeItem?.presetVersion ?? payload.presetVersion;
+          const resumedFromApprovalId = resumeItem?.resumeContext?.approvalId ?? null;
 
           await coordinator.swapConcurrencySlot({
             tenantId: payload.tenantId,
@@ -166,25 +175,39 @@ export function createAgentRunScheduler(deps: RunSchedulerDeps) {
             nextRunId: finishOutcome.nextRunId,
           });
 
-          await withTenantTransaction(db, payload.tenantId, (tx) =>
-            agentRunRepository.create(tx, payload.tenantId, {
+          await withTenantTransaction(db, payload.tenantId, async (tx) => {
+            await agentRunRepository.create(tx, payload.tenantId, {
               id: finishOutcome.nextRunId,
               sessionId: payload.sessionId,
               storeId: payload.storeId ?? null,
               triggeredBy: coalesced.triggeredBy,
               traceId: coalesced.traceId,
-              idempotencyKey: coalesced.idempotencyKey,
+              idempotencyKey: resumeItem ? resumeItem.idempotencyKey : coalesced.idempotencyKey,
               agentCode: payload.agentCode,
+              presetVersion: nextPresetVersion ?? null,
+              resumedFromApprovalId,
               thinkingMode: nextPolicy.thinkingMode,
               outputComplianceMode: nextPolicy.outputComplianceMode,
               coalescedMessageCount: coalesced.coalescedMessageCount,
               maxSteps: nextPolicy.maxSteps,
               maxRunCredits: nextPolicy.maxRunCredits,
-            }),
-          );
+            });
+            if (resumedFromApprovalId) {
+              await hitlApprovalRepository.attachResumeRunId(
+                tx,
+                payload.tenantId,
+                resumedFromApprovalId,
+                finishOutcome.nextRunId,
+              );
+            }
+          });
           await emitEvent(payload.tenantId, finishOutcome.nextRunId, {
             event: 'step.update',
-            data: { step: 'coalesce_start', status: 'running', summary: '正在处理合并后的新消息' },
+            data: {
+              step: resumeItem ? 'hitl_resume_start' : 'coalesce_start',
+              status: 'running',
+              summary: resumeItem ? '审批已生效，正在恢复执行任务' : '正在处理合并后的新消息',
+            },
           });
 
           const nextPayload: RunDispatchPayload = {
@@ -193,11 +216,26 @@ export function createAgentRunScheduler(deps: RunSchedulerDeps) {
             tenantId: payload.tenantId,
             storeId: payload.storeId,
             userId: coalesced.triggeredBy,
-            role: payload.role,
+            role: nextRole,
             traceId: coalesced.traceId,
             agentCode: payload.agentCode,
-            userText: coalesced.content,
+            ...(nextPresetVersion !== undefined ? { presetVersion: nextPresetVersion } : {}),
+            ...(resumeItem?.resumeContext
+              ? {
+                  resumeContext: {
+                    ...resumeItem.resumeContext,
+                    effectiveArgs: resumeItem.resumeContext.effectiveArgs
+                      ? { ...resumeItem.resumeContext.effectiveArgs }
+                      : undefined,
+                    originalFileIds: resumeItem.resumeContext.originalFileIds
+                      ? [...resumeItem.resumeContext.originalFileIds]
+                      : undefined,
+                  },
+                  userText: '',
+                }
+              : { userText: coalesced.content }),
             fileIds: [...coalesced.fileIds],
+            ...(payload.entitlements ? { entitlements: payload.entitlements } : {}),
             policy: { ...payload.policy, thinkingMode: coalesced.thinkingMode },
             alreadyLocked: true,
           };

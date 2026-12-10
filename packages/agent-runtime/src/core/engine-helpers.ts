@@ -97,6 +97,12 @@ export function resolveRunTerminalAppError(
         message: '本轮对话执行超时，请稍后重试',
         retryable: true,
       });
+    case 'ADMIN_KILLED':
+      return AppError.of({
+        code: 'AGENT_ADMIN_KILLED',
+        httpStatus: 503,
+        message: '本次对话已被管理员紧急中止',
+      });
     case 'MODEL_ERROR':
       return AppError.of({
         code: 'MODEL_PROVIDER_UNAVAILABLE',
@@ -132,6 +138,9 @@ export function resolveScopeAbortReason(
       }),
     };
   }
+  if (scope.isAdminKilled()) {
+    return { turnEndReason: 'ADMIN_KILLED', abortTiming: guard.currentAbortTiming() };
+  }
   if (scope.isUserAborted()) {
     return { turnEndReason: 'USER_ABORTED', abortTiming: guard.currentAbortTiming() };
   }
@@ -162,8 +171,13 @@ export function startRunTimers(deps: {
   const watchdogTimer = setInterval(() => {
     void (async () => {
       try {
-        if (await coordination.isCancelled(scope.tenantContext.tenantId, scope.runId)) {
-          scope.abortWithReason('USER_ABORTED');
+        const cancelReason = coordination.getCancelReason
+          ? await coordination.getCancelReason(scope.tenantContext.tenantId, scope.runId)
+          : (await coordination.isCancelled(scope.tenantContext.tenantId, scope.runId))
+            ? 'USER_ABORTED'
+            : null;
+        if (cancelReason) {
+          scope.abortWithReason(cancelReason);
           return;
         }
         if (!deps.skipLockCheck) {
@@ -249,7 +263,12 @@ export async function finalizeTurnOutput(deps: {
       }
     }
   }
-  if (turnEndReason === 'USER_ABORTED' || turnEndReason === 'MODEL_ERROR' || turnEndReason === 'INTERNAL_ERROR') {
+  if (
+    turnEndReason === 'USER_ABORTED' ||
+    turnEndReason === 'ADMIN_KILLED' ||
+    turnEndReason === 'MODEL_ERROR' ||
+    turnEndReason === 'INTERNAL_ERROR'
+  ) {
     guard.markRemainingAsWasted();
   }
   return mode === 'BUFFER_BEFORE_SEND' ? '' : outputPipeline.getAccumulatedPlainText();

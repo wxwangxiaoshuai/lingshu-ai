@@ -1,5 +1,7 @@
 // 1. 纯多租户 Agent Runtime 内核（零业务域耦合）
 export * from './core/types.js';
+export * from './core/hitl-types.js';
+export * from './core/tool-governance-registry.js';
 export * from './core/run-scope.js';
 export * from './core/plugin.js';
 export * from './core/guard.js';
@@ -7,12 +9,14 @@ export * from './core/context.js';
 export * from './core/compaction.js';
 export * from './core/session-format.js';
 export * from './core/tool-plane.js';
+export * from './core/resume-handler.js';
 export * from './core/step-loop.js';
 export * from './core/engine.js';
 
 // 2. 分布式协调层
 export * from './coordination/coalesce.js';
 export * from './coordination/redis-coordinator.js';
+export * from './coordination/circuit-breaker.js';
 
 // 3. 灵枢业务适配层
 export * from './adapters/model-runtime.adapter.js';
@@ -23,6 +27,13 @@ export * from './adapters/builtin-tools.js';
 export * from './adapters/tenant-profile.adapter.js';
 export * from './adapters/async-title.js';
 export * from './adapters/headless-launcher.js';
+export * from './adapters/db-hitl-gate.js';
+export * from './adapters/db-preset-resolver.js';
+export * from './adapters/db-skill-catalog.js';
+export * from './adapters/db-memory-slot.js';
+export * from './adapters/circuit-breaker.plugin.js';
+export * from './adapters/session-replay.js';
+export * from './adapters/fork-sandbox.js';
 export * from './adapters/executor-facade.js';
 
 // 4. 标准扩展挂点

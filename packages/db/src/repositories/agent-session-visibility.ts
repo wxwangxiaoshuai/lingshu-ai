@@ -1,4 +1,15 @@
-import type { StoreId, UserId, UserRole } from '@lingshu/shared';
+import type {
+  AgentSessionStatus,
+  AgentSessionTitleSource,
+  AgentSessionVisibility,
+  AgentSpawnSource,
+  HandoffId,
+  SessionId,
+  StoreId,
+  TraceId,
+  UserId,
+  UserRole,
+} from '@lingshu/shared';
 import type { agentSessions } from '../schema/agent.js';
 
 export type AgentSessionRow = typeof agentSessions.$inferSelect;
@@ -7,6 +18,32 @@ export interface AgentSessionVisibilityActor {
   readonly userId: UserId;
   readonly role: UserRole;
   readonly storeId?: StoreId;
+}
+
+export interface CreateAgentSessionInput {
+  readonly id: SessionId;
+  readonly storeId?: StoreId | null;
+  readonly createdBy: UserId;
+  readonly agentCode?: string;
+  readonly presetVersion?: number | null;
+  readonly title: string;
+  readonly titleSource?: AgentSessionTitleSource;
+  readonly visibilityScope?: AgentSessionVisibility;
+  readonly spawnSource?: AgentSpawnSource;
+  readonly parentSessionId?: SessionId | null;
+  readonly rootSessionId?: SessionId | null;
+  readonly rootTraceId?: TraceId | null;
+  readonly handoffId?: HandoffId | null;
+  readonly leadId?: string | null;
+  readonly inheritedEventCount?: number;
+}
+
+export interface ListVisibleAgentSessionsFilter extends AgentSessionVisibilityActor {
+  readonly status?: AgentSessionStatus;
+  readonly includeStoreShared?: boolean;
+  readonly keyword?: string;
+  readonly cursor?: { readonly lastActiveAt: Date; readonly id: SessionId };
+  readonly limit: number;
 }
 
 /** 校验当前操作人是否拥有该会话的读权限（tenant_owner 可审计全租户未删会话） */

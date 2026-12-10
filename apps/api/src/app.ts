@@ -181,9 +181,20 @@ import {
 import { createPgSubscriptionStore } from '@lingshu/core-domains/subscription';
 import { createInviteService } from './modules/team/invite.service.js';
 import { registerMerchantTeamRoutes } from './modules/team/merchant-team.routes.js';
+import {
+  AgentToolGovernanceRegistry,
+  createDbPresetResolverAdapter,
+} from '@lingshu/agent-runtime';
+import { createAgentHitlService } from './modules/agent/agent-hitl.service.js';
+import { createAgentMemoryService } from './modules/agent/agent-memory.service.js';
+import { createAgentOpsService } from './modules/agent/agent-ops.service.js';
+import { createAgentPresetService } from './modules/agent/agent-preset.service.js';
+import { createAgentSkillService } from './modules/agent/agent-skill.service.js';
+import { registerAdminAgentRoutes } from './modules/agent/admin-agent.routes.js';
 import { createAgentSseStreamHub, type AgentSseStreamHub } from './modules/agent/agent-sse-hub.js';
 import { createAgentWorkerHttpClient, type AgentWorkerClient } from './modules/agent/agent-worker.client.js';
 import { createMerchantAgentService } from './modules/agent/agent.service.js';
+import { registerMerchantAgentGovernanceRoutes } from './modules/agent/merchant-agent-governance.routes.js';
 import { registerMerchantAgentRoutes } from './modules/agent/merchant-agent.routes.js';
 import { registerPublicInviteRoutes } from './modules/team/public-invite.routes.js';
 import { createPgTeamSubscriptionPort, createStoreMemberAdapter } from './modules/team/team-query.port.js';
@@ -340,6 +351,7 @@ export interface BuildAppOptions {
   readonly complianceCandidateScorer?: RewriteCandidateScorerPort;
   readonly modelProtocolExecutor?: ProtocolExecutor;
   readonly agentWorkerClient?: AgentWorkerClient;
+  readonly agentToolGovernanceRegistry?: AgentToolGovernanceRegistry;
   readonly bullmqPrefix?: string;
   readonly readinessCheck?: () => Promise<boolean>;
 }
@@ -1091,12 +1103,26 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
             internalToken: env.AGENT_INTERNAL_TOKEN,
             logger,
           });
+        const agentToolGovernanceRegistry =
+          opts.agentToolGovernanceRegistry ?? new AgentToolGovernanceRegistry();
+        const agentPresetService = createAgentPresetService({
+          db: dbHandle.db,
+          redis: redisHandle.client,
+        });
+        const agentSkillService = createAgentSkillService({ db: dbHandle.db });
+        const agentMemoryService = createAgentMemoryService({
+          db: dbHandle.db,
+          toolGovernanceRegistry: agentToolGovernanceRegistry,
+        });
         const merchantAgentService = createMerchantAgentService({
           db: dbHandle.db,
           redis: redisHandle.client,
           fileQueryPort: fileCenter.fileQueryPort,
           creditQueryPort,
           workerClient: agentWorkerClient,
+          presetResolver: createDbPresetResolverAdapter({ db: dbHandle.db }),
+          resolvePresetVersion: agentPresetService.resolveVersionForNewSession,
+          getPlanAgentPolicy: agentPresetService.getPlanAgentPolicy,
           logger,
         });
         agentSseHub = createAgentSseStreamHub({
@@ -1110,6 +1136,25 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           agentService: merchantAgentService,
           sseHub: agentSseHub,
         });
+        if (complianceCenter) {
+          const agentHitlService = createAgentHitlService({
+            db: dbHandle.db,
+            redis: redisHandle.client,
+            complianceGuard: complianceCenter.guardService,
+            toolGovernanceRegistry: agentToolGovernanceRegistry,
+            workerClient: agentWorkerClient,
+            pricingService: catalogPricingCenter?.pricingService,
+            creditService,
+            logger,
+          });
+          registerMerchantAgentGovernanceRoutes(merchantApp, {
+            guards,
+            presetService: agentPresetService,
+            hitlService: agentHitlService,
+            skillService: agentSkillService,
+            memoryService: agentMemoryService,
+          });
+        }
       }
     },
     { prefix: '/api/v1/merchant' },
@@ -1170,6 +1215,32 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           managementService: kbCenter.managementService,
           reindexService: kbCenter.reindexService,
           guards,
+        });
+      }
+      if (dbHandle && redisHandle && fileCenter) {
+        const adminWorkerClient =
+          opts.agentWorkerClient ??
+          createAgentWorkerHttpClient({
+            internalUrl: env.AGENT_WORKER_INTERNAL_URL,
+            internalToken: env.AGENT_INTERNAL_TOKEN,
+            logger,
+          });
+        const adminPresetService = createAgentPresetService({
+          db: dbHandle.db,
+          redis: redisHandle.client,
+        });
+        const adminSkillService = createAgentSkillService({ db: dbHandle.db });
+        const adminOpsService = createAgentOpsService({
+          db: dbHandle.db,
+          redis: redisHandle.client,
+          fileQueryPort: fileCenter.fileQueryPort,
+          workerClient: adminWorkerClient,
+        });
+        registerAdminAgentRoutes(adminApp, {
+          guards,
+          presetService: adminPresetService,
+          skillService: adminSkillService,
+          opsService: adminOpsService,
         });
       }
     },

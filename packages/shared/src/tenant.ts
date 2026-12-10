@@ -15,6 +15,11 @@ export interface TenantEntitlements {
   readonly kbLimitPerTenant?: number;
   /** 租户云端 Agent 并发上限（由 982 entitlementsSnapshot 透传，缺失时按套餐目录或兜底 2） */
   readonly cloudConcurrencyLimit?: number;
+  /** 从 tenants.entitlements_snapshot 透传，供 Agent 模块零反查订阅表调用 checkAgentAccess */
+  readonly canExecuteActiveAiTasks?: boolean;
+  readonly allowTempHire?: boolean;
+  readonly enabledAgents?: readonly string[];
+  readonly customEnabledAgentsOverride?: boolean;
 }
 
 /**
@@ -144,6 +149,22 @@ export const RedisKeys = {
   /** 单次 Run 主动取消实时广播频道 */
   agentRunCancelChannel(tenantId: TenantId, runId: AgentRunId): string {
     return RedisKeys.tenant(tenantId, 'agent', `cancel_ch:${runId}`);
+  },
+  /** 单租户实时熔断开关（ls:{tenantId}:agent:cb） */
+  agentCircuitBreakerTenant(tenantId: TenantId): string {
+    return RedisKeys.tenant(tenantId, 'agent', 'cb');
+  },
+  /** 单 Preset 实时熔断开关（ls:sys:agent:cb:preset:{agentCode}） */
+  agentCircuitBreakerPreset(agentCode: string): string {
+    return RedisKeys.system('agent', `cb:preset:${agentCode}`);
+  },
+  /** 数字员工 Preset 版本缓存键（ls:sys:agent:preset_ver:{agentCode}） */
+  agentPresetVersionCache(agentCode: string): string {
+    return RedisKeys.system('agent', `preset_ver:${agentCode}`);
+  },
+  /** 985 商业化套餐内置数字员工版本号（ls:sys:catalog:plan_agents_ver） */
+  catalogPlanAgentsVersion(): string {
+    return RedisKeys.system('catalog', 'plan_agents_ver');
   },
 } as const;
 

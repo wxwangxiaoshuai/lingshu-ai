@@ -8,6 +8,7 @@ import {
   type SseEvent,
   type TenantId,
 } from '@lingshu/shared';
+import type { RunCancelReason } from '../core/hitl-types.js';
 import type { QueuedMessagePayload } from './coalesce.js';
 import {
   LUA_ACQUIRE_CONCURRENCY,
@@ -96,6 +97,14 @@ export interface RedisAgentCoordinator {
     readonly sessionId: SessionId;
     readonly runId: AgentRunId;
   }): Promise<void>;
+
+  requestAdminKill(input: {
+    readonly tenantId: TenantId;
+    readonly sessionId: SessionId;
+    readonly runId: AgentRunId;
+  }): Promise<void>;
+
+  getCancelReason(tenantId: TenantId, runId: AgentRunId): Promise<RunCancelReason | null>;
 
   isCancelled(tenantId: TenantId, runId: AgentRunId): Promise<boolean>;
 
@@ -245,13 +254,31 @@ export function createRedisAgentCoordinator(redis: Redis): RedisAgentCoordinator
       await redis
         .multi()
         .del(queueKey)
-        .set(cancelKey, '1', 'EX', AGENT_KERNEL_INVARIANTS.CANCEL_KEY_TTL_SECONDS)
-        .publish(cancelCh, input.runId)
+        .set(cancelKey, 'USER_ABORTED', 'EX', AGENT_KERNEL_INVARIANTS.CANCEL_KEY_TTL_SECONDS)
+        .publish(cancelCh, 'USER_ABORTED')
         .exec();
     },
 
+    async requestAdminKill(input) {
+      const queueKey = RedisKeys.agentSessionQueue(input.tenantId, input.sessionId);
+      const cancelKey = RedisKeys.agentRunCancelKey(input.tenantId, input.runId);
+      const cancelCh = RedisKeys.agentRunCancelChannel(input.tenantId, input.runId);
+      await redis
+        .multi()
+        .del(queueKey)
+        .set(cancelKey, 'ADMIN_KILLED', 'EX', AGENT_KERNEL_INVARIANTS.CANCEL_KEY_TTL_SECONDS)
+        .publish(cancelCh, 'ADMIN_KILLED')
+        .exec();
+    },
+
+    async getCancelReason(tenantId, runId) {
+      const val = await redis.get(RedisKeys.agentRunCancelKey(tenantId, runId));
+      if (!val) return null;
+      return val === 'ADMIN_KILLED' ? 'ADMIN_KILLED' : 'USER_ABORTED';
+    },
+
     async isCancelled(tenantId, runId) {
-      return (await redis.get(RedisKeys.agentRunCancelKey(tenantId, runId))) === '1';
+      return (await this.getCancelReason(tenantId, runId)) !== null;
     },
 
     async appendStreamEvent(input) {

@@ -1,0 +1,279 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import {
+  AgentCircuitBreakerTargetSchema,
+  AgentPresetStatusSchema,
+  AgentRunIdSchema,
+  AgentSkillIdSchema,
+  AgentThinkingModeSchema,
+  AiAgentCodeSchema,
+  ApiResult,
+  AppError,
+  HitlLevelSchema,
+  SessionIdSchema,
+  StoreIdSchema,
+  TenantIdSchema,
+} from '@lingshu/shared';
+import type { AuthGuards } from '../../plugins/auth-guard.js';
+import type { AgentOpsService } from './agent-ops.service.js';
+import type { AgentPresetService } from './agent-preset.service.js';
+import type { AgentSkillService } from './agent-skill.service.js';
+
+function parseOrThrow<TOut, TDef extends z.ZodTypeDef, TIn>(
+  schema: z.ZodType<TOut, TDef, TIn>,
+  raw: unknown,
+): TOut {
+  const res = schema.safeParse(raw);
+  if (!res.success) {
+    const fieldErrors: Record<string, string[]> = {};
+    for (const issue of res.error.issues) {
+      const k = issue.path.join('.') || '_root';
+      fieldErrors[k] = [...(fieldErrors[k] ?? []), issue.message];
+    }
+    throw AppError.validation(fieldErrors);
+  }
+  return res.data;
+}
+
+const CreatePresetBodySchema = z.object({
+  agentCode: AiAgentCodeSchema,
+  name: z.string().trim().min(1).max(64),
+  description: z.string().trim().max(500).optional(),
+  icon: z.string().trim().max(64).nullable().optional(),
+  category: z.string().trim().min(1).max(32).optional(),
+  systemPrompt: z.string().trim().min(1).max(20_000),
+  modelProfileKey: z.string().trim().min(1).max(64).optional(),
+  allowedTools: z.array(z.string().trim().min(1).max(64)).max(50).optional(),
+  boundSkillCodes: z.array(z.string().trim().min(1).max(64)).max(50).nullable().optional(),
+  harnessPolicy: z.record(z.unknown()).optional(),
+  hitlActionOverrides: z.record(HitlLevelSchema).optional(),
+});
+
+const UpdatePresetBodySchema = z.object({
+  name: z.string().trim().min(1).max(64).optional(),
+  description: z.string().trim().max(500).optional(),
+  icon: z.string().trim().max(64).nullable().optional(),
+  category: z.string().trim().min(1).max(32).optional(),
+  status: AgentPresetStatusSchema.optional(),
+});
+
+const CreatePresetVersionBodySchema = z.object({
+  systemPrompt: z.string().trim().min(1).max(20_000),
+  modelProfileKey: z.string().trim().min(1).max(64).optional(),
+  allowedTools: z.array(z.string().trim().min(1).max(64)).max(50),
+  boundSkillCodes: z.array(z.string().trim().min(1).max(64)).max(50).nullable().optional(),
+  harnessPolicy: z.record(z.unknown()).optional(),
+  hitlActionOverrides: z.record(HitlLevelSchema).optional(),
+  changeNote: z.string().trim().max(300).optional(),
+});
+
+const CanaryBodySchema = z.object({
+  canaryPercent: z.number().int().min(0).max(100),
+  canaryTenantIds: z.array(TenantIdSchema).max(200).optional(),
+  disable: z.boolean().optional(),
+});
+
+const CreatePlatformSkillBodySchema = z.object({
+  skillCode: z.string().trim().regex(/^[a-z][a-z0-9_-]{1,63}$/, 'skillCode 格式无效'),
+  scope: z.enum(['PLATFORM', 'INDUSTRY']),
+  industryCode: z.string().trim().min(1).max(64).nullable().optional(),
+  title: z.string().trim().min(1).max(100),
+  summary: z.string().trim().min(1).max(300),
+  content: z.string().trim().min(1).max(20_000),
+  locked: z.boolean().optional(),
+  enabled: z.boolean().optional(),
+});
+
+const UpdatePlatformSkillBodySchema = z.object({
+  title: z.string().trim().min(1).max(100).optional(),
+  summary: z.string().trim().min(1).max(300).optional(),
+  content: z.string().trim().min(1).max(20_000).optional(),
+  locked: z.boolean().optional(),
+  enabled: z.boolean().optional(),
+});
+
+const ForkBodySchema = z.object({
+  tenantId: TenantIdSchema,
+  fromStepIndex: z.number().int().min(0),
+  presetVersion: z.number().int().positive().optional(),
+  thinkingMode: AgentThinkingModeSchema.optional(),
+  overrideUserText: z.string().trim().max(4000).optional(),
+});
+
+const ObservabilityQuerySchema = z.object({
+  from: z.string().datetime(),
+  to: z.string().datetime(),
+  granularity: z.enum(['hour', 'day']).default('day'),
+  tenantId: TenantIdSchema.optional(),
+  agentCode: z.string().trim().min(1).max(64).optional(),
+  presetVersion: z.coerce.number().int().positive().optional(),
+  storeId: StoreIdSchema.optional(),
+});
+
+const KillRunBodySchema = z.object({
+  tenantId: TenantIdSchema,
+  reason: z.string().trim().min(1).max(300),
+});
+
+const CircuitBreakerPutBodySchema = z.object({
+  targetType: AgentCircuitBreakerTargetSchema,
+  targetId: z.string().trim().min(1).max(64),
+  enabled: z.boolean(),
+  reason: z.string().trim().min(1).max(300),
+  ttlSeconds: z.number().int().min(10).max(86_400 * 30).optional(),
+});
+
+/** 注册管理端 Agent Control Plane 路由（Preset/版本灰度、平台/行业 Skill、回放/Fork、4 维观测与 Kill Switch） */
+export function registerAdminAgentRoutes(
+  app: FastifyInstance,
+  deps: {
+    readonly guards: AuthGuards;
+    readonly presetService: AgentPresetService;
+    readonly skillService: AgentSkillService;
+    readonly opsService: AgentOpsService;
+  },
+): void {
+  const readAuth = deps.guards.requireAdminAuth({ permission: 'admin.agent.read' });
+  const manageAuth = deps.guards.requireAdminAuth({ permission: 'admin.agent.manage' });
+
+  app.get('/agent/presets', { preHandler: [readAuth] }, async (req, reply) => {
+    const data = await deps.presetService.listPresetsAdmin();
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.post('/agent/presets', { preHandler: [manageAuth] }, async (req, reply) => {
+    const body = parseOrThrow(CreatePresetBodySchema, req.body ?? {});
+    const data = await deps.presetService.createPreset(req.tenantContext!, body);
+    return reply.code(201).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.patch('/agent/presets/:agentCode', { preHandler: [manageAuth] }, async (req, reply) => {
+    const { agentCode } = parseOrThrow(z.object({ agentCode: AiAgentCodeSchema }), req.params);
+    const body = parseOrThrow(UpdatePresetBodySchema, req.body ?? {});
+    const data = await deps.presetService.updatePreset(req.tenantContext!, agentCode, body);
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.delete('/agent/presets/:agentCode', { preHandler: [manageAuth] }, async (req, reply) => {
+    const { agentCode } = parseOrThrow(z.object({ agentCode: AiAgentCodeSchema }), req.params);
+    const data = await deps.presetService.deletePreset(req.tenantContext!, agentCode);
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.get('/agent/presets/:agentCode/versions', { preHandler: [readAuth] }, async (req, reply) => {
+    const { agentCode } = parseOrThrow(z.object({ agentCode: AiAgentCodeSchema }), req.params);
+    const data = await deps.presetService.listVersions(agentCode);
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.post('/agent/presets/:agentCode/versions', { preHandler: [manageAuth] }, async (req, reply) => {
+    const { agentCode } = parseOrThrow(z.object({ agentCode: AiAgentCodeSchema }), req.params);
+    const body = parseOrThrow(CreatePresetVersionBodySchema, req.body ?? {});
+    const data = await deps.presetService.createVersion(req.tenantContext!, agentCode, body);
+    return reply.code(201).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.post('/agent/presets/:agentCode/versions/:version/publish', { preHandler: [manageAuth] }, async (req, reply) => {
+    const { agentCode, version } = parseOrThrow(
+      z.object({ agentCode: AiAgentCodeSchema, version: z.coerce.number().int().positive() }),
+      req.params,
+    );
+    const data = await deps.presetService.publishVersion(req.tenantContext!, agentCode, version);
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.post('/agent/presets/:agentCode/versions/:version/canary', { preHandler: [manageAuth] }, async (req, reply) => {
+    const { agentCode, version } = parseOrThrow(
+      z.object({ agentCode: AiAgentCodeSchema, version: z.coerce.number().int().positive() }),
+      req.params,
+    );
+    const body = parseOrThrow(CanaryBodySchema, req.body ?? {});
+    const data = await deps.presetService.configureCanary(req.tenantContext!, agentCode, {
+      version: body.disable ? null : version,
+      canaryPercent: body.canaryPercent,
+      canaryTenantIds: body.canaryTenantIds,
+    });
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.get('/agent/skills', { preHandler: [readAuth] }, async (req, reply) => {
+    const q = parseOrThrow(
+      z.object({
+        scope: z.enum(['PLATFORM', 'INDUSTRY']).optional(),
+        industryCode: z.string().trim().min(1).max(64).optional(),
+      }),
+      req.query ?? {},
+    );
+    const data = await deps.skillService.listPlatformSkills(q);
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.post('/agent/skills', { preHandler: [manageAuth] }, async (req, reply) => {
+    const body = parseOrThrow(CreatePlatformSkillBodySchema, req.body ?? {});
+    const data = await deps.skillService.createPlatformSkill(req.tenantContext!, body);
+    return reply.code(201).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.patch('/agent/skills/:skillId', { preHandler: [manageAuth] }, async (req, reply) => {
+    const { skillId } = parseOrThrow(z.object({ skillId: AgentSkillIdSchema }), req.params);
+    const body = parseOrThrow(UpdatePlatformSkillBodySchema, req.body ?? {});
+    const data = await deps.skillService.updatePlatformSkill(req.tenantContext!, skillId, body);
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.delete('/agent/skills/:skillId', { preHandler: [manageAuth] }, async (req, reply) => {
+    const { skillId } = parseOrThrow(z.object({ skillId: AgentSkillIdSchema }), req.params);
+    const data = await deps.skillService.deletePlatformSkill(req.tenantContext!, skillId);
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.get('/agent/sessions/:sessionId/replay', { preHandler: [readAuth] }, async (req, reply) => {
+    const { sessionId } = parseOrThrow(z.object({ sessionId: SessionIdSchema }), req.params);
+    const { tenantId } = parseOrThrow(z.object({ tenantId: TenantIdSchema }), req.query ?? {});
+    const data = await deps.opsService.getSessionReplay(req.tenantContext!, tenantId, sessionId);
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.post('/agent/sessions/:sessionId/fork', { preHandler: [manageAuth] }, async (req, reply) => {
+    const { sessionId } = parseOrThrow(z.object({ sessionId: SessionIdSchema }), req.params);
+    const body = parseOrThrow(ForkBodySchema, req.body ?? {});
+    const data = await deps.opsService.forkSessionSandbox(req.tenantContext!, { sessionId, ...body });
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.get('/agent/observability', { preHandler: [readAuth] }, async (req, reply) => {
+    const q = parseOrThrow(ObservabilityQuerySchema, req.query ?? {});
+    const data = await deps.opsService.queryObservability({
+      from: new Date(q.from),
+      to: new Date(q.to),
+      granularity: q.granularity,
+      tenantId: q.tenantId,
+      agentCode: q.agentCode,
+      presetVersion: q.presetVersion,
+      storeId: q.storeId,
+    });
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.post('/agent/runs/:runId/kill', { preHandler: [manageAuth] }, async (req, reply) => {
+    const { runId } = parseOrThrow(z.object({ runId: AgentRunIdSchema }), req.params);
+    const body = parseOrThrow(KillRunBodySchema, req.body ?? {});
+    const data = await deps.opsService.killRun(req.tenantContext!, { runId, ...body });
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.get('/agent/circuit-breaker', { preHandler: [readAuth] }, async (req, reply) => {
+    const q = parseOrThrow(
+      z.object({ targetType: AgentCircuitBreakerTargetSchema, targetId: z.string().trim().min(1).max(64) }),
+      req.query ?? {},
+    );
+    const data = await deps.opsService.getCircuitBreaker(q.targetType, q.targetId);
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.put('/agent/circuit-breaker', { preHandler: [manageAuth] }, async (req, reply) => {
+    const body = parseOrThrow(CircuitBreakerPutBodySchema, req.body ?? {});
+    const data = await deps.opsService.setCircuitBreaker(req.tenantContext!, body);
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+}

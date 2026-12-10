@@ -45,8 +45,18 @@ export interface TenantEntitlementsSnapshot {
   readonly carryoverRateBps: number;
   readonly allowTempHire: boolean;
   readonly enabledAgents: readonly string[];
+  /** 企业版单租户显式定制过员工清单时为 true，定制覆写优先于 985 套餐正向配置 */
+  readonly customEnabledAgentsOverride?: boolean;
   readonly canExecuteActiveAiTasks: boolean;
   readonly updatedAt: string;
+}
+
+/** 商业化套餐正向声明的数字员工准入策略（985 catalog_skus.payload） */
+export interface PlanAgentAccessPolicy {
+  /** 当前套餐正向声明的内置数字员工编码列表 */
+  readonly enabledAgents: readonly string[];
+  /** 当前套餐正向声明的允许按次临时雇佣员工编码列表（缺省回落 TEMP_HIREABLE_AGENT_CODES） */
+  readonly tempHireableAgents?: readonly string[];
 }
 
 export type AgentAccessDecision =
@@ -99,6 +109,7 @@ export function buildTenantEntitlementsSnapshot(input: {
     carryoverRateBps: number;
     allowTempHire: boolean;
     enabledAgents: readonly string[];
+    customEnabledAgentsOverride: boolean;
   }>;
   readonly now: Date;
 }): TenantEntitlementsSnapshot {
@@ -118,6 +129,7 @@ export function buildTenantEntitlementsSnapshot(input: {
     carryoverRateBps: o?.carryoverRateBps ?? base.carryoverRateBps,
     allowTempHire: o?.allowTempHire ?? base.allowTempHire,
     enabledAgents: [...(o?.enabledAgents ?? base.enabledAgents)],
+    ...(o?.customEnabledAgentsOverride ? { customEnabledAgentsOverride: true } : {}),
     canExecuteActiveAiTasks: canExecuteActiveAiTasks(input.subscriptionStatus),
     updatedAt: input.now.toISOString(),
   };
@@ -158,29 +170,38 @@ export function resolveTenantQuota(snapshot: Record<string, unknown> | null | un
 }
 
 /**
- * AI 员工运行时准入判定纯函数（FR-05 / BR-10）：
+ * AI 员工运行时准入判定纯函数（FR-05 / BR-10 / D7）：
  * 1. 订阅不可执行 AI 任务（INACTIVE / FROZEN_READONLY / ARCHIVED）-> 一律 DENIED
- * 2. 在编（enabledAgents 包含）-> INCLUDED
- * 3. 允许跨档临时雇佣且属于平台合法高阶员工集合 -> TEMP_HIRE_ALLOWED
+ * 2. 若企业租户显式定制过员工清单（customEnabledAgentsOverride=true），单租户定制列表优先；
+ *    否则优先读取 985 套餐正向配置（planAgentPolicy.enabledAgents），对在役老租户实时生效
+ * 3. 允许跨档临时雇佣且属于可临时雇佣池 -> TEMP_HIRE_ALLOWED
  * 4. 其余 -> DENIED
  */
 export function checkAgentAccess(
   entitlements: Pick<
     TenantEntitlementsSnapshot,
     'canExecuteActiveAiTasks' | 'enabledAgents' | 'allowTempHire'
-  >,
+  > & {
+    readonly planCode?: PlanCode;
+    readonly customEnabledAgentsOverride?: boolean;
+  },
   agentCode: string,
+  planAgentPolicy?: PlanAgentAccessPolicy,
 ): AgentAccessDecision {
   if (!entitlements.canExecuteActiveAiTasks) {
     return { decision: 'DENIED', reasonCode: 'SUBSCRIPTION_INACTIVE' };
   }
-  if (entitlements.enabledAgents.includes(agentCode)) {
+  const effectiveEnabledAgents = entitlements.customEnabledAgentsOverride
+    ? entitlements.enabledAgents
+    : (planAgentPolicy?.enabledAgents ?? entitlements.enabledAgents);
+  if (effectiveEnabledAgents.includes(agentCode)) {
     return { decision: 'INCLUDED' };
   }
   if (!entitlements.allowTempHire) {
     return { decision: 'DENIED', reasonCode: 'TEMP_HIRE_NOT_ALLOWED' };
   }
-  if ((TEMP_HIREABLE_AGENT_CODES as readonly string[]).includes(agentCode)) {
+  const hireablePool: readonly string[] = planAgentPolicy?.tempHireableAgents ?? TEMP_HIREABLE_AGENT_CODES;
+  if (hireablePool.includes(agentCode)) {
     return { decision: 'TEMP_HIRE_ALLOWED', meterKey: AGENT_TEMP_HIRE_METER_KEY };
   }
   return { decision: 'DENIED', reasonCode: 'AGENT_NOT_HIREABLE' };

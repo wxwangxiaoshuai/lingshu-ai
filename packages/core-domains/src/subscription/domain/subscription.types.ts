@@ -218,6 +218,7 @@ export function extractPlanQuotaOverride(planSnapshot: Record<string, unknown> |
     creditPackDiscountBps: readNum('creditPackDiscountBps'),
     carryoverRateBps: readNum('carryoverRateBps'),
     allowTempHire: readBool('allowTempHire'),
+    customEnabledAgentsOverride: readBool('_customEnabledAgentsOverride'),
     ...(enabledAgents && enabledAgents.length > 0 ? { enabledAgents } : {}),
   };
 }
