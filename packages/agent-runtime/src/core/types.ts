@@ -16,8 +16,8 @@ import type {
   TenantContext,
   TenantId,
 } from '@lingshu/shared';
-import type { HitlBeforeToolDecision } from '../ports/extension-ports.js';
-import type { HitlResumeContext, RunCancelReason, ToolGovernanceMetadata } from './hitl-types.js';
+import type { DynamicToolGovernanceSnapshot, HitlBeforeToolDecision } from '../ports/extension-ports.js';
+import type { AuthResumeContext, HitlResumeContext, RunCancelReason, ToolGovernanceMetadata } from './hitl-types.js';
 
 export type CoreChatContentPart =
   | { readonly type: 'text'; readonly text: string }
@@ -42,16 +42,24 @@ export interface CoreToolDefinition {
   readonly name: string;
   readonly description: string;
   readonly parameters: z.ZodTypeAny;
+  /** 外部连接器工具归一化后的原始 JSON Schema（D7 / P0-2） */
+  readonly rawJsonSchema?: Record<string, unknown>;
 }
 
 export interface ToolSpec<TParams extends z.ZodTypeAny = z.ZodTypeAny> extends ToolGovernanceMetadata {
   readonly name: string;
+  readonly displayName?: string;
   readonly description: string;
   readonly parameters: TParams;
+  readonly rawJsonSchema?: Record<string, unknown>;
   readonly requiredPermission?: PermissionCode;
   readonly timeoutMs?: number;
   readonly retryable?: boolean;
   readonly complianceCheckInput?: boolean;
+  readonly connectorId?: string;
+  readonly rawToolName?: string;
+  readonly meterKey?: string | null;
+  readonly dynamicGovernance?: DynamicToolGovernanceSnapshot;
   execute(ctx: TenantContext, args: z.infer<TParams>, signal: AbortSignal): Promise<unknown>;
 }
 
@@ -62,10 +70,22 @@ export interface ToolExecutionOutcome {
   readonly spilled: boolean;
   readonly spillFileId?: FileId;
   readonly errorCode?: string;
+  readonly chargedPoints?: number;
   readonly suspendedHitl?: {
     readonly approvalId: string;
     readonly a2uiCard?: A2UIV1Message;
     readonly summary?: string;
+  };
+  readonly suspendedAuth?: {
+    readonly authRequestId: string;
+    readonly a2uiCard: A2UIV1Message;
+    readonly summary: string;
+  };
+  readonly quotaBlocked?: {
+    readonly requiredPoints: number;
+    readonly availablePoints: number;
+    readonly a2uiCard?: A2UIV1Message;
+    readonly message?: string;
   };
 }
 
@@ -133,7 +153,9 @@ export interface LingshuSessionEvent {
     | 'plugin:lingshu/compliance-annotate'
     | 'plugin:lingshu/handoff-seed'
     | 'plugin:lingshu/hitl-suspended'
-    | 'plugin:lingshu/hitl-resumed';
+    | 'plugin:lingshu/hitl-resumed'
+    | 'plugin:lingshu/auth-suspended'
+    | 'plugin:lingshu/auth-resumed';
   readonly seq: number;
   readonly time: number;
   readonly data: Record<string, unknown>;
@@ -252,6 +274,9 @@ export interface ExecuteAgentRunInput {
   readonly presetVersion?: number;
   readonly dryRun?: boolean;
   readonly resumeContext?: HitlResumeContext;
+  readonly authResumeContext?: AuthResumeContext;
+  readonly selectedConnectorIds?: readonly string[];
+  readonly isHeadless?: boolean;
   readonly userText: string;
   readonly fileIds?: readonly FileId[];
   readonly policy?: HarnessRunPolicyInput;
@@ -282,6 +307,7 @@ export interface ExecuteAgentRunResult {
   readonly errorCode?: string | null;
   readonly appError?: AppError;
   readonly hitlApprovalId?: string;
+  readonly authRequestId?: string;
 }
 
 export type BeforeToolDecision = HitlBeforeToolDecision;

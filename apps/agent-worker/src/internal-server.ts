@@ -5,6 +5,7 @@ import {
   AgentOutputComplianceModeSchema,
   AgentRunIdSchema,
   AgentThinkingModeSchema,
+  ConnectorAuthRequestIdSchema,
   FileIdSchema,
   HitlApprovalIdSchema,
   PlanCodeSchema,
@@ -24,6 +25,9 @@ export const HitlResumeContextSchema = z.object({
   actionType: z.string().min(1),
   decision: z.enum(['APPROVED', 'APPROVED_WITH_EDITS', 'REJECTED']),
   toolName: z.string().min(1).optional(),
+  toolCallId: z.string().min(1).optional(),
+  connectorId: z.string().min(1).optional(),
+  rawToolName: z.string().min(1).optional(),
   effectiveArgs: z.record(z.unknown()).optional(),
   rejectionReason: z.string().max(2000).optional(),
   requestedBy: z.string().min(1),
@@ -31,6 +35,16 @@ export const HitlResumeContextSchema = z.object({
   decidedByRole: z.enum(['tenant_owner', 'store_manager', 'store_operator']),
   originalUserText: z.string().optional(),
   originalFileIds: z.array(FileIdSchema).optional(),
+});
+
+export const AuthResumeContextSchema = z.object({
+  authRequestId: ConnectorAuthRequestIdSchema,
+  connectorId: z.string().min(1),
+  toolCallId: z.string().min(1),
+  toolName: z.string().min(1),
+  rawToolName: z.string().min(1),
+  toolArgs: z.record(z.unknown()).default({}),
+  checkpointRef: z.record(z.unknown()).nullable().optional(),
 });
 
 export const RunDispatchPayloadSchema = z
@@ -46,7 +60,9 @@ export const RunDispatchPayloadSchema = z
     presetVersion: z.number().int().positive().optional(),
     userText: z.string(),
     fileIds: z.array(FileIdSchema).default([]),
+    selectedConnectorIds: z.array(z.string().min(1)).max(20).optional(),
     resumeContext: HitlResumeContextSchema.optional(),
+    authResumeContext: AuthResumeContextSchema.optional(),
     entitlements: z
       .object({
         planCode: PlanCodeSchema.optional(),
@@ -71,7 +87,7 @@ export const RunDispatchPayloadSchema = z
     alreadyLocked: z.boolean().optional(),
   })
   .superRefine((val, ctx) => {
-    if (!val.resumeContext && val.userText.trim().length < 1) {
+    if (!val.resumeContext && !val.authResumeContext && val.userText.trim().length < 1) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['userText'],

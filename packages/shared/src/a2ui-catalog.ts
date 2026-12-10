@@ -46,6 +46,7 @@ export const A2UI_BUSINESS_COMPONENTS = [
   'temp_hire_confirm',
   'lead_handoff',
   'content_preview',
+  'connector_auth',
 ] as const;
 export type A2UIBusinessComponentName = (typeof A2UI_BUSINESS_COMPONENTS)[number];
 
@@ -108,7 +109,7 @@ export const A2UI_BASIC_COMPONENT_SCHEMAS: Readonly<Record<A2UIBasicComponentNam
   Checkbox: z.object({ name: z.string().min(1).max(64), label: z.string().min(1).max(120), checked: A2UIBindableBooleanSchema.optional() }).strict(),
 };
 
-/** lingshu.business 7 张 server_only 强事务业务卡 Props Schema */
+/** lingshu.business 8 张 server_only 强事务业务卡 Props Schema */
 export const A2UI_BUSINESS_COMPONENT_SCHEMAS: Readonly<Record<A2UIBusinessComponentName, z.ZodTypeAny>> = {
   step_rail: z.object({ steps: z.array(z.object({ key: z.string(), label: z.string(), status: z.enum(['pending', 'running', 'done', 'error']) })).min(1) }).strict(),
   hitl_approval: z
@@ -120,6 +121,7 @@ export const A2UI_BUSINESS_COMPONENT_SCHEMAS: Readonly<Record<A2UIBusinessCompon
       estimatedCreditPoints: A2UIBindableNumberSchema.optional(),
       editableFields: z.array(HitlEditableFieldSchema).max(20).optional(),
       progressiveTrust: HitlProgressiveTrustSignalSchema.optional(),
+      allowAutoApproveOverride: z.boolean().optional(),
     })
     .strict(),
   compliance_rewrite: z.object({ decision: z.enum(['PASS', 'WARN', 'BLOCK']), blockCount: z.number().int().min(0), warnCount: z.number().int().min(0), affectedFields: z.array(z.string()), dataPath: z.string().startsWith('/').default('/compliance') }).strict(),
@@ -136,6 +138,20 @@ export const A2UI_BUSINESS_COMPONENT_SCHEMAS: Readonly<Record<A2UIBusinessCompon
     .strict(),
   lead_handoff: z.object({ handoffId: z.string().startsWith('hnd_'), fromAgentCode: z.string(), toAgentCode: z.string(), summary: z.string() }).strict(),
   content_preview: z.object({ channel: z.string().min(1), title: A2UIBindableStringSchema.optional(), body: A2UIBindableStringSchema, complianceDecision: z.enum(['PASS', 'WARN', 'BLOCK']).optional() }).strict(),
+  connector_auth: z
+    .object({
+      authRequestId: z.string().startsWith('cauth_'),
+      connectorId: z.string().startsWith('conn_'),
+      connectorName: z.string().min(1),
+      connectorIcon: z.string().optional(),
+      authMode: z.enum(['OAUTH_2_1', 'STEP_UP_SCOPE', 'API_KEY_REQUIRED']),
+      canConfigureInPlace: z.boolean(),
+      requestedScopes: z.array(z.string()).max(30),
+      status: z.enum(['PENDING', 'AUTHORIZED', 'EXPIRED', 'DENIED']),
+      expiresAt: z.string().datetime(),
+      summary: z.string().min(1),
+    })
+    .strict(),
 };
 
 /** 导出供 LLM Prompt 注入的精简 lingshu.basic 目录清单 */

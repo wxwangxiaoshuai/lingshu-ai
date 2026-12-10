@@ -196,6 +196,9 @@ import { createAgentWorkerHttpClient, type AgentWorkerClient } from './modules/a
 import { createMerchantAgentService } from './modules/agent/agent.service.js';
 import { registerMerchantAgentGovernanceRoutes } from './modules/agent/merchant-agent-governance.routes.js';
 import { registerMerchantAgentRoutes } from './modules/agent/merchant-agent.routes.js';
+import { createCapabilityModule } from './modules/capability/capability.module.js';
+import { registerMerchantCapabilityRoutes } from './modules/capability/merchant-capability.routes.js';
+import { registerAdminCapabilityRoutes } from './modules/capability/admin-capability.routes.js';
 import { registerPublicInviteRoutes } from './modules/team/public-invite.routes.js';
 import { createPgTeamSubscriptionPort, createStoreMemberAdapter } from './modules/team/team-query.port.js';
 import { createTeamService } from './modules/team/team.service.js';
@@ -1155,6 +1158,20 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
             memoryService: agentMemoryService,
           });
         }
+        const merchantCapability = createCapabilityModule({
+          db: dbHandle.db,
+          redis: redisHandle.client,
+          pricingService: catalogPricingCenter?.pricingService,
+          meteringService: catalogPricingCenter?.meteringService,
+          creditQueryPort,
+          workerClient: agentWorkerClient,
+          logger,
+        });
+        registerMerchantCapabilityRoutes(merchantApp, {
+          db: dbHandle.db,
+          guards,
+          capability: merchantCapability,
+        });
       }
     },
     { prefix: '/api/v1/merchant' },
@@ -1242,6 +1259,19 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           presetService: adminPresetService,
           skillService: adminSkillService,
           opsService: adminOpsService,
+        });
+        const adminCapability = createCapabilityModule({
+          db: dbHandle.db,
+          redis: redisHandle.client,
+          pricingService: catalogPricingCenter?.pricingService,
+          meteringService: catalogPricingCenter?.meteringService,
+          creditQueryPort,
+          workerClient: adminWorkerClient,
+          logger,
+        });
+        registerAdminCapabilityRoutes(adminApp, {
+          guards,
+          capability: adminCapability,
         });
       }
     },

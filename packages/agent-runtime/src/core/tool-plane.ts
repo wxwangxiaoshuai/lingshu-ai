@@ -1,13 +1,19 @@
 import {
   assertPermission,
   clampAgentToolTimeoutMs,
+  PLATFORM_TENANT_ID,
+  type A2UIV1Message,
   type AgentRunId,
   type HitlLevel,
   type Logger,
   type SessionId,
   type TenantContext,
 } from '@lingshu/shared';
-import type { HitlGatePort } from '../ports/extension-ports.js';
+import type {
+  HitlGatePort,
+  ToolAuthGatePort,
+  ToolBillingGatePort,
+} from '../ports/extension-ports.js';
 import { spillToolResultIfNeeded } from './compaction.js';
 import type { DryRunInterceptRecord, HitlCheckpointRef } from './hitl-types.js';
 import type {
@@ -24,6 +30,8 @@ export interface ToolPlaneDeps {
   readonly tools: readonly ToolSpec[];
   readonly inputComplianceChecker?: InputComplianceChecker;
   readonly hitlGate: HitlGatePort;
+  readonly toolAuthGate?: ToolAuthGatePort;
+  readonly toolBillingGate?: ToolBillingGatePort;
   readonly spillStorage?: SpillStoragePort;
   readonly spillThresholdChars?: number;
   readonly logger: Logger;
@@ -39,40 +47,297 @@ function failOutcome(startedAt: number, errorCode: string, message: string, retr
   };
 }
 
+function buildQuotaBlockedOutcome(
+  startedAt: number,
+  info: {
+    readonly requiredPoints: number;
+    readonly availablePoints: number;
+    readonly a2uiCard?: A2UIV1Message;
+    readonly message?: string;
+  },
+): ToolExecutionOutcome {
+  const msg = info.message ?? '当前积分余额或本轮预算不足，无法执行该付费工具';
+  return {
+    ok: false,
+    output: JSON.stringify({
+      ok: false,
+      errorCode: 'BILLING_INSUFFICIENT_CREDITS',
+      requiredPoints: info.requiredPoints,
+      availablePoints: info.availablePoints,
+      message: msg,
+      retryable: false,
+    }),
+    durationMs: Date.now() - startedAt,
+    spilled: false,
+    errorCode: 'BILLING_INSUFFICIENT_CREDITS',
+    quotaBlocked: {
+      requiredPoints: info.requiredPoints,
+      availablePoints: info.availablePoints,
+      a2uiCard: info.a2uiCard,
+      message: msg,
+    },
+  };
+}
+
+function buildAuthSuspendedOutcome(
+  startedAt: number,
+  info: { readonly authRequestId: string; readonly a2uiCard: A2UIV1Message; readonly summary: string },
+): ToolExecutionOutcome {
+  return {
+    ok: false,
+    output: JSON.stringify({
+      ok: false,
+      errorCode: 'AUTH_SUSPENDED',
+      authRequestId: info.authRequestId,
+      message: info.summary,
+      retryable: false,
+    }),
+    durationMs: Date.now() - startedAt,
+    spilled: false,
+    errorCode: 'AUTH_SUSPENDED',
+    suspendedAuth: info,
+  };
+}
+
+/** 鸭子类型识别运行期 401/Step-Up 授权异常，避免 agent-runtime 反向依赖 capability-hub（NFR-05） */
+function extractRuntimeAuthError(err: unknown): {
+  readonly requiredScopes: readonly string[];
+  readonly isStepUp: boolean;
+} | null {
+  if (!err || typeof err !== 'object') return null;
+  const candidate = err as {
+    isConnectorAuthRequired?: unknown;
+    requiredScopes?: unknown;
+    isStepUp?: unknown;
+  };
+  if (candidate.isConnectorAuthRequired !== true) return null;
+  return {
+    requiredScopes: Array.isArray(candidate.requiredScopes) ? (candidate.requiredScopes as string[]) : [],
+    isStepUp: candidate.isStepUp === true,
+  };
+}
+
+/** 轻量 JSON Schema 校验器（供动态连接器工具入参校验，零外部依赖 D7/P0-2） */
+function validateArgsByRawJsonSchema(
+  schema: Record<string, unknown>,
+  rawArgs: unknown,
+): { readonly ok: true; readonly data: Record<string, unknown> } | { readonly ok: false; readonly issues: string[] } {
+  if (!rawArgs || typeof rawArgs !== 'object' || Array.isArray(rawArgs)) {
+    return { ok: false, issues: ['工具入参必须为 JSON 对象'] };
+  }
+  const args = rawArgs as Record<string, unknown>;
+  const issues: string[] = [];
+  const required = Array.isArray(schema.required) ? (schema.required as string[]) : [];
+  for (const key of required) {
+    if (args[key] === undefined || args[key] === null) issues.push(`缺少必填参数 ${key}`);
+  }
+  const props = (schema.properties ?? {}) as Record<string, Record<string, unknown>>;
+  for (const [key, val] of Object.entries(args)) {
+    const propSchema = props[key];
+    if (!propSchema || val === undefined || val === null) continue;
+    const expected = propSchema.type;
+    if (expected === 'string' && typeof val !== 'string') issues.push(`参数 ${key} 必须为 string`);
+    if (expected === 'number' && typeof val !== 'number') issues.push(`参数 ${key} 必须为 number`);
+    if (expected === 'integer' && (!Number.isInteger(val))) issues.push(`参数 ${key} 必须为 integer`);
+    if (expected === 'boolean' && typeof val !== 'boolean') issues.push(`参数 ${key} 必须为 boolean`);
+    if (expected === 'array' && !Array.isArray(val)) issues.push(`参数 ${key} 必须为 array`);
+    if (expected === 'object' && (typeof val !== 'object' || Array.isArray(val))) {
+      issues.push(`参数 ${key} 必须为 object`);
+    }
+    if (Array.isArray(propSchema.enum) && !propSchema.enum.includes(val)) {
+      issues.push(`参数 ${key} 必须为允许枚举值之一`);
+    }
+  }
+  return issues.length === 0 ? { ok: true, data: args } : { ok: false, issues };
+}
+
+function validateToolArgs(
+  spec: ToolSpec,
+  rawArgs: unknown,
+): { readonly ok: true; readonly data: Record<string, unknown> } | { readonly ok: false; readonly message: string } {
+  if (spec.rawJsonSchema) {
+    const res = validateArgsByRawJsonSchema(spec.rawJsonSchema, rawArgs);
+    return res.ok ? res : { ok: false, message: res.issues.join('; ') };
+  }
+  const parsed = spec.parameters.safeParse(rawArgs);
+  if (!parsed.success) {
+    return { ok: false, message: parsed.error.issues.map((i) => i.message).join('; ') };
+  }
+  return { ok: true, data: (parsed.data ?? {}) as Record<string, unknown> };
+}
+
 /**
- * 通用 ToolPlane 治理管线（零业务域耦合，对齐 DR-10 执行顺序）：
- * 1. dryRun && isWriteExternal 拦截 -> 返回模拟回执（Fork 沙箱保护）
- * 2. Zod 参数校验
- * 3. 非可代批工具（!spec.delegatable）前置 RBAC assertPermission
- * 4. 合规前置检查
- * 5. hitlGate.evaluateBeforeTool（返回 SUSPEND_HITL 严禁穿透）
- * 6. ALLOW 后对可代批工具补执行 assertPermission（BR-04 渐进授权降级 L1 仍校验权限）
- * 7. 执行 spec.execute + Spill
+ * 10 步统一无状态 ToolPlane 治理管线（P0-1 / P0-2 / P0-3 / P1-1 / BR-09）：
+ * ① 逾额只读预检最前置 → ② Dry-Run → ③ 入参校验（rawJsonSchema/Zod）→ ④ 非可代批 RBAC & 合规
+ * → ⑤ Auth Pre-Check → ⑥ HITL（透传动态治理快照）→ ⑦ 可代批 RBAC
+ * → ⑧ 985 Billing Hold → ⑨ 执行 + 401/失败退费 → ⑩ 结算实扣 + Spill
+ * 严禁将租户动态工具写入单例 toolMap，均通过每次调用的 dynamicTools 参数无状态传入。
  */
 export function createCoreToolPlane(deps: ToolPlaneDeps) {
   const toolMap = new Map<string, ToolSpec>(deps.tools.map((t) => [t.name, t]));
+
+  function resolveSpec(toolName: string, dynamicTools?: ReadonlyMap<string, ToolSpec>): ToolSpec | undefined {
+    return dynamicTools?.get(toolName) ?? toolMap.get(toolName);
+  }
+
+  /** 公共执行尾链（步骤 ⑧ Hold → ⑨ Execute/401 退费挂起 → ⑩ Commit + Spill），供 executeTool 与 executeApprovedTool 复用 */
+  async function executeWithBillingAndResilience(params: {
+    readonly spec: ToolSpec;
+    readonly ctx: TenantContext;
+    readonly sessionId?: SessionId;
+    readonly runId?: AgentRunId;
+    readonly agentCode?: string;
+    readonly toolCallId: string;
+    readonly args: Record<string, unknown>;
+    readonly dryRun?: boolean;
+    readonly isHeadless?: boolean;
+    readonly checkpointRef?: HitlCheckpointRef;
+    readonly runSignal: AbortSignal;
+    readonly startedAt: number;
+  }): Promise<ToolExecutionOutcome> {
+    const { spec, ctx, startedAt } = params;
+    let activeHoldId: string | null = null;
+
+    // ⑧ 985 原子预冻结 Hold（仅官方付费工具、非 Dry-Run、非平台租户）
+    if (spec.meterKey && !params.dryRun && ctx.tenantId !== PLATFORM_TENANT_ID && deps.toolBillingGate) {
+      const hold = await deps.toolBillingGate.holdCredits({
+        ctx,
+        meterKey: spec.meterKey,
+        idempotencyKey: `tool:${params.runId ?? 'direct'}:${params.toolCallId}`,
+        connectorId: spec.connectorId ?? spec.name,
+        rawToolName: spec.rawToolName ?? spec.name,
+        toolName: spec.name,
+      });
+      if (!hold.ok) {
+        return buildQuotaBlockedOutcome(startedAt, hold);
+      }
+      activeHoldId = hold.holdId || null;
+    }
+
+    const timeoutMs = clampAgentToolTimeoutMs(spec.timeoutMs);
+    const combinedSignal = AbortSignal.any([params.runSignal, AbortSignal.timeout(timeoutMs)]);
+
+    try {
+      // ⑨ 执行工具
+      const rawResult = await spec.execute(ctx, params.args, combinedSignal);
+      // ⑩ 结算实扣 + 超长 Spill
+      let chargedPoints = 0;
+      if (activeHoldId && deps.toolBillingGate) {
+        const settled = await deps.toolBillingGate.commitHold(ctx, {
+          holdId: activeHoldId,
+          idempotencyKey: `tool_commit:${params.runId ?? 'direct'}:${params.toolCallId}`,
+        });
+        chargedPoints = settled.chargedPoints;
+      }
+      const serialized = typeof rawResult === 'string' ? rawResult : JSON.stringify(rawResult);
+      const spilledRes = await spillToolResultIfNeeded({
+        ctx,
+        spillStorage: deps.spillStorage,
+        toolName: spec.name,
+        toolCallId: params.toolCallId,
+        rawOutput: serialized,
+        thresholdChars: deps.spillThresholdChars,
+        logger: deps.logger,
+      });
+      const durationMs = Date.now() - startedAt;
+      deps.logger.info(
+        {
+          traceId: ctx.traceId,
+          tenantId: ctx.tenantId,
+          toolName: spec.name,
+          durationMs,
+          spilled: spilledRes.spilled,
+          chargedPoints,
+        },
+        'Agent 工具执行成功',
+      );
+      return {
+        ok: true,
+        output: spilledRes.content,
+        durationMs,
+        spilled: spilledRes.spilled,
+        spillFileId: spilledRes.spillFileId,
+        chargedPoints,
+      };
+    } catch (err) {
+      const runtimeAuthErr = extractRuntimeAuthError(err);
+      if (activeHoldId && deps.toolBillingGate) {
+        await deps.toolBillingGate
+          .releaseHold(ctx, {
+            holdId: activeHoldId,
+            idempotencyKey: `tool_release:${params.runId ?? 'direct'}:${params.toolCallId}`,
+            reason: runtimeAuthErr ? 'RUNTIME_AUTH_REQUIRED' : 'TOOL_EXECUTION_FAILED',
+            // P1-1：运行期 401 未产生外部成功调用，强制释放防止 985 409 拦截
+            forceCancel: runtimeAuthErr ? true : undefined,
+          })
+          .catch((relErr) => {
+            deps.logger.error(
+              { err: relErr, traceId: ctx.traceId, tenantId: ctx.tenantId, holdId: activeHoldId },
+              '工具失败后释放 985 积分预冻结失败',
+            );
+          });
+      }
+
+      if (
+        runtimeAuthErr &&
+        spec.connectorId &&
+        !params.dryRun &&
+        deps.toolAuthGate &&
+        params.sessionId &&
+        params.runId
+      ) {
+        const suspended = await deps.toolAuthGate.handleRuntimeAuthError({
+          ctx,
+          sessionId: params.sessionId,
+          runId: params.runId,
+          agentCode: params.agentCode ?? 'orchestrator',
+          connectorId: spec.connectorId,
+          toolCallId: params.toolCallId,
+          toolName: spec.name,
+          rawToolName: spec.rawToolName ?? spec.name,
+          args: params.args,
+          isHeadless: params.isHeadless ?? false,
+          requiredScopes: runtimeAuthErr.requiredScopes,
+          isStepUp: runtimeAuthErr.isStepUp,
+          checkpointRef: params.checkpointRef,
+        });
+        return buildAuthSuspendedOutcome(startedAt, suspended);
+      }
+      throw err;
+    }
+  }
 
   return {
     getToolDefinitions(allowedToolNames?: readonly string[]): CoreToolDefinition[] {
       const allowedSet = allowedToolNames ? new Set(allowedToolNames) : null;
       return deps.tools
         .filter((t) => !allowedSet || allowedSet.has(t.name))
-        .map((t) => ({ name: t.name, description: t.description, parameters: t.parameters }));
+        .map((t) => ({
+          name: t.name,
+          description: t.description,
+          parameters: t.parameters,
+          ...(t.rawJsonSchema ? { rawJsonSchema: t.rawJsonSchema } : {}),
+        }));
     },
 
     getChatToolDefinitions(allowedToolNames?: readonly string[]): CoreToolDefinition[] {
       return this.getToolDefinitions(allowedToolNames);
     },
 
-    /** 判断某工具是否为潜在 L2/L3 HITL 候选（供单步多工具先执行全部 L1 再按序评估 HITL） */
+    hasStaticTool(toolName: string): boolean {
+      return toolMap.has(toolName);
+    },
+
+    /** 判断某工具是否为潜在 L2/L3 HITL 候选（支持无状态动态工具表） */
     isPotentialHitlTool(
       toolName: string,
       hitlActionOverrides?: Readonly<Record<string, HitlLevel>>,
+      dynamicTools?: ReadonlyMap<string, ToolSpec>,
     ): boolean {
-      const spec = toolMap.get(toolName);
+      const spec = resolveSpec(toolName, dynamicTools);
       if (!spec) return false;
       const override = spec.actionType ? hitlActionOverrides?.[spec.actionType] : undefined;
-      const effectiveLevel = override ?? spec.hitlLevel ?? 'L1_AUTO';
+      const effectiveLevel = override ?? spec.dynamicGovernance?.hitlLevel ?? spec.hitlLevel ?? 'L1_AUTO';
       return effectiveLevel !== 'L1_AUTO';
     },
 
@@ -86,18 +351,34 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
       readonly rawArgs: unknown;
       readonly runSignal: AbortSignal;
       readonly dryRun?: boolean;
+      readonly isHeadless?: boolean;
+      readonly remainingRunCredits?: number;
+      readonly dynamicTools?: ReadonlyMap<string, ToolSpec>;
       readonly hitlActionOverrides?: Readonly<Record<string, HitlLevel>>;
       readonly checkpointRef?: HitlCheckpointRef;
       readonly onDryRunIntercept?: (record: DryRunInterceptRecord) => void;
     }): Promise<ToolExecutionOutcome> {
       const startedAt = Date.now();
-      const spec = toolMap.get(input.toolName);
+      const spec = resolveSpec(input.toolName, input.dynamicTools);
       if (!spec) {
         return failOutcome(startedAt, 'TOOL_NOT_FOUND', `未注册的工具：${input.toolName}`, false);
       }
 
       try {
-        // 1. Fork 沙箱 Dry-Run 拦截所有外部写工具（BR-10）
+        // ① 逾额只读预检最前置（BR-09：零审批、零授权、零外调快速拦截）
+        if (spec.meterKey && !input.dryRun && input.ctx.tenantId !== PLATFORM_TENANT_ID && deps.toolBillingGate) {
+          const pre = await deps.toolBillingGate.preCheckQuota({
+            ctx: input.ctx,
+            meterKey: spec.meterKey,
+            toolDisplayName: spec.displayName ?? spec.name,
+            remainingRunCredits: input.remainingRunCredits ?? Number.MAX_SAFE_INTEGER,
+          });
+          if (!pre.allowed) {
+            return buildQuotaBlockedOutcome(startedAt, pre);
+          }
+        }
+
+        // ② Fork 沙箱 Dry-Run 拦截所有外部写工具
         if (input.dryRun && spec.isWriteExternal) {
           const message = `[DRY_RUN_INTERCEPTED] 沙箱模式已拦截外部写工具 ${spec.name}，未产生实际外部副作用`;
           input.onDryRunIntercept?.({
@@ -115,19 +396,13 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
           };
         }
 
-        // 2. Zod 参数校验
-        const parsed = spec.parameters.safeParse(input.rawArgs);
-        if (!parsed.success) {
-          return failOutcome(
-            startedAt,
-            'TOOL_VALIDATION_FAILED',
-            `工具参数校验失败：${parsed.error.issues.map((i) => i.message).join('; ')}`,
-            true,
-          );
+        // ③ 入参校验（动态工具走 rawJsonSchema 校验，内置工具走 Zod）
+        const validated = validateToolArgs(spec, input.rawArgs);
+        if (!validated.ok) {
+          return failOutcome(startedAt, 'TOOL_VALIDATION_FAILED', `工具参数校验失败：${validated.message}`, true);
         }
 
-        // 3. 非可代批工具前置 RBAC 校验；可代批 L2/L3 工具跳过前置 403 交由 HITL 门禁挂起待上级代批（DR-10）
-        //    Fork 沙箱以 platform_admin 复现时，放行只读内置工具的商家侧 workspace.chat 校验
+        // ④ 非可代批工具前置 RBAC & 合规检查
         const skipSandboxReadonlyPerm =
           input.dryRun === true &&
           input.ctx.role === 'platform_admin' &&
@@ -136,19 +411,54 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
         if (spec.requiredPermission && !spec.delegatable && !skipSandboxReadonlyPerm) {
           assertPermission(input.ctx, spec.requiredPermission);
         }
-
-        // 4. 合规前置检查
         if (spec.complianceCheckInput && deps.inputComplianceChecker) {
           const blocked = await deps.inputComplianceChecker.checkInputBlocked(
             input.ctx,
-            JSON.stringify(parsed.data),
+            JSON.stringify(validated.data),
           );
           if (blocked) {
             return failOutcome(startedAt, 'COMPLIANCE_BLOCKED', '工具入参触发内容合规拦截', false);
           }
         }
 
-        // 5. HITL 门禁评估（SUSPEND_HITL 严禁穿透执行；Fork 沙箱 Dry-Run 跳过落库避免产生审批脏数据）
+        const enrichedCheckpointRef: HitlCheckpointRef | undefined = input.checkpointRef
+          ? {
+              ...input.checkpointRef,
+              complianceChannel: spec.complianceChannel,
+              ...(spec.dynamicGovernance
+                ? {
+                    connectorId: spec.dynamicGovernance.connectorId,
+                    rawToolName: spec.dynamicGovernance.rawToolName,
+                    ownerScope: spec.dynamicGovernance.ownerScope,
+                    authScope: spec.dynamicGovernance.authScope,
+                    rawJsonSchema: spec.dynamicGovernance.rawJsonSchema,
+                    allowAutoApproveOverride: spec.dynamicGovernance.allowAutoApproveOverride,
+                  }
+                : {}),
+            }
+          : undefined;
+
+        // ⑤ Auth Pre-Check（早于 HITL，缺凭证或刷新失败直接 SUSPEND_AUTH）
+        if (spec.connectorId && !input.dryRun && deps.toolAuthGate) {
+          const authRes = await deps.toolAuthGate.ensureCredentialReady({
+            ctx: input.ctx,
+            sessionId: input.sessionId,
+            runId: input.runId,
+            agentCode: input.agentCode,
+            connectorId: spec.connectorId,
+            toolCallId: input.toolCallId,
+            toolName: spec.name,
+            rawToolName: spec.rawToolName ?? spec.name,
+            args: validated.data,
+            isHeadless: input.isHeadless ?? false,
+            checkpointRef: enrichedCheckpointRef,
+          });
+          if (authRes.decision === 'SUSPEND_AUTH') {
+            return buildAuthSuspendedOutcome(startedAt, authRes);
+          }
+        }
+
+        // ⑥ HITL 门禁评估（透传 spec.dynamicGovernance，封堵动态 L2/L3 绕过审批 P0-1）
         if (!input.dryRun) {
           const hitlDecision = await deps.hitlGate.evaluateBeforeTool({
             ctx: input.ctx,
@@ -157,11 +467,10 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
             agentCode: input.agentCode,
             toolCallId: input.toolCallId,
             toolName: spec.name,
-            args: parsed.data,
+            args: validated.data,
+            toolGovernance: spec.dynamicGovernance,
             hitlActionOverrides: input.hitlActionOverrides,
-            checkpointRef: input.checkpointRef
-              ? { ...input.checkpointRef, complianceChannel: spec.complianceChannel }
-              : undefined,
+            checkpointRef: enrichedCheckpointRef,
           });
           if (hitlDecision.decision === 'DENY') {
             return failOutcome(
@@ -193,37 +502,26 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
           }
         }
 
-        // 6. ALLOW 放行后，若为可代批工具补执行 RBAC 校验（如渐进授权降级 L1 时仍严守权限边界）
+        // ⑦ ALLOW 后对可代批工具补执行 RBAC 校验
         if (spec.delegatable && spec.requiredPermission && !skipSandboxReadonlyPerm) {
           assertPermission(input.ctx, spec.requiredPermission);
         }
 
-        // 7. 执行工具 + 超长 Spill
-        const timeoutMs = clampAgentToolTimeoutMs(spec.timeoutMs);
-        const combinedSignal = AbortSignal.any([input.runSignal, AbortSignal.timeout(timeoutMs)]);
-        const rawResult = await spec.execute(input.ctx, parsed.data, combinedSignal);
-        const serialized = typeof rawResult === 'string' ? rawResult : JSON.stringify(rawResult);
-        const spilledRes = await spillToolResultIfNeeded({
+        // ⑧~⑩ 公共执行尾链（Hold -> Execute / 401 退费挂起 -> Commit + Spill）
+        return await executeWithBillingAndResilience({
+          spec,
           ctx: input.ctx,
-          spillStorage: deps.spillStorage,
-          toolName: spec.name,
+          sessionId: input.sessionId,
+          runId: input.runId,
+          agentCode: input.agentCode,
           toolCallId: input.toolCallId,
-          rawOutput: serialized,
-          thresholdChars: deps.spillThresholdChars,
-          logger: deps.logger,
+          args: validated.data,
+          dryRun: input.dryRun,
+          isHeadless: input.isHeadless,
+          checkpointRef: enrichedCheckpointRef,
+          runSignal: input.runSignal,
+          startedAt,
         });
-        const durationMs = Date.now() - startedAt;
-        deps.logger.info(
-          { traceId: input.ctx.traceId, tenantId: input.ctx.tenantId, toolName: spec.name, durationMs, spilled: spilledRes.spilled },
-          'Agent 工具执行成功',
-        );
-        return {
-          ok: true,
-          output: spilledRes.content,
-          durationMs,
-          spilled: spilledRes.spilled,
-          spillFileId: spilledRes.spillFileId,
-        };
       } catch (err) {
         const durationMs = Date.now() - startedAt;
         const isTimeout = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
@@ -241,50 +539,80 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
       }
     },
 
-    /** 审批通过后以审批人权限背书直接执行工具（双审计：requestedBy + decidedBy） */
+    /** 审批通过后执行工具（P0-3：与 executeTool 复用同一余额预检、Auth 检查与 ⑧~⑩ 计费/401/Spill 尾链） */
     async executeApprovedTool(input: {
       readonly ctx: TenantContext;
       readonly requestedBy: string;
       readonly toolName: string;
       readonly args: unknown;
       readonly signal: AbortSignal;
+      readonly sessionId?: SessionId;
+      readonly runId?: AgentRunId;
+      readonly agentCode?: string;
+      readonly toolCallId?: string;
+      readonly remainingRunCredits?: number;
+      readonly isHeadless?: boolean;
+      readonly dynamicTools?: ReadonlyMap<string, ToolSpec>;
+      readonly checkpointRef?: HitlCheckpointRef;
     }): Promise<ToolExecutionOutcome> {
       const startedAt = Date.now();
-      const spec = toolMap.get(input.toolName);
+      const spec = resolveSpec(input.toolName, input.dynamicTools);
       if (!spec) {
         return failOutcome(startedAt, 'TOOL_NOT_FOUND', `未注册的工具：${input.toolName}`, false);
       }
       try {
+        // ① 审批后复核付费工具余额，防止审批等待期间余额变动穿仓
+        if (spec.meterKey && input.ctx.tenantId !== PLATFORM_TENANT_ID && deps.toolBillingGate) {
+          const pre = await deps.toolBillingGate.preCheckQuota({
+            ctx: input.ctx,
+            meterKey: spec.meterKey,
+            toolDisplayName: spec.displayName ?? spec.name,
+            remainingRunCredits: input.remainingRunCredits ?? Number.MAX_SAFE_INTEGER,
+          });
+          if (!pre.allowed) {
+            return buildQuotaBlockedOutcome(startedAt, pre);
+          }
+        }
         if (spec.requiredPermission) {
           assertPermission(input.ctx, spec.requiredPermission);
         }
-        const parsed = spec.parameters.safeParse(input.args);
-        if (!parsed.success) {
-          return failOutcome(
-            startedAt,
-            'TOOL_VALIDATION_FAILED',
-            `审批后工具参数校验失败：${parsed.error.issues.map((i) => i.message).join('; ')}`,
-            false,
-          );
+        const validated = validateToolArgs(spec, input.args);
+        if (!validated.ok) {
+          return failOutcome(startedAt, 'TOOL_VALIDATION_FAILED', `审批后工具参数校验失败：${validated.message}`, false);
         }
-        const timeoutMs = clampAgentToolTimeoutMs(spec.timeoutMs);
-        const combinedSignal = AbortSignal.any([input.signal, AbortSignal.timeout(timeoutMs)]);
-        const rawResult = await spec.execute(input.ctx, parsed.data, combinedSignal);
-        const serialized = typeof rawResult === 'string' ? rawResult : JSON.stringify(rawResult);
-        const durationMs = Date.now() - startedAt;
-        deps.logger.info(
-          {
-            traceId: input.ctx.traceId,
-            tenantId: input.ctx.tenantId,
+        const toolCallId = input.toolCallId ?? `approved_${Date.now()}`;
+        // ⑤ 审批等待期间 OAuth Token 可能失效，重新检查凭证就绪态
+        if (spec.connectorId && deps.toolAuthGate && input.sessionId && input.runId) {
+          const authRes = await deps.toolAuthGate.ensureCredentialReady({
+            ctx: input.ctx,
+            sessionId: input.sessionId,
+            runId: input.runId,
+            agentCode: input.agentCode ?? 'orchestrator',
+            connectorId: spec.connectorId,
+            toolCallId,
             toolName: spec.name,
-            requestedBy: input.requestedBy,
-            decidedBy: input.ctx.userId,
-            decidedByRole: input.ctx.role,
-            durationMs,
-          },
-          'HITL 审批通过后工具执行成功（双审计）',
-        );
-        return { ok: true, output: serialized, durationMs, spilled: false };
+            rawToolName: spec.rawToolName ?? spec.name,
+            args: validated.data,
+            isHeadless: input.isHeadless ?? false,
+            checkpointRef: input.checkpointRef,
+          });
+          if (authRes.decision === 'SUSPEND_AUTH') {
+            return buildAuthSuspendedOutcome(startedAt, authRes);
+          }
+        }
+        return await executeWithBillingAndResilience({
+          spec,
+          ctx: input.ctx,
+          sessionId: input.sessionId,
+          runId: input.runId,
+          agentCode: input.agentCode,
+          toolCallId,
+          args: validated.data,
+          isHeadless: input.isHeadless,
+          checkpointRef: input.checkpointRef,
+          runSignal: input.signal,
+          startedAt,
+        });
       } catch (err) {
         const message = err instanceof Error ? err.message.slice(0, 200) : '审批后工具执行异常';
         return failOutcome(startedAt, 'TOOL_EXECUTION_FAILED', message, false);

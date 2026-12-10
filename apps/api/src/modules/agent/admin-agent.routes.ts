@@ -80,6 +80,8 @@ const CreatePlatformSkillBodySchema = z.object({
   title: z.string().trim().min(1).max(100),
   summary: z.string().trim().min(1).max(300),
   content: z.string().trim().min(1).max(20_000),
+  requiredConnectors: z.array(z.string().trim().min(1).max(64)).max(20).optional(),
+  requiredTools: z.array(z.string().trim().min(1).max(128)).max(50).optional(),
   locked: z.boolean().optional(),
   enabled: z.boolean().optional(),
 });
@@ -88,6 +90,8 @@ const UpdatePlatformSkillBodySchema = z.object({
   title: z.string().trim().min(1).max(100).optional(),
   summary: z.string().trim().min(1).max(300).optional(),
   content: z.string().trim().min(1).max(20_000).optional(),
+  requiredConnectors: z.array(z.string().trim().min(1).max(64)).max(20).optional(),
+  requiredTools: z.array(z.string().trim().min(1).max(128)).max(50).optional(),
   locked: z.boolean().optional(),
   enabled: z.boolean().optional(),
 });

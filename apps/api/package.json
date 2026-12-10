@@ -16,6 +16,7 @@
     "@fastify/cookie": "^11.0.2",
     "@fastify/cors": "^11.0.1",
     "@lingshu/billing": "workspace:*",
+    "@lingshu/capability-hub": "workspace:*",
     "@lingshu/compliance": "workspace:*",
     "@lingshu/core-domains": "workspace:*",
     "@lingshu/db": "workspace:*",

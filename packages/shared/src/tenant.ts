@@ -166,6 +166,26 @@ export const RedisKeys = {
   catalogPlanAgentsVersion(): string {
     return RedisKeys.system('catalog', 'plan_agents_ver');
   },
+  /** 租户连接器快照缓存版本号（ls:{tenantId}:capability:conn_cache） */
+  capabilityConnectorCache(tenantId: TenantId): string {
+    return RedisKeys.tenant(tenantId, 'capability', 'conn_cache');
+  },
+  /** 连接器级分布式滑窗熔断器（ls:{tenantId}:capability:cb:{connectorId}） */
+  capabilityCircuitBreaker(tenantId: TenantId, connectorId: string): string {
+    return RedisKeys.tenant(tenantId, 'capability', `cb:${connectorId}`);
+  },
+  /** OAuth 2.1 一次性防 CSRF state（ls:{tenantId}:capability:oauth_state:{state}） */
+  capabilityOAuthState(tenantId: TenantId, state: string): string {
+    return RedisKeys.tenant(tenantId, 'capability', `oauth_state:${state}`);
+  },
+  /** OAuth 挂起请求并发幂等分布锁（ls:{tenantId}:capability:auth_req_lock:{authRequestId}） */
+  capabilityAuthReqLock(tenantId: TenantId, authRequestId: string): string {
+    return RedisKeys.tenant(tenantId, 'capability', `auth_req_lock:${authRequestId}`);
+  },
+  /** OAuth Refresh Token 防惊群刷新锁（ls:{tenantId}:capability:cred_refresh:{credId}） */
+  capabilityCredRefreshLock(tenantId: TenantId, credId: string): string {
+    return RedisKeys.tenant(tenantId, 'capability', `cred_refresh:${credId}`);
+  },
 } as const;
 
 /** 对象存储租户物理隔离路径构造器（业务无关） */

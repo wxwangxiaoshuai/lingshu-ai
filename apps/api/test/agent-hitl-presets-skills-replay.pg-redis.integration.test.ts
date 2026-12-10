@@ -732,6 +732,8 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
           title: 't',
           summary: 's',
           content: 'c',
+          requiredConnectors: [],
+          requiredTools: [],
           locked: true,
           enabled: true,
           createdBy: adminUserId,

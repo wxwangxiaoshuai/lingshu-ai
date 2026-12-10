@@ -81,6 +81,8 @@ async function main(): Promise<void> {
     dbHandle: mrDb,
     redisHandle: mrRedis,
     creditQueryPort,
+    pricingService,
+    meteringService,
     modelRuntime: modelRuntime.client,
     kbSearchPort,
     logger,

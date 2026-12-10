@@ -4,6 +4,14 @@ import {
   type ComplianceGuardService,
   type DfaRuleEntry,
 } from '@lingshu/compliance';
+import {
+  createCredentialVaultService,
+  createResilienceExecutor,
+  createRuntimeBridgeService,
+  createSsrfSafeFetch,
+  resolveCredentialKeyRing,
+} from '@lingshu/capability-hub';
+import type { MeteringService, PricingService } from '@lingshu/core-domains/catalog-pricing';
 import type { CreditQueryPort } from '@lingshu/core-domains/credit';
 import {
   createFileQueryPort,
@@ -73,6 +81,8 @@ export interface BuildAgentWorkerAppOptions {
   readonly dbHandle?: DbPoolHandle;
   readonly redisHandle?: RedisHandle;
   readonly creditQueryPort?: CreditQueryPort;
+  readonly pricingService?: PricingService;
+  readonly meteringService?: MeteringService;
   readonly kbSearchPort?: KbSearchPort;
   readonly complianceGuard?: ComplianceGuardService;
   readonly hitlGate?: HitlGatePort;
@@ -194,6 +204,28 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
   });
   const sessionStore = createSessionPgCosStore({ db: dbHandle.db, fileService, fileQueryPort, coordinator, logger });
 
+  const allowLocalhostDev = process.env.CAPABILITY_ALLOW_LOCALHOST_DEV === 'true';
+  const capabilityFetch = createSsrfSafeFetch({ allowLocalhostDev });
+  const capabilityKeyRing = resolveCredentialKeyRing();
+  const credentialVault = createCredentialVaultService({
+    db: dbHandle.db,
+    redis: redisHandle.client,
+    keyRing: capabilityKeyRing,
+    fetchImpl: capabilityFetch,
+    logger,
+  });
+  const resilienceExecutor = createResilienceExecutor(redisHandle.client);
+  const runtimeBridge = createRuntimeBridgeService({
+    db: dbHandle.db,
+    credentialVault,
+    resilienceExecutor,
+    fetchImpl: capabilityFetch,
+    pricingService: opts.pricingService,
+    meteringService: opts.meteringService,
+    creditQueryPort: opts.creditQueryPort,
+    logger,
+  });
+
   const allTools: ToolSpec[] = [
     ...createBuiltinAgentTools({ kbSearchPort: opts.kbSearchPort, complianceGuard, fileQueryPort, skillCatalog }),
     ...(opts.extraTools ?? []),
@@ -202,6 +234,8 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     tools: allTools,
     complianceGuard,
     hitlGate,
+    toolAuthGate: runtimeBridge.toolAuthGate,
+    toolBillingGate: runtimeBridge.toolBillingGate,
     fileService,
     spillThresholdChars: opts.env.AGENT_TOOL_SPILL_THRESHOLD_CHARS,
     logger,
@@ -215,6 +249,7 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     sessionStore,
     coordinator,
     toolPlane,
+    capabilityProvider: runtimeBridge.capabilityProvider,
     presetResolver,
     skillCatalog,
     memorySlot,

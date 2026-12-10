@@ -78,6 +78,7 @@ export function createDbPresetResolverAdapter(deps: { readonly db: LingShuDb }):
           prompt: verRow.systemPrompt,
           modelProfileKey: verRow.modelProfileKey || 'chat.default',
           allowedTools: Array.isArray(verRow.allowedTools) ? verRow.allowedTools : [],
+          allowExternalConnectors: verRow.allowExternalConnectors ?? true,
           ...(verRow.boundSkillCodes !== null ? { boundSkillCodes: verRow.boundSkillCodes } : {}),
           harnessPolicy: verRow.harnessPolicy ?? {},
           hitlActionOverrides: verRow.hitlActionOverrides ?? {},

@@ -12,6 +12,7 @@ import * as complianceSchema from './schema/compliance.js';
 import * as modelRuntimeSchema from './schema/model-runtime.js';
 import * as kbSchema from './schema/kb.js';
 import * as agentSchema from './schema/agent.js';
+import * as capabilitySchema from './schema/capability.js';
 import {
   buildTenantTableRegistry,
   createTenantGuardLogger,
@@ -30,6 +31,7 @@ export const schema = {
   ...modelRuntimeSchema,
   ...kbSchema,
   ...agentSchema,
+  ...capabilitySchema,
 };
 export type LingShuDb = NodePgDatabase<typeof schema>;
 

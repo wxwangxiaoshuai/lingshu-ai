@@ -35,6 +35,8 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
         readonly title: string;
         readonly summary: string;
         readonly content: string;
+        readonly requiredConnectors?: readonly string[];
+        readonly requiredTools?: readonly string[];
         readonly enabled?: boolean;
       },
     ): Promise<AgentSkillRow> {
@@ -73,6 +75,8 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
           title: input.title,
           summary: input.summary,
           content: input.content,
+          requiredConnectors: input.requiredConnectors,
+          requiredTools: input.requiredTools,
           enabled: input.enabled ?? true,
           actorUserId: ctx.userId,
         });
@@ -86,6 +90,8 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
         readonly title?: string;
         readonly summary?: string;
         readonly content?: string;
+        readonly requiredConnectors?: readonly string[];
+        readonly requiredTools?: readonly string[];
         readonly enabled?: boolean;
       },
     ): Promise<AgentSkillRow> {
@@ -157,6 +163,8 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
         readonly title: string;
         readonly summary: string;
         readonly content: string;
+        readonly requiredConnectors?: readonly string[];
+        readonly requiredTools?: readonly string[];
         readonly locked?: boolean;
         readonly enabled?: boolean;
       },
@@ -185,6 +193,8 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
           title: input.title,
           summary: input.summary,
           content: input.content,
+          requiredConnectors: input.requiredConnectors,
+          requiredTools: input.requiredTools,
           locked: input.scope === 'PLATFORM' ? (input.locked ?? false) : false,
           enabled: input.enabled ?? true,
           actorUserId: adminCtx.userId,
@@ -209,6 +219,8 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
         readonly title?: string;
         readonly summary?: string;
         readonly content?: string;
+        readonly requiredConnectors?: readonly string[];
+        readonly requiredTools?: readonly string[];
         readonly locked?: boolean;
         readonly enabled?: boolean;
       },

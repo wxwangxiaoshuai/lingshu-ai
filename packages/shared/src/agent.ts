@@ -49,7 +49,7 @@ export const AGENT_RUN_STATUSES = ['RUNNING', 'COMPLETED', 'ABORTED', 'FAILED'] 
 export const AgentRunStatusSchema = z.enum(AGENT_RUN_STATUSES);
 export type AgentRunStatus = z.infer<typeof AgentRunStatusSchema>;
 
-/** Agent 单轮终态结束原因（11 枚举，含 HITL_SUSPENDED 与 ADMIN_KILLED） */
+/** Agent 单轮终态结束原因（12 枚举，含 HITL_SUSPENDED、AUTH_SUSPENDED 与 ADMIN_KILLED） */
 export const AGENT_TURN_END_REASONS = [
   'COMPLETED',
   'USER_ABORTED',
@@ -62,6 +62,7 @@ export const AGENT_TURN_END_REASONS = [
   'TIMEOUT',
   'INTERNAL_ERROR',
   'HITL_SUSPENDED',
+  'AUTH_SUSPENDED',
 ] as const;
 export const AgentTurnEndReasonSchema = z.enum(AGENT_TURN_END_REASONS);
 export type AgentTurnEndReason = z.infer<typeof AgentTurnEndReasonSchema>;

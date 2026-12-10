@@ -38,7 +38,7 @@ packages/
 5. **强制中文注释**：核心业务流程、状态机、计费/并发逻辑必须写中文注释说明意图（Why）；**每张数据库表和业务字段必须带中文 `COMMENT`**。
 6. **结构化日志与脱敏**：统一使用结构化 Logger（禁 `console.log`），关键节点必打日志且带 `traceId` / `tenantId`；严禁打印密钥、Token、手机号/证件原文或聊天原文。
 7. **多租户绝对隔离（四重代码级防线，不依赖 PG RLS）**：所有业务表强制 `tenant_id`；**所有商家端/租户侧业务数据的查询、更新与软删除必须在 Repository/Store 方法签名中强制显式传入必填参数 `tenantId: TenantId`，新建/重构单表查询优先使用 `createTenantScope(tx, tenantId)` 或 `tenantWhere(table, tenantId, ...)`，复杂 SQL 必须在 `WHERE` 中显式叠加 `eq(table.tenantId, tenantId)`**（严禁可选 `tenantId?:`、严禁隐式上下文取值、严禁在 `@lingshu/db` 之外直引 `drizzle-orm` 或裸调 `db.transaction()`）；管理端跨租户方法必须以 `*Platform` 命名且事务参数强制为 `PlatformTx`（与 `TenantTx` 品牌类型互斥）。`createDbPool` 默认启用运行时 SQL 只读熔断守卫（`TenantIsolationViolationError`），且由 `pnpm check:constraints`（门禁 T1/T2）静态兜底；PG RLS 仅作底层纵深防线，Redis Key 强制前缀 `ls:{tenantId}:{module}:{key}`，入口必注 `TenantContext`。
-8. **资金/积分精确与幂等**：金额与积分一律使用整数（分/微元 `*_micros`），严禁浮点数；所有计费、回调、交接、异步任务强制 `idempotency_key`。
+8. **资金/积分精确、幂等与逾额预校验最前置**：金额与积分一律使用整数（分/微元 `*_micros`），严禁浮点数；所有计费、回调、交接、异步任务强制 `idempotency_key`。**任何前置检查链中若涉及积分余额、配额或单轮预算等逾额预校验，逾额预校验必须最前置**（只读预检快速拦截，严禁先弹出 HITL 审批、OAuth 授权或耗时外调待用户操作完成后才报余额/配额不足造成二次打断；真实预冻结 `Hold` 仅在全部前置门禁放行后、实际执行前落地）。
 9. **契约单一事实来源（SSOT）**：枚举、Zod Schema、权限包、跨端 DTO、A2UI、WSS、错误码统一定义在 `packages/shared`，严禁在 `apps/*` 重复手写。
 10. **人类可读与克制依赖**：严禁 `any`；早返回、浅嵌套（≤ 3 层）、单函数 ≤ 50 行、单文件 ≤ 300 行；未经确认禁止随意新增第三方 npm 依赖。
 11. **批量 I/O 与并发控制**：处理列表或集合时，数据库读写和远程请求应优先合并或分批执行，避免对每条记录单独发起可合并的 I/O。跨业务域通过公开 Service 或 Port 提供批量能力。确需逐项调用时，明确单次处理规模，并按顺序依赖和下游容量采用串行或有界并发。

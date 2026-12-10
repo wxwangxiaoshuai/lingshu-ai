@@ -18,11 +18,14 @@ import type {
   ToolSpec,
 } from '../core/types.js';
 import type {
+  CapabilityProviderPort,
   HitlGatePort,
   MemorySlotPort,
   PresetResolverPort,
   SkillCatalogPort,
   TenantProfilePort,
+  ToolAuthGatePort,
+  ToolBillingGatePort,
 } from '../ports/extension-ports.js';
 import { createAsyncTitlePlugin } from './async-title.js';
 import { createDualChannelOutputPipeline } from './dual-channel-output.js';
@@ -45,6 +48,8 @@ export function createToolPlane(deps: {
   readonly tools: readonly ToolSpec[];
   readonly complianceGuard?: ComplianceGuardService;
   readonly hitlGate: HitlGatePort;
+  readonly toolAuthGate?: ToolAuthGatePort;
+  readonly toolBillingGate?: ToolBillingGatePort;
   readonly fileService?: FileService;
   readonly spillThresholdChars?: number;
   readonly logger: Logger;
@@ -52,6 +57,8 @@ export function createToolPlane(deps: {
   return createCoreToolPlane({
     tools: deps.tools,
     hitlGate: deps.hitlGate,
+    toolAuthGate: deps.toolAuthGate,
+    toolBillingGate: deps.toolBillingGate,
     spillThresholdChars: deps.spillThresholdChars,
     logger: deps.logger,
     inputComplianceChecker: deps.complianceGuard
@@ -95,6 +102,7 @@ export interface AgentRunExecutorDeps {
   readonly sessionStore: ArchiveStorePort;
   readonly coordinator: RedisAgentCoordinator;
   readonly toolPlane: CoreToolPlane;
+  readonly capabilityProvider?: CapabilityProviderPort;
   readonly presetResolver?: PresetResolverPort;
   readonly skillCatalog?: SkillCatalogPort;
   readonly memorySlot?: MemorySlotPort;
@@ -170,6 +178,7 @@ export function createAgentRunExecutor(deps: AgentRunExecutorDeps) {
     llmPort,
     archiveStore: deps.sessionStore,
     toolPlane: deps.toolPlane,
+    capabilityProvider: deps.capabilityProvider,
     outputPipelineFactory: ({ ctx, mode, sink }) =>
       createDualChannelOutputPipeline({
         ctx,

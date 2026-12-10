@@ -5,11 +5,14 @@ import {
   type AgentSessionVisibility,
   type AgentSpawnSource,
   type AgentTurnEndReason,
+  type ConnectorAuthScope,
+  type ConnectorOwnerScope,
   type FileId,
   type HandoffId,
   type HandoffPacket,
   type HarnessRunPolicyInput,
   type HitlLevel,
+  type PermissionCode,
   type SessionId,
   type StoreId,
   type TenantContext,
@@ -17,6 +20,7 @@ import {
   type TraceId,
 } from '@lingshu/shared';
 import type { HitlCheckpointRef } from '../core/hitl-types.js';
+import type { ToolSpec } from '../core/types.js';
 
 /** 无头后台唤醒端口（供 W2-6 Handoff、未来企微私域通道、job-worker 复用） */
 export interface AgentSessionLauncherPort {
@@ -68,6 +72,20 @@ export type HitlBeforeToolDecision =
       readonly summary?: string;
     };
 
+/** 透传给 HitlGatePort 的动态连接器治理契约（P0-1：防止动态 L2/L3 工具绕过静态 Registry 审批） */
+export interface DynamicToolGovernanceSnapshot {
+  readonly connectorId: string;
+  readonly rawToolName: string;
+  readonly ownerScope: ConnectorOwnerScope;
+  readonly authScope: ConnectorAuthScope;
+  readonly hitlLevel: HitlLevel;
+  readonly isWriteExternal: boolean;
+  readonly requiredPermission?: PermissionCode;
+  readonly meterKey?: string | null;
+  readonly rawJsonSchema?: Record<string, unknown>;
+  readonly allowAutoApproveOverride: boolean;
+}
+
 /** HITL 人工审批门禁入参 */
 export interface HitlEvaluateInput {
   readonly ctx: TenantContext;
@@ -77,6 +95,8 @@ export interface HitlEvaluateInput {
   readonly toolCallId: string;
   readonly toolName: string;
   readonly args: unknown;
+  /** 动态连接器工具治理快照（优先于静态 toolGovernanceRegistry 读取，P0-1） */
+  readonly toolGovernance?: DynamicToolGovernanceSnapshot;
   /** 当前 Preset 动作级 HITL 覆写与挂起检查点引用 */
   readonly hitlActionOverrides?: Readonly<Record<string, HitlLevel>>;
   readonly checkpointRef?: HitlCheckpointRef;
@@ -93,6 +113,7 @@ export interface ResolvedAgentPreset {
   readonly presetVersion: number;
   readonly prompt: string;
   readonly allowedTools: readonly string[];
+  readonly allowExternalConnectors?: boolean;
   readonly boundSkillCodes?: readonly string[];
   readonly harnessPolicy?: HarnessRunPolicyInput;
   readonly hitlActionOverrides?: Readonly<Record<string, HitlLevel>>;
@@ -137,12 +158,111 @@ export interface TenantProfilePort {
   getProfile(tenantId: TenantId, storeId?: StoreId): Promise<TenantProfileSnapshot>;
 }
 
-/** 预留给后续 MCP 工具动态接入的抽象端口 */
-export interface McpToolProvider {
-  listTools(
+/** 能力中台动态连接器与工具解析窄端口（D1 / NFR-05：替代旧 McpToolProvider，零外部协议耦合） */
+export interface CapabilityProviderPort {
+  buildCatalogSummary(ctx: TenantContext): Promise<string>;
+  resolveConnectorTools(
     ctx: TenantContext,
-  ): Promise<readonly { readonly name: string; readonly description: string; readonly inputSchema: unknown }[]>;
-  invokeTool(ctx: TenantContext, name: string, args: unknown, signal: AbortSignal): Promise<unknown>;
+    connectorIdsOrSlugs: readonly string[],
+  ): Promise<{ readonly tools: readonly ToolSpec[]; readonly missingConnectors: readonly string[] }>;
+  resolveToolsForSkill(
+    ctx: TenantContext,
+    requiredConnectors: readonly string[],
+    requiredTools: readonly string[],
+  ): Promise<{ readonly tools: readonly ToolSpec[]; readonly missingConnectors: readonly string[] }>;
+  resolveSingleTool(ctx: TenantContext, connectorId: string, rawToolName: string): Promise<ToolSpec | null>;
+}
+
+/** 工具执行前/运行期 401 授权门禁窄端口 */
+export type ToolAuthCheckDecision =
+  | { readonly decision: 'READY' }
+  | {
+      readonly decision: 'SUSPEND_AUTH';
+      readonly authRequestId: string;
+      readonly a2uiCard: A2UIV1Message;
+      readonly summary: string;
+    };
+
+export interface ToolAuthGatePort {
+  ensureCredentialReady(input: {
+    readonly ctx: TenantContext;
+    readonly sessionId: SessionId;
+    readonly runId: AgentRunId;
+    readonly agentCode: string;
+    readonly connectorId: string;
+    readonly toolCallId: string;
+    readonly toolName: string;
+    readonly rawToolName: string;
+    readonly args: Record<string, unknown>;
+    readonly isHeadless: boolean;
+    readonly checkpointRef?: HitlCheckpointRef;
+  }): Promise<ToolAuthCheckDecision>;
+
+  handleRuntimeAuthError(input: {
+    readonly ctx: TenantContext;
+    readonly sessionId: SessionId;
+    readonly runId: AgentRunId;
+    readonly agentCode: string;
+    readonly connectorId: string;
+    readonly toolCallId: string;
+    readonly toolName: string;
+    readonly rawToolName: string;
+    readonly args: Record<string, unknown>;
+    readonly isHeadless: boolean;
+    readonly requiredScopes: readonly string[];
+    readonly isStepUp: boolean;
+    readonly checkpointRef?: HitlCheckpointRef;
+  }): Promise<Extract<ToolAuthCheckDecision, { decision: 'SUSPEND_AUTH' }>>;
+}
+
+/** 985 官方付费工具最前置逾额预检与原子预冻结窄端口（BR-09 / P1-1） */
+export interface ToolQuotaPreCheckResult {
+  readonly allowed: boolean;
+  readonly requiredPoints: number;
+  readonly availablePoints: number;
+  readonly a2uiCard?: A2UIV1Message;
+  readonly message?: string;
+}
+
+export interface ToolBillingGatePort {
+  preCheckQuota(input: {
+    readonly ctx: TenantContext;
+    readonly meterKey: string;
+    readonly toolDisplayName: string;
+    readonly remainingRunCredits: number;
+  }): Promise<ToolQuotaPreCheckResult>;
+
+  holdCredits(input: {
+    readonly ctx: TenantContext;
+    readonly meterKey: string;
+    readonly idempotencyKey: string;
+    readonly connectorId: string;
+    readonly rawToolName: string;
+    readonly toolName: string;
+  }): Promise<
+    | { readonly ok: true; readonly holdId: string; readonly estimatedPoints: number }
+    | {
+        readonly ok: false;
+        readonly requiredPoints: number;
+        readonly availablePoints: number;
+        readonly a2uiCard: A2UIV1Message;
+      }
+  >;
+
+  commitHold(
+    ctx: TenantContext,
+    input: { readonly holdId: string; readonly idempotencyKey: string },
+  ): Promise<{ readonly chargedPoints: number }>;
+
+  releaseHold(
+    ctx: TenantContext,
+    input: {
+      readonly holdId: string;
+      readonly idempotencyKey: string;
+      readonly reason: string;
+      readonly forceCancel?: boolean;
+    },
+  ): Promise<void>;
 }
 
 /** 预留给后续轻量代码沙箱执行器的抽象端口（W2-5a 仅契约零容器） */
@@ -227,17 +347,51 @@ export function createFallbackTenantProfilePort(): TenantProfilePort {
   };
 }
 
-export function createNoopMcpToolProvider(): McpToolProvider {
+export function createNoopCapabilityProviderPort(): CapabilityProviderPort {
   return {
-    async listTools() {
-      return [];
+    async buildCatalogSummary() {
+      return '';
     },
-    async invokeTool(_ctx, name) {
+    async resolveConnectorTools() {
+      return { tools: [], missingConnectors: [] };
+    },
+    async resolveToolsForSkill() {
+      return { tools: [], missingConnectors: [] };
+    },
+    async resolveSingleTool() {
+      return null;
+    },
+  };
+}
+
+export function createNoopToolAuthGatePort(): ToolAuthGatePort {
+  return {
+    async ensureCredentialReady() {
+      return { decision: 'READY' };
+    },
+    async handleRuntimeAuthError() {
       throw AppError.of({
-        code: 'VALIDATION_FAILED',
-        httpStatus: 422,
-        message: `MCP 工具 ${name} 尚未配置提供方`,
+        code: 'CONNECTOR_AUTH_REQUIRED',
+        httpStatus: 401,
+        message: '连接器授权门禁未装配',
       });
+    },
+  };
+}
+
+export function createNoopToolBillingGatePort(): ToolBillingGatePort {
+  return {
+    async preCheckQuota() {
+      return { allowed: true, requiredPoints: 0, availablePoints: Number.MAX_SAFE_INTEGER };
+    },
+    async holdCredits() {
+      return { ok: true, holdId: '', estimatedPoints: 0 };
+    },
+    async commitHold() {
+      return { chargedPoints: 0 };
+    },
+    async releaseHold() {
+      return;
     },
   };
 }

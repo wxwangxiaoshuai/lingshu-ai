@@ -1,7 +1,10 @@
-import type { FileId, TenantContext, UserId } from '@lingshu/shared';
-import type { HitlResumeContext, TempHireGatePort } from './hitl-types.js';
+import type { AgentTurnEndReason, FileId, HitlLevel, TenantContext, UserId } from '@lingshu/shared';
+import type { CapabilityProviderPort } from '../ports/extension-ports.js';
+import type { HarnessGuardTracker } from './guard.js';
+import type { AuthResumeContext, HitlResumeContext, TempHireGatePort } from './hitl-types.js';
+import type { RunPluginContext } from './plugin.js';
 import type { CoreToolPlane } from './tool-plane.js';
-import type { ExecuteAgentRunInput, LingshuSessionEvent, StreamSinkPort } from './types.js';
+import type { ExecuteAgentRunInput, LingshuSessionEvent, StreamSinkPort, ToolExecutionOutcome } from './types.js';
 
 export type PushSessionEventFn = (
   type: LingshuSessionEvent['type'],
@@ -9,23 +12,135 @@ export type PushSessionEventFn = (
   extra?: { readonly ignorable?: true; readonly surfaceOp?: LingshuSessionEvent['surfaceOp'] },
 ) => void;
 
+export interface ResumeEarlySuspend {
+  readonly turnEndReason: Extract<AgentTurnEndReason, 'HITL_SUSPENDED' | 'AUTH_SUSPENDED' | 'BUDGET_EXCEEDED'>;
+  readonly hitlApprovalId?: string;
+  readonly authRequestId?: string;
+}
+
+export interface PrepareResumeTurnResult {
+  readonly effectiveUserText: string;
+  readonly effectiveFileIds: readonly FileId[];
+  readonly earlySuspend?: ResumeEarlySuspend;
+}
+
+async function handleReplaySecondarySuspend(deps: {
+  readonly outcome: ToolExecutionOutcome;
+  readonly toolName: string;
+  readonly sink: StreamSinkPort;
+  readonly pushEvent: PushSessionEventFn;
+}): Promise<ResumeEarlySuspend | null> {
+  if (deps.outcome.suspendedAuth) {
+    await deps.sink.emitA2ui(deps.outcome.suspendedAuth.a2uiCard);
+    deps.pushEvent(
+      'plugin:lingshu/auth-suspended',
+      {
+        authRequestId: deps.outcome.suspendedAuth.authRequestId,
+        toolName: deps.toolName,
+        a2uiCard: deps.outcome.suspendedAuth.a2uiCard,
+      },
+      { ignorable: true },
+    );
+    return { turnEndReason: 'AUTH_SUSPENDED', authRequestId: deps.outcome.suspendedAuth.authRequestId };
+  }
+  if (deps.outcome.suspendedHitl) {
+    if (deps.outcome.suspendedHitl.a2uiCard) await deps.sink.emitA2ui(deps.outcome.suspendedHitl.a2uiCard);
+    deps.pushEvent(
+      'plugin:lingshu/hitl-suspended',
+      {
+        approvalId: deps.outcome.suspendedHitl.approvalId,
+        toolName: deps.toolName,
+        ...(deps.outcome.suspendedHitl.a2uiCard ? { a2uiCard: deps.outcome.suspendedHitl.a2uiCard } : {}),
+      },
+      { ignorable: true },
+    );
+    return { turnEndReason: 'HITL_SUSPENDED', hitlApprovalId: deps.outcome.suspendedHitl.approvalId };
+  }
+  if (deps.outcome.quotaBlocked) {
+    if (deps.outcome.quotaBlocked.a2uiCard) await deps.sink.emitA2ui(deps.outcome.quotaBlocked.a2uiCard);
+    return { turnEndReason: 'BUDGET_EXCEEDED' };
+  }
+  return null;
+}
+
 /**
- * 审批裁决后无状态 Resume 独立准备分支（DR-14）：
- * - 严禁写入空 user/message（避免第 5 层残留空 user 消息报 LLM 400）；
- * - 批准/改稿批准：以审批人角色背书调用 executeApprovedTool（双审计），写 hitl-resumed 并返回 effectiveUserText；
- * - 拒绝（含修改意见）：写 hitl-resumed 并将驳回意见作为 effectiveUserText 交给模型重试；
- * - agent.temp_hire 批准：写入 hitl-resumed 与原始提问 user/message，以原始提问唤醒首轮推理。
+ * 审批裁决 / OAuth 授权完成后无状态 Resume 统一准备分支（D3 / P0-3）：
+ * - Resume 启动前若携带 connectorId + rawToolName，先调用 capabilityProvider.resolveSingleTool 预加载动态工具至 runToolSession；
+ * - HITL 批准走升级后的 executeApprovedTool（复用 985 计费/401/Spill 尾链）；
+ * - Auth Resume 走完整 executeTool（重新评估 HITL、计费与执行）；
+ * - 若重放期间触发二次挂起（HITL/Auth/Quota），立即返回 earlySuspend 早退收敛。
  */
 export async function prepareResumeTurn(deps: {
+  readonly pluginCtx: RunPluginContext;
   readonly input: ExecuteAgentRunInput;
   readonly toolPlane: CoreToolPlane;
+  readonly capabilityProvider?: CapabilityProviderPort;
+  readonly guard: HarnessGuardTracker;
   readonly signal: AbortSignal;
   readonly pushEvent: PushSessionEventFn;
-}): Promise<{ readonly effectiveUserText: string; readonly effectiveFileIds: readonly FileId[] }> {
-  const rc: HitlResumeContext = deps.input.resumeContext!;
+}): Promise<PrepareResumeTurnResult> {
+  const { pluginCtx, input, guard, pushEvent } = deps;
+  const remainingRunCredits = Math.max(0, pluginCtx.scope.policy.maxRunCredits - guard.summary().consumedCredits);
+
+  // 分支 A：OAuth 2.1 / API Key 授权完成后的 Auth Resume
+  if (input.authResumeContext) {
+    const arc: AuthResumeContext = input.authResumeContext;
+    if (arc.connectorId && arc.rawToolName && deps.capabilityProvider) {
+      const dynamicSpec = await deps.capabilityProvider.resolveSingleTool(
+        input.ctx,
+        arc.connectorId,
+        arc.rawToolName,
+      );
+      if (dynamicSpec) pluginCtx.runToolSession.set(dynamicSpec.name, dynamicSpec);
+    }
+
+    const hitlOverrides = pluginCtx.state.get('hitlActionOverrides') as Readonly<Record<string, HitlLevel>> | undefined;
+    const execOutcome = await deps.toolPlane.executeTool({
+      ctx: input.ctx,
+      sessionId: input.sessionId,
+      runId: input.runId,
+      agentCode: pluginCtx.agentCode,
+      toolCallId: arc.toolCallId,
+      toolName: arc.toolName,
+      rawArgs: arc.toolArgs,
+      runSignal: deps.signal,
+      isHeadless: input.isHeadless,
+      remainingRunCredits,
+      dynamicTools: pluginCtx.runToolSession,
+      hitlActionOverrides: hitlOverrides,
+      checkpointRef: arc.checkpointRef ?? undefined,
+    });
+
+    if (execOutcome.chargedPoints && execOutcome.chargedPoints > 0) {
+      guard.recordStepCredits(execOutcome.chargedPoints, false);
+    }
+    const earlySuspend = await handleReplaySecondarySuspend({
+      outcome: execOutcome,
+      toolName: arc.toolName,
+      sink: pluginCtx.sink,
+      pushEvent,
+    });
+    if (earlySuspend) {
+      return { effectiveUserText: '', effectiveFileIds: [], earlySuspend };
+    }
+
+    const resumeSummary = `[系统授权续跑回执] 连接器授权请求 ${arc.authRequestId} 已完成并重放工具 ${arc.toolName}，执行结果：${execOutcome.output}。请基于该结果向用户汇报或继续后续步骤。`;
+    pushEvent('plugin:lingshu/auth-resumed', {
+      authRequestId: arc.authRequestId,
+      connectorId: arc.connectorId,
+      toolName: arc.toolName,
+      ok: execOutcome.ok,
+      output: execOutcome.output,
+      summaryText: resumeSummary,
+    });
+    return { effectiveUserText: resumeSummary, effectiveFileIds: [] };
+  }
+
+  // 分支 B：HITL 人工审批裁决后的 Resume
+  const rc: HitlResumeContext = input.resumeContext!;
 
   if (rc.actionType === 'agent.temp_hire' && rc.decision === 'APPROVED') {
-    deps.pushEvent('plugin:lingshu/hitl-resumed', {
+    pushEvent('plugin:lingshu/hitl-resumed', {
       approvalId: rc.approvalId,
       actionType: rc.actionType,
       decision: rc.decision,
@@ -35,7 +150,7 @@ export async function prepareResumeTurn(deps: {
     });
     const promptText = rc.originalUserText?.trim() || '请继续执行刚才的任务';
     const fileIds = rc.originalFileIds ?? [];
-    deps.pushEvent(
+    pushEvent(
       'user/message',
       { text: promptText, ...(fileIds.length > 0 ? { fileIds } : {}) },
       { surfaceOp: 'append' },
@@ -45,19 +160,48 @@ export async function prepareResumeTurn(deps: {
 
   if (rc.decision === 'APPROVED' || rc.decision === 'APPROVED_WITH_EDITS') {
     const endorsedCtx: TenantContext = {
-      ...deps.input.ctx,
+      ...input.ctx,
       userId: rc.decidedBy as UserId,
       role: rc.decidedByRole,
     };
+    if (rc.connectorId && rc.rawToolName && deps.capabilityProvider) {
+      const dynamicSpec = await deps.capabilityProvider.resolveSingleTool(
+        endorsedCtx,
+        rc.connectorId,
+        rc.rawToolName,
+      );
+      if (dynamicSpec) pluginCtx.runToolSession.set(dynamicSpec.name, dynamicSpec);
+    }
+
     const execOutcome = await deps.toolPlane.executeApprovedTool({
       ctx: endorsedCtx,
       requestedBy: rc.requestedBy,
       toolName: rc.toolName ?? '',
       args: rc.effectiveArgs ?? {},
       signal: deps.signal,
+      sessionId: input.sessionId,
+      runId: input.runId,
+      agentCode: pluginCtx.agentCode,
+      toolCallId: rc.toolCallId,
+      remainingRunCredits,
+      isHeadless: input.isHeadless,
+      dynamicTools: pluginCtx.runToolSession,
     });
+    if (execOutcome.chargedPoints && execOutcome.chargedPoints > 0) {
+      guard.recordStepCredits(execOutcome.chargedPoints, false);
+    }
+    const earlySuspend = await handleReplaySecondarySuspend({
+      outcome: execOutcome,
+      toolName: rc.toolName ?? '',
+      sink: pluginCtx.sink,
+      pushEvent,
+    });
+    if (earlySuspend) {
+      return { effectiveUserText: '', effectiveFileIds: [], earlySuspend };
+    }
+
     const resumeSummary = `[系统续跑回执] 审批单 ${rc.approvalId}（${rc.decision}）已由 ${rc.decidedByRole} 批准并执行工具 ${rc.toolName ?? 'unknown'}，执行结果：${execOutcome.output}。请基于该结果向用户汇报或继续后续步骤。`;
-    deps.pushEvent('plugin:lingshu/hitl-resumed', {
+    pushEvent('plugin:lingshu/hitl-resumed', {
       approvalId: rc.approvalId,
       actionType: rc.actionType,
       decision: rc.decision,
@@ -73,7 +217,7 @@ export async function prepareResumeTurn(deps: {
   }
 
   const rejectSummary = `[系统审批驳回反馈] 审批单 ${rc.approvalId} 被审批人拒绝，修改意见：「${rc.rejectionReason?.trim() ?? ''}」。请严格按该意见调整方案并重新生成。`;
-  deps.pushEvent('plugin:lingshu/hitl-resumed', {
+  pushEvent('plugin:lingshu/hitl-resumed', {
     approvalId: rc.approvalId,
     actionType: rc.actionType,
     decision: 'REJECTED',
@@ -97,7 +241,7 @@ export async function evaluateTempHireEntryGate(deps: {
   readonly sink: StreamSinkPort;
   readonly pushEvent: PushSessionEventFn;
 }): Promise<{ readonly suspendedApprovalId: string } | null> {
-  if (!deps.tempHireGate || deps.input.dryRun || deps.input.resumeContext) {
+  if (!deps.tempHireGate || deps.input.dryRun || deps.input.resumeContext || deps.input.authResumeContext) {
     return null;
   }
   const decision = await deps.tempHireGate.evaluateBeforeRun({

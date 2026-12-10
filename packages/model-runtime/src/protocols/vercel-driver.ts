@@ -1,4 +1,4 @@
-import { generateText, streamText, tool, type CoreMessage, type LanguageModelV1 } from 'ai';
+import { generateText, jsonSchema, streamText, tool, type CoreMessage, type LanguageModelV1 } from 'ai';
 import { AppError } from '@lingshu/shared';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createAnthropic } from '@ai-sdk/anthropic';
@@ -169,7 +169,7 @@ function buildSdkTools(tools?: readonly ChatToolDefinition[]) {
   for (const t of tools) {
     record[t.name] = tool({
       description: t.description,
-      parameters: t.parameters,
+      parameters: t.rawJsonSchema ? jsonSchema(t.rawJsonSchema) : t.parameters,
     });
   }
   return record;
@@ -183,7 +183,7 @@ function normalizeSdkToolCalls(
   const toolMap = new Map(tools?.map((t) => [t.name, t]) ?? []);
   return rawCalls.map((call) => {
     const def = toolMap.get(call.toolName);
-    if (def) {
+    if (def && !def.rawJsonSchema) {
       const normalized = normalizeToolArguments(call.args, def.parameters);
       if (normalized.ok && normalized.data && typeof normalized.data === 'object') {
         return {

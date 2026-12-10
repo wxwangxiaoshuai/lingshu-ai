@@ -1,4 +1,9 @@
-import type { ForkSandboxRunInput, ForkSandboxRunResult, HitlResumeContext } from '@lingshu/agent-runtime';
+import type {
+  AuthResumeContext,
+  ForkSandboxRunInput,
+  ForkSandboxRunResult,
+  HitlResumeContext,
+} from '@lingshu/agent-runtime';
 import {
   AppError,
   type AgentOutputComplianceMode,
@@ -28,7 +33,9 @@ export interface AgentWorkerDispatchRequest {
   readonly presetVersion?: number;
   readonly userText: string;
   readonly fileIds: readonly FileId[];
+  readonly selectedConnectorIds?: readonly string[];
   readonly resumeContext?: HitlResumeContext;
+  readonly authResumeContext?: AuthResumeContext;
   readonly entitlements?: TenantEntitlements;
   readonly policy?: {
     readonly maxSteps?: number;

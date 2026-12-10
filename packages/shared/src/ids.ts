@@ -72,6 +72,11 @@ export type KbChunkVectorId = Brand<string, 'KbChunkVectorId'>;
 export type KbChunkAssetId = Brand<string, 'KbChunkAssetId'>;
 export type KbReindexJobId = Brand<string, 'KbReindexJobId'>;
 export type KbSearchLogId = Brand<string, 'KbSearchLogId'>;
+export type ConnectorId = Brand<string, 'ConnectorId'>;
+export type ConnectorInstallId = Brand<string, 'ConnectorInstallId'>;
+export type ConnectorCredentialId = Brand<string, 'ConnectorCredentialId'>;
+export type ConnectorAuthRequestId = Brand<string, 'ConnectorAuthRequestId'>;
+export type ConnectorAuditId = Brand<string, 'ConnectorAuditId'>;
 
 /** 平台级合规审计与内部模型调用统一使用的平台租户 ID 常量 */
 export const PLATFORM_TENANT_ID = 'tn_platform' as TenantId;
@@ -159,6 +164,11 @@ export const KbChunkVectorIdSchema = brandedIdSchema<KbChunkVectorId>('kbv', '�
 export const KbChunkAssetIdSchema = brandedIdSchema<KbChunkAssetId>('kba', '知识库媒体资产 ID');
 export const KbReindexJobIdSchema = brandedIdSchema<KbReindexJobId>('kbr', '知识库重建任务 ID');
 export const KbSearchLogIdSchema = brandedIdSchema<KbSearchLogId>('kbl', '知识库检索日志 ID');
+export const ConnectorIdSchema = brandedIdSchema<ConnectorId>('conn', '连接器 ID');
+export const ConnectorInstallIdSchema = brandedIdSchema<ConnectorInstallId>('cinst', '连接器安装记录 ID');
+export const ConnectorCredentialIdSchema = brandedIdSchema<ConnectorCredentialId>('ccred', '连接器凭证 ID');
+export const ConnectorAuthRequestIdSchema = brandedIdSchema<ConnectorAuthRequestId>('cauth', '连接器授权挂起请求 ID');
+export const ConnectorAuditIdSchema = brandedIdSchema<ConnectorAuditId>('caud', '连接器调用审计 ID');
 
 /**
  * 生成带业务前缀的全局唯一 ID（时间有序前缀 + 随机熵）
@@ -247,4 +257,9 @@ export const IdFactory = {
   kbChunkAsset: () => createPrefixedId<KbChunkAssetId>('kba'),
   kbReindexJob: () => createPrefixedId<KbReindexJobId>('kbr'),
   kbSearchLog: () => createPrefixedId<KbSearchLogId>('kbl'),
+  connector: () => createPrefixedId<ConnectorId>('conn'),
+  connectorInstall: () => createPrefixedId<ConnectorInstallId>('cinst'),
+  connectorCredential: () => createPrefixedId<ConnectorCredentialId>('ccred'),
+  connectorAuthRequest: () => createPrefixedId<ConnectorAuthRequestId>('cauth'),
+  connectorAudit: () => createPrefixedId<ConnectorAuditId>('caud'),
 } as const;

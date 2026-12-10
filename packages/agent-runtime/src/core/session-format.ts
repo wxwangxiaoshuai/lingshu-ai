@@ -196,7 +196,10 @@ export function projectDisplayMessages(events: readonly LingshuSessionEvent[]): 
         const idx = result.indexOf(lastAssistant);
         result[idx] = { ...lastAssistant, annotations };
       }
-    } else if (evt.type === 'plugin:lingshu/hitl-suspended' && evt.data['a2uiCard']) {
+    } else if (
+      (evt.type === 'plugin:lingshu/hitl-suspended' || evt.type === 'plugin:lingshu/auth-suspended') &&
+      evt.data['a2uiCard']
+    ) {
       const card = evt.data['a2uiCard'] as A2UIV1Message;
       const lastAssistant = [...result].reverse().find((m) => m.role === 'assistant');
       if (lastAssistant) {

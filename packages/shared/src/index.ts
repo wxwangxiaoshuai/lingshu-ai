@@ -22,3 +22,4 @@ export * from './model-runtime.js';
 export * from './kb.js';
 export * from './kb-labels.js';
 export * from './agent.js';
+export * from './capability.js';

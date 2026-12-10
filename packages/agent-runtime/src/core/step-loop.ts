@@ -6,6 +6,7 @@ import {
   type Logger,
 } from '@lingshu/shared';
 import { resolveScopeAbortReason } from './engine-helpers.js';
+import type { CapabilityProviderPort } from '../ports/extension-ports.js';
 import type { HarnessGuardTracker } from './guard.js';
 import type { AgentPluginPipeline, RunPluginContext } from './plugin.js';
 import { executeToolCallsBatch } from './step-loop-tools.js';
@@ -34,6 +35,7 @@ export interface StepLoopCounters {
   errorCode: string | null;
   appError?: AppError;
   hitlApprovalId?: string;
+  authRequestId?: string;
 }
 
 export interface RunStepLoopDeps {
@@ -42,6 +44,7 @@ export interface RunStepLoopDeps {
   readonly guard: HarnessGuardTracker;
   readonly llmPort: LlmStreamPort;
   readonly toolPlane: CoreToolPlane;
+  readonly capabilityProvider?: CapabilityProviderPort;
   readonly outputPipeline: OutputPipelineInstance;
   readonly archiveStore: ArchiveStorePort;
   readonly header: LingshuSessionHeader;
@@ -177,6 +180,7 @@ export async function executeAgentStepLoop(deps: RunStepLoopDeps): Promise<{
       plugins,
       guard,
       toolPlane: deps.toolPlane,
+      capabilityProvider: deps.capabilityProvider,
       counters,
       toolCalls: stepToolCalls,
       pushEvent: deps.pushEvent,

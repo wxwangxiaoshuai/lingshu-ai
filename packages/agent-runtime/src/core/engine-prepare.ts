@@ -1,6 +1,7 @@
 import type { AgentAbortTiming, AgentTurnEndReason, Logger } from '@lingshu/shared';
 import {
   DEFAULT_PLATFORM_BASELINE_PROMPT,
+  type CapabilityProviderPort,
   type MemorySlotPort,
   type ResolvedAgentPreset,
   type SkillCatalogPort,
@@ -16,7 +17,8 @@ import {
 import type { HarnessGuardTracker } from './guard.js';
 import type { AgentPluginPipeline, RunPluginContext } from './plugin.js';
 import { projectHistoryWithSeqs } from './session-format.js';
-import { prepareResumeTurn } from './resume-handler.js';
+import { prepareResumeTurn, type ResumeEarlySuspend } from './resume-handler.js';
+import { mountDynamicToolsIntoRun } from './step-loop-tools.js';
 import type { CoreToolPlane } from './tool-plane.js';
 import type { StepLoopCounters } from './step-loop.js';
 import type {
@@ -35,6 +37,7 @@ export async function prepareRunContext(deps: {
   readonly loadedEvents: readonly LingshuSessionEvent[];
   readonly llmPort: LlmStreamPort;
   readonly toolPlane: CoreToolPlane;
+  readonly capabilityProvider?: CapabilityProviderPort;
   readonly skillCatalog: SkillCatalogPort;
   readonly memorySlot: MemorySlotPort;
   readonly tenantProfile: TenantProfilePort;
@@ -49,7 +52,11 @@ export async function prepareRunContext(deps: {
     extra?: { readonly ignorable?: true; readonly surfaceOp?: LingshuSessionEvent['surfaceOp'] },
   ) => void;
   readonly logger: Logger;
-}): Promise<{ readonly turnStartIndex: number; readonly stablePrefixHash: string }> {
+}): Promise<{
+  readonly turnStartIndex: number;
+  readonly stablePrefixHash: string;
+  readonly earlySuspend?: ResumeEarlySuspend;
+}> {
   const { pluginCtx, preset, guard, counters, pushEvent } = deps;
   const { input, scope, agentCode } = pluginCtx;
 
@@ -89,13 +96,19 @@ export async function prepareRunContext(deps: {
 
   let effectiveUserText: string;
   let effectiveFileIds = input.fileIds ?? [];
-  if (input.resumeContext) {
+  if (input.resumeContext || input.authResumeContext) {
     const resumed = await prepareResumeTurn({
+      pluginCtx,
       input,
       toolPlane: deps.toolPlane,
+      capabilityProvider: deps.capabilityProvider,
+      guard,
       signal: scope.signal,
       pushEvent,
     });
+    if (resumed.earlySuspend) {
+      return { turnStartIndex, stablePrefixHash: '', earlySuspend: resumed.earlySuspend };
+    }
     effectiveUserText = resumed.effectiveUserText;
     effectiveFileIds = resumed.effectiveFileIds;
   } else {
@@ -109,12 +122,28 @@ export async function prepareRunContext(deps: {
       : input.userText;
   }
 
-  const [skillSummary, memorySummary, profileSnapshot, attachments] = await Promise.all([
+  const allowExternal = preset.allowExternalConnectors !== false;
+  const [skillSummary, memorySummary, profileSnapshot, attachments, connectorCatalogSummary] = await Promise.all([
     deps.skillCatalog.buildCatalogSummary(input.ctx, agentCode, { boundSkillCodes: preset.boundSkillCodes }),
     deps.memorySlot.buildMemorySummary(input.ctx, agentCode),
     deps.tenantProfile.getProfile(input.ctx.tenantId, input.ctx.storeId),
     deps.attachmentResolver.resolve(input.ctx, effectiveFileIds),
+    allowExternal && deps.capabilityProvider
+      ? deps.capabilityProvider.buildCatalogSummary(input.ctx).catch(() => '')
+      : Promise.resolve(''),
   ]);
+  if (connectorCatalogSummary) {
+    pluginCtx.systemPromptExtras.push(connectorCatalogSummary);
+  }
+  // 若用户显式勾选连接器，首轮直接预挂载其工具 Schema 至 runToolSession 与 availableTools
+  if (allowExternal && deps.capabilityProvider && input.selectedConnectorIds?.length) {
+    const preMounted = await deps.capabilityProvider
+      .resolveConnectorTools(input.ctx, input.selectedConnectorIds)
+      .catch(() => ({ tools: [], missingConnectors: [] }));
+    if (preMounted.tools.length > 0) {
+      mountDynamicToolsIntoRun(pluginCtx, preMounted.tools);
+    }
+  }
   await deps.plugins.runAssembleContext(pluginCtx);
 
   const assembled = assembleFiveLayerMessages({

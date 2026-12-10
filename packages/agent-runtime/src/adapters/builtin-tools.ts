@@ -64,6 +64,8 @@ export function createBuiltinAgentTools(deps: {
     tools.push(createSkillLoadTool(deps.skillCatalog));
   }
 
+  tools.push(createConnectorLoadTool());
+
   tools.push({
     name: 'compliance_check',
     description: '对拟发布的营销文案或客服话术执行广告法与平台合规敏感词检测，返回风险级别与命中词定位。',
@@ -116,4 +118,25 @@ export function createBuiltinAgentTools(deps: {
   });
 
   return tools;
+}
+
+/** 内置按需连接器展开元工具：connector_load（BR-09 / FR-10，由 step-loop-tools 接管挂载至本轮 runToolSession） */
+export function createConnectorLoadTool(): ToolSpec {
+  return {
+    name: 'connector_load',
+    description:
+      '按需展开指定连接器（connectorId 或 slug）的工具定义，展开后下一步即可直接调用其外部工具。请先从层 3 可用外部连接器目录中选择目标。',
+    parameters: z.object({
+      connectorIds: z.array(z.string().trim().min(1)).min(1, '至少指定 1 个连接器 ID 或 slug').max(10),
+    }),
+    requiredPermission: 'workspace.chat',
+    timeoutMs: 8_000,
+    retryable: true,
+    async execute(_ctx, args) {
+      return {
+        ok: true,
+        connectorIds: args.connectorIds,
+      };
+    },
+  };
 }

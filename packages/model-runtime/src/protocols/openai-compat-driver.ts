@@ -84,7 +84,7 @@ function serializeTools(tools?: readonly ChatToolDefinition[]) {
     function: {
       name: t.name,
       description: t.description,
-      parameters: zodSchema(t.parameters).jsonSchema,
+      parameters: t.rawJsonSchema ?? zodSchema(t.parameters).jsonSchema,
     },
   }));
 }
@@ -127,7 +127,7 @@ function normalizeParsedToolCalls(
       parsedArgs = {};
     }
     const def = toolMap.get(call.name);
-    if (def) {
+    if (def && !def.rawJsonSchema) {
       const normalized = normalizeToolArguments(parsedArgs, def.parameters);
       if (normalized.ok && normalized.data && typeof normalized.data === 'object') {
         return {

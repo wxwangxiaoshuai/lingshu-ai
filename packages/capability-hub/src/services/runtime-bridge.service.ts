@@ -1,0 +1,662 @@
+import { z } from 'zod';
+import { calculateUsageMetering } from '@lingshu/billing';
+import {
+  hasPermission,
+  IdFactory,
+  PLATFORM_TENANT_ID,
+  type A2UIV1Message,
+  type AgentRunId,
+  type ConnectorAuthMode,
+  type ConnectorId,
+  type HitlLevel,
+  type Logger,
+  type PermissionCode,
+  type SessionId,
+  type TenantContext,
+} from '@lingshu/shared';
+import {
+  capabilityAuditRepository,
+  capabilityAuthRequestRepository,
+  capabilityConnectorRepository,
+  withTenantTransaction,
+  type ConnectorInstallationRow,
+  type ConnectorRow,
+  type LingShuDb,
+} from '@lingshu/db';
+import {
+  toPricingMeterRuleSnapshot,
+  type MeteringService,
+  type PricingService,
+} from '@lingshu/core-domains/catalog-pricing';
+import type { CreditQueryPort } from '@lingshu/core-domains/credit';
+import {
+  buildAuditedResponsePreview,
+  redactAuditRequestPayload,
+} from '../domain/audit-redactor.js';
+import { inferToolGovernance } from '../domain/inference.js';
+import { normalizeToolJsonSchema } from '../domain/json-schema-normalizer.js';
+import { executeHttpBridgeTool } from '../adapters/http-bridge.adapter.js';
+import { callMcpTool } from '../adapters/mcp-client.adapter.js';
+import type { ResilienceExecutor } from '../adapters/resilience-executor.js';
+import type { CredentialVaultService } from './credential-vault.service.js';
+
+const AUTH_REQUEST_TTL_MS = 24 * 60 * 60 * 1000;
+const FALLBACK_ZOD_SCHEMA = z.record(z.unknown());
+
+/** 与 @lingshu/agent-runtime ToolSpec 结构对齐（零跨包循环依赖） */
+export interface DynamicResolvedToolSpec {
+  readonly name: string;
+  readonly displayName: string;
+  readonly description: string;
+  readonly parameters: z.ZodTypeAny;
+  readonly rawJsonSchema: Record<string, unknown>;
+  readonly hitlLevel: HitlLevel;
+  readonly isWriteExternal: boolean;
+  readonly delegatable: boolean;
+  readonly connectorId: string;
+  readonly rawToolName: string;
+  readonly meterKey: string | null;
+  readonly dynamicGovernance: {
+    readonly connectorId: string;
+    readonly rawToolName: string;
+    readonly ownerScope: 'PLATFORM' | 'TENANT' | 'USER';
+    readonly authScope: 'NONE' | 'PLATFORM_SHARED' | 'TENANT_SHARED' | 'USER_PERSONAL';
+    readonly hitlLevel: HitlLevel;
+    readonly isWriteExternal: boolean;
+    readonly requiredPermission?: PermissionCode;
+    readonly meterKey?: string | null;
+    readonly rawJsonSchema?: Record<string, unknown>;
+    readonly allowAutoApproveOverride: boolean;
+  };
+  execute(ctx: TenantContext, args: Record<string, unknown>, signal?: AbortSignal): Promise<unknown>;
+}
+
+export interface RuntimeBridgeDeps {
+  readonly db: LingShuDb;
+  readonly credentialVault: CredentialVaultService;
+  readonly resilienceExecutor: ResilienceExecutor;
+  readonly fetchImpl: typeof fetch;
+  readonly pricingService?: PricingService;
+  readonly meteringService?: MeteringService;
+  readonly creditQueryPort?: CreditQueryPort;
+  readonly logger: Logger;
+}
+
+function buildConnectorAuthCard(input: {
+  readonly authRequestId: string;
+  readonly connectorId: string;
+  readonly connectorName: string;
+  readonly connectorIcon?: string | null;
+  readonly authMode: ConnectorAuthMode;
+  readonly canConfigureInPlace: boolean;
+  readonly requestedScopes: readonly string[];
+  readonly expiresAt: Date;
+  readonly summary: string;
+}): A2UIV1Message {
+  return {
+    version: '1.0',
+    updateComponents: {
+      surfaceId: IdFactory.surface(),
+      components: [
+        {
+          id: `cauth_${input.authRequestId}`,
+          component: 'connector_auth',
+          props: {
+            authRequestId: input.authRequestId,
+            connectorId: input.connectorId,
+            connectorName: input.connectorName,
+            connectorIcon: input.connectorIcon ?? undefined,
+            authMode: input.authMode,
+            canConfigureInPlace: input.canConfigureInPlace,
+            requestedScopes: [...input.requestedScopes],
+            status: 'PENDING',
+            expiresAt: input.expiresAt.toISOString(),
+            summary: input.summary,
+          },
+        },
+      ],
+    },
+  };
+}
+
+function buildCreditInsufficientCard(requiredPoints: number, availablePoints: number): A2UIV1Message {
+  return {
+    version: '1.0',
+    updateComponents: {
+      surfaceId: IdFactory.surface(),
+      components: [
+        {
+          id: `credit_block_${Date.now()}`,
+          component: 'credit_insufficient',
+          props: { requiredPoints, availablePoints },
+        },
+      ],
+    },
+  };
+}
+
+/**
+ * 面向 @lingshu/agent-runtime 的三窄 Port 统一适配器（CapabilityProvider / ToolAuthGate / ToolBillingGate）
+ */
+export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
+  async function loadEnabledConnectors(
+    ctx: TenantContext,
+  ): Promise<Array<{ readonly row: ConnectorRow; readonly install?: ConnectorInstallationRow }>> {
+    const [officialRows, tenantRows, installations] = await Promise.all([
+      withTenantTransaction(deps.db, PLATFORM_TENANT_ID, (tx) =>
+        capabilityConnectorRepository.listByTenant(tx, PLATFORM_TENANT_ID, {
+          ownerScope: 'PLATFORM',
+          status: 'ACTIVE',
+        }),
+      ),
+      withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+        capabilityConnectorRepository.listVisibleInTenant(tx, ctx.tenantId, ctx.userId, {
+          includeDisabled: false,
+        }),
+      ),
+      withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+        capabilityConnectorRepository.listInstallations(tx, ctx.tenantId, ctx.userId),
+      ),
+    ]);
+
+    const installMap = new Map<string, ConnectorInstallationRow>();
+    for (const inst of installations) {
+      installMap.set(`${inst.connectorId}:${inst.scopeType}`, inst);
+    }
+
+    const out: Array<{ readonly row: ConnectorRow; readonly install?: ConnectorInstallationRow }> = [];
+    for (const row of [...officialRows, ...tenantRows]) {
+      if (row.status !== 'ACTIVE') continue;
+      const scopeType = row.ownerScope === 'USER' ? 'USER' : 'TENANT';
+      const install = installMap.get(`${row.id}:${scopeType}`);
+      if (install && !install.enabled) continue;
+      out.push({ row, install });
+    }
+    // 按 connectorId ASCII 确定性排序，稳固 Prompt Cache（R4 / AC-09）
+    out.sort((a, b) => a.row.id.localeCompare(b.row.id));
+    return out;
+  }
+
+  function buildToolSpec(
+    ctx: TenantContext,
+    row: ConnectorRow,
+    install: ConnectorInstallationRow | undefined,
+    snap: ConnectorRow['toolsSnapshot'][number],
+  ): DynamicResolvedToolSpec | null {
+    const override = install?.toolOverrides?.[snap.rawToolName];
+    if (override?.enabled === false) return null;
+
+    const effectiveGov = inferToolGovernance({
+      rawToolName: snap.rawToolName,
+      httpMethod: snap.httpSpec?.method,
+      mcpAnnotations: snap.annotations,
+      baseHitlLevel: snap.hitlLevel,
+      overrideLevel: override?.hitlLevel,
+    });
+    const canOverride =
+      effectiveGov.hitlLevel === 'L2_INLINE_CONFIRM' &&
+      (row.ownerScope === 'USER'
+        ? row.ownerUserId === ctx.userId
+        : hasPermission(ctx.role, 'connector.manage'));
+
+    const normalizedSchema = normalizeToolJsonSchema(snap.inputJsonSchema);
+    const meterKey = row.ownerScope === 'PLATFORM' ? snap.meterKey : null;
+
+    return {
+      name: snap.namespacedToolName,
+      displayName: snap.displayName || snap.rawToolName,
+      description: `[${row.name}] ${snap.description}`,
+      parameters: FALLBACK_ZOD_SCHEMA,
+      rawJsonSchema: normalizedSchema,
+      hitlLevel: effectiveGov.hitlLevel,
+      isWriteExternal: effectiveGov.isWriteExternal,
+      // BR-03：USER_PERSONAL 工具强制禁止他人代批
+      delegatable: row.authScope !== 'USER_PERSONAL',
+      connectorId: row.id,
+      rawToolName: snap.rawToolName,
+      meterKey,
+      dynamicGovernance: {
+        connectorId: row.id,
+        rawToolName: snap.rawToolName,
+        ownerScope: row.ownerScope,
+        authScope: row.authScope,
+        hitlLevel: effectiveGov.hitlLevel,
+        isWriteExternal: effectiveGov.isWriteExternal,
+        requiredPermission: 'workspace.chat',
+        meterKey,
+        rawJsonSchema: normalizedSchema,
+        allowAutoApproveOverride: canOverride,
+      },
+      async execute(execCtx, args, signal) {
+        const startedAt = Date.now();
+        const auth = await deps.credentialVault.resolveRuntimeAuth(execCtx, {
+          connectorId: row.id as ConnectorId,
+          authScope: row.authScope,
+          authType: row.authType,
+          authConfig: row.authConfig,
+        });
+        if (!auth) {
+          throw new Error('CONNECTOR_CREDENTIAL_MISSING');
+        }
+        try {
+          const execRes = await deps.resilienceExecutor.execute({
+            tenantId: execCtx.tenantId,
+            connectorId: row.id,
+            timeoutMs: snap.httpSpec?.timeoutMs,
+            signal,
+            fn: async (combinedSignal) => {
+              if (row.transportType === 'HTTP_BRIDGE' && snap.httpSpec) {
+                return executeHttpBridgeTool({
+                  httpSpec: snap.httpSpec,
+                  args,
+                  authHeaders: auth.headers,
+                  authQuery: auth.query,
+                  fetchImpl: deps.fetchImpl,
+                  signal: combinedSignal,
+                });
+              }
+              if (row.transportType === 'MCP_STREAMABLE_HTTP' || row.transportType === 'MCP_SSE') {
+                const url = typeof row.endpointConfig.url === 'string' ? row.endpointConfig.url : '';
+                return callMcpTool({
+                  transportType: row.transportType,
+                  endpointUrl: url,
+                  headers: {
+                    ...((row.endpointConfig.headers as Record<string, string> | undefined) ?? {}),
+                    ...auth.headers,
+                  },
+                  fetchImpl: deps.fetchImpl,
+                  rawToolName: snap.rawToolName,
+                  args,
+                  signal: combinedSignal,
+                });
+              }
+              throw new Error(`Unsupported connector transport: ${row.transportType}`);
+            },
+          });
+
+          const preview = buildAuditedResponsePreview(execRes.text);
+          await withTenantTransaction(deps.db, execCtx.tenantId, (tx) =>
+            capabilityAuditRepository.create(tx, execCtx.tenantId, {
+              id: IdFactory.connectorAudit(),
+              userId: execCtx.userId,
+              connectorId: row.id as ConnectorId,
+              traceId: execCtx.traceId,
+              rawToolName: snap.rawToolName,
+              namespacedToolName: snap.namespacedToolName,
+              transportType: row.transportType,
+              isSandbox: false,
+              dryRun: false,
+              status: 'SUCCESS',
+              durationMs: Date.now() - startedAt,
+              responseBytes: execRes.bytes,
+              requestPayload: redactAuditRequestPayload(args),
+              responsePreview: preview.responsePreview,
+              responseTruncated: preview.responseTruncated,
+              meterKey,
+              chargedPoints: 0,
+            }),
+          ).catch(() => undefined);
+          return execRes.text;
+        } catch (err) {
+          await withTenantTransaction(deps.db, execCtx.tenantId, (tx) =>
+            capabilityAuditRepository.create(tx, execCtx.tenantId, {
+              id: IdFactory.connectorAudit(),
+              userId: execCtx.userId,
+              connectorId: row.id as ConnectorId,
+              traceId: execCtx.traceId,
+              rawToolName: snap.rawToolName,
+              namespacedToolName: snap.namespacedToolName,
+              transportType: row.transportType,
+              isSandbox: false,
+              dryRun: false,
+              status: 'FAILED',
+              durationMs: Date.now() - startedAt,
+              responseBytes: 0,
+              requestPayload: redactAuditRequestPayload(args),
+              responsePreview: err instanceof Error ? err.message.slice(0, 500) : null,
+              responseTruncated: false,
+              meterKey,
+              chargedPoints: 0,
+              errorCode: err instanceof Error ? err.name : 'ERR',
+            }),
+          ).catch(() => undefined);
+          throw err;
+        }
+      },
+    };
+  }
+
+  return {
+    /** 1. CapabilityProviderPort 实现 */
+    capabilityProvider: {
+      async buildCatalogSummary(ctx: TenantContext): Promise<string> {
+        const items = await loadEnabledConnectors(ctx);
+        if (items.length === 0) return '';
+        const lines = items.map(
+          ({ row }) =>
+            `- [${row.id}] ${row.name}（slug=${row.slug}, 工具数=${row.toolCount}）：${row.description || '外部能力连接器'}`,
+        );
+        return `可用外部连接器目录（按需调用 connector_load 展开工具）：\n${lines.join('\n')}`;
+      },
+
+      async resolveConnectorTools(
+        ctx: TenantContext,
+        connectorIdsOrSlugs: readonly string[],
+      ): Promise<{ readonly tools: DynamicResolvedToolSpec[]; readonly missingConnectors: string[] }> {
+        const enabled = await loadEnabledConnectors(ctx);
+        const byId = new Map(enabled.map((x) => [x.row.id, x]));
+        const bySlug = new Map(enabled.map((x) => [x.row.slug, x]));
+        const tools: DynamicResolvedToolSpec[] = [];
+        const missingConnectors: string[] = [];
+
+        for (const ref of connectorIdsOrSlugs) {
+          const hit = byId.get(ref) ?? bySlug.get(ref);
+          if (!hit) {
+            missingConnectors.push(ref);
+            continue;
+          }
+          for (const snap of hit.row.toolsSnapshot) {
+            const spec = buildToolSpec(ctx, hit.row, hit.install, snap);
+            if (spec) tools.push(spec);
+          }
+        }
+        return { tools, missingConnectors };
+      },
+
+      async resolveToolsForSkill(
+        ctx: TenantContext,
+        requiredConnectors: readonly string[],
+        requiredTools: readonly string[],
+      ): Promise<{ readonly tools: DynamicResolvedToolSpec[]; readonly missingConnectors: string[] }> {
+        const { tools, missingConnectors } = await this.resolveConnectorTools(ctx, requiredConnectors);
+        if (requiredTools.length === 0) return { tools, missingConnectors };
+        const allowSet = new Set(requiredTools);
+        const filtered = tools.filter(
+          (t) => allowSet.has(t.rawToolName) || allowSet.has(t.name),
+        );
+        return { tools: filtered, missingConnectors };
+      },
+
+      async resolveSingleTool(
+        ctx: TenantContext,
+        connectorId: string,
+        rawToolName: string,
+      ): Promise<DynamicResolvedToolSpec | null> {
+        const enabled = await loadEnabledConnectors(ctx);
+        const hit = enabled.find((x) => x.row.id === connectorId);
+        if (!hit) return null;
+        const snap = hit.row.toolsSnapshot.find((t) => t.rawToolName === rawToolName);
+        if (!snap) return null;
+        return buildToolSpec(ctx, hit.row, hit.install, snap);
+      },
+    },
+
+    /** 2. ToolAuthGatePort 实现 */
+    toolAuthGate: {
+      async ensureCredentialReady(input: {
+        readonly ctx: TenantContext;
+        readonly sessionId: SessionId;
+        readonly runId: AgentRunId;
+        readonly agentCode: string;
+        readonly connectorId: string;
+        readonly toolCallId: string;
+        readonly toolName: string;
+        readonly rawToolName: string;
+        readonly args: Record<string, unknown>;
+        readonly isHeadless: boolean;
+        readonly checkpointRef?: object;
+      }) {
+        const enabled = await loadEnabledConnectors(input.ctx);
+        const hit = enabled.find((x) => x.row.id === input.connectorId);
+        if (!hit) return { decision: 'READY' as const };
+        const { row } = hit;
+        if (row.authScope === 'NONE' || row.authType === 'NONE') {
+          return { decision: 'READY' as const };
+        }
+        const resolved = await deps.credentialVault.resolveRuntimeAuth(input.ctx, {
+          connectorId: row.id as ConnectorId,
+          authScope: row.authScope,
+          authType: row.authType,
+          authConfig: row.authConfig,
+        });
+        if (resolved) return { decision: 'READY' as const };
+
+        const authRequestId = IdFactory.connectorAuthRequest();
+        const expiresAt = new Date(Date.now() + AUTH_REQUEST_TTL_MS);
+        const authMode: ConnectorAuthMode =
+          row.authType === 'OAUTH_2_1' ? 'OAUTH_2_1' : 'API_KEY_REQUIRED';
+        const defaultScopes = Array.isArray(row.authConfig?.defaultScopes)
+          ? (row.authConfig.defaultScopes as string[])
+          : [];
+        // PLATFORM_SHARED 凭证仅允许管理端配置，商家端不可渲染原位配置入口（防止 403 死胡同）
+        const canConfigureInPlace =
+          authMode === 'API_KEY_REQUIRED' &&
+          (row.authScope === 'USER_PERSONAL' ||
+            (row.authScope === 'TENANT_SHARED' && hasPermission(input.ctx.role, 'connector.manage')));
+        const summary = `需要完成「${row.name}」授权后继续执行 ${input.rawToolName}`;
+
+        await withTenantTransaction(deps.db, input.ctx.tenantId, (tx) =>
+          capabilityAuthRequestRepository.create(tx, input.ctx.tenantId, {
+            id: authRequestId,
+            storeId: input.ctx.storeId ?? null,
+            userId: input.ctx.userId,
+            sessionId: input.sessionId,
+            runId: input.runId,
+            agentCode: input.agentCode,
+            connectorId: row.id as ConnectorId,
+            connectorName: row.name,
+            toolCallId: input.toolCallId,
+            toolName: input.toolName,
+            rawToolName: input.rawToolName,
+            toolArgs: input.args,
+            checkpointRef: (input.checkpointRef as Record<string, unknown> | undefined) ?? null,
+            authMode,
+            requestedScopes: defaultScopes,
+            isHeadless: input.isHeadless,
+            notificationTitle: input.isHeadless ? `任务需要授权：${row.name}` : null,
+            notificationBody: input.isHeadless ? summary : null,
+            expiresAt,
+          }),
+        );
+
+        return {
+          decision: 'SUSPEND_AUTH' as const,
+          authRequestId,
+          a2uiCard: buildConnectorAuthCard({
+            authRequestId,
+            connectorId: row.id,
+            connectorName: row.name,
+            connectorIcon: row.icon,
+            authMode,
+            canConfigureInPlace,
+            requestedScopes: defaultScopes,
+            expiresAt,
+            summary,
+          }),
+          summary,
+        };
+      },
+
+      async handleRuntimeAuthError(input: {
+        readonly ctx: TenantContext;
+        readonly sessionId: SessionId;
+        readonly runId: AgentRunId;
+        readonly agentCode: string;
+        readonly connectorId: string;
+        readonly toolCallId: string;
+        readonly toolName: string;
+        readonly rawToolName: string;
+        readonly args: Record<string, unknown>;
+        readonly isHeadless: boolean;
+        readonly requiredScopes: readonly string[];
+        readonly isStepUp: boolean;
+        readonly checkpointRef?: object;
+      }) {
+        const enabled = await loadEnabledConnectors(input.ctx);
+        const row = enabled.find((x) => x.row.id === input.connectorId)?.row;
+        const connectorName = row?.name ?? input.connectorId;
+        const authRequestId = IdFactory.connectorAuthRequest();
+        const expiresAt = new Date(Date.now() + AUTH_REQUEST_TTL_MS);
+        const authMode: ConnectorAuthMode =
+          row?.authType === 'OAUTH_2_1'
+            ? input.isStepUp
+              ? 'STEP_UP_SCOPE'
+              : 'OAUTH_2_1'
+            : 'API_KEY_REQUIRED';
+        const canConfigureInPlace =
+          authMode === 'API_KEY_REQUIRED' &&
+          (row?.authScope === 'USER_PERSONAL' ||
+            (row?.authScope === 'TENANT_SHARED' && hasPermission(input.ctx.role, 'connector.manage')));
+        const summary = input.isStepUp
+          ? `「${connectorName}」需要追加权限范围（${input.requiredScopes.join(', ') || '扩展权限'}）后继续执行`
+          : `「${connectorName}」凭证已失效，请重新授权后继续执行`;
+
+        await withTenantTransaction(deps.db, input.ctx.tenantId, (tx) =>
+          capabilityAuthRequestRepository.create(tx, input.ctx.tenantId, {
+            id: authRequestId,
+            storeId: input.ctx.storeId ?? null,
+            userId: input.ctx.userId,
+            sessionId: input.sessionId,
+            runId: input.runId,
+            agentCode: input.agentCode,
+            connectorId: input.connectorId as ConnectorId,
+            connectorName,
+            toolCallId: input.toolCallId,
+            toolName: input.toolName,
+            rawToolName: input.rawToolName,
+            toolArgs: input.args,
+            checkpointRef: (input.checkpointRef as Record<string, unknown> | undefined) ?? null,
+            authMode,
+            requestedScopes: input.requiredScopes,
+            isHeadless: input.isHeadless,
+            notificationTitle: input.isHeadless ? `任务需要重新授权：${connectorName}` : null,
+            notificationBody: input.isHeadless ? summary : null,
+            expiresAt,
+          }),
+        );
+
+        return {
+          decision: 'SUSPEND_AUTH' as const,
+          authRequestId,
+          a2uiCard: buildConnectorAuthCard({
+            authRequestId,
+            connectorId: input.connectorId,
+            connectorName,
+            connectorIcon: row?.icon,
+            authMode,
+            canConfigureInPlace,
+            requestedScopes: input.requiredScopes,
+            expiresAt,
+            summary,
+          }),
+          summary,
+        };
+      },
+    },
+
+    /** 3. ToolBillingGatePort 实现（985 逾额预检最前置 + 原子 Hold / Commit / Release） */
+    toolBillingGate: {
+      async preCheckQuota(input: {
+        readonly ctx: TenantContext;
+        readonly meterKey: string;
+        readonly toolDisplayName: string;
+        readonly remainingRunCredits: number;
+      }) {
+        if (
+          input.ctx.tenantId === PLATFORM_TENANT_ID ||
+          !deps.pricingService ||
+          !deps.creditQueryPort
+        ) {
+          return { allowed: true, requiredPoints: 0, availablePoints: Number.MAX_SAFE_INTEGER };
+        }
+        const rule = await deps.pricingService.getActiveMeterByKey(input.meterKey);
+        const calc = calculateUsageMetering({
+          rule: toPricingMeterRuleSnapshot(rule),
+          usage: { mode: 'FLAT_UNIT', quantity: 1 },
+          occurredAt: new Date(),
+          planCode: input.ctx.entitlements?.planCode,
+        });
+        const requiredPoints = calc.points;
+        const summary = await deps.creditQueryPort.getAccountSummary(input.ctx);
+        const availablePoints = summary.availablePoints;
+
+        if (requiredPoints > availablePoints || requiredPoints > input.remainingRunCredits) {
+          return {
+            allowed: false,
+            requiredPoints,
+            availablePoints,
+            a2uiCard: buildCreditInsufficientCard(requiredPoints, availablePoints),
+            message:
+              requiredPoints > availablePoints
+                ? `调用官方工具「${input.toolDisplayName}」需消耗 ${requiredPoints} 积分，当前可用 ${availablePoints} 积分`
+                : `调用官方工具「${input.toolDisplayName}」超出本轮单次执行积分上限（剩余 ${input.remainingRunCredits} 积分）`,
+          };
+        }
+        return { allowed: true, requiredPoints, availablePoints };
+      },
+
+      async holdCredits(input: {
+        readonly ctx: TenantContext;
+        readonly meterKey: string;
+        readonly idempotencyKey: string;
+        readonly connectorId: string;
+        readonly rawToolName: string;
+        readonly toolName: string;
+      }) {
+        if (input.ctx.tenantId === PLATFORM_TENANT_ID || !deps.meteringService) {
+          return { ok: true as const, holdId: '', estimatedPoints: 0 };
+        }
+        try {
+          const hold = await deps.meteringService.estimateAndHold(input.ctx, {
+            meterKey: input.meterKey,
+            estimatedUsage: { mode: 'FLAT_UNIT', quantity: 1 },
+            idempotencyKey: input.idempotencyKey,
+            bizRefId: `${input.connectorId}:${input.rawToolName}`,
+          });
+          return { ok: true as const, holdId: hold.holdId, estimatedPoints: hold.estimatedPoints };
+        } catch (err) {
+          const availablePoints = deps.creditQueryPort
+            ? (await deps.creditQueryPort.getAccountSummary(input.ctx).catch(() => ({ availablePoints: 0 }))).availablePoints
+            : 0;
+          return {
+            ok: false as const,
+            requiredPoints: 0,
+            availablePoints,
+            a2uiCard: buildCreditInsufficientCard(0, availablePoints),
+          };
+        }
+      },
+
+      async commitHold(
+        ctx: TenantContext,
+        input: { readonly holdId: string; readonly idempotencyKey: string },
+      ): Promise<{ readonly chargedPoints: number }> {
+        if (!input.holdId || !deps.meteringService) return { chargedPoints: 0 };
+        const res = await deps.meteringService.settleCommit(ctx, {
+          holdId: input.holdId as never,
+          actualUsage: { mode: 'FLAT_UNIT', quantity: 1 },
+        });
+        return { chargedPoints: res.actualPoints };
+      },
+
+      async releaseHold(
+        ctx: TenantContext,
+        input: {
+          readonly holdId: string;
+          readonly idempotencyKey: string;
+          readonly reason: string;
+          readonly forceCancel?: boolean;
+        },
+      ): Promise<void> {
+        if (!input.holdId || !deps.meteringService) return;
+        await deps.meteringService.releaseHold(ctx, {
+          holdId: input.holdId as never,
+          failureReason: input.reason,
+          forceCancel: input.forceCancel,
+        });
+      },
+    },
+  };
+}
+
+export type RuntimeBridgeService = ReturnType<typeof createRuntimeBridgeService>;

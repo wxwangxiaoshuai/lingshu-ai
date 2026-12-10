@@ -20,6 +20,8 @@ export interface EffectiveAgentSkill {
   readonly title: string;
   readonly summary: string;
   readonly content: string;
+  readonly requiredConnectors: readonly string[];
+  readonly requiredTools: readonly string[];
   readonly locked: boolean;
 }
 
@@ -31,6 +33,8 @@ function toEffectiveSkill(row: AgentSkillRow): EffectiveAgentSkill {
     title: row.title,
     summary: row.summary,
     content: row.content,
+    requiredConnectors: Array.isArray(row.requiredConnectors) ? row.requiredConnectors : [],
+    requiredTools: Array.isArray(row.requiredTools) ? row.requiredTools : [],
     locked: row.locked,
   };
 }
@@ -159,6 +163,8 @@ export function createSkillLoadTool(skillCatalog: DbSkillCatalogAdapter): ToolSp
         scope: skill.scope,
         title: skill.title,
         content: skill.content,
+        requiredConnectors: skill.requiredConnectors,
+        requiredTools: skill.requiredTools,
       };
     },
   };

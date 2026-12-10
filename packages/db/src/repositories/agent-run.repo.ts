@@ -6,6 +6,7 @@ import type {
   AgentRunStatus,
   AgentThinkingMode,
   AgentTurnEndReason,
+  ConnectorAuthRequestId,
   HitlApprovalId,
   SessionId,
   StoreId,
@@ -29,6 +30,7 @@ export interface CreateAgentRunInput {
   readonly agentCode: string;
   readonly presetVersion?: number | null;
   readonly resumedFromApprovalId?: HitlApprovalId | null;
+  readonly resumedFromAuthRequestId?: ConnectorAuthRequestId | null;
   readonly thinkingMode: AgentThinkingMode;
   readonly outputComplianceMode: AgentOutputComplianceMode;
   readonly coalescedMessageCount?: number;
@@ -77,6 +79,7 @@ export const agentRunRepository = {
         agentCode: input.agentCode,
         presetVersion: input.presetVersion ?? null,
         resumedFromApprovalId: input.resumedFromApprovalId ?? null,
+        resumedFromAuthRequestId: input.resumedFromAuthRequestId ?? null,
         status: 'RUNNING',
         thinkingMode: input.thinkingMode,
         outputComplianceMode: input.outputComplianceMode,

@@ -10,6 +10,7 @@ import type {
   RunScope,
   StreamSinkPort,
   ToolExecutionOutcome,
+  ToolSpec,
 } from './types.js';
 
 /** 插件可读写的可变上下文（单 Run 隔离） */
@@ -23,6 +24,8 @@ export interface RunPluginContext {
   systemPromptExtras: string[];
   modelProfileKey: string;
   availableTools: CoreToolDefinition[];
+  /** 本轮租户/用户隔离的动态挂载工具表（P0-1：严禁写入单例 toolMap） */
+  readonly runToolSession: Map<string, ToolSpec>;
   loopMessages: CoreChatMessage[];
   stablePrefixHash: string;
   /** 附加键值对供插件间传递临时状态 */

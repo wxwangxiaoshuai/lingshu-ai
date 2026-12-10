@@ -59,6 +59,8 @@ export interface ChatToolDefinition {
   readonly name: string;
   readonly description: string;
   readonly parameters: z.ZodTypeAny;
+  /** 外部连接器工具（MCP / HTTP-to-MCP）归一化后的原始 JSON Schema，优先级高于 parameters（D7/P0-2） */
+  readonly rawJsonSchema?: Record<string, unknown>;
 }
 
 export interface ChatToolCall {

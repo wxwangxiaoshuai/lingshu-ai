@@ -7,6 +7,7 @@ import {
   AgentThinkingModeSchema,
   ApiResult,
   AppError,
+  ConnectorIdSchema,
   FileIdSchema,
   SessionIdSchema,
   SessionQueuePolicySchema,
@@ -43,6 +44,7 @@ const UpdateSessionBodySchema = z
 const SendMessageBodySchema = z.object({
   content: z.string().trim().min(1, '消息内容不能为空').max(20_000),
   fileIds: z.array(FileIdSchema).max(10).optional(),
+  selectedConnectorIds: z.array(ConnectorIdSchema).max(20).optional(),
   thinkingMode: AgentThinkingModeSchema.optional(),
   sessionQueuePolicy: SessionQueuePolicySchema.optional(),
   idempotencyKey: z.string().trim().min(4, 'idempotencyKey 无效').max(128),

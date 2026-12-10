@@ -9,6 +9,7 @@ import {
   createFallbackTenantProfilePort,
   createNoopMemorySlotPort,
   createNoopSkillCatalogPort,
+  type CapabilityProviderPort,
   type MemorySlotPort,
   type PresetResolverPort,
   type SkillCatalogPort,
@@ -52,6 +53,7 @@ export interface AgentRuntimeEngineDeps {
   readonly metricsRecorder: RunMetricsRecorderPort;
   readonly createStreamSink: (input: ExecuteAgentRunInput) => StreamSinkPort;
   readonly presetResolver?: PresetResolverPort;
+  readonly capabilityProvider?: CapabilityProviderPort;
   readonly skillCatalog?: SkillCatalogPort;
   readonly memorySlot?: MemorySlotPort;
   readonly tenantProfile?: TenantProfilePort;
@@ -141,6 +143,15 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
         });
       };
 
+      const allowExternal = preset.allowExternalConnectors !== false;
+      const effectiveAllowedTools =
+        allowExternal &&
+        deps.capabilityProvider &&
+        deps.toolPlane.hasStaticTool('connector_load') &&
+        !preset.allowedTools.includes('connector_load')
+          ? [...preset.allowedTools, 'connector_load']
+          : preset.allowedTools;
+
       const pluginCtx: RunPluginContext = {
         scope,
         input,
@@ -150,7 +161,8 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
         loadedEventCount: loaded.events.length,
         systemPromptExtras: [],
         modelProfileKey: preset.modelProfileKey ?? 'chat.default',
-        availableTools: deps.toolPlane.getToolDefinitions(preset.allowedTools),
+        availableTools: deps.toolPlane.getToolDefinitions(effectiveAllowedTools),
+        runToolSession: new Map(),
         loopMessages: [],
         stablePrefixHash: '',
         state: new Map<string, unknown>(
@@ -188,6 +200,7 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
         loadedEvents: loaded.events,
         llmPort: deps.llmPort,
         toolPlane: deps.toolPlane,
+        capabilityProvider: deps.capabilityProvider,
         skillCatalog,
         memorySlot,
         tenantProfile,
@@ -199,6 +212,59 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
         pushEvent,
         logger: deps.logger,
       });
+      if (prepared.earlySuspend) {
+        const es = prepared.earlySuspend;
+        if (es.hitlApprovalId) counters.hitlApprovalId = es.hitlApprovalId;
+        if (es.authRequestId) counters.authRequestId = es.authRequestId;
+        pushEvent('turn/end', {
+          runId: input.runId,
+          turnEndReason: es.turnEndReason,
+          ...(es.hitlApprovalId ? { hitlApprovalId: es.hitlApprovalId } : {}),
+          ...(es.authRequestId ? { authRequestId: es.authRequestId } : {}),
+        });
+        if (!scope.isLockLost()) {
+          await deps.archiveStore.saveSessionCheckpoint(input.ctx, {
+            sessionId: input.sessionId,
+            runId: input.runId,
+            header: loaded.header,
+            inheritedEventCount: loaded.inheritedEventCount,
+            events,
+            expectedVersion: counters.archiveVersion,
+            previousArchiveFileId: counters.archiveFileId,
+            skipLockCheck: input.skipLockCheck,
+          });
+        }
+        const earlyStatus: 'COMPLETED' | 'FAILED' =
+          es.turnEndReason === 'BUDGET_EXCEEDED' ? 'FAILED' : 'COMPLETED';
+        await persistRunMetrics({
+          metricsRecorder: deps.metricsRecorder,
+          input,
+          counters,
+          guard,
+          startedAtMs,
+          status: earlyStatus,
+          turnEndReason: es.turnEndReason,
+          abortTiming: null,
+          errorCode: es.turnEndReason === 'BUDGET_EXCEEDED' ? 'BILLING_INSUFFICIENT_CREDITS' : null,
+        });
+        const gEarly = guard.summary();
+        const earlyRes: ExecuteAgentRunResult = {
+          runId: input.runId,
+          sessionId: input.sessionId,
+          status: earlyStatus,
+          turnEndReason: es.turnEndReason,
+          abortTiming: null,
+          finalText: '',
+          consumedCredits: gEarly.consumedCredits,
+          stepCount: gEarly.stepCount,
+          stablePrefixHash: '',
+          errorCode: es.turnEndReason === 'BUDGET_EXCEEDED' ? 'BILLING_INSUFFICIENT_CREDITS' : null,
+          ...(es.hitlApprovalId ? { hitlApprovalId: es.hitlApprovalId } : {}),
+          ...(es.authRequestId ? { authRequestId: es.authRequestId } : {}),
+        };
+        await pluginPipeline.runAfterRun(pluginCtx, earlyRes);
+        return earlyRes;
+      }
       stablePrefixHash = prepared.stablePrefixHash;
 
       const outputPipeline = deps.outputPipelineFactory({ ctx: input.ctx, mode: policy.outputComplianceMode, sink });
@@ -208,6 +274,7 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
         guard,
         llmPort: deps.llmPort,
         toolPlane: deps.toolPlane,
+        capabilityProvider: deps.capabilityProvider,
         outputPipeline,
         archiveStore: deps.archiveStore,
         header: loaded.header,
@@ -233,6 +300,7 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
         turnEndReason,
         ...(abortTiming ? { abortTiming } : {}),
         ...(counters.hitlApprovalId ? { hitlApprovalId: counters.hitlApprovalId } : {}),
+        ...(counters.authRequestId ? { authRequestId: counters.authRequestId } : {}),
       });
 
       if (!scope.isLockLost()) {
@@ -251,7 +319,9 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
       const terminalAppError = resolveRunTerminalAppError(turnEndReason, counters.appError);
       const effectiveErrorCode = counters.errorCode ?? terminalAppError?.code ?? null;
       const finalStatus: 'COMPLETED' | 'ABORTED' | 'FAILED' =
-        turnEndReason === 'COMPLETED' || turnEndReason === 'HITL_SUSPENDED'
+        turnEndReason === 'COMPLETED' ||
+        turnEndReason === 'HITL_SUSPENDED' ||
+        turnEndReason === 'AUTH_SUSPENDED'
           ? 'COMPLETED'
           : turnEndReason === 'USER_ABORTED' || turnEndReason === 'ADMIN_KILLED'
             ? 'ABORTED'
@@ -283,6 +353,7 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
         errorCode: effectiveErrorCode,
         appError: terminalAppError,
         ...(counters.hitlApprovalId ? { hitlApprovalId: counters.hitlApprovalId } : {}),
+        ...(counters.authRequestId ? { authRequestId: counters.authRequestId } : {}),
       };
       await pluginPipeline.runAfterRun(pluginCtx, result);
       return result;

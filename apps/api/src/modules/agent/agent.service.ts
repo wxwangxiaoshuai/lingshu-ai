@@ -79,6 +79,7 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
       input: {
         readonly content: string;
         readonly fileIds?: readonly FileId[];
+        readonly selectedConnectorIds?: readonly string[];
         readonly thinkingMode?: AgentThinkingMode;
         readonly sessionQueuePolicy?: SessionQueuePolicy;
         readonly idempotencyKey: string;
@@ -228,6 +229,7 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
           ...(session.presetVersion != null ? { presetVersion: session.presetVersion } : {}),
           userText: input.content,
           fileIds,
+          ...(input.selectedConnectorIds?.length ? { selectedConnectorIds: input.selectedConnectorIds } : {}),
           ...(ctx.entitlements ? { entitlements: ctx.entitlements } : {}),
           policy: {
             maxSteps: policy.maxSteps,

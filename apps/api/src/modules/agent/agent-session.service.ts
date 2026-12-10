@@ -4,6 +4,7 @@ import {
   agentSessionRepository,
   canReadAgentSession,
   canWriteAgentSession,
+  capabilityAuthRequestRepository,
   withTenantTransaction,
   type AgentSessionRow,
   type LingShuDb,
@@ -219,7 +220,7 @@ export function createMerchantAgentSessionOperations(deps: {
 
     async getSessionDetail(ctx: TenantContext, sessionId: SessionId): Promise<AgentSessionDetailDto> {
       const row = await requireReadableSession(ctx, sessionId);
-      const [activeRunRaw, messages] = await Promise.all([
+      const [activeRunRaw, rawMessages, authRequests] = await Promise.all([
         deps.redis.get(RedisKeys.agentSessionActive(ctx.tenantId, sessionId)),
         (async (): Promise<ProjectedSessionMessage[]> => {
           if (!row.archiveFileId) return [];
@@ -230,7 +231,34 @@ export function createMerchantAgentSessionOperations(deps: {
           const decoded = await decodeSessionArchiveZstd(buffer);
           return projectDisplayMessages(decoded.events);
         })(),
+        withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+          capabilityAuthRequestRepository.listBySession(tx, ctx.tenantId, sessionId),
+        ).catch(() => []),
       ]);
+
+      // P1-4 回放态状态合并：按 DB connector_auth_requests 最新终态覆写历史冻结的 connector_auth 卡片 status（零 COS 写锁冲突）
+      const authStatusMap = new Map(authRequests.map((r) => [r.id, r.status]));
+      const messages =
+        authStatusMap.size === 0
+          ? rawMessages
+          : rawMessages.map((msg) => {
+              if (!msg.a2uiSurfaces?.length) return msg;
+              const nextSurfaces = msg.a2uiSurfaces.map((surface) => {
+                if (!('updateComponents' in surface)) return surface;
+                const nextComps = surface.updateComponents.components.map((comp) => {
+                  if (comp.component !== 'connector_auth') return comp;
+                  const reqId = typeof comp.props.authRequestId === 'string' ? comp.props.authRequestId : '';
+                  const latestStatus = authStatusMap.get(reqId);
+                  if (!latestStatus || latestStatus === comp.props.status) return comp;
+                  return { ...comp, props: { ...comp.props, status: latestStatus } };
+                });
+                return {
+                  ...surface,
+                  updateComponents: { ...surface.updateComponents, components: nextComps },
+                };
+              });
+              return { ...msg, a2uiSurfaces: nextSurfaces };
+            });
 
       return {
         ...toSessionDto(row),

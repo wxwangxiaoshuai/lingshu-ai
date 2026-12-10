@@ -33,6 +33,7 @@ export function buildHitlApprovalA2uiCard(input: {
   readonly estimatedCreditPoints?: number;
   readonly editableFields?: readonly HitlEditableField[];
   readonly progressiveTrust?: HitlProgressiveTrustSignal;
+  readonly allowAutoApproveOverride?: boolean;
 }): A2UIV1Message {
   const surfaceId = IdFactory.surface();
   return {
@@ -55,6 +56,9 @@ export function buildHitlApprovalA2uiCard(input: {
               ? { editableFields: [...input.editableFields] }
               : {}),
             ...(input.progressiveTrust ? { progressiveTrust: input.progressiveTrust } : {}),
+            ...(input.allowAutoApproveOverride !== undefined
+              ? { allowAutoApproveOverride: input.allowAutoApproveOverride }
+              : {}),
           },
         },
       ],
@@ -113,12 +117,17 @@ export function createDbHitlGateAdapter(deps: {
 }): HitlGatePort {
   return {
     async evaluateBeforeTool(input) {
-      const spec = deps.toolGovernanceRegistry.getSpec(input.toolName);
-      if (!spec) return { decision: 'ALLOW' };
+      // P0-1：优先使用 ToolPlane 透传的动态连接器治理契约，缺失再回退静态 toolGovernanceRegistry
+      const dynGov = input.toolGovernance;
+      const staticSpec = dynGov ? undefined : deps.toolGovernanceRegistry.getSpec(input.toolName);
+      if (!dynGov && !staticSpec) return { decision: 'ALLOW' };
 
-      const actionType = spec.actionType ?? `tool.${spec.name}`;
+      const actionType = dynGov
+        ? `connector.${dynGov.connectorId}.${dynGov.rawToolName}`
+        : (staticSpec!.actionType ?? `tool.${staticSpec!.name}`);
       const overrideLevel = input.hitlActionOverrides?.[actionType];
-      const effectiveLevel: HitlLevel = overrideLevel ?? spec.hitlLevel ?? 'L1_AUTO';
+      const effectiveLevel: HitlLevel =
+        overrideLevel ?? dynGov?.hitlLevel ?? staticSpec?.hitlLevel ?? 'L1_AUTO';
       if (effectiveLevel === 'L1_AUTO') {
         return { decision: 'ALLOW' };
       }
@@ -128,9 +137,11 @@ export function createDbHitlGateAdapter(deps: {
           ? (input.args as Record<string, unknown>)
           : { value: input.args };
 
-      const estimatedCreditPoints = spec.meterKey && deps.estimateMeterPoints
-        ? await deps.estimateMeterPoints(spec.meterKey).catch(() => undefined)
-        : undefined;
+      const meterKey = dynGov ? dynGov.meterKey : staticSpec?.meterKey;
+      const estimatedCreditPoints =
+        meterKey && deps.estimateMeterPoints
+          ? await deps.estimateMeterPoints(meterKey).catch(() => undefined)
+          : undefined;
 
       return withTenantTransaction(deps.db, input.ctx.tenantId, async (tx) => {
         const trustRow = await tenantAgentMemoryRepository.findProgressiveTrust(tx, input.ctx.tenantId, {
@@ -146,10 +157,25 @@ export function createDbHitlGateAdapter(deps: {
         }
 
         const approvalId = IdFactory.hitlApproval();
-        const title = `确认执行：${spec.description.slice(0, 24) || spec.name}`;
-        const summary = `数字员工「${getAiAgentDisplay(input.agentCode).name}」请求执行 ${actionType}，需人工审批确认`;
-        const requiredPermission: PermissionCode = spec.requiredPermission ?? 'workspace.chat';
+        const toolDisplay = dynGov?.rawToolName ?? staticSpec?.description.slice(0, 24) ?? input.toolName;
+        const title = `确认执行：${toolDisplay}`;
+        const summary = `数字员工「${getAiAgentDisplay(input.agentCode).name}」请求执行 ${toolDisplay}，需人工审批确认`;
+        const requiredPermission: PermissionCode =
+          dynGov?.requiredPermission ?? staticSpec?.requiredPermission ?? 'workspace.chat';
         const expiresAt = new Date(Date.now() + HITL_DEFAULT_TTL_MS);
+
+        const mergedCheckpointRef: Record<string, unknown> | null = input.checkpointRef
+          ? { ...input.checkpointRef }
+          : dynGov
+            ? {
+                connectorId: dynGov.connectorId,
+                rawToolName: dynGov.rawToolName,
+                ownerScope: dynGov.ownerScope,
+                authScope: dynGov.authScope,
+                rawJsonSchema: dynGov.rawJsonSchema,
+                allowAutoApproveOverride: dynGov.allowAutoApproveOverride,
+              }
+            : null;
 
         await hitlApprovalRepository.replacePendingAndCreate(tx, input.ctx.tenantId, {
           id: approvalId,
@@ -158,14 +184,14 @@ export function createDbHitlGateAdapter(deps: {
           runId: input.runId,
           agentCode: input.agentCode,
           actionType,
-          toolName: spec.name,
+          toolName: input.toolName,
           toolCallId: input.toolCallId,
           level: effectiveLevel,
           requiredPermission,
           title,
           summary,
           originalArgs: rawArgs,
-          checkpointRef: input.checkpointRef ? { ...input.checkpointRef } : null,
+          checkpointRef: mergedCheckpointRef,
           requestedBy: input.ctx.userId,
           expiresAt,
         });
@@ -185,8 +211,10 @@ export function createDbHitlGateAdapter(deps: {
           title,
           summary,
           estimatedCreditPoints,
-          editableFields: buildEditableFields(spec, rawArgs),
+          editableFields: staticSpec ? buildEditableFields(staticSpec, rawArgs) : undefined,
           progressiveTrust,
+          allowAutoApproveOverride:
+            effectiveLevel === 'L2_INLINE_CONFIRM' ? dynGov?.allowAutoApproveOverride : false,
         });
 
         return {

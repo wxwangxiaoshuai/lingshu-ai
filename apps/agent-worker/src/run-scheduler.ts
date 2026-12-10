@@ -40,7 +40,8 @@ function buildTerminalSseEvent(
   if (
     result.turnEndReason === 'COMPLETED' ||
     result.turnEndReason === 'USER_ABORTED' ||
-    result.turnEndReason === 'HITL_SUSPENDED'
+    result.turnEndReason === 'HITL_SUSPENDED' ||
+    result.turnEndReason === 'AUTH_SUSPENDED'
   ) {
     return {
       event: 'done',
@@ -48,6 +49,7 @@ function buildTerminalSseEvent(
         runId: payload.runId,
         turnEndReason: result.turnEndReason,
         usagePoints: result.consumedCredits,
+        ...(result.authRequestId ? { authRequestId: result.authRequestId } : {}),
         ...(nextRunId ? { nextRunId } : {}),
       },
     };
@@ -122,7 +124,9 @@ export function createAgentRunScheduler(deps: RunSchedulerDeps) {
           presetVersion: payload.presetVersion,
           userText: payload.userText,
           fileIds: payload.fileIds,
+          selectedConnectorIds: payload.selectedConnectorIds,
           resumeContext: payload.resumeContext,
+          authResumeContext: payload.authResumeContext as never,
           policy: payload.policy,
           streamTtlSeconds: env.AGENT_STREAM_TTL_SECONDS,
           streamMaxLen: env.AGENT_STREAM_MAXLEN,

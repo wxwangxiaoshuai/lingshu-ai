@@ -20,6 +20,8 @@ export interface CreateAgentSkillInput {
   readonly title: string;
   readonly summary: string;
   readonly content: string;
+  readonly requiredConnectors?: readonly string[];
+  readonly requiredTools?: readonly string[];
   readonly locked?: boolean;
   readonly enabled?: boolean;
   readonly actorUserId: UserId;
@@ -29,6 +31,8 @@ export interface UpdateAgentSkillInput {
   readonly title?: string;
   readonly summary?: string;
   readonly content?: string;
+  readonly requiredConnectors?: readonly string[];
+  readonly requiredTools?: readonly string[];
   readonly locked?: boolean;
   readonly enabled?: boolean;
   readonly actorUserId: UserId;
@@ -96,6 +100,8 @@ export const agentSkillRepository = {
         title: input.title,
         summary: input.summary,
         content: input.content,
+        requiredConnectors: [...(input.requiredConnectors ?? [])],
+        requiredTools: [...(input.requiredTools ?? [])],
         locked: input.scope === 'PLATFORM' ? (input.locked ?? false) : false,
         enabled: input.enabled ?? true,
         createdBy: input.actorUserId,
@@ -121,6 +127,8 @@ export const agentSkillRepository = {
     if (input.title !== undefined) setValues.title = input.title;
     if (input.summary !== undefined) setValues.summary = input.summary;
     if (input.content !== undefined) setValues.content = input.content;
+    if (input.requiredConnectors !== undefined) setValues.requiredConnectors = [...input.requiredConnectors];
+    if (input.requiredTools !== undefined) setValues.requiredTools = [...input.requiredTools];
     if (input.locked !== undefined) setValues.locked = input.locked;
     if (input.enabled !== undefined) setValues.enabled = input.enabled;
 

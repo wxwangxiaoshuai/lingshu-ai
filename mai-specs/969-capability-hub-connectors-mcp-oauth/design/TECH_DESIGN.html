@@ -1,0 +1,419 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>能力层底座（连接器、MCP/HTTP 桥接与 OAuth 2.1）技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#arch">整体架构</a>
+        <a href="#data">数据结构</a>
+        <a href="#flow">核心流程</a>
+        <a href="#module">模块抽象</a>
+        <a href="#code">变更与代码</a>
+        <a href="#summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">能力层底座（连接器、MCP/HTTP 桥接与 OAuth 2.1）技术方案</h1>
+          <p class="hero-lead">新建独立横向能力中台 <code>@lingshu/capability-hub</code>，基于连接器范式统一纳管原生工具、标准 MCP、HTTP-to-MCP 桥接与 Skill 2.0 工具动态联动，以 10 步统一治理管线打通最前置逾额预检、985 官方工具计费与 OAuth 2.1 对话流原位挂起续跑闭环。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 640 280" width="100%" role="img" aria-label="能力层底座与 Agent Runtime 依赖倒置架构图">
+              <defs>
+                <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--doc-brand)"/>
+                </marker>
+              </defs>
+              <rect x="20" y="18" width="600" height="58" rx="10" fill="none" stroke="var(--doc-border)" stroke-width="1.5"/>
+              <text x="36" y="42" font-size="13" font-weight="600" fill="var(--doc-text)">@lingshu/agent-runtime（零外部协议依赖）</text>
+              <text x="36" y="62" font-size="11" fill="var(--doc-muted)">10 步 ToolPlane：①逾额预检 → ⑤Auth Pre-Check → ⑥HITL → ⑧Hold → ⑨执行 → ⑩实扣/退费</text>
+
+              <line x1="160" y1="76" x2="160" y2="112" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arr)"/>
+              <line x1="320" y1="76" x2="320" y2="112" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arr)"/>
+              <line x1="480" y1="76" x2="480" y2="112" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arr)"/>
+
+              <rect x="20" y="114" width="600" height="84" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="2"/>
+              <text x="36" y="138" font-size="13" font-weight="700" fill="var(--doc-brand)">@lingshu/capability-hub（新建横向能力中台）</text>
+              <rect x="36" y="150" width="174" height="36" rx="6" fill="none" stroke="var(--doc-border)"/>
+              <text x="46" y="172" font-size="11" fill="var(--doc-text)">Connector &amp; 命名空间</text>
+              <rect x="224" y="150" width="186" height="36" rx="6" fill="none" stroke="var(--doc-border)"/>
+              <text x="234" y="172" font-size="11" fill="var(--doc-text)">MCP / HTTP-to-MCP + SSRF</text>
+              <rect x="424" y="150" width="180" height="36" rx="6" fill="none" stroke="var(--doc-border)"/>
+              <text x="434" y="172" font-size="11" fill="var(--doc-text)">Vault + OAuth 2.1 + 熔断</text>
+
+              <line x1="320" y1="198" x2="320" y2="226" stroke="var(--doc-muted)" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arr)"/>
+
+              <rect x="20" y="228" width="600" height="38" rx="8" fill="none" stroke="var(--doc-border)" stroke-width="1.2"/>
+              <text x="36" y="251" font-size="11" fill="var(--doc-muted)">共享底座：PG 16（0019 迁移 / 四重租户隔离） · Redis（锁 / 熔断 / OAuth state） · 985 Metering · Model Runtime</text>
+            </svg>
+          </div>
+          <figcaption>通过 3 个窄 Port 实现依赖倒置：Agent Runtime 零外部协议耦合，能力中台统一封装认证、桥接、SSRF 与计费</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="arch" class="doc-section">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>架构零协议耦合</strong>：<code>@lingshu/capability-hub</code> 与 <code>@lingshu/model-runtime</code>、<code>@lingshu/kb</code> 平级；<code>@lingshu/agent-runtime</code> 仅依赖 <code>CapabilityProviderPort</code>、<code>ToolAuthGatePort</code>、<code>ToolBillingGatePort</code> 三个窄端口，不引入 MCP SDK、HTTP 客户端或 OAuth 库。</li>
+            <li><strong>逾额预校验最前置</strong>：官方付费工具在管线 ① 即执行只读余额与单轮 <code>maxRunCredits</code> 预检，不足时直接拦截并复用既有 <code>credit_insufficient</code> 强事务卡（零 HITL 审批、零 OAuth 授权、零外调）；全部前置门禁放行后在 ⑧ 原子预冻结，失败/401 全额退还。</li>
+            <li><strong>四重隔离与跨人零越权</strong>：<code>PLATFORM</code> 连接器统一归属 <code>PLATFORM_TENANT_ID</code> 走双事务合并查询；<code>USER</code> 私有连接器与 <code>USER_PERSONAL</code> 凭证严格按 <code>(tenantId, userId)</code> 强过滤且禁止他人代批。</li>
+            <li><strong>全链路无状态与真实中间件</strong>：连接器快照缓存、OAuth <code>state</code>、60s/5次/30s 滑窗熔断器、分布锁全部外置 Redis；零物理外键 DDL，事务外执行全部外部 I/O。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>进程装配与模块单向依赖架构图</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>flowchart TB
+    accTitle: 能力层底座整体架构
+    subgraph Apps["接入与执行进程（Composition Root）"]
+        API["apps/api\n商家 BFF / 管理端 / 双端 OAuth 回调"]
+        AW["apps/agent-worker\nAgent Run 与 Auth Resume"]
+        JW["apps/job-worker\n24h 挂起超时清理"]
+    end
+    subgraph Runtime["@lingshu/agent-runtime（零外部协议依赖）"]
+        ENG["Engine &amp; Prepare\n5层装配 + RunToolSession"]
+        TP["10 步 ToolPlane\n①逾额预检→⑤Auth→⑥HITL→⑧Hold→⑨执行"]
+        PORTS["窄 Ports\nCapabilityProvider / AuthGate / BillingGate"]
+    end
+    subgraph CapHub["@lingshu/capability-hub"]
+        REG["ConnectorService\n三层归属 / 启停 / 覆写 / 沙箱试跑"]
+        DISC["Discovery &amp; Compiler\nMCP tools/list / OpenAPI &amp; cURL / 三层推断"]
+        VAULT["CredentialVault &amp; OAuth21Service\nAES-256-GCM 密钥环 / 9728+8414+DCR"]
+        EXEC["ResilienceExecutor &amp; SSRF Guard\nDNS+IP+重定向 / 1MB流控 / JSONPath / 熔断"]
+    end
+    subgraph Infra["既有共享底座"]
+        DB["@lingshu/db（PG 16 / 0019）"]
+        RD["@lingshu/redis"]
+        BL["@lingshu/core-domains（985 Metering）"]
+    end
+    API --&gt; REG &amp; VAULT &amp; EXEC
+    AW --&gt; ENG &amp; TP
+    AW -.-&gt;|装配 Port| CapHub
+    JW --&gt; VAULT
+    ENG --&gt; TP --&gt; PORTS
+    PORTS -.-&gt;|依赖倒置| CapHub
+    CapHub --&gt; DB &amp; RD &amp; BL</pre></details>
+          </figure>
+        </section>
+
+        <section id="data" class="doc-section">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构设计（零物理外键）</h2>
+          <p>新增 <code>packages/db/src/schema/capability.ts</code>（迁移 <code>0019_capability_hub_connectors_oauth.sql</code>）包含 5 张业务表；同步对 <code>agent_skills</code>（新增 <code>required_connectors</code>/<code>required_tools</code>）、<code>agent_runs</code>（新增 <code>resumed_from_auth_request_id</code>）与 <code>agent_preset_versions</code>（新增 <code>allow_external_connectors</code>）做向后兼容增量扩展。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>能力层核心 5 表逻辑关系（全表带中文 COMMENT，逻辑外键建索引，严禁物理外键 DDL）</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>erDiagram
+    accTitle: 能力层核心表结构 ER 图
+    connectors {
+        text id PK "conn_xxx"
+        text tenant_id UK "PLATFORM行固定tn_platform"
+        text owner_scope "PLATFORM|TENANT|USER"
+        text owner_user_id "仅USER私有非空"
+        text slug UK "命名空间短标识"
+        text transport_type "NATIVE|MCP_*|HTTP_BRIDGE"
+        text auth_scope "NONE|PLATFORM/TENANT/USER_*"
+        text auth_type "NONE|API_KEY|BEARER|BASIC|OAUTH_2_1"
+        text status "ACTIVE|DISABLED|SUSPENDED_BY_PLATFORM"
+        jsonb tools_snapshot "工具快照与推断治理"
+    }
+    connector_installations {
+        text id PK "cinst_xxx"
+        text tenant_id UK "租户ID"
+        text connector_id FK "逻辑外键 connectors.id"
+        text scope_type "TENANT|USER"
+        text user_id "USER覆写归属人"
+        boolean enabled "安装启停开关"
+        jsonb tool_overrides "L2覆写(禁降级L3)"
+    }
+    connector_credentials {
+        text id PK "ccred_xxx"
+        text tenant_id UK "PLATFORM_SHARED归属tn_platform"
+        text connector_id FK "逻辑外键 connectors.id"
+        text auth_scope "PLATFORM/TENANT/USER"
+        text user_id "USER_PERSONAL必填"
+        text encrypted_payload "AES-256-GCM密文"
+        text key_version "主密钥环版本"
+        jsonb granted_scopes "OAuth已授权作用域"
+        timestamptz expires_at "Token过期时间"
+        text status "ACTIVE|REVOKED|EXPIRED"
+    }
+    connector_auth_requests {
+        text id PK "cauth_xxx"
+        text tenant_id "租户ID"
+        text user_id "发起与唯一授权人"
+        text session_id "关联会话"
+        text run_id "原挂起Run"
+        text resume_run_id "唤醒的Resume Run"
+        text connector_id FK "逻辑外键 connectors.id"
+        text auth_mode "OAUTH_2_1|STEP_UP_SCOPE|API_KEY_REQUIRED"
+        text status "PENDING|AUTHORIZED|DENIED|EXPIRED"
+        boolean is_headless "无头任务标记(含站内通知字段)"
+        timestamptz expires_at "默认24小时过期"
+    }
+    connector_invocation_audits {
+        text id PK "caud_xxx"
+        text tenant_id "租户ID"
+        text user_id "调用人"
+        text connector_id FK "逻辑外键 connectors.id"
+        text run_id "关联Run"
+        text raw_tool_name "原始工具名"
+        text status "SUCCESS|FAILED|TIMEOUT|CIRCUIT_OPEN|AUTH_SUSPENDED|QUOTA_BLOCKED|SSRF_BLOCKED"
+        int duration_ms "耗时毫秒"
+        text meter_key "985计量键"
+        int charged_points "实扣整数积分"
+    }
+    connectors ||--o{ connector_installations : "租户/个人安装与覆写"
+    connectors ||--o{ connector_credentials : "四级隔离加密凭证"
+    connectors ||--o{ connector_auth_requests : "挂起授权请求"
+    connectors ||--o{ connector_invocation_audits : "调用审计流水"</pre></details>
+          </figure>
+        </section>
+
+        <section id="flow" class="doc-section">
+          <h2><span data-icon="flow" aria-hidden="true"></span>核心执行与挂起续跑流程</h2>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>10 步统一工具治理管线：逾额预检最前置、凭证预检早于 HITL、失败与 401 全额退费</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>flowchart TD
+    accTitle: 10步工具治理执行流
+    S["模型发起 Tool Call"] --&gt; G1["① 最前置只读逾额预检\n（余额与 maxRunCredits，不锁钱）"]
+    G1 --&gt;|不足| IC["拦截并下发 credit_insufficient 卡\n（零审批 / 零授权 / 零外调）"]
+    G1 --&gt;|充足或免费| G2["② Dry-Run 拦截 → ③ Zod/Schema 校验\n→ ④ 非可代批 RBAC &amp; 合规前置"]
+    G2 --&gt; G5["⑤ Auth Pre-Check\n（缺凭证或静默刷新失败即挂起）"]
+    G5 --&gt;|缺凭证| SA["写 connector_auth_requests\n返回 SUSPEND_AUTH（AUTH_SUSPENDED）"]
+    G5 --&gt;|凭证就绪| G6["⑥ HITL 门禁评估（L3 禁降级）\n→ ⑦ 可代批 RBAC 复核（USER_PERSONAL 禁代批）"]
+    G6 --&gt;|需人工审批| SH["返回 SUSPEND_HITL（971 Checkpoint）"]
+    G6 --&gt;|放行| G8["⑧ 985 Billing Hold\n（Redis Lua 原子预冻结，幂等键 tool:runId:toolCallId）"]
+    G8 --&gt;|并发致余额不足| IC
+    G8 --&gt;|冻结成功或免费| G9["⑨ Resilience Gate 执行\n（SSRF 守卫 / 15s-30s 超时 / 1MB 流控 / JSONPath / Redis 熔断）"]
+    G9 --&gt;|运行期 401/insufficient_scope| SA_RF["全额 releaseHold 退还积分\n→ 转 SUSPEND_AUTH（Step-Up 卡片）"]
+    G9 --&gt;|超时/5xx/熔断| RF["全额 releaseHold 退还积分\n+ 写失败审计"]
+    G9 --&gt;|执行成功| OK["⑩ commitHold 实扣（计入 consumedCredits）\n+ Spill 转存 + 写成功审计"]</pre></details>
+          </figure>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>MCP OAuth 2.1 对话流原位挂起授权、同域回调幂等与自动 Resume 时序</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>sequenceDiagram
+    accTitle: OAuth 2.1 挂起授权与自动续跑时序
+    participant U as 商家用户（968 UI）
+    participant API as apps/api（同域 BFF &amp; 回调）
+    participant W as apps/agent-worker
+    participant CH as @lingshu/capability-hub
+    participant IDP as 外部 OAuth 2.1 / MCP Server
+
+    W-&gt;&gt;CH: ⑤ Auth Pre-Check（或 ⑨ 遇 401/insufficient_scope）
+    CH--&gt;&gt;W: 返回 SUSPEND_AUTH（含 connector_auth A2UI 卡）
+    W-&gt;&gt;W: 持久化 971 Checkpoint，Run 收敛为 AUTH_SUSPENDED
+    W--&gt;&gt;U: SSE 推送 connector_auth 强事务卡（不含外链 URL）
+    U-&gt;&gt;API: 点击主按钮，凭 authRequestId 请求生成一次性授权 URL
+    API-&gt;&gt;CH: RFC 9728/8414 自动发现 + DCR（按需）+ PKCE S256 + state(TTL 15m)
+    API--&gt;&gt;U: 返回带 RFC 8707 resource 参数的 authorizeUrl
+    U-&gt;&gt;IDP: 完成授权（或点击拒绝）
+    IDP--&gt;&gt;API: 回调同域 /oauth/callback（code + state）
+    API-&gt;&gt;API: 校验同域 ls_sid 与 state.userId 一致（防 Login CSRF）+ Redis GETDEL state
+    API-&gt;&gt;IDP: 事务外凭 code + code_verifier 换取 Access/Refresh Token
+    API-&gt;&gt;CH: AES-256-GCM 加密落库（Step-Up 自动合并新旧 scopes）
+    API-&gt;&gt;W: 分布锁 + DB WHERE status='PENDING' 原子跃迁，幂等派发 Auth Resume Run
+    W-&gt;&gt;W: 重放 ToolPlane.executeTool（自动衔接 HITL/985 计费）并流式续播回答</pre></details>
+          </figure>
+        </section>
+
+        <section id="module" class="doc-section">
+          <h2><span data-icon="module" aria-hidden="true"></span>模块抽象与端口边界</h2>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>Agent Runtime 窄 Port 与 Capability Hub 核心服务关系</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>classDiagram
+    accTitle: 能力层核心接口与服务类图
+    class CapabilityProviderPort {
+      &lt;&lt;interface in agent-runtime&gt;&gt;
+      +buildCatalogSummary(ctx, opts) Promise~string~
+      +resolveConnectorTools(ctx, connectorId) Promise~ToolSpec[]~
+      +resolveToolsForSkill(ctx, skill) Promise~SkillToolsResult~
+    }
+    class ToolAuthGatePort {
+      &lt;&lt;interface in agent-runtime&gt;&gt;
+      +ensureCredentialReady(input) Promise~ToolAuthCheckDecision~
+      +handleRuntimeAuthError(input) Promise~SuspendAuthDecision~
+    }
+    class ToolBillingGatePort {
+      &lt;&lt;interface in agent-runtime&gt;&gt;
+      +preCheckQuota(input) Promise~ToolQuotaPreCheckResult~
+      +holdCredits(input) Promise~HoldResult~
+      +commitHold(ctx, input) Promise~CommitResult~
+      +releaseHold(ctx, input) Promise~void~
+    }
+    class RuntimeBridgeService {
+      +buildCatalogSummary()
+      +ensureCredentialReady()
+      +preCheckQuota()
+      +holdCredits()
+    }
+    class ConnectorService {
+      +createConnector()
+      +syncTools()
+      +updateInstallation()
+      +sandboxRun()
+    }
+    class OAuth21Service {
+      +buildAuthorizeUrl()
+      +handleCallback()
+      +expirePendingRequests()
+    }
+    class CredentialVaultService {
+      +upsertCredential()
+      +resolveValidToken()
+      +revokeCredential()
+    }
+    CapabilityProviderPort &lt;|.. RuntimeBridgeService
+    ToolAuthGatePort &lt;|.. RuntimeBridgeService
+    ToolBillingGatePort &lt;|.. RuntimeBridgeService
+    RuntimeBridgeService --&gt; ConnectorService
+    RuntimeBridgeService --&gt; CredentialVaultService
+    OAuth21Service --&gt; CredentialVaultService</pre></details>
+          </figure>
+        </section>
+
+        <section id="code" class="doc-section">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更清单与供评审核心代码</h2>
+          <pre><code class="language-diff">+ packages/shared/src/capability.ts                          # 连接器/认证/推断枚举、正交组合不变量与 Zod DTO
+! packages/shared/src/ids.ts                                 # 新增 conn_/cinst_/ccred_/cauth_/caud_ Branded ID
+! packages/shared/src/permissions.ts                         # 新增 connector.manage 授予 tenant_owner/store_manager
+! packages/shared/src/agent.ts                               # AgentTurnEndReason 新增 AUTH_SUSPENDED
+! packages/shared/src/a2ui-catalog.ts                        # 新增 connector_auth 业务卡；hitl_approval 增 allowAutoApproveOverride
++ packages/db/src/schema/capability.ts                       # 5 张能力层主表（零物理外键）
++ packages/db/migrations/0019_capability_hub_connectors_oauth.sql
+! packages/db/src/schema/agent.ts                            # agent_skills/agent_runs/agent_preset_versions 最小增量列
++ packages/capability-hub/src/{domain,security,adapters,services}/*  # 新建独立横向能力中台包
+! packages/agent-runtime/src/ports/extension-ports.ts        # 升级为 CapabilityProviderPort + ToolAuthGatePort + ToolBillingGatePort
+! packages/agent-runtime/src/core/{tool-plane,step-loop-tools,engine-prepare,resume-handler}.ts
++ apps/api/src/modules/capability/*                          # 双端物理隔离 BFF / 管理端路由 / 同域 OAuth 回调
++ apps/job-worker/src/handlers/capability-auth-expire.handler.ts # 24h 挂起授权超时清理任务</code></pre>
+
+          <div class="code-tabs" data-tabs>
+            <div class="tab-bar" role="tablist">
+              <button type="button" role="tab" aria-selected="true" data-tab="tab-infer">三层读/写推断（拟议代码）</button>
+              <button type="button" role="tab" aria-selected="false" data-tab="tab-ssrf">SSRF 防重绑定（拟议代码）</button>
+              <button type="button" role="tab" aria-selected="false" data-tab="tab-oauth">OAuth 回调幂等（拟议代码）</button>
+            </div>
+            <div id="tab-infer" class="tab-panel" role="tabpanel">
+              <pre><code class="language-ts">// 拟议代码：packages/capability-hub/src/domain/inference.ts（零 I/O 纯函数，BR-06）
+export function inferToolGovernance(input: {
+  readonly rawToolName: string;
+  readonly httpMethod?: 'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  readonly httpPath?: string;
+  readonly mcpAnnotations?: { readonly readOnlyHint?: boolean; readonly destructiveHint?: boolean };
+  readonly baseHitlLevel?: HitlLevel;
+  readonly overrideLevel?: 'L1_AUTO' | 'L2_INLINE_CONFIRM';
+}): InferredGovernance {
+  // 安全红线：L3 强审批严禁覆写降级
+  if (input.baseHitlLevel === 'L3_STRONG_APPROVAL') {
+    return { isWriteExternal: true, hitlLevel: 'L3_STRONG_APPROVAL', inferenceSource: 'PROTOCOL_ANNOTATION' };
+  }
+  if (input.overrideLevel) {
+    return { isWriteExternal: input.overrideLevel !== 'L1_AUTO', hitlLevel: input.overrideLevel, inferenceSource: 'USER_OVERRIDE' };
+  }
+  if (input.mcpAnnotations?.destructiveHint === true || input.mcpAnnotations?.readOnlyHint === false) {
+    return { isWriteExternal: true, hitlLevel: 'L2_INLINE_CONFIRM', inferenceSource: 'PROTOCOL_ANNOTATION' };
+  }
+  if (input.mcpAnnotations?.readOnlyHint === true || input.httpMethod === 'GET' || input.httpMethod === 'HEAD') {
+    return { isWriteExternal: false, hitlLevel: 'L1_AUTO', inferenceSource: 'PROTOCOL_ANNOTATION' };
+  }
+  if (input.httpMethod &amp;&amp; ['PUT', 'PATCH', 'DELETE'].includes(input.httpMethod)) {
+    return { isWriteExternal: true, hitlLevel: 'L2_INLINE_CONFIRM', inferenceSource: 'PROTOCOL_ANNOTATION' };
+  }
+  const looksRead = READ_PREFIX_RE.test(input.rawToolName) || (input.httpPath ? READ_PATH_RE.test(input.httpPath) : false);
+  const hasWriteWord = WRITE_KEYWORD_RE.test(input.rawToolName) || (input.httpPath ? WRITE_KEYWORD_RE.test(input.httpPath) : false);
+  if (looksRead &amp;&amp; !hasWriteWord) {
+    return { isWriteExternal: false, hitlLevel: 'L1_AUTO', inferenceSource: 'SEMANTIC_HEURISTIC' };
+  }
+  return { isWriteExternal: true, hitlLevel: 'L2_INLINE_CONFIRM', inferenceSource: 'CONSERVATIVE_DEFAULT' };
+}</code></pre>
+            </div>
+            <div id="tab-ssrf" class="tab-panel" role="tabpanel" hidden>
+              <pre><code class="language-ts">// 拟议代码：packages/capability-hub/src/security/ssrf-fetch.ts（BR-05 防 DNS Rebinding + 逐跳校验）
+export function createSsrfSafeFetch(opts: { readonly allowLocalhostDev: boolean }) {
+  const dispatcher = new Agent({
+    connect: {
+      lookup(hostname, _options, callback) {
+        lookup(hostname, { all: true })
+          .then((records) =&gt; {
+            if (records.length === 0) throw new Error('DNS 解析为空');
+            for (const rec of records) assertSafeRemoteIp(rec.address, opts.allowLocalhostDev);
+            callback(null, records[0]!.address, records[0]!.family);
+          })
+          .catch((err) =&gt; callback(err as NodeJS.ErrnoException, '', 4));
+      },
+    },
+  });
+  return async function ssrfSafeFetch(url: string, init: RequestInit = {}, maxRedirects = 3) {
+    let currentUrl = url;
+    for (let hop = 0; hop &lt;= maxRedirects; hop += 1) {
+      assertSafeRemoteUrl(currentUrl, opts.allowLocalhostDev);
+      const res = await undiciFetch(currentUrl, { ...init, redirect: 'manual', dispatcher });
+      if (res.status &gt;= 300 &amp;&amp; res.status &lt; 400) {
+        const location = res.headers.get('location');
+        if (!location) return res;
+        currentUrl = new URL(location, currentUrl).toString();
+        continue;
+      }
+      return res;
+    }
+    throw new Error('外部请求重定向次数超限（最大 3 跳）');
+  };
+}</code></pre>
+            </div>
+            <div id="tab-oauth" class="tab-panel" role="tabpanel" hidden>
+              <pre><code class="language-ts">// 拟议代码：packages/capability-hub/src/services/oauth21.service.ts（防 Login CSRF + 并发幂等）
+const rawState = await redis.getdel(RedisKeys.capabilityOAuthState(input.ctx.tenantId, input.state));
+if (!rawState) throw AppError.of({ code: 'OAUTH_STATE_INVALID', httpStatus: 400, message: '授权会话已过期或无效' });
+const parsed = JSON.parse(rawState) as StoredOAuthState;
+
+// 强校验同域 ls_sid 登录态与发起人、租户、信任域完全一致
+if (parsed.userId !== input.ctx.userId || parsed.tenantId !== input.ctx.tenantId || parsed.trustDomain !== input.trustDomain) {
+  throw AppError.forbidden('当前登录账号与授权发起人不一致，已拒绝本次回调');
+}
+if (input.error || !input.code) {
+  if (parsed.authRequestId) await resolveAuthRequestDenied(input.ctx, parsed.authRequestId, input.error ?? 'USER_DENIED');
+  return { status: 'DENIED' };
+}
+const tokens = await exchangeCodeForTokens({ ...parsed, code: input.code }); // 事务外 I/O
+await credentialVault.upsertOAuthToken(input.ctx, { ...parsed, tokens });    // Step-Up 合并 scopes
+
+if (!parsed.authRequestId) return { status: 'AUTHORIZED' };
+return withLock(lock, RedisKeys.capabilityAuthReqLock(input.ctx.tenantId, parsed.authRequestId), 10_000, async () =&gt; {
+  const transition = await markAuthRequestAuthorizedIfPending(input.ctx, parsed.authRequestId!);
+  if (!transition.transitioned) return { status: 'AUTHORIZED', resumeRunId: transition.existingResumeRunId ?? undefined };
+  await workerClient.dispatchRun(transition.resumeDispatchPayload);
+  return { status: 'AUTHORIZED', resumeRunId: transition.resumeRunId };
+});</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="summary" class="doc-section">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案以独立横向包 <code>@lingshu/capability-hub</code> 承接全部外部协议复杂度，保持 <code>@lingshu/agent-runtime</code> 零 MCP/HTTP/OAuth 依赖，并完整复用 972 工具管线、971 Checkpoint 挂起恢复与 985 积分计费账本。核心取舍在于：<strong>逾额只读预检最前置</strong>杜绝二次打断、<strong>Auth Resume 重走完整 10 步 <code>executeTool</code></strong> 杜绝门禁绕过、仅引入 <code>@modelcontextprotocol/sdk</code> 一个新第三方依赖且以 <code>undici</code> 自定义 DNS lookup 封堵 SSRF DNS Rebinding 风险。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

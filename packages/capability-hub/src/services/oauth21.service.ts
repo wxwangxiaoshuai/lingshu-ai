@@ -1,0 +1,539 @@
+import { createHash, randomBytes } from 'node:crypto';
+import type { Redis } from 'ioredis';
+import {
+  AppError,
+  IdFactory,
+  PLATFORM_TENANT_ID,
+  RedisKeys,
+  type AgentRunId,
+  type AuthSuspendStatus,
+  type ConnectorAuthRequestId,
+  type ConnectorAuthScope,
+  type ConnectorId,
+  type Logger,
+  type SessionId,
+  type TenantContext,
+  type TenantId,
+  type UserId,
+} from '@lingshu/shared';
+import {
+  capabilityAuthRequestRepository,
+  capabilityConnectorRepository,
+  withTenantTransaction,
+  type ConnectorAuthRequestRow,
+  type ConnectorRow,
+  type LingShuDb,
+} from '@lingshu/db';
+import { createRedisLock } from '@lingshu/redis';
+import type { CredentialVaultService } from './credential-vault.service.js';
+
+const OAUTH_STATE_TTL_SECONDS = 600;
+
+export interface AuthResumeDispatchPayload {
+  readonly ctx: TenantContext;
+  readonly sessionId: SessionId;
+  readonly resumeRunId: AgentRunId;
+  readonly agentCode: string;
+  readonly authRequestId: ConnectorAuthRequestId;
+  readonly connectorId: ConnectorId;
+  readonly toolCallId: string;
+  readonly toolName: string;
+  readonly rawToolName: string;
+  readonly toolArgs: Record<string, unknown>;
+  readonly checkpointRef: Record<string, unknown> | null;
+}
+
+export interface OAuth21ServiceDeps {
+  readonly db: LingShuDb;
+  readonly redis: Redis;
+  readonly credentialVault: CredentialVaultService;
+  readonly fetchImpl: typeof fetch;
+  readonly merchantCallbackUrl: string;
+  readonly adminCallbackUrl: string;
+  readonly logger: Logger;
+  /** 可选：授权成功后派发 Resume Run（由 apps/api 注入 AgentWorkerClient） */
+  readonly dispatchAuthResume?: (payload: AuthResumeDispatchPayload) => Promise<void>;
+  /** 可选：推送 connector_auth 卡片实时终态更新帧（P1-4） */
+  readonly publishAuthCardStatus?: (input: {
+    readonly tenantId: TenantId;
+    readonly sessionId: SessionId;
+    readonly runId: AgentRunId;
+    readonly authRequestId: ConnectorAuthRequestId;
+    readonly status: AuthSuspendStatus;
+  }) => Promise<void>;
+}
+
+interface StoredOAuthState {
+  readonly tenantId: TenantId;
+  readonly userId: UserId;
+  readonly trustDomain: 'merchant' | 'admin';
+  readonly connectorId: ConnectorId;
+  readonly authScope: Exclude<ConnectorAuthScope, 'NONE'>;
+  readonly authRequestId?: ConnectorAuthRequestId;
+  readonly codeVerifier: string;
+  readonly clientId: string;
+  readonly clientSecret?: string;
+  readonly tokenEndpoint: string;
+  readonly redirectUri: string;
+  readonly resource?: string;
+  readonly requestedScopes: readonly string[];
+}
+
+interface DiscoveredOAuthMetadata {
+  readonly authorizationEndpoint: string;
+  readonly tokenEndpoint: string;
+  readonly registrationEndpoint?: string;
+  readonly resource?: string;
+}
+
+function generatePkcePair(): { readonly verifier: string; readonly challenge: string } {
+  const verifier = randomBytes(32).toString('base64url');
+  const challenge = createHash('sha256').update(verifier).digest('base64url');
+  return { verifier, challenge };
+}
+
+/**
+ * 执行 RFC 9728（Protected Resource Metadata）+ RFC 8414（AS Metadata）自动发现（FR-07）
+ */
+async function discoverOAuthEndpoints(
+  connector: ConnectorRow,
+  fetchImpl: typeof fetch,
+): Promise<DiscoveredOAuthMetadata> {
+  const cfg = connector.authConfig ?? {};
+  const explicitAuth = typeof cfg.authorizationEndpoint === 'string' ? cfg.authorizationEndpoint : undefined;
+  const explicitToken = typeof cfg.tokenEndpoint === 'string' ? cfg.tokenEndpoint : undefined;
+  const explicitResource = typeof cfg.resource === 'string' ? cfg.resource : undefined;
+
+  if (explicitAuth && explicitToken) {
+    return {
+      authorizationEndpoint: explicitAuth,
+      tokenEndpoint: explicitToken,
+      registrationEndpoint: typeof cfg.registrationEndpoint === 'string' ? cfg.registrationEndpoint : undefined,
+      resource: explicitResource,
+    };
+  }
+
+  const endpointUrl =
+    typeof connector.endpointConfig?.url === 'string' ? connector.endpointConfig.url : undefined;
+  if (!endpointUrl) {
+    throw AppError.of({
+      code: 'OAUTH_DISCOVERY_FAILED',
+      httpStatus: 400,
+      message: '连接器缺少 OAuth 端点配置且无法自动发现',
+    });
+  }
+
+  const origin = new URL(endpointUrl).origin;
+  let issuerUrl = origin;
+  let resource = explicitResource ?? endpointUrl;
+
+  // 1. 尝试 RFC 9728 Protected Resource Metadata
+  try {
+    const prmRes = await fetchImpl(`${origin}/.well-known/oauth-protected-resource`, {
+      headers: { Accept: 'application/json' },
+    });
+    if (prmRes.ok) {
+      const prm = (await prmRes.json()) as { authorization_servers?: string[]; resource?: string };
+      if (Array.isArray(prm.authorization_servers) && prm.authorization_servers[0]) {
+        issuerUrl = prm.authorization_servers[0];
+      }
+      if (prm.resource) resource = prm.resource;
+    }
+  } catch {
+    // 回退直接探测 RFC 8414
+  }
+
+  // 2. 尝试 RFC 8414 Authorization Server Metadata
+  const issuerOrigin = issuerUrl.replace(/\/+$/, '');
+  const asRes = await fetchImpl(`${issuerOrigin}/.well-known/oauth-authorization-server`, {
+    headers: { Accept: 'application/json' },
+  });
+  if (!asRes.ok) {
+    throw AppError.of({
+      code: 'OAUTH_DISCOVERY_FAILED',
+      httpStatus: 502,
+      message: `OAuth 2.1 元数据自动发现失败（HTTP ${asRes.status}）`,
+    });
+  }
+  const asMeta = (await asRes.json()) as {
+    authorization_endpoint?: string;
+    token_endpoint?: string;
+    registration_endpoint?: string;
+  };
+  if (!asMeta.authorization_endpoint || !asMeta.token_endpoint) {
+    throw AppError.of({
+      code: 'OAUTH_DISCOVERY_FAILED',
+      httpStatus: 502,
+      message: 'OAuth 授权服务器元数据缺少 authorization_endpoint 或 token_endpoint',
+    });
+  }
+  return {
+    authorizationEndpoint: asMeta.authorization_endpoint,
+    tokenEndpoint: asMeta.token_endpoint,
+    registrationEndpoint: asMeta.registration_endpoint,
+    resource,
+  };
+}
+
+/** 预注册优先，缺失时走 RFC 7591 DCR 动态客户端注册 */
+async function resolveOAuthClient(
+  connector: ConnectorRow,
+  meta: DiscoveredOAuthMetadata,
+  redirectUri: string,
+  fetchImpl: typeof fetch,
+): Promise<{ readonly clientId: string; readonly clientSecret?: string }> {
+  const cfg = connector.authConfig ?? {};
+  if (typeof cfg.clientId === 'string' && cfg.clientId.trim()) {
+    return {
+      clientId: cfg.clientId.trim(),
+      clientSecret: typeof cfg.clientSecret === 'string' ? cfg.clientSecret : undefined,
+    };
+  }
+  if (!meta.registrationEndpoint) {
+    throw AppError.of({
+      code: 'OAUTH_DISCOVERY_FAILED',
+      httpStatus: 400,
+      message: '连接器未预注册 clientId 且授权服务器不支持 DCR 动态注册',
+    });
+  }
+  const res = await fetchImpl(meta.registrationEndpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({
+      client_name: 'LingShu AI Capability Hub',
+      redirect_uris: [redirectUri],
+      grant_types: ['authorization_code', 'refresh_token'],
+      response_types: ['code'],
+      token_endpoint_auth_method: 'none',
+    }),
+  });
+  if (!res.ok) {
+    throw AppError.of({
+      code: 'OAUTH_DISCOVERY_FAILED',
+      httpStatus: 502,
+      message: `OAuth DCR 动态客户端注册失败（HTTP ${res.status}）`,
+    });
+  }
+  const dcr = (await res.json()) as { client_id?: string; client_secret?: string };
+  if (!dcr.client_id) {
+    throw AppError.of({
+      code: 'OAUTH_DISCOVERY_FAILED',
+      httpStatus: 502,
+      message: 'OAuth DCR 注册响应缺少 client_id',
+    });
+  }
+  return { clientId: dcr.client_id, clientSecret: dcr.client_secret };
+}
+
+/** OAuth 2.1 全闭环服务（PKCE S256 / RFC 9728+8414+DCR / 防 Login CSRF / 回调并发幂等续跑） */
+export function createOAuth21Service(deps: OAuth21ServiceDeps) {
+  const lock = createRedisLock(deps.redis);
+
+  async function findConnectorForAuth(ctx: TenantContext, connectorId: ConnectorId): Promise<ConnectorRow> {
+    const local = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+      capabilityConnectorRepository.findById(tx, ctx.tenantId, connectorId),
+    );
+    if (local) {
+      // 个人私有连接器仅归属用户本人可访问/发起授权，防止同租户其他成员探测或操作
+      if (local.ownerScope === 'USER' && local.ownerUserId !== ctx.userId) {
+        throw AppError.of({ code: 'CONNECTOR_NOT_FOUND', httpStatus: 404, message: '连接器不存在' });
+      }
+      return local;
+    }
+    const official = await withTenantTransaction(deps.db, PLATFORM_TENANT_ID, (tx) =>
+      capabilityConnectorRepository.findById(tx, PLATFORM_TENANT_ID, connectorId),
+    );
+    if (!official) {
+      throw AppError.of({ code: 'CONNECTOR_NOT_FOUND', httpStatus: 404, message: '连接器不存在' });
+    }
+    return official;
+  }
+
+  async function transitionAndResume(
+    ctx: TenantContext,
+    authRequestId: ConnectorAuthRequestId,
+    idempotencyKey?: string,
+  ): Promise<{ readonly resumeRunId?: string; readonly row?: ConnectorAuthRequestRow }> {
+    return lock.withLock(
+      {
+        target: { scope: 'tenant', tenantId: ctx.tenantId, resource: `capability:auth_req:${authRequestId}` },
+        ttlMs: 10_000,
+        waitTimeoutMs: 5_000,
+      },
+      async () => {
+        const existing = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+          capabilityAuthRequestRepository.findById(tx, ctx.tenantId, authRequestId),
+        );
+        if (!existing) {
+          throw AppError.of({
+            code: 'CONNECTOR_AUTH_REQUEST_NOT_FOUND',
+            httpStatus: 404,
+            message: '挂起授权请求不存在',
+          });
+        }
+        if (existing.userId !== ctx.userId) {
+          throw AppError.forbidden('仅限原挂起发起人完成该授权请求');
+        }
+        if (existing.status !== 'PENDING') {
+          return { resumeRunId: existing.resumeRunId ?? undefined, row: existing };
+        }
+        if (existing.expiresAt.getTime() <= Date.now()) {
+          await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+            capabilityAuthRequestRepository.markTerminalIfPending(tx, ctx.tenantId, authRequestId, 'EXPIRED', '授权请求已过期'),
+          );
+          throw AppError.of({
+            code: 'CONNECTOR_AUTH_REQUEST_EXPIRED',
+            httpStatus: 410,
+            message: '该授权请求已过期，请重新向助手发起操作',
+          });
+        }
+
+        const savedToolArgs = existing.toolArgs ?? {};
+        const resumeRunId = IdFactory.agentRun();
+        const transitioned = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+          capabilityAuthRequestRepository.markAuthorizedIfPending(tx, ctx.tenantId, authRequestId, {
+            resumeRunId,
+            callbackIdempotencyKey: idempotencyKey,
+          }),
+        );
+        if (!transitioned) {
+          return { resumeRunId: existing.resumeRunId ?? undefined, row: existing };
+        }
+
+        if (deps.publishAuthCardStatus) {
+          await deps
+            .publishAuthCardStatus({
+              tenantId: ctx.tenantId,
+              sessionId: transitioned.sessionId as SessionId,
+              runId: transitioned.runId as AgentRunId,
+              authRequestId,
+              status: 'AUTHORIZED',
+            })
+            .catch(() => undefined);
+        }
+
+        if (deps.dispatchAuthResume) {
+          await deps.dispatchAuthResume({
+            ctx,
+            sessionId: transitioned.sessionId as SessionId,
+            resumeRunId,
+            agentCode: transitioned.agentCode,
+            authRequestId,
+            connectorId: transitioned.connectorId as ConnectorId,
+            toolCallId: transitioned.toolCallId,
+            toolName: transitioned.toolName,
+            rawToolName: transitioned.rawToolName,
+            toolArgs: savedToolArgs,
+            checkpointRef: transitioned.checkpointRef ?? null,
+          });
+        }
+        return { resumeRunId, row: transitioned };
+      },
+    );
+  }
+
+  return {
+    /** 生成一次性 OAuth 2.1 授权跳转 URL（PKCE S256 + RFC 8707 resource + Redis state） */
+    async buildAuthorizeUrl(input: {
+      readonly ctx: TenantContext;
+      readonly trustDomain: 'merchant' | 'admin';
+      readonly connectorId: ConnectorId;
+      readonly authRequestId?: ConnectorAuthRequestId;
+      readonly extraScopes?: readonly string[];
+    }): Promise<{ readonly authorizeUrl: string; readonly state: string }> {
+      const connector = await findConnectorForAuth(input.ctx, input.connectorId);
+      if (input.trustDomain === 'merchant' && connector.authScope === 'PLATFORM_SHARED') {
+        throw AppError.forbidden('平台托管共享凭证仅允许管理端授权');
+      }
+      if (connector.authType !== 'OAUTH_2_1' || connector.authScope === 'NONE') {
+        throw AppError.validation({ connectorId: ['该连接器未启用 OAuth 2.1 认证'] });
+      }
+      let reqScopes: string[] = Array.isArray(connector.authConfig?.defaultScopes)
+        ? (connector.authConfig.defaultScopes as string[])
+        : [];
+      if (input.authRequestId) {
+        const authReq = await withTenantTransaction(deps.db, input.ctx.tenantId, (tx) =>
+          capabilityAuthRequestRepository.findById(tx, input.ctx.tenantId, input.authRequestId!),
+        );
+        if (!authReq || authReq.userId !== input.ctx.userId) {
+          throw AppError.of({
+            code: 'CONNECTOR_AUTH_REQUEST_NOT_FOUND',
+            httpStatus: 404,
+            message: '挂起授权请求不存在或无权操作',
+          });
+        }
+        reqScopes = Array.from(new Set([...reqScopes, ...(authReq.requestedScopes ?? [])]));
+      }
+      if (input.extraScopes?.length) {
+        reqScopes = Array.from(new Set([...reqScopes, ...input.extraScopes]));
+      }
+
+      const redirectUri =
+        input.trustDomain === 'admin' ? deps.adminCallbackUrl : deps.merchantCallbackUrl;
+      const meta = await discoverOAuthEndpoints(connector, deps.fetchImpl);
+      const client = await resolveOAuthClient(connector, meta, redirectUri, deps.fetchImpl);
+      const pkce = generatePkcePair();
+      const state = randomBytes(24).toString('base64url');
+
+      const stored: StoredOAuthState = {
+        tenantId: input.ctx.tenantId,
+        userId: input.ctx.userId,
+        trustDomain: input.trustDomain,
+        connectorId: input.connectorId,
+        authScope: connector.authScope,
+        authRequestId: input.authRequestId,
+        codeVerifier: pkce.verifier,
+        clientId: client.clientId,
+        clientSecret: client.clientSecret,
+        tokenEndpoint: meta.tokenEndpoint,
+        redirectUri,
+        resource: meta.resource,
+        requestedScopes: reqScopes,
+      };
+      await deps.redis.set(
+        RedisKeys.capabilityOAuthState(input.ctx.tenantId, state),
+        JSON.stringify(stored),
+        'EX',
+        OAUTH_STATE_TTL_SECONDS,
+      );
+
+      const url = new URL(meta.authorizationEndpoint);
+      url.searchParams.set('response_type', 'code');
+      url.searchParams.set('client_id', client.clientId);
+      url.searchParams.set('redirect_uri', redirectUri);
+      url.searchParams.set('state', state);
+      url.searchParams.set('code_challenge', pkce.challenge);
+      url.searchParams.set('code_challenge_method', 'S256');
+      if (reqScopes.length > 0) url.searchParams.set('scope', reqScopes.join(' '));
+      if (meta.resource) url.searchParams.set('resource', meta.resource);
+      return { authorizeUrl: url.toString(), state };
+    },
+
+    /** 处理双端同域 OAuth 2.1 回调（一次性 GETDEL state + 防 Login CSRF + 并发幂等续跑） */
+    async handleOAuthCallback(input: {
+      readonly ctx: TenantContext;
+      readonly trustDomain: 'merchant' | 'admin';
+      readonly state: string;
+      readonly code?: string;
+      readonly error?: string;
+    }): Promise<{ readonly status: 'AUTHORIZED' | 'DENIED'; readonly resumeRunId?: string }> {
+      const stateKey = RedisKeys.capabilityOAuthState(input.ctx.tenantId, input.state);
+      const rawState = await deps.redis.getdel(stateKey);
+      if (!rawState) {
+        throw AppError.of({
+          code: 'OAUTH_STATE_INVALID',
+          httpStatus: 400,
+          message: '授权会话已过期或无效，请重新发起授权',
+        });
+      }
+      const parsed = JSON.parse(rawState) as StoredOAuthState;
+
+      // 防 Login CSRF：强校验当前同域登录态与发起人、租户、信任域完全一致
+      if (
+        parsed.userId !== input.ctx.userId ||
+        parsed.tenantId !== input.ctx.tenantId ||
+        parsed.trustDomain !== input.trustDomain
+      ) {
+        throw AppError.forbidden('当前登录账号与授权发起人不一致，已拒绝本次回调');
+      }
+
+      if (input.error || !input.code) {
+        if (parsed.authRequestId) {
+          const denied = await withTenantTransaction(deps.db, input.ctx.tenantId, (tx) =>
+            capabilityAuthRequestRepository.markTerminalIfPending(
+              tx,
+              input.ctx.tenantId,
+              parsed.authRequestId!,
+              'DENIED',
+              input.error ?? 'USER_DENIED',
+            ),
+          );
+          if (denied && deps.publishAuthCardStatus) {
+            await deps
+              .publishAuthCardStatus({
+                tenantId: input.ctx.tenantId,
+                sessionId: denied.sessionId as SessionId,
+                runId: denied.runId as AgentRunId,
+                authRequestId: parsed.authRequestId,
+                status: 'DENIED',
+              })
+              .catch(() => undefined);
+          }
+        }
+        return { status: 'DENIED' };
+      }
+
+      // 事务外使用 code + PKCE code_verifier + RFC 8707 resource 换取 Token
+      const body = new URLSearchParams({
+        grant_type: 'authorization_code',
+        code: input.code,
+        redirect_uri: parsed.redirectUri,
+        client_id: parsed.clientId,
+        code_verifier: parsed.codeVerifier,
+      });
+      if (parsed.clientSecret) body.set('client_secret', parsed.clientSecret);
+      if (parsed.resource) body.set('resource', parsed.resource);
+
+      const tokenRes = await deps.fetchImpl(parsed.tokenEndpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+        body: body.toString(),
+      });
+      if (!tokenRes.ok) {
+        throw AppError.of({
+          code: 'OAUTH_TOKEN_EXCHANGE_FAILED',
+          httpStatus: 502,
+          message: `OAuth 授权码换取凭证失败（HTTP ${tokenRes.status}）`,
+        });
+      }
+      const tokenJson = (await tokenRes.json()) as {
+        access_token?: string;
+        refresh_token?: string;
+        token_type?: string;
+        expires_in?: number;
+        scope?: string;
+      };
+      if (!tokenJson.access_token) {
+        throw AppError.of({
+          code: 'OAUTH_TOKEN_EXCHANGE_FAILED',
+          httpStatus: 502,
+          message: 'OAuth Token 响应缺少 access_token',
+        });
+      }
+      const grantedScopes = tokenJson.scope
+        ? tokenJson.scope.split(/\s+/).filter(Boolean)
+        : [...parsed.requestedScopes];
+
+      await deps.credentialVault.upsertOAuthCredential(input.ctx, {
+        connectorId: parsed.connectorId,
+        authScope: parsed.authScope,
+        accessToken: tokenJson.access_token,
+        refreshToken: tokenJson.refresh_token,
+        tokenType: tokenJson.token_type,
+        expiresIn: tokenJson.expires_in,
+        grantedScopes,
+        oauthClientId: parsed.clientId,
+        oauthClientSecret: parsed.clientSecret,
+        oauthTokenEndpoint: parsed.tokenEndpoint,
+        oauthResource: parsed.resource,
+      });
+
+      if (!parsed.authRequestId) {
+        return { status: 'AUTHORIZED' };
+      }
+      const resumed = await transitionAndResume(input.ctx, parsed.authRequestId, `oauth:${input.state}`);
+      return { status: 'AUTHORIZED', resumeRunId: resumed.resumeRunId };
+    },
+
+    /** 对话流原位配置完 API Key 后触发幂等 Resume Run */
+    async completeApiKeyAuthRequest(
+      ctx: TenantContext,
+      authRequestId: ConnectorAuthRequestId,
+    ): Promise<{ readonly status: 'AUTHORIZED'; readonly resumeRunId?: string }> {
+      const resumed = await transitionAndResume(ctx, authRequestId, `apikey:${authRequestId}`);
+      return { status: 'AUTHORIZED', resumeRunId: resumed.resumeRunId };
+    },
+  };
+}
+
+export type OAuth21Service = ReturnType<typeof createOAuth21Service>;

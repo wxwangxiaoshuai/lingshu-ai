@@ -1,9 +1,11 @@
+import { validateArgsAgainstJsonSchema } from '@lingshu/capability-hub';
 import type { ComplianceGuardService } from '@lingshu/compliance';
 import type { PricingService } from '@lingshu/core-domains/catalog-pricing';
 import type { CreditService } from '@lingshu/core-domains/credit';
 import {
   agentRunRepository,
   agentSessionRepository,
+  capabilityConnectorRepository,
   hitlApprovalRepository,
   withTenantTransaction,
   type HitlApprovalRow,
@@ -20,10 +22,12 @@ import {
   AGENT_KERNEL_INVARIANTS,
   AppError,
   assertPermission,
+  hasPermission,
   IdFactory,
   resolveHarnessRunPolicy,
   type AgentRunId,
   type ComplianceChannel,
+  type ConnectorId,
   type FileId,
   type HitlApprovalId,
   type HitlApprovalStatus,
@@ -46,6 +50,7 @@ export interface DecideHitlInput {
   readonly editedArgs?: Record<string, unknown>;
   readonly reason?: string;
   readonly rememberPreference?: boolean;
+  readonly autoApproveFuture?: boolean;
   readonly preferenceSummary?: string;
   readonly preferenceScope?: TenantAgentMemoryScope;
   readonly idempotencyKey: string;
@@ -79,6 +84,11 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
     if (ctx.role !== 'tenant_owner' && approval.storeId && approval.storeId !== ctx.storeId) {
       throw AppError.forbidden('您无权审批其他门店的操作请求');
     }
+    // P1-3 / BR-03：USER_PERSONAL 个人授权工具严禁他人代批（防止错取审批人个人 Token 越权执行）
+    const cpRef = (approval.checkpointRef ?? null) as Record<string, unknown> | null;
+    if (cpRef?.authScope === 'USER_PERSONAL' && approval.requestedBy !== ctx.userId) {
+      throw AppError.forbidden('个人授权工具仅限发起人本人确认，不支持他人代批');
+    }
     assertPermission(ctx, approval.requiredPermission, '当前账号角色无权审批该高风险操作');
     return approval;
   }
@@ -95,11 +105,15 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
       agentSessionRepository.findById(tx, ctx.tenantId, approval.sessionId as SessionId),
     );
     const originalArgs = (approval.originalArgs ?? {}) as Record<string, unknown>;
+    const cpRef = (approval.checkpointRef ?? null) as Record<string, unknown> | null;
     const resumeContext: HitlResumeContext = {
       approvalId: approval.id as HitlApprovalId,
       actionType: approval.actionType,
       decision: input.decision,
       toolName: approval.toolName,
+      toolCallId: approval.toolCallId,
+      ...(typeof cpRef?.connectorId === 'string' ? { connectorId: cpRef.connectorId } : {}),
+      ...(typeof cpRef?.rawToolName === 'string' ? { rawToolName: cpRef.rawToolName } : {}),
       effectiveArgs:
         input.decision === 'APPROVED_WITH_EDITS' ? (input.editedArgs ?? {}) : originalArgs,
       rejectionReason: input.reason?.trim() || undefined,
@@ -295,24 +309,41 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
 
           let editDiff: Record<string, unknown> | null = null;
           let editDistanceBps: number | null = null;
+          const cpRef = (approval.checkpointRef ?? null) as Record<string, unknown> | null;
           if (input.decision === 'APPROVED_WITH_EDITS') {
-            const toolSpec = deps.toolGovernanceRegistry.requireSpec(approval.toolName);
-            const parsed = toolSpec.parameters.safeParse(input.editedArgs);
-            if (!parsed.success) {
-              const fieldErrors: Record<string, string[]> = {};
-              for (const issue of parsed.error.issues) {
-                const k = issue.path.join('.') || 'editedArgs';
-                fieldErrors[k] = [...(fieldErrors[k] ?? []), issue.message];
+            let validatedEditedArgs: Record<string, unknown>;
+            let textToCheck: string;
+            let channel: ComplianceChannel = 'GENERAL';
+            if (typeof cpRef?.connectorId === 'string') {
+              // P0-1：动态连接器工具使用 checkpointRef.rawJsonSchema 校验，免查静态 toolGovernanceRegistry
+              const rawSchema = (cpRef.rawJsonSchema as Record<string, unknown> | undefined) ?? {
+                type: 'object',
+                properties: {},
+              };
+              const res = validateArgsAgainstJsonSchema(rawSchema, input.editedArgs);
+              if (!res.ok) {
+                throw AppError.validation({ editedArgs: res.issues }, '改稿参数不符合连接器工具契约');
               }
-              throw AppError.validation(fieldErrors, '改稿参数不符合工具契约');
+              validatedEditedArgs = res.data;
+              textToCheck = JSON.stringify(res.data);
+            } else {
+              const toolSpec = deps.toolGovernanceRegistry.requireSpec(approval.toolName);
+              const parsed = toolSpec.parameters.safeParse(input.editedArgs);
+              if (!parsed.success) {
+                const fieldErrors: Record<string, string[]> = {};
+                for (const issue of parsed.error.issues) {
+                  const k = issue.path.join('.') || 'editedArgs';
+                  fieldErrors[k] = [...(fieldErrors[k] ?? []), issue.message];
+                }
+                throw AppError.validation(fieldErrors, '改稿参数不符合工具契约');
+              }
+              validatedEditedArgs = parsed.data as Record<string, unknown>;
+              textToCheck = toolSpec.extractComplianceText
+                ? toolSpec.extractComplianceText(parsed.data)
+                : JSON.stringify(parsed.data);
+              const cpChannel = cpRef?.complianceChannel as ComplianceChannel | undefined;
+              channel = cpChannel ?? toolSpec.complianceChannel ?? 'GENERAL';
             }
-            const textToCheck = toolSpec.extractComplianceText
-              ? toolSpec.extractComplianceText(parsed.data)
-              : JSON.stringify(parsed.data);
-            const cpChannel = (approval.checkpointRef as Record<string, unknown> | null)?.complianceChannel as
-              | ComplianceChannel
-              | undefined;
-            const channel: ComplianceChannel = cpChannel ?? toolSpec.complianceChannel ?? 'GENERAL';
             const check = await deps.complianceGuard.checkFields(ctx, { channel, text: textToCheck });
             if (check.decision === 'BLOCK') {
               throw AppError.of({
@@ -324,7 +355,7 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
             }
             const diff = computeArgsDiff(
               (approval.originalArgs ?? {}) as Record<string, unknown>,
-              parsed.data as Record<string, unknown>,
+              validatedEditedArgs,
             );
             editDiff = { changes: diff.changes };
             editDistanceBps = diff.editDistanceBps;
@@ -380,6 +411,45 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
                 approvalId: approval.id,
                 grantedAt: new Date().toISOString(),
               });
+            }
+            // BR-06 / P0-1：对话流 L2 确认卡一键“以后自动执行”覆写（L3 恒拒绝）
+            if (
+              input.autoApproveFuture &&
+              (input.decision === 'APPROVED' || input.decision === 'APPROVED_WITH_EDITS') &&
+              approval.level === 'L2_INLINE_CONFIRM' &&
+              typeof cpRef?.connectorId === 'string' &&
+              typeof cpRef?.rawToolName === 'string'
+            ) {
+              const ownerScope = cpRef.ownerScope as string | undefined;
+              const scopeType = ownerScope === 'USER' ? 'USER' : 'TENANT';
+              const canWriteOverride =
+                scopeType === 'USER' ? approval.requestedBy === ctx.userId : hasPermission(ctx.role, 'connector.manage');
+              if (canWriteOverride) {
+                const existingInst = await capabilityConnectorRepository.findInstallation(
+                  tx,
+                  ctx.tenantId,
+                  cpRef.connectorId as ConnectorId,
+                  scopeType,
+                  scopeType === 'USER' ? ctx.userId : null,
+                );
+                await capabilityConnectorRepository.upsertInstallation(tx, ctx.tenantId, {
+                  id: IdFactory.connectorInstall(),
+                  connectorId: cpRef.connectorId as ConnectorId,
+                  scopeType,
+                  userId: scopeType === 'USER' ? ctx.userId : null,
+                  enabled: existingInst?.enabled ?? true,
+                  toolOverrides: {
+                    ...(existingInst?.toolOverrides ?? {}),
+                    [cpRef.rawToolName]: {
+                      hitlLevel: 'L1_AUTO',
+                      enabled: true,
+                      updatedBy: ctx.userId,
+                      updatedAt: new Date().toISOString(),
+                    },
+                  },
+                  actorUserId: ctx.userId,
+                });
+              }
             }
             return { updated, progressiveTrust };
           });

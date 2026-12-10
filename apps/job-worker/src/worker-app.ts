@@ -53,6 +53,7 @@ import {
 import { createKbWorkerHandlers } from './handlers/kb-handlers.js';
 import { createAgentZombieRunSweepJob } from './handlers/agent-zombie-sweep.js';
 import { createHitlApprovalExpiryJob } from './handlers/hitl-approval-expiry.handler.js';
+import { createCapabilityAuthExpireJob } from './handlers/capability-auth-expire.handler.js';
 import {
   createModelBillingAdapter,
   createModelFileResolverAdapter,
@@ -397,6 +398,12 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
     lock,
     logger,
   });
+  const capabilityAuthExpireJob = createCapabilityAuthExpireJob({
+    db: dbPool.db,
+    redis: redisGeneral.client,
+    lock,
+    logger,
+  });
 
   const maintenanceHandlers = new Map<string, JobHandler>([
     [
@@ -481,6 +488,13 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
       (ctx) => {
         const p = extractMaintenancePayload(ctx.envelope.payload);
         return hitlApprovalExpiryJob.runOnce({ batchSize: p.batchSize });
+      },
+    ],
+    [
+      MAINTENANCE_JOB_NAMES.CAPABILITY_AUTH_REQUEST_EXPIRY,
+      (ctx) => {
+        const p = extractMaintenancePayload(ctx.envelope.payload);
+        return capabilityAuthExpireJob.runOnce({ batchSize: p.batchSize });
       },
     ],
   ]);

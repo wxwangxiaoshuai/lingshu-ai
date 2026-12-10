@@ -39,6 +39,7 @@ const DecideApprovalBodySchema = z.object({
   editedArgs: z.record(z.unknown()).optional(),
   reason: z.string().trim().max(2000).optional(),
   rememberPreference: z.boolean().optional(),
+  autoApproveFuture: z.boolean().optional(),
   preferenceSummary: z.string().trim().max(500).optional(),
   preferenceScope: TenantAgentMemoryScopeSchema.optional(),
   idempotencyKey: z.string().trim().min(4).max(128),
@@ -56,6 +57,8 @@ const CreateTenantSkillBodySchema = z.object({
   title: z.string().trim().min(1).max(100),
   summary: z.string().trim().min(1).max(300),
   content: z.string().trim().min(1).max(10_000),
+  requiredConnectors: z.array(z.string().trim().min(1).max(64)).max(20).optional(),
+  requiredTools: z.array(z.string().trim().min(1).max(128)).max(50).optional(),
   enabled: z.boolean().optional(),
 });
 
@@ -63,6 +66,8 @@ const UpdateTenantSkillBodySchema = z.object({
   title: z.string().trim().min(1).max(100).optional(),
   summary: z.string().trim().min(1).max(300).optional(),
   content: z.string().trim().min(1).max(10_000).optional(),
+  requiredConnectors: z.array(z.string().trim().min(1).max(64)).max(20).optional(),
+  requiredTools: z.array(z.string().trim().min(1).max(128)).max(50).optional(),
   enabled: z.boolean().optional(),
 });
 
