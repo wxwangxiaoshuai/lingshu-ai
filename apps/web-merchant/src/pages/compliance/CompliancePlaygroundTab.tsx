@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   COMPLIANCE_AI_SCENE_LABELS,
   COMPLIANCE_AI_SCENES,
   COMPLIANCE_CHANNEL_LABELS,
   COMPLIANCE_CHANNELS,
+  COMPLIANCE_LIMITS,
+  formatMinuteOfDay,
   type ComplianceAiScene,
   type ComplianceChannel,
   type ComplianceCheckResult,
@@ -23,6 +25,7 @@ import {
   Text,
   TextInput,
   Textarea,
+  TimePicker,
   toast,
 } from '@lingshu/ui';
 import { handleMerchantApiError } from '../../api-client';
@@ -49,7 +52,10 @@ export function CompliancePlaygroundTab() {
   const [channel, setChannel] = useState<ComplianceChannel>('GENERAL');
   const [scene, setScene] = useState<string>('public_publish');
   const [aiDisclosureIncluded, setAiDisclosureIncluded] = useState(true);
-  const [scheduledTime, setScheduledTime] = useState('');
+  const [scheduledTime, setScheduledTime] = useState<string | null>(null);
+  const [windowStart, setWindowStart] = useState<number>(COMPLIANCE_LIMITS.DEFAULT_REACH_START_MINUTE);
+  const [windowEnd, setWindowEnd] = useState<number>(COMPLIANCE_LIMITS.DEFAULT_REACH_END_MINUTE);
+  const [rewriteError, setRewriteError] = useState<string | null>(null);
 
   const [inputMode, setInputMode] = useState<InputMode>('text');
   const [textValue, setTextValue] = useState('');
@@ -91,6 +97,21 @@ export function CompliancePlaygroundTab() {
     return Object.keys(fields).length > 0 ? { fields } : null;
   };
 
+  useEffect(() => {
+    let cancelled = false;
+    void merchantComplianceApi.getPolicy().then(
+      (policy) => {
+        if (cancelled) return;
+        setWindowStart(policy.reachStartMinute);
+        setWindowEnd(policy.reachEndMinute);
+      },
+      () => undefined,
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const handleCheck = async () => {
     const content = buildPayloadContent();
     if (!content) {
@@ -98,14 +119,13 @@ export function CompliancePlaygroundTab() {
       return;
     }
     let scheduledAtIso: string | undefined;
-    const trimmedTime = scheduledTime.trim();
-    if (trimmedTime) {
-      const m = /^(\d{2}):(\d{2})$/.exec(trimmedTime);
-      if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) {
-        setFormError('计划触达时间格式须为 HH:mm（例如 10:30 或 22:30）');
+    if (scheduledTime) {
+      const matched = /^(\d{2}):(\d{2})$/.exec(scheduledTime);
+      if (!matched) {
+        setFormError('请选择有效的触达时间');
         return;
       }
-      scheduledAtIso = timeToAsiaShanghaiTodayIso(m[1]!, m[2]!);
+      scheduledAtIso = timeToAsiaShanghaiTodayIso(matched[1]!, matched[2]!);
     }
 
     setFormError(null);
@@ -132,6 +152,7 @@ export function CompliancePlaygroundTab() {
   const handleRewrite = async () => {
     if (!inputSnapshot) return;
     setRewriting(true);
+    setRewriteError(null);
     setFeedbackMap(new Map());
     try {
       const fieldsPayload: Record<string, string | string[]> | undefined = inputSnapshot.fields
@@ -150,7 +171,7 @@ export function CompliancePlaygroundTab() {
       });
       setRewriteResult(res);
     } catch (err) {
-      handleMerchantApiError(err);
+      setRewriteError(err instanceof Error ? err.message : '改写没有完成，请稍后重试');
     } finally {
       setRewriting(false);
     }
@@ -220,13 +241,17 @@ export function CompliancePlaygroundTab() {
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <FormField label="计划触达时间（可选，东八区）" description="输入 HH:mm 可顺带验证触达时段">
-            {(c) => (
-              <TextInput
-                {...c}
-                placeholder="例如：10:30 或 22:30"
+          <FormField
+            label="计划触达时间（可选，东八区）"
+            description={`留空则不校验发送时间。当前允许 ${formatMinuteOfDay(windowStart)}–${formatMinuteOfDay(windowEnd)}。`}
+          >
+            {() => (
+              <TimePicker
                 value={scheduledTime}
-                onChange={(e) => setScheduledTime(e.target.value)}
+                onChange={setScheduledTime}
+                minMinute={windowStart}
+                maxMinute={windowEnd}
+                ariaLabel="计划触达时间"
               />
             )}
           </FormField>
@@ -317,6 +342,7 @@ export function CompliancePlaygroundTab() {
         rewriteMode={rewriteMode}
         onRewriteModeChange={setRewriteMode}
         rewriting={rewriting}
+        rewriteError={rewriteError}
         onRunRewrite={handleRewrite}
         rewriteResult={rewriteResult}
         feedbackMap={feedbackMap}

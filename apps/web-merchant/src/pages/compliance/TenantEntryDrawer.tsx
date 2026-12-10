@@ -18,6 +18,7 @@ import {
   FormField,
   InlineCallout,
   SegmentedControl,
+  SelectInput,
   Tag,
   Text,
   TextInput,
@@ -29,6 +30,7 @@ import { handleMerchantApiError, MerchantApiError } from '../../api-client';
 import {
   merchantComplianceApi,
   type TenantWordEntryDto,
+  type WhitelistableWordDto,
 } from '../../api/compliance-api';
 import { previewUploadedFile } from '../../api/file-api';
 import { useFileUpload } from '../../hooks/use-file-upload';
@@ -82,6 +84,8 @@ export function TenantEntryDrawer({
 
   const [errors, setErrors] = useState<{ word?: string; qualificationNote?: string }>({});
   const [whitelistRejectError, setWhitelistRejectError] = useState<string | null>(null);
+  const [whitelistWords, setWhitelistWords] = useState<readonly WhitelistableWordDto[]>([]);
+  const [whitelistLoaded, setWhitelistLoaded] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const uploadQualification = useFileUpload({
@@ -119,6 +123,25 @@ export function TenantEntryDrawer({
     }
   }, [open, editing]);
 
+  useEffect(() => {
+    if (!open || !isWhitelist) return;
+    let cancelled = false;
+    setWhitelistLoaded(false);
+    void merchantComplianceApi.listWhitelistableWords().then(
+      (items) => {
+        if (!cancelled) setWhitelistWords(items);
+      },
+      (err) => {
+        if (!cancelled) handleMerchantApiError(err);
+      },
+    ).finally(() => {
+      if (!cancelled) setWhitelistLoaded(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, isWhitelist]);
+
   const handleAddPhrase = () => {
     const trimmed = phraseDraft.trim();
     if (!trimmed) return;
@@ -134,7 +157,9 @@ export function TenantEntryDrawer({
 
   const handleSubmit = async () => {
     const nextErrors: { word?: string; qualificationNote?: string } = {};
-    if (!isEdit && (word.trim().length < 1 || word.trim().length > 100)) {
+    if (!isEdit && isWhitelist && !word.trim()) {
+      nextErrors.word = '请从可持证清单中选择词条';
+    } else if (!isEdit && !isWhitelist && (word.trim().length < 1 || word.trim().length > 100)) {
       nextErrors.word = '请输入 1–100 字的词条原文';
     }
     if (isWhitelist && qualificationNote.trim().length < 1) {
@@ -186,7 +211,7 @@ export function TenantEntryDrawer({
       await onSaved();
     } catch (err) {
       if (err instanceof MerchantApiError && err.code === 'COMPLIANCE_WHITELIST_NOT_ALLOWED') {
-        setWhitelistRejectError('该词条属平台不可豁免红线或暂不支持自助加白');
+        setWhitelistRejectError(err.message);
         return;
       }
       handleMerchantApiError(err);
@@ -194,6 +219,8 @@ export function TenantEntryDrawer({
       setSubmitting(false);
     }
   };
+
+  const selectedWhitelist = whitelistWords.find((item) => item.word === word);
 
   return (
     <Drawer
@@ -224,7 +251,7 @@ export function TenantEntryDrawer({
       <div className="space-y-4">
         {isWhitelist ? (
           <InlineCallout tone="info">
-            仅平台允许持证豁免的词条可申请加白，须填写资质说明并建议上传证明材料。
+            持证白名单不是随意加词。只能选择平台已开放、并且你持有对应资质的宣称。普通产品说法直接写进文案即可；想禁用某些词，请加入企业黑名单。
           </InlineCallout>
         ) : null}
 
@@ -238,16 +265,52 @@ export function TenantEntryDrawer({
           description={isEdit ? '编辑态下词条原文不可修改，如需更换词条请删除后新建' : undefined}
           error={errors.word}
         >
-          {(c) => (
-            <TextInput
-              {...c}
-              disabled={isEdit}
-              placeholder={isWhitelist ? '例如：美白淡斑' : '例如：竞品品牌名或内部禁语'}
-              value={word}
-              onChange={(e) => setWord(e.target.value)}
-            />
-          )}
+          {(c) =>
+            isWhitelist && !isEdit ? (
+              whitelistWords.length > 0 ? (
+                <SelectInput
+                  id={c.id}
+                  aria-label="可持证词条"
+                  aria-invalid={Boolean(errors.word)}
+                  placeholder="选择可持证的宣称"
+                  value={word}
+                  options={whitelistWords.map((item) => ({
+                    value: item.word,
+                    label: `${item.word} · ${item.category}`,
+                  }))}
+                  onValueChange={(next) => {
+                    setWord(next);
+                    const picked = whitelistWords.find((item) => item.word === next);
+                    if (picked?.suggestedReplacement) setSuggestedReplacement(picked.suggestedReplacement);
+                  }}
+                />
+              ) : (
+                <Text size="label" tone="muted">
+                  {whitelistLoaded
+                    ? '你的行业目前没有开放持证豁免的词。普通说法不用加白。'
+                    : '正在读取可持证清单'}
+                </Text>
+              )
+            ) : (
+              <TextInput
+                {...c}
+                disabled={isEdit}
+                placeholder="例如：竞品品牌名或内部禁语"
+                value={word}
+                onChange={(e) => setWord(e.target.value)}
+              />
+            )
+          }
         </FormField>
+
+        {isWhitelist && !isEdit && selectedWhitelist ? (
+          <InlineCallout tone="info">
+            需要的资质：{selectedWhitelist.legalBasis}
+            {selectedWhitelist.suggestedReplacement
+              ? `。暂时没有资质时，建议改成「${selectedWhitelist.suggestedReplacement}」。`
+              : '。'}
+          </InlineCallout>
+        ) : null}
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {!isWhitelist ? (

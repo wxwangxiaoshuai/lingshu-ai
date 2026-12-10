@@ -462,7 +462,13 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
     async listDocuments(
       ctx: TenantContext,
       kbId: KbId,
-      query: { status?: KbDocumentStatus; keyword?: string; page: number; pageSize: number },
+      query: {
+        status?: KbDocumentStatus;
+        keyword?: string;
+        page: number;
+        pageSize: number;
+        contentKind?: 'material' | 'qa_batch';
+      },
     ) {
       const kb = await this.getKbDetail(ctx, kbId);
       const targetTenantId = kb.tenantId as TenantId;

@@ -14,11 +14,12 @@ import {
   PLATFORM_TENANT_ID,
   TenantIdSchema,
   TriggerKbReindexBodySchema,
+  KbSearchBodySchema,
   UpdateKbBodySchema,
   UpdateKbChunkBodySchema,
   type TenantContext,
 } from '@lingshu/shared';
-import type { KbManagementService, KbReindexService } from '@lingshu/kb';
+import type { KbManagementService, KbReindexService, KbSearchService } from '@lingshu/kb';
 import type { AuthGuards } from '../../plugins/auth-guard.js';
 
 const KbIdParamsSchema = z.object({ kbId: KbIdSchema });
@@ -40,6 +41,7 @@ export function registerAdminKbRoutes(
   deps: {
     managementService: KbManagementService;
     reindexService: KbReindexService;
+    searchService: KbSearchService;
     guards: AuthGuards;
   },
 ): void {
@@ -91,6 +93,43 @@ export function registerAdminKbRoutes(
     const { kbId, docId } = KbDocParamsSchema.parse(req.params);
     await deps.managementService.assertPlatformSharedKb(kbId);
     const data = await deps.managementService.deleteDocument(buildPlatformCtx(req), kbId, docId);
+    return ApiResult.ok(data, req.traceId);
+  });
+
+  app.get('/kb/platform/:kbId/documents/:docId/chunks', { preHandler: [kbRead] }, async (req) => {
+    const { kbId, docId } = KbDocParamsSchema.parse(req.params);
+    await deps.managementService.assertPlatformSharedKb(kbId);
+    const q = KbPaginationQuerySchema.parse(req.query);
+    const { items, total } = await deps.managementService.listDocChunks(
+      buildPlatformCtx(req),
+      kbId,
+      docId,
+      q.page,
+      q.pageSize,
+    );
+    return ApiResult.ok(PagedResult.of(items, { page: q.page, pageSize: q.pageSize, total }), req.traceId);
+  });
+
+  app.get('/kb/platform/:kbId/documents/:docId/download-url', { preHandler: [kbRead] }, async (req) => {
+    const { kbId, docId } = KbDocParamsSchema.parse(req.params);
+    await deps.managementService.assertPlatformSharedKb(kbId);
+    const data = await deps.managementService.getDocumentDownloadUrl(buildPlatformCtx(req), kbId, docId);
+    return ApiResult.ok(data, req.traceId);
+  });
+
+  app.post('/kb/platform/:kbId/sandbox/search', { preHandler: [kbRead] }, async (req) => {
+    const { kbId } = KbIdParamsSchema.parse(req.params);
+    await deps.managementService.assertPlatformSharedKb(kbId);
+    const body = KbSearchBodySchema.parse(req.body);
+    const data = await deps.searchService.searchSandbox(buildPlatformCtx(req), {
+      query: body.query,
+      kbIds: [kbId],
+      includePlatformShared: false,
+      topK: body.topK,
+      scoreThreshold: body.scoreThreshold,
+      enableRerank: body.enableRerank,
+      maxContextChars: body.maxContextChars,
+    });
     return ApiResult.ok(data, req.traceId);
   });
 

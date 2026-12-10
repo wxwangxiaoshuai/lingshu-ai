@@ -1,19 +1,41 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, MessageSquareText, Plus } from 'lucide-react';
+import { KB_DOCUMENT_STATUS_LABELS } from '@lingshu/shared/kb-labels';
 import {
+  AlertDialog,
   Button,
   DataTable,
   EmptyState,
   Pagination,
+  StatusBadge,
   Switch,
   Tag,
   Text,
   toast,
   type DataTableColumn,
 } from '@lingshu/ui';
-import { merchantKbApi, type KbParentChunkDto, type MerchantKbDto } from '../../../api/kb-api';
-import { formatDateTime, triggerBlobDownload } from '../kb-permissions';
+import { merchantKbApi, type KbDocumentDto, type KbParentChunkDto, type MerchantKbDto } from '../../../api/kb-api';
+import { formatDateTime, getDocumentStatusTone, isDocumentProcessing, triggerBlobDownload } from '../kb-permissions';
+import { useKbSilentPolling } from '../use-kb-polling';
+import { KbChunksDrawer } from './KbChunksDrawer';
 import { KbQaBatchDrawer } from './KbQaBatchDrawer';
+
+function QaAnswerText(props: { readonly text: string }) {
+  const [open, setOpen] = useState(false);
+  const long = props.text.length > 42;
+  return (
+    <div className="max-w-xl space-y-1">
+      <Text as="p" size="body" tone="muted" className={open ? undefined : 'line-clamp-2'}>
+        {props.text}
+      </Text>
+      {long ? (
+        <Button type="button" variant="text" size="sm" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+          {open ? '收起原文' : '查看原文'}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
 
 interface KbQaPanelProps {
   readonly kb: MerchantKbDto;
@@ -31,14 +53,22 @@ export function KbQaPanel(props: KbQaPanelProps) {
   const [loading, setLoading] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingChunk, setEditingChunk] = useState<KbParentChunkDto | null>(null);
+  const [batches, setBatches] = useState<readonly KbDocumentDto[]>([]);
+  const [deletingBatch, setDeletingBatch] = useState<KbDocumentDto | null>(null);
+  const [inspectBatch, setInspectBatch] = useState<KbDocumentDto | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const loadQa = useCallback(
     async (targetPage: number) => {
       setLoading(true);
       try {
-        const res = await merchantKbApi.listQa(props.kb.id, targetPage, PAGE_SIZE);
+        const [res, batchRes] = await Promise.all([
+          merchantKbApi.listQa(props.kb.id, targetPage, PAGE_SIZE),
+          merchantKbApi.listDocuments(props.kb.id, { page: 1, pageSize: 50, contentKind: 'qa_batch' }),
+        ]);
         setRows(res.items);
         setTotal(res.pagination.total);
+        setBatches(batchRes.items);
       } catch (err) {
         toast.error(err instanceof Error ? err.message : '加载 Q&A 列表失败');
       } finally {
@@ -52,6 +82,11 @@ export function KbQaPanel(props: KbQaPanelProps) {
     setPage(1);
     void loadQa(1);
   }, [props.kb.id, loadQa]);
+
+  const batchProcessing = batches.some((batch) => isDocumentProcessing(batch.status));
+  useKbSilentPolling(batchProcessing, async () => {
+    await loadQa(page);
+  });
 
   const handleToggle = useCallback(
     async (row: KbParentChunkDto, checked: boolean) => {
@@ -107,13 +142,7 @@ export function KbQaPanel(props: KbQaPanelProps) {
       {
         key: 'answer',
         header: '标准答复',
-        cell: (row) => (
-          <div className="max-w-[360px]">
-            <Text as="p" size="body" tone="muted" className="line-clamp-2">
-              {row.qaAnswer ?? row.content}
-            </Text>
-          </div>
-        ),
+        cell: (row) => <QaAnswerText text={row.qaAnswer ?? row.content} />,
       },
       {
         key: 'enabled',
@@ -164,6 +193,64 @@ export function KbQaPanel(props: KbQaPanelProps) {
     [props.canWrite, handleToggle],
   );
 
+  const batchColumns: readonly DataTableColumn<KbDocumentDto>[] = useMemo(
+    () => [
+      {
+        key: 'title',
+        header: '名称',
+        sticky: 'left',
+        cell: (row) => (
+          <Button type="button" variant="text" size="sm" onClick={() => setInspectBatch(row)}>
+            {row.title}
+          </Button>
+        ),
+      },
+      {
+        key: 'status',
+        header: '状态',
+        cell: (row) => (
+          <StatusBadge
+            tone={getDocumentStatusTone(row.status)}
+            hint={
+              row.status === 'FAILED' || row.status === 'REJECTED_UNSAFE'
+                ? row.errorMessage?.trim() || '解析没有完成，问答原文没有留存，只能删除后重新导入。'
+                : null
+            }
+          >
+            {KB_DOCUMENT_STATUS_LABELS[row.status]}
+          </StatusBadge>
+        ),
+      },
+      {
+        key: 'updatedAt',
+        header: '更新时间',
+        cell: (row) => (
+          <Text size="label" tone="muted" mono>
+            {formatDateTime(row.updatedAt)}
+          </Text>
+        ),
+      },
+      {
+        key: 'actions',
+        header: '操作',
+        sticky: 'right',
+        cell: (row) => (
+          <div className="flex items-center gap-1">
+            <Button type="button" variant="text" size="sm" onClick={() => setInspectBatch(row)}>
+              查看拆分
+            </Button>
+            {props.canWrite ? (
+              <Button type="button" variant="text" size="sm" onClick={() => setDeletingBatch(row)}>
+                删除
+              </Button>
+            ) : null}
+          </div>
+        ),
+      },
+    ],
+    [props.canWrite],
+  );
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -192,6 +279,15 @@ export function KbQaPanel(props: KbQaPanelProps) {
           </Button>
         ) : null}
       </div>
+
+      {batches.length > 0 ? (
+        <DataTable
+          label="导入记录"
+          columns={batchColumns}
+          rows={batches}
+          getRowKey={(row) => row.id}
+        />
+      ) : null}
 
       {rows.length === 0 && !loading ? (
         <EmptyState
@@ -234,6 +330,15 @@ export function KbQaPanel(props: KbQaPanelProps) {
         />
       ) : null}
 
+      <KbChunksDrawer
+        open={Boolean(inspectBatch)}
+        onOpenChange={(open) => {
+          if (!open) setInspectBatch(null);
+        }}
+        kbId={props.kb.id}
+        doc={inspectBatch}
+        canWrite={false}
+      />
       <KbQaBatchDrawer
         open={drawerOpen}
         onOpenChange={setDrawerOpen}
@@ -242,6 +347,30 @@ export function KbQaPanel(props: KbQaPanelProps) {
         onSaved={() => {
           props.onStatsChanged();
           void loadQa(1);
+        }}
+      />
+      <AlertDialog
+        open={Boolean(deletingBatch)}
+        onOpenChange={(open) => {
+          if (!open) setDeletingBatch(null);
+        }}
+        tone="danger"
+        title="删除这条导入记录"
+        description={`删除「${deletingBatch?.title ?? ''}」后，可以重新导入。已经拆开并保留的标准问答不会被一起删掉。`}
+        confirmLabel="确认删除"
+        loading={deleting}
+        onConfirm={() => {
+          if (!deletingBatch) return;
+          setDeleting(true);
+          void merchantKbApi
+            .deleteDocument(props.kb.id, deletingBatch.id)
+            .then(() => {
+              toast.success('已删除这条导入');
+              setDeletingBatch(null);
+              void loadQa(page);
+            })
+            .catch((err: unknown) => toast.error(err instanceof Error ? err.message : '删除失败'))
+            .finally(() => setDeleting(false));
         }}
       />
     </div>

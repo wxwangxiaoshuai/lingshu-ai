@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Globe, Plus, RefreshCw, Upload } from 'lucide-react';
+import { ArrowLeft, Globe, RefreshCw, Upload } from 'lucide-react';
 import type { KbId, KbStatus } from '@lingshu/shared';
 import {
   KB_DOCUMENT_STATUS_LABELS,
@@ -11,7 +11,6 @@ import {
   Button,
   Card,
   DataTable,
-  Divider,
   EmptyState,
   FormField,
   Modal,
@@ -20,7 +19,6 @@ import {
   SegmentedControl,
   SelectInput,
   StatusBadge,
-  Surface,
   Switch,
   Tag,
   Text,
@@ -43,6 +41,9 @@ import {
   isAdminDocProcessing,
   useAdminSilentPolling,
 } from '../kb-admin-helpers';
+import { AdminDocChunksDrawer } from './AdminDocChunksDrawer';
+import { AdminKbSandboxPanel } from './AdminKbSandboxPanel';
+import { AdminPlatformKbList } from './AdminPlatformKbList';
 import { AdminPlatformUploadDrawer } from './AdminPlatformUploadDrawer';
 import { AdminReindexDrawer } from './AdminReindexDrawer';
 
@@ -52,12 +53,36 @@ interface AdminPlatformKbTabProps {
 
 const PAGE_SIZE = 10;
 
+function failureHint(status: string, errorMessage: string | null): string | null {
+  if (status !== 'FAILED' && status !== 'REJECTED_UNSAFE') return null;
+  return errorMessage?.trim() || '解析没有完成，请重试。';
+}
+
+/** 标准答复默认两行，点蓝色文字才展开全文 */
+function QaAnswerText(props: { readonly text: string }) {
+  const [open, setOpen] = useState(false);
+  const long = props.text.length > 42;
+  return (
+    <div className="max-w-xl space-y-1">
+      <Text as="p" size="body" tone="muted" className={open ? undefined : 'line-clamp-2'}>
+        {props.text}
+      </Text>
+      {long ? (
+        <Button type="button" variant="text" size="sm" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+          {open ? '收起原文' : '查看原文'}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 /** 管理端 Tab 1：平台官方行业知识库维护（草稿/已发布/已归档 + 文档/Q&A 列表与上传微调） */
 export function AdminPlatformKbTab(props: AdminPlatformKbTabProps) {
   const [kbs, setKbs] = useState<readonly AdminPlatformKbDto[]>([]);
   const [selectedKbId, setSelectedKbId] = useState<KbId | null>(null);
   const [loadingKbs, setLoadingKbs] = useState(true);
-  const [subView, setSubView] = useState<'DOCS' | 'QA'>('DOCS');
+  const [subView, setSubView] = useState<'DOCS' | 'QA' | 'SANDBOX'>('DOCS');
+  const [inspectDoc, setInspectDoc] = useState<AdminPlatformDocDto | null>(null);
 
   const [docs, setDocs] = useState<readonly AdminPlatformDocDto[]>([]);
   const [docsTotal, setDocsTotal] = useState(0);
@@ -65,6 +90,7 @@ export function AdminPlatformKbTab(props: AdminPlatformKbTabProps) {
   const [qaList, setQaList] = useState<readonly AdminPlatformQaDto[]>([]);
   const [qaTotal, setQaTotal] = useState(0);
   const [qaPage, setQaPage] = useState(1);
+  const [qaBatches, setQaBatches] = useState<readonly AdminPlatformDocDto[]>([]);
   const [loadingDetail, setLoadingDetail] = useState(false);
 
   const [kbModalOpen, setKbModalOpen] = useState(false);
@@ -90,7 +116,7 @@ export function AdminPlatformKbTab(props: AdminPlatformKbTabProps) {
       setSelectedKbId((curr) => {
         const next = preferredId ?? curr;
         if (next && list.some((k) => k.id === next)) return next;
-        return list[0]?.id ?? null;
+        return null;
       });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '加载平台官方库失败');
@@ -111,15 +137,23 @@ export function AdminPlatformKbTab(props: AdminPlatformKbTabProps) {
       if (!opts.silent) setLoadingDetail(true);
       try {
         if (opts.view === 'DOCS') {
-          const res = await adminKbApi.listPlatformDocuments(opts.kbId, { page: opts.page, pageSize: PAGE_SIZE });
+          const res = await adminKbApi.listPlatformDocuments(opts.kbId, {
+            page: opts.page,
+            pageSize: PAGE_SIZE,
+            contentKind: 'material',
+          });
           if (seq !== seqRef.current) return;
           setDocs(res.items);
           setDocsTotal(res.pagination.total);
         } else {
-          const res = await adminKbApi.listPlatformQa(opts.kbId, opts.page, PAGE_SIZE);
+          const [res, batches] = await Promise.all([
+            adminKbApi.listPlatformQa(opts.kbId, opts.page, PAGE_SIZE),
+            adminKbApi.listPlatformDocuments(opts.kbId, { page: 1, pageSize: 50, contentKind: 'qa_batch' }),
+          ]);
           if (seq !== seqRef.current) return;
           setQaList(res.items);
           setQaTotal(res.pagination.total);
+          setQaBatches(batches.items);
         }
       } catch (err) {
         if (!opts.silent && seq === seqRef.current) {
@@ -133,19 +167,24 @@ export function AdminPlatformKbTab(props: AdminPlatformKbTabProps) {
   );
 
   useEffect(() => {
-    if (!selectedKbId) return;
+    if (!selectedKbId || subView === 'SANDBOX') return;
     const p = subView === 'DOCS' ? docPage : qaPage;
     void loadDetail({ kbId: selectedKbId, view: subView, page: p });
   }, [selectedKbId, subView, docPage, qaPage, loadDetail]);
 
-  const hasProcessing = useMemo(
-    () => subView === 'DOCS' && docs.some((d) => isAdminDocProcessing(d.status)),
-    [subView, docs],
-  );
+  const hasProcessing = useMemo(() => {
+    if (subView === 'DOCS') return docs.some((d) => isAdminDocProcessing(d.status));
+    return qaBatches.some((d) => isAdminDocProcessing(d.status));
+  }, [subView, docs, qaBatches]);
 
-  useAdminSilentPolling(Boolean(selectedKbId) && hasProcessing, async () => {
-    if (!selectedKbId) return;
-    await loadDetail({ kbId: selectedKbId, view: 'DOCS', page: docPage, silent: true });
+  useAdminSilentPolling(Boolean(selectedKbId) && subView !== 'SANDBOX' && hasProcessing, async () => {
+    if (!selectedKbId || subView === 'SANDBOX') return;
+    await loadDetail({
+      kbId: selectedKbId,
+      view: subView,
+      page: subView === 'DOCS' ? docPage : qaPage,
+      silent: true,
+    });
   });
 
   const openKbModal = (kb: AdminPlatformKbDto | null) => {
@@ -204,7 +243,9 @@ export function AdminPlatformKbTab(props: AdminPlatformKbTabProps) {
       toast.success('官方文档已删除');
       setDeletingDoc(null);
       await loadKbs(selectedKbId);
-      await loadDetail({ kbId: selectedKbId, view: 'DOCS', page: docPage });
+      const view = subView === 'SANDBOX' ? 'QA' : subView;
+      await loadDetail({ kbId: selectedKbId, view, page: view === 'DOCS' ? docPage : qaPage });
+      if (inspectDoc?.id === deletingDoc.id) setInspectDoc(null);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '删除失败');
     } finally {
@@ -212,57 +253,139 @@ export function AdminPlatformKbTab(props: AdminPlatformKbTabProps) {
     }
   };
 
+  const openOriginal = (doc: AdminPlatformDocDto) => {
+    if (!selectedKbId) return;
+    void adminKbApi
+      .getPlatformDocumentDownloadUrl(selectedKbId, doc.id)
+      .then((res) => window.open(res.downloadUrl, '_blank', 'noopener,noreferrer'))
+      .catch((err: unknown) => toast.error(err instanceof Error ? err.message : '原件预览失败'));
+  };
+
   const docColumns: readonly DataTableColumn<AdminPlatformDocDto>[] = [
-    { key: 'title', header: '文档标题', sticky: 'left', cell: (r) => <Text size="body" weight="medium">{r.title}</Text> },
+    {
+      key: 'title',
+      header: '文档标题',
+      sticky: 'left',
+      cell: (r) => (
+        <Button type="button" variant="text" size="sm" onClick={() => setInspectDoc(r)}>
+          {r.title}
+        </Button>
+      ),
+    },
     { key: 'sourceType', header: '来源', cell: (r) => <Tag tone="gray">{KB_SOURCE_TYPE_LABELS[r.sourceType]}</Tag> },
     {
       key: 'status',
       header: '状态',
-      cell: (r) => <StatusBadge tone={getAdminDocStatusTone(r.status)}>{KB_DOCUMENT_STATUS_LABELS[r.status]}</StatusBadge>,
+      cell: (r) => (
+        <StatusBadge
+          tone={getAdminDocStatusTone(r.status)}
+          hint={failureHint(r.status, r.errorMessage)}
+        >
+          {KB_DOCUMENT_STATUS_LABELS[r.status]}
+        </StatusBadge>
+      ),
     },
     { key: 'size', header: '大小', numeric: true, cell: (r) => <Text size="label" tone="muted" mono>{formatBytes(r.fileSizeBytes)}</Text> },
     { key: 'updatedAt', header: '更新时间', cell: (r) => <Text size="label" tone="muted" mono>{formatDateTime(r.updatedAt)}</Text> },
-    ...(props.canManage
-      ? [
-          {
-            key: 'actions',
-            header: '操作',
-            sticky: 'right' as const,
-            cell: (r: AdminPlatformDocDto) => (
-              <div className="flex items-center gap-1">
-                {canRetryAdminDoc(r) ? (
-                  <Button
-                    type="button"
-                    variant="text"
-                    size="sm"
-                    onClick={() =>
-                      void adminKbApi
-                        .retryPlatformDocument(selectedKbId!, r.id)
-                        .then(() => {
-                          toast.success('已重新提交解析');
-                          void loadDetail({ kbId: selectedKbId!, view: 'DOCS', page: docPage, silent: true });
-                        })
-                        .catch((err: unknown) => {
-                          toast.error(err instanceof Error ? err.message : '重试失败');
-                        })
-                    }
-                  >
-                    重试
-                  </Button>
-                ) : null}
-                <Button type="button" variant="text" size="sm" onClick={() => setDeletingDoc(r)}>
-                  删除
-                </Button>
-              </div>
-            ),
-          },
-        ]
-      : []),
+    {
+      key: 'actions',
+      header: '操作',
+      sticky: 'right' as const,
+      cell: (r: AdminPlatformDocDto) => (
+        <div className="flex items-center gap-1">
+          <Button type="button" variant="text" size="sm" onClick={() => setInspectDoc(r)}>
+            查看拆分
+          </Button>
+          {r.sourceType === 'FILE' || r.sourceType === 'IMAGE' ? (
+            <Button type="button" variant="text" size="sm" onClick={() => openOriginal(r)}>
+              预览原件
+            </Button>
+          ) : null}
+          {props.canManage && canRetryAdminDoc(r) ? (
+            <Button
+              type="button"
+              variant="text"
+              size="sm"
+              onClick={() =>
+                void adminKbApi
+                  .retryPlatformDocument(selectedKbId!, r.id)
+                  .then(() => {
+                    toast.success('已重新提交解析');
+                    void loadDetail({ kbId: selectedKbId!, view: 'DOCS', page: docPage, silent: true });
+                  })
+                  .catch((err: unknown) => {
+                    toast.error(err instanceof Error ? err.message : '重试失败');
+                  })
+              }
+            >
+              重试
+            </Button>
+          ) : null}
+          {props.canManage ? (
+            <Button type="button" variant="text" size="sm" onClick={() => setDeletingDoc(r)}>
+              删除
+            </Button>
+          ) : null}
+        </div>
+      ),
+    },
+  ];
+
+  const batchColumns: readonly DataTableColumn<AdminPlatformDocDto>[] = [
+    {
+      key: 'title',
+      header: '名称',
+      sticky: 'left',
+      cell: (r) => (
+        <Button type="button" variant="text" size="sm" onClick={() => setInspectDoc(r)}>
+          {r.title}
+        </Button>
+      ),
+    },
+    {
+      key: 'status',
+      header: '状态',
+      cell: (r) => (
+        <StatusBadge tone={getAdminDocStatusTone(r.status)} hint={failureHint(r.status, r.errorMessage)}>
+          {KB_DOCUMENT_STATUS_LABELS[r.status]}
+        </StatusBadge>
+      ),
+    },
+    {
+      key: 'updatedAt',
+      header: '更新时间',
+      cell: (r) => (
+        <Text size="label" tone="muted" mono>
+          {formatDateTime(r.updatedAt)}
+        </Text>
+      ),
+    },
+    {
+      key: 'actions',
+      header: '操作',
+      sticky: 'right',
+      cell: (r) => (
+        <div className="flex items-center gap-1">
+          <Button type="button" variant="text" size="sm" onClick={() => setInspectDoc(r)}>
+            查看拆分
+          </Button>
+          {props.canManage ? (
+            <Button type="button" variant="text" size="sm" onClick={() => setDeletingDoc(r)}>
+              删除
+            </Button>
+          ) : null}
+        </div>
+      ),
+    },
   ];
 
   const qaColumns: readonly DataTableColumn<AdminPlatformQaDto>[] = [
     { key: 'q', header: '标准问', sticky: 'left', cell: (r) => <Text size="body" weight="medium">{r.qaQuestion ?? '—'}</Text> },
-    { key: 'a', header: '标准答复', cell: (r) => <Text size="body" tone="muted" className="line-clamp-2">{r.qaAnswer ?? r.content}</Text> },
+    {
+      key: 'a',
+      header: '标准答复',
+      cell: (r) => <QaAnswerText text={r.qaAnswer ?? r.content} />,
+    },
     {
       key: 'enabled',
       header: '参与检索',
@@ -346,52 +469,28 @@ export function AdminPlatformKbTab(props: AdminPlatformKbTabProps) {
   }
 
   return (
-    <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
-      <Surface tone="plain" radius="lg" border="hairline" padding="sm" className="flex w-full shrink-0 flex-col gap-3 lg:w-[260px]">
-        <div className="flex items-center justify-between gap-2 px-1">
-          <Text size="body" weight="semibold">官方行业库</Text>
-          {props.canManage ? (
-            <Button type="button" variant="secondary" size="sm" onClick={() => openKbModal(null)}>
-              <Plus className="size-3.5" aria-hidden="true" />
-              新建
-            </Button>
-          ) : null}
-        </div>
-        <Divider />
-        <div className="space-y-1">
-          {kbs.map((kb) => {
-            const active = kb.id === selectedKbId;
-            return (
-              <Surface key={kb.id} tone={active ? 'selected' : 'plain'} radius="md" border={active ? 'hairline' : 'none'} padding="none" className="px-2 py-1.5">
-                <Button
-                  type="button"
-                  variant="text"
-                  size="sm"
-                  className="h-auto w-full justify-start px-1 py-0.5 text-left"
-                  onClick={() => {
-                    setSelectedKbId(kb.id);
-                    setDocPage(1);
-                    setQaPage(1);
-                  }}
-                >
-                  <div className="min-w-0 flex-1 space-y-0.5">
-                    <div className="flex items-center justify-between gap-1.5">
-                      <Text size="body" weight={active ? 'semibold' : 'medium'} truncate>{kb.name}</Text>
-                      <Tag tone={kb.status === 'PUBLISHED' ? 'green' : kb.status === 'ARCHIVED' ? 'gray' : 'blue'}>
-                        {KB_PLATFORM_STATUS_LABELS[kb.status]}
-                      </Tag>
-                    </div>
-                    <Text size="label" tone="muted" mono>{kb.docCount} 篇 · {kb.id}</Text>
-                  </div>
-                </Button>
-              </Surface>
-            );
-          })}
-        </div>
-      </Surface>
+    <div className="space-y-4">
+      {selectedKb ? (
+        <Button type="button" variant="text" size="sm" onClick={() => setSelectedKbId(null)}>
+          <ArrowLeft className="size-3.5" aria-hidden="true" />
+          返回行业库列表
+        </Button>
+      ) : (
+        <AdminPlatformKbList
+          kbs={kbs}
+          canManage={props.canManage}
+          onOpen={(kb) => {
+            setSelectedKbId(kb.id);
+            setDocPage(1);
+            setQaPage(1);
+            setSubView('DOCS');
+          }}
+          onCreate={() => openKbModal(null)}
+        />
+      )}
 
       {selectedKb ? (
-        <Card className="min-w-0 flex-1 space-y-4">
+        <Card className="min-w-0 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
@@ -401,7 +500,10 @@ export function AdminPlatformKbTab(props: AdminPlatformKbTabProps) {
                 </StatusBadge>
                 {selectedKb.bizScope ? <Tag tone="blue">{selectedKb.bizScope}</Tag> : null}
               </div>
-              {selectedKb.description ? <Text as="p" size="label" tone="muted">{selectedKb.description}</Text> : null}
+              <Text as="p" size="label" tone="muted">
+                {selectedKb.docCount} 份文档 · {selectedKb.chunkCount} 条切片
+                {selectedKb.description ? ` · ${selectedKb.description}` : ''}
+              </Text>
             </div>
             {props.canManage ? (
               <div className="flex flex-wrap items-center gap-2">
@@ -419,26 +521,36 @@ export function AdminPlatformKbTab(props: AdminPlatformKbTabProps) {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <SegmentedControl
-                aria-label="切换文档与官方 Q&A"
+                aria-label="切换资料、问答和试跑"
                 value={subView}
-                onValueChange={(v) => setSubView(v as 'DOCS' | 'QA')}
+                onValueChange={(v) => setSubView(v as 'DOCS' | 'QA' | 'SANDBOX')}
                 options={[
-                  { value: 'DOCS', label: '官方文档' },
-                  { value: 'QA', label: '标准 Q&A' },
+                  { value: 'DOCS', label: '资料文档' },
+                  { value: 'QA', label: '标准问答' },
+                  { value: 'SANDBOX', label: '召回试跑' },
                 ]}
               />
-              <Button
-                type="button"
-                variant="text"
-                size="sm"
-                onClick={() => void loadDetail({ kbId: selectedKb.id, view: subView, page: subView === 'DOCS' ? docPage : qaPage })}
-              >
-                <RefreshCw className="size-3.5" aria-hidden="true" />
-                刷新
-              </Button>
+              {subView !== 'SANDBOX' ? (
+                <Button
+                  type="button"
+                  variant="text"
+                  size="sm"
+                  onClick={() => {
+                    const view = subView === 'QA' ? 'QA' : 'DOCS';
+                    void loadDetail({
+                      kbId: selectedKb.id,
+                      view,
+                      page: view === 'DOCS' ? docPage : qaPage,
+                    });
+                  }}
+                >
+                  <RefreshCw className="size-3.5" aria-hidden="true" />
+                  刷新
+                </Button>
+              ) : null}
             </div>
 
-            {props.canManage ? (
+            {props.canManage && subView !== 'SANDBOX' ? (
               <Button
                 type="button"
                 variant="primary"
@@ -449,21 +561,32 @@ export function AdminPlatformKbTab(props: AdminPlatformKbTabProps) {
                 }}
               >
                 <Upload className="size-4" aria-hidden="true" />
-                {subView === 'QA' ? '录入官方 Q&A' : '上传官方资料'}
+                {subView === 'QA' ? '录入标准问答' : '上传资料文档'}
               </Button>
             ) : null}
           </div>
 
+          {subView !== 'SANDBOX' ? (
+            <Text as="p" size="label" tone="muted">
+              {subView === 'DOCS'
+                ? '手册和长文在这里。点标题可以查看拆分后的片段。'
+                : '上面是每次上传的导入记录，下面是已经拆开、可以检索的标准问答。'}
+            </Text>
+          ) : null}
+
           {subView === 'DOCS' ? (
             <>
-              <DataTable label="平台官方文档列表" columns={docColumns} rows={docs} getRowKey={(r) => r.id} loading={loadingDetail} emptyText="暂无官方文档" />
+              <DataTable label="资料文档列表" columns={docColumns} rows={docs} getRowKey={(r) => r.id} loading={loadingDetail} emptyText="暂无资料文档" />
               {docsTotal > PAGE_SIZE ? <Pagination page={docPage} pageSize={PAGE_SIZE} total={docsTotal} onPageChange={setDocPage} /> : null}
             </>
-          ) : (
+          ) : subView === 'QA' ? (
             <>
-              <DataTable label="平台官方 Q&A 列表" columns={qaColumns} rows={qaList} getRowKey={(r) => r.id} loading={loadingDetail} emptyText="暂无官方标准 Q&A" />
+              <DataTable label="导入记录" columns={batchColumns} rows={qaBatches} getRowKey={(r) => r.id} loading={loadingDetail} emptyText="还没有导入记录" />
+              <DataTable label="标准问答列表" columns={qaColumns} rows={qaList} getRowKey={(r) => r.id} loading={loadingDetail} emptyText="暂无标准问答" />
               {qaTotal > PAGE_SIZE ? <Pagination page={qaPage} pageSize={PAGE_SIZE} total={qaTotal} onPageChange={setQaPage} /> : null}
             </>
+          ) : (
+            <AdminKbSandboxPanel kbId={selectedKb.id} kbName={selectedKb.name} />
           )}
         </Card>
       ) : null}
@@ -512,7 +635,8 @@ export function AdminPlatformKbTab(props: AdminPlatformKbTabProps) {
             editingQa={editingQa}
             onSubmitted={() => {
               void loadKbs(selectedKb.id);
-              void loadDetail({ kbId: selectedKb.id, view: subView, page: 1 });
+              const view = subView === 'QA' ? 'QA' : 'DOCS';
+              void loadDetail({ kbId: selectedKb.id, view, page: 1 });
             }}
           />
           <AdminReindexDrawer
@@ -524,6 +648,15 @@ export function AdminPlatformKbTab(props: AdminPlatformKbTabProps) {
           />
         </>
       ) : null}
+
+      <AdminDocChunksDrawer
+        open={Boolean(inspectDoc)}
+        onOpenChange={(open) => {
+          if (!open) setInspectDoc(null);
+        }}
+        kbId={selectedKbId}
+        doc={inspectDoc}
+      />
 
       <AlertDialog
         open={Boolean(deletingDoc)}

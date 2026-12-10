@@ -4,9 +4,13 @@ import type { FileId, KbId, KbImageParseMode, KbQaItemInput } from '@lingshu/sha
 import {
   KB_BROWSER_CONSTANTS,
   KB_IMAGE_PARSE_MODE_LABELS,
+  KB_QA_IMPORT_CSV_FILENAME,
+  KB_QA_IMPORT_JSON_FILENAME,
   buildKbQaImportCsvTemplate,
   buildKbQaImportJsonTemplate,
   parseKbQaImportCsv,
+  previewKbQaImport,
+  prettyKbQaImportJson,
   validateKbQaImportRecords,
 } from '@lingshu/shared/kb-labels';
 import {
@@ -17,6 +21,7 @@ import {
   FormField,
   InlineCallout,
   LocalFilePicker,
+  QaImportPreview,
   RadioGroup,
   SegmentedControl,
   Switch,
@@ -71,6 +76,8 @@ export function AdminPlatformUploadDrawer(props: AdminPlatformUploadDrawerProps)
   const [pickedFileName, setPickedFileName] = useState<string | null>(null);
   const [errors, setErrors] = useState<readonly string[]>([]);
   const [submitting, setSubmitting] = useState(false);
+  const [itemOverrides, setItemOverrides] = useState<readonly KbQaItemInput[] | null>(null);
+  const [showSource, setShowSource] = useState(false);
 
   useEffect(() => {
     if (!props.open) return;
@@ -95,8 +102,14 @@ export function AdminPlatformUploadDrawer(props: AdminPlatformUploadDrawerProps)
     setAnswer('');
     setBatchFormat('json');
     setBatchRaw('');
+    setItemOverrides(null);
+    setShowSource(false);
     setRange({ from: null, to: null });
   }, [props.open, props.initialMode, props.editingQa]);
+
+  useEffect(() => {
+    setItemOverrides(null);
+  }, [batchRaw, batchFormat]);
 
   const handleUpload = async (
     file: File,
@@ -116,12 +129,35 @@ export function AdminPlatformUploadDrawer(props: AdminPlatformUploadDrawerProps)
   const handleFilePicked = async (file: File) => {
     setPickedFileName(file.name);
     setErrors([]);
-    if (file.name.toLowerCase().endsWith('.csv')) setBatchFormat('csv');
-    else if (file.name.toLowerCase().endsWith('.json')) setBatchFormat('json');
-    setBatchRaw(await file.text());
+    const text = await file.text();
+    setBatchRaw(batchFormat === 'json' ? prettyKbQaImportJson(text) : text);
+  };
+
+  const switchBatchFormat = (next: 'json' | 'csv') => {
+    setBatchFormat(next);
+    if (!pickedFileName) return;
+    const lowerName = pickedFileName.toLowerCase();
+    const matches = next === 'json' ? lowerName.endsWith('.json') : lowerName.endsWith('.csv');
+    if (!matches) {
+      setPickedFileName(null);
+      setBatchRaw('');
+      setErrors([]);
+    }
   };
 
   const parseBatchQa = (): KbQaItemInput[] | null => {
+    if (itemOverrides) {
+      const invalid = itemOverrides.findIndex((item) => !item.question.trim() || !item.answer.trim());
+      if (invalid >= 0) {
+        setErrors([`第 ${invalid + 1} 条的标准问和标准答都不能空。`]);
+        return null;
+      }
+      return itemOverrides.map((item) => ({
+        ...item,
+        question: item.question.trim(),
+        answer: item.answer.trim(),
+      }));
+    }
     const trimmed = batchRaw.trim();
     if (!trimmed) {
       setErrors(['请上传 JSON/CSV 文件或粘贴导入内容。']);
@@ -342,7 +378,7 @@ export function AdminPlatformUploadDrawer(props: AdminPlatformUploadDrawerProps)
               <SegmentedControl
                 aria-label="选择批量导入格式"
                 value={batchFormat}
-                onValueChange={(v) => setBatchFormat(v as 'json' | 'csv')}
+                onValueChange={(v) => switchBatchFormat(v as 'json' | 'csv')}
                 options={[
                   { value: 'json', label: 'JSON 格式' },
                   { value: 'csv', label: 'CSV 格式' },
@@ -356,7 +392,7 @@ export function AdminPlatformUploadDrawer(props: AdminPlatformUploadDrawerProps)
                   onClick={() =>
                     triggerBlobDownload(
                       new Blob([buildKbQaImportJsonTemplate()], { type: 'application/json;charset=utf-8' }),
-                      'kb-qa-import-template.json',
+                      KB_QA_IMPORT_JSON_FILENAME,
                     )
                   }
                 >
@@ -370,7 +406,7 @@ export function AdminPlatformUploadDrawer(props: AdminPlatformUploadDrawerProps)
                   onClick={() =>
                     triggerBlobDownload(
                       new Blob([buildKbQaImportCsvTemplate()], { type: 'text/csv;charset=utf-8' }),
-                      'kb-qa-import-template.csv',
+                      KB_QA_IMPORT_CSV_FILENAME,
                     )
                   }
                 >
@@ -383,9 +419,13 @@ export function AdminPlatformUploadDrawer(props: AdminPlatformUploadDrawerProps)
               {(control) => <TextInput {...control} value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />}
             </FormField>
             <LocalFilePicker
-              label="选择本地模板文件（可选）"
-              hint="支持 .json 或 .csv 文件"
-              accept={['.json', 'application/json', '.csv', 'text/csv']}
+              label={batchFormat === 'json' ? '选择 JSON 文件（可选）' : '选择 CSV 文件（可选）'}
+              hint={batchFormat === 'json' ? '只能选择 .json 文件' : '只能选择 .csv 文件'}
+              accept={
+                batchFormat === 'json'
+                  ? ['.json', 'application/json']
+                  : ['.csv', 'text/csv', 'application/vnd.ms-excel']
+              }
               selectedFileName={pickedFileName}
               onSelect={(f) => void handleFilePicked(f)}
               onClear={() => {
@@ -393,17 +433,53 @@ export function AdminPlatformUploadDrawer(props: AdminPlatformUploadDrawerProps)
                 setBatchRaw('');
               }}
             />
-            <FormField label={batchFormat === 'csv' ? 'CSV 内容' : 'JSON 数组内容'}>
-              {(control) => (
-                <Textarea
-                  {...control}
-                  value={batchRaw}
-                  rows={8}
-                  placeholder={batchFormat === 'csv' ? 'question,similar_questions,answer\n…' : '[{"question": "…", "answer": "…"}]'}
-                  onChange={(e) => setBatchRaw(e.target.value)}
-                />
-              )}
-            </FormField>
+            {batchRaw.trim() ? (
+              <QaImportPreview
+                items={itemOverrides ?? previewKbQaImport(batchRaw, batchFormat).items}
+                onItemsChange={(next) =>
+                  setItemOverrides(
+                    next.map((item) => ({
+                      question: item.question,
+                      similarQuestions: [...(item.similarQuestions ?? [])],
+                      answer: item.answer,
+                      attachmentFileIds: [],
+                      effectiveFrom: item.effectiveFrom ?? null,
+                      expiresAt: item.expiresAt ?? null,
+                    })),
+                  )
+                }
+              />
+            ) : null}
+            <Button type="button" variant="text" size="sm" aria-expanded={showSource} onClick={() => setShowSource((v) => !v)}>
+              {showSource ? '收起全部原文' : '查看全部原文'}
+            </Button>
+            {showSource ? (
+              <FormField
+                label={batchFormat === 'csv' ? '表格原文' : 'JSON 原文'}
+                description={
+                  batchFormat === 'csv'
+                    ? '表头使用标准问、相似问法、标准答。相似问用 | 分隔，日期写成 2026-06-01。改原文后，上面的逐条修改会按新内容重来。'
+                    : '每条包含标准问、标准答。日期写成 2026-06-01。改原文后，上面的逐条修改会按新内容重来。'
+                }
+              >
+                {(control) => (
+                  <Textarea
+                    {...control}
+                    value={batchRaw}
+                    rows={8}
+                    placeholder={
+                      batchFormat === 'csv'
+                        ? '标准问,相似问法,标准答\n门店几点营业,你们几点开门,每日 09:30 至 21:30'
+                        : '[\n  { "标准问": "门店几点营业？", "标准答": "每日 09:30 至 21:30。" }\n]'
+                    }
+                    onChange={(e) => setBatchRaw(e.target.value)}
+                    onBlur={() => {
+                      if (batchFormat === 'json' && batchRaw.trim()) setBatchRaw(prettyKbQaImportJson(batchRaw));
+                    }}
+                  />
+                )}
+              </FormField>
+            ) : null}
           </>
         ) : (
           <>

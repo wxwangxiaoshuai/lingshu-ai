@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  Accordion, Breadcrumb, ChartDistributionBar, ChartTrend, DataTable, Pagination, ScrollArea, StatCard, Tabs, Tag, Topbar, Text,
+  Accordion, Breadcrumb, ChartDistributionBar, ChartTrend, DataTable, Pagination, QaImportPreview, ScrollArea, StatCard, Tabs, Tag, Topbar, Text,
   type DataTableColumn, type SortState,
 } from '@lingshu/ui';
 import { Users, Wallet } from 'lucide-react';
@@ -85,6 +85,19 @@ export function DataSection() {
             <Text as="div" tone="muted">第 4 行滚动内容示例</Text>
           </div>
         </ScrollArea>
+      </Specimen>
+      <Specimen label="问答导入预览（QaImportPreview）">
+        <QaImportPreview
+          items={[
+            {
+              question: '门店几点营业？',
+              similarQuestions: ['你们几点开门'],
+              answer: '每日 09:30 至 21:30 营业。',
+              effectiveFrom: '2026-06-01T00:00:00+08:00',
+              expiresAt: null,
+            },
+          ]}
+        />
       </Specimen>
     </Section>
   );

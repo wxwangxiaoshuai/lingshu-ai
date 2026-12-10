@@ -169,7 +169,14 @@ export function AdminTenantOpsTab(props: AdminTenantOpsTabProps) {
         key: 'status',
         header: '状态',
         cell: (row) => (
-          <StatusBadge tone={getAdminDocStatusTone(row.status)}>
+          <StatusBadge
+            tone={getAdminDocStatusTone(row.status)}
+            hint={
+              row.status === 'FAILED' || row.status === 'REJECTED_UNSAFE'
+                ? row.errorMessage?.trim() || '解析没有完成，请重试。'
+                : null
+            }
+          >
             {KB_DOCUMENT_STATUS_LABELS[row.status]}
           </StatusBadge>
         ),

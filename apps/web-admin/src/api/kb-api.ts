@@ -6,8 +6,10 @@ import type {
   CreatePlatformKbBody,
   KbDocumentId,
   KbDocumentStatus,
+  KbChunkType,
   KbId,
   KbParentChunkId,
+  KbSearchOutputDto,
   KbReindexBillingOwner,
   KbReindexJobId,
   KbReindexStatus,
@@ -51,6 +53,17 @@ export interface AdminPlatformDocDto {
   readonly errorCode: string | null;
   readonly errorMessage: string | null;
   readonly updatedAt: string;
+}
+
+export interface AdminDocChunkDto {
+  readonly id: string;
+  readonly chunkType: KbChunkType;
+  readonly sectionPath: readonly string[];
+  readonly pageStart: number | null;
+  readonly content: string;
+  readonly qaQuestion: string | null;
+  readonly qaAnswer: string | null;
+  readonly isEnabled: boolean;
 }
 
 export interface AdminPlatformQaDto {
@@ -103,11 +116,18 @@ export const adminKbApi = {
 
   listPlatformDocuments(
     kbId: KbId,
-    q: { page: number; pageSize: number; status?: KbDocumentStatus; keyword?: string },
+    q: {
+      page: number;
+      pageSize: number;
+      status?: KbDocumentStatus;
+      keyword?: string;
+      contentKind?: 'material' | 'qa_batch';
+    },
   ): Promise<PagedResult<AdminPlatformDocDto>> {
     const params = new URLSearchParams({ page: String(q.page), pageSize: String(q.pageSize) });
     if (q.status) params.set('status', q.status);
     if (q.keyword?.trim()) params.set('keyword', q.keyword.trim());
+    if (q.contentKind) params.set('contentKind', q.contentKind);
     return adminFetch(`${BASE}/platform/${encodeURIComponent(kbId)}/documents?${params.toString()}`);
   },
 
@@ -123,6 +143,37 @@ export const adminKbApi = {
       `${BASE}/platform/${encodeURIComponent(kbId)}/documents/${encodeURIComponent(docId)}`,
       { method: 'DELETE' },
     );
+  },
+
+  listPlatformDocChunks(
+    kbId: KbId,
+    docId: KbDocumentId,
+    page: number,
+    pageSize: number,
+  ): Promise<PagedResult<AdminDocChunkDto>> {
+    const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+    return adminFetch(
+      `${BASE}/platform/${encodeURIComponent(kbId)}/documents/${encodeURIComponent(docId)}/chunks?${params.toString()}`,
+    );
+  },
+
+  getPlatformDocumentDownloadUrl(
+    kbId: KbId,
+    docId: KbDocumentId,
+  ): Promise<{ readonly downloadUrl: string; readonly expiresAt: string }> {
+    return adminFetch(
+      `${BASE}/platform/${encodeURIComponent(kbId)}/documents/${encodeURIComponent(docId)}/download-url`,
+    );
+  },
+
+  searchPlatformSandbox(
+    kbId: KbId,
+    body: { readonly query: string; readonly topK?: number; readonly enableRerank?: boolean },
+  ): Promise<KbSearchOutputDto> {
+    return adminFetch(`${BASE}/platform/${encodeURIComponent(kbId)}/sandbox/search`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
   },
 
   retryPlatformDocument(kbId: KbId, docId: KbDocumentId): Promise<AdminPlatformDocDto> {

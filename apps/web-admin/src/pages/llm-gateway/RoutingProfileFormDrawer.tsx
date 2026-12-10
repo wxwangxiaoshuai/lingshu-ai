@@ -4,6 +4,8 @@ import {
   DEFAULT_KB_INGEST_PLAN_CONCURRENCY,
   MODEL_CAPABILITIES,
   MODEL_CAPABILITY_LABELS,
+  SYSTEM_ROUTING_PROFILE_KEYS,
+  inferModelTypeFromCapabilities,
   MODEL_RESOURCE_POOL_LABELS,
   type EmbeddingModelConfig,
   type ModelCapability,
@@ -21,6 +23,7 @@ import {
   SelectInput,
   Surface,
   Switch,
+  Tag,
   Text,
   TextInput,
   toast,
@@ -134,27 +137,43 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
 
   const isEmbeddingProfile = requiredCaps.includes('embedding');
   const isConversational = requiredCaps.some((c) => c === 'chat' || c === 'vision' || c === 'reasoning');
+  const isBuiltin = Boolean(
+    props.editingProfile &&
+      (props.editingProfile.profileType === 'system' ||
+        (Object.values(SYSTEM_ROUTING_PROFILE_KEYS) as readonly string[]).includes(props.editingProfile.profileKey)),
+  );
   const activeModels = props.models.filter((m) => m.status === 'ACTIVE');
-  const modelMap = new Map(activeModels.map((m) => [m.modelKey, m]));
-  const modelOptions = activeModels.map((m) => ({
+  const expectedType = inferModelTypeFromCapabilities(requiredCaps);
+  const compatibleModels = activeModels.filter((model) => {
+    if (model.modelType !== expectedType) return false;
+    if (requiredCaps.includes('vision') && !model.capabilities.includes('vision')) return false;
+    return true;
+  });
+  const modelMap = new Map(props.models.map((m) => [m.modelKey, m]));
+  const capabilitySummary = requiredCaps.map((cap) => MODEL_CAPABILITY_LABELS[cap]).join('、');
+  function modelChoiceLabel(model: AdminModelAssetDto, primaryKey?: string): string {
+    if (primaryKey && model.modelKey === primaryKey) return `${model.displayName}（已选为主模型）`;
+    return `${model.displayName}（${model.meterStatus === 'ACTIVE' ? '已生效' : '未配价'}）`;
+  }
+  const modelOptions = compatibleModels.map((m) => ({
     value: m.modelKey,
-    label: `${m.displayName}（${m.meterStatus === 'ACTIVE' ? '已生效' : '未配价'}）`,
+    label: modelChoiceLabel(m),
   }));
-  const addableFixedOptions = activeModels
+  const addableFixedOptions = compatibleModels
     .filter((m) => !fixedChain.includes(m.modelKey))
-    .map((m) => ({
-      value: m.modelKey,
-      label: `${m.displayName}（${m.meterStatus === 'ACTIVE' ? '已生效' : '未配价'}）`,
-    }));
+    .map((m) => ({ value: m.modelKey, label: modelChoiceLabel(m) }));
+  function incompatibleChainMessage(keys: readonly string[]): string | null {
+    const bad = keys.filter((key) => key && !compatibleModels.some((model) => model.modelKey === key));
+    if (bad.length === 0) return null;
+    const names = bad.map((key) => modelMap.get(key)?.displayName ?? key);
+    return `这些模型不具备「${capabilitySummary}」，或尚未启用：${names.join('、')}`;
+  }
   function buildBackupOptions(primaryKey: string) {
     return [
       { value: '__none__', label: '不配置备选模型' },
-      ...activeModels.map((m) => ({
+      ...compatibleModels.map((m) => ({
         value: m.modelKey,
-        label:
-          m.modelKey === primaryKey
-            ? `${m.displayName}（已选为主模型）`
-            : `${m.displayName}（${m.meterStatus === 'ACTIVE' ? '已生效' : '未配价'}）`,
+        label: modelChoiceLabel(m, primaryKey),
         disabled: m.modelKey === primaryKey,
       })),
     ];
@@ -219,6 +238,11 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
         setError(embErr);
         return;
       }
+      const chainErr = incompatibleChainMessage(fixedChain);
+      if (chainErr) {
+        setError(chainErr);
+        return;
+      }
     }
     if (routingMode === 'auto_tier') {
       if (fastPrimary && fastBackup && fastBackup !== '__none__' && fastPrimary === fastBackup) {
@@ -227,6 +251,13 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
       }
       if (proPrimary && proBackup && proBackup !== '__none__' && proPrimary === proBackup) {
         setError('旗舰强推理档的主模型与备选模型不能相同。');
+        return;
+      }
+      const tierErr = incompatibleChainMessage(
+        [fastPrimary, fastBackup, proPrimary, proBackup].filter((key) => key && key !== '__none__'),
+      );
+      if (tierErr) {
+        setError(tierErr);
         return;
       }
     }
@@ -533,17 +564,39 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
         )}
 
         <div className="space-y-2">
-          <Text size="label" weight="medium">必需模型能力约束</Text>
-          <div className="flex flex-wrap gap-3">
-            {MODEL_CAPABILITIES.map((cap) => (
-              <Checkbox
-                key={cap}
-                checked={requiredCaps.includes(cap)}
-                onCheckedChange={() => toggleCap(cap)}
-                label={MODEL_CAPABILITY_LABELS[cap]}
-              />
-            ))}
-          </div>
+          <Text size="label" weight="medium">这条策略需要的模型能力</Text>
+          {isBuiltin ? (
+            <div className="space-y-2">
+              <div className="flex flex-wrap gap-2">
+                {requiredCaps.map((cap) => (
+                  <Tag key={cap} tone="blue">{MODEL_CAPABILITY_LABELS[cap]}</Tag>
+                ))}
+              </div>
+              <Text as="p" size="label" tone="muted">
+                内置策略的能力已固定。候选模型只保留具备这些能力的已启用模型。
+              </Text>
+            </div>
+          ) : (
+            <div className="flex flex-wrap gap-3">
+              {MODEL_CAPABILITIES.map((cap) => (
+                <Checkbox
+                  key={cap}
+                  checked={requiredCaps.includes(cap)}
+                  onCheckedChange={() => toggleCap(cap)}
+                  label={MODEL_CAPABILITY_LABELS[cap]}
+                />
+              ))}
+            </div>
+          )}
+          {compatibleModels.length === 0 ? (
+            <InlineCallout tone="warn">
+              还没有具备「{capabilitySummary}」的已启用模型。请先到模型渠道启用一个，再加入这条策略。
+            </InlineCallout>
+          ) : (
+            <Text as="p" size="label" tone="muted">
+              当前可选 {compatibleModels.length} 个模型。
+            </Text>
+          )}
         </div>
 
         {isEmbeddingProfile ? (

@@ -67,6 +67,7 @@ export interface PlaygroundResultPanelProps {
   readonly rewriteMode: ComplianceRewriteMode;
   readonly onRewriteModeChange: (mode: ComplianceRewriteMode) => void;
   readonly rewriting: boolean;
+  readonly rewriteError?: string | null;
   readonly onRunRewrite: () => Promise<void>;
   readonly rewriteResult: ComplianceRewriteResult | null;
   readonly feedbackMap: ReadonlyMap<string, RewriteFeedbackAction>;
@@ -83,6 +84,7 @@ export function PlaygroundResultPanel({
   rewriteMode,
   onRewriteModeChange,
   rewriting,
+  rewriteError,
   onRunRewrite,
   rewriteResult,
   feedbackMap,
@@ -112,7 +114,9 @@ export function PlaygroundResultPanel({
     });
   }
   const activeHit = allHits.find((h) => h.key === selectedHitKey) ?? allHits[0] ?? null;
-  const hasHits = checkResult.blockCount > 0 || checkResult.warnCount > 0;
+  const fieldHitCount = checkResult.fields.reduce((sum, field) => sum + field.hits.length, 0);
+  const scheduleBlocked = Boolean(checkResult.scheduleCheck && !checkResult.scheduleCheck.allowed);
+  const canRewrite = fieldHitCount > 0 || rewriteMode === 'full_polish';
 
   const rewrittenDisplayText = rewriteResult?.rewrittenText
     ? rewriteResult.rewrittenText
@@ -186,6 +190,12 @@ export function PlaygroundResultPanel({
         <InlineCallout tone={checkResult.scheduleCheck.allowed ? 'info' : 'error'}>
           {checkResult.scheduleCheck.allowed ? '触达时段校验通过：' : '计划触达时段越界：'}
           {checkResult.scheduleCheck.reason ?? '当前计划时间处于企业允许的东八区触达窗口内。'}
+        </InlineCallout>
+      ) : null}
+
+      {scheduleBlocked && fieldHitCount === 0 ? (
+        <InlineCallout tone="warn">
+          这条拦截来自发送时间，改写文案不会解除它。请把计划触达时间改到允许时段内。
         </InlineCallout>
       ) : null}
 
@@ -281,7 +291,7 @@ export function PlaygroundResultPanel({
           options={REWRITE_MODE_OPTIONS}
         />
         <div className="flex items-center gap-2">
-          {!hasHits && inputSnapshot.text ? (
+          {fieldHitCount === 0 && inputSnapshot.text ? (
             <Button
               variant="secondary"
               onClick={() => copyToClipboard(inputSnapshot.text!)}
@@ -292,7 +302,7 @@ export function PlaygroundResultPanel({
           ) : null}
           <Button
             variant="ai"
-            disabled={!hasHits}
+            disabled={!canRewrite}
             loading={rewriting}
             onClick={() => void onRunRewrite()}
           >
@@ -302,6 +312,8 @@ export function PlaygroundResultPanel({
         </div>
       </div>
 
+      {rewriteError ? <InlineCallout tone="error">{rewriteError}</InlineCallout> : null}
+
       {rewriteResult ? (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -310,8 +322,14 @@ export function PlaygroundResultPanel({
                 改写后文案
               </Text>
               <Tag tone="blue">{COMPLIANCE_REWRITE_PROVIDER_LABELS[rewriteResult.providerMode]}</Tag>
-              <StatusBadge tone={rewriteResult.passed ? 'green' : 'orange'}>
-                {rewriteResult.passed ? '复检通过' : '仍有残留风险'}
+              <StatusBadge
+                tone={rewriteResult.providerMode === 'none' ? 'gray' : rewriteResult.passed ? 'green' : 'orange'}
+              >
+                {rewriteResult.providerMode === 'none'
+                  ? '未改写'
+                  : rewriteResult.passed
+                    ? '复检通过'
+                    : '仍有残留风险'}
               </StatusBadge>
             </div>
             <Button
@@ -323,6 +341,12 @@ export function PlaygroundResultPanel({
               一键复制
             </Button>
           </div>
+
+          {rewriteResult.providerMode === 'none' ? (
+            <InlineCallout tone="info">
+              文案没有需要替换的敏感词，因此没有调用改写模型。选择「全文深度润色」会请模型润色整段文案。
+            </InlineCallout>
+          ) : null}
 
           <Surface tone="subtle" border="hairline" radius="md" padding="sm">
             <Text as="p" size="body" className="whitespace-pre-wrap break-words">

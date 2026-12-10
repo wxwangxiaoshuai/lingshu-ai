@@ -1,4 +1,4 @@
-import { and, count, desc, eq, ilike, isNull, lte } from 'drizzle-orm';
+import { and, count, desc, eq, ilike, isNull, lte, or } from 'drizzle-orm';
 import {
   IdFactory,
   type ComplianceChannel,
@@ -18,6 +18,13 @@ import {
   type ComplianceDictionaryRow,
   type ComplianceWordEntryRow,
 } from '../schema/compliance.js';
+
+function sharedPrefixLength(left: string, right: string): number {
+  const limit = Math.min(left.length, right.length);
+  let index = 0;
+  while (index < limit && left[index] === right[index]) index += 1;
+  return index;
+}
 
 export interface ListPlatformDictionariesQuery {
   readonly page: number;
@@ -315,6 +322,87 @@ export const compliancePlatformRepository = {
       )
       .limit(1);
     return rows.length > 0;
+  },
+
+  /** 商家可选的持证豁免词：只返回平台已开放加白的有效词，并按行业收窄 */
+  async listWhitelistablePlatformWords(tx: AnyDbTx, industry?: TenantIndustry) {
+    const rows = await tx
+      .select({
+        word: complianceWordEntries.word,
+        normalizedWord: complianceWordEntries.normalizedWord,
+        category: complianceWordEntries.category,
+        legalBasis: complianceWordEntries.legalBasis,
+        suggestedReplacement: complianceWordEntries.suggestedReplacement,
+        industry: complianceDictionaries.industry,
+      })
+      .from(complianceWordEntries)
+      .innerJoin(complianceDictionaries, eq(complianceWordEntries.dictionaryId, complianceDictionaries.id))
+      .where(
+        and(
+          eq(complianceWordEntries.ownerScope, 'PLATFORM'),
+          isNull(complianceWordEntries.tenantId),
+          eq(complianceWordEntries.allowTenantWhitelist, true),
+          eq(complianceWordEntries.isActive, true),
+          isNull(complianceWordEntries.deletedAt),
+          eq(complianceDictionaries.isActive, true),
+          isNull(complianceDictionaries.deletedAt),
+          industry
+            ? or(eq(complianceDictionaries.industry, industry), isNull(complianceDictionaries.industry))
+            : undefined,
+        ),
+      )
+      .orderBy(complianceWordEntries.word);
+    const seen = new Set<string>();
+    return rows.filter((row) => {
+      if (seen.has(row.normalizedWord)) return false;
+      seen.add(row.normalizedWord);
+      return true;
+    });
+  },
+
+  /**
+   * 解释一次加白被拒：红线词、完全不在清单、或和某个可持证词只差几个字。
+   * 建议词跨行业查找，避免“美白淡妆”这种近义输入没有任何提示。
+   */
+  async explainWhitelistRejection(tx: AnyDbTx, normalizedWord: string) {
+    const hit = await tx
+      .select({ allowTenantWhitelist: complianceWordEntries.allowTenantWhitelist })
+      .from(complianceWordEntries)
+      .where(
+        and(
+          eq(complianceWordEntries.ownerScope, 'PLATFORM'),
+          isNull(complianceWordEntries.tenantId),
+          eq(complianceWordEntries.normalizedWord, normalizedWord),
+          eq(complianceWordEntries.isActive, true),
+          isNull(complianceWordEntries.deletedAt),
+        ),
+      )
+      .limit(1);
+    if (hit[0] && !hit[0].allowTenantWhitelist) {
+      return { kind: 'redline' as const, suggestion: null };
+    }
+    const candidates = await tx
+      .select({ word: complianceWordEntries.word, normalizedWord: complianceWordEntries.normalizedWord })
+      .from(complianceWordEntries)
+      .where(
+        and(
+          eq(complianceWordEntries.ownerScope, 'PLATFORM'),
+          isNull(complianceWordEntries.tenantId),
+          eq(complianceWordEntries.allowTenantWhitelist, true),
+          eq(complianceWordEntries.isActive, true),
+          isNull(complianceWordEntries.deletedAt),
+        ),
+      );
+    let suggestion: string | null = null;
+    let best = 1;
+    for (const item of candidates) {
+      const score = sharedPrefixLength(item.normalizedWord, normalizedWord);
+      if (score > best) {
+        best = score;
+        suggestion = item.word;
+      }
+    }
+    return { kind: 'absent' as const, suggestion };
   },
 
   /** 平台管理端跨租户巡检持证白名单（显式 *Platform 命名） */

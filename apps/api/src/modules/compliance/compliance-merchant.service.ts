@@ -47,6 +47,20 @@ export interface ComplianceMerchantServiceDeps {
   readonly logger: Logger;
 }
 
+function whitelistRejectMessage(
+  word: string,
+  kind: 'redline' | 'absent',
+  suggestion: string | null,
+): string {
+  if (kind === 'redline') {
+    return `「${word}」是平台不可豁免的红线词，不能凭资质证明加白。`;
+  }
+  if (suggestion) {
+    return `「${word}」不在可持证清单中。接近的可持证词是「${suggestion}」，请从清单里选择。普通产品说法不用加白。`;
+  }
+  return `「${word}」不在可持证清单中。持证白名单只能选择平台已开放的功效或资质宣称，普通说法不用加白。`;
+}
+
 function isPgUniqueViolation(err: unknown): boolean {
   if (!err || typeof err !== 'object') return false;
   const rec = err as { code?: unknown; cause?: { code?: unknown } };
@@ -81,6 +95,12 @@ export function createComplianceMerchantService(deps: ComplianceMerchantServiceD
     ) {
       return withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
         complianceRepository.listTenantEntries(tx, ctx.tenantId, q),
+      );
+    },
+
+    async listWhitelistableWords(ctx: TenantContext, industry?: TenantIndustry) {
+      return withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+        complianceRepository.listWhitelistablePlatformWords(tx, industry),
       );
     },
 
@@ -143,10 +163,11 @@ export function createComplianceMerchantService(deps: ComplianceMerchantServiceD
           if (input.layer === 'TENANT_WHITELIST') {
             const allowed = await complianceRepository.hasWhitelistablePlatformWord(tx, normalizedWord);
             if (!allowed) {
+              const explained = await complianceRepository.explainWhitelistRejection(tx, normalizedWord);
               throw AppError.of({
                 code: 'COMPLIANCE_WHITELIST_NOT_ALLOWED',
                 httpStatus: 422,
-                message: '该词条属平台不可豁免红线或不存在可持证白名单项，禁止自助加白',
+                message: whitelistRejectMessage(input.word.trim(), explained.kind, explained.suggestion),
               });
             }
           }

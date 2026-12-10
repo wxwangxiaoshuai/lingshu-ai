@@ -50,9 +50,40 @@ export interface KbIngestPipelineDeps {
     ctx: TenantContext,
     fileId: FileId,
   ) => Promise<{ readonly buffer: Buffer; readonly mimeType: string; readonly fileName: string }>;
+  /**
+   * 任务进程访问控制面的内部源站。
+   * 本地 mock 存储签发的是 `/api/v1/public/...` 相对地址，浏览器能靠页面源站打开，任务进程必须补成绝对地址。
+   */
+  readonly internalApiOrigin?: string;
 }
 
 export type KbIngestPipeline = ReturnType<typeof createKbIngestPipeline>;
+
+/** 把 mock 存储的站内相对地址补成任务进程可访问的绝对地址 */
+export function resolveIngestDownloadUrl(url: string, internalApiOrigin: string | undefined): string {
+  if (/^https?:\/\//i.test(url)) return url;
+  const origin = internalApiOrigin?.replace(/\/$/, '');
+  if (url.startsWith('/') && origin) return `${origin}${url}`;
+  throw AppError.of({
+    code: 'STORAGE_PROVIDER_UNAVAILABLE',
+    httpStatus: 503,
+    retryable: true,
+    message: url.startsWith('/')
+      ? '文档下载地址是站内相对路径，解析任务无法访问。请配置 API 内部地址后重试。'
+      : '文档下载地址无效，请重新上传后再试。',
+  });
+}
+
+/** 可展示的业务错误写回文档，未知异常的原文仅留给任务处理链路。 */
+export function describeKbIngestFailure(err: unknown): { errorCode: string; errorMessage: string } {
+  if (err instanceof AppError) {
+    return { errorCode: err.code, errorMessage: err.message.slice(0, 240) };
+  }
+  return {
+    errorCode: 'SYS_INTERNAL_ERROR',
+    errorMessage: '文档解析入库发生系统异常，请重试',
+  };
+}
 
 const VLM_IMAGE_PROMPT =
   '请仔细阅读这张图片：1）逐字忠实抄录图片中的全部可见文字、价格、型号、日期与表格；2）用简洁准确的中文描述图片核心画面与商品信息，供知识库精准检索使用。禁止编造图中不存在的内容。';
@@ -69,7 +100,8 @@ export function createKbIngestPipeline(deps: KbIngestPipelineDeps) {
     }
     const meta = await deps.fileQueryPort.getConfirmedFile(ctx.tenantId, fileId);
     const { url } = await deps.fileQueryPort.getSignedReadUrl(ctx.tenantId, fileId, 300);
-    const res = await fetch(url);
+    const downloadUrl = resolveIngestDownloadUrl(url, deps.internalApiOrigin);
+    const res = await fetch(downloadUrl);
     if (!res.ok) {
       throw AppError.of({
         code: 'STORAGE_PROVIDER_UNAVAILABLE',
@@ -735,8 +767,9 @@ export function createKbIngestPipeline(deps: KbIngestPipelineDeps) {
         // 5) 聚合结算（方案 A 单笔多退少补）
         if (holdId) await settleAggregated(ctx, holdId, breakdown);
       } catch (err) {
-        const errorCode = err instanceof AppError ? err.code : 'SYS_INTERNAL_ERROR';
-        const errorMessage = err instanceof AppError ? err.message : '文档解析入库发生系统异常，请重试';
+        const described = describeKbIngestFailure(err);
+        const errorCode = described.errorCode;
+        const errorMessage = described.errorMessage;
         await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
           kbDocumentRepository.updateDocument(tx, ctx.tenantId, payload.documentId, {
             status: 'FAILED',

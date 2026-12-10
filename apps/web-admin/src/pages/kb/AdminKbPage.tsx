@@ -14,6 +14,7 @@ export function AdminKbPage() {
 
   return (
     <PageContainer
+      width="workspace"
       title="知识库"
       description="维护平台官方行业知识库，观测跨租户解析状态与向量索引重建。"
     >

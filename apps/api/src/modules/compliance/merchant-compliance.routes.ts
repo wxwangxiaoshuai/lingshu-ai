@@ -55,6 +55,12 @@ export function registerMerchantComplianceRoutes(
     }
   }
 
+  app.get('/compliance/whitelistable-words', { preHandler: [manageRead] }, async (req) => {
+    const industry = resolveAuthoritativeIndustry(req.authTenant?.industry);
+    const data = await deps.merchantService.listWhitelistableWords(req.tenantContext!, industry);
+    return ApiResult.ok(data, req.traceId);
+  });
+
   app.get('/compliance/entries', { preHandler: [manageRead] }, async (req) => {
     const q = ListTenantEntriesQuerySchema.parse(req.query);
     const { items, total } = await deps.merchantService.listEntries(req.tenantContext!, q);

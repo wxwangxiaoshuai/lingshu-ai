@@ -289,12 +289,15 @@ export function createComplianceGuardService(
       for (const entry of entries) {
         const initial = scanSingleField(snapshot, entry.fieldPath, entry.value);
         const isTargeted = !targetSet || targetSet.has(entry.fieldPath) || (entry.parentKey && targetSet.has(entry.parentKey));
-        if (!isTargeted || initial.hits.length === 0) {
+        const rewriteMode = input.mode ?? 'auto';
+        // 自动改写只处理命中的敏感词；全文润色即使没有命中也要调用模型，否则按钮看起来没有反应
+        const shouldRewrite = Boolean(isTargeted) && (initial.hits.length > 0 || rewriteMode === 'full_polish');
+        if (!shouldRewrite) {
           remainingFields.push(initial);
           continue;
         }
 
-        const out = await rewriteSingleText(ctx, snapshot, entry.fieldPath, entry.value, initial.hits, input.mode ?? 'auto');
+        const out = await rewriteSingleText(ctx, snapshot, entry.fieldPath, entry.value, initial.hits, rewriteMode);
         providers.add(out.provider);
         changes.push(...out.changes);
         remainingFields.push(out.recheck);

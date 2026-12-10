@@ -84,6 +84,7 @@ export function KbDocumentsPanel(props: KbDocumentsPanelProps) {
           pageSize: PAGE_SIZE,
           status: statusFilter === 'ALL' ? undefined : (statusFilter as KbDocumentStatus),
           keyword: keyword || undefined,
+          contentKind: 'material',
         });
         if (seq !== requestSeqRef.current) return;
         setRows(res.items);
@@ -159,18 +160,10 @@ export function KbDocumentsPanel(props: KbDocumentsPanelProps) {
         sticky: 'left',
         cell: (row) => (
           <div className="min-w-[200px] max-w-[300px] space-y-0.5">
-            <Text as="p" size="body" weight="medium" truncate>
+            <Button type="button" variant="text" size="sm" onClick={() => setChunksDoc(row)}>
               {row.title}
-            </Text>
-            {row.status === 'REJECTED_UNSAFE' ? (
-              <Text as="p" size="label" tone="danger">
-                内容未通过安全审核，已阻止入库。请修改资料后重新上传，或删除此记录。
-              </Text>
-            ) : row.status === 'FAILED' && row.errorMessage ? (
-              <Text as="p" size="label" tone="danger" truncate>
-                {row.errorMessage}
-              </Text>
-            ) : row.originalFileName ? (
+            </Button>
+            {row.originalFileName ? (
               <Text as="p" size="label" tone="muted" truncate>
                 {row.originalFileName}
               </Text>
@@ -187,7 +180,14 @@ export function KbDocumentsPanel(props: KbDocumentsPanelProps) {
         key: 'status',
         header: '状态',
         cell: (row) => (
-          <StatusBadge tone={getDocumentStatusTone(row.status)}>
+          <StatusBadge
+            tone={getDocumentStatusTone(row.status)}
+            hint={
+              row.status === 'FAILED' || row.status === 'REJECTED_UNSAFE'
+                ? row.errorMessage?.trim() || '解析没有完成，请重试。'
+                : null
+            }
+          >
             {KB_DOCUMENT_STATUS_LABELS[row.status]}
           </StatusBadge>
         ),
@@ -229,8 +229,13 @@ export function KbDocumentsPanel(props: KbDocumentsPanelProps) {
         cell: (row) => (
           <div className="flex items-center gap-1">
             <Button type="button" variant="text" size="sm" onClick={() => setChunksDoc(row)}>
-              切片
+              查看拆分
             </Button>
+            {row.sourceType === 'FILE' || row.sourceType === 'IMAGE' ? (
+              <Button type="button" variant="text" size="sm" onClick={() => void handleDownload(row)}>
+                预览原件
+              </Button>
+            ) : null}
             {props.canWrite && canRetryDocument(row) ? (
               <Button type="button" variant="text" size="sm" onClick={() => void handleRetry(row)}>
                 重试

@@ -1214,6 +1214,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
         registerAdminKbRoutes(adminApp, {
           managementService: kbCenter.managementService,
           reindexService: kbCenter.reindexService,
+          searchService: kbCenter.searchService,
           guards,
         });
       }

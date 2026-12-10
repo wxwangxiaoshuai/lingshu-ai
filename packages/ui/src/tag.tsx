@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
+import { Tooltip } from './overlays.js';
 import { cn } from './utils/cn.js';
 
 /** 多彩语义标签：7 色 + 灰；文字一律用加深后的 `-fg`，浅底用 `-bg`，保证 ≥ 4.5:1 */
@@ -41,7 +42,24 @@ export function Tag({ tone, size, dot = false, className, children }: TagProps) 
   );
 }
 
-/** 灵枢语义状态胶囊（保留 998 旧 API，内部委托 Tag；tone 已扩展到 7 色 + gray） */
-export function StatusBadge({ tone = 'gray', children }: { tone?: TagTone; children: ReactNode }) {
-  return <Tag tone={tone}>{children}</Tag>;
+/** 灵枢语义状态胶囊。hint 在悬停和键盘聚焦时展开，用来说明失败原因。 */
+export function StatusBadge({
+  tone = 'gray',
+  children,
+  hint,
+}: {
+  tone?: TagTone;
+  children: ReactNode;
+  hint?: string | null;
+}) {
+  const badge = <Tag tone={tone}>{children}</Tag>;
+  const reason = hint?.trim();
+  if (!reason) return badge;
+  return (
+    <Tooltip content={reason}>
+      <span tabIndex={0} className="inline-flex cursor-help" aria-label={reason}>
+        {badge}
+      </span>
+    </Tooltip>
+  );
 }

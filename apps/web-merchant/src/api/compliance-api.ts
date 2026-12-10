@@ -65,9 +65,22 @@ export interface UpdateTenantWordEntryInput {
   readonly isActive?: boolean;
 }
 
+export interface WhitelistableWordDto {
+  readonly word: string;
+  readonly normalizedWord: string;
+  readonly category: string;
+  readonly legalBasis: string;
+  readonly suggestedReplacement: string | null;
+  readonly industry: string | null;
+}
+
 const BASE = '/api/v1/merchant/compliance';
 
 export const merchantComplianceApi = {
+  listWhitelistableWords(): Promise<readonly WhitelistableWordDto[]> {
+    return merchantFetch(`${BASE}/whitelistable-words`);
+  },
+
   listEntries(q: {
     page: number;
     pageSize: number;

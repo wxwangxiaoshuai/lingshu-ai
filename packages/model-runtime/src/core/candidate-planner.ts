@@ -306,6 +306,25 @@ export function resolveEffectiveRateLimits(
   return { maxConcurrency, rpmLimit, tpmLimit };
 }
 
+/**
+ * 多模态策略没有对话复杂度分档。
+ * 固定主备只读主备链；智能分级按极速档、专业档、主备链的顺序去重拼接，
+ * 避免向量化等策略把模型只配在极速档时被当成“未配置”。
+ */
+export function collectModalityProfileModelKeys(profile: {
+  readonly routingMode: 'fixed' | 'auto_tier';
+  readonly fixedChainJson: readonly string[];
+  readonly fastChainJson: readonly string[];
+  readonly proChainJson: readonly string[];
+}): readonly string[] {
+  if (profile.routingMode === 'fixed') return profile.fixedChainJson;
+  const keys: string[] = [];
+  for (const key of [...profile.fastChainJson, ...profile.proChainJson, ...profile.fixedChainJson]) {
+    if (key && !keys.includes(key)) keys.push(key);
+  }
+  return keys;
+}
+
 /** 978/977 多模态能力候选规划（embedding / rerank / ocr / moderation / image_gen / video_gen / asr / tts 共用） */
 export async function resolveModalityCandidatePlan(input: {
   readonly ctx: TenantContext;
@@ -346,7 +365,7 @@ export async function resolveModalityCandidatePlan(input: {
         message: `未找到生效的路由策略：${input.target.profileKey}`,
       });
     }
-    rawKeys = profile.fixedChainJson;
+    rawKeys = collectModalityProfileModelKeys(profile);
     const rawPool = resolveResourcePool(input.ctx, input.forcePool ?? profile.poolOverride);
     pool =
       input.preferRealtimePoolForSync && rawPool === 'media_async'
@@ -424,7 +443,8 @@ export async function resolveModalityCandidatePlan(input: {
     profileKey: profile?.profileKey ?? null,
     routingMode: profile?.routingMode ?? null,
     resolvedTier: null,
-    tierDecisionSource: input.target.mode === 'model' ? 'direct_model' : 'fixed',
+    tierDecisionSource:
+      input.target.mode === 'model' ? 'direct_model' : profile?.routingMode === 'auto_tier' ? 'rule_engine' : 'fixed',
     pool,
     totalTimeoutMs: filteredCandidates[0]!.mergedParams.totalTimeoutMs,
     estimatedInputTokens: 64,

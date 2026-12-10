@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  AppIcon, Avatar, Button, ButtonGroup, Checkbox, Combobox, DatePicker, DateRange, FileUploader, FormField, LocalFilePicker, Progress, RadioGroup,
+  AppIcon, Avatar, Button, ButtonGroup, Checkbox, Combobox, DatePicker, DateRange, FileUploader, FormField, LocalFilePicker, Progress, RadioGroup, TimePicker,
   SegmentedControl, Skeleton, Switch, Tag, TextInput, TextMark, Textarea, type DateRangeValue, type UploadedFile,
 } from '@lingshu/ui';
 import { Section, Specimen } from '../Section';
@@ -17,6 +17,7 @@ export function ControlSection() {
   const [store, setStore] = useState('a');
   const [files, setFiles] = useState<readonly UploadedFile[]>([]);
   const [singleDate, setSingleDate] = useState<string | null>('2026-12-04');
+  const [clock, setClock] = useState<string | null>('10:30');
   const [rangeDate, setRangeDate] = useState<DateRangeValue>({ from: '2026-12-01', to: '2026-12-04' });
   return (
     <Section id="controls" title="L1 控件状态矩阵" hint="悬停、聚焦、按下请直接用鼠标与键盘体验；禁用 / 加载 / 错误态静态展示。">
@@ -51,6 +52,9 @@ export function ControlSection() {
         </FormField>
         <FormField label="日期禁用态">
           {() => <DatePicker value="2026-12-04" onChange={() => undefined} disabled />}
+        </FormField>
+        <FormField label="时间（TimePicker）">
+          {() => <TimePicker value={clock} onChange={setClock} minMinute={8 * 60} maxMinute={21 * 60} ariaLabel="触达时间" />}
         </FormField>
       </Specimen>
       <Specimen label="Checkbox / RadioGroup / Switch / SegmentedControl">

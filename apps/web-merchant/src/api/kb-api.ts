@@ -147,11 +147,18 @@ export const merchantKbApi = {
 
   listDocuments(
     kbId: KbId,
-    q: { page: number; pageSize: number; status?: KbDocumentStatus; keyword?: string },
+    q: {
+      page: number;
+      pageSize: number;
+      status?: KbDocumentStatus;
+      keyword?: string;
+      contentKind?: 'material' | 'qa_batch';
+    },
   ): Promise<PagedResult<KbDocumentDto>> {
     const params = new URLSearchParams({ page: String(q.page), pageSize: String(q.pageSize) });
     if (q.status) params.set('status', q.status);
     if (q.keyword?.trim()) params.set('keyword', q.keyword.trim());
+    if (q.contentKind) params.set('contentKind', q.contentKind);
     return merchantFetch(`${BASE}/${encodeURIComponent(kbId)}/documents?${params.toString()}`);
   },
 

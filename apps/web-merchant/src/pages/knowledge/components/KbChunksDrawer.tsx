@@ -122,16 +122,21 @@ export function KbChunksDrawer(props: KbChunksDrawerProps) {
         open={props.open}
         onOpenChange={props.onOpenChange}
         size="md"
-        title={props.doc ? `切片预览 · ${props.doc.title}` : '切片预览'}
+        title={props.doc ? `文档拆分 · ${props.doc.title}` : '文档拆分'}
         description={
           props.canWrite
-            ? '可停用无关片段或原位微调正文；保存正文微调后将自动更新向量索引。'
-            : '当前知识库为只读视图，可查阅已生效切片与附带图片。'
+            ? '这里是入库后的片段。可停用无关段落，或直接改正文，保存后会更新检索索引。'
+            : '这里是入库后的片段。当前为只读，可以查看段落和附带图片。'
         }
       >
         <div className="space-y-4">
           {!props.canWrite ? (
-            <InlineCallout tone="info">当前为只读知识库，切片内容不可编辑或停用。</InlineCallout>
+            <InlineCallout tone="info">当前为只读视图，片段内容不可编辑或停用。</InlineCallout>
+          ) : null}
+          {props.doc && (props.doc.status === 'FAILED' || props.doc.status === 'REJECTED_UNSAFE') ? (
+            <InlineCallout tone="warn">
+              {props.doc.errorMessage?.trim() || '解析没有完成，这里还没有可查看的片段。'}
+            </InlineCallout>
           ) : null}
 
           {billingBlocked ? (
@@ -156,7 +161,14 @@ export function KbChunksDrawer(props: KbChunksDrawerProps) {
           {loading ? (
             <Text size="body" tone="muted">正在加载切片内容…</Text>
           ) : items.length === 0 ? (
-            <EmptyState title="暂无生效切片" description="文档解析完成后将在此展示分段切片与内嵌图片。" />
+            <EmptyState
+              title="还没有拆分结果"
+              description={
+                props.doc?.status === 'FAILED' || props.doc?.status === 'REJECTED_UNSAFE'
+                  ? '这次导入没有留下可检索的片段。问答原文没有落盘，需要删除后重新导入。'
+                  : '文档生效后，段落和问答会逐条出现在这里。'
+              }
+            />
           ) : (
             <div className="space-y-3">
               {items.map((chunk, idx) => {

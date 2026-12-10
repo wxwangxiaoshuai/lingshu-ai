@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ilike, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
 import type {
   FileId,
   KbAssetMediaType,
@@ -7,6 +7,7 @@ import type {
   KbChunkType,
   KbChunkVectorId,
   KbDocumentId,
+  KbDocumentContentKind,
   KbDocumentStatus,
   KbId,
   KbMetadata,
@@ -116,11 +117,21 @@ export const kbDocumentRepository = {
     tx: AnyDbTx,
     tenantId: TenantId,
     kbId: KbId,
-    filter: { status?: KbDocumentStatus; sourceType?: KbSourceType; keyword?: string; page: number; pageSize: number },
+    filter: {
+      status?: KbDocumentStatus;
+      sourceType?: KbSourceType;
+      contentKind?: KbDocumentContentKind;
+      keyword?: string;
+      page: number;
+      pageSize: number;
+    },
   ): Promise<{ items: KbDocumentRow[]; total: number }> {
     const conds = [eq(kbDocuments.kbId, kbId), isNull(kbDocuments.deletedAt)];
     if (filter.status) conds.push(eq(kbDocuments.status, filter.status));
     if (filter.sourceType) conds.push(eq(kbDocuments.sourceType, filter.sourceType));
+    // 问答批次不是资料文档：资料页排除，标准问答页只看尚未拆开的导入记录
+    if (filter.contentKind === 'material') conds.push(ne(kbDocuments.sourceType, 'QA_SET'));
+    if (filter.contentKind === 'qa_batch') conds.push(eq(kbDocuments.sourceType, 'QA_SET'));
     const trimmed = filter.keyword?.trim();
     if (trimmed) {
       const pattern = `%${escapeLikePattern(trimmed)}%`;

@@ -42,7 +42,7 @@ describe('kb shared schemas & QA import templates', () => {
 
   it('round-trips CSV template through parseKbQaImportCsv cleanly', () => {
     const csv = buildKbQaImportCsvTemplate();
-    expect(csv.startsWith('\uFEFFquestion,similar_questions,answer,effective_from,expires_at')).toBe(true);
+    expect(csv.startsWith('\uFEFF标准问,相似问法,标准答,生效时间,失效时间')).toBe(true);
     const parsed = parseKbQaImportCsv(csv);
     expect(parsed.errors).toEqual([]);
     expect(parsed.items).toHaveLength(KB_QA_IMPORT_TEMPLATE_ITEMS.length);

@@ -77,7 +77,7 @@ export function checkReachSchedule(input: {
     windowStartMinute: startMin,
     windowEndMinute: endMin,
     nextAllowedAtIso: new Date(nextAllowedUtcMs).toISOString(),
-    reason: `当前时间不在允许触达时段（东八区 ${formatMinuteOfDay(startMin)}–${formatMinuteOfDay(endMin)}）内`,
+    reason: `${input.scheduledAt ? '计划触达时间' : '当前时间'}不在允许触达时段（东八区 ${formatMinuteOfDay(startMin)}–${formatMinuteOfDay(endMin)}）内`,
   };
 }
 

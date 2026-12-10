@@ -251,11 +251,16 @@ export const AdminListTenantKbDocsQuerySchema = z.object({
 });
 
 /** 通用分页查询 */
+/** 文档列表的内容归类：资料是文件和长文，问答批次只在标准问答里看 */
+export const KbDocumentContentKindSchema = z.enum(['material', 'qa_batch']);
+export type KbDocumentContentKind = z.infer<typeof KbDocumentContentKindSchema>;
+
 export const KbPaginationQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
   status: KbDocumentStatusSchema.optional(),
   keyword: z.string().trim().max(100).optional(),
+  contentKind: KbDocumentContentKindSchema.optional(),
 });
 
 /** BullMQ 异步任务载荷：文档入库 */

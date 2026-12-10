@@ -38,6 +38,8 @@ export const covers: readonly string[] = [
   'Accordion',
   'DatePicker',
   'DateRange',
+  'TimePicker',
+  'QaImportPreview',
   'CashierHeader',
   'CashierChannelSelector',
   'CashierQrStage',

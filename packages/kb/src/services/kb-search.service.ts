@@ -200,13 +200,17 @@ export function createKbSearchService(deps: KbSearchServiceDeps): KbSearchServic
     const { currentStoreId, isStoreScopedRole } = resolveAuthorizedSearchStoreId(ctx, input.storeId);
 
     // 1) 在租户事务内解析本租户活跃知识库与已挂载平台库 ID
+    const isPlatformCaller = ctx.tenantId === PLATFORM_TENANT_ID;
     const { tenantKbs, mountedPlatformKbIds } = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
       const ownKbs = await kbRepository.listByTenant(tx, ctx.tenantId, {
-        status: 'ACTIVE',
+        // 平台官方库发布态是 PUBLISHED，管理端试跑按指定库读取，不套用商家 ACTIVE 过滤
+        status: isPlatformCaller ? undefined : 'ACTIVE',
+        scope: isPlatformCaller ? 'PLATFORM_SHARED' : undefined,
         bizScopes: input.bizScopes,
         kbIds: input.kbIds,
       });
       const visibleOwn = ownKbs.filter((kb) => {
+        if (isPlatformCaller) return kb.status === 'PUBLISHED' || kb.status === 'ACTIVE';
         if (kb.scope === 'TENANT_GLOBAL') return true;
         if (isStoreScopedRole) return Boolean(currentStoreId && kb.storeId === currentStoreId);
         return !currentStoreId || kb.storeId === currentStoreId;

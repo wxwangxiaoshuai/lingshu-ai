@@ -120,6 +120,7 @@ describe('触达时段与 AI 标识分级校验（AC-04）', () => {
     });
     expect(res.allowed).toBe(false);
     expect(res.decision).toBe('BLOCK');
+    expect(res.reason).toContain('计划触达时间');
     // 下一次允许时间应为东八区次日 09:00（UTC 2026-12-07T01:00:00.000Z）
     expect(res.nextAllowedAtIso).toBe('2026-12-07T01:00:00.000Z');
   });
@@ -174,7 +175,9 @@ describe('分层改写、二次 DFA 复检、进化纯函数与缓存降级（AC
         }
         return {
           rewrittenText: inp.text.replace('100%见效', '口碑体验良好'),
-          wordPairs: [{ originalWord: '100%见效', normalizedWord: '100%见效', replacement: '口碑体验良好' }],
+          wordPairs: inp.text.includes('100%见效')
+            ? [{ originalWord: '100%见效', normalizedWord: '100%见效', replacement: '口碑体验良好' }]
+            : [],
         };
       }),
     };
@@ -213,6 +216,15 @@ describe('分层改写、二次 DFA 复检、进化纯函数与缓存降级（AC
     expect(tier1.providerMode).toBe('rule_static');
     expect(tier1.rewrittenText).toBe('广受好评护肤品');
     expect(llmMock.rewrite).not.toHaveBeenCalled();
+
+    const polished = await guard.rewriteFields(testCtx, {
+      text: '早上好，今天正常营业',
+      mode: 'full_polish',
+      channel: 'GENERAL',
+    });
+    expect(polished.providerMode).toBe('llm');
+    expect(polished.rewrittenText).toContain('早上好');
+    expect(llmMock.rewrite).toHaveBeenCalled();
 
     // AC-05 (2)：无静态词走 Tier 2 并通过二次复检写入候选池
     const tier2 = await guard.rewriteFields(testCtx, {

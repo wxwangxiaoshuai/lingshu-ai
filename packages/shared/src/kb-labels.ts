@@ -177,24 +177,89 @@ function escapeCsvCell(value: string): string {
   return `"${value.replace(/"/g, '""')}"`;
 }
 
-/** 生成 Q&A 批量导入 JSON 模板字符串（UTF-8） */
-export function buildKbQaImportJsonTemplate(): string {
-  return `${JSON.stringify(KB_QA_IMPORT_TEMPLATE_ITEMS, null, 2)}\n`;
+/** 下载文件名使用中文，避免用户看到内部模板代号 */
+export const KB_QA_IMPORT_JSON_FILENAME = '标准问答导入模板.json';
+export const KB_QA_IMPORT_CSV_FILENAME = '标准问答导入模板.csv';
+
+const QA_QUESTION_KEYS = ['question', '标准问', '问题'] as const;
+const QA_ANSWER_KEYS = ['answer', '标准答', '答案'] as const;
+const QA_SIMILAR_KEYS = ['similarQuestions', 'similar_questions', 'similarquestions', '相似问法', '相似问'] as const;
+const QA_FROM_KEYS = ['effectiveFrom', 'effective_from', 'effectivefrom', '生效时间'] as const;
+const QA_EXPIRES_KEYS = ['expiresAt', 'expires_at', 'expiresat', '失效时间'] as const;
+
+function toReadableTemplateRecord(item: KbQaImportTemplateItem) {
+  return {
+    标准问: item.question,
+    相似问法: [...item.similarQuestions],
+    标准答: item.answer,
+    生效时间: item.effectiveFrom?.slice(0, 10) ?? '',
+    失效时间: item.expiresAt?.slice(0, 10) ?? '',
+  };
 }
 
-/** 生成 Q&A 批量导入 CSV 模板字符串（带 UTF-8 BOM 兼容 Excel，与导出列对齐） */
+/** 生成 Q&A 批量导入 JSON 模板字符串（UTF-8，中文字段名） */
+export function buildKbQaImportJsonTemplate(): string {
+  const records = KB_QA_IMPORT_TEMPLATE_ITEMS.map(toReadableTemplateRecord);
+  return `${JSON.stringify(records, null, 2)}\n`;
+}
+
+/** 生成 Q&A 批量导入 CSV 模板字符串（带 UTF-8 BOM，中文表头，Excel 可直接打开） */
 export function buildKbQaImportCsvTemplate(): string {
-  const header = 'question,similar_questions,answer,effective_from,expires_at';
+  const header = '标准问,相似问法,标准答,生效时间,失效时间';
   const rows = KB_QA_IMPORT_TEMPLATE_ITEMS.map((item) =>
     [
       escapeCsvCell(item.question),
       escapeCsvCell(item.similarQuestions.join('|')),
       escapeCsvCell(item.answer),
-      escapeCsvCell(item.effectiveFrom ?? ''),
-      escapeCsvCell(item.expiresAt ?? ''),
+      escapeCsvCell(item.effectiveFrom?.slice(0, 10) ?? ''),
+      escapeCsvCell(item.expiresAt?.slice(0, 10) ?? ''),
     ].join(','),
   );
   return `\uFEFF${[header, ...rows].join('\n')}\n`;
+}
+
+function readAlias(obj: Record<string, unknown>, keys: readonly string[]): unknown {
+  for (const key of keys) {
+    if (Object.prototype.hasOwnProperty.call(obj, key)) return obj[key];
+  }
+  const lowered = new Map(Object.keys(obj).map((key) => [key.trim().toLowerCase(), obj[key]]));
+  for (const key of keys) {
+    const hit = lowered.get(key.toLowerCase());
+    if (hit !== undefined) return hit;
+  }
+  return undefined;
+}
+
+/** 日期只写 2026-06-01 时补上东八区时分秒；失效日取当天结束 */
+function coerceImportDateTime(raw: unknown, edge: 'start' | 'end'): { value?: string; error?: string } {
+  if (raw === undefined || raw === null || raw === '') return {};
+  if (typeof raw !== 'string') return { error: '请写成 2026-06-01' };
+  const text = raw.trim();
+  if (!text) return {};
+  if (ISO_DATETIME_WITH_OFFSET_RE.test(text)) return { value: text };
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    return { value: edge === 'start' ? `${text}T00:00:00+08:00` : `${text}T23:59:59+08:00` };
+  }
+  return { error: '请写成 2026-06-01，或 2026-06-01T00:00:00+08:00' };
+}
+
+function readSimilarQuestions(raw: unknown): { values: string[]; error?: string } {
+  if (raw === undefined || raw === null || raw === '') return { values: [] };
+  const list = typeof raw === 'string' ? raw.split(/[|\n]/) : raw;
+  if (!Array.isArray(list)) return { values: [], error: '相似问法请写成列表，或用 | 分隔' };
+  if (list.length > 20) return { values: [], error: '相似问法最多 20 条' };
+  const values: string[] = [];
+  for (const item of list) {
+    if (typeof item !== 'string' || !item.trim()) return { values: [], error: '相似问法不能包含空项' };
+    if (item.trim().length > 500) return { values: [], error: '单条相似问法不能超过 500 字' };
+    values.push(item.trim());
+  }
+  return { values };
+}
+
+function findHeaderIndex(headers: readonly string[], keys: readonly string[]): number {
+  const aliases = new Set(keys.map((key) => key.toLowerCase()));
+  return headers.findIndex((header) => aliases.has(header));
 }
 
 /** RFC 4180 CSV 解析器：将原始文本拆分为二维单元格数组 */
@@ -266,41 +331,22 @@ export function validateKbQaImportRecords(rawRecords: readonly unknown[]): KbQaI
     }
     const obj = record as Record<string, unknown>;
     const rowErrs: string[] = [];
-    const question = typeof obj.question === 'string' ? obj.question.trim() : '';
-    const answer = typeof obj.answer === 'string' ? obj.answer.trim() : '';
+    const questionRaw = readAlias(obj, QA_QUESTION_KEYS);
+    const answerRaw = readAlias(obj, QA_ANSWER_KEYS);
+    const question = typeof questionRaw === 'string' ? questionRaw.trim() : '';
+    const answer = typeof answerRaw === 'string' ? answerRaw.trim() : '';
     if (!question) rowErrs.push('标准问不能为空');
     else if (question.length > 500) rowErrs.push('标准问不能超过 500 字');
     if (!answer) rowErrs.push('标准答不能为空');
     else if (answer.length > 10_000) rowErrs.push('标准答不能超过 10000 字');
 
-    const rawSimilar = obj.similarQuestions;
-    const similarQuestions: string[] = [];
-    if (rawSimilar !== undefined) {
-      if (!Array.isArray(rawSimilar)) {
-        rowErrs.push('similarQuestions 必须为字符串数组');
-      } else if (rawSimilar.length > 20) {
-        rowErrs.push('相似问法最多 20 条');
-      } else {
-        for (const s of rawSimilar) {
-          if (typeof s !== 'string' || !s.trim()) rowErrs.push('相似问法不能包含空项');
-          else if (s.trim().length > 500) rowErrs.push('单条相似问法不能超过 500 字');
-          else similarQuestions.push(s.trim());
-        }
-      }
-    }
-
-    const effectiveFrom = obj.effectiveFrom;
-    const expiresAt = obj.expiresAt;
-    if (effectiveFrom !== undefined && effectiveFrom !== null) {
-      if (typeof effectiveFrom !== 'string' || !ISO_DATETIME_WITH_OFFSET_RE.test(effectiveFrom)) {
-        rowErrs.push('effectiveFrom 须为含时区偏移的 ISO 时间（如 2026-06-01T00:00:00+08:00）');
-      }
-    }
-    if (expiresAt !== undefined && expiresAt !== null) {
-      if (typeof expiresAt !== 'string' || !ISO_DATETIME_WITH_OFFSET_RE.test(expiresAt)) {
-        rowErrs.push('expiresAt 须为含时区偏移的 ISO 时间（如 2026-08-31T23:59:59+08:00）');
-      }
-    }
+    const similarParsed = readSimilarQuestions(readAlias(obj, QA_SIMILAR_KEYS));
+    if (similarParsed.error) rowErrs.push(similarParsed.error);
+    const fromParsed = coerceImportDateTime(readAlias(obj, QA_FROM_KEYS), 'start');
+    const expParsed = coerceImportDateTime(readAlias(obj, QA_EXPIRES_KEYS), 'end');
+    if (fromParsed.error) rowErrs.push(`生效时间${fromParsed.error}`);
+    if (expParsed.error) rowErrs.push(`失效时间${expParsed.error}`);
+    const similarQuestions = similarParsed.values;
 
     if (rowErrs.length > 0) {
       errors.push(`第 ${index + 1} 条：${rowErrs.join('；')}`);
@@ -311,8 +357,8 @@ export function validateKbQaImportRecords(rawRecords: readonly unknown[]): KbQaI
       similarQuestions,
       answer,
       attachmentFileIds: [],
-      ...(effectiveFrom !== undefined ? { effectiveFrom: effectiveFrom as string | null } : {}),
-      ...(expiresAt !== undefined ? { expiresAt: expiresAt as string | null } : {}),
+      ...(fromParsed.value !== undefined ? { effectiveFrom: fromParsed.value } : {}),
+      ...(expParsed.value !== undefined ? { expiresAt: expParsed.value } : {}),
     });
   });
   return { items, errors };
@@ -325,14 +371,14 @@ export function parseKbQaImportCsv(rawText: string): KbQaImportParseResult {
     return { items: [], errors: ['CSV 内容至少需包含表头行和 1 条数据行。'] };
   }
   const headers = rows[0]!.map((h) => h.trim().toLowerCase());
-  const qIdx = headers.indexOf('question');
-  const aIdx = headers.indexOf('answer');
+  const qIdx = findHeaderIndex(headers, QA_QUESTION_KEYS);
+  const aIdx = findHeaderIndex(headers, QA_ANSWER_KEYS);
   if (qIdx < 0 || aIdx < 0) {
-    return { items: [], errors: ['CSV 表头缺少必填列 question 或 answer，请使用标准模板。'] };
+    return { items: [], errors: ['表格缺少「标准问」或「标准答」列，请下载模板后填写。'] };
   }
-  const simIdx = headers.findIndex((h) => h === 'similar_questions' || h === 'similarquestions');
-  const fromIdx = headers.findIndex((h) => h === 'effective_from' || h === 'effectivefrom');
-  const expIdx = headers.findIndex((h) => h === 'expires_at' || h === 'expiresat');
+  const simIdx = findHeaderIndex(headers, QA_SIMILAR_KEYS);
+  const fromIdx = findHeaderIndex(headers, QA_FROM_KEYS);
+  const expIdx = findHeaderIndex(headers, QA_EXPIRES_KEYS);
 
   const records = rows.slice(1).map((cols) => {
     const simRaw = simIdx >= 0 ? (cols[simIdx] ?? '').trim() : '';
@@ -350,6 +396,31 @@ export function parseKbQaImportCsv(rawText: string): KbQaImportParseResult {
     };
   });
   return validateKbQaImportRecords(records);
+}
+
+/** 导入区预览：空内容不报错，JSON / CSV 都返回可展示的问答行 */
+export function previewKbQaImport(rawText: string, format: 'json' | 'csv'): KbQaImportParseResult {
+  const trimmed = rawText.trim();
+  if (!trimmed) return { items: [], errors: [] };
+  if (format === 'csv') return parseKbQaImportCsv(trimmed);
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    if (!Array.isArray(parsed)) {
+      return { items: [], errors: ['JSON 需要是一组问答，最外层用方括号包起来。'] };
+    }
+    return validateKbQaImportRecords(parsed);
+  } catch {
+    return { items: [], errors: ['JSON 还无法阅读，请检查括号、引号和逗号。'] };
+  }
+}
+
+/** 把粘贴的 JSON 排成缩进文本；解析失败时保持原文，方便用户继续改 */
+export function prettyKbQaImportJson(rawText: string): string {
+  try {
+    return `${JSON.stringify(JSON.parse(rawText), null, 2)}\n`;
+  } catch {
+    return rawText;
+  }
 }
 
 const KB_EXT_TO_MIME: Readonly<Record<string, string>> = {
