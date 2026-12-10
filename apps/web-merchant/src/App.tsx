@@ -17,7 +17,7 @@ import { MerchantBillingPage } from './pages/billing/MerchantBillingPage';
 import { MerchantKybPage } from './pages/kyb/MerchantKybPage';
 import { MerchantCompliancePage } from './pages/compliance/MerchantCompliancePage';
 import { MerchantKnowledgePage } from './pages/knowledge/MerchantKnowledgePage';
-import { MerchantNotFoundPage, MerchantRouteGuard } from './router/route-guard';
+import { MerchantForbiddenPage, MerchantNotFoundPage, MerchantRouteGuard } from './router/route-guard';
 import { MERCHANT_PRIMARY_ROUTES, MERCHANT_SETTINGS_ROUTES } from './router/routes';
 import { useMerchantSession } from './session/merchant-session';
 
@@ -279,6 +279,7 @@ export function App() {
             }
           />
 
+          <Route path="/forbidden" element={<MerchantForbiddenPage />} />
           <Route path="*" element={<MerchantNotFoundPage />} />
         </Route>
       </Routes>

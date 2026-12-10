@@ -22,10 +22,13 @@ import { merchantSubscriptionApi } from '../api/subscription-api';
 import {
   clearStoredMerchantStoreId,
   MERCHANT_STORE_STORAGE_KEY,
+  MerchantApiError,
   merchantAuthApi,
+  openMerchantForbiddenPage,
   registerMerchantSessionExpiredHandler,
   type MerchantAuthPayload,
 } from '../api-client';
+import { isTransientMerchantSessionProbe, SESSION_PROBE_RETRY_MS } from './session-probe';
 
 export type MerchantRole = Exclude<UserRole, 'platform_admin'>;
 
@@ -56,6 +59,8 @@ export interface KybPromptRequest {
 
 export interface MerchantSessionValue {
   readonly status: 'loading' | 'authenticated' | 'unauthenticated';
+  /** 首次进入时服务不可达。已登录态不会因此被清掉，恢复后自动继续。 */
+  readonly connectionIssue: boolean;
   readonly user: {
     readonly id: UserId;
     readonly name: string;
@@ -193,6 +198,7 @@ export function MerchantSessionProvider(props: {
     useState<MerchantSubscriptionViewDto | null>(null);
   const [kybPromptOpen, setKybPromptOpen] = useState(false);
   const [kybPrompt, setKybPrompt] = useState<KybPromptRequest | null>(null);
+  const [connectionIssue, setConnectionIssue] = useState(false);
 
   const stores = useMemo<readonly StoreSummary[]>(() => {
     if (hasOverride) {
@@ -228,24 +234,47 @@ export function MerchantSessionProvider(props: {
       setSelectedStoreId(null);
     }
     setRemoteStatus('authenticated');
+    setConnectionIssue(false);
   }, []);
+
+  const markRemoteSignedOut = useCallback(() => {
+    setRemoteUser(null);
+    setRemoteTenant(null);
+    setRemoteStores([]);
+    setRemoteSubscriptionView(null);
+    setRemoteStatus('unauthenticated');
+    setConnectionIssue(false);
+  }, []);
+
+  const probeRemoteSession = useCallback(async (): Promise<boolean> => {
+    try {
+      applyAuthPayload(await merchantAuthApi.getMe());
+      setConnectionIssue(false);
+      return false;
+    } catch (error) {
+      if (isTransientMerchantSessionProbe(error)) {
+        setConnectionIssue(true);
+        return true;
+      }
+      setConnectionIssue(false);
+      if (error instanceof MerchantApiError && error.httpStatus === 403) {
+        // 403 不退出登录。权限类请求已在 fetch 里进入无权限页；探测本身的其它 403 同样过去，避免停在骨架。
+        setRemoteStatus('authenticated');
+        if (!error.opensForbidden) openMerchantForbiddenPage();
+        return false;
+      }
+      markRemoteSignedOut();
+      return false;
+    }
+  }, [applyAuthPayload, markRemoteSignedOut]);
 
   const refreshSession = useCallback(async () => {
     if (hasOverride) return;
-    try {
-      const payload = await merchantAuthApi.getMe();
-      applyAuthPayload(payload);
-    } catch {
-      setRemoteUser(null);
-      setRemoteTenant(null);
-      setRemoteStores([]);
-      setRemoteSubscriptionView(null);
-      setRemoteStatus('unauthenticated');
-    }
-  }, [hasOverride, applyAuthPayload]);
+    await probeRemoteSession();
+  }, [hasOverride, probeRemoteSession]);
 
   useEffect(() => {
-    registerMerchantSessionExpiredHandler(() => {
+    registerMerchantSessionExpiredHandler((message) => {
       clearStoredMerchantStoreId();
       setSelectedStoreId(null);
       setRemoteUser(null);
@@ -260,7 +289,9 @@ export function MerchantSessionProvider(props: {
         path === '/forgot-password' ||
         path.startsWith('/invite/');
       if (!isAuthPage) {
-        toast.warning('登录状态已过期，请重新登录', { id: 'merchant-session-expired' });
+        toast.warning(message?.trim() || '登录状态已过期，请重新登录', {
+          id: 'merchant-session-expired',
+        });
       }
     });
     return () => registerMerchantSessionExpiredHandler(null);
@@ -268,8 +299,20 @@ export function MerchantSessionProvider(props: {
 
   useEffect(() => {
     if (hasOverride) return;
-    void refreshSession();
-  }, [hasOverride, refreshSession]);
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const run = () => {
+      void probeRemoteSession().then((retry) => {
+        if (stopped || !retry) return;
+        timer = setTimeout(run, SESSION_PROBE_RETRY_MS);
+      });
+    };
+    run();
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [hasOverride, probeRemoteSession]);
 
   const currentStoreId = useMemo<StoreId | null>(() => {
     if (selectedStoreId && stores.some((s) => s.id === selectedStoreId)) {
@@ -387,6 +430,7 @@ export function MerchantSessionProvider(props: {
   const value = useMemo<MerchantSessionValue>(
     () => ({
       status,
+      connectionIssue: hasOverride ? false : connectionIssue,
       user,
       tenant,
       stores,
@@ -405,6 +449,8 @@ export function MerchantSessionProvider(props: {
     }),
     [
       status,
+      connectionIssue,
+      hasOverride,
       user,
       tenant,
       stores,

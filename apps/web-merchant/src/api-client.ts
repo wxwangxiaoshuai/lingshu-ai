@@ -1,7 +1,11 @@
 import { toast } from '@lingshu/ui';
+import {
+  shouldEndPortalSession,
+  shouldOpenForbiddenPage,
+  type ErrorAction,
+  type ErrorCode,
+} from '@lingshu/shared';
 import type {
-  ErrorAction,
-  ErrorCode,
   MerchantSubRole,
   PermissionCode,
   PlanCode,
@@ -22,11 +26,21 @@ import type {
 
 export const MERCHANT_STORE_STORAGE_KEY = 'ls.merchant.currentStoreId';
 
-type SessionExpiredListener = () => void;
+type SessionExpiredListener = (message?: string) => void;
+type ForbiddenListener = () => void;
 let merchantSessionExpiredListener: SessionExpiredListener | null = null;
+let merchantForbiddenListener: ForbiddenListener | null = null;
 
 export function registerMerchantSessionExpiredHandler(listener: SessionExpiredListener | null): void {
   merchantSessionExpiredListener = listener;
+}
+
+export function registerMerchantForbiddenHandler(listener: ForbiddenListener | null): void {
+  merchantForbiddenListener = listener;
+}
+
+export function openMerchantForbiddenPage(): void {
+  merchantForbiddenListener?.();
 }
 
 export function clearStoredMerchantStoreId(): void {
@@ -169,6 +183,10 @@ export class MerchantApiError extends Error {
   readonly action?: ErrorAction;
   readonly fieldErrors?: Record<string, string[]>;
   readonly meta?: Record<string, unknown>;
+  /** 会话已结束并正在回登录页，调用方不要再铺红色错误。 */
+  readonly sessionEnded: boolean;
+  /** 正在进入无权限页，调用方不要再铺红色错误。 */
+  readonly opensForbidden: boolean;
 
   constructor(opts: {
     code: ErrorCode | 'NETWORK_ERROR';
@@ -177,6 +195,8 @@ export class MerchantApiError extends Error {
     action?: ErrorAction;
     fieldErrors?: Record<string, string[]>;
     meta?: Record<string, unknown>;
+    sessionEnded?: boolean;
+    opensForbidden?: boolean;
   }) {
     super(opts.message);
     this.name = 'MerchantApiError';
@@ -185,6 +205,8 @@ export class MerchantApiError extends Error {
     this.action = opts.action;
     this.fieldErrors = opts.fieldErrors;
     this.meta = opts.meta;
+    this.sessionEnded = opts.sessionEnded ?? false;
+    this.opensForbidden = opts.opensForbidden ?? false;
   }
 }
 
@@ -196,6 +218,7 @@ export function handleMerchantApiError(
     readonly onFallback?: (message: string, err: unknown) => void;
   },
 ): void {
+  if (err instanceof MerchantApiError && (err.sessionEnded || err.opensForbidden)) return;
   if (err instanceof MerchantApiError) {
     const handler = err.code !== 'NETWORK_ERROR' ? options?.byCode?.[err.code] : undefined;
     if (handler) {
@@ -266,16 +289,21 @@ export async function merchantFetch<T>(
   if (!res.ok || !json || !json.ok) {
     const errPayload = json && !json.ok ? json.error : undefined;
     const code = errPayload?.code ?? 'SYS_INTERNAL_ERROR';
-    if (!skipAuthRedirect && res.status === 401 && code === 'AUTH_SESSION_EXPIRED') {
-      merchantSessionExpiredListener?.();
-    }
+    const message = errPayload?.message ?? '请求失败，请稍后重试';
+    // 401 回登录页；403 只进无权限页。密码错误和业务拒绝留在当前页。
+    const sessionEnded = shouldEndPortalSession(res.status, code, Boolean(skipAuthRedirect));
+    const opensForbidden = shouldOpenForbiddenPage(res.status, code, Boolean(skipAuthRedirect));
+    if (sessionEnded) merchantSessionExpiredListener?.(message);
+    if (opensForbidden) openMerchantForbiddenPage();
     throw new MerchantApiError({
       code,
       httpStatus: res.status,
-      message: errPayload?.message ?? '请求失败，请稍后重试',
+      message,
       action: errPayload?.action,
       fieldErrors: errPayload?.fieldErrors,
       meta: errPayload?.meta,
+      sessionEnded,
+      opensForbidden,
     });
   }
 
@@ -287,7 +315,7 @@ export const merchantAuthApi = {
     return merchantFetch<{ cooldownSeconds: number }>('/api/v1/merchant/auth/sms/send', {
       method: 'POST',
       skipStoreHeader: true,
-      skipAuthRedirect: input.scene === 'invite_join',
+      skipAuthRedirect: true,
       body: JSON.stringify(input),
     });
   },
@@ -303,6 +331,7 @@ export const merchantAuthApi = {
     return merchantFetch<MerchantAuthPayload>('/api/v1/merchant/auth/register', {
       method: 'POST',
       skipStoreHeader: true,
+      skipAuthRedirect: true,
       body: JSON.stringify(input),
     });
   },
@@ -311,6 +340,7 @@ export const merchantAuthApi = {
     return merchantFetch<MerchantAuthPayload>('/api/v1/merchant/auth/login/password', {
       method: 'POST',
       skipStoreHeader: true,
+      skipAuthRedirect: true,
       body: JSON.stringify(input),
     });
   },
@@ -319,6 +349,7 @@ export const merchantAuthApi = {
     return merchantFetch<MerchantAuthPayload>('/api/v1/merchant/auth/login/sms', {
       method: 'POST',
       skipStoreHeader: true,
+      skipAuthRedirect: true,
       body: JSON.stringify(input),
     });
   },
@@ -327,6 +358,7 @@ export const merchantAuthApi = {
     return merchantFetch<{ revokedSessions: number }>('/api/v1/merchant/auth/password/reset', {
       method: 'POST',
       skipStoreHeader: true,
+      skipAuthRedirect: true,
       body: JSON.stringify(input),
     });
   },

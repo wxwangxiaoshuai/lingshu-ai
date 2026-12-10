@@ -347,3 +347,60 @@ export class AppError extends Error {
     });
   }
 }
+
+/**
+ * 这些 403 不是“无访问权限”。
+ * 认证、冻结、额度、套餐等业务拒绝留在当前页原位处理。
+ */
+const PORTAL_FORBIDDEN_KEEP_CODES = new Set<string>([
+  'TENANT_UNVERIFIED',
+  'TENANT_FROZEN_READONLY',
+  'STORE_FROZEN',
+  'QUOTA_EXCEEDED',
+  'KB_QUOTA_EXCEEDED',
+  'KB_PLATFORM_MOUNT_REQUIRED',
+  'CREDIT_ACCOUNT_FROZEN',
+  'BILLING_INSUFFICIENT_CREDITS',
+  'BILLING_INSUFFICIENT_TELECOM',
+  'CATALOG_CONTACT_SALES_ONLY',
+  'SUBSCRIPTION_NOT_ACTIVE',
+  'SUBSCRIPTION_ELIGIBILITY_DENIED',
+  'SUBSCRIPTION_UPGRADE_NOT_ALLOWED',
+  'SUBSCRIPTION_DOWNGRADE_NOT_ALLOWED',
+  'SUBSCRIPTION_REFUND_BLOCKED',
+  'SUBSCRIPTION_PROMO_ORDER_EXISTS',
+  'FILE_SCENE_SERVER_ONLY',
+  'FILE_POLICY_VIOLATION',
+  'KYB_ATTEMPTS_EXCEEDED',
+  'KYB_MANUAL_REVIEW_NOT_ALLOWED',
+  'KYB_PAYMENT_REQUIRED',
+  'LAST_ACTIVE_STORE_PROTECTED',
+  'STORE_HAS_MEMBERS',
+]);
+
+/**
+ * 只有 401 结束当前门户会话并回到登录页。
+ * 密码错误留在登录表单。403 一律不在这里处理。
+ */
+export function shouldEndPortalSession(
+  httpStatus: number,
+  code: string | undefined,
+  skipAuthRedirect = false,
+): boolean {
+  if (skipAuthRedirect || httpStatus !== 401) return false;
+  return code !== 'AUTH_INVALID_CREDENTIALS';
+}
+
+/**
+ * 403 只进入无权限页，不退出登录。
+ * 认证、冻结、额度、套餐等业务拒绝返回 false，留在当前页。
+ */
+export function shouldOpenForbiddenPage(
+  httpStatus: number,
+  code: string | undefined,
+  skipAuthRedirect = false,
+): boolean {
+  if (skipAuthRedirect || httpStatus !== 403) return false;
+  if (code !== undefined && PORTAL_FORBIDDEN_KEEP_CODES.has(code)) return false;
+  return true;
+}

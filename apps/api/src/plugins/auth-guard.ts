@@ -23,7 +23,11 @@ import {
   type SessionStorePort,
 } from '../infra/session/session.store.js';
 
-/** 双端统一 Host-Only Cookie 名（不设 Domain，通过商家端/管理端不同二级域名 + Redis scope 纵深隔离） */
+/**
+ * 双端统一 Host-Only Cookie 名。
+ * 不设置 Domain，避免父域把两端会话合成一枚。
+ * 隔离靠各自主机名：生产为不同二级域名；本地为 merchant.localhost 与 admin.localhost。
+ */
 export const SESSION_COOKIE_NAME = 'ls_sid';
 
 export function setSessionCookie(

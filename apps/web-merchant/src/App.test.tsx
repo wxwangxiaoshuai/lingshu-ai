@@ -384,6 +384,61 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     expect(globalThis.localStorage.getItem(MERCHANT_STORE_STORAGE_KEY)).toBeNull();
   });
 
+  it('970: 401 提示后回到登录页，403 只进入无权限页', async () => {
+    const warnSpy = vi.spyOn(toast, 'warning').mockImplementation(() => '');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          ok: false,
+          error: { code: 'AUTH_UNAUTHORIZED', message: '请先登录后再继续操作', action: 'REAUTH' },
+          traceId: 'trc_unauth',
+        }),
+        { status: 401, headers: { 'content-type': 'application/json' } },
+      ),
+    );
+
+    render(
+      <MemoryRouter initialEntries={['/workbench']}>
+        <MerchantSessionProvider>
+          <App />
+        </MerchantSessionProvider>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: '登录商家工作台' })).toBeTruthy();
+    });
+    expect(warnSpy).toHaveBeenCalledWith('请先登录后再继续操作', { id: 'merchant-session-expired' });
+    expect(screen.queryByRole('heading', { name: '401 未登录' })).toBeNull();
+    cleanup();
+
+    warnSpy.mockClear();
+    fetchSpy.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          ok: false,
+          error: { code: 'AUTH_FORBIDDEN', message: '当前账号无权执行此操作' },
+          traceId: 'trc_forbidden',
+        }),
+        { status: 403, headers: { 'content-type': 'application/json' } },
+      ),
+    );
+
+    render(
+      <MemoryRouter initialEntries={['/workbench']}>
+        <MerchantSessionProvider>
+          <App />
+        </MerchantSessionProvider>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: '403 无访问权限' })).toBeTruthy();
+    });
+    expect(screen.queryByRole('heading', { name: '登录商家工作台' })).toBeNull();
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
+
   it('997 R-1: 真实 fetch 链路下多门店主理人切换分店后，refreshSession 不会弹回默认总店', async () => {
     const mePayload = {
       ok: true,

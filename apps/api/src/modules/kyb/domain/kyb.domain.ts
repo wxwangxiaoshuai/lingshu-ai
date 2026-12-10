@@ -45,7 +45,7 @@ export function hashLegalPersonId(idNo: string, salt: string): string {
 /**
  * 解析并校验腾讯慧眼回跳地址（防开放重定向）：
  * 允许 origin 匹配默认 TENCENT_HUIYAN_REDIRECT_URL 或命中 CORS_ALLOWED_ORIGINS；
- * 生产环境强制 https:，非生产放行 localhost / 127.0.0.1。
+ * 生产环境强制 https:，非生产放行 localhost、127.0.0.1 与 *.localhost。
  */
 export function resolveSafeHuiyanRedirectUrl(input: {
   requested?: string;
@@ -84,11 +84,15 @@ export function resolveSafeHuiyanRedirectUrl(input: {
     }
   }
 
-  const isLocalDev = !input.isProduction && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1');
+  const isLocalDev = !input.isProduction && isLocalDevHostname(parsed.hostname);
   if (!allowedOrigins.has(parsed.origin) && !isLocalDev) {
     throw AppError.validation({ redirectUrl: ['回跳地址不在允许的白名单域名内'] });
   }
   return parsed.toString();
+}
+
+function isLocalDevHostname(hostname: string): boolean {
+  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname.endsWith('.localhost');
 }
 
 /** 计算商家端前置准入引导视图（优先感知风控冻结、欠费只读，其次套餐开通门槛） */

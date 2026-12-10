@@ -12,12 +12,17 @@ import { ROLE_PERMISSIONS } from '@lingshu/shared/permissions';
 import { toast } from '@lingshu/ui';
 import {
   adminAuthApi,
+  ApiHttpError,
+  openAdminForbiddenPage,
   registerAdminSessionExpiredHandler,
   type AdminAuthPayload,
 } from '../api-client';
+import { isTransientAdminSessionProbe, SESSION_PROBE_RETRY_MS } from './session-probe';
 
 export interface AdminSessionValue {
   readonly status: 'loading' | 'authenticated' | 'unauthenticated';
+  /** 首次进入时服务不可达。已登录态不会因此被清掉，恢复后自动继续。 */
+  readonly connectionIssue: boolean;
   readonly user: {
     readonly id: UserId;
     readonly name: string;
@@ -55,6 +60,7 @@ export function AdminSessionProvider(props: {
   );
   const [remoteUser, setRemoteUser] = useState<AdminSessionValue['user']>(null);
   const [remotePermissions, setRemotePermissions] = useState<readonly PermissionCode[]>([]);
+  const [connectionIssue, setConnectionIssue] = useState(false);
 
   const applyAdminPayload = useCallback((payload: AdminAuthPayload) => {
     setRemoteUser({
@@ -66,26 +72,51 @@ export function AdminSessionProvider(props: {
       payload.permissions.length > 0 ? payload.permissions : ROLE_PERMISSIONS.platform_admin,
     );
     setRemoteStatus('authenticated');
+    setConnectionIssue(false);
   }, []);
+
+  const markRemoteSignedOut = useCallback(() => {
+    setRemoteUser(null);
+    setRemoteStatus('unauthenticated');
+    setConnectionIssue(false);
+  }, []);
+
+  const probeRemoteSession = useCallback(async (): Promise<boolean> => {
+    try {
+      applyAdminPayload(await adminAuthApi.getMe());
+      setConnectionIssue(false);
+      return false;
+    } catch (error) {
+      if (isTransientAdminSessionProbe(error)) {
+        setConnectionIssue(true);
+        return true;
+      }
+      setConnectionIssue(false);
+      if (error instanceof ApiHttpError && error.status === 403) {
+        // 403 不退出登录。权限类请求已在 fetch 里进入无权限页；探测本身的其它 403 同样过去。
+        setRemoteStatus('authenticated');
+        if (!error.opensForbidden) openAdminForbiddenPage();
+        return false;
+      }
+      markRemoteSignedOut();
+      return false;
+    }
+  }, [applyAdminPayload, markRemoteSignedOut]);
 
   const refreshSession = useCallback(async () => {
     if (hasOverride) return;
-    try {
-      const payload = await adminAuthApi.getMe();
-      applyAdminPayload(payload);
-    } catch {
-      setRemoteUser(null);
-      setRemoteStatus('unauthenticated');
-    }
-  }, [hasOverride, applyAdminPayload]);
+    await probeRemoteSession();
+  }, [hasOverride, probeRemoteSession]);
 
   useEffect(() => {
-    registerAdminSessionExpiredHandler(() => {
+    registerAdminSessionExpiredHandler((message) => {
       setRemoteUser(null);
       setRemoteStatus('unauthenticated');
       const path = typeof window !== 'undefined' ? window.location.pathname : '';
       if (path !== '/login') {
-        toast.warning('登录状态已过期，请重新登录', { id: 'admin-session-expired' });
+        toast.warning(message?.trim() || '登录状态已过期，请重新登录', {
+          id: 'admin-session-expired',
+        });
       }
     });
     return () => registerAdminSessionExpiredHandler(null);
@@ -93,8 +124,20 @@ export function AdminSessionProvider(props: {
 
   useEffect(() => {
     if (hasOverride) return;
-    void refreshSession();
-  }, [hasOverride, refreshSession]);
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const run = () => {
+      void probeRemoteSession().then((retry) => {
+        if (stopped || !retry) return;
+        timer = setTimeout(run, SESSION_PROBE_RETRY_MS);
+      });
+    };
+    run();
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [hasOverride, probeRemoteSession]);
 
   const status = hasOverride ? (props.initialOverride?.status ?? 'authenticated') : remoteStatus;
   const user: AdminSessionValue['user'] = hasOverride
@@ -125,19 +168,21 @@ export function AdminSessionProvider(props: {
     setRemoteUser(null);
     setRemotePermissions([]);
     setRemoteStatus('unauthenticated');
+    setConnectionIssue(false);
     toast.success('已退出管理控制台');
   }, [props.initialOverride]);
 
   const value = useMemo<AdminSessionValue>(
     () => ({
       status,
+      connectionIssue: hasOverride ? false : connectionIssue,
       user,
       permissions,
       applyAdminPayload,
       refreshSession,
       logout: handleLogout,
     }),
-    [status, user, permissions, applyAdminPayload, refreshSession, handleLogout],
+    [status, connectionIssue, hasOverride, user, permissions, applyAdminPayload, refreshSession, handleLogout],
   );
 
   return (

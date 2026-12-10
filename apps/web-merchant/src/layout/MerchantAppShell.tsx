@@ -11,6 +11,7 @@ import {
   toast,
   type AppShellNavGroup,
 } from '@lingshu/ui';
+import { registerMerchantForbiddenHandler } from '../api-client';
 import { KybGateDrawer } from '../components/KybGateDrawer';
 import { EnterpriseAdvisorModal } from '../pages/billing/EnterpriseAdvisorModal';
 import { MERCHANT_PRIMARY_ROUTES } from '../router/routes';
@@ -103,6 +104,14 @@ export function MerchantAppShell() {
     if (!shouldAutoRedirect) return;
     void navigate(loginTargetUrl, { replace: true });
   }, [shouldAutoRedirect, loginTargetUrl, navigate]);
+
+  useEffect(() => {
+    registerMerchantForbiddenHandler(() => {
+      if (location.pathname === '/forbidden') return;
+      void navigate('/forbidden', { replace: true });
+    });
+    return () => registerMerchantForbiddenHandler(null);
+  }, [location.pathname, navigate]);
 
   if (shouldAutoRedirect) {
     return <AuthRedirectingView message="当前尚未登录或会话已失效，正在前往登录页…" />;

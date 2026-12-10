@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 const DEV_COOKIE_SECRET = 'lingshu-dev-cookie-secret-change-me';
 const DEV_KYB_ID_HASH_SALT = 'lingshu-dev-kyb-id-hash-salt';
-const DEV_HUIYAN_REDIRECT_URL = 'http://localhost:5173/settings/kyb/face-callback';
+const DEV_HUIYAN_REDIRECT_URL = 'http://merchant.localhost:5173/settings/kyb/face-callback';
 const DEV_MODEL_CREDENTIAL_SECRET = 'lingshu-dev-model-credential-secret-32chars!';
 const DEV_AGENT_INTERNAL_TOKEN = 'dev-agent-internal-token-32-chars-min';
 

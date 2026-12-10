@@ -48,6 +48,14 @@ describe('993 KYB 纯领域规则与启动期 Fail-Fast 单元测试', () => {
         isProduction: true,
       }),
     ).toThrow('请求参数校验失败');
+
+    expect(
+      resolveSafeHuiyanRedirectUrl({
+        requested: 'http://merchant.localhost:5173/settings/kyb/face-callback',
+        defaultUrl: 'https://merchant.lingshu.ai/settings/kyb',
+        isProduction: false,
+      }),
+    ).toBe('http://merchant.localhost:5173/settings/kyb/face-callback');
   });
 
   it('resolveKybEligibility 应输出温和前置引导且不含内部风控术语', () => {

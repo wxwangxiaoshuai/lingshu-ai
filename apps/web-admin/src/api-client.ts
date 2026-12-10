@@ -1,16 +1,18 @@
-import type {
-  ApiResult,
-  ErrorCode,
-  PagedResult,
-  PermissionCode,
-  PlanCode,
-  StoreId,
-  StoreStatus,
-  TenantId,
-  TenantStatus,
-  UserId,
-  UserRole,
-  UserStatus,
+import {
+  shouldEndPortalSession,
+  shouldOpenForbiddenPage,
+  type ApiResult,
+  type ErrorCode,
+  type PagedResult,
+  type PermissionCode,
+  type PlanCode,
+  type StoreId,
+  type StoreStatus,
+  type TenantId,
+  type TenantStatus,
+  type UserId,
+  type UserRole,
+  type UserStatus,
 } from '@lingshu/shared';
 import { toast, type ErrorPageVariant } from '@lingshu/ui';
 
@@ -95,22 +97,44 @@ export interface AdminTenantDetailDto {
   }[];
 }
 
-type AdminSessionExpiredListener = () => void;
+type AdminSessionExpiredListener = (message?: string) => void;
+type AdminForbiddenListener = () => void;
 let adminSessionExpiredListener: AdminSessionExpiredListener | null = null;
+let adminForbiddenListener: AdminForbiddenListener | null = null;
 
 export function registerAdminSessionExpiredHandler(listener: AdminSessionExpiredListener | null): void {
   adminSessionExpiredListener = listener;
 }
 
+export function registerAdminForbiddenHandler(listener: AdminForbiddenListener | null): void {
+  adminForbiddenListener = listener;
+}
+
+export function openAdminForbiddenPage(): void {
+  adminForbiddenListener?.();
+}
+
 export class ApiHttpError extends Error {
   readonly status: number | 'network';
   readonly code?: string;
+  /** 会话已结束并正在回登录页，调用方不要再铺红色错误。 */
+  readonly sessionEnded: boolean;
+  /** 正在进入无权限页，调用方不要再铺红色错误。 */
+  readonly opensForbidden: boolean;
 
-  constructor(status: number | 'network', message: string, code?: string) {
+  constructor(
+    status: number | 'network',
+    message: string,
+    code?: string,
+    sessionEnded = false,
+    opensForbidden = false,
+  ) {
     super(message);
     this.name = 'ApiHttpError';
     this.status = status;
     this.code = code;
+    this.sessionEnded = sessionEnded;
+    this.opensForbidden = opensForbidden;
   }
 }
 
@@ -122,6 +146,7 @@ export function handleAdminApiError(
     readonly onFallback?: (message: string, err: unknown) => void;
   },
 ): void {
+  if (err instanceof ApiHttpError && (err.sessionEnded || err.opensForbidden)) return;
   if (err instanceof ApiHttpError) {
     const handler = err.code ? options?.byCode?.[err.code as ErrorCode] : undefined;
     if (handler) {
@@ -156,13 +181,17 @@ export function mapErrorToVariant(error: unknown): ErrorPageVariant {
   return '500';
 }
 
-export async function adminFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const headers = new Headers(init?.headers);
-  if (typeof init?.body === 'string') headers.set('content-type', 'application/json');
+export async function adminFetch<T>(
+  path: string,
+  init: RequestInit & { skipAuthRedirect?: boolean } = {},
+): Promise<T> {
+  const { skipAuthRedirect, ...rest } = init;
+  const headers = new Headers(rest.headers);
+  if (typeof rest.body === 'string') headers.set('content-type', 'application/json');
 
   let response: Response;
   try {
-    response = await fetch(path, { ...init, headers, credentials: 'include' });
+    response = await fetch(path, { ...rest, headers, credentials: 'include' });
   } catch {
     throw new ApiHttpError('network', '无法连接到服务器，请检查您的网络连接');
   }
@@ -184,22 +213,25 @@ export async function adminFetch<T>(path: string, init?: RequestInit): Promise<T
         'code' in payload.error && typeof payload.error.code === 'string'
           ? payload.error.code
           : undefined;
-      if (response.status === 401 && code === 'AUTH_SESSION_EXPIRED') {
-        adminSessionExpiredListener?.();
-      }
       const readableDetail = extractReadableErrorDetail(
         'detail' in payload.error ? payload.error.detail : undefined,
       );
       const finalMsg = readableDetail
         ? `${payload.error.message}：${readableDetail}`
         : payload.error.message;
-      throw new ApiHttpError(response.status, finalMsg, code);
+      const sessionEnded = shouldEndPortalSession(response.status, code, Boolean(skipAuthRedirect));
+      const opensForbidden = shouldOpenForbiddenPage(response.status, code, Boolean(skipAuthRedirect));
+      if (sessionEnded) adminSessionExpiredListener?.(finalMsg);
+      if (opensForbidden) openAdminForbiddenPage();
+      throw new ApiHttpError(response.status, finalMsg, code, sessionEnded, opensForbidden);
     }
   }
-  throw new ApiHttpError(
-    response.status,
-    response.ok ? '服务器响应格式有误' : `请求失败（${response.status}）`,
-  );
+  const fallbackMessage = response.ok ? '服务器响应格式有误' : `请求失败（${response.status}）`;
+  const sessionEnded = shouldEndPortalSession(response.status, undefined, Boolean(skipAuthRedirect));
+  const opensForbidden = shouldOpenForbiddenPage(response.status, undefined, Boolean(skipAuthRedirect));
+  if (sessionEnded) adminSessionExpiredListener?.(fallbackMessage);
+  if (opensForbidden) openAdminForbiddenPage();
+  throw new ApiHttpError(response.status, fallbackMessage, undefined, sessionEnded, opensForbidden);
 }
 
 /** 提取后端 AppError.validation / Zod 错误明细为可读中文提示，避免仅展示泛化的“请求参数校验失败” */
@@ -230,6 +262,7 @@ export const adminAuthApi = {
   login(input: { mobile: string; password: string }) {
     return adminFetch<AdminAuthPayload>('/api/v1/admin/auth/login', {
       method: 'POST',
+      skipAuthRedirect: true,
       body: JSON.stringify(input),
     });
   },

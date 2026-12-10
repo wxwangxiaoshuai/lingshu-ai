@@ -1,13 +1,15 @@
+import { useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router';
+import { shouldEndPortalSession, shouldOpenForbiddenPage } from '@lingshu/shared';
 import { ErrorPage, toast } from '@lingshu/ui';
-import { mapErrorToVariant } from '../api-client';
+import { ApiHttpError, mapErrorToVariant } from '../api-client';
 
 /**
- * 统一封装管理端 API 请求失败时的 ErrorPage 变体映射与按钮行为（P1-03）：
- * - 401：主按钮跳转 /login?redirect=...，次按钮回 /overview
- * - 403：主按钮提示申请权限 Toast，次按钮回 /overview（不误绑 refetch）
- * - 404：主按钮回 /overview，次按钮按站内历史栈返回上一步
- * - 429 / 500 / network：主按钮执行重试并透传 primaryLoading={isFetching}，次按钮沿用内置默认 Toast
+ * 管理端 API 失败的页面落点：
+ * - 401：提示一次并回到登录页
+ * - 403 无权限：交给全局跳转到无权限页，这里不再铺第二份错误
+ * - 业务 403：仍留在当前页的无权限说明
+ * - 404 / 429 / 500 / network：沿用对应 ErrorPage
  */
 export function AdminApiErrorPage(props: {
   error: unknown;
@@ -19,17 +21,19 @@ export function AdminApiErrorPage(props: {
   const variant = mapErrorToVariant(props.error);
   const detail = props.error instanceof Error ? props.error.message : undefined;
   const redirect = encodeURIComponent(`${location.pathname}${location.search}`);
+  const httpStatus =
+    props.error instanceof ApiHttpError && props.error.status !== 'network' ? props.error.status : 0;
+  const code = props.error instanceof ApiHttpError ? props.error.code : undefined;
+  const leaveForLogin = shouldEndPortalSession(httpStatus, code);
+  const leaveForForbidden = shouldOpenForbiddenPage(httpStatus, code);
 
-  if (variant === '401') {
-    return (
-      <ErrorPage
-        variant="401"
-        detail={detail}
-        onPrimaryAction={() => void navigate(`/login?redirect=${redirect}`, { replace: true })}
-        onSecondaryAction={() => void navigate('/overview', { replace: true })}
-      />
-    );
-  }
+  useEffect(() => {
+    if (!leaveForLogin) return;
+    toast.warning(detail?.trim() || '请重新登录后再继续操作', { id: 'admin-session-expired' });
+    void navigate(`/login?redirect=${redirect}`, { replace: true });
+  }, [leaveForLogin, detail, navigate, redirect]);
+
+  if (leaveForLogin || leaveForForbidden) return null;
 
   if (variant === '403') {
     return (

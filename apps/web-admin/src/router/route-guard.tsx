@@ -13,6 +13,19 @@ export function AdminRouteGuard(props: {
   const location = useLocation();
 
   if (session.status === 'loading') {
+    if (session.connectionIssue) {
+      return (
+        <ErrorPage
+          variant="network"
+          title="暂时无法连接服务"
+          description="接口还没就绪。恢复后会自动继续，已有登录不会被清掉。"
+          primaryLabel="重试"
+          onPrimaryAction={() => void session.refreshSession()}
+          onSecondaryAction={() => void navigate('/login', { replace: true })}
+          secondaryLabel="去登录"
+        />
+      );
+    }
     return <PageSkeleton variant="detail" />;
   }
 
@@ -44,6 +57,20 @@ export function AdminRouteGuard(props: {
   }
 
   return <>{props.children}</>;
+}
+
+/** 接口 403 的落点：保持登录，只展示无权限页。 */
+export function AdminForbiddenPage() {
+  const navigate = useNavigate();
+
+  return (
+    <ErrorPage
+      variant="403"
+      detail="当前角色：平台运营管理员"
+      onPrimaryAction={() => toast.info('请联系平台超级管理员开通权限')}
+      onSecondaryAction={() => void navigate('/overview')}
+    />
+  );
 }
 
 /** 404 路由页：按 React Router v7 location.key !== 'default' 判定站内历史栈 */

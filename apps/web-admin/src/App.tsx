@@ -13,7 +13,7 @@ import { LlmGatewayPage } from './pages/llm-gateway/LlmGatewayPage';
 import { AdminKbPage } from './pages/kb/AdminKbPage';
 import { AdminJobsPage } from './pages/jobs/AdminJobsPage';
 import { AdminCompliancePage } from './pages/compliance/AdminCompliancePage';
-import { AdminNotFoundPage, AdminRouteGuard } from './router/route-guard';
+import { AdminForbiddenPage, AdminNotFoundPage, AdminRouteGuard } from './router/route-guard';
 import { ADMIN_ALL_ROUTES } from './router/routes';
 
 /** 画廊仅开发环境或显式开关时注册，生产默认不暴露（D-11） */
@@ -156,6 +156,7 @@ export function App() {
             />
           ))}
 
+          <Route path="/forbidden" element={<AdminForbiddenPage />} />
           <Route path="*" element={<AdminNotFoundPage />} />
         </Route>
       </Routes>

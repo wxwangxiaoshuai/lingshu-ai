@@ -13,6 +13,7 @@ import {
   toast,
   type AppShellNavGroup,
 } from '@lingshu/ui';
+import { registerAdminForbiddenHandler } from '../api-client';
 import { ADMIN_ALL_ROUTES, ADMIN_NAV_GROUPS } from '../router/routes';
 import { useAdminSession } from '../session/admin-session';
 import { AdminUserMenu } from './AdminUserMenu';
@@ -89,6 +90,14 @@ export function AdminAppShell() {
     if (!shouldAutoRedirect) return;
     void navigate(loginTargetUrl, { replace: true });
   }, [shouldAutoRedirect, loginTargetUrl, navigate]);
+
+  useEffect(() => {
+    registerAdminForbiddenHandler(() => {
+      if (location.pathname === '/forbidden') return;
+      void navigate('/forbidden', { replace: true });
+    });
+    return () => registerAdminForbiddenHandler(null);
+  }, [location.pathname, navigate]);
 
   if (shouldAutoRedirect) {
     return <AuthRedirectingView message="当前尚未登录或会话已失效，正在前往管理端登录页…" />;

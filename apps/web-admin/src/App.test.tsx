@@ -140,29 +140,30 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
     expect(overviewCalls).toHaveLength(2);
     cleanup();
 
-    // 401 失败点击「立即登录」跳 /login
+    // 401 不再铺整页错误，提示一次并回到登录页
+    const warnSpy = vi.spyOn(toast, 'warning').mockImplementation(() => '');
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       mockJsonResponse({ ok: false, error: { message: '未登录' } }, 401),
     );
     renderAdminApp('/tenants');
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: '401 未登录' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: '登录管理控制台' })).toBeTruthy();
     });
-    fireEvent.click(screen.getByRole('button', { name: '立即登录' }));
-    expect(screen.getByRole('heading', { name: '登录管理控制台' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: '401 未登录' })).toBeNull();
+    expect(warnSpy).toHaveBeenCalledWith('未登录', { id: 'admin-session-expired' });
     cleanup();
 
-    // 403 失败点击「申请权限」弹 Toast（不误触发 refetch）
-    const toastSpy = vi.spyOn(toast, 'info').mockImplementation(() => '');
+    // 403 不退出登录，只进入无权限页
+    warnSpy.mockClear();
     const tenantsForbiddenFetch = vi
       .spyOn(globalThis, 'fetch')
-      .mockResolvedValueOnce(mockJsonResponse({ ok: false, error: { message: '无权限' } }, 403));
+      .mockResolvedValueOnce(mockJsonResponse({ ok: false, error: { code: 'AUTH_FORBIDDEN', message: '无权限' } }, 403));
     renderAdminApp('/tenants');
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: '403 无访问权限' })).toBeTruthy();
     });
-    fireEvent.click(screen.getByRole('button', { name: '申请权限' }));
-    expect(toastSpy).toHaveBeenCalledWith('请联系平台超级管理员开通权限');
+    expect(screen.queryByRole('heading', { name: '登录管理控制台' })).toBeNull();
+    expect(warnSpy).not.toHaveBeenCalled();
     expect(tenantsForbiddenFetch).toHaveBeenCalledTimes(1);
   });
 
