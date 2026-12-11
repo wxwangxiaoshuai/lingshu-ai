@@ -104,7 +104,7 @@ export const merchantCapabilityApi = {
     });
   },
 
-  probeConnector(id: ConnectorId): Promise<{ readonly ok: true }> {
+  probeConnector(id: ConnectorId): Promise<{ readonly ok: true; readonly durationMs: number }> {
     return merchantFetch(`/api/v1/merchant/connectors/${encodeURIComponent(id)}/probe`, {
       method: 'POST',
     });

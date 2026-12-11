@@ -139,7 +139,7 @@ export const ADMIN_NAV_GROUPS: readonly AdminNavGroupMeta[] = [
         id: 'connectors',
         label: '插件与连接器',
         path: '/connectors',
-        description: '管理平台 MCP 工具连接器、985 计费绑定、沙箱试跑与平台/行业技能。',
+        description: '管理平台 MCP 工具连接器、工具计费绑定、沙箱试跑与平台/行业技能。',
         icon: <Plug className="h-4 w-4" strokeWidth={1.75} />,
         requiredPermissions: ['admin.agent.read'],
         implemented: true,

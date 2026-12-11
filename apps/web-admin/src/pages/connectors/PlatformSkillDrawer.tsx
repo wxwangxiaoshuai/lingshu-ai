@@ -68,16 +68,22 @@ export function PlatformSkillDrawer({
     }
   }, [open, editingSkill]);
 
-  const toggleConnector = (slug: string) => {
-    setSelectedConnectors((prev) =>
-      prev.includes(slug) ? prev.filter((item) => item !== slug) : [...prev, slug],
-    );
+  const toggleConnector = (connector: ConnectorDto) => {
+    setSelectedConnectors((prev) => {
+      const isSelected = prev.includes(connector.slug) || prev.includes(connector.id);
+      return isSelected
+        ? prev.filter((item) => item !== connector.slug && item !== connector.id)
+        : [...prev, connector.slug];
+    });
   };
 
-  const toggleTool = (toolName: string) => {
-    setSelectedTools((prev) =>
-      prev.includes(toolName) ? prev.filter((item) => item !== toolName) : [...prev, toolName],
-    );
+  const toggleTool = (rawToolName: string, namespacedToolName: string) => {
+    setSelectedTools((prev) => {
+      const isSelected = prev.includes(rawToolName) || prev.includes(namespacedToolName);
+      return isSelected
+        ? prev.filter((item) => item !== rawToolName && item !== namespacedToolName)
+        : [...prev, rawToolName];
+    });
   };
 
   const linkedConnectors = connectors.filter(
@@ -132,7 +138,7 @@ export function PlatformSkillDrawer({
       onOpenChange={onOpenChange}
       size="md"
       title={editingSkill ? `编辑技能 · ${editingSkill.title}` : '新建平台 / 行业技能'}
-      description="维护 Skill 2.0 技能资产并可视化联动官方连接器与工具。"
+      description="维护平台与行业技能资产并可视化联动官方连接器与工具。"
       footer={
         <DrawerFormFooter
           onCancel={() => onOpenChange(false)}
@@ -233,7 +239,7 @@ export function PlatformSkillDrawer({
                   <Checkbox
                     key={c.id}
                     checked={selectedConnectors.includes(c.slug) || selectedConnectors.includes(c.id)}
-                    onCheckedChange={() => toggleConnector(c.slug)}
+                    onCheckedChange={() => toggleConnector(c)}
                     label={`${c.name}（${c.toolCount} 个工具）`}
                   />
                 ))}
@@ -251,7 +257,7 @@ export function PlatformSkillDrawer({
                     <Checkbox
                       key={`${c.id}:${t.rawToolName}`}
                       checked={selectedTools.includes(t.rawToolName) || selectedTools.includes(t.namespacedToolName)}
-                      onCheckedChange={() => toggleTool(t.rawToolName)}
+                      onCheckedChange={() => toggleTool(t.rawToolName, t.namespacedToolName)}
                       label={`${c.name} · ${t.displayName || t.rawToolName}`}
                     />
                   )),

@@ -60,10 +60,13 @@ export function TenantSkillDrawer({
     }
   }, [open, editingSkill]);
 
-  const toggleConnector = (slug: string) => {
-    setSelectedSlugs((prev) =>
-      prev.includes(slug) ? prev.filter((item) => item !== slug) : [...prev, slug],
-    );
+  const toggleConnector = (connector: ConnectorDto) => {
+    setSelectedSlugs((prev) => {
+      const isSelected = prev.includes(connector.slug) || prev.includes(connector.id);
+      return isSelected
+        ? prev.filter((item) => item !== connector.slug && item !== connector.id)
+        : [...prev, connector.slug];
+    });
   };
 
   const handleSubmit = async () => {
@@ -171,7 +174,7 @@ export function TenantSkillDrawer({
                     <div key={c.id} className="flex items-center justify-between gap-2">
                       <Checkbox
                         checked={checked}
-                        onCheckedChange={() => toggleConnector(c.slug)}
+                        onCheckedChange={() => toggleConnector(c)}
                         label={c.name}
                       />
                       <div className="flex items-center gap-2">

@@ -67,7 +67,7 @@ export function AdminConnectorsPage() {
   return (
     <PageContainer
       title="插件与连接器"
-      description="统一管理官方连接器、985 工具计费项、沙箱试跑与平台/行业 Skill 2.0 资产。"
+      description="统一管理官方连接器、工具计费项、沙箱试跑与平台/行业技能资产。"
       actions={headerAction}
     >
       <div className="space-y-5">

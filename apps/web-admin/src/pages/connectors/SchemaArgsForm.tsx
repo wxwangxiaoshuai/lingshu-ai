@@ -1,5 +1,5 @@
 import { Button, FormField, SelectInput, Switch, Text, Textarea, TextInput } from '@lingshu/ui';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 interface JsonSchemaProperty {
   readonly type?: string;
@@ -45,6 +45,15 @@ export function SchemaArgsForm({ schema, value, onChange }: SchemaArgsFormProps)
   const [jsonMode, setJsonMode] = useState(false);
   const [jsonDraft, setJsonDraft] = useState(() => JSON.stringify(value, null, 2));
   const [jsonError, setJsonError] = useState<string | null>(null);
+  const [fieldDrafts, setFieldDrafts] = useState<Record<string, string>>({});
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string | null>>({});
+
+  useEffect(() => {
+    setJsonDraft(JSON.stringify(value, null, 2));
+    setJsonError(null);
+    setFieldDrafts({});
+    setFieldErrors({});
+  }, [schema]);
 
   const properties = (schema.properties ?? {}) as Record<string, JsonSchemaProperty>;
   const requiredSet = new Set(Array.isArray(schema.required) ? schema.required.map(String) : []);
@@ -55,6 +64,8 @@ export function SchemaArgsForm({ schema, value, onChange }: SchemaArgsFormProps)
     onChange(sample);
     setJsonDraft(JSON.stringify(sample, null, 2));
     setJsonError(null);
+    setFieldDrafts({});
+    setFieldErrors({});
   };
 
   const toggleJsonMode = () => {
@@ -71,10 +82,39 @@ export function SchemaArgsForm({ schema, value, onChange }: SchemaArgsFormProps)
         }
         onChange(parsed);
         setJsonError(null);
+        setFieldDrafts({});
+        setFieldErrors({});
         setJsonMode(false);
       } catch {
         setJsonError('JSON 格式无效，请检查语法');
       }
+    }
+  };
+
+  const handleNestedFieldChange = (key: string, expectedType: 'array' | 'object', raw: string) => {
+    setFieldDrafts((prev) => ({ ...prev, [key]: raw }));
+    if (raw.trim() === '') {
+      setFieldErrors((prev) => ({ ...prev, [key]: null }));
+      onChange({ ...value, [key]: undefined });
+      return;
+    }
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      const valid =
+        expectedType === 'array'
+          ? Array.isArray(parsed)
+          : parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed);
+      if (!valid) {
+        setFieldErrors((prev) => ({
+          ...prev,
+          [key]: expectedType === 'array' ? '请输入合法的 JSON 数组' : '请输入合法的 JSON 对象',
+        }));
+        return;
+      }
+      setFieldErrors((prev) => ({ ...prev, [key]: null }));
+      onChange({ ...value, [key]: parsed });
+    } catch {
+      setFieldErrors((prev) => ({ ...prev, [key]: 'JSON 格式无效，请检查语法' }));
     }
   };
 
@@ -100,7 +140,7 @@ export function SchemaArgsForm({ schema, value, onChange }: SchemaArgsFormProps)
             <Textarea
               {...control}
               rows={8}
-              value={jsonMode ? jsonDraft : JSON.stringify(value, null, 2)}
+              value={jsonDraft}
               onChange={(e) => {
                 const raw = e.target.value;
                 setJsonDraft(raw);
@@ -109,6 +149,8 @@ export function SchemaArgsForm({ schema, value, onChange }: SchemaArgsFormProps)
                   if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
                     onChange(parsed);
                     setJsonError(null);
+                  } else {
+                    setJsonError('参数必须是合法的 JSON 对象');
                   }
                 } catch {
                   setJsonError('JSON 格式无效');
@@ -175,20 +217,21 @@ export function SchemaArgsForm({ schema, value, onChange }: SchemaArgsFormProps)
             }
 
             if (prop.type === 'array' || prop.type === 'object') {
+              const expectedType = prop.type;
+              const draft = fieldDrafts[key] ?? (curVal === undefined ? '' : JSON.stringify(curVal));
               return (
-                <FormField key={key} label={`${label}（JSON）`} description={prop.description}>
+                <FormField
+                  key={key}
+                  label={`${label}（JSON）`}
+                  description={prop.description}
+                  error={fieldErrors[key] ?? undefined}
+                >
                   {(control) => (
                     <Textarea
                       {...control}
                       rows={3}
-                      value={curVal === undefined ? '' : JSON.stringify(curVal)}
-                      onChange={(e) => {
-                        try {
-                          onChange({ ...value, [key]: JSON.parse(e.target.value) });
-                        } catch {
-                          // 等待合法 JSON
-                        }
-                      }}
+                      value={draft}
+                      onChange={(e) => handleNestedFieldChange(key, expectedType, e.target.value)}
                     />
                   )}
                 </FormField>

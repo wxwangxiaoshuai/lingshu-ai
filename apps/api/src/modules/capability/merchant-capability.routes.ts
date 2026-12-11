@@ -315,8 +315,8 @@ export function registerMerchantCapabilityRoutes(
 
   app.post('/connectors/:id/probe', { preHandler: [chatWriteAuth] }, async (req, reply) => {
     const { id } = parseOrThrow(z.object({ id: ConnectorIdSchema }), req.params);
-    await deps.capability.connectorService.probeDraftConnector(req.tenantContext!, id);
-    return reply.code(200).send(ApiResult.ok({ ok: true }, req.traceId));
+    const data = await deps.capability.connectorService.probeConnector(req.tenantContext!, id);
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
   });
 
   app.post('/connectors/:id/sandbox-run', { preHandler: [chatWriteAuth] }, async (req, reply) => {

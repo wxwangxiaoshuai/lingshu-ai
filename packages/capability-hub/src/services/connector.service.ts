@@ -694,18 +694,61 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
       return saved;
     },
 
-    /** 连通探测只同步 MCP 工具目录或发送 HTTP HEAD，避免执行有副作用的业务工具。 */
-    async probeDraftConnector(ctx: TenantContext, connectorId: ConnectorId): Promise<void> {
+    /**
+     * 真实连通探测（无业务副作用）：
+     * - 草稿（DISABLED）需管理权限，MCP 草稿同时落盘工具目录供向导启用前预览；
+     * - 已启用（ACTIVE）支持任意可见用户按当前凭证执行只读探测（MCP 工具发现 / HTTP HEAD），不修改连接器定义。
+     */
+    async probeConnector(
+      ctx: TenantContext,
+      connectorId: ConnectorId,
+    ): Promise<{ readonly ok: true; readonly durationMs: number }> {
+      const startedAt = Date.now();
       const { row } = await loadVisibleRow(ctx, connectorId);
-      assertManagePermission(ctx, row, false);
-      if (row.status !== 'DISABLED') throw AppError.conflict('请在连接器启用前执行连通测试');
+      if (row.status === 'SUSPENDED_BY_PLATFORM') {
+        throw AppError.conflict('该官方连接器已被平台暂停服务');
+      }
+      if (row.status === 'DISABLED') {
+        assertManagePermission(ctx, row, false);
+      }
+
+      if (row.transportType === 'NATIVE') {
+        return { ok: true, durationMs: Date.now() - startedAt };
+      }
 
       if (row.transportType === 'MCP_STREAMABLE_HTTP' || row.transportType === 'MCP_SSE') {
-        const synced = await this.syncConnectorTools(ctx, connectorId);
-        if (synced.toolsSnapshot.length === 0) {
+        if (row.status === 'DISABLED') {
+          const synced = await this.syncConnectorTools(ctx, connectorId);
+          if (synced.toolsSnapshot.length === 0) {
+            throw AppError.validation({}, 'MCP 服务未返回可用工具');
+          }
+          return { ok: true, durationMs: Date.now() - startedAt };
+        }
+        const url = typeof row.endpointConfig.url === 'string' ? row.endpointConfig.url : '';
+        assertSafeRemoteUrl(url, deps.allowLocalhostDev);
+        const auth = await deps.credentialVault.resolveRuntimeAuth(ctx, {
+          connectorId,
+          authScope: row.authScope,
+          authType: row.authType,
+          authConfig: row.authConfig,
+        });
+        if (!auth) throw AppError.validation({}, '请先配置连接器凭证');
+        const discovered = await discoverMcpTools({
+          transportType: row.transportType,
+          endpointUrl: url,
+          headers: {
+            ...((row.endpointConfig.headers as Record<string, string> | undefined) ?? {}),
+            ...auth.headers,
+          },
+          fetchImpl: deps.fetchImpl,
+          connectorId,
+          connectorSlug: row.slug,
+          maxTools: limits.maxToolsPerConnector,
+        });
+        if (discovered.length === 0) {
           throw AppError.validation({}, 'MCP 服务未返回可用工具');
         }
-        return;
+        return { ok: true, durationMs: Date.now() - startedAt };
       }
 
       const specs = row.toolsSnapshot.map((tool) => tool.httpSpec).filter((spec) => spec !== undefined);
@@ -713,9 +756,13 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
       if (row.transportType !== 'HTTP_BRIDGE' || !spec) {
         throw AppError.validation({}, '请至少导入一个无需路径参数、支持 HEAD 的接口用于探测');
       }
+      assertSafeRemoteUrl(spec.urlTemplate, deps.allowLocalhostDev);
 
       const auth = await deps.credentialVault.resolveRuntimeAuth(ctx, {
-        connectorId, authScope: row.authScope, authType: row.authType, authConfig: row.authConfig,
+        connectorId,
+        authScope: row.authScope,
+        authType: row.authType,
+        authConfig: row.authConfig,
       });
       if (!auth) throw AppError.validation({}, '请先配置连接器凭证');
 
@@ -726,11 +773,22 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
         redirect: 'manual',
         headers: { ...spec.headers, ...auth.headers },
         signal: AbortSignal.timeout(10_000),
-      }).catch(() => { throw AppError.validation({}, '无法访问外部接口，请检查地址和网络'); });
+      }).catch(() => {
+        throw AppError.validation({}, '无法访问外部接口，请检查地址和网络');
+      });
       await response.body?.cancel();
       if (!response.ok) {
         throw AppError.validation({}, `外部接口返回 ${response.status}，请检查凭证及接口是否支持 HEAD`);
       }
+      return { ok: true, durationMs: Date.now() - startedAt };
+    },
+
+    /** 兼容草稿态连通探测语义（仅允许 DISABLED 草稿调用） */
+    async probeDraftConnector(ctx: TenantContext, connectorId: ConnectorId): Promise<void> {
+      const { row } = await loadVisibleRow(ctx, connectorId);
+      assertManagePermission(ctx, row, false);
+      if (row.status !== 'DISABLED') throw AppError.conflict('请在连接器启用前执行连通测试');
+      await this.probeConnector(ctx, connectorId);
     },
 
     /** 沙箱试跑（FR-13）：支持 dryRun 演练、商家端官方付费工具 985 计费、脱敏审计入库、零会话脏数据 */

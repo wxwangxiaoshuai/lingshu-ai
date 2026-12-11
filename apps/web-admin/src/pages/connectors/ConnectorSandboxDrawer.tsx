@@ -76,7 +76,7 @@ export function ConnectorSandboxDrawer({
       onOpenChange={onOpenChange}
       size="lg"
       title={`沙箱试跑 · ${connector.name}`}
-      description="在上线对外开放前零代码验证工具连通性、返回结果与 985 计费口径。"
+      description="在上线对外开放前零代码验证工具连通性、返回结果与计费口径。"
     >
       {connector.toolsSnapshot.length === 0 ? (
         <InlineCallout tone="info">
@@ -104,6 +104,7 @@ export function ConnectorSandboxDrawer({
 
             {currentTool ? (
               <SchemaArgsForm
+                key={currentTool.rawToolName}
                 schema={currentTool.inputJsonSchema}
                 value={args}
                 onChange={setArgs}
@@ -139,7 +140,7 @@ export function ConnectorSandboxDrawer({
             {!result ? (
               <Surface tone="subtle" radius="md" border="hairline" padding="md">
                 <Text as="p" size="label" tone="muted">
-                  点击左侧「运行试跑」查看实时耗时、985 预估扣费点数与结构化结果摘要。
+                  点击左侧「运行试跑」查看实时耗时、预估扣费点数与结构化结果摘要。
                 </Text>
               </Surface>
             ) : (

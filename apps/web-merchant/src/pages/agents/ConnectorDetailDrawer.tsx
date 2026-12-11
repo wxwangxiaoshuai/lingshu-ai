@@ -134,30 +134,19 @@ export function ConnectorDetailDrawer({
     }
   };
 
-  const handleSandboxTest = async () => {
-    const firstTool = detail.toolsSnapshot[0];
-    if (!firstTool) {
-      toast.info('当前连接器暂无可测试的工具，请先同步工具目录');
-      return;
-    }
+  const handleProbeConnection = async () => {
     setTesting(true);
     setTestFeedback(null);
     try {
-      const res = await merchantCapabilityApi.sandboxRun(detail.id, {
-        rawToolName: firstTool.rawToolName,
-        args: {},
-        dryRun: true,
-      });
+      const res = await merchantCapabilityApi.probeConnector(detail.id);
       setTestFeedback({
-        ok: res.ok,
-        text: res.ok
-          ? `连通正常 · 耗时 ${res.durationMs}ms`
-          : `连通异常：${res.responsePreview || '目标地址不可达'}`,
+        ok: true,
+        text: `连通正常 · 耗时 ${res.durationMs}ms`,
       });
     } catch (err) {
       setTestFeedback({
         ok: false,
-        text: err instanceof Error ? err.message : '连通测试失败',
+        text: `连通异常：${err instanceof Error ? err.message : '目标地址不可达'}`,
       });
     } finally {
       setTesting(false);
@@ -228,7 +217,7 @@ export function ConnectorDetailDrawer({
                   同步工具
                 </Button>
               ) : null}
-              <Button type="button" variant="secondary" size="sm" loading={testing} onClick={() => void handleSandboxTest()}>
+              <Button type="button" variant="secondary" size="sm" loading={testing} onClick={() => void handleProbeConnection()}>
                 测试连通
               </Button>
             </div>

@@ -313,6 +313,80 @@ describe('capability-hub real PG + Redis billing, OAuth concurrency & security i
     expect(detail.status).toBe('DISABLED');
   });
 
+  it('968：已启用连接器（含官方连接器）真实连通探测覆盖不可达地址、错误凭证与有效上游', async () => {
+    // 1. 不可达地址的 ACTIVE HTTP 连接器
+    const unreachableHttp = await connectorService.createConnector(ownerCtx, {
+      ownerScope: 'TENANT',
+      slug: 'probe_active_unreachable',
+      name: '不可达地址夹具',
+      authScope: 'NONE',
+      authType: 'NONE',
+      transportType: 'HTTP_BRIDGE',
+      endpointConfig: {},
+      httpTools: [
+        { rawToolName: 'ping', httpSpec: { method: 'GET', urlTemplate: 'http://127.0.0.1:1/unreachable' } },
+      ],
+    });
+    await expect(connectorService.probeConnector(ownerCtx, unreachableHttp.id)).rejects.toThrow('无法访问外部接口');
+
+    // 2. ACTIVE HTTP 连接器：缺凭证 -> 错误凭证 401 -> 正确凭证成功返回 durationMs
+    const activeHttp = await connectorService.createConnector(ownerCtx, {
+      ownerScope: 'TENANT',
+      slug: 'probe_active_http',
+      name: '已启用 HTTP 探测夹具',
+      authScope: 'TENANT_SHARED',
+      authType: 'API_KEY',
+      transportType: 'HTTP_BRIDGE',
+      endpointConfig: {},
+      httpTools: [{ rawToolName: 'check', httpSpec: { method: 'POST', urlTemplate: `${mockBaseUrl}/probe-key` } }],
+    });
+    expect(activeHttp.status).toBe('ACTIVE');
+    await expect(connectorService.probeConnector(ownerCtx, activeHttp.id)).rejects.toThrow('凭证');
+    await credentialVault.upsertStaticCredential(ownerCtx, {
+      connectorId: activeHttp.id,
+      authScope: 'TENANT_SHARED',
+      authType: 'API_KEY',
+      secret: { apiKey: 'fixture-key-bad' },
+    });
+    await expect(connectorService.probeConnector(ownerCtx, activeHttp.id)).rejects.toThrow('401');
+    await credentialVault.upsertStaticCredential(ownerCtx, {
+      connectorId: activeHttp.id,
+      authScope: 'TENANT_SHARED',
+      authType: 'API_KEY',
+      secret: { apiKey: 'fixture-key-good' },
+    });
+    const httpProbeRes = await connectorService.probeConnector(opCtx, activeHttp.id);
+    expect(httpProbeRes.ok).toBe(true);
+    expect(httpProbeRes.durationMs).toBeGreaterThanOrEqual(0);
+
+    // 3. 官方 ACTIVE MCP 连接器：商家端执行专员可执行只读探测；平台暂停后被拒绝
+    const platMcp = await connectorService.createConnector(
+      adminCtx,
+      {
+        ownerScope: 'PLATFORM',
+        slug: `plat_probe_mcp_${Date.now().toString(36)}`,
+        name: '官方 MCP 探测夹具',
+        authScope: 'NONE',
+        authType: 'NONE',
+        transportType: 'MCP_STREAMABLE_HTTP',
+        endpointConfig: { url: `${mockBaseUrl}/probe-mcp` },
+      },
+      { isAdminApi: true },
+    );
+    createdPlatformConnIds.push(platMcp.id);
+    const mcpProbeRes = await connectorService.probeConnector(opCtx, platMcp.id);
+    expect(mcpProbeRes.ok).toBe(true);
+    expect(mcpProbeRes.durationMs).toBeGreaterThanOrEqual(0);
+
+    await connectorService.updateConnector(
+      adminCtx,
+      platMcp.id,
+      { status: 'SUSPENDED_BY_PLATFORM' },
+      { isAdminApi: true },
+    );
+    await expect(connectorService.probeConnector(opCtx, platMcp.id)).rejects.toThrow('暂停服务');
+  });
+
   it('P0-1 & P1-3 & P1-2: blocks merchant OAuth on PLATFORM_SHARED, sets canConfigureInPlace=false, and cascades platform disable across tenants', async () => {
     const platOAuthConn = await connectorService.createConnector(
       adminCtx,

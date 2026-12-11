@@ -170,5 +170,117 @@ describe('AdminConnectorsPage (T6)', () => {
         status: 'SUSPENDED_BY_PLATFORM',
       });
     });
+
+    // 4. 界面文案不包含内部需求编号 985 或 Skill 2.0
+    expect(document.body.textContent).not.toMatch(/985|Skill 2\.0/);
+  });
+
+  it('supports character-by-character editing for array/object fields and empty-property schema in SchemaArgsForm', async () => {
+    const { SchemaArgsForm } = await import('./SchemaArgsForm');
+    const { useState } = await import('react');
+
+    function Harness({ schema }: { readonly schema: Record<string, unknown> }) {
+      const [val, setVal] = useState<Record<string, unknown>>({});
+      return (
+        <div>
+          <SchemaArgsForm schema={schema} value={val} onChange={setVal} />
+          <output data-testid="form-val">{JSON.stringify(val)}</output>
+        </div>
+      );
+    }
+
+    const { rerender } = render(
+      <Harness
+        schema={{
+          type: 'object',
+          properties: {
+            tags: { type: 'array', title: '标签列表' },
+            filter: { type: 'object', title: '筛选条件' },
+          },
+        }}
+      />,
+    );
+
+    const tagsInput = screen.getByLabelText('标签列表（JSON）') as HTMLTextAreaElement;
+    fireEvent.change(tagsInput, { target: { value: '[' } });
+    expect(tagsInput.value).toBe('[');
+    expect(screen.getByText('JSON 格式无效，请检查语法')).toBeTruthy();
+    fireEvent.change(tagsInput, { target: { value: '["vip"]' } });
+    expect(tagsInput.value).toBe('["vip"]');
+    expect(screen.queryByText('JSON 格式无效，请检查语法')).toBeNull();
+    expect(screen.getByTestId('form-val').textContent).toContain('"tags":["vip"]');
+
+    const filterInput = screen.getByLabelText('筛选条件（JSON）') as HTMLTextAreaElement;
+    fireEvent.change(filterInput, { target: { value: '{' } });
+    expect(filterInput.value).toBe('{');
+    fireEvent.change(filterInput, { target: { value: '{"city":"shanghai"}' } });
+    expect(screen.getByTestId('form-val').textContent).toContain('"filter":{"city":"shanghai"}');
+
+    // 空属性 Schema 也能逐字编辑不回弹
+    rerender(<Harness schema={{ type: 'object' }} />);
+    const rawJsonInput = screen.getByLabelText('参数 JSON 对象') as HTMLTextAreaElement;
+    fireEvent.change(rawJsonInput, { target: { value: '{' } });
+    expect(rawJsonInput.value).toBe('{');
+    expect(screen.getByText('JSON 格式无效')).toBeTruthy();
+    fireEvent.change(rawJsonInput, { target: { value: '{"limit":10}' } });
+    expect(rawJsonInput.value).toBe('{"limit":10}');
+    expect(screen.queryByText('JSON 格式无效')).toBeNull();
+    expect(screen.getByTestId('form-val').textContent).toContain('"limit":10');
+  });
+
+  it('allows unchecking legacy connector id and namespacedToolName in PlatformSkillDrawer', async () => {
+    const { PlatformSkillDrawer } = await import('./PlatformSkillDrawer');
+    const updateSkillSpy = vi.spyOn(adminCapabilityApi, 'updateSkill').mockResolvedValue({
+      id: 'sk_plat_legacy',
+      skillCode: 'plat_legacy',
+      scope: 'PLATFORM',
+      title: '存量平台技能',
+      summary: '按 ID 与命名空间工具名绑定',
+      content: '操作指令',
+      requiredConnectors: [],
+      requiredTools: [],
+      enabled: true,
+    });
+
+    render(
+      <PlatformSkillDrawer
+        open
+        onOpenChange={vi.fn()}
+        editingSkill={{
+          id: 'sk_plat_legacy',
+          skillCode: 'plat_legacy',
+          scope: 'PLATFORM',
+          title: '存量平台技能',
+          summary: '按 ID 与命名空间工具名绑定',
+          content: '操作指令',
+          requiredConnectors: [MOCK_OFFICIAL.id],
+          requiredTools: ['conn_biz_lookup__query_company'],
+          enabled: true,
+        }}
+        connectors={[MOCK_OFFICIAL]}
+        onSaved={vi.fn()}
+      />,
+    );
+
+    const toolCheckbox = screen.getByRole('checkbox', { name: '工商企查官方连接器 · 查询企业工商信息' });
+    expect(toolCheckbox.getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(toolCheckbox);
+    expect(toolCheckbox.getAttribute('aria-checked')).toBe('false');
+
+    const connCheckbox = screen.getByRole('checkbox', { name: '工商企查官方连接器（1 个工具）' });
+    expect(connCheckbox.getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(connCheckbox);
+    expect(connCheckbox.getAttribute('aria-checked')).toBe('false');
+
+    fireEvent.click(screen.getByRole('button', { name: '保存技能' }));
+    await waitFor(() => {
+      expect(updateSkillSpy).toHaveBeenCalledWith(
+        'sk_plat_legacy',
+        expect.objectContaining({
+          requiredConnectors: [],
+          requiredTools: [],
+        }),
+      );
+    });
   });
 });

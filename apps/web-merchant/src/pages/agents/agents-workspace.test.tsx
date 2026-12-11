@@ -163,7 +163,7 @@ describe('AgentsWorkspacePage (T4)', () => {
       status: 'ACTIVE',
     });
     const probeSpy = vi.spyOn(merchantCapabilityApi, 'probeConnector')
-      .mockRejectedValueOnce(new Error('目标不可用')).mockResolvedValueOnce({ ok: true });
+      .mockRejectedValueOnce(new Error('目标不可用')).mockResolvedValueOnce({ ok: true, durationMs: 12 });
     const deleteSpy = vi.spyOn(merchantCapabilityApi, 'deleteConnector').mockResolvedValue({ deleted: true });
 
     render(
@@ -214,6 +214,81 @@ describe('AgentsWorkspacePage (T4)', () => {
       expect(probeSpy).toHaveBeenCalledTimes(2);
       expect(createSpy).toHaveBeenCalledTimes(2);
       expect(updateSpy).toHaveBeenCalledWith('conn_new_draft', { status: 'ACTIVE' });
+    });
+  });
+
+  it('uses real probeConnector in ConnectorDetailDrawer instead of dryRun sandboxRun', async () => {
+    const { ConnectorDetailDrawer } = await import('./ConnectorDetailDrawer');
+    const sandboxSpy = vi.spyOn(merchantCapabilityApi, 'sandboxRun');
+    const probeSpy = vi
+      .spyOn(merchantCapabilityApi, 'probeConnector')
+      .mockRejectedValueOnce(new Error('外部接口返回 401，请检查凭证及接口是否支持 HEAD'))
+      .mockResolvedValueOnce({ ok: true, durationMs: 38 });
+
+    const firstConnector = MOCK_CONNECTORS[0]!;
+    render(
+      <ConnectorDetailDrawer
+        connector={firstConnector}
+        open
+        onOpenChange={vi.fn()}
+        canManageTeam
+        onUpdated={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '测试连通' }));
+    expect(await screen.findByText(/连通异常：外部接口返回 401/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '测试连通' }));
+    expect(await screen.findByText(/连通正常 · 耗时 38ms/)).toBeTruthy();
+    expect(probeSpy).toHaveBeenCalledTimes(2);
+    expect(sandboxSpy).not.toHaveBeenCalled();
+  });
+
+  it('allows unchecking legacy connector bound by id in TenantSkillDrawer', async () => {
+    const { TenantSkillDrawer } = await import('./TenantSkillDrawer');
+    const updateSkillSpy = vi.spyOn(merchantAgentApi, 'updateSkill').mockResolvedValue({
+      id: 'sk_legacy_id',
+      skillCode: 'legacy_skill',
+      scope: 'TENANT',
+      title: '存量技能',
+      summary: '按 connector.id 绑定',
+      content: '步骤说明',
+      requiredConnectors: [],
+      enabled: true,
+    });
+
+    const firstConnector = MOCK_CONNECTORS[0]!;
+    render(
+      <TenantSkillDrawer
+        open
+        onOpenChange={vi.fn()}
+        editingSkill={{
+          id: 'sk_legacy_id',
+          skillCode: 'legacy_skill',
+          scope: 'TENANT',
+          title: '存量技能',
+          summary: '按 connector.id 绑定',
+          content: '步骤说明',
+          requiredConnectors: [firstConnector.id],
+          enabled: true,
+        }}
+        connectors={MOCK_CONNECTORS}
+        onSaved={vi.fn()}
+      />,
+    );
+
+    const checkbox = screen.getByRole('checkbox', { name: firstConnector.name });
+    expect(checkbox.getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(checkbox);
+    expect(checkbox.getAttribute('aria-checked')).toBe('false');
+
+    fireEvent.click(screen.getByRole('button', { name: '保存技能' }));
+    await waitFor(() => {
+      expect(updateSkillSpy).toHaveBeenCalledWith(
+        'sk_legacy_id',
+        expect.objectContaining({ requiredConnectors: [] }),
+      );
     });
   });
 });

@@ -149,7 +149,7 @@ export function ConnectorFormDrawer({
       onOpenChange={onOpenChange}
       size="md"
       title={editingConnector ? `编辑官方连接器 · ${editingConnector.name}` : '新建官方连接器'}
-      description="配置官方连接器传输协议、认证方式与单工具 985 计费项。"
+      description="配置官方连接器传输协议、认证方式与单工具计费项。"
       footer={
         <DrawerFormFooter
           onCancel={() => onOpenChange(false)}
@@ -267,11 +267,11 @@ export function ConnectorFormDrawer({
             <Divider />
             <div className="space-y-3">
               <Text as="h3" size="label" weight="semibold">
-                单工具默认确认级别与 985 计费项绑定
+                单工具默认确认级别与计费项绑定
               </Text>
               {meterReadForbidden ? (
                 <InlineCallout tone="warn">
-                  当前账号无计费目录读取权限，如需绑定 985 收费项请手动输入已知计费项标识（meterKey）。
+                  当前账号无计费目录读取权限，如需绑定工具收费项请手动输入已知计费项标识（meterKey）。
                 </InlineCallout>
               ) : null}
               {toolsDraft.map((tool) => (

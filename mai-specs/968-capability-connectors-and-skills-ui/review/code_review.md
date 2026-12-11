@@ -1,5 +1,96 @@
 # 968 代码评审
 
+## 增量复查修复复评 · 2026-12-11（HEAD `86a7f76` + 本地修复工作区）
+
+**总体结论：建议合并（增量复查发现的 3 项 P1 阻断与 1 项 P2 均已关闭，无新增 P0/P1 缺陷）。**
+
+### 范围与证据
+
+- **比较对象**：Git HEAD `86a7f767bd52344247bfc2254967296596429950` 之上未提交修复工作区（14 个源码/测试文件，排除本报告后的内容指纹 `371b04d33c45323735100ab42c36e8c9ce7b3de90914d3ba80079ab68f20fcbe`）。
+- **逐项复核结果**：
+
+| 增量复查发现 | 复评结果与关闭证据 |
+|---|---|
+| P1 · AC-02 / FR-03 详情抽屉「测试连通」调 `dryRun: true` 恒报成功 | **已关闭**。后端新增 [probeConnector](../../../packages/capability-hub/src/services/connector.service.ts#L703-L793) 支持已启用/草稿连接器的无副作用真实探测（MCP 草稿落盘同步、已启用走只读工具发现、HTTP 做 SSRF 校验 + 凭证解析 + HEAD 探测，平台暂停态返回 409）；[merchant-capability.routes.ts:316-320](../../../apps/api/src/modules/capability/merchant-capability.routes.ts#L316-L320) 透传 `{ ok: true, durationMs }`；[ConnectorDetailDrawer.tsx:137-153](../../../apps/web-merchant/src/pages/agents/ConnectorDetailDrawer.tsx#L137-L153) 改为调用 `probeConnector`。真机 PG + Redis 用例 [capability-billing-oauth.pg-redis.test.ts:316-386](../../../packages/capability-hub/src/services/capability-billing-oauth.pg-redis.test.ts#L316-L386) 覆盖不可达地址、缺凭证、401 错误凭证、有效 HTTP 凭证、执行专员探测官方 MCP 与平台暂停拒绝；前端单测 [agents-workspace.test.tsx:220-245](../../../apps/web-merchant/src/pages/agents/agents-workspace.test.tsx#L220-L245) 验证失败/成功展示且不调用 `sandboxRun`。 |
+| P1 · AC-08 / FR-09 `SchemaArgsForm` 数组/对象字段与空属性 Schema 无法逐字编辑 | **已关闭**。[SchemaArgsForm.tsx:44-120](../../../apps/web-admin/src/pages/connectors/SchemaArgsForm.tsx#L44-L120) 为 `array`/`object` 字段维护独立 `fieldDrafts`/`fieldErrors` 并在合法 JSON 时同步 `onChange`，空属性 Schema 统一绑定 `jsonDraft`；[ConnectorSandboxDrawer.tsx:106](../../../apps/web-admin/src/pages/connectors/ConnectorSandboxDrawer.tsx#L106) 为 `SchemaArgsForm` 增加 `key={currentTool.rawToolName}`。组件单测 [admin-connectors.test.tsx:178-226](../../../apps/web-admin/src/pages/connectors/admin-connectors.test.tsx#L178-L226) 覆盖逐步键入 `[`、`{` 后补全的完整路径。 |
+| P1 · AC-01 / AC-10 / BR-01 管理端界面文案泄露「985」与「Skill 2.0」 | **已关闭**。已清理 [AdminConnectorsPage.tsx:70](../../../apps/web-admin/src/pages/connectors/AdminConnectorsPage.tsx#L70)、[ConnectorFormDrawer.tsx:152](../../../apps/web-admin/src/pages/connectors/ConnectorFormDrawer.tsx#L152)、[270](../../../apps/web-admin/src/pages/connectors/ConnectorFormDrawer.tsx#L270)、[274](../../../apps/web-admin/src/pages/connectors/ConnectorFormDrawer.tsx#L274)、[ConnectorSandboxDrawer.tsx:79](../../../apps/web-admin/src/pages/connectors/ConnectorSandboxDrawer.tsx#L79)、[142](../../../apps/web-admin/src/pages/connectors/ConnectorSandboxDrawer.tsx#L142)、[PlatformSkillDrawer.tsx:135](../../../apps/web-admin/src/pages/connectors/PlatformSkillDrawer.tsx#L135) 以及顺带排查出的 [routes.tsx:142](../../../apps/web-admin/src/router/routes.tsx#L142)；单测新增页面文本不匹配 `/985\|Skill 2\.0/` 断言。 |
+| P2 · AC-04 / AC-09 技能抽屉按 `connector.id` 或 `namespacedToolName` 绑定时无法取消勾选 | **已关闭**。[PlatformSkillDrawer.tsx:71-89](../../../apps/web-admin/src/pages/connectors/PlatformSkillDrawer.tsx#L71-L89) 与 [TenantSkillDrawer.tsx:63-71](../../../apps/web-merchant/src/pages/agents/TenantSkillDrawer.tsx#L63-L71) 取消勾选时同时移除 `slug`/`id`（及 `rawToolName`/`namespacedToolName`），双端组件单测均覆盖按存量 ID 取消勾选并保存空数组。 |
+
+### 本轮已执行验证（均退出码 `0`，仓库根目录 `d:\dev\lingshu-ai`）
+
+- `pnpm --filter @lingshu/capability-hub build` & `pnpm --filter @lingshu/capability-hub --filter @lingshu/api --filter @lingshu/web-merchant --filter @lingshu/web-admin typecheck`：全部通过。
+- `pnpm --filter @lingshu/web-merchant test agents workbench`：4 文件 23 项通过。
+- `pnpm --filter @lingshu/web-admin test admin-connectors`：1 文件 4 项通过。
+- 真机 PG + Redis（显式注入 `TEST_DATABASE_URL`、`TEST_RLS_DATABASE_URL`、`TEST_REDIS_URL`）：
+  - `pnpm --filter @lingshu/capability-hub test capability-billing-oauth.pg-redis`：1 文件 6 项通过（含 `afterAll` 零残留断言）。
+  - `CAPABILITY_ALLOW_LOCALHOST_DEV=true pnpm --filter @lingshu/api exec vitest run capability-routes-hitl-replay.pg-redis.integration.test.ts`：1 文件 3 项通过。
+- `pnpm check:constraints` & `git diff --check`：L3 工程约束（SQL: 19, TS: 881, UI: 395）、T1/T2、U1–U5/U7/U8 与 UI 规范校验全部通过。
+
+### 双 UI 规范与可访问性复核
+
+- `lingshu-ui-ux`：无紫粉、无原生表单/按钮标签、界面文案无内部编号与研发黑话。
+- `web-design-guidelines`：本轮改动未引入新缺陷（`SchemaArgsForm` 内联错误经 `FormField error` 关联展示）；此前记录的 3 条非阻断 P2 建议（页面跳转使用 `<Link>`、`aria-controls`、U6 单文件体量提示）仍保持非阻断。
+
+---
+
+## 增量复查 · 2026-12-11（HEAD `0cdc582`）
+
+**总体结论：修改后重新审查（存在 3 项新增确认的 P1 缺陷，均修复成本低）。**
+
+### 范围与证据
+
+- **比较基线与版本**：`b3c711624dc188e7dffd1171a7e0a401ccb77bd9..0cdc5829c64dacab25b18acb46b90ddbdc7cfff8`（工作区干净，无未提交变更；覆盖 968 交付提交 `2d97b75` 及后续涉及 968 UI/工作台的提交 `d9ae0f8`、`4a70087`）。
+- **有效需求来源**：[PRD.md](../spec/PRD.md)（Profile: `standard`，AC-01 ~ AC-10，BR-01 ~ BR-08），参照 [TECH_DESIGN.md](../design/TECH_DESIGN.md)。
+- **已执行验证**（均退出码 `0`，仓库根目录 `d:\dev\lingshu-ai`）：
+  - `pnpm check:constraints` & `git diff --check`：L3 工程约束门禁（SQL/TS/UI、T1/T2、U1–U5/U7/U8）与 UI 规范校验全部通过。
+  - `pnpm --filter @lingshu/web-merchant test agents workbench`：4 文件 21 项通过。
+  - `pnpm --filter @lingshu/web-admin test admin-connectors`：1 文件 2 项通过。
+  - `pnpm --filter @lingshu/ui exec vitest run connector-auth-card`：1 文件 8 项通过。
+  - `pnpm --filter @lingshu/shared exec vitest run a2ui-actions capability.test`：2 文件 12 项通过。
+  - 未重新执行真机 PG + Redis 集成测试（上轮 `2d97b75` 已实跑 13 项通过且后续提交未改动 `capability-hub` 与 `agent-runtime` 逻辑）。
+
+### 关键发现
+
+1. **P1 · AC-02 / FR-03 · 商家端连接器详情抽屉「测试连通」仍调 `dryRun: true`，恒报「连通正常」（阻断）**
+   - **位置**：[ConnectorDetailDrawer.tsx:137-165](../../../apps/web-merchant/src/pages/agents/ConnectorDetailDrawer.tsx#L137-L165)、[connector.service.ts:773-815](../../../packages/capability-hub/src/services/connector.service.ts#L773-L815)
+   - **触发条件与机制**：打开已连接连接器的详情抽屉并点击「测试连通」，前端调用 `sandboxRun(..., { dryRun: true })`。后端 `dryRun: true` 分支仅拼装本地 JSON 预览并固定返回 `{ ok: true }`，既不访问上游服务也不校验凭证，但抽屉展示「连通正常 · 耗时 Xms」。即使上游不可达或密钥已失效，仍给出虚假成功反馈（与初评 P1 #1 同源，向导已改用 `probeConnector`，详情抽屉遗漏）。
+   - **归因与证据**：968 新增代码；静态调用链已确认。
+   - **最小修复与复验**：后端为已启用/草稿连接器复用无业务副作用的真实探测逻辑（MCP 工具目录发现 / HTTP HEAD），详情抽屉「测试连通」改为调用真实探测；用不可达地址、错误凭证与有效上游分别回归验证。
+
+2. **P1 · AC-08 / FR-09 · 管理端沙箱 `SchemaArgsForm` 的数组/对象字段与空属性 Schema 无法逐字编辑（阻断）**
+   - **位置**：[SchemaArgsForm.tsx:97-116](../../../apps/web-admin/src/pages/connectors/SchemaArgsForm.tsx#L97-L116)、[SchemaArgsForm.tsx:177-196](../../../apps/web-admin/src/pages/connectors/SchemaArgsForm.tsx#L177-L196)
+   - **触发条件与机制**：在 720px 沙箱试跑抽屉中，选择含 `array`/`object` 参数或无 `properties` 定义的工具并手工输入/删除字符。`184` 行与 `103` 行（`entries.length === 0 && !jsonMode`）将 `<Textarea value>` 直接绑定到 `JSON.stringify(...)`，`onChange` 遇到中间态非法 JSON 时静默忽略不更新状态，导致每次按键立即回弹为旧值。
+   - **归因与证据**：968 新增代码；静态代码已确认。
+   - **最小修复与复验**：为 `array`/`object` 字段维护独立文本草稿并在合法 JSON 时同步 `onChange`（非法时内联提示）；`entries.length === 0` 时直接使用 `jsonDraft` 作为受控值。补充组件输入单测覆盖逐步键入 `[`、`{` 后补全的流程。
+
+3. **P1 · AC-01 / AC-10 / BR-01 · 管理端多处界面文案暴露需求编号「985」与内部术语「Skill 2.0」（阻断）**
+   - **位置**：
+     - [AdminConnectorsPage.tsx:70](../../../apps/web-admin/src/pages/connectors/AdminConnectorsPage.tsx#L70)（`985 工具计费项`、`Skill 2.0`）
+     - [ConnectorFormDrawer.tsx:152](../../../apps/web-admin/src/pages/connectors/ConnectorFormDrawer.tsx#L152)、[270](../../../apps/web-admin/src/pages/connectors/ConnectorFormDrawer.tsx#L270)、[274](../../../apps/web-admin/src/pages/connectors/ConnectorFormDrawer.tsx#L274)（`985 计费项` / `985 收费项`）
+     - [ConnectorSandboxDrawer.tsx:79](../../../apps/web-admin/src/pages/connectors/ConnectorSandboxDrawer.tsx#L79)、[142](../../../apps/web-admin/src/pages/connectors/ConnectorSandboxDrawer.tsx#L142)（`985 计费口径` / `985 预估扣费点数`）
+     - [PlatformSkillDrawer.tsx:135](../../../apps/web-admin/src/pages/connectors/PlatformSkillDrawer.tsx#L135)（`Skill 2.0`）
+   - **触发条件与机制**：平台运营打开 `/connectors`、连接器编辑抽屉、沙箱试跑抽屉或技能抽屉即见。直接违反 PRD `BR-01`、`AC-10` 与 `lingshu-ui-ux` §1.6 界面文案去研发化红线。
+   - **归因与证据**：968 新增代码；静态代码已确认。
+   - **最小修复与复验**：移除上述界面文案中的 `985` 编号，将 `Skill 2.0` 改为「技能」或「平台/行业技能」，并检查前端测试断言同步更新。
+
+4. **P2 · AC-04 / AC-09 · 技能抽屉在存量数据按 `connector.id` 或 `namespacedToolName` 绑定时无法取消勾选（非阻断）**
+   - **位置**：[PlatformSkillDrawer.tsx:71-81](../../../apps/web-admin/src/pages/connectors/PlatformSkillDrawer.tsx#L71-L81)、[235-236](../../../apps/web-admin/src/pages/connectors/PlatformSkillDrawer.tsx#L235-L236)、[253-254](../../../apps/web-admin/src/pages/connectors/PlatformSkillDrawer.tsx#L253-L254)；[TenantSkillDrawer.tsx:63-67](../../../apps/web-merchant/src/pages/agents/TenantSkillDrawer.tsx#L63-L67)、[168-174](../../../apps/web-merchant/src/pages/agents/TenantSkillDrawer.tsx#L168-L174)
+   - **机制与修复**：`checked` 同时匹配 `slug`/`id`（及 `rawToolName`/`namespacedToolName`），但 `toggle*` 仅按 `slug`（或 `rawToolName`）增删，导致存量按 ID 绑定时无法取消勾选。取消勾选时应同时移除 `id` 与 `slug`（工具同理）。
+
+### 双 UI 规范与可访问性审计摘要（`web-design-guidelines` 离线逐行）
+
+- `lingshu-ui-ux` 门禁：`pnpm check:constraints` 全绿（U1–U5、U7、U8、零紫色、零原生表单/按钮标签、画廊登记均通过）；除上述 P1 文案泄露外未发现新红线违规。
+- `web-design-guidelines` 非阻断（P2）：
+  - `apps/web-merchant/src/pages/agents/AgentsPresetsTab.tsx:99`、`apps/web-merchant/src/pages/agents/SkillsLibraryTab.tsx:217`、`apps/web-merchant/src/pages/agents/ConnectorOAuthCallbackPage.tsx:123`、`apps/web-admin/src/pages/connectors/AdminOAuthCallbackPage.tsx:119`、`apps/web-merchant/src/pages/workbench/ConnectorQuickPicker.tsx:179` — 页面导航使用按钮回调而非 `<Link>`/`<a>`，缺少链接语义与修饰键新标签打开行为。
+  - `packages/ui/src/ai/connector-auth-card.tsx:336` — 权限清单展开按钮已补 `aria-expanded`，建议补充 `aria-controls` 关联列表 `id`。
+  - 单文件体量提示（U6）：`CustomConnectorWizardModal.tsx`（512 行）、`ConnectorDetailDrawer.tsx`（418 行）、`connector-auth-card.tsx`（376 行）、`ConnectorFormDrawer.tsx`（333 行）超过 300 行建议阈值。
+
+### 待验证事项
+
+- 上述 3 项 P1 修复后，需补跑对应前端单测与后端详情抽屉真实探测的真机 PG + Redis 集成测试，并复验 `pnpm check:constraints`。
+
+---
+
 ## 复评 · 2026-12-11
 
 **本轮六项 P1 已关闭。** 基于同一 Git HEAD 下的修复工作区复评。业务规格、Feature Phase 和路线图保持原状态。修复后工作区内容指纹（排除本报告）为 `e14a318411780436864220c4da5adebbcdb5ab76d5c60faf967915a33d957796`。
