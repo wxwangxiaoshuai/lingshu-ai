@@ -119,6 +119,48 @@ export function getGreetingByHour(hour: number, userName?: string): string {
   return userName ? `${prefix}，${userName}` : prefix;
 }
 
+/** 会话列表相对时间：让标题相近的多条会话可互相区分 */
+export function formatSessionRelativeTime(iso: string, nowMs: number = Date.now()): string {
+  const ts = Date.parse(iso);
+  if (Number.isNaN(ts)) return '';
+  const diffSec = Math.max(0, Math.floor((nowMs - ts) / 1000));
+  if (diffSec < 60) return '刚刚';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin} 分钟前`;
+  const diffHour = Math.floor(diffMin / 60);
+  if (diffHour < 24) return `${diffHour} 小时前`;
+  const diffDay = Math.floor(diffHour / 24);
+  if (diffDay < 7) return `${diffDay} 天前`;
+  return new Intl.DateTimeFormat('zh-CN', {
+    month: 'numeric',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(new Date(ts));
+}
+
+/**
+ * 会话轨道副标题：优先相对时间；多店附加门店名；
+ * 单店且员工名与页头重复时不重复写员工名。
+ */
+export function buildSessionListSubtitle(input: {
+  readonly lastActiveAt: string;
+  readonly agentName?: string;
+  readonly storeName?: string | null;
+  readonly isSingleStore: boolean;
+  readonly pageAgentLabel?: string;
+  readonly nowMs?: number;
+}): string {
+  const parts: string[] = [];
+  const relative = formatSessionRelativeTime(input.lastActiveAt, input.nowMs);
+  if (relative) parts.push(relative);
+  if (!input.isSingleStore && input.storeName) parts.push(input.storeName);
+  const agentName = input.agentName?.trim();
+  if (agentName && agentName !== input.pageAgentLabel) parts.push(agentName);
+  return parts.join(' · ');
+}
+
 /** 角色自适应可编辑结构化意图启动器 */
 export function getRoleIntentStarters(role: MerchantRole): readonly IntentStarterItem[] {
   if (role === 'tenant_owner') {

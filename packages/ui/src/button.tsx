@@ -4,28 +4,30 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from './utils/cn.js';
 
 /**
- * 按钮变体（v4）。所有 hover / active 都以 `enabled:` 限定，
- * 从机制上杜绝「禁用态悬停变色」；禁用态统一为浅灰底 + 禁用字色。
+ * 按钮变体（v4）。所有 hover / active 都以 `enabled:` 限定，杜绝禁用态悬停变色。
+ * 主色填充按钮（primary / ai / danger）禁用时保留主色并降不透明度，避免「发送」等 CTA 灰成次按钮；
+ * 描边与幽灵类按钮禁用时退为浅灰底。
  */
 export const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-1.5 rounded-sm border border-transparent font-medium whitespace-nowrap transition-colors duration-fast focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:border-outline disabled:bg-surface-hover disabled:bg-none disabled:text-content-disabled disabled:shadow-none',
+  'inline-flex items-center justify-center gap-1.5 rounded-sm border border-transparent font-medium whitespace-nowrap transition-colors duration-fast focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:shadow-none',
   {
     variants: {
       variant: {
-        primary: 'bg-brand text-on-action shadow-brand enabled:hover:bg-brand-hover enabled:active:bg-brand-action',
+        primary:
+          'bg-brand text-on-action shadow-brand enabled:hover:bg-brand-hover enabled:active:bg-brand-action disabled:opacity-50',
         secondary:
-          'border-control-outline bg-surface text-content shadow-xs enabled:hover:border-brand enabled:hover:text-brand enabled:active:bg-surface-selected',
+          'border-control-outline bg-surface text-content shadow-xs enabled:hover:border-brand enabled:hover:text-brand enabled:active:bg-surface-selected disabled:border-outline disabled:bg-surface-hover disabled:text-content-disabled',
         subtle:
-          'border-outline/80 bg-surface/70 text-content enabled:hover:border-control-outline enabled:hover:bg-surface enabled:hover:shadow-xs enabled:active:bg-surface-hover',
+          'border-outline/80 bg-surface/70 text-content enabled:hover:border-control-outline enabled:hover:bg-surface enabled:hover:shadow-xs enabled:active:bg-surface-hover disabled:border-outline disabled:bg-surface-hover disabled:text-content-disabled',
         ghost:
-          'border-transparent bg-transparent text-content-muted enabled:hover:bg-surface/90 enabled:hover:text-content enabled:hover:shadow-xs enabled:active:bg-surface-hover',
-        text: 'text-brand enabled:hover:bg-surface-selected enabled:active:bg-surface-selected-hover',
+          'border-transparent bg-transparent text-content-muted enabled:hover:bg-surface/90 enabled:hover:text-content enabled:hover:shadow-xs enabled:active:bg-surface-hover disabled:text-content-disabled',
+        text: 'text-brand enabled:hover:bg-surface-selected enabled:active:bg-surface-selected-hover disabled:text-content-disabled',
         'danger-outline':
-          'border-danger-border bg-danger-surface text-danger enabled:hover:bg-danger-subtle enabled:active:bg-danger-subtle',
-        danger: 'bg-danger-solid text-on-action enabled:hover:bg-danger-solid-hover',
+          'border-danger-border bg-danger-surface text-danger enabled:hover:bg-danger-subtle enabled:active:bg-danger-subtle disabled:border-outline disabled:bg-surface-hover disabled:text-content-disabled',
+        danger: 'bg-danger-solid text-on-action enabled:hover:bg-danger-solid-hover disabled:opacity-50',
         /** BR-03：仅 AI 入口使用；底色用可承载白字的 ai-solid 渐变 */
-        ai: 'bg-ai-solid text-on-action shadow-brand enabled:hover:brightness-105',
-        link: 'rounded-none px-0 py-0 text-brand hover:underline',
+        ai: 'bg-ai-solid text-on-action shadow-brand enabled:hover:brightness-105 disabled:opacity-50 disabled:bg-none',
+        link: 'rounded-none px-0 py-0 text-brand hover:underline disabled:text-content-disabled disabled:no-underline',
       },
       size: {
         sm: 'h-control-sm px-3 text-label',

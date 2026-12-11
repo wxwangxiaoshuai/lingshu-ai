@@ -629,7 +629,7 @@ export function TeamSettingsPage() {
                         <div className="inline-flex items-center justify-end gap-2">
                           <Button
                             type="button"
-                            variant="primary"
+                            variant="text"
                             size="sm"
                             disabled={isReadOnlyFrozen}
                             onClick={() => {

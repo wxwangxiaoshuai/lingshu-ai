@@ -1,6 +1,6 @@
-import { Navigate, NavLink, Outlet, useNavigate } from 'react-router';
+import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { hasAnyPermission } from '@lingshu/shared/permissions';
-import { ErrorPage, PageContainer, toast, Surface, subNavItemClassName } from '@lingshu/ui';
+import { ErrorPage, Heading, PageContainer, toast, Surface, Text, subNavItemClassName } from '@lingshu/ui';
 import { MERCHANT_SETTINGS_ROUTES } from '../router/routes';
 import { MERCHANT_ROLE_LABELS, useMerchantSession } from '../session/merchant-session';
 
@@ -31,9 +31,13 @@ export function SettingsIndexRedirect() {
 
 export function SettingsLayout() {
   const { user } = useMerchantSession();
+  const location = useLocation();
   const visibleTabs = user
     ? MERCHANT_SETTINGS_ROUTES.filter((tab) => !tab.permission || hasAnyPermission(user.role, [tab.permission]))
     : [];
+  const current = visibleTabs.find(
+    (tab) => location.pathname === tab.path || location.pathname.startsWith(`${tab.path}/`),
+  );
 
   return (
     <PageContainer title="设置" description="管理门店、团队成员、企业认证、合规与词库、订阅账本与桌面执行端">
@@ -48,7 +52,13 @@ export function SettingsLayout() {
           </NavLink>
         ))}
       </Surface>
-      <div className="pt-2">
+      {current ? (
+        <header className="space-y-1">
+          <Heading level={2} size="section">{current.label}</Heading>
+          <Text as="p" tone="muted">{current.description}</Text>
+        </header>
+      ) : null}
+      <div>
         <Outlet />
       </div>
     </PageContainer>

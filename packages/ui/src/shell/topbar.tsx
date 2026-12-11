@@ -22,7 +22,7 @@ export function Topbar(props: TopbarProps) {
             type="button"
             onClick={props.onSearchTrigger}
             aria-label={props.searchPlaceholder ?? '全局搜索'}
-            className="inline-flex h-8 w-64 items-center justify-between gap-2 rounded-md border border-outline/80 bg-surface/75 px-3 text-label text-content-subtle transition-[background-color,border-color,color,box-shadow] duration-fast hover:border-control-outline hover:bg-surface hover:text-content-muted hover:shadow-xs lg:w-72"
+            className="inline-flex h-8 w-72 items-center justify-between gap-2 rounded-md border border-outline/80 bg-surface/75 px-3 text-label text-content-subtle transition-[background-color,border-color,color,box-shadow] duration-fast hover:border-control-outline hover:bg-surface hover:text-content-muted hover:shadow-xs lg:w-80"
           >
             <span className="flex min-w-0 items-center gap-2">
               <Search className="h-3.5 w-3.5 shrink-0 text-content-subtle" strokeWidth={1.75} aria-hidden="true" />

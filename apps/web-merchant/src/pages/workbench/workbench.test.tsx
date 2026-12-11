@@ -11,7 +11,9 @@ import { MerchantSessionProvider } from '../../session/merchant-session';
 import { WorkbenchPage } from '../WorkbenchPage';
 import { WorkbenchComposer } from './WorkbenchComposer';
 import {
+  buildSessionListSubtitle,
   estimateMemoryTokens,
+  formatSessionRelativeTime,
   getRoleIntentStarters,
   getSessionVisibilityOptions,
   resolveMemoryPermission,
@@ -82,6 +84,32 @@ describe('workbench-rules (单多店防 403 / 附件校验 / Token 估算)', () 
     expect(estimateMemoryTokens(['中文偏好'])).toBe(6);
     expect(getRoleIntentStarters('tenant_owner').length).toBeGreaterThanOrEqual(3);
     expect(getRoleIntentStarters('store_operator').length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('会话列表副标题用相对时间区分相近标题，单店不重复页头员工名', () => {
+    const now = Date.parse('2026-03-11T12:00:00.000Z');
+    expect(formatSessionRelativeTime(new Date(now - 30_000).toISOString(), now)).toBe('刚刚');
+    expect(formatSessionRelativeTime(new Date(now - 5 * 60_000).toISOString(), now)).toBe('5 分钟前');
+    expect(
+      buildSessionListSubtitle({
+        lastActiveAt: new Date(now - 2 * 60_000).toISOString(),
+        agentName: 'AI 经营总管家',
+        storeName: '灵枢验收单店（总店）',
+        isSingleStore: true,
+        pageAgentLabel: 'AI 经营总管家',
+        nowMs: now,
+      }),
+    ).toBe('2 分钟前');
+    expect(
+      buildSessionListSubtitle({
+        lastActiveAt: new Date(now - 3 * 60_000).toISOString(),
+        agentName: '私域转化专家',
+        storeName: '静安店',
+        isSingleStore: false,
+        pageAgentLabel: 'AI 经营总管家',
+        nowMs: now,
+      }),
+    ).toBe('3 分钟前 · 静安店 · 私域转化专家');
   });
 });
 

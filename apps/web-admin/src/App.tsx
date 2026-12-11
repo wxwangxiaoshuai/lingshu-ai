@@ -25,10 +25,11 @@ const GalleryPage = GALLERY_ENABLED ? lazy(() => import('./gallery/GalleryPage')
 function AdminComingSoonPage(props: { moduleName: string; description: string }) {
   const navigate = useNavigate();
   return (
-    <PageContainer title={props.moduleName} description={props.description}>
+    <PageContainer>
       <ComingSoonState
         moduleName={props.moduleName}
         description={props.description}
+        hint="可以先回系统概览处理已上线的工作，或用顶部搜索跳到其他功能。"
         homeLabel="系统概览"
         onBackHome={() => void navigate('/overview')}
       />

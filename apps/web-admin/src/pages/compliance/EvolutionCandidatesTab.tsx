@@ -192,7 +192,8 @@ export function EvolutionCandidatesTab() {
         r.status === 'CANDIDATE' ? (
           <div className="flex items-center justify-end gap-1.5">
             <Button
-              variant="primary"
+              type="button"
+              variant="text"
               size="sm"
               onClick={() => {
                 setReason('');
@@ -202,6 +203,7 @@ export function EvolutionCandidatesTab() {
               采纳晋升
             </Button>
             <Button
+              type="button"
               variant="danger-outline"
               size="sm"
               onClick={() => {

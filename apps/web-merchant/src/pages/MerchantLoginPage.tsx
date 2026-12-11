@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { ArrowRight, Lock } from 'lucide-react';
 import { AuthScene, Button, Checkbox, FormField, InlineCallout, PasswordInput, PhoneInput, SmsCodeInput, UnderlineTabs, toast, Text, linkClassName } from '@lingshu/ui';
@@ -37,7 +37,16 @@ export function MerchantLoginPage() {
   const [codeError, setCodeError] = useState<string | undefined>();
   const [passwordError, setPasswordError] = useState<string | undefined>();
   const [formError, setFormError] = useState<string | undefined>();
+  const [fieldSummary, setFieldSummary] = useState<readonly { id: string; message: string }[]>([]);
   const [submitting, setSubmitting] = useState(false);
+  const focusTarget = useRef<string | null>(null);
+
+  useEffect(() => {
+    const id = focusTarget.current;
+    if (!id) return;
+    focusTarget.current = null;
+    document.getElementById(id)?.focus();
+  });
   const [sendingSms, setSendingSms] = useState(false);
   const [cooldown, setCooldown] = useState(0);
 
@@ -91,10 +100,20 @@ export function MerchantLoginPage() {
     setFormError(undefined);
 
     const mobileOk = validateMobile(mobile);
+    const secondOk = tab === 'password' ? password.length > 0 : validateCode(code);
+    if (tab === 'password') setPasswordError(secondOk ? undefined : '请输入登录密码');
+    const summary = [
+      mobileOk ? null : { id: 'merchant-login-mobile', message: '请输入 11 位手机号' },
+      tab === 'password' && !secondOk ? { id: 'merchant-login-password', message: '请输入登录密码' } : null,
+      tab === 'sms' && !secondOk ? { id: 'merchant-login-code', message: '请输入 6 位数字验证码' } : null,
+    ].filter((item): item is { id: string; message: string } => item !== null);
+    setFieldSummary(summary.length > 1 ? summary : []);
+    if (summary.length > 0) {
+      focusTarget.current = summary.length > 1 ? 'merchant-login-errors' : summary[0]!.id;
+      return;
+    }
+
     if (tab === 'password') {
-      const pwdOk = password.length > 0;
-      setPasswordError(pwdOk ? undefined : '请输入登录密码');
-      if (!mobileOk || !pwdOk) return;
 
       setSubmitting(true);
       try {
@@ -111,9 +130,6 @@ export function MerchantLoginPage() {
       }
       return;
     }
-
-    const codeOk = validateCode(code);
-    if (!mobileOk || !codeOk) return;
 
     setSubmitting(true);
     try {
@@ -133,8 +149,20 @@ export function MerchantLoginPage() {
   const form = (
     <form onSubmit={handleSubmit} className="auth-scene-form" noValidate>
       {formError ? <div className="mb-4"><InlineCallout tone="error">{formError}</InlineCallout></div> : null}
+      {fieldSummary.length > 0 ? (
+        <div id="merchant-login-errors" tabIndex={-1} role="alert" className="mb-4 space-y-1">
+          <Text as="p" weight="semibold">请先修正以下问题</Text>
+          <ul className="space-y-1">
+            {fieldSummary.map((item) => (
+              <li key={item.id}>
+                <a href={`#${item.id}`} className={linkClassName({ size: 'label' })}>{item.message}</a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       <div className="space-y-4">
-        <FormField label="手机号" hideLabel error={mobileError}>
+        <FormField id="merchant-login-mobile" label="手机号" hideLabel error={mobileError}>
           {(control) => (
             <PhoneInput
               {...control}
@@ -157,7 +185,7 @@ export function MerchantLoginPage() {
         </FormField>
 
         {tab === 'password' ? (
-          <FormField label="登录密码" hideLabel error={passwordError}>
+          <FormField id="merchant-login-password" label="登录密码" hideLabel error={passwordError}>
             {(control) => (
               <PasswordInput
                 {...control}
@@ -176,7 +204,7 @@ export function MerchantLoginPage() {
             )}
           </FormField>
         ) : (
-          <FormField label="短信验证码" hideLabel error={codeError}>
+          <FormField id="merchant-login-code" label="短信验证码" hideLabel error={codeError}>
             {(control) => (
               <SmsCodeInput
                 {...control}
@@ -232,6 +260,10 @@ export function MerchantLoginPage() {
           onChange={(next) => {
             setTab(next);
             setFormError(undefined);
+            setFieldSummary([]);
+            setMobileError(undefined);
+            setPasswordError(undefined);
+            setCodeError(undefined);
           }}
         />
       </div>

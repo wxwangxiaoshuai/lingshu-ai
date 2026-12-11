@@ -11,6 +11,7 @@ import {
   Button,
   Divider,
   Drawer,
+  DrawerFormFooter,
   FormField,
   InlineCallout,
   SelectInput,
@@ -150,14 +151,12 @@ export function ConnectorFormDrawer({
       title={editingConnector ? `编辑官方连接器 · ${editingConnector.name}` : '新建官方连接器'}
       description="配置官方连接器传输协议、认证方式与单工具 985 计费项。"
       footer={
-        <div className="flex items-center justify-end gap-2">
-          <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
-            取消
-          </Button>
-          <Button type="button" variant="primary" loading={saving} onClick={() => void handleSave()}>
-            保存配置
-          </Button>
-        </div>
+        <DrawerFormFooter
+          onCancel={() => onOpenChange(false)}
+          onSubmit={() => void handleSave()}
+          submitLabel="保存配置"
+          loading={saving}
+        />
       }
     >
       <div className="space-y-4">

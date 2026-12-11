@@ -3,6 +3,7 @@ import {
   Button,
   Checkbox,
   Drawer,
+  DrawerFormFooter,
   FormField,
   InlineCallout,
   StatusBadge,
@@ -110,14 +111,12 @@ export function TenantSkillDrawer({
       title={editingSkill ? '编辑门店技能' : '新建门店技能'}
       description="用自然语言沉淀门店专属工作流，数字员工会在匹配场景下自动调用。"
       footer={
-        <div className="flex items-center justify-end gap-2">
-          <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
-            取消
-          </Button>
-          <Button type="button" variant="primary" loading={saving} onClick={() => void handleSubmit()}>
-            保存技能
-          </Button>
-        </div>
+        <DrawerFormFooter
+          onCancel={() => onOpenChange(false)}
+          onSubmit={() => void handleSubmit()}
+          submitLabel="保存技能"
+          loading={saving}
+        />
       }
     >
       <div className="space-y-4">

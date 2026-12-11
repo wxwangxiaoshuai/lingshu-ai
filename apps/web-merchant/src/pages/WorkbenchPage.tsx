@@ -219,6 +219,7 @@ export function WorkbenchPage() {
             keyword={ctrl.keyword}
             role={role}
             isSingleStore={isSingleStore}
+            pageAgentLabel={agentLabel}
             onKeywordChange={ctrl.setKeyword}
             onStatusFilterChange={ctrl.setStatusFilter}
             onCreateNew={ctrl.startNewSession}

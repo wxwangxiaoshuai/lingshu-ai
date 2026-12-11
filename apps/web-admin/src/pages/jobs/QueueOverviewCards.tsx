@@ -63,7 +63,7 @@ export function QueueOverviewCards({
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <Button
+                  <Button type="button"
                     variant="text"
                     size="sm"
                     onClick={() => onInspectQueue(q.queueName)}
@@ -72,7 +72,7 @@ export function QueueOverviewCards({
                   </Button>
                   {canManageJobs ? (
                     q.paused ? (
-                      <Button
+                      <Button type="button"
                         variant="primary"
                         size="sm"
                         loading={isBusy}
@@ -81,7 +81,7 @@ export function QueueOverviewCards({
                         恢复队列
                       </Button>
                     ) : (
-                      <Button
+                      <Button type="button"
                         variant="danger-outline"
                         size="sm"
                         loading={isBusy}

@@ -126,7 +126,7 @@ export function ApprovalsTableSection(props: ApprovalsTableSectionProps) {
       cell: (row) => (
         <Button
           type="button"
-          variant={row.canDecide && row.status === 'PENDING' ? 'primary' : 'secondary'}
+          variant="text"
           size="sm"
           onClick={() => props.onOpenDetail(row)}
         >

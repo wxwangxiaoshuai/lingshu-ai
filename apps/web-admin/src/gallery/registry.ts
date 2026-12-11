@@ -25,6 +25,7 @@ export const covers: readonly string[] = [
   'Pagination',
   'Combobox',
   'CommandPalette',
+  'DrawerFormFooter',
   'AlertDialog',
   'Tabs',
   'Topbar',

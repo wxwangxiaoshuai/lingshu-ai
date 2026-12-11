@@ -176,8 +176,7 @@ export function SkillsLibraryTab({
                         const ready = conn ? isConnectorReady(conn) : false;
                         return (
                           <StatusBadge key={ref} tone={ready ? 'green' : 'orange'}>
-                            {conn ? conn.name : ref}
-                            {ready ? '' : ' · 缺连接器'}
+                            <span title={ref}>{conn ? conn.name : '未知连接器'}{ready ? '' : ' · 缺连接器'}</span>
                           </StatusBadge>
                         );
                       })}

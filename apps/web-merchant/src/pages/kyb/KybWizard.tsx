@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ShieldCheck } from 'lucide-react';
 import type { KybStatus } from '@lingshu/shared/enums';
-import { AppIcon, Button, Divider, Heading, InlineCallout, PageSkeleton, Text, UnderlineTabs } from '@lingshu/ui';
+import { Button, Divider, InlineCallout, PageSkeleton, Text, UnderlineTabs } from '@lingshu/ui';
 import { kybApi, type MerchantKybStatus } from '../../api/kyb-api';
 import { useMerchantSession } from '../../session/merchant-session';
 import { KybAutoFlow, type AutoDraft, type ManualPrefill } from './KybAutoFlow';
@@ -102,18 +101,7 @@ export function KybWizard(props: {
     <div className="space-y-5">
       {isPage ? (
         <div className="space-y-4">
-          <div className="flex items-start justify-between gap-4">
-            <div className="flex items-start gap-3">
-              <AppIcon hue="blue" size="md">
-                <ShieldCheck className="size-4" aria-hidden="true" />
-              </AppIcon>
-              <div className="space-y-0.5">
-                <Heading level={2} size="section">企业认证</Heading>
-                <Text as="p" size="label" tone="muted">
-                  同一企业主体认证通过后，全租户门店通用，解锁直播与 AI 外呼能力
-                </Text>
-              </div>
-            </div>
+          <div className="flex items-center justify-end">
             <KybStatusBadge status={displayStatus} />
           </div>
           {isOwner ? (

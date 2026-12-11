@@ -17,7 +17,7 @@ import {
 import { Archive, MoreHorizontal, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import type { MerchantRole } from '../../session/merchant-session';
-import { getSessionVisibilityOptions } from './workbench-rules';
+import { buildSessionListSubtitle, getSessionVisibilityOptions } from './workbench-rules';
 
 export interface WorkbenchSidebarPanelProps {
   readonly sessions: readonly AgentSessionDto[];
@@ -29,6 +29,8 @@ export interface WorkbenchSidebarPanelProps {
   readonly keyword: string;
   readonly role: MerchantRole;
   readonly isSingleStore: boolean;
+  /** 页头当前数字员工称呼；单店列表副标题避免与页头重复 */
+  readonly pageAgentLabel?: string;
   readonly onKeywordChange: (val: string) => void;
   readonly onStatusFilterChange: (val: 'ALL' | 'ACTIVE' | 'ARCHIVED') => void;
   readonly onCreateNew: () => void;
@@ -105,9 +107,13 @@ export function WorkbenchSidebarPanel(props: WorkbenchSidebarPanelProps) {
         ) : null}
 
         {props.sessions.map((session) => {
-          const subtitle = [session.agentName, session.storeName && !props.isSingleStore ? session.storeName : null]
-            .filter(Boolean)
-            .join(' · ');
+          const subtitle = buildSessionListSubtitle({
+            lastActiveAt: session.lastActiveAt,
+            agentName: session.agentName,
+            storeName: session.storeName,
+            isSingleStore: props.isSingleStore,
+            pageAgentLabel: props.pageAgentLabel,
+          });
           const canManage = session.canWrite !== false;
 
           return (

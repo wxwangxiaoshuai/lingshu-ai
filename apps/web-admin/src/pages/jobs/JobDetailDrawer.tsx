@@ -59,7 +59,7 @@ function MetaItem(props: {
           {props.value}
         </Text>
         {props.copyLabel && props.value !== '—' ? (
-          <Button
+          <Button type="button"
             variant="text"
             size="sm"
             aria-label={`复制${props.copyLabel}`}

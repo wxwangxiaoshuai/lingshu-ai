@@ -33,7 +33,7 @@ export function StoreSwitcher() {
           size="md"
           title={currentStore.name}
           aria-label={`切换门店，当前为 ${currentStore.name}`}
-          className="max-w-44 gap-1.5 px-2.5"
+          className="max-w-56 gap-1.5 px-2.5"
         >
           <Icon tone="brand"><Store className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} /></Icon>
           <Text size="label" weight="medium" truncate>{currentStore.name}</Text>

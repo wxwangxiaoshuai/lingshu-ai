@@ -35,11 +35,8 @@ function MerchantComingSoonPage(props: {
     <ComingSoonState
       moduleName={props.moduleName}
       description={props.description}
-      hint={
-        props.wrapped === false
-          ? props.description
-          : '核心能力正在接入中，可先前往 AI 经营总管家制定策略并协同推进任务。'
-      }
+      hint="核心能力正在接入中，可先前往 AI 经营总管家制定策略并协同推进任务。"
+      hideModuleHeading={props.wrapped === false}
       capabilities={props.capabilities}
       homeLabel="AI 经营总管家"
       onBackHome={() => void navigate('/workbench')}
@@ -50,11 +47,8 @@ function MerchantComingSoonPage(props: {
     return content;
   }
 
-  return (
-    <PageContainer title={props.moduleName} description={props.description}>
-      {content}
-    </PageContainer>
-  );
+  // 标题由 ComingSoonState 内「xxx即将上线」承担，避免与 PageContainer 双标题
+  return <PageContainer>{content}</PageContainer>;
 }
 
 /** 外呼是否可开通以实名核验结果为准。商业账号未认证时，已通过企业认证的租户仍应放行。 */
@@ -143,7 +137,14 @@ function ReachCapabilityCard(props: {
         </span>
       </div>
       <Text as="p" size="body" tone="muted">{props.body}</Text>
-      <Button type="button" variant={props.variant} onClick={props.onEnable}>{props.action}</Button>
+      <Button
+        type="button"
+        variant={props.ready ? 'secondary' : props.variant}
+        disabled={props.ready}
+        onClick={props.onEnable}
+      >
+        {props.ready ? '已完成企业认证' : props.action}
+      </Button>
     </Card>
   );
 }

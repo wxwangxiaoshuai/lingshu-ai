@@ -334,7 +334,6 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
       telecomBalanceMicros: 0,
       entitlementKeys: ['workbench', 'reach', 'dashboard'],
     };
-    const success = vi.spyOn(toast, 'success').mockImplementation(() => '');
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({
       ok: true,
       data: { verified: true },
@@ -343,10 +342,10 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
 
     renderMerchantApp('/reach', { tenant: unverifiedTenant });
     expect((await screen.findAllByText('已就绪')).length).toBe(2);
-    fireEvent.click(screen.getByRole('button', { name: '开通 AI 外呼' }));
-    await waitFor(() => {
-      expect(success).toHaveBeenCalledWith('AI 外呼权限校验通过');
-    });
+    const readyButtons = screen.getAllByRole('button', { name: '已完成企业认证' });
+    expect(readyButtons).toHaveLength(2);
+    expect(readyButtons.every((btn) => (btn as HTMLButtonElement).disabled)).toBe(true);
+    expect(screen.queryByRole('button', { name: '开通 AI 外呼' })).toBeNull();
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 

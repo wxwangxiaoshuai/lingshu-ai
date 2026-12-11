@@ -284,9 +284,6 @@ export function MerchantOrdersPage() {
       ) : (
         <Card className="overflow-hidden p-0">
           <Surface border="bottom-hairline" className="flex items-center justify-between px-5 py-4">
-            <Text as="h2" size="body" weight="semibold" tone="default">
-              企业消费订单与账单
-            </Text>
             <Text size="label" tone="muted">
               共 {total} 笔订单
             </Text>

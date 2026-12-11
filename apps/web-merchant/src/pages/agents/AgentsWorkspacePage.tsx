@@ -77,7 +77,7 @@ export function AgentsWorkspacePage() {
         新建技能
       </Button>
     ) : activeTab === 'connectors' ? (
-      <Button type="button" variant="secondary" onClick={() => setWizardTrigger((n) => n + 1)}>
+      <Button type="button" variant="primary" onClick={() => setWizardTrigger((n) => n + 1)}>
         接入自定义系统
       </Button>
     ) : undefined;

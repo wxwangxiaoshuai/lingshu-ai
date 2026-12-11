@@ -208,12 +208,12 @@ export function MerchantKnowledgePage() {
                     </Button>
                   ) : null}
                   {selectedCanWrite ? (
-                    <Button type="button" variant="secondary" size="sm" onClick={() => setDeletingKb(selectedKb)}>
+                    <Button type="button" variant="danger-outline" size="sm" onClick={() => setDeletingKb(selectedKb)}>
                       删除知识库
                     </Button>
                   ) : null}
                   {mountedIds.has(selectedKb.id) ? (
-                    <Button type="button" variant="secondary" size="sm" onClick={() => setUnmountingKb(selectedKb)}>
+                    <Button type="button" variant="danger-outline" size="sm" onClick={() => setUnmountingKb(selectedKb)}>
                       取消挂载
                     </Button>
                   ) : null}

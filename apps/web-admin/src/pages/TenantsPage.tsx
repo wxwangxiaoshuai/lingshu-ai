@@ -252,7 +252,7 @@ export function TenantsPage() {
                     ) : null}
                   </td>
                   <td className="px-5">{row.industry}</td>
-                  <td className="px-5 font-mono">{row.planCode}</td>
+                  <td className="px-5">{row.planName ?? row.planCode}</td>
                   <td className="px-5">
                     <StatusBadge
                       tone={row.status === 'ACTIVE' ? 'green' : row.status === 'INACTIVE' ? 'orange' : 'blue'}
@@ -372,7 +372,7 @@ export function TenantsPage() {
             <div className="flex items-center justify-end gap-2">
               <Button
                 type="button"
-                variant={detailQuery.data.tenant.isFrozen ? 'primary' : 'danger'}
+                variant={detailQuery.data.tenant.isFrozen ? 'primary' : 'danger-outline'}
                 onClick={() => {
                   const t = detailQuery.data!.tenant;
                   setActionReason('');

@@ -196,7 +196,7 @@ export function TenantWhitelistsTab() {
               )}
             </FormField>
           </div>
-          <Button variant="secondary" onClick={handleSearchTenant}>
+          <Button type="button" variant="primary" onClick={handleSearchTenant}>
             查询
           </Button>
         </div>

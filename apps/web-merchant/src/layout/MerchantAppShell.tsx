@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router';
 import { Bell, HelpCircle } from 'lucide-react';
 import {
@@ -7,9 +7,9 @@ import {
   BrandMark,
   Button,
   CommandPalette,
+  Popover,
   Text,
   TopBanner,
-  toast,
   type AppShellNavGroup,
   type CommandGroupData,
 } from '@lingshu/ui';
@@ -23,6 +23,49 @@ import { StoreSwitcher } from './StoreSwitcher';
 import { resolveMerchantTopBanner } from './subscription-banner';
 import { UserMenu } from './UserMenu';
 
+/** 顶栏图标的说明面板：写清现状和下一步，避免一点就消失的提示 */
+function ShellNoticeButton(props: {
+  label: string;
+  icon: ReactNode;
+  title: string;
+  body: string;
+  action?: { label: string; onSelect: () => void };
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover
+      open={open}
+      onOpenChange={setOpen}
+      align="end"
+      side="bottom"
+      contentClassName="w-80"
+      trigger={
+        <Button type="button" variant="ghost" size="icon" aria-label={props.label}>
+          {props.icon}
+        </Button>
+      }
+    >
+      <div className="space-y-2 p-1">
+        <Text as="p" weight="semibold">{props.title}</Text>
+        <Text as="p" size="label" tone="muted">{props.body}</Text>
+        {props.action ? (
+          <Button
+            type="button"
+            variant="primary"
+            size="sm"
+            onClick={() => {
+              setOpen(false);
+              props.action?.onSelect();
+            }}
+          >
+            {props.action.label}
+          </Button>
+        ) : null}
+      </div>
+    </Popover>
+  );
+}
+
 export function MerchantAppShell() {
   const { status, user, tenant, subscriptionView, pendingApprovalCount } = useMerchantSession();
   const location = useLocation();
@@ -30,17 +73,6 @@ export function MerchantAppShell() {
   const [trialBannerDismissed, setTrialBannerDismissed] = useState(false);
   const [advisorOpen, setAdvisorOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setCommandOpen((prev) => !prev);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
 
   const resolvedBanner = useMemo(() => {
     if (status !== 'authenticated') return null;
@@ -70,6 +102,11 @@ export function MerchantAppShell() {
         : { groups: [] as readonly AppShellNavGroup[], footerGroup: undefined },
     [user, tenant, pendingApprovalCount],
   );
+  const navPaths = [...nav.groups, ...(nav.footerGroup ? [nav.footerGroup] : [])].flatMap((group) =>
+    group.items.map((item) => item.path),
+  );
+  const canOpenApprovals = navPaths.includes('/approvals');
+  const canOpenWorkbench = navPaths.includes('/workbench');
 
   const commandGroups = useMemo<readonly CommandGroupData[]>(() => {
     const navItems = [...nav.groups, ...(nav.footerGroup ? [nav.footerGroup] : [])].flatMap((g) =>
@@ -107,24 +144,32 @@ export function MerchantAppShell() {
   const topbarTrailing = (
     <div className="flex items-center gap-1.5">
       <StoreSwitcher />
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        aria-label="消息通知"
-        onClick={() => toast.info('消息通知中心即将上线')}
-      >
-        <Bell className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-      </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        aria-label="帮助中心"
-        onClick={() => toast.info('帮助文档与新手引导即将上线')}
-      >
-        <HelpCircle className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-      </Button>
+      <ShellNoticeButton
+        label="消息通知"
+        icon={<Bell className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
+        title="消息通知"
+        body={
+          canOpenApprovals
+            ? '任务完成和账户提醒会汇总在这里。需要你确认的经营动作，请到审批中心处理。'
+            : '任务完成和账户提醒会汇总在这里。当前还没有新的站内消息。'
+        }
+        action={
+          canOpenApprovals
+            ? { label: '前往审批中心', onSelect: () => void navigate('/approvals') }
+            : undefined
+        }
+      />
+      <ShellNoticeButton
+        label="帮助中心"
+        icon={<HelpCircle className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
+        title="帮助"
+        body="使用指南还在整理。现在可以用顶部搜索找到数字员工、技能和功能页，或直接在经营总管家里说出目标。"
+        action={
+          canOpenWorkbench
+            ? { label: '打开经营总管家', onSelect: () => void navigate('/workbench') }
+            : undefined
+        }
+      />
       <UserMenu />
     </div>
   );
@@ -159,7 +204,7 @@ export function MerchantAppShell() {
         storageKey="ls.merchant.sidebar.collapsed"
         navAriaLabel="商家端主导航"
         brand={brand}
-        searchPlaceholder="搜索数字员工、技能、连接器…"
+        searchPlaceholder="搜索员工、技能、连接器…"
         onSearchTrigger={() => setCommandOpen(true)}
         topbarTrailing={topbarTrailing}
         navGroups={nav.groups}
@@ -209,7 +254,7 @@ export function MerchantAppShell() {
         open={commandOpen}
         onOpenChange={setCommandOpen}
         groups={commandGroups}
-        placeholder="搜索数字员工、技能、连接器或功能页…"
+        placeholder="搜索员工、技能、连接器或功能页…"
         onSelect={(targetPath) => {
           setCommandOpen(false);
           void navigate(targetPath);

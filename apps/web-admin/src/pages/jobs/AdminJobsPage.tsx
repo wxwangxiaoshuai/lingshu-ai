@@ -129,7 +129,7 @@ export function AdminJobsPage() {
               options={POLL_OPTIONS}
             />
           </div>
-          <Button
+          <Button type="button"
             variant="secondary"
             loading={refreshing}
             onClick={() => void handleRefreshAll()}
@@ -145,7 +145,7 @@ export function AdminJobsPage() {
           <InlineCallout tone="error">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span>队列概览加载失败：{error}</span>
-              <Button variant="secondary" size="sm" onClick={() => void handleRefreshAll()}>
+              <Button type="button" variant="secondary" size="sm" onClick={() => void handleRefreshAll()}>
                 重新加载
               </Button>
             </div>

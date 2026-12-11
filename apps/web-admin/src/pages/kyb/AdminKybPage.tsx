@@ -86,6 +86,7 @@ export function AdminKybPage() {
     {
       key: 'company',
       header: '企业名称',
+      sticky: 'left',
       cell: (row) => (
         <Button type="button" variant="link" onClick={() => void navigate(`/kyb/${encodeURIComponent(row.id)}`)}>
           {row.companyName}
@@ -113,7 +114,7 @@ export function AdminKybPage() {
       cell: (row) => (
         <Button
           type="button"
-          variant={row.status === 'MANUAL_REVIEW_PENDING' ? 'primary' : 'text'}
+          variant="text"
           size="sm"
           onClick={() => void navigate(`/kyb/${encodeURIComponent(row.id)}`)}
         >

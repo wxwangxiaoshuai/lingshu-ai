@@ -1,7 +1,7 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { Lock } from 'lucide-react';
-import { AuthLayout, Button, FormField, InlineCallout, PasswordInput, PhoneInput, Text } from '@lingshu/ui';
+import { AuthLayout, Button, FormField, InlineCallout, PasswordInput, PhoneInput, Text, linkClassName } from '@lingshu/ui';
 import { adminAuthApi, ApiHttpError } from '../api-client';
 import { useAdminSession } from '../session/admin-session';
 
@@ -25,7 +25,16 @@ export function AdminLoginPage() {
   const [mobileError, setMobileError] = useState<string | undefined>();
   const [passwordError, setPasswordError] = useState<string | undefined>();
   const [formError, setFormError] = useState<string | undefined>();
+  const [fieldSummary, setFieldSummary] = useState<readonly { id: string; message: string }[]>([]);
   const [submitting, setSubmitting] = useState(false);
+  const focusTarget = useRef<string | null>(null);
+
+  useEffect(() => {
+    const id = focusTarget.current;
+    if (!id) return;
+    focusTarget.current = null;
+    document.getElementById(id)?.focus();
+  });
 
   const redirectTo = resolveSafeRedirect(searchParams.get('redirect'));
 
@@ -34,12 +43,18 @@ export function AdminLoginPage() {
     setFormError(undefined);
 
     const mobileOk = MOBILE_RE.test(mobile.trim());
-    setMobileError(mobileOk ? undefined : '请输入 11 位手机号');
-
     const pwdOk = password.length > 0;
+    const summary = [
+      mobileOk ? null : { id: 'admin-login-mobile', message: '请输入 11 位手机号' },
+      pwdOk ? null : { id: 'admin-login-password', message: '请输入管理员密码' },
+    ].filter((item): item is { id: string; message: string } => item !== null);
+    setMobileError(mobileOk ? undefined : '请输入 11 位手机号');
     setPasswordError(pwdOk ? undefined : '请输入管理员密码');
-
-    if (!mobileOk || !pwdOk) return;
+    setFieldSummary(summary.length > 1 ? summary : []);
+    if (summary.length > 0) {
+      focusTarget.current = summary.length > 1 ? 'admin-login-errors' : summary[0]!.id;
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -64,8 +79,20 @@ export function AdminLoginPage() {
     >
       <form onSubmit={handleSubmit} className="space-y-4" noValidate>
         {formError ? <InlineCallout tone="error">{formError}</InlineCallout> : null}
+        {fieldSummary.length > 0 ? (
+          <div id="admin-login-errors" tabIndex={-1} role="alert" className="space-y-1">
+            <Text as="p" weight="semibold">请先修正以下问题</Text>
+            <ul className="space-y-1">
+              {fieldSummary.map((item) => (
+                <li key={item.id}>
+                  <a href={`#${item.id}`} className={linkClassName({ size: 'label' })}>{item.message}</a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
 
-        <FormField label="管理员手机号" error={mobileError}>
+        <FormField id="admin-login-mobile" label="管理员手机号" error={mobileError}>
           {(control) => (
             <PhoneInput
               {...control}
@@ -84,7 +111,7 @@ export function AdminLoginPage() {
           )}
         </FormField>
 
-        <FormField label="登录密码" error={passwordError}>
+        <FormField id="admin-login-password" label="登录密码" error={passwordError}>
           {(control) => (
             <PasswordInput
               {...control}
@@ -115,7 +142,7 @@ export function AdminLoginPage() {
           </Button>
         </div>
 
-        <Text as="p" size="label" tone="subtle" className="pt-1 text-center">
+        <Text as="p" size="label" tone="subtle" className="pt-1 text-center text-pretty">
           平台管理员账号由运维初始化，如需重置密码请联系系统管理员
         </Text>
       </form>

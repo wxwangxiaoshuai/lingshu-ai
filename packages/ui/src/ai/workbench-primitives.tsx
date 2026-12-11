@@ -13,7 +13,7 @@ export interface WorkbenchLayoutProps {
 /** 工作台双栏沉浸式画布布局（左会话轨道 + 右单轴液态主区） */
 export function WorkbenchLayout({ sidebar, sidebarOpen, children, className }: WorkbenchLayoutProps) {
   return (
-    <div className={cn('flex h-[calc(100vh-3.5rem)] min-h-[560px] w-full overflow-hidden bg-surface', className)}>
+    <div className={cn('flex h-full min-h-0 w-full overflow-hidden bg-surface', className)}>
       {sidebarOpen ? (
         <aside
           aria-label="历史会话列表"
@@ -39,7 +39,7 @@ export interface SessionListItemProps {
   readonly actions?: ReactNode;
 }
 
-/** 会话轨道列表项：支持运行中呼吸点、待审批暖橙点与新结果未读点 */
+/** 会话轨道列表项：支持运行中呼吸点、待审批暖橙点与新结果未读点；操作钮悬停浮层不挤占标题宽度 */
 export function SessionListItem({
   title,
   subtitle,
@@ -54,30 +54,29 @@ export function SessionListItem({
   return (
     <div
       className={cn(
-        'group relative flex items-center gap-2 rounded-md px-2.5 py-2 transition-colors duration-fast',
+        'group relative rounded-md px-2.5 py-2 transition-colors duration-fast',
         active ? 'bg-surface-selected text-content' : 'text-content-muted hover:bg-surface-hover hover:text-content',
       )}
     >
       <button
         type="button"
         onClick={onSelect}
-        className="flex min-w-0 flex-1 flex-col text-left focus-visible:outline-2 focus-visible:outline-brand rounded-sm"
+        title={title}
+        className="flex w-full min-w-0 flex-col text-left focus-visible:outline-2 focus-visible:outline-brand rounded-sm"
       >
-        <div className="flex items-center gap-1.5 min-w-0">
+        <div className="flex items-start gap-1.5 min-w-0">
           {hasActiveRun ? (
             <span
               role="img"
-              className="h-2 w-2 shrink-0 rounded-full bg-brand motion-safe:animate-pulse"
+              className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-brand motion-safe:animate-pulse"
               aria-label="正在执行"
             />
           ) : hasPendingApproval ? (
-            <span role="img" className="h-2 w-2 shrink-0 rounded-full bg-warning" aria-label="待审批" />
+            <span role="img" className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-warning" aria-label="待审批" />
           ) : unread ? (
-            <span role="img" className="h-2 w-2 shrink-0 rounded-full bg-success" aria-label="有新结果" />
+            <span role="img" className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-success" aria-label="有新结果" />
           ) : null}
-          <span className={cn('truncate text-label font-medium', active ? 'text-content' : 'text-content')}>
-            {title}
-          </span>
+          <span className="line-clamp-2 text-pretty text-label font-medium text-content">{title}</span>
         </div>
         {subtitle ? (
           <span className="mt-0.5 truncate text-caption text-content-subtle">
@@ -87,7 +86,13 @@ export function SessionListItem({
         ) : null}
       </button>
       {actions ? (
-        <div className="shrink-0 opacity-0 transition-opacity duration-fast group-hover:opacity-100 group-focus-within:opacity-100">
+        <div
+          className={cn(
+            'absolute right-1 top-1/2 z-10 flex -translate-y-1/2 items-center rounded-sm pl-1 opacity-0 shadow-xs transition-opacity duration-fast',
+            'group-hover:opacity-100 group-focus-within:opacity-100',
+            active ? 'bg-surface-selected' : 'bg-surface',
+          )}
+        >
           {actions}
         </div>
       ) : null}
@@ -355,15 +360,17 @@ export function IntentComposerShell({
                     : 'bg-surface-subtle text-content',
               )}
             >
-              <span className="max-w-44 truncate">{cap.label}</span>
-              <button
+              <span className="max-w-44 truncate" title={cap.label}>{cap.label}</span>
+              <Button
                 type="button"
+                variant="ghost"
+                size="icon"
                 aria-label={`移除 ${cap.label}`}
                 onClick={cap.onRemove}
-                className="rounded-full p-0.5 hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-brand"
+                className="size-5 rounded-full p-0"
               >
                 <X className="h-3 w-3" aria-hidden="true" />
-              </button>
+              </Button>
             </span>
           ))}
         </div>
@@ -392,22 +399,25 @@ export function PulseStrip({ items }: { readonly items: readonly PulseStripItem[
   return (
     <div className="flex flex-wrap items-center gap-2" role="region" aria-label="此刻需关注">
       {items.map((item) => (
-        <button
+        <Button
           key={item.id}
           type="button"
+          variant="ghost"
+          size="sm"
+          title={item.label}
           onClick={item.onClick}
           className={cn(
-            'inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-label transition-colors duration-fast focus-visible:outline-2 focus-visible:outline-brand',
+            'h-auto max-w-full gap-2 rounded-full border px-3 py-1.5',
             item.tone === 'danger'
-              ? 'border-danger/30 bg-danger-soft/50 text-danger hover:bg-danger-soft'
+              ? 'border-danger/30 bg-danger-soft/50 text-danger enabled:hover:bg-danger-soft'
               : item.tone === 'warning'
-                ? 'border-warning/40 bg-warning-soft/50 text-content hover:bg-warning-soft'
-                : 'border-brand/30 bg-brand-soft/50 text-brand hover:bg-brand-soft',
+                ? 'border-warning/40 bg-warning-soft/50 text-content enabled:hover:bg-warning-soft'
+                : 'border-brand/30 bg-brand-soft/50 text-brand enabled:hover:bg-brand-soft',
           )}
         >
-          <span>{item.label}</span>
-          <span className="font-semibold underline underline-offset-2">{item.actionLabel}</span>
-        </button>
+          <span className="min-w-0 truncate">{item.label}</span>
+          <span className="shrink-0 font-semibold underline underline-offset-2">{item.actionLabel}</span>
+        </Button>
       ))}
     </div>
   );
@@ -429,16 +439,16 @@ export function IntentStarterGrid({
   readonly onPick: (prompt: string) => void;
 }) {
   return (
-    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+    <div className="grid grid-cols-1 items-stretch gap-2.5 sm:grid-cols-2">
       {items.map((item) => (
         <button
           key={item.id}
           type="button"
           onClick={() => onPick(item.prompt)}
-          className="flex flex-col items-start rounded-lg border border-outline bg-surface p-3.5 text-left transition-colors duration-fast hover:border-brand/50 hover:bg-surface-subtle/50 focus-visible:outline-2 focus-visible:outline-brand"
+          className="flex h-full flex-col items-start rounded-lg border border-outline bg-surface p-3.5 text-left transition-colors duration-fast hover:border-brand/50 hover:bg-surface-subtle/50 focus-visible:outline-2 focus-visible:outline-brand"
         >
-          <span className="text-label font-semibold text-content">{item.title}</span>
-          <span className="mt-1 text-caption text-content-muted line-clamp-2">{item.description}</span>
+          <span className="text-pretty text-label font-semibold text-content">{item.title}</span>
+          <span className="mt-1 line-clamp-2 text-pretty text-caption text-content-muted">{item.description}</span>
         </button>
       ))}
     </div>

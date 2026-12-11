@@ -264,7 +264,7 @@ export function DlqTab({
       align: 'right',
       cell: (row) => (
         <div className="flex items-center justify-end gap-1">
-          <Button
+          <Button type="button"
             variant="text"
             size="sm"
             onClick={() => {
@@ -276,7 +276,7 @@ export function DlqTab({
           </Button>
           {canManageJobs ? (
             <>
-              <Button
+              <Button type="button"
                 variant="text"
                 size="sm"
                 loading={replayingId === row.dlqJobId}
@@ -284,7 +284,7 @@ export function DlqTab({
               >
                 重放
               </Button>
-              <Button
+              <Button type="button"
                 variant="danger-outline"
                 size="sm"
                 onClick={() => {
@@ -322,7 +322,7 @@ export function DlqTab({
                 已勾选 <Text mono>{selectedIds.length}</Text> / {MAX_BATCH_SELECT} 条
               </Text>
             ) : null}
-            <Button
+            <Button type="button"
               variant="primary"
               disabled={selectedIds.length === 0}
               onClick={() => {

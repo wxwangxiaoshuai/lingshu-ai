@@ -221,11 +221,11 @@ export function QueueJobsTab({
       align: 'right',
       cell: (row) => (
         <div className="flex items-center justify-end gap-1">
-          <Button variant="text" size="sm" onClick={() => void handleOpenDetail(row)}>
+          <Button type="button" variant="text" size="sm" onClick={() => void handleOpenDetail(row)}>
             详情
           </Button>
           {row.state === 'failed' && canManageJobs ? (
-            <Button
+            <Button type="button"
               variant="text"
               size="sm"
               loading={retryingId === row.jobId}

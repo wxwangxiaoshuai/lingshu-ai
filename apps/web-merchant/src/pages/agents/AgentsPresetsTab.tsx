@@ -19,7 +19,7 @@ function isConnectorReady(c: ConnectorDto): boolean {
 }
 
 /** 商家端「数字员工」Tab（FR-01：3 列卡片网格，仅展示人话职责与协作能力，不暴露 Prompt/灰度等研发字段） */
-export function AgentsPresetsTab({ presets, skills, connectors }: AgentsPresetsTabProps) {
+export function AgentsPresetsTab({ presets, connectors }: AgentsPresetsTabProps) {
   const navigate = useNavigate();
 
   const items: readonly AgentPresetItemDto[] =
@@ -33,7 +33,6 @@ export function AgentsPresetsTab({ presets, skills, connectors }: AgentsPresetsT
         }));
 
   const readyConnectors = connectors.filter(isConnectorReady);
-  const enabledSkillCount = skills.filter((s) => s.enabled).length;
 
   if (items.length === 0) {
     return (
@@ -66,8 +65,8 @@ export function AgentsPresetsTab({ presets, skills, connectors }: AgentsPresetsT
                     <Heading level={3} size="section" className="truncate">
                       {displayName}
                     </Heading>
-                    <Text as="p" size="label" tone="muted">
-                      可用技能 <Text as="span" mono>{enabledSkillCount}</Text> 项
+                    <Text as="p" size="label" tone="muted" className="truncate" title={description}>
+                      {agent.locked ? '按次雇佣可用' : '已包含在当前套餐'}
                     </Text>
                   </div>
                 </div>

@@ -211,7 +211,7 @@ export function SchedulersTab({
       align: 'right',
       cell: (row) =>
         canManageJobs ? (
-          <Button variant="text" size="sm" onClick={() => openTriggerModal(row)}>
+          <Button type="button" variant="text" size="sm" onClick={() => openTriggerModal(row)}>
             手动触发
           </Button>
         ) : (
@@ -251,10 +251,10 @@ export function SchedulersTab({
         description="任务将立即投递至对应业务队列异步执行，以下参数均为可选。"
         footer={
           <div className="flex items-center justify-end gap-2">
-            <Button variant="secondary" onClick={closeModal} disabled={submitting}>
+            <Button type="button" variant="secondary" onClick={closeModal} disabled={submitting}>
               取消
             </Button>
-            <Button variant="primary" loading={submitting} onClick={() => void handleSubmitTrigger()}>
+            <Button type="button" variant="primary" loading={submitting} onClick={() => void handleSubmitTrigger()}>
               立即触发
             </Button>
           </div>

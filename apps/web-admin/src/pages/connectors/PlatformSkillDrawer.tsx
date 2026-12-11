@@ -4,6 +4,7 @@ import {
   Checkbox,
   Divider,
   Drawer,
+  DrawerFormFooter,
   FormField,
   InlineCallout,
   SelectInput,
@@ -133,14 +134,12 @@ export function PlatformSkillDrawer({
       title={editingSkill ? `编辑技能 · ${editingSkill.title}` : '新建平台 / 行业技能'}
       description="维护 Skill 2.0 技能资产并可视化联动官方连接器与工具。"
       footer={
-        <div className="flex items-center justify-end gap-2">
-          <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
-            取消
-          </Button>
-          <Button type="button" variant="primary" loading={saving} onClick={() => void handleSave()}>
-            保存技能
-          </Button>
-        </div>
+        <DrawerFormFooter
+          onCancel={() => onOpenChange(false)}
+          onSubmit={() => void handleSave()}
+          submitLabel="保存技能"
+          loading={saving}
+        />
       }
     >
       <div className="space-y-4">

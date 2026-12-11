@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Globe, RefreshCw, Upload } from 'lucide-react';
-import type { KbId, KbStatus } from '@lingshu/shared';
+import { ArrowLeft, Globe, RefreshCw, Search, Upload } from 'lucide-react';
+import type { KbDocumentStatus, KbId, KbStatus } from '@lingshu/shared';
 import {
   KB_DOCUMENT_STATUS_LABELS,
   KB_PLATFORM_STATUS_LABELS,
@@ -53,6 +53,17 @@ interface AdminPlatformKbTabProps {
 
 const PAGE_SIZE = 10;
 
+const DOC_STATUS_OPTIONS = [
+  { value: 'ALL', label: '全部状态' },
+  { value: 'READY', label: KB_DOCUMENT_STATUS_LABELS.READY },
+  { value: 'QUEUED', label: KB_DOCUMENT_STATUS_LABELS.QUEUED },
+  { value: 'PARSING', label: KB_DOCUMENT_STATUS_LABELS.PARSING },
+  { value: 'MODERATION', label: KB_DOCUMENT_STATUS_LABELS.MODERATION },
+  { value: 'EMBEDDING', label: KB_DOCUMENT_STATUS_LABELS.EMBEDDING },
+  { value: 'FAILED', label: KB_DOCUMENT_STATUS_LABELS.FAILED },
+  { value: 'REJECTED_UNSAFE', label: KB_DOCUMENT_STATUS_LABELS.REJECTED_UNSAFE },
+] as const;
+
 function failureHint(status: string, errorMessage: string | null): string | null {
   if (status !== 'FAILED' && status !== 'REJECTED_UNSAFE') return null;
   return errorMessage?.trim() || '解析没有完成，请重试。';
@@ -87,6 +98,9 @@ export function AdminPlatformKbTab(props: AdminPlatformKbTabProps) {
   const [docs, setDocs] = useState<readonly AdminPlatformDocDto[]>([]);
   const [docsTotal, setDocsTotal] = useState(0);
   const [docPage, setDocPage] = useState(1);
+  const [docKeywordInput, setDocKeywordInput] = useState('');
+  const [docKeyword, setDocKeyword] = useState('');
+  const [docStatusFilter, setDocStatusFilter] = useState('ALL');
   const [qaList, setQaList] = useState<readonly AdminPlatformQaDto[]>([]);
   const [qaTotal, setQaTotal] = useState(0);
   const [qaPage, setQaPage] = useState(1);
@@ -132,15 +146,25 @@ export function AdminPlatformKbTab(props: AdminPlatformKbTabProps) {
   const selectedKb = useMemo(() => kbs.find((k) => k.id === selectedKbId) ?? null, [kbs, selectedKbId]);
 
   const loadDetail = useCallback(
-    async (opts: { kbId: KbId; view: 'DOCS' | 'QA'; page: number; silent?: boolean }) => {
+    async (opts: {
+      kbId: KbId;
+      view: 'DOCS' | 'QA';
+      page: number;
+      silent?: boolean;
+      keyword?: string;
+      status?: string;
+    }) => {
       const seq = ++seqRef.current;
       if (!opts.silent) setLoadingDetail(true);
       try {
         if (opts.view === 'DOCS') {
+          const status = opts.status && opts.status !== 'ALL' ? (opts.status as KbDocumentStatus) : undefined;
           const res = await adminKbApi.listPlatformDocuments(opts.kbId, {
             page: opts.page,
             pageSize: PAGE_SIZE,
             contentKind: 'material',
+            keyword: opts.keyword,
+            status,
           });
           if (seq !== seqRef.current) return;
           setDocs(res.items);
@@ -169,8 +193,14 @@ export function AdminPlatformKbTab(props: AdminPlatformKbTabProps) {
   useEffect(() => {
     if (!selectedKbId || subView === 'SANDBOX') return;
     const p = subView === 'DOCS' ? docPage : qaPage;
-    void loadDetail({ kbId: selectedKbId, view: subView, page: p });
-  }, [selectedKbId, subView, docPage, qaPage, loadDetail]);
+    void loadDetail({
+      kbId: selectedKbId,
+      view: subView,
+      page: p,
+      keyword: subView === 'DOCS' ? docKeyword : undefined,
+      status: subView === 'DOCS' ? docStatusFilter : undefined,
+    });
+  }, [selectedKbId, subView, docPage, qaPage, docKeyword, docStatusFilter, loadDetail]);
 
   const hasProcessing = useMemo(() => {
     if (subView === 'DOCS') return docs.some((d) => isAdminDocProcessing(d.status));
@@ -184,6 +214,8 @@ export function AdminPlatformKbTab(props: AdminPlatformKbTabProps) {
       view: subView,
       page: subView === 'DOCS' ? docPage : qaPage,
       silent: true,
+      keyword: subView === 'DOCS' ? docKeyword : undefined,
+      status: subView === 'DOCS' ? docStatusFilter : undefined,
     });
   });
 
@@ -244,7 +276,13 @@ export function AdminPlatformKbTab(props: AdminPlatformKbTabProps) {
       setDeletingDoc(null);
       await loadKbs(selectedKbId);
       const view = subView === 'SANDBOX' ? 'QA' : subView;
-      await loadDetail({ kbId: selectedKbId, view, page: view === 'DOCS' ? docPage : qaPage });
+      await loadDetail({
+        kbId: selectedKbId,
+        view,
+        page: view === 'DOCS' ? docPage : qaPage,
+        keyword: view === 'DOCS' ? docKeyword : undefined,
+        status: view === 'DOCS' ? docStatusFilter : undefined,
+      });
       if (inspectDoc?.id === deletingDoc.id) setInspectDoc(null);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '删除失败');
@@ -311,7 +349,14 @@ export function AdminPlatformKbTab(props: AdminPlatformKbTabProps) {
                   .retryPlatformDocument(selectedKbId!, r.id)
                   .then(() => {
                     toast.success('已重新提交解析');
-                    void loadDetail({ kbId: selectedKbId!, view: 'DOCS', page: docPage, silent: true });
+                    void loadDetail({
+                      kbId: selectedKbId!,
+                      view: 'DOCS',
+                      page: docPage,
+                      silent: true,
+                      keyword: docKeyword,
+                      status: docStatusFilter,
+                    });
                   })
                   .catch((err: unknown) => {
                     toast.error(err instanceof Error ? err.message : '重试失败');
@@ -541,6 +586,8 @@ export function AdminPlatformKbTab(props: AdminPlatformKbTabProps) {
                       kbId: selectedKb.id,
                       view,
                       page: view === 'DOCS' ? docPage : qaPage,
+                      keyword: view === 'DOCS' ? docKeyword : undefined,
+                      status: view === 'DOCS' ? docStatusFilter : undefined,
                     });
                   }}
                 >
@@ -576,6 +623,45 @@ export function AdminPlatformKbTab(props: AdminPlatformKbTabProps) {
 
           {subView === 'DOCS' ? (
             <>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="w-56">
+                  <TextInput
+                    value={docKeywordInput}
+                    aria-label="按文档标题搜索"
+                    placeholder="搜索文档标题…"
+                    onChange={(e) => setDocKeywordInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                        setDocPage(1);
+                        setDocKeyword(docKeywordInput.trim());
+                      }
+                    }}
+                  />
+                </div>
+                <div className="w-36">
+                  <SelectInput
+                    aria-label="按状态筛选"
+                    value={docStatusFilter}
+                    options={[...DOC_STATUS_OPTIONS]}
+                    onValueChange={(value) => {
+                      setDocPage(1);
+                      setDocStatusFilter(value);
+                    }}
+                  />
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setDocPage(1);
+                    setDocKeyword(docKeywordInput.trim());
+                  }}
+                >
+                  <Search className="size-3.5" aria-hidden="true" />
+                  搜索
+                </Button>
+              </div>
               <DataTable label="资料文档列表" columns={docColumns} rows={docs} getRowKey={(r) => r.id} loading={loadingDetail} emptyText="暂无资料文档" />
               {docsTotal > PAGE_SIZE ? <Pagination page={docPage} pageSize={PAGE_SIZE} total={docsTotal} onPageChange={setDocPage} /> : null}
             </>
@@ -636,7 +722,13 @@ export function AdminPlatformKbTab(props: AdminPlatformKbTabProps) {
             onSubmitted={() => {
               void loadKbs(selectedKb.id);
               const view = subView === 'QA' ? 'QA' : 'DOCS';
-              void loadDetail({ kbId: selectedKb.id, view, page: 1 });
+              void loadDetail({
+                kbId: selectedKb.id,
+                view,
+                page: 1,
+                keyword: view === 'DOCS' ? docKeyword : undefined,
+                status: view === 'DOCS' ? docStatusFilter : undefined,
+              });
             }}
           />
           <AdminReindexDrawer

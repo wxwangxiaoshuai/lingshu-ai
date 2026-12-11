@@ -103,6 +103,8 @@ export function ComingSoonState(props: {
   description: string;
   /** 可选精炼说明：当外层 PageContainer 已展示完整 description 时用于避免文案复读 */
   hint?: string;
+  /** 外层已展示模块标题时隐藏卡片内「xxx即将上线」，避免双标题 */
+  hideModuleHeading?: boolean;
   /** 可选能力预告胶囊列表 */
   capabilities?: readonly string[];
   homeLabel: string;
@@ -124,8 +126,12 @@ export function ComingSoonState(props: {
           <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />
           <span>能力接入中</span>
         </div>
-        <h2 className="text-balance text-heading font-semibold tracking-tight text-content">{props.moduleName}即将上线</h2>
-        <p className="mt-2 max-w-[440px] text-body text-content-muted">{displayDesc}</p>
+        {props.hideModuleHeading ? (
+          <span className="sr-only">{props.moduleName}即将上线</span>
+        ) : (
+          <h2 className="text-balance text-heading font-semibold tracking-tight text-content">{props.moduleName}即将上线</h2>
+        )}
+        <p className={props.hideModuleHeading ? 'max-w-[440px] text-body text-content-muted' : 'mt-2 max-w-[440px] text-body text-content-muted'}>{displayDesc}</p>
         {props.capabilities && props.capabilities.length > 0 ? (
           <ul
             aria-label="即将开放的能力"

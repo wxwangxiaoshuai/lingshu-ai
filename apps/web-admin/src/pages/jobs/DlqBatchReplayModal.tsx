@@ -77,16 +77,16 @@ export function DlqBatchReplayModal({
       footer={
         result ? (
           <div className="flex justify-end">
-            <Button variant="primary" onClick={() => onOpenChange(false)}>
+            <Button type="button" variant="primary" onClick={() => onOpenChange(false)}>
               完成
             </Button>
           </div>
         ) : (
           <div className="flex items-center justify-end gap-2">
-            <Button variant="secondary" onClick={() => onOpenChange(false)} disabled={submitting}>
+            <Button type="button" variant="secondary" onClick={() => onOpenChange(false)} disabled={submitting}>
               取消
             </Button>
-            <Button variant="primary" loading={submitting} onClick={() => void onConfirm()}>
+            <Button type="button" variant="primary" loading={submitting} onClick={() => void onConfirm()}>
               确认重放（{selectedCount} 条）
             </Button>
           </div>
