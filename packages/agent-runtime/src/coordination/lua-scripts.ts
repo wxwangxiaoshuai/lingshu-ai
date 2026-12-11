@@ -38,8 +38,8 @@ return { 'QUEUED', active, tostring(newLen) }
 
 /**
  * LUA_FINISH_OR_DEQUEUE（DR-02 分段出队隔离 HITL_RESUME 与普通消息）：
- * - 若队头为 HITL_RESUME：仅 LPOP 单条交给 nextRunId 独占执行，其余留队；
- * - 若队头为 USER_MESSAGE：连续 LPOP 相邻 USER_MESSAGE 合并，遇首个 HITL_RESUME 即停止。
+ * 授权和审批续跑各自独占，普通消息只合并到下一条续跑前。
+ * OAuth 使用回调已返回给客户端的 runId 接管写锁。
  */
 export const LUA_FINISH_OR_DEQUEUE = `
 local active = redis.call('GET', KEYS[1])
@@ -60,11 +60,12 @@ if not first then
 end
 
 local firstObj = cjson.decode(first)
-redis.call('SET', KEYS[1], ARGV[2], 'PX', tonumber(ARGV[3]))
+local nextRunId = firstObj.kind == 'AUTH_RESUME' and firstObj.resumeRunId or ARGV[2]
+redis.call('SET', KEYS[1], nextRunId, 'PX', tonumber(ARGV[3]))
 
-if firstObj.kind == 'HITL_RESUME' then
+if firstObj.kind == 'HITL_RESUME' or firstObj.kind == 'AUTH_RESUME' then
   local item = redis.call('LPOP', KEYS[2])
-  return { 'COALESCE_NEXT', ARGV[2], item }
+  return { 'COALESCE_NEXT', nextRunId, item }
 end
 
 local res = { 'COALESCE_NEXT', ARGV[2] }
@@ -72,7 +73,7 @@ while true do
   local head = redis.call('LINDEX', KEYS[2], 0)
   if not head then break end
   local obj = cjson.decode(head)
-  if obj.kind == 'HITL_RESUME' then break end
+  if obj.kind == 'HITL_RESUME' or obj.kind == 'AUTH_RESUME' then break end
   res[#res + 1] = redis.call('LPOP', KEYS[2])
 end
 return res

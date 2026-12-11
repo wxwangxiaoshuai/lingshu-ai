@@ -1,0 +1,210 @@
+import type { ConnectorDto } from '@lingshu/shared';
+import {
+  Button,
+  Checkbox,
+  Drawer,
+  FormField,
+  InlineCallout,
+  StatusBadge,
+  Text,
+  Textarea,
+  TextInput,
+  toast,
+} from '@lingshu/ui';
+import { useEffect, useState } from 'react';
+import { merchantAgentApi, type AgentSkillItemDto } from '../../api/agent-api';
+
+interface TenantSkillDrawerProps {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly editingSkill: AgentSkillItemDto | null;
+  readonly connectors: readonly ConnectorDto[];
+  readonly onSaved: () => void;
+  readonly onJumpConnector?: (connectorId: string) => void;
+}
+
+function isConnected(c: ConnectorDto): boolean {
+  return c.authScope === 'NONE' || c.credentialStatus === 'CONFIGURED';
+}
+
+/** 租户自建 Skill 2.0 极简 4 项表单抽屉（520px，不暴露底层 skillCode） */
+export function TenantSkillDrawer({
+  open,
+  onOpenChange,
+  editingSkill,
+  connectors,
+  onSaved,
+  onJumpConnector,
+}: TenantSkillDrawerProps) {
+  const [title, setTitle] = useState('');
+  const [summary, setSummary] = useState('');
+  const [content, setContent] = useState('');
+  const [selectedSlugs, setSelectedSlugs] = useState<readonly string[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setErrorMsg(null);
+    if (editingSkill) {
+      setTitle(editingSkill.title);
+      setSummary(editingSkill.summary);
+      setContent(editingSkill.content ?? '');
+      setSelectedSlugs(editingSkill.requiredConnectors ?? []);
+    } else {
+      setTitle('');
+      setSummary('');
+      setContent('');
+      setSelectedSlugs([]);
+    }
+  }, [open, editingSkill]);
+
+  const toggleConnector = (slug: string) => {
+    setSelectedSlugs((prev) =>
+      prev.includes(slug) ? prev.filter((item) => item !== slug) : [...prev, slug],
+    );
+  };
+
+  const handleSubmit = async () => {
+    if (!title.trim() || !summary.trim() || !content.trim()) {
+      setErrorMsg('请完整填写技能名称、触发场景与操作指令。');
+      return;
+    }
+    setSaving(true);
+    setErrorMsg(null);
+    try {
+      if (editingSkill) {
+        await merchantAgentApi.updateSkill(editingSkill.id, {
+          title: title.trim(),
+          summary: summary.trim(),
+          content: content.trim(),
+          requiredConnectors: selectedSlugs,
+        });
+        toast.success('技能已更新');
+      } else {
+        const autoSkillCode = `skill_${Date.now().toString(36)}`;
+        await merchantAgentApi.createSkill({
+          skillCode: autoSkillCode,
+          title: title.trim(),
+          summary: summary.trim(),
+          content: content.trim(),
+          requiredConnectors: selectedSlugs,
+          enabled: true,
+        });
+        toast.success('门店自建技能已创建');
+      }
+      onOpenChange(false);
+      onSaved();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : '保存技能失败，请稍后重试');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Drawer
+      open={open}
+      onOpenChange={onOpenChange}
+      size="md"
+      title={editingSkill ? '编辑门店技能' : '新建门店技能'}
+      description="用自然语言沉淀门店专属工作流，数字员工会在匹配场景下自动调用。"
+      footer={
+        <div className="flex items-center justify-end gap-2">
+          <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
+            取消
+          </Button>
+          <Button type="button" variant="primary" loading={saving} onClick={() => void handleSubmit()}>
+            保存技能
+          </Button>
+        </div>
+      }
+    >
+      <div className="space-y-4">
+        {errorMsg ? <InlineCallout tone="error">{errorMsg}</InlineCallout> : null}
+
+        <FormField id="tenant-skill-title" label="技能名称">
+          {(control) => (
+            <TextInput
+              {...control}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="例如：周末促销活动复盘"
+            />
+          )}
+        </FormField>
+
+        <FormField id="tenant-skill-summary" label="触发场景">
+          {(control) => (
+            <TextInput
+              {...control}
+              value={summary}
+              onChange={(e) => setSummary(e.target.value)}
+              placeholder="例如：当老板询问活动转化效果或核销数据时使用"
+            />
+          )}
+        </FormField>
+
+        <FormField id="tenant-skill-content" label="自然语言操作指令">
+          {(control) => (
+            <Textarea
+              {...control}
+              rows={6}
+              value={content}
+              onChange={(e) => setContent(e.target.value)}
+              placeholder="写清楚步骤、口径、输出格式与注意事项…"
+            />
+          )}
+        </FormField>
+
+        <FormField label="需联动的连接器（可选）" description="勾选该技能执行时需要访问的外部系统。">
+          {() =>
+            connectors.length === 0 ? (
+              <Text as="p" size="label" tone="muted">
+                当前暂无可用连接器。
+              </Text>
+            ) : (
+              <div className="space-y-2">
+                {connectors.map((c) => {
+                  const checked = selectedSlugs.includes(c.slug) || selectedSlugs.includes(c.id);
+                  const ready = isConnected(c);
+                  return (
+                    <div key={c.id} className="flex items-center justify-between gap-2">
+                      <Checkbox
+                        checked={checked}
+                        onCheckedChange={() => toggleConnector(c.slug)}
+                        label={c.name}
+                      />
+                      <div className="flex items-center gap-2">
+                        {ready ? (
+                          <StatusBadge tone="green">已连接</StatusBadge>
+                        ) : (
+                          <>
+                            <StatusBadge tone="orange">未连接</StatusBadge>
+                            {onJumpConnector ? (
+                              <Button
+                                type="button"
+                                variant="text"
+                                size="sm"
+                                onClick={() => {
+                                  onOpenChange(false);
+                                  onJumpConnector(c.id);
+                                }}
+                              >
+                                去连接
+                              </Button>
+                            ) : null}
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )
+          }
+        </FormField>
+      </div>
+    </Drawer>
+  );
+}

@@ -116,6 +116,9 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
     const cpRef = (approval.checkpointRef ?? null) as Record<string, unknown> | null;
     const resumeContext: HitlResumeContext = {
       approvalId: approval.id as HitlApprovalId,
+      ...(Array.isArray(cpRef?.selectedConnectorIds)
+        ? { selectedConnectorIds: cpRef.selectedConnectorIds.filter((id): id is string => typeof id === 'string') }
+        : {}),
       actionType: approval.actionType,
       decision: input.decision,
       toolName: approval.toolName,

@@ -18,6 +18,8 @@ import { MerchantKybPage } from './pages/kyb/MerchantKybPage';
 import { MerchantCompliancePage } from './pages/compliance/MerchantCompliancePage';
 import { MerchantKnowledgePage } from './pages/knowledge/MerchantKnowledgePage';
 import { ApprovalsPage } from './pages/approvals/ApprovalsPage';
+import { AgentsWorkspacePage } from './pages/agents/AgentsWorkspacePage';
+import { ConnectorOAuthCallbackPage } from './pages/agents/ConnectorOAuthCallbackPage';
 import { MerchantForbiddenPage, MerchantNotFoundPage, MerchantRouteGuard } from './router/route-guard';
 import { MERCHANT_PRIMARY_ROUTES, MERCHANT_SETTINGS_ROUTES } from './router/routes';
 import { useMerchantSession } from './session/merchant-session';
@@ -150,6 +152,7 @@ export function App() {
   const placeholderPrimaryRoutes = MERCHANT_PRIMARY_ROUTES.filter(
     (route) =>
       route.id !== 'workbench' &&
+      route.id !== 'agents' &&
       route.id !== 'approvals' &&
       route.id !== 'settings' &&
       route.id !== 'reach' &&
@@ -165,6 +168,7 @@ export function App() {
         <Route path="/register" element={<MerchantRegisterPage />} />
         <Route path="/forgot-password" element={<MerchantForgotPasswordPage />} />
         <Route path="/invite/:token" element={<InviteJoinPage />} />
+        <Route path="/connectors/oauth/callback" element={<ConnectorOAuthCallbackPage />} />
 
         <Route element={<MerchantAppShell />}>
           <Route index element={<Navigate to="/workbench" replace />} />
@@ -174,6 +178,15 @@ export function App() {
             element={
               <MerchantRouteGuard requiredPermissions={['workspace.chat']}>
                 <WorkbenchPage />
+              </MerchantRouteGuard>
+            }
+          />
+
+          <Route
+            path="/agents"
+            element={
+              <MerchantRouteGuard requiredPermissions={['workspace.chat']}>
+                <AgentsWorkspacePage />
               </MerchantRouteGuard>
             }
           />

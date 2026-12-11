@@ -9,6 +9,7 @@ import {
   type CredentialVaultService,
   type OAuth21Service,
 } from '@lingshu/capability-hub';
+import { createRedisAgentCoordinator, type AuthResumeContext } from '@lingshu/agent-runtime';
 import type { MeteringService, PricingService } from '@lingshu/core-domains/catalog-pricing';
 import type { CreditQueryPort } from '@lingshu/core-domains/credit';
 import {
@@ -19,9 +20,12 @@ import {
 } from '@lingshu/db';
 import type { RedisHandle } from '@lingshu/redis';
 import {
+  AGENT_KERNEL_INVARIANTS,
+  AppError,
   RedisKeys,
   resolveHarnessRunPolicy,
   type Logger,
+  type StoreId,
 } from '@lingshu/shared';
 import type { AgentWorkerClient } from '../agent/agent-worker.client.js';
 
@@ -42,6 +46,7 @@ export function createCapabilityModule(deps: {
   readonly logger: Logger;
   readonly env?: NodeJS.ProcessEnv;
 }): CapabilityModule {
+  const coordinator = createRedisAgentCoordinator(deps.redis);
   const env = deps.env ?? process.env;
   const allowLocalhostDev = env.CAPABILITY_ALLOW_LOCALHOST_DEV === 'true';
   const fetchImpl = createSsrfSafeFetch({ allowLocalhostDev });
@@ -75,10 +80,10 @@ export function createCapabilityModule(deps: {
 
   const merchantCallbackUrl =
     env.CAPABILITY_OAUTH_MERCHANT_CALLBACK_URL?.trim() ||
-    'http://localhost:3000/api/v1/merchant/connectors/oauth/callback';
+    'http://localhost:5173/connectors/oauth/callback';
   const adminCallbackUrl =
     env.CAPABILITY_OAUTH_ADMIN_CALLBACK_URL?.trim() ||
-    'http://localhost:3001/api/v1/admin/connectors/oauth/callback';
+    'http://localhost:5174/connectors/oauth/callback';
 
   const oauth21Service = createOAuth21Service({
     db: deps.db,
@@ -94,7 +99,7 @@ export function createCapabilityModule(deps: {
         data: {
           version: '1.0',
           updateDataModel: {
-            surfaceId: `cauth_${info.authRequestId}`,
+            surfaceId: `sfc_${info.authRequestId}`,
             path: '/status',
             value: info.status,
           },
@@ -109,47 +114,72 @@ export function createCapabilityModule(deps: {
       const session = await withTenantTransaction(deps.db, payload.ctx.tenantId, (tx) =>
         agentSessionRepository.findById(tx, payload.ctx.tenantId, payload.sessionId),
       );
+      if (!session) throw AppError.notFound('授权来源会话不存在');
       const policy = resolveHarnessRunPolicy({});
-      await withTenantTransaction(deps.db, payload.ctx.tenantId, (tx) =>
-        agentRunRepository.create(tx, payload.ctx.tenantId, {
-          id: payload.resumeRunId,
-          sessionId: payload.sessionId,
-          storeId: payload.ctx.storeId ?? null,
-          triggeredBy: payload.ctx.userId,
-          traceId: payload.ctx.traceId,
-          idempotencyKey: `auth_resume:${payload.authRequestId}`,
+      const { ctx, sessionId, resumeRunId } = payload;
+      const storeId = (session.storeId ?? ctx.storeId ?? undefined) as StoreId | undefined;
+      const idempotencyKey = `auth_resume:${payload.authRequestId}`;
+      const authResumeContext: AuthResumeContext = {
+        authRequestId: payload.authRequestId,
+        connectorId: payload.connectorId,
+        toolCallId: payload.toolCallId,
+        toolName: payload.toolName,
+        rawToolName: payload.rawToolName,
+        toolArgs: payload.toolArgs,
+        checkpointRef: payload.checkpointRef as AuthResumeContext['checkpointRef'],
+      };
+      await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+        agentRunRepository.create(tx, ctx.tenantId, {
+          id: resumeRunId, sessionId, storeId: storeId ?? null,
+          triggeredBy: ctx.userId, traceId: ctx.traceId, idempotencyKey,
           agentCode: payload.agentCode,
-          presetVersion: session?.presetVersion ?? null,
+          presetVersion: session.presetVersion,
           resumedFromAuthRequestId: payload.authRequestId,
           thinkingMode: policy.thinkingMode,
           outputComplianceMode: policy.outputComplianceMode,
-          maxSteps: policy.maxSteps,
-          maxRunCredits: policy.maxRunCredits,
+          maxSteps: policy.maxSteps, maxRunCredits: policy.maxRunCredits,
         }),
       );
-      await deps.workerClient.dispatchRun({
-        runId: payload.resumeRunId,
-        sessionId: payload.sessionId,
-        tenantId: payload.ctx.tenantId,
-        storeId: payload.ctx.storeId,
-        userId: payload.ctx.userId,
-        role: payload.ctx.role,
-        traceId: payload.ctx.traceId,
-        agentCode: payload.agentCode,
-        ...(session?.presetVersion != null ? { presetVersion: session.presetVersion } : {}),
-        userText: '',
-        fileIds: [],
-        authResumeContext: {
-          authRequestId: payload.authRequestId,
-          connectorId: payload.connectorId,
-          toolCallId: payload.toolCallId,
-          toolName: payload.toolName,
-          rawToolName: payload.rawToolName,
-          toolArgs: payload.toolArgs,
-          checkpointRef: payload.checkpointRef as never,
-        },
-        ...(payload.ctx.entitlements ? { entitlements: payload.ctx.entitlements } : {}),
-      });
+      try {
+        // 回调可能早于原 Run 释放写锁。经同一队列交接，才能安全写入续跑归档。
+        const dispatch = await coordinator.acquireOrEnqueue({
+          tenantId: ctx.tenantId, sessionId, candidateRunId: resumeRunId, policy: 'QUEUE_COALESCE',
+          payload: {
+            kind: 'AUTH_RESUME', resumeRunId, authResumeContext, idempotencyKey,
+            triggeredBy: ctx.userId, traceId: ctx.traceId, role: ctx.role,
+            content: '', fileIds: [], thinkingMode: policy.thinkingMode,
+            enqueuedAtIso: new Date().toISOString(), presetVersion: session.presetVersion ?? undefined,
+          },
+        });
+        if (dispatch.outcome === 'QUEUED' || dispatch.outcome === 'QUEUED_DUPLICATE') return;
+        if (dispatch.outcome !== 'DISPATCH') throw AppError.conflict('当前对话队列已满，请稍后继续任务');
+        const acquired = await coordinator.acquireConcurrencySlot({
+          tenantId: ctx.tenantId, runId: resumeRunId,
+          limit: ctx.entitlements?.cloudConcurrencyLimit ?? AGENT_KERNEL_INVARIANTS.DEFAULT_CONCURRENCY_FALLBACK,
+        });
+        if (!acquired) throw AppError.conflict('当前并行任务过多，请稍后继续任务');
+        await deps.workerClient.dispatchRun({
+          runId: resumeRunId, sessionId, tenantId: ctx.tenantId, storeId,
+          userId: ctx.userId, role: ctx.role, traceId: ctx.traceId,
+          agentCode: payload.agentCode, presetVersion: session.presetVersion ?? undefined,
+          userText: '', fileIds: [], authResumeContext, policy,
+          ...(ctx.entitlements ? { entitlements: ctx.entitlements } : {}),
+        });
+      } catch (error) {
+        await Promise.all([
+          coordinator.releaseLockIfOwner(ctx.tenantId, sessionId, resumeRunId),
+          coordinator.releaseConcurrencySlot(ctx.tenantId, resumeRunId),
+        ]);
+        await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+          agentRunRepository.completeRun(tx, ctx.tenantId, resumeRunId, {
+            status: 'FAILED', turnEndReason: 'INTERNAL_ERROR', errorCode: 'AGENT_WORKER_UNAVAILABLE',
+            stepCount: 0, totalDurationMs: 0, toolCallCount: 0, toolSuccessCount: 0, toolErrorCount: 0,
+            toolTotalMs: 0, inputTokens: 0, outputTokens: 0, cacheHitTokens: 0, cacheHitRateBps: 0,
+            consumedCredits: 0, wastedCredits: 0, wastedCreditRatioBps: 0,
+          }),
+        );
+        throw error;
+      }
     },
   });
 

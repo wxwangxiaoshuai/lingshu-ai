@@ -533,6 +533,46 @@ export function createOAuth21Service(deps: OAuth21ServiceDeps) {
       const resumed = await transitionAndResume(ctx, authRequestId, `apikey:${authRequestId}`);
       return { status: 'AUTHORIZED', resumeRunId: resumed.resumeRunId };
     },
+
+    /** 商家主动点击「暂不授权」：强校验归属并原子收敛为 DENIED，对已终态幂等返回 */
+    async cancelAuthRequest(
+      ctx: TenantContext,
+      authRequestId: ConnectorAuthRequestId,
+    ): Promise<{ readonly status: AuthSuspendStatus }> {
+      const existing = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+        capabilityAuthRequestRepository.findById(tx, ctx.tenantId, authRequestId),
+      );
+      if (!existing) {
+        throw AppError.notFound('授权请求不存在');
+      }
+      if (existing.userId !== ctx.userId) {
+        throw AppError.forbidden('仅授权发起人可取消该授权请求');
+      }
+      if (existing.status !== 'PENDING') {
+        return { status: existing.status };
+      }
+      const updated = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+        capabilityAuthRequestRepository.markTerminalIfPending(
+          tx,
+          ctx.tenantId,
+          authRequestId,
+          'DENIED',
+          'USER_CANCELLED',
+        ),
+      );
+      if (updated && deps.publishAuthCardStatus) {
+        await deps
+          .publishAuthCardStatus({
+            tenantId: ctx.tenantId,
+            sessionId: updated.sessionId as SessionId,
+            runId: updated.runId as AgentRunId,
+            authRequestId,
+            status: 'DENIED',
+          })
+          .catch(() => undefined);
+      }
+      return { status: updated ? 'DENIED' : existing.status };
+    },
   };
 }
 

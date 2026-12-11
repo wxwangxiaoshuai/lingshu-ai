@@ -38,6 +38,8 @@ export interface WorkbenchComposerProps {
   readonly sending: boolean;
   /** 预留 968 连接器快选扩展槽位（零改动挂接） */
   readonly connectorLeadingSlot?: ReactNode;
+  /** 仅当用户显式固定或屏蔽连接器时展示的紧凑范围胶囊 */
+  readonly connectorScopeCapsule?: { readonly label: string; readonly onReset: () => void } | null;
   readonly onSend: () => Promise<void>;
   readonly onStop: () => Promise<void>;
 }
@@ -179,6 +181,16 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
   }
 
   const capsules = [
+    ...(props.connectorScopeCapsule
+      ? [
+          {
+            id: 'connector_scope_override',
+            label: props.connectorScopeCapsule.label,
+            kind: 'connector' as const,
+            onRemove: props.connectorScopeCapsule.onReset,
+          },
+        ]
+      : []),
     ...props.selectedSkills.map((s) => ({
       id: `skill_${s.skillCode}`,
       label: `/${s.title}`,

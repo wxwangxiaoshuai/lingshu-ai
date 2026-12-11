@@ -149,11 +149,16 @@ export const A2UI_BUSINESS_COMPONENT_SCHEMAS: Readonly<Record<A2UIBusinessCompon
       connectorName: z.string().min(1),
       connectorIcon: z.string().optional(),
       authMode: z.enum(['OAUTH_2_1', 'STEP_UP_SCOPE', 'API_KEY_REQUIRED']),
+      authScope: z.enum(['TENANT_SHARED', 'USER_PERSONAL']).optional(),
       canConfigureInPlace: z.boolean(),
       requestedScopes: z.array(z.string()).max(30),
       status: z.enum(['PENDING', 'AUTHORIZED', 'EXPIRED', 'DENIED']),
       expiresAt: z.string().datetime(),
       summary: z.string().min(1),
+      creditInsufficient: z.boolean().optional(),
+      requiredPoints: z.number().int().min(0).optional(),
+      availablePoints: z.number().int().min(0).optional(),
+      resumeRunId: z.string().optional(),
     })
     .strict(),
 };

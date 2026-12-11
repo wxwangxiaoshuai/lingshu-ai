@@ -10,6 +10,9 @@ import {
   type AgentSessionVisibility,
   type AgentThinkingMode,
   type ComplianceAnnotationItem,
+  type ConnectorAuthRequestId,
+  type ConnectorDto,
+  type ConnectorId,
   type FileId,
   type LiquidActionSpec,
   type ProjectedSessionMessage,
@@ -20,8 +23,10 @@ import {
 import { toast } from '@lingshu/ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { merchantAgentApi, type AgentSkillItemDto } from '../../api/agent-api';
+import { merchantCapabilityApi } from '../../api/capability-api';
 import { merchantComplianceApi } from '../../api/compliance-api';
 import { consumeAgentRunSse } from '../../api/sse-stream';
+import { startOAuthPopupSession } from '../agents/oauth-popup';
 import type { UploadedAttachmentItem } from './WorkbenchComposer';
 import type { StreamingAssistantState } from './WorkbenchMessageFeed';
 import { shouldResetWorkbenchOnStoreSwitch } from './workbench-rules';
@@ -31,9 +36,18 @@ interface ComposerDraft {
   readonly skills: readonly AgentSkillItemDto[];
   readonly attachments: readonly UploadedAttachmentItem[];
   readonly thinkingMode: AgentThinkingMode;
+  readonly connectorMode: 'AUTO' | 'CUSTOM';
+  readonly selectedConnectorIds: readonly ConnectorId[];
 }
 
-const EMPTY_DRAFT: ComposerDraft = { text: '', skills: [], attachments: [], thinkingMode: 'AUTO' };
+const EMPTY_DRAFT: ComposerDraft = {
+  text: '',
+  skills: [],
+  attachments: [],
+  thinkingMode: 'AUTO',
+  connectorMode: 'AUTO',
+  selectedConnectorIds: [],
+};
 
 function makeClientKey(prefix: string): string {
   const rand = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -44,12 +58,16 @@ function makeClientKey(prefix: string): string {
 export function useWorkbenchController(opts: {
   readonly currentStoreId: StoreId | null;
   readonly initialAgentCode?: string | null;
+  readonly initialSkillCode?: string | null;
   readonly initialSessionId?: SessionId | null;
+  readonly onActiveSessionChange?: (sessionId: SessionId | null) => void;
   readonly onRefreshPendingBadge: () => Promise<void>;
 }) {
-  const { currentStoreId, initialAgentCode, initialSessionId } = opts;
+  const { currentStoreId, initialAgentCode, initialSkillCode, initialSessionId } = opts;
   const onRefreshBadgeRef = useRef(opts.onRefreshPendingBadge);
   onRefreshBadgeRef.current = opts.onRefreshPendingBadge;
+  const onActiveSessionChangeRef = useRef(opts.onActiveSessionChange);
+  onActiveSessionChangeRef.current = opts.onActiveSessionChange;
   const initialLoadedSessionRef = useRef<SessionId | null>(null);
 
   const [sessions, setSessions] = useState<AgentSessionDto[]>([]);
@@ -62,10 +80,19 @@ export function useWorkbenchController(opts: {
   const [streaming, setStreaming] = useState<StreamingAssistantState | null>(null);
   const [sending, setSending] = useState(false);
   const [availableSkills, setAvailableSkills] = useState<AgentSkillItemDto[]>([]);
+  const [availableConnectors, setAvailableConnectors] = useState<ConnectorDto[]>([]);
   const [unreadSessionIds, setUnreadSessionIds] = useState<Set<string>>(() => new Set());
+  const [oauthFallback, setOAuthFallback] = useState<{
+    sessionId: SessionId;
+    watchKey: string;
+    href: string;
+  } | null>(null);
+  const activeOAuthWatchersRef = useRef<Map<string, () => void>>(new Map());
+  const initialSkillAppliedRef = useRef<string | null>(null);
 
   const draftsRef = useRef<Map<string, ComposerDraft>>(new Map());
   const [draft, setDraft] = useState<ComposerDraft>(EMPTY_DRAFT);
+  const subscribedRunRef = useRef<AgentRunId | null>(null);
   const sseAbortRef = useRef<AbortController | null>(null);
   const activeSessionIdRef = useRef<SessionId | null>(null);
   const lastSubmittedRef = useRef<{ content: string; fileIds: FileId[]; skillCodes: string[] } | null>(null);
@@ -112,16 +139,39 @@ export function useWorkbenchController(opts: {
     return () => clearTimeout(timer);
   }, [loadSessions, currentStoreId]);
 
+  const refreshConnectors = useCallback(async () => {
+    try {
+      const res = await merchantCapabilityApi.listConnectors();
+      setAvailableConnectors(Array.isArray(res?.items) ? res.items : []);
+    } catch {
+      // 忽略静默加载失败
+    }
+  }, []);
+
   useEffect(() => {
     void merchantAgentApi
       .listSkills({ includeOfficial: true, enabledOnly: true })
       .then((res) => setAvailableSkills(res.items))
       .catch(() => {});
-  }, []);
+    void refreshConnectors();
+  }, [refreshConnectors]);
+
+  useEffect(() => {
+    if (!initialSkillCode || initialSkillAppliedRef.current === initialSkillCode) return;
+    const found = availableSkills.find((s) => s.skillCode === initialSkillCode);
+    if (!found) return;
+    initialSkillAppliedRef.current = initialSkillCode;
+    updateDraft((prev) =>
+      prev.skills.some((s) => s.skillCode === found.skillCode)
+        ? prev
+        : { ...prev, skills: [...prev.skills, found] },
+    );
+  }, [initialSkillCode, availableSkills, updateDraft]);
 
   const stopSse = useCallback(() => {
     sseAbortRef.current?.abort();
     sseAbortRef.current = null;
+    subscribedRunRef.current = null;
   }, []);
 
   const refreshSessionDetail = useCallback(async (sessionId: SessionId) => {
@@ -134,7 +184,9 @@ export function useWorkbenchController(opts: {
 
   const subscribeRun = useCallback(
     (sessionId: SessionId, runId: AgentRunId) => {
+      if (subscribedRunRef.current === runId) return;
       stopSse();
+      subscribedRunRef.current = runId;
       const abort = new AbortController();
       sseAbortRef.current = abort;
 
@@ -263,6 +315,7 @@ export function useWorkbenchController(opts: {
         const detail = await merchantAgentApi.getSessionDetail(sessionId);
         if (activeSessionIdRef.current !== sessionId) return;
         setActiveSession(detail);
+        onActiveSessionChangeRef.current?.(sessionId);
         if (detail.activeRunId) {
           subscribeRun(sessionId, detail.activeRunId);
         }
@@ -276,6 +329,8 @@ export function useWorkbenchController(opts: {
   const startNewSession = useCallback(() => {
     stopSse();
     activeSessionIdRef.current = null;
+    initialLoadedSessionRef.current = null;
+    onActiveSessionChangeRef.current?.(null);
     setActiveSession(null);
     setStreaming(null);
     setDraft(draftsRef.current.get('__new__') ?? EMPTY_DRAFT);
@@ -284,7 +339,7 @@ export function useWorkbenchController(opts: {
   useEffect(() => {
     if (initialSessionId && initialLoadedSessionRef.current !== initialSessionId) {
       initialLoadedSessionRef.current = initialSessionId;
-      void selectSession(initialSessionId);
+      if (activeSessionIdRef.current !== initialSessionId) void selectSession(initialSessionId);
     }
   }, [initialSessionId, selectSession]);
 
@@ -295,7 +350,16 @@ export function useWorkbenchController(opts: {
     }
   }, [activeSession?.storeId, currentStoreId, startNewSession]);
 
-  useEffect(() => () => stopSse(), [stopSse]);
+  useEffect(
+    () => () => {
+      stopSse();
+      for (const cancel of activeOAuthWatchersRef.current.values()) {
+        cancel();
+      }
+      activeOAuthWatchersRef.current.clear();
+    },
+    [stopSse],
+  );
 
   const sendMessage = useCallback(
     async (override?: {
@@ -317,6 +381,7 @@ export function useWorkbenchController(opts: {
           });
           targetSessionId = created.id;
           activeSessionIdRef.current = created.id;
+          onActiveSessionChangeRef.current?.(created.id);
           setActiveSession({ ...created, activeRunId: null, messages: [] });
           setSessions((prev) => [created, ...prev]);
         }
@@ -354,6 +419,9 @@ export function useWorkbenchController(opts: {
           content,
           ...(fileIds.length > 0 ? { fileIds } : {}),
           ...(skillCodes.length > 0 ? { selectedSkillCodes: skillCodes } : {}),
+          ...(snapshotDraft.connectorMode === 'CUSTOM'
+            ? { selectedConnectorIds: [...snapshotDraft.selectedConnectorIds] }
+            : {}),
           ...(override?.a2uiAction ? { a2uiAction: override.a2uiAction } : {}),
           thinkingMode: snapshotDraft.thinkingMode,
           idempotencyKey: makeClientKey('msg'),
@@ -487,6 +555,18 @@ export function useWorkbenchController(opts: {
     [activeSession?.id, subscribeRun, refreshSessionDetail],
   );
 
+  const settleConnectorRun = useCallback((sessionId: SessionId | null, runId?: string | null) => {
+    if (!sessionId) return;
+    if (runId && activeSessionIdRef.current === sessionId) {
+      subscribeRun(sessionId, runId as AgentRunId);
+    } else if (activeSessionIdRef.current === sessionId) {
+      void refreshSessionDetail(sessionId);
+    } else {
+      setUnreadSessionIds((previous) => new Set([...previous, sessionId]));
+    }
+  }, [subscribeRun, refreshSessionDetail]);
+
+  const actionSessionId = (activeSession?.id ?? null) as SessionId | null;
   const directApiHandlers = useMemo(
     () =>
       ({
@@ -518,8 +598,83 @@ export function useWorkbenchController(opts: {
             ),
           };
         },
+        'connector.oauth_start': async (payload: Record<string, unknown>) => {
+          const connectorId = String(payload.connectorId ?? '') as ConnectorId;
+          const authRequestId = payload.authRequestId
+            ? (String(payload.authRequestId) as ConnectorAuthRequestId)
+            : undefined;
+          const extraScopes = Array.isArray(payload.extraScopes)
+            ? payload.extraScopes.map(String)
+            : undefined;
+          const originSessionId = actionSessionId;
+          const mode = payload.mode === 'poll_once' ? 'poll_once' : 'open';
+
+          const pollAuthRequest = async () =>
+            authRequestId ? merchantCapabilityApi.getAuthRequestStatus(authRequestId) : null;
+
+          if (mode === 'poll_once') {
+            const latest = await pollAuthRequest();
+            if (latest && latest.status !== 'PENDING') {
+              setOAuthFallback((current) => current?.watchKey === authRequestId ? null : current);
+              settleConnectorRun(originSessionId, latest.resumeRunId);
+            }
+            return latest ?? { status: 'PENDING' };
+          }
+
+          const watchKey = authRequestId ?? connectorId;
+          activeOAuthWatchersRef.current.get(watchKey)?.();
+
+          const session = await startOAuthPopupSession({
+            authorize: () =>
+              merchantCapabilityApi.authorizeOAuth(connectorId, { authRequestId, extraScopes }),
+            pollStatus: authRequestId ? pollAuthRequest : undefined,
+          });
+
+          activeOAuthWatchersRef.current.set(watchKey, session.cancel);
+          if (session.fallbackUrl && originSessionId) {
+            // 外部授权链接由工作台宿主展示，对话卡只派发既有 DIRECT_API。
+            setOAuthFallback({ sessionId: originSessionId, watchKey, href: session.fallbackUrl });
+          } else {
+            setOAuthFallback((current) => current?.watchKey === watchKey ? null : current);
+          }
+          void session.completion.then((terminal) => {
+            if (activeOAuthWatchersRef.current.get(watchKey) !== session.cancel) return;
+            activeOAuthWatchersRef.current.delete(watchKey);
+            setOAuthFallback((current) => current?.watchKey === watchKey ? null : current);
+            if (terminal.status === 'AUTHORIZED') void refreshConnectors();
+            if (terminal.status !== 'PENDING') settleConnectorRun(originSessionId, terminal.resumeRunId);
+          });
+
+          return { status: 'PENDING', popupBlocked: session.popupBlocked };
+        },
+        'connector.complete_key': async (payload: Record<string, unknown>) => {
+          const connectorId = String(payload.connectorId ?? '') as ConnectorId;
+          const authRequestId = String(payload.authRequestId ?? '') as ConnectorAuthRequestId;
+          const originSessionId = actionSessionId;
+          const secret = (payload.secret ?? {}) as {
+            readonly apiKey?: string;
+            readonly bearerToken?: string;
+            readonly username?: string;
+            readonly password?: string;
+          };
+          await merchantCapabilityApi.upsertCredential(connectorId, secret);
+          const resumed = await merchantCapabilityApi.completeApiKeyAuthRequest(authRequestId);
+          void refreshConnectors();
+          settleConnectorRun(originSessionId, resumed.resumeRunId);
+          return resumed;
+        },
+        'connector.auth_cancel': async (payload: Record<string, unknown>) => {
+          const authRequestId = String(payload.authRequestId ?? '') as ConnectorAuthRequestId;
+          activeOAuthWatchersRef.current.get(authRequestId)?.();
+          activeOAuthWatchersRef.current.delete(authRequestId);
+          setOAuthFallback((current) => current?.watchKey === authRequestId ? null : current);
+          const originSessionId = actionSessionId;
+          const res = await merchantCapabilityApi.cancelAuthRequest(authRequestId);
+          settleConnectorRun(originSessionId);
+          return res;
+        },
       }) as const,
-    [],
+    [actionSessionId, refreshConnectors, settleConnectorRun],
   );
 
   return {
@@ -536,7 +691,10 @@ export function useWorkbenchController(opts: {
     draft,
     updateDraft,
     availableSkills,
+    availableConnectors,
+    refreshConnectors,
     unreadSessionIds,
+    oauthFallbackUrl: oauthFallback?.sessionId === activeSession?.id ? oauthFallback?.href : undefined,
     loadMoreSessions: () => (nextCursor ? void loadSessions(nextCursor) : undefined),
     selectSession,
     startNewSession,

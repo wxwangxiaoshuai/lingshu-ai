@@ -1,0 +1,222 @@
+import type {
+  AuthSuspendStatus,
+  ConnectorAuditDto,
+  ConnectorAuthRequestDto,
+  ConnectorAuthRequestId,
+  ConnectorAuthScope,
+  ConnectorAuthType,
+  ConnectorDto,
+  ConnectorId,
+  ConnectorSandboxResultDto,
+  ConnectorStatus,
+  ConnectorTransportType,
+  PagedResult,
+} from '@lingshu/shared';
+import { merchantFetch } from '../api-client';
+
+export interface ParsedHttpToolDto {
+  readonly rawToolName: string;
+  readonly displayName: string;
+  readonly description: string;
+  readonly inputJsonSchema: Record<string, unknown>;
+  readonly httpSpec: {
+    readonly method: 'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+    readonly urlTemplate: string;
+    readonly headers?: Record<string, string>;
+    readonly bodyTemplate?: unknown;
+  };
+}
+
+export interface CreateMerchantConnectorBody {
+  readonly ownerScope: 'TENANT' | 'USER';
+  readonly slug: string;
+  readonly name: string;
+  readonly description?: string;
+  readonly category?: string;
+  readonly transportType: ConnectorTransportType;
+  readonly endpointConfig?: Record<string, unknown>;
+  readonly authScope?: ConnectorAuthScope;
+  readonly authType?: ConnectorAuthType;
+  readonly authConfig?: Record<string, unknown>;
+  readonly httpTools?: ReadonlyArray<Record<string, unknown>>;
+  readonly skipDiscovery?: boolean;
+  readonly initialStatus?: 'DISABLED';
+}
+
+function buildQuery(params: Record<string, string | number | undefined>): string {
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== '') qs.set(k, String(v));
+  }
+  const str = qs.toString();
+  return str ? `?${str}` : '';
+}
+
+/** 商家端连接器、凭证、OAuth 2.1 与沙箱试跑 API 客户端 */
+export const merchantCapabilityApi = {
+  listConnectors(): Promise<{ readonly items: ConnectorDto[] }> {
+    return merchantFetch('/api/v1/merchant/connectors');
+  },
+
+  getConnectorDetail(id: ConnectorId): Promise<ConnectorDto> {
+    return merchantFetch(`/api/v1/merchant/connectors/${encodeURIComponent(id)}`);
+  },
+
+  createConnector(body: CreateMerchantConnectorBody): Promise<ConnectorDto> {
+    return merchantFetch('/api/v1/merchant/connectors', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  updateConnector(
+    id: ConnectorId,
+    body: {
+      readonly name?: string;
+      readonly description?: string;
+      readonly endpointConfig?: Record<string, unknown>;
+      readonly authScope?: ConnectorAuthScope;
+      readonly authType?: ConnectorAuthType;
+      readonly authConfig?: Record<string, unknown>;
+      readonly status?: ConnectorStatus;
+    },
+  ): Promise<ConnectorDto> {
+    return merchantFetch(`/api/v1/merchant/connectors/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    });
+  },
+
+  deleteConnector(id: ConnectorId): Promise<{ readonly deleted: true }> {
+    return merchantFetch(`/api/v1/merchant/connectors/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  parseHttp(body: {
+    readonly mode: 'curl' | 'openapi';
+    readonly curl?: string;
+    readonly openApiSpec?: unknown;
+  }): Promise<{ readonly tools: ParsedHttpToolDto[] }> {
+    return merchantFetch('/api/v1/merchant/connectors/parse-http', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  probeConnector(id: ConnectorId): Promise<{ readonly ok: true }> {
+    return merchantFetch(`/api/v1/merchant/connectors/${encodeURIComponent(id)}/probe`, {
+      method: 'POST',
+    });
+  },
+
+  syncTools(id: ConnectorId): Promise<ConnectorDto> {
+    return merchantFetch(`/api/v1/merchant/connectors/${encodeURIComponent(id)}/sync`, {
+      method: 'POST',
+    });
+  },
+
+  updateInstallation(
+    id: ConnectorId,
+    body: {
+      readonly enabled?: boolean;
+      readonly toolOverrides?: Record<
+        string,
+        { readonly hitlLevel?: 'L1_AUTO' | 'L2_INLINE_CONFIRM'; readonly enabled?: boolean }
+      >;
+    },
+  ): Promise<ConnectorDto> {
+    return merchantFetch(`/api/v1/merchant/connectors/${encodeURIComponent(id)}/installation`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    });
+  },
+
+  upsertCredential(
+    id: ConnectorId,
+    body: {
+      readonly apiKey?: string;
+      readonly bearerToken?: string;
+      readonly username?: string;
+      readonly password?: string;
+    },
+  ): Promise<{ readonly maskedHint?: string | null }> {
+    return merchantFetch(`/api/v1/merchant/connectors/${encodeURIComponent(id)}/credentials`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    });
+  },
+
+  revokeCredential(id: ConnectorId): Promise<{ readonly revoked: number }> {
+    return merchantFetch(`/api/v1/merchant/connectors/${encodeURIComponent(id)}/credentials`, {
+      method: 'DELETE',
+    });
+  },
+
+  authorizeOAuth(
+    id: ConnectorId,
+    body?: { readonly authRequestId?: ConnectorAuthRequestId; readonly extraScopes?: readonly string[] },
+  ): Promise<{ readonly authorizeUrl: string; readonly state: string }> {
+    return merchantFetch(`/api/v1/merchant/connectors/${encodeURIComponent(id)}/oauth/authorize`, {
+      method: 'POST',
+      body: JSON.stringify(body ?? {}),
+    });
+  },
+
+  exchangeOAuthCallback(params: {
+    readonly state: string;
+    readonly code?: string;
+    readonly error?: string;
+  }): Promise<{ readonly status: 'AUTHORIZED' | 'DENIED'; readonly resumeRunId?: string }> {
+    return merchantFetch(`/api/v1/merchant/connectors/oauth/callback${buildQuery(params)}`);
+  },
+
+  listAuthRequests(params?: {
+    readonly status?: AuthSuspendStatus;
+    readonly limit?: number;
+  }): Promise<{ readonly items: ConnectorAuthRequestDto[] }> {
+    return merchantFetch(`/api/v1/merchant/connectors/auth-requests${buildQuery(params ?? {})}`);
+  },
+
+  getAuthRequestStatus(id: ConnectorAuthRequestId): Promise<{
+    readonly status: AuthSuspendStatus;
+    readonly resumeRunId: string | null;
+  }> {
+    return merchantFetch(`/api/v1/merchant/connectors/auth-requests/${encodeURIComponent(id)}`);
+  },
+
+  completeApiKeyAuthRequest(
+    authRequestId: ConnectorAuthRequestId,
+  ): Promise<{ readonly status: 'AUTHORIZED'; readonly resumeRunId?: string }> {
+    return merchantFetch(
+      `/api/v1/merchant/connectors/auth-requests/${encodeURIComponent(authRequestId)}/complete-key`,
+      { method: 'POST' },
+    );
+  },
+
+  cancelAuthRequest(
+    authRequestId: ConnectorAuthRequestId,
+  ): Promise<{ readonly status: AuthSuspendStatus }> {
+    return merchantFetch(
+      `/api/v1/merchant/connectors/auth-requests/${encodeURIComponent(authRequestId)}/cancel`,
+      { method: 'POST' },
+    );
+  },
+
+  sandboxRun(
+    id: ConnectorId,
+    body: { readonly rawToolName: string; readonly args?: Record<string, unknown>; readonly dryRun?: boolean },
+  ): Promise<ConnectorSandboxResultDto> {
+    return merchantFetch(`/api/v1/merchant/connectors/${encodeURIComponent(id)}/sandbox-run`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  listAudits(
+    id: ConnectorId,
+    params?: { readonly page?: number; readonly pageSize?: number },
+  ): Promise<PagedResult<ConnectorAuditDto>> {
+    return merchantFetch(`/api/v1/merchant/connectors/${encodeURIComponent(id)}/audits${buildQuery(params ?? {})}`);
+  },
+};

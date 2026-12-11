@@ -59,6 +59,7 @@ function DialogPanel({
   modal: boolean;
 }) {
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
   return (
     <Dialog.Root modal={modal} open={open} onOpenChange={onOpenChange}>
       {trigger ? <Dialog.Trigger asChild ref={triggerRef}>{trigger}</Dialog.Trigger> : null}
@@ -72,10 +73,17 @@ function DialogPanel({
         <Dialog.Content
           className={`fixed z-40 flex flex-col bg-surface text-content ${sizeClass} ${layout === 'drawer' ? 'border-l border-outline shadow-drawer' : 'shadow-overlay'} ${panelLayout[layout]}`}
           {...(!description && { 'aria-describedby': undefined })}
+          onOpenAutoFocus={() => {
+            // 受控浮层可以由面板外的按钮打开，关闭后仍需归还键盘焦点。
+            const active = document.activeElement;
+            openerRef.current = active instanceof HTMLElement ? active : null;
+          }}
           onCloseAutoFocus={(event) => {
-            if (!triggerRef.current?.isConnected) return;
+            const opener = triggerRef.current ?? openerRef.current;
+            openerRef.current = null;
+            if (!opener?.isConnected || opener === document.body) return;
             event.preventDefault();
-            triggerRef.current.focus({ preventScroll: true });
+            opener.focus({ preventScroll: true });
           }}
         >
           <header className="flex shrink-0 items-start justify-between gap-4 border-b border-hairline px-6 py-5">

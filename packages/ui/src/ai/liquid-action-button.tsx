@@ -8,7 +8,7 @@ import {
   type LiquidInspectModalKind,
   type SurfaceId,
 } from '@lingshu/shared';
-import { Check, CheckCircle2, Loader2 } from 'lucide-react';
+import { Check, CheckCircle2, Loader2, MinusCircle } from 'lucide-react';
 import { createContext, useCallback, useContext, useState, type ReactNode } from 'react';
 import { Button, type ButtonProps } from '../button.js';
 import { cn } from '../utils/cn.js';
@@ -142,6 +142,8 @@ export interface LiquidSurfaceFrameProps {
   /** 收敛态单行摘要与轻操作 */
   readonly convergedSummary?: ReactNode;
   readonly convergedAction?: ReactNode;
+  /** 收敛态图标语义：'success'（默认绿对勾）或 'neutral'（取消等中性灰图标） */
+  readonly convergedTone?: 'success' | 'neutral';
   readonly className?: string;
 }
 
@@ -154,6 +156,7 @@ export function LiquidSurfaceFrame({
   footerActions,
   convergedSummary,
   convergedAction,
+  convergedTone = 'success',
   className,
 }: LiquidSurfaceFrameProps) {
   if (state === 'skeleton') {
@@ -182,7 +185,11 @@ export function LiquidSurfaceFrame({
         )}
       >
         <div className="flex min-w-0 items-center gap-2">
-          <CheckCircle2 className="h-4 w-4 shrink-0 text-success" aria-hidden="true" />
+          {convergedTone === 'neutral' ? (
+            <MinusCircle className="h-4 w-4 shrink-0 text-content-muted" aria-hidden="true" />
+          ) : (
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-success" aria-hidden="true" />
+          )}
           <div className="min-w-0">{convergedSummary ?? title ?? '已完成'}</div>
         </div>
         {convergedAction ? <div className="flex shrink-0 items-center gap-2">{convergedAction}</div> : null}

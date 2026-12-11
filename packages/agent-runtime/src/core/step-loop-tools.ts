@@ -67,7 +67,9 @@ async function maybeMountToolsFromMetaOutput(
   if (toolName === 'connector_load') {
     const ids = Array.isArray(parsed.connectorIds) ? (parsed.connectorIds as string[]) : [];
     if (ids.length === 0) return rawOutput;
-    const resolved = await capabilityProvider.resolveConnectorTools(pluginCtx.scope.tenantContext, ids);
+    const resolved = await capabilityProvider.resolveConnectorTools(
+      pluginCtx.scope.tenantContext, ids, pluginCtx.input.selectedConnectorIds,
+    );
     const mounted = mountDynamicToolsIntoRun(pluginCtx, resolved.tools);
     return JSON.stringify({
       ...parsed,
@@ -89,6 +91,7 @@ async function maybeMountToolsFromMetaOutput(
     pluginCtx.scope.tenantContext,
     reqConns,
     reqTools,
+    pluginCtx.input.selectedConnectorIds,
   );
   const mounted = mountDynamicToolsIntoRun(pluginCtx, resolved.tools);
   return JSON.stringify({
@@ -245,6 +248,7 @@ export async function executeToolCallsBatch(deps: ExecuteToolCallsBatchDeps): Pr
             hitlActionOverrides: hitlOverrides,
             checkpointRef: {
               archiveVersion: counters.archiveVersion,
+              selectedConnectorIds: input.selectedConnectorIds,
               stepIndex: guard.summary().stepCount,
               toolCallId: tc.toolCallId,
             },

@@ -167,12 +167,14 @@ export function createAgentRunScheduler(deps: RunSchedulerDeps) {
             }
           }
 
-          const isResumeItem = finishOutcome.items.length === 1 && finishOutcome.items[0]?.kind === 'HITL_RESUME';
+          const kind = finishOutcome.items[0]?.kind;
+          const isResumeItem = finishOutcome.items.length === 1 && (kind === 'HITL_RESUME' || kind === 'AUTH_RESUME');
           const resumeItem = isResumeItem ? finishOutcome.items[0]! : undefined;
           const coalesced = coalesceQueuedMessages(payload.runId, finishOutcome.nextRunId, finishOutcome.items);
           const nextPolicy = resolveHarnessRunPolicy({ ...payload.policy, thinkingMode: coalesced.thinkingMode });
           const nextRole = resumeItem?.role ?? finishOutcome.items[finishOutcome.items.length - 1]?.role ?? payload.role;
           const nextPresetVersion = resumeItem?.presetVersion ?? payload.presetVersion;
+          const queuedAuth = resumeItem?.authResumeContext;
           const resumedFromApprovalId = resumeItem?.resumeContext?.approvalId ?? null;
 
           await coordinator.swapConcurrencySlot({
@@ -181,38 +183,40 @@ export function createAgentRunScheduler(deps: RunSchedulerDeps) {
             nextRunId: finishOutcome.nextRunId,
           });
 
-          await withTenantTransaction(db, payload.tenantId, async (tx) => {
-            await agentRunRepository.create(tx, payload.tenantId, {
-              id: finishOutcome.nextRunId,
-              sessionId: payload.sessionId,
-              storeId: payload.storeId ?? null,
-              triggeredBy: coalesced.triggeredBy,
-              traceId: coalesced.traceId,
-              idempotencyKey: resumeItem ? resumeItem.idempotencyKey : coalesced.idempotencyKey,
-              agentCode: payload.agentCode,
-              presetVersion: nextPresetVersion ?? null,
-              resumedFromApprovalId,
-              thinkingMode: nextPolicy.thinkingMode,
-              outputComplianceMode: nextPolicy.outputComplianceMode,
-              coalescedMessageCount: coalesced.coalescedMessageCount,
-              maxSteps: nextPolicy.maxSteps,
-              maxRunCredits: nextPolicy.maxRunCredits,
-            });
-            if (resumedFromApprovalId) {
-              await hitlApprovalRepository.attachResumeRunId(
-                tx,
-                payload.tenantId,
+          if (!queuedAuth) {
+            await withTenantTransaction(db, payload.tenantId, async (tx) => {
+              await agentRunRepository.create(tx, payload.tenantId, {
+                id: finishOutcome.nextRunId,
+                sessionId: payload.sessionId,
+                storeId: payload.storeId ?? null,
+                triggeredBy: coalesced.triggeredBy,
+                traceId: coalesced.traceId,
+                idempotencyKey: resumeItem ? resumeItem.idempotencyKey : coalesced.idempotencyKey,
+                agentCode: payload.agentCode,
+                presetVersion: nextPresetVersion ?? null,
                 resumedFromApprovalId,
-                finishOutcome.nextRunId,
-              );
-            }
-          });
+                thinkingMode: nextPolicy.thinkingMode,
+                outputComplianceMode: nextPolicy.outputComplianceMode,
+                coalescedMessageCount: coalesced.coalescedMessageCount,
+                maxSteps: nextPolicy.maxSteps,
+                maxRunCredits: nextPolicy.maxRunCredits,
+              });
+              if (resumedFromApprovalId) {
+                await hitlApprovalRepository.attachResumeRunId(
+                  tx,
+                  payload.tenantId,
+                  resumedFromApprovalId,
+                  finishOutcome.nextRunId,
+                );
+              }
+            });
+          }
           await emitEvent(payload.tenantId, finishOutcome.nextRunId, {
             event: 'step.update',
             data: {
-              step: resumeItem ? 'hitl_resume_start' : 'coalesce_start',
+              step: queuedAuth ? 'auth_resume_start' : resumeItem ? 'hitl_resume_start' : 'coalesce_start',
               status: 'running',
-              summary: resumeItem ? '审批已生效，正在恢复执行任务' : '正在处理合并后的新消息',
+              summary: queuedAuth ? '授权已完成，正在恢复执行任务' : resumeItem ? '审批已生效，正在恢复执行任务' : '正在处理合并后的新消息',
             },
           });
 
@@ -226,10 +230,14 @@ export function createAgentRunScheduler(deps: RunSchedulerDeps) {
             traceId: coalesced.traceId,
             agentCode: payload.agentCode,
             ...(nextPresetVersion !== undefined ? { presetVersion: nextPresetVersion } : {}),
+            ...(queuedAuth ? { authResumeContext: { ...queuedAuth, checkpointRef: queuedAuth.checkpointRef ? { ...queuedAuth.checkpointRef } : null } } : {}),
             ...(resumeItem?.resumeContext
               ? {
                   resumeContext: {
                     ...resumeItem.resumeContext,
+                    selectedConnectorIds: resumeItem.resumeContext.selectedConnectorIds
+                      ? [...resumeItem.resumeContext.selectedConnectorIds]
+                      : undefined,
                     effectiveArgs: resumeItem.resumeContext.effectiveArgs
                       ? { ...resumeItem.resumeContext.effectiveArgs }
                       : undefined,
@@ -241,6 +249,7 @@ export function createAgentRunScheduler(deps: RunSchedulerDeps) {
                 }
               : { userText: coalesced.content }),
             fileIds: [...coalesced.fileIds],
+            ...(coalesced.selectedConnectorIds ? { selectedConnectorIds: [...coalesced.selectedConnectorIds] } : {}),
             ...(coalesced.selectedSkillCodes?.length ? { selectedSkillCodes: [...coalesced.selectedSkillCodes] } : {}),
             ...(coalesced.a2uiAction ? { a2uiAction: coalesced.a2uiAction } : {}),
             ...(payload.entitlements ? { entitlements: payload.entitlements } : {}),

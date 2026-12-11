@@ -15,6 +15,7 @@ import {
 import {
   capabilityAuthRequestRepository,
   createDbPool,
+  deleteCapabilityTestFixtures,
   withPlatformAdminTransaction,
   withTenantTransaction,
 } from '@lingshu/db';
@@ -23,6 +24,7 @@ import {
   createLogger,
   IdFactory,
   PLATFORM_TENANT_ID,
+  RedisKeys,
   type ConnectorId,
   type TenantContext,
   type TenantId,
@@ -165,6 +167,28 @@ describe('capability-hub real PG + Redis billing, OAuth concurrency & security i
 
   beforeAll(async () => {
     mockServer = http.createServer((req, res) => {
+      if (req.url === '/probe-key') {
+        res.writeHead(req.method !== 'HEAD' ? 405 : req.headers['x-api-key'] === 'fixture-key-good' ? 204 : 401);
+        res.end();
+        return;
+      }
+      if (req.url === '/probe-mcp' && req.method === 'POST') {
+        let body = '';
+        req.setEncoding('utf8').on('data', (chunk: string) => { body += chunk; });
+        req.on('end', () => {
+          const message = JSON.parse(body) as { id?: number; method: string; params?: { protocolVersion?: string } };
+          if (message.id === undefined) {
+            res.writeHead(202).end();
+            return;
+          }
+          const result = message.method === 'initialize'
+            ? { protocolVersion: message.params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'fixture', version: '1' } }
+            : { tools: [{ name: 'lookup', inputSchema: { type: 'object' } }] };
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ jsonrpc: '2.0', id: message.id, result }));
+        });
+        return;
+      }
       if (req.url?.startsWith('/api/official-paid')) {
         officialUpstreamHits += 1;
         if (failOfficialTool) {
@@ -173,7 +197,7 @@ describe('capability-hub real PG + Redis billing, OAuth concurrency & security i
           return;
         }
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, reportId: 'RPT-969' }));
+        res.end(JSON.stringify({ ok: true, reportId: 'RPT-969', secret: 'fixture-preview-secret' }));
         return;
       }
       if (req.url === '/oauth/token') {
@@ -223,56 +247,70 @@ describe('capability-hub real PG + Redis billing, OAuth concurrency & security i
   afterAll(async () => {
     await new Promise<void>((resolve) => mockServer.close(() => resolve()));
 
-    // 严格遵守测试数据零残留红线：清理测试租户、平台测试连接器、985 测试计费项及 Redis Key
-    for (const tbl of [
-      'connector_invocation_audits',
-      'connector_auth_requests',
-      'connector_credentials',
-      'connector_installations',
-      'connectors',
-      'credit_ledger_entries',
-      'credit_holds',
-      'credit_buckets',
-      'credit_accounts',
-    ]) {
-      await dbHandle.pool
-        .query(`DELETE FROM ${tbl} WHERE tenant_id = $1`, [tenantId])
-        .catch(() => undefined);
-    }
-
-    for (const cid of createdPlatformConnIds) {
-      for (const tbl of [
-        'connector_invocation_audits',
-        'connector_auth_requests',
-        'connector_credentials',
-        'connector_installations',
-      ]) {
-        await dbHandle.pool
-          .query(`DELETE FROM ${tbl} WHERE connector_id = $1`, [cid])
-          .catch(() => undefined);
-      }
-      await dbHandle.pool.query('DELETE FROM connectors WHERE id = $1', [cid]).catch(() => undefined);
-    }
-
-    await dbHandle.pool
-      .query('DELETE FROM pricing_meter_versions WHERE meter_key = $1', [testMeterKey])
-      .catch(() => undefined);
-    await dbHandle.pool
-      .query('DELETE FROM pricing_meters WHERE meter_key = $1', [testMeterKey])
-      .catch(() => undefined);
-
-    const patterns = [
-      `ls:${tenantId}:*`,
-      `ls:${PLATFORM_TENANT_ID}:capability:*`,
-      `ls:sys:pricing:meter:${testMeterKey}*`,
+    const relatedTables = [
+      'connector_invocation_audits', 'connector_auth_requests',
+      'connector_credentials', 'connector_installations',
     ];
-    for (const pattern of patterns) {
-      const keys = await redisHandle.client.keys(pattern).catch(() => []);
-      if (keys.length > 0) await redisHandle.client.del(...keys).catch(() => undefined);
+    const tenantTables = [
+      ...relatedTables, 'connectors', 'credit_ledger_allocations',
+      'credit_ledger', 'credit_holds', 'credit_buckets', 'credit_accounts',
+    ];
+    try {
+      await deleteCapabilityTestFixtures(dbHandle.db, [
+        ...tenantTables.map((table) => ({ table, column: 'tenant_id', value: tenantId })),
+        ...createdPlatformConnIds.flatMap((id) => [
+          ...relatedTables.map((table) => ({ table, column: 'connector_id', value: id })),
+          { table: 'connectors', column: 'id', value: id },
+        ]),
+        ...['pricing_meter_versions', 'pricing_meters'].map((table) => ({
+          table, column: 'meter_key', value: testMeterKey,
+        })),
+      ]);
+      const keys = await redisHandle.client.keys(`ls:${tenantId}:*`);
+      await redisHandle.client.del(
+        ...keys,
+        ...createdPlatformConnIds.map((id) => RedisKeys.capabilityCircuitBreaker(PLATFORM_TENANT_ID, id)),
+        RedisKeys.pricingMeter(testMeterKey),
+        RedisKeys.pricingActiveList(),
+      );
+      await redisHandle.client.incr(RedisKeys.capabilityConnectorCache(PLATFORM_TENANT_ID));
+      expect(await redisHandle.client.keys(`ls:${tenantId}:*`)).toEqual([]);
+      expect(await redisHandle.client.exists(RedisKeys.pricingMeter(testMeterKey))).toBe(0);
+    } finally {
+      await Promise.all([redisHandle.close(), dbHandle.close()]);
     }
+  });
 
-    await redisHandle.close().catch(() => undefined);
-    await dbHandle.close().catch(() => undefined);
+  it('968：草稿探测验证 HTTP 凭证和 MCP 工具目录，不执行写操作', async () => {
+    const httpConnector = await connectorService.createConnector(ownerCtx, {
+      ownerScope: 'TENANT', slug: 'probe_http_fixture', name: 'HTTP 探测夹具',
+      authScope: 'TENANT_SHARED', authType: 'API_KEY', transportType: 'HTTP_BRIDGE',
+      endpointConfig: {}, initialStatus: 'DISABLED',
+      httpTools: [{ rawToolName: 'unsafe_write', httpSpec: { method: 'POST', urlTemplate: `${mockBaseUrl}/probe-key` } }],
+    });
+    expect(httpConnector.status).toBe('DISABLED');
+    await expect(connectorService.probeDraftConnector(ownerCtx, httpConnector.id)).rejects.toThrow('凭证');
+    await credentialVault.upsertStaticCredential(ownerCtx, {
+      connectorId: httpConnector.id, authScope: 'TENANT_SHARED', authType: 'API_KEY',
+      secret: { apiKey: 'fixture-key-bad' },
+    });
+    await expect(connectorService.probeDraftConnector(ownerCtx, httpConnector.id)).rejects.toThrow('401');
+    await credentialVault.upsertStaticCredential(ownerCtx, {
+      connectorId: httpConnector.id, authScope: 'TENANT_SHARED', authType: 'API_KEY',
+      secret: { apiKey: 'fixture-key-good' },
+    });
+    await expect(connectorService.probeDraftConnector(ownerCtx, httpConnector.id)).resolves.toBeUndefined();
+
+    const mcpConnector = await connectorService.createConnector(ownerCtx, {
+      ownerScope: 'TENANT', slug: 'probe_mcp_fixture', name: 'MCP 探测夹具',
+      authScope: 'NONE', authType: 'NONE', transportType: 'MCP_STREAMABLE_HTTP',
+      endpointConfig: { url: `${mockBaseUrl}/probe-mcp` }, initialStatus: 'DISABLED', skipDiscovery: true,
+    });
+    expect(mcpConnector.toolsSnapshot).toHaveLength(0);
+    await expect(connectorService.probeDraftConnector(ownerCtx, mcpConnector.id)).resolves.toBeUndefined();
+    const detail = await connectorService.getConnectorDetail(ownerCtx, mcpConnector.id);
+    expect(detail.toolsSnapshot.map(({ rawToolName }) => rawToolName)).toEqual(['lookup']);
+    expect(detail.status).toBe('DISABLED');
   });
 
   it('P0-1 & P1-3 & P1-2: blocks merchant OAuth on PLATFORM_SHARED, sets canConfigureInPlace=false, and cascades platform disable across tenants', async () => {
@@ -587,6 +625,14 @@ describe('capability-hub real PG + Redis billing, OAuth concurrency & security i
     expect(liveRes.chargedPoints).toBe(30);
     expect((await creditQueryPort.getAccountSummary(ownerCtx)).availablePoints).toBe(70);
 
+    const platformResult = await connectorService.sandboxRunTool(adminCtx, paidConn.id, {
+      rawToolName: 'fetch_report', args: {}, dryRun: false,
+    });
+    expect(platformResult).toMatchObject({ meterKey: testMeterKey, chargedPoints: 0, estimatedPoints: 30 });
+    expect(platformResult.responsePreview).toContain('RPT-969');
+    expect(platformResult.responsePreview).toContain('[REDACTED]');
+    expect(platformResult.responsePreview).not.toContain('fixture-preview-secret');
+
     // 5. 商家端沙箱 dryRun=false 上游 500 失败：全额解冻退还（余额保持 70）
     failOfficialTool = true;
     await expect(
@@ -635,5 +681,79 @@ describe('capability-hub real PG + Redis billing, OAuth concurrency & security i
       });
       expect((await creditQueryPort.getAccountSummary(ownerCtx)).availablePoints).toBe(40);
     }
+  });
+
+  it('cancels PENDING auth request with owner isolation, idempotency, and deterministic sfc_ surfaceId', async () => {
+    const publishedStatuses: Array<{ authRequestId: string; status: string }> = [];
+    const cancelOauthService = createOAuth21Service({
+      db: dbHandle.db,
+      redis: redisHandle.client,
+      credentialVault,
+      fetchImpl,
+      merchantCallbackUrl: 'http://localhost:5173/connectors/oauth/callback',
+      adminCallbackUrl: 'http://localhost:5174/connectors/oauth/callback',
+      logger,
+      async publishAuthCardStatus(info) {
+        publishedStatuses.push({ authRequestId: info.authRequestId, status: info.status });
+      },
+    });
+
+    const oauthConn = await connectorService.createConnector(ownerCtx, {
+      ownerScope: 'TENANT',
+      slug: `cancel_test_${Date.now().toString(36).slice(-4)}`,
+      name: '取消授权测试连接器',
+      transportType: 'HTTP_BRIDGE',
+      endpointConfig: {},
+      authScope: 'USER_PERSONAL',
+      authType: 'OAUTH_2_1',
+      authConfig: {
+        authorizationEndpoint: `${mockBaseUrl}/oauth/authorize`,
+        tokenEndpoint: `${mockBaseUrl}/oauth/token`,
+        clientId: 'client_cancel_test',
+      },
+      httpTools: [
+        {
+          rawToolName: 'ping',
+          displayName: '连通检测',
+          description: '检测连通',
+          inputJsonSchema: { type: 'object', properties: {} },
+          httpSpec: { method: 'GET', urlTemplate: `${mockBaseUrl}/api/free` },
+        },
+      ],
+    });
+
+    const gateRes = await runtimeBridge.toolAuthGate.ensureCredentialReady({
+      ctx: ownerCtx,
+      sessionId: IdFactory.session(),
+      runId: IdFactory.agentRun(),
+      agentCode: 'orchestrator',
+      connectorId: oauthConn.id,
+      toolCallId: 'tc_cancel_1',
+      toolName: `conn_${oauthConn.slug}__ping`,
+      rawToolName: 'ping',
+      args: {},
+      isHeadless: false,
+    });
+    expect(gateRes.decision).toBe('SUSPEND_AUTH');
+    if (gateRes.decision !== 'SUSPEND_AUTH') return;
+
+    // 校验 buildConnectorAuthCard 确定性 surfaceId 格式为 sfc_${authRequestId}
+    const updateMsg = gateRes.a2uiCard as { updateComponents?: { surfaceId?: string } };
+    expect(updateMsg.updateComponents?.surfaceId).toBe(`sfc_${gateRes.authRequestId}`);
+
+    // 非发起人（同租户专员）取消必须拒绝 403
+    await expect(
+      cancelOauthService.cancelAuthRequest(opCtx, gateRes.authRequestId),
+    ).rejects.toThrow('仅授权发起人可取消该授权请求');
+
+    // 发起人首次取消：原子收敛为 DENIED 并推送终态
+    const firstCancel = await cancelOauthService.cancelAuthRequest(ownerCtx, gateRes.authRequestId);
+    expect(firstCancel).toEqual({ status: 'DENIED' });
+    expect(publishedStatuses).toEqual([{ authRequestId: gateRes.authRequestId, status: 'DENIED' }]);
+
+    // 二次取消：幂等返回 DENIED，不重复推送
+    const secondCancel = await cancelOauthService.cancelAuthRequest(ownerCtx, gateRes.authRequestId);
+    expect(secondCancel).toEqual({ status: 'DENIED' });
+    expect(publishedStatuses).toHaveLength(1);
   });
 });

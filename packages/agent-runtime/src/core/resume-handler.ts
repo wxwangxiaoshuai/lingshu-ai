@@ -85,7 +85,8 @@ export async function prepareResumeTurn(deps: {
   // 分支 A：OAuth 2.1 / API Key 授权完成后的 Auth Resume
   if (input.authResumeContext) {
     const arc: AuthResumeContext = input.authResumeContext;
-    if (arc.connectorId && arc.rawToolName && deps.capabilityProvider) {
+    if (arc.connectorId && arc.rawToolName && deps.capabilityProvider &&
+      (input.selectedConnectorIds?.includes(arc.connectorId) ?? true)) {
       const dynamicSpec = await deps.capabilityProvider.resolveSingleTool(
         input.ctx,
         arc.connectorId,
@@ -164,7 +165,8 @@ export async function prepareResumeTurn(deps: {
       userId: rc.decidedBy as UserId,
       role: rc.decidedByRole,
     };
-    if (rc.connectorId && rc.rawToolName && deps.capabilityProvider) {
+    if (rc.connectorId && rc.rawToolName && deps.capabilityProvider &&
+      (input.selectedConnectorIds?.includes(rc.connectorId) ?? true)) {
       const dynamicSpec = await deps.capabilityProvider.resolveSingleTool(
         endorsedCtx,
         rc.connectorId,

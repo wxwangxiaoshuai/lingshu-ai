@@ -12,6 +12,7 @@ import {
   type Logger,
   type PermissionCode,
   type SessionId,
+  type SurfaceId,
   type TenantContext,
 } from '@lingshu/shared';
 import {
@@ -88,6 +89,7 @@ function buildConnectorAuthCard(input: {
   readonly connectorName: string;
   readonly connectorIcon?: string | null;
   readonly authMode: ConnectorAuthMode;
+  readonly authScope?: 'TENANT_SHARED' | 'USER_PERSONAL';
   readonly canConfigureInPlace: boolean;
   readonly requestedScopes: readonly string[];
   readonly expiresAt: Date;
@@ -96,7 +98,8 @@ function buildConnectorAuthCard(input: {
   return {
     version: '1.0',
     updateComponents: {
-      surfaceId: IdFactory.surface(),
+      // 确定性合法 SurfaceId（满足 SurfaceIdSchema sfc_ 前缀校验），便于后续 updateDataModel(/status) 精准命中
+      surfaceId: `sfc_${input.authRequestId}` as SurfaceId,
       components: [
         {
           id: `cauth_${input.authRequestId}`,
@@ -107,6 +110,7 @@ function buildConnectorAuthCard(input: {
             connectorName: input.connectorName,
             connectorIcon: input.connectorIcon ?? undefined,
             authMode: input.authMode,
+            ...(input.authScope ? { authScope: input.authScope } : {}),
             canConfigureInPlace: input.canConfigureInPlace,
             requestedScopes: [...input.requestedScopes],
             status: 'PENDING',
@@ -326,11 +330,19 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
     };
   }
 
+  async function loadScopedConnectors(ctx: TenantContext, allowedIds?: readonly string[]) {
+    if (allowedIds?.length === 0) return [];
+    const enabled = await loadEnabledConnectors(ctx);
+    if (!allowedIds) return enabled;
+    const allowed = new Set(allowedIds);
+    return enabled.filter(({ row }) => allowed.has(row.id));
+  }
+
   return {
     /** 1. CapabilityProviderPort 实现 */
     capabilityProvider: {
-      async buildCatalogSummary(ctx: TenantContext): Promise<string> {
-        const items = await loadEnabledConnectors(ctx);
+      async buildCatalogSummary(ctx: TenantContext, allowedIds?: readonly string[]): Promise<string> {
+        const items = await loadScopedConnectors(ctx, allowedIds);
         if (items.length === 0) return '';
         const lines = items.map(
           ({ row }) =>
@@ -342,8 +354,9 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
       async resolveConnectorTools(
         ctx: TenantContext,
         connectorIdsOrSlugs: readonly string[],
+        allowedIds?: readonly string[],
       ): Promise<{ readonly tools: DynamicResolvedToolSpec[]; readonly missingConnectors: string[] }> {
-        const enabled = await loadEnabledConnectors(ctx);
+        const enabled = await loadScopedConnectors(ctx, allowedIds);
         const byId = new Map(enabled.map((x) => [x.row.id, x]));
         const bySlug = new Map(enabled.map((x) => [x.row.slug, x]));
         const tools: DynamicResolvedToolSpec[] = [];
@@ -367,8 +380,9 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
         ctx: TenantContext,
         requiredConnectors: readonly string[],
         requiredTools: readonly string[],
+        allowedIds?: readonly string[],
       ): Promise<{ readonly tools: DynamicResolvedToolSpec[]; readonly missingConnectors: string[] }> {
-        const { tools, missingConnectors } = await this.resolveConnectorTools(ctx, requiredConnectors);
+        const { tools, missingConnectors } = await this.resolveConnectorTools(ctx, requiredConnectors, allowedIds);
         if (requiredTools.length === 0) return { tools, missingConnectors };
         const allowSet = new Set(requiredTools);
         const filtered = tools.filter(
@@ -468,6 +482,10 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
             connectorName: row.name,
             connectorIcon: row.icon,
             authMode,
+            authScope:
+              row.authScope === 'TENANT_SHARED' || row.authScope === 'USER_PERSONAL'
+                ? row.authScope
+                : undefined,
             canConfigureInPlace,
             requestedScopes: defaultScopes,
             expiresAt,
@@ -544,6 +562,10 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
             connectorName,
             connectorIcon: row?.icon,
             authMode,
+            authScope:
+              row?.authScope === 'TENANT_SHARED' || row?.authScope === 'USER_PERSONAL'
+                ? row.authScope
+                : undefined,
             canConfigureInPlace,
             requestedScopes: input.requiredScopes,
             expiresAt,

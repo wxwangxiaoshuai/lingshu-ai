@@ -6,10 +6,12 @@ import {
   AuthRedirectingView,
   BrandMark,
   Button,
+  CommandPalette,
   Text,
   TopBanner,
   toast,
   type AppShellNavGroup,
+  type CommandGroupData,
 } from '@lingshu/ui';
 import { registerMerchantForbiddenHandler } from '../api-client';
 import { KybGateDrawer } from '../components/KybGateDrawer';
@@ -27,6 +29,18 @@ export function MerchantAppShell() {
   const navigate = useNavigate();
   const [trialBannerDismissed, setTrialBannerDismissed] = useState(false);
   const [advisorOpen, setAdvisorOpen] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const resolvedBanner = useMemo(() => {
     if (status !== 'authenticated') return null;
@@ -56,6 +70,27 @@ export function MerchantAppShell() {
         : { groups: [] as readonly AppShellNavGroup[], footerGroup: undefined },
     [user, tenant, pendingApprovalCount],
   );
+
+  const commandGroups = useMemo<readonly CommandGroupData[]>(() => {
+    const navItems = [...nav.groups, ...(nav.footerGroup ? [nav.footerGroup] : [])].flatMap((g) =>
+      g.items.map((item) => ({
+        id: item.path,
+        label: item.label,
+        hint: g.title,
+      })),
+    );
+    return [
+      {
+        heading: '数字员工与能力快捷入口',
+        items: [
+          { id: '/agents?tab=agents', label: '数字员工', hint: '浏览专家并一键干活', keywords: ['数字员工', '专家', 'agents'] },
+          { id: '/agents?tab=skills', label: '技能库', hint: '官方、行业与门店自建技能', keywords: ['技能', 'skills'] },
+          { id: '/agents?tab=connectors', label: '连接器', hint: '官方连接器授权与自定义接入', keywords: ['连接器', '外部系统', 'connectors'] },
+        ],
+      },
+      { heading: '主导航', items: navItems },
+    ];
+  }, [nav]);
 
   const currentPrimary = MERCHANT_PRIMARY_ROUTES.find(
     (route) => location.pathname === route.path || location.pathname.startsWith(`${route.path}/`),
@@ -124,8 +159,8 @@ export function MerchantAppShell() {
         storageKey="ls.merchant.sidebar.collapsed"
         navAriaLabel="商家端主导航"
         brand={brand}
-        searchPlaceholder="搜索客户、任务、内容…"
-        onSearchTrigger={() => toast.info('全局搜索功能即将上线')}
+        searchPlaceholder="搜索数字员工、技能、连接器…"
+        onSearchTrigger={() => setCommandOpen(true)}
         topbarTrailing={topbarTrailing}
         navGroups={nav.groups}
         footerGroup={nav.footerGroup}
@@ -170,6 +205,16 @@ export function MerchantAppShell() {
       </AppShell>
       <KybGateDrawer />
       <EnterpriseAdvisorModal open={advisorOpen} onOpenChange={setAdvisorOpen} />
+      <CommandPalette
+        open={commandOpen}
+        onOpenChange={setCommandOpen}
+        groups={commandGroups}
+        placeholder="搜索数字员工、技能、连接器或功能页…"
+        onSelect={(targetPath) => {
+          setCommandOpen(false);
+          void navigate(targetPath);
+        }}
+      />
     </>
   );
 }

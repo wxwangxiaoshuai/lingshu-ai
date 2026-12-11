@@ -6,6 +6,7 @@ import {
 import { hasAnyPermission } from '@lingshu/shared/permissions';
 import {
   Button,
+  InlineCallout,
   Modal,
   StatusBadge,
   Text,
@@ -22,6 +23,7 @@ import { previewUploadedFile } from '../api/file-api';
 import { useMerchantSession } from '../session/merchant-session';
 import { AiPreferenceModal } from './workbench/AiPreferenceModal';
 import { ApprovalInspectModal } from './workbench/ApprovalInspectModal';
+import { ConnectorQuickPicker } from './workbench/ConnectorQuickPicker';
 import { WorkbenchComposer } from './workbench/WorkbenchComposer';
 import { WorkbenchEmptyCanvas } from './workbench/WorkbenchEmptyCanvas';
 import { WorkbenchMessageFeed } from './workbench/WorkbenchMessageFeed';
@@ -31,7 +33,7 @@ import { useWorkbenchController } from './workbench/useWorkbenchController';
 /** 商家端 /workbench 多会话画布式 AI 工作台（工作台零抽屉，重型配置/检视统一居中 Modal） */
 export function WorkbenchPage() {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const {
     user,
     tenant,
@@ -44,6 +46,7 @@ export function WorkbenchPage() {
   const role = user?.role ?? 'store_operator';
   const isSingleStore = stores.length <= 1;
   const urlAgentCode = searchParams.get('agentCode');
+  const urlSkillCode = searchParams.get('skillCode');
   const urlSessionId = searchParams.get('sessionId') as SessionId | null;
   const urlApprovalId = searchParams.get('approvalId');
 
@@ -56,7 +59,15 @@ export function WorkbenchPage() {
   const ctrl = useWorkbenchController({
     currentStoreId,
     initialAgentCode: urlAgentCode,
+    initialSkillCode: urlSkillCode,
     initialSessionId: urlSessionId,
+    onActiveSessionChange: (sessionId) => {
+      if (sessionId === urlSessionId) return;
+      const next = new URLSearchParams(searchParams);
+      if (sessionId) next.set('sessionId', sessionId);
+      else next.delete('sessionId');
+      setSearchParams(next, { replace: true });
+    },
     onRefreshPendingBadge: refreshPendingApprovalCount,
   });
 
@@ -161,6 +172,33 @@ export function WorkbenchPage() {
       isStreaming={Boolean(ctrl.streaming && !ctrl.streaming.errorMessage)}
       disabledReason={disabledReason}
       sending={ctrl.sending}
+      connectorLeadingSlot={
+        <ConnectorQuickPicker
+          connectors={ctrl.availableConnectors}
+          mode={ctrl.draft.connectorMode}
+          selectedIds={ctrl.draft.selectedConnectorIds}
+          onChangeSelection={(connectorMode, selectedConnectorIds) =>
+            ctrl.updateDraft((prev) => ({ ...prev, connectorMode, selectedConnectorIds }))
+          }
+          onRefreshConnectors={() => void ctrl.refreshConnectors()}
+        />
+      }
+      connectorScopeCapsule={
+        ctrl.draft.connectorMode === 'CUSTOM'
+          ? {
+              label:
+                ctrl.draft.selectedConnectorIds.length === 0
+                  ? '本轮已屏蔽全部连接器'
+                  : `限定 ${ctrl.draft.selectedConnectorIds.length} 个连接器`,
+              onReset: () =>
+                ctrl.updateDraft((prev) => ({
+                  ...prev,
+                  connectorMode: 'AUTO',
+                  selectedConnectorIds: [],
+                })),
+            }
+          : null
+      }
       onSend={() => ctrl.sendMessage()}
       onStop={ctrl.stopGeneration}
     />
@@ -242,7 +280,18 @@ export function WorkbenchPage() {
               onRefillPrompt={(content) => ctrl.updateDraft((prev) => ({ ...prev, text: content }))}
               onRetryLast={ctrl.retryLast}
             />
-            <div className="mx-auto w-full max-w-[760px] shrink-0 px-4 pb-4 pt-2">{composerElement}</div>
+            <div className="mx-auto w-full max-w-[760px] shrink-0 space-y-2 px-4 pb-4 pt-2">
+              {ctrl.oauthFallbackUrl ? (
+                <InlineCallout tone="warn">
+                  <Button asChild variant="link">
+                    <a href={ctrl.oauthFallbackUrl} target="_blank" rel="noopener noreferrer">
+                      打开授权页面（新标签页）
+                    </a>
+                  </Button>
+                </InlineCallout>
+              ) : null}
+              {composerElement}
+            </div>
           </>
         ) : (
           <WorkbenchEmptyCanvas

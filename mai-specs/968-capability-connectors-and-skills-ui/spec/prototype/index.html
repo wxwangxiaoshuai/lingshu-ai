@@ -1,0 +1,1076 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>灵枢 AI · 968 双端能力工作台与原位授权高保真原型</title>
+  <link rel="stylesheet" href="../../../_ui/base.css" />
+  <style>
+    /* 页面级局部布局与演示微件（零紫色，严格遵循 tokens 语义变量） */
+    body { padding-bottom: 52px; }
+    .app-shell { display: grid; grid-template-columns: 220px 1fr; min-height: calc(100vh - 52px); }
+    .app-shell.admin { grid-template-columns: 232px 1fr; }
+    .sidebar { padding: 14px 10px; display: flex; flex-direction: column; gap: 16px; background: var(--canvas); }
+    .brand { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-weight: 600; font-size: 15px; color: var(--content); }
+    .brand-mark { width: 24px; height: 24px; border-radius: 6px; background: linear-gradient(135deg, #1a66ff 0%, #00d6b9 100%); display: inline-block; }
+    .nav-group-title { font-size: 11px; color: var(--subtle); padding: 0 10px; margin-bottom: 4px; }
+    .nav-item { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border-radius: var(--r-lg); color: var(--muted); cursor: pointer; font-size: 13px; border: 1px solid transparent; background: transparent; width: 100%; text-align: left; }
+    .nav-item:hover { background: rgba(255,255,255,0.7); color: var(--content); }
+    .nav-item.active { background: var(--surface); color: var(--content); font-weight: 500; box-shadow: var(--shadow-1); border-color: var(--hairline); }
+    .nav-item.ai-featured { background: linear-gradient(135deg, rgba(26,102,255,0.08), rgba(0,214,185,0.08)); border-color: rgba(26,102,255,0.22); color: var(--brand-action); font-weight: 500; }
+    .nav-item.ai-featured.active { background: linear-gradient(135deg, #1a66ff, #0a4fd6); color: #fff; border-color: transparent; }
+    .dot-online { width: 7px; height: 7px; border-radius: 999px; background: var(--accent); display: inline-block; }
+
+    .main-stage { padding: 8px 8px 8px 0; display: flex; flex-direction: column; }
+    .stage-card { flex: 1; background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-xl); box-shadow: var(--shadow-1); display: flex; flex-direction: column; overflow: hidden; }
+    .topbar { height: 48px; padding: 0 20px; border-bottom: 1px solid var(--hairline); display: flex; align-items: center; justify-content: space-between; }
+    .cmd-bar { width: 288px; height: 30px; border-radius: var(--r-md); background: var(--surface-subtle); border: 1px solid var(--hairline); display: flex; align-items: center; justify-content: space-between; padding: 0 10px; color: var(--subtle); font-size: 12px; }
+    .page-body { padding: 24px 28px; flex: 1; overflow: auto; }
+    .page-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+
+    .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--hairline); margin-bottom: 18px; }
+    .tab-btn { padding: 8px 14px; font-size: 14px; color: var(--muted); background: transparent; border: 0; border-bottom: 2px solid transparent; cursor: pointer; font-family: inherit; }
+    .tab-btn.active { color: var(--brand-action); font-weight: 600; border-bottom-color: var(--brand); }
+
+    .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+    .seg { display: inline-flex; background: var(--surface-subtle); padding: 3px; border-radius: var(--r-md); gap: 2px; }
+    .seg button { height: 26px; padding: 0 12px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); font-size: 12px; cursor: pointer; }
+    .seg button.active { background: var(--surface); color: var(--brand-action); font-weight: 500; box-shadow: 0 0 0 1px rgba(26,102,255,0.2); }
+
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+    @media (max-width: 1180px) { .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .card { border: 1px solid var(--outline); border-radius: var(--r-lg); padding: 16px; background: var(--surface); display: flex; flex-direction: column; gap: 10px; transition: border-color .15s, box-shadow .15s; }
+    .card:hover { border-color: #b9c8e8; box-shadow: var(--shadow-1); }
+    .card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .card-title-wrap { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .icon-box { width: 34px; height: 34px; border-radius: var(--r-md); background: var(--brand-subtle); color: var(--brand-action); display: grid; place-items: center; font-weight: 600; font-size: 13px; flex-shrink: 0; }
+    .icon-box.teal { background: #e3faf6; color: #0a7a6a; }
+    .icon-box.slate { background: var(--surface-subtle); color: var(--content); }
+    .card-desc { font-size: 13px; color: var(--muted); line-height: 1.5; margin: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 39px; }
+    .card-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; color: var(--subtle); }
+    .card-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--hairline); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+    /* 工作台对话流与 A2UI 卡片 */
+    .wb-wrap { max-width: 760px; margin: 0 auto; width: 100%; display: flex; flex-direction: column; gap: 18px; padding: 20px 16px 28px; }
+    .user-bubble { align-self: flex-end; background: var(--brand-subtle); color: var(--content); padding: 10px 14px; border-radius: 12px 12px 4px 12px; max-width: 80%; font-size: 14px; }
+    .ai-stream { display: flex; flex-direction: column; gap: 12px; }
+    .step-rail { display: flex; flex-direction: column; gap: 8px; padding-left: 14px; border-left: 1px solid var(--outline); margin: 4px 0; }
+    .step-item { font-size: 13px; color: var(--muted); display: flex; gap: 8px; align-items: center; }
+    .a2ui-card { border: 1px solid var(--outline); border-radius: var(--r-lg); background: var(--surface); padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; }
+    .a2ui-foot { padding-top: 12px; border-top: 1px solid var(--hairline); display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .a2ui-converged { border: 1px solid #c2e7be; background: #f4fbf3; border-radius: var(--r-lg); padding: 10px 14px; color: var(--success); font-size: 13px; display: flex; align-items: center; justify-content: space-between; }
+    .perm-list { margin: 0; padding-left: 18px; color: var(--muted); font-size: 13px; display: grid; gap: 4px; }
+
+    /* 一体化输入框与左下角连接器快选 Popover */
+    .composer-shell { position: relative; border: 1px solid var(--control-outline); border-radius: var(--r-xl); background: var(--surface); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; box-shadow: var(--shadow-1); }
+    .composer-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+    .composer-bottom { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .composer-tools { display: flex; align-items: center; gap: 6px; position: relative; }
+    .chip-btn { height: 28px; padding: 0 10px; border-radius: var(--r-md); border: 1px solid var(--outline); background: var(--surface-subtle); color: var(--content); font-size: 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+    .chip-btn.active { border-color: var(--brand); background: var(--brand-subtle); color: var(--brand-action); }
+    .popover { position: absolute; left: 0; bottom: 36px; width: 310px; background: var(--surface); border: 1px solid var(--outline); border-radius: var(--r-lg); box-shadow: var(--shadow-3); padding: 12px; z-index: 30; display: flex; flex-direction: column; gap: 10px; }
+    .pop-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 4px; border-radius: 6px; }
+    .pop-row:hover { background: var(--surface-subtle); }
+
+    /* 居中 Modal 与 AlertDialog */
+    .modal-wrap { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 20px; }
+    .modal-box { position: relative; z-index: 51; width: min(740px, 100%); max-height: 86vh; background: var(--surface); border-radius: var(--r-xl); box-shadow: var(--shadow-3); display: flex; flex-direction: column; overflow: hidden; }
+    .modal-box.sm { width: min(460px, 100%); }
+    .modal-box > header, .modal-box > footer { padding: 14px 20px; border-bottom: 1px solid var(--hairline); display: flex; justify-content: space-between; align-items: center; }
+    .modal-box > footer { border-top: 1px solid var(--hairline); border-bottom: 0; gap: 8px; justify-content: flex-end; }
+    .modal-box > .body { padding: 20px; overflow: auto; display: flex; flex-direction: column; gap: 14px; }
+    .wizard-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .w-step { padding: 8px 10px; border-radius: var(--r-md); border: 1px solid var(--hairline); font-size: 12px; color: var(--muted); background: var(--surface-subtle); }
+    .w-step.active { border-color: var(--brand); background: var(--brand-subtle); color: var(--brand-action); font-weight: 600; }
+    .w-step.done { border-color: #c2e7be; background: #f4fbf3; color: var(--success); }
+
+    /* 管理端宽表固定列与 720px 沙箱双栏 */
+    .table-scroll { overflow-x: auto; border: 1px solid var(--hairline); border-radius: var(--r-lg); }
+    .sticky-left { position: sticky; left: 0; background: var(--surface); z-index: 2; }
+    .sticky-right { position: sticky; right: 0; background: var(--surface); z-index: 2; white-space: nowrap; }
+    th.sticky-left, th.sticky-right { background: var(--workspace); z-index: 3; }
+    .btn.text-link { border: 0; background: transparent; color: var(--brand-action); padding: 0 6px; height: 26px; font-size: 13px; }
+    .btn.text-link:hover { background: var(--brand-subtle); }
+    .btn.danger-outline { border-color: #f3b5b2; color: var(--danger); background: var(--surface); height: 26px; padding: 0 8px; font-size: 12px; }
+    .btn.danger-outline:hover { background: var(--danger-bg); }
+    .sandbox-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; height: 100%; }
+    .sandbox-pane { border: 1px solid var(--hairline); border-radius: var(--r-lg); padding: 14px; display: flex; flex-direction: column; gap: 12px; background: var(--workspace); }
+    .callout { padding: 10px 12px; border-radius: var(--r-md); font-size: 13px; border: 1px solid var(--outline); background: var(--workspace); color: var(--content); }
+    .callout.warn { background: var(--warning-bg); border-color: #f6cf9c; color: var(--warning); }
+    .callout.info { background: var(--brand-subtle); border-color: #c6dbff; color: var(--brand-action); }
+    .switch { width: 32px; height: 18px; border-radius: 999px; background: var(--control-outline); position: relative; border: 0; cursor: pointer; flex-shrink: 0; }
+    .switch[aria-checked="true"] { background: var(--brand); }
+    .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 999px; background: #fff; transition: transform .15s; }
+    .switch[aria-checked="true"]::after { transform: translateX(14px); }
+    details.acc { border: 1px solid var(--hairline); border-radius: var(--r-md); background: var(--surface); padding: 8px 12px; }
+    details.acc summary { cursor: pointer; font-size: 12px; color: var(--muted); }
+    pre.code-fold { margin: 8px 0 0; font-size: 12px; background: var(--surface-subtle); padding: 10px; border-radius: 6px; overflow: auto; }
+  </style>
+</head>
+<body>
+
+  <!-- ==================== 视图 1：商家端 /agents「数字员工」三 Tab 工作台 ==================== -->
+  <div id="view-merchant-agents" class="app-shell">
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-mark"></span>灵枢 AI</div>
+      <div>
+        <div class="nav-group-title">核心中枢</div>
+        <button class="nav-item ai-featured" onclick="switchScene('workbench')">
+          <span>AI 经营总管家</span><span class="dot-online"></span>
+        </button>
+        <button class="nav-item"><span>经营驾驶舱</span></button>
+      </div>
+      <div>
+        <div class="nav-group-title">数字员工与资产</div>
+        <button class="nav-item active" onclick="switchScene('agents')"><span>数字员工</span></button>
+        <button class="nav-item"><span>审批中心</span><span class="pill warn mono">2</span></button>
+        <button class="nav-item"><span>知识库</span></button>
+      </div>
+      <div style="margin-top:auto">
+        <button class="nav-item"><span>设置</span></button>
+      </div>
+    </aside>
+
+    <div class="main-stage">
+      <div class="stage-card">
+        <div class="topbar">
+          <div class="muted" style="font-size:13px">云栖轻食 · 总店</div>
+          <div class="cmd-bar"><span>搜索功能、连接器或技能…</span><span class="mono">⌘K</span></div>
+          <div style="display:flex;align-items:center;gap:10px;font-size:13px">
+            <span id="role-badge" class="pill info">当前视角：老板</span>
+            <span>王老板</span>
+          </div>
+        </div>
+
+        <div class="page-body">
+          <div class="page-header">
+            <div>
+              <h1 class="h1">数字员工</h1>
+              <div class="muted" style="font-size:13px;margin-top:4px">管理 11 位数字员工、门店技能与外部系统连接器</div>
+            </div>
+            <div id="agents-header-actions" style="display:flex;gap:8px"></div>
+          </div>
+
+          <div class="tabs" role="tablist">
+            <button class="tab-btn" id="tab-experts" onclick="switchAgentsTab('experts')">数字员工</button>
+            <button class="tab-btn" id="tab-skills" onclick="switchAgentsTab('skills')">技能库</button>
+            <button class="tab-btn active" id="tab-connectors" onclick="switchAgentsTab('connectors')">连接器</button>
+          </div>
+
+          <!-- Tab 1: 数字员工 -->
+          <div id="pane-experts" hidden>
+            <div class="grid-3">
+              <div class="card">
+                <div class="card-head">
+                  <div class="card-title-wrap">
+                    <div class="icon-box">获</div>
+                    <div><div style="font-weight:600">全域获客官</div><div class="label">小红书 · 抖音 · 知乎</div></div>
+                  </div>
+                  <span class="pill ok">就绪</span>
+                </div>
+                <p class="card-desc">监测高意向评论与私信线索，自动提取需求并沉淀至飞书多维表格与私域档案。</p>
+                <div class="card-meta"><span class="pill mute">4 项技能</span><span class="pill info">已连 飞书多维表格</span></div>
+                <div class="card-foot">
+                  <span class="subtle" style="font-size:12px">支持自动执行读任务</span>
+                  <button class="btn primary" onclick="switchScene('workbench')">找 TA 干活</button>
+                </div>
+              </div>
+              <div class="card">
+                <div class="card-head">
+                  <div class="card-title-wrap">
+                    <div class="icon-box teal">容</div>
+                    <div><div style="font-weight:600">内容增长官</div><div class="label">图文笔记 · 短视频脚本</div></div>
+                  </div>
+                  <span class="pill ok">就绪</span>
+                </div>
+                <p class="card-desc">结合门店爆品与本地热点生成合规图文脚本，自动过广告法闸门并排期发布。</p>
+                <div class="card-meta"><span class="pill mute">5 项技能</span><span class="pill info">已连 门店商品库</span></div>
+                <div class="card-foot">
+                  <span class="subtle" style="font-size:12px">发布前需确认</span>
+                  <button class="btn primary" onclick="switchScene('workbench')">找 TA 干活</button>
+                </div>
+              </div>
+              <div class="card">
+                <div class="card-head">
+                  <div class="card-title-wrap">
+                    <div class="icon-box slate">复</div>
+                    <div><div style="font-weight:600">经营复盘官</div><div class="label">日报 · 异常预警</div></div>
+                  </div>
+                  <span class="pill ok">就绪</span>
+                </div>
+                <p class="card-desc">每日拉取门店客流、营收与企微转化数据，生成一页可读经营简报与行动建议。</p>
+                <div class="card-meta"><span class="pill mute">3 项技能</span><span class="pill warn">钉钉待连接</span></div>
+                <div class="card-foot">
+                  <span class="subtle" style="font-size:12px">支持定时播报</span>
+                  <button class="btn primary" onclick="switchScene('workbench')">找 TA 干活</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tab 2: 技能库 -->
+          <div id="pane-skills" hidden>
+            <div class="toolbar">
+              <div class="seg">
+                <button class="active">全部</button>
+                <button>官方与行业</button>
+                <button>门店自建</button>
+              </div>
+              <input class="input" style="width:240px" placeholder="搜索技能名称或场景" />
+            </div>
+            <div class="grid-3">
+              <div class="card">
+                <div class="card-head">
+                  <div style="font-weight:600">高意向线索自动入表</div>
+                  <span class="pill info">行业精选</span>
+                </div>
+                <p class="card-desc">当识别到客户询问价格、地址或预约时，自动整理字段并写入指定多维表格。</p>
+                <div class="card-meta"><span class="pill ok">已关联 飞书多维表格</span></div>
+                <div class="card-foot">
+                  <span class="subtle" style="font-size:12px">官方维护</span>
+                  <button class="btn" onclick="switchScene('workbench')">在对话中使用</button>
+                </div>
+              </div>
+              <div class="card">
+                <div class="card-head">
+                  <div style="font-weight:600">餐饮门店每日闭店播报</div>
+                  <span class="pill mute">门店自建</span>
+                </div>
+                <p class="card-desc">每晚汇总美团与堂食营业额，生成三句重点复盘并推送到店长沟通群。</p>
+                <div class="card-meta"><span class="pill warn">钉钉未连接</span></div>
+                <div class="card-foot">
+                  <button class="btn text-link owner-only" onclick="openSkillDrawer()">编辑</button>
+                  <button class="btn" onclick="switchScene('workbench')">在对话中使用</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tab 3: 连接器 -->
+          <div id="pane-connectors">
+            <div id="staff-notice" class="callout info" hidden style="margin-bottom:14px">
+              当前为执行专员视角：团队共享连接器由老板/店长统一管理；你可独立连接个人账号，也可自由创建「仅我可用」的私有连接器。
+            </div>
+            <div class="toolbar">
+              <div class="seg">
+                <button class="active">全部 (4)</button>
+                <button>已连接 (2)</button>
+                <button>仅我可用 (1)</button>
+              </div>
+              <input class="input" style="width:240px" placeholder="搜索连接器名称" />
+            </div>
+            <div class="grid-3">
+              <div class="card">
+                <div class="card-head">
+                  <div class="card-title-wrap">
+                    <div class="icon-box">飞</div>
+                    <div>
+                      <div style="font-weight:600">飞书多维表格</div>
+                      <div class="label">官方内置 · 个人账号授权</div>
+                    </div>
+                  </div>
+                  <span class="pill ok">已连接</span>
+                </div>
+                <p class="card-desc">读取与写入门店线索台账、自动同步每日投放数据与客户跟进进度。</p>
+                <div class="card-meta"><span class="pill mute">已绑：王老板 · 仅你本人可见</span></div>
+                <div class="card-foot">
+                  <span class="subtle mono" style="font-size:12px">6 项能力</span>
+                  <button class="btn" onclick="openConnDrawer('sheet')">管理</button>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-head">
+                  <div class="card-title-wrap">
+                    <div class="icon-box teal">钉</div>
+                    <div>
+                      <div style="font-weight:600">钉钉群与日程</div>
+                      <div class="label">官方内置 · 个人账号授权</div>
+                    </div>
+                  </div>
+                  <span class="pill mute">未连接</span>
+                </div>
+                <p class="card-desc">向指定门店群推送经营简报、创建跟进待办并预约客户回访日程。</p>
+                <div class="card-meta"><span class="pill mute">一键授权 · 免费调用</span></div>
+                <div class="card-foot">
+                  <span class="subtle mono" style="font-size:12px">5 项能力</span>
+                  <button class="btn primary" onclick="switchScene('workbench')">一键连接</button>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-head">
+                  <div class="card-title-wrap">
+                    <div class="icon-box slate">企</div>
+                    <div>
+                      <div style="font-weight:600">企业微信客户库</div>
+                      <div class="label">团队共享 · 全店共享授权</div>
+                    </div>
+                  </div>
+                  <span class="pill ok">已连接</span>
+                </div>
+                <p class="card-desc">查询私域客户标签与消费记录，辅助数字员工在回复前精准识别老客。</p>
+                <div class="card-meta"><span class="pill mute">团队密钥已配置</span></div>
+                <div class="card-foot">
+                  <span class="subtle mono" style="font-size:12px">4 项能力</span>
+                  <button class="btn" onclick="openConnDrawer('crm')">管理</button>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-head">
+                  <div class="card-title-wrap">
+                    <div class="icon-box slate">单</div>
+                    <div>
+                      <div style="font-weight:600">自建 POS 订单查询</div>
+                      <div class="label">仅我可用 · 接口密钥</div>
+                    </div>
+                  </div>
+                  <span class="pill ok">已连接</span>
+                </div>
+                <p class="card-desc">通过自定义接口实时查询当日门店核销单号与退单明细，0 工具点消耗。</p>
+                <div class="card-meta"><span class="pill mute">免费调用（不扣工具点）</span></div>
+                <div class="card-foot">
+                  <span class="subtle mono" style="font-size:12px">2 项能力</span>
+                  <button class="btn" onclick="openConnDrawer('custom')">管理</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 视图 2：商家端 /workbench 对话流原位授权与连接器快选 ==================== -->
+  <div id="view-merchant-workbench" class="app-shell" hidden>
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-mark"></span>灵枢 AI</div>
+      <div>
+        <div class="nav-group-title">核心中枢</div>
+        <button class="nav-item ai-featured active"><span>AI 经营总管家</span><span class="dot-online"></span></button>
+        <button class="nav-item"><span>经营驾驶舱</span></button>
+      </div>
+      <div>
+        <div class="nav-group-title">数字员工与资产</div>
+        <button class="nav-item" onclick="switchScene('agents')"><span>数字员工</span></button>
+        <button class="nav-item"><span>审批中心</span><span class="pill warn mono">2</span></button>
+        <button class="nav-item"><span>知识库</span></button>
+      </div>
+    </aside>
+
+    <div class="main-stage">
+      <div class="stage-card">
+        <div class="topbar">
+          <div style="font-weight:500">同步今日小红书高意向线索到飞书表</div>
+          <div class="muted" style="font-size:12px">工作台遵循零抽屉约束 · 所有授权原位完成</div>
+        </div>
+
+        <div class="page-body" style="display:flex;flex-direction:column;justify-content:space-between;padding:0">
+          <div class="wb-wrap">
+            <div class="user-bubble">把今天小红书刚捕到的 6 条高意向客户线索整理一下，直接写进我的飞书「门店线索总表」。</div>
+
+            <div class="ai-stream">
+              <div>已整理完成 6 条高意向线索（含客户昵称、意向门店、咨询项目与来源链接）。接下来将写入你的飞书多维表格。</div>
+              <div class="step-rail">
+                <div class="step-item"><span class="pill ok">完成</span> 已提取 6 条高意向线索并完成敏感信息脱敏</div>
+                <div class="step-item"><span class="pill info">等待授权</span> 连接「飞书多维表格」写入今日线索记录</div>
+              </div>
+
+              <!-- 卡片态 1：待授权 -->
+              <div id="auth-card-pending" class="a2ui-card">
+                <div class="card-head">
+                  <div class="card-title-wrap">
+                    <div class="icon-box">飞</div>
+                    <div>
+                      <div style="font-weight:600">需要连接「飞书多维表格」</div>
+                      <div class="label">个人账号授权 · 仅你本人可见，不会向团队公开私有文档</div>
+                    </div>
+                  </div>
+                  <span class="pill info">待授权</span>
+                </div>
+                <div style="font-size:13px">为将今日 6 条线索写入表格，需要你授予以下两项最小权限：</div>
+                <ul class="perm-list">
+                  <li>查看你的多维表格列表与字段结构</li>
+                  <li>向你指定的表格新增记录（不含删除权限）</li>
+                </ul>
+                <div class="a2ui-foot">
+                  <span class="subtle" style="font-size:12px">授权完成后自动继续写入，无需重发消息</span>
+                  <div style="display:flex;gap:8px">
+                    <button class="btn" onclick="setAuthState('expired')">暂不授权</button>
+                    <button class="btn primary" onclick="setAuthState('waiting')">一键授权飞书</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 卡片态 2：授权中 -->
+              <div id="auth-card-waiting" class="a2ui-card" hidden>
+                <div class="card-head">
+                  <div class="card-title-wrap">
+                    <div class="icon-box">飞</div>
+                    <div>
+                      <div style="font-weight:600">正在等待完成飞书多维表格授权…</div>
+                      <div class="label">已在新窗口打开飞书授权页，完成后这里会自动继续执行</div>
+                    </div>
+                  </div>
+                  <span class="pill info">授权中</span>
+                </div>
+                <div class="a2ui-foot">
+                  <div style="display:flex;gap:12px;font-size:12px">
+                    <button class="btn text-link" style="padding:0">弹窗被拦截？新窗口打开</button>
+                    <button class="btn text-link" style="padding:0" onclick="setAuthState('done')">已完成，刷新状态</button>
+                  </div>
+                  <button class="btn primary" onclick="setAuthState('done')">模拟回调完成</button>
+                </div>
+              </div>
+
+              <!-- 卡片态 3：原地收敛 + 无感续跑 -->
+              <div id="auth-card-done" hidden style="display:flex;flex-direction:column;gap:10px">
+                <div class="a2ui-converged">
+                  <span>✓ 已完成飞书多维表格授权 · 正在继续执行</span>
+                  <span class="mono" style="font-size:12px">刚刚</span>
+                </div>
+                <div>已将 6 条高意向线索成功写入「门店线索总表」（新增行 <span class="mono">#142 – #147</span>），其中 2 条标注为今日优先回访。</div>
+              </div>
+
+              <!-- 卡片态 4：API Key 行内补齐 -->
+              <div id="auth-card-apikey" class="a2ui-card" hidden>
+                <div class="card-head">
+                  <div class="card-title-wrap">
+                    <div class="icon-box slate">单</div>
+                    <div>
+                      <div style="font-weight:600">需要补充「自建 POS 订单查询」接口密钥</div>
+                      <div class="label">仅我可用 · 密钥加密保存，界面仅脱敏回显</div>
+                    </div>
+                  </div>
+                  <span class="pill warn">缺少密钥</span>
+                </div>
+                <div class="field">
+                  <label class="label">API Key</label>
+                  <input class="input" type="password" value="sk-demo-8f2a9c10" placeholder="请输入目标系统生成的接口密钥" />
+                </div>
+                <div class="a2ui-foot">
+                  <span class="subtle" style="font-size:12px">保存后立即继续执行当前查询</span>
+                  <div style="display:flex;gap:8px">
+                    <button class="btn" onclick="setAuthState('pending')">取消</button>
+                    <button class="btn primary" onclick="setAuthState('done')">保存并继续</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 卡片态 5：无权限缺密钥提醒 -->
+              <div id="auth-card-noperm" class="a2ui-card" hidden>
+                <div class="card-head">
+                  <div class="card-title-wrap">
+                    <div class="icon-box slate">企</div>
+                    <div>
+                      <div style="font-weight:600">无法访问「企业微信客户库」</div>
+                      <div class="label">团队共享 · 需老板或店长配置</div>
+                    </div>
+                  </div>
+                  <span class="pill warn">待配置</span>
+                </div>
+                <div class="callout warn">团队共享连接器「企业微信客户库」尚未配置接口密钥，请联系老板或店长完成配置。</div>
+                <div class="a2ui-foot">
+                  <span class="subtle" style="font-size:12px">配置完成后返回本会话继续即可</span>
+                  <button class="btn primary" onclick="alert('已复制提醒文案到剪贴板')">复制提醒</button>
+                </div>
+              </div>
+
+              <!-- 卡片态 6：402 算力不足前置拦截 -->
+              <div id="auth-card-402" class="a2ui-card" hidden>
+                <div class="card-head">
+                  <div class="card-title-wrap">
+                    <div class="icon-box teal">查</div>
+                    <div>
+                      <div style="font-weight:600">当前算力余额不足</div>
+                      <div class="label">官方收费能力 · 预校验已拦截（未消耗授权步骤）</div>
+                    </div>
+                  </div>
+                  <span class="pill bad">余额不足</span>
+                </div>
+                <div class="callout warn">当前算力余额不足，暂无法调用「企查查企业背调」收费能力（预计消耗 <span class="mono">20</span> 点，当前剩余 <span class="mono">5</span> 点）。</div>
+                <div class="a2ui-foot">
+                  <span class="subtle" style="font-size:12px">充值后可原位重试</span>
+                  <button class="btn primary">前往充值</button>
+                </div>
+              </div>
+
+              <!-- 卡片态 7：24h 已过期终态 -->
+              <div id="auth-card-expired" class="a2ui-card" hidden>
+                <div class="card-head">
+                  <div class="card-title-wrap">
+                    <div class="icon-box">飞</div>
+                    <div>
+                      <div style="font-weight:600">本次授权请求已过期</div>
+                      <div class="label">原请求超过 24 小时未确认，刷新回放已锁定旧按钮</div>
+                    </div>
+                  </div>
+                  <span class="pill mute">已过期</span>
+                </div>
+                <div style="font-size:13px;color:var(--muted)">本次授权请求已过期，重新发起即可继续任务。</div>
+                <div class="a2ui-foot">
+                  <span class="subtle" style="font-size:12px">无需重新描述需求</span>
+                  <button class="btn primary" onclick="setAuthState('waiting')">重新发起授权</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 底部一体化意图输入器 + 左下角连接器快选 -->
+          <div style="max-width:760px;width:100%;margin:0 auto;padding:0 16px 20px">
+            <div class="composer-shell">
+              <div id="composer-override-tags" class="composer-tags" hidden>
+                <span class="pill warn">本会话已屏蔽：企业微信客户库 ×</span>
+              </div>
+              <textarea class="input" style="border:0;height:56px;padding:4px" placeholder="告诉 AI 经营总管家你想完成什么，输入 / 调用技能…"></textarea>
+              <div class="composer-bottom">
+                <div class="composer-tools">
+                  <button id="conn-chip" class="chip-btn" onclick="toggleConnPopover()">连接器 · <span class="mono" id="conn-count">3</span></button>
+                  <button class="chip-btn">/ 技能</button>
+                  <button class="chip-btn">附件</button>
+                  <button class="chip-btn">深度思考</button>
+
+                  <!-- 连接器快选 Popover -->
+                  <div id="conn-popover" class="popover" hidden>
+                    <div style="display:flex;justify-content:space-between;align-items:center">
+                      <span style="font-weight:600;font-size:13px">本会话可用连接器</span>
+                      <span class="pill info">自动发现</span>
+                    </div>
+                    <div class="label">默认由 AI 按需调用已连接系统，可按需临时关闭：</div>
+                    <div class="pop-row">
+                      <div><div style="font-size:13px;font-weight:500">飞书多维表格</div><div class="label">已连接 · 个人账号</div></div>
+                      <button class="switch" aria-checked="true" onclick="toggleSwitch(this, 'sheet')"></button>
+                    </div>
+                    <div class="pop-row">
+                      <div><div style="font-size:13px;font-weight:500">企业微信客户库</div><div class="label">已连接 · 团队共享</div></div>
+                      <button class="switch" aria-checked="true" onclick="toggleSwitch(this, 'crm')"></button>
+                    </div>
+                    <div class="pop-row">
+                      <div><div style="font-size:13px;font-weight:500">自建 POS 订单查询</div><div class="label">已连接 · 仅我可用</div></div>
+                      <button class="switch" aria-checked="true" onclick="toggleSwitch(this, 'pos')"></button>
+                    </div>
+                    <div class="pop-row" style="border-top:1px solid var(--hairline);padding-top:8px">
+                      <div><div style="font-size:13px">钉钉群与日程</div><div class="label">官方推荐 · 未连接</div></div>
+                      <button class="btn text-link" onclick="switchScene('agents')">去连接</button>
+                    </div>
+                    <div style="border-top:1px solid var(--hairline);padding-top:8px;text-align:right">
+                      <button class="btn text-link" onclick="switchScene('agents')">管理全部连接器 →</button>
+                    </div>
+                  </div>
+                </div>
+                <button class="btn primary">发送</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 视图 3：管理端 /connectors 官方连接器与 Skill 2.0 运营台 ==================== -->
+  <div id="view-admin-connectors" class="app-shell admin" hidden>
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-mark"></span>灵枢控制面</div>
+      <div>
+        <div class="nav-group-title">AI 能力与运行</div>
+        <button class="nav-item"><span>模型网关</span></button>
+        <button class="nav-item"><span>知识库</span></button>
+        <button class="nav-item active"><span>插件与连接器</span></button>
+        <button class="nav-item"><span>任务与队列</span></button>
+      </div>
+    </aside>
+
+    <div class="main-stage">
+      <div class="stage-card">
+        <div class="topbar">
+          <div style="font-weight:500">插件与连接器</div>
+          <div class="muted" style="font-size:13px">平台超级管理员</div>
+        </div>
+
+        <div class="page-body">
+          <div class="page-header">
+            <div>
+              <h1 class="h1">插件与连接器</h1>
+              <div class="muted" style="font-size:13px;margin-top:4px">管理平台官方连接器、985 计费项绑定、沙箱试跑与行业 Skill 2.0</div>
+            </div>
+            <button class="btn primary" onclick="openSandboxDrawer()">新建官方连接器</button>
+          </div>
+
+          <div class="tabs">
+            <button class="tab-btn active" id="atab-conn" onclick="switchAdminTab('conn')">官方连接器</button>
+            <button class="tab-btn" id="atab-skill" onclick="switchAdminTab('skill')">平台与行业技能</button>
+          </div>
+
+          <!-- 管理端 Tab 1：官方连接器宽表 -->
+          <div id="apane-conn">
+            <div class="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th class="sticky-left" style="min-width:210px">连接器名称</th>
+                    <th>协议类型</th>
+                    <th>认证模式</th>
+                    <th>已同步工具</th>
+                    <th>985 计费项</th>
+                    <th>状态</th>
+                    <th class="sticky-right">操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr class="row">
+                    <td class="sticky-left">
+                      <div style="font-weight:500">飞书多维表格</div>
+                      <div class="label mono">feishu-bitable · conn_01j8a9</div>
+                    </td>
+                    <td>标准 MCP</td>
+                    <td>个人账号授权</td>
+                    <td class="mono">6</td>
+                    <td>免费调用</td>
+                    <td><span class="pill ok">已启用</span></td>
+                    <td class="sticky-right">
+                      <button class="btn text-link" onclick="openSandboxDrawer()">试跑</button>
+                      <button class="btn text-link">同步</button>
+                      <button class="btn text-link">编辑</button>
+                      <button class="btn danger-outline" onclick="openOfflineModal('飞书多维表格')">紧急下线</button>
+                    </td>
+                  </tr>
+                  <tr class="row">
+                    <td class="sticky-left">
+                      <div style="font-weight:500">企查查企业背调</div>
+                      <div class="label mono">qichacha-biz · conn_01j8b4</div>
+                    </td>
+                    <td>HTTP 接口桥接</td>
+                    <td>平台托管密钥</td>
+                    <td class="mono">3</td>
+                    <td><span class="pill info mono">tool.qichacha.query</span></td>
+                    <td><span class="pill ok">已启用</span></td>
+                    <td class="sticky-right">
+                      <button class="btn text-link" onclick="openSandboxDrawer()">试跑</button>
+                      <button class="btn text-link">同步</button>
+                      <button class="btn text-link">编辑</button>
+                      <button class="btn danger-outline" onclick="openOfflineModal('企查查企业背调')">紧急下线</button>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- 管理端 Tab 2：平台与行业技能 -->
+          <div id="apane-skill" hidden>
+            <div class="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th class="sticky-left" style="min-width:210px">技能名称</th>
+                    <th>层级与行业</th>
+                    <th>关联官方连接器</th>
+                    <th>状态</th>
+                    <th class="sticky-right">操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr class="row">
+                    <td class="sticky-left">
+                      <div style="font-weight:500">高意向线索自动入表</div>
+                      <div class="label mono">skill_lead_to_sheet</div>
+                    </td>
+                    <td>行业精选 · 本地生活</td>
+                    <td><span class="pill info">飞书多维表格</span></td>
+                    <td><span class="pill ok">已启用</span></td>
+                    <td class="sticky-right">
+                      <button class="btn text-link" onclick="openSkillDrawer()">编辑联动</button>
+                      <button class="btn danger-outline">停用</button>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 浮层 1：自定义连接器 3 步居中 Modal 向导 ==================== -->
+  <div id="modal-wizard" class="modal-wrap" hidden>
+    <div class="overlay" onclick="closeAllOverlays()"></div>
+    <div class="modal-box" role="dialog" aria-modal="true">
+      <header>
+        <div class="h2">接入自定义系统</div>
+        <button class="btn ghost" onclick="closeAllOverlays()">关闭</button>
+      </header>
+      <div class="body">
+        <div class="wizard-steps">
+          <div id="ws-1" class="w-step active">1. 导入能力</div>
+          <div id="ws-2" class="w-step">2. 范围与认证</div>
+          <div id="ws-3" class="w-step">3. 测试并启用</div>
+        </div>
+
+        <div id="wizard-step-1" style="display:grid;gap:12px">
+          <div class="seg" style="width:fit-content">
+            <button class="active">粘贴 cURL</button>
+            <button>导入 OpenAPI</button>
+            <button>填写 MCP 地址</button>
+          </div>
+          <div class="field">
+            <label class="label">粘贴示例 cURL 命令（系统将自动提取接口地址、鉴权头与参数结构）</label>
+            <textarea class="input mono">curl -X GET "https://pos.example.com/api/orders?date=2026-12-10" -H "Authorization: Bearer sk_live_xxx"</textarea>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <span class="pill ok">已自动解析出 2 项可读能力</span>
+            <button class="btn">重新解析</button>
+          </div>
+          <div style="border:1px solid var(--hairline);border-radius:8px;padding:10px;display:grid;gap:8px">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <div><strong>查询当日订单明细</strong> <span class="pill mute">只读 · 自动执行</span></div>
+              <span class="label mono">GET /api/orders</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <div><strong>核销团购券码</strong> <span class="pill warn">写入 · 执行前需确认</span></div>
+              <span class="label mono">POST /api/vouchers/redeem</span>
+            </div>
+          </div>
+        </div>
+
+        <div id="wizard-step-2" hidden style="display:grid;gap:12px">
+          <div class="field">
+            <label class="label">连接器中文名称</label>
+            <input class="input" value="自建 POS 订单查询" />
+          </div>
+          <div class="field">
+            <label class="label">可见与使用范围</label>
+            <div style="display:flex;gap:12px">
+              <label style="display:flex;align-items:center;gap:6px"><input type="radio" name="scope" checked /> 仅我可用</label>
+              <label style="display:flex;align-items:center;gap:6px"><input type="radio" name="scope" /> 团队共享（需老板/店长权限）</label>
+            </div>
+          </div>
+          <div class="field">
+            <label class="label">接口密钥（加密保存，自定义连接器免费调用不扣工具点）</label>
+            <input class="input" type="password" value="sk_live_demo_9981" />
+          </div>
+        </div>
+
+        <div id="wizard-step-3" hidden style="display:grid;gap:12px">
+          <div class="callout info">已对「查询当日订单明细」执行真实连通性测试：响应正常，耗时 <span class="mono">184ms</span>，返回 12 条当日订单记录。</div>
+          <details class="acc">
+            <summary>查看脱敏后的测试返回摘要</summary>
+            <pre class="code-fold">{ "status": "ok", "orderCount": 12, "sampleOrderNo": "POS20261210001" }</pre>
+          </details>
+        </div>
+      </div>
+      <footer>
+        <button class="btn" id="wiz-prev" onclick="stepWizard(-1)" hidden>上一步</button>
+        <button class="btn" onclick="closeAllOverlays()">暂存草稿</button>
+        <button class="btn primary" id="wiz-next" onclick="stepWizard(1)">下一步</button>
+      </footer>
+    </div>
+  </div>
+
+  <!-- ==================== 浮层 2：商家端连接器详情 560px 右侧抽屉 ==================== -->
+  <div id="drawer-conn" hidden>
+    <div class="overlay" onclick="closeAllOverlays()"></div>
+    <div class="drawer" style="width:560px;z-index:45">
+      <header>
+        <div>
+          <div class="h2" id="drawer-conn-title">飞书多维表格</div>
+          <div class="label">官方内置 · 个人账号授权 · 已绑定：王老板</div>
+        </div>
+        <button class="btn ghost" onclick="closeAllOverlays()">关闭</button>
+      </header>
+      <div class="body" style="display:flex;flex-direction:column;gap:16px">
+        <div id="drawer-readonly-tip" class="callout info" hidden>由老板/店长统一管理，当前为只读视图。</div>
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:12px;border:1px solid var(--hairline);border-radius:8px">
+          <div>
+            <div style="font-weight:500">账号授权状态</div>
+            <div class="label">最近同步：10 分钟前 · 仅你本人可见</div>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button class="btn">重新授权</button>
+            <button class="btn danger-outline">断开连接</button>
+          </div>
+        </div>
+        <div>
+          <div style="font-weight:600;margin-bottom:8px">能力开关与确认策略</div>
+          <div style="border:1px solid var(--hairline);border-radius:8px;padding:10px;display:grid;gap:10px">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <div><div style="font-size:13px;font-weight:500">读取表格记录</div><div class="label">只读 · 自动执行</div></div>
+              <button class="switch" aria-checked="true" onclick="this.setAttribute('aria-checked', this.getAttribute('aria-checked')==='true'?'false':'true')"></button>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <div><div style="font-size:13px;font-weight:500">新增线索记录</div><div class="label">写入 · 执行前需确认（可在对话流升级自动执行）</div></div>
+              <button class="switch" aria-checked="true" onclick="this.setAttribute('aria-checked', this.getAttribute('aria-checked')==='true'?'false':'true')"></button>
+            </div>
+          </div>
+        </div>
+        <details class="acc">
+          <summary>最近调用记录（近 7 天共 14 次）</summary>
+          <div class="label" style="margin-top:8px">12-10 21:15 · 新增线索记录 · 成功 · <span class="mono">240ms</span></div>
+        </details>
+      </div>
+      <footer>
+        <button class="btn" onclick="closeAllOverlays()">取消</button>
+        <button class="btn primary" onclick="closeAllOverlays()">保存设置</button>
+      </footer>
+    </div>
+  </div>
+
+  <!-- ==================== 浮层 3：租户自建技能极简 4 项抽屉 ==================== -->
+  <div id="drawer-skill" hidden>
+    <div class="overlay" onclick="closeAllOverlays()"></div>
+    <div class="drawer" style="width:520px;z-index:45">
+      <header>
+        <div class="h2">新建门店技能</div>
+        <button class="btn ghost" onclick="closeAllOverlays()">关闭</button>
+      </header>
+      <div class="body" style="display:flex;flex-direction:column;gap:14px">
+        <div class="field">
+          <label class="label">技能名称</label>
+          <input class="input" value="餐饮门店每日闭店播报" placeholder="例如：高意向线索入表" />
+        </div>
+        <div class="field">
+          <label class="label">适用触发场景（一句话）</label>
+          <input class="input" value="每日营业结束后生成三句核心复盘并推送给店长" />
+        </div>
+        <div class="field">
+          <label class="label">操作指令（用自然语言描述步骤与输出格式）</label>
+          <textarea class="input">先拉取当日 POS 订单总额与退单数，总结 3 条经营亮点或异常，最后推送到店长钉钉群。</textarea>
+        </div>
+        <div class="field">
+          <label class="label">需联动的连接器（可视化勾选，无需手写工具编码）</label>
+          <div style="border:1px solid var(--hairline);border-radius:8px;padding:10px;display:grid;gap:8px">
+            <label style="display:flex;justify-content:space-between;align-items:center">
+              <span><input type="checkbox" checked /> 自建 POS 订单查询</span><span class="pill ok">已连接</span>
+            </label>
+            <label style="display:flex;justify-content:space-between;align-items:center">
+              <span><input type="checkbox" checked /> 钉钉群与日程</span><span class="pill warn">未连接 · 去连接</span>
+            </label>
+          </div>
+        </div>
+      </div>
+      <footer>
+        <button class="btn" onclick="closeAllOverlays()">取消</button>
+        <button class="btn primary" onclick="closeAllOverlays()">保存技能</button>
+      </footer>
+    </div>
+  </div>
+
+  <!-- ==================== 浮层 4：管理端 720px 沙箱试跑抽屉 ==================== -->
+  <div id="drawer-sandbox" hidden>
+    <div class="overlay" onclick="closeAllOverlays()"></div>
+    <div class="drawer" style="width:min(720px, 96vw);z-index:45">
+      <header>
+        <div>
+          <div class="h2">沙箱试跑 · 企查查企业背调</div>
+          <div class="label mono">qichacha-biz · 985 计费项：tool.qichacha.query</div>
+        </div>
+        <button class="btn ghost" onclick="closeAllOverlays()">关闭</button>
+      </header>
+      <div class="body">
+        <div class="sandbox-grid">
+          <div class="sandbox-pane">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <strong style="font-size:13px">输入参数</strong>
+              <button class="btn text-link" style="font-size:12px">填入示例</button>
+            </div>
+            <div class="field">
+              <label class="label">选择试跑工具</label>
+              <select class="input"><option>查询企业工商信息 (get_company_profile)</option><option>查询经营风险 (get_risk_summary)</option></select>
+            </div>
+            <div class="field">
+              <label class="label">企业全称或信用代码</label>
+              <input class="input" value="杭州云栖餐饮管理有限公司" />
+            </div>
+            <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)">
+              <input type="checkbox" checked /> 试跑模式（不产生真实计费扣款）
+            </label>
+            <button class="btn primary" style="margin-top:auto">运行试跑</button>
+          </div>
+          <div class="sandbox-pane">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <strong style="font-size:13px">试跑结果</strong>
+              <span class="pill ok">成功 · <span class="mono">312ms</span></span>
+            </div>
+            <div class="callout info">985 预估扣费：<strong class="mono">20 点 / 次</strong>（沙箱试跑已豁免）</div>
+            <div style="background:var(--surface);border:1px solid var(--hairline);border-radius:6px;padding:10px;font-size:13px;display:grid;gap:6px">
+              <div><strong>企业名称</strong>：杭州云栖餐饮管理有限公司</div>
+              <div><strong>经营状态</strong>：存续（在营）</div>
+              <div><strong>风险提示</strong>：近 12 个月无行政处罚记录</div>
+            </div>
+            <details class="acc">
+              <summary>查看原始脱敏响应（研发排障）</summary>
+              <pre class="code-fold">{ "ok": true, "latencyMs": 312, "estimatedPoints": 20 }</pre>
+            </details>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 浮层 5：管理端紧急下线 AlertDialog ==================== -->
+  <div id="modal-offline" class="modal-wrap" hidden>
+    <div class="overlay" onclick="closeAllOverlays()"></div>
+    <div class="modal-box sm" role="alertdialog" aria-modal="true">
+      <header><div class="h2">确认紧急下线？</div></header>
+      <div class="body">
+        <div id="offline-desc" style="font-size:14px">下线后所有正在使用「飞书多维表格」的商家将立即暂停调用该连接器能力，已授权凭证会保留。</div>
+      </div>
+      <footer>
+        <button class="btn" onclick="closeAllOverlays()">取消</button>
+        <button class="btn danger" onclick="closeAllOverlays()">确认紧急下线</button>
+      </footer>
+    </div>
+  </div>
+
+  <!-- ==================== 底部原型状态切换栏 ==================== -->
+  <div class="proto-bar">
+    <span>968 静态原型（未接真实接口）</span>
+    <span class="sep">|</span>
+    <button id="pb-agents" aria-pressed="true" onclick="switchScene('agents')">商家 · 数字员工</button>
+    <button id="pb-staff" aria-pressed="false" onclick="toggleStaffMode()">切换专员只读态</button>
+    <button id="pb-wizard" aria-pressed="false" onclick="openWizard()">自定义连接器向导</button>
+    <span class="sep">|</span>
+    <button id="pb-wb" aria-pressed="false" onclick="switchScene('workbench')">工作台 · 原位授权</button>
+    <button onclick="jumpAuth('waiting')">授权中</button>
+    <button onclick="jumpAuth('done')">收敛续跑</button>
+    <button onclick="jumpAuth('apikey')">补密钥</button>
+    <button onclick="jumpAuth('noperm')">专员无权限</button>
+    <button onclick="jumpAuth('402')">402 算力不足</button>
+    <button onclick="jumpAuth('expired')">24h 过期</button>
+    <span class="sep">|</span>
+    <button id="pb-admin" aria-pressed="false" onclick="switchScene('admin')">管理端 · 连接器</button>
+    <button onclick="switchScene('admin');openSandboxDrawer()">720px 沙箱试跑</button>
+  </div>
+
+  <script>
+    let currentRole = 'owner';
+    let currentTab = 'connectors';
+    let wizardStep = 1;
+    let enabledSet = new Set(['sheet', 'crm', 'pos']);
+
+    function renderHeaderActions() {
+      const wrap = document.getElementById('agents-header-actions');
+      if (currentTab === 'connectors') {
+        wrap.innerHTML = '<button class="btn" onclick="openWizard()">接入自定义系统</button>';
+      } else if (currentTab === 'skills' && currentRole === 'owner') {
+        wrap.innerHTML = '<button class="btn primary" onclick="openSkillDrawer()">新建技能</button>';
+      } else {
+        wrap.innerHTML = '';
+      }
+    }
+
+    function switchScene(scene) {
+      closeAllOverlays();
+      document.getElementById('view-merchant-agents').hidden = scene !== 'agents';
+      document.getElementById('view-merchant-workbench').hidden = scene !== 'workbench';
+      document.getElementById('view-admin-connectors').hidden = scene !== 'admin';
+      document.getElementById('pb-agents').setAttribute('aria-pressed', String(scene === 'agents'));
+      document.getElementById('pb-wb').setAttribute('aria-pressed', String(scene === 'workbench'));
+      document.getElementById('pb-admin').setAttribute('aria-pressed', String(scene === 'admin'));
+      renderHeaderActions();
+    }
+
+    function switchAgentsTab(tab) {
+      currentTab = tab;
+      ['experts', 'skills', 'connectors'].forEach(t => {
+        document.getElementById('tab-' + t).classList.toggle('active', t === tab);
+        document.getElementById('pane-' + t).hidden = t !== tab;
+      });
+      renderHeaderActions();
+    }
+
+    function toggleStaffMode() {
+      switchScene('agents');
+      currentRole = currentRole === 'owner' ? 'staff' : 'owner';
+      document.getElementById('role-badge').textContent = currentRole === 'owner' ? '当前视角：老板' : '当前视角：执行专员';
+      document.getElementById('staff-notice').hidden = currentRole === 'owner';
+      document.getElementById('pb-staff').setAttribute('aria-pressed', String(currentRole === 'staff'));
+      document.querySelectorAll('.owner-only').forEach(el => el.hidden = currentRole !== 'owner');
+      renderHeaderActions();
+    }
+
+    function closeAllOverlays() {
+      ['modal-wizard', 'drawer-conn', 'drawer-skill', 'drawer-sandbox', 'modal-offline'].forEach(id => {
+        document.getElementById(id).hidden = true;
+      });
+    }
+
+    function openWizard() {
+      switchScene('agents');
+      wizardStep = 1;
+      updateWizardUI();
+      document.getElementById('modal-wizard').hidden = false;
+    }
+
+    function stepWizard(delta) {
+      wizardStep = Math.min(3, Math.max(1, wizardStep + delta));
+      if (delta > 0 && wizardStep === 3 && document.getElementById('wiz-next').textContent === '启用并完成') {
+        closeAllOverlays();
+        return;
+      }
+      updateWizardUI();
+    }
+
+    function updateWizardUI() {
+      [1, 2, 3].forEach(i => {
+        document.getElementById('wizard-step-' + i).hidden = i !== wizardStep;
+        const el = document.getElementById('ws-' + i);
+        el.className = 'w-step' + (i === wizardStep ? ' active' : i < wizardStep ? ' done' : '');
+      });
+      document.getElementById('wiz-prev').hidden = wizardStep === 1;
+      document.getElementById('wiz-next').textContent = wizardStep === 3 ? '启用并完成' : '下一步';
+    }
+
+    function openConnDrawer(kind) {
+      const titles = { sheet: '飞书多维表格', crm: '企业微信客户库', custom: '自建 POS 订单查询' };
+      document.getElementById('drawer-conn-title').textContent = titles[kind] || '连接器详情';
+      document.getElementById('drawer-readonly-tip').hidden = !(kind === 'crm' && currentRole === 'staff');
+      document.getElementById('drawer-conn').hidden = false;
+    }
+
+    function openSkillDrawer() { document.getElementById('drawer-skill').hidden = false; }
+    function openSandboxDrawer() { document.getElementById('drawer-sandbox').hidden = false; }
+    function openOfflineModal(name) {
+      document.getElementById('offline-desc').textContent = '下线后所有正在使用「' + name + '」的商家将立即暂停调用该连接器能力，已授权凭证会保留。';
+      document.getElementById('modal-offline').hidden = false;
+    }
+
+    function setAuthState(state) {
+      ['pending', 'waiting', 'done', 'apikey', 'noperm', '402', 'expired'].forEach(s => {
+        document.getElementById('auth-card-' + s).hidden = s !== state;
+      });
+    }
+
+    function jumpAuth(state) {
+      switchScene('workbench');
+      setAuthState(state);
+    }
+
+    function toggleConnPopover() {
+      const pop = document.getElementById('conn-popover');
+      const chip = document.getElementById('conn-chip');
+      pop.hidden = !pop.hidden;
+      chip.classList.toggle('active', !pop.hidden);
+    }
+
+    function toggleSwitch(btn, key) {
+      const next = btn.getAttribute('aria-checked') !== 'true';
+      btn.setAttribute('aria-checked', String(next));
+      if (next) enabledSet.add(key); else enabledSet.delete(key);
+      document.getElementById('conn-count').textContent = String(enabledSet.size);
+      document.getElementById('composer-override-tags').hidden = enabledSet.size === 3;
+    }
+
+    function switchAdminTab(tab) {
+      document.getElementById('atab-conn').classList.toggle('active', tab === 'conn');
+      document.getElementById('atab-skill').classList.toggle('active', tab === 'skill');
+      document.getElementById('apane-conn').hidden = tab !== 'conn';
+      document.getElementById('apane-skill').hidden = tab !== 'skill';
+    }
+
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeAllOverlays(); });
+    renderHeaderActions();
+  </script>
+</body>
+</html>

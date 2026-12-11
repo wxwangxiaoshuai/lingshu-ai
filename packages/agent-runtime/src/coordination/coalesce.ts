@@ -1,9 +1,11 @@
 import type { A2UIUserAction, AgentRunId, AgentThinkingMode, FileId, TraceId, UserId, UserRole } from '@lingshu/shared';
-import type { HitlResumeContext } from '../core/hitl-types.js';
+import type { AuthResumeContext, HitlResumeContext } from '../core/hitl-types.js';
 
 /** 排队等待合并或独占续跑的消息载荷（序列化存入 Redis LIST） */
 export interface QueuedMessagePayload {
-  readonly kind?: 'USER_MESSAGE' | 'HITL_RESUME';
+  readonly kind?: 'USER_MESSAGE' | 'HITL_RESUME' | 'AUTH_RESUME';
+  readonly resumeRunId?: AgentRunId;
+  readonly authResumeContext?: AuthResumeContext;
   readonly idempotencyKey: string;
   readonly triggeredBy: UserId;
   /** 保留入队发起人/审批人角色，杜绝交接继承旧 Run 角色 */
@@ -12,6 +14,7 @@ export interface QueuedMessagePayload {
   readonly content: string;
   readonly fileIds: readonly FileId[];
   readonly selectedSkillCodes?: readonly string[];
+  readonly selectedConnectorIds?: readonly string[];
   readonly a2uiAction?: A2UIUserAction;
   readonly thinkingMode: AgentThinkingMode;
   readonly enqueuedAtIso: string;
@@ -27,6 +30,7 @@ export interface CoalescedRunInput {
   readonly content: string;
   readonly fileIds: readonly FileId[];
   readonly selectedSkillCodes?: readonly string[];
+  readonly selectedConnectorIds?: readonly string[];
   readonly a2uiAction?: A2UIUserAction;
   readonly thinkingMode: AgentThinkingMode;
   readonly coalescedMessageCount: number;
@@ -55,8 +59,15 @@ export function coalesceQueuedMessages(
   const mergedSkillCodes: string[] = [];
   let lastA2uiAction: A2UIUserAction | undefined;
   let thinkingMode: AgentThinkingMode = 'AUTO';
+  let connectorScope: readonly string[] | undefined;
 
   for (const item of items) {
+    // 合并消息使用各显式范围的交集，任何一条消息的屏蔽都不能被合并放宽。
+    const allowed = item.selectedConnectorIds;
+    if (allowed) {
+      const ids = new Set(allowed);
+      connectorScope = connectorScope ? connectorScope.filter((id) => ids.has(id)) : [...ids];
+    }
     if (item.thinkingMode === 'DEEP') {
       thinkingMode = 'DEEP';
     }
@@ -86,6 +97,7 @@ export function coalesceQueuedMessages(
       .filter(Boolean)
       .join('\n'),
     fileIds: mergedFileIds,
+    ...(connectorScope ? { selectedConnectorIds: connectorScope } : {}),
     ...(mergedSkillCodes.length > 0 ? { selectedSkillCodes: mergedSkillCodes } : {}),
     ...(lastA2uiAction ? { a2uiAction: lastA2uiAction } : {}),
     thinkingMode,

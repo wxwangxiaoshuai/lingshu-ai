@@ -203,6 +203,18 @@ export interface ConnectorAuthRequestDto {
 }
 
 /** 外部工具调用审计记录 DTO */
+export interface ConnectorSandboxResultDto {
+  readonly ok: boolean;
+  readonly dryRun: boolean;
+  readonly durationMs: number;
+  readonly responseBytes: number;
+  readonly responsePreview: string;
+  readonly responseTruncated: boolean;
+  readonly chargedPoints: number;
+  readonly estimatedPoints: number;
+  readonly meterKey: string | null;
+}
+
 export interface ConnectorAuditDto {
   readonly id: ConnectorAuditId;
   readonly connectorId: ConnectorId;
@@ -225,4 +237,54 @@ export interface ConnectorAuditDto {
   readonly chargedPoints: number;
   readonly errorCode: string | null;
   readonly createdAt: string;
+}
+
+/** 连接器归属范围人话中文标签（SSOT，禁止前端重复硬编码或暴露裸枚举） */
+export const CONNECTOR_OWNER_SCOPE_LABELS: Readonly<Record<ConnectorOwnerScope, string>> = {
+  PLATFORM: '官方内置',
+  TENANT: '团队共享',
+  USER: '仅我可用',
+};
+
+/** 连接器认证作用域人话中文标签 */
+export const CONNECTOR_AUTH_SCOPE_LABELS: Readonly<Record<ConnectorAuthScope, string>> = {
+  NONE: '无需授权',
+  PLATFORM_SHARED: '平台托管授权',
+  TENANT_SHARED: '全店共享授权',
+  USER_PERSONAL: '个人账号授权',
+};
+
+/** 连接器传输协议人话中文标签 */
+export const CONNECTOR_TRANSPORT_LABELS: Readonly<Record<ConnectorTransportType, string>> = {
+  NATIVE: '内置能力',
+  MCP_STREAMABLE_HTTP: '标准 MCP',
+  MCP_SSE: '标准 MCP',
+  HTTP_BRIDGE: 'HTTP 接口桥接',
+  DESKTOP_BRIDGE: '桌面端桥接',
+};
+
+/** 连接器状态人话中文标签 */
+export const CONNECTOR_STATUS_LABELS: Readonly<Record<ConnectorStatus, string>> = {
+  ACTIVE: '已启用',
+  DISABLED: '已停用 / 草稿',
+  SUSPENDED_BY_PLATFORM: '平台维护中',
+};
+
+/** 工具确认级别（HITL）人话中文标签 */
+export const CONNECTOR_HITL_LABELS: Readonly<Record<HitlLevel, string>> = {
+  L1_AUTO: '自动执行',
+  L2_INLINE_CONFIRM: '执行前需确认',
+  L3_STRONG_APPROVAL: '强审批（不可降级）',
+};
+
+/** 双端 OAuth 同域回调广播频道与纯消息契约（零 DOM 依赖，避免 apps/* 互引） */
+export const OAUTH_BROADCAST_CHANNEL = 'lingshu_oauth_callback';
+
+export interface OAuthCallbackMessage {
+  readonly type: 'CONNECTOR_OAUTH_RESULT';
+  readonly trustDomain: 'merchant' | 'admin';
+  readonly state: string;
+  readonly status: 'AUTHORIZED' | 'DENIED';
+  readonly resumeRunId?: string | null;
+  readonly errorMessage?: string | null;
 }

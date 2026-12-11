@@ -1,8 +1,11 @@
-import type { AgentSessionDetailDto, AgentSessionDto, FileId, SessionId, StoreId, UserId } from '@lingshu/shared';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { AgentRunId, AgentSessionDetailDto, AgentSessionDto, FileId, SessionId, StoreId, UserId } from '@lingshu/shared';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { merchantAgentApi } from '../../api/agent-api';
+import { merchantCapabilityApi } from '../../api/capability-api';
+import * as runSse from '../../api/sse-stream';
+import { useWorkbenchController } from './useWorkbenchController';
 import { MerchantApiError } from '../../api-client';
 import { MerchantSessionProvider } from '../../session/merchant-session';
 import { WorkbenchPage } from '../WorkbenchPage';
@@ -111,6 +114,66 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+  });
+
+  it.each(['OAuth', 'API Key'])('968：%s 完成后不接管另一个会话的输出', async (mode) => {
+    const source = makeMockSession();
+    const other = makeMockSession({ id: 'sess_2' as SessionId, title: '第二个会话' });
+    const otherRunId = 'run_other' as AgentRunId;
+    vi.spyOn(merchantAgentApi, 'listSessions').mockResolvedValue({
+      items: [source, other], nextCursor: null, hasMore: false,
+    });
+    vi.spyOn(merchantAgentApi, 'listSkills').mockResolvedValue({ items: [] });
+    vi.spyOn(merchantCapabilityApi, 'listConnectors').mockResolvedValue({ items: [] });
+    vi.spyOn(merchantAgentApi, 'getSessionDetail').mockImplementation(async (id) => ({
+      ...(id === source.id ? source : other),
+      activeRunId: id === other.id ? otherRunId : null,
+      messages: [],
+    }));
+    const consume = vi.spyOn(runSse, 'consumeAgentRunSse').mockResolvedValue(undefined);
+    const { result } = renderHook(() => useWorkbenchController({
+      currentStoreId: source.storeId as StoreId, onRefreshPendingBadge: async () => {},
+    }));
+    await act(async () => result.current.selectSession(source.id));
+    const request = { connectorId: 'conn_fixture', authRequestId: 'cauth_fixture' };
+    let complete: () => void;
+    let pending: Promise<unknown> | undefined;
+    if (mode === 'OAuth') {
+      vi.spyOn(window, 'open').mockReturnValue(null);
+      vi.spyOn(merchantCapabilityApi, 'authorizeOAuth').mockResolvedValue({
+        authorizeUrl: 'https://oauth.example.com/auth?state=state_a', state: 'state_a',
+      });
+      await act(async () => {
+        await result.current.directApiHandlers['connector.oauth_start'](request);
+      });
+      expect(result.current.oauthFallbackUrl).toBe('https://oauth.example.com/auth?state=state_a');
+      complete = () => window.dispatchEvent(new MessageEvent('message', {
+        origin: window.location.origin,
+        data: {
+          type: 'CONNECTOR_OAUTH_RESULT', trustDomain: 'merchant',
+          state: 'state_a', status: 'AUTHORIZED', resumeRunId: 'run_source',
+        },
+      }));
+    } else {
+      let resolveKey!: (value: { status: 'AUTHORIZED'; resumeRunId: string }) => void;
+      const completion = new Promise<{ status: 'AUTHORIZED'; resumeRunId: string }>((resolve) => {
+        resolveKey = resolve;
+      });
+      vi.spyOn(merchantCapabilityApi, 'upsertCredential').mockResolvedValue({ maskedHint: null });
+      vi.spyOn(merchantCapabilityApi, 'completeApiKeyAuthRequest').mockReturnValue(completion);
+      pending = result.current.directApiHandlers['connector.complete_key']({
+        ...request, secret: { apiKey: 'test_fixture_key' },
+      });
+      complete = () => resolveKey({ status: 'AUTHORIZED', resumeRunId: 'run_source' });
+    }
+
+    await act(async () => result.current.selectSession(other.id));
+    expect(result.current.oauthFallbackUrl).toBeUndefined();
+    await act(async () => { complete(); await pending; });
+    expect(result.current.streaming?.runId).toBe(otherRunId);
+    expect(result.current.unreadSessionIds.has(source.id)).toBe(true);
+    expect(consume).toHaveBeenCalledTimes(1);
+    expect(consume.mock.calls[0]?.[0].signal?.aborted).toBe(false);
   });
 
   it('P0-1：携带 ?sessionId= 进入工作台时仅加载 1 次会话详情，不触发无限重拉循环', async () => {
@@ -246,5 +309,120 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
     // 验证 FileId 类型引用保持完整
     const _unusedCheck: FileId | null = null;
     expect(_unusedCheck).toBeNull();
+  });
+
+  it('968 T5：工作台左下角连接器快选默认不传 selectedConnectorIds，屏蔽后展示范围胶囊并透传剩余 IDs', async () => {
+    const session = makeMockSession({ id: 'sess_conn' as SessionId });
+    vi.spyOn(merchantAgentApi, 'listSessions').mockResolvedValue({ items: [], nextCursor: null, hasMore: false });
+    vi.spyOn(merchantAgentApi, 'listSkills').mockResolvedValue({ items: [] });
+    vi.spyOn(merchantAgentApi, 'createSession').mockResolvedValue(session);
+    vi.spyOn(merchantCapabilityApi, 'listConnectors').mockResolvedValue({
+      items: [
+        {
+          id: 'conn_a' as never,
+          ownerScope: 'PLATFORM',
+          ownerUserId: null,
+          slug: 'crm_a',
+          name: '官方客户系统',
+          description: '客户管理',
+          icon: null,
+          category: 'crm',
+          transportType: 'NATIVE',
+          endpointConfig: {},
+          authScope: 'NONE',
+          authType: 'NONE',
+          authConfig: {},
+          status: 'ACTIVE',
+          toolsSnapshot: [],
+          toolCount: 1,
+          toolsSyncedAt: null,
+          installedEnabled: true,
+          toolOverrides: {},
+          credentialStatus: 'NONE',
+          credentialMaskedHint: null,
+          createdAt: '2026-12-10T00:00:00.000Z',
+          updatedAt: '2026-12-10T00:00:00.000Z',
+        },
+        {
+          id: 'conn_b' as never,
+          ownerScope: 'TENANT',
+          ownerUserId: null,
+          slug: 'erp_b',
+          name: '门店进销存',
+          description: '库存查询',
+          icon: null,
+          category: 'erp',
+          transportType: 'HTTP_BRIDGE',
+          endpointConfig: {},
+          authScope: 'TENANT_SHARED',
+          authType: 'API_KEY',
+          authConfig: {},
+          status: 'ACTIVE',
+          toolsSnapshot: [],
+          toolCount: 1,
+          toolsSyncedAt: null,
+          installedEnabled: true,
+          toolOverrides: {},
+          credentialStatus: 'CONFIGURED',
+          credentialMaskedHint: 'sk-••••99',
+          createdAt: '2026-12-10T00:00:00.000Z',
+          updatedAt: '2026-12-10T00:00:00.000Z',
+        },
+      ],
+    });
+    const sendSpy = vi
+      .spyOn(merchantAgentApi, 'sendMessage')
+      .mockResolvedValue({ mode: 'QUEUED', activeRunId: 'run_conn_1' as never, queuePosition: 1 });
+
+    render(
+      <MemoryRouter initialEntries={['/workbench']}>
+        <MerchantSessionProvider
+          initialOverride={{
+            user: { id: 'usr_owner' as UserId, name: '王总', role: 'tenant_owner' },
+            tenant: {
+              id: 'tn_01' as never,
+              name: '灵枢测试店',
+              status: 'ACTIVE',
+              isFrozen: false,
+              planCode: 'PRO',
+              planName: '专业版',
+              creditBalance: 500,
+              telecomBalanceMicros: 0,
+              entitlementKeys: [],
+            },
+            stores: [{ id: 'st_01' as StoreId, name: '静安旗舰店' }],
+            pendingApprovalCount: 0,
+          }}
+        >
+          <WorkbenchPage />
+        </MerchantSessionProvider>
+      </MemoryRouter>,
+    );
+
+    const pickerBtn = await screen.findByRole('button', { name: '选择本轮可用连接器' });
+    await waitFor(() => expect(pickerBtn.textContent).toContain('2'));
+    expect(screen.queryByText(/限定 .* 个连接器/)).toBeNull();
+
+    // 默认发送不传 selectedConnectorIds
+    fireEvent.change(screen.getByLabelText('输入经营目标'), { target: { value: '查一下今日数据' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await waitFor(() => expect(sendSpy).toHaveBeenCalledTimes(1));
+    expect(sendSpy.mock.calls[0]?.[1]).not.toHaveProperty('selectedConnectorIds');
+
+    // 结束当前流式态，准备测试自定义连接器范围发送
+    vi.spyOn(merchantAgentApi, 'cancelRun').mockResolvedValue({ runId: 'run_conn_1' as never, status: 'CANCELLED' });
+    vi.spyOn(merchantAgentApi, 'getSessionDetail').mockResolvedValue({ ...session, activeRunId: null, messages: [] });
+    fireEvent.click(await screen.findByRole('button', { name: '停止生成' }));
+
+    // 打开快选 Popover 屏蔽「门店进销存」
+    fireEvent.click(screen.getByRole('button', { name: '选择本轮可用连接器' }));
+    const erpSwitch = await screen.findByRole('switch', { name: '本轮启用门店进销存' });
+    fireEvent.click(erpSwitch);
+
+    expect(await screen.findByText('限定 1 个连接器')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('输入经营目标'), { target: { value: '仅查客户系统' } });
+    fireEvent.click(await screen.findByRole('button', { name: '发送' }));
+    await waitFor(() => expect(sendSpy).toHaveBeenCalledTimes(2));
+    expect(sendSpy.mock.calls[1]?.[1]).toMatchObject({ selectedConnectorIds: ['conn_a'] });
   });
 });

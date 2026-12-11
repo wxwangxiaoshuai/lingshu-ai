@@ -18,7 +18,13 @@ describe('a2ui-actions & agent-labels', () => {
       'DIRECT_API',
       'HITL_DECISION',
     ]);
-    expect(A2UI_DIRECT_API_KEYS).toEqual(['compliance.rewrite', 'compliance.check']);
+    expect(A2UI_DIRECT_API_KEYS).toEqual([
+      'compliance.rewrite',
+      'compliance.check',
+      'connector.oauth_start',
+      'connector.complete_key',
+      'connector.auth_cancel',
+    ]);
   });
 
   it('站内路由白名单拦截外链、脚本与越界路径', () => {

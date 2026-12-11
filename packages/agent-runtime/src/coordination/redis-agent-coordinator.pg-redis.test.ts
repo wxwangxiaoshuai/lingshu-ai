@@ -193,6 +193,47 @@ describe('RedisAgentCoordinator real Redis Lua integration (T4 / AC-02 / AC-03 /
     }
   });
 
+  it('授权续跑独占原子交接，沿用 OAuth 回调返回的运行 ID', async () => {
+    const sessionId = IdFactory.session();
+    const original = IdFactory.agentRun();
+    const resumed = IdFactory.agentRun();
+    const queued = { tenantId, sessionId, policy: 'QUEUE_COALESCE' as const };
+    await coordinator.acquireOrEnqueue({
+      ...queued, candidateRunId: original, payload: makePayload('开始授权', 'auth-original'),
+    });
+    const authPayload = {
+      ...makePayload('', 'auth-resume'), kind: 'AUTH_RESUME' as const, resumeRunId: resumed,
+    };
+    const auth = await coordinator.acquireOrEnqueue({
+      ...queued, candidateRunId: resumed, payload: authPayload,
+    });
+    expect(auth.outcome).toBe('QUEUED');
+    await coordinator.acquireOrEnqueue({
+      ...queued, candidateRunId: IdFactory.agentRun(), payload: makePayload('后续消息', 'auth-after'),
+    });
+    const handoff = await coordinator.finishOrDequeue({
+      tenantId, sessionId, currentRunId: original, nextRunId: IdFactory.agentRun(),
+    });
+    expect(handoff).toEqual({ outcome: 'COALESCE_NEXT', nextRunId: resumed, items: [authPayload] });
+    expect(await coordinator.verifySessionLockOwner(tenantId, sessionId, resumed)).toBe(true);
+    const next = IdFactory.agentRun();
+    const after = await coordinator.finishOrDequeue({
+      tenantId, sessionId, currentRunId: resumed, nextRunId: next,
+    });
+    expect(after).toMatchObject({ outcome: 'COALESCE_NEXT', nextRunId: next, items: [{ content: '后续消息' }] });
+  });
+
+  it('保留排队消息显式的连接器范围，并取交集防止合并放宽屏蔽', () => {
+    const first = IdFactory.agentRun();
+    const next = IdFactory.agentRun();
+    const a = { ...makePayload('A', 'scope-a'), selectedConnectorIds: ['conn_alpha', 'conn_shared'] };
+    const b = { ...makePayload('B', 'scope-b'), selectedConnectorIds: ['conn_beta', 'conn_shared'] };
+    const automatic = makePayload('C', 'scope-c');
+    expect(coalesceQueuedMessages(first, next, [automatic, a, b]).selectedConnectorIds).toEqual(['conn_shared']);
+    expect(coalesceQueuedMessages(first, next, [a, { ...b, selectedConnectorIds: [] }]).selectedConnectorIds).toEqual([]);
+    expect(coalesceQueuedMessages(first, next, [automatic]).selectedConnectorIds).toBeUndefined();
+  });
+
   it('deduplicates fileIds in coalesceQueuedMessages', () => {
     const f1 = IdFactory.file() as FileId;
     const f2 = IdFactory.file() as FileId;

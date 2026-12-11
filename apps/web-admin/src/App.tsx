@@ -13,6 +13,8 @@ import { LlmGatewayPage } from './pages/llm-gateway/LlmGatewayPage';
 import { AdminKbPage } from './pages/kb/AdminKbPage';
 import { AdminJobsPage } from './pages/jobs/AdminJobsPage';
 import { AdminCompliancePage } from './pages/compliance/AdminCompliancePage';
+import { AdminConnectorsPage } from './pages/connectors/AdminConnectorsPage';
+import { AdminOAuthCallbackPage } from './pages/connectors/AdminOAuthCallbackPage';
 import { AdminForbiddenPage, AdminNotFoundPage, AdminRouteGuard } from './router/route-guard';
 import { ADMIN_ALL_ROUTES } from './router/routes';
 
@@ -42,6 +44,7 @@ export function App() {
       <AppToaster />
       <Routes>
         <Route path="/login" element={<AdminLoginPage />} />
+        <Route path="/connectors/oauth/callback" element={<AdminOAuthCallbackPage />} />
         {GalleryPage ? (
           <Route path="/ui-preview" element={<Suspense fallback={null}><GalleryPage /></Suspense>} />
         ) : null}
@@ -119,6 +122,15 @@ export function App() {
             element={
               <AdminRouteGuard requiredPermissions={['admin.kb.read']}>
                 <AdminKbPage />
+              </AdminRouteGuard>
+            }
+          />
+
+          <Route
+            path="/connectors"
+            element={
+              <AdminRouteGuard requiredPermissions={['admin.agent.read']}>
+                <AdminConnectorsPage />
               </AdminRouteGuard>
             }
           />

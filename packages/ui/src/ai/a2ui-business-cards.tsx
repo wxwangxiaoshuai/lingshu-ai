@@ -14,6 +14,7 @@ import { StatusBadge } from '../tag.js';
 import { resolveBindableString, resolveJsonPointer } from './a2ui-basic-primitives.js';
 import { registerA2UIBusinessCard } from './a2ui-renderer.js';
 import { ComplianceRewriteCard, type ComplianceFieldDraft } from './compliance-rewrite-card.js';
+import { ConnectorAuthCard, type ConnectorAuthCardProps } from './connector-auth-card.js';
 import { HitlApprovalCard } from './hitl-approval-card.js';
 import { LiquidActionButton, LiquidSurfaceFrame } from './liquid-action-button.js';
 
@@ -329,7 +330,35 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
       );
     },
   });
+
+  // 8. connector_auth：对话流原位连接器授权卡（优先消费实时 updateDataModel 写入的 dataModel.status）
+  registerA2UIBusinessCard('connector_auth', {
+    allowedActionKinds: ['DIRECT_API', 'INSPECT_NAV', 'LOCAL_UI', 'AGENT_CONTINUE'],
+    render: ({ component, dataModel, readonlyMode }) => {
+      const p = component.props;
+      const liveStatus = typeof dataModel.status === 'string' ? dataModel.status : undefined;
+      const status = (liveStatus ?? p.status ?? 'PENDING') as ConnectorAuthCardProps['status'];
+      return (
+        <ConnectorAuthCard
+          authRequestId={String(p.authRequestId ?? '')}
+          connectorId={String(p.connectorId ?? '')}
+          connectorName={String(p.connectorName ?? '')}
+          authMode={(p.authMode as ConnectorAuthCardProps['authMode']) ?? 'OAUTH_2_1'}
+          authScope={p.authScope as ConnectorAuthCardProps['authScope']}
+          canConfigureInPlace={Boolean(p.canConfigureInPlace)}
+          requestedScopes={Array.isArray(p.requestedScopes) ? p.requestedScopes.map(String) : []}
+          status={status}
+          expiresAt={String(p.expiresAt ?? '')}
+          summary={String(p.summary ?? '')}
+          creditInsufficient={Boolean(p.creditInsufficient)}
+          requiredPoints={typeof p.requiredPoints === 'number' ? p.requiredPoints : undefined}
+          availablePoints={typeof p.availablePoints === 'number' ? p.availablePoints : undefined}
+          readonlyMode={readonlyMode}
+        />
+      );
+    },
+  });
 }
 
-// 模块加载即完成内置 7 张业务卡注册
+// 模块加载即完成内置 8 张业务卡注册
 ensureDefaultA2UIBusinessCardsRegistered();

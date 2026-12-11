@@ -296,7 +296,12 @@ export function WorkbenchAssistantTurn({
 }
 
 export interface IntentComposerShellProps {
-  readonly capsules?: readonly { readonly id: string; readonly label: string; readonly kind: 'skill' | 'file'; readonly onRemove: () => void }[];
+  readonly capsules?: readonly {
+    readonly id: string;
+    readonly label: string;
+    readonly kind: 'skill' | 'file' | 'connector';
+    readonly onRemove: () => void;
+  }[];
   readonly slashMenu?: ReactNode;
   readonly inputSlot: ReactNode;
   readonly leadingSlot?: ReactNode;
@@ -343,7 +348,11 @@ export function IntentComposerShell({
               key={cap.id}
               className={cn(
                 'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-caption font-medium',
-                cap.kind === 'skill' ? 'bg-brand-soft text-brand' : 'bg-surface-subtle text-content',
+                cap.kind === 'skill'
+                  ? 'bg-brand-soft text-brand'
+                  : cap.kind === 'connector'
+                    ? 'bg-brand-soft/60 text-brand'
+                    : 'bg-surface-subtle text-content',
               )}
             >
               <span className="max-w-44 truncate">{cap.label}</span>

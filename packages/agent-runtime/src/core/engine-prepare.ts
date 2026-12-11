@@ -145,7 +145,7 @@ export async function prepareRunContext(deps: {
     deps.tenantProfile.getProfile(input.ctx.tenantId, input.ctx.storeId),
     deps.attachmentResolver.resolve(input.ctx, effectiveFileIds),
     allowExternal && deps.capabilityProvider
-      ? deps.capabilityProvider.buildCatalogSummary(input.ctx).catch(() => '')
+      ? deps.capabilityProvider.buildCatalogSummary(input.ctx, input.selectedConnectorIds).catch(() => '')
       : Promise.resolve(''),
   ]);
   if (connectorCatalogSummary) {
@@ -159,7 +159,7 @@ export async function prepareRunContext(deps: {
   // 若用户显式勾选连接器，首轮直接预挂载其工具 Schema 至 runToolSession 与 availableTools
   if (allowExternal && deps.capabilityProvider && input.selectedConnectorIds?.length) {
     const preMounted = await deps.capabilityProvider
-      .resolveConnectorTools(input.ctx, input.selectedConnectorIds)
+      .resolveConnectorTools(input.ctx, input.selectedConnectorIds, input.selectedConnectorIds)
       .catch(() => ({ tools: [], missingConnectors: [] }));
     if (preMounted.tools.length > 0) {
       mountDynamicToolsIntoRun(pluginCtx, preMounted.tools);

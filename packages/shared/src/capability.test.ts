@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   AGENT_TURN_END_REASONS,
+  CONNECTOR_AUTH_SCOPE_LABELS,
+  CONNECTOR_HITL_LABELS,
+  CONNECTOR_OWNER_SCOPE_LABELS,
+  CONNECTOR_STATUS_LABELS,
+  CONNECTOR_TRANSPORT_LABELS,
   ConnectorAuditIdSchema,
   ConnectorAuthRequestIdSchema,
   ConnectorCredentialIdSchema,
@@ -8,6 +13,7 @@ import {
   ConnectorInstallIdSchema,
   hasPermission,
   IdFactory,
+  OAUTH_BROADCAST_CHANNEL,
   RedisKeys,
   type TenantId,
   validateA2UIMessage,
@@ -157,5 +163,49 @@ describe('capability shared contracts (T1)', () => {
     expect(RedisKeys.capabilityOAuthState(tid, 'st_1')).toBe('ls:tn_demo01:capability:oauth_state:st_1');
     expect(RedisKeys.capabilityAuthReqLock(tid, 'cauth_1')).toBe('ls:tn_demo01:capability:auth_req_lock:cauth_1');
     expect(RedisKeys.capabilityCredRefreshLock(tid, 'ccred_1')).toBe('ls:tn_demo01:capability:cred_refresh:ccred_1');
+  });
+
+  it('exports human-readable Chinese labels and optional connector_auth degradation props', () => {
+    expect(CONNECTOR_OWNER_SCOPE_LABELS.PLATFORM).toBe('官方内置');
+    expect(CONNECTOR_OWNER_SCOPE_LABELS.TENANT).toBe('团队共享');
+    expect(CONNECTOR_OWNER_SCOPE_LABELS.USER).toBe('仅我可用');
+    expect(CONNECTOR_AUTH_SCOPE_LABELS.USER_PERSONAL).toBe('个人账号授权');
+    expect(CONNECTOR_TRANSPORT_LABELS.MCP_STREAMABLE_HTTP).toBe('标准 MCP');
+    expect(CONNECTOR_STATUS_LABELS.DISABLED).toBe('已停用 / 草稿');
+    expect(CONNECTOR_HITL_LABELS.L2_INLINE_CONFIRM).toBe('执行前需确认');
+    expect(OAUTH_BROADCAST_CHANNEL).toBe('lingshu_oauth_callback');
+
+    const withOptionalDegrade = validateA2UIMessage(
+      {
+        version: '1.0',
+        updateComponents: {
+          surfaceId: 'sfc_cauth_123456',
+          components: [
+            {
+              id: 'cauth_cauth_123456',
+              component: 'connector_auth',
+              props: {
+                authRequestId: 'cauth_123456',
+                connectorId: 'conn_123456',
+                connectorName: '飞鸽 CRM',
+                authMode: 'OAUTH_2_1',
+                authScope: 'USER_PERSONAL',
+                canConfigureInPlace: false,
+                requestedScopes: ['orders:read'],
+                status: 'PENDING',
+                expiresAt: '2026-12-11T10:00:00.000Z',
+                summary: '需要授权读取订单列表',
+                creditInsufficient: true,
+                requiredPoints: 30,
+                availablePoints: 10,
+                resumeRunId: 'run_resume_1',
+              },
+            },
+          ],
+        },
+      },
+      { allowServerBusinessCatalog: true },
+    );
+    expect(withOptionalDegrade.ok).toBe(true);
   });
 });

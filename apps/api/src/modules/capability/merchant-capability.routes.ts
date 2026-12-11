@@ -52,6 +52,7 @@ const CreateMerchantConnectorSchema = z.object({
   authConfig: z.record(z.unknown()).default({}),
   httpTools: z.array(z.record(z.unknown())).max(100).optional(),
   skipDiscovery: z.boolean().optional(),
+  initialStatus: z.literal('DISABLED').optional(),
 });
 
 const UpdateMerchantConnectorSchema = z.object({
@@ -188,12 +189,33 @@ export function registerMerchantCapabilityRoutes(
     return reply.code(200).send(ApiResult.ok({ items }, req.traceId));
   });
 
+  app.get('/connectors/auth-requests/:authRequestId', { preHandler: [chatReadAuth] }, async (req, reply) => {
+    const { authRequestId } = parseOrThrow(z.object({ authRequestId: ConnectorAuthRequestIdSchema }), req.params);
+    const ctx = req.tenantContext!;
+    const row = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+      capabilityAuthRequestRepository.findById(tx, ctx.tenantId, authRequestId),
+    );
+    if (!row || row.userId !== ctx.userId) throw AppError.notFound('授权请求不存在');
+    const data = { status: row.status, resumeRunId: row.resumeRunId };
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
   app.post(
     '/connectors/auth-requests/:authRequestId/complete-key',
     { preHandler: [chatWriteAuth] },
     async (req, reply) => {
       const { authRequestId } = parseOrThrow(z.object({ authRequestId: ConnectorAuthRequestIdSchema }), req.params);
       const data = await deps.capability.oauth21Service.completeApiKeyAuthRequest(req.tenantContext!, authRequestId);
+      return reply.code(200).send(ApiResult.ok(data, req.traceId));
+    },
+  );
+
+  app.post(
+    '/connectors/auth-requests/:authRequestId/cancel',
+    { preHandler: [chatWriteAuth] },
+    async (req, reply) => {
+      const { authRequestId } = parseOrThrow(z.object({ authRequestId: ConnectorAuthRequestIdSchema }), req.params);
+      const data = await deps.capability.oauth21Service.cancelAuthRequest(req.tenantContext!, authRequestId);
       return reply.code(200).send(ApiResult.ok(data, req.traceId));
     },
   );
@@ -289,6 +311,12 @@ export function registerMerchantCapabilityRoutes(
       extraScopes: body.extraScopes,
     });
     return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.post('/connectors/:id/probe', { preHandler: [chatWriteAuth] }, async (req, reply) => {
+    const { id } = parseOrThrow(z.object({ id: ConnectorIdSchema }), req.params);
+    await deps.capability.connectorService.probeDraftConnector(req.tenantContext!, id);
+    return reply.code(200).send(ApiResult.ok({ ok: true }, req.traceId));
   });
 
   app.post('/connectors/:id/sandbox-run', { preHandler: [chatWriteAuth] }, async (req, reply) => {

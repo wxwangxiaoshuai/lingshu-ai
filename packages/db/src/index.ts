@@ -45,3 +45,4 @@ export * from './repositories/capability-audit.repo.js';
 export * from './seeds/compliance.seed.js';
 export * from './seeds/model-runtime.seed.js';
 export * from './seeds/agent-presets.seed.js';
+export * from './testing/capability-fixture-cleanup.js';

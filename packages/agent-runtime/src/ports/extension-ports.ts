@@ -160,15 +160,17 @@ export interface TenantProfilePort {
 
 /** 能力中台动态连接器与工具解析窄端口（D1 / NFR-05：替代旧 McpToolProvider，零外部协议耦合） */
 export interface CapabilityProviderPort {
-  buildCatalogSummary(ctx: TenantContext): Promise<string>;
+  buildCatalogSummary(ctx: TenantContext, allowedConnectorIds?: readonly string[]): Promise<string>;
   resolveConnectorTools(
     ctx: TenantContext,
     connectorIdsOrSlugs: readonly string[],
+    allowedConnectorIds?: readonly string[],
   ): Promise<{ readonly tools: readonly ToolSpec[]; readonly missingConnectors: readonly string[] }>;
   resolveToolsForSkill(
     ctx: TenantContext,
     requiredConnectors: readonly string[],
     requiredTools: readonly string[],
+    allowedConnectorIds?: readonly string[],
   ): Promise<{ readonly tools: readonly ToolSpec[]; readonly missingConnectors: readonly string[] }>;
   resolveSingleTool(ctx: TenantContext, connectorId: string, rawToolName: string): Promise<ToolSpec | null>;
 }

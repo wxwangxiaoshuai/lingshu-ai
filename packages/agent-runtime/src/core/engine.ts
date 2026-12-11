@@ -89,7 +89,14 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
   const tenantProfile = deps.tenantProfile ?? createFallbackTenantProfilePort();
   const pluginPipeline = new AgentPluginPipeline(deps.plugins ?? []);
 
-  async function executeRun(input: ExecuteAgentRunInput): Promise<ExecuteAgentRunResult> {
+  async function executeRun(dispatchInput: ExecuteAgentRunInput): Promise<ExecuteAgentRunResult> {
+    // 挂起恢复沿用发起轮的范围，空数组仍表示禁用全部外部工具。
+    const input = {
+      ...dispatchInput,
+      selectedConnectorIds: dispatchInput.authResumeContext?.checkpointRef?.selectedConnectorIds
+        ?? dispatchInput.resumeContext?.selectedConnectorIds
+        ?? dispatchInput.selectedConnectorIds,
+    };
     const startedAtMs = Date.now();
     const agentCode = input.agentCode ?? AGENT_KERNEL_INVARIANTS.DEFAULT_AGENT_CODE;
     const preset = await presetResolver.resolve(input.ctx, agentCode, { pinnedVersion: input.presetVersion });

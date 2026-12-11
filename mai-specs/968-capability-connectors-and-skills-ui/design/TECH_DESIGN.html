@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>专家·技能·连接器双端工作台与对话流原位授权 UI 技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#sec-arch">整体架构</a>
+        <a href="#sec-contracts">契约与数据结构</a>
+        <a href="#sec-flow">授权与续跑流程</a>
+        <a href="#sec-modules">模块职责与边界</a>
+        <a href="#sec-code">变更清单与核心代码</a>
+        <a href="#sec-summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">专家·技能·连接器双端工作台与对话流原位授权 UI</h1>
+          <p class="hero-lead">零新增数据表、零新增第三方依赖：复用能力中台底座与多会话工作台，交付商家端「数字员工」三 Tab 工作台、对话流原位授权闭环、全档位自定义连接器向导，以及管理端官方连接器运营与 720px 沙箱试跑台。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 560 220" width="100%" height="220" role="img" aria-label="双端工作台与对话流原位授权架构关系图">
+              <rect x="14" y="18" width="160" height="72" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.6"/>
+              <text x="94" y="46" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">商家端 /agents</text>
+              <text x="94" y="68" text-anchor="middle" font-size="11" fill="var(--doc-muted)">数字员工 · 技能库 · 连接器</text>
+
+              <rect x="14" y="122" width="160" height="78" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.6"/>
+              <text x="94" y="150" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">商家端 /workbench</text>
+              <text x="94" y="172" text-anchor="middle" font-size="11" fill="var(--doc-muted)">快选 Popover + 原位授权卡</text>
+
+              <rect x="206" y="44" width="148" height="132" rx="12" fill="none" stroke="var(--doc-text)" stroke-width="1.4" stroke-dasharray="5 4"/>
+              <text x="280" y="76" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">SSOT 契约与封闭 UI</text>
+              <text x="280" y="102" text-anchor="middle" font-size="11" fill="var(--doc-muted)">3 个 DIRECT_API 白名单</text>
+              <text x="280" y="122" text-anchor="middle" font-size="11" fill="var(--doc-muted)">ConnectorAuthCard (7 态)</text>
+              <text x="280" y="142" text-anchor="middle" font-size="11" fill="var(--doc-muted)">同域 OAuth 回调 + 2s 轮询</text>
+              <text x="280" y="162" text-anchor="middle" font-size="11" fill="var(--doc-brand)">零抽屉 · 零直调网络</text>
+
+              <rect x="386" y="18" width="160" height="72" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.6"/>
+              <text x="466" y="46" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">管理端 /connectors</text>
+              <text x="466" y="68" text-anchor="middle" font-size="11" fill="var(--doc-muted)">官方运营 · 720px 沙箱 · Skill</text>
+
+              <rect x="386" y="122" width="160" height="78" rx="10" fill="none" stroke="var(--doc-text)" stroke-width="1.4"/>
+              <text x="466" y="150" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">能力中台 API</text>
+              <text x="466" y="172" text-anchor="middle" font-size="11" fill="var(--doc-muted)">复用既有路由 + 补齐取消终态</text>
+
+              <path d="M174 54 L206 84" stroke="var(--doc-brand)" stroke-width="1.5" fill="none"/>
+              <path d="M174 160 L206 136" stroke="var(--doc-brand)" stroke-width="1.5" fill="none"/>
+              <path d="M354 84 L386 54" stroke="var(--doc-brand)" stroke-width="1.5" fill="none"/>
+              <path d="M354 136 L386 160" stroke="var(--doc-brand)" stroke-width="1.5" fill="none"/>
+            </svg>
+          </div>
+          <figcaption>双端 UI 统一复用既有能力中台与封闭式 A2UI 五类动作契约</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="sec-arch">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>最大复用与零迁移</strong>：完全复用既有连接器、凭证保险箱、OAuth 2.1、Skill 2.0、多会话工作台与计费目录后端接口，仅补齐 1 个授权请求取消终态接口、统一 <code>connector_auth</code> 实时帧 <code>surfaceId</code> 为 <code>sfc_${authRequestId}</code> 并修正 OAuth 回调默认地址。</li>
+            <li><strong>视觉与交互硬红线</strong>：唯一 Token 真源 <code>packages/ui/src/tokens.css</code>，彻底零紫色，业务层只写布局类、零原生表单控件；工作台零抽屉、A2UI 业务卡零直调网络与 <code>window.open</code>；所有业务对象主展示人类可读中文名。</li>
+            <li><strong>全档位自助与分级权限</strong>：全套餐档位均可使用居中弹窗 3 步自定义连接器向导；个人私有连接器与个人态凭证向全员开放，团队共享连接器/凭证与自建技能严格限老板/店长权限。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>跨包模块边界与单向依赖关系</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart TB
+    accTitle: 跨包模块边界与单向依赖关系
+    subgraph Shared["packages/shared（SSOT 契约增量）"]
+      S1["a2ui-actions.ts&lt;br/&gt;3 个 DIRECT_API 白名单键"]
+      S2["a2ui-catalog.ts&lt;br/&gt;connector_auth 可选降级字段"]
+      S3["capability.ts&lt;br/&gt;人话中文显示名映射"]
+    end
+    subgraph UI["packages/ui/src/ai（零副作用封闭组件）"]
+      U1["ConnectorAuthCard&lt;br/&gt;7 态单卡 · 零 fetch / 零 window.open"]
+      U2["a2ui-business-cards.tsx&lt;br/&gt;注册 connector_auth"]
+    end
+    subgraph Merchant["apps/web-merchant"]
+      M1["/agents 三 Tab 工作台"]
+      M2["CustomConnectorWizardModal&lt;br/&gt;居中 Modal 3 步向导"]
+      M3["/workbench 快选 Popover&lt;br/&gt;+ 宿主 OAuth/轮询/SSE 续跑"]
+      M4["/connectors/oauth/callback&lt;br/&gt;商家端同域回调页"]
+    end
+    subgraph Admin["apps/web-admin"]
+      A1["/connectors 双 Tab 运营台"]
+      A2["ConnectorSandboxDrawer&lt;br/&gt;720px 左右双栏沙箱"]
+      A3["/connectors/oauth/callback&lt;br/&gt;管理端同域回调页"]
+    end
+    subgraph API["apps/api + capability-hub + job-worker"]
+      B1["既有连接器/技能/计费路由"]
+      B2["新增 POST /connectors/auth-requests/:id/cancel"]
+      B3["统一 surfaceId=sfc_{authRequestId} + 对齐回调路由"]
+    end
+    Shared --&gt; UI
+    Shared --&gt; Merchant
+    Shared --&gt; Admin
+    UI --&gt; Merchant
+    UI --&gt; Admin
+    Merchant --&gt; API
+    Admin --&gt; API</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-contracts">
+          <h2><span data-icon="database" aria-hidden="true"></span>契约与数据结构增量</h2>
+          <p>本次无数据库表结构或迁移变更，仅在 <code>@lingshu/shared</code> 做向后兼容的契约增量，并新增 1 个后端取消终态接口。</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>契约位置</th>
+                  <th>字段 / 枚举 / 路由</th>
+                  <th>语义与约束</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>a2ui-actions.ts</code></td>
+                  <td><code>connector.oauth_start</code><br><code>connector.complete_key</code><br><code>connector.auth_cancel</code></td>
+                  <td>登记到 <code>A2UI_DIRECT_API_KEYS</code> 白名单；仅限 <code>lingshu.business</code> 服务端卡片触发，由工作台宿主 Adapter 托管弹窗、轮询与续跑。</td>
+                </tr>
+                <tr>
+                  <td><code>a2ui-catalog.ts</code></td>
+                  <td><code>authScope?</code> / <code>creditInsufficient?</code><br><code>requiredPoints?</code> / <code>availablePoints?</code><br><code>resumeRunId?</code></td>
+                  <td>向 <code>connector_auth</code> Props 增补可选字段，完全向后兼容历史会话快照；<code>creditInsufficient</code> 满足 402 算力不足最前置拦截。</td>
+                </tr>
+                <tr>
+                  <td><code>capability.ts</code></td>
+                  <td><code>CONNECTOR_*_LABELS</code><br><code>OAuthCallbackMessage</code></td>
+                  <td>统一维护人话中文显示名（<code>DISABLED</code> → <code>已停用 / 草稿</code>）及 OAuth 跨窗广播纯类型契约（双端独立实现弹窗，严禁跨 <code>apps/*</code> 互引）。</td>
+                </tr>
+                <tr>
+                  <td>后端补丁与协议对齐</td>
+                  <td><code>POST .../auth-requests/:authRequestId/cancel</code><br><code>surfaceId = sfc_${authRequestId}</code></td>
+                  <td>权限 <code>workspace.chat</code>；强校验租户与发起人归属，原子落库 <code>DENIED</code>；同时将 <code>runtime-bridge</code>、<code>capability.module</code> 与 <code>capability-auth-expire</code> 三处 <code>surfaceId</code> 统一为合法 <code>sfc_</code> 前缀，前端优先消费 <code>dataModel.status</code>。</td>
+                </tr>
+                <tr>
+                  <td>环境变量默认修正</td>
+                  <td><code>CAPABILITY_OAUTH_MERCHANT_CALLBACK_URL</code><br><code>CAPABILITY_OAUTH_ADMIN_CALLBACK_URL</code></td>
+                  <td>开发环境默认值对齐前端同域 SPA 回调页 <code>/connectors/oauth/callback</code>（原值直指后端 JSON 接口）。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>对话流原位授权与无感续跑流程</h2>
+          <p>授权卡片严禁直调网络或 <code>window.open</code>。宿主在用户点击同步帧先占空白弹窗避免浏览器拦截，拿到授权地址并启动后台双通道/轮询监听后<strong>立即返回</strong> <code>{ status: 'PENDING', popupBlocked, state }</code>，避免阻塞按钮 <code>busy</code> 态；外部回调落入前端同域页，等待登录态就绪后单次换票并广播结果，宿主后台收到终态或 SSE <code>updateDataModel</code>（<code>surfaceId = sfc_${authRequestId}</code>）后自动续跑并原地收敛卡片。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>OAuth 2.1 非阻塞受控弹窗、双通道回调与 2s 轮询兜底续跑时序</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+    accTitle: OAuth 2.1 非阻塞受控弹窗与无感续跑时序
+    autonumber
+    participant Card as ConnectorAuthCard（零网络）
+    participant Host as 工作台宿主 Dispatcher
+    participant API as 后端能力中台
+    participant Popup as 外部 OAuth → 同域回调页
+
+    Card-&gt;&gt;Host: DIRECT_API: connector.oauth_start (mode=open)
+    Note over Host: 同步帧先 window.open('about:blank') 占位
+    Host-&gt;&gt;API: POST /connectors/:id/oauth/authorize
+    API--&gt;&gt;Host: { authorizeUrl, state }
+    Host-&gt;&gt;Popup: popup.location.href = authorizeUrl
+    Host--&gt;&gt;Card: 立即 resolve { status: PENDING, popupBlocked }
+    Note over Card: 立即切「授权中」呼吸态，拦截时即时暴露新窗口打开与刷新按钮
+    par 宿主后台双通道监听（不阻塞按钮）
+      Popup-&gt;&gt;API: 登录态就绪后单次 GET /connectors/oauth/callback
+      API--&gt;&gt;Popup: { status: AUTHORIZED, resumeRunId }
+      Popup--&gt;&gt;Host: BroadcastChannel + opener.postMessage（同源校验）
+    and 宿主后台 2s 轮询兜底（上限 10 分钟）
+      loop 每 2 秒直至终态
+        Host-&gt;&gt;API: GET /connectors/auth-requests
+        API--&gt;&gt;Host: 命中终态与 resumeRunId
+      end
+    end
+    Note over Host,API: 同步推送 updateDataModel(surfaceId=sfc_{authRequestId}, /status=AUTHORIZED)
+    Host-&gt;&gt;API: subscribeRun(sessionId, resumeRunId) 或 refreshSessionDetail
+    Note over Card: 消费 dataModel.status / 回放态，原地收敛为单行绿标</pre>
+            </details>
+          </figure>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>ConnectorAuthCard 7 种卡片态与最前置拦截分支</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart LR
+    accTitle: ConnectorAuthCard 7 种状态分支
+    Start["渲染 connector_auth"] --&gt; Q402{"402 算力不足?"}
+    Q402 --&gt;|是| S402["算力不足态&lt;br/&gt;INSPECT_NAV 前往充值"]
+    Q402 --&gt;|否| QTerm{"已终态或超 24h?"}
+    QTerm --&gt;|AUTHORIZED| SDone["收敛绿标&lt;br/&gt;正在继续执行"]
+    QTerm --&gt;|DENIED| SCancel["灰色终态&lt;br/&gt;已取消授权"]
+    QTerm --&gt;|EXPIRED| SExp["已过期态&lt;br/&gt;重新发起授权"]
+    QTerm --&gt;|PENDING| QMode{"认证模式?"}
+    QMode --&gt;|OAuth / Step-Up| SOAuth["一键授权 → 授权中呼吸态&lt;br/&gt;附新窗口打开与刷新状态兜底"]
+    QMode --&gt;|API Key 有权限| SKey["卡片内原位填密钥&lt;br/&gt;提交后立即清空并续跑"]
+    QMode --&gt;|API Key 无权限| SNoPerm["展示温和提示&lt;br/&gt;LOCAL_UI 一键复制提醒"]</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-modules">
+          <h2><span data-icon="module" aria-hidden="true"></span>模块职责与关键设计取舍</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>模块</th>
+                  <th>核心职责与交互要点</th>
+                  <th>权限与安全护栏</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>packages/ui/src/ai</code><br><code>ConnectorAuthCard</code></td>
+                  <td>基于 <code>LiquidSurfaceFrame</code>（增补可选 <code>convergedTone</code>，<code>DENIED</code> 态用中性灰图标）+ <code>LiquidActionButton</code> 实现 7 态单卡；优先消费 <code>dataModel.status</code>；402 预检复用既有 <code>credit_insufficient</code> 卡，本卡 <code>onError</code> 命中 402 时兜底本地切态。</td>
+                  <td>严禁 <code>fetch</code> / <code>apiClient</code> / <code>window.open</code> / <code>Drawer</code>；密码输入框提交后立即清空，绝不落盘。</td>
+                </tr>
+                <tr>
+                  <td>商家端 <code>/agents</code><br>「数字员工」三 Tab</td>
+                  <td>侧栏精简为「数字员工」，挂载 <code>CommandPalette</code> 支持 <code>⌘K</code> 快捷跳三 Tab；3 列卡片网格 + 560px 连接器治理抽屉（审计面板按权限显隐并展开懒加载）+ 520px 租户极简 4 项技能抽屉。</td>
+                  <td>执行专员对官方/团队连接器保持只读且不调 <code>/audits</code> 避免 403；租户新建技能自动生成内部 <code>skillCode</code>，不暴露研发字段。</td>
+                </tr>
+                <tr>
+                  <td>商家端 3 步自定义向导<br><code>CustomConnectorWizardModal</code></td>
+                  <td>居中 <code>Modal size="lg"</code>：步骤 1 解析 cURL/OpenAPI/MCP 生成可读工具列表 → 步骤 2 选归属与认证（自动生成合规 <code>slug</code> 并隐藏）→ 步骤 3 连通测试，启用直接 <code>POST</code>，暂存草稿先 <code>POST</code> 再 <code>PATCH status='DISABLED'</code>。</td>
+                  <td>全套餐档位放行不拦截；无 <code>connector.manage</code> 权限时锁定「仅我可用」并附说明。</td>
+                </tr>
+                <tr>
+                  <td>商家端 <code>/workbench</code><br>快选器与宿主协调器</td>
+                  <td>扩展 <code>IntentComposerShell</code> 胶囊类型支持 <code>'connector'</code>；左下角挂接轻量 Popover（默认自动发现），仅显式固定/屏蔽时展示紧凑胶囊并透传 <code>selectedConnectorIds</code>。</td>
+                  <td>双端独立实现弹窗协调器（严禁跨 <code>apps/*</code> 互引）；同域回调页先校验登录态再以模块级 <code>state</code> 幂等锁单次换票。</td>
+                </tr>
+                <tr>
+                  <td>管理端 <code>/connectors</code><br>运营台与 720px 沙箱</td>
+                  <td>双 Tab（官方连接器 / 平台与行业技能）；首列 <code>sticky: 'left'</code> 展示中文名 + 次行等宽 ID，操作列 <code>sticky: 'right'</code> 文字按钮；720px 左右双栏沙箱支持 Schema 表单与 JSON 精调切换，原始响应折叠于 <code>Accordion</code>。</td>
+                  <td>读写按 <code>admin.agent.read</code> / <code>admin.agent.manage</code> 隔离；紧急下线强制 <code>AlertDialog</code> 二次确认；无 <code>admin.pricing.manage</code> 拉取计费目录 403 时优雅降级为手填校验。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件清单与核心代码设计</h2>
+          <pre><code class="language-diff">! packages/shared/src/a2ui-actions.ts                         # 白名单新增 connector.oauth_start / complete_key / auth_cancel
+! packages/shared/src/a2ui-catalog.ts                         # connector_auth 补可选 402/归属字段（向后兼容）
+! packages/shared/src/capability.ts                           # 新增人话中文标签映射与 OAuthCallbackMessage 纯类型
+! packages/capability-hub/src/services/oauth21.service.ts     # 新增 cancelAuthRequest 幂等终态方法
+! packages/capability-hub/src/services/runtime-bridge.service.ts # buildConnectorAuthCard 统一 surfaceId=sfc_{authRequestId}
+! apps/api/src/modules/capability/merchant-capability.routes.ts  # 注册 POST /connectors/auth-requests/:authRequestId/cancel
+! apps/api/src/modules/capability/capability.module.ts        # 统一 publishAuthCardStatus surfaceId + 修正回调默认地址
+! apps/job-worker/src/handlers/capability-auth-expire.handler.ts # 过期广播同步统一 surfaceId=sfc_{row.id}
++ packages/ui/src/ai/connector-auth-card.tsx                  # 7 态原位授权卡（零副作用，402 兜底切态）
+! packages/ui/src/ai/liquid-action-button.tsx                 # LiquidSurfaceFrame 增补可选 convergedTone
+! packages/ui/src/ai/a2ui-business-cards.tsx                  # 注册 connector_auth 并优先消费 dataModel.status
+! packages/ui/src/ai/workbench-primitives.tsx                 # IntentComposerShell capsules.kind 扩展支持 'connector'
+! packages/ui/src/index.tsx                                   # 导出 ConnectorAuthCard
+! apps/web-admin/src/gallery/registry.ts                      # 画廊登记 ConnectorAuthCard（门禁 U5）
++ apps/web-merchant/src/api/capability-api.ts                 # 商家端连接器 API 客户端
++ apps/web-merchant/src/pages/agents/oauth-popup.ts           # 商家端非阻塞弹窗 + 双通道 + 2s 轮询协调器
++ apps/web-merchant/src/pages/agents/ConnectorOAuthCallbackPage.tsx # 商家端同域回调页（含登录态守卫）
++ apps/web-merchant/src/pages/agents/AgentsWorkspacePage.tsx  # 数字员工/技能库/连接器三 Tab 与抽屉/向导
++ apps/web-merchant/src/pages/workbench/ConnectorQuickPicker.tsx    # 工作台左下角连接器快选 Popover
+! apps/web-merchant/src/pages/workbench/useWorkbenchController.ts   # 透传 selectedConnectorIds 与非阻塞 DirectApiHandler
+! apps/web-merchant/src/pages/WorkbenchPage.tsx               # 衔接连接器快选胶囊与状态
+! apps/web-merchant/src/router/routes.tsx                     # 侧栏定名「数字员工」
+! apps/web-merchant/src/layout/MerchantAppShell.tsx           # 挂载 CommandPalette 支持 ⌘K 直达三 Tab
++ apps/web-admin/src/api/capability-api.ts                    # 管理端连接器与 Skill 2.0 API 客户端
++ apps/web-admin/src/pages/connectors/admin-oauth-popup.ts    # 管理端独立轻量弹窗协调器（零跨 app 引用）
++ apps/web-admin/src/pages/connectors/AdminConnectorsPage.tsx # 官方连接器运营台、720px 沙箱与 Skill 2.0 管理
++ apps/web-admin/src/pages/connectors/AdminOAuthCallbackPage.tsx    # 管理端同域回调页（含登录态守卫）
+! apps/web-admin/src/router/routes.tsx                        # 激活 /connectors 并对齐 admin.agent.read 权限</code></pre>
+
+          <div data-tabs>
+            <div role="tablist" aria-label="核心代码设计片段">
+              <button type="button" role="tab" aria-selected="true">状态机判定（拟议代码）</button>
+              <button type="button" role="tab" aria-selected="false">OAuth 弹窗与防重（拟议代码）</button>
+              <button type="button" role="tab" aria-selected="false">授权取消后端补丁（拟议代码）</button>
+            </div>
+            <div role="tabpanel">
+              <pre><code class="language-typescript">// [拟议代码] packages/ui/src/ai/connector-auth-card.tsx
+export function resolveEffectiveAuthStatus(
+  propsStatus: 'PENDING' | 'AUTHORIZED' | 'EXPIRED' | 'DENIED',
+  expiresAt: string,
+  localPhase: 'IDLE' | 'AUTHORIZING' | 'AUTHORIZED' | 'DENIED' | 'EXPIRED',
+  nowMs = Date.now(),
+): 'PENDING' | 'AUTHORIZING' | 'AUTHORIZED' | 'DENIED' | 'EXPIRED' {
+  // 终态优先，保证刷新回放绝不复活按钮
+  if (propsStatus === 'AUTHORIZED' || localPhase === 'AUTHORIZED') return 'AUTHORIZED';
+  if (propsStatus === 'DENIED' || localPhase === 'DENIED') return 'DENIED';
+  if (propsStatus === 'EXPIRED' || localPhase === 'EXPIRED') return 'EXPIRED';
+  const expMs = Date.parse(expiresAt);
+  if (Number.isFinite(expMs) && expMs &lt;= nowMs) return 'EXPIRED';
+  return localPhase === 'AUTHORIZING' ? 'AUTHORIZING' : 'PENDING';
+}</code></pre>
+            </div>
+            <div role="tabpanel" hidden>
+              <pre><code class="language-typescript">// [拟议代码] apps/web-merchant/src/pages/agents/oauth-popup.ts
+// 1. 同步帧占空白弹窗防浏览器拦截；2. 同源校验 + BroadcastChannel + 2s 轮询幂等收口
+const popup = window.open('about:blank', 'lingshu_oauth_popup', 'width=560,height=680,resizable=yes');
+const { authorizeUrl, state } = await opts.authorize();
+if (popup &amp;&amp; !popup.closed) {
+  popup.location.href = authorizeUrl;
+  popup.focus();
+}
+
+// 回调页单次换票幂等锁（防 React 19 StrictMode 双挂载二次消费一次性 state）
+const inflightCallbackMap = new Map&lt;string, Promise&lt;{ status: 'AUTHORIZED' | 'DENIED'; resumeRunId?: string }&gt;&gt;();
+export function exchangeOAuthCodeOnce(state: string, exec: () =&gt; Promise&lt;{ status: 'AUTHORIZED' | 'DENIED'; resumeRunId?: string }&gt;) {
+  const existing = inflightCallbackMap.get(state);
+  if (existing) return existing;
+  const p = exec();
+  inflightCallbackMap.set(state, p);
+  return p;
+}</code></pre>
+            </div>
+            <div role="tabpanel" hidden>
+              <pre><code class="language-typescript">// [拟议代码] packages/capability-hub/src/services/oauth21.service.ts
+async cancelAuthRequest(ctx: TenantContext, authRequestId: ConnectorAuthRequestId) {
+  const existing = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =&gt;
+    capabilityAuthRequestRepository.findById(tx, ctx.tenantId, authRequestId),
+  );
+  if (!existing) throw AppError.notFound('授权请求不存在');
+  if (existing.userId !== ctx.userId) throw AppError.forbidden('仅授权发起人可取消该授权请求');
+  if (existing.status !== 'PENDING') return { status: existing.status };
+
+  const updated = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =&gt;
+    capabilityAuthRequestRepository.markTerminalIfPending(tx, ctx.tenantId, authRequestId, 'DENIED', 'USER_CANCELLED'),
+  );
+  if (updated &amp;&amp; deps.publishAuthCardStatus) {
+    await deps.publishAuthCardStatus({
+      tenantId: ctx.tenantId, sessionId: updated.sessionId as SessionId,
+      runId: updated.runId as AgentRunId, authRequestId, status: 'DENIED',
+    }).catch(() =&gt; undefined);
+  }
+  return { status: updated ? 'DENIED' : existing.status };
+}</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="sec-summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案在零数据库变更与零新增第三方依赖的前提下，完成了能力中台向双端交互层的闭环承接：通过将 <code>connector_auth</code> 严格收口至五类动作白名单与同域双通道/轮询协调器，既守住了工作台零抽屉与组件零副作用红线，又解决了弹窗拦截、402 前置拦截、StrictMode 双挂载与刷新回放终态等真实工程风险。部署时只需先上线前端同域回调路由再切换 OAuth 回调环境变量，即可平滑交付。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

@@ -27,6 +27,7 @@ export const HitlResumeContextSchema = z.object({
   decision: z.enum(['APPROVED', 'APPROVED_WITH_EDITS', 'REJECTED']),
   toolName: z.string().min(1).optional(),
   toolCallId: z.string().min(1).optional(),
+  selectedConnectorIds: z.array(z.string().min(1)).max(20).optional(),
   connectorId: z.string().min(1).optional(),
   rawToolName: z.string().min(1).optional(),
   effectiveArgs: z.record(z.unknown()).optional(),

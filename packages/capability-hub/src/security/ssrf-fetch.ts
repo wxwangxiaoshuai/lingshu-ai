@@ -161,6 +161,7 @@ export function createSsrfSafeFetch(opts: SsrfSafeFetchOptions): typeof fetch {
     for (let hop = 0; hop <= maxRedirects; hop += 1) {
       const parsedUrl = assertSafeRemoteUrl(currentUrl, opts.allowLocalhostDev);
       const res = await sendSingleHopRequest(parsedUrl, currentInit, safeLookup, bodyBuffer, defaultTimeoutMs);
+      if (currentInit.redirect === 'manual') return res;
       if (res.status >= 300 && res.status < 400) {
         const location = res.headers.get('location');
         if (!location) return res;

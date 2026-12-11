@@ -19,6 +19,7 @@ export type RunCancelReason = 'USER_ABORTED' | 'ADMIN_KILLED';
 /** HITL 挂起检查点引用（含动态连接器治理快照，供审批改稿与禁个人态代批校验 P0-1/P1-3） */
 export interface HitlCheckpointRef {
   readonly archiveVersion: number;
+  readonly selectedConnectorIds?: readonly string[];
   readonly stepIndex: number;
   readonly toolCallId: string;
   readonly complianceChannel?: ComplianceChannel;
@@ -33,6 +34,7 @@ export interface HitlCheckpointRef {
 /** 审批裁决后派发给 Worker 的 Resume 上下文（无状态跨实例续跑协议） */
 export interface HitlResumeContext {
   readonly approvalId: HitlApprovalId;
+  readonly selectedConnectorIds?: readonly string[];
   readonly actionType: string;
   readonly decision: 'APPROVED' | 'APPROVED_WITH_EDITS' | 'REJECTED';
   readonly toolName?: string;

@@ -15,6 +15,7 @@ import {
   type ConnectorId,
   type ConnectorOwnerScope,
   type ConnectorStatus,
+  type ConnectorSandboxResultDto,
   type ConnectorToolOverrideItem,
   type ConnectorToolSnapshot,
   type ConnectorTransportType,
@@ -88,6 +89,7 @@ export interface CreateConnectorParams {
   readonly authConfig?: Record<string, unknown>;
   readonly httpTools?: readonly Partial<ConnectorToolSnapshot>[];
   readonly skipDiscovery?: boolean;
+  readonly initialStatus?: 'DISABLED';
 }
 
 export interface UpdateConnectorParams {
@@ -461,6 +463,7 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
           authScope: params.authScope,
           authType: params.authType,
           authConfig: params.authConfig ?? {},
+          status: params.initialStatus,
           toolsSnapshot,
           toolsSyncedAt: toolsSnapshot.length > 0 ? new Date() : null,
           actorUserId: ctx.userId,
@@ -691,6 +694,45 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
       return saved;
     },
 
+    /** 连通探测只同步 MCP 工具目录或发送 HTTP HEAD，避免执行有副作用的业务工具。 */
+    async probeDraftConnector(ctx: TenantContext, connectorId: ConnectorId): Promise<void> {
+      const { row } = await loadVisibleRow(ctx, connectorId);
+      assertManagePermission(ctx, row, false);
+      if (row.status !== 'DISABLED') throw AppError.conflict('请在连接器启用前执行连通测试');
+
+      if (row.transportType === 'MCP_STREAMABLE_HTTP' || row.transportType === 'MCP_SSE') {
+        const synced = await this.syncConnectorTools(ctx, connectorId);
+        if (synced.toolsSnapshot.length === 0) {
+          throw AppError.validation({}, 'MCP 服务未返回可用工具');
+        }
+        return;
+      }
+
+      const specs = row.toolsSnapshot.map((tool) => tool.httpSpec).filter((spec) => spec !== undefined);
+      const spec = specs.find((item) => !item.urlTemplate.includes('{{'));
+      if (row.transportType !== 'HTTP_BRIDGE' || !spec) {
+        throw AppError.validation({}, '请至少导入一个无需路径参数、支持 HEAD 的接口用于探测');
+      }
+
+      const auth = await deps.credentialVault.resolveRuntimeAuth(ctx, {
+        connectorId, authScope: row.authScope, authType: row.authType, authConfig: row.authConfig,
+      });
+      if (!auth) throw AppError.validation({}, '请先配置连接器凭证');
+
+      const url = new URL(spec.urlTemplate);
+      for (const [key, value] of Object.entries(auth.query ?? {})) url.searchParams.set(key, value);
+      const response = await deps.fetchImpl(url.href, {
+        method: 'HEAD',
+        redirect: 'manual',
+        headers: { ...spec.headers, ...auth.headers },
+        signal: AbortSignal.timeout(10_000),
+      }).catch(() => { throw AppError.validation({}, '无法访问外部接口，请检查地址和网络'); });
+      await response.body?.cancel();
+      if (!response.ok) {
+        throw AppError.validation({}, `外部接口返回 ${response.status}，请检查凭证及接口是否支持 HEAD`);
+      }
+    },
+
     /** 沙箱试跑（FR-13）：支持 dryRun 演练、商家端官方付费工具 985 计费、脱敏审计入库、零会话脏数据 */
     async sandboxRunTool(
       ctx: TenantContext,
@@ -700,15 +742,7 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
         readonly args: Record<string, unknown>;
         readonly dryRun?: boolean;
       },
-    ): Promise<{
-      readonly ok: boolean;
-      readonly dryRun: boolean;
-      readonly output: string;
-      readonly durationMs: number;
-      readonly responseBytes: number;
-      readonly chargedPoints: number;
-      readonly estimatedPoints?: number;
-    }> {
+    ): Promise<ConnectorSandboxResultDto & { readonly output: string }> {
       const { row } = await loadVisibleRow(ctx, connectorId);
       const snap = row.toolsSnapshot.find((t) => t.rawToolName === input.rawToolName);
       if (!snap) {
@@ -726,7 +760,7 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
 
       // 计算估算积分（供 dryRun 预览及真实试跑最前置逾额预检使用）
       let estimatedPoints = 0;
-      if (isBillableOfficialTool && snap.meterKey && deps.pricingService) {
+      if (row.ownerScope === 'PLATFORM' && snap.meterKey && deps.pricingService) {
         const rule = await deps.pricingService.getActiveMeterByKey(snap.meterKey);
         estimatedPoints = calculateUsageMetering({
           rule: toPricingMeterRuleSnapshot(rule),
@@ -771,6 +805,8 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
           ok: true,
           dryRun: true,
           output: preview,
+          ...buildAuditedResponsePreview(preview),
+          meterKey: snap.meterKey ?? null,
           durationMs: Date.now() - startedAt,
           responseBytes: Buffer.byteLength(preview, 'utf8'),
           chargedPoints: 0,
@@ -891,6 +927,8 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
           ok: true,
           dryRun: false,
           output: execRes.text,
+          ...preview,
+          meterKey: snap.meterKey ?? null,
           durationMs,
           responseBytes: execRes.bytes,
           chargedPoints,

@@ -192,7 +192,9 @@ export function registerAdminCapabilityRoutes(
       }),
       req.body ?? {},
     );
-    const data = await deps.capability.connectorService.sandboxRunTool(asPlatformCtx(req.tenantContext!), id, body);
+    const { output: _output, ...data } = await deps.capability.connectorService.sandboxRunTool(
+      asPlatformCtx(req.tenantContext!), id, body,
+    );
     return reply.code(200).send(ApiResult.ok(data, req.traceId));
   });
 }

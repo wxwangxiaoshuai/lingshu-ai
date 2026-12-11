@@ -2,6 +2,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import {
   capabilityAuthRequestRepository,
   createDbPool,
+  deleteCapabilityTestFixtures,
   withTenantTransaction,
 } from '@lingshu/db';
 import { createRedisClient } from '@lingshu/redis';
@@ -34,12 +35,14 @@ describe('capability-auth-expire job real PG + Redis integration (AC-07)', () =>
   const connectorId: ConnectorId = IdFactory.connector();
 
   afterAll(async () => {
-    await dbHandle.pool
-      .query('DELETE FROM connector_auth_requests WHERE tenant_id = $1', [tenantId])
-      .catch(() => undefined);
-    await subHandle.close().catch(() => undefined);
-    await redisHandle.close().catch(() => undefined);
-    await dbHandle.close().catch(() => undefined);
+    try {
+      await deleteCapabilityTestFixtures(dbHandle.db, [
+        { table: 'connector_auth_requests', column: 'tenant_id', value: tenantId },
+      ]);
+      expect(await redisHandle.client.keys(`ls:${tenantId}:*`)).toEqual([]);
+    } finally {
+      await Promise.all([subHandle.close(), redisHandle.close(), dbHandle.close()]);
+    }
   });
 
   it('expires overdue PENDING auth requests, clears tool_args, and publishes SSE terminal frame', async () => {
@@ -111,7 +114,7 @@ describe('capability-auth-expire job real PG + Redis integration (AC-07)', () =>
     expect(expiredRow?.toolArgs).toEqual({});
     expect(freshRow?.status).toBe('PENDING');
     expect(freshRow?.toolArgs).toEqual({ keep: 'yes' });
-    expect(receivedMessages.some((m) => m.includes(`cauth_${expiredId}`) && m.includes('EXPIRED'))).toBe(
+    expect(receivedMessages.some((m) => m.includes(`sfc_${expiredId}`) && m.includes('EXPIRED'))).toBe(
       true,
     );
   });

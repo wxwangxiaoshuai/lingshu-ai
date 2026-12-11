@@ -65,6 +65,7 @@ export const covers: readonly string[] = [
   'HitlDiffView',
   'ComplianceRewriteCard',
   'ComplianceHighlightedText',
+  'ConnectorAuthCard',
   'SessionListItem',
   'WorkbenchHeader',
   'WorkbenchMessageStream',

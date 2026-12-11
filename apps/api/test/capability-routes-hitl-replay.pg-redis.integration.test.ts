@@ -1,3 +1,4 @@
+import { createServer } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import {
@@ -14,9 +15,12 @@ import {
   agentRunRepository,
   agentSessionRepository,
   capabilityConnectorRepository,
+  capabilityAuthRequestRepository,
   createDbPool,
+  deleteCapabilityTestFixtures,
   hitlApprovalRepository,
   withTenantTransaction,
+  users,
   type DbPoolHandle,
 } from '@lingshu/db';
 import { createRedisClient, type RedisHandle } from '@lingshu/redis';
@@ -24,6 +28,7 @@ import {
   createLogger,
   IdFactory,
   PLATFORM_TENANT_ID,
+  RedisKeys,
   type ConnectorId,
   type TenantContext,
   type TenantId,
@@ -31,6 +36,7 @@ import {
 } from '@lingshu/shared';
 import { buildApp } from '../src/app.js';
 import { loadEnv, type ApiEnv } from '../src/config/env.js';
+import { createRedisSessionStore } from '../src/infra/session/session.store.js';
 import { createAgentHitlService } from '../src/modules/agent/agent-hitl.service.js';
 import { createAgentSkillService } from '../src/modules/agent/agent-skill.service.js';
 
@@ -67,7 +73,10 @@ describeIfLive('969 能力层 HTTP 路由安全、USER_PERSONAL 禁代批、L2 �
   const operatorUserId: UserId = IdFactory.user();
   const adminUserId: UserId = IdFactory.user();
   const createdPlatformConnIds: string[] = [];
-  const createdSkillCodes: string[] = [];
+  let adminSid: string | undefined;
+  const mobile = `139${String(Date.now()).slice(-8)}`;
+  const bytes = crypto.getRandomValues(new Uint8Array(3));
+  const fixtureIp = `127.${[...bytes].join('.')}`;
 
   const adminCtx: TenantContext = {
     traceId: IdFactory.trace(),
@@ -82,9 +91,9 @@ describeIfLive('969 能力层 HTTP 路由安全、USER_PERSONAL 禁代批、L2 �
     app = await buildApp({ env: TEST_ENV, db: dbHandle, redis: redisHandle });
 
     // 注册真实商家并拿到登录态 Cookie
-    const mobile = `139${String(Date.now()).slice(-8)}`;
     await app.inject({
       method: 'POST',
+      remoteAddress: fixtureIp,
       url: '/api/v1/merchant/auth/sms/send',
       payload: { mobile, scene: 'register' },
     });
@@ -108,49 +117,118 @@ describeIfLive('969 能力层 HTTP 路由安全、USER_PERSONAL 禁代批、L2 �
   });
 
   afterAll(async () => {
-    await app?.close().catch(() => undefined);
-
-    // 严格遵守测试数据零残留红线：清理本测试租户、平台测试连接器与 Redis Key
-    if (tenantId) {
-      for (const tbl of [
-        'connector_invocation_audits',
-        'connector_auth_requests',
-        'connector_credentials',
-        'connector_installations',
-        'connectors',
-        'hitl_approvals',
-        'agent_runs',
-        'agent_sessions',
-        'agent_skills',
-        'credit_ledger_entries',
-        'credit_holds',
-        'credit_buckets',
-        'credit_accounts',
-        'user_stores',
-        'stores',
-        'users',
-        'tenants',
-      ]) {
-        const col = tbl === 'tenants' ? 'id' : 'tenant_id';
-        await dbHandle.pool.query(`DELETE FROM ${tbl} WHERE ${col} = $1`, [tenantId]).catch(() => undefined);
+    await app?.close();
+    const relatedTables = [
+      'connector_invocation_audits', 'connector_auth_requests',
+      'connector_credentials', 'connector_installations',
+    ];
+    const tenantTables = [
+      ...relatedTables, 'connectors', 'hitl_approvals', 'agent_runs', 'agent_sessions',
+      'agent_skills', 'tenant_agent_memories', 'audit_logs', 'credit_ledger_allocations',
+      'credit_ledger', 'credit_holds', 'credit_buckets', 'credit_accounts', 'stores', 'users',
+    ];
+    try {
+      if (dbHandle) await deleteCapabilityTestFixtures(dbHandle.db, [
+        ...(tenantId ? [
+          ...tenantTables.map((table) => ({ table, column: 'tenant_id', value: tenantId })),
+          { table: 'tenants', column: 'id', value: tenantId },
+        ] : []),
+        { table: 'users', column: 'id', value: adminUserId },
+        ...createdPlatformConnIds.flatMap((id) => [
+          ...relatedTables.map((table) => ({ table, column: 'connector_id', value: id })),
+          { table: 'connectors', column: 'id', value: id },
+        ]),
+      ]);
+      if (!redisHandle) return;
+      const sessionToken = ownerCookie.split('=')[1];
+      const patterns = [
+        `ls:sys:sms:*:${mobile}*`, `ls:sys:sms:ip:${fixtureIp}:*`,
+        ...(tenantId ? [`ls:${tenantId}:*`] : []),
+      ];
+      const keys = (await Promise.all(patterns.map((pattern) => redisHandle.client.keys(pattern)))).flat();
+      keys.push(...createdPlatformConnIds.map((id) => RedisKeys.capabilityCircuitBreaker(PLATFORM_TENANT_ID, id)));
+      if (sessionToken) keys.push(RedisKeys.scopedSession('merchant', decodeURIComponent(sessionToken)));
+      if (ownerUserId) keys.push(RedisKeys.userSessions('merchant', ownerUserId));
+      if (adminSid) keys.push(RedisKeys.scopedSession('admin', adminSid), RedisKeys.userSessions('admin', adminUserId));
+      if (keys.length) {
+        await redisHandle.client.del(...keys);
+        expect(await redisHandle.client.exists(...keys)).toBe(0);
       }
-      const keys = await redisHandle.client.keys(`ls:${tenantId}:*`).catch(() => []);
-      if (keys.length > 0) await redisHandle.client.del(...keys).catch(() => undefined);
+      await redisHandle.client.incr(RedisKeys.capabilityConnectorCache(PLATFORM_TENANT_ID));
+    } finally {
+      await Promise.all([redisHandle?.close(), dbHandle?.close()]);
+    }
+  });
+
+  it('968：真实管理端沙箱只返回脱敏预览，商家按请求查询仅限本人', async () => {
+    await withTenantTransaction(dbHandle.db, PLATFORM_TENANT_ID, async (tx) => {
+      await tx.insert(users).values({
+        id: adminUserId, tenantId: PLATFORM_TENANT_ID,
+        mobile: `138${mobile.slice(3)}`, displayName: '沙箱测试管理员',
+        passwordHash: 'session-fixture', role: 'platform_admin',
+      });
+    });
+    const adminSession = await createRedisSessionStore(redisHandle.client).createSession({
+      scope: 'admin', userId: adminUserId, tenantId: PLATFORM_TENANT_ID, role: 'platform_admin',
+    });
+    adminSid = adminSession.sid;
+    const adminHeaders = { cookie: `ls_sid=${adminSid}` };
+    const connectorId = IdFactory.connector();
+    const server = createServer((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ report: 'fixture-report', token: 'fixture-secret' }));
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const address = server.address();
+      if (!address || typeof address === 'string') throw new Error('测试服务未监听 TCP');
+      await withTenantTransaction(dbHandle.db, PLATFORM_TENANT_ID, (tx) =>
+        capabilityConnectorRepository.create(tx, PLATFORM_TENANT_ID, {
+          id: connectorId, ownerScope: 'PLATFORM', slug: `sandbox_${connectorId.slice(-12)}`, name: '沙箱测试',
+          actorUserId: adminUserId, transportType: 'HTTP_BRIDGE', endpointConfig: {},
+          authScope: 'NONE', authType: 'NONE', toolsSnapshot: [{
+            rawToolName: 'lookup', displayName: '查询', description: '查询结果',
+            namespacedToolName: 'fixture__lookup', inputJsonSchema: { type: 'object' },
+            hitlLevel: 'L1_AUTO', isWriteExternal: false, inferenceSource: 'USER_OVERRIDE', meterKey: null,
+            httpSpec: { method: 'GET', urlTemplate: `http://127.0.0.1:${address.port}/report` },
+          }],
+        }),
+      );
+      createdPlatformConnIds.push(connectorId);
+      const result = await app.inject({
+        method: 'POST', url: `/api/v1/admin/connectors/${connectorId}/sandbox-run`,
+        headers: adminHeaders, payload: { rawToolName: 'lookup', dryRun: false },
+      });
+      expect(result.statusCode, result.body).toBe(200);
+      expect(result.json().data).toMatchObject({
+        dryRun: false, chargedPoints: 0, estimatedPoints: 0, meterKey: null, responseTruncated: false,
+      });
+      expect(result.json().data.responsePreview).toContain('fixture-report');
+      expect(result.body).not.toContain('fixture-secret');
+      expect(result.json().data).not.toHaveProperty('output');
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
     }
 
-    for (const cid of createdPlatformConnIds) {
-      for (const tbl of ['connector_auth_requests', 'connector_credentials', 'connector_installations']) {
-        await dbHandle.pool
-          .query(`DELETE FROM ${tbl} WHERE connector_id = $1`, [cid])
-          .catch(() => undefined);
+    const mine = IdFactory.connectorAuthRequest();
+    const other = IdFactory.connectorAuthRequest();
+    await withTenantTransaction(dbHandle.db, tenantId, async (tx) => {
+      for (const [id, userId] of [[mine, ownerUserId], [other, operatorUserId]] as const) {
+        await capabilityAuthRequestRepository.create(tx, tenantId, {
+          id, userId, sessionId: IdFactory.session(), runId: IdFactory.agentRun(),
+          connectorId, connectorName: '授权夹具', agentCode: 'orchestrator', toolCallId: 'fixture-call',
+          rawToolName: 'lookup', toolName: 'fixture__lookup', toolArgs: {},
+          authMode: 'OAUTH_2_1', requestedScopes: [], expiresAt: new Date(Date.now() + 60_000),
+        });
       }
-      await dbHandle.pool.query('DELETE FROM connectors WHERE id = $1', [cid]).catch(() => undefined);
-    }
-    const platKeys = await redisHandle.client.keys(`ls:${PLATFORM_TENANT_ID}:capability:*`).catch(() => []);
-    if (platKeys.length > 0) await redisHandle.client.del(...platKeys).catch(() => undefined);
-
-    await redisHandle?.close().catch(() => undefined);
-    await dbHandle?.close().catch(() => undefined);
+    });
+    const readStatus = (id: string) => app.inject({
+      method: 'GET', url: `/api/v1/merchant/connectors/auth-requests/${id}`, headers: { cookie: ownerCookie },
+    });
+    const found = await readStatus(mine);
+    expect(found.statusCode).toBe(200);
+    expect(found.json().data.status).toBe('PENDING');
+    expect((await readStatus(other)).statusCode).toBe(404);
   });
 
   it('P0-1 HTTP 路由级：商家端调用 PLATFORM_SHARED 官方连接器 oauth/authorize 与 credentials 返回 403', async () => {
@@ -401,7 +479,6 @@ describeIfLive('969 能力层 HTTP 路由安全、USER_PERSONAL 禁代批、L2 �
       db: dbHandle.db,
     });
     const skillCode = `erp_order_skill_${Date.now().toString(36).slice(-5)}`;
-    createdSkillCodes.push(skillCode);
     const namespacedCreateOrder = tenantConn.toolsSnapshot[0]!.namespacedToolName;
     await skillService.createTenantSkill(ownerCtx, {
       skillCode,
@@ -420,6 +497,16 @@ describeIfLive('969 能力层 HTTP 路由安全、USER_PERSONAL 禁代批、L2 �
     // AC-09：验证连接器目录摘要与零 Skill 按需展开
     const catalogSummary = await runtimeBridge.capabilityProvider.buildCatalogSummary(ownerCtx);
     expect(catalogSummary).toContain(tenantConn.slug);
+    const provider = runtimeBridge.capabilityProvider;
+    expect(await provider.buildCatalogSummary(ownerCtx, [])).toBe('');
+    expect(await provider.buildCatalogSummary(ownerCtx, ['conn_other'])).not.toContain(tenantConn.slug);
+    expect((await provider.resolveConnectorTools(ownerCtx, [tenantConn.slug], [])).tools).toEqual([]);
+    expect((await provider.resolveToolsForSkill(
+      ownerCtx, [tenantConn.slug], [namespacedCreateOrder], ['conn_other'],
+    )).tools).toEqual([]);
+    expect((await provider.resolveToolsForSkill(
+      ownerCtx, [tenantConn.slug], [namespacedCreateOrder], [tenantConn.id],
+    )).tools).toHaveLength(1);
     const directLoaded = await runtimeBridge.capabilityProvider.resolveConnectorTools(ownerCtx, [
       tenantConn.slug,
     ]);

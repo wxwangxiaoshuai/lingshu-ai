@@ -1,0 +1,139 @@
+import { hasPermission, type ConnectorDto } from '@lingshu/shared';
+import { Button, InlineCallout, PageContainer, PageSkeleton, Tabs } from '@lingshu/ui';
+import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router';
+import { merchantAgentApi, type AgentPresetItemDto, type AgentSkillItemDto } from '../../api/agent-api';
+import { merchantCapabilityApi } from '../../api/capability-api';
+import { useMerchantSession } from '../../session/merchant-session';
+import { AgentsPresetsTab } from './AgentsPresetsTab';
+import { ConnectorsTab } from './ConnectorsTab';
+import { SkillsLibraryTab } from './SkillsLibraryTab';
+
+type AgentsTabKey = 'agents' | 'skills' | 'connectors';
+
+function parseTab(raw: string | null): AgentsTabKey {
+  if (raw === 'skills' || raw === 'connectors') return raw;
+  return 'agents';
+}
+
+/** 商家端 `/agents`「数字员工」三 Tab 统一工作台（FR-01~04, FR-CHG-01） */
+export function AgentsWorkspacePage() {
+  const { user } = useMerchantSession();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab = parseTab(searchParams.get('tab'));
+  const openId = searchParams.get('openId');
+
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [presets, setPresets] = useState<readonly AgentPresetItemDto[]>([]);
+  const [skills, setSkills] = useState<readonly AgentSkillItemDto[]>([]);
+  const [connectors, setConnectors] = useState<readonly ConnectorDto[]>([]);
+  const [skillCreateTrigger, setSkillCreateTrigger] = useState(0);
+  const [wizardTrigger, setWizardTrigger] = useState(0);
+
+  const canManageSkills = Boolean(user && hasPermission(user.role, 'agent.config.manage'));
+  const canManageConnectors = Boolean(user && hasPermission(user.role, 'connector.manage'));
+
+  const loadAll = useCallback(async () => {
+    setLoading(true);
+    setErrorMsg(null);
+    try {
+      const [presetsRes, skillsRes, connectorsRes] = await Promise.all([
+        merchantAgentApi.listPresets().catch(() => ({ items: [] as AgentPresetItemDto[] })),
+        merchantAgentApi.listSkills({ includeOfficial: true }),
+        merchantCapabilityApi.listConnectors(),
+      ]);
+      setPresets(presetsRes.items);
+      setSkills(skillsRes.items);
+      setConnectors(connectorsRes.items);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : '加载数字员工与能力数据失败');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
+
+  const setTab = (next: string) => {
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.set('tab', next);
+    if (next !== 'connectors') nextParams.delete('openId');
+    setSearchParams(nextParams, { replace: true });
+  };
+
+  const handleJumpConnector = (connectorId: string) => {
+    const nextParams = new URLSearchParams();
+    nextParams.set('tab', 'connectors');
+    nextParams.set('openId', connectorId);
+    setSearchParams(nextParams, { replace: true });
+  };
+
+  const headerAction =
+    activeTab === 'skills' && canManageSkills ? (
+      <Button type="button" variant="primary" onClick={() => setSkillCreateTrigger((n) => n + 1)}>
+        新建技能
+      </Button>
+    ) : activeTab === 'connectors' ? (
+      <Button type="button" variant="secondary" onClick={() => setWizardTrigger((n) => n + 1)}>
+        接入自定义系统
+      </Button>
+    ) : undefined;
+
+  return (
+    <PageContainer
+      title="数字员工"
+      description="统一管理数字员工、技能库与外部连接器，让 AI 开箱即用。"
+      actions={headerAction}
+    >
+      <div className="space-y-5">
+        <Tabs
+          ariaLabel="数字员工工作台切换"
+          value={activeTab}
+          onChange={setTab}
+          items={[
+            { value: 'agents', label: '数字员工' },
+            { value: 'skills', label: '技能库' },
+            { value: 'connectors', label: '连接器' },
+          ]}
+        />
+
+        {errorMsg ? (
+          <InlineCallout tone="error">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>{errorMsg}</span>
+              <Button type="button" variant="secondary" size="sm" onClick={() => void loadAll()}>
+                重试
+              </Button>
+            </div>
+          </InlineCallout>
+        ) : null}
+
+        {loading ? (
+          <PageSkeleton variant="dashboard" />
+        ) : activeTab === 'agents' ? (
+          <AgentsPresetsTab presets={presets} skills={skills} connectors={connectors} />
+        ) : activeTab === 'skills' ? (
+          <SkillsLibraryTab
+            skills={skills}
+            connectors={connectors}
+            canManageSkills={canManageSkills}
+            createTriggerCount={skillCreateTrigger}
+            onRefresh={() => void loadAll()}
+            onJumpConnector={handleJumpConnector}
+          />
+        ) : (
+          <ConnectorsTab
+            connectors={connectors}
+            canManageTeam={canManageConnectors}
+            wizardTriggerCount={wizardTrigger}
+            initialOpenId={openId}
+            onRefresh={() => void loadAll()}
+          />
+        )}
+      </div>
+    </PageContainer>
+  );
+}

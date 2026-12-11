@@ -1,0 +1,267 @@
+import type { ConnectorDto } from '@lingshu/shared';
+import {
+  Button,
+  Checkbox,
+  Divider,
+  Drawer,
+  FormField,
+  InlineCallout,
+  SelectInput,
+  Surface,
+  Text,
+  Textarea,
+  TextInput,
+  toast,
+} from '@lingshu/ui';
+import { useEffect, useState } from 'react';
+import { adminCapabilityApi, type AdminSkillDto } from '../../api/capability-api';
+
+interface PlatformSkillDrawerProps {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly editingSkill: AdminSkillDto | null;
+  readonly connectors: readonly ConnectorDto[];
+  readonly onSaved: () => void;
+}
+
+/** 管理端平台/行业 Skill 2.0 抽屉（FR-10：可视化多选关联官方连接器与工具，零裸 JSON 输入） */
+export function PlatformSkillDrawer({
+  open,
+  onOpenChange,
+  editingSkill,
+  connectors,
+  onSaved,
+}: PlatformSkillDrawerProps) {
+  const [scope, setScope] = useState<'PLATFORM' | 'INDUSTRY'>('PLATFORM');
+  const [skillCode, setSkillCode] = useState('');
+  const [category, setCategory] = useState('');
+  const [title, setTitle] = useState('');
+  const [summary, setSummary] = useState('');
+  const [content, setContent] = useState('');
+  const [selectedConnectors, setSelectedConnectors] = useState<readonly string[]>([]);
+  const [selectedTools, setSelectedTools] = useState<readonly string[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setErrorMsg(null);
+    if (editingSkill) {
+      setScope(editingSkill.scope === 'INDUSTRY' ? 'INDUSTRY' : 'PLATFORM');
+      setSkillCode(editingSkill.skillCode);
+      setCategory(editingSkill.category ?? '');
+      setTitle(editingSkill.title);
+      setSummary(editingSkill.summary);
+      setContent(editingSkill.content ?? '');
+      setSelectedConnectors(editingSkill.requiredConnectors ?? []);
+      setSelectedTools(editingSkill.requiredTools ?? []);
+    } else {
+      setScope('PLATFORM');
+      setSkillCode('');
+      setCategory('');
+      setTitle('');
+      setSummary('');
+      setContent('');
+      setSelectedConnectors([]);
+      setSelectedTools([]);
+    }
+  }, [open, editingSkill]);
+
+  const toggleConnector = (slug: string) => {
+    setSelectedConnectors((prev) =>
+      prev.includes(slug) ? prev.filter((item) => item !== slug) : [...prev, slug],
+    );
+  };
+
+  const toggleTool = (toolName: string) => {
+    setSelectedTools((prev) =>
+      prev.includes(toolName) ? prev.filter((item) => item !== toolName) : [...prev, toolName],
+    );
+  };
+
+  const linkedConnectors = connectors.filter(
+    (c) => selectedConnectors.includes(c.slug) || selectedConnectors.includes(c.id),
+  );
+
+  const handleSave = async () => {
+    if (!title.trim() || !summary.trim() || !content.trim()) {
+      setErrorMsg('请完整填写技能名称、触发场景与操作指令。');
+      return;
+    }
+    setSaving(true);
+    setErrorMsg(null);
+    try {
+      if (editingSkill) {
+        await adminCapabilityApi.updateSkill(editingSkill.id, {
+          title: title.trim(),
+          summary: summary.trim(),
+          content: content.trim(),
+          category: category.trim() || undefined,
+          requiredConnectors: selectedConnectors,
+          requiredTools: selectedTools,
+        });
+        toast.success('平台/行业技能已更新');
+      } else {
+        const finalCode = skillCode.trim() || `skill_${Date.now().toString(36)}`;
+        await adminCapabilityApi.createSkill({
+          skillCode: finalCode,
+          scope,
+          category: category.trim() || undefined,
+          title: title.trim(),
+          summary: summary.trim(),
+          content: content.trim(),
+          requiredConnectors: selectedConnectors,
+          requiredTools: selectedTools,
+          enabled: true,
+        });
+        toast.success('平台/行业技能已创建');
+      }
+      onOpenChange(false);
+      onSaved();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : '保存技能失败');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Drawer
+      open={open}
+      onOpenChange={onOpenChange}
+      size="md"
+      title={editingSkill ? `编辑技能 · ${editingSkill.title}` : '新建平台 / 行业技能'}
+      description="维护 Skill 2.0 技能资产并可视化联动官方连接器与工具。"
+      footer={
+        <div className="flex items-center justify-end gap-2">
+          <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
+            取消
+          </Button>
+          <Button type="button" variant="primary" loading={saving} onClick={() => void handleSave()}>
+            保存技能
+          </Button>
+        </div>
+      }
+    >
+      <div className="space-y-4">
+        {errorMsg ? <InlineCallout tone="error">{errorMsg}</InlineCallout> : null}
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <FormField label="技能层级">
+            {() => (
+              <SelectInput
+                disabled={Boolean(editingSkill)}
+                value={scope}
+                onValueChange={(v) => setScope(v as 'PLATFORM' | 'INDUSTRY')}
+                options={[
+                  { value: 'PLATFORM', label: '平台官方' },
+                  { value: 'INDUSTRY', label: '行业精选' },
+                ]}
+              />
+            )}
+          </FormField>
+
+          <FormField id="admin-skill-category" label="业务分类">
+            {(control) => (
+              <TextInput
+                {...control}
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                placeholder="例如：私域转化 / 门店复盘"
+              />
+            )}
+          </FormField>
+        </div>
+
+        <FormField id="admin-skill-title" label="技能中文名">
+          {(control) => (
+            <TextInput
+              {...control}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="例如：美业客户档案同步"
+            />
+          )}
+        </FormField>
+
+        {!editingSkill ? (
+          <FormField id="admin-skill-code" label="技能编码（留空自动生成）">
+            {(control) => (
+              <TextInput
+                {...control}
+                value={skillCode}
+                onChange={(e) => setSkillCode(e.target.value)}
+                placeholder="例如：beauty_crm_sync"
+              />
+            )}
+          </FormField>
+        ) : null}
+
+        <FormField id="admin-skill-summary" label="触发场景说明">
+          {(control) => (
+            <TextInput
+              {...control}
+              value={summary}
+              onChange={(e) => setSummary(e.target.value)}
+              placeholder="一句话说明在什么对话场景下自动唤起"
+            />
+          )}
+        </FormField>
+
+        <FormField id="admin-skill-content" label="操作指令正文">
+          {(control) => (
+            <Textarea
+              {...control}
+              rows={5}
+              value={content}
+              onChange={(e) => setContent(e.target.value)}
+              placeholder="输入标准化的执行步骤与输出要求…"
+            />
+          )}
+        </FormField>
+
+        <Divider />
+
+        <FormField label="关联官方连接器" description="可视化勾选该技能依赖的官方连接器，无需手写 JSON。">
+          {() =>
+            connectors.length === 0 ? (
+              <Text as="p" size="label" tone="muted">
+                暂无已配置的官方连接器。
+              </Text>
+            ) : (
+              <div className="space-y-2">
+                {connectors.map((c) => (
+                  <Checkbox
+                    key={c.id}
+                    checked={selectedConnectors.includes(c.slug) || selectedConnectors.includes(c.id)}
+                    onCheckedChange={() => toggleConnector(c.slug)}
+                    label={`${c.name}（${c.toolCount} 个工具）`}
+                  />
+                ))}
+              </div>
+            )
+          }
+        </FormField>
+
+        {linkedConnectors.length > 0 ? (
+          <FormField label="限定关联工具（可选，不选则开放已选连接器全部工具）">
+            {() => (
+              <Surface tone="subtle" radius="md" border="hairline" padding="sm" className="space-y-2">
+                {linkedConnectors.flatMap((c) =>
+                  c.toolsSnapshot.map((t) => (
+                    <Checkbox
+                      key={`${c.id}:${t.rawToolName}`}
+                      checked={selectedTools.includes(t.rawToolName) || selectedTools.includes(t.namespacedToolName)}
+                      onCheckedChange={() => toggleTool(t.rawToolName)}
+                      label={`${c.name} · ${t.displayName || t.rawToolName}`}
+                    />
+                  )),
+                )}
+              </Surface>
+            )}
+          </FormField>
+        ) : null}
+      </div>
+    </Drawer>
+  );
+}

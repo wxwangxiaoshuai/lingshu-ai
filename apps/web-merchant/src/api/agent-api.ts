@@ -25,7 +25,20 @@ export interface AgentSkillItemDto {
   readonly scope: AgentSkillScope;
   readonly title: string;
   readonly summary: string;
+  readonly content?: string;
+  readonly requiredConnectors?: readonly string[];
+  readonly requiredTools?: readonly string[];
   readonly enabled: boolean;
+  readonly locked?: boolean;
+}
+
+export interface AgentPresetItemDto {
+  readonly agentCode: string;
+  readonly name: string;
+  readonly roleSummary?: string;
+  readonly description?: string;
+  readonly category?: string;
+  readonly includedInPlan?: boolean;
   readonly locked?: boolean;
 }
 
@@ -202,11 +215,53 @@ export const merchantAgentApi = {
     });
   },
 
+  listPresets(): Promise<{ readonly items: AgentPresetItemDto[] }> {
+    return merchantFetch('/api/v1/merchant/agent/presets');
+  },
+
   listSkills(params?: {
     readonly includeOfficial?: boolean;
     readonly enabledOnly?: boolean;
   }): Promise<{ readonly items: AgentSkillItemDto[] }> {
     return merchantFetch(`/api/v1/merchant/agent/skills${buildQuery(params ?? {})}`);
+  },
+
+  createSkill(body: {
+    readonly skillCode: string;
+    readonly title: string;
+    readonly summary: string;
+    readonly content: string;
+    readonly requiredConnectors?: readonly string[];
+    readonly requiredTools?: readonly string[];
+    readonly enabled?: boolean;
+  }): Promise<AgentSkillItemDto> {
+    return merchantFetch('/api/v1/merchant/agent/skills', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  updateSkill(
+    skillId: string,
+    body: {
+      readonly title?: string;
+      readonly summary?: string;
+      readonly content?: string;
+      readonly requiredConnectors?: readonly string[];
+      readonly requiredTools?: readonly string[];
+      readonly enabled?: boolean;
+    },
+  ): Promise<AgentSkillItemDto> {
+    return merchantFetch(`/api/v1/merchant/agent/skills/${encodeURIComponent(skillId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    });
+  },
+
+  deleteSkill(skillId: string): Promise<{ readonly deleted: true }> {
+    return merchantFetch(`/api/v1/merchant/agent/skills/${encodeURIComponent(skillId)}`, {
+      method: 'DELETE',
+    });
   },
 
   listMemories(params?: {

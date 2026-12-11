@@ -51,7 +51,7 @@ export function createCapabilityAuthExpireJob(deps: {
             data: {
               version: '1.0',
               updateDataModel: {
-                surfaceId: `cauth_${row.id}`,
+                surfaceId: `sfc_${row.id}`,
                 path: '/status',
                 value: 'EXPIRED',
               },

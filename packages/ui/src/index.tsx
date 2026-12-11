@@ -143,6 +143,11 @@ export {
   type ComplianceRewriteCardProps,
 } from './ai/compliance-rewrite-card.js';
 export {
+  ConnectorAuthCard,
+  resolveEffectiveAuthStatus,
+  type ConnectorAuthCardProps,
+} from './ai/connector-auth-card.js';
+export {
   ComplianceHighlightedText,
   type ComplianceHighlightedTextProps,
 } from './ai/compliance-highlighted-text.js';

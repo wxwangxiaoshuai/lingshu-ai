@@ -66,13 +66,12 @@ export const MERCHANT_PRIMARY_ROUTES: readonly MerchantNavRouteMeta[] = [
   {
     id: 'agents',
     group: 'agents',
-    label: '数字员工团队',
+    label: '数字员工',
     path: '/agents',
-    description: '统一编排内容、获客、客服与复盘数字员工及协作职责。',
+    description: '统一管理数字员工、技能库与外部连接器，让 AI 开箱即用。',
     icon: <Bot className="h-4 w-4" strokeWidth={1.75} />,
     requiredPermissions: ['workspace.chat'],
     canvasMode: 'standard',
-    capabilities: ['角色职责编排', '自动排班执行', '协作链路观测', '算力额度管控'],
   },
   {
     id: 'content',
