@@ -5,6 +5,7 @@ import {
   InlineCallout,
   LocalFilePicker,
   StatusBadge,
+  Text,
   toast,
   type AiChatComposerCapsule,
   type AiChatComposerHandle,
@@ -28,6 +29,8 @@ export interface WorkbenchComposerProps {
   readonly onAddSkill: (skill: AgentSkillItemDto) => void;
   readonly onRemoveSkill: (skillCode: string) => void;
   readonly availableSkills: readonly AgentSkillItemDto[];
+  /** 技能列表加载失败标志：/ 菜单据此给出可感知空态而非静默不弹 */
+  readonly skillsLoadError?: boolean;
   readonly attachments: readonly UploadedAttachmentItem[];
   readonly onAddAttachment: (att: UploadedAttachmentItem) => void;
   readonly onRemoveAttachment: (fileId: FileId) => void;
@@ -52,7 +55,6 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
 
   const slashMatch = /(?:^|\s)\/([^\s/]*)$/.exec(props.value);
   const slashQuery = slashMatch ? (slashMatch[1] ?? '').toLowerCase() : null;
-
   const matchedSkills = useMemo(() => {
     if (slashQuery === null) return [];
     const selectedSet = new Set(props.selectedSkills.map((s) => s.skillCode));
@@ -186,26 +188,34 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
       onPasteFiles={(files) => void uploadFiles(files)}
       onDropFiles={(files) => void uploadFiles(files)}
       slashMenu={
-        matchedSkills.length > 0 ? (
-          <div role="listbox" aria-label="选择技能" className="space-y-1">
-            {matchedSkills.map((skill, idx) => (
-              <Button
-                key={skill.skillCode}
-                type="button"
-                role="option"
-                aria-selected={idx === slashIndex}
-                variant={idx === slashIndex ? 'secondary' : 'ghost'}
-                size="sm"
-                onClick={() => pickSkill(skill)}
-                className="w-full justify-between"
-              >
-                <span className="truncate">{skill.title}</span>
-                <StatusBadge tone={skill.scope === 'TENANT' ? 'green' : 'blue'}>
-                  {skill.scope === 'TENANT' ? '企业技能' : '官方'}
-                </StatusBadge>
-              </Button>
-            ))}
-          </div>
+        slashQuery !== null ? (
+          matchedSkills.length > 0 ? (
+            <div role="listbox" aria-label="选择技能" className="space-y-1">
+              {matchedSkills.map((skill, idx) => (
+                <Button
+                  key={skill.skillCode}
+                  type="button"
+                  role="option"
+                  aria-selected={idx === slashIndex}
+                  variant={idx === slashIndex ? 'secondary' : 'ghost'}
+                  size="sm"
+                  onClick={() => pickSkill(skill)}
+                  className="w-full justify-between"
+                >
+                  <span className="truncate">{skill.title}</span>
+                  <StatusBadge tone={skill.scope === 'TENANT' ? 'green' : 'blue'}>
+                    {skill.scope === 'TENANT' ? '企业技能' : '官方'}
+                  </StatusBadge>
+                </Button>
+              ))}
+            </div>
+          ) : (
+            <div className="px-2 py-3 text-center">
+              <Text size="label" tone="muted">
+                {props.skillsLoadError ? '技能列表加载失败，请稍后重试' : '没有匹配的技能'}
+              </Text>
+            </div>
+          )
         ) : null
       }
       leadingTools={

@@ -544,6 +544,26 @@
     outline-offset: 2px;
   }
 
+  /* 全局细滚动条：全系统禁止原生粗滚动条，统一 thin + 悬停加深（颜色经语义 token，无字面量） */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-outline) transparent;
+  }
+  *::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: var(--color-outline);
+    border-radius: var(--radius-xs);
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background: var(--color-control-outline);
+  }
+
   /* 白底胶囊 Toast：纯白底 + 1px 极轻描边 + 弥散投影 + 左侧语义图标 */
   [data-sonner-toaster] [data-sonner-toast] {
     background: var(--color-surface) !important;

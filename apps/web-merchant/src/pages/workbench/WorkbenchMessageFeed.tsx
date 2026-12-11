@@ -155,7 +155,9 @@ export function WorkbenchMessageFeed({
               : null
           }
         >
-          {streaming.thinking ? <AiReasoningBlock content={streaming.thinking} streaming defaultOpen /> : null}
+          {streaming.thinking ? (
+            <AiReasoningBlock content={streaming.thinking} streaming={!streaming.content} defaultOpen />
+          ) : null}
           {streaming.steps.length > 0 ? (
             <StepRail
               label="当前执行进度"

@@ -170,6 +170,80 @@ describe('972 Hardening Core & Adapter Regression Suite (H-01 ~ H-13)', () => {
     expect(texts.some((t) => t.includes('历史消息-0-'))).toBe(false);
   });
 
+  it('FR-03: AUTO 深度思考档丢弃 reasoning-delta（不展示不归档），DEEP 档保留', async () => {
+    const sessionId = IdFactory.session();
+    let storedEvents: LingshuSessionEvent[] = [];
+    let archiveVersion = 0;
+    const archiveStore: ArchiveStorePort = {
+      async loadSessionArchive() {
+        return {
+          header: { version: 4, id: sessionId, createdAt: 1700000000000, isSeeded: false },
+          inheritedEventCount: 0,
+          events: [],
+          archiveVersion,
+          archiveFileId: null,
+        };
+      },
+      async saveSessionCheckpoint(_ctx, input) {
+        storedEvents = [...input.events];
+        archiveVersion = input.expectedVersion + 1;
+        return { saved: true, nextVersion: archiveVersion };
+      },
+    };
+
+    async function runWithMode(thinkingMode: 'AUTO' | 'DEEP') {
+      const { sink, events } = createRecordingSink();
+      const llmPort: LlmStreamPort = {
+        async *stream() {
+          yield { type: 'reasoning-delta', delta: '这是一段思考' };
+          yield { type: 'text-delta', delta: '正文内容' };
+          yield {
+            type: 'finish',
+            usage: { inputTokens: 10, outputTokens: 5, cacheHitTokens: 0, chargedPoints: 1 },
+          };
+        },
+        async summarize() {
+          return { text: '', usage: { inputTokens: 0, outputTokens: 0, cacheHitTokens: 0, chargedPoints: 0 } };
+        },
+      };
+      const engine = createAgentRuntimeEngine({
+        llmPort,
+        archiveStore,
+        toolPlane: createCoreToolPlane({ tools: [], hitlGate: createNoopHitlGatePort(), logger: silentLogger }),
+        outputPipelineFactory: ({ ctx, mode, sink: outSink }) =>
+          createDualChannelOutputPipeline({ ctx, mode, complianceGuard: createNoopComplianceGuard(), emitter: outSink }),
+        attachmentResolver: { async resolve() { return { userImages: [], documentAttachments: [] }; } },
+        coordination: {
+          async isCancelled() { return false; },
+          async renewLockAndSlot() { return true; },
+          async refreshStreamTtl() {},
+        },
+        metricsRecorder: { async completeRun() {} },
+        createStreamSink: () => sink,
+        logger: silentLogger,
+      });
+      const res = await engine.executeRun({
+        ctx: testCtx,
+        sessionId,
+        runId: IdFactory.agentRun(),
+        userText: '测试思考开关',
+        policy: { thinkingMode },
+      });
+      return { res, events, archived: [...storedEvents] };
+    }
+
+    const auto = await runWithMode('AUTO');
+    expect(auto.res.status).toBe('COMPLETED');
+    expect(auto.events.some((e) => e.type === 'thinking.delta')).toBe(false);
+    expect(
+      auto.archived.some((e) => e.type === 'assistant/message' && typeof e.data['thinking'] === 'string'),
+    ).toBe(false);
+
+    const deep = await runWithMode('DEEP');
+    expect(deep.res.status).toBe('COMPLETED');
+    expect(deep.events.some((e) => e.type === 'thinking.delta')).toBe(true);
+  });
+
   it('H-02: ToolPlane SUSPEND_HITL never executes tool and gracefully converges Run as HITL_SUSPENDED', async () => {
     const sessionId = IdFactory.session();
     const executeSpy = vi.fn().mockResolvedValue({ sent: true });

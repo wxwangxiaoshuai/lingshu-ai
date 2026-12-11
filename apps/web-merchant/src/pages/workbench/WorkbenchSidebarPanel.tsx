@@ -180,6 +180,7 @@ export function WorkbenchSidebarPanel(props: WorkbenchSidebarPanelProps) {
                         )}
                       </DropdownMenuItem>
                       <DropdownMenuItem
+                        tone="danger"
                         disabled={Boolean(session.hasActiveRun)}
                         onSelect={() => setDeletingSession(session)}
                       >

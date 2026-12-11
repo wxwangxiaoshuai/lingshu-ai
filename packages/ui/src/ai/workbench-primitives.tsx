@@ -293,10 +293,8 @@ export function WorkbenchAssistantTurn({
 
   return (
     <article className="space-y-3">
-      <div className="flex items-center gap-1.5 text-caption font-medium text-content-muted">
-        <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-brand-soft text-brand">
-          <Sparkles className="h-3 w-3" aria-hidden="true" />
-        </span>
+      <div className="flex items-center gap-1.5 text-label font-medium text-content-muted">
+        <AiRobotAvatar size="xs" />
         <span>{agentLabel}</span>
       </div>
       <div className="space-y-3 pl-6">
@@ -322,7 +320,7 @@ export function WorkbenchAssistantTurn({
         </div>
       ) : null}
       {copyText || typeof usagePoints === 'number' ? (
-        <div className="flex items-center gap-3 pl-6 text-caption text-content-subtle">
+        <div className="flex items-center gap-3 pl-6 text-label text-content-subtle">
           {copyText ? (
             <button
               type="button"
@@ -338,7 +336,12 @@ export function WorkbenchAssistantTurn({
             </button>
           ) : null}
           {typeof usagePoints === 'number' ? (
-            <span className="font-mono tabular-nums">本轮消耗 {usagePoints} 积分</span>
+            <span className="inline-flex items-center gap-1 font-mono tabular-nums">
+              <span aria-hidden="true" className="text-accent">
+                ◇
+              </span>
+              <span>本轮消耗 {usagePoints} 积分</span>
+            </span>
           ) : null}
         </div>
       ) : null}

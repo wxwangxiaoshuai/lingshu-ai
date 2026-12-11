@@ -80,6 +80,7 @@ export function useWorkbenchController(opts: {
   const [streaming, setStreaming] = useState<StreamingAssistantState | null>(null);
   const [sending, setSending] = useState(false);
   const [availableSkills, setAvailableSkills] = useState<AgentSkillItemDto[]>([]);
+  const [skillsLoadError, setSkillsLoadError] = useState(false);
   const [availableConnectors, setAvailableConnectors] = useState<ConnectorDto[]>([]);
   const [unreadSessionIds, setUnreadSessionIds] = useState<Set<string>>(() => new Set());
   const [oauthFallback, setOAuthFallback] = useState<{
@@ -151,8 +152,14 @@ export function useWorkbenchController(opts: {
   useEffect(() => {
     void merchantAgentApi
       .listSkills({ includeOfficial: true, enabledOnly: true })
-      .then((res) => setAvailableSkills(res.items))
-      .catch(() => {});
+      .then((res) => {
+        setAvailableSkills(res.items);
+        setSkillsLoadError(false);
+      })
+      .catch(() => {
+        // 失败置错误标志供输入框 / 菜单渲染可感知空态，避免静默无菜单
+        setSkillsLoadError(true);
+      });
     void refreshConnectors();
   }, [refreshConnectors]);
 
@@ -278,6 +285,10 @@ export function useWorkbenchController(opts: {
             setStreaming((prev) =>
               prev ? { ...prev, errorMessage: String(payload.message ?? '生成中断，请稍后重试') } : prev,
             );
+            // 终态 error 帧同样回拉会话详情与列表，让「进行中」呼吸点及时熄灭，避免长期卡在进行中
+            void refreshSessionDetail(sessionId);
+            void loadSessions();
+            void onRefreshBadgeRef.current();
           } else if (evt.type === 'done') {
             flushDeltas();
             const done = payload as SseDonePayload;
@@ -337,11 +348,14 @@ export function useWorkbenchController(opts: {
   }, [stopSse]);
 
   useEffect(() => {
-    if (initialSessionId && initialLoadedSessionRef.current !== initialSessionId) {
+    // 等门店上下文就绪后再恢复 URL 会话：store 水合前 currentStoreId 为 null，
+    // 提前发起 getSessionDetail 会以缺失/错误的门店上下文查询，导致刷新后选中会话不生效
+    if (!initialSessionId || !currentStoreId) return;
+    if (initialLoadedSessionRef.current !== initialSessionId) {
       initialLoadedSessionRef.current = initialSessionId;
       if (activeSessionIdRef.current !== initialSessionId) void selectSession(initialSessionId);
     }
-  }, [initialSessionId, selectSession]);
+  }, [initialSessionId, currentStoreId, selectSession]);
 
   // 多店切换防呆：当前会话属于其他门店时自动切回新门店空态
   useEffect(() => {
@@ -691,6 +705,7 @@ export function useWorkbenchController(opts: {
     draft,
     updateDraft,
     availableSkills,
+    skillsLoadError,
     availableConnectors,
     refreshConnectors,
     unreadSessionIds,

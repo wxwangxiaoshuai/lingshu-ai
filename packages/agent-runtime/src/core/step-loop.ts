@@ -106,6 +106,8 @@ export async function executeAgentStepLoop(deps: RunStepLoopDeps): Promise<{
 
       for await (const chunk of stream) {
         if (chunk.type === 'reasoning-delta') {
+          // AUTO 档（未开启深度思考）禁用思考：丢弃模型思考增量，不展示、不归档，前端无思考块
+          if (scope.policy.thinkingMode !== 'DEEP') continue;
           if (counters.ttftMs === null) counters.ttftMs = Date.now() - deps.startedAtMs;
           guard.markFirstToken();
           stepThinking += chunk.delta;

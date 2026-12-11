@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>964 · 商家端 AI 总管家验收修复原型</title>
+<link rel="stylesheet" href="../../../_ui/base.css">
+<style>
+  body { margin: 0; background: var(--canvas); color: var(--content); font: 14px/22px -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; padding-bottom: 56px; }
+  main { max-width: 1080px; margin: 0 auto; padding: 24px 20px; display: grid; gap: 20px; }
+  .proto-note { font-size: 12px; color: var(--subtle); }
+
+  /* ── 对话流画布 ─────────────────────────── */
+  .chat-card { padding: 24px; display: grid; gap: 18px; }
+  .turn-user { display: flex; justify-content: flex-end; }
+  .bubble-user { max-width: 68%; background: var(--brand-subtle); color: var(--brand-action); border-radius: 16px 16px 4px 16px; padding: 10px 14px; }
+  .turn-ai { display: grid; gap: 8px; }
+  .ai-head { display: flex; align-items: center; gap: 8px; }
+  .ai-avatar { width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; }
+  .ai-avatar svg { width: 100%; height: 100%; }
+  .ai-name { font-size: 12px; color: var(--muted); }
+
+  /* 深度思考块：摘要态（轻、小一号） */
+  .reason { border: 1px solid var(--hairline); border-radius: var(--r-lg); background: var(--workspace); overflow: hidden; max-width: 720px; }
+  .reason-head { width: 100%; display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: transparent; border: 0; font: inherit; font-size: 12px; color: var(--muted); cursor: pointer; text-align: left; }
+  .reason-head:hover { background: var(--surface-hover); }
+  .reason-head .spark { color: var(--brand); font-size: 12px; }
+  .reason-head .chev { margin-left: auto; color: var(--disabled); font-size: 10px; transition: transform .2s; }
+  .reason[aria-expanded="true"] .chev { transform: rotate(90deg); }
+  .reason-body { display: none; padding: 4px 14px 12px; font-size: 13px; color: var(--subtle); border-top: 1px dashed var(--hairline); white-space: pre-line; }
+  .reason[aria-expanded="true"] .reason-body { display: block; }
+  .reason.flow .reason-head .spark { animation: breath 1.6s ease-in-out infinite; }
+  @keyframes breath { 0%,100% { opacity: 1; } 50% { opacity: .45; } }
+
+  .answer { max-width: 720px; }
+  .answer h4 { margin: 14px 0 6px; font-size: 14px; }
+  .answer p { margin: 6px 0; }
+
+  /* 底部操作行：轻量化（12px、次级色、等宽数字） */
+  .turn-foot { display: flex; align-items: center; gap: 14px; font-size: 12px; color: var(--subtle); }
+  .copy-btn { display: inline-flex; align-items: center; gap: 4px; border: 0; background: transparent; color: var(--subtle); font: inherit; font-size: 12px; cursor: pointer; padding: 2px 4px; border-radius: var(--r-sm); }
+  .copy-btn:hover { color: var(--brand-action); background: var(--brand-subtle); }
+  .usage { display: inline-flex; align-items: center; gap: 4px; color: var(--subtle); }
+  .usage .gem { color: var(--accent); font-size: 11px; }
+
+  /* ── 会话列表 ─────────────────────────── */
+  .board { display: grid; grid-template-columns: 300px 1fr; gap: 20px; }
+  .side { border: 1px solid var(--hairline); border-radius: var(--r-2xl); background: var(--surface); display: flex; flex-direction: column; overflow: hidden; }
+  .side-head { padding: 14px 14px 8px; display: grid; gap: 10px; }
+  .tabs { display: flex; gap: 6px; }
+  .tab { height: 26px; padding: 0 12px; border-radius: 13px; border: 1px solid transparent; background: transparent; font-size: 12px; color: var(--muted); cursor: pointer; }
+  .tab[aria-pressed="true"] { background: var(--surface-subtle); border-color: var(--outline); color: var(--content); }
+  .sess-list { flex: 1; overflow-y: auto; padding: 4px 8px 12px; scrollbar-width: thin; scrollbar-color: var(--outline) transparent; }
+  .sess-list::-webkit-scrollbar { width: 6px; }
+  .sess-list::-webkit-scrollbar-thumb { background: var(--outline); border-radius: 3px; }
+  .sess-list::-webkit-scrollbar-track { background: transparent; }
+  .sess { position: relative; padding: 10px 12px; border-radius: var(--r-lg); cursor: pointer; }
+  .sess:hover { background: var(--surface-hover); }
+  .sess.active { background: var(--brand-subtle); }
+  .sess-title { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 24px; }
+  .sess-time { font-size: 12px; color: var(--disabled); margin-top: 2px; }
+  .sess-more { position: absolute; top: 10px; right: 8px; width: 24px; height: 24px; border-radius: var(--r-md); border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 14px; }
+  .sess-more:hover { background: var(--surface-subtle); color: var(--content); }
+
+  .menu { position: absolute; z-index: 10; top: 38px; left: 210px; min-width: 128px; background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-lg); box-shadow: var(--shadow-2, 0 4px 12px rgba(31,35,41,.10)); padding: 4px; display: none; }
+  .menu.open { display: block; }
+  .menu-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; border: 0; background: transparent; border-radius: var(--r-md); font: inherit; font-size: 13px; color: var(--content); cursor: pointer; text-align: left; }
+  .menu-item:hover { background: var(--surface-hover); }
+  .menu-item.danger { color: var(--danger); }
+  .menu-item.danger:hover { background: var(--danger-bg); }
+  .menu-sep { height: 1px; background: var(--hairline); margin: 4px 6px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1 class="h1">964 · 商家端 AI 总管家验收修复原型</h1>
+    <p class="proto-note">覆盖 FR-01/03/04/06（对话流）与 FR-07（会话列表）。静态演示，未接真实接口；样式值为评审还原，不进入源码。</p>
+  </header>
+
+  <section class="canvas-card chat-card" aria-label="对话流">
+    <div class="turn-user"><div class="bubble-user">帮我策划本周末的到店引流活动，输出 1 套小红书图文笔记文案和合规自检建议。</div></div>
+
+    <div class="turn-ai">
+      <div class="ai-head"><span class="ai-avatar" aria-hidden="true"><svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M32 10.5V16.5" stroke="var(--accent)" stroke-width="2.6" stroke-linecap="round"/>
+        <circle cx="32" cy="8.5" r="3.6" fill="var(--accent)"/>
+        <circle cx="31" cy="7.5" r="1.2" fill="var(--surface)" opacity=".9"/>
+        <rect x="6" y="28" width="5.5" height="14" rx="2.75" fill="var(--brand)" opacity=".88"/>
+        <rect x="52.5" y="28" width="5.5" height="14" rx="2.75" fill="var(--brand)" opacity=".88"/>
+        <rect x="11" y="16" width="42" height="36" rx="16" fill="var(--surface)" stroke="var(--brand)" stroke-opacity=".22" stroke-width="1.5"/>
+        <rect x="16.5" y="24" width="31" height="20" rx="10" fill="var(--brand-action)"/>
+        <rect x="23" y="30.5" width="5.2" height="6.4" rx="2.6" fill="var(--accent)"/>
+        <rect x="35.8" y="30.5" width="5.2" height="6.4" rx="2.6" fill="var(--accent)"/>
+        <path d="M29.2 39.2C30.4 40.5 33.6 40.5 34.8 39.2" stroke="var(--accent)" stroke-width="1.6" stroke-linecap="round" opacity=".9"/>
+      </svg></span><span class="ai-name">AI 经营总管家</span></div>
+
+      <div class="reason flow" id="reason" aria-expanded="false">
+        <button class="reason-head" type="button" onclick="toggleReason()">
+          <span class="spark">✦</span><span id="reason-label">深度思考中…</span><span class="chev">▶</span>
+        </button>
+        <div class="reason-body">已按「B2B 服务类门店 + 本周末到店引流」策划。先说明两点：① 本周末为 12/12（周六）~12/13（周日）；② 因未获取到具体服务品类/在售 SKU，文案核心卖点用【】占位，替换为真实信息后即可发布。</div>
+      </div>
+
+      <div class="answer">
+        <h4>一、活动策划：周末「经营诊断开放日」</h4>
+        <p>活动主题：到店 3 件事——免费诊断 + 到店礼 + 本周末限时权益。</p>
+        <p>引流钩子（三选一或组合）：</p>
+        <p>1. 免费价值钩：前 20 名预约到店，免费享 1 次【经营/业务诊断】。</p>
+        <p>2. 到店礼钩：到店即送【品牌资料包/伴手礼】。</p>
+      </div>
+
+      <div class="turn-foot">
+        <button class="copy-btn" type="button" onclick="this.textContent='已复制'">⧉ 复制内容</button>
+        <span class="usage"><span class="gem">◇</span>本轮消耗 <span class="mono">10</span> 积分</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="board" aria-label="会话列表">
+    <div class="side">
+      <div class="side-head">
+        <button class="btn primary" type="button">＋ 新对话</button>
+        <input class="input" type="text" placeholder="搜索对话标题…">
+        <div class="tabs" role="group">
+          <button class="tab" aria-pressed="true" type="button">全部</button>
+          <button class="tab" aria-pressed="false" type="button">进行中</button>
+          <button class="tab" aria-pressed="false" type="button">已归档</button>
+        </div>
+      </div>
+      <div class="sess-list">
+        <div class="sess active">
+          <div class="sess-title">帮我策划本周末的到店引流活动，输出 1 套小红书</div>
+          <div class="sess-time">5 分钟前</div>
+          <button class="sess-more" aria-haspopup="menu" onclick="toggleMenu(event)">⋯</button>
+        </div>
+        <div class="sess"><div class="sess-title">你好，请用一句话介绍你自己</div><div class="sess-time">9 小时前</div><button class="sess-more" aria-haspopup="menu" onclick="toggleMenu(event)">⋯</button></div>
+        <div class="sess"><div class="sess-title">帮我策划本周末的到店引流活动，输出 1 套小红书</div><div class="sess-time">9 小时前</div><button class="sess-more" aria-haspopup="menu" onclick="toggleMenu(event)">⋯</button></div>
+        <div class="sess"><div class="sess-title">写一条开业满减的朋友圈文案</div><div class="sess-time">11 小时前</div><button class="sess-more" aria-haspopup="menu" onclick="toggleMenu(event)">⋯</button></div>
+        <div class="sess"><div class="sess-title">整理一下本月客户跟进待办</div><div class="sess-time">12 小时前</div><button class="sess-more" aria-haspopup="menu" onclick="toggleMenu(event)">⋯</button></div>
+        <div class="sess"><div class="sess-title">出一份周末员工排班建议</div><div class="sess-time">昨天</div><button class="sess-more" aria-haspopup="menu" onclick="toggleMenu(event)">⋯</button></div>
+        <div class="sess"><div class="sess-title">对比两个供应商报价并给建议</div><div class="sess-time">昨天</div><button class="sess-more" aria-haspopup="menu" onclick="toggleMenu(event)">⋯</button></div>
+      </div>
+      <div class="menu" id="menu" role="menu">
+        <button class="menu-item" type="button">✎ 重命名</button>
+        <button class="menu-item" type="button">▣ 归档</button>
+        <div class="menu-sep"></div>
+        <button class="menu-item danger" type="button">🗑 删除对话</button>
+      </div>
+    </div>
+    <div class="canvas-card" style="padding:24px;">
+      <h2 class="h2">修复要点对照</h2>
+      <p class="proto-note" style="margin-top:8px;">① 操作菜单视觉对齐规范，「删除对话」为危险红色，悬停红底，二次确认不变。② 列表滚动条 thin（6px、圆角、悬停加深），不再出现原生粗滚动条。③ 对话流：思考块摘要态 12px 轻量，正文首帧到达自动折叠；复制按钮与「本轮消耗」12px 次级色、等宽数字，对齐「已消耗 ◇ N」范式。</p>
+    </div>
+  </section>
+</main>
+
+<div class="proto-bar">
+  <span>静态演示，未接真实接口</span><span class="sep">|</span>
+  <button type="button" aria-pressed="false" onclick="demoState(this,'fold','思考已折叠（正文首帧自动折叠）')">思考·折叠态</button>
+  <button type="button" aria-pressed="false" onclick="demoState(this,'open','思考展开态（可手动展开）')">思考·展开态</button>
+  <button type="button" aria-pressed="true" onclick="demoState(this,'flow','流式思考中（呼吸感，未收到正文）')">思考·流式中</button>
+  <span class="sep">|</span>
+  <button type="button" aria-pressed="false" onclick="toggleMenuDemo(this)">操作菜单·打开</button>
+</div>
+
+<script>
+  const reason = document.getElementById('reason');
+  const label = document.getElementById('reason-label');
+  function setReason(mode) {
+    reason.classList.toggle('flow', mode === 'flow');
+    reason.setAttribute('aria-expanded', mode === 'open' ? 'true' : 'false');
+    label.textContent = mode === 'flow' ? '深度思考中…' : '深度思考过程 11215 字';
+  }
+  function toggleReason() { setReason(reason.getAttribute('aria-expanded') === 'true' ? 'fold' : 'open'); }
+  const menu = document.getElementById('menu');
+  function toggleMenu(e) { e.stopPropagation(); menu.classList.toggle('open'); }
+  function toggleMenuDemo(btn) { const open = !menu.classList.contains('open'); menu.classList.toggle('open', open); btn.setAttribute('aria-pressed', String(open)); }
+  document.addEventListener('click', () => menu.classList.remove('open'));
+  function demoState(btn, mode, msg) {
+    setReason(mode);
+    for (const b of document.querySelectorAll('.proto-bar button[aria-pressed]')) b.setAttribute('aria-pressed', 'false');
+    btn.setAttribute('aria-pressed', 'true');
+    btn.parentElement.querySelector('span').textContent = '静态演示，未接真实接口 · ' + msg;
+  }
+</script>
+</body>
+</html>

@@ -4,6 +4,7 @@ import type {
   ChargingStrategy,
   ModelType,
   ModelWireProtocol,
+  OffPeakScheduleRule,
   PlanCode,
   PlanDiscountBpsMap,
   PricingChargeConfig,
@@ -97,6 +98,16 @@ const BENEFIT_OPTIONS = [
 
 const MULTIPLIER_PRESETS = ['1.5', '2', '2.5', '3'] as const;
 
+/** 峰谷窗口草稿（weekday 1=周一..7=周日，对齐 OffPeakWindowSchema） */
+interface PeakWindowDraft {
+  weekdays: number[];
+  startTime: string;
+  endTime: string;
+}
+
+const WEEKDAY_LABELS = ['一', '二', '三', '四', '五', '六', '日'] as const;
+const WEEKDAY_VALUES = [1, 2, 3, 4, 5, 6, 7] as const;
+
 const PLAN_DISCOUNT_FIELDS: readonly { readonly code: PlanCode; readonly label: string }[] = [
   { code: 'TRIAL', label: '体验版折数（折）' },
   { code: 'LITE', label: '轻量获客组折数（折）' },
@@ -123,6 +134,10 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
   const [multiplierText, setMultiplierText] = useState('2.5');
   const [pointsPerUnit, setPointsPerUnit] = useState('20');
   const [offPeakBenefitMode, setOffPeakBenefitMode] = useState<BenefitAllocationMode>('PLATFORM_ARBITRAGE');
+  const [offPeakEnabled, setOffPeakEnabled] = useState(false);
+  const [peakWindows, setPeakWindows] = useState<PeakWindowDraft[]>([]);
+  const [offPeakDiscountText, setOffPeakDiscountText] = useState('');
+  const [holidayDatesText, setHolidayDatesText] = useState('');
   const [planDiscountTexts, setPlanDiscountTexts] = useState<Record<PlanCode, string>>({
     TRIAL: '',
     LITE: '',
@@ -162,6 +177,7 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
   const hasCustomAdvanced = Boolean(
     (supportsPromptCache && (Number(inputCachedYuan || '0') > 0 || Number(cacheWriteYuan || '0') > 0)) ||
       (supportsPromptCache && strategy === 'COST_MARKUP' && offPeakBenefitMode !== 'PLATFORM_ARBITRAGE') ||
+      offPeakEnabled ||
       (!isPlatformAbsorbed && PLAN_DISCOUNT_FIELDS.some(({ code }) => planDiscountTexts[code].trim().length > 0)),
   );
 
@@ -206,6 +222,20 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
           ),
         );
       }
+      const offPeak = m.costConfig.mode === 'LLM_TOKEN' ? m.costConfig.offPeakSchedule : undefined;
+      if (offPeak?.enabled) {
+        setOffPeakEnabled(true);
+        setPeakWindows(
+          offPeak.peakWindows.map((w) => ({ weekdays: [...w.weekdays], startTime: w.startTime, endTime: w.endTime })),
+        );
+        setOffPeakDiscountText(String(offPeak.offPeakDiscountBps / 1000));
+        setHolidayDatesText((offPeak.holidayDates ?? []).join(', '));
+      } else {
+        setOffPeakEnabled(false);
+        setPeakWindows([]);
+        setOffPeakDiscountText('');
+        setHolidayDatesText('');
+      }
       setPlanDiscountTexts({
         TRIAL: discountBpsToFoldText(m.planDiscountBps.TRIAL),
         LITE: discountBpsToFoldText(m.planDiscountBps.LITE),
@@ -233,6 +263,10 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
       setMultiplierText('2.5');
       setPointsPerUnit('1');
       setOffPeakBenefitMode('PLATFORM_ARBITRAGE');
+      setOffPeakEnabled(false);
+      setPeakWindows([]);
+      setOffPeakDiscountText('');
+      setHolidayDatesText('');
       setPlanDiscountTexts({ TRIAL: '', LITE: '', PRO: '', ENTERPRISE: '' });
       setChangeNote('模型网关原位配价');
     } else {
@@ -251,6 +285,10 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
       setMultiplierText('2.5');
       setPointsPerUnit('20');
       setOffPeakBenefitMode('PLATFORM_ARBITRAGE');
+      setOffPeakEnabled(false);
+      setPeakWindows([]);
+      setOffPeakDiscountText('');
+      setHolidayDatesText('');
       setPlanDiscountTexts({ TRIAL: '', LITE: '', PRO: '', ENTERPRISE: '' });
       setChangeNote('');
     }
@@ -287,7 +325,49 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
     return map;
   }
 
+  /** 由表单状态构建峰谷时段规则（启用时校验窗口/折扣/节假日，非法值抛错交由 handleSave 展示） */
+  function buildOffPeakSchedule(): OffPeakScheduleRule | undefined {
+    if (!offPeakEnabled) return undefined;
+    if (peakWindows.length === 0) {
+      throw new Error('已启用峰谷计价，请至少添加一个高峰时段');
+    }
+    const timeRe = /^([01]\d|2[0-3]):[0-5]\d$/;
+    for (const w of peakWindows) {
+      if (w.weekdays.length === 0) throw new Error('高峰时段需至少选择一个工作日');
+      if (!timeRe.test(w.startTime) || !timeRe.test(w.endTime)) {
+        throw new Error('高峰时段起止时间须为合法的 24 小时制 HH:mm（如 09:00）');
+      }
+      if (w.endTime <= w.startTime) {
+        throw new Error('高峰时段结束时间必须晚于开始时间');
+      }
+    }
+    const discount = Number(offPeakDiscountText.trim());
+    if (!Number.isFinite(discount) || discount < 0.001 || discount > 10) {
+      throw new Error('谷时段折扣须为 0.001 ~ 10 折之间的数值（如 8.5 表示 8.5 折）');
+    }
+    const offPeakDiscountBps = Math.max(1, Math.round(discount * 1000));
+    const holidayDates = holidayDatesText
+      .split(/[,，\s]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    for (const d of holidayDates) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) throw new Error(`节假日日期「${d}」格式须为 YYYY-MM-DD`);
+    }
+    return {
+      enabled: true,
+      timezone: 'Asia/Shanghai',
+      peakWindows: peakWindows.map((w) => ({
+        weekdays: [...w.weekdays],
+        startTime: w.startTime,
+        endTime: w.endTime,
+      })),
+      offPeakDiscountBps,
+      ...(holidayDates.length > 0 ? { holidayDates } : {}),
+    };
+  }
+
   function buildConfigs(): { costConfig: PricingCostConfig; chargeConfig: PricingChargeConfig } {
+    const offPeakSchedule = buildOffPeakSchedule();
     const costConfig: PricingCostConfig =
       mode === 'LLM_TOKEN'
         ? {
@@ -300,11 +380,7 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
               ? yuanStringToMicros(cacheWriteYuan.trim() || '0')
               : 0,
             outputPricePerMillionMicros: hasOutputTokens ? yuanStringToMicros(outputYuan.trim()) : 0,
-            ...(supportsPromptCache &&
-            props.editingMeter?.costConfig.mode === 'LLM_TOKEN' &&
-            props.editingMeter.costConfig.offPeakSchedule
-              ? { offPeakSchedule: props.editingMeter.costConfig.offPeakSchedule }
-              : {}),
+            ...(offPeakSchedule ? { offPeakSchedule } : {}),
           }
         : (() => {
             const parsedBasis = parsePriceBasisUnits(priceBasisText);
@@ -812,6 +888,164 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
                         />
                       )}
                     </FormField>
+                  ) : null}
+
+                  {mode === 'LLM_TOKEN' && supportsPromptCache ? (
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="space-y-0.5">
+                          <Text size="label" weight="medium">
+                            峰谷时段计价
+                          </Text>
+                          <Text size="label" tone="muted">
+                            高峰时段按原价，其余时段按谷时段折扣计价
+                          </Text>
+                        </div>
+                        <Switch
+                          checked={offPeakEnabled}
+                          onCheckedChange={setOffPeakEnabled}
+                          aria-label="启用峰谷时段计价"
+                        />
+                      </div>
+                      {offPeakEnabled ? (
+                        <div className="space-y-3">
+                          {peakWindows.map((w, idx) => (
+                            <Surface key={idx} tone="subtle" border="hairline" radius="md" padding="sm">
+                              <div className="space-y-2.5">
+                                <div className="flex items-center justify-between">
+                                  <Text size="label" weight="medium">
+                                    高峰时段 {idx + 1}
+                                  </Text>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() =>
+                                      setPeakWindows((prev) => prev.filter((_, i) => i !== idx))
+                                    }
+                                  >
+                                    删除
+                                  </Button>
+                                </div>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {WEEKDAY_VALUES.map((d, di) => (
+                                    <Button
+                                      key={d}
+                                      type="button"
+                                      size="sm"
+                                      variant={w.weekdays.includes(d) ? 'primary' : 'secondary'}
+                                      aria-pressed={w.weekdays.includes(d)}
+                                      onClick={() =>
+                                        setPeakWindows((prev) =>
+                                          prev.map((pw, i) =>
+                                            i !== idx
+                                              ? pw
+                                              : {
+                                                  ...pw,
+                                                  weekdays: pw.weekdays.includes(d)
+                                                    ? pw.weekdays.filter((x) => x !== d)
+                                                    : [...pw.weekdays, d],
+                                                },
+                                          ),
+                                        )
+                                      }
+                                    >
+                                      周{WEEKDAY_LABELS[di]}
+                                    </Button>
+                                  ))}
+                                </div>
+                                <div className="grid grid-cols-2 gap-3">
+                                  <FormField label="开始时间" id={`peak-start-${idx}`}>
+                                    {(c) => (
+                                      <TextInput
+                                        {...c}
+                                        inputMode="text"
+                                        autoComplete="off"
+                                        placeholder="如 09:00…"
+                                        value={w.startTime}
+                                        onChange={(e) =>
+                                          setPeakWindows((prev) =>
+                                            prev.map((pw, i) =>
+                                              i === idx ? { ...pw, startTime: e.target.value } : pw,
+                                            ),
+                                          )
+                                        }
+                                      />
+                                    )}
+                                  </FormField>
+                                  <FormField label="结束时间" id={`peak-end-${idx}`}>
+                                    {(c) => (
+                                      <TextInput
+                                        {...c}
+                                        inputMode="text"
+                                        autoComplete="off"
+                                        placeholder="如 18:00…"
+                                        value={w.endTime}
+                                        onChange={(e) =>
+                                          setPeakWindows((prev) =>
+                                            prev.map((pw, i) =>
+                                              i === idx ? { ...pw, endTime: e.target.value } : pw,
+                                            ),
+                                          )
+                                        }
+                                      />
+                                    )}
+                                  </FormField>
+                                </div>
+                              </div>
+                            </Surface>
+                          ))}
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            onClick={() =>
+                              setPeakWindows((prev) => [
+                                ...prev,
+                                { weekdays: [1, 2, 3, 4, 5], startTime: '09:00', endTime: '18:00' },
+                              ])
+                            }
+                          >
+                            + 添加高峰时段
+                          </Button>
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <FormField
+                              label="谷时段折扣（折）"
+                              id="meter-offpeak-discount"
+                              description="如 8.5 表示谷时段按原价 8.5 折计价"
+                            >
+                              {(c) => (
+                                <TextInput
+                                  {...c}
+                                  name="offPeakDiscount"
+                                  inputMode="decimal"
+                                  autoComplete="off"
+                                  placeholder="如 8.5…"
+                                  value={offPeakDiscountText}
+                                  onChange={(e) => setOffPeakDiscountText(e.target.value)}
+                                />
+                              )}
+                            </FormField>
+                            <FormField
+                              label="节假日（可选）"
+                              id="meter-holiday-dates"
+                              description="逗号分隔，格式 YYYY-MM-DD"
+                            >
+                              {(c) => (
+                                <TextInput
+                                  {...c}
+                                  name="holidayDates"
+                                  autoComplete="off"
+                                  placeholder="如 2026-01-01, 2026-02-11…"
+                                  value={holidayDatesText}
+                                  onChange={(e) => setHolidayDatesText(e.target.value)}
+                                />
+                              )}
+                            </FormField>
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
                   ) : null}
 
                   {!isPlatformAbsorbed ? (

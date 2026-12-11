@@ -163,6 +163,7 @@ export function WorkbenchPage() {
         ctrl.updateDraft((prev) => ({ ...prev, skills: prev.skills.filter((s) => s.skillCode !== code) }))
       }
       availableSkills={ctrl.availableSkills}
+      skillsLoadError={ctrl.skillsLoadError}
       attachments={ctrl.draft.attachments}
       onAddAttachment={(att) => ctrl.updateDraft((prev) => ({ ...prev, attachments: [...prev.attachments, att] }))}
       onRemoveAttachment={(fileId) =>

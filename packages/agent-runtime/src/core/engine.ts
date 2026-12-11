@@ -320,19 +320,6 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
         ...(counters.authRequestId ? { authRequestId: counters.authRequestId } : {}),
       });
 
-      if (!scope.isLockLost()) {
-        await deps.archiveStore.saveSessionCheckpoint(input.ctx, {
-          sessionId: input.sessionId,
-          runId: input.runId,
-          header: loaded.header,
-          inheritedEventCount: loaded.inheritedEventCount,
-          events,
-          expectedVersion: counters.archiveVersion,
-          previousArchiveFileId: counters.archiveFileId,
-          skipLockCheck: input.skipLockCheck,
-        });
-      }
-
       const terminalAppError = resolveRunTerminalAppError(turnEndReason, counters.appError);
       const effectiveErrorCode = counters.errorCode ?? terminalAppError?.code ?? null;
       const finalStatus: 'COMPLETED' | 'ABORTED' | 'FAILED' =
@@ -344,17 +331,32 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
             ? 'ABORTED'
             : 'FAILED';
 
-      await persistRunMetrics({
-        metricsRecorder: deps.metricsRecorder,
-        input,
-        counters,
-        guard,
-        startedAtMs,
-        status: finalStatus,
-        turnEndReason,
-        abortTiming,
-        errorCode: effectiveErrorCode,
-      });
+      // 归档（COS）与指标持久化（PG）互不依赖，并行执行以缩短 done 帧下发前的收尾耗时
+      await Promise.all([
+        scope.isLockLost()
+          ? Promise.resolve()
+          : deps.archiveStore.saveSessionCheckpoint(input.ctx, {
+              sessionId: input.sessionId,
+              runId: input.runId,
+              header: loaded.header,
+              inheritedEventCount: loaded.inheritedEventCount,
+              events,
+              expectedVersion: counters.archiveVersion,
+              previousArchiveFileId: counters.archiveFileId,
+              skipLockCheck: input.skipLockCheck,
+            }),
+        persistRunMetrics({
+          metricsRecorder: deps.metricsRecorder,
+          input,
+          counters,
+          guard,
+          startedAtMs,
+          status: finalStatus,
+          turnEndReason,
+          abortTiming,
+          errorCode: effectiveErrorCode,
+        }),
+      ]);
 
       const g = guard.summary();
       const result: ExecuteAgentRunResult = {
