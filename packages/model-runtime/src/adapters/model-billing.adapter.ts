@@ -87,6 +87,7 @@ export function createModelBillingAdapter(deps: {
           active: meter.status === 'ACTIVE',
           freeOnFailure: meter.freeOnFailure,
           mode: meter.mode,
+          chargeStrategy: meter.chargeConfig.strategy,
         };
       } catch {
         return { active: false, freeOnFailure: true };

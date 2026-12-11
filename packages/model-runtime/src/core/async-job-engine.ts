@@ -171,25 +171,35 @@ export async function submitAsyncModelJob(
         activeHold = null;
       }
 
-      if (!activeHold && billingMode === 'CREDIT_HOLD_COMMIT') {
+      // 候选级计费模式（不覆写外层 billingMode，防平台承担主候选失败切回收费备候选时漏建 Hold）
+      let candidateBillingMode: ModelBillingMode = billingMode;
+      if (billingMode === 'CREDIT_HOLD_COMMIT') {
         const policy = await deps.billingPort.getActiveMeterPolicy(candidate.modelKey);
         if (!policy.active) {
           attempts.push({ attempt: attempts.length + 1, modelKey: candidate.modelKey, status: 'SKIPPED_UNPRICED' });
           continue;
         }
-        const held = await deps.billingPort.estimateAndHold(input.ctx, {
-          meterKey: candidate.modelKey,
-          idempotencyKey: `${input.idempotencyKey}:${candidate.modelKey}`,
-          estimatedUsage: { mode: 'FLAT_UNIT', quantity: estimatedUnits },
-          ttlSeconds: INITIAL_HOLD_TTL_SEC,
-          bizRefId: jobId,
-        });
-        activeHold = {
-          holdId: held.holdId,
-          modelKey: candidate.modelKey,
-          freeOnFailure: policy.freeOnFailure,
-          estimatedPoints: held.estimatedPoints,
-        };
+        if (policy.chargeStrategy === 'PLATFORM_ABSORBED') {
+          if (activeHold) {
+            await safeReleaseHold(deps, input.ctx, activeHold.holdId, 'SUBMIT_FAILOVER_SWITCH', true);
+            activeHold = null;
+          }
+          candidateBillingMode = 'COST_ONLY';
+        } else if (!activeHold) {
+          const held = await deps.billingPort.estimateAndHold(input.ctx, {
+            meterKey: candidate.modelKey,
+            idempotencyKey: `${input.idempotencyKey}:${candidate.modelKey}`,
+            estimatedUsage: { mode: 'FLAT_UNIT', quantity: estimatedUnits },
+            ttlSeconds: INITIAL_HOLD_TTL_SEC,
+            bizRefId: jobId,
+          });
+          activeHold = {
+            holdId: held.holdId,
+            modelKey: candidate.modelKey,
+            freeOnFailure: policy.freeOnFailure,
+            estimatedPoints: held.estimatedPoints,
+          };
+        }
       }
 
       const webhookUrl = buildWebhookUrlIfEnabled(
@@ -216,6 +226,7 @@ export async function submitAsyncModelJob(
               modelKey: candidate.modelKey,
               protocol: candidate.provider.protocol,
               vendorTaskId: submitRes.vendorTaskId,
+              billingMode: candidateBillingMode,
               holdId: activeHold?.holdId ?? null,
               freeOnFailure: activeHold?.freeOnFailure ?? true,
               billingMultiplierBps: multiplierBps,
@@ -815,9 +826,29 @@ async function executeSyncImageWithPlanAFailover(
 
     const n = payload.n ?? 1;
     const backupBps = resolveImageMultiplierBps(backup.configJson as ImageGenModelConfig, payload.quality);
-    let nextHoldId = claimed.holdId;
-    if (claimed.billingMode === 'CREDIT_HOLD_COMMIT') {
+    const isPlatformTenant = jobCtx.tenantId === PLATFORM_TENANT_ID;
+    let backupPolicy: { readonly active: boolean; readonly freeOnFailure: boolean; readonly chargeStrategy?: string } = {
+      active: true,
+      freeOnFailure: claimed.freeOnFailure,
+    };
+    if (!isPlatformTenant) {
+      backupPolicy = await deps.billingPort.getActiveMeterPolicy(backup.modelKey);
+      if (!backupPolicy.active) {
+        return { state: 'FAILED', errorCode: 'MODEL_METER_INACTIVE', errorMessage: `备选模型 ${backup.modelKey} 尚未配置生效计价规则` };
+      }
+    }
+    const isBackupCostOnly = isPlatformTenant || backupPolicy.chargeStrategy === 'PLATFORM_ABSORBED';
+    let nextHoldId: string | null = claimed.holdId;
+    let nextBillingMode: ModelBillingMode = claimed.billingMode;
+    if (claimed.holdId) {
       await safeReleaseHold(deps, jobCtx, claimed.holdId, 'WORKER_IMAGE_FAILOVER', true);
+      nextHoldId = null;
+    }
+    if (claimed.billingMode === 'AGGREGATED_SUB_CALL') {
+      nextBillingMode = 'AGGREGATED_SUB_CALL';
+    } else if (isBackupCostOnly) {
+      nextBillingMode = 'COST_ONLY';
+    } else {
       const held = await deps.billingPort.estimateAndHold(jobCtx, {
         meterKey: backup.modelKey,
         idempotencyKey: `${claimed.idempotencyKey}:failover:${backup.modelKey}`,
@@ -826,6 +857,7 @@ async function executeSyncImageWithPlanAFailover(
         bizRefId: claimed.id,
       });
       nextHoldId = held.holdId;
+      nextBillingMode = 'CREDIT_HOLD_COMMIT';
     }
 
     try {
@@ -853,7 +885,9 @@ async function executeSyncImageWithPlanAFailover(
               modelKey: backup.modelKey,
               protocol: backup.provider.protocol,
               vendorTaskId: sub.vendorTaskId,
+              billingMode: nextBillingMode,
               holdId: nextHoldId,
+              freeOnFailure: backupPolicy.freeOnFailure,
               billingMultiplierBps: backupBps,
             },
           }),
@@ -886,7 +920,9 @@ async function executeSyncImageWithPlanAFailover(
               providerId: backup.provider.id,
               modelKey: backup.modelKey,
               protocol: backup.provider.protocol,
+              billingMode: nextBillingMode,
               holdId: nextHoldId,
+              freeOnFailure: backupPolicy.freeOnFailure,
               billingMultiplierBps: backupBps,
             },
           }),

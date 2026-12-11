@@ -39,6 +39,7 @@ export interface MarginSimulationPeriodDto {
 /** 与 packages/billing/src/domain/usage-metering.ts 的 MarginSimulationReport 严格对齐 */
 export interface MarginSimulationReportDto {
   readonly meterKey: string;
+  readonly isPlatformAbsorbed?: boolean;
   readonly revenuePerPointMicros: number;
   readonly minGrossMarginBps: number;
   readonly peak: MarginSimulationPeriodDto;

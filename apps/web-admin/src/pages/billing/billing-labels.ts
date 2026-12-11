@@ -42,6 +42,7 @@ export const METER_MODE_META: Readonly<Record<PricingMeterMode, { readonly label
 export const CHARGING_STRATEGY_LABELS: Readonly<Record<ChargingStrategy, string>> = {
   COST_MARKUP: '成本加价倍率',
   FIXED_POINTS: '固定积分单价',
+  PLATFORM_ABSORBED: '平台承担（不扣分）',
 };
 
 export const BENEFIT_ALLOCATION_LABELS: Readonly<Record<BenefitAllocationMode, string>> = {

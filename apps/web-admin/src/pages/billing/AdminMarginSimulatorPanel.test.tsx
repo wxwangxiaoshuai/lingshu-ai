@@ -76,4 +76,65 @@ describe('AdminMarginSimulatorPanel（真实 MarginSimulationReport 契约回归
       expect(screen.getByText(/低谷时段毛利率为 30\.00%，低于预设红线（50\.00%）/)).toBeTruthy();
     });
   });
+
+  it('平台承担项试算展示信息态提示且不触发单品毛利红线告警（AC-05）', async () => {
+    vi.spyOn(adminBillingApi, 'simulateMargin').mockResolvedValue({
+      meterKey: 'moderation.aliyun.text',
+      isPlatformAbsorbed: true,
+      revenuePerPointMicros: 10000,
+      minGrossMarginBps: 5000,
+      peak: {
+        scenario: 'PEAK',
+        occurredAt: '2026-01-07T10:00:00+08:00',
+        isOffPeak: false,
+        points: 0,
+        costCnyMicros: 10_000_000,
+        estimatedRevenueMicros: 0,
+        grossProfitMicros: -10_000_000,
+        grossMarginBps: -10000,
+        belowThreshold: false,
+      },
+      offPeak: {
+        scenario: 'OFF_PEAK',
+        occurredAt: '2026-01-07T23:00:00+08:00',
+        isOffPeak: true,
+        points: 0,
+        costCnyMicros: 10_000_000,
+        estimatedRevenueMicros: 0,
+        grossProfitMicros: -10_000_000,
+        grossMarginBps: -10000,
+        belowThreshold: false,
+      },
+      belowThreshold: false,
+      warnings: [],
+    });
+
+    render(
+      <AdminMarginSimulatorPanel
+        meterKey="moderation.aliyun.text"
+        mode="FLAT_UNIT"
+        freeOnFailure
+        planDiscountBps={{}}
+        buildConfigs={() => ({
+          costConfig: {
+            mode: 'FLAT_UNIT',
+            unitName: '次',
+            unitStep: 1,
+            roundingMode: 'CEIL',
+            priceBasisUnits: 150_000,
+            unitCostMicros: 10_000_000,
+          },
+          chargeConfig: { strategy: 'PLATFORM_ABSORBED' },
+        })}
+        onError={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '运行试算' }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/平台承担项：本次样本对商家扣 0 积分，平台承担成本 ¥10\.00/)).toBeTruthy();
+      expect(screen.queryByText(/低于预设红线/)).toBeNull();
+    });
+  });
 });

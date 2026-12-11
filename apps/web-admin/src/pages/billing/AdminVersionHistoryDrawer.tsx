@@ -136,6 +136,10 @@ function extractSnapshotFields(
   const modeLabel = modeKey && modeKey in METER_MODE_META
     ? METER_MODE_META[modeKey as keyof typeof METER_MODE_META].label
     : (modeKey ?? '—');
+  const cost = asRecord(s.costConfig ?? s.cost_config);
+  const unitName = typeof cost.unitName === 'string' ? cost.unitName : '单位';
+  const unitCostMicros = asNumber(cost.unitCostMicros);
+  const priceBasisUnits = asNumber(cost.priceBasisUnits);
   const charge = asRecord(s.chargeConfig ?? s.charge_config);
   const stratKey = typeof charge.strategy === 'string' ? charge.strategy : null;
   const stratLabel = stratKey && stratKey in CHARGING_STRATEGY_LABELS
@@ -150,17 +154,32 @@ function extractSnapshotFields(
   const fields: SnapshotSummaryField[] = [
     { key: 'status', label: '规则状态', value: statusLabel },
     { key: 'mode', label: '计费模式', value: modeLabel },
+    ...(modeKey === 'FLAT_UNIT' && unitCostMicros !== null
+      ? [
+          {
+            key: 'unitCost',
+            label: '按量进价',
+            value:
+              priceBasisUnits !== null && priceBasisUnits > 1
+                ? `¥${microsToYuanString(unitCostMicros)} / ${priceBasisUnits.toLocaleString()} ${unitName}`
+                : `¥${microsToYuanString(unitCostMicros)} / ${unitName}`,
+            mono: true,
+          },
+        ]
+      : []),
     { key: 'strategy', label: '扣分策略', value: stratLabel },
     {
       key: 'rate',
       label: '计价参数',
       value:
-        markupBps !== null
-          ? `成本加价 ${(markupBps / 10000).toFixed(2)}x`
-          : ptsPerUnit !== null
-            ? `${ptsPerUnit} 点 / 单位`
-            : '按百万 Token 固定点数',
-      mono: true,
+        stratKey === 'PLATFORM_ABSORBED'
+          ? '平台承担（0 积分，仅记 COGS）'
+          : markupBps !== null
+            ? `成本加价 ${(markupBps / 10000).toFixed(2)}x`
+            : ptsPerUnit !== null
+              ? `${ptsPerUnit} 点 / 单位`
+              : '按百万 Token 固定点数',
+      mono: stratKey !== 'PLATFORM_ABSORBED',
     },
     {
       key: 'failure',

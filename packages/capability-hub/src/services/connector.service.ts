@@ -898,9 +898,9 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
         });
       }
 
-      // 真实执行前按 985 计费链执行原子预冻结（成功实扣、失败全额解冻退还）
+      // 真实执行前按 985 计费链执行原子预冻结（成功实扣、失败全额解冻退还；平台承担 0 分工具跳过 Hold）
       let holdId = '';
-      if (isBillableOfficialTool && snap.meterKey && deps.meteringService) {
+      if (isBillableOfficialTool && estimatedPoints > 0 && snap.meterKey && deps.meteringService) {
         const hold = await deps.meteringService.estimateAndHold(ctx, {
           meterKey: snap.meterKey,
           estimatedUsage: { mode: 'FLAT_UNIT', quantity: 1 },

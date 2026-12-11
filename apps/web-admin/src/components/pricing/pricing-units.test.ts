@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   computeGrossMarginPercent,
   discountBpsToFoldText,
+  formatUnitBasisCostPreview,
   markupBpsToMultiplierText,
   msToSecondsText,
   parseFoldToDiscountBps,
   parseMultiplierToMarkupBps,
+  parsePriceBasisUnits,
   parseSecondsToMs,
 } from './pricing-units';
 
@@ -56,5 +58,18 @@ describe('pricing-units 无损换算纯函数', () => {
     expect(parseSecondsToMs('45', 3, 120, '单次超时')).toBe(45_000);
     expect(() => parseSecondsToMs('2', 3, 120, '单次超时')).toThrow();
     expect(() => parseSecondsToMs('45.5', 3, 120, '单次超时')).toThrow();
+  });
+
+  it('大基数分母 priceBasisUnits 校验与预览文案准确', () => {
+    expect(parsePriceBasisUnits('')).toEqual({ ok: true, basis: 1 });
+    expect(parsePriceBasisUnits('150000')).toEqual({ ok: true, basis: 150_000 });
+    expect(parsePriceBasisUnits('0').ok).toBe(false);
+    expect(parsePriceBasisUnits('1.5').ok).toBe(false);
+    expect(parsePriceBasisUnits('10000001').ok).toBe(false);
+
+    expect(formatUnitBasisCostPreview('10.00', '1', '次')).toBeNull();
+    expect(formatUnitBasisCostPreview('10.00', '150000', '次')).toBe(
+      '按每 150,000 次 ¥10.00 计价，折合每次约 ¥0.000067',
+    );
   });
 });

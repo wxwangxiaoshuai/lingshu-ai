@@ -88,6 +88,7 @@ export async function* executeStreamWithGovernance<T = string>(
   let lastCandidate: ResolvedModelCandidate = plan.candidates[0]!;
   let finalStatus: ModelInvocationStatus = 'FAILED';
   let lastErrorCode: string | null = null;
+  let lastAttemptCostOnly = isPlatform;
   let repairLevel: JsonRepairLevel | undefined;
   const attempts: ModelAttemptTrace[] = [];
   const redactedReq = redactPayload(req.messages);
@@ -123,6 +124,7 @@ export async function* executeStreamWithGovernance<T = string>(
         });
       }
 
+      let isCandidateCostOnly = isPlatform;
       if (!isPlatform) {
         const meterPolicy = await deps.billingPort.getActiveMeterPolicy(candidate.modelKey);
         if (!meterPolicy.active) {
@@ -135,38 +137,52 @@ export async function* executeStreamWithGovernance<T = string>(
           attempts.push({ attempt: idx + 1, modelKey: candidate.modelKey, status: 'SKIPPED_UNPRICED' });
           continue;
         }
-        if (activeHold && activeHold.modelKey !== candidate.modelKey) {
-          await deps.billingPort.releaseHold(ctx, {
-            holdId: activeHold.holdId,
-            failureReason: 'FALLBACK_MODEL_SWITCH',
-            forceCancel: true,
-          });
-          activeHold = null;
-        }
-        if (!activeHold) {
-          const held = await deps.billingPort.estimateAndHold(ctx, {
-            meterKey: candidate.modelKey,
-            idempotencyKey: `${req.idempotencyKey}:a${idx + 1}:${candidate.modelKey}`,
-            estimatedUsage: {
-              mode: 'LLM_TOKEN',
-              inputUncachedTokens: plan.estimatedInputTokens,
-              inputCachedTokens: 0,
-              cacheWriteTokens: 0,
-              outputTokens: Math.max(
-                RUNTIME_HARD_CAPS.minOutputTokensForHoldFloor,
-                candidate.mergedParams.maxOutputTokens,
-              ),
-            },
-            bizRefId: invocationId,
-          });
-          activeHold = {
-            holdId: held.holdId,
-            modelKey: candidate.modelKey,
-            freeOnFailure: meterPolicy.freeOnFailure,
-          };
+        isCandidateCostOnly = meterPolicy.chargeStrategy === 'PLATFORM_ABSORBED';
+        lastAttemptCostOnly = isCandidateCostOnly;
+        if (isCandidateCostOnly) {
+          if (activeHold) {
+            await deps.billingPort.releaseHold(ctx, {
+              holdId: activeHold.holdId,
+              failureReason: 'FALLBACK_MODEL_SWITCH',
+              forceCancel: true,
+            });
+            activeHold = null;
+          }
+        } else {
+          if (activeHold && activeHold.modelKey !== candidate.modelKey) {
+            await deps.billingPort.releaseHold(ctx, {
+              holdId: activeHold.holdId,
+              failureReason: 'FALLBACK_MODEL_SWITCH',
+              forceCancel: true,
+            });
+            activeHold = null;
+          }
+          if (!activeHold) {
+            const held = await deps.billingPort.estimateAndHold(ctx, {
+              meterKey: candidate.modelKey,
+              idempotencyKey: `${req.idempotencyKey}:a${idx + 1}:${candidate.modelKey}`,
+              estimatedUsage: {
+                mode: 'LLM_TOKEN',
+                inputUncachedTokens: plan.estimatedInputTokens,
+                inputCachedTokens: 0,
+                cacheWriteTokens: 0,
+                outputTokens: Math.max(
+                  RUNTIME_HARD_CAPS.minOutputTokensForHoldFloor,
+                  candidate.mergedParams.maxOutputTokens,
+                ),
+              },
+              bizRefId: invocationId,
+            });
+            activeHold = {
+              holdId: held.holdId,
+              modelKey: candidate.modelKey,
+              freeOnFailure: meterPolicy.freeOnFailure,
+            };
+          }
         }
       }
 
+      lastAttemptCostOnly = isCandidateCostOnly;
       const attemptStartMs = Date.now();
       const attemptBudgetMs = Math.min(candidate.mergedParams.attemptTimeoutMs, remainingMs);
       const idleAc = new AbortController();
@@ -255,7 +271,7 @@ export async function* executeStreamWithGovernance<T = string>(
         await deps.circuitBreaker.recordSuccess(candidate.modelKey);
 
         const holdIdForLog = activeHold?.holdId ?? null;
-        const billingRes = isPlatform
+        const billingRes = isCandidateCostOnly
           ? await (async () => {
               const cost = await deps.billingPort.calculatePlatformCost({
                 meterKey: candidate.modelKey,
@@ -315,7 +331,7 @@ export async function* executeStreamWithGovernance<T = string>(
           ttftMs: ttftMs ?? null,
           totalLatencyMs,
           status: 'SUCCEEDED',
-          billingMode: isPlatform ? 'COST_ONLY' : 'CREDIT_HOLD_COMMIT',
+          billingMode: isCandidateCostOnly ? 'COST_ONLY' : 'CREDIT_HOLD_COMMIT',
           holdId: holdIdForLog,
           ledgerId: billingRes.ledgerId ?? null,
           chargedPoints: billingRes.actualPoints,
@@ -398,6 +414,7 @@ export async function* executeStreamWithGovernance<T = string>(
         estimatedInputTokens: plan.estimatedInputTokens,
         aborted: Boolean(req.signal?.aborted),
         modelKey: lastCandidate.modelKey,
+        isCostOnly: lastAttemptCostOnly,
       });
 
       const usageForLog = producedUsage ?? ZERO_TOKEN_USAGE;
@@ -423,7 +440,7 @@ export async function* executeStreamWithGovernance<T = string>(
         totalLatencyMs: Date.now() - startMs,
         status: req.signal?.aborted ? 'ABORTED' : finalStatus,
         errorCode: lastErrorCode ?? (req.signal?.aborted ? 'MODEL_ABORTED' : 'STREAM_INTERRUPTED'),
-        billingMode: isPlatform ? 'COST_ONLY' : 'CREDIT_HOLD_COMMIT',
+        billingMode: lastAttemptCostOnly ? 'COST_ONLY' : 'CREDIT_HOLD_COMMIT',
         holdId: holdIdBeforeCleanup,
         ledgerId: cleanupSettlement.ledgerId,
         chargedPoints: cleanupSettlement.actualPoints,

@@ -160,7 +160,12 @@ export function AdminMarginSimulatorPanel(props: AdminMarginSimulatorPanelProps)
       </div>
 
       {simReport ? (
-        <div className="space-y-2 pt-1">
+        <div className="space-y-2 pt-1" aria-live="polite">
+          {simReport.isPlatformAbsorbed ? (
+            <InlineCallout tone="info">
+              平台承担项：本次样本对商家扣 0 积分，平台承担成本 ¥{microsToYuanString(simReport.peak.costCnyMicros)}，计入租户综合 COGS，不触发单品毛利红线告警。
+            </InlineCallout>
+          ) : null}
           {[
             { label: '高峰时段', data: simReport.peak },
             ...(simReport.offPeak ? [{ label: '低谷时段', data: simReport.offPeak }] : []),
@@ -185,16 +190,22 @@ export function AdminMarginSimulatorPanel(props: AdminMarginSimulatorPanelProps)
                   <div>
                     <Text size="label" tone="muted">毛利率</Text>
                     <div className="flex items-center gap-1">
-                      <Text size="label" weight="semibold" mono tone={item.data.belowThreshold ? 'danger' : 'success'}>
-                        {marginPct}%
-                      </Text>
-                      <Tag tone={item.data.belowThreshold ? 'red' : 'green'}>
-                        {item.data.belowThreshold ? '低于红线' : '健康'}
-                      </Tag>
+                      {simReport.isPlatformAbsorbed ? (
+                        <Tag tone="wathet">平台承担</Tag>
+                      ) : (
+                        <>
+                          <Text size="label" weight="semibold" mono tone={item.data.belowThreshold ? 'danger' : 'success'}>
+                            {marginPct}%
+                          </Text>
+                          <Tag tone={item.data.belowThreshold ? 'red' : 'green'}>
+                            {item.data.belowThreshold ? '低于红线' : '健康'}
+                          </Tag>
+                        </>
+                      )}
                     </div>
                   </div>
                 </Surface>
-                {item.data.belowThreshold ? (
+                {!simReport.isPlatformAbsorbed && item.data.belowThreshold ? (
                   <InlineCallout tone="error">
                     {item.label}毛利率为 {marginPct}%，低于预设红线（{thresholdPct}%），建议提高加价倍率或将红利归属调整为平台留存。
                   </InlineCallout>

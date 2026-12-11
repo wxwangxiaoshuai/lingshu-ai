@@ -309,8 +309,8 @@ export const FLAT_UNIT_ROUNDING_MODES = ['CEIL', 'EXACT'] as const;
 export const FlatUnitRoundingModeSchema = z.enum(FLAT_UNIT_ROUNDING_MODES);
 export type FlatUnitRoundingMode = z.infer<typeof FlatUnitRoundingModeSchema>;
 
-/** 用量计量计价规则：对外扣分策略 */
-export const CHARGING_STRATEGIES = ['COST_MARKUP', 'FIXED_POINTS'] as const;
+/** 用量计量计价规则：对外扣分策略（PLATFORM_ABSORBED 表示平台承担、对商家 0 扣分仅记 COGS） */
+export const CHARGING_STRATEGIES = ['COST_MARKUP', 'FIXED_POINTS', 'PLATFORM_ABSORBED'] as const;
 export const ChargingStrategySchema = z.enum(CHARGING_STRATEGIES);
 export type ChargingStrategy = z.infer<typeof ChargingStrategySchema>;
 

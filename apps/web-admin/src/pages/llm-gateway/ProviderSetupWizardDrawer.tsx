@@ -19,7 +19,7 @@ import {
   type DiscoveredModelItemDto,
 } from '../../api/model-gateway-api';
 import { resolveRecommendedPricingPreset } from '../../components/pricing/PricingMeterFormDrawer';
-import { parseMultiplierToMarkupBps } from '../../components/pricing/pricing-units';
+import { parseMultiplierToMarkupBps, parsePriceBasisUnits } from '../../components/pricing/pricing-units';
 import { deriveUniqueProviderCode } from './wizard/provider-code-helper';
 import { WizardStepConnect, type WizardConnectState } from './wizard/WizardStepConnect';
 import { WizardStepModels, type ManualModelDraft } from './wizard/WizardStepModels';
@@ -318,6 +318,8 @@ export function ProviderSetupWizardDrawer({
           inputUncachedYuan: '',
           outputYuan: '',
           unitCostYuan: '',
+          priceBasisText: '1',
+          flatChargeMode: 'FIXED_POINTS',
           multiplierText: '2.5',
           pointsPerUnit: '10',
           status: 'idle',
@@ -428,8 +430,11 @@ export function ProviderSetupWizardDrawer({
           });
         } else {
           const unitCostMicros = yuanStringToMicros(row.unitCostYuan.trim());
-          const pts = Number.parseInt(row.pointsPerUnit.trim(), 10);
-          if (Number.isNaN(pts) || pts < 0) throw new Error('固定扣分须为非负整数');
+          const parsedBasis = parsePriceBasisUnits(row.priceBasisText ?? '1');
+          if (!parsedBasis.ok) throw new Error(parsedBasis.error);
+          const isAbsorbed = row.flatChargeMode === 'PLATFORM_ABSORBED';
+          const pts = isAbsorbed ? 0 : Number.parseInt(row.pointsPerUnit.trim(), 10);
+          if (!isAbsorbed && (Number.isNaN(pts) || pts < 0)) throw new Error('固定扣分须为非负整数');
           await adminBillingApi.createMeter({
             meterKey: row.model.modelKey,
             displayName: row.model.displayName,
@@ -440,12 +445,15 @@ export function ProviderSetupWizardDrawer({
               unitName: row.unitName,
               unitStep: 1,
               roundingMode: 'CEIL',
+              ...(parsedBasis.basis > 1 ? { priceBasisUnits: parsedBasis.basis } : {}),
               unitCostMicros,
             },
-            chargeConfig: {
-              strategy: 'FIXED_POINTS',
-              pointsPerUnit: pts,
-            },
+            chargeConfig: isAbsorbed
+              ? { strategy: 'PLATFORM_ABSORBED' }
+              : {
+                  strategy: 'FIXED_POINTS',
+                  pointsPerUnit: pts,
+                },
             freeOnFailure: true,
             planDiscountBps: {},
             changeNote: '接入向导快捷配价',

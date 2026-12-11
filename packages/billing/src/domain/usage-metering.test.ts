@@ -226,4 +226,117 @@ describe('packages/billing dual-track usage metering & margin simulation (AC-04,
       }),
     ).toBe(false);
   });
+
+  it('AC-01: FLAT_UNIT 支持大基数分母 priceBasisUnits（10 元 / 15 万次）精确 BigInt 计算与向后兼容', () => {
+    const rule: PricingMeterRuleSnapshot = {
+      meterKey: 'moderation.aliyun.text',
+      version: 1,
+      mode: 'FLAT_UNIT',
+      costConfig: {
+        mode: 'FLAT_UNIT',
+        unitName: '次',
+        unitStep: 1,
+        roundingMode: 'CEIL',
+        priceBasisUnits: 150_000,
+        unitCostMicros: 10_000_000,
+      },
+      chargeConfig: {
+        strategy: 'COST_MARKUP',
+        markupBps: 30_000,
+        pointFaceValueMicros: 10_000,
+        offPeakBenefitMode: 'PLATFORM_ARBITRAGE',
+        cacheBenefitMode: 'PLATFORM_ARBITRAGE',
+      },
+      freeOnFailure: true,
+      planDiscountBps: {},
+    };
+
+    const one = calculateUsageMetering({
+      rule,
+      usage: { mode: 'FLAT_UNIT', quantity: 1 },
+      occurredAt: new Date('2026-01-07T10:00:00+08:00'),
+    });
+    expect(one.costCnyMicros).toBe(67);
+    expect(one.points).toBe(1);
+    expect(one.breakdown.priceBasisUnits).toBe(150_000);
+
+    const exactPack = calculateUsageMetering({
+      rule,
+      usage: { mode: 'FLAT_UNIT', quantity: 150_000 },
+      occurredAt: new Date('2026-01-07T10:00:00+08:00'),
+    });
+    expect(exactPack.costCnyMicros).toBe(10_000_000);
+    // 10 元 * 3 倍 = 30 元 = 3000 积分（未除 basis 单次 BigInt 精确无误差）
+    expect(exactPack.points).toBe(3_000);
+
+    const zero = calculateUsageMetering({
+      rule,
+      usage: { mode: 'FLAT_UNIT', quantity: 0 },
+      occurredAt: new Date('2026-01-07T10:00:00+08:00'),
+    });
+    expect(zero.costCnyMicros).toBe(0);
+    expect(zero.points).toBe(0);
+  });
+
+  it('AC-02 / AC-04: PLATFORM_ABSORBED 策略对 FLAT_UNIT 与 LLM_TOKEN 均返回 0 扣分且精确记 COGS，试算不误报红线', () => {
+    const flatAbsorbed: PricingMeterRuleSnapshot = {
+      meterKey: 'moderation.aliyun.text',
+      version: 1,
+      mode: 'FLAT_UNIT',
+      costConfig: {
+        mode: 'FLAT_UNIT',
+        unitName: '次',
+        unitStep: 1,
+        roundingMode: 'CEIL',
+        priceBasisUnits: 150_000,
+        unitCostMicros: 10_000_000,
+      },
+      chargeConfig: { strategy: 'PLATFORM_ABSORBED' },
+      freeOnFailure: true,
+      planDiscountBps: {},
+    };
+    const flatRes = calculateUsageMetering({
+      rule: flatAbsorbed,
+      usage: { mode: 'FLAT_UNIT', quantity: 1 },
+      occurredAt: new Date('2026-01-07T10:00:00+08:00'),
+    });
+    expect(flatRes.points).toBe(0);
+    expect(flatRes.costCnyMicros).toBe(67);
+    expect(flatRes.breakdown.platformAbsorbed).toBe(true);
+
+    const sim = simulatePricingMargin({
+      rule: flatAbsorbed,
+      sampleUsage: { mode: 'FLAT_UNIT', quantity: 150_000 },
+      minGrossMarginBps: 5_000,
+    });
+    expect(sim.isPlatformAbsorbed).toBe(true);
+    expect(sim.belowThreshold).toBe(false);
+    expect(sim.warnings).toEqual([]);
+    expect(sim.peak.points).toBe(0);
+    expect(sim.peak.costCnyMicros).toBe(10_000_000);
+
+    const llmAbsorbed: PricingMeterRuleSnapshot = {
+      meterKey: 'llm.internal.guard',
+      version: 1,
+      mode: 'LLM_TOKEN',
+      costConfig: {
+        mode: 'LLM_TOKEN',
+        inputUncachedPricePerMillionMicros: 1_000_000,
+        inputCachedPricePerMillionMicros: 0,
+        cacheWritePricePerMillionMicros: 0,
+        outputPricePerMillionMicros: 2_000_000,
+      },
+      chargeConfig: { strategy: 'PLATFORM_ABSORBED' },
+      freeOnFailure: true,
+      planDiscountBps: {},
+    };
+    const llmRes = calculateUsageMetering({
+      rule: llmAbsorbed,
+      usage: { mode: 'LLM_TOKEN', inputUncachedTokens: 1_000, outputTokens: 500 },
+      occurredAt: new Date('2026-01-07T10:00:00+08:00'),
+    });
+    expect(llmRes.points).toBe(0);
+    expect(llmRes.costCnyMicros).toBe(2_000);
+    expect(llmRes.breakdown.platformAbsorbed).toBe(true);
+  });
 });

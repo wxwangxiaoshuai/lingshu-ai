@@ -39,9 +39,11 @@ import { BENEFIT_ALLOCATION_LABELS, CHARGING_STRATEGY_LABELS } from '../../pages
 import {
   computeGrossMarginPercent,
   discountBpsToFoldText,
+  formatUnitBasisCostPreview,
   markupBpsToMultiplierText,
   parseFoldToDiscountBps,
   parseMultiplierToMarkupBps,
+  parsePriceBasisUnits,
 } from './pricing-units';
 
 export interface PricingMeterFormDrawerProps {
@@ -85,6 +87,7 @@ const MODE_OPTIONS = [
 const STRATEGY_OPTIONS = [
   { value: 'COST_MARKUP', label: CHARGING_STRATEGY_LABELS.COST_MARKUP },
   { value: 'FIXED_POINTS', label: CHARGING_STRATEGY_LABELS.FIXED_POINTS },
+  { value: 'PLATFORM_ABSORBED', label: CHARGING_STRATEGY_LABELS.PLATFORM_ABSORBED },
 ];
 
 const BENEFIT_OPTIONS = [
@@ -112,6 +115,7 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
   const [freeOnFailure, setFreeOnFailure] = useState(true);
   const [unitName, setUnitName] = useState('次');
   const [unitCostYuan, setUnitCostYuan] = useState('0.05');
+  const [priceBasisText, setPriceBasisText] = useState('1');
   const [inputUncachedYuan, setInputUncachedYuan] = useState('2.00');
   const [inputCachedYuan, setInputCachedYuan] = useState('0');
   const [cacheWriteYuan, setCacheWriteYuan] = useState('0');
@@ -151,12 +155,14 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
   );
   const hasOutputTokens = typeManifest.hasOutputTokens;
   const supportsPromptCache = typeManifest.supportsPromptCache;
+  const isPlatformAbsorbed = strategy === 'PLATFORM_ABSORBED';
   const grossMargin = computeGrossMarginPercent(multiplierText);
+  const unitBasisPreview = formatUnitBasisCostPreview(unitCostYuan, priceBasisText, unitName);
 
   const hasCustomAdvanced = Boolean(
     (supportsPromptCache && (Number(inputCachedYuan || '0') > 0 || Number(cacheWriteYuan || '0') > 0)) ||
       (supportsPromptCache && strategy === 'COST_MARKUP' && offPeakBenefitMode !== 'PLATFORM_ARBITRAGE') ||
-      PLAN_DISCOUNT_FIELDS.some(({ code }) => planDiscountTexts[code].trim().length > 0),
+      (!isPlatformAbsorbed && PLAN_DISCOUNT_FIELDS.some(({ code }) => planDiscountTexts[code].trim().length > 0)),
   );
 
   useEffect(() => {
@@ -180,7 +186,9 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
       if (m.costConfig.mode === 'FLAT_UNIT') {
         setUnitName(m.costConfig.unitName);
         setUnitCostYuan(microsToYuanString(m.costConfig.unitCostMicros));
+        setPriceBasisText(String(m.costConfig.priceBasisUnits ?? 1));
       } else {
+        setPriceBasisText('1');
         setInputUncachedYuan(microsToYuanString(m.costConfig.inputUncachedPricePerMillionMicros));
         setInputCachedYuan(microsToYuanString(m.costConfig.inputCachedPricePerMillionMicros ?? 0));
         setCacheWriteYuan(microsToYuanString(m.costConfig.cacheWritePricePerMillionMicros ?? 0));
@@ -189,7 +197,7 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
       if (m.chargeConfig.strategy === 'COST_MARKUP') {
         setMultiplierText(markupBpsToMultiplierText(m.chargeConfig.markupBps));
         setOffPeakBenefitMode(m.chargeConfig.offPeakBenefitMode);
-      } else {
+      } else if (m.chargeConfig.strategy === 'FIXED_POINTS') {
         setPointsPerUnit(
           String(
             m.mode === 'LLM_TOKEN'
@@ -217,6 +225,7 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
       setFreeOnFailure(true);
       setUnitName(preset.unitName);
       setUnitCostYuan('');
+      setPriceBasisText('1');
       setInputUncachedYuan('');
       setInputCachedYuan('0');
       setCacheWriteYuan('0');
@@ -234,6 +243,7 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
       setFreeOnFailure(true);
       setUnitName('次');
       setUnitCostYuan('0.05');
+      setPriceBasisText('1');
       setInputUncachedYuan('2.00');
       setInputCachedYuan('0');
       setCacheWriteYuan('0');
@@ -296,20 +306,29 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
               ? { offPeakSchedule: props.editingMeter.costConfig.offPeakSchedule }
               : {}),
           }
-        : {
-            mode: 'FLAT_UNIT',
-            unitName: unitName.trim() || '次',
-            unitStep:
-              props.editingMeter?.costConfig.mode === 'FLAT_UNIT' ? props.editingMeter.costConfig.unitStep : 1,
-            roundingMode:
-              props.editingMeter?.costConfig.mode === 'FLAT_UNIT'
-                ? props.editingMeter.costConfig.roundingMode
-                : 'CEIL',
-            unitCostMicros: yuanStringToMicros(unitCostYuan.trim()),
-          };
+        : (() => {
+            const parsedBasis = parsePriceBasisUnits(priceBasisText);
+            if (!parsedBasis.ok) {
+              throw new Error(parsedBasis.error);
+            }
+            return {
+              mode: 'FLAT_UNIT' as const,
+              unitName: unitName.trim() || '次',
+              unitStep:
+                props.editingMeter?.costConfig.mode === 'FLAT_UNIT' ? props.editingMeter.costConfig.unitStep : 1,
+              roundingMode:
+                props.editingMeter?.costConfig.mode === 'FLAT_UNIT'
+                  ? props.editingMeter.costConfig.roundingMode
+                  : ('CEIL' as const),
+              ...(parsedBasis.basis > 1 ? { priceBasisUnits: parsedBasis.basis } : {}),
+              unitCostMicros: yuanStringToMicros(unitCostYuan.trim()),
+            };
+          })();
 
     let chargeConfig: PricingChargeConfig;
-    if (strategy === 'COST_MARKUP') {
+    if (strategy === 'PLATFORM_ABSORBED') {
+      chargeConfig = { strategy: 'PLATFORM_ABSORBED' };
+    } else if (strategy === 'COST_MARKUP') {
       const parsedMarkup = parseMultiplierToMarkupBps(multiplierText, originalMarkupBps);
       if (!parsedMarkup.ok) {
         throw new Error(parsedMarkup.error);
@@ -349,7 +368,7 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
     setSubmitting(true);
     try {
       const { costConfig, chargeConfig } = buildConfigs();
-      const planDiscountBps = parsePlanDiscountBpsStrict();
+      const planDiscountBps = isPlatformAbsorbed ? {} : parsePlanDiscountBpsStrict();
       if (isEdit && props.editingMeter) {
         await adminBillingApi.updateMeter(props.editingMeter.meterKey, {
           displayName: displayName.trim() || props.editingMeter.displayName,
@@ -618,16 +637,37 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
                   />
                 )}
               </FormField>
-              <FormField label="单次进价成本（元）" id="meter-unit-cost">
+              <FormField
+                label="进价成本（元）"
+                id="meter-unit-cost"
+                description={unitBasisPreview ?? undefined}
+              >
                 {(c) => (
                   <TextInput
                     {...c}
                     name="unitCostYuan"
                     inputMode="decimal"
                     autoComplete="off"
-                    placeholder="如 0.05…"
+                    placeholder="如 0.05 或 10.00…"
                     value={unitCostYuan}
                     onChange={(e) => setUnitCostYuan(e.target.value)}
+                  />
+                )}
+              </FormField>
+              <FormField
+                label={`计价基数（每多少${unitName.trim() || '次'}对应上方进价）`}
+                id="meter-price-basis"
+                description="默认 1；大基数包价如 10 元/15 万次可填 150000"
+              >
+                {(c) => (
+                  <TextInput
+                    {...c}
+                    name="priceBasisUnits"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    placeholder="默认 1（如 150000）…"
+                    value={priceBasisText}
+                    onChange={(e) => setPriceBasisText(e.target.value)}
                   />
                 )}
               </FormField>
@@ -635,7 +675,11 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
           )}
         </div>
 
-        {strategy === 'COST_MARKUP' ? (
+        {isPlatformAbsorbed ? (
+          <InlineCallout tone="info">
+            商家调用不扣能量点，系统仍按真实租户记录采购成本，用于毛利核算与异常用量监控。
+          </InlineCallout>
+        ) : strategy === 'COST_MARKUP' ? (
           <div className="space-y-2">
             <FormField
               label="对外加价倍率（倍）"
@@ -695,12 +739,14 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
           </FormField>
         )}
 
-        <div className="flex items-center justify-between">
-          <Text size="label" weight="medium">
-            任务失败免扣能量点
-          </Text>
-          <Switch checked={freeOnFailure} onCheckedChange={setFreeOnFailure} aria-label="任务失败免扣能量点" />
-        </div>
+        {!isPlatformAbsorbed ? (
+          <div className="flex items-center justify-between">
+            <Text size="label" weight="medium">
+              任务失败免扣能量点
+            </Text>
+            <Switch checked={freeOnFailure} onCheckedChange={setFreeOnFailure} aria-label="任务失败免扣能量点" />
+          </div>
+        ) : null}
 
         <Accordion
           type="single"
@@ -768,25 +814,27 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
                     </FormField>
                   ) : null}
 
-                  <div className="grid grid-cols-2 gap-3">
-                    {PLAN_DISCOUNT_FIELDS.map(({ code, label }) => (
-                      <FormField key={code} label={label} id={`meter-disc-${code}`}>
-                        {(c) => (
-                          <TextInput
-                            {...c}
-                            name={`discount_${code}`}
-                            inputMode="decimal"
-                            autoComplete="off"
-                            placeholder="留空按原价（如 8.5）…"
-                            value={planDiscountTexts[code]}
-                            onChange={(e) =>
-                              setPlanDiscountTexts((prev) => ({ ...prev, [code]: e.target.value }))
-                            }
-                          />
-                        )}
-                      </FormField>
-                    ))}
-                  </div>
+                  {!isPlatformAbsorbed ? (
+                    <div className="grid grid-cols-2 gap-3">
+                      {PLAN_DISCOUNT_FIELDS.map(({ code, label }) => (
+                        <FormField key={code} label={label} id={`meter-disc-${code}`}>
+                          {(c) => (
+                            <TextInput
+                              {...c}
+                              name={`discount_${code}`}
+                              inputMode="decimal"
+                              autoComplete="off"
+                              placeholder="留空按原价（如 8.5）…"
+                              value={planDiscountTexts[code]}
+                              onChange={(e) =>
+                                setPlanDiscountTexts((prev) => ({ ...prev, [code]: e.target.value }))
+                              }
+                            />
+                          )}
+                        </FormField>
+                      ))}
+                    </div>
+                  ) : null}
 
                   <FormField label="变更备注" id="meter-note">
                     {(c) => (

@@ -592,6 +592,9 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
           return { allowed: true, requiredPoints: 0, availablePoints: Number.MAX_SAFE_INTEGER };
         }
         const rule = await deps.pricingService.getActiveMeterByKey(input.meterKey);
+        if (rule.chargeConfig.strategy === 'PLATFORM_ABSORBED') {
+          return { allowed: true, requiredPoints: 0, availablePoints: Number.MAX_SAFE_INTEGER };
+        }
         const calc = calculateUsageMetering({
           rule: toPricingMeterRuleSnapshot(rule),
           usage: { mode: 'FLAT_UNIT', quantity: 1 },
@@ -627,6 +630,12 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
       }) {
         if (input.ctx.tenantId === PLATFORM_TENANT_ID || !deps.meteringService) {
           return { ok: true as const, holdId: '', estimatedPoints: 0 };
+        }
+        if (deps.pricingService) {
+          const rule = await deps.pricingService.getActiveMeterByKey(input.meterKey).catch(() => null);
+          if (rule?.chargeConfig.strategy === 'PLATFORM_ABSORBED') {
+            return { ok: true as const, holdId: '', estimatedPoints: 0 };
+          }
         }
         try {
           const hold = await deps.meteringService.estimateAndHold(input.ctx, {

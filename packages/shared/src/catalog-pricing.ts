@@ -156,6 +156,8 @@ export const PricingCostConfigSchema = z.discriminatedUnion('mode', [
     unitName: z.string().trim().min(1).max(32),
     unitStep: z.number().int().min(1).max(1_000_000),
     roundingMode: FlatUnitRoundingModeSchema,
+    /** 计价基数分母（每多少个计费步长块对应 unitCostMicros 微元，缺省 1；如 10 元/15 万次填 150000） */
+    priceBasisUnits: z.number().int().min(1).max(10_000_000).optional(),
     unitCostMicros: z.number().int().min(0),
   }),
 ]);
@@ -179,6 +181,9 @@ export const PricingChargeConfigSchema = z.discriminatedUnion('strategy', [
     outputPointsPerMillion: z.number().int().min(0).optional(),
     offPeakBenefitMode: BenefitAllocationModeSchema.optional(),
     cacheBenefitMode: BenefitAllocationModeSchema.optional(),
+  }),
+  z.object({
+    strategy: z.literal('PLATFORM_ABSORBED'),
   }),
 ]);
 export type PricingChargeConfig = z.infer<typeof PricingChargeConfigSchema>;

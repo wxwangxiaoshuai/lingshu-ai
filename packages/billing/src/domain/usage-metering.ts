@@ -67,6 +67,7 @@ export interface MarginScenarioReport {
 
 export interface MarginSimulationReport {
   readonly meterKey: string;
+  readonly isPlatformAbsorbed: boolean;
   readonly revenuePerPointMicros: number;
   readonly minGrossMarginBps: number;
   readonly peak: MarginScenarioReport;
@@ -169,6 +170,25 @@ function calculateLlmTokenMetering(
     inUncached * pUncached + inCached * pCached + cacheWrite * pCacheWrite + outTokens * pOutput;
   const actualCostMicros = ceilDivBigInt(rawPeakCostScaled * offPeakBps, ONE_MILLION * BPS_BIGINT);
 
+  // 平台承担策略：精确核算采购成本，对外扣分固定为 0（不受最低 1 积分约束）
+  if (rule.chargeConfig.strategy === 'PLATFORM_ABSORBED') {
+    return {
+      points: 0,
+      costCnyMicros: toSafeInteger(actualCostMicros, '采购成本'),
+      isOffPeak,
+      breakdown: {
+        mode: 'LLM_TOKEN',
+        inputUncachedTokens: Number(inUncached),
+        inputCachedTokens: Number(inCached),
+        cacheWriteTokens: Number(cacheWrite),
+        outputTokens: Number(outTokens),
+        offPeakBps: Number(offPeakBps),
+        planDiscountBps: Number(planDiscountBps),
+        platformAbsorbed: true,
+      },
+    };
+  }
+
   // 扣分轨道：同样基于未除缩放分子单次 ceilDivBigInt，零中间取整叠加误差
   let computedPoints: bigint;
   if (rule.chargeConfig.strategy === 'COST_MARKUP') {
@@ -243,16 +263,37 @@ export function calculateUsageMetering(params: {
     return { points: 0, costCnyMicros: 0, isOffPeak: false, breakdown: { mode: 'FLAT_UNIT', billableUnits: 0 } };
   }
 
-  const step = BigInt(Math.max(1, flatCost.unitStep));
+  const step = BigInt(Math.max(1, Math.trunc(flatCost.unitStep)));
+  const basis = BigInt(Math.max(1, Math.trunc(flatCost.priceBasisUnits ?? 1)));
   const billableUnits = flatCost.roundingMode === 'CEIL' ? ceilDivBigInt(rawQty, step) : rawQty / step;
-  const costCnyMicros = billableUnits * BigInt(flatCost.unitCostMicros);
+  const rawCostNumerator = billableUnits * BigInt(Math.trunc(flatCost.unitCostMicros));
+  // COGS 轨道：每 priceBasisUnits 个计费步长块对应 unitCostMicros 微元，单次 BigInt 向上取整
+  const costCnyMicros = ceilDivBigInt(rawCostNumerator, basis);
+
+  // 平台承担策略：精确记录采购成本，对外固定 0 扣分
+  if (rule.chargeConfig.strategy === 'PLATFORM_ABSORBED') {
+    return {
+      points: 0,
+      costCnyMicros: toSafeInteger(costCnyMicros, '采购成本'),
+      isOffPeak: false,
+      breakdown: {
+        mode: 'FLAT_UNIT',
+        unitName: flatCost.unitName,
+        rawQuantity: Number(rawQty),
+        billableUnits: Number(billableUnits),
+        priceBasisUnits: Number(basis),
+        planDiscountBps: Number(planDiscountBps),
+        platformAbsorbed: true,
+      },
+    };
+  }
 
   const computedPoints =
     rule.chargeConfig.strategy === 'FIXED_POINTS'
       ? ceilDivBigInt(billableUnits * BigInt(rule.chargeConfig.pointsPerUnit ?? 0) * planDiscountBps, BPS_BIGINT)
       : ceilDivBigInt(
-          costCnyMicros * BigInt(rule.chargeConfig.markupBps) * planDiscountBps,
-          BigInt(rule.chargeConfig.pointFaceValueMicros) * BPS_BIGINT * BPS_BIGINT,
+          rawCostNumerator * BigInt(rule.chargeConfig.markupBps) * planDiscountBps,
+          basis * BigInt(rule.chargeConfig.pointFaceValueMicros) * BPS_BIGINT * BPS_BIGINT,
         );
 
   return {
@@ -264,6 +305,7 @@ export function calculateUsageMetering(params: {
       unitName: flatCost.unitName,
       rawQuantity: Number(rawQty),
       billableUnits: Number(billableUnits),
+      priceBasisUnits: Number(basis),
       planDiscountBps: Number(planDiscountBps),
     },
   };
@@ -289,6 +331,7 @@ function buildMarginScenario(params: {
   const profit = revenue - cost;
   const grossMarginBps = revenue > 0n ? Number((profit * BPS_BIGINT) / revenue) : cost > 0n ? -BPS_BASE : 0;
 
+  const isPlatformAbsorbed = params.rule.chargeConfig.strategy === 'PLATFORM_ABSORBED';
   return {
     scenario: params.scenario,
     occurredAt: params.occurredAt.toISOString(),
@@ -298,7 +341,7 @@ function buildMarginScenario(params: {
     estimatedRevenueMicros: toSafeInteger(revenue, '理论标价收入'),
     grossProfitMicros: toSafeInteger(profit, '理论毛利'),
     grossMarginBps,
-    belowThreshold: grossMarginBps < params.minGrossMarginBps,
+    belowThreshold: isPlatformAbsorbed ? false : grossMarginBps < params.minGrossMarginBps,
   };
 }
 
@@ -332,21 +375,25 @@ export function simulatePricingMargin(params: {
     planCode: params.planCode,
   });
 
+  const isPlatformAbsorbed = params.rule.chargeConfig.strategy === 'PLATFORM_ABSORBED';
   const warnings: string[] = [];
-  if (peak.belowThreshold) {
-    warnings.push(`高峰场景毛利率 ${peak.grossMarginBps} bps 低于预警红线 ${minGrossMarginBps} bps`);
-  }
-  if (offPeak.belowThreshold) {
-    warnings.push(`低谷场景毛利率 ${offPeak.grossMarginBps} bps 低于预警红线 ${minGrossMarginBps} bps`);
+  if (!isPlatformAbsorbed) {
+    if (peak.belowThreshold) {
+      warnings.push(`高峰场景毛利率 ${peak.grossMarginBps} bps 低于预警红线 ${minGrossMarginBps} bps`);
+    }
+    if (offPeak.belowThreshold) {
+      warnings.push(`低谷场景毛利率 ${offPeak.grossMarginBps} bps 低于预警红线 ${minGrossMarginBps} bps`);
+    }
   }
 
   return {
     meterKey: params.rule.meterKey,
+    isPlatformAbsorbed,
     revenuePerPointMicros,
     minGrossMarginBps,
     peak,
     offPeak,
-    belowThreshold: peak.belowThreshold || offPeak.belowThreshold,
+    belowThreshold: isPlatformAbsorbed ? false : peak.belowThreshold || offPeak.belowThreshold,
     warnings,
   };
 }

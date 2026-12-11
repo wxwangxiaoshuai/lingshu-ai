@@ -125,11 +125,13 @@ export async function cleanupUnsettledHold(input: {
   readonly estimatedInputTokens: number;
   readonly aborted: boolean;
   readonly modelKey?: string;
+  /** 965：候选级仅记成本标识（含 PLATFORM_TENANT_ID 与 PLATFORM_ABSORBED） */
+  readonly isCostOnly?: boolean;
 }): Promise<FallbackSettlementResult> {
   const { activeHold } = input;
   if (!activeHold) {
-    // 平台租户（COST_ONLY）若已有真实用量仍需核算真实采购成本
-    if (input.ctx.tenantId === PLATFORM_TENANT_ID && input.producedUsage && input.modelKey) {
+    // 平台租户或 PLATFORM_ABSORBED（COST_ONLY）若已有真实用量仍需核算真实采购成本
+    if ((input.isCostOnly || input.ctx.tenantId === PLATFORM_TENANT_ID) && input.producedUsage && input.modelKey) {
       const costRes = await settlePlatformCostOnly(input.billingPort, input.modelKey, input.producedUsage).catch(() => null);
       if (costRes) {
         return {
@@ -262,11 +264,6 @@ export async function executeSyncWithGovernance<T>(
   const invocationId: ModelInvocationLogId = IdFactory.modelInvocation();
   const isPlatform = params.ctx.tenantId === PLATFORM_TENANT_ID;
   const isAggregated = !isPlatform && params.billingContext?.mode === 'AGGREGATE_TO_PARENT';
-  const resolvedBillingMode: ModelBillingMode = isPlatform
-    ? 'COST_ONLY'
-    : isAggregated
-      ? 'AGGREGATED_SUB_CALL'
-      : 'CREDIT_HOLD_COMMIT';
   const snapshot = await deps.configCache.getSnapshot();
 
   const plan = await resolveCandidatePlan({
@@ -296,6 +293,7 @@ export async function executeSyncWithGovernance<T>(
   });
 
   let activeHold: ActiveHoldState | null = null;
+  let lastAttemptCostOnly = isPlatform;
   let producedOutputChars = 0;
   let producedUsage: NormalizedTokenUsage | null = null;
   let lastCandidate: ResolvedModelCandidate = plan.candidates[0]!;
@@ -336,6 +334,7 @@ export async function executeSyncWithGovernance<T>(
         });
       }
 
+      let isCandidateCostOnly = isPlatform;
       if (!isPlatform) {
         const meterPolicy = await deps.billingPort.getActiveMeterPolicy(candidate.modelKey);
         if (!meterPolicy.active) {
@@ -354,9 +353,20 @@ export async function executeSyncWithGovernance<T>(
           });
           continue;
         }
+        isCandidateCostOnly = meterPolicy.chargeStrategy === 'PLATFORM_ABSORBED';
+        lastAttemptCostOnly = isCandidateCostOnly;
 
-        // CHG-05：聚合子调用（AGGREGATED_SUB_CALL）跳过独立 Hold，交由父业务一次性聚合结算
-        if (!isAggregated) {
+        // 平台承担策略：普通租户跳过独立 Hold，若前序收费候选曾建 Hold 则先强制释放
+        if (isCandidateCostOnly && !isAggregated) {
+          if (activeHold) {
+            await deps.billingPort.releaseHold(params.ctx, {
+              holdId: activeHold.holdId,
+              failureReason: 'FALLBACK_MODEL_SWITCH',
+              forceCancel: true,
+            });
+            activeHold = null;
+          }
+        } else if (!isAggregated) {
           // BR-03：切换不同模型前强制 forceCancel 释放旧 Hold，再以子幂等键重 Hold
           if (activeHold && activeHold.modelKey !== candidate.modelKey) {
             await deps.billingPort.releaseHold(params.ctx, {
@@ -392,6 +402,7 @@ export async function executeSyncWithGovernance<T>(
         }
       }
 
+      lastAttemptCostOnly = isCandidateCostOnly;
       const attemptStartMs = Date.now();
       const attemptBudgetMs = Math.min(candidate.mergedParams.attemptTimeoutMs, remainingMs);
       const attemptSignal = AbortSignal.any([effectiveSignal, AbortSignal.timeout(attemptBudgetMs)]);
@@ -419,7 +430,13 @@ export async function executeSyncWithGovernance<T>(
           readonly costUnpriced: boolean;
         };
         let billingSummary: ModalityBillingSummary;
-        if (isPlatform) {
+        const attemptBillingMode: ModelBillingMode =
+          isCandidateCostOnly && !isAggregated
+            ? 'COST_ONLY'
+            : isAggregated
+              ? 'AGGREGATED_SUB_CALL'
+              : 'CREDIT_HOLD_COMMIT';
+        if (isCandidateCostOnly && !isAggregated) {
           billingRes = await settlePlatformCostOnly(deps.billingPort, candidate.modelKey, outcome.usage);
           billingSummary = { billingMode: 'COST_ONLY', points: 0, costCnyMicros: billingRes.costCnyMicros };
         } else if (isAggregated) {
@@ -477,7 +494,7 @@ export async function executeSyncWithGovernance<T>(
           ...outcome.usage,
           totalLatencyMs,
           status: 'SUCCEEDED',
-          billingMode: resolvedBillingMode,
+          billingMode: attemptBillingMode,
           parentBizKey: isAggregated ? params.billingContext?.parentBizKey ?? null : null,
           parentHoldId: isAggregated ? params.billingContext?.parentHoldId ?? null : null,
           holdId: holdIdForLog,
@@ -547,6 +564,12 @@ export async function executeSyncWithGovernance<T>(
     await deps.rateLimiter.release(params.ctx.tenantId, plan.pool, invocationId);
     if (finalStatus !== 'SUCCEEDED') {
       const holdIdBeforeCleanup = activeHold?.holdId ?? null;
+      const failedBillingMode: ModelBillingMode =
+        lastAttemptCostOnly && !isAggregated
+          ? 'COST_ONLY'
+          : isAggregated
+            ? 'AGGREGATED_SUB_CALL'
+            : 'CREDIT_HOLD_COMMIT';
       const cleanupSettlement = await cleanupUnsettledHold({
         billingPort: deps.billingPort,
         ctx: params.ctx,
@@ -556,6 +579,7 @@ export async function executeSyncWithGovernance<T>(
         estimatedInputTokens: plan.estimatedInputTokens,
         aborted: Boolean(params.signal?.aborted),
         modelKey: lastCandidate.modelKey,
+        isCostOnly: lastAttemptCostOnly && !isAggregated,
       });
 
       const usageForLog = producedUsage ?? ZERO_TOKEN_USAGE;
@@ -580,7 +604,7 @@ export async function executeSyncWithGovernance<T>(
         totalLatencyMs: Date.now() - startMs,
         status: finalStatus,
         errorCode: lastErrorCode,
-        billingMode: resolvedBillingMode,
+        billingMode: failedBillingMode,
         parentBizKey: isAggregated ? params.billingContext?.parentBizKey ?? null : null,
         parentHoldId: isAggregated ? params.billingContext?.parentHoldId ?? null : null,
         holdId: holdIdBeforeCleanup,

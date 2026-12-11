@@ -434,5 +434,129 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       await dbHandle.pool.query('DELETE FROM pricing_meter_versions WHERE meter_key = $1', [meterKey]);
       await dbHandle.pool.query('DELETE FROM pricing_meters WHERE meter_key = $1', [meterKey]);
     });
+
+    it('965 AC-01/AC-02/AC-04: 大基数单价（10 元 / 15 万次）与 PLATFORM_ABSORBED 真机全链路及聚合 0 分正成本释放', async () => {
+      const mobile = `138${String(Date.now()).slice(-8)}`;
+      const reg = await authRepository.registerMerchantAtomic(dbHandle.db, {
+        mobile,
+        passwordHash: 'test-hash',
+        companyName: `965计量测试租户_${Date.now()}`,
+        industry: 'general',
+        displayName: '测试老板',
+      });
+      const tenantId = reg.tenant.id as TenantId;
+      const userId = reg.user.id as UserId;
+      const absorbedKey = `mod.guard_absorbed_${Date.now()}`;
+      try {
+        await withTenantTransaction(dbHandle.db, tenantId, (tx) =>
+          tenantRepository.updateStatusAndEntitlements(tx, tenantId, {
+            status: 'ACTIVE',
+            entitlementsSnapshot: { planCode: 'ENTERPRISE' },
+          }),
+        );
+        const ctxNoEnt = makeCtx(tenantId, userId);
+        const { creditService } = app.creditCenter;
+        const { pricingService, meteringService } = app.catalogPricingCenter!;
+        const grantRes = await creditService.grantCredits(ctxNoEnt, {
+          points: 100,
+          bucketCategory: 'TOPUP',
+          priority: 30,
+          unitValueMicros: 10_000,
+          sourceDomain: 'test_965',
+          sourceType: 'TOPUP',
+          sourceRefId: `ref_965_${Date.now()}`,
+          idempotencyKey: `grant_965_${Date.now()}`,
+        });
+        await grantRes.afterCommit();
+
+        const createdAbsorbed = await pricingService.createMeterAdmin(adminCtx, {
+          meterKey: absorbedKey,
+          displayName: '敏感词审核（平台承担测试）',
+          mode: 'FLAT_UNIT',
+          status: 'ACTIVE',
+          costConfig: {
+            mode: 'FLAT_UNIT',
+            unitName: '次',
+            unitStep: 1,
+            roundingMode: 'CEIL',
+            priceBasisUnits: 150_000,
+            unitCostMicros: 10_000_000,
+          },
+          chargeConfig: { strategy: 'PLATFORM_ABSORBED' },
+          freeOnFailure: true,
+          planDiscountBps: {},
+          changeNote: '965 真机集成验证',
+        });
+        expect(createdAbsorbed.costConfig.mode === 'FLAT_UNIT' && createdAbsorbed.costConfig.priceBasisUnits).toBe(150_000);
+        expect(createdAbsorbed.chargeConfig.strategy).toBe('PLATFORM_ABSORBED');
+
+        const loadedAbsorbed = await pricingService.getActiveMeterByKey(absorbedKey);
+        expect(loadedAbsorbed.chargeConfig.strategy).toBe('PLATFORM_ABSORBED');
+
+        const simAbsorbed = await pricingService.simulateMarginAdmin({
+          meterKey: absorbedKey,
+          sampleUsage: { mode: 'FLAT_UNIT', quantity: 1 },
+          revenuePerPointMicros: 10_000,
+          minGrossMarginBps: 5_000,
+        });
+        expect(simAbsorbed.isPlatformAbsorbed).toBe(true);
+        expect(simAbsorbed.belowThreshold).toBe(false);
+        expect(simAbsorbed.peak.points).toBe(0);
+        expect(simAbsorbed.peak.costCnyMicros).toBe(67);
+
+        await expect(
+          meteringService.estimateAndHold(ctxNoEnt, {
+            meterKey: absorbedKey,
+            estimatedUsage: { mode: 'FLAT_UNIT', quantity: 1 },
+            idempotencyKey: `hold_abs_${Date.now()}`,
+          }),
+        ).rejects.toMatchObject({ httpStatus: 422 });
+
+        await expect(
+          meteringService.meterAndConsume(ctxNoEnt, {
+            meterKey: absorbedKey,
+            actualUsage: { mode: 'FLAT_UNIT', quantity: 1 },
+            idempotencyKey: `direct_abs_${Date.now()}`,
+          }),
+        ).rejects.toMatchObject({ httpStatus: 422 });
+
+        // 复合聚合业务全子调用均为 PLATFORM_ABSORBED（0 分但有 67 微元成本）时放行零分释放并保留真实 COGS
+        const parentHold = await meteringService.estimateAndHold(ctxNoEnt, {
+          meterKey: 'kb.ingest',
+          estimatedUsage: { mode: 'FLAT_UNIT', quantity: 1 },
+          idempotencyKey: `agg_parent_abs_${Date.now()}`,
+        });
+        const aggSettled = await meteringService.settleAggregatedCommit(ctxNoEnt, {
+          holdId: parentHold.holdId,
+          actualPoints: 0,
+          costCnyMicros: 67,
+          breakdown: [
+            {
+              invocationId: 'minv_965_test',
+              modelKey: absorbedKey,
+              capabilityFamily: 'moderation.check',
+              points: 0,
+              costCnyMicros: 67,
+            },
+          ],
+        });
+        expect(aggSettled.settledMode).toBe('RELEASED_ZERO_USAGE');
+        expect(aggSettled.actualPoints).toBe(0);
+        expect(aggSettled.costCnyMicros).toBe(67);
+      } finally {
+        await dbHandle.pool.query('DELETE FROM pricing_meter_versions WHERE meter_key = $1', [absorbedKey]);
+        await dbHandle.pool.query('DELETE FROM pricing_meters WHERE meter_key = $1', [absorbedKey]);
+        await dbHandle.pool.query('DELETE FROM credit_ledger_allocations WHERE tenant_id = $1', [tenantId]).catch(() => undefined);
+        await dbHandle.pool.query('DELETE FROM credit_ledger_entries WHERE tenant_id = $1', [tenantId]).catch(() => undefined);
+        await dbHandle.pool.query('DELETE FROM credit_holds WHERE tenant_id = $1', [tenantId]).catch(() => undefined);
+        await dbHandle.pool.query('DELETE FROM credit_buckets WHERE tenant_id = $1', [tenantId]).catch(() => undefined);
+        await dbHandle.pool.query('DELETE FROM credit_accounts WHERE tenant_id = $1', [tenantId]).catch(() => undefined);
+        await dbHandle.pool.query('DELETE FROM stores WHERE tenant_id = $1', [tenantId]).catch(() => undefined);
+        await dbHandle.pool.query('DELETE FROM users WHERE tenant_id = $1', [tenantId]).catch(() => undefined);
+        await dbHandle.pool.query('DELETE FROM tenants WHERE id = $1', [tenantId]).catch(() => undefined);
+        await redisHandle.client.del(RedisKeys.pricingMeter(absorbedKey)).catch(() => undefined);
+        await redisHandle.client.del(RedisKeys.creditAvail(tenantId)).catch(() => undefined);
+      }
+    });
   },
 );

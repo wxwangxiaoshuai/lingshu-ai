@@ -587,6 +587,53 @@ describe('Feature 978: 四大多模态原语、聚合结算与 kb_ingest 分档�
     );
   });
 
+  it('AC-03: 普通租户调用 PLATFORM_ABSORBED 审核模型时跳过 Hold，走 COST_ONLY 并保留真实租户 COGS', async () => {
+    const estimateAndHoldSpy = vi.fn();
+    const settleCommitSpy = vi.fn();
+    const calculatePlatformCostSpy = vi.fn(async () => ({ costCnyMicros: 67 }));
+    const deps = createDeps({
+      billingPort: {
+        getActiveMeterPolicy: vi.fn(async () => ({
+          active: true,
+          freeOnFailure: true,
+          mode: 'FLAT_UNIT' as const,
+          chargeStrategy: 'PLATFORM_ABSORBED' as const,
+        })),
+        estimateAndHold: estimateAndHoldSpy,
+        settleCommit: settleCommitSpy,
+        calculatePlatformCost: calculatePlatformCostSpy,
+      },
+    });
+    const mod = createModerationCapability(deps, {
+      check: vi.fn(async () => ({
+        decision: 'pass' as const,
+        categories: [],
+        reasonSummary: '合规放行',
+        flatUnits: 1,
+        tokenUsage: { inputUncachedTokens: 0, inputCachedTokens: 0, cacheWriteTokens: 0, outputTokens: 0, reasoningTokens: 0 },
+      })),
+    });
+
+    const res = await mod.check(tenantCtx, {
+      target: { mode: 'profile', profileKey: 'safety.moderation' },
+      idempotencyKey: 'idem_mod_platform_absorbed',
+      items: [{ type: 'text', text: '正常营销文案' }],
+    });
+
+    expect(res.decision).toBe('pass');
+    expect(res.billingSummary).toEqual({
+      billingMode: 'COST_ONLY',
+      points: 0,
+      costCnyMicros: 67,
+    });
+    expect(estimateAndHoldSpy).not.toHaveBeenCalled();
+    expect(settleCommitSpy).not.toHaveBeenCalled();
+    expect(calculatePlatformCostSpy).toHaveBeenCalledWith({
+      meterKey: 'mod.safety.omni-moderation',
+      actualUsage: { mode: 'FLAT_UNIT', quantity: 1 },
+    });
+  });
+
   it('ocr_zhipu_layout: 调用 /layout_parsing 端点并正确解析 md_results 与 usage', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(

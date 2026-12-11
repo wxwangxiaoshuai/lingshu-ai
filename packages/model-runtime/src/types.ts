@@ -1,6 +1,7 @@
 import type { Readable } from 'node:stream';
 import type { z } from 'zod';
 import type {
+  ChargingStrategy,
   FileId,
   HoldId,
   JsonRepairLevel,
@@ -406,6 +407,8 @@ export interface ModelBillingPort {
     readonly active: boolean;
     readonly freeOnFailure: boolean;
     readonly mode?: PricingMeterMode;
+    /** 965：对外扣分策略（PLATFORM_ABSORBED 时普通租户跳过 Hold 仅记租户级 COGS） */
+    readonly chargeStrategy?: ChargingStrategy;
   }>;
 
   estimateAndHold(

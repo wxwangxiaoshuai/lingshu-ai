@@ -1,8 +1,8 @@
 ﻿import type { PricingMeterMode } from '@lingshu/shared';
 import { MODEL_TYPE_MANIFEST } from '@lingshu/shared/model-runtime';
-import { FormField, InlineCallout, StatusBadge, Surface, Tag, Text, TextInput } from '@lingshu/ui';
+import { FormField, InlineCallout, SelectInput, StatusBadge, Surface, Tag, Text, TextInput } from '@lingshu/ui';
 import type { AdminModelAssetDto } from '../../../api/model-gateway-api';
-import { computeGrossMarginPercent } from '../../../components/pricing/pricing-units';
+import { computeGrossMarginPercent, formatUnitBasisCostPreview } from '../../../components/pricing/pricing-units';
 
 export interface WizardPricingRowDraft {
   readonly model: AdminModelAssetDto;
@@ -11,11 +11,18 @@ export interface WizardPricingRowDraft {
   readonly inputUncachedYuan: string;
   readonly outputYuan: string;
   readonly unitCostYuan: string;
+  readonly priceBasisText?: string;
+  readonly flatChargeMode?: 'FIXED_POINTS' | 'PLATFORM_ABSORBED';
   readonly multiplierText: string;
   readonly pointsPerUnit: string;
   readonly status: 'idle' | 'saving' | 'saved' | 'error';
   readonly errorMsg?: string;
 }
+
+const FLAT_CHARGE_MODE_OPTIONS = [
+  { value: 'FIXED_POINTS', label: '固定积分单价' },
+  { value: 'PLATFORM_ABSORBED', label: '平台承担（不扣分）' },
+];
 
 export interface WizardStepPricingProps {
   readonly canManagePricing: boolean;
@@ -145,44 +152,92 @@ export function WizardStepPricing({
                     </FormField>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <FormField
-                      label={`单次进价（元 / ${row.unitName}）`}
-                      id={`wiz-p-unit-${row.model.id}`}
-                    >
-                      {(c) => (
-                        <TextInput
-                          {...c}
-                          disabled={isSaved}
-                          inputMode="decimal"
-                          autoComplete="off"
-                          placeholder="如 0.05…"
-                          value={row.unitCostYuan}
-                          onChange={(e) =>
-                            onPatchRow(row.model.modelKey, { unitCostYuan: e.target.value })
-                          }
-                        />
-                      )}
-                    </FormField>
-                    <FormField
-                      label={`单次固定扣分（点 / ${row.unitName}）`}
-                      id={`wiz-p-pts-${row.model.id}`}
-                    >
-                      {(c) => (
-                        <TextInput
-                          {...c}
-                          disabled={isSaved}
-                          inputMode="numeric"
-                          type="number"
-                          autoComplete="off"
-                          placeholder="如 10…"
-                          value={row.pointsPerUnit}
-                          onChange={(e) =>
-                            onPatchRow(row.model.modelKey, { pointsPerUnit: e.target.value })
-                          }
-                        />
-                      )}
-                    </FormField>
+                  <div className="space-y-2.5">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                      <FormField
+                        label={`进价（元 / 基数）`}
+                        id={`wiz-p-unit-${row.model.id}`}
+                        description={
+                          formatUnitBasisCostPreview(
+                            row.unitCostYuan,
+                            row.priceBasisText ?? '1',
+                            row.unitName,
+                          ) ?? undefined
+                        }
+                      >
+                        {(c) => (
+                          <TextInput
+                            {...c}
+                            disabled={isSaved}
+                            inputMode="decimal"
+                            autoComplete="off"
+                            placeholder="如 0.05 或 10.00…"
+                            value={row.unitCostYuan}
+                            onChange={(e) =>
+                              onPatchRow(row.model.modelKey, { unitCostYuan: e.target.value })
+                            }
+                          />
+                        )}
+                      </FormField>
+                      <FormField
+                        label={`计价基数（${row.unitName}）`}
+                        id={`wiz-p-basis-${row.model.id}`}
+                      >
+                        {(c) => (
+                          <TextInput
+                            {...c}
+                            disabled={isSaved}
+                            inputMode="numeric"
+                            autoComplete="off"
+                            placeholder="默认 1（如 150000）…"
+                            value={row.priceBasisText ?? '1'}
+                            onChange={(e) =>
+                              onPatchRow(row.model.modelKey, { priceBasisText: e.target.value })
+                            }
+                          />
+                        )}
+                      </FormField>
+                      <FormField label="扣分方式" id={`wiz-p-mode-${row.model.id}`}>
+                        {(c) => (
+                          <SelectInput
+                            {...c}
+                            disabled={isSaved}
+                            value={row.flatChargeMode ?? 'FIXED_POINTS'}
+                            onValueChange={(v) =>
+                              onPatchRow(row.model.modelKey, {
+                                flatChargeMode: v as 'FIXED_POINTS' | 'PLATFORM_ABSORBED',
+                              })
+                            }
+                            options={FLAT_CHARGE_MODE_OPTIONS}
+                          />
+                        )}
+                      </FormField>
+                    </div>
+                    {(row.flatChargeMode ?? 'FIXED_POINTS') === 'PLATFORM_ABSORBED' ? (
+                      <InlineCallout tone="info">
+                        平台承担：商家调用不扣能量点，仅按真实租户记录采购成本。
+                      </InlineCallout>
+                    ) : (
+                      <FormField
+                        label={`单次固定扣分（点 / ${row.unitName}）`}
+                        id={`wiz-p-pts-${row.model.id}`}
+                      >
+                        {(c) => (
+                          <TextInput
+                            {...c}
+                            disabled={isSaved}
+                            inputMode="numeric"
+                            type="number"
+                            autoComplete="off"
+                            placeholder="如 10…"
+                            value={row.pointsPerUnit}
+                            onChange={(e) =>
+                              onPatchRow(row.model.modelKey, { pointsPerUnit: e.target.value })
+                            }
+                          />
+                        )}
+                      </FormField>
+                    )}
                   </div>
                 )}
               </div>

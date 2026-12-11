@@ -76,3 +76,35 @@ export function parseSecondsToMs(raw: string, minSec: number, maxSec: number, la
   }
   return sec * 1_000;
 }
+
+/** 解析 FLAT_UNIT 计价基数分母（1 ~ 10,000,000 正整数，留空默认 1） */
+export function parsePriceBasisUnits(
+  raw: string,
+): { readonly ok: true; readonly basis: number } | { readonly ok: false; readonly error: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) return { ok: true, basis: 1 };
+  if (!/^\d+$/.test(trimmed)) {
+    return { ok: false, error: '计价基数须为 1 ~ 10,000,000 之间的正整数' };
+  }
+  const val = Number(trimmed);
+  if (!Number.isSafeInteger(val) || val < 1 || val > 10_000_000) {
+    return { ok: false, error: '计价基数须为 1 ~ 10,000,000 之间的正整数' };
+  }
+  return { ok: true, basis: val };
+}
+
+/** 格式化大基数单价人话预览（如「按每 150,000 次 ¥10.00 计价，折合每次约 ¥0.000067」） */
+export function formatUnitBasisCostPreview(
+  yuanRaw: string,
+  basisRaw: string,
+  unitName: string,
+): string | null {
+  const parsedBasis = parsePriceBasisUnits(basisRaw);
+  if (!parsedBasis.ok || parsedBasis.basis <= 1) return null;
+  const yuan = Number(yuanRaw.trim());
+  if (!Number.isFinite(yuan) || yuan < 0 || yuanRaw.trim() === '') return null;
+  const unit = unitName.trim() || '次';
+  const perUnit = yuan / parsedBasis.basis;
+  const perUnitText = perUnit === 0 ? '0' : Number(perUnit.toFixed(6)).toString();
+  return `按每 ${parsedBasis.basis.toLocaleString()} ${unit} ¥${yuanRaw.trim()} 计价，折合每${unit}约 ¥${perUnitText}`;
+}

@@ -94,6 +94,12 @@ export function createMeteringService(deps: MeteringServiceDeps) {
     async estimateAndHold(ctx: TenantContext, input: EstimateAndHoldInput): Promise<EstimateAndHoldResult> {
       await assertTenantCanConsumeCompute(ctx);
       const rule = await deps.pricingService.getActiveMeterByKey(input.meterKey);
+      if (rule.chargeConfig.strategy === 'PLATFORM_ABSORBED') {
+        throw AppError.validation(
+          { meterKey: ['平台承担计价规则无需积分预冻结，请走仅记成本通道'] },
+          '平台承担计价规则无需积分预冻结，请走仅记成本通道',
+        );
+      }
       // BR-14：LLM 预估未显式传 inputCachedTokens 时按无缓存（0）保守估算
       const conservativeUsage: MeteringUsageInput =
         input.estimatedUsage.mode === 'LLM_TOKEN'
@@ -178,7 +184,7 @@ export function createMeteringService(deps: MeteringServiceDeps) {
           settledMode: 'RELEASED_ZERO_USAGE',
           holdId: rel.holdId,
           actualPoints: 0,
-          costCnyMicros: 0,
+          costCnyMicros: calc.costCnyMicros,
           revenueCnyMicros: 0,
           rateCardVersion,
           isOffPeak: calc.isOffPeak,
@@ -239,9 +245,10 @@ export function createMeteringService(deps: MeteringServiceDeps) {
           });
         }
       }
-      if (input.actualPoints === 0 && input.costCnyMicros > 0) {
+      // 当所有子调用均为 PLATFORM_ABSORBED（0 分但有正向成本）且已通过明细加总一致性校验时，允许零分释放父 Hold 并保留真实 COGS
+      if (input.actualPoints === 0 && input.costCnyMicros > 0 && input.breakdown.length === 0) {
         throw AppError.validation({
-          actualPoints: ['存在正向采购成本时不可按零消耗释放 Hold，请核对子调用积分核算结果'],
+          actualPoints: ['存在正向采购成本时不可在无明细情况下按零消耗释放 Hold，请核对子调用积分核算结果'],
         });
       }
 
@@ -264,7 +271,7 @@ export function createMeteringService(deps: MeteringServiceDeps) {
           settledMode: 'RELEASED_ZERO_USAGE',
           holdId: rel.holdId,
           actualPoints: 0,
-          costCnyMicros: 0,
+          costCnyMicros: input.costCnyMicros,
           revenueCnyMicros: 0,
           rateCardVersion,
           isOffPeak: false,
@@ -332,6 +339,12 @@ export function createMeteringService(deps: MeteringServiceDeps) {
     async meterAndConsume(ctx: TenantContext, input: MeterAndConsumeInput): Promise<MeterAndConsumeResult> {
       await assertTenantCanConsumeCompute(ctx);
       const rule = await deps.pricingService.getActiveMeterByKey(input.meterKey);
+      if (rule.chargeConfig.strategy === 'PLATFORM_ABSORBED') {
+        throw AppError.validation(
+          { meterKey: ['平台承担计价规则无需积分扣减，请走仅记成本通道'] },
+          '平台承担计价规则无需积分扣减，请走仅记成本通道',
+        );
+      }
       const calc = calculateUsageMetering({
         rule: toPricingMeterRuleSnapshot(rule),
         usage: input.actualUsage,

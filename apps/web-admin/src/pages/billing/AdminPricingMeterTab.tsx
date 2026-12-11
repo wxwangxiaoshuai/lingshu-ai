@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { PricingMeterEntity, PricingMeterMode, PricingMeterStatus } from '@lingshu/shared';
+import { microsToYuanString } from '@lingshu/shared/money';
 import {
   AlertDialog,
   Button,
@@ -119,7 +120,18 @@ export function AdminPricingMeterTab(props: AdminPricingMeterTabProps) {
         key: 'mode',
         header: '计费模式',
         cell: (row) => (
-          <Tag tone={METER_MODE_META[row.mode].tone}>{METER_MODE_META[row.mode].label}</Tag>
+          <div className="space-y-0.5">
+            <Tag tone={METER_MODE_META[row.mode].tone}>{METER_MODE_META[row.mode].label}</Tag>
+            {row.costConfig.mode === 'FLAT_UNIT' ? (
+              <Text as="div" size="label" mono tone="muted">
+                ¥{microsToYuanString(row.costConfig.unitCostMicros)} /{' '}
+                {row.costConfig.priceBasisUnits && row.costConfig.priceBasisUnits > 1
+                  ? `${row.costConfig.priceBasisUnits.toLocaleString()} `
+                  : ''}
+                {row.costConfig.unitName}
+              </Text>
+            ) : null}
+          </div>
         ),
       },
       {
@@ -128,13 +140,19 @@ export function AdminPricingMeterTab(props: AdminPricingMeterTabProps) {
         cell: (row) => (
           <div className="space-y-0.5">
             <Text size="label">{CHARGING_STRATEGY_LABELS[row.chargeConfig.strategy]}</Text>
-            <Text as="div" size="label" mono tone="muted">
-              {row.chargeConfig.strategy === 'COST_MARKUP'
-                ? `加价 ${(row.chargeConfig.markupBps / 10000).toFixed(2)}x`
-                : row.chargeConfig.pointsPerUnit !== undefined
-                  ? `${row.chargeConfig.pointsPerUnit} 点/单位`
-                  : '按百万 Token 固定点数'}
-            </Text>
+            {row.chargeConfig.strategy === 'PLATFORM_ABSORBED' ? (
+              <div>
+                <Tag tone="wathet">平台承担 · 0 积分</Tag>
+              </div>
+            ) : (
+              <Text as="div" size="label" mono tone="muted">
+                {row.chargeConfig.strategy === 'COST_MARKUP'
+                  ? `加价 ${(row.chargeConfig.markupBps / 10000).toFixed(2)}x`
+                  : row.chargeConfig.pointsPerUnit !== undefined
+                    ? `${row.chargeConfig.pointsPerUnit} 点/单位`
+                    : '按百万 Token 固定点数'}
+              </Text>
+            )}
           </div>
         ),
       },

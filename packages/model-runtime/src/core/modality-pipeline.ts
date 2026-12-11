@@ -288,6 +288,7 @@ export async function executeModalityWithGovernance<T>(
   let renewTimer: ReturnType<typeof setInterval> | null = null;
   let lastAttemptPartialProgress: ModalityPartialProgress | null = null;
   let lastAttemptMeterMode: PricingMeterMode = 'LLM_TOKEN';
+  let lastAttemptCostOnly = isPlatform;
   let finalStatus: ModelInvocationStatus = 'FAILED';
   let lastErrorCode: string | null = null;
   let lastCandidate = plan.candidates[0]!;
@@ -328,6 +329,7 @@ export async function executeModalityWithGovernance<T>(
       }
 
       let resolvedMeterMode: PricingMeterMode = (isPlatform && params.platformMeterMode?.(candidate)) || 'LLM_TOKEN';
+      let isCandidateCostOnly = isPlatform;
       if (!isPlatform) {
         const policy = await deps.billingPort.getActiveMeterPolicy(candidate.modelKey);
         if (!policy.active || !policy.mode) {
@@ -346,8 +348,21 @@ export async function executeModalityWithGovernance<T>(
           continue;
         }
         resolvedMeterMode = policy.mode;
+        isCandidateCostOnly = policy.chargeStrategy === 'PLATFORM_ABSORBED';
+        lastAttemptCostOnly = isCandidateCostOnly;
 
-        if (!isAggregated) {
+        if (isCandidateCostOnly && !isAggregated) {
+          // 若前序收费候选已建 Hold，切入平台承担备候选前先强制释放旧 Hold
+          if (activeHold) {
+            stopRenewWatchdog();
+            await deps.billingPort.releaseHold(params.ctx, {
+              holdId: activeHold.holdId,
+              failureReason: 'FALLBACK_MODEL_SWITCH',
+              forceCancel: true,
+            });
+            activeHold = null;
+          }
+        } else if (!isAggregated) {
           if (activeHold && activeHold.modelKey !== candidate.modelKey) {
             stopRenewWatchdog();
             await deps.billingPort.releaseHold(params.ctx, {
@@ -394,6 +409,7 @@ export async function executeModalityWithGovernance<T>(
       let attemptPartialProgress: ModalityPartialProgress | null = null;
       lastAttemptPartialProgress = null;
       lastAttemptMeterMode = resolvedMeterMode;
+      lastAttemptCostOnly = isCandidateCostOnly;
 
       let outcome: ModalityAttemptOutcome<T>;
       try {
@@ -445,7 +461,7 @@ export async function executeModalityWithGovernance<T>(
       let ledgerId: string | null = null;
       const holdIdForLog = activeHold?.holdId ?? null;
 
-      if (isPlatform) {
+      if (isCandidateCostOnly && !isAggregated) {
         billingMode = 'COST_ONLY';
         const costRes = await deps.billingPort.calculatePlatformCost({
           meterKey: candidate.modelKey,
@@ -561,7 +577,7 @@ export async function executeModalityWithGovernance<T>(
       lastCandidate,
       resolvedMeterMode: lastAttemptMeterMode,
       activeHold,
-      isPlatform,
+      isPlatform: lastAttemptCostOnly && !isAggregated,
       isAggregated,
       billingContext: params.billingContext,
       partialProgress: lastAttemptPartialProgress,
@@ -572,7 +588,7 @@ export async function executeModalityWithGovernance<T>(
       startMs,
       redactedRequestSummary: params.redactedRequestSummary,
     });
-    if (isAggregated && failureSettlement.points > 0 && err instanceof AppError) {
+    if (isAggregated && (failureSettlement.points > 0 || failureSettlement.costCnyMicros > 0) && err instanceof AppError) {
       throw AppError.of({
         code: err.code,
         httpStatus: err.httpStatus,
