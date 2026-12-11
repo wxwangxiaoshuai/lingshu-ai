@@ -205,7 +205,7 @@ export function WizardStepModels({
                   autoComplete="off"
                   value={manualDraft.displayName}
                   onChange={(e) => onPatchManualDraft({ displayName: e.target.value })}
-                  placeholder="如 百炼通用对话…"
+                  placeholder="如 千问通用对话…"
                 />
               )}
             </FormField>

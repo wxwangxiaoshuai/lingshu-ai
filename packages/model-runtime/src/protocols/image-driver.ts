@@ -69,7 +69,7 @@ function throwUpstreamHttpError(status: number, bodyText: string, prefix: string
 /**
  * 图像生成双协议 HTTP 驱动（零重型厂商 SDK）：
  * - image_openai：OpenAI 兼容 /images/generations 与 /images/edits（覆盖火山方舟 Seedream、智谱 CogView、OpenAI 及兼容网关）
- * - dashscope_image_async：阿里云百炼通义万相异步生图（X-DashScope-Async: enable + /tasks/{task_id}）
+ * - dashscope_image_async：千问万相异步生图（X-DashScope-Async: enable + /tasks/{task_id}）
  */
 export function createHttpImageDriver(): ImageProtocolDriver {
   return {
@@ -147,12 +147,12 @@ export function createHttpImageDriver(): ImageProtocolDriver {
         signal: input.signal,
       });
       if (!res.ok) {
-        throwUpstreamHttpError(res.status, await res.text().catch(() => ''), '百炼异步生图提交失败');
+        throwUpstreamHttpError(res.status, await res.text().catch(() => ''), '千问万相生图提交失败');
       }
       const json = (await res.json()) as { output?: { task_id?: string }; request_id?: string };
       const taskId = json.output?.task_id;
       if (!taskId) {
-        throwUpstreamHttpError(502, JSON.stringify(json), '百炼异步生图未返回 task_id');
+        throwUpstreamHttpError(502, JSON.stringify(json), '千问万相生图未返回 task_id');
       }
       return { vendorTaskId: taskId, supportsWebhook: false };
     },
@@ -166,7 +166,7 @@ export function createHttpImageDriver(): ImageProtocolDriver {
         signal: input.signal,
       });
       if (!res.ok) {
-        throwUpstreamHttpError(res.status, await res.text().catch(() => ''), '百炼异步生图查单失败');
+        throwUpstreamHttpError(res.status, await res.text().catch(() => ''), '千问万相生图查单失败');
       }
       const json = (await res.json()) as {
         output?: {

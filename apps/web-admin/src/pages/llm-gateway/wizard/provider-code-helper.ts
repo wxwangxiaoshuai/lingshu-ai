@@ -15,7 +15,7 @@ const SERVICE_TYPE_SHORT_SUFFIX: Record<ModelType, string> = {
 
 /**
  * 渠道短编码自动防碰撞派生（967 BR-02）
- * 若预设短编码未被占用直接返回；否则按能力域后缀派生（如 bailian -> bailian_emb），仍冲突则追加序号
+ * 若预设短编码未被占用直接返回；否则按能力域后缀派生（如 qianwen -> qianwen_emb），仍冲突则追加序号
  */
 export function deriveUniqueProviderCode(
   baseCode: string,

@@ -91,7 +91,7 @@ function serializeTools(tools?: readonly ChatToolDefinition[]) {
 
 /**
  * 统一归一化 OpenAI 兼容协议四维 Token + 独立思考 Token：
- * 同时兼容 OpenAI/百炼/方舟 `prompt_tokens_details.cached_tokens` 与 DeepSeek 官方 `prompt_cache_hit_tokens`
+ * 同时兼容 OpenAI/千问/方舟 `prompt_tokens_details.cached_tokens` 与 DeepSeek 官方 `prompt_cache_hit_tokens`
  */
 function normalizeCompatUsage(
   protocol: DecryptedProviderConfig['protocol'],

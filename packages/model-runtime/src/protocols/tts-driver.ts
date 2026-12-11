@@ -56,7 +56,7 @@ function throwUpstreamHttpError(status: number, bodyText: string, prefix: string
 /**
  * 语音合成双协议驱动：
  * - tts_openai：OpenAI 兼容 /audio/speech 二进制流（兼容 OpenAI 与私有化 Fish-Speech / GPT-SoVITS）
- * - dashscope_tts：阿里云百炼 CosyVoice / Qwen-TTS 合成协议
+ * - dashscope_tts：千问 CosyVoice / Qwen-TTS 合成协议
  */
 export function createHttpTtsDriver(opts?: { readonly ssrfOptions?: SsrfGuardOptions }): TtsProtocolDriver {
   return {
@@ -87,7 +87,7 @@ export function createHttpTtsDriver(opts?: { readonly ssrfOptions?: SsrfGuardOpt
           body: JSON.stringify(body),
           signal: input.signal,
         });
-        if (!res.ok) throwUpstreamHttpError(res.status, await res.text().catch(() => ''), '百炼语音合成失败');
+        if (!res.ok) throwUpstreamHttpError(res.status, await res.text().catch(() => ''), '千问语音合成失败');
         const contentType = res.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? '';
         if (contentType.includes('application/json')) {
           const json = (await res.json()) as {
@@ -106,7 +106,7 @@ export function createHttpTtsDriver(opts?: { readonly ssrfOptions?: SsrfGuardOpt
             });
             audioBuffer = downloaded.buffer;
           } else {
-            throwUpstreamHttpError(502, JSON.stringify(json), '百炼语音合成未返回音频数据');
+            throwUpstreamHttpError(502, JSON.stringify(json), '千问语音合成未返回音频数据');
           }
           return {
             audioBuffer,

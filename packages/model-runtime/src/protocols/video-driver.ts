@@ -65,7 +65,7 @@ function throwUpstreamHttpError(status: number, bodyText: string, prefix: string
 
 /**
  * 视频生成三协议异步驱动（零重型厂商 SDK）：
- * - dashscope_video_async：阿里云百炼万相视频异步
+ * - dashscope_video_async：千问万相视频异步
  * - ark_video_async：火山方舟 Seedance 视频异步（支持 callback_url 唤醒与原生音效）
  * - zhipu_video_async：智谱 CogVideoX 视频异步（支持首尾帧）
  */
@@ -99,9 +99,9 @@ export function createHttpVideoDriver(): VideoProtocolDriver {
           body: JSON.stringify(body),
           signal: input.signal,
         });
-        if (!res.ok) throwUpstreamHttpError(res.status, await res.text().catch(() => ''), '百炼视频生成提交失败');
+        if (!res.ok) throwUpstreamHttpError(res.status, await res.text().catch(() => ''), '千问万相视频生成提交失败');
         const json = (await res.json()) as { output?: { task_id?: string } };
-        if (!json.output?.task_id) throwUpstreamHttpError(502, JSON.stringify(json), '百炼视频生成未返回 task_id');
+        if (!json.output?.task_id) throwUpstreamHttpError(502, JSON.stringify(json), '千问万相视频生成未返回 task_id');
         return { vendorTaskId: json.output.task_id, supportsWebhook: false };
       }
 
@@ -172,7 +172,7 @@ export function createHttpVideoDriver(): VideoProtocolDriver {
           headers: buildAuthHeaders(input.provider),
           signal: input.signal,
         });
-        if (!res.ok) throwUpstreamHttpError(res.status, await res.text().catch(() => ''), '百炼视频查单失败');
+        if (!res.ok) throwUpstreamHttpError(res.status, await res.text().catch(() => ''), '千问万相视频查单失败');
         const json = (await res.json()) as {
           output?: {
             task_status?: string;

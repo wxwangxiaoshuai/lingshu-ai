@@ -71,7 +71,7 @@ export function createHttpEmbeddingDriver(): EmbeddingProtocolDriver {
         return { vectors, inputTokens: estTokens };
       }
 
-      // OpenAI 兼容 /embeddings（支持 DeepSeek/百炼/方舟/OpenAI/自建 vLLM·TEI·Ollama）
+      // OpenAI 兼容 /embeddings（支持 DeepSeek/千问/方舟/OpenAI/自建 vLLM·TEI·Ollama）
       const url = base.endsWith('/embeddings') ? base : `${base}/embeddings`;
       const payload: Record<string, unknown> = {
         model: input.providerModelId,
