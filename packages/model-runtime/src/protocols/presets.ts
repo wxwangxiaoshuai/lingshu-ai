@@ -30,13 +30,13 @@ export const PROVIDER_PRESETS: Record<ModelProviderPreset, ProviderPresetSpec> =
     defaultProviderCode: 'deepseek',
   },
   aliyun_bailian: {
-    id: 'llm:aliyun_bailian',
+    id: 'llm:qianwen',
     serviceType: 'llm',
     preset: 'aliyun_bailian',
-    displayName: '阿里云百炼',
+    displayName: '千问',
     defaultProtocol: 'openai_chat',
-    defaultBaseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-    defaultProviderCode: 'aliyun_bailian',
+    defaultBaseUrl: 'https://maas.qianwenaiapi.com/compatible-mode/v1',
+    defaultProviderCode: 'qianwen',
   },
   volcengine_ark: {
     id: 'llm:volcengine_ark',
@@ -101,13 +101,13 @@ export const SERVICE_PROVIDER_PRESETS: readonly ProviderPresetSpec[] = [
     defaultProviderCode: 'zhipu_emb',
   },
   {
-    id: 'embedding:aliyun_bailian',
+    id: 'embedding:qianwen',
     serviceType: 'embedding',
     preset: 'aliyun_bailian',
-    displayName: '阿里云百炼',
+    displayName: '千问',
     defaultProtocol: 'embedding_openai',
-    defaultBaseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-    defaultProviderCode: 'bailian_emb',
+    defaultBaseUrl: 'https://maas.qianwenaiapi.com/compatible-mode/v1',
+    defaultProviderCode: 'qianwen_emb',
   },
   {
     id: 'embedding:volcengine_ark',
@@ -130,13 +130,13 @@ export const SERVICE_PROVIDER_PRESETS: readonly ProviderPresetSpec[] = [
 
   // 3. 检索重排
   {
-    id: 'rerank:aliyun_bailian',
+    id: 'rerank:qianwen',
     serviceType: 'rerank',
     preset: 'aliyun_bailian',
-    displayName: '阿里云百炼',
+    displayName: '千问',
     defaultProtocol: 'dashscope_rerank',
-    defaultBaseUrl: 'https://dashscope.aliyuncs.com/api/v1',
-    defaultProviderCode: 'bailian_rerank',
+    defaultBaseUrl: 'https://maas.qianwenaiapi.com/api/v1',
+    defaultProviderCode: 'qianwen_rerank',
   },
   {
     id: 'rerank:siliconflow',
@@ -185,6 +185,7 @@ export const SERVICE_PROVIDER_PRESETS: readonly ProviderPresetSpec[] = [
     defaultBaseUrl: 'http://127.0.0.1:8080',
     defaultProviderCode: 'paddle_ocr',
   },
+  // 文档解析报文与千问模型网关不同，默认地址保持原文档接口
   {
     id: 'ocr:aliyun_doc',
     serviceType: 'ocr',
@@ -226,13 +227,13 @@ export const SERVICE_PROVIDER_PRESETS: readonly ProviderPresetSpec[] = [
 
   // 6. 图像生成
   {
-    id: 'image_gen:aliyun_bailian',
+    id: 'image_gen:qianwen',
     serviceType: 'image_gen',
     preset: 'aliyun_bailian',
-    displayName: '阿里云百炼万相',
+    displayName: '千问万相',
     defaultProtocol: 'dashscope_image_async',
-    defaultBaseUrl: 'https://dashscope.aliyuncs.com/api/v1',
-    defaultProviderCode: 'bailian_img',
+    defaultBaseUrl: 'https://maas.qianwenaiapi.com/api/v1',
+    defaultProviderCode: 'qianwen_img',
   },
   {
     id: 'image_gen:volcengine_ark',
@@ -264,13 +265,13 @@ export const SERVICE_PROVIDER_PRESETS: readonly ProviderPresetSpec[] = [
 
   // 7. 视频生成
   {
-    id: 'video_gen:aliyun_bailian',
+    id: 'video_gen:qianwen',
     serviceType: 'video_gen',
     preset: 'aliyun_bailian',
-    displayName: '阿里云百炼万相视频',
+    displayName: '千问万相视频',
     defaultProtocol: 'dashscope_video_async',
-    defaultBaseUrl: 'https://dashscope.aliyuncs.com/api/v1',
-    defaultProviderCode: 'bailian_vid',
+    defaultBaseUrl: 'https://maas.qianwenaiapi.com/api/v1',
+    defaultProviderCode: 'qianwen_vid',
   },
   {
     id: 'video_gen:volcengine_ark',
@@ -302,13 +303,13 @@ export const SERVICE_PROVIDER_PRESETS: readonly ProviderPresetSpec[] = [
 
   // 8. 语音转写
   {
-    id: 'asr:aliyun_bailian',
+    id: 'asr:qianwen',
     serviceType: 'asr',
     preset: 'aliyun_bailian',
-    displayName: '阿里云百炼语音',
+    displayName: '千问语音',
     defaultProtocol: 'dashscope_asr_async',
-    defaultBaseUrl: 'https://dashscope.aliyuncs.com/api/v1',
-    defaultProviderCode: 'bailian_asr',
+    defaultBaseUrl: 'https://maas.qianwenaiapi.com/api/v1',
+    defaultProviderCode: 'qianwen_asr',
   },
   {
     id: 'asr:custom',
@@ -322,13 +323,13 @@ export const SERVICE_PROVIDER_PRESETS: readonly ProviderPresetSpec[] = [
 
   // 9. 语音合成
   {
-    id: 'tts:aliyun_bailian',
+    id: 'tts:qianwen',
     serviceType: 'tts',
     preset: 'aliyun_bailian',
-    displayName: '阿里云百炼语音',
+    displayName: '千问语音',
     defaultProtocol: 'dashscope_tts',
-    defaultBaseUrl: 'https://dashscope.aliyuncs.com/api/v1',
-    defaultProviderCode: 'bailian_tts',
+    defaultBaseUrl: 'https://maas.qianwenaiapi.com/api/v1',
+    defaultProviderCode: 'qianwen_tts',
   },
   {
     id: 'tts:custom',

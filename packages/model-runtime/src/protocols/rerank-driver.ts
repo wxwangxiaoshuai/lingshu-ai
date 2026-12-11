@@ -39,7 +39,7 @@ function buildHeaders(provider: DecryptedProviderConfig): Record<string, string>
 /**
  * 978 Rerank 双协议 HTTP 驱动（零新增第三方依赖）：
  * - rerank_standard：兼容 Cohere / Jina / 硅基流动 / 自建 BGE-Reranker（POST {baseUrl}/rerank）
- * - dashscope_rerank：阿里云百炼 text-rerank 协议
+ * - dashscope_rerank：千问 text-rerank 协议
  */
 export function createHttpRerankDriver(): RerankProtocolDriver {
   return {
@@ -68,7 +68,7 @@ export function createHttpRerankDriver(): RerankProtocolDriver {
           throw AppError.of({
             code: 'MODEL_PROVIDER_UNAVAILABLE',
             httpStatus: res.status >= 500 || res.status === 429 ? 503 : 502,
-            message: `百炼重排接口调用失败（HTTP ${res.status}）`,
+            message: `千问重排接口调用失败（HTTP ${res.status}）`,
             retryable: res.status >= 500 || res.status === 429,
           });
         }

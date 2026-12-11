@@ -31,7 +31,7 @@ export const MODEL_PRESET_SPECS: readonly ModelPresetSpec[] = [
     modelType: 'image_gen',
     protocols: ['dashscope_image_async', 'image_openai'],
     modelIdPrefixes: ['wan2.', 'wanx'],
-    vendorLabel: '阿里云百炼',
+    vendorLabel: '千问',
     config: {
       supportedSizes: ['1024x1024', '1280x720', '720x1280', '1440x1440'],
       supportedAspectRatios: ['1:1', '16:9', '9:16', '3:4', '4:3'],
@@ -46,7 +46,7 @@ export const MODEL_PRESET_SPECS: readonly ModelPresetSpec[] = [
     modelType: 'image_gen',
     protocols: ['dashscope_image_async', 'image_openai'],
     modelIdPrefixes: ['qwen-image'],
-    vendorLabel: '阿里云百炼',
+    vendorLabel: '千问',
     config: {
       supportedSizes: ['1024x1024', '1328x1328', '1664x928', '928x1664'],
       supportedAspectRatios: ['1:1', '16:9', '9:16', '4:3', '3:4'],
@@ -123,7 +123,7 @@ export const MODEL_PRESET_SPECS: readonly ModelPresetSpec[] = [
     modelType: 'video_gen',
     protocols: ['dashscope_video_async'],
     modelIdPrefixes: ['wan2.6', 'wan2.7', 'wan3'],
-    vendorLabel: '阿里云百炼',
+    vendorLabel: '千问',
     config: {
       supportedResolutions: ['480p', '720p', '1080p'],
       supportedDurations: [5, 10],
@@ -141,7 +141,7 @@ export const MODEL_PRESET_SPECS: readonly ModelPresetSpec[] = [
     modelType: 'video_gen',
     protocols: ['dashscope_video_async'],
     modelIdPrefixes: ['wan2.1'],
-    vendorLabel: '阿里云百炼极速版',
+    vendorLabel: '千问极速版',
     config: {
       supportedResolutions: ['480p', '720p'],
       supportedDurations: [5],
@@ -215,7 +215,7 @@ export const MODEL_PRESET_SPECS: readonly ModelPresetSpec[] = [
     modelType: 'asr',
     protocols: ['dashscope_asr_async'],
     modelIdPrefixes: ['paraformer', 'sensevoice'],
-    vendorLabel: '阿里云百炼',
+    vendorLabel: '千问',
     config: {
       supportedFormats: ['mp3', 'wav', 'm4a', 'ogg', 'flac', 'mp4'],
       maxSyncDurationSeconds: 60,
@@ -262,7 +262,7 @@ export const MODEL_PRESET_SPECS: readonly ModelPresetSpec[] = [
     modelType: 'tts',
     protocols: ['dashscope_tts'],
     modelIdPrefixes: ['cosyvoice-v2', 'cosyvoice-v3-flash', 'cosyvoice-v3-plus'],
-    vendorLabel: '阿里云百炼',
+    vendorLabel: '千问',
     config: {
       voiceCatalog: [
         { id: 'longanyang', label: '龙安洋·阳光男', gender: 'male', style: '阳光' },
@@ -284,7 +284,7 @@ export const MODEL_PRESET_SPECS: readonly ModelPresetSpec[] = [
     modelType: 'tts',
     protocols: ['dashscope_tts'],
     modelIdPrefixes: ['cosyvoice-v3.5'],
-    vendorLabel: '阿里云百炼',
+    vendorLabel: '千问',
     config: {
       voiceCatalog: [],
       defaultVoice: '',
@@ -300,7 +300,7 @@ export const MODEL_PRESET_SPECS: readonly ModelPresetSpec[] = [
     modelType: 'tts',
     protocols: ['dashscope_tts'],
     modelIdPrefixes: ['qwen3-tts', 'qwen-tts'],
-    vendorLabel: '阿里云百炼',
+    vendorLabel: '千问',
     config: {
       voiceCatalog: [
         { id: 'Cherry', label: '芊悦·阳光女', gender: 'female', style: '阳光' },

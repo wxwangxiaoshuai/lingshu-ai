@@ -41,7 +41,7 @@ describe('packages/billing dynamic catalog pricing & eligibility (v2)', () => {
     expect(lite.cycleDiscounts.firstMonthPromoPriceMicros).toBe(99_000_000);
     expect(DEFAULT_PRICING_METERS).toHaveLength(8);
     expect(DEFAULT_PRICING_METERS.map((m) => m.meterKey)).toContain('llm.deepseek.deepseek-chat');
-    expect(DEFAULT_PRICING_METERS.map((m) => m.meterKey)).toContain('llm.aliyun_bailian.qwen-max');
+    expect(DEFAULT_PRICING_METERS.map((m) => m.meterKey)).toContain('llm.qianwen.qwen-max');
     expect(DEFAULT_PRICING_METERS.map((m) => m.meterKey)).toContain('kb.ingest');
     expect(DEFAULT_PRICING_METERS.map((m) => m.meterKey)).toContain('storage.overage');
     expect(DEFAULT_PRICING_METERS.map((m) => m.meterKey)).toContain('agent.temp_hire');

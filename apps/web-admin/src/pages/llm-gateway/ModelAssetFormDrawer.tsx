@@ -59,13 +59,13 @@ const MODEL_ID_PLACEHOLDERS: Record<ModelType, string> = {
 const MODEL_NAME_PLACEHOLDERS: Record<ModelType, string> = {
   llm: '如 DeepSeek 对话旗舰 / 智谱视觉模型…',
   embedding: '如 智谱向量检索 v3…',
-  rerank: '如 百炼文档重排模型…',
+  rerank: '如 千问文档重排模型…',
   ocr: '如 智谱 GLM-OCR 版面解析…',
   moderation: '如 阿里云图文内容安全…',
-  image_gen: '如 阿里云百炼万相生图 / 方舟 Seedream…',
+  image_gen: '如 千问万相生图 / 方舟 Seedream…',
   video_gen: '如 万相 2.7 视频生成 / 火山 Seedance…',
-  asr: '如 百炼 Paraformer 语音转写…',
-  tts: '如 百炼 Qwen-TTS 语音合成…',
+  asr: '如 千问 Paraformer 语音转写…',
+  tts: '如 千问 Qwen-TTS 语音合成…',
   realtime_voice: '如 实时语音对话（预留）…',
 };
 

@@ -231,8 +231,8 @@ export const DEFAULT_PRICING_METERS: readonly CreatePricingMeterInput[] = [
     changeNote: '系统初始化 Seed（三段式 1:1 模型资产键）',
   },
   {
-    meterKey: 'llm.aliyun_bailian.qwen-max',
-    displayName: '阿里云百炼 Qwen-Max 旗舰模型',
+    meterKey: 'llm.qianwen.qwen-max',
+    displayName: '千问 Qwen-Max 旗舰模型',
     mode: 'LLM_TOKEN',
     status: 'ACTIVE',
     costConfig: {

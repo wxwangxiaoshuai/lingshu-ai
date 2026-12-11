@@ -74,7 +74,7 @@ function throwUpstreamHttpError(status: number, bodyText: string, prefix: string
 /**
  * 语音转写双协议驱动：
  * - asr_openai：OpenAI Whisper 兼容 /audio/transcriptions（verbose_json，兼容私有化免密）
- * - dashscope_asr_async：阿里云百炼 Paraformer / SenseVoice 异步录音文件转写（支持说话人分离）
+ * - dashscope_asr_async：千问 Paraformer / SenseVoice 异步录音文件转写（支持说话人分离）
  */
 export function createHttpAsrDriver(opts?: { readonly ssrfOptions?: SsrfGuardOptions }): AsrProtocolDriver {
   return {
@@ -146,9 +146,9 @@ export function createHttpAsrDriver(opts?: { readonly ssrfOptions?: SsrfGuardOpt
         body: JSON.stringify(body),
         signal: input.signal,
       });
-      if (!res.ok) throwUpstreamHttpError(res.status, await res.text().catch(() => ''), '百炼异步语音转写提交失败');
+      if (!res.ok) throwUpstreamHttpError(res.status, await res.text().catch(() => ''), '千问语音转写提交失败');
       const json = (await res.json()) as { output?: { task_id?: string } };
-      if (!json.output?.task_id) throwUpstreamHttpError(502, JSON.stringify(json), '百炼异步转写未返回 task_id');
+      if (!json.output?.task_id) throwUpstreamHttpError(502, JSON.stringify(json), '千问语音转写未返回 task_id');
       return { vendorTaskId: json.output.task_id, supportsWebhook: false };
     },
 
@@ -159,7 +159,7 @@ export function createHttpAsrDriver(opts?: { readonly ssrfOptions?: SsrfGuardOpt
         headers: buildAuthHeaders(input.provider),
         signal: input.signal,
       });
-      if (!res.ok) throwUpstreamHttpError(res.status, await res.text().catch(() => ''), '百炼异步转写查单失败');
+      if (!res.ok) throwUpstreamHttpError(res.status, await res.text().catch(() => ''), '千问语音转写查单失败');
       const json = (await res.json()) as {
         output?: {
           task_status?: string;

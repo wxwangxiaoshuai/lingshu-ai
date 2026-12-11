@@ -172,7 +172,7 @@ export function WizardStepConnect({
             autoComplete="off"
             value={state.displayName}
             onChange={(e) => onPatchState({ displayName: e.target.value })}
-            placeholder="如 阿里云百炼 · 向量检索…"
+            placeholder="如 千问 · 向量检索…"
           />
         )}
       </FormField>
@@ -312,7 +312,7 @@ export function WizardStepConnect({
                         spellCheck={false}
                         value={state.providerCode}
                         onChange={(e) => onPatchState({ providerCode: e.target.value })}
-                        placeholder="如 bailian_emb…"
+                        placeholder="如 qianwen_emb…"
                       />
                     )}
                   </FormField>
