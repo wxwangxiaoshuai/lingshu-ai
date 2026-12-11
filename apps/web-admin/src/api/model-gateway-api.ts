@@ -31,6 +31,32 @@ export interface AdminProviderPresetDto {
   readonly defaultProviderCode: string;
 }
 
+export interface AdminGatewayReadinessDto {
+  readonly totalPendingCount: number;
+  readonly unboundSystemProfilesCount: number;
+  readonly unboundSystemProfileKeys: readonly string[];
+  readonly unpricedModelsCount: number;
+  readonly unhealthyProvidersCount: number;
+  readonly openCircuitProfilesCount: number;
+  readonly openCircuitProfileKeys: readonly string[];
+}
+
+export interface PlaygroundCallMetaDto {
+  readonly modelKey: string;
+  readonly latencyMs: number;
+  readonly attempts?: readonly ModelAttemptTrace[];
+  readonly resolvedTier?: 'fast' | 'pro' | null;
+  readonly tierDecisionSource?: string | null;
+  readonly usage?: { readonly inputUncachedTokens?: number; readonly outputTokens?: number };
+}
+
+export interface PlaygroundBillingSummaryDto {
+  readonly costCnyMicros: number;
+  readonly chargedPoints?: number;
+  readonly estimatedPoints?: number;
+  readonly computedPoints?: number | null;
+}
+
 export interface AdminModelProviderDto {
   readonly id: string;
   readonly providerCode: string;
@@ -46,6 +72,7 @@ export interface AdminModelProviderDto {
   readonly lastProbeStatus: string | null;
   readonly lastProbeLatencyMs: number | null;
   readonly modelCount: number;
+  readonly unpricedModelCount?: number;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -129,12 +156,16 @@ export interface AdminOverviewMetricsDto {
   }>;
   readonly modelDistribution: ReadonlyArray<{
     readonly modelKey: string;
+    readonly modelDisplayName?: string;
+    readonly modelArchived?: boolean;
     readonly calls: number;
     readonly costMicros: number;
     readonly tokens: number;
   }>;
   readonly profileRanking: ReadonlyArray<{
     readonly profileKey: string;
+    readonly profileDisplayName?: string;
+    readonly profileArchived?: boolean;
     readonly calls: number;
     readonly costMicros: number;
     readonly points: number;
@@ -152,11 +183,16 @@ export interface AdminInvocationSummaryDto {
   readonly id: string;
   readonly traceId: string;
   readonly tenantId: string;
+  readonly tenantName?: string;
   readonly callMode: 'profile' | 'model';
   readonly profileKey: string | null;
+  readonly profileDisplayName?: string | null;
+  readonly profileArchived?: boolean;
   readonly resolvedTier: 'fast' | 'pro' | null;
   readonly capabilityFamily: string;
   readonly modelKey: string;
+  readonly modelDisplayName?: string;
+  readonly modelArchived?: boolean;
   readonly protocol: ModelWireProtocol;
   readonly fallbackTraceJson: readonly ModelAttemptTrace[];
   readonly inputUncachedTokens: number;
@@ -225,11 +261,16 @@ export interface AdminAsyncJobOutputFileDto {
 export interface AdminAsyncJobDto {
   readonly jobId: string;
   readonly tenantId: string;
+  readonly tenantName?: string;
   readonly capabilityFamily: ModelAsyncCapabilityFamily;
   readonly status: ModelAsyncJobStatus;
   readonly callMode: 'profile' | 'model';
   readonly profileKey: string | null;
+  readonly profileDisplayName?: string | null;
+  readonly profileArchived?: boolean;
   readonly modelKey: string | null;
+  readonly modelDisplayName?: string | null;
+  readonly modelArchived?: boolean;
   readonly protocol: ModelWireProtocol | null;
   readonly vendorTaskId: string | null;
   readonly billingMode: ModelBillingMode;
@@ -272,6 +313,10 @@ export interface AdminAsyncJobHandleDto {
 }
 
 export const adminModelGatewayApi = {
+  getReadiness() {
+    return adminFetch<AdminGatewayReadinessDto>('/api/v1/admin/model-gateway/readiness');
+  },
+
   getMeta() {
     return adminFetch<AdminModelGatewayMetaDto>('/api/v1/admin/model-gateway/meta');
   },
@@ -358,8 +403,8 @@ export const adminModelGatewayApi = {
       segments: ReadonlyArray<{ startMs: number; endMs: number; text: string; speakerId?: string }>;
       language?: string;
       durationMs: number;
-      meta: { modelKey: string; latencyMs: number };
-      billingSummary?: { costCnyMicros: number };
+      meta: PlaygroundCallMetaDto;
+      billingSummary?: PlaygroundBillingSummaryDto;
     }>('/api/v1/admin/model-gateway/playground/speech-asr', {
       method: 'POST',
       body: JSON.stringify(body),
@@ -380,8 +425,8 @@ export const adminModelGatewayApi = {
       charCountMode: 'unicode' | 'cjk_double';
       voiceId: string;
       voiceFallbackApplied: boolean;
-      meta: { modelKey: string; latencyMs: number };
-      billingSummary?: { costCnyMicros: number };
+      meta: PlaygroundCallMetaDto;
+      billingSummary?: PlaygroundBillingSummaryDto;
     }>('/api/v1/admin/model-gateway/playground/speech-tts', {
       method: 'POST',
       body: JSON.stringify(body),
@@ -432,13 +477,30 @@ export const adminModelGatewayApi = {
     return adminFetch<AdminModelProviderDto[]>('/api/v1/admin/model-gateway/providers');
   },
 
+  probeProviderDraft(body: {
+    preset: ModelProviderPreset;
+    protocol: ModelWireProtocol;
+    baseUrl: string;
+    apiKey?: string;
+    reuseCredentialFromProviderId?: string;
+    customHeaders?: Record<string, string>;
+    defaultTimeoutMs?: number;
+  }) {
+    return adminFetch<{ ok: boolean; latencyMs: number; errorReason?: string }>(
+      '/api/v1/admin/model-gateway/providers/probe-draft',
+      { method: 'POST', body: JSON.stringify(body) },
+    );
+  },
+
   createProvider(body: {
     providerCode: string;
     displayName: string;
     preset: ModelProviderPreset;
     protocol: ModelWireProtocol;
     baseUrl: string;
-    apiKey: string;
+    apiKey?: string;
+    reuseCredentialFromProviderId?: string;
+    verifiedProbeLatencyMs?: number;
     customHeaders?: Record<string, string>;
     defaultTimeoutMs?: number;
   }) {
@@ -598,6 +660,8 @@ export const adminModelGatewayApi = {
       calibrated: boolean;
       degradedReason?: string;
       reason: string;
+      meta?: PlaygroundCallMetaDto;
+      billingSummary?: PlaygroundBillingSummaryDto;
     }>('/api/v1/admin/model-gateway/playground/jev', {
       method: 'POST',
       body: JSON.stringify(body),
@@ -613,8 +677,8 @@ export const adminModelGatewayApi = {
       vectorAPreview: readonly number[];
       cosineSimilarity: number;
       similarityPercent: number;
-      meta: { modelKey: string; latencyMs: number; usage?: { inputUncachedTokens: number } };
-      billingSummary?: { costCnyMicros: number };
+      meta: PlaygroundCallMetaDto;
+      billingSummary?: PlaygroundBillingSummaryDto;
     }>('/api/v1/admin/model-gateway/playground/embedding', {
       method: 'POST',
       body: JSON.stringify(body),
@@ -628,7 +692,8 @@ export const adminModelGatewayApi = {
   ) {
     return adminFetch<{
       results: ReadonlyArray<{ index: number; relevanceScore: number; relevanceBps: number; document?: string }>;
-      meta: { modelKey: string; latencyMs: number };
+      meta: PlaygroundCallMetaDto;
+      billingSummary?: PlaygroundBillingSummaryDto;
     }>('/api/v1/admin/model-gateway/playground/rerank', {
       method: 'POST',
       body: JSON.stringify(body),
@@ -651,7 +716,8 @@ export const adminModelGatewayApi = {
       markdown: string;
       pageCount: number;
       engineType: string;
-      meta: { modelKey: string; latencyMs: number };
+      meta: PlaygroundCallMetaDto;
+      billingSummary?: PlaygroundBillingSummaryDto;
     }>('/api/v1/admin/model-gateway/playground/ocr', {
       method: 'POST',
       body: JSON.stringify(body),
@@ -668,7 +734,8 @@ export const adminModelGatewayApi = {
       categories: ReadonlyArray<{ category: string; label: string; scoreBps: number; flagged: boolean }>;
       reasonSummary: string;
       upstreamRequestId?: string;
-      meta: { modelKey: string; latencyMs: number };
+      meta: PlaygroundCallMetaDto;
+      billingSummary?: PlaygroundBillingSummaryDto;
     }>('/api/v1/admin/model-gateway/playground/moderation', {
       method: 'POST',
       body: JSON.stringify(body),

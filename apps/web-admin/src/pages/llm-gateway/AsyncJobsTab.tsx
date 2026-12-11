@@ -167,12 +167,42 @@ export function AsyncJobsTab({
     {
       key: 'model',
       header: '执行模型',
-      cell: (r) => <Text size="label" mono>{r.modelKey ?? '待锁定'}</Text>,
+      cell: (r) => (
+        <div className="space-y-0.5">
+          <div>
+            <Text size="label">
+              {r.modelDisplayName
+                ? r.modelArchived
+                  ? `${r.modelDisplayName}（已归档）`
+                  : r.modelDisplayName
+                : r.modelKey ?? '待锁定'}
+            </Text>
+          </div>
+          {r.modelKey ? (
+            <div>
+              <Text size="label" tone="muted" mono>
+                {r.modelKey}
+              </Text>
+            </div>
+          ) : null}
+        </div>
+      ),
     },
     {
       key: 'tenantId',
       header: '所属租户',
-      cell: (r) => <Text size="label" mono>{r.tenantId}</Text>,
+      cell: (r) => (
+        <div className="space-y-0.5">
+          <div>
+            <Text size="label">{r.tenantName ?? r.tenantId}</Text>
+          </div>
+          <div>
+            <Text size="label" tone="muted" mono>
+              {r.tenantId}
+            </Text>
+          </div>
+        </div>
+      ),
     },
     {
       key: 'status',

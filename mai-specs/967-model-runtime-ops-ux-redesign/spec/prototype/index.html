@@ -1,0 +1,690 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>967 模型网关全链路体验重构 · 静态高保真原型</title>
+  <link rel="stylesheet" href="../../../_ui/base.css" />
+  <style>
+    .shell { display: grid; grid-template-columns: 232px 1fr; min-height: 100vh; padding-bottom: 48px; }
+    .sidebar { background: var(--surface); border-right: 1px solid var(--hairline); padding: 16px 12px; display: flex; flex-direction: column; gap: 4px; }
+    .brand { display: flex; align-items: center; gap: 8px; padding: 8px 10px 16px; font-weight: 600; font-size: 15px; }
+    .brand-dot { width: 22px; height: 22px; border-radius: 6px; background: var(--brand); color: #fff; display: grid; place-items: center; font-size: 12px; }
+    .nav-item { padding: 8px 10px; border-radius: var(--r-md); color: var(--muted); font-size: 13px; text-decoration: none; display: flex; justify-content: space-between; align-items: center; }
+    .nav-item.active { background: var(--brand-subtle); color: var(--brand-action); font-weight: 500; }
+    .main { padding: 24px 28px; max-width: 1280px; width: 100%; }
+    .page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 16px; }
+    .readiness-bar { background: var(--surface); border: 1px solid var(--outline); border-radius: var(--r-lg); padding: 12px 16px; margin-bottom: 16px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; box-shadow: var(--shadow-1); }
+    .readiness-items { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .ready-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: var(--r-md); background: var(--workspace); border: 1px solid var(--outline); font-size: 12px; cursor: pointer; color: var(--content); }
+    .ready-chip:hover { border-color: var(--brand); color: var(--brand-action); background: var(--brand-subtle); }
+    .ready-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--warning); }
+    .ready-dot.danger { background: var(--danger-solid); }
+    .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--outline); margin-bottom: 18px; }
+    .tab-btn { padding: 10px 14px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); font: inherit; font-weight: 500; cursor: pointer; margin-bottom: -1px; }
+    .tab-btn.active { color: var(--brand-action); border-bottom-color: var(--brand); }
+    .toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+    .seg { display: inline-flex; background: var(--surface-subtle); padding: 3px; border-radius: var(--r-md); border: 1px solid var(--hairline); gap: 2px; }
+    .seg button { border: 0; background: transparent; padding: 4px 12px; border-radius: 4px; font: inherit; font-size: 13px; color: var(--muted); cursor: pointer; }
+    .seg button.active { background: var(--surface); color: var(--brand-action); font-weight: 500; box-shadow: var(--shadow-1); }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    .grid-5 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .card { background: var(--surface); border: 1px solid var(--outline); border-radius: var(--r-xl); padding: 16px; box-shadow: var(--shadow-1); display: flex; flex-direction: column; justify-content: space-between; gap: 12px; }
+    .kpi { background: var(--surface); border: 1px solid var(--outline); border-radius: var(--r-lg); padding: 14px; }
+    .kpi-val { font-size: 22px; font-weight: 600; margin: 4px 0 2px; }
+    .card-actions { display: flex; justify-content: flex-end; gap: 6px; padding-top: 8px; border-top: 1px solid var(--hairline); }
+    .step-rail { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 20px; }
+    .step-node { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: var(--r-md); border: 1px solid var(--hairline); background: var(--workspace); font-size: 12px; color: var(--muted); }
+    .step-node.active { border-color: var(--brand); background: var(--brand-subtle); color: var(--brand-action); font-weight: 600; }
+    .step-node.done { border-color: var(--success-bg); background: #f2fbf1; color: var(--success); }
+    .step-num { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; background: var(--surface); border: 1px solid currentColor; flex-shrink: 0; }
+    .accordion { border: 1px solid var(--outline); border-radius: var(--r-lg); overflow: hidden; }
+    .acc-head { width: 100%; background: var(--workspace); border: 0; padding: 10px 14px; display: flex; justify-content: space-between; align-items: center; font: inherit; font-size: 13px; font-weight: 500; color: var(--content); cursor: pointer; }
+    .acc-body { padding: 14px; border-top: 1px solid var(--hairline); background: var(--surface); display: grid; gap: 12px; }
+    .chain-node { border: 1px solid var(--outline); border-radius: var(--r-lg); padding: 12px 14px; background: var(--surface); display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    .chain-arrow { text-align: center; color: var(--muted); font-size: 12px; line-height: 18px; }
+    .preset-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .preset-card { border: 1px solid var(--outline); border-radius: var(--r-lg); padding: 10px 12px; cursor: pointer; background: var(--surface); text-align: left; }
+    .preset-card.selected { border-color: var(--brand); background: var(--brand-subtle); }
+    .quick-mult { display: flex; gap: 6px; margin-top: 6px; }
+    .quick-mult button { height: 26px; padding: 0 10px; border-radius: var(--r-sm); border: 1px solid var(--control-outline); background: var(--surface); font-size: 12px; cursor: pointer; }
+    .quick-mult button.active { border-color: var(--brand); background: var(--brand-subtle); color: var(--brand-action); font-weight: 500; }
+    .summary-strip { background: var(--workspace); border: 1px solid var(--outline); border-radius: var(--r-lg); padding: 10px 14px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; font-size: 12px; margin-bottom: 14px; }
+    .bar-row { display: grid; grid-template-columns: 180px 1fr 72px; align-items: center; gap: 10px; margin-bottom: 10px; }
+    .bar-track { height: 10px; background: var(--surface-subtle); border-radius: 5px; overflow: hidden; }
+    .bar-fill { height: 100%; background: var(--brand); border-radius: 5px; }
+    .bar-fill.teal { background: var(--accent); }
+    .form-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .cap-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+    .cap-pill { padding: 6px 12px; border-radius: var(--r-md); border: 1px solid var(--control-outline); background: var(--surface); font-size: 13px; cursor: pointer; }
+    .cap-pill.active { border-color: var(--brand); background: var(--brand-subtle); color: var(--brand-action); font-weight: 500; }
+    @media (max-width: 960px) { .shell { grid-template-columns: 1fr; } .sidebar { display: none; } .grid-3, .grid-5 { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar" aria-label="管理端导航">
+      <div class="brand"><span class="brand-dot">灵</span> 灵枢 AI 控制台</div>
+      <a class="nav-item" href="javascript:void(0)">平台概览</a>
+      <a class="nav-item" href="javascript:void(0)">租户与订阅</a>
+      <a class="nav-item" href="javascript:void(0)">商品与计价中心</a>
+      <a class="nav-item active" href="javascript:void(0)">模型网关</a>
+      <a class="nav-item" href="javascript:void(0)">知识库运营</a>
+      <a class="nav-item" href="javascript:void(0)">全域合规</a>
+      <a class="nav-item" href="javascript:void(0)">异步任务队列</a>
+    </aside>
+
+    <main class="main">
+      <div class="page-head">
+        <div>
+          <h1 class="h1">模型网关</h1>
+          <div class="label" style="margin-top:4px;">配置全模态模型渠道、配价规则与智能路由策略，实时观测调用质量与成本。</div>
+        </div>
+        <button class="btn primary" id="topPrimaryBtn" onclick="openWizard(1)">接入新渠道</button>
+      </div>
+
+      <!-- FR-01 网关就绪度引导条 -->
+      <section class="readiness-bar" id="readinessBar" aria-label="网关就绪度引导">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span class="pill warn">待完善</span>
+          <span style="font-size:13px;font-weight:500;">当前有 <span class="mono">4</span> 项配置待完善，完成后模型网关即可全链路就绪</span>
+        </div>
+        <div class="readiness-items">
+          <button class="ready-chip" onclick="switchTab('profiles')"><span class="ready-dot"></span><span><strong class="mono">1</strong> 条内置策略未绑模型 → 去配置</span></button>
+          <button class="ready-chip" onclick="switchTab('providers'); setProvSub('models')"><span class="ready-dot"></span><span><strong class="mono">2</strong> 个模型待配价 → 去配价</span></button>
+          <button class="ready-chip" onclick="switchTab('profiles')"><span class="ready-dot danger"></span><span><strong class="mono">1</strong> 条策略存在熔断 → 查看恢复</span></button>
+        </div>
+      </section>
+
+      <!-- FR-01 重排后的 5 个一级 Tab -->
+      <div class="tabs" role="tablist" aria-label="模型网关模块切换">
+        <button class="tab-btn" role="tab" data-tab="overview" onclick="switchTab('overview')">运行大盘</button>
+        <button class="tab-btn active" role="tab" data-tab="providers" onclick="switchTab('providers')">渠道与模型</button>
+        <button class="tab-btn" role="tab" data-tab="profiles" onclick="switchTab('profiles')">路由策略</button>
+        <button class="tab-btn" role="tab" data-tab="invocations" onclick="switchTab('invocations')">调用明细</button>
+        <button class="tab-btn" role="tab" data-tab="async_jobs" onclick="switchTab('async_jobs')">异步任务 (<span class="mono">2</span>)</button>
+      </div>
+
+      <!-- TAB 1: 运行大盘 -->
+      <section id="tab-overview" hidden>
+        <div class="grid-5">
+          <div class="kpi"><div class="label">总调用次数</div><div class="kpi-val mono">18,420</div><div class="label">故障切换率 <span class="mono">0.8%</span></div></div>
+          <div class="kpi"><div class="label">整体成功率</div><div class="kpi-val mono">99.64%</div><div class="label">异步成功率 <span class="mono">98.5%</span></div></div>
+          <div class="kpi"><div class="label">P95 响应延迟</div><div class="kpi-val mono">1,240 ms</div><div class="label">含流式首字与同步模型</div></div>
+          <div class="kpi"><div class="label">估算采购成本</div><div class="kpi-val mono">¥142.86</div><div class="label">实扣 <span class="mono">35,715</span> 能量点</div></div>
+          <div class="kpi"><div class="label">在途异步任务</div><div class="kpi-val mono">2</div><div class="label">近 24h 已完结 <span class="mono">96</span> 笔</div></div>
+        </div>
+        <div class="grid-2">
+          <div class="card">
+            <div class="h2">模型使用分布（按可读名称）</div>
+            <div style="margin-top:8px;">
+              <div class="bar-row"><div><strong>DeepSeek V3 对话</strong><div class="label mono">llm.deepseek.deepseek-chat</div></div><div class="bar-track"><div class="bar-fill" style="width:74%"></div></div><div class="mono" style="text-align:right">9,820 次</div></div>
+              <div class="bar-row"><div><strong>通义千问 Max</strong><div class="label mono">llm.bailian.qwen-max</div></div><div class="bar-track"><div class="bar-fill teal" style="width:42%"></div></div><div class="mono" style="text-align:right">5,110 次</div></div>
+              <div class="bar-row"><div><strong>百炼向量 v3</strong><div class="label mono">emb.bailian.text-embedding-v3</div></div><div class="bar-track"><div class="bar-fill" style="width:28%"></div></div><div class="mono" style="text-align:right">3,490 次</div></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="h2">各路由策略用量排行（告别裸 profileKey）</div>
+            <div style="margin-top:8px;">
+              <div class="bar-row"><div><strong>数字员工主对话</strong><div class="label mono">system.agent.chat</div></div><div class="bar-track"><div class="bar-fill" style="width:82%"></div></div><div class="mono" style="text-align:right">11,240 次</div></div>
+              <div class="bar-row"><div><strong>知识库向量入库</strong><div class="label mono">system.kb.embedding</div></div><div class="bar-track"><div class="bar-fill teal" style="width:36%"></div></div><div class="mono" style="text-align:right">3,490 次</div></div>
+              <div class="bar-row"><div><strong>全域合规复核</strong><div class="label mono">system.compliance.check</div></div><div class="bar-track"><div class="bar-fill" style="width:24%"></div></div><div class="mono" style="text-align:right">2,180 次</div></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: 渠道与模型 -->
+      <section id="tab-providers">
+        <div class="toolbar">
+          <div class="seg" role="tablist">
+            <button id="subProvBtn" class="active" onclick="setProvSub('providers')">模型渠道（3）</button>
+            <button id="subModelBtn" onclick="setProvSub('models')">全部模型（4 · 2 待配价）</button>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button class="btn" onclick="openPricingDrawer()">演示共享配价抽屉</button>
+            <button class="btn primary" onclick="openWizard(1)">接入新渠道</button>
+          </div>
+        </div>
+
+        <div id="view-providers" class="grid-3">
+          <div class="card">
+            <div>
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+                <div><strong>DeepSeek 官方</strong><div class="label mono">deepseek</div></div>
+                <span class="pill ok">连通 218ms</span>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin:10px 0;">
+                <span class="pill info">对话与多模态</span>
+                <span class="pill mute">已挂载 2 个模型</span>
+              </div>
+              <div class="label mono">凭证：sk-****9a2f</div>
+            </div>
+            <div class="card-actions">
+              <button class="btn ghost">测试连通</button>
+              <button class="btn ghost" onclick="openWizard(2)">管理模型</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div>
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+                <div><strong>阿里云百炼 · 对话</strong><div class="label mono">bailian_llm</div></div>
+                <span class="pill ok">连通 164ms</span>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin:10px 0;">
+                <span class="pill info">对话与多模态</span>
+                <span class="pill mute">已挂载 1 个模型</span>
+                <span class="pill warn">1 待配价</span>
+              </div>
+              <div class="label mono">凭证：sk-****4c8e</div>
+            </div>
+            <div class="card-actions">
+              <button class="btn ghost">测试连通</button>
+              <button class="btn ghost" onclick="openPricingDrawer()">去配价</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div>
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+                <div><strong>阿里云百炼 · 向量检索</strong><div class="label mono">bailian_emb</div></div>
+                <span class="pill ok">连通 142ms</span>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin:10px 0;">
+                <span class="pill info">向量检索</span>
+                <span class="pill mute">已挂载 1 个模型</span>
+                <span class="pill warn">1 待配价</span>
+              </div>
+              <div class="label mono">凭证：已复用百炼密钥 (sk-****4c8e)</div>
+            </div>
+            <div class="card-actions">
+              <button class="btn ghost">测试连通</button>
+              <button class="btn ghost" onclick="openPlayground()">试跑</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="view-models" hidden class="canvas-card" style="overflow:auto;">
+          <table>
+            <thead>
+              <tr><th>模型名称</th><th>所属渠道</th><th>核心规格</th><th>能力</th><th>计价状态</th><th style="text-align:right">操作</th></tr>
+            </thead>
+            <tbody>
+              <tr class="row">
+                <td><strong>DeepSeek V3 对话</strong><div class="label mono">llm.deepseek.deepseek-chat</div></td>
+                <td>DeepSeek 官方</td>
+                <td class="mono">128K / 8K</td>
+                <td><span class="pill mute">对话</span> <span class="pill mute">工具调用</span></td>
+                <td><span class="pill ok">已生效</span><div class="label mono">入 ¥2.00 / 出 ¥8.00 · 2.5×</div></td>
+                <td style="text-align:right"><button class="btn ghost">编辑</button><button class="btn ghost" onclick="openPricingDrawer()">调整单价</button><button class="btn ghost" onclick="openPlayground()">试跑</button></td>
+              </tr>
+              <tr class="row">
+                <td><strong>通义千问 Max</strong><div class="label mono">llm.bailian.qwen-max</div></td>
+                <td>阿里云百炼 · 对话</td>
+                <td class="mono">32K / 8K</td>
+                <td><span class="pill mute">对话</span> <span class="pill mute">视觉</span></td>
+                <td><span class="pill warn">待配价</span></td>
+                <td style="text-align:right"><button class="btn ghost">编辑</button><button class="btn ghost" onclick="openPricingDrawer()">配置单价</button><button class="btn ghost" onclick="openPlayground()">试跑</button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- TAB 3: 路由策略 -->
+      <section id="tab-profiles" hidden>
+        <div class="toolbar">
+          <div class="seg">
+            <button class="active">系统内置策略（8）</button>
+            <button>自定义策略（2）</button>
+          </div>
+          <button class="btn primary" onclick="openRoutingDrawer()">新建自定义策略</button>
+        </div>
+        <div class="grid-2">
+          <div class="card">
+            <div>
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;">
+                <div>
+                  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                    <strong>数字员工主对话</strong>
+                    <span class="pill info">系统内置</span>
+                    <span class="pill mute">2 档智能分级</span>
+                  </div>
+                  <div class="label mono">system.agent.chat</div>
+                </div>
+                <span class="pill ok">通道健康</span>
+              </div>
+              <div class="label" style="margin:8px 0;">极速档：<strong>DeepSeek V3 对话</strong> → 豆包 1.5 Lite ｜ 旗舰档：<strong>通义千问 Max</strong></div>
+            </div>
+            <div class="card-actions">
+              <button class="btn ghost" onclick="openPlayground()">试跑策略</button>
+              <button class="btn ghost" onclick="openRoutingDrawer()">配置策略</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div>
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;">
+                <div>
+                  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                    <strong>知识库向量入库</strong>
+                    <span class="pill info">系统内置</span>
+                    <span class="pill mute">固定 1024 维</span>
+                  </div>
+                  <div class="label mono">system.kb.embedding</div>
+                </div>
+                <span class="pill warn">存在熔断通道</span>
+              </div>
+              <div class="label" style="margin:8px 0;">主备链：<strong>百炼向量 v3</strong>（待配价）</div>
+            </div>
+            <div class="card-actions">
+              <button class="btn">一键恢复主通道</button>
+              <button class="btn ghost" onclick="openRoutingDrawer()">配置策略</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4 & 5 简示 -->
+      <section id="tab-invocations" hidden class="canvas-card" style="overflow:auto;">
+        <table>
+          <thead><tr><th>调用时间</th><th>路由策略</th><th>执行模型</th><th>状态</th><th>耗时</th><th>成本 / 扣点</th></tr></thead>
+          <tbody>
+            <tr class="row">
+              <td class="mono">2026-12-10 22:41:09</td>
+              <td><strong>数字员工主对话</strong> <span class="pill info">极速</span><div class="label mono">system.agent.chat</div></td>
+              <td><strong>DeepSeek V3 对话</strong><div class="label mono">llm.deepseek.deepseek-chat</div></td>
+              <td><span class="pill ok">成功</span></td>
+              <td class="mono">842 ms</td>
+              <td class="mono">¥0.0014 / 4 点</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="tab-async_jobs" hidden class="canvas-card" style="padding:20px;">
+        <div class="h2">异步媒资与语音任务监控</div>
+        <div class="label" style="margin-top:6px;">表格主行同样统一展示「模型可读名 / 策略可读名 / 租户名称」，内部 ID 退居次行等宽小字。</div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 遮罩 -->
+  <div class="overlay" id="overlay" hidden onclick="closeAllDrawers()"></div>
+
+  <!-- DRAWER 1: 4 步渐进式接入新渠道向导 (720px) -->
+  <aside class="drawer" id="wizardDrawer" style="width:720px;" hidden aria-label="接入新渠道向导">
+    <header>
+      <div>
+        <div class="h2">接入新渠道</div>
+        <div class="label">一步完成渠道连通、模型挂载、快捷配价与试跑验证</div>
+      </div>
+      <button class="btn ghost" onclick="closeAllDrawers()" aria-label="关闭">关闭</button>
+    </header>
+    <div class="body">
+      <div class="step-rail">
+        <div class="step-node" id="st1"><span class="step-num">1</span>连接渠道</div>
+        <div class="step-node" id="st2"><span class="step-num">2</span>挂载模型</div>
+        <div class="step-node" id="st3"><span class="step-num">3</span>快捷配价</div>
+        <div class="step-node" id="st4"><span class="step-num">4</span>验证启用</div>
+      </div>
+
+      <!-- Step 1 -->
+      <div id="wiz-step-1" style="display:grid;gap:16px;">
+        <div class="field">
+          <label class="label">1. 选择能力域</label>
+          <div class="cap-grid">
+            <button class="cap-pill" onclick="selectCap(this)">对话与多模态</button>
+            <button class="cap-pill active" onclick="selectCap(this)">向量检索</button>
+            <button class="cap-pill" onclick="selectCap(this)">检索重排</button>
+            <button class="cap-pill" onclick="selectCap(this)">文档解析 OCR</button>
+            <button class="cap-pill" onclick="selectCap(this)">图像生成</button>
+            <button class="cap-pill" onclick="selectCap(this)">视频生成</button>
+            <button class="cap-pill" onclick="selectCap(this)">语音转写 / 合成</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label class="label">2. 选择上游厂商预设</label>
+          <div class="preset-grid">
+            <button class="preset-card selected" onclick="selectPreset(this)"><strong>阿里云百炼</strong><div class="label">DashScope 兼容协议</div></button>
+            <button class="preset-card" onclick="selectPreset(this)"><strong>智谱 AI</strong><div class="label">GLM 开放平台</div></button>
+            <button class="preset-card" onclick="selectPreset(this)"><strong>自定义接入</strong><div class="label">私有化或兼容接口</div></button>
+          </div>
+        </div>
+
+        <div class="card" style="background:var(--workspace);padding:14px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <div>
+              <strong>复用同厂商已有渠道密钥</strong>
+              <div class="label">检测到平台已接入「阿里云百炼 · 对话」，后端安全克隆加密凭证，明文不下发</div>
+            </div>
+            <input type="checkbox" id="reuseKeyToggle" checked onchange="toggleReuseKey()" aria-label="复用同厂商已有渠道密钥" />
+          </div>
+          <div id="reuseSourceBox" style="margin-top:8px;">
+            <select class="input">
+              <option>阿里云百炼 · 对话（sk-****4c8e · 连通正常）</option>
+            </select>
+          </div>
+          <div id="manualKeyBox" hidden style="margin-top:8px;">
+            <input class="input" type="password" placeholder="请输入厂商 API Key…" />
+          </div>
+        </div>
+
+        <div class="accordion">
+          <button class="acc-head" onclick="toggleAcc('advConn')">
+            <span>高级连接设置（接口协议、接入地址与短编码已按预设填充）</span>
+            <span class="pill mute">默认已配置</span>
+          </button>
+          <div class="acc-body" id="advConn" hidden>
+            <div class="form-2">
+              <div class="field"><label class="label">接口协议</label><input class="input" value="OpenAI 兼容向量接口 (embedding_openai)" readonly /></div>
+              <div class="field"><label class="label">渠道短编码</label><input class="input mono" value="bailian_emb" /></div>
+            </div>
+            <div class="field"><label class="label">接口接入地址</label><input class="input mono" value="https://dashscope.aliyuncs.com/compatible-mode/v1" /></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Step 2 -->
+      <div id="wiz-step-2" hidden style="display:grid;gap:14px;">
+        <div class="banner"><span>通道探活成功（耗时 <strong class="mono">142 ms</strong>），已自动发现 <strong class="mono">3</strong> 个向量模型并匹配预设规格。</span></div>
+        <div class="chain-node">
+          <label style="display:flex;align-items:center;gap:10px;cursor:pointer;">
+            <input type="checkbox" checked />
+            <div><strong>百炼向量 v3</strong><div class="label mono">text-embedding-v3 · 8K 上下文 · 1024 维</div></div>
+          </label>
+          <span class="pill info">向量检索</span>
+        </div>
+        <div class="chain-node">
+          <label style="display:flex;align-items:center;gap:10px;cursor:pointer;">
+            <input type="checkbox" />
+            <div><strong>百炼向量 v2</strong><div class="label mono">text-embedding-v2 · 2K 上下文 · 1536 维</div></div>
+          </label>
+          <span class="pill info">向量检索</span>
+        </div>
+        <div class="accordion">
+          <button class="acc-head" onclick="toggleAcc('advModelSpec')"><span>高级规格参数（批量上限、向量家族等已用推荐值）</span><span class="pill mute">已默认</span></button>
+          <div class="acc-body" id="advModelSpec" hidden>
+            <div class="form-2">
+              <div class="field"><label class="label">单批最大条数</label><input class="input mono" value="32" /></div>
+              <div class="field"><label class="label">向量空间家族标识</label><input class="input mono" placeholder="留空默认使用厂商模型 ID" /></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Step 3 -->
+      <div id="wiz-step-3" hidden style="display:grid;gap:14px;">
+        <div class="label">为本次挂载的 1 个模型配置基础单价，保存后即刻生效；也可先跳过稍后补配。</div>
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <div><strong>百炼向量 v3</strong><div class="label mono">emb.bailian.text-embedding-v3</div></div>
+            <span class="pill info">按输入词元计费</span>
+          </div>
+          <div class="form-2">
+            <div class="field"><label class="label">百万输入采购成本（元）</label><input class="input mono" value="0.50" /></div>
+            <div class="field"><label class="label">对外加价倍率（倍）</label><input class="input mono" value="2.5" /><div class="label">平台毛利率约 <strong class="mono">60.0%</strong></div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Step 4 -->
+      <div id="wiz-step-4" hidden style="display:grid;gap:14px;">
+        <div class="banner" style="background:var(--success-bg);color:var(--success);">
+          <span><strong>接入完成！</strong>渠道「阿里云百炼 · 向量检索」与 1 个模型已就绪并生效配价。</span>
+        </div>
+        <div class="chain-node">
+          <div><strong>百炼向量 v3</strong> <span class="pill ok">已配价</span><div class="label mono">emb.bailian.text-embedding-v3 · 入 ¥0.50/M · 2.5×</div></div>
+          <button class="btn primary" onclick="openPlayground()">原位试跑验证</button>
+        </div>
+      </div>
+    </div>
+    <footer>
+      <button class="btn" id="wizBackBtn" onclick="stepWizard(-1)" hidden>上一步</button>
+      <button class="btn" id="wizSkipBtn" onclick="goWizardStep(4)" hidden>暂跳过，稍后配价</button>
+      <button class="btn primary" id="wizNextBtn" onclick="stepWizard(1)">测试连通并下一步</button>
+    </footer>
+  </aside>
+
+  <!-- DRAWER 2: 路由策略可视化编排抽屉 (720px) -->
+  <aside class="drawer" id="routingDrawer" style="width:720px;" hidden aria-label="路由策略可视化编排">
+    <header>
+      <div>
+        <div class="h2">配置路由策略 · 数字员工主对话</div>
+        <div class="label">先确认能力大类，再可视化编排主备链；变更 5 秒内全节点热生效</div>
+      </div>
+      <button class="btn ghost" onclick="closeAllDrawers()">关闭</button>
+    </header>
+    <div class="body" style="display:grid;gap:16px;">
+      <div class="form-2">
+        <div class="field"><label class="label">策略展示名称</label><input class="input" value="数字员工主对话" /></div>
+        <div class="field"><label class="label">策略唯一标识</label><input class="input mono" value="system.agent.chat" disabled /></div>
+      </div>
+
+      <!-- 置顶能力大类防呆 -->
+      <div class="field">
+        <label class="label">策略能力大类（置顶限定候选模型，杜绝冲突组合）</label>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <span class="pill info">对话与多模态（系统策略锁定）</span>
+          <span class="pill mute">附加要求：工具调用</span>
+          <span class="label">· 当前匹配 <strong class="mono">3</strong> 个已启用模型</span>
+        </div>
+      </div>
+
+      <!-- 可视化主备模型节点卡 -->
+      <div class="field">
+        <label class="label">主备模型链路（按顺序优先调用，主通道故障自动切备）</label>
+        <div class="chain-node">
+          <div>
+            <div style="display:flex;align-items:center;gap:6px;"><span class="pill info">主模型</span><strong>DeepSeek V3 对话</strong><span class="pill ok">健康</span></div>
+            <div class="label mono">DeepSeek 官方 · 入 ¥2.00 / 出 ¥8.00 · 2.5×</div>
+          </div>
+          <div><button class="btn ghost">下移</button><button class="btn ghost">移出</button></div>
+        </div>
+        <div class="chain-arrow">↓ 主模型超时或熔断时自动切换</div>
+        <div class="chain-node">
+          <div>
+            <div style="display:flex;align-items:center;gap:6px;"><span class="pill mute">备选 1</span><strong>通义千问 Max</strong><span class="pill warn">待配价</span></div>
+            <div class="label">阿里云百炼 · 对话 · <a href="javascript:void(0)" onclick="openPricingDrawer()" style="color:var(--brand-action);">原位去配价</a></div>
+          </div>
+          <div><button class="btn ghost">上移</button><button class="btn ghost">移出</button></div>
+        </div>
+      </div>
+
+      <div class="accordion">
+        <button class="acc-head" onclick="toggleAcc('advGov')">
+          <span>超时、并发与安全治理（已启用推荐默认值）</span>
+          <span class="pill mute">45秒 / 90秒</span>
+        </button>
+        <div class="acc-body" id="advGov" hidden>
+          <div class="form-2">
+            <div class="field"><label class="label">单次调用超时（秒）</label><input class="input mono" type="number" value="45" /></div>
+            <div class="field"><label class="label">总预算超时（秒）</label><input class="input mono" type="number" value="90" /></div>
+            <div class="field"><label class="label">默认最大输出（Token）</label><input class="input mono" type="number" value="4096" /></div>
+            <div class="field"><label class="label">资源隔离通道</label><select class="input"><option>默认（按租户套餐自动分流在线池）</option><option>知识库入库专用池</option></select></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <footer>
+      <button class="btn" onclick="closeAllDrawers()">取消</button>
+      <button class="btn" onclick="closeAllDrawers()">保存策略</button>
+      <button class="btn primary" onclick="openPlayground()">保存并试跑</button>
+    </footer>
+  </aside>
+
+  <!-- DRAWER 3: 共享计价抽屉 (/llm-gateway 与 /billing 共用) -->
+  <aside class="drawer" id="pricingDrawer" style="width:560px;" hidden aria-label="共享计量计价抽屉">
+    <header>
+      <div>
+        <div class="h2">配置模型单价</div>
+        <div class="label">/llm-gateway 与 /billing 共享升级，告别 bps 万分比换算</div>
+      </div>
+      <button class="btn ghost" onclick="closeAllDrawers()">关闭</button>
+    </header>
+    <div class="body" style="display:grid;gap:16px;">
+      <div class="card" style="background:var(--workspace);padding:12px 14px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <div><strong>通义千问 Max</strong><div class="label mono">llm.bailian.qwen-max</div></div>
+          <span class="pill info">按词元计费（Token）</span>
+        </div>
+      </div>
+
+      <div class="form-2">
+        <div class="field"><label class="label">百万输入采购成本（元）</label><input class="input mono" value="2.00" /></div>
+        <div class="field"><label class="label">百万输出采购成本（元）</label><input class="input mono" value="8.00" /></div>
+      </div>
+
+      <div class="field">
+        <label class="label">对外加价倍率（倍）</label>
+        <input class="input mono" id="multInput" type="number" step="0.1" value="2.5" oninput="updateMargin()" />
+        <div class="quick-mult">
+          <button onclick="setMult(1.5)">1.5×</button>
+          <button onclick="setMult(2.0)">2.0×</button>
+          <button class="active" onclick="setMult(2.5)">2.5×</button>
+          <button onclick="setMult(3.0)">3.0×</button>
+        </div>
+        <div class="label" id="marginHint" style="margin-top:4px;">按当前倍率测算，平台毛利率约 <strong class="mono">60.0%</strong>（底层精确写入 <span class="mono">25000 bps</span>）</div>
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <span style="font-size:13px;font-weight:500;">任务失败免扣能量点</span>
+        <input type="checkbox" checked aria-label="任务失败免扣能量点" />
+      </div>
+
+      <div class="accordion">
+        <button class="acc-head" onclick="toggleAcc('advPricing')">
+          <span>高级计价设置与毛利试算</span>
+          <span class="pill info">已自定义</span>
+        </button>
+        <div class="acc-body" id="advPricing" hidden>
+          <div class="form-2">
+            <div class="field"><label class="label">百万缓存命中输入成本（元）</label><input class="input mono" value="0.40" /></div>
+            <div class="field"><label class="label">百万缓存写入成本（元）</label><input class="input mono" value="0" /></div>
+          </div>
+          <div class="field"><label class="label">按订阅套餐折数（留空为原价 10 折）</label>
+            <div class="form-2">
+              <input class="input mono" placeholder="体验版（原价）" />
+              <input class="input mono" placeholder="轻量获客组（如 9.5 折）" />
+              <input class="input mono" value="8.5" title="专业版折数" />
+              <input class="input mono" value="8.0" title="企业版折数" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <footer>
+      <button class="btn" onclick="closeAllDrawers()">取消</button>
+      <button class="btn primary" onclick="closeAllDrawers()">保存并立即生效</button>
+    </footer>
+  </aside>
+
+  <!-- DRAWER 4: 720px 试跑抽屉命中链路摘要 -->
+  <aside class="drawer" id="playgroundDrawer" style="width:720px;" hidden aria-label="模型与策略试跑">
+    <header>
+      <div>
+        <div class="h2">试跑验证 · 数字员工主对话</div>
+        <div class="label">保存即验，同步核对回复效果、路由命中节点与成本扣点</div>
+      </div>
+      <button class="btn ghost" onclick="closeAllDrawers()">关闭</button>
+    </header>
+    <div class="body">
+      <div class="summary-strip">
+        <span class="pill ok">主模型直达</span>
+        <span>命中：<strong>DeepSeek V3 对话</strong>（DeepSeek 官方）</span>
+        <span class="mono">耗时 842 ms</span>
+        <span class="mono">估算进价 ¥0.0014</span>
+        <span class="mono">预计扣减 4 点</span>
+      </div>
+      <div class="card" style="background:var(--workspace);">
+        <div class="label">试跑输出</div>
+        <p style="margin:6px 0 0;">灵枢 AI 为实体门店提供全链路合规获客与智能经营工作台，支持多模态内容生成、知识库问答与分级人工确认。</p>
+      </div>
+    </div>
+    <footer>
+      <button class="btn primary" onclick="closeAllDrawers()">完成验收</button>
+    </footer>
+  </aside>
+
+  <!-- 底部原型状态切换栏 -->
+  <div class="proto-bar" role="region" aria-label="原型状态切换栏">
+    <span>静态演示（未接真实接口）</span>
+    <span class="sep">|</span>
+    <button aria-pressed="true" onclick="toggleReadiness(true, this)">引导条：待完善</button>
+    <button aria-pressed="false" onclick="toggleReadiness(false, this)">引导条：全就绪隐藏</button>
+    <span class="sep">|</span>
+    <button onclick="openWizard(1)">向导 · 步骤1</button>
+    <button onclick="openWizard(2)">向导 · 步骤2</button>
+    <button onclick="openWizard(3)">向导 · 步骤3</button>
+    <button onclick="openWizard(4)">向导 · 步骤4</button>
+    <button onclick="openRoutingDrawer()">策略编排抽屉</button>
+    <button onclick="openPricingDrawer()">共享配价抽屉</button>
+    <button onclick="openPlayground()">试跑命中摘要</button>
+  </div>
+
+  <script>
+    let wizStep = 1;
+    function switchTab(name) {
+      document.querySelectorAll('[id^="tab-"]').forEach(el => el.hidden = el.id !== 'tab-' + name);
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+    }
+    function setProvSub(sub) {
+      document.getElementById('view-providers').hidden = sub !== 'providers';
+      document.getElementById('view-models').hidden = sub !== 'models';
+      document.getElementById('subProvBtn').classList.toggle('active', sub === 'providers');
+      document.getElementById('subModelBtn').classList.toggle('active', sub === 'models');
+    }
+    function closeAllDrawers() {
+      ['wizardDrawer', 'routingDrawer', 'pricingDrawer', 'playgroundDrawer'].forEach(id => document.getElementById(id).hidden = true);
+      document.getElementById('overlay').hidden = true;
+    }
+    function openWizard(step) {
+      closeAllDrawers();
+      document.getElementById('overlay').hidden = false;
+      document.getElementById('wizardDrawer').hidden = false;
+      goWizardStep(step || 1);
+    }
+    function goWizardStep(s) {
+      wizStep = Math.max(1, Math.min(4, s));
+      for (let i = 1; i <= 4; i++) {
+        document.getElementById('wiz-step-' + i).hidden = i !== wizStep;
+        const node = document.getElementById('st' + i);
+        node.className = 'step-node' + (i === wizStep ? ' active' : i < wizStep ? ' done' : '');
+      }
+      document.getElementById('wizBackBtn').hidden = wizStep === 1 || wizStep === 4;
+      document.getElementById('wizSkipBtn').hidden = wizStep !== 3;
+      const labels = { 1: '测试连通并下一步', 2: '导入选中模型并下一步', 3: '保存单价并下一步', 4: '完成并前往绑定策略' };
+      document.getElementById('wizNextBtn').textContent = labels[wizStep];
+    }
+    function stepWizard(delta) {
+      if (wizStep === 4 && delta > 0) { closeAllDrawers(); switchTab('profiles'); return; }
+      goWizardStep(wizStep + delta);
+    }
+    function openRoutingDrawer() { closeAllDrawers(); document.getElementById('overlay').hidden = false; document.getElementById('routingDrawer').hidden = false; }
+    function openPricingDrawer() { closeAllDrawers(); document.getElementById('overlay').hidden = false; document.getElementById('pricingDrawer').hidden = false; }
+    function openPlayground() { closeAllDrawers(); document.getElementById('overlay').hidden = false; document.getElementById('playgroundDrawer').hidden = false; }
+    function toggleAcc(id) { const el = document.getElementById(id); el.hidden = !el.hidden; }
+    function toggleReuseKey() {
+      const checked = document.getElementById('reuseKeyToggle').checked;
+      document.getElementById('reuseSourceBox').hidden = !checked;
+      document.getElementById('manualKeyBox').hidden = checked;
+    }
+    function selectCap(btn) { btn.parentElement.querySelectorAll('.cap-pill').forEach(b => b.classList.remove('active')); btn.classList.add('active'); }
+    function selectPreset(btn) { btn.parentElement.querySelectorAll('.preset-card').forEach(b => b.classList.remove('selected')); btn.classList.add('selected'); }
+    function setMult(v) { document.getElementById('multInput').value = v; updateMargin(); }
+    function updateMargin() {
+      const m = parseFloat(document.getElementById('multInput').value) || 1;
+      const margin = m > 1 ? (((m - 1) / m) * 100).toFixed(1) : '0.0';
+      const bps = Math.round(m * 10000);
+      document.getElementById('marginHint').innerHTML = `按当前倍率测算，平台毛利率约 <strong class="mono">${margin}%</strong>（底层精确写入 <span class="mono">${bps} bps</span>）`;
+    }
+    function toggleReadiness(show, btn) {
+      document.getElementById('readinessBar').hidden = !show;
+      btn.parentElement.querySelectorAll('button[aria-pressed]').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+    }
+  </script>
+</body>
+</html>

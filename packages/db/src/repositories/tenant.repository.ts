@@ -234,6 +234,26 @@ export const tenantRepository = {
     return rows[0] ?? null;
   },
 
+  /** 平台级只读批量查询租户可读名称（不过滤软删，确保历史归档租户仍可展示原名称） */
+  async findNamesByIdsPlatform(
+    tx: PlatformTx,
+    ids: readonly TenantId[],
+  ): Promise<Map<string, string>> {
+    const result = new Map<string, string>();
+    const uniqueIds = [...new Set(ids)].filter((id) => id && id !== PLATFORM_TENANT_ID);
+    if (uniqueIds.length === 0) return result;
+
+    const rows = await tx
+      .select({ id: tenants.id, name: tenants.name })
+      .from(tenants)
+      .where(inArray(tenants.id, uniqueIds));
+
+    for (const row of rows) {
+      result.set(row.id, row.name);
+    }
+    return result;
+  },
+
   async create(tx: TenantTx, input: CreateTenantInput): Promise<TenantRow> {
     const rows = await tx
       .insert(tenants)

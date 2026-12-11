@@ -6,6 +6,7 @@ import {
   MODEL_TYPE_LABELS,
   PLATFORM_TENANT_ID,
   buildModelKey,
+  createLogger,
   parseModelConfigByType,
   resolveBuiltInModerationConfig,
   sanitizeModelSlug,
@@ -57,6 +58,14 @@ import {
 } from '@lingshu/model-runtime';
 import type { PricingService } from '@lingshu/core-domains/catalog-pricing';
 import type { FileQueryPort } from '@lingshu/core-domains/file';
+import {
+  DIRECT_MODEL_PROFILE_LABEL,
+  computeGatewayReadiness,
+  loadReadableNameResolver,
+  resolveProviderCredential,
+} from './model-gateway-bff.helpers.js';
+
+const logger = createLogger('model-gateway-service');
 
 export interface ModelGatewayServiceDeps {
   readonly db: LingShuDb;
@@ -70,7 +79,7 @@ export interface ModelGatewayServiceDeps {
 
 export type ModelGatewayService = ReturnType<typeof createModelGatewayService>;
 
-function toSafeProviderDto(row: ModelProviderRow, modelCount: number) {
+function toSafeProviderDto(row: ModelProviderRow, modelCount: number, unpricedModelCount = 0) {
   return {
     id: row.id,
     providerCode: row.providerCode,
@@ -86,6 +95,7 @@ function toSafeProviderDto(row: ModelProviderRow, modelCount: number) {
     lastProbeStatus: row.lastProbeStatus ?? null,
     lastProbeLatencyMs: row.lastProbeLatencyMs ?? null,
     modelCount,
+    unpricedModelCount,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -205,20 +215,78 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
 
   async function loadAllModelMetersMap(): Promise<Map<string, PricingMeterEntity>> {
     const res = await deps.pricingService.listMetersAdmin({ page: 1, pageSize: 500 });
+    if (res.pagination.total > res.items.length) {
+      logger.warn(
+        { total: res.pagination.total, loaded: res.items.length },
+        '计价规则总数超过单次拉取上限 500，后续需升级分页聚合',
+      );
+    }
     return new Map(res.items.map((m) => [m.meterKey, m]));
   }
 
   return {
+    /** 0. 网关就绪度聚合与无落库草稿探活 */
+    async getReadiness() {
+      const metersMap = await loadAllModelMetersMap();
+      return computeGatewayReadiness(deps, metersMap);
+    },
+
+    async probeProviderDraft(
+      ctx: TenantContext,
+      input: {
+        readonly preset: ModelProviderPreset;
+        readonly protocol: ModelWireProtocol;
+        readonly baseUrl: string;
+        readonly apiKey?: string;
+        readonly reuseCredentialFromProviderId?: ModelProviderId;
+        readonly customHeaders?: Record<string, string>;
+        readonly defaultTimeoutMs?: number;
+      },
+    ) {
+      const { plainApiKey, reusedFromId } = await resolveProviderCredential(deps, input);
+      const res = await deps.runtimeClient.adminOps.probeProvider({
+        id: IdFactory.modelProvider(),
+        providerCode: 'draft_probe',
+        displayName: '草稿探活',
+        preset: input.preset,
+        protocol: input.protocol,
+        baseUrl: input.baseUrl,
+        apiKey: plainApiKey,
+        customHeaders: input.customHeaders ?? {},
+        defaultTimeoutMs: input.defaultTimeoutMs ?? 30_000,
+      });
+      await writeAudit(ctx, 'model_gateway.provider.probe_draft', 'model_provider', reusedFromId ?? 'draft', {
+        preset: input.preset,
+        protocol: input.protocol,
+        reusedCredential: Boolean(reusedFromId),
+        ok: res.ok,
+        latencyMs: res.latencyMs,
+      });
+      return res;
+    },
+
     /** 1. 渠道管理 */
     async listProviders() {
-      const [providers, assets] = await withPlatformAdminTransaction(deps.db, (tx) =>
-        Promise.all([modelProviderRepository.listPlatform(tx), modelAssetRepository.listPlatform(tx)]),
-      );
+      const [[providers, assets], metersMap] = await Promise.all([
+        withPlatformAdminTransaction(deps.db, (tx) =>
+          Promise.all([modelProviderRepository.listPlatform(tx), modelAssetRepository.listPlatform(tx)]),
+        ),
+        loadAllModelMetersMap(),
+      ]);
       const countMap = new Map<string, number>();
+      const unpricedMap = new Map<string, number>();
       for (const a of assets) {
         countMap.set(a.providerId, (countMap.get(a.providerId) ?? 0) + 1);
+        if (a.status === 'ACTIVE' && a.modelType !== 'realtime_voice') {
+          const meter = metersMap.get(a.modelKey);
+          if (!meter || meter.status !== 'ACTIVE') {
+            unpricedMap.set(a.providerId, (unpricedMap.get(a.providerId) ?? 0) + 1);
+          }
+        }
       }
-      return providers.map((p) => toSafeProviderDto(p, countMap.get(p.id) ?? 0));
+      return providers.map((p) =>
+        toSafeProviderDto(p, countMap.get(p.id) ?? 0, unpricedMap.get(p.id) ?? 0),
+      );
     },
 
     async createProvider(
@@ -229,12 +297,14 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
         readonly preset: ModelProviderPreset;
         readonly protocol: ModelWireProtocol;
         readonly baseUrl: string;
-        readonly apiKey: string;
+        readonly apiKey?: string;
+        readonly reuseCredentialFromProviderId?: ModelProviderId;
+        readonly verifiedProbeLatencyMs?: number;
         readonly customHeaders?: Record<string, string>;
         readonly defaultTimeoutMs?: number;
       },
     ) {
-      if (input.protocol === 'moderation_aliyun') parseAcs3Credential(input.apiKey);
+      const { plainApiKey, reusedFromId } = await resolveProviderCredential(deps, input);
       const created = await withPlatformAdminTransaction(deps.db, async (tx) => {
         const dup = await modelProviderRepository.findByCodePlatform(tx, input.providerCode);
         if (dup) {
@@ -247,10 +317,17 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
           preset: input.preset,
           protocol: input.protocol,
           baseUrl: input.baseUrl,
-          encryptedApiKey: encryptApiKey(input.apiKey, deps.credentialSecret),
-          apiKeyMask: input.apiKey.trim().length === 0 ? '无鉴权' : maskApiKey(input.apiKey),
+          encryptedApiKey: encryptApiKey(plainApiKey, deps.credentialSecret),
+          apiKeyMask: plainApiKey.trim().length === 0 ? '无鉴权' : maskApiKey(plainApiKey),
           customHeadersJson: input.customHeaders ?? {},
           defaultTimeoutMs: input.defaultTimeoutMs ?? 60_000,
+          ...(input.verifiedProbeLatencyMs !== undefined
+            ? {
+                lastProbeStatus: 'OK' as const,
+                lastProbeAt: new Date(),
+                lastProbeLatencyMs: input.verifiedProbeLatencyMs,
+              }
+            : {}),
           createdBy: ctx.userId,
         });
       });
@@ -259,8 +336,9 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
       await writeAudit(ctx, 'model_gateway.provider.create', 'model_provider', created.id, {
         providerCode: created.providerCode,
         protocol: created.protocol,
+        reusedCredential: Boolean(reusedFromId),
       });
-      return toSafeProviderDto(created, 0);
+      return toSafeProviderDto(created, 0, 0);
     },
 
     async updateProvider(
@@ -333,10 +411,18 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
         status: updated.status,
         protocol: updated.protocol,
       });
-      const currentAssets = await withPlatformAdminTransaction(deps.db, (tx) =>
-        modelAssetRepository.listPlatform(tx, { providerId: id }),
-      );
-      return toSafeProviderDto(updated, currentAssets.length);
+      const [currentAssets, metersMap] = await Promise.all([
+        withPlatformAdminTransaction(deps.db, (tx) =>
+          modelAssetRepository.listPlatform(tx, { providerId: id }),
+        ),
+        loadAllModelMetersMap(),
+      ]);
+      const unpricedCount = currentAssets.filter((a) => {
+        if (a.status !== 'ACTIVE' || a.modelType === 'realtime_voice') return false;
+        const meter = metersMap.get(a.modelKey);
+        return !meter || meter.status !== 'ACTIVE';
+      }).length;
+      return toSafeProviderDto(updated, currentAssets.length, unpricedCount);
     },
 
     async deleteProvider(ctx: TenantContext, id: ModelProviderId) {
@@ -947,7 +1033,7 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
         m.tokens += r.inputUncachedTokens + r.inputCachedTokens + r.outputTokens;
         byModel.set(r.modelKey, m);
 
-        const pk = r.profileKey ?? '直连指定模型';
+        const pk = r.profileKey ?? DIRECT_MODEL_PROFILE_LABEL;
         const p = byProfile.get(pk) ?? { calls: 0, costMicros: 0, points: 0, directPoints: 0, aggregatedPoints: 0 };
         p.calls += 1;
         p.costMicros += r.costCnyMicros;
@@ -962,6 +1048,11 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
         if (r.fallbackCount > 0) b.fallbacks += 1;
         byBucket.set(bucketKey, b);
       }
+
+      const nameResolver = await loadReadableNameResolver(deps.db, {
+        needModels: true,
+        needProfiles: true,
+      });
 
       return {
         kpis: {
@@ -981,11 +1072,19 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
           .map(([capabilityFamily, v]) => ({ capabilityFamily, ...v }))
           .sort((a, b) => b.costMicros - a.costMicros),
         modelDistribution: [...byModel.entries()]
-          .map(([modelKey, v]) => ({ modelKey, ...v }))
+          .map(([modelKey, v]) => ({
+            modelKey,
+            ...nameResolver.resolveRequiredModel(modelKey),
+            ...v,
+          }))
           .sort((a, b) => b.calls - a.calls)
           .slice(0, 6),
         profileRanking: [...byProfile.entries()]
-          .map(([profileKey, v]) => ({ profileKey, ...v }))
+          .map(([profileKey, v]) => ({
+            profileKey,
+            ...nameResolver.resolveOverviewProfile(profileKey),
+            ...v,
+          }))
           .sort((a, b) => b.costMicros - a.costMicros)
           .slice(0, 8),
         trend: [...byBucket.entries()]
@@ -1010,9 +1109,23 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
     }) {
       const hours = filter.window === '24h' ? 24 : filter.window === '7d' ? 168 : filter.window === '30d' ? 720 : null;
       const since = hours ? new Date(Date.now() - hours * 60 * 60 * 1000) : undefined;
-      return withPlatformAdminTransaction(deps.db, (tx) =>
+      const pageRes = await withPlatformAdminTransaction(deps.db, (tx) =>
         modelInvocationLogRepository.listPlatform(tx, { ...filter, since }),
       );
+      const nameResolver = await loadReadableNameResolver(deps.db, {
+        needModels: true,
+        needProfiles: true,
+        tenantIds: pageRes.items.map((r) => r.tenantId),
+      });
+      return {
+        total: pageRes.total,
+        items: pageRes.items.map((r) => ({
+          ...r,
+          ...nameResolver.resolveRequiredModel(r.modelKey),
+          ...nameResolver.resolveProfile(r.profileKey),
+          tenantName: nameResolver.resolveTenant(r.tenantId),
+        })),
+      };
     },
 
     async getInvocationDetail(id: ModelInvocationLogId) {
@@ -1020,7 +1133,17 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
         modelInvocationLogRepository.findByIdPlatform(tx, id),
       );
       if (!row) throw AppError.notFound('调用记录不存在');
-      return row;
+      const nameResolver = await loadReadableNameResolver(deps.db, {
+        needModels: true,
+        needProfiles: true,
+        tenantIds: [row.tenantId],
+      });
+      return {
+        ...row,
+        ...nameResolver.resolveRequiredModel(row.modelKey),
+        ...nameResolver.resolveProfile(row.profileKey),
+        tenantName: nameResolver.resolveTenant(row.tenantId),
+      };
     },
 
     /** 5. 全平台异步模型作业监控、成品预览与人工止损（977 FR-10） */
@@ -1036,7 +1159,21 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
       const { items, total } = await withPlatformAdminTransaction(deps.db, (tx) =>
         modelAsyncJobRepository.listPagePlatform(tx, filter),
       );
-      return { items: items.map(toAsyncJobSnapshot), total };
+      const snapshots = items.map(toAsyncJobSnapshot);
+      const nameResolver = await loadReadableNameResolver(deps.db, {
+        needModels: true,
+        needProfiles: true,
+        tenantIds: snapshots.map((s) => s.tenantId),
+      });
+      return {
+        items: snapshots.map((s) => ({
+          ...s,
+          ...nameResolver.resolveModel(s.modelKey),
+          ...nameResolver.resolveProfile(s.profileKey),
+          tenantName: nameResolver.resolveTenant(s.tenantId),
+        })),
+        total,
+      };
     },
 
     async getAsyncJobDetail(ctx: TenantContext, jobId: ModelAsyncJobId) {
@@ -1047,24 +1184,37 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
         throw AppError.of({ code: 'MODEL_ASYNC_JOB_NOT_FOUND', httpStatus: 404, message: '异步模型作业不存在' });
       }
       const snapshot = toAsyncJobSnapshot(row);
-      const previewFiles = await Promise.all(
-        snapshot.outputFiles.map(async (f) => {
-          if (!deps.fileQueryPort) return { ...f, previewUrl: null as string | null };
-          try {
-            const signed = await deps.fileQueryPort.getSignedReadUrl(row.tenantId as TenantId, f.fileId as FileId, 300);
-            return { ...f, previewUrl: signed.url };
-          } catch {
-            return { ...f, previewUrl: null as string | null };
-          }
+      const [previewFiles, nameResolver] = await Promise.all([
+        Promise.all(
+          snapshot.outputFiles.map(async (f) => {
+            if (!deps.fileQueryPort) return { ...f, previewUrl: null as string | null };
+            try {
+              const signed = await deps.fileQueryPort.getSignedReadUrl(row.tenantId as TenantId, f.fileId as FileId, 300);
+              return { ...f, previewUrl: signed.url };
+            } catch {
+              return { ...f, previewUrl: null as string | null };
+            }
+          }),
+        ),
+        loadReadableNameResolver(deps.db, {
+          needModels: true,
+          needProfiles: true,
+          tenantIds: [snapshot.tenantId],
         }),
-      );
+      ]);
       if (previewFiles.some((f) => f.previewUrl !== null)) {
         await writeAudit(ctx, 'model_gateway.async_job.preview', 'model_async_job', row.id, {
           targetTenantId: row.tenantId,
           fileCount: previewFiles.length,
         });
       }
-      return { ...snapshot, outputFiles: previewFiles };
+      return {
+        ...snapshot,
+        ...nameResolver.resolveModel(snapshot.modelKey),
+        ...nameResolver.resolveProfile(snapshot.profileKey),
+        tenantName: nameResolver.resolveTenant(snapshot.tenantId),
+        outputFiles: previewFiles,
+      };
     },
 
     async retryAsyncJob(ctx: TenantContext, jobId: ModelAsyncJobId) {

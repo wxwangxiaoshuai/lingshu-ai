@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+﻿import { useEffect, useState } from 'react';
 import {
   MODEL_CAPABILITY_LABELS,
   MODEL_PROTOCOL_MANIFEST,
@@ -11,6 +11,7 @@ import {
   type TtsVoiceEntry,
 } from '@lingshu/shared/model-runtime';
 import {
+  Accordion,
   Button,
   Checkbox,
   Drawer,
@@ -155,7 +156,38 @@ function parseFieldTextsToConfig(
   return config;
 }
 
-/** 978 模型资产注册 / 编辑抽屉：渠道协议自动限定可选模型类型，MODEL_TYPE_MANIFEST 动态渲染专属参数 */
+const LLM_COMMON_CAPS: readonly { readonly cap: ModelCapability; readonly desc: string }[] = [
+  { cap: 'chat', desc: '基础对话与文本生成' },
+  { cap: 'reasoning', desc: '复杂规划与深度思考链' },
+  { cap: 'vision', desc: '识图、截图与图文理解' },
+  { cap: 'tool_use', desc: 'Agent 工具调用与函数编排' },
+];
+
+const LLM_ADVANCED_CAPS: readonly { readonly cap: ModelCapability; readonly desc: string }[] = [
+  { cap: 'structured', desc: '稳定输出严格 JSON 结构' },
+  { cap: 'logprobs', desc: '置信度打分与校准（JEV）' },
+  { cap: 'ocr', desc: '视觉大模型兜底文档解析' },
+  { cap: 'moderation', desc: '视觉大模型兜底内容安全复检' },
+];
+
+/** 按常见厂商模型 ID 前缀自动推断推荐 LLM 能力 */
+function inferLlmCapabilitiesFromVendorId(raw: string): ModelCapability[] {
+  const id = raw.trim().toLowerCase();
+  const inferred = new Set<ModelCapability>(['chat', 'structured']);
+  if (id.includes('reasoner') || id.includes('r1') || id.includes('qwq') || id.includes('thinking') || id.includes('o1') || id.includes('o3')) {
+    inferred.add('reasoning');
+  }
+  if (id.includes('vl') || id.includes('vision') || id.includes('4v') || id.includes('4o') || id.includes('omni') || id.includes('gemini')) {
+    inferred.add('vision');
+    inferred.add('ocr');
+  }
+  if (id.includes('deepseek-chat') || id.includes('qwen') || id.includes('glm-4') || id.includes('kimi') || id.includes('gpt') || id.includes('claude')) {
+    inferred.add('tool_use');
+  }
+  return [...inferred];
+}
+
+/** 978/967 模型资产注册 / 编辑抽屉：核心/高级规格分级披露 + 能力勾选收敛 */
 export function ModelAssetFormDrawer(props: ModelAssetFormDrawerProps) {
   const isEdit = Boolean(props.editingModel);
   const [providerId, setProviderId] = useState('');
@@ -163,6 +195,7 @@ export function ModelAssetFormDrawer(props: ModelAssetFormDrawerProps) {
   const [displayName, setDisplayName] = useState('');
   const [modelType, setModelType] = useState<ModelType>('llm');
   const [caps, setCaps] = useState<ModelCapability[]>(['chat', 'structured']);
+  const [capsManuallyTouched, setCapsManuallyTouched] = useState(false);
   const [fieldTexts, setFieldTexts] = useState<Record<string, string>>(() => buildInitialFieldTexts('llm'));
   const [boolFields, setBoolFields] = useState<Record<string, boolean>>({});
   const [bpsFields, setBpsFields] = useState<Record<string, Record<string, number>>>({});
@@ -200,6 +233,7 @@ export function ModelAssetFormDrawer(props: ModelAssetFormDrawerProps) {
     if (!props.open) return;
     setError(null);
     setMatchedPresetLabel(null);
+    setCapsManuallyTouched(false);
     const m = props.editingModel;
     if (m) {
       setProviderId(m.providerId);
@@ -261,6 +295,9 @@ export function ModelAssetFormDrawer(props: ModelAssetFormDrawerProps) {
     } else {
       setMatchedPresetLabel(null);
     }
+    if (modelType === 'llm' && !capsManuallyTouched) {
+      setCaps(inferLlmCapabilitiesFromVendorId(normalized));
+    }
   }
 
   function handleProviderChange(nextProviderId: string) {
@@ -274,6 +311,70 @@ export function ModelAssetFormDrawer(props: ModelAssetFormDrawerProps) {
   }
 
   const manifest = MODEL_TYPE_MANIFEST[modelType];
+  const basicFields = manifest.fields.filter((f) => f.fieldGroup !== 'advanced');
+  const advancedFields = manifest.fields.filter((f) => f.fieldGroup === 'advanced');
+  const hasCustomAdvanced =
+    isEdit &&
+    advancedFields.some((f) => {
+      const raw = (props.editingModel?.configJson as unknown as Record<string, unknown>)?.[f.key];
+      return raw !== undefined && JSON.stringify(raw) !== JSON.stringify(f.defaultValue);
+    });
+
+  function renderConfigField(field: ModelConfigFieldManifest) {
+    const fullWidth = field.widget === 'bps_map' || field.widget === 'voice_catalog';
+    return (
+      <div key={field.key} className={fullWidth ? 'sm:col-span-2' : undefined}>
+        <FormField label={field.label} id={`mod-cfg-${field.key}`} tooltip={field.helpText}>
+          {(c) =>
+            field.widget === 'boolean' ? (
+              <div className="pt-1">
+                <Switch
+                  checked={Boolean(boolFields[field.key] ?? field.defaultValue ?? false)}
+                  onCheckedChange={(checked) =>
+                    setBoolFields((prev) => ({ ...prev, [field.key]: checked }))
+                  }
+                  label={boolFields[field.key] ? '已开启' : '未开启'}
+                />
+              </div>
+            ) : field.widget === 'bps_map' ? (
+              <BpsMultiplierEditor
+                value={bpsFields[field.key] ?? {}}
+                keys={BPS_KEYS_BY_FIELD[field.key] ?? [{ key: 'standard', label: '标准' }]}
+                onChange={(next) => setBpsFields((prev) => ({ ...prev, [field.key]: next }))}
+              />
+            ) : field.widget === 'voice_catalog' ? (
+              <VoiceCatalogEditor value={voiceCatalog} onChange={setVoiceCatalog} />
+            ) : field.widget === 'select' && field.options ? (
+              <SelectInput
+                {...c}
+                value={fieldTexts[field.key] ?? ''}
+                onValueChange={(val) => setFieldTexts((prev) => ({ ...prev, [field.key]: val }))}
+                options={[...field.options]}
+              />
+            ) : (
+              <TextInput
+                {...c}
+                name={`cfg_${field.key}`}
+                type={field.widget === 'number' ? 'number' : 'text'}
+                autoComplete="off"
+                spellCheck={false}
+                value={fieldTexts[field.key] ?? ''}
+                onChange={(e) => setFieldTexts((prev) => ({ ...prev, [field.key]: e.target.value }))}
+                placeholder={field.placeholder ?? ''}
+              />
+            )
+          }
+        </FormField>
+      </div>
+    );
+  }
+
+  function toggleCap(cap: ModelCapability, checked: boolean) {
+    setCapsManuallyTouched(true);
+    setCaps((prev) =>
+      checked ? (prev.includes(cap) ? prev : [...prev, cap]) : prev.length > 1 ? prev.filter((x) => x !== cap) : prev,
+    );
+  }
 
   async function handleSubmit() {
     if (submitting) return;
@@ -421,81 +522,98 @@ export function ModelAssetFormDrawer(props: ModelAssetFormDrawerProps) {
         </FormField>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {manifest.fields.map((field) => {
-            const fullWidth = field.widget === 'bps_map' || field.widget === 'voice_catalog';
-            return (
-              <div key={field.key} className={fullWidth ? 'sm:col-span-2' : undefined}>
-                <FormField
-                  label={field.label}
-                  id={`mod-cfg-${field.key}`}
-                  tooltip={field.helpText}
-                >
-                  {(c) =>
-                    field.widget === 'boolean' ? (
-                      <div className="pt-1">
-                        <Switch
-                          checked={Boolean(boolFields[field.key] ?? field.defaultValue ?? false)}
-                          onCheckedChange={(checked) =>
-                            setBoolFields((prev) => ({ ...prev, [field.key]: checked }))
-                          }
-                          label={boolFields[field.key] ? '已开启' : '未开启'}
-                        />
-                      </div>
-                    ) : field.widget === 'bps_map' ? (
-                      <BpsMultiplierEditor
-                        value={bpsFields[field.key] ?? {}}
-                        keys={BPS_KEYS_BY_FIELD[field.key] ?? [{ key: 'standard', label: '标准' }]}
-                        onChange={(next) => setBpsFields((prev) => ({ ...prev, [field.key]: next }))}
-                      />
-                    ) : field.widget === 'voice_catalog' ? (
-                      <VoiceCatalogEditor value={voiceCatalog} onChange={setVoiceCatalog} />
-                    ) : field.widget === 'select' && field.options ? (
-                      <SelectInput
-                        {...c}
-                        value={fieldTexts[field.key] ?? ''}
-                        onValueChange={(val) => setFieldTexts((prev) => ({ ...prev, [field.key]: val }))}
-                        options={[...field.options]}
-                      />
-                    ) : (
-                      <TextInput
-                        {...c}
-                        name={`cfg_${field.key}`}
-                        type={field.widget === 'number' ? 'number' : 'text'}
-                        autoComplete="off"
-                        spellCheck={false}
-                        value={fieldTexts[field.key] ?? ''}
-                        onChange={(e) => setFieldTexts((prev) => ({ ...prev, [field.key]: e.target.value }))}
-                        placeholder={field.placeholder ?? ''}
-                      />
-                    )
-                  }
-                </FormField>
-              </div>
-            );
-          })}
+          {basicFields.map((field) => renderConfigField(field))}
         </div>
 
-        <div className="space-y-2">
-          <Text size="label" weight="medium">
-            {manifest.allowedCapabilities.length > 1
-              ? '模型具备能力（可多选，如视觉大模型可兼勾「文档解析 / 内容审核」作兜底）'
-              : '模型主能力'}
-          </Text>
-          <div className="flex flex-wrap gap-3">
-            {manifest.allowedCapabilities.map((cap) => (
-              <Checkbox
-                key={cap}
-                disabled={manifest.allowedCapabilities.length === 1}
-                checked={caps.includes(cap)}
-                onCheckedChange={(checked) =>
-                  setCaps((prev) =>
-                    checked ? [...prev, cap] : prev.length > 1 ? prev.filter((x) => x !== cap) : prev,
-                  )
-                }
-                label={MODEL_CAPABILITY_LABELS[cap]}
-              />
-            ))}
-          </div>
+        {advancedFields.length > 0 ? (
+          <Accordion
+            type="single"
+            collapsible
+            items={[
+              {
+                value: 'advanced-specs',
+                title: '高级规格参数',
+                meta: hasCustomAdvanced ? <Tag tone="wathet">已自定义</Tag> : '可选',
+                content: (
+                  <div className="grid grid-cols-1 gap-3 pt-2 sm:grid-cols-2">
+                    {advancedFields.map((field) => renderConfigField(field))}
+                  </div>
+                ),
+              },
+            ]}
+          />
+        ) : null}
+
+        <div className="space-y-3">
+          {manifest.allowedCapabilities.length === 1 ? (
+            <div className="flex items-center gap-2">
+              <Text size="label" weight="medium">
+                模型主能力
+              </Text>
+              <Tag tone="wathet">{MODEL_CAPABILITY_LABELS[manifest.allowedCapabilities[0]!]}</Tag>
+            </div>
+          ) : modelType === 'llm' ? (
+            <>
+              <div className="space-y-2">
+                <Text size="label" weight="medium">
+                  常用能力
+                </Text>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {LLM_COMMON_CAPS.map(({ cap, desc }) => (
+                    <div key={cap} className="space-y-0.5">
+                      <Checkbox
+                        checked={caps.includes(cap)}
+                        onCheckedChange={(checked) => toggleCap(cap, Boolean(checked))}
+                        label={MODEL_CAPABILITY_LABELS[cap]}
+                      />
+                      <div className="pl-6">
+                        <Text size="label" tone="muted">
+                          {desc}
+                        </Text>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div className="space-y-2">
+                <Text size="label" weight="medium">
+                  进阶与兜底能力
+                </Text>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {LLM_ADVANCED_CAPS.map(({ cap, desc }) => (
+                    <div key={cap} className="space-y-0.5">
+                      <Checkbox
+                        checked={caps.includes(cap)}
+                        onCheckedChange={(checked) => toggleCap(cap, Boolean(checked))}
+                        label={MODEL_CAPABILITY_LABELS[cap]}
+                      />
+                      <div className="pl-6">
+                        <Text size="label" tone="muted">
+                          {desc}
+                        </Text>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </>
+          ) : (
+            <div className="space-y-2">
+              <Text size="label" weight="medium">
+                模型具备能力
+              </Text>
+              <div className="flex flex-wrap gap-3">
+                {manifest.allowedCapabilities.map((cap) => (
+                  <Checkbox
+                    key={cap}
+                    checked={caps.includes(cap)}
+                    onCheckedChange={(checked) => toggleCap(cap, Boolean(checked))}
+                    label={MODEL_CAPABILITY_LABELS[cap]}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </Drawer>

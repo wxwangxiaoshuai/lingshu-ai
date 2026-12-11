@@ -54,13 +54,21 @@ export function OverviewTab({
   const k = metrics?.kpis;
   const donutSegments = (metrics?.modelDistribution ?? []).map((item, idx) => ({
     key: item.modelKey,
-    label: formatModelDisplayName(item.modelKey),
+    label: item.modelDisplayName
+      ? item.modelArchived
+        ? `${item.modelDisplayName}（已归档）`
+        : item.modelDisplayName
+      : formatModelDisplayName(item.modelKey),
     value: donutMetric === 'calls' ? item.calls : item.costMicros,
     colorIndex: (((idx % 6) + 1) as 1 | 2 | 3 | 4 | 5 | 6),
   }));
   const profileRankSegments = (metrics?.profileRanking ?? []).map((item, idx) => ({
     key: item.profileKey,
-    label: item.profileKey,
+    label: item.profileDisplayName
+      ? item.profileArchived
+        ? `${item.profileDisplayName}（已归档）`
+        : item.profileDisplayName
+      : item.profileKey,
     value: item.calls,
     colorIndex: (((idx % 6) + 1) as 1 | 2 | 3 | 4 | 5 | 6),
   }));
