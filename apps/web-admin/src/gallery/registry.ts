@@ -86,5 +86,8 @@ export const exempt: Readonly<Record<string, string>> = {
   'ErrorPage': '整屏错误页，无法内嵌；由 error-page 相关测试与两端 404/403 路由测试覆盖',
   'AppErrorBoundary': '行为型边界组件，无自身视觉；由 error-boundary 测试覆盖',
   'LiquidActionProvider': '行为型上下文 Provider，无自身视觉；由 a2ui-renderer.test.tsx 覆盖',
+  'AiRobotAvatar': '灵枢 AI 机器人视觉徽标，用于工作台页头与首屏主视觉；由 workbench.test.tsx 覆盖',
+  'AiChatComposer': '通用 AI 聊天输入组件，由工作台与多模态交互测试覆盖',
+  'WorkbenchHero': '工作台空态首屏主视觉，依赖输入舞台子节点；由 workbench.test.tsx 覆盖',
   'WorkbenchLayout': '整屏工作台双栏布局容器，无法内嵌；由 workbench.test.tsx 覆盖',
 };

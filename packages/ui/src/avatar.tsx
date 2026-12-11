@@ -3,7 +3,7 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from './utils/cn.js';
 
 const avatarVariants = cva(
-  'inline-flex shrink-0 select-none items-center justify-center overflow-hidden rounded-full bg-avatar-brand font-semibold text-on-action ring-2 ring-surface shadow-xs',
+  'inline-flex shrink-0 select-none items-center justify-center overflow-hidden rounded-full bg-brand-subtle font-medium text-brand-action ring-1 ring-brand/15 shadow-xs',
   {
     variants: {
       size: { sm: 'size-7 text-label', md: 'size-8 text-body', lg: 'size-10 text-section' },

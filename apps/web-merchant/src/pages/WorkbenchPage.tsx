@@ -256,7 +256,7 @@ export function WorkbenchPage() {
           actions={
             <Button
               type="button"
-              variant="secondary"
+              variant="ghost"
               size="sm"
               onClick={() => {
                 setHighlightMemoryId(null);

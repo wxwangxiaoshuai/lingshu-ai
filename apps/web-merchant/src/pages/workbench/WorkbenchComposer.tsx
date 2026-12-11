@@ -1,16 +1,16 @@
 import type { AgentThinkingMode, FileId } from '@lingshu/shared';
 import {
+  AiChatComposer,
   Button,
   InlineCallout,
-  IntentComposerShell,
   LocalFilePicker,
   StatusBadge,
-  Text,
-  Textarea,
   toast,
+  type AiChatComposerCapsule,
+  type AiChatComposerHandle,
 } from '@lingshu/ui';
-import { Brain, Send, Square } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { Brain } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { AgentSkillItemDto } from '../../api/agent-api';
 import { fileApi } from '../../api/file-api';
 import { MAX_CHAT_ATTACHMENTS, validateChatAttachmentFile } from './workbench-rules';
@@ -44,12 +44,11 @@ export interface WorkbenchComposerProps {
   readonly onStop: () => Promise<void>;
 }
 
-/** 一体化意图组装器：/技能菜单、拖拽/粘贴/选文件直传前置校验、深度思考切换与 968 连接器扩展位 */
+/** 商家工作台业务输入装配器：基于通用 AiChatComposer 挂接 /技能菜单、直传附件、连接器快选与深度思考 */
 export function WorkbenchComposer(props: WorkbenchComposerProps) {
-  const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [slashIndex, setSlashIndex] = useState(0);
-  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const composerRef = useRef<AiChatComposerHandle | null>(null);
 
   const slashMatch = /(?:^|\s)\/([^\s/]*)$/.exec(props.value);
   const slashQuery = slashMatch ? (slashMatch[1] ?? '').toLowerCase() : null;
@@ -120,59 +119,24 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
   function pickSkill(skill: AgentSkillItemDto) {
     props.onAddSkill(skill);
     props.onChange(props.value.replace(/(?:^|\s)\/[^\s/]*$/, (m) => (m.startsWith(' ') ? ' ' : '')));
-    textareaRef.current?.focus();
+    composerRef.current?.focus();
   }
 
-  function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
-    // 中文等输入法组字阶段禁止触发回车发送或斜杠菜单确认
-    if (e.nativeEvent.isComposing || e.keyCode === 229) {
-      return;
-    }
-    if (matchedSkills.length > 0) {
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        setSlashIndex((i) => (i + 1) % matchedSkills.length);
-        return;
-      }
-      if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        setSlashIndex((i) => (i - 1 + matchedSkills.length) % matchedSkills.length);
-        return;
-      }
-      if (e.key === 'Enter' && !e.shiftKey) {
-        e.preventDefault();
-        const picked = matchedSkills[slashIndex];
-        if (picked) pickSkill(picked);
-        return;
-      }
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        props.onChange(props.value.replace(/\/[^\s/]*$/, ''));
-        return;
-      }
-    }
-    if (e.key === 'Enter' && !e.shiftKey) {
+  function handleSlashKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (matchedSkills.length === 0) return;
+    if (e.key === 'ArrowDown') {
       e.preventDefault();
-      if (!props.sending && !uploading && props.value.trim()) {
-        void props.onSend();
-      }
-    }
-  }
-
-  function handlePaste(e: ClipboardEvent<HTMLTextAreaElement>) {
-    const files = Array.from(e.clipboardData?.files ?? []);
-    if (files.length > 0) {
+      setSlashIndex((i) => (i + 1) % matchedSkills.length);
+    } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      void uploadFiles(files);
-    }
-  }
-
-  function handleDrop(e: DragEvent<HTMLDivElement>) {
-    e.preventDefault();
-    setDragging(false);
-    const files = Array.from(e.dataTransfer?.files ?? []);
-    if (files.length > 0) {
-      void uploadFiles(files);
+      setSlashIndex((i) => (i - 1 + matchedSkills.length) % matchedSkills.length);
+    } else if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      const picked = matchedSkills[slashIndex];
+      if (picked) pickSkill(picked);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      props.onChange(props.value.replace(/\/[^\s/]*$/, ''));
     }
   }
 
@@ -180,7 +144,7 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
     return <InlineCallout tone="info">{props.disabledReason}</InlineCallout>;
   }
 
-  const capsules = [
+  const capsules: AiChatComposerCapsule[] = [
     ...(props.connectorScopeCapsule
       ? [
           {
@@ -206,15 +170,21 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
   ];
 
   return (
-    <IntentComposerShell
+    <AiChatComposer
+      composerRef={composerRef}
+      ariaLabel="输入经营目标"
+      placeholder="描述你想推进的经营目标，输入 / 唤起专业技能…"
+      value={props.value}
+      onChange={props.onChange}
+      onSend={props.onSend}
+      onStop={props.onStop}
+      isStreaming={props.isStreaming}
+      sending={props.sending}
+      sendDisabled={uploading}
       capsules={capsules}
-      dragging={dragging}
-      onDragOver={(e) => {
-        e.preventDefault();
-        setDragging(true);
-      }}
-      onDragLeave={() => setDragging(false)}
-      onDrop={handleDrop}
+      onKeyDown={handleSlashKeyDown}
+      onPasteFiles={(files) => void uploadFiles(files)}
+      onDropFiles={(files) => void uploadFiles(files)}
       slashMenu={
         matchedSkills.length > 0 ? (
           <div role="listbox" aria-label="选择技能" className="space-y-1">
@@ -238,20 +208,7 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
           </div>
         ) : null
       }
-      inputSlot={
-        <Textarea
-          ref={textareaRef}
-          aria-label="输入经营目标"
-          rows={3}
-          value={props.value}
-          onChange={(e) => props.onChange(e.target.value)}
-          onKeyDown={handleKeyDown}
-          onPaste={handlePaste}
-          placeholder="说出您的经营目标，输入 / 可唤起专业技能…"
-          className="border-0 bg-transparent px-1 py-1 shadow-none focus:border-transparent focus:ring-0"
-        />
-      }
-      leadingSlot={
+      leadingTools={
         <>
           <LocalFilePicker
             variant="toolbar"
@@ -274,30 +231,6 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
             深度思考
           </Button>
         </>
-      }
-      trailingSlot={
-        props.isStreaming ? (
-          <Button type="button" variant="danger" size="sm" onClick={() => void props.onStop()}>
-            <Square className="h-3.5 w-3.5" aria-hidden="true" />
-            停止生成
-          </Button>
-        ) : (
-          <Button
-            type="button"
-            variant="primary"
-            size="sm"
-            disabled={props.sending || uploading || !props.value.trim()}
-            onClick={() => void props.onSend()}
-          >
-            <Send className="h-3.5 w-3.5" aria-hidden="true" />
-            {props.sending ? '发送中…' : '发送'}
-          </Button>
-        )
-      }
-      footerNotice={
-        <Text size="label" tone="subtle">
-          Enter 发送 · Shift+Enter 换行 · 可拖拽或粘贴附件
-        </Text>
       }
     />
   );

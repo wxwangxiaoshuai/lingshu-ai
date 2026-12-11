@@ -1,4 +1,4 @@
-import { Heading, IntentStarterGrid, PulseStrip, Text, type PulseStripItem } from '@lingshu/ui';
+import { IntentStarterGrid, PulseStrip, WorkbenchHero, type PulseStripItem } from '@lingshu/ui';
 import type { ReactNode } from 'react';
 import type { MerchantRole } from '../../session/merchant-session';
 import { getGreetingByHour, getRoleIntentStarters } from './workbench-rules';
@@ -13,7 +13,7 @@ export interface WorkbenchEmptyCanvasProps {
   readonly onPickStarter: (prompt: string) => void;
 }
 
-/** 工作台去 ERP 化液态首屏：轻问候 → 居中意图舞台 → 软脉搏 → 轻量意图启动条 */
+/** 工作台去 ERP 化液态首屏：灵枢机器人主视觉 → 通用聊天输入舞台 → 软脉搏 → 语义对齐的意图启动卡 */
 export function WorkbenchEmptyCanvas({
   userName,
   role,
@@ -24,29 +24,25 @@ export function WorkbenchEmptyCanvas({
 }: WorkbenchEmptyCanvasProps) {
   const greeting = getGreetingByHour(new Date().getHours(), userName);
   const starters = getRoleIntentStarters(role);
+  const subtitle =
+    agentLabel === 'AI 经营总管家'
+      ? '今天想先推进哪件经营大事？告诉我目标，剩下的交给我来拆解执行。'
+      : `告诉我你想达成的目标，${agentLabel}随时为你拆解并推进。`;
 
   return (
-    <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto px-4 py-12">
-      <div className="flex w-full max-w-[680px] flex-col items-stretch">
-        <div className="mb-8 space-y-2 text-center">
-          <Heading level={2}>{greeting}</Heading>
-          <Text tone="muted" className="mx-auto max-w-[28rem]">
-            直接说出目标，{agentLabel}会拆解步骤并协同数字员工完成。
-          </Text>
-        </div>
-
-        <div className="mb-6">{composerSlot}</div>
+    <div className="flex flex-1 flex-col items-center overflow-y-auto px-6 pb-16 pt-16">
+      <div className="flex w-full max-w-2xl flex-col items-stretch">
+        <WorkbenchHero greeting={greeting} description={subtitle}>
+          {composerSlot}
+        </WorkbenchHero>
 
         {pulseItems.length > 0 ? (
-          <div className="mb-7 flex justify-center">
+          <div className="mt-5 flex justify-center">
             <PulseStrip items={pulseItems} density="compact" />
           </div>
         ) : null}
 
-        <div className="mt-2 space-y-2">
-          <Text size="label" tone="subtle" className="px-1">
-            或从这里开始
-          </Text>
+        <div className="mt-6">
           <IntentStarterGrid items={starters} onPick={onPickStarter} />
         </div>
       </div>

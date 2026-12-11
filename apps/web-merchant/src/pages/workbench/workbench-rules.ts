@@ -161,30 +161,34 @@ export function buildSessionListSubtitle(input: {
   return parts.join(' · ');
 }
 
-/** 角色自适应可编辑结构化意图启动器 */
+/** 角色自适应可编辑结构化意图启动器（每项均绑定与文案语义对应的图标） */
 export function getRoleIntentStarters(role: MerchantRole): readonly IntentStarterItem[] {
   if (role === 'tenant_owner') {
     return [
       {
         id: 'owner_campaign',
+        icon: 'campaign',
         title: '策划周末到店引流活动',
         description: '结合门店淡季时段生成小红书图文笔记与到店核销方案',
         prompt: '帮我策划本周末的到店引流活动，输出 1 套小红书图文笔记文案和合规自检建议。',
       },
       {
         id: 'owner_brief',
+        icon: 'analytics',
         title: '复盘本周获客与内容转化',
         description: '梳理高意向线索来源、热点话题表现与下周优化重点',
         prompt: '请帮我复盘本周各渠道的获客与内容转化表现，给出下周最值得优先推进的 3 项动作。',
       },
       {
         id: 'owner_compliance',
+        icon: 'compliance',
         title: '检查推广文案广告法风险',
         description: '识别极限词与医疗/功效敏感表述并一键生成合规替代版本',
         prompt: '请帮我检查下面这段推广文案是否存在广告法或平台违规风险，并给出合规改写建议：\n',
       },
       {
         id: 'owner_sop',
+        icon: 'crm',
         title: '整理新客到店私域承接话术',
         description: '生成首次加微欢迎语、体验后回访与二次复购邀约模板',
         prompt: '请为门店新客整理一套企微私域承接 SOP，包含加微欢迎语、次日回访和 7 天复购邀约话术。',
@@ -195,18 +199,21 @@ export function getRoleIntentStarters(role: MerchantRole): readonly IntentStarte
     return [
       {
         id: 'mgr_xhs',
+        icon: 'note',
         title: '写一篇本店小红书种草笔记',
         description: '突出门店特色体验、真实口碑与合规表达',
         prompt: '请为本店写一篇小红书种草图文笔记，包含吸引点击的标题、正文结构和标签建议。',
       },
       {
         id: 'mgr_leads',
+        icon: 'leads',
         title: '梳理高意向线索跟进话术',
         description: '针对比价、观望与预约改期客户生成自然回复模板',
         prompt: '帮我准备 3 套门店高意向客户的私信跟进话术，覆盖询问价格、犹豫观望和预约到店场景。',
       },
       {
         id: 'mgr_script',
+        icon: 'video',
         title: '生成 30 秒探店短视频脚本',
         description: '包含黄金 3 秒开场、镜头分镜与合规口播词',
         prompt: '帮我写一份 30 秒的门店探店短视频脚本，包含开场钩子、分镜画面和口播文案。',
@@ -216,18 +223,21 @@ export function getRoleIntentStarters(role: MerchantRole): readonly IntentStarte
   return [
     {
       id: 'op_reply',
+      icon: 'reply',
       title: '润色客户评论与私信回复',
       description: '兼顾亲切语气、引导到店与平台合规要求',
       prompt: '请帮我润色以下客户咨询回复，要求语气亲切自然且不触发平台违规：\n',
     },
     {
       id: 'op_copy',
+      icon: 'note',
       title: '生成今日朋友圈种草文案',
       description: '配图建议 + 3 条不同风格的短文案',
       prompt: '请帮我写 3 条适合今天发布的门店朋友圈种草短文案，并给出配图建议。',
     },
     {
       id: 'op_check',
+      icon: 'compliance',
       title: '发布前做一次合规自检',
       description: '快速排查违禁词并替换安全表述',
       prompt: '请帮我检查以下待发布文案的合规风险，并直接标出需要修改的地方：\n',

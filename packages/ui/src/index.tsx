@@ -153,6 +153,16 @@ export {
   type ComplianceHighlightedTextProps,
 } from './ai/compliance-highlighted-text.js';
 export {
+  AiRobotAvatar,
+  type AiRobotAvatarProps,
+} from './ai/ai-robot-avatar.js';
+export {
+  AiChatComposer,
+  type AiChatComposerProps,
+  type AiChatComposerCapsule,
+  type AiChatComposerHandle,
+} from './ai/ai-chat-composer.js';
+export {
   WorkbenchLayout,
   SessionListItem,
   WorkbenchHeader,
@@ -162,6 +172,8 @@ export {
   IntentComposerShell,
   PulseStrip,
   IntentStarterGrid,
+  WorkbenchHero,
+  type WorkbenchHeroProps,
   type WorkbenchLayoutProps,
   type SessionListItemProps,
   type WorkbenchHeaderProps,
@@ -170,6 +182,7 @@ export {
   type WorkbenchAssistantTurnProps,
   type IntentComposerShellProps,
   type PulseStripItem,
+  type IntentStarterIcon,
   type IntentStarterItem,
 } from './ai/workbench-primitives.js';
 

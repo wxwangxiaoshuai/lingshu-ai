@@ -7,14 +7,13 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  EmptyState,
   Modal,
   SegmentedControl,
   SessionListItem,
   Text,
   TextInput,
 } from '@lingshu/ui';
-import { Archive, MoreHorizontal, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { Archive, MessageSquarePlus, MoreHorizontal, Pencil, RotateCcw, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import type { MerchantRole } from '../../session/merchant-session';
 import { buildSessionListSubtitle, getSessionVisibilityOptions } from './workbench-rules';
@@ -77,9 +76,9 @@ export function WorkbenchSidebarPanel(props: WorkbenchSidebarPanelProps) {
   }
 
   return (
-    <div className="flex h-full flex-col gap-2.5 p-3">
-      <Button type="button" variant="subtle" size="md" onClick={props.onCreateNew} className="w-full justify-center">
-        <Plus className="h-4 w-4" aria-hidden="true" />
+    <div className="flex h-full flex-col gap-3 p-3.5">
+      <Button type="button" variant="primary" size="md" onClick={props.onCreateNew} className="w-full justify-center">
+        <MessageSquarePlus className="h-4 w-4" aria-hidden="true" />
         新对话
       </Button>
 
@@ -103,7 +102,11 @@ export function WorkbenchSidebarPanel(props: WorkbenchSidebarPanelProps) {
 
       <div className="flex-1 space-y-1 overflow-y-auto">
         {props.sessions.length === 0 && !props.loading ? (
-          <EmptyState title="暂无对话记录" description="在右侧输入经营目标即可开始第一轮协作。" />
+          <div className="px-2 pt-10 text-center">
+            <Text as="p" size="label" tone="subtle">
+              还没有对话，说出第一个目标吧
+            </Text>
+          </div>
         ) : null}
 
         {props.sessions.map((session) => {

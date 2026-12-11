@@ -318,6 +318,147 @@
     var(--gradient-ai) border-box;
 }
 
+/* ===== AI 工作台轻盈科技层（仅 @lingshu/ui 的 AI 工作台组件使用） ===== */
+
+/* 工作台主区：近白底 + 顶部极淡蓝青极光，营造通透呼吸感而非后台灰底 */
+@utility bg-ai-stage {
+  background-color: var(--color-surface);
+  background-image:
+    radial-gradient(60% 50% at 50% 0%, rgb(26 102 255 / 7%), transparent 70%),
+    radial-gradient(40% 40% at 85% 10%, rgb(0 214 185 / 6%), transparent 70%),
+    radial-gradient(40% 40% at 12% 30%, rgb(10 155 255 / 5%), transparent 70%);
+}
+
+/* 漂浮极光光斑：大尺寸高斯模糊色团，缓慢漂移（尊重减少动态效果） */
+@utility ai-aurora-blob {
+  border-radius: 9999px;
+  filter: blur(64px);
+  opacity: 0.55;
+  background-image: var(--gradient-ai);
+  animation: ai-aurora-drift 18s ease-in-out infinite alternate;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@keyframes ai-aurora-drift {
+  0% {
+    transform: translate3d(-6%, -4%, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(6%, 4%, 0) scale(1.08);
+  }
+}
+
+/* AI 能量球：高光球体 + 外圈柔光，替代方块图标 */
+@utility ai-orb {
+  border-radius: 9999px;
+  background:
+    radial-gradient(circle at 32% 28%, rgb(255 255 255 / 95%) 0%, rgb(255 255 255 / 0%) 38%),
+    radial-gradient(circle at 70% 75%, rgb(0 214 185 / 85%) 0%, transparent 55%),
+    radial-gradient(circle at 50% 50%, var(--ref-blue-500) 0%, var(--ref-blue-600) 60%, var(--ref-blue-700) 100%);
+  box-shadow:
+    0 0 0 6px rgb(26 102 255 / 6%),
+    0 10px 30px -6px rgb(26 102 255 / 45%),
+    0 0 48px rgb(0 214 185 / 22%);
+  animation: ai-orb-breathe 4s ease-in-out infinite;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@keyframes ai-orb-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.06);
+  }
+}
+
+/* AI 机器人光晕与微动效（尊重减少动态效果） */
+@utility ai-robot-halo {
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgb(26 102 255 / 18%) 0%, rgb(0 214 185 / 12%) 48%, transparent 72%);
+  animation: ai-orb-breathe 4.2s ease-in-out infinite;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@utility ai-robot-float {
+  animation: ai-robot-bob 3.8s ease-in-out infinite;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@keyframes ai-robot-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+@utility ai-robot-eye {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ai-robot-blink 5.2s ease-in-out infinite;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@keyframes ai-robot-blink {
+  0%,
+  44%,
+  48%,
+  100% {
+    transform: scaleY(1);
+  }
+  46% {
+    transform: scaleY(0.14);
+  }
+}
+
+/* 玻璃面板：半透白 + 背景模糊 + 极细高光描边 + 蓝调柔光阴影 */
+@utility ai-glass {
+  background-color: rgb(255 255 255 / 78%);
+  backdrop-filter: blur(20px) saturate(1.4);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  border: 1px solid rgb(255 255 255 / 92%);
+  box-shadow:
+    0 0 0 1px rgb(16 32 72 / 6%),
+    0 10px 32px -10px rgb(26 102 255 / 16%),
+    0 2px 6px rgb(16 32 72 / 4%),
+    inset 0 1px 0 rgb(255 255 255 / 95%);
+}
+
+/* 输入舞台聚焦：品牌蓝青双色外发光 */
+@utility ai-glow-focus {
+  border-color: rgb(26 102 255 / 32%);
+  box-shadow:
+    0 0 0 1px rgb(26 102 255 / 26%),
+    0 0 0 4px rgb(26 102 255 / 7%),
+    0 16px 40px -12px rgb(26 102 255 / 24%),
+    0 0 48px -10px rgb(0 214 185 / 20%);
+}
+
+/* 轻玻璃卡片：意图启动条 / 轻盈浮层 */
+@utility ai-chip {
+  background-color: rgb(255 255 255 / 66%);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgb(16 32 72 / 6%);
+  box-shadow:
+    0 1px 2px rgb(16 32 72 / 3%),
+    inset 0 1px 0 rgb(255 255 255 / 85%);
+}
+
 /* 登录页左侧：浅蓝青双色弥散底 + 品牌光晕 + 玻璃标签（装饰层，仅 AuthLayout / AuthHero 使用） */
 @utility auth-stage-bg {
   background:

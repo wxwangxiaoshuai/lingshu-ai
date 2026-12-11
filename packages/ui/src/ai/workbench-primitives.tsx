@@ -1,7 +1,25 @@
-import { ArrowDown, Copy, Paperclip, RotateCcw, Sparkles, X } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUpRight,
+  Clapperboard,
+  Copy,
+  FilePenLine,
+  Megaphone,
+  MessageCircleHeart,
+  MessagesSquare,
+  Paperclip,
+  RotateCcw,
+  ShieldCheck,
+  Sparkles,
+  TrendingUp,
+  Users,
+  X,
+  type LucideIcon,
+} from 'lucide-react';
 import { useState, type DragEvent, type ReactNode } from 'react';
 import { Button } from '../button.js';
 import { cn } from '../utils/cn.js';
+import { AiRobotAvatar } from './ai-robot-avatar.js';
 
 export interface WorkbenchLayoutProps {
   readonly sidebar: ReactNode;
@@ -13,16 +31,18 @@ export interface WorkbenchLayoutProps {
 /** 工作台双栏沉浸式画布布局（左会话轨道 + 右单轴液态主区） */
 export function WorkbenchLayout({ sidebar, sidebarOpen, children, className }: WorkbenchLayoutProps) {
   return (
-    <div className={cn('flex h-full min-h-0 w-full overflow-hidden bg-canvas', className)}>
+    <div className={cn('relative isolate flex h-full min-h-0 w-full overflow-hidden bg-ai-stage', className)}>
+      {/* 漂浮极光光斑：纯装饰层，让整块画布通透、有呼吸感 */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
+        <div className="ai-aurora-blob absolute -top-40 left-1/3 h-80 w-xl opacity-25" />
+        <div className="ai-aurora-blob absolute -bottom-48 right-0 h-72 w-96 opacity-15" />
+      </div>
       {sidebarOpen ? (
-        <aside
-          aria-label="历史会话列表"
-          className="flex w-[260px] shrink-0 flex-col border-r border-hairline bg-surface"
-        >
+        <aside aria-label="历史会话列表" className="flex w-64 shrink-0 flex-col border-r border-hairline/60 bg-surface/40 backdrop-blur-xs">
           {sidebar}
         </aside>
       ) : null}
-      <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-surface">{children}</div>
+      <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">{children}</div>
     </div>
   );
 }
@@ -56,8 +76,8 @@ export function SessionListItem({
       className={cn(
         'group relative rounded-lg px-2.5 py-2 transition-colors duration-fast',
         active
-          ? 'bg-surface-selected text-content shadow-xs'
-          : 'text-content-muted hover:bg-surface-subtle hover:text-content',
+          ? 'bg-surface/90 text-content shadow-xs'
+          : 'text-content-muted hover:bg-surface/60 hover:text-content',
       )}
     >
       <button
@@ -121,9 +141,10 @@ export interface WorkbenchHeaderProps {
 /** 工作台顶部轻盈工具栏 */
 export function WorkbenchHeader({ leading, title, meta, actions }: WorkbenchHeaderProps) {
   return (
-    <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-hairline bg-surface/95 px-4 backdrop-blur-xs">
-      <div className="flex min-w-0 items-center gap-2">
+    <header className="relative z-10 flex h-14 shrink-0 items-center justify-between gap-3 px-4">
+      <div className="flex min-w-0 items-center gap-2.5">
         {leading}
+        <AiRobotAvatar size="sm" animated={false} />
         <h1 className="truncate text-body font-semibold text-content">{title}</h1>
         {meta ? <div className="flex items-center gap-1.5">{meta}</div> : null}
       </div>
@@ -362,10 +383,8 @@ export function IntentComposerShell({
       onDragLeave={onDragLeave}
       onDrop={onDrop}
       className={cn(
-        'relative rounded-2xl border bg-surface p-3.5 shadow-card transition-[border-color,box-shadow,background-color] duration-fast',
-        dragging
-          ? 'border-brand bg-brand-soft/15 shadow-brand'
-          : 'border-hairline focus-within:border-brand/60 focus-within:shadow-card',
+        'ai-glass relative rounded-xl px-5 pb-3 pt-4 transition-[box-shadow,background-color] duration-slow',
+        dragging ? 'ai-glow-focus bg-brand-soft/30' : 'focus-within:ai-glow-focus',
       )}
     >
       {slashMenu ? (
@@ -403,15 +422,11 @@ export function IntentComposerShell({
         </div>
       ) : null}
       <div>{inputSlot}</div>
-      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-0.5">{leadingSlot}</div>
-        <div className="flex shrink-0 items-center gap-2">{trailingSlot}</div>
+        <div className="flex shrink-0 items-center gap-2 [&>button]:rounded-full">{trailingSlot}</div>
       </div>
-      {footerNotice ? (
-        <div className="mt-2 border-t border-hairline/80 pt-2 text-caption text-content-subtle">
-          {footerNotice}
-        </div>
-      ) : null}
+      {footerNotice ? <div className="mt-2.5 text-caption text-content-subtle">{footerNotice}</div> : null}
     </div>
   );
 }
@@ -471,14 +486,61 @@ export function PulseStrip({
   );
 }
 
+export type IntentStarterIcon =
+  | 'campaign'
+  | 'analytics'
+  | 'compliance'
+  | 'crm'
+  | 'note'
+  | 'leads'
+  | 'video'
+  | 'reply';
+
 export interface IntentStarterItem {
   readonly id: string;
   readonly title: string;
   readonly description: string;
   readonly prompt: string;
+  /** 与任务文案语义严格对应的图标类型 */
+  readonly icon?: IntentStarterIcon;
 }
 
-/** 角色自适应意图启动条：左侧品牌色竖线 + 悬停浮起，避免表格化卡片感 */
+export interface WorkbenchHeroProps {
+  readonly greeting: string;
+  readonly description: string;
+  readonly children?: ReactNode;
+}
+
+/** 工作台空态首屏主视觉：灵枢机器人形象 + 渐变问候语 + 轻盈副标题；子节点承载通用聊天输入台 */
+export function WorkbenchHero({ greeting, description, children }: WorkbenchHeroProps) {
+  return (
+    <div className="relative flex w-full flex-col items-center">
+      <div className="relative flex flex-col items-center text-center">
+        <AiRobotAvatar size="lg" className="mb-5" />
+        <h2 className="text-display-sm font-semibold tracking-tight text-content">
+          <span className="text-ai-gradient">{greeting}</span>
+        </h2>
+        <p className="mt-2 max-w-lg text-pretty text-body text-content-muted">{description}</p>
+      </div>
+      {children ? <div className="relative mt-8 w-full">{children}</div> : null}
+    </div>
+  );
+}
+
+const STARTER_ICON_MAP: Readonly<Record<IntentStarterIcon, { readonly icon: LucideIcon; readonly tile: string }>> = {
+  campaign: { icon: Megaphone, tile: 'bg-hue-blue-bg text-hue-blue-fg' },
+  analytics: { icon: TrendingUp, tile: 'bg-hue-turquoise-bg text-hue-turquoise-fg' },
+  compliance: { icon: ShieldCheck, tile: 'bg-hue-green-bg text-hue-green-fg' },
+  crm: { icon: MessageCircleHeart, tile: 'bg-hue-orange-bg text-hue-orange-fg' },
+  note: { icon: FilePenLine, tile: 'bg-hue-blue-bg text-hue-blue-fg' },
+  leads: { icon: Users, tile: 'bg-hue-turquoise-bg text-hue-turquoise-fg' },
+  video: { icon: Clapperboard, tile: 'bg-hue-orange-bg text-hue-orange-fg' },
+  reply: { icon: MessagesSquare, tile: 'bg-hue-blue-bg text-hue-blue-fg' },
+};
+
+const STARTER_FALLBACK_ORDER: readonly IntentStarterIcon[] = ['campaign', 'analytics', 'compliance', 'crm'];
+
+/** 角色自适应意图启动流：极简无框单行命令流，图标与文案语义严格对应，悬停浮起淡玻璃高光 */
 export function IntentStarterGrid({
   items,
   onPick,
@@ -487,26 +549,41 @@ export function IntentStarterGrid({
   readonly onPick: (prompt: string) => void;
 }) {
   return (
-    <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-      {items.map((item) => (
-        <button
-          key={item.id}
-          type="button"
-          onClick={() => onPick(item.prompt)}
-          className="group flex items-stretch gap-3 rounded-lg px-3 py-2.5 text-left transition-[background-color,box-shadow,transform] duration-fast hover:bg-surface-subtle/80 hover:shadow-xs focus-visible:outline-2 focus-visible:outline-brand active:translate-y-px"
-        >
-          <span
-            aria-hidden="true"
-            className="mt-1 w-0.5 shrink-0 self-stretch rounded-full bg-brand/35 transition-colors duration-fast group-hover:bg-brand"
-          />
-          <span className="min-w-0 flex-1">
-            <span className="block text-pretty text-label font-medium text-content">{item.title}</span>
-            <span className="mt-0.5 block line-clamp-1 text-pretty text-caption text-content-subtle">
-              {item.description}
-            </span>
-          </span>
-        </button>
-      ))}
+    <div className="divide-y divide-hairline/55 px-1">
+      {items.map((item, index) => {
+        const key = item.icon ?? STARTER_FALLBACK_ORDER[index % STARTER_FALLBACK_ORDER.length] ?? 'campaign';
+        const visual = STARTER_ICON_MAP[key];
+        const StarterIcon = visual.icon;
+        return (
+          <div key={item.id} className="py-1 first:pt-0 last:pb-0">
+            <button
+              type="button"
+              onClick={() => onPick(item.prompt)}
+              className="group flex w-full items-center gap-3 rounded-lg px-2.5 py-2.5 text-left transition-[background-color,box-shadow] duration-fast hover:bg-surface/75 hover:shadow-xs focus-visible:outline-2 focus-visible:outline-brand"
+            >
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'inline-flex size-7 shrink-0 items-center justify-center rounded-md transition-transform duration-fast group-hover:scale-105',
+                  visual.tile,
+                )}
+              >
+                <StarterIcon className="h-3.5 w-3.5" strokeWidth={1.9} />
+              </span>
+              <span className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-2.5">
+                <span className="shrink-0 text-body font-medium text-content transition-colors duration-fast group-hover:text-brand-action">
+                  {item.title}
+                </span>
+                <span className="min-w-0 truncate text-label text-content-subtle">{item.description}</span>
+              </span>
+              <ArrowUpRight
+                aria-hidden="true"
+                className="h-3.5 w-3.5 shrink-0 text-content-subtle/50 transition-all duration-fast group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-brand"
+              />
+            </button>
+          </div>
+        );
+      })}
     </div>
   );
 }

@@ -30,10 +30,10 @@ export function UserMenu() {
             variant="ghost"
             size="md"
             aria-label={`账号菜单：${user.name}`}
-            className="gap-2 pl-1 pr-2"
+            className="gap-1.5 pl-1 pr-2"
           >
-            <Avatar name={user.name} size="md" />
-            <Text size="body" weight="medium" tone="default" className="hidden max-w-28 sm:inline" truncate>
+            <Avatar name={user.name} size="sm" />
+            <Text size="label" weight="medium" tone="default" className="hidden max-w-28 sm:inline" truncate>
               {user.name}
             </Text>
             <Icon tone="subtle">
