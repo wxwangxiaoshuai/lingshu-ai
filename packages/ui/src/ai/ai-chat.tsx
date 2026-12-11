@@ -90,7 +90,7 @@ export function AiReasoningBlock({
   return (
     <div
       className={cn(
-        'overflow-hidden rounded-lg border border-hairline bg-surface-subtle/80',
+        'overflow-hidden rounded-lg border border-hairline/80 bg-surface-subtle/50',
         className,
       )}
     >
@@ -101,7 +101,7 @@ export function AiReasoningBlock({
           userToggledRef.current = true;
           setOpen((v) => !v);
         }}
-        className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-label text-content-muted transition-colors duration-fast hover:bg-surface-hover hover:text-content focus-visible:outline-2 focus-visible:outline-brand"
+        className="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-caption text-content-muted transition-colors duration-fast hover:bg-surface-hover/70 hover:text-content focus-visible:outline-2 focus-visible:outline-brand"
       >
         <span className="inline-flex items-center gap-1.5 font-medium">
           <Brain className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
@@ -124,7 +124,7 @@ export function AiReasoningBlock({
         )}
       </button>
       {open ? (
-        <div className="border-t border-hairline px-3 py-2.5 text-label leading-relaxed text-content-muted whitespace-pre-wrap">
+        <div className="border-t border-hairline/80 px-3 py-2 text-label leading-relaxed text-content-muted whitespace-pre-wrap">
           {content}
         </div>
       ) : null}

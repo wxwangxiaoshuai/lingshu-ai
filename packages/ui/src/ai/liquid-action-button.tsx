@@ -165,13 +165,13 @@ export function LiquidSurfaceFrame({
         role="status"
         aria-label="正在生成交互卡片"
         className={cn(
-          'min-h-24 rounded-lg border border-outline bg-surface p-5 space-y-3 motion-safe:animate-pulse',
+          'min-h-24 space-y-3 rounded-xl border border-hairline bg-surface p-5 motion-safe:animate-pulse',
           className,
         )}
       >
-        <div className="h-4 w-40 rounded-sm bg-surface-subtle" />
+        <div className="h-4 w-36 rounded-sm bg-surface-subtle" />
         <div className="h-3 w-full rounded-sm bg-surface-subtle" />
-        <div className="h-3 w-2/3 rounded-sm bg-surface-subtle" />
+        <div className="h-3 w-3/5 rounded-sm bg-surface-subtle" />
       </div>
     );
   }
@@ -180,7 +180,7 @@ export function LiquidSurfaceFrame({
     return (
       <div
         className={cn(
-          'flex flex-wrap items-center justify-between gap-3 rounded-lg border border-hairline bg-surface-subtle/60 px-4 py-3 text-label text-content-muted transition-opacity duration-200',
+          'flex flex-wrap items-center justify-between gap-3 rounded-xl border border-hairline bg-surface-subtle/50 px-4 py-3 text-label text-content-muted transition-opacity duration-200',
           className,
         )}
       >
@@ -200,20 +200,20 @@ export function LiquidSurfaceFrame({
   return (
     <section
       className={cn(
-        'rounded-lg border border-outline bg-surface p-5 transition-opacity duration-200',
-        state === 'streaming' && 'border-brand/40',
+        'rounded-xl border border-hairline bg-surface p-5 shadow-xs transition-[opacity,border-color,box-shadow] duration-200',
+        state === 'streaming' && 'border-brand/35',
         className,
       )}
     >
       {title || headerExtra ? (
-        <header className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <header className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
           {title ? <h4 className="text-body font-semibold text-content">{title}</h4> : <span />}
           {headerExtra ? <div className="flex items-center gap-2">{headerExtra}</div> : null}
         </header>
       ) : null}
       <div className="space-y-3">{children}</div>
       {footerActions ? (
-        <footer className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-hairline pt-3">
+        <footer className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-hairline pt-3.5">
           {footerActions}
         </footer>
       ) : null}

@@ -13,6 +13,8 @@ export interface LocalFilePickerProps {
   readonly hint?: string;
   readonly selectedFileName?: string | null;
   readonly error?: string;
+  /** dropzone：导入场景虚线大区；toolbar：工作台工具栏等量级图标按钮 */
+  readonly variant?: 'dropzone' | 'toolbar';
   readonly onSelect: (file: File) => void;
   readonly onClear?: () => void;
   readonly onReject?: (reason: string) => void;
@@ -52,6 +54,7 @@ export function LocalFilePicker({
   hint,
   selectedFileName,
   error,
+  variant = 'dropzone',
   onSelect,
   onClear,
   onReject,
@@ -103,8 +106,10 @@ export function LocalFilePicker({
     validateAndEmit(e.dataTransfer.files[0]);
   };
 
+  const triggerLabel = selectedFileName ? `重新选择文件，当前已选 ${selectedFileName}` : label;
+
   return (
-    <div className={cn('space-y-2', className)}>
+    <div className={cn(variant === 'toolbar' ? 'inline-flex' : 'space-y-2', className)}>
       <input
         ref={inputRef}
         id={inputId}
@@ -116,32 +121,51 @@ export function LocalFilePicker({
         tabIndex={-1}
         aria-hidden="true"
       />
-      <button
-        type="button"
-        disabled={disabled}
-        aria-label={selectedFileName ? `重新选择文件，当前已选 ${selectedFileName}` : label}
-        onClick={handleTrigger}
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
-        onDrop={handleDrop}
-        className={cn(
-          'flex w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed px-4 py-6 text-center transition-colors duration-150',
-          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1',
-          disabled
-            ? 'cursor-not-allowed border-hairline bg-surface-subtle text-content-disabled'
-            : dragging
-              ? 'border-brand bg-surface-selected text-brand'
-              : error
-                ? 'border-danger-border bg-danger-surface text-content hover:border-danger'
-                : 'border-outline bg-surface text-content hover:border-brand hover:bg-surface-subtle',
-        )}
-      >
-        <Upload className="h-5 w-5 text-content-muted" aria-hidden="true" />
-        <span className="text-body font-medium text-content">{label}</span>
-        {hint ? <span className="text-caption text-content-muted">{hint}</span> : null}
-      </button>
+      {variant === 'toolbar' ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={disabled}
+          aria-label={triggerLabel}
+          title={label}
+          onClick={handleTrigger}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+          className={cn(dragging && 'bg-brand-soft text-brand')}
+        >
+          <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+          {selectedFileName ? '已选附件' : label}
+        </Button>
+      ) : (
+        <button
+          type="button"
+          disabled={disabled}
+          aria-label={triggerLabel}
+          onClick={handleTrigger}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+          className={cn(
+            'flex w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed px-4 py-6 text-center transition-colors duration-150',
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1',
+            disabled
+              ? 'cursor-not-allowed border-hairline bg-surface-subtle text-content-disabled'
+              : dragging
+                ? 'border-brand bg-surface-selected text-brand'
+                : error
+                  ? 'border-danger-border bg-danger-surface text-content hover:border-danger'
+                  : 'border-outline bg-surface text-content hover:border-brand hover:bg-surface-subtle',
+          )}
+        >
+          <Upload className="h-5 w-5 text-content-muted" aria-hidden="true" />
+          <span className="text-body font-medium text-content">{label}</span>
+          {hint ? <span className="text-caption text-content-muted">{hint}</span> : null}
+        </button>
+      )}
 
-      {selectedFileName ? (
+      {variant === 'dropzone' && selectedFileName ? (
         <div className="flex items-center justify-between gap-2 rounded-md border border-hairline bg-surface-subtle px-3 py-2">
           <div className="flex min-w-0 items-center gap-2">
             <FileText className="h-4 w-4 shrink-0 text-brand" aria-hidden="true" />

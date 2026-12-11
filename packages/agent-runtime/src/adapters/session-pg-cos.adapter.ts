@@ -53,15 +53,44 @@ export function createSessionPgCosStore(deps: SessionPgCosStoreDeps): ArchiveSto
       }
 
       const fileId = session.archiveFileId as FileId;
-      const { buffer } = await deps.fileQueryPort.getObjectBuffer(tenantId, fileId);
-      const decoded = await decodeSessionArchiveZstd(buffer);
-      return {
-        header: decoded.header,
-        inheritedEventCount: decoded.inheritedEventCount,
-        events: [...decoded.events],
-        archiveVersion: session.archiveVersion,
-        archiveFileId: fileId,
-      };
+      try {
+        const { buffer } = await deps.fileQueryPort.getObjectBuffer(tenantId, fileId);
+        const decoded = await decodeSessionArchiveZstd(buffer);
+        return {
+          header: decoded.header,
+          inheritedEventCount: decoded.inheritedEventCount,
+          events: [...decoded.events],
+          archiveVersion: session.archiveVersion,
+          archiveFileId: fileId,
+        };
+      } catch (err) {
+        // COS 读超时/不可用时不得阻断本轮对话：降级为空事件流，保留归档指针供后续成功写入覆盖
+        deps.logger.error(
+          {
+            err,
+            tenantId,
+            sessionId,
+            archiveFileId: fileId,
+            archiveVersion: session.archiveVersion,
+          },
+          '会话归档读取失败，已降级为空事件流继续本轮',
+        );
+        return {
+          header: {
+            version: 4,
+            id: sessionId,
+            createdAt: session.createdAt.getTime(),
+            isSeeded: session.inheritedEventCount > 0,
+            ...(session.parentSessionId ? { parentSession: session.parentSessionId as SessionId } : {}),
+            ...(session.rootSessionId ? { rootSession: session.rootSessionId as SessionId } : {}),
+            agentPreset: session.agentCode,
+          },
+          inheritedEventCount: session.inheritedEventCount,
+          events: [],
+          archiveVersion: session.archiveVersion,
+          archiveFileId: fileId,
+        };
+      }
     },
 
     async saveSessionCheckpoint(ctx, input) {
@@ -81,57 +110,73 @@ export function createSessionPgCosStore(deps: SessionPgCosStoreDeps): ArchiveSto
       }
 
       const nextVersion = input.expectedVersion + 1;
-      const compressed = await encodeSessionArchiveZstd(
-        input.header,
-        input.inheritedEventCount,
-        input.events,
-      );
+      try {
+        const compressed = await encodeSessionArchiveZstd(
+          input.header,
+          input.inheritedEventCount,
+          input.events,
+        );
 
-      const ingested = await deps.fileService.ingestServerStream(ctx, {
-        bizDomain: 'agent',
-        bizScene: 'session_archive',
-        fileName: `${input.sessionId}-v${nextVersion}.jsonl.zst`,
-        mimeType: 'application/zstd',
-        contentLength: compressed.byteLength,
-        idempotencyKey: `archive:${input.sessionId}:v${nextVersion}`,
-        stream: Readable.from([compressed]),
-      });
+        const ingested = await deps.fileService.ingestServerStream(ctx, {
+          bizDomain: 'agent',
+          bizScene: 'session_archive',
+          fileName: `${input.sessionId}-v${nextVersion}.jsonl.zst`,
+          mimeType: 'application/zstd',
+          contentLength: compressed.byteLength,
+          idempotencyKey: `archive:${input.sessionId}:v${nextVersion}`,
+          stream: Readable.from([compressed]),
+        });
 
-      const advanced = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-        agentSessionRepository.advanceArchivePointer(tx, ctx.tenantId, {
-          sessionId: input.sessionId,
-          expectedVersion: input.expectedVersion,
-          archiveFileId: ingested.fileId,
-          eventCount: input.events.length,
-          lastRunId: input.runId,
-        }),
-      );
+        const advanced = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+          agentSessionRepository.advanceArchivePointer(tx, ctx.tenantId, {
+            sessionId: input.sessionId,
+            expectedVersion: input.expectedVersion,
+            archiveFileId: ingested.fileId,
+            eventCount: input.events.length,
+            lastRunId: input.runId,
+          }),
+        );
 
-      if (!advanced) {
-        deps.logger.warn(
+        if (!advanced) {
+          deps.logger.warn(
+            {
+              traceId: ctx.traceId,
+              tenantId: ctx.tenantId,
+              sessionId: input.sessionId,
+              expectedVersion: input.expectedVersion,
+            },
+            '归档乐观版本号冲突，已忽略过时归档指针更新',
+          );
+          return { saved: false, nextVersion: input.expectedVersion };
+        }
+
+        // H-13：版本推进成功后异步清理被覆盖的旧版本归档对象（失败仅告警，绝不影响主流程）
+        const prevFileId = input.previousArchiveFileId;
+        if (prevFileId && prevFileId !== ingested.fileId) {
+          void deps.fileQueryPort.markFileDeleted(ctx.tenantId, prevFileId).catch((err) => {
+            deps.logger.warn(
+              { err, traceId: ctx.traceId, tenantId: ctx.tenantId, sessionId: input.sessionId, prevFileId },
+              '异步清理旧会话检查点归档文件失败（已静默忽略）',
+            );
+          });
+        }
+
+        return { saved: true, nextVersion, archiveFileId: ingested.fileId };
+      } catch (err) {
+        // 归档失败不得阻断对话主链路：用户已看到的流式内容优先保留，下一轮会以空/旧归档继续
+        deps.logger.error(
           {
+            err,
             traceId: ctx.traceId,
             tenantId: ctx.tenantId,
             sessionId: input.sessionId,
+            runId: input.runId,
             expectedVersion: input.expectedVersion,
           },
-          '归档乐观版本号冲突，已忽略过时归档指针更新',
+          '会话检查点归档写入失败，已降级跳过本次归档',
         );
         return { saved: false, nextVersion: input.expectedVersion };
       }
-
-      // H-13：版本推进成功后异步清理被覆盖的旧版本归档对象（失败仅告警，绝不影响主流程）
-      const prevFileId = input.previousArchiveFileId;
-      if (prevFileId && prevFileId !== ingested.fileId) {
-        void deps.fileQueryPort.markFileDeleted(ctx.tenantId, prevFileId).catch((err) => {
-          deps.logger.warn(
-            { err, traceId: ctx.traceId, tenantId: ctx.tenantId, sessionId: input.sessionId, prevFileId },
-            '异步清理旧会话检查点归档文件失败（已静默忽略）',
-          );
-        });
-      }
-
-      return { saved: true, nextVersion, archiveFileId: ingested.fileId };
     },
   };
 }

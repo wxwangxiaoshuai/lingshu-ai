@@ -145,6 +145,15 @@ export function WorkbenchMessageFeed({
           }
           failedMessage={streaming.errorMessage}
           onRetry={onRetryLast}
+          statusHint={
+            !streaming.errorMessage &&
+            !streaming.thinking &&
+            !streaming.content &&
+            streaming.steps.length === 0 &&
+            streaming.a2uiSurfaces.length === 0
+              ? '正在调度数字员工…'
+              : null
+          }
         >
           {streaming.thinking ? <AiReasoningBlock content={streaming.thinking} streaming defaultOpen /> : null}
           {streaming.steps.length > 0 ? (

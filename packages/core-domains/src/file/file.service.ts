@@ -460,26 +460,30 @@ export function createFileService(deps: {
           now,
         });
 
-      // 事务外通过流式字节守卫直传对象存储（零全量缓冲）
-      let bytesRead = 0;
-      const limiter = new Transform({
-        transform(chunk: Buffer, _enc, cb) {
-          bytesRead += chunk.byteLength;
-          if (bytesRead > effectiveMaxBytes) {
-            cb(
-              AppError.of({
-                code: 'FILE_POLICY_VIOLATION',
-                httpStatus: 413,
-                message: `成品文件流超出大小上限（>${effectiveMaxBytes} 字节）`,
-              }),
-            );
-            return;
-          }
-          cb(null, chunk);
-        },
-      });
-      input.stream.on('error', (err) => limiter.destroy(err));
-      const guardedStream = input.stream.pipe(limiter);
+      // 事务外直传对象存储：已知长度已前置校验，直接透传原流，避免 Transform 预 pipe 导致 PUT 挂死；
+      // 仅未知长度时启用运行时字节守卫。
+      let uploadBody: Readable = input.stream;
+      if (input.contentLength === undefined) {
+        let bytesRead = 0;
+        const limiter = new Transform({
+          transform(chunk: Buffer, _enc, cb) {
+            bytesRead += chunk.byteLength;
+            if (bytesRead > effectiveMaxBytes) {
+              cb(
+                AppError.of({
+                  code: 'FILE_POLICY_VIOLATION',
+                  httpStatus: 413,
+                  message: `成品文件流超出大小上限（>${effectiveMaxBytes} 字节）`,
+                }),
+              );
+              return;
+            }
+            cb(null, chunk);
+          },
+        });
+        input.stream.on('error', (err) => limiter.destroy(err));
+        uploadBody = input.stream.pipe(limiter);
+      }
 
       let uploaded;
       try {
@@ -487,7 +491,7 @@ export function createFileService(deps: {
           objectKey,
           contentType: normalizedMime,
           contentLength: input.contentLength,
-          body: guardedStream,
+          body: uploadBody,
         });
       } catch (err) {
         if (err instanceof AppError) throw err;
@@ -497,6 +501,7 @@ export function createFileService(deps: {
             httpStatus: 503,
             retryable: true,
             message: '对象存储流式写入服务暂时不可用',
+            detail: err.message,
           });
         }
         throw err;

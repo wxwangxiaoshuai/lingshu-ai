@@ -13,11 +13,11 @@ export interface WorkbenchLayoutProps {
 /** 工作台双栏沉浸式画布布局（左会话轨道 + 右单轴液态主区） */
 export function WorkbenchLayout({ sidebar, sidebarOpen, children, className }: WorkbenchLayoutProps) {
   return (
-    <div className={cn('flex h-full min-h-0 w-full overflow-hidden bg-surface', className)}>
+    <div className={cn('flex h-full min-h-0 w-full overflow-hidden bg-canvas', className)}>
       {sidebarOpen ? (
         <aside
           aria-label="历史会话列表"
-          className="flex w-[272px] shrink-0 flex-col border-r border-hairline bg-surface-subtle/50"
+          className="flex w-[260px] shrink-0 flex-col border-r border-hairline bg-surface"
         >
           {sidebar}
         </aside>
@@ -54,8 +54,10 @@ export function SessionListItem({
   return (
     <div
       className={cn(
-        'group relative rounded-md px-2.5 py-2 transition-colors duration-fast',
-        active ? 'bg-surface-selected text-content' : 'text-content-muted hover:bg-surface-hover hover:text-content',
+        'group relative rounded-lg px-2.5 py-2 transition-colors duration-fast',
+        active
+          ? 'bg-surface-selected text-content shadow-xs'
+          : 'text-content-muted hover:bg-surface-subtle hover:text-content',
       )}
     >
       <button
@@ -64,22 +66,31 @@ export function SessionListItem({
         title={title}
         className="flex w-full min-w-0 flex-col text-left focus-visible:outline-2 focus-visible:outline-brand rounded-sm"
       >
-        <div className="flex items-start gap-1.5 min-w-0">
+        <div className="flex items-start gap-2 min-w-0">
           {hasActiveRun ? (
             <span
               role="img"
-              className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-brand motion-safe:animate-pulse"
+              className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand motion-safe:animate-pulse"
               aria-label="正在执行"
             />
           ) : hasPendingApproval ? (
-            <span role="img" className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-warning" aria-label="待审批" />
+            <span role="img" className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-warning" aria-label="待审批" />
           ) : unread ? (
-            <span role="img" className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-success" aria-label="有新结果" />
-          ) : null}
-          <span className="line-clamp-2 text-pretty text-label font-medium text-content">{title}</span>
+            <span role="img" className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-success" aria-label="有新结果" />
+          ) : (
+            <span aria-hidden="true" className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-transparent" />
+          )}
+          <span
+            className={cn(
+              'line-clamp-2 text-pretty text-label',
+              active ? 'font-semibold text-content' : 'font-medium text-content',
+            )}
+          >
+            {title}
+          </span>
         </div>
         {subtitle ? (
-          <span className="mt-0.5 truncate text-caption text-content-subtle">
+          <span className="mt-0.5 truncate pl-3.5 text-caption text-content-subtle">
             {archived ? '已归档 · ' : ''}
             {subtitle}
           </span>
@@ -180,7 +191,7 @@ export function WorkbenchUserBubble({
 
   return (
     <div className="group flex flex-col items-end gap-1.5">
-      <div className="max-w-[85%] rounded-xl rounded-br-sm bg-surface-selected px-4 py-3 text-body leading-relaxed text-content">
+      <div className="max-w-[min(85%,36rem)] rounded-2xl rounded-br-md bg-surface-selected px-4 py-3 text-body leading-relaxed text-content">
         {skillTags && skillTags.length > 0 ? (
           <div className="mb-1.5 flex flex-wrap gap-1">
             {skillTags.map((tag) => (
@@ -243,6 +254,8 @@ export interface WorkbenchAssistantTurnProps {
   readonly copyText?: string;
   readonly failedMessage?: string | null;
   readonly onRetry?: () => void;
+  /** 流式尚未产出正文时的极轻调度提示（如「正在调度获客官…」） */
+  readonly statusHint?: string | null;
 }
 
 /** AI 总管家无外框文档流回复块（平铺阅读 + 底部轻操作栏与等宽积分消耗） */
@@ -253,6 +266,7 @@ export function WorkbenchAssistantTurn({
   copyText,
   failedMessage,
   onRetry,
+  statusHint,
 }: WorkbenchAssistantTurnProps) {
   const [copied, setCopied] = useState(false);
 
@@ -264,7 +278,18 @@ export function WorkbenchAssistantTurn({
         </span>
         <span>{agentLabel}</span>
       </div>
-      <div className="space-y-3 pl-6">{children}</div>
+      <div className="space-y-3 pl-6">
+        {statusHint ? (
+          <div className="inline-flex items-center gap-2 rounded-full border border-hairline bg-surface-subtle/80 px-3 py-1 text-caption text-content-muted">
+            <span
+              aria-hidden="true"
+              className="h-1.5 w-1.5 rounded-full bg-brand motion-safe:animate-pulse"
+            />
+            <span>{statusHint}</span>
+          </div>
+        ) : null}
+        {children}
+      </div>
       {failedMessage ? (
         <div className="ml-6 flex flex-wrap items-center justify-between gap-2 rounded-md border border-danger/30 bg-danger-soft/40 px-3 py-2 text-label text-danger">
           <span>{failedMessage}</span>
@@ -337,17 +362,19 @@ export function IntentComposerShell({
       onDragLeave={onDragLeave}
       onDrop={onDrop}
       className={cn(
-        'relative rounded-xl border bg-surface p-3 shadow-card transition-colors duration-fast',
-        dragging ? 'border-brand bg-brand-soft/20' : 'border-outline focus-within:border-brand',
+        'relative rounded-2xl border bg-surface p-3.5 shadow-card transition-[border-color,box-shadow,background-color] duration-fast',
+        dragging
+          ? 'border-brand bg-brand-soft/15 shadow-brand'
+          : 'border-hairline focus-within:border-brand/60 focus-within:shadow-card',
       )}
     >
       {slashMenu ? (
-        <div className="absolute inset-x-0 bottom-full mb-2 z-20 rounded-lg border border-outline bg-surface p-1.5 shadow-popover">
+        <div className="absolute inset-x-0 bottom-full mb-2 z-20 rounded-xl border border-hairline bg-surface p-1.5 shadow-popover">
           {slashMenu}
         </div>
       ) : null}
       {capsules && capsules.length > 0 ? (
-        <div className="mb-2 flex flex-wrap gap-1.5">
+        <div className="mb-2.5 flex flex-wrap gap-1.5">
           {capsules.map((cap) => (
             <span
               key={cap.id}
@@ -376,11 +403,15 @@ export function IntentComposerShell({
         </div>
       ) : null}
       <div>{inputSlot}</div>
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-2">
-        <div className="flex flex-wrap items-center gap-1.5">{leadingSlot}</div>
-        <div className="flex items-center gap-2">{trailingSlot}</div>
+      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-0.5">{leadingSlot}</div>
+        <div className="flex shrink-0 items-center gap-2">{trailingSlot}</div>
       </div>
-      {footerNotice ? <div className="mt-2 text-caption text-content-muted">{footerNotice}</div> : null}
+      {footerNotice ? (
+        <div className="mt-2 border-t border-hairline/80 pt-2 text-caption text-content-subtle">
+          {footerNotice}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -393,11 +424,25 @@ export interface PulseStripItem {
   readonly onClick: () => void;
 }
 
-/** 首屏「此刻需关注」液态脉搏带（有事浮现，无事零噪音） */
-export function PulseStrip({ items }: { readonly items: readonly PulseStripItem[] }) {
+/** 首屏「此刻需关注」液态脉搏带（有事浮现，无事零噪音；危险态宜置于页头而非画布中轴） */
+export function PulseStrip({
+  items,
+  density = 'comfortable',
+}: {
+  readonly items: readonly PulseStripItem[];
+  /** compact：页头细条；comfortable：画布内轻提示 */
+  readonly density?: 'comfortable' | 'compact';
+}) {
   if (items.length === 0) return null;
   return (
-    <div className="flex flex-wrap items-center gap-2" role="region" aria-label="此刻需关注">
+    <div
+      className={cn(
+        'flex flex-wrap items-center',
+        density === 'compact' ? 'gap-1.5' : 'gap-2',
+      )}
+      role="region"
+      aria-label="此刻需关注"
+    >
       {items.map((item) => (
         <Button
           key={item.id}
@@ -407,16 +452,19 @@ export function PulseStrip({ items }: { readonly items: readonly PulseStripItem[
           title={item.label}
           onClick={item.onClick}
           className={cn(
-            'h-auto max-w-full gap-2 rounded-full border px-3 py-1.5',
+            'h-auto max-w-full gap-2 rounded-full border px-3',
+            density === 'compact' ? 'py-1 text-caption' : 'py-1.5',
             item.tone === 'danger'
-              ? 'border-danger/30 bg-danger-soft/50 text-danger enabled:hover:bg-danger-soft'
+              ? 'border-danger/25 bg-danger-soft/40 text-danger enabled:hover:bg-danger-soft'
               : item.tone === 'warning'
-                ? 'border-warning/40 bg-warning-soft/50 text-content enabled:hover:bg-warning-soft'
-                : 'border-brand/30 bg-brand-soft/50 text-brand enabled:hover:bg-brand-soft',
+                ? 'border-warning/30 bg-warning-soft/40 text-content enabled:hover:bg-warning-soft'
+                : 'border-brand/20 bg-brand-soft/40 text-brand enabled:hover:bg-brand-soft',
           )}
         >
-          <span className="min-w-0 truncate">{item.label}</span>
-          <span className="shrink-0 font-semibold underline underline-offset-2">{item.actionLabel}</span>
+          <span className="min-w-0 truncate font-normal">{item.label}</span>
+          <span className="shrink-0 font-semibold text-inherit underline-offset-2 hover:underline">
+            {item.actionLabel}
+          </span>
         </Button>
       ))}
     </div>
@@ -430,7 +478,7 @@ export interface IntentStarterItem {
   readonly prompt: string;
 }
 
-/** 角色自适应可编辑结构化意图启动器网格 */
+/** 角色自适应意图启动条：左侧品牌色竖线 + 悬停浮起，避免表格化卡片感 */
 export function IntentStarterGrid({
   items,
   onPick,
@@ -439,16 +487,24 @@ export function IntentStarterGrid({
   readonly onPick: (prompt: string) => void;
 }) {
   return (
-    <div className="grid grid-cols-1 items-stretch gap-2.5 sm:grid-cols-2">
+    <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
       {items.map((item) => (
         <button
           key={item.id}
           type="button"
           onClick={() => onPick(item.prompt)}
-          className="flex h-full flex-col items-start rounded-lg border border-outline bg-surface p-3.5 text-left transition-colors duration-fast hover:border-brand/50 hover:bg-surface-subtle/50 focus-visible:outline-2 focus-visible:outline-brand"
+          className="group flex items-stretch gap-3 rounded-lg px-3 py-2.5 text-left transition-[background-color,box-shadow,transform] duration-fast hover:bg-surface-subtle/80 hover:shadow-xs focus-visible:outline-2 focus-visible:outline-brand active:translate-y-px"
         >
-          <span className="text-pretty text-label font-semibold text-content">{item.title}</span>
-          <span className="mt-1 line-clamp-2 text-pretty text-caption text-content-muted">{item.description}</span>
+          <span
+            aria-hidden="true"
+            className="mt-1 w-0.5 shrink-0 self-stretch rounded-full bg-brand/35 transition-colors duration-fast group-hover:bg-brand"
+          />
+          <span className="min-w-0 flex-1">
+            <span className="block text-pretty text-label font-medium text-content">{item.title}</span>
+            <span className="mt-0.5 block line-clamp-1 text-pretty text-caption text-content-subtle">
+              {item.description}
+            </span>
+          </span>
         </button>
       ))}
     </div>

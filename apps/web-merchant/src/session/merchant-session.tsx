@@ -18,6 +18,7 @@ import type {
 } from '@lingshu/shared';
 import { hasAnyPermission, hasPermission } from '@lingshu/shared/permissions';
 import { toast } from '@lingshu/ui';
+import { merchantCreditApi } from '../api/credit-api';
 import { merchantSubscriptionApi } from '../api/subscription-api';
 import {
   clearStoredMerchantStoreId,
@@ -48,7 +49,8 @@ export interface MerchantTenantInfo {
   readonly frozenReason?: string | null;
   readonly planCode: PlanCode;
   readonly planName: string;
-  readonly creditBalance: number;
+  /** 实时净可用积分；auth/me 不含账本，登录后由 refreshCreditBalance 填充，未知时为 null */
+  readonly creditBalance: number | null;
   readonly telecomBalanceMicros: number;
   readonly entitlementKeys: readonly string[];
 }
@@ -72,6 +74,8 @@ export interface MerchantSessionValue {
   readonly currentStoreId: StoreId | null;
   readonly subscriptionView: MerchantSubscriptionViewDto | null;
   readonly refreshSubscription: () => Promise<void>;
+  /** 从积分账本刷新会话内 creditBalance（auth/me 不含实时余额） */
+  readonly refreshCreditBalance: () => Promise<void>;
   readonly pendingApprovalCount: number;
   readonly refreshPendingApprovalCount: () => Promise<void>;
   readonly kybPromptOpen: boolean;
@@ -151,7 +155,7 @@ function mapPayloadToState(payload: MerchantAuthPayload) {
       frozenReason: payload.tenant.frozenReason ?? null,
       planCode: (payload.tenant.planCode ?? (isTrial ? 'TRIAL' : 'PRO')) as PlanCode,
       planName: payload.tenant.planName ?? (isTrial ? '面试体验版' : '全能增长小队'),
-      creditBalance: 0,
+      creditBalance: null,
       telecomBalanceMicros: 0,
       entitlementKeys: DEFAULT_ENTITLEMENTS,
     },
@@ -413,6 +417,26 @@ export function MerchantSessionProvider(props: {
     }
   }, [hasOverride, props.initialOverride, remoteStatus, remoteUserRole]);
 
+  const refreshCreditBalance = useCallback(async () => {
+    if (hasOverride) return;
+    if (remoteStatus !== 'authenticated' || !remoteUserRole || !hasPermission(remoteUserRole, 'billing.view')) {
+      return;
+    }
+    try {
+      const summary = await merchantCreditApi.getSummary();
+      setRemoteTenant((prev) =>
+        prev
+          ? {
+              ...prev,
+              creditBalance: summary.signedNetAvailablePoints,
+            }
+          : prev,
+      );
+    } catch {
+      // 账本接口短暂失败时保留上次快照，避免误报「积分不足」
+    }
+  }, [hasOverride, remoteStatus, remoteUserRole]);
+
   useEffect(() => {
     if (hasOverride) return;
     if (remoteStatus !== 'authenticated' || !remoteUserRole) {
@@ -424,7 +448,8 @@ export function MerchantSessionProvider(props: {
       return;
     }
     void refreshSubscription();
-  }, [hasOverride, remoteStatus, remoteUserRole, remoteTenantId, refreshSubscription]);
+    void refreshCreditBalance();
+  }, [hasOverride, remoteStatus, remoteUserRole, remoteTenantId, refreshSubscription, refreshCreditBalance]);
 
   const subscriptionView = hasOverride
     ? (props.initialOverride?.subscriptionView ?? null)
@@ -460,6 +485,7 @@ export function MerchantSessionProvider(props: {
       currentStoreId,
       subscriptionView,
       refreshSubscription,
+      refreshCreditBalance,
       pendingApprovalCount: hasOverride
         ? (props.initialOverride?.pendingApprovalCount ?? 0)
         : approvalBadge.count,
@@ -483,6 +509,7 @@ export function MerchantSessionProvider(props: {
       currentStoreId,
       subscriptionView,
       refreshSubscription,
+      refreshCreditBalance,
       props.initialOverride?.pendingApprovalCount,
       approvalBadge.count,
       refreshPendingApprovalCount,

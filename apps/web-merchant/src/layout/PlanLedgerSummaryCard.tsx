@@ -30,7 +30,7 @@ export function PlanLedgerSummaryCard() {
 
   if (!user || !tenant) return null;
 
-  const displayPoints = liveNetPoints ?? tenant.creditBalance;
+  const displayPoints = liveNetPoints ?? tenant.creditBalance ?? 0;
   const telecomYuan = (tenant.telecomBalanceMicros / 1_000_000).toFixed(2);
   const livePlanCode = subscriptionView?.subscription.planCode ?? tenant.planCode;
   const livePlanName = PLAN_DISPLAY_NAMES[livePlanCode] ?? tenant.planName;

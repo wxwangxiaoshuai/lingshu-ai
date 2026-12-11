@@ -104,6 +104,24 @@ export const DEFAULT_SYSTEM_ROUTING_PROFILES: readonly SystemRoutingProfileSeedS
     totalTimeoutMs: 90_000,
     poolOverride: null,
   },
+  // Agent Runtime 预设默认 model_profile_key=chat.default；与 chat.general 同链，避免缺策略导致整轮失败
+  {
+    profileKey: 'chat.default',
+    displayName: '经营对话默认策略',
+    description: 'Agent Runtime 默认 Profile，路由链与 chat.general 对齐',
+    ownerModule: 'agent',
+    triggerDescription: 'Agent 预设未显式指定专用策略时命中',
+    requiredCapabilities: ['chat'],
+    routingMode: 'auto_tier',
+    fixedChainJson: [],
+    fastChainJson: ['llm.deepseek.deepseek-chat'],
+    proChainJson: ['llm.aliyun_bailian.qwen-max', 'llm.deepseek.deepseek-chat'],
+    autoTierRulesJson: { ...DEFAULT_AUTO_TIER_RULES },
+    defaultMaxOutputTokens: 4096,
+    attemptTimeoutMs: 45_000,
+    totalTimeoutMs: 90_000,
+    poolOverride: null,
+  },
 ];
 
 /**

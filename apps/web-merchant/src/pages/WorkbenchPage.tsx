@@ -8,6 +8,7 @@ import {
   Button,
   InlineCallout,
   Modal,
+  PulseStrip,
   StatusBadge,
   Text,
   WorkbenchHeader,
@@ -86,10 +87,21 @@ export function WorkbenchPage() {
         ? '您当前以只读权限查看该会话，无法发送新消息。'
         : null;
 
-  const pulseItems = useMemo<PulseStripItem[]>(() => {
-    const items: PulseStripItem[] = [];
+  /** 危险告警上移页头；软脉搏留在空态画布，避免切在输入舞台正中 */
+  const { headerPulseItems, canvasPulseItems } = useMemo(() => {
+    const header: PulseStripItem[] = [];
+    const canvas: PulseStripItem[] = [];
+    if (tenant?.isFrozen || (typeof tenant?.creditBalance === 'number' && tenant.creditBalance <= 0)) {
+      header.push({
+        id: 'credits_low',
+        tone: 'danger',
+        label: tenant.isFrozen ? '企业账户已冻结' : '算力积分不足',
+        actionLabel: '前往订阅与账本',
+        onClick: () => navigate('/settings/billing'),
+      });
+    }
     if (canApprove && pendingApprovalCount > 0) {
-      items.push({
+      canvas.push({
         id: 'pending_approvals',
         tone: 'warning',
         label: `有 ${pendingApprovalCount} 条业务操作待您拍板`,
@@ -99,7 +111,7 @@ export function WorkbenchPage() {
     }
     const runningSession = ctrl.sessions.find((s) => s.hasActiveRun);
     if (runningSession) {
-      items.push({
+      canvas.push({
         id: 'active_run',
         tone: 'info',
         label: `「${runningSession.title}」正在执行中`,
@@ -107,16 +119,7 @@ export function WorkbenchPage() {
         onClick: () => void ctrl.selectSession(runningSession.id),
       });
     }
-    if (tenant?.isFrozen || (tenant && tenant.creditBalance <= 0)) {
-      items.push({
-        id: 'credits_low',
-        tone: 'danger',
-        label: tenant.isFrozen ? '企业账户已冻结' : '算力积分不足',
-        actionLabel: '前往订阅与账本',
-        onClick: () => navigate('/settings/billing'),
-      });
-    }
-    return items;
+    return { headerPulseItems: header, canvasPulseItems: canvas };
   }, [canApprove, pendingApprovalCount, ctrl.sessions, ctrl.selectSession, tenant, navigate]);
 
   const a2uiAdapter = useMemo<LiquidActionHostAdapter>(
@@ -266,6 +269,12 @@ export function WorkbenchPage() {
           }
         />
 
+        {headerPulseItems.length > 0 ? (
+          <div className="shrink-0 px-4 py-2">
+            <PulseStrip items={headerPulseItems} density="compact" />
+          </div>
+        ) : null}
+
         {ctrl.activeSession ? (
           <>
             <WorkbenchMessageFeed
@@ -300,7 +309,7 @@ export function WorkbenchPage() {
             role={role}
             agentLabel={agentLabel}
             composerSlot={composerElement}
-            pulseItems={pulseItems}
+            pulseItems={canvasPulseItems}
             onPickStarter={(prompt) => ctrl.updateDraft((prev) => ({ ...prev, text: prompt }))}
           />
         )}

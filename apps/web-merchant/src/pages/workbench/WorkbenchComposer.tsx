@@ -247,16 +247,18 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
           onChange={(e) => props.onChange(e.target.value)}
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
-          placeholder="输入您的经营目标，输入 / 唤起专业技能，支持拖拽或粘贴图片/文档…"
+          placeholder="说出您的经营目标，输入 / 可唤起专业技能…"
+          className="border-0 bg-transparent px-1 py-1 shadow-none focus:border-transparent focus:ring-0"
         />
       }
       leadingSlot={
         <>
           <LocalFilePicker
+            variant="toolbar"
             accept={['image/jpeg', 'image/png', 'image/webp', '.pdf', '.docx', '.xlsx', '.csv', '.md', '.txt']}
             maxSizeBytes={20 * 1024 * 1024}
             disabled={uploading || props.attachments.length >= MAX_CHAT_ATTACHMENTS}
-            label={uploading ? '上传中…' : '上传附件'}
+            label={uploading ? '上传中…' : '附件'}
             onSelect={(file) => void uploadFiles([file])}
             onReject={(reason) => toast.warning(reason)}
           />
@@ -269,7 +271,7 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
             aria-pressed={props.thinkingMode === 'DEEP'}
           >
             <Brain className="h-3.5 w-3.5" aria-hidden="true" />
-            {props.thinkingMode === 'DEEP' ? '深度思考已开启' : '深度思考'}
+            深度思考
           </Button>
         </>
       }
@@ -294,7 +296,7 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
       }
       footerNotice={
         <Text size="label" tone="subtle">
-          Enter 发送 · Shift + Enter 换行 · 支持图片（≤10MB）与常见办公文档（≤20MB），单条最多 10 个
+          Enter 发送 · Shift+Enter 换行 · 可拖拽或粘贴附件
         </Text>
       }
     />

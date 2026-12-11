@@ -67,4 +67,12 @@ describe('LocalFilePicker', () => {
     fireEvent.click(screen.getByRole('button', { name: '移除文件 demo.csv' }));
     expect(onClear).toHaveBeenCalledTimes(1);
   });
+
+  it('toolbar 变体渲染为紧凑按钮且不展示虚线大区', () => {
+    const { container } = render(
+      <LocalFilePicker variant="toolbar" accept={['image/png']} label="附件" onSelect={vi.fn()} />,
+    );
+    expect(screen.getByRole('button', { name: '附件' })).toBeTruthy();
+    expect(container.querySelector('.border-dashed')).toBeNull();
+  });
 });

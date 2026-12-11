@@ -77,10 +77,10 @@ export function WorkbenchSidebarPanel(props: WorkbenchSidebarPanelProps) {
   }
 
   return (
-    <div className="flex h-full flex-col gap-3 p-3">
-      <Button type="button" variant="primary" size="md" onClick={props.onCreateNew} className="w-full justify-center">
+    <div className="flex h-full flex-col gap-2.5 p-3">
+      <Button type="button" variant="subtle" size="md" onClick={props.onCreateNew} className="w-full justify-center">
         <Plus className="h-4 w-4" aria-hidden="true" />
-        开启新对话
+        新对话
       </Button>
 
       <TextInput

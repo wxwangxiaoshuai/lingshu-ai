@@ -99,20 +99,30 @@ export function StepRail({
   }
 
   return (
-    <ol aria-label={label} className="ml-2 space-y-3.5 border-l border-hairline pl-4">
+    <ol aria-label={label} className="ml-1.5 space-y-3 border-l border-hairline pl-4">
       {steps.map((step) => (
-        <li key={step.id} aria-current={step.status === 'current' ? 'step' : undefined} className="relative text-body">
+        <li key={step.id} aria-current={step.status === 'current' ? 'step' : undefined} className="relative text-label">
           <span
             aria-hidden="true"
-            className={`absolute top-2 -left-[21px] size-2.5 rounded-full ${STEP_DOT_CLS[step.status]}`}
+            className={`absolute top-1.5 -left-[21px] size-2 rounded-full ${STEP_DOT_CLS[step.status]} ${
+              step.status === 'current' ? 'motion-safe:animate-pulse' : ''
+            }`}
           />
           <div className="flex flex-wrap items-center gap-2">
-            <span className={step.status === 'pending' ? 'font-medium text-content-muted' : 'font-medium text-content'}>
+            <span
+              className={
+                step.status === 'pending'
+                  ? 'font-medium text-content-muted'
+                  : step.status === 'current'
+                    ? 'font-semibold text-content'
+                    : 'font-medium text-content'
+              }
+            >
               {step.label}
             </span>
-            <span className={`text-label ${STEP_STATUS_CLS[step.status]}`}>{stepLabels[step.status]}</span>
+            <span className={`text-caption ${STEP_STATUS_CLS[step.status]}`}>{stepLabels[step.status]}</span>
           </div>
-          {step.detail && <p className="mt-0.5 text-label text-content-muted">{step.detail}</p>}
+          {step.detail && <p className="mt-0.5 text-caption text-content-muted">{step.detail}</p>}
         </li>
       ))}
     </ol>

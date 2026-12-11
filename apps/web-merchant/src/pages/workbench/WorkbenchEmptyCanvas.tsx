@@ -8,11 +8,12 @@ export interface WorkbenchEmptyCanvasProps {
   readonly role: MerchantRole;
   readonly agentLabel: string;
   readonly composerSlot: ReactNode;
+  /** 仅放 info / warning 等软脉搏；危险告警应走页头，避免切在画布中轴 */
   readonly pulseItems: readonly PulseStripItem[];
   readonly onPickStarter: (prompt: string) => void;
 }
 
-/** 工作台去 ERP 化液态首屏：动态问候 → 居中意图组装器 → 「此刻需关注」脉搏带 → 角色自适应意图启动器 */
+/** 工作台去 ERP 化液态首屏：轻问候 → 居中意图舞台 → 软脉搏 → 轻量意图启动条 */
 export function WorkbenchEmptyCanvas({
   userName,
   role,
@@ -25,22 +26,26 @@ export function WorkbenchEmptyCanvas({
   const starters = getRoleIntentStarters(role);
 
   return (
-    <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto px-4 py-10">
-      <div className="w-full max-w-[760px] space-y-6">
-        <div className="space-y-1.5 text-center">
+    <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto px-4 py-12">
+      <div className="flex w-full max-w-[680px] flex-col items-stretch">
+        <div className="mb-8 space-y-2 text-center">
           <Heading level={2}>{greeting}</Heading>
-          <Text tone="muted">
-            说出您的经营目标，{agentLabel}将为您拆解步骤、校验合规并协同数字员工完成。
+          <Text tone="muted" className="mx-auto max-w-[28rem]">
+            直接说出目标，{agentLabel}会拆解步骤并协同数字员工完成。
           </Text>
         </div>
 
-        <div>{composerSlot}</div>
+        <div className="mb-6">{composerSlot}</div>
 
-        <PulseStrip items={pulseItems} />
+        {pulseItems.length > 0 ? (
+          <div className="mb-7 flex justify-center">
+            <PulseStrip items={pulseItems} density="compact" />
+          </div>
+        ) : null}
 
-        <div className="space-y-2.5 pt-2">
-          <Text size="label" tone="muted">
-            快速开始
+        <div className="mt-2 space-y-2">
+          <Text size="label" tone="subtle" className="px-1">
+            或从这里开始
           </Text>
           <IntentStarterGrid items={starters} onPick={onPickStarter} />
         </div>
