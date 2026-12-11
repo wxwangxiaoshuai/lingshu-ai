@@ -188,6 +188,10 @@ Thumbs.db
 /.cursor/skills/my-render-design-html/assets/review-runtime.js
 /.cursor/skills/my-render-design-html/references/host-theme-init.md
 # <!-- my-ai-infra:end -->
+.agents/skills/ui-styling/
+.agents/skills/ui-ux-pro-max/
+.agents/skills/banner-design/
+.agents/skills/brand/
 
 # Shared UI consumption preview
 /apps/web-admin/dist-ui-preview/
