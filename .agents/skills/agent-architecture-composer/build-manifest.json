@@ -1,0 +1,6 @@
+{
+  "edition": "2026-09-22-preview",
+  "shared_core_sha256": "9c18e1b24da3158e92420044870645578050e85ef3408cafe0d33ebb61395528",
+  "node": ">=20",
+  "license": "Course preview; no open-source license granted"
+}
