@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Session 级双轨 SSE 实时流网关与商家端工作台升级（L4）</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#sec-arch">整体架构</a>
+        <a href="#sec-data">协议与数据结构</a>
+        <a href="#sec-flow">双轨数据流</a>
+        <a href="#sec-modules">模块与决策</a>
+        <a href="#sec-code">变更与核心代码</a>
+        <a href="#sec-summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">Session 级双轨 SSE 实时流网关与商家端工作台升级（L4）</h1>
+          <p class="hero-lead">彻底清除短命 runId Redis Stream 与 nextRunId 串流路径，以 PG 单调 seq 事实轨 + Redis Pub/Sub 预览轨实现永不过期追平、多端 100% 实时一致、大长会话 50 条窗口分页与工作台运行控制/异常核实原位闭环。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 560 220" width="100%" height="220" role="img" aria-label="Session 双轨 SSE 实时流架构示意图">
+              <defs>
+                <marker id="arr-brand" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--doc-brand, #1a66ff)"/>
+                </marker>
+                <marker id="arr-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--doc-muted, #64748b)"/>
+                </marker>
+              </defs>
+              <rect x="12" y="24" width="136" height="68" rx="10" fill="none" stroke="var(--doc-brand, #1a66ff)" stroke-width="1.6"/>
+              <text x="80" y="52" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text, #0f172a)">商家端 A / B</text>
+              <text x="80" y="72" text-anchor="middle" font-size="11" fill="var(--doc-muted, #64748b)">Last-Event-ID: seq</text>
+
+              <rect x="12" y="128" width="136" height="68" rx="10" fill="none" stroke="var(--doc-muted, #64748b)" stroke-width="1.4" stroke-dasharray="4 3"/>
+              <text x="80" y="156" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text, #0f172a)">工作台控制面</text>
+              <text x="80" y="176" text-anchor="middle" font-size="10.5" fill="var(--doc-muted, #64748b)">Steer / Queue / Reconcile</text>
+
+              <rect x="204" y="54" width="152" height="112" rx="12" fill="none" stroke="var(--doc-brand, #1a66ff)" stroke-width="1.8"/>
+              <text x="280" y="84" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text, #0f172a)">Session 双轨网关</text>
+              <text x="280" y="106" text-anchor="middle" font-size="11" fill="var(--doc-brand, #1a66ff)">共享 Hub · 1000 上限</text>
+              <text x="280" y="128" text-anchor="middle" font-size="10.5" fill="var(--doc-muted, #64748b)">缺口 &gt; 200 → snapshot.reset</text>
+              <text x="280" y="148" text-anchor="middle" font-size="10.5" fill="var(--doc-muted, #64748b)">缺口 ≤ 200 → PG seq 补齐</text>
+
+              <rect x="412" y="20" width="136" height="74" rx="10" fill="none" stroke="var(--doc-brand, #1a66ff)" stroke-width="1.6"/>
+              <text x="480" y="48" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--doc-text, #0f172a)">PG 事实轨 (SSOT)</text>
+              <text x="480" y="68" text-anchor="middle" font-size="10.5" fill="var(--doc-muted, #64748b)">agent_events · 带 id:seq</text>
+
+              <rect x="412" y="126" width="136" height="74" rx="10" fill="none" stroke="var(--doc-muted, #64748b)" stroke-width="1.5" stroke-dasharray="5 3"/>
+              <text x="480" y="154" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--doc-text, #0f172a)">Redis 预览轨</text>
+              <text x="480" y="174" text-anchor="middle" font-size="10.5" fill="var(--doc-muted, #64748b)">:live 内存广播 · 无 id</text>
+
+              <line x1="148" y1="58" x2="202" y2="86" stroke="var(--doc-brand, #1a66ff)" stroke-width="1.6" marker-end="url(#arr-brand)" marker-start="url(#arr-brand)"/>
+              <line x1="148" y1="162" x2="202" y2="136" stroke="var(--doc-muted, #64748b)" stroke-width="1.4" marker-end="url(#arr-muted)"/>
+              <line x1="356" y1="88" x2="410" y2="58" stroke="var(--doc-brand, #1a66ff)" stroke-width="1.6" marker-end="url(#arr-brand)" marker-start="url(#arr-brand)"/>
+              <line x1="356" y1="134" x2="410" y2="162" stroke="var(--doc-muted, #64748b)" stroke-width="1.4" stroke-dasharray="4 3" marker-start="url(#arr-muted)"/>
+            </svg>
+          </div>
+          <figcaption>事实轨以 PG 单调 seq 作为唯一真源与重连游标，预览轨仅走 Redis Pub/Sub 内存广播且不污染游标。</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="sec-arch">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>零 DDL 迁移，复用 PG 单一真源</strong>：直接复用既有的 <code>agent_sessions.last_event_seq</code>、<code>agent_events(tenant_id, session_id, seq)</code>、<code>agent_turns</code> 与 <code>agent_ledger_entries</code>，不新增表或迁移脚本。</li>
+            <li><strong>双轨严格解耦</strong>：事实事件（消息、Turn 状态、排队增删改、A2UI 卡片、审批/授权/核实终态）100% 落 PG <code>agent_events</code> 并输出 <code>id: &lt;seq&gt;</code>；预览增量（<code>thinking.delta</code> / <code>text.delta</code> / <code>tool.progress</code>）仅走 Redis Pub/Sub <code>:live</code> 广播，严禁写 PG 或输出 <code>id:</code> 行。</li>
+            <li><strong>零历史兼容包袱</strong>：一次性删除 <code>/runs/:runId/stream</code>、前端残留 <code>cancelRun</code>、<code>RedisKeys.agentRunStream*</code>、<code>consumeAgentRunSse</code>、<code>nextRunId</code>、<code>resumeRunId</code> 与 <code>activeRunId</code>。</li>
+            <li><strong>多租户隔离与 UI 防漂移</strong>：全链路显式必填 <code>tenantId</code>；工作台三组件沉淀在 <code>@lingshu/ui</code>，遵循三层 Token 零紫色、业务层仅布局类、工作台零抽屉与 A2UI 禁直调网络。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>Session 双轨 SSE 网关、控制面广播与商家端工作台整体架构</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart LR
+    accTitle: Session 双轨 SSE 整体架构
+    subgraph Client["商家端 /workbench"]
+        UI["WorkbenchPage + @lingshu/ui"]
+        CTRL["useWorkbenchController"]
+        SSE_C["consumeAgentSessionSse"]
+    end
+    subgraph API["apps/api"]
+        GW["agent-sse.gateway.ts"]
+        HUB["AgentSseStreamHub (1000 槽位)"]
+        SNAP["agent-session-snapshot.service.ts"]
+        CTRL_SVC["agent / turn-control / hitl / reconcile / oauth"]
+    end
+    subgraph Worker["apps/agent-worker &amp; job-worker"]
+        W_ENG["AgentRuntimeEngine + TurnPoller"]
+    end
+    subgraph Infra["PG 16 &amp; Redis 7"]
+        PG[("PG: agent_events / agent_turns / ledger")]
+        REDIS[("Redis Pub/Sub: :committed &amp; :live")]
+    end
+    UI &lt;--&gt; CTRL &lt;--&gt; SSE_C
+    SSE_C &lt;--&gt;|"SSE 事实 id:seq + 预览无 id"| GW
+    CTRL --&gt;|"REST 控制面 / 向上分页"| CTRL_SVC
+    GW --&gt; HUB
+    GW --&gt; SNAP --&gt; PG
+    GW --&gt;|"seq &gt; cursor 补读"| PG
+    CTRL_SVC --&gt;|"写事实事件"| PG
+    CTRL_SVC --&gt;|"publish :committed"| REDIS
+    W_ENG --&gt;|"commitMilestone"| PG
+    W_ENG --&gt;|"publish :committed &amp; :live"| REDIS
+    REDIS --&gt;|"单连接派发"| HUB</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-data">
+          <h2><span data-icon="database" aria-hidden="true"></span>双轨协议与数据结构</h2>
+          <p>本方案无新增数据库表，通过两类 <code>ignorable: true</code> 的事实事件（<code>turn/state_changed</code>、<code>card/state_updated</code>）统一驱动多端实时视图，同时对 LLM 上下文投影 100% 透明。</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>轨道 / 协议</th>
+                  <th>事件类型 / 端点</th>
+                  <th>SSE <code>id:</code></th>
+                  <th>核心载荷与约束</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>事实轨（PG SSOT）</strong></td>
+                  <td><code>snapshot.reset</code></td>
+                  <td><code>id: snapshotSeq</code></td>
+                  <td>首次建连或 <code>lastEventSeq - lastSeq &gt; 200</code> 触发；含最近 50 条投影消息、<code>activeTurn</code>、<code>queuedTurns</code>、<code>oldestSeq</code>、<code>hasEarlier</code></td>
+                </tr>
+                <tr>
+                  <td><strong>事实轨（PG SSOT）</strong></td>
+                  <td><code>message.committed</code> / <code>a2ui.surface</code> / <code>turn.state</code> / <code>card.state</code> / <code>compliance.annotate</code> / <code>error</code></td>
+                  <td><code>id: seq</code></td>
+                  <td>严格按 PG <code>agent_events.seq</code> 单调递增下发（合规源事件名为 <code>plugin:lingshu/compliance-annotate</code>，网关按原始 PG 行 <code>nextCursor</code> 推进）；前端维护 <code>lastCommittedSeq</code> 幂等去重</td>
+                </tr>
+                <tr>
+                  <td><strong>预览轨（Redis Pub/Sub）</strong></td>
+                  <td><code>thinking.delta</code> / <code>text.delta</code> / <code>tool.progress</code></td>
+                  <td><strong>无 <code>id:</code> 行</strong></td>
+                  <td>走 <code>ls:{tenantId}:agent:session:{sessionId}:live</code> 内存广播，不写 PG、断线不补、严禁污染 <code>Last-Event-ID</code></td>
+                </tr>
+                <tr>
+                  <td><strong>历史分页接口</strong></td>
+                  <td><code>GET /sessions/:id/messages?beforeSeq=&amp;limit=30</code></td>
+                  <td>—</td>
+                  <td>复用 <code>listRecentWindowBySession</code> 逆序窗口扫描，截断反转后弹出头部早于首条展示消息的附属事件并将 <code>oldestSeq</code> 严格对齐首条展示消息，上限 50 条</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>建连追平与多端实时同步流程</h2>
+          <p>网关严格执行「先订阅双频道 → 读 PG 追平或下发 <code>snapshot.reset</code> → 置 <code>liveReady = true</code> 放行预览帧」三步顺序，消除追平窗口漏帧与预览帧乱序插队；15s 心跳超时顺带执行一次 PG 游标兜底检查，防范 Redis 瞬断。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>Session 双轨 SSE 建连防竞态追平与多端实时同步时序</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+    accTitle: Session 双轨 SSE 建连与多端同步时序
+    participant A as 商家端 A
+    participant B as 商家端 B
+    participant GW as Session SSE 网关
+    participant PG as PostgreSQL 16
+    participant RD as Redis Pub/Sub
+
+    A-&gt;&gt;GW: GET /sessions/:id/stream (Last-Event-ID: 18)
+    GW-&gt;&gt;RD: 先订阅 :committed 与 :live（liveReady=false）
+    GW-&gt;&gt;PG: 查 last_event_seq (=25)
+    Note over GW,PG: 25 - 18 &lt;= 200，按 seq &gt; 18 顺序补读
+    PG--&gt;&gt;GW: 返回 seq 19..25 事实事件
+    GW--&gt;&gt;A: 下发 id:19..25 事实帧，置 liveReady=true
+    B-&gt;&gt;PG: 编辑排队项 / 暂停 / 异常核实裁决
+    PG--&gt;&gt;RD: 事务提交后 PUBLISH :committed (seq=26)
+    RD--&gt;&gt;GW: 唤醒已订阅的所有端
+    GW-&gt;&gt;PG: 按 seq &gt; 25 读 seq=26
+    GW--&gt;&gt;A: 推送 id:26 (turn.state / card.state)
+    GW--&gt;&gt;B: 推送 id:26 (双端 &lt;= 1s 一致)</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-modules">
+          <h2><span data-icon="module" aria-hidden="true"></span>核心模块职责与关键决策</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>关键决策</th>
+                  <th>推荐方案</th>
+                  <th>代价与备选</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>控制面多端同步</strong></td>
+                  <td><code>turn/state_changed</code> 与 <code>card/state_updated</code> 以 <code>ignorable: true</code> 写入 PG <code>agent_events</code> 并广播 <code>:committed</code></td>
+                  <td>每次写控制面多 1 行轻量事件（&lt; 500B）；避免纯 Pub/Sub 断线丢状态导致双端分叉</td>
+                </tr>
+                <tr>
+                  <td><strong>50 条窗口共享投影器与防双卡</strong></td>
+                  <td>抽离 <code>agent-session-snapshot.service.ts</code> 统一服务详情、<code>snapshot.reset</code> 与 <code>beforeSeq</code> 上翻；<code>projectDisplayMessages</code> 补齐 <code>a2ui/surface</code> 投影并按 <code>reconcile_${entryId}</code> 原位覆写防双卡；<code>resultJson</code> 落盘 <code>reconcileDecision</code> / <code>reconcileDecidedBy</code> 还原终态与操作人</td>
+                  <td>零 DDL 迁移；逆序窗口分页弹出头部孤立附属事件，避免边界消息与卡片/批注拆散</td>
+                </tr>
+                <tr>
+                  <td><strong>异常核实卡权限与防漂移</strong></td>
+                  <td><code>ManualReconcileCard</code> 经 <code>BusinessCardHost</code> 的 <code>ctx.dispatch</code> 走白名单 <code>DIRECT_API: turn.reconcile_decide</code>，仅「放弃任务」弹居中 <code>AlertDialog</code></td>
+                  <td><code>directApiHandlers</code> 透传 <code>{ idempotencyKey }</code>；后端按 <code>turn.triggeredBy</code> 精确注入单卡 <code>canDecide</code>，严禁用全局审批权限替代</td>
+                </tr>
+                <tr>
+                  <td><strong>防串流与 409 收敛</strong></td>
+                  <td>切会话 / 切店瞬间 <code>AbortController.abort()</code> 清空预览缓冲；排队编辑 409 收起编辑态，异常核实 409 原地收敛终态</td>
+                  <td>前端需严格维护 <code>lastCommittedSeqRef</code> 与 <code>rAF</code> 批合并缓冲生命周期</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件与核心代码设计</h2>
+          <p>完整代码骨架见同目录 <code>CODE_DESIGN.md</code>。以下为跨 5 个子系统的主要文件变更范围与代表性拟议代码：</p>
+          <pre><code class="language-diff">! packages/shared/src/tenant.ts                                # 删 agentRunStream*，增 agentSessionCommittedChannel / LiveChannel
+! packages/shared/src/realtime.ts                              # 升级双轨 SseEventType 与 formatCommitted / formatPreview，删 nextRunId
+! packages/shared/src/agent.ts &amp; agent-durable.ts &amp; a2ui-catalog.ts # 删 activeRunId，增快照/分页 DTO 与 ManualReconcileCardProps.canDecide
+! packages/db/src/repositories/agent-event.repo.ts             # 增 listRecentWindowBySession（逆序窗口分页 + 弹出头部孤立附属事件）
+! packages/db/src/repositories/agent-turn.repo.ts &amp; ledger.ts  # 增 listQueuedByThread / findActiveWithWaitMetaBySession / listReconcileEntriesBySession
+! packages/agent-runtime/src/core/session-format.ts            # projectDisplayMessages 补齐 a2ui/surface 与 manual_reconcile 同卡覆盖去重
+! packages/agent-runtime/src/coordination/redis-coordinator.ts # 删 appendStreamEvent / refreshStreamTtl，增 publishSessionCommitted / LivePreview
+! packages/agent-runtime/src/adapters/executor-facade.ts       # createStreamSink 仅发 :live 预览帧
+! apps/agent-worker/src/turn-poller.ts                         # 拿槽后写 RUNNING 并补齐挂起/失败/POISON_FAILED 的 turn/state_changed + :committed
+! apps/job-worker/src/handlers/agent-wait-deadline-sweep.handler.ts # 补齐 CANCELLING→WAITING 与 3 类超时事实事件 + resultJson.reconcileDecision
++ apps/api/src/modules/agent/agent-session-snapshot.service.ts # 共享 50 条窗口快照投影 + manual_reconcile 终态与单卡 canDecide 合并
+! apps/api/src/modules/agent/agent-sse-hub.ts                  # 升级共享 Pub/Sub Hub 支持载荷派发
+! apps/api/src/modules/agent/agent-sse.gateway.ts              # 重写为 Session 双轨 SSE 网关（按原始 PG seq 推进 cursor）
+! apps/api/src/modules/agent/merchant-agent.routes.ts          # 增 /sessions/:id/stream 与 /messages，删 /runs/:runId/stream
+! packages/ui/src/ai/liquid-action-button.tsx                  # directApiHandlers 透传 { idempotencyKey }，删 resumeRunId
++ packages/ui/src/ai/manual-reconcile-card.tsx                 # L4 异常核实卡（ctx.dispatch DIRECT_API + AlertDialog + tone="orange"）
++ packages/ui/src/ai/workbench-turn-control-bar.tsx            # 单行运行态控制条
++ packages/ui/src/ai/workbench-queue-strip.tsx                 # 排队队列原位编辑/撤回条
+! apps/web-merchant/src/api/sse-stream.ts &amp; agent-api.ts       # 重写 consumeAgentSessionSse，删 cancelRun / activeRunId
+! apps/web-merchant/src/pages/workbench/useWorkbenchController.ts # Session 长连接状态机 + lastCommittedSeq 去重 + rAF 批合并
+! apps/api/test/agent-*.pg-redis.integration.test.ts           # 迁移 3 个旧集成测试文件移除 agentRunStream / activeRunId 依赖</code></pre>
+
+          <pre><code class="language-typescript">// 拟议代码：apps/api/src/modules/agent/agent-sse.gateway.ts（核心防竞态双轨主循环）
+const committedSub = await deps.hub.subscribeChannel(committedChannel);
+const unsubscribeLive = await deps.hub.subscribeChannelPayload(liveChannel, (raw) =&gt; {
+  if (!liveReady || closed || deps.reply.raw.writableEnded) return;
+  const frame = JSON.parse(raw) as SessionLivePreviewFrame;
+  deps.reply.raw.write(SseEvent.formatPreview(frame)); // 严禁输出 id: 行
+});
+
+const highWaterSeq = await deps.loadLastEventSeq();
+let cursor = 0;
+if (lastSeq === null || highWaterSeq - lastSeq &gt; AGENT_SSE_INVARIANTS.SNAPSHOT_GAP_THRESHOLD) {
+  const snapshot = await deps.loadSnapshot();
+  deps.reply.raw.write(SseEvent.formatCommitted(snapshot.snapshotSeq, 'snapshot.reset', snapshot));
+  cursor = snapshot.snapshotSeq;
+} else {
+  cursor = lastSeq;
+}
+cursor = await flushCommittedFromPg(deps, cursor, () =&gt; closed);
+liveReady = true; // 追平完毕后开启预览轨实时透传</code></pre>
+        </section>
+
+        <section id="sec-summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案在不新增数据库迁移的前提下，将实时流底座从短命 <code>runId</code> Redis Stream 彻底切换为 Session 级双轨 SSE（PG <code>seq</code> 事实追平/<code>snapshot.reset</code> + Redis Pub/Sub 预览广播），并通过 <code>ignorable: true</code> 事实事件打通全链路多端实时同步。配套沉淀 3 个 <code>@lingshu/ui</code> 工作台组件并同步清零全仓旧 <code>runId</code> / <code>resumeRunId</code> 路径，上线顺序为先 <code>agent-worker</code> / <code>job-worker</code>、再 <code>api</code>、最后 <code>web-merchant</code> / <code>web-admin</code>。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

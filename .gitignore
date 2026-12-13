@@ -198,7 +198,7 @@ Thumbs.db
 /apps/web-admin/dist-ui-preview/
 
 # Track all project skill sources and shared tool links across machines
-!/.agents/rules/
+!/.agents/rules/xx
 !/.agents/rules/**
 !/.agents/skills/
 !/.agents/skills/**

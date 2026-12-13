@@ -19,8 +19,16 @@
 
 ## 关键决策
 
-待补充。
+- **运行中发送框双模式**：存在活跃 Turn 时默认回车 = **排入下一条队列**（`SEPARATE_QUEUE`），输入框旁提供轻量切换「插入纠偏（Steer）」，提交一次后自动复位。
+- **大长会话与 `snapshot.reset` 边界**：`snapshot.reset` 缺口阈值锁定 **200 条**；首次建连或触发 `snapshot.reset` 下发**最近 50 条**投影消息 + 活跃/排队 Turn + 未决等待项 + `hasEarlier`/`oldestSeq`，向上滚顶按 `beforeSeq` 分页加载。
+- **非人工等待态与 `CANCELLING` 呈现**：复用竖向步骤轨（`StepRail`）+ 原位轻状态胶囊与输入框上方单行运行态控制条（空闲时完全隐藏），严禁堆砌后台任务栏或工作台抽屉。
+- **异常核实卡（`ManualReconcileCard`）误操作防护与防漂移**：归属 `lingshu.business`，走白名单 `DIRECT_API: turn.reconcile_decide`；仅「放弃任务」触发轻量 `AlertDialog` 二次确认，其余两项单步提交并原地收敛；`personalOnly=true` 且非本人只读禁用。
+- **多端全量实时同步与零历史兼容债**：同一会话多端通过 Session 级双轨 SSE 实时同步消息、排队增删改、运行态控制与卡片终态；彻底删除 `/runs/:runId/stream`、`/runs/:runId/cancel`、`consumeAgentRunSse`、`nextRunId` 与 `resumeRunId`。
 
 ## 上下文索引
 
 - [素材索引](context/_INDEX.md)
+- [产品需求规格（PRD，有效需求与 AC 唯一维护源）](spec/PRD.md)
+- [商家端工作台交互原型（静态 HTML）](spec/prototype/index.html)
+- [技术设计方案（TECH_DESIGN）](design/TECH_DESIGN.md) | [HTML 审阅版](design/TECH_DESIGN.html)
+- [供评审代码设计（CODE_DESIGN）](design/CODE_DESIGN.md)
