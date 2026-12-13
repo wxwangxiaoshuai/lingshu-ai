@@ -380,15 +380,19 @@ const PlaygroundModerationBodySchema = z
     message: '请选择一种图片来源',
   });
 
+const JevOptionItemSchema = z.object({
+  key: z.string().trim().min(1).max(32),
+  label: z.string().trim().min(1).max(64),
+  description: z.string().trim().max(200).optional(),
+});
+
 const PlaygroundJevBodySchema = z.object({
   target: ModelTargetSchema,
-  primitive: z.enum(['choice', 'noul', 'score']).default('choice'),
+  primitive: z.enum(['choice', 'noul', 'score']).default('noul'),
   prompt: z.string().trim().min(1).max(10_000),
-  options: z
-    .array(z.object({ key: z.string().min(1), label: z.string().min(1) }))
-    .min(2)
-    .max(10)
-    .optional(),
+  systemPrompt: z.string().trim().max(2_000).optional(),
+  options: z.array(JevOptionItemSchema).min(2).max(26).optional(),
+  criteria: z.array(JevOptionItemSchema).min(2).max(26).optional(),
 });
 
 const RemoveBackupQuerySchema = z.object({
@@ -742,6 +746,7 @@ export function registerAdminModelGatewayRoutes(
         target: body.target,
         idempotencyKey: `pg_jev:${ctx.traceId}`,
         prompt: body.prompt,
+        ...(body.systemPrompt ? { systemPrompt: body.systemPrompt } : {}),
       });
       return ApiResult.ok(res, req.traceId);
     }
@@ -750,6 +755,8 @@ export function registerAdminModelGatewayRoutes(
         target: body.target,
         idempotencyKey: `pg_jev:${ctx.traceId}`,
         prompt: body.prompt,
+        ...(body.systemPrompt ? { systemPrompt: body.systemPrompt } : {}),
+        ...(body.criteria ? { criteria: body.criteria } : {}),
       });
       return ApiResult.ok(res, req.traceId);
     }
@@ -757,6 +764,7 @@ export function registerAdminModelGatewayRoutes(
       target: body.target,
       idempotencyKey: `pg_jev:${ctx.traceId}`,
       prompt: body.prompt,
+      ...(body.systemPrompt ? { systemPrompt: body.systemPrompt } : {}),
       options: body.options ?? [
         { key: 'A', label: '选项 A' },
         { key: 'B', label: '选项 B' },

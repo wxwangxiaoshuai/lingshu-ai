@@ -234,4 +234,66 @@ describe('963 model-policy-contract 纯函数引擎', () => {
     });
     expect(bridgeImpact.verdict).toBe('BLOCKED');
   });
+
+  it('BR-03 / AC-04(D)：轻量裁决策略拒绝挂载 thinkingMode === always_on 的大模型', () => {
+    const jevDedicated = makeAsset({
+      modelKey: 'jev.vllm.bge',
+      displayName: 'BGE 裁决小模型',
+      modelType: 'jev',
+      capabilities: ['jev'],
+      thinkingMode: 'none',
+    });
+    const llmToggle = makeAsset({
+      modelKey: 'llm.ds.chat',
+      displayName: 'DeepSeek 对话',
+      modelType: 'llm',
+      capabilities: ['chat', 'logprobs', 'jev'],
+      thinkingMode: 'toggleable',
+    });
+    const llmAlwaysOn = makeAsset({
+      modelKey: 'llm.ds.r1',
+      displayName: 'DeepSeek 深度思考',
+      modelType: 'llm',
+      capabilities: ['chat', 'reasoning', 'jev'],
+      thinkingMode: 'always_on',
+    });
+
+    const jevProfile = makeProfile({
+      profileKey: SYSTEM_ROUTING_PROFILE_KEYS.JEV_DEFAULT,
+      profileType: 'system',
+      requiredCapabilities: ['jev'],
+      modalityPolicyJson: null,
+      thinkingPolicy: 'off',
+      routingMode: 'fixed',
+      fixedChainJson: ['jev.vllm.bge', 'llm.ds.chat'],
+    });
+    const assets = new Map([jevDedicated, llmToggle, llmAlwaysOn].map((a) => [a.modelKey, a]));
+    const profiles = new Map([[jevProfile.profileKey, jevProfile]]);
+
+    expect(evaluateRoutingProfileContract(jevProfile, assets, profiles).valid).toBe(true);
+
+    const invalidProfile = makeProfile({
+      ...jevProfile,
+      fixedChainJson: ['jev.vllm.bge', 'llm.ds.r1'],
+    });
+    const res = evaluateRoutingProfileContract(invalidProfile, assets, profiles);
+    expect(res.valid).toBe(false);
+    expect(res.violations).toEqual([
+      expect.objectContaining({
+        code: 'THINKING_POLICY_MISMATCH',
+        chain: 'fixed',
+        modelKey: 'llm.ds.r1',
+      }),
+    ]);
+
+    const filtered = filterCandidateModelsForChain({
+      profile: jevProfile,
+      chain: 'fixed',
+      assets: [jevDedicated, llmToggle, llmAlwaysOn],
+    });
+    expect(filtered.eligible.map((m) => m.modelKey)).toEqual(['jev.vllm.bge', 'llm.ds.chat']);
+    expect(filtered.ineligible).toHaveLength(1);
+    expect(filtered.ineligible[0]?.model.modelKey).toBe('llm.ds.r1');
+    expect(filtered.ineligible[0]?.reasons[0]).toContain('始终开启深度思考');
+  });
 });

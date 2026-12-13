@@ -3,12 +3,15 @@ import {
   IdFactory,
   PLATFORM_TENANT_ID,
   createLogger,
+  type JevEngineTier,
   type JsonRepairLevel,
+  type MeteringUsageInput,
   type ModelAttemptTrace,
   type ModelBillingMode,
   type ModelInvocationLogId,
   type ModelInvocationStatus,
   type ModelTarget,
+  type PricingMeterMode,
   type TenantContext,
 } from '@lingshu/shared';
 import {
@@ -56,15 +59,18 @@ export interface PipelineDeps {
 export interface SyncAttemptOutcome<T> {
   readonly data: T;
   readonly usage: NormalizedTokenUsage;
+  readonly flatUnits?: number;
   readonly outputChars: number;
   readonly responseSummary: string;
   readonly jsonRepairLevel?: JsonRepairLevel;
   readonly jevCalibrated?: boolean;
+  readonly jevEngineTier?: JevEngineTier;
 }
 
 interface ActiveHoldState {
   readonly holdId: string;
   readonly modelKey: string;
+  readonly meterMode?: PricingMeterMode;
   readonly freeOnFailure: boolean;
 }
 
@@ -82,20 +88,24 @@ export async function recordObservationSafely(
   }
 }
 
+function toDefaultLlmUsage(usage: NormalizedTokenUsage): MeteringUsageInput {
+  return {
+    mode: 'LLM_TOKEN',
+    inputUncachedTokens: usage.inputUncachedTokens,
+    inputCachedTokens: usage.inputCachedTokens,
+    cacheWriteTokens: usage.cacheWriteTokens,
+    outputTokens: usage.outputTokens,
+  };
+}
+
 async function settlePlatformCostOnly(
   billingPort: ModelBillingPort,
   modelKey: string,
-  usage: NormalizedTokenUsage,
+  actualUsage: MeteringUsageInput,
 ): Promise<{ readonly ledgerId?: string; readonly actualPoints: number; readonly costCnyMicros: number; readonly costUnpriced: boolean }> {
   const res = await billingPort.calculatePlatformCost({
     meterKey: modelKey,
-    actualUsage: {
-      mode: 'LLM_TOKEN',
-      inputUncachedTokens: usage.inputUncachedTokens,
-      inputCachedTokens: usage.inputCachedTokens,
-      cacheWriteTokens: usage.cacheWriteTokens,
-      outputTokens: usage.outputTokens,
-    },
+    actualUsage,
   });
   if (!res) {
     return { actualPoints: 0, costCnyMicros: 0, costUnpriced: true };
@@ -127,14 +137,23 @@ export async function cleanupUnsettledHold(input: {
   readonly estimatedInputTokens: number;
   readonly aborted: boolean;
   readonly modelKey?: string;
+  readonly meterMode?: PricingMeterMode;
   /** 965：候选级仅记成本标识（含 PLATFORM_TENANT_ID 与 PLATFORM_ABSORBED） */
   readonly isCostOnly?: boolean;
 }): Promise<FallbackSettlementResult> {
   const { activeHold } = input;
+  const mode: PricingMeterMode = activeHold?.meterMode ?? input.meterMode ?? 'LLM_TOKEN';
+  const buildActualFromUsage = (usage: NormalizedTokenUsage): MeteringUsageInput =>
+    mode === 'FLAT_UNIT' ? { mode: 'FLAT_UNIT', quantity: 1 } : toDefaultLlmUsage(usage);
+
   if (!activeHold) {
     // 平台租户或 PLATFORM_ABSORBED（COST_ONLY）若已有真实用量仍需核算真实采购成本
     if ((input.isCostOnly || input.ctx.tenantId === PLATFORM_TENANT_ID) && input.producedUsage && input.modelKey) {
-      const costRes = await settlePlatformCostOnly(input.billingPort, input.modelKey, input.producedUsage).catch(() => null);
+      const costRes = await settlePlatformCostOnly(
+        input.billingPort,
+        input.modelKey,
+        buildActualFromUsage(input.producedUsage),
+      ).catch(() => null);
       if (costRes) {
         return {
           ledgerId: null,
@@ -174,13 +193,7 @@ export async function cleanupUnsettledHold(input: {
     const settled = await input.billingPort
       .settleCommit(input.ctx, {
         holdId: activeHold.holdId,
-        actualUsage: {
-          mode: 'LLM_TOKEN',
-          inputUncachedTokens: input.producedUsage.inputUncachedTokens,
-          inputCachedTokens: input.producedUsage.inputCachedTokens,
-          cacheWriteTokens: input.producedUsage.cacheWriteTokens,
-          outputTokens: input.producedUsage.outputTokens,
-        },
+        actualUsage: buildActualFromUsage(input.producedUsage),
       })
       .catch((e) => {
         logger.warn({ traceId: input.ctx.traceId, err: e }, '真实用量兜底结算失败');
@@ -209,16 +222,20 @@ export async function cleanupUnsettledHold(input: {
   }
 
   const estOutputTokens = Math.max(1, Math.ceil(input.producedOutputChars / 2));
+  const fallbackActualUsage: MeteringUsageInput =
+    mode === 'FLAT_UNIT'
+      ? { mode: 'FLAT_UNIT', quantity: 1 }
+      : {
+          mode: 'LLM_TOKEN',
+          inputUncachedTokens: input.estimatedInputTokens,
+          inputCachedTokens: 0,
+          cacheWriteTokens: 0,
+          outputTokens: estOutputTokens,
+        };
   const settled = await input.billingPort
     .settleCommit(input.ctx, {
       holdId: activeHold.holdId,
-      actualUsage: {
-        mode: 'LLM_TOKEN',
-        inputUncachedTokens: input.estimatedInputTokens,
-        inputCachedTokens: 0,
-        cacheWriteTokens: 0,
-        outputTokens: estOutputTokens,
-      },
+      actualUsage: fallbackActualUsage,
     })
     .catch((e) => {
       logger.warn({ traceId: input.ctx.traceId, err: e }, '保守字符估算兜底结算失败');
@@ -258,6 +275,17 @@ export async function executeSyncWithGovernance<T>(
     readonly guardMode?: 'enforce' | 'bypass_for_compliance';
     readonly billingContext?: SubCallBillingContext;
     readonly signal?: AbortSignal;
+    /** 候选前置校验钩子（位于查计价/建 Hold 之前，返回 skip 时顺延且不计熔断） */
+    readonly beforeCandidate?: (
+      candidate: ResolvedModelCandidate,
+    ) => { readonly skip: true; readonly status: 'SKIPPED_CAPABILITY_LIMIT'; readonly reason: string } | null;
+    /** 计费模式自适应用量构造器（缺省回落 LLM_TOKEN，向后兼容 chat.invoke） */
+    readonly resolveBillingUsage?: (input: {
+      readonly meterMode: PricingMeterMode;
+      readonly candidate: ResolvedModelCandidate;
+      readonly phase: 'estimate' | 'actual';
+      readonly outcome?: SyncAttemptOutcome<T>;
+    }) => MeteringUsageInput;
     readonly executeAttempt: (
       candidate: ResolvedModelCandidate,
       attemptSignal: AbortSignal,
@@ -299,25 +327,21 @@ export async function executeSyncWithGovernance<T>(
 
   let activeHold: ActiveHoldState | null = null;
   let lastAttemptCostOnly = isPlatform;
+  let lastCandidateMeterMode: PricingMeterMode = 'LLM_TOKEN';
   let producedOutputChars = 0;
   let producedUsage: NormalizedTokenUsage | null = null;
   let lastCandidate: ResolvedModelCandidate = plan.candidates[0]!;
   let lastRepairLevel: JsonRepairLevel | undefined;
   let lastJevCalibrated: boolean | undefined;
+  let lastJevEngineTier: JevEngineTier | undefined;
   let lastErrorCode: string | null = null;
   let finalStatus: ModelInvocationStatus = 'FAILED';
+  let inputGuardChecked = false;
   const attempts: ModelAttemptTrace[] = [];
   const plainReqJson = { messages: params.messages, ...(params.tools ? { tools: params.tools } : {}) };
   const redactedReq = JSON.stringify(plainReqJson);
 
   try {
-    if (params.guardMode !== 'bypass_for_compliance' && deps.inputGuard) {
-      const plainText = params.messages
-        .map((m) => (typeof m.content === 'string' ? m.content : m.content.map((p) => (p.type === 'text' ? p.text : '')).join(' ')))
-        .join('\n');
-      await deps.inputGuard.checkInput(params.ctx, plainText);
-    }
-
     let lastError: AppError | null = null;
 
     for (let idx = 0; idx < plan.candidates.length; idx++) {
@@ -340,9 +364,34 @@ export async function executeSyncWithGovernance<T>(
         });
       }
 
+      // 候选前置校验（在查计价/建 Hold 之前，避免无意义 Redis/PG 往返；BR-05 全链跳过返回 422）
+      const skipDecision = params.beforeCandidate?.(candidate) ?? null;
+      if (skipDecision?.skip) {
+        attempts.push({
+          attempt: idx + 1,
+          modelKey: candidate.modelKey,
+          protocol: candidate.provider.protocol,
+          status: skipDecision.status,
+          reason: skipDecision.reason,
+        });
+        if (!lastError) {
+          lastError = AppError.of({
+            code: 'VALIDATION_FAILED',
+            httpStatus: 422,
+            message: skipDecision.reason,
+          });
+          lastErrorCode = 'VALIDATION_FAILED';
+        }
+        continue;
+      }
+
+      // 统一查询当前候选 meterPolicy（含 PLATFORM_TENANT_ID，用于准确识别 FLAT_UNIT 成本核算）
+      const meterPolicy = await deps.billingPort.getActiveMeterPolicy(candidate.modelKey);
+      const candidateMeterMode: PricingMeterMode = meterPolicy.mode ?? 'LLM_TOKEN';
+      lastCandidateMeterMode = candidateMeterMode;
+
       let isCandidateCostOnly = isPlatform;
       if (!isPlatform) {
-        const meterPolicy = await deps.billingPort.getActiveMeterPolicy(candidate.modelKey);
         if (!meterPolicy.active) {
           lastError = AppError.of({
             code: 'MODEL_METER_INACTIVE',
@@ -384,28 +433,45 @@ export async function executeSyncWithGovernance<T>(
           }
           if (!activeHold) {
             const subIdemKey = `${params.idempotencyKey}:a${idx + 1}:${candidate.modelKey}`;
+            const estimatedUsage: MeteringUsageInput = params.resolveBillingUsage
+              ? params.resolveBillingUsage({
+                  meterMode: candidateMeterMode,
+                  candidate,
+                  phase: 'estimate',
+                })
+              : {
+                  mode: 'LLM_TOKEN',
+                  inputUncachedTokens: plan.estimatedInputTokens,
+                  inputCachedTokens: 0,
+                  cacheWriteTokens: 0,
+                  outputTokens: Math.max(
+                    RUNTIME_HARD_CAPS.minOutputTokensForHoldFloor,
+                    candidate.mergedParams.maxOutputTokens,
+                  ),
+                };
             const held = await deps.billingPort.estimateAndHold(params.ctx, {
               meterKey: candidate.modelKey,
               idempotencyKey: subIdemKey,
-              estimatedUsage: {
-                mode: 'LLM_TOKEN',
-                inputUncachedTokens: plan.estimatedInputTokens,
-                inputCachedTokens: 0,
-                cacheWriteTokens: 0,
-                outputTokens: Math.max(
-                  RUNTIME_HARD_CAPS.minOutputTokensForHoldFloor,
-                  candidate.mergedParams.maxOutputTokens,
-                ),
-              },
+              estimatedUsage,
               bizRefId: invocationId,
             });
             activeHold = {
               holdId: held.holdId,
               modelKey: candidate.modelKey,
+              meterMode: candidateMeterMode,
               freeOnFailure: meterPolicy.freeOnFailure,
             };
           }
         }
+      }
+
+      // 独立标志保证 inputGuard 在余额预检后、首次外调前恰好执行一次（覆盖 PLATFORM_ABSORBED 与 AGGREGATED_SUB_CALL）
+      if (!inputGuardChecked && params.guardMode !== 'bypass_for_compliance' && deps.inputGuard) {
+        inputGuardChecked = true;
+        const plainText = params.messages
+          .map((m) => (typeof m.content === 'string' ? m.content : m.content.map((p) => (p.type === 'text' ? p.text : '')).join(' ')))
+          .join('\n');
+        await deps.inputGuard.checkInput(params.ctx, plainText);
       }
 
       lastAttemptCostOnly = isCandidateCostOnly;
@@ -419,16 +485,18 @@ export async function executeSyncWithGovernance<T>(
         producedUsage = outcome.usage;
         lastRepairLevel = outcome.jsonRepairLevel;
         lastJevCalibrated = outcome.jevCalibrated;
+        lastJevEngineTier = outcome.jevEngineTier;
         await deps.circuitBreaker.recordSuccess(candidate.modelKey);
 
         const holdIdForLog = activeHold?.holdId ?? null;
-        const actualLlmUsage = {
-          mode: 'LLM_TOKEN' as const,
-          inputUncachedTokens: outcome.usage.inputUncachedTokens,
-          inputCachedTokens: outcome.usage.inputCachedTokens,
-          cacheWriteTokens: outcome.usage.cacheWriteTokens,
-          outputTokens: outcome.usage.outputTokens,
-        };
+        const actualUsage: MeteringUsageInput = params.resolveBillingUsage
+          ? params.resolveBillingUsage({
+              meterMode: candidateMeterMode,
+              candidate,
+              phase: 'actual',
+              outcome,
+            })
+          : toDefaultLlmUsage(outcome.usage);
         let billingRes: {
           readonly ledgerId?: string;
           readonly actualPoints: number;
@@ -443,12 +511,12 @@ export async function executeSyncWithGovernance<T>(
               ? 'AGGREGATED_SUB_CALL'
               : 'CREDIT_HOLD_COMMIT';
         if (isCandidateCostOnly && !isAggregated) {
-          billingRes = await settlePlatformCostOnly(deps.billingPort, candidate.modelKey, outcome.usage);
+          billingRes = await settlePlatformCostOnly(deps.billingPort, candidate.modelKey, actualUsage);
           billingSummary = { billingMode: 'COST_ONLY', points: 0, costCnyMicros: billingRes.costCnyMicros };
         } else if (isAggregated) {
           const subCalc = await deps.billingPort.calculateSubCallMetering(params.ctx, {
             meterKey: candidate.modelKey,
-            actualUsage: actualLlmUsage,
+            actualUsage,
           });
           billingRes = { actualPoints: 0, costCnyMicros: subCalc.costCnyMicros, costUnpriced: false };
           billingSummary = {
@@ -459,7 +527,7 @@ export async function executeSyncWithGovernance<T>(
         } else {
           const committed = await deps.billingPort.settleCommit(params.ctx, {
             holdId: activeHold!.holdId,
-            actualUsage: actualLlmUsage,
+            actualUsage,
           });
           billingRes = { ...committed, costUnpriced: false };
           billingSummary = {
@@ -510,6 +578,7 @@ export async function executeSyncWithGovernance<T>(
           costUnpriced: billingRes.costUnpriced,
           jsonRepairLevel: outcome.jsonRepairLevel ?? null,
           jevCalibrated: outcome.jevCalibrated ?? null,
+          jevEngineTier: outcome.jevEngineTier ?? null,
           redactedRequestBody: redactedReq,
           redactedResponseBody: outcome.responseSummary,
           requestPayloadJson: plainReqJson as unknown as Record<string, unknown>,
@@ -532,6 +601,7 @@ export async function executeSyncWithGovernance<T>(
             chargedPoints: billingRes.actualPoints,
             costCnyMicros: billingRes.costCnyMicros,
             jsonRepairLevel: outcome.jsonRepairLevel,
+            ...(outcome.jevEngineTier ? { jevEngineTier: outcome.jevEngineTier } : {}),
             attempts,
           },
           billingSummary,
@@ -589,6 +659,7 @@ export async function executeSyncWithGovernance<T>(
         estimatedInputTokens: plan.estimatedInputTokens,
         aborted: Boolean(params.signal?.aborted),
         modelKey: lastCandidate.modelKey,
+        meterMode: lastCandidateMeterMode,
         isCostOnly: lastAttemptCostOnly && !isAggregated,
       });
 
@@ -624,6 +695,7 @@ export async function executeSyncWithGovernance<T>(
         costUnpriced: cleanupSettlement.costUnpriced,
         jsonRepairLevel: lastRepairLevel ?? null,
         jevCalibrated: lastJevCalibrated ?? null,
+        jevEngineTier: lastJevEngineTier ?? null,
         redactedRequestBody: redactedReq,
         redactedResponseBody: null,
       });

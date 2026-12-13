@@ -218,3 +218,94 @@ export async function fetchSafeRemoteBuffer(
   }
   return { buffer: Buffer.concat(chunks), contentType: fetched.contentType };
 }
+
+/** 判定是否为云元数据或链路本地保留地址（即使允许内网私有化部署也必须拦截） */
+function isCloudMetadataOrLinkLocal(rawIp: string): boolean {
+  const normalized = rawIp.replace(/^\[|\]$/g, '');
+  const ip = normalized.toLowerCase().startsWith('::ffff:') ? normalized.slice(7) : normalized;
+  if (net.isIPv4(ip)) {
+    const [a, b] = ip.split('.').map(Number) as [number, number, number, number];
+    return a === 0 || (a === 169 && b === 254);
+  }
+  if (net.isIPv6(ip)) {
+    const lower = ip.toLowerCase();
+    return lower === '::' || IPV6_LINK_LOCAL_REGEX.test(lower);
+  }
+  return false;
+}
+
+/**
+ * 校验上游模型服务端点 URL（SSRF 防护）：
+ * - 强制仅允许 http/https（默认仅 https，allowHttpForLocalMock / allowPrivateNetwork 可放行 http）
+ * - 始终拦截云元数据地址（169.254.0.0/16、fe80::/10、0.0.0.0）
+ * - 默认拦截私网/回环 IP（allowPrivateIpForTest / allowPrivateNetwork 时允许内网部署）
+ */
+export async function assertSafeUpstreamUrl(
+  rawUrl: string,
+  opts: SsrfGuardOptions & { readonly allowPrivateNetwork?: boolean } = {},
+): Promise<URL> {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw AppError.of({
+      code: 'PROVIDER_MISCONFIGURED',
+      httpStatus: 422,
+      message: '上游模型服务地址格式非法',
+      retryable: false,
+    });
+  }
+
+  const allowHttp = Boolean(opts.allowHttpForLocalMock || opts.allowPrivateNetwork);
+  const allowedProtocols = allowHttp ? ['https:', 'http:'] : ['https:'];
+  if (!allowedProtocols.includes(parsed.protocol)) {
+    throw AppError.of({
+      code: 'PROVIDER_MISCONFIGURED',
+      httpStatus: 422,
+      message: '上游模型服务协议不被允许',
+      retryable: false,
+    });
+  }
+
+  const host = parsed.hostname.replace(/^\[|\]$/g, '');
+  const allowPrivate = Boolean(opts.allowPrivateIpForTest || opts.allowPrivateNetwork);
+  const ipVersion = net.isIP(host);
+  if (ipVersion === 4 || ipVersion === 6) {
+    if (isCloudMetadataOrLinkLocal(host)) {
+      throw AppError.of({
+        code: 'PROVIDER_MISCONFIGURED',
+        httpStatus: 422,
+        message: '拦截云元数据或保留地址（SSRF 防护）',
+        retryable: false,
+      });
+    }
+    if (!allowPrivate && isPrivateOrReservedIp(host)) {
+      throw AppError.of({
+        code: 'PROVIDER_MISCONFIGURED',
+        httpStatus: 422,
+        message: '拦截私网上游地址（SSRF 防护）',
+        retryable: false,
+      });
+    }
+    return parsed;
+  }
+
+  const records = await dns.lookup(host, { all: true });
+  if (records.length === 0 || records.some((r) => isCloudMetadataOrLinkLocal(r.address))) {
+    throw AppError.of({
+      code: 'PROVIDER_MISCONFIGURED',
+      httpStatus: 422,
+      message: '拦截解析至云元数据或保留地址的上游域名（SSRF 防护）',
+      retryable: false,
+    });
+  }
+  if (!allowPrivate && records.some((r) => isPrivateOrReservedIp(r.address))) {
+    throw AppError.of({
+      code: 'PROVIDER_MISCONFIGURED',
+      httpStatus: 422,
+      message: '拦截解析至私网的上游域名（SSRF 防护）',
+      retryable: false,
+    });
+  }
+  return parsed;
+}

@@ -262,6 +262,18 @@ function checkNodeThinkingCompatibility(
   return null;
 }
 
+/** BR-03：轻量裁决策略禁止挂载始终开启深度思考的模型 */
+function checkJevThinkingViolation(
+  required: readonly ModelCapability[],
+  node: PolicyContractAssetRef,
+): string | null {
+  if (!required.includes('jev')) return null;
+  if (node.thinkingMode === 'always_on') {
+    return `轻量裁决策略不允许挂载始终开启深度思考的模型「${node.displayName}」`;
+  }
+  return null;
+}
+
 /** BR-07 & BR-08：策略强一致契约全量校验（仅对 ACTIVE 且非冷启动空链执行） */
 export function evaluateRoutingProfileContract(
   profile: PolicyContractProfileRef,
@@ -284,24 +296,33 @@ export function evaluateRoutingProfileContract(
   validateModalityBridges(profile, allProfilesByKey, violations);
 
   const isLlmProfile = profile.requiredCapabilities.includes('chat');
-  const checkThinking = (chain: 'fixed' | 'fast' | 'pro', nodes: readonly PolicyContractAssetRef[]) => {
-    if (!isLlmProfile) return;
+  const checkThinking = (
+    chain: 'fixed' | 'fast' | 'pro',
+    nodes: readonly PolicyContractAssetRef[],
+    required: readonly ModelCapability[],
+  ) => {
     for (const node of nodes) {
-      const msg = checkNodeThinkingCompatibility(profile.routingMode, chain, profile.thinkingPolicy, node);
-      if (msg) {
-        violations.push({ code: 'THINKING_POLICY_MISMATCH', chain, modelKey: node.modelKey, message: msg });
+      if (isLlmProfile) {
+        const msg = checkNodeThinkingCompatibility(profile.routingMode, chain, profile.thinkingPolicy, node);
+        if (msg) {
+          violations.push({ code: 'THINKING_POLICY_MISMATCH', chain, modelKey: node.modelKey, message: msg });
+        }
+      }
+      const jevMsg = checkJevThinkingViolation(required, node);
+      if (jevMsg) {
+        violations.push({ code: 'THINKING_POLICY_MISMATCH', chain, modelKey: node.modelKey, message: jevMsg });
       }
     }
   };
 
   if (profile.routingMode === 'fixed') {
     const nodes = validateChainAssets('fixed', profile.fixedChainJson, baseRequired, assetsByKey, violations);
-    checkThinking('fixed', nodes);
+    checkThinking('fixed', nodes, baseRequired);
   } else {
     const fastNodes = validateChainAssets('fast', profile.fastChainJson, baseRequired, assetsByKey, violations);
     const proNodes = validateChainAssets('pro', profile.proChainJson, proRequired, assetsByKey, violations);
-    checkThinking('fast', fastNodes);
-    checkThinking('pro', proNodes);
+    checkThinking('fast', fastNodes, baseRequired);
+    checkThinking('pro', proNodes, proRequired);
   }
 
   return { valid: violations.length === 0, violations };
@@ -343,6 +364,8 @@ export function filterCandidateModelsForChain<T extends PolicyContractAssetRef>(
       );
       if (thinkingErr) reasons.push(thinkingErr);
     }
+    const jevThinkingErr = checkJevThinkingViolation(required, model);
+    if (jevThinkingErr) reasons.push(jevThinkingErr);
     if (reasons.length === 0) {
       eligible.push(model);
     } else {

@@ -1,3 +1,4 @@
+import http from 'node:http';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import {
@@ -1045,6 +1046,313 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         const row181 = await modelInvocationLogRepository.findByIdPlatform(tx, id181);
         expect(row181).toBeNull();
       });
+    });
+
+    it('959 JEV 专用协议接入、always_on 拦截、双层策略编排、三原语试跑与 jev_engine_tier 观测落盘 (AC-01 / AC-04 / AC-05 / AC-06)', async () => {
+      const headers = { cookie: adminCookie };
+      const suffix = Date.now().toString(36);
+
+      // 0. 确认系统内置策略 jev.default 已初始化且 compliance.candidate_scorer 已升级为 ['jev']
+      await seedModelRoutingProfiles(dbHandle.db);
+      const profilesListRes = await app.inject({
+        method: 'GET',
+        url: '/api/v1/admin/model-gateway/profiles',
+        headers,
+      });
+      expect(profilesListRes.statusCode).toBe(200);
+      const allProfiles = profilesListRes.json().data as Array<{
+        profileKey: string;
+        profileType: string;
+        requiredCapabilities: string[];
+      }>;
+      const jevDefault = allProfiles.find((p) => p.profileKey === 'jev.default');
+      expect(jevDefault).toBeTruthy();
+      expect(jevDefault?.profileType).toBe('system');
+      expect(jevDefault?.requiredCapabilities).toEqual(['jev']);
+
+      const scorer = allProfiles.find((p) => p.profileKey === 'compliance.candidate_scorer');
+      expect(scorer?.requiredCapabilities).toEqual(['jev']);
+
+      // 1. 启动本地真实 HTTP Mock vLLM /v1/score 上游
+      let failVllm = false;
+      const vllmServer = http.createServer((req, res) => {
+        const chunks: Buffer[] = [];
+        req.on('data', (c: Buffer) => chunks.push(c));
+        req.on('end', () => {
+          if (failVllm) {
+            res.writeHead(503).end('vllm overloaded');
+            return;
+          }
+          if (req.url === '/v1/score') {
+            const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { text_2: string[] };
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(
+              JSON.stringify({
+                data: body.text_2.map((_, idx) => ({
+                  index: idx,
+                  score: idx === 1 ? 4.2 : -1.5,
+                })),
+                usage: { prompt_tokens: 36 },
+              }),
+            );
+            return;
+          }
+          res.writeHead(404).end();
+        });
+      });
+      let vllmBaseUrl = '';
+      await new Promise<void>((resolve) => {
+        vllmServer.listen(0, '127.0.0.1', () => {
+          const addr = vllmServer.address();
+          if (addr && typeof addr === 'object') vllmBaseUrl = `http://127.0.0.1:${addr.port}/v1`;
+          resolve();
+        });
+      });
+
+      try {
+        // 2. 创建自定义 vLLM Score 渠道（允许内网免密 apiKey 为空）
+        const provJevRes = await app.inject({
+          method: 'POST',
+          url: '/api/v1/admin/model-gateway/providers',
+          headers,
+          payload: {
+            providerCode: `vllm959_${suffix}`,
+            displayName: '内网 vLLM 裁决测试渠道',
+            preset: 'custom',
+            customProtocol: 'jev_vllm_score',
+            customBaseUrl: vllmBaseUrl,
+            apiKey: '',
+          },
+        });
+        expect(provJevRes.statusCode, provJevRes.body).toBe(201);
+        const provJevId = (provJevRes.json().data as { id: string }).id;
+        createdProviderIds.push(provJevId);
+
+        // 3. 在 jev_vllm_score 渠道下注册 llm 模型应 422 拦截（AC-01）
+        const badTypeRes = await app.inject({
+          method: 'POST',
+          url: '/api/v1/admin/model-gateway/models',
+          headers,
+          payload: {
+            providerId: provJevId,
+            providerModelId: 'wrong-llm',
+            displayName: '非法类型模型',
+            modelType: 'llm',
+            capabilities: ['chat'],
+          },
+        });
+        expect(badTypeRes.statusCode).toBe(422);
+
+        // 4. 注册合法 jev 专用小模型
+        const jevModelRes = await app.inject({
+          method: 'POST',
+          url: '/api/v1/admin/model-gateway/models',
+          headers,
+          payload: {
+            providerId: provJevId,
+            providerModelId: 'bge-reranker-v2-m3',
+            displayName: 'BGE 裁决小模型',
+            modelType: 'jev',
+            capabilities: ['jev'],
+            configJson: {
+              maxInputTokens: 8_192,
+              maxLabelsPerCall: 26,
+              calibrationTemperatureBps: 10_000,
+              scoreNormalization: 'auto',
+            },
+          },
+        });
+        expect(jevModelRes.statusCode, jevModelRes.body).toBe(201);
+        const jevModelKey = (jevModelRes.json().data as { modelKey: string }).modelKey;
+        expect(jevModelKey.startsWith('jev.')).toBe(true);
+        createdModelKeys.push(jevModelKey);
+
+        // 5. 为 jev 专用模型配置 FLAT_UNIT 计价规则（验证平台试跑按次核算 costCnyMicros）
+        createdMeterKeys.push(jevModelKey);
+        const meterRes = await app.inject({
+          method: 'POST',
+          url: '/api/v1/admin/pricing/meters',
+          headers,
+          payload: {
+            meterKey: jevModelKey,
+            displayName: 'BGE 裁决按次计费',
+            mode: 'FLAT_UNIT',
+            status: 'ACTIVE',
+            costConfig: {
+              mode: 'FLAT_UNIT',
+              unitName: '次',
+              unitStep: 1,
+              roundingMode: 'CEIL',
+              unitCostMicros: 1_500,
+            },
+            chargeConfig: {
+              strategy: 'FIXED_POINTS',
+              pointsPerUnit: 5,
+            },
+            freeOnFailure: true,
+            planDiscountBps: {},
+            changeNote: '959 集成测试按次配价',
+          },
+        });
+        expect(meterRes.statusCode, meterRes.body).toBe(200);
+
+        // 6. 创建兜底 LLM 渠道 + 验证 always_on 勾选 jev 被 422 拦截（BR-03 / AC-04(D)）
+        const provLlmRes = await app.inject({
+          method: 'POST',
+          url: '/api/v1/admin/model-gateway/providers',
+          headers,
+          payload: {
+            providerCode: `ds959_${suffix}`,
+            displayName: 'DeepSeek 兜底测试渠道',
+            preset: 'deepseek',
+            apiKey: 'sk-test-959-deepseek',
+          },
+        });
+        expect(provLlmRes.statusCode, provLlmRes.body).toBe(201);
+        const provLlmId = (provLlmRes.json().data as { id: string }).id;
+        createdProviderIds.push(provLlmId);
+
+        const alwaysOnRes = await app.inject({
+          method: 'POST',
+          url: '/api/v1/admin/model-gateway/models',
+          headers,
+          payload: {
+            providerId: provLlmId,
+            providerModelId: 'deepseek-reasoner',
+            displayName: 'DeepSeek 深度思考',
+            modelType: 'llm',
+            capabilities: ['chat', 'reasoning', 'jev'],
+            thinkingMode: 'always_on',
+          },
+        });
+        expect(alwaysOnRes.statusCode).toBe(422);
+
+        // 注册合法 toggleable 兜底 LLM（带 jev + logprobs）
+        const llmModelRes = await app.inject({
+          method: 'POST',
+          url: '/api/v1/admin/model-gateway/models',
+          headers,
+          payload: {
+            providerId: provLlmId,
+            providerModelId: 'deepseek-chat',
+            displayName: 'DeepSeek 裁决兜底',
+            modelType: 'llm',
+            capabilities: ['chat', 'structured', 'logprobs', 'jev'],
+            thinkingMode: 'toggleable',
+          },
+        });
+        expect(llmModelRes.statusCode, llmModelRes.body).toBe(201);
+        const llmModelKey = (llmModelRes.json().data as { modelKey: string }).modelKey;
+        createdModelKeys.push(llmModelKey);
+
+        // 7. 创建双层混排自定义策略 [jevModelKey, llmModelKey]
+        const dualProfileKey = `custom.jev_dual_${suffix}`;
+        createdProfileKeys.push(dualProfileKey);
+        const profileRes = await app.inject({
+          method: 'POST',
+          url: '/api/v1/admin/model-gateway/profiles',
+          headers,
+          payload: {
+            profileKey: dualProfileKey,
+            displayName: '双层轻量裁决测试策略',
+            requiredCapabilities: ['jev'],
+            routingMode: 'fixed',
+            fixedChainJson: [jevModelKey, llmModelKey],
+            status: 'ACTIVE',
+          },
+        });
+        expect(profileRes.statusCode, profileRes.body).toBe(201);
+
+        // 8. 在线试跑三原语（choice / noul / score）：命中 dedicated_model 且 FLAT_UNIT 成本 = 1500 micros
+        const pgChoiceRes = await app.inject({
+          method: 'POST',
+          url: '/api/v1/admin/model-gateway/playground/jev',
+          headers,
+          payload: {
+            target: { mode: 'profile', profileKey: dualProfileKey },
+            primitive: 'choice',
+            prompt: '我要申请全额退款',
+            options: [
+              { key: 'pre', label: '售前咨询' },
+              { key: 'refund', label: '售后退款', description: '用户明确提出退款诉求' },
+              { key: 'escalate', label: '投诉升级' },
+            ],
+          },
+        });
+        expect(pgChoiceRes.statusCode, pgChoiceRes.body).toBe(200);
+        const pgChoice = pgChoiceRes.json().data as {
+          winnerKey: string;
+          calibrated: boolean;
+          engineTier: string;
+          probabilities: Record<string, number>;
+          meta: { invocationId: string; costCnyMicros: number; jevEngineTier?: string };
+        };
+        expect(pgChoice.winnerKey).toBe('refund');
+        expect(pgChoice.calibrated).toBe(true);
+        expect(pgChoice.engineTier).toBe('dedicated_model');
+        expect(pgChoice.meta.jevEngineTier).toBe('dedicated_model');
+        expect(pgChoice.meta.costCnyMicros).toBe(1_500);
+        expect(Object.values(pgChoice.probabilities).reduce((a, b) => a + b, 0)).toBe(10_000);
+
+        const pgScoreRes = await app.inject({
+          method: 'POST',
+          url: '/api/v1/admin/model-gateway/playground/jev',
+          headers,
+          payload: {
+            target: { mode: 'profile', profileKey: dualProfileKey },
+            primitive: 'score',
+            prompt: '意向客户明确询问报价和上线周期',
+            criteria: [
+              { key: 'L1', label: '低意向' },
+              { key: 'L2', label: '中意向' },
+              { key: 'L3', label: '高意向' },
+            ],
+          },
+        });
+        expect(pgScoreRes.statusCode, pgScoreRes.body).toBe(200);
+        const pgScore = pgScoreRes.json().data as { scoreBps: number; engineTier: string; calibrated: boolean };
+        expect(pgScore.engineTier).toBe('dedicated_model');
+        expect(pgScore.calibrated).toBe(true);
+        expect(pgScore.scoreBps).toBeGreaterThanOrEqual(0);
+        expect(pgScore.scoreBps).toBeLessThanOrEqual(10_000);
+
+        // 9. 模拟主用专用模型 503 -> 自动切换兜底 LLM（llm_logprobs）
+        failVllm = true;
+        const pgFallbackRes = await app.inject({
+          method: 'POST',
+          url: '/api/v1/admin/model-gateway/playground/jev',
+          headers,
+          payload: {
+            target: { mode: 'profile', profileKey: dualProfileKey },
+            primitive: 'noul',
+            prompt: '这段文案是否包含绝对化违禁词？',
+          },
+        });
+        expect(pgFallbackRes.statusCode, pgFallbackRes.body).toBe(200);
+        const pgFallback = pgFallbackRes.json().data as {
+          passed: boolean;
+          calibrated: boolean;
+          engineTier: string;
+          meta: { invocationId: string; attempts: Array<{ status: string; modelKey: string }> };
+        };
+        expect(pgFallback.engineTier).toBe('llm_logprobs');
+        expect(pgFallback.calibrated).toBe(true);
+        expect(pgFallback.meta.attempts).toHaveLength(2);
+        expect(pgFallback.meta.attempts[0]?.status).toBe('FAILED');
+        expect(pgFallback.meta.attempts[1]?.status).toBe('SUCCEEDED');
+
+        // 10. 轮询观测详情接口，确认 jevEngineTier 已落盘并透出
+        await new Promise((r) => setTimeout(r, 150));
+        const invDetailRes = await app.inject({
+          method: 'GET',
+          url: `/api/v1/admin/model-gateway/invocations/${pgChoice.meta.invocationId}`,
+          headers,
+        });
+        expect(invDetailRes.statusCode, invDetailRes.body).toBe(200);
+        expect((invDetailRes.json().data as { jevEngineTier: string | null }).jevEngineTier).toBe('dedicated_model');
+      } finally {
+        await new Promise<void>((resolve) => vllmServer.close(() => resolve()));
+      }
     });
   },
 );

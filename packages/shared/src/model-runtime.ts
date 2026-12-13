@@ -40,6 +40,9 @@ export const MODEL_WIRE_PROTOCOLS = [
   'dashscope_tts',
   // 实时语音（预留）
   'realtime_ws',
+  // 轻量裁决专用协议
+  'jev_vllm_score',
+  'jev_jina_classify',
 ] as const;
 export const ModelWireProtocolSchema = z.enum(MODEL_WIRE_PROTOCOLS);
 export type ModelWireProtocol = z.infer<typeof ModelWireProtocolSchema>;
@@ -77,6 +80,8 @@ export const MODEL_CAPABILITIES = [
   'asr',
   'tts',
   'realtime_voice',
+  // 轻量裁决能力（jev 专用模型必带，llm 模型可选作为兜底）
+  'jev',
 ] as const;
 export const ModelCapabilitySchema = z.enum(MODEL_CAPABILITIES);
 export type ModelCapability = z.infer<typeof ModelCapabilitySchema>;
@@ -173,6 +178,7 @@ export const MODEL_TYPES = [
   'asr',
   'tts',
   'realtime_voice',
+  'jev',
 ] as const;
 export const ModelTypeSchema = z.enum(MODEL_TYPES);
 export type ModelType = z.infer<typeof ModelTypeSchema>;
@@ -188,6 +194,7 @@ export const MODEL_KEY_PREFIXES = [
   'asr',
   'tts',
   'rtv',
+  'jev',
 ] as const;
 export type ModelKeyPrefix = (typeof MODEL_KEY_PREFIXES)[number];
 
@@ -203,6 +210,7 @@ export const MODEL_TYPE_TO_KEY_PREFIX: Record<ModelType, ModelKeyPrefix> = {
   asr: 'asr',
   tts: 'tts',
   realtime_voice: 'rtv',
+  jev: 'jev',
 };
 
 export const MODEL_ENTITY_STATUSES = ['ACTIVE', 'DISABLED'] as const;
@@ -281,7 +289,7 @@ export type TierDecisionSource = z.infer<typeof TierDecisionSourceSchema>;
 /** BR-01：providerCode / modelSlug 仅限小写字母、数字、下划线、连字符；modelKey 总长 <= 64（对齐 985 METER_KEY_PATTERN） */
 export const MODEL_SEGMENT_PATTERN = /^[a-z0-9][a-z0-9_-]{0,47}$/;
 export const MODEL_KEY_PATTERN =
-  /^(?:llm|emb|rerank|ocr|mod|img|vid|asr|tts|rtv)\.[a-z0-9][a-z0-9_-]*\.[a-z0-9][a-z0-9_-]*$/;
+  /^(?:llm|emb|rerank|ocr|mod|img|vid|asr|tts|rtv|jev)\.[a-z0-9][a-z0-9_-]*\.[a-z0-9][a-z0-9_-]*$/;
 
 /** 将厂商原始模型名规范化为合法的 modelSlug */
 export function sanitizeModelSlug(raw: string): string {
@@ -298,6 +306,7 @@ export function inferModelTypeFromCapabilities(capabilities: readonly ModelCapab
   if (capabilities.includes('chat') || capabilities.includes('vision') || capabilities.includes('reasoning')) {
     return 'llm';
   }
+  if (capabilities.includes('jev')) return 'jev';
   if (capabilities.includes('embedding')) return 'embedding';
   if (capabilities.includes('rerank')) return 'rerank';
   if (capabilities.includes('ocr')) return 'ocr';
@@ -508,6 +517,36 @@ export const RealtimeVoiceModelConfigSchema = z
   })
   .strict();
 
+/** 轻量裁决实际命中的引擎层级（三态枚举） */
+export const JEV_ENGINE_TIERS = [
+  'dedicated_model',
+  'llm_logprobs',
+  'llm_structured_fallback',
+] as const;
+export const JevEngineTierSchema = z.enum(JEV_ENGINE_TIERS);
+export type JevEngineTier = z.infer<typeof JevEngineTierSchema>;
+
+export const JEV_ENGINE_TIER_LABELS: Record<JevEngineTier, string> = {
+  dedicated_model: '专用模型校准',
+  llm_logprobs: '大模型概率校准',
+  llm_structured_fallback: '大模型结构化降级',
+};
+
+/** 轻量裁决专用模型分值归一化模式 */
+export const JEV_SCORE_NORMALIZATIONS = ['auto', 'sigmoid', 'probability'] as const;
+export const JevScoreNormalizationSchema = z.enum(JEV_SCORE_NORMALIZATIONS);
+export type JevScoreNormalization = z.infer<typeof JevScoreNormalizationSchema>;
+
+/** 轻量裁决专用模型配置 Schema（存入 model_assets.config_json） */
+export const JevModelConfigSchema = z
+  .object({
+    maxInputTokens: z.number().int().min(128).max(131_072).default(8_192),
+    maxLabelsPerCall: z.number().int().min(2).max(64).default(26),
+    calibrationTemperatureBps: z.number().int().min(1_000).max(50_000).default(10_000),
+    scoreNormalization: JevScoreNormalizationSchema.default('auto'),
+  })
+  .strict();
+
 export type LlmModelConfig = z.infer<typeof LlmModelConfigSchema>;
 export type EmbeddingModelConfig = z.infer<typeof EmbeddingModelConfigSchema>;
 export type RerankModelConfig = z.infer<typeof RerankModelConfigSchema>;
@@ -519,6 +558,7 @@ export type AsrModelConfig = z.infer<typeof AsrModelConfigSchema>;
 export type TtsVoiceEntry = z.infer<typeof TtsVoiceEntrySchema>;
 export type TtsModelConfig = z.infer<typeof TtsModelConfigSchema>;
 export type RealtimeVoiceModelConfig = z.infer<typeof RealtimeVoiceModelConfigSchema>;
+export type JevModelConfig = z.infer<typeof JevModelConfigSchema>;
 export type ModelConfigJson =
   | LlmModelConfig
   | EmbeddingModelConfig
@@ -529,7 +569,8 @@ export type ModelConfigJson =
   | VideoGenModelConfig
   | AsrModelConfig
   | TtsModelConfig
-  | RealtimeVoiceModelConfig;
+  | RealtimeVoiceModelConfig
+  | JevModelConfig;
 
 export const MODEL_CONFIG_SCHEMAS: Record<ModelType, z.ZodType<ModelConfigJson, z.ZodTypeDef, unknown>> = {
   llm: LlmModelConfigSchema,
@@ -542,6 +583,7 @@ export const MODEL_CONFIG_SCHEMAS: Record<ModelType, z.ZodType<ModelConfigJson, 
   asr: AsrModelConfigSchema,
   tts: TtsModelConfigSchema,
   realtime_voice: RealtimeVoiceModelConfigSchema,
+  jev: JevModelConfigSchema,
 };
 
 /** 后端唯一校验入口：按 modelType 解析并补齐 config_json 默认值 */
@@ -585,6 +627,7 @@ export function inferModelTypeFromMeterKey(meterKey: string): ModelType {
   if (prefix === 'asr') return 'asr';
   if (prefix === 'tts') return 'tts';
   if (prefix === 'rtv') return 'realtime_voice';
+  if (prefix === 'jev') return 'jev';
   return 'llm';
 }
 
@@ -623,6 +666,7 @@ export const MODEL_TYPE_MANIFEST: Record<ModelType, ModelTypeManifest> = {
       'logprobs',
       'ocr',
       'moderation',
+      'jev',
     ],
     allowedMeterModes: ['LLM_TOKEN'],
     recommendedMeterMode: 'LLM_TOKEN',
@@ -806,6 +850,36 @@ export const MODEL_TYPE_MANIFEST: Record<ModelType, ModelTypeManifest> = {
     supportsPromptCache: false,
     fields: [
       { key: 'note', label: '预留说明', widget: 'text', defaultValue: '由独立语音网关承接运行时，当前仅资产预留' },
+    ],
+  },
+  jev: {
+    type: 'jev',
+    label: '轻量裁决',
+    keyPrefix: 'jev',
+    defaultCapabilities: ['jev'],
+    allowedCapabilities: ['jev'],
+    allowedMeterModes: ['FLAT_UNIT', 'LLM_TOKEN'],
+    recommendedMeterMode: 'FLAT_UNIT',
+    recommendedUnitName: '次',
+    hasOutputTokens: false,
+    supportsPromptCache: false,
+    fields: [
+      { key: 'maxInputTokens', label: '最大输入上下文（Token）', widget: 'number', fieldGroup: 'basic', required: true, defaultValue: 8_192, min: 128, max: 131_072 },
+      { key: 'maxLabelsPerCall', label: '单次最大候选选项数', widget: 'number', fieldGroup: 'basic', required: true, defaultValue: 26, min: 2, max: 64 },
+      { key: 'calibrationTemperatureBps', label: '概率校准温度（万分比）', widget: 'number', fieldGroup: 'advanced', required: true, defaultValue: 10_000, min: 1_000, max: 50_000, helpText: '10000 表示原始温度 1.0，数值越小分布越尖锐' },
+      {
+        key: 'scoreNormalization',
+        label: '分值输出归一化方式',
+        widget: 'select',
+        fieldGroup: 'advanced',
+        required: true,
+        defaultValue: 'auto',
+        options: [
+          { value: 'auto', label: '自动识别（推荐）' },
+          { value: 'sigmoid', label: '原始 Logits 经 Sigmoid' },
+          { value: 'probability', label: '上游已归一化概率' },
+        ],
+      },
     ],
   },
 };
@@ -1102,6 +1176,28 @@ export const MODEL_PROTOCOL_MANIFEST: Record<ModelWireProtocol, ProtocolManifest
     supportsDiscovery: false,
     baseUrlPlaceholder: 'wss://realtime.example.com/v1…',
   },
+  jev_vllm_score: {
+    protocol: 'jev_vllm_score',
+    serviceType: 'jev',
+    groupLabel: '轻量裁决',
+    label: 'vLLM / SGLang Score',
+    description: '标准 /v1/score 轻量裁决协议，适用于自建 vLLM/SGLang Cross-Encoder、NLI 或 Reward 模型，支持内网免密。',
+    allowedModelTypes: ['jev'],
+    allowEmptyApiKey: true,
+    supportsDiscovery: true,
+    baseUrlPlaceholder: 'http://127.0.0.1:8000/v1…',
+  },
+  jev_jina_classify: {
+    protocol: 'jev_jina_classify',
+    serviceType: 'jev',
+    groupLabel: '轻量裁决',
+    label: 'Jina Classify',
+    description: 'Jina /v1/classify 零样本多标签分类协议，支持完整概率分布与 Top-1 兼容返回。',
+    allowedModelTypes: ['jev'],
+    allowEmptyApiKey: false,
+    supportsDiscovery: false,
+    baseUrlPlaceholder: 'https://classify.example.com/v1…',
+  },
 };
 
 /** 按渠道服务类型列出对应的可选协议（供新增/编辑渠道二级联动） */
@@ -1184,6 +1280,8 @@ export const SYSTEM_ROUTING_PROFILE_KEYS = {
   MEDIA_VIDEO_GEN: 'media.video_gen',
   SPEECH_ASR: 'speech.asr',
   SPEECH_TTS: 'speech.tts',
+  // 959 新增通用轻量裁决系统策略
+  JEV_DEFAULT: 'jev.default',
 } as const;
 
 export type SystemRoutingProfileKey =
@@ -1194,7 +1292,12 @@ export interface ModelAttemptTrace {
   readonly attempt: number;
   readonly modelKey: string;
   readonly protocol?: ModelWireProtocol;
-  readonly status: 'SUCCEEDED' | 'FAILED' | 'SKIPPED_UNPRICED' | 'SKIPPED_CIRCUIT_OPEN';
+  readonly status:
+    | 'SUCCEEDED'
+    | 'FAILED'
+    | 'SKIPPED_UNPRICED'
+    | 'SKIPPED_CIRCUIT_OPEN'
+    | 'SKIPPED_CAPABILITY_LIMIT';
   readonly latencyMs?: number;
   readonly errorCode?: string;
   readonly reason?: string;
@@ -1225,6 +1328,8 @@ export const MODEL_PROTOCOL_LABELS: Record<ModelWireProtocol, string> = {
   tts_openai: MODEL_PROTOCOL_MANIFEST.tts_openai.label,
   dashscope_tts: MODEL_PROTOCOL_MANIFEST.dashscope_tts.label,
   realtime_ws: MODEL_PROTOCOL_MANIFEST.realtime_ws.label,
+  jev_vllm_score: MODEL_PROTOCOL_MANIFEST.jev_vllm_score.label,
+  jev_jina_classify: MODEL_PROTOCOL_MANIFEST.jev_jina_classify.label,
 };
 
 /** 6 类供应商预设中文展示名 */
@@ -1258,6 +1363,7 @@ export const MODEL_CAPABILITY_LABELS: Record<ModelCapability, string> = {
   asr: '语音转写',
   tts: '语音合成',
   realtime_voice: '实时语音',
+  jev: '轻量裁决',
 };
 
 /** 963 思考模式中文展示名 */
@@ -1317,6 +1423,7 @@ export const MODEL_TYPE_LABELS: Record<ModelType, string> = {
   asr: '语音转写',
   tts: '语音合成',
   realtime_voice: '实时语音（预留）',
+  jev: '轻量裁决',
 };
 
 /** 资源隔离池中文展示名 */

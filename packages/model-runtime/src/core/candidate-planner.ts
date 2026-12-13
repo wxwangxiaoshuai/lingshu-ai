@@ -574,6 +574,7 @@ async function buildAvailableCandidates(input: {
       modelKey: asset.modelKey,
       providerModelId: asset.providerModelId,
       modelType: asset.modelType,
+      thinkingMode: asset.thinkingMode,
       capabilities: asset.capabilities,
       configJson: asset.configJson,
       maxOutputTokens: modelMaxOutputTokens,

@@ -13,6 +13,7 @@ import {
 import type {
   AutoTierRules,
   CapabilitySource,
+  JevEngineTier,
   JsonRepairLevel,
   ModalityPolicyJson,
   ModelAsyncCapabilityFamily,
@@ -221,6 +222,7 @@ export const modelInvocationLogs = pgTable(
     costUnpriced: boolean('cost_unpriced').notNull().default(false),
     jsonRepairLevel: text('json_repair_level').$type<JsonRepairLevel | null>(),
     jevCalibrated: boolean('jev_calibrated'),
+    jevEngineTier: text('jev_engine_tier').$type<JevEngineTier | null>(),
     redactedRequestBody: text('redacted_request_body'),
     redactedResponseBody: text('redacted_response_body'),
     requestPayloadJson: jsonb('request_payload_json').$type<Record<string, unknown> | null>(),

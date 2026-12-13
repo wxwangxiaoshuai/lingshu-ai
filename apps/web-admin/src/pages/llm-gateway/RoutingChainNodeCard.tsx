@@ -1,4 +1,5 @@
-﻿import { microsToYuanString } from '@lingshu/shared/money';
+﻿import { MODEL_PROTOCOL_LABELS } from '@lingshu/shared/model-runtime';
+import { microsToYuanString } from '@lingshu/shared/money';
 import { Button, StatusBadge, Surface, Tag, Text } from '@lingshu/ui';
 import type { AdminModelAssetDto } from '../../api/model-gateway-api';
 
@@ -9,6 +10,7 @@ export interface RoutingChainNodeCardProps {
   readonly asset: AdminModelAssetDto | undefined;
   readonly circuitState?: string;
   readonly isVisionFallback?: boolean;
+  readonly isJevProfile?: boolean;
   readonly canManagePricing: boolean;
   readonly onMoveUp: () => void;
   readonly onMoveDown: () => void;
@@ -35,6 +37,7 @@ export function RoutingChainNodeCard({
   asset,
   circuitState,
   isVisionFallback,
+  isJevProfile,
   canManagePricing,
   onMoveUp,
   onMoveDown,
@@ -49,7 +52,18 @@ export function RoutingChainNodeCard({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <Tag tone={index === 0 ? 'blue' : 'gray'}>{index === 0 ? '主模型' : `备选 ${index}`}</Tag>
+            {isJevProfile && asset ? (
+              asset.modelType === 'jev' ? (
+                <Tag tone="green">主用 · 专用模型</Tag>
+              ) : (
+                <>
+                  <Tag tone="wathet">兜底 · 大模型</Tag>
+                  {asset.capabilities.includes('logprobs') ? <Tag tone="blue">支持置信度校准</Tag> : null}
+                </>
+              )
+            ) : (
+              <Tag tone={index === 0 ? 'blue' : 'gray'}>{index === 0 ? '主模型' : `备选 ${index}`}</Tag>
+            )}
             <Text size="body" weight="semibold">
               {asset?.displayName ?? modelKey}
             </Text>
@@ -68,6 +82,11 @@ export function RoutingChainNodeCard({
             <Text size="label" tone="muted" mono>
               {modelKey}
             </Text>
+            {asset?.protocol ? (
+              <Text size="label" tone="muted">
+                · {MODEL_PROTOCOL_LABELS[asset.protocol]}
+              </Text>
+            ) : null}
             {priceText ? (
               <Text size="label" tone="muted" mono>
                 · {priceText}

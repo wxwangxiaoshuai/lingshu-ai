@@ -6,6 +6,7 @@ import type {
   ChargingStrategy,
   FileId,
   HoldId,
+  JevEngineTier,
   JsonRepairLevel,
   MeteringUsageInput,
   ModelAsyncCapabilityFamily,
@@ -131,6 +132,7 @@ export interface ModelExecutionMeta {
   readonly chargedPoints: number;
   readonly costCnyMicros: number;
   readonly jsonRepairLevel?: JsonRepairLevel;
+  readonly jevEngineTier?: JevEngineTier;
   readonly thinkingApplied?: 'on' | 'off' | 'inherit';
   readonly attempts: readonly ModelAttemptTrace[];
 }
@@ -180,6 +182,7 @@ export interface JevChoiceResult<K extends string = string> {
   readonly confidenceBps: number;
   readonly probabilities: Record<K, number>;
   readonly calibrated: boolean;
+  readonly engineTier: JevEngineTier;
   readonly degradedReason?: string;
   readonly reason: string;
   readonly meta: ModelExecutionMeta;
@@ -198,6 +201,7 @@ export interface JevNoulResult {
   readonly passed: boolean;
   readonly confidenceBps: number;
   readonly calibrated: boolean;
+  readonly engineTier: JevEngineTier;
   readonly degradedReason?: string;
   readonly reason: string;
   readonly meta: ModelExecutionMeta;
@@ -208,6 +212,8 @@ export interface JevScoreRequest {
   readonly idempotencyKey: string;
   readonly prompt: string;
   readonly systemPrompt?: string;
+  /** 可选自定义有序评分标尺（2~26 档，缺省为 S1~S5 五档量表） */
+  readonly criteria?: readonly JevChoiceOption[];
   readonly minScore?: number;
   readonly maxScore?: number;
   readonly guardMode?: 'enforce' | 'bypass_for_compliance';
@@ -219,6 +225,7 @@ export interface JevScoreResult {
   readonly scoreBps: number;
   readonly confidenceBps: number;
   readonly calibrated: boolean;
+  readonly engineTier: JevEngineTier;
   readonly degradedReason?: string;
   readonly reason: string;
   readonly meta: ModelExecutionMeta;
@@ -923,6 +930,7 @@ export interface ResolvedModelCandidate {
   readonly modelKey: string;
   readonly providerModelId: string;
   readonly modelType: ModelType;
+  readonly thinkingMode: ThinkingMode;
   readonly capabilities: readonly ModelCapability[];
   readonly configJson: ModelConfigJson;
   readonly maxOutputTokens: number;
