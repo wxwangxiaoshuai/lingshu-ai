@@ -182,7 +182,7 @@ export function createHttpModerationDriver(executor: ProtocolExecutor): Moderati
       const params = mergeAndPruneParams({
         protocol: input.provider.protocol,
         capabilities: ['chat', 'vision', 'structured'],
-        isReasoningOnlyModel: false,
+        thinkingMode: 'none',
         profileDefaults: { maxOutputTokens: 512, attemptTimeoutMs: 15_000, totalTimeoutMs: 30_000 },
         modelMaxOutputTokens: 1024,
       });

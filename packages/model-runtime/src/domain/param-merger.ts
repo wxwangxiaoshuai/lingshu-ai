@@ -1,4 +1,5 @@
-import type { ModelCapability, ModelWireProtocol } from '@lingshu/shared';
+import type { ModelCapability, ModelWireProtocol, ThinkingMode } from '@lingshu/shared';
+import type { EffectiveThinkingIntent } from './thinking-params.js';
 
 export const RUNTIME_HARD_CAPS = {
   maxOutputTokens: 1_000_000,
@@ -14,27 +15,20 @@ export interface MergedParams {
   readonly temperature?: number;
   readonly topP?: number;
   readonly reasoningEffort?: 'low' | 'medium' | 'high';
+  readonly thinkingMode: ThinkingMode;
+  readonly effectiveThinking: EffectiveThinkingIntent;
   readonly prunedParams: readonly string[];
-}
-
-/** 判断是否为纯推理模型（如 o1 / o3 / deepseek-reasoner / qwq 等不支持采样温度的模型） */
-export function detectReasoningOnlyModel(providerModelId: string): boolean {
-  const lower = providerModelId.toLowerCase();
-  return (
-    lower.includes('reasoner') ||
-    /^o[134](?:-|$)/.test(lower) ||
-    lower.includes('deepseek-r1') ||
-    lower.includes('qwq')
-  );
 }
 
 /**
  * BR-12：参数三层合并（策略默认 -> 调用方覆写 -> 底座硬顶）与协议不兼容参数自动静默裁剪
+ * 963：以资产真实 thinkingMode === 'always_on' 替代旧正则猜测函数 detectReasoningOnlyModel
  */
 export function mergeAndPruneParams(input: {
   readonly protocol: ModelWireProtocol;
   readonly capabilities: readonly ModelCapability[];
-  readonly isReasoningOnlyModel: boolean;
+  readonly thinkingMode: ThinkingMode;
+  readonly effectiveThinking?: EffectiveThinkingIntent;
   readonly profileDefaults: {
     readonly maxOutputTokens: number;
     readonly attemptTimeoutMs: number;
@@ -69,8 +63,8 @@ export function mergeAndPruneParams(input: {
   let topP = input.callerOverrides?.topP;
   let reasoningEffort = input.callerOverrides?.reasoningEffort;
 
-  // 纯推理模型不支持 temperature / topP，静默裁剪防止上游 400
-  if (input.isReasoningOnlyModel) {
+  // 始终开启思考的纯推理模型不支持 temperature / topP，静默裁剪防止上游 400
+  if (input.thinkingMode === 'always_on') {
     if (temperature !== undefined) {
       temperature = undefined;
       prunedParams.push('temperature');
@@ -97,6 +91,8 @@ export function mergeAndPruneParams(input: {
     temperature,
     topP,
     reasoningEffort,
+    thinkingMode: input.thinkingMode,
+    effectiveThinking: input.effectiveThinking ?? 'inherit',
     prunedParams,
   };
 }

@@ -29,6 +29,9 @@ import { createHttpVideoDriver, type VideoProtocolDriver } from './protocols/vid
 import { createHttpAsrDriver, type AsrProtocolDriver } from './protocols/asr-driver.js';
 import { createHttpTtsDriver, type TtsProtocolDriver } from './protocols/tts-driver.js';
 import { discoverVendorModels, probeProviderConnection } from './protocols/discovery.js';
+import { getOpenCatalog } from './protocols/open-catalog.js';
+import { discoverUnifiedProviderModels, probeUnifiedProviderConnection } from './protocols/unified-discovery.js';
+import { probeModelCapabilities } from './protocols/capability-probe.js';
 import { createChatCapability } from './capabilities/chat.js';
 import { createJevCapability } from './capabilities/jev.js';
 import { createEmbeddingCapability } from './capabilities/embedding.js';
@@ -49,6 +52,7 @@ import { rebuildJobTenantContext, type AsyncEngineDeps } from './core/async-job-
 export * from './types.js';
 export * from './domain/tier-router.js';
 export * from './domain/param-merger.js';
+export * from './domain/thinking-params.js';
 export * from './domain/token-normalizer.js';
 export * from './domain/json-repair.js';
 export * from './domain/jev-calibrator.js';
@@ -59,6 +63,10 @@ export * from './domain/ssrf-guard.js';
 export * from './security/credential-cipher.js';
 export { parseAcs3Credential } from './protocols/acs3-signer.js';
 export * from './protocols/presets.js';
+export * from './protocols/heuristics.js';
+export * from './protocols/open-catalog.js';
+export * from './protocols/unified-discovery.js';
+export * from './protocols/capability-probe.js';
 export * from './protocols/model-preset-specs.js';
 export * from './protocols/discovery.js';
 export * from './protocols/embedding-driver.js';
@@ -115,6 +123,9 @@ export interface CreateModelRuntimeDeps {
   readonly asrDriver?: AsrProtocolDriver;
   readonly ttsDriver?: TtsProtocolDriver;
   readonly l1TtlMs?: number;
+  readonly openCatalogPrimaryUrl?: string;
+  readonly openCatalogMirrorUrl?: string;
+  readonly openCatalogFetch?: typeof fetch;
 }
 
 export interface ModelRuntimeInstance {
@@ -125,7 +136,7 @@ export interface ModelRuntimeInstance {
 }
 
 /**
- * 显式工厂注入构造全平台唯一的 ModelRuntime 执行底座（979 + 978 + 977 全模态）
+ * 显式工厂注入构造全平台唯一的 ModelRuntime 执行底座（979 + 978 + 977 + 963 全模态统一厂商底座）
  */
 export function createModelRuntime(deps: CreateModelRuntimeDeps): ModelRuntimeInstance {
   const logger = createLogger('model-runtime');
@@ -297,6 +308,42 @@ export function createModelRuntime(deps: CreateModelRuntimeDeps): ModelRuntimeIn
     adminOps: {
       probeProvider: probeProviderConnection,
       discoverVendorModels,
+      probeUnifiedProvider: (account, probeDomain) => probeUnifiedProviderConnection(account, probeDomain),
+      discoverUnifiedProvider: async (account, options) => {
+        const catalog = await getOpenCatalog(deps.redis, {
+          primaryUrl: deps.openCatalogPrimaryUrl,
+          mirrorUrl: deps.openCatalogMirrorUrl,
+          fetchImpl: deps.openCatalogFetch,
+        });
+        return discoverUnifiedProviderModels(account, {
+          domain: options?.domain,
+          catalog,
+        });
+      },
+      refreshOpenCatalog: async () => {
+        const res = await getOpenCatalog(deps.redis, {
+          forceRefresh: true,
+          primaryUrl: deps.openCatalogPrimaryUrl,
+          mirrorUrl: deps.openCatalogMirrorUrl,
+          fetchImpl: deps.openCatalogFetch,
+        });
+        return {
+          state: res.state,
+          ...(res.syncedAt ? { syncedAt: res.syncedAt } : {}),
+          modelCount: res.modelCount,
+          ...(res.message ? { message: res.message } : {}),
+        };
+      },
+      probeCapabilities: (actor, targets) =>
+        probeModelCapabilities(
+          {
+            db: deps.db,
+            executor,
+            operatorUserId: actor.userId,
+            traceId: actor.traceId,
+          },
+          targets,
+        ),
     },
   };
 

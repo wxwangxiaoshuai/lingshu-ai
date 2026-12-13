@@ -13,10 +13,13 @@ import type {
 } from '../types.js';
 import { normalizeTokenUsage, ZERO_TOKEN_USAGE } from '../domain/token-normalizer.js';
 import { normalizeToolArguments } from '../domain/json-repair.js';
+import { buildVercelThinkingProviderOptions } from '../domain/thinking-params.js';
 import {
   invokeOpenAiCompatibleChat,
   streamOpenAiCompatibleChat,
 } from './openai-compat-driver.js';
+
+type SdkProviderOptions = Parameters<typeof generateText>[0]['providerOptions'];
 
 /** 按协议构造 Vercel AI SDK LanguageModelV1 实例（openai_responses / anthropic_messages / google_gemini） */
 function createLanguageModel(provider: DecryptedProviderConfig, providerModelId: string): LanguageModelV1 {
@@ -144,11 +147,32 @@ export function toCoreMessages(
           ...(partCacheOpts ? { providerOptions: partCacheOpts } : {}),
         };
       }
+      if (part.type === 'image') {
       return {
         type: 'image' as const,
         image: new URL(part.imageUrl),
         ...(part.mimeType ? { mimeType: part.mimeType } : {}),
       };
+    }
+    if (part.type === 'audio') {
+      return {
+        type: 'file' as const,
+        data: part.dataBase64,
+        mimeType: `audio/${part.format}`,
+      };
+    }
+    if (part.type === 'video') {
+      return {
+        type: 'file' as const,
+        data: new URL(part.videoUrl),
+        mimeType: part.mimeType ?? 'video/mp4',
+      };
+    }
+    return {
+      type: 'file' as const,
+      data: part.fileUrl ? new URL(part.fileUrl) : (part.fileDataBase64 ?? ''),
+      mimeType: part.mimeType,
+    };
     });
 
     if (msg.role === 'user') {
@@ -248,6 +272,12 @@ export function createVercelProtocolExecutor(): ProtocolExecutor {
         temperature: input.params.temperature,
         topP: input.params.topP,
         abortSignal: input.signal,
+        providerOptions: buildVercelThinkingProviderOptions({
+          protocol: input.provider.protocol,
+          thinkingMode: input.params.thinkingMode,
+          effectiveThinking: input.params.effectiveThinking,
+          reasoningEffort: input.params.reasoningEffort,
+        }) as SdkProviderOptions,
       });
 
       const usage = normalizeTokenUsage(
@@ -278,6 +308,12 @@ export function createVercelProtocolExecutor(): ProtocolExecutor {
         temperature: input.params.temperature,
         topP: input.params.topP,
         abortSignal: input.signal,
+        providerOptions: buildVercelThinkingProviderOptions({
+          protocol: input.provider.protocol,
+          thinkingMode: input.params.thinkingMode,
+          effectiveThinking: input.params.effectiveThinking,
+          reasoningEffort: input.params.reasoningEffort,
+        }) as SdkProviderOptions,
       });
 
       let finishedUsage = ZERO_TOKEN_USAGE;

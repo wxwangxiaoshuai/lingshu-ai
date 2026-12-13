@@ -1,9 +1,7 @@
 import {
-  AppError,
-  MODEL_PROTOCOL_MANIFEST,
   PLATFORM_TENANT_ID,
   type ModelProviderId,
-  type ModelProviderPreset,
+  type ModelType,
   type ModelWireProtocol,
   type PricingMeterEntity,
   type TenantId,
@@ -15,10 +13,14 @@ import {
   tenantRepository,
   withPlatformAdminTransaction,
   type LingShuDb,
+  type ModelAssetRow,
+  type ModelProviderRow,
 } from '@lingshu/db';
 import {
+  UNIFIED_VENDOR_CATALOG,
   decryptApiKey,
-  parseAcs3Credential,
+  type DecryptedProviderAccount,
+  type DecryptedProviderDomainOverride,
   type ModelCircuitBreaker,
 } from '@lingshu/model-runtime';
 
@@ -35,55 +37,115 @@ export interface GatewayReadinessDto {
   readonly openCircuitProfileKeys: readonly string[];
 }
 
-/** 凭证来源统一解析（草稿探活与创建渠道共用，明文密钥仅在内存调用栈使用，严禁落库或输出日志） */
-export async function resolveProviderCredential(
-  deps: { readonly db: LingShuDb; readonly credentialSecret: string },
-  input: {
-    readonly preset: ModelProviderPreset;
-    readonly protocol: ModelWireProtocol;
-    readonly apiKey?: string;
-    readonly reuseCredentialFromProviderId?: ModelProviderId;
-  },
-): Promise<{
-  readonly plainApiKey: string;
-  readonly reusedFromId: ModelProviderId | null;
-}> {
-  const targetSpec = MODEL_PROTOCOL_MANIFEST[input.protocol];
-  const targetCredMode = targetSpec.credentialMode ?? 'api_key';
+export interface SafeProviderDomainOverrideDto {
+  readonly protocol?: ModelWireProtocol;
+  readonly baseUrl?: string;
+  readonly apiKeyMask?: string;
+  readonly hasIndependentCredential: boolean;
+  readonly customHeaders?: Record<string, string>;
+}
 
-  if (input.reuseCredentialFromProviderId) {
-    if (input.preset === 'custom') {
-      throw AppError.validation({
-        reuseCredentialFromProviderId: ['自定义接入渠道不支持复用已有厂商密钥，请直接填写访问凭证'],
-      });
-    }
-    const source = await withPlatformAdminTransaction(deps.db, (tx) =>
-      modelProviderRepository.findByIdPlatform(tx, input.reuseCredentialFromProviderId!),
-    );
-    if (!source || source.status !== 'ACTIVE') {
-      throw AppError.notFound('所选复用密钥的来源渠道不存在或已停用');
-    }
-    const sourceCredMode = MODEL_PROTOCOL_MANIFEST[source.protocol].credentialMode ?? 'api_key';
-    if (source.preset !== input.preset || sourceCredMode !== targetCredMode) {
-      throw AppError.validation({
-        reuseCredentialFromProviderId: ['仅允许在相同厂商且认证方式一致的渠道间复用密钥'],
-      });
-    }
-    const plainApiKey = decryptApiKey(source.encryptedApiKey, deps.credentialSecret);
-    if (input.protocol === 'moderation_aliyun') {
-      parseAcs3Credential(plainApiKey);
-    }
-    return { plainApiKey, reusedFromId: source.id as ModelProviderId };
+/** 将数据库统一厂商行解密为内存 DecryptedProviderAccount（仅在控制面探活/发现调用栈使用，严禁返回前端或打印日志） */
+export function decryptProviderRowToAccount(
+  row: ModelProviderRow,
+  credentialSecret: string,
+): DecryptedProviderAccount {
+  const apiKey = row.encryptedApiKey ? decryptApiKey(row.encryptedApiKey, credentialSecret) : '';
+  const capabilityOverrides: Partial<Record<ModelType, DecryptedProviderDomainOverride>> = {};
+  const rawOverrides = row.capabilityOverridesJson ?? {};
+  for (const [domainKey, ov] of Object.entries(rawOverrides)) {
+    if (!ov) continue;
+    const domainApiKey = ov.encryptedApiKey ? decryptApiKey(ov.encryptedApiKey, credentialSecret) : undefined;
+    capabilityOverrides[domainKey as ModelType] = {
+      ...(ov.protocol ? { protocol: ov.protocol } : {}),
+      ...(ov.baseUrl ? { baseUrl: ov.baseUrl } : {}),
+      ...(domainApiKey !== undefined ? { apiKey: domainApiKey } : {}),
+      ...(ov.customHeaders ? { customHeaders: ov.customHeaders } : {}),
+    };
+  }
+  return {
+    id: row.id as ModelProviderId,
+    providerCode: row.providerCode,
+    displayName: row.displayName,
+    preset: row.preset,
+    customProtocol: row.customProtocol ?? null,
+    customBaseUrl: row.customBaseUrl ?? null,
+    apiKey,
+    customHeaders: row.customHeadersJson ?? {},
+    capabilityOverrides,
+    defaultTimeoutMs: row.defaultTimeoutMs,
+  };
+}
+
+/** 解析单个模型资产在所属统一厂商下的生效通信协议 */
+export function resolveAssetEffectiveProtocol(
+  provider: ModelProviderRow | undefined,
+  asset: Pick<ModelAssetRow, 'modelType' | 'protocolOverride'>,
+): ModelWireProtocol {
+  if (asset.protocolOverride) return asset.protocolOverride;
+  if (!provider) return 'openai_chat';
+  if (provider.preset === 'custom') return provider.customProtocol ?? 'openai_chat';
+  const ov = provider.capabilityOverridesJson?.[asset.modelType]?.protocol;
+  if (ov) return ov;
+  return UNIFIED_VENDOR_CATALOG[provider.preset].domains[asset.modelType]?.defaultProtocol ?? 'openai_chat';
+}
+
+/** 构造脱敏安全的 AdminModelProviderDto（严禁暴露任何明文 API Key / SK） */
+export function toSafeProviderDto(
+  row: ModelProviderRow,
+  providerAssets: readonly ModelAssetRow[],
+  metersMap: ReadonlyMap<string, PricingMeterEntity>,
+) {
+  const capabilityOverrides: Partial<Record<ModelType, SafeProviderDomainOverrideDto>> = {};
+  for (const [domainKey, ov] of Object.entries(row.capabilityOverridesJson ?? {})) {
+    if (!ov) continue;
+    const hasEntry =
+      Boolean(ov.protocol) ||
+      Boolean(ov.baseUrl) ||
+      Boolean(ov.encryptedApiKey) ||
+      Boolean(ov.customHeaders && Object.keys(ov.customHeaders).length > 0);
+    if (!hasEntry) continue;
+    capabilityOverrides[domainKey as ModelType] = {
+      ...(ov.protocol ? { protocol: ov.protocol } : {}),
+      ...(ov.baseUrl ? { baseUrl: ov.baseUrl } : {}),
+      ...(ov.apiKeyMask ? { apiKeyMask: ov.apiKeyMask } : {}),
+      hasIndependentCredential: Boolean(ov.encryptedApiKey),
+      ...(ov.customHeaders ? { customHeaders: ov.customHeaders } : {}),
+    };
   }
 
-  const plainApiKey = (input.apiKey ?? '').trim();
-  if (!targetSpec.allowEmptyApiKey && plainApiKey.length < 4) {
-    throw AppError.validation({ apiKey: ['API Key 不能为空且不少于 4 位'] });
+  const modelCountByType: Partial<Record<ModelType, number>> = {};
+  let unpricedModelCount = 0;
+  for (const a of providerAssets) {
+    modelCountByType[a.modelType] = (modelCountByType[a.modelType] ?? 0) + 1;
+    if (a.status === 'ACTIVE' && a.modelType !== 'realtime_voice') {
+      const meter = metersMap.get(a.modelKey);
+      if (!meter || meter.status !== 'ACTIVE') unpricedModelCount += 1;
+    }
   }
-  if (input.protocol === 'moderation_aliyun') {
-    parseAcs3Credential(plainApiKey);
-  }
-  return { plainApiKey, reusedFromId: null };
+
+  return {
+    id: row.id,
+    providerCode: row.providerCode,
+    displayName: row.displayName,
+    preset: row.preset,
+    customProtocol: row.customProtocol ?? null,
+    customBaseUrl: row.customBaseUrl ?? null,
+    capabilityOverrides,
+    hasCapabilityOverrides: Object.keys(capabilityOverrides).length > 0,
+    apiKeyMask: row.apiKeyMask,
+    customHeaders: row.customHeadersJson ?? {},
+    defaultTimeoutMs: row.defaultTimeoutMs,
+    status: row.status,
+    lastProbeAt: row.lastProbeAt?.toISOString() ?? null,
+    lastProbeStatus: row.lastProbeStatus ?? null,
+    lastProbeLatencyMs: row.lastProbeLatencyMs ?? null,
+    modelCount: providerAssets.length,
+    modelCountByType,
+    unpricedModelCount,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
 }
 
 /** 网关就绪度批量聚合（单事务 + 并行熔断读取，严禁 N+1） */
@@ -110,7 +172,6 @@ export async function computeGatewayReadiness(
     )
     .map((p) => p.profileKey);
 
-  // 排除 realtime_voice 预留资产，避免无法运行的预留位导致就绪度条永远无法归零
   const unpricedModelsCount = assets.filter((a) => {
     if (a.status !== 'ACTIVE' || a.modelType === 'realtime_voice') return false;
     const meter = metersMap.get(a.modelKey);

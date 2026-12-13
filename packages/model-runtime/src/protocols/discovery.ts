@@ -1,12 +1,12 @@
 import { AppError, BUILT_IN_GUARDRAIL_SERVICES, resolveBuiltInModerationConfig, MODEL_PROTOCOL_MANIFEST, parseModelConfigByType, sanitizeModelSlug } from '@lingshu/shared';
 import type { DecryptedProviderConfig, DiscoveredVendorModel, DiscoveredVendorModelsResult } from '../types.js';
-import { inferModelCapabilities, inferModelType } from './presets.js';
+import { inferModelCapabilities, inferModelType } from './heuristics.js';
 import { requestGuardrail } from './guardrail-moderation.js';
 
-const DISCOVERY_TIMEOUT_MS = 10_000;
+export const DISCOVERY_TIMEOUT_MS = 10_000;
 
 /** 按协议构造探活或标准模型列表 URL 与鉴权头 */
-function buildProbeEndpoint(provider: DecryptedProviderConfig): { url: string; headers: Record<string, string> } {
+export function buildProbeEndpoint(provider: DecryptedProviderConfig): { url: string; headers: Record<string, string> } {
   const base = provider.baseUrl.replace(/\/+$/, '');
   const headers: Record<string, string> = {
     Accept: 'application/json',
@@ -195,7 +195,7 @@ export async function discoverVendorModels(
   }
 }
 
-function extractModelIdsFromPayload(protocol: DecryptedProviderConfig['protocol'], body: unknown): string[] {
+export function extractModelIdsFromPayload(protocol: DecryptedProviderConfig['protocol'], body: unknown): string[] {
   if (!body || typeof body !== 'object') return [];
   const rec = body as Record<string, unknown>;
 

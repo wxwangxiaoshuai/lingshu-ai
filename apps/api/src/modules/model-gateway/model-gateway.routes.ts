@@ -6,21 +6,25 @@ import {
   ApiResult,
   AppError,
   AutoTierRulesSchema,
+   CapabilitySourceSchema,
   GUARDRAIL_IMAGE_MAX_BYTES,
+  MODALITY_KEYS,
   MODEL_ASYNC_CAPABILITY_FAMILY_LABELS,
   MODEL_ASYNC_JOB_STATUS_LABELS,
   MODEL_PROTOCOL_MANIFEST,
   MODEL_SEGMENT_PATTERN,
   MODEL_TYPE_MANIFEST,
+  ModalityPolicyJsonSchema,
+  ModelAssetIdSchema,
   ModelAsyncCapabilityFamilySchema,
   ModelAsyncJobIdSchema,
   ModelAsyncJobStatusSchema,
-  ModelAssetIdSchema,
   ModelBillingModeSchema,
   ModelCapabilitySchema,
   ModelEntityStatusSchema,
   ModelInvocationLogIdSchema,
   ModelInvocationStatusSchema,
+  ModelLockedFieldSchema,
   ModelProviderIdSchema,
   ModelProviderPresetSchema,
   ModelResourcePoolSchema,
@@ -31,63 +35,113 @@ import {
   PagedResult,
   PlanConcurrencyMapSchema,
   RoutingModeSchema,
+  ThinkingModeSchema,
+  ThinkingPolicySchema,
+  type ModelType,
   type TenantContext,
 } from '@lingshu/shared';
 import {
-  cosineSimilarity,
   MODEL_PRESET_SPECS,
-  SERVICE_PROVIDER_PRESETS,
+  PROBE_MAX_MODELS_PER_REQUEST,
+  UNIFIED_VENDOR_CATALOG,
+  cosineSimilarity,
+  type ChatContentPart,
+  type ChatMessage,
   type ModelRuntimeClient,
   type ModerationItem,
 } from '@lingshu/model-runtime';
 import type { AuthGuards } from '../../plugins/auth-guard.js';
-import type { ModelGatewayService } from './model-gateway.service.js';
+import type { ModelGatewayService, ProviderDomainOverrideInput } from './model-gateway.service.js';
+
+const DomainOverrideEntrySchema = z.object({
+  protocol: ModelWireProtocolSchema.optional(),
+  baseUrl: z.string().trim().url('请输入合法的 HTTP/HTTPS 地址').optional(),
+  apiKey: z.string().trim().optional(),
+  clearCredential: z.boolean().optional(),
+  customHeaders: z.record(z.string(), z.string()).optional(),
+});
+
+const CapabilityOverridesBodySchema = z
+  .record(ModelTypeSchema, DomainOverrideEntrySchema)
+  .optional()
+  .transform((v) => v as Partial<Record<ModelType, ProviderDomainOverrideInput>> | undefined);
 
 const CreateProviderBodySchema = z
   .object({
     providerCode: z.string().trim().regex(MODEL_SEGMENT_PATTERN, '渠道编码仅限小写字母、数字、下划线或连字符'),
     displayName: z.string().trim().min(1).max(64),
     preset: ModelProviderPresetSchema.default('custom'),
-    protocol: ModelWireProtocolSchema,
-    baseUrl: z.string().trim().url('请输入合法的 HTTP/HTTPS 地址'),
+    customProtocol: ModelWireProtocolSchema.optional(),
+    customBaseUrl: z.string().trim().url('请输入合法的 HTTP/HTTPS 地址').optional(),
     apiKey: z.string().trim().optional(),
-    reuseCredentialFromProviderId: ModelProviderIdSchema.optional(),
+    capabilityOverrides: CapabilityOverridesBodySchema,
     verifiedProbeLatencyMs: z.coerce.number().int().min(0).max(120_000).optional(),
     customHeaders: z.record(z.string(), z.string()).optional(),
     defaultTimeoutMs: z.coerce.number().int().min(3_000).max(120_000).optional(),
   })
   .superRefine((val, ctx) => {
-    const allowEmptyKey = MODEL_PROTOCOL_MANIFEST[val.protocol].allowEmptyApiKey;
-    if (!val.reuseCredentialFromProviderId && !allowEmptyKey && (val.apiKey ?? '').length < 4) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['apiKey'], message: 'API Key 不能为空且不少于 4 位' });
+    if (val.preset === 'custom') {
+      if (!val.customProtocol) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['customProtocol'], message: '自定义渠道必须选择通信协议' });
+      }
+      if (!val.customBaseUrl) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['customBaseUrl'], message: '自定义渠道必须填写基础接口地址' });
+      }
+      if (val.customProtocol && !MODEL_PROTOCOL_MANIFEST[val.customProtocol].allowEmptyApiKey && (val.apiKey ?? '').length < 4) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['apiKey'], message: 'API Key 不能为空且不少于 4 位' });
+      }
+    } else if ((val.apiKey ?? '').length < 4) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['apiKey'], message: '厂商主 API Key 不能为空且不少于 4 位' });
     }
   });
 
 const ProbeProviderDraftBodySchema = z
   .object({
     preset: ModelProviderPresetSchema.default('custom'),
-    protocol: ModelWireProtocolSchema,
-    baseUrl: z.string().trim().url('请输入合法的 HTTP/HTTPS 地址'),
+    customProtocol: ModelWireProtocolSchema.optional(),
+    customBaseUrl: z.string().trim().url('请输入合法的 HTTP/HTTPS 地址').optional(),
     apiKey: z.string().trim().optional(),
-    reuseCredentialFromProviderId: ModelProviderIdSchema.optional(),
+    capabilityOverrides: CapabilityOverridesBodySchema,
+    probeDomain: ModelTypeSchema.optional(),
     customHeaders: z.record(z.string(), z.string()).optional(),
     defaultTimeoutMs: z.coerce.number().int().min(3_000).max(120_000).optional(),
   })
   .superRefine((val, ctx) => {
-    const allowEmptyKey = MODEL_PROTOCOL_MANIFEST[val.protocol].allowEmptyApiKey;
-    if (!val.reuseCredentialFromProviderId && !allowEmptyKey && (val.apiKey ?? '').length < 4) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['apiKey'], message: 'API Key 不能为空且不少于 4 位' });
+    if (val.preset === 'custom') {
+      if (!val.customProtocol || !val.customBaseUrl) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['customBaseUrl'], message: '自定义渠道必须提供协议与接口地址' });
+      }
     }
   });
 
 const UpdateProviderBodySchema = z.object({
   displayName: z.string().trim().min(1).max(64).optional(),
-  protocol: ModelWireProtocolSchema.optional(),
-  baseUrl: z.string().trim().url().optional(),
+  customProtocol: ModelWireProtocolSchema.optional(),
+  customBaseUrl: z.string().trim().url().optional(),
   apiKey: z.string().trim().optional(),
+  capabilityOverrides: CapabilityOverridesBodySchema,
   customHeaders: z.record(z.string(), z.string()).optional(),
   defaultTimeoutMs: z.coerce.number().int().min(3_000).max(120_000).optional(),
   status: ModelEntityStatusSchema.optional(),
+  removeFromBackupChains: z.boolean().optional(),
+});
+
+const ProbeCapabilitiesBodySchema = z.object({
+  targets: z
+    .array(
+      z.object({
+        providerModelId: z.string().trim().min(1).max(128),
+        modelAssetId: ModelAssetIdSchema.optional(),
+        protocolOverride: ModelWireProtocolSchema.optional(),
+        capabilitiesToProbe: z
+          .array(z.enum(['tool_use', 'structured', 'vision', 'thinking_toggle', 'audio_in']))
+          .min(1)
+          .max(5)
+          .optional(),
+      }),
+    )
+    .min(1)
+    .max(PROBE_MAX_MODELS_PER_REQUEST),
 });
 
 const ImportModelsBodySchema = z.object({
@@ -98,8 +152,12 @@ const ImportModelsBodySchema = z.object({
         modelSlug: z.string().trim().max(48).optional(),
         displayName: z.string().trim().max(64).optional(),
         modelType: ModelTypeSchema.default('llm'),
+        protocolOverride: ModelWireProtocolSchema.nullable().optional(),
         capabilities: z.array(ModelCapabilitySchema).min(1),
+        thinkingMode: ThinkingModeSchema.optional(),
+        capabilitySource: CapabilitySourceSchema.optional(),
         configJson: z.record(z.string(), z.unknown()).optional(),
+        syncMetadataOnly: z.boolean().optional(),
       }),
     )
     .min(1)
@@ -112,15 +170,21 @@ const CreateModelBodySchema = z.object({
   modelSlug: z.string().trim().max(48).optional(),
   displayName: z.string().trim().min(1).max(64),
   modelType: ModelTypeSchema.default('llm'),
+  protocolOverride: ModelWireProtocolSchema.nullable().optional(),
   capabilities: z.array(ModelCapabilitySchema).min(1),
+  thinkingMode: ThinkingModeSchema.optional(),
   configJson: z.record(z.string(), z.unknown()).optional(),
 });
 
 const UpdateModelBodySchema = z.object({
   displayName: z.string().trim().min(1).max(64).optional(),
+  protocolOverride: ModelWireProtocolSchema.nullable().optional(),
   capabilities: z.array(ModelCapabilitySchema).min(1).optional(),
+  thinkingMode: ThinkingModeSchema.optional(),
   configJson: z.record(z.string(), z.unknown()).optional(),
+  unlockFields: z.array(ModelLockedFieldSchema).max(3).optional(),
   status: ModelEntityStatusSchema.optional(),
+  removeFromBackupChains: z.boolean().optional(),
 });
 
 const ProfileBodySchema = z.object({
@@ -129,6 +193,9 @@ const ProfileBodySchema = z.object({
   description: z.string().trim().max(256).optional(),
   triggerDescription: z.string().trim().max(256).optional(),
   requiredCapabilities: z.array(ModelCapabilitySchema).min(1),
+  proRequiredCapabilities: z.array(ModelCapabilitySchema).max(16).optional(),
+  modalityPolicyJson: ModalityPolicyJsonSchema.nullable().optional(),
+  thinkingPolicy: ThinkingPolicySchema.optional(),
   routingMode: RoutingModeSchema,
   fixedChainJson: z.array(z.string().trim().min(1)).max(8).optional(),
   fastChainJson: z.array(z.string().trim().min(1)).max(8).optional(),
@@ -151,6 +218,107 @@ const ProfileBodySchema = z.object({
   status: ModelEntityStatusSchema.optional(),
 });
 
+const PLAYGROUND_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+const PLAYGROUND_AUDIO_FILE_MAX_BYTES = 10 * 1024 * 1024;
+const PLAYGROUND_CHAT_BODY_LIMIT = 18 * 1024 * 1024;
+
+const PlaygroundAttachmentSchema = z.object({
+  type: z.enum(['image', 'audio', 'video', 'file']),
+  dataUrlOrUrl: z.string().trim().min(1),
+  mimeType: z.string().trim().min(3).max(96),
+  fileName: z.string().trim().max(128).optional(),
+});
+
+const PlaygroundChatBodySchema = z.object({
+  target: ModelTargetSchema,
+  prompt: z.string().trim().min(1).max(20_000),
+  systemPrompt: z.string().trim().max(8_000).optional(),
+  temperature: z.coerce.number().min(0).max(2).optional(),
+  maxOutputTokens: z.coerce.number().int().min(16).max(1_000_000).optional(),
+  enableThinking: z.boolean().optional(),
+  reasoningEffort: z.enum(['low', 'medium', 'high']).optional(),
+  attachments: z.array(PlaygroundAttachmentSchema).max(6).optional(),
+});
+
+function parsePlaygroundChatMessages(body: z.infer<typeof PlaygroundChatBodySchema>): ChatMessage[] {
+  const messages: ChatMessage[] = [];
+  if (body.systemPrompt) {
+    messages.push({ role: 'system', content: body.systemPrompt });
+  }
+  if (!body.attachments || body.attachments.length === 0) {
+    messages.push({ role: 'user', content: body.prompt });
+    return messages;
+  }
+
+  const parts: ChatContentPart[] = [{ type: 'text', text: body.prompt }];
+  for (const att of body.attachments) {
+    const mime = att.mimeType.toLowerCase();
+    const raw = att.dataUrlOrUrl;
+
+    if (att.type === 'video') {
+      if (raw.startsWith('data:') || !/^https?:\/\//i.test(raw)) {
+        throw AppError.validation({
+          attachments: ['视频试跑仅支持 HTTPS URL 或对象存储签名地址，禁止直接在 JSON 请求体传入 Base64 视频'],
+        });
+      }
+      parts.push({ type: 'video', videoUrl: raw, mimeType: mime });
+      continue;
+    }
+
+    if (att.type === 'image') {
+      if (!mime.startsWith('image/')) {
+        throw AppError.validation({ attachments: [`图片附件 MIME 类型不合法：${mime}`] });
+      }
+      if (raw.startsWith('data:')) {
+        const b64 = raw.replace(/^data:[^;]+;base64,/, '');
+        const bytes = Buffer.byteLength(b64, 'base64');
+        if (bytes === 0 || bytes > PLAYGROUND_IMAGE_MAX_BYTES) {
+          throw AppError.validation({ attachments: ['试跑图片大小须大于 0 且不超过 5MB'] });
+        }
+      }
+      parts.push({ type: 'image', imageUrl: raw, mimeType: mime });
+      continue;
+    }
+
+    if (att.type === 'audio') {
+      const b64 = raw.replace(/^data:[^;]+;base64,/, '');
+      const bytes = Buffer.byteLength(b64, 'base64');
+      if (bytes === 0 || bytes > PLAYGROUND_AUDIO_FILE_MAX_BYTES) {
+        throw AppError.validation({ attachments: ['试跑音频大小须大于 0 且不超过 10MB'] });
+      }
+      const extMatch = /(wav|mp3|m4a|ogg|flac|webm)/i.exec(mime) ?? /(wav|mp3|m4a|ogg|flac|webm)/i.exec(att.fileName ?? '');
+      const format = (extMatch?.[1]?.toLowerCase() ?? 'wav') as 'wav' | 'mp3' | 'm4a' | 'ogg' | 'flac' | 'webm';
+      parts.push({ type: 'audio', dataBase64: b64, format });
+      continue;
+    }
+
+    // file
+    if (/^https?:\/\//i.test(raw)) {
+      parts.push({
+        type: 'file',
+        fileUrl: raw,
+        fileName: att.fileName || 'document.pdf',
+        mimeType: mime,
+      });
+    } else {
+      const b64 = raw.replace(/^data:[^;]+;base64,/, '');
+      const bytes = Buffer.byteLength(b64, 'base64');
+      if (bytes === 0 || bytes > PLAYGROUND_AUDIO_FILE_MAX_BYTES) {
+        throw AppError.validation({ attachments: ['试跑文档大小须大于 0 且不超过 10MB'] });
+      }
+      parts.push({
+        type: 'file',
+        fileDataBase64: b64,
+        fileName: att.fileName || 'document.pdf',
+        mimeType: mime,
+      });
+    }
+  }
+
+  messages.push({ role: 'user', content: parts });
+  return messages;
+}
+
 const PlaygroundEmbeddingBodySchema = z.object({
   target: ModelTargetSchema,
   textA: z.string().trim().min(1).max(8_000),
@@ -166,12 +334,9 @@ const PlaygroundRerankBodySchema = z.object({
 });
 
 const PLAYGROUND_OCR_ALLOWED_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']);
-const PLAYGROUND_MAX_FILE_BYTES = 5 * 1024 * 1024;
-// 1x1 透明 PNG 兜底占位（仅用于找不到内置 PNG 样例文件时兜底）
 const SAMPLE_PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
-/** 读取文档解析内置受控 PNG 样例（避免 1x1 占位图被智谱 GLM-OCR 等版面引擎以 HTTP 400 拒绝） */
 function loadOcrSamplePng(sampleId: 'menu_table' | 'invoice_scan' | undefined): {
   readonly buffer: Buffer;
   readonly fileName: string;
@@ -198,25 +363,22 @@ const PlaygroundOcrBodySchema = z.object({
   outputFormat: z.enum(['markdown', 'plain_text', 'structured_json']).default('markdown'),
 });
 
-const PlaygroundModerationBodySchema = z.object({
-  target: ModelTargetSchema,
-  text: z.string().trim().max(8_000).optional(),
-  imageUrl: z.string().max(4_096).url().refine((value) => value.startsWith('https://'), '请输入 HTTPS 图片链接').optional(),
-  fileUrl: z.string().max(4_096).url().refine((value) => value.startsWith('https://'), '请输入 HTTPS 文件链接').optional(),
-  imageDataUrl: z.string().max(Math.ceil(GUARDRAIL_IMAGE_MAX_BYTES / 3) * 4 + 24)
-    .regex(/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/).optional(),
-  sampleImageId: z.enum(['clean_product', 'promo_poster']).optional(),
-}).refine((input) => [input.imageUrl, input.imageDataUrl, input.sampleImageId].filter(Boolean).length <= 1, {
-  message: '请选择一种图片来源',
-});
-
-const PlaygroundChatBodySchema = z.object({
-  target: ModelTargetSchema,
-  prompt: z.string().trim().min(1).max(20_000),
-  systemPrompt: z.string().trim().max(8_000).optional(),
-  temperature: z.coerce.number().min(0).max(2).optional(),
-  maxOutputTokens: z.coerce.number().int().min(16).max(1_000_000).optional(),
-});
+const PlaygroundModerationBodySchema = z
+  .object({
+    target: ModelTargetSchema,
+    text: z.string().trim().max(8_000).optional(),
+    imageUrl: z.string().max(4_096).url().refine((v) => v.startsWith('https://'), '请输入 HTTPS 图片链接').optional(),
+    fileUrl: z.string().max(4_096).url().refine((v) => v.startsWith('https://'), '请输入 HTTPS 文件链接').optional(),
+    imageDataUrl: z
+      .string()
+      .max(Math.ceil(GUARDRAIL_IMAGE_MAX_BYTES / 3) * 4 + 24)
+      .regex(/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/)
+      .optional(),
+    sampleImageId: z.enum(['clean_product', 'promo_poster']).optional(),
+  })
+  .refine((input) => [input.imageUrl, input.imageDataUrl, input.sampleImageId].filter(Boolean).length <= 1, {
+    message: '请选择一种图片来源',
+  });
 
 const PlaygroundJevBodySchema = z.object({
   target: ModelTargetSchema,
@@ -227,6 +389,13 @@ const PlaygroundJevBodySchema = z.object({
     .min(2)
     .max(10)
     .optional(),
+});
+
+const RemoveBackupQuerySchema = z.object({
+  removeFromBackupChains: z
+    .union([z.boolean(), z.enum(['true', 'false'])])
+    .optional()
+    .transform((v) => v === true || v === 'true'),
 });
 
 function buildPlatformPlaygroundCtx(reqCtx: TenantContext): TenantContext {
@@ -295,14 +464,16 @@ export function registerAdminModelGatewayRoutes(
     return ApiResult.ok(data, req.traceId);
   });
 
-  // 2. 供应商预设与渠道管理 + 探活 + 厂商模型同步导入
-  app.get('/model-gateway/presets', { preHandler: [readGuard] }, async (req) => {
-    return ApiResult.ok(SERVICE_PROVIDER_PRESETS, req.traceId);
+  // 2. 统一厂商目录、元数据字典与异步作业运维
+  app.get('/model-gateway/vendors/catalog', { preHandler: [readGuard] }, async (req) => {
+    return ApiResult.ok(UNIFIED_VENDOR_CATALOG, req.traceId);
   });
 
   app.get('/model-gateway/meta', { preHandler: [readGuard] }, async (req) => {
     return ApiResult.ok(
       {
+        vendorCatalog: UNIFIED_VENDOR_CATALOG,
+        modalityKeys: MODALITY_KEYS,
         modelPresetSpecs: MODEL_PRESET_SPECS,
         modelTypeManifest: MODEL_TYPE_MANIFEST,
         protocolManifest: MODEL_PROTOCOL_MANIFEST,
@@ -313,7 +484,11 @@ export function registerAdminModelGatewayRoutes(
     );
   });
 
-  // 2.5 全平台异步模型作业监控与运维（977 FR-10）
+  app.post('/model-gateway/open-catalog/refresh', { preHandler: [manageGuard] }, async (req) => {
+    const data = await deps.service.refreshOpenCatalog(req.tenantContext!);
+    return ApiResult.ok(data, req.traceId);
+  });
+
   app.get('/model-gateway/async-jobs', { preHandler: [readGuard] }, async (req) => {
     const q = z
       .object({
@@ -349,6 +524,7 @@ export function registerAdminModelGatewayRoutes(
     return ApiResult.ok(data, req.traceId);
   });
 
+  // 2.5 统一厂商账号 CRUD、探活、四层发现、L3 能力微探针与批量挂载
   app.get('/model-gateway/providers', { preHandler: [readGuard] }, async (req) => {
     const data = await deps.service.listProviders();
     return ApiResult.ok(data, req.traceId);
@@ -375,30 +551,42 @@ export function registerAdminModelGatewayRoutes(
 
   app.delete('/model-gateway/providers/:id', { preHandler: [manageGuard] }, async (req) => {
     const { id } = z.object({ id: ModelProviderIdSchema }).parse(req.params);
-    const data = await deps.service.deleteProvider(req.tenantContext!, id);
+    const { removeFromBackupChains } = RemoveBackupQuerySchema.parse(req.query ?? {});
+    const data = await deps.service.deleteProvider(req.tenantContext!, id, removeFromBackupChains);
     return ApiResult.ok(data, req.traceId);
   });
 
   app.post('/model-gateway/providers/:id/probe', { preHandler: [manageGuard] }, async (req) => {
     const { id } = z.object({ id: ModelProviderIdSchema }).parse(req.params);
-    const data = await deps.service.probeProvider(req.tenantContext!, id);
+    const body = z.object({ probeDomain: ModelTypeSchema.optional() }).parse(req.body ?? {});
+    const data = await deps.service.probeProvider(req.tenantContext!, id, body.probeDomain);
     return ApiResult.ok(data, req.traceId);
   });
 
-  app.post('/model-gateway/providers/:id/discover-models', { preHandler: [manageGuard] }, async (req) => {
+  app.get('/model-gateway/providers/:id/discover', { preHandler: [readGuard] }, async (req) => {
     const { id } = z.object({ id: ModelProviderIdSchema }).parse(req.params);
-    const data = await deps.service.discoverVendorModels(id);
+    const q = z
+      .object({ domain: z.union([z.literal('all'), ModelTypeSchema]).default('all') })
+      .parse(req.query ?? {});
+    const data = await deps.service.discoverProviderModels(id, q.domain);
     return ApiResult.ok(data, req.traceId);
   });
 
-  app.post('/model-gateway/providers/:id/import-models', { preHandler: [manageGuard] }, async (req, reply) => {
+  app.post('/model-gateway/providers/:id/probe-capabilities', { preHandler: [manageGuard] }, async (req) => {
+    const { id } = z.object({ id: ModelProviderIdSchema }).parse(req.params);
+    const body = ProbeCapabilitiesBodySchema.parse(req.body);
+    const data = await deps.service.probeProviderModelCapabilities(req.tenantContext!, id, body.targets);
+    return ApiResult.ok(data, req.traceId);
+  });
+
+  app.post('/model-gateway/providers/:id/models/import', { preHandler: [manageGuard] }, async (req, reply) => {
     const { id } = z.object({ id: ModelProviderIdSchema }).parse(req.params);
     const body = ImportModelsBodySchema.parse(req.body);
-    const data = await deps.service.importVendorModels(req.tenantContext!, id, body.models);
+    const data = await deps.service.importDiscoveredModels(req.tenantContext!, id, body.models);
     return reply.status(201).send(ApiResult.ok(data, req.traceId));
   });
 
-  // 3. 模型资产目录
+  // 3. 模型资产目录 CRUD
   app.get('/model-gateway/models', { preHandler: [readGuard] }, async (req) => {
     const q = z
       .object({
@@ -425,7 +613,14 @@ export function registerAdminModelGatewayRoutes(
     return ApiResult.ok(data, req.traceId);
   });
 
-  // 4. 路由策略 CRUD 与熔断重置
+  app.delete('/model-gateway/models/:id', { preHandler: [manageGuard] }, async (req) => {
+    const { id } = z.object({ id: ModelAssetIdSchema }).parse(req.params);
+    const { removeFromBackupChains } = RemoveBackupQuerySchema.parse(req.query ?? {});
+    const data = await deps.service.deleteModel(req.tenantContext!, id, removeFromBackupChains);
+    return ApiResult.ok(data, req.traceId);
+  });
+
+  // 4. 路由策略契约 CRUD 与熔断重置
   app.get('/model-gateway/profiles', { preHandler: [readGuard] }, async (req) => {
     const data = await deps.service.listProfiles();
     return ApiResult.ok(data, req.traceId);
@@ -437,10 +632,20 @@ export function registerAdminModelGatewayRoutes(
     return reply.status(201).send(ApiResult.ok(data, req.traceId));
   });
 
-  app.patch('/model-gateway/profiles/:profileKey', { preHandler: [manageGuard] }, async (req) => {
+  const handleUpdateProfile = async (req: import('fastify').FastifyRequest) => {
     const { profileKey } = z.object({ profileKey: z.string().trim().min(1) }).parse(req.params);
     const body = ProfileBodySchema.omit({ profileKey: true }).parse(req.body);
     const data = await deps.service.saveProfile(req.tenantContext!, 'update', { ...body, profileKey });
+    return ApiResult.ok(data, req.traceId);
+  };
+
+  app.put('/model-gateway/profiles/:profileKey', { preHandler: [manageGuard] }, handleUpdateProfile);
+  app.patch('/model-gateway/profiles/:profileKey', { preHandler: [manageGuard] }, handleUpdateProfile);
+
+  app.patch('/model-gateway/profiles/:profileKey/status', { preHandler: [manageGuard] }, async (req) => {
+    const { profileKey } = z.object({ profileKey: z.string().trim().min(1) }).parse(req.params);
+    const { status } = z.object({ status: ModelEntityStatusSchema }).parse(req.body);
+    const data = await deps.service.updateProfileStatus(req.tenantContext!, profileKey, status);
     return ApiResult.ok(data, req.traceId);
   });
 
@@ -456,64 +661,78 @@ export function registerAdminModelGatewayRoutes(
     return ApiResult.ok(data, req.traceId);
   });
 
-  // 5. 管理端上下文试跑（强制 PLATFORM_TENANT_ID / COST_ONLY）
-  app.post('/model-gateway/playground/invoke', { preHandler: [manageGuard] }, async (req) => {
+  // 5. 管理端上下文试跑（强制 PLATFORM_TENANT_ID / COST_ONLY，支持多模态附件与思考开关）
+  const handlePlaygroundChatInvoke = async (req: import('fastify').FastifyRequest) => {
     const body = PlaygroundChatBodySchema.parse(req.body);
     const ctx = buildPlatformPlaygroundCtx(req.tenantContext!);
+    const messages = parsePlaygroundChatMessages(body);
     const res = await deps.runtimeClient.chat.invoke(ctx, {
       target: body.target,
       idempotencyKey: `pg_invoke:${ctx.traceId}`,
       temperature: body.temperature,
       maxOutputTokens: body.maxOutputTokens,
-      messages: [
-        ...(body.systemPrompt ? [{ role: 'system' as const, content: body.systemPrompt }] : []),
-        { role: 'user' as const, content: body.prompt },
-      ],
+      enableThinking: body.enableThinking,
+      reasoningEffort: body.reasoningEffort,
+      messages,
     });
     return ApiResult.ok(res, req.traceId);
-  });
+  };
 
-  app.post('/model-gateway/playground/stream', { preHandler: [manageGuard] }, async (req, reply) => {
-    const body = PlaygroundChatBodySchema.parse(req.body);
-    const ctx = buildPlatformPlaygroundCtx(req.tenantContext!);
-    const ac = new AbortController();
-    // 监听响应流关闭而非 req.raw：POST 请求体读完后 req.raw 会立即 close，必须以 reply.raw 判断客户端断连
-    reply.raw.on('close', () => {
-      if (!reply.raw.writableEnded) {
-        ac.abort();
-      }
-    });
+  app.post(
+    '/model-gateway/playground/chat',
+    { preHandler: [manageGuard], bodyLimit: PLAYGROUND_CHAT_BODY_LIMIT },
+    handlePlaygroundChatInvoke,
+  );
+  app.post(
+    '/model-gateway/playground/invoke',
+    { preHandler: [manageGuard], bodyLimit: PLAYGROUND_CHAT_BODY_LIMIT },
+    handlePlaygroundChatInvoke,
+  );
 
-    reply.raw.writeHead(200, {
-      'Content-Type': 'text/event-stream; charset=utf-8',
-      'Cache-Control': 'no-cache, no-transform',
-      Connection: 'keep-alive',
-    });
-
-    try {
-      const stream = deps.runtimeClient.chat.stream(ctx, {
-        target: body.target,
-        idempotencyKey: `pg_stream:${ctx.traceId}`,
-        temperature: body.temperature,
-        maxOutputTokens: body.maxOutputTokens,
-        signal: ac.signal,
-        messages: [
-          ...(body.systemPrompt ? [{ role: 'system' as const, content: body.systemPrompt }] : []),
-          { role: 'user' as const, content: body.prompt },
-        ],
+  app.post(
+    '/model-gateway/playground/stream',
+    { preHandler: [manageGuard], bodyLimit: PLAYGROUND_CHAT_BODY_LIMIT },
+    async (req, reply) => {
+      const body = PlaygroundChatBodySchema.parse(req.body);
+      const ctx = buildPlatformPlaygroundCtx(req.tenantContext!);
+      const messages = parsePlaygroundChatMessages(body);
+      const ac = new AbortController();
+      reply.raw.on('close', () => {
+        if (!reply.raw.writableEnded) {
+          ac.abort();
+        }
       });
-      for await (const chunk of stream) {
-        reply.raw.write(`data: ${JSON.stringify(chunk)}\n\n`);
+
+      reply.raw.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+      });
+
+      try {
+        const stream = deps.runtimeClient.chat.stream(ctx, {
+          target: body.target,
+          idempotencyKey: `pg_stream:${ctx.traceId}`,
+          temperature: body.temperature,
+          maxOutputTokens: body.maxOutputTokens,
+          enableThinking: body.enableThinking,
+          reasoningEffort: body.reasoningEffort,
+          signal: ac.signal,
+          messages,
+        });
+        for await (const chunk of stream) {
+          reply.raw.write(`data: ${JSON.stringify(chunk)}\n\n`);
+        }
+        reply.raw.write('data: [DONE]\n\n');
+      } catch (err) {
+        const message = err instanceof Error ? err.message : '流式试跑异常';
+        reply.raw.write(`event: error\ndata: ${JSON.stringify({ message })}\n\n`);
+      } finally {
+        reply.raw.end();
       }
-      reply.raw.write('data: [DONE]\n\n');
-    } catch (err) {
-      const message = err instanceof Error ? err.message : '流式试跑异常';
-      reply.raw.write(`event: error\ndata: ${JSON.stringify({ message })}\n\n`);
-    } finally {
-      reply.raw.end();
-    }
-    return reply;
-  });
+      return reply;
+    },
+  );
 
   app.post('/model-gateway/playground/jev', { preHandler: [manageGuard] }, async (req) => {
     const body = PlaygroundJevBodySchema.parse(req.body);
@@ -546,7 +765,6 @@ export function registerAdminModelGatewayRoutes(
     return ApiResult.ok(res, req.traceId);
   });
 
-  // 978 新增 4 个多模态试跑端点（强制 PLATFORM_TENANT_ID / COST_ONLY）
   app.post('/model-gateway/playground/embedding', { preHandler: [manageGuard] }, async (req) => {
     const body = PlaygroundEmbeddingBodySchema.parse(req.body);
     const ctx = buildPlatformPlaygroundCtx(req.tenantContext!);
@@ -605,7 +823,7 @@ export function registerAdminModelGatewayRoutes(
       }
       const cleanBase64 = body.fileBase64.replace(/^data:[^;]+;base64,/, '');
       buffer = Buffer.from(cleanBase64, 'base64');
-      if (buffer.byteLength === 0 || buffer.byteLength > PLAYGROUND_MAX_FILE_BYTES) {
+      if (buffer.byteLength === 0 || buffer.byteLength > PLAYGROUND_IMAGE_MAX_BYTES) {
         throw AppError.validation({ fileBase64: ['试跑文件大小须大于 0 且不超过 5MB'] });
       }
       fileName = body.fileName ?? 'playground-upload';
@@ -653,7 +871,6 @@ export function registerAdminModelGatewayRoutes(
     return ApiResult.ok(res, req.traceId);
   });
 
-  // 977 新增 4 个媒资与语音试跑端点（强制 PLATFORM_TENANT_ID / COST_ONLY）
   app.post('/model-gateway/playground/media-image', { preHandler: [manageGuard] }, async (req) => {
     const body = z
       .object({
@@ -724,7 +941,7 @@ export function registerAdminModelGatewayRoutes(
     const buffer = cleanBase64
       ? Buffer.from(cleanBase64, 'base64')
       : Buffer.from('UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=', 'base64');
-    if (buffer.byteLength > 10 * 1024 * 1024) {
+    if (buffer.byteLength > PLAYGROUND_AUDIO_FILE_MAX_BYTES) {
       throw AppError.validation({ audioBase64: ['试跑音频大小不能超过 10MB'] });
     }
     const res = await deps.runtimeClient.speech.transcribe(ctx, {

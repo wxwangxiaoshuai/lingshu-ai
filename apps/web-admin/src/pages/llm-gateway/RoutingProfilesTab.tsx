@@ -1,6 +1,7 @@
 ﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PricingMeterEntity } from '@lingshu/shared';
 import {
+  THINKING_POLICY_LABELS,
   inferModelTypeFromCapabilities,
   MODEL_RESOURCE_POOL_LABELS,
   type ModelTarget,
@@ -28,6 +29,11 @@ import {
 } from '../../api/model-gateway-api';
 import { PricingMeterFormDrawer } from '../../components/pricing/PricingMeterFormDrawer';
 import { useAdminSession } from '../../session/admin-session';
+import {
+  AssetImpactGuardModal,
+  extractAssetImpactError,
+  type AssetImpactGuardState,
+} from './AssetImpactGuardModal';
 import { RoutingProfileFormDrawer } from './RoutingProfileFormDrawer';
 
 export interface RoutingProfilesTabProps {
@@ -58,6 +64,7 @@ export function RoutingProfilesTab({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editing, setEditing] = useState<AdminRoutingProfileDto | null>(null);
   const [deleting, setDeleting] = useState<AdminRoutingProfileDto | null>(null);
+  const [impactGuard, setImpactGuard] = useState<AssetImpactGuardState | null>(null);
 
   const [pricingDrawerOpen, setPricingDrawerOpen] = useState(false);
   const [pricingEditingMeter, setPricingEditingMeter] = useState<PricingMeterEntity | null>(null);
@@ -141,6 +148,12 @@ export function RoutingProfilesTab({
       void loadData();
       onGatewayMutated?.();
     } catch (err) {
+      const guard = extractAssetImpactError(err, '无法删除该辅助策略');
+      if (guard) {
+        setDeleting(null);
+        setImpactGuard(guard);
+        return;
+      }
       toast.error(err instanceof Error ? err.message : '删除策略失败');
     }
   }
@@ -197,6 +210,13 @@ export function RoutingProfilesTab({
                 <Tag tone={p.routingMode === 'auto_tier' ? 'blue' : 'gray'}>
                   {p.routingMode === 'auto_tier' ? '2 档智能分级' : '固定主备'}
                 </Tag>
+                {p.requiredCapabilities.includes('chat') ? (
+                  <Tag tone="blue">思考：{THINKING_POLICY_LABELS[p.thinkingPolicy ?? 'off']}</Tag>
+                ) : null}
+                {(p.unpricedModelKeys?.length ?? 0) > 0 ? (
+                  <Tag tone="orange">{p.unpricedModelKeys!.length} 个待配价</Tag>
+                ) : null}
+                {p.status === 'DISABLED' ? <Tag tone="gray">草稿/停用</Tag> : null}
                 {p.embeddingDimensions ? <Tag tone="gray">固定 {p.embeddingDimensions} 维</Tag> : null}
                 {p.poolOverride ? (
                   <Tag tone={p.poolOverride === 'kb_ingest' ? 'wathet' : 'gray'}>
@@ -335,9 +355,11 @@ export function RoutingProfilesTab({
         open={drawerOpen}
         onOpenChange={setDrawerOpen}
         editingProfile={editing}
+        allProfiles={profiles}
         models={models}
         canManagePricing={canManagePricing}
         onConfigurePricing={(asset) => void handleConfigurePricing(asset)}
+        onImpactGuard={setImpactGuard}
         onSaved={() => {
           void loadData();
           onGatewayMutated?.();
@@ -348,6 +370,18 @@ export function RoutingProfilesTab({
             saved.displayName,
             inferModelTypeFromCapabilities(saved.requiredCapabilities),
           );
+        }}
+      />
+
+      <AssetImpactGuardModal
+        state={impactGuard}
+        onClose={() => setImpactGuard(null)}
+        onJumpToProfile={(profileKey) => {
+          const target = profiles.find((p) => p.profileKey === profileKey);
+          if (target) {
+            setEditing(target);
+            setDrawerOpen(true);
+          }
         }}
       />
 

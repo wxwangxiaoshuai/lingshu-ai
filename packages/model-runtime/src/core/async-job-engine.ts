@@ -23,10 +23,12 @@ import {
 } from '@lingshu/db';
 import type {
   AsyncJobHandle,
+  DecryptedProviderConfig,
   ModelAsyncJobSnapshot,
   ResolvedModelCandidate,
   SubCallBillingContext,
 } from '../types.js';
+import { resolveEffectiveProviderEndpoint } from '../protocols/presets.js';
 import { resolveModalityCandidatePlan } from './candidate-planner.js';
 import { classifyProviderError } from '../domain/error-classifier.js';
 import {
@@ -570,9 +572,19 @@ async function executePollOrDeferredWorkerTask(
 ): Promise<PollOutcome> {
   const snapshot = await deps.configCache.getSnapshot();
   const asset = job.modelKey ? snapshot.assetsByKey.get(job.modelKey) : undefined;
-  const provider = job.providerId ? snapshot.providersById.get(job.providerId) : undefined;
-  if (!asset || !provider) {
+  const account = job.providerId ? snapshot.providersById.get(job.providerId) : undefined;
+  if (!asset || !account) {
     return { state: 'FAILED', errorCode: 'MODEL_NOT_FOUND', errorMessage: '锁定模型或渠道已失效' };
+  }
+  let provider: DecryptedProviderConfig;
+  try {
+    provider = resolveEffectiveProviderEndpoint(account, asset.modelType, job.protocol ?? asset.protocolOverride);
+  } catch (err) {
+    return {
+      state: 'FAILED',
+      errorCode: 'PROVIDER_MISCONFIGURED',
+      errorMessage: err instanceof Error ? err.message : '厂商能力域端点解析失败',
+    };
   }
 
   // D2 方案 A：image_openai 与延迟异步 TTS 在 Worker 内先 CAS QUEUED->RUNNING 防重跑
@@ -738,7 +750,7 @@ async function executeSyncImageWithPlanAFailover(
   deps: AsyncEngineDeps,
   job: ModelAsyncJobRow,
   jobCtx: TenantContext,
-  provider: NonNullable<ReturnType<Awaited<ReturnType<AsyncEngineDeps['configCache']['getSnapshot']>>['providersById']['get']>>,
+  provider: DecryptedProviderConfig,
   providerModelId: string,
 ): Promise<PollOutcome> {
   const claimed = await withPlatformAdminTransaction(deps.db, (tx) =>

@@ -3,6 +3,7 @@ import {
   RedisKeys,
   createLogger,
   type ModelProviderId,
+  type ModelType,
 } from '@lingshu/shared';
 import {
   modelAssetRepository,
@@ -14,12 +15,12 @@ import {
   type ModelRoutingProfileRow,
 } from '@lingshu/db';
 import { decryptApiKey } from '../security/credential-cipher.js';
-import type { DecryptedProviderConfig } from '../types.js';
+import type { DecryptedProviderAccount, DecryptedProviderDomainOverride } from '../types.js';
 
 const logger = createLogger('model-runtime:config-cache');
 
 export interface ModelRuntimeSnapshot {
-  readonly providersById: ReadonlyMap<string, DecryptedProviderConfig>;
+  readonly providersById: ReadonlyMap<string, DecryptedProviderAccount>;
   readonly assetsByKey: ReadonlyMap<string, ModelAssetRow>;
   readonly profilesByKey: ReadonlyMap<string, ModelRoutingProfileRow>;
   readonly version: string;
@@ -63,20 +64,35 @@ export function createModelConfigCache(deps: {
       ]);
     });
 
-    const providersById = new Map<string, DecryptedProviderConfig>();
+    const providersById = new Map<string, DecryptedProviderAccount>();
     for (const p of providers) {
       if (p.status !== 'ACTIVE') continue;
       try {
-        const apiKey = decryptApiKey(p.encryptedApiKey, deps.credentialSecret);
+        const apiKey = p.encryptedApiKey ? decryptApiKey(p.encryptedApiKey, deps.credentialSecret) : '';
+        const capabilityOverrides: Partial<Record<ModelType, DecryptedProviderDomainOverride>> = {};
+        const rawOverrides = p.capabilityOverridesJson ?? {};
+        for (const [domainKey, ov] of Object.entries(rawOverrides)) {
+          if (!ov) continue;
+          const domainApiKey = ov.encryptedApiKey
+            ? decryptApiKey(ov.encryptedApiKey, deps.credentialSecret)
+            : undefined;
+          capabilityOverrides[domainKey as ModelType] = {
+            ...(ov.protocol ? { protocol: ov.protocol } : {}),
+            ...(ov.baseUrl ? { baseUrl: ov.baseUrl } : {}),
+            ...(domainApiKey !== undefined ? { apiKey: domainApiKey } : {}),
+            ...(ov.customHeaders ? { customHeaders: ov.customHeaders } : {}),
+          };
+        }
         providersById.set(p.id, {
           id: p.id as ModelProviderId,
           providerCode: p.providerCode,
           displayName: p.displayName,
           preset: p.preset,
-          protocol: p.protocol,
-          baseUrl: p.baseUrl,
+          customProtocol: p.customProtocol ?? null,
+          customBaseUrl: p.customBaseUrl ?? null,
           apiKey,
           customHeaders: p.customHeadersJson ?? {},
+          capabilityOverrides,
           defaultTimeoutMs: p.defaultTimeoutMs,
         });
       } catch (err) {

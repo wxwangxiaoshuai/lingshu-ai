@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ModelConfigJson, ModelTarget, ModelType } from '@lingshu/shared';
+import { inferModelTypeFromCapabilities } from '@lingshu/shared/model-runtime';
 import { hasPermission } from '@lingshu/shared/permissions';
 import { PageContainer, Tabs } from '@lingshu/ui';
 import { useAdminSession } from '../../session/admin-session';
@@ -7,6 +8,7 @@ import {
   adminModelGatewayApi,
   type AdminGatewayReadinessDto,
   type AdminModelAssetDto,
+  type AdminRoutingProfileDto,
 } from '../../api/model-gateway-api';
 import { OverviewTab } from './OverviewTab';
 import { InvocationsTab } from './InvocationsTab';
@@ -31,6 +33,7 @@ export function LlmGatewayPage() {
 
   const [readiness, setReadiness] = useState<AdminGatewayReadinessDto | null>(null);
   const [allModels, setAllModels] = useState<readonly AdminModelAssetDto[]>([]);
+  const [allProfiles, setAllProfiles] = useState<readonly AdminRoutingProfileDto[]>([]);
 
   // 引导条跨 Tab 联动聚焦状态
   const [providersFocus, setProvidersFocus] = useState<{
@@ -60,6 +63,10 @@ export function LlmGatewayPage() {
       .listModels()
       .then((list) => setAllModels(list))
       .catch(() => undefined);
+    void adminModelGatewayApi
+      .listProfiles()
+      .then((list) => setAllProfiles(list))
+      .catch(() => undefined);
   }, []);
 
   useEffect(() => {
@@ -69,6 +76,10 @@ export function LlmGatewayPage() {
   const modelsByKey = useMemo(
     () => new Map<string, AdminModelAssetDto>(allModels.map((m) => [m.modelKey, m])),
     [allModels],
+  );
+  const profilesByKey = useMemo(
+    () => new Map<string, AdminRoutingProfileDto>(allProfiles.map((p) => [p.profileKey, p])),
+    [allProfiles],
   );
 
   function handleOpenPlayground(
@@ -154,7 +165,16 @@ export function LlmGatewayPage() {
                   focusUnhealthyProviders={providersFocus.unhealthyOnly}
                   focusSeq={providersFocus.seq}
                   onGatewayMutated={loadGatewaySummary}
-                  onGoToProfiles={() => setActiveTab('profiles')}
+                  onGoToProfiles={(profileKey) => {
+                    if (profileKey) {
+                      setProfilesFocus((prev) => ({
+                        openProfileKey: profileKey,
+                        onlyOpenCircuit: false,
+                        seq: prev.seq + 1,
+                      }));
+                    }
+                    setActiveTab('profiles');
+                  }}
                   onOpenPlayground={handleOpenPlayground}
                 />
               ),
@@ -201,6 +221,14 @@ export function LlmGatewayPage() {
         modelType={playgroundModelType}
         configJson={playgroundConfigJson}
         modelsByKey={modelsByKey}
+        profilesByKey={profilesByKey}
+        onSwitchToProfile={(profile) => {
+          handleOpenPlayground(
+            { mode: 'profile', profileKey: profile.profileKey },
+            profile.displayName,
+            inferModelTypeFromCapabilities(profile.requiredCapabilities),
+          );
+        }}
       />
     </PageContainer>
   );

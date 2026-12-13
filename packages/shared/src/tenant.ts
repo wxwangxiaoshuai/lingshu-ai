@@ -98,6 +98,10 @@ export const RedisKeys = {
   modelRuntimeConfigVersion(): string {
     return RedisKeys.system('model_runtime', 'config_ver');
   },
+  /** L2 开放模型元数据字典缓存 Key（ls:platform:model-runtime:open-catalog:v1） */
+  modelRuntimeOpenCatalog(): string {
+    return 'ls:platform:model-runtime:open-catalog:v1';
+  },
   /** 模型级分布式熔断器 Hash（ls:sys:model_runtime:cb:{modelKey}） */
   modelRuntimeCircuitBreaker(modelKey: string): string {
     return RedisKeys.system('model_runtime', `cb:${modelKey}`);

@@ -61,6 +61,11 @@ export function maskApiKey(plainKey: string): string {
     }
     return '****';
   }
+  const colonIdx = trimmed.indexOf(':');
+  if (colonIdx > 0 && /^[A-Za-z0-9]+$/.test(trimmed.slice(0, colonIdx))) {
+    const ak = trimmed.slice(0, colonIdx);
+    return ak.length <= 8 ? 'AK:****' : `AK:${ak.slice(0, 4)}****${ak.slice(-4)}`;
+  }
   if (trimmed.length <= 8) return '****';
   const prefix = trimmed.slice(0, Math.min(4, trimmed.indexOf('-') > 0 ? trimmed.indexOf('-') + 1 : 3));
   const suffix = trimmed.slice(-4);

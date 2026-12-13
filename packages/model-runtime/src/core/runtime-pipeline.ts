@@ -249,8 +249,10 @@ export async function executeSyncWithGovernance<T>(
       readonly timeoutMs?: number;
       readonly temperature?: number;
       readonly topP?: number;
+      readonly enableThinking?: boolean;
       readonly reasoningEffort?: 'low' | 'medium' | 'high';
     };
+    readonly hasOutputSchema?: boolean;
     readonly guardMode?: 'enforce' | 'bypass_for_compliance';
     readonly billingContext?: SubCallBillingContext;
     readonly signal?: AbortSignal;
@@ -272,6 +274,7 @@ export async function executeSyncWithGovernance<T>(
     messages: params.messages,
     tools: params.tools,
     callerOverrides: params.callerOverrides,
+    hasOutputSchema: params.hasOutputSchema,
     snapshot,
     circuitBreaker: deps.circuitBreaker,
     customRouter: deps.customRouter,
