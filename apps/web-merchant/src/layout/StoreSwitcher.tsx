@@ -20,6 +20,16 @@ export function StoreSwitcher() {
   const currentStore = stores.find((s) => s.id === currentStoreId) ?? stores[0]!;
   const canManageStores = hasPermission(user.role, 'store.manage');
 
+  /** 单店租户下折叠多余切店下拉，仅以只读方式展示当前门店名称（BR-04） */
+  if (stores.length <= 1) {
+    return (
+      <div className="flex max-w-48 items-center gap-1.5 px-2 py-1" title={currentStore.name}>
+        <Icon tone="brand"><Store className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" /></Icon>
+        <Text size="label" weight="medium" truncate>{currentStore.name}</Text>
+      </div>
+    );
+  }
+
   return (
     <Popover
       open={open}

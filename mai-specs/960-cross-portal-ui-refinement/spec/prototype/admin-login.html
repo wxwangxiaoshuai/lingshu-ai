@@ -1,0 +1,105 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>灵枢 AI · 管理控制台登录</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 10% 32%,#dcedff,transparent 54%),radial-gradient(ellipse at 90% 75%,#dcfaf6,transparent 50%),#f4f9ff;display:grid;grid-template-rows:1fr auto;place-items:center;min-height:100dvh;color:#132e50;font:14px/1.6 "Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(420px,92vw);background:#ffffffeb;padding:34px 36px;border:1px solid white;box-shadow:0 16px 72px #10478110;border-radius:22px;margin:24px 0}
+strong{display:flex;align-items:center;gap:9px;font-size:19px}
+.petals{display:block;width:26px;height:26px;position:relative;transform:rotate(7deg)}
+.petals i{width:12px;height:14px;position:absolute;left:7px;top:-1px;background:linear-gradient(40deg,#2161ba,#7ccaff);border-radius:75% 56% 60% 38%;transform-origin:50% 100%;transform:rotate(25deg)}
+.petals i:nth-child(2){transform:rotate(145deg);background:linear-gradient(145deg,#66f3d8,#00af9a)}
+.petals i:nth-child(3){transform:rotate(265deg);background:linear-gradient(145deg,#94c9ff,#164eb7)}
+h1{margin:24px 0 4px;font-size:22px}
+p,small{color:#5c708c;margin:0 0 16px}
+.banner{display:none;align-items:flex-start;gap:8px;padding:10px 12px;border-radius:10px;font-size:13px;margin:0 0 14px;line-height:1.5}
+.banner.show{display:flex}
+.banner.warn{background:#fff6e8;color:#995100;border:1px solid #f7dfba}
+.banner.err{background:#fff1f1;color:#b8323e;border:1px solid #f6d0d4}
+label{display:block;margin-top:16px;font-size:13px;font-weight:500}
+input,button,select{font:inherit;border-radius:9px}
+input{width:100%;border:1px solid #dce6f5;color:#1b3352;padding:10px 12px;margin-top:6px;background:white}
+input:focus,button:focus-visible,select:focus-visible{outline:2px solid #599bff;outline-offset:1px}
+input[aria-invalid="true"]{border-color:#d43d4c}
+.pwdWrap{position:relative}
+.pwdWrap input{padding-right:42px}
+.eye{position:absolute;right:2px;bottom:2px;width:36px;height:36px;background:none;border:none;cursor:pointer;color:#4a678a;display:grid;place-items:center}
+.eye:hover{color:#1566eb}
+.eye svg{width:18px;height:18px}
+.submit{width:100%;display:inline-flex;align-items:center;justify-content:center;gap:8px;color:white;background:#1566eb;border:0;padding:11px 14px;margin-top:20px;font-weight:600;cursor:pointer;box-shadow:0 6px 18px #1566eb24}
+.submit:hover:not(:disabled){background:#0e55cd}
+.submit:disabled{opacity:.65;cursor:not-allowed;box-shadow:none}
+.spin{width:15px;height:15px;border:2px solid #ffffff66;border-top-color:white;border-radius:50%;animation:sp .7s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+small.tip{display:block;margin:16px 0 0;font-size:12px}
+footer{display:flex;align-items:center;gap:10px;padding:12px;font-size:12px;color:#5c708c;flex-wrap:wrap;justify-content:center}
+footer select,footer a{border:1px solid #dbe5f2;background:white;color:#274467;padding:5px 10px;border-radius:8px;text-decoration:none}
+footer a:hover{color:#1566eb;border-color:#b9d4ff}
+@media(prefers-reduced-motion:reduce){.spin{animation:none}}
+</style>
+<main>
+  <strong><span class="petals"><i></i><i></i><i></i></span>灵枢 AI</strong>
+  <h1>登录管理控制台</h1>
+  <p>平台运营、计费治理与风控中心（独立 Host-Only 会话）</p>
+  <div id="banner" class="banner" role="alert"></div>
+  <form id="form" novalidate>
+    <label for="phone">管理员手机号</label>
+    <input id="phone" type="tel" value="138 0013 8000" autocomplete="username">
+    <label for="pass">登录密码</label>
+    <div class="pwdWrap">
+      <input id="pass" type="password" value="••••••••••••" autocomplete="current-password">
+      <button type="button" class="eye" aria-label="显示密码" id="togglePwd">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2 12Q12-3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/><path id="slash" d="M3 3L21 21" style="display:none"/></svg>
+      </button>
+    </div>
+    <button type="submit" class="submit" id="btn">登录管理控制台</button>
+  </form>
+  <small class="tip">仅授权平台运维与审计人员登录。如需重置密码，请联系超级管理员。</small>
+</main>
+<footer>
+  <span>登录态预览</span>
+  <select id="scene" aria-label="切换登录场景">
+    <option value="default">正常登录</option>
+    <option value="loading">提交中（加载态）</option>
+    <option value="error">密码错误（校验失败）</option>
+    <option value="kicked">会话已失效（401 回跳）</option>
+    <option value="locked">多次输错受限</option>
+  </select>
+  <a href="admin.html">直接进入控制台 →</a>
+</footer>
+<script>
+const $=s=>document.querySelector(s)
+const scene=$('#scene'),banner=$('#banner'),phone=$('#phone'),pass=$('#pass'),btn=$('#btn')
+const states={
+  default:['','',false,false,'登录管理控制台'],
+  loading:['','',true,false,'<span class="spin" aria-hidden="true"></span>正在验证身份…'],
+  error:['err','手机号或密码错误，请核对后重试（剩余 4 次尝试机会）。',false,true,'登录管理控制台'],
+  kicked:['warn','当前管理员会话已失效或已在其他设备登录，请重新验证身份。',false,false,'重新登录'],
+  locked:['err','连续验证失败次数过多，该账号已临时锁定 15 分钟，请稍后再试或联系超级管理员。',true,true,'账号已临时锁定']
+}
+function apply(k){
+  const key=Object.hasOwn(states,k)?k:'default'
+  scene.value=key
+  const [tone,msg,disabled,invalid,label]=states[key]
+  banner.className='banner'+(tone?' show '+tone:'')
+  banner.textContent=msg
+  phone.setAttribute('aria-invalid',invalid?'true':'false')
+  pass.setAttribute('aria-invalid',invalid?'true':'false')
+  btn.disabled=disabled
+  btn.innerHTML=label
+}
+scene.onchange=()=>{location.hash=scene.value}
+$('#togglePwd').onclick=function(){
+  const show=pass.type==='password'
+  pass.type=show?'text':'password'
+  this.setAttribute('aria-label',show?'隐藏密码':'显示密码')
+  $('#slash').style.display=show?'block':'none'
+}
+$('#form').onsubmit=e=>{
+  e.preventDefault()
+  if(!phone.value.trim()||!pass.value.trim()){apply('error');return}
+  apply('loading')
+  setTimeout(()=>location.assign('admin.html'),650)
+}
+window.onhashchange=()=>apply(location.hash.slice(1))
+apply(location.hash.slice(1))
+</script>
+</html>

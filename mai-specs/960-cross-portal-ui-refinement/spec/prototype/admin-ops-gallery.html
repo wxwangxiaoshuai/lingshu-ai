@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>管理控制台 · 运营工作台设计总览</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f1f5fb;color:#182a43;font:14px/1.6 "Microsoft YaHei",sans-serif}
+main{max-width:1080px;margin:auto;padding:20px}
+header,a{display:flex;justify-content:space-between;align-items:center;gap:10px}
+h1{font-size:21px;margin:0}header a{color:#1462da;font-size:13px}
+section{display:grid;grid-template-columns:1fr;gap:18px}
+a{color:inherit;text-decoration:none}a:hover{color:#125de1}
+article>a{padding:14px 0 9px;font-size:15px;font-weight:600}
+small{font-size:12px;color:#536785;font-weight:400}
+article{min-width:0}
+article>div{width:100%;overflow:hidden;border-radius:12px;background:white;box-shadow:0 4px 18px #1833570b;border:1px solid #dde6f2;aspect-ratio:1040/760}
+iframe{width:1040px;height:760px;display:block;border:none;transform-origin:top left}
+nav{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0;position:sticky;top:0;z-index:3;padding:8px 0;background:#f1f5fb}
+nav button{font:inherit;border:0;border-radius:7px;padding:6px 10px;cursor:pointer;background:white;color:#234567}
+@media(max-width:900px){main{max-width:660px;padding:12px}h1{font-size:17px}}
+</style>
+<main>
+<header><h1>管理控制台 · 8 大运营页与状态矩阵</h1><a href="admin.html#tenants">打开管理控制台 ↗</a></header>
+<small>28 个核心场景（覆盖租户/认证/计费/订单/知识库/连接器/任务/合规 + 空态/加载/失败/只读/即将上线/登录态）· 点击标题可单独打开</small>
+<nav>
+  <button>全部</button>
+  <button>租户与认证</button>
+  <button>计费与订单</button>
+  <button>知识库与连接器</button>
+  <button>任务与合规</button>
+  <button>通用态与登录</button>
+</nav>
+<section></section>
+</main>
+<script>
+const scenes = [
+  ["admin.html#tenants","租户管理 · 列表与右侧固定操作列","租户与认证"],
+  ["admin.html#tenants/0/detail","租户管理 · 详情与算力积分双账本","租户与认证"],
+  ["admin.html#tenants/0/calibrate","租户管理 · 全局手动账务校准","租户与认证"],
+  ["admin.html#kyb","企业认证 · 审核队列","租户与认证"],
+  ["admin.html#kyb/0/0","企业认证 · 证照原件对照与人工复审","租户与认证"],
+  ["admin.html#billing","订阅与计费 · 商品目录 SKU","计费与订单"],
+  ["admin.html#billing/1","订阅与计费 · 计量与计价规则","计费与订单"],
+  ["admin.html#billing/1/diff","订阅与计费 · 结构化版本对比 Diff","计费与订单"],
+  ["admin.html#billing/2","订阅与计费 · 周期守护任务","计费与订单"],
+  ["admin.html#orders","订单与退款 · 异常快捷视图","计费与订单"],
+  ["admin.html#orders/0/detail","订单与退款 · 按支付流水精准退款","计费与订单"],
+  ["admin.html#kb","知识库 · 平台官方行业库","知识库与连接器"],
+  ["admin.html#kb/1","知识库 · 跨租户脱敏运维与重建","知识库与连接器"],
+  ["admin.html#connectors","插件与连接器 · 官方连接器列表","知识库与连接器"],
+  ["admin.html#connectors/0/sandbox","插件与连接器 · 720px 结构化表单沙箱试跑","知识库与连接器"],
+  ["admin.html#connectors/1","插件与连接器 · 平台与行业技能","知识库与连接器"],
+  ["admin.html#jobs","任务与队列 · 队列观测与暂停","任务与合规"],
+  ["admin.html#jobs/1","任务与队列 · 定时守护任务","任务与合规"],
+  ["admin.html#jobs/2","任务与队列 · 死信队列批量重放","任务与合规"],
+  ["admin.html#compliance","合规与风控 · 三层词库 Master-Detail 双栏","任务与合规"],
+  ["admin.html#compliance/1","合规与风控 · 租户白名单巡检","任务与合规"],
+  ["admin.html#compliance/2","合规与风控 · 改写进化原文对照审批","任务与合规"],
+  ["admin.html#tenants/0/loading","通用状态 · 列表骨架屏加载","通用态与登录"],
+  ["admin.html#tenants/0/empty","通用状态 · 列表空态","通用态与登录"],
+  ["admin.html#tenants/0/error","通用状态 · 加载失败与重试","通用态与登录"],
+  ["admin.html#billing/0/readonly","通用状态 · 只读权限降级","通用态与登录"],
+  ["admin.html#soon/%E5%AE%A1%E8%AE%A1%E6%97%A5%E5%BF%97","通用状态 · 管理端即将上线空态","通用态与登录"],
+  ["admin-login.html#kicked","管理员登录 · 401 会话失效回跳态","通用态与登录"]
+]
+const resize=new ResizeObserver(entries=>{
+  for(const entry of entries)entry.target.firstChild.style.transform='scale('+entry.contentRect.width/1040+')'
+})
+scenes.forEach(([url,title,group],i)=>{
+  const article=document.createElement('article'),link=document.createElement('a')
+  const frame=document.createElement('iframe'),box=document.createElement('div')
+  article.dataset.group=group
+  link.href=url
+  link.innerHTML='<span>'+String(i+1).padStart(2,'0')+'　'+title+'</span><small>单独查看 ↗</small>'
+  frame.title=title;frame.loading='lazy';frame.src=url
+  box.append(frame);article.append(link,box)
+  document.querySelector('section').append(article)
+  resize.observe(box)
+})
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
+  const label=b.textContent
+  document.querySelectorAll('article').forEach(a=>{a.hidden=label!=='全部'&&a.dataset.group!==label})
+  document.querySelectorAll('nav button').forEach(x=>{x.style.background=x===b?'#1465ed':'white';x.style.color=x===b?'white':'#234567'})
+  window.scrollTo(0,0)
+})
+document.querySelector('nav button').click()
+</script>
+</html>

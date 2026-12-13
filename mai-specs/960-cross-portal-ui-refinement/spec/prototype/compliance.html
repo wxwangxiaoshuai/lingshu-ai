@@ -1,0 +1,291 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>灵枢 AI · 合规与词库设计预览</title><style>body{margin:0 auto;max-width:1480px;background:#f1f5fc}button,input,select{font:inherit}</style><body>
+<div id="day-team" aria-label="合规与词库 · 设计预览">
+ <header><strong><span class="petals"><i></i><i></i><i></i></span>灵枢 AI</strong><div class="search"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-search" aria-hidden="true"><path d="m21 21-4.34-4.34"></path><circle cx="11" cy="11" r="8"></circle></svg>搜索员工、技能、连接器…<kbd>Ctrl K</kbd></div><div class="shop"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-store" aria-hidden="true"><path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7"></path><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path><path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4"></path><path d="M2 7h20"></path><path d="M22 7v3a2 2 0 0 1-2 2a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 16 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 12 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 8 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 4 12a2 2 0 0 1-2-2V7"></path></svg>云栖装饰 · 总店<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevrons-up-down" aria-hidden="true"><path d="m7 15 5 5 5-5"></path><path d="m7 9 5-5 5 5"></path></svg></div><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-bell" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0"></path><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"></path></svg><span class="user">李</span></header>
+ <div class="frame">
+  <aside>
+   <small>经营中枢</small>
+   <div class="assistant"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sparkles" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"></path><path d="M20 3v4"></path><path d="M22 5h-4"></path><path d="M4 17v2"></path><path d="M5 18H3"></path></svg>AI 经营总管家</div>
+   <div><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chart-column" aria-hidden="true"><path d="M3 3v16a2 2 0 0 0 2 2h16"></path><path d="M18 17V9"></path><path d="M13 17V5"></path><path d="M8 17v-3"></path></svg>经营驾驶舱</div>
+   <small>获客增长</small>
+   <div><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pen-tool" aria-hidden="true"><path d="M15.707 21.293a1 1 0 0 1-1.414 0l-1.586-1.586a1 1 0 0 1 0-1.414l5.586-5.586a1 1 0 0 1 1.414 0l1.586 1.586a1 1 0 0 1 0 1.414z"></path><path d="m18 13-1.375-6.874a1 1 0 0 0-.746-.776L3.235 2.028a1 1 0 0 0-1.207 1.207L5.35 15.879a1 1 0 0 0 .776.746L13 18"></path><path d="m2.3 2.3 7.286 7.286"></path><circle cx="11" cy="11" r="2"></circle></svg>内容增长</div>
+   <div><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-compass" aria-hidden="true"><path d="m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z"></path><circle cx="12" cy="12" r="10"></circle></svg>全域获客</div>
+   <small>触达转化</small>
+   <div><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-radio" aria-hidden="true"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"></path><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"></path><circle cx="12" cy="12" r="2"></circle><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"></path><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"></path></svg>直播与外呼</div>
+   <div><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-users" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><path d="M16 3.128a4 4 0 0 1 0 7.744"></path><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><circle cx="9" cy="7" r="4"></circle></svg>私域客户</div>
+   <small>数字员工</small>
+   <div ><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-bot" aria-hidden="true"><path d="M12 8V4H8"></path><rect width="16" height="12" x="4" y="8" rx="2"></rect><path d="M2 14h2"></path><path d="M20 14h2"></path><path d="M15 13v2"></path><path d="M9 13v2"></path></svg>数字员工</div>
+   <div><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-circle-check" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="m9 12 2 2 4-4"></path></svg>审批中心</div>
+   <div><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-book-open" aria-hidden="true"><path d="M12 7v14"></path><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"></path></svg>知识库</div>
+   <div class="bottom current"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-settings" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg>设置</div>
+  </aside>
+<main><h1>设置</h1><nav><button data-go="stores">门店管理</button><button data-go="team">团队成员</button><button data-go="verification">企业认证</button><button data-go="billing">订阅与账本</button><button data-go="orders">订单与账单</button><button aria-pressed="true" data-go="home">合规与词库</button><span>桌面执行端</span></nav>
+<section></section></main></div><footer>示例数据 · 仅供设计评审<select aria-label="预览场景"></select><button data-go="next">下一场景 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg></button></footer>
+<dialog id="panel" aria-labelledby="caption"><div class="dock"><div class="row"><h2 id="caption"></h2><button aria-label="关闭" data-go="close"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-x" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button></div></div><div id="body"></div><div class="switcher"><small>仅演示 · 不会保存企业数据</small><select aria-label="切换场景"></select></div></dialog>
+<template><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-shield-check" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"></path><path d="m9 12 2 2 4-4"></path></svg> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-plus" aria-hidden="true"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-up-right" aria-hidden="true"><path d="M7 7h10v10"></path><path d="M7 17 17 7"></path></svg> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-clock" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-circle-check" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="m9 12 2 2 4-4"></path></svg> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-trash" aria-hidden="true"><path d="M3 6h18"></path><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path></svg> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-copy" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path></svg> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-circle-alert" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="12" x2="12" y1="8" y2="12"></line><line x1="12" x2="12.01" y1="16" y2="16"></line></svg> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-receipt" aria-hidden="true"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"></path><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"></path><path d="M12 17.5v-11"></path></svg> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-scan-line" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><path d="M7 12h10"></path></svg> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-refresh-cw" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"></path><path d="M8 16H3v5"></path></svg></template></div><style>
+#day-team{container-type:inline-size;color-scheme:light;font:14px/1.55 "Microsoft YaHei",sans-serif;color:#172438;background:linear-gradient(130deg,#e5efff 0%,#f4f7fa 36%,#eff6fa 100%);border-radius:14px;--blue:#125de1;--mute:#5d6b7e;--line:#e7edf5;--r:14px;--lift:1}
+#day-team *{box-sizing:border-box}
+#day-team [hidden],#day-team main.busy>:not(.work){display:none!important}
+#day-team :is(h1,h2,h3,h4,p){margin:0}
+#day-team :is(header,header strong,.search,.shop,aside div,.tabs,.profile,.actions,button,.status,.subtitle,.example>div){display:flex;align-items:center;gap:9px}
+#day-team svg{width:16px;height:16px;stroke-width:1.8;flex:none}
+#day-team header{padding:0 19px;gap:17px;height:52px;font-size:12px;color:#46546a}
+#day-team header strong{font-size:17px;color:#192a43;margin-right:auto}
+#day-team .petals{display:block;width:26px;height:26px;position:relative;transform:rotate(7deg)}
+#day-team .petals i{width:12px;height:14px;position:absolute;left:7px;top:-1px;background:linear-gradient(40deg,#2161ba,#7ccaff);border-radius:75% 56% 60% 38%;transform-origin:50% 100%;transform:rotate(25deg)}
+#day-team .petals i:nth-child(2){transform:rotate(145deg);background:linear-gradient(145deg,#66f3d8,#00af9a)}
+#day-team .petals i:nth-child(3){transform:rotate(265deg);background:linear-gradient(145deg,#94c9ff,#164eb7)}
+#day-team .search{margin-right:auto;background:#ffffffba;min-width:258px;padding:5px 10px;border:1px solid #dfe6ee;border-radius:8px;color:#667389}
+#day-team kbd{margin-left:auto;font:11px monospace;background:#f5f7f9;padding:2px 4px;border-radius:4px}
+#day-team .user{display:grid;place-items:center;width:29px;height:29px;border:2px solid white;border-radius:50%;color:#105bd7;background:#dcebff}
+#day-team .frame{display:flex;padding:0 8px 8px 0}
+#day-team aside{display:flex;flex-direction:column;width:18.4%;padding:0 12px 6px;gap:3px;font-size:13px;color:#495a70}
+#day-team aside div{padding:9px 10px;border-radius:8px}
+#day-team small{font-size:12px;color:#647389}
+#day-team aside small{padding:16px 10px 4px}
+#day-team aside .assistant{background:linear-gradient(white,white) padding-box,linear-gradient(110deg,#679dff,#4dd4bd) border-box;border:1px solid transparent;color:#162e4f;font-weight:500}
+#day-team aside .assistant svg{color:var(--blue)}
+#day-team aside .current{background:white;color:var(--blue);font-weight:600;box-shadow:0 3px 10px #243d6610}
+#day-team aside .bottom{margin-top:auto}
+button,select,input,textarea{font:inherit;color:inherit;accent-color:#1666f7}button,label,.row,.top,.pair,nav,.meta,.info,footer,.data,.stat,.tools{display:flex;align-items:center;gap:8px}button,select,.tools label,textarea,dialog input{border:1px solid #dfe6f0;border-radius:7px;background:white;font-size:13px;padding:6px 10px;min-height:31px}button,select{cursor:pointer}button:hover{color:#125de1;background:#f4f9ff;border-color:#bcd6ff}button:disabled{opacity:.6;cursor:default}
+button.primary{background:#1763ec;border-color:#1763ec;color:white;margin-left:auto}button.primary:hover{background:#1051c8}
+button.link{border:0;padding:4px 0;background:none;color:#135fcf;font-size:12px}button.link:hover{text-decoration:underline}
+button:focus-visible,select:focus-visible,textarea:focus-visible,.tools label:focus-within{outline:2px solid #77aaff;outline-offset:2px}
+#day-team main{flex:1;min-width:0;background:white;border:1px solid var(--line);border-radius:15px;padding:24px 28px;min-height:calc(100dvh - 112px);container-type:inline-size}
+h1{font-size:23px}h2{font-size:16px}h3{font-size:15px}nav{gap:26px;border-bottom:1px solid var(--line);margin:5px 0 20px}
+nav button{border:0;border-bottom:2px solid transparent;border-radius:0;padding:11px 0;font-size:14px;color:#53647a;background:none}
+nav button[aria-pressed=true]{color:#1262ec;border-color:#1262ec;font-weight:600}
+.row{flex-wrap:wrap}#title{margin:15px 0}.pair{background:#f1f5fa;gap:2px;width:fit-content;border-radius:9px;padding:3px}
+.pair button{background:none;border:0;padding:5px 11px;color:#53647b;min-height:28px}.pair button[aria-pressed=true]{background:white;color:var(--blue);box-shadow:0 1px 4px #18315217}
+.tools{margin:16px 0}.tools input{border:none;outline:none;min-width:0;width:150px}.tools label{max-width:100%;color:#576984}
+footer{justify-content:center;color:#5c6d83;font-size:12px;gap:18px;padding:10px}dialog{border:none;border-radius:15px;width:min(440px,94%);color:inherit;padding:22px}dialog::backdrop{background:#1c355438}#content{margin:14px 0;display:grid;gap:12px;line-height:1.8}dialog label{flex-direction:column;align-items:stretch}
+@media(max-width:970px){#day-team aside{width:52px;padding:0 8px}#day-team aside div{font-size:0;gap:0}#day-team aside small{visibility:hidden}#day-team main{padding:18px}}
+@media(max-width:740px){#day-team header .search{display:none}}
+@media(max-width:580px){#day-team aside,#day-team .shop{display:none}#day-team .frame{padding:0 5px}#day-team main{padding:14px}}
+#panel{inset:0 0 0 auto;width:min(640px,100%);max-width:100%;height:100dvh;max-height:none;margin:0;border-radius:16px 0 0 16px;padding:0;box-shadow:-8px 0 40px #1c35541c;overflow:hidden}
+#panel[open]{display:flex;flex-direction:column}
+#panel::backdrop{background:#1833572b}
+.dock{padding:18px 22px 13px;border-bottom:1px solid var(--line)}
+#heading{font-size:17px;overflow-wrap:anywhere;flex:1}
+#dismiss{padding:5px;border:0}
+#caption{color:#5b7187;font-size:12px;margin-top:4px}
+#body{padding:16px 22px;overflow-y:auto;overscroll-behavior:contain;flex:1;scrollbar-width:thin;scrollbar-color:#ccd9e6 transparent}
+.switcher,.ct,.ctrl,.trace,.end,.thumb,.summary,.steps{display:flex;align-items:center;gap:8px}
+.switcher{background:#f7f9fc;border-top:1px solid var(--line);padding:9px 20px;flex-wrap:wrap}
+.switcher select{margin-left:auto}
+#panel button,#panel select{min-height:28px;font-size:12px;padding:4px 9px;line-height:18px;border-radius:6px}
+#panel button.link{padding:4px 0}
+
+
+nav{gap:20px;flex-wrap:wrap;font-size:13px;color:#718198;row-gap:0}nav button{font-size:13px}
+
+body{font-variant-numeric:tabular-nums}
+
+.filters,.topline,.ops,.identity,.kv,.total,.record,.payment,.foot,.timebox{display:flex;align-items:center;gap:10px}
+.filters,.ops,.foot{flex-wrap:wrap}.filters{margin:18px 0}.filters select,.filters input{font-size:12px;background:white;min-height:31px;border:1px solid #dce4ef;border-radius:7px;padding:4px 8px;color:#435870}
+.topline{justify-content:space-between;margin:12px 0}
+.record{display:grid;grid-template-columns:minmax(210px,1.85fr) 1fr .85fr .95fr 1fr 126px;padding:15px 2px;font-size:13px;border-bottom:1px solid #eaf0f6}
+.record:hover{background:#f9fbff}.head,.head:hover{font-size:12px;padding:9px 2px;color:#64778c;background:white}
+.record>:last-child{justify-self:end}.record b{font-weight:600}.record small,.identity small,.payment small{display:block;margin-top:3px}
+.identity i{display:grid;place-items:center;height:35px;width:35px;border-radius:10px;background:#eaf3ff;color:#185fe4;flex:none}
+.identity i.energy{background:#dcf7f1;color:#078775}
+.ops{gap:9px}.ops button.primary{padding:4px 9px;min-height:28px;font-size:12px}
+.green{color:#087765}.orange{color:#a64f07}.red{color:#b2332e}.dim{color:#64738a}
+.dot:before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;vertical-align:2px;margin-right:6px}
+#caption{font-size:17px}.dock .row button{margin-left:auto;border:none}
+#panel{width:min(545px,100%)}#panel.center{width:min(795px,95vw);height:fit-content;max-height:94dvh;inset:0;margin:auto;border-radius:18px}
+#panel.short{width:min(445px,94vw)}
+#panel.center::backdrop{backdrop-filter:blur(3px)}
+.kv,.total{justify-content:space-between;padding:11px 0;font-size:13px;flex-wrap:wrap}
+.kv span{color:#62748c}.kv b{font-weight:500}.total{border-top:1px dashed #cedce9;font-weight:600}
+.total strong{font:600 24px Arial}.bill{padding:15px 18px;background:linear-gradient(120deg,#edf5ff,#effbf9);border-radius:12px}
+details{border-bottom:1px solid var(--line);padding:14px 0}summary{cursor:pointer;font-weight:600}summary small{margin-left:10px;font-weight:400}
+.foot{justify-content:flex-end;margin-top:18px;padding-top:14px;border-top:1px solid var(--line)}
+.foot button.primary{margin:0}#panel button.primary{padding:5px 12px}
+.note{padding:10px 13px;margin:12px 0;background:#fff6e7;border-radius:8px;color:#954912;font-size:13px}
+
+.bar,.between,.line,.sub,.actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.between{justify-content:space-between;margin:22px 0 12px}.sub{gap:18px;margin-bottom:16px}.sub button{border:none;background:none;padding:0;color:#61738b}.sub button[aria-pressed=true]{color:#135fdf;font-weight:600}
+input:not([type=checkbox]),textarea{border:1px solid #dce5ef;border-radius:7px;padding:7px 10px;min-width:0;max-width:100%;font-size:13px}input:focus-visible{outline:2px solid #8cb9ff}
+.line{padding:15px 4px;border-bottom:1px solid #e8eef6;font-size:13px;display:grid;grid-template-columns:1.35fr 1fr 1fr 1.2fr 44px 74px}.line:hover{background:#f7fbff}.line small{display:block;margin-top:4px}.line.head{padding:8px 4px}.actions{justify-content:end}.toggle{width:30px;min-height:17px;padding:2px;border:none;background:#b7c4d7;border-radius:20px}.toggle:after{content:"";width:13px;height:13px;background:white;border-radius:50%}.toggle[aria-checked=true]{background:#1969ec;justify-content:end}
+#day-team .muted,.muted{color:#60748c;font-size:12px;line-height:1.8}.title{font-size:16px;font-weight:600}.title svg{color:#1665ed}
+.field{display:grid;gap:7px;font-size:13px;margin:16px 0}.field input,.field textarea,.field select{width:100%}.pair{flex-wrap:wrap}#day-team .pair button{font-size:13px}
+.split{display:grid;grid-template-columns:1fr 1fr;margin-top:22px;border-top:1px solid #e2ebf4}.pane{padding:22px 22px 16px 0;min-width:0}.pane+.pane{padding:22px;background:linear-gradient(#f2f8ff,#fff);border-radius:0 0 14px 14px}.pane textarea{width:100%;resize:vertical;line-height:1.9}.pane .bar{margin:12px 0}.pane .bar select{max-width:100%}
+.quote{font-size:14px;line-height:2.1;margin:12px 0;overflow-wrap:anywhere;white-space:pre-wrap}.quote button{display:inline;padding:1px 4px;min-height:0;border:none;background:#ffe5df;color:#a63421}.quote .warn{background:#ffefc9;color:#915100}.result{padding:14px;background:white;border:1px solid #dce9f6;border-radius:10px;font-size:13px;line-height:1.9}
+.track{position:relative;height:22px;border-radius:6px;background:repeating-linear-gradient(120deg,#eff3f8 0 4px,#e7edf5 4px 6px);margin:26px 0 0}.track i{position:absolute;height:100%;background:linear-gradient(95deg,#287aff,#08bfa7);border-radius:6px}.ticks{display:flex;justify-content:space-between;color:#63758b;font-size:12px;margin:7px 0 20px}.norm{display:grid;grid-template-columns:110px 1fr;gap:8px;padding:14px 0;border-bottom:1px solid #edf1f6;font-size:13px}.empty{text-align:center;padding:60px 8px;color:#62748a}.empty button{margin:16px auto}.bar button.primary{margin-left:0}
+@container(max-width:780px){.line{grid-template-columns:1.2fr 1fr 1fr 38px 70px}.line>:nth-child(2){display:none}.split{grid-template-columns:1fr}.pane{padding:14px 0}.pane+.pane{padding:16px}.bar{gap:7px}}
+@container(max-width:530px){.line{grid-template-columns:1fr auto auto;gap:5px}.line.head{display:none}.line>:nth-child(4){grid-column:1}.line>:nth-child(3){grid-column:2/4}.sub{gap:10px}.pair button{padding:4px 6px}}
+#day-team .quote button{display:inline!important;line-height:1.6}#day-team .sub{margin-bottom:0}#day-team .line .toggle{padding:2px;min-height:17px}
+.guide{display:flex;gap:10px;background:linear-gradient(105deg,#eff6ff,#f1fbfa);padding:13px 16px;border-radius:10px;margin:12px 0 16px;color:#455e78;font-size:13px;line-height:1.75}
+.guide b{color:#173853}.guide>svg{color:#107e88;flex:none;margin-top:3px}#day-team .guide p{margin:3px 0}.guide details{border:none;padding:0;font-size:12px}.guide summary{color:#155fc9;font-weight:500}
+#panel form small{font-weight:400;color:#5c7189}#panel .field{align-items:stretch}#panel textarea{resize:vertical}
+
+.track{margin:44px 10px 0;touch-action:none;user-select:none}
+.track i{cursor:grab;touch-action:none;display:grid;place-items:center}
+.track i:active{cursor:grabbing}.track i:after{content:"";width:min(14px,45%);height:8px;background:repeating-linear-gradient(90deg,#fffc 0 2px,transparent 2px 5px)}
+.track .grip{position:absolute;top:50%;transform:translate(-50%,-50%);width:30px;height:40px;cursor:ew-resize;touch-action:none;display:grid;place-items:center}
+.grip:after{content:"";width:12px;height:26px;background:white;border:2px solid #216de9;border-radius:6px;box-shadow:0 2px 6px #003d7726}
+.grip:last-child:after{border-color:#069c90}.grip:focus-visible{outline:2px solid #207dea;border-radius:6px}
+.grip b{position:absolute;bottom:38px;color:#205ab5;font-size:12px}.grip:last-child b{color:#087969}
+.track.tight .grip:first-of-type{transform:translate(-100%,-50%)}.track.tight .grip:last-child{transform:translate(0,-50%)}
+.track.tight .grip:first-of-type b{right:5px}.track.tight .grip:last-child b{left:5px}.ticks{margin-inline:6px}</style>
+<script>
+const scenes={home:'企业黑名单',white:'持证白名单',add:'新增词条',edit:'编辑词条',license:'新增持证白名单',unavailable:'暂无开放词条',remove:'删除确认',policy:'触达与 AI 规范',invalid:'时段越界',test:'检测与改写试跑',fields:'多字段检测',hits:'命中诊断',blocked:'触达与标识异常',rewrite:'改写复检',manual:'手动反馈',empty:'空词库',error:'加载失败'}
+const $=s=>document.querySelector(s),ic=i=>$('template').content.querySelectorAll('svg')[i].outerHTML
+const btn=(g,t,c='')=>'<button data-go="'+g+'" class="'+c+'">'+t+'</button>',esc=t=>String(t).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const field=(l,x)=>'<label class="field">'+l+x+'</label>',sel=(l,v,k=0)=>'<select aria-label="'+l+'">'+v.split('|').map((a,i)=>'<option '+(i===k?'selected':'')+'>'+a+'</option>').join('')+'</select>'
+let s,w,idx=0,mode='home',start='09:00',end='19:00'
+let black=['全城最低价','保证到店','限时抢购','永久保修','内部底价','全网首发'].map((x,i)=>[x,['活动价','欢迎预约','限时活动','按约保修','门店报价','新品上线'][i],i!==4,i%3===2?'风险预警':'强制拦截',i%2?'整词边界':'包含匹配',i===4?'内部底价审核':''])
+let white=[['专利技术','产品专利证书',true,'2027-09-30'],['授权经销','品牌授权书',true,'2027-03-15'],['专利设计','外观设计证书',false,'2026-10-31']]
+const link=(g,t)=>btn(g,t,'link'),pair=(items,k)=>'<div class="pair">'+items.map(([g,t])=>btn(g,t).replace('<button','<button aria-pressed="'+(k===g)+'"')).join('')+'</div>'
+const proofs={'专利技术':['与产品技术对应的专利证书','产品工艺'],'授权经销':['覆盖该品牌及销售范围的有效授权书','门店在售'],'专利设计':['对应产品的外观设计专利证书','外观设计'],'品牌授权':['注明授权范围和期限的品牌授权书','品牌介绍'],'专利产品':['与该产品对应的有效专利证明','产品介绍']}
+function guide(){return '<div class="guide">'+ic(0)+'<div><b>什么时候需要加白？</b><p>例如文案要写「专利技术」，只有平台开放了这个词，且你持有对应证明，才需要在这里登记。</p><details><summary>哪些情况不用加白？</summary>普通描述如「上门量房」可直接写。没有专利证明，可按实际情况改为「产品工艺」。想禁止员工使用某个词，请加入企业黑名单。<br>白名单由全门店共享，仅豁免对应词条，其他规则仍会检查。</details></div></div>'}
+function licenseForm(edit,r,controls){
+if(s==='unavailable')return '<div class="guide">'+ic(0)+'<div><b>当前行业暂无可加白的词</b><p>普通描述可直接写进文案。建议先试跑检测，按提示调整需要资质的说法。</p></div></div><div class="foot">'+btn('close','返回词库')+btn('test','试跑文案','primary')+'</div>'
+let options=Object.keys(proofs).filter(x=>!white.some(y=>y[0]===x))
+return '<form><small>全门店共享 · 仅豁免所选词条，其他规则仍生效</small>'+field('选择平台开放的词条（必填）',edit?'<input readonly value="'+esc(r[0])+'">':'<select required><option value="">请选择需要证明的说法</option>'+options.map(x=>'<option>'+x+'</option>').join('')+'</select>')+'<div class="guide" id="proof" aria-live="polite"></div>'+field('资质说明（必填）','<textarea required rows="3" placeholder="填写证书编号、适用产品或授权范围">'+esc(r[1])+'</textarea>')+field('资质有效期至（选填）','<input type="date" value="'+r[3]+'"><small>建议与证书日期一致，到期后自动失效。</small>')+field('证明材料（选填）','<input type="file" accept=".jpg,.jpeg,.png,.pdf"><small>建议附上证明。限 1 份 JPG、PNG 或 PDF，最大 10 MB。</small>')+'</form>'+controls
+}
+function proof(){
+let p=proofs[$('form').elements[0].value]
+$('#proof').innerHTML=ic(0)+'<div>'+(p?'<b>请核对'+p[0]+'</b><p>暂无证明？可按实际情况改用「'+p[1]+'」，无需加白。</p>':'<b>先确认你持有对应资质</b><p>选择后可查看所需证明和替代表达。列表仅显示尚未添加的开放词条。</p>')+'</div>'
+}
+function library(){
+return '<div class="between"><div class="sub" style="margin:0">'+['企业黑名单','持证白名单'].map((t,k)=>btn(k?'white':'home',t+'　'+(s==='empty'?0:[black,white][k].length)).replace('<button','<button aria-pressed="'+(+w===k)+'"')).join('')+'</div><div class="bar"><small id="count"></small>'+btn(w?'license':'add',ic(1)+(w?'添加持证词':'新增词条'),'primary')+'</div></div>'+(w?guide():'')+'<div class="bar" id="filter"><input aria-label="搜索词条" placeholder="搜索词条关键词…">'+(w?'':sel('风险级别','全部级别|强制拦截|风险预警'))+sel('启停状态','全部状态|已启用|已停用')+'</div><div id="rows"></div>'
+}
+function rows(){
+let a=w?white:black,f=$('#filter'),state=f.lastElementChild.selectedIndex
+$('#count').textContent='已用 '+(s==='empty'?0:a.filter(r=>r[2]).length)+' / '+(w?20:100)
+let html=a.map(([word,rep,on,r,m,safe],j)=>{
+if(!word.includes(f.firstElementChild.value.trim())||state&&state!== (on?1:2)||!w&&f.children[1].selectedIndex&&r!==f.children[1].value)return ''
+return '<div class="line"><b>'+esc(word)+(safe?'<small>安全短语 · 1 项</small>':'')+'</b><span class="dim">'+(w?'资质证明':m)+'</span><span class="'+(w?r&&r<'2026-12-13'?'red':'green':r==='风险预警'?'orange':'red')+'">'+(w&&r&&r<'2026-12-13'?'已过期':r||'未设置')+'</span><span>'+esc(rep||'—')+'</span><button class="toggle" role="switch" aria-checked="'+on+'" aria-label="启用'+esc(word)+'" data-go="toggle'+j+'"></button><div class="actions">'+link('edit'+j,w&&r&&r<'2026-12-13'?'续期':'编辑')+link('remove'+j,'删除')+'</div></div>'
+}).join('')
+$('#rows').innerHTML=s==='empty'||!html?'<div class="empty">暂无匹配词条'+btn(w?'license':'add','新增词条')+'</div>':'<div class="line head">'+(w?'词条 类型 有效期 资质说明 启停 操作':'词条 匹配模式 风险级别 建议替换词 启停 操作').split(' ').map(v=>'<span>'+v+'</span>').join('')+'</div>'+html
+}
+function form(){
+let edit=s==='edit',r=edit||s==='remove'?(w?white:black)[idx]:['','',true,'','','']
+if(!r)return '暂无词条'
+let controls='<div class="foot">'+btn('close','取消')+btn(s==='remove'?'delete':'save',s==='remove'?'确认删除':edit?'保存修改':'确认添加',s==='remove'?'red':'primary')+'</div>'
+if(s==='remove')return '<h3>删除「'+esc(r[0])+'」？</h3><p>删除后，所有门店将停止使用该词条。</p>'+controls
+if(w)return licenseForm(edit,r,controls)
+return '<form><small>全门店共享 · 仅演示本页效果</small>'+field('词条原文',w&&!edit?sel('可持证词条','专利技术|授权经销|专利设计'):'<input required maxlength="100" value="'+esc(r[0])+'" '+(edit?'readonly':'')+'>')+(w?field('资质说明','<input required value="'+esc(r[1])+'" placeholder="填写证书或授权依据">')+field('有效期','<input type="date" required value="'+r[3]+'">')+field('证明材料（选填）','<input type="file" accept=".png,.jpg,.pdf">'):field('建议替换词','<input value="'+esc(r[1])+'">')+field('风险级别',sel('风险级别','强制拦截|风险预警',+(r[3]==='风险预警')))+field('匹配模式',sel('匹配模式','包含匹配|整词边界',+(r[4]==='整词边界')))+field('豁免安全短语','<input value="'+esc(r[5])+'" placeholder="包含此短语时跳过匹配">'))+'</form>'+controls
+}
+function policy(){
+let times=Array.from({length:96},(_,k)=>new Date(k*900000).toISOString().slice(11,16))
+return '<div class="between"><b class="title">允许触达时段</b><small>东八区 · 全门店共享</small></div><div class="muted">AI 外呼、企微群发和自动触达共用此窗口。超出时段的任务将顺延。<br>拖动两端调整起止时间，拖动中间平移时段。也可在下方选择时间。</div><div class="track"><i></i><span class="grip" tabindex="0" role="slider" aria-label="开始时间"><b></b></span><span class="grip" tabindex="0" role="slider" aria-label="结束时间"><b></b></span></div><div class="ticks"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div><div class="bar" id="times">'+sel('开始时间',times.join('|'),times.indexOf(s==='invalid'?'07:30':start))+' 至 '+sel('结束时间',times.join('|'),times.indexOf(end))+btn('apply','保存触达时段','primary')+'</div><div id="hint" role="status"></div><div class="between"><b class="title">平台 AI 标识规范</b><small>只读 · 示例</small></div>'+['公开发布|展示 AI 辅助创作标识','AI 外呼|开场说明 AI 助手身份','私域辅助|按场景提示 AI 参与','内部草稿|发布前重新核对目标渠道'].map(x=>'<div class="norm"><b>'+x.split('|')[0]+'</b>'+x.split('|')[1]+'</div>').join('')
+}
+function bindTrack(){
+const rail=$('.track'),fields=[...document.querySelectorAll('#times select')]
+const clamp=(v,min,max)=>Math.max(min,Math.min(max,v))
+function move(k,delta,[l,r]){
+if(k===0)l=clamp(l+delta,0,Math.max(0,r-1))
+else if(k===1)r=clamp(r+delta,Math.min(95,l+1),95)
+else{if(l>=r)return;delta=clamp(delta,-l,95-r);l+=delta;r+=delta}
+fields[0].selectedIndex=l;fields[1].selectedIndex=r;track()
+}
+const values=()=>fields.map(f=>f.selectedIndex)
+const index=e=>[...rail.querySelectorAll('.grip')].indexOf(e.target.closest('.grip'))
+rail.onpointerdown=e=>{
+if(!e.isPrimary||e.button!==0||e.target===rail)return
+const k=index(e),start=e.clientX,width=rail.clientWidth,original=values()
+rail.setPointerCapture(e.pointerId)
+rail.onpointermove=p=>{if(p.pointerId===e.pointerId)move(k,Math.round((p.clientX-start)*96/width),original)}
+rail.onlostpointercapture=()=>rail.onpointermove=null
+}
+rail.onkeydown=e=>{
+let k=index(e),d={ArrowLeft:-1,ArrowRight:1,ArrowUp:1,ArrowDown:-1,Home:-96,End:96}[e.key]
+if(k<0||!d)return
+e.preventDefault();move(k,d,values())
+}
+}
+function track(){
+let [a,b]=Array.from(document.querySelectorAll('#times select')),bad=a.value<'08:00'||b.value>'21:00'||a.value>=b.value
+$('.track i').style.cssText='left:'+a.selectedIndex/96*100+'%;width:'+Math.max(0,b.selectedIndex-a.selectedIndex)/96*100+'%;'+(bad?'background:#dc8142':'')
+$('.track').classList.toggle('tight',Math.abs(b.selectedIndex-a.selectedIndex)*$('.track').clientWidth/96<52)
+document.querySelectorAll('.grip').forEach((el,k)=>{
+let f=k?b:a
+el.style.left=f.selectedIndex/96*100+'%'
+el.firstChild.textContent=f.value
+el.setAttribute('aria-valuemin',0);el.setAttribute('aria-valuemax',95)
+el.setAttribute('aria-valuenow',f.selectedIndex);el.setAttribute('aria-valuetext',f.value)
+})
+$('#times button').disabled=bad
+$('#hint').className=bad?'note':'muted'
+$('#hint').textContent=bad?'请选择 08:00–21:00 内的有效时段，结束时间须晚于开始时间。':'示例可选范围 08:00–21:00'
+}
+const example='周末到店，享全城最低价！带上户型图，和设计师一起规划新家。限时抢购，欢迎预约。'
+function lab(){
+let multi=s==='fields'
+return '<div class="split"><div class="pane"><b class="title">文案与投放上下文</b><div class="bar">'+sel('投放渠道','小红书|通用渠道|抖音|微信朋友圈|企微私域|AI 外呼')+sel('标识场景','公开发布|不指定场景|AI 外呼|私域辅助|内部草稿')+'</div>'+pair([['test','纯文本'],['fields','多字段']],multi?'fields':'test')+(multi?field('标题','<input id="subject" value="周末设计开放日">'):'')+field('正文','<textarea rows="5" id="text">'+example+'</textarea>')+(multi?field('标签','<input id="tags" value="装修,户型设计">'):'')+field('计划触达时间（东八区，可选）','<input id="at" type="datetime-local" value="'+(s==='blocked'?'2026-12-14T22:00':'')+'">')+'<label><input type="checkbox" id="ai" '+(s==='blocked'?'':'checked')+'>已包含 AI 辅助标识</label><div class="foot">'+btn('check','开始合规检测','primary')+'</div></div><div class="pane" id="result" aria-live="polite"></div></div>'
+}
+let raw='',found=[],issue=''
+function check(stage){
+raw=['subject','text','tags'].map(k=>$('#'+k)?.value.trim()).filter(Boolean).join('\n')
+let time=$('#at').value.slice(-5)
+issue=(time&&(time<start||time>=end)?'计划时间超出 '+start+'–'+end+'，请调整触达时间。':'')+(!$('#ai').checked?'请核对 AI 标识。':'')
+found=black.filter(([word,,on,,,safe])=>on&&raw.includes(word)&&!(safe&&raw.includes(safe)))
+if(!raw){$('#result').textContent='请输入待检文案';return}
+let blocks=found.filter(r=>r[3]==='强制拦截').length
+let html=esc(raw),out=raw
+found.forEach(([word,rep],k)=>{out=out.replaceAll(word,rep||word)})
+if(found.length){let parts=[],rest=raw
+while(rest){let k=found.findIndex(r=>rest.startsWith(r[0]));if(k<0){parts.push(esc(rest[0]));rest=rest.slice(1);continue}
+parts.push(btn('hit'+k,esc(found[k][0]),found[k][3]==='风险预警'?'warn':''));rest=rest.slice(found[k][0].length)}
+html=parts.join('')}
+$('#result').innerHTML='<b class="title">检测诊断 · 示例</b><div class="bar"><b class="red">词条拦截 '+blocks+'</b><b class="orange">预警 '+(found.length-blocks)+'</b>'+link('copy','复制原文')+'</div>'+(issue?'<div class="note">'+issue+' 改写不会解除这些提示。</div>':'')+'<div class="quote">'+html+'</div>'+(found.length?'<div id="why" class="result"></div>':'<b class="green">未命中示例词条</b>')+'<div class="bar">'+sel('改写模式','仅替换风险词|全文深度润色')+btn('revise','一键合规改写','primary')+'</div>'+(stage?'<div class="result"><b>'+ (issue||found.some(r=>out.includes(r[0]))?'仍有风险':'示例复检通过')+'</b><div class="quote" id="out">'+esc(out)+'</div>'+link('copyout','复制改写文案')+'</div>'+found.map(([x,y],j)=>'<div class="bar"><b>'+esc(x)+' → '+esc(y)+'</b></div><div class="bar">'+link('accept','采纳')+link('reject','不合适')+link('custom','手动修改')+'</div><div class="manual">'+(stage==='manual'&&!j?manual():'')+'</div>').join(''):'')
+if(found.length)why(0)
+}
+function why(k){let r=found[k];$('#why').innerHTML='<b>'+esc(r[0])+'</b> · '+r[3]+'<br>依据　企业黑名单 · '+r[4]+'<br>建议　'+esc(r[1]||'暂无建议')}
+function manual(){return '<div class="bar"><input required maxlength="64" aria-label="替换词" placeholder="自定义替换词">'+btn('submit','提交反馈')+'</div>'}
+function render(){
+s=location.hash.slice(1)||'home'
+if(!Object.hasOwn(scenes,s))s='home'
+let n=Object.keys(scenes).filter(x=>x!=='unavailable').indexOf(s),dialog=s==='unavailable'||n>1&&n<6
+$('#panel').close()
+if(!dialog||s==='license'||s==='add')w=['white','license','unavailable'].includes(s)
+mode=n>=6&&n<8?'policy':n>=8&&n<=13?'test':'home'
+document.querySelectorAll('footer select,.switcher select').forEach(el=>{el.innerHTML=Object.entries(scenes).map(([k,t])=>'<option value="'+k+'">'+t+'</option>').join('');el.value=s;el.onchange=()=>go(el.value)})
+$('section').innerHTML=pair([['home','企业词库'],['policy','触达与 AI 规范'],['test','检测与改写试跑']],mode)+(s==='error'?'<div class="empty">词库加载失败，请检查网络连接。'+btn('home','重新加载')+'</div>':mode==='home'?library():mode==='policy'?policy():lab())
+if($('#filter')){$('#filter').oninput=rows;rows()}
+if($('#times')){$('#times').onchange=track;bindTrack();track()}
+if($('#result')){if(n>=10)check(n>=12?s:'');else $('#result').innerHTML='<div class="empty">'+ic(0)+'<h3>等待开始检测</h3>查看风险词、触达时段和标识提示</div>'}
+if(dialog){if(!((w?white:black)[idx]))idx=0;$('#caption').textContent=scenes[s];$('#panel').className=s==='remove'?'center short':'';$('#body').innerHTML=form();if($('#proof')){proof();$('form').onchange=proof;$('form').oninput=e=>e.target.setCustomValidity('');$('form').onsubmit=e=>e.preventDefault()}$('#panel').showModal()}
+}
+function go(g){
+let u={stores:'organization.html#stores',team:'organization.html#team',orders:'orders.html',verification:'verification.html',billing:'billing.html'}[g]
+if(u)return location.assign(u)
+if(g==='next')g=Object.keys(scenes)[Object.keys(scenes).indexOf(s)+1]||'home'
+if(g==='close')g=w?'white':'home'
+if(g===s)render();else location.hash=g
+}
+document.onclick=async e=>{
+let b=e.target.closest('[data-go]');if(!b)return
+let g=b.dataset.go,a=w?white:black,m=g.match(/^(toggle|edit|remove|hit)(\d+)$/)
+if(m){idx=+m[2];g=m[1];if(g==='hit')return why(idx);if(g==='toggle'){if(w&&a[idx][3]&&a[idx][3]<'2026-12-13')return go('edit');a[idx][2]=!a[idx][2];return rows()}}
+if(g==='save'){let f=$('form');if(!f.reportValidity())return
+let v=Array.from(f.elements,x=>x.value.trim());if(w&&!v[1]){f.elements[1].setCustomValidity('请填写资质说明');return f.reportValidity()}if(!v[0])return
+a[s==='edit'?idx:a.length]=[v[0],v[1],s==='edit'?a[idx][2]:true,...v.slice(2,w?3:5)];g='close'}
+if(g==='delete'){a.splice(idx,1);idx=0;g='close'}
+if(g==='apply'){[start,end]=Array.from(document.querySelectorAll('#times select'),x=>x.value);$('#hint').textContent='已保存到本次预览';return}
+if(g==='check'||g==='revise')return check(g==='revise'?'rewrite':'')
+if(g==='custom'){b.parentElement.nextElementSibling.innerHTML=manual();return}
+if(['accept','reject','submit'].includes(g)){if(g==='submit'&&!b.previousElementSibling.reportValidity())return;let box=g==='submit'?b.parentElement.parentElement.previousElementSibling:b.parentElement;box.nextElementSibling.innerHTML='';box.textContent='已反馈 · 仅演示';return}
+if(g.startsWith('copy')){try{await navigator.clipboard.writeText(g==='copy'?raw:$('#out').textContent);b.textContent='已复制'}catch{b.textContent='请手动复制'}return}
+go(g)}
+$('#panel').oncancel=()=>go('close')
+window.onhashchange=render
+render()</script>
+<!-- ISC License
+
+Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors 2022.
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ -->
+<link rel="stylesheet" href="merchant-shell.css"><script src="merchant-shell.js"></script></body></html>

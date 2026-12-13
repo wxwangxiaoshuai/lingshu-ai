@@ -156,7 +156,7 @@ export function InviteJoinPage() {
       <AuthLayout title="邀请链接已失效" subtitle="无法加载有效的团队邀请信息" variant="merchant">
         <div className="space-y-5 py-4 text-center">
           <Surface tone="danger" radius="full" className="mx-auto flex h-12 w-12 items-center justify-center">
-            <Icon tone="danger"><XCircle className="h-6 w-6" strokeWidth={1.75} /></Icon>
+            <Icon tone="danger"><XCircle className="h-6 w-6" strokeWidth={1.75} aria-hidden="true" /></Icon>
           </Surface>
           <div className="space-y-1.5">
             <Text as="h2" size="section" weight="semibold" tone="default">邀请链接已失效</Text>
@@ -183,7 +183,7 @@ export function InviteJoinPage() {
       <AuthLayout title="加入申请已提交" subtitle={`已向「${inviteMeta.tenantName}」提交入职申请`} variant="merchant">
         <div className="space-y-5 py-4 text-center">
           <Surface tone="success" radius="full" className="mx-auto flex h-12 w-12 items-center justify-center">
-            <Icon tone="success"><CheckCircle2 className="h-6 w-6" strokeWidth={1.75} /></Icon>
+            <Icon tone="success"><CheckCircle2 className="h-6 w-6" strokeWidth={1.75} aria-hidden="true" /></Icon>
           </Surface>
           <div className="space-y-1.5">
             <Text as="h2" size="section" weight="semibold" tone="default">加入申请已提交</Text>
@@ -224,14 +224,13 @@ export function InviteJoinPage() {
             {(control) => (
               <PhoneInput
                 {...control}
+                name="mobile"
+                spellCheck={false}
                 autoComplete="tel"
                 disabled={submitting}
                 placeholder="请输入 11 位手机号"
                 value={mobile}
-                onChange={(e) => {
-                  setMobile(e.target.value);
-                  if (mobileError) setMobileError(undefined);
-                }}
+                onChange={(e) => { setMobile(e.target.value); if (mobileError) setMobileError(undefined); }}
               />
             )}
           </FormField>
@@ -240,16 +239,15 @@ export function InviteJoinPage() {
             {(control) => (
               <SmsCodeInput
                 {...control}
+                name="smsCode"
+                spellCheck={false}
                 disabled={submitting}
                 placeholder="请输入 6 位验证码"
                 value={code}
                 cooldownSeconds={cooldown}
                 sending={sendingSms}
                 onSendCode={() => void handleSendSms()}
-                onChange={(e) => {
-                  setCode(e.target.value);
-                  if (codeError) setCodeError(undefined);
-                }}
+                onChange={(e) => { setCode(e.target.value); if (codeError) setCodeError(undefined); }}
               />
             )}
           </FormField>
@@ -258,15 +256,14 @@ export function InviteJoinPage() {
             {(control) => (
               <TextInput
                 {...control}
+                name="displayName"
+                autoComplete="name"
                 maxLength={20}
                 disabled={submitting}
-                prefixIcon={<User className="h-4 w-4" strokeWidth={1.75} />}
+                prefixIcon={<User className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
                 placeholder="请输入您的真实姓名（2~20 字）"
                 value={displayName}
-                onChange={(e) => {
-                  setDisplayName(e.target.value);
-                  if (nameError) setNameError(undefined);
-                }}
+                onChange={(e) => { setDisplayName(e.target.value); if (nameError) setNameError(undefined); }}
               />
             )}
           </FormField>
@@ -275,15 +272,13 @@ export function InviteJoinPage() {
             {(control) => (
               <PasswordInput
                 {...control}
+                name="password"
                 autoComplete="new-password"
                 disabled={submitting}
-                prefixIcon={<Lock className="h-4 w-4" strokeWidth={1.75} />}
+                prefixIcon={<Lock className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
                 placeholder="审批通过后将使用此密码登录"
                 value={password}
-                onChange={(e) => {
-                  setPassword(e.target.value);
-                  if (passwordError) setPasswordError(undefined);
-                }}
+                onChange={(e) => { setPassword(e.target.value); if (passwordError) setPasswordError(undefined); }}
               />
             )}
           </FormField>

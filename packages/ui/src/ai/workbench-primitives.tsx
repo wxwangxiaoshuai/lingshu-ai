@@ -22,14 +22,15 @@ import { cn } from '../utils/cn.js';
 import { AiRobotAvatar } from './ai-robot-avatar.js';
 
 export interface WorkbenchLayoutProps {
-  readonly sidebar: ReactNode;
-  readonly sidebarOpen: boolean;
+  /** 可选左侧会话轨道；不传时自动退化为无会话栏的单轴沉浸式画布 */
+  readonly sidebar?: ReactNode;
+  readonly sidebarOpen?: boolean;
   readonly children: ReactNode;
   readonly className?: string;
 }
 
-/** 工作台双栏沉浸式画布布局（左会话轨道 + 右单轴液态主区） */
-export function WorkbenchLayout({ sidebar, sidebarOpen, children, className }: WorkbenchLayoutProps) {
+/** 工作台双栏/单轴沉浸式画布布局（左会话轨道可选 + 右单轴液态主区 + 极光光斑层） */
+export function WorkbenchLayout({ sidebar, sidebarOpen = false, children, className }: WorkbenchLayoutProps) {
   return (
     <div className={cn('relative isolate flex h-full min-h-0 w-full overflow-hidden bg-ai-stage', className)}>
       {/* 漂浮极光光斑：纯装饰层，让整块画布通透、有呼吸感 */}
@@ -37,7 +38,7 @@ export function WorkbenchLayout({ sidebar, sidebarOpen, children, className }: W
         <div className="ai-aurora-blob absolute -top-40 left-1/3 h-80 w-xl opacity-25" />
         <div className="ai-aurora-blob absolute -bottom-48 right-0 h-72 w-96 opacity-15" />
       </div>
-      {sidebarOpen ? (
+      {sidebar && sidebarOpen ? (
         <aside aria-label="历史会话列表" className="flex w-64 shrink-0 flex-col border-r border-hairline/60 bg-surface/40 backdrop-blur-xs">
           {sidebar}
         </aside>

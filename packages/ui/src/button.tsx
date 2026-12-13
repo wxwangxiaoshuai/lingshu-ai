@@ -26,7 +26,7 @@ export const buttonVariants = cva(
           'border-danger-border bg-danger-surface text-danger enabled:hover:bg-danger-subtle enabled:active:bg-danger-subtle disabled:border-outline disabled:bg-surface-hover disabled:text-content-disabled',
         danger: 'bg-danger-solid text-on-action enabled:hover:bg-danger-solid-hover disabled:opacity-50',
         /** BR-03：仅 AI 入口使用；底色用可承载白字的 ai-solid 渐变 */
-        ai: 'bg-ai-solid text-on-action shadow-brand enabled:hover:brightness-105 disabled:opacity-50 disabled:bg-none',
+        ai: 'bg-ai-solid text-on-action shadow-brand enabled:hover:brightness-105 disabled:opacity-50',
         link: 'rounded-none px-0 py-0 text-brand hover:underline disabled:text-content-disabled disabled:no-underline',
       },
       size: {

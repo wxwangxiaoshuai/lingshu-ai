@@ -5,8 +5,8 @@ import { hasPermission } from '@lingshu/shared/permissions';
 import {
   Button,
   Card,
-  ChartDistributionBar,
   ChartTrend,
+  CreditBucketRatioBar,
   DataTable,
   DateRange,
   EmptyState,
@@ -23,7 +23,7 @@ import {
   Text,
   Tooltip,
   TooltipProvider,
-  type ChartDistributionSegment,
+  type CreditBucketSegment,
   type DataTableColumn,
   type DateRangeValue,
 } from '@lingshu/ui';
@@ -180,17 +180,23 @@ export function MerchantBillingPage() {
     if (activeTab === 'ledger') void loadLedgers();
   }, [activeTab, loadLedgers]);
 
-  const distributionSegments = useMemo<readonly ChartDistributionSegment[]>(() => {
+  const bucketRatioSegments = useMemo<readonly CreditBucketSegment[]>(() => {
     const totals = new Map<CreditBucketCategory, number>();
     for (const b of activeBucketsForChart) {
       if (b.status !== 'ACTIVE' || b.remainingPoints <= 0) continue;
       totals.set(b.bucketCategory, (totals.get(b.bucketCategory) ?? 0) + b.remainingPoints);
     }
-    return Array.from(totals.entries()).map(([cat, value]) => ({
+    const hueByIndex = (idx: number): CreditBucketSegment['hue'] => {
+      if (idx === 1) return 'blue';
+      if (idx === 2) return 'turquoise';
+      if (idx === 3) return 'wathet';
+      return 'orange';
+    };
+    return Array.from(totals.entries()).map(([cat, points]) => ({
       key: cat,
       label: BUCKET_CATEGORY_META[cat].label,
-      value,
-      colorIndex: BUCKET_CATEGORY_META[cat].colorIndex,
+      points,
+      hue: hueByIndex(BUCKET_CATEGORY_META[cat].colorIndex),
     }));
   }, [activeBucketsForChart]);
 
@@ -557,15 +563,11 @@ export function MerchantBillingPage() {
         </Card>
 
         <Card className="space-y-3 lg:col-span-5">
-          <div className="flex items-center justify-between gap-2">
-            <Text as="h3" size="body" weight="semibold">活跃积分桶构成</Text>
-            <Text size="label" tone="muted" mono>共 {summary.availablePoints.toLocaleString()} 点</Text>
-          </div>
-          <ChartDistributionBar
+          <CreditBucketRatioBar
             ariaLabel="活跃积分桶构成"
-            segments={distributionSegments}
-            unit=" 点"
-            emptyText="暂无活跃积分构成"
+            totalPoints={summary.availablePoints}
+            segments={bucketRatioSegments}
+            unitLabel="点"
           />
           <Text as="p" size="label" tone="subtle">
             系统默认按优先级从高到低、临近到期优先的原则自动扣减。

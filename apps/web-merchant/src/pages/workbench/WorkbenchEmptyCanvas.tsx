@@ -31,7 +31,7 @@ export function WorkbenchEmptyCanvas({
 
   return (
     <div className="flex flex-1 flex-col items-center overflow-y-auto px-6 pb-16 pt-16">
-      <div className="flex w-full max-w-2xl flex-col items-stretch">
+      <div className="flex w-full max-w-[760px] flex-col items-stretch">
         <WorkbenchHero greeting={greeting} description={subtitle}>
           {composerSlot}
         </WorkbenchHero>

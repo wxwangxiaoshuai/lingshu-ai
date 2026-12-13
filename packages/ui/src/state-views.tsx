@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Inbox, Sparkles } from 'lucide-react';
+import { Clock, Inbox, Sparkles } from 'lucide-react';
 import { Button } from './index.js';
 
 export type PageSkeletonVariant = 'dashboard' | 'table' | 'detail' | 'workbench';
@@ -107,23 +107,41 @@ export function ComingSoonState(props: {
   hideModuleHeading?: boolean;
   /** 可选能力预告胶囊列表 */
   capabilities?: readonly string[];
+  /** 端别视觉风格：merchant 保留科技网格与 AI 入口；admin 减弱装饰，克制控制台风格 */
+  variant?: 'merchant' | 'admin';
   homeLabel: string;
   onBackHome?: () => void;
 }) {
   const displayDesc = props.hint ?? props.description;
+  const isAdmin = props.variant === 'admin';
 
   return (
     <div
       role="status"
-      className="relative flex min-h-[400px] flex-col items-center justify-center overflow-hidden rounded-xl border border-outline/70 bg-surface px-6 py-14 text-center shadow-card"
+      className={
+        isAdmin
+          ? 'relative flex min-h-[360px] flex-col items-center justify-center overflow-hidden rounded-xl border border-hairline bg-surface px-6 py-12 text-center shadow-xs'
+          : 'relative flex min-h-[400px] flex-col items-center justify-center overflow-hidden rounded-xl border border-outline/70 bg-surface px-6 py-14 text-center shadow-card'
+      }
     >
-      <div className="pointer-events-none absolute inset-0 bg-tech-grid opacity-80" aria-hidden="true" />
+      {isAdmin ? null : (
+        <div className="pointer-events-none absolute inset-0 bg-tech-grid opacity-80" aria-hidden="true" />
+      )}
       <div className="relative z-10 flex max-w-[520px] flex-col items-center">
-        <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-xl ai-border shadow-card">
-          <Sparkles className="h-6 w-6 text-brand" strokeWidth={1.75} aria-hidden="true" />
-        </div>
+        {isAdmin ? (
+          <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-lg border border-outline/70 bg-surface-subtle text-content-muted">
+            <Clock className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
+          </div>
+        ) : (
+          <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-xl ai-border shadow-card">
+            <Sparkles className="h-6 w-6 text-brand" strokeWidth={1.75} aria-hidden="true" />
+          </div>
+        )}
         <div className="mb-2.5 inline-flex items-center gap-1.5 rounded-full border border-outline/70 bg-surface px-2.5 py-0.5 text-label font-medium text-content-muted shadow-xs">
-          <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />
+          <span
+            className={isAdmin ? 'h-1.5 w-1.5 rounded-full bg-brand/70' : 'h-1.5 w-1.5 rounded-full bg-accent'}
+            aria-hidden="true"
+          />
           <span>能力接入中</span>
         </div>
         {props.hideModuleHeading ? (
@@ -150,8 +168,8 @@ export function ComingSoonState(props: {
         ) : null}
         {props.onBackHome ? (
           <div className="mt-7">
-            <Button type="button" variant="ai" size="md" onClick={props.onBackHome}>
-              <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+            <Button type="button" variant={isAdmin ? 'primary' : 'ai'} size="md" onClick={props.onBackHome}>
+              {isAdmin ? null : <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />}
               <span>返回{props.homeLabel}</span>
             </Button>
           </div>

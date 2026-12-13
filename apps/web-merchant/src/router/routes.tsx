@@ -29,6 +29,8 @@ export interface MerchantNavRouteMeta {
   readonly showApprovalBadge?: boolean;
   /** 即将上线页面的能力预告标签 */
   readonly capabilities?: readonly string[];
+  /** 是否收敛至侧栏「即将上线」弹出菜单 */
+  readonly comingSoon?: boolean;
 }
 
 export interface MerchantSettingsSubRouteMeta {
@@ -61,6 +63,7 @@ export const MERCHANT_PRIMARY_ROUTES: readonly MerchantNavRouteMeta[] = [
     icon: <BarChart3 className="h-4 w-4" strokeWidth={1.75} />,
     requiredPermissions: ['brief.view'],
     canvasMode: 'standard',
+    comingSoon: true,
     capabilities: ['AI 每日经营简报', '多渠道转化漏斗', '异常指标预警', '单点优化建议'],
   },
   {
@@ -82,6 +85,7 @@ export const MERCHANT_PRIMARY_ROUTES: readonly MerchantNavRouteMeta[] = [
     icon: <PenTool className="h-4 w-4" strokeWidth={1.75} />,
     requiredPermissions: ['content.generate'],
     canvasMode: 'standard',
+    comingSoon: true,
     capabilities: ['爆款图文生成', '短视频脚本', '广告法合规闸门', '多端定时发布'],
   },
   {
@@ -93,6 +97,7 @@ export const MERCHANT_PRIMARY_ROUTES: readonly MerchantNavRouteMeta[] = [
     icon: <Compass className="h-4 w-4" strokeWidth={1.75} />,
     requiredPermissions: ['lead.view'],
     canvasMode: 'standard',
+    comingSoon: true,
     capabilities: ['小红书线索捕获', '抖音评论截流', '知乎高意向识别', '视频号私信转化'],
   },
   {
@@ -115,6 +120,7 @@ export const MERCHANT_PRIMARY_ROUTES: readonly MerchantNavRouteMeta[] = [
     icon: <Users className="h-4 w-4" strokeWidth={1.75} />,
     requiredPermissions: ['lead.view'],
     canvasMode: 'standard',
+    comingSoon: true,
     capabilities: ['潜客意向评分', '企微自动建档', '跟进节奏提醒', '复购激活任务'],
   },
   {

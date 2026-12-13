@@ -4,7 +4,7 @@ import { MoreHorizontal } from 'lucide-react';
 import type { TenantId, TenantStatus } from '@lingshu/shared';
 import { TENANT_INDUSTRIES, TENANT_INDUSTRY_LABELS } from '@lingshu/shared/enums';
 import {
-  Drawer, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, EmptyState, Button, FormField, InlineCallout, Card, LightTable, Modal, PageContainer, PageSkeleton, Pagination, SelectInput, StatusBadge, Tabs, Textarea, TextInput, toast, Text, Surface,
+  DataTable, Drawer, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, EmptyState, Button, FormField, InlineCallout, Card, LightTable, Modal, PageContainer, PageSkeleton, Pagination, SelectInput, StatusBadge, Tabs, Textarea, TextInput, toast, Text, Surface, type DataTableColumn,
 } from '@lingshu/ui';
 import { hasPermission } from '@lingshu/shared/permissions';
 import { useAdminSession } from '../session/admin-session';
@@ -221,28 +221,21 @@ export function TenantsPage() {
           description={hasFilters ? '请调整筛选条件后重试。' : '新注册的租户将自动出现在此处。'}
         />
       ) : (
-        <Card className="overflow-hidden p-0">
-          <LightTable label="租户列表">
-            <thead>
-              <tr>
-                <th scope="col" className="px-5 py-3 font-medium">商家名称</th>
-                <th scope="col" className="px-5 py-3 font-medium">行业</th>
-                <th scope="col" className="px-5 py-3 font-medium">套餐</th>
-                <th scope="col" className="px-5 py-3 font-medium">业务状态</th>
-                <th scope="col" className="px-5 py-3 font-medium">风控状态</th>
-                <th scope="col" className="px-5 py-3 font-medium">门店 / 成员</th>
-                <th scope="col" className="px-5 py-3 font-medium">双账本余额</th>
-                <th scope="col" className="px-5 py-3 text-right font-medium">操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {tenants.data.items.map((row) => (
-                <tr key={row.id} className="h-12">
-                  <td className="px-5">
+        <div className="space-y-3">
+          <DataTable
+            label="租户列表"
+            rows={tenants.data.items}
+            getRowKey={(row) => row.id}
+            columns={[
+              {
+                key: 'name',
+                header: '商家名称',
+                cell: (row) => (
+                  <div>
                     <Button
                       type="button"
                       variant="link"
-                      className="text-left font-medium"
+                      className="text-left"
                       onClick={() => setDetailTenantId(row.id)}
                     >
                       {row.name}
@@ -250,112 +243,137 @@ export function TenantsPage() {
                     {row.ownerMobile ? (
                       <Text as="div" mono size="label" tone="muted">{row.ownerMobile}</Text>
                     ) : null}
-                  </td>
-                  <td className="px-5">{row.industry}</td>
-                  <td className="px-5">{row.planName ?? row.planCode}</td>
-                  <td className="px-5">
-                    <StatusBadge
-                      tone={row.status === 'ACTIVE' ? 'green' : row.status === 'INACTIVE' ? 'orange' : 'blue'}
-                    >
-                      {TENANT_STATUS_LABELS[row.status] ?? row.status}
-                    </StatusBadge>
-                  </td>
-                  <td className="px-5">
-                    {row.isFrozen ? (
-                      <StatusBadge tone="red">已冻结</StatusBadge>
-                    ) : (
-                      <StatusBadge tone="green">正常</StatusBadge>
-                    )}
-                  </td>
-                  <td className="px-5 font-mono">
+                  </div>
+                ),
+              },
+              { key: 'industry', header: '行业', cell: (row) => row.industry },
+              { key: 'plan', header: '套餐', cell: (row) => row.planName ?? row.planCode },
+              {
+                key: 'status',
+                header: '业务状态',
+                cell: (row) => (
+                  <StatusBadge
+                    tone={row.status === 'ACTIVE' ? 'green' : row.status === 'INACTIVE' ? 'orange' : 'blue'}
+                  >
+                    {TENANT_STATUS_LABELS[row.status] ?? row.status}
+                  </StatusBadge>
+                ),
+              },
+              {
+                key: 'frozen',
+                header: '风控状态',
+                cell: (row) =>
+                  row.isFrozen ? (
+                    <StatusBadge tone="red">已冻结</StatusBadge>
+                  ) : (
+                    <StatusBadge tone="green">正常</StatusBadge>
+                  ),
+              },
+              {
+                key: 'scale',
+                header: '门店 / 成员',
+                numeric: true,
+                cell: (row) => (
+                  <Text size="label" mono>
                     {row.storeCount ?? 0} 店 / {row.memberCount ?? 0} 人
-                  </td>
-                  <td className="px-5 font-mono">
-                    <div>{row.creditBalance.toLocaleString()} 点</div>
-                    <Text as="div" size="label" tone="muted">
+                  </Text>
+                ),
+              },
+              {
+                key: 'balance',
+                header: '双账本余额',
+                numeric: true,
+                cell: (row) => (
+                  <div>
+                    <Text as="div" size="label" mono>{row.creditBalance.toLocaleString()} 点</Text>
+                    <Text as="div" size="label" mono tone="muted">
                       ¥{(row.telecomBalanceMicros / 1_000_000).toFixed(2)}
                     </Text>
-                  </td>
-                  <td className="px-5 text-right">
-                    <div className="inline-flex items-center justify-end gap-1">
+                  </div>
+                ),
+              },
+              {
+                key: 'actions',
+                header: '操作',
+                align: 'right',
+                sticky: 'right',
+                cell: (row) => (
+                  <div className="inline-flex items-center justify-end gap-1">
+                    <Button
+                      type="button"
+                      variant="text"
+                      size="sm"
+                      onClick={() => {
+                        setDetailTab('overview');
+                        setDetailTenantId(row.id);
+                      }}
+                    >
+                      详情
+                    </Button>
+                    {row.status !== 'ARCHIVED' ? (
                       <Button
                         type="button"
-                        variant="text"
+                        variant={row.isFrozen ? 'text' : 'danger-outline'}
                         size="sm"
                         onClick={() => {
-                          setDetailTab('overview');
-                          setDetailTenantId(row.id);
+                          setActionReason('');
+                          setReasonError(undefined);
+                          setFreezeAction({
+                            mode: row.isFrozen ? 'unfreeze' : 'freeze',
+                            tenant: { id: row.id, name: row.name, status: row.status },
+                          });
                         }}
                       >
-                        详情
+                        {row.isFrozen ? '解冻' : '冻结'}
                       </Button>
-                      {row.status !== 'ARCHIVED' ? (
+                    ) : null}
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
                         <Button
                           type="button"
-                          variant={row.isFrozen ? 'text' : 'danger-outline'}
-                          size="sm"
-                          onClick={() => {
-                            setActionReason('');
-                            setReasonError(undefined);
-                            setFreezeAction({
-                              mode: row.isFrozen ? 'unfreeze' : 'freeze',
-                              tenant: { id: row.id, name: row.name, status: row.status },
-                            });
+                          variant="text"
+                          size="icon"
+                          aria-label={`更多操作：${row.name}`}
+                        >
+                          <MoreHorizontal className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-32">
+                        <DropdownMenuItem
+                          onSelect={() => {
+                            setDetailTab('credits');
+                            setDetailTenantId(row.id);
                           }}
                         >
-                          {row.isFrozen ? '解冻' : '冻结'}
-                        </Button>
-                      ) : null}
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            type="button"
-                            variant="text"
-                            size="icon"
-                            aria-label={`更多操作：${row.name}`}
-                          >
-                            <MoreHorizontal className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-32">
-                          <DropdownMenuItem
-                            onSelect={() => {
-                              setDetailTab('credits');
-                              setDetailTenantId(row.id);
-                            }}
-                          >
-                            积分管理
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            tone="danger"
-                            onSelect={() => setKickTarget(row)}
-                          >
-                            强制下线
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </LightTable>
+                          积分管理
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          tone="danger"
+                          onSelect={() => setKickTarget(row)}
+                        >
+                          强制下线
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
+                ),
+              },
+            ] satisfies readonly DataTableColumn<AdminTenantSummaryDto>[]}
+          />
           {tenants.data.pagination.total > 0 ? (
-            <div className="px-5 py-3">
-              <Pagination
-                aria-label="租户分页"
-                page={page}
-                pageSize={pageSize}
-                total={tenants.data.pagination.total}
-                onPageChange={setPage}
-                onPageSizeChange={(next) => {
-                  setPageSize(next);
-                  setPage(1);
-                }}
-              />
-            </div>
+            <Pagination
+              aria-label="租户分页"
+              page={page}
+              pageSize={pageSize}
+              total={tenants.data.pagination.total}
+              onPageChange={setPage}
+              onPageSizeChange={(next) => {
+                setPageSize(next);
+                setPage(1);
+              }}
+            />
           ) : null}
-        </Card>
+        </div>
       )}
 
       {/* 租户详情右侧抽屉（browse 模式无黑蒙层） */}

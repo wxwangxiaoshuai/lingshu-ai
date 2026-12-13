@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>订阅与账本 · 方案与积分设计总览</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f1f5fb;color:#182a43;font:14px/1.6 "Microsoft YaHei",sans-serif}
+main{max-width:1080px;margin:auto;padding:20px}
+header,a{display:flex;justify-content:space-between;align-items:center;gap:10px}
+h1{font-size:21px;margin:0}header a{color:#1462da;font-size:13px}
+section{display:grid;grid-template-columns:1fr;gap:18px}
+a{color:inherit;text-decoration:none}a:hover{color:#125de1}
+article>a{padding:14px 0 9px;font-size:15px;font-weight:600}
+small{font-size:12px;color:#536785;font-weight:400}
+article{min-width:0}
+article>div{width:100%;overflow:hidden;border-radius:12px;background:white;box-shadow:0 4px 18px #1833570b;border:1px solid #dde6f2;aspect-ratio:1040/885}
+iframe{width:1040px;height:885px;display:block;border:none;transform-origin:top left}
+@media(max-width:900px){section{grid-template-columns:1fr}main{max-width:660px;padding:12px}h1{font-size:17px}}
+</style>
+<main>
+<header><h1>订阅与账本 · 方案与积分</h1><a href="billing.html">订阅与账本首页 ↗</a></header>
+<small>23 个交互场景 · 示例数据 · 点击标题可单独打开</small>
+<section></section>
+</main>
+<script>
+const scenes = [["home","订阅与账本"],["buckets","积分构成"],["ledger","变动流水"],["detail","多批扣减明细"],["expiry","临期积分"],["catalog","全部方案"],["renew","续费套餐"],["upgrade","升级补差"],["pack","购买加油包"],["pro","全能增长小队"],["down","预约降级"],["scheduled","已预约切换"],["cancel","取消预约"],["enterprise","企业定制"],["advisor","联系顾问"],["trial","体验方案"],["none","未订阅"],["expired","到期恢复"],["frozen","积分冻结"],["debt","待补扣"],["readonly","非主理人"],["empty","暂无流水"],["error","加载失败"]]
+const resize=new ResizeObserver(entries=>{
+ for(const entry of entries)entry.target.firstChild.style.transform='scale('+entry.contentRect.width/1040+')'
+})
+scenes.forEach(([key,title],i)=>{
+ const article=document.createElement('article'),link=document.createElement('a')
+ const frame=document.createElement('iframe'),box=document.createElement('div')
+ link.href='billing.html#'+key
+ link.innerHTML='<span>'+String(i+1).padStart(2,'0')+'　'+title+'</span><small>单独查看 ↗</small>'
+ frame.title=title
+ frame.loading='lazy'
+ frame.src=link.href
+ box.append(frame)
+ article.append(link,box)
+ document.querySelector('section').append(article)
+ resize.observe(box)
+})
+</script>
+</html>
+

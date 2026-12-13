@@ -284,19 +284,43 @@ export function AdminOrderDetailDrawer({
                 {
                   value: 'payload',
                   title: '业务参数与快照',
-                  content: (
-                    <Surface tone="subtle" radius="sm" border="hairline" className="overflow-x-auto p-3">
-                      <pre className="whitespace-pre-wrap break-all">
-                        <Text size="label" mono>
-                          {JSON.stringify(
-                            { bizPayload: order.bizPayload, bizSnapshot: order.bizSnapshot },
-                            null,
-                            2,
-                          )}
-                        </Text>
-                      </pre>
-                    </Surface>
-                  ),
+                  content: (() => {
+                    const entries: readonly { key: string; group: string; value: string }[] = [
+                      ...Object.entries(order.bizPayload ?? {}).map(([k, v]) => ({
+                        key: `payload.${k}`,
+                        group: '下单参数',
+                        value: typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? String(v) : v == null ? '—' : Object.prototype.toString.call(v),
+                      })),
+                      ...Object.entries(order.bizSnapshot ?? {}).map(([k, v]) => ({
+                        key: `snapshot.${k}`,
+                        group: '履约快照',
+                        value: typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? String(v) : v == null ? '—' : Object.prototype.toString.call(v),
+                      })),
+                    ];
+                    if (entries.length === 0) {
+                      return <Text size="label" tone="muted">暂无业务参数与快照</Text>;
+                    }
+                    return (
+                      <LightTable label="业务参数与快照">
+                        <thead>
+                          <tr>
+                            <th>来源</th>
+                            <th>字段</th>
+                            <th>快照值</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {entries.map((entry) => (
+                            <tr key={entry.key}>
+                              <td><Text size="label" tone="muted">{entry.group}</Text></td>
+                              <td><Text size="label" mono>{entry.key.split('.').slice(1).join('.')}</Text></td>
+                              <td><Text size="label" mono>{entry.value}</Text></td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </LightTable>
+                    );
+                  })(),
                 },
               ]}
             />

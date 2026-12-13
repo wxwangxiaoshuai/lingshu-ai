@@ -1,0 +1,62 @@
+.fb,.fbDialog,.fbReview{font:14px/1.65 "Microsoft YaHei",sans-serif;color:#193452;box-sizing:border-box}
+.fbReview,.fbActions,.fbToast,.fbBanner{display:flex;align-items:center;gap:10px}
+.fbReview{height:56px;justify-content:center;color:#536982;font-size:12px}
+#day-team .fbReview select{font:inherit;border:1px solid #d8e6f4;border-radius:8px;padding:6px 8px;background:#fff;color:#203956}
+#day-team .fbReview button,#day-team .fbBanner button{background:none;border:0;color:#145fcb;font-size:13px;white-space:nowrap}
+.fb svg{box-sizing:border-box;width:20px;height:20px;flex:none}
+.fb h2{font-size:17px;color:#112d4d;margin:0;font-weight:600}
+.fb p{margin:6px 0 0;font-size:14px;color:#52677e;line-height:1.8}
+.fbActions{justify-content:center;gap:8px;margin-top:20px}
+body .fbActions button,#day-team .fbActions button{font:13px/20px "Microsoft YaHei",sans-serif;border-radius:8px;padding:5px 13px;border:1px solid #d9e5f3;color:#364f69;background:white;min-height:32px;cursor:pointer}
+body .fbActions button.primaryAction,#day-team .fbActions button.primaryAction{background:#1764eb;border-color:#1764eb;color:#fff}
+body .fbActions button.danger{background:#cf3444;color:#fff;border-color:#cf3444}
+body .fb button:hover{filter:brightness(.95)}
+.fb button:focus-visible,.fbReview :focus-visible{outline:2px solid #4285ef;outline-offset:2px}
+.fbDialog{position:fixed;inset:0;margin:auto;border:1px solid #e0e9f5;padding:23px;border-radius:17px;width:min(406px,92vw);height:fit-content;background:#fff;box-shadow:0 20px 70px #102d4b22}
+.fbDialog::backdrop{background:#102f5138;backdrop-filter:blur(2px)}
+.fbConfirm{display:flex;gap:14px}
+.fbConfirm svg{width:40px;height:40px;padding:9px;border-radius:13px;background:#eaf3ff;color:#1167eb}
+.fbConfirm[data-kind=remove] svg{background:#fff0ee;color:#d03445}
+.fbConfirm b{font-weight:600;color:#18304c}
+.fbDialog .fbActions{justify-content:end}
+.fbToast{position:fixed;z-index:6000;top:65px;left:50%;transform:translateX(-50%);background:white;padding:10px 12px 10px 15px;border:1px solid #dfeaf4;border-radius:12px;box-shadow:0 8px 30px #153d681a;width:max-content;max-width:92vw;font-size:13px}
+.fbToast svg{background:#008974;color:#fff;border-radius:50%;padding:3px;stroke-width:2.5}
+.fbToast[data-kind=warn] svg{color:#c07500;background:none;padding:0;stroke-width:1.7}
+.fbToast[data-kind=failed] svg{background:#d64450}
+.fbToast button{border:none;background:transparent;color:#667b93;font:18px Arial;padding:0;width:24px;height:24px;cursor:pointer}
+#day-team .fbMessage{display:flex;align-items:center;justify-content:center;flex-direction:column;text-align:center;min-height:320px;padding:36px 12px}
+#day-team main>.fbMessage{min-height:85%}
+#day-team .fbMessage h2{font-size:18px;margin:12px 0 0}
+#day-team .fbMessage p{max-width:360px;margin:6px 0 0}
+.fbArt{position:relative;display:grid;place-items:center;width:150px;height:90px;background:radial-gradient(ellipse at 60% 60%,#d8fff6,transparent 62%),radial-gradient(ellipse at 35% 50%,#daedff,transparent 68%)}
+.fbArt:before,.fbArt:after{content:"";position:absolute;width:57px;height:57px;border-radius:16px;background:linear-gradient(130deg,#9dece2,#65c6fb);transform:rotate(19deg) translate(10px,-3px)}
+.fbArt:after{background:linear-gradient(125deg,#87b9ff,#327cfa);transform:rotate(-18deg) translate(-9px,-3px)}
+#day-team .fbArt svg{position:relative;z-index:1;background:linear-gradient(135deg,#fff,#ecf8ff);border:2px solid white;box-shadow:0 6px 15px #15457814;width:60px;height:60px;border-radius:17px;padding:12px;color:#1264e8;stroke-width:1.6}
+.fbBanner{background:#fff7e9;border-radius:9px;color:#865117;font-size:13px;padding:6px 12px;margin-bottom:14px}
+.fbBanner button{margin-left:auto}
+.fbSkeleton{display:grid;grid-template-columns:2fr .8fr .7fr 1fr;gap:24px;align-items:center;padding:24px 10px;border-bottom:1px solid #eef3f9}
+.fbSkeleton i{height:12px;border-radius:6px;background:linear-gradient(100deg,#edf3fa 30%,#f9fcff,#edf3fa 70%) 0 0/250% 100%}
+.fbSkeleton i:first-child{height:25px;width:86%}
+@media(prefers-reduced-motion:no-preference){
+.fbSkeleton i{animation:fbLoad 1.7s linear infinite}
+.fbDialog[open],.fbMessage{animation:fbAppear .17s ease-out}
+@keyframes fbLoad{to{background-position:-170% 0}}
+@keyframes fbAppear{from{opacity:0;translate:0 5px}}
+}
+@media(max-width:430px){.fbReview span{display:none}.fbConfirm{gap:9px}.fbDialog{padding:18px}}
+#day-team .fbPage>.fbMessage{min-height:100%}.fbPage{height:100%}#day-team main:has(.fbPage){display:block}
+.fbCaps{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:16px;max-width:440px}
+.fbCaps span{font-size:12px;color:#35557a;background:#edf5ff;border:1px solid #d7e7fb;border-radius:99px;padding:3px 11px}
+.fbCard{width:min(460px,96%);background:white;border:1px solid #dfe8f3;border-radius:16px;padding:24px;box-shadow:0 12px 36px #153b6812;text-align:left;margin:auto}
+.fbCardHead{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:14px;border-bottom:1px solid #edf2f8;margin-bottom:16px}
+.fbCardHead b{font-size:16px;color:#112d4d}
+.fbCardHead span{font-size:12px;color:#a75904;background:#fff4e2;padding:3px 9px;border-radius:6px;font-variant-numeric:tabular-nums}
+.fbAmount{font:600 28px/1.3 Inter,Arial,sans-serif;color:#112d4d;margin:4px 0 14px;font-variant-numeric:tabular-nums}
+.fbQr{display:grid;place-items:center;width:156px;height:156px;margin:14px auto;border-radius:12px;border:1px solid #dfe8f3;background:repeating-conic-gradient(#17304f 0 25%,#fff 0 50%) 0 0/14px 14px;position:relative}
+.fbQr:after{content:"微信扫码";position:absolute;background:white;padding:3px 8px;border-radius:6px;font-size:11px;color:#078070;font-weight:600;border:1px solid #cdece6}
+.fbMeta{display:grid;gap:6px;font-size:12px;color:#556b84;background:#f6f9fd;border-radius:10px;padding:10px 12px;margin-top:12px}
+.fbMeta div{display:flex;justify-content:space-between;gap:12px}
+.fbMeta b{color:#17304f;font-weight:500}
+.fbCard .fbActions{justify-content:space-between;margin-top:18px}
+.fbArt[data-tone=ok] svg{color:#008270}
+.fbArt[data-tone=err] svg{color:#c93746}

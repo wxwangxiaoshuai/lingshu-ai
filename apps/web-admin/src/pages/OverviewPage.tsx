@@ -1,12 +1,10 @@
-import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { Activity, Building2, MonitorSmartphone, ShieldAlert, TrendingUp } from 'lucide-react';
+import { Building2, MonitorSmartphone, ShieldAlert, TrendingUp } from 'lucide-react';
 import {
-  Card,
   DataTable,
-  EmptyState,
   Heading,
+  InlineCallout,
   PageContainer,
   PageSkeleton,
   StatCard,
@@ -65,15 +63,6 @@ function KpiGrid({ data }: { data: OverviewData }) {
   );
 }
 
-function PendingDataCard(props: { title: string; icon: ReactNode }) {
-  return (
-    <Card className="space-y-3">
-      <Heading level={2} size="section">{props.title}</Heading>
-      <EmptyState icon={props.icon} title="数据接入中" description="该模块的数据接口接入后将在此展示" />
-    </Card>
-  );
-}
-
 function LatestTenants() {
   const tenants = useQuery({
     queryKey: ['admin-overview-latest-tenants'],
@@ -123,10 +112,9 @@ export function OverviewPage() {
         <>
           <PendingStrip />
           <KpiGrid data={overview.data} />
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <PendingDataCard title="平台运行趋势" icon={<Activity className="size-5" strokeWidth={1.75} />} />
-            <PendingDataCard title="系统健康" icon={<ShieldAlert className="size-5" strokeWidth={1.75} />} />
-          </div>
+          <InlineCallout tone="info">
+            平台运行趋势与系统健康监控模块数据接入中，当前优先展示实时核心指标与最新入驻商家。
+          </InlineCallout>
           <LatestTenants />
         </>
       )}

@@ -1,0 +1,31 @@
+#day-team .access .authHero,#day-team .authBridge{display:flex;align-items:center;gap:12px;background:linear-gradient(120deg,#edf5ff,#ecfbf8);padding:16px;border-radius:13px;margin:14px 0}
+#day-team .access .authHero p{margin:3px 0 0;font-size:13px}
+#day-team .access .stamp{display:grid;place-items:center;flex:none;width:44px;height:44px;background:white;color:hsl(var(--h),80%,39%);border-radius:13px;box-shadow:0 4px 14px #163e6c0c}
+#day-team .access .stamp svg{width:22px;height:22px}
+#day-team .access .sample{padding:0;background:none;font-size:13px;color:#516b85}
+#day-team .access .authArea{margin:12px 0 18px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#day-team .access .authArea label{margin:0 auto 0 0;display:flex;align-items:center;gap:6px;font-size:12px}
+#day-team .access .authArea label:has(input){width:100%;display:grid}
+#day-team .access select{width:auto;margin:0;padding:6px;border:1px solid #d9e5f2;background:white;border-radius:8px;font-size:13px}
+#day-team .access .panel button{padding:6px 10px;margin:0;min-height:31px;font-size:13px}
+#day-team .access .disconnect{color:#b43636;background:white}
+#day-team .access .line input[type=checkbox]{width:16px;height:16px;margin:0}
+#day-team .access details{margin-top:20px;font-size:13px;cursor:pointer}
+#day-team .access .foot small{margin-right:auto}
+#day-team dialog.access.callback{margin:auto;width:min(420px,94vw);height:fit-content;border-radius:18px;text-align:center}
+#day-team .callback>h3{display:none}
+#day-team .callback .foot,#day-team .authBridge{justify-content:center}
+#day-team .authBridge{padding:20px;margin:0 0 20px;gap:0}
+#day-team .authBridge canvas{width:78px;height:78px}
+#day-team .authBridge i{width:54px;height:2px;background:linear-gradient(90deg,#287afe,#00bfa6)}
+#day-team .callback h2{font-size:19px}
+@media(prefers-reduced-motion:no-preference){#day-team .authBridge i{animation:linkPulse 1s ease-in-out infinite alternate}@keyframes linkPulse{from{opacity:.3}}}
+#day-team dialog.access .panel select{display:inline-block;width:auto;min-height:30px;font-size:12px;margin:0;padding:5px 8px}
+#day-team dialog.access .authArea label{white-space:nowrap}
+#day-team dialog.access .toolLine small{margin-right:auto}
+#day-team dialog.access .toolLine input[type=checkbox]{appearance:none;width:30px;height:17px;border-radius:12px;background:#bacadd;cursor:pointer;padding:2px;box-sizing:border-box;border:0}
+#day-team dialog.access .toolLine input:checked{background:#1868ef}
+#day-team dialog.access .toolLine input:before{content:"";display:block;width:13px;height:13px;background:white;border-radius:50%}
+#day-team dialog.access .toolLine input:checked:before{transform:translateX(13px)}
+#day-team dialog.access .toolLine input:disabled{opacity:.55;cursor:default}
+#day-team dialog.access .line b{margin-right:auto}

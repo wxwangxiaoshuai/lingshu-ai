@@ -37,6 +37,7 @@ export function AdminLoginPage() {
   });
 
   const redirectTo = resolveSafeRedirect(searchParams.get('redirect'));
+  const sessionExpired = searchParams.get('reason') === 'expired';
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -74,10 +75,13 @@ export function AdminLoginPage() {
   return (
     <AuthLayout
       title="登录管理控制台"
-      subtitle="灵枢 AI 平台运营与风控中心"
+      subtitle="平台运营、计费治理与风控中心（独立 Host-Only 会话）"
       variant="admin"
     >
       <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+        {sessionExpired && !formError ? (
+          <InlineCallout tone="warn">登录会话已失效，请重新验证管理员身份后继续。</InlineCallout>
+        ) : null}
         {formError ? <InlineCallout tone="error">{formError}</InlineCallout> : null}
         {fieldSummary.length > 0 ? (
           <div id="admin-login-errors" tabIndex={-1} role="alert" className="space-y-1">
@@ -119,7 +123,7 @@ export function AdminLoginPage() {
               className="h-control-auth"
               autoComplete="current-password"
               disabled={submitting}
-              prefixIcon={<Lock className="h-4 w-4" strokeWidth={1.75} />}
+              prefixIcon={<Lock className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
               placeholder="请输入管理员密码"
               value={password}
               onChange={(e) => {
@@ -142,8 +146,8 @@ export function AdminLoginPage() {
           </Button>
         </div>
 
-        <Text as="p" size="label" tone="subtle" className="pt-1 text-center text-pretty">
-          平台管理员账号由运维初始化，如需重置密码请联系系统管理员
+        <Text as="p" size="label" tone="subtle" className="pt-1 text-pretty">
+          仅授权平台运维与审计人员登录。如需重置密码，请联系超级管理员。
         </Text>
       </form>
     </AuthLayout>

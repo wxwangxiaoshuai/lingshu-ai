@@ -21,6 +21,12 @@ export interface AppShellNavGroup {
   readonly items: readonly AppShellNavItem[];
 }
 
+/** 侧栏「即将上线」收敛菜单：扁平列表，避免在常驻主导航堆叠未上线占位项 */
+export interface AppShellComingSoonMenu {
+  readonly label: string;
+  readonly items: readonly AppShellNavItem[];
+}
+
 export interface RenderNavLinkParams {
   item: AppShellNavItem;
   active: boolean;
@@ -48,6 +54,8 @@ export interface AppShellProps {
   /** 顶栏右侧：门店切换、通知、头像 */
   topbarTrailing?: ReactNode;
   navGroups: readonly AppShellNavGroup[];
+  /** 可选：收敛未上线模块至侧栏弹出菜单（由桌面与窄屏 MobileDrawer 共用的 NavList 渲染） */
+  comingSoonMenu?: AppShellComingSoonMenu;
   /** 固定在侧栏底部的分组（如设置） */
   footerGroup?: AppShellNavGroup;
   activePath: string;

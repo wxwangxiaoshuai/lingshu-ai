@@ -1,19 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { buildMerchantNav } from './merchant-nav';
 
-const ALL_PATHS = ['/workbench', '/dashboard', '/agents', '/content', '/growth', '/reach', '/crm', '/approvals', '/knowledge', '/settings'];
+const ACTIVE_PATHS = ['/workbench', '/agents', '/reach', '/approvals', '/knowledge', '/settings'];
+const COMING_SOON_PATHS = ['/dashboard', '/content', '/growth', '/crm'];
 
-function paths(result: ReturnType<typeof buildMerchantNav>): string[] {
+function activePaths(result: ReturnType<typeof buildMerchantNav>): string[] {
   const all = [...result.groups, ...(result.footerGroup ? [result.footerGroup] : [])];
   return all.flatMap((g) => g.items.map((i) => i.path));
 }
 
-describe('buildMerchantNav：角色 × 权益矩阵（BR-06）', () => {
-  it('老板：10 条路由全可达，设置固定在底部，reach 有权益时无锁', () => {
+describe('buildMerchantNav：角色 × 权益矩阵与即将上线收敛（BR-06 / FR-02）', () => {
+  it('老板：6 条已上线路由位于主侧栏，4 条未上线路由收敛至 comingSoonItems，设置固定底部', () => {
     const r = buildMerchantNav({ role: 'tenant_owner', tenant: { entitlementKeys: ['reach'] }, pendingApprovalCount: 0 });
-    expect(paths(r).sort()).toEqual([...ALL_PATHS].sort());
+    expect(activePaths(r).sort()).toEqual([...ACTIVE_PATHS].sort());
+    expect(r.comingSoonItems.map((i) => i.path).sort()).toEqual([...COMING_SOON_PATHS].sort());
     expect(r.footerGroup?.id).toBe('settings');
-    expect(r.groups.map((g) => g.id)).toEqual(['hub', 'growth', 'reach', 'agents']);
+    expect(r.groups.map((g) => g.id)).toEqual(['hub', 'reach', 'agents']);
     expect(r.groups.flatMap((g) => g.items).find((i) => i.id === 'reach')?.locked).toBe(false);
   });
 
@@ -33,14 +35,15 @@ describe('buildMerchantNav：角色 × 权益矩阵（BR-06）', () => {
     expect(none.groups.flatMap((g) => g.items).every((i) => i.badge === undefined)).toBe(true);
   });
 
-  it('店长：全部一级入口可见；运营：可见审批中心（我发起的审批），无知识库 / 设置，设置底部分组隐藏', () => {
+  it('店长：已上线与即将上线均完整可达；运营：无知识库/设置，设置底部分组隐藏，未上线项仍按权限过滤', () => {
     const manager = buildMerchantNav({ role: 'store_manager', tenant: { entitlementKeys: ['reach'] }, pendingApprovalCount: 0 });
-    expect(paths(manager).sort()).toEqual([...ALL_PATHS].sort());
+    expect(activePaths(manager).sort()).toEqual([...ACTIVE_PATHS].sort());
+    expect(manager.comingSoonItems.map((i) => i.path).sort()).toEqual([...COMING_SOON_PATHS].sort());
 
     const operator = buildMerchantNav({ role: 'store_operator', tenant: { entitlementKeys: ['reach'] }, pendingApprovalCount: 0 });
-    expect(paths(operator)).toContain('/approvals');
-    expect(paths(operator)).not.toContain('/knowledge');
-    expect(paths(operator)).not.toContain('/settings');
+    expect(activePaths(operator)).toContain('/approvals');
+    expect(activePaths(operator)).not.toContain('/knowledge');
+    expect(activePaths(operator)).not.toContain('/settings');
     expect(operator.footerGroup).toBeUndefined();
     expect(operator.groups.every((g) => g.items.length > 0)).toBe(true);
   });

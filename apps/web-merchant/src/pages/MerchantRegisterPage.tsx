@@ -168,20 +168,17 @@ export function MerchantRegisterPage() {
           {(control) => (
             <PhoneInput
               {...control}
+              name="mobile"
+              spellCheck={false}
               autoComplete="tel"
               disabled={submitting}
               placeholder="请输入 11 位手机号"
               value={mobile}
               onChange={(e) => {
                 setMobile(e.target.value);
-                if (mobileError) {
-                  setMobileError(undefined);
-                  setMobileConflict(false);
-                }
+                if (mobileError) { setMobileError(undefined); setMobileConflict(false); }
               }}
-              onBlur={() => {
-                if (mobile.trim().length > 0) validateMobile(mobile);
-              }}
+              onBlur={() => { if (mobile.trim().length > 0) validateMobile(mobile); }}
             />
           )}
         </FormField>
@@ -190,37 +187,30 @@ export function MerchantRegisterPage() {
           {(control) => (
             <SmsCodeInput
               {...control}
+              name="smsCode"
+              spellCheck={false}
               disabled={submitting}
               placeholder="请输入 6 位验证码"
               value={code}
               cooldownSeconds={cooldown}
               sending={sendingSms}
               onSendCode={() => void handleSendSms()}
-              onChange={(e) => {
-                setCode(e.target.value);
-                if (codeError) setCodeError(undefined);
-              }}
+              onChange={(e) => { setCode(e.target.value); if (codeError) setCodeError(undefined); }}
             />
           )}
         </FormField>
 
-        <FormField
-          label="登录密码"
-          description="8~32 位，需同时包含字母和数字"
-          error={passwordError}
-        >
+        <FormField label="登录密码" description="8~32 位，需同时包含字母和数字" error={passwordError}>
           {(control) => (
             <PasswordInput
               {...control}
+              name="password"
               autoComplete="new-password"
               disabled={submitting}
-              prefixIcon={<Lock className="h-4 w-4" strokeWidth={1.75} />}
+              prefixIcon={<Lock className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
               placeholder="请设置登录密码"
               value={password}
-              onChange={(e) => {
-                setPassword(e.target.value);
-                if (passwordError) setPasswordError(undefined);
-              }}
+              onChange={(e) => { setPassword(e.target.value); if (passwordError) setPasswordError(undefined); }}
             />
           )}
         </FormField>
@@ -229,15 +219,14 @@ export function MerchantRegisterPage() {
           {(control) => (
             <TextInput
               {...control}
+              name="companyName"
+              autoComplete="organization"
               maxLength={50}
               disabled={submitting}
-              prefixIcon={<Building2 className="h-4 w-4" strokeWidth={1.75} />}
+              prefixIcon={<Building2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
               placeholder="将自动创建同名默认总店"
               value={companyName}
-              onChange={(e) => {
-                setCompanyName(e.target.value);
-                if (companyError) setCompanyError(undefined);
-              }}
+              onChange={(e) => { setCompanyName(e.target.value); if (companyError) setCompanyError(undefined); }}
             />
           )}
         </FormField>
@@ -247,15 +236,14 @@ export function MerchantRegisterPage() {
             {(control) => (
               <TextInput
                 {...control}
+                name="displayName"
+                autoComplete="name"
                 maxLength={20}
                 disabled={submitting}
-                prefixIcon={<User className="h-4 w-4" strokeWidth={1.75} />}
+                prefixIcon={<User className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
                 placeholder="您的姓名"
                 value={displayName}
-                onChange={(e) => {
-                  setDisplayName(e.target.value);
-                  if (displayNameError) setDisplayNameError(undefined);
-                }}
+                onChange={(e) => { setDisplayName(e.target.value); if (displayNameError) setDisplayNameError(undefined); }}
               />
             )}
           </FormField>

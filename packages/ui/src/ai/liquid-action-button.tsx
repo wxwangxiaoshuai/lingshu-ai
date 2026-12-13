@@ -277,6 +277,10 @@ export function LiquidActionButton({
       disabled={disabled || busy || triggered}
       onClick={() => void handleClick()}
       {...rest}
+      className={cn(
+        'relative after:absolute after:-inset-y-2 after:inset-x-0 after:content-[""] sm:after:hidden',
+        rest.className,
+      )}
     >
       {busy ? <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" aria-hidden="true" /> : null}
       {copied ? <Check className="h-3.5 w-3.5 text-success" aria-hidden="true" /> : null}

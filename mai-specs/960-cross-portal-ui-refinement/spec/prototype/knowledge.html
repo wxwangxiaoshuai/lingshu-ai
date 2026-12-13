@@ -1,0 +1,470 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>灵枢 AI · 知识库设计预览</title><style>body{margin:0 auto;max-width:1480px;background:#f1f5fc}button,input,select{font:inherit}</style><body>
+<div id="day-team" aria-label="知识库 · 设计预览">
+ <header><strong><span class="petals"><i></i><i></i><i></i></span>灵枢 AI</strong><div class="search"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-search" aria-hidden="true"><path d="m21 21-4.34-4.34"></path><circle cx="11" cy="11" r="8"></circle></svg>搜索员工、技能、连接器…<kbd>Ctrl K</kbd></div><div class="shop"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-store" aria-hidden="true"><path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7"></path><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path><path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4"></path><path d="M2 7h20"></path><path d="M22 7v3a2 2 0 0 1-2 2a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 16 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 12 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 8 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 4 12a2 2 0 0 1-2-2V7"></path></svg>云栖装饰 · 总店<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevrons-up-down" aria-hidden="true"><path d="m7 15 5 5 5-5"></path><path d="m7 9 5-5 5 5"></path></svg></div><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-bell" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0"></path><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"></path></svg><span class="user">李</span></header>
+ <div class="frame">
+  <aside>
+   <small>经营中枢</small>
+   <div class="assistant"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sparkles" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"></path><path d="M20 3v4"></path><path d="M22 5h-4"></path><path d="M4 17v2"></path><path d="M5 18H3"></path></svg>AI 经营总管家</div>
+   <div><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chart-column" aria-hidden="true"><path d="M3 3v16a2 2 0 0 0 2 2h16"></path><path d="M18 17V9"></path><path d="M13 17V5"></path><path d="M8 17v-3"></path></svg>经营驾驶舱</div>
+   <small>获客增长</small>
+   <div><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pen-tool" aria-hidden="true"><path d="M15.707 21.293a1 1 0 0 1-1.414 0l-1.586-1.586a1 1 0 0 1 0-1.414l5.586-5.586a1 1 0 0 1 1.414 0l1.586 1.586a1 1 0 0 1 0 1.414z"></path><path d="m18 13-1.375-6.874a1 1 0 0 0-.746-.776L3.235 2.028a1 1 0 0 0-1.207 1.207L5.35 15.879a1 1 0 0 0 .776.746L13 18"></path><path d="m2.3 2.3 7.286 7.286"></path><circle cx="11" cy="11" r="2"></circle></svg>内容增长</div>
+   <div><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-compass" aria-hidden="true"><path d="m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z"></path><circle cx="12" cy="12" r="10"></circle></svg>全域获客</div>
+   <small>触达转化</small>
+   <div><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-radio" aria-hidden="true"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"></path><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"></path><circle cx="12" cy="12" r="2"></circle><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"></path><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"></path></svg>直播与外呼</div>
+   <div><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-users" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><path d="M16 3.128a4 4 0 0 1 0 7.744"></path><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><circle cx="9" cy="7" r="4"></circle></svg>私域客户</div>
+   <small>数字员工</small>
+   <div ><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-bot" aria-hidden="true"><path d="M12 8V4H8"></path><rect width="16" height="12" x="4" y="8" rx="2"></rect><path d="M2 14h2"></path><path d="M20 14h2"></path><path d="M15 13v2"></path><path d="M9 13v2"></path></svg>数字员工</div>
+   <div><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-circle-check" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="m9 12 2 2 4-4"></path></svg>审批中心</div>
+   <div class="current"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-book-open" aria-hidden="true"><path d="M12 7v14"></path><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"></path></svg>知识库</div>
+   <div class="bottom"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-settings" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg>设置</div>
+  </aside>
+<main><div class="top"><h1>知识库</h1><button id="new" class="primary"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-plus" aria-hidden="true"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg> 新建知识库</button></div>
+<nav><button><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-library" aria-hidden="true"><path d="m16 6 4 14"></path><path d="M12 6v14"></path><path d="M8 8v12"></path><path d="M4 4v16"></path></svg> 知识库</button><button><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-layers" aria-hidden="true"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"></path><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"></path><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"></path></svg> 平台行业库</button><button><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-scan-search" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><circle cx="12" cy="12" r="3"></circle><path d="m16 16-1.9-1.9"></path></svg> 召回测试</button><button><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chart-no-axes-combined" aria-hidden="true"><path d="M12 16v5"></path><path d="M16 14v7"></path><path d="M20 10v11"></path><path d="m22 3-8.646 8.646a.5.5 0 0 1-.708 0L9.354 8.354a.5.5 0 0 0-.707 0L2 15"></path><path d="M4 18v3"></path><path d="M8 14v7"></path></svg> 效果洞察</button></nav>
+<section id="owned"><div id="shelf"></div>
+<div id="inside" hidden><button class="link" id="back"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-left" aria-hidden="true"><path d="m12 19-7-7 7-7"></path><path d="M19 12H5"></path></svg> 返回知识库列表</button><div id="title"></div>
+<div class="pair"><button>资料文档</button><button>标准问答</button></div>
+<div id="docs"><div class="row tools"><label><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-search" aria-hidden="true"><path d="m21 21-4.34-4.34"></path><circle cx="11" cy="11" r="8"></circle></svg><input type="search" placeholder="搜索文档标题…" aria-label="搜索文档标题"></label><select aria-label="状态"><option>全部状态</option><option>已入库</option><option>解析中</option></select><button id="refresh" aria-label="刷新"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-refresh-cw" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"></path><path d="M8 16H3v5"></path></svg></button><button class="primary write" data-form="上传资料"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-upload" aria-hidden="true"><path d="M12 3v12"></path><path d="m17 8-5-5-5 5"></path><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path></svg> 上传资料</button></div><div id="files"></div></div>
+<div id="qa" hidden>
+<div class="row batchTitle"><h3>导入记录</h3><button id="collapse" aria-expanded="true" class="link">收起 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-up" aria-hidden="true"><path d="m18 15-6-6-6 6"></path></svg></button></div>
+<div id="imports"><table><thead><tr><th>文件名称</th><th>更新时间</th><th>状态</th><th>操作</th></tr></thead><tbody><tr><td><span><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-file-spreadsheet" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"></path><path d="M14 2v4a2 2 0 0 0 2 2h4"></path><path d="M8 13h2"></path><path d="M14 13h2"></path><path d="M8 17h2"></path><path d="M14 17h2"></path></svg> 客户常见问题.csv</span><small>12 月 09 日 14:32</small></td><td>12 月 09 日 14:32</td><td><span class="state">已入库</span></td><td><div><button class="link" data-form="查看拆分" data-name="客户常见问题.csv">查看拆分</button><button class="write" aria-label="删除导入记录 客户常见问题" data-form="删除导入记录" data-name="客户常见问题.csv"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-trash" aria-hidden="true"><path d="M3 6h18"></path><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path></svg></button></div></td></tr><tr><td><span><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-file-spreadsheet" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"></path><path d="M14 2v4a2 2 0 0 0 2 2h4"></path><path d="M8 13h2"></path><path d="M14 13h2"></path><path d="M8 17h2"></path><path d="M14 17h2"></path></svg> 周末到店预约.csv</span><small>12 月 07 日 10:18</small></td><td>12 月 07 日 10:18</td><td><span class="state">已入库</span></td><td><div><button class="link" data-form="查看拆分" data-name="周末到店预约.csv">查看拆分</button><button class="write" aria-label="删除导入记录 周末到店预约" data-form="删除导入记录" data-name="周末到店预约.csv"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-trash" aria-hidden="true"><path d="M3 6h18"></path><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path></svg></button></div></td></tr><tr><td><span><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-file-spreadsheet" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"></path><path d="M14 2v4a2 2 0 0 0 2 2h4"></path><path d="M8 13h2"></path><path d="M14 13h2"></path><path d="M8 17h2"></path><path d="M14 17h2"></path></svg> 售后服务咨询.csv</span><small>12 月 03 日 16:05</small></td><td>12 月 03 日 16:05</td><td><span class="state">已入库</span></td><td><div><button class="link" data-form="查看拆分" data-name="售后服务咨询.csv">查看拆分</button><button class="write" aria-label="删除导入记录 售后服务咨询" data-form="删除导入记录" data-name="售后服务咨询.csv"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-trash" aria-hidden="true"><path d="M3 6h18"></path><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path></svg></button></div></td></tr></tbody></table></div>
+<div class="row batchTitle"><h3>标准问答</h3><button class="primary write" data-form="新增标准问答"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-plus" aria-hidden="true"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg> 新增问答</button></div><div id="answers"></div></div></div></section>
+<section hidden><p class="intro">挂载后，数字员工可检索官方资料。平台维护内容，门店只读。</p><div id="catalog" class="grid"></div></section>
+<section hidden><div class="split">
+<div class="test"><h2>模拟客户提问</h2>
+<textarea aria-label="模拟客户提问" rows="3">周末可以预约到店看样板间吗？</textarea>
+<label>检索范围<select id="scope"><option>全部可用知识库</option></select></label>
+<label>咨询门店<select><option>云栖装饰 · 总店</option><option>不指定门店</option></select></label>
+<label>返回条数<select><option>最多 3 条</option><option>最多 5 条</option><option>最多 10 条</option></select></label>
+<label>最低相关度 <input aria-label="最低相关度" type="range" min="0" max="100" value="60"><output>0.60</output></label>
+<label><input type="checkbox" checked> 智能重排</label><label><input id="include" type="checkbox" checked> 包含已挂载平台库</label>
+<button id="run" class="primary"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-play" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"></polygon></svg> 开始测试</button></div>
+<div id="hits" aria-live="polite"></div></div></section>
+<section hidden><div class="row"><h2>检索表现</h2><div class="pair"><button>近 7 天</button><button>近 30 天</button></div></div>
+<div id="stats"></div><div class="ranks"><div><h2>高频零命中问题</h2><div id="miss"></div></div><div><h2>高频命中文档</h2><div id="rank"></div></div></div></section>
+</main></div><footer>示例数据 <button id="quick">查看分片示例</button> <label><input type="checkbox" id="readonly"> 只读视图</label></footer>
+<dialog><div class="row"><h2></h2><button aria-label="关闭"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-x" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button></div><div id="content"></div><small>仅供预览，不会修改真实数据。</small></dialog>
+<dialog id="panel" aria-labelledby="heading">
+<div class="dock"><div class="row"><h2 id="heading"></h2><button id="dismiss" aria-label="关闭详情"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-x" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button></div><div id="caption"></div></div>
+<div id="body"></div>
+<div class="switcher"><small>设计预览</small><select id="scenes" aria-label="切换设计场景">
+<option value="chunks">文档分片</option><option value="edit">微调片段</option><option value="source">预览原件</option><option value="figure">附图放大</option><option value="qa">问答拆分</option><option value="single">单条问答</option><option value="batch">批量导入</option><option value="upload">上传资料</option><option value="replace">覆盖更新</option><option value="meta">文档信息</option><option value="readonly">只读分片</option><option value="pending">解析中</option><option value="failed">解析失败</option><option value="empty">暂无片段</option></select><button id="prev" aria-label="上一场景"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-left" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button><button id="next" aria-label="下一场景"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg></button></div>
+</dialog>
+<template id="map"><svg viewBox="0 0 340 152" role="img" aria-label="样板间参观路线示意图，入口向右经过客厅到达餐厨区">
+<rect width="340" height="152" rx="8" fill="#f1f7fc"/>
+<path d="M18 125V18H321V134H59" stroke="#66819c" stroke-width="5" fill="white"/>
+<path d="M101 18v46m0 36v34M229 18v43m0 39v34" stroke="#8ea6bb" stroke-width="4"/>
+<path fill="#ddf4ef" d="M21 21h77v40H21zM232 21h86v40h-86z"/>
+<path stroke="#9ebddd" stroke-width="1.5" fill="#e4f1ff" d="M120 30h87v25h-87zM115 36h14v28h-14zM198 36h14v28h-14zM149 62h27v6h-27z"/>
+<g font-size="12" font-family="Microsoft YaHei,sans-serif" fill="#314c69" text-anchor="middle"><text x="60" y="45">接待区</text><text x="162" y="47">客厅</text><text x="274" y="45">餐厨区</text><text x="42" y="142">入口</text><text x="274" y="119">材料展示</text></g>
+<path d="M44 118V83H282" stroke="#1a76ec" stroke-dasharray="5 4" fill="none" stroke-width="2.5"/>
+<circle cx="44" cy="118" r="5" fill="#00aa97"/><circle cx="162" cy="83" r="4" fill="#1a76ec"/><path d="m277 76 12 7-12 7" fill="#1a76ec"/></svg></template>
+<template id="artwork"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-book-open" aria-hidden="true"><path d="M12 7v14"></path><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"></path></svg> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-store" aria-hidden="true"><path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7"></path><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path><path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4"></path><path d="M2 7h20"></path><path d="M22 7v3a2 2 0 0 1-2 2a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 16 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 12 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 8 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 4 12a2 2 0 0 1-2-2V7"></path></svg> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-messages-square" aria-hidden="true"><path d="M14 9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z"></path><path d="M18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1"></path></svg> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-ruler" aria-hidden="true"><path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z"></path><path d="m14.5 12.5 2-2"></path><path d="m11.5 9.5 2-2"></path><path d="m8.5 6.5 2-2"></path><path d="m17.5 15.5 2-2"></path></svg> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-shield-check" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"></path><path d="m9 12 2 2 4-4"></path></svg> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-layers" aria-hidden="true"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"></path><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"></path><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"></path></svg> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-file-text" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"></path><path d="M14 2v4a2 2 0 0 0 2 2h4"></path><path d="M10 9H8"></path><path d="M16 13H8"></path><path d="M16 17H8"></path></svg> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-ellipsis" aria-hidden="true"><circle cx="12" cy="12" r="1"></circle><circle cx="19" cy="12" r="1"></circle><circle cx="5" cy="12" r="1"></circle></svg> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-up-right" aria-hidden="true"><path d="M7 7h10v10"></path><path d="M7 17 17 7"></path></svg> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-folder-open" aria-hidden="true"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"></path></svg> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-search" aria-hidden="true"><path d="m21 21-4.34-4.34"></path><circle cx="11" cy="11" r="8"></circle></svg> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-notebook-pen" aria-hidden="true"><path d="M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4"></path><path d="M2 6h4"></path><path d="M2 10h4"></path><path d="M2 14h4"></path><path d="M2 18h4"></path><path d="M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z"></path></svg> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-clipboard-list" aria-hidden="true"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"></rect><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><path d="M12 11h4"></path><path d="M12 16h4"></path><path d="M8 11h.01"></path><path d="M8 16h.01"></path></svg> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-badge-check" aria-hidden="true"><path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"></path><path d="m9 12 2 2 4-4"></path></svg> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-calendar-days" aria-hidden="true"><path d="M8 2v4"></path><path d="M16 2v4"></path><rect width="18" height="18" x="3" y="4" rx="2"></rect><path d="M3 10h18"></path><path d="M8 14h.01"></path><path d="M12 14h.01"></path><path d="M16 14h.01"></path><path d="M8 18h.01"></path><path d="M12 18h.01"></path><path d="M16 18h.01"></path></svg> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pen-line" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"></path></svg> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-files" aria-hidden="true"><path d="M20 7h-3a2 2 0 0 1-2-2V2"></path><path d="M9 18a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h7l4 4v10a2 2 0 0 1-2 2Z"></path><path d="M3 7.6v12.8A1.6 1.6 0 0 0 4.6 22h9.8"></path></svg> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-circle-check" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="m9 12 2 2 4-4"></path></svg> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-image" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"></rect><circle cx="9" cy="9" r="2"></circle><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"></path></svg> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-upload" aria-hidden="true"><path d="M12 3v12"></path><path d="m17 8-5-5-5 5"></path><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path></svg> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-circle-alert" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="12" x2="12" y1="8" y2="12"></line><line x1="12" x2="12.01" y1="16" y2="16"></line></svg> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-expand" aria-hidden="true"><path d="m15 15 6 6"></path><path d="m15 9 6-6"></path><path d="M21 16v5h-5"></path><path d="M21 8V3h-5"></path><path d="M3 16v5h5"></path><path d="m3 21 6-6"></path><path d="M3 8V3h5"></path><path d="M9 9 3 3"></path></svg> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-list-filter" aria-hidden="true"><path d="M3 6h18"></path><path d="M7 12h10"></path><path d="M10 18h4"></path></svg></template></div><style>
+#day-team{container-type:inline-size;color-scheme:light;font:14px/1.55 "Microsoft YaHei",sans-serif;color:#172438;background:linear-gradient(130deg,#e5efff 0%,#f4f7fa 36%,#eff6fa 100%);border-radius:14px;--blue:#125de1;--mute:#5d6b7e;--line:#e7edf5;--r:14px;--lift:1}
+#day-team *{box-sizing:border-box}
+#day-team [hidden],#day-team main.busy>:not(.work){display:none!important}
+#day-team :is(h1,h2,h3,h4,p){margin:0}
+#day-team :is(header,header strong,.search,.shop,aside div,.tabs,.profile,.actions,button,.status,.subtitle,.example>div){display:flex;align-items:center;gap:9px}
+#day-team svg{width:16px;height:16px;stroke-width:1.8;flex:none}
+#day-team header{padding:0 19px;gap:17px;height:52px;font-size:12px;color:#46546a}
+#day-team header strong{font-size:17px;color:#192a43;margin-right:auto}
+#day-team .petals{display:block;width:26px;height:26px;position:relative;transform:rotate(7deg)}
+#day-team .petals i{width:12px;height:14px;position:absolute;left:7px;top:-1px;background:linear-gradient(40deg,#2161ba,#7ccaff);border-radius:75% 56% 60% 38%;transform-origin:50% 100%;transform:rotate(25deg)}
+#day-team .petals i:nth-child(2){transform:rotate(145deg);background:linear-gradient(145deg,#66f3d8,#00af9a)}
+#day-team .petals i:nth-child(3){transform:rotate(265deg);background:linear-gradient(145deg,#94c9ff,#164eb7)}
+#day-team .search{margin-right:auto;background:#ffffffba;min-width:258px;padding:5px 10px;border:1px solid #dfe6ee;border-radius:8px;color:#667389}
+#day-team kbd{margin-left:auto;font:11px monospace;background:#f5f7f9;padding:2px 4px;border-radius:4px}
+#day-team .user{display:grid;place-items:center;width:29px;height:29px;border:2px solid white;border-radius:50%;color:#105bd7;background:#dcebff}
+#day-team .frame{display:flex;padding:0 8px 8px 0}
+#day-team aside{display:flex;flex-direction:column;width:18.4%;padding:0 12px 6px;gap:3px;font-size:13px;color:#495a70}
+#day-team aside div{padding:9px 10px;border-radius:8px}
+#day-team small{font-size:12px;color:#647389}
+#day-team aside small{padding:16px 10px 4px}
+#day-team aside .assistant{background:linear-gradient(white,white) padding-box,linear-gradient(110deg,#679dff,#4dd4bd) border-box;border:1px solid transparent;color:#162e4f;font-weight:500}
+#day-team aside .assistant svg{color:var(--blue)}
+#day-team aside .current{background:white;color:var(--blue);font-weight:600;box-shadow:0 3px 10px #243d6610}
+#day-team aside .bottom{margin-top:auto}
+button,select,input,textarea{font:inherit;color:inherit;accent-color:#1666f7}button,label,.row,.top,.pair,nav,.meta,.info,footer,.data,.stat,.tools{display:flex;align-items:center;gap:8px}button,select,.tools label,textarea,dialog input{border:1px solid #dfe6f0;border-radius:7px;background:white;font-size:13px;padding:6px 10px;min-height:31px}button,select{cursor:pointer}button:hover{color:#125de1;background:#f4f9ff;border-color:#bcd6ff}button:disabled{opacity:.6;cursor:default}
+button.primary{background:#1763ec;border-color:#1763ec;color:white;margin-left:auto}button.primary:hover{background:#1051c8}
+button.link{border:0;padding:4px 0;background:none;color:#135fcf;font-size:12px}button.link:hover{text-decoration:underline}
+button:focus-visible,select:focus-visible,textarea:focus-visible,.tools label:focus-within{outline:2px solid #77aaff;outline-offset:2px}
+#day-team main{flex:1;min-width:0;background:white;border:1px solid var(--line);border-radius:15px;padding:24px 28px;min-height:calc(100dvh - 112px);container-type:inline-size}
+h1{font-size:23px}h2{font-size:16px}h3{font-size:15px}nav{gap:26px;border-bottom:1px solid var(--line);margin:5px 0 20px}
+nav button{border:0;border-bottom:2px solid transparent;border-radius:0;padding:11px 0;font-size:14px;color:#53647a;background:none}
+nav button[aria-pressed=true]{color:#1262ec;border-color:#1262ec;font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px}
+#day-team .group{font-size:14px;margin:22px 0 12px;display:flex;align-items:center;gap:8px}
+.group small{font-weight:400;font-variant-numeric:tabular-nums}
+.tile{position:relative;isolation:isolate;border:1px solid #e0e9f4;background:radial-gradient(ellipse at 0 0,var(--tint),transparent 58%),white;border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.info{gap:14px}.info>div{min-width:0}.info small,.data small{display:block;margin-top:4px}
+.book{position:relative;display:grid;place-items:center;flex:none;width:37px;height:45px;margin:0 4px 0 2px;border-radius:4px 7px 7px 4px;background:linear-gradient(134deg,#ffffff55,transparent 75%),var(--ink);transform:perspective(115px) rotateY(-18deg) rotateZ(-6deg);box-shadow:inset 1px 1px 2px #ffffff88,inset 5px 0 0 #11396716,0 5px 9px #14488120;color:white}
+.book:after{content:"";position:absolute;left:3px;right:1px;bottom:1px;height:4px;background:linear-gradient(#fff,#deecfa);border-radius:6px 0 0 6px}
+.book:before{content:"";position:absolute;width:6px;height:10px;bottom:-4px;right:7px;background:#ffca63;z-index:1;clip-path:polygon(0 0,100% 0,100% 100%,50% 73%,0 100%)}
+#day-team .book svg{width:21px;height:21px;margin:0 0 4px 4px}
+.tile h3 button{padding:0;background:none;border:none;min-height:0;font-size:15px;text-align:left;font-weight:600}
+.tile h3 button:after{content:"";position:absolute;inset:0;border-radius:14px}
+.tile:has(h3 button):is(:hover,:focus-within){border-color:#a4c6fa;box-shadow:0 5px 14px #125de10c}
+@media(prefers-reduced-motion:no-preference){.book{transition:transform .2s}.tile:hover .book{transform:translateY(-2px) rotate(-2deg)}}
+.meta{margin-top:auto;font-size:12px;color:#64738a;gap:5px;flex-wrap:wrap}.meta b{font-size:14px;color:#223856;font-weight:500;font-variant-numeric:tabular-nums}.meta b:nth-child(2){margin-left:10px}
+.meta button,.meta svg,.meta .state,.row .pair,.data>button:first-of-type,.row>button:last-child,dialog .row button{margin-left:auto}
+.state{font-size:12px;color:#067967}.state:before{content:"";display:inline-block;background:currentColor;border-radius:50%;width:6px;height:6px;margin:0 6px 2px 0}
+#day-team .intro,.sub,.tile p{color:#586981;font-size:13px;line-height:1.7}#day-team .intro{margin-bottom:16px}
+.row{flex-wrap:wrap}#title{margin:15px 0}.pair{background:#f1f5fa;gap:2px;width:fit-content;border-radius:9px;padding:3px}
+.pair button{background:none;border:0;padding:5px 11px;color:#53647b;min-height:28px}.pair button[aria-pressed=true]{background:white;color:var(--blue);box-shadow:0 1px 4px #18315217}
+.tools{margin:16px 0}.tools input{border:none;outline:none;min-width:0;width:150px}.tools label{max-width:100%;color:#576984}
+.data{border-bottom:1px solid #edf1f6;padding:13px 0;gap:12px;font-size:13px;flex-wrap:wrap}
+.data>div:first-of-type{flex:1;min-width:126px}.data>svg{color:#337dd9}.data button{font-size:12px}.data b{font-weight:500}
+.split,.ranks{display:grid;grid-template-columns:minmax(270px,34%) 1fr;gap:25px}
+.test{display:flex;flex-direction:column;gap:12px;padding:18px;background:#f7faff;border-radius:14px;align-self:start}
+textarea{resize:vertical;width:100%;line-height:1.7}.test label,dialog label{font-size:13px;color:#435770}.test select,.test input[type=range]{margin-left:auto;max-width:60%}.test input[type=range]{width:38%}.test button{width:fit-content;justify-content:center;padding:5px 12px}
+.hit{padding:14px 0;border-bottom:1px solid var(--line)}.hit .row{justify-content:space-between}.hit .row:last-child{justify-content:flex-start;gap:16px}
+#day-team .hit p{margin:10px 0;line-height:1.8}mark{background:#d7f8f1;color:#076956;border-radius:3px}
+#stats{display:grid;grid-template-columns:repeat(4,1fr);padding:20px 0;border-bottom:1px solid var(--line);gap:20px;margin-bottom:25px}
+.stat{align-items:flex-start;flex-direction:column;font-size:13px;color:#5d6d83;gap:4px}.stat b{color:#152d4e;font:600 25px/1.4 Arial;font-variant-numeric:tabular-nums}
+.ranks{grid-template-columns:1fr 1fr;gap:32px}.ranks h2{margin-bottom:8px!important}.ranks .data{min-height:73px}.track{height:4px;background:#eef5fb;border-radius:4px;margin-top:9px;overflow:hidden}.track i{display:block;height:100%;background:linear-gradient(90deg,#4486ff,#45c9bf)}
+footer{justify-content:center;color:#5c6d83;font-size:12px;gap:18px;padding:10px}dialog{border:none;border-radius:15px;width:min(440px,94%);color:inherit;padding:22px}dialog::backdrop{background:#1c355438}#content{margin:14px 0;display:grid;gap:12px;line-height:1.8}dialog label{flex-direction:column;align-items:stretch}
+@media(max-width:970px){#day-team aside{width:52px;padding:0 8px}#day-team aside div{font-size:0;gap:0}#day-team aside small{visibility:hidden}#day-team main{padding:18px}}
+@media(max-width:740px){#day-team header .search{display:none}}
+@media(max-width:580px){#day-team aside,#day-team .shop{display:none}#day-team .frame{padding:0 5px}#day-team main{padding:14px}}
+@container(max-width:835px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container(max-width:650px){.split{grid-template-columns:1fr}nav{gap:18px}#day-team nav svg{display:none}.data{gap:7px}.data>div:first-of-type{min-width:60%}.stat b{font-size:21px}}
+@container(max-width:650px) and (min-width:550px){.test{display:grid;grid-template-columns:1fr 1fr;column-gap:19px}.test h2,.test textarea{grid-column:1/-1}.test button{grid-column:2}.ranks{gap:20px}.ranks .data>div:first-of-type{min-width:48%}.ranks .data{min-height:87px}}
+@container(max-width:549px){.ranks,#stats{grid-template-columns:1fr}#stats{grid-template-columns:1fr 1fr}}
+@container(max-width:520px){.grid{grid-template-columns:1fr;gap:10px}.tile{padding:13px;gap:9px}.top h1{font-size:20px}nav{gap:0;justify-content:space-between}nav button{font-size:13px}.tools input{width:100px}.info{gap:12px}.test{padding:12px}.data>div:first-of-type{min-width:70%}}
+
+#panel{inset:0 0 0 auto;width:min(640px,100%);max-width:100%;height:100dvh;max-height:none;margin:0;border-radius:16px 0 0 16px;padding:0;box-shadow:-8px 0 40px #1c35541c;overflow:hidden}
+#panel[open]{display:flex;flex-direction:column}
+#panel::backdrop{background:#1833572b}
+.dock{padding:18px 22px 13px;border-bottom:1px solid var(--line)}
+#heading{font-size:17px;overflow-wrap:anywhere;flex:1}
+#dismiss{padding:5px;border:0}
+#caption{color:#5b7187;font-size:12px;margin-top:4px}
+#body{padding:16px 22px;overflow-y:auto;overscroll-behavior:contain;flex:1;scrollbar-width:thin;scrollbar-color:#ccd9e6 transparent}
+.switcher,.ct,.ctrl,.trace,.end,.thumb,.summary,.steps{display:flex;align-items:center;gap:8px}
+.switcher{background:#f7f9fc;border-top:1px solid var(--line);padding:9px 20px;flex-wrap:wrap}
+.switcher select{margin-left:auto}
+#panel button,#panel select{min-height:28px;font-size:12px;padding:4px 9px;line-height:18px;border-radius:6px}
+#panel button.link{padding:4px 0}
+.summary{padding:11px 14px;background:linear-gradient(108deg,#eff6ff,#f2fbfa);border-radius:10px;flex-wrap:wrap;font-size:13px;margin-bottom:12px}
+.summary b{font-size:15px}.summary button{margin-left:auto}.summary svg,.trace svg{color:#226ad6}
+.piece{padding:15px 0;border-bottom:1px solid #e9eff6;position:relative}
+.piece:first-child{padding-top:5px}
+.ct{font-size:12px;color:#63778d;flex-wrap:wrap;gap:9px}
+.ct em{font:600 12px monospace;color:#537092}
+.type{padding:2px 7px;background:#edf5ff;border-radius:5px;color:#1962b8}
+#panel .ctrl{flex-direction:row;align-items:center;font-size:12px;margin-left:auto;color:#465f79;gap:5px}
+.ctrl input{appearance:none;min-height:0;padding:0;width:29px;height:17px;margin:0;border:0;border-radius:12px;background:#bdc9d6;cursor:pointer}
+.ctrl input:before{content:"";display:block;width:13px;height:13px;border-radius:50%;background:white;margin:2px;box-shadow:0 1px 3px #14365835}
+.ctrl input:checked{background:#1a66ff}.ctrl input:checked:before{transform:translateX(12px)}
+#day-team .piece h3{margin:6px 0 3px;font-size:14px}
+#day-team .piece p,.paper p{line-height:1.8;font-size:14px;color:#354c64;white-space:pre-wrap;overflow-wrap:anywhere}
+#day-team .piece.off p,#day-team .piece.off h3{color:#748295}
+#panel .thumb{padding:5px;margin-top:9px;text-align:left;color:#506681;gap:12px}
+#day-team .plan svg{display:block;width:100%;height:auto;stroke-width:initial}
+.thumb .plan{width:105px}.thumb>svg{margin-right:4px}
+#panel .piece textarea{margin-top:8px;border-color:#80acfc;line-height:1.8;font-size:14px}
+.end{justify-content:flex-end;margin-top:10px;flex-wrap:wrap}
+#panel .end .primary{margin:0}
+.end small{margin-right:auto}
+.trace{margin:6px 0 12px;color:#5b7187;font-size:12px}
+#body .paper{border:1px solid var(--line);border-radius:12px;padding:26px;box-shadow:0 4px 18px #193d6710}
+#day-team .paper h2{font-size:22px;margin:22px 0 12px}#day-team .paper h3{margin:22px 0 7px}
+.paper .plan{margin:16px auto;max-width:400px}.paper hr{border:none;border-top:1px solid #dbe7f2;margin:20px 0}
+.fields{display:grid;gap:14px;margin-top:16px}.fields label{font-weight:500}.fields input,.fields textarea{font-weight:400}
+#panel .drop{background:#f6faff;border:1px dashed #a5bee0;padding:24px;justify-content:center;color:#1962b8}
+#panel .fields input[type=checkbox]{min-height:auto}
+#panel .fields .ctrl{margin-left:0}
+#panel .pair{flex-wrap:wrap}
+.empty{padding:55px 20px;text-align:center}.empty svg{color:#376ec2}#day-team .empty h3{margin:9px}
+#feedback{font-size:12px;color:#067467}
+@media(max-width:510px){#panel{border-radius:0}.dock,#body{padding:12px 14px}.switcher{padding:8px}.ct{gap:6px}#heading{font-size:15px}.ctrl{gap:3px}#panel .ct button{padding:4px}.thumb .plan{width:76px}#body .paper{padding:15px}footer{flex-wrap:wrap;gap:6px}}
+
+.batchTitle{margin:20px 0 9px}.batchTitle h3{font-size:14px}
+#imports table{border-collapse:collapse;width:100%;text-align:left;font-size:13px}
+#imports th,#imports td{border-bottom:1px solid #eaf0f6;padding:8px 6px;font-weight:400}
+#imports th,#imports td:nth-child(2){font-size:12px;color:#607288;font-variant-numeric:tabular-nums}
+#imports th:last-child{text-align:right;padding-right:10px}
+#imports td:first-child span,#imports td div{display:flex;align-items:center;gap:9px}
+#imports td:first-child svg{color:#079778}
+#imports td div{justify-content:flex-end}
+#imports td small{display:none}
+#imports td:not(:first-child){white-space:nowrap}
+#imports .write{border:0;background:none;color:#64758a;padding:4px;min-height:28px}
+#imports .write:hover{color:#bd302b;background:#fff1ef}
+#imports tr:has(td):hover{background:#f7faff}
+@container(max-width:540px){#imports :is(td,th):nth-child(2){display:none}#imports td small{display:block;margin-left:24px}#imports td{padding:7px 2px;font-size:12px}#imports td div{gap:3px}}
+#collapse{color:#52687f;gap:3px}
+#collapse[aria-expanded=false] svg{transform:rotate(180deg)}
+#answers{border-top:1px solid var(--line)}
+#answers .data>div:first-of-type{min-width:45%}
+@container(max-width:475px){.batchTitle{margin-top:16px}}
+</style>
+<script>
+const $=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)]
+const icons=$('#artwork').content.querySelectorAll('svg'),icon=i=>icons[i].outerHTML
+const books=[
+ ['品牌产品手册','品牌通用',24,386,0,'产品系列、材质与选配说明'],
+ ['到店接待与预约','门店专属 · 总店',8,92,1,'营业时间、样板间与量房预约'],
+ ['售后服务问答','品牌通用',12,148,2,'质保、返修与日常养护'],
+ ['施工与验收标准','门店专属 · 总店',16,227,3,'施工工艺、验收流程与交付'],
+ ['家装行业合规指南','平台行业库',18,245,4,'家装宣传用语与常见风险说明'],
+ ['家居建材百科','平台行业库',32,416,5,'常见板材、饰面与五金件知识'],
+ ['门店服务规范','平台行业库',14,180,2,'预约、接待与售后回访的通用规范']]
+const files=[['产品选型手册','主材价格表','新品图册'],['样板间预约指南','到店接待流程','周末排班表'],['售后服务手册','返修登记说明','日常养护指南'],['施工验收标准','工地管理手册','交付清单'],['宣传用语指南','广告案例分析','合规培训材料']]
+const colors=['#2674f5','#08b2aa','#3183bb','#de9537','#147fa1','#427bec']
+const ro=()=>$('#readonly').checked
+function identity(i,open=false){
+ const [name,scope,,,art]=books[i]
+ return '<div class="info"><span class="book" style="--ink:'+colors[art]+'">'+icon(art)+'</span><div><h3>'+(open?'<button data-open="'+i+'">'+name+'</button>':name)+'</h3><small>'+scope+'</small></div></div>'
+}
+function tile(i,platform=false){
+ const [name,scope,docs,chunks,art,desc]=books[i]
+ const action=platform?'<span class="'+(i===4?'state':'sub')+'">'+(i===4?'已挂载':'未挂载')+'</span>'+(ro()?'':form(i===4?'取消挂载':'一键挂载',name)):'<span class="state">'+(i===4?'已挂载':'使用中')+'</span>'
+ return '<article class="tile" style="--tint:'+colors[art]+'12">'+identity(i,!platform)+(platform?'<p>'+desc+'</p>':'')+'<div class="meta"><b>'+docs+'</b> 份文档 <b>'+chunks+'</b> 条切片 '+action+'</div></article>'
+}
+const escapeText=s=>s.replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+const form=(title,name='',cls='link')=>'<button class="'+cls+'" data-form="'+title+'" data-name="'+escapeText(name)+'">'+title+'</button>'
+const group=(name,ids)=>'<h2 class="group">'+name+' <small>'+ids.length+'</small></h2><div class="grid">'+ids.map(i=>tile(i)).join('')+'</div>'
+let page=0,id=-1,part=0
+const press=(s,n)=>all(s).forEach((b,i)=>b.setAttribute('aria-pressed',i===n))
+function view(n){
+ page=n;id=-1;press('nav button',n);all('section').forEach((el,i)=>el.hidden=n!==i)
+ $('#new').hidden=n!==0||ro();$('#shelf').hidden=false;$('#inside').hidden=true
+ $('#shelf').innerHTML=group('自有知识库',[0,1,2,3])+group('已挂载行业库',[4])
+ $('#catalog').innerHTML=[4,5,6].map(i=>tile(i,true)).join('')
+ if(n===2)run()
+ if(n===3)stats(0)
+}
+all('nav button').forEach((b,i)=>b.onclick=()=>view(i))
+$('#back').onclick=()=>view(0)
+function enter(i){
+ id=i;$('#new').hidden=true;$('#shelf').hidden=true;$('#inside').hidden=false
+ $('#title').innerHTML='<div class="row">'+identity(i)+'<small>'+books[i][2]+' 份文档 · '+books[i][3]+' 条切片</small>'+(ro()?'':form(i===4?'取消挂载':'编辑信息',books[i][0]))+'</div>'
+ all('.write').forEach(b=>b.hidden=ro()||id===4)
+ $('.tools input').value='';$('.tools select').selectedIndex=0;panel(0)
+}
+function panel(n){
+ part=n;press('#inside .pair button',n);$('#docs').hidden=!!n;$('#qa').hidden=!n
+ list()
+ const qa=id!==1?[['这份资料适用于哪些场景？',books[id][5]]]:[['支持预约到店吗？','周末可以提前预约，凭预约消息到店。'],['可以带户型图吗？','可以，建议携带标明尺寸的户型图。'],['能否查询售后进度？','可以，提供订单号后由门店核对。']]
+ $('#answers').innerHTML=qa.map(([q,a])=>'<div class="data">'+icon(2)+'<div><b>'+q+'</b><small>'+a+'</small></div><span class="state">已启用</span>'+(ro()||id===4?'':form('编辑问答',q))+'</div>').join('')
+}
+all('#inside .pair button').forEach((b,i)=>b.onclick=()=>panel(i))
+function list(){
+ $('#files').innerHTML=files[id].map((name,i)=>{
+ const state=i===2&&id!==4?'解析中':'已入库'
+ if(!name.includes($('.tools input').value.trim())||$('.tools select').selectedIndex&&$('.tools select').value!==state)return ''
+ return '<div class="data">'+icon(6)+'<div>'+form(name,name)+'<small>文件上传 · PDF · '+[18,9,6][i]+' 页 · v'+(3-i)+' · 12 月 '+(12-i)+' 日</small></div><span class="'+(state==='已入库'?'state':'sub')+'">'+state+'</span>'+form('查看拆分',name)+form('预览原件',name)+(ro()||id===4?'':form('更多',name))+'</div>'
+ }).join('')||'<p class="intro">没有符合条件的文档</p>'
+}
+$('.tools input').oninput=list;$('.tools select').onchange=list;$('#refresh').onclick=list
+const range=$('input[type=range]')
+range.oninput=()=>$('output').textContent=(range.value/100).toFixed(2)
+books.slice(0,5).forEach(([name])=>$('#scope').add(new Option(name)))
+function run(){
+ const question=$('textarea').value.trim()
+ const matches=/周末|预约|样板间|到店/.test(question)
+ const hits=[[1,0,0.96,'周末可预约参观样板间。请提前联系门店确定时段，到店出示预约消息。'],[1,1,0.87,'样板间按预约顺序接待，建议携带户型图，方便设计师现场沟通。'],[4,1,0.71,'涉及到店体验的宣传，应提前告知顾客预约方式与适用条件。']].filter(([k,i,r])=>matches&&r>=range.value/100&&(!$('#scope').selectedIndex||$('#scope').selectedIndex===k+1)&&(k!==4||$('#include').checked))
+ $('#hits').innerHTML=hits.length?'<div class="row"><h2>命中 '+hits.length+' 条参考片段</h2><small>检索耗时 126 ms · 示例</small></div>'+hits.map(([k,i,r,text])=>'<div class="hit"><div class="row"><b>'+files[k][i]+'</b><span class="state">相关度 '+r+'</span></div><small>'+books[k][0]+' · 第 '+(i+2)+' 页</small><p>'+text.replaceAll('预约','<mark>预约</mark>')+'</p><div class="row">'+form('为什么找到这条？',text)+(ro()?'':(k===4?'':form('微调该片段',text))+form('转为标准问答',question))+'</div></div>').join(''):'<h2>未命中相关知识片段</h2><p class="sub">演示仅包含周末到店预约示例。可调整检索范围或最低相关度。</p>'
+}
+$('#run').onclick=run
+function stats(n){
+ press('section:last-of-type .pair button',n)
+ const vals=n?['5,280','264','5.0%','192 ms']:['1,280','64','5.0%','168 ms']
+ $('#stats').innerHTML=['总检索次数','零命中次数','零命中率','P95 检索耗时'].map((s,i)=>'<div class="stat">'+s+'<b>'+vals[i]+'</b></div>').join('')
+ $('#miss').innerHTML=['能上门量房吗？','样板间能带宠物吗？','有旧房改造案例吗？','周末能安排施工吗？'].map((s,i)=>'<div class="data"><div>'+s+'<small>'+[19,13,9,7][i]*(n?4:1)+' 次</small></div>'+(ro()?'':form('转为标准问答',s))+'</div>').join('')
+ $('#rank').innerHTML=[1,0,2,3].map((k,i)=>'<div class="data"><div>'+files[k][0]+'<div class="track"><i style="width:'+([100,76,52,32][i])+'%"></i></div></div><small>'+[300,228,156,96][i]*(n?4:1)+' 次</small></div>').join('')
+}
+all('section:last-of-type .pair button').forEach((b,i)=>b.onclick=()=>stats(i))
+
+const modal=$('dialog')
+function preview(title,name=''){
+ $('dialog h2').textContent=title
+ if(title==='查看拆分'&&name.endsWith('.csv'))return start('qa',name)
+ if(id>=0&&files[id].includes(name)&&['查看拆分','预览原件',name].includes(title)){
+  const pending=files[id].indexOf(name)===2&&id!==4
+  return start(title==='预览原件'?'source':pending?'pending':'chunks',name)
+ }
+ if(title==='上传资料')return start('upload')
+ if(title==='新增标准问答'||title==='编辑问答')return start('single','客户常见问题.csv',Math.max(0,answers.findIndex(x=>x[0]===name)))
+ if(title==='更多'){
+  $('#content').innerHTML=act('meta','编辑标题与有效期')+act('replace','覆盖更新版本')
+  $('#content').onclick=e=>{const b=e.target.closest('[data-act]');if(b){modal.close();start(b.dataset.act,name)}}
+  modal.showModal();return
+ }
+ const content=$('#content');content.replaceChildren()
+ const field=(label,value='',multi=false)=>{
+  const l=document.createElement('label'),el=document.createElement(multi?'textarea':'input')
+  l.textContent=label;el.value=value;l.append(el);content.append(l)
+ }
+ if(title==='删除导入记录')content.textContent='删除「'+name+'」的导入记录后，已拆分的标准问答仍会保留。此处仅展示确认文案。';else if(title.includes('问答')){
+  field('目标知识库',books[id>=0&&id!==4?id:1][0]);field('标准问',name);field('标准答复','',true)
+ }else if(['编辑信息','新建知识库'].includes(title)){
+  field('知识库名称',name);field('作用域',id===1||id===3?'门店专属':'品牌通用');field('业务标签');field('简要说明','',true)
+ }else if(title==='微调该片段')field('切片正文',name,true)
+ else if(title==='上传资料')content.textContent='选择文件或粘贴文本 · 支持 PDF、Word、Excel、Markdown、CSV 和图片。'
+ else if(title==='更多')content.textContent='下载原件　·　覆盖更新　·　编辑标题与有效期　·　删除文档'
+ else if(title==='为什么找到这条？')content.textContent='与「预约」「到店」相关的原文片段　'+name
+ else if(title.includes('挂载'))content.textContent='《'+name+'》'+(title.startsWith('取消')?'取消挂载后，数字员工将停止检索该库。':'挂载后，数字员工可以引用该库的资料。')
+ else content.textContent=(name||'客户常见问题')+' · '+(id===1?'周末可预约参观样板间，请提前联系门店确定时段。':'资料内容与拆分片段预览位置')
+ modal.showModal()
+}
+$('#new').onclick=()=>preview('新建知识库');$('dialog button').onclick=()=>modal.close()
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button')
+ if(!b)return
+ if(b.dataset.open!==undefined)enter(+b.dataset.open)
+ if(b.dataset.form)preview(b.dataset.form,b.dataset.name)
+})
+$('#readonly').onchange=()=>{const old=id,p=part;view(page);if(old>=0){enter(old);panel(p)}}
+view(0)
+const drawer=$('#panel'),body=$('#body'),scenes=$('#scenes')
+const plan='<div class="plan">'+$('#map').innerHTML+'</div>'
+const example='样板间预约指南'
+let doc=example,scene='chunks',selected=0,editing=-1,uploadType=0,format=0,sourceOpen=false
+const edited=new Map(),disabled=new Set()
+const pieces=[
+ [2,'预约须知','参观时间与预约方式','周末可预约参观样板间。请提前联系门店确定时段，到店出示预约消息。'],
+ [2,'参观路线','到店签到与参观顺序','从一层接待区签到，设计师会带你依次参观客厅、餐厨区和材料展示区。',true],
+ [3,'到店准备','建议携带的资料','请携带标明尺寸的户型图。已有装修方案或喜欢的风格照片，也可以一起带来。'],
+ [4,'预约变更','改期与取消','预约时间有变时，请联系原接待顾问。门店会根据剩余时段重新安排。'],
+ [5,'内部备注','布展交接记录','布展结束后将材料样板放回展示架，本段仅供内部交接。']]
+const answers=[['支持预约到店吗？','周末可以提前预约，凭预约消息到店。'],['可以带户型图吗？','可以，建议携带标明尺寸的户型图。'],['能否查询售后进度？','可以，提供订单号后由门店核对。']]
+function data(){
+ if(doc===example)return pieces
+ if(doc.endsWith('.csv'))return (doc.startsWith('周末')?answers.slice(0,2):doc.startsWith('售后')?answers.slice(2):answers).map(([q,a])=>[1,'标准问答',q,a])
+ return [[1,'资料说明',doc,books[id]?.[5]||doc],[2,'查阅说明','适用范围','请以当前生效版本为准，变更内容由门店统一维护。']]
+}
+const key=i=>doc+'-'+i
+disabled.add(example+'-4')
+const off=i=>disabled.has(key(i))
+const act=(name,label,cls='',n=0)=>'<button class="'+cls+'" data-act="'+name+'" data-i="'+n+'">'+label+'</button>'
+const bottom=label=>'<div class="end"><small id="feedback" role="status">示例数据，仅预览</small>'+act('exit','取消')+act('mock',label,'primary')+'</div>'
+const groupBtns=(labels,n,action)=>'<div class="pair">'+labels.map((s,i)=>'<button aria-pressed="'+(i===n)+'" data-act="'+action+'" data-i="'+i+'">'+s+'</button>').join('')+'</div>'
+function piece(row,i){
+ const [p,section,title,copy,asset]=row
+ const qa=doc.endsWith('.csv'),lock=ro()||id===4||scene==='readonly'
+ const text=escapeText(edited.get(key(i))??copy)
+ const toggle='<label class="ctrl"><input type="checkbox" data-toggle="'+i+'" aria-label="片段 '+(i+1)+' 参与检索" '+(off(i)?'':'checked')+'>'+ (off(i)?'已停用':'参与检索')+'</label>'
+ const start='<div class="piece '+(off(i)?'off':'')+'"><div class="ct"><em>#0'+(i+1)+'</em><span class="type">'+(qa?'问答':asset?'图文':'正文')+'</span>'+(qa?'第 '+(i+2)+' 行':act('source','第 '+p+' 页','link',i))+
+ (lock?'<small style="margin-left:auto">'+(off(i)?'已停用':'只读')+'</small>':toggle+(!qa&&editing!==i?act('edit',icon(16)+' 微调','link',i):''))+'</div><h3>'+title+'</h3>'
+ if(editing===i&&!lock)return start+'<textarea aria-label="编辑切片正文" rows="4" id="draft">'+text+'</textarea><div class="end"><small id="hint" role="status">保存后会更新检索索引 · 当前为预览</small>'+act('cancel','取消')+act('save','保存微调','primary',i)+'</div></div>'
+ return start+'<p>'+text+'</p>'+(asset?act('figure',plan+'样板间参观路线图'+icon(22),'thumb',i):'')+'</div>'
+}
+function chunks(){
+ const rows=data(),count=rows.filter((_,i)=>!off(i)).length
+ const locked=ro()||id===4||scene==='readonly'
+ return '<div class="summary">'+icon(17)+'<b>'+rows.length+' 个片段</b> · '+count+' 个参与检索 '+(doc.endsWith('.csv')?'':act('source','预览原件 '+icon(9),'link'))+'</div>'+
+ (locked?'<p class="sub">只读视图，可查看片段和附图。</p>':'')+'<div>'+rows.map(piece).join('')+'</div>'
+}
+function original(){
+ const rows=data(),p=rows[selected]?.[0]||1
+ return '<div class="trace">'+act('chunks','‹ 返回分片','link')+'<span>原件示意 · 第 '+p+' 页</span></div><div class="paper"><small>云栖装饰　/　'+doc+'</small><hr><h2>'+rows[selected][1]+'</h2>'+rows.map(([page,s,title,text,asset],i)=>page!==p?'':'<h3>'+title+'</h3><p>'+(i===selected?'<mark>'+text+'</mark>':text)+'</p>'+(asset?plan:'')).join('')+'<hr><small>第 '+p+' 页</small></div>'
+}
+function field(title,value='',multi=false){
+ return '<label>'+title+(multi?'<textarea rows="3">'+escapeText(value)+'</textarea>':'<input value="'+escapeText(value)+'">')+'</label>'
+}
+const period=()=>field('生效周期（选填）','长期有效')
+function upload(){
+ const replace=scene==='replace',text=uploadType===2,image=uploadType===1
+ return (replace?'<div class="summary">新版本生效前，数字员工继续检索旧版本。</div>':groupBtns(['文档文件','图文 / 海报','纯文本'],uploadType,'type'))+
+ '<div class="fields">'+field('文档标题',replace?doc:['样板间预约指南','周末活动海报','门店接待须知'][uploadType])+
+ (text?field('正文内容','周末可提前联系门店预约到店。',true):act('sample',icon(20)+(image?'选择示例海报':'选择示例文档'),'drop')+
+ (image?'<label>图片解析模式<select><option>标准图文理解</option><option>高密 OCR</option></select></label>':'<label class="ctrl"><input type="checkbox"> 强制扫描件 OCR（仅图片型 PDF）</label>'))+
+ period()+'</div>'+bottom(replace?'提交新版本':'提交入库')
+}
+function qaForm(){
+ const batch=scene==='batch'
+ return groupBtns(['单条录入','批量导入'],+batch,'qaMode')+'<div class="fields">'+(batch?
+ groupBtns(['CSV 格式','JSON 格式'],format,'format')+field('批次名称','客户常见问题')+act('sample',icon(20)+' 选择示例文件','drop')+
+ act('raw',sourceOpen?'收起全部原文':'查看全部原文','link')+(sourceOpen?field('原文',format?JSON.stringify(answers):['标准问,标准答',...answers.map(x=>x.join(','))].join('\n'),true):'')+
+ answers.map(([q,a],i)=>'<details><summary>0'+(i+1)+'　'+q+'</summary>'+field('标准问',q)+field('标准答复',a,true)+'</details>').join(''):
+ field('标准问',answers[selected]?.[0]||answers[0][0])+field('相似问法（每行一条）',selected?'':'周末能预约吗？')+field('标准答复',answers[selected]?.[1]||answers[0][1],true)+period())+'</div>'+bottom('提交入库')
+}
+function draw(){
+ const title={chunks:'文档拆分',edit:'文档拆分',qa:'问答拆分',readonly:'文档拆分',pending:'文档拆分',failed:'文档拆分',empty:'文档拆分',source:'预览原件',figure:'样板间参观路线图',upload:'上传资料',replace:'覆盖更新版本',meta:'编辑文档信息',single:'标准问答',batch:'批量导入问答'}
+ scenes.value=scene;$('#heading').textContent=title[scene]
+ $('#caption').textContent=(books[id]?.[0]||'到店接待与预约')+'　/　'+(['upload','single','batch'].includes(scene)?'示例预览':doc)
+ const status={pending:['资料正在解析','解析完成后，片段将在这里显示。'],failed:['解析失败','未识别到可用正文，请检查原件或尝试扫描件 OCR。'],empty:['还没有拆分结果','文档生效后，段落和问答会逐条出现在这里。']}
+ if(status[scene])body.innerHTML='<div class="empty">'+icon(21)+'<h3>'+status[scene][0]+'</h3><p class="sub">'+status[scene][1]+'</p></div>'
+ else if(scene==='source')body.innerHTML=original()
+ else if(scene==='figure')body.innerHTML='<div class="trace">'+act('chunks','‹ 返回分片','link')+' 第 2 页 · 附图</div>'+plan
+ else if(scene==='upload'||scene==='replace')body.innerHTML=upload()
+ else if(scene==='meta')body.innerHTML='<div class="fields">'+field('文档标题',doc)+period()+'</div>'+bottom('保存更改')
+ else if(scene==='single'||scene==='batch')body.innerHTML=qaForm()
+ else body.innerHTML=chunks()
+}
+function start(s,name=example,i=0){
+ doc=name;selected=i;editing=s==='edit'?i:-1;scene=s;uploadType=0;sourceOpen=false
+ draw();body.scrollTop=0
+ if(!drawer.open)drawer.showModal()
+}
+$('#collapse').onclick=()=>{
+ const hide=!$('#imports').hidden
+ $('#imports').hidden=hide
+ $('#collapse').setAttribute('aria-expanded',String(!hide))
+ $('#collapse').firstChild.textContent=hide?'展开':'收起'
+}
+function jump(){
+ if(location.hash==='#imports'){drawer.close();view(0);enter(1);panel(1);return}
+ const s=location.hash.slice(1)
+ if(![...scenes.options].some(o=>o.value===s)){drawer.close();return}
+ $('#readonly').checked=s==='readonly';view(0);enter(1)
+ if(['qa','batch','single'].includes(s))panel(1)
+ start(s,s==='qa'?'客户常见问题.csv':s==='pending'?'周末排班表':example)
+}
+function change(s){
+ if(location.hash==='#'+s)jump()
+ else location.hash=s
+}
+window.addEventListener('hashchange',jump)
+$('#quick').onclick=()=>change('chunks')
+scenes.onchange=()=>change(scenes.value)
+$('#prev').onclick=()=>change(scenes.options[(scenes.selectedIndex+scenes.length-1)%scenes.length].value)
+$('#next').onclick=()=>change(scenes.options[(scenes.selectedIndex+1)%scenes.length].value)
+$('#dismiss').onclick=()=>drawer.close()
+drawer.onclose=()=>{if(location.hash)history.replaceState(null,'',location.pathname+location.search)}
+body.onchange=e=>{
+ const i=e.target.dataset.toggle
+ if(i===undefined)return
+ if(e.target.checked)disabled.delete(key(i));else disabled.add(key(i))
+ draw();$('#body [data-toggle="'+i+'"]').focus({preventScroll:true})
+}
+body.onclick=e=>{
+ const b=e.target.closest('[data-act]');if(!b)return
+ const a=b.dataset.act,i=+b.dataset.i
+ if(a==='exit')return drawer.close()
+ if(a==='mock'){$('#feedback').textContent='仅预览，未提交';return}
+ if(a==='sample'){b.textContent=scene==='batch'?'客户常见问题.'+(format?'json':'csv'):uploadType===1?'周末活动海报.png':doc+'.pdf';return}
+ if(a==='edit'){editing=i;scene='edit'}
+ if(a==='cancel'){editing=-1;scene='chunks'}
+ if(a==='save'){
+  const value=$('#draft').value.trim()
+  if(!value){$('#hint').textContent='片段不能为空';return}
+  edited.set(key(i),value);editing=-1;scene='chunks'
+ }
+ if(a==='source'||a==='figure'||a==='chunks')return start(a,doc,i)
+ if(a==='qaMode')scene=i?'batch':'single'
+ if(a==='format')format=i
+ if(a==='raw')sourceOpen=!sourceOpen
+ if(a==='type')uploadType=i
+ draw()
+ if(a==='edit')$('#draft').focus()
+}
+jump()</script>
+<!-- ISC License
+
+Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors 2022.
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ -->
+<link rel="stylesheet" href="merchant-shell.css"><script src="merchant-shell.js"></script><script src="feedback.js"></script></body></html>

@@ -99,7 +99,11 @@ export function MerchantAppShell() {
     () =>
       user
         ? buildMerchantNav({ role: user.role, tenant, pendingApprovalCount })
-        : { groups: [] as readonly AppShellNavGroup[], footerGroup: undefined },
+        : {
+            groups: [] as readonly AppShellNavGroup[],
+            footerGroup: undefined,
+            comingSoonItems: [],
+          },
     [user, tenant, pendingApprovalCount],
   );
   const navPaths = [...nav.groups, ...(nav.footerGroup ? [nav.footerGroup] : [])].flatMap((group) =>
@@ -116,6 +120,11 @@ export function MerchantAppShell() {
         hint: g.title,
       })),
     );
+    const comingSoonSearchItems = nav.comingSoonItems.map((item) => ({
+      id: item.path,
+      label: item.label,
+      hint: '即将上线',
+    }));
     return [
       {
         heading: '数字员工与能力快捷入口',
@@ -126,6 +135,9 @@ export function MerchantAppShell() {
         ],
       },
       { heading: '主导航', items: navItems },
+      ...(comingSoonSearchItems.length > 0
+        ? [{ heading: '即将上线', items: comingSoonSearchItems }]
+        : []),
     ];
   }, [nav]);
 
@@ -209,6 +221,11 @@ export function MerchantAppShell() {
         topbarTrailing={topbarTrailing}
         navGroups={nav.groups}
         footerGroup={nav.footerGroup}
+        comingSoonMenu={
+          nav.comingSoonItems.length > 0
+            ? { label: '即将上线', items: nav.comingSoonItems }
+            : undefined
+        }
         activePath={location.pathname}
         canvasMode={canvasMode}
         topBanner={

@@ -108,6 +108,8 @@ export function MerchantForgotPasswordPage() {
           {(control) => (
             <PhoneInput
               {...control}
+              name="mobile"
+              spellCheck={false}
               autoComplete="tel"
               disabled={submitting}
               placeholder="请输入 11 位手机号"
@@ -124,6 +126,8 @@ export function MerchantForgotPasswordPage() {
           {(control) => (
             <SmsCodeInput
               {...control}
+              name="smsCode"
+              spellCheck={false}
               disabled={submitting}
               placeholder="请输入 6 位验证码"
               value={code}
@@ -148,7 +152,7 @@ export function MerchantForgotPasswordPage() {
               {...control}
               autoComplete="new-password"
               disabled={submitting}
-              prefixIcon={<Lock className="h-4 w-4" strokeWidth={1.75} />}
+              prefixIcon={<Lock className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
               placeholder="请输入新密码"
               value={newPassword}
               onChange={(e) => {
@@ -165,7 +169,7 @@ export function MerchantForgotPasswordPage() {
               {...control}
               autoComplete="new-password"
               disabled={submitting}
-              prefixIcon={<Lock className="h-4 w-4" strokeWidth={1.75} />}
+              prefixIcon={<Lock className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
               placeholder="请再次输入新密码"
               value={confirmPassword}
               onChange={(e) => {

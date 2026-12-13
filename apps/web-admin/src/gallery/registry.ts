@@ -75,6 +75,11 @@ export const covers: readonly string[] = [
   'IntentComposerShell',
   'PulseStrip',
   'IntentStarterGrid',
+  'AgentConversationCanvas',
+  'AgentMechaAvatar',
+  'AgentCollabStage',
+  'VersionDiffTable',
+  'CreditBucketRatioBar',
 ];
 
 export const exempt: Readonly<Record<string, string>> = {

@@ -1,0 +1,389 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>灵枢双端 UI 精装修与交互体验优化 · 技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#sec-arch">设计原则与整体架构</a>
+        <a href="#sec-flow">核心数据流</a>
+        <a href="#sec-modules">模块抽象与增量契约</a>
+        <a href="#sec-code">变更文件与核心代码</a>
+        <a href="#sec-batches">分批复刻路线与风险</a>
+        <a href="#sec-summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">灵枢双端 UI 精装修与交互体验优化</h1>
+          <p class="hero-lead">以冻结静态原型为唯一视觉与交互基准，遵循「共享底座先行 → 商家端与管理端分批复刻 → 门禁与双视口收口」路径；本轮严格只做 UI 视觉与交互呈现优化，不改变任何核心业务逻辑、路由、权限或后端接口契约。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 560 220" width="560" height="220" role="img" aria-label="三层双端 UI 精装修架构图">
+              <defs>
+                <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--doc-brand)" />
+                </marker>
+              </defs>
+              <!-- Layer 0: Shared Base -->
+              <rect x="20" y="14" width="520" height="52" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.8" />
+              <text x="36" y="36" fill="var(--doc-brand)" font-size="13" font-weight="700">Batch 0 · 视觉真源与 @lingshu/ui 共享底座</text>
+              <text x="36" y="54" fill="var(--doc-text)" font-size="11" opacity="0.82">tokens.css · Button(ai) · AgentConversationCanvas · AgentMechaAvatar · VersionDiffTable · 画廊登记</text>
+
+              <!-- Arrows down -->
+              <line x1="150" y1="66" x2="150" y2="92" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arrow)" />
+              <line x1="410" y1="66" x2="410" y2="92" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arrow)" />
+
+              <!-- Layer 1 Left: Merchant -->
+              <rect x="20" y="96" width="250" height="62" rx="10" fill="none" stroke="var(--doc-text)" stroke-opacity="0.35" stroke-width="1.5" />
+              <text x="36" y="118" fill="var(--doc-text)" font-size="13" font-weight="600">apps/web-merchant（Batch 1–4）</text>
+              <text x="36" y="136" fill="var(--doc-text)" font-size="11" opacity="0.78">壳层「即将上线」收敛 · 认证 4 页 · 760px 工作台</text>
+              <text x="36" y="150" fill="var(--doc-text)" font-size="11" opacity="0.78">11 机甲员工 · 知识库 · 审批 · 企业设置 6 子页</text>
+
+              <!-- Layer 1 Right: Admin -->
+              <rect x="290" y="96" width="250" height="62" rx="10" fill="none" stroke="var(--doc-text)" stroke-opacity="0.35" stroke-width="1.5" />
+              <text x="306" y="118" fill="var(--doc-text)" font-size="13" font-weight="600">apps/web-admin（Batch 5–6b）</text>
+              <text x="306" y="136" fill="var(--doc-text)" font-size="11" opacity="0.78">登录 5 态 · 概览去空洞 · 模型网关 0 调用修复</text>
+              <text x="306" y="150" fill="var(--doc-text)" font-size="11" opacity="0.78">8 大运营页分两批深化 · 宽表防裁切 · 去裸 JSON</text>
+
+              <!-- Arrows to Gate -->
+              <line x1="150" y1="158" x2="230" y2="178" stroke="var(--doc-brand)" stroke-width="1.4" marker-end="url(#arrow)" />
+              <line x1="410" y1="158" x2="330" y2="178" stroke="var(--doc-brand)" stroke-width="1.4" marker-end="url(#arrow)" />
+
+              <!-- Gate -->
+              <rect x="95" y="180" width="370" height="30" rx="8" fill="none" stroke="var(--doc-brand)" stroke-dasharray="4 3" stroke-width="1.4" />
+              <text x="280" y="199" text-anchor="middle" fill="var(--doc-brand)" font-size="11.5" font-weight="600">Batch 7 · U1–U8 门禁 · web-design-guidelines 逐行审计 · 双端多视口收口</text>
+            </svg>
+          </div>
+          <figcaption>先底座后双端、先核心工作台后设置与运营页的渐进式复刻架构</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="sec-arch" aria-labelledby="h-arch">
+          <h2 id="h-arch"><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>核心逻辑零改动与行为不回退</strong>：仅做 UI 呈现与交互优化；不修改数据库表结构，不破坏既有路由、权限守卫（<code>ROLE_PERMISSIONS</code>）、套餐权益、KYB 门禁、状态机与后端提交语义。</li>
+            <li><strong>视觉真源单一与业务零原生控件</strong>：色值、渐变与阴影字面量仅存于 <code>packages/ui/src/tokens.css</code>（彻底零紫色）；<code>apps/*</code> 只写布局类，严禁原生 <code>&lt;button&gt;/&lt;input&gt;/&lt;select&gt;/&lt;textarea&gt;</code>，新增共享组件 100% 登记画廊 <code>registry.ts</code>。</li>
+            <li><strong>工作台五类动作与既有安全隔离零改动</strong>：<code>AgentConversationCanvas</code> 仅作为跨 Agent 布局壳，A2UI 仍由 <code>A2UISurfaceRenderer</code> 按每张 Surface 独立挂载 <code>LiquidActionProvider(surfaceId, catalogId, adapter)</code>，工作台严禁抽屉且 A2UI 禁直调网络。</li>
+            <li><strong>三项冻结范围边界</strong>：① 商家端 4 个未上线模块（经营驾驶舱、内容增长、全域获客、私域客户）收敛至侧栏「即将上线」弹出菜单；② 管理端 8 大运营页对齐 28 场景画廊并强制宽表操作列 <code>sticky: 'right'</code>；③ <code>/settings/desktop</code> 本轮保持统一 <code>ComingSoonState</code>，概念稿归档不开发业务表单。</li>
+          </ul>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>8 批次复刻依赖与模块边界</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart LR
+    accTitle: 双端 8 批次复刻依赖关系图
+    subgraph Base["Batch 0: 底座与真源"]
+      T["tokens.css + 设计稿 v4"]
+      U["@lingshu/ui 修复与增量组件"]
+      G["/ui-preview 画廊登记"]
+      T --&gt; U --&gt; G
+    end
+    subgraph Merchant["apps/web-merchant"]
+      B1["Batch 1: 壳层收敛 + 认证 4 页"]
+      B2["Batch 2: 总管家 + 独立 Agent 复用"]
+      B3["Batch 3: 数字员工/知识库/审批/直播外呼"]
+      B4["Batch 4: 企业设置 6 子页 + 收银台"]
+      B1 --&gt; B2 --&gt; B3 --&gt; B4
+    end
+    subgraph Admin["apps/web-admin"]
+      B5["Batch 5: 登录 5 态 + 概览 + 模型网关"]
+      B6A["Batch 6a: 租户/认证/计费/订单"]
+      B6B["Batch 6b: 知识库/连接器/队列/合规"]
+      B5 --&gt; B6A --&gt; B6B
+    end
+    B7["Batch 7: 门禁 + 离线 a11y + 多视口收口"]
+    G --&gt; B1
+    G --&gt; B5
+    B4 --&gt; B7
+    B6B --&gt; B7</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-flow" aria-labelledby="h-flow">
+          <h2 id="h-flow"><span data-icon="flow" aria-hidden="true"></span>核心数据流：跨 Agent 原生对话视图</h2>
+          <p>将总管家对话壳抽离为共享组合组件 <code>AgentConversationCanvas</code>，业务宿主仅负责会话加载、鉴权、SSE 流与动作分派，不向共享层泄漏门店、路由或接口实现。不传 <code>sidebar</code> 时自动退化为独立 Agent 单轴沉浸画布，实现零改动复用。</p>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>总管家与独立 Agent 复用同一原生对话视图的动作闭环（保持 Surface 级安全隔离）</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+    accTitle: 跨 Agent 原生对话视图与五类动作分派时序
+    participant Host as 业务宿主（WorkbenchPage / 独立 Agent）
+    participant Canvas as @lingshu/ui AgentConversationCanvas
+    participant Stream as WorkbenchMessageStream + A2UISurfaceRenderer
+    participant Provider as Surface 级 LiquidActionProvider
+    participant Adapter as LiquidActionHostAdapter
+    Host-&gt;&gt;Canvas: 传入 identity / hasMessages / sidebar? / emptyCanvas / messageStream / composer
+    Canvas-&gt;&gt;Stream: 有消息时由 WorkbenchMessageStream 独占滚动与 760px 阅读列
+    Stream-&gt;&gt;Provider: 每张 Surface 独立挂载 LiquidActionProvider(surfaceId, catalogId, adapter)
+    Provider-&gt;&gt;Adapter: 触发末行确认/改稿/授权（5 类 LiquidAction）
+    Adapter-&gt;&gt;Host: 执行既有业务 API 或居中检视 Modal（禁抽屉）
+    Host--&gt;&gt;Canvas: 返回服务端回执，原位切换结果态</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-modules" aria-labelledby="h-modules">
+          <h2 id="h-modules"><span data-icon="module" aria-hidden="true"></span>模块抽象与关键取舍</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>核心模块 / 决策</th>
+                  <th>接口或机制设计</th>
+                  <th>解决的问题与不变量</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>Button</code>（<code>variant="ai"</code>）</td>
+                  <td>移除 <code>disabled:bg-none</code>，保留 <code>bg-ai-solid</code> + <code>disabled:opacity-50</code></td>
+                  <td>彻底消除 AI 按钮禁用/加载态浅底白字不可辨认缺陷，与 <code>primary</code>/<code>danger</code> 语义对齐。</td>
+                </tr>
+                <tr>
+                  <td><code>AgentConversationCanvas</code></td>
+                  <td>纯布局壳：接收 <code>identity</code>、<code>sidebar?</code>、<code>hasMessages</code>、<code>emptyCanvas</code>、<code>messageStream</code>、<code>composer</code>、<code>readonlyNotice</code></td>
+                  <td>不重复包裹 <code>LiquidActionProvider</code>，不叠套滚动容器；空态由 <code>emptyCanvas</code> 居中承载输入，有消息态由 <code>WorkbenchMessageStream</code> 独占滚动与 760px 阅读列。</td>
+                </tr>
+                <tr>
+                  <td><code>AgentMechaAvatar</code> &amp; <code>AgentCollabStage</code></td>
+                  <td>11 种官方角色全 Token 驱动 SVG（未知回退 <code>AiRobotAvatar</code>）+ 本地 4 步协作演示状态机</td>
+                  <td>零十六进制硬编码；装饰头像默认 <code>aria-hidden="true"</code>；协作示例纯本地运行，Esc/卸载清定时器并归还焦点，遵循减少动效。</td>
+                </tr>
+                <tr>
+                  <td><code>AppShell.comingSoonMenu</code></td>
+                  <td>扩展可选 <code>{ label, items }</code> 属性，下沉至桌面侧栏与 <code>MobileDrawer</code> 共用的 <code>NavList</code> 渲染</td>
+                  <td>桌面折叠态 Popover <code>side="right"</code>；窄屏抽屉点击子项后回调 <code>onSelectItem()</code> 自动收起；不破坏 <code>AppShellNavItem</code> 扁平约束。</td>
+                </tr>
+                <tr>
+                  <td><code>VersionDiffTable</code> &amp; <code>CreditBucketRatioBar</code></td>
+                  <td>结构化版本前后对照表（支持仅看变更）+ 多桶活跃占比条（总点数 0 时显示空槽防 <code>NaN%</code>）</td>
+                  <td>替代计费版本裸 <code>JSON.stringify</code>，服务管理端计费 Diff、租户双账本及商家端订阅账本核对；订单快照同步改为键值展示，任务抽屉保留诊断折叠态。</td>
+                </tr>
+                <tr>
+                  <td>零数据指标防伪造</td>
+                  <td><code>formatGatewaySuccessRate</code> / <code>formatGatewayFallbackRate</code> / <code>formatGatewayLatencyMs</code> / <code>formatAsyncSuccessRate</code></td>
+                  <td>仅前端展示层格式化（不改后端聚合）；调用为 0 时成功率/故障切换率/P95 延迟统一展示 <code>—</code>，严禁回退为 <code>100%</code>。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-code" aria-labelledby="h-code">
+          <h2 id="h-code"><span data-icon="code" aria-hidden="true"></span>变更文件与核心代码设计</h2>
+          <p>以下为核心改造文件清单与供评审的拟议代码片段（未写入生产源码）：</p>
+
+          <pre><code class="language-diff">! packages/ui/src/button.tsx                    # 移除 ai 变体 disabled:bg-none 修复对比度
+! packages/ui/src/tokens.css                    # 同步机甲与双端精装修语义 Token
+! packages/ui/src/shell/types.ts                # AppShellProps 增加可选 comingSoonMenu
+! packages/ui/src/shell/nav-list.tsx            # 桌面侧栏与窄屏抽屉共用渲染「即将上线」菜单
+! packages/ui/src/state-views.tsx               # ComingSoonState 增加管理端去装饰变体（variant="primary"）
++ packages/ui/src/ai/agent-conversation-canvas.tsx # 跨 Agent 原生一体化对话视图组合组件
++ packages/ui/src/ai/agent-mecha-avatar.tsx     # 11 角色浅色机甲头像 + AiRobotAvatar 回退
++ packages/ui/src/ai/agent-collab-stage.tsx     # 总管家首屏主视觉与本地 4 步协作示例舞台
++ packages/ui/src/version-diff-table.tsx        # 结构化版本前后字段对照表
++ packages/ui/src/credit-bucket-ratio-bar.tsx   # 多桶算力积分活跃占比条
+! docs/design/lingshu-design-v4.html            # 同步公用权威设计稿真源
+! apps/web-admin/src/gallery/registry.ts        # 登记所有新增 @lingshu/ui 导出（U5）
+! apps/web-merchant/src/layout/merchant-nav.ts  # 4 个未上线模块分流至 comingSoonItems
+! apps/web-merchant/src/pages/MerchantLoginPage.tsx # 清理 4 个伪可点占位与默认记住我
+! apps/web-merchant/src/pages/WorkbenchPage.tsx # 迁移至 AgentConversationCanvas
+! apps/web-admin/src/pages/OverviewPage.tsx     # 收敛空洞大占位卡为紧凑提示条
++ apps/web-admin/src/pages/llm-gateway/gateway-formatters.ts # 零调用成功率安全格式化</code></pre>
+
+          <div data-tabs>
+            <div role="tablist" aria-label="核心拟议代码片段">
+              <button type="button" role="tab" aria-selected="true">AI 按钮对比度修复</button>
+              <button type="button" role="tab" aria-selected="false">跨 Agent 对话视图骨架</button>
+              <button type="button" role="tab" aria-selected="false">零调用安全格式化</button>
+              <button type="button" role="tab" aria-selected="false">侧栏即将上线分流</button>
+            </div>
+            <div role="tabpanel">
+              <pre><code class="language-diff">--- a/packages/ui/src/button.tsx
++++ b/packages/ui/src/button.tsx
+@@ -26,7 +26,7 @@ export const buttonVariants = cva(
+         'danger-outline':
+           'border-danger-border bg-danger-surface text-danger enabled:hover:bg-danger-subtle enabled:active:bg-danger-subtle disabled:border-outline disabled:bg-surface-hover disabled:text-content-disabled',
+         danger: 'bg-danger-solid text-on-action enabled:hover:bg-danger-solid-hover disabled:opacity-50',
+         /** BR-03：仅 AI 入口使用；底色用可承载白字的 ai-solid 渐变 */
+-        ai: 'bg-ai-solid text-on-action shadow-brand enabled:hover:brightness-105 disabled:opacity-50 disabled:bg-none',
++        ai: 'bg-ai-solid text-on-action shadow-brand enabled:hover:brightness-105 disabled:opacity-50',
+         link: 'rounded-none px-0 py-0 text-brand hover:underline disabled:text-content-disabled disabled:no-underline',</code></pre>
+            </div>
+            <div role="tabpanel" hidden>
+              <pre><code class="language-tsx">// 拟议代码：packages/ui/src/ai/agent-conversation-canvas.tsx
+export interface AgentConversationCanvasProps {
+  readonly identity: { readonly agentCode: string; readonly name: string; readonly subtitle?: string };
+  readonly sidebar?: ReactNode;
+  readonly sidebarOpen?: boolean;
+  readonly headerLeading?: ReactNode;
+  readonly headerMeta?: ReactNode;
+  readonly headerActions?: ReactNode;
+  readonly topCallout?: ReactNode;
+  readonly emptyCanvas: ReactNode;
+  readonly hasMessages: boolean;
+  readonly messageStream: ReactNode;
+  readonly composer: ReactNode;
+  readonly composerNotice?: ReactNode;
+  readonly readonlyNotice?: string | null;
+}
+
+export function AgentConversationCanvas(props: AgentConversationCanvasProps) {
+  const mainBody = (
+    &lt;&gt;
+      &lt;WorkbenchHeader leading={props.headerLeading} title={props.identity.name} meta={props.headerMeta} actions={props.headerActions} /&gt;
+      {props.topCallout ? &lt;div className="shrink-0 px-4 py-2"&gt;{props.topCallout}&lt;/div&gt; : null}
+      {props.hasMessages ? (
+        &lt;&gt;
+          {props.messageStream}
+          &lt;div className="mx-auto w-full max-w-[760px] shrink-0 space-y-2 px-4 pb-4 pt-2"&gt;
+            {props.readonlyNotice ? &lt;InlineCallout tone="warn"&gt;{props.readonlyNotice}&lt;/InlineCallout&gt; : null}
+            {props.composerNotice}
+            {props.composer}
+          &lt;/div&gt;
+        &lt;/&gt;
+      ) : (
+        props.emptyCanvas
+      )}
+    &lt;/&gt;
+  );
+
+  return props.sidebar ? (
+    &lt;WorkbenchLayout sidebar={props.sidebar} sidebarOpen={Boolean(props.sidebarOpen)}&gt;{mainBody}&lt;/WorkbenchLayout&gt;
+  ) : (
+    &lt;div className="relative isolate flex h-full min-h-0 w-full flex-col overflow-hidden bg-ai-stage"&gt;{mainBody}&lt;/div&gt;
+  );
+}</code></pre>
+            </div>
+            <div role="tabpanel" hidden>
+              <pre><code class="language-ts">// 拟议代码：apps/web-admin/src/pages/llm-gateway/gateway-formatters.ts
+export function formatGatewaySuccessRate(totalCalls?: number, successRateBps?: number): string {
+  if (!totalCalls || totalCalls &lt;= 0 || successRateBps === undefined) return '—';
+  return `${(successRateBps / 100).toFixed(2)}%`;
+}
+
+export function formatGatewayFallbackRate(totalCalls?: number, fallbackRateBps?: number): string {
+  if (!totalCalls || totalCalls &lt;= 0 || fallbackRateBps === undefined) return '—';
+  return `${(fallbackRateBps / 100).toFixed(1)}%`;
+}
+
+export function formatGatewayLatencyMs(totalCalls?: number, p95LatencyMs?: number): string {
+  if (!totalCalls || totalCalls &lt;= 0 || p95LatencyMs === undefined) return '—';
+  return `${p95LatencyMs.toLocaleString()} ms`;
+}
+
+export function formatAsyncSuccessRate(finishedCount?: number, rateRatio?: number): string {
+  if (!finishedCount || finishedCount &lt;= 0 || rateRatio === undefined) return '—';
+  return `${(rateRatio * 100).toFixed(1)}%`;
+}</code></pre>
+            </div>
+            <div role="tabpanel" hidden>
+              <pre><code class="language-ts">// 拟议代码：apps/web-merchant/src/layout/merchant-nav.ts
+export function buildMerchantNav(input: MerchantNavInput): MerchantNavResult {
+  const visible = MERCHANT_PRIMARY_ROUTES.filter((route) =&gt;
+    hasAnyPermission(input.role, route.requiredPermissions),
+  );
+  const comingSoonItems = visible.filter((r) =&gt; r.comingSoon).map((r) =&gt; toNavItem(r, input));
+  const activeRoutes = visible.filter((r) =&gt; !r.comingSoon);
+  // 保持既有分组与 footerGroup 组装逻辑，仅将未上线 4 项分流至 comingSoonItems
+  return { groups, footerGroup, comingSoonItems };
+}</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="sec-batches" aria-labelledby="h-batches">
+          <h2 id="h-batches"><span data-icon="module" aria-hidden="true"></span>分批复刻路线与风险控制</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>批次</th>
+                  <th>范围与核心产出</th>
+                  <th>批次验收底线</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>Batch 0</strong></td>
+                  <td><code>tokens.css</code>、<code>@lingshu/ui</code> 修复与 5 个增量组件、画廊 <code>registry.ts</code>、<code>lingshu-design-v4.html</code> 真源同步</td>
+                  <td>AI 按钮对比度修复；新增组件全登记画廊并带键盘/状态单测；<code>check:constraints</code> 全绿。</td>
+                </tr>
+                <tr>
+                  <td><strong>Batch 1</strong></td>
+                  <td>商家端壳层（「即将上线」弹出菜单、单多店切店）、认证 4 页（清伪占位与默认记住我）、20 场景通用状态对齐</td>
+                  <td>4 项未上线路由收纳且权限/直达正常；密码与短信登录全流程与壳层单测通过。</td>
+                </tr>
+                <tr>
+                  <td><strong>Batch 2</strong></td>
+                  <td>商家端 <code>/workbench</code> 原生一体化与 <code>AgentConversationCanvas</code> 跨 Agent 双端复用验证</td>
+                  <td>760px 阅读列、零卡片嵌套、U7/U8 全绿；无会话栏独立 Agent 6 态单测与画廊通过。</td>
+                </tr>
+                <tr>
+                  <td><strong>Batch 3</strong></td>
+                  <td>数字员工（11 机甲 + 4 步本地协作舞台）、技能/连接器/OAuth 回调、知识库 4 Tab、审批中心（空态去表头）、直播外呼</td>
+                  <td>协作示例零请求/扣费；知识库支持分片微调；审批空态不留表头；1280px/390px 走查通过。</td>
+                </tr>
+                <tr>
+                  <td><strong>Batch 4</strong></td>
+                  <td>企业设置 6 子页（去重复说明、净可用积分前置、居中大弹窗选套餐）、独立收银台与 <code>/settings/desktop</code> 边界</td>
+                  <td>商业支付路径清晰；<code>/settings/desktop</code> 保持统一 <code>ComingSoonState</code>。</td>
+                </tr>
+                <tr>
+                  <td><strong>Batch 5</strong></td>
+                  <td>管理端登录 5 态、壳层（Ctrl+K 与账号菜单）、系统概览去空洞化、10 路由统一空态、模型网关 5 Tab（含 0 调用修复）</td>
+                  <td>未接入指标与 0 调用成功率一律展示 <code>—</code>；模型网关 5 Tab 与单测全绿。</td>
+                </tr>
+                <tr>
+                  <td><strong>Batch 6a</strong></td>
+                  <td>管理端商业与租户域：<code>/tenants</code>（拆分 + 双账本）、<code>/kyb</code>（左右对照）、<code>/billing</code>（拆分 + <code>VersionDiffTable</code>）、<code>/orders</code>（快照键值化）</td>
+                  <td>4 模块宽表 <code>sticky: 'right'</code> 缺口补齐、零裸 ID；原有审核/调账/改价/退款逻辑零改动，单测与门禁全绿。</td>
+                </tr>
+                <tr>
+                  <td><strong>Batch 6b</strong></td>
+                  <td>管理端平台能力与治理域：<code>/kb</code>、<code>/connectors</code>（720px 结构化表单沙箱）、<code>/jobs</code>（保留诊断折叠、优化摘要）、<code>/compliance</code>（三层词库双栏 + 改写进化对照）</td>
+                  <td>4 模块宽表无裁切、合规双栏与沙箱体验对齐原型；原有建库/沙箱/队列/词库逻辑零改动，单测与门禁全绿。</td>
+                </tr>
+                <tr>
+                  <td><strong>Batch 7</strong></td>
+                  <td>全端收口：全仓 <code>check:constraints</code>（顺手下调 UI 基线）、<code>typecheck</code>、双端 <code>vite build</code>、<code>web-design-guidelines</code> 离线逐行审计与多视口真机验证</td>
+                  <td>静态门禁、类型、单测与双端生产构建 100% 通过，a11y 审计 0 P0 / 0 P1，1280px / 768px / 390px 走查通过。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p><strong>核心风险防控</strong>：每批次结束即执行 <code>pnpm check:constraints</code> 防 U1–U8 回归；宽表外层禁加 <code>overflow-hidden</code> 确保 <code>sticky: 'right'</code> 生效；对 <code>WorkbenchPage</code>、<code>AdminVersionHistoryDrawer</code>、<code>AdminTenantCreditPanel</code> 等超 300 行存量文件仅做纯视图拆分不改逻辑。</p>
+        </section>
+
+        <section id="sec-summary" aria-labelledby="h-summary">
+          <h2 id="h-summary"><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案以<strong>共享底座先行（Batch 0）</strong>打通 <code>Button(ai)</code> 对比度、跨 Agent 原生对话布局壳、11 角色机甲与运营结构化组件，随后通过<strong>商家端 4 批 + 管理端 3 批 + 全端收口 1 批（共 8 批）</strong>的渐进切片完成全双端 UI 精装修。全程严守核心业务逻辑与功能零改动，依托 <code>U1–U8</code> 静态门禁与 <code>web-design-guidelines</code> 逐行审计守住交付质量。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

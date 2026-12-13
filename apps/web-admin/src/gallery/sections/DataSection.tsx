@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  Accordion, Breadcrumb, ChartDistributionBar, ChartTrend, DataTable, Pagination, QaImportPreview, ScrollArea, StatCard, Tabs, Tag, Topbar, Text,
+  Accordion, Breadcrumb, ChartDistributionBar, ChartTrend, CreditBucketRatioBar, DataTable, Pagination, QaImportPreview, ScrollArea, StatCard, Tabs, Tag, Topbar, Text, VersionDiffTable,
   type DataTableColumn, type SortState,
 } from '@lingshu/ui';
 import { Users, Wallet } from 'lucide-react';
@@ -96,6 +96,34 @@ export function DataSection() {
               effectiveFrom: '2026-06-01T00:00:00+08:00',
               expiresAt: null,
             },
+          ]}
+        />
+      </Specimen>
+      <Specimen label="结构化版本对照（VersionDiffTable）" className="grid gap-4">
+        <VersionDiffTable
+          fromVersionLabel="v12（线上生效）"
+          toVersionLabel="v13（待发布）"
+          rows={[
+            { key: 'price', label: '专业版月付价', before: '¥499.00', after: '¥549.00', changed: true, mono: true },
+            { key: 'quota', label: '月度算力配额', before: '50,000 积分', after: '55,000 积分', changed: true, mono: true },
+            { key: 'overage', label: '超额倍率', before: '1.0x', after: '1.0x', changed: false, mono: true },
+          ]}
+        />
+      </Specimen>
+      <Specimen label="算力积分多桶占比条（CreditBucketRatioBar：正常 / 零积分）" className="grid gap-4 lg:grid-cols-2">
+        <CreditBucketRatioBar
+          totalPoints={19050}
+          segments={[
+            { key: 'sub', label: '套餐月赠', points: 8250, hue: 'blue' },
+            { key: 'topup', label: '加油包', points: 9600, hue: 'wathet' },
+            { key: 'gift', label: '赠送积分', points: 1200, hue: 'turquoise' },
+          ]}
+        />
+        <CreditBucketRatioBar
+          totalPoints={0}
+          segments={[
+            { key: 'sub', label: '套餐月赠', points: 0, hue: 'blue' },
+            { key: 'topup', label: '加油包', points: 0, hue: 'wathet' },
           ]}
         />
       </Specimen>

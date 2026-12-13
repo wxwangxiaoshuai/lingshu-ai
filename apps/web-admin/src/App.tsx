@@ -27,6 +27,7 @@ function AdminComingSoonPage(props: { moduleName: string; description: string })
   return (
     <PageContainer>
       <ComingSoonState
+        variant="admin"
         moduleName={props.moduleName}
         description={props.description}
         hint="可以先回系统概览处理已上线的工作，或用顶部搜索跳到其他功能。"

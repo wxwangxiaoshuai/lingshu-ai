@@ -1,11 +1,14 @@
-import { Lock } from 'lucide-react';
-import { Tooltip } from '../overlays.js';
-import type { AppShellNavGroup, AppShellNavItem, RenderNavLink } from './types.js';
+import { ChevronRight, Clock, Lock } from 'lucide-react';
+import { useState } from 'react';
+import { Popover, Tooltip } from '../overlays.js';
+import type { AppShellComingSoonMenu, AppShellNavGroup, AppShellNavItem, RenderNavLink } from './types.js';
 import { BADGE_TONE_CLS, isNavItemActive } from './utils.js';
 
 export interface NavListProps {
   navAriaLabel: string;
   groups: readonly AppShellNavGroup[];
+  /** 可选：收敛未上线模块的弹出菜单，位于滚动区下方、footerGroup 上方 */
+  comingSoonMenu?: AppShellComingSoonMenu;
   /** 沉底固定分组（如设置），不显示多余分组标题 */
   footerGroup?: AppShellNavGroup;
   activePath: string;
@@ -24,8 +27,9 @@ function hasBadge(item: AppShellNavItem): boolean {
 
 /** 文字导航列表：sidebar 布局与窄屏抽屉共用 */
 export function NavList(props: NavListProps) {
-  const { collapsed, footerGroup } = props;
+  const { collapsed, footerGroup, comingSoonMenu } = props;
   const visibleGroups = props.groups.filter((group) => group.items.length > 0);
+  const hasComingSoon = Boolean(comingSoonMenu && comingSoonMenu.items.length > 0);
   const hasFooterItems = Boolean(footerGroup && footerGroup.items.length > 0);
 
   return (
@@ -53,6 +57,15 @@ export function NavList(props: NavListProps) {
           ))}
         </div>
       </div>
+      {hasComingSoon && comingSoonMenu ? (
+        <ComingSoonNavTrigger
+          menu={comingSoonMenu}
+          activePath={props.activePath}
+          collapsed={collapsed}
+          renderNavLink={props.renderNavLink}
+          onSelectItem={props.onSelectItem}
+        />
+      ) : null}
       {hasFooterItems && footerGroup ? (
         <div className={`shrink-0 border-t border-outline/60 py-2.5 ${collapsed ? 'px-2' : 'px-3'}`}>
           <ul className="space-y-1">
@@ -63,6 +76,106 @@ export function NavList(props: NavListProps) {
         </div>
       ) : null}
     </nav>
+  );
+}
+
+/** 侧栏「即将上线」收敛菜单触发器：桌面折叠态直接复用 Popover 内置 tooltip，窄屏点击子项后自动收起抽屉 */
+function ComingSoonNavTrigger(props: {
+  readonly menu: AppShellComingSoonMenu;
+  readonly activePath: string;
+  readonly collapsed: boolean;
+  readonly renderNavLink: RenderNavLink;
+  readonly onSelectItem: () => void;
+}) {
+  const { menu, activePath, collapsed, renderNavLink, onSelectItem } = props;
+  const [open, setOpen] = useState(false);
+  const anyActive = menu.items.some((item) => isNavItemActive(activePath, item.path));
+
+  const triggerBtn = (
+    <button
+      type="button"
+      aria-label={collapsed ? `${menu.label}（${menu.items.length} 项）` : undefined}
+      className={[
+        'group flex items-center rounded-md text-body transition-[background-color,color,box-shadow] duration-fast focus-visible:outline-2 focus-visible:outline-focus',
+        collapsed ? 'mx-auto h-9 w-9 justify-center px-0' : 'h-9 w-full gap-2.5 px-3 text-left',
+        anyActive
+          ? 'bg-surface font-semibold text-brand-action shadow-xs ring-1 ring-outline/60'
+          : 'text-content-muted hover:bg-surface/75 hover:text-content',
+      ].join(' ')}
+    >
+      <Clock
+        className={`h-4 w-4 shrink-0 transition-colors ${anyActive ? 'text-brand' : 'text-content-subtle group-hover:text-brand'}`}
+        strokeWidth={1.75}
+        aria-hidden="true"
+      />
+      {collapsed ? null : (
+        <>
+          <span className="min-w-0 flex-1 truncate">{menu.label}</span>
+          <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-surface-subtle px-1.5 py-0.5 font-mono text-label font-medium leading-none text-content-subtle tabular-nums">
+            {menu.items.length}
+          </span>
+          <ChevronRight
+            className="h-3.5 w-3.5 shrink-0 text-content-subtle transition-transform group-hover:text-content"
+            strokeWidth={1.75}
+            aria-hidden="true"
+          />
+        </>
+      )}
+    </button>
+  );
+
+  return (
+    <div className={`shrink-0 border-t border-outline/60 py-2 ${collapsed ? 'px-2' : 'px-3'}`}>
+      <Popover
+        open={open}
+        onOpenChange={setOpen}
+        side="right"
+        align="end"
+        contentClassName="w-56 p-1.5"
+        tooltip={collapsed ? menu.label : undefined}
+        tooltipSide="right"
+        trigger={triggerBtn}
+      >
+        <div className="px-2.5 py-1.5 text-label font-medium text-content-subtle">{menu.label}</div>
+        <ul className="space-y-0.5" role="list">
+          {menu.items.map((item) => {
+            const active = isNavItemActive(activePath, item.path);
+            const itemClass = [
+              'flex h-9 items-center gap-2.5 rounded-md px-2.5 text-body transition-colors duration-fast',
+              active
+                ? 'bg-surface-selected font-semibold text-brand-action'
+                : 'text-content-muted hover:bg-surface-hover hover:text-content',
+            ].join(' ');
+            return (
+              <li key={item.id}>
+                {renderNavLink({
+                  item,
+                  active,
+                  collapsed: false,
+                  onSelect: () => {
+                    setOpen(false);
+                    onSelectItem();
+                  },
+                  className: itemClass,
+                  children: (
+                    <>
+                      <span
+                        className={`flex shrink-0 items-center justify-center ${active ? 'text-brand' : 'text-content-subtle'}`}
+                        aria-hidden="true"
+                      >
+                        {item.icon}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                      <span className="shrink-0 text-label text-content-subtle">即将上线</span>
+                    </>
+                  ),
+                })}
+              </li>
+            );
+          })}
+        </ul>
+      </Popover>
+    </div>
   );
 }
 

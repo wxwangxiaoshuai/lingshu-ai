@@ -12,6 +12,12 @@ import {
   SegmentedControl,
 } from '@lingshu/ui';
 import { adminModelGatewayApi, type AdminOverviewMetricsDto } from '../../api/model-gateway-api';
+import {
+  formatAsyncSuccessRate,
+  formatGatewayFallbackRate,
+  formatGatewayLatencyMs,
+  formatGatewaySuccessRate,
+} from './gateway-formatters';
 
 function formatModelDisplayName(modelKey: string): string {
   return modelKey.split('.').slice(2).join('.') || modelKey;
@@ -128,17 +134,25 @@ export function OverviewTab({
         <MetricCapsule
           label="总调用次数"
           value={(k?.totalCalls ?? 0).toLocaleString()}
-          subText={k ? `故障切换率 ${(k.fallbackRateBps / 100).toFixed(1)}%` : undefined}
+          subText={
+            k
+              ? `故障切换率 ${formatGatewayFallbackRate(k.totalCalls, k.fallbackRateBps)}`
+              : undefined
+          }
         />
         <MetricCapsule
           label="整体成功率"
-          value={`${((k?.successRateBps ?? 10000) / 100).toFixed(2)}%`}
-          subText={`近 24h 异步成功率 ${((k?.asyncSuccessRate24h ?? 1) * 100).toFixed(1)}%`}
+          value={formatGatewaySuccessRate(k?.totalCalls, k?.successRateBps)}
+          subText={
+            k && k.totalCalls > 0
+              ? `近 24h 异步成功率 ${formatAsyncSuccessRate(k.asyncFinished24h, k.asyncSuccessRate24h)}`
+              : '暂无调用记录'
+          }
         />
         <MetricCapsule
           label="P95 响应延迟"
-          value={`${(k?.p95LatencyMs ?? 0).toLocaleString()} ms`}
-          subText="含流式首字与同步模型"
+          value={formatGatewayLatencyMs(k?.totalCalls, k?.p95LatencyMs)}
+          subText={k && k.totalCalls > 0 ? '含流式首字与同步模型' : '暂无调用记录'}
         />
         <MetricCapsule
           label="估算采购成本"

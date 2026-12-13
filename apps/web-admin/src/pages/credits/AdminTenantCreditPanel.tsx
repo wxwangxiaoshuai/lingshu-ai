@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { TenantId } from '@lingshu/shared';
 import {
   Button,
+  CreditBucketRatioBar,
   DataTable,
   DropdownMenu,
   DropdownMenuContent,
@@ -15,6 +16,7 @@ import {
   Tabs,
   Tag,
   Text,
+  type CreditBucketSegment,
   type DataTableColumn,
 } from '@lingshu/ui';
 import { MoreHorizontal } from 'lucide-react';
@@ -304,6 +306,29 @@ export function AdminTenantCreditPanel(props: AdminTenantCreditPanelProps) {
           </Text>
         </Surface>
       </div>
+
+      <Surface tone="plain" border="outline" radius="md" padding="md">
+        <CreditBucketRatioBar
+          ariaLabel="活跃积分桶占比"
+          totalPoints={summary.availablePoints}
+          unitLabel="点"
+          segments={(() => {
+            const totals = new Map<string, number>();
+            for (const b of buckets) {
+              if (b.status !== 'ACTIVE' || b.remainingPoints <= 0) continue;
+              totals.set(b.bucketCategory, (totals.get(b.bucketCategory) ?? 0) + b.remainingPoints);
+            }
+            const hues: readonly CreditBucketSegment['hue'][] = ['blue', 'turquoise', 'wathet', 'orange'];
+            return Array.from(totals.entries()).map(([cat, points], idx) => ({
+              key: cat,
+              label:
+                ADMIN_BUCKET_CATEGORY_META[cat as keyof typeof ADMIN_BUCKET_CATEGORY_META]?.label ?? cat,
+              points,
+              hue: hues[idx % hues.length] ?? 'blue',
+            }));
+          })()}
+        />
+      </Surface>
 
       <Tabs
         ariaLabel="单租户积分明细切换"

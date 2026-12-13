@@ -5,14 +5,13 @@ import {
 } from '@lingshu/shared';
 import { hasAnyPermission } from '@lingshu/shared/permissions';
 import {
+  AgentConversationCanvas,
   Button,
   InlineCallout,
   Modal,
   PulseStrip,
   StatusBadge,
   Text,
-  WorkbenchHeader,
-  WorkbenchLayout,
   toast,
   type LiquidActionHostAdapter,
   type PulseStripItem,
@@ -49,12 +48,13 @@ export function WorkbenchPage() {
   const urlAgentCode = searchParams.get('agentCode');
   const urlSkillCode = searchParams.get('skillCode');
   const urlSessionId = searchParams.get('sessionId') as SessionId | null;
-  const urlApprovalId = searchParams.get('approvalId');
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [prefOpen, setPrefOpen] = useState(false);
   const [highlightMemoryId, setHighlightMemoryId] = useState<string | null>(null);
-  const [inspectApprovalId, setInspectApprovalId] = useState<string | null>(urlApprovalId);
+  const [inspectApprovalId, setInspectApprovalId] = useState<string | null>(
+    () => searchParams.get('approvalId'),
+  );
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
 
   const ctrl = useWorkbenchController({
@@ -210,7 +210,9 @@ export function WorkbenchPage() {
 
   return (
     <>
-      <WorkbenchLayout
+      <AgentConversationCanvas
+        identity={{ agentCode: activeAgentCode, name: agentLabel }}
+        headerTitle={ctrl.activeSession?.title ?? agentLabel}
         sidebarOpen={sidebarOpen}
         sidebar={
           <WorkbenchSidebarPanel
@@ -235,49 +237,52 @@ export function WorkbenchPage() {
             onDelete={ctrl.deleteSession}
           />
         }
-      >
-        <WorkbenchHeader
-          leading={
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              aria-label={sidebarOpen ? '收起历史会话栏' : '展开历史会话栏'}
-              onClick={() => setSidebarOpen((v) => !v)}
-            >
-              <PanelLeft className="h-4 w-4" aria-hidden="true" />
-            </Button>
-          }
-          title={ctrl.activeSession?.title ?? agentLabel}
-          meta={
-            ctrl.activeSession ? (
-              <StatusBadge tone="gray">{AGENT_VISIBILITY_LABELS[ctrl.activeSession.visibilityScope]}</StatusBadge>
-            ) : null
-          }
-          actions={
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setHighlightMemoryId(null);
-                setPrefOpen(true);
-              }}
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-              AI 偏好
-            </Button>
-          }
-        />
-
-        {headerPulseItems.length > 0 ? (
-          <div className="shrink-0 px-4 py-2">
-            <PulseStrip items={headerPulseItems} density="compact" />
-          </div>
-        ) : null}
-
-        {ctrl.activeSession ? (
-          <>
+        headerLeading={
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-label={sidebarOpen ? '收起历史会话栏' : '展开历史会话栏'}
+            onClick={() => setSidebarOpen((v) => !v)}
+          >
+            <PanelLeft className="h-4 w-4" aria-hidden="true" />
+          </Button>
+        }
+        headerMeta={
+          ctrl.activeSession ? (
+            <StatusBadge tone="gray">{AGENT_VISIBILITY_LABELS[ctrl.activeSession.visibilityScope]}</StatusBadge>
+          ) : null
+        }
+        headerActions={
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setHighlightMemoryId(null);
+              setPrefOpen(true);
+            }}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+            AI 偏好
+          </Button>
+        }
+        topCallout={
+          headerPulseItems.length > 0 ? <PulseStrip items={headerPulseItems} density="compact" /> : null
+        }
+        hasMessages={Boolean(ctrl.activeSession)}
+        emptyCanvas={
+          <WorkbenchEmptyCanvas
+            userName={user?.name}
+            role={role}
+            agentLabel={agentLabel}
+            composerSlot={composerElement}
+            pulseItems={canvasPulseItems}
+            onPickStarter={(prompt) => ctrl.updateDraft((prev) => ({ ...prev, text: prompt }))}
+          />
+        }
+        messageStream={
+          ctrl.activeSession ? (
             <WorkbenchMessageFeed
               agentLabel={agentLabel}
               messages={ctrl.activeSession.messages}
@@ -291,30 +296,21 @@ export function WorkbenchPage() {
               onRefillPrompt={(content) => ctrl.updateDraft((prev) => ({ ...prev, text: content }))}
               onRetryLast={ctrl.retryLast}
             />
-            <div className="mx-auto w-full max-w-[760px] shrink-0 space-y-2 px-4 pb-4 pt-2">
-              {ctrl.oauthFallbackUrl ? (
-                <InlineCallout tone="warn">
-                  <Button asChild variant="link">
-                    <a href={ctrl.oauthFallbackUrl} target="_blank" rel="noopener noreferrer">
-                      打开授权页面（新标签页）
-                    </a>
-                  </Button>
-                </InlineCallout>
-              ) : null}
-              {composerElement}
-            </div>
-          </>
-        ) : (
-          <WorkbenchEmptyCanvas
-            userName={user?.name}
-            role={role}
-            agentLabel={agentLabel}
-            composerSlot={composerElement}
-            pulseItems={canvasPulseItems}
-            onPickStarter={(prompt) => ctrl.updateDraft((prev) => ({ ...prev, text: prompt }))}
-          />
-        )}
-      </WorkbenchLayout>
+          ) : null
+        }
+        composer={composerElement}
+        composerNotice={
+          ctrl.oauthFallbackUrl ? (
+            <InlineCallout tone="warn">
+              <Button asChild variant="link">
+                <a href={ctrl.oauthFallbackUrl} target="_blank" rel="noopener noreferrer">
+                  打开授权页面（新标签页）
+                </a>
+              </Button>
+            </InlineCallout>
+          ) : null
+        }
+      />
 
       <AiPreferenceModal
         open={prefOpen}

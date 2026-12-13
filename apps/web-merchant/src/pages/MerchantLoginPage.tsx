@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { ArrowRight, Lock } from 'lucide-react';
-import { AuthScene, Button, Checkbox, FormField, InlineCallout, PasswordInput, PhoneInput, SmsCodeInput, UnderlineTabs, toast, Text, linkClassName } from '@lingshu/ui';
+import { Lock } from 'lucide-react';
+import { AuthLayout, Button, FormField, InlineCallout, PasswordInput, PhoneInput, SmsCodeInput, UnderlineTabs, toast, Text, linkClassName } from '@lingshu/ui';
 import { MerchantApiError, merchantAuthApi } from '../api-client';
 import { useMerchantSession } from '../session/merchant-session';
 
@@ -14,8 +14,6 @@ const LOGIN_TABS = [
   { value: 'password' as const, label: '密码登录' },
   { value: 'sms' as const, label: '验证码登录' },
 ] as const;
-
-const LOGIN_PLACEHOLDERS = ['微信登录（暂未开放）', '抖音登录（暂未开放）', '邮箱登录（暂未开放）', 'QQ 登录（暂未开放）'];
 
 function resolveSafeRedirect(raw: string | null): string {
   if (!raw || !raw.startsWith('/') || raw.startsWith('//')) {
@@ -147,10 +145,10 @@ export function MerchantLoginPage() {
   };
 
   const form = (
-    <form onSubmit={handleSubmit} className="auth-scene-form" noValidate>
-      {formError ? <div className="mb-4"><InlineCallout tone="error">{formError}</InlineCallout></div> : null}
+    <form onSubmit={handleSubmit} className="space-y-3.5 pt-4" noValidate>
+      {formError ? <InlineCallout tone="error">{formError}</InlineCallout> : null}
       {fieldSummary.length > 0 ? (
-        <div id="merchant-login-errors" tabIndex={-1} role="alert" className="mb-4 space-y-1">
+        <div id="merchant-login-errors" tabIndex={-1} role="alert" className="space-y-1">
           <Text as="p" weight="semibold">请先修正以下问题</Text>
           <ul className="space-y-1">
             {fieldSummary.map((item) => (
@@ -161,117 +159,120 @@ export function MerchantLoginPage() {
           </ul>
         </div>
       ) : null}
-      <div className="space-y-4">
-        <FormField id="merchant-login-mobile" label="手机号" hideLabel error={mobileError}>
+
+      <FormField id="merchant-login-mobile" label="手机号" error={mobileError}>
+        {(control) => (
+          <PhoneInput
+            {...control}
+            name="mobile"
+            spellCheck={false}
+            autoComplete="tel"
+            disabled={submitting}
+            placeholder="请输入 11 位手机号"
+            value={mobile}
+            onChange={(e) => {
+              setMobile(e.target.value);
+              if (mobileError) setMobileError(undefined);
+            }}
+            onBlur={() => {
+              if (mobile.trim().length > 0) validateMobile(mobile);
+            }}
+          />
+        )}
+      </FormField>
+
+      {tab === 'password' ? (
+        <FormField id="merchant-login-password" label="登录密码" error={passwordError}>
           {(control) => (
-            <PhoneInput
+            <PasswordInput
               {...control}
-              name="mobile"
-              spellCheck={false}
-              className="auth-scene-field"
-              autoComplete="tel"
+              name="password"
+              autoComplete="current-password"
               disabled={submitting}
-              placeholder="请输入手机号"
-              value={mobile}
+              prefixIcon={<Lock className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
+              placeholder="请输入密码"
+              value={password}
               onChange={(e) => {
-                setMobile(e.target.value);
-                if (mobileError) setMobileError(undefined);
-              }}
-              onBlur={() => {
-                if (mobile.trim().length > 0) validateMobile(mobile);
+                setPassword(e.target.value);
+                if (passwordError) setPasswordError(undefined);
               }}
             />
           )}
         </FormField>
+      ) : (
+        <FormField id="merchant-login-code" label="短信验证码" error={codeError}>
+          {(control) => (
+            <SmsCodeInput
+              {...control}
+              name="smsCode"
+              spellCheck={false}
+              disabled={submitting}
+              placeholder="请输入 6 位验证码"
+              value={code}
+              cooldownSeconds={cooldown}
+              sending={sendingSms}
+              onSendCode={() => void handleSendSms()}
+              onChange={(e) => {
+                setCode(e.target.value);
+                if (codeError) setCodeError(undefined);
+              }}
+              onBlur={() => {
+                if (code.trim().length > 0) validateCode(code);
+              }}
+            />
+          )}
+        </FormField>
+      )}
 
-        {tab === 'password' ? (
-          <FormField id="merchant-login-password" label="登录密码" hideLabel error={passwordError}>
-            {(control) => (
-              <PasswordInput
-                {...control}
-                name="password"
-                className="auth-scene-field"
-                autoComplete="current-password"
-                disabled={submitting}
-                prefixIcon={<Lock className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
-                placeholder="请输入密码"
-                value={password}
-                onChange={(e) => {
-                  setPassword(e.target.value);
-                  if (passwordError) setPasswordError(undefined);
-                }}
-              />
-            )}
-          </FormField>
-        ) : (
-          <FormField id="merchant-login-code" label="短信验证码" hideLabel error={codeError}>
-            {(control) => (
-              <SmsCodeInput
-                {...control}
-                name="smsCode"
-                spellCheck={false}
-                className="auth-scene-field"
-                disabled={submitting}
-                placeholder="请输入 6 位验证码"
-                value={code}
-                cooldownSeconds={cooldown}
-                sending={sendingSms}
-                onSendCode={() => void handleSendSms()}
-                onChange={(e) => {
-                  setCode(e.target.value);
-                  if (codeError) setCodeError(undefined);
-                }}
-                onBlur={() => {
-                  if (code.trim().length > 0) validateCode(code);
-                }}
-              />
-            )}
-          </FormField>
-        )}
+      {tab === 'password' ? (
+        <div className="flex items-center justify-end">
+          <Link to="/forgot-password" className={linkClassName({ size: 'label' })}>
+            忘记密码？
+          </Link>
+        </div>
+      ) : null}
+
+      <div className="pt-1">
+        <Button type="submit" variant="primary" size="lg" loading={submitting} className="w-full">
+          登录
+        </Button>
       </div>
-
-      <div className="auth-scene-options flex items-center justify-between gap-3">
-        <span title="商家会话期限固定为 7 天">
-          <Checkbox name="autoLogin" label="记住我" defaultChecked disabled />
-        </span>
-        <Link to="/forgot-password" className={linkClassName({ size: 'label' })}>
-          忘记密码？
-        </Link>
-      </div>
-
-      <Button type="submit" variant="primary" size="lg" loading={submitting} className="auth-scene-submit w-full">
-        登录 <ArrowRight aria-hidden="true" />
-      </Button>
     </form>
   );
 
   return (
-    <AuthScene
+    <AuthLayout
+      variant="merchant"
       title="登录商家工作台"
-      subtitle="AI 让经营更简单，更高效，更智能"
-      image={`${import.meta.env.BASE_URL}merchant-login-street.webp`}
-      placeholders={LOGIN_PLACEHOLDERS}
+      subtitle="欢迎回来，继续今天的经营任务。"
     >
-      <div className="auth-scene-tabs">
-        <UnderlineTabs
-          ariaLabel="商家登录方式"
-          items={LOGIN_TABS.map((item) => ({ ...item, content: item.value === tab ? form : null }))}
-          value={tab}
-          onChange={(next) => {
-            setTab(next);
-            setFormError(undefined);
-            setFieldSummary([]);
-            setMobileError(undefined);
-            setPasswordError(undefined);
-            setCodeError(undefined);
-          }}
-        />
-      </div>
+      <UnderlineTabs
+        ariaLabel="商家登录方式"
+        items={LOGIN_TABS.map((item) => ({ ...item, content: item.value === tab ? form : null }))}
+        value={tab}
+        onChange={(next) => {
+          setTab(next);
+          setFormError(undefined);
+          setFieldSummary([]);
+          setMobileError(undefined);
+          setPasswordError(undefined);
+          setCodeError(undefined);
+        }}
+      />
 
-      <Text as="div" tone="muted" className="auth-scene-register flex items-center justify-center gap-2">
+      <Text as="div" size="label" tone="muted" className="mt-4 flex items-center justify-center gap-1.5">
         <span>还没有账号？</span>
-        <Link to="/register" className={linkClassName()}>免费注册</Link>
+        <Link to="/register" className={linkClassName({ size: 'label' })}>免费注册</Link>
       </Text>
-    </AuthScene>
+
+      <details className="mt-4 text-center">
+        <summary className="cursor-pointer list-none">
+          <Text size="label" tone="subtle">其他登录方式</Text>
+        </summary>
+        <Text as="p" size="label" tone="subtle" className="mt-1.5">
+          微信、抖音、邮箱、QQ 暂未开放
+        </Text>
+      </details>
+    </AuthLayout>
   );
 }

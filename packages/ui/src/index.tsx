@@ -62,6 +62,7 @@ export { TooltipProvider, Tooltip, Popover } from './overlays.js';
 export {
   AppShell,
   PageContainer,
+  type AppShellComingSoonMenu,
   type AppShellNavGroup,
   type AppShellNavItem,
   type AppShellProps,
@@ -156,6 +157,31 @@ export {
   AiRobotAvatar,
   type AiRobotAvatarProps,
 } from './ai/ai-robot-avatar.js';
+export {
+  AgentConversationCanvas,
+  type AgentIdentityMeta,
+  type AgentConversationCanvasProps,
+} from './ai/agent-conversation-canvas.js';
+export {
+  AgentMechaAvatar,
+  type AgentMechaRole,
+  type AgentMechaAvatarProps,
+} from './ai/agent-mecha-avatar.js';
+export {
+  AgentCollabStage,
+  type AgentCollabStep,
+  type AgentCollabStageProps,
+} from './ai/agent-collab-stage.js';
+export {
+  VersionDiffTable,
+  type VersionDiffRow,
+  type VersionDiffTableProps,
+} from './version-diff-table.js';
+export {
+  CreditBucketRatioBar,
+  type CreditBucketSegment,
+  type CreditBucketRatioBarProps,
+} from './credit-bucket-ratio-bar.js';
 export {
   AiChatComposer,
   type AiChatComposerProps,

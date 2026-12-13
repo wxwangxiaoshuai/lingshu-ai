@@ -142,8 +142,9 @@ describe('MerchantBillingPage（991 商家端订阅与账本）', () => {
         expect.objectContaining({ expiringWithinDays: 7, status: 'ACTIVE' }),
       );
     });
-    // P1-03：顶部活跃积分桶构成图不因表格筛选为空而失真
-    expect(screen.getByText('1,200 点 (100.0%)')).toBeTruthy();
+    // P1-03：顶部活跃积分桶构成图不因表格筛选为空而失真（960 改用 CreditBucketRatioBar）
+    expect(screen.getByRole('img', { name: /活跃积分桶构成：共/ })).toBeTruthy();
+    expect(screen.getByText('1,200')).toBeTruthy();
   });
 
   it('单店隐藏门店列，切至变动流水并打开扣减明细抽屉无成本泄漏（AC-04）', async () => {

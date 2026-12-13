@@ -306,7 +306,7 @@ export function HitlApprovalCard({
       ) : null}
 
       {viewMode === 'preview' && editableFields.length > 0 ? (
-        <div className="space-y-2 rounded-md border border-hairline bg-surface-subtle/50 p-3">
+        <div className="space-y-2 rounded-md bg-surface-subtle/60 p-3">
           {editableFields.map((field) => (
             <div key={field.key} className="space-y-0.5">
               <div className="text-caption font-medium text-content-muted">{field.label}</div>
@@ -317,7 +317,7 @@ export function HitlApprovalCard({
       ) : null}
 
       {viewMode === 'editing' ? (
-        <div className="space-y-3 rounded-md border border-outline bg-surface-subtle/30 p-3">
+        <div className="space-y-3 border-t border-hairline pt-3">
           {editableFields.map((field) => (
             <div key={field.key} className="space-y-1">
               <label htmlFor={`hitl_edit_${approvalId}_${field.key}`} className="block text-label font-medium text-content">

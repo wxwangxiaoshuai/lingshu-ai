@@ -38,10 +38,11 @@ export function FeedbackSection() {
           secondaryAction={<Button size="sm" variant="secondary">留在订阅中心</Button>}
         />
       </Specimen>
-      <Specimen label="EmptyState / ComingSoonState / PageSkeleton" className="grid gap-3 lg:grid-cols-3">
+      <Specimen label="EmptyState / ComingSoonState（商家端与管理端）/ PageSkeleton" className="grid gap-3 lg:grid-cols-2">
         <EmptyState title="暂无数据" description="创建后会在这里出现" actionLabel="立即创建" onAction={() => undefined} />
-        <ComingSoonState moduleName="模型网关" description="功能建设中" homeLabel="系统概览" />
         <PageSkeleton variant="detail" label="页面加载中" />
+        <ComingSoonState moduleName="内容增长" description="内容排期与多端分发即将开放" homeLabel="工作台" onBackHome={() => undefined} />
+        <ComingSoonState variant="admin" moduleName="运营大盘" description="全平台核心数据指标接入中" homeLabel="系统概览" onBackHome={() => undefined} />
       </Specimen>
       <Specimen label="表单扩展：Phone / SmsCode / Password / Select / Textarea" className="grid gap-4 sm:grid-cols-2">
         <FormField label="手机号">{(c) => <PhoneInput {...c} />}</FormField>

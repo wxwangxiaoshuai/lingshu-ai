@@ -27,6 +27,7 @@ export function AppShell(props: AppShellProps) {
   const bodyProps = {
     navAriaLabel: props.navAriaLabel,
     groups: props.navGroups,
+    comingSoonMenu: props.comingSoonMenu,
     footerGroup: props.footerGroup,
     activePath: props.activePath,
     renderNavLink: props.renderNavLink,

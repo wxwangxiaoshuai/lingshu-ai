@@ -155,36 +155,38 @@ export function ComplianceRewriteCard({
     >
       {errorMsg ? <InlineCallout tone="error">{errorMsg}</InlineCallout> : null}
 
-      <div className="space-y-2.5">
+      <div className="divide-y divide-hairline">
         {fields.map((field) => {
           if (field.decision === 'PASS') {
             const isOpen = Boolean(expandedPass[field.key]);
             return (
-              <div key={field.key} className="rounded-md border border-hairline bg-surface-subtle/50 px-3 py-2">
-                <button
-                  type="button"
-                  aria-expanded={isOpen}
-                  onClick={() => setExpandedPass((prev) => ({ ...prev, [field.key]: !prev[field.key] }))}
-                  className="flex w-full items-center justify-between text-left text-label text-content focus-visible:outline-2 focus-visible:outline-brand"
-                >
-                  <span className="inline-flex items-center gap-1.5">
-                    <CheckCircle2 className="h-3.5 w-3.5 text-success" aria-hidden="true" />
-                    <span className="font-medium">{field.label}</span>
-                    <span className="text-caption text-content-muted">· 合规通过</span>
-                  </span>
-                  {isOpen ? (
-                    <ChevronDown className="h-3.5 w-3.5 text-content-muted" aria-hidden="true" />
-                  ) : (
-                    <ChevronRight className="h-3.5 w-3.5 text-content-muted" aria-hidden="true" />
-                  )}
-                </button>
-                {isOpen ? <p className="mt-2 whitespace-pre-wrap text-label text-content-muted">{field.text}</p> : null}
+              <div key={field.key} className="py-2.5 first:pt-0 last:pb-0">
+                <div className="rounded-md bg-surface-subtle/60 px-3 py-2">
+                  <button
+                    type="button"
+                    aria-expanded={isOpen}
+                    onClick={() => setExpandedPass((prev) => ({ ...prev, [field.key]: !prev[field.key] }))}
+                    className="flex w-full items-center justify-between text-left text-label text-content focus-visible:outline-2 focus-visible:outline-brand"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-success" aria-hidden="true" />
+                      <span className="font-medium">{field.label}</span>
+                      <span className="text-caption text-content-muted">· 合规通过</span>
+                    </span>
+                    {isOpen ? (
+                      <ChevronDown className="h-3.5 w-3.5 text-content-muted" aria-hidden="true" />
+                    ) : (
+                      <ChevronRight className="h-3.5 w-3.5 text-content-muted" aria-hidden="true" />
+                    )}
+                  </button>
+                  {isOpen ? <p className="mt-2 whitespace-pre-wrap text-label text-content-muted">{field.text}</p> : null}
+                </div>
               </div>
             );
           }
 
           return (
-            <div key={field.key} className="rounded-md border border-outline bg-surface p-3 space-y-2.5">
+            <div key={field.key} className="space-y-2.5 py-3 first:pt-0 last:pb-0">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <span className="text-label font-semibold text-content">{field.label}</span>

@@ -37,11 +37,17 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
 
     expect(screen.getByRole('heading', { level: 1, name: 'AI 经营总管家' })).toBeTruthy();
     const nav = screen.getByRole('navigation', { name: '商家端主导航' });
-    // 分组直接展示：无需悬停，10 个入口全部可达，路径与 998 注册表一致（CR-01 路径不变）
+    // 960 FR-02：主侧栏展示 6 条已上线路由，4 条未上线路由收敛至「即将上线」弹出菜单
     const reachable = Array.from(nav.querySelectorAll('li > a')).map((a) => a.getAttribute('href'));
     expect(reachable.sort()).toEqual(
-      ['/workbench', '/dashboard', '/agents', '/content', '/growth', '/reach', '/crm', '/approvals', '/knowledge', '/settings'].sort(),
+      ['/workbench', '/agents', '/reach', '/approvals', '/knowledge', '/settings'].sort(),
     );
+    fireEvent.click(screen.getByRole('button', { name: /即将上线/ }));
+    expect(screen.getByRole('link', { name: '经营驾驶舱' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: '内容增长' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: '全域获客' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: '私域客户' })).toBeTruthy();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
     const current = screen
       .getAllByRole('link', { name: 'AI 经营总管家' })
       .find((a) => a.getAttribute('aria-current') === 'page');
@@ -234,10 +240,10 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     expect(canSwitchOrManageStore('store_operator', twoStores)).toBe(true);
   });
 
-  it('997 UI-01~03: 登录页双 Tab、注册页 6 字段、找回密码页完整渲染', () => {
+  it('997/960 UI-01~03: 登录页复刻数字团队机甲舞台、双 Tab、注册页 6 字段、找回密码页完整渲染', () => {
     renderMerchantApp('/login', { status: 'unauthenticated', user: null, tenant: null });
-    expect(screen.getByRole('heading', { name: /让经营，有一位\s*全天候总管家/ })).toBeTruthy();
-    expect(screen.getByText('把新品卖点写成种草笔记')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: /一个目标，\s*一支数字团队/ })).toBeTruthy();
+    expect(screen.getByText('策划到店活动')).toBeTruthy();
     expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['密码登录', '验证码登录']);
     expect(screen.getByRole('tab', { name: '密码登录' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByLabelText('登录密码')).toBeTruthy();
@@ -249,11 +255,9 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     expect(screen.getByRole('button', { name: '获取验证码' })).toBeTruthy();
 
     expect(screen.queryByLabelText('登录密码')).toBeNull();
-    expect(screen.getByRole('checkbox', { name: '记住我' }).getAttribute('aria-checked')).toBe('true');
-    const placeholders = screen.getByRole('group', { name: '其他方式登录' });
-    const unavailable = Array.from(placeholders.querySelectorAll('button'));
-    expect(unavailable).toHaveLength(4);
-    expect(unavailable.every((button) => button.disabled)).toBe(true);
+    // 960 FR-03：已清理默认勾选“记住我”与 4 个未开放占位登录方式
+    expect(screen.queryByRole('checkbox', { name: '记住我' })).toBeNull();
+    expect(screen.queryByRole('group', { name: '其他方式登录' })).toBeNull();
     cleanup();
 
     renderMerchantApp('/register', { status: 'unauthenticated', user: null, tenant: null });

@@ -8,6 +8,7 @@ import {
 import {
   Button,
   DataTable,
+  EmptyState,
   Pagination,
   SelectInput,
   StatusBadge,
@@ -15,7 +16,7 @@ import {
   TextInput,
   type DataTableColumn,
 } from '@lingshu/ui';
-import { RefreshCw } from 'lucide-react';
+import { CheckCircle2, RefreshCw } from 'lucide-react';
 import type { StoreSummary } from '../../session/merchant-session';
 
 function formatRemainingTtl(expiresAtIso: string, status: HitlApprovalStatus): { readonly label: string; readonly urgent: boolean } {
@@ -187,14 +188,32 @@ export function ApprovalsTableSection(props: ApprovalsTableSectionProps) {
         </Button>
       </div>
 
-      <DataTable
-        label="审批记录列表"
-        columns={columns}
-        rows={props.items}
-        getRowKey={(row) => row.id}
-        loading={props.loading}
-        emptyText={props.mode === 'pending' ? '当前没有待审批事项' : '暂无审批记录'}
-      />
+      {!props.loading && props.items.length === 0 ? (
+        <EmptyState
+          icon={<CheckCircle2 className="h-6 w-6" aria-hidden="true" />}
+          title={props.mode === 'pending' ? '当前没有待审批事项' : '暂无审批记录'}
+          description={
+            props.mode === 'pending'
+              ? '所有需要人工确认的经营动作均已处理完毕。'
+              : '调整筛选条件或刷新列表查看历史审批记录。'
+          }
+          action={
+            <Button type="button" variant="secondary" size="sm" onClick={props.onRefresh}>
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              刷新列表
+            </Button>
+          }
+        />
+      ) : (
+        <DataTable
+          label="审批记录列表"
+          columns={columns}
+          rows={props.items}
+          getRowKey={(row) => row.id}
+          loading={props.loading}
+          emptyText={props.mode === 'pending' ? '当前没有待审批事项' : '暂无审批记录'}
+        />
+      )}
 
       {props.total > props.pageSize ? (
         <Pagination

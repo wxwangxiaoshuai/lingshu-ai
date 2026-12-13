@@ -1,0 +1,328 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>灵枢 AI · 审批中心设计预览</title><style>body{margin:0 auto;max-width:1480px;background:#f1f5fc}button,input,select{font:inherit}</style><body>
+<div id="day-team" aria-label="审批中心 · 设计预览">
+ <header><strong><span class="petals"><i></i><i></i><i></i></span>灵枢 AI</strong><div class="search"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-search" aria-hidden="true"><path d="m21 21-4.34-4.34"></path><circle cx="11" cy="11" r="8"></circle></svg>搜索员工、技能、连接器…<kbd>Ctrl K</kbd></div><div class="shop"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-store" aria-hidden="true"><path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7"></path><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path><path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4"></path><path d="M2 7h20"></path><path d="M22 7v3a2 2 0 0 1-2 2a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 16 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 12 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 8 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 4 12a2 2 0 0 1-2-2V7"></path></svg>云栖装饰 · 总店<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevrons-up-down" aria-hidden="true"><path d="m7 15 5 5 5-5"></path><path d="m7 9 5-5 5 5"></path></svg></div><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-bell" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0"></path><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"></path></svg><span class="user">李</span></header>
+ <div class="frame">
+  <aside>
+   <small>经营中枢</small>
+   <div class="assistant"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sparkles" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"></path><path d="M20 3v4"></path><path d="M22 5h-4"></path><path d="M4 17v2"></path><path d="M5 18H3"></path></svg>AI 经营总管家</div>
+   <div><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chart-column" aria-hidden="true"><path d="M3 3v16a2 2 0 0 0 2 2h16"></path><path d="M18 17V9"></path><path d="M13 17V5"></path><path d="M8 17v-3"></path></svg>经营驾驶舱</div>
+   <small>获客增长</small>
+   <div><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pen-tool" aria-hidden="true"><path d="M15.707 21.293a1 1 0 0 1-1.414 0l-1.586-1.586a1 1 0 0 1 0-1.414l5.586-5.586a1 1 0 0 1 1.414 0l1.586 1.586a1 1 0 0 1 0 1.414z"></path><path d="m18 13-1.375-6.874a1 1 0 0 0-.746-.776L3.235 2.028a1 1 0 0 0-1.207 1.207L5.35 15.879a1 1 0 0 0 .776.746L13 18"></path><path d="m2.3 2.3 7.286 7.286"></path><circle cx="11" cy="11" r="2"></circle></svg>内容增长</div>
+   <div><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-compass" aria-hidden="true"><path d="m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z"></path><circle cx="12" cy="12" r="10"></circle></svg>全域获客</div>
+   <small>触达转化</small>
+   <div><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-radio" aria-hidden="true"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"></path><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"></path><circle cx="12" cy="12" r="2"></circle><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"></path><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"></path></svg>直播与外呼</div>
+   <div><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-users" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><path d="M16 3.128a4 4 0 0 1 0 7.744"></path><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><circle cx="9" cy="7" r="4"></circle></svg>私域客户</div>
+   <small>数字员工</small>
+   <div ><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-bot" aria-hidden="true"><path d="M12 8V4H8"></path><rect width="16" height="12" x="4" y="8" rx="2"></rect><path d="M2 14h2"></path><path d="M20 14h2"></path><path d="M15 13v2"></path><path d="M9 13v2"></path></svg>数字员工</div>
+   <div class="current"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-circle-check" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="m9 12 2 2 4-4"></path></svg>审批中心</div>
+   <div><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-book-open" aria-hidden="true"><path d="M12 7v14"></path><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"></path></svg>知识库</div>
+   <div class="bottom"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-settings" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg>设置</div>
+  </aside>
+<main><h1>审批中心</h1><nav><button>待我审批</button><button>全部记录</button><button>自动授权规则</button></nav>
+<div class="tools"><label><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-search" aria-hidden="true"><path d="m21 21-4.34-4.34"></path><circle cx="11" cy="11" r="8"></circle></svg><input type="search" placeholder="搜索操作标题或摘要…" aria-label="搜索审批"></label><select id="store" aria-label="所属门店"><option>全部门店</option><option>总店</option><option>滨江店</option></select><select id="status" aria-label="审批状态"><option>全部状态</option><option>待审批</option><option>已通过</option><option>已驳回</option><option>已超时</option></select><button id="refresh"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-refresh-cw" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"></path><path d="M8 16H3v5"></path></svg> 刷新</button></div>
+<div id="list"></div></main></div>
+<footer>设计预览 · 示例数据<select id="pick" aria-label="预览场景"></select></footer>
+<dialog id="panel"><div class="dock"><div class="row"><b>审批详情</b><button data-a="prev">上一条</button><button data-a="next">下一条</button><button data-a="close" aria-label="关闭"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-x" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button></div></div><div id="body"></div><div class="switcher"><small>设计预览</small><select id="more" aria-label="预览场景"></select></div></dialog>
+<dialog id="confirm"><h2>开启同类操作自动执行？</h2><div id="content"></div><div class="end"><button data-a="cancel">取消</button><button class="primary" data-a="enable">确认开启</button></div></dialog></div><style>
+#day-team{container-type:inline-size;color-scheme:light;font:14px/1.55 "Microsoft YaHei",sans-serif;color:#172438;background:linear-gradient(130deg,#e5efff 0%,#f4f7fa 36%,#eff6fa 100%);border-radius:14px;--blue:#125de1;--mute:#5d6b7e;--line:#e7edf5;--r:14px;--lift:1}
+#day-team *{box-sizing:border-box}
+#day-team [hidden],#day-team main.busy>:not(.work){display:none!important}
+#day-team :is(h1,h2,h3,h4,p){margin:0}
+#day-team :is(header,header strong,.search,.shop,aside div,.tabs,.profile,.actions,button,.status,.subtitle,.example>div){display:flex;align-items:center;gap:9px}
+#day-team svg{width:16px;height:16px;stroke-width:1.8;flex:none}
+#day-team header{padding:0 19px;gap:17px;height:52px;font-size:12px;color:#46546a}
+#day-team header strong{font-size:17px;color:#192a43;margin-right:auto}
+#day-team .petals{display:block;width:26px;height:26px;position:relative;transform:rotate(7deg)}
+#day-team .petals i{width:12px;height:14px;position:absolute;left:7px;top:-1px;background:linear-gradient(40deg,#2161ba,#7ccaff);border-radius:75% 56% 60% 38%;transform-origin:50% 100%;transform:rotate(25deg)}
+#day-team .petals i:nth-child(2){transform:rotate(145deg);background:linear-gradient(145deg,#66f3d8,#00af9a)}
+#day-team .petals i:nth-child(3){transform:rotate(265deg);background:linear-gradient(145deg,#94c9ff,#164eb7)}
+#day-team .search{margin-right:auto;background:#ffffffba;min-width:258px;padding:5px 10px;border:1px solid #dfe6ee;border-radius:8px;color:#667389}
+#day-team kbd{margin-left:auto;font:11px monospace;background:#f5f7f9;padding:2px 4px;border-radius:4px}
+#day-team .user{display:grid;place-items:center;width:29px;height:29px;border:2px solid white;border-radius:50%;color:#105bd7;background:#dcebff}
+#day-team .frame{display:flex;padding:0 8px 8px 0}
+#day-team aside{display:flex;flex-direction:column;width:18.4%;padding:0 12px 6px;gap:3px;font-size:13px;color:#495a70}
+#day-team aside div{padding:9px 10px;border-radius:8px}
+#day-team small{font-size:12px;color:#647389}
+#day-team aside small{padding:16px 10px 4px}
+#day-team aside .assistant{background:linear-gradient(white,white) padding-box,linear-gradient(110deg,#679dff,#4dd4bd) border-box;border:1px solid transparent;color:#162e4f;font-weight:500}
+#day-team aside .assistant svg{color:var(--blue)}
+#day-team aside .current{background:white;color:var(--blue);font-weight:600;box-shadow:0 3px 10px #243d6610}
+#day-team aside .bottom{margin-top:auto}
+button,select,input,textarea{font:inherit;color:inherit;accent-color:#1666f7}button,label,.row,.top,.pair,nav,.meta,.info,footer,.data,.stat,.tools{display:flex;align-items:center;gap:8px}button,select,.tools label,textarea,dialog input{border:1px solid #dfe6f0;border-radius:7px;background:white;font-size:13px;padding:6px 10px;min-height:31px}button,select{cursor:pointer}button:hover{color:#125de1;background:#f4f9ff;border-color:#bcd6ff}button:disabled{opacity:.6;cursor:default}
+button.primary{background:#1763ec;border-color:#1763ec;color:white;margin-left:auto}button.primary:hover{background:#1051c8}
+button.link{border:0;padding:4px 0;background:none;color:#135fcf;font-size:12px}button.link:hover{text-decoration:underline}
+button:focus-visible,select:focus-visible,textarea:focus-visible,.tools label:focus-within{outline:2px solid #77aaff;outline-offset:2px}
+#day-team main{flex:1;min-width:0;background:white;border:1px solid var(--line);border-radius:15px;padding:24px 28px;min-height:calc(100dvh - 112px);container-type:inline-size}
+h1{font-size:23px}h2{font-size:16px}h3{font-size:15px}nav{gap:26px;border-bottom:1px solid var(--line);margin:5px 0 20px}
+nav button{border:0;border-bottom:2px solid transparent;border-radius:0;padding:11px 0;font-size:14px;color:#53647a;background:none}
+nav button[aria-pressed=true]{color:#1262ec;border-color:#1262ec;font-weight:600}
+.row{flex-wrap:wrap}#title{margin:15px 0}.pair{background:#f1f5fa;gap:2px;width:fit-content;border-radius:9px;padding:3px}
+.pair button{background:none;border:0;padding:5px 11px;color:#53647b;min-height:28px}.pair button[aria-pressed=true]{background:white;color:var(--blue);box-shadow:0 1px 4px #18315217}
+.tools{margin:16px 0}.tools input{border:none;outline:none;min-width:0;width:150px}.tools label{max-width:100%;color:#576984}
+footer{justify-content:center;color:#5c6d83;font-size:12px;gap:18px;padding:10px}dialog{border:none;border-radius:15px;width:min(440px,94%);color:inherit;padding:22px}dialog::backdrop{background:#1c355438}#content{margin:14px 0;display:grid;gap:12px;line-height:1.8}dialog label{flex-direction:column;align-items:stretch}
+@media(max-width:970px){#day-team aside{width:52px;padding:0 8px}#day-team aside div{font-size:0;gap:0}#day-team aside small{visibility:hidden}#day-team main{padding:18px}}
+@media(max-width:740px){#day-team header .search{display:none}}
+@media(max-width:580px){#day-team aside,#day-team .shop{display:none}#day-team .frame{padding:0 5px}#day-team main{padding:14px}}
+#panel{inset:0 0 0 auto;width:min(640px,100%);max-width:100%;height:100dvh;max-height:none;margin:0;border-radius:16px 0 0 16px;padding:0;box-shadow:-8px 0 40px #1c35541c;overflow:hidden}
+#panel[open]{display:flex;flex-direction:column}
+#panel::backdrop{background:#1833572b}
+.dock{padding:18px 22px 13px;border-bottom:1px solid var(--line)}
+#heading{font-size:17px;overflow-wrap:anywhere;flex:1}
+#dismiss{padding:5px;border:0}
+#caption{color:#5b7187;font-size:12px;margin-top:4px}
+#body{padding:16px 22px;overflow-y:auto;overscroll-behavior:contain;flex:1;scrollbar-width:thin;scrollbar-color:#ccd9e6 transparent}
+.switcher,.ct,.ctrl,.trace,.end,.thumb,.summary,.steps{display:flex;align-items:center;gap:8px}
+.switcher{background:#f7f9fc;border-top:1px solid var(--line);padding:9px 20px;flex-wrap:wrap}
+.switcher select{margin-left:auto}
+#panel button,#panel select{min-height:28px;font-size:12px;padding:4px 9px;line-height:18px;border-radius:6px}
+#panel button.link{padding:4px 0}
+
+.tools{flex-wrap:wrap}.tools button{margin-left:auto}
+.entry{display:grid;grid-template-columns:minmax(230px,2fr) minmax(130px,1.2fr) 104px 104px 80px;align-items:center;gap:12px;border-bottom:1px solid #e8eef5;padding:16px 4px;font-size:13px}
+.entry small,.who small{display:block;margin-top:4px}.entry strong{font-weight:600;font-size:14px}
+.person,.who{display:flex;gap:9px;align-items:center}.entry canvas,.who canvas{width:39px;flex:none}
+.entry .link{justify-self:end;font-size:13px}.head{font-size:12px;color:#657389;padding:10px 4px}.head span:last-child{text-align:right}
+.urgent{color:#b6500a}.good{color:#007661}.muted{color:#60728a}
+.entry:hover:not(.head){background:#f9fbfe}
+.rule{grid-template-columns:1.3fr 1.3fr 1fr 1fr 76px}
+button[role=switch]{width:33px;min-height:19px;border:0;background:#c1ccdc;padding:2px;justify-self:end;border-radius:14px}
+button[role=switch]:before{content:"";width:15px;height:15px;background:white;border-radius:50%;box-shadow:0 1px 3px #16355033}
+button[aria-checked=true]{background:#1666eb;justify-content:end}
+.note{font-size:13px;color:#576882;padding:12px 0}
+#panel .dock button:first-of-type{margin-left:auto}#panel .dock button:last-child{margin-left:0}
+#day-team #body h2{font-size:19px;margin:8px 0 15px}
+.who{font-size:13px;padding-bottom:16px;border-bottom:1px solid var(--line)}
+#day-team #body h3{margin:20px 0 8px}
+#body p,#content{line-height:1.85;white-space:pre-wrap;overflow-wrap:anywhere}
+#body textarea{margin:6px 0;font-size:14px}
+.end{justify-content:flex-end;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}.end small{margin-right:auto}.end button.primary{margin:0}
+#panel input[type=checkbox]{min-height:auto}#panel label{flex-direction:row;align-items:center}
+#body .notice{padding:12px;background:#f2f7fd;border-radius:8px;margin-top:16px;font-size:13px}
+#body .urgent.notice{background:#fff6e9}
+del,ins{display:block;padding:8px 10px;background:#fff5ef;color:#934526}ins{background:#ecfaf5;color:#006b55;text-decoration:none}
+.blank{text-align:center;color:#62758b;padding:70px 0}
+@container(max-width:760px){.entry{grid-template-columns:1fr 1fr auto;gap:8px}.entry>div:first-child{grid-column:1/3}.entry .person{grid-column:1}.entry .person canvas{width:31px}.entry>span:nth-child(4){grid-row:1;grid-column:3;text-align:right}.head{display:none}.rule>div:first-child{grid-column:1}.rule>span:nth-child(4){grid-row:auto;grid-column:auto;text-align:left}.rule button{grid-column:3}.tools button{margin-left:0}}
+@container(max-width:480px){nav{gap:12px}nav button{font-size:13px}.tools label,.tools input{width:100%}.entry{font-size:12px;gap:7px}.entry strong{font-size:13px}.entry canvas{display:none}.rule{grid-template-columns:1fr 1fr 60px}.rule canvas{display:block;width:29px}}
+@media(max-width:540px){.dock,#body{padding:12px}#panel{border-radius:0}.dock .row{gap:4px}}
+
+@container(min-width:565px) and (max-width:760px){
+.entry{grid-template-columns:1.6fr 1.23fr 72px 78px 64px;gap:6px;font-size:12px;padding:13px 0}
+.entry>div:first-child,.entry .person,.entry>span:nth-child(4),.rule button{grid-column:auto;grid-row:auto;text-align:left}
+.entry strong{font-size:13px}.entry .person{gap:4px}.head{display:grid}.rule{grid-template-columns:1.35fr 1.1fr 95px 92px 60px}
+}
+.note.good{color:#087660}.note.urgent{color:#a54e09}</style>
+<script>
+const people=[
+ ['AI 经营总管家','全局统筹与对话任务编排','#176af4','#63eeff'],
+ ['获客官','策划推广内容，触达潜在客户','#086cec','#61eaff'],
+ ['AI 法务官','审查合同与推广文案中的合规风险','#176092','#6cf2eb'],
+ ['企微基础客服','全天候接待咨询，承接私域线索','#00a695','#58ffdc'],
+ ['GEO 专员','优化品牌在搜索结果中的呈现','#2665bf','#78d8ff'],
+ ['评论截流雷达','从多平台评论中识别意向客户','#0385ba','#65ffea'],
+ ['体验数字员工','体验线索获取与热门内容预览','#de8125','#ffdf91'],
+ ['AI 外呼专员','通过语音回访，跟进客户意向','#036ec1','#74e7ff'],
+ ['数字人直播场控','协助直播间互动，跟进观众提问','#158b9c','#6cfff2'],
+ ['多店经营大脑','对比门店表现，协助跨店复盘','#165bd6','#a7efff'],
+ ['销冠私有技能','整理团队的销售话术和常用工具','#b86920','#ffe595']]
+function paint(el,k,face=1){
+ const c=el.getContext('2d');el.width=el.height=480;c.scale(2.4,2.4)
+ const [,name,blue,light]=people[k];el.setAttribute('aria-label',people[k][0]+'机甲形象')
+ const grad=(x,y,u,v,...colors)=>{const g=c.createLinearGradient(x,y,u,v);colors.forEach((s,i)=>g.addColorStop(i/(colors.length-1),s));return g}
+ const pearl=(x,y,r)=>{const g=c.createRadialGradient(x,y,0,x,y,r);['#ffffff','#f7fcff','#e2efff','#a6c2e1','#e2f2ff'].forEach((s,i)=>g.addColorStop([0,.4,.68,.94,1][i],s));return g}
+ const fill=(s,edge,w)=>{c.fillStyle=s;c.fill();if(edge){c.strokeStyle=edge;c.lineWidth=w||1;c.stroke()}}
+ const oval=(x,y,a,b,s,e,w)=>{c.beginPath();c.ellipse(x,y,a,b,0,0,Math.PI*2);fill(s,e,w)}
+ const box=(x,y,w,h,r,s,e,l)=>{c.beginPath();c.roundRect(x,y,w,h,r);fill(s,e,l)}
+ const line=(p,s,w)=>{c.strokeStyle=s;c.lineWidth=w;c.lineJoin=c.lineCap='round';c.stroke(new Path2D(p))}
+ const shape=(p,s,e,w)=>{c.beginPath();const path=new Path2D(p);c.fillStyle=s;c.fill(path);if(e){c.lineWidth=w;c.strokeStyle=e;c.stroke(path)}}
+ const rot=(x,y,t,fn)=>{c.save();c.translate(x,y);c.rotate(t);fn();c.restore()}
+ c.save();c.translate(100,0);c.scale(face,1);c.translate(-100,0)
+ const enamel=grad(60,30,134,125,light,blue,'#134991')
+ c.save();c.filter='blur(5px)';oval(100,181,46,7,'#23468834');c.restore()
+ for(const j of [-1,1])rot(99+j*42,143,j===1&&k===0?-1.24:-j*.42,()=>{
+  box(-12,-9,25,41,13,grad(-13,0,14,0,'#92b1d4','#f6fcff','#bdd4ee'),'#93b6d655')
+  box(-10,20,21,7,4,enamel);oval(0,31,9,8,pearl(-3,27,14))
+ })
+ shape('M66 127 Q101 110 136 127 L132 162 Q128 183 100 183 Q72 182 68 164 Z',pearl(88,145,51),'#c8dbec')
+ oval(100,137,33,9,'#436a9566')
+ box(84,149,33,15,7,grad(80,148,103,167,'#7c9dc6','#fafdff'))
+ box(86,150,29,11,5,enamel);box(94,154,13,3,2,light)
+ rot(100,91,[-.065,.09,-.04,.08,-.08,-.04,.1][k],()=>{
+  c.translate(-100,-91)
+  if(k===0){line('M100 36 L100 19','#6b9bcb',4);oval(100,15,8,8,grad(94,9,106,21,'#aaffff',blue));oval(98,12,3,2,'#ffffffbc')}
+  if(k===6)for(const j of [-1,1])rot(100+j*43,39,j*.38,()=>{box(-10,-23,20,39,9,enamel);box(-5,-18,10,22,5,light)})
+  for(const j of [-1,1]){
+   const x=100+66*j
+   box(x-14,63,28,50,13,grad(0,64,0,116,'#ffffff','#c0d6ec','#6e96c3'))
+   box(x-12+j*4,68,24,39,11,enamel)
+   box(x-3+j*7,77,6,21,3,light)
+  }
+  c.shadowColor='#23446642';c.shadowBlur=14;c.shadowOffsetY=7
+  const shell=k===2?'M35 73 Q36 34 83 31 L119 31 Q162 33 165 72 L163 106 Q159 136 115 138 L80 137 Q39 133 35 101 Z':'M34 84 C34 39 65 29 101 29 C145 29 166 46 166 85 C166 124 148 139 100 139 C53 139 34 124 34 84 Z'
+  shape(shell,pearl(76,50,101),'#b6d1e8',1.3);c.shadowColor='transparent'
+  line('M48 54 Q65 26 116 33','#ffffffdc',3)
+  shape('M48 83 C49 59 68 52 107 52 C145 52 158 64 157 90 C156 117 141 124 106 124 C65 124 46 118 48 83Z',grad(0,55,0,123,'#6887ac','#e7f3ff','#ffffff'),'#a4bfd6',1)
+  box(51,56,103,65,[30,29,28,30],grad(52,55,69,120,'#436389','#0b2443','#061a35','#174264'),'#6586a5',1.5)
+  shape('M56 81 Q57 57 90 58 L118 58 Q133 58 141 65 Q92 60 56 81','#ffffff23')
+  c.shadowColor=light;c.shadowBlur=14
+  for(const x of [84,125]){
+   if(k===6||k===3)line('M'+(x-8)+' 91 q8 -14 16 0',light,6)
+   else if(k===2)box(x-7,84,15,8,4,light)
+   else box(x-5,77,11,21,6,grad(0,77,0,98,'#edffff',light))
+  }
+  if([0,3,6].includes(k))line('M99 101 q6 6 12 0',light,3)
+  c.shadowColor='transparent'
+  if(k===1){
+   shape('M31 65 C40 12 139 14 164 60 Q111 40 31 65',grad(66,20,81,58,'#95ceff',blue))
+   shape('M38 61 Q110 32 174 55 Q183 61 165 65 Q120 54 38 68Z',enamel,'#75baff')
+   line('M93 41 L102 34 L111 39','#f2fcff',3)
+  }
+  if(k===2){
+   for(const x of [83,126])box(x-19,73,38,29,10,'#8bdcff20','#8deaff',2)
+   line('M102 82 L107 82','#8deaff',2)
+   shape('M91 34 L102 31 L113 34 Q113 47 102 51 Q91 47 91 34',enamel);line('M98 40 l3 3 6 -7','white',2)
+  }
+  if(k===3){
+   line('M26 91 C18 3 174 2 175 83',blue,8);line('M25 89 Q18 132 80 119','#294664',5);box(68,113,24,12,7,enamel)
+  }
+  if(k===4){box(45,68,118,38,15,grad(45,68,140,98,'#2077c4a3','#81ffff24','#1688ef72'),'#66d2ff',2);line('M60 74 h31','#d3ffff',2);line('M47 51 Q74 22 119 36',blue,5)}
+  if(k===5){
+   line('M48 52 L31 23',blue,5);oval(30,21,7,7,enamel)
+   oval(126,87,22,22,'#24ccee30',light,3);oval(126,87,16,16,'#00000000','#92ffff77');line('M142 103 l16 15',blue,6)
+  }
+  if(k===7){
+   for(let i=-2;i<=2;i++){const h=[8,19,28,19,8][i+2];box(95+i*8,92-h/2,4,h,2,light)}
+   line('M158 57 Q189 83 166 119 L136 124',blue,5);box(125,119,19,9,4,enamel)
+  }
+  if(k===8){
+   box(70,19,60,25,9,enamel);oval(101,31,10,10,'#153653',light,2);oval(98,28,3,3,'white')
+   for(const x of [68,145])oval(x,101,6,3,'#ffb5ac')
+  }
+  if(k===9){
+   for(const x of [68,100,132]){line('M100 46 L'+x+' 24',blue,3);oval(x,22,7,7,enamel);oval(x-1,20,2,2,'white')}
+   line('M62 107 L76 100 L93 109 L112 96 L134 106',light,1.6)
+  }
+  if(k===10){
+   shape('M68 19 L86 34 L100 12 L116 34 L134 19 L125 48 L76 48Z',enamel,'#fbce77',2)
+   oval(100,35,4,4,'white')
+  }
+ })
+ c.restore()
+}
+const $=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)]
+const scenes={pending:'待我审批',detail:'审批详情',edit:'原位改稿',blocked:'复检未通过',reject:'填写驳回原因',private:'个人授权',offline:'桌面离线',all:'全部记录',diff:'改稿对照',rules:'自动授权规则',enable:'开启授权',operator:'执行专员',empty:'待审清空',error:'加载失败'}
+const rows=[
+['发布周末到店活动笔记',1,'总店','李运营',12,'剩 18 分钟','对外发布内容','家里多出一间房，还是留个大客厅？\n\n这个周末，带上户型图来云栖装饰，和设计师一起规划家具摆放、收纳和动线。私信「户型」预约时段，到店出示预约消息即可。'],
+['发送量房预约提醒',3,'滨江店','陈店长',6,'剩 2 小时','发送客户消息','您好，您预约的上门量房时间是明天下午两点。如需改期，请提前联系门店。'],
+['同步本周个人预约日程',0,'总店','李运营',3,'剩 5 小时','个人日历授权','读取发起人本周日程，用于核对预约时段。'],
+['发布样板间开放通知',1,'总店','李运营',12,'已通过','对外发布内容','本周六样板间开放，欢迎提前预约。'],
+['发送老客回访消息',3,'滨江店','陈店长',6,'已驳回','发送客户消息','本次回访计划已暂停。'],
+['发布门店招募海报',1,'总店','李运营',8,'已超时','对外发布内容','本次审批已过期，未执行。']]
+const rules=[[3,'发送预约提醒','总店',8,false],[1,'发布活动笔记','滨江店',6,true],[3,'发送到店指引','滨江店',5,false]]
+const panel=$('#panel'),confirmBox=$('#confirm')
+let tab='pending',idx=0,rule=0,visible=[],mode='',draft=''
+const esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;')
+const btn=(a,t,c='')=>'<button data-a="'+a+'" class="'+c+'">'+t+'</button>'
+const face=i=>'<canvas aria-hidden="true" data-k="'+i+'"></canvas>'+people[i][0]
+function paintAll(){all('canvas').forEach(c=>paint(c,+c.dataset.k))}
+for(const el of all('footer select,#more')){
+ Object.entries(scenes).forEach(([k,v])=>el.add(new Option(v,k)))
+ el.onchange=()=>go(el.value)
+}
+function go(s){if(location.hash==='#'+s)route();else location.hash=s}
+function render(){
+ const trust=tab==='rules',mine=tab==='operator'
+ $('h1').textContent=mine?'我发起的审批':'审批中心';$('nav').hidden=mine
+ $('nav button').textContent=tab==='empty'?'待我审批':'待我审批（3）'
+ all('nav button').forEach((b,i)=>b.setAttribute('aria-pressed',i===(trust?2:tab==='all'?1:0)))
+ $('.tools').hidden=trust;$('#status').hidden=tab==='pending'||tab==='empty'
+ const header=(trust?['数字员工','业务动作','连续原样通过','当前模式','自动执行']:['审批事项','数字员工','等级 / 积分',tab==='pending'?'剩余有效期':'状态','操作']).map(s=>'<span>'+s+'</span>').join('')
+ if(trust){
+ $('#list').innerHTML='<div class="note">同类操作连续 5 次原样通过后，可按门店开启自动执行。关闭后恢复人工确认。</div><div class="entry head rule">'+header+'</div>'+rules.map(([k,a,store,n,on],i)=>'<div class="entry rule"><div class="person">'+face(k)+'</div><div>'+a+'<small>'+store+'</small></div><span>'+n+' 次</span><span class="'+(on?'good':'')+'">'+(on?'L1 自动执行':'L2 人工确认')+'</span><button role="switch" aria-checked="'+on+'" aria-label="'+a+'自动执行" data-a="rule'+i+'"></button></div>').join('')
+ paintAll();return
+ }
+ if(tab==='error'){$('#list').innerHTML='<div class="blank">审批记录加载失败，请重新加载。</div>';return}
+ visible=[]
+ const items=rows.map(([title,k,store,who,c,time,a,copy],i)=>{
+ const state=i<3?'待审批':time
+ if(tab==='empty'||tab==='pending'&&i>=3||mine&&who!=='李运营'||$('#store').selectedIndex&&store!==$('#store').value||$('#status').selectedIndex&&state!==$('#status').value||!(title+copy).includes($('.tools input').value.trim()))return ''
+ visible.push(i)
+ return '<div class="entry"><div><strong>'+title+'</strong><small>'+store+' · '+who+'发起</small></div><div class="person">'+face(k)+'</div><span>L2 · '+c+' 点</span><span class="'+(i===0&&tab==='pending'||i===4?'urgent':i===3?'good':'muted')+'">'+(tab==='pending'?time:state)+'</span>'+btn('open'+i,i<2&&!mine?'立即审批':'查看详情','link')+'</div>'
+ }).join('')
+ $('#list').innerHTML=items?'<div class="entry head">'+header+'</div>'+items:'<div class="blank">'+(tab==='empty'?'当前没有待审批事项':'没有符合条件的审批记录')+'</div>'
+ paintAll()
+}
+function detail(i,m='detail'){
+ idx=i;mode=m;$('#more').value=i===2?'private':i===3?'diff':m==='back'?'detail':m
+ const [title,k,store,who,c,time,a,copy]=rows[i],readonly=tab==='operator'||i===2
+ const pos=visible.indexOf(i)
+ $('[data-a=prev]').disabled=pos<=0;$('[data-a=next]').disabled=pos<0||pos===visible.length-1
+ let html='<small class="muted">'+a+'　·　'+time+'</small><h2>'+title+'</h2><div class="who">'+face(k)+'<span> · '+store+' · '+who+'发起</span></div>'
+ const editing=['edit','blocked'].includes(m)
+ if(!editing)draft=copy
+ if(m==='blocked')draft='全城最低价！'+copy
+ html+='<h3>'+(a==='对外发布内容'?'云栖装饰官方账号 · 公开可见':a)+'</h3>'
+ html+=editing?'<textarea aria-label="修改内容" rows="7">'+esc(draft)+'</textarea><label><input type="checkbox">记住本次修改偏好</label>':'<p>'+copy+'</p>'
+ if(i>=3)html+=i===3?'<h3>改稿对照</h3><del>本周六随时到店。</del><ins>'+copy+'</ins><div class="note">王总已通过 · 按预约时段接待</div>':i===4?'<div class="notice">王总已驳回 · 请先核对回访名单。</div>':''
+ else if(readonly||m==='offline')html+='<div class="notice">'+(m==='offline'?'桌面执行端当前离线，恢复连接后再派发。':i===2?'个人授权仅限发起人本人确认，其他人不能代批。':'当前账号只可查看审批进度。')+'</div>'
+ else{
+ const reject=m==='reject'
+ if(reject)html+='<h3>驳回原因</h3><textarea aria-label="驳回原因" rows="3" placeholder="说明需要调整的内容…"></textarea>'
+ html+='<div id="msg" role="status" class="note '+(m==='blocked'?'urgent':'good')+'">'+(m==='blocked'?'复检未通过 · 请修改「全城最低价」':editing?'提交前将重新检查修改后的内容':reject?'':'已完成发布前合规检查')+'</div><div class="end"><small>L2 人工确认 · 预计 '+c+' 点</small>'+(editing||reject?btn('back','取消'):btn('edit','微调','link')+btn('reject','驳回'))+btn('decide',reject?'确认驳回':editing?'复检并通过':'确认通过','primary')+'</div>'
+ }
+ $('#body').innerHTML=html;paintAll();$('#body').scrollTop=0;if(!panel.open)panel.showModal()
+}
+function requestRule(i){
+ rule=i;$('#content').textContent=rules[i][2]+' · '+people[rules[i][0]][0]+'执行「'+rules[i][1]+'」时将不再等待人工确认，可随时撤回。仅演示。';confirmBox.showModal()
+}
+function route(){
+ panel.close();confirmBox.close()
+ const s=location.hash.slice(1)||'pending'
+ $('#pick').value=$('#more').value=s
+ tab=s==='enable'?'rules':s==='diff'?'all':['rules','all','operator','empty','error'].includes(s)?s:'pending'
+ $('.tools input').value='';$('#store').selectedIndex=$('#status').selectedIndex=0
+ render()
+ if(s==='enable'){rules[0][4]=false;render();requestRule(0)}
+ if(['detail','private','diff','edit','blocked','offline','reject'].includes(s))detail(s==='private'?2:s==='diff'?3:0,s)
+}
+function close(){panel.close();confirmBox.close();history.replaceState(null,'','#'+tab);$('#pick').value=tab}
+all('nav button').forEach((b,i)=>b.onclick=()=>go(['pending','all','rules'][i]))
+$('.tools input').oninput=render
+$('#store').onchange=$('#status').onchange=render
+$('#refresh').onclick=()=>go(tab==='error'?'pending':tab)
+all('dialog').forEach(d=>d.oncancel=e=>{e.preventDefault();close()})
+document.onclick=e=>{
+ const a=e.target.closest('[data-a]')?.dataset.a
+ if(!a)return
+ if(a.startsWith('open'))return detail(+a.slice(4))
+ if(a==='prev'||a==='next')return detail(visible[visible.indexOf(idx)+(a==='prev'?-1:1)])
+ if(a==='close'||a==='cancel')return close()
+ if(a==='edit'||a==='reject'||a==='back')return detail(idx,a)
+ if(a==='decide'){
+ const val=$('#body textarea')?.value.trim()
+ if(val===''){$('#msg').textContent='请先补充内容';return}
+ if(mode!=='reject'&&val?.includes('全城最低价')){$('#msg').className='urgent note';$('#msg').textContent='请修改「全城最低价」后再提交';return}
+ if(val&&mode!=='reject'){const p=document.createElement('p');p.textContent=val;$('#body textarea').replaceWith(p);$('#body label').remove()}
+ if(mode==='reject')$('#body textarea').disabled=true
+ $('#msg').textContent='预览 · '+(mode==='reject'?'已驳回':'已通过')+'，未实际提交';$('#body .end').remove()
+ }
+ if(a.startsWith('rule')){const i=+a.slice(4);if(!rules[i][4])return requestRule(i);rules[i][4]=false;render()}
+ if(a==='enable'){rules[rule][4]=true;close();render()}
+}
+window.onhashchange=route;route()</script>
+<!-- ISC License
+
+Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors 2022.
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ -->
+<link rel="stylesheet" href="merchant-shell.css"><script src="merchant-shell.js"></script></body></html>

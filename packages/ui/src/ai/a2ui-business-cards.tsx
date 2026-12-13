@@ -145,7 +145,7 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
         ? (component.props.steps as Array<{ key: string; label: string; status: 'pending' | 'running' | 'done' | 'error' }>)
         : [];
       return (
-        <LiquidSurfaceFrame state="interactive" title="执行步骤">
+        <LiquidSurfaceFrame state="interactive">
           <StepRail
             label="执行步骤"
             steps={steps.map((s) => ({

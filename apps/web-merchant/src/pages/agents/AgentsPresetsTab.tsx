@@ -1,6 +1,17 @@
 import { OFFICIAL_AI_AGENT_CATALOG, type ConnectorDto } from '@lingshu/shared';
-import { AppIcon, Button, Card, EmptyState, Heading, StatusBadge, Tag, Text } from '@lingshu/ui';
-import { Bot, Sparkles } from 'lucide-react';
+import {
+  AgentCollabStage,
+  AgentMechaAvatar,
+  Button,
+  Card,
+  EmptyState,
+  Heading,
+  StatusBadge,
+  Tag,
+  Text,
+  type AgentCollabStep,
+} from '@lingshu/ui';
+import { Bot } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import type { AgentPresetItemDto, AgentSkillItemDto } from '../../api/agent-api';
 
@@ -10,6 +21,37 @@ interface AgentsPresetsTabProps {
   readonly connectors: readonly ConnectorDto[];
 }
 
+const DEFAULT_COLLAB_STEPS: readonly AgentCollabStep[] = [
+  {
+    id: 'assign',
+    label: '任务分工',
+    activeRole: 'orchestrator',
+    headline: 'AI 经营总管家拆解本周新品推广目标',
+    deliverable: '3 项渠道任务清单与责任数字员工排期',
+  },
+  {
+    id: 'draft',
+    label: '内容撰写',
+    activeRole: 'acquisition',
+    headline: '获客官结合门店知识库撰写种草文案',
+    deliverable: '小红书图文初稿与 3 组高转化标题',
+  },
+  {
+    id: 'review',
+    label: '合规审校',
+    activeRole: 'legal',
+    headline: 'AI 法务官完成广告法违禁词逐句复检',
+    deliverable: '0 风险合规终稿与替换词对照建议',
+  },
+  {
+    id: 'summary',
+    label: '汇总确认',
+    activeRole: 'orchestrator',
+    headline: '总管家在对话流中呈报终稿，一键确认即发布',
+    deliverable: '原位可确认发布卡片与预计曝光归因',
+  },
+];
+
 function isConnectorReady(c: ConnectorDto): boolean {
   return (
     c.status === 'ACTIVE' &&
@@ -18,7 +60,7 @@ function isConnectorReady(c: ConnectorDto): boolean {
   );
 }
 
-/** 商家端「数字员工」Tab（FR-01：3 列卡片网格，仅展示人话职责与协作能力，不暴露 Prompt/灰度等研发字段） */
+/** 商家端「数字员工」Tab（FR-05：总管家机甲协作主视觉 + 浅色机甲角色卡，不暴露 Prompt/灰度等研发字段） */
 export function AgentsPresetsTab({ presets, connectors }: AgentsPresetsTabProps) {
   const navigate = useNavigate();
 
@@ -44,70 +86,91 @@ export function AgentsPresetsTab({ presets, connectors }: AgentsPresetsTabProps)
     );
   }
 
+  const orchestrator = items.find((a) => a.agentCode === 'orchestrator') ?? null;
+  const specialistAgents = orchestrator
+    ? items.filter((a) => a.agentCode !== 'orchestrator')
+    : items;
+
   return (
-    <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-      {items.map((agent) => {
-        const catalogMeta =
-          OFFICIAL_AI_AGENT_CATALOG[agent.agentCode as keyof typeof OFFICIAL_AI_AGENT_CATALOG];
-        const displayName = agent.name || catalogMeta?.name || '数字员工';
-        const description =
-          agent.roleSummary || agent.description || catalogMeta?.summary || '协助处理日常经营与获客任务。';
+    <div className="space-y-5">
+      {orchestrator ? (
+        <AgentCollabStage
+          title={orchestrator.name || 'AI 经营总管家'}
+          description={
+            orchestrator.roleSummary ||
+            orchestrator.description ||
+            '统筹门店日常经营、获客与内容任务，自动编排多位数字员工协作交付。'
+          }
+          primaryActionLabel="找总管家干活"
+          onPrimaryAction={() => void navigate('/workbench?agentCode=orchestrator')}
+          steps={DEFAULT_COLLAB_STEPS}
+        />
+      ) : null}
 
-        return (
-          <Card key={agent.agentCode} className="flex flex-col justify-between gap-4">
-            <div className="space-y-3">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <AppIcon hue="blue" size="md">
-                    <Sparkles className="h-4 w-4" aria-hidden="true" />
-                  </AppIcon>
-                  <div className="min-w-0">
-                    <Heading level={3} size="section" className="truncate">
-                      {displayName}
-                    </Heading>
-                    <Text as="p" size="label" tone="muted" className="truncate" title={description}>
-                      {agent.locked ? '按次雇佣可用' : '已包含在当前套餐'}
-                    </Text>
+      {specialistAgents.length > 0 ? (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {specialistAgents.map((agent) => {
+            const catalogMeta =
+              OFFICIAL_AI_AGENT_CATALOG[agent.agentCode as keyof typeof OFFICIAL_AI_AGENT_CATALOG];
+            const displayName = agent.name || catalogMeta?.name || '数字员工';
+            const description =
+              agent.roleSummary || agent.description || catalogMeta?.summary || '协助处理日常经营与获客任务。';
+
+            return (
+              <Card key={agent.agentCode} className="flex flex-col justify-between gap-4">
+                <div className="space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <AgentMechaAvatar roleCode={agent.agentCode} size="md" />
+                      <div className="min-w-0">
+                        <Heading level={3} size="section" className="truncate">
+                          {displayName}
+                        </Heading>
+                        <Text as="p" size="label" tone="muted" className="truncate" title={description}>
+                          {agent.locked ? '按次雇佣可用' : '已包含在当前套餐'}
+                        </Text>
+                      </div>
+                    </div>
+                    {agent.locked ? (
+                      <StatusBadge tone="orange">按次雇佣</StatusBadge>
+                    ) : (
+                      <StatusBadge tone="green">随时待命</StatusBadge>
+                    )}
                   </div>
-                </div>
-                {agent.locked ? (
-                  <StatusBadge tone="orange">按次雇佣</StatusBadge>
-                ) : (
-                  <StatusBadge tone="green">随时待命</StatusBadge>
-                )}
-              </div>
 
-              <Text as="p" size="body" tone="muted" className="line-clamp-2">
-                {description}
-              </Text>
+                  <Text as="p" size="body" tone="muted" className="line-clamp-2">
+                    {description}
+                  </Text>
 
-              {readyConnectors.length > 0 ? (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {readyConnectors.slice(0, 3).map((c) => (
-                    <Tag key={c.id} tone="gray">
-                      {c.name}
-                    </Tag>
-                  ))}
-                  {readyConnectors.length > 3 ? (
-                    <Tag tone="gray">+{readyConnectors.length - 3}</Tag>
+                  {readyConnectors.length > 0 ? (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {readyConnectors.slice(0, 3).map((c) => (
+                        <Tag key={c.id} tone="gray">
+                          {c.name}
+                        </Tag>
+                      ))}
+                      {readyConnectors.length > 3 ? (
+                        <Tag tone="gray">+{readyConnectors.length - 3}</Tag>
+                      ) : null}
+                    </div>
                   ) : null}
                 </div>
-              ) : null}
-            </div>
 
-            <div className="flex items-center justify-end">
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => void navigate(`/workbench?agentCode=${encodeURIComponent(agent.agentCode)}`)}
-              >
-                找 TA 干活
-              </Button>
-            </div>
-          </Card>
-        );
-      })}
+                <div className="flex items-center justify-end">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => void navigate(`/workbench?agentCode=${encodeURIComponent(agent.agentCode)}`)}
+                  >
+                    找 TA 干活
+                  </Button>
+                </div>
+              </Card>
+            );
+          })}
+        </div>
+      ) : null}
     </div>
   );
 }

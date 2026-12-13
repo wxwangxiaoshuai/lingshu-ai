@@ -113,6 +113,21 @@ describe('tokens.css 对比度（NFR-01）', () => {
     }
   });
 
+  it('浅色机甲语义色全部派生自 --ref-* 且为合法十六进制', () => {
+    for (const name of [
+      'color-mecha-shell',
+      'color-mecha-shell-shade',
+      'color-mecha-rim',
+      'color-mecha-visor',
+      'color-mecha-visor-edge',
+      'color-mecha-glow',
+      'color-mecha-amber',
+      'color-mecha-amber-glow',
+    ]) {
+      expect(color(name)).toMatch(/^#[0-9a-f]{6}$/i);
+    }
+  });
+
   it('零紫粉：所有十六进制色相不落在紫 / 粉区间（hue 255°–345°）', () => {
     const hits: string[] = [];
     const hexes = new Set([...css.matchAll(/#[0-9a-f]{6}/gi)].map((m) => m[0].toLowerCase()));
