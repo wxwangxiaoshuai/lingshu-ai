@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>JEV 轻量裁决模型标准协议与 LLM 兜底引擎 — 技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#sec-arch">设计原则与整体架构</a>
+        <a href="#sec-data">数据结构与兼容迁移</a>
+        <a href="#sec-flow">双层裁决与计费流程</a>
+        <a href="#sec-modules">模块职责与关键决策</a>
+        <a href="#sec-code">变更清单与核心代码</a>
+        <a href="#sec-summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">JEV 轻量裁决模型标准协议与 LLM 兜底引擎</h1>
+          <p class="hero-lead">建立独立模型主类型 <code>jev</code> 与零第三方依赖的双标准 HTTP 协议驱动（vLLM/SGLang <code>/score</code> 与 Jina <code>/classify</code>），在既有同步治理管线上实现「专用小模型校准 → 大模型 <code>logprobs</code> 校准 → 大模型结构化降级」三层无缝自动兜底与管理端三原语闭环验收。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 560 220" width="560" height="220" role="img" aria-label="三层轻量裁决自动兜底架构示意">
+              <rect x="14" y="24" width="146" height="172" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.8" />
+              <text x="87" y="54" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-brand)">Tier 1 · 专用小模型</text>
+              <text x="87" y="78" text-anchor="middle" font-size="11" fill="var(--doc-text)">vLLM / SGLang Score</text>
+              <text x="87" y="96" text-anchor="middle" font-size="11" fill="var(--doc-text)">Jina Classify</text>
+              <rect x="28" y="116" width="118" height="26" rx="6" fill="var(--doc-brand)" fill-opacity="0.12" />
+              <text x="87" y="133" text-anchor="middle" font-size="11" fill="var(--doc-brand)">dedicated_model</text>
+              <text x="87" y="164" text-anchor="middle" font-size="10.5" fill="var(--doc-muted)">calibrated: true</text>
+              <text x="87" y="180" text-anchor="middle" font-size="10.5" fill="var(--doc-muted)">FLAT_UNIT / LLM_TOKEN</text>
+
+              <line x1="162" y1="110" x2="202" y2="110" stroke="var(--doc-muted)" stroke-width="1.6" stroke-dasharray="4 3" />
+              <polygon points="202,110 194,105 194,115" fill="var(--doc-muted)" />
+              <text x="182" y="98" text-anchor="middle" font-size="9.5" fill="var(--doc-muted)">故障/超限</text>
+
+              <rect x="206" y="24" width="148" height="172" rx="10" fill="none" stroke="var(--doc-text)" stroke-opacity="0.45" stroke-width="1.5" />
+              <text x="280" y="54" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">Tier 2 · 大模型校准</text>
+              <text x="280" y="78" text-anchor="middle" font-size="11" fill="var(--doc-text)">首 Token logprobs</text>
+              <text x="280" y="96" text-anchor="middle" font-size="11" fill="var(--doc-text)">强制关闭深度思考</text>
+              <rect x="220" y="116" width="120" height="26" rx="6" fill="var(--doc-text)" fill-opacity="0.08" />
+              <text x="280" y="133" text-anchor="middle" font-size="11" fill="var(--doc-text)">llm_logprobs</text>
+              <text x="280" y="164" text-anchor="middle" font-size="10.5" fill="var(--doc-muted)">calibrated: true</text>
+              <text x="280" y="180" text-anchor="middle" font-size="10.5" fill="var(--doc-muted)">LLM_TOKEN 结算</text>
+
+              <line x1="356" y1="110" x2="396" y2="110" stroke="var(--doc-muted)" stroke-width="1.6" stroke-dasharray="4 3" />
+              <polygon points="396,110 388,105 388,115" fill="var(--doc-muted)" />
+              <text x="376" y="98" text-anchor="middle" font-size="9.5" fill="var(--doc-muted)">节点内降级</text>
+
+              <rect x="400" y="24" width="146" height="172" rx="10" fill="none" stroke="var(--doc-text)" stroke-opacity="0.3" stroke-width="1.4" />
+              <text x="473" y="54" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">Tier 3 · 结构化降级</text>
+              <text x="473" y="78" text-anchor="middle" font-size="11" fill="var(--doc-text)">JSON 自评 + 修复</text>
+              <text x="473" y="96" text-anchor="middle" font-size="11" fill="var(--doc-text)">节点内收敛不穿透</text>
+              <rect x="412" y="116" width="122" height="26" rx="6" fill="var(--doc-text)" fill-opacity="0.06" />
+              <text x="473" y="133" text-anchor="middle" font-size="10" fill="var(--doc-text)">llm_structured_fallback</text>
+              <text x="473" y="164" text-anchor="middle" font-size="10.5" fill="var(--doc-muted)">calibrated: false</text>
+              <text x="473" y="180" text-anchor="middle" font-size="10.5" fill="var(--doc-muted)">置信度封顶 ≤ 8000 bps</text>
+            </svg>
+          </div>
+          <figcaption>三层裁决同链主备与节点内降级不变量（单 prompt 同构契约、整数万分比总和恒为 10000）</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="sec-arch">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>复用优先、零平行管线</strong>：增量扩展 <code>executeSyncWithGovernance</code> 支持 <code>FLAT_UNIT</code> / <code>LLM_TOKEN</code> 双模式计费与候选前置跳过，完整复用现有 <code>guardMode</code> 防递归、Redis 熔断/限流与统一厂商账号能力域覆写。</li>
+            <li><strong>零新增第三方依赖</strong>：双协议驱动基于 Node 24 原生 <code>fetch</code> 与既有 <code>assertSafeUpstreamUrl</code> SSRF 白名单校验实现。</li>
+            <li><strong>强不变量与防误配</strong>：禁止 <code>thinkingMode === 'always_on'</code> 模型勾选或挂载 <code>jev</code> 能力；<code>toggleable</code> 模型兜底时强制关闭思考；逾额预校验与预冻结最前置（余额不足 0 外调）。</li>
+            <li><strong>UI 红线与可访问性</strong>：管理端全部复用 <code>@lingshu/ui</code> 原语（零原生表单控件、零紫色、零硬编码 Hex），列表/详情主行展示人类可读名称。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>五子系统职责边界与依赖关系</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>flowchart TB
+    accTitle: JEV 轻量裁决整体架构图
+    subgraph Admin["apps/web-admin（管理端模型网关）"]
+        UI1["渠道覆写 &amp; 模型资产表单"]
+        UI2["路由策略双层编排 &amp; 节点卡"]
+        UI3["独立 JevPlayground 三原语试跑"]
+        UI4["调用观测详情（引擎层级 + 切换轨）"]
+    end
+    subgraph Api["apps/api（控制面 &amp; BFF）"]
+        Routes["/model-gateway/playground/jev 增强"]
+        Svc["model-gateway.service.ts（always_on 拦截）"]
+    end
+    subgraph Runtime["packages/model-runtime（执行底座）"]
+        JevCap["capabilities/jev.ts（choice/noul/score）"]
+        Planner["core/candidate-planner.ts（透传 thinkingMode）"]
+        Pipe["core/runtime-pipeline.ts（全路径双模式计费 + beforeCandidate + inputGuard）"]
+        Driver["protocols/jev-driver.ts（vLLM Score / Jina Classify）"]
+        Calib["domain/jev-calibrator.ts（归一化 &amp; 温度校准）"]
+        Disc["protocols/unified-discovery.ts（合并覆写域 + jev 主类型锁定）"]
+    end
+    subgraph Base["packages/shared &amp; packages/db"]
+        Shared["SSOT 契约、Manifest 与策略契约校验"]
+        DB["model_invocation_logs.jev_engine_tier + 0022 迁移 + Seed"]
+    end
+    Admin --&gt; Api
+    Api --&gt; Runtime
+    JevCap --&gt; Pipe
+    Pipe --&gt; Planner
+    JevCap --&gt; Driver
+    JevCap --&gt; Calib
+    Runtime --&gt; Base
+    Api --&gt; Base</pre></details>
+          </figure>
+        </section>
+
+        <section id="sec-data">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构与兼容迁移</h2>
+          <p>遵循零物理外键与强制中文 <code>COMMENT</code> 约束，仅对 <code>model_invocation_logs</code> 增量补充 1 个可空观测列，并通过幂等迁移脚本平滑升级存量 <code>compliance.candidate_scorer</code> 策略及其已绑定大模型。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>模型网关相关核心表变更与逻辑关联（无物理外键）</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>erDiagram
+    accTitle: 模型网关核心表变更 ER 图
+    model_assets {
+        text id PK "模型资产主键"
+        text model_key UK "只读模型键 jev.provider.slug"
+        text model_type "主类型：新增 jev"
+        jsonb capabilities "能力标签：新增 jev"
+        text thinking_mode "思考模式：always_on 禁选 jev"
+        jsonb config_json "规格配置：JevModelConfigSchema"
+    }
+    model_routing_profiles {
+        text id PK "路由策略主键"
+        text profile_key UK "新增系统策略 jev.default"
+        jsonb required_capabilities "compliance.candidate_scorer 升级为 jev"
+        jsonb fixed_chain_json "有序主备链：专用模型置顶 + LLM 兜底"
+    }
+    model_invocation_logs {
+        text id PK "调用日志主键"
+        text tenant_id "租户隔离键"
+        text model_key "实际命中模型键"
+        boolean jev_calibrated "是否概率校准"
+        text jev_engine_tier "新增：dedicated_model / llm_logprobs / llm_structured_fallback"
+        jsonb fallback_trace_json "路由尝试轨（含 SKIPPED_CAPABILITY_LIMIT）"
+    }
+    model_routing_profiles ||--o{ model_assets : "fixed_chain_json 逻辑引用"
+    model_invocation_logs }o--|| model_assets : "model_key 逻辑关联"</pre></details>
+          </figure>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>配置 / 枚举结构</th>
+                  <th>字段 / 取值</th>
+                  <th>范围与默认规则</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>JevModelConfigSchema</code></td>
+                  <td><code>maxInputTokens</code> / <code>maxLabelsPerCall</code></td>
+                  <td><code>128..131072</code>（默认 8192）/ <code>2..64</code>（默认 26）</td>
+                </tr>
+                <tr>
+                  <td><code>JevModelConfigSchema</code></td>
+                  <td><code>calibrationTemperatureBps</code> / <code>scoreNormalization</code></td>
+                  <td><code>1000..50000</code>（默认 10000）/ <code>auto | sigmoid | probability</code>（默认 <code>auto</code>）</td>
+                </tr>
+                <tr>
+                  <td><code>ModelWireProtocol</code></td>
+                  <td><code>jev_vllm_score</code> / <code>jev_jina_classify</code></td>
+                  <td><code>serviceType: 'jev'</code>，<code>allowedModelTypes: ['jev']</code>；前者免密且支持 <code>/models</code> 发现</td>
+                </tr>
+                <tr>
+                  <td><code>JevEngineTier</code></td>
+                  <td><code>dedicated_model</code> / <code>llm_logprobs</code> / <code>llm_structured_fallback</code></td>
+                  <td>展示名：专用模型校准 / 大模型概率校准 / 大模型结构化降级</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>双层裁决与计费流程</h2>
+          <p>所有 <code>jev.choice</code> / <code>jev.noul</code> / <code>jev.score</code> 均以单 <code>prompt</code> 进入统一调度：余额预冻结最前置（0 次外调拦截余额不足），独立 <code>inputGuardChecked</code> 标志确保免 Hold 场景（如 <code>PLATFORM_ABSORBED</code>）同样执行输入合规检查；专用模型选项数超 <code>maxLabelsPerCall</code> 时在 <code>beforeCandidate</code> 阶段无损跳过且不计熔断，全链跳过稳定返回 422；所有计费分支（收费、平台试跑 <code>COST_ONLY</code>、聚合子调用与失败兜底）统一按候选实际 <code>meterMode</code>（<code>FLAT_UNIT</code> / <code>LLM_TOKEN</code>）核算。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>双层裁决主链路、能力上限顺延与跨模式计费时序</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>sequenceDiagram
+    accTitle: JEV 双层裁决与计费时序图
+    autonumber
+    participant Caller as 调用方 / 试跑
+    participant Jev as capabilities/jev.ts
+    participant Pipe as executeSyncWithGovernance
+    participant Bill as ModelBillingPort
+    participant Driver as protocols/jev-driver.ts
+    participant LLM as ProtocolExecutor
+
+    Caller-&gt;&gt;Jev: choice / noul / score (单 prompt)
+    Jev-&gt;&gt;Jev: 校验选项数 2..26，非法直接 422
+    Jev-&gt;&gt;Pipe: 解析候选链（透传 thinkingMode） + 限流 lease
+    loop 遍历有序候选链
+        Pipe-&gt;&gt;Jev: beforeCandidate(candidate)
+        alt 专用模型且选项数 &gt; maxLabelsPerCall
+            Pipe-&gt;&gt;Pipe: 记 SKIPPED_CAPABILITY_LIMIT（不计熔断、不建 Hold）；若无前序错误则记 422
+        else 大模型且 thinkingMode === always_on
+            Pipe--&gt;&gt;Caller: 拦截返回 422
+        end
+        Pipe-&gt;&gt;Bill: 查当前候选 meterMode；收费路径切模型先 forceCancel 旧 Hold 再按新 mode 建 Hold（最前置）
+        Note over Pipe: 首次外调前按独立标志执行 inputGuard（覆盖免 Hold 场景，bypass_for_compliance 跳过）
+        alt candidate.modelType === jev
+            Jev-&gt;&gt;Driver: POST /score 或 /classify
+            Driver--&gt;&gt;Jev: rawScores + inputTokens（失败则记熔断切下一候选）
+            Jev-&gt;&gt;Jev: calibrateFromRawScores -&gt; dedicated_model
+        else candidate.modelType === llm
+            Jev-&gt;&gt;LLM: 强制 enableThinking=false，优先 logprobs
+            Note over Jev,LLM: 命中返回 llm_logprobs；缺失则节点内降级 llm_structured_fallback（&lt;= 8000 bps）
+        end
+    end
+    Pipe-&gt;&gt;Bill: 按实际成功节点 mode (FLAT_UNIT/LLM_TOKEN) settleCommit
+    Pipe-&gt;&gt;Pipe: 异步写入 model_invocation_logs（含 jev_engine_tier）
+    Pipe--&gt;&gt;Caller: 返回同构结果 + engineTier + attempts</pre></details>
+          </figure>
+        </section>
+
+        <section id="sec-modules">
+          <h2><span data-icon="module" aria-hidden="true"></span>模块职责与关键决策</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>关键取舍</th>
+                  <th>选定方案与依据</th>
+                  <th>被淘汰备选与原因</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>双模式计费与跳过挂点</td>
+                  <td>增量扩展 <code>executeSyncWithGovernance</code>（可选 <code>beforeCandidate</code> 与 <code>resolveBillingUsage</code>）</td>
+                  <td>切去 <code>modality-pipeline</code> 需重复搬运 <code>guardMode</code> 与 <code>ModelExecutionMeta</code>，增加维护分叉</td>
+                </tr>
+                <tr>
+                  <td>超 <code>maxLabelsPerCall</code> 顺延</td>
+                  <td>在 <code>beforeCandidate</code>（建 Hold 前）检查并返回 <code>SKIPPED_CAPABILITY_LIMIT</code>，不计熔断</td>
+                  <td>在 <code>executeAttempt</code> 抛异常会徒增一次无意义 Hold/Release 往返</td>
+                </tr>
+                <tr>
+                  <td><code>score</code> 自定义有序标尺</td>
+                  <td><code>JevScoreRequest</code> 新增可选 <code>criteria</code>（2..26 档），第 <code>i</code> 档线性映射 <code>round(i/(N-1)*10000)</code></td>
+                  <td>允许手配每档权重超出当前需求且引入表单校验复杂度</td>
+                </tr>
+                <tr>
+                  <td><code>/models</code> 自动发现主类型</td>
+                  <td><code>serviceType === 'jev'</code> 时强制锁定 <code>modelType = 'jev'</code>，跳过名称关键词启发式</td>
+                  <td>开源 <code>bge-reranker-*</code> 同时用于重排与裁决，按名称正则无法区分</td>
+                </tr>
+                <tr>
+                  <td>管理端三原语试跑视图</td>
+                  <td>抽离独立组件 <code>playground/JevPlayground.tsx</code>，供 <code>jev</code> 与 <code>llm</code> 共用</td>
+                  <td>继续堆砌在千行 <code>ModelPlaygroundDrawer.tsx</code> 中导致高耦合</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更清单与核心代码</h2>
+          <pre><code class="language-diff">! packages/shared/src/model-runtime.ts                      # 新增 jev 类型/能力/双协议/配置 Schema/引擎层级/jev.default
+! packages/shared/src/model-policy-contract.ts              # 策略契约与候选筛选双重拦截 always_on 思考模型
++ packages/db/migrations/0022_model_runtime_jev_dedicated_protocols.sql # jev_engine_tier 列 + compliance.candidate_scorer 幂等迁移
+! packages/db/src/schema/model-runtime.ts                   # modelInvocationLogs 新增 jevEngineTier
+! packages/db/src/repositories/model-runtime.repository.ts  # 观测日志写入与查询同步 jevEngineTier
+! packages/db/src/seeds/model-runtime.seed.ts               # 新增 jev.default 系统策略，升级 compliance.candidate_scorer
++ packages/model-runtime/src/protocols/jev-driver.ts        # 零依赖 vLLM /score 与 Jina /classify（含 Top-1 兼容）HTTP 驱动
+! packages/model-runtime/src/domain/jev-calibrator.ts       # 新增 calibrateFromRawScores（auto/sigmoid/probability + 温度校准）
+! packages/model-runtime/src/types.ts                       # ResolvedModelCandidate 新增 thinkingMode；JEV 结果补充 engineTier
+! packages/model-runtime/src/core/candidate-planner.ts      # buildAvailableCandidates 透传 asset.thinkingMode
+! packages/model-runtime/src/core/runtime-pipeline.ts       # 全计费分支适配 FLAT_UNIT/LLM_TOKEN、beforeCandidate 422 兜底与 inputGuardChecked
+! packages/model-runtime/src/capabilities/jev.ts            # 重构 choice/noul/score 双层执行、关思考与自定义 criteria
+! packages/model-runtime/src/protocols/unified-discovery.ts # 内置厂商合并 capabilityOverrides 覆写域 + jev 协议主类型锁定
+! apps/api/src/modules/model-gateway/model-gateway.service.ts # 控制面阻断 always_on 模型勾选 jev 能力
+! apps/api/src/modules/model-gateway/model-gateway.routes.ts  # /playground/jev 放宽至 26 项并支持 description/criteria
++ apps/web-admin/src/pages/llm-gateway/playground/JevPlayground.tsx # 三原语在线试跑独立组件（零原生控件、零紫色）
+! apps/web-admin/src/pages/llm-gateway/*.tsx                # 渠道覆写、模型表单、策略双层节点卡、试跑抽屉与调用详情抽屉</code></pre>
+
+          <div data-tabs>
+            <div data-tab="校准纯函数（拟议代码）">
+              <pre><code class="language-ts">// packages/model-runtime/src/domain/jev-calibrator.ts（设计示意）
+export function calibrateFromRawScores&lt;K extends string&gt;(
+  keys: readonly K[],
+  rawScores: readonly number[],
+  options?: { readonly normalization?: JevScoreNormalization; readonly temperatureBps?: number },
+): CalibratedDistribution {
+  const mode = options?.normalization ?? 'auto';
+  const temp = Math.max(0.1, (options?.temperatureBps ?? 10_000) / 10_000);
+  const allInUnit = rawScores.every((v) =&gt; Number.isFinite(v) &amp;&amp; v &gt;= 0 &amp;&amp; v &lt;= 1);
+  const effective = mode === 'auto' ? (allInUnit ? 'probability' : 'sigmoid') : mode;
+
+  const base = effective === 'probability'
+    ? rawScores.map((v) =&gt; Math.max(0, v))
+    : rawScores.map((x) =&gt; 1 / (1 + Math.exp(-Math.max(-40, Math.min(40, x)))));
+
+  const baseSum = base.reduce((a, b) =&gt; a + b, 0);
+  let weights: number[];
+  if (baseSum &lt;= 0) {
+    weights = keys.map(() =&gt; 1);
+  } else if (Math.abs(temp - 1.0) &lt; 1e-6) {
+    weights = base;
+  } else {
+    const logScaled = base.map((p) =&gt; Math.log(Math.max(p / baseSum, 1e-12)) / temp);
+    const maxL = Math.max(...logScaled);
+    weights = logScaled.map((v) =&gt; Math.exp(v - maxL));
+  }
+
+  const wSum = weights.reduce((a, b) =&gt; a + b, 0);
+  const bpsList = weights.map((w) =&gt; Math.max(0, Math.floor((w / wSum) * 10_000)));
+  let winnerIdx = 0;
+  for (let i = 1; i &lt; weights.length; i++) {
+    if (weights[i]! &gt; weights[winnerIdx]!) winnerIdx = i;
+  }
+  const assigned = bpsList.reduce((a, b) =&gt; a + b, 0);
+  bpsList[winnerIdx] = bpsList[winnerIdx]! + (10_000 - assigned); // 严格守恒 === 10000
+
+  const probabilities: Record&lt;string, number&gt; = {};
+  keys.forEach((k, idx) =&gt; { probabilities[k] = bpsList[idx]!; });
+  return { probabilities, winnerKey: keys[winnerIdx]!, confidenceBps: bpsList[winnerIdx]!, calibrated: true };
+}</code></pre>
+            </div>
+            <div data-tab="双协议驱动（拟议代码）">
+              <pre><code class="language-ts">// packages/model-runtime/src/protocols/jev-driver.ts（设计示意）
+// 1. jev_vllm_score: POST {baseUrl}/score -&gt; { model, text_1: queryText, text_2: candidateLabels }
+//    按 data[].index 显式对齐 candidateLabels 顺序，提取 score 与 usage.prompt_tokens
+// 2. jev_jina_classify: POST {baseUrl}/classify -&gt; { model, input: [queryText], labels: candidateLabels }
+//    优先读取 data[0].predictions[]；若网关仅返回 Top-1 (prediction + score)，
+//    按胜出项 clamp(score, 0, 1) 与其余项均分剩余概率构造完整分布
+// 3. HTTP 429 / 5xx / 401 / 403 / 超时 / 响应结构非法 -&gt; retryable MODEL_PROVIDER_UNAVAILABLE（触发切链与熔断）
+//    HTTP 400 / 422 -&gt; 不可重试 VALIDATION_FAILED</code></pre>
+            </div>
+            <div data-tab="治理管线与发现（拟议代码）">
+              <pre><code class="language-ts">// packages/model-runtime/src/core/runtime-pipeline.ts &amp; unified-discovery.ts（设计示意）
+// 1. candidate-planner.ts 透传 thinkingMode: asset.thinkingMode -&gt; ResolvedModelCandidate.thinkingMode
+// 2. runtime-pipeline.ts 候选循环核心顺序：
+//    beforeCandidate(candidate) -&gt; skip 时仅在 !lastError 时记录 422 VALIDATION_FAILED
+//    getActiveMeterPolicy(candidate.modelKey) -&gt; 获取实际 candidateMeterMode（含 PLATFORM_TENANT_ID）
+//    收费路径按 candidateMeterMode 切链释放/重建 Hold（ActiveHoldState 记录 meterMode）
+//    独立 inputGuardChecked 标志在首次 executeAttempt 前执行一次 inputGuard（覆盖免 Hold 场景）
+//    COST_ONLY / AGGREGATED_SUB_CALL / CREDIT_HOLD_COMMIT / cleanupUnsettledHold 全分支使用 MeteringUsageInput
+// 3. unified-discovery.ts：
+//    内置厂商 vendorDomains 合并 account.capabilityOverrides 中含 protocol 的域（如 jev），
+//    domainSupportsDiscovery 优先读 override.protocol 的 Manifest，且循环内取 provider.protocol 锁定 modelType='jev'</code></pre>
+            </div>
+            <div data-tab="0022 兼容迁移（拟议 SQL）">
+              <pre><code class="language-sql">-- packages/db/migrations/0022_model_runtime_jev_dedicated_protocols.sql（设计示意）
+ALTER TABLE model_invocation_logs ADD COLUMN IF NOT EXISTS jev_engine_tier text;
+COMMENT ON COLUMN model_invocation_logs.jev_engine_tier IS
+  '轻量裁决实际命中的引擎层级：dedicated_model / llm_logprobs / llm_structured_fallback';
+
+UPDATE model_assets AS a
+SET capabilities = a.capabilities || '["jev"]'::jsonb, updated_at = NOW()
+WHERE a.deleted_at IS NULL
+  AND a.model_type = 'llm' AND a.thinking_mode &lt;&gt; 'always_on'
+  AND NOT (a.capabilities ? 'jev')
+  AND a.model_key IN (
+    SELECT jsonb_array_elements_text(p.fixed_chain_json)
+    FROM model_routing_profiles AS p
+    WHERE p.profile_key = 'compliance.candidate_scorer' AND p.deleted_at IS NULL
+  );
+
+UPDATE model_routing_profiles
+SET required_capabilities = '["jev"]'::jsonb, modality_policy_json = NULL, updated_at = NOW()
+WHERE profile_key = 'compliance.candidate_scorer' AND deleted_at IS NULL
+  AND required_capabilities &lt;&gt; '["jev"]'::jsonb;</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="sec-summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案在不引入第三方依赖、不另起平行执行管线、不破坏现有业务调用签名的前提下，通过「SSOT 契约扩充 + 零依赖双协议驱动 + 同步治理管线全路径双模式计费与前置跳过扩展 + 0022 幂等兼容迁移 + 独立三原语试跑视图」五层闭环，完整落地了专用轻量裁决模型接入与 LLM 两级自动兜底能力。首轮评审指出的 <code>thinkingMode</code> 透传、全计费分支 <code>FLAT_UNIT</code> 适配、全链超限 422 兜底与 <code>inputGuard</code> 防漏检、内置厂商覆写域自动发现等 P0/P1 缺陷均已修订收口。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

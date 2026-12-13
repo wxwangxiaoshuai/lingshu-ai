@@ -69,6 +69,7 @@ const MODEL_ID_PLACEHOLDERS: Record<ModelType, string> = {
   asr: '如 paraformer-v2 / whisper-1 / faster-whisper-large-v3…',
   tts: '如 cosyvoice-v3-flash / qwen3-tts-flash / tts-1…',
   realtime_voice: '如 qwen-omni-realtime / gpt-4o-realtime…',
+  jev: '如 bge-reranker-v2-m3 / jina-embeddings-v3…',
 };
 
 const MODEL_NAME_PLACEHOLDERS: Record<ModelType, string> = {
@@ -82,6 +83,7 @@ const MODEL_NAME_PLACEHOLDERS: Record<ModelType, string> = {
   asr: '如 千问 Paraformer 语音转写…',
   tts: '如 千问 Qwen-TTS 语音合成…',
   realtime_voice: '如 实时语音对话（预留）…',
+  jev: '如 BGE 轻量裁决小模型 / Jina 分类模型…',
 };
 
 const BPS_KEYS_BY_FIELD: Record<string, ReadonlyArray<{ readonly key: string; readonly label: string }>> = {
@@ -185,6 +187,7 @@ const LLM_ADVANCED_CAPS: readonly { readonly cap: ModelCapability; readonly desc
   { cap: 'logprobs', desc: '置信度打分与校准（JEV）' },
   { cap: 'ocr', desc: '视觉大模型兜底文档解析' },
   { cap: 'moderation', desc: '视觉大模型兜底内容安全复检' },
+  { cap: 'jev', desc: '作为轻量裁决路由的兜底大模型' },
 ];
 
 const THINKING_MODE_OPTIONS: readonly { readonly value: ThinkingMode; readonly label: string }[] = [
@@ -203,8 +206,11 @@ function resolveAllowedModelTypesForProvider(
     return p ? MODEL_PROTOCOL_MANIFEST[p].allowedModelTypes : MODEL_TYPES;
   }
   const domains = catalog?.[provider.preset]?.domains;
+  const overrideDomains = Object.entries(provider.capabilityOverrides ?? {})
+    .filter(([, cfg]) => Boolean(cfg?.protocol))
+    .map(([d]) => d as ModelType);
   if (!domains) return MODEL_TYPES;
-  const list = Object.keys(domains) as ModelType[];
+  const list = Array.from(new Set<ModelType>([...(Object.keys(domains) as ModelType[]), ...overrideDomains]));
   return list.length > 0 ? list : MODEL_TYPES;
 }
 
@@ -365,7 +371,11 @@ export function ModelAssetFormDrawer(props: ModelAssetFormDrawerProps) {
   function handleThinkingModeChange(next: ThinkingMode) {
     setThinkingMode(next);
     if (modelType === 'llm') {
-      setCaps((prev) => normalizeLlmCapabilitiesWithThinking(prev, next));
+      setCaps((prev) => {
+        const normalized = normalizeLlmCapabilitiesWithThinking(prev, next);
+        // BR-03：切换为始终思考时自动剔除轻量裁决能力
+        return next === 'always_on' ? normalized.filter((c) => c !== 'jev') : normalized;
+      });
     }
   }
 
@@ -734,20 +744,24 @@ export function ModelAssetFormDrawer(props: ModelAssetFormDrawerProps) {
                   进阶与兜底能力
                 </Text>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {LLM_ADVANCED_CAPS.map(({ cap, desc }) => (
-                    <div key={cap} className="space-y-0.5">
-                      <Checkbox
-                        checked={caps.includes(cap)}
-                        onCheckedChange={(checked) => toggleCap(cap, Boolean(checked))}
-                        label={MODEL_CAPABILITY_LABELS[cap]}
-                      />
-                      <div className="pl-6">
-                        <Text size="label" tone="muted">
-                          {desc}
-                        </Text>
+                  {LLM_ADVANCED_CAPS.map(({ cap, desc }) => {
+                    const isJevBlocked = cap === 'jev' && thinkingMode === 'always_on';
+                    return (
+                      <div key={cap} className="space-y-0.5">
+                        <Checkbox
+                          checked={isJevBlocked ? false : caps.includes(cap)}
+                          disabled={isJevBlocked}
+                          onCheckedChange={(checked) => toggleCap(cap, Boolean(checked))}
+                          label={MODEL_CAPABILITY_LABELS[cap]}
+                        />
+                        <div className="pl-6">
+                          <Text size="label" tone="muted">
+                            {isJevBlocked ? '始终开启深度思考的模型不可勾选轻量裁决' : desc}
+                          </Text>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             </>

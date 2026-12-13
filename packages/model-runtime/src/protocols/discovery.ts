@@ -43,7 +43,8 @@ export function buildProbeEndpoint(provider: DecryptedProviderConfig): { url: st
     provider.protocol === 'rerank_standard' ||
     provider.protocol === 'dashscope_rerank' ||
     provider.protocol === 'ocr_cloud_aliyun' ||
-    provider.protocol === 'moderation_standard'
+    provider.protocol === 'moderation_standard' ||
+    provider.protocol === 'jev_jina_classify'
   ) {
     return { url: base, headers };
   }

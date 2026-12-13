@@ -28,6 +28,7 @@ import { createHttpImageDriver, type ImageProtocolDriver } from './protocols/ima
 import { createHttpVideoDriver, type VideoProtocolDriver } from './protocols/video-driver.js';
 import { createHttpAsrDriver, type AsrProtocolDriver } from './protocols/asr-driver.js';
 import { createHttpTtsDriver, type TtsProtocolDriver } from './protocols/tts-driver.js';
+import { createHttpJevDriver, type JevProtocolDriver } from './protocols/jev-driver.js';
 import { discoverVendorModels, probeProviderConnection } from './protocols/discovery.js';
 import { getOpenCatalog } from './protocols/open-catalog.js';
 import { discoverUnifiedProviderModels, probeUnifiedProviderConnection } from './protocols/unified-discovery.js';
@@ -77,6 +78,7 @@ export * from './protocols/image-driver.js';
 export * from './protocols/video-driver.js';
 export * from './protocols/asr-driver.js';
 export * from './protocols/tts-driver.js';
+export * from './protocols/jev-driver.js';
 export * from './capabilities/embedding.js';
 export * from './capabilities/rerank.js';
 export * from './capabilities/ocr.js';
@@ -122,6 +124,7 @@ export interface CreateModelRuntimeDeps {
   readonly videoDriver?: VideoProtocolDriver;
   readonly asrDriver?: AsrProtocolDriver;
   readonly ttsDriver?: TtsProtocolDriver;
+  readonly jevDriver?: JevProtocolDriver;
   readonly l1TtlMs?: number;
   readonly openCatalogPrimaryUrl?: string;
   readonly openCatalogMirrorUrl?: string;
@@ -158,6 +161,7 @@ export function createModelRuntime(deps: CreateModelRuntimeDeps): ModelRuntimeIn
   const videoDriver = deps.videoDriver ?? createHttpVideoDriver();
   const asrDriver = deps.asrDriver ?? createHttpAsrDriver({ ssrfOptions: deps.ssrfOptions });
   const ttsDriver = deps.ttsDriver ?? createHttpTtsDriver({ ssrfOptions: deps.ssrfOptions });
+  const jevDriver = deps.jevDriver ?? createHttpJevDriver({ ssrfOptions: deps.ssrfOptions });
 
   const pipelineDeps = {
     db: deps.db,
@@ -290,7 +294,7 @@ export function createModelRuntime(deps: CreateModelRuntimeDeps): ModelRuntimeIn
 
   const client: ModelRuntimeClient = {
     chat: createChatCapability(pipelineDeps, executor),
-    jev: createJevCapability(pipelineDeps, executor),
+    jev: createJevCapability(pipelineDeps, executor, jevDriver),
     embedding: createEmbeddingCapability(pipelineDeps, embeddingDriver),
     rerank: createRerankCapability(pipelineDeps, rerankDriver),
     ocr: createOcrCapability(pipelineDeps, ocrDriver),

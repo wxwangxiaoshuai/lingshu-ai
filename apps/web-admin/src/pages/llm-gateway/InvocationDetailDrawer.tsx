@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  JEV_ENGINE_TIER_LABELS,
   MODEL_BILLING_MODE_LABELS,
   MODEL_PROTOCOL_LABELS,
   PARENT_BIZ_KEY_LABELS,
@@ -56,17 +57,20 @@ export function InvocationDetailDrawer({
       .finally(() => setLoading(false));
   }, [invocationId]);
 
-  const railSteps = (detail?.fallbackTraceJson ?? []).map((t) => ({
-    id: `${t.attempt}_${t.modelKey}`,
-    label: `第 ${t.attempt} 次尝试 · ${formatModelDisplayName(t.modelKey)}`,
-    detail: t.reason ?? (t.latencyMs !== undefined ? `耗时 ${t.latencyMs} ms` : t.status),
-    status:
-      t.status === 'SUCCEEDED'
-        ? ('complete' as const)
-        : t.status === 'FAILED'
-          ? ('blocked' as const)
-          : ('pending' as const),
-  }));
+  const railSteps = (detail?.fallbackTraceJson ?? []).map((t) => {
+    const protoLabel = t.protocol ? ` · ${MODEL_PROTOCOL_LABELS[t.protocol]}` : '';
+    return {
+      id: `${t.attempt}_${t.modelKey}`,
+      label: `第 ${t.attempt} 次尝试 · ${formatModelDisplayName(t.modelKey)}${protoLabel}`,
+      detail: t.reason ?? (t.latencyMs !== undefined ? `耗时 ${t.latencyMs} ms` : t.status),
+      status:
+        t.status === 'SUCCEEDED'
+          ? ('complete' as const)
+          : t.status === 'FAILED'
+            ? ('blocked' as const)
+            : ('pending' as const),
+    };
+  });
   // 直连单模型且未发生多候选切换时，不展示「路由尝试与故障切换轨」以免误解
   const showRoutingRail = Boolean(detail && (detail.callMode === 'profile' || railSteps.length > 1) && railSteps.length > 0);
   const directFailureReason =
@@ -118,6 +122,19 @@ export function InvocationDetailDrawer({
               {detail.jevCalibrated !== null ? (
                 <Tag tone={detail.jevCalibrated ? 'green' : 'orange'}>
                   {detail.jevCalibrated ? '概率已校准' : '降级自评（未校准）'}
+                </Tag>
+              ) : null}
+              {detail.jevEngineTier ? (
+                <Tag
+                  tone={
+                    detail.jevEngineTier === 'dedicated_model'
+                      ? 'green'
+                      : detail.jevEngineTier === 'llm_logprobs'
+                        ? 'blue'
+                        : 'orange'
+                  }
+                >
+                  {JEV_ENGINE_TIER_LABELS[detail.jevEngineTier]}
                 </Tag>
               ) : null}
             </div>

@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>模型网关 · 轻量裁决全链路配置与试跑原型 — 灵枢 AI 管理端</title>
+  <link rel="stylesheet" href="../../../_ui/base.css" />
+  <style>
+    body { padding-bottom: 52px; }
+    .shell { display: grid; grid-template-columns: 232px 1fr; min-height: 100vh; }
+    .sidebar { background: var(--surface); border-right: 1px solid var(--hairline); padding: 14px 12px; display: flex; flex-direction: column; gap: 16px; }
+    .brand { display: flex; align-items: center; gap: 8px; padding: 4px 8px; font-weight: 600; font-size: 15px; }
+    .brand-dot { width: 22px; height: 22px; border-radius: 6px; background: var(--brand); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; }
+    .nav-group { display: grid; gap: 2px; }
+    .nav-title { font-size: 11px; color: var(--subtle); padding: 4px 10px; }
+    .nav-item { display: flex; align-items: center; height: 32px; padding: 0 10px; border-radius: var(--r-md); color: var(--content); text-decoration: none; font-size: 13px; }
+    .nav-item:hover { background: var(--surface-hover); }
+    .nav-item.active { background: var(--brand-subtle); color: var(--brand-action); font-weight: 500; }
+    .main { display: flex; flex-direction: column; min-width: 0; }
+    .topbar { height: 48px; background: var(--surface); border-bottom: 1px solid var(--hairline); padding: 0 24px; display: flex; align-items: center; justify-content: space-between; }
+    .workspace { padding: 20px 24px; display: grid; gap: 16px; }
+    .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--outline); }
+    .tab { padding: 8px 14px; font-size: 13px; color: var(--muted); border: 0; background: transparent; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+    .tab.active { color: var(--brand-action); border-bottom-color: var(--brand); font-weight: 500; }
+    .card-hd { padding: 14px 16px; border-bottom: 1px solid var(--hairline); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .card-bd { padding: 16px; }
+    .seg { display: inline-flex; background: var(--surface-subtle); padding: 2px; border-radius: var(--r-md); gap: 2px; }
+    .seg button { height: 28px; padding: 0 12px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); font-size: 13px; cursor: pointer; }
+    .seg button.active { background: var(--surface); color: var(--brand-action); font-weight: 500; box-shadow: 0 0 0 1px rgba(26,102,255,.22), var(--shadow-1); }
+    .drawer.w640 { width: min(640px, 100vw); }
+    .drawer.w720 { width: min(720px, 100vw); }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .section { border: 1px solid var(--hairline); border-radius: var(--r-lg); padding: 14px; background: var(--workspace); display: grid; gap: 12px; }
+    .section-white { background: var(--surface); border: 1px solid var(--outline); border-radius: var(--r-lg); padding: 14px; display: grid; gap: 10px; }
+    .node-card { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--outline); border-radius: var(--r-lg); }
+    .node-index { width: 22px; height: 22px; border-radius: 50%; background: var(--brand-subtle); color: var(--brand-action); font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .bar-track { height: 8px; border-radius: 4px; background: var(--surface-subtle); overflow: hidden; }
+    .bar-fill { height: 100%; background: var(--brand); border-radius: 4px; transition: width .2s ease; }
+    .bar-fill.ok { background: var(--success); }
+    .bar-fill.warn { background: var(--warning); }
+    .prob-row { display: grid; grid-template-columns: 140px 1fr 56px; align-items: center; gap: 10px; font-size: 13px; }
+    .rail { display: grid; gap: 10px; padding-left: 10px; border-left: 2px solid var(--outline); margin-left: 6px; }
+    .rail-item { position: relative; padding-left: 14px; }
+    .rail-dot { position: absolute; left: -17px; top: 5px; width: 10px; height: 10px; border-radius: 50%; background: var(--disabled); border: 2px solid var(--surface); }
+    .rail-dot.ok { background: var(--success); }
+    .rail-dot.bad { background: var(--danger-solid); }
+    .opt-row { display: grid; grid-template-columns: 96px 1fr 1fr auto; gap: 8px; align-items: center; }
+    .summary-bar { display: flex; flex-wrap: wrap; gap: 14px; padding: 10px 12px; border-radius: var(--r-lg); background: var(--workspace); border: 1px solid var(--hairline); font-size: 12px; color: var(--muted); }
+    .summary-bar strong { color: var(--content); font-weight: 600; }
+    .callout { padding: 10px 12px; border-radius: var(--r-lg); border: 1px solid var(--outline); background: var(--surface); display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; }
+    .callout.warn { border-color: #f3c892; background: var(--warning-bg); color: var(--warning); }
+    .callout.bad { border-color: #f4b4b2; background: var(--danger-bg); color: var(--danger); }
+    .callout.info { border-color: #bcd3ff; background: var(--brand-subtle); color: var(--brand-action); }
+    .skeleton { height: 96px; border-radius: var(--r-lg); background: linear-gradient(90deg, #eff0f1 25%, #f8fafd 50%, #eff0f1 75%); background-size: 200% 100%; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip-btn { height: 26px; padding: 0 10px; border-radius: 13px; border: 1px solid var(--outline); background: var(--surface); color: var(--muted); font-size: 12px; cursor: pointer; }
+    .chip-btn:hover { border-color: var(--brand); color: var(--brand-action); background: var(--brand-subtle); }
+  </style>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar" aria-label="管理端主导航">
+    <div class="brand"><span class="brand-dot" aria-hidden="true">灵</span><span>灵枢管理台</span></div>
+    <div class="nav-group">
+      <a class="nav-item" href="javascript:void(0)">系统概览</a>
+    </div>
+    <div class="nav-group">
+      <div class="nav-title">租户与客户</div>
+      <a class="nav-item" href="javascript:void(0)">商家管理</a>
+      <a class="nav-item" href="javascript:void(0)">企业认证</a>
+      <a class="nav-item" href="javascript:void(0)">订阅与计费</a>
+    </div>
+    <div class="nav-group">
+      <div class="nav-title">AI 能力与运行</div>
+      <a class="nav-item active" href="javascript:void(0)">模型网关</a>
+      <a class="nav-item" href="javascript:void(0)">Agent 模板库</a>
+      <a class="nav-item" href="javascript:void(0)">任务与队列</a>
+    </div>
+    <div class="nav-group">
+      <div class="nav-title">运营与风控</div>
+      <a class="nav-item" href="javascript:void(0)">合规与风控</a>
+      <a class="nav-item" href="javascript:void(0)">审计日志</a>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <h1 class="h2">模型网关</h1>
+      <span class="label">平台运营 · 模型资产、路由策略与调用观测</span>
+    </header>
+
+    <div class="workspace">
+      <div class="tabs" role="tablist">
+        <button class="tab" type="button" onclick="openDrawer('asset')">渠道与模型</button>
+        <button class="tab active" type="button" onclick="openDrawer('profile')">路由策略</button>
+        <button class="tab" type="button" onclick="openDrawer('invocation')">调用观测</button>
+      </div>
+
+      <!-- 路由策略列表（主行可读名称 + 次行等宽 ID，操作列文字按钮） -->
+      <section class="canvas-card">
+        <div class="card-hd">
+          <div>
+            <div class="h2">轻量裁决相关策略</div>
+            <div class="label">支持「专用轻量裁决模型主用 → 兜底大模型」同链编排，故障时自动切换</div>
+          </div>
+          <button class="btn primary" type="button" onclick="openDrawer('profile')">新建路由策略</button>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>策略名称</th>
+              <th>主能力契约</th>
+              <th>当前主备链</th>
+              <th>状态</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="row">
+              <td>
+                <div><strong>通用轻量裁决</strong> <span class="pill info">系统内置</span></div>
+                <div class="label mono">jev.default</div>
+              </td>
+              <td><span class="pill info">轻量裁决</span></td>
+              <td>
+                <div>BGE 裁决小模型（主） → DeepSeek V3（兜底）</div>
+                <div class="label mono">jev.vllm-internal.bge-reranker-v2-m3 → llm.deepseek.deepseek-chat</div>
+              </td>
+              <td><span class="pill ok">已启用</span></td>
+              <td>
+                <button class="btn ghost" type="button" onclick="openDrawer('profile')">编排</button>
+                <button class="btn ghost" type="button" onclick="openDrawer('playground')">试跑</button>
+              </td>
+            </tr>
+            <tr class="row">
+              <td>
+                <div><strong>合规改写候选裁决</strong> <span class="pill info">系统内置</span></div>
+                <div class="label mono">compliance.candidate_scorer</div>
+              </td>
+              <td><span class="pill info">轻量裁决</span></td>
+              <td>
+                <div>Jina 零样本分类器（主） → DeepSeek V3（兜底）</div>
+                <div class="label mono">jev.jina-cloud.jina-embeddings-v3 → llm.deepseek.deepseek-chat</div>
+              </td>
+              <td><span class="pill ok">已启用</span></td>
+              <td>
+                <button class="btn ghost" type="button" onclick="openDrawer('profile')">编排</button>
+                <button class="btn ghost" type="button" onclick="openDrawer('playground')">试跑</button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- 模型资产预览 -->
+      <section class="canvas-card">
+        <div class="card-hd">
+          <div>
+            <div class="h2">已注册轻量裁决与兜底模型</div>
+          </div>
+          <button class="btn" type="button" onclick="openDrawer('asset')">新增裁决模型</button>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>模型名称</th>
+              <th>主类型</th>
+              <th>通信协议</th>
+              <th>能力标签</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="row">
+              <td>
+                <div><strong>BGE 裁决小模型（内网）</strong></div>
+                <div class="label mono">jev.vllm-internal.bge-reranker-v2-m3</div>
+              </td>
+              <td><span class="pill info">轻量裁决</span></td>
+              <td>vLLM / SGLang Score</td>
+              <td><span class="pill ok">轻量裁决</span></td>
+              <td>
+                <button class="btn ghost" type="button" onclick="openDrawer('asset')">编辑</button>
+                <button class="btn ghost" type="button" onclick="openDrawer('playground')">试跑</button>
+              </td>
+            </tr>
+            <tr class="row">
+              <td>
+                <div><strong>Jina 零样本分类器</strong></div>
+                <div class="label mono">jev.jina-cloud.jina-embeddings-v3</div>
+              </td>
+              <td><span class="pill info">轻量裁决</span></td>
+              <td>Jina Classify</td>
+              <td><span class="pill ok">轻量裁决</span></td>
+              <td>
+                <button class="btn ghost" type="button" onclick="openDrawer('asset')">编辑</button>
+                <button class="btn ghost" type="button" onclick="openDrawer('playground')">试跑</button>
+              </td>
+            </tr>
+            <tr class="row">
+              <td>
+                <div><strong>DeepSeek V3</strong></div>
+                <div class="label mono">llm.deepseek.deepseek-chat</div>
+              </td>
+              <td><span class="pill mute">对话与多模态</span></td>
+              <td>OpenAI 兼容</td>
+              <td>
+                <span class="pill mute">文本对话</span>
+                <span class="pill info">置信度校准</span>
+                <span class="pill ok">轻量裁决</span>
+              </td>
+              <td>
+                <button class="btn ghost" type="button" onclick="openDrawer('asset')">编辑</button>
+                <button class="btn ghost" type="button" onclick="openDrawer('invocation')">调用详情</button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+    </div>
+  </main>
+</div>
+
+<div class="overlay" id="overlay" onclick="closeDrawers()" hidden></div>
+
+<!-- 视图 1：UI-01 模型资产配置抽屉（轻量裁决） -->
+<section class="drawer w640" id="drawer-asset" aria-label="新增轻量裁决模型" hidden>
+  <header>
+    <div>
+      <div class="h2">新增模型资产</div>
+      <div class="label">模型主类型创建后只读锁定，对应唯一计费标识前缀</div>
+    </div>
+    <button class="btn ghost" type="button" onclick="closeDrawers()">关闭</button>
+  </header>
+  <div class="body" style="display:grid;gap:14px;">
+    <div class="grid-2">
+      <div class="field">
+        <label class="label">所属渠道</label>
+        <select class="input">
+          <option selected>内网 vLLM 裁决集群（自定义接入 · vLLM / SGLang Score）</option>
+          <option>Jina 分类服务（自定义接入 · Jina Classify）</option>
+          <option>DeepSeek 官方（OpenAI 兼容）</option>
+        </select>
+      </div>
+      <div class="field">
+        <label class="label">模型主类型</label>
+        <select class="input">
+          <option selected>轻量裁决（前缀 jev）</option>
+          <option>对话与多模态（前缀 llm）</option>
+          <option>结果重排（前缀 rerank）</option>
+        </select>
+      </div>
+    </div>
+    <div class="grid-2">
+      <div class="field">
+        <label class="label">厂商模型标识</label>
+        <input class="input mono" value="BAAI/bge-reranker-v2-m3" />
+      </div>
+      <div class="field">
+        <label class="label">展示名称</label>
+        <input class="input" value="BGE 裁决小模型（内网）" />
+      </div>
+    </div>
+    <div class="section">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <strong style="font-size:13px;">轻量裁决规格参数</strong>
+        <span class="pill ok">默认能力：轻量裁决</span>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label class="label">最大输入上下文（Token）</label>
+          <input class="input mono" value="8192" />
+        </div>
+        <div class="field">
+          <label class="label">单次最大候选选项数</label>
+          <input class="input mono" value="26" />
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label class="label">概率校准温度（万分比，10000 = 1.0）</label>
+          <input class="input mono" value="10000" />
+        </div>
+        <div class="field">
+          <label class="label">分值输出归一化方式</label>
+          <select class="input">
+            <option selected>自动识别（[0,1] 直取 / Logits 经 Sigmoid）</option>
+            <option>原始 Logits 强制 Sigmoid</option>
+            <option>上游已归一化概率（0~1）</option>
+          </select>
+        </div>
+      </div>
+      <div class="label">说明：若需让通用对话大模型参与裁决路由兜底，请在大模型资产的「高级能力」中勾选「轻量裁决」。</div>
+    </div>
+  </div>
+  <footer>
+    <button class="btn" type="button" onclick="closeDrawers()">取消</button>
+    <button class="btn primary" type="button" onclick="closeDrawers()">保存模型资产</button>
+  </footer>
+</section>
+
+<!-- 视图 2：UI-02 路由策略双层裁决编排抽屉 -->
+<section class="drawer w720" id="drawer-profile" aria-label="编排轻量裁决路由策略" hidden>
+  <header>
+    <div>
+      <div class="h2">编辑路由策略 · 通用轻量裁决</div>
+      <div class="label mono">jev.default · 系统内置策略（禁止删除）</div>
+    </div>
+    <button class="btn ghost" type="button" onclick="closeDrawers()">关闭</button>
+  </header>
+  <div class="body" style="display:grid;gap:14px;">
+    <div class="callout info">
+      <span>当前契约：主能力「轻量裁决」。建议将专用轻量小模型置顶作为主用，将支持置信度校准的兜底大模型排在普通大模型之前。</span>
+    </div>
+    <div class="section">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <strong style="font-size:13px;">双层裁决主备链（按顺序执行，故障/熔断自动切换）</strong>
+        <span class="label">已编排 2 个节点</span>
+      </div>
+      <div class="node-card">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span class="node-index mono">1</span>
+          <div>
+            <div><strong>BGE 裁决小模型（内网）</strong> <span class="pill ok">主用 · 专用模型</span></div>
+            <div class="label mono">jev.vllm-internal.bge-reranker-v2-m3 · vLLM / SGLang Score</div>
+          </div>
+        </div>
+        <div>
+          <button class="btn ghost" type="button">下移</button>
+          <button class="btn ghost" type="button">移除</button>
+        </div>
+      </div>
+      <div class="node-card">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span class="node-index mono">2</span>
+          <div>
+            <div><strong>DeepSeek V3</strong> <span class="pill info">兜底 · 大模型（支持置信度校准）</span></div>
+            <div class="label mono">llm.deepseek.deepseek-chat · OpenAI 兼容</div>
+          </div>
+        </div>
+        <div>
+          <button class="btn ghost" type="button">上移</button>
+          <button class="btn ghost" type="button">移除</button>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <select class="input" style="flex:1;">
+          <option>选择符合「轻量裁决」契约的候选模型加入链路…</option>
+          <option>[专用模型] Jina 零样本分类器（jev.jina-cloud.jina-embeddings-v3）</option>
+          <option>[大模型兜底] 千问 Plus（llm.qianwen.qwen-plus · 支持置信度校准）</option>
+        </select>
+        <button class="btn" type="button">添加节点</button>
+      </div>
+    </div>
+    <div class="grid-2">
+      <div class="field">
+        <label class="label">单次尝试超时（秒）</label>
+        <input class="input mono" value="10" />
+      </div>
+      <div class="field">
+        <label class="label">整链总超时预算（秒）</label>
+        <input class="input mono" value="25" />
+      </div>
+    </div>
+  </div>
+  <footer>
+    <button class="btn" type="button" onclick="closeDrawers()">取消</button>
+    <button class="btn" type="button" onclick="openDrawer('playground')">保存并试跑</button>
+    <button class="btn primary" type="button" onclick="closeDrawers()">保存策略</button>
+  </footer>
+</section>
+
+<!-- 视图 3：UI-03 轻量裁决全链路在线试跑抽屉 -->
+<section class="drawer w720" id="drawer-playground" aria-label="轻量裁决在线试跑" hidden>
+  <header>
+    <div>
+      <div class="h2">在线试跑 · 通用轻量裁决</div>
+      <div class="label">平台内部测试免扣商家能量点，仅记录平台采购成本与脱敏观测明细</div>
+    </div>
+    <button class="btn ghost" type="button" onclick="closeDrawers()">关闭</button>
+  </header>
+  <div class="body" style="display:grid;gap:14px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+      <div class="seg" role="tablist" aria-label="裁决原语切换">
+        <button id="prim-noul" class="active" type="button" onclick="setPrimitive('noul')">是非判定</button>
+        <button id="prim-choice" type="button" onclick="setPrimitive('choice')">多选分类</button>
+        <button id="prim-score" type="button" onclick="setPrimitive('score')">连续打分</button>
+      </div>
+      <span class="pill info">平台内部测试（不扣商家积分）</span>
+    </div>
+
+    <div class="field">
+      <label class="label">待裁决文本 / 业务命题</label>
+      <textarea class="input" id="jev-prompt">判断以下推广文案是否符合广告法规范：「精选天然草本配方，温和滋润肌肤」。</textarea>
+      <div class="chips" id="jev-samples"></div>
+    </div>
+
+    <!-- 多选分类专属选项区 -->
+    <div class="section" id="choice-options-box" hidden>
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <strong style="font-size:13px;">候选分类选项（2 ~ 26 项）</strong>
+        <button class="btn ghost" type="button" style="height:26px;padding:0 8px;">新增选项</button>
+      </div>
+      <div class="opt-row">
+        <input class="input mono" value="HIGH_INTENT" aria-label="选项键" />
+        <input class="input" value="高意向询盘" aria-label="选项标签" />
+        <input class="input" value="明确询价、要地址或预约到店" aria-label="选项说明" />
+        <button class="btn ghost" type="button">删</button>
+      </div>
+      <div class="opt-row">
+        <input class="input mono" value="GENERAL_QA" aria-label="选项键" />
+        <input class="input" value="普通咨询" aria-label="选项标签" />
+        <input class="input" value="了解产品成分、营业时间等常规问题" aria-label="选项说明" />
+        <button class="btn ghost" type="button">删</button>
+      </div>
+      <div class="opt-row">
+        <input class="input mono" value="SPAM" aria-label="选项键" />
+        <input class="input" value="无效/广告" aria-label="选项标签" />
+        <input class="input" value="同行骚扰、推销或无意义灌水" aria-label="选项说明" />
+        <button class="btn ghost" type="button">删</button>
+      </div>
+    </div>
+
+    <div style="display:flex;justify-content:flex-end;gap:8px;">
+      <button class="btn" type="button" onclick="setPgState('empty')">清空结果</button>
+      <button class="btn primary" id="run-btn" type="button" onclick="setPgState('dedicated')">执行裁决试跑</button>
+    </div>
+
+    <!-- 结果区：多状态切换 -->
+    <div id="pg-empty" class="section" style="text-align:center;padding:28px 16px;" hidden>
+      <div style="font-weight:500;">轻量裁决试跑就绪</div>
+      <div class="label">选择上方原语与业务样例后点击「执行裁决试跑」，查看概率分布与实际命中的裁决引擎层级</div>
+    </div>
+
+    <div id="pg-loading" class="skeleton" hidden aria-label="正在执行裁决试跑"></div>
+
+    <div id="pg-error" class="callout bad" hidden>
+      <span>全部候选裁决通道当前不可用（专用小模型连接超时，兜底大模型触发熔断），请检查渠道状态后重试。</span>
+      <button class="btn" type="button" onclick="setPgState('dedicated')">重试试跑</button>
+    </div>
+
+    <div id="pg-result" style="display:grid;gap:12px;">
+      <div class="summary-bar" id="pg-summary">
+        <span>命中模型：<strong id="sum-model">BGE 裁决小模型（内网）</strong></span>
+        <span>协议：<strong id="sum-proto">vLLM / SGLang Score</strong></span>
+        <span>耗时：<strong class="mono" id="sum-latency">28 ms</strong></span>
+        <span>估算成本：<strong class="mono" id="sum-cost">¥0.0002</strong></span>
+      </div>
+
+      <div id="pg-fallback-notice" class="callout warn" hidden>
+        <span id="pg-fallback-text">主用专用模型调用超时，已沿路由链自动切换至兜底大模型完成裁决。</span>
+      </div>
+
+      <div class="section-white">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <strong style="font-size:15px;" id="res-conclusion">判断通过（YES）</strong>
+            <span class="pill ok" id="res-engine-badge">专用模型校准</span>
+          </div>
+          <span class="mono" style="font-size:15px;font-weight:600;" id="res-confidence">置信度 96.4%</span>
+        </div>
+        <div class="bar-track"><div class="bar-fill ok" id="res-bar" style="width:96.4%;"></div></div>
+        <div class="label" id="res-reason">专用轻量裁决模型通过 /v1/score 完成候选对打分并经 Softmax 概率校准。</div>
+
+        <div id="res-probs" style="display:grid;gap:8px;margin-top:4px;padding-top:10px;border-top:1px solid var(--hairline);">
+          <div class="prob-row"><span>通过（YES）</span><div class="bar-track"><div class="bar-fill ok" style="width:96.4%;"></div></div><span class="mono" style="text-align:right;">96.4%</span></div>
+          <div class="prob-row"><span>不通过（NO）</span><div class="bar-track"><div class="bar-fill" style="width:3.6%;"></div></div><span class="mono" style="text-align:right;">3.6%</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 视图 4：UI-04 调用链路观测详情抽屉 -->
+<section class="drawer w640" id="drawer-invocation" aria-label="调用链路与脱敏详情" hidden>
+  <header>
+    <div>
+      <div class="h2">调用链路与脱敏详情</div>
+      <div class="label mono">链路追踪：trc_959_01jfk29x8a · jev.choice</div>
+    </div>
+    <button class="btn ghost" type="button" onclick="closeDrawers()">关闭</button>
+  </header>
+  <div class="body" style="display:grid;gap:16px;">
+    <div style="display:flex;flex-wrap:wrap;gap:6px;">
+      <span class="pill ok">调用成功</span>
+      <span class="pill mute">OpenAI 兼容</span>
+      <span class="pill info">平台内部试跑</span>
+      <span class="pill info">大模型概率校准</span>
+      <span class="pill ok">概率已校准</span>
+    </div>
+    <div class="section">
+      <strong style="font-size:13px;">路由尝试与故障切换轨</strong>
+      <div class="rail">
+        <div class="rail-item">
+          <span class="rail-dot bad"></span>
+          <div><strong>第 1 次尝试 · BGE 裁决小模型（内网）</strong> <span class="pill bad">失败</span></div>
+          <div class="label mono">vLLM / SGLang Score · 连接超时（10002 ms）· 已触发主备切换</div>
+        </div>
+        <div class="rail-item">
+          <span class="rail-dot ok"></span>
+          <div><strong>第 2 次尝试 · DeepSeek V3</strong> <span class="pill ok">成功</span></div>
+          <div class="label mono">OpenAI 兼容 · 大模型概率校准（logprobs）· 耗时 312 ms</div>
+        </div>
+      </div>
+    </div>
+    <div class="section-white">
+      <strong style="font-size:13px;">用量与成本</strong>
+      <div class="grid-2" style="font-size:13px;">
+        <div>输入词元：<span class="mono">184</span></div>
+        <div>输出词元：<span class="mono">2</span></div>
+        <div>总耗时：<span class="mono">10,314 ms</span></div>
+        <div>采购成本：<span class="mono">¥0.0004</span></div>
+      </div>
+    </div>
+  </div>
+  <footer>
+    <button class="btn primary" type="button" onclick="closeDrawers()">关闭</button>
+  </footer>
+</section>
+
+<!-- 原型状态切换栏（与业务 UI 视觉隔离） -->
+<div class="proto-bar" role="region" aria-label="原型演示状态切换">
+  <strong>静态演示，未接真实接口</strong>
+  <span class="sep">|</span>
+  <span>视图：</span>
+  <button id="btn-v-asset" type="button" onclick="openDrawer('asset')">UI-01 裁决模型配置</button>
+  <button id="btn-v-profile" type="button" onclick="openDrawer('profile')">UI-02 双层路由编排</button>
+  <button id="btn-v-playground" type="button" aria-pressed="true" onclick="openDrawer('playground')">UI-03 三原语试跑</button>
+  <button id="btn-v-invocation" type="button" onclick="openDrawer('invocation')">UI-04 故障切换观测</button>
+  <span class="sep">|</span>
+  <span>试跑状态：</span>
+  <button id="btn-s-dedicated" type="button" aria-pressed="true" onclick="setPgState('dedicated')">专用模型校准</button>
+  <button id="btn-s-logprobs" type="button" onclick="setPgState('logprobs')">大模型概率兜底</button>
+  <button id="btn-s-structured" type="button" onclick="setPgState('structured')">大模型结构化降级</button>
+  <button id="btn-s-loading" type="button" onclick="setPgState('loading')">加载中</button>
+  <button id="btn-s-error" type="button" onclick="setPgState('error')">全链路失败</button>
+</div>
+
+<script>
+  const DRAWERS = ['asset', 'profile', 'playground', 'invocation'];
+  const SAMPLES = {
+    noul: [
+      '判断以下推广文案是否符合广告法规范：「精选天然草本配方，温和滋润肌肤」。',
+      '判断以下推广文案是否符合广告法规范：「全网第一效果，七天根治敏感肌」。',
+    ],
+    choice: [
+      '客户留言：「你们周末开门吗？我想带朋友来做皮肤管理，有团购价吗？」',
+      '客户留言：「加我微信领免费引流软件，日加 500 精准客源。」',
+    ],
+    score: [
+      '评估该客服回复的专业度与转化推进质量：「您好，这款护理套餐原价 398，新客体验 198，周末下午 2 点有空位，需要帮您预留吗？」',
+      '评估该客服回复的专业度与转化推进质量：「不知道，你自己看详情页。」',
+    ],
+  };
+  let curPrim = 'noul';
+  let curState = 'dedicated';
+
+  function closeDrawers() {
+    document.getElementById('overlay').hidden = true;
+    DRAWERS.forEach((d) => {
+      document.getElementById('drawer-' + d).hidden = true;
+      document.getElementById('btn-v-' + d).setAttribute('aria-pressed', 'false');
+    });
+  }
+  function openDrawer(name) {
+    closeDrawers();
+    document.getElementById('overlay').hidden = false;
+    document.getElementById('drawer-' + name).hidden = false;
+    document.getElementById('btn-v-' + name).setAttribute('aria-pressed', 'true');
+  }
+  function renderSamples() {
+    const box = document.getElementById('jev-samples');
+    box.innerHTML = '';
+    SAMPLES[curPrim].forEach((s, idx) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'chip-btn';
+      b.textContent = '样例 ' + (idx + 1);
+      b.onclick = () => { document.getElementById('jev-prompt').value = s; };
+      box.appendChild(b);
+    });
+  }
+  function setPrimitive(p) {
+    curPrim = p;
+    ['noul', 'choice', 'score'].forEach((k) => {
+      document.getElementById('prim-' + k).classList.toggle('active', k === p);
+    });
+    document.getElementById('jev-prompt').value = SAMPLES[p][0];
+    document.getElementById('choice-options-box').hidden = p !== 'choice';
+    renderSamples();
+    setPgState(curState);
+  }
+  function setPgState(state) {
+    curState = state;
+    ['dedicated', 'logprobs', 'structured', 'loading', 'error'].forEach((s) => {
+      const el = document.getElementById('btn-s-' + s);
+      if (el) el.setAttribute('aria-pressed', String(s === state));
+    });
+    openDrawer('playground');
+    document.getElementById('pg-empty').hidden = state !== 'empty';
+    document.getElementById('pg-loading').hidden = state !== 'loading';
+    document.getElementById('pg-error').hidden = state !== 'error';
+    document.getElementById('pg-result').hidden = !['dedicated', 'logprobs', 'structured'].includes(state);
+    document.getElementById('run-btn').disabled = state === 'loading';
+    if (!['dedicated', 'logprobs', 'structured'].includes(state)) return;
+
+    const badge = document.getElementById('res-engine-badge');
+    const bar = document.getElementById('res-bar');
+    const fb = document.getElementById('pg-fallback-notice');
+    const fbText = document.getElementById('pg-fallback-text');
+
+    if (state === 'dedicated') {
+      document.getElementById('sum-model').textContent = 'BGE 裁决小模型（内网）';
+      document.getElementById('sum-proto').textContent = 'vLLM / SGLang Score';
+      document.getElementById('sum-latency').textContent = '28 ms';
+      document.getElementById('sum-cost').textContent = '¥0.0002';
+      badge.className = 'pill ok';
+      badge.textContent = '专用模型校准';
+      fb.hidden = true;
+    } else if (state === 'logprobs') {
+      document.getElementById('sum-model').textContent = 'DeepSeek V3';
+      document.getElementById('sum-proto').textContent = 'OpenAI 兼容';
+      document.getElementById('sum-latency').textContent = '312 ms';
+      document.getElementById('sum-cost').textContent = '¥0.0004';
+      badge.className = 'pill info';
+      badge.textContent = '大模型概率校准';
+      fb.hidden = false;
+      fbText.textContent = '主用专用模型调用异常，已沿路由链自动切换至兜底大模型（概率校准）完成裁决。';
+    } else {
+      document.getElementById('sum-model').textContent = '千问 Flash';
+      document.getElementById('sum-proto').textContent = 'OpenAI 兼容';
+      document.getElementById('sum-latency').textContent = '465 ms';
+      document.getElementById('sum-cost').textContent = '¥0.0005';
+      badge.className = 'pill warn';
+      badge.textContent = '大模型结构化降级';
+      fb.hidden = false;
+      fbText.textContent = '兜底大模型未返回有效概率校准信息，已降级为结构化自评并封顶置信度 ≤ 80%。';
+    }
+
+    const confPct = state === 'structured' ? '78.0%' : state === 'logprobs' ? '92.1%' : '96.4%';
+    const barCls = state === 'structured' ? 'bar-fill warn' : 'bar-fill ok';
+    bar.className = barCls;
+    bar.style.width = confPct;
+    const probsEl = document.getElementById('res-probs');
+
+    if (curPrim === 'noul') {
+      document.getElementById('res-conclusion').textContent = '判断通过（YES）';
+      document.getElementById('res-confidence').textContent = '置信度 ' + confPct;
+      document.getElementById('res-reason').textContent =
+        state === 'dedicated'
+          ? '专用轻量裁决模型通过 /v1/score 完成正反命题相关性打分并经 Softmax 归一化校准。'
+          : state === 'logprobs'
+            ? '基于兜底大模型首词元概率执行 Softmax 校准（命中 YES）。'
+            : '模型未返回有效概率校准信息，已降级为结构化自评并封顶置信度（≤ 80%）。';
+      probsEl.innerHTML =
+        '<div class="prob-row"><span>是 / 通过（YES）</span><div class="bar-track"><div class="' + barCls + '" style="width:' + confPct + ';"></div></div><span class="mono" style="text-align:right;">' + confPct + '</span></div>' +
+        '<div class="prob-row"><span>否 / 不通过（NO）</span><div class="bar-track"><div class="bar-fill" style="width:' + (100 - parseFloat(confPct)).toFixed(1) + '%;"></div></div><span class="mono" style="text-align:right;">' + (100 - parseFloat(confPct)).toFixed(1) + '%</span></div>';
+    } else if (curPrim === 'choice') {
+      document.getElementById('res-conclusion').textContent = '命中分类：高意向询盘（HIGH_INTENT）';
+      document.getElementById('res-confidence').textContent = '置信度 ' + confPct;
+      document.getElementById('res-reason').textContent =
+        state === 'dedicated'
+          ? '专用轻量裁决模型完成 3 个候选标签打分并归一化输出最高匹配项。'
+          : '已由兜底大模型完成多选一分类裁决。';
+      probsEl.innerHTML =
+        '<div class="prob-row"><span>高意向询盘</span><div class="bar-track"><div class="' + barCls + '" style="width:' + confPct + ';"></div></div><span class="mono" style="text-align:right;">' + confPct + '</span></div>' +
+        '<div class="prob-row"><span>普通咨询</span><div class="bar-track"><div class="bar-fill" style="width:14.0%;"></div></div><span class="mono" style="text-align:right;">14.0%</span></div>' +
+        '<div class="prob-row"><span>无效/广告</span><div class="bar-track"><div class="bar-fill" style="width:2.0%;"></div></div><span class="mono" style="text-align:right;">2.0%</span></div>';
+    } else {
+      const scoreBps = state === 'structured' ? 7600 : 8950;
+      const scoreVal = (scoreBps / 100).toFixed(1) + ' 分';
+      document.getElementById('res-conclusion').textContent = '综合评分：' + scoreVal + '（' + scoreBps + ' / 10000）';
+      document.getElementById('res-confidence').textContent = '置信度 ' + confPct;
+      bar.style.width = (scoreBps / 100).toFixed(1) + '%';
+      document.getElementById('res-reason').textContent =
+        state === 'dedicated'
+          ? '专用轻量裁决模型基于 5 档有序标尺完成概率校准，并按加权期望计算连续万分比得分。'
+          : state === 'logprobs'
+            ? '由兜底大模型 5 档有序标尺概率加权期望计算连续万分比得分。'
+            : '由兜底大模型结构化自评估算连续万分比得分（未校准，置信度封顶 ≤ 80%）。';
+      probsEl.innerHTML =
+        '<div class="prob-row"><span>5分（极佳）</span><div class="bar-track"><div class="' + barCls + '" style="width:' + (state === 'structured' ? '42%' : '64%') + ';"></div></div><span class="mono" style="text-align:right;">' + (state === 'structured' ? '42.0%' : '64.0%') + '</span></div>' +
+        '<div class="prob-row"><span>4分（良好）</span><div class="bar-track"><div class="bar-fill" style="width:' + (state === 'structured' ? '34%' : '30%') + ';"></div></div><span class="mono" style="text-align:right;">' + (state === 'structured' ? '34.0%' : '30.0%') + '</span></div>' +
+        '<div class="prob-row"><span>3分（一般）</span><div class="bar-track"><div class="bar-fill" style="width:' + (state === 'structured' ? '18%' : '6%') + ';"></div></div><span class="mono" style="text-align:right;">' + (state === 'structured' ? '18.0%' : '6.0%') + '</span></div>';
+    }
+  }
+
+  renderSamples();
+  openDrawer('playground');
+</script>
+</body>
+</html>

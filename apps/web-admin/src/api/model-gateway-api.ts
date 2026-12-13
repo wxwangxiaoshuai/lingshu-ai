@@ -3,6 +3,7 @@ import type {
   AutoTierRules,
   CapabilitySource,
   EffectiveProfileCapabilities,
+  JevEngineTier,
   ModalityPolicyJson,
   ModelAsyncCapabilityFamily,
   ModelAsyncJobStatus,
@@ -260,7 +261,22 @@ export interface AdminInvocationSummaryDto {
   readonly costCnyMicros: number;
   readonly jsonRepairLevel: string | null;
   readonly jevCalibrated: boolean | null;
+  readonly jevEngineTier: JevEngineTier | null;
   readonly createdAt: string;
+}
+
+export interface AdminJevPlaygroundResponse {
+  readonly winnerKey?: string;
+  readonly passed?: boolean;
+  readonly scoreBps?: number;
+  readonly confidenceBps: number;
+  readonly probabilities?: Record<string, number>;
+  readonly calibrated: boolean;
+  readonly engineTier: JevEngineTier;
+  readonly degradedReason?: string;
+  readonly reason: string;
+  readonly meta?: PlaygroundCallMetaDto & { readonly jevEngineTier?: JevEngineTier };
+  readonly billingSummary?: PlaygroundBillingSummaryDto;
 }
 
 export interface AdminInvocationDetailDto extends AdminInvocationSummaryDto {
@@ -853,19 +869,11 @@ export const adminModelGatewayApi = {
     target: ModelTarget;
     primitive: 'choice' | 'noul' | 'score';
     prompt: string;
-    options?: ReadonlyArray<{ key: string; label: string }>;
+    systemPrompt?: string;
+    options?: ReadonlyArray<{ key: string; label: string; description?: string }>;
+    criteria?: ReadonlyArray<{ key: string; label: string; description?: string }>;
   }) {
-    return adminFetch<{
-      winnerKey?: string;
-      passed?: boolean;
-      scoreBps?: number;
-      confidenceBps: number;
-      calibrated: boolean;
-      degradedReason?: string;
-      reason: string;
-      meta?: PlaygroundCallMetaDto;
-      billingSummary?: PlaygroundBillingSummaryDto;
-    }>('/api/v1/admin/model-gateway/playground/jev', {
+    return adminFetch<AdminJevPlaygroundResponse>('/api/v1/admin/model-gateway/playground/jev', {
       method: 'POST',
       body: JSON.stringify(body),
     });

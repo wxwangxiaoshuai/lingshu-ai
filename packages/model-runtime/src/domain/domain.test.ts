@@ -9,7 +9,7 @@ import {
   parseStructuredWithRepair,
   tryParsePartialObject,
 } from './json-repair.js';
-import { calibrateFromLogprobs, capUncalibratedConfidence } from './jev-calibrator.js';
+import { calibrateFromLogprobs, calibrateFromRawScores, capUncalibratedConfidence } from './jev-calibrator.js';
 import { redactPayload } from './redactor.js';
 import { classifyProviderError, StructuredOutputRepairError } from './error-classifier.js';
 import { decryptApiKey, encryptApiKey, maskApiKey } from '../security/credential-cipher.js';
@@ -163,6 +163,33 @@ describe('packages/model-runtime 纯领域层与安全加密', () => {
 
     expect(capUncalibratedConfidence(9800)).toBe(8000);
     expect(capUncalibratedConfidence(6500)).toBe(6500);
+
+    // 959 calibrateFromRawScores: auto / sigmoid / probability + 温度缩放 + 26 选项基准 <= 5ms
+    const probRes = calibrateFromRawScores(['a', 'b', 'c'], [0.15, 0.72, 0.13]);
+    expect(probRes.winnerKey).toBe('b');
+    expect(probRes.calibrated).toBe(true);
+    expect(Object.values(probRes.probabilities).reduce((x, y) => x + y, 0)).toBe(10_000);
+
+    const logitRes = calibrateFromRawScores(['yes', 'no'], [4.2, -1.8]);
+    expect(logitRes.winnerKey).toBe('yes');
+    expect(logitRes.confidenceBps).toBeGreaterThan(8_000);
+    expect(Object.values(logitRes.probabilities).reduce((x, y) => x + y, 0)).toBe(10_000);
+
+    const sharp = calibrateFromRawScores(['a', 'b'], [0.6, 0.4], { normalization: 'probability', temperatureBps: 5_000 });
+    const flat = calibrateFromRawScores(['a', 'b'], [0.6, 0.4], { normalization: 'probability', temperatureBps: 20_000 });
+    expect(sharp.confidenceBps).toBeGreaterThan(flat.confidenceBps);
+
+    const zeroRes = calibrateFromRawScores(['a', 'b', 'c'], [0, 0, 0], { normalization: 'probability' });
+    expect(Object.values(zeroRes.probabilities).reduce((x, y) => x + y, 0)).toBe(10_000);
+
+    const keys26 = Array.from({ length: 26 }, (_, i) => `K${i}`);
+    const scores26 = keys26.map((_, i) => (i - 13) * 0.35);
+    const t0 = performance.now();
+    for (let i = 0; i < 100; i++) {
+      const r = calibrateFromRawScores(keys26, scores26, { normalization: 'auto', temperatureBps: 8_000 });
+      expect(Object.values(r.probabilities).reduce((x, y) => x + y, 0)).toBe(10_000);
+    }
+    expect((performance.now() - t0) / 100).toBeLessThan(5);
   });
 
   it('redactor: 强制清洗 API Key / Bearer / 手机号 / 身份证 / 邮箱 / Base64 图像', () => {

@@ -211,6 +211,19 @@ function assertProviderSupportsModelType(
   return effectiveProtocol;
 }
 
+/** BR-03：始终开启深度思考的 LLM 模型禁止勾选轻量裁决（jev）能力 */
+function assertLlmJevThinkingCompatibility(
+  modelType: ModelType,
+  thinkingMode: ThinkingMode,
+  capabilities: readonly ModelCapability[],
+): void {
+  if (modelType === 'llm' && thinkingMode === 'always_on' && capabilities.includes('jev')) {
+    throw AppError.validation({
+      capabilities: ['始终开启深度思考的模型不可勾选轻量裁决（jev）能力'],
+    });
+  }
+}
+
 export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
   const observabilityOps = createModelGatewayObservabilityOps({
     db: deps.db,
@@ -939,6 +952,7 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
               item.modelType === 'llm'
                 ? normalizeLlmCapabilitiesWithThinking(rawCaps, nextThinking)
                 : [...rawCaps];
+            assertLlmJevThinkingCompatibility(item.modelType, nextThinking, nextCaps);
             const nextConfig = !locks.includes('configJson') && item.configJson !== undefined
               ? parseModelConfigByType(item.modelType, item.configJson)
               : existing.configJson;
@@ -1000,6 +1014,7 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
             item.modelType === 'llm'
               ? normalizeLlmCapabilitiesWithThinking(rawCaps, thinkingMode)
               : [...rawCaps];
+          assertLlmJevThinkingCompatibility(item.modelType, thinkingMode, normalizedCaps);
           const validatedConfig =
             resolveBuiltInModerationConfig(effectiveProtocol, item.providerModelId) ??
             parseModelConfigByType(item.modelType, item.configJson);
@@ -1119,6 +1134,7 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
         input.modelType === 'llm'
           ? normalizeLlmCapabilitiesWithThinking(input.capabilities, thinkingMode)
           : [...input.capabilities];
+      assertLlmJevThinkingCompatibility(input.modelType, thinkingMode, normalizedCaps);
 
       const created = await withPlatformAdminTransaction(deps.db, async (tx) => {
         await modelRoutingProfileRepository.acquireConfigWriteLockPlatform(tx);
@@ -1205,6 +1221,7 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
           existing.modelType === 'llm'
             ? normalizeLlmCapabilitiesWithThinking(rawCaps, nextThinking)
             : [...rawCaps];
+        assertLlmJevThinkingCompatibility(existing.modelType, nextThinking, nextCaps);
 
         const nextSource: CapabilitySource =
           nextLocks.length > 0

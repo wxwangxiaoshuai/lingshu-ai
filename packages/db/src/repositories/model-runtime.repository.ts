@@ -3,6 +3,7 @@ import {
   PLATFORM_TENANT_ID,
   type AutoTierRules,
   type CapabilitySource,
+  type JevEngineTier,
   type JsonRepairLevel,
   type ModalityPolicyJson,
   type ModelAssetId,
@@ -86,6 +87,7 @@ export interface ModelInvocationLogSummaryRow {
   readonly costUnpriced: boolean;
   readonly jsonRepairLevel: JsonRepairLevel | null;
   readonly jevCalibrated: boolean | null;
+  readonly jevEngineTier: JevEngineTier | null;
   readonly bodyPurgedAt: Date | null;
   readonly createdAt: Date;
 }
@@ -635,6 +637,7 @@ export interface InsertModelInvocationLogInput {
   readonly costUnpriced: boolean;
   readonly jsonRepairLevel?: JsonRepairLevel | null;
   readonly jevCalibrated?: boolean | null;
+  readonly jevEngineTier?: JevEngineTier | null;
   readonly redactedRequestBody?: string | null;
   readonly redactedResponseBody?: string | null;
 }
@@ -678,6 +681,7 @@ const SUMMARY_COLUMNS = {
   costUnpriced: modelInvocationLogs.costUnpriced,
   jsonRepairLevel: modelInvocationLogs.jsonRepairLevel,
   jevCalibrated: modelInvocationLogs.jevCalibrated,
+  jevEngineTier: modelInvocationLogs.jevEngineTier,
   bodyPurgedAt: modelInvocationLogs.bodyPurgedAt,
   createdAt: modelInvocationLogs.createdAt,
 };
@@ -723,6 +727,7 @@ export const modelInvocationLogRepository = {
       costUnpriced: input.costUnpriced,
       jsonRepairLevel: input.jsonRepairLevel ?? null,
       jevCalibrated: input.jevCalibrated ?? null,
+      jevEngineTier: input.jevEngineTier ?? null,
       redactedRequestBody: input.redactedRequestBody ?? null,
       redactedResponseBody: input.redactedResponseBody ?? null,
     });

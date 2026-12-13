@@ -19,7 +19,6 @@ import {
 import { microsToYuanString } from '@lingshu/shared/money';
 import {
   AiConversation,
-  AiDecisionCard,
   AiMessageBubble,
   AiPromptComposer,
   Button,
@@ -54,6 +53,7 @@ import { ImageGenPlayground } from './playground/ImageGenPlayground';
 import { VideoGenPlayground } from './playground/VideoGenPlayground';
 import { AsrPlayground } from './playground/AsrPlayground';
 import { TtsPlayground } from './playground/TtsPlayground';
+import { JevPlayground } from './playground/JevPlayground';
 
 export interface ModelPlaygroundDrawerProps {
   readonly open: boolean;
@@ -82,6 +82,8 @@ function getAllowedPlaygroundModes(
       return [{ value: 'ocr', label: '文档解析' }];
     case 'moderation':
       return [{ value: 'moderation', label: '安全审核' }];
+    case 'jev':
+      return [{ value: 'jev', label: '轻量裁决' }];
     case 'llm':
     default:
       return [
@@ -103,11 +105,6 @@ interface PlaygroundTurn {
 const CHAT_QUICK_PROMPTS = [
   '请用一句简洁合规的中文介绍灵枢 AI 智能增长工作台。',
   '把「全场最低价，三天见效包治百病」改写为合规的门店推广文案，并列出修改点。',
-];
-
-const DECISION_QUICK_PROMPTS = [
-  '判断以下推广文案是否符合广告法规范：「精选天然草本配方，温和滋润肌肤」。',
-  '判断以下推广文案是否符合广告法规范：「全网第一效果，七天根治敏感肌」。',
 ];
 
 function fileToBase64(file: File): Promise<string> {
@@ -133,14 +130,6 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
   const [error, setError] = useState<string | null>(null);
   const [executionSummary, setExecutionSummary] = useState<PlaygroundExecutionSummary | null>(null);
   const abortRef = useRef<AbortController | null>(null);
-
-  // Jev 状态
-  const [jevResult, setJevResult] = useState<{
-    readonly conclusion: string;
-    readonly confidenceBps: number;
-    readonly calibrated: boolean;
-    readonly reason: string;
-  } | null>(null);
 
   // Embedding 状态
   const [textA, setTextA] = useState('灵枢 AI 帮助连锁门店自动撰写合规种草文案并沉淀品牌知识库。');
@@ -250,7 +239,6 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
   function handleClear() {
     handleStop();
     setTurns([]);
-    setJevResult(null);
     setEmbResult(null);
     setRerankResult([]);
     setOcrResult(null);
@@ -259,34 +247,11 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
     setError(null);
   }
 
-  async function handleRunChatOrJev() {
+  async function handleRunChat() {
     const trimmed = prompt.trim();
     if (!props.target || running || !trimmed) return;
     setError(null);
     setRunning(true);
-
-    if (mode === 'jev') {
-      setJevResult(null);
-      try {
-        const res = await adminModelGatewayApi.playgroundJev({
-          target: props.target,
-          primitive: 'noul',
-          prompt: trimmed,
-        });
-        setJevResult({
-          conclusion: res.passed ? '判断通过（YES）' : '判断不通过（NO）',
-          confidenceBps: res.confidenceBps,
-          calibrated: res.calibrated,
-          reason: res.degradedReason ? `${res.reason}（${res.degradedReason}）` : res.reason,
-        });
-        setExecutionSummary(buildPlaygroundSummary(props.target, res.meta, res.billingSummary, props.modelsByKey));
-      } catch (err) {
-        setError(err instanceof Error ? err.message : '智能判定试跑失败');
-      } finally {
-        setRunning(false);
-      }
-      return;
-    }
 
     const userId = `u_${Date.now()}`;
     const assistantId = `a_${Date.now() + 1}`;
@@ -702,55 +667,43 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
           </Surface>
         ) : null}
 
-        {mode === 'stream' || mode === 'jev' ? (
+        {mode === 'jev' ? (
+          <JevPlayground
+            key={props.target ? JSON.stringify(props.target) : 'none'}
+            target={props.target}
+            modelsByKey={props.modelsByKey}
+            profilesByKey={props.profilesByKey}
+          />
+        ) : null}
+
+        {mode === 'stream' ? (
           <>
-            {mode === 'stream' ? (
-              <AiConversation
-                isEmpty={turns.length === 0}
-                emptyTitle={`正在试跑：${props.targetLabel || '目标模型'}`}
-                emptyDescription="点击下方快捷样例或直接输入业务提示词，实时观察深度思考过程、Markdown 排版与首字耗时。"
-                autoScrollKey={scrollKey}
-              >
-                {turns.map((turn) => (
-                  <AiMessageBubble
-                    key={turn.id}
-                    role={turn.role}
-                    content={turn.content}
-                    reasoning={turn.reasoning}
-                    streaming={turn.streaming}
-                    meta={turn.meta}
-                  />
-                ))}
-              </AiConversation>
-            ) : (
-              <AiConversation
-                isEmpty={!jevResult}
-                emptyTitle="智能判定测试"
-                emptyDescription="输入需要二元裁决的业务命题，查看置信度分布条与「高置信度校准 / 普通自评」状态。"
-              >
-                {jevResult ? (
-                  <AiDecisionCard
-                    conclusion={jevResult.conclusion}
-                    confidenceBps={jevResult.confidenceBps}
-                    calibrated={jevResult.calibrated}
-                    reason={jevResult.reason}
-                  />
-                ) : null}
-              </AiConversation>
-            )}
+            <AiConversation
+              isEmpty={turns.length === 0}
+              emptyTitle={`正在试跑：${props.targetLabel || '目标模型'}`}
+              emptyDescription="点击下方快捷样例或直接输入业务提示词，实时观察深度思考过程、Markdown 排版与首字耗时。"
+              autoScrollKey={scrollKey}
+            >
+              {turns.map((turn) => (
+                <AiMessageBubble
+                  key={turn.id}
+                  role={turn.role}
+                  content={turn.content}
+                  reasoning={turn.reasoning}
+                  streaming={turn.streaming}
+                  meta={turn.meta}
+                />
+              ))}
+            </AiConversation>
 
             <AiPromptComposer
               value={prompt}
               onChange={setPrompt}
-              onSubmit={() => void handleRunChatOrJev()}
+              onSubmit={() => void handleRunChat()}
               onStop={handleStop}
               running={running}
-              quickPrompts={mode === 'stream' ? CHAT_QUICK_PROMPTS : DECISION_QUICK_PROMPTS}
-              placeholder={
-                mode === 'stream'
-                  ? '输入对话提示词，按 Enter 发送，Shift + Enter 换行…'
-                  : '输入待判定的合规或业务命题，按 Enter 发起判定…'
-              }
+              quickPrompts={CHAT_QUICK_PROMPTS}
+              placeholder="输入对话提示词，按 Enter 发送，Shift + Enter 换行…"
             />
           </>
         ) : null}

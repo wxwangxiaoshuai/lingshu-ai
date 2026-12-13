@@ -137,17 +137,30 @@ export async function discoverUnifiedProviderModels(
   const customSpec = account.preset === 'custom' && account.customProtocol
     ? MODEL_PROTOCOL_MANIFEST[account.customProtocol]
     : undefined;
+  const overrideDomains = account.preset !== 'custom' && account.capabilityOverrides
+    ? (Object.entries(account.capabilityOverrides)
+        .filter(([, cfg]) => Boolean(cfg?.protocol))
+        .map(([d]) => d) as ModelType[])
+    : [];
   const vendorDomains: ModelType[] = account.preset === 'custom'
     ? customSpec && customSpec.supportsDiscovery
       ? [...customSpec.allowedModelTypes]
       : []
-    : (Object.keys(UNIFIED_VENDOR_CATALOG[account.preset].domains) as ModelType[]);
+    : Array.from(
+        new Set<ModelType>([
+          ...(Object.keys(UNIFIED_VENDOR_CATALOG[account.preset].domains) as ModelType[]),
+          ...overrideDomains,
+        ]),
+      );
   const domains = vendorDomains.filter((d) => !wanted || d === wanted);
 
   for (const domain of domains) {
+    const overrideProto = account.capabilityOverrides?.[domain]?.protocol;
     const domainSupportsDiscovery = account.preset === 'custom'
       ? Boolean(customSpec?.supportsDiscovery)
-      : Boolean(UNIFIED_VENDOR_CATALOG[account.preset].domains[domain]?.supportsDiscovery);
+      : overrideProto
+        ? Boolean(MODEL_PROTOCOL_MANIFEST[overrideProto].supportsDiscovery)
+        : Boolean(UNIFIED_VENDOR_CATALOG[account.preset].domains[domain]?.supportsDiscovery);
     if (!domainSupportsDiscovery) continue;
     let provider: DecryptedProviderConfig;
     let credMissing = false;
@@ -188,18 +201,18 @@ export async function discoverUnifiedProviderModels(
       continue;
     }
 
+    const protocolServiceType = MODEL_PROTOCOL_MANIFEST[provider.protocol].serviceType;
     let count = 0;
     for (const item of items) {
       const native = parseNativeMetadata(item.raw);
-      const modelType = native.typeHint ?? classifyModelTypeById(item.id);
+      // BR-03：jev 专用协议强制按协议归属锁定主类型为 'jev'，不走 classifyModelTypeById 启发式
+      const modelType =
+        protocolServiceType === 'jev'
+          ? 'jev'
+          : (native.typeHint ?? classifyModelTypeById(item.id));
       // 仅归入当前能力域，避免同一 /models 清单在多个域重复出现
       if (modelType !== domain) continue;
-      const protocol = account.preset === 'custom'
-        ? customSpec?.allowedModelTypes.includes(modelType)
-          ? account.customProtocol
-          : undefined
-        : UNIFIED_VENDOR_CATALOG[account.preset].domains[modelType]?.defaultProtocol;
-      if (!protocol) continue;
+      const protocol = provider.protocol;
       const merged = mergeModelMetadata({
         providerModelId: item.id,
         modelType,

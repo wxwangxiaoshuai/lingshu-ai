@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  getProtocolsByServiceType,
   MODEL_PROTOCOL_LABELS,
+  MODEL_PROTOCOL_MANIFEST,
   MODEL_PROVIDER_PRESETS,
   MODEL_PROVIDER_PRESET_LABELS,
   MODEL_TYPE_LABELS,
@@ -48,7 +50,12 @@ const PRESET_OPTIONS = MODEL_PROVIDER_PRESETS.map((p) => ({
 
 const ALL_PROTOCOL_OPTIONS = MODEL_WIRE_PROTOCOLS.map((p) => ({
   value: p,
-  label: `${MODEL_PROTOCOL_LABELS[p]} (${p})`,
+  label: MODEL_PROTOCOL_LABELS[p],
+}));
+
+const JEV_PROTOCOL_OPTIONS = getProtocolsByServiceType('jev').map((p) => ({
+  value: p,
+  label: MODEL_PROTOCOL_LABELS[p],
 }));
 
 export interface UnifiedProviderFormDrawerProps {
@@ -120,6 +127,12 @@ export function UnifiedProviderFormDrawer({
     () => (currentVendorSpec ? (Object.keys(currentVendorSpec.domains) as ModelType[]) : []),
     [currentVendorSpec],
   );
+  // 内置厂商能力域覆写区追加可选「轻量裁决」域（FR-07）
+  const overrideDomains = useMemo<ModelType[]>(
+    () => (vendorDomains.includes('jev') ? vendorDomains : [...vendorDomains, 'jev']),
+    [vendorDomains],
+  );
+  const customProtocolSpec = MODEL_PROTOCOL_MANIFEST[customProtocol];
 
   function handlePresetChange(next: ModelProviderPreset) {
     setPreset(next);
@@ -149,7 +162,7 @@ export function UnifiedProviderFormDrawer({
   function buildOverridesPayload(): Partial<Record<ModelType, ProviderDomainOverrideInputDto>> | undefined {
     if (preset === 'custom') return undefined;
     const out: Partial<Record<ModelType, ProviderDomainOverrideInputDto>> = {};
-    for (const domain of vendorDomains) {
+    for (const domain of overrideDomains) {
       const draft = overrides[domain];
       if (!draft) continue;
       const spec = currentVendorSpec?.domains[domain];
@@ -317,15 +330,33 @@ export function UnifiedProviderFormDrawer({
         </div>
 
         <FormField
-          label={isEdit ? '更新主 API Key（留空保持不变）' : '主 API Key'}
+          label={
+            isEdit
+              ? '更新主 API Key（留空保持不变）'
+              : preset === 'custom' && customProtocolSpec.allowEmptyApiKey
+                ? '主 API Key（选填，内网免密）'
+                : '主 API Key'
+          }
           id="upf-apikey"
-          description={isEdit ? `当前密钥：${editingProvider?.apiKeyMask}` : '采用 AES-256-GCM 加密存储，保存后不再展示明文'}
+          description={
+            isEdit
+              ? `当前密钥：${editingProvider?.apiKeyMask}`
+              : preset === 'custom' && customProtocolSpec.allowEmptyApiKey
+                ? '私有化内网部署可留空；如需鉴权则采用 AES-256-GCM 加密存储'
+                : '采用 AES-256-GCM 加密存储，保存后不再展示明文'
+          }
         >
           {(c) => (
             <PasswordInput
               {...c}
               autoComplete="new-password"
-              placeholder={isEdit ? '如需轮换密钥请在此输入…' : '请输入厂商主 API Key…'}
+              placeholder={
+                isEdit
+                  ? '如需轮换密钥请在此输入…'
+                  : preset === 'custom' && customProtocolSpec.allowEmptyApiKey
+                    ? '内网免密部署可留空…'
+                    : '请输入厂商主 API Key…'
+              }
               value={apiKey}
               onChange={(e) => setApiKey(e.target.value)}
             />
@@ -334,7 +365,11 @@ export function UnifiedProviderFormDrawer({
 
         {preset === 'custom' ? (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <FormField label="通信协议" id="upf-custom-proto">
+            <FormField
+              label="通信协议"
+              id="upf-custom-proto"
+              tooltip={customProtocolSpec.description}
+            >
               {(c) => (
                 <SelectInput
                   {...c}
@@ -349,7 +384,7 @@ export function UnifiedProviderFormDrawer({
                 <TextInput
                   {...c}
                   autoComplete="off"
-                  placeholder="https://api.example.com/v1…"
+                  placeholder={customProtocolSpec.baseUrlPlaceholder}
                   value={customBaseUrl}
                   onChange={(e) => setCustomBaseUrl(e.target.value)}
                 />
@@ -383,8 +418,9 @@ export function UnifiedProviderFormDrawer({
                   ),
                   content: (
                     <div className="space-y-3 py-2">
-                      {vendorDomains.map((domain) => {
-                        const spec = currentVendorSpec!.domains[domain]!;
+                      {overrideDomains.map((domain) => {
+                        const spec = currentVendorSpec?.domains[domain];
+                        const isExtraJevDomain = domain === 'jev' && !spec;
                         const draft = overrides[domain] ?? {
                           baseUrl: '',
                           apiKey: '',
@@ -393,6 +429,8 @@ export function UnifiedProviderFormDrawer({
                           clearCredential: false,
                         };
                         const existingOv = editingProvider?.capabilityOverrides?.[domain];
+                        const selectedJevProtoSpec =
+                          isExtraJevDomain && draft.protocol ? MODEL_PROTOCOL_MANIFEST[draft.protocol] : null;
                         return (
                           <Surface key={domain} tone="subtle" border="hairline" radius="md" padding="sm">
                             <div className="space-y-2.5">
@@ -400,26 +438,77 @@ export function UnifiedProviderFormDrawer({
                                 <Text size="body" weight="semibold">
                                   {MODEL_TYPE_LABELS[domain]}
                                 </Text>
-                                <Tag tone={spec.credentialMode === 'aliyun_ak_sk' ? 'orange' : 'gray'}>
-                                  {spec.credentialMode === 'aliyun_ak_sk' ? '需独立 AK/SK' : '默认复用主密钥'}
+                                <Tag tone={spec?.credentialMode === 'aliyun_ak_sk' ? 'orange' : 'gray'}>
+                                  {isExtraJevDomain
+                                    ? '可选扩展域'
+                                    : spec?.credentialMode === 'aliyun_ak_sk'
+                                      ? '需独立 AK/SK'
+                                      : '默认复用主密钥'}
                                 </Tag>
                               </div>
+                              {isExtraJevDomain ? (
+                                <FormField label="专用裁决协议" id="upf-ov-proto-jev">
+                                  {(c) => (
+                                    <SelectInput
+                                      {...c}
+                                      value={draft.protocol ?? '__none__'}
+                                      onValueChange={(v) =>
+                                        patchOverride(domain, {
+                                          protocol: v === '__none__' ? undefined : (v as ModelWireProtocol),
+                                        })
+                                      }
+                                      options={[
+                                        { value: '__none__', label: '未启用' },
+                                        ...JEV_PROTOCOL_OPTIONS,
+                                      ]}
+                                    />
+                                  )}
+                                </FormField>
+                              ) : null}
                               <FormField
-                                label="覆写接口地址（留空用默认）"
+                                label={isExtraJevDomain ? '裁决服务接口地址' : '覆写接口地址（留空用默认）'}
                                 id={`upf-ov-url-${domain}`}
-                                description={`默认：${spec.defaultBaseUrl}`}
+                                description={spec ? `默认：${spec.defaultBaseUrl}` : undefined}
                               >
                                 {(c) => (
                                   <TextInput
                                     {...c}
                                     autoComplete="off"
-                                    placeholder={spec.defaultBaseUrl}
+                                    placeholder={
+                                      selectedJevProtoSpec?.baseUrlPlaceholder ??
+                                      spec?.defaultBaseUrl ??
+                                      'http://127.0.0.1:8000/v1…'
+                                    }
                                     value={draft.baseUrl}
                                     onChange={(e) => patchOverride(domain, { baseUrl: e.target.value })}
                                   />
                                 )}
                               </FormField>
-                              {spec.credentialMode === 'aliyun_ak_sk' ? (
+                              {isExtraJevDomain ? (
+                                <FormField
+                                  label={
+                                    selectedJevProtoSpec?.allowEmptyApiKey
+                                      ? '独立 API Key（选填，内网免密）'
+                                      : '独立 API Key（留空复用主密钥）'
+                                  }
+                                  id="upf-ov-key-jev"
+                                >
+                                  {(c) => (
+                                    <PasswordInput
+                                      {...c}
+                                      autoComplete="new-password"
+                                      placeholder={
+                                        existingOv?.hasIndependentCredential
+                                          ? '留空保持原密钥…'
+                                          : '内网免密或复用主密钥可留空…'
+                                      }
+                                      value={draft.apiKey}
+                                      onChange={(e) => patchOverride(domain, { apiKey: e.target.value })}
+                                    />
+                                  )}
+                                </FormField>
+                              ) : null}
+                              {spec?.credentialMode === 'aliyun_ak_sk' ? (
                                 <div className="space-y-2">
                                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                                     <FormField label="AccessKey ID" id={`upf-ov-ak-${domain}`}>

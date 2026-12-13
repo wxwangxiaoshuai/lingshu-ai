@@ -250,7 +250,7 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
   ): AdminModelAssetDto[] {
     const isSameDomain = (m: AdminModelAssetDto) => {
       if (m.modelType === primaryType) return true;
-      if ((primaryType === 'ocr' || primaryType === 'moderation') && m.modelType === 'llm') {
+      if ((primaryType === 'ocr' || primaryType === 'moderation' || primaryType === 'jev') && m.modelType === 'llm') {
         return m.capabilities.includes(primaryType);
       }
       return false;
@@ -317,7 +317,9 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
 
   function modelChoiceLabel(model: AdminModelAssetDto, primaryKey?: string): string {
     if (primaryKey && model.modelKey === primaryKey) return `${model.displayName}（已选为主模型）`;
-    return `${model.displayName}（${model.providerName} · ${model.meterStatus === 'ACTIVE' ? '已生效' : '待配价'}）`;
+    const jevPrefix =
+      primaryType === 'jev' ? (model.modelType === 'jev' ? '[专用模型] ' : '[大模型兜底] ') : '';
+    return `${jevPrefix}${model.displayName}（${model.providerName} · ${model.meterStatus === 'ACTIVE' ? '已生效' : '待配价'}）`;
   }
 
   function handleSelectPrimaryType(nextType: ModelType) {
@@ -633,6 +635,11 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
             <Text size="label" weight="semibold">
               固定主备模型链（按顺序故障切换）
             </Text>
+            {primaryType === 'jev' ? (
+              <InlineCallout tone="info">
+                当前契约：主能力「轻量裁决」。建议将专用轻量小模型置顶作为主用，将支持置信度校准的兜底大模型排在普通大模型之前。
+              </InlineCallout>
+            ) : null}
             {fixedChain.length === 0 ? (
               <InlineCallout tone="info">
                 尚未绑定模型。启用态必须至少绑定 1 个符合当前契约的模型（或切为草稿暂存）。
@@ -648,6 +655,7 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
                         total={fixedChain.length}
                         modelKey={mk}
                         asset={modelMap.get(mk)}
+                        isJevProfile={primaryType === 'jev'}
                         canManagePricing={Boolean(props.canManagePricing)}
                         onConfigurePricing={props.onConfigurePricing}
                         onMoveUp={() => moveFixedItem(idx, -1)}

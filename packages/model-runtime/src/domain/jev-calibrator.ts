@@ -1,3 +1,5 @@
+import type { JevScoreNormalization } from '@lingshu/shared';
+
 export const JEV_UNCALIBRATED_MAX_CONFIDENCE_BPS = 8_000;
 
 export interface CalibratedDistribution {
@@ -79,4 +81,80 @@ export function calibrateFromLogprobs(
 /** 无 logprobs 降级时强制封顶 <= 8000 bps 并标记 calibrated: false */
 export function capUncalibratedConfidence(rawBps: number): number {
   return Math.max(0, Math.min(JEV_UNCALIBRATED_MAX_CONFIDENCE_BPS, Math.trunc(rawBps)));
+}
+
+/**
+ * BR-02 & BR-05：专用轻量裁决小模型原始分值归一化与温度校准。
+ * - normalization = 'auto' 时，若所有分值均在 [0, 1] 区间视为概率，否则视为 Logits 经 Sigmoid 映射；
+ * - 使用 Math.floor 向下取整并将余数补至最大权重项，保证整数万分比总和严格等于 10000 且无负值。
+ */
+export function calibrateFromRawScores<K extends string>(
+  keys: readonly K[],
+  rawScores: readonly number[],
+  options?: {
+    readonly normalization?: JevScoreNormalization;
+    readonly temperatureBps?: number;
+  },
+): CalibratedDistribution {
+  if (keys.length === 0 || keys.length !== rawScores.length) {
+    throw new RangeError('候选键与原始分值数组长度必须一致且非空');
+  }
+  const mode = options?.normalization ?? 'auto';
+  const temp = Math.max(0.1, (options?.temperatureBps ?? 10_000) / 10_000);
+
+  // BR-05：auto 模式判定所有分值是否均在 [0, 1]
+  const allInUnitInterval = rawScores.every((v) => Number.isFinite(v) && v >= 0 && v <= 1);
+  const effectiveMode: 'sigmoid' | 'probability' =
+    mode === 'auto' ? (allInUnitInterval ? 'probability' : 'sigmoid') : mode;
+
+  // 转换为正权重向量（保证无 NaN / 溢出）
+  let weights: number[];
+  if (effectiveMode === 'probability') {
+    const clamped = rawScores.map((v) => (Number.isFinite(v) ? Math.max(0, v) : 0));
+    const sum = clamped.reduce((a, b) => a + b, 0);
+    if (sum <= 0) {
+      weights = keys.map(() => 1);
+    } else if (Math.abs(temp - 1.0) < 1e-6) {
+      weights = clamped;
+    } else {
+      const logScaled = clamped.map((p) => Math.log(Math.max(p / sum, 1e-12)) / temp);
+      const maxL = Math.max(...logScaled);
+      weights = logScaled.map((v) => Math.exp(v - maxL));
+    }
+  } else {
+    // sigmoid 映射后按温度做归一化
+    const probs = rawScores.map((x) => {
+      const safeX = Number.isFinite(x) ? Math.max(-40, Math.min(40, x)) : 0;
+      return 1 / (1 + Math.exp(-safeX));
+    });
+    if (Math.abs(temp - 1.0) < 1e-6) {
+      weights = probs;
+    } else {
+      const logScaled = probs.map((p) => Math.log(Math.max(p, 1e-12)) / temp);
+      const maxL = Math.max(...logScaled);
+      weights = logScaled.map((v) => Math.exp(v - maxL));
+    }
+  }
+
+  // 整数万分比守恒分配（非负整数，总和严格等于 10000，余数补至最大项）
+  const weightSum = weights.reduce((a, b) => a + b, 0);
+  const bpsList = weights.map((w) => Math.max(0, Math.floor((w / weightSum) * 10_000)));
+  const assigned = bpsList.reduce((a, b) => a + b, 0);
+  let winnerIdx = 0;
+  for (let i = 1; i < weights.length; i++) {
+    if (weights[i]! > weights[winnerIdx]!) winnerIdx = i;
+  }
+  bpsList[winnerIdx] = bpsList[winnerIdx]! + (10_000 - assigned);
+
+  const probabilities = {} as Record<string, number>;
+  keys.forEach((k, idx) => {
+    probabilities[k] = bpsList[idx]!;
+  });
+
+  return {
+    probabilities,
+    winnerKey: keys[winnerIdx]!,
+    confidenceBps: Math.min(10_000, Math.max(0, bpsList[winnerIdx]!)),
+    calibrated: true,
+  };
 }
