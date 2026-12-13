@@ -1,8 +1,12 @@
 ﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PricingMeterEntity } from '@lingshu/shared';
 import {
-  inferModelTypeFromCapabilities,
   MODEL_RESOURCE_POOL_LABELS,
+  MODEL_TYPE_LABELS,
+  MODEL_TYPES,
+  SYSTEM_ROUTING_PROFILE_KEYS,
+  THINKING_POLICY_LABELS,
+  inferModelTypeFromCapabilities,
   type ModelTarget,
   type ModelType,
   type ModelWireProtocol,
@@ -15,9 +19,11 @@ import {
   EmptyState,
   InlineCallout,
   SegmentedControl,
+  SelectInput,
   StatusBadge,
   Tag,
   Text,
+  TextInput,
   toast,
 } from '@lingshu/ui';
 import { adminBillingApi } from '../../api/billing-api';
@@ -28,6 +34,11 @@ import {
 } from '../../api/model-gateway-api';
 import { PricingMeterFormDrawer } from '../../components/pricing/PricingMeterFormDrawer';
 import { useAdminSession } from '../../session/admin-session';
+import {
+  AssetImpactGuardModal,
+  extractAssetImpactError,
+  type AssetImpactGuardState,
+} from './AssetImpactGuardModal';
 import { RoutingProfileFormDrawer } from './RoutingProfileFormDrawer';
 
 export interface RoutingProfilesTabProps {
@@ -36,6 +47,20 @@ export interface RoutingProfilesTabProps {
   readonly focusSeq?: number;
   readonly onGatewayMutated?: () => void;
   readonly onOpenPlayground: (target: ModelTarget, label: string, modelType?: ModelType) => void;
+}
+
+type ProfileStatusFilter = 'all' | 'ready' | 'unbound' | 'unpriced' | 'open_circuit';
+type ProfileSortMode = 'domain' | 'unbound_first' | 'ready_first' | 'key_asc';
+
+/** 系统内置策略按业务主链路固定顺序排列，避免编辑保存后列表顺序跳动 */
+const SYSTEM_PROFILE_ORDER: readonly string[] = Object.values(SYSTEM_ROUTING_PROFILE_KEYS);
+
+function isProfileUnbound(p: AdminRoutingProfileDto): boolean {
+  return p.fixedChainJson.length === 0 && p.fastChainJson.length === 0 && p.proChainJson.length === 0;
+}
+
+function hasProfileOpenCircuit(p: AdminRoutingProfileDto): boolean {
+  return Object.values(p.circuitStates).some((s) => s === 'open');
 }
 
 /** 路由策略 Tab（系统内置 + 自定义 + 可读模型链 + 熔断恢复 + 保存并试跑 + 原位配价） */
@@ -50,7 +75,10 @@ export function RoutingProfilesTab({
   const canManageGateway = Boolean(user && hasPermission(user.role, 'admin.model_gateway.manage'));
   const canManagePricing = Boolean(user && hasPermission(user.role, 'admin.pricing.manage'));
   const [subTab, setSubTab] = useState<'system' | 'custom'>('system');
-  const [onlyOpenCircuit, setOnlyOpenCircuit] = useState(false);
+  const [keyword, setKeyword] = useState('');
+  const [statusFilter, setStatusFilter] = useState<ProfileStatusFilter>('all');
+  const [typeFilter, setTypeFilter] = useState<string>('all');
+  const [sortMode, setSortMode] = useState<ProfileSortMode>('domain');
   const [profiles, setProfiles] = useState<readonly AdminRoutingProfileDto[]>([]);
   const [models, setModels] = useState<readonly AdminModelAssetDto[]>([]);
   const [loading, setLoading] = useState(true);
@@ -58,6 +86,7 @@ export function RoutingProfilesTab({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editing, setEditing] = useState<AdminRoutingProfileDto | null>(null);
   const [deleting, setDeleting] = useState<AdminRoutingProfileDto | null>(null);
+  const [impactGuard, setImpactGuard] = useState<AssetImpactGuardState | null>(null);
 
   const [pricingDrawerOpen, setPricingDrawerOpen] = useState(false);
   const [pricingEditingMeter, setPricingEditingMeter] = useState<PricingMeterEntity | null>(null);
@@ -94,7 +123,7 @@ export function RoutingProfilesTab({
   // 响应就绪度引导条的跨 Tab 聚焦指令（按 focusSeq 去重，避免列表刷新/保存后反复重开抽屉）
   useEffect(() => {
     if (!focusSeq || focusSeq <= handledFocusSeqRef.current) return;
-    setOnlyOpenCircuit(Boolean(focusOnlyOpenCircuit));
+    if (focusOnlyOpenCircuit) setStatusFilter('open_circuit');
     if (!focusProfileKey || focusOnlyOpenCircuit) {
       handledFocusSeqRef.current = focusSeq;
       return;
@@ -141,6 +170,12 @@ export function RoutingProfilesTab({
       void loadData();
       onGatewayMutated?.();
     } catch (err) {
+      const guard = extractAssetImpactError(err, '无法删除该辅助策略');
+      if (guard) {
+        setDeleting(null);
+        setImpactGuard(guard);
+        return;
+      }
       toast.error(err instanceof Error ? err.message : '删除策略失败');
     }
   }
@@ -169,11 +204,57 @@ export function RoutingProfilesTab({
     setPricingDrawerOpen(true);
   }
 
-  const filterByCircuit = (list: readonly AdminRoutingProfileDto[]) =>
-    onlyOpenCircuit ? list.filter((p) => Object.values(p.circuitStates).some((s) => s === 'open')) : list;
+  const applyFilterAndSort = useCallback(
+    (list: readonly AdminRoutingProfileDto[]) => {
+      const kw = keyword.trim().toLowerCase();
+      const filtered = list.filter((p) => {
+        if (statusFilter === 'open_circuit' && !hasProfileOpenCircuit(p)) return false;
+        if (statusFilter === 'unbound' && !isProfileUnbound(p)) return false;
+        if (statusFilter === 'ready' && (isProfileUnbound(p) || hasProfileOpenCircuit(p) || p.status !== 'ACTIVE')) {
+          return false;
+        }
+        if (statusFilter === 'unpriced' && (p.unpricedModelKeys?.length ?? 0) === 0) return false;
+        if (typeFilter !== 'all' && inferModelTypeFromCapabilities(p.requiredCapabilities) !== typeFilter) {
+          return false;
+        }
+        if (kw) {
+          const chainModels = [...p.fixedChainJson, ...p.fastChainJson, ...p.proChainJson]
+            .map((k) => modelNameMap.get(k) ?? k)
+            .join(' ');
+          const haystack = `${p.displayName} ${p.profileKey} ${p.description ?? ''} ${chainModels}`.toLowerCase();
+          if (!haystack.includes(kw)) return false;
+        }
+        return true;
+      });
 
-  const systemProfiles = filterByCircuit(profiles.filter((p) => p.profileType === 'system'));
-  const customProfiles = filterByCircuit(profiles.filter((p) => p.profileType === 'custom'));
+      const rankDomain = (p: AdminRoutingProfileDto) => {
+        const idx = SYSTEM_PROFILE_ORDER.indexOf(p.profileKey);
+        return idx === -1 ? 999 : idx;
+      };
+
+      return [...filtered].sort((a, b) => {
+        if (sortMode === 'unbound_first') {
+          const diff = Number(isProfileUnbound(b)) - Number(isProfileUnbound(a));
+          if (diff !== 0) return diff;
+        } else if (sortMode === 'ready_first') {
+          const diff = Number(!isProfileUnbound(b)) - Number(!isProfileUnbound(a));
+          if (diff !== 0) return diff;
+        } else if (sortMode === 'key_asc') {
+          return a.profileKey.localeCompare(b.profileKey);
+        }
+        const domDiff = rankDomain(a) - rankDomain(b);
+        if (domDiff !== 0) return domDiff;
+        return a.profileKey.localeCompare(b.profileKey);
+      });
+    },
+    [keyword, statusFilter, typeFilter, sortMode, modelNameMap],
+  );
+
+  const allSystemProfiles = useMemo(() => profiles.filter((p) => p.profileType === 'system'), [profiles]);
+  const allCustomProfiles = useMemo(() => profiles.filter((p) => p.profileType === 'custom'), [profiles]);
+  const systemProfiles = useMemo(() => applyFilterAndSort(allSystemProfiles), [applyFilterAndSort, allSystemProfiles]);
+  const customProfiles = useMemo(() => applyFilterAndSort(allCustomProfiles), [applyFilterAndSort, allCustomProfiles]);
+  const hasActiveFilters = Boolean(keyword.trim() || statusFilter !== 'all' || typeFilter !== 'all');
 
   function renderProfileCard(p: AdminRoutingProfileDto) {
     const hasOpenCircuit = Object.values(p.circuitStates).some((s) => s === 'open');
@@ -197,6 +278,13 @@ export function RoutingProfilesTab({
                 <Tag tone={p.routingMode === 'auto_tier' ? 'blue' : 'gray'}>
                   {p.routingMode === 'auto_tier' ? '2 档智能分级' : '固定主备'}
                 </Tag>
+                {p.requiredCapabilities.includes('chat') ? (
+                  <Tag tone="blue">思考：{THINKING_POLICY_LABELS[p.thinkingPolicy ?? 'off']}</Tag>
+                ) : null}
+                {(p.unpricedModelKeys?.length ?? 0) > 0 ? (
+                  <Tag tone="orange">{p.unpricedModelKeys!.length} 个待配价</Tag>
+                ) : null}
+                {p.status === 'DISABLED' ? <Tag tone="gray">草稿/停用</Tag> : null}
                 {p.embeddingDimensions ? <Tag tone="gray">固定 {p.embeddingDimensions} 维</Tag> : null}
                 {p.poolOverride ? (
                   <Tag tone={p.poolOverride === 'kb_ingest' ? 'wathet' : 'gray'}>
@@ -283,15 +371,10 @@ export function RoutingProfilesTab({
             value={subTab}
             onValueChange={(v) => setSubTab(v as 'system' | 'custom')}
             options={[
-              { value: 'system', label: `系统内置策略（${systemProfiles.length}）` },
-              { value: 'custom', label: `自定义策略（${customProfiles.length}）` },
+              { value: 'system', label: `系统内置策略（${allSystemProfiles.length}）` },
+              { value: 'custom', label: `自定义策略（${allCustomProfiles.length}）` },
             ]}
           />
-          {onlyOpenCircuit ? (
-            <Button type="button" variant="secondary" size="sm" onClick={() => setOnlyOpenCircuit(false)}>
-              仅看熔断策略 · 清除筛选
-            </Button>
-          ) : null}
         </div>
         {canManageGateway ? (
           <Button
@@ -307,23 +390,96 @@ export function RoutingProfilesTab({
         ) : null}
       </div>
 
+      {/* 检索、过滤与稳定排序工具条 */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="min-w-52 flex-1 sm:max-w-72">
+          <TextInput
+            name="profileKeyword"
+            aria-label="搜索路由策略"
+            autoComplete="off"
+            placeholder="搜索策略名、标识或模型…"
+            value={keyword}
+            onChange={(e) => setKeyword(e.target.value)}
+          />
+        </div>
+        <div className="w-40">
+          <SelectInput
+            aria-label="按能力类型筛选策略"
+            value={typeFilter}
+            onValueChange={setTypeFilter}
+            options={[
+              { value: 'all', label: '全部能力类型' },
+              ...MODEL_TYPES.filter((t) => t !== 'realtime_voice').map((t) => ({
+                value: t,
+                label: MODEL_TYPE_LABELS[t],
+              })),
+            ]}
+          />
+        </div>
+        <div className="w-36">
+          <SelectInput
+            aria-label="按配置状态筛选策略"
+            value={statusFilter}
+            onValueChange={(v) => setStatusFilter(v as ProfileStatusFilter)}
+            options={[
+              { value: 'all', label: '全部状态' },
+              { value: 'unbound', label: '未绑定模型' },
+              { value: 'ready', label: '通道健康' },
+              { value: 'unpriced', label: '含待配价模型' },
+              { value: 'open_circuit', label: '存在熔断' },
+            ]}
+          />
+        </div>
+        <div className="w-40">
+          <SelectInput
+            aria-label="路由策略排序方式"
+            value={sortMode}
+            onValueChange={(v) => setSortMode(v as ProfileSortMode)}
+            options={[
+              { value: 'domain', label: '按业务域排序' },
+              { value: 'unbound_first', label: '待配置优先' },
+              { value: 'ready_first', label: '已就绪优先' },
+              { value: 'key_asc', label: '按标识 A–Z' },
+            ]}
+          />
+        </div>
+        {hasActiveFilters ? (
+          <Button
+            type="button"
+            variant="text"
+            size="sm"
+            onClick={() => {
+              setKeyword('');
+              setTypeFilter('all');
+              setStatusFilter('all');
+            }}
+          >
+            重置筛选
+          </Button>
+        ) : null}
+      </div>
+
       {error ? <InlineCallout tone="error">{error}</InlineCallout> : null}
 
       {subTab === 'system' ? (
         !loading && systemProfiles.length === 0 ? (
           <EmptyState
-            title={onlyOpenCircuit ? '当前无熔断中的系统策略' : '尚未初始化系统内置策略'}
-            description={onlyOpenCircuit ? '全部系统策略通道健康。' : '请执行种子初始化脚本后刷新页面。'}
+            title={hasActiveFilters ? '没有符合当前筛选条件的系统策略' : '尚未初始化系统内置策略'}
+            description={
+              hasActiveFilters
+                ? '请尝试调整关键词或重置筛选条件。'
+                : '请执行种子初始化脚本后刷新页面。'
+            }
           />
         ) : (
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">{systemProfiles.map(renderProfileCard)}</div>
         )
       ) : !loading && customProfiles.length === 0 ? (
         <EmptyState
-          title={onlyOpenCircuit ? '当前无熔断中的自定义策略' : '暂无自定义路由策略'}
+          title={hasActiveFilters ? '没有符合当前筛选条件的自定义策略' : '暂无自定义路由策略'}
           description={
-            onlyOpenCircuit
-              ? '全部自定义策略通道健康。'
+            hasActiveFilters
+              ? '请尝试调整关键词或重置筛选条件。'
               : '点击右上角「新建自定义策略」，可按业务场景编排固定主备或 2 档智能分级。'
           }
         />
@@ -335,9 +491,11 @@ export function RoutingProfilesTab({
         open={drawerOpen}
         onOpenChange={setDrawerOpen}
         editingProfile={editing}
+        allProfiles={profiles}
         models={models}
         canManagePricing={canManagePricing}
         onConfigurePricing={(asset) => void handleConfigurePricing(asset)}
+        onImpactGuard={setImpactGuard}
         onSaved={() => {
           void loadData();
           onGatewayMutated?.();
@@ -348,6 +506,18 @@ export function RoutingProfilesTab({
             saved.displayName,
             inferModelTypeFromCapabilities(saved.requiredCapabilities),
           );
+        }}
+      />
+
+      <AssetImpactGuardModal
+        state={impactGuard}
+        onClose={() => setImpactGuard(null)}
+        onJumpToProfile={(profileKey) => {
+          const target = profiles.find((p) => p.profileKey === profileKey);
+          if (target) {
+            setEditing(target);
+            setDrawerOpen(true);
+          }
         }}
       />
 

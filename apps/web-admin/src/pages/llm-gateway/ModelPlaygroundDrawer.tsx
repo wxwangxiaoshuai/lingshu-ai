@@ -9,7 +9,13 @@ import type {
   TtsModelConfig,
   VideoGenModelConfig,
 } from '@lingshu/shared';
-import { GUARDRAIL_IMAGE_MAX_BYTES, OCR_ENGINE_LABELS } from '@lingshu/shared/model-runtime';
+import {
+  GUARDRAIL_IMAGE_MAX_BYTES,
+  MODALITY_KEYS,
+  MODALITY_KEY_LABELS,
+  OCR_ENGINE_LABELS,
+  THINKING_POLICY_LABELS,
+} from '@lingshu/shared/model-runtime';
 import { microsToYuanString } from '@lingshu/shared/money';
 import {
   AiConversation,
@@ -21,18 +27,24 @@ import {
   FileUploader,
   FormField,
   InlineCallout,
+  LocalFilePicker,
   Progress,
   SegmentedControl,
   SelectInput,
   StatusBadge,
   Surface,
+  Switch,
   Tag,
   Text,
   Textarea,
   TextInput,
   type UploadedFile,
 } from '@lingshu/ui';
-import { adminModelGatewayApi, type AdminModelAssetDto } from '../../api/model-gateway-api';
+import {
+  adminModelGatewayApi,
+  type AdminModelAssetDto,
+  type AdminRoutingProfileDto,
+} from '../../api/model-gateway-api';
 import {
   buildPlaygroundSummary,
   PlaygroundExecutionSummaryBar,
@@ -51,6 +63,8 @@ export interface ModelPlaygroundDrawerProps {
   readonly modelType?: ModelType;
   readonly configJson?: ModelConfigJson;
   readonly modelsByKey?: ReadonlyMap<string, AdminModelAssetDto>;
+  readonly profilesByKey?: ReadonlyMap<string, AdminRoutingProfileDto>;
+  readonly onSwitchToProfile?: (profile: AdminRoutingProfileDto) => void;
 }
 
 type PlaygroundMode = 'stream' | 'jev' | 'embedding' | 'rerank' | 'ocr' | 'moderation';
@@ -110,6 +124,11 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
   const [mode, setMode] = useState<PlaygroundMode>('stream');
   const [prompt, setPrompt] = useState('');
   const [turns, setTurns] = useState<readonly PlaygroundTurn[]>([]);
+  const [enableThinking, setEnableThinking] = useState(false);
+  const [chatAttachments, setChatAttachments] = useState<
+    Array<{ type: 'image' | 'audio' | 'video' | 'file'; dataUrlOrUrl: string; mimeType: string; fileName: string }>
+  >([]);
+  const [videoUrlDraft, setVideoUrlDraft] = useState('');
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [executionSummary, setExecutionSummary] = useState<PlaygroundExecutionSummary | null>(null);
@@ -168,6 +187,31 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
 
   const effectiveModelType: ModelType = props.modelType ?? 'llm';
   const allowedModes = getAllowedPlaygroundModes(effectiveModelType);
+  const activeProfile =
+    props.target?.mode === 'profile' ? props.profilesByKey?.get(props.target.profileKey) : undefined;
+  const activeModel =
+    props.target?.mode === 'model' ? props.modelsByKey?.get(props.target.modelKey) : undefined;
+  const effectiveCaps = activeProfile?.effectiveCapabilities;
+  const effectiveThinkingPolicy = activeProfile
+    ? (activeProfile.thinkingPolicy ?? 'off')
+    : activeModel?.thinkingMode === 'always_on'
+      ? 'always_on'
+      : activeModel?.thinkingMode === 'toggleable'
+        ? 'user_controlled'
+        : 'off';
+
+  const canAttachImage = effectiveCaps
+    ? effectiveCaps.modalities.image.mode === 'NATIVE'
+    : Boolean(activeModel?.capabilities.includes('vision'));
+  const canAttachAudio = effectiveCaps
+    ? effectiveCaps.modalities.audio.mode === 'NATIVE'
+    : Boolean(activeModel?.capabilities.includes('audio_in'));
+  const canAttachVideo = effectiveCaps
+    ? effectiveCaps.modalities.video.mode === 'NATIVE'
+    : Boolean(activeModel?.capabilities.includes('video_in'));
+  const canAttachDocument = effectiveCaps
+    ? effectiveCaps.modalities.document.mode === 'NATIVE'
+    : Boolean(activeModel?.capabilities.includes('file_in'));
 
   const moderationConfig = effectiveModelType === 'moderation'
     ? props.configJson as ModerationModelConfig | undefined
@@ -187,9 +231,12 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
     setModImageUrl('');
     setModFileUrl('');
     setModImageFiles([]);
+    setChatAttachments([]);
+    setVideoUrlDraft('');
+    setEnableThinking(effectiveThinkingPolicy === 'always_on');
     const firstMode = getAllowedPlaygroundModes(props.modelType ?? 'llm')[0]?.value ?? 'stream';
     setMode(firstMode);
-  }, [props.open, props.modelType]);
+  }, [props.open, props.modelType, effectiveThinkingPolicy]);
 
   function handleStop() {
     abortRef.current?.abort();
@@ -257,9 +304,15 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ target: props.target, prompt: trimmed }),
+        body: JSON.stringify({
+          target: props.target,
+          prompt: trimmed,
+          ...(effectiveThinkingPolicy === 'user_controlled' ? { enableThinking } : {}),
+          ...(chatAttachments.length > 0 ? { attachments: chatAttachments } : {}),
+        }),
         signal: ac.signal,
       });
+      setChatAttachments([]);
       if (!res.ok || !res.body) throw new Error(`流式试跑失败（HTTP ${res.status}）`);
 
       const reader = res.body.getReader();
@@ -493,6 +546,161 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
 
         {error ? <InlineCallout tone="error">{error}</InlineCallout> : null}
         <PlaygroundExecutionSummaryBar summary={executionSummary} />
+
+        {/* UI-05：对话策略生效能力摘要、原生上传入口、桥接只读胶囊与三态思考开关 */}
+        {mode === 'stream' && (effectiveCaps || effectiveThinkingPolicy !== 'off' || canAttachImage || canAttachAudio || canAttachVideo || canAttachDocument) ? (
+          <Surface tone="subtle" border="hairline" radius="md" padding="sm">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Text size="label" weight="semibold">
+                    生效能力：
+                  </Text>
+                  {effectiveThinkingPolicy === 'always_on' ? (
+                    <Tag tone="blue">深度思考：强制开启</Tag>
+                  ) : effectiveThinkingPolicy === 'user_controlled' ? (
+                    <Tag tone="blue">深度思考：{THINKING_POLICY_LABELS.user_controlled}</Tag>
+                  ) : null}
+                  {effectiveCaps
+                    ? MODALITY_KEYS.map((mod) => {
+                        const entry = effectiveCaps.modalities[mod];
+                        if (entry.mode === 'OFF') return null;
+                        if (entry.mode === 'NATIVE') {
+                          return (
+                            <Tag key={mod} tone="green">
+                              {MODALITY_KEY_LABELS[mod]}（原生）
+                            </Tag>
+                          );
+                        }
+                        const bridgeTarget = entry.bridgeProfileKey
+                          ? props.profilesByKey?.get(entry.bridgeProfileKey)
+                          : undefined;
+                        return (
+                          <span key={mod} className="inline-flex items-center gap-1">
+                            <Tag tone="wathet">
+                              经「{entry.bridgeProfileDisplayName ?? entry.bridgeProfileKey ?? '辅助策略'}」桥接解析
+                            </Tag>
+                            {bridgeTarget && props.onSwitchToProfile ? (
+                              <Button
+                                type="button"
+                                variant="text"
+                                size="sm"
+                                onClick={() => props.onSwitchToProfile!(bridgeTarget)}
+                              >
+                                试跑辅助策略
+                              </Button>
+                            ) : null}
+                          </span>
+                        );
+                      })
+                    : null}
+                </div>
+
+                {effectiveThinkingPolicy === 'user_controlled' ? (
+                  <Switch
+                    checked={enableThinking}
+                    onCheckedChange={setEnableThinking}
+                    label="深度思考"
+                  />
+                ) : null}
+              </div>
+
+              {canAttachImage || canAttachAudio || canAttachDocument || canAttachVideo ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  {canAttachImage ? (
+                    <LocalFilePicker
+                      variant="toolbar"
+                      label="上传图片"
+                      accept={['image/png', 'image/jpeg', 'image/webp']}
+                      maxSizeBytes={5 * 1024 * 1024}
+                      onReject={(reason) => setError(reason)}
+                      onSelect={(file) => {
+                        void fileToBase64(file).then((dataUrl) => {
+                          setChatAttachments((prev) => [
+                            ...prev,
+                            { type: 'image', dataUrlOrUrl: dataUrl, mimeType: file.type || 'image/png', fileName: file.name },
+                          ]);
+                        });
+                      }}
+                    />
+                  ) : null}
+                  {canAttachAudio ? (
+                    <LocalFilePicker
+                      variant="toolbar"
+                      label="上传音频"
+                      accept={['audio/wav', 'audio/mpeg', 'audio/mp3', 'audio/mp4', 'audio/ogg', '.wav', '.mp3', '.m4a']}
+                      maxSizeBytes={10 * 1024 * 1024}
+                      onReject={(reason) => setError(reason)}
+                      onSelect={(file) => {
+                        void fileToBase64(file).then((dataUrl) => {
+                          setChatAttachments((prev) => [
+                            ...prev,
+                            { type: 'audio', dataUrlOrUrl: dataUrl, mimeType: file.type || 'audio/wav', fileName: file.name },
+                          ]);
+                        });
+                      }}
+                    />
+                  ) : null}
+                  {canAttachDocument ? (
+                    <LocalFilePicker
+                      variant="toolbar"
+                      label="上传文档"
+                      accept={['application/pdf', 'text/plain', '.pdf', '.txt', '.md']}
+                      maxSizeBytes={10 * 1024 * 1024}
+                      onReject={(reason) => setError(reason)}
+                      onSelect={(file) => {
+                        void fileToBase64(file).then((dataUrl) => {
+                          setChatAttachments((prev) => [
+                            ...prev,
+                            { type: 'file', dataUrlOrUrl: dataUrl, mimeType: file.type || 'application/pdf', fileName: file.name },
+                          ]);
+                        });
+                      }}
+                    />
+                  ) : null}
+                  {canAttachVideo ? (
+                    <div className="flex items-center gap-1.5">
+                      <TextInput
+                        aria-label="原生视频 HTTPS 链接"
+                        placeholder="粘贴视频 HTTPS 签名 URL…"
+                        value={videoUrlDraft}
+                        onChange={(e) => setVideoUrlDraft(e.target.value)}
+                      />
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        disabled={!videoUrlDraft.trim().startsWith('http')}
+                        onClick={() => {
+                          setChatAttachments((prev) => [
+                            ...prev,
+                            { type: 'video', dataUrlOrUrl: videoUrlDraft.trim(), mimeType: 'video/mp4', fileName: 'video.mp4' },
+                          ]);
+                          setVideoUrlDraft('');
+                        }}
+                      >
+                        附视频
+                      </Button>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {chatAttachments.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {chatAttachments.map((att, idx) => (
+                    <Tag key={`${att.fileName}-${idx}`} tone="gray">
+                      {att.fileName}
+                    </Tag>
+                  ))}
+                  <Button type="button" variant="text" size="sm" onClick={() => setChatAttachments([])}>
+                    清空附件
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          </Surface>
+        ) : null}
 
         {mode === 'stream' || mode === 'jev' ? (
           <>

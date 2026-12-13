@@ -20,6 +20,7 @@ export * from './a2ui-actions.js';
 export * from './a2ui-stream-parser.js';
 export * from './hitl-handoff.js';
 export * from './model-runtime.js';
+export * from './model-policy-contract.js';
 export * from './kb.js';
 export * from './kb-labels.js';
 export * from './agent.js';

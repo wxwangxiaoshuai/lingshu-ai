@@ -353,6 +353,7 @@ export interface BuildAppOptions {
   readonly complianceSemanticReviewPort?: ComplianceSemanticReviewPort;
   readonly complianceCandidateScorer?: RewriteCandidateScorerPort;
   readonly modelProtocolExecutor?: ProtocolExecutor;
+  readonly openCatalogFetch?: typeof fetch;
   readonly agentWorkerClient?: AgentWorkerClient;
   readonly agentToolGovernanceRegistry?: AgentToolGovernanceRegistry;
   readonly bullmqPrefix?: string;
@@ -832,6 +833,9 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           },
           protocolExecutor: opts.modelProtocolExecutor,
           l1TtlMs: env.MODEL_RUNTIME_L1_TTL_MS,
+          openCatalogPrimaryUrl: env.MODEL_OPEN_CATALOG_URL,
+          openCatalogMirrorUrl: env.MODEL_OPEN_CATALOG_MIRROR_URL || undefined,
+          openCatalogFetch: opts.openCatalogFetch,
         });
         const gatewayService = createModelGatewayService({
           db: dbHandle.db,

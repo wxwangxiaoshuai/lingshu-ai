@@ -1,0 +1,699 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>963 模型网关 — 统一厂商发现与策略契约高保真原型</title>
+  <link rel="stylesheet" href="../../../_ui/base.css" />
+  <style>
+    .shell { display: grid; grid-template-columns: 232px 1fr; min-height: 100vh; padding-bottom: 52px; }
+    .sidebar { background: var(--surface); border-right: 1px solid var(--hairline); padding: 16px 12px; display: flex; flex-direction: column; gap: 4px; }
+    .brand { display: flex; align-items: center; gap: 8px; padding: 6px 10px 16px; font-weight: 600; font-size: 15px; }
+    .brand-dot { width: 10px; height: 10px; border-radius: 3px; background: var(--brand); box-shadow: 0 0 0 3px var(--brand-subtle); }
+    .nav-item { padding: 8px 12px; border-radius: var(--r-md); color: var(--muted); font-size: 13px; cursor: default; }
+    .nav-item.active { background: var(--brand-subtle); color: var(--brand-action); font-weight: 500; }
+    .main { padding: 20px 28px; max-width: 1240px; width: 100%; }
+    .page-head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 16px; }
+    .tabs { display: flex; gap: 20px; border-bottom: 1px solid var(--outline); margin-bottom: 16px; }
+    .tab { padding: 10px 2px; font-size: 14px; color: var(--muted); border-bottom: 2px solid transparent; cursor: pointer; background: none; border-top: 0; border-left: 0; border-right: 0; }
+    .tab.active { color: var(--brand-action); border-bottom-color: var(--brand); font-weight: 500; }
+    .grid-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .card { background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-xl); padding: 16px 18px; box-shadow: var(--shadow-1); display: flex; flex-direction: column; gap: 12px; }
+    .card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: var(--r-sm); background: var(--surface-subtle); color: var(--content); font-size: 12px; }
+    .chip-num { color: var(--brand-action); font-weight: 600; }
+    .card-actions { display: flex; justify-content: space-between; align-items: center; padding-top: 10px; border-top: 1px solid var(--hairline); }
+    .btn-link-group { display: flex; gap: 4px; align-items: center; }
+    .btn.text { border-color: transparent; background: transparent; color: var(--brand-action); padding: 0 8px; height: 28px; font-size: 13px; }
+    .btn.text:hover { background: var(--brand-subtle); }
+    .btn.danger-outline { border-color: var(--danger-bg); background: var(--surface); color: var(--danger); padding: 0 10px; height: 28px; font-size: 13px; }
+    .btn.danger-outline:hover { background: var(--danger-bg); }
+    .seg { display: inline-flex; background: var(--surface-subtle); padding: 3px; border-radius: var(--r-md); gap: 2px; }
+    .seg button { border: 0; background: transparent; padding: 4px 10px; border-radius: var(--r-sm); font-size: 12px; color: var(--muted); cursor: pointer; }
+    .seg button.active { background: var(--surface); color: var(--brand-action); font-weight: 500; box-shadow: 0 0 0 1px rgba(26, 102, 255, .2); }
+    .callout { padding: 10px 12px; border-radius: var(--r-lg); border: 1px solid var(--outline); background: var(--surface); display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 13px; }
+    .callout.info { border-left: 3px solid var(--brand); background: var(--workspace); }
+    .callout.warn { border-left: 3px solid var(--warning); background: var(--warning-bg); color: var(--warning); }
+    .callout.bad { border-left: 3px solid var(--danger-solid); background: var(--danger-bg); color: var(--danger); }
+    .preview-bar { position: sticky; top: 0; z-index: 2; background: var(--workspace); border: 1px solid var(--outline); border-radius: var(--r-lg); padding: 10px 14px; margin-bottom: 16px; }
+    .matrix { border: 1px solid var(--outline); border-radius: var(--r-lg); overflow: hidden; }
+    .matrix-row { display: grid; grid-template-columns: 96px 1fr; gap: 12px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--hairline); background: var(--surface); }
+    .matrix-row:last-child { border-bottom: 0; }
+    .matrix-ctrl { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .section-title { font-size: 13px; font-weight: 600; color: var(--content); margin: 16px 0 8px; }
+    .candidate-box { border: 1px solid var(--outline); border-radius: var(--r-lg); overflow: hidden; }
+    .candidate-group-hd { padding: 6px 12px; background: var(--workspace); font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--hairline); }
+    .candidate-item { display: flex; justify-content: space-between; align-items: center; padding: 9px 12px; border-bottom: 1px solid var(--hairline); background: var(--surface); }
+    .candidate-item:last-child { border-bottom: 0; }
+    .candidate-item.disabled { background: var(--surface-subtle); color: var(--muted); }
+    .modal-wrap { position: fixed; inset: 0; display: grid; place-items: center; z-index: 40; }
+    .modal { position: relative; width: 520px; max-width: calc(100vw - 32px); background: var(--surface); border-radius: var(--r-xl); box-shadow: var(--shadow-3); overflow: hidden; }
+    .modal header, .modal footer { padding: 14px 20px; border-bottom: 1px solid var(--hairline); display: flex; justify-content: space-between; align-items: center; }
+    .modal footer { border-top: 1px solid var(--hairline); border-bottom: 0; justify-content: flex-end; gap: 8px; }
+    .modal .body { padding: 18px 20px; display: grid; gap: 12px; }
+    .impact-list { border: 1px solid var(--outline); border-radius: var(--r-md); overflow: hidden; }
+    .impact-item { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--hairline); font-size: 13px; }
+    .impact-item:last-child { border-bottom: 0; }
+    .chat-box { border: 1px solid var(--outline); border-radius: var(--r-lg); padding: 12px; background: var(--surface); display: grid; gap: 10px; }
+    .chat-toolbar { display: flex; justify-content: space-between; align-items: center; padding-top: 8px; border-top: 1px solid var(--hairline); }
+    .chat-tools { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .summary-strip { display: flex; flex-wrap: wrap; gap: 14px; padding: 10px 14px; border-radius: var(--r-lg); background: var(--workspace); border: 1px solid var(--hairline); font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar" aria-label="管理端导航">
+      <div class="brand"><span class="brand-dot" aria-hidden="true"></span><span>灵枢 AI 管理端</span></div>
+      <div class="nav-item">平台概览</div>
+      <div class="nav-item">租户管理</div>
+      <div class="nav-item active">模型网关</div>
+      <div class="nav-item">知识库运营</div>
+      <div class="nav-item">计价与商品</div>
+      <div class="nav-item">合规词库</div>
+    </aside>
+
+    <main class="main">
+      <div class="page-head">
+        <div>
+          <h1 class="h1">模型网关</h1>
+          <div class="label">统一厂商多能力接入、自动发现实测与强一致路由策略配置</div>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button class="btn" type="button" onclick="openView('policy')">配置对话策略契约</button>
+          <button class="btn primary" type="button" onclick="openView('discovery')">新增统一厂商</button>
+        </div>
+      </div>
+
+      <div class="tabs" role="tablist">
+        <button class="tab active" role="tab" aria-selected="true" onclick="openView('providers')">渠道与模型</button>
+        <button class="tab" role="tab" aria-selected="false" onclick="openView('policy')">路由策略</button>
+        <button class="tab" role="tab" aria-selected="false" onclick="openView('playground')">试跑验证</button>
+      </div>
+
+      <!-- 主画布：UI-01 统一厂商渠道卡 -->
+      <section aria-label="统一厂商渠道列表">
+        <div class="grid-cards">
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <div style="font-weight:600;font-size:15px;">千问 · 阿里云百炼</div>
+                <div class="label mono">qianwen · sk-****8f2a</div>
+              </div>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <span class="pill info">含局部覆写</span>
+                <span class="pill ok">连接正常 · <span class="mono">142 ms</span></span>
+              </div>
+            </div>
+            <div class="chips">
+              <span class="chip">对话与多模态 <span class="chip-num mono">4</span></span>
+              <span class="chip">向量 <span class="chip-num mono">2</span></span>
+              <span class="chip">重排 <span class="chip-num mono">1</span></span>
+              <span class="chip">文档解析 <span class="chip-num mono">1</span></span>
+              <span class="chip">语音转写 <span class="chip-num mono">1</span></span>
+              <span class="chip">内容安全 <span class="chip-num mono">2</span></span>
+            </div>
+            <div class="card-actions">
+              <span class="label">最近同步：开放字典 今日 09:00</span>
+              <div class="btn-link-group">
+                <button class="btn text" type="button" onclick="openView('discovery')">发现模型</button>
+                <button class="btn text" type="button" onclick="openView('guard-block')">停用模型演示</button>
+                <button class="btn danger-outline" type="button" onclick="openView('guard-backup')">停用备选演示</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <div style="font-weight:600;font-size:15px;">火山方舟</div>
+                <div class="label mono">volcengine_ark · ak-****3c9d</div>
+              </div>
+              <span class="pill ok">连接正常 · <span class="mono">168 ms</span></span>
+            </div>
+            <div class="chips">
+              <span class="chip">对话与多模态 <span class="chip-num mono">3</span></span>
+              <span class="chip">向量 <span class="chip-num mono">1</span></span>
+              <span class="chip">视频生成 <span class="chip-num mono">1</span></span>
+            </div>
+            <div class="card-actions">
+              <span class="label">全能力复用主凭证，无局部覆写</span>
+              <div class="btn-link-group">
+                <button class="btn text" type="button" onclick="openView('discovery')">发现模型</button>
+                <button class="btn text" type="button" onclick="openView('policy')">关联策略</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <div style="font-weight:600;font-size:15px;">智谱 GLM</div>
+                <div class="label mono">zhipu_glm · zp-****91a0</div>
+              </div>
+              <span class="pill ok">连接正常 · <span class="mono">189 ms</span></span>
+            </div>
+            <div class="chips">
+              <span class="chip">对话与多模态 <span class="chip-num mono">2</span></span>
+              <span class="chip">文档解析 <span class="chip-num mono">1</span></span>
+              <span class="chip">向量 <span class="chip-num mono">1</span></span>
+            </div>
+            <div class="card-actions">
+              <span class="label">支持 GLM-OCR 与视觉理解</span>
+              <div class="btn-link-group">
+                <button class="btn text" type="button" onclick="openView('discovery')">发现模型</button>
+                <button class="btn text" type="button" onclick="openView('playground')">试跑</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <div style="font-weight:600;font-size:15px;">私有化 PaddleOCR</div>
+                <div class="label mono">paddle_ocr · 自定义单能力接入</div>
+              </div>
+              <span class="pill warn">待探活</span>
+            </div>
+            <div class="chips">
+              <span class="chip">文档解析 <span class="chip-num mono">1</span></span>
+            </div>
+            <div class="card-actions">
+              <span class="label">自定义模式 · 仅承载单一能力域</span>
+              <div class="btn-link-group">
+                <button class="btn text" type="button">探活</button>
+                <button class="btn text" type="button">编辑配置</button>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 遮罩 -->
+  <div id="overlay" class="overlay" hidden onclick="openView('providers')"></div>
+
+  <!-- UI-02：发现与一键真实能力探针抽屉 (720px) -->
+  <section id="drawer-discovery" class="drawer" style="width:720px;z-index:30;" hidden aria-label="发现厂商模型与实测抽屉">
+    <header>
+      <div>
+        <div class="h2">发现模型 · 千问（阿里云百炼）</div>
+        <div class="label">跨能力域自动分组 · 默认不发起收费探针</div>
+      </div>
+      <div style="display:flex;gap:6px;align-items:center;">
+        <button class="btn text" type="button">手动新增模型</button>
+        <button class="btn text" type="button" onclick="openView('providers')">关闭</button>
+      </div>
+    </header>
+    <div class="body">
+      <div id="dict-banner" class="callout info" style="margin-bottom:12px;">
+        <span id="dict-text">开放字典已同步 · 今日 09:00</span>
+        <div style="display:flex;gap:8px;">
+          <button class="btn text" type="button" onclick="toggleDictOffline()">模拟断网降级</button>
+          <button class="btn text" type="button">刷新字典</button>
+        </div>
+      </div>
+
+      <div id="mount-recommend" style="display:grid;gap:10px;margin-bottom:14px;" hidden>
+        <div class="callout info">
+          <span>已挂载 2 个模型，推荐加入策略：<strong>默认对话路由</strong>、<strong>知识库向量检索</strong></span>
+          <button class="btn text" type="button" onclick="openView('policy')">前往配置</button>
+        </div>
+        <div class="card" style="padding:12px 14px;gap:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <div>
+              <div style="font-weight:600;font-size:13px;">批量快捷配价（联动 985/965 积分计价规则）</div>
+              <div class="label">按模型类型自动带出计费形态，保存即生效；也可暂跳过稍后在模型列表补配</div>
+            </div>
+            <button class="btn text" type="button" onclick="togglePricingPerm()">切换无定价权限态</button>
+          </div>
+          <div id="pricing-no-perm" class="callout info" hidden>
+            <span>当前账号无定价管理权限，新挂载模型已登记为「待配价」，请联系定价管理员配置单价。</span>
+          </div>
+          <div id="pricing-quick-rows" style="display:grid;gap:8px;">
+            <div style="display:grid;grid-template-columns:1.3fr 1fr 1fr auto;gap:8px;align-items:center;padding:8px 10px;background:var(--workspace);border-radius:var(--r-md);">
+              <div>
+                <div style="font-weight:500;font-size:13px;">千问全模态旗舰 <span class="pill mute">按词元</span></div>
+                <div class="label mono">llm.qianwen.qwen3-omni-flash</div>
+              </div>
+              <input class="input" style="height:30px;" value="输入 2.00 / 输出 6.00 元" aria-label="百万词元进价" />
+              <input class="input" style="height:30px;" value="加价 1.5 倍（毛利 33%）" aria-label="加价倍率" />
+              <span class="pill warn" id="qp-status-1">待配价</span>
+            </div>
+            <div style="display:grid;grid-template-columns:1.3fr 1fr 1fr auto;gap:8px;align-items:center;padding:8px 10px;background:var(--workspace);border-radius:var(--r-md);">
+              <div>
+                <div style="font-weight:500;font-size:13px;">Paraformer 语音转写 v2 <span class="pill mute">按分钟</span></div>
+                <div class="label mono">asr.qianwen.paraformer-v2</div>
+              </div>
+              <input class="input" style="height:30px;" value="进价 0.02 元 / 分钟" aria-label="单价进价" />
+              <select class="input" style="height:30px;" aria-label="收费策略">
+                <option>平台承担（不扣分）</option>
+                <option>固定积分单价</option>
+              </select>
+              <span class="pill warn" id="qp-status-2">待配价</span>
+            </div>
+            <div style="display:flex;justify-content:flex-end;gap:8px;">
+              <button class="btn text" type="button" onclick="document.getElementById('mount-recommend').hidden=true;">暂跳过，稍后配价</button>
+              <button class="btn primary" type="button" onclick="saveQuickPricing()">保存并生效配价</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:8px;flex-wrap:wrap;">
+        <div class="seg" role="tablist">
+          <button class="active" type="button" onclick="filterDomain(this,'all')">全部 (4)</button>
+          <button type="button" onclick="filterDomain(this,'llm')">对话与多模态 (2)</button>
+          <button type="button" onclick="filterDomain(this,'embedding')">向量 (1)</button>
+          <button type="button" onclick="filterDomain(this,'asr')">语音转写 (1)</button>
+        </div>
+        <span class="label">实测将发起极小用量真实调用，计入平台测试成本，不扣减商家积分。</span>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th style="width:32px;">选</th>
+            <th>模型名称与标识</th>
+            <th>能力标签与思考模式</th>
+            <th>来源</th>
+            <th style="text-align:right;">操作</th>
+          </tr>
+        </thead>
+        <tbody id="discovery-tbody">
+          <tr data-domain="llm">
+            <td><input type="checkbox" checked aria-label="选择 qwen3-omni" /></td>
+            <td>
+              <div style="font-weight:500;">千问全模态旗舰</div>
+              <div class="label mono">qwen3-omni-flash</div>
+            </td>
+            <td>
+              <div class="chips" id="caps-omni">
+                <span class="pill info">视觉</span>
+                <span class="pill info">音频输入</span>
+                <span class="pill info">工具调用</span>
+                <span class="pill ok">思考可开关</span>
+              </div>
+            </td>
+            <td><span class="pill ok" id="src-omni">厂商原生</span></td>
+            <td style="text-align:right;"><button class="btn text" type="button" onclick="runProbe('omni')">实测能力</button></td>
+          </tr>
+          <tr data-domain="llm">
+            <td><input type="checkbox" disabled aria-label="已挂载 qwen3-max" /></td>
+            <td>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <span style="font-weight:500;">千问旗舰对话</span>
+                <span class="pill mute">已挂载</span>
+              </div>
+              <div class="label mono">qwen3-max</div>
+            </td>
+            <td>
+              <div class="chips">
+                <span class="pill info">工具调用</span>
+                <span class="pill info">结构化输出</span>
+                <span class="pill ok">思考可开关</span>
+              </div>
+            </td>
+            <td><span class="pill warn">人工锁定</span></td>
+            <td style="text-align:right;"><button class="btn text" type="button" title="已人工锁定，探针不覆盖">已锁定</button></td>
+          </tr>
+          <tr data-domain="embedding">
+            <td><input type="checkbox" aria-label="选择 text-embedding-v4" /></td>
+            <td>
+              <div style="font-weight:500;">千问通用向量 v4</div>
+              <div class="label mono">text-embedding-v4</div>
+            </td>
+            <td><span class="pill mute">向量检索 · 1024 维</span></td>
+            <td><span class="pill info">开放字典</span></td>
+            <td style="text-align:right;"><span class="label">免探针</span></td>
+          </tr>
+          <tr data-domain="asr">
+            <td><input type="checkbox" aria-label="选择 paraformer-v2" /></td>
+            <td>
+              <div style="font-weight:500;">Paraformer 语音转写 v2</div>
+              <div class="label mono">paraformer-v2</div>
+            </td>
+            <td><span class="pill mute">语音转写</span></td>
+            <td><span class="pill mute">智能推断</span></td>
+            <td style="text-align:right;"><span class="label">免探针</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <footer>
+      <button class="btn" type="button" onclick="runProbe('omni')">批量实测所选 (2)</button>
+      <button class="btn primary" type="button" onclick="document.getElementById('mount-recommend').hidden=false;">挂载所选模型 (2)</button>
+    </footer>
+  </section>
+
+  <!-- UI-03：路由策略强一致契约抽屉 (720px) -->
+  <section id="drawer-policy" class="drawer" style="width:720px;z-index:30;" hidden aria-label="路由策略契约配置抽屉">
+    <header>
+      <div>
+        <div class="h2">编辑策略 · 经营对话默认策略</div>
+        <div class="label mono">chat.default · 智能双档（auto_tier）</div>
+      </div>
+      <button class="btn text" type="button" onclick="openView('providers')">关闭</button>
+    </header>
+    <div class="body">
+      <div class="preview-bar" role="status" aria-live="polite">
+        <div class="label" style="margin-bottom:6px;">有效能力预览（保存后同步至试跑与 962 工作台）</div>
+        <div class="chips" id="effective-preview"></div>
+      </div>
+
+      <div id="policy-unpriced-warn" class="callout warn" style="margin-bottom:12px;">
+        <span>当前策略或桥接辅助策略中含 1 个待配价模型，不影响保存，但上线计费前需完成配价。</span>
+        <button class="btn text" type="button" onclick="quickPriceInPolicy()">原位去配价</button>
+      </div>
+
+      <div class="section-title">多模态输入履行契约</div>
+      <div class="matrix" id="modality-matrix"></div>
+
+      <div class="section-title">深度思考策略契约</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+        <div class="seg" id="thinking-seg">
+          <button type="button" data-val="off" onclick="setThinking('off')">关闭</button>
+          <button type="button" class="active" data-val="user_controlled" onclick="setThinking('user_controlled')">用户可控</button>
+          <button type="button" data-val="always_on" onclick="setThinking('always_on')">强制开启</button>
+        </div>
+        <span class="label" id="thinking-hint">要求全链支持思考开关，或快链承担关闭态、强链承担开启态</span>
+      </div>
+
+      <div class="section-title">强链（Pro）候选模型 · 按当前契约实时过滤</div>
+      <div class="candidate-box" id="candidate-list"></div>
+    </div>
+    <footer>
+      <button class="btn" type="button" onclick="openView('providers')">取消</button>
+      <button class="btn" type="button" onclick="openView('playground')">保存并试跑</button>
+      <button class="btn primary" type="button" onclick="openView('providers')">保存策略</button>
+    </footer>
+  </section>
+
+  <!-- UI-04：资产变更反向保护弹窗 -->
+  <div id="modal-guard" class="modal-wrap" hidden role="dialog" aria-modal="true" aria-labelledby="guard-title">
+    <div class="modal">
+      <header>
+        <div class="h2" id="guard-title">无法停用该模型</div>
+        <button class="btn text" type="button" onclick="openView('providers')">关闭</button>
+      </header>
+      <div class="body">
+        <div id="guard-callout" class="callout bad"></div>
+        <div class="impact-list" id="guard-impacts"></div>
+        <label id="guard-check-wrap" style="display:flex;gap:8px;align-items:center;font-size:13px;cursor:pointer;" hidden>
+          <input type="checkbox" id="guard-checkbox" onchange="document.getElementById('guard-confirm').disabled=!this.checked;" />
+          <span>同时从以上 2 个策略的备选链中移出并停用该模型</span>
+        </label>
+      </div>
+      <footer id="guard-footer"></footer>
+    </div>
+  </div>
+
+  <!-- UI-05：有效能力同步试跑抽屉 (720px) -->
+  <section id="drawer-playground" class="drawer" style="width:720px;z-index:30;" hidden aria-label="有效能力试跑抽屉">
+    <header>
+      <div>
+        <div class="h2">策略试跑 · 经营对话默认策略</div>
+        <div class="label mono">chat.default · 按当前策略有效能力渲染</div>
+      </div>
+      <button class="btn text" type="button" onclick="openView('providers')">关闭</button>
+    </header>
+    <div class="body" style="display:grid;gap:14px;align-content:start;">
+      <div class="summary-strip">
+        <span>命中模型：<strong>千问全模态旗舰</strong> <span class="mono muted">(llm.qianwen.qwen3-omni)</span></span>
+        <span>档位：<strong>强链 Pro</strong></span>
+        <span>深度思考：<strong>已开启（用户开关）</strong></span>
+        <span>首字耗时：<span class="mono">380 ms</span></span>
+        <span>平台测试成本：<span class="mono">¥0.0042</span></span>
+      </div>
+
+      <div class="callout info">
+        <span>原生直通模态：<strong>图片（模型原生）</strong>；桥接模态已绑定辅助策略（端到端自动桥接随 962 交付）：<strong>音频 → 语音转写默认</strong>、<strong>文档 → 文档解析默认</strong>。</span>
+        <button class="btn text" type="button">试跑辅助策略</button>
+      </div>
+
+      <div class="chat-box">
+        <textarea class="input" placeholder="输入测试指令，或上传当前策略支持原生直通的图片附件..."></textarea>
+        <div class="chat-toolbar">
+          <div class="chat-tools">
+            <button class="btn text" type="button">上传图片（原生）</button>
+            <span class="pill info">音频：已桥接 speech.asr</span>
+            <span class="pill info">文档：已桥接 doc.ocr</span>
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;margin-left:8px;cursor:pointer;">
+              <input type="checkbox" checked />
+              <span>深度思考</span>
+            </label>
+          </div>
+          <button class="btn primary" type="button">发送试跑</button>
+        </div>
+      </div>
+    </div>
+    <footer>
+      <button class="btn" type="button" onclick="openView('policy')">返回修改策略</button>
+      <button class="btn" type="button" onclick="openView('providers')">关闭</button>
+    </footer>
+  </section>
+
+  <!-- 原型状态切换栏（与业务 UI 视觉隔离） -->
+  <div class="proto-bar" role="region" aria-label="原型状态切换栏">
+    <span>963 静态演示（未接真实接口）</span>
+    <span class="sep">|</span>
+    <button type="button" id="pb-providers" aria-pressed="true" onclick="openView('providers')">1. 统一厂商卡</button>
+    <button type="button" id="pb-discovery" aria-pressed="false" onclick="openView('discovery')">2. 发现与实测抽屉</button>
+    <button type="button" id="pb-policy" aria-pressed="false" onclick="openView('policy')">3. 策略契约抽屉</button>
+    <button type="button" id="pb-guard-block" aria-pressed="false" onclick="openView('guard-block')">4a. 反向保护：严格拦截</button>
+    <button type="button" id="pb-guard-backup" aria-pressed="false" onclick="openView('guard-backup')">4b. 反向保护：备选移出</button>
+    <button type="button" id="pb-playground" aria-pressed="false" onclick="openView('playground')">5. 有效能力试跑</button>
+  </div>
+
+  <script>
+    const state = {
+      dictOffline: false,
+      canManagePricing: true,
+      policyUnpriced: true,
+      thinking: 'user_controlled',
+      modalities: {
+        image: { label: '图片', mode: 'NATIVE', cap: 'vision', capName: '视觉理解', bridge: 'doc.ocr' },
+        audio: { label: '音频', mode: 'BRIDGE', cap: 'audio_in', capName: '音频输入', bridge: 'speech.asr' },
+        video: { label: '视频', mode: 'OFF', cap: 'video_in', capName: '视频输入', bridge: 'media.video_parse' },
+        document: { label: '文档', mode: 'BRIDGE', cap: 'file_in', capName: '文档输入', bridge: 'doc.ocr' },
+      },
+      models: [
+        { name: '千问全模态旗舰', key: 'llm.qianwen.qwen3-omni', caps: ['chat','vision','audio_in','video_in','tool_use'], thinking: 'toggleable', priceTag: '已配价 · 1.5x', priceTone: 'ok' },
+        { name: '千问视觉增强', key: 'llm.qianwen.qwen-vl-max', caps: ['chat','vision','tool_use'], thinking: 'toggleable', priceTag: '待配价', priceTone: 'warn' },
+        { name: 'DeepSeek 推理旗舰', key: 'llm.deepseek.deepseek-r1', caps: ['chat','tool_use'], thinking: 'always_on', priceTag: '已配价 · 1.4x', priceTone: 'ok' },
+        { name: '千问极速对话', key: 'llm.qianwen.qwen-turbo', caps: ['chat','tool_use'], thinking: 'none', priceTag: '平台承担', priceTone: 'info' },
+      ],
+    };
+
+    function openView(view) {
+      const overlay = document.getElementById('overlay');
+      const dDisc = document.getElementById('drawer-discovery');
+      const dPol = document.getElementById('drawer-policy');
+      const dPlay = document.getElementById('drawer-playground');
+      const mGuard = document.getElementById('modal-guard');
+      [dDisc, dPol, dPlay, mGuard].forEach(el => el.hidden = true);
+      overlay.hidden = (view === 'providers');
+
+      document.querySelectorAll('.proto-bar button').forEach(b => b.setAttribute('aria-pressed', 'false'));
+      const activeBtn = document.getElementById('pb-' + view);
+      if (activeBtn) activeBtn.setAttribute('aria-pressed', 'true');
+
+      if (view === 'discovery') dDisc.hidden = false;
+      if (view === 'policy') { dPol.hidden = false; renderPolicy(); }
+      if (view === 'playground') dPlay.hidden = false;
+      if (view === 'guard-block') renderGuard(false);
+      if (view === 'guard-backup') renderGuard(true);
+    }
+
+    function toggleDictOffline() {
+      state.dictOffline = !state.dictOffline;
+      const b = document.getElementById('dict-banner');
+      const t = document.getElementById('dict-text');
+      b.className = state.dictOffline ? 'callout warn' : 'callout info';
+      t.textContent = state.dictOffline
+        ? '开放字典暂不可达，已使用厂商原生信息与基础推断。'
+        : '开放字典已同步 · 今日 09:00';
+    }
+
+    function filterDomain(btn, domain) {
+      btn.parentElement.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      document.querySelectorAll('#discovery-tbody tr').forEach(tr => {
+        tr.hidden = (domain !== 'all' && tr.dataset.domain !== domain);
+      });
+    }
+
+    function runProbe(id) {
+      const src = document.getElementById('src-' + id);
+      if (!src) return;
+      src.className = 'pill info';
+      src.textContent = '实测中...';
+      setTimeout(() => {
+        src.className = 'pill ok';
+        src.textContent = '已实测';
+      }, 450);
+    }
+
+    function togglePricingPerm() {
+      state.canManagePricing = !state.canManagePricing;
+      document.getElementById('pricing-no-perm').hidden = state.canManagePricing;
+      document.getElementById('pricing-quick-rows').hidden = !state.canManagePricing;
+    }
+
+    function saveQuickPricing() {
+      ['qp-status-1', 'qp-status-2'].forEach((id, idx) => {
+        const el = document.getElementById(id);
+        el.className = idx === 1 ? 'pill info' : 'pill ok';
+        el.textContent = idx === 1 ? '平台承担' : '已生效';
+      });
+    }
+
+    function quickPriceInPolicy() {
+      state.policyUnpriced = false;
+      state.models[1].priceTag = '已配价 · 1.5x';
+      state.models[1].priceTone = 'ok';
+      document.getElementById('policy-unpriced-warn').hidden = true;
+      renderPolicy();
+    }
+
+    function setModality(key, mode) {
+      state.modalities[key].mode = mode;
+      renderPolicy();
+    }
+
+    function setThinking(val) {
+      state.thinking = val;
+      document.querySelectorAll('#thinking-seg button').forEach(b => {
+        b.classList.toggle('active', b.dataset.val === val);
+      });
+      const hints = {
+        off: '仅允许不支持思考或支持开关的模型（禁止始终开启思考模型混入）',
+        user_controlled: '要求全链支持思考开关，或快链承担关闭态、强链承担开启态',
+        always_on: '要求全链模型为始终开启或支持思考开关',
+      };
+      document.getElementById('thinking-hint').textContent = hints[val];
+      renderPolicy();
+    }
+
+    function renderPolicy() {
+      const preview = document.getElementById('effective-preview');
+      const matrix = document.getElementById('modality-matrix');
+      const pills = [];
+      let matrixHtml = '';
+      Object.entries(state.modalities).forEach(([k, m]) => {
+        if (m.mode === 'NATIVE') pills.push(`<span class="pill ok">${m.label}：模型原生</span>`);
+        else if (m.mode === 'BRIDGE') pills.push(`<span class="pill info">${m.label}：策略桥接 (${m.bridge})</span>`);
+        else pills.push(`<span class="pill mute">${m.label}：关闭</span>`);
+
+        const bridgeDisabled = k === 'video';
+        const extra = m.mode === 'NATIVE'
+          ? `<span class="label">自动附加契约：要求模型具备「${m.capName}」</span>`
+          : m.mode === 'BRIDGE'
+            ? `<span class="pill info">绑定活跃辅助策略：${m.bridge === 'speech.asr' ? '语音转写默认 (speech.asr)' : '文档解析默认 (doc.ocr)'}</span>`
+            : bridgeDisabled
+              ? `<span class="label">暂不支持桥接（无视频解析辅助模型类型）</span>`
+              : `<span class="label">不向工作台暴露该上传入口</span>`;
+
+        matrixHtml += `
+          <div class="matrix-row">
+            <div style="font-weight:500;">${m.label}</div>
+            <div class="matrix-ctrl">
+              <div class="seg">
+                <button type="button" class="${m.mode==='OFF'?'active':''}" onclick="setModality('${k}','OFF')">关闭</button>
+                <button type="button" class="${m.mode==='NATIVE'?'active':''}" onclick="setModality('${k}','NATIVE')">模型原生</button>
+                <button type="button" class="${m.mode==='BRIDGE'?'active':''}" ${bridgeDisabled ? 'disabled title="暂不支持桥接" style="color:var(--disabled);cursor:not-allowed;"' : `onclick="setModality('${k}','BRIDGE')"`}>策略桥接</button>
+              </div>
+              <div>${extra}</div>
+            </div>
+          </div>`;
+      });
+      const tMap = { off: '深度思考：关闭', user_controlled: '深度思考：用户可控', always_on: '深度思考：强制开启' };
+      pills.push(`<span class="pill info">${tMap[state.thinking]}</span>`);
+      preview.innerHTML = pills.join('');
+      matrix.innerHTML = matrixHtml;
+
+      const reqCaps = [];
+      Object.values(state.modalities).forEach(m => { if (m.mode === 'NATIVE') reqCaps.push(m); });
+
+      const okList = [], badList = [];
+      state.models.forEach(m => {
+        const reasons = [];
+        reqCaps.forEach(rc => { if (!m.caps.includes(rc.cap)) reasons.push(`缺少：${rc.capName}`); });
+        if (state.thinking === 'off' && m.thinking === 'always_on') reasons.push('思考模式为始终开启，不符合关闭策略');
+        if (state.thinking === 'always_on' && m.thinking === 'none') reasons.push('不支持深度思考');
+        if (state.thinking === 'user_controlled' && m.thinking === 'none') reasons.push('强链需支持深度思考');
+        if (reasons.length === 0) okList.push(m);
+        else badList.push({ ...m, reasons });
+      });
+
+      const box = document.getElementById('candidate-list');
+      box.innerHTML = `
+        <div class="candidate-group-hd">符合当前契约（可加入强链 · ${okList.length}）</div>
+        ${okList.map(m => `
+          <div class="candidate-item">
+            <div>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <span style="font-weight:500;">${m.name}</span>
+                <span class="pill ${m.priceTone}">${m.priceTag}</span>
+              </div>
+              <div class="label mono">${m.key}</div>
+            </div>
+            <div style="display:flex;gap:4px;">
+              ${m.priceTone === 'warn' ? '<button class="btn text" type="button" onclick="quickPriceInPolicy()">去配价</button>' : ''}
+              <button class="btn text" type="button">加入链路</button>
+            </div>
+          </div>`).join('') || '<div class="candidate-item"><span class="label">暂无满足当前契约的模型</span></div>'}
+        <div class="candidate-group-hd">以下模型不满足当前策略契约，无法加入链路（${badList.length}）</div>
+        ${badList.map(m => `
+          <div class="candidate-item disabled">
+            <div><div style="font-weight:500;">${m.name}</div><div class="label">${m.reasons.join('；')}</div></div>
+            <span class="pill mute">不可选</span>
+          </div>`).join('')}
+      `;
+    }
+
+    function renderGuard(canDetach) {
+      const m = document.getElementById('modal-guard');
+      m.hidden = false;
+      const title = document.getElementById('guard-title');
+      const callout = document.getElementById('guard-callout');
+      const list = document.getElementById('guard-impacts');
+      const checkWrap = document.getElementById('guard-check-wrap');
+      const checkbox = document.getElementById('guard-checkbox');
+      const footer = document.getElementById('guard-footer');
+      checkbox.checked = false;
+
+      if (!canDetach) {
+        title.textContent = '无法停用该模型';
+        callout.className = 'callout bad';
+        callout.textContent = '停用「千问全模态旗舰」会导致以下启用策略主链变空或违反强一致契约，请先调整对应策略。';
+        list.innerHTML = `
+          <div class="impact-item">
+            <div><strong>经营对话默认策略</strong> <span class="mono muted">chat.default</span><div class="label">强链（Pro）唯一节点，停用后链路将变空</div></div>
+            <button class="btn text" type="button" onclick="openView('policy')">去调整策略</button>
+          </div>`;
+        checkWrap.hidden = true;
+        footer.innerHTML = `<button class="btn primary" type="button" onclick="openView('providers')">知道了</button>`;
+      } else {
+        title.textContent = '停用模型确认';
+        callout.className = 'callout warn';
+        callout.textContent = '「千问视觉增强」当前在以下 2 个启用策略中作为备选节点，移出后各策略主链仍保持完整且满足契约。';
+        list.innerHTML = `
+          <div class="impact-item">
+            <div><strong>经营对话默认策略</strong> <span class="mono muted">chat.default</span><div class="label">强链备选节点（移出后剩余 1 个主节点）</div></div>
+            <button class="btn text" type="button" onclick="openView('policy')">查看策略</button>
+          </div>
+          <div class="impact-item">
+            <div><strong>合规视觉复核</strong> <span class="mono muted">compliance.vision</span><div class="label">固定链备选节点（移出后剩余 1 个主节点）</div></div>
+            <button class="btn text" type="button" onclick="openView('policy')">查看策略</button>
+          </div>`;
+        checkWrap.hidden = false;
+        footer.innerHTML = `
+          <button class="btn" type="button" onclick="openView('providers')">取消</button>
+          <button class="btn danger" id="guard-confirm" type="button" disabled onclick="openView('providers')">确认移出并停用</button>`;
+      }
+    }
+  </script>
+</body>
+</html>

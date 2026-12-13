@@ -1,69 +1,87 @@
 import {
   AppError,
+  CAPABILITY_SOURCES,
   IdFactory,
-  MODEL_CAPABILITY_LABELS,
   MODEL_PROTOCOL_MANIFEST,
   MODEL_TYPE_LABELS,
   PLATFORM_TENANT_ID,
   buildModelKey,
+  computeEffectiveProfileCapabilities,
   createLogger,
+  evaluateAssetChangeImpact,
+  evaluateRoutingProfileContract,
+  normalizeLlmCapabilitiesWithThinking,
   parseModelConfigByType,
   resolveBuiltInModerationConfig,
   sanitizeModelSlug,
   type AutoTierRules,
-  type EmbeddingModelConfig,
-  type FileId,
+  type CapabilitySource,
+  type ModalityPolicyJson,
   type ModelAssetId,
-  type ModelAsyncCapabilityFamily,
-  type ModelAsyncJobId,
-  type ModelAsyncJobStatus,
-  type ModelBillingMode,
   type ModelCapability,
   type ModelConfigJson,
   type ModelEntityStatus,
-  type ModelInvocationLogId,
-  type ModelInvocationStatus,
+  type ModelLockedField,
+  type ModelProbeEvidenceJson,
   type ModelProviderId,
   type ModelProviderPreset,
   type ModelResourcePool,
   type ModelType,
   type ModelWireProtocol,
   type PlanConcurrencyMap,
+  type PolicyContractAssetRef,
+  type PolicyContractProfileRef,
   type PricingMeterEntity,
+  type ProviderCapabilityOverridesStored,
+  type ProviderDomainOverrideStored,
   type RoutingMode,
   type TenantContext,
-  type TenantId,
+  type ThinkingMode,
+  type ThinkingPolicy,
 } from '@lingshu/shared';
 import {
   auditRepository,
   modelAssetRepository,
-  modelAsyncJobRepository,
-  modelInvocationLogRepository,
   modelProviderRepository,
   modelRoutingProfileRepository,
   withPlatformAdminTransaction,
   type LingShuDb,
   type ModelAssetRow,
   type ModelProviderRow,
+  type ModelRoutingProfileRow,
 } from '@lingshu/db';
 import {
-  decryptApiKey,
+  PROBE_MAX_MODELS_PER_REQUEST,
+  UNIFIED_VENDOR_CATALOG,
   encryptApiKey,
   maskApiKey,
   parseAcs3Credential,
-  toAsyncJobSnapshot,
+  resolveEffectiveProviderEndpoint,
+  toProbeEvidence,
+  type DecryptedProviderAccount,
+  type DecryptedProviderDomainOverride,
   type ModelCircuitBreaker,
   type ModelConfigCache,
   type ModelRuntimeClient,
+  type ProbeItem,
 } from '@lingshu/model-runtime';
 import type { PricingService } from '@lingshu/core-domains/catalog-pricing';
 import type { FileQueryPort } from '@lingshu/core-domains/file';
 import {
-  DIRECT_MODEL_PROFILE_LABEL,
   computeGatewayReadiness,
-  loadReadableNameResolver,
-  resolveProviderCredential,
+  decryptProviderRowToAccount,
+  resolveAssetEffectiveProtocol,
+  toSafeProviderDto,
 } from './model-gateway-bff.helpers.js';
+import {
+  computeUnpricedModelKeysForProfile,
+  executeModelRemovalInTx,
+  recommendProfilesForAssets,
+  toPolicyAssetRef,
+  toPolicyProfileRef,
+  validateEmbeddingProfileConstraints,
+} from './model-gateway-contract.helpers.js';
+import { createModelGatewayObservabilityOps } from './model-gateway-observability.helpers.js';
 
 const logger = createLogger('model-gateway-service');
 
@@ -79,26 +97,12 @@ export interface ModelGatewayServiceDeps {
 
 export type ModelGatewayService = ReturnType<typeof createModelGatewayService>;
 
-function toSafeProviderDto(row: ModelProviderRow, modelCount: number, unpricedModelCount = 0) {
-  return {
-    id: row.id,
-    providerCode: row.providerCode,
-    displayName: row.displayName,
-    preset: row.preset,
-    protocol: row.protocol,
-    baseUrl: row.baseUrl,
-    apiKeyMask: row.apiKeyMask,
-    customHeaders: row.customHeadersJson ?? {},
-    defaultTimeoutMs: row.defaultTimeoutMs,
-    status: row.status,
-    lastProbeAt: row.lastProbeAt?.toISOString() ?? null,
-    lastProbeStatus: row.lastProbeStatus ?? null,
-    lastProbeLatencyMs: row.lastProbeLatencyMs ?? null,
-    modelCount,
-    unpricedModelCount,
-    createdAt: row.createdAt.toISOString(),
-    updatedAt: row.updatedAt.toISOString(),
-  };
+export interface ProviderDomainOverrideInput {
+  readonly protocol?: ModelWireProtocol;
+  readonly baseUrl?: string;
+  readonly apiKey?: string;
+  readonly clearCredential?: boolean;
+  readonly customHeaders?: Record<string, string>;
 }
 
 /** 构造 985 计价状态摘要（原位配价展示用，同时兼容 LLM_TOKEN 与 FLAT_UNIT） */
@@ -132,50 +136,88 @@ function summarizeMeter(meter: PricingMeterEntity | null) {
   };
 }
 
-/** 978 BR-03 / COPY-03 / COPY-04：向量策略固定维度与跨族容灾红线校验 */
-function validateEmbeddingProfileConstraints(input: {
-  readonly requiredCapabilities: readonly ModelCapability[];
-  readonly embeddingDimensions?: number | null;
-  readonly allowCrossFamilyFallback?: boolean;
-  readonly orderedChainKeys: readonly string[];
-  readonly assetMap: ReadonlyMap<string, ModelAssetRow>;
-}): void {
-  if (!input.requiredCapabilities.includes('embedding')) return;
+function higherPrioritySource(a: CapabilitySource, b: CapabilitySource): CapabilitySource {
+  return CAPABILITY_SOURCES.indexOf(a) <= CAPABILITY_SOURCES.indexOf(b) ? a : b;
+}
 
-  if (!input.embeddingDimensions || input.embeddingDimensions <= 0) {
+function toModelAssetDto(
+  a: ModelAssetRow,
+  prov: ModelProviderRow | undefined,
+  meter: PricingMeterEntity | null,
+) {
+  const effectiveProtocol = resolveAssetEffectiveProtocol(prov, a);
+  const meterSummary = summarizeMeter(meter);
+  return {
+    id: a.id,
+    providerId: a.providerId,
+    providerCode: prov?.providerCode ?? '',
+    providerName: prov?.displayName ?? '未知厂商',
+    preset: prov?.preset ?? 'custom',
+    protocol: effectiveProtocol,
+    protocolOverride: a.protocolOverride ?? null,
+    modelKey: a.modelKey,
+    providerModelId: a.providerModelId,
+    modelSlug: a.modelSlug,
+    displayName: a.displayName,
+    modelType: a.modelType,
+    capabilities: a.capabilities,
+    thinkingMode: a.thinkingMode,
+    capabilitySource: a.capabilitySource,
+    lockedFields: a.lockedFieldsJson ?? [],
+    lastProbedAt: a.lastProbedAt?.toISOString() ?? null,
+    probeEvidence: a.probeEvidenceJson ?? null,
+    configJson: resolveBuiltInModerationConfig(effectiveProtocol, a.providerModelId) ?? a.configJson,
+    status: a.status,
+    ...meterSummary,
+    createdAt: a.createdAt.toISOString(),
+    updatedAt: a.updatedAt.toISOString(),
+  };
+}
+
+function assertProviderSupportsModelType(
+  provider: ModelProviderRow,
+  modelType: ModelType,
+  protocolOverride?: ModelWireProtocol | null,
+): ModelWireProtocol {
+  if (provider.preset === 'custom') {
+    const protocol = protocolOverride ?? provider.customProtocol;
+    if (!protocol) {
+      throw AppError.validation({ customProtocol: ['自定义渠道缺少通信协议配置'] });
+    }
+    const spec = MODEL_PROTOCOL_MANIFEST[protocol];
+    if (!spec.allowedModelTypes.includes(modelType)) {
+      throw AppError.validation({
+        modelType: [`自定义渠道协议「${spec.label}」不支持「${MODEL_TYPE_LABELS[modelType]}」模型`],
+      });
+    }
+    return protocol;
+  }
+
+  const vendorSpec = UNIFIED_VENDOR_CATALOG[provider.preset];
+  const domainSpec = vendorSpec.domains[modelType];
+  const domainOv = provider.capabilityOverridesJson?.[modelType];
+  const effectiveProtocol = protocolOverride ?? domainOv?.protocol ?? domainSpec?.defaultProtocol;
+  if (!effectiveProtocol) {
     throw AppError.validation({
-      embeddingDimensions: ['向量检索策略必须设置固定输出维度（如 1024 或 1536）'],
+      modelType: [`厂商「${provider.displayName}」未声明「${MODEL_TYPE_LABELS[modelType]}」能力域，可先在厂商能力域覆写中补充`],
     });
   }
-
-  let baselineFamily: string | null = null;
-  for (const mk of input.orderedChainKeys) {
-    const asset = input.assetMap.get(mk);
-    if (!asset) continue;
-    const cfg = asset.configJson as Partial<EmbeddingModelConfig> | undefined;
-    const supported = cfg?.supportedDimensions ?? (cfg?.defaultDimensions ? [cfg.defaultDimensions] : []);
-    if (!supported.includes(input.embeddingDimensions)) {
-      throw AppError.validation({
-        fixedChainJson: [
-          `模型「${asset.displayName}」不支持 ${input.embeddingDimensions} 维输出，请更换模型或调整策略固定维度。`,
-        ],
-      });
-    }
-
-    const family = (cfg?.embeddingFamily?.trim() || asset.providerModelId).toLowerCase();
-    if (baselineFamily === null) {
-      baselineFamily = family;
-    } else if (family !== baselineFamily && !input.allowCrossFamilyFallback) {
-      throw AppError.validation({
-        fixedChainJson: [
-          '不同向量模型的向量空间不可混用，请仅为同一模型配置多渠道主备，避免污染知识库索引。',
-        ],
-      });
-    }
+  const spec = MODEL_PROTOCOL_MANIFEST[effectiveProtocol];
+  if (!spec.allowedModelTypes.includes(modelType)) {
+    throw AppError.validation({
+      protocolOverride: [`协议「${spec.label}」不适用于「${MODEL_TYPE_LABELS[modelType]}」模型`],
+    });
   }
+  return effectiveProtocol;
 }
 
 export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
+  const observabilityOps = createModelGatewayObservabilityOps({
+    db: deps.db,
+    runtimeClient: deps.runtimeClient,
+    fileQueryPort: deps.fileQueryPort,
+  });
+
   async function writeAudit(
     ctx: TenantContext,
     action: string,
@@ -196,36 +238,76 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
     });
   }
 
-  async function findReferencingActiveProfiles(modelKeys: readonly string[]): Promise<string[]> {
-    if (modelKeys.length === 0) return [];
-    const keySet = new Set(modelKeys);
-    const profiles = await withPlatformAdminTransaction(deps.db, (tx) =>
-      modelRoutingProfileRepository.listPlatform(tx),
-    );
-    const refs: string[] = [];
-    for (const p of profiles) {
-      if (p.status !== 'ACTIVE') continue;
-      const allKeys = [...p.fixedChainJson, ...p.fastChainJson, ...p.proChainJson];
-      if (allKeys.some((k) => keySet.has(k))) {
-        refs.push(p.displayName || p.profileKey);
-      }
-    }
-    return refs;
-  }
-
   async function loadAllModelMetersMap(): Promise<Map<string, PricingMeterEntity>> {
     const res = await deps.pricingService.listMetersAdmin({ page: 1, pageSize: 500 });
     if (res.pagination.total > res.items.length) {
-      logger.warn(
-        { total: res.pagination.total, loaded: res.items.length },
-        '计价规则总数超过单次拉取上限 500，后续需升级分页聚合',
-      );
+      logger.warn({ total: res.pagination.total, loaded: res.items.length }, '计价规则总数超过 500 上限');
     }
     return new Map(res.items.map((m) => [m.meterKey, m]));
   }
 
+  function buildStoredOverrides(
+    preset: ModelProviderPreset,
+    rawOverrides: Partial<Record<ModelType, ProviderDomainOverrideInput>> | undefined,
+    existingStored: ProviderCapabilityOverridesStored = {},
+  ): {
+    readonly stored: ProviderCapabilityOverridesStored;
+    readonly clearedIndependentCredDomains: ModelType[];
+  } {
+    if (preset === 'custom') return { stored: {}, clearedIndependentCredDomains: [] };
+    const next: Record<string, ProviderDomainOverrideStored> = { ...existingStored };
+    const clearedIndependentCredDomains: ModelType[] = [];
+    if (!rawOverrides) return { stored: next as ProviderCapabilityOverridesStored, clearedIndependentCredDomains };
+
+    for (const [domainKey, input] of Object.entries(rawOverrides)) {
+      if (!input) continue;
+      const domain = domainKey as ModelType;
+      const prev = existingStored[domain] ?? {};
+      const domainSpec = UNIFIED_VENDOR_CATALOG[preset].domains[domain];
+      const protocol = input.protocol ?? prev.protocol ?? domainSpec?.defaultProtocol;
+
+      let encryptedApiKey = prev.encryptedApiKey;
+      let apiKeyMask = prev.apiKeyMask;
+      if (input.clearCredential) {
+        if (prev.encryptedApiKey && domainSpec?.credentialMode === 'aliyun_ak_sk') {
+          clearedIndependentCredDomains.push(domain);
+        }
+        encryptedApiKey = undefined;
+        apiKeyMask = undefined;
+      } else if (input.apiKey !== undefined && input.apiKey.trim().length > 0) {
+        const trimmed = input.apiKey.trim();
+        if (protocol === 'moderation_aliyun') {
+          parseAcs3Credential(trimmed);
+        }
+        encryptedApiKey = encryptApiKey(trimmed, deps.credentialSecret);
+        apiKeyMask = maskApiKey(trimmed);
+      }
+
+      const nextBaseUrl = input.baseUrl !== undefined ? (input.baseUrl.trim() || undefined) : prev.baseUrl;
+      const nextProtocol = input.protocol !== undefined ? input.protocol : prev.protocol;
+      const nextHeaders = input.customHeaders !== undefined ? input.customHeaders : prev.customHeaders;
+
+      const entry: ProviderDomainOverrideStored = {
+        ...(nextProtocol ? { protocol: nextProtocol } : {}),
+        ...(nextBaseUrl ? { baseUrl: nextBaseUrl } : {}),
+        ...(encryptedApiKey ? { encryptedApiKey } : {}),
+        ...(apiKeyMask ? { apiKeyMask } : {}),
+        ...(nextHeaders && Object.keys(nextHeaders).length > 0 ? { customHeaders: nextHeaders } : {}),
+      };
+      if (Object.keys(entry).length === 0) {
+        delete next[domain];
+      } else {
+        next[domain] = entry;
+      }
+    }
+
+    return { stored: next as ProviderCapabilityOverridesStored, clearedIndependentCredDomains };
+  }
+
   return {
-    /** 0. 网关就绪度聚合与无落库草稿探活 */
+    ...observabilityOps,
+
+    /** 0. 网关就绪度聚合与统一厂商草稿探活（无 reuseCredentialFromProviderId 历史包袱） */
     async getReadiness() {
       const metersMap = await loadAllModelMetersMap();
       return computeGatewayReadiness(deps, metersMap);
@@ -235,37 +317,48 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
       ctx: TenantContext,
       input: {
         readonly preset: ModelProviderPreset;
-        readonly protocol: ModelWireProtocol;
-        readonly baseUrl: string;
+        readonly customProtocol?: ModelWireProtocol;
+        readonly customBaseUrl?: string;
         readonly apiKey?: string;
-        readonly reuseCredentialFromProviderId?: ModelProviderId;
         readonly customHeaders?: Record<string, string>;
+        readonly capabilityOverrides?: Partial<Record<ModelType, ProviderDomainOverrideInput>>;
+        readonly probeDomain?: ModelType;
         readonly defaultTimeoutMs?: number;
       },
     ) {
-      const { plainApiKey, reusedFromId } = await resolveProviderCredential(deps, input);
-      const res = await deps.runtimeClient.adminOps.probeProvider({
+      const overrides: Partial<Record<ModelType, DecryptedProviderDomainOverride>> = {};
+      for (const [k, v] of Object.entries(input.capabilityOverrides ?? {})) {
+        if (!v) continue;
+        overrides[k as ModelType] = {
+          ...(v.protocol ? { protocol: v.protocol } : {}),
+          ...(v.baseUrl ? { baseUrl: v.baseUrl } : {}),
+          ...(v.apiKey ? { apiKey: v.apiKey.trim() } : {}),
+          ...(v.customHeaders ? { customHeaders: v.customHeaders } : {}),
+        };
+      }
+      const draftAccount: DecryptedProviderAccount = {
         id: IdFactory.modelProvider(),
         providerCode: 'draft_probe',
         displayName: '草稿探活',
         preset: input.preset,
-        protocol: input.protocol,
-        baseUrl: input.baseUrl,
-        apiKey: plainApiKey,
+        customProtocol: input.preset === 'custom' ? (input.customProtocol ?? null) : null,
+        customBaseUrl: input.preset === 'custom' ? (input.customBaseUrl ?? null) : null,
+        apiKey: (input.apiKey ?? '').trim(),
         customHeaders: input.customHeaders ?? {},
+        capabilityOverrides: overrides,
         defaultTimeoutMs: input.defaultTimeoutMs ?? 30_000,
-      });
-      await writeAudit(ctx, 'model_gateway.provider.probe_draft', 'model_provider', reusedFromId ?? 'draft', {
+      };
+      const res = await deps.runtimeClient.adminOps.probeUnifiedProvider(draftAccount, input.probeDomain);
+      await writeAudit(ctx, 'model_gateway.provider.probe_draft', 'model_provider', 'draft', {
         preset: input.preset,
-        protocol: input.protocol,
-        reusedCredential: Boolean(reusedFromId),
+        probeDomain: res.domain,
         ok: res.ok,
         latencyMs: res.latencyMs,
       });
       return res;
     },
 
-    /** 1. 渠道管理 */
+    /** 1. 统一厂商渠道 CRUD */
     async listProviders() {
       const [[providers, assets], metersMap] = await Promise.all([
         withPlatformAdminTransaction(deps.db, (tx) =>
@@ -273,20 +366,13 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
         ),
         loadAllModelMetersMap(),
       ]);
-      const countMap = new Map<string, number>();
-      const unpricedMap = new Map<string, number>();
+      const assetsByProvider = new Map<string, ModelAssetRow[]>();
       for (const a of assets) {
-        countMap.set(a.providerId, (countMap.get(a.providerId) ?? 0) + 1);
-        if (a.status === 'ACTIVE' && a.modelType !== 'realtime_voice') {
-          const meter = metersMap.get(a.modelKey);
-          if (!meter || meter.status !== 'ACTIVE') {
-            unpricedMap.set(a.providerId, (unpricedMap.get(a.providerId) ?? 0) + 1);
-          }
-        }
+        const list = assetsByProvider.get(a.providerId) ?? [];
+        list.push(a);
+        assetsByProvider.set(a.providerId, list);
       }
-      return providers.map((p) =>
-        toSafeProviderDto(p, countMap.get(p.id) ?? 0, unpricedMap.get(p.id) ?? 0),
-      );
+      return providers.map((p) => toSafeProviderDto(p, assetsByProvider.get(p.id) ?? [], metersMap));
     },
 
     async createProvider(
@@ -295,30 +381,48 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
         readonly providerCode: string;
         readonly displayName: string;
         readonly preset: ModelProviderPreset;
-        readonly protocol: ModelWireProtocol;
-        readonly baseUrl: string;
+        readonly customProtocol?: ModelWireProtocol;
+        readonly customBaseUrl?: string;
         readonly apiKey?: string;
-        readonly reuseCredentialFromProviderId?: ModelProviderId;
+        readonly capabilityOverrides?: Partial<Record<ModelType, ProviderDomainOverrideInput>>;
         readonly verifiedProbeLatencyMs?: number;
         readonly customHeaders?: Record<string, string>;
         readonly defaultTimeoutMs?: number;
       },
     ) {
-      const { plainApiKey, reusedFromId } = await resolveProviderCredential(deps, input);
-      const created = await withPlatformAdminTransaction(deps.db, async (tx) => {
-        const dup = await modelProviderRepository.findByCodePlatform(tx, input.providerCode);
-        if (dup) {
-          throw AppError.conflict(`渠道编码 ${input.providerCode} 已存在`);
+      const plainApiKey = (input.apiKey ?? '').trim();
+      if (input.preset === 'custom') {
+        if (!input.customProtocol || !input.customBaseUrl) {
+          throw AppError.validation({
+            customProtocol: ['自定义渠道必须填写通信协议与基础接口地址'],
+          });
         }
+        if (!MODEL_PROTOCOL_MANIFEST[input.customProtocol].allowEmptyApiKey && plainApiKey.length < 4) {
+          throw AppError.validation({ apiKey: ['API Key 不能为空且不少于 4 位'] });
+        }
+        if (input.customProtocol === 'moderation_aliyun') {
+          parseAcs3Credential(plainApiKey);
+        }
+      } else if (plainApiKey.length < 4) {
+        throw AppError.validation({ apiKey: ['厂商主 API Key 不能为空且不少于 4 位'] });
+      }
+
+      const { stored } = buildStoredOverrides(input.preset, input.capabilityOverrides);
+      const created = await withPlatformAdminTransaction(deps.db, async (tx) => {
+        await modelRoutingProfileRepository.acquireConfigWriteLockPlatform(tx);
+        const dup = await modelProviderRepository.findByCodePlatform(tx, input.providerCode);
+        if (dup) throw AppError.conflict(`渠道编码 ${input.providerCode} 已存在`);
+
         return modelProviderRepository.createPlatform(tx, {
           id: IdFactory.modelProvider(),
           providerCode: input.providerCode,
           displayName: input.displayName,
           preset: input.preset,
-          protocol: input.protocol,
-          baseUrl: input.baseUrl,
-          encryptedApiKey: encryptApiKey(plainApiKey, deps.credentialSecret),
-          apiKeyMask: plainApiKey.trim().length === 0 ? '无鉴权' : maskApiKey(plainApiKey),
+          customProtocol: input.preset === 'custom' ? (input.customProtocol ?? null) : null,
+          customBaseUrl: input.preset === 'custom' ? (input.customBaseUrl ?? null) : null,
+          capabilityOverridesJson: stored,
+          encryptedApiKey: plainApiKey ? encryptApiKey(plainApiKey, deps.credentialSecret) : '',
+          apiKeyMask: plainApiKey.length === 0 ? '无鉴权' : maskApiKey(plainApiKey),
           customHeadersJson: input.customHeaders ?? {},
           defaultTimeoutMs: input.defaultTimeoutMs ?? 60_000,
           ...(input.verifiedProbeLatencyMs !== undefined
@@ -335,10 +439,9 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
       await deps.configCache.invalidateAllInstances();
       await writeAudit(ctx, 'model_gateway.provider.create', 'model_provider', created.id, {
         providerCode: created.providerCode,
-        protocol: created.protocol,
-        reusedCredential: Boolean(reusedFromId),
+        preset: created.preset,
       });
-      return toSafeProviderDto(created, 0, 0);
+      return toSafeProviderDto(created, [], new Map());
     },
 
     async updateProvider(
@@ -346,167 +449,442 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
       id: ModelProviderId,
       input: {
         readonly displayName?: string;
-        readonly protocol?: ModelWireProtocol;
-        readonly baseUrl?: string;
+        readonly customProtocol?: ModelWireProtocol;
+        readonly customBaseUrl?: string;
         readonly apiKey?: string;
+        readonly capabilityOverrides?: Partial<Record<ModelType, ProviderDomainOverrideInput>>;
         readonly customHeaders?: Record<string, string>;
         readonly defaultTimeoutMs?: number;
         readonly status?: ModelEntityStatus;
+        readonly removeFromBackupChains?: boolean;
       },
     ) {
-      if (input.protocol !== undefined || input.status === 'DISABLED') {
-        const assets = await withPlatformAdminTransaction(deps.db, (tx) =>
-          modelAssetRepository.listPlatform(tx, { providerId: id }),
-        );
-        if (input.status === 'DISABLED') {
-          const refs = await findReferencingActiveProfiles(assets.map((a) => a.modelKey));
-          if (refs.length > 0) {
-            throw AppError.conflict(`该渠道下模型正被生效路由策略引用（${refs.join('、')}），请先从策略中移除后再停用`);
-          }
-        }
-        if (input.protocol !== undefined) {
-          const spec = MODEL_PROTOCOL_MANIFEST[input.protocol];
-          const incompatible = assets.filter((a) => !spec.allowedModelTypes.includes(a.modelType));
-          if (incompatible.length > 0) {
+      const result = await withPlatformAdminTransaction(deps.db, async (tx) => {
+        await modelRoutingProfileRepository.acquireConfigWriteLockPlatform(tx);
+        const current = await modelProviderRepository.findByIdPlatform(tx, id, { forUpdate: true });
+        if (!current) throw AppError.notFound('统一厂商渠道不存在');
+
+        const providerAssets = await modelAssetRepository.listByProviderPlatform(tx, id);
+        if (current.preset === 'custom' && input.customProtocol && input.customProtocol !== current.customProtocol) {
+          const spec = MODEL_PROTOCOL_MANIFEST[input.customProtocol];
+          const bad = providerAssets.find((a) => !spec.allowedModelTypes.includes(a.modelType));
+          if (bad) {
             throw AppError.conflict(
-              `渠道协议「${spec.label}」不支持已挂载的「${MODEL_TYPE_LABELS[incompatible[0]!.modelType]}」模型（${incompatible[0]!.displayName}），请先调整或新建对应协议渠道`,
+              `自定义协议「${spec.label}」不支持已挂载的「${MODEL_TYPE_LABELS[bad.modelType]}」模型（${bad.displayName}）`,
             );
           }
-        }
-      }
-
-      const updated = await withPlatformAdminTransaction(deps.db, async (tx) => {
-        if (input.apiKey !== undefined || input.protocol !== undefined) {
-          // 串行校验凭证与协议，避免两次并发编辑保存出不匹配的组合。
-          const current = await modelProviderRepository.findByIdPlatform(tx, id, { forUpdate: true });
-          if (!current) throw AppError.notFound('模型渠道不存在');
-          const nextProtocol = input.protocol ?? current.protocol;
-          if (nextProtocol === 'moderation_aliyun' && (input.apiKey !== undefined || nextProtocol !== current.protocol)) {
+          if (input.customProtocol === 'moderation_aliyun') {
             parseAcs3Credential(input.apiKey ?? '');
           }
-          if (nextProtocol !== current.protocol && current.protocol === 'moderation_aliyun' && input.apiKey === undefined) {
-            throw AppError.validation({ apiKey: ['切换审核协议时，请提交新协议的凭证配置'] });
-          }
         }
-        return modelProviderRepository.updatePlatform(tx, id, {
-          displayName: input.displayName,
-          protocol: input.protocol,
-          baseUrl: input.baseUrl,
-          ...(input.apiKey !== undefined
-            ? {
-                encryptedApiKey: encryptApiKey(input.apiKey, deps.credentialSecret),
-                apiKeyMask: input.apiKey.trim().length === 0 ? '无鉴权' : maskApiKey(input.apiKey),
+
+        const { stored, clearedIndependentCredDomains } = buildStoredOverrides(
+          current.preset,
+          input.capabilityOverrides,
+          current.capabilityOverridesJson ?? {},
+        );
+
+        const disablingProvider = input.status === 'DISABLED' && current.status === 'ACTIVE';
+        const affectedAssets = disablingProvider
+          ? providerAssets.filter((a) => a.status === 'ACTIVE')
+          : clearedIndependentCredDomains.length > 0
+            ? providerAssets.filter(
+                (a) => a.status === 'ACTIVE' && clearedIndependentCredDomains.includes(a.modelType),
+              )
+            : [];
+
+        const applyProviderUpdate = async () => {
+          const updatedRow = await modelProviderRepository.updatePlatform(tx, id, {
+            displayName: input.displayName,
+            ...(current.preset === 'custom'
+              ? {
+                  ...(input.customProtocol !== undefined ? { customProtocol: input.customProtocol } : {}),
+                  ...(input.customBaseUrl !== undefined ? { customBaseUrl: input.customBaseUrl } : {}),
+                }
+              : { capabilityOverridesJson: stored }),
+            ...(input.apiKey !== undefined && input.apiKey.trim().length > 0
+              ? {
+                  encryptedApiKey: encryptApiKey(input.apiKey.trim(), deps.credentialSecret),
+                  apiKeyMask: maskApiKey(input.apiKey.trim()),
+                }
+              : {}),
+            customHeadersJson: input.customHeaders,
+            defaultTimeoutMs: input.defaultTimeoutMs,
+            status: input.status,
+            updatedBy: ctx.userId,
+          });
+          if (!updatedRow) throw AppError.notFound('统一厂商渠道不存在');
+          return updatedRow;
+        };
+
+        if (affectedAssets.length > 0) {
+          let updatedRow: ModelProviderRow | null = null;
+          const removal = await executeModelRemovalInTx(tx, ctx, {
+            removedModelKeys: affectedAssets.map((a) => a.modelKey),
+            removeFromBackupChains: Boolean(input.removeFromBackupChains),
+            applyTargetChange: async () => {
+              // 停用厂商或清空异构域凭证时，均将受影响活跃模型同步切为 DISABLED，杜绝停用厂商下残留可绑定 ACTIVE 模型
+              for (const a of affectedAssets) {
+                await modelAssetRepository.updatePlatform(tx, a.id as ModelAssetId, {
+                  status: 'DISABLED',
+                  updatedBy: ctx.userId,
+                });
               }
-            : {}),
-          customHeadersJson: input.customHeaders,
-          defaultTimeoutMs: input.defaultTimeoutMs,
-          status: input.status,
-          updatedBy: ctx.userId,
+              updatedRow = await applyProviderUpdate();
+            },
+            targetAudit: {
+              action: disablingProvider
+                ? 'model_gateway.provider.disable'
+                : 'model_gateway.provider.clear_domain_credential',
+              targetType: 'model_provider',
+              targetId: id,
+            },
+          });
+          return { updated: updatedRow!, removedFromProfileKeys: removal.removedFromProfileKeys };
+        }
+
+        const updatedRow = await applyProviderUpdate();
+        await auditRepository.append(tx, {
+          tenantId: PLATFORM_TENANT_ID,
+          actorUserId: ctx.userId,
+          action: 'model_gateway.provider.update',
+          targetType: 'model_provider',
+          targetId: id,
+          traceId: ctx.traceId,
+          afterSnapshot: { status: updatedRow.status },
         });
+        return { updated: updatedRow, removedFromProfileKeys: [] as string[] };
       });
-      if (!updated) throw AppError.notFound('模型渠道不存在');
 
       await deps.configCache.invalidateAllInstances();
-      await writeAudit(ctx, 'model_gateway.provider.update', 'model_provider', id, {
-        status: updated.status,
-        protocol: updated.protocol,
-      });
       const [currentAssets, metersMap] = await Promise.all([
-        withPlatformAdminTransaction(deps.db, (tx) =>
-          modelAssetRepository.listPlatform(tx, { providerId: id }),
-        ),
+        withPlatformAdminTransaction(deps.db, (tx) => modelAssetRepository.listByProviderPlatform(tx, id)),
         loadAllModelMetersMap(),
       ]);
-      const unpricedCount = currentAssets.filter((a) => {
-        if (a.status !== 'ACTIVE' || a.modelType === 'realtime_voice') return false;
-        const meter = metersMap.get(a.modelKey);
-        return !meter || meter.status !== 'ACTIVE';
-      }).length;
-      return toSafeProviderDto(updated, currentAssets.length, unpricedCount);
+      return {
+        ...toSafeProviderDto(result.updated, currentAssets, metersMap),
+        removedFromProfileKeys: result.removedFromProfileKeys,
+      };
     },
 
-    async deleteProvider(ctx: TenantContext, id: ModelProviderId) {
-      const assets = await withPlatformAdminTransaction(deps.db, (tx) =>
-        modelAssetRepository.listPlatform(tx, { providerId: id }),
-      );
-      const refs = await findReferencingActiveProfiles(assets.map((a) => a.modelKey));
-      if (refs.length > 0) {
-        throw AppError.conflict(`该渠道下模型正被生效路由策略引用（${refs.join('、')}），禁止删除`);
-      }
+    async deleteProvider(ctx: TenantContext, id: ModelProviderId, removeFromBackupChains = false) {
+      const res = await withPlatformAdminTransaction(deps.db, async (tx) => {
+        // 与 updateProvider/saveProfile 保持一致的锁序：先取全局配置写咨询锁，再取行锁，避免并发死锁
+        await modelRoutingProfileRepository.acquireConfigWriteLockPlatform(tx);
+        const current = await modelProviderRepository.findByIdPlatform(tx, id, { forUpdate: true });
+        if (!current) throw AppError.notFound('统一厂商渠道不存在');
+        const assets = await modelAssetRepository.listByProviderPlatform(tx, id);
 
-      const deleted = await withPlatformAdminTransaction(deps.db, (tx) =>
-        modelProviderRepository.softDeletePlatform(tx, id, ctx.userId),
-      );
-      if (!deleted) throw AppError.notFound('模型渠道不存在');
+        return executeModelRemovalInTx(tx, ctx, {
+          removedModelKeys: assets.map((a) => a.modelKey),
+          removeFromBackupChains,
+          applyTargetChange: async () => {
+            for (const a of assets) {
+              await modelAssetRepository.softDeletePlatform(tx, a.id as ModelAssetId, ctx.userId);
+            }
+            await modelProviderRepository.softDeletePlatform(tx, id, ctx.userId);
+          },
+          targetAudit: {
+            action: 'model_gateway.provider.delete',
+            targetType: 'model_provider',
+            targetId: id,
+          },
+        });
+      });
 
       await deps.configCache.invalidateAllInstances();
-      await writeAudit(ctx, 'model_gateway.provider.delete', 'model_provider', id, {});
-      return { deleted: true };
+      return { deleted: true, removedFromProfileKeys: res.removedFromProfileKeys };
     },
 
-    async probeProvider(ctx: TenantContext, id: ModelProviderId) {
+    async probeProvider(ctx: TenantContext, id: ModelProviderId, probeDomain?: ModelType) {
       const row = await withPlatformAdminTransaction(deps.db, (tx) =>
         modelProviderRepository.findByIdPlatform(tx, id),
       );
-      if (!row) throw AppError.notFound('模型渠道不存在');
+      if (!row) throw AppError.notFound('统一厂商渠道不存在');
 
-      const res = await deps.runtimeClient.adminOps.probeProvider({
-        id: row.id as ModelProviderId,
-        providerCode: row.providerCode,
-        displayName: row.displayName,
-        preset: row.preset,
-        protocol: row.protocol,
-        baseUrl: row.baseUrl,
-        apiKey: decryptApiKey(row.encryptedApiKey, deps.credentialSecret),
-        customHeaders: row.customHeadersJson ?? {},
-        defaultTimeoutMs: row.defaultTimeoutMs,
-      });
+      const account = decryptProviderRowToAccount(row, deps.credentialSecret);
+      const res = await deps.runtimeClient.adminOps.probeUnifiedProvider(account, probeDomain);
 
-      await withPlatformAdminTransaction(deps.db, (tx) =>
-        modelProviderRepository.updateProbeResultPlatform(tx, id, {
-          status: res.ok ? 'OK' : 'FAILED',
-          latencyMs: res.latencyMs,
-        }),
-      );
+      if (!probeDomain) {
+        await withPlatformAdminTransaction(deps.db, (tx) =>
+          modelProviderRepository.updateProbeResultPlatform(tx, id, {
+            status: res.ok ? 'OK' : 'FAILED',
+            latencyMs: res.latencyMs,
+          }),
+        );
+      }
       await writeAudit(ctx, 'model_gateway.provider.probe', 'model_provider', id, {
+        probeDomain: res.domain,
         ok: res.ok,
         latencyMs: res.latencyMs,
       });
       return res;
     },
 
-    async discoverVendorModels(id: ModelProviderId) {
+    /** 1.5 四层自动发现、开放字典刷新与 L3 按需微探针 */
+    async refreshOpenCatalog(ctx: TenantContext) {
+      const res = await deps.runtimeClient.adminOps.refreshOpenCatalog();
+      await writeAudit(ctx, 'model_gateway.open_catalog.refresh', 'open_catalog', 'models_dev', {
+        state: res.state,
+        modelCount: res.modelCount,
+      });
+      return res;
+    },
+
+    async discoverProviderModels(id: ModelProviderId, domain?: ModelType | 'all') {
       const [row, existingAssets] = await withPlatformAdminTransaction(deps.db, (tx) =>
         Promise.all([
           modelProviderRepository.findByIdPlatform(tx, id),
-          modelAssetRepository.listPlatform(tx, { providerId: id }),
+          modelAssetRepository.listByProviderPlatform(tx, id),
         ]),
       );
-      if (!row) throw AppError.notFound('模型渠道不存在');
+      if (!row) throw AppError.notFound('统一厂商渠道不存在');
 
-      const existingIds = new Set(existingAssets.map((a) => a.providerModelId));
-      const discovered = await deps.runtimeClient.adminOps.discoverVendorModels({
-        id: row.id as ModelProviderId,
-        providerCode: row.providerCode,
-        displayName: row.displayName,
-        preset: row.preset,
-        protocol: row.protocol,
-        baseUrl: row.baseUrl,
-        apiKey: decryptApiKey(row.encryptedApiKey, deps.credentialSecret),
-        customHeaders: row.customHeadersJson ?? {},
-        defaultTimeoutMs: row.defaultTimeoutMs,
+      const account = decryptProviderRowToAccount(row, deps.credentialSecret);
+      const discovered = await deps.runtimeClient.adminOps.discoverUnifiedProvider(account, { domain });
+      const existingByVendorId = new Map(existingAssets.map((a) => [a.providerModelId, a]));
+
+      const models = discovered.models.map((m) => {
+        const mounted = existingByVendorId.get(m.providerModelId);
+        if (!mounted) {
+          return {
+            ...m,
+            alreadyMounted: false,
+            mountedModelId: null as string | null,
+            mountedModelKey: null as string | null,
+            lockedFields: [] as ModelLockedField[],
+            lastProbedAt: null as string | null,
+            probeEvidence: null as ModelProbeEvidenceJson | null,
+          };
+        }
+        const locks = mounted.lockedFieldsJson ?? [];
+        const keepCaps = locks.includes('capabilities') || mounted.capabilitySource === 'probed';
+        const keepThinking = locks.includes('thinkingMode') || mounted.capabilitySource === 'probed';
+        const mergedThinking = keepThinking ? mounted.thinkingMode : m.thinkingMode;
+        const rawCaps = keepCaps ? mounted.capabilities : m.capabilities;
+        const mergedCaps =
+          m.modelType === 'llm' ? normalizeLlmCapabilitiesWithThinking(rawCaps, mergedThinking) : rawCaps;
+        const finalSource: CapabilitySource =
+          locks.length > 0 ? 'manual' : higherPrioritySource(mounted.capabilitySource, m.capabilitySource);
+
+        return {
+          ...m,
+          effectiveProtocol: mounted.protocolOverride ?? m.effectiveProtocol,
+          capabilities: mergedCaps,
+          thinkingMode: mergedThinking,
+          capabilitySource: finalSource,
+          defaultConfigJson: locks.includes('configJson') ? mounted.configJson : m.defaultConfigJson,
+          alreadyMounted: true,
+          mountedModelId: mounted.id,
+          mountedModelKey: mounted.modelKey,
+          lockedFields: locks,
+          lastProbedAt: mounted.lastProbedAt?.toISOString() ?? null,
+          probeEvidence: mounted.probeEvidenceJson ?? null,
+        };
       });
 
       return {
-        ...discovered,
-        models: discovered.models.map((m) => ({
-          ...m,
-          alreadyImported: existingIds.has(m.providerModelId),
-        })),
+        catalogStatus: discovered.catalogStatus,
+        domains: discovered.domains,
+        models,
       };
     },
 
-    async importVendorModels(
+    async probeProviderModelCapabilities(
+      ctx: TenantContext,
+      providerId: ModelProviderId,
+      targets: ReadonlyArray<{
+        readonly providerModelId: string;
+        readonly modelAssetId?: ModelAssetId;
+        readonly protocolOverride?: ModelWireProtocol;
+        readonly capabilitiesToProbe?: ReadonlyArray<ProbeItem>;
+      }>,
+    ) {
+      if (targets.length === 0 || targets.length > PROBE_MAX_MODELS_PER_REQUEST) {
+        throw AppError.validation({
+          targets: [`单次能力实测请求需包含 1 ~ ${PROBE_MAX_MODELS_PER_REQUEST} 个模型（超出请分批调用）`],
+        });
+      }
+      const [row, existingAssets] = await withPlatformAdminTransaction(deps.db, (tx) =>
+        Promise.all([
+          modelProviderRepository.findByIdPlatform(tx, providerId),
+          modelAssetRepository.listByProviderPlatform(tx, providerId),
+        ]),
+      );
+      if (!row) throw AppError.notFound('统一厂商渠道不存在');
+
+      const account = decryptProviderRowToAccount(row, deps.credentialSecret);
+      const existingByVendorId = new Map(existingAssets.map((a) => [a.providerModelId, a]));
+      const existingById = new Map(existingAssets.map((a) => [a.id, a]));
+
+      const probeTargets = targets.map((t) => {
+        const mounted = (t.modelAssetId ? existingById.get(t.modelAssetId) : undefined) ?? existingByVendorId.get(t.providerModelId);
+        if (mounted && mounted.modelType !== 'llm') {
+          throw AppError.validation({ targets: [`L3 能力微探针仅支持对话与多模态（llm）模型：${t.providerModelId}`] });
+        }
+        const provider = resolveEffectiveProviderEndpoint(
+          account,
+          'llm',
+          t.protocolOverride ?? mounted?.protocolOverride,
+        );
+        const slug = sanitizeModelSlug(t.providerModelId) || 'probe';
+        const modelKeyForLog = mounted?.modelKey ?? buildModelKey(row.providerCode, slug, 'llm');
+        return {
+          provider,
+          providerModelId: t.providerModelId,
+          modelKeyForLog,
+          items: t.capabilitiesToProbe,
+          mounted,
+        };
+      });
+
+      const rawResults = await deps.runtimeClient.adminOps.probeCapabilities(
+        { userId: ctx.userId, traceId: ctx.traceId },
+        probeTargets,
+      );
+      const now = new Date();
+      let anyDbUpdated = false;
+
+      const enriched = await withPlatformAdminTransaction(deps.db, async (tx) => {
+        await modelRoutingProfileRepository.acquireConfigWriteLockPlatform(tx);
+        const [allAssets, allProfiles] = await Promise.all([
+          modelAssetRepository.listPlatform(tx),
+          modelRoutingProfileRepository.listPlatform(tx),
+        ]);
+        const assetsMap = new Map(allAssets.map((a) => [a.modelKey, toPolicyAssetRef(a)]));
+        const profilesMap = new Map(allProfiles.map((p) => [p.profileKey, toPolicyProfileRef(p)]));
+
+        const out = [];
+        for (let idx = 0; idx < rawResults.length; idx++) {
+          const probeRes = rawResults[idx]!;
+          const targetInfo = probeTargets[idx]!;
+          const mounted = targetInfo.mounted;
+          const freshEvidence = toProbeEvidence(probeRes, now);
+          const hasDeterministicOutcome = Object.values(probeRes.results).some(
+            (r) => r && r.status !== 'error',
+          );
+
+          if (!mounted) {
+            out.push({
+              providerModelId: probeRes.providerModelId,
+              modelAssetId: null,
+              results: probeRes.results,
+              updatedAsset: false,
+            });
+            continue;
+          }
+
+          const latestRow = allAssets.find((a) => a.id === mounted.id) ?? mounted;
+          const locks = latestRow.lockedFieldsJson ?? [];
+          const mergedEvidence: ModelProbeEvidenceJson = {
+            ...(latestRow.probeEvidenceJson ?? {}),
+            ...freshEvidence,
+          };
+
+          let nextThinking: ThinkingMode = latestRow.thinkingMode;
+          const thinkingOutcome = probeRes.results.thinking_toggle;
+          if (
+            !locks.includes('thinkingMode') &&
+            thinkingOutcome &&
+            thinkingOutcome.status !== 'error' &&
+            thinkingOutcome.thinkingModeDetected
+          ) {
+            nextThinking = thinkingOutcome.thinkingModeDetected;
+          }
+
+          let nextCaps: ModelCapability[] = [...latestRow.capabilities];
+          if (!locks.includes('capabilities')) {
+            const capSet = new Set<ModelCapability>(nextCaps);
+            for (const item of ['tool_use', 'structured', 'vision', 'audio_in'] as const) {
+              const r = probeRes.results[item];
+              if (!r || r.status === 'error') continue;
+              if (r.status === 'supported') capSet.add(item);
+              else capSet.delete(item);
+            }
+            nextCaps = normalizeLlmCapabilitiesWithThinking([...capSet], nextThinking);
+          } else {
+            nextCaps = normalizeLlmCapabilitiesWithThinking(nextCaps, nextThinking);
+          }
+
+          if (!hasDeterministicOutcome) {
+            // AC-04：全部为限流/超时/网络异常时，严禁改写原标签或标已实测，仅记录错误证据供重试
+            await modelAssetRepository.updatePlatform(tx, latestRow.id as ModelAssetId, {
+              lastProbedAt: now,
+              probeEvidenceJson: mergedEvidence,
+              updatedBy: ctx.userId,
+            });
+            out.push({
+              providerModelId: probeRes.providerModelId,
+              modelAssetId: latestRow.id,
+              results: probeRes.results,
+              updatedAsset: false,
+            });
+            continue;
+          }
+
+          const candidateRef = toPolicyAssetRef({
+            ...latestRow,
+            capabilities: nextCaps,
+            thinkingMode: nextThinking,
+          });
+          const impact = evaluateAssetChangeImpact({
+            kind: 'edit_model',
+            updatedModel: candidateRef,
+            allAssetsByKey: assetsMap,
+            allProfilesByKey: profilesMap,
+          });
+
+          if (impact.verdict === 'BLOCKED') {
+            await modelAssetRepository.updatePlatform(tx, latestRow.id as ModelAssetId, {
+              lastProbedAt: now,
+              probeEvidenceJson: mergedEvidence,
+              updatedBy: ctx.userId,
+            });
+            out.push({
+              providerModelId: probeRes.providerModelId,
+              modelAssetId: latestRow.id,
+              results: probeRes.results,
+              updatedAsset: false,
+              writebackBlockedByProfiles: impact.impacts,
+            });
+            continue;
+          }
+
+          const nextSource: CapabilitySource = locks.length > 0 ? 'manual' : 'probed';
+          await modelAssetRepository.updatePlatform(tx, latestRow.id as ModelAssetId, {
+            capabilities: nextCaps,
+            thinkingMode: nextThinking,
+            capabilitySource: nextSource,
+            lastProbedAt: now,
+            probeEvidenceJson: mergedEvidence,
+            updatedBy: ctx.userId,
+          });
+          assetsMap.set(latestRow.modelKey, candidateRef);
+          anyDbUpdated = true;
+          out.push({
+            providerModelId: probeRes.providerModelId,
+            modelAssetId: latestRow.id,
+            results: probeRes.results,
+            updatedAsset: true,
+            capabilities: nextCaps,
+            thinkingMode: nextThinking,
+            capabilitySource: nextSource,
+          });
+        }
+        return out;
+      });
+
+      if (anyDbUpdated) {
+        await deps.configCache.invalidateAllInstances();
+      }
+      await writeAudit(ctx, 'model_gateway.models.probe_capabilities', 'model_provider', providerId, {
+        probedCount: targets.length,
+        anyDbUpdated,
+      });
+      return { items: enriched };
+    },
+
+    async importDiscoveredModels(
       ctx: TenantContext,
       providerId: ModelProviderId,
       items: ReadonlyArray<{
@@ -514,40 +892,100 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
         readonly modelSlug?: string;
         readonly displayName?: string;
         readonly modelType: ModelType;
+        readonly protocolOverride?: ModelWireProtocol | null;
         readonly capabilities: readonly ModelCapability[];
+        readonly thinkingMode?: ThinkingMode;
+        readonly capabilitySource?: CapabilitySource;
         readonly configJson?: unknown;
+        readonly syncMetadataOnly?: boolean;
       }>,
     ) {
-      const provider = await withPlatformAdminTransaction(deps.db, (tx) =>
-        modelProviderRepository.findByIdPlatform(tx, providerId),
-      );
-      if (!provider) throw AppError.notFound('模型渠道不存在');
+      const result = await withPlatformAdminTransaction(deps.db, async (tx) => {
+        await modelRoutingProfileRepository.acquireConfigWriteLockPlatform(tx);
+        const provider = await modelProviderRepository.findByIdPlatform(tx, providerId);
+        if (!provider) throw AppError.notFound('统一厂商渠道不存在');
 
-      const protocolSpec = MODEL_PROTOCOL_MANIFEST[provider.protocol];
-      for (const item of items) {
-        if (!protocolSpec.allowedModelTypes.includes(item.modelType)) {
-          throw AppError.validation({
-            modelType: [
-              `渠道协议「${protocolSpec.label}」仅允许挂载${protocolSpec.allowedModelTypes.map((t) => MODEL_TYPE_LABELS[t]).join(' / ')}模型`,
-            ],
-          });
-        }
-      }
-      let importedCount = 0;
-      let skippedCount = 0;
-      const importedKeys: string[] = [];
+        const importedRows: ModelAssetRow[] = [];
+        const syncedRows: ModelAssetRow[] = [];
+        let skippedCount = 0;
+        // 懒加载并复用全量资产/策略快照，避免 syncMetadataOnly 循环内重复全表查询
+        let assetRefsByKey: Map<string, PolicyContractAssetRef> | null = null;
+        let profileRefsByKey: Map<string, PolicyContractProfileRef> | null = null;
 
-      await withPlatformAdminTransaction(deps.db, async (tx) => {
         for (const item of items) {
-          const exists = await modelAssetRepository.findByProviderAndVendorIdPlatform(
+          const effectiveProtocol = assertProviderSupportsModelType(
+            provider,
+            item.modelType,
+            item.protocolOverride,
+          );
+          const existing = await modelAssetRepository.findByProviderAndVendorIdPlatform(
             tx,
             providerId,
             item.providerModelId,
           );
-          if (exists) {
-            skippedCount += 1;
+
+          if (existing) {
+            if (!item.syncMetadataOnly) {
+              skippedCount += 1;
+              continue;
+            }
+            const locks = existing.lockedFieldsJson ?? [];
+            const nextThinking =
+              item.modelType === 'llm' && !locks.includes('thinkingMode')
+                ? (item.thinkingMode ?? existing.thinkingMode)
+                : existing.thinkingMode;
+            const rawCaps = !locks.includes('capabilities') ? item.capabilities : existing.capabilities;
+            const nextCaps =
+              item.modelType === 'llm'
+                ? normalizeLlmCapabilitiesWithThinking(rawCaps, nextThinking)
+                : [...rawCaps];
+            const nextConfig = !locks.includes('configJson') && item.configJson !== undefined
+              ? parseModelConfigByType(item.modelType, item.configJson)
+              : existing.configJson;
+            const nextSource: CapabilitySource =
+              locks.length > 0
+                ? 'manual'
+                : existing.capabilitySource === 'probed'
+                  ? 'probed'
+                  : (item.capabilitySource ?? existing.capabilitySource);
+
+            if (assetRefsByKey === null || profileRefsByKey === null) {
+              const [allAssets, allProfiles] = await Promise.all([
+                modelAssetRepository.listPlatform(tx),
+                modelRoutingProfileRepository.listPlatform(tx),
+              ]);
+              assetRefsByKey = new Map(allAssets.map((a) => [a.modelKey, toPolicyAssetRef(a)]));
+              profileRefsByKey = new Map(allProfiles.map((p) => [p.profileKey, toPolicyProfileRef(p)]));
+            }
+            const impact = evaluateAssetChangeImpact({
+              kind: 'edit_model',
+              updatedModel: toPolicyAssetRef({
+                ...existing,
+                capabilities: nextCaps,
+                thinkingMode: nextThinking,
+              }),
+              allAssetsByKey: assetRefsByKey,
+              allProfilesByKey: profileRefsByKey,
+            });
+            if (impact.verdict === 'BLOCKED') {
+              skippedCount += 1;
+              continue;
+            }
+
+            const updated = await modelAssetRepository.updatePlatform(tx, existing.id as ModelAssetId, {
+              capabilities: nextCaps,
+              thinkingMode: nextThinking,
+              capabilitySource: nextSource,
+              configJson: nextConfig,
+              updatedBy: ctx.userId,
+            });
+            if (updated) {
+              syncedRows.push(updated);
+              assetRefsByKey.set(updated.modelKey, toPolicyAssetRef(updated));
+            }
             continue;
           }
+
           const slug = sanitizeModelSlug(item.modelSlug || item.providerModelId) || 'model';
           const modelKey = buildModelKey(provider.providerCode, slug, item.modelType);
           const dupKey = await modelAssetRepository.findByModelKeyPlatform(tx, modelKey);
@@ -555,9 +993,18 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
             skippedCount += 1;
             continue;
           }
-          const validatedConfig = resolveBuiltInModerationConfig(provider.protocol, item.providerModelId)
-            ?? parseModelConfigByType(item.modelType, item.configJson);
-          await modelAssetRepository.createPlatform(tx, {
+
+          const thinkingMode: ThinkingMode = item.modelType === 'llm' ? (item.thinkingMode ?? 'none') : 'none';
+          const rawCaps = item.capabilities.length > 0 ? item.capabilities : ['chat' as const];
+          const normalizedCaps =
+            item.modelType === 'llm'
+              ? normalizeLlmCapabilitiesWithThinking(rawCaps, thinkingMode)
+              : [...rawCaps];
+          const validatedConfig =
+            resolveBuiltInModerationConfig(effectiveProtocol, item.providerModelId) ??
+            parseModelConfigByType(item.modelType, item.configJson);
+
+          const created = await modelAssetRepository.createPlatform(tx, {
             id: IdFactory.modelAsset(),
             providerId,
             modelKey,
@@ -565,25 +1012,45 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
             modelSlug: slug,
             displayName: item.displayName?.trim() || item.providerModelId,
             modelType: item.modelType,
-            capabilities: item.capabilities.length > 0 ? item.capabilities : ['chat'],
+            protocolOverride: item.protocolOverride ?? null,
+            capabilities: normalizedCaps,
+            thinkingMode,
+            capabilitySource: item.capabilitySource ?? 'heuristic',
             configJson: validatedConfig,
             createdBy: ctx.userId,
           });
-          importedCount += 1;
-          importedKeys.push(modelKey);
+          importedRows.push(created);
         }
+
+        const allProfiles = await modelRoutingProfileRepository.listPlatform(tx);
+        const recommendedProfiles = recommendProfilesForAssets(
+          [...importedRows, ...syncedRows],
+          allProfiles,
+        );
+        return { provider, importedRows, syncedRows, skippedCount, recommendedProfiles };
       });
 
       await deps.configCache.invalidateAllInstances();
+      const metersMap = await loadAllModelMetersMap();
       await writeAudit(ctx, 'model_gateway.models.import', 'model_provider', providerId, {
-        importedCount,
-        skippedCount,
-        importedKeys,
+        importedCount: result.importedRows.length,
+        syncedCount: result.syncedRows.length,
+        skippedCount: result.skippedCount,
+        importedKeys: result.importedRows.map((r) => r.modelKey),
       });
-      return { importedCount, skippedCount, importedKeys };
+
+      return {
+        importedCount: result.importedRows.length,
+        syncedCount: result.syncedRows.length,
+        skippedCount: result.skippedCount,
+        importedKeys: result.importedRows.map((r) => r.modelKey),
+        imported: result.importedRows.map((a) => toModelAssetDto(a, result.provider, metersMap.get(a.modelKey) ?? null)),
+        synced: result.syncedRows.map((a) => toModelAssetDto(a, result.provider, metersMap.get(a.modelKey) ?? null)),
+        recommendedProfiles: result.recommendedProfiles,
+      };
     },
 
-    /** 2. 模型资产管理（联查 985 计价状态，支持按 modelType / capability 筛选） */
+    /** 2. 模型资产管理（联查 985 计价状态，支持人工锁、反向保护与软删除） */
     async listModels(filter?: {
       readonly providerId?: ModelProviderId;
       readonly status?: ModelEntityStatus;
@@ -605,28 +1072,7 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
         ? assets.filter((a) => a.capabilities.includes(filter.capability!))
         : assets;
       const providerMap = new Map(providers.map((p) => [p.id, p]));
-      return filteredAssets.map((a) => {
-        const prov = providerMap.get(a.providerId);
-        const meterSummary = summarizeMeter(metersMap.get(a.modelKey) ?? null);
-        return {
-          id: a.id,
-          providerId: a.providerId,
-          providerCode: prov?.providerCode ?? '',
-          providerName: prov?.displayName ?? '未知渠道',
-          protocol: prov?.protocol ?? 'openai_chat',
-          modelKey: a.modelKey,
-          providerModelId: a.providerModelId,
-          modelSlug: a.modelSlug,
-          displayName: a.displayName,
-          modelType: a.modelType,
-          capabilities: a.capabilities,
-          configJson: resolveBuiltInModerationConfig(prov?.protocol, a.providerModelId) ?? a.configJson,
-          status: a.status,
-          ...meterSummary,
-          createdAt: a.createdAt.toISOString(),
-          updatedAt: a.updatedAt.toISOString(),
-        };
-      });
+      return filteredAssets.map((a) => toModelAssetDto(a, providerMap.get(a.providerId), metersMap.get(a.modelKey) ?? null));
     },
 
     async createModel(
@@ -637,24 +1083,18 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
         readonly modelSlug?: string;
         readonly displayName: string;
         readonly modelType: ModelType;
+        readonly protocolOverride?: ModelWireProtocol | null;
         readonly capabilities: readonly ModelCapability[];
+        readonly thinkingMode?: ThinkingMode;
         readonly configJson?: unknown;
       },
     ) {
       const provider = await withPlatformAdminTransaction(deps.db, (tx) =>
         modelProviderRepository.findByIdPlatform(tx, input.providerId),
       );
-      if (!provider) throw AppError.notFound('所属模型渠道不存在');
+      if (!provider) throw AppError.notFound('所属统一厂商渠道不存在');
 
-      const protocolSpec = MODEL_PROTOCOL_MANIFEST[provider.protocol];
-      if (!protocolSpec.allowedModelTypes.includes(input.modelType)) {
-        throw AppError.validation({
-          modelType: [
-            `渠道协议「${protocolSpec.label}」不支持「${MODEL_TYPE_LABELS[input.modelType]}」模型，请更换渠道或新建对应协议渠道`,
-          ],
-        });
-      }
-
+      const effectiveProtocol = assertProviderSupportsModelType(provider, input.modelType, input.protocolOverride);
       const slug = sanitizeModelSlug(input.modelSlug || input.providerModelId);
       if (!slug) throw AppError.validation({ modelSlug: ['模型标识片段无效'] });
 
@@ -667,15 +1107,30 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
 
       let validatedConfig: ModelConfigJson;
       try {
-        validatedConfig = resolveBuiltInModerationConfig(provider.protocol, input.providerModelId.trim())
-          ?? parseModelConfigByType(input.modelType, input.configJson);
+        validatedConfig =
+          resolveBuiltInModerationConfig(effectiveProtocol, input.providerModelId.trim()) ??
+          parseModelConfigByType(input.modelType, input.configJson);
       } catch (err) {
         throw AppError.validation({ configJson: [err instanceof Error ? err.message : '模型配置参数校验失败'] });
       }
 
+      const thinkingMode: ThinkingMode = input.modelType === 'llm' ? (input.thinkingMode ?? 'none') : 'none';
+      const normalizedCaps =
+        input.modelType === 'llm'
+          ? normalizeLlmCapabilitiesWithThinking(input.capabilities, thinkingMode)
+          : [...input.capabilities];
+
       const created = await withPlatformAdminTransaction(deps.db, async (tx) => {
+        await modelRoutingProfileRepository.acquireConfigWriteLockPlatform(tx);
         const dup = await modelAssetRepository.findByModelKeyPlatform(tx, modelKey);
         if (dup) throw AppError.conflict(`模型标识 ${modelKey} 已存在`);
+        const dupVendor = await modelAssetRepository.findByProviderAndVendorIdPlatform(
+          tx,
+          input.providerId,
+          input.providerModelId.trim(),
+        );
+        if (dupVendor) throw AppError.conflict(`该厂商下已挂载模型 ${input.providerModelId.trim()}`);
+
         return modelAssetRepository.createPlatform(tx, {
           id: IdFactory.modelAsset(),
           providerId: input.providerId,
@@ -684,7 +1139,11 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
           modelSlug: slug,
           displayName: input.displayName.trim(),
           modelType: input.modelType,
-          capabilities: input.capabilities,
+          protocolOverride: input.protocolOverride ?? null,
+          capabilities: normalizedCaps,
+          thinkingMode,
+          capabilitySource: 'manual',
+          lockedFieldsJson: ['capabilities', ...(input.modelType === 'llm' ? (['thinkingMode'] as const) : [])],
           configJson: validatedConfig,
           createdBy: ctx.userId,
         });
@@ -695,7 +1154,8 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
         modelKey,
         modelType: input.modelType,
       });
-      return created;
+      const metersMap = await loadAllModelMetersMap();
+      return toModelAssetDto(created, provider, metersMap.get(created.modelKey) ?? null);
     },
 
     async updateModel(
@@ -703,92 +1163,200 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
       id: ModelAssetId,
       input: {
         readonly displayName?: string;
+        readonly protocolOverride?: ModelWireProtocol | null;
         readonly capabilities?: readonly ModelCapability[];
+        readonly thinkingMode?: ThinkingMode;
         readonly configJson?: unknown;
+        readonly unlockFields?: readonly ModelLockedField[];
         readonly status?: ModelEntityStatus;
+        readonly removeFromBackupChains?: boolean;
       },
     ) {
-      const existing = await withPlatformAdminTransaction(deps.db, (tx) =>
-        modelAssetRepository.findByIdPlatform(tx, id),
-      );
-      if (!existing) throw AppError.notFound('模型资产不存在');
+      const result = await withPlatformAdminTransaction(deps.db, async (tx) => {
+        await modelRoutingProfileRepository.acquireConfigWriteLockPlatform(tx);
+        const existing = await modelAssetRepository.findByIdPlatform(tx, id);
+        if (!existing) throw AppError.notFound('模型资产不存在');
 
-      let validatedConfig: ModelConfigJson | undefined;
-      if (input.configJson !== undefined) {
-        try {
-          validatedConfig = parseModelConfigByType(existing.modelType, input.configJson);
-        } catch (err) {
-          throw AppError.validation({ configJson: [err instanceof Error ? err.message : '模型配置参数校验失败'] });
+        const provider = await modelProviderRepository.findByIdPlatform(tx, existing.providerId as ModelProviderId);
+        if (input.protocolOverride !== undefined && provider) {
+          assertProviderSupportsModelType(provider, existing.modelType, input.protocolOverride);
         }
-      }
 
-      if (input.status === 'DISABLED') {
-        const refs = await findReferencingActiveProfiles([existing.modelKey]);
-        if (refs.length > 0) {
-          throw AppError.conflict(`模型 ${existing.modelKey} 正被生效路由策略引用（${refs.join('、')}），禁止停用`);
-        }
-      }
-
-      // 978 P1-3：修改 capabilities 或 configJson 时，复检所有引用该模型的 ACTIVE 策略不变量
-      if (input.capabilities !== undefined || validatedConfig !== undefined) {
-        const nextAsset: ModelAssetRow = {
-          ...existing,
-          capabilities: input.capabilities ? [...input.capabilities] : existing.capabilities,
-          configJson: validatedConfig ?? existing.configJson,
-        };
-        const profiles = await withPlatformAdminTransaction(deps.db, (tx) =>
-          modelRoutingProfileRepository.listPlatform(tx),
-        );
-        const activeReferencing = profiles.filter(
-          (p) =>
-            p.status === 'ACTIVE' &&
-            [...p.fixedChainJson, ...p.fastChainJson, ...p.proChainJson].includes(existing.modelKey),
-        );
-        for (const p of activeReferencing) {
-          for (const reqCap of p.requiredCapabilities) {
-            if (reqCap !== 'logprobs' && !nextAsset.capabilities.includes(reqCap)) {
-              const capLabel = MODEL_CAPABILITY_LABELS[reqCap] ?? reqCap;
-              throw AppError.conflict(
-                `模型正被生效策略「${p.displayName}」引用，不可移除必需能力「${capLabel}」`,
-              );
-            }
+        let validatedConfig: ModelConfigJson | undefined;
+        if (input.configJson !== undefined) {
+          try {
+            validatedConfig = parseModelConfigByType(existing.modelType, input.configJson);
+          } catch (err) {
+            throw AppError.validation({ configJson: [err instanceof Error ? err.message : '模型配置参数校验失败'] });
           }
-          if (p.requiredCapabilities.includes('embedding')) {
-            const chainAssets = await withPlatformAdminTransaction(deps.db, (tx) =>
-              modelAssetRepository.findByModelKeysPlatform(tx, p.fixedChainJson),
-            );
-            const map = new Map(chainAssets.map((a) => [a.modelKey, a]));
-            map.set(existing.modelKey, nextAsset);
+        }
+
+        const lockSet = new Set<ModelLockedField>(existing.lockedFieldsJson ?? []);
+        for (const f of input.unlockFields ?? []) lockSet.delete(f);
+        if (input.capabilities !== undefined) lockSet.add('capabilities');
+        if (input.thinkingMode !== undefined && existing.modelType === 'llm') lockSet.add('thinkingMode');
+        if (validatedConfig !== undefined) lockSet.add('configJson');
+        const nextLocks = [...lockSet];
+
+        const nextThinking: ThinkingMode =
+          existing.modelType === 'llm' ? (input.thinkingMode ?? existing.thinkingMode) : 'none';
+        const rawCaps = input.capabilities ?? existing.capabilities;
+        const nextCaps =
+          existing.modelType === 'llm'
+            ? normalizeLlmCapabilitiesWithThinking(rawCaps, nextThinking)
+            : [...rawCaps];
+
+        const nextSource: CapabilitySource =
+          nextLocks.length > 0
+            ? 'manual'
+            : existing.capabilitySource === 'manual'
+              ? (existing.probeEvidenceJson ? 'probed' : 'heuristic')
+              : existing.capabilitySource;
+
+        const disabling = input.status === 'DISABLED' && existing.status === 'ACTIVE';
+        if (disabling) {
+          let updatedRow: ModelAssetRow | null = null;
+          const removal = await executeModelRemovalInTx(tx, ctx, {
+            removedModelKeys: [existing.modelKey],
+            removeFromBackupChains: Boolean(input.removeFromBackupChains),
+            applyTargetChange: async () => {
+              updatedRow = await modelAssetRepository.updatePlatform(tx, id, {
+                displayName: input.displayName,
+                ...(input.protocolOverride !== undefined ? { protocolOverride: input.protocolOverride } : {}),
+                capabilities: nextCaps,
+                thinkingMode: nextThinking,
+                capabilitySource: nextSource,
+                lockedFieldsJson: nextLocks,
+                ...(validatedConfig !== undefined ? { configJson: validatedConfig } : {}),
+                status: 'DISABLED',
+                updatedBy: ctx.userId,
+              });
+            },
+            targetAudit: {
+              action: 'model_gateway.model.disable',
+              targetType: 'model_asset',
+              targetId: id,
+            },
+          });
+          return { updated: updatedRow!, provider, removedFromProfileKeys: removal.removedFromProfileKeys };
+        }
+
+        const candidateRow: ModelAssetRow = {
+          ...existing,
+          capabilities: nextCaps,
+          thinkingMode: nextThinking,
+          configJson: validatedConfig ?? existing.configJson,
+          status: input.status ?? existing.status,
+        };
+
+        const [allAssets, allProfiles] = await Promise.all([
+          modelAssetRepository.listPlatform(tx),
+          modelRoutingProfileRepository.listPlatform(tx),
+        ]);
+        const impact = evaluateAssetChangeImpact({
+          kind: 'edit_model',
+          updatedModel: toPolicyAssetRef(candidateRow),
+          allAssetsByKey: new Map(allAssets.map((a) => [a.modelKey, toPolicyAssetRef(a)])),
+          allProfilesByKey: new Map(allProfiles.map((p) => [p.profileKey, toPolicyProfileRef(p)])),
+        });
+        if (impact.verdict === 'BLOCKED') {
+          throw AppError.of({
+            code: 'MODEL_POLICY_IMPACT_BLOCKED',
+            httpStatus: 409,
+            message: '修改能力或思考模式会破坏以下启用中的路由策略，请先调整策略后再操作',
+            meta: { impacts: impact.impacts },
+          });
+        }
+
+        // 向量维度回归校验
+        if (existing.modelType === 'embedding' && validatedConfig !== undefined) {
+          const assetMap = new Map(allAssets.map((a) => [a.modelKey, a]));
+          assetMap.set(existing.modelKey, candidateRow);
+          for (const p of allProfiles) {
+            if (p.status !== 'ACTIVE' || !p.requiredCapabilities.includes('embedding')) continue;
+            if (!p.fixedChainJson.includes(existing.modelKey)) continue;
             validateEmbeddingProfileConstraints({
               requiredCapabilities: p.requiredCapabilities,
               embeddingDimensions: p.embeddingDimensions,
               allowCrossFamilyFallback: p.allowCrossFamilyFallback,
               orderedChainKeys: p.fixedChainJson,
-              assetMap: map,
+              assetMap,
             });
           }
         }
-      }
 
-      const updated = await withPlatformAdminTransaction(deps.db, (tx) =>
-        modelAssetRepository.updatePlatform(tx, id, {
+        const updatedRow = await modelAssetRepository.updatePlatform(tx, id, {
           displayName: input.displayName,
-          capabilities: input.capabilities,
-          configJson: validatedConfig,
+          ...(input.protocolOverride !== undefined ? { protocolOverride: input.protocolOverride } : {}),
+          capabilities: nextCaps,
+          thinkingMode: nextThinking,
+          capabilitySource: nextSource,
+          lockedFieldsJson: nextLocks,
+          ...(validatedConfig !== undefined ? { configJson: validatedConfig } : {}),
           status: input.status,
           updatedBy: ctx.userId,
-        }),
-      );
+        });
+        await auditRepository.append(tx, {
+          tenantId: PLATFORM_TENANT_ID,
+          actorUserId: ctx.userId,
+          action: 'model_gateway.model.update',
+          targetType: 'model_asset',
+          targetId: id,
+          traceId: ctx.traceId,
+          afterSnapshot: {
+            status: updatedRow?.status,
+            thinkingMode: updatedRow?.thinkingMode,
+            lockedFields: nextLocks,
+          },
+        });
+        return { updated: updatedRow!, provider, removedFromProfileKeys: [] as string[] };
+      });
+
       await deps.configCache.invalidateAllInstances();
-      await writeAudit(ctx, 'model_gateway.model.update', 'model_asset', id, { status: updated?.status });
-      return updated;
+      const metersMap = await loadAllModelMetersMap();
+      return {
+        ...toModelAssetDto(result.updated, result.provider ?? undefined, metersMap.get(result.updated.modelKey) ?? null),
+        removedFromProfileKeys: result.removedFromProfileKeys,
+      };
     },
 
-    /** 3. 路由策略管理（含 985 ACTIVE 校验、能力校验与实时熔断状态） */
+    async deleteModel(ctx: TenantContext, id: ModelAssetId, removeFromBackupChains = false) {
+      const res = await withPlatformAdminTransaction(deps.db, async (tx) => {
+        // 统一在事务首行获取全局配置写咨询锁，杜绝与并行写事务的锁序反转
+        await modelRoutingProfileRepository.acquireConfigWriteLockPlatform(tx);
+        const existing = await modelAssetRepository.findByIdPlatform(tx, id);
+        if (!existing) throw AppError.notFound('模型资产不存在');
+
+        return executeModelRemovalInTx(tx, ctx, {
+          removedModelKeys: [existing.modelKey],
+          removeFromBackupChains,
+          applyTargetChange: async () => {
+            // BR-11：仅软删除模型资产，绝不级联删除 pricing_meters 历史计价规则版本
+            await modelAssetRepository.softDeletePlatform(tx, id, ctx.userId);
+          },
+          targetAudit: {
+            action: 'model_gateway.model.delete',
+            targetType: 'model_asset',
+            targetId: id,
+          },
+        });
+      });
+
+      await deps.configCache.invalidateAllInstances();
+      return { deleted: true, removedFromProfileKeys: res.removedFromProfileKeys };
+    },
+
+    /** 3. 路由策略管理（强一致契约校验 + BR-11 待配价非阻塞预警 + 桥接反向保护） */
     async listProfiles() {
-      const profiles = await withPlatformAdminTransaction(deps.db, (tx) =>
-        modelRoutingProfileRepository.listPlatform(tx),
-      );
+      const [[profiles, assets], metersMap] = await Promise.all([
+        withPlatformAdminTransaction(deps.db, (tx) =>
+          Promise.all([modelRoutingProfileRepository.listPlatform(tx), modelAssetRepository.listPlatform(tx)]),
+        ),
+        loadAllModelMetersMap(),
+      ]);
+      const assetsByKey = new Map(assets.map((a) => [a.modelKey, a]));
+      const profileRefsByKey = new Map(profiles.map((p) => [p.profileKey, toPolicyProfileRef(p)]));
+
       return Promise.all(
         profiles.map(async (p) => {
           const allKeys = [...new Set([...p.fixedChainJson, ...p.fastChainJson, ...p.proChainJson])];
@@ -797,8 +1365,21 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
             const snap = await deps.circuitBreaker.getState(k, p.circuitCooldownSeconds);
             circuitStates[k] = snap.state;
           }
+          const ref = profileRefsByKey.get(p.profileKey)!;
+          const effectiveCapabilities = computeEffectiveProfileCapabilities(ref, profileRefsByKey);
+          const unpricedModelKeys = computeUnpricedModelKeysForProfile(
+            ref,
+            profileRefsByKey,
+            assetsByKey,
+            metersMap,
+          );
           return {
             ...p,
+            proRequiredCapabilities: p.proRequiredCapabilities ?? [],
+            modalityPolicyJson: p.modalityPolicyJson ?? null,
+            thinkingPolicy: p.thinkingPolicy ?? 'off',
+            effectiveCapabilities,
+            unpricedModelKeys,
             circuitStates,
             createdAt: p.createdAt.toISOString(),
             updatedAt: p.updatedAt.toISOString(),
@@ -816,6 +1397,9 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
         readonly description?: string;
         readonly triggerDescription?: string;
         readonly requiredCapabilities: readonly ModelCapability[];
+        readonly proRequiredCapabilities?: readonly ModelCapability[];
+        readonly modalityPolicyJson?: ModalityPolicyJson | null;
+        readonly thinkingPolicy?: ThinkingPolicy;
         readonly routingMode: RoutingMode;
         readonly fixedChainJson?: readonly string[];
         readonly fastChainJson?: readonly string[];
@@ -843,25 +1427,11 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
       );
       if (isConversational && input.defaultMaxOutputTokens !== undefined && input.defaultMaxOutputTokens < 64) {
         throw AppError.validation({
-          defaultMaxOutputTokens: ['对话/视觉/推理策略的默认最大输出 Token 不能小于 64'],
+          defaultMaxOutputTokens: ['对话策略的默认最大输出 Token 不能小于 64'],
         });
       }
-      const chainKeys =
-        input.routingMode === 'fixed'
-          ? (input.fixedChainJson ?? [])
-          : [...(input.fastChainJson ?? []), ...(input.proChainJson ?? [])];
 
-      if (input.routingMode === 'fixed' && (input.fixedChainJson?.length ?? 0) === 0) {
-        throw AppError.validation({ fixedChainJson: ['固定主备模式至少需要配置 1 个主模型'] });
-      }
-      if (
-        input.routingMode === 'auto_tier' &&
-        ((input.fastChainJson?.length ?? 0) === 0 || (input.proChainJson?.length ?? 0) === 0)
-      ) {
-        throw AppError.validation({ fastChainJson: ['2 档智能分级模式下极速省钱档与旗舰强推理档均需至少配置 1 个模型'] });
-      }
-
-      // 校验同一路由链内严禁配置重复模型（如主备相同无切换意义）
+      // 同一路由链内禁止配置重复模型
       const chainsToCheck: Array<{ label: string; field: string; list: readonly string[] }> =
         input.routingMode === 'fixed'
           ? [{ label: '固定主备链', field: 'fixedChainJson', list: input.fixedChainJson ?? [] }]
@@ -872,100 +1442,266 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
       for (const c of chainsToCheck) {
         if (new Set(c.list).size !== c.list.length) {
           throw AppError.validation({
-            [c.field]: [`${c.label}中不可配置相同的模型，请为备选故障切换选择不同模型或留空`],
+            [c.field]: [`${c.label}中不可配置相同的模型，请为备选故障切换选择不同模型`],
           });
         }
       }
 
-      // 校验候选模型存在、已配 ACTIVE 985 计价（非 platform 专属池）与能力匹配
-      const uniqueKeys = [...new Set(chainKeys)];
-      const [assets, metersMap] = await Promise.all([
-        withPlatformAdminTransaction(deps.db, (tx) => modelAssetRepository.findByModelKeysPlatform(tx, uniqueKeys)),
-        loadAllModelMetersMap(),
-      ]);
-      const assetMap = new Map(assets.map((a) => [a.modelKey, a]));
-      const warnings: string[] = [];
-      const isPlatformOnly = input.poolOverride === 'platform';
+      const metersMap = await loadAllModelMetersMap();
+      const txRes = await withPlatformAdminTransaction(deps.db, async (tx) => {
+        await modelRoutingProfileRepository.acquireConfigWriteLockPlatform(tx);
 
-      for (const mk of uniqueKeys) {
-        const asset = assetMap.get(mk);
-        if (!asset || asset.status !== 'ACTIVE') {
-          throw AppError.validation({ chain: [`模型 ${mk} 不存在或已停用`] });
+        const [allProviders, allAssets, allProfiles] = await Promise.all([
+          modelProviderRepository.listPlatform(tx),
+          modelAssetRepository.listPlatform(tx),
+          modelRoutingProfileRepository.listPlatform(tx),
+        ]);
+        const activeProviderIds = new Set(allProviders.filter((p) => p.status === 'ACTIVE').map((p) => p.id));
+        const assetsByKey = new Map(allAssets.map((a) => [a.modelKey, a]));
+        const assetRefsByKey = new Map(
+          allAssets.map((a) => [
+            a.modelKey,
+            toPolicyAssetRef(activeProviderIds.has(a.providerId) ? a : { ...a, status: 'DISABLED' }),
+          ]),
+        );
+        const profileRefsByKey = new Map(allProfiles.map((p) => [p.profileKey, toPolicyProfileRef(p)]));
+
+        const existing = allProfiles.find((p) => p.profileKey === input.profileKey);
+        if (mode === 'create' && existing) {
+          throw AppError.conflict(`路由策略标识 ${input.profileKey} 已存在`);
         }
-        if (!isPlatformOnly) {
-          const meter = metersMap.get(mk);
-          if (!meter || meter.status !== 'ACTIVE') {
+        if (mode === 'update' && !existing) {
+          throw AppError.notFound(`路由策略 ${input.profileKey} 不存在`);
+        }
+
+        const targetStatus: ModelEntityStatus = input.status ?? existing?.status ?? 'ACTIVE';
+        const candidateRef = {
+          profileKey: input.profileKey,
+          displayName: input.displayName,
+          profileType: existing?.profileType ?? ('custom' as const),
+          requiredCapabilities: input.requiredCapabilities,
+          proRequiredCapabilities: input.proRequiredCapabilities ?? existing?.proRequiredCapabilities ?? [],
+          modalityPolicyJson:
+            input.modalityPolicyJson !== undefined
+              ? input.modalityPolicyJson
+              : (existing?.modalityPolicyJson ?? null),
+          thinkingPolicy: input.thinkingPolicy ?? existing?.thinkingPolicy ?? 'off',
+          routingMode: input.routingMode,
+          fixedChainJson: input.fixedChainJson ?? existing?.fixedChainJson ?? [],
+          fastChainJson: input.fastChainJson ?? existing?.fastChainJson ?? [],
+          proChainJson: input.proChainJson ?? existing?.proChainJson ?? [],
+          status: targetStatus,
+        };
+
+        // 若从 ACTIVE 切为 DISABLED，检查是否被其他 ACTIVE 策略 BRIDGE 引用
+        if (targetStatus === 'DISABLED' && existing?.status === 'ACTIVE') {
+          const disableImpact = evaluateAssetChangeImpact({
+            kind: 'disable_or_delete_profile',
+            targetProfileKey: input.profileKey,
+            allAssetsByKey: assetRefsByKey,
+            allProfilesByKey: profileRefsByKey,
+          });
+          if (disableImpact.verdict === 'BLOCKED') {
             throw AppError.of({
-              code: 'MODEL_METER_INACTIVE',
+              code: 'MODEL_POLICY_BRIDGE_REFERENCED',
+              httpStatus: 409,
+              message: '该策略正被其他启用中的对话策略作为模态桥接辅助策略绑定，请先解除上游绑定后再停用',
+              meta: { impacts: disableImpact.impacts },
+            });
+          }
+        }
+
+        const nextProfilesMap = new Map(profileRefsByKey);
+        nextProfilesMap.set(input.profileKey, candidateRef);
+
+        // ACTIVE 状态强制执行契约校验（不传 allowEmptySystemColdStart：人工保存 ACTIVE 策略必须绑满合规模型）
+        if (targetStatus === 'ACTIVE') {
+          const contractRes = evaluateRoutingProfileContract(candidateRef, assetRefsByKey, nextProfilesMap);
+          if (!contractRes.valid) {
+            throw AppError.of({
+              code: 'MODEL_POLICY_CONTRACT_VIOLATION',
               httpStatus: 422,
-              message: `模型 ${asset.displayName}（${mk}）尚未配置生效单价，请先原位配置单价后再加入生产路由`,
+              message: contractRes.violations.map((v) => v.message).join('；'),
+              meta: { violations: contractRes.violations },
             });
           }
-        }
-        for (const reqCap of input.requiredCapabilities) {
-          const capLabel = MODEL_CAPABILITY_LABELS[reqCap] ?? reqCap;
-          if (reqCap === 'logprobs' && !asset.capabilities.includes('logprobs')) {
-            warnings.push(`模型 ${asset.displayName} 未开启「${capLabel}」能力，智能判定将自动降级为普通自评且置信度封顶 80%`);
-          } else if (reqCap !== 'logprobs' && !asset.capabilities.includes(reqCap)) {
-            throw AppError.validation({
-              requiredCapabilities: [
-                `模型「${asset.displayName}」未标注必需能力「${capLabel}」，请在「渠道与模型 → 全部模型」补充该模型能力或取消此约束`,
-              ],
-            });
+
+          // 同时复核是否有上游策略把当前策略作为 BRIDGE 绑定，避免修改 requiredCapabilities 破坏上游桥接
+          for (const other of nextProfilesMap.values()) {
+            if (other.profileKey === input.profileKey || other.status !== 'ACTIVE' || !other.modalityPolicyJson) {
+              continue;
+            }
+            const usedAsBridge = (['image', 'audio', 'document'] as const).some(
+              (mod) =>
+                other.modalityPolicyJson![mod].mode === 'BRIDGE' &&
+                other.modalityPolicyJson![mod].bridgeProfileKey === input.profileKey,
+            );
+            if (!usedAsBridge) continue;
+            const upstreamCheck = evaluateRoutingProfileContract(other, assetRefsByKey, nextProfilesMap);
+            if (!upstreamCheck.valid) {
+              throw AppError.of({
+                code: 'MODEL_POLICY_BRIDGE_REFERENCED',
+                httpStatus: 409,
+                message: `修改后将导致绑定该策略的上游策略「${other.displayName}」桥接契约失效`,
+                meta: { violations: upstreamCheck.violations },
+              });
+            }
           }
-        }
-      }
 
-      // 978 BR-03 / COPY-03 / COPY-04：向量策略固定维度与跨族容灾红线校验
-      validateEmbeddingProfileConstraints({
-        requiredCapabilities: input.requiredCapabilities,
-        embeddingDimensions: input.embeddingDimensions,
-        allowCrossFamilyFallback: input.allowCrossFamilyFallback,
-        orderedChainKeys: input.routingMode === 'fixed' ? (input.fixedChainJson ?? []) : uniqueKeys,
-        assetMap,
-      });
-
-      const saved = await withPlatformAdminTransaction(deps.db, async (tx) => {
-        if (mode === 'create') {
-          const dup = await modelRoutingProfileRepository.findByProfileKeyPlatform(tx, input.profileKey);
-          if (dup) throw AppError.conflict(`路由策略标识 ${input.profileKey} 已存在`);
-          return modelRoutingProfileRepository.createPlatform(tx, {
-            id: IdFactory.modelRoutingProfile(),
-            ...input,
-            profileType: 'custom',
-            ownerModule: 'custom',
-            createdBy: ctx.userId,
+          const uniqueKeys = [
+            ...new Set([
+              ...candidateRef.fixedChainJson,
+              ...candidateRef.fastChainJson,
+              ...candidateRef.proChainJson,
+            ]),
+          ];
+          validateEmbeddingProfileConstraints({
+            requiredCapabilities: candidateRef.requiredCapabilities,
+            embeddingDimensions: input.embeddingDimensions ?? existing?.embeddingDimensions,
+            allowCrossFamilyFallback: input.allowCrossFamilyFallback ?? existing?.allowCrossFamilyFallback,
+            orderedChainKeys: candidateRef.routingMode === 'fixed' ? candidateRef.fixedChainJson : uniqueKeys,
+            assetMap: assetsByKey,
           });
         }
-        const updated = await modelRoutingProfileRepository.updateByProfileKeyPlatform(tx, input.profileKey, {
-          ...input,
-          updatedBy: ctx.userId,
+
+        const saved: ModelRoutingProfileRow =
+          mode === 'create'
+            ? await modelRoutingProfileRepository.createPlatform(tx, {
+                id: IdFactory.modelRoutingProfile(),
+                ...input,
+                proRequiredCapabilities: candidateRef.proRequiredCapabilities,
+                modalityPolicyJson: candidateRef.modalityPolicyJson,
+                thinkingPolicy: candidateRef.thinkingPolicy,
+                status: targetStatus,
+                profileType: 'custom',
+                ownerModule: 'custom',
+                createdBy: ctx.userId,
+              })
+            : (await modelRoutingProfileRepository.updateByProfileKeyPlatform(tx, input.profileKey, {
+                ...input,
+                proRequiredCapabilities: candidateRef.proRequiredCapabilities,
+                modalityPolicyJson: candidateRef.modalityPolicyJson,
+                thinkingPolicy: candidateRef.thinkingPolicy,
+                status: targetStatus,
+                updatedBy: ctx.userId,
+              }))!;
+
+        await auditRepository.append(tx, {
+          tenantId: PLATFORM_TENANT_ID,
+          actorUserId: ctx.userId,
+          action: `model_gateway.profile.${mode}`,
+          targetType: 'model_routing_profile',
+          targetId: saved.id,
+          traceId: ctx.traceId,
+          afterSnapshot: {
+            profileKey: saved.profileKey,
+            routingMode: saved.routingMode,
+            thinkingPolicy: saved.thinkingPolicy,
+            status: saved.status,
+          },
         });
-        if (!updated) throw AppError.notFound(`路由策略 ${input.profileKey} 不存在`);
-        return updated;
+
+        const effectiveCapabilities = computeEffectiveProfileCapabilities(candidateRef, nextProfilesMap);
+        const unpricedModelKeys = computeUnpricedModelKeysForProfile(
+          candidateRef,
+          nextProfilesMap,
+          assetsByKey,
+          metersMap,
+        );
+        return { saved, effectiveCapabilities, unpricedModelKeys };
       });
 
       await deps.configCache.invalidateAllInstances();
-      await writeAudit(ctx, `model_gateway.profile.${mode}`, 'model_routing_profile', saved.id, {
-        profileKey: saved.profileKey,
-        routingMode: saved.routingMode,
-      });
-      return { profile: saved, warnings };
+      return {
+        profile: {
+          ...txRes.saved,
+          effectiveCapabilities: txRes.effectiveCapabilities,
+          unpricedModelKeys: txRes.unpricedModelKeys,
+        },
+        effectiveCapabilities: txRes.effectiveCapabilities,
+        unpricedModelKeys: txRes.unpricedModelKeys,
+        warnings: [] as string[],
+      };
     },
 
-    async deleteProfile(ctx: TenantContext, profileKey: string) {
+    async updateProfileStatus(ctx: TenantContext, profileKey: string, status: ModelEntityStatus) {
       const existing = await withPlatformAdminTransaction(deps.db, (tx) =>
         modelRoutingProfileRepository.findByProfileKeyPlatform(tx, profileKey),
       );
-      if (!existing) throw AppError.notFound('路由策略不存在');
-      if (existing.profileType === 'system') {
-        throw AppError.forbidden('系统内置路由策略与代码绑定，禁止删除');
-      }
-      await withPlatformAdminTransaction(deps.db, (tx) =>
-        modelRoutingProfileRepository.softDeleteByProfileKeyPlatform(tx, profileKey, ctx.userId),
-      );
+      if (!existing) throw AppError.notFound(`路由策略 ${profileKey} 不存在`);
+      return this.saveProfile(ctx, 'update', {
+        profileKey: existing.profileKey,
+        displayName: existing.displayName,
+        description: existing.description,
+        triggerDescription: existing.triggerDescription,
+        requiredCapabilities: existing.requiredCapabilities,
+        proRequiredCapabilities: existing.proRequiredCapabilities,
+        modalityPolicyJson: existing.modalityPolicyJson,
+        thinkingPolicy: existing.thinkingPolicy,
+        routingMode: existing.routingMode,
+        fixedChainJson: existing.fixedChainJson,
+        fastChainJson: existing.fastChainJson,
+        proChainJson: existing.proChainJson,
+        autoTierRulesJson: existing.autoTierRulesJson,
+        defaultMaxOutputTokens: existing.defaultMaxOutputTokens,
+        attemptTimeoutMs: existing.attemptTimeoutMs,
+        totalTimeoutMs: existing.totalTimeoutMs,
+        circuitFailureThreshold: existing.circuitFailureThreshold,
+        circuitCooldownSeconds: existing.circuitCooldownSeconds,
+        poolOverride: existing.poolOverride,
+        tenantMaxConcurrency: existing.tenantMaxConcurrency,
+        tenantRpmLimit: existing.tenantRpmLimit,
+        tenantTpmLimit: existing.tenantTpmLimit,
+        embeddingDimensions: existing.embeddingDimensions,
+        allowCrossFamilyFallback: existing.allowCrossFamilyFallback,
+        enableOutputModeration: existing.enableOutputModeration,
+        allowVoiceFallback: existing.allowVoiceFallback,
+        planConcurrencyJson: existing.planConcurrencyJson,
+        status,
+      });
+    },
+
+    async deleteProfile(ctx: TenantContext, profileKey: string) {
+      await withPlatformAdminTransaction(deps.db, async (tx) => {
+        await modelRoutingProfileRepository.acquireConfigWriteLockPlatform(tx);
+        const existing = await modelRoutingProfileRepository.findByProfileKeyPlatform(tx, profileKey);
+        if (!existing) throw AppError.notFound('路由策略不存在');
+        if (existing.profileType === 'system') {
+          throw AppError.forbidden('系统内置路由策略与代码绑定，禁止删除');
+        }
+
+        const [allAssets, allProfiles] = await Promise.all([
+          modelAssetRepository.listPlatform(tx),
+          modelRoutingProfileRepository.listPlatform(tx),
+        ]);
+        const impact = evaluateAssetChangeImpact({
+          kind: 'disable_or_delete_profile',
+          targetProfileKey: profileKey,
+          allAssetsByKey: new Map(allAssets.map((a) => [a.modelKey, toPolicyAssetRef(a)])),
+          allProfilesByKey: new Map(allProfiles.map((p) => [p.profileKey, toPolicyProfileRef(p)])),
+        });
+        if (impact.verdict === 'BLOCKED') {
+          throw AppError.of({
+            code: 'MODEL_POLICY_BRIDGE_REFERENCED',
+            httpStatus: 409,
+            message: '该策略正被其他启用中的对话策略作为模态桥接辅助策略绑定，禁止删除',
+            meta: { impacts: impact.impacts },
+          });
+        }
+
+        await modelRoutingProfileRepository.softDeleteByProfileKeyPlatform(tx, profileKey, ctx.userId);
+        await auditRepository.append(tx, {
+          tenantId: PLATFORM_TENANT_ID,
+          actorUserId: ctx.userId,
+          action: 'model_gateway.profile.delete',
+          targetType: 'model_routing_profile',
+          targetId: existing.id,
+          traceId: ctx.traceId,
+          afterSnapshot: { profileKey },
+        });
+      });
+
       await deps.configCache.invalidateAllInstances();
-      await writeAudit(ctx, 'model_gateway.profile.delete', 'model_routing_profile', existing.id, { profileKey });
       return { deleted: true };
     },
 
@@ -981,265 +1717,6 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
         resetModelKeys: keys,
       });
       return { resetModelKeys: keys };
-    },
-
-    /** 4. 运行纵览大盘与脱敏观测明细 */
-    async getOverviewMetrics(input: {
-      readonly window: '24h' | '7d' | '30d';
-      readonly trafficSource: 'all' | 'merchant' | 'platform';
-    }) {
-      const hours = input.window === '24h' ? 24 : input.window === '7d' ? 168 : 720;
-      const since = new Date(Date.now() - hours * 60 * 60 * 1000);
-      const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
-      const [rows, activeAsyncJobsCount, async24h] = await withPlatformAdminTransaction(deps.db, (tx) =>
-        Promise.all([
-          modelInvocationLogRepository.listMetricsWindowPlatform(tx, {
-            since,
-            trafficSource: input.trafficSource,
-          }),
-          modelAsyncJobRepository.countActivePlatform(tx),
-          modelAsyncJobRepository.getSuccessRate24hPlatform(tx, since24h),
-        ]),
-      );
-
-      const totalCalls = rows.length;
-      const succeededCalls = rows.filter((r) => r.status === 'SUCCEEDED').length;
-      const fallbackCalls = rows.filter((r) => r.fallbackCount > 0).length;
-      const totalCostMicros = rows.reduce((sum, r) => sum + r.costCnyMicros, 0);
-      const totalDirectChargedPoints = rows.reduce((sum, r) => sum + r.chargedPoints, 0);
-      const totalAggregatedComputedPoints = rows.reduce((sum, r) => sum + (r.computedPoints ?? 0), 0);
-      const totalChargedPoints = totalDirectChargedPoints + totalAggregatedComputedPoints;
-
-      const latencies = rows.map((r) => r.totalLatencyMs).sort((a, b) => a - b);
-      const p95LatencyMs = latencies.length > 0 ? latencies[Math.floor(latencies.length * 0.95)] ?? 0 : 0;
-
-      const byModel = new Map<string, { calls: number; costMicros: number; tokens: number }>();
-      const byProfile = new Map<
-        string,
-        { calls: number; costMicros: number; points: number; directPoints: number; aggregatedPoints: number }
-      >();
-      const byBucket = new Map<string, { calls: number; fallbacks: number }>();
-      const byCapability = new Map<string, { calls: number; costMicros: number; points: number }>();
-
-      for (const r of rows) {
-        const cap = byCapability.get(r.capabilityFamily) ?? { calls: 0, costMicros: 0, points: 0 };
-        cap.calls += 1;
-        cap.costMicros += r.costCnyMicros;
-        cap.points += r.chargedPoints + (r.computedPoints ?? 0);
-        byCapability.set(r.capabilityFamily, cap);
-        const m = byModel.get(r.modelKey) ?? { calls: 0, costMicros: 0, tokens: 0 };
-        m.calls += 1;
-        m.costMicros += r.costCnyMicros;
-        m.tokens += r.inputUncachedTokens + r.inputCachedTokens + r.outputTokens;
-        byModel.set(r.modelKey, m);
-
-        const pk = r.profileKey ?? DIRECT_MODEL_PROFILE_LABEL;
-        const p = byProfile.get(pk) ?? { calls: 0, costMicros: 0, points: 0, directPoints: 0, aggregatedPoints: 0 };
-        p.calls += 1;
-        p.costMicros += r.costCnyMicros;
-        p.directPoints += r.chargedPoints;
-        p.aggregatedPoints += r.computedPoints ?? 0;
-        p.points += r.chargedPoints + (r.computedPoints ?? 0);
-        byProfile.set(pk, p);
-
-        const bucketKey = r.createdAt.toISOString().slice(0, input.window === '24h' ? 13 : 10);
-        const b = byBucket.get(bucketKey) ?? { calls: 0, fallbacks: 0 };
-        b.calls += 1;
-        if (r.fallbackCount > 0) b.fallbacks += 1;
-        byBucket.set(bucketKey, b);
-      }
-
-      const nameResolver = await loadReadableNameResolver(deps.db, {
-        needModels: true,
-        needProfiles: true,
-      });
-
-      return {
-        kpis: {
-          totalCalls,
-          successRateBps: totalCalls > 0 ? Math.round((succeededCalls / totalCalls) * 10_000) : 10_000,
-          p95LatencyMs,
-          totalCostCnyMicros: totalCostMicros,
-          totalChargedPoints,
-          totalDirectChargedPoints,
-          totalAggregatedComputedPoints,
-          fallbackRateBps: totalCalls > 0 ? Math.round((fallbackCalls / totalCalls) * 10_000) : 0,
-          activeAsyncJobsCount,
-          asyncSuccessRate24h: async24h.successRate,
-          asyncFinished24h: async24h.totalFinished,
-        },
-        capabilityCostBreakdown: [...byCapability.entries()]
-          .map(([capabilityFamily, v]) => ({ capabilityFamily, ...v }))
-          .sort((a, b) => b.costMicros - a.costMicros),
-        modelDistribution: [...byModel.entries()]
-          .map(([modelKey, v]) => ({
-            modelKey,
-            ...nameResolver.resolveRequiredModel(modelKey),
-            ...v,
-          }))
-          .sort((a, b) => b.calls - a.calls)
-          .slice(0, 6),
-        profileRanking: [...byProfile.entries()]
-          .map(([profileKey, v]) => ({
-            profileKey,
-            ...nameResolver.resolveOverviewProfile(profileKey),
-            ...v,
-          }))
-          .sort((a, b) => b.costMicros - a.costMicros)
-          .slice(0, 8),
-        trend: [...byBucket.entries()]
-          .map(([bucket, v]) => ({ bucket, ...v }))
-          .sort((a, b) => a.bucket.localeCompare(b.bucket)),
-      };
-    },
-
-    async listInvocations(filter: {
-      readonly page: number;
-      readonly pageSize: number;
-      readonly window?: '24h' | '7d' | '30d';
-      readonly trafficSource?: 'all' | 'merchant' | 'platform';
-      readonly profileKey?: string;
-      readonly modelKey?: string;
-      readonly status?: ModelInvocationStatus;
-      readonly traceId?: string;
-      readonly capabilityFamily?: string;
-      readonly billingMode?: ModelBillingMode;
-      readonly parentBizKey?: string;
-      readonly parentHoldId?: string;
-    }) {
-      const hours = filter.window === '24h' ? 24 : filter.window === '7d' ? 168 : filter.window === '30d' ? 720 : null;
-      const since = hours ? new Date(Date.now() - hours * 60 * 60 * 1000) : undefined;
-      const pageRes = await withPlatformAdminTransaction(deps.db, (tx) =>
-        modelInvocationLogRepository.listPlatform(tx, { ...filter, since }),
-      );
-      const nameResolver = await loadReadableNameResolver(deps.db, {
-        needModels: true,
-        needProfiles: true,
-        tenantIds: pageRes.items.map((r) => r.tenantId),
-      });
-      return {
-        total: pageRes.total,
-        items: pageRes.items.map((r) => ({
-          ...r,
-          ...nameResolver.resolveRequiredModel(r.modelKey),
-          ...nameResolver.resolveProfile(r.profileKey),
-          tenantName: nameResolver.resolveTenant(r.tenantId),
-        })),
-      };
-    },
-
-    async getInvocationDetail(id: ModelInvocationLogId) {
-      const row = await withPlatformAdminTransaction(deps.db, (tx) =>
-        modelInvocationLogRepository.findByIdPlatform(tx, id),
-      );
-      if (!row) throw AppError.notFound('调用记录不存在');
-      const nameResolver = await loadReadableNameResolver(deps.db, {
-        needModels: true,
-        needProfiles: true,
-        tenantIds: [row.tenantId],
-      });
-      return {
-        ...row,
-        ...nameResolver.resolveRequiredModel(row.modelKey),
-        ...nameResolver.resolveProfile(row.profileKey),
-        tenantName: nameResolver.resolveTenant(row.tenantId),
-      };
-    },
-
-    /** 5. 全平台异步模型作业监控、成品预览与人工止损（977 FR-10） */
-    async listAsyncJobs(filter: {
-      readonly page: number;
-      readonly pageSize: number;
-      readonly status?: ModelAsyncJobStatus;
-      readonly activeOnly?: boolean;
-      readonly capabilityFamily?: ModelAsyncCapabilityFamily;
-      readonly tenantId?: string;
-      readonly jobId?: string;
-    }) {
-      const { items, total } = await withPlatformAdminTransaction(deps.db, (tx) =>
-        modelAsyncJobRepository.listPagePlatform(tx, filter),
-      );
-      const snapshots = items.map(toAsyncJobSnapshot);
-      const nameResolver = await loadReadableNameResolver(deps.db, {
-        needModels: true,
-        needProfiles: true,
-        tenantIds: snapshots.map((s) => s.tenantId),
-      });
-      return {
-        items: snapshots.map((s) => ({
-          ...s,
-          ...nameResolver.resolveModel(s.modelKey),
-          ...nameResolver.resolveProfile(s.profileKey),
-          tenantName: nameResolver.resolveTenant(s.tenantId),
-        })),
-        total,
-      };
-    },
-
-    async getAsyncJobDetail(ctx: TenantContext, jobId: ModelAsyncJobId) {
-      const row = await withPlatformAdminTransaction(deps.db, (tx) =>
-        modelAsyncJobRepository.findByIdPlatform(tx, jobId),
-      );
-      if (!row) {
-        throw AppError.of({ code: 'MODEL_ASYNC_JOB_NOT_FOUND', httpStatus: 404, message: '异步模型作业不存在' });
-      }
-      const snapshot = toAsyncJobSnapshot(row);
-      const [previewFiles, nameResolver] = await Promise.all([
-        Promise.all(
-          snapshot.outputFiles.map(async (f) => {
-            if (!deps.fileQueryPort) return { ...f, previewUrl: null as string | null };
-            try {
-              const signed = await deps.fileQueryPort.getSignedReadUrl(row.tenantId as TenantId, f.fileId as FileId, 300);
-              return { ...f, previewUrl: signed.url };
-            } catch {
-              return { ...f, previewUrl: null as string | null };
-            }
-          }),
-        ),
-        loadReadableNameResolver(deps.db, {
-          needModels: true,
-          needProfiles: true,
-          tenantIds: [snapshot.tenantId],
-        }),
-      ]);
-      if (previewFiles.some((f) => f.previewUrl !== null)) {
-        await writeAudit(ctx, 'model_gateway.async_job.preview', 'model_async_job', row.id, {
-          targetTenantId: row.tenantId,
-          fileCount: previewFiles.length,
-        });
-      }
-      return {
-        ...snapshot,
-        ...nameResolver.resolveModel(snapshot.modelKey),
-        ...nameResolver.resolveProfile(snapshot.profileKey),
-        tenantName: nameResolver.resolveTenant(snapshot.tenantId),
-        outputFiles: previewFiles,
-      };
-    },
-
-    async retryAsyncJob(ctx: TenantContext, jobId: ModelAsyncJobId) {
-      const handle = await deps.runtimeClient.asyncOps.retryJobPlatform(jobId, {
-        userId: ctx.userId,
-        traceId: ctx.traceId,
-      });
-      await writeAudit(ctx, 'model_gateway.async_job.retry', 'model_async_job', jobId, {
-        newJobId: handle.jobId,
-      });
-      return handle;
-    },
-
-    async releaseAsyncJobHold(ctx: TenantContext, jobId: ModelAsyncJobId, reason?: string) {
-      const updated = await deps.runtimeClient.asyncOps.releaseStuckHoldPlatform(jobId, {
-        userId: ctx.userId,
-        traceId: ctx.traceId,
-        reason,
-      });
-      await writeAudit(ctx, 'model_gateway.async_job.release_hold', 'model_async_job', jobId, {
-        targetTenantId: updated.tenantId,
-        holdId: updated.holdId,
-        reason: reason ?? '管理员人工释放预扣',
-      });
-      return updated;
     },
   };
 }

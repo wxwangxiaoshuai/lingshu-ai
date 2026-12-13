@@ -1,411 +1,281 @@
 import {
+  AppError,
   MODEL_PROTOCOL_MANIFEST,
-  MODEL_TYPE_MANIFEST,
-  type ModelCapability,
   type ModelProviderPreset,
   type ModelType,
   type ModelWireProtocol,
-  type ProviderServiceType,
 } from '@lingshu/shared';
+import type { DecryptedProviderAccount, DecryptedProviderConfig } from '../types.js';
 
-export interface ProviderPresetSpec {
-  readonly id: string;
-  readonly serviceType: ProviderServiceType;
-  readonly preset: ModelProviderPreset;
-  readonly displayName: string;
+export interface VendorDomainDefault {
   readonly defaultProtocol: ModelWireProtocol;
+  readonly allowedProtocols: readonly ModelWireProtocol[];
   readonly defaultBaseUrl: string;
-  readonly defaultProviderCode: string;
+  /** 'primary' 复用厂商主 API Key；'aliyun_ak_sk' 需在能力域覆写独立 AK/SK */
+  readonly credentialMode: 'primary' | 'aliyun_ak_sk';
+  readonly supportsDiscovery: boolean;
 }
 
-/** 兼容旧引用的对话类 6 项预设字典 */
-export const PROVIDER_PRESETS: Record<ModelProviderPreset, ProviderPresetSpec> = {
-  deepseek: {
-    id: 'llm:deepseek',
-    serviceType: 'llm',
-    preset: 'deepseek',
-    displayName: 'DeepSeek 官方',
-    defaultProtocol: 'openai_chat',
-    defaultBaseUrl: 'https://api.deepseek.com/v1',
-    defaultProviderCode: 'deepseek',
-  },
+export interface UnifiedVendorSpec {
+  readonly preset: ModelProviderPreset;
+  readonly displayName: string;
+  readonly defaultProviderCode: string;
+  readonly domains: Partial<Record<ModelType, VendorDomainDefault>>;
+}
+
+/**
+ * 963 统一厂商多能力目录（彻底替代旧分片 PROVIDER_PRESETS / SERVICE_PROVIDER_PRESETS）
+ * D6：aliyun_bailian（展示名「千问」）延续 0020 决议，默认采用千问统一网关地址。
+ */
+export const UNIFIED_VENDOR_CATALOG: Record<ModelProviderPreset, UnifiedVendorSpec> = {
   aliyun_bailian: {
-    id: 'llm:qianwen',
-    serviceType: 'llm',
     preset: 'aliyun_bailian',
     displayName: '千问',
-    defaultProtocol: 'openai_chat',
-    defaultBaseUrl: 'https://maas.qianwenaiapi.com/compatible-mode/v1',
     defaultProviderCode: 'qianwen',
+    domains: {
+      llm: {
+        defaultProtocol: 'openai_chat',
+        allowedProtocols: ['openai_chat', 'openai_responses'],
+        defaultBaseUrl: 'https://maas.qianwenaiapi.com/compatible-mode/v1',
+        credentialMode: 'primary',
+        supportsDiscovery: true,
+      },
+      embedding: {
+        defaultProtocol: 'embedding_openai',
+        allowedProtocols: ['embedding_openai'],
+        defaultBaseUrl: 'https://maas.qianwenaiapi.com/compatible-mode/v1',
+        credentialMode: 'primary',
+        supportsDiscovery: true,
+      },
+      rerank: {
+        defaultProtocol: 'dashscope_rerank',
+        allowedProtocols: ['dashscope_rerank'],
+        defaultBaseUrl: 'https://maas.qianwenaiapi.com/api/v1',
+        credentialMode: 'primary',
+        supportsDiscovery: false,
+      },
+      ocr: {
+        defaultProtocol: 'ocr_cloud_aliyun',
+        allowedProtocols: ['ocr_cloud_aliyun'],
+        defaultBaseUrl: 'https://dashscope.aliyuncs.com/api/v1',
+        credentialMode: 'primary',
+        supportsDiscovery: false,
+      },
+      moderation: {
+        defaultProtocol: 'moderation_aliyun',
+        allowedProtocols: ['moderation_aliyun'],
+        defaultBaseUrl: 'https://green-cip.cn-shanghai.aliyuncs.com',
+        credentialMode: 'aliyun_ak_sk',
+        supportsDiscovery: true,
+      },
+      image_gen: {
+        defaultProtocol: 'dashscope_image_async',
+        allowedProtocols: ['dashscope_image_async', 'image_openai'],
+        defaultBaseUrl: 'https://maas.qianwenaiapi.com/api/v1',
+        credentialMode: 'primary',
+        supportsDiscovery: false,
+      },
+      video_gen: {
+        defaultProtocol: 'dashscope_video_async',
+        allowedProtocols: ['dashscope_video_async'],
+        defaultBaseUrl: 'https://maas.qianwenaiapi.com/api/v1',
+        credentialMode: 'primary',
+        supportsDiscovery: false,
+      },
+      asr: {
+        defaultProtocol: 'dashscope_asr_async',
+        allowedProtocols: ['dashscope_asr_async'],
+        defaultBaseUrl: 'https://maas.qianwenaiapi.com/api/v1',
+        credentialMode: 'primary',
+        supportsDiscovery: false,
+      },
+      tts: {
+        defaultProtocol: 'dashscope_tts',
+        allowedProtocols: ['dashscope_tts'],
+        defaultBaseUrl: 'https://maas.qianwenaiapi.com/api/v1',
+        credentialMode: 'primary',
+        supportsDiscovery: false,
+      },
+    },
   },
   volcengine_ark: {
-    id: 'llm:volcengine_ark',
-    serviceType: 'llm',
     preset: 'volcengine_ark',
     displayName: '火山方舟',
-    defaultProtocol: 'openai_chat',
-    defaultBaseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
     defaultProviderCode: 'volcengine_ark',
-  },
-  moonshot_kimi: {
-    id: 'llm:moonshot_kimi',
-    serviceType: 'llm',
-    preset: 'moonshot_kimi',
-    displayName: '月之暗面 Kimi',
-    defaultProtocol: 'openai_chat',
-    defaultBaseUrl: 'https://api.moonshot.cn/v1',
-    defaultProviderCode: 'moonshot_kimi',
+    domains: {
+      llm: {
+        defaultProtocol: 'openai_chat',
+        allowedProtocols: ['openai_chat', 'openai_responses'],
+        defaultBaseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+        credentialMode: 'primary',
+        supportsDiscovery: true,
+      },
+      embedding: {
+        defaultProtocol: 'embedding_openai',
+        allowedProtocols: ['embedding_openai'],
+        defaultBaseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+        credentialMode: 'primary',
+        supportsDiscovery: true,
+      },
+      image_gen: {
+        defaultProtocol: 'image_openai',
+        allowedProtocols: ['image_openai'],
+        defaultBaseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+        credentialMode: 'primary',
+        supportsDiscovery: false,
+      },
+      video_gen: {
+        defaultProtocol: 'ark_video_async',
+        allowedProtocols: ['ark_video_async'],
+        defaultBaseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+        credentialMode: 'primary',
+        supportsDiscovery: false,
+      },
+    },
   },
   zhipu_glm: {
-    id: 'llm:zhipu_glm',
-    serviceType: 'llm',
     preset: 'zhipu_glm',
     displayName: '智谱 GLM',
-    defaultProtocol: 'openai_chat',
-    defaultBaseUrl: 'https://open.bigmodel.cn/api/paas/v4',
     defaultProviderCode: 'zhipu_glm',
+    domains: {
+      llm: {
+        defaultProtocol: 'openai_chat',
+        allowedProtocols: ['openai_chat'],
+        defaultBaseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+        credentialMode: 'primary',
+        supportsDiscovery: true,
+      },
+      embedding: {
+        defaultProtocol: 'embedding_openai',
+        allowedProtocols: ['embedding_openai'],
+        defaultBaseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+        credentialMode: 'primary',
+        supportsDiscovery: true,
+      },
+      ocr: {
+        defaultProtocol: 'ocr_zhipu_layout',
+        allowedProtocols: ['ocr_zhipu_layout'],
+        defaultBaseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+        credentialMode: 'primary',
+        supportsDiscovery: false,
+      },
+      image_gen: {
+        defaultProtocol: 'image_openai',
+        allowedProtocols: ['image_openai'],
+        defaultBaseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+        credentialMode: 'primary',
+        supportsDiscovery: false,
+      },
+      video_gen: {
+        defaultProtocol: 'zhipu_video_async',
+        allowedProtocols: ['zhipu_video_async'],
+        defaultBaseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+        credentialMode: 'primary',
+        supportsDiscovery: false,
+      },
+    },
+  },
+  deepseek: {
+    preset: 'deepseek',
+    displayName: 'DeepSeek 官方',
+    defaultProviderCode: 'deepseek',
+    domains: {
+      llm: {
+        defaultProtocol: 'openai_chat',
+        allowedProtocols: ['openai_chat'],
+        defaultBaseUrl: 'https://api.deepseek.com/v1',
+        credentialMode: 'primary',
+        supportsDiscovery: true,
+      },
+    },
+  },
+  moonshot_kimi: {
+    preset: 'moonshot_kimi',
+    displayName: '月之暗面 Kimi',
+    defaultProviderCode: 'moonshot_kimi',
+    domains: {
+      llm: {
+        defaultProtocol: 'openai_chat',
+        allowedProtocols: ['openai_chat'],
+        defaultBaseUrl: 'https://api.moonshot.cn/v1',
+        credentialMode: 'primary',
+        supportsDiscovery: true,
+      },
+    },
   },
   custom: {
-    id: 'llm:custom',
-    serviceType: 'llm',
     preset: 'custom',
     displayName: '自定义接入',
-    defaultProtocol: 'openai_chat',
-    defaultBaseUrl: '',
     defaultProviderCode: '',
+    domains: {},
   },
 };
 
 /**
- * 按渠道服务类型分片的内置渠道预设清单（SSOT，所有厂商官方地址均收敛在 packages/model-runtime 内部）：
- * - 每类只放有明确官方地址或专属协议语义的内置渠道，末项统一为「自定义接入」
- * - 私有化向量、私有化重排、标准审核服务均统一走「自定义接入」
+ * 将「统一厂商账号 + 能力域局部覆写 + 单模型协议覆写」物化为驱动层消费的标准 DecryptedProviderConfig
+ * 优先级：单模型 protocolOverride > 厂商 capabilityOverrides[modelType] > UNIFIED_VENDOR_CATALOG[preset].domains[modelType]
  */
-export const SERVICE_PROVIDER_PRESETS: readonly ProviderPresetSpec[] = [
-  // 1. 对话与多模态
-  PROVIDER_PRESETS.deepseek,
-  PROVIDER_PRESETS.aliyun_bailian,
-  PROVIDER_PRESETS.volcengine_ark,
-  PROVIDER_PRESETS.moonshot_kimi,
-  PROVIDER_PRESETS.zhipu_glm,
-  PROVIDER_PRESETS.custom,
-
-  // 2. 向量检索
-  {
-    id: 'embedding:zhipu_glm',
-    serviceType: 'embedding',
-    preset: 'zhipu_glm',
-    displayName: '智谱 GLM',
-    defaultProtocol: 'embedding_openai',
-    defaultBaseUrl: 'https://open.bigmodel.cn/api/paas/v4',
-    defaultProviderCode: 'zhipu_emb',
-  },
-  {
-    id: 'embedding:qianwen',
-    serviceType: 'embedding',
-    preset: 'aliyun_bailian',
-    displayName: '千问',
-    defaultProtocol: 'embedding_openai',
-    defaultBaseUrl: 'https://maas.qianwenaiapi.com/compatible-mode/v1',
-    defaultProviderCode: 'qianwen_emb',
-  },
-  {
-    id: 'embedding:volcengine_ark',
-    serviceType: 'embedding',
-    preset: 'volcengine_ark',
-    displayName: '火山方舟',
-    defaultProtocol: 'embedding_openai',
-    defaultBaseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
-    defaultProviderCode: 'ark_emb',
-  },
-  {
-    id: 'embedding:custom',
-    serviceType: 'embedding',
-    preset: 'custom',
-    displayName: '自定义接入',
-    defaultProtocol: 'embedding_openai',
-    defaultBaseUrl: '',
-    defaultProviderCode: '',
-  },
-
-  // 3. 检索重排
-  {
-    id: 'rerank:qianwen',
-    serviceType: 'rerank',
-    preset: 'aliyun_bailian',
-    displayName: '千问',
-    defaultProtocol: 'dashscope_rerank',
-    defaultBaseUrl: 'https://maas.qianwenaiapi.com/api/v1',
-    defaultProviderCode: 'qianwen_rerank',
-  },
-  {
-    id: 'rerank:siliconflow',
-    serviceType: 'rerank',
-    preset: 'custom',
-    displayName: '硅基流动',
-    defaultProtocol: 'rerank_standard',
-    defaultBaseUrl: 'https://api.siliconflow.cn/v1',
-    defaultProviderCode: 'siliconflow_rerank',
-  },
-  {
-    id: 'rerank:jina',
-    serviceType: 'rerank',
-    preset: 'custom',
-    displayName: 'Jina AI',
-    defaultProtocol: 'rerank_standard',
-    defaultBaseUrl: 'https://api.jina.ai/v1',
-    defaultProviderCode: 'jina_rerank',
-  },
-  {
-    id: 'rerank:custom',
-    serviceType: 'rerank',
-    preset: 'custom',
-    displayName: '自定义接入',
-    defaultProtocol: 'rerank_standard',
-    defaultBaseUrl: '',
-    defaultProviderCode: '',
-  },
-
-  // 4. 文档解析
-  {
-    id: 'ocr:zhipu_glm',
-    serviceType: 'ocr',
-    preset: 'zhipu_glm',
-    displayName: '智谱 GLM-OCR',
-    defaultProtocol: 'ocr_zhipu_layout',
-    defaultBaseUrl: 'https://open.bigmodel.cn/api/paas/v4',
-    defaultProviderCode: 'zhipu_ocr',
-  },
-  {
-    id: 'ocr:paddle_local',
-    serviceType: 'ocr',
-    preset: 'custom',
-    displayName: '私有化 PaddleOCR',
-    defaultProtocol: 'ocr_paddle',
-    defaultBaseUrl: 'http://127.0.0.1:8080',
-    defaultProviderCode: 'paddle_ocr',
-  },
-  // 文档解析报文与千问模型网关不同，默认地址保持原文档接口
-  {
-    id: 'ocr:aliyun_doc',
-    serviceType: 'ocr',
-    preset: 'aliyun_bailian',
-    displayName: '阿里云文档解析',
-    defaultProtocol: 'ocr_cloud_aliyun',
-    defaultBaseUrl: 'https://dashscope.aliyuncs.com/api/v1',
-    defaultProviderCode: 'aliyun_ocr',
-  },
-  {
-    id: 'ocr:custom',
-    serviceType: 'ocr',
-    preset: 'custom',
-    displayName: '自定义接入',
-    defaultProtocol: 'ocr_paddle',
-    defaultBaseUrl: '',
-    defaultProviderCode: '',
-  },
-
-  // 5. 内容安全审核
-  {
-    id: 'moderation:aliyun',
-    serviceType: 'moderation',
-    preset: 'aliyun_bailian',
-    displayName: '阿里云内容安全',
-    defaultProtocol: 'moderation_aliyun',
-    defaultBaseUrl: 'https://green-cip.cn-shanghai.aliyuncs.com',
-    defaultProviderCode: 'aliyun_mod',
-  },
-  {
-    id: 'moderation:custom',
-    serviceType: 'moderation',
-    preset: 'custom',
-    displayName: '自定义接入',
-    defaultProtocol: 'moderation_standard',
-    defaultBaseUrl: '',
-    defaultProviderCode: '',
-  },
-
-  // 6. 图像生成
-  {
-    id: 'image_gen:qianwen',
-    serviceType: 'image_gen',
-    preset: 'aliyun_bailian',
-    displayName: '千问万相',
-    defaultProtocol: 'dashscope_image_async',
-    defaultBaseUrl: 'https://maas.qianwenaiapi.com/api/v1',
-    defaultProviderCode: 'qianwen_img',
-  },
-  {
-    id: 'image_gen:volcengine_ark',
-    serviceType: 'image_gen',
-    preset: 'volcengine_ark',
-    displayName: '火山方舟 Seedream',
-    defaultProtocol: 'image_openai',
-    defaultBaseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
-    defaultProviderCode: 'ark_img',
-  },
-  {
-    id: 'image_gen:zhipu_glm',
-    serviceType: 'image_gen',
-    preset: 'zhipu_glm',
-    displayName: '智谱 CogView',
-    defaultProtocol: 'image_openai',
-    defaultBaseUrl: 'https://open.bigmodel.cn/api/paas/v4',
-    defaultProviderCode: 'zhipu_img',
-  },
-  {
-    id: 'image_gen:custom',
-    serviceType: 'image_gen',
-    preset: 'custom',
-    displayName: '自定义接入',
-    defaultProtocol: 'image_openai',
-    defaultBaseUrl: '',
-    defaultProviderCode: '',
-  },
-
-  // 7. 视频生成
-  {
-    id: 'video_gen:qianwen',
-    serviceType: 'video_gen',
-    preset: 'aliyun_bailian',
-    displayName: '千问万相视频',
-    defaultProtocol: 'dashscope_video_async',
-    defaultBaseUrl: 'https://maas.qianwenaiapi.com/api/v1',
-    defaultProviderCode: 'qianwen_vid',
-  },
-  {
-    id: 'video_gen:volcengine_ark',
-    serviceType: 'video_gen',
-    preset: 'volcengine_ark',
-    displayName: '火山方舟 Seedance',
-    defaultProtocol: 'ark_video_async',
-    defaultBaseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
-    defaultProviderCode: 'ark_vid',
-  },
-  {
-    id: 'video_gen:zhipu_glm',
-    serviceType: 'video_gen',
-    preset: 'zhipu_glm',
-    displayName: '智谱 CogVideoX',
-    defaultProtocol: 'zhipu_video_async',
-    defaultBaseUrl: 'https://open.bigmodel.cn/api/paas/v4',
-    defaultProviderCode: 'zhipu_vid',
-  },
-  {
-    id: 'video_gen:custom',
-    serviceType: 'video_gen',
-    preset: 'custom',
-    displayName: '自定义接入',
-    defaultProtocol: 'dashscope_video_async',
-    defaultBaseUrl: '',
-    defaultProviderCode: '',
-  },
-
-  // 8. 语音转写
-  {
-    id: 'asr:qianwen',
-    serviceType: 'asr',
-    preset: 'aliyun_bailian',
-    displayName: '千问语音',
-    defaultProtocol: 'dashscope_asr_async',
-    defaultBaseUrl: 'https://maas.qianwenaiapi.com/api/v1',
-    defaultProviderCode: 'qianwen_asr',
-  },
-  {
-    id: 'asr:custom',
-    serviceType: 'asr',
-    preset: 'custom',
-    displayName: '自定义 / 私有化接入',
-    defaultProtocol: 'asr_openai',
-    defaultBaseUrl: '',
-    defaultProviderCode: '',
-  },
-
-  // 9. 语音合成
-  {
-    id: 'tts:qianwen',
-    serviceType: 'tts',
-    preset: 'aliyun_bailian',
-    displayName: '千问语音',
-    defaultProtocol: 'dashscope_tts',
-    defaultBaseUrl: 'https://maas.qianwenaiapi.com/api/v1',
-    defaultProviderCode: 'qianwen_tts',
-  },
-  {
-    id: 'tts:custom',
-    serviceType: 'tts',
-    preset: 'custom',
-    displayName: '自定义 / 私有化接入',
-    defaultProtocol: 'tts_openai',
-    defaultBaseUrl: '',
-    defaultProviderCode: '',
-  },
-
-  // 10. 实时语音（预留）
-  {
-    id: 'realtime_voice:custom',
-    serviceType: 'realtime_voice',
-    preset: 'custom',
-    displayName: '实时语音网关（预留）',
-    defaultProtocol: 'realtime_ws',
-    defaultBaseUrl: '',
-    defaultProviderCode: '',
-  },
-];
-
-/** 978：渠道协议与模型主类型严格 1:1 确定性映射（由 MODEL_PROTOCOL_MANIFEST 唯一决定） */
-export function inferModelType(_providerModelId: string, protocol: ModelWireProtocol): ModelType {
-  return MODEL_PROTOCOL_MANIFEST[protocol].serviceType;
-}
-
-/** 基于模型主类型与厂商原生模型 ID 启发式推断默认能力标签（供一键同步预填，运营可编辑） */
-export function inferModelCapabilities(
-  providerModelId: string,
-  protocol: ModelWireProtocol,
-  modelType?: ModelType,
-): ModelCapability[] {
-  const resolvedType = modelType ?? inferModelType(providerModelId, protocol);
-  const caps = new Set<ModelCapability>(MODEL_TYPE_MANIFEST[resolvedType].defaultCapabilities);
-
-  if (resolvedType !== 'llm') {
-    return [...caps];
+export function resolveEffectiveProviderEndpoint(
+  account: DecryptedProviderAccount,
+  modelType: ModelType,
+  protocolOverride?: ModelWireProtocol | null,
+): DecryptedProviderConfig {
+  if (account.preset === 'custom') {
+    if (!account.customProtocol || !account.customBaseUrl) {
+      throw AppError.of({
+        code: 'PROVIDER_MISCONFIGURED',
+        httpStatus: 422,
+        message: `自定义渠道「${account.displayName}」缺少协议或接口地址`,
+      });
+    }
+    return {
+      id: account.id,
+      providerCode: account.providerCode,
+      displayName: account.displayName,
+      preset: account.preset,
+      protocol: protocolOverride ?? account.customProtocol,
+      baseUrl: account.customBaseUrl,
+      apiKey: account.apiKey,
+      customHeaders: account.customHeaders,
+      defaultTimeoutMs: account.defaultTimeoutMs,
+    };
   }
 
-  const lower = providerModelId.toLowerCase();
-  if (
-    lower.includes('reasoner') ||
-    lower.includes('r1') ||
-    lower.includes('qwq') ||
-    lower.includes('thinking') ||
-    /^o[134](?:-|$)/.test(lower)
-  ) {
-    caps.add('reasoning');
+  const vendorSpec = UNIFIED_VENDOR_CATALOG[account.preset];
+  const domainDefault = vendorSpec.domains[modelType];
+  const domainOverride = account.capabilityOverrides[modelType];
+  if (!domainDefault && !domainOverride?.protocol) {
+    throw AppError.of({
+      code: 'PROVIDER_DOMAIN_UNSUPPORTED',
+      httpStatus: 422,
+      message: `厂商「${account.displayName}」未配置能力域 ${modelType} 的协议与端点`,
+    });
   }
 
-  if (
-    lower.includes('vl') ||
-    lower.includes('vision') ||
-    lower.includes('4o') ||
-    lower.includes('gemini') ||
-    lower.includes('claude-3') ||
-    lower.includes('claude-sonnet-4') ||
-    lower.includes('claude-opus-4') ||
-    lower.includes('glm-4v')
-  ) {
-    caps.add('vision');
+  const protocol = protocolOverride ?? domainOverride?.protocol ?? domainDefault!.defaultProtocol;
+  const baseUrl = domainOverride?.baseUrl ?? domainDefault?.defaultBaseUrl ?? '';
+  const needsIndependentCred = domainDefault?.credentialMode === 'aliyun_ak_sk';
+  const apiKey = needsIndependentCred
+    ? (domainOverride?.apiKey ?? '')
+    : (domainOverride?.apiKey ?? account.apiKey);
+
+  if (!MODEL_PROTOCOL_MANIFEST[protocol].allowEmptyApiKey && apiKey.trim().length < 4) {
+    throw AppError.of({
+      code: 'PROVIDER_DOMAIN_CREDENTIAL_MISSING',
+      httpStatus: 422,
+      message: `厂商「${account.displayName}」的 ${modelType} 能力域需补充独立凭证后方可使用`,
+    });
   }
 
-  if (!lower.includes('deepseek-reasoner') && !lower.includes('qwq')) {
-    caps.add('tool_use');
-  }
-
-  if (
-    (protocol === 'openai_chat' || protocol === 'openai_responses') &&
-    !lower.includes('reasoner') &&
-    !/^o[134](?:-|$)/.test(lower)
-  ) {
-    caps.add('logprobs');
-  }
-
-  return [...caps];
+  return {
+    id: account.id,
+    providerCode: account.providerCode,
+    displayName: account.displayName,
+    preset: account.preset,
+    protocol,
+    baseUrl,
+    apiKey,
+    customHeaders: { ...account.customHeaders, ...(domainOverride?.customHeaders ?? {}) },
+    defaultTimeoutMs: account.defaultTimeoutMs,
+  };
 }

@@ -1,8 +1,10 @@
-import { and, count, desc, eq, gte, inArray, isNull, lt, ne } from 'drizzle-orm';
+import { and, count, desc, eq, gte, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
 import {
   PLATFORM_TENANT_ID,
   type AutoTierRules,
+  type CapabilitySource,
   type JsonRepairLevel,
+  type ModalityPolicyJson,
   type ModelAssetId,
   type ModelAttemptTrace,
   type ModelBillingMode,
@@ -13,6 +15,8 @@ import {
   type ModelEntityStatus,
   type ModelInvocationLogId,
   type ModelInvocationStatus,
+  type ModelLockedField,
+  type ModelProbeEvidenceJson,
   type ModelProviderId,
   type ModelProviderPreset,
   type ModelResourcePool,
@@ -20,9 +24,12 @@ import {
   type ModelType,
   type ModelWireProtocol,
   type PlanConcurrencyMap,
+  type ProviderCapabilityOverridesStored,
   type RoutingMode,
   type RoutingProfileType,
   type TenantId,
+  type ThinkingMode,
+  type ThinkingPolicy,
   type TierDecisionSource,
   type TraceId,
   type UserId,
@@ -122,14 +129,15 @@ export const modelProviderRepository = {
       readonly providerCode: string;
       readonly displayName: string;
       readonly preset: ModelProviderPreset;
-      readonly protocol: ModelWireProtocol;
-      readonly baseUrl: string;
+      readonly customProtocol?: ModelWireProtocol | null;
+      readonly customBaseUrl?: string | null;
+      readonly capabilityOverridesJson?: ProviderCapabilityOverridesStored;
       readonly encryptedApiKey: string;
       readonly apiKeyMask: string;
       readonly customHeadersJson?: Record<string, string>;
       readonly defaultTimeoutMs?: number;
       readonly status?: ModelEntityStatus;
-      /** 接入向导草稿探活通过后原子写入初始探活状态 */
+      /** 接入草稿探活通过后原子写入初始探活状态 */
       readonly lastProbeStatus?: 'OK' | 'FAILED';
       readonly lastProbeAt?: Date;
       readonly lastProbeLatencyMs?: number;
@@ -143,8 +151,9 @@ export const modelProviderRepository = {
         providerCode: input.providerCode,
         displayName: input.displayName,
         preset: input.preset,
-        protocol: input.protocol,
-        baseUrl: input.baseUrl,
+        customProtocol: input.customProtocol ?? null,
+        customBaseUrl: input.customBaseUrl ?? null,
+        capabilityOverridesJson: input.capabilityOverridesJson ?? {},
         encryptedApiKey: input.encryptedApiKey,
         apiKeyMask: input.apiKeyMask,
         customHeadersJson: input.customHeadersJson ?? {},
@@ -165,8 +174,9 @@ export const modelProviderRepository = {
     id: ModelProviderId,
     input: {
       readonly displayName?: string;
-      readonly protocol?: ModelWireProtocol;
-      readonly baseUrl?: string;
+      readonly customProtocol?: ModelWireProtocol | null;
+      readonly customBaseUrl?: string | null;
+      readonly capabilityOverridesJson?: ProviderCapabilityOverridesStored;
       readonly encryptedApiKey?: string;
       readonly apiKeyMask?: string;
       readonly customHeadersJson?: Record<string, string>;
@@ -179,8 +189,11 @@ export const modelProviderRepository = {
       .update(modelProviders)
       .set({
         ...(input.displayName !== undefined ? { displayName: input.displayName } : {}),
-        ...(input.protocol !== undefined ? { protocol: input.protocol } : {}),
-        ...(input.baseUrl !== undefined ? { baseUrl: input.baseUrl } : {}),
+        ...(input.customProtocol !== undefined ? { customProtocol: input.customProtocol } : {}),
+        ...(input.customBaseUrl !== undefined ? { customBaseUrl: input.customBaseUrl } : {}),
+        ...(input.capabilityOverridesJson !== undefined
+          ? { capabilityOverridesJson: input.capabilityOverridesJson }
+          : {}),
         ...(input.encryptedApiKey !== undefined ? { encryptedApiKey: input.encryptedApiKey } : {}),
         ...(input.apiKeyMask !== undefined ? { apiKeyMask: input.apiKeyMask } : {}),
         ...(input.customHeadersJson !== undefined ? { customHeadersJson: input.customHeadersJson } : {}),
@@ -284,6 +297,14 @@ export const modelAssetRepository = {
     return rows[0] ?? null;
   },
 
+  async listByProviderPlatform(tx: PlatformTx, providerId: ModelProviderId): Promise<ModelAssetRow[]> {
+    return tx
+      .select()
+      .from(modelAssets)
+      .where(and(eq(modelAssets.providerId, providerId), isNull(modelAssets.deletedAt)))
+      .orderBy(desc(modelAssets.createdAt));
+  },
+
   async createPlatform(
     tx: PlatformTx,
     input: {
@@ -294,7 +315,13 @@ export const modelAssetRepository = {
       readonly modelSlug: string;
       readonly displayName: string;
       readonly modelType: ModelType;
+      readonly protocolOverride?: ModelWireProtocol | null;
       readonly capabilities: readonly ModelCapability[];
+      readonly thinkingMode?: ThinkingMode;
+      readonly capabilitySource?: CapabilitySource;
+      readonly lockedFieldsJson?: readonly ModelLockedField[];
+      readonly lastProbedAt?: Date | null;
+      readonly probeEvidenceJson?: ModelProbeEvidenceJson | null;
       readonly configJson: ModelConfigJson;
       readonly status?: ModelEntityStatus;
       readonly createdBy: UserId;
@@ -310,7 +337,13 @@ export const modelAssetRepository = {
         modelSlug: input.modelSlug,
         displayName: input.displayName,
         modelType: input.modelType,
+        protocolOverride: input.protocolOverride ?? null,
         capabilities: [...input.capabilities],
+        thinkingMode: input.thinkingMode ?? 'none',
+        capabilitySource: input.capabilitySource ?? 'heuristic',
+        lockedFieldsJson: [...(input.lockedFieldsJson ?? [])],
+        ...(input.lastProbedAt !== undefined ? { lastProbedAt: input.lastProbedAt } : {}),
+        ...(input.probeEvidenceJson !== undefined ? { probeEvidenceJson: input.probeEvidenceJson } : {}),
         configJson: input.configJson,
         status: input.status ?? 'ACTIVE',
         createdBy: input.createdBy,
@@ -325,7 +358,13 @@ export const modelAssetRepository = {
     id: ModelAssetId,
     input: {
       readonly displayName?: string;
+      readonly protocolOverride?: ModelWireProtocol | null;
       readonly capabilities?: readonly ModelCapability[];
+      readonly thinkingMode?: ThinkingMode;
+      readonly capabilitySource?: CapabilitySource;
+      readonly lockedFieldsJson?: readonly ModelLockedField[];
+      readonly lastProbedAt?: Date | null;
+      readonly probeEvidenceJson?: ModelProbeEvidenceJson | null;
       readonly configJson?: ModelConfigJson;
       readonly status?: ModelEntityStatus;
       readonly updatedBy: UserId;
@@ -335,7 +374,13 @@ export const modelAssetRepository = {
       .update(modelAssets)
       .set({
         ...(input.displayName !== undefined ? { displayName: input.displayName } : {}),
+        ...(input.protocolOverride !== undefined ? { protocolOverride: input.protocolOverride } : {}),
         ...(input.capabilities !== undefined ? { capabilities: [...input.capabilities] } : {}),
+        ...(input.thinkingMode !== undefined ? { thinkingMode: input.thinkingMode } : {}),
+        ...(input.capabilitySource !== undefined ? { capabilitySource: input.capabilitySource } : {}),
+        ...(input.lockedFieldsJson !== undefined ? { lockedFieldsJson: [...input.lockedFieldsJson] } : {}),
+        ...(input.lastProbedAt !== undefined ? { lastProbedAt: input.lastProbedAt } : {}),
+        ...(input.probeEvidenceJson !== undefined ? { probeEvidenceJson: input.probeEvidenceJson } : {}),
         ...(input.configJson !== undefined ? { configJson: input.configJson } : {}),
         ...(input.status !== undefined ? { status: input.status } : {}),
         updatedBy: input.updatedBy,
@@ -345,15 +390,29 @@ export const modelAssetRepository = {
       .returning();
     return rows[0] ?? null;
   },
+
+  async softDeletePlatform(tx: PlatformTx, id: ModelAssetId, updatedBy: UserId): Promise<boolean> {
+    const rows = await tx
+      .update(modelAssets)
+      .set({ deletedAt: new Date(), status: 'DISABLED', updatedBy, updatedAt: new Date() })
+      .where(and(eq(modelAssets.id, id), isNull(modelAssets.deletedAt)))
+      .returning({ id: modelAssets.id });
+    return rows.length > 0;
+  },
 };
 
 export const modelRoutingProfileRepository = {
+  /** NFR-03：控制面配置写入事务级咨询锁（事务提交/回滚自动释放，零死锁消除并发编辑竞态） */
+  async acquireConfigWriteLockPlatform(tx: PlatformTx): Promise<void> {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('lingshu:model_gateway_config'))`);
+  },
+
   async listPlatform(tx: PlatformTx): Promise<ModelRoutingProfileRow[]> {
     return tx
       .select()
       .from(modelRoutingProfiles)
       .where(isNull(modelRoutingProfiles.deletedAt))
-      .orderBy(modelRoutingProfiles.profileType, desc(modelRoutingProfiles.createdAt));
+      .orderBy(modelRoutingProfiles.profileType, modelRoutingProfiles.profileKey);
   },
 
   async findByProfileKeyPlatform(tx: PlatformTx, profileKey: string): Promise<ModelRoutingProfileRow | null> {
@@ -376,6 +435,9 @@ export const modelRoutingProfileRepository = {
       readonly ownerModule?: string;
       readonly triggerDescription?: string;
       readonly requiredCapabilities: readonly ModelCapability[];
+      readonly proRequiredCapabilities?: readonly ModelCapability[];
+      readonly modalityPolicyJson?: ModalityPolicyJson | null;
+      readonly thinkingPolicy?: ThinkingPolicy;
       readonly routingMode: RoutingMode;
       readonly fixedChainJson?: readonly string[];
       readonly fastChainJson?: readonly string[];
@@ -410,6 +472,9 @@ export const modelRoutingProfileRepository = {
         ownerModule: input.ownerModule ?? 'custom',
         triggerDescription: input.triggerDescription ?? '',
         requiredCapabilities: [...input.requiredCapabilities],
+        proRequiredCapabilities: [...(input.proRequiredCapabilities ?? [])],
+        modalityPolicyJson: input.modalityPolicyJson ?? null,
+        thinkingPolicy: input.thinkingPolicy ?? 'off',
         routingMode: input.routingMode,
         fixedChainJson: [...(input.fixedChainJson ?? [])],
         fastChainJson: [...(input.fastChainJson ?? [])],
@@ -445,6 +510,9 @@ export const modelRoutingProfileRepository = {
       readonly description?: string;
       readonly triggerDescription?: string;
       readonly requiredCapabilities?: readonly ModelCapability[];
+      readonly proRequiredCapabilities?: readonly ModelCapability[];
+      readonly modalityPolicyJson?: ModalityPolicyJson | null;
+      readonly thinkingPolicy?: ThinkingPolicy;
       readonly routingMode?: RoutingMode;
       readonly fixedChainJson?: readonly string[];
       readonly fastChainJson?: readonly string[];
@@ -475,6 +543,11 @@ export const modelRoutingProfileRepository = {
         ...(input.description !== undefined ? { description: input.description } : {}),
         ...(input.triggerDescription !== undefined ? { triggerDescription: input.triggerDescription } : {}),
         ...(input.requiredCapabilities !== undefined ? { requiredCapabilities: [...input.requiredCapabilities] } : {}),
+        ...(input.proRequiredCapabilities !== undefined
+          ? { proRequiredCapabilities: [...input.proRequiredCapabilities] }
+          : {}),
+        ...(input.modalityPolicyJson !== undefined ? { modalityPolicyJson: input.modalityPolicyJson } : {}),
+        ...(input.thinkingPolicy !== undefined ? { thinkingPolicy: input.thinkingPolicy } : {}),
         ...(input.routingMode !== undefined ? { routingMode: input.routingMode } : {}),
         ...(input.fixedChainJson !== undefined ? { fixedChainJson: [...input.fixedChainJson] } : {}),
         ...(input.fastChainJson !== undefined ? { fastChainJson: [...input.fastChainJson] } : {}),

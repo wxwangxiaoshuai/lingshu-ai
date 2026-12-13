@@ -69,6 +69,8 @@ export const EnvSchema = z
     MODEL_CREDENTIAL_SECRET: z.string().min(16).default(DEV_MODEL_CREDENTIAL_SECRET),
     MODEL_RUNTIME_L1_TTL_MS: z.coerce.number().int().min(500).max(60_000).default(5000),
     MODEL_RUNTIME_WEBHOOK_BASE_URL: z.string().trim().optional(),
+    MODEL_OPEN_CATALOG_URL: z.string().trim().url().default('https://models.dev/api.json'),
+    MODEL_OPEN_CATALOG_MIRROR_URL: z.string().trim().optional(),
     AGENT_WORKER_INTERNAL_URL: z.string().url().default('http://127.0.0.1:4102'),
     AGENT_INTERNAL_TOKEN: z.string().min(16).default(DEV_AGENT_INTERNAL_TOKEN),
     AGENT_API_MAX_SSE_CONNECTIONS: z.coerce.number().int().min(1).max(100_000).default(1000),

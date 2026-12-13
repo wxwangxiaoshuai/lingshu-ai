@@ -117,6 +117,8 @@ export function openAdminForbiddenPage(): void {
 export class ApiHttpError extends Error {
   readonly status: number | 'network';
   readonly code?: string;
+  /** 后端安全透传的结构化业务上下文（如反向保护 impacts / 契约 violations） */
+  readonly meta?: Record<string, unknown>;
   /** 会话已结束并正在回登录页，调用方不要再铺红色错误。 */
   readonly sessionEnded: boolean;
   /** 正在进入无权限页，调用方不要再铺红色错误。 */
@@ -128,11 +130,13 @@ export class ApiHttpError extends Error {
     code?: string,
     sessionEnded = false,
     opensForbidden = false,
+    meta?: Record<string, unknown>,
   ) {
     super(message);
     this.name = 'ApiHttpError';
     this.status = status;
     this.code = code;
+    this.meta = meta;
     this.sessionEnded = sessionEnded;
     this.opensForbidden = opensForbidden;
   }
@@ -221,9 +225,13 @@ export async function adminFetch<T>(
         : payload.error.message;
       const sessionEnded = shouldEndPortalSession(response.status, code, Boolean(skipAuthRedirect));
       const opensForbidden = shouldOpenForbiddenPage(response.status, code, Boolean(skipAuthRedirect));
+      const meta =
+        'meta' in payload.error && typeof payload.error.meta === 'object' && payload.error.meta !== null
+          ? (payload.error.meta as Record<string, unknown>)
+          : undefined;
       if (sessionEnded) adminSessionExpiredListener?.(finalMsg);
       if (opensForbidden) openAdminForbiddenPage();
-      throw new ApiHttpError(response.status, finalMsg, code, sessionEnded, opensForbidden);
+      throw new ApiHttpError(response.status, finalMsg, code, sessionEnded, opensForbidden, meta);
     }
   }
   const fallbackMessage = response.ok ? '服务器响应格式有误' : `请求失败（${response.status}）`;

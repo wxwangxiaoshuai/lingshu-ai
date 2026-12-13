@@ -1,4 +1,12 @@
-﻿import { useEffect, useState } from 'react';
+﻿import { useEffect, useMemo, useState } from 'react';
+import {
+  DEFAULT_MODALITY_POLICY_JSON,
+  filterCandidateModelsForChain,
+  type ModalityPolicyJson,
+  type ModelEntityStatus,
+  type PolicyContractProfileRef,
+  type ThinkingPolicy,
+} from '@lingshu/shared';
 import {
   DEFAULT_AUTO_TIER_RULES,
   DEFAULT_KB_INGEST_PLAN_CONCURRENCY,
@@ -22,6 +30,7 @@ import {
   Drawer,
   FormField,
   InlineCallout,
+  SegmentedControl,
   SelectInput,
   Surface,
   Switch,
@@ -36,36 +45,44 @@ import {
   type AdminRoutingProfileDto,
 } from '../../api/model-gateway-api';
 import { msToSecondsText, parseSecondsToMs } from '../../components/pricing/pricing-units';
+import { extractAssetImpactError, type AssetImpactGuardState } from './AssetImpactGuardModal';
 import { RoutingChainNodeCard } from './RoutingChainNodeCard';
+import { RoutingProfileContractSection } from './RoutingProfileContractSection';
 
 export interface RoutingProfileFormDrawerProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly editingProfile: AdminRoutingProfileDto | null;
+  readonly allProfiles: readonly AdminRoutingProfileDto[];
   readonly models: readonly AdminModelAssetDto[];
   readonly canManagePricing?: boolean;
   readonly onConfigurePricing?: (asset: AdminModelAssetDto) => void;
   readonly onSaved: () => void;
   readonly onSavedAndTest?: (profile: AdminRoutingProfileDto) => void;
+  readonly onImpactGuard?: (guard: AssetImpactGuardState) => void;
 }
 
 const PRIMARY_TYPES: readonly ModelType[] = MODEL_TYPES.filter((t) => t !== 'realtime_voice');
-const LLM_EXTRA_CAPS: readonly ModelCapability[] = ['vision', 'reasoning', 'tool_use', 'structured', 'logprobs'];
+const LLM_BASE_EXTRA_CAPS: readonly ModelCapability[] = ['tool_use', 'structured', 'logprobs'];
+const LLM_PRO_EXTRA_CAPS: readonly ModelCapability[] = ['structured', 'tool_use', 'vision', 'audio_in', 'video_in', 'file_in', 'reasoning'];
 
 function defaultPrimaryCapForType(type: ModelType): ModelCapability {
-  if (type === 'llm') return 'chat';
-  return type as ModelCapability;
+  return type === 'llm' ? 'chat' : (type as ModelCapability);
 }
 
-/** 720px 路由策略可视化编排抽屉（能力大类置顶防呆 + 可视化节点卡 + 秒级超时折叠 + 保存并试跑） */
+/** UI-03：720px 路由策略契约先行编排抽屉（有效能力预览 + 4 模态矩阵 + 3 档思考 + 契约过滤 + 原位配价） */
 export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
   const isEdit = Boolean(props.editingProfile);
   const [profileKey, setProfileKey] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [description, setDescription] = useState('');
+  const [status, setStatus] = useState<ModelEntityStatus>('ACTIVE');
   const [primaryType, setPrimaryType] = useState<ModelType>('llm');
   const [routingMode, setRoutingMode] = useState<RoutingMode>('fixed');
   const [requiredCaps, setRequiredCaps] = useState<ModelCapability[]>(['chat']);
+  const [proRequiredCaps, setProRequiredCaps] = useState<ModelCapability[]>([]);
+  const [modalityPolicy, setModalityPolicy] = useState<ModalityPolicyJson>(DEFAULT_MODALITY_POLICY_JSON);
+  const [thinkingPolicy, setThinkingPolicy] = useState<ThinkingPolicy>('off');
   const [fixedChain, setFixedChain] = useState<string[]>([]);
   const [addModelKey, setAddModelKey] = useState('');
   const [fastPrimary, setFastPrimary] = useState('');
@@ -99,9 +116,13 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
       setProfileKey(p.profileKey);
       setDisplayName(p.displayName);
       setDescription(p.description);
+      setStatus(p.status);
       setPrimaryType(inferred === 'realtime_voice' ? 'llm' : inferred);
       setRoutingMode(p.routingMode);
       setRequiredCaps([...p.requiredCapabilities]);
+      setProRequiredCaps([...(p.proRequiredCapabilities ?? [])]);
+      setModalityPolicy(p.modalityPolicyJson ?? DEFAULT_MODALITY_POLICY_JSON);
+      setThinkingPolicy(p.thinkingPolicy ?? 'off');
       setFixedChain([...p.fixedChainJson]);
       setAddModelKey('');
       setFastPrimary(p.fastChainJson[0] ?? '');
@@ -127,9 +148,13 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
       setProfileKey('');
       setDisplayName('');
       setDescription('');
+      setStatus('ACTIVE');
       setPrimaryType('llm');
       setRoutingMode('fixed');
       setRequiredCaps(['chat']);
+      setProRequiredCaps([]);
+      setModalityPolicy(DEFAULT_MODALITY_POLICY_JSON);
+      setThinkingPolicy('off');
       setFixedChain([]);
       setAddModelKey('');
       setFastPrimary('');
@@ -145,12 +170,6 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
       setAllowCrossFamilyFallback(false);
       setEnableOutputModeration(false);
       setAllowVoiceFallback(false);
-      setPlanConc({
-        TRIAL: String(DEFAULT_KB_INGEST_PLAN_CONCURRENCY.TRIAL),
-        LITE: String(DEFAULT_KB_INGEST_PLAN_CONCURRENCY.LITE),
-        PRO: String(DEFAULT_KB_INGEST_PLAN_CONCURRENCY.PRO),
-        ENTERPRISE: String(DEFAULT_KB_INGEST_PLAN_CONCURRENCY.ENTERPRISE),
-      });
     }
   }, [props.open, props.editingProfile]);
 
@@ -162,81 +181,157 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
         (Object.values(SYSTEM_ROUTING_PROFILE_KEYS) as readonly string[]).includes(props.editingProfile.profileKey)),
   );
 
-  const activeModels = props.models.filter((m) => m.status === 'ACTIVE');
-  // P1-1：与后端 saveProfile 对齐，ocr / moderation 允许勾选对应兜底能力的 LLM（VLM）入选，且逐项检查全部非 logprobs 能力
-  const compatibleModels = activeModels.filter((model) => {
-    const typeMatches =
-      primaryType === 'ocr' || primaryType === 'moderation'
-        ? model.modelType === primaryType || (model.modelType === 'llm' && model.capabilities.includes(primaryType))
-        : model.modelType === primaryType;
-    if (!typeMatches) return false;
-    for (const cap of requiredCaps) {
-      if (cap === 'logprobs') continue;
-      if (!model.capabilities.includes(cap)) return false;
-    }
-    return true;
-  });
+  const modelMap = useMemo(() => new Map(props.models.map((m) => [m.modelKey, m])), [props.models]);
 
-  const modelMap = new Map(props.models.map((m) => [m.modelKey, m]));
-  const capabilitySummary = requiredCaps.map((cap) => MODEL_CAPABILITY_LABELS[cap]).join('、');
-
-  function modelChoiceLabel(model: AdminModelAssetDto, primaryKey?: string): string {
-    const fallbackTag =
-      (primaryType === 'ocr' || primaryType === 'moderation') && model.modelType === 'llm' ? ' · 视觉兜底' : '';
-    if (primaryKey && model.modelKey === primaryKey) return `${model.displayName}（已选为主模型）`;
-    return `${model.displayName}（${model.providerName}${fallbackTag} · ${model.meterStatus === 'ACTIVE' ? '已生效' : '待配价'}）`;
-  }
-
-  const modelOptions = compatibleModels.map((m) => ({
-    value: m.modelKey,
-    label: modelChoiceLabel(m),
-  }));
-  const addableFixedOptions = compatibleModels
-    .filter((m) => !fixedChain.includes(m.modelKey))
-    .map((m) => ({ value: m.modelKey, label: modelChoiceLabel(m) }));
-
-  const currentChainKeys =
-    routingMode === 'fixed'
-      ? fixedChain
-      : [fastPrimary, fastBackup, proPrimary, proBackup].filter((k) => k && k !== '__none__');
-  const incompatibleKeys = currentChainKeys.filter(
-    (key) => key && !compatibleModels.some((model) => model.modelKey === key),
+  const draftProfileRef: PolicyContractProfileRef = useMemo(
+    () => ({
+      profileKey: profileKey.trim() || '__draft__',
+      displayName: displayName.trim() || '新策略',
+      profileType: isBuiltin ? 'system' : 'custom',
+      requiredCapabilities: requiredCaps,
+      proRequiredCapabilities: routingMode === 'auto_tier' ? proRequiredCaps : [],
+      modalityPolicyJson: isConversational ? modalityPolicy : null,
+      thinkingPolicy: isConversational ? thinkingPolicy : 'off',
+      routingMode,
+      fixedChainJson: routingMode === 'fixed' ? fixedChain : [],
+      fastChainJson: routingMode === 'auto_tier' ? [fastPrimary, fastBackup].filter((v) => v && v !== '__none__') : [],
+      proChainJson: routingMode === 'auto_tier' ? [proPrimary, proBackup].filter((v) => v && v !== '__none__') : [],
+      status,
+    }),
+    [
+      profileKey,
+      displayName,
+      isBuiltin,
+      requiredCaps,
+      proRequiredCaps,
+      isConversational,
+      modalityPolicy,
+      thinkingPolicy,
+      routingMode,
+      fixedChain,
+      fastPrimary,
+      fastBackup,
+      proPrimary,
+      proBackup,
+      status,
+    ],
   );
 
-  function clearIncompatibleModels() {
-    const compatSet = new Set(compatibleModels.map((m) => m.modelKey));
-    setFixedChain((prev) => prev.filter((k) => compatSet.has(k)));
-    if (fastPrimary && !compatSet.has(fastPrimary)) setFastPrimary('');
-    if (fastBackup && !compatSet.has(fastBackup)) setFastBackup('');
-    if (proPrimary && !compatSet.has(proPrimary)) setProPrimary('');
-    if (proBackup && !compatSet.has(proBackup)) setProBackup('');
+  const fixedCandidates = useMemo(
+    () => filterCandidateModelsForChain({ profile: draftProfileRef, chain: 'fixed', assets: props.models }),
+    [draftProfileRef, props.models],
+  );
+  const fastCandidates = useMemo(
+    () => filterCandidateModelsForChain({ profile: draftProfileRef, chain: 'fast', assets: props.models }),
+    [draftProfileRef, props.models],
+  );
+  const proCandidates = useMemo(
+    () => filterCandidateModelsForChain({ profile: draftProfileRef, chain: 'pro', assets: props.models }),
+    [draftProfileRef, props.models],
+  );
+
+  const fixedIneligibleMap = useMemo(
+    () => new Map(fixedCandidates.ineligible.map((x) => [x.model.modelKey, x.reasons])),
+    [fixedCandidates],
+  );
+  const fastIneligibleMap = useMemo(
+    () => new Map(fastCandidates.ineligible.map((x) => [x.model.modelKey, x.reasons])),
+    [fastCandidates],
+  );
+  const proIneligibleMap = useMemo(
+    () => new Map(proCandidates.ineligible.map((x) => [x.model.modelKey, x.reasons])),
+    [proCandidates],
+  );
+
+  // 按当前策略主类型列出所有可选活跃模型（达标排前，不达标排后；不因开启原生模态而隐藏模型导致无法选择）
+  function buildSelectableModels(
+    candidates: typeof fixedCandidates,
+    selectedKeys: readonly string[],
+  ): AdminModelAssetDto[] {
+    const isSameDomain = (m: AdminModelAssetDto) => {
+      if (m.modelType === primaryType) return true;
+      if ((primaryType === 'ocr' || primaryType === 'moderation') && m.modelType === 'llm') {
+        return m.capabilities.includes(primaryType);
+      }
+      return false;
+    };
+    const seen = new Set<string>();
+    const list: AdminModelAssetDto[] = [];
+    for (const m of candidates.eligible) {
+      seen.add(m.modelKey);
+      list.push(m);
+    }
+    for (const { model } of candidates.ineligible) {
+      if (seen.has(model.modelKey)) continue;
+      if ((model.status === 'ACTIVE' && isSameDomain(model)) || selectedKeys.includes(model.modelKey)) {
+        seen.add(model.modelKey);
+        list.push(model);
+      }
+    }
+    return list;
+  }
+
+  const fixedSelectable = useMemo(
+    () => buildSelectableModels(fixedCandidates, fixedChain),
+    [fixedCandidates, fixedChain, primaryType],
+  );
+  const fastSelectable = useMemo(
+    () => buildSelectableModels(fastCandidates, [fastPrimary, fastBackup].filter(Boolean)),
+    [fastCandidates, fastPrimary, fastBackup, primaryType],
+  );
+  const proSelectable = useMemo(
+    () => buildSelectableModels(proCandidates, [proPrimary, proBackup].filter(Boolean)),
+    [proCandidates, proPrimary, proBackup, primaryType],
+  );
+
+  function formatContractMismatch(map: ReadonlyMap<string, string[]>, modelKey: string): string | undefined {
+    if (!modelKey || modelKey === '__none__') return undefined;
+    const reasons = map.get(modelKey);
+    return reasons && reasons.length > 0 ? reasons.join('；') : undefined;
+  }
+
+  // 计算当前草稿（含主备链与桥接辅助策略）中的待配价模型列表（COPY-10 非阻塞预警）
+  const unpricedModelsInDraft = useMemo(() => {
+    const keySet = new Set<string>([
+      ...draftProfileRef.fixedChainJson,
+      ...draftProfileRef.fastChainJson,
+      ...draftProfileRef.proChainJson,
+    ]);
+    if (isConversational) {
+      for (const mod of ['image', 'audio', 'document'] as const) {
+        const entry = modalityPolicy[mod];
+        if (entry.mode === 'BRIDGE' && entry.bridgeProfileKey) {
+          const bridge = props.allProfiles.find((p) => p.profileKey === entry.bridgeProfileKey);
+          if (bridge) {
+            for (const k of [...bridge.fixedChainJson, ...bridge.fastChainJson, ...bridge.proChainJson]) {
+              keySet.add(k);
+            }
+          }
+        }
+      }
+    }
+    return [...keySet]
+      .map((k) => modelMap.get(k))
+      .filter((m): m is AdminModelAssetDto => Boolean(m && m.meterStatus !== 'ACTIVE' && m.modelType !== 'realtime_voice'));
+  }, [draftProfileRef, isConversational, modalityPolicy, props.allProfiles, modelMap]);
+
+  function modelChoiceLabel(model: AdminModelAssetDto, primaryKey?: string): string {
+    if (primaryKey && model.modelKey === primaryKey) return `${model.displayName}（已选为主模型）`;
+    return `${model.displayName}（${model.providerName} · ${model.meterStatus === 'ACTIVE' ? '已生效' : '待配价'}）`;
   }
 
   function handleSelectPrimaryType(nextType: ModelType) {
     setPrimaryType(nextType);
     setRequiredCaps([defaultPrimaryCapForType(nextType)]);
-    if (nextType !== 'llm') {
-      setRoutingMode('fixed');
-    }
+    setProRequiredCaps([]);
+    if (nextType !== 'llm') setRoutingMode('fixed');
   }
 
-  function toggleLlmExtraCap(cap: ModelCapability) {
-    setRequiredCaps((prev) => {
-      const has = prev.includes(cap);
-      const next = has ? prev.filter((c) => c !== cap) : [...prev, cap];
-      return next.length > 0 ? next : ['chat'];
-    });
-  }
-
-  function buildBackupOptions(primaryKey: string) {
-    return [
-      { value: '__none__', label: '不配置备选模型' },
-      ...compatibleModels.map((m) => ({
-        value: m.modelKey,
-        label: modelChoiceLabel(m, primaryKey),
-        disabled: m.modelKey === primaryKey,
-      })),
-    ];
+  function toggleCapInList(list: readonly ModelCapability[], cap: ModelCapability, setter: (next: ModelCapability[]) => void, minOne = false) {
+    const has = list.includes(cap);
+    const next = has ? list.filter((c) => c !== cap) : [...list, cap];
+    if (minOne && next.length === 0) return;
+    setter(next);
   }
 
   function moveFixedItem(idx: number, delta: -1 | 1) {
@@ -251,7 +346,7 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
   }
 
   function validateEmbeddingDraft(chain: readonly string[]): string | null {
-    if (!isEmbeddingProfile) return null;
+    if (!isEmbeddingProfile || status !== 'ACTIVE') return null;
     const dim = Number.parseInt(embeddingDimensions, 10);
     if (Number.isNaN(dim) || dim < 64 || dim > 8192) {
       return '向量检索策略必须设置 64~8192 之间的固定输出维度';
@@ -266,46 +361,30 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
         return `模型「${asset.displayName}」不支持 ${dim} 维输出，请更换模型或调整策略固定维度。`;
       }
       const family = (cfg?.embeddingFamily?.trim() || asset.providerModelId).toLowerCase();
-      if (baselineFamily === null) {
-        baselineFamily = family;
-      } else if (family !== baselineFamily && !allowCrossFamilyFallback) {
-        return '不同向量模型的向量空间不可混用，请仅为同一模型配置多渠道主备，避免污染知识库索引。';
+      if (baselineFamily === null) baselineFamily = family;
+      else if (family !== baselineFamily && !allowCrossFamilyFallback) {
+        return '不同向量模型的向量空间不可混用，请仅为同一模型配置多渠道主备。';
       }
     }
     return null;
   }
 
-  const embeddingInlineWarning = routingMode === 'fixed' ? validateEmbeddingDraft(fixedChain) : null;
-
   async function handleSubmit(openPlaygroundAfterSave: boolean) {
     if (submitting) return;
     setError(null);
 
-    if (incompatibleKeys.length > 0) {
-      const names = incompatibleKeys.map((k) => modelMap.get(k)?.displayName ?? k).join('、');
-      setError(`当前路由链存在不兼容模型（${names}），请先点击「清空不兼容模型」或移除后再保存。`);
-      return;
-    }
-
     if (routingMode === 'fixed') {
-      if (fixedChain.length === 0) {
-        setError('固定主备链至少需要添加 1 个主模型。');
-        return;
-      }
       const embErr = validateEmbeddingDraft(fixedChain);
       if (embErr) {
         setError(embErr);
         return;
       }
-    } else {
-      if (fastPrimary && fastBackup && fastBackup !== '__none__' && fastPrimary === fastBackup) {
-        setError('极速省钱档的主模型与备选模型不能相同。');
-        return;
-      }
-      if (proPrimary && proBackup && proBackup !== '__none__' && proPrimary === proBackup) {
-        setError('旗舰强推理档的主模型与备选模型不能相同。');
-        return;
-      }
+    } else if (
+      (fastPrimary && fastBackup && fastBackup !== '__none__' && fastPrimary === fastBackup) ||
+      (proPrimary && proBackup && proBackup !== '__none__' && proPrimary === proBackup)
+    ) {
+      setError('同一档位的主模型与备选模型不能相同。');
+      return;
     }
 
     let attemptMs: number;
@@ -320,8 +399,6 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
 
     setSubmitting(true);
     try {
-      const fastChain = [fastPrimary, fastBackup].filter((v) => v && v !== '__none__');
-      const proChain = [proPrimary, proBackup].filter((v) => v && v !== '__none__');
       const parsedMaxOut = Number.parseInt(defaultMaxOut, 10);
       const effectiveMaxOut = isConversational
         ? Math.max(64, Number.isNaN(parsedMaxOut) ? 4096 : parsedMaxOut)
@@ -337,18 +414,18 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
             }
           : null;
 
-      const isMediaProfile = primaryType === 'image_gen' || primaryType === 'video_gen';
-      const isTtsProfile = primaryType === 'tts';
-
       const payload = {
         profileKey: profileKey.trim(),
         displayName: displayName.trim(),
         description: description.trim(),
         requiredCapabilities: requiredCaps,
+        proRequiredCapabilities: routingMode === 'auto_tier' ? proRequiredCaps : [],
+        modalityPolicyJson: isConversational ? modalityPolicy : null,
+        thinkingPolicy: isConversational ? thinkingPolicy : 'off',
         routingMode,
-        fixedChainJson: routingMode === 'fixed' ? fixedChain : [],
-        fastChainJson: routingMode === 'auto_tier' ? fastChain : [],
-        proChainJson: routingMode === 'auto_tier' ? proChain : [],
+        fixedChainJson: draftProfileRef.fixedChainJson,
+        fastChainJson: draftProfileRef.fastChainJson,
+        proChainJson: draftProfileRef.proChainJson,
         autoTierRulesJson:
           routingMode === 'auto_tier'
             ? {
@@ -362,26 +439,28 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
         poolOverride: poolOverride === '__default__' ? null : poolOverride,
         embeddingDimensions: isEmbeddingProfile ? Number.parseInt(embeddingDimensions, 10) || 1024 : null,
         allowCrossFamilyFallback: isEmbeddingProfile ? allowCrossFamilyFallback : false,
-        enableOutputModeration: isMediaProfile ? enableOutputModeration : false,
-        allowVoiceFallback: isTtsProfile ? allowVoiceFallback : false,
+        enableOutputModeration: primaryType === 'image_gen' || primaryType === 'video_gen' ? enableOutputModeration : false,
+        allowVoiceFallback: primaryType === 'tts' ? allowVoiceFallback : false,
         planConcurrencyJson,
+        status,
       };
 
       const res = isEdit
         ? await adminModelGatewayApi.updateProfile(props.editingProfile!.profileKey, payload)
         : await adminModelGatewayApi.createProfile(payload);
 
-      if (res.warnings.length > 0) {
-        toast.warning(res.warnings[0]);
-      } else {
-        toast.success(isEdit ? '路由策略已更新并热生效' : '自定义路由策略已创建');
-      }
+      toast.success(isEdit ? '路由策略已更新并热生效' : '自定义路由策略已创建');
       props.onOpenChange(false);
       props.onSaved();
       if (openPlaygroundAfterSave && props.onSavedAndTest) {
         props.onSavedAndTest(res.profile);
       }
     } catch (err) {
+      const guard = extractAssetImpactError(err, '无法停用或修改该辅助策略');
+      if (guard && props.onImpactGuard) {
+        props.onImpactGuard(guard);
+        return;
+      }
       setError(err instanceof Error ? err.message : '保存路由策略失败');
     } finally {
       setSubmitting(false);
@@ -394,17 +473,17 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
       onOpenChange={props.onOpenChange}
       size="lg"
       title={isEdit ? `配置路由策略 · ${props.editingProfile?.displayName}` : '新建自定义路由策略'}
-      description="先定能力大类再可视化编排主备/双档模型，保存后 5 秒内全节点热生效"
+      description="先定义策略能力、多模态与深度思考契约，再从达标候选中编排主备/双档链路。"
       footer={
         <div className="flex w-full items-center justify-end gap-2">
-          <Button type="button" variant="secondary" onClick={() => props.onOpenChange(false)}>
+          <Button type="button" variant="secondary" disabled={submitting} onClick={() => props.onOpenChange(false)}>
             取消
           </Button>
-          <Button type="button" variant="secondary" loading={submitting} onClick={() => void handleSubmit(false)}>
-            保存策略
-          </Button>
-          <Button type="button" variant="primary" loading={submitting} onClick={() => void handleSubmit(true)}>
+          <Button type="button" variant="secondary" loading={submitting} onClick={() => void handleSubmit(true)}>
             保存并试跑
+          </Button>
+          <Button type="button" variant="primary" loading={submitting} onClick={() => void handleSubmit(false)}>
+            保存策略
           </Button>
         </div>
       }
@@ -412,210 +491,201 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
       <div className="space-y-5">
         {error ? <InlineCallout tone="error">{error}</InlineCallout> : null}
 
+        {unpricedModelsInDraft.length > 0 ? (
+          <InlineCallout tone="warn">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Text size="label">
+                当前策略或桥接辅助策略中含 {unpricedModelsInDraft.length} 个待配价模型，不影响保存，但上线计费前需完成配价。
+              </Text>
+              {props.canManagePricing && props.onConfigurePricing ? (
+                <Button
+                  variant="text"
+                  size="sm"
+                  onClick={() => props.onConfigurePricing!(unpricedModelsInDraft[0]!)}
+                >
+                  去配价
+                </Button>
+              ) : null}
+            </div>
+          </InlineCallout>
+        ) : null}
+
+        {isConversational ? (
+          <RoutingProfileContractSection
+            profileRef={draftProfileRef}
+            allProfiles={props.allProfiles}
+            routingMode={routingMode}
+            modalityPolicy={modalityPolicy}
+            thinkingPolicy={thinkingPolicy}
+            onModalityChange={setModalityPolicy}
+            onThinkingPolicyChange={setThinkingPolicy}
+          />
+        ) : null}
+
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <FormField label="策略展示名称" id="prf-name">
             {(c) => (
               <TextInput
                 {...c}
-                name="displayName"
                 autoComplete="off"
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
-                placeholder="如 营销文案专员策略…"
+                placeholder="如 经营对话默认策略…"
               />
             )}
           </FormField>
-          <FormField label="策略唯一标识" id="prf-key">
+          <FormField label="策略标识 Key" id="prf-key">
             {(c) => (
               <TextInput
                 {...c}
-                name="profileKey"
-                autoComplete="off"
-                spellCheck={false}
                 disabled={isEdit}
+                autoComplete="off"
                 value={profileKey}
                 onChange={(e) => setProfileKey(e.target.value)}
-                placeholder="如 marketing.copywriter…"
+                placeholder="如 chat.custom_sales…"
               />
             )}
           </FormField>
         </div>
 
-        <FormField label="业务用途说明" id="prf-desc">
-          {(c) => (
-            <TextInput
-              {...c}
-              name="description"
-              autoComplete="off"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="简述该策略适用场景，便于团队理解…"
-            />
-          )}
-        </FormField>
-
-        {/* 1. 能力大类置顶单选防呆 */}
-        <Surface tone="subtle" border="hairline" radius="md" padding="sm">
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <Text size="label" weight="semibold">
-                策略能力大类
-              </Text>
-              <Text size="label" tone="muted">
-                当前有{' '}
-                <Text as="span" size="label" weight="semibold" mono>
-                  {compatibleModels.length}
-                </Text>{' '}
-                个已启用模型匹配
-              </Text>
-            </div>
-
-            {isBuiltin ? (
-              <div className="flex flex-wrap items-center gap-2">
-                <Tag tone="blue">{MODEL_TYPE_LABELS[primaryType]}</Tag>
-                {requiredCaps.map((cap) => (
-                  <Tag key={cap} tone="wathet">
-                    {MODEL_CAPABILITY_LABELS[cap]}
-                  </Tag>
-                ))}
-                <Text size="label" tone="muted">
-                  内置策略能力已固定，候选列表仅保留兼容模型
-                </Text>
-              </div>
-            ) : (
-              <>
-                <div className="flex flex-wrap gap-2">
-                  {PRIMARY_TYPES.map((t) => (
-                    <Button
-                      key={t}
-                      type="button"
-                      size="sm"
-                      variant={primaryType === t ? 'primary' : 'secondary'}
-                      onClick={() => handleSelectPrimaryType(t)}
-                    >
-                      {MODEL_TYPE_LABELS[t]}
-                    </Button>
-                  ))}
-                </div>
-
-                {primaryType === 'llm' ? (
-                  <div className="space-y-1.5 pt-1">
-                    <Text size="label" tone="muted">
-                      可选附加能力要求（留空则仅要求基础对话）：
-                    </Text>
-                    <div className="flex flex-wrap gap-3">
-                      {LLM_EXTRA_CAPS.map((cap) => (
-                        <Checkbox
-                          key={cap}
-                          checked={requiredCaps.includes(cap)}
-                          onCheckedChange={() => toggleLlmExtraCap(cap)}
-                          label={MODEL_CAPABILITY_LABELS[cap]}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                ) : null}
-              </>
-            )}
-
-            {compatibleModels.length === 0 ? (
-              <InlineCallout tone="warn">
-                还没有具备「{capabilitySummary}」的已启用模型，请先在「渠道与模型」中接入并启用对应模型。
-              </InlineCallout>
-            ) : null}
-          </div>
-        </Surface>
-
-        {incompatibleKeys.length > 0 ? (
-          <InlineCallout tone="warn">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <Text size="label">
-                当前路由链中有 {incompatibleKeys.length} 个模型与「{capabilitySummary}」不兼容。
-              </Text>
-              <Button type="button" variant="secondary" size="sm" onClick={clearIncompatibleModels}>
-                一键清空不兼容模型
-              </Button>
-            </div>
-          </InlineCallout>
-        ) : null}
-
-        {/* 2. 路由模式（仅对话大类开放 2 档智能分级） */}
-        {isConversational ? (
-          <FormField
-            label="路由模式"
-            id="prf-mode"
-            tooltip="固定主备：按顺序调用主备链；2 档智能分级：日常短文本走极速省钱档，复杂任务自动升档至旗舰强推理档。"
-          >
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <FormField label="能力大类" id="prf-type">
             {(c) => (
               <SelectInput
                 {...c}
+                disabled={isBuiltin}
+                value={primaryType}
+                onValueChange={(v) => handleSelectPrimaryType(v as ModelType)}
+                options={PRIMARY_TYPES.map((t) => ({ value: t, label: MODEL_TYPE_LABELS[t] }))}
+              />
+            )}
+          </FormField>
+          <FormField label="路由模式" id="prf-mode">
+            {(c) => (
+              <SelectInput
+                {...c}
+                disabled={!isConversational}
                 value={routingMode}
                 onValueChange={(v) => setRoutingMode(v as RoutingMode)}
                 options={[
-                  { value: 'fixed', label: '固定主备链（主模型故障自动切备）' },
-                  { value: 'auto_tier', label: '2 档智能分级（极速省钱档 ↔ 旗舰强推理档）' },
+                  { value: 'fixed', label: '固定主备链' },
+                  { value: 'auto_tier', label: '2 档智能分级（快/强）' },
                 ]}
               />
             )}
           </FormField>
-        ) : (
-          <div className="flex items-center gap-2">
-            <Text size="label" tone="muted">
-              路由模式：
-            </Text>
-            <Tag tone="gray">固定主备链（非对话能力默认锁定）</Tag>
-          </div>
-        )}
+          <FormField label="生效状态" id="prf-status">
+            {(c) => (
+              <SegmentedControl
+                aria-label="策略状态"
+                value={status}
+                onValueChange={(v: string) => setStatus(v as ModelEntityStatus)}
+                options={[
+                  { value: 'ACTIVE', label: '启用' },
+                  { value: 'DISABLED', label: '草稿/停用' },
+                ]}
+              />
+            )}
+          </FormField>
+        </div>
 
-        {/* 3. 可视化模型链编排 */}
+        {isConversational ? (
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <Text size="label" weight="medium">
+                基础附加必填能力
+              </Text>
+              <div className="flex flex-wrap gap-3">
+                {LLM_BASE_EXTRA_CAPS.map((cap) => (
+                  <Checkbox
+                    key={cap}
+                    checked={requiredCaps.includes(cap)}
+                    onCheckedChange={() => toggleCapInList(requiredCaps, cap, setRequiredCaps, true)}
+                    label={MODEL_CAPABILITY_LABELS[cap]}
+                  />
+                ))}
+              </div>
+            </div>
+
+            {routingMode === 'auto_tier' ? (
+              <div className="space-y-1.5">
+                <Text size="label" weight="medium">
+                  强链（Pro）专属附加必填能力（命中后不降级回退至快链）
+                </Text>
+                <div className="flex flex-wrap gap-3">
+                  {LLM_PRO_EXTRA_CAPS.map((cap) => (
+                    <Checkbox
+                      key={cap}
+                      checked={proRequiredCaps.includes(cap)}
+                      onCheckedChange={() => toggleCapInList(proRequiredCaps, cap, setProRequiredCaps, false)}
+                      label={MODEL_CAPABILITY_LABELS[cap]}
+                    />
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
+        {/* 模型链编排区 */}
         {routingMode === 'fixed' ? (
           <div className="space-y-3">
             <Text size="label" weight="semibold">
-              主备模型链（按序号优先调用，故障自动切备）
+              固定主备模型链（按顺序故障切换）
             </Text>
-            {embeddingInlineWarning ? <InlineCallout tone="warn">{embeddingInlineWarning}</InlineCallout> : null}
-            {fixedChain.length > 0 ? (
+            {fixedChain.length === 0 ? (
+              <InlineCallout tone="info">
+                尚未绑定模型。启用态必须至少绑定 1 个符合当前契约的模型（或切为草稿暂存）。
+              </InlineCallout>
+            ) : (
               <div className="space-y-2">
                 {fixedChain.map((mk, idx) => {
-                  const asset = modelMap.get(mk);
-                  const isVisionFallback =
-                    Boolean(asset) &&
-                    (primaryType === 'ocr' || primaryType === 'moderation') &&
-                    asset!.modelType === 'llm';
+                  const mismatch = formatContractMismatch(fixedIneligibleMap, mk);
                   return (
-                    <RoutingChainNodeCard
-                      key={mk}
-                      modelKey={mk}
-                      index={idx}
-                      total={fixedChain.length}
-                      asset={asset}
-                      circuitState={props.editingProfile?.circuitStates[mk]}
-                      isVisionFallback={isVisionFallback}
-                      canManagePricing={Boolean(props.canManagePricing)}
-                      onConfigurePricing={props.onConfigurePricing}
-                      onMoveUp={() => moveFixedItem(idx, -1)}
-                      onMoveDown={() => moveFixedItem(idx, 1)}
-                      onRemove={() => setFixedChain((prev) => prev.filter((k) => k !== mk))}
-                    />
+                    <div key={mk} className="space-y-1">
+                      <RoutingChainNodeCard
+                        index={idx}
+                        total={fixedChain.length}
+                        modelKey={mk}
+                        asset={modelMap.get(mk)}
+                        canManagePricing={Boolean(props.canManagePricing)}
+                        onConfigurePricing={props.onConfigurePricing}
+                        onMoveUp={() => moveFixedItem(idx, -1)}
+                        onMoveDown={() => moveFixedItem(idx, 1)}
+                        onRemove={() => setFixedChain((prev) => prev.filter((k) => k !== mk))}
+                      />
+                      {mismatch ? (
+                        <Text as="div" size="label" tone="danger">
+                          不满足当前策略契约：{mismatch}
+                        </Text>
+                      ) : null}
+                    </div>
                   );
                 })}
               </div>
-            ) : null}
+            )}
 
-            <div className="grid grid-cols-[1fr_auto] items-end gap-2">
-              <FormField label="添加模型至主备链" id="prf-add-fixed">
-                {(c) => (
-                  <SelectInput
-                    {...c}
-                    value={addModelKey}
-                    onValueChange={setAddModelKey}
-                    options={addableFixedOptions}
-                    placeholder="选择要加入主备链的兼容模型"
-                  />
-                )}
-              </FormField>
+            <div className="flex items-end gap-2">
+              <div className="min-w-0 flex-1">
+                <FormField
+                  label="添加模型到链路"
+                  id="prf-add-fixed"
+                  error={formatContractMismatch(fixedIneligibleMap, addModelKey)}
+                >
+                  {(c) => (
+                    <SelectInput
+                      {...c}
+                      value={addModelKey}
+                      onValueChange={setAddModelKey}
+                      placeholder={fixedSelectable.length === 0 ? '暂无可用模型' : '选择模型…'}
+                      options={fixedSelectable
+                        .filter((m) => !fixedChain.includes(m.modelKey))
+                        .map((m) => ({ value: m.modelKey, label: modelChoiceLabel(m) }))}
+                    />
+                  )}
+                </FormField>
+              </div>
               <Button
-                type="button"
                 variant="secondary"
                 disabled={!addModelKey}
                 onClick={() => {
@@ -624,249 +694,209 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
                   setAddModelKey('');
                 }}
               >
-                添加模型
+                加入链路
               </Button>
             </div>
           </div>
         ) : (
-          <div className="space-y-3">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <Surface tone="subtle" border="hairline" radius="md" padding="sm">
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <Text size="label" weight="semibold">
-                      极速省钱档（日常短文本）
-                    </Text>
-                    <Tag tone="wathet">Fast</Tag>
-                  </div>
-                  <FormField label="主模型" id="prf-fast-1">
-                    {(c) => (
-                      <SelectInput
-                        {...c}
-                        value={fastPrimary}
-                        onValueChange={(nextPrimary) => {
-                          setFastPrimary(nextPrimary);
-                          if (fastBackup === nextPrimary) setFastBackup('');
-                        }}
-                        options={modelOptions}
-                        placeholder="选择极速省钱档主模型"
-                      />
-                    )}
-                  </FormField>
-                  <FormField label="备选模型" id="prf-fast-2">
-                    {(c) => (
-                      <SelectInput
-                        {...c}
-                        value={fastBackup && fastBackup !== fastPrimary ? fastBackup : '__none__'}
-                        onValueChange={setFastBackup}
-                        options={buildBackupOptions(fastPrimary)}
-                      />
-                    )}
-                  </FormField>
-                </div>
-              </Surface>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Surface tone="subtle" border="hairline" radius="md" padding="sm">
+              <div className="space-y-3">
+                <Text size="body" weight="semibold">
+                  极速省钱档（Fast）
+                </Text>
+                <FormField
+                  label="主模型"
+                  id="prf-fast-1"
+                  error={formatContractMismatch(fastIneligibleMap, fastPrimary)}
+                >
+                  {(c) => (
+                    <SelectInput
+                      {...c}
+                      value={fastPrimary}
+                      onValueChange={setFastPrimary}
+                      placeholder="选择快链主模型…"
+                      options={fastSelectable.map((m) => ({
+                        value: m.modelKey,
+                        label: modelChoiceLabel(m),
+                      }))}
+                    />
+                  )}
+                </FormField>
+                <FormField
+                  label="备选模型（可选）"
+                  id="prf-fast-2"
+                  error={formatContractMismatch(fastIneligibleMap, fastBackup)}
+                >
+                  {(c) => (
+                    <SelectInput
+                      {...c}
+                      value={fastBackup || '__none__'}
+                      onValueChange={(v) => setFastBackup(v === '__none__' ? '' : v)}
+                      options={[
+                        { value: '__none__', label: '不配置备选模型' },
+                        ...fastSelectable.map((m) => ({
+                          value: m.modelKey,
+                          label: modelChoiceLabel(m, fastPrimary),
+                          disabled: m.modelKey === fastPrimary,
+                        })),
+                      ]}
+                    />
+                  )}
+                </FormField>
+              </div>
+            </Surface>
 
-              <Surface tone="subtle" border="hairline" radius="md" padding="sm">
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <Text size="label" weight="semibold">
-                      旗舰强推理档（复杂长任务）
-                    </Text>
-                    <Tag tone="blue">Pro</Tag>
-                  </div>
-                  <FormField label="主模型" id="prf-pro-1">
-                    {(c) => (
-                      <SelectInput
-                        {...c}
-                        value={proPrimary}
-                        onValueChange={(nextPrimary) => {
-                          setProPrimary(nextPrimary);
-                          if (proBackup === nextPrimary) setProBackup('');
-                        }}
-                        options={modelOptions}
-                        placeholder="选择旗舰强推理档主模型"
-                      />
-                    )}
-                  </FormField>
-                  <FormField label="备选模型" id="prf-pro-2">
-                    {(c) => (
-                      <SelectInput
-                        {...c}
-                        value={proBackup && proBackup !== proPrimary ? proBackup : '__none__'}
-                        onValueChange={setProBackup}
-                        options={buildBackupOptions(proPrimary)}
-                      />
-                    )}
-                  </FormField>
-                </div>
-              </Surface>
-            </div>
-
-            <FormField
-              label="自动升档条件（输入字数阈值）"
-              id="prf-threshold"
-              description={`当输入超过 ${inputCharThreshold || '4000'} 字，或请求包含图片、多工具调用、深度思考时，自动升档至「旗舰强推理档」。`}
-            >
-              {(c) => (
-                <TextInput
-                  {...c}
-                  name="inputCharThreshold"
-                  autoComplete="off"
-                  type="number"
-                  value={inputCharThreshold}
-                  onChange={(e) => setInputCharThreshold(e.target.value)}
-                />
-              )}
-            </FormField>
+            <Surface tone="subtle" border="hairline" radius="md" padding="sm">
+              <div className="space-y-3">
+                <Text size="body" weight="semibold">
+                  旗舰强推理档（Pro）
+                </Text>
+                <FormField
+                  label="主模型"
+                  id="prf-pro-1"
+                  error={formatContractMismatch(proIneligibleMap, proPrimary)}
+                >
+                  {(c) => (
+                    <SelectInput
+                      {...c}
+                      value={proPrimary}
+                      onValueChange={setProPrimary}
+                      placeholder="选择强链主模型…"
+                      options={proSelectable.map((m) => ({
+                        value: m.modelKey,
+                        label: modelChoiceLabel(m),
+                      }))}
+                    />
+                  )}
+                </FormField>
+                <FormField
+                  label="备选模型（可选）"
+                  id="prf-pro-2"
+                  error={formatContractMismatch(proIneligibleMap, proBackup)}
+                >
+                  {(c) => (
+                    <SelectInput
+                      {...c}
+                      value={proBackup || '__none__'}
+                      onValueChange={(v) => setProBackup(v === '__none__' ? '' : v)}
+                      options={[
+                        { value: '__none__', label: '不配置备选模型' },
+                        ...proSelectable.map((m) => ({
+                          value: m.modelKey,
+                          label: modelChoiceLabel(m, proPrimary),
+                          disabled: m.modelKey === proPrimary,
+                        })),
+                      ]}
+                    />
+                  )}
+                </FormField>
+              </div>
+            </Surface>
           </div>
         )}
 
-        {/* 4. 超时（秒级）、并发与安全治理折叠区 */}
+        {isEmbeddingProfile ? (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <FormField label="固定向量维度" id="prf-emb-dim">
+              {(c) => (
+                <TextInput
+                  {...c}
+                  type="number"
+                  value={embeddingDimensions}
+                  onChange={(e) => setEmbeddingDimensions(e.target.value)}
+                />
+              )}
+            </FormField>
+            <div className="flex items-end pb-1">
+              <Switch
+                checked={allowCrossFamilyFallback}
+                onCheckedChange={setAllowCrossFamilyFallback}
+                label="允许跨向量家族容灾（谨慎开启）"
+              />
+            </div>
+          </div>
+        ) : null}
+
         <Accordion
           type="single"
           collapsible
           items={[
             {
-              value: 'governance',
-              title: '超时、并发与安全治理（已启用推荐默认值）',
-              meta: (
-                <Text size="label" tone="muted" mono>
-                  {attemptTimeoutSec}s / {totalTimeoutSec}s
-                </Text>
-              ),
+              value: 'advanced',
+              title: '高级超时、资源池与限流参数',
               content: (
-                <div className="space-y-4 pt-2">
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                    <FormField label="单次调用超时（秒）" id="prf-attempt-sec" description="范围 3 ~ 120 秒">
+                <div className="grid grid-cols-1 gap-3 py-2 sm:grid-cols-2">
+                  <FormField label="单次尝试超时（秒）" id="prf-t-attempt">
+                    {(c) => (
+                      <TextInput
+                        {...c}
+                        type="number"
+                        value={attemptTimeoutSec}
+                        onChange={(e) => setAttemptTimeoutSec(e.target.value)}
+                      />
+                    )}
+                  </FormField>
+                  <FormField label="总预算超时（秒）" id="prf-t-total">
+                    {(c) => (
+                      <TextInput
+                        {...c}
+                        type="number"
+                        value={totalTimeoutSec}
+                        onChange={(e) => setTotalTimeoutSec(e.target.value)}
+                      />
+                    )}
+                  </FormField>
+                  {isConversational ? (
+                    <FormField label="默认最大输出 Token" id="prf-max-out">
                       {(c) => (
                         <TextInput
                           {...c}
-                          name="attemptTimeoutSec"
                           type="number"
-                          autoComplete="off"
-                          value={attemptTimeoutSec}
-                          onChange={(e) => setAttemptTimeoutSec(e.target.value)}
+                          value={defaultMaxOut}
+                          onChange={(e) => setDefaultMaxOut(e.target.value)}
                         />
                       )}
                     </FormField>
-                    <FormField label="总预算超时（秒）" id="prf-total-sec" description="含主备切换，5 ~ 3600 秒">
-                      {(c) => (
-                        <TextInput
-                          {...c}
-                          name="totalTimeoutSec"
-                          type="number"
-                          autoComplete="off"
-                          value={totalTimeoutSec}
-                          onChange={(e) => setTotalTimeoutSec(e.target.value)}
-                        />
-                      )}
-                    </FormField>
-                    {isConversational ? (
-                      <FormField label="默认最大输出 Token" id="prf-max-out">
-                        {(c) => (
-                          <TextInput
-                            {...c}
-                            name="defaultMaxOutputTokens"
-                            type="number"
-                            autoComplete="off"
-                            value={defaultMaxOut}
-                            onChange={(e) => setDefaultMaxOut(e.target.value)}
-                          />
-                        )}
-                      </FormField>
-                    ) : null}
-                  </div>
-
-                  {isEmbeddingProfile ? (
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <FormField label="向量固定输出维度" id="prf-emb-dim">
-                        {(c) => (
-                          <TextInput
-                            {...c}
-                            name="embeddingDimensions"
-                            type="number"
-                            autoComplete="off"
-                            value={embeddingDimensions}
-                            onChange={(e) => setEmbeddingDimensions(e.target.value)}
-                          />
-                        )}
-                      </FormField>
-                      <div className="flex items-end pb-1">
-                        <Switch
-                          checked={allowCrossFamilyFallback}
-                          onCheckedChange={setAllowCrossFamilyFallback}
-                          label="允许跨向量家族切换（不推荐）"
-                        />
-                      </div>
-                    </div>
                   ) : null}
-
-                  <FormField label="资源隔离通道" id="prf-pool">
+                  {routingMode === 'auto_tier' ? (
+                    <FormField label="自动升档输入字符阈值" id="prf-tier-chars">
+                      {(c) => (
+                        <TextInput
+                          {...c}
+                          type="number"
+                          value={inputCharThreshold}
+                          onChange={(e) => setInputCharThreshold(e.target.value)}
+                        />
+                      )}
+                    </FormField>
+                  ) : null}
+                  <FormField label="资源隔离池覆写" id="prf-pool">
                     {(c) => (
                       <SelectInput
                         {...c}
                         value={poolOverride}
                         onValueChange={(v) => setPoolOverride(v as '__default__' | ModelResourcePool)}
                         options={[
-                          { value: '__default__', label: '默认（按租户套餐自动分流在线池）' },
-                          { value: 'media_async', label: MODEL_RESOURCE_POOL_LABELS.media_async },
-                          { value: 'kb_ingest', label: MODEL_RESOURCE_POOL_LABELS.kb_ingest },
-                          { value: 'standard', label: MODEL_RESOURCE_POOL_LABELS.standard },
-                          { value: 'priority', label: MODEL_RESOURCE_POOL_LABELS.priority },
-                          { value: 'platform', label: MODEL_RESOURCE_POOL_LABELS.platform },
+                          { value: '__default__', label: '按套餐自动分配' },
+                          ...(Object.keys(MODEL_RESOURCE_POOL_LABELS) as ModelResourcePool[]).map((k) => ({
+                            value: k,
+                            label: MODEL_RESOURCE_POOL_LABELS[k],
+                          })),
                         ]}
                       />
                     )}
                   </FormField>
-
-                  {poolOverride === 'kb_ingest' || poolOverride === 'media_async' ? (
-                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                      {(['TRIAL', 'LITE', 'PRO', 'ENTERPRISE'] as const).map((tier) => (
-                        <FormField
-                          key={tier}
-                          label={
-                            tier === 'TRIAL'
-                              ? '体验版并发'
-                              : tier === 'LITE'
-                                ? '轻量版并发'
-                                : tier === 'PRO'
-                                  ? '专业版并发'
-                                  : '企业版并发'
-                          }
-                          id={`prf-conc-${tier}`}
-                        >
-                          {(c) => (
-                            <TextInput
-                              {...c}
-                              name={`planConc_${tier}`}
-                              type="number"
-                              autoComplete="off"
-                              value={planConc[tier]}
-                              onChange={(e) =>
-                                setPlanConc((prev) => ({ ...prev, [tier]: e.target.value }))
-                              }
-                            />
-                          )}
-                        </FormField>
-                      ))}
-                    </div>
-                  ) : null}
-
-                  {primaryType === 'image_gen' || primaryType === 'video_gen' ? (
-                    <Switch
-                      checked={enableOutputModeration}
-                      onCheckedChange={setEnableOutputModeration}
-                      label="生成成品自动安全复检"
-                    />
-                  ) : null}
-
-                  {primaryType === 'tts' ? (
-                    <Switch
-                      checked={allowVoiceFallback}
-                      onCheckedChange={setAllowVoiceFallback}
-                      label="允许跨渠道回退默认音色"
-                    />
-                  ) : null}
+                  <FormField label="策略说明" id="prf-desc">
+                    {(c) => (
+                      <TextInput
+                        {...c}
+                        value={description}
+                        onChange={(e) => setDescription(e.target.value)}
+                        placeholder="简述该策略的适用场景…"
+                      />
+                    )}
+                  </FormField>
                 </div>
               ),
             },

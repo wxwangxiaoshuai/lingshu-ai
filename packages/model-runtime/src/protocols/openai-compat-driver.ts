@@ -1,5 +1,6 @@
 import { zodSchema } from 'ai';
 import type {
+  ChatContentPart,
   ChatMessage,
   ChatToolCall,
   ChatToolDefinition,
@@ -8,6 +9,7 @@ import type {
   ProtocolTextOutput,
 } from '../types.js';
 import type { MergedParams } from '../domain/param-merger.js';
+import { buildOpenAiCompatThinkingBodyFields } from '../domain/thinking-params.js';
 import { normalizeTokenUsage, ZERO_TOKEN_USAGE } from '../domain/token-normalizer.js';
 import { normalizeToolArguments } from '../domain/json-repair.js';
 
@@ -30,7 +32,23 @@ interface OpenAiCompatInput {
   readonly signal: AbortSignal;
 }
 
-/** 序列化统一消息数组为 OpenAI Chat Completions 报文格式（支持文本、图像、多步 assistant.tool_calls 与 tool.name） */
+/** 序列化单个多模态内容块为 OpenAI 兼容报文（text / image_url / input_audio / video_url / file） */
+export function serializeCompatContentPart(part: ChatContentPart): Record<string, unknown> {
+  if (part.type === 'text') return { type: 'text', text: part.text };
+  if (part.type === 'image') return { type: 'image_url', image_url: { url: part.imageUrl } };
+  if (part.type === 'audio') {
+    return { type: 'input_audio', input_audio: { data: part.dataBase64, format: part.format } };
+  }
+  if (part.type === 'video') return { type: 'video_url', video_url: { url: part.videoUrl } };
+  return {
+    type: 'file',
+    file: part.fileUrl
+      ? { file_url: part.fileUrl, filename: part.fileName }
+      : { file_data: `data:${part.mimeType};base64,${part.fileDataBase64 ?? ''}`, filename: part.fileName },
+  };
+}
+
+/** 序列化统一消息数组为 OpenAI Chat Completions 报文格式（支持文本、多模态、多步 assistant.tool_calls 与 tool.name） */
 export function serializeMessages(messages: readonly ChatMessage[]) {
   return messages.map((m) => {
     if (m.role === 'tool') {
@@ -67,11 +85,7 @@ export function serializeMessages(messages: readonly ChatMessage[]) {
     }
     return {
       role: m.role,
-      content: m.content.map((p) =>
-        p.type === 'text'
-          ? { type: 'text', text: p.text }
-          : { type: 'image_url', image_url: { url: p.imageUrl } },
-      ),
+      content: m.content.map((p) => serializeCompatContentPart(p)),
     };
   });
 }
@@ -157,6 +171,12 @@ function buildRequestBody(input: OpenAiCompatInput, stream: boolean): Record<str
     ...(input.params.topP !== undefined ? { top_p: input.params.topP } : {}),
     ...(serializedTools ? { tools: serializedTools } : {}),
     ...(input.requestLogprobs ? { logprobs: true, top_logprobs: 20 } : {}),
+    ...buildOpenAiCompatThinkingBodyFields({
+      preset: input.provider.preset,
+      thinkingMode: input.params.thinkingMode,
+      effectiveThinking: input.params.effectiveThinking,
+      reasoningEffort: input.params.reasoningEffort,
+    }),
     ...(stream ? { stream: true, stream_options: { include_usage: true } } : {}),
   };
 }

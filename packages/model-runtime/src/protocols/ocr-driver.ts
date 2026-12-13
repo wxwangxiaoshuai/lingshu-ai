@@ -334,7 +334,7 @@ export function createHttpOcrDriver(executor: ProtocolExecutor): OcrProviderDriv
       const params = mergeAndPruneParams({
         protocol: input.provider.protocol,
         capabilities: ['chat', 'vision'],
-        isReasoningOnlyModel: false,
+        thinkingMode: 'none',
         profileDefaults: { maxOutputTokens: 4096, attemptTimeoutMs: 60_000, totalTimeoutMs: 180_000 },
         modelMaxOutputTokens: 8192,
       });

@@ -24,6 +24,8 @@ const baseParams = {
   attemptTimeoutMs: 30_000,
   totalTimeoutMs: 60_000,
   temperature: 0.3,
+  thinkingMode: 'none' as const,
+  effectiveThinking: 'inherit' as const,
   prunedParams: [] as const,
 };
 

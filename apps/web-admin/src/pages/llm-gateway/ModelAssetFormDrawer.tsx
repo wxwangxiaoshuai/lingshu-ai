@@ -1,15 +1,24 @@
 ﻿import { useEffect, useState } from 'react';
 import {
+  CAPABILITY_SOURCE_LABELS,
   MODEL_CAPABILITY_LABELS,
+  MODEL_LOCKED_FIELD_LABELS,
+  MODEL_PROTOCOL_LABELS,
   MODEL_PROTOCOL_MANIFEST,
+  MODEL_PROVIDER_PRESET_LABELS,
   MODEL_TYPE_LABELS,
   MODEL_TYPE_MANIFEST,
   MODEL_TYPES,
+  THINKING_MODE_LABELS,
   type ModelCapability,
   type ModelConfigFieldManifest,
+  type ModelLockedField,
   type ModelType,
+  type ModelWireProtocol,
+  type ThinkingMode,
   type TtsVoiceEntry,
 } from '@lingshu/shared/model-runtime';
+import { normalizeLlmCapabilitiesWithThinking } from '@lingshu/shared';
 import {
   Accordion,
   Button,
@@ -17,7 +26,9 @@ import {
   Drawer,
   FormField,
   InlineCallout,
+  SegmentedControl,
   SelectInput,
+  Surface,
   Switch,
   Tag,
   Text,
@@ -29,7 +40,9 @@ import {
   type AdminModelAssetDto,
   type AdminModelProviderDto,
   type ModelPresetSpecDto,
+  type UnifiedVendorCatalogDto,
 } from '../../api/model-gateway-api';
+import { extractAssetImpactError, type AssetImpactGuardState } from './AssetImpactGuardModal';
 import { BpsMultiplierEditor } from './BpsMultiplierEditor';
 import { VoiceCatalogEditor } from './VoiceCatalogEditor';
 
@@ -37,10 +50,12 @@ export interface ModelAssetFormDrawerProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly providers: readonly AdminModelProviderDto[];
+  readonly catalog?: UnifiedVendorCatalogDto | null;
   readonly defaultProviderId?: string;
   readonly lockProvider?: boolean;
   readonly editingModel: AdminModelAssetDto | null;
   readonly onSaved: () => void;
+  readonly onImpactGuard?: (guard: AssetImpactGuardState) => void;
 }
 
 const MODEL_ID_PLACEHOLDERS: Record<ModelType, string> = {
@@ -158,8 +173,10 @@ function parseFieldTextsToConfig(
 
 const LLM_COMMON_CAPS: readonly { readonly cap: ModelCapability; readonly desc: string }[] = [
   { cap: 'chat', desc: '基础对话与文本生成' },
-  { cap: 'reasoning', desc: '复杂规划与深度思考链' },
   { cap: 'vision', desc: '识图、截图与图文理解' },
+  { cap: 'audio_in', desc: '原生音频输入理解' },
+  { cap: 'video_in', desc: '原生视频输入理解' },
+  { cap: 'file_in', desc: '原生文档输入理解' },
   { cap: 'tool_use', desc: 'Agent 工具调用与函数编排' },
 ];
 
@@ -169,6 +186,36 @@ const LLM_ADVANCED_CAPS: readonly { readonly cap: ModelCapability; readonly desc
   { cap: 'ocr', desc: '视觉大模型兜底文档解析' },
   { cap: 'moderation', desc: '视觉大模型兜底内容安全复检' },
 ];
+
+const THINKING_MODE_OPTIONS: readonly { readonly value: ThinkingMode; readonly label: string }[] = [
+  { value: 'none', label: THINKING_MODE_LABELS.none },
+  { value: 'toggleable', label: THINKING_MODE_LABELS.toggleable },
+  { value: 'always_on', label: THINKING_MODE_LABELS.always_on },
+];
+
+function resolveAllowedModelTypesForProvider(
+  provider: AdminModelProviderDto | undefined,
+  catalog: UnifiedVendorCatalogDto | null | undefined,
+): readonly ModelType[] {
+  if (!provider) return MODEL_TYPES;
+  if (provider.preset === 'custom') {
+    const p = provider.customProtocol;
+    return p ? MODEL_PROTOCOL_MANIFEST[p].allowedModelTypes : MODEL_TYPES;
+  }
+  const domains = catalog?.[provider.preset]?.domains;
+  if (!domains) return MODEL_TYPES;
+  const list = Object.keys(domains) as ModelType[];
+  return list.length > 0 ? list : MODEL_TYPES;
+}
+
+function resolveAllowedProtocolsForDomain(
+  provider: AdminModelProviderDto | undefined,
+  catalog: UnifiedVendorCatalogDto | null | undefined,
+  modelType: ModelType,
+): readonly ModelWireProtocol[] {
+  if (!provider || provider.preset === 'custom') return [];
+  return catalog?.[provider.preset]?.domains[modelType]?.allowedProtocols ?? [];
+}
 
 /** 按常见厂商模型 ID 前缀自动推断推荐 LLM 能力 */
 function inferLlmCapabilitiesFromVendorId(raw: string): ModelCapability[] {
@@ -194,6 +241,9 @@ export function ModelAssetFormDrawer(props: ModelAssetFormDrawerProps) {
   const [vendorId, setVendorId] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [modelType, setModelType] = useState<ModelType>('llm');
+  const [thinkingMode, setThinkingMode] = useState<ThinkingMode>('none');
+  const [protocolOverride, setProtocolOverride] = useState<string>('');
+  const [unlockingField, setUnlockingField] = useState<ModelLockedField | null>(null);
   const [caps, setCaps] = useState<ModelCapability[]>(['chat', 'structured']);
   const [capsManuallyTouched, setCapsManuallyTouched] = useState(false);
   const [fieldTexts, setFieldTexts] = useState<Record<string, string>>(() => buildInitialFieldTexts('llm'));
@@ -240,6 +290,8 @@ export function ModelAssetFormDrawer(props: ModelAssetFormDrawerProps) {
       setVendorId(m.providerModelId);
       setDisplayName(m.displayName);
       setModelType(m.modelType);
+      setThinkingMode(m.thinkingMode);
+      setProtocolOverride(m.protocolOverride ?? '');
       setCaps([...m.capabilities]);
       const rawCfg = m.configJson as unknown as Record<string, unknown>;
       setFieldTexts(buildInitialFieldTexts(m.modelType, rawCfg));
@@ -247,23 +299,23 @@ export function ModelAssetFormDrawer(props: ModelAssetFormDrawerProps) {
     } else {
       const initProvId = props.defaultProviderId || props.providers[0]?.id || '';
       const initProv = props.providers.find((p) => p.id === initProvId);
-      const allowedTypes = initProv
-        ? MODEL_PROTOCOL_MANIFEST[initProv.protocol].allowedModelTypes
-        : MODEL_TYPES;
+      const allowedTypes = resolveAllowedModelTypesForProvider(initProv, props.catalog);
       const firstType = allowedTypes[0] ?? 'llm';
       setProviderId(initProvId);
       setVendorId('');
       setDisplayName('');
       setModelType(firstType);
+      setThinkingMode('none');
+      setProtocolOverride('');
       setCaps([...MODEL_TYPE_MANIFEST[firstType].defaultCapabilities]);
       setFieldTexts(buildInitialFieldTexts(firstType));
       hydrateStructuredFields(firstType);
     }
-  }, [props.open, props.editingModel, props.defaultProviderId, props.providers]);
+  }, [props.open, props.editingModel, props.defaultProviderId, props.providers, props.catalog]);
 
   const selectedProvider = props.providers.find((p) => p.id === providerId);
-  const protocolSpec = selectedProvider ? MODEL_PROTOCOL_MANIFEST[selectedProvider.protocol] : null;
-  const allowedModelTypes = protocolSpec ? protocolSpec.allowedModelTypes : MODEL_TYPES;
+  const allowedModelTypes = resolveAllowedModelTypesForProvider(selectedProvider, props.catalog);
+  const allowedProtocols = resolveAllowedProtocolsForDomain(selectedProvider, props.catalog, modelType);
   const isSingleTypeLocked = allowedModelTypes.length === 1;
 
   function applyModelType(nextType: ModelType) {
@@ -285,7 +337,6 @@ export function ModelAssetFormDrawer(props: ModelAssetFormDrawerProps) {
     const matched = presetSpecs.find(
       (s) =>
         s.modelType === modelType &&
-        (!s.protocols || !selectedProvider || s.protocols.includes(selectedProvider.protocol)) &&
         s.modelIdPrefixes.some((p) => normalized.startsWith(p)),
     );
     if (matched) {
@@ -302,11 +353,34 @@ export function ModelAssetFormDrawer(props: ModelAssetFormDrawerProps) {
 
   function handleProviderChange(nextProviderId: string) {
     setProviderId(nextProviderId);
+    setProtocolOverride('');
     const nextProv = props.providers.find((p) => p.id === nextProviderId);
     if (!nextProv) return;
-    const allowed = MODEL_PROTOCOL_MANIFEST[nextProv.protocol].allowedModelTypes;
+    const allowed = resolveAllowedModelTypesForProvider(nextProv, props.catalog);
     if (!allowed.includes(modelType)) {
       applyModelType(allowed[0] ?? 'llm');
+    }
+  }
+
+  function handleThinkingModeChange(next: ThinkingMode) {
+    setThinkingMode(next);
+    if (modelType === 'llm') {
+      setCaps((prev) => normalizeLlmCapabilitiesWithThinking(prev, next));
+    }
+  }
+
+  async function handleUnlockField(field: ModelLockedField) {
+    if (!props.editingModel || unlockingField) return;
+    setUnlockingField(field);
+    try {
+      await adminModelGatewayApi.updateModel(props.editingModel.id, { unlockFields: [field] });
+      toast.success(`已解除「${MODEL_LOCKED_FIELD_LABELS[field]}」人工锁定`);
+      props.onSaved();
+      props.onOpenChange(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '解除人工锁定失败');
+    } finally {
+      setUnlockingField(null);
     }
   }
 
@@ -390,10 +464,15 @@ export function ModelAssetFormDrawer(props: ModelAssetFormDrawerProps) {
 
     setSubmitting(true);
     try {
+      const normalizedCaps =
+        modelType === 'llm' ? normalizeLlmCapabilitiesWithThinking(caps, thinkingMode) : caps;
+      const protoOverridePayload = protocolOverride ? (protocolOverride as ModelWireProtocol) : null;
       if (isEdit && props.editingModel) {
         await adminModelGatewayApi.updateModel(props.editingModel.id, {
           displayName: displayName.trim(),
-          capabilities: caps,
+          protocolOverride: protoOverridePayload,
+          capabilities: normalizedCaps,
+          ...(modelType === 'llm' ? { thinkingMode } : {}),
           configJson,
         });
         toast.success('模型配置已更新');
@@ -403,7 +482,9 @@ export function ModelAssetFormDrawer(props: ModelAssetFormDrawerProps) {
           providerModelId: vendorId.trim(),
           displayName: displayName.trim(),
           modelType,
-          capabilities: caps,
+          protocolOverride: protoOverridePayload,
+          capabilities: normalizedCaps,
+          ...(modelType === 'llm' ? { thinkingMode } : {}),
           configJson,
         });
         toast.success('模型资产已注册，请继续原位配置单价');
@@ -411,6 +492,11 @@ export function ModelAssetFormDrawer(props: ModelAssetFormDrawerProps) {
       props.onOpenChange(false);
       props.onSaved();
     } catch (err) {
+      const guard = extractAssetImpactError(err, '无法移除能力标签或修改思考模式');
+      if (guard && props.onImpactGuard) {
+        props.onImpactGuard(guard);
+        return;
+      }
       setError(err instanceof Error ? err.message : isEdit ? '更新模型配置失败' : '手动注册模型失败');
     } finally {
       setSubmitting(false);
@@ -442,11 +528,51 @@ export function ModelAssetFormDrawer(props: ModelAssetFormDrawerProps) {
       <div className="space-y-4">
         {error ? <InlineCallout tone="error">{error}</InlineCallout> : null}
 
+        {isEdit && props.editingModel ? (
+          <Surface tone="subtle" border="hairline" radius="md" padding="sm">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Text size="label" tone="muted">
+                    元数据来源：
+                  </Text>
+                  <Tag tone={props.editingModel.capabilitySource === 'probed' ? 'green' : 'blue'}>
+                    {CAPABILITY_SOURCE_LABELS[props.editingModel.capabilitySource]}
+                  </Tag>
+                </div>
+                {props.editingModel.lastProbedAt ? (
+                  <Text size="label" tone="muted">
+                    最近实测：{new Date(props.editingModel.lastProbedAt).toLocaleString('zh-CN')}
+                  </Text>
+                ) : null}
+              </div>
+              {props.editingModel.lockedFields.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Text size="label" tone="muted">
+                    人工锁定（不被发现与探针覆盖）：
+                  </Text>
+                  {props.editingModel.lockedFields.map((f) => (
+                    <Button
+                      key={f}
+                      variant="text"
+                      size="sm"
+                      loading={unlockingField === f}
+                      onClick={() => void handleUnlockField(f)}
+                    >
+                      解锁{MODEL_LOCKED_FIELD_LABELS[f]}
+                    </Button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          </Surface>
+        ) : null}
+
         {!isEdit ? (
           <FormField
-            label="所属渠道"
+            label="所属厂商账号"
             id="mod-prv"
-            tooltip="渠道决定接口通信协议；选择渠道后，下方会自动过滤该渠道支持的模型类型。"
+            tooltip="选择统一厂商账号后，下方会自动展示该厂商支持的能力域。"
           >
             {(c) => (
               <SelectInput
@@ -456,20 +582,34 @@ export function ModelAssetFormDrawer(props: ModelAssetFormDrawerProps) {
                 onValueChange={handleProviderChange}
                 options={props.providers.map((p) => ({
                   value: p.id,
-                  label: `${p.displayName}（${MODEL_PROTOCOL_MANIFEST[p.protocol].groupLabel}）`,
+                  label: `${p.displayName}（${MODEL_PROVIDER_PRESET_LABELS[p.preset]}）`,
                 }))}
               />
             )}
           </FormField>
         ) : null}
 
-        {protocolSpec && !isEdit ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <Tag tone="wathet">{protocolSpec.label}</Tag>
-            <Text size="label" tone="muted">
-              支持类型：{allowedModelTypes.map((t) => MODEL_TYPE_LABELS[t]).join(' / ')}
-            </Text>
-          </div>
+        {allowedProtocols.length > 1 ? (
+          <FormField
+            label="单模型协议覆写（可选）"
+            id="mod-proto-ov"
+            description="留空时继承厂商能力域默认协议"
+          >
+            {(c) => (
+              <SelectInput
+                {...c}
+                value={protocolOverride || '__default__'}
+                onValueChange={(v) => setProtocolOverride(v === '__default__' ? '' : v)}
+                options={[
+                  { value: '__default__', label: '继承厂商默认协议' },
+                  ...allowedProtocols.map((p) => ({
+                    value: p,
+                    label: `${MODEL_PROTOCOL_LABELS[p]} (${p})`,
+                  })),
+                ]}
+              />
+            )}
+          </FormField>
         ) : null}
 
         <FormField
@@ -554,9 +694,23 @@ export function ModelAssetFormDrawer(props: ModelAssetFormDrawerProps) {
             </div>
           ) : modelType === 'llm' ? (
             <>
+              <div className="space-y-1.5">
+                <Text size="label" weight="medium">
+                  深度思考模式
+                </Text>
+                <SegmentedControl
+                  aria-label="模型深度思考模式"
+                  value={thinkingMode}
+                  onValueChange={(v: string) => handleThinkingModeChange(v as ThinkingMode)}
+                  options={[...THINKING_MODE_OPTIONS]}
+                />
+                <Text as="div" size="label" tone="muted">
+                  可开关 / 始终开启将自动携带「深度思考」能力标签，不支持思考将自动移除该标签。
+                </Text>
+              </div>
               <div className="space-y-2">
                 <Text size="label" weight="medium">
-                  常用能力
+                  对话与多模态输入能力
                 </Text>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {LLM_COMMON_CAPS.map(({ cap, desc }) => (

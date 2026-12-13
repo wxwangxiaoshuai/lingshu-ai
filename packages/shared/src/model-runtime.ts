@@ -59,6 +59,9 @@ export const MODEL_CAPABILITIES = [
   'chat',
   'reasoning',
   'vision',
+  'audio_in',
+  'video_in',
+  'file_in',
   'tool_use',
   'structured',
   'logprobs',
@@ -77,6 +80,87 @@ export const MODEL_CAPABILITIES = [
 ] as const;
 export const ModelCapabilitySchema = z.enum(MODEL_CAPABILITIES);
 export type ModelCapability = z.infer<typeof ModelCapabilitySchema>;
+
+/** 963 深度思考三态模式 */
+export const THINKING_MODES = ['none', 'always_on', 'toggleable'] as const;
+export const ThinkingModeSchema = z.enum(THINKING_MODES);
+export type ThinkingMode = z.infer<typeof ThinkingModeSchema>;
+
+/** 963 能力元数据主来源（优先级：manual > probed > vendor_native > open_catalog > heuristic） */
+export const CAPABILITY_SOURCES = [
+  'manual',
+  'probed',
+  'vendor_native',
+  'open_catalog',
+  'heuristic',
+] as const;
+export const CapabilitySourceSchema = z.enum(CAPABILITY_SOURCES);
+export type CapabilitySource = z.infer<typeof CapabilitySourceSchema>;
+
+/** 963 运营人工锁定字段列表 */
+export const MODEL_LOCKED_FIELDS = ['capabilities', 'thinkingMode', 'configJson'] as const;
+export const ModelLockedFieldSchema = z.enum(MODEL_LOCKED_FIELDS);
+export type ModelLockedField = z.infer<typeof ModelLockedFieldSchema>;
+
+/** 963 对话策略四模态键 */
+export const MODALITY_KEYS = ['image', 'audio', 'video', 'document'] as const;
+export const ModalityKeySchema = z.enum(MODALITY_KEYS);
+export type ModalityKey = z.infer<typeof ModalityKeySchema>;
+
+/** 963 模态履行方式：OFF-关闭，NATIVE-模型原生，BRIDGE-策略桥接 */
+export const MODALITY_FULFILLMENT_MODES = ['OFF', 'NATIVE', 'BRIDGE'] as const;
+export const ModalityFulfillmentModeSchema = z.enum(MODALITY_FULFILLMENT_MODES);
+export type ModalityFulfillmentMode = z.infer<typeof ModalityFulfillmentModeSchema>;
+
+export const ModalityPolicyEntrySchema = z
+  .object({
+    mode: ModalityFulfillmentModeSchema.default('OFF'),
+    bridgeProfileKey: z.string().trim().min(1).max(64).optional(),
+  })
+  .strict();
+export type ModalityPolicyEntry = z.infer<typeof ModalityPolicyEntrySchema>;
+
+export const ModalityPolicyJsonSchema = z
+  .object({
+    image: ModalityPolicyEntrySchema.default({ mode: 'OFF' }),
+    audio: ModalityPolicyEntrySchema.default({ mode: 'OFF' }),
+    video: ModalityPolicyEntrySchema.default({ mode: 'OFF' }),
+    document: ModalityPolicyEntrySchema.default({ mode: 'OFF' }),
+  })
+  .strict();
+export type ModalityPolicyJson = z.infer<typeof ModalityPolicyJsonSchema>;
+
+export const DEFAULT_MODALITY_POLICY_JSON: ModalityPolicyJson = {
+  image: { mode: 'OFF' },
+  audio: { mode: 'OFF' },
+  video: { mode: 'OFF' },
+  document: { mode: 'OFF' },
+};
+
+/** 963 对话策略三档深度思考契约 */
+export const THINKING_POLICIES = ['off', 'user_controlled', 'always_on'] as const;
+export const ThinkingPolicySchema = z.enum(THINKING_POLICIES);
+export type ThinkingPolicy = z.infer<typeof ThinkingPolicySchema>;
+
+/** 963 L3 真实能力微探针单项证据 */
+export const ModelProbeEvidenceEntrySchema = z.object({
+  status: z.enum(['supported', 'unsupported', 'error']),
+  probedAt: z.string(),
+  errorReason: z.string().optional(),
+  thinkingModeDetected: ThinkingModeSchema.optional(),
+});
+export type ModelProbeEvidenceEntry = z.infer<typeof ModelProbeEvidenceEntrySchema>;
+export type ModelProbeEvidenceJson = Record<string, ModelProbeEvidenceEntry>;
+
+/** 963 统一厂商按能力域（ModelType）局部覆写结构（入库加密存储形态） */
+export interface ProviderDomainOverrideStored {
+  readonly protocol?: ModelWireProtocol;
+  readonly baseUrl?: string;
+  readonly encryptedApiKey?: string;
+  readonly apiKeyMask?: string;
+  readonly customHeaders?: Record<string, string>;
+}
+export type ProviderCapabilityOverridesStored = Partial<Record<ModelType, ProviderDomainOverrideStored>>;
 
 export const MODEL_TYPES = [
   'llm',
@@ -276,6 +360,8 @@ export const EmbeddingModelConfigSchema = z
 
 export const RerankModelConfigSchema = z
   .object({
+    /** 模型单次最大输入上下文长度（Token），用于重排前按上下文上限防超长截断（主流如 qwen3.7-text-rerank 为 32K） */
+    maxInputTokens: z.number().int().min(128).max(131_072).default(32_768),
     maxDocumentsPerCall: z.number().int().min(1).max(1000).default(100),
   })
   .strict();
@@ -525,7 +611,19 @@ export const MODEL_TYPE_MANIFEST: Record<ModelType, ModelTypeManifest> = {
     label: '对话与多模态',
     keyPrefix: 'llm',
     defaultCapabilities: ['chat', 'structured'],
-    allowedCapabilities: ['chat', 'reasoning', 'vision', 'tool_use', 'structured', 'logprobs', 'ocr', 'moderation'],
+    allowedCapabilities: [
+      'chat',
+      'reasoning',
+      'vision',
+      'audio_in',
+      'video_in',
+      'file_in',
+      'tool_use',
+      'structured',
+      'logprobs',
+      'ocr',
+      'moderation',
+    ],
     allowedMeterModes: ['LLM_TOKEN'],
     recommendedMeterMode: 'LLM_TOKEN',
     recommendedUnitName: '百万词元',
@@ -567,7 +665,8 @@ export const MODEL_TYPE_MANIFEST: Record<ModelType, ModelTypeManifest> = {
     hasOutputTokens: false,
     supportsPromptCache: false,
     fields: [
-      { key: 'maxDocumentsPerCall', label: '单次最大候选文档数', widget: 'number', required: true, defaultValue: 100, min: 1, max: 1000 },
+      { key: 'maxInputTokens', label: '最大输入上下文（Token）', widget: 'number', fieldGroup: 'basic', required: true, defaultValue: 32_768, min: 128, max: 131_072 },
+      { key: 'maxDocumentsPerCall', label: '单次最大候选文档数', widget: 'number', fieldGroup: 'basic', required: true, defaultValue: 100, min: 1, max: 1000 },
     ],
   },
   ocr: {
@@ -823,6 +922,8 @@ export const MODEL_PROTOCOL_MANIFEST: Record<ModelWireProtocol, ProtocolManifest
     label: '千问重排协议',
     description: '千问 text-rerank 专用重排接口。',
     allowedModelTypes: ['rerank'],
+    allowedMeterModes: ['LLM_TOKEN', 'FLAT_UNIT'],
+    recommendedMeterMode: 'LLM_TOKEN',
     allowEmptyApiKey: false,
     supportsDiscovery: false,
     baseUrlPlaceholder: 'https://rerank.example.com/api/v1…',
@@ -1066,8 +1167,9 @@ export const ModelTargetSchema = z.discriminatedUnion('mode', [
 ]);
 export type ModelTarget = z.infer<typeof ModelTargetSchema>;
 
-/** 系统内置路由策略键（979 4 条 + 978 新增 4 条，运营台禁止删除） */
+/** 系统内置路由策略键（13 条系统策略，运营台禁止删除） */
 export const SYSTEM_ROUTING_PROFILE_KEYS = {
+  CHAT_DEFAULT: 'chat.default',
   COMPLIANCE_REWRITE: 'compliance.rewrite',
   COMPLIANCE_SEMANTIC_REVIEW: 'compliance.semantic_review',
   COMPLIANCE_CANDIDATE_SCORER: 'compliance.candidate_scorer',
@@ -1140,6 +1242,9 @@ export const MODEL_CAPABILITY_LABELS: Record<ModelCapability, string> = {
   chat: '文本对话',
   reasoning: '深度思考',
   vision: '视觉理解',
+  audio_in: '音频输入',
+  video_in: '视频输入',
+  file_in: '文档输入',
   tool_use: '工具调用',
   structured: '结构化输出',
   logprobs: '置信度校准',
@@ -1153,6 +1258,51 @@ export const MODEL_CAPABILITY_LABELS: Record<ModelCapability, string> = {
   asr: '语音转写',
   tts: '语音合成',
   realtime_voice: '实时语音',
+};
+
+/** 963 思考模式中文展示名 */
+export const THINKING_MODE_LABELS: Record<ThinkingMode, string> = {
+  none: '不支持思考',
+  always_on: '始终开启',
+  toggleable: '可开关',
+};
+
+/** 963 能力元数据来源中文展示名 */
+export const CAPABILITY_SOURCE_LABELS: Record<CapabilitySource, string> = {
+  manual: '人工锁定',
+  probed: '已实测',
+  vendor_native: '厂商原生',
+  open_catalog: '开放字典',
+  heuristic: '智能推断',
+};
+
+/** 963 模态键中文展示名 */
+export const MODALITY_KEY_LABELS: Record<ModalityKey, string> = {
+  image: '图片理解',
+  audio: '音频理解',
+  video: '视频理解',
+  document: '文档理解',
+};
+
+/** 963 模态履行方式中文展示名 */
+export const MODALITY_MODE_LABELS: Record<ModalityFulfillmentMode, string> = {
+  OFF: '关闭',
+  NATIVE: '模型原生',
+  BRIDGE: '策略桥接',
+};
+
+/** 963 策略级深度思考契约中文展示名 */
+export const THINKING_POLICY_LABELS: Record<ThinkingPolicy, string> = {
+  off: '关闭思考',
+  user_controlled: '用户可控',
+  always_on: '强制开启',
+};
+
+/** 963 人工锁定字段中文展示名 */
+export const MODEL_LOCKED_FIELD_LABELS: Record<ModelLockedField, string> = {
+  capabilities: '能力标签',
+  thinkingMode: '思考模式',
+  configJson: '规格参数',
 };
 
 /** 模型主类型中文展示名 */

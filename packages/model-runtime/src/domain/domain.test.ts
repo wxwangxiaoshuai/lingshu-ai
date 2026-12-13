@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { DEFAULT_AUTO_TIER_RULES } from '@lingshu/shared';
 import { resolveComplexityTier } from './tier-router.js';
-import { detectReasoningOnlyModel, mergeAndPruneParams, RUNTIME_HARD_CAPS } from './param-merger.js';
+import { mergeAndPruneParams, RUNTIME_HARD_CAPS } from './param-merger.js';
 import { addTokenUsage, normalizeTokenUsage } from './token-normalizer.js';
 import {
   normalizeToolArguments,
@@ -53,14 +53,11 @@ describe('packages/model-runtime 纯领域层与安全加密', () => {
   });
 
   it('param-merger: 三层合并受硬顶约束并静默裁剪协议/推理模型不兼容参数', () => {
-    expect(detectReasoningOnlyModel('deepseek-reasoner')).toBe(true);
-    expect(detectReasoningOnlyModel('o3-mini')).toBe(true);
-    expect(detectReasoningOnlyModel('deepseek-chat')).toBe(false);
 
     const reasoningMerged = mergeAndPruneParams({
       protocol: 'openai_chat',
       capabilities: ['chat', 'reasoning'],
-      isReasoningOnlyModel: true,
+      thinkingMode: 'always_on' as const,
       profileDefaults: { maxOutputTokens: 4096, attemptTimeoutMs: 45_000, totalTimeoutMs: 90_000 },
       callerOverrides: { maxOutputTokens: 99_999, timeoutMs: 200_000, temperature: 0.7, topP: 0.9, reasoningEffort: 'high' },
       modelMaxOutputTokens: 16_384,
@@ -75,7 +72,7 @@ describe('packages/model-runtime 纯领域层与安全加密', () => {
     const anthropicMerged = mergeAndPruneParams({
       protocol: 'anthropic_messages',
       capabilities: ['chat'],
-      isReasoningOnlyModel: false,
+      thinkingMode: 'none' as const,
       profileDefaults: { maxOutputTokens: 4096, attemptTimeoutMs: 30_000, totalTimeoutMs: 60_000 },
       callerOverrides: { temperature: 0.5, topP: 0.8, reasoningEffort: 'medium' },
       modelMaxOutputTokens: RUNTIME_HARD_CAPS.maxOutputTokens,

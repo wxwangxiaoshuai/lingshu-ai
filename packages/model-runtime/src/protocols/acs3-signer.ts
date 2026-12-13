@@ -17,11 +17,22 @@ export function parseAcs3Credential(rawKey: string): Acs3Credential {
 }
 
 function decodeCredential(value: string): unknown {
-  try {
-    return JSON.parse(value);
-  } catch {
-    return undefined;
+  const trimmed = value.trim();
+  if (trimmed.startsWith('{')) {
+    try {
+      return JSON.parse(trimmed);
+    } catch {
+      return undefined;
+    }
   }
+  const sep = trimmed.indexOf(':');
+  if (sep > 0 && sep < trimmed.length - 1) {
+    return {
+      accessKeyId: trimmed.slice(0, sep),
+      accessKeySecret: trimmed.slice(sep + 1),
+    };
+  }
+  return undefined;
 }
 
 function sha256Hex(content: string): string {

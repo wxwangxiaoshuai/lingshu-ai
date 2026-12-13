@@ -29,11 +29,15 @@ import {
   type ComplexityRouterPort,
 } from '../domain/tier-router.js';
 import {
-  detectReasoningOnlyModel,
   mergeAndPruneParams,
 } from '../domain/param-merger.js';
+import {
+  resolveEffectiveThinkingIntent,
+  type EffectiveThinkingIntent,
+} from '../domain/thinking-params.js';
+import { resolveEffectiveProviderEndpoint } from '../protocols/presets.js';
 
-/** 估算输入字符数与是否包含视觉图像，供智能分级与预冻结使用 */
+/** 估算输入字符数与多模态内容信号（图像/音频/视频/文档），供智能分级与预冻结使用 */
 export function extractInputSignals(
   messages: readonly ChatMessage[],
   tools?: readonly ChatToolDefinition[],
@@ -41,12 +45,18 @@ export function extractInputSignals(
 ): {
   readonly totalInputChars: number;
   readonly hasVisionContent: boolean;
+  readonly hasAudioContent: boolean;
+  readonly hasVideoContent: boolean;
+  readonly hasFileContent: boolean;
   readonly toolCount: number;
   readonly hasReasoningEffort: boolean;
   readonly estimatedInputTokens: number;
 } {
   let totalInputChars = 0;
   let hasVisionContent = false;
+  let hasAudioContent = false;
+  let hasVideoContent = false;
+  let hasFileContent = false;
   for (const m of messages) {
     if (typeof m.content === 'string') {
       totalInputChars += m.content.length;
@@ -56,6 +66,15 @@ export function extractInputSignals(
         else if (p.type === 'image') {
           hasVisionContent = true;
           totalInputChars += 512;
+        } else if (p.type === 'audio') {
+          hasAudioContent = true;
+          totalInputChars += 1024;
+        } else if (p.type === 'video') {
+          hasVideoContent = true;
+          totalInputChars += 2048;
+        } else if (p.type === 'file') {
+          hasFileContent = true;
+          totalInputChars += 1024;
         }
       }
     }
@@ -66,6 +85,9 @@ export function extractInputSignals(
   return {
     totalInputChars,
     hasVisionContent,
+    hasAudioContent,
+    hasVideoContent,
+    hasFileContent,
     toolCount,
     hasReasoningEffort: reasoningEffort !== undefined,
     estimatedInputTokens,
@@ -97,8 +119,10 @@ export async function resolveCandidatePlan(input: {
     readonly timeoutMs?: number;
     readonly temperature?: number;
     readonly topP?: number;
+    readonly enableThinking?: boolean;
     readonly reasoningEffort?: 'low' | 'medium' | 'high';
   };
+  readonly hasOutputSchema?: boolean;
   readonly snapshot: ModelRuntimeSnapshot;
   readonly circuitBreaker: ModelCircuitBreaker;
   readonly customRouter?: ComplexityRouterPort;
@@ -113,6 +137,10 @@ export async function resolveCandidatePlan(input: {
   if (input.target.mode === 'model') {
     const rawKeys = [input.target.modelKey, ...(input.target.fallbackModelKeys ?? [])];
     const defaults = { maxOutputTokens: 4096, attemptTimeoutMs: 90_000, totalTimeoutMs: 150_000 };
+    const effectiveThinking = resolveEffectiveThinkingIntent({
+      enableThinking: input.callerOverrides?.enableThinking,
+      reasoningEffort: input.callerOverrides?.reasoningEffort,
+    });
     const candidates = await buildAvailableCandidates({
       modelKeys: rawKeys,
       snapshot: input.snapshot,
@@ -120,6 +148,7 @@ export async function resolveCandidatePlan(input: {
       cooldownSeconds: 60,
       profileDefaults: defaults,
       callerOverrides: input.callerOverrides,
+      effectiveThinking,
     });
     if (candidates.length === 0) {
       const existsAny = rawKeys.some((k) => input.snapshot.assetsByKey.has(k));
@@ -167,6 +196,12 @@ export async function resolveCandidatePlan(input: {
   let tierDecisionSource: TierDecisionSource = 'fixed';
   let candidates: ResolvedModelCandidate[] = [];
 
+  const effectiveThinking = resolveEffectiveThinkingIntent({
+    thinkingPolicy: profile.thinkingPolicy,
+    enableThinking: input.callerOverrides?.enableThinking,
+    reasoningEffort: input.callerOverrides?.reasoningEffort,
+  });
+
   if (profile.routingMode === 'fixed') {
     candidates = await buildAvailableCandidates({
       modelKeys: profile.fixedChainJson,
@@ -175,22 +210,44 @@ export async function resolveCandidatePlan(input: {
       cooldownSeconds,
       profileDefaults,
       callerOverrides: input.callerOverrides,
+      effectiveThinking,
     });
   } else {
-    // auto_tier 2 档智能分级
-    const tierRes = await resolveComplexityTier(
-      {
-        explicitHint: input.target.complexityHint,
-        totalInputChars: sig.totalInputChars,
-        hasVisionContent: sig.hasVisionContent,
-        toolCount: sig.toolCount,
-        hasReasoningEffort: sig.hasReasoningEffort,
-      },
-      profile.autoTierRulesJson ?? DEFAULT_AUTO_TIER_RULES,
-      input.customRouter,
+    // auto_tier 2 档智能分级 + 963 proRequiredCapabilities & 思考分档强一致硬触发
+    const proHardCaps = new Set<ModelCapability>(profile.proRequiredCapabilities ?? []);
+    const needsProByCapability =
+      (input.hasOutputSchema && proHardCaps.has('structured')) ||
+      (sig.toolCount > 0 && proHardCaps.has('tool_use')) ||
+      (sig.hasVisionContent && proHardCaps.has('vision')) ||
+      (sig.hasAudioContent && proHardCaps.has('audio_in')) ||
+      (sig.hasVideoContent && proHardCaps.has('video_in')) ||
+      (sig.hasFileContent && proHardCaps.has('file_in')) ||
+      (effectiveThinking === 'on' && proHardCaps.has('reasoning'));
+
+    const fastHasNonThinking = profile.fastChainJson.some(
+      (k) => input.snapshot.assetsByKey.get(k)?.thinkingMode === 'none',
     );
-    resolvedTier = tierRes.tier;
-    tierDecisionSource = tierRes.source;
+    const needsProByThinking =
+      profile.thinkingPolicy === 'user_controlled' && effectiveThinking === 'on' && fastHasNonThinking;
+
+    if (needsProByCapability || needsProByThinking) {
+      resolvedTier = 'pro';
+      tierDecisionSource = 'rule_engine';
+    } else {
+      const tierRes = await resolveComplexityTier(
+        {
+          explicitHint: input.target.complexityHint,
+          totalInputChars: sig.totalInputChars,
+          hasVisionContent: sig.hasVisionContent,
+          toolCount: sig.toolCount,
+          hasReasoningEffort: sig.hasReasoningEffort || effectiveThinking === 'on',
+        },
+        profile.autoTierRulesJson ?? DEFAULT_AUTO_TIER_RULES,
+        input.customRouter,
+      );
+      resolvedTier = tierRes.tier;
+      tierDecisionSource = tierRes.source;
+    }
 
     if (resolvedTier === 'fast') {
       candidates = await buildAvailableCandidates({
@@ -200,9 +257,13 @@ export async function resolveCandidatePlan(input: {
         cooldownSeconds,
         profileDefaults,
         callerOverrides: input.callerOverrides,
+        effectiveThinking,
       });
-      // BR-13：fast 档全部熔断时允许自动单向升档拼接 pro 档
-      if (candidates.length === 0 && profile.proChainJson.length > 0) {
+      // BR-13 / 963：fast 档全部熔断时，仅当 pro 链不违反当前 effectiveThinking='off'（无 always_on）才允许单向升档
+      const proViolatesOffThinking =
+        effectiveThinking === 'off' &&
+        profile.proChainJson.some((k) => input.snapshot.assetsByKey.get(k)?.thinkingMode === 'always_on');
+      if (candidates.length === 0 && profile.proChainJson.length > 0 && !proViolatesOffThinking) {
         candidates = await buildAvailableCandidates({
           modelKeys: profile.proChainJson,
           snapshot: input.snapshot,
@@ -210,6 +271,7 @@ export async function resolveCandidatePlan(input: {
           cooldownSeconds,
           profileDefaults,
           callerOverrides: input.callerOverrides,
+          effectiveThinking,
         });
         if (candidates.length > 0) {
           resolvedTier = 'pro';
@@ -217,7 +279,7 @@ export async function resolveCandidatePlan(input: {
         }
       }
     } else {
-      // BR-13：pro 档全部不可用时严禁静默降档至 fast
+      // BR-13 / 963：pro 档全部不可用时严禁静默降档至 fast
       candidates = await buildAvailableCandidates({
         modelKeys: profile.proChainJson,
         snapshot: input.snapshot,
@@ -225,6 +287,7 @@ export async function resolveCandidatePlan(input: {
         cooldownSeconds,
         profileDefaults,
         callerOverrides: input.callerOverrides,
+        effectiveThinking,
       });
     }
   }
@@ -472,8 +535,10 @@ async function buildAvailableCandidates(input: {
     readonly timeoutMs?: number;
     readonly temperature?: number;
     readonly topP?: number;
+    readonly enableThinking?: boolean;
     readonly reasoningEffort?: 'low' | 'medium' | 'high';
   };
+  readonly effectiveThinking?: EffectiveThinkingIntent;
   readonly requiredCapability?: ModelCapability;
 }): Promise<ResolvedModelCandidate[]> {
   const result: ResolvedModelCandidate[] = [];
@@ -481,8 +546,15 @@ async function buildAvailableCandidates(input: {
     const asset = input.snapshot.assetsByKey.get(modelKey);
     if (!asset) continue;
     if (input.requiredCapability && !asset.capabilities.includes(input.requiredCapability)) continue;
-    const provider = input.snapshot.providersById.get(asset.providerId);
-    if (!provider) continue;
+    const account = input.snapshot.providersById.get(asset.providerId);
+    if (!account) continue;
+
+    let provider;
+    try {
+      provider = resolveEffectiveProviderEndpoint(account, asset.modelType, asset.protocolOverride);
+    } catch {
+      continue;
+    }
 
     const allowed = await input.circuitBreaker.isAllowingTraffic(modelKey, input.cooldownSeconds);
     if (!allowed) continue;
@@ -491,7 +563,8 @@ async function buildAvailableCandidates(input: {
     const mergedParams = mergeAndPruneParams({
       protocol: provider.protocol,
       capabilities: asset.capabilities,
-      isReasoningOnlyModel: detectReasoningOnlyModel(asset.providerModelId),
+      thinkingMode: asset.thinkingMode,
+      effectiveThinking: input.effectiveThinking,
       profileDefaults: input.profileDefaults,
       callerOverrides: input.callerOverrides,
       modelMaxOutputTokens: Math.max(1, modelMaxOutputTokens || 4_096),

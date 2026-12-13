@@ -1,6 +1,8 @@
 import type { Readable } from 'node:stream';
 import type { z } from 'zod';
 import type {
+  CapabilitySource,
+  ThinkingMode,
   ChargingStrategy,
   FileId,
   HoldId,
@@ -43,7 +45,32 @@ export interface ChatContentPartImage {
   readonly mimeType?: string;
 }
 
-export type ChatContentPart = ChatContentPartText | ChatContentPartImage;
+export interface ChatContentPartAudio {
+  readonly type: 'audio';
+  readonly dataBase64: string;
+  readonly format: 'wav' | 'mp3' | 'm4a' | 'ogg' | 'flac' | 'webm';
+}
+
+export interface ChatContentPartVideo {
+  readonly type: 'video';
+  readonly videoUrl: string;
+  readonly mimeType?: string;
+}
+
+export interface ChatContentPartFile {
+  readonly type: 'file';
+  readonly fileUrl?: string;
+  readonly fileDataBase64?: string;
+  readonly fileName: string;
+  readonly mimeType: string;
+}
+
+export type ChatContentPart =
+  | ChatContentPartText
+  | ChatContentPartImage
+  | ChatContentPartAudio
+  | ChatContentPartVideo
+  | ChatContentPartFile;
 
 export interface ChatMessage {
   readonly role: 'system' | 'user' | 'assistant' | 'tool';
@@ -80,6 +107,7 @@ export interface ChatCommonRequest<T = string> {
   readonly topP?: number;
   readonly maxOutputTokens?: number;
   readonly timeoutMs?: number;
+  readonly enableThinking?: boolean;
   readonly reasoningEffort?: 'low' | 'medium' | 'high';
   readonly guardMode?: 'enforce' | 'bypass_for_compliance';
   /** CHG-05：复合业务聚合子调用计费上下文（如 kb.ingest VLM 描述），跳过独立 Hold/Commit */
@@ -103,6 +131,7 @@ export interface ModelExecutionMeta {
   readonly chargedPoints: number;
   readonly costCnyMicros: number;
   readonly jsonRepairLevel?: JsonRepairLevel;
+  readonly thinkingApplied?: 'on' | 'off' | 'inherit';
   readonly attempts: readonly ModelAttemptTrace[];
 }
 
@@ -195,6 +224,27 @@ export interface JevScoreResult {
   readonly meta: ModelExecutionMeta;
 }
 
+export interface DecryptedProviderDomainOverride {
+  readonly protocol?: ModelWireProtocol;
+  readonly baseUrl?: string;
+  readonly apiKey?: string;
+  readonly customHeaders?: Record<string, string>;
+}
+
+/** 963 统一厂商账号解密态（存 config-cache，供 candidate-planner 与 async-job-engine 按能力域物化） */
+export interface DecryptedProviderAccount {
+  readonly id: ModelProviderId;
+  readonly providerCode: string;
+  readonly displayName: string;
+  readonly preset: ModelProviderPreset;
+  readonly customProtocol: ModelWireProtocol | null;
+  readonly customBaseUrl: string | null;
+  readonly apiKey: string;
+  readonly customHeaders: Record<string, string>;
+  readonly capabilityOverrides: Partial<Record<ModelType, DecryptedProviderDomainOverride>>;
+  readonly defaultTimeoutMs: number;
+}
+
 export interface DecryptedProviderConfig {
   readonly id: ModelProviderId;
   readonly providerCode: string;
@@ -214,6 +264,34 @@ export interface DiscoveredVendorModel {
   readonly inferredModelType: ModelType;
   readonly inferredCapabilities: readonly ModelCapability[];
   readonly defaultConfigJson: ModelConfigJson;
+}
+
+/** 963 统一厂商四层发现引擎输出的单个模型（未叠加已挂载状态，由控制面合并） */
+export interface DiscoveredUnifiedModel {
+  readonly providerModelId: string;
+  readonly suggestedSlug: string;
+  readonly suggestedDisplayName: string;
+  readonly modelType: ModelType;
+  readonly effectiveProtocol: ModelWireProtocol;
+  readonly capabilities: readonly ModelCapability[];
+  readonly thinkingMode: ThinkingMode;
+  readonly capabilitySource: CapabilitySource;
+  readonly defaultConfigJson: ModelConfigJson;
+  /** 该能力域独立凭证未配置（如阿里云内容安全 AK/SK），前端提示补充 */
+  readonly isCredentialMissing: boolean;
+}
+
+export interface DiscoveredUnifiedDomainStatus {
+  readonly domain: ModelType;
+  readonly ok: boolean;
+  readonly modelCount: number;
+  readonly message?: string;
+}
+
+export interface DiscoveredUnifiedResult {
+  readonly catalogStatus: { readonly state: 'SYNCED' | 'DEGRADED'; readonly syncedAt?: string; readonly message?: string };
+  readonly domains: readonly DiscoveredUnifiedDomainStatus[];
+  readonly models: readonly DiscoveredUnifiedModel[];
 }
 
 export interface DiscoveredVendorModelsResult {
@@ -795,6 +873,43 @@ export interface ModelRuntimeClient {
   readonly adminOps: {
     probeProvider(provider: DecryptedProviderConfig): Promise<{ ok: boolean; latencyMs: number; errorReason?: string }>;
     discoverVendorModels(provider: DecryptedProviderConfig): Promise<DiscoveredVendorModelsResult>;
+    probeUnifiedProvider(
+      account: DecryptedProviderAccount,
+      probeDomain?: ModelType,
+    ): Promise<{ ok: boolean; latencyMs: number; errorReason?: string; domain: ModelType | null }>;
+    discoverUnifiedProvider(
+      account: DecryptedProviderAccount,
+      options?: { readonly domain?: ModelType | 'all' },
+    ): Promise<DiscoveredUnifiedResult>;
+    refreshOpenCatalog(): Promise<{
+      readonly state: 'SYNCED' | 'DEGRADED';
+      readonly syncedAt?: string;
+      readonly modelCount: number;
+      readonly message?: string;
+    }>;
+    probeCapabilities(
+      actor: { readonly userId: TenantContext['userId']; readonly traceId: TraceId },
+      targets: ReadonlyArray<{
+        readonly provider: DecryptedProviderConfig;
+        readonly providerModelId: string;
+        readonly modelKeyForLog: string;
+        readonly items?: ReadonlyArray<'tool_use' | 'structured' | 'vision' | 'thinking_toggle' | 'audio_in'>;
+      }>,
+    ): Promise<
+      ReadonlyArray<{
+        readonly providerModelId: string;
+        readonly results: Partial<
+          Record<
+            'tool_use' | 'structured' | 'vision' | 'thinking_toggle' | 'audio_in',
+            {
+              readonly status: 'supported' | 'unsupported' | 'error';
+              readonly errorReason?: string;
+              readonly thinkingModeDetected?: ThinkingMode;
+            }
+          >
+        >;
+      }>
+    >;
   };
 }
 

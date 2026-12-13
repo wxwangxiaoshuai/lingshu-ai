@@ -1,5 +1,9 @@
 import type {
+  AssetImpactItem,
   AutoTierRules,
+  CapabilitySource,
+  EffectiveProfileCapabilities,
+  ModalityPolicyJson,
   ModelAsyncCapabilityFamily,
   ModelAsyncJobStatus,
   ModelAttemptTrace,
@@ -8,6 +12,8 @@ import type {
   ModelConfigJson,
   ModelEntityStatus,
   ModelInvocationStatus,
+  ModelLockedField,
+  ModelProbeEvidenceJson,
   ModelProviderPreset,
   ModelResourcePool,
   ModelTarget,
@@ -18,17 +24,42 @@ import type {
   PricingMeterMode,
   RoutingMode,
   RoutingProfileType,
+  ThinkingMode,
+  ThinkingPolicy,
 } from '@lingshu/shared';
 import { adminFetch } from '../api-client';
 
-export interface AdminProviderPresetDto {
-  readonly id: string;
-  readonly serviceType: ModelType;
+export interface UnifiedVendorDomainDefaultDto {
+  readonly defaultProtocol: ModelWireProtocol;
+  readonly allowedProtocols: readonly ModelWireProtocol[];
+  readonly defaultBaseUrl: string;
+  readonly credentialMode: 'primary' | 'aliyun_ak_sk';
+  readonly supportsDiscovery: boolean;
+}
+
+export interface UnifiedVendorSpecDto {
   readonly preset: ModelProviderPreset;
   readonly displayName: string;
-  readonly defaultProtocol: ModelWireProtocol;
-  readonly defaultBaseUrl: string;
   readonly defaultProviderCode: string;
+  readonly domains: Partial<Record<ModelType, UnifiedVendorDomainDefaultDto>>;
+}
+
+export type UnifiedVendorCatalogDto = Record<ModelProviderPreset, UnifiedVendorSpecDto>;
+
+export interface ProviderDomainOverrideInputDto {
+  readonly protocol?: ModelWireProtocol;
+  readonly baseUrl?: string;
+  readonly apiKey?: string;
+  readonly clearCredential?: boolean;
+  readonly customHeaders?: Record<string, string>;
+}
+
+export interface SafeProviderDomainOverrideDto {
+  readonly protocol?: ModelWireProtocol;
+  readonly baseUrl?: string;
+  readonly apiKeyMask?: string;
+  readonly hasIndependentCredential: boolean;
+  readonly customHeaders?: Record<string, string>;
 }
 
 export interface AdminGatewayReadinessDto {
@@ -62,8 +93,10 @@ export interface AdminModelProviderDto {
   readonly providerCode: string;
   readonly displayName: string;
   readonly preset: ModelProviderPreset;
-  readonly protocol: ModelWireProtocol;
-  readonly baseUrl: string;
+  readonly customProtocol: ModelWireProtocol | null;
+  readonly customBaseUrl: string | null;
+  readonly capabilityOverrides: Partial<Record<ModelType, SafeProviderDomainOverrideDto>>;
+  readonly hasCapabilityOverrides: boolean;
   readonly apiKeyMask: string;
   readonly customHeaders: Record<string, string>;
   readonly defaultTimeoutMs: number;
@@ -72,6 +105,7 @@ export interface AdminModelProviderDto {
   readonly lastProbeStatus: string | null;
   readonly lastProbeLatencyMs: number | null;
   readonly modelCount: number;
+  readonly modelCountByType: Partial<Record<ModelType, number>>;
   readonly unpricedModelCount?: number;
   readonly createdAt: string;
   readonly updatedAt: string;
@@ -82,13 +116,20 @@ export interface AdminModelAssetDto {
   readonly providerId: string;
   readonly providerCode: string;
   readonly providerName: string;
+  readonly preset: ModelProviderPreset;
   readonly protocol: ModelWireProtocol;
+  readonly protocolOverride: ModelWireProtocol | null;
   readonly modelKey: string;
   readonly providerModelId: string;
   readonly modelSlug: string;
   readonly displayName: string;
   readonly modelType: ModelType;
   readonly capabilities: readonly ModelCapability[];
+  readonly thinkingMode: ThinkingMode;
+  readonly capabilitySource: CapabilitySource;
+  readonly lockedFields: readonly ModelLockedField[];
+  readonly lastProbedAt: string | null;
+  readonly probeEvidence: ModelProbeEvidenceJson | null;
   readonly configJson: ModelConfigJson;
   readonly status: ModelEntityStatus;
   readonly meterStatus: 'ACTIVE' | 'DRAFT' | 'DISABLED' | 'UNPRICED';
@@ -111,6 +152,11 @@ export interface AdminRoutingProfileDto {
   readonly ownerModule: string;
   readonly triggerDescription: string;
   readonly requiredCapabilities: readonly ModelCapability[];
+  readonly proRequiredCapabilities: readonly ModelCapability[];
+  readonly modalityPolicyJson: ModalityPolicyJson | null;
+  readonly thinkingPolicy: ThinkingPolicy;
+  readonly effectiveCapabilities?: EffectiveProfileCapabilities;
+  readonly unpricedModelKeys?: readonly string[];
   readonly routingMode: RoutingMode;
   readonly fixedChainJson: readonly string[];
   readonly fastChainJson: readonly string[];
@@ -223,14 +269,68 @@ export interface AdminInvocationDetailDto extends AdminInvocationSummaryDto {
   readonly bodyPurgedAt: string | null;
 }
 
-export interface DiscoveredModelItemDto {
+export interface DiscoveredUnifiedModelDto {
   readonly providerModelId: string;
   readonly suggestedSlug: string;
   readonly suggestedDisplayName: string;
-  readonly inferredModelType: ModelType;
-  readonly inferredCapabilities: readonly ModelCapability[];
+  readonly modelType: ModelType;
+  readonly effectiveProtocol: ModelWireProtocol;
+  readonly capabilities: readonly ModelCapability[];
+  readonly thinkingMode: ThinkingMode;
+  readonly capabilitySource: CapabilitySource;
   readonly defaultConfigJson: ModelConfigJson;
-  readonly alreadyImported: boolean;
+  readonly isCredentialMissing: boolean;
+  readonly alreadyMounted: boolean;
+  readonly mountedModelId: string | null;
+  readonly mountedModelKey: string | null;
+  readonly lockedFields: readonly ModelLockedField[];
+  readonly lastProbedAt: string | null;
+  readonly probeEvidence: ModelProbeEvidenceJson | null;
+}
+
+export interface DiscoverUnifiedResultDto {
+  readonly catalogStatus: {
+    readonly state: 'SYNCED' | 'DEGRADED';
+    readonly syncedAt?: string;
+    readonly message?: string;
+  };
+  readonly domains: ReadonlyArray<{
+    readonly domain: ModelType;
+    readonly ok: boolean;
+    readonly modelCount: number;
+    readonly message?: string;
+  }>;
+  readonly models: readonly DiscoveredUnifiedModelDto[];
+}
+
+export interface RecommendedProfileDto {
+  readonly profileKey: string;
+  readonly displayName: string;
+  readonly isUnboundColdStart: boolean;
+  readonly matchedModelKeys: readonly string[];
+  readonly suggestedChain: 'fixed' | 'fast' | 'pro';
+}
+
+export type ProbeCapabilityItem = 'tool_use' | 'structured' | 'vision' | 'thinking_toggle' | 'audio_in';
+
+export interface ProbeCapabilitiesResultItemDto {
+  readonly providerModelId: string;
+  readonly modelAssetId: string | null;
+  readonly results: Partial<
+    Record<
+      ProbeCapabilityItem,
+      {
+        readonly status: 'supported' | 'unsupported' | 'error';
+        readonly errorReason?: string;
+        readonly thinkingModeDetected?: ThinkingMode;
+      }
+    >
+  >;
+  readonly updatedAsset: boolean;
+  readonly capabilities?: readonly ModelCapability[];
+  readonly thinkingMode?: ThinkingMode;
+  readonly capabilitySource?: CapabilitySource;
+  readonly writebackBlockedByProfiles?: readonly AssetImpactItem[];
 }
 
 export interface ModelPresetSpecDto {
@@ -469,8 +569,20 @@ export const adminModelGatewayApi = {
     return adminFetch<AdminInvocationDetailDto>(`/api/v1/admin/model-gateway/invocations/${encodeURIComponent(id)}`);
   },
 
-  listPresets() {
-    return adminFetch<readonly AdminProviderPresetDto[]>('/api/v1/admin/model-gateway/presets');
+  getVendorCatalog() {
+    return adminFetch<UnifiedVendorCatalogDto>('/api/v1/admin/model-gateway/vendors/catalog');
+  },
+
+  refreshOpenCatalog() {
+    return adminFetch<{
+      state: 'SYNCED' | 'DEGRADED';
+      syncedAt?: string;
+      modelCount: number;
+      message?: string;
+    }>('/api/v1/admin/model-gateway/open-catalog/refresh', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
   },
 
   listProviders() {
@@ -479,14 +591,15 @@ export const adminModelGatewayApi = {
 
   probeProviderDraft(body: {
     preset: ModelProviderPreset;
-    protocol: ModelWireProtocol;
-    baseUrl: string;
+    customProtocol?: ModelWireProtocol;
+    customBaseUrl?: string;
     apiKey?: string;
-    reuseCredentialFromProviderId?: string;
+    capabilityOverrides?: Partial<Record<ModelType, ProviderDomainOverrideInputDto>>;
+    probeDomain?: ModelType;
     customHeaders?: Record<string, string>;
     defaultTimeoutMs?: number;
   }) {
-    return adminFetch<{ ok: boolean; latencyMs: number; errorReason?: string }>(
+    return adminFetch<{ ok: boolean; latencyMs: number; errorReason?: string; domain?: ModelType | null }>(
       '/api/v1/admin/model-gateway/providers/probe-draft',
       { method: 'POST', body: JSON.stringify(body) },
     );
@@ -496,10 +609,10 @@ export const adminModelGatewayApi = {
     providerCode: string;
     displayName: string;
     preset: ModelProviderPreset;
-    protocol: ModelWireProtocol;
-    baseUrl: string;
+    customProtocol?: ModelWireProtocol;
+    customBaseUrl?: string;
     apiKey?: string;
-    reuseCredentialFromProviderId?: string;
+    capabilityOverrides?: Partial<Record<ModelType, ProviderDomainOverrideInputDto>>;
     verifiedProbeLatencyMs?: number;
     customHeaders?: Record<string, string>;
     defaultTimeoutMs?: number;
@@ -514,59 +627,89 @@ export const adminModelGatewayApi = {
     id: string,
     body: {
       displayName?: string;
-      protocol?: ModelWireProtocol;
-      baseUrl?: string;
+      customProtocol?: ModelWireProtocol;
+      customBaseUrl?: string;
       apiKey?: string;
+      capabilityOverrides?: Partial<Record<ModelType, ProviderDomainOverrideInputDto>>;
       customHeaders?: Record<string, string>;
+      defaultTimeoutMs?: number;
       status?: ModelEntityStatus;
+      removeFromBackupChains?: boolean;
     },
   ) {
-    return adminFetch<AdminModelProviderDto>(`/api/v1/admin/model-gateway/providers/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      body: JSON.stringify(body),
-    });
-  },
-
-  deleteProvider(id: string) {
-    return adminFetch<{ deleted: boolean }>(`/api/v1/admin/model-gateway/providers/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-    });
-  },
-
-  probeProvider(id: string) {
-    return adminFetch<{ ok: boolean; latencyMs: number; errorReason?: string }>(
-      `/api/v1/admin/model-gateway/providers/${encodeURIComponent(id)}/probe`,
-      { method: 'POST', body: JSON.stringify({}) },
+    return adminFetch<AdminModelProviderDto & { removedFromProfileKeys?: readonly string[] }>(
+      `/api/v1/admin/model-gateway/providers/${encodeURIComponent(id)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      },
     );
   },
 
-  discoverVendorModels(id: string) {
-    return adminFetch<{
-      supported: boolean;
-      reasonCode?: string;
-      message?: string;
-      models: readonly DiscoveredModelItemDto[];
-    }>(`/api/v1/admin/model-gateway/providers/${encodeURIComponent(id)}/discover-models`, {
-      method: 'POST',
-      body: JSON.stringify({}),
-    });
+  deleteProvider(id: string, options?: { removeFromBackupChains?: boolean }) {
+    const suffix = options?.removeFromBackupChains ? '?removeFromBackupChains=true' : '';
+    return adminFetch<{ deleted: boolean; removedFromProfileKeys?: readonly string[] }>(
+      `/api/v1/admin/model-gateway/providers/${encodeURIComponent(id)}${suffix}`,
+      { method: 'DELETE' },
+    );
   },
 
-  importVendorModels(
+  probeProvider(id: string, probeDomain?: ModelType) {
+    return adminFetch<{ ok: boolean; latencyMs: number; errorReason?: string; domain?: ModelType | null }>(
+      `/api/v1/admin/model-gateway/providers/${encodeURIComponent(id)}/probe`,
+      { method: 'POST', body: JSON.stringify(probeDomain ? { probeDomain } : {}) },
+    );
+  },
+
+  discoverProviderModels(id: string, domain: ModelType | 'all' = 'all') {
+    const suffix = domain && domain !== 'all' ? `?domain=${encodeURIComponent(domain)}` : '';
+    return adminFetch<DiscoverUnifiedResultDto>(
+      `/api/v1/admin/model-gateway/providers/${encodeURIComponent(id)}/discover${suffix}`,
+    );
+  },
+
+  probeCapabilities(
+    id: string,
+    targets: ReadonlyArray<{
+      providerModelId: string;
+      modelAssetId?: string;
+      protocolOverride?: ModelWireProtocol;
+      capabilitiesToProbe?: readonly ProbeCapabilityItem[];
+    }>,
+  ) {
+    return adminFetch<{ items: readonly ProbeCapabilitiesResultItemDto[] }>(
+      `/api/v1/admin/model-gateway/providers/${encodeURIComponent(id)}/probe-capabilities`,
+      { method: 'POST', body: JSON.stringify({ targets }) },
+    );
+  },
+
+  importDiscoveredModels(
     id: string,
     models: ReadonlyArray<{
       providerModelId: string;
       modelSlug?: string;
       displayName?: string;
       modelType: ModelType;
+      protocolOverride?: ModelWireProtocol | null;
       capabilities: readonly ModelCapability[];
+      thinkingMode?: ThinkingMode;
+      capabilitySource?: CapabilitySource;
       configJson?: Record<string, unknown>;
+      syncMetadataOnly?: boolean;
     }>,
   ) {
-    return adminFetch<{ importedCount: number; skippedCount: number; importedKeys: readonly string[] }>(
-      `/api/v1/admin/model-gateway/providers/${encodeURIComponent(id)}/import-models`,
-      { method: 'POST', body: JSON.stringify({ models }) },
-    );
+    return adminFetch<{
+      importedCount: number;
+      syncedCount: number;
+      skippedCount: number;
+      importedKeys: readonly string[];
+      imported: readonly AdminModelAssetDto[];
+      synced: readonly AdminModelAssetDto[];
+      recommendedProfiles: readonly RecommendedProfileDto[];
+    }>(`/api/v1/admin/model-gateway/providers/${encodeURIComponent(id)}/models/import`, {
+      method: 'POST',
+      body: JSON.stringify({ models }),
+    });
   },
 
   listModels(params?: {
@@ -590,7 +733,9 @@ export const adminModelGatewayApi = {
     modelSlug?: string;
     displayName: string;
     modelType: ModelType;
+    protocolOverride?: ModelWireProtocol | null;
     capabilities: readonly ModelCapability[];
+    thinkingMode?: ThinkingMode;
     configJson?: Record<string, unknown>;
   }) {
     return adminFetch<AdminModelAssetDto>('/api/v1/admin/model-gateway/models', {
@@ -603,15 +748,30 @@ export const adminModelGatewayApi = {
     id: string,
     body: {
       displayName?: string;
+      protocolOverride?: ModelWireProtocol | null;
       capabilities?: readonly ModelCapability[];
+      thinkingMode?: ThinkingMode;
       configJson?: Record<string, unknown>;
+      unlockFields?: readonly ModelLockedField[];
       status?: ModelEntityStatus;
+      removeFromBackupChains?: boolean;
     },
   ) {
-    return adminFetch<AdminModelAssetDto>(`/api/v1/admin/model-gateway/models/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      body: JSON.stringify(body),
-    });
+    return adminFetch<AdminModelAssetDto & { removedFromProfileKeys?: readonly string[] }>(
+      `/api/v1/admin/model-gateway/models/${encodeURIComponent(id)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      },
+    );
+  },
+
+  deleteModel(id: string, options?: { removeFromBackupChains?: boolean }) {
+    const suffix = options?.removeFromBackupChains ? '?removeFromBackupChains=true' : '';
+    return adminFetch<{ deleted: boolean; removedFromProfileKeys?: readonly string[] }>(
+      `/api/v1/admin/model-gateway/models/${encodeURIComponent(id)}${suffix}`,
+      { method: 'DELETE' },
+    );
   },
 
   listProfiles() {
@@ -619,17 +779,60 @@ export const adminModelGatewayApi = {
   },
 
   createProfile(body: Record<string, unknown>) {
-    return adminFetch<{ profile: AdminRoutingProfileDto; warnings: readonly string[] }>(
-      '/api/v1/admin/model-gateway/profiles',
-      { method: 'POST', body: JSON.stringify(body) },
-    );
+    return adminFetch<{
+      profile: AdminRoutingProfileDto;
+      effectiveCapabilities?: EffectiveProfileCapabilities;
+      unpricedModelKeys?: readonly string[];
+      warnings: readonly string[];
+    }>('/api/v1/admin/model-gateway/profiles', { method: 'POST', body: JSON.stringify(body) });
   },
 
   updateProfile(profileKey: string, body: Record<string, unknown>) {
-    return adminFetch<{ profile: AdminRoutingProfileDto; warnings: readonly string[] }>(
-      `/api/v1/admin/model-gateway/profiles/${encodeURIComponent(profileKey)}`,
-      { method: 'PATCH', body: JSON.stringify(body) },
-    );
+    return adminFetch<{
+      profile: AdminRoutingProfileDto;
+      effectiveCapabilities?: EffectiveProfileCapabilities;
+      unpricedModelKeys?: readonly string[];
+      warnings: readonly string[];
+    }>(`/api/v1/admin/model-gateway/profiles/${encodeURIComponent(profileKey)}`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    });
+  },
+
+  updateProfileStatus(profileKey: string, status: ModelEntityStatus) {
+    return adminFetch<{
+      profile: AdminRoutingProfileDto;
+      unpricedModelKeys?: readonly string[];
+    }>(`/api/v1/admin/model-gateway/profiles/${encodeURIComponent(profileKey)}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    });
+  },
+
+  playgroundChat(body: {
+    target: ModelTarget;
+    prompt: string;
+    systemPrompt?: string;
+    temperature?: number;
+    maxOutputTokens?: number;
+    enableThinking?: boolean;
+    reasoningEffort?: 'low' | 'medium' | 'high';
+    attachments?: ReadonlyArray<{
+      type: 'image' | 'audio' | 'video' | 'file';
+      dataUrlOrUrl: string;
+      mimeType: string;
+      fileName?: string;
+    }>;
+  }) {
+    return adminFetch<{
+      text: string;
+      reasoningText?: string;
+      meta: PlaygroundCallMetaDto & { thinkingApplied?: 'on' | 'off' | 'inherit'; ttftMs?: number; costCnyMicros?: number };
+      billingSummary?: PlaygroundBillingSummaryDto;
+    }>('/api/v1/admin/model-gateway/playground/chat', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
   },
 
   deleteProfile(profileKey: string) {
