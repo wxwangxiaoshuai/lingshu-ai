@@ -1,11 +1,16 @@
 import { checkAgentAccess, type PlanAgentAccessPolicy } from '@lingshu/billing';
 import type { FileQueryPort } from '@lingshu/core-domains/file';
 import {
+  agentEventRepository,
+  agentRunRepository,
   agentSessionRepository,
+  agentThreadRepository,
+  agentTurnRepository,
   canReadAgentSession,
   canWriteAgentSession,
   capabilityAuthRequestRepository,
   hitlApprovalRepository,
+  toLingshuSessionEvent,
   withTenantTransaction,
   type AgentSessionRow,
   type HitlApprovalRow,
@@ -13,8 +18,9 @@ import {
 } from '@lingshu/db';
 import {
   buildImmediateSessionTitle,
-  decodeSessionArchiveZstd,
+  isSpilledPayloadRef,
   projectDisplayMessages,
+  type LingshuSessionEvent,
   type PresetResolverPort,
 } from '@lingshu/agent-runtime';
 import type { RedisHandle } from '@lingshu/redis';
@@ -22,18 +28,17 @@ import {
   AGENT_KERNEL_INVARIANTS,
   AppError,
   IdFactory,
-  RedisKeys,
   type AgentRunId,
   type AgentSessionDetailDto,
   type AgentSessionDto,
   type AgentSessionStatus,
   type AgentSessionVisibility,
-  type FileId,
   type HitlEditDiff,
   type PlanCode,
   type ProjectedSessionMessage,
   type SessionId,
   type TenantContext,
+  type ThreadIntakePolicy,
 } from '@lingshu/shared';
 import { resolveAgentDisplayNames, type AgentDisplayNameLookup } from './agent-projection.helpers.js';
 
@@ -60,7 +65,7 @@ function toSessionDto(
     visibilityScope: row.visibilityScope,
     spawnSource: row.spawnSource,
     eventCount: row.eventCount,
-    archiveVersion: row.archiveVersion,
+    lastEventSeq: row.lastEventSeq,
     lastRunId: row.lastRunId,
     lastActiveAt: row.lastActiveAt.toISOString(),
     archivedAt: row.archivedAt ? row.archivedAt.toISOString() : null,
@@ -196,6 +201,7 @@ export function createMerchantAgentSessionOperations(deps: {
         readonly title?: string;
         readonly visibilityScope?: AgentSessionVisibility;
         readonly agentCode?: string;
+        readonly intakePolicy?: ThreadIntakePolicy;
       },
     ): Promise<AgentSessionDto> {
       const agentCode = input.agentCode ?? AGENT_KERNEL_INVARIANTS.DEFAULT_AGENT_CODE;
@@ -254,8 +260,8 @@ export function createMerchantAgentSessionOperations(deps: {
         : null;
 
       const sessionId = IdFactory.session();
-      const row = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-        agentSessionRepository.create(tx, ctx.tenantId, {
+      const row = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const created = await agentSessionRepository.create(tx, ctx.tenantId, {
           id: sessionId,
           storeId: ctx.storeId ?? null,
           createdBy: ctx.userId,
@@ -265,8 +271,16 @@ export function createMerchantAgentSessionOperations(deps: {
           titleSource: input.title ? 'USER_RENAMED' : 'TRUNCATED',
           visibilityScope: input.visibilityScope ?? 'PRIVATE',
           spawnSource: 'USER_CHAT',
-        }),
-      );
+        });
+        // D5：建会话同步创建主 Thread
+        await agentThreadRepository.createPrimaryIfAbsent(tx, ctx.tenantId, {
+          sessionId,
+          agentCode,
+          presetVersion,
+          intakePolicy: input.intakePolicy,
+        });
+        return created;
+      });
       return toSessionDto(row, { tempHireRequired, canWrite: true });
     },
 
@@ -314,15 +328,20 @@ export function createMerchantAgentSessionOperations(deps: {
           };
         },
       );
-      const activeKeys = sliced.map((r) => RedisKeys.agentSessionActive(ctx.tenantId, r.id as SessionId));
-      const activeValues = activeKeys.length > 0 ? await deps.redis.mget(...activeKeys) : [];
       const actor = actorOf(ctx);
+      const activeFlags = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) =>
+        Promise.all(
+          sliced.map((r) =>
+            agentTurnRepository.findActiveBySession(tx, ctx.tenantId, r.id as SessionId).then(Boolean),
+          ),
+        ),
+      );
       return {
         items: sliced.map((r, idx) =>
           toSessionDto(r, {
             lookup,
             canWrite: canWriteAgentSession(r, actor),
-            hasActiveRun: Boolean(activeValues[idx]),
+            hasActiveRun: activeFlags[idx] ?? false,
             hasPendingApproval: pendingSessionSet.has(r.id),
           }),
         ),
@@ -333,24 +352,33 @@ export function createMerchantAgentSessionOperations(deps: {
 
     async getSessionDetail(ctx: TenantContext, sessionId: SessionId): Promise<AgentSessionDetailDto> {
       const row = await requireReadableSession(ctx, sessionId);
-      const [activeRunRaw, rawMessages, authRequests, sessionApprovals] = await Promise.all([
-        deps.redis.get(RedisKeys.agentSessionActive(ctx.tenantId, sessionId)),
-        (async (): Promise<ProjectedSessionMessage[]> => {
-          if (!row.archiveFileId) return [];
-          const { buffer } = await deps.fileQueryPort.getObjectBuffer(
-            ctx.tenantId,
-            row.archiveFileId as FileId,
-          );
-          const decoded = await decodeSessionArchiveZstd(buffer);
-          return projectDisplayMessages(decoded.events);
-        })(),
-        withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-          capabilityAuthRequestRepository.listBySession(tx, ctx.tenantId, sessionId),
-        ).catch(() => []),
-        withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-          hitlApprovalRepository.listBySession(tx, ctx.tenantId, sessionId),
-        ).catch(() => []),
-      ]);
+      // D5：在线会话详情直读 PG agent_events（零 COS 在线读取依赖），仅遇 __spilled 指针按需从 993 回读
+      const { eventRows, activeTurn, latestRuns, authRequests, sessionApprovals } = await withTenantTransaction(
+        deps.db,
+        ctx.tenantId,
+        async (tx) => {
+          const [evts, actTurn, runs, auths, approvals] = await Promise.all([
+            agentEventRepository.listBySessionAfterSeq(tx, ctx.tenantId, sessionId, 0),
+            agentTurnRepository.findActiveBySession(tx, ctx.tenantId, sessionId),
+            agentRunRepository.listBySession(tx, ctx.tenantId, sessionId, 1),
+            capabilityAuthRequestRepository.listBySession(tx, ctx.tenantId, sessionId).catch(() => []),
+            hitlApprovalRepository.listBySession(tx, ctx.tenantId, sessionId).catch(() => []),
+          ]);
+          return { eventRows: evts, activeTurn: actTurn, latestRuns: runs, authRequests: auths, sessionApprovals: approvals };
+        },
+      );
+
+      const resolvedEvents: LingshuSessionEvent[] = [];
+      for (const evtRow of eventRows) {
+        const view = toLingshuSessionEvent(evtRow);
+        const data = isSpilledPayloadRef(view.data)
+          ? (JSON.parse((await deps.fileQueryPort.getObjectBuffer(ctx.tenantId, view.data.fileId)).buffer.toString('utf8')) as Record<string, unknown>)
+          : view.data;
+        resolvedEvents.push({ ...view, type: view.type as LingshuSessionEvent['type'], data });
+      }
+      const rawMessages = projectDisplayMessages(resolvedEvents);
+      const runningRun = latestRuns[0]?.status === 'RUNNING' ? (latestRuns[0].id as AgentRunId) : null;
+      const activeRunId = activeTurn ? (runningRun ?? (row.lastRunId as AgentRunId | null)) : null;
 
       const lookup = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
         resolveAgentDisplayNames(deps.db, tx, ctx.tenantId, {
@@ -371,10 +399,10 @@ export function createMerchantAgentSessionOperations(deps: {
         ...toSessionDto(row, {
           lookup,
           canWrite: canWriteAgentSession(row, actorOf(ctx)),
-          hasActiveRun: Boolean(activeRunRaw),
+          hasActiveRun: Boolean(activeTurn),
           hasPendingApproval,
         }),
-        activeRunId: (activeRunRaw as AgentRunId | null) ?? null,
+        activeRunId,
         messages,
       };
     },
@@ -422,8 +450,10 @@ export function createMerchantAgentSessionOperations(deps: {
 
     async deleteSession(ctx: TenantContext, sessionId: SessionId): Promise<{ readonly deleted: true }> {
       await requireWritableSession(ctx, sessionId);
-      const activeRun = await deps.redis.get(RedisKeys.agentSessionActive(ctx.tenantId, sessionId));
-      if (activeRun) {
+      const activeTurn = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+        agentTurnRepository.findActiveBySession(tx, ctx.tenantId, sessionId),
+      );
+      if (activeTurn) {
         throw AppError.of({
           code: 'AGENT_SESSION_BUSY',
           httpStatus: 409,

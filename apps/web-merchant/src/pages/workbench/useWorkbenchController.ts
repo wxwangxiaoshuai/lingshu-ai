@@ -441,11 +441,12 @@ export function useWorkbenchController(opts: {
           idempotencyKey: makeClientKey('msg'),
         });
 
-        if (receipt.mode === 'QUEUED') {
-          toast.info(`上一轮正在执行，已自动排队接力（第 ${receipt.queuePosition} 位）`);
-          if (!streaming) subscribeRun(targetSessionId, receipt.activeRunId);
-        } else {
-          subscribeRun(targetSessionId, receipt.runId);
+        if (receipt.coalesced) {
+          toast.info(`消息已合并到当前待处理任务（共 ${receipt.segmentCount} 条片段）`);
+        }
+        // D8：963 仅做类型编译最小适配，完整 Session 双轨 SSE 切换归属 961
+        if (!streaming) {
+          subscribeRun(targetSessionId, receipt.turnId as unknown as AgentRunId);
         }
         void loadSessions();
       } catch (err) {

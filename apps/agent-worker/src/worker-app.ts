@@ -45,10 +45,12 @@ import {
   createDbSkillCatalogAdapter,
   createDbTempHireGateAdapter,
   createDualChannelOutputPipeline,
+  createModelRecoveryAdapter,
   createModelRuntimeLlmAdapter,
+  createPgDurableStore,
+  createPgReadOnlyArchiveStore,
   createPgTenantProfileAdapter,
   createRedisAgentCoordinator,
-  createSessionPgCosStore,
   createSessionReplayQueryAdapter,
   createToolPlane,
   executeForkSandboxRun,
@@ -70,9 +72,8 @@ import { createInFlightRegistry } from './in-flight-registry.js';
 import {
   startAgentWorkerInternalServer,
   type AgentWorkerInternalServer,
-  type RunDispatchPayload,
 } from './internal-server.js';
-import { createAgentRunScheduler } from './run-scheduler.js';
+import { createTurnPoller } from './turn-poller.js';
 import { loadWorkerPlanAgentPolicy, loadWorkerTempHireUnitPoints } from './plan-policy.js';
 
 export interface BuildAgentWorkerAppOptions {
@@ -96,8 +97,9 @@ export interface AgentWorkerApp {
   readonly logger: Logger;
   readonly launcher: AgentSessionLauncherPort;
   readonly port: number;
+  readonly workerId: string;
   isReady(): Promise<boolean>;
-  dispatchPayload(payload: RunDispatchPayload): void;
+  triggerPoll(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -202,7 +204,9 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     getPlanAgentPolicy: (planCode) => loadWorkerPlanAgentPolicy(dbHandle.db, planCode),
     getTempHireUnitPoints: () => loadWorkerTempHireUnitPoints(dbHandle.db),
   });
-  const sessionStore = createSessionPgCosStore({ db: dbHandle.db, fileService, fileQueryPort, coordinator, logger });
+  const durableStore = createPgDurableStore({ db: dbHandle.db, fileService, fileQueryPort, logger });
+  const sessionStore = createPgReadOnlyArchiveStore({ db: dbHandle.db, fileQueryPort });
+  const llmRecovery = createModelRecoveryAdapter({ db: dbHandle.db, logger });
 
   const allowLocalhostDev = process.env.CAPABILITY_ALLOW_LOCALHOST_DEV === 'true';
   const capabilityFetch = createSsrfSafeFetch({ allowLocalhostDev });
@@ -247,6 +251,7 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     complianceGuard,
     fileQueryPort,
     sessionStore,
+    durableStore,
     coordinator,
     toolPlane,
     capabilityProvider: runtimeBridge.capabilityProvider,
@@ -262,17 +267,20 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
   const replayQuery = createSessionReplayQueryAdapter({ db: dbHandle.db, fileQueryPort });
   const llmPort = createModelRuntimeLlmAdapter(opts.modelRuntime);
 
-  const inFlight = createInFlightRegistry(opts.env.AGENT_WORKER_MAX_INFLIGHT);
-  const scheduler = createAgentRunScheduler({
+  const inFlight = createInFlightRegistry(opts.env.AGENT_WORKER_MAX_CONCURRENCY);
+  const poller = createTurnPoller({
     env: opts.env,
     db: dbHandle.db,
     pubsub: pubsubHandle.client,
     coordinator,
+    durableStore,
+    llmRecovery,
+    toolPlane,
     executor,
     inFlight,
-    creditQueryPort: opts.creditQueryPort,
     logger,
   });
+  await poller.start();
 
   async function isReady(): Promise<boolean> {
     if (!inFlight.canAccept()) return false;
@@ -288,9 +296,7 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     port: opts.env.AGENT_WORKER_PORT,
     internalToken: opts.env.AGENT_INTERNAL_TOKEN,
     isReady,
-    canAccept: () => inFlight.canAccept(),
     inFlightCount: () => inFlight.count(),
-    onDispatch: scheduler.scheduleRun,
     onFork: (forkPayload) =>
       executeForkSandboxRun(
         {
@@ -319,9 +325,11 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     logger,
     launcher: executor.launcher,
     port: internalServer.port,
+    workerId: poller.workerId,
     isReady,
-    dispatchPayload: scheduler.scheduleRun,
+    triggerPoll: poller.triggerDrain,
     async close() {
+      await poller.stop();
       await inFlight.beginGracefulDrain(opts.env.AGENT_SHUTDOWN_GRACE_MS);
       await internalServer.close();
       await pubsubHandle.close();

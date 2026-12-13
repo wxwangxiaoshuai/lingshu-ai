@@ -225,6 +225,8 @@ export const modelInvocationLogs = pgTable(
     jevEngineTier: text('jev_engine_tier').$type<JevEngineTier | null>(),
     redactedRequestBody: text('redacted_request_body'),
     redactedResponseBody: text('redacted_response_body'),
+    requestPayloadJson: jsonb('request_payload_json').$type<Record<string, unknown> | null>(),
+    responsePayloadJson: jsonb('response_payload_json').$type<Record<string, unknown> | null>(),
     bodyEncryptionKeyId: text('body_encryption_key_id'),
     bodyPurgedAt: timestamp('body_purged_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -232,6 +234,7 @@ export const modelInvocationLogs = pgTable(
   (t) => [
     index('idx_minv_created_at').on(t.createdAt),
     index('idx_minv_tenant_created').on(t.tenantId, t.createdAt),
+    index('idx_minv_tenant_idem').on(t.tenantId, t.idempotencyKey),
     index('idx_minv_model_created').on(t.modelKey, t.createdAt),
     index('idx_minv_profile_created').on(t.profileKey, t.createdAt),
     index('idx_minv_trace_id').on(t.traceId),

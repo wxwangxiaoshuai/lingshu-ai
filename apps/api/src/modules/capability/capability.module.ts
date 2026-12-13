@@ -13,8 +13,9 @@ import { createRedisAgentCoordinator, type AuthResumeContext } from '@lingshu/ag
 import type { MeteringService, PricingService } from '@lingshu/core-domains/catalog-pricing';
 import type { CreditQueryPort } from '@lingshu/core-domains/credit';
 import {
-  agentRunRepository,
   agentSessionRepository,
+  agentThreadRepository,
+  agentTurnRepository,
   withTenantTransaction,
   type LingShuDb,
 } from '@lingshu/db';
@@ -116,7 +117,7 @@ export function createCapabilityModule(deps: {
       );
       if (!session) throw AppError.notFound('授权来源会话不存在');
       const policy = resolveHarnessRunPolicy({});
-      const { ctx, sessionId, resumeRunId } = payload;
+      const { ctx, sessionId } = payload;
       const storeId = (session.storeId ?? ctx.storeId ?? undefined) as StoreId | undefined;
       const idempotencyKey = `auth_resume:${payload.authRequestId}`;
       const authResumeContext: AuthResumeContext = {
@@ -128,58 +129,32 @@ export function createCapabilityModule(deps: {
         toolArgs: payload.toolArgs,
         checkpointRef: payload.checkpointRef as AuthResumeContext['checkpointRef'],
       };
-      await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-        agentRunRepository.create(tx, ctx.tenantId, {
-          id: resumeRunId, sessionId, storeId: storeId ?? null,
-          triggeredBy: ctx.userId, traceId: ctx.traceId, idempotencyKey,
+      // D4：OAuth 恢复切至 PG agent_turns 排队 + Wake 信号（零 HTTP 推送与零 Redis 排队）
+      const receipt = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const thread = await agentThreadRepository.lockOrCreatePrimaryForUpdate(tx, ctx.tenantId, {
+          sessionId,
           agentCode: payload.agentCode,
-          presetVersion: session.presetVersion,
-          resumedFromAuthRequestId: payload.authRequestId,
-          thinkingMode: policy.thinkingMode,
-          outputComplianceMode: policy.outputComplianceMode,
-          maxSteps: policy.maxSteps, maxRunCredits: policy.maxRunCredits,
-        }),
-      );
-      try {
-        // 回调可能早于原 Run 释放写锁。经同一队列交接，才能安全写入续跑归档。
-        const dispatch = await coordinator.acquireOrEnqueue({
-          tenantId: ctx.tenantId, sessionId, candidateRunId: resumeRunId, policy: 'QUEUE_COALESCE',
-          payload: {
-            kind: 'AUTH_RESUME', resumeRunId, authResumeContext, idempotencyKey,
-            triggeredBy: ctx.userId, traceId: ctx.traceId, role: ctx.role,
-            content: '', fileIds: [], thinkingMode: policy.thinkingMode,
-            enqueuedAtIso: new Date().toISOString(), presetVersion: session.presetVersion ?? undefined,
+          presetVersion: session.presetVersion ?? null,
+        });
+        return agentTurnRepository.intakeMessage(tx, ctx.tenantId, {
+          sessionId,
+          thread,
+          triggeredBy: ctx.userId,
+          actorRole: ctx.role,
+          storeId: storeId ?? null,
+          traceId: ctx.traceId,
+          clientRequestId: idempotencyKey,
+          content: '',
+          fileIds: [],
+          executionOptions: {
+            thinkingMode: policy.thinkingMode,
+            ...(ctx.entitlements ? { entitlements: ctx.entitlements } : {}),
+            policy,
           },
+          resumePayload: { authResumeContext },
         });
-        if (dispatch.outcome === 'QUEUED' || dispatch.outcome === 'QUEUED_DUPLICATE') return;
-        if (dispatch.outcome !== 'DISPATCH') throw AppError.conflict('当前对话队列已满，请稍后继续任务');
-        const acquired = await coordinator.acquireConcurrencySlot({
-          tenantId: ctx.tenantId, runId: resumeRunId,
-          limit: ctx.entitlements?.cloudConcurrencyLimit ?? AGENT_KERNEL_INVARIANTS.DEFAULT_CONCURRENCY_FALLBACK,
-        });
-        if (!acquired) throw AppError.conflict('当前并行任务过多，请稍后继续任务');
-        await deps.workerClient.dispatchRun({
-          runId: resumeRunId, sessionId, tenantId: ctx.tenantId, storeId,
-          userId: ctx.userId, role: ctx.role, traceId: ctx.traceId,
-          agentCode: payload.agentCode, presetVersion: session.presetVersion ?? undefined,
-          userText: '', fileIds: [], authResumeContext, policy,
-          ...(ctx.entitlements ? { entitlements: ctx.entitlements } : {}),
-        });
-      } catch (error) {
-        await Promise.all([
-          coordinator.releaseLockIfOwner(ctx.tenantId, sessionId, resumeRunId),
-          coordinator.releaseConcurrencySlot(ctx.tenantId, resumeRunId),
-        ]);
-        await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-          agentRunRepository.completeRun(tx, ctx.tenantId, resumeRunId, {
-            status: 'FAILED', turnEndReason: 'INTERNAL_ERROR', errorCode: 'AGENT_WORKER_UNAVAILABLE',
-            stepCount: 0, totalDurationMs: 0, toolCallCount: 0, toolSuccessCount: 0, toolErrorCount: 0,
-            toolTotalMs: 0, inputTokens: 0, outputTokens: 0, cacheHitTokens: 0, cacheHitRateBps: 0,
-            consumedCredits: 0, wastedCredits: 0, wastedCreditRatioBps: 0,
-          }),
-        );
-        throw error;
-      }
+      });
+      await coordinator.publishTurnWake(receipt.turnId).catch(() => {});
     },
   });
 

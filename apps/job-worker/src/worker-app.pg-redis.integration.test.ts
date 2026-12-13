@@ -207,9 +207,10 @@ describe('apps/job-worker 真 PG+Redis 端到端集成测试', () => {
     await waitForJobCompleted(app, slowJob.jobId);
   });
 
-  it('全部 9 个 Wave 1 守护任务均可通过 BullMQ 在真实 PG+Redis 下成功执行', async () => {
+  it('全部守护任务（含 Wave 1 与 963 冷归档）均可通过 BullMQ 在真实 PG+Redis 下成功执行', async () => {
     const jobNames = Object.values(MAINTENANCE_JOB_NAMES);
-    expect(jobNames).toHaveLength(9);
+    expect(jobNames.length).toBeGreaterThanOrEqual(9);
+    expect(jobNames).toContain(MAINTENANCE_JOB_NAMES.AGENT_COLD_ARCHIVE);
 
     for (const jobName of jobNames) {
       const triggered = await app.queueRegistry.triggerMaintenanceJob(jobName, {

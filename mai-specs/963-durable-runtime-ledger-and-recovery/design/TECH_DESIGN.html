@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Durable Agent Runtime 持久内核与崩溃自动接管（L1+L2）技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#sec-arch">设计原则与整体架构</a>
+        <a href="#sec-db">五层数据模型</a>
+        <a href="#sec-flow">核心数据流</a>
+        <a href="#sec-modules">模块职责与契约</a>
+        <a href="#sec-code">变更清单与核心代码</a>
+        <a href="#sec-summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">Durable Agent Runtime 持久内核、Agent 执行账本与崩溃自动接管（L1+L2）</h1>
+          <p class="hero-lead">以 PostgreSQL 16 作为唯一热状态真源，落地五层执行身份模型、三表原子提交、PG 租约拉取与 FencingToken 防脑裂、5 步确定性崩溃恢复及 4 级副作用核实矩阵，彻底清理在线 COS 静默降级与 HTTP 推送排队旧债。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 640 240" width="100%" role="img" aria-label="Durable Agent Runtime L1+L2 架构总览">
+              <rect x="16" y="20" width="144" height="72" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.8" />
+              <text x="88" y="48" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">apps/api 受理层</text>
+              <text x="88" y="68" text-anchor="middle" font-size="11" fill="var(--doc-muted)">985预检 · 幂等 · 防抖合并</text>
+
+              <rect x="208" y="14" width="224" height="148" rx="12" fill="none" stroke="var(--doc-brand)" stroke-width="2" />
+              <text x="320" y="38" text-anchor="middle" font-size="13" font-weight="700" fill="var(--doc-brand)">PostgreSQL 16 热真源 (SSOT)</text>
+              <rect x="224" y="50" width="192" height="28" rx="6" fill="none" stroke="var(--doc-border)" stroke-width="1.2" />
+              <text x="320" y="68" text-anchor="middle" font-size="11" fill="var(--doc-text)">Sessions → Threads → Turns → Runs</text>
+              <rect x="224" y="86" width="192" height="28" rx="6" fill="none" stroke="var(--doc-border)" stroke-width="1.2" />
+              <text x="320" y="104" text-anchor="middle" font-size="11" fill="var(--doc-text)">agent_events + agent_ledger_entries</text>
+              <rect x="224" y="122" width="192" height="28" rx="6" fill="none" stroke="var(--doc-border)" stroke-width="1.2" />
+              <text x="320" y="140" text-anchor="middle" font-size="11" fill="var(--doc-text)">agent_thread_states (CAS 白板)</text>
+
+              <rect x="480" y="20" width="144" height="72" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.8" />
+              <text x="552" y="48" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">agent-worker</text>
+              <text x="552" y="68" text-anchor="middle" font-size="11" fill="var(--doc-muted)">SKIP LOCKED · Fencing</text>
+
+              <rect x="16" y="176" width="196" height="48" rx="8" fill="none" stroke="var(--doc-border)" stroke-width="1.4" stroke-dasharray="4 3" />
+              <text x="114" y="198" text-anchor="middle" font-size="11" font-weight="600" fill="var(--doc-text)">Redis Pub/Sub 唤醒提示</text>
+              <text x="114" y="214" text-anchor="middle" font-size="10" fill="var(--doc-muted)">丢消息由 2.5s PG 轮询兜底</text>
+
+              <rect x="240" y="176" width="184" height="48" rx="8" fill="none" stroke="var(--doc-border)" stroke-width="1.4" />
+              <text x="332" y="198" text-anchor="middle" font-size="11" font-weight="600" fill="var(--doc-text)">腾讯云 COS (993)</text>
+              <text x="332" y="214" text-anchor="middle" font-size="10" fill="var(--doc-muted)">&gt;64KB Spill + 异步冷备份</text>
+
+              <rect x="448" y="176" width="176" height="48" rx="8" fill="none" stroke="var(--doc-border)" stroke-width="1.4" />
+              <text x="536" y="198" text-anchor="middle" font-size="11" font-weight="600" fill="var(--doc-text)">job-worker 守护</text>
+              <text x="536" y="214" text-anchor="middle" font-size="10" fill="var(--doc-muted)">孤立 Run 收口 · 30m 冷归档</text>
+
+              <path d="M160 56 L206 56" stroke="var(--doc-brand)" stroke-width="1.6" fill="none" />
+              <path d="M432 56 L478 56" stroke="var(--doc-brand)" stroke-width="1.6" fill="none" />
+              <path d="M320 162 L320 174" stroke="var(--doc-border)" stroke-width="1.4" fill="none" />
+              <path d="M424 200 L446 200" stroke="var(--doc-border)" stroke-width="1.4" fill="none" />
+            </svg>
+          </div>
+          <figcaption>L1 持久状态层 + L2 租约拉取与崩溃恢复底座拓扑</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="sec-arch">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>PG 唯一热真源，冷热彻底物理隔离</strong>：在线读取、检查点提交与崩溃恢复 100% 走 PostgreSQL 16；COS 仅服务于 <code>&gt;64KB</code> 大 Payload 同步 Spill（失败显式抛错回滚）与静默 ≥ 30 分钟/终态会话的异步冷归档（失败告警下周期重试，零在线影响）。</li>
+            <li><strong>事务外 I/O + 三表原子提交</strong>：LLM 调用、工具执行、985 积分预检与 64KB COS Spill 严格在数据库事务外完成；里程碑落盘时在同一 <code>withTenantTransaction</code> 内原子校验 <code>lease_fencing_token</code> 并提交 <code>agent_events</code> + <code>agent_ledger_entries</code> + <code>agent_thread_states</code> + <code>agent_sessions.last_event_seq</code>。</li>
+            <li><strong>零兼容包袱直达目标态</strong>：彻底删除 <code>session-pg-cos.adapter.ts</code> 在线降级、<code>POST /internal/runs/dispatch</code> HTTP 推送与停机转派、Redis 临时 <code>COALESCE_NEXT</code> 排队队列；保留 <code>/internal/runs/fork</code> 供 Dry-Run 沙箱使用。</li>
+            <li><strong>四重多租户隔离与逻辑外键</strong>：所有新表及升级表均带 <code>tenant_id</code>、零物理外键（逻辑外键全建复合索引）、<code>FORCE RLS</code> 与全表全列中文 <code>COMMENT</code>；跨租户抢占/巡检走 <code>PlatformTx</code>（<code>*Platform</code>），租户写业务走 <code>TenantTx</code> + 显式必填 <code>tenantId</code>。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>L1+L2 跨进程模块边界与单向依赖关系</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>flowchart TB
+    accTitle: L1+L2 跨进程模块边界与单向依赖关系
+    subgraph API["apps/api 控制面"]
+        MSG["POST /sessions/:id/messages\n(985预检 + 幂等 + 防抖)"]
+        HITL["HITL / OAuth 恢复入口\n(写入 Resume Turn)"]
+        SESS["GET /sessions/:id\n(直读 PG agent_events)"]
+    end
+    subgraph PG["PostgreSQL 16 热状态 SSOT"]
+        T1["agent_sessions / agent_threads"]
+        T2["agent_turns (队列 + 租约 + Fencing)"]
+        T3["agent_events + agent_ledger_entries + agent_thread_states"]
+        T4["agent_runs (4维观测)"]
+    end
+    subgraph WORKER["apps/agent-worker 执行面"]
+        POLL["TurnPoller (SKIP LOCKED + 10s续租)"]
+        RECOV["TurnRecoveryEngine (5步恢复 + 4级矩阵)"]
+        LOOP["AgentRuntimeEngine (三表原子提交)"]
+    end
+    subgraph JOB["apps/job-worker 周期守护"]
+        SWEEP["孤立 Run 收口"]
+        COLD["COS 异步冷归档"]
+    end
+    REDIS["Redis Pub/Sub 唤醒提示"]
+    COS["腾讯云 COS (993 文件中心)"]
+
+    MSG --> T2
+    HITL --> T2
+    SESS --> T3
+    MSG --> REDIS
+    REDIS --> POLL
+    POLL --> T2
+    POLL --> RECOV --> LOOP
+    LOOP --> T3
+    LOOP -.->|"&gt;64KB 事务外 Spill"| COS
+    SWEEP --> T4
+    COLD --> T3
+    COLD --> COS
+    COLD --> T1</pre></details>
+          </figure>
+        </section>
+
+        <section id="sec-db">
+          <h2><span data-icon="database" aria-hidden="true"></span>五层数据模型与索引约束</h2>
+          <p>迁移脚本 <code>0022_durable_agent_runtime_core.sql</code> 先清空存量运行时表（<code>hitl_approvals</code>、<code>agent_runs</code>、<code>agent_sessions</code>），严格保留 <code>agent_presets</code>、<code>agent_preset_versions</code>、<code>agent_skills</code>、<code>tenant_agent_memories</code> 资产配置表，随后升级 3 张表（<code>agent_sessions</code>、<code>agent_runs</code>、<code>model_invocation_logs</code> 明文结构化请求/结果与幂等索引）并新增 5 张核心表。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>五层执行身份模型与三表原子持久化 ER 关系（全部逻辑外键，无物理 FK DDL）</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>erDiagram
+    accTitle: Durable Agent Runtime 五层执行身份模型 ER 图
+    agent_sessions ||--o{ agent_threads : "session_id (逻辑关联)"
+    agent_threads ||--o{ agent_turns : "thread_id (队列与防抖)"
+    agent_turns ||--o{ agent_runs : "turn_id (单次尝试观测)"
+    agent_sessions ||--o{ agent_events : "session_id + seq (单调WAL)"
+    agent_turns ||--o{ agent_ledger_entries : "turn_id (统一执行账本)"
+    agent_threads ||--o{ agent_thread_states : "thread_id + namespace (CAS白板)"
+
+    agent_sessions {
+        text id PK "会话ID ses_*"
+        text tenant_id "租户ID (FORCE RLS)"
+        int last_event_seq "PG公共时间线单调游标"
+        text cold_archive_file_id "COS异步冷归档文件ID"
+        int cold_archived_seq "已冷归档最大seq"
+    }
+    agent_threads {
+        text id PK "分支ID athr_*"
+        text tenant_id "租户ID"
+        text session_id "所属会话ID"
+        text parent_thread_id "父分支ID(主Thread为空)"
+        int depth "委派深度 0..2"
+        text agent_code "数字员工编码"
+        int state_schema_version "兼容接管版本号"
+        jsonb intake_policy_json "工作台直通/私域防抖策略"
+        text status "ACTIVE/COMPLETED/ARCHIVED"
+    }
+    agent_turns {
+        text id PK "任务ID atrn_*"
+        text tenant_id "租户ID"
+        text thread_id "所属分支ID"
+        text client_request_id UK "同Thread幂等受理键"
+        bigint queue_order UK "同Thread严格FIFO序"
+        timestamptz scheduled_at "防抖与调度生效时间"
+        jsonb input_segments_json "合并消息片段(上限10条/8000字)"
+        boolean coalesce_sealed "防抖封口标记"
+        text status "8态状态机"
+        text lease_owner "当前租约WorkerID"
+        timestamptz lease_expires_at "租约过期时间(30s TTL)"
+        bigint lease_fencing_token "单调递增防脑裂令牌"
+        int retry_count "崩溃接管次数"
+        int max_retries "毒丸上限(默认3)"
+    }
+    agent_runs {
+        text id PK "尝试ID arun_*"
+        text tenant_id "租户ID"
+        text thread_id "所属分支ID"
+        text turn_id "所属Turn ID"
+        text status "RUNNING/COMPLETED/ABORTED/FAILED"
+        int consumed_credits "实耗积分(整数)"
+    }
+    agent_events {
+        text id PK "事件ID aevt_*"
+        text tenant_id "租户ID"
+        text session_id "所属会话ID"
+        int seq UK "会话内严格单调递增"
+        text turn_id "所属Turn ID"
+        text event_type "事件类型"
+        jsonb payload_json "正文或>64KB COS Spill指针"
+    }
+    agent_ledger_entries {
+        text id PK "执行ID aldg_* (executionId)"
+        text tenant_id "租户ID"
+        text turn_id "所属Turn ID"
+        int step_seq "步骤序号"
+        text entry_kind "LLM_STEP/TOOL_CALL/WAIT_SIGNAL/DELEGATION/COMPACTION"
+        text idempotency_key UK "租户内全局幂等键"
+        text status "7态(含NEEDS_RECONCILE)"
+        text recovery_policy "4级副作用恢复策略"
+        text billing_hold_id "985积分预冻结ID"
+        int applied_at_event_seq "回填至agent_events的seq"
+    }
+    agent_thread_states {
+        text id PK "白板ID atst_*"
+        text tenant_id "租户ID"
+        text thread_id "所属分支ID"
+        text namespace UK "业务命名空间"
+        int revision "CAS乐观锁版本号"
+        jsonb state_json "抗Compaction结构化进度"
+    }</pre></details>
+          </figure>
+        </section>
+
+        <section id="sec-flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>核心数据流与失败恢复路径</h2>
+          <h3>里程碑三表原子提交与 64KB COS Spill</h3>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>事务外 COS Spill + 单事务 Fencing 校验与三表原子提交时序</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>sequenceDiagram
+    accTitle: 里程碑三表原子提交与 64KB COS Spill 时序
+    participant Engine as AgentRuntimeEngine
+    participant Spill as PayloadSpillGuard (事务外)
+    participant COS as 993 FileService / COS
+    participant PG as PostgreSQL (TenantTx)
+
+    Engine-&gt;&gt;Spill: 检查 events/ledger payload UTF-8 字节长度
+    alt 超过 64KB (65536 bytes)
+        Spill-&gt;&gt;COS: ingestServerStream(agent/payload_spill)
+        alt COS 不可用或超时
+            COS--&gt;&gt;Spill: Error
+            Spill--&gt;&gt;Engine: 抛出异常中止步骤 (零静默降级、零 PG 写入)
+        else COS 成功
+            COS--&gt;&gt;Spill: fileId
+            Spill--&gt;&gt;Engine: 替换为 __spilled 指针
+        end
+    end
+    Engine-&gt;&gt;PG: BEGIN withTenantTransaction(tenantId)
+    PG-&gt;&gt;PG: 1. FOR SHARE 校验 agent_turns.lease_fencing_token
+    alt Fencing 失配
+        PG--&gt;&gt;Engine: ROLLBACK + AGENT_TURN_FENCING_LOST (旧 Worker 立即中止)
+    end
+    PG-&gt;&gt;PG: 2. 原子递增 agent_sessions.last_event_seq 并批量写入 agent_events
+    PG-&gt;&gt;PG: 3. 更新 agent_ledger_entries 与 applied_at_event_seq
+    opt 携带 ThreadState 变更
+        PG-&gt;&gt;PG: 4. CAS 更新 agent_thread_states WHERE revision = expectedRevision
+    end
+    PG--&gt;&gt;Engine: COMMIT</pre></details>
+          </figure>
+
+          <h3>崩溃接管与 5 步确定性恢复</h3>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>兼容 Worker 抢占过期租约后的 5 步确定性恢复与 4 级副作用处置</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>flowchart TD
+    accTitle: 兼容 Worker 崩溃接管 5 步确定性恢复流程
+    A["Worker 强杀 / 租约 30s 过期"] --&gt; B["兼容 Worker SKIP LOCKED 抢占"]
+    B --&gt; C{"retry_count &gt;= max_retries (3)?"}
+    C --&gt;|"是 (毒丸)"| C1["置 FAILED (TURN_MAX_RETRIES_EXCEEDED)"]
+    C --&gt;|"否"| D["retry_count+1, fencing_token+1, 新建 Run"]
+    D --&gt; E["步骤1: 从最近 compaction/summary 后加载 PG events + 全部账本"]
+    E --&gt; F["步骤2: 收口已 COMPLETED 未落事件的账本 (零重复调模型)"]
+    F --&gt; G{"步骤3: 处置在途 DISPATCHED 账本"}
+    G --&gt;|"LLM_STEP"| H1["查 model_invocation_logs 明文 response_payload_json: 已成精准还原 / 未成释未结算Hold重算"]
+    G --&gt;|"L1 SAFE_RETRY"| H2["自动安全重放"]
+    G --&gt;|"L2 IDEMPOTENT_REPLAY"| H3["沿用原 executionId 与 billing_hold_id 重放/查单"]
+    G --&gt;|"L3 VERIFY_BEFORE_RETRY"| H4["先调 verifyHandler: 已成取回/运行中等/未收重发/失联降L4"]
+    G --&gt;|"L4 MANUAL_RECONCILE"| H5["标 NEEDS_RECONCILE, 留原 Hold, 严禁重发"]
+    H1 --&gt; I{"步骤4: 存在 WAITING / NEEDS_RECONCILE / PAUSED / CANCELLING?"}
+    H2 --&gt; I
+    H3 --&gt; I
+    H4 --&gt; I
+    H5 --&gt; I
+    I --&gt;|"是"| I1["Turn 落对应挂起态并释放租约与槽位"]
+    I --&gt;|"否"| I2{"步骤4.5: 检查尾部 assistant 消息 toolCalls"}
+    I2 --&gt;|"空 toolCalls"| I3["纯文本已落盘: 直接收敛 Turn COMPLETED (零多余LLM)"]
+    I2 --&gt;|"存在未完成 pending toolCalls"| I4["先补齐执行剩余工具并落账本与事件"]
+    I4 --&gt; J["步骤5: 从 lastStepSeq + 1 无缝续跑"]
+    I2 --&gt;|"本步工具已全部收敛"| J</pre></details>
+          </figure>
+        </section>
+
+        <section id="sec-modules">
+          <h2><span data-icon="module" aria-hidden="true"></span>模块职责与关键契约</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>模块</th>
+                  <th>核心职责与关键符号</th>
+                  <th>不变量与权限/幂等约束</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>packages/shared</code></td>
+                  <td>新增 5 个 Branded ID（<code>athr_</code>/<code>atrn_</code>/<code>aevt_</code>/<code>aldg_</code>/<code>atst_</code>）、6 组 L1+L2 枚举、<code>AGENT_DURABLE_INVARIANTS</code>、目标态 <code>SendMessageReceiptDto</code>、<code>AGENT_COLD_ARCHIVE</code> 任务名</td>
+                  <td>所有枚举与常量单一事实来源；阈值 <code>65536B</code>、租约 <code>30s/10s</code>、防抖 <code>2500ms/6000ms/10条/8000字</code> 统一钉死</td>
+                </tr>
+                <tr>
+                  <td><code>packages/db</code></td>
+                  <td><code>0021</code> 迁移（含 <code>model_invocation_logs</code> 明文 JSONB 与 <code>idx_minv_tenant_idem</code>）+ 5 个新仓储 + 升级 <code>agent-session</code> / <code>agent-run</code> / <code>model-runtime</code></td>
+                  <td>跨租户抢占/归档严格 <code>PlatformTx + *Platform</code> + Drizzle <code>sql</code> 参数化；防抖条件更新防并发丢消息；<code>event_count = last_event_seq</code> 同步维护；零物理外键</td>
+                </tr>
+                <tr>
+                  <td><code>packages/agent-runtime</code> &amp; <code>packages/model-runtime</code></td>
+                  <td><code>pg-durable-store.adapter.ts</code>、<code>turn-recovery.ts</code>（含尾部 pending <code>toolCalls</code> 补齐与纯文本直接收口）、<code>ToolPlane</code> <code>onBeforeExecute</code> 织入点与 <code>executionId</code> 计费幂等键；<code>model-runtime</code> 明文直存用户输入与模型结果</td>
+                  <td>注册期写工具缺省或错配 <code>SAFE_RETRY</code> 直接 Fail-Fast；步骤 ⑧ Hold 后、步骤 ⑨ Execute 前落 <code>TOOL_CALL(DISPATCHED)</code>；<code>headless-launcher.ts</code> 同步切 PG Turn 受理</td>
+                </tr>
+                <tr>
+                  <td><code>apps/agent-worker</code></td>
+                  <td><code>turn-poller.ts</code>（Redis 唤醒 + 2.5s PG 轮询兜底 + <code>FOR UPDATE SKIP LOCKED</code> + 10s 心跳续租）；<code>internal-server.ts</code> 删除 <code>/internal/runs/dispatch</code></td>
+                  <td>续租失败立即 <code>abort('LEASE_FENCED')</code>；保留 <code>/internal/runs/fork</code> 供 Dry-Run 沙箱</td>
+                </tr>
+                <tr>
+                  <td><code>apps/api</code></td>
+                  <td><code>agent.service.ts</code> 最前置 985 预检 + 幂等 + 防抖合并落 <code>agent_turns</code>；<code>agent-session.service.ts</code> 直读 PG <code>agent_events</code>；HITL/OAuth 恢复切 PG Turn</td>
+                  <td>欠费/冻结在落库前立即拒绝；<code>agent_threads</code> <code>FOR UPDATE</code> 串行化防抖合并；删除 <code>workerClient.dispatchRun</code></td>
+                </tr>
+                <tr>
+                  <td><code>apps/job-worker</code></td>
+                  <td>改造 <code>agent-zombie-sweep.ts</code> 仅收口孤立 Run；新增 <code>agent-cold-archive.handler.ts</code> 异步 Zstd 冷归档至 COS（经 <code>toLingshuSessionEvent</code> 映射并原样保留 Spill 指针）</td>
+                  <td>不抢杀可接管的过期 Turn；COS 不可用仅告警重试，绝不影响在线热状态</td>
+                </tr>
+                <tr>
+                  <td><code>apps/web-merchant</code></td>
+                  <td>最小类型编译适配：对齐 <code>SendMessageReceiptDto</code> 与移除 <code>archiveVersion</code>（<code>agent-api.ts</code> / <code>useWorkbenchController.ts</code> / <code>workbench.test.tsx</code>）</td>
+                  <td>不改动任何 UI 组件、视觉样式、Token 或 DOM 结构，保障全仓 <code>typecheck</code> 通过</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件清单与核心代码示意</h2>
+          <pre><code class="language-diff">! packages/shared/src/{ids,agent,errors,tenant,jobs,index}.ts   # 新增 L1+L2 Branded ID、枚举、常量、目标态回执与冷归档任务名
++ packages/db/migrations/0022_durable_agent_runtime_core.sql    # 清理历史运行表、升级3表(含model_invocation_logs明文JSONB与索引)、新增5表与FORCE RLS
+! packages/db/src/schema/{agent,model-runtime}.ts               # 同步五层 Drizzle Schema 与 model_invocation_logs 明文字段
++ packages/db/src/repositories/agent-{thread,turn,event,ledger,thread-state}.repo.ts  # 租约抢占、防抖条件更新、三表原子写、CAS白板
+! packages/db/src/repositories/{agent-session,agent-run,model-runtime}.repo*.ts  # 挂入 threadId/turnId、冷归档候选、孤立Run与幂等明文查证
+! packages/model-runtime/src/core/{stream,runtime,modality}-pipeline.ts  # 明文直存用户输入与模型结果(含toolCalls)，不脱敏
++ packages/agent-runtime/src/core/{durable-types,turn-recovery}.ts      # 持久化端口契约与 5 步恢复(含尾部 pending toolCalls 收敛)
++ packages/agent-runtime/src/adapters/{pg-durable-store,model-recovery}.adapter.ts  # 三表原子提交、64KB Spill 与 LLM 明文恢复
+! packages/agent-runtime/src/core/{types,tool-plane,engine,step-loop,step-loop-tools,compaction}.ts  # 账本记账、onBeforeExecute 织入与 executionId 幂等键
+! packages/agent-runtime/src/adapters/headless-launcher.ts      # 同步切 PG Turn 受理 + Wake 信号
+- packages/agent-runtime/src/adapters/session-pg-cos.adapter.ts # 删除在线 COS 静默降级适配器
+- packages/agent-runtime/src/coordination/coalesce.ts           # 删除 Redis 临时排队合并脚本
++ apps/agent-worker/src/turn-poller.ts                          # Redis 唤醒 + PG SKIP LOCKED 租约拉取 + 10s 续租 + fencing 幂等键
+! apps/agent-worker/src/{worker-app,internal-server,config/env}.ts  # 删除 /internal/runs/dispatch，保留 /internal/runs/fork
+- apps/agent-worker/src/run-scheduler.ts                        # 删除旧 HTTP 推送与停机转派调度器
+! apps/api/src/modules/agent/{agent,agent-session,agent-hitl}.service.ts  # 985前置预检+PG防抖受理+详情直读PG+HITL切PG Turn
+! apps/api/src/modules/agent/{agent-worker.client,merchant-agent.routes}.ts  # 删除 dispatchRun，返回新目标态回执
+! apps/api/src/modules/capability/capability.module.ts          # OAuth 恢复切 PG Turn 排队
+! apps/web-merchant/src/{api/agent-api.ts,pages/workbench/useWorkbenchController.ts,pages/workbench/workbench.test.tsx}  # 最小类型编译适配(零UI改动)
++ apps/job-worker/src/handlers/agent-cold-archive.handler.ts    # 静默≥30m/终态会话异步 Zstd 冷归档至 COS
+! apps/job-worker/src/handlers/agent-zombie-sweep.ts            # 仅收口孤立 RUNNING Run，不干扰崩溃接管</code></pre>
+
+          <div data-tabs>
+            <div data-tab="拟议代码：租约抢占 (SKIP LOCKED)">
+              <pre><code class="language-sql">-- 拟议代码（packages/db/src/repositories/agent-turn.repo.ts · PlatformTx）
+SELECT t.*, th.agent_code, th.state_schema_version
+FROM agent_turns t
+INNER JOIN agent_threads th ON th.tenant_id = t.tenant_id AND th.id = t.thread_id
+WHERE (
+  (t.status = 'QUEUED' AND t.scheduled_at &lt;= $now)
+  OR (t.status = 'RUNNING' AND t.lease_expires_at &lt; $now)
+)
+  AND NOT EXISTS (
+    SELECT 1 FROM agent_turns prev
+    WHERE prev.tenant_id = t.tenant_id AND prev.thread_id = t.thread_id
+      AND prev.queue_order &lt; t.queue_order
+      AND prev.status IN ('QUEUED', 'RUNNING', 'WAITING', 'PAUSED', 'CANCELLING')
+  )
+ORDER BY CASE WHEN t.status = 'RUNNING' THEN 0 ELSE 1 END ASC, t.scheduled_at ASC, t.queue_order ASC
+LIMIT 1
+FOR UPDATE OF t SKIP LOCKED;
+-- 过期接管且 retry_count &gt;= max_retries -&gt; 直接置 FAILED(TURN_MAX_RETRIES_EXCEEDED)
+-- 否则原子更新 status='RUNNING', coalesce_sealed=true, lease_fencing_token=lease_fencing_token+1</code></pre>
+            </div>
+            <div data-tab="拟议代码：三表原子提交">
+              <pre><code class="language-typescript">// 拟议代码（packages/agent-runtime/src/adapters/pg-durable-store.adapter.ts）
+// 1. 事务外完成 &gt;64KB COS Spill（失败显式抛错，严禁静默降级）
+const preparedEvents = await spillEventsIfNeededOutsideTx(fileService, ctx, input.events);
+
+// 2. 单 PG 事务内：Fencing 校验 -&gt; Events -&gt; Ledger -&gt; ThreadState CAS
+return withTenantTransaction(db, ctx.tenantId, async (tx) =&gt; {
+  const fencedOk = await agentTurnRepository.assertFencingToken(tx, ctx.tenantId, {
+    turnId: input.turnId,
+    fencingToken: input.fencingToken,
+  });
+  if (!fencedOk) throw AppError.of({ code: 'AGENT_TURN_FENCING_LOST', httpStatus: 409, message: '租约已易主' });
+
+  const assignedSeqs = await agentEventRepository.appendEventsAtomic(tx, ctx.tenantId, {
+    sessionId: input.sessionId, threadId: input.threadId, turnId: input.turnId, runId: input.runId,
+    events: preparedEvents,
+  });
+  for (const mut of input.ledgerMutations) {
+    await agentLedgerRepository.applyMutation(tx, ctx.tenantId, mut);
+  }
+  for (const st of input.threadStateMutations ?? []) {
+    await agentThreadStateRepository.upsertCas(tx, ctx.tenantId, st); // Revision 冲突触发全事务回滚
+  }
+  return { assignedSeqs };
+});</code></pre>
+            </div>
+            <div data-tab="拟议代码：4 级副作用核实">
+              <pre><code class="language-typescript">// 拟议代码（packages/agent-runtime/src/core/turn-recovery.ts）
+if (policy === 'MANUAL_RECONCILE') {
+  // L4 铁律：严禁重发、严禁二次预冻结，保留原 billing_hold_id，账本标 NEEDS_RECONCILE
+  return markNeedsReconcile('TOOL_DECLARED_MANUAL_RECONCILE');
+}
+if (policy === 'VERIFY_BEFORE_RETRY') {
+  const res = await toolPlane.verifyExecution(ctx, { toolName, executionId, toolCallId, rawArgs, signal });
+  if (res.status === 'COMPLETED') return applyVerifiedResultAndCommitHold(res);
+  if (res.status === 'RUNNING') return markLedgerWaiting();
+  if (res.status === 'UNREACHABLE') return markNeedsReconcile(res.reason ?? 'VERIFY_TARGET_UNREACHABLE');
+  // NOT_FOUND -&gt; 落入安全重放
+}
+// L1 SAFE_RETRY / L2 IDEMPOTENT_REPLAY / L3 NOT_FOUND：复用原 executionId 与 existingBillingHoldId
+return executeAndCommitTool({ executionId: entry.id, existingBillingHoldId: entry.billingHoldId });</code></pre>
+            </div>
+          </div>
+          <p>更完整的 6 模块代码骨架与审查检查点见同目录 <a href="./CODE_DESIGN.md">CODE_DESIGN.md</a>。</p>
+        </section>
+
+        <section id="sec-summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案以 PostgreSQL 16 五层身份表与三表原子提交替换脆弱的在线 COS 归档，以 <code>FOR UPDATE SKIP LOCKED</code> + 单调 <code>lease_fencing_token</code> 取代单点 HTTP 推送与 Redis 临时队列，并通过统一执行账本与 4 级副作用核实矩阵保证崩溃接管期间零重复调模型、零二次预冻结、零不可逆写工具盲目重放。大 Payload Spill 阈值定稿为 64KB（事务外同步写入、失败即停），HITL/OAuth 恢复同步切至 PG Turn 排队以彻底清零双轨债务，为后续 962（L3）、961（L4）、960（L5）奠定稳固底座。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

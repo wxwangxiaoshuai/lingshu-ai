@@ -6,12 +6,13 @@ import {
   AgentSessionStatusSchema,
   AgentSessionVisibilitySchema,
   AgentThinkingModeSchema,
+  AgentThreadIdSchema,
   ApiResult,
   AppError,
   ConnectorIdSchema,
   FileIdSchema,
   SessionIdSchema,
-  SessionQueuePolicySchema,
+  ThreadIntakePolicySchema,
 } from '@lingshu/shared';
 import type { AuthGuards } from '../../plugins/auth-guard.js';
 import type { AgentSseStreamHub } from './agent-sse-hub.js';
@@ -22,6 +23,7 @@ const CreateSessionBodySchema = z.object({
   title: z.string().trim().min(1).max(100).optional(),
   visibilityScope: AgentSessionVisibilitySchema.optional(),
   agentCode: z.string().trim().min(1).max(64).optional(),
+  intakePolicy: ThreadIntakePolicySchema.optional(),
 });
 
 const ListSessionsQuerySchema = z.object({
@@ -42,16 +44,19 @@ const UpdateSessionBodySchema = z
   })
   .refine((v) => v.title !== undefined || v.visibilityScope !== undefined, '至少提供一项更新字段');
 
-const SendMessageBodySchema = z.object({
-  content: z.string().trim().min(1, '消息内容不能为空').max(20_000),
-  fileIds: z.array(FileIdSchema).max(10).optional(),
-  selectedConnectorIds: z.array(ConnectorIdSchema).max(20).optional(),
-  selectedSkillCodes: z.array(z.string().trim().min(1).max(64)).max(10).optional(),
-  a2uiAction: A2UIUserActionSchema.optional(),
-  thinkingMode: AgentThinkingModeSchema.optional(),
-  sessionQueuePolicy: SessionQueuePolicySchema.optional(),
-  idempotencyKey: z.string().trim().min(4, 'idempotencyKey 无效').max(128),
-});
+const SendMessageBodySchema = z
+  .object({
+    content: z.string().trim().min(1, '消息内容不能为空').max(20_000),
+    threadId: AgentThreadIdSchema.optional(),
+    fileIds: z.array(FileIdSchema).max(10).optional(),
+    selectedConnectorIds: z.array(ConnectorIdSchema).max(20).optional(),
+    selectedSkillCodes: z.array(z.string().trim().min(1).max(64)).max(10).optional(),
+    a2uiAction: A2UIUserActionSchema.optional(),
+    thinkingMode: AgentThinkingModeSchema.optional(),
+    clientRequestId: z.string().trim().min(4, 'clientRequestId 无效').max(128).optional(),
+    idempotencyKey: z.string().trim().min(4, 'idempotencyKey 无效').max(128).optional(),
+  })
+  .refine((v) => Boolean(v.clientRequestId || v.idempotencyKey), '必须提供 clientRequestId 或 idempotencyKey');
 
 function parseOrThrow<TOut, TDef extends z.ZodTypeDef, TIn>(
   schema: z.ZodType<TOut, TDef, TIn>,

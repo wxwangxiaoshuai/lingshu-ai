@@ -3,11 +3,14 @@ import {
   clampAgentToolTimeoutMs,
   PLATFORM_TENANT_ID,
   type A2UIV1Message,
+  type AgentLedgerEntryId,
   type AgentRunId,
   type HitlLevel,
+  type HoldId,
   type Logger,
   type SessionId,
   type TenantContext,
+  type ToolRecoveryPolicy,
 } from '@lingshu/shared';
 import type {
   HitlGatePort,
@@ -15,6 +18,7 @@ import type {
   ToolBillingGatePort,
 } from '../ports/extension-ports.js';
 import { spillToolResultIfNeeded } from './compaction.js';
+import type { ToolBeforeExecuteMeta, ToolVerifyResult } from './durable-types.js';
 import type { DryRunInterceptRecord, HitlCheckpointRef } from './hitl-types.js';
 import type {
   CoreToolDefinition,
@@ -166,21 +170,45 @@ function validateToolArgs(
   return { ok: true, data: (parsed.data ?? {}) as Record<string, unknown> };
 }
 
+/** 计算工具实际生效的崩溃恢复策略（写工具未显式配置或误配 SAFE_RETRY 视为非法） */
+export function resolveEffectiveRecoveryPolicy(spec: ToolSpec): ToolRecoveryPolicy {
+  if (spec.isWriteExternal) {
+    if (!spec.recoveryPolicy || spec.recoveryPolicy === 'SAFE_RETRY') {
+      throw new Error(
+        `[ToolPlane 门禁] 外部写工具 "${spec.name}" 必须显式声明非 SAFE_RETRY 的 recoveryPolicy（IDEMPOTENT_REPLAY / VERIFY_BEFORE_RETRY / MANUAL_RECONCILE）`,
+      );
+    }
+    return spec.recoveryPolicy;
+  }
+  return spec.recoveryPolicy ?? 'SAFE_RETRY';
+}
+
+function isFatalDurableError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const code = (err as { code?: unknown }).code;
+  return code === 'AGENT_TURN_FENCING_LOST' || code === 'AGENT_THREAD_STATE_CONFLICT';
+}
+
 /**
- * 10 步统一无状态 ToolPlane 治理管线（P0-1 / P0-2 / P0-3 / P1-1 / BR-09）：
+ * 10 步统一无状态 ToolPlane 治理管线（P0-1 / P0-2 / P0-3 / P1-1 / BR-09 / D6）：
  * ① 逾额只读预检最前置 → ② Dry-Run → ③ 入参校验（rawJsonSchema/Zod）→ ④ 非可代批 RBAC & 合规
  * → ⑤ Auth Pre-Check → ⑥ HITL（透传动态治理快照）→ ⑦ 可代批 RBAC
- * → ⑧ 985 Billing Hold → ⑨ 执行 + 401/失败退费 → ⑩ 结算实扣 + Spill
+ * → ⑧ 985 Billing Hold（恢复期复用 existingBillingHoldId）→ ⑧.5 onBeforeExecute 账本 DISPATCHED 落盘
+ * → ⑨ 执行 + 401/失败退费 → ⑩ 结算实扣 + Spill
  * 严禁将租户动态工具写入单例 toolMap，均通过每次调用的 dynamicTools 参数无状态传入。
  */
 export function createCoreToolPlane(deps: ToolPlaneDeps) {
+  // D6 注册期 Fail-Fast：写工具严禁缺省或声明为 SAFE_RETRY
+  for (const spec of deps.tools) {
+    resolveEffectiveRecoveryPolicy(spec);
+  }
   const toolMap = new Map<string, ToolSpec>(deps.tools.map((t) => [t.name, t]));
 
   function resolveSpec(toolName: string, dynamicTools?: ReadonlyMap<string, ToolSpec>): ToolSpec | undefined {
     return dynamicTools?.get(toolName) ?? toolMap.get(toolName);
   }
 
-  /** 公共执行尾链（步骤 ⑧ Hold → ⑨ Execute/401 退费挂起 → ⑩ Commit + Spill），供 executeTool 与 executeApprovedTool 复用 */
+  /** 公共执行尾链（步骤 ⑧ Hold → ⑧.5 onBeforeExecute → ⑨ Execute/401 退费挂起 → ⑩ Commit + Spill），供 executeTool 与 executeApprovedTool 复用 */
   async function executeWithBillingAndResilience(params: {
     readonly spec: ToolSpec;
     readonly ctx: TenantContext;
@@ -192,18 +220,30 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
     readonly dryRun?: boolean;
     readonly isHeadless?: boolean;
     readonly checkpointRef?: HitlCheckpointRef;
+    readonly executionId?: AgentLedgerEntryId;
+    readonly existingBillingHoldId?: HoldId;
+    readonly onBeforeExecute?: (meta: ToolBeforeExecuteMeta) => Promise<void>;
     readonly runSignal: AbortSignal;
     readonly startedAt: number;
   }): Promise<ToolExecutionOutcome> {
     const { spec, ctx, startedAt } = params;
-    let activeHoldId: string | null = null;
+    const effectiveRecoveryPolicy = spec.isWriteExternal
+      ? (spec.recoveryPolicy && spec.recoveryPolicy !== 'SAFE_RETRY' ? spec.recoveryPolicy : 'MANUAL_RECONCILE')
+      : (spec.recoveryPolicy ?? 'SAFE_RETRY');
+    const idemScope = params.executionId ?? `${params.runId ?? 'direct'}:${params.toolCallId}`;
+    const holdIdemKey = params.executionId ? `tool_hold:${params.executionId}` : `tool:${idemScope}`;
+    const commitIdemKey = `tool_commit:${idemScope}`;
+    const releaseIdemKey = `tool_release:${idemScope}`;
 
-    // ⑧ 985 原子预冻结 Hold（仅官方付费工具、非 Dry-Run、非平台租户）
-    if (spec.meterKey && !params.dryRun && ctx.tenantId !== PLATFORM_TENANT_ID && deps.toolBillingGate) {
+    let activeHoldId: string | null = params.existingBillingHoldId ?? null;
+    let createdFreshHold = false;
+
+    // ⑧ 985 原子预冻结 Hold（恢复期传入 existingBillingHoldId 则跳过，零二次预冻结）
+    if (!activeHoldId && spec.meterKey && !params.dryRun && ctx.tenantId !== PLATFORM_TENANT_ID && deps.toolBillingGate) {
       const hold = await deps.toolBillingGate.holdCredits({
         ctx,
         meterKey: spec.meterKey,
-        idempotencyKey: `tool:${params.runId ?? 'direct'}:${params.toolCallId}`,
+        idempotencyKey: holdIdemKey,
         connectorId: spec.connectorId ?? spec.name,
         rawToolName: spec.rawToolName ?? spec.name,
         toolName: spec.name,
@@ -212,6 +252,30 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
         return buildQuotaBlockedOutcome(startedAt, hold);
       }
       activeHoldId = hold.holdId || null;
+      createdFreshHold = Boolean(activeHoldId);
+    }
+
+    // ⑧.5 P0-3：在调用 spec.execute() 前同步落盘 TOOL_CALL(DISPATCHED, billingHoldId)
+    if (params.onBeforeExecute && params.executionId) {
+      try {
+        await params.onBeforeExecute({
+          executionId: params.executionId,
+          billingHoldId: (activeHoldId as HoldId | null) ?? null,
+          recoveryPolicy: effectiveRecoveryPolicy,
+        });
+      } catch (beforeErr) {
+        if (createdFreshHold && activeHoldId && deps.toolBillingGate) {
+          await deps.toolBillingGate
+            .releaseHold(ctx, {
+              holdId: activeHoldId,
+              idempotencyKey: releaseIdemKey,
+              reason: 'LEDGER_DISPATCH_ABORTED',
+              forceCancel: true,
+            })
+            .catch(() => {});
+        }
+        throw beforeErr;
+      }
     }
 
     const timeoutMs = clampAgentToolTimeoutMs(spec.timeoutMs);
@@ -225,7 +289,7 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
       if (activeHoldId && deps.toolBillingGate) {
         const settled = await deps.toolBillingGate.commitHold(ctx, {
           holdId: activeHoldId,
-          idempotencyKey: `tool_commit:${params.runId ?? 'direct'}:${params.toolCallId}`,
+          idempotencyKey: commitIdemKey,
         });
         chargedPoints = settled.chargedPoints;
       }
@@ -265,7 +329,7 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
         await deps.toolBillingGate
           .releaseHold(ctx, {
             holdId: activeHoldId,
-            idempotencyKey: `tool_release:${params.runId ?? 'direct'}:${params.toolCallId}`,
+            idempotencyKey: releaseIdemKey,
             reason: runtimeAuthErr ? 'RUNTIME_AUTH_REQUIRED' : 'TOOL_EXECUTION_FAILED',
             // P1-1：运行期 401 未产生外部成功调用，强制释放防止 985 409 拦截
             forceCancel: runtimeAuthErr ? true : undefined,
@@ -328,6 +392,55 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
       return toolMap.has(toolName);
     },
 
+    /** 解析工具的崩溃恢复策略（未找到默认保守降级 MANUAL_RECONCILE） */
+    getRecoveryPolicy(toolName: string, dynamicTools?: ReadonlyMap<string, ToolSpec>): ToolRecoveryPolicy {
+      const spec = resolveSpec(toolName, dynamicTools);
+      if (!spec) return 'MANUAL_RECONCILE';
+      return spec.isWriteExternal
+        ? (spec.recoveryPolicy && spec.recoveryPolicy !== 'SAFE_RETRY' ? spec.recoveryPolicy : 'MANUAL_RECONCILE')
+        : (spec.recoveryPolicy ?? 'SAFE_RETRY');
+    },
+
+    /** L3 VERIFY_BEFORE_RETRY：调用工具自定义核实接口（未实现/超时/异常降级 UNREACHABLE） */
+    async verifyExecution(
+      ctx: TenantContext,
+      input: {
+        readonly toolName: string;
+        readonly executionId: AgentLedgerEntryId;
+        readonly toolCallId: string;
+        readonly rawArgs: Record<string, unknown>;
+        readonly signal: AbortSignal;
+        readonly dynamicTools?: ReadonlyMap<string, ToolSpec>;
+      },
+    ): Promise<ToolVerifyResult> {
+      const spec = resolveSpec(input.toolName, input.dynamicTools);
+      if (!spec?.verifyHandler) {
+        return { status: 'UNREACHABLE', reason: 'TOOL_VERIFY_HANDLER_MISSING' };
+      }
+      try {
+        const timeoutMs = clampAgentToolTimeoutMs(spec.timeoutMs);
+        const combinedSignal = AbortSignal.any([input.signal, AbortSignal.timeout(timeoutMs)]);
+        return await spec.verifyHandler(ctx, {
+          executionId: input.executionId,
+          toolCallId: input.toolCallId,
+          rawArgs: input.rawArgs,
+          signal: combinedSignal,
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message.slice(0, 160) : 'VERIFY_HANDLER_ERROR';
+        return { status: 'UNREACHABLE', reason: msg };
+      }
+    },
+
+    /** L3 VERIFY=COMPLETED 时直接结算账本中保留的既有 billingHoldId */
+    async commitExistingHold(
+      ctx: TenantContext,
+      input: { readonly holdId: string; readonly idempotencyKey: string },
+    ): Promise<{ readonly chargedPoints: number }> {
+      if (!deps.toolBillingGate) return { chargedPoints: 0 };
+      return deps.toolBillingGate.commitHold(ctx, input);
+    },
+
     /** 判断某工具是否为潜在 L2/L3 HITL 候选（支持无状态动态工具表） */
     isPotentialHitlTool(
       toolName: string,
@@ -356,6 +469,9 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
       readonly dynamicTools?: ReadonlyMap<string, ToolSpec>;
       readonly hitlActionOverrides?: Readonly<Record<string, HitlLevel>>;
       readonly checkpointRef?: HitlCheckpointRef;
+      readonly executionId?: AgentLedgerEntryId;
+      readonly existingBillingHoldId?: HoldId;
+      readonly onBeforeExecute?: (meta: ToolBeforeExecuteMeta) => Promise<void>;
       readonly onDryRunIntercept?: (record: DryRunInterceptRecord) => void;
     }): Promise<ToolExecutionOutcome> {
       const startedAt = Date.now();
@@ -519,10 +635,14 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
           dryRun: input.dryRun,
           isHeadless: input.isHeadless,
           checkpointRef: enrichedCheckpointRef,
+          executionId: input.executionId,
+          existingBillingHoldId: input.existingBillingHoldId,
+          onBeforeExecute: input.onBeforeExecute,
           runSignal: input.runSignal,
           startedAt,
         });
       } catch (err) {
+        if (isFatalDurableError(err)) throw err;
         const durationMs = Date.now() - startedAt;
         const isTimeout = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
         const errorCode = isTimeout ? 'TOOL_TIMEOUT' : 'TOOL_EXECUTION_FAILED';
@@ -554,6 +674,9 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
       readonly isHeadless?: boolean;
       readonly dynamicTools?: ReadonlyMap<string, ToolSpec>;
       readonly checkpointRef?: HitlCheckpointRef;
+      readonly executionId?: AgentLedgerEntryId;
+      readonly existingBillingHoldId?: HoldId;
+      readonly onBeforeExecute?: (meta: ToolBeforeExecuteMeta) => Promise<void>;
     }): Promise<ToolExecutionOutcome> {
       const startedAt = Date.now();
       const spec = resolveSpec(input.toolName, input.dynamicTools);
@@ -610,10 +733,14 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
           args: validated.data,
           isHeadless: input.isHeadless,
           checkpointRef: input.checkpointRef,
+          executionId: input.executionId,
+          existingBillingHoldId: input.existingBillingHoldId,
+          onBeforeExecute: input.onBeforeExecute,
           runSignal: input.signal,
           startedAt,
         });
       } catch (err) {
+        if (isFatalDurableError(err)) throw err;
         const message = err instanceof Error ? err.message.slice(0, 200) : '审批后工具执行异常';
         return failOutcome(startedAt, 'TOOL_EXECUTION_FAILED', message, false);
       }

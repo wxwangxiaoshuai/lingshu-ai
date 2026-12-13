@@ -2,105 +2,14 @@ import { timingSafeEqual } from 'node:crypto';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import { z } from 'zod';
 import {
-  A2UIUserActionSchema,
-  AgentOutputComplianceModeSchema,
-  AgentRunIdSchema,
   AgentThinkingModeSchema,
-  ConnectorAuthRequestIdSchema,
-  FileIdSchema,
-  HitlApprovalIdSchema,
-  PlanCodeSchema,
   SessionIdSchema,
-  SessionQueuePolicySchema,
-  StoreIdSchema,
   TenantIdSchema,
   TraceIdSchema,
   UserIdSchema,
-  UserRoleSchema,
   type Logger,
 } from '@lingshu/shared';
 import type { ForkSandboxRunResult } from '@lingshu/agent-runtime';
-
-export const HitlResumeContextSchema = z.object({
-  approvalId: HitlApprovalIdSchema,
-  actionType: z.string().min(1),
-  decision: z.enum(['APPROVED', 'APPROVED_WITH_EDITS', 'REJECTED']),
-  toolName: z.string().min(1).optional(),
-  toolCallId: z.string().min(1).optional(),
-  selectedConnectorIds: z.array(z.string().min(1)).max(20).optional(),
-  connectorId: z.string().min(1).optional(),
-  rawToolName: z.string().min(1).optional(),
-  effectiveArgs: z.record(z.unknown()).optional(),
-  rejectionReason: z.string().max(2000).optional(),
-  requestedBy: z.string().min(1),
-  decidedBy: z.string().min(1),
-  decidedByRole: z.enum(['tenant_owner', 'store_manager', 'store_operator']),
-  originalUserText: z.string().optional(),
-  originalFileIds: z.array(FileIdSchema).optional(),
-});
-
-export const AuthResumeContextSchema = z.object({
-  authRequestId: ConnectorAuthRequestIdSchema,
-  connectorId: z.string().min(1),
-  toolCallId: z.string().min(1),
-  toolName: z.string().min(1),
-  rawToolName: z.string().min(1),
-  toolArgs: z.record(z.unknown()).default({}),
-  checkpointRef: z.record(z.unknown()).nullable().optional(),
-});
-
-export const RunDispatchPayloadSchema = z
-  .object({
-    runId: AgentRunIdSchema,
-    sessionId: SessionIdSchema,
-    tenantId: TenantIdSchema,
-    storeId: StoreIdSchema.optional(),
-    userId: UserIdSchema,
-    role: UserRoleSchema,
-    traceId: TraceIdSchema,
-    agentCode: z.string().min(1).default('orchestrator'),
-    presetVersion: z.number().int().positive().optional(),
-    userText: z.string(),
-    fileIds: z.array(FileIdSchema).default([]),
-    selectedConnectorIds: z.array(z.string().min(1)).max(20).optional(),
-    selectedSkillCodes: z.array(z.string().trim().min(1).max(64)).max(10).optional(),
-    a2uiAction: A2UIUserActionSchema.optional(),
-    resumeContext: HitlResumeContextSchema.optional(),
-    authResumeContext: AuthResumeContextSchema.optional(),
-    entitlements: z
-      .object({
-        planCode: PlanCodeSchema.optional(),
-        cloudConcurrencyLimit: z.number().int().positive().optional(),
-        canExecuteActiveAiTasks: z.boolean().optional(),
-        allowTempHire: z.boolean().optional(),
-        enabledAgents: z.array(z.string()).optional(),
-        customEnabledAgentsOverride: z.boolean().optional(),
-      })
-      .optional(),
-    policy: z
-      .object({
-        maxSteps: z.number().int().optional(),
-        maxRunCredits: z.number().int().optional(),
-        maxRunDurationMs: z.number().int().optional(),
-        sessionQueuePolicy: SessionQueuePolicySchema.optional(),
-        outputComplianceMode: AgentOutputComplianceModeSchema.optional(),
-        thinkingMode: AgentThinkingModeSchema.optional(),
-      })
-      .optional(),
-    /** 停机转派时为 true，目标 Worker 直接接管已持有写锁与并发槽的 nextRunId */
-    alreadyLocked: z.boolean().optional(),
-  })
-  .superRefine((val, ctx) => {
-    if (!val.resumeContext && !val.authResumeContext && val.userText.trim().length < 1) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['userText'],
-        message: '普通对话 userText 不能为空',
-      });
-    }
-  });
-
-export type RunDispatchPayload = z.infer<typeof RunDispatchPayloadSchema>;
 
 export const ForkSandboxPayloadSchema = z.object({
   traceId: TraceIdSchema,
@@ -147,20 +56,17 @@ export interface AgentWorkerInternalServer {
 }
 
 /**
- * 原生 node:http 内网服务端（零额外 HTTP 框架依赖）：
+ * 原生 node:http 内网服务端（CHG-02：已删除 POST /internal/runs/dispatch）：
  * - GET /healthz（存活探针）
- * - GET /readyz（就绪探针）
- * - POST /internal/runs/dispatch（202 Accepted 异步派发）
- * - POST /internal/runs/fork（Dry-Run 沙箱同步复现）
+ * - GET /readyz（就绪探针，返回当前租约执行中 inFlight 数）
+ * - POST /internal/runs/fork（管理端 Dry-Run 沙箱同步复现）
  */
 export async function startAgentWorkerInternalServer(deps: {
   readonly host: string;
   readonly port: number;
   readonly internalToken: string;
   readonly isReady: () => Promise<boolean>;
-  readonly canAccept: () => boolean;
   readonly inFlightCount: () => number;
-  readonly onDispatch: (payload: RunDispatchPayload) => void;
   readonly onFork?: (payload: ForkSandboxPayload) => Promise<ForkSandboxRunResult>;
   readonly logger: Logger;
 }): Promise<AgentWorkerInternalServer> {
@@ -186,29 +92,6 @@ export async function startAgentWorkerInternalServer(deps: {
       if (req.method === 'GET' && urlPath === '/readyz') {
         const ready = await deps.isReady().catch(() => false);
         sendJson(res, ready ? 200 : 503, { ok: ready, inFlight: deps.inFlightCount() });
-        return;
-      }
-
-      if (req.method === 'POST' && urlPath === '/internal/runs/dispatch') {
-        if (!checkAuth(req, res)) return;
-        if (!deps.canAccept()) {
-          sendJson(res, 503, { ok: false, code: 'AGENT_WORKER_UNAVAILABLE', message: 'Worker 过载或正在停机排空' });
-          return;
-        }
-        let body: unknown;
-        try {
-          body = await readJsonBody(req);
-        } catch {
-          sendJson(res, 400, { ok: false, code: 'VALIDATION_FAILED', message: '请求体 JSON 无效' });
-          return;
-        }
-        const parsed = RunDispatchPayloadSchema.safeParse(body);
-        if (!parsed.success) {
-          sendJson(res, 422, { ok: false, code: 'VALIDATION_FAILED', message: '派发参数校验失败' });
-          return;
-        }
-        deps.onDispatch(parsed.data);
-        sendJson(res, 202, { ok: true, accepted: true, runId: parsed.data.runId });
         return;
       }
 

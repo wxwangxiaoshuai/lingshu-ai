@@ -640,6 +640,8 @@ export interface InsertModelInvocationLogInput {
   readonly jevEngineTier?: JevEngineTier | null;
   readonly redactedRequestBody?: string | null;
   readonly redactedResponseBody?: string | null;
+  readonly requestPayloadJson?: Record<string, unknown> | null;
+  readonly responsePayloadJson?: Record<string, unknown> | null;
 }
 
 const SUMMARY_COLUMNS = {
@@ -730,7 +732,35 @@ export const modelInvocationLogRepository = {
       jevEngineTier: input.jevEngineTier ?? null,
       redactedRequestBody: input.redactedRequestBody ?? null,
       redactedResponseBody: input.redactedResponseBody ?? null,
+      requestPayloadJson: input.requestPayloadJson ?? null,
+      responsePayloadJson: input.responsePayloadJson ?? null,
     });
+  },
+
+  /**
+   * 租户侧按幂等键查询最近一次模型调用明文存证（D7 / P0-1 / P2-4）：
+   * 命中 idx_minv_tenant_idem (tenant_id, idempotency_key)，优先返回 SUCCEEDED 记录并按 created_at DESC 排序。
+   */
+  async findLatestByIdempotencyKey(
+    tx: TenantTx,
+    tenantId: TenantId,
+    idempotencyKey: string,
+  ): Promise<ModelInvocationLogRow | null> {
+    const rows = await tx
+      .select()
+      .from(modelInvocationLogs)
+      .where(
+        and(
+          eq(modelInvocationLogs.tenantId, tenantId),
+          eq(modelInvocationLogs.idempotencyKey, idempotencyKey),
+        ),
+      )
+      .orderBy(
+        sql`CASE WHEN ${modelInvocationLogs.status} = 'SUCCEEDED' THEN 0 ELSE 1 END ASC`,
+        desc(modelInvocationLogs.createdAt),
+      )
+      .limit(1);
+    return rows[0] ?? null;
   },
 
   /** 租户侧查询：强制显式传入必填 tenantId 并在 SQL WHERE 显式过滤 */
@@ -837,6 +867,8 @@ export const modelInvocationLogRepository = {
       .set({
         redactedRequestBody: null,
         redactedResponseBody: null,
+        requestPayloadJson: null,
+        responsePayloadJson: null,
         bodyPurgedAt: new Date(),
       })
       .where(inArray(modelInvocationLogs.id, ids))

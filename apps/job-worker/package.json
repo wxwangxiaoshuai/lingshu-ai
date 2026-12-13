@@ -11,6 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@lingshu/agent-runtime": "workspace:*",
     "@lingshu/billing": "workspace:*",
     "@lingshu/core-domains": "workspace:*",
     "@lingshu/db": "workspace:*",

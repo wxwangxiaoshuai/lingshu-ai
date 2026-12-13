@@ -1,15 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createLogger, IdFactory } from '@lingshu/shared';
+import { createLogger } from '@lingshu/shared';
 import { createInFlightRegistry } from './in-flight-registry.js';
 import {
   startAgentWorkerInternalServer,
   type AgentWorkerInternalServer,
-  type RunDispatchPayload,
 } from './internal-server.js';
 
-describe('T6 apps/agent-worker internal server & graceful drain (AC-01)', () => {
+describe('apps/agent-worker internal server (CHG-02: no /internal/runs/dispatch)', () => {
   const token = 'test-internal-token-with-sufficient-length-32';
-  const dispatched: RunDispatchPayload[] = [];
   const inFlight = createInFlightRegistry(1);
   let server: AgentWorkerInternalServer;
 
@@ -19,9 +17,7 @@ describe('T6 apps/agent-worker internal server & graceful drain (AC-01)', () => 
       port: 0,
       internalToken: token,
       isReady: async () => inFlight.canAccept(),
-      canAccept: () => inFlight.canAccept(),
       inFlightCount: () => inFlight.count(),
-      onDispatch: (p) => dispatched.push(p),
       logger: createLogger('test-agent-worker'),
     });
   });
@@ -30,7 +26,7 @@ describe('T6 apps/agent-worker internal server & graceful drain (AC-01)', () => 
     await server.close();
   });
 
-  it('serves /healthz, /readyz, rejects invalid token, accepts valid dispatch, and drains cleanly', async () => {
+  it('serves /healthz & /readyz, returns 404 on deleted /internal/runs/dispatch, checks auth on /fork, and drains cleanly', async () => {
     const base = `http://127.0.0.1:${server.port}`;
 
     const hRes = await fetch(`${base}/healthz`);
@@ -39,32 +35,21 @@ describe('T6 apps/agent-worker internal server & graceful drain (AC-01)', () => 
     const rRes = await fetch(`${base}/readyz`);
     expect(rRes.status).toBe(200);
 
-    const unauth = await fetch(`${base}/internal/runs/dispatch`, {
+    // CHG-02: /internal/runs/dispatch must be permanently removed (404)
+    const dispatchRes = await fetch(`${base}/internal/runs/dispatch`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-internal-token': token },
+      body: '{}',
+    });
+    expect(dispatchRes.status).toBe(404);
+
+    const unauthFork = await fetch(`${base}/internal/runs/fork`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-internal-token': 'wrong' },
       body: '{}',
     });
-    expect(unauth.status).toBe(401);
+    expect(unauthFork.status).toBe(401);
 
-    const runId = IdFactory.agentRun();
-    const okDispatch = await fetch(`${base}/internal/runs/dispatch`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-internal-token': token },
-      body: JSON.stringify({
-        runId,
-        sessionId: IdFactory.session(),
-        tenantId: IdFactory.tenant(),
-        userId: IdFactory.user(),
-        role: 'tenant_owner',
-        traceId: IdFactory.trace(),
-        userText: '帮我分析本周客流',
-      }),
-    });
-    expect(okDispatch.status).toBe(202);
-    expect(dispatched).toHaveLength(1);
-    expect(dispatched[0]?.runId).toBe(runId);
-
-    // Begin graceful drain -> /readyz must immediately return 503
     await inFlight.beginGracefulDrain(100);
     const drainingReady = await fetch(`${base}/readyz`);
     expect(drainingReady.status).toBe(503);

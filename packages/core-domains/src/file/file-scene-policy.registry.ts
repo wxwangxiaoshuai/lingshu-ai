@@ -70,6 +70,14 @@ export function registerAgentFileScenePolicies(registry: FileScenePolicyRegistry
   });
   registry.register({
     bizDomain: 'agent',
+    bizScene: 'payload_spill',
+    allowedMimeTypes: ['application/json', 'application/octet-stream'],
+    maxSizeBytes: 20 * 1024 * 1024,
+    accessLevel: 'PRIVATE',
+    uploadMode: 'SERVER_ONLY',
+  });
+  registry.register({
+    bizDomain: 'agent',
     bizScene: 'chat_attachment',
     allowedMimeTypes: [
       'image/jpeg',

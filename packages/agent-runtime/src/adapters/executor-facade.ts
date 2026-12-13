@@ -6,6 +6,7 @@ import type { ModelRuntimeClient } from '@lingshu/model-runtime';
 import type { Logger } from '@lingshu/shared';
 import type { RedisAgentCoordinator } from '../coordination/redis-coordinator.js';
 import { createAgentRuntimeEngine } from '../core/engine.js';
+import type { DurableCommitPort } from '../core/durable-types.js';
 import type { TempHireGatePort } from '../core/hitl-types.js';
 import type { AgentHarnessPlugin } from '../core/plugin.js';
 import { createCoreToolPlane, type CoreToolPlane } from '../core/tool-plane.js';
@@ -100,6 +101,7 @@ export interface AgentRunExecutorDeps {
   readonly complianceGuard: ComplianceGuardService;
   readonly fileQueryPort: FileQueryPort;
   readonly sessionStore: ArchiveStorePort;
+  readonly durableStore?: DurableCommitPort;
   readonly coordinator: RedisAgentCoordinator;
   readonly toolPlane: CoreToolPlane;
   readonly capabilityProvider?: CapabilityProviderPort;
@@ -208,6 +210,7 @@ export function createAgentRunExecutor(deps: AgentRunExecutorDeps) {
   const launcher = createHeadlessLauncher({
     db: deps.db,
     coordinator: deps.coordinator,
+    durableStore: deps.durableStore,
     executeRun: engine.executeRun,
   });
 

@@ -1,5 +1,5 @@
 import type { PlanCode, SessionScope, SmsScene, UserRole } from './enums.js';
-import type { AgentRunId, FileId, SessionId, StoreId, TenantId, TraceId, UserId } from './ids.js';
+import type { AgentRunId, FileId, StoreId, TenantId, TraceId, UserId } from './ids.js';
 
 export type { UserRole };
 
@@ -126,13 +126,9 @@ export const RedisKeys = {
   kbIngestConcurrency(tenantId: TenantId): string {
     return RedisKeys.tenant(tenantId, 'kb', 'ingest_conc');
   },
-  /** 单会话活跃写锁（ls:{tenantId}:agent:sess_active:{sessionId}） */
-  agentSessionActive(tenantId: TenantId, sessionId: SessionId): string {
-    return RedisKeys.tenant(tenantId, 'agent', `sess_active:${sessionId}`);
-  },
-  /** 单会话排队消息队列 LIST（ls:{tenantId}:agent:sess_queue:{sessionId}） */
-  agentSessionQueue(tenantId: TenantId, sessionId: SessionId): string {
-    return RedisKeys.tenant(tenantId, 'agent', `sess_queue:${sessionId}`);
+  /** Durable Runtime Turn 唤醒广播频道（ls:sys:agent:turn_wake，丢消息由 PG 轮询兜底） */
+  agentTurnWakeChannel(): string {
+    return RedisKeys.system('agent', 'turn_wake');
   },
   /** 租户 Agent 并发槽租约 ZSET（ls:{tenantId}:agent:conc） */
   agentTenantConcurrency(tenantId: TenantId): string {

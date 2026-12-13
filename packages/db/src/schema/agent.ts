@@ -59,8 +59,9 @@ export const agentSessions = pgTable('agent_sessions', {
   leadId: text('lead_id'),
   inheritedEventCount: integer('inherited_event_count').notNull().default(0),
   eventCount: integer('event_count').notNull().default(0),
-  archiveFileId: text('archive_file_id'),
-  archiveVersion: integer('archive_version').notNull().default(0),
+  lastEventSeq: integer('last_event_seq').notNull().default(0),
+  coldArchiveFileId: text('cold_archive_file_id'),
+  coldArchivedSeq: integer('cold_archived_seq').notNull().default(0),
   lastRunId: text('last_run_id'),
   lastActiveAt: timestamp('last_active_at', { withTimezone: true }).notNull().defaultNow(),
   archivedAt: timestamp('archived_at', { withTimezone: true }),
@@ -74,6 +75,8 @@ export const agentRuns = pgTable('agent_runs', {
   id: text('id').primaryKey(),
   tenantId: text('tenant_id').notNull(),
   sessionId: text('session_id').notNull(),
+  threadId: text('thread_id').notNull(),
+  turnId: text('turn_id').notNull(),
   storeId: text('store_id'),
   triggeredBy: text('triggered_by').notNull(),
   traceId: text('trace_id').notNull(),
@@ -232,3 +235,5 @@ export const tenantAgentMemories = pgTable('tenant_agent_memories', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+export * from './agent-durable.js';

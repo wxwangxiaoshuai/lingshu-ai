@@ -1,0 +1,429 @@
+import { describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
+import {
+  AppError,
+  IdFactory,
+  createLogger,
+  type AgentLedgerEntryId,
+  type AgentRunId,
+  type AgentThreadId,
+  type AgentTurnId,
+  type HoldId,
+  type SessionId,
+  type TenantContext,
+  type TenantId,
+  type TraceId,
+  type UserId,
+} from '@lingshu/shared';
+import type { AgentLedgerEntryRow, AgentTurnRow } from '@lingshu/db';
+import type { DurableCommitPort, LlmRecoveryPort } from './durable-types.js';
+import { projectDisplayMessages } from './session-format.js';
+import { createCoreToolPlane } from './tool-plane.js';
+import { runDeterministicTurnRecovery } from './turn-recovery.js';
+import type { LingshuSessionEvent, ToolSpec } from './types.js';
+
+const logger = createLogger('turn-recovery-test');
+const tenantId = 'tn_test00001' as TenantId;
+const sessionId = 'ses_test00001' as SessionId;
+const threadId = 'athr_test0001' as AgentThreadId;
+const turnId = 'atrn_test0001' as AgentTurnId;
+const runId = 'arun_test0001' as AgentRunId;
+
+const ctx: TenantContext = {
+  traceId: 'trc_test00001' as TraceId,
+  tenantId,
+  userId: 'usr_test00001' as UserId,
+  role: 'tenant_owner',
+};
+
+function makeTurn(overrides: Partial<AgentTurnRow> = {}): AgentTurnRow {
+  const now = new Date();
+  return {
+    id: turnId,
+    tenantId,
+    sessionId,
+    threadId,
+    triggeredBy: ctx.userId,
+    actorRole: 'tenant_owner',
+    storeId: null,
+    traceId: ctx.traceId,
+    clientRequestId: 'req_1',
+    queueOrder: 1,
+    scheduledAt: now,
+    inputSegmentsJson: [],
+    coalesceSealed: true,
+    totalInputChars: 5,
+    executionOptionsJson: {},
+    resumePayloadJson: null,
+    status: 'RUNNING',
+    leaseOwner: 'worker_b',
+    leaseExpiresAt: new Date(Date.now() + 30_000),
+    leaseFencingToken: 2,
+    retryCount: 1,
+    maxRetries: 3,
+    errorCode: null,
+    pendingSteersJson: [],
+    pausedAt: null,
+    cancelRequestedAt: null,
+    finishedAt: null,
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+function makeLedgerEntry(overrides: Partial<AgentLedgerEntryRow>): AgentLedgerEntryRow {
+  const now = new Date();
+  return {
+    id: IdFactory.agentLedgerEntry(),
+    tenantId,
+    sessionId,
+    threadId,
+    turnId,
+    originRunId: runId,
+    stepSeq: 1,
+    entryKind: 'TOOL_CALL',
+    idempotencyKey: `idem_${Math.random()}`,
+    status: 'DISPATCHED',
+    recoveryPolicy: 'SAFE_RETRY',
+    billingHoldId: null,
+    toolCallId: 'tc_1',
+    toolName: 'read_tool',
+    waitKind: null,
+    signalKey: null,
+    deadlineAt: null,
+    inputHash: null,
+    inputJson: { q: 'hello' },
+    resultJson: null,
+    evidenceRefsJson: null,
+    appliedAtEventSeq: null,
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+function createFakeDurableStore(initialEntries: AgentLedgerEntryRow[]): {
+  readonly port: DurableCommitPort;
+  readonly entries: AgentLedgerEntryRow[];
+  readonly committedEvents: Array<{ type: string; payload: Record<string, unknown> }>;
+} {
+  let seq = 1;
+  const entries = [...initialEntries];
+  const committedEvents: Array<{ type: string; payload: Record<string, unknown> }> = [];
+
+  const port: DurableCommitPort = {
+    async commitMilestone(_ctx, input) {
+      const assignedSeqs: number[] = [];
+      for (const evt of input.events) {
+        seq += 1;
+        assignedSeqs.push(seq);
+        committedEvents.push({ type: evt.type, payload: evt.payload });
+      }
+      for (const mut of input.ledgerMutations) {
+        const idx = entries.findIndex((e) => e.id === mut.entryId);
+        if (idx >= 0) {
+          const cur = entries[idx]!;
+          entries[idx] = {
+            ...cur,
+            ...(mut.status !== undefined ? { status: mut.status } : {}),
+            ...(mut.resultJson !== undefined ? { resultJson: mut.resultJson } : {}),
+            ...(mut.bindAppliedToEventIndex !== undefined
+              ? { appliedAtEventSeq: assignedSeqs[mut.bindAppliedToEventIndex] ?? null }
+              : {}),
+          };
+        }
+      }
+      return { assignedSeqs, updatedRevisions: {} };
+    },
+    async loadContextFromPg() {
+      return { coveredUntilSeq: 0, compactionSummaryText: null, events: [], threadStates: [] };
+    },
+    async listTurnLedgerEntries() {
+      return [...entries];
+    },
+    async hasTurnEventType() {
+      return true;
+    },
+    async hasChildThreadForDelegation() {
+      return false;
+    },
+    async getThreadState() {
+      return null;
+    },
+    async listThreadStates() {
+      return [];
+    },
+    async resolveSpilledPayload(_t, p) {
+      return p;
+    },
+  };
+  return { port, entries, committedEvents };
+}
+
+describe('ToolPlane recoveryPolicy & P0-3 onBeforeExecute (T4)', () => {
+  it('fails fast at registration when write tool omits recoveryPolicy or declares SAFE_RETRY', () => {
+    const badWriteTool: ToolSpec = {
+      name: 'bad_write',
+      description: 'write without policy',
+      parameters: z.object({}),
+      isWriteExternal: true,
+      async execute() {
+        return { ok: true };
+      },
+    };
+    expect(() =>
+      createCoreToolPlane({
+        tools: [badWriteTool],
+        hitlGate: { evaluateBeforeTool: async () => ({ decision: 'ALLOW' }) },
+        logger,
+      }),
+    ).toThrow(/必须显式声明非 SAFE_RETRY/);
+  });
+
+  it('invokes onBeforeExecute after holdCredits and releases fresh hold on FencingLostError without calling execute()', async () => {
+    const executeSpy = vi.fn(async () => ({ ok: true }));
+    const holdSpy = vi.fn(async () => ({ ok: true as const, holdId: 'hld_fresh_1', estimatedPoints: 5 }));
+    const releaseSpy = vi.fn(async () => {});
+    const commitSpy = vi.fn(async () => ({ chargedPoints: 5 }));
+
+    const tool: ToolSpec = {
+      name: 'paid_write',
+      description: 'paid write',
+      parameters: z.object({ x: z.number() }),
+      isWriteExternal: true,
+      recoveryPolicy: 'MANUAL_RECONCILE',
+      meterKey: 'tool.paid.write',
+      execute: executeSpy,
+    };
+
+    const plane = createCoreToolPlane({
+      tools: [tool],
+      hitlGate: { evaluateBeforeTool: async () => ({ decision: 'ALLOW' }) },
+      toolBillingGate: {
+        preCheckQuota: async () => ({ allowed: true, requiredPoints: 5, availablePoints: 100 }),
+        holdCredits: holdSpy,
+        commitHold: commitSpy,
+        releaseHold: releaseSpy,
+      },
+      logger,
+    });
+
+    const execId = IdFactory.agentLedgerEntry();
+    await expect(
+      plane.executeTool({
+        ctx,
+        sessionId,
+        runId,
+        agentCode: 'orchestrator',
+        toolCallId: 'tc_paid_1',
+        toolName: 'paid_write',
+        rawArgs: { x: 1 },
+        runSignal: new AbortController().signal,
+        executionId: execId,
+        onBeforeExecute: async (meta) => {
+          expect(meta.billingHoldId).toBe('hld_fresh_1');
+          throw AppError.of({ code: 'AGENT_TURN_FENCING_LOST', httpStatus: 409, message: 'fenced' });
+        },
+      }),
+    ).rejects.toThrow(/fenced/);
+
+    expect(holdSpy).toHaveBeenCalledTimes(1);
+    expect(releaseSpy).toHaveBeenCalledTimes(1);
+    expect(executeSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('5-step deterministic turn recovery & 4-level side-effect matrix (T4)', () => {
+  it('recovers DISPATCHED LLM_STEP from plaintext invocation log with zero repeat LLM call & handles pending toolCalls', async () => {
+    const llmEntry = makeLedgerEntry({
+      entryKind: 'LLM_STEP',
+      stepSeq: 1,
+      idempotencyKey: `turn:${turnId}:llm:step:1`,
+      status: 'DISPATCHED',
+      toolCallId: null,
+      toolName: null,
+    });
+    const fakeStore = createFakeDurableStore([llmEntry]);
+    const llmRecovery: LlmRecoveryPort = {
+      async lookupByIdempotencyKey() {
+        return {
+          state: 'SUCCEEDED',
+          responsePayload: {
+            text: '我将调用两个工具',
+            toolCalls: [
+              { toolCallId: 'tc_a', toolName: 'read_a', args: {} },
+              { toolCallId: 'tc_b', toolName: 'read_b', args: {} },
+            ],
+          },
+        };
+      },
+    };
+    const plane = createCoreToolPlane({
+      tools: [],
+      hitlGate: { evaluateBeforeTool: async () => ({ decision: 'ALLOW' }) },
+      logger,
+    });
+
+    const outcome = await runDeterministicTurnRecovery({
+      ctx,
+      turn: makeTurn(),
+      runId,
+      agentCode: 'orchestrator',
+      fencingToken: 2,
+      durableStore: fakeStore.port,
+      llmRecovery,
+      toolPlane: plane,
+      signal: new AbortController().signal,
+      logger,
+    });
+
+    expect(outcome.action).toBe('RESUME_PENDING_TOOLS');
+    if (outcome.action === 'RESUME_PENDING_TOOLS') {
+      expect(outcome.stepSeq).toBe(1);
+      expect(outcome.pendingToolCalls.map((t) => t.toolCallId)).toEqual(['tc_a', 'tc_b']);
+    }
+    const assistantEvt = fakeStore.committedEvents.find((e) => e.type === 'assistant/message');
+    expect(assistantEvt?.payload['text']).toBe('我将调用两个工具');
+    expect(outcome.loopMessages).toHaveLength(1);
+    expect(outcome.loopMessages[0]?.role).toBe('assistant');
+    expect(outcome.loopMessages[0]?.content).toBe('我将调用两个工具');
+    const projectedDisplay = projectDisplayMessages([
+      { type: 'assistant/message', seq: 1, time: Date.now(), data: assistantEvt!.payload } as LingshuSessionEvent,
+    ]);
+    expect(projectedDisplay[0]?.content).toBe('我将调用两个工具');
+  });
+
+  it('converges directly with ALREADY_COMPLETED when final LLM_STEP has no toolCalls', async () => {
+    const llmEntry = makeLedgerEntry({
+      entryKind: 'LLM_STEP',
+      stepSeq: 2,
+      status: 'COMPLETED',
+      resultJson: { text: '最终答复文本' },
+      appliedAtEventSeq: 10,
+      toolCallId: null,
+      toolName: null,
+    });
+    const fakeStore = createFakeDurableStore([llmEntry]);
+    const outcome = await runDeterministicTurnRecovery({
+      ctx,
+      turn: makeTurn(),
+      runId,
+      agentCode: 'orchestrator',
+      fencingToken: 2,
+      durableStore: fakeStore.port,
+      llmRecovery: { async lookupByIdempotencyKey() { return { state: 'NOT_COMPLETED' }; } },
+      toolPlane: createCoreToolPlane({
+        tools: [],
+        hitlGate: { evaluateBeforeTool: async () => ({ decision: 'ALLOW' }) },
+        logger,
+      }),
+      signal: new AbortController().signal,
+      logger,
+    });
+
+    expect(outcome.action).toBe('ALREADY_COMPLETED');
+    if (outcome.action === 'ALREADY_COMPLETED') {
+      expect(outcome.finalPlainText).toBe('最终答复文本');
+    }
+  });
+
+  it('enforces L2 zero-double-hold reuse and L4 MANUAL_RECONCILE suspension preserving billingHoldId', async () => {
+    const holdSpy = vi.fn(async () => ({ ok: true as const, holdId: 'hld_should_not_be_created', estimatedPoints: 10 }));
+    const commitSpy = vi.fn(async () => ({ chargedPoints: 10 }));
+    const l2ExecSpy = vi.fn(async () => ({ ok: true, id: 'ext_123' }));
+    const l4ExecSpy = vi.fn(async () => ({ ok: true }));
+
+    const l2Tool: ToolSpec = {
+      name: 'l2_tool',
+      description: 'idempotent write',
+      parameters: z.object({}),
+      isWriteExternal: true,
+      recoveryPolicy: 'IDEMPOTENT_REPLAY',
+      meterKey: 'tool.l2',
+      execute: l2ExecSpy,
+    };
+    const l4Tool: ToolSpec = {
+      name: 'l4_tool',
+      description: 'manual reconcile write',
+      parameters: z.object({}),
+      isWriteExternal: true,
+      recoveryPolicy: 'MANUAL_RECONCILE',
+      meterKey: 'tool.l4',
+      execute: l4ExecSpy,
+    };
+
+    const plane = createCoreToolPlane({
+      tools: [l2Tool, l4Tool],
+      hitlGate: { evaluateBeforeTool: async () => ({ decision: 'ALLOW' }) },
+      toolBillingGate: {
+        preCheckQuota: async () => ({ allowed: true, requiredPoints: 5, availablePoints: 100 }),
+        holdCredits: holdSpy,
+        commitHold: commitSpy,
+        releaseHold: async () => {},
+      },
+      logger,
+    });
+
+    const l2Entry = makeLedgerEntry({
+      entryKind: 'TOOL_CALL',
+      stepSeq: 1,
+      status: 'DISPATCHED',
+      recoveryPolicy: 'IDEMPOTENT_REPLAY',
+      billingHoldId: 'hld_existing_l2' as HoldId,
+      toolCallId: 'tc_l2',
+      toolName: 'l2_tool',
+      inputJson: {},
+    });
+    const l4Entry = makeLedgerEntry({
+      entryKind: 'TOOL_CALL',
+      stepSeq: 1,
+      status: 'DISPATCHED',
+      recoveryPolicy: 'MANUAL_RECONCILE',
+      billingHoldId: 'hld_existing_l4' as HoldId,
+      toolCallId: 'tc_l4',
+      toolName: 'l4_tool',
+      inputJson: {},
+    });
+
+    const fakeStore = createFakeDurableStore([l2Entry, l4Entry]);
+    const outcome = await runDeterministicTurnRecovery({
+      ctx,
+      turn: makeTurn(),
+      runId,
+      agentCode: 'orchestrator',
+      fencingToken: 2,
+      durableStore: fakeStore.port,
+      llmRecovery: { async lookupByIdempotencyKey() { return { state: 'NOT_COMPLETED' }; } },
+      toolPlane: plane,
+      signal: new AbortController().signal,
+      logger,
+    });
+
+    expect(outcome.action).toBe('SUSPEND_TURN');
+    if (outcome.action === 'SUSPEND_TURN') {
+      expect(outcome.targetStatus).toBe('WAITING');
+    }
+    expect(holdSpy).not.toHaveBeenCalled();
+    expect(l2ExecSpy).toHaveBeenCalledTimes(1);
+    expect(commitSpy).toHaveBeenCalledWith(ctx, {
+      holdId: 'hld_existing_l2',
+      idempotencyKey: `tool_commit:${l2Entry.id as AgentLedgerEntryId}`,
+    });
+    expect(l4ExecSpy).not.toHaveBeenCalled();
+    const l4Updated = fakeStore.entries.find((e) => e.id === l4Entry.id);
+    expect(l4Updated?.status).toBe('NEEDS_RECONCILE');
+    expect(l4Updated?.billingHoldId).toBe('hld_existing_l4');
+    expect(fakeStore.committedEvents.some((e) => e.type === 'plugin:lingshu/reconcile-required')).toBe(true);
+
+    // P0-2 回归：验证恢复补写的 tool/result 载荷使用 output 键名，投影到 loopMessages 与展示消息均非空
+    const toolResultEvt = fakeStore.committedEvents.find((e) => e.type === 'tool/result');
+    expect(String(toolResultEvt?.payload['output'] ?? '')).toContain('ext_123');
+    const projectedToolMsg = outcome.loopMessages.find((m) => m.role === 'tool');
+    expect(projectedToolMsg?.content).toContain('ext_123');
+    const projectedDisplay = projectDisplayMessages([
+      { type: 'tool/result', seq: 1, time: Date.now(), data: toolResultEvt!.payload } as LingshuSessionEvent,
+    ]);
+    expect(projectedDisplay[0]?.content).toContain('ext_123');
+  });
+});

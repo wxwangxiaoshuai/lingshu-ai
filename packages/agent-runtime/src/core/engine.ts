@@ -27,6 +27,7 @@ import { buildTempHireSuspendResult, evaluateTempHireEntryGate } from './resume-
 import { createRunScope } from './run-scope.js';
 import type { TempHireGatePort } from './hitl-types.js';
 import { executeAgentStepLoop, type StepLoopCounters } from './step-loop.js';
+import type { DurableStepContext } from './step-loop-tools.js';
 import type { CoreToolPlane } from './tool-plane.js';
 import type {
   ArchiveStorePort,
@@ -200,6 +201,17 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
         return suspendRes;
       }
 
+      const durableCtx: DurableStepContext | undefined =
+        input.durableStore && input.threadId && input.turnId && input.fencingToken !== undefined
+          ? {
+              durableStore: input.durableStore,
+              threadId: input.threadId,
+              turnId: input.turnId,
+              fencingToken: input.fencingToken,
+              retryCount: input.retryCount ?? 0,
+            }
+          : undefined;
+
       const prepared = await prepareRunContext({
         pluginCtx,
         plugins: pluginPipeline,
@@ -214,6 +226,7 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
         attachmentResolver: deps.attachmentResolver,
         guard,
         counters,
+        durableCtx,
         maxHistoryTokens: deps.maxHistoryTokens,
         keepRecentMessages: deps.keepRecentMessages,
         pushEvent,
@@ -275,32 +288,69 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
       stablePrefixHash = prepared.stablePrefixHash;
 
       const outputPipeline = deps.outputPipelineFactory({ ctx: input.ctx, mode: policy.outputComplianceMode, sink });
-      const { turnEndReason, abortTiming } = await executeAgentStepLoop({
-        pluginCtx,
-        plugins: pluginPipeline,
-        guard,
-        llmPort: deps.llmPort,
-        toolPlane: deps.toolPlane,
-        capabilityProvider: deps.capabilityProvider,
-        outputPipeline,
-        archiveStore: deps.archiveStore,
-        header: loaded.header,
-        inheritedEventCount: loaded.inheritedEventCount,
-        startedAtMs,
-        counters,
-        pushEvent,
-        logger: deps.logger,
-      });
+      let turnEndReason: ExecuteAgentRunResult['turnEndReason'];
+      let abortTiming: ExecuteAgentRunResult['abortTiming'] = null;
 
-      finalPlainText = await finalizeTurnOutput({
-        turnEndReason,
-        mode: policy.outputComplianceMode,
-        outputPipeline,
-        events,
-        turnStartIndex: prepared.turnStartIndex,
-        guard,
-        pushEvent,
-      });
+      if (input.preRecoveredOutcome?.action === 'ALREADY_COMPLETED') {
+        turnEndReason = 'COMPLETED';
+        finalPlainText = input.preRecoveredOutcome.finalPlainText;
+      } else {
+        if (input.preRecoveredOutcome && input.preRecoveredOutcome.loopMessages.length > 0) {
+          const systemPrefix = pluginCtx.loopMessages.filter((m) => m.role === 'system');
+          pluginCtx.loopMessages = [...systemPrefix, ...input.preRecoveredOutcome.loopMessages];
+        }
+        const loopRes = await executeAgentStepLoop({
+          pluginCtx,
+          plugins: pluginPipeline,
+          guard,
+          llmPort: deps.llmPort,
+          toolPlane: deps.toolPlane,
+          capabilityProvider: deps.capabilityProvider,
+          outputPipeline,
+          archiveStore: deps.archiveStore,
+          header: loaded.header,
+          inheritedEventCount: loaded.inheritedEventCount,
+          startedAtMs,
+          counters,
+          durableCtx,
+          initialStepSeqOffset:
+            input.preRecoveredOutcome?.action === 'RESUME_LOOP'
+              ? input.preRecoveredOutcome.resumeFromStepSeq
+              : input.preRecoveredOutcome?.action === 'RESUME_PENDING_TOOLS'
+                ? input.preRecoveredOutcome.stepSeq + 1
+                : 1,
+          pendingToolCallsOnStart:
+            input.preRecoveredOutcome?.action === 'RESUME_PENDING_TOOLS'
+              ? {
+                  stepSeq: input.preRecoveredOutcome.stepSeq,
+                  toolCalls: input.preRecoveredOutcome.pendingToolCalls,
+                }
+              : undefined,
+          pushEvent,
+          logger: deps.logger,
+        });
+        turnEndReason = loopRes.turnEndReason;
+        abortTiming = loopRes.abortTiming;
+      }
+
+      const eventsBeforeFinalize = events.length;
+      if (input.preRecoveredOutcome?.action !== 'ALREADY_COMPLETED') {
+        finalPlainText = await finalizeTurnOutput({
+          turnEndReason,
+          mode: policy.outputComplianceMode,
+          outputPipeline,
+          events,
+          turnStartIndex: prepared.turnStartIndex,
+          guard,
+          pushEvent,
+        });
+      }
+      const finalizedExtraEvents = events.slice(eventsBeforeFinalize).map((evt) => ({
+        type: evt.type,
+        payload: evt.data,
+        ...(evt.ignorable ? { ignorable: true } : {}),
+        ...(evt.surfaceOp ? { surfaceOp: evt.surfaceOp } : {}),
+      }));
 
       const turnConsumedCredits = guard.summary().consumedCredits;
       for (let i = events.length - 1; i >= prepared.turnStartIndex; i -= 1) {
@@ -311,14 +361,59 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
         }
       }
 
-      pushEvent('turn/end', {
+      const turnEndPayload: Record<string, unknown> = {
         runId: input.runId,
         turnEndReason,
         usagePoints: turnConsumedCredits,
         ...(abortTiming ? { abortTiming } : {}),
         ...(counters.hitlApprovalId ? { hitlApprovalId: counters.hitlApprovalId } : {}),
         ...(counters.authRequestId ? { authRequestId: counters.authRequestId } : {}),
-      });
+      };
+      pushEvent('turn/end', turnEndPayload);
+
+      if (durableCtx && !scope.isLockLost()) {
+        // P2-1：将 finalizeTurnOutput 的合规注解、BUFFER_BEFORE_SEND 审改文本与 usagePoints 一并原子落盘 PG
+        const assistantSeqs = counters.assistantEventSeqs ?? [];
+        const eventPayloadPatches: Array<{ readonly seq: number; readonly patch: Record<string, unknown> }> = [];
+        if (assistantSeqs.length > 0) {
+          const lastSeq = assistantSeqs[assistantSeqs.length - 1]!;
+          if (policy.outputComplianceMode === 'BUFFER_BEFORE_SEND') {
+            for (const seq of assistantSeqs) {
+              if (seq === lastSeq) {
+                eventPayloadPatches.push({
+                  seq,
+                  patch: {
+                    text: turnEndReason === 'COMPLETED' ? finalPlainText : '',
+                    usagePoints: turnConsumedCredits,
+                  },
+                });
+              } else {
+                eventPayloadPatches.push({ seq, patch: { text: '' } });
+              }
+            }
+          } else {
+            eventPayloadPatches.push({ seq: lastSeq, patch: { usagePoints: turnConsumedCredits } });
+          }
+        }
+
+        await durableCtx.durableStore
+          .commitMilestone(input.ctx, {
+            sessionId: input.sessionId,
+            threadId: durableCtx.threadId,
+            turnId: durableCtx.turnId,
+            runId: input.runId,
+            fencingToken: durableCtx.fencingToken,
+            events: [...finalizedExtraEvents, { type: 'turn/end', payload: turnEndPayload }],
+            ...(eventPayloadPatches.length > 0 ? { eventPayloadPatches } : {}),
+            ledgerMutations: [],
+          })
+          .catch((commitErr) => {
+            deps.logger.warn(
+              { err: commitErr, traceId: input.ctx.traceId, tenantId: input.ctx.tenantId, turnId: durableCtx.turnId },
+              '写入 turn/end 里程碑失败（可能已失锁）',
+            );
+          });
+      }
 
       const terminalAppError = resolveRunTerminalAppError(turnEndReason, counters.appError);
       const effectiveErrorCode = counters.errorCode ?? terminalAppError?.code ?? null;

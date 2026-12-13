@@ -18,7 +18,7 @@ import type { HarnessGuardTracker } from './guard.js';
 import type { AgentPluginPipeline, RunPluginContext } from './plugin.js';
 import { projectHistoryWithSeqs } from './session-format.js';
 import { prepareResumeTurn, type ResumeEarlySuspend } from './resume-handler.js';
-import { mountDynamicToolsIntoRun } from './step-loop-tools.js';
+import { mountDynamicToolsIntoRun, type DurableStepContext } from './step-loop-tools.js';
 import type { CoreToolPlane } from './tool-plane.js';
 import type { StepLoopCounters } from './step-loop.js';
 import type {
@@ -44,6 +44,7 @@ export async function prepareRunContext(deps: {
   readonly attachmentResolver: AttachmentResolverPort;
   readonly guard: HarnessGuardTracker;
   readonly counters: StepLoopCounters;
+  readonly durableCtx?: DurableStepContext;
   readonly maxHistoryTokens?: number;
   readonly keepRecentMessages?: number;
   readonly pushEvent: (
@@ -89,9 +90,20 @@ export async function prepareRunContext(deps: {
   }
 
   const turnStartIndex = pluginCtx.events.length;
-  pushEvent('turn/start', { runId: input.runId, agentCode, thinkingMode: scope.policy.thinkingMode });
-  if (input.handoffPacket) {
-    pushEvent('plugin:lingshu/handoff-seed', buildHandoffSeedData(input.handoffPacket), { ignorable: true });
+  // P2-3：崩溃接管路径严禁重复写入 turn/start 与 user/message
+  const alreadyHasUserMessage = deps.durableCtx
+    ? await deps.durableCtx.durableStore.hasTurnEventType(
+        input.ctx.tenantId,
+        deps.durableCtx.turnId,
+        'user/message',
+      )
+    : false;
+
+  if (!alreadyHasUserMessage) {
+    pushEvent('turn/start', { runId: input.runId, agentCode, thinkingMode: scope.policy.thinkingMode });
+    if (input.handoffPacket) {
+      pushEvent('plugin:lingshu/handoff-seed', buildHandoffSeedData(input.handoffPacket), { ignorable: true });
+    }
   }
 
   let effectiveUserText: string;
@@ -113,15 +125,41 @@ export async function prepareRunContext(deps: {
     effectiveFileIds = resumed.effectiveFileIds;
   } else {
     const selectedSkillCodes = input.selectedSkillCodes?.filter(Boolean) ?? [];
-    pushEvent(
-      'user/message',
-      {
-        text: input.userText,
-        ...(effectiveFileIds.length > 0 ? { fileIds: effectiveFileIds } : {}),
-        ...(selectedSkillCodes.length > 0 ? { selectedSkillCodes } : {}),
-      },
-      { surfaceOp: 'append' },
-    );
+    const userMessagePayload: Record<string, unknown> = {
+      text: input.userText,
+      ...(effectiveFileIds.length > 0 ? { fileIds: effectiveFileIds } : {}),
+      ...(selectedSkillCodes.length > 0 ? { selectedSkillCodes } : {}),
+    };
+    if (!alreadyHasUserMessage) {
+      pushEvent('user/message', userMessagePayload, { surfaceOp: 'append' });
+      if (deps.durableCtx) {
+        const initEvents: Array<{
+          readonly type: LingshuSessionEvent['type'];
+          readonly payload: Record<string, unknown>;
+          readonly surfaceOp?: LingshuSessionEvent['surfaceOp'];
+        }> = [];
+        if (compacted.compacted && compacted.summaryText && compacted.coveredUntilSeq !== undefined) {
+          initEvents.push({
+            type: 'compaction/summary',
+            payload: { summary: compacted.summaryText, coveredUntilSeq: compacted.coveredUntilSeq },
+            surfaceOp: { op: 'replace', startSeq: compacted.startSeq ?? 0, endSeq: compacted.coveredUntilSeq },
+          });
+        }
+        initEvents.push(
+          { type: 'turn/start', payload: { runId: input.runId, agentCode, thinkingMode: scope.policy.thinkingMode } },
+          { type: 'user/message', payload: userMessagePayload, surfaceOp: 'append' },
+        );
+        await deps.durableCtx.durableStore.commitMilestone(input.ctx, {
+          sessionId: input.sessionId,
+          threadId: deps.durableCtx.threadId,
+          turnId: deps.durableCtx.turnId,
+          runId: input.runId,
+          fencingToken: deps.durableCtx.fencingToken,
+          events: initEvents,
+          ledgerMutations: [],
+        });
+      }
+    }
     const actionContext = input.a2uiAction
       ? `\n\n[受控卡片动作回传]\nactionName=${input.a2uiAction.actionName}\nsurfaceId=${input.a2uiAction.surfaceId}\ncomponentId=${input.a2uiAction.componentId}${
           input.a2uiAction.targetRefId ? `\ntargetRefId=${input.a2uiAction.targetRefId}` : ''

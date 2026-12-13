@@ -351,6 +351,8 @@ describeIfLive('969 能力层 HTTP 路由安全、USER_PERSONAL 禁代批、L2 �
       await agentRunRepository.create(tx, tenantId, {
         id: runId,
         sessionId,
+        threadId: IdFactory.agentThread(),
+        turnId: IdFactory.agentTurn(),
         triggeredBy: ownerUserId,
         traceId: IdFactory.trace(),
         idempotencyKey: `run_${runId}`,
@@ -386,9 +388,6 @@ describeIfLive('969 能力层 HTTP 路由安全、USER_PERSONAL 禁代批、L2 �
       complianceGuard,
       toolGovernanceRegistry: new AgentToolGovernanceRegistry(),
       workerClient: {
-        async dispatchRun() {
-          // 测试桩：不发 HTTP 请求
-        },
         async forkSandbox() {
           throw new Error('not used in test');
         },

@@ -93,7 +93,8 @@ export async function* executeStreamWithGovernance<T = string>(
   let lastAttemptCostOnly = isPlatform;
   let repairLevel: JsonRepairLevel | undefined;
   const attempts: ModelAttemptTrace[] = [];
-  const redactedReq = redactPayload(req.messages);
+  const plainReqJson = { messages: req.messages, ...(req.tools ? { tools: req.tools } : {}) };
+  const redactedReq = JSON.stringify(plainReqJson);
   let fullText = '';
 
   try {
@@ -312,7 +313,8 @@ export async function* executeStreamWithGovernance<T = string>(
           latencyMs: Date.now() - attemptStartMs,
         });
 
-        recordObservationSafely(deps.db, {
+        // D7 / P0-1：在 yield finish 前容错 await 写入完整明文结果（不脱敏），保障崩溃恢复步骤 3 零重复调模型
+        await recordObservationSafely(deps.db, {
           id: invocationId,
           traceId: ctx.traceId,
           idempotencyKey: req.idempotencyKey,
@@ -342,7 +344,14 @@ export async function* executeStreamWithGovernance<T = string>(
           jsonRepairLevel: repairLevel ?? null,
           jevCalibrated: null,
           redactedRequestBody: redactedReq,
-          redactedResponseBody: redactPayload(fullText),
+          redactedResponseBody: fullText,
+          requestPayloadJson: plainReqJson as unknown as Record<string, unknown>,
+          responsePayloadJson: {
+            text: fullText,
+            ...(reasoningText ? { reasoningText } : {}),
+            ...(toolCalls.length > 0 ? { toolCalls } : {}),
+            ...(parsedObject !== undefined ? { object: parsedObject } : {}),
+          },
         });
 
         yield {

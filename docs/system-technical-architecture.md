@@ -16,7 +16,7 @@
 | 选型维度 | 最终拍板方案 | 核心理由 |
 |---|---|---|
 | **Web / API 框架** | **Fastify**（+ `pino` + `@fastify/websocket` + Zod） | Node 生态成熟、原生高性能结构化日志与 WSS/SSE 支持，插件封装天然契合模块化单体 |
-| **内部通信（`api` ↔ `agent-worker`）** | **内部 HTTP（内网 LB）+ Redis Stream（SSE 转发）** | 零额外 IDL 成本；支持 `Last-Event-ID` 断线跨实例无缝续流；双方均可独立水平扩缩容 |
+| **内部通信（`api` ↔ `agent-worker`）** | **PostgreSQL 租约拉取调度 + Redis 轻量唤醒 & Session 双轨 SSE** | 消除纯 HTTP 推送丢单风险；PG `seq` 事实流永不过期追平 + Redis Pub/Sub 增量预览，支持跨实例崩溃自动接管与多端一致重连 |
 | **鉴权体系** | **Web 端：HttpOnly Cookie + Redis Session**<br/>**桌面端：设备绑定凭证（`deviceId` + 签名 Token）** | 严格无状态、可强踢下线、抗 XSS；桌面端长连接独立鉴权与心跳续期 |
 | **前端状态与流式层** | **TanStack Query + Zustand + Fetch ReadableStream SSE** | 服务端状态与局部 UI 状态解耦，原生支撑 ChatGPT 风格流式 A2UI 渲染 |
 | **数据与存储底座** | **PostgreSQL 16 + pgvector（RLS）+ Redis 7 + 腾讯云 COS** | 逻辑外键 + RLS 多租户强隔离；Redis Lua 并发防穿仓；COS 归档 `SessionEvent` 与大素材 |
@@ -33,7 +33,7 @@
 | **2. Payment & Order Center** | `apps/api` + `apps/api/src/infra/payment` + `packages/db` | **业务无关**的独立商业化交易底座：`orders` / `payment_transactions` / `refund_orders` 1:N 三表模型（`FORCE RLS`）、价格三元组与明细快照；向下 `PaymentChannelRegistry` 多渠道可插拔（微信 `mock`/`prod` + `ZERO_AMOUNT`，支付宝/对公零改造扩展）；向上 `OrderFulfillmentRegistry` 按 `(bizDomain, bizType)` 动态注册履约；正交双状态机（`paymentStatus` × `fulfillmentStatus`）、极端双付隔离（`DUPLICATE_PAID`）、主动查单补单、超时自动关单与管理端原路退款闭环 | `OrderService`、`OrderFulfillmentRegistry`、`OrderQueryPort`（只读）、`PaymentChannelPort` | Phase 1 |
 | **3. KYB & Onboarding** | `apps/api` | 独立企业实名认证（与商业订阅正交）：阿里云四要素、腾讯慧眼、2 次自动核验 + 人工复审，通过 `OrderQueryPort` 校验已付费防刷门槛；通用腾讯云 COS 租户隔离直传底座 | `kyb/approved`、`requireKyb` 门禁 | Phase 1 |
 | **4. Billing & Metering** | `packages/billing` + `apps/api` | 四档套餐（含 `TRIAL_99` 首购体验）、同日对齐 Add-on、双账本、Redis Lua 防穿仓、毛利统计；向 `OrderFulfillmentRegistry` 注册订阅/加油包/通讯充值履约处理器 | `subscription/changed`、`entitlements/updated` | Phase 1 |
-| **5. Agent Runtime & Handoff** | `apps/agent-worker` + `@lingshu/agent-runtime` | 总管家编排、数字员工 Preset、PG 索引 + COS Session Format v4 归档、回放 | `lead/captured`、`hitl/requested`、`skill/proposed` | Phase 1 |
+| **5. Agent Runtime & Handoff** | `apps/agent-worker` + `@lingshu/agent-runtime` | Durable Runtime 五层执行模型（PG 全量热状态 + 统一 Agent 执行账本 + 崩溃自动接管 + Brain–Hands 异步解耦 + 总管家多 Thread 委派），COS 仅作冷备份（详见 [durable-agent-runtime-architecture.md](./architecture/durable-agent-runtime-architecture.md)） | `lead/captured`、`hitl/requested`、`skill/proposed` | Phase 1 |
 | **6. Compliance Guard** | `packages/compliance` | 广告法/平台词库 DFA + 语义复核、合规时段、AI 标识、一键改写 | 同步拦截接口（ToolPlane 执行前检查） | Phase 1 |
 | **7. Growth & GEO** | `apps/job-worker` + `apps/api` | 追爆热点拆解、AIGC 素材、无官网 GEO 探针与托管名片页 | `content/ready`、`geo/probe-completed` | Phase 1 |
 | **8. Desktop & Social RPA** | `apps/api (WSS)` + `desktop-agent` | 设备注册/心跳、指纹浏览器账号槽位、多平台发布指令与回传 | `desktop/task-dispatched`、`publish/completed` | Phase 1 |

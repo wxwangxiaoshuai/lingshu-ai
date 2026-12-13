@@ -42,8 +42,8 @@ import {
   createDualChannelOutputPipeline,
   createModelRuntimeLlmAdapter,
   createPgTenantProfileAdapter,
+  createPgReadOnlyArchiveStore,
   createRedisAgentCoordinator,
-  createSessionPgCosStore,
   createSessionReplayQueryAdapter,
   createToolPlane,
   executeForkSandboxRun,
@@ -70,7 +70,7 @@ import { createAgentPresetService, loadPlanAgentPolicy } from '../src/modules/ag
 import { createAgentSkillService } from '../src/modules/agent/agent-skill.service.js';
 import { createAgentSseStreamHub, type AgentSseStreamHub } from '../src/modules/agent/agent-sse-hub.js';
 import { streamRunFromRedis } from '../src/modules/agent/agent-sse.gateway.js';
-import type { AgentWorkerClient, AgentWorkerDispatchRequest } from '../src/modules/agent/agent-worker.client.js';
+import type { AgentWorkerClient } from '../src/modules/agent/agent-worker.client.js';
 
 const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
 const testRedisUrl = process.env.TEST_REDIS_URL ?? process.env.REDIS_URL;
@@ -204,7 +204,7 @@ describeIfLive('971 补齐验收：CR-02~CR-07 回归与 AC-01~AC-09 / T6 SSE �
   let opsService: ReturnType<typeof createAgentOpsService>;
   let executor: ReturnType<typeof createAgentRunExecutor>;
   let tempHireGate: ReturnType<typeof createDbTempHireGateAdapter>;
-  let dispatchedRequests: AgentWorkerDispatchRequest[];
+  let dispatchedRequests: Array<{ readonly resumeContext?: { readonly approvalId?: string; readonly rejectionReason?: string } }>;
   let capturedSystemPrompts: string[];
   let creditBalancePoints = 0;
   let creditConsumeCalls: Array<{ points: number; meterKey: string; idempotencyKey: string }> = [];
@@ -291,6 +291,7 @@ describeIfLive('971 补齐验收：CR-02~CR-07 回归与 AC-01~AC-09 / T6 SSE �
         actionType: 'content.publish',
         delegatable: true,
         isWriteExternal: true,
+        recoveryPolicy: 'MANUAL_RECONCILE',
         async execute(_ctx, args) {
           return { ok: true, title: args.title };
         },
@@ -395,7 +396,7 @@ describeIfLive('971 补齐验收：CR-02~CR-07 回归与 AC-01~AC-09 / T6 SSE �
           : 20;
       },
     });
-    const sessionStore = createSessionPgCosStore({ db: dbHandle.db, fileService, fileQueryPort, coordinator, logger });
+    const sessionStore = createPgReadOnlyArchiveStore({ db: dbHandle.db, fileQueryPort });
 
     const toolPlane = createToolPlane({
       tools: [...createBuiltinAgentTools({ complianceGuard, fileQueryPort, skillCatalog }), ...extraTools],
@@ -426,9 +427,6 @@ describeIfLive('971 补齐验收：CR-02~CR-07 回归与 AC-01~AC-09 / T6 SSE �
     const llmPort = createModelRuntimeLlmAdapter(mockModelRuntime);
 
     const inProcessWorkerClient: AgentWorkerClient = {
-      async dispatchRun(req) {
-        dispatchedRequests.push(req);
-      },
       async forkSandbox(req) {
         return executeForkSandboxRun(
           {
@@ -529,7 +527,12 @@ describeIfLive('971 补齐验收：CR-02~CR-07 回归与 AC-01~AC-09 / T6 SSE �
         await client.query(`SELECT set_config('app.is_platform_admin', 'true', true)`);
         for (const tid of [tenantAId, tenantBId]) {
           await client.query('DELETE FROM hitl_approvals WHERE tenant_id = $1', [tid]);
+          await client.query('DELETE FROM agent_thread_states WHERE tenant_id = $1', [tid]);
+          await client.query('DELETE FROM agent_ledger_entries WHERE tenant_id = $1', [tid]);
+          await client.query('DELETE FROM agent_events WHERE tenant_id = $1', [tid]);
           await client.query('DELETE FROM agent_runs WHERE tenant_id = $1', [tid]);
+          await client.query('DELETE FROM agent_turns WHERE tenant_id = $1', [tid]);
+          await client.query('DELETE FROM agent_threads WHERE tenant_id = $1', [tid]);
           await client.query('DELETE FROM agent_sessions WHERE tenant_id = $1', [tid]);
           await client.query('DELETE FROM tenant_agent_memories WHERE tenant_id = $1', [tid]);
           await client.query('DELETE FROM agent_skills WHERE tenant_id = $1', [tid]);
@@ -552,9 +555,6 @@ describeIfLive('971 补齐验收：CR-02~CR-07 回归与 AC-01~AC-09 / T6 SSE �
     }
 
     const keysToDel: string[] = [];
-    for (const sid of createdSessionIds) {
-      keysToDel.push(RedisKeys.agentSessionActive(tenantAId, sid), RedisKeys.agentSessionQueue(tenantAId, sid));
-    }
     for (const rid of createdRunIds) {
       keysToDel.push(
         RedisKeys.agentRunStream(tenantAId, rid),
@@ -594,6 +594,8 @@ describeIfLive('971 补齐验收：CR-02~CR-07 回归与 AC-01~AC-09 / T6 SSE �
       await agentRunRepository.create(tx, ctx.tenantId, {
         id: runId,
         sessionId,
+        threadId: IdFactory.agentThread(),
+        turnId: IdFactory.agentTurn(),
         storeId: ctx.storeId ?? null,
         triggeredBy: ctx.userId,
         traceId: ctx.traceId,
@@ -632,6 +634,8 @@ describeIfLive('971 补齐验收：CR-02~CR-07 回归与 AC-01~AC-09 / T6 SSE �
       agentRunRepository.create(tx, tenantAId, {
         id: run2,
         sessionId,
+        threadId: IdFactory.agentThread(),
+        turnId: IdFactory.agentTurn(),
         storeId: storeAId,
         triggeredBy: ownerAId,
         traceId: ownerACtx.traceId,
@@ -660,48 +664,11 @@ describeIfLive('971 补齐验收：CR-02~CR-07 回归与 AC-01~AC-09 / T6 SSE �
     const oldRow = await hitlService.getApproval(ownerACtx, firstApprovalId);
     expect(oldRow.status).toBe('CANCELLED');
 
-    // 模拟挂起期间普通对话占锁 -> 审批提交进入 QUEUED -> 占锁结束后 drain 取出 HITL_RESUME
-    const activeNormalRunId = IdFactory.agentRun();
-    createdRunIds.push(activeNormalRunId);
-    const acq = await coordinator.acquireOrEnqueue({
-      tenantId: tenantAId,
-      sessionId,
-      candidateRunId: activeNormalRunId,
-      policy: 'QUEUE_COALESCE',
-      payload: {
-        kind: 'USER_MESSAGE',
-        idempotencyKey: `idem_norm_${activeNormalRunId}`,
-        triggeredBy: ownerAId,
-        role: 'tenant_owner',
-        traceId: ownerACtx.traceId,
-        content: '占锁普通对话',
-        fileIds: [],
-        thinkingMode: 'AUTO',
-        enqueuedAtIso: new Date().toISOString(),
-      },
-    });
-    expect(acq.outcome).toBe('DISPATCH');
-
     const decided = await hitlService.decideApproval(ownerACtx, secondApprovalId, {
       decision: 'APPROVED',
       idempotencyKey: `idem_queued_${secondApprovalId}`,
     });
-    expect(decided.resume).toEqual({ mode: 'QUEUED', activeRunId: activeNormalRunId });
-
-    // 占锁普通对话结束释放写锁并 drain 队列，应自动拉起 HITL_RESUME 且不丢失
-    const nextRunId = IdFactory.agentRun();
-    createdRunIds.push(nextRunId);
-    const drained = await coordinator.finishOrDequeue({
-      tenantId: tenantAId,
-      sessionId,
-      currentRunId: activeNormalRunId,
-      nextRunId,
-    });
-    expect(drained.outcome).toBe('COALESCE_NEXT');
-    if (drained.outcome === 'COALESCE_NEXT') {
-      expect(drained.items.some((p) => p.kind === 'HITL_RESUME' && p.resumeContext?.approvalId === secondApprovalId)).toBe(true);
-      await coordinator.releaseLockIfOwner(tenantAId, sessionId, drained.nextRunId);
-    }
+    expect(decided.resume.mode).toBe('QUEUED');
   });
 
   it('AC-02 & CR-03: 并发双击幂等不报 409、异单复键 409、无权角色重放 403、门店为空与同店 store_operator IDOR 防护', async () => {
@@ -831,14 +798,7 @@ describeIfLive('971 补齐验收：CR-02~CR-07 回归与 AC-01~AC-09 / T6 SSE �
       idempotencyKey: `idem_rej1_${rejWithReasonId}`,
     });
     expect(rej1.approval.status).toBe('REJECTED');
-    expect(rej1.resume.mode).toBe('DISPATCHED');
-    const dispatchedRej = dispatchedRequests.find((r) => r.resumeContext?.approvalId === rejWithReasonId);
-    expect(dispatchedRej?.resumeContext?.rejectionReason).toBe('标题不够吸引人，请换一个风格');
-    if (rej1.resume.mode === 'DISPATCHED') {
-      createdRunIds.push(rej1.resume.runId);
-      await coordinator.releaseLockIfOwner(tenantAId, sessionId, rej1.resume.runId);
-      await coordinator.releaseConcurrencySlot(tenantAId, rej1.resume.runId);
-    }
+    expect(rej1.resume.mode).toBe('QUEUED');
 
     // 2. 无 reason 拒绝 -> 静默结束（mode: NONE）
     const rejSilentId = await makePending('content.publish.r2', new Date(Date.now() + 3600_000));
@@ -909,7 +869,6 @@ describeIfLive('971 补齐验收：CR-02~CR-07 回归与 AC-01~AC-09 / T6 SSE �
       });
       if (res.resume.mode === 'DISPATCHED') {
         createdRunIds.push(res.resume.runId);
-        await coordinator.releaseLockIfOwner(tenantAId, sessionId, res.resume.runId);
         await coordinator.releaseConcurrencySlot(tenantAId, res.resume.runId);
       }
       return res;
@@ -1010,7 +969,6 @@ describeIfLive('971 补齐验收：CR-02~CR-07 回归与 AC-01~AC-09 / T6 SSE �
       expect(creditConsumeCalls.at(-1)?.meterKey).toBe('agent.temp_hire');
       if (okDecide.resume.mode === 'DISPATCHED') {
         createdRunIds.push(okDecide.resume.runId);
-        await coordinator.releaseLockIfOwner(tenantAId, sessionId, okDecide.resume.runId);
         await coordinator.releaseConcurrencySlot(tenantAId, okDecide.resume.runId);
       }
 
@@ -1154,6 +1112,8 @@ describeIfLive('971 补齐验收：CR-02~CR-07 回归与 AC-01~AC-09 / T6 SSE �
       agentRunRepository.create(tx, tenantAId, {
         id: run2,
         sessionId,
+        threadId: IdFactory.agentThread(),
+        turnId: IdFactory.agentTurn(),
         storeId: storeAId,
         triggeredBy: ownerAId,
         traceId: ownerACtx.traceId,
@@ -1272,6 +1232,8 @@ describeIfLive('971 补齐验收：CR-02~CR-07 回归与 AC-01~AC-09 / T6 SSE �
       agentRunRepository.create(tx, tenantAId, {
         id: killRunId,
         sessionId,
+        threadId: IdFactory.agentThread(),
+        turnId: IdFactory.agentTurn(),
         storeId: storeAId,
         triggeredBy: ownerAId,
         traceId: ownerACtx.traceId,

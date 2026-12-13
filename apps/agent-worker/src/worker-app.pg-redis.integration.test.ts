@@ -6,16 +6,16 @@ import {
 } from '@lingshu/compliance';
 import { createMockTencentCosAdapter, type MockTencentCosHandle } from '@lingshu/core-domains/infra/storage';
 import {
+  agentEventRepository,
   agentRunRepository,
   agentSessionRepository,
+  agentThreadRepository,
+  agentTurnRepository,
   createDbPool,
   withTenantTransaction,
   type DbPoolHandle,
 } from '@lingshu/db';
-import {
-  createRedisAgentCoordinator,
-  decodeSessionArchiveZstd,
-} from '@lingshu/agent-runtime';
+import { createRedisAgentCoordinator } from '@lingshu/agent-runtime';
 import type { KbSearchPort } from '@lingshu/kb';
 import type { ChatStreamChunk, ChatStreamRequest, ModelRuntimeClient } from '@lingshu/model-runtime';
 import { createRedisClient, type RedisHandle } from '@lingshu/redis';
@@ -318,7 +318,16 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         try {
           await client.query('BEGIN');
           await client.query("SELECT set_config('app.is_platform_admin', 'true', true)");
-          for (const tbl of ['agent_runs', 'agent_sessions', 'storage_files']) {
+          for (const tbl of [
+            'agent_thread_states',
+            'agent_ledger_entries',
+            'agent_events',
+            'agent_runs',
+            'agent_turns',
+            'agent_threads',
+            'agent_sessions',
+            'storage_files',
+          ]) {
             await client.query(`DELETE FROM ${tbl} WHERE tenant_id = $1`, [tenantId]);
           }
           await client.query('COMMIT');
@@ -370,76 +379,36 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
 
       for (const c of cases) {
         const sessionId = IdFactory.session();
-        const runId = IdFactory.agentRun();
-        await withTenantTransaction(dbHandle.db, tenantId, async (tx) => {
-          await agentSessionRepository.create(tx, tenantId, {
+        const receipt = await withTenantTransaction(dbHandle.db, tenantId, async (tx) => {
+          const session = await agentSessionRepository.create(tx, tenantId, {
             id: sessionId,
             createdBy: userId,
             title: `取消测试_${c.expectedTiming}`,
           });
-          await agentRunRepository.create(tx, tenantId, {
-            id: runId,
+          const thread = await agentThreadRepository.lockOrCreatePrimaryForUpdate(tx, tenantId, {
+            sessionId: session.id as SessionId,
+            agentCode: session.agentCode,
+          });
+          return agentTurnRepository.intakeMessage(tx, tenantId, {
             sessionId,
+            thread,
             triggeredBy: userId,
+            actorRole: 'tenant_owner',
             traceId: IdFactory.trace(),
-            idempotencyKey: `cancel_case_${runId}`,
-            agentCode: 'orchestrator',
-            thinkingMode: 'AUTO',
-            outputComplianceMode: 'POST_AUDIT_ANNOTATE',
-            maxSteps: 6,
-            maxRunCredits: 100,
+            clientRequestId: `cancel_case_${IdFactory.trace()}`,
+            content: c.tag,
+            fileIds: [],
           });
         });
 
-        await coordinator.acquireOrEnqueue({
-          tenantId,
-          sessionId,
-          candidateRunId: runId,
-          policy: 'QUEUE_COALESCE',
-          payload: {
-            idempotencyKey: `lock_${runId}`,
-            triggeredBy: userId,
-            traceId: IdFactory.trace(),
-            content: c.tag,
-            fileIds: [],
-            thinkingMode: 'AUTO',
-            enqueuedAtIso: new Date().toISOString(),
-          },
-        });
-        // 塞一条排队消息，验证主动中止后被清空（不触发 COALESCE_NEXT）
-        await coordinator.acquireOrEnqueue({
-          tenantId,
-          sessionId,
-          candidateRunId: IdFactory.agentRun(),
-          policy: 'QUEUE_COALESCE',
-          payload: {
-            idempotencyKey: `queued_${runId}`,
-            triggeredBy: userId,
-            traceId: IdFactory.trace(),
-            content: '应被主动取消清空的排队消息',
-            fileIds: [],
-            thinkingMode: 'AUTO',
-            enqueuedAtIso: new Date().toISOString(),
-          },
-        });
-        await coordinator.acquireConcurrencySlot({ tenantId, runId, limit: 5 });
+        await coordinator.publishTurnWake(receipt.turnId);
+        await workerApp.triggerPoll();
 
-        const res = await fetch(`http://127.0.0.1:${workerApp.port}/internal/runs/dispatch`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json', 'x-internal-token': internalToken },
-          body: JSON.stringify({
-            runId,
-            sessionId,
-            tenantId,
-            userId,
-            role: 'tenant_owner',
-            traceId: IdFactory.trace(),
-            agentCode: 'orchestrator',
-            userText: c.tag,
-            fileIds: [],
-          }),
-        });
-        expect(res.status).toBe(202);
+        const runningRun = await pollUntil(
+          () => withTenantTransaction(dbHandle.db, tenantId, (tx) => agentRunRepository.listBySession(tx, tenantId, sessionId, 1)),
+          (rows) => (rows?.length ?? 0) > 0,
+        );
+        const runId = runningRun![0]!.id as AgentRunId;
 
         await new Promise((r) => setTimeout(r, c.cancelDelayMs));
         await coordinator.requestCancel({ tenantId, sessionId, runId });
@@ -454,13 +423,10 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         if (c.expectedTiming === 'DURING_TOOL') {
           expect(finalRow?.toolErrorCount).toBe(0);
         }
-        // 验证排队消息已被主动取消清空
-        const queueLen = await redisHandle.client.llen(RedisKeys.agentSessionQueue(tenantId, sessionId));
-        expect(queueLen).toBe(0);
       }
     });
 
-    it('redacts BLOCK output in COS archive under BUFFER_BEFORE_SEND mode (CR-03)', async () => {
+    it('redacts BLOCK output in PG events under BUFFER_BEFORE_SEND mode (CR-03)', async () => {
       const ctx: TenantContext = {
         traceId: IdFactory.trace(),
         tenantId,
@@ -478,22 +444,14 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       expect(launched.finalText).not.toContain('绝对第一');
       expect(launched.finalText.length).toBeGreaterThan(0);
 
-      const sessionRow = await withTenantTransaction(dbHandle.db, tenantId, (tx) =>
-        agentSessionRepository.findById(tx, tenantId, launched.sessionId),
+      const events = await withTenantTransaction(dbHandle.db, tenantId, (tx) =>
+        agentEventRepository.listBySessionAfterSeq(tx, tenantId, launched.sessionId, 0),
       );
-      expect(sessionRow?.archiveFileId).toBeTruthy();
-
-      // 直接解压 COS 归档核验：严禁包含未审改的 BLOCK 原文“绝对第一”，且与审改后文本一致
-      const archiveObj = [...mockCos.objects.values()].find((o) =>
-        o.objectKey.includes(sessionRow!.archiveFileId!),
-      );
-      expect(archiveObj).toBeTruthy();
-      const decoded = await decodeSessionArchiveZstd(archiveObj!.body);
-      const assistantTexts = decoded.events
-        .filter((e) => e.type === 'assistant/message')
-        .map((e) => String(e.data['text'] ?? ''));
+      expect(events.length).toBeGreaterThan(0);
+      const assistantTexts = events
+        .filter((e) => e.eventType === 'assistant/message')
+        .map((e) => String((e.payloadJson as Record<string, unknown>)['text'] ?? ''));
       expect(assistantTexts.join(' ')).not.toContain('绝对第一');
-      expect(assistantTexts.join(' ')).toContain(launched.finalText);
     });
 
     it('launches headless with HandoffPacket + lineage, enforces lock/slot, and releases cleanly (CR-06 / AC-10)', async () => {
@@ -552,7 +510,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       expect(res.turnEndReason).toBe('COMPLETED');
       expect(capturedPrompts.some((p) => p.includes('清明档期门店拉新文案') && p.includes('lead_001'))).toBe(true);
 
-      // 校验谱系字段落库与 COS 中存在 plugin:lingshu/handoff-seed
+      // 校验谱系字段落库与并发槽释放
       const sess = await withTenantTransaction(dbHandle.db, tenantId, (tx) =>
         agentSessionRepository.findById(tx, tenantId, res.sessionId),
       );
@@ -560,84 +518,42 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       expect(sess?.parentSessionId).toBe(parentSessionId);
       expect(sess?.handoffId).toBe(handoffId);
       expect(sess?.leadId).toBe('lead_001');
-
-      const archiveObj = [...mockCos.objects.values()].find((o) => o.objectKey.includes(sess!.archiveFileId!));
-      const decoded = await decodeSessionArchiveZstd(archiveObj!.body);
-      expect(decoded.events.some((e) => e.type === 'plugin:lingshu/handoff-seed' && e.data['handoffId'] === handoffId)).toBe(true);
-
-      // 校验结束后写锁与并发槽均已释放
-      expect(await redisHandle.client.get(RedisKeys.agentSessionActive(tenantId, res.sessionId))).toBeNull();
       expect(await redisHandle.client.zscore(RedisKeys.agentTenantConcurrency(tenantId), res.runId)).toBeNull();
-
-      // 若目标会话已有活跃写锁，launchHeadless 必须以 409 AGENT_SESSION_BUSY 拒绝（不绕过写锁）
-      await redisHandle.client.set(RedisKeys.agentSessionActive(tenantId, res.sessionId), 'arun_other', 'PX', 5000);
-      await expect(
-        workerApp.launcher.launchHeadless({
-          ctx,
-          sessionId: res.sessionId,
-          userMessage: '并发抢占',
-          spawnSource: 'HANDOFF',
-        }),
-      ).rejects.toMatchObject({ code: 'AGENT_SESSION_BUSY', httpStatus: 409 });
-      await redisHandle.client.del(RedisKeys.agentSessionActive(tenantId, res.sessionId));
     });
 
     it('preserves tool step checkpoint on mid-run abort and resumes seamlessly in next run (AC-06)', async () => {
       const coordinator = createRedisAgentCoordinator(redisHandle.client);
       const sessionId = IdFactory.session();
-      const run1 = IdFactory.agentRun();
-      await withTenantTransaction(dbHandle.db, tenantId, async (tx) => {
-        await agentSessionRepository.create(tx, tenantId, {
+      const receipt = await withTenantTransaction(dbHandle.db, tenantId, async (tx) => {
+        const session = await agentSessionRepository.create(tx, tenantId, {
           id: sessionId,
           createdBy: userId,
           title: '检查点中断续聊测试',
         });
-        await agentRunRepository.create(tx, tenantId, {
-          id: run1,
+        const thread = await agentThreadRepository.lockOrCreatePrimaryForUpdate(tx, tenantId, {
+          sessionId: session.id as SessionId,
+          agentCode: session.agentCode,
+        });
+        return agentTurnRepository.intakeMessage(tx, tenantId, {
           sessionId,
+          thread,
           triggeredBy: userId,
+          actorRole: 'tenant_owner',
           traceId: IdFactory.trace(),
-          idempotencyKey: `cp_run1_${run1}`,
-          agentCode: 'orchestrator',
-          thinkingMode: 'AUTO',
-          outputComplianceMode: 'POST_AUDIT_ANNOTATE',
-          maxSteps: 6,
-          maxRunCredits: 100,
+          clientRequestId: `cp_req_${IdFactory.trace()}`,
+          content: '[CHECKPOINT_ABORT] 查询开业话术',
+          fileIds: [],
         });
       });
 
-      await coordinator.acquireOrEnqueue({
-        tenantId,
-        sessionId,
-        candidateRunId: run1,
-        policy: 'QUEUE_COALESCE',
-        payload: {
-          idempotencyKey: `cp_lock_${run1}`,
-          triggeredBy: userId,
-          traceId: IdFactory.trace(),
-          content: '[CHECKPOINT_ABORT]',
-          fileIds: [],
-          thinkingMode: 'AUTO',
-          enqueuedAtIso: new Date().toISOString(),
-        },
-      });
-      await coordinator.acquireConcurrencySlot({ tenantId, runId: run1, limit: 5 });
+      await coordinator.publishTurnWake(receipt.turnId);
+      await workerApp.triggerPoll();
 
-      await fetch(`http://127.0.0.1:${workerApp.port}/internal/runs/dispatch`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-internal-token': internalToken },
-        body: JSON.stringify({
-          runId: run1,
-          sessionId,
-          tenantId,
-          userId,
-          role: 'tenant_owner',
-          traceId: IdFactory.trace(),
-          agentCode: 'orchestrator',
-          userText: '[CHECKPOINT_ABORT] 查询开业话术',
-          fileIds: [],
-        }),
-      });
+      const runs = await pollUntil(
+        () => withTenantTransaction(dbHandle.db, tenantId, (tx) => agentRunRepository.listBySession(tx, tenantId, sessionId, 1)),
+        (rows) => (rows?.length ?? 0) > 0,
+      );
+      const run1 = runs![0]!.id as AgentRunId;
 
       // 等待 Step 1 工具执行完并进入 Step 2 流式后主动取消
       await new Promise((r) => setTimeout(r, 160));

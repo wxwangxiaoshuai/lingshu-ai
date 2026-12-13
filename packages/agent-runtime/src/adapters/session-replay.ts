@@ -1,8 +1,10 @@
 import type { FileQueryPort } from '@lingshu/core-domains/file';
 import {
+  agentEventRepository,
   agentRunRepository,
   agentSessionRepository,
   hitlApprovalRepository,
+  toLingshuSessionEvent,
   withPlatformAdminTransaction,
   type AgentRunRow,
   type AgentSessionRow,
@@ -11,11 +13,10 @@ import {
 } from '@lingshu/db';
 import {
   AppError,
-  type FileId,
   type SessionId,
   type TenantId,
 } from '@lingshu/shared';
-import { decodeSessionArchiveZstd } from '../core/session-format.js';
+import { isSpilledPayloadRef } from '../core/durable-types.js';
 import type { LingshuSessionEvent, LingshuSessionHeader } from '../core/types.js';
 
 const MOBILE_RE = /\b(1[3-9]\d)\d{4}(\d{4})\b/g;
@@ -64,7 +65,7 @@ export interface SessionReplayTimeline {
     readonly presetVersion: number | null;
     readonly title: string;
     readonly status: string;
-    readonly archiveVersion: number;
+    readonly lastEventSeq: number;
     readonly eventCount: number;
     readonly createdAt: string;
   };
@@ -117,13 +118,13 @@ export interface SessionReplayQueryPort {
   getReplayTimeline(tenantId: TenantId, sessionId: SessionId): Promise<SessionReplayTimeline>;
 }
 
-/** 只读会话回放查询适配器（基于 PlatformTx + COS JSONL.zstd 解压脱敏） */
+/** 只读会话回放查询适配器（D5：基于 PlatformTx 直读 PG agent_events，按需从 993 回读 Spill 载荷并脱敏） */
 export function createSessionReplayQueryAdapter(deps: {
   readonly db: LingShuDb;
   readonly fileQueryPort: FileQueryPort;
 }): SessionReplayQueryPort {
   async function getRawSnapshot(tenantId: TenantId, sessionId: SessionId): Promise<RawSessionReplaySnapshot> {
-    const { session, runs, approvals } = await withPlatformAdminTransaction(deps.db, async (tx) => {
+    const { session, runs, approvals, eventRows } = await withPlatformAdminTransaction(deps.db, async (tx) => {
       const s = await agentSessionRepository.findByIdPlatform(tx, tenantId, sessionId);
       if (!s) {
         throw AppError.of({
@@ -132,33 +133,40 @@ export function createSessionReplayQueryAdapter(deps: {
           message: '目标会话不存在',
         });
       }
-      const [r, a] = await Promise.all([
+      const [r, a, evts] = await Promise.all([
         agentRunRepository.listBySessionPlatform(tx, tenantId, sessionId, 200),
         hitlApprovalRepository.listBySessionPlatform(tx, tenantId, sessionId),
+        agentEventRepository.listBySessionPlatform(tx, tenantId, sessionId, 0),
       ]);
-      return { session: s, runs: r, approvals: a };
+      return { session: s, runs: r, approvals: a, eventRows: evts };
     });
 
-    if (!session.archiveFileId) {
-      return {
-        session,
-        runs,
-        approvals,
-        header: null,
-        inheritedEventCount: session.inheritedEventCount,
-        events: [],
-      };
+    const events: LingshuSessionEvent[] = [];
+    for (const row of eventRows) {
+      const view = toLingshuSessionEvent(row);
+      const data = isSpilledPayloadRef(view.data)
+        ? (JSON.parse((await deps.fileQueryPort.getObjectBuffer(tenantId, view.data.fileId)).buffer.toString('utf8')) as Record<string, unknown>)
+        : view.data;
+      events.push({ ...view, type: view.type as LingshuSessionEvent['type'], data });
     }
 
-    const { buffer } = await deps.fileQueryPort.getObjectBuffer(tenantId, session.archiveFileId as FileId);
-    const decoded = await decodeSessionArchiveZstd(buffer);
+    const header: LingshuSessionHeader = {
+      version: 4,
+      id: sessionId,
+      createdAt: session.createdAt.getTime(),
+      isSeeded: session.inheritedEventCount > 0,
+      ...(session.parentSessionId ? { parentSession: session.parentSessionId as SessionId } : {}),
+      ...(session.rootSessionId ? { rootSession: session.rootSessionId as SessionId } : {}),
+      agentPreset: session.agentCode,
+    };
+
     return {
       session,
       runs,
       approvals,
-      header: decoded.header,
-      inheritedEventCount: decoded.inheritedEventCount,
-      events: decoded.events,
+      header,
+      inheritedEventCount: session.inheritedEventCount,
+      events,
     };
   }
 
@@ -181,7 +189,7 @@ export function createSessionReplayQueryAdapter(deps: {
           presetVersion: snap.session.presetVersion,
           title: String(redactSensitiveData(snap.session.title)),
           status: snap.session.status,
-          archiveVersion: snap.session.archiveVersion,
+          lastEventSeq: snap.session.lastEventSeq,
           eventCount: snap.session.eventCount,
           createdAt: snap.session.createdAt.toISOString(),
         },

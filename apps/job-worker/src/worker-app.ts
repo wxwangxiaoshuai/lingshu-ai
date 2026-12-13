@@ -18,6 +18,7 @@ import {
   createFileService,
   createPgFileStore,
   createStorageOrphanSweepJob,
+  registerAgentFileScenePolicies,
 } from '@lingshu/core-domains/file';
 import {
   createPaymentChannelRegistry,
@@ -52,6 +53,7 @@ import {
 } from '@lingshu/kb';
 import { createKbWorkerHandlers } from './handlers/kb-handlers.js';
 import { createAgentZombieRunSweepJob } from './handlers/agent-zombie-sweep.js';
+import { createAgentColdArchiveJob } from './handlers/agent-cold-archive.handler.js';
 import { createHitlApprovalExpiryJob } from './handlers/hitl-approval-expiry.handler.js';
 import { createCapabilityAuthExpireJob } from './handlers/capability-auth-expire.handler.js';
 import {
@@ -250,6 +252,7 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
 
   const fileStore = createPgFileStore(dbPool.db);
   const filePolicyRegistry = createFileScenePolicyRegistry();
+  registerAgentFileScenePolicies(filePolicyRegistry);
   filePolicyRegistry.register({
     bizDomain: 'model_runtime',
     bizScene: 'generated_media',
@@ -389,7 +392,12 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
 
   const agentZombieRunSweepJob = createAgentZombieRunSweepJob({
     db: dbPool.db,
-    redis: redisGeneral.client,
+    logger,
+  });
+  const agentColdArchiveJob = createAgentColdArchiveJob({
+    db: dbPool.db,
+    fileService,
+    fileQueryPort,
     logger,
   });
   const hitlApprovalExpiryJob = createHitlApprovalExpiryJob({
@@ -481,6 +489,13 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
       (ctx) => {
         const p = extractMaintenancePayload(ctx.envelope.payload);
         return agentZombieRunSweepJob.runOnce({ batchSize: p.batchSize });
+      },
+    ],
+    [
+      MAINTENANCE_JOB_NAMES.AGENT_COLD_ARCHIVE,
+      (ctx) => {
+        const p = extractMaintenancePayload(ctx.envelope.payload);
+        return agentColdArchiveJob.runOnce({ batchSize: p.batchSize });
       },
     ],
     [
