@@ -20,6 +20,7 @@ Thumbs.db
 .idea/
 .vscode/
 *.log
+.workbuddy/
 
 # <!-- my-ai-infra:start -->
 /.agents/.generated/

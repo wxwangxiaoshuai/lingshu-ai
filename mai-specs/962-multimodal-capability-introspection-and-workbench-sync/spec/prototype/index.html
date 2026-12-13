@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>灵枢 AI · 工作台全模态能力自适应交互原型</title>
+  <link rel="stylesheet" href="../../../_ui/base.css" />
+  <style>
+    body { padding-bottom: 56px; }
+    .shell { display: grid; grid-template-columns: 232px 1fr; min-height: calc(100vh - 48px); }
+    .sidebar { background: var(--workspace); border-right: 1px solid var(--hairline); padding: 16px 12px; display: flex; flex-direction: column; gap: 16px; }
+    .brand-row { display: flex; align-items: center; gap: 8px; padding: 4px 8px; }
+    .brand-mark { width: 24px; height: 24px; border-radius: 6px; background: linear-gradient(135deg, #1a66ff, #00d6b9); }
+    .agent-list { display: flex; flex-direction: column; gap: 4px; }
+    .agent-item { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: var(--r-lg); border: 1px solid transparent; background: transparent; text-align: left; cursor: pointer; font: inherit; color: var(--content); }
+    .agent-item:hover { background: var(--surface-hover); }
+    .agent-item[aria-current="true"] { background: var(--brand-subtle); border-color: #c5d9ff; }
+    .agent-item .title { font-weight: 600; font-size: 13px; }
+    .agent-item .desc { font-size: 12px; color: var(--muted); }
+
+    .main { padding: 16px; display: flex; flex-direction: column; }
+    .workbench-canvas { flex: 1; display: flex; flex-direction: column; max-width: 1080px; width: 100%; margin: 0 auto; overflow: hidden; }
+    .wb-header { padding: 14px 24px; border-bottom: 1px solid var(--hairline); display: flex; align-items: center; justify-content: space-between; }
+    .wb-header-left { display: flex; align-items: center; gap: 10px; }
+
+    .feed { flex: 1; padding: 24px; overflow-y: auto; display: flex; flex-direction: column; gap: 20px; max-width: 760px; width: 100%; margin: 0 auto; }
+    .user-bubble { align-self: flex-end; max-width: 82%; background: var(--brand-subtle); color: var(--content); padding: 10px 14px; border-radius: 12px 12px 4px 12px; }
+    .user-att-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+    .att-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--outline); font-size: 12px; color: var(--content); }
+    .att-chip.err { border-color: var(--danger-solid); background: var(--danger-bg); color: var(--danger); }
+    .att-chip button { border: 0; background: transparent; color: inherit; cursor: pointer; padding: 0 2px; font-size: 12px; }
+
+    /* AI 文档流与竖向步骤轨 */
+    .ai-turn { display: flex; flex-direction: column; gap: 12px; }
+    .rail { display: flex; flex-direction: column; gap: 0; padding-left: 4px; }
+    .rail-step { display: flex; gap: 12px; position: relative; padding-bottom: 14px; }
+    .rail-step:last-child { padding-bottom: 0; }
+    .rail-step:not(:last-child)::before { content: ""; position: absolute; left: 5px; top: 14px; bottom: 0; width: 1px; background: var(--outline); }
+    .rail-dot { width: 11px; height: 11px; border-radius: 50%; margin-top: 5px; flex-shrink: 0; }
+    .rail-dot.running { background: var(--brand); box-shadow: 0 0 0 3px var(--brand-subtle); animation: pulse 1.4s ease-in-out infinite; }
+    .rail-dot.done { background: var(--success); }
+    .rail-dot.fail { background: var(--danger-solid); }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+    @media (prefers-reduced-motion: reduce) { .rail-dot.running { animation: none; } }
+    .rail-body { display: flex; flex-direction: column; gap: 2px; }
+    .rail-title { font-size: 14px; font-weight: 600; color: var(--content); }
+    .rail-title.fail { color: var(--danger); }
+    .rail-sub { font-size: 12px; color: var(--muted); }
+    .ai-text { font-size: 14px; line-height: 1.7; color: var(--content); }
+    .ai-card { background: var(--surface); border: 1px solid var(--outline); border-radius: var(--r-lg); padding: 16px 20px; display: flex; flex-direction: column; gap: 8px; }
+
+    /* 底部输入区 */
+    .composer-wrap { border-top: 1px solid var(--hairline); padding: 14px 24px 18px; background: var(--surface); }
+    .composer-inner { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 8px; }
+    .composer-box { border: 1px solid var(--control-outline); border-radius: var(--r-xl); padding: 10px 12px; background: var(--surface); display: flex; flex-direction: column; gap: 8px; transition: border-color .18s; }
+    .composer-box:focus-within { border-color: var(--brand); }
+    .capsules-row { display: flex; flex-wrap: wrap; gap: 6px; }
+    .composer-textarea { width: 100%; border: 0; outline: 0; resize: none; font: inherit; min-height: 44px; color: var(--content); background: transparent; }
+    .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .toolbar-left { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; position: relative; }
+    .tool-btn { height: 30px; padding: 0 10px; border-radius: var(--r-md); border: 1px solid transparent; background: transparent; color: var(--muted); font: inherit; font-size: 13px; display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+    .tool-btn:hover:not([disabled]) { background: var(--surface-hover); color: var(--content); }
+    .tool-btn[aria-pressed="true"] { background: var(--brand-subtle); color: var(--brand-action); border-color: #c5d9ff; font-weight: 500; }
+    .tool-btn.locked { background: var(--brand-subtle); color: var(--brand-action); border-color: #c5d9ff; cursor: default; }
+    .tool-btn[disabled] { color: var(--disabled); cursor: not-allowed; }
+
+    /* 附件支持类型悬浮提示卡 */
+    .cap-popover { position: absolute; left: 0; bottom: 38px; width: 320px; background: var(--surface); border: 1px solid var(--outline); border-radius: var(--r-lg); box-shadow: var(--shadow-3); padding: 12px 14px; z-index: 20; display: flex; flex-direction: column; gap: 6px; }
+    .cap-popover-title { font-size: 12px; font-weight: 600; color: var(--content); }
+    .cap-row { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+
+    /* 紧凑录音条 */
+    .record-bar { display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; border-radius: var(--r-lg); background: var(--workspace); border: 1px solid #c5d9ff; }
+    .record-left { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+    .rec-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--brand); animation: pulse 1s infinite; }
+    .record-actions { display: flex; gap: 6px; }
+
+    .callout { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border-radius: var(--r-lg); font-size: 12px; }
+    .callout.danger { background: var(--danger-bg); color: var(--danger); }
+    .callout.warn { background: var(--warning-bg); color: var(--warning); }
+    .toast-box { position: fixed; top: 16px; right: 20px; z-index: 90; background: #1f2329; color: #fff; padding: 10px 14px; border-radius: var(--r-lg); font-size: 13px; box-shadow: var(--shadow-3); max-width: 380px; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar" aria-label="数字员工切换">
+      <div class="brand-row">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <strong style="font-size:15px;">灵枢 AI 工作台</strong>
+      </div>
+      <div>
+        <div class="label" style="padding:0 8px 6px;">数字员工</div>
+        <div class="agent-list" id="agentList">
+          <button type="button" class="agent-item" data-scene="full" aria-current="true">
+            <span class="title">经营总管家</span>
+            <span class="desc">图片 · 音频 · 文档 · 深度思考可选</span>
+          </button>
+          <button type="button" class="agent-item" data-scene="locked">
+            <span class="title">全模态策略分析官</span>
+            <span class="desc">图 · 音 · 视 · 文 · 深度思考常开</span>
+          </button>
+          <button type="button" class="agent-item" data-scene="textOnly">
+            <span class="title">极速文案专员</span>
+            <span class="desc">仅图片与文档 · 关闭深度思考</span>
+          </button>
+          <button type="button" class="agent-item" data-scene="degraded">
+            <span class="title">语音复盘顾问（桥接繁忙态）</span>
+            <span class="desc">语音识别暂时繁忙 · 优雅降级</span>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <section class="canvas-card workbench-canvas" aria-label="对话工作台">
+        <header class="wb-header">
+          <div class="wb-header-left">
+            <h1 class="h2" id="agentTitle">经营总管家</h1>
+            <span class="pill info" id="agentCapPill">支持图片 · 音频 · 文档</span>
+          </div>
+          <span class="label">新建会话</span>
+        </header>
+
+        <div class="feed" id="messageFeed">
+          <!-- 动态渲染对话流与步骤轨 -->
+        </div>
+
+        <div class="composer-wrap">
+          <div class="composer-inner">
+            <!-- 不兼容附件防呆条 -->
+            <div class="callout danger" id="incompatBanner" hidden>
+              <span>当前数字员工暂不支持部分已选附件，移除后即可发送</span>
+              <button type="button" class="btn danger" id="btnRemoveIncompat" style="height:26px;padding:0 10px;font-size:12px;">一键移除不兼容附件</button>
+            </div>
+
+            <div class="composer-box">
+              <!-- 已选附件胶囊 -->
+              <div class="capsules-row" id="capsulesRow" hidden></div>
+
+              <!-- 录音条（开启录音时替换输入区） -->
+              <div class="record-bar" id="recordBar" hidden>
+                <div class="record-left">
+                  <span class="rec-dot" aria-hidden="true"></span>
+                  <span>正在录音</span>
+                  <span class="mono" id="recordTimer">00:00 / 05:00</span>
+                </div>
+                <div class="record-actions">
+                  <button type="button" class="btn" id="btnCancelRec" style="height:28px;padding:0 10px;font-size:12px;">取消</button>
+                  <button type="button" class="btn primary" id="btnFinishRec" style="height:28px;padding:0 10px;font-size:12px;">完成</button>
+                </div>
+              </div>
+
+              <textarea id="composerInput" class="composer-textarea" aria-label="输入经营目标" placeholder="描述你想推进的经营目标，支持拖拽或粘贴允许的附件…">帮我整理这段客户回访录音里的 3 个核心异议，并给出复购跟进话术。</textarea>
+
+              <div class="toolbar">
+                <div class="toolbar-left">
+                  <!-- 统一附件入口 -->
+                  <button type="button" class="tool-btn" id="btnAttach" aria-describedby="capPopover">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+                    <span>附件</span>
+                  </button>
+
+                  <!-- 独立麦克风按钮 -->
+                  <button type="button" class="tool-btn" id="btnRecord" aria-label="语音输入" title="语音输入">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+                    <span>语音输入</span>
+                  </button>
+
+                  <!-- 深度思考三态按钮 -->
+                  <button type="button" class="tool-btn" id="btnThinking" aria-pressed="false">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l2.5 2.5"/></svg>
+                    <span id="thinkingLabel">深度思考</span>
+                  </button>
+
+                  <!-- 附件能力提示卡 -->
+                  <div class="cap-popover" id="capPopover" role="tooltip" hidden>
+                    <div class="cap-popover-title">当前支持的文件类型</div>
+                    <div id="capPopoverList"></div>
+                  </div>
+                </div>
+
+                <button type="button" class="btn primary" id="btnSend">发送</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="toast-box" id="toastBox" role="status" hidden></div>
+
+  <!-- 评审态切换栏 -->
+  <div class="proto-bar" role="region" aria-label="原型状态切换栏">
+    <span>静态演示，未接真实接口</span>
+    <span class="sep">|</span>
+    <button type="button" data-proto="full" aria-pressed="true">1. 总管家（可选思考+录音）</button>
+    <button type="button" data-proto="locked" aria-pressed="false">2. 锁定常开+全模态</button>
+    <button type="button" data-proto="textOnly" aria-pressed="false">3. 切员工防呆+隐藏思考</button>
+    <button type="button" data-proto="degraded" aria-pressed="false">4. 语音桥接繁忙降级</button>
+    <span class="sep">|</span>
+    <button type="button" data-rail="done" aria-pressed="true">步骤轨：转写完成</button>
+    <button type="button" data-rail="running" aria-pressed="false">步骤轨：识别进行中</button>
+    <button type="button" data-rail="cached" aria-pressed="false">步骤轨：多轮缓存命中</button>
+    <button type="button" data-rail="failed" aria-pressed="false">步骤轨：桥接失败</button>
+  </div>
+
+  <script>
+    const SCENES = {
+      full: {
+        title: '经营总管家',
+        pill: '支持图片 · 音频 · 文档',
+        thinking: 'TOGGLEABLE',
+        audioStatus: 'BRIDGE',
+        allowedKinds: ['image', 'audio', 'document'],
+        caps: [
+          { label: '图片（jpg/png/webp · ≤ 10MB）', status: 'ok' },
+          { label: '音频（mp3/wav/m4a/ogg · ≤ 25MB，≤ 5 分钟）', status: 'ok' },
+          { label: '文档（pdf/docx/xlsx/csv/md/txt · ≤ 20MB）', status: 'ok' },
+        ],
+      },
+      locked: {
+        title: '全模态策略分析官',
+        pill: '支持图片 · 音频 · 视频 · 文档',
+        thinking: 'LOCKED_ON',
+        audioStatus: 'NATIVE',
+        allowedKinds: ['image', 'audio', 'video', 'document'],
+        caps: [
+          { label: '图片（jpg/png/webp · ≤ 10MB）', status: 'ok' },
+          { label: '音频（mp3/wav/m4a/ogg · ≤ 25MB，≤ 5 分钟）', status: 'ok' },
+          { label: '视频（mp4/mov/webm · ≤ 50MB，≤ 2 分钟）', status: 'ok' },
+          { label: '文档（pdf/docx/xlsx/csv/md/txt · ≤ 20MB）', status: 'ok' },
+        ],
+      },
+      textOnly: {
+        title: '极速文案专员',
+        pill: '支持图片 · 文档',
+        thinking: 'HIDDEN',
+        audioStatus: 'OFF',
+        allowedKinds: ['image', 'document'],
+        caps: [
+          { label: '图片（jpg/png/webp · ≤ 10MB）', status: 'ok' },
+          { label: '文档（pdf/docx/xlsx/csv/md/txt · ≤ 20MB）', status: 'ok' },
+        ],
+      },
+      degraded: {
+        title: '语音复盘顾问',
+        pill: '图片 · 文档可用 · 语音暂时繁忙',
+        thinking: 'TOGGLEABLE',
+        audioStatus: 'DEGRADED',
+        allowedKinds: ['image', 'document'],
+        caps: [
+          { label: '图片（jpg/png/webp · ≤ 10MB）', status: 'ok' },
+          { label: '语音识别暂时繁忙，请稍后再试', status: 'warn' },
+          { label: '文档（pdf/docx/xlsx/csv/md/txt · ≤ 20MB）', status: 'ok' },
+        ],
+      },
+    };
+
+    let currentScene = 'full';
+    let currentRail = 'done';
+    let thinkingOn = false;
+    let recTimerId = null;
+    let recSec = 0;
+    let draftAttachments = [
+      { id: 'att-1', name: '客户回访录音_0412.m4a', kind: 'audio', meta: '01:20' },
+      { id: 'att-2', name: '门店活动海报.png', kind: 'image', meta: '1.8MB' },
+    ];
+
+    const $ = (id) => document.getElementById(id);
+
+    function showToast(msg) {
+      const box = $('toastBox');
+      box.textContent = msg;
+      box.hidden = false;
+      clearTimeout(box._t);
+      box._t = setTimeout(() => { box.hidden = true; }, 3200);
+    }
+
+    function renderRail() {
+      const feed = $('messageFeed');
+      let stepHtml = '';
+      let replyHtml = '';
+      if (currentRail === 'running') {
+        stepHtml = `
+          <div class="rail-step">
+            <span class="rail-dot running"></span>
+            <div class="rail-body">
+              <div class="rail-title">正在识别语音内容…</div>
+              <div class="rail-sub">客户回访录音_0412.m4a</div>
+            </div>
+          </div>`;
+      } else if (currentRail === 'done') {
+        stepHtml = `
+          <div class="rail-step">
+            <span class="rail-dot done"></span>
+            <div class="rail-body">
+              <div class="rail-title">已完成语音转写 · <span class="mono">1 分 20 秒</span></div>
+              <div class="rail-sub">客户回访录音_0412.m4a</div>
+            </div>
+          </div>`;
+        replyHtml = `
+          <div class="ai-text">已根据录音整理出 3 个核心异议，建议按以下话术跟进复购：</div>
+          <div class="ai-card">
+            <strong>核心异议与应对话术</strong>
+            <div class="label">1. 担心周末排队时间过长 → 主动提供工作日错峰专属预约时段。</div>
+            <div class="label">2. 对比周边门店套餐价格 → 强调含免费复查与质保权益，无需额外收费。</div>
+          </div>`;
+      } else if (currentRail === 'cached') {
+        stepHtml = `
+          <div class="rail-step">
+            <span class="rail-dot done"></span>
+            <div class="rail-body">
+              <div class="rail-title">已完成语音转写 · <span class="mono">1 分 20 秒</span> · 已复用历史识别结果</div>
+              <div class="rail-sub">客户回访录音_0412.m4a · 本轮零重复扣费</div>
+            </div>
+          </div>`;
+        replyHtml = `<div class="ai-text">结合上一轮已识别的录音原文，针对「价格顾虑」已为你补充 2 条更口语化的企微私信版本。</div>`;
+      } else if (currentRail === 'failed') {
+        stepHtml = `
+          <div class="rail-step">
+            <span class="rail-dot fail"></span>
+            <div class="rail-body">
+              <div class="rail-title fail">语音识别失败：音频内容过短或无有效人声</div>
+              <div class="rail-sub">客户回访录音_0412.m4a · 本次对话已中止，未消耗主对话积分</div>
+              <div style="margin-top:6px;">
+                <button type="button" class="btn" id="btnRetryRail" style="height:28px;font-size:12px;">重试发送</button>
+              </div>
+            </div>
+          </div>`;
+      }
+
+      feed.innerHTML = `
+        <div class="user-bubble">
+          <div class="user-att-row">
+            <span class="att-chip">音频 · 客户回访录音_0412.m4a（<span class="mono">01:20</span>）</span>
+          </div>
+          <div>帮我整理这段客户回访录音里的核心异议，并给出复购跟进话术。</div>
+        </div>
+        <div class="ai-turn">
+          <div class="rail">${stepHtml}</div>
+          ${replyHtml}
+        </div>`;
+
+      const retryBtn = $('btnRetryRail');
+      if (retryBtn) {
+        retryBtn.onclick = () => {
+          currentRail = 'running';
+          syncProtoButtons();
+          renderRail();
+          showToast('已重新发起语音识别');
+        };
+      }
+    }
+
+    function renderScene() {
+      const cfg = SCENES[currentScene];
+      $('agentTitle').textContent = cfg.title;
+      $('agentCapPill').textContent = cfg.pill;
+      $('agentCapPill').className = currentScene === 'degraded' ? 'pill warn' : 'pill info';
+
+      document.querySelectorAll('.agent-item').forEach((el) => {
+        el.setAttribute('aria-current', el.dataset.scene === currentScene ? 'true' : 'false');
+      });
+
+      // 渲染附件能力提示卡
+      $('capPopoverList').innerHTML = cfg.caps.map((c) => `
+        <div class="cap-row">
+          <span class="mono">${c.label}</span>
+          ${c.status === 'warn' ? '<span class="pill warn">暂时繁忙</span>' : ''}
+        </div>`).join('');
+
+      // 麦克风按钮
+      const recBtn = $('btnRecord');
+      if (cfg.audioStatus === 'OFF') {
+        recBtn.hidden = true;
+      } else if (cfg.audioStatus === 'DEGRADED') {
+        recBtn.hidden = false;
+        recBtn.disabled = true;
+        recBtn.title = '语音识别暂时繁忙，请稍后再试';
+      } else {
+        recBtn.hidden = false;
+        recBtn.disabled = false;
+        recBtn.title = '语音输入';
+      }
+
+      // 深度思考三态按钮
+      const tBtn = $('btnThinking');
+      const tLbl = $('thinkingLabel');
+      tBtn.classList.remove('locked');
+      if (cfg.thinking === 'HIDDEN') {
+        tBtn.hidden = true;
+        thinkingOn = false;
+      } else if (cfg.thinking === 'LOCKED_ON') {
+        tBtn.hidden = false;
+        tBtn.classList.add('locked');
+        tBtn.setAttribute('aria-pressed', 'true');
+        tBtn.title = '当前数字员工默认开启深度思考';
+        tLbl.textContent = '深度思考已开启';
+        thinkingOn = true;
+      } else {
+        tBtn.hidden = false;
+        tBtn.setAttribute('aria-pressed', thinkingOn ? 'true' : 'false');
+        tBtn.title = '切换深度思考';
+        tLbl.textContent = '深度思考';
+      }
+
+      // 草稿附件兼容性检查
+      const hasIncompat = draftAttachments.some((a) => !cfg.allowedKinds.includes(a.kind));
+      $('incompatBanner').hidden = !hasIncompat;
+      $('btnSend').disabled = hasIncompat;
+
+      const capRow = $('capsulesRow');
+      if (draftAttachments.length === 0) {
+        capRow.hidden = true;
+      } else {
+        capRow.hidden = false;
+        capRow.innerHTML = draftAttachments.map((a) => {
+          const bad = !cfg.allowedKinds.includes(a.kind);
+          return `<span class="att-chip ${bad ? 'err' : ''}" title="${bad ? '当前数字员工暂不支持此类型附件' : a.name}">
+            <span>${a.name}</span>
+            <span class="mono muted">${a.meta}</span>
+            <button type="button" data-rm="${a.id}" aria-label="移除 ${a.name}">×</button>
+          </span>`;
+        }).join('');
+        capRow.querySelectorAll('button[data-rm]').forEach((btn) => {
+          btn.onclick = () => {
+            draftAttachments = draftAttachments.filter((x) => x.id !== btn.dataset.rm);
+            renderScene();
+          };
+        });
+      }
+    }
+
+    function syncProtoButtons() {
+      document.querySelectorAll('[data-proto]').forEach((b) => {
+        b.setAttribute('aria-pressed', b.dataset.proto === currentScene ? 'true' : 'false');
+      });
+      document.querySelectorAll('[data-rail]').forEach((b) => {
+        b.setAttribute('aria-pressed', b.dataset.rail === currentRail ? 'true' : 'false');
+      });
+    }
+
+    function stopRecording(save) {
+      clearInterval(recTimerId);
+      recTimerId = null;
+      $('recordBar').hidden = true;
+      $('composerInput').hidden = false;
+      if (save) {
+        const mm = String(Math.floor(recSec / 60)).padStart(2, '0');
+        const ss = String(recSec % 60).padStart(2, '0');
+        draftAttachments.push({
+          id: 'rec-' + Date.now(),
+          name: `语音留言_${mm}${ss}.webm`,
+          kind: 'audio',
+          meta: `${mm}:${ss}`,
+        });
+        showToast('语音录制完成，已加入附件列表');
+        renderScene();
+      }
+      recSec = 0;
+    }
+
+    // 交互事件绑定
+    $('btnAttach').addEventListener('mouseenter', () => { $('capPopover').hidden = false; });
+    $('btnAttach').addEventListener('mouseleave', () => { $('capPopover').hidden = true; });
+    $('btnAttach').addEventListener('click', () => {
+      $('capPopover').hidden = !$('capPopover').hidden;
+    });
+
+    $('btnThinking').addEventListener('click', () => {
+      if (SCENES[currentScene].thinking !== 'TOGGLEABLE') return;
+      thinkingOn = !thinkingOn;
+      renderScene();
+    });
+
+    $('btnRecord').addEventListener('click', () => {
+      if ($('btnRecord').disabled) return;
+      recSec = 0;
+      $('recordTimer').textContent = '00:00 / 05:00';
+      $('recordBar').hidden = false;
+      $('composerInput').hidden = true;
+      recTimerId = setInterval(() => {
+        recSec += 1;
+        const mm = String(Math.floor(recSec / 60)).padStart(2, '0');
+        const ss = String(recSec % 60).padStart(2, '0');
+        $('recordTimer').textContent = `${mm}:${ss} / 05:00`;
+        if (recSec >= 300) {
+          stopRecording(true);
+          showToast('已达单段录音时长上限，已自动保存');
+        }
+      }, 1000);
+    });
+
+    $('btnCancelRec').addEventListener('click', () => stopRecording(false));
+    $('btnFinishRec').addEventListener('click', () => stopRecording(true));
+
+    $('btnRemoveIncompat').addEventListener('click', () => {
+      const allowed = SCENES[currentScene].allowedKinds;
+      draftAttachments = draftAttachments.filter((a) => allowed.includes(a.kind));
+      renderScene();
+      showToast('已移除不兼容附件，可继续发送');
+    });
+
+    $('btnSend').addEventListener('click', () => {
+      showToast('静态演示：已触发最前置余额与模态校验，进入对话执行');
+    });
+
+    document.querySelectorAll('.agent-item').forEach((el) => {
+      el.addEventListener('click', () => {
+        currentScene = el.dataset.scene;
+        syncProtoButtons();
+        renderScene();
+      });
+    });
+
+    document.querySelectorAll('[data-proto]').forEach((b) => {
+      b.addEventListener('click', () => {
+        currentScene = b.dataset.proto;
+        syncProtoButtons();
+        renderScene();
+      });
+    });
+
+    document.querySelectorAll('[data-rail]').forEach((b) => {
+      b.addEventListener('click', () => {
+        currentRail = b.dataset.rail;
+        syncProtoButtons();
+        renderRail();
+      });
+    });
+
+    renderScene();
+    renderRail();
+  </script>
+</body>
+</html>
