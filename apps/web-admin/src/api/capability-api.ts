@@ -118,7 +118,7 @@ export const adminCapabilityApi = {
     readonly state: string;
     readonly code?: string;
     readonly error?: string;
-  }): Promise<{ readonly status: 'AUTHORIZED' | 'DENIED'; readonly resumeRunId?: string }> {
+  }): Promise<{ readonly status: 'AUTHORIZED' | 'DENIED'; readonly turnId?: string | null }> {
     return adminFetch(`/api/v1/admin/connectors/oauth/callback${buildQuery(params)}`);
   },
 

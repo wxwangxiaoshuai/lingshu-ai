@@ -1,8 +1,11 @@
 import { desc, eq, inArray } from 'drizzle-orm';
 import type {
   AgentLedgerEntryId,
+  AgentRunId,
+  AgentThreadId,
   AgentTurnId,
   AgentTurnStatus,
+  SessionId,
   TenantId,
 } from '@lingshu/shared';
 import type { TenantTx } from '../client.js';
@@ -26,6 +29,9 @@ export interface SignalTurnResult {
   readonly idempotentReplay: boolean;
   readonly reason?: 'NOT_FOUND' | 'ALREADY_RESOLVED';
   readonly turnId?: AgentTurnId;
+  readonly sessionId?: SessionId;
+  readonly threadId?: AgentThreadId;
+  readonly runId?: AgentRunId | null;
   readonly entryId?: AgentLedgerEntryId;
   readonly turnStatus?: AgentTurnStatus;
   /** 仅当事务内成功将 Turn 置 QUEUED 时为 true；调用方必须在事务提交后发布 Redis turn_wake */
@@ -77,13 +83,19 @@ export const agentSignalRepository = {
     }
 
     // Step 4: 按 (tenantId, ledgerEntryId, idempotencyKey) 校验幂等（支持 RETRY 复用原 executionId 后再收新信号）
+    const baseMeta = {
+      turnId: turn.id as AgentTurnId,
+      sessionId: turn.sessionId as SessionId,
+      threadId: turn.threadId as AgentThreadId,
+      runId: (entry.originRunId as AgentRunId | null) ?? null,
+      entryId: entry.id as AgentLedgerEntryId,
+    };
     const consumedKeys = Array.isArray(entry.signalIdemKeysJson) ? entry.signalIdemKeysJson : [];
     if (consumedKeys.includes(input.idempotencyKey)) {
       return {
         applied: false,
         idempotentReplay: true,
-        turnId: turn.id as AgentTurnId,
-        entryId: entry.id as AgentLedgerEntryId,
+        ...baseMeta,
         turnStatus: turn.status,
         shouldPublishWake: false,
       };
@@ -94,8 +106,7 @@ export const agentSignalRepository = {
         applied: false,
         idempotentReplay: false,
         reason: 'ALREADY_RESOLVED',
-        turnId: turn.id as AgentTurnId,
-        entryId: entry.id as AgentLedgerEntryId,
+        ...baseMeta,
         turnStatus: turn.status,
         shouldPublishWake: false,
       };
@@ -140,8 +151,7 @@ export const agentSignalRepository = {
         return {
           applied: true,
           idempotentReplay: false,
-          turnId: turn.id as AgentTurnId,
-          entryId: entry.id as AgentLedgerEntryId,
+          ...baseMeta,
           turnStatus: 'CANCELLED',
           shouldPublishWake: false,
         };
@@ -149,8 +159,7 @@ export const agentSignalRepository = {
       return {
         applied: true,
         idempotentReplay: false,
-        turnId: turn.id as AgentTurnId,
-        entryId: entry.id as AgentLedgerEntryId,
+        ...baseMeta,
         turnStatus: 'CANCELLING',
         shouldPublishWake: false,
       };
@@ -166,8 +175,7 @@ export const agentSignalRepository = {
       return {
         applied: true,
         idempotentReplay: false,
-        turnId: turn.id as AgentTurnId,
-        entryId: entry.id as AgentLedgerEntryId,
+        ...baseMeta,
         turnStatus: turn.status,
         shouldPublishWake: false,
       };
@@ -188,8 +196,7 @@ export const agentSignalRepository = {
     return {
       applied: true,
       idempotentReplay: false,
-      turnId: turn.id as AgentTurnId,
-      entryId: entry.id as AgentLedgerEntryId,
+      ...baseMeta,
       turnStatus: 'QUEUED',
       shouldPublishWake: true,
     };

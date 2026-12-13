@@ -27,6 +27,7 @@ import {
   type TenantContext,
 } from '@lingshu/shared';
 import { settleExistingToolHold } from './agent-hold-settle.helper.js';
+import { resolveAgentDisplayNames } from './agent-projection.helpers.js';
 import { assertTurnOperatorPermission } from './agent-turn-control.service.js';
 
 export interface AgentReconcileServiceDeps {
@@ -76,9 +77,17 @@ export function createAgentReconcileService(deps: AgentReconcileServiceDeps) {
           : input.decision === 'RETRY'
             ? 'DISPATCHED'
             : 'FAILED';
+      const nowIso = now.toISOString();
+      const baseReconcileMeta: Record<string, unknown> = {
+        reconcileDecision: input.decision,
+        reconcileDecidedBy: ctx.userId,
+        reconcileDecidedAt: nowIso,
+        ...(input.note ? { reconcileNote: input.note } : {}),
+      };
       const resultJson: Record<string, unknown> =
         input.decision === 'CONFIRMED_DONE'
           ? {
+              ...baseReconcileMeta,
               ok: true,
               confirmedByReconcile: true,
               ...(input.externalRef ? { externalRef: input.externalRef } : {}),
@@ -86,11 +95,13 @@ export function createAgentReconcileService(deps: AgentReconcileServiceDeps) {
             }
           : input.decision === 'RETRY'
             ? {
+                ...baseReconcileMeta,
                 reconcileRetryApproved: true,
                 reconcileRetryBy: ctx.userId,
                 ...(input.note ? { note: input.note } : {}),
               }
             : {
+                ...baseReconcileMeta,
                 ok: false,
                 errorCode: 'RECONCILE_ABORTED',
                 ...(input.note ? { note: input.note } : {}),
@@ -124,6 +135,8 @@ export function createAgentReconcileService(deps: AgentReconcileServiceDeps) {
             turnStatus: turn.status,
             shouldPublishWake: false,
             holdId: null as string | null,
+            sessionId: turn.sessionId as SessionId,
+            committedSeq: null as number | null,
           };
         }
         if (entry.status !== 'NEEDS_RECONCILE') {
@@ -143,8 +156,19 @@ export function createAgentReconcileService(deps: AgentReconcileServiceDeps) {
           now,
         });
 
+        let committedSeq: number | null = null;
         if (sig.applied) {
+          const actorLookup = await resolveAgentDisplayNames(deps.db, tx, ctx.tenantId, {
+            userIds: [ctx.userId],
+          });
+          const decidedByName = actorLookup.users.get(ctx.userId) ?? '企业成员';
           const toolDisplayName = formatAgentToolStepLabel(entry.toolName ?? '');
+          const resolvedState = {
+            decision: input.decision,
+            decidedByName,
+            decidedAt: nowIso,
+            ...(input.note ? { note: input.note } : {}),
+          };
           const resolvedCard = buildManualReconcileA2uiCard({
             entryId,
             turnId,
@@ -155,16 +179,12 @@ export function createAgentReconcileService(deps: AgentReconcileServiceDeps) {
                 : input.decision === 'RETRY'
                   ? '已确认重新执行该操作'
                   : '已放弃该操作并退回暂扣积分',
-            deadlineAtIso: now.toISOString(),
+            deadlineAtIso: nowIso,
             personalOnly,
-            resolvedState: {
-              decision: input.decision,
-              decidedAt: now.toISOString(),
-              ...(input.note ? { note: input.note } : {}),
-            },
+            resolvedState,
           });
 
-          await agentEventRepository.appendEventsAtomic(tx, ctx.tenantId, {
+          const seqs = await agentEventRepository.appendEventsAtomic(tx, ctx.tenantId, {
             sessionId: turn.sessionId as SessionId,
             threadId: turn.threadId as AgentThreadId,
             turnId,
@@ -172,11 +192,31 @@ export function createAgentReconcileService(deps: AgentReconcileServiceDeps) {
             events: [
               {
                 eventType: 'a2ui/surface',
-                payloadJson: { a2uiMessage: resolvedCard, entryId, turnId },
+                payloadJson: { message: resolvedCard, entryId, turnId },
                 ignorable: false,
+              },
+              {
+                eventType: 'card/state_updated',
+                payloadJson: {
+                  cardKind: 'manual_reconcile',
+                  refId: entryId,
+                  status: input.decision,
+                  resolvedState,
+                },
+                ignorable: true,
+              },
+              {
+                eventType: 'turn/state_changed',
+                payloadJson: {
+                  turnId,
+                  threadId: turn.threadId as AgentThreadId,
+                  status: sig.turnStatus ?? turn.status,
+                },
+                ignorable: true,
               },
             ],
           });
+          committedSeq = seqs[seqs.length - 1] ?? null;
 
           await auditRepository.append(tx, {
             tenantId: ctx.tenantId,
@@ -201,8 +241,16 @@ export function createAgentReconcileService(deps: AgentReconcileServiceDeps) {
           turnStatus: sig.turnStatus ?? turn.status,
           shouldPublishWake: sig.shouldPublishWake,
           holdId: entry.billingHoldId,
+          sessionId: turn.sessionId as SessionId,
+          committedSeq,
         };
       });
+
+      if (txRes.committedSeq !== null) {
+        await coordinator
+          .publishSessionCommitted(ctx.tenantId, txRes.sessionId, txRes.committedSeq)
+          .catch(() => {});
+      }
 
       // 2. 仅当短事务抢占终态成功（applied=true）后，在事务外幂等结算/释放 Hold（RETRY 严禁动 Hold，BR-02）
       if (txRes.applied && txRes.holdId) {

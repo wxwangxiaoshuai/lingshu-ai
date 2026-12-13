@@ -72,21 +72,23 @@ async function releaseHoldWithFallbackLog(
   }
 }
 
-/** CANCELLING 30s 取消核实超时降级为 NEEDS_RECONCILE（保留 Hold，推 manual_reconcile 核实卡） */
+/** CANCELLING 30s 取消核实超时降级为 NEEDS_RECONCILE（保留 Hold，推 manual_reconcile 核实卡并置 Turn=WAITING） */
 async function downgradeHandsEntryToReconcileInTx(
   tx: TenantTx,
   tenantId: TenantId,
   turnId: AgentTurnId,
   entry: AgentLedgerEntryRow,
   now: Date,
-): Promise<void> {
+): Promise<{ readonly sessionId: SessionId; readonly lastSeq: number } | null> {
   const turn = await agentTurnRepository.findByIdForUpdate(tx, tenantId, turnId);
-  if (!turn || turn.status !== 'CANCELLING') return;
+  if (!turn || turn.status !== 'CANCELLING') return null;
 
   const lockedEntry = await agentLedgerRepository.findByIdForUpdate(tx, tenantId, entry.id as AgentLedgerEntryId);
-  if (!lockedEntry || (lockedEntry.status !== 'WAITING' && lockedEntry.status !== 'DISPATCHED')) return;
+  if (!lockedEntry || (lockedEntry.status !== 'WAITING' && lockedEntry.status !== 'DISPATCHED')) return null;
 
   const entryId = lockedEntry.id as AgentLedgerEntryId;
+  const sessionId = lockedEntry.sessionId as SessionId;
+  const threadId = lockedEntry.threadId as AgentThreadId;
   const deadlineAt = new Date(now.getTime() + WAIT_DEFAULT_DEADLINE_MS.MANUAL_RECONCILE);
   const toolDisplayName = formatAgentToolStepLabel(lockedEntry.toolName ?? '');
   const personalOnly = lockedEntry.evidenceRefsJson?.['personalOnly'] === true;
@@ -110,9 +112,11 @@ async function downgradeHandsEntryToReconcileInTx(
     now,
   });
 
-  await agentEventRepository.appendEventsAtomic(tx, tenantId, {
-    sessionId: lockedEntry.sessionId as SessionId,
-    threadId: lockedEntry.threadId as AgentThreadId,
+  await agentTurnRepository.markWaitingForReconcile(tx, tenantId, turnId, now);
+
+  const seqs = await agentEventRepository.appendEventsAtomic(tx, tenantId, {
+    sessionId,
+    threadId,
     turnId,
     runId: null,
     events: [
@@ -130,11 +134,24 @@ async function downgradeHandsEntryToReconcileInTx(
       },
       {
         eventType: 'a2ui/surface',
-        payloadJson: { a2uiMessage: card, entryId, turnId },
+        payloadJson: { message: card, entryId, turnId },
         ignorable: false,
+      },
+      {
+        eventType: 'turn/state_changed',
+        payloadJson: {
+          turnId,
+          threadId,
+          status: 'WAITING',
+          waitKind: 'MANUAL_RECONCILE',
+          deadlineAt: deadlineAt.toISOString(),
+        },
+        ignorable: true,
       },
     ],
   });
+  const lastSeq = seqs[seqs.length - 1];
+  return lastSeq !== undefined ? { sessionId, lastSeq } : null;
 }
 
 /** 等人工类（HITL / OAuth / ManualReconcile）先短事务锁行抢占终态（消除 TOCTOU 误释 Hold，零 LLM 调用） */
@@ -144,7 +161,12 @@ async function expireHumanWaitDeterministicallyInTx(
   turnId: AgentTurnId,
   entry: AgentLedgerEntryRow,
   now: Date,
-): Promise<{ readonly expired: boolean; readonly billingHoldId: string | null }> {
+): Promise<{
+  readonly expired: boolean;
+  readonly billingHoldId: string | null;
+  readonly sessionId?: SessionId;
+  readonly lastSeq?: number;
+}> {
   // D2 固定锁序：先锁 Turn，再锁 Ledger
   const turn = await agentTurnRepository.findByIdForUpdate(tx, tenantId, turnId);
   if (!turn) return { expired: false, billingHoldId: null };
@@ -181,7 +203,18 @@ async function expireHumanWaitDeterministicallyInTx(
     entryId,
     status: 'FAILED',
     deadlineAt: null,
-    resultJson: { ok: false, errorCode: 'WAIT_TIMEOUT', expiredAt: now.toISOString() },
+    resultJson: {
+      ok: false,
+      errorCode: 'WAIT_TIMEOUT',
+      expiredAt: now.toISOString(),
+      ...(lockedEntry.waitKind === 'MANUAL_RECONCILE'
+        ? {
+            reconcileDecision: 'EXPIRED',
+            reconcileDecidedBy: null,
+            reconcileDecidedAt: now.toISOString(),
+          }
+        : {}),
+    },
     now,
   });
 
@@ -203,6 +236,13 @@ async function expireHumanWaitDeterministicallyInTx(
     },
   ];
 
+  const nextTurnStatus =
+    turn.status === 'CANCELLING'
+      ? 'CANCELLED'
+      : turn.status === 'WAITING' || turn.status === 'PAUSED'
+        ? 'COMPLETED'
+        : turn.status;
+
   if (lockedEntry.waitKind === 'MANUAL_RECONCILE') {
     const toolDisplayName = formatAgentToolStepLabel(lockedEntry.toolName ?? '');
     const expiredCard = buildManualReconcileA2uiCard({
@@ -217,15 +257,59 @@ async function expireHumanWaitDeterministicallyInTx(
         decidedAt: now.toISOString(),
       },
     });
+    eventsToAppend.push(
+      {
+        eventType: 'a2ui/surface',
+        payloadJson: { message: expiredCard, entryId, turnId },
+        ignorable: false,
+      },
+      {
+        eventType: 'card/state_updated',
+        payloadJson: {
+          cardKind: 'manual_reconcile',
+          refId: entryId,
+          status: 'EXPIRED',
+          resolvedState: { decision: 'EXPIRED', decidedAt: now.toISOString() },
+        },
+        ignorable: true,
+      },
+    );
+  } else if (lockedEntry.waitKind === 'HITL_APPROVAL' && signalKey.startsWith('hitl:')) {
     eventsToAppend.push({
-      eventType: 'a2ui/surface',
-      payloadJson: { a2uiMessage: expiredCard, entryId, turnId },
-      ignorable: false,
+      eventType: 'card/state_updated',
+      payloadJson: {
+        cardKind: 'hitl_approval',
+        refId: signalKey.slice('hitl:'.length),
+        status: 'EXPIRED',
+        resolvedState: { status: 'EXPIRED', decidedAt: now.toISOString() },
+      },
+      ignorable: true,
+    });
+  } else if (lockedEntry.waitKind === 'OAUTH_AUTH' && signalKey.startsWith('auth:')) {
+    eventsToAppend.push({
+      eventType: 'card/state_updated',
+      payloadJson: {
+        cardKind: 'connector_auth',
+        refId: signalKey.slice('auth:'.length),
+        status: 'EXPIRED',
+      },
+      ignorable: true,
     });
   }
 
-  await agentEventRepository.appendEventsAtomic(tx, tenantId, {
-    sessionId: lockedEntry.sessionId as SessionId,
+  eventsToAppend.push({
+    eventType: 'turn/state_changed',
+    payloadJson: {
+      turnId,
+      threadId: lockedEntry.threadId as AgentThreadId,
+      status: nextTurnStatus,
+    },
+    ignorable: true,
+  });
+
+  const sessionId = lockedEntry.sessionId as SessionId;
+  const seqs = await agentEventRepository.appendEventsAtomic(tx, tenantId, {
+    sessionId,
     threadId: lockedEntry.threadId as AgentThreadId,
     turnId,
     runId: null,
@@ -255,7 +339,12 @@ async function expireHumanWaitDeterministicallyInTx(
     });
   }
 
-  return { expired: true, billingHoldId: lockedEntry.billingHoldId };
+  return {
+    expired: true,
+    billingHoldId: lockedEntry.billingHoldId,
+    sessionId,
+    lastSeq: seqs[seqs.length - 1],
+  };
 }
 
 async function handleSingleOverdueEntry(
@@ -276,23 +365,54 @@ async function handleSingleOverdueEntry(
     const isHighRisk =
       entry.recoveryPolicy === 'VERIFY_BEFORE_RETRY' || entry.recoveryPolicy === 'MANUAL_RECONCILE';
     if (isHighRisk) {
-      await withTenantTransaction(deps.db, tenantId, (tx) =>
+      const downgraded = await withTenantTransaction(deps.db, tenantId, (tx) =>
         downgradeHandsEntryToReconcileInTx(tx, tenantId, turnId, entry, now),
       );
+      if (downgraded) {
+        await deps.redis
+          .publish(RedisKeys.agentSessionCommittedChannel(tenantId, downgraded.sessionId), String(downgraded.lastSeq))
+          .catch(() => {});
+      }
       return;
     }
     if (!entry.signalKey) return;
-    const cancelRes = await withTenantTransaction(deps.db, tenantId, (tx) =>
-      agentSignalRepository.signalTurn(tx, tenantId, {
+    const cancelOutcome = await withTenantTransaction(deps.db, tenantId, async (tx) => {
+      const res = await agentSignalRepository.signalTurn(tx, tenantId, {
         signalKey: entry.signalKey!,
         idempotencyKey: `cancel_timeout:${entry.id}`,
         targetStatus: 'CANCELLED',
         resultJson: { ok: false, errorCode: 'CANCEL_TIMEOUT_RELEASED' },
         now,
-      }),
-    );
-    if (cancelRes.applied && entry.billingHoldId) {
+      });
+      let lastSeq: number | undefined;
+      if (res.applied && res.sessionId && res.threadId && res.turnId && res.turnStatus) {
+        const seqs = await agentEventRepository.appendEventsAtomic(tx, tenantId, {
+          sessionId: res.sessionId,
+          threadId: res.threadId,
+          turnId: res.turnId,
+          runId: null,
+          events: [
+            {
+              eventType: 'turn/state_changed',
+              payloadJson: { turnId: res.turnId, threadId: res.threadId, status: res.turnStatus },
+              ignorable: true,
+            },
+          ],
+        });
+        lastSeq = seqs[seqs.length - 1];
+      }
+      return { res, lastSeq };
+    });
+    if (cancelOutcome.res.applied && entry.billingHoldId) {
       await releaseHoldWithFallbackLog(deps, tenantId, entry.billingHoldId, `cancel_timeout_release:${entry.id}`);
+    }
+    if (cancelOutcome.lastSeq !== undefined && cancelOutcome.res.sessionId) {
+      await deps.redis
+        .publish(
+          RedisKeys.agentSessionCommittedChannel(tenantId, cancelOutcome.res.sessionId),
+          String(cancelOutcome.lastSeq),
+        )
+        .catch(() => {});
     }
     return;
   }
@@ -309,42 +429,102 @@ async function handleSingleOverdueEntry(
     if (expiredRes.expired && expiredRes.billingHoldId) {
       await releaseHoldWithFallbackLog(deps, tenantId, expiredRes.billingHoldId, `wait_timeout_release:${entry.id}`);
     }
+    if (expiredRes.expired && expiredRes.sessionId && expiredRes.lastSeq !== undefined) {
+      await deps.redis
+        .publish(
+          RedisKeys.agentSessionCommittedChannel(tenantId, expiredRes.sessionId),
+          String(expiredRes.lastSeq),
+        )
+        .catch(() => {});
+    }
     return;
   }
 
   // 分支 3：等系统/异步类（ASYNC_TOOL_HANDS / SUBAGENT）
   if ((entry.waitKind === 'ASYNC_TOOL_HANDS' || entry.waitKind === 'SUBAGENT') && entry.signalKey) {
-    const res = await withTenantTransaction(deps.db, tenantId, (tx) =>
-      agentSignalRepository.signalTurn(tx, tenantId, {
+    const asyncOutcome = await withTenantTransaction(deps.db, tenantId, async (tx) => {
+      const res = await agentSignalRepository.signalTurn(tx, tenantId, {
         signalKey: entry.signalKey!,
         idempotencyKey: `deadline_timeout:${entry.id}`,
         targetStatus: 'FAILED',
         resultJson: { ok: false, errorCode: 'WAIT_TIMEOUT', message: '异步任务等待超时' },
         now,
-      }),
-    );
-    if (res.applied && entry.billingHoldId) {
+      });
+      let lastSeq: number | undefined;
+      if (res.applied && res.sessionId && res.threadId && res.turnId && res.turnStatus) {
+        const seqs = await agentEventRepository.appendEventsAtomic(tx, tenantId, {
+          sessionId: res.sessionId,
+          threadId: res.threadId,
+          turnId: res.turnId,
+          runId: null,
+          events: [
+            {
+              eventType: 'turn/state_changed',
+              payloadJson: { turnId: res.turnId, threadId: res.threadId, status: res.turnStatus },
+              ignorable: true,
+            },
+          ],
+        });
+        lastSeq = seqs[seqs.length - 1];
+      }
+      return { res, lastSeq };
+    });
+    if (asyncOutcome.res.applied && entry.billingHoldId) {
       await releaseHoldWithFallbackLog(deps, tenantId, entry.billingHoldId, `async_timeout_release:${entry.id}`);
     }
-    if (res.shouldPublishWake && res.turnId) {
-      await deps.redis.publish(RedisKeys.agentTurnWakeChannel(), res.turnId).catch(() => {});
+    if (asyncOutcome.lastSeq !== undefined && asyncOutcome.res.sessionId) {
+      await deps.redis
+        .publish(
+          RedisKeys.agentSessionCommittedChannel(tenantId, asyncOutcome.res.sessionId),
+          String(asyncOutcome.lastSeq),
+        )
+        .catch(() => {});
+    }
+    if (asyncOutcome.res.shouldPublishWake && asyncOutcome.res.turnId) {
+      await deps.redis.publish(RedisKeys.agentTurnWakeChannel(), asyncOutcome.res.turnId).catch(() => {});
     }
     return;
   }
 
   // 分支 4：TIMER
   if (entry.waitKind === 'TIMER' && entry.signalKey) {
-    const res = await withTenantTransaction(deps.db, tenantId, (tx) =>
-      agentSignalRepository.signalTurn(tx, tenantId, {
+    const timerOutcome = await withTenantTransaction(deps.db, tenantId, async (tx) => {
+      const res = await agentSignalRepository.signalTurn(tx, tenantId, {
         signalKey: entry.signalKey!,
         idempotencyKey: `timer_fired:${entry.id}`,
         targetStatus: 'COMPLETED',
         resultJson: { firedAt: now.toISOString() },
         now,
-      }),
-    );
-    if (res.shouldPublishWake && res.turnId) {
-      await deps.redis.publish(RedisKeys.agentTurnWakeChannel(), res.turnId).catch(() => {});
+      });
+      let lastSeq: number | undefined;
+      if (res.applied && res.sessionId && res.threadId && res.turnId && res.turnStatus) {
+        const seqs = await agentEventRepository.appendEventsAtomic(tx, tenantId, {
+          sessionId: res.sessionId,
+          threadId: res.threadId,
+          turnId: res.turnId,
+          runId: null,
+          events: [
+            {
+              eventType: 'turn/state_changed',
+              payloadJson: { turnId: res.turnId, threadId: res.threadId, status: res.turnStatus },
+              ignorable: true,
+            },
+          ],
+        });
+        lastSeq = seqs[seqs.length - 1];
+      }
+      return { res, lastSeq };
+    });
+    if (timerOutcome.lastSeq !== undefined && timerOutcome.res.sessionId) {
+      await deps.redis
+        .publish(
+          RedisKeys.agentSessionCommittedChannel(tenantId, timerOutcome.res.sessionId),
+          String(timerOutcome.lastSeq),
+        )
+        .catch(() => {});
+    }
+    if (timerOutcome.res.shouldPublishWake && timerOutcome.res.turnId) {
+      await deps.redis.publish(RedisKeys.agentTurnWakeChannel(), timerOutcome.res.turnId).catch(() => {});
     }
   }
 }

@@ -151,7 +151,49 @@ export function projectHistoryToChatMessages(events: readonly LingshuSessionEven
   return projectHistoryWithSeqs(events).map((item) => item.message);
 }
 
-/** 将会话事件投影为商家端详情页展示消息列表（含 H-06 结构化 a2uiSurfaces 与合规高亮快照） */
+/** 提取 manual_reconcile 业务卡的稳定组件 ID（reconcile_${entryId}）用于同卡覆盖去重 */
+function extractReconcileComponentId(frame: A2UIV1Message): string | null {
+  if (!('updateComponents' in frame)) return null;
+  const comp = frame.updateComponents.components.find((c) => c.component === 'manual_reconcile');
+  return comp?.id ?? null;
+}
+
+/** 将 a2ui/surface 卡片挂载到最近一条 assistant 消息；对 manual_reconcile 按组件 ID 原位覆盖防双卡 */
+function upsertSurfaceIntoMessages(
+  messages: ProjectedSessionMessage[],
+  card: A2UIV1Message,
+  evt: LingshuSessionEvent,
+): void {
+  const reconcileCompId = extractReconcileComponentId(card);
+  if (reconcileCompId) {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const surfaces = messages[i]!.a2uiSurfaces;
+      if (!surfaces) continue;
+      const hitIdx = surfaces.findIndex((s) => extractReconcileComponentId(s) === reconcileCompId);
+      if (hitIdx >= 0) {
+        const nextSurfaces = [...surfaces];
+        nextSurfaces[hitIdx] = card;
+        messages[i] = { ...messages[i]!, a2uiSurfaces: nextSurfaces };
+        return;
+      }
+    }
+  }
+  const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant');
+  if (lastAssistant) {
+    const idx = messages.indexOf(lastAssistant);
+    messages[idx] = { ...lastAssistant, a2uiSurfaces: [...(lastAssistant.a2uiSurfaces ?? []), card] };
+  } else {
+    messages.push({
+      seq: evt.seq,
+      role: 'assistant',
+      content: '',
+      a2uiSurfaces: [card],
+      createdAt: new Date(evt.time).toISOString(),
+    });
+  }
+}
+
+/** 将会话事件投影为商家端详情页展示消息列表（含 H-06 结构化 a2uiSurfaces、manual_reconcile 去重与合规高亮快照） */
 export function projectDisplayMessages(events: readonly LingshuSessionEvent[]): ProjectedSessionMessage[] {
   const result: ProjectedSessionMessage[] = [];
   for (const evt of events) {
@@ -209,20 +251,11 @@ export function projectDisplayMessages(events: readonly LingshuSessionEvent[]): 
       (evt.type === 'plugin:lingshu/hitl-suspended' || evt.type === 'plugin:lingshu/auth-suspended') &&
       evt.data['a2uiCard']
     ) {
-      const card = evt.data['a2uiCard'] as A2UIV1Message;
-      const lastAssistant = [...result].reverse().find((m) => m.role === 'assistant');
-      if (lastAssistant) {
-        const idx = result.indexOf(lastAssistant);
-        result[idx] = { ...lastAssistant, a2uiSurfaces: [...(lastAssistant.a2uiSurfaces ?? []), card] };
-      } else {
-        result.push({
-          seq: evt.seq,
-          role: 'assistant',
-          content: '',
-          a2uiSurfaces: [card],
-          createdAt: new Date(evt.time).toISOString(),
-        });
-      }
+      upsertSurfaceIntoMessages(result, evt.data['a2uiCard'] as A2UIV1Message, evt);
+    } else if (evt.type === 'a2ui/surface') {
+      // 兼容实时 SSE（message）、崩溃恢复（a2uiMessage）与历史事件（a2uiCard）三种载荷键名
+      const card = (evt.data['message'] ?? evt.data['a2uiMessage'] ?? evt.data['a2uiCard']) as A2UIV1Message | undefined;
+      if (card) upsertSurfaceIntoMessages(result, card, evt);
     }
   }
   return result;

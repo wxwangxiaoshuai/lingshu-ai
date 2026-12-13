@@ -7,7 +7,7 @@ import {
   type AgentTurnControlSignal,
   type AgentTurnId,
   type SessionId,
-  type SseEvent,
+  type SessionLivePreviewFrame,
   type TenantId,
 } from '@lingshu/shared';
 import type { RunCancelReason } from '../core/hitl-types.js';
@@ -63,16 +63,15 @@ export interface RedisAgentCoordinator {
     signal: AgentTurnControlSignal,
   ): Promise<void>;
 
-  /** H-11：单 Pipeline 执行 XADD + EXPIRE + PUBLISH stream_notify 唤醒共享 SSE Hub */
-  appendStreamEvent(input: {
-    readonly tenantId: TenantId;
-    readonly runId: AgentRunId;
-    readonly event: Omit<SseEvent, 'id'>;
-    readonly maxLen?: number;
-    readonly ttlSeconds?: number;
-  }): Promise<string>;
+  /** 发布 Session 级事实事件提交唤醒信号（仅传 lastSeq，网关按 seq > cursor 追平 PG） */
+  publishSessionCommitted(tenantId: TenantId, sessionId: SessionId, lastSeq: number): Promise<void>;
 
-  refreshStreamTtl(tenantId: TenantId, runId: AgentRunId, ttlSeconds: number): Promise<void>;
+  /** 发布 Session 级流式预览帧（纯内存广播，不写 PG、不带 seq） */
+  publishSessionLivePreview(
+    tenantId: TenantId,
+    sessionId: SessionId,
+    frame: SessionLivePreviewFrame,
+  ): Promise<void>;
 }
 
 export function createRedisAgentCoordinator(redis: Redis): RedisAgentCoordinator {
@@ -141,38 +140,12 @@ export function createRedisAgentCoordinator(redis: Redis): RedisAgentCoordinator
       await redis.publish(RedisKeys.agentTurnControlChannel(tenantId, turnId), JSON.stringify(signal));
     },
 
-    async appendStreamEvent(input) {
-      const streamKey = RedisKeys.agentRunStream(input.tenantId, input.runId);
-      const notifyChannel = RedisKeys.agentRunStreamNotify(input.tenantId, input.runId);
-      const maxLen = input.maxLen ?? 2000;
-      const ttlSeconds = input.ttlSeconds ?? 900;
-
-      const results = await redis
-        .pipeline()
-        .xadd(
-          streamKey,
-          'MAXLEN',
-          '~',
-          String(maxLen),
-          '*',
-          'event',
-          input.event.event,
-          'data',
-          JSON.stringify(input.event.data),
-        )
-        .expire(streamKey, ttlSeconds)
-        .publish(notifyChannel, '1')
-        .exec();
-
-      const xaddTuple = results?.[0];
-      if (!xaddTuple || xaddTuple[0]) {
-        throw xaddTuple?.[0] ?? new Error('Redis Stream XADD 写入失败');
-      }
-      return String(xaddTuple[1]);
+    async publishSessionCommitted(tenantId, sessionId, lastSeq) {
+      await redis.publish(RedisKeys.agentSessionCommittedChannel(tenantId, sessionId), String(lastSeq));
     },
 
-    async refreshStreamTtl(tenantId, runId, ttlSeconds) {
-      await redis.expire(RedisKeys.agentRunStream(tenantId, runId), ttlSeconds);
+    async publishSessionLivePreview(tenantId, sessionId, frame) {
+      await redis.publish(RedisKeys.agentSessionLiveChannel(tenantId, sessionId), JSON.stringify(frame));
     },
   };
 }

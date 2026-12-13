@@ -1,4 +1,16 @@
-import type { AgentRunId, AgentSessionDetailDto, AgentSessionDto, FileId, SessionId, StoreId, UserId } from '@lingshu/shared';
+import type {
+  ActiveTurnViewDto,
+  AgentRunId,
+  AgentSessionDetailDto,
+  AgentSessionDto,
+  AgentThreadId,
+  AgentTurnId,
+  FileId,
+  QueuedTurnViewDto,
+  SessionId,
+  StoreId,
+  UserId,
+} from '@lingshu/shared';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -155,10 +167,15 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
     vi.spyOn(merchantCapabilityApi, 'listConnectors').mockResolvedValue({ items: [] });
     vi.spyOn(merchantAgentApi, 'getSessionDetail').mockImplementation(async (id) => ({
       ...(id === source.id ? source : other),
-      activeRunId: id === other.id ? otherRunId : null,
+      primaryThreadId: null,
+      snapshotSeq: 0,
+      oldestSeq: null,
+      hasEarlier: false,
+      activeTurn: null,
+      queuedTurns: [],
       messages: [],
     }));
-    const consume = vi.spyOn(runSse, 'consumeAgentRunSse').mockResolvedValue(undefined);
+    const consume = vi.spyOn(runSse, 'consumeAgentSessionSse').mockResolvedValue(undefined);
     const { result } = renderHook(() => useWorkbenchController({
       currentStoreId: source.storeId as StoreId, onRefreshPendingBadge: async () => {},
     }));
@@ -179,12 +196,12 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
         origin: window.location.origin,
         data: {
           type: 'CONNECTOR_OAUTH_RESULT', trustDomain: 'merchant',
-          state: 'state_a', status: 'AUTHORIZED', resumeRunId: 'run_source',
+          state: 'state_a', status: 'AUTHORIZED', turnId: 'atrn_source',
         },
       }));
     } else {
-      let resolveKey!: (value: { status: 'AUTHORIZED'; resumeRunId: string }) => void;
-      const completion = new Promise<{ status: 'AUTHORIZED'; resumeRunId: string }>((resolve) => {
+      let resolveKey!: (value: { status: 'AUTHORIZED'; turnId: string }) => void;
+      const completion = new Promise<{ status: 'AUTHORIZED'; turnId: string }>((resolve) => {
         resolveKey = resolve;
       });
       vi.spyOn(merchantCapabilityApi, 'upsertCredential').mockResolvedValue({ maskedHint: null });
@@ -192,22 +209,27 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
       pending = result.current.directApiHandlers['connector.complete_key']({
         ...request, secret: { apiKey: 'test_fixture_key' },
       });
-      complete = () => resolveKey({ status: 'AUTHORIZED', resumeRunId: 'run_source' });
+      complete = () => resolveKey({ status: 'AUTHORIZED', turnId: 'atrn_source' });
     }
 
     await act(async () => result.current.selectSession(other.id));
     expect(result.current.oauthFallbackUrl).toBeUndefined();
     await act(async () => { complete(); await pending; });
-    expect(result.current.streaming?.runId).toBe(otherRunId);
-    expect(result.current.unreadSessionIds.has(source.id)).toBe(true);
-    expect(consume).toHaveBeenCalledTimes(1);
-    expect(consume.mock.calls[0]?.[0].signal?.aborted).toBe(false);
+    expect(consume).toHaveBeenCalledTimes(2);
+    expect(consume.mock.calls[0]?.[0].signal?.aborted).toBe(true);
+    expect(consume.mock.calls[1]?.[0].sessionId).toBe(other.id);
+    expect(consume.mock.calls[1]?.[0].signal?.aborted).toBe(false);
   });
 
   it('P0-1：携带 ?sessionId= 进入工作台时仅加载 1 次会话详情，不触发无限重拉循环', async () => {
     const detail: AgentSessionDetailDto = {
       ...makeMockSession(),
-      activeRunId: null,
+      primaryThreadId: null,
+      snapshotSeq: 0,
+      oldestSeq: null,
+      hasEarlier: false,
+      activeTurn: null,
+      queuedTurns: [],
       messages: [],
     };
     vi.spyOn(merchantAgentApi, 'listSessions').mockResolvedValue({ items: [makeMockSession()], nextCursor: null, hasMore: false });
@@ -263,6 +285,131 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
 
     fireEvent.keyDown(input, { key: 'Enter', isComposing: false });
     expect(onSend).toHaveBeenCalledTimes(1);
+  });
+
+  it('P1-2：RUNNING 且流式吐字中仍保留发送/纠偏按钮，切换插入纠偏后可点击「发送纠偏」触发 onSend', () => {
+    const onSend = vi.fn().mockResolvedValue(undefined);
+    const onStop = vi.fn().mockResolvedValue(undefined);
+    const onComposerModeChange = vi.fn();
+    const runningTurn: ActiveTurnViewDto = {
+      turnId: 'atrn_run1' as AgentTurnId,
+      threadId: 'athr_run1' as AgentThreadId,
+      status: 'RUNNING',
+      waitKind: null,
+      deadlineAt: null,
+      pendingSteersCount: 0,
+    };
+
+    const { rerender } = render(
+      <WorkbenchComposer
+        value="顺便加上周末满减规则"
+        onChange={() => {}}
+        selectedSkills={[]}
+        onAddSkill={() => {}}
+        onRemoveSkill={() => {}}
+        availableSkills={[]}
+        attachments={[]}
+        onAddAttachment={() => {}}
+        onRemoveAttachment={() => {}}
+        thinkingMode="AUTO"
+        onToggleThinkingMode={() => {}}
+        isStreaming
+        activeTurn={runningTurn}
+        composerMode="queue"
+        onComposerModeChange={onComposerModeChange}
+        sending={false}
+        onSend={onSend}
+        onStop={onStop}
+      />,
+    );
+
+    // 运行中流式吐字时，主按钮不退化为「停止生成」，保持可发送排队消息
+    expect(screen.queryByRole('button', { name: '停止生成' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(onStop).not.toHaveBeenCalled();
+
+    // 切换至「插入纠偏」模式，主按钮文案为「发送纠偏」且可点击
+    fireEvent.click(screen.getByRole('button', { name: '排入下一条' }));
+    expect(onComposerModeChange).toHaveBeenCalledWith('steer');
+
+    rerender(
+      <WorkbenchComposer
+        value="改成买二送一"
+        onChange={() => {}}
+        selectedSkills={[]}
+        onAddSkill={() => {}}
+        onRemoveSkill={() => {}}
+        availableSkills={[]}
+        attachments={[]}
+        onAddAttachment={() => {}}
+        onRemoveAttachment={() => {}}
+        thinkingMode="AUTO"
+        onToggleThinkingMode={() => {}}
+        isStreaming
+        activeTurn={runningTurn}
+        composerMode="steer"
+        onComposerModeChange={onComposerModeChange}
+        sending={false}
+        onSend={onSend}
+        onStop={onStop}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '发送纠偏' }));
+    expect(onSend).toHaveBeenCalledTimes(2);
+    expect(onStop).not.toHaveBeenCalled();
+  });
+
+  it('P2-1：disabledReason 只读态下仍渲染控制条（含断线重连提示）与排队条，并隐藏输入区', () => {
+    const queuedItems: QueuedTurnViewDto[] = [
+      {
+        turnId: 'atrn_q1' as AgentTurnId,
+        threadId: 'athr_q1' as AgentThreadId,
+        queueOrder: 1,
+        text: '待执行的营销复盘',
+        fileCount: 0,
+        fileIds: [],
+        editable: true,
+        createdAt: '2026-12-13T10:00:00.000Z',
+      },
+    ];
+    const onReconnect = vi.fn();
+
+    render(
+      <WorkbenchComposer
+        value=""
+        onChange={() => {}}
+        selectedSkills={[]}
+        onAddSkill={() => {}}
+        onRemoveSkill={() => {}}
+        availableSkills={[]}
+        attachments={[]}
+        onAddAttachment={() => {}}
+        onRemoveAttachment={() => {}}
+        thinkingMode="AUTO"
+        onToggleThinkingMode={() => {}}
+        isStreaming={false}
+        connectionStatus="disconnected"
+        queuedTurns={queuedItems}
+        onReconnect={onReconnect}
+        disabledReason="当前会话已归档，仅支持查看"
+        sending={false}
+        onSend={async () => {}}
+        onStop={async () => {}}
+      />,
+    );
+
+    expect(screen.getByText('连接中断，请重新连接')).toBeTruthy();
+    expect(screen.getByText('待执行的营销复盘')).toBeTruthy();
+    expect(screen.getByText('当前会话已归档，仅支持查看')).toBeTruthy();
+    expect(screen.queryByLabelText('输入经营目标')).toBeNull();
+    // 只读态下排队条不渲染编辑/撤回按钮
+    expect(screen.queryByRole('button', { name: '编辑' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '撤回' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '重新连接' }));
+    expect(onReconnect).toHaveBeenCalledTimes(1);
   });
 
   it('P1-2：算力余额为 0 时首屏脉搏浮现充值引导；402 注入 credit_insufficient 卡；429 保留重试并透传技能与附件', async () => {
@@ -453,12 +600,17 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
     await waitFor(() => expect(sendSpy).toHaveBeenCalledTimes(1));
     expect(sendSpy.mock.calls[0]?.[1]).not.toHaveProperty('selectedConnectorIds');
 
-    // 结束当前流式态，准备测试自定义连接器范围发送
-    vi.spyOn(merchantAgentApi, 'cancelRun').mockResolvedValue({ runId: 'run_conn_1' as never, status: 'CANCELLED' });
-    vi.spyOn(merchantAgentApi, 'getSessionDetail').mockResolvedValue({ ...session, activeRunId: null, messages: [] });
-    fireEvent.click(await screen.findByRole('button', { name: '停止生成' }));
-
     // 打开快选 Popover 屏蔽「门店进销存」
+    vi.spyOn(merchantAgentApi, 'getSessionDetail').mockResolvedValue({
+      ...session,
+      primaryThreadId: null,
+      snapshotSeq: 0,
+      oldestSeq: null,
+      hasEarlier: false,
+      activeTurn: null,
+      queuedTurns: [],
+      messages: [],
+    });
     fireEvent.click(screen.getByRole('button', { name: '选择本轮可用连接器' }));
     const erpSwitch = await screen.findByRole('switch', { name: '本轮启用门店进销存' });
     fireEvent.click(erpSwitch);

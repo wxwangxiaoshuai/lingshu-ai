@@ -12,7 +12,7 @@ import {
   resolveCredentialKeyRing,
 } from '@lingshu/capability-hub';
 import type { MeteringService, PricingService } from '@lingshu/core-domains/catalog-pricing';
-import type { CreditQueryPort } from '@lingshu/core-domains/credit';
+import type { CreditQueryPort, CreditService } from '@lingshu/core-domains/credit';
 import {
   createFileQueryPort,
   createFileScenePolicyRegistry,
@@ -59,12 +59,17 @@ import {
   type ToolSpec,
 } from '@lingshu/agent-runtime';
 import type { KbSearchPort } from '@lingshu/kb';
-import type { ModelRuntimeClient } from '@lingshu/model-runtime';
+import {
+  createModelRuntimeComplianceRewriteAdapter,
+  createModelRuntimeSemanticReviewAdapter,
+  type ModelRuntimeClient,
+} from '@lingshu/model-runtime';
 import { createRedisClient, type RedisHandle } from '@lingshu/redis';
 import {
   COMPLIANCE_LIMITS,
   createLogger,
   type ComplianceWordId,
+  type HoldId,
   type Logger,
 } from '@lingshu/shared';
 import type { AgentWorkerEnv } from './config/env.js';
@@ -82,6 +87,7 @@ export interface BuildAgentWorkerAppOptions {
   readonly dbHandle?: DbPoolHandle;
   readonly redisHandle?: RedisHandle;
   readonly creditQueryPort?: CreditQueryPort;
+  readonly creditService?: CreditService;
   readonly pricingService?: PricingService;
   readonly meteringService?: MeteringService;
   readonly kbSearchPort?: KbSearchPort;
@@ -103,10 +109,11 @@ export interface AgentWorkerApp {
   close(): Promise<void>;
 }
 
-/** 构建默认基于真实 PG 词库与 Redis 版本号的合规服务 */
+/** 构建默认基于真实 PG 词库、Redis 版本号与 979 合规 LLM 端口的合规服务（R2-P1-3 / D8） */
 function buildDefaultComplianceGuard(
   db: DbPoolHandle['db'],
   redis: RedisHandle['client'],
+  modelRuntime: ModelRuntimeClient,
   logger: Logger,
 ): ComplianceGuardService {
   const snapshotCache = createVersionedSnapshotCache({
@@ -153,7 +160,12 @@ function buildDefaultComplianceGuard(
       },
     },
   });
-  return createComplianceGuardService({ snapshotCache, logger });
+  return createComplianceGuardService({
+    snapshotCache,
+    rewritePort: createModelRuntimeComplianceRewriteAdapter(modelRuntime),
+    semanticReviewPort: createModelRuntimeSemanticReviewAdapter(modelRuntime),
+    logger,
+  });
 }
 
 /** 组装无状态 apps/agent-worker 宿主应用（全量装配 W2-5b DB Adapters、熔断插件与 Fork 沙箱） */
@@ -190,7 +202,8 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
   const fileQueryPort = createFileQueryPort({ fileStore, storageRegistry });
 
   const complianceGuard =
-    opts.complianceGuard ?? buildDefaultComplianceGuard(dbHandle.db, redisHandle.client, logger);
+    opts.complianceGuard ??
+    buildDefaultComplianceGuard(dbHandle.db, redisHandle.client, opts.modelRuntime, logger);
   const coordinator = createRedisAgentCoordinator(redisHandle.client);
   const circuitBreaker = createAgentCircuitBreaker(redisHandle.client);
   const tenantProfile = createPgTenantProfileAdapter({ db: dbHandle.db, logger });
@@ -204,9 +217,26 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     getPlanAgentPolicy: (planCode) => loadWorkerPlanAgentPolicy(dbHandle.db, planCode),
     getTempHireUnitPoints: () => loadWorkerTempHireUnitPoints(dbHandle.db),
   });
-  const durableStore = createPgDurableStore({ db: dbHandle.db, fileService, fileQueryPort, logger });
+  const durableStore = createPgDurableStore({
+    db: dbHandle.db,
+    fileService,
+    fileQueryPort,
+    logger,
+    onEventsCommitted: (tenantId, sessionId, lastSeq) =>
+      coordinator.publishSessionCommitted(tenantId, sessionId, lastSeq),
+  });
   const sessionStore = createPgReadOnlyArchiveStore({ db: dbHandle.db, fileQueryPort });
-  const llmRecovery = createModelRecoveryAdapter({ db: dbHandle.db, logger });
+  const llmRecovery = createModelRecoveryAdapter({
+    db: dbHandle.db,
+    logger,
+    ...(opts.creditService
+      ? {
+          releaseHold: async (ctx, holdId, reason) => {
+            await opts.creditService!.releaseHold(ctx, { holdId: holdId as HoldId, reason });
+          },
+        }
+      : {}),
+  });
 
   const allowLocalhostDev = process.env.CAPABILITY_ALLOW_LOCALHOST_DEV === 'true';
   const capabilityFetch = createSsrfSafeFetch({ allowLocalhostDev });

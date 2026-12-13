@@ -424,6 +424,7 @@ export async function finalizeJobAsTerminal(
       result: updated.resultJson ?? null,
       errorCode: updated.errorCode,
       errorMessage: updated.errorMessage,
+      chargedPoints: input.billingSummary?.chargedPoints ?? 0,
       finishedAt: finishedAt.toISOString(),
     };
     await deps.completionRegistry.dispatch(doneEvent);

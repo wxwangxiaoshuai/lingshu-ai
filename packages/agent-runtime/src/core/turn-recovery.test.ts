@@ -425,5 +425,41 @@ describe('5-step deterministic turn recovery & 4-level side-effect matrix (T4)',
       { type: 'tool/result', seq: 1, time: Date.now(), data: toolResultEvt!.payload } as LingshuSessionEvent,
     ]);
     expect(projectedDisplay[0]?.content).toContain('ext_123');
+
+    // P1-1 回归：验证恢复写入的 a2ui/surface（载荷键 a2uiMessage）经 projectDisplayMessages 可正确回放
+    const reconcileSurfaceEvt = fakeStore.committedEvents.find((e) => e.type === 'a2ui/surface');
+    expect(reconcileSurfaceEvt?.payload['a2uiMessage']).toBeDefined();
+    const projectedReconcile = projectDisplayMessages([
+      { type: 'a2ui/surface', seq: 2, time: Date.now(), data: reconcileSurfaceEvt!.payload } as LingshuSessionEvent,
+    ]);
+    expect(projectedReconcile).toHaveLength(1);
+    expect(projectedReconcile[0]?.a2uiSurfaces).toHaveLength(1);
+  });
+
+  it('P1-1：projectDisplayMessages 支持 a2ui/surface 的 a2uiMessage 载荷且同 manual_reconcile 组件 ID 覆写去重', () => {
+    const surfaceId = IdFactory.surface();
+    const cardV1 = {
+      version: '1.0' as const,
+      updateComponents: {
+        surfaceId,
+        components: [{ id: 'reconcile_1', component: 'manual_reconcile', props: { status: 'PENDING' } }],
+      },
+    };
+    const cardV2 = {
+      version: '1.0' as const,
+      updateComponents: {
+        surfaceId,
+        components: [{ id: 'reconcile_1', component: 'manual_reconcile', props: { status: 'RESOLVED' } }],
+      },
+    };
+
+    const displayed = projectDisplayMessages([
+      { type: 'a2ui/surface', seq: 10, time: Date.now(), data: { a2uiMessage: cardV1 } } as LingshuSessionEvent,
+      { type: 'a2ui/surface', seq: 11, time: Date.now(), data: { a2uiMessage: cardV2 } } as LingshuSessionEvent,
+    ]);
+
+    expect(displayed).toHaveLength(1);
+    expect(displayed[0]?.a2uiSurfaces).toHaveLength(1);
+    expect(displayed[0]?.a2uiSurfaces?.[0]).toEqual(cardV2);
   });
 });

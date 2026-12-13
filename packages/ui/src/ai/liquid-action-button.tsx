@@ -13,17 +13,27 @@ import { createContext, useCallback, useContext, useState, type ReactNode } from
 import { Button, type ButtonProps } from '../button.js';
 import { cn } from '../utils/cn.js';
 
+/** DIRECT_API 动作透传元信息（含幂等键，供宿主直调接口使用） */
+export interface LiquidDirectApiMeta {
+  readonly idempotencyKey?: string;
+}
+
 /** 宿主注入的统一动作执行适配器（仅由 useLiquidActionDispatch 消费，卡片不得绕过） */
 export interface LiquidActionHostAdapter {
   readonly onInspectModal?: (req: { readonly modalKind: LiquidInspectModalKind; readonly refId: string }) => void;
   readonly onSafeNavigate?: (path: string) => void;
   readonly onAgentContinue?: (action: A2UIUserAction, readableIntent: string) => Promise<void>;
   readonly directApiHandlers?: Readonly<
-    Partial<Record<A2UIDirectApiKey, (payload: Record<string, unknown>) => Promise<unknown>>>
+    Partial<
+      Record<
+        A2UIDirectApiKey,
+        (payload: Record<string, unknown>, meta?: LiquidDirectApiMeta) => Promise<unknown>
+      >
+    >
   >;
   readonly onHitlDecide?: (
     input: Extract<LiquidActionSpec, { kind: 'HITL_DECISION' }>,
-  ) => Promise<{ readonly resumeRunId?: string | null; readonly preferenceCreatedId?: string | null }>;
+  ) => Promise<{ readonly preferenceCreatedId?: string | null }>;
   readonly canDecide?: boolean;
   readonly readonlyMode?: boolean;
 }
@@ -98,7 +108,9 @@ export function LiquidActionProvider({
           if (!handler) {
             throw new Error(`未注册的直调业务动作：${action.handlerKey}`);
           }
-          return handler(action.payload);
+          return action.idempotencyKey !== undefined
+            ? handler(action.payload, { idempotencyKey: action.idempotencyKey })
+            : handler(action.payload);
         }
         case 'HITL_DECISION': {
           if (catalogId !== 'lingshu.business') {

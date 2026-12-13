@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import {
+  agentEventRepository,
   agentRunRepository,
   agentSessionRepository,
   agentThreadRepository,
@@ -9,6 +10,7 @@ import {
   withTenantTransaction,
   type AgentTurnRow,
   type LingShuDb,
+  type TenantTx,
   type WorkerCapabilitySpec,
 } from '@lingshu/db';
 import {
@@ -41,6 +43,7 @@ import {
   type TenantId,
   type TraceId,
   type TurnInputSegment,
+  type TurnStateEventPayload,
   type UserId,
   type UserRole,
 } from '@lingshu/shared';
@@ -113,6 +116,36 @@ export function createTurnPoller(deps: TurnPollerDeps) {
   let wakeDebounceTimer: NodeJS.Timeout | null = null;
 
   const wakeChannel = RedisKeys.agentTurnWakeChannel();
+  async function appendTurnStateInTx(
+    tx: TenantTx,
+    tenantId: TenantId,
+    sessionId: SessionId,
+    threadId: AgentThreadId,
+    turnId: AgentTurnId,
+    runId: AgentRunId | null,
+    payload: TurnStateEventPayload,
+  ): Promise<number | null> {
+    const seqs = await agentEventRepository.appendEventsAtomic(tx, tenantId, {
+      sessionId,
+      threadId,
+      turnId,
+      runId,
+      events: [
+        {
+          eventType: 'turn/state_changed',
+          payloadJson: payload as unknown as Record<string, unknown>,
+          ignorable: true,
+        },
+      ],
+    });
+    return seqs[seqs.length - 1] ?? null;
+  }
+
+  async function notifyCommitted(tenantId: TenantId, sessionId: SessionId, lastSeq: number | null): Promise<void> {
+    if (lastSeq === null) return;
+    await deps.coordinator.publishSessionCommitted(tenantId, sessionId, lastSeq).catch(() => {});
+  }
+
   const onPubSubMessage = (channel: string) => {
     if (channel !== wakeChannel || !running) return;
     if (wakeDebounceTimer) return;
@@ -220,8 +253,16 @@ export function createTurnPoller(deps: TurnPollerDeps) {
           maxRunCredits: policy.maxRunCredits,
         });
         await agentThreadRepository.updateActiveTurn(tx, tenantId, threadId, turnId);
-        return { agentCode, presetVersion };
+        // P1-3：在成功拿到并发槽之后的事务内落盘 RUNNING 状态事实事件，避免槽满退回 QUEUED 引发状态抖动
+        const runningSeq = await appendTurnStateInTx(tx, tenantId, sessionId, threadId, turnId, runId, {
+          turnId,
+          threadId,
+          status: 'RUNNING',
+          removedFromQueue: true,
+        });
+        return { agentCode, presetVersion, runningSeq };
       });
+      await notifyCommitted(tenantId, sessionId, meta.runningSeq);
 
       // 2. 启动 10s 租约心跳续租；任一续租失败立即自杀防脑裂
       renewTimer = setInterval(() => {
@@ -293,7 +334,7 @@ export function createTurnPoller(deps: TurnPollerDeps) {
                 : nextStatus === 'COMPLETED'
                   ? 'COMPLETED'
                   : 'HITL_SUSPENDED';
-          await withTenantTransaction(deps.db, tenantId, async (tx) => {
+          const recoverSeq = await withTenantTransaction(deps.db, tenantId, async (tx) => {
             await agentTurnRepository.transitionStatusFenced(tx, tenantId, {
               turnId,
               fencingToken,
@@ -317,7 +358,13 @@ export function createTurnPoller(deps: TurnPollerDeps) {
               wastedCreditRatioBps: 0,
             });
             await agentThreadRepository.updateActiveTurn(tx, tenantId, threadId, null);
+            return appendTurnStateInTx(tx, tenantId, sessionId, threadId, turnId, runId, {
+              turnId,
+              threadId,
+              status: nextStatus,
+            });
           });
+          await notifyCommitted(tenantId, sessionId, recoverSeq);
           return;
         }
       }
@@ -345,15 +392,13 @@ export function createTurnPoller(deps: TurnPollerDeps) {
         selectedSkillCodes: opts['selectedSkillCodes'] as readonly string[] | undefined,
         a2uiAction: opts['a2uiAction'] as A2UIUserAction | undefined,
         policy,
-        streamTtlSeconds: deps.env.AGENT_STREAM_TTL_SECONDS,
-        streamMaxLen: deps.env.AGENT_STREAM_MAXLEN,
         publishToStream: true,
         skipLockCheck: true,
         externalAbortSignal: abortCtrl.signal,
       });
 
       const targetTurnStatus = mapRunEndToTurnStatus(res.status, res.turnEndReason);
-      await withTenantTransaction(deps.db, tenantId, async (tx) => {
+      const endSeq = await withTenantTransaction(deps.db, tenantId, async (tx) => {
         await agentTurnRepository.transitionStatusFenced(tx, tenantId, {
           turnId,
           fencingToken,
@@ -361,31 +406,27 @@ export function createTurnPoller(deps: TurnPollerDeps) {
           errorCode: res.errorCode ?? null,
         });
         await agentThreadRepository.updateActiveTurn(tx, tenantId, threadId, null);
+        const activeMeta =
+          targetTurnStatus === 'WAITING'
+            ? await agentTurnRepository.findActiveWithWaitMetaBySession(tx, tenantId, sessionId)
+            : null;
+        return appendTurnStateInTx(tx, tenantId, sessionId, threadId, turnId, runId, {
+          turnId,
+          threadId,
+          status: targetTurnStatus,
+          ...(activeMeta
+            ? {
+                waitKind: activeMeta.waitKind,
+                deadlineAt: activeMeta.deadlineAt?.toISOString() ?? null,
+              }
+            : {}),
+          ...(res.errorCode ? { errorCode: res.errorCode } : {}),
+        });
       });
-
-      await deps.coordinator
-        .appendStreamEvent({
-          tenantId,
-          runId,
-          event: {
-            event: 'done',
-            data: {
-              runId,
-              sessionId,
-              turnId,
-              status: res.status,
-              turnEndReason: res.turnEndReason,
-              consumedCredits: res.consumedCredits,
-              ...(res.errorCode ? { errorCode: res.errorCode } : {}),
-            },
-          },
-          maxLen: deps.env.AGENT_STREAM_MAXLEN,
-          ttlSeconds: deps.env.AGENT_STREAM_TTL_SECONDS,
-        })
-        .catch(() => {});
+      await notifyCommitted(tenantId, sessionId, endSeq);
     } catch (err) {
       deps.logger.error({ err, tenantId, turnId, runId, fencingToken }, 'Turn 执行出现未捕获异常');
-      await withTenantTransaction(deps.db, tenantId, async (tx) => {
+      const failSeq = await withTenantTransaction(deps.db, tenantId, async (tx) => {
         await agentTurnRepository.transitionStatusFenced(tx, tenantId, {
           turnId,
           fencingToken,
@@ -393,7 +434,14 @@ export function createTurnPoller(deps: TurnPollerDeps) {
           errorCode: 'SYS_INTERNAL_ERROR',
         });
         await agentThreadRepository.updateActiveTurn(tx, tenantId, threadId, null);
-      }).catch(() => {});
+        return appendTurnStateInTx(tx, tenantId, sessionId, threadId, turnId, runId, {
+          turnId,
+          threadId,
+          status: 'FAILED',
+          errorCode: 'SYS_INTERNAL_ERROR',
+        });
+      }).catch(() => null);
+      await notifyCommitted(tenantId, sessionId, failSeq);
     } finally {
       if (renewTimer) clearInterval(renewTimer);
       deps.pubsub.off('message', onControlMsg);
@@ -420,15 +468,28 @@ export function createTurnPoller(deps: TurnPollerDeps) {
         );
         if (outcome.outcome === 'NONE') break;
         if (outcome.outcome === 'POISON_FAILED') {
+          const pTenantId = outcome.turn.tenantId as TenantId;
+          const pSessionId = outcome.turn.sessionId as SessionId;
+          const pThreadId = outcome.turn.threadId as AgentThreadId;
+          const pTurnId = outcome.turn.id as AgentTurnId;
           deps.logger.warn(
             {
-              tenantId: outcome.turn.tenantId,
-              turnId: outcome.turn.id,
+              tenantId: pTenantId,
+              turnId: pTurnId,
               retryCount: outcome.turn.retryCount,
               maxRetries: outcome.turn.maxRetries,
             },
             'Turn 超过崩溃最大接管次数，已落 FAILED(TURN_MAX_RETRIES_EXCEEDED)',
           );
+          const poisonSeq = await withTenantTransaction(deps.db, pTenantId, (tx) =>
+            appendTurnStateInTx(tx, pTenantId, pSessionId, pThreadId, pTurnId, null, {
+              turnId: pTurnId,
+              threadId: pThreadId,
+              status: 'FAILED',
+              errorCode: 'TURN_MAX_RETRIES_EXCEEDED',
+            }),
+          ).catch(() => null);
+          await notifyCommitted(pTenantId, pSessionId, poisonSeq);
           continue;
         }
         const taskKey = `${outcome.turn.id}:${outcome.turn.leaseFencingToken}`;

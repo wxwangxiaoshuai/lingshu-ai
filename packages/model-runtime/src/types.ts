@@ -665,6 +665,8 @@ export interface ModelAsyncJobDoneEvent {
   readonly result: Record<string, unknown> | null;
   readonly errorCode: string | null;
   readonly errorMessage: string | null;
+  /** 本次异步作业实际扣减积分（SUCCEEDED 时供父业务如 agent_runs 归因累加） */
+  readonly chargedPoints?: number;
   readonly finishedAt: string;
 }
 

@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import type { A2UIV1Message } from './a2ui.js';
-import type { AgentRunId, FileId, SessionId } from './ids.js';
+import type { AgentThreadId, FileId, SessionId } from './ids.js';
 import type { ComplianceAnnotationItem } from './realtime.js';
+import type { ActiveTurnViewDto, QueuedTurnViewDto } from './agent-durable.js';
 
 /** Agent 会话生命周期状态 */
 export const AGENT_SESSION_STATUSES = ['ACTIVE', 'ARCHIVED'] as const;
@@ -280,10 +281,15 @@ export interface ProgressiveTrustViewDto {
   readonly upgradedByName: string | null;
 }
 
-/** 商家端 Agent 会话详情 DTO（含实时活跃 Run ID 与投影消息列表） */
+/** 商家端 Agent 会话详情 DTO（复用 Session 窗口快照与实时活跃/排队 Turn 视图，彻底移除 activeRunId） */
 export interface AgentSessionDetailDto extends AgentSessionDto {
-  readonly activeRunId: AgentRunId | null;
+  readonly primaryThreadId: AgentThreadId | null;
+  readonly snapshotSeq: number;
+  readonly oldestSeq: number | null;
+  readonly hasEarlier: boolean;
   readonly messages: readonly ProjectedSessionMessage[];
+  readonly activeTurn: ActiveTurnViewDto | null;
+  readonly queuedTurns: readonly QueuedTurnViewDto[];
 }
 
 /** 商家端发送消息回执 DTO（由 agent-durable.ts 定义并统一导出） */

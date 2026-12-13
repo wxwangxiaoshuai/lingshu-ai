@@ -42,6 +42,8 @@ export interface PgDurableStoreDeps {
   readonly logger: Logger;
   /** 仅用于测试覆盖 64KB 默认阈值 */
   readonly spillThresholdBytes?: number;
+  /** 事务提交成功后统一回调发布 Session :committed 唤醒信号 */
+  readonly onEventsCommitted?: (tenantId: TenantId, sessionId: SessionId, lastSeq: number) => Promise<void>;
 }
 
 /** 事务外检查并执行 64KB COS Spill：失败显式抛错，严禁静默降级（BR-07） */
@@ -133,7 +135,7 @@ export function createPgDurableStore(deps: PgDurableStoreDeps): DurableCommitPor
       );
 
       // 2. 单 PG 租户事务原子提交：Fencing -> Events -> Ledger -> ThreadState CAS
-      return withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+      const commitRes = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
         const fencedOk = await agentTurnRepository.assertFencingToken(tx, ctx.tenantId, {
           turnId: input.turnId,
           fencingToken: input.fencingToken,
@@ -230,6 +232,19 @@ export function createPgDurableStore(deps: PgDurableStoreDeps): DurableCommitPor
 
         return { assignedSeqs, updatedRevisions };
       });
+
+      // 3. 事务提交成功后发布 Session :committed 唤醒（失败仅记录日志，15s keepalive 兜底扫 PG）
+      const lastSeq = commitRes.assignedSeqs[commitRes.assignedSeqs.length - 1];
+      if (lastSeq !== undefined && deps.onEventsCommitted) {
+        await deps.onEventsCommitted(ctx.tenantId, input.sessionId, lastSeq).catch((err) => {
+          deps.logger.warn(
+            { err, traceId: ctx.traceId, tenantId: ctx.tenantId, sessionId: input.sessionId, lastSeq },
+            '发布 Session :committed 唤醒信号失败（将由网关兜底补读）',
+          );
+        });
+      }
+
+      return commitRes;
     },
 
     async loadContextFromPg(

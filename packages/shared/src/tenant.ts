@@ -1,5 +1,5 @@
 import type { PlanCode, SessionScope, SmsScene, UserRole } from './enums.js';
-import type { AgentRunId, AgentTurnId, FileId, StoreId, TenantId, TraceId, UserId } from './ids.js';
+import type { AgentTurnId, FileId, SessionId, StoreId, TenantId, TraceId, UserId } from './ids.js';
 
 export type { UserRole };
 
@@ -134,13 +134,13 @@ export const RedisKeys = {
   agentTenantConcurrency(tenantId: TenantId): string {
     return RedisKeys.tenant(tenantId, 'agent', 'conc');
   },
-  /** 单次 Run 的 SSE 帧 Redis Stream（ls:{tenantId}:agent:stream:{runId}） */
-  agentRunStream(tenantId: TenantId, runId: AgentRunId): string {
-    return RedisKeys.tenant(tenantId, 'agent', `stream:${runId}`);
+  /** Session 级事实事件提交唤醒频道（载荷：String(lastSeq)） */
+  agentSessionCommittedChannel(tenantId: TenantId, sessionId: SessionId): string {
+    return RedisKeys.tenant(tenantId, 'agent', `session:${sessionId}:committed`);
   },
-  /** 单次 Run 的 SSE 帧到达唤醒广播频道（ls:{tenantId}:agent:stream_notify:{runId}） */
-  agentRunStreamNotify(tenantId: TenantId, runId: AgentRunId): string {
-    return RedisKeys.tenant(tenantId, 'agent', `stream_notify:${runId}`);
+  /** Session 级流式预览广播频道（纯内存广播，不写 PG，不带 seq） */
+  agentSessionLiveChannel(tenantId: TenantId, sessionId: SessionId): string {
+    return RedisKeys.tenant(tenantId, 'agent', `session:${sessionId}:live`);
   },
   /** 单次 Turn 运行中实时控制通知频道（ls:{tenantId}:agent:turn:{turnId}:ctrl） */
   agentTurnControlChannel(tenantId: TenantId, turnId: AgentTurnId): string {

@@ -3,9 +3,11 @@ import {
   AGENT_DURABLE_INVARIANTS,
   AGENT_LEDGER_ENTRY_KINDS,
   AGENT_LEDGER_ENTRY_STATUSES,
+  AGENT_SSE_INVARIANTS,
   AGENT_THREAD_STATUSES,
   AGENT_TURN_END_REASONS,
   AGENT_TURN_STATUSES,
+  AGENT_TURN_STATUS_LABELS,
   AGENT_WAIT_KINDS,
   AgentEventIdSchema,
   AgentLedgerEntryIdSchema,
@@ -19,8 +21,11 @@ import {
   ManualReconcileCardPropsSchema,
   PRIVATE_DOMAIN_DEFAULT_INTAKE_POLICY,
   RECONCILE_DECISIONS,
+  RECONCILE_DECISION_LABELS,
   RedisKeys,
+  SYSTEM_ROUTING_PROFILE_KEYS,
   SignalKeys,
+  SseEvent,
   THREAD_IN_FLIGHT_POLICIES,
   TOOL_RECOVERY_POLICIES,
   ThreadIntakePolicySchema,
@@ -116,5 +121,42 @@ describe('Durable Agent Runtime shared contracts (963)', () => {
       { allowServerBusinessCatalog: true },
     );
     expect(res.ok).toBe(true);
+  });
+
+  it('exports L4 Session dual-track SSE contracts, channels, labels, and agent.utility key (961)', () => {
+    expect(AGENT_SSE_INVARIANTS.SNAPSHOT_GAP_THRESHOLD).toBe(200);
+    expect(AGENT_SSE_INVARIANTS.DEFAULT_SNAPSHOT_MESSAGE_LIMIT).toBe(50);
+    expect(AGENT_TURN_STATUS_LABELS.CANCELLING).toBe('正在停止');
+    expect(RECONCILE_DECISION_LABELS.EXPIRED).toBe('已超时取消');
+    expect(SYSTEM_ROUTING_PROFILE_KEYS.AGENT_UTILITY).toBe('agent.utility');
+
+    const tenantId = IdFactory.tenant();
+    const sessionId = IdFactory.session();
+    expect(RedisKeys.agentSessionCommittedChannel(tenantId, sessionId)).toBe(
+      `ls:${tenantId}:agent:session:${sessionId}:committed`,
+    );
+    expect(RedisKeys.agentSessionLiveChannel(tenantId, sessionId)).toBe(
+      `ls:${tenantId}:agent:session:${sessionId}:live`,
+    );
+
+    const previewFrame = SseEvent.formatPreview({
+      event: 'thinking.delta',
+      turnId: IdFactory.agentTurn(),
+      runId: IdFactory.agentRun(),
+      data: { delta: '分析中' },
+    });
+    expect(previewFrame.startsWith('event: thinking.delta\n')).toBe(true);
+    expect(previewFrame).not.toContain('id:');
+
+    const cardWithCanDecide = ManualReconcileCardPropsSchema.parse({
+      entryId: IdFactory.agentLedgerEntry(),
+      turnId: IdFactory.agentTurn(),
+      toolDisplayName: '发布笔记',
+      summary: '请核实',
+      deadlineAt: '2026-12-16T12:00:00.000Z',
+      personalOnly: true,
+      canDecide: false,
+    });
+    expect(cardWithCanDecide.canDecide).toBe(false);
   });
 });

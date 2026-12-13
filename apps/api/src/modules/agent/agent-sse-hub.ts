@@ -1,5 +1,5 @@
 import { createRedisClient, type RedisHandle } from '@lingshu/redis';
-import { AppError, type Logger } from '@lingshu/shared';
+import { AGENT_SSE_INVARIANTS, AppError, type Logger } from '@lingshu/shared';
 
 export interface SseChannelSubscription {
   /** 等待下一条唤醒信号、超时或客户端断开（内含 pendingWake 防竞态漏信号） */
@@ -8,30 +8,33 @@ export interface SseChannelSubscription {
 }
 
 export interface AgentSseStreamHub {
-  /** 复用的共享非阻塞 general 连接，用于 XRANGE/XREAD */
-  readonly readRedis: RedisHandle['client'];
   readonly maxConnections: number;
   activeConnectionCount(): number;
   /** 申请 1 个 SSE 连接配额；超限抛 503 AGENT_SSE_CAPACITY_EXCEEDED */
   acquireConnection(): () => void;
-  /** 订阅指定 runId 的唤醒频道（多并发订阅复用同一条进程级 Pub/Sub 连接） */
-  subscribeChannel(notifyChannel: string): Promise<SseChannelSubscription>;
+  /** 事实轨唤醒订阅（带 pendingWake 防竞态） */
+  subscribeChannel(channel: string): Promise<SseChannelSubscription>;
+  /** 预览轨载荷订阅（共享同一条进程级 Pub/Sub 连接，透传原始 JSON 字符串） */
+  subscribeChannelPayload(
+    channel: string,
+    onPayload: (payload: string) => void,
+  ): Promise<() => Promise<void>>;
   close(): Promise<void>;
 }
 
 /**
- * H-11：进程级共享 AgentSseStreamHub：
- * - 全进程仅占 1 条共享 Pub/Sub 连接 + 复用既有 1 条共享 general 非阻塞连接；
- * - 支持多并发 SSE 订阅、Last-Event-ID 追平与单实例最大连接数硬上限保护（默认 1000）。
+ * 进程级共享 AgentSseStreamHub（L4 Session 双轨 SSE 底座）：
+ * - 全进程仅占 1 条共享 Pub/Sub 连接，同时服务 :committed 唤醒频道与 :live 预览频道；
+ * - 首订 SUBSCRIBE、末退 UNSUBSCRIBE，订阅失败自动回滚监听器；
+ * - 单实例默认 1000 连接硬上限保护（超限抛 503 AGENT_SSE_CAPACITY_EXCEEDED）。
  */
 export function createAgentSseStreamHub(deps: {
-  readonly readRedis: RedisHandle['client'];
   readonly redisUrl: string;
   readonly maxConnections?: number;
   readonly pubsubHandleOverride?: RedisHandle;
   readonly logger: Logger;
 }): AgentSseStreamHub {
-  const maxConnections = deps.maxConnections ?? 1000;
+  const maxConnections = deps.maxConnections ?? AGENT_SSE_INVARIANTS.DEFAULT_MAX_CONNECTIONS;
   const ownsPubsub = !deps.pubsubHandleOverride;
   const pubsubHandle =
     deps.pubsubHandleOverride ??
@@ -39,19 +42,54 @@ export function createAgentSseStreamHub(deps: {
   const pubsub = pubsubHandle.client;
 
   let activeConnections = 0;
-  const channelListeners = new Map<string, Set<() => void>>();
+  const channelListeners = new Map<string, Set<(payload: string) => void>>();
 
-  const onMessage = (channel: string) => {
+  const onMessage = (channel: string, payload: string) => {
     const listeners = channelListeners.get(channel);
     if (!listeners) return;
-    for (const wake of listeners) {
-      wake();
+    for (const listener of listeners) {
+      listener(payload);
     }
   };
   pubsub.on('message', onMessage);
 
+  async function addListener(
+    channel: string,
+    listener: (payload: string) => void,
+  ): Promise<() => Promise<void>> {
+    let set = channelListeners.get(channel);
+    const isFirstSubscriber = !set;
+    if (!set) {
+      set = new Set();
+      channelListeners.set(channel, set);
+    }
+    set.add(listener);
+
+    if (isFirstSubscriber) {
+      try {
+        await pubsub.subscribe(channel);
+      } catch (err) {
+        set.delete(listener);
+        if (set.size === 0) channelListeners.delete(channel);
+        throw err;
+      }
+    }
+
+    let unsubscribed = false;
+    return async () => {
+      if (unsubscribed) return;
+      unsubscribed = true;
+      const listeners = channelListeners.get(channel);
+      if (!listeners) return;
+      listeners.delete(listener);
+      if (listeners.size === 0) {
+        channelListeners.delete(channel);
+        await pubsub.unsubscribe(channel).catch(() => {});
+      }
+    };
+  }
+
   return {
-    readRedis: deps.readRedis,
     maxConnections,
 
     activeConnectionCount() {
@@ -76,7 +114,7 @@ export function createAgentSseStreamHub(deps: {
       };
     },
 
-    async subscribeChannel(notifyChannel: string): Promise<SseChannelSubscription> {
+    async subscribeChannel(channel: string): Promise<SseChannelSubscription> {
       let pendingWake = false;
       let currentResolver: ((reason: 'notified' | 'timeout' | 'aborted') => void) | null = null;
 
@@ -90,28 +128,7 @@ export function createAgentSseStreamHub(deps: {
         }
       };
 
-      let set = channelListeners.get(notifyChannel);
-      const isFirstSubscriber = !set;
-      if (!set) {
-        set = new Set();
-        channelListeners.set(notifyChannel, set);
-      }
-      set.add(wake);
-
-      if (isFirstSubscriber) {
-        try {
-          await pubsub.subscribe(notifyChannel);
-        } catch (err) {
-          // 订阅失败时回滚监听器集合，防止后续同频道订阅者误判跳过 SUBSCRIBE
-          set.delete(wake);
-          if (set.size === 0) {
-            channelListeners.delete(notifyChannel);
-          }
-          throw err;
-        }
-      }
-
-      let unsubscribed = false;
+      const unsubscribe = await addListener(channel, wake);
 
       return {
         wait(timeoutMs: number, signal: AbortSignal) {
@@ -140,19 +157,12 @@ export function createAgentSseStreamHub(deps: {
             signal.addEventListener('abort', onAbort, { once: true });
           });
         },
-
-        async unsubscribe() {
-          if (unsubscribed) return;
-          unsubscribed = true;
-          const listeners = channelListeners.get(notifyChannel);
-          if (!listeners) return;
-          listeners.delete(wake);
-          if (listeners.size === 0) {
-            channelListeners.delete(notifyChannel);
-            await pubsub.unsubscribe(notifyChannel).catch(() => {});
-          }
-        },
+        unsubscribe,
       };
+    },
+
+    subscribeChannelPayload(channel: string, onPayload: (payload: string) => void) {
+      return addListener(channel, onPayload);
     },
 
     async close() {

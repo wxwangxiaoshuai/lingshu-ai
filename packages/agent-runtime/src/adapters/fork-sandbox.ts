@@ -63,7 +63,6 @@ function createNoopCoordinationPort(): RunCoordinationPort {
     async renewLockAndSlot() {
       return true;
     },
-    async refreshStreamTtl() {},
   };
 }
 

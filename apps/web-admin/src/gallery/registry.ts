@@ -80,6 +80,9 @@ export const covers: readonly string[] = [
   'AgentCollabStage',
   'VersionDiffTable',
   'CreditBucketRatioBar',
+  'ManualReconcileCard',
+  'WorkbenchTurnControlBar',
+  'WorkbenchQueueStrip',
 ];
 
 export const exempt: Readonly<Record<string, string>> = {

@@ -129,7 +129,6 @@ describe('972 Hardening Core & Adapter Regression Suite (H-01 ~ H-13)', () => {
       coordination: {
         async isCancelled() { return false; },
         async renewLockAndSlot() { return true; },
-        async refreshStreamTtl() {},
       },
       metricsRecorder: {
         async completeRun(_t, _r, metrics) { recordedMetrics.push(metrics); },
@@ -216,8 +215,7 @@ describe('972 Hardening Core & Adapter Regression Suite (H-01 ~ H-13)', () => {
         coordination: {
           async isCancelled() { return false; },
           async renewLockAndSlot() { return true; },
-          async refreshStreamTtl() {},
-        },
+          },
         metricsRecorder: { async completeRun() {} },
         createStreamSink: () => sink,
         logger: silentLogger,
@@ -311,7 +309,6 @@ describe('972 Hardening Core & Adapter Regression Suite (H-01 ~ H-13)', () => {
       coordination: {
         async isCancelled() { return false; },
         async renewLockAndSlot() { return true; },
-        async refreshStreamTtl() {},
       },
       metricsRecorder: { async completeRun() {} },
       createStreamSink: () => sink,
@@ -371,8 +368,7 @@ describe('972 Hardening Core & Adapter Regression Suite (H-01 ~ H-13)', () => {
         coordination: {
           async isCancelled() { return false; },
           async renewLockAndSlot() { return false; },
-          async refreshStreamTtl() {},
-        },
+          },
         metricsRecorder: { async completeRun() {} },
         createStreamSink: () => createRecordingSink().sink,
         logger: silentLogger,
@@ -456,7 +452,6 @@ describe('972 Hardening Core & Adapter Regression Suite (H-01 ~ H-13)', () => {
       coordination: {
         async isCancelled() { return false; },
         async renewLockAndSlot() { return true; },
-        async refreshStreamTtl() {},
       },
       metricsRecorder: { async completeRun() {} },
       createStreamSink: () => createRecordingSink().sink,
@@ -517,7 +512,6 @@ describe('972 Hardening Core & Adapter Regression Suite (H-01 ~ H-13)', () => {
       coordination: {
         async isCancelled() { return false; },
         async renewLockAndSlot() { return true; },
-        async refreshStreamTtl() {},
       },
       metricsRecorder: { async completeRun() {} },
       createStreamSink: () => createRecordingSink().sink,
@@ -756,7 +750,6 @@ describe('972 Hardening Core & Adapter Regression Suite (H-01 ~ H-13)', () => {
       coordination: {
         async isCancelled() { return false; },
         async renewLockAndSlot() { return true; },
-        async refreshStreamTtl() {},
       },
       metricsRecorder: { async completeRun() {} },
       createStreamSink: () => sink,

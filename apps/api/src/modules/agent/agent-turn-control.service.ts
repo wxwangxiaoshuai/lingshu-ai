@@ -1,6 +1,7 @@
 import type { MeteringService } from '@lingshu/core-domains/catalog-pricing';
 import type { CreditQueryPort, CreditService } from '@lingshu/core-domains/credit';
 import {
+  agentEventRepository,
   agentLedgerRepository,
   agentSessionRepository,
   agentSignalRepository,
@@ -10,6 +11,7 @@ import {
   hitlApprovalRepository,
   withTenantTransaction,
   type LingShuDb,
+  type TenantTx,
 } from '@lingshu/db';
 import {
   createRedisAgentCoordinator,
@@ -30,9 +32,11 @@ import {
   type PendingSteerItem,
   type SessionId,
   type TenantContext,
+  type TurnStateEventPayload,
   type UserRole,
 } from '@lingshu/shared';
 import { settleExistingToolHold } from './agent-hold-settle.helper.js';
+import { toQueuedTurnViewDto } from './agent-session-snapshot.service.js';
 
 /** 运行中控制面与 L4 异常核实统一权限守卫（BR-08） */
 export function assertTurnOperatorPermission(input: {
@@ -75,6 +79,35 @@ export interface AgentTurnControlServiceDeps {
 export function createAgentTurnControlService(deps: AgentTurnControlServiceDeps) {
   const coordinator = createRedisAgentCoordinator(deps.redis);
 
+  async function appendTurnStateInTx(
+    tx: TenantTx,
+    ctx: TenantContext,
+    sessionId: SessionId,
+    threadId: AgentThreadId,
+    turnId: AgentTurnId,
+    payload: TurnStateEventPayload,
+  ): Promise<number | null> {
+    const seqs = await agentEventRepository.appendEventsAtomic(tx, ctx.tenantId, {
+      sessionId,
+      threadId,
+      turnId,
+      runId: null,
+      events: [
+        {
+          eventType: 'turn/state_changed',
+          payloadJson: payload as unknown as Record<string, unknown>,
+          ignorable: true,
+        },
+      ],
+    });
+    return seqs[seqs.length - 1] ?? null;
+  }
+
+  async function notifyCommitted(ctx: TenantContext, sessionId: SessionId, lastSeq: number | null): Promise<void> {
+    if (lastSeq === null) return;
+    await coordinator.publishSessionCommitted(ctx.tenantId, sessionId, lastSeq).catch(() => {});
+  }
+
   return {
     async steerTurn(
       ctx: TenantContext,
@@ -113,10 +146,22 @@ export function createAgentTurnControlService(deps: AgentTurnControlServiceDeps)
         };
         const appended = await agentTurnRepository.appendPendingSteer(tx, ctx.tenantId, turnId, item, now);
         if (!appended) throw AppError.notFound('任务不存在');
-        return appended;
+        const sessionId = turn.sessionId as SessionId;
+        const threadId = turn.threadId as AgentThreadId;
+        const nextSteersCount = (Array.isArray(turn.pendingSteersJson) ? turn.pendingSteersJson.length : 0) + (appended.idempotentReplay ? 0 : 1);
+        const lastSeq = appended.idempotentReplay
+          ? null
+          : await appendTurnStateInTx(tx, ctx, sessionId, threadId, turnId, {
+              turnId,
+              threadId,
+              status: appended.turnStatus,
+              pendingSteersCount: nextSteersCount,
+            });
+        return { ...appended, sessionId, lastSeq };
       });
 
       if (!txRes.idempotentReplay) {
+        await notifyCommitted(ctx, txRes.sessionId, txRes.lastSeq);
         await coordinator.publishTurnControl(ctx.tenantId, turnId, { action: 'STEER' }).catch(() => {});
       }
       return {
@@ -151,16 +196,30 @@ export function createAgentTurnControlService(deps: AgentTurnControlServiceDeps)
         });
 
         if (turn.status === 'PAUSED') {
-          return { turnStatus: turn.status, pausedAt: (turn.pausedAt ?? now).toISOString(), changed: false };
+          return {
+            turnStatus: turn.status,
+            pausedAt: (turn.pausedAt ?? now).toISOString(),
+            changed: false,
+            sessionId: turn.sessionId as SessionId,
+            lastSeq: null as number | null,
+          };
         }
         if (turn.status !== 'QUEUED' && turn.status !== 'RUNNING' && turn.status !== 'WAITING') {
           throw AppError.conflict(`当前任务状态（${turn.status}）无法暂停`);
         }
         const nextStatus = await agentTurnRepository.markPaused(tx, ctx.tenantId, turnId, turn.status, now);
-        return { turnStatus: nextStatus, pausedAt: now.toISOString(), changed: true };
+        const sessionId = turn.sessionId as SessionId;
+        const threadId = turn.threadId as AgentThreadId;
+        const lastSeq = await appendTurnStateInTx(tx, ctx, sessionId, threadId, turnId, {
+          turnId,
+          threadId,
+          status: nextStatus,
+        });
+        return { turnStatus: nextStatus, pausedAt: now.toISOString(), changed: true, sessionId, lastSeq };
       });
 
       if (txRes.changed) {
+        await notifyCommitted(ctx, txRes.sessionId, txRes.lastSeq);
         await coordinator.publishTurnControl(ctx.tenantId, turnId, { action: 'PAUSE' }).catch(() => {});
       }
       return { turnId, turnStatus: txRes.turnStatus, pausedAt: txRes.pausedAt };
@@ -191,9 +250,20 @@ export function createAgentTurnControlService(deps: AgentTurnControlServiceDeps)
         if (turn.status === 'COMPLETED' || turn.status === 'FAILED' || turn.status === 'CANCELLED' || turn.status === 'CANCELLING') {
           throw AppError.conflict(`当前任务状态（${turn.status}）无法恢复执行`);
         }
-        return agentTurnRepository.clearPausedAndMaybeQueue(tx, ctx.tenantId, turnId, turn.status, now);
+        const res = await agentTurnRepository.clearPausedAndMaybeQueue(tx, ctx.tenantId, turnId, turn.status, now);
+        const sessionId = turn.sessionId as SessionId;
+        const threadId = turn.threadId as AgentThreadId;
+        const lastSeq = res.resumed
+          ? await appendTurnStateInTx(tx, ctx, sessionId, threadId, turnId, {
+              turnId,
+              threadId,
+              status: res.turnStatus,
+            })
+          : null;
+        return { ...res, sessionId, lastSeq };
       });
 
+      await notifyCommitted(ctx, txRes.sessionId, txRes.lastSeq);
       if (txRes.shouldPublishWake) {
         await coordinator.publishTurnWake(turnId).catch(() => {});
       }
@@ -227,13 +297,18 @@ export function createAgentTurnControlService(deps: AgentTurnControlServiceDeps)
         if (turn.status === 'COMPLETED' || turn.status === 'FAILED') {
           throw AppError.conflict('任务已结束，无法取消');
         }
+        const sessionId = turn.sessionId as SessionId;
+        const threadId = turn.threadId as AgentThreadId;
         if (turn.status === 'CANCELLED' || turn.status === 'CANCELLING') {
           return {
+            sessionId,
+            threadId,
             turnStatus: turn.status,
             cancelledApprovals: 0,
             expiredAuthRequests: 0,
             handsToCancel: [],
             holdsToRelease: [],
+            lastSeq: null as number | null,
           };
         }
 
@@ -242,12 +317,21 @@ export function createAgentTurnControlService(deps: AgentTurnControlServiceDeps)
           const verifyDeadline = new Date(now.getTime() + WAIT_DEFAULT_DEADLINE_MS.CANCEL_VERIFY_TIMEOUT_MS);
           await agentTurnRepository.markCancelling(tx, ctx.tenantId, turnId, now);
           await agentLedgerRepository.tightenHandsDeadlinesForCancel(tx, ctx.tenantId, turnId, verifyDeadline, now);
+          const lastSeq = await appendTurnStateInTx(tx, ctx, sessionId, threadId, turnId, {
+            turnId,
+            threadId,
+            status: 'CANCELLING',
+            deadlineAt: verifyDeadline.toISOString(),
+          });
           return {
+            sessionId,
+            threadId,
             turnStatus: 'CANCELLING' as const,
             cancelledApprovals: 0,
             expiredAuthRequests: 0,
             handsToCancel: activeHands,
             holdsToRelease: [],
+            lastSeq,
           };
         }
 
@@ -260,15 +344,25 @@ export function createAgentTurnControlService(deps: AgentTurnControlServiceDeps)
         );
         const holdsToRelease = await agentLedgerRepository.cancelWaitingByTurnId(tx, ctx.tenantId, turnId, now);
         await agentTurnRepository.markCancelled(tx, ctx.tenantId, turnId, now);
+        const lastSeq = await appendTurnStateInTx(tx, ctx, sessionId, threadId, turnId, {
+          turnId,
+          threadId,
+          status: 'CANCELLED',
+          removedFromQueue: turn.status === 'QUEUED',
+        });
         return {
+          sessionId,
+          threadId,
           turnStatus: 'CANCELLED' as const,
           cancelledApprovals,
           expiredAuthRequests,
           handsToCancel: [],
           holdsToRelease,
+          lastSeq,
         };
       });
 
+      await notifyCommitted(ctx, txRes.sessionId, txRes.lastSeq);
       // 事务外：即时广播中断 + 幂等释放 Hold + 异步下发 Hands cancelExecution（零进程内 setTimeout）
       await coordinator.publishTurnControl(ctx.tenantId, turnId, { action: 'CANCEL', reason }).catch(() => {});
 
@@ -292,17 +386,29 @@ export function createAgentTurnControlService(deps: AgentTurnControlServiceDeps)
               // 先短事务抢占终态，再仅当 applied=true 时事务外幂等结算/释放 Hold（D6 防 TOCTOU）
               let applied = true;
               if (entry.signalKey) {
-                const sigRes = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-                  agentSignalRepository.signalTurn(tx, ctx.tenantId, {
+                const sigOut = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+                  const sigRes = await agentSignalRepository.signalTurn(tx, ctx.tenantId, {
                     signalKey: entry.signalKey!,
                     idempotencyKey: `cancel_sync:${entry.id}:${cancelResult.status}`,
                     targetStatus: isDone ? 'COMPLETED' : 'CANCELLED',
                     resultJson: isDone
                       ? { ok: true, output: cancelResult.output ?? '' }
                       : { ok: false, errorCode: 'USER_CANCELLED' },
-                  }),
-                );
-                applied = sigRes.applied;
+                  });
+                  let seq: number | null = null;
+                  if (sigRes.applied && sigRes.sessionId && sigRes.threadId && sigRes.turnId && sigRes.turnStatus) {
+                    seq = await appendTurnStateInTx(tx, ctx, sigRes.sessionId, sigRes.threadId, sigRes.turnId, {
+                      turnId: sigRes.turnId,
+                      threadId: sigRes.threadId,
+                      status: sigRes.turnStatus,
+                    });
+                  }
+                  return { sigRes, seq };
+                });
+                applied = sigOut.sigRes.applied;
+                if (sigOut.seq !== null && sigOut.sigRes.sessionId) {
+                  await notifyCommitted(ctx, sigOut.sigRes.sessionId, sigOut.seq);
+                }
               }
               if (applied && entry.billingHoldId) {
                 if (isDone) {
@@ -380,9 +486,18 @@ export function createAgentTurnControlService(deps: AgentTurnControlServiceDeps)
           now,
         });
         if (!edited) throw AppError.conflict('任务已被认领，无法编辑');
-        return edited;
+        const sessionId = turn.sessionId as SessionId;
+        const threadId = turn.threadId as AgentThreadId;
+        const lastSeq = await appendTurnStateInTx(tx, ctx, sessionId, threadId, turnId, {
+          turnId,
+          threadId,
+          status: 'QUEUED',
+          queuedItem: toQueuedTurnViewDto(edited, true),
+        });
+        return { edited, sessionId, lastSeq };
       });
-      return { turnId, turnStatus: 'QUEUED', updatedAt: updated.updatedAt.toISOString() };
+      await notifyCommitted(ctx, updated.sessionId, updated.lastSeq);
+      return { turnId, turnStatus: 'QUEUED', updatedAt: updated.edited.updatedAt.toISOString() };
     },
 
     async withdrawQueuedTurn(
@@ -390,7 +505,7 @@ export function createAgentTurnControlService(deps: AgentTurnControlServiceDeps)
       turnId: AgentTurnId,
     ): Promise<{ readonly turnId: AgentTurnId; readonly turnStatus: 'CANCELLED' }> {
       const now = new Date();
-      await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+      const txOut = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
         const turn = await agentTurnRepository.findByIdForUpdate(tx, ctx.tenantId, turnId);
         if (!turn) throw AppError.notFound('任务不存在');
         const session = await agentSessionRepository.findById(tx, ctx.tenantId, turn.sessionId as SessionId);
@@ -408,7 +523,17 @@ export function createAgentTurnControlService(deps: AgentTurnControlServiceDeps)
         }
         const ok = await agentTurnRepository.withdrawQueuedTurn(tx, ctx.tenantId, turnId, now);
         if (!ok) throw AppError.conflict('任务已被认领，无法撤回');
+        const sessionId = turn.sessionId as SessionId;
+        const threadId = turn.threadId as AgentThreadId;
+        const lastSeq = await appendTurnStateInTx(tx, ctx, sessionId, threadId, turnId, {
+          turnId,
+          threadId,
+          status: 'CANCELLED',
+          removedFromQueue: true,
+        });
+        return { sessionId, lastSeq };
       });
+      await notifyCommitted(ctx, txOut.sessionId, txOut.lastSeq);
       return { turnId, turnStatus: 'CANCELLED' };
     },
   };

@@ -12,8 +12,6 @@ const envSchema = z.object({
   AGENT_WORKER_PORT: z.coerce.number().int().min(0).max(65535).default(4102),
   AGENT_WORKER_INTERNAL_URL: z.string().url().default('http://127.0.0.1:4102'),
   AGENT_INTERNAL_TOKEN: z.string().min(16).default(DEV_AGENT_INTERNAL_TOKEN),
-  AGENT_STREAM_TTL_SECONDS: z.coerce.number().int().min(60).max(86_400).default(900),
-  AGENT_STREAM_MAXLEN: z.coerce.number().int().min(100).max(20_000).default(2000),
   AGENT_WORKER_MAX_INFLIGHT: z.coerce.number().int().min(1).max(1000).default(50),
   AGENT_WORKER_MAX_CONCURRENCY: z.coerce.number().int().min(1).max(1000).default(20),
   AGENT_WORKER_LEASE_TTL_MS: z.coerce.number().int().min(2000).max(120_000).default(30_000),
@@ -28,6 +26,7 @@ const envSchema = z.object({
   TENCENT_COS_REGION: z.string().optional(),
   TENCENT_COS_ENDPOINT: z.string().url().optional(),
   MODEL_CREDENTIAL_SECRET: z.string().min(16).default(DEV_MODEL_CREDENTIAL_SECRET),
+  MODEL_RUNTIME_WEBHOOK_BASE_URL: z.string().url().optional(),
 });
 
 export type AgentWorkerEnv = z.infer<typeof envSchema>;

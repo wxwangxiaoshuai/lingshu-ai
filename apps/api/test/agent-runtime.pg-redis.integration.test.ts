@@ -14,6 +14,7 @@ import {
   type StorageProviderPort,
 } from '@lingshu/core-domains/infra/storage';
 import {
+  agentEventRepository,
   agentRunRepository,
   agentSessionRepository,
   agentThreadRepository,
@@ -123,38 +124,51 @@ async function readSseStream(
   url: string,
   cookie: string,
   extraHeaders: Record<string, string> = {},
+  options?: { readonly stopWhen?: (frame: ParsedSseFrame) => boolean; readonly timeoutMs?: number },
 ): Promise<{ readonly status: number; readonly frames: ParsedSseFrame[] }> {
-  const res = await fetch(url, {
-    headers: { cookie, ...extraHeaders },
-  });
-  if (res.status !== 200 || !res.body) {
-    return { status: res.status, frames: [] };
-  }
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buf = '';
-  const frames: ParsedSseFrame[] = [];
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buf += decoder.decode(value, { stream: true });
-    const blocks = buf.split('\n\n');
-    buf = blocks.pop() ?? '';
-    for (const block of blocks) {
-      if (!block.trim() || block.startsWith(':')) continue;
-      let id = '';
-      let event = '';
-      let dataRaw = '{}';
-      for (const line of block.split('\n')) {
-        if (line.startsWith('id: ')) id = line.slice(4).trim();
-        else if (line.startsWith('event: ')) event = line.slice(7).trim();
-        else if (line.startsWith('data: ')) dataRaw = line.slice(6).trim();
-      }
-      frames.push({ id, event, data: JSON.parse(dataRaw) as Record<string, unknown> });
+  const ac = new AbortController();
+  const timer = options?.timeoutMs ? setTimeout(() => ac.abort(), options.timeoutMs) : null;
+  try {
+    const res = await fetch(url, {
+      headers: { cookie, ...extraHeaders },
+      signal: ac.signal,
+    });
+    if (res.status !== 200 || !res.body) {
+      return { status: res.status, frames: [] };
     }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = '';
+    const frames: ParsedSseFrame[] = [];
+
+    while (true) {
+      const { done, value } = await reader.read().catch(() => ({ done: true as const, value: undefined }));
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      const blocks = buf.split('\n\n');
+      buf = blocks.pop() ?? '';
+      for (const block of blocks) {
+        if (!block.trim() || block.startsWith(':')) continue;
+        let id = '';
+        let event = '';
+        let dataRaw = '{}';
+        for (const line of block.split('\n')) {
+          if (line.startsWith('id: ')) id = line.slice(4).trim();
+          else if (line.startsWith('event: ')) event = line.slice(7).trim();
+          else if (line.startsWith('data: ')) dataRaw = line.slice(6).trim();
+        }
+        const parsed: ParsedSseFrame = { id, event, data: JSON.parse(dataRaw) as Record<string, unknown> };
+        frames.push(parsed);
+        if (options?.stopWhen?.(parsed)) {
+          ac.abort();
+          return { status: 200, frames };
+        }
+      }
+    }
+    return { status: 200, frames };
+  } finally {
+    if (timer) clearTimeout(timer);
   }
-  return { status: 200, frames };
 }
 
 /** 可编程测试用 979 ModelRuntimeClient：覆盖多步 Tool Calling、慢流排队合并与思考流 */
@@ -448,6 +462,9 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         fileService,
         fileQueryPort,
         logger,
+        onEventsCommitted: async (tId, sId, maxSeq) => {
+          await coordinator.publishSessionCommitted(tId, sId, maxSeq);
+        },
       });
       const complianceGuard = createComplianceGuardService({
         snapshotCache: createVersionedSnapshotCache({
@@ -573,7 +590,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
 
           const targetTurnStatus =
             result.status === 'COMPLETED' ? 'COMPLETED' : result.status === 'ABORTED' ? 'CANCELLED' : 'FAILED';
-          await withTenantTransaction(dbHandle.db, tId, async (tx) => {
+          const endSeq = await withTenantTransaction(dbHandle.db, tId, async (tx) => {
             await agentTurnRepository.transitionStatusFenced(tx, tId, {
               turnId: trnId,
               fencingToken,
@@ -581,22 +598,23 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
               errorCode: result.errorCode ?? null,
             });
             await agentThreadRepository.updateActiveTurn(tx, tId, thId, null);
+            const seqs = await agentEventRepository.appendEventsAtomic(tx, tId, {
+              sessionId: sId,
+              threadId: thId,
+              turnId: trnId,
+              runId,
+              events: [
+                {
+                  eventType: 'turn/state_changed',
+                  payloadJson: { turnId: trnId, status: targetTurnStatus, runId },
+                },
+              ],
+            });
+            return seqs.length > 0 ? seqs[seqs.length - 1]! : null;
           });
-
-          await coordinator.appendStreamEvent({
-            tenantId: tId,
-            runId,
-            event: {
-              event: 'done',
-              data: {
-                runId,
-                sessionId: sId,
-                turnId: trnId,
-                turnEndReason: result.turnEndReason,
-                usagePoints: result.consumedCredits,
-              },
-            },
-          });
+          if (endSeq !== null) {
+            await coordinator.publishSessionCommitted(tId, sId, endSeq);
+          }
         } finally {
           pubsubHandle.client.off('message', onCancel);
           await pubsubHandle.client.unsubscribe(cancelChannel).catch(() => {});
@@ -745,6 +763,18 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       const sessionId = (createRes.json() as { data: { id: SessionId } }).data.id;
 
       // 2. 发送触发多步 Tool Calling 的消息
+      // 2. 先建立 Session 双轨 SSE 连接，再发送消息以同时捕获实时预览与落盘事实事件
+      const streamPromise = readSseStream(
+        `${apiBaseUrl}/api/v1/merchant/agent/sessions/${sessionId}/stream`,
+        ownerCookie,
+        {},
+        {
+          stopWhen: (f) => f.event === 'turn.state' && f.data['status'] === 'COMPLETED',
+          timeoutMs: 8_000,
+        },
+      );
+      await new Promise((r) => setTimeout(r, 80));
+
       const sendRes = await app.inject({
         method: 'POST',
         url: `/api/v1/merchant/agent/sessions/${sessionId}/messages`,
@@ -761,21 +791,31 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       expect(sendBody.data.status).toBe('QUEUED');
       const runId = await waitForRunIdByTurn(sendBody.data.turnId);
 
-      // 3. 订阅真实 HTTP SSE 流
-      const streamRes = await readSseStream(`${apiBaseUrl}/api/v1/merchant/agent/runs/${runId}/stream`, ownerCookie);
+      // 3. 验证真实 HTTP Session 双轨 SSE 流（预览无 id + 事实轨带单调 seq id）
+      const streamRes = await streamPromise;
       expect(streamRes.status).toBe(200);
-      expect(streamRes.frames.some((f) => f.event === 'thinking.delta')).toBe(true);
-      expect(streamRes.frames.some((f) => f.event === 'text.delta')).toBe(true);
-      const doneFrame = streamRes.frames.find((f) => f.event === 'done');
-      expect(doneFrame?.data).toMatchObject({ runId, turnEndReason: 'COMPLETED' });
+      expect(streamRes.frames.some((f) => f.event === 'thinking.delta' && f.id === '')).toBe(true);
+      expect(streamRes.frames.some((f) => f.event === 'text.delta' && f.id === '')).toBe(true);
+      const completedFrame = streamRes.frames.find(
+        (f) => f.event === 'turn.state' && f.data['status'] === 'COMPLETED',
+      );
+      expect(completedFrame?.data).toMatchObject({ turnId: sendBody.data.turnId, status: 'COMPLETED' });
 
-      // 4. 携 Last-Event-ID 跨连接续流
-      const firstId = streamRes.frames[0]!.id;
-      const resumed = await readSseStream(`${apiBaseUrl}/api/v1/merchant/agent/runs/${runId}/stream`, ownerCookie, {
-        'Last-Event-ID': firstId,
-      });
+      // 4. 携 Last-Event-ID 跨连接精确追平（仅返回 seq > firstCommittedSeq 的事实帧）
+      const committedFrames = streamRes.frames.filter((f) => f.id !== '' && f.event !== 'snapshot.reset');
+      expect(committedFrames.length).toBeGreaterThanOrEqual(2);
+      const firstCommittedId = committedFrames[0]!.id;
+      const resumed = await readSseStream(
+        `${apiBaseUrl}/api/v1/merchant/agent/sessions/${sessionId}/stream`,
+        ownerCookie,
+        { 'Last-Event-ID': firstCommittedId },
+        {
+          stopWhen: (f) => f.event === 'turn.state' && f.data['status'] === 'COMPLETED',
+          timeoutMs: 3_000,
+        },
+      );
       expect(resumed.status).toBe(200);
-      expect(resumed.frames.length).toBe(streamRes.frames.length - 1);
+      expect(resumed.frames.length).toBe(committedFrames.length - 1);
 
       // 5. 验证首轮异步语义标题从 TRUNCATED 升级为 LLM_GENERATED（CR-04 / AC-06）
       const upgradedDetail = await pollUntil(
@@ -815,15 +855,13 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       expect(runRow?.consumedCredits).toBe(7);
       expect(runRow?.wastedCredits).toBe(0);
 
-      // 7. 评审异常用例 4（F-06）：删除终态 Run 的 Redis Stream 后，首次不带 Last-Event-ID 订阅立即返回 410
-      await redisHandle.client.del(RedisKeys.agentRunStream(tenantId, runId));
-      const expiredRes = await app.inject({
+      // 7. BR-08（961）：旧 /runs/:runId/stream 路径已彻底移除，返回 404
+      const legacyRes = await app.inject({
         method: 'GET',
         url: `/api/v1/merchant/agent/runs/${runId}/stream`,
         headers: { cookie: ownerCookie },
       });
-      expect(expiredRes.statusCode).toBe(410);
-      expect((expiredRes.json() as { error: { code: string } }).error.code).toBe('AGENT_STREAM_EXPIRED');
+      expect(legacyRes.statusCode).toBe(404);
 
       // 8. 归档与软删会话
       const archRes = await app.inject({
@@ -935,7 +973,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
 
       const ac = new AbortController();
       setTimeout(() => ac.abort(), 80);
-      await fetch(`${apiBaseUrl}/api/v1/merchant/agent/runs/${run1}/stream`, {
+      await fetch(`${apiBaseUrl}/api/v1/merchant/agent/sessions/${sessionId}/stream`, {
         headers: { cookie: ownerCookie },
         signal: ac.signal,
       }).catch(() => {});
@@ -945,7 +983,6 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         (row) => row !== null && row.status !== 'RUNNING',
       );
       expect(row1?.status).toBe('COMPLETED');
-      expect(row1?.clientDisconnected).toBe(true);
 
       // 962 目标态：对已终态 Turn 调 /turns/:turnId/cancel 返回 409 Conflict
       const cancelDone = await app.inject({
@@ -1280,7 +1317,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       expect(unarch2.statusCode).toBe(200);
       expect((unarch2.json() as { data: { status: string } }).data.status).toBe('ACTIVE');
 
-      // 4.4 GET /sessions/:sessionId 在运行期返回 activeRunId，结束后返回 null
+      // 4.4 GET /sessions/:sessionId 在运行期返回 activeTurn，结束后返回 null
       const slowSend = await app.inject({
         method: 'POST',
         url: `/api/v1/merchant/agent/sessions/${literalSess}/messages`,
@@ -1297,7 +1334,9 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         headers: { cookie: ownerCookie },
       });
       expect(detailDuringRun.statusCode).toBe(200);
-      expect((detailDuringRun.json() as { data: { activeRunId: string | null } }).data.activeRunId).toBe(slowRunId);
+      expect(
+        (detailDuringRun.json() as { data: { activeTurn: { turnId: string } | null } }).data.activeTurn?.turnId,
+      ).toBe(slowTurnId);
 
       await pollUntil(
         () => withTenantTransaction(dbHandle.db, tenantId, (tx) => agentRunRepository.findById(tx, tenantId, slowRunId)),
@@ -1309,7 +1348,9 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         headers: { cookie: ownerCookie },
       });
       expect(detailAfterRun.statusCode).toBe(200);
-      expect((detailAfterRun.json() as { data: { activeRunId: string | null } }).data.activeRunId).toBeNull();
+      expect(
+        (detailAfterRun.json() as { data: { activeTurn: { turnId: string } | null } }).data.activeTurn,
+      ).toBeNull();
     });
 
     it('rejects default AGENT_INTERNAL_TOKEN in production loadEnv (CR-05)', () => {

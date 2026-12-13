@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, lte, or, sql } from 'drizzle-orm';
 import {
   IdFactory,
   type AgentLedgerEntryId,
@@ -288,5 +288,25 @@ export const agentLedgerRepository = {
     return rows
       .filter((r) => typeof r.billingHoldId === 'string' && r.billingHoldId.length > 0)
       .map((r) => ({ entryId: r.id as AgentLedgerEntryId, holdId: r.billingHoldId! }));
+  },
+
+  /** 查询会话下所有异常核实相关账本（含待核实与已落盘 reconcileDecision 的历史条目，供快照回放合并终态） */
+  async listReconcileEntriesBySession(
+    tx: TenantTx,
+    tenantId: TenantId,
+    sessionId: SessionId,
+  ): Promise<AgentLedgerEntryRow[]> {
+    const scope = createTenantScope(tx, tenantId);
+    return scope
+      .selectFrom(
+        agentLedgerEntries,
+        eq(agentLedgerEntries.sessionId, sessionId),
+        or(
+          eq(agentLedgerEntries.waitKind, 'MANUAL_RECONCILE'),
+          eq(agentLedgerEntries.status, 'NEEDS_RECONCILE'),
+          sql`${agentLedgerEntries.resultJson} ? 'reconcileDecision'`,
+        )!,
+      )
+      .orderBy(desc(agentLedgerEntries.updatedAt));
   },
 };

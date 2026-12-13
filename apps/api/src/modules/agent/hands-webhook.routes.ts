@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
+  agentEventRepository,
   agentLedgerRepository,
   agentSignalRepository,
   withPlatformAdminTransaction,
@@ -97,8 +98,8 @@ export function registerHandsWebhookRoutes(
             message: body.errorMessage ?? '外部执行端任务未完成',
           };
 
-    const sigRes = await withTenantTransaction(deps.db, tenantId, (tx) =>
-      agentSignalRepository.signalTurn(tx, tenantId, {
+    const { sigRes, committedSeq } = await withTenantTransaction(deps.db, tenantId, async (tx) => {
+      const res = await agentSignalRepository.signalTurn(tx, tenantId, {
         signalKey,
         idempotencyKey: body.idempotencyKey,
         targetStatus: body.status,
@@ -106,9 +107,34 @@ export function registerHandsWebhookRoutes(
         ...(body.evidenceRefs
           ? { evidenceRefsJson: { ...(entry.evidenceRefsJson ?? {}), ...body.evidenceRefs } }
           : {}),
-      }),
-    );
+      });
+      let seq: number | null = null;
+      if (res.applied && res.sessionId && res.threadId && res.turnId && res.turnStatus) {
+        const seqs = await agentEventRepository.appendEventsAtomic(tx, tenantId, {
+          sessionId: res.sessionId,
+          threadId: res.threadId,
+          turnId: res.turnId,
+          runId: res.runId ?? null,
+          events: [
+            {
+              eventType: 'turn/state_changed',
+              payloadJson: {
+                turnId: res.turnId,
+                threadId: res.threadId,
+                status: res.turnStatus,
+              },
+              ignorable: true,
+            },
+          ],
+        });
+        seq = seqs[seqs.length - 1] ?? null;
+      }
+      return { sigRes: res, committedSeq: seq };
+    });
 
+    if (committedSeq !== null && sigRes.sessionId) {
+      await coordinator.publishSessionCommitted(tenantId, sigRes.sessionId, committedSeq).catch(() => {});
+    }
     if (sigRes.shouldPublishWake && sigRes.turnId) {
       await coordinator.publishTurnWake(sigRes.turnId).catch(() => {});
     }

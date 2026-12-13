@@ -3,8 +3,10 @@ import type { ComplianceGuardService } from '@lingshu/compliance';
 import type { PricingService } from '@lingshu/core-domains/catalog-pricing';
 import type { CreditService } from '@lingshu/core-domains/credit';
 import {
+  agentEventRepository,
   agentSessionRepository,
   agentSignalRepository,
+  agentThreadRepository,
   capabilityConnectorRepository,
   hitlApprovalRepository,
   withTenantTransaction,
@@ -23,6 +25,7 @@ import {
   hasPermission,
   IdFactory,
   SignalKeys,
+  type AgentThreadId,
   type AgentTurnId,
   type ComplianceChannel,
   type ConnectorId,
@@ -430,9 +433,69 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
               },
             });
 
-            return { updated, progressiveTrust, preferenceCreatedId, signalRes };
+            // 961：同事务写入 card/state_updated（与必要 turn/state_changed）保证多端卡片终态实时同步
+            const sessionId = approval.sessionId as SessionId;
+            const threadId =
+              signalRes.threadId ??
+              ((await agentThreadRepository.findPrimaryBySession(tx, ctx.tenantId, sessionId))?.id as
+                | AgentThreadId
+                | undefined);
+            let committedSeq: number | null = null;
+            if (threadId) {
+              const actorLookup = await resolveAgentDisplayNames(deps.db, tx, ctx.tenantId, {
+                userIds: [ctx.userId],
+              });
+              const eventsToAppend: Array<{
+                readonly eventType: string;
+                readonly payloadJson: Record<string, unknown>;
+                readonly ignorable: boolean;
+              }> = [
+                {
+                  eventType: 'card/state_updated',
+                  payloadJson: {
+                    cardKind: approval.actionType === 'agent.temp_hire' ? 'temp_hire_confirm' : 'hitl_approval',
+                    refId: approvalId,
+                    status: updated.status,
+                    resolvedState: {
+                      status: updated.status,
+                      decidedByName: actorLookup.users.get(ctx.userId) ?? '企业成员',
+                      decidedAt: updated.decidedAt ? updated.decidedAt.toISOString() : new Date().toISOString(),
+                      decisionReason: updated.decisionReason ?? null,
+                      editDiff: (updated.editDiff as HitlEditDiff | null) ?? null,
+                    },
+                  },
+                  ignorable: true,
+                },
+              ];
+              if (signalRes.applied && signalRes.turnId && signalRes.turnStatus) {
+                eventsToAppend.push({
+                  eventType: 'turn/state_changed',
+                  payloadJson: {
+                    turnId: signalRes.turnId,
+                    threadId,
+                    status: signalRes.turnStatus,
+                  },
+                  ignorable: true,
+                });
+              }
+              const seqs = await agentEventRepository.appendEventsAtomic(tx, ctx.tenantId, {
+                sessionId,
+                threadId,
+                turnId: signalRes.turnId ?? ((approval.turnId as AgentTurnId | null) ?? null),
+                runId: null,
+                events: eventsToAppend,
+              });
+              committedSeq = seqs[seqs.length - 1] ?? null;
+            }
+
+            return { updated, progressiveTrust, preferenceCreatedId, signalRes, sessionId, committedSeq };
           });
 
+          if (txResult.committedSeq !== null) {
+            await coordinator
+              .publishSessionCommitted(ctx.tenantId, txResult.sessionId, txResult.committedSeq)
+              .catch(() => {});
+          }
           if (txResult.signalRes.shouldPublishWake && txResult.signalRes.turnId) {
             await coordinator.publishTurnWake(txResult.signalRes.turnId).catch(() => {});
           }

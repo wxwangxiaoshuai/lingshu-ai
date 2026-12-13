@@ -94,6 +94,7 @@ export * from './core/completion-registry.js';
 export * from './adapters/model-billing.adapter.js';
 export * from './adapters/model-file-resolver.adapter.js';
 export * from './adapters/model-media-storage.adapter.js';
+export * from './adapters/model-runtime-compliance.adapters.js';
 export * from './infra/config-cache.js';
 export * from './infra/redis-rate-limiter.js';
 export * from './infra/redis-circuit-breaker.js';

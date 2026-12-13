@@ -2,13 +2,11 @@ import type { PlanAgentAccessPolicy } from '@lingshu/billing';
 import type { CreditQueryPort } from '@lingshu/core-domains/credit';
 import type { FileQueryPort } from '@lingshu/core-domains/file';
 import {
-  agentRunRepository,
+  agentEventRepository,
   agentSessionRepository,
   agentThreadRepository,
   agentTurnRepository,
   withTenantTransaction,
-  type AgentRunRow,
-  type AgentSessionRow,
   type LingShuDb,
 } from '@lingshu/db';
 import {
@@ -24,7 +22,6 @@ import {
   AppError,
   evaluateA2UIActionGuard,
   type A2UIUserAction,
-  type AgentRunId,
   type AgentSessionDetailDto,
   type AgentSessionDto,
   type AgentThinkingMode,
@@ -36,6 +33,7 @@ import {
   type SessionId,
   type TenantContext,
 } from '@lingshu/shared';
+import { toQueuedTurnViewDto } from './agent-session-snapshot.service.js';
 import { createMerchantAgentSessionOperations } from './agent-session.service.js';
 import type { AgentWorkerClient } from './agent-worker.client.js';
 
@@ -70,6 +68,11 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
     createSession: sessionOps.createSession,
     listSessions: sessionOps.listSessions,
     getSessionDetail: sessionOps.getSessionDetail,
+    listSessionMessages: sessionOps.listSessionMessages,
+    getSessionLastEventSeq: sessionOps.getSessionLastEventSeq,
+    getSessionSnapshot: sessionOps.getSessionSnapshot,
+    loadCommittedFramesAfterSeq: sessionOps.loadCommittedFramesAfterSeq,
+    requireReadableSession: sessionOps.requireReadableSession,
     updateSession: sessionOps.updateSession,
     archiveSession: sessionOps.archiveSession,
     unarchiveSession: sessionOps.unarchiveSession,
@@ -139,8 +142,8 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
           ? buildImmediateSessionTitle(input.content)
           : null;
 
-      // 单 PG 租户事务内：锁定 Thread -> 校验幂等 -> 按 intakePolicy 排队或防抖合并
-      const receipt = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+      // 单 PG 租户事务内：锁定 Thread -> 校验幂等 -> 按 intakePolicy 排队或防抖合并 -> 追加 turn/state_changed
+      const { receipt, committedSeq } = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
         if (immediateTitle) {
           await agentSessionRepository.updateImmediateTitleIfDefault(tx, ctx.tenantId, sessionId, immediateTitle);
         }
@@ -178,7 +181,7 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
           });
         }
 
-        return agentTurnRepository.intakeMessage(tx, ctx.tenantId, {
+        const intakeReceipt = await agentTurnRepository.intakeMessage(tx, ctx.tenantId, {
           sessionId,
           thread,
           triggeredBy: ctx.userId,
@@ -196,31 +199,40 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
             ...(ctx.entitlements ? { entitlements: ctx.entitlements } : {}),
           },
         });
+
+        let lastSeq: number | null = null;
+        if (intakeReceipt.status === 'QUEUED') {
+          const turnRow = await agentTurnRepository.findById(tx, ctx.tenantId, intakeReceipt.turnId);
+          const editable = thread.intakePolicyJson?.inFlightPolicy === 'SEPARATE_QUEUE';
+          const seqs = await agentEventRepository.appendEventsAtomic(tx, ctx.tenantId, {
+            sessionId,
+            threadId: intakeReceipt.threadId,
+            turnId: intakeReceipt.turnId,
+            runId: null,
+            events: [
+              {
+                eventType: 'turn/state_changed',
+                payloadJson: {
+                  turnId: intakeReceipt.turnId,
+                  threadId: intakeReceipt.threadId,
+                  status: 'QUEUED',
+                  ...(turnRow ? { queuedItem: toQueuedTurnViewDto(turnRow, editable) } : {}),
+                },
+                ignorable: true,
+              },
+            ],
+          });
+          lastSeq = seqs[seqs.length - 1] ?? null;
+        }
+        return { receipt: intakeReceipt, committedSeq: lastSeq };
       });
 
-      // 事务提交后发轻量 Redis Pub/Sub 唤醒提示（丢消息由 Worker 2.5s PG 轮询兜底）
+      // 事务提交后发轻量 Redis Pub/Sub 唤醒提示与 Session :committed 广播
+      if (committedSeq !== null) {
+        await coordinator.publishSessionCommitted(ctx.tenantId, sessionId, committedSeq).catch(() => {});
+      }
       await coordinator.publishTurnWake(receipt.turnId).catch(() => {});
       return receipt;
-    },
-
-    async getRunForStream(
-      ctx: TenantContext,
-      runId: AgentRunId,
-    ): Promise<{ readonly run: AgentRunRow; readonly session: AgentSessionRow }> {
-      const run = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-        agentRunRepository.findById(tx, ctx.tenantId, runId),
-      );
-      if (!run) {
-        throw AppError.of({ code: 'AGENT_RUN_NOT_FOUND', httpStatus: 404, message: '运行记录不存在' });
-      }
-      const session = await sessionOps.requireReadableSession(ctx, run.sessionId as SessionId);
-      return { run, session };
-    },
-
-    async markClientDisconnected(ctx: TenantContext, runId: AgentRunId): Promise<void> {
-      await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-        agentRunRepository.markClientDisconnected(tx, ctx.tenantId, runId),
-      );
     },
   };
 }

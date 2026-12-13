@@ -42,7 +42,7 @@ describe('ConnectorOAuthCallbackPage (T3)', () => {
     mockSessionStatus = 'authenticated';
     const exchangeSpy = vi
       .spyOn(merchantCapabilityApi, 'exchangeOAuthCallback')
-      .mockResolvedValue({ status: 'AUTHORIZED', resumeRunId: 'run_strict_1' });
+      .mockResolvedValue({ status: 'AUTHORIZED', turnId: 'atrn_strict_1' });
 
     render(
       <StrictMode>

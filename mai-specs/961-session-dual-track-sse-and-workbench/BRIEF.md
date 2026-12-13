@@ -2,7 +2,7 @@
 
 | 项 | 值 |
 |---|---|
-| Phase | draft |
+| Phase | done |
 | Profile | standard |
 | 优先级 | P1 |
 | 负责人 | wangxing |
@@ -32,3 +32,5 @@
 - [商家端工作台交互原型（静态 HTML）](spec/prototype/index.html)
 - [技术设计方案（TECH_DESIGN）](design/TECH_DESIGN.md) | [HTML 审阅版](design/TECH_DESIGN.html)
 - [供评审代码设计（CODE_DESIGN）](design/CODE_DESIGN.md)
+- [技术方案评审（design_review）](review/design_review.md)
+- [代码评审与复评报告（code_review）](review/code_review.md)

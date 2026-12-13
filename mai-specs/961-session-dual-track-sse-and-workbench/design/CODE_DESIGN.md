@@ -705,3 +705,96 @@ export async function consumeAgentSessionSse(opts: SessionSseOptions): Promise<v
 - `useWorkbenchController` 内维护 `lastCommittedSeqRef`：任何 `seq <= lastCommittedSeqRef.current` 的事实事件直接忽略（除 `snapshot.reset` 重置游标为 `snapshotSeq`），确保双端与重连绝不出现重复消息。
 - 收到 `message.committed` 时，若 `msg.role === 'assistant'`，立即清空 `streaming` 的 `content` / `thinking` / `steps` 预览缓冲，消除预览转正瞬间的双重渲染闪烁。
 - 切店（`currentStoreId` 变更）或切换 `sessionId` 时，`useEffect` cleanup 立即 `abort()` 旧连接并清空 `streaming`、`lastCommittedSeqRef`，杜绝跨店/跨会话串流（BR-07）。
+
+---
+
+## 6. `agent.utility` 策略与 963/962 底座缺陷闭环（D7 / D8）
+
+**对应文件**：
+- 修改 `packages/shared/src/model-runtime.ts`（新增 `SYSTEM_ROUTING_PROFILE_KEYS.AGENT_UTILITY = 'agent.utility'`）
+- 修改 `packages/db/src/seeds/model-runtime.seed.ts`（幂等 Seed 第 15 条系统策略 `agent.utility`，`routingMode: 'fixed'`、`requiredCapabilities: ['chat']`、`thinkingPolicy: 'off'`）
+- 修改 `packages/agent-runtime/src/adapters/model-async-hands.adapter.ts` & `packages/agent-runtime/src/core/step-loop-tools.ts`
+- 修改 `packages/agent-runtime/src/core/step-loop.ts`、`compaction.ts`、`adapters/model-runtime.adapter.ts`、`adapters/async-title.ts`
+- 修改 `apps/agent-worker/src/server.ts` & `apps/agent-worker/src/worker-app.ts`
+- 修改 `apps/job-worker/src/handlers/agent-hands-completion.handler.ts` & `apps/api/src/modules/agent/hands-webhook.routes.ts`
+
+```ts
+// 1. model-async-hands.adapter.ts：修复 TRANSFERRING 映射 + 模态超时对齐 + Speech/全参数透传
+function mapModelJobStatusToHandsStatus(status: string): HandsExecutionStatus {
+  switch (status) {
+    case 'QUEUED':
+    case 'PENDING':
+      return 'ACCEPTED';
+    case 'RUNNING':
+    case 'TRANSFERRING': // 修复：补齐成品转存态，删除不存在的 POLLING
+      return 'RUNNING';
+    case 'SUCCEEDED':
+      return 'COMPLETED';
+    case 'CANCELLED':
+      return 'CANCELLED';
+    default:
+      return 'FAILED';
+  }
+}
+
+const HANDS_TIMEOUT_BY_MEDIA_KIND: Record<string, number> = {
+  video: 1_800_000, // 对齐 model-runtime media.video_gen 30 分钟上限
+  asr: 1_800_000,   // 对齐 model-runtime speech.asr 30 分钟上限
+  image: 900_000,
+  tts: 900_000,
+};
+```
+
+```ts
+// 2. compaction.ts & async-title.ts：优先 agent.utility，空链自动回退 chat.default(fast + 关思考)
+async function invokeUtilityChat(
+  modelRuntime: ModelRuntimeClient,
+  ctx: TenantContext,
+  req: Omit<ChatInvokeRequest, 'target' | 'enableThinking'>,
+) {
+  try {
+    return await modelRuntime.chat.invoke(ctx, {
+      ...req,
+      target: { mode: 'profile', profileKey: SYSTEM_ROUTING_PROFILE_KEYS.AGENT_UTILITY },
+      enableThinking: false,
+    });
+  } catch (err) {
+    // 若运营尚未给 agent.utility 绑定模型链，平滑降级到 chat.default 快链且强制关思考
+    if (!isUnconfiguredProfileError(err)) throw err;
+    return modelRuntime.chat.invoke(ctx, {
+      ...req,
+      target: { mode: 'profile', profileKey: SYSTEM_ROUTING_PROFILE_KEYS.CHAT_DEFAULT, complexityHint: 'fast' },
+      enableThinking: false,
+    });
+  }
+}
+```
+
+```ts
+// 3. agent-worker/server.ts & worker-app.ts：补全合规 LLM 端口、releaseHold 与异步媒资端口
+// - createModelRuntime({ ..., asyncQueuePort, fileResolver, mediaStoragePort, webhookBaseUrl })
+// - complianceGuard = createComplianceGuardService({
+//     snapshotCache,
+//     rewritePort: createModelRuntimeRewriteAdapter(modelRuntime.client),
+//     semanticReviewPort: createModelRuntimeSemanticReviewAdapter(modelRuntime.client),
+//     logger,
+//   })
+// - createModelRecoveryAdapter({
+//     db: dbHandle.db,
+//     logger,
+//     releaseHold: async (ctx, holdId) => { await deps.meteringService.releaseHold(ctx, holdId); },
+//   })
+```
+
+```ts
+// 4. agent-hands-completion.handler.ts：补发 turn/state_changed + :committed + 累加 consumedCredits
+// 在 signalTurn 同事务内：
+// - 若 res.shouldPublishWake && res.turnId && res.sessionId：
+//   1) 追加 ignorable: true 的 turn/state_changed 事件，事务提交后发布 :committed；
+//   2) 若 doneEvent.chargedPoints > 0 且存在关联 runId，原子累加 agent_runs.consumed_credits。
+```
+
+**Review 关注点**：
+- `agent.utility` 仅通过幂等 Seed 写入，零 DDL 迁移；且空链自动回退 `chat.default(fast, enableThinking: false)`，保证升级零停机、不破坏既有测试与开发环境。
+- `step-loop.ts` 在 `thinkingMode !== 'DEEP'` 时显式传 `enableThinking: false`；956 上线三态 `thinkingPolicy` 时可无缝平滑升级。
+- `agent-worker` 补齐合规 LLM 端口时，确认适配器从共享/可复用位置引入，避免 `apps/*` 间直接互引（遵守宪章硬约束 #1）。

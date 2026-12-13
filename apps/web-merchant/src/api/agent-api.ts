@@ -1,17 +1,21 @@
 import type {
   A2UIUserAction,
-  AgentRunId,
+  AgentLedgerEntryId,
   AgentSessionDetailDto,
   AgentSessionDto,
   AgentSessionStatus,
   AgentSessionVisibility,
   AgentSkillScope,
   AgentThinkingMode,
+  AgentTurnId,
+  AgentTurnStatus,
   FileId,
   HitlApprovalStatus,
   HitlApprovalViewDto,
   ProgressiveTrustViewDto,
+  ReconcileDecision,
   SendMessageReceiptDto,
+  SessionHistoryPageDto,
   SessionId,
   StoreId,
   TenantAgentMemoryCategory,
@@ -61,10 +65,9 @@ export interface AgentMemoryItemDto {
 export interface DecideApprovalResponseDto {
   readonly approval: HitlApprovalViewDto;
   readonly preferenceCreatedId?: string | null;
-  readonly resume:
-    | { readonly mode: 'NONE' }
-    | { readonly mode: 'DISPATCHED'; readonly runId: AgentRunId }
-    | { readonly mode: 'QUEUED'; readonly activeRunId: AgentRunId; readonly queuePosition: number };
+  readonly turnId?: AgentTurnId | null;
+  readonly turnStatus?: AgentTurnStatus;
+  readonly signalApplied?: boolean;
 }
 
 function buildQuery(params: Record<string, string | number | boolean | undefined>): string {
@@ -101,6 +104,15 @@ export const merchantAgentApi = {
 
   getSessionDetail(sessionId: SessionId): Promise<AgentSessionDetailDto> {
     return merchantFetch(`/api/v1/merchant/agent/sessions/${encodeURIComponent(sessionId)}`);
+  },
+
+  listSessionMessages(
+    sessionId: SessionId,
+    params: { readonly beforeSeq: number; readonly limit?: number },
+  ): Promise<SessionHistoryPageDto> {
+    return merchantFetch(
+      `/api/v1/merchant/agent/sessions/${encodeURIComponent(sessionId)}/messages${buildQuery(params)}`,
+    );
   },
 
   updateSession(
@@ -149,10 +161,83 @@ export const merchantAgentApi = {
     });
   },
 
-  cancelRun(runId: AgentRunId): Promise<{ readonly runId: AgentRunId; readonly status: string }> {
-    return merchantFetch(`/api/v1/merchant/agent/runs/${encodeURIComponent(runId)}/cancel`, {
+  steerTurn(
+    turnId: AgentTurnId,
+    body: { readonly steerId: string; readonly text: string },
+  ): Promise<{ readonly turnId: AgentTurnId; readonly turnStatus: AgentTurnStatus; readonly accepted: true }> {
+    return merchantFetch(`/api/v1/merchant/agent/turns/${encodeURIComponent(turnId)}/steer`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  pauseTurn(
+    turnId: AgentTurnId,
+  ): Promise<{ readonly turnId: AgentTurnId; readonly turnStatus: AgentTurnStatus; readonly pausedAt: string }> {
+    return merchantFetch(`/api/v1/merchant/agent/turns/${encodeURIComponent(turnId)}/pause`, {
       method: 'POST',
     });
+  },
+
+  resumeTurn(
+    turnId: AgentTurnId,
+  ): Promise<{ readonly turnId: AgentTurnId; readonly turnStatus: AgentTurnStatus; readonly resumed: boolean }> {
+    return merchantFetch(`/api/v1/merchant/agent/turns/${encodeURIComponent(turnId)}/resume`, {
+      method: 'POST',
+    });
+  },
+
+  cancelTurn(
+    turnId: AgentTurnId,
+    body?: { readonly reason?: string },
+  ): Promise<{ readonly turnId: AgentTurnId; readonly turnStatus: 'CANCELLED' | 'CANCELLING' }> {
+    return merchantFetch(`/api/v1/merchant/agent/turns/${encodeURIComponent(turnId)}/cancel`, {
+      method: 'POST',
+      body: JSON.stringify(body ?? {}),
+    });
+  },
+
+  editQueuedTurn(
+    turnId: AgentTurnId,
+    body: { readonly text: string; readonly fileIds?: readonly FileId[] },
+  ): Promise<{ readonly turnId: AgentTurnId; readonly turnStatus: 'QUEUED'; readonly updatedAt: string }> {
+    return merchantFetch(`/api/v1/merchant/agent/turns/${encodeURIComponent(turnId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    });
+  },
+
+  withdrawQueuedTurn(
+    turnId: AgentTurnId,
+  ): Promise<{ readonly turnId: AgentTurnId; readonly turnStatus: 'CANCELLED' }> {
+    return merchantFetch(`/api/v1/merchant/agent/turns/${encodeURIComponent(turnId)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  decideReconcile(
+    turnId: AgentTurnId,
+    entryId: AgentLedgerEntryId,
+    body: {
+      readonly idempotencyKey: string;
+      readonly decision: ReconcileDecision;
+      readonly externalRef?: string;
+      readonly note?: string;
+    },
+  ): Promise<{
+    readonly turnId: AgentTurnId;
+    readonly entryId: AgentLedgerEntryId;
+    readonly decision: ReconcileDecision;
+    readonly turnStatus: AgentTurnStatus;
+    readonly applied: boolean;
+  }> {
+    return merchantFetch(
+      `/api/v1/merchant/agent/turns/${encodeURIComponent(turnId)}/reconcile/${encodeURIComponent(entryId)}`,
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    );
   },
 
   listApprovals(params?: {

@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
   A2UIUserActionSchema,
-  AgentRunIdSchema,
+  AGENT_SSE_INVARIANTS,
   AgentSessionStatusSchema,
   AgentSessionVisibilitySchema,
   AgentThinkingModeSchema,
@@ -16,7 +16,7 @@ import {
 } from '@lingshu/shared';
 import type { AuthGuards } from '../../plugins/auth-guard.js';
 import type { AgentSseStreamHub } from './agent-sse-hub.js';
-import { streamRunFromRedis } from './agent-sse.gateway.js';
+import { streamSessionDualTrack } from './agent-sse.gateway.js';
 import type { MerchantAgentService } from './agent.service.js';
 
 const CreateSessionBodySchema = z.object({
@@ -132,6 +132,24 @@ export function registerMerchantAgentRoutes(
     return reply.code(200).send(ApiResult.ok(data, req.traceId));
   });
 
+  app.get('/agent/sessions/:sessionId/messages', { preHandler: [readAuth] }, async (req, reply) => {
+    const { sessionId } = parseOrThrow(z.object({ sessionId: SessionIdSchema }), req.params);
+    const query = parseOrThrow(
+      z.object({
+        beforeSeq: z.coerce.number().int().positive('beforeSeq 必须为正整数'),
+        limit: z.coerce
+          .number()
+          .int()
+          .min(1)
+          .max(AGENT_SSE_INVARIANTS.HISTORY_PAGE_MAX_LIMIT)
+          .optional(),
+      }),
+      req.query ?? {},
+    );
+    const data = await deps.agentService.listSessionMessages(req.tenantContext!, sessionId, query);
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
   app.post('/agent/sessions/:sessionId/messages', { preHandler: [writeAuth] }, async (req, reply) => {
     const { sessionId } = parseOrThrow(z.object({ sessionId: SessionIdSchema }), req.params);
     const body = parseOrThrow(SendMessageBodySchema, req.body ?? {});
@@ -139,25 +157,34 @@ export function registerMerchantAgentRoutes(
     return reply.code(202).send(ApiResult.ok(data, req.traceId));
   });
 
-  app.get('/agent/runs/:runId/stream', { preHandler: [readAuth] }, async (req, reply) => {
-    const { runId } = parseOrThrow(z.object({ runId: AgentRunIdSchema }), req.params);
-    const query = parseOrThrow(z.object({ lastEventId: z.string().optional() }), req.query ?? {});
+  app.get('/agent/sessions/:sessionId/stream', { preHandler: [readAuth] }, async (req, reply) => {
+    const { sessionId } = parseOrThrow(z.object({ sessionId: SessionIdSchema }), req.params);
+    const query = parseOrThrow(
+      z.object({
+        threadId: AgentThreadIdSchema.optional(),
+        lastEventId: z.string().optional(),
+      }),
+      req.query ?? {},
+    );
     const headerLastEventId = req.headers['last-event-id'];
-    const lastEventId =
+    const lastEventIdRaw =
       (Array.isArray(headerLastEventId) ? headerLastEventId[0] : headerLastEventId) ?? query.lastEventId;
 
     const ctx = req.tenantContext!;
-    const { run } = await deps.agentService.getRunForStream(ctx, runId);
+    // 建连前先校验会话可见性（跨租户/不存在 404，无权 403）
+    await deps.agentService.requireReadableSession(ctx, sessionId);
 
-    await streamRunFromRedis({
+    await streamSessionDualTrack({
       hub: deps.sseHub,
       req,
       reply,
       tenantId: ctx.tenantId,
-      runId,
-      runStatus: run.status,
-      lastEventId,
-      onClientUnexpectedDisconnect: () => deps.agentService.markClientDisconnected(ctx, runId),
+      sessionId,
+      lastEventIdRaw,
+      loadLastEventSeq: () => deps.agentService.getSessionLastEventSeq(ctx, sessionId),
+      loadSnapshot: () => deps.agentService.getSessionSnapshot(ctx, sessionId),
+      loadEventsAfterSeq: (afterSeq, limit) =>
+        deps.agentService.loadCommittedFramesAfterSeq(ctx, sessionId, afterSeq, limit),
     });
   });
 }

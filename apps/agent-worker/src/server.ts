@@ -11,11 +11,28 @@ import {
   createCreditService,
   createPgCreditStore,
 } from '@lingshu/core-domains/credit';
+import {
+  createFileQueryPort,
+  createFileScenePolicyRegistry,
+  createFileService,
+  createPgFileStore,
+  registerAgentFileScenePolicies,
+} from '@lingshu/core-domains/file';
+import {
+  createMockTencentCosAdapter,
+  createProdTencentCosAdapter,
+  createStorageProviderRegistry,
+} from '@lingshu/core-domains/infra/storage';
 import { createDbPool } from '@lingshu/db';
 import { createJiebaTokenizer, createKbSearchService } from '@lingshu/kb';
-import { createModelBillingAdapter, createModelRuntime } from '@lingshu/model-runtime';
-import { createRedisClient, createRedisLock } from '@lingshu/redis';
-import { createLogger } from '@lingshu/shared';
+import {
+  createModelBillingAdapter,
+  createModelFileResolverAdapter,
+  createModelMediaStorageAdapter,
+  createModelRuntime,
+} from '@lingshu/model-runtime';
+import { createBullMqQueueRegistry, createRedisClient, createRedisLock } from '@lingshu/redis';
+import { ASYNC_WORKLOAD_JOB_NAMES, createLogger, JOB_QUEUES } from '@lingshu/shared';
 import { loadAgentWorkerEnv } from './config/env.js';
 import { buildAgentWorkerApp } from './worker-app.js';
 
@@ -27,6 +44,28 @@ async function main(): Promise<void> {
   const mrDb = createDbPool({ connectionString: env.DATABASE_URL, logger });
   const mrRedis = createRedisClient({ url: env.REDIS_URL, purpose: 'general', logger });
   const redisLock = createRedisLock(mrRedis.client, logger);
+  const queueRegistry = createBullMqQueueRegistry({ redisUrl: env.REDIS_URL, logger });
+
+  const storageRegistry = createStorageProviderRegistry('TENCENT_COS');
+  if (env.TENCENT_COS_MODE === 'prod') {
+    storageRegistry.register(
+      createProdTencentCosAdapter({
+        secretId: env.TENCENT_COS_SECRET_ID!,
+        secretKey: env.TENCENT_COS_SECRET_KEY!,
+        bucket: env.TENCENT_COS_BUCKET!,
+        region: env.TENCENT_COS_REGION!,
+        endpoint: env.TENCENT_COS_ENDPOINT,
+        logger,
+      }),
+    );
+  } else {
+    storageRegistry.register(createMockTencentCosAdapter().adapter);
+  }
+  const filePolicyRegistry = createFileScenePolicyRegistry();
+  registerAgentFileScenePolicies(filePolicyRegistry);
+  const fileStore = createPgFileStore(mrDb.db);
+  const fileService = createFileService({ fileStore, policyRegistry: filePolicyRegistry, storageRegistry, logger });
+  const fileQueryPort = createFileQueryPort({ fileStore, storageRegistry });
 
   const creditStore = createPgCreditStore(mrDb.db);
   const creditGate = createRedisCreditGateAdapter(mrRedis.client);
@@ -60,12 +99,31 @@ async function main(): Promise<void> {
     redis: mrRedis.client,
     redisLock,
     credentialSecret: env.MODEL_CREDENTIAL_SECRET,
+    webhookBaseUrl: env.MODEL_RUNTIME_WEBHOOK_BASE_URL,
     ssrfOptions: { allowHttpForLocalMock: env.NODE_ENV !== 'production' },
     billingPort: createModelBillingAdapter({
       pricingService,
       meteringService,
       calculateUsageMetering,
     }),
+    fileResolver: createModelFileResolverAdapter({ fileQueryPort }),
+    mediaStoragePort: createModelMediaStorageAdapter({ fileService, fileQueryPort }),
+    asyncQueuePort: {
+      async enqueuePollJob(input) {
+        await queueRegistry.enqueue(
+          JOB_QUEUES.ASYNC_WORKLOAD,
+          ASYNC_WORKLOAD_JOB_NAMES.MODEL_ASYNC_POLL,
+          {
+            traceId: input.traceId,
+            tenantId: input.tenantId,
+            idempotencyKey: `poll:${input.jobId}:${Date.now()}`,
+            triggerSource: 'event',
+            payload: { jobId: input.jobId },
+          },
+          { delayMs: input.delayMs, priority: input.priority ?? 5, attempts: 1 },
+        );
+      },
+    },
   });
 
   // 装配 976 企业知识库检索端口，确保独立部署 agent-worker 具备 kb_search 工具能力
@@ -81,6 +139,7 @@ async function main(): Promise<void> {
     dbHandle: mrDb,
     redisHandle: mrRedis,
     creditQueryPort,
+    creditService,
     pricingService,
     meteringService,
     modelRuntime: modelRuntime.client,
@@ -111,6 +170,7 @@ async function main(): Promise<void> {
 
     try {
       await app.close();
+      await queueRegistry.close();
       await mrRedis.close();
       await mrDb.close();
       clearTimeout(forceExitTimer);

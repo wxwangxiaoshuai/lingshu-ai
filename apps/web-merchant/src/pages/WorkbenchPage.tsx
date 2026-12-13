@@ -174,6 +174,20 @@ export function WorkbenchPage() {
         ctrl.updateDraft((prev) => ({ ...prev, thinkingMode: prev.thinkingMode === 'DEEP' ? 'AUTO' : 'DEEP' }))
       }
       isStreaming={Boolean(ctrl.streaming && !ctrl.streaming.errorMessage)}
+      activeTurn={ctrl.activeSession?.activeTurn ?? null}
+      queuedTurns={ctrl.activeSession?.queuedTurns ?? []}
+      agentName={agentLabel}
+      connectionStatus={ctrl.connectionStatus}
+      turnBusyAction={ctrl.turnBusyAction}
+      queueBusyTurnId={ctrl.queueBusyTurnId}
+      composerMode={ctrl.composerMode}
+      onComposerModeChange={ctrl.setComposerMode}
+      onPauseTurn={() => void ctrl.pauseActiveTurn()}
+      onResumeTurn={() => void ctrl.resumeActiveTurn()}
+      onCancelTurn={() => void ctrl.cancelActiveTurn()}
+      onReconnect={ctrl.reconnectSession}
+      onEditQueuedTurn={ctrl.editQueuedTurn}
+      onWithdrawQueuedTurn={ctrl.withdrawQueuedTurn}
       disabledReason={disabledReason}
       sending={ctrl.sending}
       connectorLeadingSlot={
@@ -286,6 +300,9 @@ export function WorkbenchPage() {
             <WorkbenchMessageFeed
               agentLabel={agentLabel}
               messages={ctrl.activeSession.messages}
+              hasEarlier={ctrl.activeSession.hasEarlier}
+              loadingEarlier={ctrl.loadingEarlier}
+              onLoadEarlier={ctrl.loadEarlierMessages}
               streaming={ctrl.streaming}
               adapter={a2uiAdapter}
               onPreviewAttachment={(fileId) =>

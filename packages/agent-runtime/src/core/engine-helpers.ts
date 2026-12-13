@@ -203,9 +203,6 @@ export function startRunTimers(deps: {
             return;
           }
         }
-        if (deps.publishToStream) {
-          await coordination.refreshStreamTtl(scope.tenantContext.tenantId, scope.runId, deps.streamTtlSeconds);
-        }
       } catch (err) {
         logger.warn(
           { err, traceId: scope.tenantContext.traceId, tenantId: scope.tenantContext.tenantId, runId: scope.runId },

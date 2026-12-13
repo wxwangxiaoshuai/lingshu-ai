@@ -1,0 +1,501 @@
+import type { FileQueryPort } from '@lingshu/core-domains/file';
+import {
+  agentEventRepository,
+  agentLedgerRepository,
+  agentThreadRepository,
+  agentTurnRepository,
+  capabilityAuthRequestRepository,
+  hitlApprovalRepository,
+  toLingshuSessionEvent,
+  withTenantTransaction,
+  type AgentEventRow,
+  type AgentLedgerEntryRow,
+  type AgentSessionRow,
+  type AgentTurnRow,
+  type HitlApprovalRow,
+  type LingShuDb,
+} from '@lingshu/db';
+import {
+  isSpilledPayloadRef,
+  projectDisplayMessages,
+  type LingshuSessionEvent,
+} from '@lingshu/agent-runtime';
+import {
+  AGENT_SSE_INVARIANTS,
+  type A2UIV1Message,
+  type ActiveTurnViewDto,
+  type AgentThreadId,
+  type AgentTurnId,
+  type CommittedSseFrame,
+  type FileId,
+  type HitlEditDiff,
+  type ProjectedSessionMessage,
+  type QueuedTurnViewDto,
+  type SessionHistoryPageDto,
+  type SessionId,
+  type SessionSnapshotPayload,
+  type TenantContext,
+  type TurnInputSegment,
+} from '@lingshu/shared';
+import { resolveAgentDisplayNames, type AgentDisplayNameLookup } from './agent-projection.helpers.js';
+
+/** 判断当前请求用户是否有权操作某条 Turn / 异常核实卡（与 assertTurnOperatorPermission 严格一致） */
+export function evaluateCanOperateTurn(input: {
+  readonly ctx: TenantContext;
+  readonly turnTriggeredBy: string | undefined;
+  readonly session: AgentSessionRow;
+  readonly personalOnly: boolean;
+}): boolean {
+  const { ctx, turnTriggeredBy, session, personalOnly } = input;
+  const isOwnerOfTurn = Boolean(turnTriggeredBy) && ctx.userId === turnTriggeredBy;
+  if (session.visibilityScope === 'PRIVATE' || personalOnly) {
+    return isOwnerOfTurn;
+  }
+  if (isOwnerOfTurn) return true;
+  if (ctx.role === 'tenant_owner') return true;
+  if (ctx.role === 'store_manager' && session.storeId && ctx.storeId === session.storeId) return true;
+  return false;
+}
+
+/** 将 agent_turns 排队行投影为前端 QueuedTurnViewDto */
+export function toQueuedTurnViewDto(turn: AgentTurnRow, editable: boolean): QueuedTurnViewDto {
+  const segments = (turn.inputSegmentsJson ?? []) as readonly TurnInputSegment[];
+  const texts: string[] = [];
+  const fileSet = new Set<FileId>();
+  for (const seg of segments) {
+    if (seg.content) texts.push(seg.content);
+    for (const fid of seg.fileIds ?? []) fileSet.add(fid);
+  }
+  const fileIds = [...fileSet];
+  return {
+    turnId: turn.id as AgentTurnId,
+    threadId: turn.threadId as AgentThreadId,
+    queueOrder: Number(turn.queueOrder),
+    text: texts.join('\n'),
+    fileCount: fileIds.length,
+    fileIds,
+    editable,
+    createdAt: turn.createdAt.toISOString(),
+  };
+}
+
+/** 回放态合并：按 DB 最新终态覆写 connector_auth / hitl_approval / temp_hire_confirm / manual_reconcile */
+function mergeReplayCardStates(input: {
+  readonly ctx: TenantContext;
+  readonly session: AgentSessionRow;
+  readonly rawMessages: readonly ProjectedSessionMessage[];
+  readonly authStatusMap: ReadonlyMap<string, string>;
+  readonly approvals: readonly HitlApprovalRow[];
+  readonly reconcileEntries: readonly AgentLedgerEntryRow[];
+  readonly turnTriggeredByMap: ReadonlyMap<string, string>;
+  readonly userNames: ReadonlyMap<string, string>;
+}): ProjectedSessionMessage[] {
+  const { ctx, session, rawMessages, authStatusMap, approvals, reconcileEntries, turnTriggeredByMap, userNames } = input;
+  const approvalById = new Map(approvals.map((a) => [a.id, a]));
+  const reconcileById = new Map(reconcileEntries.map((r) => [r.id, r]));
+  const nowMs = Date.now();
+
+  return rawMessages.map((msg) => {
+    if (!msg.a2uiSurfaces?.length) return msg;
+    const nextSurfaces = msg.a2uiSurfaces.map((surface) => {
+      if (!('updateComponents' in surface)) return surface;
+      const nextComps = surface.updateComponents.components.map((comp) => {
+        if (comp.component === 'connector_auth') {
+          const reqId = typeof comp.props.authRequestId === 'string' ? comp.props.authRequestId : '';
+          const latestStatus = authStatusMap.get(reqId);
+          if (!latestStatus || latestStatus === comp.props.status) return comp;
+          return { ...comp, props: { ...comp.props, status: latestStatus } };
+        }
+        if (comp.component === 'hitl_approval' || comp.component === 'temp_hire_confirm') {
+          const approvalId = typeof comp.props.approvalId === 'string' ? comp.props.approvalId : '';
+          const approvalRow = approvalById.get(approvalId);
+          if (!approvalRow) return comp;
+          const effectiveStatus =
+            approvalRow.status === 'PENDING' && approvalRow.expiresAt.getTime() <= nowMs
+              ? 'EXPIRED'
+              : approvalRow.status;
+          if (effectiveStatus === 'PENDING') return comp;
+          return {
+            ...comp,
+            props: {
+              ...comp.props,
+              resolvedState: {
+                status: effectiveStatus,
+                decidedByName: approvalRow.decidedBy ? (userNames.get(approvalRow.decidedBy) ?? '企业成员') : null,
+                decidedAt: approvalRow.decidedAt ? approvalRow.decidedAt.toISOString() : null,
+                decisionReason: approvalRow.decisionReason ?? null,
+                editDiff: (approvalRow.editDiff as HitlEditDiff | null) ?? null,
+              },
+            },
+          };
+        }
+        if (comp.component === 'manual_reconcile') {
+          const entryId = typeof comp.props.entryId === 'string' ? comp.props.entryId : '';
+          const turnId = typeof comp.props.turnId === 'string' ? comp.props.turnId : '';
+          const personalOnly = comp.props.personalOnly === true;
+          const canDecide = evaluateCanOperateTurn({
+            ctx,
+            turnTriggeredBy: turnTriggeredByMap.get(turnId),
+            session,
+            personalOnly,
+          });
+          const ledger = reconcileById.get(entryId);
+          const resultObj = (ledger?.resultJson ?? null) as Record<string, unknown> | null;
+          const decisionRaw = resultObj?.['reconcileDecision'];
+          let resolvedState = comp.props.resolvedState as Record<string, unknown> | undefined;
+          if (
+            decisionRaw === 'CONFIRMED_DONE' ||
+            decisionRaw === 'RETRY' ||
+            decisionRaw === 'ABORT' ||
+            decisionRaw === 'EXPIRED'
+          ) {
+            const decidedById = typeof resultObj?.['reconcileDecidedBy'] === 'string'
+              ? resultObj['reconcileDecidedBy']
+              : null;
+            const decidedAt =
+              typeof resultObj?.['reconcileDecidedAt'] === 'string'
+                ? resultObj['reconcileDecidedAt']
+                : ledger!.updatedAt.toISOString();
+            const note = typeof resultObj?.['reconcileNote'] === 'string' ? resultObj['reconcileNote'] : undefined;
+            resolvedState = {
+              decision: decisionRaw,
+              ...(decidedById ? { decidedByName: userNames.get(decidedById) ?? '企业成员' } : {}),
+              decidedAt,
+              ...(note ? { note } : {}),
+            };
+          } else if (ledger && ledger.status !== 'NEEDS_RECONCILE' && !resolvedState) {
+            const fallbackDecision =
+              ledger.status === 'COMPLETED' ? 'CONFIRMED_DONE' : ledger.status === 'DISPATCHED' ? 'RETRY' : 'ABORT';
+            resolvedState = {
+              decision: fallbackDecision,
+              decidedAt: ledger.updatedAt.toISOString(),
+            };
+          }
+          return {
+            ...comp,
+            props: {
+              ...comp.props,
+              canDecide,
+              ...(resolvedState ? { resolvedState } : {}),
+            },
+          };
+        }
+        return comp;
+      });
+      return {
+        ...surface,
+        updateComponents: { ...surface.updateComponents, components: nextComps },
+      };
+    });
+    return { ...msg, a2uiSurfaces: nextSurfaces };
+  });
+}
+
+/** 为实时 SSE a2ui.surface 帧中的 manual_reconcile 卡片注入当前连接用户的单卡 canDecide（P0-2） */
+function enrichRealtimeA2uiSurface(
+  card: A2UIV1Message,
+  ctx: TenantContext,
+  session: AgentSessionRow,
+  turnTriggeredByMap: ReadonlyMap<string, string>,
+): A2UIV1Message {
+  if (!('updateComponents' in card)) return card;
+  let changed = false;
+  const nextComps = card.updateComponents.components.map((comp) => {
+    if (comp.component !== 'manual_reconcile') return comp;
+    changed = true;
+    const turnId = typeof comp.props.turnId === 'string' ? comp.props.turnId : '';
+    const personalOnly = comp.props.personalOnly === true;
+    const canDecide = evaluateCanOperateTurn({
+      ctx,
+      turnTriggeredBy: turnTriggeredByMap.get(turnId),
+      session,
+      personalOnly,
+    });
+    return { ...comp, props: { ...comp.props, canDecide } };
+  });
+  if (!changed) return card;
+  return { ...card, updateComponents: { ...card.updateComponents, components: nextComps } };
+}
+
+/** 将单条 PG agent_events 行映射为 0..N 条前端消费的事实轨 SSE 帧 */
+function mapDurableEventToSseFrames(
+  row: AgentEventRow,
+  payload: Record<string, unknown>,
+  ctx: TenantContext,
+  session: AgentSessionRow,
+  turnTriggeredByMap: ReadonlyMap<string, string>,
+): CommittedSseFrame[] {
+  const seq = row.seq;
+  if (row.eventType === 'user/message' || row.eventType === 'assistant/message' || row.eventType === 'tool/result') {
+    const projected = projectDisplayMessages([
+      {
+        type: row.eventType as LingshuSessionEvent['type'],
+        seq,
+        time: row.createdAt.getTime(),
+        data: payload,
+      },
+    ]);
+    const msg = projected[0];
+    return msg ? [{ seq, event: 'message.committed', data: msg }] : [];
+  }
+  if (row.eventType === 'a2ui/surface') {
+    const rawCard = (payload['message'] ?? payload['a2uiMessage'] ?? payload['a2uiCard']) as
+      | A2UIV1Message
+      | undefined;
+    if (!rawCard) return [];
+    const enriched = enrichRealtimeA2uiSurface(rawCard, ctx, session, turnTriggeredByMap);
+    return [{ seq, event: 'a2ui.surface', data: enriched }];
+  }
+  if (row.eventType === 'plugin:lingshu/hitl-suspended' || row.eventType === 'plugin:lingshu/auth-suspended') {
+    const card = payload['a2uiCard'] as A2UIV1Message | undefined;
+    return card ? [{ seq, event: 'a2ui.surface', data: card }] : [];
+  }
+  if (row.eventType === 'plugin:lingshu/compliance-annotate') {
+    const annotations = Array.isArray(payload['annotations']) ? payload['annotations'] : [];
+    return annotations.length > 0 ? [{ seq, event: 'compliance.annotate', data: { annotations } }] : [];
+  }
+  if (row.eventType === 'turn/state_changed') {
+    return [{ seq, event: 'turn.state', data: payload }];
+  }
+  if (row.eventType === 'card/state_updated') {
+    return [{ seq, event: 'card.state', data: payload }];
+  }
+  if (row.eventType === 'turn/error') {
+    return [{ seq, event: 'error', data: payload }];
+  }
+  return [];
+}
+
+/** 共享 Session 窗口快照、向上分页与 SSE 事实流投影服务（同时服务 GET /sessions/:id、/messages、/stream） */
+export function createAgentSessionSnapshotService(deps: {
+  readonly db: LingShuDb;
+  readonly fileQueryPort: FileQueryPort;
+}) {
+  async function resolveSpilledRows(
+    tenantId: TenantContext['tenantId'],
+    rows: readonly AgentEventRow[],
+  ): Promise<Array<{ readonly row: AgentEventRow; readonly payload: Record<string, unknown> }>> {
+    const out: Array<{ readonly row: AgentEventRow; readonly payload: Record<string, unknown> }> = [];
+    for (const row of rows) {
+      const raw = row.payloadJson ?? {};
+      const payload = isSpilledPayloadRef(raw)
+        ? (JSON.parse((await deps.fileQueryPort.getObjectBuffer(tenantId, raw.fileId)).buffer.toString('utf8')) as Record<string, unknown>)
+        : raw;
+      out.push({ row, payload });
+    }
+    return out;
+  }
+
+  async function projectWindowMessages(
+    ctx: TenantContext,
+    session: AgentSessionRow,
+    rows: readonly AgentEventRow[],
+  ): Promise<{
+    readonly messages: ProjectedSessionMessage[];
+    readonly lookup: AgentDisplayNameLookup;
+    readonly hasPendingApproval: boolean;
+  }> {
+    const sessionId = session.id as SessionId;
+    const resolved = await resolveSpilledRows(ctx.tenantId, rows);
+    const lingshuEvents: LingshuSessionEvent[] = resolved.map(({ row, payload }) => ({
+      ...toLingshuSessionEvent(row),
+      type: row.eventType as LingshuSessionEvent['type'],
+      data: payload,
+    }));
+    const rawMessages = projectDisplayMessages(lingshuEvents);
+
+    const { authRequests, sessionApprovals, reconcileEntries, turnsForCards } = await withTenantTransaction(
+      deps.db,
+      ctx.tenantId,
+      async (tx) => {
+        const [auths, approvals, reconciles] = await Promise.all([
+          capabilityAuthRequestRepository.listBySession(tx, ctx.tenantId, sessionId).catch(() => []),
+          hitlApprovalRepository.listBySession(tx, ctx.tenantId, sessionId).catch(() => []),
+          agentLedgerRepository.listReconcileEntriesBySession(tx, ctx.tenantId, sessionId).catch(() => []),
+        ]);
+        const turnIds = new Set<AgentTurnId>();
+        for (const r of reconciles) turnIds.add(r.turnId as AgentTurnId);
+        for (const m of rawMessages) {
+          for (const s of m.a2uiSurfaces ?? []) {
+            if (!('updateComponents' in s)) continue;
+            for (const c of s.updateComponents.components) {
+              if (c.component === 'manual_reconcile' && typeof c.props.turnId === 'string') {
+                turnIds.add(c.props.turnId as AgentTurnId);
+              }
+            }
+          }
+        }
+        const turns = await agentTurnRepository.findByIds(tx, ctx.tenantId, [...turnIds]);
+        return { authRequests: auths, sessionApprovals: approvals, reconcileEntries: reconciles, turnsForCards: turns };
+      },
+    );
+
+    const reconcileActorIds = reconcileEntries
+      .map((r) => (r.resultJson as Record<string, unknown> | null)?.['reconcileDecidedBy'])
+      .filter((v): v is string => typeof v === 'string' && v.length > 0);
+
+    const lookup = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+      resolveAgentDisplayNames(deps.db, tx, ctx.tenantId, {
+        userIds: [session.createdBy, ...sessionApprovals.map((a) => a.decidedBy), ...reconcileActorIds],
+        storeIds: [session.storeId],
+        agentCodes: [session.agentCode],
+      }),
+    );
+
+    const authStatusMap = new Map(authRequests.map((r) => [r.id, r.status]));
+    const turnTriggeredByMap = new Map(turnsForCards.map((t) => [t.id, t.triggeredBy]));
+    const messages = mergeReplayCardStates({
+      ctx,
+      session,
+      rawMessages,
+      authStatusMap,
+      approvals: sessionApprovals,
+      reconcileEntries,
+      turnTriggeredByMap,
+      userNames: lookup.users,
+    });
+    const nowMs = Date.now();
+    const hasPendingApproval = sessionApprovals.some(
+      (a) => a.status === 'PENDING' && a.expiresAt.getTime() > nowMs,
+    );
+    return { messages, lookup, hasPendingApproval };
+  }
+
+  return {
+    async buildSessionSnapshot(
+      ctx: TenantContext,
+      session: AgentSessionRow,
+      opts?: { readonly messageLimit?: number },
+    ): Promise<{
+      readonly snapshot: SessionSnapshotPayload;
+      readonly lookup: AgentDisplayNameLookup;
+    }> {
+      const sessionId = session.id as SessionId;
+      const messageLimit = opts?.messageLimit ?? AGENT_SSE_INVARIANTS.DEFAULT_SNAPSHOT_MESSAGE_LIMIT;
+
+      const { windowRes, primaryThread, activeMeta, queuedRows, snapshotSeq } = await withTenantTransaction(
+        deps.db,
+        ctx.tenantId,
+        async (tx) => {
+          const [win, thread, active] = await Promise.all([
+            agentEventRepository.listRecentWindowBySession(tx, ctx.tenantId, sessionId, { messageLimit }),
+            agentThreadRepository.findPrimaryBySession(tx, ctx.tenantId, sessionId),
+            agentTurnRepository.findActiveWithWaitMetaBySession(tx, ctx.tenantId, sessionId),
+          ]);
+          const queued = thread
+            ? await agentTurnRepository.listQueuedByThread(tx, ctx.tenantId, thread.id as AgentThreadId)
+            : [];
+          const maxWindowSeq = win.events[win.events.length - 1]?.seq ?? 0;
+          return {
+            windowRes: win,
+            primaryThread: thread,
+            activeMeta: active,
+            queuedRows: queued,
+            snapshotSeq: Math.max(session.lastEventSeq, maxWindowSeq),
+          };
+        },
+      );
+
+      const { messages, lookup, hasPendingApproval } = await projectWindowMessages(ctx, session, windowRes.events);
+      const editable = primaryThread?.intakePolicyJson?.inFlightPolicy === 'SEPARATE_QUEUE';
+      const activeTurn: ActiveTurnViewDto | null = activeMeta
+        ? {
+            turnId: activeMeta.turn.id as AgentTurnId,
+            threadId: activeMeta.turn.threadId as AgentThreadId,
+            status: activeMeta.turn.status,
+            waitKind: activeMeta.waitKind,
+            deadlineAt: activeMeta.deadlineAt ? activeMeta.deadlineAt.toISOString() : null,
+            pendingSteersCount: Array.isArray(activeMeta.turn.pendingSteersJson)
+              ? activeMeta.turn.pendingSteersJson.length
+              : 0,
+            errorCode: activeMeta.turn.errorCode ?? null,
+          }
+        : null;
+
+      return {
+        snapshot: {
+          sessionId,
+          primaryThreadId: (primaryThread?.id as AgentThreadId | undefined) ?? null,
+          snapshotSeq,
+          oldestSeq: windowRes.oldestSeq,
+          hasEarlier: windowRes.hasEarlier,
+          messages,
+          activeTurn,
+          queuedTurns: queuedRows.map((q) => toQueuedTurnViewDto(q, editable)),
+          hasPendingApproval,
+        },
+        lookup,
+      };
+    },
+
+    async listSessionHistoryPage(
+      ctx: TenantContext,
+      session: AgentSessionRow,
+      opts: { readonly beforeSeq: number; readonly limit?: number },
+    ): Promise<SessionHistoryPageDto> {
+      const sessionId = session.id as SessionId;
+      const limit = Math.max(
+        1,
+        Math.min(
+          AGENT_SSE_INVARIANTS.HISTORY_PAGE_MAX_LIMIT,
+          opts.limit ?? AGENT_SSE_INVARIANTS.HISTORY_PAGE_DEFAULT_LIMIT,
+        ),
+      );
+      const windowRes = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+        agentEventRepository.listRecentWindowBySession(tx, ctx.tenantId, sessionId, {
+          beforeSeq: opts.beforeSeq,
+          messageLimit: limit,
+        }),
+      );
+      const { messages } = await projectWindowMessages(ctx, session, windowRes.events);
+      return {
+        messages,
+        oldestSeq: windowRes.oldestSeq,
+        hasEarlier: windowRes.hasEarlier,
+      };
+    },
+
+    async loadCommittedFramesAfterSeq(
+      ctx: TenantContext,
+      session: AgentSessionRow,
+      afterSeq: number,
+      limit: number,
+    ): Promise<{
+      readonly frames: readonly CommittedSseFrame[];
+      readonly nextCursor: number;
+      readonly hasMore: boolean;
+    }> {
+      const sessionId = session.id as SessionId;
+      const rows = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+        agentEventRepository.listBySessionAfterSeq(tx, ctx.tenantId, sessionId, afterSeq, limit + 1),
+      );
+      const hasMore = rows.length > limit;
+      const pageRows = hasMore ? rows.slice(0, limit) : rows;
+      if (pageRows.length === 0) {
+        return { frames: [], nextCursor: afterSeq, hasMore: false };
+      }
+
+      const resolved = await resolveSpilledRows(ctx.tenantId, pageRows);
+      const reconcileTurnIds = new Set<AgentTurnId>();
+      for (const { row, payload } of resolved) {
+        if (row.eventType === 'a2ui/surface' && typeof payload['turnId'] === 'string') {
+          reconcileTurnIds.add(payload['turnId'] as AgentTurnId);
+        }
+      }
+      const turnTriggeredByMap = new Map<string, string>();
+      if (reconcileTurnIds.size > 0) {
+        const turns = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+          agentTurnRepository.findByIds(tx, ctx.tenantId, [...reconcileTurnIds]),
+        );
+        for (const t of turns) turnTriggeredByMap.set(t.id, t.triggeredBy);
+      }
+
+      const frames: CommittedSseFrame[] = [];
+      for (const { row, payload } of resolved) {
+        frames.push(...mapDurableEventToSseFrames(row, payload, ctx, session, turnTriggeredByMap));
+      }
+      const nextCursor = pageRows[pageRows.length - 1]!.seq;
+      return { frames, nextCursor, hasMore };
+    },
+  };
+}

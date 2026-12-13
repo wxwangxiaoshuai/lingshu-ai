@@ -1,16 +1,22 @@
 import type { A2UIV1Message } from './a2ui.js';
-import type { AgentTurnEndReason } from './agent.js';
+import type { AgentRunId, AgentTurnId } from './ids.js';
 import { AppError } from './errors.js';
 
-/** SSE 事件类型枚举（含 A2UI v1.0、思考流与尾帧合规高亮注解） */
-export type SseEventType =
-  | 'step.update'
-  | 'thinking.delta'
-  | 'text.delta'
+/** 事实轨 SSE 事件类型（必带 PG seq 作为 SSE id） */
+export type CommittedSseEventType =
+  | 'snapshot.reset'
+  | 'message.committed'
   | 'a2ui.surface'
+  | 'turn.state'
+  | 'card.state'
   | 'compliance.annotate'
-  | 'done'
   | 'error';
+
+/** 预览轨 SSE 事件类型（纯内存流式增量，严禁输出 SSE id 行） */
+export type PreviewSseEventType = 'thinking.delta' | 'text.delta' | 'tool.progress';
+
+/** Session 级双轨 SSE 事件总联合类型 */
+export type SseEventType = CommittedSseEventType | PreviewSseEventType;
 
 export interface ComplianceAnnotationItem {
   /** 相对本轮拼接后纯文本的 UTF-16 起始偏移（含） */
@@ -23,52 +29,61 @@ export interface ComplianceAnnotationItem {
   readonly reason?: string;
 }
 
-export interface SseDonePayload {
-  readonly runId?: string;
-  readonly turnEndReason?: AgentTurnEndReason;
-  readonly usagePoints?: number;
-  /** 同会话排队合并原地拉起下一轮时下发，供前端无缝续订下一条流 */
-  readonly nextRunId?: string;
+/** 预览轨广播载荷（经 Redis Pub/Sub :live 频道下发，不写 PG、不带 seq） */
+export interface SessionLivePreviewFrame {
+  readonly event: PreviewSseEventType;
+  readonly turnId: AgentTurnId;
+  readonly runId: AgentRunId;
+  readonly data:
+    | { readonly delta: string }
+    | { readonly step: string; readonly status: 'running' | 'done'; readonly summary?: string };
+}
+
+/** 事实轨已提交帧（带 PG seq，经网关按序输出） */
+export interface CommittedSseFrame<T = unknown> {
+  readonly seq: number;
+  readonly event: CommittedSseEventType;
+  readonly data: T;
 }
 
 export interface SseEvent<T = unknown> {
   readonly id: string;
-  readonly event: SseEventType;
+  readonly event: CommittedSseEventType;
   readonly data: T;
 }
 
-/** SseEvent 同名静态构造方法：保障流式帧格式全链路一致 */
+/** SseEvent 同名静态构造方法：保障双轨流式帧格式全链路一致 */
 export const SseEvent = {
-  stepUpdate(id: string, payload: { step: string; status: 'running' | 'done'; summary?: string }): SseEvent {
-    return { id, event: 'step.update', data: payload };
+  snapshotReset<T>(seq: number, payload: T): SseEvent<T> {
+    return { id: String(seq), event: 'snapshot.reset', data: payload };
   },
 
-  thinkingDelta(id: string, delta: string): SseEvent<{ delta: string }> {
-    return { id, event: 'thinking.delta', data: { delta } };
+  messageCommitted<T>(seq: number, payload: T): SseEvent<T> {
+    return { id: String(seq), event: 'message.committed', data: payload };
   },
 
-  textDelta(id: string, delta: string): SseEvent<{ delta: string }> {
-    return { id, event: 'text.delta', data: { delta } };
+  a2uiSurface(seq: number, message: A2UIV1Message): SseEvent<A2UIV1Message> {
+    return { id: String(seq), event: 'a2ui.surface', data: message };
   },
 
-  a2uiSurface(id: string, message: A2UIV1Message): SseEvent<A2UIV1Message> {
-    return { id, event: 'a2ui.surface', data: message };
+  turnState<T>(seq: number, payload: T): SseEvent<T> {
+    return { id: String(seq), event: 'turn.state', data: payload };
+  },
+
+  cardState<T>(seq: number, payload: T): SseEvent<T> {
+    return { id: String(seq), event: 'card.state', data: payload };
   },
 
   complianceAnnotate(
-    id: string,
+    seq: number,
     annotations: readonly ComplianceAnnotationItem[],
   ): SseEvent<{ readonly annotations: readonly ComplianceAnnotationItem[] }> {
-    return { id, event: 'compliance.annotate', data: { annotations } };
+    return { id: String(seq), event: 'compliance.annotate', data: { annotations } };
   },
 
-  done(id: string, summary?: SseDonePayload): SseEvent<SseDonePayload> {
-    return { id, event: 'done', data: summary ?? {} };
-  },
-
-  error(id: string, err: AppError, traceId: string): SseEvent {
+  error(seq: number, err: AppError, traceId: string): SseEvent {
     return {
-      id,
+      id: String(seq),
       event: 'error',
       data: {
         code: err.code,
@@ -80,7 +95,21 @@ export const SseEvent = {
     };
   },
 
-  /** 序列化为标准 SSE 文本帧 */
+  /** 序列化事实轨帧（必带 id: <seq>） */
+  formatCommitted(seq: number, event: CommittedSseEventType, data: unknown): string {
+    return `id: ${seq}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+  },
+
+  /** 序列化预览轨帧（严禁输出 id: 行，防止污染客户端 Last-Event-ID 游标） */
+  formatPreview(frame: SessionLivePreviewFrame): string {
+    return `event: ${frame.event}\ndata: ${JSON.stringify({
+      turnId: frame.turnId,
+      runId: frame.runId,
+      ...frame.data,
+    })}\n\n`;
+  },
+
+  /** 序列化已构造的事实轨 SseEvent 对象 */
   format(evt: SseEvent): string {
     return `id: ${evt.id}\nevent: ${evt.event}\ndata: ${JSON.stringify(evt.data)}\n\n`;
   },

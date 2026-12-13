@@ -60,7 +60,7 @@ describe('A2UISurfaceRenderer & 5 类预置动作', () => {
   });
 
   it('hitl_approval 支持原位微调、勾选偏好并原地收敛展示偏好定位入口', async () => {
-    const onHitlDecide = vi.fn().mockResolvedValue({ resumeRunId: 'run_next', preferenceCreatedId: 'mem_01' });
+    const onHitlDecide = vi.fn().mockResolvedValue({ preferenceCreatedId: 'mem_01' });
     const onInspectModal = vi.fn();
     const frames: A2UIV1Message[] = [
       {
@@ -218,7 +218,7 @@ describe('A2UISurfaceRenderer & 5 类预置动作', () => {
   });
 
   it('P1-3：temp_hire_confirm 点击确认雇佣后原地收敛锁定，且无权角色隐藏审批按钮并展示 CPY-05', async () => {
-    const onHitlDecide = vi.fn().mockResolvedValue({ resumeRunId: 'run_hire' });
+    const onHitlDecide = vi.fn().mockResolvedValue({});
     const tempHireFrames: A2UIV1Message[] = [
       {
         version: '1.0',

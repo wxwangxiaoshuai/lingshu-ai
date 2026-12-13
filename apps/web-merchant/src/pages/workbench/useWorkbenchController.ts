@@ -3,12 +3,14 @@ import {
   formatAgentToolStepLabel,
   type A2UIUserAction,
   type A2UIV1Message,
-  type AgentRunId,
+  type AgentLedgerEntryId,
   type AgentSessionDetailDto,
   type AgentSessionDto,
   type AgentSessionStatus,
   type AgentSessionVisibility,
   type AgentThinkingMode,
+  type AgentTurnId,
+  type CardStateEventPayload,
   type ComplianceAnnotationItem,
   type ConnectorAuthRequestId,
   type ConnectorDto,
@@ -16,20 +18,30 @@ import {
   type FileId,
   type LiquidActionSpec,
   type ProjectedSessionMessage,
+  type ReconcileDecision,
   type SessionId,
-  type SseDonePayload,
+  type SessionSnapshotPayload,
   type StoreId,
+  type TurnStateEventPayload,
 } from '@lingshu/shared';
-import { toast } from '@lingshu/ui';
+import { toast, type LiquidDirectApiMeta, type WorkbenchConnectionStatus } from '@lingshu/ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { merchantAgentApi, type AgentSkillItemDto } from '../../api/agent-api';
 import { merchantCapabilityApi } from '../../api/capability-api';
 import { merchantComplianceApi } from '../../api/compliance-api';
-import { consumeAgentRunSse } from '../../api/sse-stream';
+import { consumeAgentSessionSse } from '../../api/sse-stream';
 import { startOAuthPopupSession } from '../agents/oauth-popup';
 import type { UploadedAttachmentItem } from './WorkbenchComposer';
 import type { StreamingAssistantState } from './WorkbenchMessageFeed';
 import { shouldResetWorkbenchOnStoreSwitch } from './workbench-rules';
+import {
+  applyA2uiSurfaceEvent,
+  applyCardStateEvent,
+  applyCommittedMessage,
+  applyComplianceAnnotateEvent,
+  applySnapshotReset,
+  applyTurnStateEvent,
+} from './workbench-sse-reducer';
 
 interface ComposerDraft {
   readonly text: string;
@@ -54,7 +66,12 @@ function makeClientKey(prefix: string): string {
   return `${prefix}_${rand}`;
 }
 
-/** 商家端多会话 AI 工作台核心控制器（会话状态机、草稿暂存、SSE 续流与 rAF 批合并、5 类动作回调） */
+function isConflictError(err: unknown): boolean {
+  const apiErr = err as { readonly httpStatus?: number; readonly code?: string } | null;
+  return apiErr?.httpStatus === 409 || apiErr?.code === 'RESOURCE_CONFLICT';
+}
+
+/** 商家端多会话 AI 工作台核心控制器（L4 Session 双轨 SSE、上翻分页、运行中控制面与排队编辑撤回） */
 export function useWorkbenchController(opts: {
   readonly currentStoreId: StoreId | null;
   readonly initialAgentCode?: string | null;
@@ -78,7 +95,12 @@ export function useWorkbenchController(opts: {
   const [keyword, setKeyword] = useState('');
   const [activeSession, setActiveSession] = useState<AgentSessionDetailDto | null>(null);
   const [streaming, setStreaming] = useState<StreamingAssistantState | null>(null);
+  const [connectionStatus, setConnectionStatus] = useState<WorkbenchConnectionStatus>('connected');
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
   const [sending, setSending] = useState(false);
+  const [composerMode, setComposerMode] = useState<'queue' | 'steer'>('queue');
+  const [turnBusyAction, setTurnBusyAction] = useState<'pause' | 'resume' | 'cancel' | null>(null);
+  const [queueBusyTurnId, setQueueBusyTurnId] = useState<AgentTurnId | null>(null);
   const [availableSkills, setAvailableSkills] = useState<AgentSkillItemDto[]>([]);
   const [skillsLoadError, setSkillsLoadError] = useState(false);
   const [availableConnectors, setAvailableConnectors] = useState<ConnectorDto[]>([]);
@@ -93,8 +115,9 @@ export function useWorkbenchController(opts: {
 
   const draftsRef = useRef<Map<string, ComposerDraft>>(new Map());
   const [draft, setDraft] = useState<ComposerDraft>(EMPTY_DRAFT);
-  const subscribedRunRef = useRef<AgentRunId | null>(null);
   const sseAbortRef = useRef<AbortController | null>(null);
+  const subscribedSessionRef = useRef<SessionId | null>(null);
+  const lastCommittedSeqRef = useRef<number>(0);
   const activeSessionIdRef = useRef<SessionId | null>(null);
   const lastSubmittedRef = useRef<{ content: string; fileIds: FileId[]; skillCodes: string[] } | null>(null);
 
@@ -157,7 +180,6 @@ export function useWorkbenchController(opts: {
         setSkillsLoadError(false);
       })
       .catch(() => {
-        // 失败置错误标志供输入框 / 菜单渲染可感知空态，避免静默无菜单
         setSkillsLoadError(true);
       });
     void refreshConnectors();
@@ -175,31 +197,55 @@ export function useWorkbenchController(opts: {
     );
   }, [initialSkillCode, availableSkills, updateDraft]);
 
+  // 活跃 Turn 消失或进入 CANCELLING 时自动复位为默认排队模式
+  useEffect(() => {
+    const status = activeSession?.activeTurn?.status;
+    if (!status || status === 'CANCELLING' || status === 'COMPLETED' || status === 'CANCELLED' || status === 'FAILED') {
+      setComposerMode('queue');
+    }
+  }, [activeSession?.activeTurn?.status]);
+
   const stopSse = useCallback(() => {
     sseAbortRef.current?.abort();
     sseAbortRef.current = null;
-    subscribedRunRef.current = null;
+    subscribedSessionRef.current = null;
+    lastCommittedSeqRef.current = 0;
   }, []);
 
   const refreshSessionDetail = useCallback(async (sessionId: SessionId) => {
     const detail = await merchantAgentApi.getSessionDetail(sessionId);
     if (activeSessionIdRef.current === sessionId) {
       setActiveSession(detail);
+      lastCommittedSeqRef.current = Math.max(lastCommittedSeqRef.current, detail.snapshotSeq);
     }
     return detail;
   }, []);
 
-  const subscribeRun = useCallback(
-    (sessionId: SessionId, runId: AgentRunId) => {
-      if (subscribedRunRef.current === runId) return;
+  const subscribeSession = useCallback(
+    (sessionId: SessionId, initialLastEventSeq?: number) => {
+      if (subscribedSessionRef.current === sessionId && sseAbortRef.current && !sseAbortRef.current.signal.aborted) {
+        return;
+      }
       stopSse();
-      subscribedRunRef.current = runId;
+      subscribedSessionRef.current = sessionId;
+      lastCommittedSeqRef.current = initialLastEventSeq ?? 0;
+      setConnectionStatus('connected');
+
       const abort = new AbortController();
       sseAbortRef.current = abort;
 
       let pendingText = '';
       let pendingThinking = '';
       let rafId: number | null = null;
+
+      const clearPreviewBuffers = () => {
+        pendingText = '';
+        pendingThinking = '';
+        if (rafId !== null && globalThis.cancelAnimationFrame) {
+          globalThis.cancelAnimationFrame(rafId);
+        }
+        rafId = null;
+      };
 
       const flushDeltas = () => {
         rafId = null;
@@ -208,15 +254,16 @@ export function useWorkbenchController(opts: {
         const thinkChunk = pendingThinking;
         pendingText = '';
         pendingThinking = '';
-        setStreaming((prev) =>
-          prev
-            ? {
-                ...prev,
-                content: prev.content + textChunk,
-                thinking: prev.thinking + thinkChunk,
-              }
-            : prev,
-        );
+        setStreaming((prev) => ({
+          turnId: prev?.turnId ?? '',
+          thinking: (prev?.thinking ?? '') + thinkChunk,
+          content: (prev?.content ?? '') + textChunk,
+          steps: prev?.steps ?? [],
+          a2uiSurfaces: prev?.a2uiSurfaces ?? [],
+          annotations: prev?.annotations ?? [],
+          reconnectingAttempt: 0,
+          errorMessage: null,
+        }));
       };
 
       const scheduleFlush = () => {
@@ -226,94 +273,141 @@ export function useWorkbenchController(opts: {
           : (setTimeout(flushDeltas, 16) as unknown as number);
       };
 
-      setStreaming({
-        runId,
-        thinking: '',
-        content: '',
-        steps: [],
-        a2uiSurfaces: [],
-        annotations: [],
-        reconnectingAttempt: 0,
-        errorMessage: null,
-      });
-
-      void consumeAgentRunSse({
-        runId,
+      void consumeAgentSessionSse({
+        sessionId,
+        initialLastEventSeq,
         signal: abort.signal,
-        onReconnecting: (attempt) => {
-          setStreaming((prev) => (prev ? { ...prev, reconnectingAttempt: attempt } : prev));
+        onReconnecting: () => {
+          if (activeSessionIdRef.current === sessionId) setConnectionStatus('reconnecting');
         },
         onReconnected: () => {
-          setStreaming((prev) => (prev ? { ...prev, reconnectingAttempt: 0 } : prev));
-        },
-        onStreamExpired: () => {
-          setStreaming(null);
-          void refreshSessionDetail(sessionId);
+          if (activeSessionIdRef.current === sessionId) setConnectionStatus('connected');
         },
         onFatalError: (err) => {
-          setStreaming((prev) => (prev ? { ...prev, reconnectingAttempt: 0, errorMessage: err.message } : prev));
+          clearPreviewBuffers();
+          if (activeSessionIdRef.current !== sessionId) return;
+          setConnectionStatus('disconnected');
+          if (err.httpStatus === 401 || err.httpStatus === 403 || err.httpStatus === 404) {
+            toast.error(err.message);
+          }
         },
-        onEvent: (evt) => {
-          const payload = (evt.data ?? {}) as Record<string, unknown>;
-          if (evt.type === 'text.delta') {
+        onPreviewEvent: (type, rawData) => {
+          if (activeSessionIdRef.current !== sessionId) return;
+          const payload = (rawData ?? {}) as Record<string, unknown>;
+          const turnId = typeof payload.turnId === 'string' ? payload.turnId : '';
+          if (type === 'text.delta') {
             pendingText += String(payload.delta ?? '');
             scheduleFlush();
-          } else if (evt.type === 'thinking.delta') {
+          } else if (type === 'thinking.delta') {
             pendingThinking += String(payload.delta ?? '');
             scheduleFlush();
-          } else if (evt.type === 'step.update') {
+          } else if (type === 'tool.progress') {
             const stepKey = String(payload.step ?? 'step');
-            const summary = typeof payload.summary === 'string' && payload.summary ? payload.summary : formatAgentToolStepLabel(stepKey);
+            const summary =
+              typeof payload.summary === 'string' && payload.summary
+                ? payload.summary
+                : formatAgentToolStepLabel(stepKey);
             const status: 'current' | 'complete' = payload.status === 'done' ? 'complete' : 'current';
             setStreaming((prev) => {
-              if (!prev) return prev;
-              const exists = prev.steps.some((s) => s.id === stepKey);
+              const base: StreamingAssistantState = prev ?? {
+                turnId,
+                thinking: '',
+                content: '',
+                steps: [],
+                a2uiSurfaces: [],
+                annotations: [],
+                reconnectingAttempt: 0,
+                errorMessage: null,
+              };
+              const exists = base.steps.some((s) => s.id === stepKey);
               const nextSteps = exists
-                ? prev.steps.map((s) => (s.id === stepKey ? { ...s, label: summary, status } : s))
-                : [...prev.steps, { id: stepKey, label: summary, status }];
-              return { ...prev, steps: nextSteps };
+                ? base.steps.map((s) => (s.id === stepKey ? { ...s, label: summary, status } : s))
+                : [...base.steps, { id: stepKey, label: summary, status }];
+              return { ...base, turnId: turnId || base.turnId, steps: nextSteps };
             });
-          } else if (evt.type === 'a2ui.surface') {
-            setStreaming((prev) =>
-              prev ? { ...prev, a2uiSurfaces: [...prev.a2uiSurfaces, evt.data as A2UIV1Message] } : prev,
-            );
-          } else if (evt.type === 'compliance.annotate') {
-            const list = Array.isArray(payload.annotations) ? (payload.annotations as ComplianceAnnotationItem[]) : [];
-            setStreaming((prev) => (prev ? { ...prev, annotations: list } : prev));
-          } else if (evt.type === 'error') {
-            flushDeltas();
-            setStreaming((prev) =>
-              prev ? { ...prev, errorMessage: String(payload.message ?? '生成中断，请稍后重试') } : prev,
-            );
-            // 终态 error 帧同样回拉会话详情与列表，让「进行中」呼吸点及时熄灭，避免长期卡在进行中
-            void refreshSessionDetail(sessionId);
-            void loadSessions();
-            void onRefreshBadgeRef.current();
-          } else if (evt.type === 'done') {
-            flushDeltas();
-            const done = payload as SseDonePayload;
-            if (done.nextRunId) {
-              subscribeRun(sessionId, done.nextRunId as AgentRunId);
-              return;
-            }
+          }
+        },
+        onCommittedEvent: (seq, type, rawData) => {
+          if (type === 'snapshot.reset') {
+            clearPreviewBuffers();
+            const snap = rawData as SessionSnapshotPayload;
+            lastCommittedSeqRef.current = snap.snapshotSeq;
             setStreaming(null);
-            if (activeSessionIdRef.current !== sessionId) {
-              setUnreadSessionIds((prev) => new Set(prev).add(sessionId));
+            setActiveSession((prev) => (prev && prev.id === sessionId ? applySnapshotReset(prev, snap) : prev));
+            return;
+          }
+
+          if (seq <= lastCommittedSeqRef.current) return;
+          lastCommittedSeqRef.current = seq;
+
+          if (type === 'message.committed') {
+            const msg = rawData as ProjectedSessionMessage;
+            if (msg.role === 'assistant') {
+              clearPreviewBuffers();
+              setStreaming(null);
             }
-            void refreshSessionDetail(sessionId);
-            void loadSessions();
+            setActiveSession((prev) => (prev && prev.id === sessionId ? applyCommittedMessage(prev, msg) : prev));
+          } else if (type === 'a2ui.surface') {
+            setActiveSession((prev) =>
+              prev && prev.id === sessionId ? applyA2uiSurfaceEvent(prev, seq, rawData as A2UIV1Message) : prev,
+            );
             void onRefreshBadgeRef.current();
+          } else if (type === 'compliance.annotate') {
+            const payload = (rawData ?? {}) as { readonly annotations?: ComplianceAnnotationItem[] };
+            setActiveSession((prev) =>
+              prev && prev.id === sessionId
+                ? applyComplianceAnnotateEvent(prev, payload.annotations ?? [])
+                : prev,
+            );
+          } else if (type === 'turn.state') {
+            const payload = rawData as TurnStateEventPayload;
+            if (
+              payload.status === 'COMPLETED' ||
+              payload.status === 'CANCELLED' ||
+              payload.status === 'FAILED' ||
+              payload.status === 'WAITING' ||
+              payload.status === 'PAUSED'
+            ) {
+              clearPreviewBuffers();
+              setStreaming(null);
+              void loadSessions();
+              void onRefreshBadgeRef.current();
+            }
+            setActiveSession((prev) => (prev && prev.id === sessionId ? applyTurnStateEvent(prev, payload) : prev));
+          } else if (type === 'card.state') {
+            setActiveSession((prev) =>
+              prev && prev.id === sessionId
+                ? applyCardStateEvent(prev, rawData as CardStateEventPayload)
+                : prev,
+            );
+            void onRefreshBadgeRef.current();
+          } else if (type === 'error') {
+            clearPreviewBuffers();
+            const payload = (rawData ?? {}) as { readonly message?: string };
+            setStreaming({
+              turnId: '',
+              thinking: '',
+              content: '',
+              steps: [],
+              a2uiSurfaces: [],
+              annotations: [],
+              reconnectingAttempt: 0,
+              errorMessage: String(payload.message ?? '生成中断，请稍后重试'),
+            });
+            void loadSessions();
           }
         },
       });
     },
-    [stopSse, refreshSessionDetail, loadSessions],
+    [stopSse, loadSessions],
   );
 
   const selectSession = useCallback(
     async (sessionId: SessionId) => {
       stopSse();
       setStreaming(null);
+      setConnectionStatus('connected');
+      setComposerMode('queue');
       activeSessionIdRef.current = sessionId;
       setUnreadSessionIds((prev) => {
         if (!prev.has(sessionId)) return prev;
@@ -327,14 +421,12 @@ export function useWorkbenchController(opts: {
         if (activeSessionIdRef.current !== sessionId) return;
         setActiveSession(detail);
         onActiveSessionChangeRef.current?.(sessionId);
-        if (detail.activeRunId) {
-          subscribeRun(sessionId, detail.activeRunId);
-        }
+        subscribeSession(sessionId, detail.snapshotSeq);
       } catch (err) {
         toast.error(err instanceof Error ? err.message : '加载对话详情失败');
       }
     },
-    [stopSse, subscribeRun],
+    [stopSse, subscribeSession],
   );
 
   const startNewSession = useCallback(() => {
@@ -344,12 +436,45 @@ export function useWorkbenchController(opts: {
     onActiveSessionChangeRef.current?.(null);
     setActiveSession(null);
     setStreaming(null);
+    setConnectionStatus('connected');
+    setComposerMode('queue');
     setDraft(draftsRef.current.get('__new__') ?? EMPTY_DRAFT);
   }, [stopSse]);
 
+  const reconnectSession = useCallback(() => {
+    if (!activeSession?.id) return;
+    const seq = lastCommittedSeqRef.current || activeSession.snapshotSeq;
+    subscribeSession(activeSession.id, seq);
+  }, [activeSession?.id, activeSession?.snapshotSeq, subscribeSession]);
+
+  const loadEarlierMessages = useCallback(async () => {
+    if (!activeSession || !activeSession.hasEarlier || !activeSession.oldestSeq || loadingEarlier) return;
+    setLoadingEarlier(true);
+    const targetSessionId = activeSession.id;
+    try {
+      const page = await merchantAgentApi.listSessionMessages(targetSessionId, {
+        beforeSeq: activeSession.oldestSeq,
+        limit: 30,
+      });
+      setActiveSession((prev) => {
+        if (!prev || prev.id !== targetSessionId) return prev;
+        const existingSeqs = new Set(prev.messages.map((m) => `${m.seq}_${m.role}`));
+        const prepended = page.messages.filter((m) => !existingSeqs.has(`${m.seq}_${m.role}`));
+        return {
+          ...prev,
+          messages: [...prepended, ...prev.messages],
+          oldestSeq: page.oldestSeq ?? prev.oldestSeq,
+          hasEarlier: page.hasEarlier,
+        };
+      });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '加载更早消息失败');
+    } finally {
+      setLoadingEarlier(false);
+    }
+  }, [activeSession, loadingEarlier]);
+
   useEffect(() => {
-    // 等门店上下文就绪后再恢复 URL 会话：store 水合前 currentStoreId 为 null，
-    // 提前发起 getSessionDetail 会以缺失/错误的门店上下文查询，导致刷新后选中会话不生效
     if (!initialSessionId || !currentStoreId) return;
     if (initialLoadedSessionRef.current !== initialSessionId) {
       initialLoadedSessionRef.current = initialSessionId;
@@ -357,7 +482,7 @@ export function useWorkbenchController(opts: {
     }
   }, [initialSessionId, currentStoreId, selectSession]);
 
-  // 多店切换防呆：当前会话属于其他门店时自动切回新门店空态
+  // 多店切换防呆：当前会话属于其他门店时立即断开 SSE 并切回空态（BR-07）
   useEffect(() => {
     if (shouldResetWorkbenchOnStoreSwitch(activeSession?.storeId, currentStoreId)) {
       startNewSession();
@@ -385,6 +510,32 @@ export function useWorkbenchController(opts: {
       const content = (override?.content ?? draft.text).trim();
       if (!content) return;
       const snapshotDraft = draft;
+
+      // 运行中「插入纠偏」模式：向当前活跃 Turn 发送 Steer，成功后自动复位为 queue 模式
+      if (
+        !override?.a2uiAction &&
+        composerMode === 'steer' &&
+        activeSession?.activeTurn &&
+        activeSession.activeTurn.status !== 'CANCELLING'
+      ) {
+        setSending(true);
+        try {
+          await merchantAgentApi.steerTurn(activeSession.activeTurn.turnId, {
+            steerId: makeClientKey('steer'),
+            text: content,
+          });
+          setComposerMode('queue');
+          draftsRef.current.set(activeSession.id, { ...EMPTY_DRAFT, thinkingMode: snapshotDraft.thinkingMode });
+          setDraft({ ...EMPTY_DRAFT, thinkingMode: snapshotDraft.thinkingMode });
+          toast.success('已向当前任务插入纠偏指令');
+        } catch (err) {
+          toast.error(err instanceof Error ? err.message : '插入纠偏失败，请重试');
+        } finally {
+          setSending(false);
+        }
+        return;
+      }
+
       let targetSessionId = activeSession?.id ?? null;
       let optimisticSeq: number | null = null;
       setSending(true);
@@ -396,8 +547,18 @@ export function useWorkbenchController(opts: {
           targetSessionId = created.id;
           activeSessionIdRef.current = created.id;
           onActiveSessionChangeRef.current?.(created.id);
-          setActiveSession({ ...created, activeRunId: null, messages: [] });
+          setActiveSession({
+            ...created,
+            primaryThreadId: null,
+            snapshotSeq: 0,
+            oldestSeq: null,
+            hasEarlier: false,
+            messages: [],
+            activeTurn: null,
+            queuedTurns: [],
+          });
           setSessions((prev) => [created, ...prev]);
+          subscribeSession(created.id, 0);
         }
 
         const fileIds = override?.fileIds
@@ -412,17 +573,21 @@ export function useWorkbenchController(opts: {
             : snapshotDraft.skills.map((s) => s.skillCode);
         lastSubmittedRef.current = { content, fileIds, skillCodes };
 
-        // 乐观追加用户消息至当前视图
-        optimisticSeq = Date.now();
-        const optimisticMsg: ProjectedSessionMessage = {
-          seq: optimisticSeq,
-          role: 'user',
-          content,
-          ...(fileIds.length > 0 ? { fileIds } : {}),
-          ...(skillCodes.length > 0 ? { selectedSkillCodes: skillCodes } : {}),
-          createdAt: new Date().toISOString(),
-        };
-        setActiveSession((prev) => (prev ? { ...prev, messages: [...prev.messages, optimisticMsg] } : prev));
+        // 仅当无活跃 Turn 时乐观追加用户气泡；存在活跃 Turn 时由排队条承接（避免排队消息提前落入对话流）
+        const hasInFlightTurn = Boolean(activeSession?.activeTurn);
+        if (!hasInFlightTurn) {
+          optimisticSeq = Date.now();
+          const optimisticMsg: ProjectedSessionMessage = {
+            seq: optimisticSeq,
+            role: 'user',
+            content,
+            ...(fileIds.length > 0 ? { fileIds } : {}),
+            ...(skillCodes.length > 0 ? { selectedSkillCodes: skillCodes } : {}),
+            createdAt: new Date().toISOString(),
+          };
+          setActiveSession((prev) => (prev ? { ...prev, messages: [...prev.messages, optimisticMsg] } : prev));
+        }
+
         if (!override?.a2uiAction && !override?.fileIds) {
           draftsRef.current.set(targetSessionId, EMPTY_DRAFT);
           draftsRef.current.set('__new__', EMPTY_DRAFT);
@@ -444,10 +609,7 @@ export function useWorkbenchController(opts: {
         if (receipt.coalesced) {
           toast.info(`消息已合并到当前待处理任务（共 ${receipt.segmentCount} 条片段）`);
         }
-        // D8：963 仅做类型编译最小适配，完整 Session 双轨 SSE 切换归属 961
-        if (!streaming) {
-          subscribeRun(targetSessionId, receipt.turnId as unknown as AgentRunId);
-        }
+        subscribeSession(targetSessionId, lastCommittedSeqRef.current);
         void loadSessions();
       } catch (err) {
         const apiErr = err as {
@@ -463,7 +625,6 @@ export function useWorkbenchController(opts: {
           apiErr?.code === 'CREDIT_INSUFFICIENT';
         const isConcurrencyLimited = apiErr?.httpStatus === 429 || apiErr?.code === 'AGENT_CONCURRENCY_LIMITED';
 
-        // 首条消息建会话阶段即失败时恢复草稿，避免用户输入丢失
         if (!targetSessionId) {
           if (!override?.a2uiAction && !override?.fileIds) {
             draftsRef.current.set('__new__', snapshotDraft);
@@ -513,7 +674,7 @@ export function useWorkbenchController(opts: {
             ? `${errMsg}（可稍后重试，或前往「订阅与账本」升级套餐解锁更高并发）`
             : errMsg;
           setStreaming({
-            runId: makeClientKey('err_send'),
+            turnId: makeClientKey('err_send'),
             thinking: '',
             content: '',
             steps: [],
@@ -530,20 +691,86 @@ export function useWorkbenchController(opts: {
         setSending(false);
       }
     },
-    [activeSession?.id, draft, initialAgentCode, streaming, subscribeRun, loadSessions],
+    [activeSession, composerMode, draft, initialAgentCode, subscribeSession, loadSessions],
   );
 
-  const stopGeneration = useCallback(async () => {
-    const runId = streaming?.runId;
-    stopSse();
-    if (runId) {
-      await merchantAgentApi.cancelRun(runId as AgentRunId).catch(() => {});
+  const pauseActiveTurn = useCallback(async () => {
+    const turnId = activeSession?.activeTurn?.turnId;
+    if (!turnId) return;
+    setTurnBusyAction('pause');
+    try {
+      await merchantAgentApi.pauseTurn(turnId);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '暂停任务失败');
+    } finally {
+      setTurnBusyAction(null);
     }
-    setStreaming(null);
-    if (activeSession?.id) {
-      void refreshSessionDetail(activeSession.id);
+  }, [activeSession?.activeTurn?.turnId]);
+
+  const resumeActiveTurn = useCallback(async () => {
+    const turnId = activeSession?.activeTurn?.turnId;
+    if (!turnId) return;
+    setTurnBusyAction('resume');
+    try {
+      await merchantAgentApi.resumeTurn(turnId);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '恢复任务失败');
+    } finally {
+      setTurnBusyAction(null);
     }
-  }, [streaming?.runId, stopSse, activeSession?.id, refreshSessionDetail]);
+  }, [activeSession?.activeTurn?.turnId]);
+
+  const cancelActiveTurn = useCallback(async () => {
+    const turnId = activeSession?.activeTurn?.turnId;
+    if (!turnId) return;
+    setTurnBusyAction('cancel');
+    try {
+      await merchantAgentApi.cancelTurn(turnId);
+      setStreaming(null);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '停止任务失败');
+    } finally {
+      setTurnBusyAction(null);
+    }
+  }, [activeSession?.activeTurn?.turnId]);
+
+  const editQueuedTurn = useCallback(
+    async (turnId: AgentTurnId, nextText: string) => {
+      setQueueBusyTurnId(turnId);
+      try {
+        await merchantAgentApi.editQueuedTurn(turnId, { text: nextText });
+      } catch (err) {
+        if (isConflictError(err)) {
+          toast.info('该消息已开始处理，如需调整请使用插入纠偏或停止');
+          if (activeSession?.id) void refreshSessionDetail(activeSession.id);
+        } else {
+          toast.error(err instanceof Error ? err.message : '修改排队消息失败');
+        }
+      } finally {
+        setQueueBusyTurnId(null);
+      }
+    },
+    [activeSession?.id, refreshSessionDetail],
+  );
+
+  const withdrawQueuedTurn = useCallback(
+    async (turnId: AgentTurnId) => {
+      setQueueBusyTurnId(turnId);
+      try {
+        await merchantAgentApi.withdrawQueuedTurn(turnId);
+      } catch (err) {
+        if (isConflictError(err)) {
+          toast.info('该消息已开始处理，如需调整请使用插入纠偏或停止');
+          if (activeSession?.id) void refreshSessionDetail(activeSession.id);
+        } else {
+          toast.error(err instanceof Error ? err.message : '撤回排队消息失败');
+        }
+      } finally {
+        setQueueBusyTurnId(null);
+      }
+    },
+    [activeSession?.id, refreshSessionDetail],
+  );
 
   const handleHitlDecide = useCallback(
     async (input: Extract<LiquidActionSpec, { kind: 'HITL_DECISION' }>) => {
@@ -557,29 +784,12 @@ export function useWorkbenchController(opts: {
         idempotencyKey: input.idempotencyKey,
       });
       void onRefreshBadgeRef.current();
-      if (res.resume.mode === 'DISPATCHED' && activeSession?.id) {
-        subscribeRun(activeSession.id, res.resume.runId);
-      } else if (activeSession?.id) {
-        void refreshSessionDetail(activeSession.id);
-      }
       return {
-        resumeRunId: res.resume.mode === 'DISPATCHED' ? res.resume.runId : null,
         preferenceCreatedId: res.preferenceCreatedId ?? null,
       };
     },
-    [activeSession?.id, subscribeRun, refreshSessionDetail],
+    [],
   );
-
-  const settleConnectorRun = useCallback((sessionId: SessionId | null, runId?: string | null) => {
-    if (!sessionId) return;
-    if (runId && activeSessionIdRef.current === sessionId) {
-      subscribeRun(sessionId, runId as AgentRunId);
-    } else if (activeSessionIdRef.current === sessionId) {
-      void refreshSessionDetail(sessionId);
-    } else {
-      setUnreadSessionIds((previous) => new Set([...previous, sessionId]));
-    }
-  }, [subscribeRun, refreshSessionDetail]);
 
   const actionSessionId = (activeSession?.id ?? null) as SessionId | null;
   const directApiHandlers = useMemo(
@@ -613,6 +823,27 @@ export function useWorkbenchController(opts: {
             ),
           };
         },
+        'turn.reconcile_decide': async (payload: Record<string, unknown>, meta?: LiquidDirectApiMeta) => {
+          const turnId = String(payload.turnId ?? '') as AgentTurnId;
+          const entryId = String(payload.entryId ?? '') as AgentLedgerEntryId;
+          const decision = String(payload.decision ?? 'ABORT') as ReconcileDecision;
+          const idempotencyKey = meta?.idempotencyKey ?? `reconcile_${entryId}_${decision}`;
+          try {
+            return await merchantAgentApi.decideReconcile(turnId, entryId, {
+              idempotencyKey,
+              decision,
+              ...(typeof payload.externalRef === 'string' ? { externalRef: payload.externalRef } : {}),
+              ...(typeof payload.note === 'string' ? { note: payload.note } : {}),
+            });
+          } catch (err) {
+            if (isConflictError(err)) {
+              toast.info('该异常核实已由其他端处理');
+              if (actionSessionId) void refreshSessionDetail(actionSessionId);
+              return { conflictResolved: true };
+            }
+            throw err;
+          }
+        },
         'connector.oauth_start': async (payload: Record<string, unknown>) => {
           const connectorId = String(payload.connectorId ?? '') as ConnectorId;
           const authRequestId = payload.authRequestId
@@ -630,8 +861,10 @@ export function useWorkbenchController(opts: {
           if (mode === 'poll_once') {
             const latest = await pollAuthRequest();
             if (latest && latest.status !== 'PENDING') {
-              setOAuthFallback((current) => current?.watchKey === authRequestId ? null : current);
-              settleConnectorRun(originSessionId, latest.resumeRunId);
+              setOAuthFallback((current) => (current?.watchKey === authRequestId ? null : current));
+              if (originSessionId && activeSessionIdRef.current === originSessionId) {
+                void refreshSessionDetail(originSessionId);
+              }
             }
             return latest ?? { status: 'PENDING' };
           }
@@ -647,17 +880,18 @@ export function useWorkbenchController(opts: {
 
           activeOAuthWatchersRef.current.set(watchKey, session.cancel);
           if (session.fallbackUrl && originSessionId) {
-            // 外部授权链接由工作台宿主展示，对话卡只派发既有 DIRECT_API。
             setOAuthFallback({ sessionId: originSessionId, watchKey, href: session.fallbackUrl });
           } else {
-            setOAuthFallback((current) => current?.watchKey === watchKey ? null : current);
+            setOAuthFallback((current) => (current?.watchKey === watchKey ? null : current));
           }
           void session.completion.then((terminal) => {
             if (activeOAuthWatchersRef.current.get(watchKey) !== session.cancel) return;
             activeOAuthWatchersRef.current.delete(watchKey);
-            setOAuthFallback((current) => current?.watchKey === watchKey ? null : current);
+            setOAuthFallback((current) => (current?.watchKey === watchKey ? null : current));
             if (terminal.status === 'AUTHORIZED') void refreshConnectors();
-            if (terminal.status !== 'PENDING') settleConnectorRun(originSessionId, terminal.resumeRunId);
+            if (terminal.status !== 'PENDING' && originSessionId && activeSessionIdRef.current === originSessionId) {
+              void refreshSessionDetail(originSessionId);
+            }
           });
 
           return { status: 'PENDING', popupBlocked: session.popupBlocked };
@@ -665,7 +899,6 @@ export function useWorkbenchController(opts: {
         'connector.complete_key': async (payload: Record<string, unknown>) => {
           const connectorId = String(payload.connectorId ?? '') as ConnectorId;
           const authRequestId = String(payload.authRequestId ?? '') as ConnectorAuthRequestId;
-          const originSessionId = actionSessionId;
           const secret = (payload.secret ?? {}) as {
             readonly apiKey?: string;
             readonly bearerToken?: string;
@@ -675,21 +908,17 @@ export function useWorkbenchController(opts: {
           await merchantCapabilityApi.upsertCredential(connectorId, secret);
           const resumed = await merchantCapabilityApi.completeApiKeyAuthRequest(authRequestId);
           void refreshConnectors();
-          settleConnectorRun(originSessionId, resumed.resumeRunId);
           return resumed;
         },
         'connector.auth_cancel': async (payload: Record<string, unknown>) => {
           const authRequestId = String(payload.authRequestId ?? '') as ConnectorAuthRequestId;
           activeOAuthWatchersRef.current.get(authRequestId)?.();
           activeOAuthWatchersRef.current.delete(authRequestId);
-          setOAuthFallback((current) => current?.watchKey === authRequestId ? null : current);
-          const originSessionId = actionSessionId;
-          const res = await merchantCapabilityApi.cancelAuthRequest(authRequestId);
-          settleConnectorRun(originSessionId);
-          return res;
+          setOAuthFallback((current) => (current?.watchKey === authRequestId ? null : current));
+          return merchantCapabilityApi.cancelAuthRequest(authRequestId);
         },
       }) as const,
-    [actionSessionId, refreshConnectors, settleConnectorRun],
+    [actionSessionId, refreshConnectors, refreshSessionDetail],
   );
 
   return {
@@ -702,7 +931,13 @@ export function useWorkbenchController(opts: {
     setKeyword,
     activeSession,
     streaming,
+    connectionStatus,
+    loadingEarlier,
     sending,
+    composerMode,
+    setComposerMode,
+    turnBusyAction,
+    queueBusyTurnId,
     draft,
     updateDraft,
     availableSkills,
@@ -712,10 +947,17 @@ export function useWorkbenchController(opts: {
     unreadSessionIds,
     oauthFallbackUrl: oauthFallback?.sessionId === activeSession?.id ? oauthFallback?.href : undefined,
     loadMoreSessions: () => (nextCursor ? void loadSessions(nextCursor) : undefined),
+    loadEarlierMessages,
     selectSession,
     startNewSession,
+    reconnectSession,
     sendMessage,
-    stopGeneration,
+    stopGeneration: cancelActiveTurn,
+    pauseActiveTurn,
+    resumeActiveTurn,
+    cancelActiveTurn,
+    editQueuedTurn,
+    withdrawQueuedTurn,
     retryLast: () =>
       lastSubmittedRef.current
         ? void sendMessage({

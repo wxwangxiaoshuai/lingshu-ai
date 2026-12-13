@@ -73,3 +73,36 @@
   1. `manual_reconcile` 生成 → 裁决/超时 → 刷新页面，验证**仅渲染 1 张已收敛卡**且展示操作人姓名（覆盖 P0-1, P1-2）；
   2. 共享会话中老板查看他人 `personalOnly=true` 卡（按钮禁用）与运营查看自己 `personalOnly=true` 卡（可提交且带 `reconcile_${entryId}_${decision}` 幂等键）（覆盖 P0-2, P0-3）；
   3. 逆序分页截断恰好落在 `assistant/message` 与其紧邻 `hitl-suspended`/`compliance-annotate` 之间时，验证两页消息与卡片/批注 100% 完整无分裂（覆盖 P1-1）。
+
+---
+
+## 6. 二轮快速复审记录（2026-12-13 · 含新增 D7 / D8 / T3b 增量核验）
+
+> 复审范围：核验首轮全部 9 项发现（P0-1 ~ P0-3、P1-1 ~ P1-4、P2-1 ~ P2-2）的修订闭环情况，并针对新增的 **D7（`agent.utility` 策略与关思考透传）**、**D8（963/962 底座全量缺陷修复）** 及 **T3b / `CODE_DESIGN.md §6`** 对照真实源码做契约与依赖边界核验。
+
+### 6.1 二轮总体结论
+
+- **复审结论**：**有条件通过**（**0 项 P0 阻断**、**3 项 P1 契约/边界条件**、**1 项 P2 建议**；首轮 3 P0 + 4 P1 + 2 P2 已 **9/9 全部闭环**）。
+- **通过条件**：实施 T2 / T3b 时直接按下方 **R2-P1-1 ~ R2-P1-3** 三条具体契约约定落地（无需再大改方案，均属接口返回字段与共享包归属细节），即可顺利进入编码实施。
+
+### 6.2 首轮发现闭环复核（9/9 已关闭）
+
+| 首轮编号 | 复核状态 | 闭环依据 |
+|---|---|---|
+| **P0-1** | **已关闭** | `TECH_DESIGN` §2.3.3 / T3 已明确 `projectDisplayMessages` 挂载 `a2ui/surface` 并按 `reconcile_${entryId}` 同卡覆盖去重；合规事件名已统一修正为 `plugin:lingshu/compliance-annotate`（§2.1.1 / §2.3.2 / T4）。 |
+| **P0-2** | **已关闭** | `TECH_DESIGN` §2.1.3 / §2.3.2 / T1 / T4 已在 `ManualReconcileCardPropsSchema` 增加 `canDecide?: boolean`，并由后端按 `turn.triggeredBy` 与当前用户 `ctx` 精确计算。 |
+| **P0-3** | **已关闭** | `TECH_DESIGN` §2.3.4 / T5 已升级 `LiquidActionHostAdapter.directApiHandlers` 第二参数透传 `{ idempotencyKey }`，且 `ManualReconcileCard` 经 `ctx.dispatch` 走 `allowedActionKinds` 护栏。 |
+| **P1-1** | **已关闭** | `TECH_DESIGN` §2.1.1 / §2.3.1 / T2 已明确逆序截断反转后弹出头部早于首条展示消息的附属事件，`oldestSeq` 严格对齐首条展示消息。 |
+| **P1-2** | **已关闭** | `TECH_DESIGN` §2.1.1 / §2.3.2 / T3 / T4 已采用零 DDL 在 `resultJson` 落盘 `reconcileDecision` / `reconcileDecidedBy` / `reconcileDecidedAt` / `reconcileNote`，解决 `RETRY` 后状态覆盖与缺操作人姓名问题。 |
+| **P1-3** | **已关闭** | `TECH_DESIGN` §2.1.2 / §2.3.3 / T3 / T4 已补齐 `turn-poller`（拿槽后写 `RUNNING` + 恢复/异常/毒丸）、`agent-wait-deadline-sweep`（含 `CANCELLING -> WAITING`）、`cancelTurn` Hands 回执以及 `agent-hands-completion.handler` / `hands-webhook.routes` 全部状态跃迁的 `:committed` 广播。 |
+| **P1-4** | **已关闭** | `TECH_DESIGN` §2.1.3 / §2.3.5 / T5 / T6 / T7 已补全全仓 `activeRunId` / `resumeRunId` / `cancelRun` 及 3 个旧集成测试的迁移清零清单。 |
+| **P2-1 / P2-2** | **已关闭** | `StatusBadge` 已改为合法 `tone="orange"`；`loadEventsAfterSeq` 已解耦为 `{ frames, nextCursor, hasMore }` 按原始 PG 行最大 `seq` 推进。 |
+
+### 6.3 新增 D7 / D8 / T3b 实码契约复核发现
+
+| 编号 | 级别 | 问题与实码证据 | 触发条件与影响 | 可执行修正条件（实施前/实施时必须满足） |
+|---|---|---|---|---|
+| **R2-P1-1** | **P1** | **`HandsDispatchPort` 契约与 T3b 描述存在 2 处类型不匹配**<br>证据：`packages/agent-runtime/src/ports/hands-dispatch.port.ts#L25-L49`：<br>1. `dispatchExecution` 返回类型当前不含 `readonly timeoutMs?: number`（仅 `AsyncHandsDispatchMarker` `#L79` 含该字段）；<br>2. `cancelExecution` 返回状态联合类型为 `'CANCELLED' \| 'ALREADY_COMPLETED' \| 'CANCELLING' \| 'UNREACHABLE'`，不含 `'NOT_FOUND'`。另核实 `step-loop-tools.ts#L454-L457` 已自动读取 `outcome.asyncDispatched.timeoutMs`，无需额外改动。 | 直接按 `CODE_DESIGN §6` 编码将触发 TypeScript 编译报错。 | 1. 在 `HandsDispatchPort.dispatchExecution` 返回类型补充 `readonly timeoutMs?: number`；<br>2. `cancelExecution` 遇 404（`MODEL_ASYNC_JOB_NOT_FOUND`）时记告警日志并映射返回 `{ status: 'CANCELLED' }`（保持 `HandsDispatchPort` 取消状态联合类型精简稳定，不扩散改控制面状态机）。 |
+| **R2-P1-2** | **P1** | **`SignalTurnResult` 未返回 `sessionId` / `threadId` / `runId`**<br>证据：`packages/db/src/repositories/agent-signal.repo.ts#L24-L33` 的 `SignalTurnResult` 仅含 `turnId / entryId / turnStatus / shouldPublishWake`，尽管事务内已锁行查出 `turn` 与 `entry`。 | `agent-hands-completion.handler.ts` 与 `hands-webhook.routes.ts` 若拿不到 `sessionId` / `threadId` / `runId`，将无法拼装 `turn/state_changed`、发布 `:committed` 频道或累加 `agent_runs.consumed_credits`。 | 在 T2 扩展 `SignalTurnResult` 返回 `sessionId?: SessionId`、`threadId?: AgentThreadId`、`runId?: AgentRunId | null`（复用已锁行字段，零额外 SQL）。 |
+| **R2-P1-3** | **P1** | **合规 `model-runtime` 适配器当前位于 `apps/api`，`agent-worker` 不能跨 app 引用**<br>证据：`createModelRuntimeRewriteAdapter` 与 `createModelRuntimeSemanticReviewAdapter` 当前定义在 `apps/api/src/modules/compliance/adapters/model-runtime-compliance.adapters.ts#L41,L81`，宪章硬约束 #1 严禁 `apps/*` 直接互引。 | T3b 在 `apps/agent-worker/src/server.ts` 装配带 LLM 端口的 `complianceGuard` 时，若不先下沉共享包将违反 L3 架构门禁或被迫复制代码。 | 在 T3b 将 `model-runtime-compliance.adapters.ts`（至少 `rewritePort` 与 `semanticReviewPort` 工厂）下沉至 `packages/model-runtime/src/adapters/`（或 `packages/core-domains`），由 `apps/api` 与 `apps/agent-worker` 共同引用。 |
+| **R2-P2-1** | **P2** | **`isUnconfiguredProfileError` 未显式指明精确错误码**<br>证据：`packages/model-runtime/src/core/candidate-planner.ts#L180-L185,L295-L302` 证实，策略未 Seed 或空链/全熔断时固定抛出 `AppError`，错误码为 `'MODEL_PROFILE_NOT_FOUND'`（404）或 `'MODEL_CIRCUIT_OPEN'`（503）。 | 若判断过宽可能误吞 402 余额不足或 429 限流错误并错误重试 `chat.default`。 | `invokeUtilityChat` 仅在 `err instanceof AppError && (err.code === 'MODEL_PROFILE_NOT_FOUND' || err.code === 'MODEL_CIRCUIT_OPEN')` 时回退 `chat.default`（`fast` + 关思考），其余业务/计费错误原样上抛。 |

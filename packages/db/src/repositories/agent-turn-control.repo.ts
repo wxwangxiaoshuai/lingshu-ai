@@ -224,6 +224,27 @@ export const agentTurnControlOps = {
     );
   },
 
+  /** CANCELLING 30s 取消核实超时降级为 NEEDS_RECONCILE 时，将 Turn 明确转为 WAITING 并释放租约 */
+  async markWaitingForReconcile(
+    tx: TenantTx,
+    tenantId: TenantId,
+    turnId: AgentTurnId,
+    now: Date = new Date(),
+  ): Promise<void> {
+    const scope = createTenantScope(tx, tenantId);
+    await scope.update(
+      agentTurns,
+      {
+        status: 'WAITING',
+        leaseOwner: null,
+        leaseExpiresAt: null,
+        leaseFencingToken: sql`${agentTurns.leaseFencingToken} + 1`,
+        updatedAt: now,
+      },
+      eq(agentTurns.id, turnId),
+    );
+  },
+
   /** 等人工类等待超时等确定性收口：直接置 COMPLETED（零 LLM 推理）并清空租约 */
   async markCompletedDeterministically(
     tx: TenantTx,

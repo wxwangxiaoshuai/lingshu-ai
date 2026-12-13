@@ -11,7 +11,12 @@ import {
 } from '@lingshu/capability-hub';
 import type { MeteringService, PricingService } from '@lingshu/core-domains/catalog-pricing';
 import type { CreditQueryPort } from '@lingshu/core-domains/credit';
-import type { LingShuDb } from '@lingshu/db';
+import {
+  agentEventRepository,
+  agentThreadRepository,
+  withTenantTransaction,
+  type LingShuDb,
+} from '@lingshu/db';
 import type { RedisHandle } from '@lingshu/redis';
 import { RedisKeys, type Logger } from '@lingshu/shared';
 import type { AgentWorkerClient } from '../agent/agent-worker.client.js';
@@ -80,20 +85,34 @@ export function createCapabilityModule(deps: {
     adminCallbackUrl,
     logger: deps.logger,
     async publishAuthCardStatus(info) {
-      const payload = JSON.stringify({
-        event: 'a2ui.surface',
-        data: {
-          version: '1.0',
-          updateDataModel: {
-            surfaceId: `sfc_${info.authRequestId}`,
-            path: '/status',
-            value: info.status,
-          },
-        },
-      });
-      await deps.redis
-        .publish(RedisKeys.agentRunStreamNotify(info.tenantId, info.runId), payload)
-        .catch(() => undefined);
+      const committedSeq = await withTenantTransaction(deps.db, info.tenantId, async (tx) => {
+        const thread = await agentThreadRepository.findPrimaryBySession(tx, info.tenantId, info.sessionId);
+        if (!thread) return null;
+        const seqs = await agentEventRepository.appendEventsAtomic(tx, info.tenantId, {
+          sessionId: info.sessionId,
+          threadId: thread.id as import('@lingshu/shared').AgentThreadId,
+          turnId: null,
+          runId: info.runId,
+          events: [
+            {
+              eventType: 'card/state_updated',
+              payloadJson: {
+                cardKind: 'connector_auth',
+                refId: info.authRequestId,
+                status: info.status,
+              },
+              ignorable: true,
+            },
+          ],
+        });
+        return seqs[seqs.length - 1] ?? null;
+      }).catch(() => null);
+
+      if (committedSeq !== null) {
+        await deps.redis
+          .publish(RedisKeys.agentSessionCommittedChannel(info.tenantId, info.sessionId), String(committedSeq))
+          .catch(() => undefined);
+      }
     },
   });
 

@@ -60,7 +60,7 @@ describe('oauth-popup coordinator (T3)', () => {
 
     await expect(session.completion).resolves.toEqual({
       status: 'AUTHORIZED',
-      resumeRunId: 'atrn_ok_1',
+      turnId: 'atrn_ok_1',
     });
   });
 
@@ -75,7 +75,7 @@ describe('oauth-popup coordinator (T3)', () => {
       pollStatus: async () => {
         pollCount += 1;
         if (pollCount >= 2) {
-          return { status: 'AUTHORIZED', resumeRunId: 'run_polled_1' };
+          return { status: 'AUTHORIZED', turnId: 'atrn_polled_1' };
         }
         return { status: 'PENDING' };
       },
@@ -87,7 +87,7 @@ describe('oauth-popup coordinator (T3)', () => {
     await vi.advanceTimersByTimeAsync(4100);
     await expect(session.completion).resolves.toEqual({
       status: 'AUTHORIZED',
-      resumeRunId: 'run_polled_1',
+      turnId: 'atrn_polled_1',
     });
   });
 
@@ -109,7 +109,7 @@ describe('oauth-popup coordinator (T3)', () => {
   });
 
   it('deduplicates concurrent code exchange by state (R-01 StrictMode guard)', async () => {
-    const executor = vi.fn().mockResolvedValue({ status: 'AUTHORIZED' as const, resumeRunId: 'run_1' });
+    const executor = vi.fn().mockResolvedValue({ status: 'AUTHORIZED' as const, turnId: 'atrn_1' });
     const [r1, r2] = await Promise.all([
       exchangeOAuthCodeOnce('st_dedupe', executor),
       exchangeOAuthCodeOnce('st_dedupe', executor),

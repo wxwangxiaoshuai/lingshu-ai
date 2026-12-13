@@ -153,26 +153,30 @@ export function createAgentRunExecutor(deps: AgentRunExecutorDeps) {
   };
 
   const createStreamSink = (input: ExecuteAgentRunInput): StreamSinkPort => {
-    if (!(input.publishToStream ?? true)) return createNoopStreamSink();
-    const maxLen = input.streamMaxLen ?? 2000;
-    const ttlSeconds = input.streamTtlSeconds ?? 900;
-    const emit = (event: { readonly event: 'step.update' | 'thinking.delta' | 'text.delta' | 'a2ui.surface' | 'compliance.annotate'; readonly data: unknown }) =>
+    if (!(input.publishToStream ?? true) || !input.turnId) return createNoopStreamSink();
+    const turnId = input.turnId;
+    const publishPreview = (
+      event: 'thinking.delta' | 'text.delta' | 'tool.progress',
+      data:
+        | { readonly delta: string }
+        | { readonly step: string; readonly status: 'running' | 'done'; readonly summary?: string },
+    ) =>
       deps.coordinator
-        .appendStreamEvent({
-          tenantId: input.ctx.tenantId,
-          runId: input.runId,
+        .publishSessionLivePreview(input.ctx.tenantId, input.sessionId, {
           event,
-          maxLen,
-          ttlSeconds,
+          turnId,
+          runId: input.runId,
+          data,
         })
-        .then(() => undefined);
+        .catch(() => undefined);
 
     return {
-      emitStepUpdate: (payload) => emit({ event: 'step.update', data: payload }),
-      emitThinking: (delta) => emit({ event: 'thinking.delta', data: { delta } }),
-      emitText: (delta) => emit({ event: 'text.delta', data: { delta } }),
-      emitA2ui: (message) => emit({ event: 'a2ui.surface', data: message }),
-      emitComplianceAnnotate: (annotations) => emit({ event: 'compliance.annotate', data: { annotations } }),
+      emitStepUpdate: (payload) => publishPreview('tool.progress', payload),
+      emitThinking: (delta) => publishPreview('thinking.delta', { delta }),
+      emitText: (delta) => publishPreview('text.delta', { delta }),
+      // A2UI 卡片与合规批注已通过 commitMilestone 落 PG 事实轨，严禁经预览轨重复发送
+      emitA2ui: async () => undefined,
+      emitComplianceAnnotate: async () => undefined,
     };
   };
 

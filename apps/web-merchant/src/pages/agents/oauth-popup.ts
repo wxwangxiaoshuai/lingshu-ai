@@ -2,7 +2,7 @@ import { OAUTH_BROADCAST_CHANNEL, type OAuthCallbackMessage } from '@lingshu/sha
 
 export interface OAuthTerminalResult {
   readonly status: 'AUTHORIZED' | 'DENIED' | 'EXPIRED' | 'PENDING';
-  readonly resumeRunId?: string | null;
+  readonly turnId?: string | null;
 }
 
 export interface StartOAuthPopupOptions {
@@ -73,7 +73,7 @@ export async function startOAuthPopupSession(opts: StartOAuthPopupOptions): Prom
   const handleSignal = (msg: OAuthCallbackMessage) => {
     if (msg.type !== 'CONNECTOR_OAUTH_RESULT') return;
     if (msg.trustDomain !== 'merchant' || msg.state !== state) return;
-    finish({ status: msg.status, resumeRunId: msg.turnId ?? null });
+    finish({ status: msg.status, turnId: msg.turnId ?? null });
   };
 
   const onWindowMessage = (evt: MessageEvent) => {
@@ -103,7 +103,7 @@ export async function startOAuthPopupSession(opts: StartOAuthPopupOptions): Prom
         .pollStatus?.()
         .then((res) => {
           if (res && res.status !== 'PENDING') {
-            finish({ status: res.status, resumeRunId: res.resumeRunId ?? null });
+            finish({ status: res.status, turnId: res.turnId ?? null });
           }
         })
         .catch(() => {});
@@ -126,7 +126,6 @@ export async function startOAuthPopupSession(opts: StartOAuthPopupOptions): Prom
 type OAuthExchangeResult = {
   readonly status: 'AUTHORIZED' | 'DENIED';
   readonly turnId?: string | null;
-  readonly resumeRunId?: string;
 };
 
 const inflightCallbackMap = new Map<string, Promise<OAuthExchangeResult>>();

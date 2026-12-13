@@ -1,4 +1,4 @@
-import type { FileId, Logger, TenantContext } from '@lingshu/shared';
+import { SYSTEM_ROUTING_PROFILE_KEYS, type FileId, type Logger, type TenantContext } from '@lingshu/shared';
 import type { SequencedChatMessage } from './session-format.js';
 import type { CoreChatMessage, LlmStreamPort, LlmUsageStats, SpillStoragePort } from './types.js';
 
@@ -140,7 +140,7 @@ export async function compactHistoryIfNeeded(deps: {
   if (deps.llmPort?.summarize) {
     try {
       const res = await deps.llmPort.summarize(deps.ctx, {
-        profileKey: deps.profileKey ?? 'chat.default',
+        profileKey: deps.profileKey ?? SYSTEM_ROUTING_PROFILE_KEYS.AGENT_UTILITY,
         idempotencyKey: deps.idempotencyKey,
         systemPrompt: '请用简洁中文总结以下历史对话的关键事实、用户诉求、已确认结论与待办事项（300字以内）。',
         userPrompt: olderTranscript,

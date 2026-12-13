@@ -26,7 +26,6 @@ describe('API Agent Hardening Tests (H-08 / H-11 / H-12)', () => {
   it('H-11: AgentSseStreamHub shares 1 Pub/Sub connection across concurrent subscribers and enforces maxConnections (503)', async () => {
     const mockPubSub = createMockPubSubHandle();
     const hub = createAgentSseStreamHub({
-      readRedis: {} as never,
       redisUrl: 'redis://localhost:6379/0',
       maxConnections: 2,
       pubsubHandleOverride: mockPubSub.handle,
@@ -94,7 +93,6 @@ describe('API Agent Hardening Tests (H-08 / H-11 / H-12)', () => {
       .mockResolvedValueOnce(1);
 
     const hub = createAgentSseStreamHub({
-      readRedis: {} as never,
       redisUrl: 'redis://localhost:6379/0',
       maxConnections: 10,
       pubsubHandleOverride: mockPubSub.handle,
@@ -114,6 +112,33 @@ describe('API Agent Hardening Tests (H-08 / H-11 / H-12)', () => {
     expect(await waitPromise).toBe('notified');
 
     await sub.unsubscribe();
+    expect(mockPubSub.unsubscribe).toHaveBeenCalledTimes(1);
+    await hub.close();
+  });
+
+  it('961: subscribeChannelPayload shares Pub/Sub connection and delivers live preview payloads', async () => {
+    const mockPubSub = createMockPubSubHandle();
+    const hub = createAgentSseStreamHub({
+      redisUrl: 'redis://localhost:6379/0',
+      maxConnections: 10,
+      pubsubHandleOverride: mockPubSub.handle,
+      logger: silentLogger,
+    });
+    const received: string[] = [];
+    const liveCh = 'ls:tn_1:agent:session:ses_1:live';
+    const unsub1 = await hub.subscribeChannelPayload(liveCh, (p) => received.push(`a:${p}`));
+    const unsub2 = await hub.subscribeChannelPayload(liveCh, (p) => received.push(`b:${p}`));
+    expect(mockPubSub.subscribe).toHaveBeenCalledTimes(1);
+
+    mockPubSub.emitter.emit('message', liveCh, '{"event":"text.delta","delta":"你好"}');
+    expect(received).toEqual([
+      'a:{"event":"text.delta","delta":"你好"}',
+      'b:{"event":"text.delta","delta":"你好"}',
+    ]);
+
+    await unsub1();
+    expect(mockPubSub.unsubscribe).not.toHaveBeenCalled();
+    await unsub2();
     expect(mockPubSub.unsubscribe).toHaveBeenCalledTimes(1);
     await hub.close();
   });

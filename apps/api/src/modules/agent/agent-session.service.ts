@@ -1,26 +1,18 @@
 import { checkAgentAccess, type PlanAgentAccessPolicy } from '@lingshu/billing';
 import type { FileQueryPort } from '@lingshu/core-domains/file';
 import {
-  agentEventRepository,
-  agentRunRepository,
   agentSessionRepository,
   agentThreadRepository,
   agentTurnRepository,
   canReadAgentSession,
   canWriteAgentSession,
-  capabilityAuthRequestRepository,
   hitlApprovalRepository,
-  toLingshuSessionEvent,
   withTenantTransaction,
   type AgentSessionRow,
-  type HitlApprovalRow,
   type LingShuDb,
 } from '@lingshu/db';
 import {
   buildImmediateSessionTitle,
-  isSpilledPayloadRef,
-  projectDisplayMessages,
-  type LingshuSessionEvent,
   type PresetResolverPort,
 } from '@lingshu/agent-runtime';
 import type { RedisHandle } from '@lingshu/redis';
@@ -28,19 +20,20 @@ import {
   AGENT_KERNEL_INVARIANTS,
   AppError,
   IdFactory,
-  type AgentRunId,
   type AgentSessionDetailDto,
   type AgentSessionDto,
   type AgentSessionStatus,
   type AgentSessionVisibility,
-  type HitlEditDiff,
+  type CommittedSseFrame,
   type PlanCode,
-  type ProjectedSessionMessage,
+  type SessionHistoryPageDto,
   type SessionId,
+  type SessionSnapshotPayload,
   type TenantContext,
   type ThreadIntakePolicy,
 } from '@lingshu/shared';
 import { resolveAgentDisplayNames, type AgentDisplayNameLookup } from './agent-projection.helpers.js';
+import { createAgentSessionSnapshotService } from './agent-session-snapshot.service.js';
 
 function toSessionDto(
   row: AgentSessionRow,
@@ -83,62 +76,6 @@ function toSessionDto(
   };
 }
 
-/** 回放态合并：按 DB hitl_approvals 最新终态覆写历史 hitl_approval / temp_hire_confirm 卡片（零 COS 写锁冲突） */
-function mergeReplayCardStates(
-  rawMessages: readonly ProjectedSessionMessage[],
-  authStatusMap: ReadonlyMap<string, string>,
-  approvals: readonly HitlApprovalRow[],
-  userNames: ReadonlyMap<string, string>,
-): ProjectedSessionMessage[] {
-  if (authStatusMap.size === 0 && approvals.length === 0) return [...rawMessages];
-  const approvalById = new Map(approvals.map((a) => [a.id, a]));
-  const nowMs = Date.now();
-
-  return rawMessages.map((msg) => {
-    if (!msg.a2uiSurfaces?.length) return msg;
-    const nextSurfaces = msg.a2uiSurfaces.map((surface) => {
-      if (!('updateComponents' in surface)) return surface;
-      const nextComps = surface.updateComponents.components.map((comp) => {
-        if (comp.component === 'connector_auth') {
-          const reqId = typeof comp.props.authRequestId === 'string' ? comp.props.authRequestId : '';
-          const latestStatus = authStatusMap.get(reqId);
-          if (!latestStatus || latestStatus === comp.props.status) return comp;
-          return { ...comp, props: { ...comp.props, status: latestStatus } };
-        }
-        if (comp.component === 'hitl_approval' || comp.component === 'temp_hire_confirm') {
-          const approvalId = typeof comp.props.approvalId === 'string' ? comp.props.approvalId : '';
-          const approvalRow = approvalById.get(approvalId);
-          if (!approvalRow) return comp;
-          const effectiveStatus =
-            approvalRow.status === 'PENDING' && approvalRow.expiresAt.getTime() <= nowMs
-              ? 'EXPIRED'
-              : approvalRow.status;
-          if (effectiveStatus === 'PENDING') return comp;
-          return {
-            ...comp,
-            props: {
-              ...comp.props,
-              resolvedState: {
-                status: effectiveStatus,
-                decidedByName: approvalRow.decidedBy ? (userNames.get(approvalRow.decidedBy) ?? '企业成员') : null,
-                decidedAt: approvalRow.decidedAt ? approvalRow.decidedAt.toISOString() : null,
-                decisionReason: approvalRow.decisionReason ?? null,
-                editDiff: (approvalRow.editDiff as HitlEditDiff | null) ?? null,
-              },
-            },
-          };
-        }
-        return comp;
-      });
-      return {
-        ...surface,
-        updateComponents: { ...surface.updateComponents, components: nextComps },
-      };
-    });
-    return { ...msg, a2uiSurfaces: nextSurfaces };
-  });
-}
-
 function encodeCursor(row: AgentSessionRow): string {
   return Buffer.from(`${row.lastActiveAt.toISOString()}|${row.id}`, 'utf8').toString('base64url');
 }
@@ -170,6 +107,11 @@ export function createMerchantAgentSessionOperations(deps: {
   readonly resolvePresetVersion?: (tenantId: TenantContext['tenantId'], agentCode: string) => Promise<number>;
   readonly getPlanAgentPolicy?: (planCode: PlanCode) => Promise<PlanAgentAccessPolicy>;
 }) {
+  const snapshotService = createAgentSessionSnapshotService({
+    db: deps.db,
+    fileQueryPort: deps.fileQueryPort,
+  });
+
   async function requireReadableSession(ctx: TenantContext, sessionId: SessionId): Promise<AgentSessionRow> {
     const row = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
       agentSessionRepository.findById(tx, ctx.tenantId, sessionId),
@@ -352,59 +294,57 @@ export function createMerchantAgentSessionOperations(deps: {
 
     async getSessionDetail(ctx: TenantContext, sessionId: SessionId): Promise<AgentSessionDetailDto> {
       const row = await requireReadableSession(ctx, sessionId);
-      // D5：在线会话详情直读 PG agent_events（零 COS 在线读取依赖），仅遇 __spilled 指针按需从 993 回读
-      const { eventRows, activeTurn, latestRuns, authRequests, sessionApprovals } = await withTenantTransaction(
-        deps.db,
-        ctx.tenantId,
-        async (tx) => {
-          const [evts, actTurn, runs, auths, approvals] = await Promise.all([
-            agentEventRepository.listBySessionAfterSeq(tx, ctx.tenantId, sessionId, 0),
-            agentTurnRepository.findActiveBySession(tx, ctx.tenantId, sessionId),
-            agentRunRepository.listBySession(tx, ctx.tenantId, sessionId, 1),
-            capabilityAuthRequestRepository.listBySession(tx, ctx.tenantId, sessionId).catch(() => []),
-            hitlApprovalRepository.listBySession(tx, ctx.tenantId, sessionId).catch(() => []),
-          ]);
-          return { eventRows: evts, activeTurn: actTurn, latestRuns: runs, authRequests: auths, sessionApprovals: approvals };
-        },
-      );
-
-      const resolvedEvents: LingshuSessionEvent[] = [];
-      for (const evtRow of eventRows) {
-        const view = toLingshuSessionEvent(evtRow);
-        const data = isSpilledPayloadRef(view.data)
-          ? (JSON.parse((await deps.fileQueryPort.getObjectBuffer(ctx.tenantId, view.data.fileId)).buffer.toString('utf8')) as Record<string, unknown>)
-          : view.data;
-        resolvedEvents.push({ ...view, type: view.type as LingshuSessionEvent['type'], data });
-      }
-      const rawMessages = projectDisplayMessages(resolvedEvents);
-      const runningRun = latestRuns[0]?.status === 'RUNNING' ? (latestRuns[0].id as AgentRunId) : null;
-      const activeRunId = activeTurn ? (runningRun ?? (row.lastRunId as AgentRunId | null)) : null;
-
-      const lookup = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-        resolveAgentDisplayNames(deps.db, tx, ctx.tenantId, {
-          userIds: [row.createdBy, ...sessionApprovals.map((a) => a.decidedBy)],
-          storeIds: [row.storeId],
-          agentCodes: [row.agentCode],
-        }),
-      );
-
-      const authStatusMap = new Map(authRequests.map((r) => [r.id, r.status]));
-      const messages = mergeReplayCardStates(rawMessages, authStatusMap, sessionApprovals, lookup.users);
-      const nowMs = Date.now();
-      const hasPendingApproval = sessionApprovals.some(
-        (a) => a.status === 'PENDING' && a.expiresAt.getTime() > nowMs,
-      );
+      const { snapshot, lookup } = await snapshotService.buildSessionSnapshot(ctx, row);
 
       return {
         ...toSessionDto(row, {
           lookup,
           canWrite: canWriteAgentSession(row, actorOf(ctx)),
-          hasActiveRun: Boolean(activeTurn),
-          hasPendingApproval,
+          hasActiveRun: Boolean(snapshot.activeTurn || snapshot.queuedTurns.length > 0),
+          hasPendingApproval: snapshot.hasPendingApproval,
         }),
-        activeRunId,
-        messages,
+        primaryThreadId: snapshot.primaryThreadId,
+        snapshotSeq: snapshot.snapshotSeq,
+        oldestSeq: snapshot.oldestSeq,
+        hasEarlier: snapshot.hasEarlier,
+        messages: snapshot.messages,
+        activeTurn: snapshot.activeTurn,
+        queuedTurns: snapshot.queuedTurns,
       };
+    },
+
+    async listSessionMessages(
+      ctx: TenantContext,
+      sessionId: SessionId,
+      opts: { readonly beforeSeq: number; readonly limit?: number },
+    ): Promise<SessionHistoryPageDto> {
+      const row = await requireReadableSession(ctx, sessionId);
+      return snapshotService.listSessionHistoryPage(ctx, row, opts);
+    },
+
+    async getSessionLastEventSeq(ctx: TenantContext, sessionId: SessionId): Promise<number> {
+      const row = await requireReadableSession(ctx, sessionId);
+      return row.lastEventSeq;
+    },
+
+    async getSessionSnapshot(ctx: TenantContext, sessionId: SessionId): Promise<SessionSnapshotPayload> {
+      const row = await requireReadableSession(ctx, sessionId);
+      const { snapshot } = await snapshotService.buildSessionSnapshot(ctx, row);
+      return snapshot;
+    },
+
+    async loadCommittedFramesAfterSeq(
+      ctx: TenantContext,
+      sessionId: SessionId,
+      afterSeq: number,
+      limit: number,
+    ): Promise<{
+      readonly frames: readonly CommittedSseFrame[];
+      readonly nextCursor: number;
+      readonly hasMore: boolean;
+    }> {
+      const row = await requireReadableSession(ctx, sessionId);
+      return snapshotService.loadCommittedFramesAfterSeq(ctx, row, afterSeq, limit);
     },
 
     async updateSession(

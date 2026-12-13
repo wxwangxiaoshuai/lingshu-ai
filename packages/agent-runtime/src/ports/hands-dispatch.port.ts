@@ -26,6 +26,7 @@ export interface HandsDispatchPort {
     readonly status: 'ACCEPTED';
     readonly externalJobId?: string;
     readonly billingHoldId?: string | null;
+    readonly timeoutMs?: number;
     readonly evidenceRefs?: Record<string, unknown>;
   }>;
 

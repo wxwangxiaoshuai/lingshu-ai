@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { ProjectedSessionMessage } from './agent.js';
 import {
   AgentLedgerEntryIdSchema,
   AgentTurnIdSchema,
@@ -289,3 +290,104 @@ export interface SendMessageReceiptDto {
   /** 当前 Turn 已合并片段数（1..10） */
   readonly segmentCount: number;
 }
+
+/** Session 级双轨 SSE 网关与分页不变量（SSOT · 961） */
+export const AGENT_SSE_INVARIANTS = {
+  /** 断线缺口超过 200 条直接下发 snapshot.reset */
+  SNAPSHOT_GAP_THRESHOLD: 200,
+  /** 首屏详情与 snapshot.reset 默认下发最近 50 条投影消息 */
+  DEFAULT_SNAPSHOT_MESSAGE_LIMIT: 50,
+  /** 向上分页默认每页条数 */
+  HISTORY_PAGE_DEFAULT_LIMIT: 30,
+  /** 向上分页最大每页条数 */
+  HISTORY_PAGE_MAX_LIMIT: 50,
+  /** 心跳与 PG 兜底补读间隔（ms） */
+  KEEPALIVE_INTERVAL_MS: 15_000,
+  /** 单 API 实例 SSE 最大并发连接硬上限 */
+  DEFAULT_MAX_CONNECTIONS: 1_000,
+} as const;
+
+/** 活跃 Turn 实时运行态视图 DTO */
+export interface ActiveTurnViewDto {
+  readonly turnId: AgentTurnId;
+  readonly threadId: AgentThreadId;
+  readonly status: AgentTurnStatus;
+  readonly waitKind: WaitKind | null;
+  readonly deadlineAt: string | null;
+  readonly pendingSteersCount: number;
+  readonly errorCode?: string | null;
+}
+
+/** 排队 Turn 列表项 DTO（供工作台排队条展示与原地编辑/撤回） */
+export interface QueuedTurnViewDto {
+  readonly turnId: AgentTurnId;
+  readonly threadId: AgentThreadId;
+  readonly queueOrder: number;
+  readonly text: string;
+  readonly fileCount: number;
+  readonly fileIds: readonly FileId[];
+  /** 仅 SEPARATE_QUEUE 策略支持原地编辑/撤回 */
+  readonly editable: boolean;
+  readonly createdAt: string;
+}
+
+/** Session 窗口快照载荷（同时服务 GET /sessions/:id 与 SSE snapshot.reset） */
+export interface SessionSnapshotPayload {
+  readonly sessionId: SessionId;
+  readonly primaryThreadId: AgentThreadId | null;
+  readonly snapshotSeq: number;
+  readonly oldestSeq: number | null;
+  readonly hasEarlier: boolean;
+  readonly messages: readonly ProjectedSessionMessage[];
+  readonly activeTurn: ActiveTurnViewDto | null;
+  readonly queuedTurns: readonly QueuedTurnViewDto[];
+  readonly hasPendingApproval: boolean;
+}
+
+/** 大长会话向上分页返回结构（GET /sessions/:id/messages） */
+export interface SessionHistoryPageDto {
+  readonly messages: readonly ProjectedSessionMessage[];
+  readonly oldestSeq: number | null;
+  readonly hasEarlier: boolean;
+}
+
+/** turn/state_changed 事实事件与 SSE turn.state 帧载荷 */
+export interface TurnStateEventPayload {
+  readonly turnId: AgentTurnId;
+  readonly threadId: AgentThreadId;
+  readonly status: AgentTurnStatus;
+  readonly waitKind?: WaitKind | null;
+  readonly deadlineAt?: string | null;
+  readonly pendingSteersCount?: number;
+  readonly errorCode?: string | null;
+  readonly queuedItem?: QueuedTurnViewDto;
+  readonly removedFromQueue?: boolean;
+}
+
+/** card/state_updated 事实事件与 SSE card.state 帧载荷 */
+export interface CardStateEventPayload {
+  readonly cardKind: 'hitl_approval' | 'temp_hire_confirm' | 'connector_auth' | 'manual_reconcile';
+  readonly refId: string;
+  readonly status: string;
+  readonly resolvedState?: Record<string, unknown>;
+}
+
+/** Turn 状态中文展示字典（前端严禁裸露英文枚举 · BR-06） */
+export const AGENT_TURN_STATUS_LABELS: Readonly<Record<AgentTurnStatus, string>> = {
+  QUEUED: '排队中',
+  RUNNING: '处理中',
+  WAITING: '等待确认',
+  PAUSED: '已暂停',
+  CANCELLING: '正在停止',
+  COMPLETED: '已完成',
+  CANCELLED: '已取消',
+  FAILED: '执行失败',
+};
+
+/** 异常核实裁决终态中文展示字典（含超时 EXPIRED） */
+export const RECONCILE_DECISION_LABELS: Readonly<Record<ReconcileDecision | 'EXPIRED', string>> = {
+  CONFIRMED_DONE: '已确认外部生效',
+  RETRY: '已安排重新执行',
+  ABORT: '已放弃该任务',
+  EXPIRED: '已超时取消',
+};

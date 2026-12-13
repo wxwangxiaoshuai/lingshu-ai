@@ -1,4 +1,10 @@
-import type { AgentThinkingMode, FileId } from '@lingshu/shared';
+import type {
+  ActiveTurnViewDto,
+  AgentThinkingMode,
+  AgentTurnId,
+  FileId,
+  QueuedTurnViewDto,
+} from '@lingshu/shared';
 import {
   AiChatComposer,
   Button,
@@ -7,8 +13,11 @@ import {
   StatusBadge,
   Text,
   toast,
+  WorkbenchQueueStrip,
+  WorkbenchTurnControlBar,
   type AiChatComposerCapsule,
   type AiChatComposerHandle,
+  type WorkbenchConnectionStatus,
 } from '@lingshu/ui';
 import { Brain } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
@@ -37,6 +46,20 @@ export interface WorkbenchComposerProps {
   readonly thinkingMode: AgentThinkingMode;
   readonly onToggleThinkingMode: () => void;
   readonly isStreaming: boolean;
+  readonly activeTurn?: ActiveTurnViewDto | null;
+  readonly queuedTurns?: readonly QueuedTurnViewDto[];
+  readonly agentName?: string;
+  readonly connectionStatus?: WorkbenchConnectionStatus;
+  readonly turnBusyAction?: 'pause' | 'resume' | 'cancel' | null;
+  readonly queueBusyTurnId?: AgentTurnId | null;
+  readonly composerMode?: 'queue' | 'steer';
+  readonly onComposerModeChange?: (mode: 'queue' | 'steer') => void;
+  readonly onPauseTurn?: () => void;
+  readonly onResumeTurn?: () => void;
+  readonly onCancelTurn?: () => void;
+  readonly onReconnect?: () => void;
+  readonly onEditQueuedTurn?: (turnId: AgentTurnId, nextText: string) => Promise<void> | void;
+  readonly onWithdrawQueuedTurn?: (turnId: AgentTurnId) => Promise<void> | void;
   readonly disabledReason?: string | null;
   readonly sending: boolean;
   /** 预留 968 连接器快选扩展槽位（零改动挂接） */
@@ -142,10 +165,6 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
     }
   }
 
-  if (props.disabledReason) {
-    return <InlineCallout tone="info">{props.disabledReason}</InlineCallout>;
-  }
-
   const capsules: AiChatComposerCapsule[] = [
     ...(props.connectorScopeCapsule
       ? [
@@ -171,77 +190,126 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
     })),
   ];
 
+  const canSwitchSteer =
+    Boolean(props.activeTurn) &&
+    props.activeTurn?.status !== 'CANCELLING' &&
+    Boolean(props.onComposerModeChange);
+  const isSteerMode = canSwitchSteer && props.composerMode === 'steer';
+
   return (
-    <AiChatComposer
-      composerRef={composerRef}
-      ariaLabel="输入经营目标"
-      placeholder="描述你想推进的经营目标，输入 / 唤起专业技能…"
-      value={props.value}
-      onChange={props.onChange}
-      onSend={props.onSend}
-      onStop={props.onStop}
-      isStreaming={props.isStreaming}
-      sending={props.sending}
-      sendDisabled={uploading}
-      capsules={capsules}
-      onKeyDown={handleSlashKeyDown}
-      onPasteFiles={(files) => void uploadFiles(files)}
-      onDropFiles={(files) => void uploadFiles(files)}
-      slashMenu={
-        slashQuery !== null ? (
-          matchedSkills.length > 0 ? (
-            <div role="listbox" aria-label="选择技能" className="space-y-1">
-              {matchedSkills.map((skill, idx) => (
-                <Button
-                  key={skill.skillCode}
-                  type="button"
-                  role="option"
-                  aria-selected={idx === slashIndex}
-                  variant={idx === slashIndex ? 'secondary' : 'ghost'}
-                  size="sm"
-                  onClick={() => pickSkill(skill)}
-                  className="w-full justify-between"
-                >
-                  <span className="truncate">{skill.title}</span>
-                  <StatusBadge tone={skill.scope === 'TENANT' ? 'green' : 'blue'}>
-                    {skill.scope === 'TENANT' ? '企业技能' : '官方'}
-                  </StatusBadge>
-                </Button>
-              ))}
-            </div>
-          ) : (
-            <div className="px-2 py-3 text-center">
-              <Text size="label" tone="muted">
-                {props.skillsLoadError ? '技能列表加载失败，请稍后重试' : '没有匹配的技能'}
-              </Text>
-            </div>
-          )
-        ) : null
-      }
-      leadingTools={
-        <>
-          <LocalFilePicker
-            variant="toolbar"
-            accept={['image/jpeg', 'image/png', 'image/webp', '.pdf', '.docx', '.xlsx', '.csv', '.md', '.txt']}
-            maxSizeBytes={20 * 1024 * 1024}
-            disabled={uploading || props.attachments.length >= MAX_CHAT_ATTACHMENTS}
-            label={uploading ? '上传中…' : '附件'}
-            onSelect={(file) => void uploadFiles([file])}
-            onReject={(reason) => toast.warning(reason)}
-          />
-          {props.connectorLeadingSlot}
-          <Button
-            type="button"
-            variant={props.thinkingMode === 'DEEP' ? 'secondary' : 'ghost'}
-            size="sm"
-            onClick={props.onToggleThinkingMode}
-            aria-pressed={props.thinkingMode === 'DEEP'}
-          >
-            <Brain className="h-3.5 w-3.5" aria-hidden="true" />
-            深度思考
-          </Button>
-        </>
-      }
-    />
+    <div className="space-y-2">
+      <WorkbenchTurnControlBar
+        activeTurn={props.activeTurn ?? null}
+        agentName={props.agentName}
+        connectionStatus={props.connectionStatus}
+        busyAction={props.turnBusyAction}
+        readonlyMode={Boolean(props.disabledReason)}
+        onPause={props.onPauseTurn}
+        onResume={props.onResumeTurn}
+        onCancel={props.onCancelTurn}
+        onReconnect={props.onReconnect}
+      />
+
+      <WorkbenchQueueStrip
+        items={props.queuedTurns ?? []}
+        busyTurnId={props.queueBusyTurnId}
+        readonlyMode={Boolean(props.disabledReason)}
+        onEdit={props.onEditQueuedTurn}
+        onWithdraw={props.onWithdrawQueuedTurn}
+      />
+
+      {props.disabledReason ? (
+        <InlineCallout tone="info">{props.disabledReason}</InlineCallout>
+      ) : (
+        <AiChatComposer
+          composerRef={composerRef}
+          ariaLabel="输入经营目标"
+          placeholder={
+            isSteerMode
+              ? '补充要求给当前执行中的任务…'
+              : '描述你想推进的经营目标，输入 / 唤起专业技能…'
+          }
+          value={props.value}
+          onChange={props.onChange}
+          onSend={props.onSend}
+          onStop={props.onStop}
+          // 存在 activeTurn 时停止控制已由 WorkbenchTurnControlBar 承接，保持发送/纠偏主按钮可点击
+          isStreaming={props.activeTurn ? false : props.isStreaming}
+          sendLabel={isSteerMode ? '发送纠偏' : '发送'}
+          sending={props.sending}
+          sendDisabled={uploading}
+        capsules={capsules}
+        onKeyDown={handleSlashKeyDown}
+        onPasteFiles={(files) => void uploadFiles(files)}
+        onDropFiles={(files) => void uploadFiles(files)}
+        slashMenu={
+          slashQuery !== null ? (
+            matchedSkills.length > 0 ? (
+              <div role="listbox" aria-label="选择技能" className="space-y-1">
+                {matchedSkills.map((skill, idx) => (
+                  <Button
+                    key={skill.skillCode}
+                    type="button"
+                    role="option"
+                    aria-selected={idx === slashIndex}
+                    variant={idx === slashIndex ? 'secondary' : 'ghost'}
+                    size="sm"
+                    onClick={() => pickSkill(skill)}
+                    className="w-full justify-between"
+                  >
+                    <span className="truncate">{skill.title}</span>
+                    <StatusBadge tone={skill.scope === 'TENANT' ? 'green' : 'blue'}>
+                      {skill.scope === 'TENANT' ? '企业技能' : '官方'}
+                    </StatusBadge>
+                  </Button>
+                ))}
+              </div>
+            ) : (
+              <div className="px-2 py-3 text-center">
+                <Text size="label" tone="muted">
+                  {props.skillsLoadError ? '技能列表加载失败，请稍后重试' : '没有匹配的技能'}
+                </Text>
+              </div>
+            )
+          ) : null
+        }
+        leadingTools={
+          <>
+            <LocalFilePicker
+              variant="toolbar"
+              accept={['image/jpeg', 'image/png', 'image/webp', '.pdf', '.docx', '.xlsx', '.csv', '.md', '.txt']}
+              maxSizeBytes={20 * 1024 * 1024}
+              disabled={uploading || props.attachments.length >= MAX_CHAT_ATTACHMENTS}
+              label={uploading ? '上传中…' : '附件'}
+              onSelect={(file) => void uploadFiles([file])}
+              onReject={(reason) => toast.warning(reason)}
+            />
+            {props.connectorLeadingSlot}
+            <Button
+              type="button"
+              variant={props.thinkingMode === 'DEEP' ? 'secondary' : 'ghost'}
+              size="sm"
+              onClick={props.onToggleThinkingMode}
+              aria-pressed={props.thinkingMode === 'DEEP'}
+            >
+              <Brain className="h-3.5 w-3.5" aria-hidden="true" />
+              深度思考
+            </Button>
+            {canSwitchSteer ? (
+              <Button
+                type="button"
+                variant={isSteerMode ? 'secondary' : 'ghost'}
+                size="sm"
+                aria-pressed={isSteerMode}
+                onClick={() => props.onComposerModeChange?.(isSteerMode ? 'queue' : 'steer')}
+              >
+                {isSteerMode ? '插入纠偏' : '排入下一条'}
+              </Button>
+            ) : null}
+          </>
+        }
+      />
+      )}
+    </div>
   );
 }

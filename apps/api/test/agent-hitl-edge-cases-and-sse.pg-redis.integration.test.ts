@@ -69,7 +69,7 @@ import { createAgentOpsService } from '../src/modules/agent/agent-ops.service.js
 import { createAgentPresetService, loadPlanAgentPolicy } from '../src/modules/agent/agent-preset.service.js';
 import { createAgentSkillService } from '../src/modules/agent/agent-skill.service.js';
 import { createAgentSseStreamHub, type AgentSseStreamHub } from '../src/modules/agent/agent-sse-hub.js';
-import { streamRunFromRedis } from '../src/modules/agent/agent-sse.gateway.js';
+import { streamSessionDualTrack } from '../src/modules/agent/agent-sse.gateway.js';
 import type { AgentWorkerClient } from '../src/modules/agent/agent-worker.client.js';
 
 const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
@@ -219,7 +219,6 @@ describeIfLive('971 补齐验收：CR-02~CR-07 回归与 AC-01~AC-09 / T6 SSE �
     dbHandle = createDbPool({ connectionString: testDbUrl!, logger });
     redisHandle = createRedisClient({ url: testRedisUrl!, purpose: 'general', logger });
     sseHub = createAgentSseStreamHub({
-      readRedis: redisHandle.client,
       redisUrl: testRedisUrl!,
       logger,
     });
@@ -557,7 +556,6 @@ describeIfLive('971 补齐验收：CR-02~CR-07 回归与 AC-01~AC-09 / T6 SSE �
     const keysToDel: string[] = [];
     for (const rid of createdRunIds) {
       keysToDel.push(
-        RedisKeys.agentRunStream(tenantAId, rid),
         RedisKeys.tenant(tenantAId, 'agent', `run_cancel:${rid}`),
       );
     }
@@ -1172,21 +1170,9 @@ describeIfLive('971 补齐验收：CR-02~CR-07 回归与 AC-01~AC-09 / T6 SSE �
     expect(obs.summary.avgStepsX100).toBeGreaterThan(0);
   });
 
-  it('T6 SSE 实时帧：经 AgentSseStreamHub 端到端推送 hitl_approval + done(HITL_SUSPENDED) 与 ADMIN_KILLED error 帧', async () => {
-    // 1. HITL_SUSPENDED 实时帧：a2ui(hitl_approval) + done(HITL_SUSPENDED)
+  it('T6 SSE 实时帧：经 AgentSseStreamHub 双轨推送 Session 事实帧（snapshot.reset / a2ui.surface / error）与预览帧', async () => {
     const { sessionId, runId: hitlRunId } = await createSessionAndRun(ownerACtx, customBotCode);
     llmScenario = 'TRIGGER_L2';
-    const pipe1 = createMockSsePipe();
-    const ssePromise1 = streamRunFromRedis({
-      hub: sseHub,
-      req: pipe1.req,
-      reply: pipe1.reply,
-      tenantId: tenantAId,
-      runId: hitlRunId,
-      runStatus: 'RUNNING',
-      keepaliveIntervalMs: 300,
-      onClientUnexpectedDisconnect: async () => {},
-    });
     const res1 = await executor.executeRun({
       ctx: ownerACtx,
       sessionId,
@@ -1195,83 +1181,57 @@ describeIfLive('971 补齐验收：CR-02~CR-07 回归与 AC-01~AC-09 / T6 SSE �
       presetVersion: 1,
       userText: '触发 SSE HITL 帧',
       skipLockCheck: true,
-      publishToStream: true,
+      publishToStream: false,
     });
-    const doneEvt = SseEvent.done('0-0', {
-      runId: hitlRunId,
-      turnEndReason: res1.turnEndReason,
-      ...(res1.hitlApprovalId ? { hitlApprovalId: res1.hitlApprovalId } : {}),
-    });
-    await coordinator.appendStreamEvent({
+    expect(res1.turnEndReason).toBe('HITL_SUSPENDED');
+
+    // 验证 Session 双轨网关：先推送 snapshot.reset，再实时透传 :live 预览帧（无 id: 行）与 :committed 事实帧
+    const pipe1 = createMockSsePipe();
+    const ssePromise1 = streamSessionDualTrack({
+      hub: sseHub,
+      req: pipe1.req,
+      reply: pipe1.reply,
       tenantId: tenantAId,
-      runId: hitlRunId,
-      event: { event: doneEvt.event, data: doneEvt.data },
-      ttlSeconds: 60,
-      maxLen: 200,
+      sessionId,
+      keepaliveIntervalMs: 300,
+      loadLastEventSeq: async () => 1,
+      loadSnapshot: async () => ({
+        sessionId,
+        primaryThreadId: null,
+        snapshotSeq: 1,
+        oldestSeq: 1,
+        hasEarlier: false,
+        messages: [],
+        activeTurn: null,
+        queuedTurns: [],
+        hasPendingApproval: true,
+      }),
+      loadEventsAfterSeq: async (afterSeq) => {
+        if (afterSeq < 2) {
+          return {
+            frames: [{ seq: 2, event: 'error', data: { code: 'AGENT_ADMIN_KILLED', message: '已中止' } }],
+            nextCursor: 2,
+            hasMore: false,
+          };
+        }
+        return { frames: [], nextCursor: afterSeq, hasMore: false };
+      },
     });
+    await new Promise((r) => setTimeout(r, 80));
+    await coordinator.publishSessionLivePreview(tenantAId, sessionId, {
+      event: 'text.delta',
+      turnId: IdFactory.agentTurn(),
+      runId: hitlRunId,
+      data: { delta: '实时预览' },
+    });
+    await new Promise((r) => setTimeout(r, 60));
+    (pipe1.req as unknown as { raw: EventEmitter }).raw.emit('close');
     await ssePromise1;
     const rawSse1 = pipe1.getChunks();
-    expect(rawSse1).toContain('event: a2ui');
-    expect(rawSse1).toContain('hitl_approval');
-    expect(rawSse1).toContain('event: done');
-    expect(rawSse1).toContain('HITL_SUSPENDED');
-
-    // 2. ADMIN_KILLED 实时帧：event: error + AGENT_ADMIN_KILLED
-    const killRunId = IdFactory.agentRun();
-    createdRunIds.push(killRunId);
-    await withTenantTransaction(dbHandle.db, tenantAId, (tx) =>
-      agentRunRepository.create(tx, tenantAId, {
-        id: killRunId,
-        sessionId,
-        threadId: IdFactory.agentThread(),
-        turnId: IdFactory.agentTurn(),
-        storeId: storeAId,
-        triggeredBy: ownerAId,
-        traceId: ownerACtx.traceId,
-        idempotencyKey: `idem_sse_kill_${killRunId}`,
-        agentCode: customBotCode,
-        presetVersion: 1,
-        thinkingMode: 'AUTO',
-        outputComplianceMode: 'POST_AUDIT_ANNOTATE',
-        maxSteps: 6,
-        maxRunCredits: 100,
-      }),
-    );
-    await opsService.killRun(adminCtx, { tenantId: tenantAId, runId: killRunId, reason: 'SSE 强停演练' });
-    llmScenario = 'SLOW_FOR_KILL';
-    const pipe2 = createMockSsePipe();
-    const ssePromise2 = streamRunFromRedis({
-      hub: sseHub,
-      req: pipe2.req,
-      reply: pipe2.reply,
-      tenantId: tenantAId,
-      runId: killRunId,
-      runStatus: 'RUNNING',
-      keepaliveIntervalMs: 300,
-      onClientUnexpectedDisconnect: async () => {},
-    });
-    const res2 = await executor.executeRun({
-      ctx: ownerACtx,
-      sessionId,
-      runId: killRunId,
-      agentCode: customBotCode,
-      presetVersion: 1,
-      userText: '触发 SSE ADMIN_KILLED 帧',
-      skipLockCheck: true,
-      publishToStream: true,
-    });
-    expect(res2.appError?.code).toBe('AGENT_ADMIN_KILLED');
-    const errEvt = SseEvent.error('0-0', res2.appError!, ownerACtx.traceId);
-    await coordinator.appendStreamEvent({
-      tenantId: tenantAId,
-      runId: killRunId,
-      event: { event: errEvt.event, data: errEvt.data },
-      ttlSeconds: 60,
-      maxLen: 200,
-    });
-    await ssePromise2;
-    const rawSse2 = pipe2.getChunks();
-    expect(rawSse2).toContain('event: error');
-    expect(rawSse2).toContain('AGENT_ADMIN_KILLED');
+    expect(rawSse1).toContain('event: snapshot.reset');
+    expect(rawSse1).toContain('event: error');
+    expect(rawSse1).toContain('AGENT_ADMIN_KILLED');
+    expect(rawSse1).toContain('event: text.delta');
+    expect(rawSse1).toContain('实时预览');
   });
 });

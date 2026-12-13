@@ -1,0 +1,296 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { IdFactory, type ActiveTurnViewDto, type QueuedTurnViewDto } from '@lingshu/shared';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { A2UISurfaceRenderer } from './a2ui-renderer.js';
+import './a2ui-business-cards.js';
+import { WorkbenchQueueStrip } from './workbench-queue-strip.js';
+import { WorkbenchTurnControlBar } from './workbench-turn-control-bar.js';
+
+afterEach(() => {
+  cleanup();
+});
+
+describe('961 工作台三组件状态矩阵与防漂移护栏', () => {
+  it('ManualReconcileCard 经 A2UISurfaceRenderer 触发 DIRECT_API 并透传 idempotencyKey，放弃任务弹 AlertDialog', async () => {
+    const entryId = IdFactory.agentLedgerEntry();
+    const turnId = IdFactory.agentTurn();
+    const surfaceId = IdFactory.surface();
+    const reconcileHandler = vi.fn().mockResolvedValue({ ok: true });
+
+    render(
+      <A2UISurfaceRenderer
+        frames={[
+          {
+            version: '1.0',
+            createSurface: { surfaceId, catalogId: 'lingshu.business', catalogVersion: '1.0' },
+          },
+          {
+            version: '1.0',
+            updateComponents: {
+              surfaceId,
+              components: [
+                {
+                  id: `reconcile_${entryId}`,
+                  component: 'manual_reconcile',
+                  props: {
+                    entryId,
+                    turnId,
+                    toolDisplayName: '发布小红书笔记',
+                    summary: '外部执行回执超时，请核实是否已发布',
+                    heldCreditPoints: 25,
+                    deadlineAt: '2026-12-16T12:00:00.000Z',
+                    personalOnly: false,
+                    canDecide: true,
+                  },
+                },
+              ],
+            },
+          },
+        ]}
+        adapter={{
+          directApiHandlers: {
+            'turn.reconcile_decide': reconcileHandler,
+          },
+        }}
+      />,
+    );
+
+    expect(screen.getByText('需人工核实')).toBeInTheDocument();
+    expect(screen.getByText('25')).toBeInTheDocument();
+
+    // 点击放弃任务弹出 AlertDialog 二次确认，取消前不调用接口
+    fireEvent.click(screen.getByRole('button', { name: '放弃任务' }));
+    expect(screen.getByText('确认放弃本次任务？')).toBeInTheDocument();
+    expect(reconcileHandler).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: '确认放弃任务' }));
+    await waitFor(() => {
+      expect(reconcileHandler).toHaveBeenCalledTimes(1);
+    });
+    expect(reconcileHandler).toHaveBeenCalledWith(
+      expect.objectContaining({ turnId, entryId, decision: 'ABORT' }),
+      { idempotencyKey: `reconcile_${entryId}_ABORT` },
+    );
+    expect(await screen.findByText(/已放弃任务/)).toBeInTheDocument();
+  });
+
+  it('ManualReconcileCard 在 personalOnly=true 且单卡 canDecide=false 时禁用操作并提示仅发起人可核实', () => {
+    const entryId = IdFactory.agentLedgerEntry();
+    const turnId = IdFactory.agentTurn();
+    const surfaceId = IdFactory.surface();
+    render(
+      <A2UISurfaceRenderer
+        frames={[
+          {
+            version: '1.0',
+            createSurface: { surfaceId, catalogId: 'lingshu.business', catalogVersion: '1.0' },
+          },
+          {
+            version: '1.0',
+            updateComponents: {
+              surfaceId,
+              components: [
+                {
+                  id: `reconcile_${entryId}`,
+                  component: 'manual_reconcile',
+                  props: {
+                    entryId,
+                    turnId,
+                    toolDisplayName: '个人授权发布',
+                    summary: '请核实个人账号发布状态',
+                    deadlineAt: '2026-12-16T12:00:00.000Z',
+                    personalOnly: true,
+                    canDecide: false,
+                  },
+                },
+              ],
+            },
+          },
+        ]}
+        adapter={{ canDecide: true }}
+      />,
+    );
+
+    expect(screen.getByText('仅发起人本人可核实')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '确认已生效' })).not.toBeInTheDocument();
+  });
+
+  it('P1-3：ManualReconcileCard 在 personalOnly=false 且 canDecide=false 时锁定并提示同门店店长/老板可核实', () => {
+    const entryId = IdFactory.agentLedgerEntry();
+    const turnId = IdFactory.agentTurn();
+    const surfaceId = IdFactory.surface();
+    render(
+      <A2UISurfaceRenderer
+        frames={[
+          {
+            version: '1.0',
+            createSurface: { surfaceId, catalogId: 'lingshu.business', catalogVersion: '1.0' },
+          },
+          {
+            version: '1.0',
+            updateComponents: {
+              surfaceId,
+              components: [
+                {
+                  id: `reconcile_${entryId}`,
+                  component: 'manual_reconcile',
+                  props: {
+                    entryId,
+                    turnId,
+                    toolDisplayName: '发布门店活动',
+                    summary: '请核实门店活动是否已上线',
+                    deadlineAt: '2026-12-16T12:00:00.000Z',
+                    personalOnly: false,
+                    canDecide: false,
+                  },
+                },
+              ],
+            },
+          },
+        ]}
+        adapter={{ canDecide: true }}
+      />,
+    );
+
+    expect(screen.getByText('仅发起人或同门店店长/老板可核实')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '确认已生效' })).not.toBeInTheDocument();
+  });
+
+  it('P1-3：ManualReconcileCard 在 readonlyMode=true 时锁定并提示当前会话只读', () => {
+    const entryId = IdFactory.agentLedgerEntry();
+    const turnId = IdFactory.agentTurn();
+    const surfaceId = IdFactory.surface();
+    render(
+      <A2UISurfaceRenderer
+        frames={[
+          {
+            version: '1.0',
+            createSurface: { surfaceId, catalogId: 'lingshu.business', catalogVersion: '1.0' },
+          },
+          {
+            version: '1.0',
+            updateComponents: {
+              surfaceId,
+              components: [
+                {
+                  id: `reconcile_${entryId}`,
+                  component: 'manual_reconcile',
+                  props: {
+                    entryId,
+                    turnId,
+                    toolDisplayName: '发布门店活动',
+                    summary: '请核实门店活动是否已上线',
+                    deadlineAt: '2026-12-16T12:00:00.000Z',
+                    personalOnly: false,
+                    canDecide: true,
+                  },
+                },
+              ],
+            },
+          },
+        ]}
+        adapter={{ readonlyMode: true, canDecide: true }}
+      />,
+    );
+
+    expect(screen.getByText('当前会话只读')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '确认已生效' })).not.toBeInTheDocument();
+  });
+
+  it('WorkbenchTurnControlBar 覆盖空闲隐藏、运行中、等待、暂停、取消中与断线重连态', () => {
+    const baseTurn: ActiveTurnViewDto = {
+      turnId: IdFactory.agentTurn(),
+      threadId: IdFactory.agentThread(),
+      status: 'RUNNING',
+      waitKind: null,
+      deadlineAt: null,
+      pendingSteersCount: 1,
+    };
+
+    const { rerender, container } = render(<WorkbenchTurnControlBar activeTurn={null} />);
+    expect(container.firstChild).toBeNull();
+
+    const onPause = vi.fn();
+    const onCancel = vi.fn();
+    rerender(
+      <WorkbenchTurnControlBar
+        activeTurn={baseTurn}
+        agentName="获客总管家"
+        onPause={onPause}
+        onCancel={onCancel}
+      />,
+    );
+    expect(screen.getByText('获客总管家处理中')).toBeInTheDocument();
+    expect(screen.getByText('已插入纠偏 1')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '暂停' }));
+    expect(onPause).toHaveBeenCalledTimes(1);
+
+    // P2-2：WAITING 态展示「暂停」按钮并可点击
+    rerender(
+      <WorkbenchTurnControlBar
+        activeTurn={{ ...baseTurn, status: 'WAITING', waitKind: 'ASYNC_TOOL_HANDS' }}
+        onPause={onPause}
+        onCancel={onCancel}
+      />,
+    );
+    expect(screen.getByText('外部执行中 · 离开页面也会继续')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '暂停' }));
+    expect(onPause).toHaveBeenCalledTimes(2);
+
+    rerender(
+      <WorkbenchTurnControlBar
+        activeTurn={{ ...baseTurn, status: 'CANCELLING' }}
+        onCancel={onCancel}
+      />,
+    );
+    expect(screen.getByText('正在向执行端确认取消，最多等待 30 秒…')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '停止' })).toBeDisabled();
+
+    const onReconnect = vi.fn();
+    rerender(
+      <WorkbenchTurnControlBar
+        activeTurn={null}
+        connectionStatus="disconnected"
+        onReconnect={onReconnect}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '重新连接' }));
+    expect(onReconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it('WorkbenchQueueStrip 支持折叠展开、Enter 保存行内编辑、Esc 取消与撤回', async () => {
+    const t1 = IdFactory.agentTurn();
+    const t2 = IdFactory.agentTurn();
+    const t3 = IdFactory.agentTurn();
+    const threadId = IdFactory.agentThread();
+    const items: QueuedTurnViewDto[] = [
+      { turnId: t1, threadId, queueOrder: 1, text: '第一条排队消息', fileCount: 1, fileIds: [IdFactory.file()], editable: true, createdAt: '2026-12-13T10:00:00.000Z' },
+      { turnId: t2, threadId, queueOrder: 2, text: '第二条排队消息', fileCount: 0, fileIds: [], editable: true, createdAt: '2026-12-13T10:01:00.000Z' },
+      { turnId: t3, threadId, queueOrder: 3, text: '第三条排队消息', fileCount: 0, fileIds: [], editable: true, createdAt: '2026-12-13T10:02:00.000Z' },
+    ];
+    const onEdit = vi.fn().mockResolvedValue(undefined);
+    const onWithdraw = vi.fn().mockResolvedValue(undefined);
+
+    render(<WorkbenchQueueStrip items={items} onEdit={onEdit} onWithdraw={onWithdraw} />);
+    expect(screen.getByText('第一条排队消息')).toBeInTheDocument();
+    expect(screen.queryByText('第三条排队消息')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '展开全部' }));
+    expect(screen.getByText('第三条排队消息')).toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByRole('button', { name: '编辑' })[0]!);
+    const input = screen.getByLabelText('编辑排队消息');
+    fireEvent.change(input, { target: { value: '修改后的排队内容' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => {
+      expect(onEdit).toHaveBeenCalledWith(t1, '修改后的排队内容');
+    });
+
+    fireEvent.click(screen.getAllByRole('button', { name: '撤回' })[0]!);
+    await waitFor(() => {
+      expect(onWithdraw).toHaveBeenCalledWith(t1);
+    });
+  });
+});

@@ -485,7 +485,6 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
     ];
     for (const rid of createdRunIds) {
       keysToDel.push(
-        RedisKeys.agentRunStream(tenantId, rid),
         RedisKeys.tenant(tenantId, 'agent', `run_cancel:${rid}`),
       );
     }

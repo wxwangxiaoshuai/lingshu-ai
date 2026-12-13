@@ -1282,6 +1282,8 @@ export const SYSTEM_ROUTING_PROFILE_KEYS = {
   SPEECH_TTS: 'speech.tts',
   // 959 新增通用轻量裁决系统策略
   JEV_DEFAULT: 'jev.default',
+  // 961 新增 Agent 内部轻量辅助任务策略（上下文摘要、首轮起标题等，强制关思考）
+  AGENT_UTILITY: 'agent.utility',
 } as const;
 
 export type SystemRoutingProfileKey =

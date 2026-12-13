@@ -118,6 +118,7 @@ export {
   useLiquidActionDispatch,
   LiquidSurfaceFrame,
   LiquidActionButton,
+  type LiquidDirectApiMeta,
   type LiquidActionHostAdapter,
   type LiquidActionProviderProps,
   type LiquidSurfaceState,
@@ -149,6 +150,19 @@ export {
   resolveEffectiveAuthStatus,
   type ConnectorAuthCardProps,
 } from './ai/connector-auth-card.js';
+export {
+  ManualReconcileCard,
+  type ManualReconcileCardProps,
+} from './ai/manual-reconcile-card.js';
+export {
+  WorkbenchTurnControlBar,
+  type WorkbenchConnectionStatus,
+  type WorkbenchTurnControlBarProps,
+} from './ai/workbench-turn-control-bar.js';
+export {
+  WorkbenchQueueStrip,
+  type WorkbenchQueueStripProps,
+} from './ai/workbench-queue-strip.js';
 export {
   ComplianceHighlightedText,
   type ComplianceHighlightedTextProps,

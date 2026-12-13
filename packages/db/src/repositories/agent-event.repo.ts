@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, lt, sql } from 'drizzle-orm';
 import {
   IdFactory,
   type AgentEventId,
@@ -50,6 +50,19 @@ export function toLingshuSessionEvent(row: AgentEventRow): DurableSessionEventVi
         }
       : {}),
   };
+}
+
+const DISPLAY_MESSAGE_EVENT_TYPES = new Set(['user/message', 'assistant/message']);
+
+/**
+ * 截断并反转为正序后，弹出头部位于第一条展示消息之前的所有附属事件
+ * （如紧跟第 N+1 条旧消息的 plugin:lingshu/compliance-annotate、hitl-suspended、auth-suspended、a2ui/surface），
+ * 防止当前页首条成为无主孤立事件，并使 oldestSeq 严格对齐首条展示消息的 seq。
+ */
+function trimLeadingOrphanEvents(chronological: AgentEventRow[]): AgentEventRow[] {
+  const firstDisplayIdx = chronological.findIndex((row) => DISPLAY_MESSAGE_EVENT_TYPES.has(row.eventType));
+  if (firstDisplayIdx <= 0) return chronological;
+  return chronological.slice(firstDisplayIdx);
 }
 
 export const agentEventRepository = {
@@ -134,6 +147,75 @@ export const agentEventRepository = {
       .selectFrom(agentEvents, eq(agentEvents.sessionId, sessionId), gt(agentEvents.seq, afterSeq))
       .orderBy(asc(agentEvents.seq));
     return limit !== undefined ? query.limit(limit) : query;
+  },
+
+  /**
+   * 逆序窗口分批扫描会话展示消息事件（复用 (tenant_id, session_id, seq) 唯一索引）：
+   * 收集最近 messageLimit 条展示消息（user/message 或 assistant/message）及其后续附属事件；
+   * 若存在更早展示消息则截断、反转为正序并弹出头部无主附属事件，确保 oldestSeq 严格对齐首条展示消息。
+   */
+  async listRecentWindowBySession(
+    tx: TenantTx,
+    tenantId: TenantId,
+    sessionId: SessionId,
+    opts: { readonly beforeSeq?: number; readonly messageLimit: number },
+  ): Promise<{
+    readonly events: AgentEventRow[];
+    readonly hasEarlier: boolean;
+    readonly oldestSeq: number | null;
+  }> {
+    const scope = createTenantScope(tx, tenantId);
+    const targetMessages = Math.max(1, Math.min(50, opts.messageLimit));
+    const batchSize = Math.max(100, targetMessages * 3);
+
+    const collectedDesc: AgentEventRow[] = [];
+    let upperSeq = opts.beforeSeq;
+    let displayMsgCount = 0;
+    let reachedBeginning = false;
+
+    while (displayMsgCount <= targetMessages) {
+      const rows = await scope
+        .selectFrom(
+          agentEvents,
+          eq(agentEvents.sessionId, sessionId),
+          ...(upperSeq !== undefined ? [lt(agentEvents.seq, upperSeq)] : []),
+        )
+        .orderBy(desc(agentEvents.seq))
+        .limit(batchSize);
+
+      if (rows.length === 0) {
+        reachedBeginning = true;
+        break;
+      }
+
+      for (const row of rows) {
+        if (DISPLAY_MESSAGE_EVENT_TYPES.has(row.eventType)) {
+          displayMsgCount += 1;
+          if (displayMsgCount > targetMessages) {
+            const trimmed = trimLeadingOrphanEvents(collectedDesc.reverse());
+            return {
+              events: trimmed,
+              hasEarlier: true,
+              oldestSeq: trimmed[0]?.seq ?? null,
+            };
+          }
+        }
+        collectedDesc.push(row);
+      }
+
+      upperSeq = rows[rows.length - 1]!.seq;
+      if (rows.length < batchSize) {
+        reachedBeginning = true;
+        break;
+      }
+    }
+
+    const chronological = collectedDesc.reverse();
+    return {
+      events: chronological,
+      hasEarlier: !reachedBeginning,
+      oldestSeq: chronological[0]?.seq ?? null,
+    };
   },
 
   /**

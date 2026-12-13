@@ -171,6 +171,29 @@ export const agentRunRepository = {
     return rows[0] ?? null;
   },
 
+  /** 原子累加单轮消耗积分（供异步 Hands 完成后归因 chargedPoints 至对应 agent_runs） */
+  async addConsumedCredits(
+    tx: TenantTx,
+    tenantId: TenantId,
+    runId: AgentRunId,
+    deltaPoints: number,
+  ): Promise<boolean> {
+    const safeDelta = Math.trunc(deltaPoints);
+    if (safeDelta <= 0) return false;
+    const scope = createTenantScope(tx, tenantId);
+    const rows = await scope
+      .update(
+        agentRuns,
+        {
+          consumedCredits: sql`${agentRuns.consumedCredits} + ${safeDelta}`,
+          updatedAt: new Date(),
+        },
+        eq(agentRuns.id, runId),
+      )
+      .returning({ id: agentRuns.id });
+    return rows.length > 0;
+  },
+
   /** 标记客户端 SSE 意外断连（与主动 Abort 正交，不更改运行状态） */
   async markClientDisconnected(
     tx: TenantTx,

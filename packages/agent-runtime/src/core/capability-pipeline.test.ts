@@ -287,7 +287,6 @@ describe('agent-runtime 10-step capability pipeline (T5)', () => {
       coordination: {
         async isCancelled() { return false; },
         async renewLockAndSlot() { return true; },
-        async refreshStreamTtl() {},
       },
       metricsRecorder: { completeRun: completedMetrics },
       createStreamSink: () => ({

@@ -122,6 +122,8 @@ export const ManualReconcileCardPropsSchema = z
     heldCreditPoints: z.number().int().nonnegative().optional(),
     deadlineAt: z.string().datetime(),
     personalOnly: z.boolean(),
+    /** 由后端按当前请求用户与 turn.triggeredBy 精确计算后注入，前端严禁用全局审批 canDecide 替代 */
+    canDecide: z.boolean().optional(),
     resolvedState: z
       .object({
         decision: z.enum(['CONFIRMED_DONE', 'RETRY', 'ABORT', 'EXPIRED']),

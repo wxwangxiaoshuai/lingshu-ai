@@ -77,7 +77,7 @@ describe('ConnectorAuthCard (T2)', () => {
   });
 
   it('supports in-place API Key completion and clears local secret state after success', async () => {
-    const completeKey = vi.fn().mockResolvedValueOnce({ status: 'AUTHORIZED', resumeRunId: 'run_resume_1' });
+    const completeKey = vi.fn().mockResolvedValueOnce({ status: 'AUTHORIZED' });
     renderCard(
       { authMode: 'API_KEY_REQUIRED', authScope: 'TENANT_SHARED', canConfigureInPlace: true, requestedScopes: [] },
       { directApiHandlers: { 'connector.complete_key': completeKey } },

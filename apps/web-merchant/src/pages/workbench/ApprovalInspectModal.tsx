@@ -21,7 +21,7 @@ export interface ApprovalInspectModalProps {
   readonly onClose: () => void;
   readonly onDecide: (
     input: Extract<LiquidActionSpec, { kind: 'HITL_DECISION' }>,
-  ) => Promise<{ readonly resumeRunId?: string | null; readonly preferenceCreatedId?: string | null }>;
+  ) => Promise<{ readonly preferenceCreatedId?: string | null }>;
   readonly onNavigate?: (path: string) => void;
 }
 

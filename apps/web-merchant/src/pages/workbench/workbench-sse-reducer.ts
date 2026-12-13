@@ -1,0 +1,221 @@
+import type {
+  A2UIV1Message,
+  ActiveTurnViewDto,
+  AgentSessionDetailDto,
+  CardStateEventPayload,
+  ComplianceAnnotationItem,
+  ProjectedSessionMessage,
+  SessionSnapshotPayload,
+  TurnStateEventPayload,
+} from '@lingshu/shared';
+
+function extractReconcileComponentId(frame: A2UIV1Message): string | null {
+  if (!('updateComponents' in frame)) return null;
+  const comp = frame.updateComponents.components.find((c) => c.component === 'manual_reconcile');
+  return comp?.id ?? null;
+}
+
+/** 应用 snapshot.reset：全量替换窗口消息与活跃/排队 Turn 状态 */
+export function applySnapshotReset(
+  prev: AgentSessionDetailDto,
+  snap: SessionSnapshotPayload,
+): AgentSessionDetailDto {
+  return {
+    ...prev,
+    primaryThreadId: snap.primaryThreadId,
+    snapshotSeq: snap.snapshotSeq,
+    oldestSeq: snap.oldestSeq,
+    hasEarlier: snap.hasEarlier,
+    messages: [...snap.messages],
+    activeTurn: snap.activeTurn,
+    queuedTurns: [...snap.queuedTurns],
+    hasPendingApproval: snap.hasPendingApproval,
+    hasActiveRun: Boolean(snap.activeTurn || snap.queuedTurns.length > 0),
+  };
+}
+
+/** 应用 message.committed：替换同文本乐观用户消息或按 seq 幂等追加 */
+export function applyCommittedMessage(
+  prev: AgentSessionDetailDto,
+  msg: ProjectedSessionMessage,
+): AgentSessionDetailDto {
+  if (prev.messages.some((m) => m.seq === msg.seq && m.role === msg.role)) {
+    return prev;
+  }
+  const nextMessages = [...prev.messages];
+  if (msg.role === 'user') {
+    const optIdx = nextMessages.findIndex(
+      (m) => m.role === 'user' && m.seq > 1_000_000_000_000 && m.content === msg.content,
+    );
+    if (optIdx >= 0) {
+      nextMessages[optIdx] = msg;
+      return { ...prev, messages: nextMessages };
+    }
+  }
+  nextMessages.push(msg);
+  return { ...prev, messages: nextMessages };
+}
+
+/** 应用 a2ui.surface：挂载至最近 assistant 消息，并对 manual_reconcile 按组件 ID 同卡覆盖去重 */
+export function applyA2uiSurfaceEvent(
+  prev: AgentSessionDetailDto,
+  seq: number,
+  card: A2UIV1Message,
+): AgentSessionDetailDto {
+  const nextMessages = [...prev.messages];
+  const reconcileCompId = extractReconcileComponentId(card);
+  if (reconcileCompId) {
+    for (let i = nextMessages.length - 1; i >= 0; i -= 1) {
+      const surfaces = nextMessages[i]!.a2uiSurfaces;
+      if (!surfaces) continue;
+      const hitIdx = surfaces.findIndex((s) => extractReconcileComponentId(s) === reconcileCompId);
+      if (hitIdx >= 0) {
+        const nextSurfaces = [...surfaces];
+        nextSurfaces[hitIdx] = card;
+        nextMessages[i] = { ...nextMessages[i]!, a2uiSurfaces: nextSurfaces };
+        return { ...prev, messages: nextMessages };
+      }
+    }
+  }
+
+  for (let i = nextMessages.length - 1; i >= 0; i -= 1) {
+    if (nextMessages[i]!.role === 'assistant') {
+      const target = nextMessages[i]!;
+      nextMessages[i] = { ...target, a2uiSurfaces: [...(target.a2uiSurfaces ?? []), card] };
+      return { ...prev, messages: nextMessages };
+    }
+  }
+  nextMessages.push({
+    seq,
+    role: 'assistant',
+    content: '',
+    a2uiSurfaces: [card],
+    createdAt: new Date().toISOString(),
+  });
+  return { ...prev, messages: nextMessages };
+}
+
+/** 应用 compliance.annotate：挂载到最近 assistant 消息 */
+export function applyComplianceAnnotateEvent(
+  prev: AgentSessionDetailDto,
+  annotations: readonly ComplianceAnnotationItem[],
+): AgentSessionDetailDto {
+  if (annotations.length === 0) return prev;
+  const nextMessages = [...prev.messages];
+  for (let i = nextMessages.length - 1; i >= 0; i -= 1) {
+    if (nextMessages[i]!.role === 'assistant') {
+      nextMessages[i] = { ...nextMessages[i]!, annotations };
+      return { ...prev, messages: nextMessages };
+    }
+  }
+  return prev;
+}
+
+/** 应用 turn.state：实时更新 activeTurn 与 queuedTurns */
+export function applyTurnStateEvent(
+  prev: AgentSessionDetailDto,
+  payload: TurnStateEventPayload,
+): AgentSessionDetailDto {
+  let nextQueued = [...prev.queuedTurns];
+  if (payload.removedFromQueue) {
+    nextQueued = nextQueued.filter((q) => q.turnId !== payload.turnId);
+  }
+  if (payload.status === 'QUEUED' && payload.queuedItem) {
+    const idx = nextQueued.findIndex((q) => q.turnId === payload.turnId);
+    if (idx >= 0) {
+      nextQueued[idx] = payload.queuedItem;
+    } else {
+      nextQueued.push(payload.queuedItem);
+      nextQueued.sort((a, b) => a.queueOrder - b.queueOrder);
+    }
+  } else if (payload.status !== 'QUEUED') {
+    nextQueued = nextQueued.filter((q) => q.turnId !== payload.turnId);
+  }
+
+  let nextActive: ActiveTurnViewDto | null = prev.activeTurn;
+  if (
+    payload.status === 'RUNNING' ||
+    payload.status === 'WAITING' ||
+    payload.status === 'PAUSED' ||
+    payload.status === 'CANCELLING'
+  ) {
+    const sameTurn = prev.activeTurn?.turnId === payload.turnId;
+    nextActive = {
+      turnId: payload.turnId,
+      threadId: payload.threadId,
+      status: payload.status,
+      waitKind: payload.waitKind !== undefined ? payload.waitKind : sameTurn ? prev.activeTurn!.waitKind : null,
+      deadlineAt:
+        payload.deadlineAt !== undefined ? payload.deadlineAt : sameTurn ? prev.activeTurn!.deadlineAt : null,
+      pendingSteersCount:
+        payload.pendingSteersCount !== undefined
+          ? payload.pendingSteersCount
+          : sameTurn
+            ? prev.activeTurn!.pendingSteersCount
+            : 0,
+      errorCode: payload.errorCode ?? null,
+    };
+  } else if (
+    (payload.status === 'COMPLETED' || payload.status === 'CANCELLED' || payload.status === 'FAILED') &&
+    prev.activeTurn?.turnId === payload.turnId
+  ) {
+    nextActive = null;
+  }
+
+  return {
+    ...prev,
+    activeTurn: nextActive,
+    queuedTurns: nextQueued,
+    hasActiveRun: Boolean(nextActive || nextQueued.length > 0),
+  };
+}
+
+/** 应用 card.state：原地收敛对应卡片终态（多端 100% 同步） */
+export function applyCardStateEvent(
+  prev: AgentSessionDetailDto,
+  payload: CardStateEventPayload,
+): AgentSessionDetailDto {
+  let changed = false;
+  const nextMessages = prev.messages.map((msg) => {
+    if (!msg.a2uiSurfaces?.length) return msg;
+    const nextSurfaces = msg.a2uiSurfaces.map((surface) => {
+      if (!('updateComponents' in surface)) return surface;
+      let surfaceChanged = false;
+      const nextComps = surface.updateComponents.components.map((comp) => {
+        if (
+          payload.cardKind === 'connector_auth' &&
+          comp.component === 'connector_auth' &&
+          comp.props.authRequestId === payload.refId
+        ) {
+          surfaceChanged = true;
+          return { ...comp, props: { ...comp.props, status: payload.status } };
+        }
+        if (
+          (payload.cardKind === 'hitl_approval' || payload.cardKind === 'temp_hire_confirm') &&
+          comp.component === payload.cardKind &&
+          comp.props.approvalId === payload.refId &&
+          payload.resolvedState
+        ) {
+          surfaceChanged = true;
+          return { ...comp, props: { ...comp.props, resolvedState: payload.resolvedState } };
+        }
+        if (
+          payload.cardKind === 'manual_reconcile' &&
+          comp.component === 'manual_reconcile' &&
+          comp.props.entryId === payload.refId &&
+          payload.resolvedState
+        ) {
+          surfaceChanged = true;
+          return { ...comp, props: { ...comp.props, resolvedState: payload.resolvedState } };
+        }
+        return comp;
+      });
+      if (!surfaceChanged) return surface;
+      changed = true;
+      return { ...surface, updateComponents: { ...surface.updateComponents, components: nextComps } };
+    });
+    return { ...msg, a2uiSurfaces: nextSurfaces };
+  });
+
+  return changed ? { ...prev, messages: nextMessages } : prev;
+}

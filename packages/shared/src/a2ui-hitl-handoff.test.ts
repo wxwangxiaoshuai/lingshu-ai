@@ -75,7 +75,7 @@ describe('A2UI v1.0 协议、混合流式解析与统一安全护栏（AC-08 / A
     expect(degraded).toHaveLength(1);
 
     // 验证 SSE 升级为 a2ui.surface
-    const sse = SseEvent.a2uiSurface('evt_1', surfaces[0]!.message);
+    const sse = SseEvent.a2uiSurface(1, surfaces[0]!.message);
     expect(sse.event).toBe('a2ui.surface');
     expect(SseEvent.format(sse)).toContain('event: a2ui.surface');
   });

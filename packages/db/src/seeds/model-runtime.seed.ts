@@ -314,6 +314,23 @@ export const DEFAULT_SYSTEM_ROUTING_PROFILES: readonly SystemRoutingProfileSeedS
     totalTimeoutMs: 25_000,
     poolOverride: null,
   },
+  {
+    profileKey: SYSTEM_ROUTING_PROFILE_KEYS.AGENT_UTILITY,
+    displayName: 'Agent 轻量辅助任务',
+    description: '用于长会话上下文摘要（Compaction）、首轮语义标题生成等内部轻量辅助任务，强制关闭深度思考以控制延迟与成本',
+    ownerModule: 'agent',
+    triggerDescription: 'Agent Runtime 触发上下文压缩摘要或首轮会话标题生成时命中（未绑定模型链时自动回退 chat.default 极速档）',
+    requiredCapabilities: ['chat'],
+    proRequiredCapabilities: [],
+    modalityPolicyJson: null,
+    thinkingPolicy: 'off',
+    routingMode: 'fixed',
+    autoTierRulesJson: null,
+    defaultMaxOutputTokens: 1_024,
+    attemptTimeoutMs: 20_000,
+    totalTimeoutMs: 45_000,
+    poolOverride: null,
+  },
 ];
 
 /**

@@ -1,4 +1,9 @@
-import type { SseEventType } from '@lingshu/shared';
+import type {
+  CommittedSseEventType,
+  PreviewSseEventType,
+  SessionId,
+  SseEventType,
+} from '@lingshu/shared';
 import { MERCHANT_STORE_STORAGE_KEY } from '../api-client';
 
 export interface ParsedSseEvent {
@@ -7,21 +12,25 @@ export interface ParsedSseEvent {
   readonly data: unknown;
 }
 
-export interface SseStreamOptions {
-  readonly runId: string;
-  readonly initialLastEventId?: string;
+export interface SessionSseOptions {
+  readonly sessionId: SessionId;
+  readonly initialLastEventSeq?: number;
   readonly signal: AbortSignal;
-  readonly onEvent: (event: ParsedSseEvent) => void;
+  readonly onCommittedEvent: (seq: number, type: CommittedSseEventType, data: unknown) => void;
+  readonly onPreviewEvent: (type: PreviewSseEventType, data: unknown) => void;
   readonly onReconnecting?: (attempt: number) => void;
   readonly onReconnected?: () => void;
-  /** F-05：HTTP 410 AGENT_STREAM_EXPIRED 短路，立即回拉 getSessionDetail 快照 */
-  readonly onStreamExpired: () => void;
-  readonly onFatalError: (err: { readonly code: string; readonly message: string; readonly httpStatus?: number }) => void;
+  readonly onFatalError: (err: {
+    readonly code: string;
+    readonly message: string;
+    readonly httpStatus?: number;
+  }) => void;
 }
 
-const RECONNECT_DELAYS_MS = [800, 1500, 2500] as const;
+const RECONNECT_DELAYS_MS = [800, 1500, 2500, 5000] as const;
+const MAX_RECONNECT_ATTEMPTS = 6;
 
-/** 解析单个 SSE 帧，显式忽略 `: keepalive` 等注释行（F-05） */
+/** 解析单个 SSE 帧，显式忽略 `: keepalive` 等注释行；预览帧 id 为空字符串 */
 export function parseSseFrame(rawFrame: string): ParsedSseEvent | null {
   const lines = rawFrame.replace(/\r\n/g, '\n').split('\n');
   let id = '';
@@ -74,44 +83,45 @@ function sleepWithAbort(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+function readMerchantStoreId(): string | null {
+  try {
+    return globalThis.localStorage?.getItem(MERCHANT_STORE_STORAGE_KEY) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * 基于 fetch + ReadableStream 的商家端 SSE 续流客户端（D-01 / F-05）：
- * - 自动携带 credentials: 'include'、X-Store-Id 与 Last-Event-ID；
- * - 410 短路触发 onStreamExpired 回拉完整快照，不进入无效重连；
- * - 401/403/404 立即终止并回调 onFatalError；
- * - 网络闪断 ≤ 3s 自动退避续流（最多 6 次）。
+ * 商家端 Session 级双轨 SSE 长连接客户端（FR-01 / BR-01 / BR-02）：
+ * - 订阅 GET /api/v1/merchant/agent/sessions/:sessionId/stream，自动带 credentials、X-Store-Id、Last-Event-ID；
+ * - 仅带非负整数 id: 的事实轨帧推进 lastEventSeq，预览轨（id 为空）绝不污染游标；
+ * - 遇 401/403/404 立即终止；遇网络闪断或 503 指数退避重试最多 6 次后回调 onFatalError。
  */
-export async function consumeAgentRunSse(opts: SseStreamOptions): Promise<void> {
-  let lastEventId = opts.initialLastEventId ?? '';
+export async function consumeAgentSessionSse(opts: SessionSseOptions): Promise<void> {
+  let lastEventSeq = opts.initialLastEventSeq ?? null;
   let attempt = 0;
 
   while (!opts.signal.aborted) {
     try {
       const headers = new Headers({ Accept: 'text/event-stream' });
-      let storeId: string | null = null;
-      try {
-        storeId = globalThis.localStorage?.getItem(MERCHANT_STORE_STORAGE_KEY) ?? null;
-      } catch {
-        storeId = null;
-      }
+      const storeId = readMerchantStoreId();
       if (storeId) headers.set('X-Store-Id', storeId);
-      if (lastEventId) headers.set('Last-Event-ID', lastEventId);
+      if (lastEventSeq !== null) headers.set('Last-Event-ID', String(lastEventSeq));
 
-      const res = await fetch(`/api/v1/merchant/agent/runs/${encodeURIComponent(opts.runId)}/stream`, {
-        method: 'GET',
-        credentials: 'include',
-        headers,
-        signal: opts.signal,
-      });
+      const res = await fetch(
+        `/api/v1/merchant/agent/sessions/${encodeURIComponent(opts.sessionId)}/stream`,
+        {
+          method: 'GET',
+          credentials: 'include',
+          headers,
+          signal: opts.signal,
+        },
+      );
 
-      if (res.status === 410) {
-        opts.onStreamExpired();
-        return;
-      }
       if (res.status === 401 || res.status === 403 || res.status === 404) {
         opts.onFatalError({
           code: `HTTP_${res.status}`,
-          message: res.status === 401 ? '登录状态已失效，请重新登录' : '会话流无权限或已失效',
+          message: res.status === 401 ? '登录状态已失效，请重新登录' : '会话不存在或无权访问',
           httpStatus: res.status,
         });
         return;
@@ -128,7 +138,6 @@ export async function consumeAgentRunSse(opts: SseStreamOptions): Promise<void> 
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
-      let streamCompleted = false;
 
       while (!opts.signal.aborted) {
         const { value, done } = await reader.read();
@@ -140,23 +149,28 @@ export async function consumeAgentRunSse(opts: SseStreamOptions): Promise<void> 
         for (const rawFrame of frames) {
           const parsed = parseSseFrame(rawFrame);
           if (!parsed) continue;
-          if (parsed.id) lastEventId = parsed.id;
-          opts.onEvent(parsed);
-          if (parsed.type === 'done' || parsed.type === 'error') {
-            streamCompleted = true;
+          // 预览轨无 id：绝不更新 lastEventSeq
+          if (!parsed.id) {
+            opts.onPreviewEvent(parsed.type as PreviewSseEventType, parsed.data);
+            continue;
+          }
+          const seq = Number(parsed.id);
+          if (Number.isInteger(seq) && seq >= 0) {
+            lastEventSeq = Math.max(lastEventSeq ?? 0, seq);
+            opts.onCommittedEvent(seq, parsed.type as CommittedSseEventType, parsed.data);
           }
         }
       }
 
-      if (streamCompleted || opts.signal.aborted) return;
-      throw new Error('SSE_EOF_BEFORE_DONE');
+      if (opts.signal.aborted) return;
+      throw new Error('SSE_EOF');
     } catch {
       if (opts.signal.aborted) return;
       attempt += 1;
-      if (attempt > 6) {
+      if (attempt > MAX_RECONNECT_ATTEMPTS) {
         opts.onFatalError({
           code: 'SSE_RECONNECT_EXHAUSTED',
-          message: '流式连接多次中断，请点击重试或刷新页面',
+          message: '连接中断，请重新连接',
         });
         return;
       }

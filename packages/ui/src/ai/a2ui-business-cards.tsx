@@ -5,6 +5,7 @@ import {
   type HitlEditableField,
   type HitlLevel,
   type HitlProgressiveTrustSignal,
+  type ManualReconcileCardProps as SharedManualReconcileCardProps,
 } from '@lingshu/shared';
 import { ArrowRight, Coins, Sparkles, UserPlus } from 'lucide-react';
 import { useState } from 'react';
@@ -17,6 +18,7 @@ import { ComplianceRewriteCard, type ComplianceFieldDraft } from './compliance-r
 import { ConnectorAuthCard, type ConnectorAuthCardProps } from './connector-auth-card.js';
 import { HitlApprovalCard } from './hitl-approval-card.js';
 import { LiquidActionButton, LiquidSurfaceFrame } from './liquid-action-button.js';
+import { ManualReconcileCard } from './manual-reconcile-card.js';
 
 function resolveAgentName(code: string): string {
   const found = OFFICIAL_AI_AGENT_CATALOG[code as keyof typeof OFFICIAL_AI_AGENT_CATALOG];
@@ -358,7 +360,30 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
       );
     },
   });
+
+  // 9. manual_reconcile：L4 异常核实业务卡（经 ctx.dispatch 走 DIRECT_API: turn.reconcile_decide 护栏）
+  registerA2UIBusinessCard('manual_reconcile', {
+    allowedActionKinds: ['DIRECT_API', 'LOCAL_UI'],
+    render: ({ component, dispatch, readonlyMode }) => {
+      const p = component.props;
+      return (
+        <ManualReconcileCard
+          entryId={String(p.entryId ?? '') as SharedManualReconcileCardProps['entryId']}
+          turnId={String(p.turnId ?? '') as SharedManualReconcileCardProps['turnId']}
+          toolDisplayName={String(p.toolDisplayName ?? '外部执行操作')}
+          summary={String(p.summary ?? '')}
+          heldCreditPoints={typeof p.heldCreditPoints === 'number' ? p.heldCreditPoints : undefined}
+          deadlineAt={String(p.deadlineAt ?? '')}
+          personalOnly={Boolean(p.personalOnly)}
+          canDecide={typeof p.canDecide === 'boolean' ? p.canDecide : undefined}
+          resolvedState={p.resolvedState as SharedManualReconcileCardProps['resolvedState']}
+          onDispatch={dispatch}
+          readonlyMode={readonlyMode}
+        />
+      );
+    },
+  });
 }
 
-// 模块加载即完成内置 8 张业务卡注册
+// 模块加载即完成内置 9 张业务卡注册
 ensureDefaultA2UIBusinessCardsRegistered();

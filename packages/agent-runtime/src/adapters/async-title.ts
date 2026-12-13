@@ -2,6 +2,7 @@ import { AGENT_KERNEL_INVARIANTS, type Logger, type SessionId, type TenantContex
 import { agentSessionRepository, withTenantTransaction, type LingShuDb } from '@lingshu/db';
 import type { ModelRuntimeClient } from '@lingshu/model-runtime';
 import type { AgentHarnessPlugin } from '../core/plugin.js';
+import { invokeUtilityChat } from './model-runtime.adapter.js';
 
 /** 首条消息立即清洗截断生成初始占位标题（≤24字） */
 export function buildImmediateSessionTitle(firstUserMessage: string): string {
@@ -28,8 +29,7 @@ export function scheduleAsyncSemanticTitle(deps: {
 }): void {
   void (async () => {
     try {
-      const res = await deps.modelRuntime.chat.invoke(deps.ctx, {
-        target: { mode: 'profile', profileKey: 'chat.default' },
+      const res = await invokeUtilityChat(deps.modelRuntime, deps.ctx, {
         idempotencyKey: `agent_title:${deps.sessionId}`,
         messages: [
           {
@@ -68,7 +68,11 @@ export function createAsyncTitlePlugin(deps: {
   return {
     name: 'async-semantic-title',
     async afterRun(pluginCtx, result) {
-      if (result.status === 'COMPLETED' && pluginCtx.loadedEventCount === 0 && result.finalText) {
+      // 961：首轮入队/抢占已写入 turn/state_changed，按历史是否存在对话消息判断首轮，而非 loadedEventCount === 0
+      const hasPriorMessage = pluginCtx.events
+        .slice(0, pluginCtx.loadedEventCount)
+        .some((evt) => evt.type === 'user/message' || evt.type === 'assistant/message');
+      if (result.status === 'COMPLETED' && !hasPriorMessage && result.finalText) {
         scheduleAsyncSemanticTitle({
           db: deps.db,
           modelRuntime: deps.modelRuntime,

@@ -122,7 +122,7 @@ describe('ApprovalsPage 角色分流与可读名称投影', () => {
 
     const decideSpy = vi.spyOn(merchantAgentApi, 'decideApproval').mockResolvedValue({
       approval: { ...a1, status: 'APPROVED' },
-      resume: { mode: 'NONE' },
+      signalApplied: true,
     });
 
     render(

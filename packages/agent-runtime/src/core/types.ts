@@ -134,6 +134,7 @@ export interface LlmStreamPort {
       readonly idempotencyKey: string;
       readonly messages: readonly CoreChatMessage[];
       readonly tools: readonly CoreToolDefinition[];
+      readonly enableThinking?: boolean;
       readonly reasoningEffort?: 'high';
       readonly signal: AbortSignal;
     },
@@ -170,6 +171,9 @@ export interface LingshuSessionEvent {
     | 'tool/result'
     | 'turn/start'
     | 'turn/end'
+    | 'turn/state_changed'
+    | 'turn/error'
+    | 'card/state_updated'
     | 'step/start'
     | 'step/end'
     | 'compaction/summary'
@@ -263,7 +267,6 @@ export interface RunCoordinationPort {
   isCancelled(tenantId: TenantId, runId: AgentRunId): Promise<boolean>;
   getCancelReason?(tenantId: TenantId, runId: AgentRunId): Promise<RunCancelReason | null>;
   renewLockAndSlot(input: { readonly tenantId: TenantId; readonly sessionId: SessionId; readonly runId: AgentRunId }): Promise<boolean>;
-  refreshStreamTtl(tenantId: TenantId, runId: AgentRunId, ttlSeconds: number): Promise<void>;
 }
 
 export interface RunMetricsRecorderPort {

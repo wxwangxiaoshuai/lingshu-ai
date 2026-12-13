@@ -208,6 +208,7 @@ export async function executeAgentStepLoop(deps: RunStepLoopDeps): Promise<{
         idempotencyKey: llmIdempotencyKey,
         messages: pluginCtx.loopMessages,
         tools: pluginCtx.availableTools,
+        enableThinking: scope.policy.thinkingMode === 'DEEP',
         ...(scope.policy.thinkingMode === 'DEEP' ? { reasoningEffort: 'high' as const } : {}),
         signal: scope.signal,
       });

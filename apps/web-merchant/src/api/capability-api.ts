@@ -167,7 +167,7 @@ export const merchantCapabilityApi = {
     readonly state: string;
     readonly code?: string;
     readonly error?: string;
-  }): Promise<{ readonly status: 'AUTHORIZED' | 'DENIED'; readonly turnId?: string | null; readonly resumeRunId?: string }> {
+  }): Promise<{ readonly status: 'AUTHORIZED' | 'DENIED'; readonly turnId?: string | null }> {
     return merchantFetch(`/api/v1/merchant/connectors/oauth/callback${buildQuery(params)}`);
   },
 
@@ -180,14 +180,14 @@ export const merchantCapabilityApi = {
 
   getAuthRequestStatus(id: ConnectorAuthRequestId): Promise<{
     readonly status: AuthSuspendStatus;
-    readonly resumeRunId: string | null;
+    readonly turnId?: string | null;
   }> {
     return merchantFetch(`/api/v1/merchant/connectors/auth-requests/${encodeURIComponent(id)}`);
   },
 
   completeApiKeyAuthRequest(
     authRequestId: ConnectorAuthRequestId,
-  ): Promise<{ readonly status: 'AUTHORIZED'; readonly resumeRunId?: string }> {
+  ): Promise<{ readonly status: 'AUTHORIZED'; readonly turnId?: string | null }> {
     return merchantFetch(
       `/api/v1/merchant/connectors/auth-requests/${encodeURIComponent(authRequestId)}/complete-key`,
       { method: 'POST' },

@@ -7,6 +7,7 @@ import {
 import {
   A2UISurfaceRenderer,
   AiReasoningBlock,
+  Button,
   ComplianceHighlightedText,
   StepRail,
   WorkbenchAssistantTurn,
@@ -15,10 +16,10 @@ import {
   type LiquidActionHostAdapter,
   type StepRailItem,
 } from '@lingshu/ui';
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 export interface StreamingAssistantState {
-  readonly runId: string;
+  readonly turnId: string;
   readonly thinking: string;
   readonly content: string;
   readonly steps: readonly { readonly id: string; readonly label: string; readonly status: 'current' | 'complete' }[];
@@ -31,6 +32,9 @@ export interface StreamingAssistantState {
 export interface WorkbenchMessageFeedProps {
   readonly agentLabel: string;
   readonly messages: readonly ProjectedSessionMessage[];
+  readonly hasEarlier?: boolean;
+  readonly loadingEarlier?: boolean;
+  readonly onLoadEarlier?: () => Promise<void> | void;
   readonly streaming: StreamingAssistantState | null;
   readonly adapter: LiquidActionHostAdapter;
   readonly onPreviewAttachment: (fileId: string) => void;
@@ -87,6 +91,9 @@ const HistoryMessageItem = memo(function HistoryMessageItem({
 export function WorkbenchMessageFeed({
   agentLabel,
   messages,
+  hasEarlier = false,
+  loadingEarlier = false,
+  onLoadEarlier,
   streaming,
   adapter,
   onPreviewAttachment,
@@ -94,14 +101,38 @@ export function WorkbenchMessageFeed({
   onRetryLast,
 }: WorkbenchMessageFeedProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const prevScrollHeightRef = useRef<number | null>(null);
   const [sticky, setSticky] = useState(true);
+
+  function triggerLoadEarlier() {
+    if (!hasEarlier || loadingEarlier || !onLoadEarlier) return;
+    const el = scrollRef.current;
+    if (el) prevScrollHeightRef.current = el.scrollHeight;
+    void onLoadEarlier();
+  }
 
   function handleScroll() {
     const el = scrollRef.current;
     if (!el) return;
     const distanceToBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     setSticky(distanceToBottom <= 80);
+    if (el.scrollTop <= 40 && hasEarlier && !loadingEarlier) {
+      triggerLoadEarlier();
+    }
   }
+
+  // 向上分页 prepend 后锁定视口滚动位置，防止跳动（AC-02）
+  useLayoutEffect(() => {
+    const prevHeight = prevScrollHeightRef.current;
+    const el = scrollRef.current;
+    if (prevHeight !== null && el) {
+      const nextHeight = el.scrollHeight;
+      if (nextHeight > prevHeight) {
+        el.scrollTop = nextHeight - prevHeight;
+      }
+      prevScrollHeightRef.current = null;
+    }
+  }, [messages.length]);
 
   function scrollToBottom() {
     const el = scrollRef.current;
@@ -125,6 +156,21 @@ export function WorkbenchMessageFeed({
       showScrollToBottom={!sticky}
       onScrollToBottom={scrollToBottom}
     >
+      {hasEarlier ? (
+        <div className="flex justify-center py-2">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            loading={loadingEarlier}
+            disabled={loadingEarlier}
+            onClick={triggerLoadEarlier}
+          >
+            {loadingEarlier ? '正在加载更早消息…' : '加载更早消息'}
+          </Button>
+        </div>
+      ) : null}
+
       {messages.map((msg) => (
         <HistoryMessageItem
           key={`${msg.seq}_${msg.role}`}

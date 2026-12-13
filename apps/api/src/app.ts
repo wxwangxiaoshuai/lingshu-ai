@@ -1140,7 +1140,6 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           logger,
         });
         agentSseHub = createAgentSseStreamHub({
-          readRedis: redisHandle.client,
           redisUrl: env.REDIS_URL ?? 'redis://localhost:6379/0',
           maxConnections: env.AGENT_API_MAX_SSE_CONNECTIONS,
           logger,

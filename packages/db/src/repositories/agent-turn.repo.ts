@@ -1,14 +1,15 @@
-import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import type {
   AgentThreadId,
   AgentTurnId,
   AgentTurnStatus,
   SessionId,
   TenantId,
+  WaitKind,
 } from '@lingshu/shared';
 import type { PlatformTx, TenantTx } from '../client.js';
 import { createTenantScope } from '../tenant-scope.js';
-import { agentTurns, type AgentTurnRow } from '../schema/agent-durable.js';
+import { agentLedgerEntries, agentTurns, type AgentTurnRow } from '../schema/agent-durable.js';
 import { agentTurnControlOps, type ResumeTurnTxResult, type TurnControlSnapshot } from './agent-turn-control.repo.js';
 import { intakeTurnMessage, type IntakeMessageInput } from './agent-turn-intake.repo.js';
 
@@ -34,6 +35,7 @@ interface CandidateTurnRawRow {
 }
 
 const ACTIVE_TURN_STATUSES: AgentTurnStatus[] = ['QUEUED', 'RUNNING', 'WAITING', 'PAUSED', 'CANCELLING'];
+const IN_FLIGHT_TURN_STATUSES: AgentTurnStatus[] = ['RUNNING', 'WAITING', 'PAUSED', 'CANCELLING'];
 
 export const agentTurnRepository = {
   /** 在已锁定 Thread 的租户事务内受理新消息（幂等 + 工作台独立排队 / 私域防抖合并） */
@@ -329,5 +331,81 @@ export const agentTurnRepository = {
       .orderBy(desc(agentTurns.createdAt))
       .limit(1);
     return rows[0] ?? null;
+  },
+
+  /** 按 queue_order 正序查询指定 Thread 下排队中的 Turn 列表 */
+  async listQueuedByThread(
+    tx: TenantTx,
+    tenantId: TenantId,
+    threadId: AgentThreadId,
+    limit = 20,
+  ): Promise<AgentTurnRow[]> {
+    const scope = createTenantScope(tx, tenantId);
+    return scope
+      .selectFrom(
+        agentTurns,
+        eq(agentTurns.threadId, threadId),
+        eq(agentTurns.status, 'QUEUED'),
+      )
+      .orderBy(asc(agentTurns.queueOrder))
+      .limit(Math.max(1, Math.min(50, limit)));
+  },
+
+  /** 批量按 turnId 查询 Turn（供快照投影计算单卡权限等，避免 N+1） */
+  async findByIds(
+    tx: TenantTx,
+    tenantId: TenantId,
+    turnIds: readonly AgentTurnId[],
+  ): Promise<AgentTurnRow[]> {
+    if (turnIds.length === 0) return [];
+    const scope = createTenantScope(tx, tenantId);
+    return scope.selectFrom(agentTurns, inArray(agentTurns.id, [...turnIds]));
+  },
+
+  /**
+   * 查询会话当前在途活跃 Turn（RUNNING / WAITING / PAUSED / CANCELLING）及其未决等待元数据：
+   * 返回 { turn, waitKind, deadlineAt }，无在途 Turn 时返回 null。
+   */
+  async findActiveWithWaitMetaBySession(
+    tx: TenantTx,
+    tenantId: TenantId,
+    sessionId: SessionId,
+  ): Promise<{
+    readonly turn: AgentTurnRow;
+    readonly waitKind: WaitKind | null;
+    readonly deadlineAt: Date | null;
+  } | null> {
+    const scope = createTenantScope(tx, tenantId);
+    const turns = await scope
+      .selectFrom(
+        agentTurns,
+        eq(agentTurns.sessionId, sessionId),
+        inArray(agentTurns.status, IN_FLIGHT_TURN_STATUSES),
+      )
+      .orderBy(asc(agentTurns.queueOrder))
+      .limit(1);
+
+    const turn = turns[0];
+    if (!turn) return null;
+
+    if (turn.status !== 'WAITING' && turn.status !== 'CANCELLING') {
+      return { turn, waitKind: null, deadlineAt: null };
+    }
+
+    const waitEntries = await scope
+      .selectFrom(
+        agentLedgerEntries,
+        eq(agentLedgerEntries.turnId, turn.id),
+        inArray(agentLedgerEntries.status, ['WAITING', 'NEEDS_RECONCILE']),
+      )
+      .orderBy(asc(agentLedgerEntries.deadlineAt), desc(agentLedgerEntries.createdAt))
+      .limit(1);
+
+    const waitEntry = waitEntries[0];
+    return {
+      turn,
+      waitKind: (waitEntry?.waitKind as WaitKind | null | undefined) ?? null,
+      deadlineAt: waitEntry?.deadlineAt ?? null,
+    };
   },
 };

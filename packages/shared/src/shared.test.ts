@@ -99,8 +99,18 @@ describe('@lingshu/shared 基础协议与静态工厂', () => {
   });
 
   it('SseEvent 与 WsMessage 应生成标准实时通信帧', () => {
-    const evt = SseEvent.textDelta('1-0', '你好');
-    expect(SseEvent.format(evt)).toContain('event: text.delta');
+    const committed = SseEvent.formatCommitted(12, 'turn.state', { status: 'RUNNING' });
+    expect(committed).toContain('id: 12\n');
+    expect(committed).toContain('event: turn.state\n');
+
+    const preview = SseEvent.formatPreview({
+      event: 'text.delta',
+      turnId: IdFactory.agentTurn(),
+      runId: IdFactory.agentRun(),
+      data: { delta: '你好' },
+    });
+    expect(preview).toContain('event: text.delta\n');
+    expect(preview).not.toContain('id:');
     expect(WsMessage.ack('req_1').type).toBe('ack');
   });
 
