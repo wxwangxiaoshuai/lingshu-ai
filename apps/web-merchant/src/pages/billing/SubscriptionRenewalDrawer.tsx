@@ -9,8 +9,8 @@ import { microsToYuanString } from '@lingshu/shared/money';
 import {
   Button,
   Divider,
-  Drawer,
   InlineCallout,
+  Modal,
   SegmentedControl,
   Skeleton,
   Surface,
@@ -113,9 +113,10 @@ export function SubscriptionRenewalDrawer(props: SubscriptionRenewalDrawerProps)
   const firstLine = quote?.lineItems[0];
 
   return (
-    <Drawer
+    <Modal
       open={props.open}
       onOpenChange={props.onOpenChange}
+      size="lg"
       title={sub?.status === 'FROZEN_READONLY' ? '续费并恢复服务' : '续费 AI 增长小队'}
       description="续费后服务期顺延，门店与员工账号零中断"
       footer={
@@ -215,6 +216,6 @@ export function SubscriptionRenewalDrawer(props: SubscriptionRenewalDrawerProps)
           </Surface>
         ) : null}
       </div>
-    </Drawer>
+    </Modal>
   );
 }

@@ -1,7 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { CheckCircle2, Lock, User, XCircle } from 'lucide-react';
-import { AuthLayout, Button, FormField, InlineCallout, PasswordInput, PhoneInput, SmsCodeInput, StatusBadge, TextInput, toast, Text, Surface, linkClassName, Icon } from '@lingshu/ui';
+import { AuthLayout, AuthResultMark, Button, FormField, InlineCallout, PasswordInput, PhoneInput, SmsCodeInput, TextInput, toast, Text, linkClassName } from '@lingshu/ui';
 import {
   MerchantApiError,
   merchantAuthApi,
@@ -55,7 +54,7 @@ export function InviteJoinPage() {
         setInvalidMessage(
           err instanceof MerchantApiError
             ? err.message
-            : '该链接可能已过期、被企业主理人撤销，或对应门店已暂停使用，请联系企业主理人重新获取。',
+            : '链接可能已过期或被撤销，请联系企业主理人重新获取。',
         );
       })
       .finally(() => {
@@ -145,62 +144,43 @@ export function InviteJoinPage() {
 
   if (loadingMeta) {
     return (
-      <AuthLayout title="验证邀请链接" subtitle="正在核验团队邀请信息，请稍候…" variant="merchant">
-        <Text as="div" size="body" tone="muted" className="py-8 text-center">正在加载邀请信息…</Text>
+      <AuthLayout
+        title="正在读取邀请信息…"
+        subtitle="请稍候。"
+        leading={<AuthResultMark status="loading" />}
+        variant="merchant"
+      >
+        <p role="status" className="sr-only">正在核验团队邀请信息</p>
       </AuthLayout>
     );
   }
 
   if (invalidMessage || !inviteMeta) {
     return (
-      <AuthLayout title="邀请链接已失效" subtitle="无法加载有效的团队邀请信息" variant="merchant">
-        <div className="space-y-5 py-4 text-center">
-          <Surface tone="danger" radius="full" className="mx-auto flex h-12 w-12 items-center justify-center">
-            <Icon tone="danger"><XCircle className="h-6 w-6" strokeWidth={1.75} aria-hidden="true" /></Icon>
-          </Surface>
-          <div className="space-y-1.5">
-            <Text as="h2" size="section" weight="semibold" tone="default">邀请链接已失效</Text>
-            <Text as="p" size="body" tone="muted">
-              该链接可能已过期、被企业主理人撤销，或对应门店已暂停使用，请联系企业主理人重新获取。
-            </Text>
-          </div>
-          <Button
-            type="button"
-            variant="secondary"
-            size="lg"
-            className="w-full"
-            onClick={() => void navigate('/login')}
-          >
-            前往登录
-          </Button>
-        </div>
+      <AuthLayout
+        title="邀请链接已失效"
+        subtitle={invalidMessage ?? '链接可能已过期或被撤销，请联系企业主理人重新获取。'}
+        leading={<AuthResultMark status="expired" />}
+        variant="merchant"
+      >
+        <Button type="button" variant="primary" size="lg" className="auth-submit w-full" onClick={() => void navigate('/login')}>
+          前往登录
+        </Button>
       </AuthLayout>
     );
   }
 
   if (submitted) {
     return (
-      <AuthLayout title="加入申请已提交" subtitle={`已向「${inviteMeta.tenantName}」提交入职申请`} variant="merchant">
-        <div className="space-y-5 py-4 text-center">
-          <Surface tone="success" radius="full" className="mx-auto flex h-12 w-12 items-center justify-center">
-            <Icon tone="success"><CheckCircle2 className="h-6 w-6" strokeWidth={1.75} aria-hidden="true" /></Icon>
-          </Surface>
-          <div className="space-y-1.5">
-            <Text as="h2" size="section" weight="semibold" tone="default">加入申请已提交</Text>
-            <Text as="p" size="body" tone="muted">
-              请等待企业主理人审核，审核通过后我们将短信通知您，届时可使用手机号和刚才设置的密码登录。
-            </Text>
-          </div>
-          <Button
-            type="button"
-            variant="primary"
-            size="lg"
-            className="w-full"
-            onClick={() => void navigate('/login')}
-          >
-            前往登录
-          </Button>
-        </div>
+      <AuthLayout
+        title="加入申请已提交"
+        subtitle="请等待企业主理人审核，审核通过后会短信通知你。"
+        leading={<AuthResultMark status="success" />}
+        variant="merchant"
+      >
+        <Button type="button" variant="primary" size="lg" className="auth-submit w-full" onClick={() => void navigate('/login')}>
+          前往登录
+        </Button>
       </AuthLayout>
     );
   }
@@ -208,15 +188,10 @@ export function InviteJoinPage() {
   return (
     <AuthLayout
       title={`受邀加入「${inviteMeta.tenantName}」`}
-      subtitle={`所属门店：${inviteMeta.storeName} · 角色：${inviteMeta.roleLabel}`}
+      subtitle={`${inviteMeta.storeName}\u3000·\u3000${inviteMeta.roleLabel}\u3000·\u3000需主理人审核`}
+      subtitleVariant="notice"
       variant="merchant"
     >
-      <div className="space-y-4">
-        <Surface radius="lg" border="outline" tone="subtle" className="flex flex-wrap items-center gap-2 px-3.5 py-2.5">
-          <StatusBadge tone="blue">{inviteMeta.storeName}</StatusBadge>
-          <StatusBadge tone="green">{inviteMeta.roleLabel}</StatusBadge>
-        </Surface>
-
         <form onSubmit={handleSubmit} className="space-y-3.5" noValidate>
           {formError ? <InlineCallout tone="error">{formError}</InlineCallout> : null}
 
@@ -228,6 +203,7 @@ export function InviteJoinPage() {
                 spellCheck={false}
                 autoComplete="tel"
                 disabled={submitting}
+                plain
                 placeholder="请输入 11 位手机号"
                 value={mobile}
                 onChange={(e) => { setMobile(e.target.value); if (mobileError) setMobileError(undefined); }}
@@ -242,6 +218,7 @@ export function InviteJoinPage() {
                 name="smsCode"
                 spellCheck={false}
                 disabled={submitting}
+                layout="split"
                 placeholder="请输入 6 位验证码"
                 value={code}
                 cooldownSeconds={cooldown}
@@ -252,7 +229,7 @@ export function InviteJoinPage() {
             )}
           </FormField>
 
-          <FormField label="姓名" error={nameError}>
+          <FormField label="真实姓名" error={nameError}>
             {(control) => (
               <TextInput
                 {...control}
@@ -260,41 +237,38 @@ export function InviteJoinPage() {
                 autoComplete="name"
                 maxLength={20}
                 disabled={submitting}
-                prefixIcon={<User className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
-                placeholder="请输入您的真实姓名（2~20 字）"
+                placeholder="请输入真实姓名"
                 value={displayName}
                 onChange={(e) => { setDisplayName(e.target.value); if (nameError) setNameError(undefined); }}
               />
             )}
           </FormField>
 
-          <FormField label="设置登录密码" description="8~32 位，需同时包含字母和数字" error={passwordError}>
+          <FormField label="登录密码" error={passwordError}>
             {(control) => (
               <PasswordInput
                 {...control}
                 name="password"
                 autoComplete="new-password"
+                toggleLabel="登录密码"
                 disabled={submitting}
-                prefixIcon={<Lock className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
-                placeholder="审批通过后将使用此密码登录"
+                placeholder="8–32 位，包含字母和数字"
                 value={password}
                 onChange={(e) => { setPassword(e.target.value); if (passwordError) setPasswordError(undefined); }}
               />
             )}
           </FormField>
 
-          <Button type="submit" variant="primary" size="lg" loading={submitting} className="w-full">
+          <Button type="submit" variant="primary" size="lg" loading={submitting} className="auth-submit w-full">
             提交加入申请
           </Button>
 
-          <Text as="div" size="body" tone="muted" className="flex items-center justify-center gap-1 pt-1">
-            <span>已有账号？</span>
-            <Link to="/login" className={linkClassName()}>
-              直接登录
+          <Text as="div" size="label" tone="muted" className="auth-foot flex items-center justify-center">
+            <Link to="/login" className={linkClassName({ size: 'label' })}>
+              返回登录
             </Link>
           </Text>
         </form>
-      </div>
     </AuthLayout>
   );
 }

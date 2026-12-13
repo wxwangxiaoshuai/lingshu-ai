@@ -100,7 +100,7 @@
   --brand-petal-mono: #1f2329;
   --brand-hub: #ffffff;
 
-  /* 浅色机甲数字员工原色（全冷白瓷 + 深海面罩 + 局部琥珀点缀，零紫粉） */
+  /* 浅色机甲数字员工原色（1:1 对齐冻结原型 auth.html / team-art.js，零紫粉） */
   --ref-mecha-shell: #f7fcff;
   --ref-mecha-shell-shade: #d6e7f8;
   --ref-mecha-rim: #9fbcd9;
@@ -109,6 +109,247 @@
   --ref-mecha-glow: #58e8ff;
   --ref-mecha-amber: #de8125;
   --ref-mecha-amber-glow: #ffdf91;
+  --ref-mecha-white: #ffffff;
+  --ref-mecha-white-hi: #ffffffdc;
+  --ref-mecha-white-soft: #ffffffbc;
+  --ref-mecha-white-glare: #ffffff23;
+  --ref-mecha-pearl-0: #ffffff;
+  --ref-mecha-pearl-1: #f7fcff;
+  --ref-mecha-pearl-2: #e2efff;
+  --ref-mecha-pearl-3: #a6c2e1;
+  --ref-mecha-pearl-4: #e2f2ff;
+  --ref-mecha-enamel-deep: #134991;
+  --ref-mecha-shadow-ground: #23468834;
+  --ref-mecha-shadow-head: #23446642;
+  --ref-mecha-arm-0: #92b1d4;
+  --ref-mecha-arm-1: #f6fcff;
+  --ref-mecha-arm-2: #bdd4ee;
+  --ref-mecha-arm-edge: #93b6d655;
+  --ref-mecha-arm-seam: #658bac;
+  --ref-mecha-arm-slot: #345779;
+  --ref-mecha-torso-edge: #c8dbec;
+  --ref-mecha-neck-shadow: #436a9566;
+  --ref-mecha-chest-0: #7c9dc6;
+  --ref-mecha-chest-1: #fafdff;
+  --ref-mecha-chest-line: #94b6d8;
+  --ref-mecha-core-inner: #123e79;
+  --ref-mecha-vent: #527aaf;
+  --ref-mecha-antenna-stem: #6b9bcb;
+  --ref-mecha-antenna-tip: #aaffff;
+  --ref-mecha-ear-1: #c0d6ec;
+  --ref-mecha-ear-2: #6e96c3;
+  --ref-mecha-shell-edge: #b6d1e8;
+  --ref-mecha-bezel-0: #6887ac;
+  --ref-mecha-bezel-1: #e7f3ff;
+  --ref-mecha-bezel-edge: #a4bfd6;
+  --ref-mecha-visor-0: #436389;
+  --ref-mecha-visor-1: #0b2443;
+  --ref-mecha-visor-2: #061a35;
+  --ref-mecha-visor-3: #174264;
+  --ref-mecha-visor-rim: #6586a5;
+  --ref-mecha-seam: #829fbe;
+  --ref-mecha-brow-bg: #185fa9;
+  --ref-mecha-hud-line: #51edffb0;
+  --ref-mecha-hud-tick: #68eaff99;
+  --ref-mecha-eye-top: #edffff;
+  --ref-mecha-cap-top: #95ceff;
+  --ref-mecha-cap-edge: #75baff;
+  --ref-mecha-cap-chevron: #f2fcff;
+  --ref-mecha-glass-fill: #8bdcff20;
+  --ref-mecha-glass-edge: #8deaff;
+  --ref-mecha-mic-boom: #294664;
+  --ref-mecha-goggle-0: #2077c4a3;
+  --ref-mecha-goggle-1: #81ffff24;
+  --ref-mecha-goggle-2: #1688ef72;
+  --ref-mecha-goggle-edge: #66d2ff;
+  --ref-mecha-goggle-hi: #d3ffff;
+  --ref-mecha-lens-fill: #24ccee30;
+  --ref-mecha-lens-ring: #92ffff77;
+  --ref-mecha-cam-lens: #153653;
+  --ref-mecha-blush: #ffb5ac;
+  --ref-mecha-crown-edge: #fbce77;
+  --ref-mecha-stage-bg: #f3f9ff;
+  --ref-mecha-stage-orb-a: #d4fff7;
+  --ref-mecha-stage-orb-b: #cde4ff;
+  --ref-mecha-stage-line: #80c9ec;
+  --ref-mecha-stage-pulse: #03bba9;
+  --ref-mecha-stage-relay: #59cfd4;
+  --ref-mecha-stage-relay-shadow: #168ece25;
+  --ref-mecha-hero-shadow: #095fb428;
+  --ref-mecha-card-shadow: #245c9a14;
+  --ref-mecha-title: #102b49;
+  --ref-mecha-sub: #38526c;
+  --ref-mecha-desc: #466380;
+  --ref-mecha-mini-shell: #eef7ff;
+  --ref-mecha-mini-edge: #91b8d8;
+  --ref-mecha-mini-collar: #dceeff;
+  --ref-mecha-mini-visor: #102e52;
+  --ref-mecha-mini-eye: #74f5ff;
+  --ref-mecha-mini-eye-smile: #72ffeb;
+  --ref-mecha-mini-cap: #247afe;
+  --ref-mecha-mini-cap-brim: #114eaf;
+  --ref-mecha-mini-c0: #1566ec;
+  --ref-mecha-mini-c1: #008e82;
+  --ref-mecha-mini-c2: #2159be;
+  --ref-mecha-mini-ant: #164f92;
+  --ref-mecha-mini-dot: #149bff;
+  --ref-mecha-mini-mic: #123a68;
+  /* 11 角色主色与发光色（索引 0~10，严格对应 team-art.js） */
+  --ref-mecha-r0-blue: #176af4;
+  --ref-mecha-r0-light: #63eeff;
+  --ref-mecha-r1-blue: #086cec;
+  --ref-mecha-r1-light: #61eaff;
+  --ref-mecha-r2-blue: #176092;
+  --ref-mecha-r2-light: #6cf2eb;
+  --ref-mecha-r3-blue: #00a695;
+  --ref-mecha-r3-light: #58ffdc;
+  --ref-mecha-r4-blue: #2665bf;
+  --ref-mecha-r4-light: #78d8ff;
+  --ref-mecha-r5-blue: #0385ba;
+  --ref-mecha-r5-light: #65ffea;
+  --ref-mecha-r6-blue: #de8125;
+  --ref-mecha-r6-light: #ffdf91;
+  --ref-mecha-r7-blue: #036ec1;
+  --ref-mecha-r7-light: #74e7ff;
+  --ref-mecha-r8-blue: #158b9c;
+  --ref-mecha-r8-light: #6cfff2;
+  --ref-mecha-r9-blue: #165bd6;
+  --ref-mecha-r9-light: #a7efff;
+  --ref-mecha-r10-blue: #b86920;
+  --ref-mecha-r10-light: #ffe595;
+
+  /* 身份入口表单（auth.html 冻结稿：说明条、验证码钮、结果圆标、主按钮） */
+  --ref-auth-notice-bg: #edf8ff;
+  --ref-auth-notice-fg: #225887;
+  --ref-auth-action: #1260da;
+  --ref-auth-action-hover-bg: #f2f7ff;
+  --ref-auth-muted: #8191a4;
+  --ref-auth-primary: #1966ef;
+  --ref-auth-primary-hover: #0953d2;
+  --ref-auth-primary-shadow: #135aed22;
+  --ref-auth-badge-bg: #e3faf4;
+  --ref-auth-badge-fg: #038b76;
+  --ref-auth-border: #dbe5f2;
+  --ref-auth-error: #ba433a;
+  --ref-auth-ink: #132b4b;
+  --ref-auth-sub: #5c708a;
+  --ref-auth-placeholder: #8393aa;
+  --ref-auth-tab: #576b85;
+  --ref-auth-tab-active: #145eee;
+  --ref-auth-tabline: #e1eaf3;
+  /* 稿面焦点色 #6fa9ff 在白底上不足 3:1，焦点环加深到仍属同一蓝 */
+  --ref-auth-focus: #4e8eef;
+  --ref-auth-foot: #60718a;
+  --ref-auth-hint: #697c95;
+  --ref-auth-eye: #5a708c;
+  --ref-auth-eye-hover-bg: #eff6ff;
+
+  /* 957 商家端壳层底板 / 画布 / 反馈插画（对齐 merchant-shell.css · feedback.css） */
+  --ref-shell-backdrop-a: #eaf3ff;
+  --ref-shell-backdrop-b: #f4f8fe;
+  --ref-shell-backdrop-c: #eaf9f7;
+  --ref-shell-canvas-border: #dfe9f5;
+  --ref-shell-canvas-shadow: #29568c;
+  --ref-shell-nav-active-a: #ffffff;
+  --ref-shell-nav-active-b: #f9feff;
+  --ref-shell-nav-ring: #d2e4ff;
+  --ref-shell-nav-bar-a: #1c67fa;
+  --ref-shell-nav-bar-b: #04c7b1;
+  --ref-shell-avatar-a: #e6f3ff;
+  --ref-shell-avatar-b: #c7e8ff;
+  --ref-shell-avatar-ring: #cbdef6;
+  --ref-shell-plan-a: #edf4ff;
+  --ref-shell-plan-b: #edfcfa;
+  --ref-shell-rail: #f8fbff;
+  --ref-fb-glow-mint: #d8fff6;
+  --ref-fb-glow-sky: #daedff;
+  --ref-fb-tile-a1: #9dece2;
+  --ref-fb-tile-a2: #65c6fb;
+  --ref-fb-tile-b1: #87b9ff;
+  --ref-fb-tile-b2: #327cfa;
+  --ref-fb-icon-bg-a: #ffffff;
+  --ref-fb-icon-bg-b: #ecf8ff;
+  --ref-fb-caps-bg: #edf5ff;
+  --ref-fb-caps-border: #d7e7fb;
+  --ref-fb-skeleton-a: #edf3fa;
+  --ref-fb-skeleton-b: #f9fcff;
+
+  /* 957 工作台首屏 / 对话流 / A2UI 表面（对齐 workbench.html · chat.css） */
+  --ref-wb-cobalt-0: #b3edff;
+  --ref-wb-cobalt-1: #559dff;
+  --ref-wb-cobalt-2: #1252cb;
+  --ref-wb-jade-0: #a4fff0;
+  --ref-wb-jade-1: #24dbc3;
+  --ref-wb-jade-2: #008c9b;
+  --ref-wb-shell-0: #ffffff;
+  --ref-wb-shell-1: #eef8ff;
+  --ref-wb-shell-2: #92b9ed;
+  --ref-wb-sun: #ffb432;
+  --ref-wb-horn: #1452b3;
+  --ref-wb-horn-edge: #86caff;
+  --ref-wb-line-ice: #b2eaff;
+  --ref-wb-line-sky: #aed6ff;
+  --ref-wb-line-mist: #a1dcff;
+  --ref-wb-floor: #bdece9;
+  --ref-wb-ink-soft: #06548a;
+  --ref-wb-line-soft: #6da5ed;
+  --ref-wb-line-paper: #bddaff;
+  --ref-wb-line-mint: #defffc;
+  --ref-wb-wash-blue: #e9f3ff;
+  --ref-wb-wash-mint: #dbf9f5;
+  --ref-wb-wash-sky: #e2f5ff;
+  --ref-wb-ink-mint: #008e83;
+  --ref-wb-ink-sky: #066dba;
+  --ref-wb-mark: #1a304e;
+  --ref-wb-glow-mint: #a0f4e58c;
+  --ref-wb-glow-sky: #a2d1ff90;
+  --ref-wb-orbit: #98daed;
+  --ref-wb-orbit-ring: #b9e6ff25;
+  --ref-wb-orbit-mint: #16cdb8;
+  --ref-wb-orbit-blue: #539aff;
+  --ref-wb-mecha-shadow: #1364a51f;
+  --ref-wb-composer-a: #8bb6ff;
+  --ref-wb-composer-b: #b8d5ff;
+  --ref-wb-composer-c: #66dbc9;
+  --ref-wb-composer-focus: #d6eaff;
+  --ref-wb-composer-halo: #dfedff70;
+  --ref-wb-composer-shadow: #186cf012;
+  --ref-wb-bubble-a: #eff5ff;
+  --ref-wb-bubble-b: #e9f3ff;
+  --ref-wb-bubble-ink: #15335a;
+  --ref-wb-sender-a: #e5f3ff;
+  --ref-wb-sender-b: #d3e6ff;
+  --ref-wb-sender-c: #cbf2f3;
+  --ref-wb-sender-ink: #1759bc;
+  --ref-wb-stage-glow: #e9f6ffd9;
+  --ref-wb-surface-a: #f2f8ff;
+  --ref-wb-surface-b: #f8fbff;
+  --ref-wb-surface-line: #e3eaf2;
+  --ref-wb-done: #eafaf6;
+  --ref-wb-quote-a: #f0f7ff;
+  --ref-wb-quote-b: #f8fbff;
+  --ref-wb-quote-bar: #82b6fa;
+  --ref-wb-quote-ink: #45607e;
+  --ref-wb-sheet-head: #f3f7fc;
+  --ref-wb-sheet-line: #e7eef6;
+  --ref-wb-sheet-hover: #f3fbfb;
+  --ref-wb-code-bg: #eff5fd;
+  --ref-wb-code-ink: #1858a8;
+  --ref-wb-snippet-bar: #eef4fb;
+  --ref-wb-snippet-bg: #f8fbff;
+  --ref-wb-snippet-ink: #163b60;
+  --ref-wb-strong: #102d55;
+  --ref-wb-resume-bg: #fff8ed;
+  --ref-wb-resume-ink: #8a5518;
+  --ref-wb-rail-active: #e3efff;
+  --ref-wb-rail-active-ink: #155cd5;
+  --ref-wb-new-border: #c8dcff;
+  --ref-wb-tool-ink: #50627a;
+  --ref-wb-tool-hover: #125de1;
+  --ref-wb-tool-hover-bg: #ebf3ff;
+  --ref-wb-placeholder: #718199;
+  --ref-wb-heading: #112947;
+  --ref-wb-marker: #236bdd;
 }
 
 /* ② 语义层（沿用 998 既有名称，只改值，业务代码零改名） */
@@ -138,6 +379,31 @@
   --color-outline: var(--ref-gray-300);
   --color-control-outline: var(--ref-gray-350);
   --color-focus: var(--ref-blue-600);
+
+  --color-auth-notice-bg: var(--ref-auth-notice-bg);
+  --color-auth-notice-fg: var(--ref-auth-notice-fg);
+  --color-auth-action: var(--ref-auth-action);
+  --color-auth-action-hover-bg: var(--ref-auth-action-hover-bg);
+  --color-auth-primary: var(--ref-auth-primary);
+  --color-auth-primary-hover: var(--ref-auth-primary-hover);
+  --color-auth-primary-shadow: var(--ref-auth-primary-shadow);
+  --color-auth-badge-bg: var(--ref-auth-badge-bg);
+  --color-auth-badge-fg: var(--ref-auth-badge-fg);
+  --color-auth-border: var(--ref-auth-border);
+  --color-auth-error: var(--ref-auth-error);
+  --color-auth-form-ink: var(--ref-auth-ink);
+  --color-auth-form-sub: var(--ref-auth-sub);
+  --color-auth-placeholder: var(--ref-auth-placeholder);
+  --color-auth-tab: var(--ref-auth-tab);
+  --color-auth-tab-active: var(--ref-auth-tab-active);
+  --color-auth-tabline: var(--ref-auth-tabline);
+  --color-auth-focus: var(--ref-auth-focus);
+  --color-auth-foot: var(--ref-auth-foot);
+  --color-auth-hint: var(--ref-auth-hint);
+  --color-auth-eye: var(--ref-auth-eye);
+  --color-auth-eye-hover-bg: var(--ref-auth-eye-hover-bg);
+  /* 与街景样张的 --color-auth-muted 分开，避免覆盖那套灰蓝 */
+  --color-auth-action-muted: var(--ref-auth-muted);
 
   /* 语义状态色：文字 / 图标用加深后的 fg，浅底用 bg */
   --color-success: var(--ref-hue-green-fg);
@@ -203,6 +469,8 @@
 
   /* 字阶：label/body/section/heading/metric 沿用，新增 Display 三档 */
   --text-label: 12px;
+  --text-auth-note: 13px;
+  --text-auth-title: 25px;
   --text-body: 14px;
   --text-section: 16px;
   --text-heading: 20px;
@@ -211,12 +479,14 @@
   --text-display-md: 32px;
   --text-display-lg: 40px;
 
-  /* 圆角五档 4/6/8/12/16（原 xl=12 / 2xl=16 的用法已迁移为 lg / xl，保持视觉尺寸） */
+  /* 圆角五档 4/6/8/12/16 + 商家端主画布 15px（对齐 merchant-shell.css） */
   --radius-xs: 4px;
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 12px;
   --radius-xl: 16px;
+  --radius-canvas: 15px;
+  --radius-auth: 9px;
 
   /* 三层蓝调轻阴影 + 两种品牌专属阴影 */
   --shadow-xs: 0 0 0 1px rgb(16 32 72 / 4%), 0 1px 3px rgb(16 32 72 / 7%), 0 6px 18px -3px rgb(16 32 72 / 12%), inset 0 1px 0 rgb(255 255 255 / 90%);
@@ -516,21 +786,580 @@
   border-color: rgb(255 136 0 / 30%);
 }
 
-/* 全局壳层底板：克制冷中性灰底 + 极微弱顶部蓝青天光，避免大面积饱和渐变抢戏 */
+/* 全局商家端壳层底板：957 冻结原型唯一主题（冰蓝到薄荷青轻渐变） */
 @utility bg-app-backdrop {
-  background-color: var(--color-canvas);
-  background-image:
-    radial-gradient(960px 420px at 0% 0%, rgb(26 102 255 / 5%), transparent 65%),
-    radial-gradient(880px 380px at 100% 0%, rgb(0 214 185 / 4%), transparent 65%);
+  background-color: var(--ref-shell-backdrop-b);
+  background-image: linear-gradient(
+    135deg,
+    var(--ref-shell-backdrop-a) 0%,
+    var(--ref-shell-backdrop-b) 32%,
+    var(--ref-shell-backdrop-c) 100%
+  );
   background-attachment: fixed;
 }
 
-/* 悬浮主画布内部底板：极净工作区白底 + 顶部轻盈科技天光 */
+/* 管理端控制台底板：低装饰冷灰蓝底（对齐 admin.html 原型） */
+@utility bg-admin-backdrop {
+  background-color: #f3f7fc;
+}
+
+/* 悬浮主画布内部底板：纯白画布 + 原型微投影 */
 @utility bg-canvas-stage {
-  background-color: var(--color-workspace);
+  background-color: var(--color-surface);
+  border-color: var(--ref-shell-canvas-border);
+  box-shadow: 0 4px 20px color-mix(in srgb, var(--ref-shell-canvas-shadow) 3%, transparent);
+}
+
+/* 商家端主画布圆角：对齐 merchant-shell.css 的 15px */
+@utility rounded-canvas {
+  border-radius: var(--radius-canvas);
+}
+
+/* 商家端侧栏选中项：白青渐变底 + 细蓝描边 + 左侧 3px 蓝绿竖条（对齐 merchant-shell.css） */
+@utility nav-merchant-active {
+  background-image: linear-gradient(110deg, var(--ref-shell-nav-active-a), var(--ref-shell-nav-active-b));
+  color: var(--color-brand-action);
+  box-shadow: inset 0 0 0 1px var(--ref-shell-nav-ring), 0 3px 9px color-mix(in srgb, var(--ref-shell-canvas-shadow) 4%, transparent);
+  position: relative;
+  &::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 3px;
+    height: 20px;
+    border-radius: 5px;
+    background-image: linear-gradient(var(--ref-shell-nav-bar-a), var(--ref-shell-nav-bar-b));
+  }
+}
+
+/* 原型壳层圆形头像渐变底与账号套餐渐变卡 */
+@utility bg-shell-avatar {
+  background-image: linear-gradient(135deg, var(--ref-shell-avatar-a), var(--ref-shell-avatar-b));
+  box-shadow: 0 0 0 1px var(--ref-shell-avatar-ring);
+}
+
+@utility bg-plan-card {
+  background-image: linear-gradient(115deg, var(--ref-shell-plan-a), var(--ref-shell-plan-b));
+}
+
+/* 总管家左侧历史会话栏浅底（对齐 workbench.html .rail，宽 206px） */
+@utility bg-workbench-rail {
+  background-color: var(--ref-shell-rail);
+}
+
+@utility w-workbench-rail {
+  width: 206px;
+}
+
+@utility workbench-session-active {
+  background-color: var(--ref-wb-rail-active);
+  color: var(--ref-wb-rail-active-ink);
+}
+
+/* 会话轨道副文案：比标题（12px）再轻一档，避免相对时间抢标题 */
+@utility text-workbench-meta {
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 400;
+}
+
+@utility workbench-rail-new {
+  width: 100%;
+  justify-content: center;
+  border-color: var(--ref-wb-new-border);
+  background-color: var(--ref-white);
+  color: var(--color-brand-action);
+  font-weight: 600;
+  border-radius: 9px;
+  box-shadow: none;
+}
+
+/* 首屏空态：径向高光舞台 + 三机甲对视（总管家居中） */
+@utility workbench-home-stage {
+  background-color: var(--ref-white);
+  background-image: radial-gradient(ellipse at 50% 32%, var(--ref-wb-stage-glow), transparent 54%);
+}
+
+@utility workbench-home-column {
+  container-type: inline-size;
+}
+
+@utility workbench-hero-art {
+  position: relative;
+  width: 256px;
+  height: 125px;
+  margin: 0 auto 10px;
+  &::before {
+    content: "";
+    position: absolute;
+    inset: -7% -5%;
+    pointer-events: none;
+    background:
+      radial-gradient(ellipse 39% 33% at 62% 60%, var(--ref-wb-glow-mint), transparent),
+      radial-gradient(ellipse 35% 37% at 39% 61%, var(--ref-wb-glow-sky), transparent);
+  }
+}
+
+@utility workbench-hero-orbit {
+  position: absolute;
+  inset: 54% 9% 10%;
+  border: 1px solid var(--ref-wb-orbit);
+  /* 50% 随宽扁盒拉成椭圆；9999px 会收成胶囊 */
+  border-radius: 50%;
+  transform: rotate(-9deg);
+  box-shadow: 0 0 0 9px var(--ref-wb-orbit-ring);
+  &::before,
+  &::after {
+    content: "";
+    position: absolute;
+    width: 7px;
+    height: 7px;
+    border-radius: 9999px;
+  }
+  &::before {
+    left: 8%;
+    top: 70%;
+    background: var(--ref-wb-orbit-blue);
+  }
+  &::after {
+    right: 4%;
+    top: 24%;
+    background: var(--ref-wb-orbit-mint);
+  }
+}
+
+@utility workbench-mecha-stage {
+  width: 124px;
+  height: 124px;
+}
+
+@utility workbench-mecha-wing {
+  width: 72px;
+  height: 72px;
+}
+
+@utility workbench-mecha-chat {
+  width: 33px;
+  height: 33px;
+}
+
+@utility workbench-mecha-center {
+  position: absolute;
+  left: 66px;
+  bottom: 0;
+  z-index: 2;
+  filter: drop-shadow(0 6px 7px var(--ref-wb-mecha-shadow));
+}
+
+@utility workbench-mecha-left {
+  position: absolute;
+  left: 12px;
+  bottom: 19px;
+  z-index: 1;
+  filter: drop-shadow(0 6px 7px var(--ref-wb-mecha-shadow));
+}
+
+@utility workbench-mecha-right {
+  position: absolute;
+  right: 12px;
+  bottom: 19px;
+  z-index: 1;
+  filter: drop-shadow(0 6px 7px var(--ref-wb-mecha-shadow));
+}
+
+@utility text-workbench-strong {
+  color: var(--ref-wb-strong);
+}
+
+@utility text-workbench-code {
+  color: var(--ref-wb-code-ink);
+  background: var(--ref-wb-code-bg);
+}
+
+@utility text-workbench-link {
+  color: var(--color-brand-action);
+}
+
+@utility text-workbench-greeting {
+  font-size: 26px;
+  line-height: 1.35;
+  letter-spacing: -0.7px;
+  font-weight: 650;
+  color: var(--ref-wb-mark);
+}
+
+@utility workbench-starter-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+
+@utility workbench-starter {
+  --starter-wash: var(--ref-wb-wash-blue);
+  --starter-ink: var(--color-brand);
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 11px;
+  width: 100%;
+  padding: 12px 0;
+  border: 0;
+  border-radius: 24px;
+  background: transparent;
+  text-align: left;
+  color: var(--color-content-muted);
+  font-size: 14px;
+  line-height: 1.6;
+  cursor: pointer;
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: 22px;
+    background: radial-gradient(ellipse 44% 67% at 25% 56%, var(--starter-wash), transparent);
+  }
+  &:hover::before,
+  &:focus-visible::before {
+    background: linear-gradient(110deg, var(--starter-wash), var(--ref-white));
+  }
+  &:hover .workbench-starter-mark,
+  &:focus-visible .workbench-starter-mark {
+    color: var(--starter-ink);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    & svg {
+      transition: transform 0.23s ease-out;
+    }
+    &:hover svg,
+    &:focus-visible svg {
+      transform: translateY(-4px) rotate(-6deg);
+    }
+  }
+}
+
+@utility workbench-starter-mint {
+  --starter-wash: var(--ref-wb-wash-mint);
+  --starter-ink: var(--ref-wb-ink-mint);
+}
+
+@utility workbench-starter-sky {
+  --starter-wash: var(--ref-wb-wash-sky);
+  --starter-ink: var(--ref-wb-ink-sky);
+}
+
+@utility workbench-starter-art {
+  width: clamp(48px, 8.8cqw, 66px);
+  height: auto;
+  flex: none;
+  filter: drop-shadow(0 6px 5px var(--ref-wb-mecha-shadow));
+}
+
+@utility workbench-starter-mark {
+  display: block;
+  position: relative;
+  width: fit-content;
+  z-index: 0;
+  color: var(--ref-wb-mark);
+  font-weight: 600;
+  &::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    bottom: 1px;
+    left: -2px;
+    right: 4px;
+    height: 6px;
+    border-radius: 70% 20% 60% 30%;
+    background: var(--starter-ink, var(--color-brand));
+    opacity: 0.14;
+    transform: rotate(-2deg);
+  }
+}
+
+@container (max-width: 620px) {
+  .workbench-starter-grid {
+    grid-template-columns: 1fr;
+    gap: 1px;
+  }
+  .workbench-starter {
+    justify-content: flex-start;
+    gap: 12px;
+    padding: 4px 12px;
+  }
+  .workbench-starter-art {
+    width: 46px;
+  }
+  .workbench-starter-mark {
+    display: inline-block;
+  }
+  .workbench-starter::before {
+    background: radial-gradient(ellipse 52px 28px at 35px 50%, var(--starter-wash), transparent);
+  }
+}
+
+@container (min-width: 435px) and (max-width: 620px) {
+  .workbench-starter-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .workbench-starter {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 3px;
+    padding: 6px 0;
+    font-size: 13px;
+  }
+  .workbench-starter-mark {
+    display: block;
+    margin-inline: auto;
+  }
+  .workbench-starter::before {
+    background: radial-gradient(ellipse 49px 34px at 50% 33px, var(--starter-wash), transparent);
+  }
+}
+
+/* 输入条工具行：13px 灰字、8px 圆角，发送钮单独实心蓝 */
+@utility workbench-composer-tools {
+  margin-top: 9px;
+  gap: 3px;
+  color: var(--ref-wb-tool-ink);
+  & button {
+    height: auto;
+    min-height: 0;
+    border-radius: 8px;
+    padding: 6px 8px;
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 1.2;
+    color: inherit;
+  }
+  /* 压过 Button ghost 的 enabled:hover 白底和阴影，对齐稿 button:hover */
+  & button:hover:enabled,
+  & button[aria-pressed='true'] {
+    color: var(--ref-wb-tool-hover);
+    background-color: var(--ref-wb-tool-hover-bg);
+    border-color: transparent;
+    box-shadow: none;
+  }
+}
+
+@utility workbench-composer-input {
+  padding: 2px 4px;
+  font-size: 15px;
+  line-height: 1.6;
+  &::placeholder {
+    color: var(--ref-wb-placeholder);
+  }
+}
+
+@utility workbench-composer {
+  border: 1.5px solid transparent;
+  border-radius: 18px;
+  background:
+    linear-gradient(var(--color-surface), var(--color-surface)) padding-box,
+    linear-gradient(110deg, var(--ref-wb-composer-a), var(--ref-wb-composer-b) 52%, var(--ref-wb-composer-c)) border-box;
+  box-shadow:
+    0 8px 26px var(--ref-wb-composer-shadow),
+    0 0 0 4px var(--ref-wb-composer-halo);
+  &:focus-within {
+    box-shadow:
+      0 0 0 4px var(--ref-wb-composer-focus),
+      0 8px 28px var(--ref-wb-composer-shadow);
+  }
+}
+
+@utility workbench-send {
+  && {
+    width: 36px;
+    height: 36px;
+    min-height: 0;
+    padding: 0;
+    border-radius: 11px;
+    background-color: var(--ref-blue-600);
+    color: var(--ref-white);
+    box-shadow: none;
+  }
+  &&:hover:not(:disabled) {
+    background-color: var(--ref-blue-700);
+  }
+}
+
+@utility workbench-user-bubble {
+  background-image: linear-gradient(115deg, var(--ref-wb-bubble-a), var(--ref-wb-bubble-b));
+  border-radius: 16px 5px 16px 16px;
+  color: var(--ref-wb-bubble-ink);
+}
+
+@utility workbench-sender {
+  position: absolute;
+  top: 6px;
+  right: -43px;
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border: 1px solid var(--ref-white);
+  border-radius: 9999px;
+  background-image: linear-gradient(140deg, var(--ref-wb-sender-a), var(--ref-wb-sender-b) 68%, var(--ref-wb-sender-c));
+  box-shadow: 0 0 0 1px var(--ref-shell-avatar-ring), 0 2px 5px var(--ref-wb-mecha-shadow);
+  color: var(--ref-wb-sender-ink);
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 1;
+  user-select: none;
+}
+
+@utility workbench-surface {
+  max-width: 560px;
+  border: 1px solid var(--ref-wb-surface-line);
+  border-radius: 14px;
+  background-image: linear-gradient(170deg, var(--ref-wb-surface-a) 0%, var(--ref-wb-surface-b) 42%, var(--ref-white) 94%);
+  font-variant-numeric: tabular-nums;
+}
+
+@utility workbench-surface-done {
+  border-color: transparent;
+  background-image: linear-gradient(95deg, var(--ref-wb-done), transparent);
+}
+
+@utility workbench-md-list {
+  & ::marker {
+    font-weight: 600;
+    color: var(--ref-wb-marker);
+  }
+}
+
+@utility workbench-md-quote {
+  border-left: 3px solid var(--ref-wb-quote-bar);
+  border-radius: 0 9px 9px 0;
+  background-image: linear-gradient(100deg, var(--ref-wb-quote-a), var(--ref-wb-quote-b));
+  color: var(--ref-wb-quote-ink);
+}
+
+@utility workbench-md-sheet {
+  overflow: auto;
+  border: 1px solid var(--ref-wb-sheet-line);
+  border-radius: 11px;
+  scrollbar-width: thin;
+}
+
+@utility workbench-stream-caret {
+  display: inline-block;
+  width: 5px;
+  height: 15px;
+  margin-left: 2px;
+  border-radius: 2px;
+  background: var(--color-brand);
+  vertical-align: middle;
+}
+
+@utility workbench-resume {
+  color: var(--ref-wb-resume-ink);
+  background: var(--ref-wb-resume-bg);
+  border-radius: 9px;
+}
+
+@utility workbench-credit-track {
+  height: 7px;
+  border-radius: 6px;
+  background: repeating-linear-gradient(-50deg, var(--ref-wb-sheet-line) 0 3px, var(--ref-wb-sheet-head) 3px 6px);
+}
+
+@utility workbench-credit-fill {
+  height: 100%;
+  border-radius: 6px;
+  background-image: linear-gradient(90deg, var(--color-brand), var(--color-accent));
+}
+
+/* 通用状态插画舞台：双斜方块 + 径向光晕（对齐 feedback.css .fbArt） */
+@utility feedback-art-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 150px;
+  height: 90px;
   background-image:
-    radial-gradient(900px 360px at 50% -120px, rgb(26 102 255 / 5%), transparent 70%),
-    radial-gradient(640px 280px at 90% -80px, rgb(0 214 185 / 4%), transparent 70%);
+    radial-gradient(ellipse at 60% 60%, var(--ref-fb-glow-mint), transparent 62%),
+    radial-gradient(ellipse at 35% 50%, var(--ref-fb-glow-sky), transparent 68%);
+}
+
+@utility feedback-art-tile-a {
+  position: absolute;
+  width: 57px;
+  height: 57px;
+  border-radius: 16px;
+  background-image: linear-gradient(130deg, var(--ref-fb-tile-a1), var(--ref-fb-tile-a2));
+  transform: rotate(19deg) translate(10px, -3px);
+}
+
+@utility feedback-art-tile-b {
+  position: absolute;
+  width: 57px;
+  height: 57px;
+  border-radius: 16px;
+  background-image: linear-gradient(125deg, var(--ref-fb-tile-b1), var(--ref-fb-tile-b2));
+  transform: rotate(-18deg) translate(-9px, -3px);
+}
+
+@utility feedback-art-icon {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  border-radius: 17px;
+  border: 2px solid var(--ref-white);
+  background-image: linear-gradient(135deg, var(--ref-fb-icon-bg-a), var(--ref-fb-icon-bg-b));
+  box-shadow: 0 6px 15px color-mix(in srgb, var(--ref-shell-canvas-shadow) 8%, transparent);
+  color: var(--color-brand-action);
+}
+
+@utility feedback-art-icon-ok {
+  color: var(--ref-hue-turquoise-fg);
+}
+
+@utility feedback-art-icon-err {
+  color: var(--ref-danger-solid);
+}
+
+/* 能力预告胶囊（对齐 feedback.css .fbCaps） */
+@utility feedback-cap-chip {
+  font-size: var(--text-label);
+  color: var(--color-brand-strong);
+  background-color: var(--ref-fb-caps-bg);
+  border: 1px solid var(--ref-fb-caps-border);
+  border-radius: 9999px;
+  padding: 3px 11px;
+}
+
+/* 列表骨架扫光条（对齐 feedback.css .fbSkeleton） */
+@utility feedback-skeleton-bar {
+  height: 12px;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(
+      100deg,
+      var(--ref-fb-skeleton-a) 30%,
+      var(--ref-fb-skeleton-b),
+      var(--ref-fb-skeleton-a) 70%
+    )
+    0 0 / 250% 100%;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: fb-skeleton-load 1.7s linear infinite;
+  }
+}
+
+@keyframes fb-skeleton-load {
+  to {
+    background-position: -170% 0;
+  }
 }
 
 /* 精密点阵科技肌理：用于状态页与科技空态的局部装饰层 */
@@ -632,129 +1461,4 @@
       animation-iteration-count: 1 !important;
     }
   }
-}
-
-/* ═══ 可切换浅色外观主题（保留 A / C / D / E / F 供长期体验与决策） ═══ */
-
-/* 方案 A：极净瓷白 + 冰蓝通透 */
-:root[data-ls-theme="ice"] {
-  --color-canvas: #edf2fa;
-  --color-workspace: #ffffff;
-  --color-surface-subtle: #f5f8fc;
-  --color-surface-hover: #eaf0fa;
-  --color-hairline: #e5ecf5;
-  --color-outline: #d4dfee;
-}
-:root[data-ls-theme="ice"] .bg-app-backdrop {
-  background-color: #edf2fa;
-  background-image:
-    radial-gradient(960px 440px at 0% 0%, rgb(26 102 255 / 9%), transparent 65%),
-    radial-gradient(880px 400px at 100% 0%, rgb(0 214 185 / 7%), transparent 65%);
-}
-:root[data-ls-theme="ice"] .bg-canvas-stage {
-  background-color: #ffffff;
-  background-image:
-    radial-gradient(900px 320px at 50% -140px, rgb(26 102 255 / 6%), transparent 70%),
-    radial-gradient(640px 260px at 90% -100px, rgb(0 214 185 / 5%), transparent 70%);
-}
-
-/* 方案 C：轻暖米白 + 温润纸感 */
-:root[data-ls-theme="warm"] {
-  --color-canvas: #f4f2ed;
-  --color-workspace: #fdfcfa;
-  --color-surface-subtle: #f7f5f0;
-  --color-surface-hover: #ece8e0;
-  --color-hairline: #e7e2d9;
-  --color-outline: #d8d1c5;
-}
-:root[data-ls-theme="warm"] .bg-app-backdrop {
-  background-color: #f4f2ed;
-  background-image:
-    radial-gradient(960px 420px at 0% 0%, rgb(26 102 255 / 4%), transparent 65%),
-    radial-gradient(880px 380px at 100% 0%, rgb(255 170 60 / 6%), transparent 65%);
-}
-:root[data-ls-theme="warm"] .bg-canvas-stage {
-  background-color: #fdfcfa;
-  background-image: none;
-}
-
-/* 方案 D：极致纯白（Vercel / Linear / OpenAI 极简无底色流） */
-:root[data-ls-theme="pure"] {
-  --color-canvas: #ffffff;
-  --color-workspace: #ffffff;
-  --color-surface: #ffffff;
-  --color-surface-subtle: #f8fafc;
-  --color-surface-hover: #f1f5f9;
-  --color-content: #0f172a;
-  --color-content-muted: #475569;
-  --color-content-subtle: #64748b;
-  --color-hairline: #eef1f5;
-  --color-outline: #e2e8f0;
-}
-:root[data-ls-theme="pure"] .bg-app-backdrop,
-:root[data-ls-theme="pure"] .bg-canvas-stage {
-  background-color: #ffffff;
-  background-image: none;
-}
-:root[data-ls-theme="pure"] .bg-canvas-stage {
-  border-color: #eef1f5 !important;
-  box-shadow: none !important;
-  border-radius: 0 !important;
-  margin: 0 !important;
-  border-top-width: 1px !important;
-  border-left-width: 1px !important;
-  border-right-width: 0 !important;
-  border-bottom-width: 0 !important;
-}
-
-/* 方案 E：青蓝极光（明亮通透 AI-Native 玻璃壳层 + 纯白悬浮画布） */
-:root[data-ls-theme="aurora"] {
-  --color-canvas: #eef5ff;
-  --color-workspace: #ffffff;
-  --color-surface: #ffffff;
-  --color-surface-subtle: #f4f9ff;
-  --color-surface-hover: #e7f1ff;
-  --color-content: #0f1b33;
-  --color-content-muted: #4b5d7a;
-  --color-content-subtle: #6f809c;
-  --color-hairline: #e4eefb;
-  --color-outline: #cfe0f7;
-}
-:root[data-ls-theme="aurora"] .bg-app-backdrop {
-  background-color: #eef5ff;
-  background-image:
-    radial-gradient(920px 520px at 0% 0%, rgb(26 102 255 / 16%), transparent 62%),
-    radial-gradient(860px 480px at 100% 0%, rgb(0 214 185 / 16%), transparent 60%),
-    radial-gradient(760px 480px at 18% 100%, rgb(20 192 255 / 12%), transparent 65%);
-}
-:root[data-ls-theme="aurora"] .bg-canvas-stage {
-  background-color: #ffffff;
-  background-image: none;
-  box-shadow: 0 4px 24px -4px rgb(16 42 96 / 10%), 0 0 0 1px rgb(26 102 255 / 8%) !important;
-}
-
-/* 方案 F：云白锐利（极浅云白侧栏 + 绝对纯白画布 + 曜石黑高对比） */
-:root[data-ls-theme="crisp"] {
-  --color-canvas: #fafbfd;
-  --color-workspace: #ffffff;
-  --color-surface: #ffffff;
-  --color-surface-subtle: #fafbfd;
-  --color-surface-hover: #f1f5f9;
-  --color-content: #111827;
-  --color-content-muted: #4b5563;
-  --color-content-subtle: #6b7280;
-  --color-hairline: #edf0f5;
-  --color-outline: #dde3ec;
-}
-:root[data-ls-theme="crisp"] .bg-app-backdrop {
-  background-color: #fafbfd;
-  background-image: linear-gradient(180deg, #fafbfd 0%, #f6f8fc 100%);
-}
-:root[data-ls-theme="crisp"] .bg-canvas-stage {
-  background-color: #ffffff;
-  background-image: none;
-  box-shadow: 0 1px 3px rgb(15 23 42 / 5%), 0 8px 24px -8px rgb(15 23 42 / 7%) !important;
-}
-:root[data-ls-theme="crisp"] thead tr {
-  background-color: #ffffff;
 }

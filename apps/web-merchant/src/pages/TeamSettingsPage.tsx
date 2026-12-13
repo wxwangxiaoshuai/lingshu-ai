@@ -8,7 +8,7 @@ import {
   USER_ROLE_LABELS,
   type MerchantSubRole,
 } from '@lingshu/shared/enums';
-import { Drawer, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, EmptyState, Button, FormField, InlineCallout, Card, LightTable, Modal, PageSkeleton, PhoneInput, SelectInput, StatusBadge, TextInput, UnderlineTabs, toast, Text, Surface } from '@lingshu/ui';
+import { Drawer, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, EmptyState, Button, FormField, InlineCallout, Card, LightTable, Modal, PageSkeleton, PhoneInput, SegmentedControl, SelectInput, StatusBadge, TextInput, UnderlineTabs, toast, Text, Surface } from '@lingshu/ui';
 import {
   MerchantApiError,
   merchantTeamApi,
@@ -323,6 +323,7 @@ export function TeamSettingsPage() {
   }
 
   const { items: members, quota, pendingJoinRequestCount } = membersQuery.data;
+  const isMultiStore = activeStores.length > 1;
 
   return (
     <div className="space-y-4">
@@ -462,7 +463,7 @@ export function TeamSettingsPage() {
                   <th scope="col" className="px-5 py-3 font-medium">姓名</th>
                   <th scope="col" className="px-5 py-3 font-medium">手机号</th>
                   <th scope="col" className="px-5 py-3 font-medium">角色</th>
-                  <th scope="col" className="px-5 py-3 font-medium">所属门店</th>
+                  {isMultiStore ? <th scope="col" className="px-5 py-3 font-medium">所属门店</th> : null}
                   <th scope="col" className="px-5 py-3 font-medium">状态</th>
                   <th scope="col" className="px-5 py-3 text-right font-medium">操作</th>
                 </tr>
@@ -478,12 +479,14 @@ export function TeamSettingsPage() {
                     </td>
                     <td className="px-5 font-mono">{m.mobile}</td>
                     <td className="px-5">{m.roleLabel}</td>
-                    <td className="px-5">
-                      <span>{m.storeName ?? '—'}</span>
-                      {m.storeStatus === 'FROZEN' ? (
-                        <Text tone="warning" className="ml-1.5">（已冻结）</Text>
-                      ) : null}
-                    </td>
+                    {isMultiStore ? (
+                      <td className="px-5">
+                        <span>{m.storeName ?? '—'}</span>
+                        {m.storeStatus === 'FROZEN' ? (
+                          <Text tone="warning" className="ml-1.5">（已冻结）</Text>
+                        ) : null}
+                      </td>
+                    ) : null}
                     <td className="px-5">
                       <StatusBadge tone={m.status === 'ACTIVE' ? 'green' : 'gray'}>
                         {m.status === 'ACTIVE' ? '正常' : '已停用'}
@@ -555,24 +558,15 @@ export function TeamSettingsPage() {
       ) : (
         <Card className="overflow-hidden p-0">
           <Surface border="bottom-hairline" className="flex items-center justify-between px-5 py-3.5">
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                variant={requestStatusFilter === 'PENDING' ? 'primary' : 'secondary'}
-                size="sm"
-                onClick={() => setRequestStatusFilter('PENDING')}
-              >
-                待审批
-              </Button>
-              <Button
-                type="button"
-                variant={requestStatusFilter === 'ALL' ? 'primary' : 'secondary'}
-                size="sm"
-                onClick={() => setRequestStatusFilter('ALL')}
-              >
-                全部记录
-              </Button>
-            </div>
+            <SegmentedControl
+              aria-label="筛选加入申请状态"
+              value={requestStatusFilter}
+              onValueChange={(v) => setRequestStatusFilter(v as 'PENDING' | 'ALL')}
+              options={[
+                { value: 'PENDING', label: '待审批' },
+                { value: 'ALL', label: '全部记录' },
+              ]}
+            />
           </Surface>
 
           {joinRequestsQuery.isPending ? (
@@ -603,7 +597,7 @@ export function TeamSettingsPage() {
                   <th scope="col" className="px-5 py-3 font-medium">申请人</th>
                   <th scope="col" className="px-5 py-3 font-medium">手机号</th>
                   <th scope="col" className="px-5 py-3 font-medium">申请角色</th>
-                  <th scope="col" className="px-5 py-3 font-medium">所属门店</th>
+                  {isMultiStore ? <th scope="col" className="px-5 py-3 font-medium">所属门店</th> : null}
                   <th scope="col" className="px-5 py-3 font-medium">提交时间</th>
                   <th scope="col" className="px-5 py-3 font-medium">状态</th>
                   <th scope="col" className="px-5 py-3 text-right font-medium">操作</th>
@@ -615,7 +609,7 @@ export function TeamSettingsPage() {
                     <td className="px-5 font-medium">{req.displayName}</td>
                     <td className="px-5 font-mono">{req.mobile}</td>
                     <td className="px-5">{req.roleLabel}</td>
-                    <td className="px-5">{req.storeName}</td>
+                    {isMultiStore ? <td className="px-5">{req.storeName}</td> : null}
                     <td className="px-5 font-mono">{formatDateTime(req.createdAt)}</td>
                     <td className="px-5">
                       <StatusBadge

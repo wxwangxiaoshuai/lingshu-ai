@@ -115,7 +115,7 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
   });
 
   it('P1-03 & AC-03: API 返回 500/401/403 时渲染对应 ErrorPage 且按钮语义与行为一致', async () => {
-    // 500 失败后点击「重新加载」重新请求并恢复数据
+    // 500 失败后点击「重试」重新请求并恢复数据
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(mockJsonResponse({ ok: false, error: { message: '上游故障' } }, 500))
@@ -130,9 +130,9 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
 
     renderAdminApp('/overview');
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: '500 服务器内部错误' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: '暂时无法连接服务' })).toBeTruthy();
     });
-    fireEvent.click(screen.getByRole('button', { name: '重新加载' }));
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
     await waitFor(() => {
       expect(screen.getByText('9')).toBeTruthy();
     });
@@ -149,7 +149,7 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: '登录管理控制台' })).toBeTruthy();
     });
-    expect(screen.queryByRole('heading', { name: '401 未登录' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: '登录已失效' })).toBeNull();
     expect(warnSpy).toHaveBeenCalledWith('未登录', { id: 'admin-session-expired' });
     cleanup();
 
@@ -160,7 +160,7 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
       .mockResolvedValueOnce(mockJsonResponse({ ok: false, error: { code: 'AUTH_FORBIDDEN', message: '无权限' } }, 403));
     renderAdminApp('/tenants');
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: '403 无访问权限' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: '你暂时没有访问权限' })).toBeTruthy();
     });
     expect(screen.queryByRole('heading', { name: '登录管理控制台' })).toBeNull();
     expect(warnSpy).not.toHaveBeenCalled();
@@ -170,11 +170,11 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
   it('AC-02 & AC-03 & P2-01: 未上线路由 ComingSoon、未知路由 404、未登录自动跳转登录页、加载骨架与错误归类', async () => {
     renderAdminApp('/sessions');
     expect(screen.getByRole('heading', { level: 2, name: '会话回放即将上线' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '返回系统概览' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '返回 系统概览' })).toBeTruthy();
     cleanup();
 
     renderAdminApp('/non-existent-admin-route');
-    expect(screen.getByRole('heading', { name: '404 页面未找到' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '找不到这个页面' })).toBeTruthy();
     cleanup();
 
     renderAdminApp('/overview', { status: 'unauthenticated', user: null });

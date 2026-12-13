@@ -16,6 +16,7 @@ import {
   Button,
   DataTable,
   EmptyState,
+  MasterDetailLayout,
   Pagination,
   SelectInput,
   StatusBadge,
@@ -246,8 +247,13 @@ export function PlatformDictionariesTab() {
   ];
 
   return (
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-[280px_minmax(0,1fr)]">
-      <Surface tone="plain" border="hairline" radius="lg" padding="md" className="space-y-3">
+    <>
+      <MasterDetailLayout
+        masterWidth="md"
+        masterAriaLabel="三层词库目录"
+        detailAriaLabel="词条管理工作区"
+        master={
+          <Surface tone="plain" border="hairline" radius="lg" padding="md" className="space-y-3">
         <div className="flex items-center justify-between gap-2">
           <SelectInput
             aria-label="按词库层级筛选"
@@ -331,7 +337,8 @@ export function PlatformDictionariesTab() {
           )}
         </div>
       </Surface>
-
+        }
+        detail={
       <div className="min-w-0 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -435,6 +442,8 @@ export function PlatformDictionariesTab() {
           </>
         )}
       </div>
+        }
+      />
 
       <PlatformDictModal
         open={dictModalOpen}
@@ -473,6 +482,6 @@ export function PlatformDictionariesTab() {
         tone="danger"
         onConfirm={handleDeleteEntry}
       />
-    </div>
+    </>
   );
 }

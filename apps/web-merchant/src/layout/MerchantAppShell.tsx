@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router';
-import { Bell, HelpCircle } from 'lucide-react';
+import { Bell, ChevronRight, HelpCircle } from 'lucide-react';
 import {
   AppShell,
   AuthRedirectingView,
   BrandMark,
   Button,
   CommandPalette,
+  Divider,
+  Icon,
   Popover,
+  Surface,
   Text,
   TopBanner,
   type AppShellNavGroup,
@@ -19,18 +22,13 @@ import { EnterpriseAdvisorModal } from '../pages/billing/EnterpriseAdvisorModal'
 import { MERCHANT_PRIMARY_ROUTES } from '../router/routes';
 import { useMerchantSession } from '../session/merchant-session';
 import { buildMerchantNav } from './merchant-nav';
+import { MerchantTopbarSlotProvider } from './merchant-topbar-context';
 import { StoreSwitcher } from './StoreSwitcher';
 import { resolveMerchantTopBanner } from './subscription-banner';
 import { UserMenu } from './UserMenu';
 
-/** 顶栏图标的说明面板：写清现状和下一步，避免一点就消失的提示 */
-function ShellNoticeButton(props: {
-  label: string;
-  icon: ReactNode;
-  title: string;
-  body: string;
-  action?: { label: string; onSelect: () => void };
-}) {
+/** 顶栏通知弹层：对齐 merchant-shell.js 居中图标空态 + 跳转审批中心 */
+function ShellNotificationPopover(props: { canOpenApprovals: boolean; onOpenApprovals: () => void }) {
   const [open, setOpen] = useState(false);
   return (
     <Popover
@@ -38,27 +36,79 @@ function ShellNoticeButton(props: {
       onOpenChange={setOpen}
       align="end"
       side="bottom"
-      contentClassName="w-80"
+      contentClassName="w-72 p-2.5"
       trigger={
-        <Button type="button" variant="ghost" size="icon" aria-label={props.label}>
-          {props.icon}
+        <Button type="button" variant="ghost" size="icon" aria-label="消息通知">
+          <Bell className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
         </Button>
       }
     >
-      <div className="space-y-2 p-1">
-        <Text as="p" weight="semibold">{props.title}</Text>
-        <Text as="p" size="label" tone="muted">{props.body}</Text>
-        {props.action ? (
+      <div className="space-y-2">
+        <Text as="div" weight="semibold" className="px-2 py-1">消息通知</Text>
+        <div className="flex flex-col items-center gap-1.5 py-4 text-center">
+          <Surface tone="selected" radius="full" className="flex size-11 items-center justify-center">
+            <Icon tone="brand"><Bell className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" /></Icon>
+          </Surface>
+          <Text as="div" weight="semibold">暂无新消息</Text>
+          <Text as="div" size="label" tone="muted">待确认的经营操作可在审批中心查看</Text>
+        </div>
+        {props.canOpenApprovals ? (
+          <>
+            <Divider />
+            <Button
+              type="button"
+              variant="text"
+              size="sm"
+              className="h-auto w-full justify-between px-2.5 py-2"
+              onClick={() => {
+                setOpen(false);
+                props.onOpenApprovals();
+              }}
+            >
+              <span>审批中心</span>
+              <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+            </Button>
+          </>
+        ) : null}
+      </div>
+    </Popover>
+  );
+}
+
+/** 顶栏帮助弹层：对齐 merchant-shell.js 简短引导 + 跳转总管家 */
+function ShellHelpPopover(props: { canOpenWorkbench: boolean; onOpenWorkbench: () => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover
+      open={open}
+      onOpenChange={setOpen}
+      align="end"
+      side="bottom"
+      contentClassName="w-72 p-2.5"
+      trigger={
+        <Button type="button" variant="ghost" size="icon" aria-label="使用帮助">
+          <HelpCircle className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
+        </Button>
+      }
+    >
+      <div className="space-y-2">
+        <Text as="div" weight="semibold" className="px-2 py-1">使用帮助</Text>
+        <Text as="p" size="label" tone="muted" className="px-2 leading-relaxed">
+          按 Ctrl K 搜索功能，或在总管家里说出经营目标。点击标题旁的历史图标可找回对话。
+        </Text>
+        {props.canOpenWorkbench ? (
           <Button
             type="button"
-            variant="primary"
+            variant="text"
             size="sm"
+            className="h-auto w-full justify-between px-2.5 py-2"
             onClick={() => {
               setOpen(false);
-              props.action?.onSelect();
+              props.onOpenWorkbench();
             }}
           >
-            {props.action.label}
+            <span>AI 经营总管家</span>
+            <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
           </Button>
         ) : null}
       </div>
@@ -73,6 +123,8 @@ export function MerchantAppShell() {
   const [trialBannerDismissed, setTrialBannerDismissed] = useState(false);
   const [advisorOpen, setAdvisorOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
+  const [topbarSlot, setTopbarSlot] = useState<ReactNode | null>(null);
+  const topbarSlotCtx = useMemo(() => ({ setSlot: setTopbarSlot }), []);
 
   const resolvedBanner = useMemo(() => {
     if (status !== 'authenticated') return null;
@@ -148,39 +200,27 @@ export function MerchantAppShell() {
 
   const brand = (
     <Link to="/workbench" aria-label="灵枢 AI 首页" className="flex items-center gap-2">
-      <BrandMark size={28} title="" />
-      <Text weight="semibold">灵枢 AI</Text>
+      <BrandMark size={26} title="" />
+      <Text size="section" weight="semibold" className="whitespace-nowrap">灵枢 AI</Text>
     </Link>
   );
 
+  const isSettingsRoute = location.pathname.startsWith('/settings');
+  const defaultWhereLabel = isSettingsRoute ? '企业设置' : '商家工作台';
+  const topbarLeading = topbarSlot ?? (
+    <Text weight="semibold" className="whitespace-nowrap">{defaultWhereLabel}</Text>
+  );
+
   const topbarTrailing = (
-    <div className="flex items-center gap-1.5">
+    <div className="flex items-center gap-1">
       <StoreSwitcher />
-      <ShellNoticeButton
-        label="消息通知"
-        icon={<Bell className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
-        title="消息通知"
-        body={
-          canOpenApprovals
-            ? '任务完成和账户提醒会汇总在这里。需要你确认的经营动作，请到审批中心处理。'
-            : '任务完成和账户提醒会汇总在这里。当前还没有新的站内消息。'
-        }
-        action={
-          canOpenApprovals
-            ? { label: '前往审批中心', onSelect: () => void navigate('/approvals') }
-            : undefined
-        }
+      <ShellNotificationPopover
+        canOpenApprovals={canOpenApprovals}
+        onOpenApprovals={() => void navigate('/approvals')}
       />
-      <ShellNoticeButton
-        label="帮助中心"
-        icon={<HelpCircle className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
-        title="帮助"
-        body="使用指南还在整理。现在可以用顶部搜索找到数字员工、技能和功能页，或直接在经营总管家里说出目标。"
-        action={
-          canOpenWorkbench
-            ? { label: '打开经营总管家', onSelect: () => void navigate('/workbench') }
-            : undefined
-        }
+      <ShellHelpPopover
+        canOpenWorkbench={canOpenWorkbench}
+        onOpenWorkbench={() => void navigate('/workbench')}
       />
       <UserMenu />
     </div>
@@ -210,14 +250,15 @@ export function MerchantAppShell() {
   }
 
   return (
-    <>
+    <MerchantTopbarSlotProvider value={topbarSlotCtx}>
       <AppShell
         sidebarVariant="merchant"
         storageKey="ls.merchant.sidebar.collapsed"
         navAriaLabel="商家端主导航"
         brand={brand}
-        searchPlaceholder="搜索员工、技能、连接器…"
+        searchPlaceholder="搜索员工、技能、功能"
         onSearchTrigger={() => setCommandOpen(true)}
+        topbarLeading={topbarLeading}
         topbarTrailing={topbarTrailing}
         navGroups={nav.groups}
         footerGroup={nav.footerGroup}
@@ -277,6 +318,6 @@ export function MerchantAppShell() {
           void navigate(targetPath);
         }}
       />
-    </>
+    </MerchantTopbarSlotProvider>
   );
 }

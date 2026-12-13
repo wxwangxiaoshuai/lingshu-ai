@@ -8,9 +8,9 @@ import { microsToYuanString } from '@lingshu/shared/money';
 import {
   Button,
   Divider,
-  Drawer,
   FormField,
   InlineCallout,
+  Modal,
   Skeleton,
   Surface,
   Tag,
@@ -121,9 +121,10 @@ export function CreditPackDrawer(props: CreditPackDrawerProps) {
   }
 
   return (
-    <Drawer
+    <Modal
       open={props.open}
       onOpenChange={props.onOpenChange}
+      size="lg"
       title="购买能量点加油包"
       description="支付后立即到账，有效期 12 个月，全门店与全部 AI 员工通用"
       footer={
@@ -259,6 +260,6 @@ export function CreditPackDrawer(props: CreditPackDrawerProps) {
           </Surface>
         ) : null}
       </div>
-    </Drawer>
+    </Modal>
   );
 }

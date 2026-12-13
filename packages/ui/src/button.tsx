@@ -28,6 +28,8 @@ export const buttonVariants = cva(
         /** BR-03：仅 AI 入口使用；底色用可承载白字的 ai-solid 渐变 */
         ai: 'bg-ai-solid text-on-action shadow-brand enabled:hover:brightness-105 disabled:opacity-50',
         link: 'rounded-none px-0 py-0 text-brand hover:underline disabled:text-content-disabled disabled:no-underline',
+        /** 会话轨道「新对话」：白底蓝字细边，居中 */
+        rail: 'workbench-rail-new',
       },
       size: {
         sm: 'h-control-sm px-3 text-label',

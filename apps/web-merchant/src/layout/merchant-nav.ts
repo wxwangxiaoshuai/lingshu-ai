@@ -40,6 +40,7 @@ function toNavItem(route: MerchantNavRouteMeta, input: MerchantNavInput): AppShe
     badgeTone: 'orange',
     locked,
     lockHint: locked ? '需升级套餐开通' : undefined,
+    description: route.comingSoon ? route.description : undefined,
     featured: route.id === 'workbench',
   };
 }

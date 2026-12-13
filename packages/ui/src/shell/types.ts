@@ -10,7 +10,9 @@ export interface AppShellNavItem {
   readonly badgeTone?: 'orange' | 'blue' | 'gray' | 'red';
   readonly locked?: boolean;
   readonly lockHint?: string;
-  /** AI 核心中枢入口：采用渐变描边 / 渐变实心激活态与在线微点 */
+  /** 可选副标题说明（用于「即将上线」弹出菜单等次级列表） */
+  readonly description?: string;
+  /** AI 核心中枢入口标记（保留向后兼容） */
   readonly featured?: boolean;
 }
 
@@ -39,7 +41,7 @@ export interface RenderNavLinkParams {
 export type RenderNavLink = (params: RenderNavLinkParams) => ReactNode;
 
 export interface AppShellProps {
-  /** 侧栏展开宽度：merchant=220px，admin=232px */
+  /** 侧栏展开宽度：merchant=194px（折叠 78px），admin=190px（折叠 56px） */
   sidebarVariant?: 'merchant' | 'admin';
   /** 持久化折叠态的 localStorage 键名 */
   storageKey?: string;

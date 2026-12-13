@@ -2,9 +2,10 @@ import { useState } from 'react';
 import {
   A2UISurface, Button, Card, CashierBenefitStrip, CashierSuccessView, ComingSoonState, DismissibleNoticeBar,
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, EmptyState,
-  FormField, InlineCallout, LightTable, MetricCapsule, Notification, PageContainer, PageSkeleton, PasswordInput,
-  PhoneInput, SelectInput, SmsCodeInput, StatusBadge, StepRail, Textarea, TopBanner, Text, toast,
+  FeedbackArt, FormField, InlineCallout, LightTable, MetricCapsule, Notification, PageContainer, PageSkeleton,
+  PasswordInput, PhoneInput, SelectInput, SmsCodeInput, StatusBadge, StepRail, Textarea, TopBanner, Text, toast,
 } from '@lingshu/ui';
+import { Inbox, Star } from 'lucide-react';
 import { Section, Specimen } from '../Section';
 
 /** 提示、状态视图、表单扩展控件与旧版 L1/L2 容器 */
@@ -38,10 +39,20 @@ export function FeedbackSection() {
           secondaryAction={<Button size="sm" variant="secondary">留在订阅中心</Button>}
         />
       </Specimen>
-      <Specimen label="EmptyState / ComingSoonState（商家端与管理端）/ PageSkeleton" className="grid gap-3 lg:grid-cols-2">
+      <Specimen label="FeedbackArt / EmptyState / ComingSoonState / PageSkeleton" className="grid gap-3 lg:grid-cols-2">
+        <div className="flex items-center justify-center gap-6 py-4">
+          <FeedbackArt icon={<Inbox className="h-5 w-5" strokeWidth={1.6} />} />
+          <FeedbackArt tone="ok" icon={<Star className="h-5 w-5" strokeWidth={1.6} />} />
+        </div>
         <EmptyState title="暂无数据" description="创建后会在这里出现" actionLabel="立即创建" onAction={() => undefined} />
-        <PageSkeleton variant="detail" label="页面加载中" />
-        <ComingSoonState moduleName="内容增长" description="内容排期与多端分发即将开放" homeLabel="工作台" onBackHome={() => undefined} />
+        <PageSkeleton variant="table" label="列表加载中" />
+        <ComingSoonState
+          moduleName="经营驾驶舱"
+          description="查看 AI 经营简报、核心增长指标与单点执行建议。"
+          capabilities={['AI 每日经营简报', '多渠道转化漏斗', '异常指标预警', '单点优化建议']}
+          homeLabel="AI 经营总管家"
+          onBackHome={() => undefined}
+        />
         <ComingSoonState variant="admin" moduleName="运营大盘" description="全平台核心数据指标接入中" homeLabel="系统概览" onBackHome={() => undefined} />
       </Specimen>
       <Specimen label="表单扩展：Phone / SmsCode / Password / Select / Textarea" className="grid gap-4 sm:grid-cols-2">

@@ -176,10 +176,7 @@ export function LiquidSurfaceFrame({
       <div
         role="status"
         aria-label="正在生成交互卡片"
-        className={cn(
-          'min-h-24 space-y-3 rounded-xl border border-hairline bg-surface p-5 motion-safe:animate-pulse',
-          className,
-        )}
+        className={cn('workbench-surface min-h-24 space-y-3 p-4 motion-safe:animate-pulse', className)}
       >
         <div className="h-4 w-36 rounded-sm bg-surface-subtle" />
         <div className="h-3 w-full rounded-sm bg-surface-subtle" />
@@ -192,7 +189,7 @@ export function LiquidSurfaceFrame({
     return (
       <div
         className={cn(
-          'flex flex-wrap items-center justify-between gap-3 rounded-xl border border-hairline bg-surface-subtle/50 px-4 py-3 text-label text-content-muted transition-opacity duration-200',
+          'workbench-surface workbench-surface-done flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 text-label text-content-muted transition-opacity duration-200',
           className,
         )}
       >
@@ -212,7 +209,7 @@ export function LiquidSurfaceFrame({
   return (
     <section
       className={cn(
-        'rounded-xl border border-hairline bg-surface p-5 shadow-xs transition-[opacity,border-color,box-shadow] duration-200',
+        'workbench-surface px-4 pb-3 pt-4 text-body transition-opacity duration-200',
         state === 'streaming' && 'border-brand/35',
         className,
       )}
@@ -225,7 +222,7 @@ export function LiquidSurfaceFrame({
       ) : null}
       <div className="space-y-3">{children}</div>
       {footerActions ? (
-        <footer className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-hairline pt-3.5">
+        <footer className="mt-3 flex flex-wrap items-center justify-end gap-1.5 border-t border-hairline pt-2.5 [&_button]:min-h-control-sm">
           {footerActions}
         </footer>
       ) : null}

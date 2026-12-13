@@ -4,14 +4,15 @@ import { Tooltip } from '../overlays.js';
 import { MobileDrawer } from './mobile-drawer.js';
 import { ShellFrame } from './shell-frame.js';
 import { SidebarBody, SidebarShell } from './sidebar-shell.js';
-import { ThemeSwitcherButton } from './theme-preview-dock.js';
 import { Topbar } from './topbar.js';
 import type { AppShellProps } from './types.js';
 import { readStoredCollapsed, useSearchShortcut, writeStoredCollapsed } from './utils.js';
 
-/** 壳层门面：侧栏布局，保留 Skip Link、⌘K、窄屏抽屉能力 */
+/** 壳层门面：双端统一侧栏布局，保留 Skip Link、⌘K、窄屏抽屉能力 */
 export function AppShell(props: AppShellProps) {
   const [collapsed, setCollapsed] = useState<boolean>(() => readStoredCollapsed(props.storageKey));
+  const variant = props.sidebarVariant ?? 'admin';
+  const isMerchant = variant === 'merchant';
   useSearchShortcut(props.onSearchTrigger);
 
   const toggleCollapsed = () => {
@@ -21,23 +22,82 @@ export function AppShell(props: AppShellProps) {
     });
   };
 
-  const trailing = props.topbarTrailing;
   const searchProps = { searchPlaceholder: props.searchPlaceholder, onSearchTrigger: props.onSearchTrigger };
 
   const bodyProps = {
     navAriaLabel: props.navAriaLabel,
+    variant,
     groups: props.navGroups,
     comingSoonMenu: props.comingSoonMenu,
     footerGroup: props.footerGroup,
     activePath: props.activePath,
     renderNavLink: props.renderNavLink,
   };
+
+  const collapseVisibleCls = isMerchant ? 'hidden min-[601px]:inline-flex' : 'hidden lg:inline-flex';
+
+  const collapseBtn = (
+    <Tooltip content={collapsed ? '展开导航栏' : '收起导航栏'} side="bottom">
+      <button
+        type="button"
+        aria-label={collapsed ? '展开导航栏' : '收起导航栏'}
+        aria-pressed={collapsed}
+        onClick={toggleCollapsed}
+        className={`${collapseVisibleCls} h-8 w-8 shrink-0 items-center justify-center rounded-md text-content-muted transition-colors hover:bg-surface hover:text-brand-action`}
+      >
+        {collapsed ? (
+          <PanelLeftOpen className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
+        ) : (
+          <PanelLeftClose className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
+        )}
+      </button>
+    </Tooltip>
+  );
+
+  const mobileTrigger = (
+    <MobileDrawer navAriaLabel={props.navAriaLabel} variant={variant}>
+      {(close) => (
+        <SidebarBody
+          {...bodyProps}
+          collapsed={false}
+          onSelectItem={close}
+          header={props.sidebarHeader?.({ collapsed: false })}
+          footer={props.sidebarFooter?.({ collapsed: false })}
+        />
+      )}
+    </MobileDrawer>
+  );
+
+  const brandVisibleCls = collapsed
+    ? isMerchant
+      ? 'hidden min-[601px]:block'
+      : 'hidden lg:block'
+    : 'flex min-w-0 items-center gap-2';
+
+  const identity =
+    isMerchant ? (
+      <>
+        <div className="flex min-w-0 items-center gap-2">
+          {mobileTrigger}
+          <div className={brandVisibleCls}>{props.brand}</div>
+        </div>
+        {collapseBtn}
+      </>
+    ) : (
+      <>
+        {mobileTrigger}
+        {collapseBtn}
+        <div className="flex min-w-0 items-center gap-2">{props.brand}</div>
+      </>
+    );
+
   return (
     <ShellFrame
+      variant={variant}
       canvasMode={props.canvasMode}
       topBanner={props.topBanner}
       aside={
-        <SidebarShell collapsed={collapsed} variant={props.sidebarVariant ?? 'admin'}>
+        <SidebarShell collapsed={collapsed} variant={variant}>
           <SidebarBody
             {...bodyProps}
             collapsed={collapsed}
@@ -49,45 +109,12 @@ export function AppShell(props: AppShellProps) {
       }
       topbar={
         <Topbar
+          variant={variant}
+          collapsed={collapsed}
           {...searchProps}
-          trailing={
-            <>
-              <ThemeSwitcherButton />
-              {trailing}
-            </>
-          }
-          leading={
-            <>
-              <MobileDrawer navAriaLabel={props.navAriaLabel}>
-                {(close) => (
-                  <SidebarBody
-                    {...bodyProps}
-                    collapsed={false}
-                    onSelectItem={close}
-                    header={props.sidebarHeader?.({ collapsed: false })}
-                    footer={props.sidebarFooter?.({ collapsed: false })}
-                  />
-                )}
-              </MobileDrawer>
-              <div className="flex min-w-0 items-center gap-2">{props.brand}</div>
-              <Tooltip content={collapsed ? '展开导航栏' : '收起导航栏'} side="bottom">
-                <button
-                  type="button"
-                  aria-label={collapsed ? '展开导航栏' : '收起导航栏'}
-                  aria-pressed={collapsed}
-                  onClick={toggleCollapsed}
-                  className="hidden h-8 w-8 items-center justify-center rounded-sm text-content-muted transition-colors hover:bg-surface-hover hover:text-content lg:inline-flex"
-                >
-                  {collapsed ? (
-                    <PanelLeftOpen className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                  ) : (
-                    <PanelLeftClose className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                  )}
-                </button>
-              </Tooltip>
-              {props.topbarLeading}
-            </>
-          }
+          identity={identity}
+          leading={props.topbarLeading}
+          trailing={props.topbarTrailing}
         />
       }
     >

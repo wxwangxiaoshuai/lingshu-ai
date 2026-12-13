@@ -1,7 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { Lock } from 'lucide-react';
-import { AuthLayout, Button, FormField, InlineCallout, PasswordInput, PhoneInput, SmsCodeInput, toast, Text, linkClassName } from '@lingshu/ui';
+import { AuthLayout, AuthResultMark, Button, FormField, InlineCallout, PasswordInput, PhoneInput, SmsCodeInput, toast, Text, linkClassName } from '@lingshu/ui';
 import { MerchantApiError, merchantAuthApi } from '../api-client';
 
 const MOBILE_RE = /^1\d{10}$/;
@@ -28,6 +27,7 @@ export function MerchantForgotPasswordPage() {
   const [sendingSms, setSendingSms] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [cooldown, setCooldown] = useState(0);
+  const [resetDone, setResetDone] = useState(false);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -82,8 +82,9 @@ export function MerchantForgotPasswordPage() {
         code: code.trim(),
         newPassword,
       });
-      toast.success('密码已重置，请使用新密码登录');
-      void navigate('/login', { replace: true });
+      setNewPassword('');
+      setConfirmPassword('');
+      setResetDone(true);
     } catch (err) {
       if (err instanceof MerchantApiError && err.code === 'AUTH_SMS_INVALID') {
         setCodeError(err.message);
@@ -95,16 +96,31 @@ export function MerchantForgotPasswordPage() {
     }
   };
 
+  if (resetDone) {
+    return (
+      <AuthLayout
+        title="密码已重置"
+        subtitle="请使用新密码登录。"
+        leading={<AuthResultMark status="success" />}
+        variant="merchant"
+      >
+        <Button type="button" variant="primary" size="lg" className="auth-submit w-full" onClick={() => void navigate('/login', { replace: true })}>
+          前往登录
+        </Button>
+      </AuthLayout>
+    );
+  }
+
   return (
     <AuthLayout
       title="找回登录密码"
-      subtitle="重置密码后将自动下线该账号所有旧设备会话"
+      subtitle="重置后，该账号在所有设备上的旧会话将下线。"
       variant="merchant"
     >
-      <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+      <form onSubmit={handleSubmit} className="space-y-3.5" noValidate>
         {formError ? <InlineCallout tone="error">{formError}</InlineCallout> : null}
 
-        <FormField label="已注册手机号" error={mobileError}>
+        <FormField label="手机号" error={mobileError}>
           {(control) => (
             <PhoneInput
               {...control}
@@ -112,6 +128,7 @@ export function MerchantForgotPasswordPage() {
               spellCheck={false}
               autoComplete="tel"
               disabled={submitting}
+              plain
               placeholder="请输入 11 位手机号"
               value={mobile}
               onChange={(e) => {
@@ -129,6 +146,7 @@ export function MerchantForgotPasswordPage() {
               name="smsCode"
               spellCheck={false}
               disabled={submitting}
+              layout="split"
               placeholder="请输入 6 位验证码"
               value={code}
               cooldownSeconds={cooldown}
@@ -142,18 +160,14 @@ export function MerchantForgotPasswordPage() {
           )}
         </FormField>
 
-        <FormField
-          label="新密码"
-          description="8~32 位，需同时包含字母和数字"
-          error={passwordError}
-        >
+        <FormField label="新密码" error={passwordError}>
           {(control) => (
             <PasswordInput
               {...control}
               autoComplete="new-password"
+              toggleLabel="新密码"
               disabled={submitting}
-              prefixIcon={<Lock className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
-              placeholder="请输入新密码"
+              placeholder="8–32 位，包含字母和数字"
               value={newPassword}
               onChange={(e) => {
                 setNewPassword(e.target.value);
@@ -168,8 +182,8 @@ export function MerchantForgotPasswordPage() {
             <PasswordInput
               {...control}
               autoComplete="new-password"
+              toggleLabel="确认新密码"
               disabled={submitting}
-              prefixIcon={<Lock className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
               placeholder="请再次输入新密码"
               value={confirmPassword}
               onChange={(e) => {
@@ -185,13 +199,13 @@ export function MerchantForgotPasswordPage() {
           variant="primary"
           size="lg"
           loading={submitting}
-          className="w-full"
+          className="auth-submit w-full"
         >
           重置密码
         </Button>
 
-        <Text as="div" size="body" className="flex items-center justify-center pt-1">
-          <Link to="/login" className={linkClassName()}>
+        <Text as="div" size="label" className="auth-foot flex items-center justify-center">
+          <Link to="/login" className={linkClassName({ size: 'label' })}>
             返回登录
           </Link>
         </Text>

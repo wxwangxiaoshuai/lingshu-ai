@@ -202,7 +202,7 @@ describe('商家端订单中心与双形态收银台（AC-03 ~ AC-06）', () => 
     renderMerchant('/settings/orders', {
       user: { id: 'usr_op' as UserId, name: '小王', role: 'store_operator' },
     });
-    expect(await screen.findByText(/403|无权访问|权限不足/)).toBeTruthy();
+    expect(await screen.findByText(/你暂时没有访问权限|无权访问|权限不足/)).toBeTruthy();
     cleanup();
 
     // 3. 风控冻结 isFrozen=true 的老板隐藏支付按钮并展示冻结提示

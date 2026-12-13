@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
-import { Lock } from 'lucide-react';
 import { AuthLayout, Button, FormField, InlineCallout, PasswordInput, PhoneInput, Text, linkClassName } from '@lingshu/ui';
 import { adminAuthApi, ApiHttpError } from '../api-client';
 import { useAdminSession } from '../session/admin-session';
@@ -25,6 +24,7 @@ export function AdminLoginPage() {
   const [mobileError, setMobileError] = useState<string | undefined>();
   const [passwordError, setPasswordError] = useState<string | undefined>();
   const [formError, setFormError] = useState<string | undefined>();
+  const [accountLocked, setAccountLocked] = useState(false);
   const [fieldSummary, setFieldSummary] = useState<readonly { id: string; message: string }[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const focusTarget = useRef<string | null>(null);
@@ -66,6 +66,12 @@ export function AdminLoginPage() {
       applyAdminPayload(payload);
       void navigate(redirectTo, { replace: true });
     } catch (err) {
+      if (
+        err instanceof ApiHttpError &&
+        (err.status === 429 || err.code === 'AUTH_ACCOUNT_LOCKED' || err.code === 'AUTH_ACCOUNT_DISABLED')
+      ) {
+        setAccountLocked(true);
+      }
       setFormError(err instanceof ApiHttpError ? err.message : '登录失败，请稍后重试');
     } finally {
       setSubmitting(false);
@@ -80,7 +86,7 @@ export function AdminLoginPage() {
     >
       <form onSubmit={handleSubmit} className="space-y-4" noValidate>
         {sessionExpired && !formError ? (
-          <InlineCallout tone="warn">登录会话已失效，请重新验证管理员身份后继续。</InlineCallout>
+          <InlineCallout tone="warn">当前管理员会话已失效或已在其他设备登录，请重新验证身份。</InlineCallout>
         ) : null}
         {formError ? <InlineCallout tone="error">{formError}</InlineCallout> : null}
         {fieldSummary.length > 0 ? (
@@ -122,13 +128,13 @@ export function AdminLoginPage() {
               name="password"
               className="h-control-auth"
               autoComplete="current-password"
-              disabled={submitting}
-              prefixIcon={<Lock className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
+              disabled={submitting || accountLocked}
               placeholder="请输入管理员密码"
               value={password}
               onChange={(e) => {
                 setPassword(e.target.value);
                 if (passwordError) setPasswordError(undefined);
+                if (accountLocked) setAccountLocked(false);
               }}
             />
           )}
@@ -140,9 +146,16 @@ export function AdminLoginPage() {
             variant="primary"
             size="lg"
             loading={submitting}
+            disabled={accountLocked}
             className="h-control-auth w-full"
           >
-            登录管理控制台
+            {submitting
+              ? '正在验证身份…'
+              : accountLocked
+                ? '账号已临时锁定'
+                : sessionExpired
+                  ? '重新登录'
+                  : '登录管理控制台'}
           </Button>
         </div>
 

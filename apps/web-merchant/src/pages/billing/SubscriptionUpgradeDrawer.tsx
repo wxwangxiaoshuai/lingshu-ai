@@ -10,8 +10,8 @@ import { microsToYuanString } from '@lingshu/shared/money';
 import {
   Button,
   Divider,
-  Drawer,
   InlineCallout,
+  Modal,
   SegmentedControl,
   Skeleton,
   Surface,
@@ -162,9 +162,10 @@ export function SubscriptionUpgradeDrawer(props: SubscriptionUpgradeDrawerProps)
   }
 
   return (
-    <Drawer
+    <Modal
       open={props.open}
       onOpenChange={props.onOpenChange}
+      size="lg"
       title="升级 AI 增长小队"
       description="按当前周期实付残值透明抵扣，支付后立即解锁全部高阶 AI 员工与差额能量点"
       footer={
@@ -279,6 +280,6 @@ export function SubscriptionUpgradeDrawer(props: SubscriptionUpgradeDrawerProps)
           </Surface>
         ) : null}
       </div>
-    </Drawer>
+    </Modal>
   );
 }

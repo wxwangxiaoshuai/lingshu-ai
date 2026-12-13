@@ -152,7 +152,7 @@ function renderInline(text: string): ReactNode[] {
     const token = match[0];
     if (token.startsWith('**') && token.endsWith('**')) {
       parts.push(
-        <strong key={keyIdx++} className="font-semibold text-content">
+        <strong key={keyIdx++} className="text-workbench-strong font-semibold">
           {token.slice(2, -2)}
         </strong>,
       );
@@ -166,7 +166,7 @@ function renderInline(text: string): ReactNode[] {
       parts.push(
         <code
           key={keyIdx++}
-          className="rounded-sm bg-surface-subtle px-1.5 py-0.5 font-mono text-caption text-content"
+          className="text-workbench-code rounded-sm px-1.5 py-0.5 font-mono text-caption"
         >
           {token.slice(1, -1)}
         </code>,
@@ -180,9 +180,10 @@ function renderInline(text: string): ReactNode[] {
             href={m[2]}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-brand underline underline-offset-2 hover:text-brand-hover"
+            className="text-workbench-link underline underline-offset-4 hover:text-brand-hover"
           >
             {m[1]}
+            <span aria-hidden="true"> ↗</span>
           </a>,
         );
       } else {
@@ -218,9 +219,9 @@ function CodeBlockCard({ lang, content }: { readonly lang: string; readonly cont
   }
 
   return (
-    <div className="overflow-hidden rounded-lg border border-outline bg-surface-subtle">
-      <div className="flex items-center justify-between border-b border-hairline px-3 py-1.5">
-        <span className="font-mono text-caption text-content-muted">{lang}</span>
+    <div className="workbench-md-sheet">
+      <div className="flex items-center justify-between bg-surface-subtle px-3 py-1.5 font-mono text-caption text-content-muted">
+        <span>{lang}</span>
         <button
           type="button"
           onClick={() => void handleCopy()}
@@ -231,11 +232,16 @@ function CodeBlockCard({ lang, content }: { readonly lang: string; readonly cont
           <span>{copied ? '已复制' : '复制'}</span>
         </button>
       </div>
-      <pre className="overflow-x-auto p-3 font-mono text-label leading-relaxed text-content">
+      <pre tabIndex={0} className="overflow-x-auto bg-surface-subtle/40 p-3 font-mono text-label leading-relaxed text-content">
         <code>{content}</code>
       </pre>
     </div>
   );
+}
+
+function isNumericColumn(rows: readonly (readonly string[])[], index: number): boolean {
+  if (index === 0 || rows.length === 0) return false;
+  return rows.every((row) => /^[¥\d]/.test((row[index] ?? '').replaceAll('*', '')));
 }
 
 export interface AiMarkdownProps {
@@ -249,9 +255,8 @@ export function AiMarkdown({ content, streaming = false, className }: AiMarkdown
   const blocks = parseMarkdownBlocks(content);
 
   return (
-    <div className={cn('space-y-3 text-body leading-relaxed text-content break-words', className)}>
+    <div className={cn('workbench-md space-y-3 text-body leading-relaxed text-content break-words', className)}>
       {blocks.map((block, idx) => {
-        const isLast = idx === blocks.length - 1;
         switch (block.type) {
           case 'code':
             return <CodeBlockCard key={idx} lang={block.lang} content={block.content} />;
@@ -262,7 +267,7 @@ export function AiMarkdown({ content, streaming = false, className }: AiMarkdown
               <p
                 key={idx}
                 className={cn(
-                  'pt-1 font-semibold text-content',
+                  'text-workbench-strong pt-1 font-semibold',
                   block.level <= 2 ? 'text-section' : 'text-body',
                 )}
               >
@@ -273,7 +278,7 @@ export function AiMarkdown({ content, streaming = false, className }: AiMarkdown
             return (
               <blockquote
                 key={idx}
-                className="space-y-1 border-l-2 border-brand/50 bg-surface-subtle/70 px-3 py-2 text-label text-content-muted rounded-r-md"
+                className="workbench-md-quote space-y-1 px-3.5 py-2.5 text-label"
               >
                 {block.lines.map((l, j) => (
                   <p key={j} className="whitespace-pre-wrap">{renderInline(l)}</p>
@@ -282,7 +287,7 @@ export function AiMarkdown({ content, streaming = false, className }: AiMarkdown
             );
           case 'ul':
             return (
-              <ul key={idx} className="list-disc space-y-1 pl-5">
+              <ul key={idx} className="workbench-md-list list-disc space-y-1 pl-6">
                 {block.items.map((item, j) => (
                   <li key={j}>{renderInline(item)}</li>
                 ))}
@@ -290,7 +295,7 @@ export function AiMarkdown({ content, streaming = false, className }: AiMarkdown
             );
           case 'ol':
             return (
-              <ol key={idx} className="list-decimal space-y-1 pl-5">
+              <ol key={idx} className="workbench-md-list list-decimal space-y-1 pl-6">
                 {block.items.map((item, j) => (
                   <li key={j}>{renderInline(item)}</li>
                 ))}
@@ -298,14 +303,18 @@ export function AiMarkdown({ content, streaming = false, className }: AiMarkdown
             );
           case 'table':
             return (
-              <div key={idx} className="overflow-x-auto rounded-lg border border-hairline">
-                <table className="w-full border-collapse text-left text-label">
-                  <thead className="bg-surface-subtle">
+              <div key={idx} className="workbench-md-sheet" tabIndex={0} role="region" aria-label="数据表格">
+                <table className="w-full border-collapse text-left text-label tabular-nums">
+                  <thead>
                     <tr>
                       {block.headers.map((h, j) => (
                         <th
                           key={j}
-                          className="border-b border-hairline px-3 py-2 font-semibold text-content whitespace-nowrap"
+                          className={cn(
+                            'workbench-md-cell border-b border-hairline bg-surface-subtle px-3.5 py-2 text-label font-semibold whitespace-nowrap text-content-muted',
+                            j === 0 && 'sticky left-0',
+                            isNumericColumn(block.rows, j) && 'text-right',
+                          )}
                         >
                           {renderInline(h)}
                         </th>
@@ -314,9 +323,16 @@ export function AiMarkdown({ content, streaming = false, className }: AiMarkdown
                   </thead>
                   <tbody>
                     {block.rows.map((row, rIdx) => (
-                      <tr key={rIdx} className="border-b border-hairline last:border-b-0">
+                      <tr key={rIdx} className="group/row">
                         {block.headers.map((_, cIdx) => (
-                          <td key={cIdx} className="px-3 py-2 align-top text-content">
+                          <td
+                            key={cIdx}
+                            className={cn(
+                              'workbench-md-cell border-b border-hairline bg-surface px-3.5 py-2 align-top text-content group-last/row:border-b-0 group-hover/row:bg-surface-subtle',
+                              cIdx === 0 && 'sticky left-0',
+                              isNumericColumn(block.rows, cIdx) && 'text-right',
+                            )}
+                          >
                             {renderInline(row[cIdx] ?? '')}
                           </td>
                         ))}
@@ -330,16 +346,11 @@ export function AiMarkdown({ content, streaming = false, className }: AiMarkdown
             return (
               <p key={idx} className="whitespace-pre-wrap">
                 {renderInline(block.content)}
-                {streaming && isLast ? (
-                  <span
-                    aria-hidden="true"
-                    className="ml-1 inline-block h-3.5 w-1.5 align-middle rounded-xs bg-brand motion-safe:animate-pulse"
-                  />
-                ) : null}
               </p>
             );
         }
       })}
+      {streaming ? <span aria-hidden="true" className="workbench-stream-caret" /> : null}
     </div>
   );
 }

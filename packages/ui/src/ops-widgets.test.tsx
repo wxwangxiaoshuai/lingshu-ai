@@ -3,6 +3,7 @@ import { Sparkles } from 'lucide-react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Button, buttonVariants } from './button.js';
 import { CreditBucketRatioBar } from './credit-bucket-ratio-bar.js';
+import { KeyValueList, MasterDetailLayout, SplitCompareLayout } from './layout-patterns.js';
 import { TooltipProvider } from './overlays.js';
 import { NavList } from './shell/nav-list.js';
 import { ComingSoonState } from './state-views.js';
@@ -29,8 +30,22 @@ describe('Button ai variant 对比度修复', () => {
 });
 
 describe('ComingSoonState 商家端与管理端变体', () => {
-  it('管理端变体去除 tech-grid 与 ai 渐变按钮，改用 primary 按钮', () => {
-    const { container } = render(
+  it('商家端使用 FeedbackArt 插画与 AI 返回按钮；管理端克制无 tech-grid', () => {
+    const { container: merchantRoot } = render(
+      <ComingSoonState
+        moduleName="经营驾驶舱"
+        description="核心能力接入中"
+        capabilities={['AI 每日经营简报']}
+        homeLabel="AI 经营总管家"
+        onBackHome={() => undefined}
+      />,
+    );
+    expect(merchantRoot.querySelector('.feedback-art-stage')).toBeTruthy();
+    expect(merchantRoot.querySelector('.bg-tech-grid')).toBeNull();
+    expect(screen.getByRole('button', { name: '返回 AI 经营总管家' }).className).toContain('bg-ai-solid');
+    cleanup();
+
+    const { container: adminRoot } = render(
       <ComingSoonState
         variant="admin"
         moduleName="运营大盘"
@@ -39,8 +54,8 @@ describe('ComingSoonState 商家端与管理端变体', () => {
         onBackHome={() => undefined}
       />,
     );
-    expect(container.querySelector('.bg-tech-grid')).toBeNull();
-    const backBtn = screen.getByRole('button', { name: '返回系统概览' });
+    expect(adminRoot.querySelector('.bg-tech-grid')).toBeNull();
+    const backBtn = screen.getByRole('button', { name: '返回 系统概览' });
     expect(backBtn.className).toContain('bg-brand');
     expect(backBtn.className).not.toContain('bg-ai-solid');
   });
@@ -130,5 +145,39 @@ describe('CreditBucketRatioBar', () => {
     );
     expect(container.innerHTML).not.toContain('NaN');
     expect(screen.getByText('0 积分')).toBeTruthy();
+  });
+});
+
+describe('SplitCompareLayout / MasterDetailLayout / KeyValueList', () => {
+  it('SplitCompareLayout 渲染左右对照区域与标题', () => {
+    render(
+      <SplitCompareLayout
+        left={{ title: '原始内容', content: <span>旧文案</span> }}
+        right={{ title: '改写建议', content: <span>新文案</span> }}
+      />,
+    );
+    expect(screen.getByRole('region', { name: '原始内容' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: '改写建议' })).toBeTruthy();
+    expect(screen.getByText('旧文案')).toBeTruthy();
+    expect(screen.getByText('新文案')).toBeTruthy();
+  });
+
+  it('MasterDetailLayout 与 KeyValueList 正确渲染结构化摘要与空值占位', () => {
+    render(
+      <MasterDetailLayout
+        master={<div>词库目录</div>}
+        detail={
+          <KeyValueList
+            items={[
+              { key: 'name', label: '企业名称', value: '灵枢示例餐饮' },
+              { key: 'code', label: '信用代码', value: '', mono: true },
+            ]}
+          />
+        }
+      />,
+    );
+    expect(screen.getByText('词库目录')).toBeTruthy();
+    expect(screen.getByText('灵枢示例餐饮')).toBeTruthy();
+    expect(screen.getByText('—')).toBeTruthy();
   });
 });

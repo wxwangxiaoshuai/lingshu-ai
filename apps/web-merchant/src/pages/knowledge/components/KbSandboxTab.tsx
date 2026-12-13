@@ -19,6 +19,7 @@ import {
   InlineCallout,
   Modal,
   SelectInput,
+  SplitCompareLayout,
   StatusBadge,
   Surface,
   Switch,
@@ -200,52 +201,54 @@ export function KbSandboxTab(props: KbSandboxTabProps) {
     ...props.stores.map((s) => ({ value: s.id, label: s.name })),
   ];
 
-  return (
+  const searchFormPane = (
     <div className="space-y-4">
-      <Card className="space-y-4">
-        <FormField label="模拟客户提问">
-          {(control) => (
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <div className="flex-1">
-                <TextInput
-                  {...control}
-                  value={query}
-                  placeholder="输入客户可能会问的问题，例如：热玛吉单次多少钱？周末营业吗？"
-                  onChange={(e) => setQuery(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.nativeEvent.isComposing) void runSearch();
-                  }}
-                />
-              </div>
-              <Button type="button" variant="primary" loading={searching} onClick={() => void runSearch()}>
-                <Search className="size-4" aria-hidden="true" />
-                开始测试
-              </Button>
-            </div>
-          )}
-        </FormField>
+      <FormField label="模拟客户提问">
+        {(control) => (
+          <Textarea
+            {...control}
+            rows={4}
+            value={query}
+            placeholder="输入客户可能会问的问题，例如：热玛吉单次多少钱？周末营业吗？"
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
+                void runSearch();
+              }
+            }}
+          />
+        )}
+      </FormField>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="w-56">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <FormField label="限定知识库">
+          {(control) => (
             <SelectInput
+              id={control.id}
               aria-label="限定检索知识库"
               value={selectedKbId}
               options={kbOptions}
               onValueChange={setSelectedKbId}
             />
-          </div>
-          {props.roleCtx.role === 'tenant_owner' && props.stores.length > 1 ? (
-            <div className="w-44">
+          )}
+        </FormField>
+        {props.roleCtx.role === 'tenant_owner' && props.stores.length > 1 ? (
+          <FormField label="模拟门店">
+            {(control) => (
               <SelectInput
+                id={control.id}
                 aria-label="模拟咨询门店"
                 value={selectedStoreId}
                 options={storeOptions}
                 onValueChange={setSelectedStoreId}
               />
-            </div>
-          ) : null}
-          <div className="w-32">
+            )}
+          </FormField>
+        ) : null}
+        <FormField label="返回条数">
+          {(control) => (
             <SelectInput
+              id={control.id}
               aria-label="返回条数"
               value={topK}
               options={[
@@ -255,223 +258,240 @@ export function KbSandboxTab(props: KbSandboxTabProps) {
               ]}
               onValueChange={setTopK}
             />
-          </div>
-          <div className="flex items-center gap-2">
-            <Text size="label" tone="muted">
-              最低相关度
-            </Text>
-            <div className="w-24">
-              <TextInput
-                type="number"
-                min={0}
-                max={1}
-                step={0.05}
-                aria-label="最低相关度阈值"
-                value={scoreThreshold}
-                onChange={(e) => setScoreThreshold(e.target.value)}
-              />
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <Switch
-              checked={enableRerank}
-              onCheckedChange={setEnableRerank}
-              aria-label="启用结果智能重排"
+          )}
+        </FormField>
+        <FormField label="最低相关度">
+          {(control) => (
+            <TextInput
+              {...control}
+              type="number"
+              min={0}
+              max={1}
+              step={0.05}
+              aria-label="最低相关度阈值"
+              value={scoreThreshold}
+              onChange={(e) => setScoreThreshold(e.target.value)}
             />
-            <Text size="label" tone="muted">
-              智能重排
-            </Text>
-          </div>
-          <div className="flex items-center gap-2">
-            <Switch
-              checked={includePlatform}
-              onCheckedChange={setIncludePlatform}
-              aria-label="包含已挂载平台行业库"
-            />
-            <Text size="label" tone="muted">
-              包含已挂载平台库
-            </Text>
-          </div>
+          )}
+        </FormField>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-4">
+        <div className="flex items-center gap-2">
+          <Switch
+            checked={enableRerank}
+            onCheckedChange={setEnableRerank}
+            aria-label="启用结果智能重排"
+          />
+          <Text size="label" tone="muted">
+            智能重排
+          </Text>
         </div>
+        <div className="flex items-center gap-2">
+          <Switch
+            checked={includePlatform}
+            onCheckedChange={setIncludePlatform}
+            aria-label="包含已挂载平台行业库"
+          />
+          <Text size="label" tone="muted">
+            包含已挂载平台库
+          </Text>
+        </div>
+      </div>
 
-        {billingBlocked ? (
-          <InlineCallout tone="warn">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span>当前算力积分不足或账户已冻结，暂无法执行入库或召回测试。</span>
-              <Button type="button" variant="secondary" size="sm" onClick={() => void navigate('/settings/billing')}>
-                前往订阅与账本
-              </Button>
-            </div>
-          </InlineCallout>
-        ) : null}
-      </Card>
-
-      {result ? (
-        <div className="space-y-3">
+      {billingBlocked ? (
+        <InlineCallout tone="warn">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Text size="body" weight="semibold">
-                命中 {result.hits.length} 条参考片段
-              </Text>
-              {result.highConfidenceQaMatch ? (
-                <StatusBadge tone="green">
-                  <Sparkles className="size-3" aria-hidden="true" />
-                  已命中高置信标准 Q&A
-                </StatusBadge>
-              ) : null}
-            </div>
-            <Text size="label" tone="muted" mono>
-              检索耗时 {result.latencyMs} ms
-            </Text>
+            <span>当前算力积分不足或账户已冻结，暂无法执行入库或召回测试。</span>
+            <Button type="button" variant="secondary" size="sm" onClick={() => void navigate('/settings/billing')}>
+              前往订阅与账本
+            </Button>
           </div>
+        </InlineCallout>
+      ) : null}
 
-          {result.hits.length === 0 ? (
-            <EmptyState
-              title="未命中相关知识片段"
-              description="当前知识库暂未覆盖该问题，建议补充对应文档或新增标准 Q&A。"
-            />
-          ) : (
-            <div className="space-y-3">
-              {result.hits.map((hit, idx) => {
-                const match = mapMatchLevel(hit.score);
-                const reasons = buildHumanMatchReasons(hit);
-                const kb = kbMap.get(hit.kbId);
-                const writable = kb ? canWriteKb(props.roleCtx, kb) : false;
-                const editAction = resolveSandboxEditAction(hit, writable);
+      <div className="flex justify-end">
+        <Button type="button" variant="primary" loading={searching} onClick={() => void runSearch()}>
+          <Search className="size-4" aria-hidden="true" />
+          开始测试
+        </Button>
+      </div>
+    </div>
+  );
 
-                return (
-                  <Card key={`${hit.parentChunkId}-${idx}`} className="space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <StatusBadge tone={match.tone}>{match.label}</StatusBadge>
-                        <Text size="body" weight="semibold">
-                          {hit.documentTitle}
-                        </Text>
-                        <Tag tone="gray">{kb?.name ?? KB_SCOPE_LABELS[hit.scope]}</Tag>
-                        {hit.pageNo ? <Tag tone="gray">第 {hit.pageNo} 页</Tag> : null}
-                        {hit.sectionPath.length > 0 ? (
-                          <Text size="label" tone="muted" truncate>
-                            {hit.sectionPath.join(' / ')}
+  const searchResultPane = !result ? (
+    <EmptyState
+      icon={<Search className="size-5" aria-hidden="true" />}
+      title="在左侧输入客户提问"
+      description="点击「开始测试」即可核对知识库召回出处、页码、相关度与命中原文。"
+    />
+  ) : result.hits.length === 0 ? (
+    <EmptyState
+      title="未命中相关知识片段"
+      description="当前知识库暂未覆盖该问题，建议补充对应文档、降低最低相关度或新增标准 Q&A。"
+    />
+  ) : (
+    <div className="space-y-3">
+      {result.hits.map((hit, idx) => {
+        const match = mapMatchLevel(hit.score);
+        const reasons = buildHumanMatchReasons(hit);
+        const kb = kbMap.get(hit.kbId);
+        const writable = kb ? canWriteKb(props.roleCtx, kb) : false;
+        const editAction = resolveSandboxEditAction(hit, writable);
+
+        return (
+          <Card key={`${hit.parentChunkId}-${idx}`} padding="sm" className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <StatusBadge tone={match.tone}>{match.label}</StatusBadge>
+                <Text size="body" weight="semibold">
+                  {hit.documentTitle}
+                </Text>
+                <Tag tone="gray">{kb?.name ?? KB_SCOPE_LABELS[hit.scope]}</Tag>
+                {hit.pageNo ? <Tag tone="gray">第 {hit.pageNo} 页</Tag> : null}
+                {hit.sectionPath.length > 0 ? (
+                  <Text size="label" tone="muted" truncate>
+                    {hit.sectionPath.join(' / ')}
+                  </Text>
+                ) : null}
+              </div>
+              <div className="flex flex-wrap items-center gap-1">
+                {reasons.map((r) => (
+                  <Tag key={r} tone="blue">
+                    {r}
+                  </Tag>
+                ))}
+              </div>
+            </div>
+
+            <Text as="p" size="body" className="whitespace-pre-wrap">
+              {hit.content}
+            </Text>
+
+            {hit.attachments.length > 0 ? (
+              <div className="flex flex-wrap gap-2">
+                {hit.attachments.map((att) => {
+                  const thumbUrl = urls[att.assetId];
+                  const label = att.caption || (att.pageNo ? `第 ${att.pageNo} 页附图` : '溯源附图');
+                  return (
+                    <Button
+                      key={att.assetId}
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => void openLightbox(att.assetId, label)}
+                    >
+                      {thumbUrl ? (
+                        <img
+                          src={thumbUrl}
+                          alt={label}
+                          width={24}
+                          height={24}
+                          className="size-5 object-cover"
+                        />
+                      ) : (
+                        <ImageIcon className="size-3.5" aria-hidden="true" />
+                      )}
+                      <span>{label}</span>
+                    </Button>
+                  );
+                })}
+              </div>
+            ) : null}
+
+            <Accordion
+              type="single"
+              collapsible
+              items={[
+                {
+                  value: 'why',
+                  title: '为什么找到这条？',
+                  content: (
+                    <div className="space-y-3">
+                      <Text as="p" size="label" tone="muted">
+                        {buildNaturalAttribution(hit)}
+                      </Text>
+                      {hit.debug?.matchedChildSnippet ? (
+                        <Surface tone="subtle" radius="md" border="hairline" padding="sm">
+                          <Text size="label" tone="muted">
+                            最相关原文子片段：
                           </Text>
+                          <Text as="p" size="label" className="mt-1 whitespace-pre-wrap">
+                            {hit.debug.matchedChildSnippet}
+                          </Text>
+                        </Surface>
+                      ) : null}
+                      <div className="flex flex-wrap items-center gap-2">
+                        {editAction === 'INLINE_CONTENT' ? (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => {
+                              setEditingHit(hit);
+                              setEditContent(hit.content);
+                            }}
+                          >
+                            微调该片段
+                          </Button>
+                        ) : editAction === 'REDIRECT_QA' ? (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => props.onJumpToQaEdit(hit.kbId)}
+                          >
+                            微调该片段
+                          </Button>
+                        ) : null}
+                        {writableKbs.length > 0 ? (
+                          <Button
+                            type="button"
+                            variant="text"
+                            size="sm"
+                            onClick={() => {
+                              setConvertHit(hit);
+                              setConvertKbId(writableKbs[0]?.id ?? '');
+                              setConvertQuestion(query.trim());
+                              setConvertAnswer(hit.content);
+                            }}
+                          >
+                            转为标准 Q&A
+                          </Button>
                         ) : null}
                       </div>
-                      <div className="flex flex-wrap items-center gap-1">
-                        {reasons.map((r) => (
-                          <Tag key={r} tone="blue">
-                            {r}
-                          </Tag>
-                        ))}
-                      </div>
                     </div>
+                  ),
+                },
+              ]}
+            />
+          </Card>
+        );
+      })}
+    </div>
+  );
 
-                    <Text as="p" size="body" className="whitespace-pre-wrap">
-                      {hit.content}
-                    </Text>
-
-                    {hit.attachments.length > 0 ? (
-                      <div className="flex flex-wrap gap-2">
-                        {hit.attachments.map((att) => {
-                          const thumbUrl = urls[att.assetId];
-                          const label = att.caption || (att.pageNo ? `第 ${att.pageNo} 页附图` : '溯源附图');
-                          return (
-                            <Button
-                              key={att.assetId}
-                              type="button"
-                              variant="secondary"
-                              size="sm"
-                              onClick={() => void openLightbox(att.assetId, label)}
-                            >
-                              {thumbUrl ? (
-                                <img
-                                  src={thumbUrl}
-                                  alt={label}
-                                  width={24}
-                                  height={24}
-                                  className="size-5 object-cover"
-                                />
-                              ) : (
-                                <ImageIcon className="size-3.5" aria-hidden="true" />
-                              )}
-                              <span>{label}</span>
-                            </Button>
-                          );
-                        })}
-                      </div>
-                    ) : null}
-
-                    <Accordion
-                      type="single"
-                      collapsible
-                      items={[
-                        {
-                          value: 'why',
-                          title: '为什么找到这条？',
-                          content: (
-                            <div className="space-y-3">
-                              <Text as="p" size="label" tone="muted">
-                                {buildNaturalAttribution(hit)}
-                              </Text>
-                              {hit.debug?.matchedChildSnippet ? (
-                                <Surface tone="subtle" radius="md" border="hairline" padding="sm">
-                                  <Text size="label" tone="muted">
-                                    最相关原文子片段：
-                                  </Text>
-                                  <Text as="p" size="label" className="mt-1 whitespace-pre-wrap">
-                                    {hit.debug.matchedChildSnippet}
-                                  </Text>
-                                </Surface>
-                              ) : null}
-                              <div className="flex flex-wrap items-center gap-2">
-                                {editAction === 'INLINE_CONTENT' ? (
-                                  <Button
-                                    type="button"
-                                    variant="secondary"
-                                    size="sm"
-                                    onClick={() => {
-                                      setEditingHit(hit);
-                                      setEditContent(hit.content);
-                                    }}
-                                  >
-                                    微调该片段
-                                  </Button>
-                                ) : editAction === 'REDIRECT_QA' ? (
-                                  <Button
-                                    type="button"
-                                    variant="secondary"
-                                    size="sm"
-                                    onClick={() => props.onJumpToQaEdit(hit.kbId)}
-                                  >
-                                    微调该片段
-                                  </Button>
-                                ) : null}
-                                {writableKbs.length > 0 ? (
-                                  <Button
-                                    type="button"
-                                    variant="text"
-                                    size="sm"
-                                    onClick={() => {
-                                      setConvertHit(hit);
-                                      setConvertKbId(writableKbs[0]?.id ?? '');
-                                      setConvertQuestion(query.trim());
-                                      setConvertAnswer(hit.content);
-                                    }}
-                                  >
-                                    转为标准 Q&A
-                                  </Button>
-                                ) : null}
-                              </div>
-                            </div>
-                          ),
-                        },
-                      ]}
-                    />
-                  </Card>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      ) : null}
+  return (
+    <div className="space-y-4">
+      <SplitCompareLayout
+        ratio="narrow-left"
+        left={{
+          title: '提问与检索条件',
+          subtitle: '输入客户问题并限定知识库范围，验证召回质量',
+          content: searchFormPane,
+        }}
+        right={{
+          title: result ? `命中 ${result.hits.length} 条参考片段` : '召回结果与出处',
+          subtitle: result ? `检索耗时 ${result.latencyMs} ms` : '展示出处、页码、相关度与命中原文',
+          badge: result?.highConfidenceQaMatch ? (
+            <StatusBadge tone="green">
+              <Sparkles className="size-3" aria-hidden="true" />
+              高置信 Q&A
+            </StatusBadge>
+          ) : undefined,
+          content: searchResultPane,
+        }}
+      />
 
       <Modal
         open={Boolean(editingHit)}

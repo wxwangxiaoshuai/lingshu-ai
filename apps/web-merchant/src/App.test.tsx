@@ -119,7 +119,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     cleanup();
 
     renderMerchantApp('/settings/nonexistent');
-    expect(screen.getByRole('heading', { name: '404 页面未找到' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '找不到这个页面' })).toBeTruthy();
   });
 
   it('AC-03: store_manager 访问 /settings 自动跳 /settings/billing，子导航含企业认证，直达 /settings/stores 报 403', () => {
@@ -140,7 +140,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     cleanup();
 
     renderMerchantApp('/settings/stores', managerOverride);
-    expect(screen.getByRole('heading', { name: '403 无访问权限' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '你暂时没有访问权限' })).toBeTruthy();
     expect(screen.getByText('当前角色：店长')).toBeTruthy();
   });
 
@@ -163,18 +163,18 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     cleanup();
 
     renderMerchantApp('/settings/team', operatorOverride);
-    expect(screen.getByRole('heading', { name: '403 无访问权限' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '你暂时没有访问权限' })).toBeTruthy();
     expect(screen.getByText('当前角色：门店执行专员')).toBeTruthy();
     cleanup();
 
     renderMerchantApp('/knowledge', operatorOverride);
-    expect(screen.getByRole('heading', { name: '403 无访问权限' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '你暂时没有访问权限' })).toBeTruthy();
   });
 
   it('AC-03 & P2-01 & P2-04: 未知路由 404（上一步回退首页）、未登录自动跳转登录页、套餐权益引导按角色展示', async () => {
     renderMerchantApp('/unknown-page');
-    expect(screen.getByRole('heading', { name: '404 页面未找到' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '上一步' }));
+    expect(screen.getByRole('heading', { name: '找不到这个页面' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '返回上一页' }));
     expect(screen.getByRole('heading', { level: 1, name: 'AI 经营总管家' })).toBeTruthy();
     cleanup();
 
@@ -229,7 +229,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     cleanup();
 
     renderMerchantApp('/register');
-    expect(screen.getByRole('heading', { name: '注册灵枢 AI 商家账号' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '注册商家账号' })).toBeTruthy();
     expect(screen.queryByRole('navigation', { name: '商家端主导航' })).toBeNull();
 
     const oneStore = [{ id: 'st_1' as StoreId, name: '门店 A' }];
@@ -314,7 +314,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     renderMerchantApp('/reach', { tenant: unverifiedTenant });
     fireEvent.click(screen.getByRole('button', { name: '开通 AI 外呼' }));
     expect(await screen.findByRole('dialog', { name: '开通外呼需完成企业认证' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '暂不开通' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: '暂不开通' })).toBeTruthy();
     cleanup();
 
     renderMerchantApp('/reach', {
@@ -412,7 +412,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
       expect(screen.getByRole('heading', { name: '登录商家工作台' })).toBeTruthy();
     });
     expect(warnSpy).toHaveBeenCalledWith('请先登录后再继续操作', { id: 'merchant-session-expired' });
-    expect(screen.queryByRole('heading', { name: '401 未登录' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: '登录已失效' })).toBeNull();
     cleanup();
 
     warnSpy.mockClear();
@@ -436,7 +436,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: '403 无访问权限' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: '你暂时没有访问权限' })).toBeTruthy();
     });
     expect(screen.queryByRole('heading', { name: '登录商家工作台' })).toBeNull();
     expect(warnSpy).not.toHaveBeenCalled();

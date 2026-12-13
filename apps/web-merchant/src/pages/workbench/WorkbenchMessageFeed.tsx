@@ -30,7 +30,9 @@ export interface StreamingAssistantState {
 }
 
 export interface WorkbenchMessageFeedProps {
+  readonly agentCode?: string;
   readonly agentLabel: string;
+  readonly senderMark?: string;
   readonly messages: readonly ProjectedSessionMessage[];
   readonly hasEarlier?: boolean;
   readonly loadingEarlier?: boolean;
@@ -44,13 +46,17 @@ export interface WorkbenchMessageFeedProps {
 
 const HistoryMessageItem = memo(function HistoryMessageItem({
   msg,
+  agentCode,
   agentLabel,
+  senderMark,
   adapter,
   onPreviewAttachment,
   onRefillPrompt,
 }: {
   readonly msg: ProjectedSessionMessage;
+  readonly agentCode: string;
   readonly agentLabel: string;
+  readonly senderMark: string;
   readonly adapter: LiquidActionHostAdapter;
   readonly onPreviewAttachment: (fileId: string) => void;
   readonly onRefillPrompt: (content: string) => void;
@@ -61,6 +67,7 @@ const HistoryMessageItem = memo(function HistoryMessageItem({
     return (
       <WorkbenchUserBubble
         content={msg.content}
+        senderMark={senderMark}
         skillTags={msg.selectedSkillCodes}
         attachments={(msg.fileIds ?? []).map((id, idx) => ({ id, name: `附件 ${idx + 1}` }))}
         onPreviewAttachment={onPreviewAttachment}
@@ -76,7 +83,12 @@ const HistoryMessageItem = memo(function HistoryMessageItem({
   }));
 
   return (
-    <WorkbenchAssistantTurn agentLabel={agentLabel} copyText={msg.content || undefined} usagePoints={msg.usagePoints}>
+    <WorkbenchAssistantTurn
+      agentCode={agentCode}
+      agentLabel={agentLabel}
+      copyText={msg.content || undefined}
+      usagePoints={msg.usagePoints}
+    >
       {msg.thinking ? <AiReasoningBlock content={msg.thinking} defaultOpen={false} /> : null}
       {toolSteps.length > 0 ? <StepRail label="工具执行步骤" steps={toolSteps} /> : null}
       {msg.content ? <ComplianceHighlightedText content={msg.content} annotations={msg.annotations} /> : null}
@@ -89,7 +101,9 @@ const HistoryMessageItem = memo(function HistoryMessageItem({
 
 /** 单轴居中沉浸式对话流：历史消息 React.memo 隔离 + 智能粘底滚动 + 实时流式生长 */
 export function WorkbenchMessageFeed({
+  agentCode = 'orchestrator',
   agentLabel,
+  senderMark = '我',
   messages,
   hasEarlier = false,
   loadingEarlier = false,
@@ -175,7 +189,9 @@ export function WorkbenchMessageFeed({
         <HistoryMessageItem
           key={`${msg.seq}_${msg.role}`}
           msg={msg}
+          agentCode={agentCode}
           agentLabel={agentLabel}
+          senderMark={senderMark}
           adapter={adapter}
           onPreviewAttachment={onPreviewAttachment}
           onRefillPrompt={onRefillPrompt}
@@ -184,6 +200,7 @@ export function WorkbenchMessageFeed({
 
       {streaming ? (
         <WorkbenchAssistantTurn
+          agentCode={agentCode}
           agentLabel={
             streaming.reconnectingAttempt > 0
               ? `${agentLabel} · 正在自动续流（第 ${streaming.reconnectingAttempt} 次）…`

@@ -5,6 +5,7 @@ import {
   Card,
   EmptyState,
   Heading,
+  Icon,
   SegmentedControl,
   StatusBadge,
   Tag,
@@ -12,7 +13,7 @@ import {
   TextInput,
   toast,
 } from '@lingshu/ui';
-import { BookOpen, Search } from 'lucide-react';
+import { BookOpen, Layers, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { merchantAgentApi, type AgentSkillItemDto } from '../../api/agent-api';
@@ -146,7 +147,7 @@ export function SkillsLibraryTab({
           }
         />
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {filtered.map((skill) => {
             const reqRefs = skill.requiredConnectors ?? [];
             const missingConnectors = reqRefs.filter((ref) => {
@@ -156,16 +157,21 @@ export function SkillsLibraryTab({
             const isTenantSkill = skill.scope === 'TENANT';
 
             return (
-              <Card key={skill.id} className="flex flex-col justify-between gap-4">
-                <div className="space-y-2.5">
+              <Card key={skill.id} padding="sm" className="flex flex-col justify-between gap-3">
+                <div className="space-y-2">
                   <div className="flex items-start justify-between gap-2">
-                    <Heading level={3} size="section" className="min-w-0 truncate">
-                      {skill.title}
-                    </Heading>
+                    <div className="flex min-w-0 items-center gap-2">
+                      <Icon tone={isTenantSkill ? 'brand' : 'muted'}>
+                        <Layers className="h-4 w-4" aria-hidden="true" />
+                      </Icon>
+                      <Heading level={3} size="section" className="min-w-0 truncate">
+                        {skill.title}
+                      </Heading>
+                    </div>
                     <Tag tone={isTenantSkill ? 'blue' : 'gray'}>{resolveScopeLabel(skill.scope)}</Tag>
                   </div>
 
-                  <Text as="p" size="body" tone="muted" className="line-clamp-2">
+                  <Text as="p" size="label" tone="muted">
                     {skill.summary}
                   </Text>
 
@@ -176,7 +182,10 @@ export function SkillsLibraryTab({
                         const ready = conn ? isConnectorReady(conn) : false;
                         return (
                           <StatusBadge key={ref} tone={ready ? 'green' : 'orange'}>
-                            <span title={ref}>{conn ? conn.name : '未知连接器'}{ready ? '' : ' · 缺连接器'}</span>
+                            <span title={ref}>
+                              {conn ? conn.name : '未知连接器'}
+                              {ready ? '' : ' · 缺连接器'}
+                            </span>
                           </StatusBadge>
                         );
                       })}
@@ -185,35 +194,37 @@ export function SkillsLibraryTab({
 
                   {missingConnectors.length > 0 ? (
                     <Text as="p" size="label" tone="warning">
-                      缺连接器：部分联动系统尚未完成授权
+                      需先完成依赖连接器授权，才可在对话中直接调用
                     </Text>
                   ) : null}
                 </div>
 
-                <div className="flex flex-wrap items-center justify-end gap-2">
-                  {canManageSkills && isTenantSkill ? (
-                    <>
-                      <Button
-                        type="button"
-                        variant="text"
-                        size="sm"
-                        onClick={() => {
-                          setEditingSkill(skill);
-                          setDrawerOpen(true);
-                        }}
-                      >
-                        编辑
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="danger-outline"
-                        size="sm"
-                        onClick={() => setDeletingSkill(skill)}
-                      >
-                        删除
-                      </Button>
-                    </>
-                  ) : null}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <div className="flex items-center gap-1.5">
+                    {canManageSkills && isTenantSkill ? (
+                      <>
+                        <Button
+                          type="button"
+                          variant="text"
+                          size="sm"
+                          onClick={() => {
+                            setEditingSkill(skill);
+                            setDrawerOpen(true);
+                          }}
+                        >
+                          编辑
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="danger-outline"
+                          size="sm"
+                          onClick={() => setDeletingSkill(skill)}
+                        >
+                          删除
+                        </Button>
+                      </>
+                    ) : null}
+                  </div>
                   <Button
                     type="button"
                     variant="secondary"

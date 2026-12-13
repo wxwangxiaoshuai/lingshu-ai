@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { Lock } from 'lucide-react';
 import { AuthLayout, Button, FormField, InlineCallout, PasswordInput, PhoneInput, SmsCodeInput, UnderlineTabs, toast, Text, linkClassName } from '@lingshu/ui';
 import { MerchantApiError, merchantAuthApi } from '../api-client';
 import { useMerchantSession } from '../session/merchant-session';
@@ -145,7 +144,7 @@ export function MerchantLoginPage() {
   };
 
   const form = (
-    <form onSubmit={handleSubmit} className="space-y-3.5 pt-4" noValidate>
+    <form onSubmit={handleSubmit} className="space-y-3.5" noValidate>
       {formError ? <InlineCallout tone="error">{formError}</InlineCallout> : null}
       {fieldSummary.length > 0 ? (
         <div id="merchant-login-errors" tabIndex={-1} role="alert" className="space-y-1">
@@ -168,7 +167,8 @@ export function MerchantLoginPage() {
             spellCheck={false}
             autoComplete="tel"
             disabled={submitting}
-            placeholder="请输入 11 位手机号"
+                plain
+                placeholder="请输入 11 位手机号"
             value={mobile}
             onChange={(e) => {
               setMobile(e.target.value);
@@ -188,8 +188,8 @@ export function MerchantLoginPage() {
               {...control}
               name="password"
               autoComplete="current-password"
+              toggleLabel="登录密码"
               disabled={submitting}
-              prefixIcon={<Lock className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
               placeholder="请输入密码"
               value={password}
               onChange={(e) => {
@@ -207,7 +207,8 @@ export function MerchantLoginPage() {
               name="smsCode"
               spellCheck={false}
               disabled={submitting}
-              placeholder="请输入 6 位验证码"
+                layout="split"
+                placeholder="请输入 6 位验证码"
               value={code}
               cooldownSeconds={cooldown}
               sending={sendingSms}
@@ -232,11 +233,9 @@ export function MerchantLoginPage() {
         </div>
       ) : null}
 
-      <div className="pt-1">
-        <Button type="submit" variant="primary" size="lg" loading={submitting} className="w-full">
-          登录
-        </Button>
-      </div>
+      <Button type="submit" variant="primary" size="lg" loading={submitting} className="auth-submit w-full">
+        登录
+      </Button>
     </form>
   );
 
@@ -260,13 +259,13 @@ export function MerchantLoginPage() {
         }}
       />
 
-      <Text as="div" size="label" tone="muted" className="mt-4 flex items-center justify-center gap-1.5">
+      <Text as="div" size="label" tone="muted" className="auth-foot flex items-center justify-center gap-1.5">
         <span>还没有账号？</span>
         <Link to="/register" className={linkClassName({ size: 'label' })}>免费注册</Link>
       </Text>
 
-      <details className="mt-4 text-center">
-        <summary className="cursor-pointer list-none">
+      <details className="auth-alt-login mt-4 text-center">
+        <summary>
           <Text size="label" tone="subtle">其他登录方式</Text>
         </summary>
         <Text as="p" size="label" tone="subtle" className="mt-1.5">

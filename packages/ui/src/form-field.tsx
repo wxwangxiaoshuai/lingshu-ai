@@ -1,5 +1,6 @@
 import {
   useId,
+  useRef,
   useState,
   type InputHTMLAttributes,
   type ReactNode,
@@ -132,11 +133,14 @@ export function TextInput({
 export interface PhoneInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'size'> {
   readonly countryCode?: string;
   readonly controlSize?: ControlSize;
+  /** 身份入口稿不展示区号；其它页面默认保留 +86 */
+  readonly plain?: boolean;
 }
 
 /** 灵枢统一手机号输入框（+86 区号分隔 + 11 位手机号，全端公共复用） */
 export function PhoneInput({
   countryCode = '+86',
+  plain = false,
   className = '',
   controlSize,
   'aria-invalid': ariaInvalid,
@@ -151,13 +155,15 @@ export function PhoneInput({
         className,
       )}
     >
-      <div
-        className="flex h-full shrink-0 items-center gap-1 border-r border-hairline px-3 text-body font-medium text-content select-none"
-        aria-hidden="true"
-      >
-        <span>{countryCode}</span>
-        <ChevronDown className="h-3.5 w-3.5 text-content-muted" strokeWidth={1.75} />
-      </div>
+      {plain ? null : (
+        <div
+          className="flex h-full shrink-0 items-center gap-1 border-r border-hairline px-3 text-body font-medium text-content select-none"
+          aria-hidden="true"
+        >
+          <span>{countryCode}</span>
+          <ChevronDown className="h-3.5 w-3.5 text-content-muted" strokeWidth={1.75} />
+        </div>
+      )}
       <input
         {...props}
         type="tel"
@@ -176,17 +182,46 @@ export interface SmsCodeInputProps extends Omit<InputHTMLAttributes<HTMLInputEle
   readonly sending?: boolean;
   readonly onSendCode: () => void;
   readonly controlSize?: ControlSize;
+  /** inline：按钮在输入框内；split：身份入口稿的独立描边按钮 */
+  readonly layout?: 'inline' | 'split';
 }
 
-/** 灵枢内嵌动作验证码输入框（框内右侧「获取验证码」/「60s 后重发」，倒计时采用等宽数字防抖动） */
+function smsActionLabel(sending: boolean, cooldownSeconds: number, resent: boolean, split: boolean): string {
+  if (sending) return '发送中…';
+  if (cooldownSeconds > 0) return split ? `${cooldownSeconds} 秒后重试` : `${cooldownSeconds}s 后重发`;
+  return split && resent ? '重新获取' : '获取验证码';
+}
+
+/** 灵枢验证码输入框。身份入口用 split，其余页面默认把动作收在框内 */
 export function SmsCodeInput({
   cooldownSeconds,
   sending = false,
   onSendCode,
+  layout = 'inline',
   disabled,
   ...props
 }: SmsCodeInputProps) {
   const btnDisabled = Boolean(disabled || sending || cooldownSeconds > 0);
+  const resentRef = useRef(false);
+  if (cooldownSeconds > 0) resentRef.current = true;
+  const label = smsActionLabel(sending, cooldownSeconds, resentRef.current, layout === 'split');
+  if (layout === 'split') {
+    return (
+      <div className="auth-code-row">
+        <TextInput
+          {...props}
+          className={cn('min-w-0 flex-1', props.className)}
+          inputMode="numeric"
+          maxLength={props.maxLength ?? 6}
+          autoComplete="one-time-code"
+          disabled={disabled}
+        />
+        <button type="button" className="auth-code-action" disabled={btnDisabled} onClick={onSendCode}>
+          {label}
+        </button>
+      </div>
+    );
+  }
   return (
     <TextInput
       {...props}
@@ -200,14 +235,14 @@ export function SmsCodeInput({
           disabled={btnDisabled}
           onClick={onSendCode}
           className={cn(
-            'shrink-0 whitespace-nowrap rounded-sm px-2.5 py-1 text-body font-medium transition-colors',
+            'shrink-0 whitespace-nowrap rounded-sm px-2.5 py-1 text-body font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
             cooldownSeconds > 0 && 'font-mono tabular-nums',
             btnDisabled
               ? 'cursor-not-allowed text-content-subtle'
               : 'text-brand hover:bg-surface-selected/70 hover:text-brand-action',
           )}
         >
-          {sending ? '发送中…' : cooldownSeconds > 0 ? `${cooldownSeconds}s 后重发` : '获取验证码'}
+          {label}
         </button>
       }
     />
@@ -217,10 +252,12 @@ export function SmsCodeInput({
 export interface PasswordInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'size'> {
   readonly prefixIcon?: ReactNode;
   readonly controlSize?: ControlSize;
+  /** 显隐按钮读屏名中的字段名，同页多个密码框必须区分（如「新密码」「确认新密码」） */
+  readonly toggleLabel?: string;
 }
 
 /** 灵枢密码输入框（单眼睛显隐切换，已通过 CSS 屏蔽浏览器原生重复图标） */
-export function PasswordInput({ className = '', prefixIcon, ...props }: PasswordInputProps) {
+export function PasswordInput({ className = '', prefixIcon, toggleLabel = '密码', ...props }: PasswordInputProps) {
   const [visible, setVisible] = useState(false);
   return (
     <TextInput
@@ -231,8 +268,8 @@ export function PasswordInput({ className = '', prefixIcon, ...props }: Password
       suffix={
         <button
           type="button"
-          className="inline-flex h-7 w-7 items-center justify-center rounded-sm text-content-muted transition-colors hover:bg-surface-hover hover:text-content disabled:opacity-50"
-          aria-label={visible ? '隐藏密码' : '显示密码'}
+          className="inline-flex h-7 w-7 items-center justify-center rounded-sm text-content-muted transition-colors hover:bg-surface-hover hover:text-content focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:opacity-50"
+          aria-label={visible ? `隐藏${toggleLabel}` : `显示${toggleLabel}`}
           aria-controls={props.id}
           disabled={props.disabled}
           onClick={() => setVisible(!visible)}

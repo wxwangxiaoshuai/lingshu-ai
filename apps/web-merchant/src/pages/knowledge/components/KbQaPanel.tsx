@@ -2,9 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, MessageSquareText, Plus } from 'lucide-react';
 import { KB_DOCUMENT_STATUS_LABELS } from '@lingshu/shared/kb-labels';
 import {
+  Accordion,
   AlertDialog,
   Button,
   DataTable,
+  Divider,
   EmptyState,
   Pagination,
   StatusBadge,
@@ -193,64 +195,6 @@ export function KbQaPanel(props: KbQaPanelProps) {
     [props.canWrite, handleToggle],
   );
 
-  const batchColumns: readonly DataTableColumn<KbDocumentDto>[] = useMemo(
-    () => [
-      {
-        key: 'title',
-        header: '名称',
-        sticky: 'left',
-        cell: (row) => (
-          <Button type="button" variant="text" size="sm" onClick={() => setInspectBatch(row)}>
-            {row.title}
-          </Button>
-        ),
-      },
-      {
-        key: 'status',
-        header: '状态',
-        cell: (row) => (
-          <StatusBadge
-            tone={getDocumentStatusTone(row.status)}
-            hint={
-              row.status === 'FAILED' || row.status === 'REJECTED_UNSAFE'
-                ? row.errorMessage?.trim() || '解析没有完成，问答原文没有留存，只能删除后重新导入。'
-                : null
-            }
-          >
-            {KB_DOCUMENT_STATUS_LABELS[row.status]}
-          </StatusBadge>
-        ),
-      },
-      {
-        key: 'updatedAt',
-        header: '更新时间',
-        cell: (row) => (
-          <Text size="label" tone="muted" mono>
-            {formatDateTime(row.updatedAt)}
-          </Text>
-        ),
-      },
-      {
-        key: 'actions',
-        header: '操作',
-        sticky: 'right',
-        cell: (row) => (
-          <div className="flex items-center gap-1">
-            <Button type="button" variant="text" size="sm" onClick={() => setInspectBatch(row)}>
-              查看拆分
-            </Button>
-            {props.canWrite ? (
-              <Button type="button" variant="text" size="sm" onClick={() => setDeletingBatch(row)}>
-                删除
-              </Button>
-            ) : null}
-          </div>
-        ),
-      },
-    ],
-    [props.canWrite],
-  );
-
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -281,11 +225,55 @@ export function KbQaPanel(props: KbQaPanelProps) {
       </div>
 
       {batches.length > 0 ? (
-        <DataTable
-          label="导入记录"
-          columns={batchColumns}
-          rows={batches}
-          getRowKey={(row) => row.id}
+        <Accordion
+          type="single"
+          collapsible
+          defaultValue={batchProcessing ? ['imports'] : []}
+          items={[
+            {
+              value: 'imports',
+              title: `导入记录（${batches.length} 批${batchProcessing ? ' · 解析中' : ''}）`,
+              content: (
+                <div className="space-y-1">
+                  {batches.map((row, idx) => (
+                    <div key={row.id}>
+                      {idx > 0 ? <Divider className="my-1" /> : null}
+                      <div className="flex flex-wrap items-center justify-between gap-2 py-1.5">
+                        <div className="flex min-w-0 flex-wrap items-center gap-2">
+                          <Button type="button" variant="text" size="sm" onClick={() => setInspectBatch(row)}>
+                            {row.title}
+                          </Button>
+                          <StatusBadge
+                            tone={getDocumentStatusTone(row.status)}
+                            hint={
+                              row.status === 'FAILED' || row.status === 'REJECTED_UNSAFE'
+                                ? row.errorMessage?.trim() || '解析没有完成，问答原文没有留存，只能删除后重新导入。'
+                                : null
+                            }
+                          >
+                            {KB_DOCUMENT_STATUS_LABELS[row.status]}
+                          </StatusBadge>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <Text size="label" tone="muted" mono>
+                            {formatDateTime(row.updatedAt)}
+                          </Text>
+                          <Button type="button" variant="text" size="sm" onClick={() => setInspectBatch(row)}>
+                            查看拆分
+                          </Button>
+                          {props.canWrite ? (
+                            <Button type="button" variant="text" size="sm" onClick={() => setDeletingBatch(row)}>
+                              删除
+                            </Button>
+                          ) : null}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ),
+            },
+          ]}
         />
       ) : null}
 

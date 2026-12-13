@@ -1,0 +1,678 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Feature 960 高保真交互原型 · Multi-Agent 委派、Handoff 与观测回放</title>
+  <link rel="stylesheet" href="../../../_ui/base.css" />
+  <style>
+    /* 对齐 Feature 957 冻结设计系统（冷灰蓝调 #f4f7fb、极细描边 #e2eaf3、深海蓝标题 #102d51、28px 紧凑按钮） */
+    :root { --canvas: #f4f7fb; --workspace: #f6f9fd; --outline: #e2eaf3; --hairline: #edf2f8; --ink-deep: #102d51; }
+    body { padding-bottom: 52px; background: var(--canvas); }
+    .h1, .h2, .card-title { color: var(--ink-deep); }
+    .btn { height: 28px; padding: 0 11px; font-size: 13px; border-color: #d6e1ee; border-radius: 6px; }
+    .btn:hover { background: #f2f7ff; border-color: #bbd6ff; color: var(--brand-action); }
+    .btn.primary:hover { color: #fff; }
+    .app-frame { display: flex; min-height: calc(100vh - 52px); }
+    .sidebar { width: 224px; flex-shrink: 0; background: var(--surface); border-right: 1px solid var(--outline); padding: 14px 12px; display: flex; flex-direction: column; gap: 16px; }
+    .brand-row { display: flex; align-items: center; gap: 8px; padding: 4px 8px; font-weight: 700; font-size: 15px; color: var(--ink-deep); }
+    .brand-dot { width: 22px; height: 22px; border-radius: 6px; background: var(--brand); color: #fff; display: grid; place-items: center; font-size: 12px; }
+    .nav-group { display: flex; flex-direction: column; gap: 2px; }
+    .nav-title { font-size: 11px; color: var(--subtle); padding: 4px 8px; }
+    .nav-item { padding: 7px 10px; border-radius: var(--r-md); color: var(--content); font-size: 13px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; }
+    .nav-item:hover { background: #f2f7ff; }
+    .nav-item.active { background: var(--brand-subtle); color: var(--brand-action); font-weight: 500; }
+    .sub-rail-note { margin-top: 4px; font-size: 12px; color: var(--subtle); padding-left: 10px; border-left: 2px solid #dce6f2; }
+    .session-pill { font-size: 11px; padding: 1px 6px; border-radius: 4px; background: var(--brand-subtle); color: var(--brand-action); margin-right: 4px; }
+    .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+    .topbar { height: 48px; background: var(--surface); border-bottom: 1px solid var(--hairline); padding: 0 20px; display: flex; align-items: center; justify-content: space-between; }
+    .workspace-wrap { flex: 1; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+    .feed-canvas { max-width: 780px; width: 100%; margin: 0 auto; background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-2xl); padding: 24px 28px 20px; display: flex; flex-direction: column; gap: 18px; }
+    .user-bubble { align-self: flex-end; max-width: 78%; background: var(--brand-subtle); color: var(--content); padding: 10px 14px; border-radius: 12px 12px 4px 12px; }
+    .ai-prose { color: var(--content); line-height: 1.7; }
+    .a2ui-card { background: var(--surface); border: 1px solid var(--outline); border-radius: var(--r-lg); padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
+    .card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    .card-title { font-weight: 600; font-size: 14px; }
+    .card-footer { border-top: 1px solid var(--hairline); padding-top: 12px; display: flex; justify-content: flex-end; gap: 8px; align-items: center; }
+    /* 竖向步骤轨 */
+    .rail { display: flex; flex-direction: column; }
+    .rail-item { display: flex; gap: 12px; position: relative; padding-bottom: 12px; }
+    .rail-item:last-child { padding-bottom: 0; }
+    .rail-axis { width: 16px; display: flex; flex-direction: column; align-items: center; flex-shrink: 0; }
+    .rail-dot { width: 10px; height: 10px; border-radius: 50%; margin-top: 5px; background: var(--control-outline); }
+    .rail-dot.ok { background: var(--accent); }
+    .rail-dot.run { background: var(--brand); box-shadow: 0 0 0 4px var(--brand-subtle); }
+    .rail-dot.warn { background: #d97706; }
+    .rail-dot.bad { background: var(--danger-solid); }
+    .rail-line { width: 1px; flex: 1; background: var(--hairline); margin-top: 4px; }
+    .rail-body { flex: 1; display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+    .rail-meta { font-size: 12px; color: var(--muted); }
+    .inbox-capsule { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; border-radius: var(--r-md); background: var(--workspace); border: 1px solid var(--outline); font-size: 13px; }
+    .composer-box { border: 1px solid var(--control-outline); border-radius: var(--r-xl); padding: 10px 12px; display: flex; justify-content: space-between; align-items: center; color: var(--subtle); }
+    /* 居中 Modal（严守工作台零抽屉 U7） */
+    .modal-wrap { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 20px; }
+    .modal-box { position: relative; z-index: 61; width: 100%; max-width: 580px; background: var(--surface); border-radius: var(--r-xl); box-shadow: var(--shadow-3); border: 1px solid var(--outline); overflow: hidden; }
+    .modal-head, .modal-foot { padding: 14px 18px; border-bottom: 1px solid var(--hairline); display: flex; justify-content: space-between; align-items: center; }
+    .modal-foot { border-top: 1px solid var(--hairline); border-bottom: 0; justify-content: flex-end; gap: 8px; }
+    .modal-body { padding: 16px 18px; max-height: 68vh; overflow: auto; display: flex; flex-direction: column; gap: 12px; }
+    .kv-grid { display: grid; grid-template-columns: 110px 1fr; gap: 8px 12px; font-size: 13px; }
+    /* 管理端样式 */
+    .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--outline); padding: 0 4px; }
+    .tab-btn { padding: 9px 14px; border: 0; background: transparent; cursor: pointer; font: inherit; color: var(--muted); border-bottom: 2px solid transparent; }
+    .tab-btn.active { color: var(--brand-action); border-bottom-color: var(--brand-action); font-weight: 600; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+    .kpi-card { background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-lg); padding: 14px 16px; }
+    .kpi-val { font-size: 22px; font-weight: 600; margin-top: 4px; }
+    .two-col { display: grid; grid-template-columns: 1.35fr 1fr; gap: 14px; align-items: start; }
+    .replay-grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 14px; align-items: start; }
+    .panel { background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-xl); padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+    .filter-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .filter-bar .input { width: auto; min-width: 150px; height: 32px; }
+    .tree-node { border: 1px solid var(--hairline); border-radius: var(--r-md); padding: 10px 12px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .tree-node:hover { background: var(--surface-hover); }
+    .tree-node.active { border-color: var(--brand); background: var(--brand-subtle); }
+    .tree-child { margin-left: 22px; border-left: 2px solid var(--outline); padding-left: 10px; display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+    .compare-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .compare-box { border: 1px solid var(--outline); border-radius: var(--r-md); padding: 10px 12px; background: var(--workspace); font-size: 13px; }
+    .ev-item { border: 1px solid var(--hairline); border-radius: var(--r-md); padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
+    .sticky-col { position: sticky; right: 0; background: var(--surface); }
+    tr.row:hover .sticky-col { background: var(--surface-hover); }
+    @media (max-width: 1024px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } .two-col, .replay-grid, .compare-grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+
+  <!-- ==================== 视图 1：商家端 · 协同进度 + 子员工审批原位浮出 + 异步收件箱 ==================== -->
+  <div id="view-merchant-collab" class="app-frame">
+    <aside class="sidebar">
+      <div class="brand-row"><span class="brand-dot">灵</span><span>灵枢 AI · 商家端</span></div>
+      <div class="nav-group">
+        <div class="nav-title">经营中枢</div>
+        <div class="nav-item active">AI 经营总管家</div>
+        <div class="nav-item">经营简报</div>
+        <div class="nav-item">审批中心 <span class="pill warn mono">1</span></div>
+      </div>
+      <div class="nav-group">
+        <div class="nav-title">获客增长</div>
+        <div class="nav-item">爆款内容</div>
+        <div class="nav-item">知识库</div>
+      </div>
+      <div class="nav-group">
+        <div class="nav-title">数字员工</div>
+        <div class="nav-item">员工与连接器</div>
+      </div>
+      <div class="nav-group">
+        <div class="nav-title">最近会话（957 风格）</div>
+        <div class="nav-item active">春季上新协同方案</div>
+        <div class="nav-item" onclick="switchView('merchant-handoff')"><span><span class="session-pill">交接</span>企微私域销售 · 林女士</span></div>
+      </div>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <div class="h2">AI 经营总管家</div>
+        <div class="muted" style="font-size:13px;">华东旗舰店 · 算力积分 <span class="mono">4,820</span> 点</div>
+      </header>
+      <div class="workspace-wrap">
+        <section class="feed-canvas">
+          <div class="user-bubble">帮我拆解竞品春季上新策略，出 2 篇小红书图文并准备发布，顺便在后台帮我筛一下昨晚私信里的高意向客户。</div>
+          <div class="ai-prose">已为你安排 3 位数字员工协同执行：市场分析与小红书内容同步汇总，私信线索筛选已安排在后台并行处理。</div>
+
+          <!-- 协同任务卡（LiquidSurfaceFrame，五类动作收口） -->
+          <div class="a2ui-card">
+            <div class="card-head">
+              <div>
+                <div class="card-title mono">3 位数字员工协同中 · 已完成 1/3</div>
+                <div class="rail-meta">同步汇总 · 预计消耗 <span class="mono">115</span> 点</div>
+              </div>
+              <span class="pill info">协同进行中</span>
+            </div>
+            <div class="rail">
+              <div class="rail-item">
+                <div class="rail-axis"><span class="rail-dot ok"></span><span class="rail-line"></span></div>
+                <div class="rail-body">
+                  <div>
+                    <div style="font-weight:600;">市场分析官</div>
+                    <div class="rail-meta">已完成竞品春季 3 款主推品卖点与价格带拆解 · 耗时 <span class="mono">6.2s</span></div>
+                  </div>
+                  <div style="display:flex;gap:6px;align-items:center;">
+                    <span class="pill ok">已完成</span>
+                    <button class="btn" onclick="openModal('modal-subagent-result')">查看结果</button>
+                  </div>
+                </div>
+              </div>
+              <div class="rail-item">
+                <div class="rail-axis"><span class="rail-dot warn"></span><span class="rail-line"></span></div>
+                <div class="rail-body">
+                  <div>
+                    <div style="font-weight:600;">小红书运营官</div>
+                    <div class="rail-meta">已生成 2 篇合规图文草稿，发布前需你确认（超时已自动对齐审批 24h）</div>
+                    <div class="sub-rail-note">↳ 已协同 内容合规官 完成违禁词与标签复核（depth=2 轻附属摘要，不嵌套多层树）</div>
+                  </div>
+                  <div style="display:flex;gap:6px;align-items:center;">
+                    <span class="pill warn">待确认</span>
+                    <button class="btn ghost" onclick="document.getElementById('inline-hitl-card').scrollIntoView({behavior:'smooth'})">去确认</button>
+                  </div>
+                </div>
+              </div>
+              <div class="rail-item">
+                <div class="rail-axis"><span class="rail-dot run"></span></div>
+                <div class="rail-body">
+                  <div>
+                    <div style="font-weight:600;">内容合规官</div>
+                    <div class="rail-meta">正在复核配图与话题标签合规性 · 已运行 <span class="mono">4.1s</span></div>
+                  </div>
+                  <div style="display:flex;gap:6px;align-items:center;">
+                    <span class="pill info">执行中</span>
+                    <button class="btn" onclick="alert('已触发 DIRECT_API 取消该子任务（静态演示）')">取消此项</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="card-footer">
+              <span class="muted" style="font-size:12px;margin-right:auto;">单子任务失败或取消不影响其余结果汇总</span>
+              <button class="btn" onclick="switchView('merchant-handoff')">查看部分失败与交接态</button>
+            </div>
+          </div>
+
+          <!-- 子员工触发 L2 审批原位浮出主对话流 -->
+          <div id="inline-hitl-card" class="a2ui-card" style="border-color:#d97706;">
+            <div class="card-head">
+              <div>
+                <div class="card-title">小红书运营官 请求确认 · 定时发布 2 篇春季图文</div>
+                <div class="rail-meta">广告法与平台违禁词全通过 · L2 需确认 · 预计消耗 <span class="mono">45</span> 点</div>
+              </div>
+              <span class="pill ok">合规通过</span>
+            </div>
+            <div style="font-size:13px;background:var(--workspace);padding:10px 12px;border-radius:6px;">
+              <div><strong>篇 1：</strong>《春季轻颜上新｜3 步搞定早八通勤妆感》 · 预计发布：今日 18:30</div>
+              <div class="muted" style="margin-top:4px;"><strong>篇 2：</strong>《实测对比：这 2 个细节让老客复购翻倍》 · 预计发布：明日 12:00</div>
+            </div>
+            <div class="card-footer">
+              <button class="btn" onclick="alert('已原地展开行内文案微调区（静态演示）')">行内微调文案</button>
+              <button class="btn primary" onclick="confirmHitl(this)">确认并派发</button>
+            </div>
+          </div>
+
+          <!-- 异步委派待汇总收件箱轻胶囊（不打断审批） -->
+          <div id="async-inbox-bar" class="inbox-capsule">
+            <div><span class="pill info" style="margin-right:8px;">后台协同</span><span class="mono">2</span> 项后台协同已完成，当前确认结束后自动汇总</div>
+            <button class="btn ghost" onclick="openModal('modal-subagent-result')">预览摘要</button>
+          </div>
+
+          <div class="composer-box">
+            <span>输入经营目标，总管家将自动协同数字员工处理…</span>
+            <button class="btn primary">发送</button>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- ==================== 视图 2：商家端 · 部分失败降级 + 跨会话 Handoff 回执卡 ==================== -->
+  <div id="view-merchant-handoff" class="app-frame" hidden>
+    <aside class="sidebar">
+      <div class="brand-row"><span class="brand-dot">灵</span><span>灵枢 AI · 商家端</span></div>
+      <div class="nav-group">
+        <div class="nav-title">经营中枢</div>
+        <div class="nav-item active">AI 经营总管家</div>
+        <div class="nav-item">经营简报</div>
+        <div class="nav-item">审批中心</div>
+      </div>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <div class="h2">AI 经营总管家</div>
+        <div class="muted" style="font-size:13px;">单店默认折叠门店维度 · 算力积分 <span class="mono">4,700</span> 点</div>
+      </header>
+      <div class="workspace-wrap">
+        <section class="feed-canvas">
+          <!-- 部分失败降级协同卡 -->
+          <div class="a2ui-card">
+            <div class="card-head">
+              <div>
+                <div class="card-title mono">已完成协同 · 3 项任务（1 项异常）· 耗时 18.4s · 消耗 120 点</div>
+                <div class="rail-meta">已完成项已自动汇总，异常项支持单点重试</div>
+              </div>
+              <span class="pill warn">部分完成</span>
+            </div>
+            <div class="rail">
+              <div class="rail-item">
+                <div class="rail-axis"><span class="rail-dot ok"></span><span class="rail-line"></span></div>
+                <div class="rail-body">
+                  <div><strong>市场分析官</strong> <span class="rail-meta">· 竞品卖点拆解已完成（6.2s）</span></div>
+                  <button class="btn" onclick="openModal('modal-subagent-result')">查看结果</button>
+                </div>
+              </div>
+              <div class="rail-item">
+                <div class="rail-axis"><span class="rail-dot bad"></span></div>
+                <div class="rail-body">
+                  <div>
+                    <strong>视频号获客官</strong>
+                    <div class="err-text">外部平台连接超时，未产生重复扣费</div>
+                  </div>
+                  <button class="btn primary" onclick="alert('已通过 DIRECT_API 单独重试视频号获客官（静态演示）')">重试此项</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="ai-prose">另外，小红书获客官在昨晚评论区识别出 1 位高意向客户，已按交接规范生成交接单并转交企微私域销售开启跟进会话。</div>
+
+          <!-- 跨会话交接回执卡（Handoff） -->
+          <div class="a2ui-card">
+            <div class="card-head">
+              <div>
+                <div class="card-title">小红书获客官 → 企微私域销售</div>
+                <div class="rail-meta">线索交接 · 第 <span class="mono">1 / 5</span> 次交接 · 刚刚</div>
+              </div>
+              <span class="pill ok">已接收跟进中</span>
+            </div>
+            <div style="font-size:13px;color:var(--muted);">
+              <div>客户：林女士（138****9021）· 询问“春季轻颜 99 元体验卡周末能否预约及到店时长”</div>
+              <div style="margin-top:4px;">建议下一步：发送门店周末可约时段卡片并引导锁定到店名额</div>
+            </div>
+            <div class="card-footer">
+              <button class="btn" onclick="openModal('modal-handoff-detail')">查看交接单</button>
+              <button class="btn primary" onclick="alert('已校验白名单路由并切换至目标跟进会话（静态演示）')">进入跟进对话</button>
+            </div>
+          </div>
+
+          <!-- 防环拦截降级示例卡 -->
+          <div class="a2ui-card" style="background:var(--warning-bg);border-color:#f59e0b;">
+            <div class="card-head">
+              <div class="card-title">企微私域销售 → 售后客服官</div>
+              <span class="pill warn">已拒绝 · 人工接手</span>
+            </div>
+            <div style="font-size:13px;">交接链路已达上限，已停止自动转交，请改为人工跟进。</div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- ==================== 视图 3：管理端 · Agent 观测与回放（Tab 1 运行监控与熔断） ==================== -->
+  <div id="view-admin-monitor" class="app-frame" hidden>
+    <aside class="sidebar" style="width:232px;">
+      <div class="brand-row"><span class="brand-dot">灵</span><span>灵枢管理台</span></div>
+      <div class="nav-group">
+        <div class="nav-title">AI 能力与运行</div>
+        <div class="nav-item">模型网关</div>
+        <div class="nav-item">任务与队列</div>
+      </div>
+      <div class="nav-group">
+        <div class="nav-title">运营与风控</div>
+        <div class="nav-item active">Agent 观测与回放</div>
+        <div class="nav-item">合规与风控</div>
+        <div class="nav-item">审计日志</div>
+      </div>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <div class="h2">Agent 观测与回放</div>
+        <div class="muted" style="font-size:13px;">平台运维 · 高敏操作自动记入审计日志</div>
+      </header>
+      <div class="workspace-wrap">
+        <div class="tabs">
+          <button class="tab-btn active" onclick="switchView('admin-monitor')">运行监控与熔断</button>
+          <button class="tab-btn" onclick="switchView('admin-replay-list')">会话回放与沙箱</button>
+        </div>
+
+        <div class="filter-bar">
+          <select class="input"><option>最近 24 小时</option><option>最近 7 天</option><option>最近 30 天</option></select>
+          <input class="input" placeholder="按租户名称搜索…" />
+          <select class="input"><option>全部数字员工</option><option>AI 经营总管家</option><option>小红书运营官</option><option>企微私域销售</option></select>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi-card"><div class="label">总任务数（Turn）</div><div class="kpi-val mono">12,486</div><div class="label">含多员工委派 <span class="mono">2,140</span></div></div>
+          <div class="kpi-card"><div class="label">执行成功率</div><div class="kpi-val mono" style="color:var(--success);">98.4%</div><div class="label">失败/超时 <span class="mono">198</span></div></div>
+          <div class="kpi-card"><div class="label">P95 首字耗时</div><div class="kpi-val mono">1.32s</div><div class="label">较昨日 -0.14s</div></div>
+          <div class="kpi-card"><div class="label">缓存命中 / 积分浪费率</div><div class="kpi-val mono">64.2% / 1.8%</div><div class="label">总消耗 <span class="mono">428,900</span> 点</div></div>
+        </div>
+
+        <div class="two-col">
+          <div class="panel">
+            <div class="card-head">
+              <div class="h2">异常数字员工与工具排行</div>
+              <span class="label">点击任意行下钻会话回放</span>
+            </div>
+            <table>
+              <thead><tr><th>数字员工 / 工具</th><th>异常次数</th><th>主要原因</th><th class="sticky-col">操作</th></tr></thead>
+              <tbody>
+                <tr class="row" onclick="switchView('admin-replay-list')">
+                  <td><div><strong>小红书运营官</strong></div><div class="label mono">xiaohongshu_operator · desktop_publish</div></td>
+                  <td class="mono" style="color:var(--danger);">42</td>
+                  <td>桌面端执行超时 / 掉登录态</td>
+                  <td class="sticky-col"><button class="btn ghost">下钻回放</button></td>
+                </tr>
+                <tr class="row" onclick="switchView('admin-replay-list')">
+                  <td><div><strong>企微私域销售</strong></div><div class="label mono">wecom_sales · kb_search</div></td>
+                  <td class="mono" style="color:var(--warning);">19</td>
+                  <td>知识库未命中导致人工改稿</td>
+                  <td class="sticky-col"><button class="btn ghost">下钻回放</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="panel">
+            <div class="h2">Agent 紧急熔断开关</div>
+            <div class="ev-item">
+              <div class="card-head">
+                <div><strong>全局 · 小红书运营官</strong><div class="label">当前状态：正常运行</div></div>
+                <button class="btn danger" onclick="alert('二次确认后开启熔断并写入平台审计日志（静态演示）')">开启熔断</button>
+              </div>
+            </div>
+            <div class="ev-item">
+              <div class="card-head">
+                <div><strong>租户 · 悦颜轻医美连锁</strong><div class="label">当前状态：正常运行</div></div>
+                <button class="btn" onclick="alert('二次确认后针对该租户开启熔断（静态演示）')">定向熔断</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- ==================== 视图 4：管理端 · 会话回放列表 ==================== -->
+  <div id="view-admin-replay-list" class="app-frame" hidden>
+    <aside class="sidebar" style="width:232px;">
+      <div class="brand-row"><span class="brand-dot">灵</span><span>灵枢管理台</span></div>
+      <div class="nav-group">
+        <div class="nav-title">运营与风控</div>
+        <div class="nav-item active">Agent 观测与回放</div>
+      </div>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <div class="h2">Agent 观测与回放</div>
+        <div class="muted" style="font-size:13px;">可读业务名称主展示 · 内部 ID 次行辅助</div>
+      </header>
+      <div class="workspace-wrap">
+        <div class="tabs">
+          <button class="tab-btn" onclick="switchView('admin-monitor')">运行监控与熔断</button>
+          <button class="tab-btn active" onclick="switchView('admin-replay-list')">会话回放与沙箱</button>
+        </div>
+        <div class="panel">
+          <div class="filter-bar">
+            <input class="input" placeholder="租户名称 / ID" />
+            <select class="input"><option>全部状态</option><option>异常/失败</option><option>等待审批</option><option>已完成</option></select>
+            <select class="input"><option>全部类型</option><option>含多员工委派</option><option>含跨会话交接</option></select>
+            <input class="input" placeholder="TraceId / SessionId" />
+            <button class="btn primary">筛选</button>
+          </div>
+          <table>
+            <thead>
+              <tr><th>租户与门店</th><th>发起人与主员工</th><th>最近状态</th><th>委派 / 交接</th><th>消耗积分</th><th>更新时间</th><th class="sticky-col">操作</th></tr>
+            </thead>
+            <tbody>
+              <tr class="row" onclick="switchView('admin-replay-detail')">
+                <td><div><strong>悦颜轻医美连锁 · 华东旗舰店</strong></div><div class="label mono">tnt_8f92a1 · ses_960_demo01</div></td>
+                <td><div>陈老板 · AI 经营总管家</div><div class="label mono">usr_boss_01</div></td>
+                <td><span class="pill warn">部分失败</span></td>
+                <td class="mono">3 子任务 / 1 交接</td>
+                <td class="mono">120 点</td>
+                <td class="mono muted">今天 22:14</td>
+                <td class="sticky-col"><button class="btn primary" onclick="event.stopPropagation();switchView('admin-replay-detail')">查看回放</button></td>
+              </tr>
+              <tr class="row" onclick="switchView('admin-replay-detail')">
+                <td><div><strong>星禾烘焙工作室 · 总店</strong></div><div class="label mono">tnt_3c11b4 · ses_960_demo02</div></td>
+                <td><div>林店长 · 小红书获客官</div><div class="label mono">usr_mgr_08</div></td>
+                <td><span class="pill ok">已完成</span></td>
+                <td class="mono">2 子任务 / 0 交接</td>
+                <td class="mono">65 点</td>
+                <td class="mono muted">今天 21:05</td>
+                <td class="sticky-col"><button class="btn" onclick="event.stopPropagation();switchView('admin-replay-detail')">查看回放</button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- ==================== 视图 5：管理端 · TaskGraph 详情 + 冻结证据 + Dry-Run Fork 沙箱 ==================== -->
+  <div id="view-admin-replay-detail" class="app-frame" hidden>
+    <aside class="sidebar" style="width:232px;">
+      <div class="brand-row"><span class="brand-dot">灵</span><span>灵枢管理台</span></div>
+      <div class="nav-group">
+        <div class="nav-title">运营与风控</div>
+        <div class="nav-item active">Agent 观测与回放</div>
+      </div>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <button class="btn" onclick="switchView('admin-replay-list')">返回列表</button>
+          <div>
+            <div style="font-weight:600;">悦颜轻医美连锁 · 华东旗舰店（AI 经营总管家）</div>
+            <div class="label mono">Trace: 4bf92f3577b34da6a3ce929d0e0e4736 · Session: ses_960_demo01</div>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button class="btn" onclick="alert('已跳转模型网关 → 调用明细并带入 TraceId 筛选（静态演示）')">查看模型网关明细</button>
+          <button class="btn" onclick="alert('已导出脱敏 JSONL 样本并记录审计日志（静态演示）')">导出脱敏样本</button>
+          <button class="btn danger" onclick="alert('仅运行中 Turn 可强杀，二次确认后生效（静态演示）')">紧急强杀</button>
+        </div>
+      </header>
+      <div class="workspace-wrap">
+        <div class="banner">
+          <div><strong>跨会话血缘：</strong>本会话触发 1 次跨会话交接（小红书获客官 → 企微私域销售 · 第 1/5 跳 · 已接收）</div>
+          <button class="btn" onclick="alert('已切换至下游关联会话 TaskGraph（静态演示）')">查看下游会话</button>
+        </div>
+
+        <div class="replay-grid">
+          <!-- 左栏：Turn 级 TaskGraph 主/子 Thread 树 -->
+          <div class="panel">
+            <div class="card-head">
+              <div class="h2">Turn 级 TaskGraph 任务树</div>
+              <span class="label mono">总耗时 18.4s · 120 点 · 缓存命中 68%</span>
+            </div>
+            <div class="tree-node active">
+              <div>
+                <div><strong>主 Thread · AI 经营总管家</strong> <span class="pill ok">已完成</span></div>
+                <div class="label mono">Step 1~4 · 派发 3 个子任务并汇总 · 45 点</div>
+              </div>
+              <span class="pill info mono">2 条冻结证据</span>
+            </div>
+            <div class="tree-child">
+              <div class="tree-node">
+                <div>
+                  <div><strong>子 Thread #1 · 市场分析官</strong> <span class="pill ok">已完成</span></div>
+                  <div class="label mono">SYNC_WAIT · kb_search + 分析 · 6.2s · 35 点</div>
+                </div>
+                <span class="pill info mono">3 条冻结证据</span>
+              </div>
+              <div class="tree-node">
+                <div>
+                  <div><strong>子 Thread #2 · 小红书运营官</strong> <span class="pill ok">审批通过</span></div>
+                  <div class="label mono">SYNC_WAIT · L2 审批原位确认 · 8.1s · 40 点</div>
+                </div>
+                <span class="pill mute">含改稿 Diff</span>
+              </div>
+              <div class="tree-node">
+                <div>
+                  <div><strong>子 Thread #3 · 视频号获客官</strong> <span class="pill bad">超时失败</span></div>
+                  <div class="label mono">SYNC_WAIT · desktop_publish · 15m 超时 · 0 点</div>
+                </div>
+                <span class="pill bad">已隔离降级</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 右栏：Step 证据快照 / Dry-Run Fork 沙箱 -->
+          <div class="panel">
+            <div class="tabs" style="margin:-4px 0 4px;">
+              <button id="subtab-ev-btn" class="tab-btn active" onclick="switchAdminSubtab('ev')">步骤与冻结证据</button>
+              <button id="subtab-fork-btn" class="tab-btn" onclick="switchAdminSubtab('fork')">沙箱复现（Dry-Run Fork）</button>
+            </div>
+
+            <div id="subtab-ev">
+              <div class="kv-grid" style="margin-bottom:12px;">
+                <div class="muted">执行节点</div><div>市场分析官 · 品牌知识库检索（kb_search）</div>
+                <div class="muted">耗时与积分</div><div class="mono">420ms · 0 点（只读查询）</div>
+                <div class="muted">链路 Trace</div><div class="mono">stepSeq=2 · run_019a · 命中缓存</div>
+              </div>
+              <div style="font-weight:600;margin-bottom:8px;">已固定不可变证据快照（3 条）</div>
+              <div class="ev-item" style="margin-bottom:8px;">
+                <div class="card-head"><strong>2026 春季轻颜项目价目表.pdf</strong><span class="pill info mono">sha256:9f2c…18a</span></div>
+                <div class="label">命中片段：春季轻颜 99 元体验卡限新客首单，周末需提前 24 小时预约，到店时长约 45 分钟…</div>
+              </div>
+              <div class="ev-item">
+                <div class="card-head"><strong>华东区竞品调研纪要（3月）.docx</strong><span class="pill info mono">sha256:41b0…7e2</span></div>
+                <div class="label">命中片段：周边 3 公里主要竞品春季引流卡定价区间 88–128 元，主打“午休轻护肤”…</div>
+              </div>
+            </div>
+
+            <div id="subtab-fork" hidden>
+              <div class="banner" style="margin-bottom:12px;font-size:13px;">
+                沙箱模式（单分支有界 · ≤60s）：已拦截所有外部写操作，不扣减租户积分
+              </div>
+              <div style="display:grid;gap:10px;margin-bottom:12px;">
+                <div class="field">
+                  <label class="label">目标复现分支（单 Thread 锁定，防递归放大）</label>
+                  <select class="input">
+                    <option>主 Thread · AI 经营总管家（遇委派复用原历史子结果）</option>
+                    <option>子 Thread #1 · 市场分析官（Step 2 起）</option>
+                    <option>子 Thread #2 · 小红书运营官（Step 1 起）</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label class="label">证据复现模式</label>
+                  <select id="fork-mode" class="input">
+                    <option value="PINNED">冻结证据确定性复现（使用历史快照，验证模型/Preset 效果）</option>
+                    <option value="LIVE">实时重查对比（读取最新知识库，验证数据修复效果）</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label class="label">覆盖 Preset 版本（可选）</label>
+                  <select class="input"><option>保持原版本 v12</option><option>切换至 v13（已优化委派提示词）</option></select>
+                </div>
+                <button class="btn primary" onclick="runDryRunFork()">运行零副作用复现</button>
+              </div>
+              <div id="fork-result" hidden>
+                <div class="compare-grid">
+                  <div class="compare-box">
+                    <div style="font-weight:600;margin-bottom:6px;">原线上结果（v12）</div>
+                    <div>生成 2 篇图文，其中视频号发布节点超时未完成。</div>
+                    <div class="label mono" style="margin-top:6px;">真实消耗：120 点</div>
+                  </div>
+                  <div class="compare-box" style="border-color:var(--brand);background:var(--surface);">
+                    <div style="font-weight:600;margin-bottom:6px;">沙箱复现结果（Dry-Run）</div>
+                    <div id="fork-result-text">基于冻结证据完成推演，文案合规一次通过；已拦截 2 次拟执行外部写工具（desktop_publish）。</div>
+                    <div class="label mono" style="margin-top:6px;color:var(--success);">模拟预估：98 点 · 真实扣费：0 点</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- 居中 Modal：子员工结果详情（工作台严禁 Drawer） -->
+  <div id="modal-subagent-result" class="modal-wrap" hidden>
+    <div class="overlay" onclick="closeModals()"></div>
+    <div class="modal-box" role="dialog" aria-modal="true" aria-label="子员工产出详情">
+      <div class="modal-head">
+        <strong>市场分析官 · 协同产出详情</strong>
+        <button class="btn ghost" onclick="closeModals()">关闭</button>
+      </div>
+      <div class="modal-body">
+        <div class="kv-grid">
+          <div class="muted">执行状态</div><div><span class="pill ok">已完成</span> · 耗时 <span class="mono">6.2s</span> · 消耗 <span class="mono">35</span> 点</div>
+          <div class="muted">核心结论</div><div>竞品春季引流卡集中在 88–128 元，建议我方 99 元卡突出“周末可约 + 45 分钟午休轻护理”差异化卖点。</div>
+          <div class="muted">引用资料</div><div>2026 春季轻颜项目价目表.pdf、华东区竞品调研纪要（3月）.docx</div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" onclick="closeModals()">关闭</button>
+        <button class="btn primary" onclick="closeModals()">基于结果继续优化</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 居中 Modal：交接单详情 -->
+  <div id="modal-handoff-detail" class="modal-wrap" hidden>
+    <div class="overlay" onclick="closeModals()"></div>
+    <div class="modal-box" role="dialog" aria-modal="true" aria-label="交接单详情">
+      <div class="modal-head">
+        <strong>线索交接单 · 小红书获客官 → 企微私域销售</strong>
+        <button class="btn ghost" onclick="closeModals()">关闭</button>
+      </div>
+      <div class="modal-body">
+        <div class="kv-grid">
+          <div class="muted">当前状态</div><div><span class="pill ok">已接收跟进中</span>（已创建 → 已派发 → 已接收）</div>
+          <div class="muted">客户信息</div><div>林女士（138****9021）· 高意向（JEV 边界快检通过）</div>
+          <div class="muted">背景摘要</div><div>在春季图文评论区询问 99 元体验卡周末预约档期与到店时长，已回复基础权益。</div>
+          <div class="muted">建议下一步</div><div>在企微发送本周末可约时段并确认到店人数。</div>
+          <div class="muted">交接计数</div><div class="mono">第 1 / 5 次交接</div>
+          <div class="muted">交接编号</div><div class="label mono">hof_019a8c2d</div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" onclick="closeModals()">关闭</button>
+        <button class="btn primary" onclick="closeModals()">进入跟进对话</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 原型状态切换栏（与业务 UI 视觉隔离） -->
+  <div class="proto-bar" role="region" aria-label="原型状态切换栏">
+    <span><strong>960 原型</strong>（静态演示，未接真实接口）</span>
+    <span class="sep">|</span>
+    <button data-v="merchant-collab" aria-pressed="true" onclick="switchView('merchant-collab')">1. 商家端·协同与审批浮出</button>
+    <button data-v="merchant-handoff" aria-pressed="false" onclick="switchView('merchant-handoff')">2. 商家端·部分失败与交接</button>
+    <button data-v="admin-monitor" aria-pressed="false" onclick="switchView('admin-monitor')">3. 管理端·运行监控与熔断</button>
+    <button data-v="admin-replay-list" aria-pressed="false" onclick="switchView('admin-replay-list')">4. 管理端·会话回放列表</button>
+    <button data-v="admin-replay-detail" aria-pressed="false" onclick="switchView('admin-replay-detail')">5. 管理端·TaskGraph与沙箱</button>
+  </div>
+
+  <script>
+    const views = ['merchant-collab', 'merchant-handoff', 'admin-monitor', 'admin-replay-list', 'admin-replay-detail'];
+    function switchView(id) {
+      views.forEach(v => {
+        const el = document.getElementById('view-' + v);
+        if (el) el.hidden = v !== id;
+      });
+      document.querySelectorAll('.proto-bar button[data-v]').forEach(btn => {
+        btn.setAttribute('aria-pressed', String(btn.dataset.v === id));
+      });
+      closeModals();
+      window.scrollTo(0, 0);
+    }
+    function openModal(id) {
+      closeModals();
+      const el = document.getElementById(id);
+      if (el) el.hidden = false;
+    }
+    function closeModals() {
+      document.querySelectorAll('.modal-wrap').forEach(el => { el.hidden = true; });
+    }
+    function confirmHitl(btn) {
+      const card = btn.closest('.a2ui-card');
+      card.style.borderColor = 'var(--outline)';
+      card.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;"><span><strong>✓ 已确认并派发</strong> · 小红书运营官正在执行发布 · 预计消耗 <span class="mono">45</span> 点</span><span class="pill ok">已收敛</span></div>';
+      const inbox = document.getElementById('async-inbox-bar');
+      if (inbox) inbox.innerHTML = '<div><span class="pill ok" style="margin-right:8px;">已自动取出汇总</span>后台 2 项协同结果已进入总管家汇总队列</div>';
+    }
+    function switchAdminSubtab(tab) {
+      document.getElementById('subtab-ev').hidden = tab !== 'ev';
+      document.getElementById('subtab-fork').hidden = tab !== 'fork';
+      document.getElementById('subtab-ev-btn').classList.toggle('active', tab === 'ev');
+      document.getElementById('subtab-fork-btn').classList.toggle('active', tab === 'fork');
+    }
+    function runDryRunFork() {
+      const mode = document.getElementById('fork-mode').value;
+      const text = document.getElementById('fork-result-text');
+      text.textContent = mode === 'PINNED'
+        ? '基于冻结证据（sha256:9f2c…18a）完成确定性复现，文案合规一次通过；已拦截 2 次拟执行外部写工具（desktop_publish）。'
+        : '已实时重查最新知识库，检测到价目表更新（差异 1 处已高亮）；已拦截 2 次拟执行外部写工具（desktop_publish）。';
+      document.getElementById('fork-result').hidden = false;
+    }
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModals(); });
+  </script>
+</body>
+</html>

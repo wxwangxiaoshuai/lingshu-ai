@@ -15,6 +15,8 @@ export interface SegmentedControlProps<T extends string> {
   readonly 'aria-label': string;
   readonly id?: string;
   readonly size?: 'sm' | 'md';
+  /** filled：胶囊分段；text：会话轨道纯文字筛选 */
+  readonly variant?: 'filled' | 'text';
   /** 选项较多时开启自动换行，避免在窄屏下挤压折行或溢出 */
   readonly wrap?: boolean;
   readonly className?: string;
@@ -26,10 +28,12 @@ export function SegmentedControl<T extends string>({
   value,
   onValueChange,
   size = 'md',
+  variant = 'filled',
   wrap = false,
   className,
   ...rest
 }: SegmentedControlProps<T>) {
+  const text = variant === 'text';
   return (
     <ToggleGroupPrimitive.Root
       id={rest.id}
@@ -40,10 +44,12 @@ export function SegmentedControl<T extends string>({
         if (next) onValueChange(next as T);
       }}
       className={cn(
-        wrap
-          ? 'flex flex-wrap rounded-md border border-hairline bg-surface-subtle p-1'
-          : 'inline-flex max-w-full overflow-x-auto rounded-md border border-hairline bg-surface-subtle p-1',
-        size === 'sm' ? 'gap-0.5' : 'gap-1',
+        text
+          ? 'flex w-full items-center justify-between'
+          : wrap
+            ? 'flex flex-wrap rounded-md border border-hairline bg-surface-subtle p-1'
+            : 'inline-flex max-w-full overflow-x-auto rounded-md border border-hairline bg-surface-subtle p-1',
+        !text && (size === 'sm' ? 'gap-0.5' : 'gap-1'),
         className,
       )}
     >
@@ -53,8 +59,11 @@ export function SegmentedControl<T extends string>({
           value={opt.value}
           disabled={opt.disabled}
           className={cn(
-            'inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-sm font-medium text-content-muted transition-all duration-fast enabled:hover:text-content data-[state=on]:bg-surface data-[state=on]:font-semibold data-[state=on]:text-brand data-[state=on]:ring-1 data-[state=on]:ring-brand/20 data-[state=on]:shadow-xs disabled:cursor-not-allowed disabled:text-content-disabled',
-            size === 'sm' ? 'h-6.5 px-2 text-label' : 'h-7.5 px-3 text-body',
+            text
+              ? 'rounded-md px-1.5 py-1 text-label text-content-muted transition-colors duration-fast enabled:hover:text-brand data-[state=on]:bg-brand-subtle data-[state=on]:font-medium data-[state=on]:text-brand-action'
+              : 'inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-sm font-medium text-content-muted transition-all duration-fast enabled:hover:text-content data-[state=on]:bg-surface data-[state=on]:font-semibold data-[state=on]:text-brand data-[state=on]:ring-1 data-[state=on]:ring-brand/20 data-[state=on]:shadow-xs',
+            'disabled:cursor-not-allowed disabled:text-content-disabled',
+            !text && (size === 'sm' ? 'h-6.5 px-2 text-label' : 'h-7.5 px-3 text-body'),
           )}
         >
           {opt.label}

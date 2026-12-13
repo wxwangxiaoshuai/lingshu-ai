@@ -25,15 +25,24 @@ export interface SidebarShellProps {
   children: ReactNode;
 }
 
-/** 文字侧栏容器：自然融入冷灰壳层，展开 220 / 232px，折叠 60px，桌面（>= 1024px）可见 */
+/**
+ * 文字侧栏容器：
+ * - 商家端 194/78px，透明融入渐变底板，≤600px 收进抽屉（对齐 merchant-shell.css）
+ * - 管理端 190/56px，纯白右边线，≤1024px 收进抽屉
+ */
 export function SidebarShell(props: SidebarShellProps) {
-  const expanded = props.variant === 'admin' ? 'w-[232px]' : 'w-[220px]';
+  const isMerchant = props.variant === 'merchant';
+  const widthCls = isMerchant
+    ? props.collapsed
+      ? 'w-[78px]'
+      : 'w-[194px]'
+    : props.collapsed
+      ? 'w-[56px]'
+      : 'w-[190px]';
+  const surfaceCls = isMerchant ? 'bg-transparent' : 'bg-surface border-r border-outline/70';
+  const visibilityCls = isMerchant ? 'hidden min-[601px]:flex' : 'hidden lg:flex';
   return (
-    <aside
-      className={`hidden shrink-0 bg-transparent transition-[width] duration-150 lg:flex lg:flex-col ${
-        props.collapsed ? 'w-[60px]' : expanded
-      }`}
-    >
+    <aside className={`${visibilityCls} shrink-0 flex-col transition-[width] duration-150 ${surfaceCls} ${widthCls}`}>
       {props.children}
     </aside>
   );

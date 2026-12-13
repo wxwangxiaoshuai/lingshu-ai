@@ -412,7 +412,7 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
     expect(onReconnect).toHaveBeenCalledTimes(1);
   });
 
-  it('P1-2：算力余额为 0 时首屏脉搏浮现充值引导；402 注入 credit_insufficient 卡；429 保留重试并透传技能与附件', async () => {
+  it('P1-2：算力余额为 0 时顶缘横幅提示充值；402 注入 credit_insufficient 卡；429 保留重试并透传技能与附件', async () => {
     const session = makeMockSession({ id: 'sess_err' as SessionId });
     vi.spyOn(merchantAgentApi, 'listSessions').mockResolvedValue({ items: [], nextCursor: null, hasMore: false });
     vi.spyOn(merchantAgentApi, 'listSkills').mockResolvedValue({ items: [] });
@@ -470,20 +470,21 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
       </MemoryRouter>,
     );
 
-    // 余额正好为 0 时浮现脉搏带「算力积分不足」
-    expect(screen.getByText('算力积分不足')).toBeTruthy();
+    // 余额为 0 时顶缘横幅提示，不挤占居中首屏
+    expect(screen.getByRole('alert').textContent).toContain('算力积分不足');
+    expect(screen.getByRole('button', { name: '前往订阅与账本' })).toBeTruthy();
 
     // 发送触发 402 → 原位渲染 credit_insufficient 卡片
     fireEvent.change(screen.getByLabelText('输入经营目标'), { target: { value: '生成海报方案' } });
     fireEvent.click(screen.getByRole('button', { name: '发送' }));
     expect(await screen.findByRole('button', { name: '前往充值' })).toBeTruthy();
 
-    // 再次发送触发 429 → 展示升级指引并可点击「重试」
+    // 再次发送触发 429 → 展示升级指引，失败条用原型文案「继续生成」重试
     fireEvent.change(screen.getByLabelText('输入经营目标'), { target: { value: '再次尝试' } });
     fireEvent.click(screen.getByRole('button', { name: '发送' }));
     expect(await screen.findByText(/升级套餐解锁更高并发/)).toBeTruthy();
 
-    const retryBtn = screen.getByRole('button', { name: '重试' });
+    const retryBtn = screen.getByRole('button', { name: '继续生成' });
     fireEvent.click(retryBtn);
     await waitFor(() => {
       expect(sendSpy).toHaveBeenCalledTimes(3);
@@ -591,7 +592,7 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
     );
 
     const pickerBtn = await screen.findByRole('button', { name: '选择本轮可用连接器' });
-    await waitFor(() => expect(pickerBtn.textContent).toContain('2'));
+    expect(pickerBtn.textContent?.replace(/\s/g, '')).toBe('连接器');
     expect(screen.queryByText(/限定 .* 个连接器/)).toBeNull();
 
     // 默认发送不传 selectedConnectorIds

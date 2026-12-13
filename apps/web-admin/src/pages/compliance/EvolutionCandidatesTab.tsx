@@ -13,6 +13,7 @@ import {
   Modal,
   Pagination,
   SegmentedControl,
+  SplitCompareLayout,
   StatusBadge,
   Tag,
   Text,
@@ -304,18 +305,52 @@ export function EvolutionCandidatesTab() {
           </div>
         }
       >
-        <FormField label="审批理由（可选，最多 300 字）">
-          {(c) => (
-            <Textarea
-              {...c}
-              rows={3}
-              maxLength={300}
-              placeholder={isPromote ? '例如：通用表达准确自然，适合全平台静态替换' : '例如：语义存在行业局限，不适合全平台推广'}
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
+        <div className="space-y-4">
+          {decisionTarget ? (
+            <SplitCompareLayout
+              left={{
+                title: '原风险词',
+                badge: <Tag tone="red">待替换</Tag>,
+                content: (
+                  <div className="space-y-1">
+                    <Text as="p" size="section" weight="semibold">
+                      {decisionTarget.row.normalizedWord}
+                    </Text>
+                    <Text as="p" size="label" tone="muted">
+                      跨租户采纳 {decisionTarget.row.acceptedCount} 次（覆盖 {decisionTarget.row.distinctTenantCount} 家租户）
+                    </Text>
+                  </div>
+                ),
+              }}
+              right={{
+                title: '建议安全替换词',
+                badge: <Tag tone="green">{isPromote ? '拟晋升静态词' : '拟驳回'}</Tag>,
+                content: (
+                  <div className="space-y-1">
+                    <Text as="p" size="section" weight="semibold" tone="brand">
+                      {decisionTarget.row.candidateReplacement}
+                    </Text>
+                    <Text as="p" size="label" tone="muted">
+                      {isPromote ? '晋升后优先通过静态规则低成本替换' : '驳回后不再向全平台推广该建议'}
+                    </Text>
+                  </div>
+                ),
+              }}
             />
-          )}
-        </FormField>
+          ) : null}
+          <FormField label="审批理由（可选，最多 300 字）">
+            {(c) => (
+              <Textarea
+                {...c}
+                rows={3}
+                maxLength={300}
+                placeholder={isPromote ? '例如：通用表达准确自然，适合全平台静态替换' : '例如：语义存在行业局限，不适合全平台推广'}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+              />
+            )}
+          </FormField>
+        </div>
       </Modal>
     </div>
   );

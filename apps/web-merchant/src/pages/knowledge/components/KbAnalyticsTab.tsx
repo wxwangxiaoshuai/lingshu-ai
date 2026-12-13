@@ -107,7 +107,9 @@ export function KbAnalyticsTab(props: KbAnalyticsTabProps) {
 
   if (loading && !data) return <PageSkeleton variant="dashboard" />;
 
-  const zeroHitRate = data ? `${(data.zeroHitRateBps / 100).toFixed(1)}%` : '0.0%';
+  const hasSearches = Boolean(data && data.totalSearches > 0);
+  const zeroHitRate = hasSearches && data ? `${(data.zeroHitRateBps / 100).toFixed(1)}%` : '—';
+  const p95Latency = hasSearches && data ? `${data.p95LatencyMs} ms` : '—';
 
   return (
     <div className="space-y-4">
@@ -130,7 +132,7 @@ export function KbAnalyticsTab(props: KbAnalyticsTabProps) {
         <StatCard label="总检索次数" value={String(data?.totalSearches ?? 0)} />
         <StatCard label="零命中次数" value={String(data?.zeroHitCount ?? 0)} />
         <StatCard label="零命中率" value={zeroHitRate} />
-        <StatCard label="P95 检索耗时" value={`${data?.p95LatencyMs ?? 0} ms`} />
+        <StatCard label="P95 检索耗时" value={p95Latency} />
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

@@ -151,7 +151,7 @@ export function ConnectorsTab({
           }
         />
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {sortedFiltered.map((c) => {
             const connected = isConnectorConnected(c);
             const suspended = c.status === 'SUSPENDED_BY_PLATFORM';
@@ -159,11 +159,11 @@ export function ConnectorsTab({
             const isPersonalOAuth = c.authScope === 'USER_PERSONAL' && connected;
 
             return (
-              <Card key={c.id} className="flex flex-col justify-between gap-4">
-                <div className="space-y-2.5">
+              <Card key={c.id} padding="sm" className="flex flex-col justify-between gap-3">
+                <div className="space-y-2">
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <AppIcon hue={c.ownerScope === 'PLATFORM' ? 'blue' : 'turquoise'} size="md">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <AppIcon hue={c.ownerScope === 'PLATFORM' ? 'blue' : 'turquoise'} size="sm">
                         <Plug className="h-4 w-4" aria-hidden="true" />
                       </AppIcon>
                       <Heading level={3} size="section" className="min-w-0 truncate">
@@ -173,25 +173,28 @@ export function ConnectorsTab({
                     <Tag tone="gray">{CONNECTOR_OWNER_SCOPE_LABELS[c.ownerScope]}</Tag>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {suspended ? (
-                      <StatusBadge tone="orange">{CONNECTOR_STATUS_LABELS.SUSPENDED_BY_PLATFORM}</StatusBadge>
-                    ) : disabled ? (
-                      <StatusBadge tone="gray">{CONNECTOR_STATUS_LABELS.DISABLED}</StatusBadge>
-                    ) : connected ? (
-                      <StatusBadge tone="green">已连接</StatusBadge>
-                    ) : (
-                      <StatusBadge tone="gray">未连接</StatusBadge>
-                    )}
-                    {isPersonalOAuth ? <Tag tone="blue">仅你本人可见</Tag> : null}
-                  </div>
-
-                  <Text as="p" size="body" tone="muted" className="line-clamp-2">
+                  <Text as="p" size="label" tone="muted">
                     {c.description || '连接外部业务系统，让数字员工自动读取或处理数据。'}
                   </Text>
+
+                  {isPersonalOAuth ? (
+                    <Text as="p" size="label" tone="brand">
+                      仅你本人可见
+                    </Text>
+                  ) : null}
                 </div>
 
-                <div className="flex items-center justify-end">
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  {suspended ? (
+                    <StatusBadge tone="orange">{CONNECTOR_STATUS_LABELS.SUSPENDED_BY_PLATFORM}</StatusBadge>
+                  ) : disabled ? (
+                    <StatusBadge tone="gray">{CONNECTOR_STATUS_LABELS.DISABLED}</StatusBadge>
+                  ) : connected ? (
+                    <StatusBadge tone="green">已连接</StatusBadge>
+                  ) : (
+                    <StatusBadge tone="gray">未连接</StatusBadge>
+                  )}
+
                   {connected ? (
                     <Button
                       type="button"

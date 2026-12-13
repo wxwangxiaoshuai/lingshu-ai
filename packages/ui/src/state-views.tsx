@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { Clock, Inbox, Sparkles } from 'lucide-react';
+import { Clock, Inbox, Sparkles, Star } from 'lucide-react';
+import { FeedbackArt } from './feedback-art.js';
 import { Button } from './index.js';
 
 export type PageSkeletonVariant = 'dashboard' | 'table' | 'detail' | 'workbench';
@@ -18,36 +19,44 @@ export function PageSkeleton(props: { variant?: PageSkeletonVariant; label?: str
         <>
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             {Array.from({ length: 4 }).map((_, i) => (
-              <div key={i} className="space-y-2 rounded-md bg-surface-subtle p-4 motion-safe:animate-pulse">
-                <div className="h-3 w-20 rounded-xs bg-surface-hover" />
-                <div className="h-7 w-24 rounded-xs bg-surface-hover" />
-                <div className="h-3 w-28 rounded-xs bg-surface-hover" />
+              <div key={i} className="space-y-2 rounded-md bg-surface-subtle p-4">
+                <div className="feedback-skeleton-bar w-20" />
+                <div className="feedback-skeleton-bar h-[25px] w-24" />
+                <div className="feedback-skeleton-bar w-28" />
               </div>
             ))}
           </div>
-          <div className="space-y-3 rounded-lg border border-surface/80 bg-surface shadow-xs p-5 motion-safe:animate-pulse">
-            <div className="h-4 w-36 rounded-xs bg-surface-subtle" />
+          <div className="space-y-3 rounded-lg border border-surface/80 bg-surface p-5 shadow-xs">
+            <div className="feedback-skeleton-bar w-36" />
             {Array.from({ length: 4 }).map((_, i) => (
-              <div key={i} className="h-10 w-full rounded-sm bg-surface-subtle" />
+              <div key={i} className="grid grid-cols-[2fr_.8fr_.7fr_1fr] gap-6 border-b border-hairline py-4 last:border-0">
+                <div className="feedback-skeleton-bar h-[25px] w-[86%]" />
+                <div className="feedback-skeleton-bar" />
+                <div className="feedback-skeleton-bar" />
+                <div className="feedback-skeleton-bar" />
+              </div>
             ))}
           </div>
         </>
       ) : variant === 'table' ? (
-        <div className="space-y-3 rounded-lg border border-surface/80 bg-surface shadow-xs p-5 motion-safe:animate-pulse">
-          <div className="flex items-center justify-between">
-            <div className="h-4 w-40 rounded-xs bg-surface-subtle" />
-            <div className="h-4 w-20 rounded-xs bg-surface-subtle" />
-          </div>
-          <div className="h-9 w-full rounded-sm bg-surface-subtle" />
-          {Array.from({ length: 5 }).map((_, i) => (
-            <div key={i} className="h-11 w-full rounded-sm bg-surface-subtle/70" />
+        <div className="space-y-0 rounded-lg border border-surface/80 bg-surface p-2 shadow-xs" aria-busy="true">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div
+              key={i}
+              className="grid grid-cols-[2fr_.8fr_.7fr_1fr] items-center gap-6 border-b border-hairline px-2.5 py-6 last:border-0"
+            >
+              <div className="feedback-skeleton-bar h-[25px] w-[86%]" />
+              <div className="feedback-skeleton-bar" />
+              <div className="feedback-skeleton-bar" />
+              <div className="feedback-skeleton-bar" />
+            </div>
           ))}
         </div>
       ) : variant === 'workbench' ? (
-        <div className="mx-auto max-w-[760px] space-y-5 py-8 motion-safe:animate-pulse">
-          <div className="mx-auto h-7 w-48 rounded-sm bg-surface-subtle" />
-          <div className="mx-auto h-4 w-72 rounded-xs bg-surface-subtle" />
-          <div className="h-28 w-full rounded-lg border border-surface/80 bg-surface shadow-xs-subtle/50" />
+        <div className="mx-auto max-w-[760px] space-y-5 py-8">
+          <div className="feedback-skeleton-bar mx-auto h-7 w-48" />
+          <div className="feedback-skeleton-bar mx-auto w-72" />
+          <div className="h-28 w-full rounded-lg border border-surface/80 bg-surface shadow-xs" />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {Array.from({ length: 4 }).map((_, i) => (
               <div key={i} className="h-20 rounded-lg bg-surface-subtle" />
@@ -55,9 +64,9 @@ export function PageSkeleton(props: { variant?: PageSkeletonVariant; label?: str
           </div>
         </div>
       ) : (
-        <div className="space-y-4 rounded-lg border border-surface/80 bg-surface shadow-xs p-6 motion-safe:animate-pulse">
-          <div className="h-5 w-44 rounded-xs bg-surface-subtle" />
-          <div className="h-4 w-72 rounded-xs bg-surface-subtle" />
+        <div className="space-y-4 rounded-lg border border-surface/80 bg-surface p-6 shadow-xs">
+          <div className="feedback-skeleton-bar h-5 w-44" />
+          <div className="feedback-skeleton-bar w-72" />
           <div className="h-32 w-full rounded-md bg-surface-subtle/70" />
         </div>
       )}
@@ -76,14 +85,12 @@ export function EmptyState(props: {
   return (
     <div
       role="status"
-      className="flex min-h-[260px] flex-col items-center justify-center rounded-lg border border-surface/80 bg-surface shadow-xs px-6 py-10 text-center"
+      className="flex min-h-[320px] flex-col items-center justify-center px-3 py-9 text-center"
     >
-      <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-lg bg-surface-selected text-brand-action">
-        {props.icon ?? <Inbox className="h-5 w-5" strokeWidth={1.6} aria-hidden="true" />}
-      </div>
-      <h2 className="text-section font-semibold text-content">{props.title}</h2>
+      <FeedbackArt icon={props.icon ?? <Inbox className="h-5 w-5" strokeWidth={1.6} />} />
+      <h2 className="mt-3 text-section font-semibold text-content">{props.title}</h2>
       {props.description ? (
-        <p className="mt-1.5 max-w-[420px] text-body text-content-muted">{props.description}</p>
+        <p className="mt-1.5 max-w-[360px] text-body leading-relaxed text-content-muted">{props.description}</p>
       ) : null}
       {props.action ? (
         <div className="mt-5">{props.action}</div>
@@ -107,7 +114,7 @@ export function ComingSoonState(props: {
   hideModuleHeading?: boolean;
   /** 可选能力预告胶囊列表 */
   capabilities?: readonly string[];
-  /** 端别视觉风格：merchant 保留科技网格与 AI 入口；admin 减弱装饰，克制控制台风格 */
+  /** 端别视觉风格：merchant 对齐 feedback 插画；admin 克制控制台风格 */
   variant?: 'merchant' | 'admin';
   homeLabel: string;
   onBackHome?: () => void;
@@ -115,66 +122,80 @@ export function ComingSoonState(props: {
   const displayDesc = props.hint ?? props.description;
   const isAdmin = props.variant === 'admin';
 
-  return (
-    <div
-      role="status"
-      className={
-        isAdmin
-          ? 'relative flex min-h-[360px] flex-col items-center justify-center overflow-hidden rounded-xl border border-hairline bg-surface px-6 py-12 text-center shadow-xs'
-          : 'relative flex min-h-[400px] flex-col items-center justify-center overflow-hidden rounded-xl border border-outline/70 bg-surface px-6 py-14 text-center shadow-card'
-      }
-    >
-      {isAdmin ? null : (
-        <div className="pointer-events-none absolute inset-0 bg-tech-grid opacity-80" aria-hidden="true" />
-      )}
-      <div className="relative z-10 flex max-w-[520px] flex-col items-center">
-        {isAdmin ? (
+  if (isAdmin) {
+    return (
+      <div
+        role="status"
+        className="relative flex min-h-[360px] flex-col items-center justify-center overflow-hidden rounded-xl border border-hairline bg-surface px-6 py-12 text-center shadow-xs"
+      >
+        <div className="relative z-10 flex max-w-[520px] flex-col items-center">
           <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-lg border border-outline/70 bg-surface-subtle text-content-muted">
             <Clock className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
           </div>
-        ) : (
-          <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-xl ai-border shadow-card">
-            <Sparkles className="h-6 w-6 text-brand" strokeWidth={1.75} aria-hidden="true" />
+          <div className="mb-2.5 inline-flex items-center gap-1.5 rounded-full border border-outline/70 bg-surface px-2.5 py-0.5 text-label font-medium text-content-muted shadow-xs">
+            <span className="h-1.5 w-1.5 rounded-full bg-brand/70" aria-hidden="true" />
+            <span>能力接入中</span>
           </div>
-        )}
-        <div className="mb-2.5 inline-flex items-center gap-1.5 rounded-full border border-outline/70 bg-surface px-2.5 py-0.5 text-label font-medium text-content-muted shadow-xs">
-          <span
-            className={isAdmin ? 'h-1.5 w-1.5 rounded-full bg-brand/70' : 'h-1.5 w-1.5 rounded-full bg-accent'}
-            aria-hidden="true"
-          />
-          <span>能力接入中</span>
+          {props.hideModuleHeading ? (
+            <span className="sr-only">{props.moduleName}即将上线</span>
+          ) : (
+            <h2 className="text-balance text-heading font-semibold tracking-tight text-content">
+              {props.moduleName}即将上线
+            </h2>
+          )}
+          <p className={props.hideModuleHeading ? 'max-w-[440px] text-body text-content-muted' : 'mt-2 max-w-[440px] text-body text-content-muted'}>
+            {displayDesc}
+          </p>
+          {props.capabilities && props.capabilities.length > 0 ? (
+            <CapabilityCaps items={props.capabilities} />
+          ) : null}
+          {props.onBackHome ? (
+            <div className="mt-7">
+              <Button type="button" variant="primary" size="md" onClick={props.onBackHome}>
+                <span>返回 {props.homeLabel}</span>
+              </Button>
+            </div>
+          ) : null}
         </div>
-        {props.hideModuleHeading ? (
-          <span className="sr-only">{props.moduleName}即将上线</span>
-        ) : (
-          <h2 className="text-balance text-heading font-semibold tracking-tight text-content">{props.moduleName}即将上线</h2>
-        )}
-        <p className={props.hideModuleHeading ? 'max-w-[440px] text-body text-content-muted' : 'mt-2 max-w-[440px] text-body text-content-muted'}>{displayDesc}</p>
-        {props.capabilities && props.capabilities.length > 0 ? (
-          <ul
-            aria-label="即将开放的能力"
-            className="mt-5 flex flex-wrap items-center justify-center gap-2"
-          >
-            {props.capabilities.map((cap) => (
-              <li
-                key={cap}
-                className="inline-flex items-center gap-1.5 rounded-full border border-outline/70 bg-canvas/80 px-3 py-1 text-label font-medium text-content-muted"
-              >
-                <span className="h-1.5 w-1.5 rounded-full bg-brand/70" aria-hidden="true" />
-                <span>{cap}</span>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        {props.onBackHome ? (
-          <div className="mt-7">
-            <Button type="button" variant={isAdmin ? 'primary' : 'ai'} size="md" onClick={props.onBackHome}>
-              {isAdmin ? null : <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />}
-              <span>返回{props.homeLabel}</span>
-            </Button>
-          </div>
-        ) : null}
       </div>
+    );
+  }
+
+  return (
+    <div
+      role="status"
+      className="flex min-h-[320px] flex-col items-center justify-center px-3 py-9 text-center"
+    >
+      <FeedbackArt icon={<Star className="h-5 w-5" strokeWidth={1.6} aria-hidden="true" />} />
+      {props.hideModuleHeading ? (
+        <span className="sr-only">{props.moduleName}即将上线</span>
+      ) : (
+        <h2 className="mt-3 text-section font-semibold text-content">{props.moduleName}即将上线</h2>
+      )}
+      <p className="mt-1.5 max-w-[360px] text-body leading-relaxed text-content-muted">{displayDesc}</p>
+      {props.capabilities && props.capabilities.length > 0 ? (
+        <CapabilityCaps items={props.capabilities} />
+      ) : null}
+      {props.onBackHome ? (
+        <div className="mt-5">
+          <Button type="button" variant="ai" size="md" onClick={props.onBackHome}>
+            <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+            <span>返回 {props.homeLabel}</span>
+          </Button>
+        </div>
+      ) : null}
     </div>
+  );
+}
+
+function CapabilityCaps(props: { readonly items: readonly string[] }) {
+  return (
+    <ul aria-label="即将开放的能力" className="mt-4 flex max-w-[440px] flex-wrap items-center justify-center gap-2">
+      {props.items.map((cap) => (
+        <li key={cap} className="feedback-cap-chip">
+          {cap}
+        </li>
+      ))}
+    </ul>
   );
 }

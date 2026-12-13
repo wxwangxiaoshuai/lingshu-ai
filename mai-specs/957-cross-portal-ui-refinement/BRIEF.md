@@ -26,6 +26,7 @@
 ## 上下文索引
 
 - **[正式产品规格（PRD.md · 原型已冻结）](spec/PRD.md)**
+- **[逐页 1:1 原型复刻执行计划（REPLICATION_PLAN.md · Page 01~12）](spec/REPLICATION_PLAN.md)**
 - **[技术方案与分批复刻任务（TECH_DESIGN.md · 待评审）](design/TECH_DESIGN.md)** · [图解审阅版 HTML](design/TECH_DESIGN.html)
 - **[双端设计系统总控台（design-system.html）](spec/prototype/design-system.html)** · **[管理端运营页总览画廊（28 场景）](spec/prototype/admin-ops-gallery.html)**
 - [双端页面设计地图（已冻结）](spec/PAGE_PATTERNS.md) · [总管家与共享聊天视图](spec/WORKBENCH_UI.md) · [数字员工视觉与交互说明](spec/DIGITAL_TEAM_UI.md) · [知识库设计说明](spec/KNOWLEDGE_UI.md)

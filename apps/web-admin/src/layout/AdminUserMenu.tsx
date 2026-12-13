@@ -32,12 +32,11 @@ export function AdminUserMenu() {
           <Button
             type="button"
             variant="ghost"
-            size="sm"
+            size="icon"
             aria-label={`管理员菜单：${user.name}`}
-            className="h-8 gap-2 px-1.5"
+            className="p-0.5"
           >
-            <Avatar name={user.name} size="sm" />
-            <Text className="hidden max-w-24 sm:inline" truncate>{user.name}</Text>
+            <Avatar name={user.name} size="md" />
           </Button>
         }
       >

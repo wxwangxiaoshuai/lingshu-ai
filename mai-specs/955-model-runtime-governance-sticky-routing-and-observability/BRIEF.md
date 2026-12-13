@@ -19,7 +19,8 @@
 
 ## 关键决策
 
-待补充。
+- **跨层追踪与会话粘滞契约**：在 `ModelTarget` / `ChatCommonRequest` 统一透传 `affinityKey`（上游 `agent-runtime` 传入 `sessionId`，护航 Prompt Cache 命中率）以及可选 `agentTrace: { sessionId, threadId, turnId, runId, stepSeq }`，并在 `model_invocation_logs` 支持按会话 / Turn 维度精准聚合对账。
+- **按需复用 JEV（Feature 959）优化 `auto_tier` 快慢分流**：当前 `tier-router` 仅靠静态规则（如 `toolCount >= 3` 即升档 `pro`），导致携带内置工具的 Agent 请求几乎全走 `pro`。955 设计阶段可评估将 `modelRuntime.jev.noul` / `choice`（`jev.default`）作为可选 `ComplexityRouterPort` 实现，在合适的低成本路由场景中合理启用，不强制一刀切。
 
 ## 上下文索引
 

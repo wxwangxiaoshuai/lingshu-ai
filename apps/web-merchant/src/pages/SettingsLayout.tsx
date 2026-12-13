@@ -40,7 +40,7 @@ export function SettingsLayout() {
   );
 
   return (
-    <PageContainer title="设置" description="管理门店、团队成员、企业认证、合规与词库、订阅账本与桌面执行端">
+    <PageContainer>
       <Surface as="nav" border="bottom-hairline" aria-label="设置子导航" className="flex flex-wrap gap-1 pb-3">
         {visibleTabs.map((tab) => (
           <NavLink
@@ -53,9 +53,9 @@ export function SettingsLayout() {
         ))}
       </Surface>
       {current ? (
-        <header className="space-y-1">
-          <Heading level={2} size="section">{current.label}</Heading>
-          <Text as="p" tone="muted">{current.description}</Text>
+        <header className="flex flex-wrap items-baseline gap-x-3.5 gap-y-1">
+          <Heading level={1} size="heading">{current.label}</Heading>
+          <Text as="p" size="label" tone="muted">{current.description}</Text>
         </header>
       ) : null}
       <div>

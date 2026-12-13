@@ -9,6 +9,7 @@ import {
   Drawer,
   HitlApprovalCard,
   HitlDiffView,
+  KeyValueList,
   LiquidActionProvider,
   StatusBadge,
   Surface,
@@ -54,7 +55,6 @@ export function ApprovalDetailDrawer({
     toast.success(input.decision === 'REJECTED' ? '已驳回该审批单' : '审批已通过并自动恢复执行');
     await onDecided(input.approvalId);
     return {
-      resumeRunId: res.resume.mode === 'DISPATCHED' ? res.resume.runId : null,
       preferenceCreatedId: res.preferenceCreatedId ?? null,
     };
   }
@@ -115,39 +115,16 @@ export function ApprovalDetailDrawer({
             {approval.authScope === 'USER_PERSONAL' ? <StatusBadge tone="orange">个人授权</StatusBadge> : null}
           </div>
 
-          <Surface padding="sm" className="grid grid-cols-2 gap-3">
-            <div>
-              <Text size="label" tone="muted">
-                发起人
-              </Text>
-              <Text size="label" weight="medium">
-                {approval.requestedByName}
-              </Text>
-            </div>
-            <div>
-              <Text size="label" tone="muted">
-                执行数字员工
-              </Text>
-              <Text size="label" weight="medium">
-                {approval.agentName}
-              </Text>
-            </div>
-            <div>
-              <Text size="label" tone="muted">
-                动作类型
-              </Text>
-              <Text size="label" weight="medium">
-                {approval.actionLabel}
-              </Text>
-            </div>
-            <div>
-              <Text size="label" tone="muted">
-                所属门店
-              </Text>
-              <Text size="label" weight="medium">
-                {approval.storeName ?? '全企业'}
-              </Text>
-            </div>
+          <Surface tone="subtle" radius="md" border="hairline" padding="sm">
+            <KeyValueList
+              columns={2}
+              items={[
+                { key: 'requester', label: '发起人', value: approval.requestedByName },
+                { key: 'agent', label: '执行数字员工', value: approval.agentName },
+                { key: 'action', label: '动作类型', value: approval.actionLabel },
+                { key: 'store', label: '所属门店', value: approval.storeName ?? '全企业' },
+              ]}
+            />
           </Surface>
 
           {approval.status === 'PENDING' ? (

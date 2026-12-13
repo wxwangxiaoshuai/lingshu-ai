@@ -8,7 +8,6 @@ import {
   BrandLogo,
   Button,
   CommandPalette,
-  Divider,
   Popover,
   StatusBadge,
   Text,
@@ -106,31 +105,20 @@ export function AdminAppShell() {
     </Link>
   );
 
-  const currentRoute = ADMIN_ALL_ROUTES.find(
-    (route) => location.pathname === route.path || location.pathname.startsWith(`${route.path}/`),
-  );
-
-  const topbarLeading = currentRoute ? (
-    <>
-      <Divider orientation="vertical" className="mx-1 h-4" />
-      <Text as="span" weight="semibold" truncate>{currentRoute.label}</Text>
-    </>
-  ) : null;
-
   const topbarTrailing = (
     <div className="flex items-center gap-1.5">
       <ShellNoticeButton
         label="消息通知"
-        icon={<Bell className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
+        icon={<Bell className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />}
         title="平台通知"
-        body="告警与站内消息会汇总在这里。当前可先到系统概览查看待处理事务。"
+        body="告警与站内消息将汇总到这里。当前可先到系统概览查看待处理事务。"
         action={{ label: '查看系统概览', onSelect: () => void navigate('/overview') }}
       />
       <ShellNoticeButton
         label="帮助中心"
-        icon={<HelpCircle className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
+        icon={<HelpCircle className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />}
         title="帮助"
-        body="运维文档还在整理。现在可以用顶部搜索，按功能名称直接跳转。"
+        body="按 Ctrl+K 可快速搜索并跳转至任意管理控制台模块。"
       />
       <AdminUserMenu />
     </div>
@@ -168,7 +156,6 @@ export function AdminAppShell() {
         brand={brand}
         searchPlaceholder="搜索功能页面…"
         onSearchTrigger={() => setCommandOpen(true)}
-        topbarLeading={topbarLeading}
         topbarTrailing={topbarTrailing}
         navGroups={navGroups}
         activePath={location.pathname}

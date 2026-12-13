@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  Accordion, Breadcrumb, ChartDistributionBar, ChartTrend, CreditBucketRatioBar, DataTable, Pagination, QaImportPreview, ScrollArea, StatCard, Tabs, Tag, Topbar, Text, VersionDiffTable,
+  Accordion, Breadcrumb, ChartDistributionBar, ChartTrend, CreditBucketRatioBar, DataTable, KeyValueList, MasterDetailLayout, Pagination, QaImportPreview, ScrollArea, SplitCompareLayout, StatCard, Tabs, Tag, Topbar, Text, VersionDiffTable,
   type DataTableColumn, type SortState,
 } from '@lingshu/ui';
 import { Users, Wallet } from 'lucide-react';
@@ -125,6 +125,33 @@ export function DataSection() {
             { key: 'sub', label: '套餐月赠', points: 0, hue: 'blue' },
             { key: 'topup', label: '加油包', points: 0, hue: 'wathet' },
           ]}
+        />
+      </Specimen>
+      <Specimen label="SplitCompareLayout & KeyValueList（对照工作区与结构化摘要）" className="space-y-4">
+        <SplitCompareLayout
+          left={{
+            title: '原件 / 输入',
+            subtitle: '左侧承载输入、原文或证照原件',
+            content: <Text size="body" tone="muted">示例内容：全网最低价，到店即赠手冲体验券。</Text>,
+          }}
+          right={{
+            title: '改写建议 / 核对结果',
+            subtitle: '右侧展示结构化结果与处理意见',
+            badge: <Tag tone="green">建议通过</Tag>,
+            content: (
+              <KeyValueList
+                items={[
+                  { key: 'status', label: '审核建议', value: '替换为「店内特惠价」' },
+                  { key: 'score', label: '风险分值', value: '12 / 100', mono: true },
+                ]}
+              />
+            ),
+          }}
+        />
+        <MasterDetailLayout
+          masterWidth="sm"
+          master={<Text size="label" tone="muted">左侧主列表导航区（词库目录 / 书架）</Text>}
+          detail={<Text size="body">右侧详情区，宽屏并排展示，窄屏自动上下堆叠。</Text>}
         />
       </Specimen>
     </Section>

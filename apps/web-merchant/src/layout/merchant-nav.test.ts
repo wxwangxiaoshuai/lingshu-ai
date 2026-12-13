@@ -15,7 +15,7 @@ describe('buildMerchantNav：角色 × 权益矩阵与即将上线收敛（BR-06
     expect(activePaths(r).sort()).toEqual([...ACTIVE_PATHS].sort());
     expect(r.comingSoonItems.map((i) => i.path).sort()).toEqual([...COMING_SOON_PATHS].sort());
     expect(r.footerGroup?.id).toBe('settings');
-    expect(r.groups.map((g) => g.id)).toEqual(['hub', 'reach', 'agents']);
+    expect(r.groups.map((g) => g.id)).toEqual(['workspace', 'tools']);
     expect(r.groups.flatMap((g) => g.items).find((i) => i.id === 'reach')?.locked).toBe(false);
   });
 
@@ -27,10 +27,10 @@ describe('buildMerchantNav：角色 × 权益矩阵与即将上线收敛（BR-06
 
   it('待审批数：徽标挂在审批中心；>99 显示 99+；为 0 时不显示', () => {
     const withBadge = buildMerchantNav({ role: 'tenant_owner', tenant: { entitlementKeys: [] }, pendingApprovalCount: 3 });
-    const agents = withBadge.groups.find((g) => g.id === 'agents');
-    expect(agents?.items.find((i) => i.id === 'approvals')?.badge).toBe(3);
+    const workspace = withBadge.groups.find((g) => g.id === 'workspace');
+    expect(workspace?.items.find((i) => i.id === 'approvals')?.badge).toBe(3);
     const capped = buildMerchantNav({ role: 'tenant_owner', tenant: { entitlementKeys: [] }, pendingApprovalCount: 120 });
-    expect(capped.groups.find((g) => g.id === 'agents')?.items.find((i) => i.id === 'approvals')?.badge).toBe('99+');
+    expect(capped.groups.find((g) => g.id === 'workspace')?.items.find((i) => i.id === 'approvals')?.badge).toBe('99+');
     const none = buildMerchantNav({ role: 'tenant_owner', tenant: { entitlementKeys: [] }, pendingApprovalCount: 0 });
     expect(none.groups.flatMap((g) => g.items).every((i) => i.badge === undefined)).toBe(true);
   });

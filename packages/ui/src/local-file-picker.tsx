@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
-import { FileText, Upload, X } from 'lucide-react';
+import { FileText, Paperclip, Upload, X } from 'lucide-react';
 import { Button } from './button.js';
 import { cn } from './utils/cn.js';
 
@@ -15,6 +15,8 @@ export interface LocalFilePickerProps {
   readonly error?: string;
   /** dropzone：导入场景虚线大区；toolbar：工作台工具栏等量级图标按钮 */
   readonly variant?: 'dropzone' | 'toolbar';
+  /** toolbar 只显示回形针，文案留在 aria-label（对齐工作台输入条） */
+  readonly iconOnly?: boolean;
   readonly onSelect: (file: File) => void;
   readonly onClear?: () => void;
   readonly onReject?: (reason: string) => void;
@@ -55,6 +57,7 @@ export function LocalFilePicker({
   selectedFileName,
   error,
   variant = 'dropzone',
+  iconOnly = false,
   onSelect,
   onClear,
   onReject,
@@ -135,8 +138,14 @@ export function LocalFilePicker({
           onDrop={handleDrop}
           className={cn(dragging && 'bg-brand-soft text-brand')}
         >
-          <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-          {selectedFileName ? '已选附件' : label}
+          {iconOnly ? (
+            <Paperclip className="h-4 w-4" aria-hidden="true" />
+          ) : (
+            <>
+              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+              {selectedFileName ? '已选附件' : label}
+            </>
+          )}
         </Button>
       ) : (
         <button

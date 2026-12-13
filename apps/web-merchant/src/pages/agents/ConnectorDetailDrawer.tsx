@@ -1,6 +1,5 @@
 import {
   CONNECTOR_AUTH_SCOPE_LABELS,
-  CONNECTOR_HITL_LABELS,
   CONNECTOR_OWNER_SCOPE_LABELS,
   type ConnectorAuditDto,
   type ConnectorDto,
@@ -8,20 +7,22 @@ import {
 import {
   Accordion,
   AlertDialog,
+  AppIcon,
   Button,
   Divider,
   Drawer,
   FormField,
   InlineCallout,
   PasswordInput,
-  SelectInput,
   StatusBadge,
-  Switch,
+  Surface,
   Text,
   toast,
 } from '@lingshu/ui';
+import { Plug } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { merchantCapabilityApi } from '../../api/capability-api';
+import { ConnectorToolsSection } from './ConnectorToolsSection';
 import { startOAuthPopupSession } from './oauth-popup';
 
 interface ConnectorDetailDrawerProps {
@@ -204,23 +205,32 @@ export function ConnectorDetailDrawer({
             </InlineCallout>
           ) : null}
 
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <StatusBadge tone="gray">{CONNECTOR_OWNER_SCOPE_LABELS[detail.ownerScope]}</StatusBadge>
-              <StatusBadge tone={detail.credentialStatus === 'CONFIGURED' || detail.authScope === 'NONE' ? 'green' : 'orange'}>
-                {CONNECTOR_AUTH_SCOPE_LABELS[detail.authScope]}
-              </StatusBadge>
+          <Surface tone="subtle" radius="md" border="hairline" padding="sm" className="flex items-start gap-3">
+            <AppIcon hue={detail.ownerScope === 'PLATFORM' ? 'blue' : 'turquoise'} size="md">
+              <Plug className="h-4 w-4" aria-hidden="true" />
+            </AppIcon>
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusBadge tone="gray">{CONNECTOR_OWNER_SCOPE_LABELS[detail.ownerScope]}</StatusBadge>
+                <StatusBadge tone={detail.credentialStatus === 'CONFIGURED' || detail.authScope === 'NONE' ? 'green' : 'orange'}>
+                  {CONNECTOR_AUTH_SCOPE_LABELS[detail.authScope]}
+                </StatusBadge>
+              </div>
+              <Text as="p" size="label" tone="muted">
+                {detail.description || '外部能力连接器详情与工具治理'}
+              </Text>
             </div>
-            <div className="flex items-center gap-2">
-              {canEditGovernance ? (
-                <Button type="button" variant="secondary" size="sm" loading={syncing} onClick={() => void handleSyncTools()}>
-                  同步工具
-                </Button>
-              ) : null}
-              <Button type="button" variant="secondary" size="sm" loading={testing} onClick={() => void handleProbeConnection()}>
-                测试连通
+          </Surface>
+
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {canEditGovernance ? (
+              <Button type="button" variant="secondary" size="sm" loading={syncing} onClick={() => void handleSyncTools()}>
+                同步工具
               </Button>
-            </div>
+            ) : null}
+            <Button type="button" variant="secondary" size="sm" loading={testing} onClick={() => void handleProbeConnection()}>
+              测试连通
+            </Button>
           </div>
 
           {testFeedback ? (
@@ -291,64 +301,11 @@ export function ConnectorDetailDrawer({
 
           <Divider />
 
-          <div className="space-y-3">
-            <Text as="h3" size="label" weight="semibold">
-              可用工具（<Text as="span" mono>{detail.toolsSnapshot.length}</Text>）
-            </Text>
-            {detail.toolsSnapshot.length === 0 ? (
-              <Text as="p" size="label" tone="muted">
-                尚未同步到可用工具，点击上方「同步工具」拉取最新能力清单。
-              </Text>
-            ) : (
-              <div className="space-y-2.5">
-                {detail.toolsSnapshot.map((tool) => {
-                  const override = detail.toolOverrides[tool.rawToolName];
-                  const enabled = override?.enabled ?? true;
-                  const effectiveHitl = override?.hitlLevel ?? tool.hitlLevel;
-                  const isL3 = tool.hitlLevel === 'L3_STRONG_APPROVAL';
-                  return (
-                    <div key={tool.rawToolName} className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="min-w-0 flex-1">
-                        <Text as="p" size="body" weight="medium" className="truncate">
-                          {tool.displayName || tool.rawToolName}
-                        </Text>
-                        <Text as="p" size="label" tone="muted" className="truncate">
-                          {tool.isWriteExternal ? '写操作' : '只读查询'} · {CONNECTOR_HITL_LABELS[effectiveHitl]}
-                        </Text>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        {!isL3 && canEditGovernance ? (
-                          <div className="w-36">
-                            <SelectInput
-                              aria-label={`${tool.displayName}确认级别`}
-                              value={effectiveHitl}
-                              onValueChange={(val) =>
-                                void handleToolOverride(tool.rawToolName, {
-                                  hitlLevel: val as 'L1_AUTO' | 'L2_INLINE_CONFIRM',
-                                })
-                              }
-                              options={[
-                                { value: 'L1_AUTO', label: '自动执行' },
-                                { value: 'L2_INLINE_CONFIRM', label: '执行前需确认' },
-                              ]}
-                            />
-                          </div>
-                        ) : null}
-                        <Switch
-                          checked={enabled}
-                          disabled={!canEditGovernance}
-                          aria-label={`启用${tool.displayName}`}
-                          onCheckedChange={(checked) =>
-                            void handleToolOverride(tool.rawToolName, { enabled: checked })
-                          }
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+          <ConnectorToolsSection
+            detail={detail}
+            canEditGovernance={canEditGovernance}
+            onToolOverride={(rawToolName, patch) => void handleToolOverride(rawToolName, patch)}
+          />
 
           {canViewAudits ? (
             <>

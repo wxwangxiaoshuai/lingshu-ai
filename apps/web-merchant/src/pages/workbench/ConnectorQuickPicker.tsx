@@ -89,19 +89,13 @@ export function ConnectorQuickPicker({
       trigger={
         <Button
           type="button"
-          variant={mode === 'CUSTOM' ? 'secondary' : 'ghost'}
+          variant="ghost"
           size="sm"
+          aria-pressed={mode === 'CUSTOM'}
           aria-label="选择本轮可用连接器"
         >
-          <Plug className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>
-            连接器
-            {readyConnectors.length > 0 ? (
-              <>
-                {' '}· <Text as="span" mono>{readyConnectors.length}</Text>
-              </>
-            ) : null}
-          </span>
+          <Plug className="h-4 w-4" aria-hidden="true" />
+          连接器
         </Button>
       }
     >

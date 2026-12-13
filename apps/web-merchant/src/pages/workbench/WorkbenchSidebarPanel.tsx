@@ -33,6 +33,8 @@ export interface WorkbenchSidebarPanelProps {
   readonly onKeywordChange: (val: string) => void;
   readonly onStatusFilterChange: (val: 'ALL' | 'ACTIVE' | 'ARCHIVED') => void;
   readonly onCreateNew: () => void;
+  /** 窄屏轨道展开时，返回对话并收起轨道 */
+  readonly onCollapse?: () => void;
   readonly onSelectSession: (id: SessionId) => void;
   readonly onLoadMore: () => void;
   readonly onRename: (id: SessionId, title: string) => Promise<void>;
@@ -76,8 +78,19 @@ export function WorkbenchSidebarPanel(props: WorkbenchSidebarPanelProps) {
   }
 
   return (
-    <div className="flex h-full flex-col gap-3 p-3.5">
-      <Button type="button" variant="primary" size="md" onClick={props.onCreateNew} className="w-full justify-center">
+    <div className="flex h-full flex-col gap-2.5 p-3">
+      {props.onCollapse ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={props.onCollapse}
+          className="justify-start sm:hidden"
+        >
+          返回对话
+        </Button>
+      ) : null}
+      <Button type="button" variant="rail" size="md" onClick={props.onCreateNew}>
         <MessageSquarePlus className="h-4 w-4" aria-hidden="true" />
         新对话
       </Button>
@@ -91,6 +104,8 @@ export function WorkbenchSidebarPanel(props: WorkbenchSidebarPanelProps) {
 
       <SegmentedControl
         aria-label="筛选会话状态"
+        variant="text"
+        size="sm"
         value={props.statusFilter}
         onValueChange={(val) => props.onStatusFilterChange(val as 'ALL' | 'ACTIVE' | 'ARCHIVED')}
         options={[

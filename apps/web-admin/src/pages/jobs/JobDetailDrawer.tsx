@@ -191,51 +191,53 @@ export function JobDetailDrawer({
             </InlineCallout>
           ) : null}
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <MetaItem
-              label={isDlq ? '死信记录 ID' : '任务 ID'}
-              value={dlqDetail ? dlqDetail.dlqJobId : jobDetail!.jobId}
-              mono
-              copyLabel="任务 ID"
-            />
-            <MetaItem
-              label="链路追踪 ID（TraceId）"
-              value={traceId ?? '—'}
-              mono
-              copyLabel="TraceId"
-            />
-            <MetaItem
-              label="归属租户"
-              value={tenantId === 'SYSTEM' ? '系统级（平台）' : (tenantId ?? '—')}
-              mono={tenantId !== 'SYSTEM'}
-            />
-            <MetaItem
-              label="触发来源"
-              value={triggerSource ? JOB_TRIGGER_SOURCE_LABELS[triggerSource] : '—'}
-            />
-            <MetaItem label="幂等键" value={idempotencyKey ?? '—'} mono />
-            <MetaItem
-              label="尝试次数"
-              value={
-                dlqDetail
-                  ? String(dlqDetail.attemptsMade)
-                  : `${jobDetail!.attemptsMade} / ${jobDetail!.maxAttempts}`
-              }
-              mono
-            />
-            {dlqDetail ? (
-              <>
-                <MetaItem label="原任务 ID" value={dlqDetail.sourceJobId} mono />
-                <MetaItem label="进入死信时间" value={formatIsoTime(dlqDetail.failedAt)} mono />
-              </>
-            ) : (
-              <>
-                <MetaItem label="入队时间" value={formatIsoTime(jobDetail!.timestamp)} mono />
-                <MetaItem label="开始执行时间" value={formatIsoTime(jobDetail!.processedOn)} mono />
-                <MetaItem label="结束时间" value={formatIsoTime(jobDetail!.finishedOn)} mono />
-              </>
-            )}
-          </div>
+          <Surface tone="subtle" radius="md" border="hairline" padding="md">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <MetaItem
+                label={isDlq ? '死信记录 ID' : '任务 ID'}
+                value={dlqDetail ? dlqDetail.dlqJobId : jobDetail!.jobId}
+                mono
+                copyLabel="任务 ID"
+              />
+              <MetaItem
+                label="链路追踪 ID（TraceId）"
+                value={traceId ?? '—'}
+                mono
+                copyLabel="TraceId"
+              />
+              <MetaItem
+                label="归属租户"
+                value={tenantId === 'SYSTEM' ? '系统级（平台）' : (tenantId ?? '—')}
+                mono={tenantId !== 'SYSTEM'}
+              />
+              <MetaItem
+                label="触发来源"
+                value={triggerSource ? JOB_TRIGGER_SOURCE_LABELS[triggerSource] : '—'}
+              />
+              <MetaItem label="幂等键" value={idempotencyKey ?? '—'} mono />
+              <MetaItem
+                label="尝试次数"
+                value={
+                  dlqDetail
+                    ? String(dlqDetail.attemptsMade)
+                    : `${jobDetail!.attemptsMade} / ${jobDetail!.maxAttempts}`
+                }
+                mono
+              />
+              {dlqDetail ? (
+                <>
+                  <MetaItem label="原任务 ID" value={dlqDetail.sourceJobId} mono />
+                  <MetaItem label="进入死信时间" value={formatIsoTime(dlqDetail.failedAt)} mono />
+                </>
+              ) : (
+                <>
+                  <MetaItem label="入队时间" value={formatIsoTime(jobDetail!.timestamp)} mono />
+                  <MetaItem label="开始执行时间" value={formatIsoTime(jobDetail!.processedOn)} mono />
+                  <MetaItem label="结束时间" value={formatIsoTime(jobDetail!.finishedOn)} mono />
+                </>
+              )}
+            </div>
+          </Surface>
 
           {accordionItems.length > 0 ? (
             <>

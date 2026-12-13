@@ -1,25 +1,8 @@
-import {
-  ArrowDown,
-  ArrowUpRight,
-  Clapperboard,
-  Copy,
-  FilePenLine,
-  Megaphone,
-  MessageCircleHeart,
-  MessagesSquare,
-  Paperclip,
-  RotateCcw,
-  ShieldCheck,
-  Sparkles,
-  TrendingUp,
-  Users,
-  X,
-  type LucideIcon,
-} from 'lucide-react';
-import { useState, type DragEvent, type ReactNode } from 'react';
+import { ArrowDown, X } from 'lucide-react';
+import { type DragEvent, type ReactNode } from 'react';
 import { Button } from '../button.js';
 import { cn } from '../utils/cn.js';
-import { AiRobotAvatar } from './ai-robot-avatar.js';
+import { AgentMechaAvatar } from './agent-mecha-avatar.js';
 
 export interface WorkbenchLayoutProps {
   /** 可选左侧会话轨道；不传时自动退化为无会话栏的单轴沉浸式画布 */
@@ -29,21 +12,22 @@ export interface WorkbenchLayoutProps {
   readonly className?: string;
 }
 
-/** 工作台双栏/单轴沉浸式画布布局（左会话轨道可选 + 右单轴液态主区 + 极光光斑层） */
+/** 工作台双栏画布：206px 会话轨道 + 纯白阅读区；窄屏轨道展开时独占主区 */
 export function WorkbenchLayout({ sidebar, sidebarOpen = false, children, className }: WorkbenchLayoutProps) {
+  const railOpen = Boolean(sidebar && sidebarOpen);
   return (
-    <div className={cn('relative isolate flex h-full min-h-0 w-full overflow-hidden bg-ai-stage', className)}>
-      {/* 漂浮极光光斑：纯装饰层，让整块画布通透、有呼吸感 */}
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
-        <div className="ai-aurora-blob absolute -top-40 left-1/3 h-80 w-xl opacity-25" />
-        <div className="ai-aurora-blob absolute -bottom-48 right-0 h-72 w-96 opacity-15" />
-      </div>
-      {sidebar && sidebarOpen ? (
-        <aside aria-label="历史会话列表" className="flex w-64 shrink-0 flex-col border-r border-hairline/60 bg-surface/40 backdrop-blur-xs">
+    <div className={cn('relative flex h-full min-h-0 w-full overflow-hidden bg-surface', className)}>
+      {railOpen ? (
+        <aside
+          aria-label="历史会话列表"
+          className="flex w-workbench-rail shrink-0 flex-col border-r border-hairline bg-workbench-rail max-sm:w-full"
+        >
           {sidebar}
         </aside>
       ) : null}
-      <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">{children}</div>
+      <div className={cn('relative flex min-w-0 flex-1 flex-col overflow-hidden', railOpen && 'max-sm:hidden')}>
+        {children}
+      </div>
     </div>
   );
 }
@@ -77,8 +61,8 @@ export function SessionListItem({
       className={cn(
         'group relative rounded-lg px-2.5 py-2 transition-colors duration-fast',
         active
-          ? 'bg-surface/90 text-content shadow-xs'
-          : 'text-content-muted hover:bg-surface/60 hover:text-content',
+          ? 'workbench-session-active font-medium'
+          : 'text-content-muted hover:bg-surface/80 hover:text-content',
       )}
     >
       <button
@@ -111,7 +95,7 @@ export function SessionListItem({
           </span>
         </div>
         {subtitle ? (
-          <span className="mt-0.5 truncate pl-3.5 text-caption text-content-subtle">
+          <span className="mt-0.5 truncate pl-3.5 font-normal text-workbench-meta text-content-subtle">
             {archived ? '已归档 · ' : ''}
             {subtitle}
           </span>
@@ -134,18 +118,19 @@ export function SessionListItem({
 
 export interface WorkbenchHeaderProps {
   readonly leading?: ReactNode;
+  readonly agentCode?: string;
   readonly title: string;
   readonly meta?: ReactNode;
   readonly actions?: ReactNode;
 }
 
 /** 工作台顶部轻盈工具栏 */
-export function WorkbenchHeader({ leading, title, meta, actions }: WorkbenchHeaderProps) {
+export function WorkbenchHeader({ leading, agentCode = 'orchestrator', title, meta, actions }: WorkbenchHeaderProps) {
   return (
     <header className="relative z-10 flex h-14 shrink-0 items-center justify-between gap-3 px-4">
       <div className="flex min-w-0 items-center gap-2.5">
         {leading}
-        <AiRobotAvatar size="sm" animated={false} />
+        <AgentMechaAvatar roleCode={agentCode} size="sm" />
         <h1 className="truncate text-body font-semibold text-content">{title}</h1>
         {meta ? <div className="flex items-center gap-1.5">{meta}</div> : null}
       </div>
@@ -193,162 +178,12 @@ export function WorkbenchMessageStream({
   );
 }
 
-export interface WorkbenchUserBubbleProps {
-  readonly content: string;
-  readonly skillTags?: readonly string[];
-  readonly attachments?: readonly { readonly id: string; readonly name: string; readonly isImage?: boolean }[];
-  readonly onPreviewAttachment?: (id: string) => void;
-  readonly onRefill?: (content: string) => void;
-}
-
-/** 商家用户指令右对齐轻气泡（含技能胶囊、附件胶囊与悬停复制/填入重发） */
-export function WorkbenchUserBubble({
-  content,
-  skillTags,
-  attachments,
-  onPreviewAttachment,
-  onRefill,
-}: WorkbenchUserBubbleProps) {
-  const [copied, setCopied] = useState(false);
-
-  return (
-    <div className="group flex flex-col items-end gap-1.5">
-      <div className="max-w-[min(85%,36rem)] rounded-2xl rounded-br-md bg-surface-selected px-4 py-3 text-body leading-relaxed text-content">
-        {skillTags && skillTags.length > 0 ? (
-          <div className="mb-1.5 flex flex-wrap gap-1">
-            {skillTags.map((tag) => (
-              <span
-                key={tag}
-                className="inline-flex items-center gap-1 rounded-sm bg-surface px-1.5 py-0.5 text-caption font-medium text-brand"
-              >
-                <Sparkles className="h-3 w-3" aria-hidden="true" />
-                {tag}
-              </span>
-            ))}
-          </div>
-        ) : null}
-        <p className="whitespace-pre-wrap break-words">{content}</p>
-        {attachments && attachments.length > 0 ? (
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {attachments.map((att) => (
-              <button
-                key={att.id}
-                type="button"
-                onClick={() => onPreviewAttachment?.(att.id)}
-                className="inline-flex items-center gap-1 rounded-md border border-outline bg-surface px-2 py-1 text-caption text-content hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-brand"
-              >
-                <Paperclip className="h-3 w-3 text-content-muted" aria-hidden="true" />
-                <span className="max-w-40 truncate">{att.name}</span>
-              </button>
-            ))}
-          </div>
-        ) : null}
-      </div>
-      <div className="flex items-center gap-1 opacity-0 transition-opacity duration-fast group-hover:opacity-100 group-focus-within:opacity-100">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={() => {
-            void navigator.clipboard?.writeText(content).catch(() => {});
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1500);
-          }}
-        >
-          <Copy className="h-3 w-3" aria-hidden="true" />
-          {copied ? '已复制' : '复制'}
-        </Button>
-        {onRefill ? (
-          <Button type="button" variant="ghost" size="sm" onClick={() => onRefill(content)}>
-            <RotateCcw className="h-3 w-3" aria-hidden="true" />
-            填入重发
-          </Button>
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
-export interface WorkbenchAssistantTurnProps {
-  readonly agentLabel?: string;
-  readonly children: ReactNode;
-  readonly usagePoints?: number;
-  readonly copyText?: string;
-  readonly failedMessage?: string | null;
-  readonly onRetry?: () => void;
-  /** 流式尚未产出正文时的极轻调度提示（如「正在调度获客官…」） */
-  readonly statusHint?: string | null;
-}
-
-/** AI 总管家无外框文档流回复块（平铺阅读 + 底部轻操作栏与等宽积分消耗） */
-export function WorkbenchAssistantTurn({
-  agentLabel = 'AI 经营总管家',
-  children,
-  usagePoints,
-  copyText,
-  failedMessage,
-  onRetry,
-  statusHint,
-}: WorkbenchAssistantTurnProps) {
-  const [copied, setCopied] = useState(false);
-
-  return (
-    <article className="space-y-3">
-      <div className="flex items-center gap-1.5 text-label font-medium text-content-muted">
-        <AiRobotAvatar size="xs" />
-        <span>{agentLabel}</span>
-      </div>
-      <div className="space-y-3 pl-6">
-        {statusHint ? (
-          <div className="inline-flex items-center gap-2 rounded-full border border-hairline bg-surface-subtle/80 px-3 py-1 text-caption text-content-muted">
-            <span
-              aria-hidden="true"
-              className="h-1.5 w-1.5 rounded-full bg-brand motion-safe:animate-pulse"
-            />
-            <span>{statusHint}</span>
-          </div>
-        ) : null}
-        {children}
-      </div>
-      {failedMessage ? (
-        <div className="ml-6 flex flex-wrap items-center justify-between gap-2 rounded-md border border-danger/30 bg-danger-soft/40 px-3 py-2 text-label text-danger">
-          <span>{failedMessage}</span>
-          {onRetry ? (
-            <Button type="button" variant="secondary" size="sm" onClick={onRetry}>
-              重试
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
-      {copyText || typeof usagePoints === 'number' ? (
-        <div className="flex items-center gap-3 pl-6 text-label text-content-subtle">
-          {copyText ? (
-            <button
-              type="button"
-              onClick={() => {
-                void navigator.clipboard?.writeText(copyText).catch(() => {});
-                setCopied(true);
-                setTimeout(() => setCopied(false), 1500);
-              }}
-              className="inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 hover:bg-surface-hover hover:text-content focus-visible:outline-2 focus-visible:outline-brand"
-            >
-              <Copy className="h-3 w-3" aria-hidden="true" />
-              <span>{copied ? '已复制' : '复制内容'}</span>
-            </button>
-          ) : null}
-          {typeof usagePoints === 'number' ? (
-            <span className="inline-flex items-center gap-1 font-mono tabular-nums">
-              <span aria-hidden="true" className="text-accent">
-                ◇
-              </span>
-              <span>本轮消耗 {usagePoints} 积分</span>
-            </span>
-          ) : null}
-        </div>
-      ) : null}
-    </article>
-  );
-}
+export {
+  WorkbenchUserBubble,
+  WorkbenchAssistantTurn,
+  type WorkbenchUserBubbleProps,
+  type WorkbenchAssistantTurnProps,
+} from './workbench-feed-chrome.js';
 
 export interface IntentComposerShellProps {
   readonly capsules?: readonly {
@@ -386,10 +221,7 @@ export function IntentComposerShell({
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={onDrop}
-      className={cn(
-        'ai-glass relative rounded-xl px-5 pb-3 pt-4 transition-[box-shadow,background-color] duration-slow',
-        dragging ? 'ai-glow-focus bg-brand-soft/30' : 'focus-within:ai-glow-focus',
-      )}
+      className={cn('workbench-composer relative px-3.5 pb-3 pt-3.5', dragging && 'ai-glow-focus')}
     >
       {slashMenu ? (
         <div className="absolute inset-x-0 bottom-full mb-2 z-20 rounded-xl border border-hairline bg-surface p-1.5 shadow-popover">
@@ -490,104 +322,10 @@ export function PulseStrip({
   );
 }
 
-export type IntentStarterIcon =
-  | 'campaign'
-  | 'analytics'
-  | 'compliance'
-  | 'crm'
-  | 'note'
-  | 'leads'
-  | 'video'
-  | 'reply';
-
-export interface IntentStarterItem {
-  readonly id: string;
-  readonly title: string;
-  readonly description: string;
-  readonly prompt: string;
-  /** 与任务文案语义严格对应的图标类型 */
-  readonly icon?: IntentStarterIcon;
-}
-
-export interface WorkbenchHeroProps {
-  readonly greeting: string;
-  readonly description: string;
-  readonly children?: ReactNode;
-}
-
-/** 工作台空态首屏主视觉：灵枢机器人形象 + 渐变问候语 + 轻盈副标题；子节点承载通用聊天输入台 */
-export function WorkbenchHero({ greeting, description, children }: WorkbenchHeroProps) {
-  return (
-    <div className="relative flex w-full flex-col items-center">
-      <div className="relative flex flex-col items-center text-center">
-        <AiRobotAvatar size="lg" className="mb-5" />
-        <h2 className="text-display-sm font-semibold tracking-tight text-content">
-          <span className="text-ai-gradient">{greeting}</span>
-        </h2>
-        <p className="mt-2 max-w-lg text-pretty text-body text-content-muted">{description}</p>
-      </div>
-      {children ? <div className="relative mt-8 w-full">{children}</div> : null}
-    </div>
-  );
-}
-
-const STARTER_ICON_MAP: Readonly<Record<IntentStarterIcon, { readonly icon: LucideIcon; readonly tile: string }>> = {
-  campaign: { icon: Megaphone, tile: 'bg-hue-blue-bg text-hue-blue-fg' },
-  analytics: { icon: TrendingUp, tile: 'bg-hue-turquoise-bg text-hue-turquoise-fg' },
-  compliance: { icon: ShieldCheck, tile: 'bg-hue-green-bg text-hue-green-fg' },
-  crm: { icon: MessageCircleHeart, tile: 'bg-hue-orange-bg text-hue-orange-fg' },
-  note: { icon: FilePenLine, tile: 'bg-hue-blue-bg text-hue-blue-fg' },
-  leads: { icon: Users, tile: 'bg-hue-turquoise-bg text-hue-turquoise-fg' },
-  video: { icon: Clapperboard, tile: 'bg-hue-orange-bg text-hue-orange-fg' },
-  reply: { icon: MessagesSquare, tile: 'bg-hue-blue-bg text-hue-blue-fg' },
-};
-
-const STARTER_FALLBACK_ORDER: readonly IntentStarterIcon[] = ['campaign', 'analytics', 'compliance', 'crm'];
-
-/** 角色自适应意图启动流：极简无框单行命令流，图标与文案语义严格对应，悬停浮起淡玻璃高光 */
-export function IntentStarterGrid({
-  items,
-  onPick,
-}: {
-  readonly items: readonly IntentStarterItem[];
-  readonly onPick: (prompt: string) => void;
-}) {
-  return (
-    <div className="divide-y divide-hairline/55 px-1">
-      {items.map((item, index) => {
-        const key = item.icon ?? STARTER_FALLBACK_ORDER[index % STARTER_FALLBACK_ORDER.length] ?? 'campaign';
-        const visual = STARTER_ICON_MAP[key];
-        const StarterIcon = visual.icon;
-        return (
-          <div key={item.id} className="py-1 first:pt-0 last:pb-0">
-            <button
-              type="button"
-              onClick={() => onPick(item.prompt)}
-              className="group flex w-full items-center gap-3 rounded-lg px-2.5 py-2.5 text-left transition-[background-color,box-shadow] duration-fast hover:bg-surface/75 hover:shadow-xs focus-visible:outline-2 focus-visible:outline-brand"
-            >
-              <span
-                aria-hidden="true"
-                className={cn(
-                  'inline-flex size-7 shrink-0 items-center justify-center rounded-md transition-transform duration-fast group-hover:scale-105',
-                  visual.tile,
-                )}
-              >
-                <StarterIcon className="h-3.5 w-3.5" strokeWidth={1.9} />
-              </span>
-              <span className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-2.5">
-                <span className="shrink-0 text-body font-medium text-content transition-colors duration-fast group-hover:text-brand-action">
-                  {item.title}
-                </span>
-                <span className="min-w-0 truncate text-label text-content-subtle">{item.description}</span>
-              </span>
-              <ArrowUpRight
-                aria-hidden="true"
-                className="h-3.5 w-3.5 shrink-0 text-content-subtle/50 transition-all duration-fast group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-brand"
-              />
-            </button>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
+export {
+  WorkbenchHero,
+  IntentStarterGrid,
+  type WorkbenchHeroProps,
+  type IntentStarterIcon,
+  type IntentStarterItem,
+} from './workbench-home.js';

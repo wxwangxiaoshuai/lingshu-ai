@@ -19,7 +19,7 @@ export interface AgentConversationCanvasProps {
   readonly headerLeading?: ReactNode;
   readonly headerMeta?: ReactNode;
   readonly headerActions?: ReactNode;
-  /** 页头下方紧凑告警条（如算力不足/账户冻结 PulseStrip） */
+  /** 叠在画布顶缘的横幅，不参与布局，避免把居中首屏往下挤 */
   readonly topCallout?: ReactNode;
   /** 空会话时的居中首屏舞台（自行承载居中输入区与任务建议，避免与底部输入区重复） */
   readonly emptyCanvas: ReactNode;
@@ -34,6 +34,8 @@ export interface AgentConversationCanvasProps {
   /** 归档/冻结/只读/OAuth 回退等输入区上方提示节点（仅在有消息态展示） */
   readonly composerNotice?: ReactNode;
   readonly readonlyNotice?: string | null;
+  /** 隐藏内部 WorkbenchHeader（当宿主已将标题栏与控制按钮融合到外部壳层顶栏时使用） */
+  readonly hideHeader?: boolean;
   readonly className?: string;
 }
 
@@ -52,14 +54,19 @@ export function AgentConversationCanvas(props: AgentConversationCanvasProps) {
       sidebarOpen={Boolean(props.sidebar && props.sidebarOpen)}
       className={props.className}
     >
-      <WorkbenchHeader
-        leading={props.headerLeading}
-        title={title}
-        meta={props.headerMeta}
-        actions={props.headerActions}
-      />
+      {props.hideHeader ? null : (
+        <WorkbenchHeader
+          leading={props.headerLeading}
+          agentCode={props.identity.agentCode}
+          title={title}
+          meta={props.headerMeta}
+          actions={props.headerActions}
+        />
+      )}
       {props.topCallout ? (
-        <div className="shrink-0 px-4 py-2">{props.topCallout}</div>
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-20">
+          <div className="pointer-events-auto">{props.topCallout}</div>
+        </div>
       ) : null}
 
       {props.hasMessages ? (

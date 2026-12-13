@@ -71,7 +71,7 @@ export {
   type TopbarProps,
   type RenderNavLink,
 } from './shell/index.js';
-export { AuthLayout, type AuthLayoutProps } from './auth/auth-layout.js';
+export { AuthLayout, AuthResultMark, type AuthLayoutProps } from './auth/auth-layout.js';
 export { AuthScene, type AuthSceneProps } from './auth/auth-scene.js';
 export { AuthHero, type AuthHeroProps } from './auth/auth-hero.js';
 export {
@@ -80,6 +80,11 @@ export {
   ComingSoonState,
   type PageSkeletonVariant,
 } from './state-views.js';
+export {
+  FeedbackArt,
+  type FeedbackArtProps,
+  type FeedbackArtTone,
+} from './feedback-art.js';
 export {
   ErrorPage,
   type ErrorPageProps,
@@ -196,6 +201,16 @@ export {
   type CreditBucketSegment,
   type CreditBucketRatioBarProps,
 } from './credit-bucket-ratio-bar.js';
+export {
+  SplitCompareLayout,
+  MasterDetailLayout,
+  KeyValueList,
+  type SplitComparePane,
+  type SplitCompareLayoutProps,
+  type MasterDetailLayoutProps,
+  type KeyValueItem,
+  type KeyValueListProps,
+} from './layout-patterns.js';
 export {
   AiChatComposer,
   type AiChatComposerProps,

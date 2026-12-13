@@ -72,6 +72,7 @@ const surfaceVariants = cva('', {
       warning: 'bg-warning-subtle',
       danger: 'bg-danger-subtle',
       success: 'bg-success-subtle',
+      plan: 'bg-plan-card',
     },
     radius: { none: '', sm: 'rounded-sm', md: 'rounded-md', lg: 'rounded-lg', xl: 'rounded-xl', full: 'rounded-full' },
     border: {

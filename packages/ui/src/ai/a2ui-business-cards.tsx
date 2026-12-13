@@ -7,7 +7,8 @@ import {
   type HitlProgressiveTrustSignal,
   type ManualReconcileCardProps as SharedManualReconcileCardProps,
 } from '@lingshu/shared';
-import { ArrowRight, Coins, Sparkles, UserPlus } from 'lucide-react';
+import { ArrowRight, Coins, Sparkles } from 'lucide-react';
+import { AgentMechaAvatar } from './agent-mecha-avatar.js';
 import { useState } from 'react';
 import { InlineCallout } from '../banner.js';
 import { StepRail } from '../surfaces.js';
@@ -28,6 +29,7 @@ function resolveAgentName(code: string): string {
 /** LITE 临时雇佣确认卡（有状态组件：裁决成功后原地收敛并锁定，无权角色隐藏裁决按钮并展示 CPY-05） */
 function TempHireConfirmCard({
   approvalId,
+  agentCode,
   agentName,
   points,
   resolvedState,
@@ -36,6 +38,7 @@ function TempHireConfirmCard({
   readonlyMode = false,
 }: {
   readonly approvalId: string;
+  readonly agentCode: string;
   readonly agentName: string;
   readonly points: number;
   readonly resolvedState: HitlApprovalResolvedState | null;
@@ -66,16 +69,10 @@ function TempHireConfirmCard({
   return (
     <LiquidSurfaceFrame
       state="interactive"
-      title={`临时雇佣数字员工 · ${agentName}`}
-      headerExtra={
-        <StatusBadge tone="blue">
-          <span className="font-mono tabular-nums">{points} 积分 / 次</span>
-        </StatusBadge>
-      }
       footerActions={
         <>
           <LiquidActionButton
-            label="升级套餐解锁全员"
+            label="查看套餐"
             variant="ghost"
             action={{ kind: 'INSPECT_NAV', target: { routePath: '/settings/billing' } }}
           />
@@ -116,12 +113,17 @@ function TempHireConfirmCard({
         </>
       }
     >
-      <div className="flex items-start gap-2.5 text-body text-content-muted">
-        <UserPlus className="mt-0.5 h-4 w-4 shrink-0 text-brand" aria-hidden="true" />
-        <p>
-          当前套餐暂未包含「{agentName}」，确认后将仅在本次会话内临时启用该专家协助完成任务，费用按次结算。
+      <div className="flex flex-wrap items-center gap-3">
+        <AgentMechaAvatar roleCode={agentCode} size="md" decorative={false} />
+        <div className="min-w-0">
+          <p className="text-body font-semibold text-content">{agentName}</p>
+          <p className="text-label text-content-muted">临时雇佣 · 仅本次会话有效</p>
+        </div>
+        <p className="ml-auto text-label text-content-muted">
+          <span className="text-section font-semibold tabular-nums text-brand">{points}</span> 积分 / 次
         </p>
       </div>
+      <p className="text-label text-content-muted">当前套餐未包含「{agentName}」。要请它协助完成本次任务吗？</p>
       {!canDecide ? (
         <InlineCallout tone="warn">
           {cannotDecideReason || '已提交门店负责人确认，通过后将自动继续执行'}
@@ -206,6 +208,7 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
       return (
         <TempHireConfirmCard
           approvalId={approvalId}
+          agentCode={String(p.agentCode ?? 'legal')}
           agentName={agentName}
           points={points}
           resolvedState={resolved}
@@ -223,11 +226,11 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
     render: ({ component }) => {
       const required = Number(component.props.requiredPoints ?? 0);
       const available = Number(component.props.availablePoints ?? 0);
+      const gap = Math.max(0, required - available);
+      const ratio = required > 0 ? Math.min(100, Math.round((available / required) * 100)) : 0;
       return (
         <LiquidSurfaceFrame
           state="interactive"
-          title="算力积分不足"
-          headerExtra={<StatusBadge tone="orange">待充值</StatusBadge>}
           footerActions={
             <LiquidActionButton
               label="前往充值"
@@ -236,13 +239,22 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
             />
           }
         >
-          <div className="flex items-start gap-2.5 text-body text-content-muted">
-            <Coins className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
-            <p>
-              当前可用积分 <span className="font-mono font-semibold tabular-nums text-content">{available}</span>，
-              本次操作预计需要 <span className="font-mono font-semibold tabular-nums text-content">{required}</span> 积分。
-              充值到账后可回到当前对话继续执行。
-            </p>
+          <div className="flex items-center gap-2 text-body font-semibold text-content">
+            <Coins className="h-5 w-5 shrink-0 text-brand" aria-hidden="true" />
+            <span>
+              还差 <span className="text-section tabular-nums text-brand">{gap}</span> 积分
+            </span>
+          </div>
+          <div className="workbench-credit-track" role="img" aria-label={`积分已满足 ${ratio}%`}>
+            <div className="workbench-credit-fill" style={{ width: `${ratio}%` }} />
+          </div>
+          <div className="flex justify-between text-label text-content-muted">
+            <span>
+              可用 <b className="text-body font-semibold text-content">{available}</b>
+            </span>
+            <span>
+              预计消耗 <b className="text-body font-semibold text-content">{required}</b>
+            </span>
           </div>
         </LiquidSurfaceFrame>
       );

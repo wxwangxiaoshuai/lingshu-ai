@@ -7,19 +7,22 @@ import { hasAnyPermission } from '@lingshu/shared/permissions';
 import {
   AgentConversationCanvas,
   Button,
+  Divider,
+  Heading,
   InlineCallout,
   Modal,
-  PulseStrip,
   StatusBadge,
   Text,
+  TopBanner,
   toast,
   type LiquidActionHostAdapter,
   type PulseStripItem,
 } from '@lingshu/ui';
-import { PanelLeft, SlidersHorizontal } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { History, SlidersHorizontal } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { previewUploadedFile } from '../api/file-api';
+import { useMerchantTopbarSlot } from '../layout/merchant-topbar-context';
 import { useMerchantSession } from '../session/merchant-session';
 import { AiPreferenceModal } from './workbench/AiPreferenceModal';
 import { ApprovalInspectModal } from './workbench/ApprovalInspectModal';
@@ -49,7 +52,17 @@ export function WorkbenchPage() {
   const urlSkillCode = searchParams.get('skillCode');
   const urlSessionId = searchParams.get('sessionId') as SessionId | null;
 
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true;
+    return window.matchMedia('(min-width: 640px)').matches;
+  });
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(max-width: 639px)');
+    const sync = () => setSidebarOpen(!mq.matches);
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
   const [prefOpen, setPrefOpen] = useState(false);
   const [highlightMemoryId, setHighlightMemoryId] = useState<string | null>(null);
   const [inspectApprovalId, setInspectApprovalId] = useState<string | null>(
@@ -87,19 +100,17 @@ export function WorkbenchPage() {
         ? '您当前以只读权限查看该会话，无法发送新消息。'
         : null;
 
-  /** 危险告警上移页头；软脉搏留在空态画布，避免切在输入舞台正中 */
-  const { headerPulseItems, canvasPulseItems } = useMemo(() => {
-    const header: PulseStripItem[] = [];
-    const canvas: PulseStripItem[] = [];
-    if (tenant?.isFrozen || (typeof tenant?.creditBalance === 'number' && tenant.creditBalance <= 0)) {
-      header.push({
-        id: 'credits_low',
-        tone: 'danger',
-        label: tenant.isFrozen ? '企业账户已冻结' : '算力积分不足',
-        actionLabel: '前往订阅与账本',
-        onClick: () => navigate('/settings/billing'),
-      });
+  /** 积分不足 / 账户冻结走画布顶缘横幅，不挤占居中首屏；软脉搏仍留在空态 */
+  const billingNotice = useMemo(() => {
+    if (tenant?.isFrozen) return '企业账户已冻结，仅支持只读查看历史对话。';
+    if (typeof tenant?.creditBalance === 'number' && tenant.creditBalance <= 0) {
+      return '算力积分不足，充值后即可继续发起对话。';
     }
+    return null;
+  }, [tenant]);
+
+  const canvasPulseItems = useMemo(() => {
+    const canvas: PulseStripItem[] = [];
     if (canApprove && pendingApprovalCount > 0) {
       canvas.push({
         id: 'pending_approvals',
@@ -109,7 +120,7 @@ export function WorkbenchPage() {
         onClick: () => navigate('/approvals'),
       });
     }
-    const runningSession = ctrl.sessions.find((s) => s.hasActiveRun);
+    const runningSession = ctrl.sessions?.find((s) => s.hasActiveRun);
     if (runningSession) {
       canvas.push({
         id: 'active_run',
@@ -119,8 +130,8 @@ export function WorkbenchPage() {
         onClick: () => void ctrl.selectSession(runningSession.id),
       });
     }
-    return { headerPulseItems: header, canvasPulseItems: canvas };
-  }, [canApprove, pendingApprovalCount, ctrl.sessions, ctrl.selectSession, tenant, navigate]);
+    return canvas;
+  }, [canApprove, pendingApprovalCount, ctrl.sessions, ctrl.selectSession, navigate]);
 
   const a2uiAdapter = useMemo<LiquidActionHostAdapter>(
     () => ({
@@ -222,15 +233,57 @@ export function WorkbenchPage() {
     />
   );
 
+  const headerTitle = ctrl.activeSession?.title ?? agentLabel;
+
+  /** 对齐 merchant-shell.js：总管家页将历史会话切换、标题与 AI 偏好融合至壳层顶栏 .where 区域 */
+  const topbarNode = useMemo(
+    () => (
+      <div className="flex min-w-0 items-center gap-1.5">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label={sidebarOpen ? '收起历史会话栏' : '展开历史会话栏'}
+          aria-pressed={sidebarOpen}
+          onClick={() => setSidebarOpen((v) => !v)}
+        >
+          <History className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
+        </Button>
+        <Heading level={1} size="section" className="max-w-52 truncate">
+          {headerTitle}
+        </Heading>
+        {ctrl.activeSession ? (
+          <StatusBadge tone="gray">{AGENT_VISIBILITY_LABELS[ctrl.activeSession.visibilityScope]}</StatusBadge>
+        ) : null}
+        <Divider orientation="vertical" />
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            setHighlightMemoryId(null);
+            setPrefOpen(true);
+          }}
+        >
+          <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+          AI 偏好
+        </Button>
+      </div>
+    ),
+    [sidebarOpen, headerTitle, ctrl.activeSession],
+  );
+  useMerchantTopbarSlot(topbarNode);
+
   return (
     <>
       <AgentConversationCanvas
+        hideHeader
         identity={{ agentCode: activeAgentCode, name: agentLabel }}
-        headerTitle={ctrl.activeSession?.title ?? agentLabel}
+        headerTitle={headerTitle}
         sidebarOpen={sidebarOpen}
         sidebar={
           <WorkbenchSidebarPanel
-            sessions={ctrl.sessions}
+            sessions={ctrl.sessions ?? []}
             activeSessionId={ctrl.activeSession?.id ?? null}
             unreadSessionIds={ctrl.unreadSessionIds}
             loading={ctrl.sessionsLoading}
@@ -243,7 +296,13 @@ export function WorkbenchPage() {
             onKeywordChange={ctrl.setKeyword}
             onStatusFilterChange={ctrl.setStatusFilter}
             onCreateNew={ctrl.startNewSession}
-            onSelectSession={(id) => void ctrl.selectSession(id)}
+            onCollapse={() => setSidebarOpen(false)}
+            onSelectSession={(id) => {
+              void ctrl.selectSession(id);
+              if (typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 639px)').matches) {
+                setSidebarOpen(false);
+              }
+            }}
             onLoadMore={ctrl.loadMoreSessions}
             onRename={ctrl.renameSession}
             onChangeVisibility={ctrl.changeVisibility}
@@ -251,38 +310,18 @@ export function WorkbenchPage() {
             onDelete={ctrl.deleteSession}
           />
         }
-        headerLeading={
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            aria-label={sidebarOpen ? '收起历史会话栏' : '展开历史会话栏'}
-            onClick={() => setSidebarOpen((v) => !v)}
-          >
-            <PanelLeft className="h-4 w-4" aria-hidden="true" />
-          </Button>
-        }
-        headerMeta={
-          ctrl.activeSession ? (
-            <StatusBadge tone="gray">{AGENT_VISIBILITY_LABELS[ctrl.activeSession.visibilityScope]}</StatusBadge>
-          ) : null
-        }
-        headerActions={
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              setHighlightMemoryId(null);
-              setPrefOpen(true);
-            }}
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-            AI 偏好
-          </Button>
-        }
         topCallout={
-          headerPulseItems.length > 0 ? <PulseStrip items={headerPulseItems} density="compact" /> : null
+          billingNotice ? (
+            <TopBanner
+              tone="error"
+              message={billingNotice}
+              action={
+                <Button type="button" size="sm" variant="secondary" onClick={() => navigate('/settings/billing')}>
+                  前往订阅与账本
+                </Button>
+              }
+            />
+          ) : null
         }
         hasMessages={Boolean(ctrl.activeSession)}
         emptyCanvas={
@@ -298,7 +337,9 @@ export function WorkbenchPage() {
         messageStream={
           ctrl.activeSession ? (
             <WorkbenchMessageFeed
+              agentCode={activeAgentCode}
               agentLabel={agentLabel}
+              senderMark={user?.name?.trim().slice(0, 1) || '我'}
               messages={ctrl.activeSession.messages}
               hasEarlier={ctrl.activeSession.hasEarlier}
               loadingEarlier={ctrl.loadingEarlier}

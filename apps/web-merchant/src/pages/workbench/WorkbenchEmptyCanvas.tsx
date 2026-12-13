@@ -1,7 +1,7 @@
 import { IntentStarterGrid, PulseStrip, WorkbenchHero, type PulseStripItem } from '@lingshu/ui';
 import type { ReactNode } from 'react';
 import type { MerchantRole } from '../../session/merchant-session';
-import { getGreetingByHour, getRoleIntentStarters } from './workbench-rules';
+import { getRoleIntentStarters, getWorkbenchGreeting } from './workbench-rules';
 
 export interface WorkbenchEmptyCanvasProps {
   readonly userName?: string;
@@ -22,30 +22,22 @@ export function WorkbenchEmptyCanvas({
   pulseItems,
   onPickStarter,
 }: WorkbenchEmptyCanvasProps) {
-  const greeting = getGreetingByHour(new Date().getHours(), userName);
+  const greeting = getWorkbenchGreeting(userName);
   const starters = getRoleIntentStarters(role);
   const subtitle =
-    agentLabel === 'AI 经营总管家'
-      ? '今天想先推进哪件经营大事？告诉我目标，剩下的交给我来拆解执行。'
-      : `告诉我你想达成的目标，${agentLabel}随时为你拆解并推进。`;
+    agentLabel === 'AI 经营总管家' ? '今天想先推进哪件事？' : `${agentLabel}在，今天想先推进哪件事？`;
 
   return (
-    <div className="flex flex-1 flex-col items-center overflow-y-auto px-6 pb-16 pt-16">
-      <div className="flex w-full max-w-[760px] flex-col items-stretch">
-        <WorkbenchHero greeting={greeting} description={subtitle}>
-          {composerSlot}
-        </WorkbenchHero>
-
-        {pulseItems.length > 0 ? (
-          <div className="mt-5 flex justify-center">
-            <PulseStrip items={pulseItems} density="compact" />
-          </div>
-        ) : null}
-
-        <div className="mt-6">
-          <IntentStarterGrid items={starters} onPick={onPickStarter} />
+    <WorkbenchHero greeting={greeting} description={subtitle}>
+      {pulseItems.length > 0 ? (
+        <div className="mb-3 flex justify-center">
+          <PulseStrip items={pulseItems} density="compact" />
         </div>
+      ) : null}
+      {composerSlot}
+      <div className="mt-5">
+        <IntentStarterGrid items={starters} onPick={onPickStarter} />
       </div>
-    </div>
+    </WorkbenchHero>
   );
 }

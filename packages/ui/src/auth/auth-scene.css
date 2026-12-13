@@ -1,11 +1,11 @@
-/* 960 冻结原型 auth.html（商家双栏数字团队舞台）与 admin-login.html（管理端居中极简卡片）样式 */
+/* 957 冻结原型 auth.html（商家双栏数字团队舞台）与 admin-login.html（管理端居中极简卡片）样式 */
 
 .auth-team-shell {
   display: grid;
   grid-template-columns: 1.1fr 1fr;
   min-height: 100dvh;
   background: var(--color-surface);
-  color: var(--color-content);
+  color: var(--ref-mecha-title);
 }
 
 .auth-team-aside {
@@ -17,9 +17,9 @@
   justify-content: center;
   padding: 40px 24px;
   background:
-    radial-gradient(ellipse at 95% 75%, color-mix(in srgb, var(--color-hue-turquoise) 22%, transparent), transparent 53%),
-    radial-gradient(ellipse at 10% 50%, color-mix(in srgb, var(--color-brand) 16%, transparent), transparent 63%),
-    var(--color-canvas);
+    radial-gradient(ellipse at 95% 75%, var(--ref-mecha-stage-orb-a), transparent 53%),
+    radial-gradient(ellipse at 10% 50%, var(--ref-mecha-stage-orb-b), transparent 63%),
+    var(--ref-mecha-stage-bg);
 }
 
 .auth-team-brand {
@@ -30,9 +30,9 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 20px;
+  font-size: 21px;
   font-weight: 700;
-  color: var(--color-content);
+  color: var(--ref-mecha-title);
 }
 
 .auth-team-scene {
@@ -54,12 +54,12 @@
 }
 
 .auth-team-hero {
-  position: relative;
+  position: absolute;
   z-index: 1;
-  width: 40%;
+  width: 52%;
   aspect-ratio: 1;
-  filter: drop-shadow(0 16px 14px color-mix(in srgb, var(--color-brand) 18%, transparent));
-  transform: translateY(-4%);
+  filter: drop-shadow(0 16px 14px var(--ref-mecha-hero-shadow));
+  transform: translateY(-6%);
 }
 
 .auth-team-card {
@@ -69,13 +69,13 @@
   grid-template-columns: auto auto;
   align-items: center;
   column-gap: 8px;
-  padding: 9px 12px 9px 8px;
+  padding: 9px 10px;
   background: var(--color-surface);
   border: 1px solid var(--color-surface);
   border-radius: 12px;
-  box-shadow: var(--shadow-md);
+  box-shadow: 0 8px 24px var(--ref-mecha-card-shadow);
   white-space: nowrap;
-  line-height: 1.35;
+  line-height: 20px;
 }
 
 .auth-team-card:first-of-type { left: 0; top: 26%; }
@@ -84,33 +84,258 @@
 
 .auth-team-card-avatar {
   grid-row: 1 / 3;
-  width: 38px;
-  height: 38px;
+  width: 40px;
+  height: 40px;
+  margin: 0;
 }
 
 .auth-team-card b {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
-  color: var(--color-content);
+  color: var(--ref-mecha-title);
 }
 
 .auth-team-card small {
   font-size: 12px;
-  color: var(--color-content-muted);
+  color: var(--ref-mecha-sub);
 }
 
 .auth-team-headline {
   margin: 8px 0 0;
-  font-size: clamp(22px, 2.4vw, 34px);
-  font-weight: 700;
-  letter-spacing: 0.01em;
-  color: var(--color-content);
+  font-size: clamp(21px, 2.4vw, 36px);
+  font-weight: 650;
+  letter-spacing: 0;
+  color: var(--ref-mecha-title);
+  text-wrap: balance;
+}
+
+.auth-team-form-title {
+  text-wrap: balance;
+  font-size: var(--text-auth-title);
+  line-height: 1.4;
+}
+
+/* 邀请说明条：稿中无图标，只放门店、角色与审核说明 */
+.auth-notice {
+  margin: 7px 0 22px;
+  padding: 11px 14px;
+  border-radius: var(--radius-auth);
+  background: var(--color-auth-notice-bg);
+  color: var(--color-auth-notice-fg);
+  font-size: var(--text-auth-note);
+  line-height: 1.6;
+}
+
+/* 重置成功 / 等待审核 / 邀请失效 / 读取中共用的圆标 */
+.auth-result-mark {
+  display: grid;
+  place-items: center;
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  background: var(--color-auth-badge-bg);
+  color: var(--color-auth-badge-fg);
+  font-size: 24px;
+  line-height: 1;
+}
+
+.auth-code-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.auth-code-action {
+  flex: none;
+  height: var(--spacing-control-lg);
+  padding: 0 12px;
+  border: 1px solid var(--color-auth-border);
+  border-radius: var(--radius-auth);
+  background: var(--color-surface);
+  color: var(--color-auth-action);
+  font: inherit;
+  cursor: pointer;
+}
+
+.auth-code-action:hover:not(:disabled) {
+  background: var(--color-auth-action-hover-bg);
+}
+
+.auth-code-action:disabled {
+  color: var(--color-auth-action-muted);
+  cursor: default;
+}
+
+.auth-code-action:focus-visible {
+  outline: 2px solid var(--color-auth-focus);
+  outline-offset: 1px;
+}
+
+/* 身份入口表单控件圆角、标签字号、主按钮与字段错误对齐冻结稿 */
+.auth-team-form-inner {
+  color: var(--color-auth-form-ink);
+}
+
+.auth-team-form-inner .auth-team-form-title {
+  color: var(--color-auth-form-ink);
+}
+
+.auth-team-form-inner > p:not(.auth-notice) {
+  margin: 7px 0 22px;
+  font-size: var(--text-auth-note);
+  line-height: 1.6;
+  color: var(--color-auth-form-sub);
+}
+
+.auth-team-form-inner .rounded-sm {
+  border-radius: var(--radius-auth);
+}
+
+.auth-team-form-inner .border-control-outline {
+  border-color: var(--color-auth-border);
+}
+
+.auth-team-form-inner .border-control-outline:hover {
+  border-color: var(--color-auth-border);
+}
+
+.auth-team-form-inner .border-control-outline:focus-within {
+  border-color: var(--color-auth-border);
+  outline: 2px solid var(--color-auth-focus);
+  outline-offset: 1px;
+  box-shadow: none;
+}
+
+.auth-team-form-inner input::placeholder {
+  color: var(--color-auth-placeholder);
+}
+
+.auth-team-form-inner .border-control-outline button {
+  border: 0;
+  background: transparent;
+  color: var(--color-auth-eye);
+}
+
+.auth-team-form-inner .border-control-outline button:hover:not(:disabled) {
+  background: var(--color-auth-eye-hover-bg);
+  color: var(--color-auth-action);
+}
+
+.auth-team-form-inner [role='tablist'] {
+  gap: 25px;
+  margin-bottom: 19px;
+  border-bottom-color: var(--color-auth-tabline);
+}
+
+.auth-team-form-inner [role='tabpanel'] {
+  padding-top: 0;
+}
+
+.auth-team-form-inner [role='tab'] {
+  padding: 9px 0;
+  background: transparent;
+  color: var(--color-auth-tab);
+  font-weight: 400;
+}
+
+.auth-team-form-inner [role='tab'][data-state='active'] {
+  color: var(--color-auth-tab-active);
+  font-weight: 600;
+}
+
+.auth-team-form-inner [role='tab'] > span {
+  height: 2px;
+  border-radius: 0;
+  background: currentColor;
+}
+
+.auth-team-form-inner > form,
+.auth-team-form-inner [role='tabpanel'] form {
+  margin-top: 13px;
+}
+
+.auth-team-form-inner a {
+  color: var(--color-auth-action);
+  font-size: var(--text-auth-note);
+}
+
+.auth-team-form-inner label {
+  font-size: var(--text-auth-note);
+  color: var(--color-auth-form-ink);
+}
+
+.auth-team-form-inner [role='alert'] {
+  color: var(--color-auth-error);
+}
+
+.auth-team-form-inner [role='alert'] a {
+  color: inherit;
+  font-size: var(--text-label);
+  font-weight: 500;
+  text-decoration: underline;
+}
+
+.auth-team-form-inner [role='alert'] a:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.auth-team-form-inner button.auth-submit {
+  margin-top: 18px;
+  border-radius: var(--radius-auth);
+  background: var(--color-auth-primary);
+  font-weight: 600;
+  box-shadow: 0 5px 14px var(--color-auth-primary-shadow);
+}
+
+.auth-team-form-inner button.auth-submit:focus-visible {
+  outline-color: var(--color-auth-focus);
+}
+
+.auth-team-form-inner .auth-foot {
+  margin-top: 10px;
+}
+
+.auth-team-form-inner .auth-foot,
+.auth-team-form-inner .auth-foot .text-content-muted {
+  font-size: var(--text-auth-note);
+  color: var(--color-auth-foot);
+}
+
+.auth-team-form-inner .auth-alt-login,
+.auth-team-form-inner .auth-alt-login .text-content-subtle {
+  color: var(--color-auth-hint);
+  font-size: 12px;
+}
+
+.auth-team-form-inner button.auth-submit:hover:not(:disabled) {
+  background: var(--color-auth-primary-hover);
+}
+
+/* 跳到主内容落点：键盘聚焦时给整列一圈焦点环，鼠标点击不显 */
+.auth-skip-target:focus {
+  outline: none;
+}
+
+.auth-skip-target:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 4px;
+}
+
+.auth-alt-login summary {
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.auth-alt-login summary:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
 }
 
 .auth-team-desc {
-  margin: 10px 0 0;
+  margin: 12px 0 0;
   font-size: 14px;
-  color: var(--color-content-muted);
+  color: var(--ref-mecha-desc);
 }
 
 .auth-team-form-area {
@@ -158,20 +383,37 @@
   }
   .auth-team-pulse:nth-child(2) { animation-delay: -1.1s; }
   .auth-team-pulse:nth-child(3) { animation-delay: -2.3s; }
+  .auth-team-card {
+    animation: auth-team-relay 9s ease-in-out infinite;
+  }
+  .auth-team-card:nth-of-type(2) { animation-delay: 3s; }
+  .auth-team-card:last-of-type { animation-delay: 6s; }
 }
 
 @keyframes auth-team-float {
-  50% { transform: translateY(-8%) rotate(1deg); }
+  50% { transform: translateY(-9%) rotate(1deg); }
 }
 
 @keyframes auth-team-signal {
   to { stroke-dashoffset: -208; }
 }
 
+@keyframes auth-team-relay {
+  16% {
+    box-shadow: 0 6px 18px var(--ref-mecha-stage-relay-shadow);
+    border-color: var(--ref-mecha-stage-relay);
+  }
+}
+
 @container (max-width: 470px) {
-  .auth-team-card { padding: 6px 8px; column-gap: 4px; }
-  .auth-team-card-avatar { width: 30px; height: 30px; grid-row: 1; }
+  .auth-team-card { padding: 6px; gap: 4px; }
+  .auth-team-card-avatar { width: 32px; height: 32px; grid-row: 1; }
+  .auth-team-card b { font-size: 12px; }
   .auth-team-card small { display: none; }
+}
+
+@container (max-width: 365px) {
+  .auth-team-card b { display: none; }
 }
 
 @media (max-width: 850px) {
@@ -182,7 +424,7 @@
   .auth-team-aside {
     display: block;
     min-height: 123px;
-    padding: 64px 24px 18px;
+    padding: 65px 24px 18px;
   }
   .auth-team-brand {
     top: 19px;
@@ -191,15 +433,15 @@
   }
   .auth-team-scene {
     position: absolute;
-    right: 16px;
-    top: 10px;
-    width: 112px;
-    aspect-ratio: 1;
+    right: 1%;
+    top: 0;
+    width: 210px;
+    aspect-ratio: 1.55;
     background: none;
   }
   .auth-team-hero {
-    width: 100%;
-    transform: none;
+    width: 52%;
+    transform: translateY(-6%);
   }
   .auth-team-layer,
   .auth-team-card,
@@ -208,10 +450,29 @@
   }
   .auth-team-headline {
     margin-top: 0;
-    font-size: 20px;
+    font-size: clamp(21px, 2.4vw, 36px);
+  }
+  .auth-team-form-title {
+    font-size: 23px;
   }
   .auth-team-form-area {
     justify-content: flex-start;
-    padding: 28px 20px;
+    padding: 26px 20px;
+  }
+}
+
+@media (max-width: 475px) {
+  .auth-team-scene {
+    width: 145px;
+    top: 19px;
+  }
+  .auth-team-aside {
+    padding-left: 16px;
+  }
+  .auth-team-brand {
+    left: 16px;
+  }
+  .auth-team-headline {
+    font-size: 16px;
   }
 }

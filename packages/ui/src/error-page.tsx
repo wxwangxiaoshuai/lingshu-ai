@@ -1,7 +1,15 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
+import {
+  AlertTriangle,
+  Clock,
+  FileQuestion,
+  Lock,
+  ShieldOff,
+  WifiOff,
+} from 'lucide-react';
 import { toast } from 'sonner';
+import { FeedbackArt, type FeedbackArtTone } from './feedback-art.js';
 import { Button } from './index.js';
-import { ErrorIllustration } from './error-illustrations.js';
 
 export type ErrorPageVariant = '401' | '403' | '404' | '429' | '500' | 'network';
 
@@ -27,41 +35,55 @@ const DEFAULT_COPY: Record<
   { title: string; description: string; primaryLabel: string; secondaryLabel: string }
 > = {
   '401': {
-    title: '401 未登录',
-    description: '您尚未登录或登录已过期，请先登录后再访问该页面。',
-    primaryLabel: '立即登录',
+    title: '登录已失效',
+    description: '请重新登录后继续使用工作台。',
+    primaryLabel: '重新登录',
     secondaryLabel: '返回首页',
   },
   '403': {
-    title: '403 无访问权限',
-    description: '抱歉，您没有权限访问该资源。如需访问，请联系管理员申请权限。',
-    primaryLabel: '申请权限',
-    secondaryLabel: '返回首页',
+    title: '你暂时没有访问权限',
+    description: '当前角色访问该页面需要额外权限。',
+    primaryLabel: '如何开通',
+    secondaryLabel: '返回总管家',
   },
   '404': {
-    title: '404 页面未找到',
-    description: '抱歉，您访问的页面不存在或已被移动。请检查链接是否正确。',
-    primaryLabel: '返回首页',
-    secondaryLabel: '上一步',
+    title: '找不到这个页面',
+    description: '链接可能已失效，或页面已移至其他位置。',
+    primaryLabel: '返回总管家',
+    secondaryLabel: '返回上一页',
   },
   '429': {
-    title: '429 请求过于频繁',
-    description: '您的操作过于频繁，请稍后再试，或降低请求频率。',
+    title: '操作过于频繁',
+    description: '请稍后再试，或降低请求频率后继续。',
     primaryLabel: '稍后再试',
-    secondaryLabel: '查看限流策略',
+    secondaryLabel: '查看限流说明',
   },
   '500': {
-    title: '500 服务器内部错误',
-    description: '服务暂时出现异常，我们已记录该问题，正在紧急处理，请稍后再试。',
-    primaryLabel: '重新加载',
-    secondaryLabel: '查看状态',
+    title: '暂时无法连接服务',
+    description: '登录状态已保留，请稍后重试。',
+    primaryLabel: '重试',
+    secondaryLabel: '去登录',
   },
   network: {
-    title: '网络连接异常',
-    description: '无法连接到服务器，请检查您的网络连接，或稍后重试。',
+    title: '网络已断开',
+    description: '当前显示上次加载的数据，恢复连接后可继续操作。',
     primaryLabel: '重新连接',
     secondaryLabel: '检查网络',
   },
+};
+
+const VARIANT_ICON: Record<ErrorPageVariant, ReactNode> = {
+  '401': <Clock className="h-5 w-5" strokeWidth={1.7} aria-hidden="true" />,
+  '403': <ShieldOff className="h-5 w-5" strokeWidth={1.7} aria-hidden="true" />,
+  '404': <FileQuestion className="h-5 w-5" strokeWidth={1.7} aria-hidden="true" />,
+  '429': <Lock className="h-5 w-5" strokeWidth={1.7} aria-hidden="true" />,
+  '500': <AlertTriangle className="h-5 w-5" strokeWidth={1.7} aria-hidden="true" />,
+  network: <WifiOff className="h-5 w-5" strokeWidth={1.7} aria-hidden="true" />,
+};
+
+const VARIANT_TONE: Partial<Record<ErrorPageVariant, FeedbackArtTone>> = {
+  '500': 'err',
+  network: 'err',
 };
 
 const DEFAULT_PRIMARY_TOAST: Partial<Record<ErrorPageVariant, string>> = {
@@ -106,23 +128,24 @@ export function ErrorPage(props: ErrorPageProps) {
     <section
       role={props.variant === '500' || props.variant === 'network' ? 'alert' : 'status'}
       aria-labelledby={titleId}
-      className={`flex items-center justify-center p-6 ${props.fullPage ? 'min-h-screen bg-canvas' : 'min-h-[420px] flex-1'}`}
+      className={`flex items-center justify-center px-3 py-9 ${props.fullPage ? 'min-h-screen bg-canvas' : 'min-h-[320px] flex-1'}`}
     >
-      <div className="w-full max-w-[480px] space-y-5 rounded-lg border border-hairline bg-surface p-8 text-center shadow-card">
-        <div className="mx-auto flex justify-center">
-          <ErrorIllustration variant={props.variant} />
-        </div>
-        <div className="space-y-2">
-          <h1 id={titleId} className="text-heading font-semibold text-content">
-            {props.title ?? preset.title}
-          </h1>
-          <p className="text-body text-content-muted">{props.description ?? preset.description}</p>
-          {props.detail ? (
-            <p className="text-label font-mono text-content-muted">{props.detail}</p>
-          ) : null}
-        </div>
-        {(resolvedPrimaryAction || resolvedSecondaryAction) ? (
-          <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+      <div className="flex w-full max-w-[420px] flex-col items-center text-center">
+        <FeedbackArt
+          tone={VARIANT_TONE[props.variant] ?? 'default'}
+          icon={VARIANT_ICON[props.variant]}
+        />
+        <h1 id={titleId} className="mt-3 text-section font-semibold text-content">
+          {props.title ?? preset.title}
+        </h1>
+        <p className="mt-1.5 max-w-[360px] text-body leading-relaxed text-content-muted">
+          {props.description ?? preset.description}
+        </p>
+        {props.detail ? (
+          <p className="mt-2 text-label font-mono text-content-muted">{props.detail}</p>
+        ) : null}
+        {resolvedPrimaryAction || resolvedSecondaryAction ? (
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
             {resolvedPrimaryAction ? (
               <Button
                 type="button"

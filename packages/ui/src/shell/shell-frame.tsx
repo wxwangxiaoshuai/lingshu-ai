@@ -9,17 +9,19 @@ export interface ShellFrameProps {
   topbar: ReactNode;
   topBanner?: ReactNode;
   canvasMode?: 'standard' | 'immersive';
+  variant?: 'merchant' | 'admin';
   children: ReactNode;
 }
 
-/** 灰底板 + 白色圆角主画布：所有布局共用的外框 */
+/** 商家端渐变底板 + 纯白圆角画布 / 管理端冷灰蓝平铺底板 */
 export function ShellFrame(props: ShellFrameProps) {
+  const isMerchant = props.variant === 'merchant';
   const main = (
     <main
       id="main-content"
       tabIndex={-1}
       className={`min-h-0 min-w-0 flex-1 overflow-y-auto focus:outline-none ${
-        props.canvasMode === 'immersive' ? 'flex flex-col' : ''
+        props.canvasMode === 'immersive' ? 'flex flex-col overflow-hidden' : ''
       }`}
     >
       {props.children}
@@ -28,12 +30,22 @@ export function ShellFrame(props: ShellFrameProps) {
 
   return (
     <TooltipProvider>
-      <div className="flex h-screen min-h-0 flex-col overflow-hidden bg-app-backdrop text-content">
+      <div
+        className={`flex h-screen min-h-0 flex-col overflow-hidden text-content ${
+          isMerchant ? 'bg-app-backdrop' : 'bg-admin-backdrop'
+        }`}
+      >
         <SkipLink />
         {props.topbar}
         <div className="flex min-h-0 flex-1 overflow-hidden">
           {props.aside}
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-canvas-stage min-[1000px]:mb-2 min-[1000px]:mr-2 min-[1000px]:rounded-lg min-[1000px]:border min-[1000px]:border-outline/70 min-[1000px]:shadow-xs">
+          <div
+            className={
+              isMerchant
+                ? 'mr-1.5 mb-1.5 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-canvas border bg-canvas-stage min-[601px]:mr-3 min-[601px]:mb-2'
+                : 'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden'
+            }
+          >
             {props.topBanner ? <div className="shrink-0">{props.topBanner}</div> : null}
             {main}
           </div>

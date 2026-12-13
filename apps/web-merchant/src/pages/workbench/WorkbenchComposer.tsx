@@ -19,7 +19,7 @@ import {
   type AiChatComposerHandle,
   type WorkbenchConnectionStatus,
 } from '@lingshu/ui';
-import { Brain } from 'lucide-react';
+import { Blocks, Brain } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { AgentSkillItemDto } from '../../api/agent-api';
 import { fileApi } from '../../api/file-api';
@@ -277,6 +277,7 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
           <>
             <LocalFilePicker
               variant="toolbar"
+              iconOnly
               accept={['image/jpeg', 'image/png', 'image/webp', '.pdf', '.docx', '.xlsx', '.csv', '.md', '.txt']}
               maxSizeBytes={20 * 1024 * 1024}
               disabled={uploading || props.attachments.length >= MAX_CHAT_ATTACHMENTS}
@@ -284,15 +285,31 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
               onSelect={(file) => void uploadFiles([file])}
               onReject={(reason) => toast.warning(reason)}
             />
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                const current = props.value;
+                const needsSpace = current.length > 0 && !/\s$/.test(current);
+                if (!/(?:^|\s)\/[^\s/]*$/.test(current)) {
+                  props.onChange(`${current}${needsSpace ? ' ' : ''}/`);
+                }
+                composerRef.current?.focus();
+              }}
+            >
+              <Blocks className="h-4 w-4" aria-hidden="true" />
+              技能
+            </Button>
             {props.connectorLeadingSlot}
             <Button
               type="button"
-              variant={props.thinkingMode === 'DEEP' ? 'secondary' : 'ghost'}
+              variant="ghost"
               size="sm"
               onClick={props.onToggleThinkingMode}
               aria-pressed={props.thinkingMode === 'DEEP'}
             >
-              <Brain className="h-3.5 w-3.5" aria-hidden="true" />
+              <Brain className="h-4 w-4" aria-hidden="true" />
               深度思考
             </Button>
             {canSwitchSteer ? (

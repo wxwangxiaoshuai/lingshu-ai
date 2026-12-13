@@ -40,12 +40,12 @@ const SAMPLE_GROUPS: readonly AppShellNavGroup[] = [
 describe('@lingshu/ui 共享壳层与统一状态组件', () => {
   it('ErrorPage 应完整覆盖 6 类变体默认文案、主/次按钮回调、默认 Toast 与 429 倒计时恢复', () => {
     const cases: Array<{ variant: ErrorPageVariant; title: string; primary: string; secondary: string }> = [
-      { variant: '401', title: '401 未登录', primary: '立即登录', secondary: '返回首页' },
-      { variant: '403', title: '403 无访问权限', primary: '申请权限', secondary: '返回首页' },
-      { variant: '404', title: '404 页面未找到', primary: '返回首页', secondary: '上一步' },
-      { variant: '429', title: '429 请求过于频繁', primary: '稍后再试', secondary: '查看限流策略' },
-      { variant: '500', title: '500 服务器内部错误', primary: '重新加载', secondary: '查看状态' },
-      { variant: 'network', title: '网络连接异常', primary: '重新连接', secondary: '检查网络' },
+      { variant: '401', title: '登录已失效', primary: '重新登录', secondary: '返回首页' },
+      { variant: '403', title: '你暂时没有访问权限', primary: '如何开通', secondary: '返回总管家' },
+      { variant: '404', title: '找不到这个页面', primary: '返回总管家', secondary: '返回上一页' },
+      { variant: '429', title: '操作过于频繁', primary: '稍后再试', secondary: '查看限流说明' },
+      { variant: '500', title: '暂时无法连接服务', primary: '重试', secondary: '去登录' },
+      { variant: 'network', title: '网络已断开', primary: '重新连接', secondary: '检查网络' },
     ];
 
     for (const item of cases) {
@@ -69,12 +69,12 @@ describe('@lingshu/ui 共享壳层与统一状态组件', () => {
     // 内置默认 Toast 反馈（未传回调时不出现死按钮）
     const toastSpy = vi.spyOn(toast, 'info').mockImplementation(() => '');
     render(<ErrorPage variant="403" />);
-    fireEvent.click(screen.getByRole('button', { name: '申请权限' }));
+    fireEvent.click(screen.getByRole('button', { name: '如何开通' }));
     expect(toastSpy).toHaveBeenCalledWith('请联系企业主理人或平台管理员开通权限');
     cleanup();
 
     render(<ErrorPage variant="500" />);
-    fireEvent.click(screen.getByRole('button', { name: '查看状态' }));
+    fireEvent.click(screen.getByRole('button', { name: '去登录' }));
     expect(toastSpy).toHaveBeenCalledTimes(2);
     cleanup();
 
@@ -112,9 +112,9 @@ describe('@lingshu/ui 共享壳层与统一状态组件', () => {
       </AppErrorBoundary>,
     );
 
-    expect(screen.getByRole('heading', { name: '500 服务器内部错误' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '暂时无法连接服务' })).toBeTruthy();
     expect(screen.getByText('模拟渲染崩溃')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '重新加载' }));
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
     expect(onReload).toHaveBeenCalledTimes(1);
     consoleErrorSpy.mockRestore();
   });
@@ -212,8 +212,18 @@ describe('@lingshu/ui 共享壳层与统一状态组件', () => {
         <p>认证占位内容</p>
       </AuthLayout>,
     );
-    expect(screen.getByRole('heading', { name: '登录灵枢 AI' })).toBeTruthy();
-    expect(screen.getByText(/全天候总管家/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: '跳到主内容' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: /一支数字团队/ })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: '登录灵枢 AI' })).toBeTruthy();
+    cleanup();
+
+    render(
+      <AuthLayout title="受邀加入「云栖装饰」" subtitle="滨江店 · 运营人员 · 需主理人审核" subtitleVariant="notice">
+        <p>邀请表单</p>
+      </AuthLayout>,
+    );
+    expect(document.querySelector('.auth-notice')?.textContent).toBe('滨江店 · 运营人员 · 需主理人审核');
+    expect(screen.getByText('灵枢 AI')).toBeTruthy();
     cleanup();
 
     render(
@@ -230,7 +240,7 @@ describe('@lingshu/ui 共享壳层与统一状态组件', () => {
     );
     expect(screen.getByRole('heading', { name: '暂无门店' })).toBeTruthy();
     expect(screen.getByRole('heading', { level: 2, name: '经营驾驶舱即将上线' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '返回AI 经营总管家' }));
+    fireEvent.click(screen.getByRole('button', { name: '返回 AI 经营总管家' }));
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 
@@ -251,8 +261,7 @@ describe('@lingshu/ui 共享壳层与统一状态组件', () => {
     );
 
     expect(screen.getByText('示例权益说明')).toBeTruthy();
-    expect(screen.getAllByText(/数据安全合规/).length).toBeGreaterThan(0);
-    expect(screen.getByRole('img', { name: /内容、获客、经营/ })).toBeTruthy();
+    expect(screen.getByText('灵枢 AI')).toBeTruthy();
 
     const pwdInput = screen.getByPlaceholderText('请输入密码') as HTMLInputElement;
     expect(pwdInput.type).toBe('password');
@@ -267,7 +276,7 @@ describe('@lingshu/ui 共享壳层与统一状态组件', () => {
         <p>管理员表单</p>
       </AuthLayout>,
     );
-    expect(screen.getByText(/平台治理中枢/)).toBeTruthy();
-    expect(screen.getByRole('img', { name: /管理控制台/ })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: '登录管理控制台' })).toBeTruthy();
+    expect(screen.getByText('管理员表单')).toBeTruthy();
   });
 });

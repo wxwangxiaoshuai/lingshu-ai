@@ -1,6 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { Building2, Lock, User } from 'lucide-react';
 import {
   TENANT_INDUSTRIES,
   TENANT_INDUSTRY_LABELS,
@@ -137,12 +136,9 @@ export function MerchantRegisterPage() {
 
   return (
     <AuthLayout
-      title="注册灵枢 AI 商家账号"
-      subtitle="60 秒开通企业账号，自动创建默认总店并进入工作台"
+      title="注册商家账号"
+      subtitle="注册后自动创建默认总店。"
       variant="merchant"
-      promoBanner={
-        <Text as="div" size="label">注册即用全部基础经营能力</Text>
-      }
     >
       <form onSubmit={handleSubmit} className="space-y-3.5" noValidate>
         {formError ? <InlineCallout tone="error">{formError}</InlineCallout> : null}
@@ -150,19 +146,13 @@ export function MerchantRegisterPage() {
         <FormField
           label="手机号"
           error={
-            mobileError ? (
-              <span className="inline-flex items-center gap-1.5">
-                <span>{mobileError}</span>
-                {mobileConflict ? (
-                  <Link
-                    to={`/login?mobile=${encodeURIComponent(mobile.trim())}`}
-                    className={linkClassName({ underline: 'always' })}
-                  >
-                    去登录
-                  </Link>
-                ) : null}
-              </span>
-            ) : undefined
+            mobileConflict ? (
+              <Link to={`/login?mobile=${encodeURIComponent(mobile.trim())}`} className={linkClassName()}>
+                该手机号已注册，请直接登录
+              </Link>
+            ) : (
+              mobileError
+            )
           }
         >
           {(control) => (
@@ -172,6 +162,7 @@ export function MerchantRegisterPage() {
               spellCheck={false}
               autoComplete="tel"
               disabled={submitting}
+              plain
               placeholder="请输入 11 位手机号"
               value={mobile}
               onChange={(e) => {
@@ -190,6 +181,7 @@ export function MerchantRegisterPage() {
               name="smsCode"
               spellCheck={false}
               disabled={submitting}
+              layout="split"
               placeholder="请输入 6 位验证码"
               value={code}
               cooldownSeconds={cooldown}
@@ -200,15 +192,15 @@ export function MerchantRegisterPage() {
           )}
         </FormField>
 
-        <FormField label="登录密码" description="8~32 位，需同时包含字母和数字" error={passwordError}>
+        <FormField label="登录密码" error={passwordError}>
           {(control) => (
             <PasswordInput
               {...control}
               name="password"
               autoComplete="new-password"
+              toggleLabel="登录密码"
               disabled={submitting}
-              prefixIcon={<Lock className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
-              placeholder="请设置登录密码"
+              placeholder="8–32 位，包含字母和数字"
               value={password}
               onChange={(e) => { setPassword(e.target.value); if (passwordError) setPasswordError(undefined); }}
             />
@@ -223,65 +215,60 @@ export function MerchantRegisterPage() {
               autoComplete="organization"
               maxLength={50}
               disabled={submitting}
-              prefixIcon={<Building2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
-              placeholder="将自动创建同名默认总店"
+              placeholder="将自动创建同名总店"
               value={companyName}
               onChange={(e) => { setCompanyName(e.target.value); if (companyError) setCompanyError(undefined); }}
             />
           )}
         </FormField>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <FormField label="主理人姓名" error={displayNameError}>
-            {(control) => (
-              <TextInput
-                {...control}
-                name="displayName"
-                autoComplete="name"
-                maxLength={20}
-                disabled={submitting}
-                prefixIcon={<User className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
-                placeholder="您的姓名"
-                value={displayName}
-                onChange={(e) => { setDisplayName(e.target.value); if (displayNameError) setDisplayNameError(undefined); }}
-              />
-            )}
-          </FormField>
+        <FormField label="主理人姓名" error={displayNameError}>
+          {(control) => (
+            <TextInput
+              {...control}
+              name="displayName"
+              autoComplete="name"
+              maxLength={20}
+              disabled={submitting}
+              placeholder="请输入姓名"
+              value={displayName}
+              onChange={(e) => { setDisplayName(e.target.value); if (displayNameError) setDisplayNameError(undefined); }}
+            />
+          )}
+        </FormField>
 
-          <FormField label="所属行业" error={industryError}>
-            {(control) => (
-              <SelectInput
-                {...control}
-                disabled={submitting}
-                value={industry}
-                placeholder="请选择行业"
-                onValueChange={(next) => {
-                  setIndustry(next as TenantIndustry | '');
-                  if (industryError) setIndustryError(undefined);
-                }}
-                options={TENANT_INDUSTRIES.map((key) => ({
-                  value: key,
-                  label: TENANT_INDUSTRY_LABELS[key],
-                }))}
-              />
-            )}
-          </FormField>
-        </div>
+        <FormField label="所属行业" error={industryError}>
+          {(control) => (
+            <SelectInput
+              {...control}
+              disabled={submitting}
+              value={industry}
+              placeholder="请选择行业"
+              onValueChange={(next) => {
+                setIndustry(next as TenantIndustry | '');
+                if (industryError) setIndustryError(undefined);
+              }}
+              options={TENANT_INDUSTRIES.map((key) => ({
+                value: key,
+                label: TENANT_INDUSTRY_LABELS[key],
+              }))}
+            />
+          )}
+        </FormField>
 
         <Button
           type="submit"
           variant="primary"
           size="lg"
           loading={submitting}
-          className="w-full"
+          className="auth-submit w-full"
         >
           注册并进入工作台
         </Button>
 
-        <Text as="div" size="body" tone="muted" className="flex items-center justify-center gap-1 pt-1">
-          <span>已有账号？</span>
-          <Link to="/login" className={linkClassName()}>
-            前往登录
+        <Text as="div" size="label" tone="muted" className="auth-foot flex items-center justify-center">
+          <Link to="/login" className={linkClassName({ size: 'label' })}>
+            返回登录
           </Link>
         </Text>
       </form>

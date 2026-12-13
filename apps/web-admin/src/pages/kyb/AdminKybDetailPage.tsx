@@ -1,17 +1,21 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { ArrowLeft, ExternalLink, RefreshCw } from 'lucide-react';
 import {
   Button,
   Card,
+  Divider,
   Heading,
   InlineCallout,
+  KeyValueList,
   PageContainer,
   PageSkeleton,
+  SplitCompareLayout,
   StatusBadge,
   Surface,
   Text,
   UnderlineTabs,
+  type KeyValueItem,
 } from '@lingshu/ui';
 import { ApiHttpError, handleAdminApiError } from '../../api-client';
 import { adminKybApi, type AdminKybDetail } from '../../api/kyb-api';
@@ -22,17 +26,6 @@ import { formatDateTime, KYB_STATUS_LABEL, KYB_STATUS_TONE } from './kyb-labels'
 
 function newKey(): string {
   return crypto.randomUUID();
-}
-
-function DetailRow(props: { label: string; children: ReactNode; mono?: boolean }) {
-  return (
-    <div className="grid grid-cols-1 gap-1 py-2 sm:grid-cols-[104px_1fr] sm:items-center sm:gap-3">
-      <Text as="dt" size="label" tone="muted">{props.label}</Text>
-      <Text as="dd" size="body" mono={props.mono} className="min-w-0 break-words">
-        {props.children}
-      </Text>
-    </div>
-  );
 }
 
 function InlineImageCard(props: { url: string; title: string; onRefresh: () => void }) {
@@ -199,88 +192,115 @@ export function AdminKybDetailPage() {
                 <AdminKybHistoryGroups detail={detail} currentKybId={kybId} />
               </Card>
             ) : (
-              <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
-                <div className="min-w-0 space-y-5">
-                  <Card padding="lg" className="space-y-4">
-                    <Heading level={3} size="section">认证档案信息</Heading>
-                    <Surface tone="subtle" radius="md" padding="md" divided>
-                      <dl>
-                        <DetailRow label="企业名称">{verification.companyName}</DetailRow>
-                        <DetailRow label="信用代码" mono>{verification.creditCode}</DetailRow>
-                        <DetailRow label="法定代表人">
-                          {verification.legalPersonName}{' '}
-                          <Text tone="muted" mono>{verification.legalPersonIdMasked}</Text>
-                        </DetailRow>
-                        <DetailRow label="所属租户" mono>{verification.tenantId}</DetailRow>
-                        <DetailRow label="剩余免费核验" mono>{String(verification.remainingFreeAttempts)} 次</DetailRow>
-                        <DetailRow label="提交时间" mono>{formatDateTime(verification.createdAt)}</DetailRow>
-                        {verification.verifiedAt ? <DetailRow label="认证时间" mono>{formatDateTime(verification.verifiedAt)}</DetailRow> : null}
-                        {verification.appealNote ? <DetailRow label="申诉说明">{verification.appealNote}</DetailRow> : null}
-                        {verification.rejectReason ? <DetailRow label="驳回原因">{verification.rejectReason}</DetailRow> : null}
-                        {verification.revokedReason ? <DetailRow label="撤销原因">{verification.revokedReason}</DetailRow> : null}
-                      </dl>
-                    </Surface>
-                  </Card>
-
-                  <Card padding="lg" className="space-y-4">
-                    <div className="flex items-center justify-between gap-2">
-                      <Heading level={3} size="section">证照原件与补充材料</Heading>
-                      <Button type="button" variant="text" size="sm" onClick={() => void load(kybId)}>
-                        <RefreshCw className="size-3.5" aria-hidden="true" />
-                        刷新预览
-                      </Button>
+              <SplitCompareLayout
+                left={{
+                  title: '证照原件与补充材料',
+                  subtitle: '对照原件核验企业名称、统一社会信用代码与法人信息',
+                  actions: (
+                    <Button type="button" variant="text" size="sm" onClick={() => void load(kybId)}>
+                      <RefreshCw className="size-3.5" aria-hidden="true" />
+                      刷新预览
+                    </Button>
+                  ),
+                  content: (
+                    <div className="space-y-4">
+                      {detail.licensePreviewUrl ? (
+                        <InlineImageCard url={detail.licensePreviewUrl} title="营业执照原件" onRefresh={() => void load(kybId)} />
+                      ) : (
+                        <Surface tone="subtle" radius="md" padding="md">
+                          <Text size="label" tone="muted">暂时无法预览营业执照原件，可点击右上角刷新重试</Text>
+                        </Surface>
+                      )}
+                      {detail.supplementPreviewUrls.length > 0 ? (
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          {detail.supplementPreviewUrls.map((url, index) => (
+                            <InlineImageCard key={url} url={url} title={`补充材料 ${index + 1}`} onRefresh={() => void load(kybId)} />
+                          ))}
+                        </div>
+                      ) : null}
                     </div>
-                    {detail.licensePreviewUrl ? (
-                      <InlineImageCard url={detail.licensePreviewUrl} title="营业执照原件" onRefresh={() => void load(kybId)} />
-                    ) : (
-                      <Surface tone="subtle" radius="md" padding="md">
-                        <Text size="label" tone="muted">暂时无法预览营业执照原件，可点击右上角刷新重试</Text>
-                      </Surface>
-                    )}
-                    {detail.supplementPreviewUrls.length > 0 ? (
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        {detail.supplementPreviewUrls.map((url, index) => (
-                          <InlineImageCard key={url} url={url} title={`补充材料 ${index + 1}`} onRefresh={() => void load(kybId)} />
-                        ))}
-                      </div>
-                    ) : null}
-                  </Card>
-                </div>
+                  ),
+                }}
+                right={{
+                  title: '申报资料与审核决策',
+                  subtitle: '逐项核对后在当前面板完成通过、驳回或合规撤销',
+                  badge: (
+                    <StatusBadge tone={KYB_STATUS_TONE[verification.status]}>
+                      {KYB_STATUS_LABEL[verification.status]}
+                    </StatusBadge>
+                  ),
+                  content: (
+                    <div className="space-y-5">
+                      <KeyValueList
+                        columns={2}
+                        items={[
+                          { key: 'company', label: '企业名称', value: verification.companyName },
+                          { key: 'code', label: '信用代码', value: verification.creditCode, mono: true },
+                          {
+                            key: 'legal',
+                            label: '法定代表人',
+                            value: (
+                              <>
+                                {verification.legalPersonName}{' '}
+                                <Text tone="muted" mono>{verification.legalPersonIdMasked}</Text>
+                              </>
+                            ),
+                          },
+                          { key: 'tenant', label: '所属租户', value: verification.tenantId, mono: true },
+                          { key: 'attempts', label: '剩余免费核验', value: `${verification.remainingFreeAttempts} 次`, mono: true },
+                          { key: 'createdAt', label: '提交时间', value: formatDateTime(verification.createdAt), mono: true },
+                          ...(verification.verifiedAt
+                            ? [{ key: 'verifiedAt', label: '认证时间', value: formatDateTime(verification.verifiedAt), mono: true }]
+                            : []),
+                          ...(verification.appealNote
+                            ? [{ key: 'appealNote', label: '申诉说明', value: verification.appealNote, fullWidth: true }]
+                            : []),
+                          ...(verification.rejectReason
+                            ? [{ key: 'rejectReason', label: '驳回原因', value: verification.rejectReason, fullWidth: true }]
+                            : []),
+                          ...(verification.revokedReason
+                            ? [{ key: 'revokedReason', label: '撤销原因', value: verification.revokedReason, fullWidth: true }]
+                            : []),
+                        ] satisfies readonly KeyValueItem[]}
+                      />
 
-                <Card padding="lg">
-                  {canReview && verification.status === 'MANUAL_REVIEW_PENDING' ? (
-                    <AdminKybReviewActions
-                      busy={busy}
-                      rejecting={rejecting}
-                      note={note}
-                      onNote={setNote}
-                      onRejecting={setRejecting}
-                      onApprove={() => void submitReview('APPROVE')}
-                      onReject={() => void submitReview('REJECT')}
-                    />
-                  ) : canReview && verification.status === 'APPROVED' ? (
-                    <AdminKybRevokeActions
-                      busy={busy}
-                      open={revoking}
-                      reason={reason}
-                      resetAttempts={resetAttempts}
-                      onOpen={setRevoking}
-                      onReason={setReason}
-                      onReset={setResetAttempts}
-                      onConfirm={() => void submitRevoke()}
-                    />
-                  ) : (
-                    <div className="space-y-2">
-                      <Heading level={3} size="section">当前状态只读</Heading>
-                      <Text as="p" size="label" tone="muted">
-                        {canReview
-                          ? `该认证单处于「${KYB_STATUS_LABEL[verification.status]}」状态，当前无需审批或撤销操作。`
-                          : '当前账号仅有只读查看权限，如需审批或合规撤销请联系平台合规审核员。'}
-                      </Text>
+                      <Divider />
+
+                      {canReview && verification.status === 'MANUAL_REVIEW_PENDING' ? (
+                        <AdminKybReviewActions
+                          busy={busy}
+                          rejecting={rejecting}
+                          note={note}
+                          onNote={setNote}
+                          onRejecting={setRejecting}
+                          onApprove={() => void submitReview('APPROVE')}
+                          onReject={() => void submitReview('REJECT')}
+                        />
+                      ) : canReview && verification.status === 'APPROVED' ? (
+                        <AdminKybRevokeActions
+                          busy={busy}
+                          open={revoking}
+                          reason={reason}
+                          resetAttempts={resetAttempts}
+                          onOpen={setRevoking}
+                          onReason={setReason}
+                          onReset={setResetAttempts}
+                          onConfirm={() => void submitRevoke()}
+                        />
+                      ) : (
+                        <div className="space-y-2">
+                          <Heading level={3} size="section">当前状态只读</Heading>
+                          <Text as="p" size="label" tone="muted">
+                            {canReview
+                              ? `该认证单处于「${KYB_STATUS_LABEL[verification.status]}」状态，当前无需审批或撤销操作。`
+                              : '当前账号仅有只读查看权限，如需审批或合规撤销请联系平台合规审核员。'}
+                          </Text>
+                        </div>
+                      )}
                     </div>
-                  )}
-                </Card>
-              </div>
+                  ),
+                }}
+              />
             )}
           </div>
         )}

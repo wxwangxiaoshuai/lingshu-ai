@@ -75,7 +75,7 @@ export function AiChatComposer({
   capsules,
   slashMenu,
   leadingTools,
-  shortcutHint = 'Enter 发送 · Shift+Enter 换行',
+  shortcutHint = '',
   dropHint = '松开即可添加附件到本轮对话',
   onKeyDown,
   onPasteFiles,
@@ -95,11 +95,12 @@ export function AiChatComposer({
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = 'auto';
-    const nextHeight = Math.min(Math.max(el.scrollHeight, 52), 184);
+    const nextHeight = Math.min(Math.max(el.scrollHeight, 40), 184);
     el.style.height = `${nextHeight}px`;
   }, [value]);
 
-  const canSend = !disabled && !sending && !sendDisabled && value.trim().length > 0;
+  const blocked = disabled || sending || sendDisabled;
+  const hasDraft = value.trim().length > 0;
 
   function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     // 中文等输入法组字阶段禁止触发回车发送或斜杠菜单确认
@@ -108,7 +109,7 @@ export function AiChatComposer({
     if (e.defaultPrevented) return;
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      if (canSend) {
+      if (!blocked && hasDraft) {
         void onSend();
       }
     }
@@ -151,11 +152,7 @@ export function AiChatComposer({
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      className={cn(
-        'ai-glass relative rounded-xl px-4 pb-2.5 pt-3.5 transition-[box-shadow,border-color,background-color] duration-slow',
-        dragging ? 'ai-glow-focus bg-brand-subtle/40' : 'focus-within:ai-glow-focus',
-        className,
-      )}
+      className={cn('workbench-composer relative p-3.5', dragging && 'ai-glow-focus', className)}
     >
       {slashMenu ? (
         <div className="ai-glass absolute inset-x-0 bottom-full z-20 mb-2 rounded-xl p-1.5 shadow-overlay">
@@ -213,15 +210,15 @@ export function AiChatComposer({
         onKeyDown={handleKeyDown}
         onPaste={handlePaste}
         placeholder={placeholder}
-        className="block w-full resize-none border-0 bg-transparent px-0.5 py-0.5 text-body leading-relaxed text-content placeholder:text-content-subtle/80 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+        className="workbench-composer-input block w-full resize-none border-0 bg-transparent text-content focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
       />
 
-      <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-hairline/60 pt-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-1 [&_button]:rounded-full [&_button]:px-2.5">
+      <div className="flex items-center gap-2">
+        <div className="workbench-composer-tools flex min-w-0 flex-wrap items-center">
           {leadingTools}
         </div>
 
-        <div className="flex shrink-0 items-center gap-2.5">
+        <div className="ml-auto flex shrink-0 items-center gap-2.5">
           {shortcutHint && !isStreaming ? (
             <span className="hidden select-none text-label text-content-subtle/75 sm:inline">{shortcutHint}</span>
           ) : null}
@@ -241,12 +238,18 @@ export function AiChatComposer({
           ) : (
             <Button
               type="button"
-              variant="ai"
+              variant="primary"
               size="icon"
               aria-label={sending ? '发送中' : sendLabel}
-              disabled={!canSend}
-              onClick={() => void onSend()}
-              className="size-8 rounded-full transition-transform duration-fast enabled:hover:-translate-y-px active:translate-y-0"
+              disabled={blocked}
+              onClick={() => {
+                if (!hasDraft) {
+                  textareaRef.current?.focus();
+                  return;
+                }
+                void onSend();
+              }}
+              className="workbench-send"
             >
               <ArrowUp className="h-4 w-4" strokeWidth={2.25} aria-hidden="true" />
             </Button>

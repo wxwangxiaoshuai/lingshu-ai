@@ -91,6 +91,8 @@ export function AgentsPresetsTab({ presets, connectors }: AgentsPresetsTabProps)
     ? items.filter((a) => a.agentCode !== 'orchestrator')
     : items;
 
+  const allIncluded = specialistAgents.every((a) => !a.locked);
+
   return (
     <div className="space-y-5">
       {orchestrator ? (
@@ -99,44 +101,44 @@ export function AgentsPresetsTab({ presets, connectors }: AgentsPresetsTabProps)
           description={
             orchestrator.roleSummary ||
             orchestrator.description ||
-            '统筹门店日常经营、获客与内容任务，自动编排多位数字员工协作交付。'
+            '告诉我经营目标，我来拆解任务，协调团队一起完成。'
           }
-          primaryActionLabel="找总管家干活"
+          primaryActionLabel="找 TA 干活"
           onPrimaryAction={() => void navigate('/workbench?agentCode=orchestrator')}
           steps={DEFAULT_COLLAB_STEPS}
         />
       ) : null}
 
       {specialistAgents.length > 0 ? (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {specialistAgents.map((agent) => {
-            const catalogMeta =
-              OFFICIAL_AI_AGENT_CATALOG[agent.agentCode as keyof typeof OFFICIAL_AI_AGENT_CATALOG];
-            const displayName = agent.name || catalogMeta?.name || '数字员工';
-            const description =
-              agent.roleSummary || agent.description || catalogMeta?.summary || '协助处理日常经营与获客任务。';
+        <section className="space-y-3" aria-label="我的团队">
+          <div className="flex items-baseline gap-2.5">
+            <Heading level={3} size="section">我的团队</Heading>
+            {allIncluded ? <Text size="label" tone="muted">已包含在当前套餐</Text> : null}
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {specialistAgents.map((agent) => {
+              const catalogMeta =
+                OFFICIAL_AI_AGENT_CATALOG[agent.agentCode as keyof typeof OFFICIAL_AI_AGENT_CATALOG];
+              const displayName = agent.name || catalogMeta?.name || '数字员工';
+              const description =
+                agent.roleSummary || agent.description || catalogMeta?.summary || '协助处理日常经营与获客任务。';
 
-            return (
-              <Card key={agent.agentCode} className="flex flex-col justify-between gap-4">
-                <div className="space-y-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex min-w-0 items-center gap-3">
-                      <AgentMechaAvatar roleCode={agent.agentCode} size="md" />
-                      <div className="min-w-0">
-                        <Heading level={3} size="section" className="truncate">
+              return (
+                <Card key={agent.agentCode} className="flex flex-col justify-between gap-4">
+                  <div className="space-y-3">
+                    <div className="flex items-center gap-3">
+                      <AgentMechaAvatar roleCode={agent.agentCode} size="lg" />
+                      <div className="min-w-0 space-y-1">
+                        <Heading level={4} size="section" className="truncate">
                           {displayName}
                         </Heading>
-                        <Text as="p" size="label" tone="muted" className="truncate" title={description}>
-                          {agent.locked ? '按次雇佣可用' : '已包含在当前套餐'}
-                        </Text>
+                        {agent.locked ? (
+                          <StatusBadge tone="orange">按次雇佣</StatusBadge>
+                        ) : (
+                          <StatusBadge tone="green">随时待命</StatusBadge>
+                        )}
                       </div>
                     </div>
-                    {agent.locked ? (
-                      <StatusBadge tone="orange">按次雇佣</StatusBadge>
-                    ) : (
-                      <StatusBadge tone="green">随时待命</StatusBadge>
-                    )}
-                  </div>
 
                   <Text as="p" size="body" tone="muted" className="line-clamp-2">
                     {description}
@@ -170,6 +172,7 @@ export function AgentsPresetsTab({ presets, connectors }: AgentsPresetsTabProps)
             );
           })}
         </div>
+        </section>
       ) : null}
     </div>
   );

@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
 import { Navigate, Route, Routes, useNavigate } from 'react-router';
-import { AppErrorBoundary, AppToaster, ComingSoonState, Button, Card, PageContainer, StatusBadge, toast, Text } from '@lingshu/ui';
-import { MerchantApiError, merchantAuthApi } from './api-client';
+import { AppErrorBoundary, AppToaster, ComingSoonState, PageContainer } from '@lingshu/ui';
 import { MerchantAppShell } from './layout/MerchantAppShell';
+import { ReachEntryPage } from './pages/ReachEntryPage';
 import { InviteJoinPage } from './pages/InviteJoinPage';
 import { MerchantForgotPasswordPage } from './pages/MerchantForgotPasswordPage';
 import { MerchantLoginPage } from './pages/MerchantLoginPage';
 import { MerchantRegisterPage } from './pages/MerchantRegisterPage';
+import { SettingsDesktopPage } from './pages/SettingsDesktopPage';
 import { SettingsIndexRedirect, SettingsLayout } from './pages/SettingsLayout';
 import { StoresSettingsPage } from './pages/StoresSettingsPage';
 import { TeamSettingsPage } from './pages/TeamSettingsPage';
@@ -22,7 +22,6 @@ import { AgentsWorkspacePage } from './pages/agents/AgentsWorkspacePage';
 import { ConnectorOAuthCallbackPage } from './pages/agents/ConnectorOAuthCallbackPage';
 import { MerchantForbiddenPage, MerchantNotFoundPage, MerchantRouteGuard } from './router/route-guard';
 import { MERCHANT_PRIMARY_ROUTES, MERCHANT_SETTINGS_ROUTES } from './router/routes';
-import { useMerchantSession } from './session/merchant-session';
 
 function MerchantComingSoonPage(props: {
   moduleName: string;
@@ -49,104 +48,6 @@ function MerchantComingSoonPage(props: {
 
   // 标题由 ComingSoonState 内「xxx即将上线」承担，避免与 PageContainer 双标题
   return <PageContainer>{content}</PageContainer>;
-}
-
-/** 外呼是否可开通以实名核验结果为准。商业账号未认证时，已通过企业认证的租户仍应放行。 */
-async function readReachReady(): Promise<{ ready: boolean } | { error: string }> {
-  try {
-    await merchantAuthApi.checkKybVerification();
-    return { ready: true };
-  } catch (err) {
-    if (err instanceof MerchantApiError && err.action === 'COMPLETE_KYB') return { ready: false };
-    return { error: err instanceof MerchantApiError ? err.message : '操作失败，请稍后重试' };
-  }
-}
-
-async function enableReachCapability(
-  capability: 'live' | 'outbound_call',
-  refreshReady: () => Promise<{ ready: boolean } | { error: string }>,
-  openPrompt: (request: { capabilityName: string; returnLabel: string }) => void,
-): Promise<void> {
-  const capabilityName = capability === 'live' ? '直播' : '外呼';
-  const returnLabel = capability === 'live' ? '开通直播' : '开通外呼';
-  const result = await refreshReady();
-  if ('ready' in result) {
-    if (result.ready) {
-      toast.success(capability === 'live' ? '直播助播权限校验通过' : 'AI 外呼权限校验通过');
-    } else {
-      openPrompt({ capabilityName, returnLabel });
-    }
-    return;
-  }
-  toast.error(result.error);
-}
-
-/** 直播与 AI 外呼按需实名认证守卫入口（AC-10 / UI-04） */
-function ReachEntryPage() {
-  const { openKybPrompt, kybPromptOpen } = useMerchantSession();
-  const [ready, setReady] = useState(false);
-
-  const refreshReady = useCallback(async () => {
-    const result = await readReachReady();
-    if ('ready' in result) setReady(result.ready);
-    return result;
-  }, []);
-
-  useEffect(() => {
-    void refreshReady();
-  }, [refreshReady, kybPromptOpen]);
-
-  return (
-    <PageContainer title="直播与外呼" description="AI 直播助播与智能外呼触达中心">
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <ReachCapabilityCard
-          title="AI 外呼任务"
-          body="批量回访潜客线索并实时沉淀意向标签，依据电信合规要求需企业实名认证后启用。"
-          action="开通 AI 外呼"
-          variant="primary"
-          ready={ready}
-          onEnable={() => void enableReachCapability('outbound_call', refreshReady, openKybPrompt)}
-        />
-        <ReachCapabilityCard
-          title="AI 直播助播"
-          body="直播间自动互动答疑与商品讲解，依据直播合规要求需企业实名认证后启用。"
-          action="开通直播助播"
-          variant="secondary"
-          ready={ready}
-          onEnable={() => void enableReachCapability('live', refreshReady, openKybPrompt)}
-        />
-      </div>
-    </PageContainer>
-  );
-}
-
-function ReachCapabilityCard(props: {
-  title: string;
-  body: string;
-  action: string;
-  variant: 'primary' | 'secondary';
-  ready: boolean;
-  onEnable: () => void;
-}) {
-  return (
-    <Card className="space-y-3">
-      <div className="flex items-center justify-between">
-        <Text as="h2" size="section" weight="semibold" tone="default">{props.title}</Text>
-        <span aria-live="polite">
-          <StatusBadge tone={props.ready ? 'green' : 'orange'}>{props.ready ? '已就绪' : '需企业认证'}</StatusBadge>
-        </span>
-      </div>
-      <Text as="p" size="body" tone="muted">{props.body}</Text>
-      <Button
-        type="button"
-        variant={props.ready ? 'secondary' : props.variant}
-        disabled={props.ready}
-        onClick={props.onEnable}
-      >
-        {props.ready ? '已完成企业认证' : props.action}
-      </Button>
-    </Card>
-  );
 }
 
 export function App() {
@@ -281,6 +182,8 @@ export function App() {
                       <MerchantOrdersPage />
                     ) : sub.id === 'billing' ? (
                       <MerchantBillingPage />
+                    ) : sub.id === 'desktop' ? (
+                      <SettingsDesktopPage />
                     ) : (
                       <MerchantComingSoonPage
                         moduleName={sub.label}
