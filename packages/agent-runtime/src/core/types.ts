@@ -23,7 +23,7 @@ import type {
 import type { DynamicToolGovernanceSnapshot, HitlBeforeToolDecision } from '../ports/extension-ports.js';
 import type { DurableCommitPort, LlmRecoveryPort, ToolVerifyInput, ToolVerifyResult } from './durable-types.js';
 import type { TurnRecoveryOutcome } from './turn-recovery.js';
-import type { AuthResumeContext, HitlResumeContext, RunCancelReason, ToolGovernanceMetadata } from './hitl-types.js';
+import type { RunCancelReason, ToolGovernanceMetadata } from './hitl-types.js';
 
 export type CoreChatContentPart =
   | { readonly type: 'text'; readonly text: string }
@@ -68,6 +68,10 @@ export interface ToolSpec<TParams extends z.ZodTypeAny = z.ZodTypeAny> extends T
   readonly dynamicGovernance?: DynamicToolGovernanceSnapshot;
   /** 崩溃恢复副作用核实级别（D6：isWriteExternal=true 的工具严禁缺省或声明为 SAFE_RETRY） */
   readonly recoveryPolicy?: ToolRecoveryPolicy;
+  /** 执行模式：SYNC（默认）或 ASYNC_HANDS（派发后落 WAITING 释放 Worker 并发槽） */
+  readonly executionMode?: 'SYNC' | 'ASYNC_HANDS';
+  /** 异步 Hands 工具默认等待超时（ms，缺省 15m） */
+  readonly defaultTimeoutMs?: number;
   /** L3 VERIFY_BEFORE_RETRY 专用：向上游查证原 executionId 执行终态 */
   verifyHandler?(ctx: TenantContext, input: ToolVerifyInput): Promise<ToolVerifyResult>;
   execute(ctx: TenantContext, args: z.infer<TParams>, signal: AbortSignal): Promise<unknown>;
@@ -90,6 +94,16 @@ export interface ToolExecutionOutcome {
     readonly authRequestId: string;
     readonly a2uiCard: A2UIV1Message;
     readonly summary: string;
+  };
+  readonly asyncDispatched?: {
+    readonly externalJobId?: string;
+    readonly billingHoldId?: string | null;
+    readonly timeoutMs?: number;
+    readonly evidenceRefs?: Record<string, unknown>;
+  };
+  readonly timerScheduled?: {
+    readonly scheduledWakeAtIso: string;
+    readonly summary?: string;
   };
   readonly quotaBlocked?: {
     readonly requiredPoints: number;
@@ -150,6 +164,7 @@ export interface LingshuSessionHeader {
 export interface LingshuSessionEvent {
   readonly type:
     | 'user/message'
+    | 'user/steer'
     | 'assistant/message'
     | 'tool/call'
     | 'tool/result'
@@ -160,6 +175,8 @@ export interface LingshuSessionEvent {
     | 'compaction/summary'
     | 'session/title'
     | 'session/end-seed'
+    | 'a2ui/surface'
+    | 'system/timer_fired'
     | 'plugin:lingshu/compliance-annotate'
     | 'plugin:lingshu/handoff-seed'
     | 'plugin:lingshu/hitl-suspended'
@@ -292,8 +309,6 @@ export interface ExecuteAgentRunInput {
   readonly agentCode?: string;
   readonly presetVersion?: number;
   readonly dryRun?: boolean;
-  readonly resumeContext?: HitlResumeContext;
-  readonly authResumeContext?: AuthResumeContext;
   readonly selectedConnectorIds?: readonly string[];
   readonly selectedSkillCodes?: readonly string[];
   readonly a2uiAction?: A2UIUserAction;

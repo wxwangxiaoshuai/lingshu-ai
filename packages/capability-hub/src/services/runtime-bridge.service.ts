@@ -6,6 +6,7 @@ import {
   PLATFORM_TENANT_ID,
   type A2UIV1Message,
   type AgentRunId,
+  type AgentTurnId,
   type ConnectorAuthMode,
   type ConnectorId,
   type HitlLevel,
@@ -413,6 +414,7 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
         readonly ctx: TenantContext;
         readonly sessionId: SessionId;
         readonly runId: AgentRunId;
+        readonly turnId?: AgentTurnId;
         readonly agentCode: string;
         readonly connectorId: string;
         readonly toolCallId: string;
@@ -458,6 +460,7 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
             userId: input.ctx.userId,
             sessionId: input.sessionId,
             runId: input.runId,
+            turnId: input.turnId ?? null,
             agentCode: input.agentCode,
             connectorId: row.id as ConnectorId,
             connectorName: row.name,
@@ -501,6 +504,7 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
         readonly ctx: TenantContext;
         readonly sessionId: SessionId;
         readonly runId: AgentRunId;
+        readonly turnId?: AgentTurnId;
         readonly agentCode: string;
         readonly connectorId: string;
         readonly toolCallId: string;
@@ -538,6 +542,7 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
             userId: input.ctx.userId,
             sessionId: input.sessionId,
             runId: input.runId,
+            turnId: input.turnId ?? null,
             agentCode: input.agentCode,
             connectorId: input.connectorId as ConnectorId,
             connectorName,

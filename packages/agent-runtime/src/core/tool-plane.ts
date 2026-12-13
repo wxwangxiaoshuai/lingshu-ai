@@ -1,10 +1,12 @@
 import {
   assertPermission,
   clampAgentToolTimeoutMs,
+  formatAgentToolStepLabel,
   PLATFORM_TENANT_ID,
   type A2UIV1Message,
   type AgentLedgerEntryId,
   type AgentRunId,
+  type AgentTurnId,
   type HitlLevel,
   type HoldId,
   type Logger,
@@ -17,6 +19,7 @@ import type {
   ToolAuthGatePort,
   ToolBillingGatePort,
 } from '../ports/extension-ports.js';
+import { isAsyncHandsDispatchMarker, isTimerScheduledMarker } from '../ports/hands-dispatch.port.js';
 import { spillToolResultIfNeeded } from './compaction.js';
 import type { ToolBeforeExecuteMeta, ToolVerifyResult } from './durable-types.js';
 import type { DryRunInterceptRecord, HitlCheckpointRef } from './hitl-types.js';
@@ -214,6 +217,7 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
     readonly ctx: TenantContext;
     readonly sessionId?: SessionId;
     readonly runId?: AgentRunId;
+    readonly turnId?: AgentTurnId;
     readonly agentCode?: string;
     readonly toolCallId: string;
     readonly args: Record<string, unknown>;
@@ -284,6 +288,34 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
     try {
       // ⑨ 执行工具
       const rawResult = await spec.execute(ctx, params.args, combinedSignal);
+      // 异步 Hands 派发：不在此处同步 commitHold，由 Hands 终态回调或核实闭环结算/释放
+      if (isAsyncHandsDispatchMarker(rawResult)) {
+        return {
+          ok: true,
+          output: JSON.stringify({ status: 'ASYNC_DISPATCHED', externalJobId: rawResult.externalJobId }),
+          durationMs: Date.now() - startedAt,
+          spilled: false,
+          asyncDispatched: {
+            externalJobId: rawResult.externalJobId,
+            billingHoldId: rawResult.billingHoldId !== undefined ? rawResult.billingHoldId : activeHoldId,
+            timeoutMs: rawResult.timeoutMs ?? spec.defaultTimeoutMs,
+            evidenceRefs: rawResult.evidenceRefs,
+          },
+        };
+      }
+      // 定时器挂起：不在此处同步 commitHold，交由 step-loop-tools 落 WAITING(TIMER)
+      if (isTimerScheduledMarker(rawResult)) {
+        return {
+          ok: true,
+          output: JSON.stringify({ status: 'TIMER_SCHEDULED', scheduledWakeAtIso: rawResult.scheduledWakeAtIso }),
+          durationMs: Date.now() - startedAt,
+          spilled: false,
+          timerScheduled: {
+            scheduledWakeAtIso: rawResult.scheduledWakeAtIso,
+            summary: rawResult.summary,
+          },
+        };
+      }
       // ⑩ 结算实扣 + 超长 Spill
       let chargedPoints = 0;
       if (activeHoldId && deps.toolBillingGate) {
@@ -354,6 +386,7 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
           ctx,
           sessionId: params.sessionId,
           runId: params.runId,
+          turnId: params.turnId,
           agentCode: params.agentCode ?? 'orchestrator',
           connectorId: spec.connectorId,
           toolCallId: params.toolCallId,
@@ -390,6 +423,20 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
 
     hasStaticTool(toolName: string): boolean {
       return toolMap.has(toolName);
+    },
+
+    /** 解析工具中文可读名称（COPY-02 严禁暴露英文函数名） */
+    getDisplayName(toolName: string, dynamicTools?: ReadonlyMap<string, ToolSpec>): string {
+      const spec = resolveSpec(toolName, dynamicTools);
+      if (spec?.displayName && spec.displayName.trim().length > 0) {
+        return spec.displayName.trim();
+      }
+      return formatAgentToolStepLabel(toolName);
+    },
+
+    /** 解析异步工具默认超时（ms） */
+    getDefaultTimeoutMs(toolName: string, dynamicTools?: ReadonlyMap<string, ToolSpec>): number | undefined {
+      return resolveSpec(toolName, dynamicTools)?.defaultTimeoutMs;
     },
 
     /** 解析工具的崩溃恢复策略（未找到默认保守降级 MANUAL_RECONCILE） */
@@ -458,6 +505,7 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
       readonly ctx: TenantContext;
       readonly sessionId: SessionId;
       readonly runId: AgentRunId;
+      readonly turnId?: AgentTurnId;
       readonly agentCode: string;
       readonly toolCallId: string;
       readonly toolName: string;
@@ -471,6 +519,12 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
       readonly checkpointRef?: HitlCheckpointRef;
       readonly executionId?: AgentLedgerEntryId;
       readonly existingBillingHoldId?: HoldId;
+      /** 已完成人工审批签注时跳过步骤 ⑥ HITL 评估（原位恢复路径） */
+      readonly approvedHitlContext?: {
+        readonly approvalId: string;
+        readonly decidedBy: string;
+        readonly decidedByRole: string;
+      };
       readonly onBeforeExecute?: (meta: ToolBeforeExecuteMeta) => Promise<void>;
       readonly onDryRunIntercept?: (record: DryRunInterceptRecord) => void;
     }): Promise<ToolExecutionOutcome> {
@@ -560,6 +614,7 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
             ctx: input.ctx,
             sessionId: input.sessionId,
             runId: input.runId,
+            turnId: input.turnId,
             agentCode: input.agentCode,
             connectorId: spec.connectorId,
             toolCallId: input.toolCallId,
@@ -574,12 +629,13 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
           }
         }
 
-        // ⑥ HITL 门禁评估（透传 spec.dynamicGovernance，封堵动态 L2/L3 绕过审批 P0-1）
-        if (!input.dryRun) {
+        // ⑥ HITL 门禁评估（透传 spec.dynamicGovernance，封堵动态 L2/L3 绕过审批 P0-1；已审批恢复跳过）
+        if (!input.dryRun && !input.approvedHitlContext) {
           const hitlDecision = await deps.hitlGate.evaluateBeforeTool({
             ctx: input.ctx,
             sessionId: input.sessionId,
             runId: input.runId,
+            turnId: input.turnId,
             agentCode: input.agentCode,
             toolCallId: input.toolCallId,
             toolName: spec.name,
@@ -629,6 +685,7 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
           ctx: input.ctx,
           sessionId: input.sessionId,
           runId: input.runId,
+          turnId: input.turnId,
           agentCode: input.agentCode,
           toolCallId: input.toolCallId,
           args: validated.data,
@@ -668,6 +725,7 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
       readonly signal: AbortSignal;
       readonly sessionId?: SessionId;
       readonly runId?: AgentRunId;
+      readonly turnId?: AgentTurnId;
       readonly agentCode?: string;
       readonly toolCallId?: string;
       readonly remainingRunCredits?: number;
@@ -728,6 +786,7 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
           ctx: input.ctx,
           sessionId: input.sessionId,
           runId: input.runId,
+          turnId: input.turnId,
           agentCode: input.agentCode,
           toolCallId,
           args: validated.data,

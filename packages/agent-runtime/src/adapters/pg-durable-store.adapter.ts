@@ -168,9 +168,11 @@ export function createPgDurableStore(deps: PgDurableStoreDeps): DurableCommitPor
 
         for (const mut of preparedLedgers) {
           const appliedAtEventSeq =
-            mut.bindAppliedToEventIndex !== undefined
-              ? (assignedSeqs[mut.bindAppliedToEventIndex] ?? lastAssignedSeq)
-              : undefined;
+            mut.explicitAppliedAtEventSeq !== undefined
+              ? mut.explicitAppliedAtEventSeq
+              : mut.bindAppliedToEventIndex !== undefined
+                ? (assignedSeqs[mut.bindAppliedToEventIndex] ?? lastAssignedSeq)
+                : undefined;
 
           if (mut.create) {
             await agentLedgerRepository.createPlannedOrDispatched(tx, ctx.tenantId, {
@@ -182,15 +184,21 @@ export function createPgDurableStore(deps: PgDurableStoreDeps): DurableCommitPor
               stepSeq: mut.create.stepSeq,
               entryKind: mut.create.entryKind,
               idempotencyKey: mut.create.idempotencyKey,
-              status: mut.status ? (mut.status as 'PLANNED' | 'DISPATCHED' | 'COMPLETED') : mut.create.status,
+              status: mut.status
+                ? (mut.status as 'PLANNED' | 'DISPATCHED' | 'WAITING' | 'COMPLETED')
+                : mut.create.status,
               recoveryPolicy: mut.create.recoveryPolicy ?? null,
-              billingHoldId: mut.billingHoldId ?? mut.create.billingHoldId ?? null,
+              billingHoldId: mut.billingHoldId !== undefined ? mut.billingHoldId : (mut.create.billingHoldId ?? null),
               toolCallId: mut.create.toolCallId ?? null,
               toolName: mut.create.toolName ?? null,
+              waitKind: mut.waitKind !== undefined ? mut.waitKind : (mut.create.waitKind ?? null),
+              signalKey: mut.signalKey !== undefined ? mut.signalKey : (mut.create.signalKey ?? null),
+              deadlineAt: mut.deadlineAt !== undefined ? mut.deadlineAt : (mut.create.deadlineAt ?? null),
               inputHash: mut.create.inputHash ?? null,
               inputJson: mut.create.inputJson ?? null,
               resultJson: mut.resultJson ?? null,
-              evidenceRefsJson: mut.evidenceRefsJson ?? null,
+              evidenceRefsJson:
+                mut.evidenceRefsJson !== undefined ? mut.evidenceRefsJson : (mut.create.evidenceRefsJson ?? null),
               appliedAtEventSeq: appliedAtEventSeq ?? null,
             });
           } else {
@@ -198,6 +206,9 @@ export function createPgDurableStore(deps: PgDurableStoreDeps): DurableCommitPor
               entryId: mut.entryId,
               ...(mut.status !== undefined ? { status: mut.status } : {}),
               ...(mut.billingHoldId !== undefined ? { billingHoldId: mut.billingHoldId } : {}),
+              ...(mut.waitKind !== undefined ? { waitKind: mut.waitKind } : {}),
+              ...(mut.signalKey !== undefined ? { signalKey: mut.signalKey } : {}),
+              ...(mut.deadlineAt !== undefined ? { deadlineAt: mut.deadlineAt } : {}),
               ...(mut.resultJson !== undefined ? { resultJson: mut.resultJson } : {}),
               ...(mut.evidenceRefsJson !== undefined ? { evidenceRefsJson: mut.evidenceRefsJson } : {}),
               ...(appliedAtEventSeq !== undefined ? { appliedAtEventSeq } : {}),
@@ -309,6 +320,20 @@ export function createPgDurableStore(deps: PgDurableStoreDeps): DurableCommitPor
       return withTenantTransaction(deps.db, tenantId, (tx) =>
         agentThreadStateRepository.listByThread(tx, tenantId, threadId),
       );
+    },
+
+    async checkTurnControlAndConsumeSteers(ctx, input) {
+      const snap = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+        agentTurnRepository.consumePendingSteersFenced(tx, ctx.tenantId, input),
+      );
+      if (!snap) {
+        throw AppError.of({
+          code: 'AGENT_TURN_FENCING_LOST',
+          httpStatus: 409,
+          message: 'Turn 租约已失效，停止继续推进',
+        });
+      }
+      return snap;
     },
   };
 }

@@ -486,7 +486,7 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
     for (const rid of createdRunIds) {
       keysToDel.push(
         RedisKeys.agentRunStream(tenantId, rid),
-        RedisKeys.agentRunCancelKey(tenantId, rid),
+        RedisKeys.tenant(tenantId, 'agent', `run_cancel:${rid}`),
       );
     }
     if (keysToDel.length > 0) {
@@ -585,7 +585,7 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
     );
     expect(hasApprovalCard).toBe(true);
     const toolResults = detail.messages.filter((m) => m.role === 'tool');
-    expect(toolResults).toHaveLength(3); // 2 个 L1 + 1 个 PENDING_HITL_APPROVAL 全部闭合
+    expect(toolResults).toHaveLength(2); // 962 BR-09：2 个 L1 立即闭合，L2 挂起项不再写伪造 PENDING_HITL_APPROVAL tool/result
 
     // 4. 行内改稿命中 980 违禁词 "绝对第一" -> 返回 422 且审批单保持 PENDING
     await expect(
@@ -610,37 +610,7 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
     expect(decided.approval.status).toBe('APPROVED_WITH_EDITS');
     expect(decided.approval.decidedBy).toBe(ownerUserId);
     expect(decided.approval.editDistanceBps).toBeGreaterThan(0);
-    expect(decided.resume.mode).toBe('QUEUED');
-
-    // 6. 模拟无状态 Worker B 从 PG agent_turns 取回 Resume 载荷执行
-    const resumeTurnId = decided.resume.mode === 'QUEUED' ? decided.resume.turnId : undefined;
-    expect(resumeTurnId).toBeTruthy();
-    const resumeTurn = await withTenantTransaction(dbHandle.db, tenantId, (tx) =>
-      agentTurnRepository.findById(tx, tenantId, resumeTurnId as never),
-    );
-    const resumeContext = (resumeTurn?.resumePayloadJson as { resumeContext?: unknown } | null)?.resumeContext;
-    expect(resumeContext).toBeTruthy();
-    const resumeRunId = IdFactory.agentRun();
-    createdRunIds.push(resumeRunId);
-    llmScenario = 'RESUME_FINISH';
-    const resumeResult = await executor.executeRun({
-      ctx: ownerCtx,
-      sessionId,
-      threadId: resumeTurn!.threadId as never,
-      turnId: resumeTurn!.id as never,
-      fencingToken: Number(resumeTurn!.leaseFencingToken),
-      durableStore,
-      runId: resumeRunId,
-      agentCode: customAgentCode,
-      presetVersion: 1,
-      userText: '',
-      resumeContext: resumeContext as never,
-      skipLockCheck: true,
-      publishToStream: false,
-    });
-    expect(resumeResult.status).toBe('COMPLETED');
-    expect(resumeResult.turnEndReason).toBe('COMPLETED');
-    expect(executedExternalCalls.some((c) => c.toolName === 'mock_publish_note' && c.actorId === ownerUserId)).toBe(true);
+    // 962 目标态：审批裁决与 signalTurn() 单事务提交，不再派生旧 Resume Run
   });
 
   it('AC-04 / AC-05: 渐进授权 L3 永禁降级 & LITE 临时雇佣入口确认流（禁改稿）', async () => {

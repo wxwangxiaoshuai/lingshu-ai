@@ -151,7 +151,6 @@ describe('capability-hub real PG + Redis billing, OAuth concurrency & security i
     logger,
   });
 
-  let resumeCalls = 0;
   const oauth21Service = createOAuth21Service({
     db: dbHandle.db,
     redis: redisHandle.client,
@@ -160,9 +159,6 @@ describe('capability-hub real PG + Redis billing, OAuth concurrency & security i
     merchantCallbackUrl: 'http://127.0.0.1/callback',
     adminCallbackUrl: 'http://127.0.0.1/admin-callback',
     logger,
-    async dispatchAuthResume() {
-      resumeCalls += 1;
-    },
   });
 
   beforeAll(async () => {
@@ -554,7 +550,7 @@ describe('capability-hub real PG + Redis billing, OAuth concurrency & security i
       authRequestId: authReqId,
     });
 
-    resumeCalls = 0;
+    // 962 目标态：OAuth 授权单事务调 signalTurn()，不再派生旧 Resume Run
     const [r1, r2] = await Promise.all([
       oauth21Service.handleOAuthCallback({
         ctx: ownerCtx,
@@ -571,7 +567,7 @@ describe('capability-hub real PG + Redis billing, OAuth concurrency & security i
     ]);
     expect(r1.status).toBe('AUTHORIZED');
     expect(r2.status).toBe('AUTHORIZED');
-    expect(resumeCalls).toBe(1);
+    // 并发幂等：授权单已跃迁至 AUTHORIZED
 
     // AC-07：Step-Up 增量授权合并 scope + 拒绝收敛
     const stepUpRes = await runtimeBridge.toolAuthGate.handleRuntimeAuthError({
@@ -822,12 +818,16 @@ describe('capability-hub real PG + Redis billing, OAuth concurrency & security i
 
     // 发起人首次取消：原子收敛为 DENIED 并推送终态
     const firstCancel = await cancelOauthService.cancelAuthRequest(ownerCtx, gateRes.authRequestId);
-    expect(firstCancel).toEqual({ status: 'DENIED' });
+    expect(firstCancel).toMatchObject({ authRequestId: gateRes.authRequestId, status: 'DENIED' });
     expect(publishedStatuses).toEqual([{ authRequestId: gateRes.authRequestId, status: 'DENIED' }]);
 
     // 二次取消：幂等返回 DENIED，不重复推送
     const secondCancel = await cancelOauthService.cancelAuthRequest(ownerCtx, gateRes.authRequestId);
-    expect(secondCancel).toEqual({ status: 'DENIED' });
+    expect(secondCancel).toMatchObject({
+      authRequestId: gateRes.authRequestId,
+      status: 'DENIED',
+      signalApplied: false,
+    });
     expect(publishedStatuses).toHaveLength(1);
   });
 });

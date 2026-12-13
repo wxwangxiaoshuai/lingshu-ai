@@ -160,10 +160,4 @@ export function registerMerchantAgentRoutes(
       onClientUnexpectedDisconnect: () => deps.agentService.markClientDisconnected(ctx, runId),
     });
   });
-
-  app.post('/agent/runs/:runId/cancel', { preHandler: [writeAuth] }, async (req, reply) => {
-    const { runId } = parseOrThrow(z.object({ runId: AgentRunIdSchema }), req.params);
-    const data = await deps.agentService.cancelRun(req.tenantContext!, runId);
-    return reply.code(200).send(ApiResult.ok(data, req.traceId));
-  });
 }

@@ -126,7 +126,7 @@ export const hitlApprovals = pgTable('hitl_approvals', {
   storeId: text('store_id'),
   sessionId: text('session_id').notNull(),
   runId: text('run_id').notNull(),
-  resumeRunId: text('resume_run_id'),
+  turnId: text('turn_id'),
   agentCode: text('agent_code').notNull(),
   actionType: text('action_type').notNull(),
   toolName: text('tool_name').notNull(),

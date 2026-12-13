@@ -1,8 +1,8 @@
 import type {
   A2UIV1Message,
   AgentRunId,
+  AgentTurnId,
   ComplianceChannel,
-  ConnectorAuthRequestId,
   ConnectorAuthScope,
   ConnectorOwnerScope,
   FileId,
@@ -10,7 +10,6 @@ import type {
   HitlLevel,
   SessionId,
   TenantContext,
-  UserRole,
 } from '@lingshu/shared';
 
 /** Run 取消原因（用户主动中止 / 管理端紧急强停） */
@@ -31,37 +30,6 @@ export interface HitlCheckpointRef {
   readonly allowAutoApproveOverride?: boolean;
 }
 
-/** 审批裁决后派发给 Worker 的 Resume 上下文（无状态跨实例续跑协议） */
-export interface HitlResumeContext {
-  readonly approvalId: HitlApprovalId;
-  readonly selectedConnectorIds?: readonly string[];
-  readonly actionType: string;
-  readonly decision: 'APPROVED' | 'APPROVED_WITH_EDITS' | 'REJECTED';
-  readonly toolName?: string;
-  readonly toolCallId?: string;
-  readonly connectorId?: string;
-  readonly rawToolName?: string;
-  readonly effectiveArgs?: Readonly<Record<string, unknown>>;
-  readonly rejectionReason?: string;
-  readonly requestedBy: string;
-  readonly decidedBy: string;
-  readonly decidedByRole: Exclude<UserRole, 'platform_admin'>;
-  /** 仅 agent.temp_hire 批准恢复时携带原始提问，触发首轮推理 */
-  readonly originalUserText?: string;
-  readonly originalFileIds?: readonly FileId[];
-}
-
-/** OAuth 2.1 / 缺凭证授权完成后派发给 Worker 的 Auth Resume 上下文（D3 / P0-3） */
-export interface AuthResumeContext {
-  readonly authRequestId: ConnectorAuthRequestId;
-  readonly connectorId: string;
-  readonly toolCallId: string;
-  readonly toolName: string;
-  readonly rawToolName: string;
-  readonly toolArgs: Readonly<Record<string, unknown>>;
-  readonly checkpointRef?: HitlCheckpointRef | null;
-}
-
 /** Fork 沙箱 Dry-Run 拦截记录 */
 export interface DryRunInterceptRecord {
   readonly toolCallId: string;
@@ -77,6 +45,7 @@ export interface TempHireGatePort {
     readonly ctx: TenantContext;
     readonly sessionId: SessionId;
     readonly runId: AgentRunId;
+    readonly turnId?: AgentTurnId;
     readonly agentCode: string;
     readonly userText: string;
     readonly fileIds?: readonly FileId[];

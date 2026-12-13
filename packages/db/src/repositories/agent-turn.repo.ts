@@ -9,9 +9,10 @@ import type {
 import type { PlatformTx, TenantTx } from '../client.js';
 import { createTenantScope } from '../tenant-scope.js';
 import { agentTurns, type AgentTurnRow } from '../schema/agent-durable.js';
+import { agentTurnControlOps, type ResumeTurnTxResult, type TurnControlSnapshot } from './agent-turn-control.repo.js';
 import { intakeTurnMessage, type IntakeMessageInput } from './agent-turn-intake.repo.js';
 
-export type { AgentTurnRow, IntakeMessageInput };
+export type { AgentTurnRow, IntakeMessageInput, ResumeTurnTxResult, TurnControlSnapshot };
 
 export interface WorkerCapabilitySpec {
   readonly agentCode: string;
@@ -37,6 +38,7 @@ const ACTIVE_TURN_STATUSES: AgentTurnStatus[] = ['QUEUED', 'RUNNING', 'WAITING',
 export const agentTurnRepository = {
   /** 在已锁定 Thread 的租户事务内受理新消息（幂等 + 工作台独立排队 / 私域防抖合并） */
   intakeMessage: intakeTurnMessage,
+  ...agentTurnControlOps,
 
   /**
    * 跨租户认领下一条可执行或租约过期的 Turn（强制 PlatformTx，符合门禁 T2）：
@@ -206,6 +208,7 @@ export const agentTurnRepository = {
         },
         eq(agentTurns.id, input.turnId),
         eq(agentTurns.leaseFencingToken, input.fencingToken),
+        eq(agentTurns.status, 'RUNNING'),
       )
       .returning({ id: agentTurns.id });
     return rows.length === 1;
@@ -287,6 +290,7 @@ export const agentTurnRepository = {
         },
         eq(agentTurns.id, input.turnId),
         eq(agentTurns.leaseFencingToken, input.fencingToken),
+        eq(agentTurns.status, 'RUNNING'),
       )
       .returning({ id: agentTurns.id });
     return rows.length === 1;

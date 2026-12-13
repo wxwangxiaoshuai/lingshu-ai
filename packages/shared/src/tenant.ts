@@ -1,5 +1,5 @@
 import type { PlanCode, SessionScope, SmsScene, UserRole } from './enums.js';
-import type { AgentRunId, FileId, StoreId, TenantId, TraceId, UserId } from './ids.js';
+import type { AgentRunId, AgentTurnId, FileId, StoreId, TenantId, TraceId, UserId } from './ids.js';
 
 export type { UserRole };
 
@@ -142,13 +142,9 @@ export const RedisKeys = {
   agentRunStreamNotify(tenantId: TenantId, runId: AgentRunId): string {
     return RedisKeys.tenant(tenantId, 'agent', `stream_notify:${runId}`);
   },
-  /** 单次 Run 主动取消状态 Key（防 Pub/Sub 竞态漏信号） */
-  agentRunCancelKey(tenantId: TenantId, runId: AgentRunId): string {
-    return RedisKeys.tenant(tenantId, 'agent', `cancel:${runId}`);
-  },
-  /** 单次 Run 主动取消实时广播频道 */
-  agentRunCancelChannel(tenantId: TenantId, runId: AgentRunId): string {
-    return RedisKeys.tenant(tenantId, 'agent', `cancel_ch:${runId}`);
+  /** 单次 Turn 运行中实时控制通知频道（ls:{tenantId}:agent:turn:{turnId}:ctrl） */
+  agentTurnControlChannel(tenantId: TenantId, turnId: AgentTurnId): string {
+    return RedisKeys.tenant(tenantId, 'agent', `turn:${turnId}:ctrl`);
   },
   /** 单租户实时熔断开关（ls:{tenantId}:agent:cb） */
   agentCircuitBreakerTenant(tenantId: TenantId): string {

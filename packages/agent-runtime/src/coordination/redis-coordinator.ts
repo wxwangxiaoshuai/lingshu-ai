@@ -4,6 +4,8 @@ import {
   AGENT_KERNEL_INVARIANTS,
   RedisKeys,
   type AgentRunId,
+  type AgentTurnControlSignal,
+  type AgentTurnId,
   type SessionId,
   type SseEvent,
   type TenantId,
@@ -53,6 +55,13 @@ export interface RedisAgentCoordinator {
 
   /** 发布轻量 Turn 唤醒提示（丢消息由 Worker 2.5s PG 兜底轮询保障） */
   publishTurnWake(turnId: string): Promise<void>;
+
+  /** 发布运行中 Turn 实时控制通知（CANCEL / PAUSE / STEER） */
+  publishTurnControl(
+    tenantId: TenantId,
+    turnId: AgentTurnId,
+    signal: AgentTurnControlSignal,
+  ): Promise<void>;
 
   /** H-11：单 Pipeline 执行 XADD + EXPIRE + PUBLISH stream_notify 唤醒共享 SSE Hub */
   appendStreamEvent(input: {
@@ -105,27 +114,17 @@ export function createRedisAgentCoordinator(redis: Redis): RedisAgentCoordinator
     },
 
     async requestCancel(input) {
-      const cancelKey = RedisKeys.agentRunCancelKey(input.tenantId, input.runId);
-      const cancelCh = RedisKeys.agentRunCancelChannel(input.tenantId, input.runId);
-      await redis
-        .multi()
-        .set(cancelKey, 'USER_ABORTED', 'EX', AGENT_KERNEL_INVARIANTS.CANCEL_KEY_TTL_SECONDS)
-        .publish(cancelCh, 'USER_ABORTED')
-        .exec();
+      const cancelKey = RedisKeys.tenant(input.tenantId, 'agent', `run_cancel:${input.runId}`);
+      await redis.set(cancelKey, 'USER_ABORTED', 'EX', AGENT_KERNEL_INVARIANTS.CANCEL_KEY_TTL_SECONDS);
     },
 
     async requestAdminKill(input) {
-      const cancelKey = RedisKeys.agentRunCancelKey(input.tenantId, input.runId);
-      const cancelCh = RedisKeys.agentRunCancelChannel(input.tenantId, input.runId);
-      await redis
-        .multi()
-        .set(cancelKey, 'ADMIN_KILLED', 'EX', AGENT_KERNEL_INVARIANTS.CANCEL_KEY_TTL_SECONDS)
-        .publish(cancelCh, 'ADMIN_KILLED')
-        .exec();
+      const cancelKey = RedisKeys.tenant(input.tenantId, 'agent', `run_cancel:${input.runId}`);
+      await redis.set(cancelKey, 'ADMIN_KILLED', 'EX', AGENT_KERNEL_INVARIANTS.CANCEL_KEY_TTL_SECONDS);
     },
 
     async getCancelReason(tenantId, runId) {
-      const val = await redis.get(RedisKeys.agentRunCancelKey(tenantId, runId));
+      const val = await redis.get(RedisKeys.tenant(tenantId, 'agent', `run_cancel:${runId}`));
       if (!val) return null;
       return val === 'ADMIN_KILLED' ? 'ADMIN_KILLED' : 'USER_ABORTED';
     },
@@ -136,6 +135,10 @@ export function createRedisAgentCoordinator(redis: Redis): RedisAgentCoordinator
 
     async publishTurnWake(turnId) {
       await redis.publish(RedisKeys.agentTurnWakeChannel(), turnId);
+    },
+
+    async publishTurnControl(tenantId, turnId, signal) {
+      await redis.publish(RedisKeys.agentTurnControlChannel(tenantId, turnId), JSON.stringify(signal));
     },
 
     async appendStreamEvent(input) {

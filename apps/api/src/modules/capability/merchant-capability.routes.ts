@@ -171,7 +171,7 @@ export function registerMerchantCapabilityRoutes(
       connectorName: r.connectorName,
       sessionId: r.sessionId,
       runId: r.runId,
-      resumeRunId: r.resumeRunId,
+      turnId: r.turnId,
       agentCode: r.agentCode,
       toolName: r.toolName,
       rawToolName: r.rawToolName,
@@ -196,7 +196,7 @@ export function registerMerchantCapabilityRoutes(
       capabilityAuthRequestRepository.findById(tx, ctx.tenantId, authRequestId),
     );
     if (!row || row.userId !== ctx.userId) throw AppError.notFound('授权请求不存在');
-    const data = { status: row.status, resumeRunId: row.resumeRunId };
+    const data = { status: row.status, turnId: row.turnId };
     return reply.code(200).send(ApiResult.ok(data, req.traceId));
   });
 

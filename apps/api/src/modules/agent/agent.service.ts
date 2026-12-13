@@ -222,25 +222,6 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
         agentRunRepository.markClientDisconnected(tx, ctx.tenantId, runId),
       );
     },
-
-    async cancelRun(ctx: TenantContext, runId: AgentRunId): Promise<{ readonly runId: AgentRunId; readonly status: string }> {
-      const run = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-        agentRunRepository.findById(tx, ctx.tenantId, runId),
-      );
-      if (!run) {
-        throw AppError.of({ code: 'AGENT_RUN_NOT_FOUND', httpStatus: 404, message: '运行记录不存在' });
-      }
-      await sessionOps.requireWritableSession(ctx, run.sessionId as SessionId);
-      if (run.status !== 'RUNNING') {
-        return { runId, status: run.status };
-      }
-      await coordinator.requestCancel({
-        tenantId: ctx.tenantId,
-        sessionId: run.sessionId as SessionId,
-        runId,
-      });
-      return { runId, status: 'ABORTING' };
-    },
   };
 }
 

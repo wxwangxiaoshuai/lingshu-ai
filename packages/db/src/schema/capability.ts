@@ -89,7 +89,7 @@ export const connectorAuthRequests = pgTable('connector_auth_requests', {
   userId: text('user_id').notNull(),
   sessionId: text('session_id').notNull(),
   runId: text('run_id').notNull(),
-  resumeRunId: text('resume_run_id'),
+  turnId: text('turn_id'),
   agentCode: text('agent_code').notNull(),
   connectorId: text('connector_id').notNull(),
   connectorName: text('connector_name').notNull(),

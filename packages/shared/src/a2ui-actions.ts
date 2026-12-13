@@ -30,6 +30,7 @@ export const A2UI_DIRECT_API_KEYS = [
   'connector.oauth_start',
   'connector.complete_key',
   'connector.auth_cancel',
+  'turn.reconcile_decide',
 ] as const;
 export const A2UIDirectApiKeySchema = z.enum(A2UI_DIRECT_API_KEYS);
 export type A2UIDirectApiKey = z.infer<typeof A2UIDirectApiKeySchema>;

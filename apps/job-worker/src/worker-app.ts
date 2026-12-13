@@ -45,7 +45,11 @@ import {
   createTenantEntitlementSyncer,
   registerSubscriptionFulfillmentHandlers,
 } from '@lingshu/core-domains/subscription';
-import { createDbPool, modelInvocationLogRepository, withPlatformAdminTransaction } from '@lingshu/db';
+import {
+  createDbPool,
+  modelInvocationLogRepository,
+  withPlatformAdminTransaction,
+} from '@lingshu/db';
 import {
   createJiebaTokenizer,
   createKbIngestPipeline,
@@ -54,8 +58,8 @@ import {
 import { createKbWorkerHandlers } from './handlers/kb-handlers.js';
 import { createAgentZombieRunSweepJob } from './handlers/agent-zombie-sweep.js';
 import { createAgentColdArchiveJob } from './handlers/agent-cold-archive.handler.js';
-import { createHitlApprovalExpiryJob } from './handlers/hitl-approval-expiry.handler.js';
-import { createCapabilityAuthExpireJob } from './handlers/capability-auth-expire.handler.js';
+import { createAgentHandsCompletionHandler } from './handlers/agent-hands-completion.handler.js';
+import { createAgentWaitDeadlineSweepJob } from './handlers/agent-wait-deadline-sweep.handler.js';
 import {
   createModelBillingAdapter,
   createModelFileResolverAdapter,
@@ -357,6 +361,12 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
     },
   });
 
+  // D5：向 model_async_jobs 终态分发器注册 AGENT_HANDS_EXECUTION，真实桥接至 signalTurn()
+  modelRuntime.client.asyncOps.completionRegistry.register(
+    'AGENT_HANDS_EXECUTION',
+    createAgentHandsCompletionHandler({ db: dbPool.db, redis: redisGeneral.client }),
+  );
+
   const storageOrphanSweepJob = createStorageOrphanSweepJob({
     fileStore,
     storageRegistry,
@@ -400,16 +410,11 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
     fileQueryPort,
     logger,
   });
-  const hitlApprovalExpiryJob = createHitlApprovalExpiryJob({
+  const agentWaitDeadlineSweepJob = createAgentWaitDeadlineSweepJob({
     db: dbPool.db,
     redis: redisGeneral.client,
     lock,
-    logger,
-  });
-  const capabilityAuthExpireJob = createCapabilityAuthExpireJob({
-    db: dbPool.db,
-    redis: redisGeneral.client,
-    lock,
+    creditService,
     logger,
   });
 
@@ -499,17 +504,10 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
       },
     ],
     [
-      MAINTENANCE_JOB_NAMES.AGENT_HITL_APPROVAL_EXPIRY,
+      MAINTENANCE_JOB_NAMES.AGENT_WAIT_DEADLINE_SWEEP,
       (ctx) => {
         const p = extractMaintenancePayload(ctx.envelope.payload);
-        return hitlApprovalExpiryJob.runOnce({ batchSize: p.batchSize });
-      },
-    ],
-    [
-      MAINTENANCE_JOB_NAMES.CAPABILITY_AUTH_REQUEST_EXPIRY,
-      (ctx) => {
-        const p = extractMaintenancePayload(ctx.envelope.payload);
-        return capabilityAuthExpireJob.runOnce({ batchSize: p.batchSize });
+        return agentWaitDeadlineSweepJob.runOnce({ batchSize: p.batchSize });
       },
     ],
   ]);

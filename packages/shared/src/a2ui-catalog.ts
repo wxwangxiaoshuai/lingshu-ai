@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AgentLedgerEntryIdSchema, AgentTurnIdSchema } from './ids.js';
 import {
   HitlApprovalResolvedStateSchema,
   HitlEditableFieldSchema,
@@ -48,6 +49,7 @@ export const A2UI_BUSINESS_COMPONENTS = [
   'lead_handoff',
   'content_preview',
   'connector_auth',
+  'manual_reconcile',
 ] as const;
 export type A2UIBusinessComponentName = (typeof A2UI_BUSINESS_COMPONENTS)[number];
 
@@ -110,7 +112,29 @@ export const A2UI_BASIC_COMPONENT_SCHEMAS: Readonly<Record<A2UIBasicComponentNam
   Checkbox: z.object({ name: z.string().min(1).max(64), label: z.string().min(1).max(120), checked: A2UIBindableBooleanSchema.optional() }).strict(),
 };
 
-/** lingshu.business 8 张 server_only 强事务业务卡 Props Schema */
+/** L4 异常核实卡片 Props Schema（严禁暴露英文 toolName，支持刷新回放 resolvedState 原地收敛） */
+export const ManualReconcileCardPropsSchema = z
+  .object({
+    entryId: AgentLedgerEntryIdSchema,
+    turnId: AgentTurnIdSchema,
+    toolDisplayName: z.string().min(1).max(80),
+    summary: z.string().min(1).max(500),
+    heldCreditPoints: z.number().int().nonnegative().optional(),
+    deadlineAt: z.string().datetime(),
+    personalOnly: z.boolean(),
+    resolvedState: z
+      .object({
+        decision: z.enum(['CONFIRMED_DONE', 'RETRY', 'ABORT', 'EXPIRED']),
+        decidedByName: z.string().max(64).optional(),
+        decidedAt: z.string().datetime(),
+        note: z.string().max(500).optional(),
+      })
+      .optional(),
+  })
+  .strict();
+export type ManualReconcileCardProps = z.infer<typeof ManualReconcileCardPropsSchema>;
+
+/** lingshu.business 9 张 server_only 强事务业务卡 Props Schema */
 export const A2UI_BUSINESS_COMPONENT_SCHEMAS: Readonly<Record<A2UIBusinessComponentName, z.ZodTypeAny>> = {
   step_rail: z.object({ steps: z.array(z.object({ key: z.string(), label: z.string(), status: z.enum(['pending', 'running', 'done', 'error']) })).min(1) }).strict(),
   hitl_approval: z
@@ -158,9 +182,9 @@ export const A2UI_BUSINESS_COMPONENT_SCHEMAS: Readonly<Record<A2UIBusinessCompon
       creditInsufficient: z.boolean().optional(),
       requiredPoints: z.number().int().min(0).optional(),
       availablePoints: z.number().int().min(0).optional(),
-      resumeRunId: z.string().optional(),
     })
     .strict(),
+  manual_reconcile: ManualReconcileCardPropsSchema,
 };
 
 /** 导出供 LLM Prompt 注入的精简 lingshu.basic 目录清单 */

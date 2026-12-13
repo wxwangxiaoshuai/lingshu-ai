@@ -71,7 +71,6 @@ describe('capability-hub real PG + Redis integration (T4/T6)', () => {
     allowLocalhostDev: true,
     logger,
   });
-  let resumeDispatchedCount = 0;
   const oauth21Service = createOAuth21Service({
     db: dbHandle.db,
     redis: redisHandle.client,
@@ -80,9 +79,6 @@ describe('capability-hub real PG + Redis integration (T4/T6)', () => {
     merchantCallbackUrl: 'http://127.0.0.1/callback',
     adminCallbackUrl: 'http://127.0.0.1/admin-callback',
     logger,
-    async dispatchAuthResume() {
-      resumeDispatchedCount += 1;
-    },
   });
 
   beforeAll(async () => {
@@ -256,7 +252,7 @@ describe('capability-hub real PG + Redis integration (T4/T6)', () => {
       code: 'code_ok',
     });
     expect(cbRes.status).toBe('AUTHORIZED');
-    expect(resumeDispatchedCount).toBe(1);
+    // 962 目标态：API Key 授权完成后单事务调 signalTurn()，不再派生旧 Resume Run
 
     await expect(
       oauth21Service.handleOAuthCallback({

@@ -20,14 +20,18 @@ import {
   resolveRunTerminalAppError,
   startRunTimers,
 } from './engine-helpers.js';
-import { persistRunMetrics, prepareRunContext } from './engine-prepare.js';
+import {
+  buildTempHireSuspendResult,
+  evaluateTempHireEntryGate,
+  persistRunMetrics,
+  prepareRunContext,
+} from './engine-prepare.js';
 import { HarnessGuardTracker } from './guard.js';
 import { AgentPluginPipeline, type AgentHarnessPlugin, type RunPluginContext } from './plugin.js';
-import { buildTempHireSuspendResult, evaluateTempHireEntryGate } from './resume-handler.js';
 import { createRunScope } from './run-scope.js';
 import type { TempHireGatePort } from './hitl-types.js';
 import { executeAgentStepLoop, type StepLoopCounters } from './step-loop.js';
-import type { DurableStepContext } from './step-loop-tools.js';
+import { mountDynamicToolsIntoRun, type DurableStepContext } from './step-loop-tools.js';
 import type { CoreToolPlane } from './tool-plane.js';
 import type {
   ArchiveStorePort,
@@ -90,14 +94,7 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
   const tenantProfile = deps.tenantProfile ?? createFallbackTenantProfilePort();
   const pluginPipeline = new AgentPluginPipeline(deps.plugins ?? []);
 
-  async function executeRun(dispatchInput: ExecuteAgentRunInput): Promise<ExecuteAgentRunResult> {
-    // 挂起恢复沿用发起轮的范围，空数组仍表示禁用全部外部工具。
-    const input = {
-      ...dispatchInput,
-      selectedConnectorIds: dispatchInput.authResumeContext?.checkpointRef?.selectedConnectorIds
-        ?? dispatchInput.resumeContext?.selectedConnectorIds
-        ?? dispatchInput.selectedConnectorIds,
-    };
+  async function executeRun(input: ExecuteAgentRunInput): Promise<ExecuteAgentRunResult> {
     const startedAtMs = Date.now();
     const agentCode = input.agentCode ?? AGENT_KERNEL_INVARIANTS.DEFAULT_AGENT_CODE;
     const preset = await presetResolver.resolve(input.ctx, agentCode, { pinnedVersion: input.presetVersion });
@@ -179,8 +176,24 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
       };
       await pluginPipeline.runBeforeRun(pluginCtx);
 
+      const durableCtx: DurableStepContext | undefined =
+        input.durableStore && input.threadId && input.turnId && input.fencingToken !== undefined
+          ? {
+              durableStore: input.durableStore,
+              threadId: input.threadId,
+              turnId: input.turnId,
+              fencingToken: input.fencingToken,
+              retryCount: input.retryCount ?? 0,
+            }
+          : undefined;
+
       const tempHireSuspend = await evaluateTempHireEntryGate({
-        tempHireGate: deps.tempHireGate, input, agentCode, sink, pushEvent,
+        tempHireGate: deps.tempHireGate,
+        input,
+        agentCode,
+        durableCtx,
+        sink,
+        pushEvent,
       });
       if (tempHireSuspend) {
         counters.hitlApprovalId = tempHireSuspend.suspendedApprovalId;
@@ -200,17 +213,6 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
         await pluginPipeline.runAfterRun(pluginCtx, suspendRes);
         return suspendRes;
       }
-
-      const durableCtx: DurableStepContext | undefined =
-        input.durableStore && input.threadId && input.turnId && input.fencingToken !== undefined
-          ? {
-              durableStore: input.durableStore,
-              threadId: input.threadId,
-              turnId: input.turnId,
-              fencingToken: input.fencingToken,
-              retryCount: input.retryCount ?? 0,
-            }
-          : undefined;
 
       const prepared = await prepareRunContext({
         pluginCtx,
@@ -232,72 +234,37 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
         pushEvent,
         logger: deps.logger,
       });
-      if (prepared.earlySuspend) {
-        const es = prepared.earlySuspend;
-        if (es.hitlApprovalId) counters.hitlApprovalId = es.hitlApprovalId;
-        if (es.authRequestId) counters.authRequestId = es.authRequestId;
-        pushEvent('turn/end', {
-          runId: input.runId,
-          turnEndReason: es.turnEndReason,
-          ...(es.hitlApprovalId ? { hitlApprovalId: es.hitlApprovalId } : {}),
-          ...(es.authRequestId ? { authRequestId: es.authRequestId } : {}),
-        });
-        if (!scope.isLockLost()) {
-          await deps.archiveStore.saveSessionCheckpoint(input.ctx, {
-            sessionId: input.sessionId,
-            runId: input.runId,
-            header: loaded.header,
-            inheritedEventCount: loaded.inheritedEventCount,
-            events,
-            expectedVersion: counters.archiveVersion,
-            previousArchiveFileId: counters.archiveFileId,
-            skipLockCheck: input.skipLockCheck,
-          });
-        }
-        const earlyStatus: 'COMPLETED' | 'FAILED' =
-          es.turnEndReason === 'BUDGET_EXCEEDED' ? 'FAILED' : 'COMPLETED';
-        await persistRunMetrics({
-          metricsRecorder: deps.metricsRecorder,
-          input,
-          counters,
-          guard,
-          startedAtMs,
-          status: earlyStatus,
-          turnEndReason: es.turnEndReason,
-          abortTiming: null,
-          errorCode: es.turnEndReason === 'BUDGET_EXCEEDED' ? 'BILLING_INSUFFICIENT_CREDITS' : null,
-        });
-        const gEarly = guard.summary();
-        const earlyRes: ExecuteAgentRunResult = {
-          runId: input.runId,
-          sessionId: input.sessionId,
-          status: earlyStatus,
-          turnEndReason: es.turnEndReason,
-          abortTiming: null,
-          finalText: '',
-          consumedCredits: gEarly.consumedCredits,
-          stepCount: gEarly.stepCount,
-          stablePrefixHash: '',
-          errorCode: es.turnEndReason === 'BUDGET_EXCEEDED' ? 'BILLING_INSUFFICIENT_CREDITS' : null,
-          ...(es.hitlApprovalId ? { hitlApprovalId: es.hitlApprovalId } : {}),
-          ...(es.authRequestId ? { authRequestId: es.authRequestId } : {}),
-        };
-        await pluginPipeline.runAfterRun(pluginCtx, earlyRes);
-        return earlyRes;
-      }
       stablePrefixHash = prepared.stablePrefixHash;
 
       const outputPipeline = deps.outputPipelineFactory({ ctx: input.ctx, mode: policy.outputComplianceMode, sink });
       let turnEndReason: ExecuteAgentRunResult['turnEndReason'];
       let abortTiming: ExecuteAgentRunResult['abortTiming'] = null;
 
-      if (input.preRecoveredOutcome?.action === 'ALREADY_COMPLETED') {
+      // 恢复期预加载的动态连接器工具合入本轮 runToolSession 与 availableTools（P0-2）
+      const preRecovered = input.preRecoveredOutcome;
+      if (
+        preRecovered &&
+        'recoveredDynamicTools' in preRecovered &&
+        preRecovered.recoveredDynamicTools &&
+        preRecovered.recoveredDynamicTools.size > 0
+      ) {
+        mountDynamicToolsIntoRun(pluginCtx, [...preRecovered.recoveredDynamicTools.values()]);
+      }
+
+      if (preRecovered?.action === 'ALREADY_COMPLETED') {
         turnEndReason = 'COMPLETED';
-        finalPlainText = input.preRecoveredOutcome.finalPlainText;
+        finalPlainText = preRecovered.finalPlainText;
+      } else if (preRecovered?.action === 'TERMINATE_TURN') {
+        turnEndReason =
+          preRecovered.targetStatus === 'CANCELLED'
+            ? 'USER_ABORTED'
+            : preRecovered.targetStatus === 'FAILED'
+              ? 'INTERNAL_ERROR'
+              : 'COMPLETED';
       } else {
-        if (input.preRecoveredOutcome && input.preRecoveredOutcome.loopMessages.length > 0) {
+        if (preRecovered && preRecovered.loopMessages.length > 0) {
           const systemPrefix = pluginCtx.loopMessages.filter((m) => m.role === 'system');
-          pluginCtx.loopMessages = [...systemPrefix, ...input.preRecoveredOutcome.loopMessages];
+          pluginCtx.loopMessages = [...systemPrefix, ...preRecovered.loopMessages];
         }
         const loopRes = await executeAgentStepLoop({
           pluginCtx,
@@ -314,16 +281,16 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
           counters,
           durableCtx,
           initialStepSeqOffset:
-            input.preRecoveredOutcome?.action === 'RESUME_LOOP'
-              ? input.preRecoveredOutcome.resumeFromStepSeq
-              : input.preRecoveredOutcome?.action === 'RESUME_PENDING_TOOLS'
-                ? input.preRecoveredOutcome.stepSeq + 1
+            preRecovered?.action === 'RESUME_LOOP'
+              ? preRecovered.resumeFromStepSeq
+              : preRecovered?.action === 'RESUME_PENDING_TOOLS'
+                ? preRecovered.stepSeq + 1
                 : 1,
           pendingToolCallsOnStart:
-            input.preRecoveredOutcome?.action === 'RESUME_PENDING_TOOLS'
+            preRecovered?.action === 'RESUME_PENDING_TOOLS'
               ? {
-                  stepSeq: input.preRecoveredOutcome.stepSeq,
-                  toolCalls: input.preRecoveredOutcome.pendingToolCalls,
+                  stepSeq: preRecovered.stepSeq,
+                  toolCalls: preRecovered.pendingToolCalls,
                 }
               : undefined,
           pushEvent,
@@ -334,7 +301,7 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
       }
 
       const eventsBeforeFinalize = events.length;
-      if (input.preRecoveredOutcome?.action !== 'ALREADY_COMPLETED') {
+      if (preRecovered?.action !== 'ALREADY_COMPLETED' && preRecovered?.action !== 'TERMINATE_TURN') {
         finalPlainText = await finalizeTurnOutput({
           turnEndReason,
           mode: policy.outputComplianceMode,
@@ -420,7 +387,10 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
       const finalStatus: 'COMPLETED' | 'ABORTED' | 'FAILED' =
         turnEndReason === 'COMPLETED' ||
         turnEndReason === 'HITL_SUSPENDED' ||
-        turnEndReason === 'AUTH_SUSPENDED'
+        turnEndReason === 'AUTH_SUSPENDED' ||
+        turnEndReason === 'TURN_PAUSED' ||
+        turnEndReason === 'ASYNC_DISPATCHED' ||
+        turnEndReason === 'TIMER_SCHEDULED'
           ? 'COMPLETED'
           : turnEndReason === 'USER_ABORTED' || turnEndReason === 'ADMIN_KILLED'
             ? 'ABORTED'

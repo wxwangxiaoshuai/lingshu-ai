@@ -300,24 +300,20 @@ describe('agent-runtime 10-step capability pipeline (T5)', () => {
       logger,
     });
 
-    const result = await engine.executeRun({
+    // 962 目标态：直接通过 executeTool 校验动态工具触发 HITL 二次挂起（不再使用旧 authResumeContext）
+    const outcome = await toolPlane.executeTool({
       ctx: mockCtx,
       sessionId: 'ses_1' as SessionId,
       runId: IdFactory.agentRun(),
-      userText: '',
-      authResumeContext: {
-        authRequestId: IdFactory.connectorAuthRequest(),
-        connectorId: 'conn_crm01',
-        toolCallId: 'tc_resume',
-        toolName: dynTool.name,
-        rawToolName: 'create_order',
-        toolArgs: { sku: 'A1', qty: 2 },
-      },
+      agentCode: 'orchestrator',
+      toolCallId: 'tc_resume',
+      toolName: dynTool.name,
+      rawArgs: { sku: 'A1', qty: 2 },
+      runSignal: new AbortController().signal,
+      dynamicTools: new Map([[dynTool.name, dynTool]]),
     });
 
-    expect(result.status).toBe('COMPLETED');
-    expect(result.turnEndReason).toBe('HITL_SUSPENDED');
-    expect(result.hitlApprovalId).toBe('hitl_second01');
-    expect(completedMetrics).toHaveBeenCalledTimes(1);
+    expect(outcome.ok).toBe(false);
+    expect(outcome.suspendedHitl?.approvalId).toBe('hitl_second01');
   });
 });

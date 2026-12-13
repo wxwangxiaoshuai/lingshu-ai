@@ -1,6 +1,7 @@
 import { and, asc, count, desc, eq, gt, ilike, inArray, lt, or, type SQL } from 'drizzle-orm';
 import type {
   AgentRunId,
+  AgentTurnId,
   HitlApprovalId,
   HitlApprovalStatus,
   HitlLevel,
@@ -22,6 +23,7 @@ export interface CreateHitlApprovalInput {
   readonly storeId?: StoreId | null;
   readonly sessionId: SessionId;
   readonly runId: AgentRunId;
+  readonly turnId?: AgentTurnId | null;
   readonly agentCode: string;
   readonly actionType: string;
   readonly toolName: string;
@@ -124,6 +126,7 @@ export const hitlApprovalRepository = {
         storeId: input.storeId ?? null,
         sessionId: input.sessionId,
         runId: input.runId,
+        turnId: input.turnId ?? null,
         agentCode: input.agentCode,
         actionType: input.actionType,
         toolName: input.toolName,
@@ -300,19 +303,44 @@ export const hitlApprovalRepository = {
     return rows[0] ?? null;
   },
 
-  /** 回填触发续跑的 Resume Run ID */
-  async attachResumeRunId(
+  /** 取消 Turn 时单事务精确作废该 Turn 关联的所有 PENDING 审批单 */
+  async cancelPendingByTurnId(
+    tx: TenantTx,
+    tenantId: TenantId,
+    turnId: AgentTurnId,
+    now: Date = new Date(),
+  ): Promise<number> {
+    const scope = createTenantScope(tx, tenantId);
+    const rows = await scope
+      .update(
+        hitlApprovals,
+        {
+          status: 'CANCELLED',
+          decisionReason: '任务已取消，关联审批单自动作废',
+          decidedAt: now,
+          updatedAt: now,
+        },
+        eq(hitlApprovals.turnId, turnId),
+        eq(hitlApprovals.status, 'PENDING'),
+      )
+      .returning({ id: hitlApprovals.id });
+    return rows.length;
+  },
+
+  /** 统一 Deadline 守护调用：幂等将指定审批单置 EXPIRED（已过期时不报错） */
+  async markExpiredByIdIdempotent(
     tx: TenantTx,
     tenantId: TenantId,
     approvalId: HitlApprovalId,
-    resumeRunId: AgentRunId,
+    now: Date = new Date(),
   ): Promise<boolean> {
     const scope = createTenantScope(tx, tenantId);
     const rows = await scope
       .update(
         hitlApprovals,
-        { resumeRunId, updatedAt: new Date() },
+        { status: 'EXPIRED', decidedAt: now, updatedAt: now },
         eq(hitlApprovals.id, approvalId),
+        eq(hitlApprovals.status, 'PENDING'),
       )
       .returning({ id: hitlApprovals.id });
     return rows.length > 0;
@@ -370,28 +398,5 @@ export const hitlApprovalRepository = {
       .from(hitlApprovals)
       .where(and(eq(hitlApprovals.tenantId, tenantId), eq(hitlApprovals.sessionId, sessionId)))
       .orderBy(asc(hitlApprovals.createdAt));
-  },
-
-  /** 981 守护任务：跨租户批量清扫超期 PENDING 审批单（走部分索引） */
-  async expireOverduePendingPlatform(
-    tx: PlatformTx,
-    now: Date = new Date(),
-    limit = 200,
-  ): Promise<number> {
-    const candidates = await tx
-      .select({ id: hitlApprovals.id })
-      .from(hitlApprovals)
-      .where(and(eq(hitlApprovals.status, 'PENDING'), lt(hitlApprovals.expiresAt, now)))
-      .orderBy(asc(hitlApprovals.expiresAt))
-      .limit(Math.max(1, Math.min(500, limit)));
-    if (candidates.length === 0) return 0;
-
-    const candidateIds = candidates.map((row) => row.id);
-    const res = await tx
-      .update(hitlApprovals)
-      .set({ status: 'EXPIRED', decidedAt: now, updatedAt: now })
-      .where(and(inArray(hitlApprovals.id, candidateIds), eq(hitlApprovals.status, 'PENDING')))
-      .returning({ id: hitlApprovals.id });
-    return res.length;
   },
 };

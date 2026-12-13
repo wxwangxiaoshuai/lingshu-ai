@@ -1,17 +1,19 @@
 import type { AgentLedgerEntryRow, AgentTurnRow } from '@lingshu/db';
-import type {
-  AgentLedgerEntryId,
-  AgentRunId,
-  AgentThreadId,
-  AgentTurnId,
-  FileId,
-  HitlLevel,
-  HoldId,
-  Logger,
-  SessionId,
-  TenantContext,
-  ToolRecoveryPolicy,
+import {
+  SignalKeys,
+  WAIT_DEFAULT_DEADLINE_MS,
+  type AgentLedgerEntryId,
+  type AgentRunId,
+  type AgentThreadId,
+  type AgentTurnId,
+  type HitlLevel,
+  type HoldId,
+  type Logger,
+  type SessionId,
+  type TenantContext,
+  type ToolRecoveryPolicy,
 } from '@lingshu/shared';
+import type { CapabilityProviderPort } from '../ports/extension-ports.js';
 import type {
   DurableCommitPort,
   LlmRecoveryPort,
@@ -20,6 +22,14 @@ import type {
 } from './durable-types.js';
 import { projectHistoryWithSeqs } from './session-format.js';
 import type { CoreToolPlane } from './tool-plane.js';
+import {
+  applySignaledLedgerEntry,
+  buildManualReconcileA2uiCard,
+  buildToolResultEvent,
+  commitSecondarySuspendIfAny,
+  ensureDynamicToolLoaded,
+  preloadDynamicToolsForPendingCalls,
+} from './turn-recovery-signals.js';
 import type { CoreChatMessage, CoreToolCall, LingshuSessionEvent, ToolSpec } from './types.js';
 
 export type TurnRecoveryOutcome =
@@ -27,17 +37,26 @@ export type TurnRecoveryOutcome =
       readonly action: 'ALREADY_COMPLETED';
       readonly finalPlainText: string;
       readonly loopMessages: CoreChatMessage[];
+      readonly recoveredDynamicTools?: ReadonlyMap<string, ToolSpec>;
+    }
+  | {
+      readonly action: 'TERMINATE_TURN';
+      readonly targetStatus: 'COMPLETED' | 'CANCELLED' | 'FAILED';
+      readonly reason: string;
+      readonly loopMessages: CoreChatMessage[];
     }
   | {
       readonly action: 'RESUME_PENDING_TOOLS';
       readonly stepSeq: number;
       readonly pendingToolCalls: readonly CoreToolCall[];
       readonly loopMessages: CoreChatMessage[];
+      readonly recoveredDynamicTools?: ReadonlyMap<string, ToolSpec>;
     }
   | {
       readonly action: 'RESUME_LOOP';
       readonly resumeFromStepSeq: number;
       readonly loopMessages: CoreChatMessage[];
+      readonly recoveredDynamicTools?: ReadonlyMap<string, ToolSpec>;
     }
   | {
       readonly action: 'SUSPEND_TURN';
@@ -55,6 +74,7 @@ export interface TurnRecoveryDeps {
   readonly durableStore: DurableCommitPort;
   readonly llmRecovery: LlmRecoveryPort;
   readonly toolPlane: CoreToolPlane;
+  readonly capabilityProvider?: CapabilityProviderPort;
   readonly signal: AbortSignal;
   readonly dryRun?: boolean;
   readonly isHeadless?: boolean;
@@ -72,46 +92,17 @@ function buildAssistantEventFromLlmPayload(payload: RecoveredLlmResponsePayload)
       ...(payload.reasoningText ? { thinking: payload.reasoningText } : {}),
       ...(payload.toolCalls && payload.toolCalls.length > 0 ? { toolCalls: payload.toolCalls } : {}),
     },
+    surfaceOp: 'append',
   };
 }
 
-function buildToolResultEvent(
-  entry: AgentLedgerEntryRow,
-  ok: boolean,
-  output: string,
-  spillFileId?: FileId,
-): NewDurableEvent {
-  return {
-    type: 'tool/result',
-    payload: {
-      toolCallId: entry.toolCallId ?? entry.id,
-      toolName: entry.toolName ?? 'unknown',
-      ok,
-      output,
-      ...(spillFileId ? { spillFileId } : {}),
-    },
-  };
-}
-
-function buildEventFromCompletedLedger(
-  entry: AgentLedgerEntryRow,
-  resolvedResult: Record<string, unknown>,
-): NewDurableEvent {
-  if (entry.entryKind === 'LLM_STEP') {
-    const text = typeof resolvedResult['text'] === 'string' ? resolvedResult['text'] : '';
-    const reasoningText = typeof resolvedResult['reasoningText'] === 'string' ? resolvedResult['reasoningText'] : undefined;
-    const toolCalls = Array.isArray(resolvedResult['toolCalls'])
-      ? (resolvedResult['toolCalls'] as CoreToolCall[])
-      : undefined;
-    return buildAssistantEventFromLlmPayload({ text, reasoningText, toolCalls });
-  }
-  const ok = resolvedResult['ok'] !== false;
-  const output =
-    typeof resolvedResult['output'] === 'string'
-      ? resolvedResult['output']
-      : JSON.stringify(resolvedResult['output'] ?? resolvedResult);
-  const spillFileId = typeof resolvedResult['spillFileId'] === 'string' ? (resolvedResult['spillFileId'] as FileId) : undefined;
-  return buildToolResultEvent(entry, ok, output, spillFileId);
+function buildEventFromCompletedLlmLedger(resolvedResult: Record<string, unknown>): NewDurableEvent {
+  const text = typeof resolvedResult['text'] === 'string' ? resolvedResult['text'] : '';
+  const reasoningText = typeof resolvedResult['reasoningText'] === 'string' ? resolvedResult['reasoningText'] : undefined;
+  const toolCalls = Array.isArray(resolvedResult['toolCalls'])
+    ? (resolvedResult['toolCalls'] as CoreToolCall[])
+    : undefined;
+  return buildAssistantEventFromLlmPayload({ text, reasoningText, toolCalls });
 }
 
 function appendProjectedEvent(loopMessages: CoreChatMessage[], evt: NewDurableEvent): void {
@@ -121,8 +112,7 @@ function appendProjectedEvent(loopMessages: CoreChatMessage[], evt: NewDurableEv
     time: Date.now(),
     data: evt.payload,
   };
-  const projected = projectHistoryWithSeqs([synthetic]);
-  for (const item of projected) {
+  for (const item of projectHistoryWithSeqs([synthetic])) {
     loopMessages.push(item.message);
   }
 }
@@ -141,6 +131,7 @@ async function recoverDispatchedToolCall(
   deps: TurnRecoveryDeps,
   entry: AgentLedgerEntryRow,
   policy: ToolRecoveryPolicy,
+  recoveredDynamicTools: Map<string, ToolSpec>,
 ): Promise<
   | { readonly kind: 'APPLIED'; readonly toolResultEvent: NewDurableEvent }
   | { readonly kind: 'SUSPENDED' }
@@ -151,9 +142,20 @@ async function recoverDispatchedToolCall(
   const turnId = turn.id as AgentTurnId;
   const entryId = entry.id as AgentLedgerEntryId;
 
-  const markNeedsReconcile = async (reason: string) => {
-    // L4 铁律（BR-06）：严禁重发、严禁二次预冻结、保留原 billing_hold_id
-    const evt: NewDurableEvent = {
+  const markNeedsReconcileWithCard = async (reason: string) => {
+    // L4 铁律（BR-06）：严禁重发、严禁二次预冻结、保留原 billing_hold_id，并推送 manual_reconcile 核实卡
+    const deadlineAt = new Date(Date.now() + WAIT_DEFAULT_DEADLINE_MS.MANUAL_RECONCILE);
+    const toolDisplayName = toolPlane.getDisplayName(entry.toolName ?? '', recoveredDynamicTools);
+    const personalOnly = entry.evidenceRefsJson?.['personalOnly'] === true;
+    const card = buildManualReconcileA2uiCard({
+      entryId,
+      turnId,
+      toolDisplayName,
+      summary: `执行「${toolDisplayName}」时服务短暂中断，系统无法确认外部是否已生效。为避免重复执行或误扣积分，请核实后选择处理方式。`,
+      deadlineAtIso: deadlineAt.toISOString(),
+      personalOnly,
+    });
+    const reconcileEvt: NewDurableEvent = {
       type: 'plugin:lingshu/reconcile-required',
       payload: {
         executionId: entry.id,
@@ -161,8 +163,14 @@ async function recoverDispatchedToolCall(
         toolName: entry.toolName,
         billingHoldId: entry.billingHoldId,
         reason,
+        a2uiCard: card,
       },
       ignorable: true,
+    };
+    const surfaceEvt: NewDurableEvent = {
+      type: 'a2ui/surface',
+      payload: { a2uiMessage: card, entryId: entry.id, turnId },
+      surfaceOp: 'append',
     };
     await durableStore.commitMilestone(ctx, {
       sessionId,
@@ -170,74 +178,106 @@ async function recoverDispatchedToolCall(
       turnId,
       runId,
       fencingToken,
-      events: [evt],
-      ledgerMutations: [{ entryId, status: 'NEEDS_RECONCILE', resultJson: { reason } }],
+      events: [reconcileEvt, surfaceEvt],
+      ledgerMutations: [
+        {
+          entryId,
+          status: 'NEEDS_RECONCILE',
+          waitKind: 'MANUAL_RECONCILE',
+          signalKey: SignalKeys.reconcile(entryId),
+          deadlineAt,
+          resultJson: { reason, personalOnly },
+        },
+      ],
     });
     return { kind: 'SUSPENDED' as const };
   };
 
-  if (policy === 'MANUAL_RECONCILE') {
-    return markNeedsReconcile('TOOL_DECLARED_MANUAL_RECONCILE');
-  }
+  const resultObj = (entry.resultJson ?? {}) as Record<string, unknown>;
+  const isManualRetryApproved = resultObj['reconcileRetryApproved'] === true;
 
-  if (policy === 'VERIFY_BEFORE_RETRY') {
-    const verifyRes = await toolPlane.verifyExecution(ctx, {
-      toolName: entry.toolName ?? '',
-      executionId: entryId,
-      toolCallId: entry.toolCallId ?? entry.id,
-      rawArgs: entry.inputJson ?? {},
-      signal: deps.signal,
-      dynamicTools: deps.dynamicTools,
+  if (isManualRetryApproved) {
+    // 单次消费：在真正执行工具前清除放行标记，防止重放中途再次崩溃引发无限制自动重放（P0-1）
+    await durableStore.commitMilestone(ctx, {
+      sessionId,
+      threadId,
+      turnId,
+      runId,
+      fencingToken,
+      events: [],
+      ledgerMutations: [
+        {
+          entryId,
+          status: 'DISPATCHED',
+          resultJson: { ...resultObj, reconcileRetryApproved: false, retryConsumedAt: new Date().toISOString() },
+        },
+      ],
     });
-    if (verifyRes.status === 'COMPLETED') {
-      if (entry.billingHoldId) {
-        await toolPlane.commitExistingHold(ctx, {
-          holdId: entry.billingHoldId,
-          idempotencyKey: `tool_commit:${entry.id}`,
+  } else {
+    if (policy === 'MANUAL_RECONCILE') {
+      return markNeedsReconcileWithCard('TOOL_DECLARED_MANUAL_RECONCILE');
+    }
+    if (policy === 'VERIFY_BEFORE_RETRY') {
+      await ensureDynamicToolLoaded(deps, entry.toolName ?? '', entry.evidenceRefsJson, recoveredDynamicTools);
+      const verifyRes = await toolPlane.verifyExecution(ctx, {
+        toolName: entry.toolName ?? '',
+        executionId: entryId,
+        toolCallId: entry.toolCallId ?? entry.id,
+        rawArgs: entry.inputJson ?? {},
+        signal: deps.signal,
+        dynamicTools: recoveredDynamicTools,
+      });
+      if (verifyRes.status === 'COMPLETED') {
+        if (entry.billingHoldId) {
+          await toolPlane.commitExistingHold(ctx, {
+            holdId: entry.billingHoldId,
+            idempotencyKey: `tool_commit:${entry.id}`,
+          });
+        }
+        const evt = buildToolResultEvent(entry, true, verifyRes.output);
+        await durableStore.commitMilestone(ctx, {
+          sessionId,
+          threadId,
+          turnId,
+          runId,
+          fencingToken,
+          events: [evt],
+          ledgerMutations: [
+            {
+              entryId,
+              status: 'COMPLETED',
+              resultJson: { ok: true, output: verifyRes.output },
+              bindAppliedToEventIndex: 0,
+            },
+          ],
         });
+        return { kind: 'APPLIED', toolResultEvent: evt };
       }
-      const evt = buildToolResultEvent(entry, true, verifyRes.output);
-      await durableStore.commitMilestone(ctx, {
-        sessionId,
-        threadId,
-        turnId,
-        runId,
-        fencingToken,
-        events: [evt],
-        ledgerMutations: [
-          {
-            entryId,
-            status: 'COMPLETED',
-            resultJson: { ok: true, output: verifyRes.output },
-            bindAppliedToEventIndex: 0,
-          },
-        ],
-      });
-      return { kind: 'APPLIED', toolResultEvent: evt };
+      if (verifyRes.status === 'RUNNING') {
+        await durableStore.commitMilestone(ctx, {
+          sessionId,
+          threadId,
+          turnId,
+          runId,
+          fencingToken,
+          events: [],
+          ledgerMutations: [{ entryId, status: 'WAITING' }],
+        });
+        return { kind: 'SUSPENDED' };
+      }
+      if (verifyRes.status === 'UNREACHABLE') {
+        return markNeedsReconcileWithCard(verifyRes.reason ?? 'VERIFY_TARGET_UNREACHABLE');
+      }
     }
-    if (verifyRes.status === 'RUNNING') {
-      await durableStore.commitMilestone(ctx, {
-        sessionId,
-        threadId,
-        turnId,
-        runId,
-        fencingToken,
-        events: [],
-        ledgerMutations: [{ entryId, status: 'WAITING' }],
-      });
-      return { kind: 'SUSPENDED' };
-    }
-    if (verifyRes.status === 'UNREACHABLE') {
-      return markNeedsReconcile(verifyRes.reason ?? 'VERIFY_TARGET_UNREACHABLE');
-    }
-    // NOT_FOUND -> 落入下方安全重放（沿用原 executionId 与原 billingHoldId）
   }
 
-  // L1 SAFE_RETRY / L2 IDEMPOTENT_REPLAY / L3 VERIFY=NOT_FOUND：透传 executionId 与 existingBillingHoldId
+  // L1 / L2 / L3(NOT_FOUND) / 人工 RETRY 放行：预加载动态工具，沿用原 executionId 与 billingHoldId
+  await ensureDynamicToolLoaded(deps, entry.toolName ?? '', entry.evidenceRefsJson, recoveredDynamicTools);
   const outcome = await toolPlane.executeTool({
     ctx,
     sessionId,
     runId,
+    turnId,
     agentCode: deps.agentCode,
     toolCallId: entry.toolCallId ?? entry.id,
     toolName: entry.toolName ?? '',
@@ -246,11 +286,14 @@ async function recoverDispatchedToolCall(
     dryRun: deps.dryRun,
     isHeadless: deps.isHeadless,
     remainingRunCredits: deps.remainingRunCredits,
-    dynamicTools: deps.dynamicTools,
+    dynamicTools: recoveredDynamicTools,
     hitlActionOverrides: deps.hitlActionOverrides,
     executionId: entryId,
     existingBillingHoldId: (entry.billingHoldId as HoldId | null) ?? undefined,
   });
+  if (await commitSecondarySuspendIfAny(deps, entry, outcome)) {
+    return { kind: 'SUSPENDED' };
+  }
   const evt = buildToolResultEvent(entry, outcome.ok, outcome.output, outcome.spillFileId);
   await durableStore.commitMilestone(ctx, {
     sessionId,
@@ -277,12 +320,12 @@ async function recoverDispatchedToolCall(
 }
 
 /**
- * 5 步确定性崩溃恢复编排器（FR-05 / FR-06 / P0-1 / P0-2）：
- * 1. 从 PG agent_events 最近一次 compaction/summary.coveredUntilSeq 起重建上下文，加载 Turn 全部账本；
- * 2. 收口 status=COMPLETED 且 applied_at_event_seq IS NULL 的账本；
- * 3. 按 4 级矩阵与模型明文存证处置 status=DISPATCHED 的在途账本；
+ * 统一确定性崩溃接管 & Wait/Signal 唤醒恢复编排器（FR-02 / D4）：
+ * 1. 从 PG agent_events 重建现场并加载 Turn 全部账本；
+ * 2. 原位应用已收到信号（waitKind 非空）或已完成但未落事件的账本（含 temp_hire/HITL/OAuth/Hands/Reconcile/Timer）；
+ * 3. 按 4 级矩阵与单次 RETRY 放行标记处置 DISPATCHED 条目；
  * 4. 检查 WAITING / NEEDS_RECONCILE / paused_at / cancel_requested_at；
- * 4.5 尾部 assistant 协议收敛（空 toolCalls 直接 ALREADY_COMPLETED；缺失工具返回 RESUME_PENDING_TOOLS）；
+ * 4.5 尾部协议收敛：保留并行只读工具结果并补齐剩余未执行工具（含动态连接器工具预加载）；
  * 5. 返回 RESUME_LOOP 从 maxCompletedStep + 1 无缝续跑。
  */
 export async function runDeterministicTurnRecovery(deps: TurnRecoveryDeps): Promise<TurnRecoveryOutcome> {
@@ -290,6 +333,8 @@ export async function runDeterministicTurnRecovery(deps: TurnRecoveryDeps): Prom
   const sessionId = turn.sessionId as SessionId;
   const threadId = turn.threadId as AgentThreadId;
   const turnId = turn.id as AgentTurnId;
+
+  const recoveredDynamicTools = new Map<string, ToolSpec>(deps.dynamicTools ?? []);
 
   // 步骤 1：重建现场
   const loaded = await durableStore.loadContextFromPg(ctx, { sessionId, threadId });
@@ -303,65 +348,105 @@ export async function runDeterministicTurnRecovery(deps: TurnRecoveryDeps): Prom
   for (const item of projectHistoryWithSeqs(loaded.events)) {
     loopMessages.push(item.message);
   }
+  const lastEventSeq = loaded.events[loaded.events.length - 1]?.seq ?? 0;
   const entries = await durableStore.listTurnLedgerEntries(ctx.tenantId, turnId);
 
-  // 步骤 2：收口 COMPLETED 未落事件的账本
-  for (const entry of entries) {
-    if (entry.status !== 'COMPLETED' || entry.appliedAtEventSeq !== null) continue;
-    const resolvedResult = entry.resultJson
-      ? await durableStore.resolveSpilledPayload(ctx.tenantId, entry.resultJson)
-      : {};
-    const restoredEvt = buildEventFromCompletedLedger(entry, resolvedResult);
-    await durableStore.commitMilestone(ctx, {
-      sessionId,
-      threadId,
-      turnId,
-      runId,
-      fencingToken,
-      events: [restoredEvt],
-      ledgerMutations: [
-        {
-          entryId: entry.id as AgentLedgerEntryId,
-          status: 'COMPLETED',
-          bindAppliedToEventIndex: 0,
-        },
-      ],
-    });
-    appendProjectedEvent(loopMessages, restoredEvt);
-  }
-
-  // 步骤 3：处置 DISPATCHED 在途条目
+  // 步骤 2：消费已收到信号或已完成但 appliedAtEventSeq IS NULL 的账本条目
   let hasBlockingWaitOrReconcile = false;
   for (const entry of entries) {
-    if (entry.status !== 'DISPATCHED') continue;
-    const entryId = entry.id as AgentLedgerEntryId;
+    if (entry.appliedAtEventSeq !== null) continue;
+    if (entry.status !== 'COMPLETED' && entry.status !== 'FAILED') continue;
 
-    if (entry.entryKind === 'LLM_STEP') {
-      const lookup = await llmRecovery.lookupByIdempotencyKey(ctx.tenantId, entry.idempotencyKey);
-      if (lookup.state === 'SUCCEEDED') {
-        const evt = buildAssistantEventFromLlmPayload(lookup.responsePayload);
-        await durableStore.commitMilestone(ctx, {
-          sessionId,
-          threadId,
-          turnId,
-          runId,
-          fencingToken,
-          events: [evt],
-          ledgerMutations: [
-            {
-              entryId,
-              status: 'COMPLETED',
-              resultJson: lookup.responsePayload as unknown as Record<string, unknown>,
-              bindAppliedToEventIndex: 0,
-            },
-          ],
-        });
-        appendProjectedEvent(loopMessages, evt);
-      } else {
-        const staleHoldId = entry.billingHoldId ?? lookup.unsettledHoldId ?? null;
-        if (staleHoldId && llmRecovery.releaseStaleHold) {
-          await llmRecovery.releaseStaleHold(ctx, staleHoldId, 'LLM_STEP_CRASH_RECOVERY');
+    if (entry.entryKind === 'LLM_STEP' && entry.status === 'COMPLETED') {
+      const resolvedResult = entry.resultJson
+        ? await durableStore.resolveSpilledPayload(ctx.tenantId, entry.resultJson)
+        : {};
+      const restoredEvt = buildEventFromCompletedLlmLedger(resolvedResult);
+      await durableStore.commitMilestone(ctx, {
+        sessionId,
+        threadId,
+        turnId,
+        runId,
+        fencingToken,
+        events: [restoredEvt],
+        ledgerMutations: [
+          {
+            entryId: entry.id as AgentLedgerEntryId,
+            status: 'COMPLETED',
+            bindAppliedToEventIndex: 0,
+          },
+        ],
+      });
+      appendProjectedEvent(loopMessages, restoredEvt);
+      continue;
+    }
+
+    if (entry.waitKind || entry.entryKind === 'TOOL_CALL' || entry.entryKind === 'WAIT_SIGNAL') {
+      const applied = await applySignaledLedgerEntry(deps, entry, lastEventSeq, recoveredDynamicTools);
+      if (applied.kind === 'SUSPEND') {
+        hasBlockingWaitOrReconcile = true;
+        break;
+      }
+      if (applied.kind === 'TERMINATE') {
+        for (const evt of applied.events) appendProjectedEvent(loopMessages, evt);
+        return {
+          action: 'TERMINATE_TURN',
+          targetStatus: applied.targetStatus,
+          reason: 'SIGNAL_TERMINATED_TURN',
+          loopMessages,
+        };
+      }
+      for (const evt of applied.events) appendProjectedEvent(loopMessages, evt);
+    }
+  }
+
+  // 步骤 3：处置 DISPATCHED 在途条目（含人工 RETRY 放行重放）
+  if (!hasBlockingWaitOrReconcile) {
+    for (const entry of entries) {
+      if (entry.status !== 'DISPATCHED') continue;
+      const entryId = entry.id as AgentLedgerEntryId;
+
+      if (entry.entryKind === 'LLM_STEP') {
+        const lookup = await llmRecovery.lookupByIdempotencyKey(ctx.tenantId, entry.idempotencyKey);
+        if (lookup.state === 'SUCCEEDED') {
+          const evt = buildAssistantEventFromLlmPayload(lookup.responsePayload);
+          await durableStore.commitMilestone(ctx, {
+            sessionId,
+            threadId,
+            turnId,
+            runId,
+            fencingToken,
+            events: [evt],
+            ledgerMutations: [
+              {
+                entryId,
+                status: 'COMPLETED',
+                resultJson: lookup.responsePayload as unknown as Record<string, unknown>,
+                bindAppliedToEventIndex: 0,
+              },
+            ],
+          });
+          appendProjectedEvent(loopMessages, evt);
+        } else {
+          const staleHoldId = entry.billingHoldId ?? lookup.unsettledHoldId ?? null;
+          if (staleHoldId && llmRecovery.releaseStaleHold) {
+            await llmRecovery.releaseStaleHold(ctx, staleHoldId, 'LLM_STEP_CRASH_RECOVERY');
+          }
+          await durableStore.commitMilestone(ctx, {
+            sessionId,
+            threadId,
+            turnId,
+            runId,
+            fencingToken,
+            events: [],
+            ledgerMutations: [{ entryId, status: 'FAILED', resultJson: { recoveredFromCrash: true } }],
+          });
         }
+        continue;
+      }
+
+      if (entry.entryKind === 'DELEGATION') {
+        const childExists = await durableStore.hasChildThreadForDelegation(ctx.tenantId, entry.id);
         await durableStore.commitMilestone(ctx, {
           sessionId,
           threadId,
@@ -369,34 +454,20 @@ export async function runDeterministicTurnRecovery(deps: TurnRecoveryDeps): Prom
           runId,
           fencingToken,
           events: [],
-          ledgerMutations: [{ entryId, status: 'FAILED', resultJson: { recoveredFromCrash: true } }],
+          ledgerMutations: [{ entryId, status: childExists ? 'WAITING' : 'FAILED' }],
         });
+        if (childExists) hasBlockingWaitOrReconcile = true;
+        continue;
       }
-      continue;
-    }
 
-    if (entry.entryKind === 'DELEGATION') {
-      const childExists = await durableStore.hasChildThreadForDelegation(ctx.tenantId, entry.id);
-      await durableStore.commitMilestone(ctx, {
-        sessionId,
-        threadId,
-        turnId,
-        runId,
-        fencingToken,
-        events: [],
-        ledgerMutations: [{ entryId, status: childExists ? 'WAITING' : 'FAILED' }],
-      });
-      if (childExists) hasBlockingWaitOrReconcile = true;
-      continue;
-    }
-
-    if (entry.entryKind === 'TOOL_CALL') {
-      const policy = entry.recoveryPolicy ?? 'MANUAL_RECONCILE';
-      const resolved = await recoverDispatchedToolCall(deps, entry, policy);
-      if (resolved.kind === 'APPLIED') {
-        appendProjectedEvent(loopMessages, resolved.toolResultEvent);
-      } else {
-        hasBlockingWaitOrReconcile = true;
+      if (entry.entryKind === 'TOOL_CALL') {
+        const policy = entry.recoveryPolicy ?? 'MANUAL_RECONCILE';
+        const resolved = await recoverDispatchedToolCall(deps, entry, policy, recoveredDynamicTools);
+        if (resolved.kind === 'APPLIED') {
+          appendProjectedEvent(loopMessages, resolved.toolResultEvent);
+        } else {
+          hasBlockingWaitOrReconcile = true;
+        }
       }
     }
   }
@@ -426,7 +497,7 @@ export async function runDeterministicTurnRecovery(deps: TurnRecoveryDeps): Prom
     };
   }
 
-  // 步骤 4.5（P0-2 尾部协议收敛）：同一步 LLM_STEP 与派生 TOOL_CALL 共享 step_seq
+  // 步骤 4.5（P0-2 尾部协议收敛）：保留并行只读工具结果并闭合剩余未执行工具
   const latestCompletedLlm = latestEntries
     .filter((e) => e.entryKind === 'LLM_STEP' && e.status === 'COMPLETED' && e.appliedAtEventSeq !== null)
     .sort((a, b) => b.stepSeq - a.stepSeq)[0];
@@ -441,6 +512,7 @@ export async function runDeterministicTurnRecovery(deps: TurnRecoveryDeps): Prom
         action: 'ALREADY_COMPLETED',
         finalPlainText: extractPlainTextFromLlmResult(resolvedLlmResult),
         loopMessages,
+        recoveredDynamicTools,
       };
     }
 
@@ -457,11 +529,13 @@ export async function runDeterministicTurnRecovery(deps: TurnRecoveryDeps): Prom
     );
     const pendingToolCalls = plannedToolCalls.filter((tc) => !appliedToolCallIds.has(tc.toolCallId));
     if (pendingToolCalls.length > 0) {
+      await preloadDynamicToolsForPendingCalls(deps, latestEntries, pendingToolCalls, recoveredDynamicTools);
       return {
         action: 'RESUME_PENDING_TOOLS',
         stepSeq: latestCompletedLlm.stepSeq,
         pendingToolCalls,
         loopMessages,
+        recoveredDynamicTools,
       };
     }
   }
@@ -471,5 +545,10 @@ export async function runDeterministicTurnRecovery(deps: TurnRecoveryDeps): Prom
     .filter((e) => e.status === 'COMPLETED' && e.appliedAtEventSeq !== null)
     .reduce((max, e) => Math.max(max, e.stepSeq), 0);
 
-  return { action: 'RESUME_LOOP', resumeFromStepSeq: maxCompletedStep + 1, loopMessages };
+  return {
+    action: 'RESUME_LOOP',
+    resumeFromStepSeq: maxCompletedStep + 1,
+    loopMessages,
+    recoveredDynamicTools,
+  };
 }

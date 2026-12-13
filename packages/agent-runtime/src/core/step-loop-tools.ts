@@ -1,15 +1,19 @@
 import { createHash } from 'node:crypto';
 import {
   IdFactory,
+  SignalKeys,
+  WAIT_DEFAULT_DEADLINE_MS,
   type AgentAbortTiming,
   type AgentLedgerEntryId,
   type AgentThreadId,
   type AgentTurnEndReason,
   type AgentTurnId,
   type HitlLevel,
+  type ToolRecoveryPolicy,
+  type WaitKind,
 } from '@lingshu/shared';
 import type { CapabilityProviderPort } from '../ports/extension-ports.js';
-import type { DurableCommitPort } from './durable-types.js';
+import type { DurableCommitPort, NewDurableEvent } from './durable-types.js';
 import { resolveScopeAbortReason } from './engine-helpers.js';
 import type { DryRunInterceptRecord } from './hitl-types.js';
 import type { HarnessGuardTracker } from './guard.js';
@@ -156,55 +160,82 @@ export async function executeToolCallsBatch(deps: ExecuteToolCallsBatchDeps): Pr
   }
   const orderedCalls = [...l1Calls, ...hitlCandidates];
 
-  const closeDeferredCalls = (
-    deferredCalls: readonly CoreToolCall[],
-    reason: 'HITL' | 'AUTH',
-    refId: string,
-  ) => {
-    for (const deferred of deferredCalls) {
-      deps.pushEvent(
-        'tool/result',
-        {
-          toolCallId: deferred.toolCallId,
-          toolName: deferred.toolName,
-          ok: true,
-          output: JSON.stringify(
-            reason === 'HITL'
-              ? {
-                  status: 'DEFERRED_BY_HITL',
-                  blockedByApprovalId: refId,
-                  message: '因前序高风险操作待审批，本步剩余写操作已延后',
-                }
-              : {
-                  status: 'DEFERRED_BY_AUTH',
-                  blockedByAuthRequestId: refId,
-                  message: '因前序连接器工具待完成授权，本步剩余工具已延后',
-                },
-          ),
-        },
-        { surfaceOp: 'append' },
-      );
-    }
+  /** 构建工具动态连接器元信息（供跨 Worker 恢复期预加载动态工具） */
+  const extractDynamicConnectorEvidence = (toolName: string): Record<string, unknown> | undefined => {
+    const dynSpec = pluginCtx.runToolSession.get(toolName);
+    if (!dynSpec?.connectorId) return undefined;
+    return {
+      connectorId: dynSpec.connectorId,
+      rawToolName: dynSpec.rawToolName ?? dynSpec.name,
+      ...(dynSpec.dynamicGovernance?.authScope === 'USER_PERSONAL' ? { personalOnly: true } : {}),
+    };
   };
 
-  const commitPendingSuspendEvents = async (startIdx: number) => {
+  /** 统一挂起落账辅助：严禁写假 tool/result，不调用 closeDeferredCalls（FR-02 / D4） */
+  const suspendToolWaitAndCommit = async (suspendInput: {
+    readonly stepSeq: number;
+    readonly tc: CoreToolCall;
+    readonly entryId?: AgentLedgerEntryId;
+    readonly waitKind: WaitKind;
+    readonly signalKey: string;
+    readonly deadlineAt: Date;
+    readonly billingHoldId?: string | null;
+    readonly recoveryPolicy?: ToolRecoveryPolicy;
+    readonly inputHash?: string | null;
+    readonly inputJson: Record<string, unknown>;
+    readonly evidenceRefsJson?: Record<string, unknown> | null;
+    readonly alreadyDispatched: boolean;
+    readonly extraEventsStartIdx: number;
+  }) => {
     const durableCtx = deps.durableCtx;
-    if (!durableCtx) return;
-    const added = pluginCtx.events.slice(startIdx).map((evt) => ({
+    if (!durableCtx || !suspendInput.entryId) return;
+    const extraEvents: NewDurableEvent[] = pluginCtx.events.slice(suspendInput.extraEventsStartIdx).map((evt) => ({
       type: evt.type,
       payload: evt.data,
       ...(evt.ignorable ? { ignorable: true } : {}),
       ...(evt.surfaceOp ? { surfaceOp: evt.surfaceOp } : {}),
     }));
-    if (added.length === 0) return;
+    const idemKey = `turn:${durableCtx.turnId}:tool:step:${suspendInput.stepSeq}:${suspendInput.tc.toolCallId}`;
     await durableCtx.durableStore.commitMilestone(scope.tenantContext, {
       sessionId: input.sessionId,
       threadId: durableCtx.threadId,
       turnId: durableCtx.turnId,
       runId: input.runId,
       fencingToken: durableCtx.fencingToken,
-      events: added,
-      ledgerMutations: [],
+      events: extraEvents,
+      ledgerMutations: [
+        suspendInput.alreadyDispatched
+          ? {
+              entryId: suspendInput.entryId,
+              status: 'WAITING',
+              waitKind: suspendInput.waitKind,
+              signalKey: suspendInput.signalKey,
+              deadlineAt: suspendInput.deadlineAt,
+              ...(suspendInput.billingHoldId !== undefined ? { billingHoldId: suspendInput.billingHoldId } : {}),
+              ...(suspendInput.evidenceRefsJson !== undefined
+                ? { evidenceRefsJson: suspendInput.evidenceRefsJson }
+                : {}),
+            }
+          : {
+              entryId: suspendInput.entryId,
+              create: {
+                stepSeq: suspendInput.stepSeq,
+                entryKind: 'TOOL_CALL',
+                idempotencyKey: idemKey,
+                status: 'WAITING',
+                recoveryPolicy: suspendInput.recoveryPolicy ?? null,
+                billingHoldId: suspendInput.billingHoldId ?? null,
+                toolCallId: suspendInput.tc.toolCallId,
+                toolName: suspendInput.tc.toolName,
+                waitKind: suspendInput.waitKind,
+                signalKey: suspendInput.signalKey,
+                deadlineAt: suspendInput.deadlineAt,
+                inputHash: suspendInput.inputHash ?? null,
+                inputJson: suspendInput.inputJson,
+                evidenceRefsJson: suspendInput.evidenceRefsJson ?? null,
+              },
+            },
+      ],
     });
   };
 
@@ -215,36 +246,47 @@ export async function executeToolCallsBatch(deps: ExecuteToolCallsBatchDeps): Pr
     const loopStop = guard.checkAndRecordToolCall(tc.toolName, tc.args);
     if (loopStop) return { circuitBroken: loopStop, abortTiming: null };
 
+    const durableCtx = deps.durableCtx;
+    const effectiveStepSeq = deps.stepSeq ?? guard.summary().stepCount;
+    const toolExecutionId: AgentLedgerEntryId | undefined = durableCtx ? IdFactory.agentLedgerEntry() : undefined;
+    const toolArgsObj =
+      tc.args && typeof tc.args === 'object' && !Array.isArray(tc.args)
+        ? (tc.args as Record<string, unknown>)
+        : { raw: tc.args };
+    const toolInputHash = durableCtx
+      ? createHash('sha256').update(JSON.stringify(toolArgsObj)).digest('hex').slice(0, 32)
+      : undefined;
+    const dynEvidence = extractDynamicConnectorEvidence(tc.toolName);
+
     const pluginDecision = await plugins.runBeforeTool(pluginCtx, tc);
     if (pluginDecision?.decision === 'SUSPEND_HITL') {
       const suspendStartIdx = pluginCtx.events.length;
       counters.hitlApprovalId = pluginDecision.approvalId;
       if (pluginDecision.a2uiCard) await sink.emitA2ui(pluginDecision.a2uiCard);
       deps.pushEvent(
-        'tool/result',
-        {
-          toolCallId: tc.toolCallId,
-          toolName: tc.toolName,
-          ok: true,
-          output: JSON.stringify({
-            status: 'PENDING_HITL_APPROVAL',
-            approvalId: pluginDecision.approvalId,
-            message: pluginDecision.summary ?? '该操作已提交人工审批，等待确认后执行',
-          }),
-        },
-        { surfaceOp: 'append' },
-      );
-      closeDeferredCalls(orderedCalls.slice(idx + 1), 'HITL', pluginDecision.approvalId);
-      deps.pushEvent(
         'plugin:lingshu/hitl-suspended',
         {
           approvalId: pluginDecision.approvalId,
+          toolCallId: tc.toolCallId,
           toolName: tc.toolName,
           ...(pluginDecision.a2uiCard ? { a2uiCard: pluginDecision.a2uiCard } : {}),
         },
         { ignorable: true },
       );
-      await commitPendingSuspendEvents(suspendStartIdx);
+      await suspendToolWaitAndCommit({
+        stepSeq: effectiveStepSeq,
+        tc,
+        entryId: toolExecutionId,
+        waitKind: 'HITL_APPROVAL',
+        signalKey: SignalKeys.hitl(pluginDecision.approvalId),
+        deadlineAt: new Date(Date.now() + WAIT_DEFAULT_DEADLINE_MS.HITL_APPROVAL),
+        recoveryPolicy: deps.toolPlane.getRecoveryPolicy(tc.toolName, pluginCtx.runToolSession),
+        inputHash: toolInputHash ?? null,
+        inputJson: toolArgsObj,
+        evidenceRefsJson: dynEvidence ?? null,
+        alreadyDispatched: false,
+        extraEventsStartIdx: suspendStartIdx,
+      });
       await sink.emitStepUpdate({
         step: `tool_${tc.toolName}`,
         status: 'done',
@@ -261,17 +303,7 @@ export async function executeToolCallsBatch(deps: ExecuteToolCallsBatchDeps): Pr
     });
 
     const remainingRunCredits = Math.max(0, scope.policy.maxRunCredits - guard.summary().consumedCredits);
-    const durableCtx = deps.durableCtx;
-    const effectiveStepSeq = deps.stepSeq ?? guard.summary().stepCount;
-    const toolExecutionId: AgentLedgerEntryId | undefined = durableCtx ? IdFactory.agentLedgerEntry() : undefined;
     let toolLedgerDispatched = false;
-    const toolArgsObj =
-      tc.args && typeof tc.args === 'object' && !Array.isArray(tc.args)
-        ? (tc.args as Record<string, unknown>)
-        : { raw: tc.args };
-    const toolInputHash = durableCtx
-      ? createHash('sha256').update(JSON.stringify(toolArgsObj)).digest('hex').slice(0, 32)
-      : undefined;
 
     const outcome =
       pluginDecision?.decision === 'DENY'
@@ -291,6 +323,7 @@ export async function executeToolCallsBatch(deps: ExecuteToolCallsBatchDeps): Pr
             ctx: scope.tenantContext,
             sessionId: input.sessionId,
             runId: input.runId,
+            turnId: durableCtx?.turnId,
             agentCode: pluginCtx.agentCode,
             toolCallId: tc.toolCallId,
             toolName: tc.toolName,
@@ -333,6 +366,7 @@ export async function executeToolCallsBatch(deps: ExecuteToolCallsBatchDeps): Pr
                             toolName: tc.toolName,
                             inputHash: toolInputHash ?? null,
                             inputJson: toolArgsObj,
+                            evidenceRefsJson: dynEvidence ?? null,
                           },
                         },
                       ],
@@ -356,30 +390,29 @@ export async function executeToolCallsBatch(deps: ExecuteToolCallsBatchDeps): Pr
       counters.authRequestId = outcome.suspendedAuth.authRequestId;
       await sink.emitA2ui(outcome.suspendedAuth.a2uiCard);
       deps.pushEvent(
-        'tool/result',
-        {
-          toolCallId: tc.toolCallId,
-          toolName: tc.toolName,
-          ok: true,
-          output: JSON.stringify({
-            status: 'PENDING_CONNECTOR_AUTH',
-            authRequestId: outcome.suspendedAuth.authRequestId,
-            message: outcome.suspendedAuth.summary,
-          }),
-        },
-        { surfaceOp: 'append' },
-      );
-      closeDeferredCalls(orderedCalls.slice(idx + 1), 'AUTH', outcome.suspendedAuth.authRequestId);
-      deps.pushEvent(
         'plugin:lingshu/auth-suspended',
         {
           authRequestId: outcome.suspendedAuth.authRequestId,
+          toolCallId: tc.toolCallId,
           toolName: tc.toolName,
           a2uiCard: outcome.suspendedAuth.a2uiCard,
         },
         { ignorable: true },
       );
-      await commitPendingSuspendEvents(suspendStartIdx);
+      await suspendToolWaitAndCommit({
+        stepSeq: effectiveStepSeq,
+        tc,
+        entryId: toolExecutionId,
+        waitKind: 'OAUTH_AUTH',
+        signalKey: SignalKeys.auth(outcome.suspendedAuth.authRequestId),
+        deadlineAt: new Date(Date.now() + WAIT_DEFAULT_DEADLINE_MS.OAUTH_AUTH),
+        recoveryPolicy: deps.toolPlane.getRecoveryPolicy(tc.toolName, pluginCtx.runToolSession),
+        inputHash: toolInputHash ?? null,
+        inputJson: toolArgsObj,
+        evidenceRefsJson: dynEvidence ?? null,
+        alreadyDispatched: toolLedgerDispatched,
+        extraEventsStartIdx: suspendStartIdx,
+      });
       await sink.emitStepUpdate({ step: `tool_${tc.toolName}`, status: 'done', summary: '等待连接器授权确认' });
       return { circuitBroken: 'AUTH_SUSPENDED', abortTiming: null };
     }
@@ -389,32 +422,85 @@ export async function executeToolCallsBatch(deps: ExecuteToolCallsBatchDeps): Pr
       counters.hitlApprovalId = outcome.suspendedHitl.approvalId;
       if (outcome.suspendedHitl.a2uiCard) await sink.emitA2ui(outcome.suspendedHitl.a2uiCard);
       deps.pushEvent(
-        'tool/result',
-        {
-          toolCallId: tc.toolCallId,
-          toolName: tc.toolName,
-          ok: true,
-          output: JSON.stringify({
-            status: 'PENDING_HITL_APPROVAL',
-            approvalId: outcome.suspendedHitl.approvalId,
-            message: outcome.suspendedHitl.summary ?? '该操作已提交人工审批，等待确认后执行',
-          }),
-        },
-        { surfaceOp: 'append' },
-      );
-      closeDeferredCalls(orderedCalls.slice(idx + 1), 'HITL', outcome.suspendedHitl.approvalId);
-      deps.pushEvent(
         'plugin:lingshu/hitl-suspended',
         {
           approvalId: outcome.suspendedHitl.approvalId,
+          toolCallId: tc.toolCallId,
           toolName: tc.toolName,
           ...(outcome.suspendedHitl.a2uiCard ? { a2uiCard: outcome.suspendedHitl.a2uiCard } : {}),
         },
         { ignorable: true },
       );
-      await commitPendingSuspendEvents(suspendStartIdx);
+      await suspendToolWaitAndCommit({
+        stepSeq: effectiveStepSeq,
+        tc,
+        entryId: toolExecutionId,
+        waitKind: 'HITL_APPROVAL',
+        signalKey: SignalKeys.hitl(outcome.suspendedHitl.approvalId),
+        deadlineAt: new Date(Date.now() + WAIT_DEFAULT_DEADLINE_MS.HITL_APPROVAL),
+        recoveryPolicy: deps.toolPlane.getRecoveryPolicy(tc.toolName, pluginCtx.runToolSession),
+        inputHash: toolInputHash ?? null,
+        inputJson: toolArgsObj,
+        evidenceRefsJson: dynEvidence ?? null,
+        alreadyDispatched: toolLedgerDispatched,
+        extraEventsStartIdx: suspendStartIdx,
+      });
       await sink.emitStepUpdate({ step: `tool_${tc.toolName}`, status: 'done', summary: '等待人工审批确认' });
       return { circuitBroken: 'HITL_SUSPENDED', abortTiming: null };
+    }
+
+    if (outcome.asyncDispatched && toolExecutionId) {
+      const suspendStartIdx = pluginCtx.events.length;
+      const timeoutMs =
+        outcome.asyncDispatched.timeoutMs ??
+        deps.toolPlane.getDefaultTimeoutMs(tc.toolName, pluginCtx.runToolSession) ??
+        WAIT_DEFAULT_DEADLINE_MS.ASYNC_TOOL_HANDS;
+      const mergedEvidence: Record<string, unknown> = {
+        ...(dynEvidence ?? {}),
+        ...(outcome.asyncDispatched.evidenceRefs ?? {}),
+        ...(outcome.asyncDispatched.externalJobId ? { externalJobId: outcome.asyncDispatched.externalJobId } : {}),
+      };
+      await suspendToolWaitAndCommit({
+        stepSeq: effectiveStepSeq,
+        tc,
+        entryId: toolExecutionId,
+        waitKind: 'ASYNC_TOOL_HANDS',
+        signalKey: SignalKeys.exec(toolExecutionId),
+        deadlineAt: new Date(Date.now() + timeoutMs),
+        billingHoldId: outcome.asyncDispatched.billingHoldId,
+        recoveryPolicy: deps.toolPlane.getRecoveryPolicy(tc.toolName, pluginCtx.runToolSession),
+        inputHash: toolInputHash ?? null,
+        inputJson: toolArgsObj,
+        evidenceRefsJson: Object.keys(mergedEvidence).length > 0 ? mergedEvidence : null,
+        alreadyDispatched: toolLedgerDispatched,
+        extraEventsStartIdx: suspendStartIdx,
+      });
+      await sink.emitStepUpdate({ step: `tool_${tc.toolName}`, status: 'done', summary: '已派发异步执行，等待回执' });
+      return { circuitBroken: 'ASYNC_DISPATCHED', abortTiming: null };
+    }
+
+    if (outcome.timerScheduled && toolExecutionId) {
+      const suspendStartIdx = pluginCtx.events.length;
+      await suspendToolWaitAndCommit({
+        stepSeq: effectiveStepSeq,
+        tc,
+        entryId: toolExecutionId,
+        waitKind: 'TIMER',
+        signalKey: SignalKeys.timer(toolExecutionId),
+        deadlineAt: new Date(outcome.timerScheduled.scheduledWakeAtIso),
+        recoveryPolicy: deps.toolPlane.getRecoveryPolicy(tc.toolName, pluginCtx.runToolSession),
+        inputHash: toolInputHash ?? null,
+        inputJson: toolArgsObj,
+        evidenceRefsJson: dynEvidence ?? null,
+        alreadyDispatched: toolLedgerDispatched,
+        extraEventsStartIdx: suspendStartIdx,
+      });
+      await sink.emitStepUpdate({
+        step: `tool_${tc.toolName}`,
+        status: 'done',
+        summary: outcome.timerScheduled.summary ?? '已设置定时唤醒',
+      });
+      return { circuitBroken: 'TIMER_SCHEDULED', abortTiming: null };
     }
 
     if (outcome.quotaBlocked?.a2uiCard) {

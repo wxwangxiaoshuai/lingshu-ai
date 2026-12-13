@@ -11,7 +11,7 @@ export * from './core/compaction.js';
 export * from './core/session-format.js';
 export * from './core/tool-plane.js';
 export * from './core/turn-recovery.js';
-export * from './core/resume-handler.js';
+export * from './core/turn-recovery-signals.js';
 export * from './core/step-loop.js';
 export * from './core/engine.js';
 
@@ -37,6 +37,9 @@ export * from './adapters/circuit-breaker.plugin.js';
 export * from './adapters/session-replay.js';
 export * from './adapters/fork-sandbox.js';
 export * from './adapters/executor-facade.js';
+export * from './adapters/desktop-hands.adapter.js';
+export * from './adapters/model-async-hands.adapter.js';
 
 // 4. 标准扩展挂点
 export * from './ports/extension-ports.js';
+export * from './ports/hands-dispatch.port.js';

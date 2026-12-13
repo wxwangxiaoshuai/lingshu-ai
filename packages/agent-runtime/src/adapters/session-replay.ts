@@ -87,7 +87,7 @@ export interface SessionReplayTimeline {
   readonly approvals: readonly {
     readonly id: string;
     readonly runId: string;
-    readonly resumeRunId: string | null;
+    readonly turnId: string | null;
     readonly actionType: string;
     readonly toolName: string;
     readonly level: string;
@@ -211,7 +211,7 @@ export function createSessionReplayQueryAdapter(deps: {
         approvals: snap.approvals.map((a) => ({
           id: a.id,
           runId: a.runId,
-          resumeRunId: a.resumeRunId,
+          turnId: a.turnId,
           actionType: a.actionType,
           toolName: a.toolName,
           level: a.level,

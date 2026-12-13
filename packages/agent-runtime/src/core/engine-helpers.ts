@@ -59,7 +59,15 @@ export function resolveRunTerminalAppError(
   turnEndReason: AgentTurnEndReason,
   existing?: AppError,
 ): AppError | undefined {
-  if (turnEndReason === 'COMPLETED' || turnEndReason === 'USER_ABORTED' || turnEndReason === 'HITL_SUSPENDED') {
+  if (
+    turnEndReason === 'COMPLETED' ||
+    turnEndReason === 'USER_ABORTED' ||
+    turnEndReason === 'HITL_SUSPENDED' ||
+    turnEndReason === 'AUTH_SUSPENDED' ||
+    turnEndReason === 'TURN_PAUSED' ||
+    turnEndReason === 'ASYNC_DISPATCHED' ||
+    turnEndReason === 'TIMER_SCHEDULED'
+  ) {
     return undefined;
   }
   if (existing) return existing;

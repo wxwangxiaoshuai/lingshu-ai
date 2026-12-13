@@ -5,6 +5,7 @@ import {
   type AgentSessionVisibility,
   type AgentSpawnSource,
   type AgentTurnEndReason,
+  type AgentTurnId,
   type ConnectorAuthScope,
   type ConnectorOwnerScope,
   type FileId,
@@ -91,6 +92,7 @@ export interface HitlEvaluateInput {
   readonly ctx: TenantContext;
   readonly sessionId: SessionId;
   readonly runId: AgentRunId;
+  readonly turnId?: AgentTurnId;
   readonly agentCode: string;
   readonly toolCallId: string;
   readonly toolName: string;
@@ -190,6 +192,7 @@ export interface ToolAuthGatePort {
     readonly ctx: TenantContext;
     readonly sessionId: SessionId;
     readonly runId: AgentRunId;
+    readonly turnId?: AgentTurnId;
     readonly agentCode: string;
     readonly connectorId: string;
     readonly toolCallId: string;
@@ -204,6 +207,7 @@ export interface ToolAuthGatePort {
     readonly ctx: TenantContext;
     readonly sessionId: SessionId;
     readonly runId: AgentRunId;
+    readonly turnId?: AgentTurnId;
     readonly agentCode: string;
     readonly connectorId: string;
     readonly toolCallId: string;

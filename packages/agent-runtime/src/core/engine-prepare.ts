@@ -1,4 +1,11 @@
-import type { AgentAbortTiming, AgentTurnEndReason, Logger } from '@lingshu/shared';
+import {
+  IdFactory,
+  SignalKeys,
+  WAIT_DEFAULT_DEADLINE_MS,
+  type AgentAbortTiming,
+  type AgentTurnEndReason,
+  type Logger,
+} from '@lingshu/shared';
 import {
   DEFAULT_PLATFORM_BASELINE_PROMPT,
   type CapabilityProviderPort,
@@ -15,9 +22,9 @@ import {
   formatTenantProfileLayer3,
 } from './engine-helpers.js';
 import type { HarnessGuardTracker } from './guard.js';
+import type { TempHireGatePort } from './hitl-types.js';
 import type { AgentPluginPipeline, RunPluginContext } from './plugin.js';
 import { projectHistoryWithSeqs } from './session-format.js';
-import { prepareResumeTurn, type ResumeEarlySuspend } from './resume-handler.js';
 import { mountDynamicToolsIntoRun, type DurableStepContext } from './step-loop-tools.js';
 import type { CoreToolPlane } from './tool-plane.js';
 import type { StepLoopCounters } from './step-loop.js';
@@ -27,7 +34,107 @@ import type {
   LingshuSessionEvent,
   LlmStreamPort,
   RunMetricsRecorderPort,
+  StreamSinkPort,
 } from './types.js';
+
+export type PushSessionEventFn = (
+  type: LingshuSessionEvent['type'],
+  data: Record<string, unknown>,
+  extra?: { readonly ignorable?: true; readonly surfaceOp?: LingshuSessionEvent['surfaceOp'] },
+) => void;
+
+/**
+ * LITE 套餐单会话临时雇佣入口门禁（D3 / FR-01）：
+ * 挂起时在 Durable 模式下落 stepSeq=0 的 WAIT_SIGNAL(HITL_APPROVAL) 账本与卡片事件，零孤立 tool/result。
+ */
+export async function evaluateTempHireEntryGate(deps: {
+  readonly tempHireGate?: TempHireGatePort;
+  readonly input: ExecuteAgentRunInput;
+  readonly agentCode: string;
+  readonly durableCtx?: DurableStepContext;
+  readonly sink: StreamSinkPort;
+  readonly pushEvent: PushSessionEventFn;
+}): Promise<{ readonly suspendedApprovalId: string } | null> {
+  if (!deps.tempHireGate || deps.input.dryRun || deps.input.preRecoveredOutcome) {
+    return null;
+  }
+  const decision = await deps.tempHireGate.evaluateBeforeRun({
+    ctx: deps.input.ctx,
+    sessionId: deps.input.sessionId,
+    runId: deps.input.runId,
+    turnId: deps.durableCtx?.turnId,
+    agentCode: deps.agentCode,
+    userText: deps.input.userText,
+    fileIds: deps.input.fileIds,
+  });
+  if (decision.decision !== 'SUSPEND_HITL') {
+    return null;
+  }
+
+  await deps.sink.emitA2ui(decision.a2uiCard);
+  const hitlPayload: Record<string, unknown> = {
+    approvalId: decision.approvalId,
+    actionType: 'agent.temp_hire',
+    toolName: 'agent.temp_hire',
+    a2uiCard: decision.a2uiCard,
+  };
+  deps.pushEvent('plugin:lingshu/hitl-suspended', hitlPayload, { ignorable: true });
+
+  if (deps.durableCtx) {
+    const entryId = IdFactory.agentLedgerEntry();
+    await deps.durableCtx.durableStore.commitMilestone(deps.input.ctx, {
+      sessionId: deps.input.sessionId,
+      threadId: deps.durableCtx.threadId,
+      turnId: deps.durableCtx.turnId,
+      runId: deps.input.runId,
+      fencingToken: deps.durableCtx.fencingToken,
+      events: [{ type: 'plugin:lingshu/hitl-suspended', payload: hitlPayload, ignorable: true }],
+      ledgerMutations: [
+        {
+          entryId,
+          create: {
+            stepSeq: 0,
+            entryKind: 'WAIT_SIGNAL',
+            idempotencyKey: `turn:${deps.durableCtx.turnId}:temp_hire:${decision.approvalId}`,
+            status: 'WAITING',
+            waitKind: 'HITL_APPROVAL',
+            signalKey: SignalKeys.hitl(decision.approvalId),
+            deadlineAt: new Date(Date.now() + WAIT_DEFAULT_DEADLINE_MS.HITL_APPROVAL),
+            toolCallId: null,
+            toolName: 'agent.temp_hire',
+          },
+        },
+      ],
+    });
+  }
+
+  await deps.sink.emitStepUpdate({
+    step: 'temp_hire_confirm',
+    status: 'done',
+    summary: decision.summary,
+  });
+  return { suspendedApprovalId: decision.approvalId };
+}
+
+/** 构造临时雇佣挂起终态结果 */
+export function buildTempHireSuspendResult(
+  input: ExecuteAgentRunInput,
+  approvalId: string,
+) {
+  return {
+    runId: input.runId,
+    sessionId: input.sessionId,
+    status: 'COMPLETED' as const,
+    turnEndReason: 'HITL_SUSPENDED' as const,
+    abortTiming: null,
+    finalText: '' as const,
+    consumedCredits: 0,
+    stepCount: 0,
+    stablePrefixHash: '',
+    errorCode: null,
+    hitlApprovalId: approvalId,
+  };
+}
 
 /** H-01 & H-13：在写入 user/message 前执行宏观压缩，归因消耗，再完成 5 层上下文装配 */
 export async function prepareRunContext(deps: {
@@ -56,7 +163,6 @@ export async function prepareRunContext(deps: {
 }): Promise<{
   readonly turnStartIndex: number;
   readonly stablePrefixHash: string;
-  readonly earlySuspend?: ResumeEarlySuspend;
 }> {
   const { pluginCtx, preset, guard, counters, pushEvent } = deps;
   const { input, scope, agentCode } = pluginCtx;
@@ -106,72 +212,54 @@ export async function prepareRunContext(deps: {
     }
   }
 
-  let effectiveUserText: string;
-  let effectiveFileIds = input.fileIds ?? [];
-  if (input.resumeContext || input.authResumeContext) {
-    const resumed = await prepareResumeTurn({
-      pluginCtx,
-      input,
-      toolPlane: deps.toolPlane,
-      capabilityProvider: deps.capabilityProvider,
-      guard,
-      signal: scope.signal,
-      pushEvent,
-    });
-    if (resumed.earlySuspend) {
-      return { turnStartIndex, stablePrefixHash: '', earlySuspend: resumed.earlySuspend };
-    }
-    effectiveUserText = resumed.effectiveUserText;
-    effectiveFileIds = resumed.effectiveFileIds;
-  } else {
-    const selectedSkillCodes = input.selectedSkillCodes?.filter(Boolean) ?? [];
-    const userMessagePayload: Record<string, unknown> = {
-      text: input.userText,
-      ...(effectiveFileIds.length > 0 ? { fileIds: effectiveFileIds } : {}),
-      ...(selectedSkillCodes.length > 0 ? { selectedSkillCodes } : {}),
-    };
-    if (!alreadyHasUserMessage) {
-      pushEvent('user/message', userMessagePayload, { surfaceOp: 'append' });
-      if (deps.durableCtx) {
-        const initEvents: Array<{
-          readonly type: LingshuSessionEvent['type'];
-          readonly payload: Record<string, unknown>;
-          readonly surfaceOp?: LingshuSessionEvent['surfaceOp'];
-        }> = [];
-        if (compacted.compacted && compacted.summaryText && compacted.coveredUntilSeq !== undefined) {
-          initEvents.push({
-            type: 'compaction/summary',
-            payload: { summary: compacted.summaryText, coveredUntilSeq: compacted.coveredUntilSeq },
-            surfaceOp: { op: 'replace', startSeq: compacted.startSeq ?? 0, endSeq: compacted.coveredUntilSeq },
-          });
-        }
-        initEvents.push(
-          { type: 'turn/start', payload: { runId: input.runId, agentCode, thinkingMode: scope.policy.thinkingMode } },
-          { type: 'user/message', payload: userMessagePayload, surfaceOp: 'append' },
-        );
-        await deps.durableCtx.durableStore.commitMilestone(input.ctx, {
-          sessionId: input.sessionId,
-          threadId: deps.durableCtx.threadId,
-          turnId: deps.durableCtx.turnId,
-          runId: input.runId,
-          fencingToken: deps.durableCtx.fencingToken,
-          events: initEvents,
-          ledgerMutations: [],
+  const effectiveFileIds = input.fileIds ?? [];
+  const selectedSkillCodes = input.selectedSkillCodes?.filter(Boolean) ?? [];
+  const userMessagePayload: Record<string, unknown> = {
+    text: input.userText,
+    ...(effectiveFileIds.length > 0 ? { fileIds: effectiveFileIds } : {}),
+    ...(selectedSkillCodes.length > 0 ? { selectedSkillCodes } : {}),
+  };
+  if (!alreadyHasUserMessage) {
+    pushEvent('user/message', userMessagePayload, { surfaceOp: 'append' });
+    if (deps.durableCtx) {
+      const initEvents: Array<{
+        readonly type: LingshuSessionEvent['type'];
+        readonly payload: Record<string, unknown>;
+        readonly surfaceOp?: LingshuSessionEvent['surfaceOp'];
+      }> = [];
+      if (compacted.compacted && compacted.summaryText && compacted.coveredUntilSeq !== undefined) {
+        initEvents.push({
+          type: 'compaction/summary',
+          payload: { summary: compacted.summaryText, coveredUntilSeq: compacted.coveredUntilSeq },
+          surfaceOp: { op: 'replace', startSeq: compacted.startSeq ?? 0, endSeq: compacted.coveredUntilSeq },
         });
       }
+      initEvents.push(
+        { type: 'turn/start', payload: { runId: input.runId, agentCode, thinkingMode: scope.policy.thinkingMode } },
+        { type: 'user/message', payload: userMessagePayload, surfaceOp: 'append' },
+      );
+      await deps.durableCtx.durableStore.commitMilestone(input.ctx, {
+        sessionId: input.sessionId,
+        threadId: deps.durableCtx.threadId,
+        turnId: deps.durableCtx.turnId,
+        runId: input.runId,
+        fencingToken: deps.durableCtx.fencingToken,
+        events: initEvents,
+        ledgerMutations: [],
+      });
     }
-    const actionContext = input.a2uiAction
-      ? `\n\n[受控卡片动作回传]\nactionName=${input.a2uiAction.actionName}\nsurfaceId=${input.a2uiAction.surfaceId}\ncomponentId=${input.a2uiAction.componentId}${
-          input.a2uiAction.targetRefId ? `\ntargetRefId=${input.a2uiAction.targetRefId}` : ''
-        }${
-          input.a2uiAction.formValues ? `\nformValues=${JSON.stringify(input.a2uiAction.formValues)}` : ''
-        }`
-      : '';
-    const baseText = `${input.userText}${actionContext}`;
-    effectiveUserText = input.handoffPacket
-      ? `${formatHandoffPrefix(input.handoffPacket)}\n\n${baseText}`
-      : baseText;
   }
+  const actionContext = input.a2uiAction
+    ? `\n\n[受控卡片动作回传]\nactionName=${input.a2uiAction.actionName}\nsurfaceId=${input.a2uiAction.surfaceId}\ncomponentId=${input.a2uiAction.componentId}${
+        input.a2uiAction.targetRefId ? `\ntargetRefId=${input.a2uiAction.targetRefId}` : ''
+      }${
+        input.a2uiAction.formValues ? `\nformValues=${JSON.stringify(input.a2uiAction.formValues)}` : ''
+      }`
+    : '';
+  const baseText = `${input.userText}${actionContext}`;
+  const effectiveUserText = input.handoffPacket
+    ? `${formatHandoffPrefix(input.handoffPacket)}\n\n${baseText}`
+    : baseText;
 
   const allowExternal = preset.allowExternalConnectors !== false;
   const mergedBoundSkills = input.selectedSkillCodes?.length

@@ -1,4 +1,4 @@
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, lte, sql } from 'drizzle-orm';
 import {
   IdFactory,
   type AgentLedgerEntryId,
@@ -10,8 +10,9 @@ import {
   type SessionId,
   type TenantId,
   type ToolRecoveryPolicy,
+  type WaitKind,
 } from '@lingshu/shared';
-import type { TenantTx } from '../client.js';
+import type { PlatformTx, TenantTx } from '../client.js';
 import { createTenantScope } from '../tenant-scope.js';
 import { agentLedgerEntries, type AgentLedgerEntryRow } from '../schema/agent-durable.js';
 
@@ -26,12 +27,12 @@ export interface CreateLedgerEntryInput {
   readonly stepSeq: number;
   readonly entryKind: AgentLedgerEntryKind;
   readonly idempotencyKey: string;
-  readonly status: 'PLANNED' | 'DISPATCHED' | 'COMPLETED';
+  readonly status: 'PLANNED' | 'DISPATCHED' | 'WAITING' | 'COMPLETED';
   readonly recoveryPolicy?: ToolRecoveryPolicy | null;
   readonly billingHoldId?: string | null;
   readonly toolCallId?: string | null;
   readonly toolName?: string | null;
-  readonly waitKind?: string | null;
+  readonly waitKind?: WaitKind | null;
   readonly signalKey?: string | null;
   readonly deadlineAt?: Date | null;
   readonly inputHash?: string | null;
@@ -46,6 +47,9 @@ export interface UpdateLedgerEntryMutation {
   readonly entryId: AgentLedgerEntryId;
   readonly status?: AgentLedgerEntryStatus;
   readonly billingHoldId?: string | null;
+  readonly waitKind?: WaitKind | null;
+  readonly signalKey?: string | null;
+  readonly deadlineAt?: Date | null;
   readonly resultJson?: Record<string, unknown> | null;
   readonly evidenceRefsJson?: Record<string, unknown> | null;
   readonly appliedAtEventSeq?: number | null;
@@ -114,6 +118,9 @@ export const agentLedgerRepository = {
     const setValues: Partial<typeof agentLedgerEntries.$inferInsert> = { updatedAt: now };
     if (input.status !== undefined) setValues.status = input.status;
     if (input.billingHoldId !== undefined) setValues.billingHoldId = input.billingHoldId;
+    if (input.waitKind !== undefined) setValues.waitKind = input.waitKind;
+    if (input.signalKey !== undefined) setValues.signalKey = input.signalKey;
+    if (input.deadlineAt !== undefined) setValues.deadlineAt = input.deadlineAt;
     if (input.resultJson !== undefined) setValues.resultJson = input.resultJson;
     if (input.evidenceRefsJson !== undefined) setValues.evidenceRefsJson = input.evidenceRefsJson;
     if (input.appliedAtEventSeq !== undefined) setValues.appliedAtEventSeq = input.appliedAtEventSeq;
@@ -157,5 +164,129 @@ export const agentLedgerRepository = {
       .selectFrom(agentLedgerEntries, eq(agentLedgerEntries.id, entryId))
       .limit(1);
     return rows[0] ?? null;
+  },
+
+  async findByIdForUpdate(
+    tx: TenantTx,
+    tenantId: TenantId,
+    entryId: AgentLedgerEntryId,
+  ): Promise<AgentLedgerEntryRow | null> {
+    const scope = createTenantScope(tx, tenantId);
+    const rows = await scope
+      .selectFrom(agentLedgerEntries, eq(agentLedgerEntries.id, entryId))
+      .for('update')
+      .limit(1);
+    return rows[0] ?? null;
+  },
+
+  async findBySignalKey(
+    tx: TenantTx,
+    tenantId: TenantId,
+    signalKey: string,
+  ): Promise<AgentLedgerEntryRow | null> {
+    const scope = createTenantScope(tx, tenantId);
+    const rows = await scope
+      .selectFrom(agentLedgerEntries, eq(agentLedgerEntries.signalKey, signalKey))
+      .orderBy(desc(agentLedgerEntries.createdAt))
+      .limit(1);
+    return rows[0] ?? null;
+  },
+
+  /** 平台级按 executionId 定位账本（供免登录 Webhook 验签前定位租户归属，严格 PlatformTx） */
+  async findByIdPlatform(
+    tx: PlatformTx,
+    entryId: AgentLedgerEntryId,
+  ): Promise<AgentLedgerEntryRow | null> {
+    const rows = await tx
+      .select()
+      .from(agentLedgerEntries)
+      .where(eq(agentLedgerEntries.id, entryId))
+      .limit(1);
+    return rows[0] ?? null;
+  },
+
+  /** 统一 Wait Deadline 守护跨租户扫描到期账本（命中 idx_agent_ledger_deadline 部分索引） */
+  async listOverdueWaitEntriesPlatform(
+    tx: PlatformTx,
+    now: Date,
+    limit = 200,
+  ): Promise<AgentLedgerEntryRow[]> {
+    return tx
+      .select()
+      .from(agentLedgerEntries)
+      .where(
+        and(
+          inArray(agentLedgerEntries.status, ['WAITING', 'NEEDS_RECONCILE']),
+          isNotNull(agentLedgerEntries.deadlineAt),
+          lte(agentLedgerEntries.deadlineAt, now),
+        ),
+      )
+      .orderBy(asc(agentLedgerEntries.deadlineAt))
+      .limit(Math.max(1, Math.min(500, limit)));
+  },
+
+  /** 查询同 Turn 下所有在途异步 Hands 账本 */
+  async listActiveHandsByTurn(
+    tx: TenantTx,
+    tenantId: TenantId,
+    turnId: AgentTurnId,
+  ): Promise<AgentLedgerEntryRow[]> {
+    const scope = createTenantScope(tx, tenantId);
+    return scope.selectFrom(
+      agentLedgerEntries,
+      eq(agentLedgerEntries.turnId, turnId),
+      inArray(agentLedgerEntries.status, ['DISPATCHED', 'WAITING']),
+      eq(agentLedgerEntries.waitKind, 'ASYNC_TOOL_HANDS'),
+    );
+  },
+
+  /** Cancel 进入 CANCELLING 时收紧在途 Hands 账本 deadline_at 至 30s 上限 */
+  async tightenHandsDeadlinesForCancel(
+    tx: TenantTx,
+    tenantId: TenantId,
+    turnId: AgentTurnId,
+    deadlineAt: Date,
+    now: Date = new Date(),
+  ): Promise<number> {
+    const scope = createTenantScope(tx, tenantId);
+    const deadlineIso = deadlineAt.toISOString();
+    const rows = await scope
+      .update(
+        agentLedgerEntries,
+        {
+          deadlineAt: sql`LEAST(COALESCE(${agentLedgerEntries.deadlineAt}, ${deadlineIso}::timestamptz), ${deadlineIso}::timestamptz)`,
+          updatedAt: now,
+        },
+        eq(agentLedgerEntries.turnId, turnId),
+        inArray(agentLedgerEntries.status, ['DISPATCHED', 'WAITING']),
+        eq(agentLedgerEntries.waitKind, 'ASYNC_TOOL_HANDS'),
+      )
+      .returning({ id: agentLedgerEntries.id });
+    return rows.length;
+  },
+
+  /** 取消 Turn 时收敛所有非 Hands 的 WAITING/NEEDS_RECONCILE 账本，返回需事务外释放的 Hold 列表 */
+  async cancelWaitingByTurnId(
+    tx: TenantTx,
+    tenantId: TenantId,
+    turnId: AgentTurnId,
+    now: Date = new Date(),
+  ): Promise<Array<{ readonly entryId: AgentLedgerEntryId; readonly holdId: string }>> {
+    const scope = createTenantScope(tx, tenantId);
+    const rows = await scope
+      .update(
+        agentLedgerEntries,
+        {
+          status: 'CANCELLED',
+          deadlineAt: null,
+          updatedAt: now,
+        },
+        eq(agentLedgerEntries.turnId, turnId),
+        inArray(agentLedgerEntries.status, ['WAITING', 'NEEDS_RECONCILE']),
+      )
+      .returning({ id: agentLedgerEntries.id, billingHoldId: agentLedgerEntries.billingHoldId });
+    return rows
+      .filter((r) => typeof r.billingHoldId === 'string' && r.billingHoldId.length > 0)
+      .map((r) => ({ entryId: r.id as AgentLedgerEntryId, holdId: r.billingHoldId! }));
   },
 };

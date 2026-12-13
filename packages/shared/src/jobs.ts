@@ -69,8 +69,7 @@ export const MAINTENANCE_JOB_NAMES = {
   KB_SEARCH_LOG_PURGE: 'kb.search-log-purge',
   AGENT_ZOMBIE_RUN_SWEEP: 'agent.zombie-run-sweep',
   AGENT_COLD_ARCHIVE: 'agent.cold-archive',
-  AGENT_HITL_APPROVAL_EXPIRY: 'agent.hitl-approval-expiry',
-  CAPABILITY_AUTH_REQUEST_EXPIRY: 'capability.auth-request-expiry',
+  AGENT_WAIT_DEADLINE_SWEEP: 'agent.wait-deadline-sweep',
 } as const;
 
 /** 异步重负载队列任务名（SSOT） */
@@ -102,8 +101,7 @@ export const MAINTENANCE_JOB_NAME_VALUES: readonly [MaintenanceJobName, ...Maint
   MAINTENANCE_JOB_NAMES.KB_SEARCH_LOG_PURGE,
   MAINTENANCE_JOB_NAMES.AGENT_ZOMBIE_RUN_SWEEP,
   MAINTENANCE_JOB_NAMES.AGENT_COLD_ARCHIVE,
-  MAINTENANCE_JOB_NAMES.AGENT_HITL_APPROVAL_EXPIRY,
-  MAINTENANCE_JOB_NAMES.CAPABILITY_AUTH_REQUEST_EXPIRY,
+  MAINTENANCE_JOB_NAMES.AGENT_WAIT_DEADLINE_SWEEP,
 ];
 
 export const MaintenanceJobNameSchema = z.enum(MAINTENANCE_JOB_NAME_VALUES);
@@ -236,20 +234,12 @@ export const MAINTENANCE_JOB_DEFINITIONS: readonly MaintenanceJobDefinition[] = 
     description: '静默或终态 Agent 会话异步 Zstd 冷归档至 COS',
   },
   {
-    schedulerId: 'sched_agent_hitl_approval_expiry',
-    jobName: MAINTENANCE_JOB_NAMES.AGENT_HITL_APPROVAL_EXPIRY,
+    schedulerId: 'sched_agent_wait_deadline_sweep',
+    jobName: MAINTENANCE_JOB_NAMES.AGENT_WAIT_DEADLINE_SWEEP,
     queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
-    defaultCron: '*/5 * * * *',
+    defaultCron: '* * * * *',
     tz: 'Asia/Shanghai',
-    description: '超时 PENDING HITL 审批单定时清扫与过期标记',
-  },
-  {
-    schedulerId: 'sched_capability_auth_request_expiry',
-    jobName: MAINTENANCE_JOB_NAMES.CAPABILITY_AUTH_REQUEST_EXPIRY,
-    queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
-    defaultCron: '*/5 * * * *',
-    tz: 'Asia/Shanghai',
-    description: '超时 PENDING 连接器授权挂起请求定时清扫与终态同步',
+    description: '统一扫描到期 WAITING/NEEDS_RECONCILE 等待账本并分类收口或唤醒',
   },
 ] as const;
 

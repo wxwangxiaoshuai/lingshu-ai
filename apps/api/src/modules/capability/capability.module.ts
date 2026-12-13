@@ -9,25 +9,11 @@ import {
   type CredentialVaultService,
   type OAuth21Service,
 } from '@lingshu/capability-hub';
-import { createRedisAgentCoordinator, type AuthResumeContext } from '@lingshu/agent-runtime';
 import type { MeteringService, PricingService } from '@lingshu/core-domains/catalog-pricing';
 import type { CreditQueryPort } from '@lingshu/core-domains/credit';
-import {
-  agentSessionRepository,
-  agentThreadRepository,
-  agentTurnRepository,
-  withTenantTransaction,
-  type LingShuDb,
-} from '@lingshu/db';
+import type { LingShuDb } from '@lingshu/db';
 import type { RedisHandle } from '@lingshu/redis';
-import {
-  AGENT_KERNEL_INVARIANTS,
-  AppError,
-  RedisKeys,
-  resolveHarnessRunPolicy,
-  type Logger,
-  type StoreId,
-} from '@lingshu/shared';
+import { RedisKeys, type Logger } from '@lingshu/shared';
 import type { AgentWorkerClient } from '../agent/agent-worker.client.js';
 
 export interface CapabilityModule {
@@ -47,7 +33,6 @@ export function createCapabilityModule(deps: {
   readonly logger: Logger;
   readonly env?: NodeJS.ProcessEnv;
 }): CapabilityModule {
-  const coordinator = createRedisAgentCoordinator(deps.redis);
   const env = deps.env ?? process.env;
   const allowLocalhostDev = env.CAPABILITY_ALLOW_LOCALHOST_DEV === 'true';
   const fetchImpl = createSsrfSafeFetch({ allowLocalhostDev });
@@ -109,52 +94,6 @@ export function createCapabilityModule(deps: {
       await deps.redis
         .publish(RedisKeys.agentRunStreamNotify(info.tenantId, info.runId), payload)
         .catch(() => undefined);
-    },
-    async dispatchAuthResume(payload) {
-      if (!deps.workerClient) return;
-      const session = await withTenantTransaction(deps.db, payload.ctx.tenantId, (tx) =>
-        agentSessionRepository.findById(tx, payload.ctx.tenantId, payload.sessionId),
-      );
-      if (!session) throw AppError.notFound('授权来源会话不存在');
-      const policy = resolveHarnessRunPolicy({});
-      const { ctx, sessionId } = payload;
-      const storeId = (session.storeId ?? ctx.storeId ?? undefined) as StoreId | undefined;
-      const idempotencyKey = `auth_resume:${payload.authRequestId}`;
-      const authResumeContext: AuthResumeContext = {
-        authRequestId: payload.authRequestId,
-        connectorId: payload.connectorId,
-        toolCallId: payload.toolCallId,
-        toolName: payload.toolName,
-        rawToolName: payload.rawToolName,
-        toolArgs: payload.toolArgs,
-        checkpointRef: payload.checkpointRef as AuthResumeContext['checkpointRef'],
-      };
-      // D4：OAuth 恢复切至 PG agent_turns 排队 + Wake 信号（零 HTTP 推送与零 Redis 排队）
-      const receipt = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
-        const thread = await agentThreadRepository.lockOrCreatePrimaryForUpdate(tx, ctx.tenantId, {
-          sessionId,
-          agentCode: payload.agentCode,
-          presetVersion: session.presetVersion ?? null,
-        });
-        return agentTurnRepository.intakeMessage(tx, ctx.tenantId, {
-          sessionId,
-          thread,
-          triggeredBy: ctx.userId,
-          actorRole: ctx.role,
-          storeId: storeId ?? null,
-          traceId: ctx.traceId,
-          clientRequestId: idempotencyKey,
-          content: '',
-          fileIds: [],
-          executionOptions: {
-            thinkingMode: policy.thinkingMode,
-            ...(ctx.entitlements ? { entitlements: ctx.entitlements } : {}),
-            policy,
-          },
-          resumePayload: { authResumeContext },
-        });
-      });
-      await coordinator.publishTurnWake(receipt.turnId).catch(() => {});
     },
   });
 

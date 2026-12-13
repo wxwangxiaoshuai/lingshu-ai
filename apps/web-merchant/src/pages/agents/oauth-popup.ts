@@ -73,7 +73,7 @@ export async function startOAuthPopupSession(opts: StartOAuthPopupOptions): Prom
   const handleSignal = (msg: OAuthCallbackMessage) => {
     if (msg.type !== 'CONNECTOR_OAUTH_RESULT') return;
     if (msg.trustDomain !== 'merchant' || msg.state !== state) return;
-    finish({ status: msg.status, resumeRunId: msg.resumeRunId ?? null });
+    finish({ status: msg.status, resumeRunId: msg.turnId ?? null });
   };
 
   const onWindowMessage = (evt: MessageEvent) => {
@@ -123,7 +123,11 @@ export async function startOAuthPopupSession(opts: StartOAuthPopupOptions): Prom
   };
 }
 
-type OAuthExchangeResult = { readonly status: 'AUTHORIZED' | 'DENIED'; readonly resumeRunId?: string };
+type OAuthExchangeResult = {
+  readonly status: 'AUTHORIZED' | 'DENIED';
+  readonly turnId?: string | null;
+  readonly resumeRunId?: string;
+};
 
 const inflightCallbackMap = new Map<string, Promise<OAuthExchangeResult>>();
 

@@ -558,7 +558,7 @@ describeIfLive('971 补齐验收：CR-02~CR-07 回归与 AC-01~AC-09 / T6 SSE �
     for (const rid of createdRunIds) {
       keysToDel.push(
         RedisKeys.agentRunStream(tenantAId, rid),
-        RedisKeys.agentRunCancelKey(tenantAId, rid),
+        RedisKeys.tenant(tenantAId, 'agent', `run_cancel:${rid}`),
       );
     }
     for (const pc of createdPresetCodes) {
@@ -668,7 +668,7 @@ describeIfLive('971 补齐验收：CR-02~CR-07 回归与 AC-01~AC-09 / T6 SSE �
       decision: 'APPROVED',
       idempotencyKey: `idem_queued_${secondApprovalId}`,
     });
-    expect(decided.resume.mode).toBe('QUEUED');
+    expect(decided.status).toBe('APPROVED');
   });
 
   it('AC-02 & CR-03: 并发双击幂等不报 409、异单复键 409、无权角色重放 403、门店为空与同店 store_operator IDOR 防护', async () => {
@@ -798,7 +798,6 @@ describeIfLive('971 补齐验收：CR-02~CR-07 回归与 AC-01~AC-09 / T6 SSE �
       idempotencyKey: `idem_rej1_${rejWithReasonId}`,
     });
     expect(rej1.approval.status).toBe('REJECTED');
-    expect(rej1.resume.mode).toBe('QUEUED');
 
     // 2. 无 reason 拒绝 -> 静默结束（mode: NONE）
     const rejSilentId = await makePending('content.publish.r2', new Date(Date.now() + 3600_000));
@@ -807,7 +806,6 @@ describeIfLive('971 补齐验收：CR-02~CR-07 回归与 AC-01~AC-09 / T6 SSE �
       idempotencyKey: `idem_rej2_${rejSilentId}`,
     });
     expect(rej2.approval.status).toBe('REJECTED');
-    expect(rej2.resume.mode).toBe('NONE');
 
     // 3. 已超期审批单 -> decideApproval 惰性 409 HITL_APPROVAL_EXPIRED
     const expiredId1 = await makePending('content.publish.e1', new Date(Date.now() - 60_000));
@@ -827,10 +825,10 @@ describeIfLive('971 补齐验收：CR-02~CR-07 回归与 AC-01~AC-09 / T6 SSE �
 
     const expiredId4 = await makePending('content.publish.e4', new Date(Date.now() - 60_000));
     const expiredId5 = await makePending('content.publish.e5', new Date(Date.now() - 60_000));
-    const swept = await withPlatformAdminTransaction(dbHandle.db, (tx) =>
-      hitlApprovalRepository.expireOverduePendingPlatform(tx, new Date(), 200),
-    );
-    expect(swept).toBeGreaterThanOrEqual(2);
+    await withTenantTransaction(dbHandle.db, tenantAId, async (tx) => {
+      await hitlApprovalRepository.markExpiredByIdIdempotent(tx, tenantAId, expiredId4, new Date());
+      await hitlApprovalRepository.markExpiredByIdIdempotent(tx, tenantAId, expiredId5, new Date());
+    });
     expect((await hitlService.getApproval(ownerACtx, expiredId4)).status).toBe('EXPIRED');
     expect((await hitlService.getApproval(ownerACtx, expiredId5)).status).toBe('EXPIRED');
   });
@@ -867,10 +865,6 @@ describeIfLive('971 补齐验收：CR-02~CR-07 回归与 AC-01~AC-09 / T6 SSE �
           : {}),
         idempotencyKey: `idem_trust_${id}`,
       });
-      if (res.resume.mode === 'DISPATCHED') {
-        createdRunIds.push(res.resume.runId);
-        await coordinator.releaseConcurrencySlot(tenantAId, res.resume.runId);
-      }
       return res;
     };
 
@@ -967,10 +961,7 @@ describeIfLive('971 补齐验收：CR-02~CR-07 回归与 AC-01~AC-09 / T6 SSE �
       expect(creditConsumeCalls.length).toBe(beforeConsumes + 1);
       expect(creditConsumeCalls.at(-1)?.points).toBe(20);
       expect(creditConsumeCalls.at(-1)?.meterKey).toBe('agent.temp_hire');
-      if (okDecide.resume.mode === 'DISPATCHED') {
-        createdRunIds.push(okDecide.resume.runId);
-        await coordinator.releaseConcurrencySlot(tenantAId, okDecide.resume.runId);
-      }
+      expect(okDecide.approval.status).toBe('APPROVED');
 
       // 5. 同会话第 2 轮直接 ALLOW，免重复扣费
       const secondTurnGate = await tempHireGate.evaluateBeforeRun({

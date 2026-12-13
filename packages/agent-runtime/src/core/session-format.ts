@@ -69,6 +69,9 @@ function eventToChatMessage(evt: LingshuSessionEvent): CoreChatMessage | null {
   if (evt.type === 'user/message') {
     return { role: 'user', content: String(evt.data['text'] ?? '') };
   }
+  if (evt.type === 'user/steer') {
+    return { role: 'user', content: `[运行中纠偏指令]\n${String(evt.data['text'] ?? '')}` };
+  }
   if (evt.type === 'assistant/message') {
     const toolCalls = Array.isArray(evt.data['toolCalls'])
       ? (evt.data['toolCalls'] as CoreToolCall[])

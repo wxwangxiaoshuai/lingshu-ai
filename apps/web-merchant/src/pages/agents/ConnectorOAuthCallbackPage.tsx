@@ -73,7 +73,7 @@ export function ConnectorOAuthCallbackPage() {
           trustDomain: 'merchant',
           state,
           status: res.status,
-          resumeRunId: res.resumeRunId ?? null,
+          turnId: res.turnId ?? null,
         });
         setHasOpener(openerDetected);
         setPhase(res.status === 'AUTHORIZED' ? 'success' : 'denied');

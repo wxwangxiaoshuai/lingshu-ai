@@ -14,6 +14,7 @@ import {
 import {
   runDeterministicTurnRecovery,
   type AgentRunExecutor,
+  type CapabilityProviderPort,
   type CoreToolPlane,
   type DurableCommitPort,
   type LlmRecoveryPort,
@@ -54,6 +55,7 @@ export interface TurnPollerDeps {
   readonly durableStore: DurableCommitPort;
   readonly llmRecovery: LlmRecoveryPort;
   readonly toolPlane: CoreToolPlane;
+  readonly capabilityProvider?: CapabilityProviderPort;
   readonly executor: AgentRunExecutor;
   readonly inFlight: InFlightRegistry;
   readonly workerId?: string;
@@ -82,7 +84,15 @@ function mapRunEndToTurnStatus(
   status: 'COMPLETED' | 'ABORTED' | 'FAILED',
   turnEndReason: string,
 ): Exclude<AgentTurnStatus, 'QUEUED' | 'RUNNING'> {
-  if (turnEndReason === 'HITL_SUSPENDED' || turnEndReason === 'AUTH_SUSPENDED') return 'WAITING';
+  if (turnEndReason === 'TURN_PAUSED') return 'PAUSED';
+  if (
+    turnEndReason === 'HITL_SUSPENDED' ||
+    turnEndReason === 'AUTH_SUSPENDED' ||
+    turnEndReason === 'ASYNC_DISPATCHED' ||
+    turnEndReason === 'TIMER_SCHEDULED'
+  ) {
+    return 'WAITING';
+  }
   if (status === 'COMPLETED') return 'COMPLETED';
   if (status === 'ABORTED') return 'CANCELLED';
   return 'FAILED';
@@ -112,14 +122,17 @@ export function createTurnPoller(deps: TurnPollerDeps) {
     }, 20);
   };
 
-  async function executeClaimedTurn(turn: AgentTurnRow, isTakeover: boolean): Promise<void> {
+  async function executeClaimedTurn(
+    turn: AgentTurnRow,
+    isTakeover: boolean,
+    abortCtrl: AbortController,
+  ): Promise<void> {
     const tenantId = turn.tenantId as TenantId;
     const sessionId = turn.sessionId as SessionId;
     const threadId = turn.threadId as AgentThreadId;
     const turnId = turn.id as AgentTurnId;
     const fencingToken = Number(turn.leaseFencingToken);
     const runId = IdFactory.agentRun();
-    const abortCtrl = new AbortController();
 
     const opts = (turn.executionOptionsJson ?? {}) as Record<string, unknown>;
     const policyInput = opts['policy'] as HarnessRunPolicyInput | undefined;
@@ -141,9 +154,19 @@ export function createTurnPoller(deps: TurnPollerDeps) {
 
     let renewTimer: NodeJS.Timeout | null = null;
     let slotAcquired = false;
-    const cancelCh = RedisKeys.agentRunCancelChannel(tenantId, runId);
-    const onCancelMsg = (channel: string, msg: string) => {
-      if (channel === cancelCh) abortCtrl.abort(msg || 'USER_ABORTED');
+    const ctrlCh = RedisKeys.agentTurnControlChannel(tenantId, turnId);
+    const onControlMsg = (channel: string, msg: string) => {
+      if (channel !== ctrlCh) return;
+      try {
+        const parsed = JSON.parse(msg) as { action?: string };
+        if (parsed.action === 'CANCEL') {
+          abortCtrl.abort('USER_ABORTED');
+        }
+      } catch {
+        if (msg === 'CANCEL' || msg === 'USER_ABORTED') {
+          abortCtrl.abort('USER_ABORTED');
+        }
+      }
     };
 
     try {
@@ -233,12 +256,19 @@ export function createTurnPoller(deps: TurnPollerDeps) {
           });
       }, deps.env.AGENT_WORKER_LEASE_RENEW_MS);
 
-      deps.pubsub.on('message', onCancelMsg);
-      await deps.pubsub.subscribe(cancelCh).catch(() => {});
+      deps.pubsub.on('message', onControlMsg);
+      await deps.pubsub.subscribe(ctrlCh).catch(() => {});
 
-      // 3. 崩溃接管路径：先执行 5 步确定性恢复
+      // 3. 统一确定性恢复：崩溃接管、信号唤醒（已有账本）或带控制标记均走同一路径（D4）
       let recoveredOutcome: TurnRecoveryOutcome | undefined;
-      if (isTakeover) {
+      const existingEntries = await deps.durableStore.listTurnLedgerEntries(tenantId, turnId);
+      const needsRecovery =
+        isTakeover ||
+        existingEntries.length > 0 ||
+        turn.pausedAt !== null ||
+        turn.cancelRequestedAt !== null;
+
+      if (needsRecovery) {
         recoveredOutcome = await runDeterministicTurnRecovery({
           ctx,
           turn,
@@ -248,21 +278,30 @@ export function createTurnPoller(deps: TurnPollerDeps) {
           durableStore: deps.durableStore,
           llmRecovery: deps.llmRecovery,
           toolPlane: deps.toolPlane,
+          capabilityProvider: deps.capabilityProvider,
           signal: abortCtrl.signal,
           logger: deps.logger,
         });
 
-        if (recoveredOutcome.action === 'SUSPEND_TURN') {
-          const suspendStatus = recoveredOutcome.targetStatus;
+        if (recoveredOutcome.action === 'SUSPEND_TURN' || recoveredOutcome.action === 'TERMINATE_TURN') {
+          const nextStatus = recoveredOutcome.targetStatus;
+          const endReason =
+            nextStatus === 'PAUSED'
+              ? 'TURN_PAUSED'
+              : nextStatus === 'CANCELLED'
+                ? 'USER_ABORTED'
+                : nextStatus === 'COMPLETED'
+                  ? 'COMPLETED'
+                  : 'HITL_SUSPENDED';
           await withTenantTransaction(deps.db, tenantId, async (tx) => {
             await agentTurnRepository.transitionStatusFenced(tx, tenantId, {
               turnId,
               fencingToken,
-              targetStatus: suspendStatus,
+              targetStatus: nextStatus,
             });
             await agentRunRepository.completeRun(tx, tenantId, runId, {
-              status: 'COMPLETED',
-              turnEndReason: 'HITL_SUSPENDED',
+              status: nextStatus === 'CANCELLED' ? 'ABORTED' : nextStatus === 'FAILED' ? 'FAILED' : 'COMPLETED',
+              turnEndReason: endReason,
               stepCount: 0,
               totalDurationMs: 0,
               toolCallCount: 0,
@@ -285,9 +324,6 @@ export function createTurnPoller(deps: TurnPollerDeps) {
 
       // 4. 执行 AgentRuntimeEngine（透传 DurableCommitPort、fencingToken 与恢复态）
       const { userText, fileIds } = extractTurnContentAndFiles(turn.inputSegmentsJson ?? []);
-      const resumePayload = (turn.resumePayloadJson ?? undefined) as
-        | { readonly resumeContext?: unknown; readonly authResumeContext?: unknown }
-        | undefined;
 
       const res = await deps.executor.executeRun({
         ctx,
@@ -308,8 +344,6 @@ export function createTurnPoller(deps: TurnPollerDeps) {
         selectedConnectorIds: opts['selectedConnectorIds'] as readonly string[] | undefined,
         selectedSkillCodes: opts['selectedSkillCodes'] as readonly string[] | undefined,
         a2uiAction: opts['a2uiAction'] as A2UIUserAction | undefined,
-        resumeContext: resumePayload?.resumeContext as never,
-        authResumeContext: resumePayload?.authResumeContext as never,
         policy,
         streamTtlSeconds: deps.env.AGENT_STREAM_TTL_SECONDS,
         streamMaxLen: deps.env.AGENT_STREAM_MAXLEN,
@@ -362,8 +396,8 @@ export function createTurnPoller(deps: TurnPollerDeps) {
       }).catch(() => {});
     } finally {
       if (renewTimer) clearInterval(renewTimer);
-      deps.pubsub.off('message', onCancelMsg);
-      await deps.pubsub.unsubscribe(cancelCh).catch(() => {});
+      deps.pubsub.off('message', onControlMsg);
+      await deps.pubsub.unsubscribe(ctrlCh).catch(() => {});
       if (slotAcquired) {
         await deps.coordinator.releaseConcurrencySlot(tenantId, runId).catch(() => {});
       }
@@ -398,8 +432,9 @@ export function createTurnPoller(deps: TurnPollerDeps) {
           continue;
         }
         const taskKey = `${outcome.turn.id}:${outcome.turn.leaseFencingToken}`;
-        const p = executeClaimedTurn(outcome.turn, outcome.isTakeover);
-        deps.inFlight.register(taskKey, () => {}, p);
+        const abortCtrl = new AbortController();
+        const p = executeClaimedTurn(outcome.turn, outcome.isTakeover, abortCtrl);
+        deps.inFlight.register(taskKey, () => abortCtrl.abort('WORKER_SHUTDOWN'), p);
       }
     } catch (err) {
       deps.logger.error({ err, workerId }, 'TurnPoller 拉取认领循环异常');

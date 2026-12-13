@@ -39,7 +39,7 @@ describe('oauth-popup coordinator (T3)', () => {
           trustDomain: 'merchant',
           state: 'st_msg_1',
           status: 'AUTHORIZED',
-          resumeRunId: 'run_evil',
+          turnId: 'atrn_evil',
         },
       }),
     );
@@ -53,14 +53,14 @@ describe('oauth-popup coordinator (T3)', () => {
           trustDomain: 'merchant',
           state: 'st_msg_1',
           status: 'AUTHORIZED',
-          resumeRunId: 'run_ok_1',
+          turnId: 'atrn_ok_1',
         },
       }),
     );
 
     await expect(session.completion).resolves.toEqual({
       status: 'AUTHORIZED',
-      resumeRunId: 'run_ok_1',
+      resumeRunId: 'atrn_ok_1',
     });
   });
 

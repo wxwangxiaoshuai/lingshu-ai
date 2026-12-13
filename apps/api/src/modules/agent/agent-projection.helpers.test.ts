@@ -30,7 +30,7 @@ function makeApprovalRow(overrides: Partial<HitlApprovalRow> = {}): HitlApproval
     decidedByRole: null,
     decisionReason: null,
     decisionIdempotencyKey: null,
-    resumeRunId: null,
+    turnId: null,
     expiresAt: new Date('2026-12-11T10:00:00.000Z'),
     decidedAt: null,
     createdAt: now,

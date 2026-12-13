@@ -80,6 +80,46 @@ function recordAbort(deps: RunStepLoopDeps): {
   return { turnEndReason: res.turnEndReason, abortTiming: res.abortTiming };
 }
 
+/** Step 边界消费控制面标记（优先级：Cancel > Pause > Steer，BR-05/06/07） */
+async function checkStepBoundaryControl(deps: RunStepLoopDeps): Promise<{
+  readonly turnEndReason: AgentTurnEndReason;
+  readonly abortTiming: AgentAbortTiming | null;
+} | null> {
+  const { durableCtx, pluginCtx } = deps;
+  if (!durableCtx?.durableStore.checkTurnControlAndConsumeSteers) return null;
+  const { scope, input } = pluginCtx;
+
+  const ctrl = await durableCtx.durableStore.checkTurnControlAndConsumeSteers(scope.tenantContext, {
+    turnId: durableCtx.turnId,
+    fencingToken: durableCtx.fencingToken,
+  });
+  if (ctrl.cancelRequested) {
+    return { turnEndReason: 'USER_ABORTED', abortTiming: 'BETWEEN_STEPS' };
+  }
+  if (ctrl.paused) {
+    return { turnEndReason: 'TURN_PAUSED', abortTiming: 'BETWEEN_STEPS' };
+  }
+  if (ctrl.consumedSteers.length > 0) {
+    const steerText = ctrl.consumedSteers.map((s) => s.text).join('\n');
+    const payload = { steers: ctrl.consumedSteers, text: steerText };
+    deps.pushEvent('user/steer', payload, { surfaceOp: 'append' });
+    await durableCtx.durableStore.commitMilestone(scope.tenantContext, {
+      sessionId: input.sessionId,
+      threadId: durableCtx.threadId,
+      turnId: durableCtx.turnId,
+      runId: input.runId,
+      fencingToken: durableCtx.fencingToken,
+      events: [{ type: 'user/steer', payload, surfaceOp: 'append' }],
+      ledgerMutations: [],
+    });
+    pluginCtx.loopMessages.push({
+      role: 'user',
+      content: `[运行中纠偏指令]\n${steerText}`,
+    });
+  }
+  return null;
+}
+
 /** 多步 LLM 流式推理 + ToolPlane 执行循环 */
 export async function executeAgentStepLoop(deps: RunStepLoopDeps): Promise<{
   readonly turnEndReason: AgentTurnEndReason;
@@ -107,11 +147,15 @@ export async function executeAgentStepLoop(deps: RunStepLoopDeps): Promise<{
     if (pendingRes.circuitBroken) {
       return { turnEndReason: pendingRes.circuitBroken, abortTiming: pendingRes.abortTiming };
     }
+    const postPendingCtrl = await checkStepBoundaryControl(deps);
+    if (postPendingCtrl) return postPendingCtrl;
     guard.enterStreamingPhase();
   }
 
   while (true) {
     if (scope.signal.aborted) return recordAbort(deps);
+    const preStepCtrl = await checkStepBoundaryControl(deps);
+    if (preStepCtrl) return preStepCtrl;
 
     const preStepStop = guard.checkBeforeStep();
     if (preStepStop) return { turnEndReason: preStepStop, abortTiming: null };
@@ -300,6 +344,8 @@ export async function executeAgentStepLoop(deps: RunStepLoopDeps): Promise<{
     deps.pushEvent('step/end', { step: currentStep, toolCount: stepToolCalls.length });
     await plugins.runAfterStep(pluginCtx, currentStep);
     if (circuitBroken) return { turnEndReason: circuitBroken, abortTiming };
+    const postToolCtrl = await checkStepBoundaryControl(deps);
+    if (postToolCtrl) return postToolCtrl;
     guard.enterStreamingPhase();
   }
 }

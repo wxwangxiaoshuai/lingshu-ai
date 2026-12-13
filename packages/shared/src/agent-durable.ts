@@ -1,5 +1,15 @@
 import { z } from 'zod';
-import type { AgentThreadId, AgentTurnId, FileId, SessionId, UserId } from './ids.js';
+import {
+  AgentLedgerEntryIdSchema,
+  AgentTurnIdSchema,
+  UserIdSchema,
+  type AgentLedgerEntryId,
+  type AgentThreadId,
+  type AgentTurnId,
+  type FileId,
+  type SessionId,
+  type UserId,
+} from './ids.js';
 
 /** Agent 对话分支 Thread 状态 */
 export const AGENT_THREAD_STATUSES = ['ACTIVE', 'COMPLETED', 'ARCHIVED'] as const;
@@ -81,6 +91,144 @@ export const AGENT_DURABLE_INVARIANTS = {
   COALESCE_MAX_CHARS: 8_000,
   /** COS 异步冷归档静默阈值：30 分钟 */
   COLD_ARCHIVE_IDLE_MS: 30 * 60 * 1_000,
+  /** 统一 Wait Deadline 守护任务单批扫描上限 */
+  WAIT_DEADLINE_SWEEP_BATCH_SIZE: 200,
+} as const;
+
+/** 6 类统一挂起等待类型（L3 Wait/Signal 单一真源） */
+export const AGENT_WAIT_KINDS = [
+  'HITL_APPROVAL',
+  'OAUTH_AUTH',
+  'ASYNC_TOOL_HANDS',
+  'SUBAGENT',
+  'MANUAL_RECONCILE',
+  'TIMER',
+] as const;
+export type WaitKind = (typeof AGENT_WAIT_KINDS)[number];
+export const WaitKindSchema = z.enum(AGENT_WAIT_KINDS);
+
+/** 6 类 Wait 默认截止时间与取消核实超时常量（ms） */
+export const WAIT_DEFAULT_DEADLINE_MS = {
+  HITL_APPROVAL: 24 * 60 * 60 * 1_000,
+  OAUTH_AUTH: 24 * 60 * 60 * 1_000,
+  MANUAL_RECONCILE: 72 * 60 * 60 * 1_000,
+  ASYNC_TOOL_HANDS: 15 * 60 * 1_000,
+  SUBAGENT: 15 * 60 * 1_000,
+  CANCEL_VERIFY_TIMEOUT_MS: 30 * 1_000,
+} as const;
+
+/** 统一外部唤醒信号键构造器（与 agent_ledger_entries.signal_key 对齐） */
+export const SignalKeys = {
+  hitl: (approvalId: string) => `hitl:${approvalId}` as const,
+  auth: (authRequestId: string) => `auth:${authRequestId}` as const,
+  exec: (executionId: AgentLedgerEntryId) => `exec:${executionId}` as const,
+  subagent: (delegationId: string) => `subagent:${delegationId}` as const,
+  reconcile: (entryId: AgentLedgerEntryId) => `reconcile:${entryId}` as const,
+  timer: (entryId: AgentLedgerEntryId) => `timer:${entryId}` as const,
+} as const;
+
+/** L4 异常核实三态裁决枚举 */
+export const RECONCILE_DECISIONS = ['CONFIRMED_DONE', 'RETRY', 'ABORT'] as const;
+export type ReconcileDecision = (typeof RECONCILE_DECISIONS)[number];
+export const ReconcileDecisionSchema = z.enum(RECONCILE_DECISIONS);
+
+/** 运行中 Steer 纠偏指令项（持久化在 agent_turns.pending_steers_json） */
+export const PendingSteerItemSchema = z.object({
+  steerId: z.string().min(1).max(64),
+  text: z.string().min(1).max(4000),
+  actorUserId: UserIdSchema,
+  createdAt: z.string().datetime(),
+});
+export type PendingSteerItem = z.infer<typeof PendingSteerItemSchema>;
+
+/** Brain-Hands 异步执行状态枚举 */
+export const HANDS_EXECUTION_STATUSES = [
+  'ACCEPTED',
+  'RUNNING',
+  'COMPLETED',
+  'FAILED',
+  'CANCELLED',
+  'NOT_FOUND',
+] as const;
+export type HandsExecutionStatus = (typeof HANDS_EXECUTION_STATUSES)[number];
+export const HandsExecutionStatusSchema = z.enum(HANDS_EXECUTION_STATUSES);
+
+/** 桌面端 Hands WSS 异步/查证/取消协议载荷契约 */
+export interface HandsWsDispatchPayload {
+  readonly executionId: AgentLedgerEntryId;
+  readonly turnId: AgentTurnId;
+  readonly toolName: string;
+  readonly args: Record<string, unknown>;
+  readonly timeoutMs: number;
+  readonly idempotencyKey: string;
+}
+
+export interface HandsWsAckPayload {
+  readonly executionId: AgentLedgerEntryId;
+  readonly accepted: boolean;
+  readonly externalJobId?: string;
+  readonly errorCode?: string;
+  readonly errorMessage?: string;
+}
+
+export interface HandsWsResultPayload {
+  readonly executionId: AgentLedgerEntryId;
+  readonly idempotencyKey: string;
+  readonly status: 'COMPLETED' | 'FAILED' | 'CANCELLED';
+  readonly output?: string;
+  readonly errorCode?: string;
+  readonly errorMessage?: string;
+  readonly evidenceRefs?: Record<string, unknown>;
+}
+
+export interface HandsWsQueryPayload {
+  readonly executionId: AgentLedgerEntryId;
+}
+
+export interface HandsWsCancelPayload {
+  readonly executionId: AgentLedgerEntryId;
+  readonly reason?: string;
+}
+
+export interface HandsWsMessagePayloads {
+  readonly 'hands.dispatch': HandsWsDispatchPayload;
+  readonly 'hands.ack': HandsWsAckPayload;
+  readonly 'hands.result': HandsWsResultPayload;
+  readonly 'hands.query': HandsWsQueryPayload;
+  readonly 'hands.cancel': HandsWsCancelPayload;
+}
+
+/** 运行中控制面 Redis Pub/Sub 消息载荷 */
+export interface AgentTurnControlSignal {
+  readonly action: 'CANCEL' | 'PAUSE' | 'STEER';
+  readonly reason?: string;
+}
+
+export const AgentTurnReconcileBodySchema = z.object({
+  idempotencyKey: z.string().trim().min(1).max(64),
+  decision: ReconcileDecisionSchema,
+  externalRef: z.string().trim().max(120).optional(),
+  note: z.string().trim().max(500).optional(),
+});
+export type AgentTurnReconcileBody = z.infer<typeof AgentTurnReconcileBodySchema>;
+
+export const AgentTurnSteerBodySchema = z.object({
+  steerId: z.string().trim().min(1).max(64),
+  text: z.string().trim().min(1).max(4000),
+});
+export type AgentTurnSteerBody = z.infer<typeof AgentTurnSteerBodySchema>;
+
+export const AgentTurnCancelBodySchema = z
+  .object({
+    reason: z.string().trim().max(200).optional(),
+  })
+  .default({});
+export type AgentTurnCancelBody = z.infer<typeof AgentTurnCancelBodySchema>;
+
+/** 保留引用以防未用告警 */
+export const _AgentDurableSchemasRef = {
+  AgentLedgerEntryIdSchema,
+  AgentTurnIdSchema,
 } as const;
 
 /** Thread 受理与防抖合并策略配置 */

@@ -184,6 +184,8 @@ import { registerMerchantTeamRoutes } from './modules/team/merchant-team.routes.
 import {
   AgentToolGovernanceRegistry,
   createDbPresetResolverAdapter,
+  createModelAsyncHandsAdapter,
+  type HandsDispatchPort,
 } from '@lingshu/agent-runtime';
 import { createAgentHitlService } from './modules/agent/agent-hitl.service.js';
 import { createAgentMemoryService } from './modules/agent/agent-memory.service.js';
@@ -194,8 +196,12 @@ import { registerAdminAgentRoutes } from './modules/agent/admin-agent.routes.js'
 import { createAgentSseStreamHub, type AgentSseStreamHub } from './modules/agent/agent-sse-hub.js';
 import { createAgentWorkerHttpClient, type AgentWorkerClient } from './modules/agent/agent-worker.client.js';
 import { createMerchantAgentService } from './modules/agent/agent.service.js';
+import { createAgentReconcileService } from './modules/agent/agent-reconcile.service.js';
+import { createAgentTurnControlService } from './modules/agent/agent-turn-control.service.js';
+import { registerHandsWebhookRoutes } from './modules/agent/hands-webhook.routes.js';
 import { registerMerchantAgentGovernanceRoutes } from './modules/agent/merchant-agent-governance.routes.js';
 import { registerMerchantAgentRoutes } from './modules/agent/merchant-agent.routes.js';
+import { registerMerchantAgentTurnRoutes } from './modules/agent/merchant-agent-turn.routes.js';
 import { createCapabilityModule } from './modules/capability/capability.module.js';
 import { registerMerchantCapabilityRoutes } from './modules/capability/merchant-capability.routes.js';
 import { registerAdminCapabilityRoutes } from './modules/capability/admin-capability.routes.js';
@@ -356,6 +362,7 @@ export interface BuildAppOptions {
   readonly openCatalogFetch?: typeof fetch;
   readonly agentWorkerClient?: AgentWorkerClient;
   readonly agentToolGovernanceRegistry?: AgentToolGovernanceRegistry;
+  readonly handsDispatcher?: HandsDispatchPort;
   readonly bullmqPrefix?: string;
   readonly readinessCheck?: () => Promise<boolean>;
 }
@@ -1143,6 +1150,33 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           agentService: merchantAgentService,
           sseHub: agentSseHub,
         });
+        const handsDispatcher =
+          opts.handsDispatcher ??
+          (modelRuntimeCenter
+            ? createModelAsyncHandsAdapter({ db: dbHandle.db, modelRuntime: modelRuntimeCenter.client })
+            : undefined);
+        const agentTurnControlService = createAgentTurnControlService({
+          db: dbHandle.db,
+          redis: redisHandle.client,
+          creditService,
+          creditQueryPort,
+          meteringService: catalogPricingCenter?.meteringService,
+          handsDispatcher,
+          logger,
+        });
+        const agentReconcileService = createAgentReconcileService({
+          db: dbHandle.db,
+          redis: redisHandle.client,
+          creditService,
+          creditQueryPort,
+          meteringService: catalogPricingCenter?.meteringService,
+          logger,
+        });
+        registerMerchantAgentTurnRoutes(merchantApp, {
+          guards,
+          turnControlService: agentTurnControlService,
+          reconcileService: agentReconcileService,
+        });
         if (complianceCenter) {
           const agentHitlService = createAgentHitlService({
             db: dbHandle.db,
@@ -1300,6 +1334,12 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           db: dbHandle.db,
           jobQueuePort: ownedQueueRegistry,
         });
+        if (redisHandle) {
+          registerHandsWebhookRoutes(webhookApp, {
+            db: dbHandle.db,
+            redis: redisHandle.client,
+          });
+        }
       },
       { prefix: '/api/v1/webhooks' },
     );

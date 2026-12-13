@@ -2,10 +2,12 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import {
   AppError,
-  IdFactory,
   PLATFORM_TENANT_ID,
   RedisKeys,
+  SignalKeys,
   type AgentRunId,
+  type AgentTurnId,
+  type AgentTurnStatus,
   type AuthSuspendStatus,
   type ConnectorAuthRequestId,
   type ConnectorAuthScope,
@@ -17,6 +19,7 @@ import {
   type UserId,
 } from '@lingshu/shared';
 import {
+  agentSignalRepository,
   capabilityAuthRequestRepository,
   capabilityConnectorRepository,
   withTenantTransaction,
@@ -29,20 +32,6 @@ import type { CredentialVaultService } from './credential-vault.service.js';
 
 const OAUTH_STATE_TTL_SECONDS = 600;
 
-export interface AuthResumeDispatchPayload {
-  readonly ctx: TenantContext;
-  readonly sessionId: SessionId;
-  readonly resumeRunId: AgentRunId;
-  readonly agentCode: string;
-  readonly authRequestId: ConnectorAuthRequestId;
-  readonly connectorId: ConnectorId;
-  readonly toolCallId: string;
-  readonly toolName: string;
-  readonly rawToolName: string;
-  readonly toolArgs: Record<string, unknown>;
-  readonly checkpointRef: Record<string, unknown> | null;
-}
-
 export interface OAuth21ServiceDeps {
   readonly db: LingShuDb;
   readonly redis: Redis;
@@ -51,8 +40,6 @@ export interface OAuth21ServiceDeps {
   readonly merchantCallbackUrl: string;
   readonly adminCallbackUrl: string;
   readonly logger: Logger;
-  /** 可选：授权成功后派发 Resume Run（由 apps/api 注入 AgentWorkerClient） */
-  readonly dispatchAuthResume?: (payload: AuthResumeDispatchPayload) => Promise<void>;
   /** 可选：推送 connector_auth 卡片实时终态更新帧（P1-4） */
   readonly publishAuthCardStatus?: (input: {
     readonly tenantId: TenantId;
@@ -61,6 +48,14 @@ export interface OAuth21ServiceDeps {
     readonly authRequestId: ConnectorAuthRequestId;
     readonly status: AuthSuspendStatus;
   }) => Promise<void>;
+}
+
+export interface AuthSignalResult {
+  readonly authRequestId?: ConnectorAuthRequestId;
+  readonly status: AuthSuspendStatus;
+  readonly turnId?: AgentTurnId | null;
+  readonly turnStatus?: AgentTurnStatus;
+  readonly signalApplied: boolean;
 }
 
 interface StoredOAuthState {
@@ -249,11 +244,11 @@ export function createOAuth21Service(deps: OAuth21ServiceDeps) {
     return official;
   }
 
-  async function transitionAndResume(
+  async function transitionAndSignal(
     ctx: TenantContext,
     authRequestId: ConnectorAuthRequestId,
-    idempotencyKey?: string,
-  ): Promise<{ readonly resumeRunId?: string; readonly row?: ConnectorAuthRequestRow }> {
+    idempotencyKey: string,
+  ): Promise<AuthSignalResult & { readonly row?: ConnectorAuthRequestRow }> {
     return lock.withLock(
       {
         target: { scope: 'tenant', tenantId: ctx.tenantId, resource: `capability:auth_req:${authRequestId}` },
@@ -275,7 +270,13 @@ export function createOAuth21Service(deps: OAuth21ServiceDeps) {
           throw AppError.forbidden('仅限原挂起发起人完成该授权请求');
         }
         if (existing.status !== 'PENDING') {
-          return { resumeRunId: existing.resumeRunId ?? undefined, row: existing };
+          return {
+            authRequestId,
+            status: existing.status,
+            turnId: (existing.turnId as AgentTurnId | null) ?? null,
+            signalApplied: false,
+            row: existing,
+          };
         }
         if (existing.expiresAt.getTime() <= Date.now()) {
           await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
@@ -288,46 +289,60 @@ export function createOAuth21Service(deps: OAuth21ServiceDeps) {
           });
         }
 
-        const savedToolArgs = existing.toolArgs ?? {};
-        const resumeRunId = IdFactory.agentRun();
-        const transitioned = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-          capabilityAuthRequestRepository.markAuthorizedIfPending(tx, ctx.tenantId, authRequestId, {
-            resumeRunId,
-            callbackIdempotencyKey: idempotencyKey,
-          }),
-        );
-        if (!transitioned) {
-          return { resumeRunId: existing.resumeRunId ?? undefined, row: existing };
+        // CHG-01：单事务更新 connector_auth_requests 并调用统一 signalTurn()
+        const txOut = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+          const transitioned = await capabilityAuthRequestRepository.markAuthorizedIfPending(
+            tx,
+            ctx.tenantId,
+            authRequestId,
+            { callbackIdempotencyKey: idempotencyKey },
+          );
+          if (!transitioned) {
+            return { transitioned: null, signal: null };
+          }
+          const signal = await agentSignalRepository.signalTurn(tx, ctx.tenantId, {
+            signalKey: SignalKeys.auth(authRequestId),
+            idempotencyKey,
+            targetStatus: 'COMPLETED',
+            resultJson: { status: 'AUTHORIZED', authRequestId },
+          });
+          return { transitioned, signal };
+        });
+
+        if (!txOut.transitioned) {
+          return {
+            authRequestId,
+            status: existing.status,
+            turnId: (existing.turnId as AgentTurnId | null) ?? null,
+            signalApplied: false,
+            row: existing,
+          };
+        }
+
+        if (txOut.signal?.shouldPublishWake && txOut.signal.turnId) {
+          await deps.redis.publish(RedisKeys.agentTurnWakeChannel(), txOut.signal.turnId).catch(() => {});
         }
 
         if (deps.publishAuthCardStatus) {
           await deps
             .publishAuthCardStatus({
               tenantId: ctx.tenantId,
-              sessionId: transitioned.sessionId as SessionId,
-              runId: transitioned.runId as AgentRunId,
+              sessionId: txOut.transitioned.sessionId as SessionId,
+              runId: txOut.transitioned.runId as AgentRunId,
               authRequestId,
               status: 'AUTHORIZED',
             })
             .catch(() => undefined);
         }
 
-        if (deps.dispatchAuthResume) {
-          await deps.dispatchAuthResume({
-            ctx,
-            sessionId: transitioned.sessionId as SessionId,
-            resumeRunId,
-            agentCode: transitioned.agentCode,
-            authRequestId,
-            connectorId: transitioned.connectorId as ConnectorId,
-            toolCallId: transitioned.toolCallId,
-            toolName: transitioned.toolName,
-            rawToolName: transitioned.rawToolName,
-            toolArgs: savedToolArgs,
-            checkpointRef: transitioned.checkpointRef ?? null,
-          });
-        }
-        return { resumeRunId, row: transitioned };
+        return {
+          authRequestId,
+          status: 'AUTHORIZED',
+          turnId: txOut.signal?.turnId ?? ((txOut.transitioned.turnId as AgentTurnId | null) ?? null),
+          turnStatus: txOut.signal?.turnStatus,
+          signalApplied: txOut.signal?.applied ?? false,
+          row: txOut.transitioned,
+        };
       },
     );
   }
@@ -409,14 +424,14 @@ export function createOAuth21Service(deps: OAuth21ServiceDeps) {
       return { authorizeUrl: url.toString(), state };
     },
 
-    /** 处理双端同域 OAuth 2.1 回调（一次性 GETDEL state + 防 Login CSRF + 并发幂等续跑） */
+    /** 处理双端同域 OAuth 2.1 回调（一次性 GETDEL state + 防 Login CSRF + 单事务 signalTurn） */
     async handleOAuthCallback(input: {
       readonly ctx: TenantContext;
       readonly trustDomain: 'merchant' | 'admin';
       readonly state: string;
       readonly code?: string;
       readonly error?: string;
-    }): Promise<{ readonly status: 'AUTHORIZED' | 'DENIED'; readonly resumeRunId?: string }> {
+    }): Promise<AuthSignalResult> {
       const stateKey = RedisKeys.capabilityOAuthState(input.ctx.tenantId, input.state);
       const rawState = await deps.redis.getdel(stateKey);
       if (!rawState) {
@@ -439,28 +454,45 @@ export function createOAuth21Service(deps: OAuth21ServiceDeps) {
 
       if (input.error || !input.code) {
         if (parsed.authRequestId) {
-          const denied = await withTenantTransaction(deps.db, input.ctx.tenantId, (tx) =>
-            capabilityAuthRequestRepository.markTerminalIfPending(
+          const txOut = await withTenantTransaction(deps.db, input.ctx.tenantId, async (tx) => {
+            const denied = await capabilityAuthRequestRepository.markTerminalIfPending(
               tx,
               input.ctx.tenantId,
               parsed.authRequestId!,
               'DENIED',
               input.error ?? 'USER_DENIED',
-            ),
-          );
-          if (denied && deps.publishAuthCardStatus) {
+            );
+            const signal = await agentSignalRepository.signalTurn(tx, input.ctx.tenantId, {
+              signalKey: SignalKeys.auth(parsed.authRequestId!),
+              idempotencyKey: `oauth_denied:${input.state}`,
+              targetStatus: 'FAILED',
+              resultJson: { status: 'DENIED', authRequestId: parsed.authRequestId, error: input.error ?? 'USER_DENIED' },
+            });
+            return { denied, signal };
+          });
+          if (txOut.signal.shouldPublishWake && txOut.signal.turnId) {
+            await deps.redis.publish(RedisKeys.agentTurnWakeChannel(), txOut.signal.turnId).catch(() => {});
+          }
+          if (txOut.denied && deps.publishAuthCardStatus) {
             await deps
               .publishAuthCardStatus({
                 tenantId: input.ctx.tenantId,
-                sessionId: denied.sessionId as SessionId,
-                runId: denied.runId as AgentRunId,
+                sessionId: txOut.denied.sessionId as SessionId,
+                runId: txOut.denied.runId as AgentRunId,
                 authRequestId: parsed.authRequestId,
                 status: 'DENIED',
               })
               .catch(() => undefined);
           }
+          return {
+            authRequestId: parsed.authRequestId,
+            status: 'DENIED',
+            turnId: txOut.signal.turnId ?? null,
+            turnStatus: txOut.signal.turnStatus,
+            signalApplied: txOut.signal.applied,
+          };
         }
-        return { status: 'DENIED' };
+        return { status: 'DENIED', signalApplied: false };
       }
 
       // 事务外使用 code + PKCE code_verifier + RFC 8707 resource 换取 Token
@@ -519,26 +551,38 @@ export function createOAuth21Service(deps: OAuth21ServiceDeps) {
       });
 
       if (!parsed.authRequestId) {
-        return { status: 'AUTHORIZED' };
+        return { status: 'AUTHORIZED', signalApplied: false };
       }
-      const resumed = await transitionAndResume(input.ctx, parsed.authRequestId, `oauth:${input.state}`);
-      return { status: 'AUTHORIZED', resumeRunId: resumed.resumeRunId };
+      const signaled = await transitionAndSignal(input.ctx, parsed.authRequestId, `oauth:${input.state}`);
+      return {
+        authRequestId: parsed.authRequestId,
+        status: signaled.status,
+        turnId: signaled.turnId,
+        turnStatus: signaled.turnStatus,
+        signalApplied: signaled.signalApplied,
+      };
     },
 
-    /** 对话流原位配置完 API Key 后触发幂等 Resume Run */
+    /** 对话流原位配置完 API Key 后触发单事务 signalTurn */
     async completeApiKeyAuthRequest(
       ctx: TenantContext,
       authRequestId: ConnectorAuthRequestId,
-    ): Promise<{ readonly status: 'AUTHORIZED'; readonly resumeRunId?: string }> {
-      const resumed = await transitionAndResume(ctx, authRequestId, `apikey:${authRequestId}`);
-      return { status: 'AUTHORIZED', resumeRunId: resumed.resumeRunId };
+    ): Promise<AuthSignalResult> {
+      const signaled = await transitionAndSignal(ctx, authRequestId, `apikey:${authRequestId}`);
+      return {
+        authRequestId,
+        status: signaled.status,
+        turnId: signaled.turnId,
+        turnStatus: signaled.turnStatus,
+        signalApplied: signaled.signalApplied,
+      };
     },
 
-    /** 商家主动点击「暂不授权」：强校验归属并原子收敛为 DENIED，对已终态幂等返回 */
+    /** 商家主动点击「暂不授权」：单事务收敛为 DENIED 并唤醒 Turn 原位回填 AUTH_DENIED */
     async cancelAuthRequest(
       ctx: TenantContext,
       authRequestId: ConnectorAuthRequestId,
-    ): Promise<{ readonly status: AuthSuspendStatus }> {
+    ): Promise<AuthSignalResult> {
       const existing = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
         capabilityAuthRequestRepository.findById(tx, ctx.tenantId, authRequestId),
       );
@@ -549,29 +593,50 @@ export function createOAuth21Service(deps: OAuth21ServiceDeps) {
         throw AppError.forbidden('仅授权发起人可取消该授权请求');
       }
       if (existing.status !== 'PENDING') {
-        return { status: existing.status };
+        return {
+          authRequestId,
+          status: existing.status,
+          turnId: (existing.turnId as AgentTurnId | null) ?? null,
+          signalApplied: false,
+        };
       }
-      const updated = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-        capabilityAuthRequestRepository.markTerminalIfPending(
+      const txOut = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const updated = await capabilityAuthRequestRepository.markTerminalIfPending(
           tx,
           ctx.tenantId,
           authRequestId,
           'DENIED',
           'USER_CANCELLED',
-        ),
-      );
-      if (updated && deps.publishAuthCardStatus) {
+        );
+        const signal = await agentSignalRepository.signalTurn(tx, ctx.tenantId, {
+          signalKey: SignalKeys.auth(authRequestId),
+          idempotencyKey: `auth_cancel:${authRequestId}`,
+          targetStatus: 'FAILED',
+          resultJson: { status: 'DENIED', authRequestId, reason: 'USER_CANCELLED' },
+        });
+        return { updated, signal };
+      });
+      if (txOut.signal.shouldPublishWake && txOut.signal.turnId) {
+        await deps.redis.publish(RedisKeys.agentTurnWakeChannel(), txOut.signal.turnId).catch(() => {});
+      }
+      if (txOut.updated && deps.publishAuthCardStatus) {
         await deps
           .publishAuthCardStatus({
             tenantId: ctx.tenantId,
-            sessionId: updated.sessionId as SessionId,
-            runId: updated.runId as AgentRunId,
+            sessionId: txOut.updated.sessionId as SessionId,
+            runId: txOut.updated.runId as AgentRunId,
             authRequestId,
             status: 'DENIED',
           })
           .catch(() => undefined);
       }
-      return { status: updated ? 'DENIED' : existing.status };
+      return {
+        authRequestId,
+        status: txOut.updated ? 'DENIED' : existing.status,
+        turnId: txOut.signal.turnId ?? ((existing.turnId as AgentTurnId | null) ?? null),
+        turnStatus: txOut.signal.turnStatus,
+        signalApplied: txOut.signal.applied,
+      };
     },
   };
 }

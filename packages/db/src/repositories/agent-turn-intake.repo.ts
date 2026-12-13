@@ -29,7 +29,6 @@ export interface IntakeMessageInput {
   readonly content: string;
   readonly fileIds: readonly FileId[];
   readonly executionOptions?: Record<string, unknown>;
-  readonly resumePayload?: Record<string, unknown> | null;
   readonly maxRetries?: number;
   readonly now?: Date;
 }
@@ -179,7 +178,7 @@ export async function intakeTurnMessage(
   const now = input.now ?? new Date();
   const threadId = input.thread.id as AgentThreadId;
   const policy = input.thread.intakePolicyJson;
-  const isCoalesce = policy.inFlightPolicy === 'COALESCE_NEXT' && !input.resumePayload;
+  const isCoalesce = policy.inFlightPolicy === 'COALESCE_NEXT';
 
   // A. 幂等校验
   const existing = await findTurnByClientRequestId(
@@ -273,7 +272,6 @@ export async function intakeTurnMessage(
       coalesceSealed: hitCapImmediately,
       totalInputChars: newChars,
       executionOptionsJson: input.executionOptions ?? {},
-      resumePayloadJson: input.resumePayload ?? null,
       status: 'QUEUED',
       leaseFencingToken: 0,
       retryCount: 0,

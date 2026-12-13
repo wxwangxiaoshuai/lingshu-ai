@@ -4,8 +4,7 @@ import type { PricingService } from '@lingshu/core-domains/catalog-pricing';
 import type { CreditService } from '@lingshu/core-domains/credit';
 import {
   agentSessionRepository,
-  agentThreadRepository,
-  agentTurnRepository,
+  agentSignalRepository,
   capabilityConnectorRepository,
   hitlApprovalRepository,
   withTenantTransaction,
@@ -16,20 +15,17 @@ import {
   createAgentCircuitBreaker,
   createRedisAgentCoordinator,
   type AgentToolGovernanceRegistry,
-  type HitlResumeContext,
 } from '@lingshu/agent-runtime';
 import { createRedisLock, type DistributedLockPort, type RedisHandle } from '@lingshu/redis';
 import {
-  AGENT_KERNEL_INVARIANTS,
   AppError,
   assertPermission,
   hasPermission,
   IdFactory,
-  resolveHarnessRunPolicy,
-  type AgentRunId,
+  SignalKeys,
+  type AgentTurnId,
   type ComplianceChannel,
   type ConnectorId,
-  type FileId,
   type HitlApprovalId,
   type HitlApprovalStatus,
   type HitlApprovalViewDto,
@@ -40,7 +36,6 @@ import {
   type TenantAgentMemoryId,
   type TenantAgentMemoryScope,
   type TenantContext,
-  type UserRole,
 } from '@lingshu/shared';
 import {
   computeArgsDiff,
@@ -100,80 +95,6 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
     }
     assertPermission(ctx, approval.requiredPermission, '当前账号角色无权审批该高风险操作');
     return approval;
-  }
-
-  async function dispatchOrEnqueueResumeRun(
-    ctx: TenantContext,
-    approval: HitlApprovalRow,
-    input: DecideHitlInput,
-  ): Promise<
-    | { readonly mode: 'DISPATCHED'; readonly runId: AgentRunId }
-    | { readonly mode: 'QUEUED'; readonly activeRunId: AgentRunId; readonly turnId?: string }
-  > {
-    const sessionId = approval.sessionId as SessionId;
-    const originalArgs = (approval.originalArgs ?? {}) as Record<string, unknown>;
-    const cpRef = (approval.checkpointRef ?? null) as Record<string, unknown> | null;
-    const resumeContext: HitlResumeContext = {
-      approvalId: approval.id as HitlApprovalId,
-      ...(Array.isArray(cpRef?.selectedConnectorIds)
-        ? { selectedConnectorIds: cpRef.selectedConnectorIds.filter((id): id is string => typeof id === 'string') }
-        : {}),
-      actionType: approval.actionType,
-      decision: input.decision,
-      toolName: approval.toolName,
-      toolCallId: approval.toolCallId,
-      ...(typeof cpRef?.connectorId === 'string' ? { connectorId: cpRef.connectorId } : {}),
-      ...(typeof cpRef?.rawToolName === 'string' ? { rawToolName: cpRef.rawToolName } : {}),
-      effectiveArgs:
-        input.decision === 'APPROVED_WITH_EDITS' ? (input.editedArgs ?? {}) : originalArgs,
-      rejectionReason: input.reason?.trim() || undefined,
-      requestedBy: approval.requestedBy,
-      decidedBy: ctx.userId,
-      decidedByRole: ctx.role as Exclude<UserRole, 'platform_admin'>,
-      ...(approval.actionType === 'agent.temp_hire'
-        ? {
-            originalUserText: typeof originalArgs.userText === 'string' ? originalArgs.userText : '',
-            originalFileIds: Array.isArray(originalArgs.fileIds) ? (originalArgs.fileIds as FileId[]) : [],
-          }
-        : {}),
-    };
-
-    const policy = resolveHarnessRunPolicy({ thinkingMode: 'AUTO', outputComplianceMode: 'POST_AUDIT_ANNOTATE' });
-    const resumeIdempKey = `hitl_resume:${approval.id}`;
-
-    // D4：审批恢复切至 PG agent_turns 排队 + Wake 信号（零 HTTP 推送与零 Redis 排队）
-    const receipt = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
-      const session = await agentSessionRepository.findById(tx, ctx.tenantId, sessionId);
-      const thread = await agentThreadRepository.lockOrCreatePrimaryForUpdate(tx, ctx.tenantId, {
-        sessionId,
-        agentCode: approval.agentCode,
-        presetVersion: session?.presetVersion ?? null,
-      });
-      return agentTurnRepository.intakeMessage(tx, ctx.tenantId, {
-        sessionId,
-        thread,
-        triggeredBy: ctx.userId,
-        actorRole: ctx.role,
-        storeId: (approval.storeId ?? ctx.storeId ?? null) as StoreId | null,
-        traceId: ctx.traceId,
-        clientRequestId: resumeIdempKey,
-        content: '',
-        fileIds: [],
-        executionOptions: {
-          thinkingMode: policy.thinkingMode,
-          ...(ctx.entitlements ? { entitlements: ctx.entitlements } : {}),
-          policy,
-        },
-        resumePayload: { resumeContext },
-      });
-    });
-
-    await coordinator.publishTurnWake(receipt.turnId).catch(() => {});
-    return {
-      mode: 'QUEUED',
-      activeRunId: approval.runId as AgentRunId,
-      turnId: receipt.turnId,
-    };
   }
 
   return {
@@ -304,7 +225,14 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
           const approval = await loadAndAuthorizeApproval(ctx, approvalId);
           // 幂等重放须在鉴权与分布式锁内执行：同单同键直接返回原结果，异单同键报 409
           if (approval.decisionIdempotencyKey === input.idempotencyKey) {
-            return { approval, idempotentHit: true, resume: { mode: 'NONE' as const } };
+            return {
+              approvalId: approval.id,
+              status: approval.status,
+              turnId: (approval.turnId as AgentTurnId | null) ?? null,
+              signalApplied: false,
+              approval,
+              idempotentHit: true,
+            };
           }
           const existingByKey = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
             hitlApprovalRepository.findByDecisionIdempotencyKey(tx, ctx.tenantId, input.idempotencyKey),
@@ -482,23 +410,42 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
                 });
               }
             }
-            return { updated, progressiveTrust, preferenceCreatedId };
+            const effectiveArgs =
+              input.decision === 'APPROVED_WITH_EDITS'
+                ? (input.editedArgs ?? {})
+                : ((approval.originalArgs ?? {}) as Record<string, unknown>);
+
+            // CHG-01：与审批裁决同一租户事务内调用统一 signalTurn()（移除无原因拒绝早退分支，交恢复期静默收口）
+            const signalRes = await agentSignalRepository.signalTurn(tx, ctx.tenantId, {
+              signalKey: SignalKeys.hitl(approvalId),
+              idempotencyKey: input.idempotencyKey,
+              targetStatus: 'COMPLETED',
+              resultJson: {
+                approvalId,
+                decision: input.decision,
+                decidedBy: ctx.userId,
+                decidedByRole: ctx.role,
+                effectiveArgs,
+                decisionReason: input.reason?.trim() || null,
+              },
+            });
+
+            return { updated, progressiveTrust, preferenceCreatedId, signalRes };
           });
 
-          if (input.decision === 'REJECTED' && !input.reason?.trim()) {
-            return {
-              approval: txResult.updated,
-              progressiveTrust: txResult.progressiveTrust,
-              preferenceCreatedId: txResult.preferenceCreatedId,
-              resume: { mode: 'NONE' as const },
-            };
+          if (txResult.signalRes.shouldPublishWake && txResult.signalRes.turnId) {
+            await coordinator.publishTurnWake(txResult.signalRes.turnId).catch(() => {});
           }
-          const resume = await dispatchOrEnqueueResumeRun(ctx, txResult.updated, input);
+
           return {
+            approvalId: txResult.updated.id,
+            status: txResult.updated.status,
+            turnId: txResult.signalRes.turnId ?? ((txResult.updated.turnId as AgentTurnId | null) ?? null),
+            turnStatus: txResult.signalRes.turnStatus,
+            signalApplied: txResult.signalRes.applied,
             approval: txResult.updated,
             progressiveTrust: txResult.progressiveTrust,
             preferenceCreatedId: txResult.preferenceCreatedId,
-            resume,
           };
         },
       );

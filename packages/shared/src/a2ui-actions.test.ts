@@ -24,6 +24,7 @@ describe('a2ui-actions & agent-labels', () => {
       'connector.oauth_start',
       'connector.complete_key',
       'connector.auth_cancel',
+      'turn.reconcile_decide',
     ]);
   });
 

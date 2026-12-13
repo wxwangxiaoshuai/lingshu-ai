@@ -11,8 +11,9 @@ import type {
   TenantContext,
   TenantId,
   ToolRecoveryPolicy,
+  WaitKind,
 } from '@lingshu/shared';
-import type { AgentLedgerEntryRow, AgentThreadStateRow } from '@lingshu/db';
+import type { AgentLedgerEntryRow, AgentThreadStateRow, TurnControlSnapshot } from '@lingshu/db';
 import type { CoreToolCall, LingshuSessionEvent } from './types.js';
 
 /** 超过 64KB 阈值的载荷在 PG 中存放的 COS Spill 指针结构 */
@@ -38,25 +39,34 @@ export interface NewDurableEvent {
 
 export interface DurableLedgerMutation {
   readonly entryId: AgentLedgerEntryId;
-  /** 若提供 createIfAbsent，则在事务内先幂等创建账本条目（如 DISPATCHED 落盘） */
+  /** 若提供 create，则在事务内先幂等创建账本条目（如 DISPATCHED / WAITING 落盘） */
   readonly create?: {
     readonly stepSeq: number;
     readonly entryKind: AgentLedgerEntryKind;
     readonly idempotencyKey: string;
-    readonly status: 'PLANNED' | 'DISPATCHED' | 'COMPLETED';
+    readonly status: 'PLANNED' | 'DISPATCHED' | 'WAITING' | 'COMPLETED';
     readonly recoveryPolicy?: ToolRecoveryPolicy | null;
     readonly billingHoldId?: string | null;
     readonly toolCallId?: string | null;
     readonly toolName?: string | null;
+    readonly waitKind?: WaitKind | null;
+    readonly signalKey?: string | null;
+    readonly deadlineAt?: Date | null;
     readonly inputHash?: string | null;
     readonly inputJson?: Record<string, unknown> | null;
+    readonly evidenceRefsJson?: Record<string, unknown> | null;
   };
   readonly status?: AgentLedgerEntryStatus;
   readonly billingHoldId?: string | null;
+  readonly waitKind?: WaitKind | null;
+  readonly signalKey?: string | null;
+  readonly deadlineAt?: Date | null;
   readonly resultJson?: Record<string, unknown> | null;
   readonly evidenceRefsJson?: Record<string, unknown> | null;
   /** 将 applied_at_event_seq 绑定到本次提交的 events[index] 分配的 seq */
   readonly bindAppliedToEventIndex?: number;
+  /** 显式写入 applied_at_event_seq（如 temp_hire 准入通过无新事件时直接绑定已有 seq） */
+  readonly explicitAppliedAtEventSeq?: number;
 }
 
 export interface DurableThreadStateMutation {
@@ -125,6 +135,12 @@ export interface DurableCommitPort {
     tenantId: TenantId,
     payload: Record<string, unknown>,
   ): Promise<Record<string, unknown>>;
+
+  /** Step 边界原子读取控制面状态（Cancel / Pause）并消费 pending_steers_json */
+  checkTurnControlAndConsumeSteers?(
+    ctx: TenantContext,
+    input: { readonly turnId: AgentTurnId; readonly fencingToken: number },
+  ): Promise<TurnControlSnapshot>;
 }
 
 /** D7 / P0-1：模型调用明文存证恢复查询端口 */

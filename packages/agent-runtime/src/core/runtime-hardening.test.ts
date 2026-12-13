@@ -781,11 +781,15 @@ describe('972 Hardening Core & Adapter Regression Suite (H-01 ~ H-13)', () => {
 
     expect(res.turnEndReason).toBe('HITL_SUSPENDED');
     expect(res.hitlApprovalId).toBe('apr_plugin_001');
-    const pairedToolResult = savedEvents.find(
+    // 962 D4：挂起阶段严禁写入假 tool/result，由原位恢复期闭合
+    const fakeToolResult = savedEvents.find(
       (e) => e.type === 'tool/result' && e.data['toolCallId'] === 'tc_plugin_hitl_1',
     );
-    expect(pairedToolResult).toBeDefined();
-    expect(String(pairedToolResult?.data['output'] ?? '')).toContain('apr_plugin_001');
+    expect(fakeToolResult).toBeUndefined();
+    const suspendedEvt = savedEvents.find(
+      (e) => e.type === 'plugin:lingshu/hitl-suspended' && e.data['approvalId'] === 'apr_plugin_001',
+    );
+    expect(suspendedEvt).toBeDefined();
     expect(
       streamedEvents.some(
         (e) => e.type === 'step.update' && (e.payload as { step?: string; status?: string }).step === 'tool_send_notice' && (e.payload as { status?: string }).status === 'done',

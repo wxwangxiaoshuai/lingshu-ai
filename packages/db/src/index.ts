@@ -37,6 +37,7 @@ export * from './repositories/agent-thread.repo.js';
 export * from './repositories/agent-turn.repo.js';
 export * from './repositories/agent-event.repo.js';
 export * from './repositories/agent-ledger.repo.js';
+export * from './repositories/agent-signal.repo.js';
 export * from './repositories/agent-thread-state.repo.js';
 export * from './repositories/hitl-approval.repo.js';
 export * from './repositories/agent-preset.repo.js';

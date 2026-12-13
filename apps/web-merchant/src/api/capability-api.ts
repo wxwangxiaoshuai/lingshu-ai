@@ -167,7 +167,7 @@ export const merchantCapabilityApi = {
     readonly state: string;
     readonly code?: string;
     readonly error?: string;
-  }): Promise<{ readonly status: 'AUTHORIZED' | 'DENIED'; readonly resumeRunId?: string }> {
+  }): Promise<{ readonly status: 'AUTHORIZED' | 'DENIED'; readonly turnId?: string | null; readonly resumeRunId?: string }> {
     return merchantFetch(`/api/v1/merchant/connectors/oauth/callback${buildQuery(params)}`);
   },
 

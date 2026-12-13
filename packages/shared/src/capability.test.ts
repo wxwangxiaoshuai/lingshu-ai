@@ -198,7 +198,6 @@ describe('capability shared contracts (T1)', () => {
                 creditInsufficient: true,
                 requiredPoints: 30,
                 availablePoints: 10,
-                resumeRunId: 'run_resume_1',
               },
             },
           ],

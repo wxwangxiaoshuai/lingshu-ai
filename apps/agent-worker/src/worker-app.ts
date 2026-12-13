@@ -276,6 +276,7 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     durableStore,
     llmRecovery,
     toolPlane,
+    capabilityProvider: runtimeBridge.capabilityProvider,
     executor,
     inFlight,
     logger,

@@ -516,7 +516,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
           ...(opts['entitlements'] ? { entitlements: opts['entitlements'] as TenantEntitlements } : {}),
         };
         const abortController = new AbortController();
-        const cancelChannel = RedisKeys.agentRunCancelChannel(tId, runId);
+        const cancelChannel = RedisKeys.agentTurnControlChannel(tId, turn.id as never);
         const onCancel = (channel: string) => {
           if (channel === cancelChannel) abortController.abort('USER_ABORTED');
         };
@@ -930,7 +930,8 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         payload: { content: '[SLOW] 断连测试消息', idempotencyKey: `disc_1_${seq}` },
       });
       expect(r1.statusCode).toBe(202);
-      const run1 = await waitForRunIdByTurn((r1.json() as { data: { turnId: AgentTurnId } }).data.turnId);
+      const turn1 = (r1.json() as { data: { turnId: AgentTurnId } }).data.turnId;
+      const run1 = await waitForRunIdByTurn(turn1);
 
       const ac = new AbortController();
       setTimeout(() => ac.abort(), 80);
@@ -946,16 +947,15 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       expect(row1?.status).toBe('COMPLETED');
       expect(row1?.clientDisconnected).toBe(true);
 
-      // 对已终态 Run 调 /cancel 幂等返回 COMPLETED
+      // 962 目标态：对已终态 Turn 调 /turns/:turnId/cancel 返回 409 Conflict
       const cancelDone = await app.inject({
         method: 'POST',
-        url: `/api/v1/merchant/agent/runs/${run1}/cancel`,
+        url: `/api/v1/merchant/agent/turns/${turn1}/cancel`,
         headers: { cookie: ownerCookie },
       });
-      expect(cancelDone.statusCode).toBe(200);
-      expect((cancelDone.json() as { data: { status: string } }).data.status).toBe('COMPLETED');
+      expect(cancelDone.statusCode).toBe(409);
 
-      // 2. 运行中实时主动取消：触发 /cancel 后经 Pub/Sub 毫秒级中止，记 ABORTED + USER_ABORTED + DURING_STREAMING
+      // 2. 运行中实时主动取消：触发 /turns/:turnId/cancel 后经 Pub/Sub 毫秒级中止，记 ABORTED + USER_ABORTED + DURING_STREAMING
       const r2 = await app.inject({
         method: 'POST',
         url: `/api/v1/merchant/agent/sessions/${sessionId}/messages`,
@@ -963,16 +963,17 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         payload: { content: '[SLOW] 运行中主动取消测试', idempotencyKey: `abort_live_${seq}` },
       });
       expect(r2.statusCode).toBe(202);
-      const run2 = await waitForRunIdByTurn((r2.json() as { data: { turnId: AgentTurnId } }).data.turnId);
+      const turn2 = (r2.json() as { data: { turnId: AgentTurnId } }).data.turnId;
+      const run2 = await waitForRunIdByTurn(turn2);
 
       await new Promise((r) => setTimeout(r, 100));
       const cancelLive = await app.inject({
         method: 'POST',
-        url: `/api/v1/merchant/agent/runs/${run2}/cancel`,
+        url: `/api/v1/merchant/agent/turns/${turn2}/cancel`,
         headers: { cookie: ownerCookie },
       });
       expect(cancelLive.statusCode).toBe(200);
-      expect((cancelLive.json() as { data: { status: string } }).data.status).toBe('ABORTING');
+      expect((cancelLive.json() as { data: { turnStatus: string } }).data.turnStatus).toBe('CANCELLED');
 
       const row2 = await pollUntil(
         () => withTenantTransaction(dbHandle.db, tenantId, (tx) => agentRunRepository.findById(tx, tenantId, run2)),

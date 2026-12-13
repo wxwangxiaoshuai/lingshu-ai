@@ -186,7 +186,7 @@ export interface ConnectorAuthRequestDto {
   readonly connectorName: string;
   readonly sessionId: string;
   readonly runId: string;
-  readonly resumeRunId: string | null;
+  readonly turnId: string | null;
   readonly agentCode: string;
   readonly toolName: string;
   readonly rawToolName: string;
@@ -285,6 +285,6 @@ export interface OAuthCallbackMessage {
   readonly trustDomain: 'merchant' | 'admin';
   readonly state: string;
   readonly status: 'AUTHORIZED' | 'DENIED';
-  readonly resumeRunId?: string | null;
+  readonly turnId?: string | null;
   readonly errorMessage?: string | null;
 }

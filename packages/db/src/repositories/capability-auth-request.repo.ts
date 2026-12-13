@@ -1,6 +1,7 @@
-import { and, desc, eq, inArray, lte } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import type {
   AgentRunId,
+  AgentTurnId,
   AuthSuspendStatus,
   ConnectorAuthMode,
   ConnectorAuthRequestId,
@@ -22,6 +23,7 @@ export interface CreateConnectorAuthRequestInput {
   readonly userId: UserId;
   readonly sessionId: SessionId;
   readonly runId: AgentRunId;
+  readonly turnId?: AgentTurnId | null;
   readonly agentCode: string;
   readonly connectorId: ConnectorId;
   readonly connectorName: string;
@@ -56,6 +58,7 @@ export const capabilityAuthRequestRepository = {
         userId: input.userId,
         sessionId: input.sessionId,
         runId: input.runId,
+        turnId: input.turnId ?? null,
         agentCode: input.agentCode,
         connectorId: input.connectorId,
         connectorName: input.connectorName,
@@ -118,12 +121,12 @@ export const capabilityAuthRequestRepository = {
       .orderBy(desc(connectorAuthRequests.createdAt));
   },
 
-  /** 原子跃迁 PENDING -> AUTHORIZED（防并发重复唤醒 Resume Run，同时清空 tool_args） */
+  /** 原子跃迁 PENDING -> AUTHORIZED（清空 tool_args 防止敏感入参残留） */
   async markAuthorizedIfPending(
     tx: AnyDbTx,
     tenantId: TenantId,
     authRequestId: ConnectorAuthRequestId,
-    input: { readonly resumeRunId: AgentRunId; readonly callbackIdempotencyKey?: string },
+    input: { readonly callbackIdempotencyKey?: string } = {},
   ): Promise<ConnectorAuthRequestRow | null> {
     const scope = createTenantScope(tx, tenantId);
     const now = new Date();
@@ -132,7 +135,6 @@ export const capabilityAuthRequestRepository = {
         connectorAuthRequests,
         {
           status: 'AUTHORIZED',
-          resumeRunId: input.resumeRunId,
           callbackIdempotencyKey: input.callbackIdempotencyKey ?? null,
           toolArgs: {},
           resolvedAt: now,
@@ -222,39 +224,28 @@ export const capabilityAuthRequestRepository = {
       .returning();
   },
 
-  /** 平台级守护任务（job-worker）：分批扫描并收敛已超期的 PENDING 挂起请求（每次 ≤ 100 条） */
-  async expireOverdueBatchPlatform(
-    tx: PlatformTx,
-    now: Date,
-    limit = 100,
-  ): Promise<ConnectorAuthRequestRow[]> {
-    const overdue = await tx
-      .select({ id: connectorAuthRequests.id })
-      .from(connectorAuthRequests)
-      .where(
-        and(
-          eq(connectorAuthRequests.status, 'PENDING'),
-          lte(connectorAuthRequests.expiresAt, now),
-        ),
+  /** 取消 Turn 时单事务精确过期该 Turn 关联的所有 PENDING 授权请求 */
+  async expirePendingByTurnId(
+    tx: AnyDbTx,
+    tenantId: TenantId,
+    turnId: AgentTurnId,
+    now: Date = new Date(),
+  ): Promise<number> {
+    const scope = createTenantScope(tx, tenantId);
+    const rows = await scope
+      .update(
+        connectorAuthRequests,
+        {
+          status: 'EXPIRED',
+          errorMessage: '任务已取消，关联授权请求自动过期',
+          toolArgs: {},
+          resolvedAt: now,
+          updatedAt: now,
+        },
+        eq(connectorAuthRequests.turnId, turnId),
+        eq(connectorAuthRequests.status, 'PENDING'),
       )
-      .limit(limit);
-    if (overdue.length === 0) return [];
-    const ids = overdue.map((r) => r.id);
-    return tx
-      .update(connectorAuthRequests)
-      .set({
-        status: 'EXPIRED',
-        errorMessage: '授权请求已超过 24 小时有效期自动过期',
-        toolArgs: {},
-        resolvedAt: now,
-        updatedAt: now,
-      })
-      .where(
-        and(
-          inArray(connectorAuthRequests.id, ids),
-          eq(connectorAuthRequests.status, 'PENDING'),
-        ),
-      )
-      .returning();
+      .returning({ id: connectorAuthRequests.id });
+    return rows.length;
   },
 };

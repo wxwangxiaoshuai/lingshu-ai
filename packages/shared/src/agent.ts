@@ -49,7 +49,7 @@ export const AGENT_RUN_STATUSES = ['RUNNING', 'COMPLETED', 'ABORTED', 'FAILED'] 
 export const AgentRunStatusSchema = z.enum(AGENT_RUN_STATUSES);
 export type AgentRunStatus = z.infer<typeof AgentRunStatusSchema>;
 
-/** Agent 单轮终态结束原因（12 枚举，含 HITL_SUSPENDED、AUTH_SUSPENDED 与 ADMIN_KILLED） */
+/** Agent 单轮终态结束原因（15 枚举，含挂起、暂停、异步派发、定时挂起与管理端强杀） */
 export const AGENT_TURN_END_REASONS = [
   'COMPLETED',
   'USER_ABORTED',
@@ -63,12 +63,15 @@ export const AGENT_TURN_END_REASONS = [
   'INTERNAL_ERROR',
   'HITL_SUSPENDED',
   'AUTH_SUSPENDED',
+  'TURN_PAUSED',
+  'ASYNC_DISPATCHED',
+  'TIMER_SCHEDULED',
 ] as const;
 export const AgentTurnEndReasonSchema = z.enum(AGENT_TURN_END_REASONS);
 export type AgentTurnEndReason = z.infer<typeof AgentTurnEndReasonSchema>;
 
-/** 用户主动中止时机（仅 USER_ABORTED 时落库，与 client_disconnected 正交） */
-export const AGENT_ABORT_TIMINGS = ['BEFORE_FIRST_TOKEN', 'DURING_STREAMING', 'DURING_TOOL'] as const;
+/** 用户主动中止时机（仅 USER_ABORTED/TURN_PAUSED 时落库，与 client_disconnected 正交） */
+export const AGENT_ABORT_TIMINGS = ['BEFORE_FIRST_TOKEN', 'DURING_STREAMING', 'DURING_TOOL', 'BETWEEN_STEPS'] as const;
 export const AgentAbortTimingSchema = z.enum(AGENT_ABORT_TIMINGS);
 export type AgentAbortTiming = z.infer<typeof AgentAbortTimingSchema>;
 

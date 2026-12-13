@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>统一 Wait/Signal 挂起唤醒、Brain-Hands 解耦与运行中控制面（L3）技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#sec-arch">架构与原则</a>
+        <a href="#sec-data">数据结构</a>
+        <a href="#sec-flow">核心流程</a>
+        <a href="#sec-module">模块与接口</a>
+        <a href="#sec-code">变更与代码</a>
+        <a href="#sec-summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">统一 Wait/Signal 挂起唤醒、Brain-Hands 解耦与运行中控制面（L3）</h1>
+          <p class="hero-lead">将六类等待统一收口为 PostgreSQL 账本与单事务防死锁 <code>signalTurn()</code>，彻底移除伪造 <code>user</code> 回执实现原位 <code>toolCallId</code> 恢复，打通 Brain–Hands 异步执行与 <code>Steer / Pause / Resume / CANCELLING</code> 无状态控制面。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 640 240" width="100%" role="img" aria-label="Brain-Hands 与统一 Wait/Signal 架构拓扑">
+              <defs>
+                <marker id="arr-brand" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M0 1 L8 5 L0 9 z" fill="var(--doc-brand)"/>
+                </marker>
+                <marker id="arr-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M0 1 L8 5 L0 9 z" fill="var(--doc-muted, #64748b)"/>
+                </marker>
+              </defs>
+              <!-- Brain -->
+              <rect x="20" y="26" width="170" height="86" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="2"/>
+              <text x="105" y="54" text-anchor="middle" fill="var(--doc-brand)" font-size="13" font-weight="700">Brain (agent-worker)</text>
+              <text x="105" y="75" text-anchor="middle" fill="var(--doc-text)" font-size="11">原位 toolCallId 恢复</text>
+              <text x="105" y="94" text-anchor="middle" fill="var(--doc-text)" font-size="11">挂起即释放并发槽</text>
+
+              <!-- PG SSOT Center -->
+              <rect x="235" y="20" width="170" height="196" rx="10" fill="none" stroke="var(--doc-text)" stroke-width="1.8"/>
+              <text x="320" y="48" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="700">PostgreSQL 16 SSOT</text>
+              <rect x="251" y="62" width="138" height="38" rx="6" fill="none" stroke="var(--doc-brand)" stroke-width="1.2"/>
+              <text x="320" y="85" text-anchor="middle" fill="var(--doc-text)" font-size="11">agent_turns (锁序 1)</text>
+              <rect x="251" y="110" width="138" height="44" rx="6" fill="none" stroke="var(--doc-brand)" stroke-width="1.2"/>
+              <text x="320" y="129" text-anchor="middle" fill="var(--doc-text)" font-size="11">agent_ledger_entries</text>
+              <text x="320" y="145" text-anchor="middle" fill="var(--doc-text)" font-size="10">WAITING / signalTurn (锁序 2)</text>
+              <rect x="251" y="164" width="138" height="36" rx="6" fill="none" stroke="var(--doc-muted, #64748b)" stroke-width="1.2"/>
+              <text x="320" y="186" text-anchor="middle" fill="var(--doc-text)" font-size="11">agent_events (严格闭合)</text>
+
+              <!-- Hands -->
+              <rect x="450" y="26" width="170" height="86" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="2"/>
+              <text x="535" y="54" text-anchor="middle" fill="var(--doc-brand)" font-size="13" font-weight="700">Hands 执行面</text>
+              <text x="535" y="75" text-anchor="middle" fill="var(--doc-text)" font-size="11">model_async_jobs 闭环</text>
+              <text x="535" y="94" text-anchor="middle" fill="var(--doc-text)" font-size="11">Desktop WSS / Webhook</text>
+
+              <!-- Control Plane & Sweep -->
+              <rect x="20" y="138" width="170" height="78" rx="10" fill="none" stroke="var(--doc-muted, #64748b)" stroke-width="1.5"/>
+              <text x="105" y="164" text-anchor="middle" fill="var(--doc-text)" font-size="12" font-weight="700">运行中控制面 &amp; 核实</text>
+              <text x="105" y="183" text-anchor="middle" fill="var(--doc-text)" font-size="10.5">Steer / Pause / Resume / Cancel</text>
+              <text x="105" y="200" text-anchor="middle" fill="var(--doc-text)" font-size="10.5">manual_reconcile (DIRECT_API)</text>
+
+              <rect x="450" y="138" width="170" height="78" rx="10" fill="none" stroke="var(--doc-muted, #64748b)" stroke-width="1.5"/>
+              <text x="535" y="164" text-anchor="middle" fill="var(--doc-text)" font-size="12" font-weight="700">统一 Deadline 守护 (1m)</text>
+              <text x="535" y="183" text-anchor="middle" fill="var(--doc-text)" font-size="10.5">等人工确定性收口(零LLM)</text>
+              <text x="535" y="200" text-anchor="middle" fill="var(--doc-text)" font-size="10.5">30s 取消降级 / 系统超时唤醒</text>
+
+              <!-- Edges -->
+              <line x1="190" y1="68" x2="233" y2="68" stroke="var(--doc-brand)" stroke-width="1.8" marker-end="url(#arr-brand)"/>
+              <line x1="233" y1="90" x2="190" y2="90" stroke="var(--doc-brand)" stroke-width="1.8" marker-end="url(#arr-brand)"/>
+              <line x1="450" y1="68" x2="407" y2="126" stroke="var(--doc-brand)" stroke-width="1.8" marker-end="url(#arr-brand)"/>
+              <line x1="190" y1="176" x2="233" y2="132" stroke="var(--doc-muted, #64748b)" stroke-width="1.5" marker-end="url(#arr-muted)"/>
+              <line x1="450" y1="176" x2="407" y2="146" stroke="var(--doc-muted, #64748b)" stroke-width="1.5" marker-end="url(#arr-muted)"/>
+            </svg>
+          </div>
+          <figcaption>Brain 推理控制面、PG 16 统一执行账本、Hands 异步执行面与 Deadline 守护协同关系</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="sec-arch">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>六类等待单一真源与固定锁序</strong>：<code>HITL_APPROVAL</code> / <code>OAUTH_AUTH</code> / <code>ASYNC_TOOL_HANDS</code> / <code>SUBAGENT</code> / <code>MANUAL_RECONCILE</code> / <code>TIMER</code> 全部落入 <code>agent_ledger_entries(status='WAITING')</code>；<code>signalTurn()</code> 与控制面统一按「先锁 <code>agent_turns</code>、再锁 <code>agent_ledger_entries</code>」加锁，根除并发多信号死锁。</li>
+            <li><strong>零过渡债与原位恢复</strong>：彻底删除 <code>resume-handler.ts</code>、<code>resume_payload_json</code>、<code>resume_run_id</code> 与 <code>/runs/:runId/cancel</code>；挂起时不写假 <code>tool/result</code>、不做 <code>closeDeferredCalls</code>，恢复期由 <code>runDeterministicTurnRecovery</code> 原位回填并补齐同一步剩余未执行工具。</li>
+            <li><strong>无状态取消、Fencing 防覆写与事务外 I/O</strong>：严禁进程内 <code>setTimeout</code>；在途 Hands 取消无状态置 <code>CANCELLING</code>、递增 <code>leaseFencingToken</code> 并收紧 <code>deadline_at = now() + 30s</code>（<code>transitionStatusFenced</code> 强制校验 <code>RUNNING</code> 防旧 Worker 覆写）；超时收口遵循「先短事务抢占终态 → 事务外幂等释放 Hold」，杜绝 TOCTOU 并发误释。</li>
+            <li><strong>A2UI 五类动作防漂移</strong>：异常核实卡 <code>manual_reconcile</code> 归属服务端 <code>lingshu.business</code> 轨道，动作严格登记于 <code>A2UI_DIRECT_API_KEYS</code>（<code>turn.reconcile_decide</code>），不扩展 <code>HITL_DECISION</code>、不污染渐进授权。</li>
+          </ul>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>962 模块边界、单事务信号唤醒与 Brain–Hands 解耦总览</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart TB
+    accTitle: 962 整体架构与模块边界
+    subgraph CTRL["apps/api 控制面与信号入口"]
+        HITL_API["POST /approvals/:id/decide&lt;br/&gt;971改稿 + 980合规 + 单事务 signalTurn"]
+        OAUTH_API["OAuth Callback / Complete-Key&lt;br/&gt;connector_auth_requests + signalTurn"]
+        RECON_API["POST /turns/:id/reconcile/:entryId&lt;br/&gt;CONFIRMED_DONE / RETRY / ABORT"]
+        TURN_API["/turns/:id/steer,pause,resume,cancel&lt;br/&gt;PATCH / DELETE 排队消息"]
+        HANDS_WH["POST /webhooks/agent-hands/:execId&lt;br/&gt;SHA-256 校验 + signalTurn"]
+    end
+
+    subgraph PG["PostgreSQL 16 唯一热状态 SSOT"]
+        T_TURN["agent_turns&lt;br/&gt;pending_steers / paused_at / cancel_requested_at"]
+        T_LEDGER["agent_ledger_entries&lt;br/&gt;wait_kind / signal_key / deadline_at / signal_idem_keys_json"]
+        T_EVT["agent_events&lt;br/&gt;严格 assistant.toolCalls 到 tool/result 闭环"]
+        T_BIZ["hitl_approvals &amp; connector_auth_requests&lt;br/&gt;+ turn_id 逻辑外键"]
+    end
+
+    subgraph REDIS["Redis 7 唤醒与控制提示"]
+        WAKE["Pub/Sub ls:sys:agent:turn_wake"]
+        TCTRL["Pub/Sub ls:tid:agent:turn:turnId:ctrl"]
+    end
+
+    subgraph BRAIN["apps/agent-worker Brain"]
+        POLL["TurnPoller 租约拉取"]
+        RECOV["runDeterministicTurnRecovery&lt;br/&gt;原位 toolCallId 恢复 + 剩余工具闭合"]
+        LOOP["StepLoop &amp; ToolPlane&lt;br/&gt;Step 边界消费 Steer/Pause/Cancel"]
+    end
+
+    subgraph HANDS["Hands 与 job-worker 守护"]
+        MR_JOB["model_async_jobs&lt;br/&gt;completionRegistry 桥接 signalTurn"]
+        DESK["DesktopHandsAdapter&lt;br/&gt;WSS dispatch/query/cancel"]
+        SWEEP["AGENT_WAIT_DEADLINE_SWEEP 1m&lt;br/&gt;四类超时分类收口"]
+    end
+
+    HITL_API &amp; OAUTH_API &amp; RECON_API &amp; HANDS_WH --&gt;|"单事务 signalTurn"| T_LEDGER
+    HITL_API &amp; OAUTH_API --&gt; T_BIZ
+    TURN_API --&gt; T_TURN
+    TURN_API --&gt;|"Cancel 联动收敛"| T_BIZ
+    TURN_API --&gt;|"即时中断提示"| TCTRL
+    T_LEDGER --&gt;|"全齐置 QUEUED"| WAKE
+    WAKE &amp; TCTRL --&gt; POLL --&gt; RECOV --&gt; LOOP
+    LOOP --&gt;|"落 WAITING 释放槽位"| T_LEDGER
+    LOOP --&gt; MR_JOB &amp; DESK
+    MR_JOB --&gt;|"终态回调"| T_LEDGER
+    SWEEP --&gt;|"扫 idx_agent_ledger_deadline"| T_LEDGER
+    SWEEP --&gt;|"同步 EXPIRED"| T_BIZ</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-data">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构与迁移设计</h2>
+          <p>本次<strong>零新增数据表</strong>，在迁移 <code>0023_durable_wait_signal_and_control.sql</code> 中完成 3 项最小列调整与 1 项关键部分索引扩展（严禁物理外键 DDL，全列附中文 COMMENT）。注：数据库中连接器授权请求真实表名为 <code>connector_auth_requests</code>。</p>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>Durable Turn、执行账本与审批/授权业务单据的逻辑外键与 0023 变更字段</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>erDiagram
+    accTitle: 962 数据库表关系与字段变更
+    agent_turns {
+        text id PK "Turn ID (atrn_*)"
+        text tenant_id FK "租户 ID"
+        text thread_id FK "所属 Thread ID"
+        text status "8态: QUEUED/RUNNING/WAITING/PAUSED/CANCELLING/COMPLETED/CANCELLED/FAILED"
+        jsonb pending_steers_json "待消费纠偏指令数组"
+        timestamptz paused_at "暂停时间戳"
+        timestamptz cancel_requested_at "取消请求时间戳"
+    }
+    agent_ledger_entries {
+        text id PK "账本 ID / executionId (aldg_*)"
+        text tenant_id FK "租户 ID"
+        text turn_id FK "关联 Turn ID"
+        int step_seq "推理步序号"
+        text status "PLANNED/DISPATCHED/WAITING/COMPLETED/FAILED/CANCELLED/NEEDS_RECONCILE"
+        text wait_kind "6类等待枚举 CHECK"
+        text signal_key "唯一信号唤醒键"
+        timestamptz deadline_at "超时截止时间(部分索引覆盖 WAITING+NEEDS_RECONCILE)"
+        jsonb signal_idem_keys_json "新增: 已消费信号幂等键数组(支持RETRY)"
+        text billing_hold_id "计费预冻结 Hold ID"
+        int applied_at_event_seq "已应用到事件流的 seq"
+    }
+    hitl_approvals {
+        text id PK "审批单 ID"
+        text tenant_id FK "租户 ID"
+        text turn_id FK "新增: 关联 Turn ID(移除 resume_run_id)"
+        text status "PENDING/APPROVED/APPROVED_WITH_EDITS/REJECTED/EXPIRED/CANCELLED"
+    }
+    connector_auth_requests {
+        text id PK "授权请求 ID"
+        text tenant_id FK "租户 ID"
+        text turn_id FK "新增: 关联 Turn ID(移除 resume_run_id)"
+        text status "PENDING/AUTHORIZED/DENIED/EXPIRED"
+    }
+    agent_turns ||--o{ agent_ledger_entries : "turn_id (逻辑外键)"
+    agent_turns ||--o{ hitl_approvals : "turn_id (逻辑外键)"
+    agent_turns ||--o{ connector_auth_requests : "turn_id (逻辑外键)"</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>核心数据流与状态收口</h2>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>统一 signalTurn() 单事务固定锁序唤醒时序</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+    accTitle: signalTurn 单事务防死锁唤醒时序
+    participant Caller as 信号源 (HITL/OAuth/Hands/Reconcile/Sweep)
+    participant Repo as agentSignalRepository.signalTurn
+    participant PG as PostgreSQL (TenantTx)
+    participant Redis as Redis Pub/Sub (turn_wake)
+
+    Caller-&gt;&gt;Repo: signalTurn(tx, tenantId, signalKey, idempotencyKey, targetStatus, resultJson)
+    Repo-&gt;&gt;PG: 1. 轻查 (tenant_id, signal_key) 得 entryId + turnId
+    Repo-&gt;&gt;PG: 2. SELECT agent_turns WHERE id=turnId FOR UPDATE (锁序 1)
+    Repo-&gt;&gt;PG: 3. SELECT agent_ledger_entries WHERE id=entryId FOR UPDATE (锁序 2)
+    alt signal_idem_keys_json 已包含 idempotencyKey
+        Repo--&gt;&gt;Caller: applied=false, idempotentReplay=true
+    else 账本非 WAITING/NEEDS_RECONCILE
+        Repo--&gt;&gt;Caller: applied=false, reason=ALREADY_RESOLVED
+    else 合法信号
+        Repo-&gt;&gt;PG: 4. 更新账本状态 + result_json + 追加 idempotencyKey
+        Repo-&gt;&gt;PG: 5. 查同 Turn 同 step_seq 剩余 WAITING/NEEDS_RECONCILE 数
+        alt Turn=WAITING 且 剩余=0 且 paused_at IS NULL 且 cancel_requested_at IS NULL
+            Repo-&gt;&gt;PG: 6a. Turn 置 QUEUED (scheduled_at=NOW, lease_owner=NULL)
+            Repo--&gt;&gt;Caller: shouldPublishWake=true
+        else Turn=CANCELLING 且全 Turn 在途已清空
+            Repo-&gt;&gt;PG: 6b. Turn 置 CANCELLED (finished_at=NOW)
+            Repo--&gt;&gt;Caller: shouldPublishWake=false
+        else PAUSED 或仍有其他等待项
+            Repo--&gt;&gt;Caller: 仅入账不唤醒 (shouldPublishWake=false)
+        end
+    end
+    Note over Caller,Redis: 事务提交成功后若 shouldPublishWake=true
+    Caller-&gt;&gt;Redis: publish(agentTurnWakeChannel)</pre>
+            </details>
+          </figure>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>在途 Hands 无状态取消（CANCELLING 30s 核实）与统一 Deadline 分类收口</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart LR
+    accTitle: 无状态取消核实与超时分类收口
+    A["POST /turns/:id/cancel"] --&gt; B{"存在在途 Hands 写工具?"}
+    B --&gt;|"否"| C["同事务收敛 hitl=CANCELLED&lt;br/&gt;auth=EXPIRED, Turn=CANCELLED&lt;br/&gt;不清除后续排队"]
+    B --&gt;|"是"| D["无状态落库 CANCELLING&lt;br/&gt;收紧 Hands deadline_at = now+30s&lt;br/&gt;异步下发 cancelExecution"]
+    D --&gt; E{"30s 内结果"}
+    E --&gt;|"回报已取消"| F["事务外释 Hold&lt;br/&gt;signalTurn 落 CANCELLED"]
+    E --&gt;|"回报已不可逆完成"| G["事务外结 Hold&lt;br/&gt;记账后落 CANCELLED"]
+    E --&gt;|"失联超 30s 被 1m 守护捕获"| H{"L3/L4 写工具?"}
+    H --&gt;|"是"| I["降级 NEEDS_RECONCILE&lt;br/&gt;刷新 72h 核实期 + 保留 Hold&lt;br/&gt;推 manual_reconcile 卡片"]
+    H --&gt;|"否 L1/L2"| F</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-module">
+          <h2><span data-icon="module" aria-hidden="true"></span>模块抽象与核心接口</h2>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>Brain–Hands 端口抽象与核心服务依赖</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>classDiagram
+    accTitle: Brain-Hands 端口与服务类图
+    class HandsDispatchPort {
+        &lt;&lt;interface&gt;&gt;
+        +channel: MODEL_ASYNC | DESKTOP_WSS | EXTERNAL_WEBHOOK
+        +dispatchExecution(ctx, req)
+        +queryExecution(ctx, executionId)
+        +cancelExecution(ctx, executionId, reason)
+    }
+    class ModelAsyncHandsAdapter {
+        +dispatchExecution() 提交 model_async_jobs
+        +queryExecution() 查作业状态
+        +cancelExecution() 调 cancelAsyncModelJob
+    }
+    class DesktopHandsAdapter {
+        +dispatchExecution() WSS hands.dispatch
+        +queryExecution() WSS hands.query
+        +cancelExecution() WSS hands.cancel
+    }
+    class AgentSignalRepository {
+        +signalTurn(tx, tenantId, input) SignalTurnResult
+    }
+    class AgentTurnControlService {
+        +steerTurn(ctx, turnId, input)
+        +pauseTurn(ctx, turnId)
+        +resumeTurn(ctx, turnId)
+        +cancelTurn(ctx, turnId, reason)
+        +editQueuedTurn(ctx, turnId, input)
+        +withdrawQueuedTurn(ctx, turnId)
+    }
+    class AgentReconcileService {
+        +decide(ctx, turnId, entryId, input)
+    }
+    HandsDispatchPort &lt;|.. ModelAsyncHandsAdapter
+    HandsDispatchPort &lt;|.. DesktopHandsAdapter
+    AgentTurnControlService --&gt; HandsDispatchPort
+    AgentReconcileService --&gt; AgentSignalRepository</pre>
+            </details>
+          </figure>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>接口路径</th><th>核心行为</th><th>状态与权限硬约束</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>POST /api/v1/merchant/agent/turns/:turnId/steer</code></td><td>幂等追加至 <code>pending_steers_json</code>，Step 边界消费</td><td>仅内部操作员（发起人或 <code>tenant_owner</code> / 同门店 <code>store_manager</code>，<code>PRIVATE</code> 会话仅本人）；<code>WAITING</code> 不提前唤醒；<code>CANCELLING</code>/终态返 <code>409</code></td></tr>
+                <tr><td><code>POST /api/v1/merchant/agent/turns/:turnId/pause</code></td><td>写 <code>paused_at</code>，Step 边界落 <code>PAUSED</code> 释放槽位</td><td>期间 Signal 照常入账但不唤醒，且阻塞同 Thread 后续队列</td></tr>
+                <tr><td><code>POST /api/v1/merchant/agent/turns/:turnId/resume</code></td><td>清 <code>paused_at</code>，无未决等待置 <code>QUEUED</code> 唤醒</td><td>仍有未决等待项时转回 <code>WAITING</code></td></tr>
+                <tr><td><code>POST /api/v1/merchant/agent/turns/:turnId/cancel</code></td><td>无在途 Hands 直落 <code>CANCELLED</code> 并收敛关联单据；有在途进 <code>CANCELLING</code></td><td>不清除同 Thread 后续排队 Turn；取代并删除旧 <code>/runs/:runId/cancel</code></td></tr>
+                <tr><td><code>PATCH / DELETE /api/v1/merchant/agent/turns/:turnId</code></td><td>工作台排队消息原位编辑 / 工作台与私域排队撤回</td><td><code>PATCH</code> 仅限 <code>SEPARATE_QUEUE</code> 未认领 <code>QUEUED</code>；<code>COALESCE_NEXT</code> 禁改但可 <code>DELETE</code></td></tr>
+                <tr><td><code>POST /api/v1/merchant/agent/turns/:turnId/reconcile/:entryId</code></td><td>L4 异常核实三态裁决（<code>CONFIRMED_DONE</code> / <code>RETRY</code> / <code>ABORT</code>）</td><td><code>personalOnly=true</code> 仅发起人本人（越权 <code>403</code>）；<code>RETRY</code> 复用原 <code>executionId</code> 与 <code>billingHoldId</code> 并带单次放行标记防死循环</td></tr>
+                <tr><td><code>POST /api/v1/webhooks/agent-hands/:executionId</code></td><td>受控外部 Hands 回调信号入口（独立免登录 Webhook 插件）</td><td>零信任 SHA-256 <code>callbackTokenHash</code> 与租户归属校验 + 幂等 <code>signalTurn()</code></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件与核心拟议代码</h2>
+          <pre><code class="language-diff">+ packages/db/migrations/0023_durable_wait_signal_and_control.sql          # 信号幂等键、NEEDS_RECONCILE 索引与 turn_id
++ packages/db/src/repositories/agent-signal.repo.ts                        # 统一 signalTurn() 固定锁序单事务引擎
++ packages/agent-runtime/src/ports/hands-dispatch.port.ts                  # Brain-Hands 异步派发/查证/取消端口
++ packages/agent-runtime/src/adapters/desktop-hands.adapter.ts             # 桌面端 WSS Hands 适配器底座
++ apps/agent-worker/src/adapters/model-async-hands.adapter.ts              # model_async_jobs Hands 适配
++ apps/job-worker/src/handlers/agent-wait-deadline-sweep.handler.ts        # 1 分钟统一 Wait Deadline 守护任务
++ apps/api/src/modules/agent/merchant-agent-turn.routes.ts                 # Turn 控制面与核实 HTTP 路由
++ apps/api/src/modules/agent/agent-turn-control.service.ts                 # Steer/Pause/Resume/Cancel/Edit/Delete 编排
++ apps/api/src/modules/agent/agent-reconcile.service.ts                    # L4 异常核实三态裁决服务
++ apps/api/src/modules/agent/hands-webhook.routes.ts                       # 受控外部 Webhook Signal 入口
+! packages/shared/src/{agent,agent-durable,a2ui-actions,a2ui-catalog,jobs,tenant}.ts  # WaitKind / TURN_PAUSED / manual_reconcile / turn.reconcile_decide
+! packages/agent-runtime/src/core/{step-loop,step-loop-tools,turn-recovery,tool-plane,engine,engine-prepare}.ts  # 原位恢复、动态工具预加载、turnId 透传与 Step 控制面
+! apps/api/src/modules/agent/{agent-hitl.service,merchant-agent.routes}.ts # HITL 单事务 signalTurn + 删除 /runs/:runId/cancel
+! packages/capability-hub/src/services/oauth21.service.ts                  # OAuth/API Key 单事务 signalTurn
+! apps/job-worker/src/worker-app.ts                                        # 注册 AGENT_WAIT_DEADLINE_SWEEP 与 model_async_jobs 回调
+! apps/agent-worker/src/turn-poller.ts                                     # 统一触发恢复引擎 + 订阅 turn:ctrl + 优雅停机 abort
+- packages/agent-runtime/src/core/resume-handler.ts                        # 彻底删除伪造 user 续跑回执路径
+- apps/job-worker/src/handlers/hitl-approval-expiry.handler.ts             # 收编入统一 Deadline 守护
+- apps/job-worker/src/handlers/capability-auth-expire.handler.ts           # 收编入统一 Deadline 守护</code></pre>
+
+          <div data-tabs>
+            <div role="tablist" aria-label="核心代码片段切换">
+              <button type="button" role="tab" aria-selected="true">拟议代码：signalTurn 固定锁序</button>
+              <button type="button" role="tab" aria-selected="false">拟议代码：原位恢复与闭合</button>
+              <button type="button" role="tab" aria-selected="false">拟议代码：model_async_jobs 桥接</button>
+            </div>
+            <div role="tabpanel">
+              <pre><code class="language-typescript">// 拟议代码（packages/db/src/repositories/agent-signal.repo.ts）
+// 固定锁序：先 FOR UPDATE agent_turns(turnId)，再 FOR UPDATE agent_ledger_entries(entryId)
+const hint = (await scope.selectFrom(agentLedgerEntries, eq(agentLedgerEntries.signalKey, input.signalKey)).limit(1))[0];
+if (!hint) return { applied: false, idempotentReplay: false, reason: 'NOT_FOUND', shouldPublishWake: false };
+
+const turn = (await scope.selectFrom(agentTurns, eq(agentTurns.id, hint.turnId)).for('update').limit(1))[0];
+const entry = (await scope.selectFrom(agentLedgerEntries, eq(agentLedgerEntries.id, hint.id)).for('update').limit(1))[0];
+
+const consumed = Array.isArray(entry.signalIdemKeysJson) ? (entry.signalIdemKeysJson as string[]) : [];
+if (consumed.includes(input.idempotencyKey)) {
+  return { applied: false, idempotentReplay: true, turnId: turn.id, entryId: entry.id, turnStatus: turn.status, shouldPublishWake: false };
+}
+if (entry.status !== 'WAITING' &amp;&amp; entry.status !== 'NEEDS_RECONCILE') {
+  return { applied: false, idempotentReplay: false, reason: 'ALREADY_RESOLVED', turnStatus: turn.status, shouldPublishWake: false };
+}
+
+await scope.update(agentLedgerEntries, {
+  status: input.targetStatus,
+  signalIdemKeysJson: [...consumed, input.idempotencyKey],
+  resultJson: input.resultJson ?? entry.resultJson,
+  updatedAt: now,
+}, eq(agentLedgerEntries.id, entry.id));
+
+const pending = await scope.selectFrom(agentLedgerEntries,
+  eq(agentLedgerEntries.turnId, turn.id),
+  eq(agentLedgerEntries.stepSeq, entry.stepSeq),
+  inArray(agentLedgerEntries.status, ['WAITING', 'NEEDS_RECONCILE']),
+);
+const canWake = turn.status === 'WAITING' &amp;&amp; turn.pausedAt === null &amp;&amp; turn.cancelRequestedAt === null &amp;&amp; pending.length === 0;
+if (canWake) {
+  await scope.update(agentTurns, { status: 'QUEUED', scheduledAt: now, leaseOwner: null, leaseExpiresAt: null, updatedAt: now }, eq(agentTurns.id, turn.id));
+}</code></pre>
+            </div>
+            <div role="tabpanel" hidden>
+              <pre><code class="language-typescript">// 拟议代码（packages/agent-runtime/src/core/turn-recovery.ts）
+// 1) stepSeq === 0 的 agent.temp_hire 准入级审批：批准后仅标 appliedAtEventSeq，绝不写孤立 tool/result
+if (entry.stepSeq === 0 &amp;&amp; entry.waitKind === 'HITL_APPROVAL' &amp;&amp; !entry.toolCallId) {
+  if (res.decision === 'REJECTED') return { kind: 'TERMINATE', targetStatus: 'COMPLETED' };
+  await commitAppliedWithoutEvent(deps, entry.id, Math.max(1, lastEventSeq));
+  return { kind: 'APPLIED', events: [] };
+}
+
+// 2) 工具级 HITL 批准：预加载动态连接器工具 + 透传 turnId + 裁决人签注上下文原位执行
+await ensureDynamicToolLoaded(deps, entry.toolName ?? '', entry.evidenceRefsJson, recoveredDynamicTools);
+const outcome = await deps.toolPlane.executeTool({
+  ctx: deps.ctx, sessionId, turnId, runId: deps.runId, agentCode: deps.agentCode,
+  toolCallId: entry.toolCallId, toolName: entry.toolName ?? '',
+  rawArgs: (res.effectiveArgs as Record&lt;string, unknown&gt;) ?? entry.inputJson ?? {},
+  dynamicTools: recoveredDynamicTools,
+  executionId: entry.id, existingBillingHoldId: entry.billingHoldId ?? undefined,
+  approvedHitlContext: { approvalId: String(res.approvalId), decidedBy: String(res.decidedBy), decidedByRole: String(res.decidedByRole) },
+});
+// 3) RETRY 单次放行标记在 recoverDispatchedToolCall 执行前清除，跳过 L3/L4 拦截防死循环
+// 4) 对比当前 stepSeq 的 LLM_STEP.toolCalls，补齐动态工具并返回 RESUME_PENDING_TOOLS 闭合后再进下一步推理</code></pre>
+            </div>
+            <div role="tabpanel" hidden>
+              <pre><code class="language-typescript">// 拟议代码（apps/job-worker/src/worker-app.ts）
+// 利用 model-runtime 既有 client.asyncOps.completionRegistry 桥接 signalTurn()（自托管 Hold 账本 billingHoldId=null）
+modelRuntime.client.asyncOps.completionRegistry.register('AGENT_HANDS_EXECUTION', async (doneEvent) =&gt; {
+  const executionId = doneEvent.bizRefId as AgentLedgerEntryId;
+  const tenantId = doneEvent.tenantId as TenantId;
+  const targetStatus = doneEvent.status === 'CANCELLED' ? 'CANCELLED'
+    : doneEvent.status === 'SUCCEEDED' ? 'COMPLETED' : 'FAILED';
+
+  const result = await withTenantTransaction(db, tenantId, (tx) =&gt;
+    agentSignalRepository.signalTurn(tx, tenantId, {
+      signalKey: SignalKeys.exec(executionId),
+      idempotencyKey: `model_job:${doneEvent.jobId}:${doneEvent.status}`,
+      targetStatus,
+      resultJson: doneEvent.status === 'SUCCEEDED'
+        ? { ok: true, jobId: doneEvent.jobId, outputFiles: doneEvent.outputFiles, result: doneEvent.resultJson }
+        : { ok: false, jobId: doneEvent.jobId, errorCode: doneEvent.errorCode ?? `MODEL_JOB_${doneEvent.status}` },
+      evidenceRefsJson: { modelAsyncJobId: doneEvent.jobId, outputFiles: doneEvent.outputFiles },
+    }),
+  );
+  if (result.shouldPublishWake &amp;&amp; result.turnId) {
+    await coordinator.publishTurnWake(tenantId, result.turnId);
+  }
+});</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="sec-summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案在不新增任何数据表的前提下，以最小增量迁移（<code>0023</code>）将六类挂起全面收口到 <code>agent_ledger_entries</code> + 固定锁序单事务 <code>signalTurn()</code> + 1 分钟统一 Deadline 守护，彻底根除伪造 <code>user</code> 回执与双套过期清扫任务。</p>
+          <p>通过复用 <code>model-runtime</code> 既有 <code>completionRegistry</code> 与 <code>turn-recovery.ts</code> 确定性恢复主干，实现异步长程工具零占推理槽、无状态 30s 取消核实、L4 <code>manual_reconcile</code> 三态闭环与工作台/私域边界清晰可控，为 Feature 961 双轨 SSE 与工作台升级扫清全部底座障碍。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>
