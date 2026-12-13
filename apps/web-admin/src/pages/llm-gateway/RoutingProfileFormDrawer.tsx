@@ -230,6 +230,66 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
     [draftProfileRef, props.models],
   );
 
+  const fixedIneligibleMap = useMemo(
+    () => new Map(fixedCandidates.ineligible.map((x) => [x.model.modelKey, x.reasons])),
+    [fixedCandidates],
+  );
+  const fastIneligibleMap = useMemo(
+    () => new Map(fastCandidates.ineligible.map((x) => [x.model.modelKey, x.reasons])),
+    [fastCandidates],
+  );
+  const proIneligibleMap = useMemo(
+    () => new Map(proCandidates.ineligible.map((x) => [x.model.modelKey, x.reasons])),
+    [proCandidates],
+  );
+
+  // 按当前策略主类型列出所有可选活跃模型（达标排前，不达标排后；不因开启原生模态而隐藏模型导致无法选择）
+  function buildSelectableModels(
+    candidates: typeof fixedCandidates,
+    selectedKeys: readonly string[],
+  ): AdminModelAssetDto[] {
+    const isSameDomain = (m: AdminModelAssetDto) => {
+      if (m.modelType === primaryType) return true;
+      if ((primaryType === 'ocr' || primaryType === 'moderation') && m.modelType === 'llm') {
+        return m.capabilities.includes(primaryType);
+      }
+      return false;
+    };
+    const seen = new Set<string>();
+    const list: AdminModelAssetDto[] = [];
+    for (const m of candidates.eligible) {
+      seen.add(m.modelKey);
+      list.push(m);
+    }
+    for (const { model } of candidates.ineligible) {
+      if (seen.has(model.modelKey)) continue;
+      if ((model.status === 'ACTIVE' && isSameDomain(model)) || selectedKeys.includes(model.modelKey)) {
+        seen.add(model.modelKey);
+        list.push(model);
+      }
+    }
+    return list;
+  }
+
+  const fixedSelectable = useMemo(
+    () => buildSelectableModels(fixedCandidates, fixedChain),
+    [fixedCandidates, fixedChain, primaryType],
+  );
+  const fastSelectable = useMemo(
+    () => buildSelectableModels(fastCandidates, [fastPrimary, fastBackup].filter(Boolean)),
+    [fastCandidates, fastPrimary, fastBackup, primaryType],
+  );
+  const proSelectable = useMemo(
+    () => buildSelectableModels(proCandidates, [proPrimary, proBackup].filter(Boolean)),
+    [proCandidates, proPrimary, proBackup, primaryType],
+  );
+
+  function formatContractMismatch(map: ReadonlyMap<string, string[]>, modelKey: string): string | undefined {
+    if (!modelKey || modelKey === '__none__') return undefined;
+    const reasons = map.get(modelKey);
+    return reasons && reasons.length > 0 ? reasons.join('；') : undefined;
+  }
+
   // 计算当前草稿（含主备链与桥接辅助策略）中的待配价模型列表（COPY-10 非阻塞预警）
   const unpricedModelsInDraft = useMemo(() => {
     const keySet = new Set<string>([
@@ -407,13 +467,6 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
     }
   }
 
-  const ineligibleForDisplay =
-    routingMode === 'fixed'
-      ? fixedCandidates.ineligible
-      : [...fastCandidates.ineligible, ...proCandidates.ineligible].filter(
-          (item, idx, arr) => arr.findIndex((x) => x.model.modelKey === item.model.modelKey) === idx,
-        );
-
   return (
     <Drawer
       open={props.open}
@@ -586,35 +639,46 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
               </InlineCallout>
             ) : (
               <div className="space-y-2">
-                {fixedChain.map((mk, idx) => (
-                  <RoutingChainNodeCard
-                    key={mk}
-                    index={idx}
-                    total={fixedChain.length}
-                    modelKey={mk}
-                    asset={modelMap.get(mk)}
-                    canManagePricing={Boolean(props.canManagePricing)}
-                    onConfigurePricing={props.onConfigurePricing}
-                    onMoveUp={() => moveFixedItem(idx, -1)}
-                    onMoveDown={() => moveFixedItem(idx, 1)}
-                    onRemove={() => setFixedChain((prev) => prev.filter((k) => k !== mk))}
-                  />
-                ))}
+                {fixedChain.map((mk, idx) => {
+                  const mismatch = formatContractMismatch(fixedIneligibleMap, mk);
+                  return (
+                    <div key={mk} className="space-y-1">
+                      <RoutingChainNodeCard
+                        index={idx}
+                        total={fixedChain.length}
+                        modelKey={mk}
+                        asset={modelMap.get(mk)}
+                        canManagePricing={Boolean(props.canManagePricing)}
+                        onConfigurePricing={props.onConfigurePricing}
+                        onMoveUp={() => moveFixedItem(idx, -1)}
+                        onMoveDown={() => moveFixedItem(idx, 1)}
+                        onRemove={() => setFixedChain((prev) => prev.filter((k) => k !== mk))}
+                      />
+                      {mismatch ? (
+                        <Text as="div" size="label" tone="danger">
+                          不满足当前策略契约：{mismatch}
+                        </Text>
+                      ) : null}
+                    </div>
+                  );
+                })}
               </div>
             )}
 
             <div className="flex items-end gap-2">
               <div className="min-w-0 flex-1">
-                <FormField label="添加符合当前契约的模型" id="prf-add-fixed">
+                <FormField
+                  label="添加模型到链路"
+                  id="prf-add-fixed"
+                  error={formatContractMismatch(fixedIneligibleMap, addModelKey)}
+                >
                   {(c) => (
                     <SelectInput
                       {...c}
                       value={addModelKey}
                       onValueChange={setAddModelKey}
-                      placeholder={
-                        fixedCandidates.eligible.length === 0 ? '暂无符合契约的可用模型' : '选择达标模型…'
-                      }
-                      options={fixedCandidates.eligible
+                      placeholder={fixedSelectable.length === 0 ? '暂无可用模型' : '选择模型…'}
+                      options={fixedSelectable
                         .filter((m) => !fixedChain.includes(m.modelKey))
                         .map((m) => ({ value: m.modelKey, label: modelChoiceLabel(m) }))}
                     />
@@ -641,21 +705,29 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
                 <Text size="body" weight="semibold">
                   极速省钱档（Fast）
                 </Text>
-                <FormField label="主模型" id="prf-fast-1">
+                <FormField
+                  label="主模型"
+                  id="prf-fast-1"
+                  error={formatContractMismatch(fastIneligibleMap, fastPrimary)}
+                >
                   {(c) => (
                     <SelectInput
                       {...c}
                       value={fastPrimary}
                       onValueChange={setFastPrimary}
-                      placeholder="选择达标快链主模型…"
-                      options={fastCandidates.eligible.map((m) => ({
+                      placeholder="选择快链主模型…"
+                      options={fastSelectable.map((m) => ({
                         value: m.modelKey,
                         label: modelChoiceLabel(m),
                       }))}
                     />
                   )}
                 </FormField>
-                <FormField label="备选模型（可选）" id="prf-fast-2">
+                <FormField
+                  label="备选模型（可选）"
+                  id="prf-fast-2"
+                  error={formatContractMismatch(fastIneligibleMap, fastBackup)}
+                >
                   {(c) => (
                     <SelectInput
                       {...c}
@@ -663,7 +735,7 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
                       onValueChange={(v) => setFastBackup(v === '__none__' ? '' : v)}
                       options={[
                         { value: '__none__', label: '不配置备选模型' },
-                        ...fastCandidates.eligible.map((m) => ({
+                        ...fastSelectable.map((m) => ({
                           value: m.modelKey,
                           label: modelChoiceLabel(m, fastPrimary),
                           disabled: m.modelKey === fastPrimary,
@@ -680,21 +752,29 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
                 <Text size="body" weight="semibold">
                   旗舰强推理档（Pro）
                 </Text>
-                <FormField label="主模型" id="prf-pro-1">
+                <FormField
+                  label="主模型"
+                  id="prf-pro-1"
+                  error={formatContractMismatch(proIneligibleMap, proPrimary)}
+                >
                   {(c) => (
                     <SelectInput
                       {...c}
                       value={proPrimary}
                       onValueChange={setProPrimary}
-                      placeholder="选择达标强链主模型…"
-                      options={proCandidates.eligible.map((m) => ({
+                      placeholder="选择强链主模型…"
+                      options={proSelectable.map((m) => ({
                         value: m.modelKey,
                         label: modelChoiceLabel(m),
                       }))}
                     />
                   )}
                 </FormField>
-                <FormField label="备选模型（可选）" id="prf-pro-2">
+                <FormField
+                  label="备选模型（可选）"
+                  id="prf-pro-2"
+                  error={formatContractMismatch(proIneligibleMap, proBackup)}
+                >
                   {(c) => (
                     <SelectInput
                       {...c}
@@ -702,7 +782,7 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
                       onValueChange={(v) => setProBackup(v === '__none__' ? '' : v)}
                       options={[
                         { value: '__none__', label: '不配置备选模型' },
-                        ...proCandidates.eligible.map((m) => ({
+                        ...proSelectable.map((m) => ({
                           value: m.modelKey,
                           label: modelChoiceLabel(m, proPrimary),
                           disabled: m.modelKey === proPrimary,
@@ -715,43 +795,6 @@ export function RoutingProfileFormDrawer(props: RoutingProfileFormDrawerProps) {
             </Surface>
           </div>
         )}
-
-        {/* COPY-05：不满足当前策略契约的候选模型置灰收纳并逐条列明缺失项 */}
-        {ineligibleForDisplay.length > 0 ? (
-          <Accordion
-            type="single"
-            collapsible
-            items={[
-              {
-                value: 'ineligible',
-                title: `以下模型不满足当前策略契约，无法加入链路（${ineligibleForDisplay.length}）`,
-                content: (
-                  <div className="space-y-2 py-2">
-                    {ineligibleForDisplay.map(({ model, reasons }) => (
-                      <Surface key={model.modelKey} tone="subtle" border="hairline" radius="md" padding="sm">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="min-w-0 space-y-0.5">
-                            <Text size="body" tone="muted">
-                              {model.displayName}（{model.providerName}）
-                            </Text>
-                            <Text as="div" size="label" tone="muted">
-                              {reasons.join('；')}
-                            </Text>
-                          </div>
-                          {props.canManagePricing && props.onConfigurePricing && model.meterStatus !== 'ACTIVE' ? (
-                            <Button variant="text" size="sm" onClick={() => props.onConfigurePricing!(model)}>
-                              去配价
-                            </Button>
-                          ) : null}
-                        </div>
-                      </Surface>
-                    ))}
-                  </div>
-                ),
-              },
-            ]}
-          />
-        ) : null}
 
         {isEmbeddingProfile ? (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

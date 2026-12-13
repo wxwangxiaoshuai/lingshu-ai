@@ -412,7 +412,7 @@ export const modelRoutingProfileRepository = {
       .select()
       .from(modelRoutingProfiles)
       .where(isNull(modelRoutingProfiles.deletedAt))
-      .orderBy(modelRoutingProfiles.profileType, desc(modelRoutingProfiles.createdAt));
+      .orderBy(modelRoutingProfiles.profileType, modelRoutingProfiles.profileKey);
   },
 
   async findByProfileKeyPlatform(tx: PlatformTx, profileKey: string): Promise<ModelRoutingProfileRow | null> {

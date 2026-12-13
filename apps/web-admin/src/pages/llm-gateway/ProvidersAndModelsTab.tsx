@@ -29,6 +29,7 @@ import {
   DataTable,
   EmptyState,
   InlineCallout,
+  Modal,
   SegmentedControl,
   SelectInput,
   StatusBadge,
@@ -135,7 +136,7 @@ export function ProvidersAndModelsTab({
   const [pricingFilter, setPricingFilter] = useState<'all' | 'unpriced'>(initialPricingFilter ?? 'all');
   const [modelTypeFilter, setModelTypeFilter] = useState<string>('all');
   const [providerFilter, setProviderFilter] = useState<string>('all');
-  const [expandedProviderIds, setExpandedProviderIds] = useState<Record<string, boolean>>({});
+  const [manageModelsProviderId, setManageModelsProviderId] = useState<string | null>(null);
   const [onlyUnhealthy, setOnlyUnhealthy] = useState(Boolean(focusUnhealthyProviders));
 
   const [catalog, setCatalog] = useState<UnifiedVendorCatalogDto | null>(null);
@@ -338,11 +339,15 @@ export function ProvidersAndModelsTab({
     return true;
   });
 
-  function toggleProviderExpanded(providerId: string) {
-    setExpandedProviderIds((prev) => ({ ...prev, [providerId]: !prev[providerId] }));
-  }
+  const managingProvider = manageModelsProviderId
+    ? (providers.find((p) => p.id === manageModelsProviderId) ?? null)
+    : null;
+  const managingProviderModels = manageModelsProviderId
+    ? models.filter((m) => m.providerId === manageModelsProviderId)
+    : [];
 
   function jumpToProviderModels(providerId: string, onlyUnpriced = false) {
+    setManageModelsProviderId(null);
     setProviderFilter(providerId);
     setModelTypeFilter('all');
     setPricingFilter(onlyUnpriced ? 'unpriced' : 'all');
@@ -584,8 +589,7 @@ export function ProvidersAndModelsTab({
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             {visibleProviders.map((p) => {
               const domainEntries = Object.entries(p.modelCountByType ?? {}) as Array<[ModelType, number]>;
-              const providerModels = models.filter((m) => m.providerId === p.id);
-              const isExpanded = Boolean(expandedProviderIds[p.id]);
+              const providerModelsCount = models.filter((m) => m.providerId === p.id).length;
               return (
                 <Card key={p.id}>
                   <div className="space-y-3">
@@ -645,14 +649,13 @@ export function ProvidersAndModelsTab({
 
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                       <div className="flex flex-wrap items-center gap-1">
-                        {providerModels.length > 0 ? (
+                        {providerModelsCount > 0 ? (
                           <Button
                             variant="text"
                             size="sm"
-                            aria-expanded={isExpanded}
-                            onClick={() => toggleProviderExpanded(p.id)}
+                            onClick={() => setManageModelsProviderId(p.id)}
                           >
-                            {isExpanded ? `收起模型 (${providerModels.length})` : `管理模型 (${providerModels.length})`}
+                            管理模型 ({providerModelsCount})
                           </Button>
                         ) : null}
                         <Button variant="text" size="sm" onClick={() => setDiscoveryProvider(p)}>
@@ -700,116 +703,6 @@ export function ProvidersAndModelsTab({
                         </div>
                       ) : null}
                     </div>
-
-                    {isExpanded && providerModels.length > 0 ? (
-                      <div className="space-y-2 pt-1">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <Text size="label" tone="muted">
-                            已挂载模型（{providerModels.length}）
-                          </Text>
-                          <div className="flex items-center gap-1">
-                            {canManage ? (
-                              <Button
-                                variant="text"
-                                size="sm"
-                                onClick={() => {
-                                  setEditingModel(null);
-                                  setDefaultModelProviderId(p.id);
-                                  setModelDrawerOpen(true);
-                                }}
-                              >
-                                手动新增
-                              </Button>
-                            ) : null}
-                            <Button
-                              variant="text"
-                              size="sm"
-                              onClick={() => jumpToProviderModels(p.id, false)}
-                            >
-                              在全部模型表查看
-                            </Button>
-                          </div>
-                        </div>
-                        <div className="space-y-1.5">
-                          {providerModels.map((m) => (
-                            <Surface key={m.id} tone="subtle" border="hairline" radius="sm" padding="sm">
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <div className="min-w-0 space-y-0.5">
-                                  <div className="flex flex-wrap items-center gap-1.5">
-                                    <Text size="label" weight="semibold">
-                                      {m.displayName}
-                                    </Text>
-                                    <Tag tone="wathet">{MODEL_TYPE_LABELS[m.modelType]}</Tag>
-                                    <StatusBadge tone={m.status === 'ACTIVE' ? 'green' : 'gray'}>
-                                      {m.status === 'ACTIVE' ? '启用' : '已停用'}
-                                    </StatusBadge>
-                                    {m.modelType !== 'realtime_voice' && m.meterStatus !== 'ACTIVE' ? (
-                                      <StatusBadge tone="orange">待配价</StatusBadge>
-                                    ) : null}
-                                  </div>
-                                  <Text as="div" size="label" tone="muted" mono>
-                                    {m.modelKey} · {formatModelSpecSummary(m)}
-                                  </Text>
-                                </div>
-                                <div className="flex shrink-0 flex-wrap items-center gap-1">
-                                  {m.modelType !== 'realtime_voice' ? (
-                                    <Button
-                                      variant="text"
-                                      size="sm"
-                                      onClick={() =>
-                                        onOpenPlayground(
-                                          { mode: 'model', modelKey: m.modelKey },
-                                          m.displayName,
-                                          m.modelType,
-                                          m.configJson,
-                                        )
-                                      }
-                                    >
-                                      试跑
-                                    </Button>
-                                  ) : null}
-                                  {canManagePricing && m.modelType !== 'realtime_voice' ? (
-                                    <Button variant="text" size="sm" onClick={() => void handleOpenPricing(m)}>
-                                      {m.meterStatus === 'ACTIVE' ? '改价' : '去配价'}
-                                    </Button>
-                                  ) : null}
-                                  {canManage ? (
-                                    <Button
-                                      variant="text"
-                                      size="sm"
-                                      onClick={() => {
-                                        setEditingModel(m);
-                                        setModelDrawerOpen(true);
-                                      }}
-                                    >
-                                      编辑
-                                    </Button>
-                                  ) : null}
-                                  {canManage ? (
-                                    <Button
-                                      variant={m.status === 'ACTIVE' ? 'danger-outline' : 'text'}
-                                      size="sm"
-                                      onClick={() => void handleToggleModelStatus(m)}
-                                    >
-                                      {m.status === 'ACTIVE' ? '停用' : '启用'}
-                                    </Button>
-                                  ) : null}
-                                  {canManage ? (
-                                    <Button
-                                      variant="danger-outline"
-                                      size="sm"
-                                      onClick={() => setConfirmDelete({ kind: 'model', target: m })}
-                                    >
-                                      删除
-                                    </Button>
-                                  ) : null}
-                                </div>
-                              </div>
-                            </Surface>
-                          ))}
-                        </div>
-                      </div>
-                    ) : null}
                   </div>
                 </Card>
               );
@@ -926,6 +819,63 @@ export function ProvidersAndModelsTab({
         activateImmediately
         onSaved={notifyMutated}
       />
+
+      <Modal
+        open={Boolean(managingProvider)}
+        onOpenChange={(open) => {
+          if (!open) setManageModelsProviderId(null);
+        }}
+        size="xl"
+        title={managingProvider ? `${managingProvider.displayName} · 已挂载模型（${managingProviderModels.length}）` : ''}
+        description={
+          managingProvider
+            ? `${MODEL_PROVIDER_PRESET_LABELS[managingProvider.preset]} · ${managingProvider.providerCode}，可直接对旗下模型执行试跑、配价、编辑、停用或删除。`
+            : undefined
+        }
+        footer={
+          managingProvider ? (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    const target = managingProvider;
+                    setManageModelsProviderId(null);
+                    setDiscoveryProvider(target);
+                  }}
+                >
+                  发现新模型
+                </Button>
+                {canManage ? (
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      const targetId = managingProvider.id;
+                      setManageModelsProviderId(null);
+                      setEditingModel(null);
+                      setDefaultModelProviderId(targetId);
+                      setModelDrawerOpen(true);
+                    }}
+                  >
+                    手动新增模型
+                  </Button>
+                ) : null}
+              </div>
+              <Button variant="primary" onClick={() => setManageModelsProviderId(null)}>
+                关闭
+              </Button>
+            </div>
+          ) : undefined
+        }
+      >
+        <DataTable
+          label="厂商已挂载模型列表"
+          rows={managingProviderModels}
+          columns={modelColumns}
+          getRowKey={(r) => r.id}
+          emptyText="该厂商暂未挂载模型，点击左下角「发现新模型」或「手动新增模型」开始配置。"
+        />
+      </Modal>
 
       <AssetImpactGuardModal
         state={impactGuard}
