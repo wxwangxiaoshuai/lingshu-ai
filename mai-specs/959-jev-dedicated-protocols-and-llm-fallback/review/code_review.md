@@ -63,7 +63,7 @@
 | 共享契约单测 | `pnpm --filter @lingshu/shared test` | `0` | 12/12 files，64/64 tests passed |
 | 运行时单测 | `pnpm --filter @lingshu/model-runtime test` | `0` | 22/22 files，131/131 tests passed（含 `jev-driver.test.ts` 3/3、`jev.test.ts` 6/6） |
 | 类型检查 | `pnpm --filter @lingshu/web-admin exec tsc --noEmit` & `@lingshu/api` | `0` | 零类型错误 |
-| 真机 PG+Redis 集成测试 | 注入 `TEST_DATABASE_URL` / `TEST_RLS_DATABASE_URL` / `TEST_REDIS_URL` 执行 `model-gateway.pg-redis.integration.test.ts` | `1`（4/5 通过） | **959 新增真机用例通过（274ms）**；既有 963 用例 `AC-01/03/04/05` 因本地共享开发库 `chat.default` 已被绑定模型（非空链）导致 `recommendedProfiles` 断言失败，非 959 回归 |
+| 真机 PG+Redis 集成测试 | 注入 `TEST_DATABASE_URL` / `TEST_RLS_DATABASE_URL` / `TEST_REDIS_URL` 执行 `model-gateway.pg-redis.integration.test.ts` | `1`（4/5 通过） | **959 新增真机用例通过（274ms）**；既有 958 用例 `AC-01/03/04/05` 因本地共享开发库 `chat.default` 已被绑定模型（非空链）导致 `recommendedProfiles` 断言失败，非 959 回归 |
 
 ---
 
@@ -139,6 +139,6 @@
 
 ## 5. 待验证事项与业务测试缺口
 
-1. **洁净测试库回归既有 963 集成测试**（未执行）：本次在本地共享开发库运行 `model-gateway.pg-redis.integration.test.ts` 时，959 用例通过，但既有 963 用例 `AC-01/03/04/05` 受本地已有 `chat.default` 绑定数据影响断言失败；合入前建议在洁净测试库回归一次全量 `model-gateway` 集成测试。
+1. **洁净测试库回归既有 958 集成测试**（未执行）：本次在本地共享开发库运行 `model-gateway.pg-redis.integration.test.ts` 时，959 用例通过，但既有 958 用例 `AC-01/03/04/05` 受本地已有 `chat.default` 绑定数据影响断言失败；合入前建议在洁净测试库回归一次全量 `model-gateway` 集成测试。
 2. **0022 迁移脚本双跑幂等验证**（本机无 `psql` 未直接重跑）：0022 SQL 静态审查具备完整幂等条件，且真机库已生效 `jev_engine_tier` 列与 `compliance.candidate_scorer` 契约；上线前建议在预发/测试 PG 重复执行两次 0022 SQL 确认零报错。
 3. **管理端浏览器端到端手工联调（`AC-07`）**（业务验收缺口）：建议在本地启动 `api` + `web-admin` 后，按 `AC-07` 步骤手工走一遍「自定义 vLLM 渠道免密接入 → 注册 `jev` 模型与 `llm` 兜底能力 → 双层路由编排 → 三原语在线试跑 → 观测详情查看」，必要时可由编排者调用 `my-create-test-plan` 沉淀 UI 验收用例。

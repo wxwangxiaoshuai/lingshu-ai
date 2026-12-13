@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>统一厂商多能力发现与路由策略强一致契约 · 技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#arch">整体架构</a>
+        <a href="#schema">数据结构</a>
+        <a href="#flow">核心数据流</a>
+        <a href="#modules">模块与契约</a>
+        <a href="#code">变更与代码</a>
+        <a href="#summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">统一厂商多能力发现与路由策略强一致契约</h1>
+          <p class="hero-lead">全库清零重构模型网关底座，实现一厂商一账号全能力收纳、四层自动发现与按需 L3 真实能力微探针、能力模型 v2 与思考开关精确透传，以及前后端同源的路由策略强一致契约与反向保护闭环。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 540 240" width="100%" height="auto" role="img" aria-label="统一厂商账号、四层发现、共享策略契约引擎与多端消费架构示意">
+              <defs>
+                <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M0 1 L10 5 L0 9 z" fill="var(--doc-brand)" />
+                </marker>
+              </defs>
+              <rect x="16" y="24" width="148" height="84" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.8" />
+              <text x="90" y="54" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">统一厂商账号</text>
+              <text x="90" y="74" text-anchor="middle" fill="var(--doc-text)" opacity="0.72" font-size="11">主凭证 + 能力域局部覆写</text>
+              <text x="90" y="92" text-anchor="middle" fill="var(--doc-text)" opacity="0.72" font-size="11">全能力收纳 · 零拆分脏列</text>
+
+              <rect x="196" y="24" width="148" height="84" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.8" />
+              <text x="270" y="54" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">四层发现 + L3 微探针</text>
+              <text x="270" y="74" text-anchor="middle" fill="var(--doc-text)" opacity="0.72" font-size="11">L1 原生 / L2 字典 / L4 兜底</text>
+              <text x="270" y="92" text-anchor="middle" fill="var(--doc-text)" opacity="0.72" font-size="11">按需实测 · manual 锁保护</text>
+
+              <rect x="376" y="24" width="148" height="84" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.8" />
+              <text x="450" y="54" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">协议驱动精确透传</text>
+              <text x="450" y="74" text-anchor="middle" fill="var(--doc-text)" opacity="0.72" font-size="11">音视频/文件多模态输入</text>
+              <text x="450" y="92" text-anchor="middle" fill="var(--doc-text)" opacity="0.72" font-size="11">三态思考参数精确下发</text>
+
+              <rect x="76" y="142" width="388" height="74" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="2" stroke-dasharray="5 3" />
+              <text x="270" y="170" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">共享策略契约纯函数引擎（packages/shared SSOT）</text>
+              <text x="270" y="192" text-anchor="middle" fill="var(--doc-text)" opacity="0.75" font-size="11">auto_tier 强一致不降级 · 四模态 OFF/NATIVE/BRIDGE · 三档思考 · 反向保护原子移出</text>
+
+              <line x1="164" y1="66" x2="194" y2="66" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arr)" />
+              <line x1="344" y1="66" x2="374" y2="66" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arr)" />
+              <line x1="270" y1="108" x2="270" y2="140" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arr)" />
+              <line x1="416" y1="142" x2="444" y2="110" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arr)" />
+            </svg>
+          </div>
+          <figcaption>统一厂商账号物化端点、四层保鲜发现与前后端同源强一致契约闭环</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="arch">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>彻底清零，不留历史兼容债</strong>：删除旧单能力拆分渠道字段（<code>model_providers.protocol/base_url</code>）、跨渠道密钥复用参数（<code>reuseCredentialFromProviderId</code>）、旧 350 行分片预设表（<code>SERVICE_PROVIDER_PRESETS</code>）与旧 4 步拆分向导（6 个前端文件）。</li>
+            <li><strong>驱动层零侵入解耦</strong>：<code>candidate-planner</code> 通过 <code>resolveEffectiveProviderEndpoint</code> 将「统一厂商账号 + 能力域局部覆写 + 单模型协议覆写」物化为标准 <code>DecryptedProviderConfig</code>，11 个现有协议驱动零重复改造。</li>
+            <li><strong>契约单一真源（SSOT）</strong>：策略契约校验、有效能力计算、候选模型过滤与反向依赖影响评估全部沉淀于 <code>packages/shared/src/model-policy-contract.ts</code>，前端防呆、后端事务强校验与下游工作台自省共享同一实现。</li>
+            <li><strong>权限与多租户安全红线</strong>：控制面全部走 <code>withPlatformAdminTransaction</code>（<code>PlatformTx</code>），读写按 <code>admin.model_gateway.read/manage</code> 鉴权，计价写操作独立校验 <code>admin.pricing.manage</code>；L3 微探针与试跑一律以 <code>PLATFORM_TENANT_ID</code> + <code>COST_ONLY</code> 记平台成本日志，绝不扣商家积分。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>五层单向依赖架构与核心能力边界</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart TB
+    accTitle: 统一厂商与策略契约整体架构
+    subgraph Shared["packages/shared (SSOT)"]
+        S1["能力模型 v2 与三态思考枚举"]
+        S2["model-policy-contract.ts&lt;br/&gt;契约校验 / 有效能力 / 候选过滤 / 反向保护"]
+    end
+    subgraph DB["packages/db"]
+        D1["0021 清零重建迁移 SQL"]
+        D2["13 条系统内置策略空链 Seed"]
+    end
+    subgraph Runtime["packages/model-runtime"]
+        R1["UNIFIED_VENDOR_CATALOG &amp; 端点物化"]
+        R2["四层发现引擎 + L2 Redis 开放字典 + L3 按需微探针"]
+        R3["candidate-planner (auto_tier 强一致不降级)"]
+        R4["openai-compat / vercel 驱动 (多模态+思考透传)"]
+    end
+    subgraph API["apps/api (管理端控制面)"]
+        A1["model-gateway.routes &amp; service&lt;br/&gt;统一厂商 / 发现 / 探针 / 反向保护原子移出"]
+    end
+    subgraph Admin["apps/web-admin (/llm-gateway)"]
+        W1["统一厂商卡 &amp; 抽屉"]
+        W2["四层发现 &amp; 批量快捷配价"]
+        W3["策略契约抽屉 &amp; 反向保护弹窗 &amp; 有效能力试跑"]
+    end
+    Admin --&gt; API
+    Admin -.-&gt; Shared
+    API --&gt; Runtime
+    API --&gt; DB
+    Runtime --&gt; DB
+    Runtime --&gt; Shared
+    DB --&gt; Shared</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="schema">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构设计（清零重构）</h2>
+          <p>通过迁移脚本 <code>0021_model_runtime_unified_provider_contract.sql</code> 对 <code>model_providers</code>、<code>model_assets</code>、<code>model_routing_profiles</code> 执行清零与字段升级（严格零物理外键、全表全列中文 <code>COMMENT</code>），并重构 13 条系统内置路由策略以空链待绑定态初始化。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>重构后的三张核心配置表逻辑关系与新增字段</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>erDiagram
+    accTitle: 模型网关核心配置表结构
+    model_providers ||--o{ model_assets : "provider_id (逻辑外键)"
+    model_assets }o--o{ model_routing_profiles : "model_key (链内逻辑引用)"
+
+    model_providers {
+        text id PK "渠道主键"
+        text provider_code UK "厂商唯一编码"
+        text display_name "可读名称"
+        text preset "内置厂商枚举或 custom"
+        text custom_protocol "仅 custom 必填，内置为 NULL"
+        text custom_base_url "仅 custom 必填，内置为 NULL"
+        text encrypted_api_key "AES-256-GCM 加密主密钥"
+        jsonb capability_overrides_json "按 ModelType 局部覆写端点/协议/独立凭证"
+        text status "ACTIVE / DISABLED"
+    }
+
+    model_assets {
+        text id PK "模型主键"
+        text provider_id FK "所属统一厂商逻辑外键"
+        text model_key UK "只读锁定 1:1 对齐 pricing_meters"
+        text provider_model_id "厂商原始模型 ID"
+        text model_type "能力域主类型"
+        text protocol_override "单模型协议覆写(可空)"
+        jsonb capabilities "含 audio_in/video_in/file_in"
+        text thinking_mode "none / always_on / toggleable"
+        text capability_source "manual/probed/vendor_native/open_catalog/heuristic"
+        jsonb locked_fields_json "人工锁定字段集合"
+        timestamptz last_probed_at "最近 L3 实测时间"
+        jsonb probe_evidence_json "逐能力实测证据"
+    }
+
+    model_routing_profiles {
+        text id PK "策略主键"
+        text profile_key UK "策略唯一键"
+        text routing_mode "fixed / auto_tier"
+        jsonb required_capabilities "基础必填能力"
+        jsonb pro_required_capabilities "auto_tier 强链专属必填能力"
+        jsonb modality_policy_json "四模态 OFF/NATIVE/BRIDGE 契约"
+        text thinking_policy "off / user_controlled / always_on"
+        jsonb fixed_chain_json "固定主备链"
+        jsonb fast_chain_json "快链"
+        jsonb pro_chain_json "强链(不降级回退)"
+    }</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>核心数据流与事务保障</h2>
+          <p>所有资产编辑、停用、删除、厂商停用、异构凭证清空与辅助策略停用均在单一 <code>PlatformTx</code> 事务内执行反向依赖评估，彻底消除并发违约窗口；备选节点原子移出在同事务写入策略侧与资产侧双侧审计日志并递增 Redis <code>config_ver</code>。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>资产变更反向依赖保护与备选节点原子移出时序</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+    accTitle: 资产变更反向依赖保护双路径时序
+    participant Admin as 管理端 UI
+    participant API as model-gateway.service
+    participant Engine as shared 契约引擎
+    participant DB as PostgreSQL (PlatformTx)
+    participant Redis as Redis config_ver
+
+    Admin-&gt;&gt;API: 编辑模型 / 停用模型 / 停用厂商 / 清空域凭证 / 停用策略
+    API-&gt;&gt;DB: 开启单事务读取全部资产与 ACTIVE 策略
+    API-&gt;&gt;Engine: evaluateAssetChangeImpact(...)
+    alt 破坏契约 / 链变空 / 被 BRIDGE 绑定
+        Engine--&gt;&gt;API: BLOCKED + 受影响策略明细
+        API--&gt;&gt;Admin: 409 MODEL_POLICY_IMPACT_BLOCKED (严格拦截弹窗)
+    else 仅作备选节点且移出后链仍完整
+        Engine--&gt;&gt;API: CONFIRM_REMOVE_BACKUP + 受影响策略明细
+        alt 未显式确认移出
+            API--&gt;&gt;Admin: 409 MODEL_POLICY_BACKUP_CONFIRM_REQUIRED (未默认勾选复选框)
+        else 传入 removeFromBackupChains=true
+            API-&gt;&gt;DB: 同事务更新受影响策略链 + 更新目标资产状态
+            API-&gt;&gt;DB: 同事务写入策略侧 + 资产侧双侧审计日志
+            API-&gt;&gt;Redis: invalidateAllInstances() 递增 config_ver
+            API--&gt;&gt;Admin: 200 OK (返回 removedFromProfileKeys)
+        end
+    else 无影响
+        API-&gt;&gt;DB: 更新目标资产 + 写审计日志
+        API-&gt;&gt;Redis: invalidateAllInstances()
+        API--&gt;&gt;Admin: 200 OK
+    end</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="modules">
+          <h2><span data-icon="module" aria-hidden="true"></span>模块职责与关键取舍</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>决策项</th>
+                  <th>推荐方案与依据</th>
+                  <th>代价与边界</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>L2 开放模型元数据字典</strong></td>
+                  <td>默认拉取 <code>models.dev/api.json</code>（支持环境变量配置主源与国内镜像），Redis 缓存 24h，首次发现懒拉取 + 手动「刷新字典」，单次 5s 硬超时，不可达静默降级至 L1+L4。</td>
+                  <td>不新增定时队列与 PG 字典表，服务保持绝对无状态，断网 10s 内完成发现降级。</td>
+                </tr>
+                <tr>
+                  <td><strong>L3 按需真实能力微探针</strong></td>
+                  <td>仅运营手动点击触发；内置零外链最小 Base64 夹具（16×16 PNG + 0.3s 16kHz WAV）；批次并发 ≤ 3、单模型内并发 ≤ 2、单项超时 12s/15s；全量记 <code>PLATFORM_TENANT_ID</code> + <code>COST_ONLY</code> 日志。</td>
+                  <td>严格区分 400/422 业务不支持（写回阴性标 <code>probed</code>）与 401/429/5xx/超时（保留原值标 <code>error</code> 支持重试）。</td>
+                </tr>
+                <tr>
+                  <td><strong>三档深度思考驱动透传</strong></td>
+                  <td><code>thinking-params.ts</code> 按厂商与协议映射关闭/开启字段（千问/DeepSeek 用 <code>enable_thinking</code>，智谱/方舟用 <code>thinking.type</code>，Anthropic/Gemini 走原生 <code>providerOptions</code>），删除旧正则猜测函数 <code>detectReasoningOnlyModel</code>。</td>
+                  <td>关闭思考态绝不依赖模型默认值，根治思考泄漏。</td>
+                </tr>
+                <tr>
+                  <td><strong>985/965 计价横向联动</strong></td>
+                  <td>旧向导中的批量配价提纯为 <code>BatchQuickPricingPanel</code> 嵌入发现抽屉挂载完成态；策略抽屉与候选选择器实时透出计价态，待配价模型允许保存但持续预警，支持原位打开共享 <code>PricingMeterFormDrawer</code> 且不丢失草稿。</td>
+                  <td>严格校验 <code>admin.pricing.manage</code> 正交分权；停用/软删模型保留历史计价版本不级联删除。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件清单与核心代码设计</h2>
+          <pre><code class="language-diff"># packages/shared
+! packages/shared/src/model-runtime.ts           # 新增 audio_in/video_in/file_in、ThinkingMode、CapabilitySource 等契约
++ packages/shared/src/model-policy-contract.ts   # 前后端同源策略强一致校验、有效能力计算、候选过滤与反向保护纯函数引擎
+! packages/shared/src/redis-keys.ts              # 新增 open-catalog Redis Key
+
+# packages/db
++ packages/db/migrations/0021_model_runtime_unified_provider_contract.sql  # 清零重建与去脏列迁移
+! packages/db/src/schema/model-runtime.ts        # 删除 provider.protocol/baseUrl，新增统一厂商与策略契约列
+! packages/db/src/repositories/model-runtime.repository.ts
+! packages/db/src/seeds/model-runtime.seed.ts    # 重构 13 条系统内置策略空链 Seed，清除幽灵模型 Key
+
+# packages/model-runtime
+! packages/model-runtime/src/protocols/presets.ts         # 删除旧分片预设，升级 UNIFIED_VENDOR_CATALOG 与端点物化
++ packages/model-runtime/src/protocols/open-catalog.ts    # L2 Redis 开放字典与 5s 断网降级
++ packages/model-runtime/src/protocols/capability-probe.ts # L3 按需真实微探针与异常分类
++ packages/model-runtime/src/domain/thinking-params.ts    # 按厂商/协议精确透传思考开关参数
+! packages/model-runtime/src/protocols/discovery.ts       # 四层发现合并引擎与 manual 锁优先级
+! packages/model-runtime/src/protocols/openai-compat-driver.ts # 音视频/文件报文序列化与思考参数透传
+! packages/model-runtime/src/protocols/vercel-driver.ts
+! packages/model-runtime/src/core/candidate-planner.ts    # 端点物化 + auto_tier 强一致不降级路由
+
+# apps/api
+! apps/api/src/modules/model-gateway/model-gateway.routes.ts       # 新增 /vendors/catalog、/open-catalog/refresh、/probe-capabilities；移除 reuseCredentialFromProviderId
+! apps/api/src/modules/model-gateway/model-gateway.service.ts      # 统一厂商 CRUD、推荐策略、反向保护单事务原子移出与双侧审计
+! apps/api/src/modules/model-gateway/model-gateway-bff.helpers.ts  # 清除旧跨渠道复用凭证逻辑
+
+# apps/web-admin (/llm-gateway)
+- apps/web-admin/src/pages/llm-gateway/ProviderSetupWizardDrawer.tsx  # 彻底删除旧拆分向导
+- apps/web-admin/src/pages/llm-gateway/wizard/*                       # 删除 6 个旧向导与后缀生成脏文件
++ apps/web-admin/src/pages/llm-gateway/UnifiedProviderFormDrawer.tsx  # 统一厂商账号与能力域覆写抽屉
++ apps/web-admin/src/pages/llm-gateway/ModelDiscoveryDrawer.tsx       # 四层发现 + 按需探针 + 推荐策略抽屉
++ apps/web-admin/src/pages/llm-gateway/BatchQuickPricingPanel.tsx     # 提纯复用的批量快捷配价面板
++ apps/web-admin/src/pages/llm-gateway/AssetImpactGuardModal.tsx      # 反向保护严格拦截 / 备选移出双态弹窗
+! apps/web-admin/src/pages/llm-gateway/ProvidersAndModelsTab.tsx      # 统一厂商卡片收纳多能力模型
+! apps/web-admin/src/pages/llm-gateway/ModelAssetFormDrawer.tsx       # 能力模型 v2、三态思考与人工锁编辑
+! apps/web-admin/src/pages/llm-gateway/RoutingProfileFormDrawer.tsx   # 吸顶有效能力预览 + 4 行模态矩阵 + 思考分段 + 契约实时过滤选模
+! apps/web-admin/src/pages/llm-gateway/ModelPlaygroundDrawer.tsx      # 按有效能力动态渲染原生上传与思考开关</code></pre>
+
+          <div data-tabs>
+            <div role="tablist" aria-label="核心拟议代码片段">
+              <button type="button" role="tab" aria-selected="true">拟议代码 · 端点物化解析</button>
+              <button type="button" role="tab" aria-selected="false">拟议代码 · 思考参数透传</button>
+              <button type="button" role="tab" aria-selected="false">拟议代码 · 探针异常分类</button>
+            </div>
+            <div role="tabpanel">
+              <pre><code class="language-typescript">// 拟议代码（设计示意）：packages/model-runtime/src/protocols/presets.ts
+export function resolveEffectiveProviderEndpoint(
+  account: DecryptedProviderAccount,
+  modelType: ModelType,
+  protocolOverride?: ModelWireProtocol | null,
+): DecryptedProviderConfig {
+  if (account.preset === 'custom') {
+    if (!account.customProtocol || !account.customBaseUrl) {
+      throw AppError.of({ code: 'PROVIDER_MISCONFIGURED', httpStatus: 422, message: '自定义渠道缺少协议或地址' });
+    }
+    return {
+      id: account.id, providerCode: account.providerCode, displayName: account.displayName,
+      preset: account.preset, protocol: protocolOverride ?? account.customProtocol,
+      baseUrl: account.customBaseUrl, apiKey: account.apiKey,
+      customHeaders: account.customHeaders, defaultTimeoutMs: account.defaultTimeoutMs,
+    };
+  }
+  const domainDefault = UNIFIED_VENDOR_CATALOG[account.preset].domains[modelType];
+  const domainOverride = account.capabilityOverrides[modelType];
+  const protocol = protocolOverride ?? domainOverride?.protocol ?? domainDefault!.defaultProtocol;
+  const baseUrl = domainOverride?.baseUrl ?? domainDefault?.defaultBaseUrl ?? '';
+  const apiKey = domainDefault?.credentialMode === 'aliyun_ak_sk'
+    ? (domainOverride?.apiKey ?? '')
+    : (domainOverride?.apiKey ?? account.apiKey);
+  if (!MODEL_PROTOCOL_MANIFEST[protocol].allowEmptyApiKey && apiKey.trim().length &lt; 4) {
+    throw AppError.of({ code: 'PROVIDER_DOMAIN_CREDENTIAL_MISSING', httpStatus: 422, message: '需补充独立能力域凭证' });
+  }
+  return {
+    id: account.id, providerCode: account.providerCode, displayName: account.displayName,
+    preset: account.preset, protocol, baseUrl, apiKey,
+    customHeaders: { ...account.customHeaders, ...(domainOverride?.customHeaders ?? {}) },
+    defaultTimeoutMs: account.defaultTimeoutMs,
+  };
+}</code></pre>
+            </div>
+            <div role="tabpanel" hidden>
+              <pre><code class="language-typescript">// 拟议代码（设计示意）：packages/model-runtime/src/domain/thinking-params.ts
+export function buildOpenAiCompatThinkingBodyFields(input: {
+  readonly preset: ModelProviderPreset;
+  readonly thinkingMode: ThinkingMode;
+  readonly effectiveThinking: 'on' | 'off' | 'inherit';
+  readonly reasoningEffort?: 'low' | 'medium' | 'high';
+}): Record&lt;string, unknown&gt; {
+  if (input.thinkingMode !== 'toggleable' || input.effectiveThinking === 'inherit') {
+    return input.thinkingMode === 'always_on' &amp;&amp; input.reasoningEffort
+      ? { reasoning_effort: input.reasoningEffort }
+      : {};
+  }
+  if (input.preset === 'zhipu_glm' || input.preset === 'volcengine_ark') {
+    return {
+      thinking: { type: input.effectiveThinking === 'on' ? 'enabled' : 'disabled' },
+      ...(input.effectiveThinking === 'on' &amp;&amp; input.reasoningEffort ? { reasoning_effort: input.reasoningEffort } : {}),
+    };
+  }
+  return {
+    enable_thinking: input.effectiveThinking === 'on',
+    ...(input.effectiveThinking === 'on' &amp;&amp; input.reasoningEffort ? { reasoning_effort: input.reasoningEffort } : {}),
+  };
+}</code></pre>
+            </div>
+            <div role="tabpanel" hidden>
+              <pre><code class="language-typescript">// 拟议代码（设计示意）：packages/model-runtime/src/protocols/capability-probe.ts
+export function classifyProbeError(err: unknown): { readonly status: 'unsupported' | 'error'; readonly reason: string } {
+  const statusCode = typeof err === 'object' &amp;&amp; err !== null &amp;&amp; 'statusCode' in err
+    ? Number((err as { statusCode?: unknown }).statusCode)
+    : undefined;
+  const message = err instanceof Error ? err.message : String(err);
+  if (
+    statusCode === 401 || statusCode === 403 || statusCode === 408 || statusCode === 429 ||
+    (statusCode !== undefined &amp;&amp; statusCode &gt;= 500) ||
+    /abort|timeout|fetch failed|econn|enotfound|socket/i.test(message)
+  ) {
+    return { status: 'error', reason: message.slice(0, 160) };
+  }
+  if (statusCode === 400 || statusCode === 422) {
+    return { status: 'unsupported', reason: message.slice(0, 160) };
+  }
+  return { status: 'error', reason: message.slice(0, 160) };
+}</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案通过物理清除旧单能力拆分字段、旧跨渠道复用凭证逻辑与旧 4 步向导代码，以「统一厂商账号 + 端点物化解析」零侵入兼容 11 个现有协议驱动，并以 <code>packages/shared</code> 纯函数契约引擎统一驱动前端防呆、后端强校验与双路径反向保护，为后续 956 全模态动态工作台打牢唯一事实来源（SSOT）。完整代码设计见同目录 <code>CODE_DESIGN.md</code>。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>
