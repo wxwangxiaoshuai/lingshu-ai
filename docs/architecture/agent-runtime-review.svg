@@ -1,115 +1,282 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1824 1220" width="1824" height="1220" role="img" aria-labelledby="title desc">
-  <title id="title">灵枢 AI Agent Runtime 架构评审图</title>
-  <desc id="desc">商家和管理 API 通过内部 HTTP 派发 Run 和 Fork。无状态 Worker 装配独立 Runtime。图中标出 Redis 协调与 SSE 回传、PG 与 COS 检查点、跨实例审批恢复以及周期维护。</desc>
-  <style>
-    text {font-family: "Hiragino Sans GB", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif;}
-    .mono {font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;}
-  </style>
-  <defs>
-<marker id="control" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#245b92"/></marker>
-<marker id="control-start" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#245b92"/></marker>
-<marker id="stream" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#087e72"/></marker>
-<marker id="stream-start" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#087e72"/></marker>
-<marker id="storage" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#5b6c7e"/></marker>
-<marker id="storage-start" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#5b6c7e"/></marker>
-<marker id="governance" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#9a611b"/></marker>
-<marker id="governance-start" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#9a611b"/></marker>
-</defs>
-<rect x="0" y="0" width="1824" height="1220" rx="0" fill="#ffffff" stroke="none" stroke-width="1.4"/>
-<rect x="0" y="0" width="1824" height="9" rx="0" fill="#245b92" stroke="none" stroke-width="1.4"/>
-<text x="40" y="47" font-size="16" fill="#245b92" font-weight="700" text-anchor="start">灵枢 AI  /  工程架构评审</text>
-<text x="40" y="96" font-size="38" fill="#172e42" font-weight="700" text-anchor="start">Agent Runtime 运行时架构</text>
-<text x="42" y="126" font-size="17" fill="#496275" font-weight="400" text-anchor="start">Feature 972 执行基座  ·  Feature 971 治理与恢复  ·  2026-12-10</text>
-<path d="M 40 146 L 1784 146" fill="none" stroke="#c6d8e3" stroke-width="1"/>
-<path d="M 1126 65 L 1168 65" fill="none" stroke="#245b92" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#control)"/>
-<text x="1180" y="71" font-size="16" fill="#496275" font-weight="400" text-anchor="start">指令 / 调用</text>
-<path d="M 1330 65 L 1372 65" fill="none" stroke="#087e72" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#stream)"/>
-<text x="1384" y="71" font-size="16" fill="#496275" font-weight="400" text-anchor="start">流式帧</text>
-<path d="M 1507 65 L 1549 65" fill="none" stroke="#5b6c7e" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#storage)"/>
-<text x="1561" y="71" font-size="16" fill="#496275" font-weight="400" text-anchor="start">数据访问</text>
-<path d="M 1126 103 L 1168 103" fill="none" stroke="#9a611b" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#governance)" stroke-dasharray="7 5"/>
-<text x="1180" y="109" font-size="16" fill="#496275" font-weight="400" text-anchor="start">治理 / 条件路径</text>
-<text x="1465" y="109" font-size="15" fill="#496275" font-weight="400" text-anchor="start">箭头指向请求接收方或数据流向</text>
-<g id="platform-entry"><title>客户端与后台入口</title><rect x="62" y="169" width="169" height="37" rx="18.5" fill="#edf5fc" stroke="none" stroke-width="1.4"/><text x="146.5" y="192.5" font-size="14" fill="#245b92" font-weight="650" text-anchor="middle">商家 / 审批人</text>
-<rect x="248" y="169" width="169" height="37" rx="18.5" fill="#fff6e8" stroke="none" stroke-width="1.4"/><text x="332.5" y="192.5" font-size="14" fill="#9a611b" font-weight="650" text-anchor="middle">平台管理员</text>
-<path d="M 146 206 L 146 232" fill="none" stroke="#245b92" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#control)"/>
-<path d="M 333 206 L 333 232" fill="none" stroke="#9a611b" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#governance)" stroke-dasharray="7 5"/>
-<rect x="650" y="169" width="266" height="37" rx="18.5" fill="#edf5fc" stroke="none" stroke-width="1.4"/><text x="783.0" y="192.5" font-size="14" fill="#245b92" font-weight="650" text-anchor="middle">后台调用方 · Headless Launcher</text>
-<path d="M 782 206 L 782 232" fill="none" stroke="#245b92" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#control)" stroke-dasharray="7 5"/>
-<text x="904" y="223" font-size="15" fill="#245b92" font-weight="650" text-anchor="start" paint-order="stroke" stroke="#fff" stroke-width="6" stroke-linejoin="round">默认关闭 SSE</text></g>
-<g id="api"><title>apps/api 接入与控制面</title><rect x="36" y="232" width="411" height="512" rx="12" fill="#f4f8fa" stroke="#c6d8e3" stroke-width="1.6"/><rect x="36" y="232" width="411" height="50" rx="12" fill="#edf5fc" stroke="none" stroke-width="1.4"/><rect x="36" y="249" width="411" height="34" rx="0" fill="#edf5fc" stroke="none" stroke-width="1.4"/><path d="M 36 283 L 447 283" fill="none" stroke="#c6d8e3" stroke-width="1"/><text x="56" y="265" font-size="22" fill="#172e42" font-weight="700" text-anchor="start">apps/api</text><text x="428" y="264" font-size="15" fill="#245b92" font-weight="600" text-anchor="end">对外网关 · /api/v1</text>
-<rect x="60" y="303" width="363" height="83" rx="8" fill="#ffffff" stroke="#c4d9e9" stroke-width="1.4"/><rect x="61" y="313" width="4" height="63" rx="2" fill="#245b92" stroke="none" stroke-width="1.4"/><text x="75" y="332" font-size="19" fill="#172e42" font-weight="700" text-anchor="start">商家服务 · /merchant/agent</text><text x="75" y="356" font-size="15" fill="#496275" font-weight="400" text-anchor="start">TenantContext · 会话权限 · 套餐与积分</text><text x="75" y="377" font-size="15" fill="#496275" font-weight="400" text-anchor="start">发消息 / 取消 / HITL 裁决</text>
-<rect x="60" y="430" width="363" height="83" rx="8" fill="#ffffff" stroke="#e6cdab" stroke-width="1.4"/><rect x="61" y="440" width="4" height="63" rx="2" fill="#9a611b" stroke="none" stroke-width="1.4"/><text x="75" y="459" font-size="19" fill="#172e42" font-weight="700" text-anchor="start">管理服务 · /admin/agent</text><text x="75" y="483" font-size="15" fill="#496275" font-weight="400" text-anchor="start">Preset / Skill · 回放 / Fork · 四维观测</text><text x="75" y="504" font-size="15" fill="#496275" font-weight="400" text-anchor="start">单 Run 强停 / 租户与 Preset 熔断</text>
-<rect x="60" y="566" width="363" height="86" rx="8" fill="#ffffff" stroke="#b8dbd3" stroke-width="1.4"/><rect x="61" y="576" width="4" height="66" rx="2" fill="#087e72" stroke="none" stroke-width="1.4"/><text x="75" y="595" font-size="19" fill="#172e42" font-weight="700" text-anchor="start">AgentSseStreamHub</text><text x="75" y="619" font-size="15" fill="#496275" font-weight="400" text-anchor="start">会话读权限 · XREAD · Pub/Sub 唤醒</text><text x="75" y="640" font-size="15" fill="#496275" font-weight="400" text-anchor="start">按 Last-Event-ID 跨 API 实例续流</text>
-<text x="61" y="696" font-size="16" fill="#5b6c7e" font-weight="600" text-anchor="start">API 侧业务记录经租户事务读写</text>
-<text x="61" y="720" font-size="16" fill="#5b6c7e" font-weight="400" text-anchor="start">平台管理走 PlatformTx 与审计</text></g>
-<g id="worker"><title>apps/agent-worker 执行进程</title><rect x="579" y="232" width="789" height="512" rx="12" fill="#f4f8fa" stroke="#c6d8e3" stroke-width="1.6"/><rect x="579" y="232" width="789" height="50" rx="12" fill="#edf5fc" stroke="none" stroke-width="1.4"/><rect x="579" y="249" width="789" height="34" rx="0" fill="#edf5fc" stroke="none" stroke-width="1.4"/><path d="M 579 283 L 1368 283" fill="none" stroke="#c6d8e3" stroke-width="1"/><text x="599" y="265" font-size="22" fill="#172e42" font-weight="700" text-anchor="start">apps/agent-worker</text><text x="1349" y="264" font-size="15" fill="#245b92" font-weight="600" text-anchor="end">无状态执行进程</text>
-<rect x="603" y="303" width="266" height="83" rx="8" fill="#ffffff" stroke="#c4d9e9" stroke-width="1.4"/><rect x="604" y="313" width="4" height="63" rx="2" fill="#245b92" stroke="none" stroke-width="1.4"/><text x="618" y="332" font-size="18" fill="#172e42" font-weight="700" text-anchor="start">内部 HTTP / Scheduler</text><text x="618" y="356" font-size="15" fill="#496275" font-weight="400" text-anchor="start">令牌与容量门禁 · Run / Resume</text><text x="618" y="377" font-size="15" fill="#496275" font-weight="400" text-anchor="start">Pub/Sub 中止 · 分段出队接力</text>
-<rect x="603" y="430" width="266" height="83" rx="8" fill="#ffffff" stroke="#e6cdab" stroke-width="1.4"/><rect x="604" y="440" width="4" height="63" rx="2" fill="#9a611b" stroke="none" stroke-width="1.4"/><text x="618" y="459" font-size="19" fill="#172e42" font-weight="700" text-anchor="start">Dry-Run Fork</text><text x="618" y="483" font-size="15" fill="#496275" font-weight="400" text-anchor="start">归档切片 · 平台租户上下文</text><text x="618" y="504" font-size="15" fill="#496275" font-weight="400" text-anchor="start">外部写拦截 · 只读归档适配器</text>
-<rect x="603" y="565" width="266" height="104" rx="8" fill="#ffffff" stroke="#e6cdab" stroke-width="1.4"/><rect x="604" y="575" width="4" height="84" rx="2" fill="#9a611b" stroke="none" stroke-width="1.4"/><text x="618" y="594" font-size="18" fill="#172e42" font-weight="700" text-anchor="start">AgentHarnessPlugin</text><text x="618" y="618" font-size="15" fill="#496275" font-weight="400" text-anchor="start">beforeRun / beforeStep</text><text x="618" y="639" font-size="15" fill="#496275" font-weight="400" text-anchor="start">Redis 租户与 Preset 开关</text><text x="618" y="660" font-size="15" fill="#496275" font-weight="400" text-anchor="start">步骤 / 工具 / 收尾扩展钩子</text>
-<rect x="901" y="298" width="442" height="414" rx="9" fill="#f8fbfc" stroke="#a9c5d5" stroke-width="1.6"/>
-<text x="921" y="331" font-size="21" fill="#172e42" font-weight="700" text-anchor="start" class="mono">@lingshu/agent-runtime</text>
-<rect x="921" y="349" width="402" height="73" rx="8" fill="#ffffff" stroke="#c4d9e9" stroke-width="1.4"/><rect x="922" y="359" width="4" height="53" rx="2" fill="#245b92" stroke="none" stroke-width="1.4"/><text x="936" y="378" font-size="19" fill="#172e42" font-weight="700" text-anchor="start">RunScope 与上下文装配</text><text x="936" y="402" font-size="15" fill="#496275" font-weight="400" text-anchor="start">Preset 固定版本 · Skill · L3 记忆 · 五层消息</text>
-<rect x="921" y="444" width="402" height="78" rx="8" fill="#ffffff" stroke="#c4d9e9" stroke-width="1.4"/><rect x="922" y="454" width="4" height="58" rx="2" fill="#245b92" stroke="none" stroke-width="1.4"/><text x="936" y="473" font-size="19" fill="#172e42" font-weight="700" text-anchor="start">Step Loop / Harness Guard</text><text x="936" y="497" font-size="15" fill="#496275" font-weight="400" text-anchor="start">模型流 · 步数 / 积分 / 循环 / 连续失败</text>
-<rect x="921" y="550" width="193" height="97" rx="8" fill="#ffffff" stroke="#e6cdab" stroke-width="1.4"/><rect x="922" y="560" width="4" height="77" rx="2" fill="#9a611b" stroke="none" stroke-width="1.4"/><text x="936" y="579" font-size="19" fill="#172e42" font-weight="700" text-anchor="start">ToolPlane</text><text x="936" y="603" font-size="15" fill="#496275" font-weight="400" text-anchor="start">权限 / 合规 / HITL</text><text x="936" y="624" font-size="15" fill="#496275" font-weight="400" text-anchor="start">结果回填 · 审批挂起</text>
-<rect x="1128" y="550" width="195" height="97" rx="8" fill="#ffffff" stroke="#b8dbd3" stroke-width="1.4"/><rect x="1129" y="560" width="4" height="77" rx="2" fill="#087e72" stroke="none" stroke-width="1.4"/><text x="1143" y="579" font-size="19" fill="#172e42" font-weight="700" text-anchor="start">双通道输出</text><text x="1143" y="603" font-size="15" fill="#496275" font-weight="400" text-anchor="start">文本与 A2UI</text><text x="1143" y="624" font-size="15" fill="#496275" font-weight="400" text-anchor="start">流式帧 · 合规尾帧</text>
-<rect x="921" y="665" width="402" height="37" rx="8" fill="#ffffff" stroke="#cbd6df" stroke-width="1.4"/><rect x="922" y="675" width="4" height="17" rx="2" fill="#5b6c7e" stroke="none" stroke-width="1.4"/><text x="936" y="694" font-size="17" fill="#172e42" font-weight="700" text-anchor="start">Session Format v4 · 检查点与 Run 指标</text>
-<path d="M 869 345 L 900 345" fill="none" stroke="#245b92" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#control)"/>
-<path d="M 869 471 L 900 471" fill="none" stroke="#9a611b" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#governance)" stroke-dasharray="7 5"/>
-<path d="M 869 612 L 900 612" fill="none" stroke="#9a611b" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#governance)" stroke-dasharray="7 5"/>
-<path d="M 1120 422 L 1120 444" fill="none" stroke="#245b92" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#control)"/>
-<path d="M 1009 522 L 1009 550" fill="none" stroke="#245b92" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#control)"/>
-<path d="M 921 591 L 910 591 L 910 503 L 921 503" fill="none" stroke="#245b92" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#control)" stroke-dasharray="7 5"/>
-<path d="M 1230 522 L 1230 550" fill="none" stroke="#087e72" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#stream)"/>
-<path d="M 1015 647 L 1015 665" fill="none" stroke="#5b6c7e" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#storage)"/>
-<path d="M 1226 647 L 1226 665" fill="none" stroke="#5b6c7e" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#storage)"/></g>
-<g id="ports"><title>业务能力端口与外部依赖</title><rect x="1470" y="232" width="318" height="512" rx="12" fill="#f4f8fa" stroke="#c6d8e3" stroke-width="1.6"/><rect x="1470" y="232" width="318" height="50" rx="12" fill="#edf5fc" stroke="none" stroke-width="1.4"/><rect x="1470" y="249" width="318" height="34" rx="0" fill="#edf5fc" stroke="none" stroke-width="1.4"/><path d="M 1470 283 L 1788 283" fill="none" stroke="#c6d8e3" stroke-width="1"/><text x="1490" y="265" font-size="22" fill="#172e42" font-weight="700" text-anchor="start">业务能力端口</text><text x="1769" y="264" font-size="15" fill="#245b92" font-weight="600" text-anchor="end">包级边界</text>
-<rect x="1490" y="305" width="278" height="82" rx="8" fill="#ffffff" stroke="#c4d9e9" stroke-width="1.4"/><rect x="1491" y="315" width="4" height="62" rx="2" fill="#245b92" stroke="none" stroke-width="1.4"/><text x="1505" y="334" font-size="19" fill="#172e42" font-weight="700" text-anchor="start">套餐 / 积分</text><text x="1505" y="358" font-size="15" fill="#496275" font-weight="400" text-anchor="start">985 套餐定价 · 982 积分</text><text x="1505" y="379" font-size="15" fill="#496275" font-weight="400" text-anchor="start">API 会话准入 · 审批扣费</text>
-<rect x="1490" y="444" width="278" height="79" rx="8" fill="#ffffff" stroke="#c4d9e9" stroke-width="1.4"/><rect x="1491" y="454" width="4" height="59" rx="2" fill="#245b92" stroke="none" stroke-width="1.4"/><text x="1505" y="473" font-size="19" fill="#172e42" font-weight="700" text-anchor="start">模型运行时</text><text x="1505" y="497" font-size="15" fill="#496275" font-weight="400" text-anchor="start">979 Profile · 流式推理</text><text x="1505" y="518" font-size="15" fill="#496275" font-weight="400" text-anchor="start">用量回传与计费</text>
-<rect x="1490" y="551" width="278" height="80" rx="8" fill="#ffffff" stroke="#e6cdab" stroke-width="1.4"/><rect x="1491" y="561" width="4" height="60" rx="2" fill="#9a611b" stroke="none" stroke-width="1.4"/><text x="1505" y="580" font-size="19" fill="#172e42" font-weight="700" text-anchor="start">合规 / 检索</text><text x="1505" y="604" font-size="15" fill="#496275" font-weight="400" text-anchor="start">980 DFA · 976 知识库</text><text x="1505" y="625" font-size="15" fill="#496275" font-weight="400" text-anchor="start">工具入参 / 输出 · 带溯源检索</text>
-<rect x="1490" y="655" width="278" height="69" rx="8" fill="#ffffff" stroke="#cbd6df" stroke-width="1.4"/><rect x="1491" y="665" width="4" height="49" rx="2" fill="#5b6c7e" stroke="none" stroke-width="1.4"/><text x="1505" y="684" font-size="19" fill="#172e42" font-weight="700" text-anchor="start">文件中心</text><text x="1505" y="708" font-size="15" fill="#496275" font-weight="400" text-anchor="start">993 附件 · 归档与外溢对象</text></g>
-<g id="dispatch-edges"><title>Run、Resume 与 Fork 派发</title><path d="M 423 347 L 603 347" fill="none" stroke="#245b92" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#control)"/>
-<text x="512" y="333" font-size="15" fill="#245b92" font-weight="650" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="6" stroke-linejoin="round">Dispatch / Resume</text>
-<text x="512" y="373" font-size="15" fill="#245b92" font-weight="650" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="6" stroke-linejoin="round">内部 HTTP · 202</text>
-<path d="M 423 472 L 603 472" fill="none" stroke="#9a611b" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#governance)" stroke-dasharray="7 5"/>
-<text x="513" y="457" font-size="15" fill="#9a611b" font-weight="650" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="6" stroke-linejoin="round">Fork 沙箱</text>
-<text x="513" y="496" font-size="15" fill="#9a611b" font-weight="650" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="6" stroke-linejoin="round">内部 HTTP 同步返回</text>
-<path d="M 1323 480 L 1490 480" fill="none" stroke="#245b92" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#control)"/>
-<text x="1414" y="468" font-size="15" fill="#245b92" font-weight="650" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="6" stroke-linejoin="round">模型流</text>
-<path d="M 1368 588 L 1490 588" fill="none" stroke="#9a611b" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#governance)"/>
-<text x="1426" y="576" font-size="15" fill="#9a611b" font-weight="650" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="6" stroke-linejoin="round">工具与合规</text>
-<path d="M 1323 687 L 1490 687" fill="none" stroke="#5b6c7e" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#storage)"/>
-<text x="1413" y="675" font-size="15" fill="#5b6c7e" font-weight="650" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="6" stroke-linejoin="round">File Port</text></g>
-<g id="shared-state"><title>持久化、流与作业调度</title><text x="278" y="892" font-size="18" fill="#172e42" font-weight="700" text-anchor="start">共享状态与周期维护</text>
-<rect x="36" y="900" width="555" height="164" rx="12" fill="#f4f8fa" stroke="#c6d8e3" stroke-width="1.6"/><rect x="36" y="900" width="555" height="50" rx="12" fill="#eaf7f4" stroke="none" stroke-width="1.4"/><rect x="36" y="917" width="555" height="34" rx="0" fill="#eaf7f4" stroke="none" stroke-width="1.4"/><path d="M 36 951 L 591 951" fill="none" stroke="#c6d8e3" stroke-width="1"/><text x="56" y="933" font-size="22" fill="#172e42" font-weight="700" text-anchor="start">Redis</text><text x="572" y="932" font-size="15" fill="#087e72" font-weight="600" text-anchor="end">租户前缀 Key</text>
-<rect x="56" y="964" width="203" height="78" rx="8" fill="#ffffff" stroke="#b8dbd3" stroke-width="1.4"/><rect x="57" y="974" width="4" height="58" rx="2" fill="#087e72" stroke="none" stroke-width="1.4"/><text x="71" y="993" font-size="19" fill="#172e42" font-weight="700" text-anchor="start">Run 事件流</text><text x="71" y="1017" font-size="15" fill="#496275" font-weight="400" text-anchor="start">Stream · TTL · 游标</text>
-<rect x="278" y="964" width="292" height="78" rx="8" fill="#ffffff" stroke="#c4d9e9" stroke-width="1.4"/><rect x="279" y="974" width="4" height="58" rx="2" fill="#245b92" stroke="none" stroke-width="1.4"/><text x="293" y="993" font-size="19" fill="#172e42" font-weight="700" text-anchor="start">协调与控制</text><text x="293" y="1017" font-size="15" fill="#496275" font-weight="400" text-anchor="start">写锁 / FIFO / 并发槽 / 熔断</text><text x="293" y="1038" font-size="15" fill="#496275" font-weight="400" text-anchor="start">Cancel / Admin Kill Pub/Sub</text>
-<rect x="619" y="900" width="483" height="164" rx="12" fill="#f4f8fa" stroke="#c6d8e3" stroke-width="1.6"/><rect x="619" y="900" width="483" height="50" rx="12" fill="#eef2f6" stroke="none" stroke-width="1.4"/><rect x="619" y="917" width="483" height="34" rx="0" fill="#eef2f6" stroke="none" stroke-width="1.4"/><path d="M 619 951 L 1102 951" fill="none" stroke="#c6d8e3" stroke-width="1"/><text x="639" y="933" font-size="22" fill="#172e42" font-weight="700" text-anchor="start">PostgreSQL</text><text x="1083" y="932" font-size="15" fill="#5b6c7e" font-weight="600" text-anchor="end">TenantTx / PlatformTx</text>
-<rect x="638" y="964" width="443" height="78" rx="8" fill="#ffffff" stroke="#cbd6df" stroke-width="1.4"/><rect x="639" y="974" width="4" height="58" rx="2" fill="#5b6c7e" stroke="none" stroke-width="1.4"/><text x="653" y="993" font-size="19" fill="#172e42" font-weight="700" text-anchor="start">会话索引 · Run 指标 · 审批</text><text x="653" y="1017" font-size="15" fill="#496275" font-weight="400" text-anchor="start">归档指针与乐观版本 · Preset / Skill / 记忆</text>
-<rect x="1128" y="900" width="336" height="164" rx="12" fill="#f4f8fa" stroke="#c6d8e3" stroke-width="1.6"/><rect x="1128" y="900" width="336" height="50" rx="12" fill="#eef2f6" stroke="none" stroke-width="1.4"/><rect x="1128" y="917" width="336" height="34" rx="0" fill="#eef2f6" stroke="none" stroke-width="1.4"/><path d="M 1128 951 L 1464 951" fill="none" stroke="#c6d8e3" stroke-width="1"/><text x="1148" y="933" font-size="22" fill="#172e42" font-weight="700" text-anchor="start">腾讯云 COS</text><text x="1445" y="932" font-size="15" fill="#5b6c7e" font-weight="600" text-anchor="end">对象存储</text>
-<rect x="1147" y="964" width="297" height="78" rx="8" fill="#ffffff" stroke="#cbd6df" stroke-width="1.4"/><rect x="1148" y="974" width="4" height="58" rx="2" fill="#5b6c7e" stroke="none" stroke-width="1.4"/><text x="1162" y="993" font-size="19" fill="#172e42" font-weight="700" text-anchor="start">JSONL.zstd</text><text x="1162" y="1017" font-size="15" fill="#496275" font-weight="400" text-anchor="start">会话事件 · 附件 · 工具外溢</text>
-<rect x="1490" y="900" width="298" height="164" rx="12" fill="#f4f8fa" stroke="#c6d8e3" stroke-width="1.6"/><rect x="1490" y="900" width="298" height="50" rx="12" fill="#fff6e8" stroke="none" stroke-width="1.4"/><rect x="1490" y="917" width="298" height="34" rx="0" fill="#fff6e8" stroke="none" stroke-width="1.4"/><path d="M 1490 951 L 1788 951" fill="none" stroke="#c6d8e3" stroke-width="1"/><text x="1510" y="933" font-size="22" fill="#172e42" font-weight="700" text-anchor="start">apps/job-worker</text><text x="1769" y="932" font-size="15" fill="#9a611b" font-weight="600" text-anchor="end">BullMQ</text>
-<rect x="1508" y="964" width="260" height="78" rx="8" fill="#ffffff" stroke="#e6cdab" stroke-width="1.4"/><rect x="1509" y="974" width="4" height="58" rx="2" fill="#9a611b" stroke="none" stroke-width="1.4"/><text x="1523" y="993" font-size="19" fill="#172e42" font-weight="700" text-anchor="start">定时守护</text><text x="1523" y="1017" font-size="15" fill="#496275" font-weight="400" text-anchor="start">僵尸 Run / 审批过期</text></g>
-<g id="state-edges"><title>并发协调、SSE 和持久化访问路径</title><path d="M 1323 625 L 1384 625 L 1384 801 L 222 801 L 222 900" fill="none" stroke="#087e72" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#stream)"/>
-<text x="802" y="791" font-size="15" fill="#087e72" font-weight="650" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="6" stroke-linejoin="round">① Worker 发布帧 · XADD / Pub/Sub</text>
-<path d="M 137 900 L 137 824 L 50 824 L 50 610 L 60 610" fill="none" stroke="#087e72" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#stream)"/>
-<text x="141" y="771" font-size="15" fill="#087e72" font-weight="650" text-anchor="start" paint-order="stroke" stroke="#fff" stroke-width="6" stroke-linejoin="round">② API 回读 Stream</text>
-<path d="M 423 667 L 481 667 L 481 900" fill="none" stroke="#ffffff" stroke-width="8" stroke-linejoin="round"/><path d="M 423 667 L 481 667 L 481 900" fill="none" stroke="#245b92" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#control)"/>
-<text x="489" y="768" font-size="15" fill="#245b92" font-weight="650" text-anchor="start" paint-order="stroke" stroke="#fff" stroke-width="6" stroke-linejoin="round">API 会话锁 / 取消 / 熔断</text>
-<path d="M 727 744 L 727 848 L 546 848 L 546 900" fill="none" stroke="#ffffff" stroke-width="8" stroke-linejoin="round"/><path d="M 727 744 L 727 848 L 546 848 L 546 900" fill="none" stroke="#245b92" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#control)" marker-start="url(#control-start)"/>
-<text x="620" y="839" font-size="15" fill="#245b92" font-weight="650" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="6" stroke-linejoin="round">续租 / 接力 / 取消监听</text>
-<path d="M 423 704 L 458 704 L 458 871 L 742 871 L 742 900" fill="none" stroke="#ffffff" stroke-width="8" stroke-linejoin="round"/><path d="M 423 704 L 458 704 L 458 871 L 742 871 L 742 900" fill="none" stroke="#5b6c7e" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#storage)" marker-start="url(#storage-start)"/>
-<text x="596" y="864" font-size="15" fill="#5b6c7e" font-weight="650" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="6" stroke-linejoin="round">会话 / 审批 / 回放与观测索引</text>
-<path d="M 1048 744 L 1048 900" fill="none" stroke="#ffffff" stroke-width="8" stroke-linejoin="round"/><path d="M 1048 744 L 1048 900" fill="none" stroke="#5b6c7e" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#storage)" marker-start="url(#storage-start)"/>
-<text x="1035" y="852" font-size="15" fill="#5b6c7e" font-weight="650" text-anchor="end" paint-order="stroke" stroke="#fff" stroke-width="6" stroke-linejoin="round">指针与指标</text>
-<path d="M 1560 724 L 1560 848 L 1296 848 L 1296 900" fill="none" stroke="#ffffff" stroke-width="8" stroke-linejoin="round"/><path d="M 1560 724 L 1560 848 L 1296 848 L 1296 900" fill="none" stroke="#5b6c7e" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#storage)" marker-start="url(#storage-start)"/>
-<text x="1414" y="840" font-size="15" fill="#5b6c7e" font-weight="650" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="6" stroke-linejoin="round">上传 / 读取归档</text>
-<path d="M 1610 1064 L 1610 1092 L 973 1092 L 973 1064" fill="none" stroke="#9a611b" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#governance)" stroke-dasharray="7 5"/>
-<text x="1265" y="1085" font-size="15" fill="#9a611b" font-weight="650" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="6" stroke-linejoin="round">更新异常 Run 或过期审批</text>
-<path d="M 1700 1064 L 1700 1124 L 470 1124 L 470 1064" fill="none" stroke="#9a611b" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#governance)" stroke-dasharray="7 5"/>
-<text x="1022" y="1117" font-size="15" fill="#9a611b" font-weight="650" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="6" stroke-linejoin="round">僵尸 Run 清扫前复核会话锁</text></g>
-<path d="M 40 1150 L 1784 1150" fill="none" stroke="#c6d8e3" stroke-width="1"/>
-<text x="42" y="1181" font-size="15" fill="#245b92" font-weight="700" text-anchor="start">评审口径</text>
-<text x="130" y="1181" font-size="15" fill="#496275" font-weight="400" text-anchor="start">972 与 971 均已结项。执行面装配灵枢自研 Runtime，Session Format v4 为独立归档协议。通用 HITL 工具需 API 与 Worker 注册一致。</text>
-<text x="1784" y="1203" font-size="14" fill="#496275" font-weight="500" text-anchor="end">972 ea0fc61 · 971 440e259</text>
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="1858pt" height="731pt"
+ viewBox="0.00 0.00 1858.01 731.18" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(12.96 718.22)">
+<title>architecture</title>
+<g id="clust4" class="cluster">
+<title>cluster_brain</title>
+<path fill="none" stroke="#8eb9a6" d="M1001,-392.49C1001,-392.49 1383,-392.49 1383,-392.49 1389,-392.49 1395,-398.49 1395,-404.49 1395,-404.49 1395,-685.26 1395,-685.26 1395,-691.26 1389,-697.26 1383,-697.26 1383,-697.26 1001,-697.26 1001,-697.26 995,-697.26 989,-691.26 989,-685.26 989,-685.26 989,-404.49 989,-404.49 989,-398.49 995,-392.49 1001,-392.49"/>
+<text text-anchor="middle" x="1192" y="-679.96" font-family="Hiragino Sans GB" font-size="14.00" fill="#214d3d">apps/agent&#45;worker（Brain）· 无状态耐用推理引擎</text>
+</g>
+<g id="clust2" class="cluster">
+<title>cluster_api</title>
+<path fill="none" stroke="#b2c9d6" d="M331,-118.81C331,-118.81 1098,-118.81 1098,-118.81 1104,-118.81 1110,-124.81 1110,-130.81 1110,-130.81 1110,-216.4 1110,-216.4 1110,-222.4 1104,-228.4 1098,-228.4 1098,-228.4 331,-228.4 331,-228.4 325,-228.4 319,-222.4 319,-216.4 319,-216.4 319,-130.81 319,-130.81 319,-124.81 325,-118.81 331,-118.81"/>
+<text text-anchor="middle" x="714.5" y="-211.1" font-family="Hiragino Sans GB" font-size="14.00" fill="#365470">apps/api · 控制面、Session 双轨 SSE 与 WSS 网关</text>
+</g>
+<g id="clust5" class="cluster">
+<title>cluster_hands</title>
+<path fill="none" stroke="#c7a98c" d="M885,-255.65C885,-255.65 1516,-255.65 1516,-255.65 1522,-255.65 1528,-261.65 1528,-267.65 1528,-267.65 1528,-353.24 1528,-353.24 1528,-359.24 1522,-365.24 1516,-365.24 1516,-365.24 885,-365.24 885,-365.24 879,-365.24 873,-359.24 873,-353.24 873,-353.24 873,-267.65 873,-267.65 873,-261.65 879,-255.65 885,-255.65"/>
+<text text-anchor="middle" x="1200.5" y="-347.94" font-family="Hiragino Sans GB" font-size="14.00" fill="#6b4423">Hands 独立执行层（与 Brain 解耦，长程等待释放推理槽）</text>
+</g>
+<!-- merchant -->
+<g id="node1" class="node">
+<title>merchant</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M846.84,-321.12C846.84,-321.12 709.16,-321.12 709.16,-321.12 703.16,-321.12 697.16,-315.12 697.16,-309.12 697.16,-309.12 697.16,-288.78 697.16,-288.78 697.16,-282.78 703.16,-276.78 709.16,-276.78 709.16,-276.78 846.84,-276.78 846.84,-276.78 852.84,-276.78 858.84,-282.78 858.84,-288.78 858.84,-288.78 858.84,-309.12 858.84,-309.12 858.84,-315.12 852.84,-321.12 846.84,-321.12"/>
+<text text-anchor="middle" x="778" y="-300.85" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">商家工作台 Web</text>
+<text text-anchor="middle" x="778" y="-286.6" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">多端一致 Session SSE</text>
+</g>
+<!-- api_m -->
+<g id="node4" class="node">
+<title>api_m</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M839.59,-191.4C839.59,-191.4 592.41,-191.4 592.41,-191.4 586.41,-191.4 580.41,-185.4 580.41,-179.4 580.41,-179.4 580.41,-144.81 580.41,-144.81 580.41,-138.81 586.41,-132.81 592.41,-132.81 592.41,-132.81 839.59,-132.81 839.59,-132.81 845.59,-132.81 851.59,-138.81 851.59,-144.81 851.59,-144.81 851.59,-179.4 851.59,-179.4 851.59,-185.4 845.59,-191.4 839.59,-191.4"/>
+<text text-anchor="middle" x="716" y="-171.13" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">商家域 /merchant/agent</text>
+<text text-anchor="middle" x="716" y="-156.88" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">受理(防抖/排队) · Steer/Pause/Cancel</text>
+<text text-anchor="middle" x="716" y="-142.63" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">审批/核实裁决 · Session 双轨 SSE Hub</text>
+</g>
+<!-- merchant&#45;&gt;api_m -->
+<g id="edge3" class="edge">
+<title>merchant&#45;&gt;api_m</title>
+<path fill="none" stroke="#4b6678" d="M745.4,-271.5C730.45,-259.37 716,-247.65 716,-247.65 716,-247.65 716,-222.53 716,-199.67"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="743.69,-273.04 750.17,-275.37 746.56,-269.51 743.69,-273.04"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="718.28,-199.74 716,-193.24 713.73,-199.74 718.28,-199.74"/>
+<text text-anchor="middle" x="771.5" y="-237.2" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">HTTP / Session SSE</text>
+</g>
+<!-- wecom -->
+<g id="node2" class="node">
+<title>wecom</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M663.34,-321.12C663.34,-321.12 480.67,-321.12 480.67,-321.12 474.67,-321.12 468.67,-315.12 468.67,-309.12 468.67,-309.12 468.67,-288.78 468.67,-288.78 468.67,-282.78 474.67,-276.78 480.67,-276.78 480.67,-276.78 663.34,-276.78 663.34,-276.78 669.34,-276.78 675.34,-282.78 675.34,-288.78 675.34,-288.78 675.34,-309.12 675.34,-309.12 675.34,-315.12 669.34,-321.12 663.34,-321.12"/>
+<text text-anchor="middle" x="572" y="-300.85" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">私域 / 外部通道</text>
+<text text-anchor="middle" x="572" y="-286.6" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">企微客服 · 评论 · Webhook</text>
+</g>
+<!-- wecom&#45;&gt;api_m -->
+<g id="edge4" class="edge">
+<title>wecom&#45;&gt;api_m</title>
+<path fill="none" stroke="#4b6678" d="M582.06,-276.42C590.35,-258.67 600.75,-236.4 600.75,-236.4 600.75,-236.4 633.65,-215.48 664.29,-195.99"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="665.24,-198.08 669.5,-192.68 662.8,-194.24 665.24,-198.08"/>
+<text text-anchor="middle" x="655.12" y="-237.2" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">入队(防抖合并) / 回调</text>
+</g>
+<!-- admin -->
+<g id="node3" class="node">
+<title>admin</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M434.21,-321.12C434.21,-321.12 265.79,-321.12 265.79,-321.12 259.79,-321.12 253.79,-315.12 253.79,-309.12 253.79,-309.12 253.79,-288.78 253.79,-288.78 253.79,-282.78 259.79,-276.78 265.79,-276.78 265.79,-276.78 434.21,-276.78 434.21,-276.78 440.21,-276.78 446.21,-282.78 446.21,-288.78 446.21,-288.78 446.21,-309.12 446.21,-309.12 446.21,-315.12 440.21,-321.12 434.21,-321.12"/>
+<text text-anchor="middle" x="350" y="-300.85" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">管理端 Control Plane</text>
+<text text-anchor="middle" x="350" y="-286.6" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">TaskGraph · Fork · 强停</text>
+</g>
+<!-- api_a -->
+<g id="node5" class="node">
+<title>api_a</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M546.71,-191.4C546.71,-191.4 345.29,-191.4 345.29,-191.4 339.29,-191.4 333.29,-185.4 333.29,-179.4 333.29,-179.4 333.29,-144.81 333.29,-144.81 333.29,-138.81 339.29,-132.81 345.29,-132.81 345.29,-132.81 546.71,-132.81 546.71,-132.81 552.71,-132.81 558.71,-138.81 558.71,-144.81 558.71,-144.81 558.71,-179.4 558.71,-179.4 558.71,-185.4 552.71,-191.4 546.71,-191.4"/>
+<text text-anchor="middle" x="446" y="-171.13" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">管理域 /admin/agent</text>
+<text text-anchor="middle" x="446" y="-156.88" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">Preset/Skill 治理 · TaskGraph</text>
+<text text-anchor="middle" x="446" y="-142.63" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">确定性 Fork · OTel 观测 · 强停</text>
+</g>
+<!-- admin&#45;&gt;api_a -->
+<g id="edge5" class="edge">
+<title>admin&#45;&gt;api_a</title>
+<path fill="none" stroke="#4b6678" d="M370.04,-269.8C384.87,-248.97 405.15,-220.48 421.03,-198.18"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="368.22,-268.43 366.3,-275.05 371.93,-271.07 368.22,-268.43"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="422.8,-199.62 424.72,-193 419.09,-196.98 422.8,-199.62"/>
+<text text-anchor="middle" x="407.38" y="-237.2" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">HTTP</text>
+</g>
+<!-- pg -->
+<g id="node13" class="node">
+<title>pg</title>
+<path fill="#fbf7ec" stroke="#c4ab73" d="M820.09,-73.24C820.09,-77.28 704.86,-80.56 563,-80.56 421.14,-80.56 305.92,-77.28 305.92,-73.24 305.92,-73.24 305.92,-7.32 305.92,-7.32 305.92,-3.28 421.14,0 563,0 704.86,0 820.09,-3.28 820.09,-7.32 820.09,-7.32 820.09,-73.24 820.09,-73.24"/>
+<path fill="none" stroke="#c4ab73" d="M820.09,-73.24C820.09,-69.2 704.86,-65.91 563,-65.91 421.14,-65.91 305.92,-69.2 305.92,-73.24"/>
+<text text-anchor="middle" x="563" y="-49.31" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">PostgreSQL 16（热状态唯一真源 SSOT · FORCE RLS）</text>
+<text text-anchor="middle" x="563" y="-35.06" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">sessions / threads / turns / runs</text>
+<text text-anchor="middle" x="563" y="-20.81" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">agent_events(WAL) / agent_ledger_entries(账本) / agent_thread_states(白板)</text>
+</g>
+<!-- api_m&#45;&gt;pg -->
+<g id="edge6" class="edge">
+<title>api_m&#45;&gt;pg</title>
+<path fill="none" stroke="#4b6678" d="M679.35,-132.41C661.49,-118.41 639.6,-101.27 619.64,-85.64"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="621.23,-84 614.71,-81.78 618.43,-87.58 621.23,-84"/>
+<text text-anchor="middle" x="699.38" y="-100.36" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">受理落库 / 事实追平</text>
+</g>
+<!-- redis -->
+<g id="node14" class="node">
+<title>redis</title>
+<path fill="#fbf7ec" stroke="#c4ab73" d="M1832.09,-73.24C1832.09,-77.28 1759.88,-80.56 1671,-80.56 1582.12,-80.56 1509.91,-77.28 1509.91,-73.24 1509.91,-73.24 1509.91,-7.32 1509.91,-7.32 1509.91,-3.28 1582.12,0 1671,0 1759.88,0 1832.09,-3.28 1832.09,-7.32 1832.09,-7.32 1832.09,-73.24 1832.09,-73.24"/>
+<path fill="none" stroke="#c4ab73" d="M1832.09,-73.24C1832.09,-69.2 1759.88,-65.91 1671,-65.91 1582.12,-65.91 1509.91,-69.2 1509.91,-73.24"/>
+<text text-anchor="middle" x="1671" y="-49.31" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">Redis 7（纯加速与预览，不存真相）</text>
+<text text-anchor="middle" x="1671" y="-35.06" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">Turn 唤醒通知 · Session Ephemeral Delta 广播</text>
+<text text-anchor="middle" x="1671" y="-20.81" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">租户并发槽 · 熔断开关</text>
+</g>
+<!-- api_m&#45;&gt;redis -->
+<g id="edge7" class="edge">
+<title>api_m&#45;&gt;redis</title>
+<path fill="none" stroke="#4b6678" d="M815.68,-132.43C841.9,-124.88 863,-118.81 863,-118.81 863,-118.81 1499,-80.56 1499,-80.56 1499,-80.56 1500.59,-80.2 1503.47,-79.54"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="1503.79,-81.8 1509.62,-78.14 1502.78,-77.37 1503.79,-81.8"/>
+<text text-anchor="middle" x="1225.62" y="-100.36" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">唤醒 / 订阅 Delta</text>
+</g>
+<!-- api_a&#45;&gt;pg -->
+<g id="edge8" class="edge">
+<title>api_a&#45;&gt;pg</title>
+<path fill="none" stroke="#4b6678" d="M474.02,-132.41C487.51,-118.59 504,-101.71 519.1,-86.24"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="520.62,-87.94 523.53,-81.7 517.36,-84.76 520.62,-87.94"/>
+<text text-anchor="middle" x="550.5" y="-100.36" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">TaskGraph / 回放</text>
+</g>
+<!-- api_wss -->
+<g id="node6" class="node">
+<title>api_wss</title>
+<path fill="#f3f8fb" stroke="#95aebc" d="M1084.21,-184.28C1084.21,-184.28 885.79,-184.28 885.79,-184.28 879.79,-184.28 873.79,-178.28 873.79,-172.28 873.79,-172.28 873.79,-151.94 873.79,-151.94 873.79,-145.94 879.79,-139.94 885.79,-139.94 885.79,-139.94 1084.21,-139.94 1084.21,-139.94 1090.21,-139.94 1096.21,-145.94 1096.21,-151.94 1096.21,-151.94 1096.21,-172.28 1096.21,-172.28 1096.21,-178.28 1090.21,-184.28 1084.21,-184.28"/>
+<text text-anchor="middle" x="985" y="-164.01" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">桌面 WSS 网关</text>
+<text text-anchor="middle" x="985" y="-149.76" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">设备鉴权 · 指令下发 · 回执接收</text>
+</g>
+<!-- api_wss&#45;&gt;pg -->
+<g id="edge17" class="edge">
+<title>api_wss&#45;&gt;pg</title>
+<path fill="none" stroke="#4b6678" d="M922.57,-139.46C892.55,-129.06 863,-118.81 863,-118.81 863,-118.81 794.53,-101.12 723.01,-82.63"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="723.96,-80.53 717.1,-81.11 722.83,-84.94 723.96,-80.53"/>
+<text text-anchor="middle" x="875.62" y="-100.36" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">signalTurn() 唤醒</text>
+</g>
+<!-- sched -->
+<g id="node7" class="node">
+<title>sched</title>
+<path fill="#e8f4ed" stroke="#8eb9a6" d="M1323.84,-660.26C1323.84,-660.26 1060.16,-660.26 1060.16,-660.26 1054.16,-660.26 1048.16,-654.26 1048.16,-648.26 1048.16,-648.26 1048.16,-613.67 1048.16,-613.67 1048.16,-607.67 1054.16,-601.67 1060.16,-601.67 1060.16,-601.67 1323.84,-601.67 1323.84,-601.67 1329.84,-601.67 1335.84,-607.67 1335.84,-613.67 1335.84,-613.67 1335.84,-648.26 1335.84,-648.26 1335.84,-654.26 1329.84,-660.26 1323.84,-660.26"/>
+<text text-anchor="middle" x="1192" y="-639.99" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">PG 租约拉取调度器</text>
+<text text-anchor="middle" x="1192" y="-625.74" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">Redis 唤醒 + FOR UPDATE SKIP LOCKED</text>
+<text text-anchor="middle" x="1192" y="-611.49" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">心跳续租 + FencingToken 防脑裂</text>
+</g>
+<!-- kernel -->
+<g id="node8" class="node">
+<title>kernel</title>
+<path fill="#e8f4ed" stroke="#8eb9a6" d="M1369.21,-562.67C1369.21,-562.67 1014.79,-562.67 1014.79,-562.67 1008.79,-562.67 1002.79,-556.67 1002.79,-550.67 1002.79,-550.67 1002.79,-516.08 1002.79,-516.08 1002.79,-510.08 1008.79,-504.08 1014.79,-504.08 1014.79,-504.08 1369.21,-504.08 1369.21,-504.08 1375.21,-504.08 1381.21,-510.08 1381.21,-516.08 1381.21,-516.08 1381.21,-550.67 1381.21,-550.67 1381.21,-556.67 1375.21,-562.67 1369.21,-562.67"/>
+<text text-anchor="middle" x="1192" y="-542.4" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">@lingshu/agent&#45;runtime（Durable 内核）</text>
+<text text-anchor="middle" x="1192" y="-528.15" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">五层执行模型 · Agent 执行账本 · 5步崩溃恢复</text>
+<text text-anchor="middle" x="1192" y="-513.9" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">统一 Wait/Signal · ToolPlane 10步治理 · 委派/Handoff</text>
+</g>
+<!-- sched&#45;&gt;kernel -->
+<g id="edge1" class="edge">
+<title>sched&#45;&gt;kernel</title>
+<path fill="none" stroke="#3d685b" d="M1192,-601.29C1192,-591.74 1192,-580.97 1192,-570.92"/>
+<polygon fill="#3d685b" stroke="#3d685b" points="1194.28,-571.05 1192,-564.55 1189.73,-571.05 1194.28,-571.05"/>
+</g>
+<!-- sched&#45;&gt;pg -->
+<g id="edge9" class="edge">
+<title>sched&#45;&gt;pg</title>
+<path fill="none" stroke="#4b6678" d="M1047.92,-618.41C730.73,-592.98 0,-534.38 0,-534.38 0,-534.38 0,-534.38 0,-161.11 0,-161.11 80,-118.81 80,-118.81 80,-118.81 202.27,-99.18 323.77,-79.68"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="323.85,-81.97 329.91,-78.7 323.13,-77.48 323.85,-81.97"/>
+<text text-anchor="middle" x="40.12" y="-374.04" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">抢占租约 / 续租</text>
+</g>
+<!-- sched&#45;&gt;redis -->
+<g id="edge10" class="edge">
+<title>sched&#45;&gt;redis</title>
+<path fill="none" stroke="#4b6678" d="M1336.17,-601.61C1479.46,-573.43 1678,-534.38 1678,-534.38 1678,-534.38 1678,-534.38 1678,-161.11 1678,-161.11 1675.73,-122.23 1673.77,-88.77"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="1676.05,-88.72 1673.4,-82.36 1671.51,-88.98 1676.05,-88.72"/>
+<text text-anchor="middle" x="1700.5" y="-374.04" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">接收唤醒</text>
+</g>
+<!-- ports -->
+<g id="node9" class="node">
+<title>ports</title>
+<path fill="#e8f4ed" stroke="#8eb9a6" d="M1365.09,-465.08C1365.09,-465.08 1018.91,-465.08 1018.91,-465.08 1012.91,-465.08 1006.91,-459.08 1006.91,-453.08 1006.91,-453.08 1006.91,-418.49 1006.91,-418.49 1006.91,-412.49 1012.91,-406.49 1018.91,-406.49 1018.91,-406.49 1365.09,-406.49 1365.09,-406.49 1371.09,-406.49 1377.09,-412.49 1377.09,-418.49 1377.09,-418.49 1377.09,-453.08 1377.09,-453.08 1377.09,-459.08 1371.09,-465.08 1365.09,-465.08"/>
+<text text-anchor="middle" x="1192" y="-444.81" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">领域端口适配层</text>
+<text text-anchor="middle" x="1192" y="-430.56" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">979 模型路由 · 980 合规双通道 · 976 知识库(证据固定)</text>
+<text text-anchor="middle" x="1192" y="-416.31" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">985 计费预检/Hold绑定 · 969 CapabilityHub</text>
+</g>
+<!-- kernel&#45;&gt;ports -->
+<g id="edge2" class="edge">
+<title>kernel&#45;&gt;ports</title>
+<path fill="none" stroke="#3d685b" d="M1192,-503.7C1192,-494.15 1192,-483.38 1192,-473.33"/>
+<polygon fill="#3d685b" stroke="#3d685b" points="1194.28,-473.46 1192,-466.96 1189.73,-473.46 1194.28,-473.46"/>
+</g>
+<!-- kernel&#45;&gt;pg -->
+<g id="edge11" class="edge">
+<title>kernel&#45;&gt;pg</title>
+<path fill="none" stroke="#4b6678" d="M1002.52,-515.83C689.11,-488.48 97,-436.79 97,-436.79 97,-436.79 97,-436.79 97,-161.11 97,-161.11 267.44,-117.28 402.17,-82.64"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="402.57,-84.88 408.3,-81.06 401.44,-80.47 402.57,-84.88"/>
+<text text-anchor="middle" x="164.5" y="-294.12" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">同事务写 WAL+账本+白板</text>
+</g>
+<!-- kernel&#45;&gt;redis -->
+<g id="edge12" class="edge">
+<title>kernel&#45;&gt;redis</title>
+<path fill="none" stroke="#4b6678" d="M1303.86,-503.63C1413.42,-475.48 1564,-436.79 1564,-436.79 1564,-436.79 1564,-436.79 1564,-161.11 1564,-161.11 1600.19,-120.58 1630.48,-86.66"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="1632.03,-88.34 1634.66,-81.98 1628.63,-85.31 1632.03,-88.34"/>
+<text text-anchor="middle" x="1604.12" y="-294.12" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">广播 Delta 预览</text>
+</g>
+<!-- desktop -->
+<g id="node10" class="node">
+<title>desktop</title>
+<path fill="#fdf6ee" stroke="#c7a98c" d="M1059.46,-328.24C1059.46,-328.24 898.54,-328.24 898.54,-328.24 892.54,-328.24 886.54,-322.24 886.54,-316.24 886.54,-316.24 886.54,-281.65 886.54,-281.65 886.54,-275.65 892.54,-269.65 898.54,-269.65 898.54,-269.65 1059.46,-269.65 1059.46,-269.65 1065.46,-269.65 1071.46,-275.65 1071.46,-281.65 1071.46,-281.65 1071.46,-316.24 1071.46,-316.24 1071.46,-322.24 1065.46,-328.24 1059.46,-328.24"/>
+<text text-anchor="middle" x="979" y="-307.97" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">apps/desktop&#45;agent</text>
+<text text-anchor="middle" x="979" y="-293.72" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">指纹浏览器 RPA 发布</text>
+<text text-anchor="middle" x="979" y="-279.47" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">本地 executionId 幂等账本</text>
+</g>
+<!-- ports&#45;&gt;desktop -->
+<g id="edge13" class="edge">
+<title>ports&#45;&gt;desktop</title>
+<path fill="none" stroke="#4b6678" stroke-dasharray="5,2" d="M1110.9,-406.11C1078.96,-394.82 1049.75,-384.49 1049.75,-384.49 1049.75,-384.49 1027.42,-357.81 1007.85,-334.43"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="1009.84,-333.25 1003.92,-329.73 1006.35,-336.17 1009.84,-333.25"/>
+<text text-anchor="middle" x="1117.62" y="-374.04" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">经 WSS 派发(executionId)</text>
+</g>
+<!-- job -->
+<g id="node11" class="node">
+<title>job</title>
+<path fill="#fdf6ee" stroke="#c7a98c" d="M1502.09,-328.24C1502.09,-328.24 1323.91,-328.24 1323.91,-328.24 1317.91,-328.24 1311.91,-322.24 1311.91,-316.24 1311.91,-316.24 1311.91,-281.65 1311.91,-281.65 1311.91,-275.65 1317.91,-269.65 1323.91,-269.65 1323.91,-269.65 1502.09,-269.65 1502.09,-269.65 1508.09,-269.65 1514.09,-275.65 1514.09,-281.65 1514.09,-281.65 1514.09,-316.24 1514.09,-316.24 1514.09,-322.24 1508.09,-328.24 1502.09,-328.24"/>
+<text text-anchor="middle" x="1413" y="-307.97" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">apps/job&#45;worker（BullMQ）</text>
+<text text-anchor="middle" x="1413" y="-293.72" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">统一 Deadline 超时扫描</text>
+<text text-anchor="middle" x="1413" y="-279.47" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">COS 异步冷备份 · 异步作业</text>
+</g>
+<!-- ports&#45;&gt;job -->
+<g id="edge14" class="edge">
+<title>ports&#45;&gt;job</title>
+<path fill="none" stroke="#4b6678" d="M1239.14,-406.03C1274.34,-384.55 1322.51,-355.16 1359.22,-332.76"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="1360.28,-334.78 1364.64,-329.45 1357.91,-330.9 1360.28,-334.78"/>
+<text text-anchor="middle" x="1322.75" y="-374.04" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">入队异步任务</text>
+</g>
+<!-- async_media -->
+<g id="node12" class="node">
+<title>async_media</title>
+<path fill="#fdf6ee" stroke="#c7a98c" d="M1278.09,-328.24C1278.09,-328.24 1105.91,-328.24 1105.91,-328.24 1099.91,-328.24 1093.91,-322.24 1093.91,-316.24 1093.91,-316.24 1093.91,-281.65 1093.91,-281.65 1093.91,-275.65 1099.91,-269.65 1105.91,-269.65 1105.91,-269.65 1278.09,-269.65 1278.09,-269.65 1284.09,-269.65 1290.09,-275.65 1290.09,-281.65 1290.09,-281.65 1290.09,-316.24 1290.09,-316.24 1290.09,-322.24 1284.09,-328.24 1278.09,-328.24"/>
+<text text-anchor="middle" x="1192" y="-307.97" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">异步模型与外部服务</text>
+<text text-anchor="middle" x="1192" y="-293.72" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">model_async_jobs(图/视频)</text>
+<text text-anchor="middle" x="1192" y="-279.47" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">第三方 MCP / HTTP 回调</text>
+</g>
+<!-- ports&#45;&gt;async_media -->
+<g id="edge15" class="edge">
+<title>ports&#45;&gt;async_media</title>
+<path fill="none" stroke="#4b6678" d="M1192,-406.19C1192,-385.81 1192,-358.25 1192,-336.31"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="1194.28,-336.51 1192,-330.01 1189.73,-336.51 1194.28,-336.51"/>
+<text text-anchor="middle" x="1225.75" y="-374.04" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">派发长程作业</text>
+</g>
+<!-- desktop&#45;&gt;api_wss -->
+<g id="edge16" class="edge">
+<title>desktop&#45;&gt;api_wss</title>
+<path fill="none" stroke="#4b6678" d="M984.06,-261.61C985.16,-253.7 986,-247.65 986,-247.65 986,-247.65 986,-236.4 986,-236.4 986,-236.4 985.68,-212.96 985.4,-192.59"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="981.84,-261.02 983.2,-267.77 986.35,-261.65 981.84,-261.02"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="987.68,-192.68 985.32,-186.21 983.13,-192.74 987.68,-192.68"/>
+<text text-anchor="middle" x="1029.88" y="-237.2" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">WSS 回执 / 查证</text>
+</g>
+<!-- job&#45;&gt;pg -->
+<g id="edge19" class="edge">
+<title>job&#45;&gt;pg</title>
+<path fill="none" stroke="#4b6678" d="M1343.8,-269.26C1297.59,-250.1 1245.25,-228.4 1245.25,-228.4 1245.25,-228.4 1115,-118.81 1115,-118.81 1115,-118.81 969.57,-98.39 828.01,-78.5"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="828.67,-76.3 821.91,-77.65 828.03,-80.8 828.67,-76.3"/>
+<text text-anchor="middle" x="1302.38" y="-157.28" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">扫 Deadline / 读 WAL</text>
+</g>
+<!-- cos -->
+<g id="node15" class="node">
+<title>cos</title>
+<path fill="#f6f4ef" stroke="#b8b09c" d="M1487.84,-73.24C1487.84,-77.28 1424.71,-80.56 1347,-80.56 1269.29,-80.56 1206.16,-77.28 1206.16,-73.24 1206.16,-73.24 1206.16,-7.32 1206.16,-7.32 1206.16,-3.28 1269.29,0 1347,0 1424.71,0 1487.84,-3.28 1487.84,-7.32 1487.84,-7.32 1487.84,-73.24 1487.84,-73.24"/>
+<path fill="none" stroke="#b8b09c" d="M1487.84,-73.24C1487.84,-69.2 1424.71,-65.91 1347,-65.91 1269.29,-65.91 1206.16,-69.2 1206.16,-73.24"/>
+<text text-anchor="middle" x="1347" y="-49.31" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">腾讯云 COS（纯异步冷备份与大结果 Spill）</text>
+<text text-anchor="middle" x="1347" y="-35.06" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">Session Format v4 .jsonl.zst 定期归档</text>
+<text text-anchor="middle" x="1347" y="-20.81" font-family="Hiragino Sans GB" font-size="13.00" fill="#17354a">不参与在线恢复与读写正确性</text>
+</g>
+<!-- job&#45;&gt;cos -->
+<g id="edge20" class="edge">
+<title>job&#45;&gt;cos</title>
+<path fill="none" stroke="#4b6678" d="M1405.41,-269.52C1391.42,-217.17 1363,-110.81 1363,-110.81 1363,-110.81 1360.7,-100.84 1357.85,-88.44"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="1360.14,-88.22 1356.46,-82.4 1355.7,-89.24 1360.14,-88.22"/>
+<text text-anchor="middle" x="1432.38" y="-157.28" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">异步冷备份归档</text>
+</g>
+<!-- async_media&#45;&gt;api_m -->
+<g id="edge18" class="edge">
+<title>async_media&#45;&gt;api_m</title>
+<path fill="none" stroke="#4b6678" d="M1117.41,-269.27C1097.79,-261.72 1082,-255.65 1082,-255.65 1082,-255.65 849.75,-247.65 849.75,-247.65 849.75,-247.65 805.37,-219.6 767.74,-195.81"/>
+<polygon fill="#4b6678" stroke="#4b6678" points="769.27,-194.09 762.56,-192.54 766.84,-197.93 769.27,-194.09"/>
+<text text-anchor="middle" x="914.62" y="-237.2" font-family="Hiragino Sans GB" font-size="11.00" fill="#365470">Webhook &#45;&gt; signalTurn()</text>
+</g>
+</g>
 </svg>

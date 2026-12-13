@@ -4,6 +4,10 @@
 
 | 需求 | 标题 | 规格 | 优先级 | 说明 |
 |---|---|---|---|---|
+| 963 | [Durable Agent Runtime 持久内核、Agent 执行账本与崩溃自动接管（L1+L2）](963-durable-runtime-ledger-and-recovery/BRIEF.md) | standard | P1 | 落地五层执行身份模型（Session/Thread/Turn/Run/Step）与 PG 三表原子提交（agent_events WAL + agent_ledger_entries 统一账本 + agent_thread_states CAS 白板），实现租约拉取调度、FencingToken 防脑裂、5 步确定性崩溃恢复、4 级副作用核实框架、私域防抖/合并受理策略及 COS 纯异步冷备份。 |
+| 962 | [统一 Wait/Signal 挂起唤醒、Brain-Hands 解耦与运行中控制面（L3）](962-durable-wait-signal-and-brain-hands/BRIEF.md) | standard | P1 | 将 HITL、OAuth、异步长程工具（桌面 RPA/AIGC/Webhook）、子员工委派、人工核实与定时器统一收敛为 WAITING 账本 + signalTurn() 单事务唤醒与 job-worker 统一扫 Deadline；修复原位 toolCallId 恢复；落地 Brain-Hands 异步协议与 Steer/Pause/Resume/CANCELLING/排队编辑撤回及 A2UI 异常核实卡契约。 |
+| 961 | [Session 级双轨 SSE 实时流网关与商家端工作台升级（L4）](961-session-dual-track-sse-and-workbench/BRIEF.md) | standard | P1 | 彻底替换旧 /runs/:runId/stream 与 nextRunId 串流逻辑，交付按 sessionId 订阅的 PG seq 事实追平/snapshot.reset + Redis Pub/Sub 增量预览双轨 SSE 网关，并同步升级商家端 /workbench 支持多端一致重连、排队编辑撤回与等待态/异常核实卡原位交互。 |
+| 960 | [Multi-Agent 异步委派、事件 Handoff 与 TaskGraph/OTel 观测飞轮（L5）](960-multi-agent-delegation-and-observability/BRIEF.md) | standard | P1 | 交付 Session 内主/子 Thread 异步与同步委派（delegate_to_agent，depth<=2，权限收窄）、跨会话 9 态防环 Handoff 闭环、Turn 级 TaskGraph 双端实时投影、证据固定与确定性 Dry-Run Fork 沙箱、W3C traceparent/OTel GenAI 跨进程追踪及 SessionDatasetExportPort 飞轮只读底座。 |
 
 ## 进行中
 
