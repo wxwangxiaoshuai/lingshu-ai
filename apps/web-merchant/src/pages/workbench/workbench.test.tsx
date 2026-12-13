@@ -131,7 +131,7 @@ function makeMockSession(overrides: Partial<AgentSessionDto> = {}): AgentSession
     createdAt: new Date().toISOString(),
     lastActiveAt: new Date().toISOString(),
     eventCount: 0,
-    archiveVersion: 0,
+    lastEventSeq: 0,
     lastRunId: null,
     archivedAt: null,
     ...overrides,
@@ -288,7 +288,15 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
           message: '当前并发会话数已达上限',
         }),
       )
-      .mockResolvedValueOnce({ mode: 'QUEUED', activeRunId: 'run_retry' as never, queuePosition: 1 });
+      .mockResolvedValueOnce({
+        sessionId: 'sess_1' as SessionId,
+        threadId: 'athr_1' as never,
+        turnId: 'atrn_1' as never,
+        status: 'QUEUED',
+        scheduledAt: new Date().toISOString(),
+        coalesced: false,
+        segmentCount: 1,
+      });
 
     render(
       <MemoryRouter initialEntries={['/workbench']}>
@@ -400,7 +408,15 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
     });
     const sendSpy = vi
       .spyOn(merchantAgentApi, 'sendMessage')
-      .mockResolvedValue({ mode: 'QUEUED', activeRunId: 'run_conn_1' as never, queuePosition: 1 });
+      .mockResolvedValue({
+        sessionId: 'sess_1' as SessionId,
+        threadId: 'athr_1' as never,
+        turnId: 'atrn_2' as never,
+        status: 'QUEUED',
+        scheduledAt: new Date().toISOString(),
+        coalesced: false,
+        segmentCount: 1,
+      });
 
     render(
       <MemoryRouter initialEntries={['/workbench']}>

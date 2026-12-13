@@ -243,7 +243,7 @@ export interface AgentSessionDto {
   readonly visibilityScope: AgentSessionVisibility;
   readonly spawnSource: AgentSpawnSource;
   readonly eventCount: number;
-  readonly archiveVersion: number;
+  readonly lastEventSeq?: number;
   readonly lastRunId: string | null;
   readonly lastActiveAt: string;
   readonly archivedAt: string | null;
@@ -283,7 +283,5 @@ export interface AgentSessionDetailDto extends AgentSessionDto {
   readonly messages: readonly ProjectedSessionMessage[];
 }
 
-/** 商家端发送消息回执 DTO（SSOT） */
-export type SendMessageReceiptDto =
-  | { readonly mode: 'DISPATCHED'; readonly runId: AgentRunId }
-  | { readonly mode: 'QUEUED'; readonly activeRunId: AgentRunId; readonly queuePosition: number };
+/** 商家端发送消息回执 DTO（由 agent-durable.ts 定义并统一导出） */
+export type { SendMessageReceiptDto } from './agent-durable.js';

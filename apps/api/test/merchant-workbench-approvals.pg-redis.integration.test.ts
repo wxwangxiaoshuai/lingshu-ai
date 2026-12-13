@@ -3,8 +3,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { encodeSessionArchiveZstd, type LingshuSessionEvent, type LingshuSessionHeader } from '@lingshu/agent-runtime';
 import {
+  agentEventRepository,
   agentRunRepository,
   agentSessionRepository,
+  agentThreadRepository,
+  agentTurnRepository,
   createDbPool,
   hitlApprovalRepository,
   withTenantTransaction,
@@ -15,6 +18,7 @@ import {
   createLogger,
   IdFactory,
   type AgentRunId,
+  type AgentTurnId,
   type FileId,
   type HitlApprovalId,
   type SessionId,
@@ -204,6 +208,8 @@ describeIfLive('商家端多会话 AI 工作台与审批中心后端增量契约
       await agentRunRepository.create(tx, tenantId, {
         id: runId,
         sessionId,
+        threadId: IdFactory.agentThread(),
+        turnId: IdFactory.agentTurn(),
         storeId,
         triggeredBy: operatorUserId,
         agentCode: 'orchestrator',
@@ -292,28 +298,49 @@ describeIfLive('商家端多会话 AI 工作台与审批中心后端增量契约
       workerStubServer.close(() => resolve());
     });
 
-    // 严格零残留：清理本测试租户全部 PG 数据与 Redis Key
+    // 严格零残留：清理本测试租户全部 PG 数据与 Redis Key（事务内注入 RLS 平台管理员上下文）
     if (tenantId) {
-      for (const tbl of [
-        'tenant_agent_memories',
-        'hitl_approvals',
-        'agent_runs',
-        'agent_sessions',
-        'agent_skills',
-        'file_objects',
-        'credit_ledger_entries',
-        'credit_holds',
-        'credit_buckets',
-        'credit_accounts',
-        'team_join_requests',
-        'team_invites',
-        'user_stores',
-        'stores',
-        'users',
-        'tenants',
-      ]) {
-        const col = tbl === 'tenants' ? 'id' : 'tenant_id';
-        await dbHandle.pool.query(`DELETE FROM ${tbl} WHERE ${col} = $1`, [tenantId]).catch(() => undefined);
+      const client = await dbHandle.pool.connect().catch(() => null);
+      if (client) {
+        try {
+          await client.query('BEGIN');
+          await client.query("SELECT set_config('app.is_platform_admin', 'true', true)");
+          for (const tbl of [
+            'tenant_agent_memories',
+            'hitl_approvals',
+            'agent_thread_states',
+            'agent_ledger_entries',
+            'agent_events',
+            'agent_runs',
+            'agent_turns',
+            'agent_threads',
+            'agent_sessions',
+            'agent_skills',
+            'storage_files',
+            'credit_ledger_allocations',
+            'credit_ledger',
+            'credit_holds',
+            'credit_buckets',
+            'credit_accounts',
+            'team_join_requests',
+            'team_invites',
+            'user_stores',
+            'stores',
+            'users',
+            'tenants',
+          ]) {
+            const col = tbl === 'tenants' ? 'id' : 'tenant_id';
+            await client.query('SAVEPOINT sp_clean');
+            await client.query(`DELETE FROM ${tbl} WHERE ${col} = $1`, [tenantId]).catch(async () => {
+              await client.query('ROLLBACK TO SAVEPOINT sp_clean').catch(() => undefined);
+            });
+          }
+          await client.query('COMMIT');
+        } catch {
+          await client.query('ROLLBACK').catch(() => undefined);
+        } finally {
+          client.release();
+        }
       }
       const keys = await redisHandle.client.keys(`ls:${tenantId}:*`).catch(() => []);
       if (keys.length > 0) await redisHandle.client.del(...keys).catch(() => undefined);
@@ -462,8 +489,7 @@ describeIfLive('商家端多会话 AI 工作台与审批中心后端增量契约
     });
     expect([400, 403, 422]).toContain(badActionRes.statusCode);
 
-    // 4b. 合法消息携带 selectedSkillCodes 与安全 a2uiAction，成功派发至 worker 并透传
-    const beforeCount = dispatchedWorkerPayloads.length;
+    // 4b. 合法消息携带 selectedSkillCodes 与安全 a2uiAction，成功写入 PG agent_turns 并透传 executionOptionsJson
     const okRes = await app.inject({
       method: 'POST',
       url: `/api/v1/merchant/agent/sessions/${sessionId}/messages`,
@@ -482,9 +508,16 @@ describeIfLive('商家端多会话 AI 工作台与审批中心后端增量契约
       },
     });
     expect(okRes.statusCode).toBe(202);
-    expect(dispatchedWorkerPayloads.length).toBeGreaterThan(beforeCount);
-    const lastDispatched = dispatchedWorkerPayloads[dispatchedWorkerPayloads.length - 1]!;
-    expect(lastDispatched.selectedSkillCodes).toEqual(['xiaohongshu_copywriting']);
+    const okReceipt = (okRes.json() as { data: { turnId: AgentTurnId; status: string } }).data;
+    expect(okReceipt.turnId).toBeTruthy();
+    expect(okReceipt.status).toBe('QUEUED');
+    const createdTurn = await withTenantTransaction(dbHandle.db, tenantId, (tx) =>
+      agentTurnRepository.findById(tx, tenantId, okReceipt.turnId),
+    );
+    expect(createdTurn).not.toBeNull();
+    expect((createdTurn?.executionOptionsJson as Record<string, unknown>)?.['selectedSkillCodes']).toEqual([
+      'xiaohongshu_copywriting',
+    ]);
 
     // 5. chat_attachment 附件预签名契约
     const presignRes = await app.inject({
@@ -624,12 +657,19 @@ describeIfLive('商家端多会话 AI 工作台与审批中心后端增量契约
     });
 
     await withTenantTransaction(dbHandle.db, tenantId, async (tx) => {
-      await agentSessionRepository.advanceArchivePointer(tx, tenantId, {
+      const thread = await agentThreadRepository.createPrimaryIfAbsent(tx, tenantId, {
         sessionId,
-        expectedVersion: 0,
-        archiveFileId: fileId,
-        eventCount: 1,
-        lastRunId: seedRunId,
+        agentCode: 'orchestrator',
+      });
+      await agentEventRepository.appendEventsAtomic(tx, tenantId, {
+        sessionId,
+        threadId: thread.id as never,
+        runId: seedRunId,
+        events: events.map((e) => ({
+          eventType: e.type,
+          payloadJson: e.data,
+          ignorable: Boolean(e.ignorable),
+        })),
       });
     });
 

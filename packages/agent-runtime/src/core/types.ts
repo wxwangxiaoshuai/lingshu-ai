@@ -5,7 +5,9 @@ import type {
   AgentAbortTiming,
   AgentOutputComplianceMode,
   AgentRunId,
+  AgentThreadId,
   AgentTurnEndReason,
+  AgentTurnId,
   AppError,
   ComplianceAnnotationItem,
   FileId,
@@ -16,8 +18,11 @@ import type {
   SessionId,
   TenantContext,
   TenantId,
+  ToolRecoveryPolicy,
 } from '@lingshu/shared';
 import type { DynamicToolGovernanceSnapshot, HitlBeforeToolDecision } from '../ports/extension-ports.js';
+import type { DurableCommitPort, LlmRecoveryPort, ToolVerifyInput, ToolVerifyResult } from './durable-types.js';
+import type { TurnRecoveryOutcome } from './turn-recovery.js';
 import type { AuthResumeContext, HitlResumeContext, RunCancelReason, ToolGovernanceMetadata } from './hitl-types.js';
 
 export type CoreChatContentPart =
@@ -61,6 +66,10 @@ export interface ToolSpec<TParams extends z.ZodTypeAny = z.ZodTypeAny> extends T
   readonly rawToolName?: string;
   readonly meterKey?: string | null;
   readonly dynamicGovernance?: DynamicToolGovernanceSnapshot;
+  /** 崩溃恢复副作用核实级别（D6：isWriteExternal=true 的工具严禁缺省或声明为 SAFE_RETRY） */
+  readonly recoveryPolicy?: ToolRecoveryPolicy;
+  /** L3 VERIFY_BEFORE_RETRY 专用：向上游查证原 executionId 执行终态 */
+  verifyHandler?(ctx: TenantContext, input: ToolVerifyInput): Promise<ToolVerifyResult>;
   execute(ctx: TenantContext, args: z.infer<TParams>, signal: AbortSignal): Promise<unknown>;
 }
 
@@ -156,7 +165,8 @@ export interface LingshuSessionEvent {
     | 'plugin:lingshu/hitl-suspended'
     | 'plugin:lingshu/hitl-resumed'
     | 'plugin:lingshu/auth-suspended'
-    | 'plugin:lingshu/auth-resumed';
+    | 'plugin:lingshu/auth-resumed'
+    | 'plugin:lingshu/reconcile-required';
   readonly seq: number;
   readonly time: number;
   readonly data: Record<string, unknown>;
@@ -271,6 +281,14 @@ export interface ExecuteAgentRunInput {
   readonly ctx: TenantContext;
   readonly sessionId: SessionId;
   readonly runId: AgentRunId;
+  readonly threadId?: AgentThreadId;
+  readonly turnId?: AgentTurnId;
+  readonly fencingToken?: number;
+  readonly retryCount?: number;
+  readonly isTakeover?: boolean;
+  readonly durableStore?: DurableCommitPort;
+  readonly llmRecovery?: LlmRecoveryPort;
+  readonly preRecoveredOutcome?: TurnRecoveryOutcome;
   readonly agentCode?: string;
   readonly presetVersion?: number;
   readonly dryRun?: boolean;

@@ -2,103 +2,134 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   agentRunRepository,
   agentSessionRepository,
+  agentThreadRepository,
+  agentTurnRepository,
   createDbPool,
   withPlatformAdminTransaction,
   withTenantTransaction,
   type DbPoolHandle,
 } from '@lingshu/db';
-import { createRedisClient, type RedisHandle } from '@lingshu/redis';
-import { createLogger, IdFactory, RedisKeys } from '@lingshu/shared';
+import { createLogger, IdFactory } from '@lingshu/shared';
 import { createAgentZombieRunSweepJob } from './agent-zombie-sweep.js';
 
-const DB_URL = process.env['TEST_DATABASE_URL'];
-const REDIS_URL = process.env['TEST_REDIS_URL'];
-const runReal = Boolean(DB_URL && REDIS_URL);
+const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
+const logger = createLogger('test-agent-zombie-sweep');
 
-describe.skipIf(!runReal)('H-05: agent.zombie-run-sweep real PG + Redis integration', () => {
+describe.skipIf(!testDbUrl)('CHG-03 orphan RUNNING agent_run sweep (PG integration)', () => {
   let dbHandle: DbPoolHandle;
-  let redisHandle: RedisHandle;
   const tenantId = IdFactory.tenant();
   const userId = IdFactory.user();
   const sessionId = IdFactory.session();
-  const zombieRunId = IdFactory.agentRun();
-  const activeRunId = IdFactory.agentRun();
-  const logger = createLogger('test-zombie-sweep');
 
   beforeAll(async () => {
-    dbHandle = createDbPool({ connectionString: DB_URL!, logger });
-    redisHandle = createRedisClient({ url: REDIS_URL!, purpose: 'general', logger });
-    await withTenantTransaction(dbHandle.db, tenantId, (tx) =>
-      agentSessionRepository.create(tx, tenantId, {
-        id: sessionId,
-        createdBy: userId,
-        title: '僵尸清扫测试会话',
-      }),
-    );
+    dbHandle = createDbPool({ connectionString: testDbUrl!, logger });
   });
 
   afterAll(async () => {
-    await redisHandle.client.del(RedisKeys.agentSessionActive(tenantId, sessionId));
     await dbHandle.pool.query('DELETE FROM agent_runs WHERE tenant_id = $1', [tenantId]);
+    await dbHandle.pool.query('DELETE FROM agent_turns WHERE tenant_id = $1', [tenantId]);
+    await dbHandle.pool.query('DELETE FROM agent_threads WHERE tenant_id = $1', [tenantId]);
     await dbHandle.pool.query('DELETE FROM agent_sessions WHERE tenant_id = $1', [tenantId]);
-    await redisHandle.close();
     await dbHandle.close();
   });
 
-  it('sweeps stale RUNNING run with no Redis lock while skipping stale RUNNING run with active Redis lock', async () => {
-    const staleStartedAt = new Date(Date.now() - 1_000_000);
+  it('sweeps orphan RUNNING run whose turn is no longer RUNNING, and leaves active RUNNING turn untouched', async () => {
+    const staleStartedAt = new Date(Date.now() - 20 * 60 * 1000);
+    const orphanRunId = IdFactory.agentRun();
+    const activeRunId = IdFactory.agentRun();
+
     await withTenantTransaction(dbHandle.db, tenantId, async (tx) => {
-      await agentRunRepository.create(tx, tenantId, {
-        id: zombieRunId,
+      await agentSessionRepository.create(tx, tenantId, {
+        id: sessionId,
+        createdBy: userId,
+        title: '孤立 Run 收口测试',
+      });
+      const thread = await agentThreadRepository.lockOrCreatePrimaryForUpdate(tx, tenantId, {
         sessionId,
+        agentCode: 'orchestrator',
+      });
+
+      const finishedTurn = await agentTurnRepository.intakeMessage(tx, tenantId, {
+        sessionId,
+        thread,
+        triggeredBy: userId,
+        actorRole: 'tenant_owner',
+        traceId: IdFactory.trace(),
+        clientRequestId: `orphan_req_${orphanRunId}`,
+        content: '已完成的 Turn',
+        fileIds: [],
+      });
+      await agentTurnRepository.transitionStatusFenced(tx, tenantId, {
+        turnId: finishedTurn.turnId,
+        fencingToken: 0,
+        targetStatus: 'COMPLETED',
+      });
+
+      const runningTurn = await agentTurnRepository.intakeMessage(tx, tenantId, {
+        sessionId,
+        thread,
+        triggeredBy: userId,
+        actorRole: 'tenant_owner',
+        traceId: IdFactory.trace(),
+        clientRequestId: `active_req_${activeRunId}`,
+        content: '正在运行的 Turn',
+        fileIds: [],
+      });
+
+      await agentRunRepository.create(tx, tenantId, {
+        id: orphanRunId,
+        sessionId,
+        threadId: finishedTurn.threadId,
+        turnId: finishedTurn.turnId,
         triggeredBy: userId,
         traceId: IdFactory.trace(),
-        idempotencyKey: `zombie:${zombieRunId}`,
+        idempotencyKey: `${finishedTurn.turnId}:fencing:1`,
         agentCode: 'orchestrator',
         thinkingMode: 'AUTO',
         outputComplianceMode: 'POST_AUDIT_ANNOTATE',
-        maxSteps: 12,
-        maxRunCredits: 500,
+        maxSteps: 6,
+        maxRunCredits: 100,
         startedAt: staleStartedAt,
       });
+
       await agentRunRepository.create(tx, tenantId, {
         id: activeRunId,
         sessionId,
+        threadId: runningTurn.threadId,
+        turnId: runningTurn.turnId,
         triggeredBy: userId,
         traceId: IdFactory.trace(),
-        idempotencyKey: `active:${activeRunId}`,
+        idempotencyKey: `${runningTurn.turnId}:fencing:1`,
         agentCode: 'orchestrator',
         thinkingMode: 'AUTO',
         outputComplianceMode: 'POST_AUDIT_ANNOTATE',
-        maxSteps: 12,
-        maxRunCredits: 500,
+        maxSteps: 6,
+        maxRunCredits: 100,
         startedAt: staleStartedAt,
       });
     });
 
-    // 仅给 activeRunId 挂上活跃写锁
-    await redisHandle.client.set(RedisKeys.agentSessionActive(tenantId, sessionId), activeRunId, 'PX', 30_000);
+    // 模拟 runningTurn 处于 RUNNING 租约态
+    await withPlatformAdminTransaction(dbHandle.db, async (tx) => {
+      await agentTurnRepository.claimNextRunnableTurnPlatform(tx, {
+        workerId: 'worker_alive',
+        leaseTtlMs: 30_000,
+        capabilities: [{ agentCode: '*', minStateSchemaVersion: 1, maxStateSchemaVersion: 1 }],
+      });
+    });
 
-    const job = createAgentZombieRunSweepJob({ db: dbHandle.db, redis: redisHandle.client, logger });
-    const res = await job.runOnce({ staleThresholdMs: 60_000 });
+    const job = createAgentZombieRunSweepJob({ db: dbHandle.db, logger });
+    const res = await job.runOnce({ staleThresholdMs: 5 * 60 * 1000 });
     expect(res.swept).toBeGreaterThanOrEqual(1);
-    expect(res.skippedActiveLock).toBeGreaterThanOrEqual(1);
 
-    const zombieRow = await withTenantTransaction(dbHandle.db, tenantId, (tx) =>
-      agentRunRepository.findById(tx, tenantId, zombieRunId),
+    const [orphanAfter, activeAfter] = await withTenantTransaction(dbHandle.db, tenantId, (tx) =>
+      Promise.all([
+        agentRunRepository.findById(tx, tenantId, orphanRunId),
+        agentRunRepository.findById(tx, tenantId, activeRunId),
+      ]),
     );
-    const activeRow = await withTenantTransaction(dbHandle.db, tenantId, (tx) =>
-      agentRunRepository.findById(tx, tenantId, activeRunId),
-    );
-    expect(zombieRow?.status).toBe('FAILED');
-    expect(zombieRow?.turnEndReason).toBe('INTERNAL_ERROR');
-    expect(zombieRow?.errorCode).toBe('AGENT_WORKER_CRASHED');
-    expect(activeRow?.status).toBe('RUNNING');
-
-    // 清理活跃锁后再次清扫，验证平台事务收敛
-    await redisHandle.client.del(RedisKeys.agentSessionActive(tenantId, sessionId));
-    await withPlatformAdminTransaction(dbHandle.db, (tx) =>
-      agentRunRepository.markZombieRunFailedPlatform(tx, activeRunId),
-    );
+    expect(orphanAfter?.status).toBe('ABORTED');
+    expect(orphanAfter?.errorCode).toBe('AGENT_WORKER_CRASHED');
+    expect(activeAfter?.status).toBe('RUNNING');
   });
 });

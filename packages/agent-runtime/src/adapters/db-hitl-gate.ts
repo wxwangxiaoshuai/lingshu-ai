@@ -298,7 +298,7 @@ export function createDbTempHireGateAdapter(deps: {
             userText: input.userText,
             fileIds: input.fileIds ? [...input.fileIds] : [],
           },
-          checkpointRef: { archiveVersion: session?.archiveVersion ?? 0, stepIndex: 0, toolCallId: `temp_hire_${input.runId}` },
+          checkpointRef: { archiveVersion: session?.lastEventSeq ?? 0, stepIndex: 0, toolCallId: `temp_hire_${input.runId}` },
           requestedBy: input.ctx.userId,
           expiresAt: new Date(Date.now() + HITL_DEFAULT_TTL_MS),
         });

@@ -3,8 +3,9 @@ import type { ComplianceGuardService } from '@lingshu/compliance';
 import type { PricingService } from '@lingshu/core-domains/catalog-pricing';
 import type { CreditService } from '@lingshu/core-domains/credit';
 import {
-  agentRunRepository,
   agentSessionRepository,
+  agentThreadRepository,
+  agentTurnRepository,
   capabilityConnectorRepository,
   hitlApprovalRepository,
   withTenantTransaction,
@@ -107,11 +108,9 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
     input: DecideHitlInput,
   ): Promise<
     | { readonly mode: 'DISPATCHED'; readonly runId: AgentRunId }
-    | { readonly mode: 'QUEUED'; readonly activeRunId: AgentRunId }
+    | { readonly mode: 'QUEUED'; readonly activeRunId: AgentRunId; readonly turnId?: string }
   > {
-    const session = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-      agentSessionRepository.findById(tx, ctx.tenantId, approval.sessionId as SessionId),
-    );
+    const sessionId = approval.sessionId as SessionId;
     const originalArgs = (approval.originalArgs ?? {}) as Record<string, unknown>;
     const cpRef = (approval.checkpointRef ?? null) as Record<string, unknown> | null;
     const resumeContext: HitlResumeContext = {
@@ -139,83 +138,42 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
         : {}),
     };
 
-    const candidateRunId = IdFactory.agentRun();
-    const resumeIdempKey = `hitl_resume:${approval.id}`;
-    const acquireRes = await coordinator.acquireOrEnqueue({
-      tenantId: ctx.tenantId,
-      sessionId: approval.sessionId as SessionId,
-      candidateRunId,
-      policy: 'QUEUE_COALESCE',
-      payload: {
-        kind: 'HITL_RESUME',
-        idempotencyKey: resumeIdempKey,
-        triggeredBy: ctx.userId,
-        role: ctx.role,
-        traceId: ctx.traceId,
-        content: '',
-        fileIds: [],
-        thinkingMode: 'AUTO',
-        enqueuedAtIso: new Date().toISOString(),
-        ...(session?.presetVersion != null ? { presetVersion: session.presetVersion } : {}),
-        resumeContext,
-      },
-    });
-
-    if (acquireRes.outcome === 'QUEUED' || acquireRes.outcome === 'QUEUED_DUPLICATE') {
-      return { mode: 'QUEUED', activeRunId: acquireRes.activeRunId };
-    }
-    if (acquireRes.outcome !== 'DISPATCH') {
-      throw AppError.of({ code: 'AGENT_SESSION_BUSY', httpStatus: 409, message: '会话写锁忙，请稍后重试' });
-    }
-
-    const concLimit = ctx.entitlements?.cloudConcurrencyLimit ?? AGENT_KERNEL_INVARIANTS.DEFAULT_CONCURRENCY_FALLBACK;
-    const slotOk = await coordinator.acquireConcurrencySlot({
-      tenantId: ctx.tenantId,
-      runId: candidateRunId,
-      limit: concLimit,
-    });
-    if (!slotOk) {
-      await coordinator.releaseLockIfOwner(ctx.tenantId, approval.sessionId as SessionId, candidateRunId);
-      throw AppError.of({ code: 'AGENT_CONCURRENCY_LIMITED', httpStatus: 429, message: '并发槽已满，请稍后重试', retryable: true });
-    }
-
     const policy = resolveHarnessRunPolicy({ thinkingMode: 'AUTO', outputComplianceMode: 'POST_AUDIT_ANNOTATE' });
-    await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
-      await agentRunRepository.create(tx, ctx.tenantId, {
-        id: candidateRunId,
-        sessionId: approval.sessionId as SessionId,
-        storeId: (approval.storeId ?? ctx.storeId ?? null) as StoreId | null,
-        triggeredBy: ctx.userId,
-        traceId: ctx.traceId,
-        idempotencyKey: resumeIdempKey,
+    const resumeIdempKey = `hitl_resume:${approval.id}`;
+
+    // D4：审批恢复切至 PG agent_turns 排队 + Wake 信号（零 HTTP 推送与零 Redis 排队）
+    const receipt = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+      const session = await agentSessionRepository.findById(tx, ctx.tenantId, sessionId);
+      const thread = await agentThreadRepository.lockOrCreatePrimaryForUpdate(tx, ctx.tenantId, {
+        sessionId,
         agentCode: approval.agentCode,
         presetVersion: session?.presetVersion ?? null,
-        resumedFromApprovalId: approval.id as HitlApprovalId,
-        thinkingMode: policy.thinkingMode,
-        outputComplianceMode: policy.outputComplianceMode,
-        maxSteps: policy.maxSteps,
-        maxRunCredits: policy.maxRunCredits,
       });
-      await hitlApprovalRepository.attachResumeRunId(tx, ctx.tenantId, approval.id as HitlApprovalId, candidateRunId);
+      return agentTurnRepository.intakeMessage(tx, ctx.tenantId, {
+        sessionId,
+        thread,
+        triggeredBy: ctx.userId,
+        actorRole: ctx.role,
+        storeId: (approval.storeId ?? ctx.storeId ?? null) as StoreId | null,
+        traceId: ctx.traceId,
+        clientRequestId: resumeIdempKey,
+        content: '',
+        fileIds: [],
+        executionOptions: {
+          thinkingMode: policy.thinkingMode,
+          ...(ctx.entitlements ? { entitlements: ctx.entitlements } : {}),
+          policy,
+        },
+        resumePayload: { resumeContext },
+      });
     });
 
-    await deps.workerClient.dispatchRun({
-      runId: candidateRunId,
-      sessionId: approval.sessionId as SessionId,
-      tenantId: ctx.tenantId,
-      storeId: (approval.storeId ?? ctx.storeId ?? undefined) as StoreId | undefined,
-      userId: ctx.userId,
-      role: ctx.role,
-      traceId: ctx.traceId,
-      agentCode: approval.agentCode,
-      ...(session?.presetVersion != null ? { presetVersion: session.presetVersion } : {}),
-      userText: '',
-      fileIds: [],
-      resumeContext,
-      ...(ctx.entitlements ? { entitlements: ctx.entitlements } : {}),
-      policy,
-    });
-    return { mode: 'DISPATCHED', runId: candidateRunId };
+    await coordinator.publishTurnWake(receipt.turnId).catch(() => {});
+    return {
+      mode: 'QUEUED',
+      activeRunId: approval.runId as AgentRunId,
+      turnId: receipt.turnId,
+    };
   }
 
   return {

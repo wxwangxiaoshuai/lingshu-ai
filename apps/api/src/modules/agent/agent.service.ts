@@ -4,6 +4,8 @@ import type { FileQueryPort } from '@lingshu/core-domains/file';
 import {
   agentRunRepository,
   agentSessionRepository,
+  agentThreadRepository,
+  agentTurnRepository,
   withTenantTransaction,
   type AgentRunRow,
   type AgentSessionRow,
@@ -21,19 +23,17 @@ import {
   AGENT_KERNEL_INVARIANTS,
   AppError,
   evaluateA2UIActionGuard,
-  IdFactory,
-  resolveHarnessRunPolicy,
   type A2UIUserAction,
   type AgentRunId,
   type AgentSessionDetailDto,
   type AgentSessionDto,
   type AgentThinkingMode,
+  type AgentThreadId,
   type FileId,
   type Logger,
   type PlanCode,
   type SendMessageReceiptDto,
   type SessionId,
-  type SessionQueuePolicy,
   type TenantContext,
 } from '@lingshu/shared';
 import { createMerchantAgentSessionOperations } from './agent-session.service.js';
@@ -46,14 +46,14 @@ export interface MerchantAgentServiceDeps {
   readonly redis: RedisHandle['client'];
   readonly fileQueryPort: FileQueryPort;
   readonly creditQueryPort: CreditQueryPort;
-  readonly workerClient: AgentWorkerClient;
+  readonly workerClient?: AgentWorkerClient;
   readonly presetResolver?: PresetResolverPort;
   readonly resolvePresetVersion?: (tenantId: TenantContext['tenantId'], agentCode: string) => Promise<number>;
   readonly getPlanAgentPolicy?: (planCode: PlanCode) => Promise<PlanAgentAccessPolicy>;
   readonly logger: Logger;
 }
 
-/** 商家端 Agent 会话控制面、入口预检与并发调度服务 */
+/** 商家端 Agent 会话控制面、最前置积分预检与 PG Turn 受理服务（FR-03 / CHG-02 / BR-01） */
 export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
   const coordinator: RedisAgentCoordinator = createRedisAgentCoordinator(deps.redis);
   const circuitBreaker = createAgentCircuitBreaker(deps.redis);
@@ -80,15 +80,21 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
       sessionId: SessionId,
       input: {
         readonly content: string;
+        readonly threadId?: AgentThreadId;
         readonly fileIds?: readonly FileId[];
         readonly selectedConnectorIds?: readonly string[];
         readonly selectedSkillCodes?: readonly string[];
         readonly a2uiAction?: A2UIUserAction;
         readonly thinkingMode?: AgentThinkingMode;
-        readonly sessionQueuePolicy?: SessionQueuePolicy;
-        readonly idempotencyKey: string;
+        readonly clientRequestId?: string;
+        readonly idempotencyKey?: string;
       },
     ): Promise<SendMessageReceiptDto> {
+      const clientRequestId = (input.clientRequestId ?? input.idempotencyKey ?? '').trim();
+      if (!clientRequestId) {
+        throw AppError.validation({ clientRequestId: ['clientRequestId 不能为空'] });
+      }
+
       if (input.a2uiAction) {
         const guard = evaluateA2UIActionGuard(input.a2uiAction.actionName, input.a2uiAction.formValues);
         if (guard.decision === 'BLOCK_INJECTION') {
@@ -109,13 +115,7 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
         });
       }
 
-      const existingRun = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-        agentRunRepository.findByIdempotencyKey(tx, ctx.tenantId, input.idempotencyKey),
-      );
-      if (existingRun) {
-        return { mode: 'DISPATCHED', runId: existingRun.id as AgentRunId };
-      }
-
+      // 【BR-01 铁律】最前置 985 积分账户状态与余额只读预检（严禁在预检前写/合并 agent_turns）
       const balance = await deps.creditQueryPort.getAccountSummary(ctx);
       if (balance.status === 'FROZEN') {
         throw AppError.of({
@@ -128,164 +128,79 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
         throw AppError.insufficientCredits('算力积分不足，请先充值后再发起对话');
       }
 
+      // 确认附件（事务外）
       const fileIds = input.fileIds ?? [];
       for (const fid of fileIds) {
         await deps.fileQueryPort.getConfirmedFile(ctx.tenantId, fid);
       }
 
-      if (session.title === '新对话' && session.titleSource === 'TRUNCATED') {
-        const immediateTitle = buildImmediateSessionTitle(input.content);
-        await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-          agentSessionRepository.updateImmediateTitleIfDefault(tx, ctx.tenantId, sessionId, immediateTitle),
+      const immediateTitle =
+        session.title === '新对话' && session.titleSource === 'TRUNCATED'
+          ? buildImmediateSessionTitle(input.content)
+          : null;
+
+      // 单 PG 租户事务内：锁定 Thread -> 校验幂等 -> 按 intakePolicy 排队或防抖合并
+      const receipt = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        if (immediateTitle) {
+          await agentSessionRepository.updateImmediateTitleIfDefault(tx, ctx.tenantId, sessionId, immediateTitle);
+        }
+
+        const thread = input.threadId
+          ? await agentThreadRepository.lockByIdForUpdate(tx, ctx.tenantId, input.threadId, sessionId)
+          : await agentThreadRepository.lockOrCreatePrimaryForUpdate(tx, ctx.tenantId, {
+              sessionId,
+              agentCode: session.agentCode,
+              presetVersion: session.presetVersion,
+            });
+        if (!thread) {
+          throw AppError.of({
+            code: 'AGENT_THREAD_NOT_FOUND',
+            httpStatus: 404,
+            message: '目标对话分支不存在',
+          });
+        }
+
+        // P0-3：套餐并发上限预校验（允许同会话排队，但跨会话并发线程数达到 cloudConcurrencyLimit 立即返回 429）
+        const concLimit =
+          ctx.entitlements?.cloudConcurrencyLimit ?? AGENT_KERNEL_INVARIANTS.DEFAULT_CONCURRENCY_FALLBACK;
+        const activeOtherThreads = await agentTurnRepository.countActiveThreadsByTenant(
+          tx,
+          ctx.tenantId,
+          thread.id as AgentThreadId,
         );
-      }
+        if (activeOtherThreads >= concLimit) {
+          throw AppError.of({
+            code: 'AGENT_CONCURRENCY_LIMITED',
+            httpStatus: 429,
+            message: `当前企业同时运行的 AI 对话已达套餐并发上限（${concLimit}），请稍候或升级套餐`,
+            retryable: true,
+            action: 'UPGRADE_PLAN',
+          });
+        }
 
-      const policy = resolveHarnessRunPolicy({
-        thinkingMode: input.thinkingMode ?? 'AUTO',
-        sessionQueuePolicy: input.sessionQueuePolicy ?? 'QUEUE_COALESCE',
-        outputComplianceMode: 'POST_AUDIT_ANNOTATE',
-      });
-      const candidateRunId = IdFactory.agentRun();
-
-      const acquireRes = await coordinator.acquireOrEnqueue({
-        tenantId: ctx.tenantId,
-        sessionId,
-        candidateRunId,
-        policy: policy.sessionQueuePolicy,
-        payload: {
-          kind: 'USER_MESSAGE',
-          idempotencyKey: input.idempotencyKey,
+        return agentTurnRepository.intakeMessage(tx, ctx.tenantId, {
+          sessionId,
+          thread,
           triggeredBy: ctx.userId,
-          role: ctx.role,
+          actorRole: ctx.role,
+          storeId: ctx.storeId ?? null,
           traceId: ctx.traceId,
+          clientRequestId,
           content: input.content,
           fileIds,
-          ...(input.selectedConnectorIds !== undefined ? { selectedConnectorIds: input.selectedConnectorIds } : {}),
-          ...(input.selectedSkillCodes?.length ? { selectedSkillCodes: input.selectedSkillCodes } : {}),
-          ...(input.a2uiAction ? { a2uiAction: input.a2uiAction } : {}),
-          thinkingMode: policy.thinkingMode,
-          enqueuedAtIso: new Date().toISOString(),
-          ...(session.presetVersion != null ? { presetVersion: session.presetVersion } : {}),
-        },
-      });
-
-      if (acquireRes.outcome === 'QUEUED' || acquireRes.outcome === 'QUEUED_DUPLICATE') {
-        return {
-          mode: 'QUEUED',
-          activeRunId: acquireRes.activeRunId,
-          queuePosition: acquireRes.queuePosition,
-        };
-      }
-      if (acquireRes.outcome === 'BUSY') {
-        throw AppError.of({
-          code: 'AGENT_SESSION_BUSY',
-          httpStatus: 409,
-          message: '当前会话正在处理上一条消息，请稍候',
-        });
-      }
-      if (acquireRes.outcome === 'QUEUE_FULL') {
-        throw AppError.of({
-          code: 'AGENT_SESSION_QUEUE_FULL',
-          httpStatus: 429,
-          message: '当前会话排队消息已达上限（5 条），请等待当前回复完成',
-          retryable: true,
-        });
-      }
-
-      const concLimit =
-        ctx.entitlements?.cloudConcurrencyLimit ?? AGENT_KERNEL_INVARIANTS.DEFAULT_CONCURRENCY_FALLBACK;
-      const slotAcquired = await coordinator.acquireConcurrencySlot({
-        tenantId: ctx.tenantId,
-        runId: candidateRunId,
-        limit: concLimit,
-      });
-      if (!slotAcquired) {
-        await coordinator.finishOrDequeue({
-          tenantId: ctx.tenantId,
-          sessionId,
-          currentRunId: candidateRunId,
-          nextRunId: IdFactory.agentRun(),
-          skipDequeue: true,
-        });
-        throw AppError.of({
-          code: 'AGENT_CONCURRENCY_LIMITED',
-          httpStatus: 429,
-          message: `当前企业同时运行的 AI 对话已达套餐并发上限（${concLimit}），请稍候或升级套餐`,
-          retryable: true,
-          action: 'UPGRADE_PLAN',
-        });
-      }
-
-      await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-        agentRunRepository.create(tx, ctx.tenantId, {
-          id: candidateRunId,
-          sessionId,
-          storeId: ctx.storeId ?? null,
-          triggeredBy: ctx.userId,
-          traceId: ctx.traceId,
-          idempotencyKey: input.idempotencyKey,
-          agentCode: session.agentCode,
-          presetVersion: session.presetVersion,
-          thinkingMode: policy.thinkingMode,
-          outputComplianceMode: policy.outputComplianceMode,
-          maxSteps: policy.maxSteps,
-          maxRunCredits: policy.maxRunCredits,
-        }),
-      );
-
-      try {
-        await deps.workerClient.dispatchRun({
-          runId: candidateRunId,
-          sessionId,
-          tenantId: ctx.tenantId,
-          storeId: ctx.storeId,
-          userId: ctx.userId,
-          role: ctx.role,
-          traceId: ctx.traceId,
-          agentCode: session.agentCode,
-          ...(session.presetVersion != null ? { presetVersion: session.presetVersion } : {}),
-          userText: input.content,
-          fileIds,
-          ...(input.selectedConnectorIds !== undefined ? { selectedConnectorIds: input.selectedConnectorIds } : {}),
-          ...(input.selectedSkillCodes?.length ? { selectedSkillCodes: input.selectedSkillCodes } : {}),
-          ...(input.a2uiAction ? { a2uiAction: input.a2uiAction } : {}),
-          ...(ctx.entitlements ? { entitlements: ctx.entitlements } : {}),
-          policy: {
-            maxSteps: policy.maxSteps,
-            maxRunCredits: policy.maxRunCredits,
-            maxRunDurationMs: policy.maxRunDurationMs,
-            sessionQueuePolicy: policy.sessionQueuePolicy,
-            outputComplianceMode: policy.outputComplianceMode,
-            thinkingMode: policy.thinkingMode,
+          executionOptions: {
+            thinkingMode: input.thinkingMode ?? 'AUTO',
+            ...(input.selectedConnectorIds !== undefined ? { selectedConnectorIds: input.selectedConnectorIds } : {}),
+            ...(input.selectedSkillCodes?.length ? { selectedSkillCodes: input.selectedSkillCodes } : {}),
+            ...(input.a2uiAction ? { a2uiAction: input.a2uiAction } : {}),
+            ...(ctx.entitlements ? { entitlements: ctx.entitlements } : {}),
           },
         });
-      } catch (err) {
-        await coordinator.releaseConcurrencySlot(ctx.tenantId, candidateRunId).catch(() => {});
-        await coordinator.releaseLockIfOwner(ctx.tenantId, sessionId, candidateRunId).catch(() => {});
-        await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-          agentRunRepository.completeRun(tx, ctx.tenantId, candidateRunId, {
-            status: 'FAILED',
-            turnEndReason: 'INTERNAL_ERROR',
-            stepCount: 0,
-            totalDurationMs: 0,
-            toolCallCount: 0,
-            toolSuccessCount: 0,
-            toolErrorCount: 0,
-            toolTotalMs: 0,
-            inputTokens: 0,
-            outputTokens: 0,
-            cacheHitTokens: 0,
-            cacheHitRateBps: 0,
-            consumedCredits: 0,
-            wastedCredits: 0,
-            wastedCreditRatioBps: 0,
-            errorCode: 'AGENT_WORKER_UNAVAILABLE',
-          }),
-        ).catch(() => {});
-        throw err;
-      }
+      });
 
-      return { mode: 'DISPATCHED', runId: candidateRunId };
+      // 事务提交后发轻量 Redis Pub/Sub 唤醒提示（丢消息由 Worker 2.5s PG 轮询兜底）
+      await coordinator.publishTurnWake(receipt.turnId).catch(() => {});
+      return receipt;
     },
 
     async getRunForStream(

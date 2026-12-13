@@ -137,7 +137,7 @@ export async function executeForkSandboxRun(
     header: forkHeader,
     inheritedEventCount: raw.inheritedEventCount,
     events: [...slicedEvents],
-    archiveVersion: raw.session.archiveVersion,
+    archiveVersion: raw.session.lastEventSeq,
     archiveFileId: null,
   };
 

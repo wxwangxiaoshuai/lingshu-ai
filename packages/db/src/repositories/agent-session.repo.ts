@@ -1,6 +1,5 @@
-import { and, desc, eq, ilike, isNull, lt, or } from 'drizzle-orm';
+import { and, desc, eq, ilike, isNull, lt, or, sql } from 'drizzle-orm';
 import type {
-  AgentRunId,
   AgentSessionVisibility,
   FileId,
   SessionId,
@@ -57,7 +56,8 @@ export const agentSessionRepository = {
         leadId: input.leadId ?? null,
         inheritedEventCount: input.inheritedEventCount ?? 0,
         eventCount: 0,
-        archiveVersion: 0,
+        lastEventSeq: 0,
+        coldArchivedSeq: 0,
         lastActiveAt: now,
         createdAt: now,
         updatedAt: now,
@@ -120,35 +120,66 @@ export const agentSessionRepository = {
       .limit(Math.max(1, Math.min(100, filter.limit)));
   },
 
-  /** 乐观版本更新 COS 归档指针：防止失锁旧 Worker 乱序覆盖新归档 */
-  async advanceArchivePointer(
-    tx: TenantTx,
-    tenantId: TenantId,
+  /** 平台守护任务（FR-08）：扫描待异步冷归档的终态或静默会话（排除存在活跃 Turn 的会话） */
+  async findColdArchiveCandidatesPlatform(
+    tx: PlatformTx,
+    idleBefore: Date,
+    limit = 50,
+  ): Promise<AgentSessionRow[]> {
+    const safeLimit = Math.max(1, Math.min(200, limit));
+    const idleIso = idleBefore.toISOString();
+    return tx
+      .select()
+      .from(agentSessions)
+      .where(
+        and(
+          isNull(agentSessions.deletedAt),
+          sql`${agentSessions.lastEventSeq} > ${agentSessions.coldArchivedSeq}`,
+          or(
+            eq(agentSessions.status, 'ARCHIVED'),
+            and(
+              sql`${agentSessions.lastActiveAt} <= ${idleIso}::timestamptz`,
+              sql`NOT EXISTS (
+                SELECT 1 FROM agent_turns t
+                WHERE t.tenant_id = ${agentSessions.tenantId}
+                  AND t.session_id = ${agentSessions.id}
+                  AND t.status IN ('QUEUED', 'RUNNING', 'WAITING', 'PAUSED', 'CANCELLING')
+              )`,
+            ),
+          )!,
+        ),
+      )
+      .orderBy(agentSessions.lastActiveAt)
+      .limit(safeLimit);
+  },
+
+  /** 平台守护任务（FR-08）：乐观推进 COS 异步冷归档指针（绝不触碰任何在线热状态） */
+  async advanceColdArchivePointerPlatform(
+    tx: PlatformTx,
     input: {
+      readonly tenantId: TenantId;
       readonly sessionId: SessionId;
-      readonly expectedVersion: number;
-      readonly archiveFileId: FileId;
-      readonly eventCount: number;
-      readonly lastRunId: AgentRunId;
+      readonly expectedArchivedSeq: number;
+      readonly nextArchivedSeq: number;
+      readonly coldArchiveFileId: FileId;
       readonly now?: Date;
     },
   ): Promise<boolean> {
-    const scope = createTenantScope(tx, tenantId);
     const now = input.now ?? new Date();
-    const rows = await scope
-      .update(
-        agentSessions,
-        {
-          archiveFileId: input.archiveFileId,
-          archiveVersion: input.expectedVersion + 1,
-          eventCount: input.eventCount,
-          lastRunId: input.lastRunId,
-          lastActiveAt: now,
-          updatedAt: now,
-        },
-        eq(agentSessions.id, input.sessionId),
-        eq(agentSessions.archiveVersion, input.expectedVersion),
-        isNull(agentSessions.deletedAt),
+    const rows = await tx
+      .update(agentSessions)
+      .set({
+        coldArchiveFileId: input.coldArchiveFileId,
+        coldArchivedSeq: input.nextArchivedSeq,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(agentSessions.tenantId, input.tenantId),
+          eq(agentSessions.id, input.sessionId),
+          eq(agentSessions.coldArchivedSeq, input.expectedArchivedSeq),
+          isNull(agentSessions.deletedAt),
+        ),
       )
       .returning({ id: agentSessions.id });
     return rows.length > 0;

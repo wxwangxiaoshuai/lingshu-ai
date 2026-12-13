@@ -1,4 +1,3 @@
-import http from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { createComplianceGuardService, createVersionedSnapshotCache } from '@lingshu/compliance';
@@ -16,31 +15,45 @@ import {
 } from '@lingshu/core-domains/infra/storage';
 import {
   agentRunRepository,
+  agentSessionRepository,
+  agentThreadRepository,
+  agentTurnRepository,
   createDbPool,
+  withPlatformAdminTransaction,
   withTenantTransaction,
+  type AgentTurnRow,
   type DbPoolHandle,
 } from '@lingshu/db';
 import {
-  coalesceQueuedMessages,
   createAgentRunExecutor,
   createBuiltinAgentTools,
   createNoopHitlGatePort,
+  createPgDurableStore,
+  createPgReadOnlyArchiveStore,
   createRedisAgentCoordinator,
-  createSessionPgCosStore,
   createToolPlane,
 } from '@lingshu/agent-runtime';
 import type { ChatStreamChunk, ChatStreamRequest, ModelRuntimeClient } from '@lingshu/model-runtime';
 import { createRedisClient, type RedisHandle } from '@lingshu/redis';
 import {
+  AGENT_KERNEL_INVARIANTS,
   createLogger,
   IdFactory,
   RedisKeys,
   resolveHarnessRunPolicy,
   type AgentRunId,
+  type AgentThreadId,
+  type AgentTurnId,
+  type FileId,
+  type HarnessRunPolicyInput,
   type SessionId,
+  type StoreId,
   type TenantContext,
+  type TenantEntitlements,
   type TenantId,
+  type TraceId,
   type UserId,
+  type UserRole,
 } from '@lingshu/shared';
 import { buildApp } from '../src/app.js';
 import { loadEnv, type ApiEnv } from '../src/config/env.js';
@@ -313,7 +326,12 @@ async function cleanupTenantData(
     await client.query('BEGIN');
     await client.query("SELECT set_config('app.is_platform_admin', 'true', true)");
     const tables = [
+      'agent_thread_states',
+      'agent_ledger_entries',
+      'agent_events',
       'agent_runs',
+      'agent_turns',
+      'agent_threads',
       'agent_sessions',
       'storage_files',
       'credit_ledger_allocations',
@@ -350,7 +368,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
     let pubsubHandle: RedisHandle;
     let app: FastifyInstance;
     let apiBaseUrl: string;
-    let workerServer: http.Server;
+    let stopTestPoller: (() => Promise<void>) | null = null;
     let cosProvider: StorageProviderPort | null = null;
     let ownerCookie: string;
     let tenantId: TenantId;
@@ -405,158 +423,8 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         AGENT_INTERNAL_TOKEN: INTERNAL_TOKEN,
       });
 
-      // 内网 Worker HTTP 接收端（含 Redis Pub/Sub 实时取消订阅，对齐 worker-app.ts）
-      let workerExecutor: ReturnType<typeof createAgentRunExecutor>;
-      workerServer = http.createServer((req, res) => {
-        if (req.method === 'POST' && req.url === '/internal/runs/dispatch') {
-          if (req.headers['x-internal-token'] !== INTERNAL_TOKEN) {
-            res.writeHead(401).end();
-            return;
-          }
-          const chunks: Buffer[] = [];
-          req.on('data', (c) => chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c)));
-          req.on('end', () => {
-            const payload = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
-              runId: AgentRunId;
-              sessionId: SessionId;
-              tenantId: TenantId;
-              userId: UserId;
-              role: TenantContext['role'];
-              traceId: TenantContext['traceId'];
-              agentCode: string;
-              userText: string;
-              fileIds: string[];
-              policy?: Record<string, unknown>;
-            };
-
-            const runTask = async (p: typeof payload): Promise<void> => {
-              const abortController = new AbortController();
-              const cancelChannel = RedisKeys.agentRunCancelChannel(p.tenantId, p.runId);
-              const onPubSub = (channel: string) => {
-                if (channel === cancelChannel) {
-                  abortController.abort('USER_ABORTED');
-                }
-              };
-              await pubsubHandle.client.subscribe(cancelChannel).catch(() => {});
-              pubsubHandle.client.on('message', onPubSub);
-
-              try {
-                const ctx: TenantContext = {
-                  traceId: p.traceId,
-                  tenantId: p.tenantId,
-                  userId: p.userId,
-                  role: p.role,
-                };
-                const result = await workerExecutor.executeRun({
-                  ctx,
-                  sessionId: p.sessionId,
-                  runId: p.runId,
-                  agentCode: p.agentCode,
-                  userText: p.userText,
-                  fileIds: p.fileIds as never[],
-                  policy: p.policy as never,
-                  publishToStream: true,
-                  externalAbortSignal: abortController.signal,
-                });
-
-                const candidateNextRunId = IdFactory.agentRun();
-                const finish = await coordinator.finishOrDequeue({
-                  tenantId: p.tenantId,
-                  sessionId: p.sessionId,
-                  currentRunId: p.runId,
-                  nextRunId: candidateNextRunId,
-                  skipDequeue: result.turnEndReason === 'USER_ABORTED',
-                });
-
-                if (finish.outcome === 'COALESCE_NEXT') {
-                  const coalesced = coalesceQueuedMessages(p.runId, finish.nextRunId, finish.items);
-                  const nextPolicy = resolveHarnessRunPolicy({ thinkingMode: coalesced.thinkingMode });
-                  await coordinator.swapConcurrencySlot({
-                    tenantId: p.tenantId,
-                    oldRunId: p.runId,
-                    nextRunId: finish.nextRunId,
-                  });
-                  await withTenantTransaction(dbHandle.db, p.tenantId, (tx) =>
-                    agentRunRepository.create(tx, p.tenantId, {
-                      id: finish.nextRunId,
-                      sessionId: p.sessionId,
-                      triggeredBy: coalesced.triggeredBy,
-                      traceId: coalesced.traceId,
-                      idempotencyKey: coalesced.idempotencyKey,
-                      agentCode: p.agentCode,
-                      thinkingMode: nextPolicy.thinkingMode,
-                      outputComplianceMode: nextPolicy.outputComplianceMode,
-                      coalescedMessageCount: coalesced.coalescedMessageCount,
-                      maxSteps: nextPolicy.maxSteps,
-                      maxRunCredits: nextPolicy.maxRunCredits,
-                    }),
-                  );
-                  await coordinator.appendStreamEvent({
-                    tenantId: p.tenantId,
-                    runId: finish.nextRunId,
-                    event: { event: 'step.update', data: { step: 'coalesce_start', status: 'running' } },
-                  });
-                  await coordinator.appendStreamEvent({
-                    tenantId: p.tenantId,
-                    runId: p.runId,
-                    event: {
-                      event: 'done',
-                      data: {
-                        runId: p.runId,
-                        turnEndReason: result.turnEndReason,
-                        usagePoints: result.consumedCredits,
-                        nextRunId: finish.nextRunId,
-                      },
-                    },
-                  });
-                  const nextP = runTask({
-                    ...p,
-                    runId: finish.nextRunId,
-                    userText: coalesced.content,
-                  });
-                  activeWorkerPromises.add(nextP);
-                  void nextP.finally(() => activeWorkerPromises.delete(nextP));
-                  return;
-                }
-
-                await coordinator.appendStreamEvent({
-                  tenantId: p.tenantId,
-                  runId: p.runId,
-                  event: {
-                    event: 'done',
-                    data: {
-                      runId: p.runId,
-                      turnEndReason: result.turnEndReason,
-                      usagePoints: result.consumedCredits,
-                    },
-                  },
-                });
-                await coordinator.releaseConcurrencySlot(p.tenantId, p.runId);
-              } finally {
-                pubsubHandle.client.off('message', onPubSub);
-                await pubsubHandle.client.unsubscribe(cancelChannel).catch(() => {});
-              }
-            };
-
-            const taskP = runTask(payload).catch((err) => {
-              process.stderr.write(`TEST_WORKER_ERR: ${err instanceof Error ? err.stack : String(err)}\n`);
-            });
-            activeWorkerPromises.add(taskP);
-            void taskP.finally(() => activeWorkerPromises.delete(taskP));
-
-            res.writeHead(202, { 'content-type': 'application/json' });
-            res.end(JSON.stringify({ ok: true, accepted: true }));
-          });
-          return;
-        }
-        res.writeHead(404).end();
-      });
-
-      await new Promise<void>((resolve) => workerServer.listen(0, '127.0.0.1', resolve));
-      const workerPort = (workerServer.address() as { port: number }).port;
-
       app = await buildApp({
-        env: { ...env, AGENT_WORKER_INTERNAL_URL: `http://127.0.0.1:${workerPort}` },
+        env,
         db: dbHandle,
         redis: redisHandle,
       });
@@ -575,6 +443,12 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         logger,
       });
       const fileQueryPort = createFileQueryPort({ fileStore, storageRegistry: activeStorageRegistry });
+      const durableStore = createPgDurableStore({
+        db: dbHandle.db,
+        fileService,
+        fileQueryPort,
+        logger,
+      });
       const complianceGuard = createComplianceGuardService({
         snapshotCache: createVersionedSnapshotCache({
           redis: redisHandle.client,
@@ -593,12 +467,9 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         }),
         logger,
       });
-      const sessionStore = createSessionPgCosStore({
+      const sessionStore = createPgReadOnlyArchiveStore({
         db: dbHandle.db,
-        fileService,
         fileQueryPort,
-        coordinator,
-        logger,
       });
       const toolPlane = createToolPlane({
         tools: createBuiltinAgentTools({ complianceGuard }),
@@ -607,7 +478,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         fileService,
         logger,
       });
-      workerExecutor = createAgentRunExecutor({
+      const workerExecutor = createAgentRunExecutor({
         db: dbHandle.db,
         modelRuntime: createDeterministicModelRuntime(),
         complianceGuard,
@@ -617,6 +488,161 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         toolPlane,
         logger,
       });
+
+      // 963 PG 租约拉取测试消费者（对齐 TurnPoller：Redis Wake + PG claimNextRunnableTurnPlatform）
+      let pollerRunning = true;
+      let pollerDraining = false;
+      const wakeChannel = RedisKeys.agentTurnWakeChannel();
+      const executeClaimed = async (turn: AgentTurnRow): Promise<void> => {
+        const tId = turn.tenantId as TenantId;
+        const sId = turn.sessionId as SessionId;
+        const thId = turn.threadId as AgentThreadId;
+        const trnId = turn.id as AgentTurnId;
+        const fencingToken = Number(turn.leaseFencingToken);
+        const runId = IdFactory.agentRun();
+        const opts = (turn.executionOptionsJson ?? {}) as Record<string, unknown>;
+        const policy = resolveHarnessRunPolicy({
+          ...(opts['policy'] as HarnessRunPolicyInput | undefined),
+          ...(typeof opts['thinkingMode'] === 'string'
+            ? { thinkingMode: opts['thinkingMode'] as 'AUTO' | 'DEEP' }
+            : {}),
+        });
+        const ctx: TenantContext = {
+          traceId: turn.traceId as TraceId,
+          tenantId: tId,
+          ...(turn.storeId ? { storeId: turn.storeId as StoreId } : {}),
+          userId: turn.triggeredBy as UserId,
+          role: turn.actorRole as UserRole,
+          ...(opts['entitlements'] ? { entitlements: opts['entitlements'] as TenantEntitlements } : {}),
+        };
+        const abortController = new AbortController();
+        const cancelChannel = RedisKeys.agentRunCancelChannel(tId, runId);
+        const onCancel = (channel: string) => {
+          if (channel === cancelChannel) abortController.abort('USER_ABORTED');
+        };
+        await pubsubHandle.client.subscribe(cancelChannel).catch(() => {});
+        pubsubHandle.client.on('message', onCancel);
+
+        try {
+          const meta = await withTenantTransaction(dbHandle.db, tId, async (tx) => {
+            const [session, thread] = await Promise.all([
+              agentSessionRepository.findById(tx, tId, sId),
+              agentThreadRepository.findById(tx, tId, thId),
+            ]);
+            const agentCode = thread?.agentCode ?? session?.agentCode ?? AGENT_KERNEL_INVARIANTS.DEFAULT_AGENT_CODE;
+            await agentRunRepository.create(tx, tId, {
+              id: runId,
+              sessionId: sId,
+              threadId: thId,
+              turnId: trnId,
+              storeId: ctx.storeId ?? null,
+              triggeredBy: ctx.userId,
+              traceId: ctx.traceId,
+              idempotencyKey: `${trnId}:fencing:${fencingToken}`,
+              agentCode,
+              thinkingMode: policy.thinkingMode,
+              outputComplianceMode: policy.outputComplianceMode,
+              coalescedMessageCount: Math.max(1, (turn.inputSegmentsJson ?? []).length),
+              maxSteps: policy.maxSteps,
+              maxRunCredits: policy.maxRunCredits,
+            });
+            await agentThreadRepository.updateActiveTurn(tx, tId, thId, trnId);
+            return { agentCode };
+          });
+
+          const segments = turn.inputSegmentsJson ?? [];
+          const userText = segments.map((s) => s.content).filter(Boolean).join('\n');
+          const fileIds = segments.flatMap((s) => s.fileIds ?? []) as FileId[];
+
+          const result = await workerExecutor.executeRun({
+            ctx,
+            sessionId: sId,
+            threadId: thId,
+            turnId: trnId,
+            fencingToken,
+            durableStore,
+            runId,
+            agentCode: meta.agentCode,
+            userText,
+            fileIds,
+            policy,
+            publishToStream: true,
+            skipLockCheck: true,
+            externalAbortSignal: abortController.signal,
+          });
+
+          const targetTurnStatus =
+            result.status === 'COMPLETED' ? 'COMPLETED' : result.status === 'ABORTED' ? 'CANCELLED' : 'FAILED';
+          await withTenantTransaction(dbHandle.db, tId, async (tx) => {
+            await agentTurnRepository.transitionStatusFenced(tx, tId, {
+              turnId: trnId,
+              fencingToken,
+              targetStatus: targetTurnStatus,
+              errorCode: result.errorCode ?? null,
+            });
+            await agentThreadRepository.updateActiveTurn(tx, tId, thId, null);
+          });
+
+          await coordinator.appendStreamEvent({
+            tenantId: tId,
+            runId,
+            event: {
+              event: 'done',
+              data: {
+                runId,
+                sessionId: sId,
+                turnId: trnId,
+                turnEndReason: result.turnEndReason,
+                usagePoints: result.consumedCredits,
+              },
+            },
+          });
+        } finally {
+          pubsubHandle.client.off('message', onCancel);
+          await pubsubHandle.client.unsubscribe(cancelChannel).catch(() => {});
+          if (pollerRunning) void drainTurns();
+        }
+      };
+
+      const drainTurns = async (): Promise<void> => {
+        if (!pollerRunning || pollerDraining) return;
+        pollerDraining = true;
+        try {
+          while (pollerRunning) {
+            const claimed = await withPlatformAdminTransaction(dbHandle.db, (tx) =>
+              agentTurnRepository.claimNextRunnableTurnPlatform(tx, {
+                workerId: `test_poller_${seq}`,
+                leaseTtlMs: 30_000,
+                capabilities: [{ agentCode: '*', minStateSchemaVersion: 1, maxStateSchemaVersion: 1 }],
+              }),
+            );
+            if (claimed.outcome === 'NONE') break;
+            if (claimed.outcome !== 'CLAIMED') continue;
+            const taskP = executeClaimed(claimed.turn).catch((err) => {
+              process.stderr.write(`TEST_WORKER_ERR: ${err instanceof Error ? err.stack : String(err)}\n`);
+            });
+            activeWorkerPromises.add(taskP);
+            void taskP.finally(() => activeWorkerPromises.delete(taskP));
+          }
+        } finally {
+          pollerDraining = false;
+        }
+      };
+
+      const onWake = (channel: string) => {
+        if (channel === wakeChannel && pollerRunning) void drainTurns();
+      };
+      pubsubHandle.client.on('message', onWake);
+      await pubsubHandle.client.subscribe(wakeChannel).catch(() => {});
+      const pollInterval = setInterval(() => {
+        if (pollerRunning) void drainTurns();
+      }, 150);
+      stopTestPoller = async () => {
+        pollerRunning = false;
+        clearInterval(pollInterval);
+        pubsubHandle.client.off('message', onWake);
+        await pubsubHandle.client.unsubscribe(wakeChannel).catch(() => {});
+      };
 
       const smsRes = await app.inject({
         method: 'POST',
@@ -665,6 +691,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
     });
 
     afterAll(async () => {
+      if (stopTestPoller) await stopTestPoller();
       if (activeWorkerPromises.size > 0) {
         await Promise.allSettled([...activeWorkerPromises]);
       }
@@ -677,14 +704,34 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       }
 
       if (app) await app.close();
-      if (workerServer) {
-        workerServer.closeAllConnections();
-        await new Promise<void>((resolve) => workerServer.close(() => resolve()));
-      }
       if (pubsubHandle) await pubsubHandle.close();
       if (redisHandle) await redisHandle.close();
       if (dbHandle) await dbHandle.close();
     });
+
+    async function waitForRunIdByTurn(turnId: AgentTurnId): Promise<AgentRunId> {
+      const row = await pollUntil(
+        async () => {
+          const client = await dbHandle.pool.connect();
+          try {
+            await client.query('BEGIN');
+            await client.query("SELECT set_config('app.current_tenant_id', $1, true)", [tenantId]);
+            const r = await client.query<{ id: string }>(
+              'SELECT id FROM agent_runs WHERE tenant_id = $1 AND turn_id = $2 ORDER BY created_at DESC LIMIT 1',
+              [tenantId, turnId],
+            );
+            await client.query('COMMIT');
+            return r.rows[0]?.id ?? null;
+          } finally {
+            client.release();
+          }
+        },
+        (id) => Boolean(id),
+        5_000,
+      );
+      expect(row).toBeTruthy();
+      return row as AgentRunId;
+    }
 
     it('completes multi-step tool calling, SSE resume, async LLM title upgrade (CR-04), COS reload, 410 expiry, and archive/delete', async () => {
       // 1. 创建默认“新对话”占位标题会话
@@ -709,9 +756,10 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         },
       });
       expect(sendRes.statusCode).toBe(202);
-      const sendBody = sendRes.json() as { data: { mode: string; runId: AgentRunId } };
-      expect(sendBody.data.mode).toBe('DISPATCHED');
-      const runId = sendBody.data.runId;
+      const sendBody = sendRes.json() as { data: { turnId: AgentTurnId; status: string } };
+      expect(sendBody.data.turnId).toBeTruthy();
+      expect(sendBody.data.status).toBe('QUEUED');
+      const runId = await waitForRunIdByTurn(sendBody.data.turnId);
 
       // 3. 订阅真实 HTTP SSE 流
       const streamRes = await readSseStream(`${apiBaseUrl}/api/v1/merchant/agent/runs/${runId}/stream`, ownerCookie);
@@ -741,7 +789,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
             data: {
               title: string;
               titleSource: string;
-              archiveVersion: number;
+              eventCount: number;
               messages: Array<{ role: string; content: string }>;
             };
           };
@@ -750,7 +798,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       );
       expect(upgradedDetail?.data.titleSource).toBe('LLM_GENERATED');
       expect(upgradedDetail?.data.title).toBe('门店获客与合规咨询');
-      expect(upgradedDetail?.data.archiveVersion).toBeGreaterThanOrEqual(1);
+      expect(upgradedDetail?.data.eventCount).toBeGreaterThanOrEqual(1);
       expect(upgradedDetail?.data.messages.some((m) => m.role === 'tool')).toBe(true);
       expect(
         upgradedDetail?.data.messages.some((m) => m.role === 'assistant' && m.content.includes('文案安全可用')),
@@ -800,12 +848,12 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       expect(delRes.statusCode).toBe(200);
     });
 
-    it('handles COALESCE_NEXT zero-404 race (F-02), queued deduplication (F-06), and AGENT_SESSION_QUEUE_FULL 429 (CR-07)', async () => {
+    it('handles workbench QUEUE_INDEPENDENT serial execution and clientRequestId idempotency (963 AC-03)', async () => {
       const createRes = await app.inject({
         method: 'POST',
         url: '/api/v1/merchant/agent/sessions',
         headers: { cookie: ownerCookie },
-        payload: { title: '排队合并测试' },
+        payload: { title: '工作台独立排队测试' },
       });
       const sessionId = (createRes.json() as { data: { id: SessionId } }).data.id;
 
@@ -817,9 +865,9 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         payload: { content: '[SLOW] 第一条消息', idempotencyKey: `coal_1_${seq}` },
       });
       expect(r1.statusCode).toBe(202);
-      const run1 = (r1.json() as { data: { runId: AgentRunId } }).data.runId;
+      const turn1Id = (r1.json() as { data: { turnId: AgentTurnId; status: string } }).data.turnId;
 
-      // 在第 1 条运行期间连续发送 5 条排队消息（其中第 1 条重复重试 2 次 -> F-06 去重仅入队 1 条），第 6 条应报 429 AGENT_SESSION_QUEUE_FULL
+      // 在第 1 条运行期间发送第 2 条消息并重复重放 -> 幂等返回同一 turnId；第 3 条创建独立 QUEUED Turn
       const q1 = await app.inject({
         method: 'POST',
         url: `/api/v1/merchant/agent/sessions/${sessionId}/messages`,
@@ -832,48 +880,37 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         headers: { cookie: ownerCookie },
         payload: { content: '排队消息1', idempotencyKey: `coal_2_${seq}` },
       });
-      expect(q1.statusCode).toBe(202);
-      expect(q1Dup.statusCode).toBe(202);
-      expect((q1.json() as { data: { mode: string; queuePosition: number } }).data).toMatchObject({
-        mode: 'QUEUED',
-        queuePosition: 1,
-      });
-      expect((q1Dup.json() as { data: { queuePosition: number } }).data.queuePosition).toBe(1);
-
-      for (let i = 2; i <= 5; i += 1) {
-        const qi = await app.inject({
-          method: 'POST',
-          url: `/api/v1/merchant/agent/sessions/${sessionId}/messages`,
-          headers: { cookie: ownerCookie },
-          payload: { content: `排队消息${i}`, idempotencyKey: `coal_q_${i}_${seq}` },
-        });
-        expect(qi.statusCode).toBe(202);
-      }
-
-      const qFull = await app.inject({
+      const q2 = await app.inject({
         method: 'POST',
         url: `/api/v1/merchant/agent/sessions/${sessionId}/messages`,
         headers: { cookie: ownerCookie },
-        payload: { content: '超限第6条', idempotencyKey: `coal_q_6_${seq}` },
+        payload: { content: '排队消息2', idempotencyKey: `coal_3_${seq}` },
       });
-      expect(qFull.statusCode).toBe(429);
-      expect((qFull.json() as { error: { code: string } }).error.code).toBe('AGENT_SESSION_QUEUE_FULL');
+      expect(q1.statusCode).toBe(202);
+      expect(q1Dup.statusCode).toBe(202);
+      expect(q2.statusCode).toBe(202);
+      const turn2Id = (q1.json() as { data: { turnId: AgentTurnId; status: string } }).data.turnId;
+      const turn2DupId = (q1Dup.json() as { data: { turnId: AgentTurnId } }).data.turnId;
+      const turn3Id = (q2.json() as { data: { turnId: AgentTurnId; status: string } }).data.turnId;
+      expect(turn2DupId).toBe(turn2Id);
+      expect(turn2Id).not.toBe(turn1Id);
+      expect(turn3Id).not.toBe(turn2Id);
 
-      // 订阅 run1，等待 done 帧携带 nextRunId，立即订阅 nextRunId 验证零 404 竞态
-      const s1 = await readSseStream(`${apiBaseUrl}/api/v1/merchant/agent/runs/${run1}/stream`, ownerCookie);
-      const done1 = s1.frames.find((f) => f.event === 'done');
-      const nextRunId = done1?.data['nextRunId'] as AgentRunId | undefined;
-      expect(nextRunId).toBeTruthy();
-
-      const s2 = await readSseStream(`${apiBaseUrl}/api/v1/merchant/agent/runs/${nextRunId!}/stream`, ownerCookie);
-      expect(s2.status).toBe(200);
-      expect(s2.frames.some((f) => f.event === 'done' && f.data['turnEndReason'] === 'COMPLETED')).toBe(true);
-
-      // 验证 nextRunId 在 PG 中 coalescedMessageCount === 5（重复重试未重复入队）
-      const nextRunRow = await withTenantTransaction(dbHandle.db, tenantId, (tx) =>
-        agentRunRepository.findById(tx, tenantId, nextRunId!),
+      // 等待 3 条 Turn 经 PG queue_order 严格串行全部跑完
+      const finalTurn3 = await pollUntil(
+        () => withTenantTransaction(dbHandle.db, tenantId, (tx) => agentTurnRepository.findById(tx, tenantId, turn3Id)),
+        (row) => row !== null && row.status === 'COMPLETED',
+        5_000,
       );
-      expect(nextRunRow?.coalescedMessageCount).toBe(5);
+      expect(finalTurn3?.status).toBe('COMPLETED');
+      const finalTurn1 = await withTenantTransaction(dbHandle.db, tenantId, (tx) =>
+        agentTurnRepository.findById(tx, tenantId, turn1Id),
+      );
+      const finalTurn2 = await withTenantTransaction(dbHandle.db, tenantId, (tx) =>
+        agentTurnRepository.findById(tx, tenantId, turn2Id),
+      );
+      expect(finalTurn1?.status).toBe('COMPLETED');
+      expect(finalTurn2?.status).toBe('COMPLETED');
     });
 
     it('separates unexpected SSE disconnect (clientDisconnected=true, COMPLETED) from live POST /cancel (USER_ABORTED + abortTiming) (CR-02)', async () => {
@@ -893,7 +930,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         payload: { content: '[SLOW] 断连测试消息', idempotencyKey: `disc_1_${seq}` },
       });
       expect(r1.statusCode).toBe(202);
-      const run1 = (r1.json() as { data: { runId: AgentRunId } }).data.runId;
+      const run1 = await waitForRunIdByTurn((r1.json() as { data: { turnId: AgentTurnId } }).data.turnId);
 
       const ac = new AbortController();
       setTimeout(() => ac.abort(), 80);
@@ -926,7 +963,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         payload: { content: '[SLOW] 运行中主动取消测试', idempotencyKey: `abort_live_${seq}` },
       });
       expect(r2.statusCode).toBe(202);
-      const run2 = (r2.json() as { data: { runId: AgentRunId } }).data.runId;
+      const run2 = await waitForRunIdByTurn((r2.json() as { data: { turnId: AgentTurnId } }).data.turnId);
 
       await new Promise((r) => setTimeout(r, 100));
       const cancelLive = await app.inject({
@@ -1157,7 +1194,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         payload: { content: '[SLOW] 占用唯一并发槽', idempotencyKey: `conc_1_${seq}` },
       });
       expect(c1.statusCode).toBe(202);
-      const c1RunId = (c1.json() as { data: { runId: AgentRunId } }).data.runId;
+      const c1TurnId = (c1.json() as { data: { turnId: AgentTurnId } }).data.turnId;
 
       const c2 = await app.inject({
         method: 'POST',
@@ -1173,8 +1210,9 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
 
       // 等待 c1 跑完释放并发槽
       await pollUntil(
-        () => withTenantTransaction(dbHandle.db, tenantId, (tx) => agentRunRepository.findById(tx, tenantId, c1RunId)),
-        (row) => row !== null && row.status !== 'RUNNING',
+        () => withTenantTransaction(dbHandle.db, tenantId, (tx) => agentTurnRepository.findById(tx, tenantId, c1TurnId)),
+        (row) => row !== null && row.status !== 'QUEUED' && row.status !== 'RUNNING',
+        5_000,
       );
 
       // 4. H-08 & H-12 端到端回归：activeRunId、archive/unarchive 幂等、keyword 通配符转义与非老板 PATCH 升权 403
@@ -1249,7 +1287,8 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         payload: { content: '[SLOW] 验证活跃任务指针', idempotencyKey: `active_run_ptr_${seq}` },
       });
       expect(slowSend.statusCode).toBe(202);
-      const slowRunId = (slowSend.json() as { data: { runId: AgentRunId } }).data.runId;
+      const slowTurnId = (slowSend.json() as { data: { turnId: AgentTurnId } }).data.turnId;
+      const slowRunId = await waitForRunIdByTurn(slowTurnId);
 
       const detailDuringRun = await app.inject({
         method: 'GET',

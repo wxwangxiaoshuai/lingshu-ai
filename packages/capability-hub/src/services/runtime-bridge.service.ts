@@ -53,6 +53,7 @@ export interface DynamicResolvedToolSpec {
   readonly rawJsonSchema: Record<string, unknown>;
   readonly hitlLevel: HitlLevel;
   readonly isWriteExternal: boolean;
+  readonly recoveryPolicy?: 'SAFE_RETRY' | 'IDEMPOTENT_REPLAY' | 'VERIFY_BEFORE_RETRY' | 'MANUAL_RECONCILE';
   readonly delegatable: boolean;
   readonly connectorId: string;
   readonly rawToolName: string;
@@ -214,6 +215,7 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
       rawJsonSchema: normalizedSchema,
       hitlLevel: effectiveGov.hitlLevel,
       isWriteExternal: effectiveGov.isWriteExternal,
+      recoveryPolicy: effectiveGov.isWriteExternal ? 'MANUAL_RECONCILE' : 'SAFE_RETRY',
       // BR-03：USER_PERSONAL 工具强制禁止他人代批
       delegatable: row.authScope !== 'USER_PERSONAL',
       connectorId: row.id,

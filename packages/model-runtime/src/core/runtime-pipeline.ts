@@ -68,16 +68,18 @@ interface ActiveHoldState {
   readonly freeOnFailure: boolean;
 }
 
-/** 异步非阻塞写入脱敏观测日志（BR-08：DB 抖动绝不反向影响主推理） */
-export function recordObservationSafely(
+/** 容错写入模型调用观测日志（返回 Promise 供关键流式路径 await 落盘，DB 抖动绝不反向影响主推理） */
+export async function recordObservationSafely(
   db: LingShuDb,
   record: Parameters<typeof modelInvocationLogRepository.insert>[1],
-): void {
-  void withPlatformAdminTransaction(db, async (tx) => {
-    await modelInvocationLogRepository.insert(tx, record);
-  }).catch((err) => {
+): Promise<void> {
+  try {
+    await withPlatformAdminTransaction(db, async (tx) => {
+      await modelInvocationLogRepository.insert(tx, record);
+    });
+  } catch (err) {
     logger.warn({ traceId: record.traceId, invocationId: record.id, err }, '写入模型调用观测日志失败（已降级忽略）');
-  });
+  }
 }
 
 async function settlePlatformCostOnly(
@@ -305,7 +307,8 @@ export async function executeSyncWithGovernance<T>(
   let lastErrorCode: string | null = null;
   let finalStatus: ModelInvocationStatus = 'FAILED';
   const attempts: ModelAttemptTrace[] = [];
-  const redactedReq = redactPayload(params.messages);
+  const plainReqJson = { messages: params.messages, ...(params.tools ? { tools: params.tools } : {}) };
+  const redactedReq = JSON.stringify(plainReqJson);
 
   try {
     if (params.guardMode !== 'bypass_for_compliance' && deps.inputGuard) {
@@ -508,7 +511,11 @@ export async function executeSyncWithGovernance<T>(
           jsonRepairLevel: outcome.jsonRepairLevel ?? null,
           jevCalibrated: outcome.jevCalibrated ?? null,
           redactedRequestBody: redactedReq,
-          redactedResponseBody: redactPayload(outcome.responseSummary),
+          redactedResponseBody: outcome.responseSummary,
+          requestPayloadJson: plainReqJson as unknown as Record<string, unknown>,
+          responsePayloadJson: (typeof outcome.data === 'object' && outcome.data !== null
+            ? outcome.data
+            : { text: outcome.responseSummary }) as Record<string, unknown>,
         });
 
         return {

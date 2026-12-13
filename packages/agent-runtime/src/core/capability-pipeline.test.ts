@@ -46,6 +46,7 @@ function makeDynamicPaidL2Tool(execFn: (args: Record<string, unknown>) => Promis
     },
     hitlLevel: 'L2_INLINE_CONFIRM',
     isWriteExternal: true,
+    recoveryPolicy: 'MANUAL_RECONCILE',
     delegatable: false,
     connectorId: 'conn_crm01',
     rawToolName: 'create_order',

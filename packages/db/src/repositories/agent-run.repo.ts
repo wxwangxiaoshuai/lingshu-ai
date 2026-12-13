@@ -1,11 +1,13 @@
-import { and, asc, desc, eq, lt } from 'drizzle-orm';
+import { and, asc, desc, eq, lt, sql } from 'drizzle-orm';
 import type {
   AgentAbortTiming,
   AgentOutputComplianceMode,
   AgentRunId,
   AgentRunStatus,
   AgentThinkingMode,
+  AgentThreadId,
   AgentTurnEndReason,
+  AgentTurnId,
   ConnectorAuthRequestId,
   HitlApprovalId,
   SessionId,
@@ -23,6 +25,8 @@ export type AgentRunRow = typeof agentRuns.$inferSelect;
 export interface CreateAgentRunInput {
   readonly id: AgentRunId;
   readonly sessionId: SessionId;
+  readonly threadId: AgentThreadId;
+  readonly turnId: AgentTurnId;
   readonly storeId?: StoreId | null;
   readonly triggeredBy: UserId;
   readonly traceId: TraceId;
@@ -72,6 +76,8 @@ export const agentRunRepository = {
         id: input.id,
         tenantId,
         sessionId: input.sessionId,
+        threadId: input.threadId,
+        turnId: input.turnId,
         storeId: input.storeId ?? null,
         triggeredBy: input.triggeredBy,
         traceId: input.traceId,
@@ -214,8 +220,11 @@ export const agentRunRepository = {
       .limit(Math.max(1, Math.min(200, limit)));
   },
 
-  /** 平台守护任务（H-05）：跨租户查询超时仍处于 RUNNING 的僵尸 Run 候选 */
-  async findStaleRunningRunsPlatform(
+  /**
+   * 平台守护任务（CHG-03）：仅查询孤立 RUNNING Run 观测记录（对应 Turn 已非 RUNNING 或已有更新的接管 Run 存在），
+   * 绝不干扰可被兼容 Worker 接管的过期 Turn。
+   */
+  async findOrphanRunningRunsPlatform(
     tx: PlatformTx,
     staleBefore: Date,
     limit = 100,
@@ -223,13 +232,33 @@ export const agentRunRepository = {
     return tx
       .select()
       .from(agentRuns)
-      .where(and(eq(agentRuns.status, 'RUNNING'), lt(agentRuns.startedAt, staleBefore)))
+      .where(
+        and(
+          eq(agentRuns.status, 'RUNNING'),
+          lt(agentRuns.startedAt, staleBefore),
+          sql`(
+            NOT EXISTS (
+              SELECT 1 FROM agent_turns t
+              WHERE t.tenant_id = ${agentRuns.tenantId}
+                AND t.id = ${agentRuns.turnId}
+                AND t.status = 'RUNNING'
+            )
+            OR EXISTS (
+              SELECT 1 FROM agent_runs newer
+              WHERE newer.tenant_id = ${agentRuns.tenantId}
+                AND newer.turn_id = ${agentRuns.turnId}
+                AND newer.id <> ${agentRuns.id}
+                AND newer.created_at > ${agentRuns.createdAt}
+            )
+          )`,
+        ),
+      )
       .orderBy(asc(agentRuns.startedAt))
       .limit(Math.max(1, Math.min(500, limit)));
   },
 
-  /** 平台守护任务（H-05）：仅当记录仍为 RUNNING 时收敛为 FAILED（AGENT_WORKER_CRASHED） */
-  async markZombieRunFailedPlatform(
+  /** 平台守护任务（CHG-03）：将孤立 RUNNING 观测 Run 收口为 ABORTED（AGENT_WORKER_CRASHED） */
+  async markOrphanRunAbortedPlatform(
     tx: PlatformTx,
     runId: AgentRunId,
     finishedAt: Date = new Date(),
@@ -237,7 +266,7 @@ export const agentRunRepository = {
     const rows = await tx
       .update(agentRuns)
       .set({
-        status: 'FAILED',
+        status: 'ABORTED',
         turnEndReason: 'INTERNAL_ERROR',
         errorCode: 'AGENT_WORKER_CRASHED',
         finishedAt,

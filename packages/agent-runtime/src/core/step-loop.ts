@@ -1,5 +1,6 @@
 import {
   AppError,
+  IdFactory,
   type AgentAbortTiming,
   type AgentTurnEndReason,
   type FileId,
@@ -9,7 +10,7 @@ import { resolveScopeAbortReason } from './engine-helpers.js';
 import type { CapabilityProviderPort } from '../ports/extension-ports.js';
 import type { HarnessGuardTracker } from './guard.js';
 import type { AgentPluginPipeline, RunPluginContext } from './plugin.js';
-import { executeToolCallsBatch } from './step-loop-tools.js';
+import { executeToolCallsBatch, type DurableStepContext } from './step-loop-tools.js';
 import type { CoreToolPlane } from './tool-plane.js';
 import type {
   ArchiveStorePort,
@@ -36,6 +37,8 @@ export interface StepLoopCounters {
   appError?: AppError;
   hitlApprovalId?: string;
   authRequestId?: string;
+  /** 本轮写入 PG agent_events 的 assistant/message 事件序号列表（用于终态回填 usagePoints / BUFFER_BEFORE_SEND 审改） */
+  assistantEventSeqs?: number[];
 }
 
 export interface RunStepLoopDeps {
@@ -51,6 +54,14 @@ export interface RunStepLoopDeps {
   readonly inheritedEventCount: number;
   readonly startedAtMs: number;
   readonly counters: StepLoopCounters;
+  readonly durableCtx?: DurableStepContext;
+  /** 崩溃恢复续跑起点（默认 1） */
+  readonly initialStepSeqOffset?: number;
+  /** 步骤 4.5 尾部未完成工具补齐 */
+  readonly pendingToolCallsOnStart?: {
+    readonly stepSeq: number;
+    readonly toolCalls: readonly CoreToolCall[];
+  };
   readonly pushEvent: (
     type: LingshuSessionEvent['type'],
     data: Record<string, unknown>,
@@ -74,8 +85,30 @@ export async function executeAgentStepLoop(deps: RunStepLoopDeps): Promise<{
   readonly turnEndReason: AgentTurnEndReason;
   readonly abortTiming: AgentAbortTiming | null;
 }> {
-  const { pluginCtx, plugins, guard, counters } = deps;
+  const { pluginCtx, plugins, guard, counters, durableCtx } = deps;
   const { scope, input, sink } = pluginCtx;
+  const stepSeqOffset = Math.max(0, (deps.initialStepSeqOffset ?? 1) - 1);
+
+  // 步骤 4.5 崩溃恢复补齐：若上一推理步已有已落盘 assistant/message 但剩余 toolCalls 未执行，先补齐再推进下一步
+  if (deps.pendingToolCallsOnStart && deps.pendingToolCallsOnStart.toolCalls.length > 0) {
+    guard.enterToolPhase();
+    const pendingRes = await executeToolCallsBatch({
+      pluginCtx,
+      plugins,
+      guard,
+      toolPlane: deps.toolPlane,
+      capabilityProvider: deps.capabilityProvider,
+      counters,
+      toolCalls: deps.pendingToolCallsOnStart.toolCalls,
+      stepSeq: deps.pendingToolCallsOnStart.stepSeq,
+      durableCtx,
+      pushEvent: deps.pushEvent,
+    });
+    if (pendingRes.circuitBroken) {
+      return { turnEndReason: pendingRes.circuitBroken, abortTiming: pendingRes.abortTiming };
+    }
+    guard.enterStreamingPhase();
+  }
 
   while (true) {
     if (scope.signal.aborted) return recordAbort(deps);
@@ -83,13 +116,44 @@ export async function executeAgentStepLoop(deps: RunStepLoopDeps): Promise<{
     const preStepStop = guard.checkBeforeStep();
     if (preStepStop) return { turnEndReason: preStepStop, abortTiming: null };
     const currentStep = guard.summary().stepCount;
+    const durableStepSeq = stepSeqOffset + currentStep;
 
     const pluginStepStop = await plugins.runBeforeStep(pluginCtx, currentStep);
     if (pluginStepStop) return { turnEndReason: pluginStepStop, abortTiming: null };
 
     if (counters.firstStepMs === null) counters.firstStepMs = Date.now() - deps.startedAtMs;
     await sink.emitStepUpdate({ step: `step_${currentStep}`, status: 'running', summary: '正在思考与规划' });
-    deps.pushEvent('step/start', { step: currentStep });
+    deps.pushEvent('step/start', { step: durableStepSeq });
+
+    // FR-05：LLM 幂等键升级为 turnId 级；若为崩溃重算则追加 :r{retryCount} 防撞唯一键
+    const llmIdempotencyKey = durableCtx
+      ? durableCtx.retryCount > 0
+        ? `turn:${durableCtx.turnId}:llm:step:${durableStepSeq}:r${durableCtx.retryCount}`
+        : `turn:${durableCtx.turnId}:llm:step:${durableStepSeq}`
+      : `${input.runId}:step:${currentStep}`;
+    const llmLedgerEntryId = durableCtx ? IdFactory.agentLedgerEntry() : undefined;
+
+    if (durableCtx && llmLedgerEntryId) {
+      await durableCtx.durableStore.commitMilestone(scope.tenantContext, {
+        sessionId: input.sessionId,
+        threadId: durableCtx.threadId,
+        turnId: durableCtx.turnId,
+        runId: input.runId,
+        fencingToken: durableCtx.fencingToken,
+        events: [],
+        ledgerMutations: [
+          {
+            entryId: llmLedgerEntryId,
+            create: {
+              stepSeq: durableStepSeq,
+              entryKind: 'LLM_STEP',
+              idempotencyKey: llmIdempotencyKey,
+              status: 'DISPATCHED',
+            },
+          },
+        ],
+      });
+    }
 
     let stepThinking = '';
     const stepToolCalls: CoreToolCall[] = [];
@@ -97,7 +161,7 @@ export async function executeAgentStepLoop(deps: RunStepLoopDeps): Promise<{
     try {
       const stream = deps.llmPort.stream(scope.tenantContext, {
         profileKey: pluginCtx.modelProfileKey,
-        idempotencyKey: `${input.runId}:step:${currentStep}`,
+        idempotencyKey: llmIdempotencyKey,
         messages: pluginCtx.loopMessages,
         tools: pluginCtx.availableTools,
         ...(scope.policy.thinkingMode === 'DEEP' ? { reasoningEffort: 'high' as const } : {}),
@@ -153,16 +217,42 @@ export async function executeAgentStepLoop(deps: RunStepLoopDeps): Promise<{
     }
 
     const stepSnapshot = await deps.outputPipeline.drainStepSnapshot();
-    deps.pushEvent(
-      'assistant/message',
-      {
-        text: stepSnapshot.plainText,
-        ...(stepSnapshot.a2uiSurfaces.length > 0 ? { a2uiSurfaces: stepSnapshot.a2uiSurfaces } : {}),
-        ...(stepThinking ? { thinking: stepThinking } : {}),
-        ...(stepToolCalls.length > 0 ? { toolCalls: stepToolCalls } : {}),
-      },
-      { surfaceOp: 'append' },
-    );
+    const assistantPayload: Record<string, unknown> = {
+      text: stepSnapshot.plainText,
+      ...(stepSnapshot.a2uiSurfaces.length > 0 ? { a2uiSurfaces: stepSnapshot.a2uiSurfaces } : {}),
+      ...(stepThinking ? { thinking: stepThinking } : {}),
+      ...(stepToolCalls.length > 0 ? { toolCalls: stepToolCalls } : {}),
+    };
+    deps.pushEvent('assistant/message', assistantPayload, { surfaceOp: 'append' });
+
+    if (durableCtx && llmLedgerEntryId) {
+      const commitRes = await durableCtx.durableStore.commitMilestone(scope.tenantContext, {
+        sessionId: input.sessionId,
+        threadId: durableCtx.threadId,
+        turnId: durableCtx.turnId,
+        runId: input.runId,
+        fencingToken: durableCtx.fencingToken,
+        events: [{ type: 'assistant/message', payload: assistantPayload, surfaceOp: 'append' }],
+        ledgerMutations: [
+          {
+            entryId: llmLedgerEntryId,
+            status: 'COMPLETED',
+            resultJson: {
+              text: stepSnapshot.plainText,
+              ...(stepThinking ? { reasoningText: stepThinking } : {}),
+              ...(stepToolCalls.length > 0 ? { toolCalls: stepToolCalls } : {}),
+            },
+            bindAppliedToEventIndex: 0,
+          },
+        ],
+      });
+      const seq = commitRes.assignedSeqs[0];
+      if (seq !== undefined) {
+        if (!counters.assistantEventSeqs) counters.assistantEventSeqs = [];
+        counters.assistantEventSeqs.push(seq);
+      }
+    }
+
     pluginCtx.loopMessages.push({
       role: 'assistant',
       content: stepSnapshot.plainText,
@@ -170,7 +260,7 @@ export async function executeAgentStepLoop(deps: RunStepLoopDeps): Promise<{
     });
 
     if (stepToolCalls.length === 0) {
-      deps.pushEvent('step/end', { step: currentStep, toolCount: 0 });
+      deps.pushEvent('step/end', { step: durableStepSeq, toolCount: 0 });
       await sink.emitStepUpdate({ step: `step_${currentStep}`, status: 'done' });
       await plugins.runAfterStep(pluginCtx, currentStep);
       return { turnEndReason: 'COMPLETED', abortTiming: null };
@@ -185,6 +275,8 @@ export async function executeAgentStepLoop(deps: RunStepLoopDeps): Promise<{
       capabilityProvider: deps.capabilityProvider,
       counters,
       toolCalls: stepToolCalls,
+      stepSeq: durableStepSeq,
+      durableCtx,
       pushEvent: deps.pushEvent,
     });
 

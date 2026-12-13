@@ -15,6 +15,8 @@ import {
 import {
   agentRunRepository,
   agentSessionRepository,
+  agentThreadRepository,
+  agentTurnRepository,
   createDbPool,
   seedOfficialAgentPresets,
   withTenantTransaction,
@@ -33,13 +35,15 @@ import {
   createDbTempHireGateAdapter,
   createDualChannelOutputPipeline,
   createModelRuntimeLlmAdapter,
+  createPgDurableStore,
   createPgTenantProfileAdapter,
+  createPgReadOnlyArchiveStore,
   createRedisAgentCoordinator,
-  createSessionPgCosStore,
   createSessionReplayQueryAdapter,
   createToolPlane,
   executeForkSandboxRun,
   resolveEffectiveSkills,
+  type DurableCommitPort,
   type ToolSpec,
 } from '@lingshu/agent-runtime';
 import type { ChatStreamChunk, ChatStreamRequest, ModelRuntimeClient } from '@lingshu/model-runtime';
@@ -64,7 +68,7 @@ import { createAgentOpsService } from '../src/modules/agent/agent-ops.service.js
 import { createAgentPresetService } from '../src/modules/agent/agent-preset.service.js';
 import { createAgentSkillService } from '../src/modules/agent/agent-skill.service.js';
 import { createMerchantAgentService } from '../src/modules/agent/agent.service.js';
-import type { AgentWorkerClient, AgentWorkerDispatchRequest } from '../src/modules/agent/agent-worker.client.js';
+import type { AgentWorkerClient } from '../src/modules/agent/agent-worker.client.js';
 
 const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
 const testRedisUrl = process.env.TEST_REDIS_URL ?? process.env.REDIS_URL;
@@ -131,7 +135,8 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
   let merchantAgentService: ReturnType<typeof createMerchantAgentService>;
   let executor: ReturnType<typeof createAgentRunExecutor>;
   let replayQuery: ReturnType<typeof createSessionReplayQueryAdapter>;
-  let dispatchedRequests: AgentWorkerDispatchRequest[];
+  let durableStore: DurableCommitPort;
+  let dispatchedRequests: Array<{ readonly resumeContext?: { readonly approvalId?: string } }>;
   let executedExternalCalls: Array<{ toolName: string; args: unknown; actorId: string }>;
   let llmScenario: 'L1_AND_L2_CONCURRENT' | 'RESUME_FINISH' | 'SLOW_FOR_KILL' | 'FORK_WRITE_TOOL';
 
@@ -152,6 +157,7 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
     const fileStore = createPgFileStore(dbHandle.db);
     const fileService = createFileService({ fileStore, policyRegistry: filePolicyRegistry, storageRegistry, logger });
     const fileQueryPort = createFileQueryPort({ fileStore, storageRegistry });
+    durableStore = createPgDurableStore({ db: dbHandle.db, fileService, fileQueryPort, logger });
 
     // 真实 980 合规服务（含违禁词 "绝对第一" 用于 AC-02 改稿二次复检测试）
     const complianceGuard = createComplianceGuardService({
@@ -246,6 +252,7 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
         delegatable: true,
         complianceChannel: 'XIAOHONGSHU',
         isWriteExternal: true,
+        recoveryPolicy: 'MANUAL_RECONCILE',
         async execute(ctx, args) {
           executedExternalCalls.push({ toolName: 'mock_publish_note', args, actorId: ctx.userId });
           return { ok: true, noteId: 'xhs_note_001', title: args.title };
@@ -260,6 +267,7 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
         actionType: 'outbound.batch_call',
         delegatable: true,
         isWriteExternal: true,
+        recoveryPolicy: 'MANUAL_RECONCILE',
         async execute(ctx, args) {
           executedExternalCalls.push({ toolName: 'mock_batch_outbound', args, actorId: ctx.userId });
           return { ok: true, batch: args.batchName };
@@ -338,7 +346,7 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
     const memorySlot = createDbMemorySlotAdapter({ db: dbHandle.db });
     const hitlGate = createDbHitlGateAdapter({ db: dbHandle.db, toolGovernanceRegistry: governanceRegistry });
     const tempHireGate = createDbTempHireGateAdapter({ db: dbHandle.db });
-    const sessionStore = createSessionPgCosStore({ db: dbHandle.db, fileService, fileQueryPort, coordinator, logger });
+    const sessionStore = createPgReadOnlyArchiveStore({ db: dbHandle.db, fileQueryPort });
 
     const toolPlane = createToolPlane({
       tools: [
@@ -372,9 +380,6 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
     const llmPort = createModelRuntimeLlmAdapter(mockModelRuntime);
 
     const inProcessWorkerClient: AgentWorkerClient = {
-      async dispatchRun(req) {
-        dispatchedRequests.push(req);
-      },
       async forkSandbox(req) {
         return executeForkSandboxRun(
           {
@@ -449,7 +454,12 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
         await client.query('BEGIN');
         await client.query(`SELECT set_config('app.is_platform_admin', 'true', true)`);
         await client.query('DELETE FROM hitl_approvals WHERE tenant_id = $1', [tenantId]);
+        await client.query('DELETE FROM agent_thread_states WHERE tenant_id = $1', [tenantId]);
+        await client.query('DELETE FROM agent_ledger_entries WHERE tenant_id = $1', [tenantId]);
+        await client.query('DELETE FROM agent_events WHERE tenant_id = $1', [tenantId]);
         await client.query('DELETE FROM agent_runs WHERE tenant_id = $1', [tenantId]);
+        await client.query('DELETE FROM agent_turns WHERE tenant_id = $1', [tenantId]);
+        await client.query('DELETE FROM agent_threads WHERE tenant_id = $1', [tenantId]);
         await client.query('DELETE FROM agent_sessions WHERE tenant_id = $1', [tenantId]);
         await client.query('DELETE FROM tenant_agent_memories WHERE tenant_id = $1', [tenantId]);
         await client.query('DELETE FROM agent_skills WHERE tenant_id = $1', [tenantId]);
@@ -473,9 +483,6 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
       RedisKeys.agentCircuitBreakerPreset(customAgentCode),
       RedisKeys.agentPresetVersionCache(customAgentCode),
     ];
-    for (const sid of createdSessionIds) {
-      keysToDel.push(RedisKeys.agentSessionActive(tenantId, sid), RedisKeys.agentSessionQueue(tenantId, sid));
-    }
     for (const rid of createdRunIds) {
       keysToDel.push(
         RedisKeys.agentRunStream(tenantId, rid),
@@ -504,7 +511,7 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
     const runId = IdFactory.agentRun();
     createdRunIds.push(runId);
 
-    await withTenantTransaction(dbHandle.db, tenantId, async (tx) => {
+    const { threadId, turnId } = await withTenantTransaction(dbHandle.db, tenantId, async (tx) => {
       await agentSessionRepository.create(tx, tenantId, {
         id: sessionId,
         storeId: storeAId,
@@ -514,9 +521,27 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
         title: 'HITL 测试会话',
         visibilityScope: 'STORE_SHARED',
       });
+      const thread = await agentThreadRepository.lockOrCreatePrimaryForUpdate(tx, tenantId, {
+        sessionId,
+        agentCode: customAgentCode,
+        presetVersion: 1,
+      });
+      const receipt = await agentTurnRepository.intakeMessage(tx, tenantId, {
+        sessionId,
+        thread,
+        triggeredBy: operatorUserId,
+        actorRole: 'store_operator',
+        storeId: storeAId,
+        traceId: operatorCtx.traceId,
+        clientRequestId: `req_hitl_${runId}`,
+        content: '帮我查数据并发布春日笔记',
+        fileIds: [],
+      });
       await agentRunRepository.create(tx, tenantId, {
         id: runId,
         sessionId,
+        threadId: receipt.threadId,
+        turnId: receipt.turnId,
         storeId: storeAId,
         triggeredBy: operatorUserId,
         traceId: operatorCtx.traceId,
@@ -528,6 +553,7 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
         maxSteps: 6,
         maxRunCredits: 100,
       });
+      return { threadId: receipt.threadId, turnId: receipt.turnId };
     });
 
     // 2. store_operator（无 content.publish 权限）触发并发 [L1, L2(可代批), L1]
@@ -535,6 +561,10 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
     const suspendRes = await executor.executeRun({
       ctx: operatorCtx,
       sessionId,
+      threadId,
+      turnId,
+      fencingToken: 0,
+      durableStore,
       runId,
       agentCode: customAgentCode,
       presetVersion: 1,
@@ -580,27 +610,31 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
     expect(decided.approval.status).toBe('APPROVED_WITH_EDITS');
     expect(decided.approval.decidedBy).toBe(ownerUserId);
     expect(decided.approval.editDistanceBps).toBeGreaterThan(0);
-    expect(decided.resume.mode).toBe('DISPATCHED');
+    expect(decided.resume.mode).toBe('QUEUED');
 
-    // 6. 模拟无状态 Worker B 接收 Resume 载荷执行：验证审批人权限背书执行工具且续跑不报空 user 错误
-    const resumeReq = dispatchedRequests.find((r) => r.resumeContext?.approvalId === approvalId);
-    expect(resumeReq).toBeTruthy();
-    createdRunIds.push(resumeReq!.runId);
+    // 6. 模拟无状态 Worker B 从 PG agent_turns 取回 Resume 载荷执行
+    const resumeTurnId = decided.resume.mode === 'QUEUED' ? decided.resume.turnId : undefined;
+    expect(resumeTurnId).toBeTruthy();
+    const resumeTurn = await withTenantTransaction(dbHandle.db, tenantId, (tx) =>
+      agentTurnRepository.findById(tx, tenantId, resumeTurnId as never),
+    );
+    const resumeContext = (resumeTurn?.resumePayloadJson as { resumeContext?: unknown } | null)?.resumeContext;
+    expect(resumeContext).toBeTruthy();
+    const resumeRunId = IdFactory.agentRun();
+    createdRunIds.push(resumeRunId);
     llmScenario = 'RESUME_FINISH';
     const resumeResult = await executor.executeRun({
-      ctx: {
-        traceId: resumeReq!.traceId,
-        tenantId: resumeReq!.tenantId,
-        storeId: resumeReq!.storeId,
-        userId: resumeReq!.userId,
-        role: resumeReq!.role,
-      },
+      ctx: ownerCtx,
       sessionId,
-      runId: resumeReq!.runId,
+      threadId: resumeTurn!.threadId as never,
+      turnId: resumeTurn!.id as never,
+      fencingToken: Number(resumeTurn!.leaseFencingToken),
+      durableStore,
+      runId: resumeRunId,
       agentCode: customAgentCode,
       presetVersion: 1,
       userText: '',
-      resumeContext: resumeReq!.resumeContext,
+      resumeContext: resumeContext as never,
       skipLockCheck: true,
       publishToStream: false,
     });
@@ -653,6 +687,8 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
       agentRunRepository.create(tx, tenantId, {
         id: thRunId,
         sessionId: liteSession.id,
+        threadId: IdFactory.agentThread(),
+        turnId: IdFactory.agentTurn(),
         storeId: storeAId,
         triggeredBy: ownerUserId,
         traceId: ownerCtx.traceId,
@@ -784,8 +820,8 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
     expect(forkRes.finalText).not.toContain('13988887777');
     expect(executedExternalCalls.length).toBe(callsBeforeFork);
     const afterSnap = await replayQuery.getRawSnapshot(tenantId, targetSessionId);
-    expect(afterSnap.session.archiveVersion).toBe(beforeSnap.session.archiveVersion);
-    expect(afterSnap.session.archiveFileId).toBe(beforeSnap.session.archiveFileId);
+    expect(afterSnap.session.lastEventSeq).toBe(beforeSnap.session.lastEventSeq);
+    expect(afterSnap.session.coldArchiveFileId).toBe(beforeSnap.session.coldArchiveFileId);
 
     // 3. 4 维观测聚合（合法时间窗返回 summary + series；>30 天窗返 422）
     const now = new Date();
@@ -814,6 +850,8 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
       agentRunRepository.create(tx, tenantId, {
         id: killRunId,
         sessionId: targetSessionId,
+        threadId: IdFactory.agentThread(),
+        turnId: IdFactory.agentTurn(),
         storeId: storeAId,
         triggeredBy: ownerUserId,
         traceId: ownerCtx.traceId,

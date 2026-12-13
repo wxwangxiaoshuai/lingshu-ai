@@ -1,27 +1,34 @@
 import {
   agentRunRepository,
   agentSessionRepository,
+  agentThreadRepository,
+  agentTurnRepository,
   withTenantTransaction,
   type LingShuDb,
 } from '@lingshu/db';
 import {
+  AGENT_DURABLE_INVARIANTS,
   AGENT_KERNEL_INVARIANTS,
   AppError,
   IdFactory,
   resolveHarnessRunPolicy,
+  type AgentThreadId,
+  type AgentTurnId,
   type HarnessRunPolicyInput,
 } from '@lingshu/shared';
 import type { RedisAgentCoordinator } from '../coordination/redis-coordinator.js';
+import type { DurableCommitPort } from '../core/durable-types.js';
 import type { ExecuteAgentRunInput, ExecuteAgentRunResult } from '../core/types.js';
 import type { AgentSessionLauncherPort } from '../ports/extension-ports.js';
 import { buildImmediateSessionTitle } from './async-title.js';
 
 /**
- * H-14 升级版无头后台唤醒适配器（支持自定义 idempotencyKey / seedEvents / publishToStream）
+ * 无头后台唤醒适配器（P2-1：升级为 PG Thread + Turn 受理 + Wake 信号，零 Redis 会话写锁）
  */
 export function createHeadlessLauncher(deps: {
   readonly db: LingShuDb;
   readonly coordinator: RedisAgentCoordinator;
+  readonly durableStore?: DurableCommitPort;
   readonly executeRun: (input: ExecuteAgentRunInput) => Promise<ExecuteAgentRunResult>;
 }): AgentSessionLauncherPort {
   return {
@@ -39,29 +46,6 @@ export function createHeadlessLauncher(deps: {
       const runId = IdFactory.agentRun();
       const idempotencyKey = input.idempotencyKey ?? `headless:${runId}`;
 
-      const acquireRes = await deps.coordinator.acquireOrEnqueue({
-        tenantId: input.ctx.tenantId,
-        sessionId,
-        candidateRunId: runId,
-        policy: 'REJECT',
-        payload: {
-          idempotencyKey,
-          triggeredBy: input.ctx.userId,
-          traceId: input.ctx.traceId,
-          content: input.userMessage,
-          fileIds: input.fileIds ?? [],
-          thinkingMode: policy.thinkingMode,
-          enqueuedAtIso: new Date().toISOString(),
-        },
-      });
-      if (acquireRes.outcome !== 'DISPATCH') {
-        throw AppError.of({
-          code: 'AGENT_SESSION_BUSY',
-          httpStatus: 409,
-          message: '目标会话当前有运行中的任务，无法发起无头唤醒',
-        });
-      }
-
       const concLimit =
         input.ctx.entitlements?.cloudConcurrencyLimit ?? AGENT_KERNEL_INVARIANTS.DEFAULT_CONCURRENCY_FALLBACK;
       const slotAcquired = await deps.coordinator.acquireConcurrencySlot({
@@ -70,15 +54,6 @@ export function createHeadlessLauncher(deps: {
         limit: concLimit,
       });
       if (!slotAcquired) {
-        await deps.coordinator
-          .finishOrDequeue({
-            tenantId: input.ctx.tenantId,
-            sessionId,
-            currentRunId: runId,
-            nextRunId: IdFactory.agentRun(),
-            skipDequeue: true,
-          })
-          .catch(() => {});
         throw AppError.of({
           code: 'AGENT_CONCURRENCY_LIMITED',
           httpStatus: 429,
@@ -89,9 +64,9 @@ export function createHeadlessLauncher(deps: {
       }
 
       try {
-        if (!input.sessionId) {
-          await withTenantTransaction(deps.db, input.ctx.tenantId, (tx) =>
-            agentSessionRepository.create(tx, input.ctx.tenantId, {
+        const { threadId, turnId, fencingToken } = await withTenantTransaction(deps.db, input.ctx.tenantId, async (tx) => {
+          if (!input.sessionId) {
+            await agentSessionRepository.create(tx, input.ctx.tenantId, {
               id: sessionId,
               storeId: input.ctx.storeId ?? null,
               createdBy: input.ctx.userId,
@@ -105,39 +80,85 @@ export function createHeadlessLauncher(deps: {
               handoffId: input.lineage?.handoffId ?? input.handoffPacket?.handoffId ?? null,
               leadId: input.lineage?.leadId ?? input.handoffPacket?.refs.leadIds?.[0] ?? null,
               inheritedEventCount: input.lineage?.inheritedEventCount ?? 0,
-            }),
-          );
-        }
+            });
+          }
 
-        await withTenantTransaction(deps.db, input.ctx.tenantId, (tx) =>
-          agentRunRepository.create(tx, input.ctx.tenantId, {
+          const thread = await agentThreadRepository.lockOrCreatePrimaryForUpdate(tx, input.ctx.tenantId, {
+            sessionId,
+            agentCode,
+          });
+          const receipt = await agentTurnRepository.intakeMessage(tx, input.ctx.tenantId, {
+            sessionId,
+            thread,
+            triggeredBy: input.ctx.userId,
+            actorRole: input.ctx.role,
+            storeId: input.ctx.storeId ?? null,
+            traceId: input.ctx.traceId,
+            clientRequestId: idempotencyKey,
+            content: input.userMessage,
+            fileIds: input.fileIds ?? [],
+            executionOptions: {
+              thinkingMode: policy.thinkingMode,
+              isHeadless: true,
+            },
+          });
+
+          // P0-1：无头同步直跑同事务原子认领 Turn 并推进 fencingToken，严禁再发 Wake 信号避免与 TurnPoller 双执行脑裂
+          const claimedFencingToken = await agentTurnRepository.claimForHeadlessExecution(tx, input.ctx.tenantId, {
+            turnId: receipt.turnId as AgentTurnId,
+            workerId: `headless:${runId}`,
+            leaseTtlMs: Math.max(policy.maxRunDurationMs + 30_000, AGENT_DURABLE_INVARIANTS.LEASE_TTL_MS),
+          });
+
+          await agentRunRepository.create(tx, input.ctx.tenantId, {
             id: runId,
             sessionId,
+            threadId: receipt.threadId,
+            turnId: receipt.turnId,
             storeId: input.ctx.storeId ?? null,
             triggeredBy: input.ctx.userId,
             traceId: input.ctx.traceId,
-            idempotencyKey,
+            idempotencyKey: `${receipt.turnId}:fencing:${claimedFencingToken}`,
             agentCode,
             thinkingMode: policy.thinkingMode,
             outputComplianceMode: policy.outputComplianceMode,
             maxSteps: policy.maxSteps,
             maxRunCredits: policy.maxRunCredits,
-          }),
-        );
+          });
+
+          return {
+            threadId: receipt.threadId as AgentThreadId,
+            turnId: receipt.turnId as AgentTurnId,
+            fencingToken: claimedFencingToken,
+          };
+        });
 
         const res = await deps.executeRun({
           ctx: input.ctx,
           sessionId,
+          threadId,
+          turnId,
+          fencingToken,
+          durableStore: deps.durableStore,
           runId,
           agentCode,
           userText: input.userMessage,
           fileIds: input.fileIds,
           policy: effectivePolicyInput,
           publishToStream: input.publishToStream ?? false,
-          skipLockCheck: false,
+          skipLockCheck: true,
           handoffPacket: input.handoffPacket,
           seedEvents: input.seedEvents,
         });
+
+        await withTenantTransaction(deps.db, input.ctx.tenantId, (tx) =>
+          agentTurnRepository.transitionStatusFenced(tx, input.ctx.tenantId, {
+            turnId,
+            fencingToken,
+            targetStatus: res.status === 'COMPLETED' ? 'COMPLETED' : 'FAILED',
+            errorCode: res.errorCode ?? null,
+          }),
+        ).catch(() => {});
 
         return {
           sessionId,
@@ -148,15 +169,6 @@ export function createHeadlessLauncher(deps: {
         };
       } finally {
         await deps.coordinator.releaseConcurrencySlot(input.ctx.tenantId, runId).catch(() => {});
-        await deps.coordinator
-          .finishOrDequeue({
-            tenantId: input.ctx.tenantId,
-            sessionId,
-            currentRunId: runId,
-            nextRunId: IdFactory.agentRun(),
-            skipDequeue: true,
-          })
-          .catch(() => {});
       }
     },
   };

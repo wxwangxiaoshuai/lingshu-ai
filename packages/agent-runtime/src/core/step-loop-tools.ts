@@ -1,5 +1,15 @@
-import type { AgentAbortTiming, AgentTurnEndReason, HitlLevel } from '@lingshu/shared';
+import { createHash } from 'node:crypto';
+import {
+  IdFactory,
+  type AgentAbortTiming,
+  type AgentLedgerEntryId,
+  type AgentThreadId,
+  type AgentTurnEndReason,
+  type AgentTurnId,
+  type HitlLevel,
+} from '@lingshu/shared';
 import type { CapabilityProviderPort } from '../ports/extension-ports.js';
+import type { DurableCommitPort } from './durable-types.js';
 import { resolveScopeAbortReason } from './engine-helpers.js';
 import type { DryRunInterceptRecord } from './hitl-types.js';
 import type { HarnessGuardTracker } from './guard.js';
@@ -7,6 +17,14 @@ import type { AgentPluginPipeline, RunPluginContext } from './plugin.js';
 import type { StepLoopCounters } from './step-loop.js';
 import type { CoreToolPlane } from './tool-plane.js';
 import type { CoreToolCall, LingshuSessionEvent, ToolSpec } from './types.js';
+
+export interface DurableStepContext {
+  readonly durableStore: DurableCommitPort;
+  readonly threadId: AgentThreadId;
+  readonly turnId: AgentTurnId;
+  readonly fencingToken: number;
+  readonly retryCount: number;
+}
 
 export interface ExecuteToolCallsBatchDeps {
   readonly pluginCtx: RunPluginContext;
@@ -16,6 +34,8 @@ export interface ExecuteToolCallsBatchDeps {
   readonly capabilityProvider?: CapabilityProviderPort;
   readonly counters: StepLoopCounters;
   readonly toolCalls: readonly CoreToolCall[];
+  readonly stepSeq?: number;
+  readonly durableCtx?: DurableStepContext;
   readonly pushEvent: (
     type: LingshuSessionEvent['type'],
     data: Record<string, unknown>,
@@ -167,6 +187,27 @@ export async function executeToolCallsBatch(deps: ExecuteToolCallsBatchDeps): Pr
     }
   };
 
+  const commitPendingSuspendEvents = async (startIdx: number) => {
+    const durableCtx = deps.durableCtx;
+    if (!durableCtx) return;
+    const added = pluginCtx.events.slice(startIdx).map((evt) => ({
+      type: evt.type,
+      payload: evt.data,
+      ...(evt.ignorable ? { ignorable: true } : {}),
+      ...(evt.surfaceOp ? { surfaceOp: evt.surfaceOp } : {}),
+    }));
+    if (added.length === 0) return;
+    await durableCtx.durableStore.commitMilestone(scope.tenantContext, {
+      sessionId: input.sessionId,
+      threadId: durableCtx.threadId,
+      turnId: durableCtx.turnId,
+      runId: input.runId,
+      fencingToken: durableCtx.fencingToken,
+      events: added,
+      ledgerMutations: [],
+    });
+  };
+
   for (let idx = 0; idx < orderedCalls.length; idx += 1) {
     const tc = orderedCalls[idx]!;
     if (scope.signal.aborted) return recordAbort();
@@ -176,6 +217,7 @@ export async function executeToolCallsBatch(deps: ExecuteToolCallsBatchDeps): Pr
 
     const pluginDecision = await plugins.runBeforeTool(pluginCtx, tc);
     if (pluginDecision?.decision === 'SUSPEND_HITL') {
+      const suspendStartIdx = pluginCtx.events.length;
       counters.hitlApprovalId = pluginDecision.approvalId;
       if (pluginDecision.a2uiCard) await sink.emitA2ui(pluginDecision.a2uiCard);
       deps.pushEvent(
@@ -202,6 +244,7 @@ export async function executeToolCallsBatch(deps: ExecuteToolCallsBatchDeps): Pr
         },
         { ignorable: true },
       );
+      await commitPendingSuspendEvents(suspendStartIdx);
       await sink.emitStepUpdate({
         step: `tool_${tc.toolName}`,
         status: 'done',
@@ -218,6 +261,18 @@ export async function executeToolCallsBatch(deps: ExecuteToolCallsBatchDeps): Pr
     });
 
     const remainingRunCredits = Math.max(0, scope.policy.maxRunCredits - guard.summary().consumedCredits);
+    const durableCtx = deps.durableCtx;
+    const effectiveStepSeq = deps.stepSeq ?? guard.summary().stepCount;
+    const toolExecutionId: AgentLedgerEntryId | undefined = durableCtx ? IdFactory.agentLedgerEntry() : undefined;
+    let toolLedgerDispatched = false;
+    const toolArgsObj =
+      tc.args && typeof tc.args === 'object' && !Array.isArray(tc.args)
+        ? (tc.args as Record<string, unknown>)
+        : { raw: tc.args };
+    const toolInputHash = durableCtx
+      ? createHash('sha256').update(JSON.stringify(toolArgsObj)).digest('hex').slice(0, 32)
+      : undefined;
+
     const outcome =
       pluginDecision?.decision === 'DENY'
         ? {
@@ -249,9 +304,42 @@ export async function executeToolCallsBatch(deps: ExecuteToolCallsBatchDeps): Pr
             checkpointRef: {
               archiveVersion: counters.archiveVersion,
               selectedConnectorIds: input.selectedConnectorIds,
-              stepIndex: guard.summary().stepCount,
+              stepIndex: effectiveStepSeq,
               toolCallId: tc.toolCallId,
             },
+            executionId: toolExecutionId,
+            onBeforeExecute:
+              durableCtx && toolExecutionId
+                ? async (meta) => {
+                    const idemKey = `turn:${durableCtx.turnId}:tool:step:${effectiveStepSeq}:${tc.toolCallId}`;
+                    await durableCtx.durableStore.commitMilestone(scope.tenantContext, {
+                      sessionId: input.sessionId,
+                      threadId: durableCtx.threadId,
+                      turnId: durableCtx.turnId,
+                      runId: input.runId,
+                      fencingToken: durableCtx.fencingToken,
+                      events: [],
+                      ledgerMutations: [
+                        {
+                          entryId: meta.executionId,
+                          create: {
+                            stepSeq: effectiveStepSeq,
+                            entryKind: 'TOOL_CALL',
+                            idempotencyKey: idemKey,
+                            status: 'DISPATCHED',
+                            recoveryPolicy: meta.recoveryPolicy,
+                            billingHoldId: meta.billingHoldId,
+                            toolCallId: tc.toolCallId,
+                            toolName: tc.toolName,
+                            inputHash: toolInputHash ?? null,
+                            inputJson: toolArgsObj,
+                          },
+                        },
+                      ],
+                    });
+                    toolLedgerDispatched = true;
+                  }
+                : undefined,
             onDryRunIntercept: dryRunIntercepts ? (rec) => dryRunIntercepts.push(rec) : undefined,
           });
 
@@ -264,6 +352,7 @@ export async function executeToolCallsBatch(deps: ExecuteToolCallsBatchDeps): Pr
     }
 
     if (outcome.suspendedAuth) {
+      const suspendStartIdx = pluginCtx.events.length;
       counters.authRequestId = outcome.suspendedAuth.authRequestId;
       await sink.emitA2ui(outcome.suspendedAuth.a2uiCard);
       deps.pushEvent(
@@ -290,11 +379,13 @@ export async function executeToolCallsBatch(deps: ExecuteToolCallsBatchDeps): Pr
         },
         { ignorable: true },
       );
+      await commitPendingSuspendEvents(suspendStartIdx);
       await sink.emitStepUpdate({ step: `tool_${tc.toolName}`, status: 'done', summary: '等待连接器授权确认' });
       return { circuitBroken: 'AUTH_SUSPENDED', abortTiming: null };
     }
 
     if (outcome.suspendedHitl) {
+      const suspendStartIdx = pluginCtx.events.length;
       counters.hitlApprovalId = outcome.suspendedHitl.approvalId;
       if (outcome.suspendedHitl.a2uiCard) await sink.emitA2ui(outcome.suspendedHitl.a2uiCard);
       deps.pushEvent(
@@ -321,6 +412,7 @@ export async function executeToolCallsBatch(deps: ExecuteToolCallsBatchDeps): Pr
         },
         { ignorable: true },
       );
+      await commitPendingSuspendEvents(suspendStartIdx);
       await sink.emitStepUpdate({ step: `tool_${tc.toolName}`, status: 'done', summary: '等待人工审批确认' });
       return { circuitBroken: 'HITL_SUSPENDED', abortTiming: null };
     }
@@ -338,17 +430,62 @@ export async function executeToolCallsBatch(deps: ExecuteToolCallsBatchDeps): Pr
     if (outcome.ok) counters.toolSuccessCount += 1;
     else counters.toolErrorCount += 1;
 
-    deps.pushEvent(
-      'tool/result',
-      {
-        toolCallId: tc.toolCallId,
-        toolName: tc.toolName,
-        ok: outcome.ok,
-        output: finalOutput,
-        ...(outcome.spillFileId ? { spillFileId: outcome.spillFileId } : {}),
-      },
-      { surfaceOp: 'append' },
-    );
+    const toolResultPayload: Record<string, unknown> = {
+      toolCallId: tc.toolCallId,
+      toolName: tc.toolName,
+      ok: outcome.ok,
+      output: finalOutput,
+      ...(outcome.spillFileId ? { spillFileId: outcome.spillFileId } : {}),
+    };
+    deps.pushEvent('tool/result', toolResultPayload, { surfaceOp: 'append' });
+
+    if (durableCtx && toolExecutionId) {
+      await durableCtx.durableStore.commitMilestone(scope.tenantContext, {
+        sessionId: input.sessionId,
+        threadId: durableCtx.threadId,
+        turnId: durableCtx.turnId,
+        runId: input.runId,
+        fencingToken: durableCtx.fencingToken,
+        events: [{ type: 'tool/result', payload: toolResultPayload, surfaceOp: 'append' }],
+        ledgerMutations: toolLedgerDispatched
+          ? [
+              {
+                entryId: toolExecutionId,
+                status: outcome.ok ? 'COMPLETED' : 'FAILED',
+                resultJson: {
+                  ok: outcome.ok,
+                  output: finalOutput,
+                  ...(outcome.errorCode ? { errorCode: outcome.errorCode } : {}),
+                  ...(outcome.spillFileId ? { spillFileId: outcome.spillFileId } : {}),
+                },
+                bindAppliedToEventIndex: 0,
+              },
+            ]
+          : [
+              {
+                entryId: toolExecutionId,
+                create: {
+                  stepSeq: effectiveStepSeq,
+                  entryKind: 'TOOL_CALL',
+                  idempotencyKey: `turn:${durableCtx.turnId}:tool:step:${effectiveStepSeq}:${tc.toolCallId}`,
+                  status: 'COMPLETED',
+                  recoveryPolicy: deps.toolPlane.getRecoveryPolicy(tc.toolName, pluginCtx.runToolSession),
+                  toolCallId: tc.toolCallId,
+                  toolName: tc.toolName,
+                  inputHash: toolInputHash ?? null,
+                  inputJson: toolArgsObj,
+                },
+                status: outcome.ok ? 'COMPLETED' : 'FAILED',
+                resultJson: {
+                  ok: outcome.ok,
+                  output: finalOutput,
+                  ...(outcome.errorCode ? { errorCode: outcome.errorCode } : {}),
+                },
+                bindAppliedToEventIndex: 0,
+              },
+            ],
+      });
+    }
     pluginCtx.loopMessages.push({
       role: 'tool',
       toolCallId: tc.toolCallId,
