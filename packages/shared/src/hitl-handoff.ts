@@ -319,3 +319,66 @@ export function resolveHandoffNextStatusFromGate(
   if (decision === 'TEMP_HIRE_ALLOWED' || decision === 'HITL_REQUIRED') return 'PENDING_GATE';
   return 'DISPATCHED';
 }
+
+/** 跨 Agent 交接单默认有效期（24 小时） */
+export const HANDOFF_DEFAULT_TTL_MS = 24 * 60 * 60 * 1000;
+
+/** 跨 Agent 交接状态中文展示字典（严禁前端暴露英文裸枚举） */
+export const HANDOFF_STATUS_LABELS: Readonly<Record<HandoffStatus, string>> = {
+  CREATED: '已创建',
+  PENDING_GATE: '待负责人确认',
+  DISPATCHED: '已派发交接',
+  ACCEPTED: '已受理跟进',
+  COMPLETED: '交接已完成',
+  REJECTED: '已拦截退回',
+  FAILED: '交接失败',
+  EXPIRED: '已超时失效',
+  CANCELLED: '已取消',
+};
+
+/** 跨 Agent 交接类型中文展示字典 */
+export const HANDOFF_TYPE_LABELS: Readonly<Record<HandoffType, string>> = {
+  DELEGATION: '协同委派',
+  LEAD_TRANSFER: '线索移交',
+  ESCALATION: '异常升级',
+  RESULT_RETURN: '结果回传',
+};
+
+/** 商家端交接单居中 Modal 详情 DTO（SSOT） */
+export interface HandoffViewDto {
+  readonly handoffId: string;
+  readonly sourceSessionId: string;
+  readonly targetSessionId: string | null;
+  readonly rootSessionId: string;
+  readonly fromAgentCode: string;
+  readonly fromAgentName: string;
+  readonly toAgentCode: string;
+  readonly toAgentName: string;
+  readonly handoffType: HandoffType;
+  readonly handoffTypeLabel: string;
+  readonly status: HandoffStatus;
+  readonly statusLabel: string;
+  readonly hopCount: number;
+  readonly maxHops: number;
+  readonly approvalId: string | null;
+  readonly canOpenTarget: boolean;
+  readonly packet: {
+    readonly goal: string;
+    readonly factsSummary: string;
+    readonly constraints: readonly string[];
+    readonly expectedDeliverable: string;
+    readonly refs: Record<string, unknown>;
+  };
+  readonly outcome: {
+    readonly summary?: string;
+    readonly errorCode?: string;
+    readonly completedAt?: string;
+  } | null;
+  readonly timeline: readonly {
+    readonly label: string;
+    readonly at: string;
+  }[];
+  readonly expiresAt: string;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}

@@ -7,6 +7,7 @@ export type CommittedSseEventType =
   | 'snapshot.reset'
   | 'message.committed'
   | 'a2ui.surface'
+  | 'async_inbox.updated'
   | 'turn.state'
   | 'card.state'
   | 'compliance.annotate'

@@ -6,6 +6,7 @@ import type {
   AgentOutputComplianceMode,
   AgentRunId,
   AgentThreadId,
+  AgentTraceLink,
   AgentTurnEndReason,
   AgentTurnId,
   AppError,
@@ -136,6 +137,7 @@ export interface LlmStreamPort {
       readonly tools: readonly CoreToolDefinition[];
       readonly enableThinking?: boolean;
       readonly reasoningEffort?: 'high';
+      readonly agentTrace?: AgentTraceLink;
       readonly signal: AbortSignal;
     },
   ): AsyncIterable<LlmStreamChunk>;
@@ -298,6 +300,13 @@ export interface RunMetricsRecorderPort {
 }
 
 export interface ExecuteAgentRunInput {
+  readonly collaboration?: {
+    readonly delegation: import('../ports/delegation-handoff.port.js').DelegationDispatchPort;
+    readonly handoff: import('../ports/delegation-handoff.port.js').HandoffDispatchPort;
+    readonly parentThreadId: AgentThreadId | null;
+    readonly depth: number;
+    readonly allowedTools?: readonly string[];
+  };
   readonly ctx: TenantContext;
   readonly sessionId: SessionId;
   readonly runId: AgentRunId;

@@ -353,7 +353,34 @@ export async function runDeterministicTurnRecovery(deps: TurnRecoveryDeps): Prom
 
   // 步骤 2：消费已收到信号或已完成但 appliedAtEventSeq IS NULL 的账本条目
   let hasBlockingWaitOrReconcile = false;
+  // 一个模型工具调用可以对应多个子项，只向模型提交一次聚合结果，包含失败和取消项。
+  const batches = new Map<string, typeof entries[number][]>();
+  for (const item of entries) {
+    if (item.entryKind !== 'DELEGATION' || item.waitKind !== 'SUBAGENT' || item.appliedAtEventSeq !== null) continue;
+    const key = JSON.stringify([item.stepSeq, item.toolCallId]);
+    const batch = batches.get(key) ?? [];
+    batch.push(item);
+    batches.set(key, batch);
+  }
+  for (const batch of batches.values()) {
+    if (batch.some((e) => !['COMPLETED', 'FAILED', 'CANCELLED'].includes(e.status))) {
+      hasBlockingWaitOrReconcile = true;
+      continue;
+    }
+    const first = batch[0]!;
+    const evt: NewDurableEvent = {
+      type: 'tool/result', surfaceOp: 'append',
+      payload: { toolCallId: first.toolCallId, toolName: first.toolName, ok: true,
+        output: JSON.stringify(batch.map((e) => ({ ...e.resultJson, status: e.status }))) },
+    };
+    await durableStore.commitMilestone(ctx, {
+      sessionId, threadId, turnId, runId, fencingToken, events: [evt],
+      ledgerMutations: batch.map((e) => ({ entryId: e.id as AgentLedgerEntryId, bindAppliedToEventIndex: 0 })),
+    });
+    appendProjectedEvent(loopMessages, evt);
+  }
   for (const entry of entries) {
+    if (entry.entryKind === 'DELEGATION') continue;
     if (entry.appliedAtEventSeq !== null) continue;
     if (entry.status !== 'COMPLETED' && entry.status !== 'FAILED') continue;
 
@@ -446,7 +473,13 @@ export async function runDeterministicTurnRecovery(deps: TurnRecoveryDeps): Prom
       }
 
       if (entry.entryKind === 'DELEGATION') {
-        const childExists = await durableStore.hasChildThreadForDelegation(ctx.tenantId, entry.id);
+        if (entry.inputJson?.mode === 'ASYNC_DELEGATE') continue;
+        // agent_threads.delegation_id 存储的是业务 delegationId（inputJson.delegationId），而非账本主键 entry.id
+        const delegationId =
+          typeof entry.inputJson?.delegationId === 'string' && entry.inputJson.delegationId
+            ? entry.inputJson.delegationId
+            : entry.id;
+        const childExists = await durableStore.hasChildThreadForDelegation(ctx.tenantId, delegationId);
         await durableStore.commitMilestone(ctx, {
           sessionId,
           threadId,
@@ -520,7 +553,7 @@ export async function runDeterministicTurnRecovery(deps: TurnRecoveryDeps): Prom
       latestEntries
         .filter(
           (e) =>
-            e.entryKind === 'TOOL_CALL' &&
+            (e.entryKind === 'TOOL_CALL' || e.entryKind === 'DELEGATION') &&
             e.stepSeq === latestCompletedLlm.stepSeq &&
             e.appliedAtEventSeq !== null &&
             Boolean(e.toolCallId),

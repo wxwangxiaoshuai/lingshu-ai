@@ -11,6 +11,7 @@ import {
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
 import type {
+  AgentTraceLink,
   AutoTierRules,
   CapabilitySource,
   JevEngineTier,
@@ -229,6 +230,7 @@ export const modelInvocationLogs = pgTable(
     responsePayloadJson: jsonb('response_payload_json').$type<Record<string, unknown> | null>(),
     bodyEncryptionKeyId: text('body_encryption_key_id'),
     bodyPurgedAt: timestamp('body_purged_at', { withTimezone: true }),
+    agentTraceJson: jsonb('agent_trace_json').$type<AgentTraceLink | null>(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

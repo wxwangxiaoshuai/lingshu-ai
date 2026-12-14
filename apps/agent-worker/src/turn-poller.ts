@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import {
   agentEventRepository,
+  agentHandoffRepository,
   agentRunRepository,
   agentSessionRepository,
   agentThreadRepository,
@@ -14,6 +15,8 @@ import {
   type WorkerCapabilitySpec,
 } from '@lingshu/db';
 import {
+  deliverChildOutcomeInTx,
+  drainAsyncInboxOnParentTurnFinishInTx,
   runDeterministicTurnRecovery,
   type AgentRunExecutor,
   type CapabilityProviderPort,
@@ -27,6 +30,8 @@ import {
   AGENT_KERNEL_INVARIANTS,
   IdFactory,
   RedisKeys,
+  createChildSpanContext,
+  parseOrCreateTraceparent,
   resolveHarnessRunPolicy,
   type A2UIUserAction,
   type AgentRunId,
@@ -36,6 +41,7 @@ import {
   type FileId,
   type HarnessRunPolicyInput,
   type Logger,
+  type OtelGenAiTracer,
   type SessionId,
   type StoreId,
   type TenantContext,
@@ -51,6 +57,9 @@ import type { AgentWorkerEnv } from './config/env.js';
 import type { InFlightRegistry } from './in-flight-registry.js';
 
 export interface TurnPollerDeps {
+  readonly otelTracer?: OtelGenAiTracer;
+  readonly delegation?: import('@lingshu/agent-runtime').DelegationDispatchPort;
+  readonly handoff?: import('@lingshu/agent-runtime').HandoffDispatchPort;
   readonly env: AgentWorkerEnv;
   readonly db: LingShuDb;
   readonly pubsub: Redis;
@@ -171,13 +180,23 @@ export function createTurnPoller(deps: TurnPollerDeps) {
     const policyInput = opts['policy'] as HarnessRunPolicyInput | undefined;
     const policy = resolveHarnessRunPolicy({
       ...policyInput,
+      ...(typeof opts.maxRunCredits === 'number' ? { maxRunCredits: opts.maxRunCredits } : {}),
       ...(typeof opts['thinkingMode'] === 'string'
         ? { thinkingMode: opts['thinkingMode'] as 'AUTO' | 'DEEP' }
         : {}),
     });
 
+    const rawTraceparent = typeof opts.traceparent === 'string' ? opts.traceparent : undefined;
+    const parentTrace = parseOrCreateTraceparent(rawTraceparent);
+    const hasUpstreamTrace = Boolean(rawTraceparent && rawTraceparent.trim().toLowerCase() === parentTrace.traceparent);
+    // 派生本 Turn 子 Span：上游为 api 请求或父 Turn，子委派/Handoff 将继续沿 turnSpanCtx.traceparent 下传
+    const turnSpanCtx = hasUpstreamTrace ? createChildSpanContext(parentTrace) : parentTrace;
+    const turnParentSpanId = hasUpstreamTrace ? parentTrace.spanId : undefined;
+    const turnStartedAtMs = Date.now();
+
     const ctx: TenantContext = {
       traceId: turn.traceId as TraceId,
+      traceparent: turnSpanCtx.traceparent,
       tenantId,
       ...(turn.storeId ? { storeId: turn.storeId as StoreId } : {}),
       userId: turn.triggeredBy as UserId,
@@ -260,7 +279,7 @@ export function createTurnPoller(deps: TurnPollerDeps) {
           status: 'RUNNING',
           removedFromQueue: true,
         });
-        return { agentCode, presetVersion, runningSeq };
+        return { agentCode, presetVersion, runningSeq, thread };
       });
       await notifyCommitted(tenantId, sessionId, meta.runningSeq);
 
@@ -357,7 +376,8 @@ export function createTurnPoller(deps: TurnPollerDeps) {
               wastedCredits: 0,
               wastedCreditRatioBps: 0,
             });
-            await agentThreadRepository.updateActiveTurn(tx, tenantId, threadId, null);
+            await agentThreadRepository.updateActiveTurn(tx, tenantId, threadId,
+              nextStatus === 'WAITING' || nextStatus === 'PAUSED' ? turnId : null);
             return appendTurnStateInTx(tx, tenantId, sessionId, threadId, turnId, runId, {
               turnId,
               threadId,
@@ -373,6 +393,13 @@ export function createTurnPoller(deps: TurnPollerDeps) {
       const { userText, fileIds } = extractTurnContentAndFiles(turn.inputSegmentsJson ?? []);
 
       const res = await deps.executor.executeRun({
+        ...(deps.delegation && deps.handoff && meta.thread ? {
+          collaboration: {
+            delegation: deps.delegation, handoff: deps.handoff, depth: meta.thread.depth,
+            parentThreadId: meta.thread.parentThreadId as AgentThreadId | null,
+            allowedTools: opts.narrowedAllowedTools as string[] | undefined,
+          },
+        } : {}),
         ctx,
         sessionId,
         threadId,
@@ -398,19 +425,58 @@ export function createTurnPoller(deps: TurnPollerDeps) {
       });
 
       const targetTurnStatus = mapRunEndToTurnStatus(res.status, res.turnEndReason);
-      const endSeq = await withTenantTransaction(deps.db, tenantId, async (tx) => {
+      const finishOutcome = await withTenantTransaction(deps.db, tenantId, async (tx) => {
         await agentTurnRepository.transitionStatusFenced(tx, tenantId, {
           turnId,
           fencingToken,
           targetStatus: targetTurnStatus,
           errorCode: res.errorCode ?? null,
         });
-        await agentThreadRepository.updateActiveTurn(tx, tenantId, threadId, null);
+        // 审批挂起期间保留活跃指针，异步回报必须入箱而不能启动新轮。
+        await agentThreadRepository.updateActiveTurn(tx, tenantId, threadId,
+          targetTurnStatus === 'WAITING' || targetTurnStatus === 'PAUSED' ? turnId : null);
+
+        const wakeTurnIds: AgentTurnId[] = [];
+        const isTerminal =
+          targetTurnStatus === 'COMPLETED' || targetTurnStatus === 'FAILED' || targetTurnStatus === 'CANCELLED';
+        if (isTerminal) {
+          // 1. 父 Turn 终态同事务原子消费 async_inbox（彻底消除 Lost Wakeup，DR-02）
+          const drained = await drainAsyncInboxOnParentTurnFinishInTx(tx, ctx, sessionId, threadId, turnId);
+          if (drained.wakeTurnId) wakeTurnIds.push(drained.wakeTurnId);
+
+          // 2. 若本 Thread 为子员工 Thread，同事务回报父 Thread
+          const threadRow = await agentThreadRepository.findById(tx, tenantId, threadId);
+          if (threadRow?.parentThreadId) {
+            const childRes = await deliverChildOutcomeInTx(tx, ctx, {
+              childThreadId: threadId,
+              childTurnId: turnId,
+              status: targetTurnStatus,
+              summary: res.finalText || (res.errorCode ? `任务异常：${res.errorCode}` : '子任务已结束'),
+            });
+            if (childRes.wakeTurnId) wakeTurnIds.push(childRes.wakeTurnId);
+          }
+
+          // 3. 若本会话为跨会话 Handoff 目标会话，推进交接单至终态（COMPLETED / FAILED）
+          const handoffRow = await agentHandoffRepository.findByTargetSessionId(tx, tenantId, sessionId);
+          if (handoffRow && (handoffRow.status === 'DISPATCHED' || handoffRow.status === 'ACCEPTED')) {
+            await agentHandoffRepository.transitionStatus(tx, tenantId, {
+              handoffId: handoffRow.id as never,
+              status: targetTurnStatus === 'COMPLETED' ? 'COMPLETED' : 'FAILED',
+              outcomeJson: {
+                summary: (res.finalText || '').slice(0, 800),
+                errorCode: res.errorCode ?? undefined,
+                completedAt: new Date().toISOString(),
+              },
+              completedAt: new Date(),
+            });
+          }
+        }
+
         const activeMeta =
           targetTurnStatus === 'WAITING'
             ? await agentTurnRepository.findActiveWithWaitMetaBySession(tx, tenantId, sessionId)
             : null;
-        return appendTurnStateInTx(tx, tenantId, sessionId, threadId, turnId, runId, {
+        const seq = await appendTurnStateInTx(tx, tenantId, sessionId, threadId, turnId, runId, {
           turnId,
           threadId,
           status: targetTurnStatus,
@@ -422,8 +488,37 @@ export function createTurnPoller(deps: TurnPollerDeps) {
             : {}),
           ...(res.errorCode ? { errorCode: res.errorCode } : {}),
         });
+        return { seq, wakeTurnIds };
       });
-      await notifyCommitted(tenantId, sessionId, endSeq);
+      await notifyCommitted(tenantId, sessionId, finishOutcome.seq);
+      if (deps.otelTracer?.enabled) {
+        deps.otelTracer.emitSpan({
+          name: `agent.turn.${meta.agentCode}`,
+          traceContext: turnSpanCtx,
+          parentSpanId: turnParentSpanId,
+          startTimeMs: turnStartedAtMs,
+          endTimeMs: Date.now(),
+          status: targetTurnStatus === 'FAILED' ? 'ERROR' : 'OK',
+          errorMessage: res.errorCode ?? undefined,
+          operationName: 'invoke_agent',
+          tenantId,
+          sessionId,
+          threadId,
+          turnId,
+          runId,
+          agentCode: meta.agentCode,
+          consumedCredits: res.consumedCredits,
+          extraAttributes: {
+            'lingshu.turn_status': targetTurnStatus,
+            'lingshu.turn_end_reason': res.turnEndReason,
+            'lingshu.thread_depth': meta.thread?.depth ?? 0,
+          },
+        });
+        void deps.otelTracer.flush();
+      }
+      if (finishOutcome.wakeTurnIds.length > 0 && running) {
+        void triggerDrain();
+      }
     } catch (err) {
       deps.logger.error({ err, tenantId, turnId, runId, fencingToken }, 'Turn 执行出现未捕获异常');
       const failSeq = await withTenantTransaction(deps.db, tenantId, async (tx) => {
@@ -442,6 +537,24 @@ export function createTurnPoller(deps: TurnPollerDeps) {
         });
       }).catch(() => null);
       await notifyCommitted(tenantId, sessionId, failSeq);
+      if (deps.otelTracer?.enabled) {
+        deps.otelTracer.emitSpan({
+          name: 'agent.turn.error',
+          traceContext: turnSpanCtx,
+          parentSpanId: turnParentSpanId,
+          startTimeMs: turnStartedAtMs,
+          endTimeMs: Date.now(),
+          status: 'ERROR',
+          errorMessage: err instanceof Error ? err.message : 'SYS_INTERNAL_ERROR',
+          operationName: 'invoke_agent',
+          tenantId,
+          sessionId,
+          threadId,
+          turnId,
+          runId,
+        });
+        void deps.otelTracer.flush();
+      }
     } finally {
       if (renewTimer) clearInterval(renewTimer);
       deps.pubsub.off('message', onControlMsg);

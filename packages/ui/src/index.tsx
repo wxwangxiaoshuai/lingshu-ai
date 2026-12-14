@@ -318,3 +318,9 @@ export {
   type CashierSuccessReceiptItem,
   type CashierSuccessViewProps,
 } from './cashier.js';
+export {
+  DelegationTaskGraphCard,
+  type DelegationTaskGraphCardComponentProps,
+} from './ai/delegation-task-graph-card.js';
+export { HandoffReceiptCard } from './ai/handoff-receipt-card.js';
+export { AsyncInboxCapsule, type AsyncInboxCapsuleProps } from './ai/async-inbox-capsule.js';

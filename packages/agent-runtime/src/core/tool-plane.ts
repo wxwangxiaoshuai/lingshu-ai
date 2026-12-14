@@ -336,6 +336,40 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
         logger: deps.logger,
       });
       const durationMs = Date.now() - startedAt;
+      const businessRejected =
+        typeof rawResult === 'object' &&
+        rawResult !== null &&
+        (rawResult as { readonly ok?: unknown }).ok === false;
+      if (businessRejected) {
+        const rec = rawResult as Record<string, unknown>;
+        const errorCode =
+          typeof rec.errorCode === 'string'
+            ? rec.errorCode
+            : typeof rec.reason === 'string'
+              ? rec.reason
+              : typeof rec.status === 'string'
+                ? rec.status
+                : 'TOOL_BUSINESS_REJECTED';
+        deps.logger.warn(
+          {
+            traceId: ctx.traceId,
+            tenantId: ctx.tenantId,
+            toolName: spec.name,
+            errorCode,
+            durationMs,
+          },
+          'Agent 工具业务拒绝执行',
+        );
+        return {
+          ok: false,
+          output: spilledRes.content,
+          durationMs,
+          spilled: spilledRes.spilled,
+          spillFileId: spilledRes.spillFileId,
+          chargedPoints,
+          errorCode,
+        };
+      }
       deps.logger.info(
         {
           traceId: ctx.traceId,

@@ -27,6 +27,8 @@ const envSchema = z.object({
   TENCENT_COS_ENDPOINT: z.string().url().optional(),
   MODEL_CREDENTIAL_SECRET: z.string().min(16).default(DEV_MODEL_CREDENTIAL_SECRET),
   MODEL_RUNTIME_WEBHOOK_BASE_URL: z.string().url().optional(),
+  OTEL_EXPORTER_OTLP_ENDPOINT: z.string().trim().url().optional(),
+  OTEL_SERVICE_NAME: z.string().trim().min(1).optional(),
 });
 
 export type AgentWorkerEnv = z.infer<typeof envSchema>;

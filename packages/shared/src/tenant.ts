@@ -29,6 +29,7 @@ export interface TenantEntitlements {
  */
 export interface TenantContext {
   readonly traceId: TraceId;
+  readonly traceparent?: string;
   readonly tenantId: TenantId;
   readonly storeId?: StoreId;
   readonly userId: UserId;

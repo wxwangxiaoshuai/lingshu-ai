@@ -1,6 +1,8 @@
 import {
   HITL_APPROVAL_STATUS_LABELS,
   OFFICIAL_AI_AGENT_CATALOG,
+  type DelegationTaskGraphCardProps,
+  type HandoffReceiptCardProps,
   type HitlApprovalResolvedState,
   type HitlEditableField,
   type HitlLevel,
@@ -17,6 +19,8 @@ import { resolveBindableString, resolveJsonPointer } from './a2ui-basic-primitiv
 import { registerA2UIBusinessCard } from './a2ui-renderer.js';
 import { ComplianceRewriteCard, type ComplianceFieldDraft } from './compliance-rewrite-card.js';
 import { ConnectorAuthCard, type ConnectorAuthCardProps } from './connector-auth-card.js';
+import { DelegationTaskGraphCard } from './delegation-task-graph-card.js';
+import { HandoffReceiptCard } from './handoff-receipt-card.js';
 import { HitlApprovalCard } from './hitl-approval-card.js';
 import { LiquidActionButton, LiquidSurfaceFrame } from './liquid-action-button.js';
 import { ManualReconcileCard } from './manual-reconcile-card.js';
@@ -395,7 +399,25 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
       );
     },
   });
+
+  // 10. delegation_task_graph：L5 多员工协同任务卡
+  registerA2UIBusinessCard('delegation_task_graph', {
+    allowedActionKinds: ['LOCAL_UI', 'INSPECT_NAV', 'DIRECT_API', 'AGENT_CONTINUE'],
+    render: ({ component, readonlyMode }) => {
+      const p = component.props as unknown as DelegationTaskGraphCardProps;
+      return <DelegationTaskGraphCard {...p} readonlyMode={readonlyMode} />;
+    },
+  });
+
+  // 11. handoff_receipt：L5 跨会话 9 态交接回执卡
+  registerA2UIBusinessCard('handoff_receipt', {
+    allowedActionKinds: ['INSPECT_NAV', 'LOCAL_UI'],
+    render: ({ component }) => {
+      const p = component.props as unknown as HandoffReceiptCardProps;
+      return <HandoffReceiptCard {...p} />;
+    },
+  });
 }
 
-// 模块加载即完成内置 9 张业务卡注册
+// 模块加载即完成内置 11 张业务卡注册
 ensureDefaultA2UIBusinessCardsRegistered();

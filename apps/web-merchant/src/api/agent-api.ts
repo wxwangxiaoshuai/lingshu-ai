@@ -10,8 +10,10 @@ import type {
   AgentTurnId,
   AgentTurnStatus,
   FileId,
+  HandoffViewDto,
   HitlApprovalStatus,
   HitlApprovalViewDto,
+  MerchantTaskGraphDto,
   ProgressiveTrustViewDto,
   ReconcileDecision,
   SendMessageReceiptDto,
@@ -28,6 +30,7 @@ export interface AgentSkillItemDto {
   readonly skillCode: string;
   readonly scope: AgentSkillScope;
   readonly title: string;
+  readonly icon?: string | null;
   readonly summary: string;
   readonly content?: string;
   readonly requiredConnectors?: readonly string[];
@@ -37,6 +40,7 @@ export interface AgentSkillItemDto {
 }
 
 export interface AgentPresetItemDto {
+  readonly icon?: string | null;
   readonly agentCode: string;
   readonly name: string;
   readonly roleSummary?: string;
@@ -314,6 +318,7 @@ export const merchantAgentApi = {
   createSkill(body: {
     readonly skillCode: string;
     readonly title: string;
+    readonly icon?: string | null;
     readonly summary: string;
     readonly content: string;
     readonly requiredConnectors?: readonly string[];
@@ -330,6 +335,7 @@ export const merchantAgentApi = {
     skillId: string,
     body: {
       readonly title?: string;
+      readonly icon?: string | null;
       readonly summary?: string;
       readonly content?: string;
       readonly requiredConnectors?: readonly string[];
@@ -387,5 +393,35 @@ export const merchantAgentApi = {
     return merchantFetch(`/api/v1/merchant/agent/memories/${encodeURIComponent(memoryId)}`, {
       method: 'DELETE',
     });
+  },
+  getTurnTaskGraph(sessionId: SessionId, turnId: AgentTurnId): Promise<MerchantTaskGraphDto> {
+    return merchantFetch(
+      `/api/v1/merchant/agent/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/task-graph`,
+    );
+  },
+
+  retryDelegation(
+    delegationId: string,
+    idempotencyKey: string,
+  ): Promise<{ readonly delegationId: string; readonly retryTurnId: AgentTurnId; readonly status: 'QUEUED' }> {
+    return merchantFetch(`/api/v1/merchant/agent/delegations/${encodeURIComponent(delegationId)}/retry`, {
+      method: 'POST',
+      body: JSON.stringify({ idempotencyKey }),
+    });
+  },
+
+  cancelDelegation(
+    delegationId: string,
+    idempotencyKey: string,
+    reason?: string,
+  ): Promise<{ readonly delegationId: string; readonly turnStatus: string }> {
+    return merchantFetch(`/api/v1/merchant/agent/delegations/${encodeURIComponent(delegationId)}/cancel`, {
+      method: 'POST',
+      body: JSON.stringify({ idempotencyKey, ...(reason ? { reason } : {}) }),
+    });
+  },
+
+  getHandoffDetail(handoffId: string): Promise<HandoffViewDto> {
+    return merchantFetch(`/api/v1/merchant/agent/handoffs/${encodeURIComponent(handoffId)}`);
   },
 };

@@ -14,6 +14,9 @@ export * from './core/turn-recovery.js';
 export * from './core/turn-recovery-signals.js';
 export * from './core/step-loop.js';
 export * from './core/engine.js';
+export { redactSensitiveData, containsUnredactedSensitivePattern } from './core/redaction.js';
+export * from './core/evidence-pinning.js';
+export * from './core/task-graph-projector.js';
 
 // 2. 分布式协调层
 export * from './coordination/redis-coordinator.js';
@@ -39,7 +42,13 @@ export * from './adapters/fork-sandbox.js';
 export * from './adapters/executor-facade.js';
 export * from './adapters/desktop-hands.adapter.js';
 export * from './adapters/model-async-hands.adapter.js';
+export * from './adapters/delegation-outcome.js';
+export * from './adapters/session-dataset-export.adapter.js';
 
 // 4. 标准扩展挂点
 export * from './ports/extension-ports.js';
 export * from './ports/hands-dispatch.port.js';
+export * from './ports/delegation-handoff.port.js';
+export * from './ports/dataset-export.port.js';
+
+export * from './adapters/agent-handoff.service.js';

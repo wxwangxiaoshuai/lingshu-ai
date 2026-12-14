@@ -38,6 +38,19 @@ export function createAgentWorkerHttpClient(deps: {
       }
       if (!res.ok) {
         const body = await res.text().catch(() => '');
+        let parsedErr: { code?: string; message?: string } | null = null;
+        try {
+          parsedErr = JSON.parse(body) as { code?: string; message?: string };
+        } catch {
+          parsedErr = null;
+        }
+        if (res.status === 422 && parsedErr?.code) {
+          throw AppError.of({
+            code: parsedErr.code as never,
+            httpStatus: 422,
+            message: parsedErr.message ?? 'Fork 沙箱请求被拒绝',
+          });
+        }
         throw AppError.of({
           code: 'AGENT_WORKER_UNAVAILABLE',
           httpStatus: 503,

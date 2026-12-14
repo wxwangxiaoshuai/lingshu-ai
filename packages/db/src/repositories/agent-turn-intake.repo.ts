@@ -19,6 +19,8 @@ import { createTenantScope } from '../tenant-scope.js';
 import { agentTurns, type AgentThreadRow, type AgentTurnRow } from '../schema/agent-durable.js';
 
 export interface IntakeMessageInput {
+  /** 子任务先写父账本，再以同一个标识入队。 */
+  readonly allocatedTurnId?: AgentTurnId;
   readonly sessionId: SessionId;
   readonly thread: AgentThreadRow;
   readonly triggeredBy: UserId;
@@ -257,7 +259,7 @@ export async function intakeTurnMessage(
   const [created] = await scope.tx
     .insert(agentTurns)
     .values({
-      id: IdFactory.agentTurn(),
+      id: input.allocatedTurnId ?? IdFactory.agentTurn(),
       tenantId,
       sessionId: input.sessionId,
       threadId,

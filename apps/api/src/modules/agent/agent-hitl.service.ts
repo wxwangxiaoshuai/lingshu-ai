@@ -29,6 +29,7 @@ import {
   type AgentTurnId,
   type ComplianceChannel,
   type ConnectorId,
+  type HandoffId,
   type HitlApprovalId,
   type HitlApprovalStatus,
   type HitlApprovalViewDto,
@@ -50,6 +51,7 @@ import {
   resolveAgentDisplayNames,
   toHitlApprovalViewDto,
 } from './agent-projection.helpers.js';
+import type { AgentHandoffService } from './agent-handoff.service.js';
 import type { AgentWorkerClient } from './agent-worker.client.js';
 
 export interface DecideHitlInput {
@@ -72,6 +74,7 @@ export interface AgentHitlServiceDeps {
   readonly workerClient: AgentWorkerClient;
   readonly pricingService?: PricingService;
   readonly creditService?: CreditService;
+  readonly handoffService?: AgentHandoffService;
   readonly logger: Logger;
 }
 
@@ -260,12 +263,21 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
             throw AppError.of({ code: 'HITL_APPROVAL_EXPIRED', httpStatus: 409, message: '审批单已超过 24 小时有效期' });
           }
 
-          if (approval.actionType === 'agent.temp_hire' && input.decision === 'APPROVED_WITH_EDITS') {
+          if (
+            (approval.actionType === 'agent.temp_hire' || approval.actionType === 'agent.handoff') &&
+            input.decision === 'APPROVED_WITH_EDITS'
+          ) {
             throw AppError.of({
               code: 'HITL_EDIT_NOT_SUPPORTED',
               httpStatus: 422,
-              message: '临时雇佣确认单不支持行内改稿，请直接批准或拒绝',
+              message:
+                approval.actionType === 'agent.handoff'
+                  ? '跨数字员工交接确认单不支持行内改稿，请直接批准或拒绝'
+                  : '临时雇佣确认单不支持行内改稿，请直接批准或拒绝',
             });
+          }
+          if (approval.actionType === 'agent.handoff') {
+            assertPermission(ctx, 'lead.handoff');
           }
 
           let editDiff: HitlEditDiff | null = null;
@@ -418,6 +430,18 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
                 ? (input.editedArgs ?? {})
                 : ((approval.originalArgs ?? {}) as Record<string, unknown>);
 
+            // D7 / DR-05：跨会话 Handoff PENDING_GATE 复用 hitl_approvals 同事务推进
+            let handoffWakeTurnId: AgentTurnId | undefined;
+            if (approval.actionType === 'agent.handoff' && deps.handoffService && typeof cpRef?.handoffId === 'string') {
+              const hndId = cpRef.handoffId as HandoffId;
+              if (input.decision === 'APPROVED') {
+                const dispatched = await deps.handoffService.dispatchApprovedHandoffInTx(tx, ctx, hndId);
+                handoffWakeTurnId = dispatched.wakeTurnId;
+              } else {
+                await deps.handoffService.rejectPendingHandoffInTx(tx, ctx, hndId, input.reason);
+              }
+            }
+
             // CHG-01：与审批裁决同一租户事务内调用统一 signalTurn()（移除无原因拒绝早退分支，交恢复期静默收口）
             const signalRes = await agentSignalRepository.signalTurn(tx, ctx.tenantId, {
               signalKey: SignalKeys.hitl(approvalId),
@@ -488,7 +512,7 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
               committedSeq = seqs[seqs.length - 1] ?? null;
             }
 
-            return { updated, progressiveTrust, preferenceCreatedId, signalRes, sessionId, committedSeq };
+            return { updated, progressiveTrust, preferenceCreatedId, signalRes, sessionId, committedSeq, handoffWakeTurnId };
           });
 
           if (txResult.committedSeq !== null) {
@@ -498,6 +522,9 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
           }
           if (txResult.signalRes.shouldPublishWake && txResult.signalRes.turnId) {
             await coordinator.publishTurnWake(txResult.signalRes.turnId).catch(() => {});
+          }
+          if (txResult.handoffWakeTurnId) {
+            await coordinator.publishTurnWake(txResult.handoffWakeTurnId).catch(() => {});
           }
 
           return {

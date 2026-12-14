@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { ProjectedSessionMessage } from './agent.js';
+import type { AsyncInboxItem } from './agent-collab.js';
 import {
   AgentLedgerEntryIdSchema,
   AgentTurnIdSchema,
@@ -162,6 +163,7 @@ export interface HandsWsDispatchPayload {
   readonly args: Record<string, unknown>;
   readonly timeoutMs: number;
   readonly idempotencyKey: string;
+  readonly traceparent?: string;
 }
 
 export interface HandsWsAckPayload {
@@ -342,6 +344,8 @@ export interface SessionSnapshotPayload {
   readonly activeTurn: ActiveTurnViewDto | null;
   readonly queuedTurns: readonly QueuedTurnViewDto[];
   readonly hasPendingApproval: boolean;
+  readonly asyncInboxCount?: number;
+  readonly asyncInboxItems?: readonly AsyncInboxItem[];
 }
 
 /** 大长会话向上分页返回结构（GET /sessions/:id/messages） */
@@ -366,7 +370,13 @@ export interface TurnStateEventPayload {
 
 /** card/state_updated 事实事件与 SSE card.state 帧载荷 */
 export interface CardStateEventPayload {
-  readonly cardKind: 'hitl_approval' | 'temp_hire_confirm' | 'connector_auth' | 'manual_reconcile';
+  readonly cardKind:
+    | 'hitl_approval'
+    | 'temp_hire_confirm'
+    | 'connector_auth'
+    | 'manual_reconcile'
+    | 'delegation_task_graph'
+    | 'handoff_receipt';
   readonly refId: string;
   readonly status: string;
   readonly resolvedState?: Record<string, unknown>;

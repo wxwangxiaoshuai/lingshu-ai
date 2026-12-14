@@ -3,6 +3,7 @@ import {
   agentEventRepository,
   agentLedgerRepository,
   agentThreadRepository,
+  agentThreadStateRepository,
   agentTurnRepository,
   capabilityAuthRequestRepository,
   hitlApprovalRepository,
@@ -26,6 +27,7 @@ import {
   type ActiveTurnViewDto,
   type AgentThreadId,
   type AgentTurnId,
+  type AsyncInboxItem,
   type CommittedSseFrame,
   type FileId,
   type HitlEditDiff,
@@ -254,6 +256,9 @@ function mapDurableEventToSseFrames(
     const annotations = Array.isArray(payload['annotations']) ? payload['annotations'] : [];
     return annotations.length > 0 ? [{ seq, event: 'compliance.annotate', data: { annotations } }] : [];
   }
+  if (row.eventType === 'async_inbox/updated') {
+    return [{ seq, event: 'async_inbox.updated', data: payload }];
+  }
   if (row.eventType === 'turn/state_changed') {
     return [{ seq, event: 'turn.state', data: payload }];
   }
@@ -373,28 +378,37 @@ export function createAgentSessionSnapshotService(deps: {
       const sessionId = session.id as SessionId;
       const messageLimit = opts?.messageLimit ?? AGENT_SSE_INVARIANTS.DEFAULT_SNAPSHOT_MESSAGE_LIMIT;
 
-      const { windowRes, primaryThread, activeMeta, queuedRows, snapshotSeq } = await withTenantTransaction(
-        deps.db,
-        ctx.tenantId,
-        async (tx) => {
+      const { windowRes, primaryThread, activeMeta, queuedRows, snapshotSeq, asyncInboxItems } =
+        await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
           const [win, thread, active] = await Promise.all([
             agentEventRepository.listRecentWindowBySession(tx, ctx.tenantId, sessionId, { messageLimit }),
             agentThreadRepository.findPrimaryBySession(tx, ctx.tenantId, sessionId),
             agentTurnRepository.findActiveWithWaitMetaBySession(tx, ctx.tenantId, sessionId),
           ]);
-          const queued = thread
-            ? await agentTurnRepository.listQueuedByThread(tx, ctx.tenantId, thread.id as AgentThreadId)
-            : [];
+          const [queued, inboxState] = thread
+            ? await Promise.all([
+                agentTurnRepository.listQueuedByThread(tx, ctx.tenantId, thread.id as AgentThreadId),
+                agentThreadStateRepository.getByNamespace(
+                  tx,
+                  ctx.tenantId,
+                  thread.id as AgentThreadId,
+                  'async_inbox',
+                ),
+              ])
+            : [[], null];
           const maxWindowSeq = win.events[win.events.length - 1]?.seq ?? 0;
+          const rawInbox = Array.isArray(inboxState?.stateJson?.items)
+            ? (inboxState.stateJson.items as AsyncInboxItem[])
+            : [];
           return {
             windowRes: win,
             primaryThread: thread,
             activeMeta: active,
             queuedRows: queued,
             snapshotSeq: Math.max(session.lastEventSeq, maxWindowSeq),
+            asyncInboxItems: rawInbox,
           };
-        },
-      );
+        });
 
       const { messages, lookup, hasPendingApproval } = await projectWindowMessages(ctx, session, windowRes.events);
       const editable = primaryThread?.intakePolicyJson?.inFlightPolicy === 'SEPARATE_QUEUE';
@@ -423,6 +437,8 @@ export function createAgentSessionSnapshotService(deps: {
           activeTurn,
           queuedTurns: queuedRows.map((q) => toQueuedTurnViewDto(q, editable)),
           hasPendingApproval,
+          asyncInboxCount: asyncInboxItems.length,
+          asyncInboxItems,
         },
         lookup,
       };

@@ -27,6 +27,8 @@ import {
   type StorageProviderPort,
 } from '@lingshu/core-domains/infra/storage';
 import {
+  agentSessionRepository,
+  agentHandoffRepository,
   complianceEvolutionRepository,
   complianceRepository,
   createDbPool,
@@ -35,6 +37,7 @@ import {
 } from '@lingshu/db';
 import {
   AgentToolGovernanceRegistry,
+  createAgentHandoffService,
   createAgentCircuitBreaker,
   createAgentRunExecutor,
   createBuiltinAgentTools,
@@ -68,6 +71,7 @@ import { createRedisClient, type RedisHandle } from '@lingshu/redis';
 import {
   COMPLIANCE_LIMITS,
   createLogger,
+  createOtelGenAiTracer,
   type ComplianceWordId,
   type HoldId,
   type Logger,
@@ -79,6 +83,8 @@ import {
   type AgentWorkerInternalServer,
 } from './internal-server.js';
 import { createTurnPoller } from './turn-poller.js';
+import { checkAgentAccess } from '@lingshu/billing';
+import { createPgDelegationDispatchAdapter } from './adapters/pg-delegation-handoff.adapter.js';
 import { loadWorkerPlanAgentPolicy, loadWorkerTempHireUnitPoints } from './plan-policy.js';
 
 export interface BuildAgentWorkerAppOptions {
@@ -298,7 +304,42 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
   const llmPort = createModelRuntimeLlmAdapter(opts.modelRuntime);
 
   const inFlight = createInFlightRegistry(opts.env.AGENT_WORKER_MAX_CONCURRENCY);
+  const collabDeps = { db: dbHandle.db, redis: redisHandle.client, creditQueryPort: opts.creditQueryPort };
+  const service = createAgentHandoffService({ ...collabDeps, modelRuntime: opts.modelRuntime });
+  const checkAccess = async (ctx: import('@lingshu/shared').TenantContext, code: string) => {
+    const ent = ctx.entitlements;
+    if (!ent?.canExecuteActiveAiTasks || !(await presetResolver.exists?.(ctx, code))) return { allowed: false };
+    const policy = ent.planCode ? await loadWorkerPlanAgentPolicy(dbHandle.db, ent.planCode) : undefined;
+    const access = checkAgentAccess({
+      ...ent, canExecuteActiveAiTasks: true, enabledAgents: ent.enabledAgents ?? [], allowTempHire: ent.allowTempHire ?? false,
+    }, code, policy);
+    return { allowed: access.decision !== 'DENIED' };
+  };
+  const otelTracer = createOtelGenAiTracer({
+    serviceName: opts.env.OTEL_SERVICE_NAME ?? 'lingshu-agent-worker',
+    endpoint: opts.env.OTEL_EXPORTER_OTLP_ENDPOINT,
+  });
   const poller = createTurnPoller({
+    otelTracer,
+    delegation: createPgDelegationDispatchAdapter({ ...collabDeps, presetResolver, checkAgentAccess: checkAccess }),
+    handoff: {
+      async initiateHandoff(ctx, input) {
+        if (!(await checkAccess(ctx, input.toAgentCode)).allowed) {
+          return { ok: false, status: 'AGENT_ACCESS_DENIED', message: '当前套餐或员工状态不支持交接' };
+        }
+        // 从可信会话血缘恢复根和上一跳，模型不能通过指定新根绕过防环。
+        const lineage = await withTenantTransaction(dbHandle.db, ctx.tenantId, async (tx) => {
+          const source = await agentSessionRepository.findById(tx, ctx.tenantId, input.sourceSessionId);
+          if (!source) throw new Error('交接来源会话不存在');
+          const previous = await agentHandoffRepository.findByTargetSessionId(tx, ctx.tenantId, input.sourceSessionId);
+          return {
+            rootSessionId: (source.rootSessionId ?? source.id) as import('@lingshu/shared').SessionId,
+            parentHandoffId: previous?.id as import('@lingshu/shared').HandoffId | undefined,
+          };
+        });
+        return service.initiateHandoff(ctx, { ...input, ...lineage });
+      },
+    },
     env: opts.env,
     db: dbHandle.db,
     pubsub: pubsubHandle.client,
@@ -363,6 +404,7 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
       await poller.stop();
       await inFlight.beginGracefulDrain(opts.env.AGENT_SHUTDOWN_GRACE_MS);
       await internalServer.close();
+      await otelTracer.flush();
       await pubsubHandle.close();
       if (ownsRedis) await redisHandle.close();
       if (ownsDb) await dbHandle.close();

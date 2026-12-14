@@ -309,4 +309,74 @@ export const agentLedgerRepository = {
       )
       .orderBy(desc(agentLedgerEntries.updatedAt));
   },
+
+  /** 统计同一父 Turn 下在途的 DELEGATION 账本数（并发上限 5 校验） */
+  async countActiveDelegationsInTurn(
+    tx: TenantTx,
+    tenantId: TenantId,
+    turnId: AgentTurnId,
+  ): Promise<number> {
+    const rows = await this.listActiveDelegationsByTurn(tx, tenantId, turnId);
+    return rows.length;
+  },
+
+  /** 查询同一父 Turn 下在途的 DELEGATION 账本（供级联取消与并发校验） */
+  async listActiveDelegationsByTurn(
+    tx: TenantTx,
+    tenantId: TenantId,
+    turnId: AgentTurnId,
+  ): Promise<AgentLedgerEntryRow[]> {
+    const scope = createTenantScope(tx, tenantId);
+    return scope
+      .selectFrom(
+        agentLedgerEntries,
+        eq(agentLedgerEntries.turnId, turnId),
+        eq(agentLedgerEntries.entryKind, 'DELEGATION'),
+        inArray(agentLedgerEntries.status, ['PLANNED', 'DISPATCHED', 'WAITING']),
+      )
+      .orderBy(asc(agentLedgerEntries.createdAt));
+  },
+
+  /** 按 delegationId 定位父 DELEGATION 账本条目 */
+  async findDelegationByDelegationId(
+    tx: TenantTx,
+    tenantId: TenantId,
+    delegationId: string,
+  ): Promise<AgentLedgerEntryRow | null> {
+    const scope = createTenantScope(tx, tenantId);
+    const rows = await scope
+      .selectFrom(
+        agentLedgerEntries,
+        eq(agentLedgerEntries.entryKind, 'DELEGATION'),
+        sql`${agentLedgerEntries.inputJson}->>'delegationId' = ${delegationId}`,
+      )
+      .orderBy(desc(agentLedgerEntries.createdAt))
+      .limit(1);
+    return rows[0] ?? null;
+  },
+
+  /** 子 Thread 触发 HITL/OAuth 审批时，同事务顺延父 DELEGATION 账本 deadlineAt（取两者较大值） */
+  async extendParentDelegationDeadline(
+    tx: TenantTx,
+    tenantId: TenantId,
+    delegationId: string,
+    newDeadlineAt: Date,
+    now: Date = new Date(),
+  ): Promise<boolean> {
+    const scope = createTenantScope(tx, tenantId);
+    const newIso = newDeadlineAt.toISOString();
+    const rows = await scope
+      .update(
+        agentLedgerEntries,
+        {
+          deadlineAt: sql`GREATEST(COALESCE(${agentLedgerEntries.deadlineAt}, ${newIso}::timestamptz), ${newIso}::timestamptz)`,
+          updatedAt: now,
+        },
+        eq(agentLedgerEntries.entryKind, 'DELEGATION'),
+        sql`${agentLedgerEntries.inputJson}->>'delegationId' = ${delegationId}`,
+        inArray(agentLedgerEntries.status, ['DISPATCHED', 'WAITING']),
+      )
+      .returning({ id: agentLedgerEntries.id });
+    return rows.length > 0;
+  },
 };

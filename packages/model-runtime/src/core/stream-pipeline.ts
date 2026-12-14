@@ -352,6 +352,7 @@ export async function* executeStreamWithGovernance<T = string>(
             ...(toolCalls.length > 0 ? { toolCalls } : {}),
             ...(parsedObject !== undefined ? { object: parsedObject } : {}),
           },
+          agentTraceJson: req.agentTrace ?? null,
         });
 
         yield {
@@ -461,6 +462,7 @@ export async function* executeStreamWithGovernance<T = string>(
         jevCalibrated: null,
         redactedRequestBody: redactedReq,
         redactedResponseBody: fullText ? redactPayload(fullText) : null,
+        agentTraceJson: req.agentTrace ?? null,
       });
     }
   }

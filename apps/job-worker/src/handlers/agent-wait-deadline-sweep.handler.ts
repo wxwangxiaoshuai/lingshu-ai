@@ -1,9 +1,11 @@
-import { buildManualReconcileA2uiCard } from '@lingshu/agent-runtime';
+import { buildManualReconcileA2uiCard, deliverChildOutcomeInTx } from '@lingshu/agent-runtime';
 import type { CreditService } from '@lingshu/core-domains/credit';
 import {
   agentEventRepository,
+  agentHandoffRepository,
   agentLedgerRepository,
   agentSignalRepository,
+  agentThreadRepository,
   agentTurnRepository,
   auditRepository,
   capabilityAuthRequestRepository,
@@ -166,6 +168,7 @@ async function expireHumanWaitDeterministicallyInTx(
   readonly billingHoldId: string | null;
   readonly sessionId?: SessionId;
   readonly lastSeq?: number;
+  readonly wakeTurnId?: AgentTurnId;
 }> {
   // D2 固定锁序：先锁 Turn，再锁 Ledger
   const turn = await agentTurnRepository.findByIdForUpdate(tx, tenantId, turnId);
@@ -217,6 +220,25 @@ async function expireHumanWaitDeterministicallyInTx(
     },
     now,
   });
+
+  // DR-03：子 Thread 人工等待 24h 超期 -> 禁向主对话流写“本次任务已自动结束”，改置子 Turn FAILED 并回调父 Thread
+  const threadRow = await agentThreadRepository.findById(tx, tenantId, lockedEntry.threadId as AgentThreadId);
+  if (threadRow && threadRow.parentThreadId !== null) {
+    await agentTurnRepository.markCancelled(tx, tenantId, turnId, now);
+    const childOutcome = await deliverChildOutcomeInTx(tx, buildSystemTenantCtx(tenantId), {
+      childThreadId: lockedEntry.threadId as AgentThreadId,
+      childTurnId: turnId,
+      status: 'FAILED',
+      summary: '子任务等待人工确认超过 24 小时已自动关闭',
+      now,
+    });
+    return {
+      expired: true,
+      billingHoldId: lockedEntry.billingHoldId,
+      sessionId: lockedEntry.sessionId as SessionId,
+      wakeTurnId: childOutcome.wakeTurnId,
+    };
+  }
 
   // COPY-04 / COPY-05：严格对齐 PRD §8 定稿文案（零 LLM 推理）
   const closeText =
@@ -437,6 +459,9 @@ async function handleSingleOverdueEntry(
         )
         .catch(() => {});
     }
+    if (expiredRes.expired && expiredRes.wakeTurnId) {
+      await deps.redis.publish(RedisKeys.agentTurnWakeChannel(), expiredRes.wakeTurnId).catch(() => {});
+    }
     return;
   }
 
@@ -450,6 +475,21 @@ async function handleSingleOverdueEntry(
         resultJson: { ok: false, errorCode: 'WAIT_TIMEOUT', message: '异步任务等待超时' },
         now,
       });
+      // DR-03：父 DELEGATION(SUBAGENT) 15m 超期 -> 同事务级联取消仍在途子 Turn，杜绝孤儿子任务继续烧 Token
+      let cascadedChildTurnId: AgentTurnId | undefined;
+      if (entry.waitKind === 'SUBAGENT') {
+        const childTurnId = (entry.inputJson as { childTurnId?: AgentTurnId } | null)?.childTurnId;
+        if (childTurnId) {
+          const childTurn = await agentTurnRepository.findByIdForUpdate(tx, tenantId, childTurnId);
+          if (childTurn && (childTurn.status === 'QUEUED' || childTurn.status === 'WAITING' || childTurn.status === 'PAUSED')) {
+            await agentTurnRepository.markCancelled(tx, tenantId, childTurnId, now);
+            cascadedChildTurnId = childTurnId;
+          } else if (childTurn && childTurn.status === 'RUNNING') {
+            await agentTurnRepository.markCancelling(tx, tenantId, childTurnId, now);
+            cascadedChildTurnId = childTurnId;
+          }
+        }
+      }
       let lastSeq: number | undefined;
       if (res.applied && res.sessionId && res.threadId && res.turnId && res.turnStatus) {
         const seqs = await agentEventRepository.appendEventsAtomic(tx, tenantId, {
@@ -467,8 +507,16 @@ async function handleSingleOverdueEntry(
         });
         lastSeq = seqs[seqs.length - 1];
       }
-      return { res, lastSeq };
+      return { res, lastSeq, cascadedChildTurnId };
     });
+    if (asyncOutcome.cascadedChildTurnId) {
+      await deps.redis
+        .publish(
+          RedisKeys.agentTurnControlChannel(tenantId, asyncOutcome.cascadedChildTurnId),
+          JSON.stringify({ action: 'CANCEL', reason: 'PARENT_WAIT_TIMEOUT' }),
+        )
+        .catch(() => {});
+    }
     if (asyncOutcome.res.applied && entry.billingHoldId) {
       await releaseHoldWithFallbackLog(deps, tenantId, entry.billingHoldId, `async_timeout_release:${entry.id}`);
     }
@@ -569,6 +617,23 @@ export function createAgentWaitDeadlineSweepJob(deps: AgentWaitDeadlineSweepDeps
             );
           }
         }
+
+        // L5：周期扫描过期跨会话 Handoff 交接单并置 EXPIRED
+        const expiredHandoffs = await withPlatformAdminTransaction(deps.db, (tx) =>
+          agentHandoffRepository.listExpiredHandoffsPlatform(tx, now, limit),
+        );
+        for (const h of expiredHandoffs) {
+          try {
+            const marked = await withPlatformAdminTransaction(deps.db, (tx) =>
+              agentHandoffRepository.markExpiredPlatform(tx, h.tenantId as TenantId, h.id as never, now),
+            );
+            if (marked) processed += 1;
+          } catch (err) {
+            failed += 1;
+            deps.logger.error({ err, tenantId: h.tenantId, handoffId: h.id }, '过期跨会话交接单收口失败');
+          }
+        }
+
         return { skipped: false, processed, failed };
       } finally {
         await lockHandle.release().catch(() => {});

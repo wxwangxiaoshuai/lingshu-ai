@@ -33,6 +33,22 @@ services:
       timeout: 3s
       retries: 10
 
+  # 可选轻量 AI 观测与 OTLP 链路火焰图服务（对标 Langfuse，按需启动：docker compose --profile observability up -d）
+  # 启动后配环境变量 OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:6006 即可在 http://localhost:6006 查看 OTel GenAI Trace 树
+  phoenix:
+    image: arizephoenix/phoenix:latest
+    container_name: lingshu-phoenix
+    profiles: ["observability"]
+    restart: unless-stopped
+    environment:
+      PHOENIX_WORKING_DIR: /phoenix-data
+    ports:
+      - "${PHOENIX_PORT:-6006}:6006"
+      - "${PHOENIX_GRPC_PORT:-4317}:4317"
+    volumes:
+      - lingshu_phoenix_data:/phoenix-data
+
 volumes:
   lingshu_pg17_data:
   lingshu_redis_data:
+  lingshu_phoenix_data:

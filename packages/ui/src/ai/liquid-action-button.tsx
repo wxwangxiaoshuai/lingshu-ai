@@ -157,6 +157,8 @@ export interface LiquidSurfaceFrameProps {
   /** 收敛态图标语义：'success'（默认绿对勾）或 'neutral'（取消等中性灰图标） */
   readonly convergedTone?: 'success' | 'neutral';
   readonly className?: string;
+  /** 嵌入详情抽屉时去掉卡片外框与重复标题，只保留正文和单行操作 */
+  readonly plain?: boolean;
 }
 
 /** 统一液态画布容器：托管 4 态（skeleton / streaming / interactive / converged）与唯一底部操作栏 */
@@ -170,6 +172,7 @@ export function LiquidSurfaceFrame({
   convergedAction,
   convergedTone = 'success',
   className,
+  plain = false,
 }: LiquidSurfaceFrameProps) {
   if (state === 'skeleton') {
     return (
@@ -189,7 +192,9 @@ export function LiquidSurfaceFrame({
     return (
       <div
         className={cn(
-          'workbench-surface workbench-surface-done flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 text-label text-content-muted transition-opacity duration-200',
+          plain
+            ? 'ops-hitl text-label text-content-muted'
+            : 'workbench-surface workbench-surface-done flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 text-label text-content-muted transition-opacity duration-200',
           className,
         )}
       >
@@ -209,12 +214,12 @@ export function LiquidSurfaceFrame({
   return (
     <section
       className={cn(
-        'workbench-surface px-4 pb-3 pt-4 text-body transition-opacity duration-200',
-        state === 'streaming' && 'border-brand/35',
+        plain ? 'ops-hitl text-body' : 'workbench-surface px-4 pb-3 pt-4 text-body transition-opacity duration-200',
+        !plain && state === 'streaming' && 'border-brand/35',
         className,
       )}
     >
-      {title || headerExtra ? (
+      {!plain && (title || headerExtra) ? (
         <header className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
           {title ? <h4 className="text-body font-semibold text-content">{title}</h4> : <span />}
           {headerExtra ? <div className="flex items-center gap-2">{headerExtra}</div> : null}
@@ -259,7 +264,8 @@ export function LiquidActionButton({
 
   const handleClick = async () => {
     if (busy || triggered) return;
-    setBusy(true);
+    // 原位展开无需等待网络，避免临时禁用按钮导致键盘焦点丢失。
+    if (action.kind !== 'LOCAL_UI' || action.op !== 'toggle') setBusy(true);
     try {
       const result = await dispatch(action, { componentId });
       if (action.kind === 'LOCAL_UI' && action.op === 'copy') {

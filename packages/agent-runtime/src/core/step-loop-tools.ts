@@ -20,6 +20,9 @@ import type { HarnessGuardTracker } from './guard.js';
 import type { AgentPluginPipeline, RunPluginContext } from './plugin.js';
 import type { StepLoopCounters } from './step-loop.js';
 import type { CoreToolPlane } from './tool-plane.js';
+import { extractPinnedEvidences } from './evidence-pinning.js';
+import type { DelegationDispatchPort } from '../ports/delegation-handoff.port.js';
+import { bindCollaborationCall } from './collaboration-call.js';
 import type { CoreToolCall, LingshuSessionEvent, ToolSpec } from './types.js';
 
 export interface DurableStepContext {
@@ -28,6 +31,9 @@ export interface DurableStepContext {
   readonly turnId: AgentTurnId;
   readonly fencingToken: number;
   readonly retryCount: number;
+  readonly parentThreadId?: AgentThreadId | null;
+  readonly threadDepth?: number;
+  readonly delegationPort?: DelegationDispatchPort;
 }
 
 export interface ExecuteToolCallsBatchDeps {
@@ -303,6 +309,7 @@ export async function executeToolCallsBatch(deps: ExecuteToolCallsBatchDeps): Pr
     });
 
     const remainingRunCredits = Math.max(0, scope.policy.maxRunCredits - guard.summary().consumedCredits);
+    const bound = bindCollaborationCall(pluginCtx, tc, effectiveStepSeq, remainingRunCredits);
     let toolLedgerDispatched = false;
 
     const outcome =
@@ -332,7 +339,7 @@ export async function executeToolCallsBatch(deps: ExecuteToolCallsBatchDeps): Pr
             dryRun: input.dryRun,
             isHeadless: input.isHeadless,
             remainingRunCredits,
-            dynamicTools: pluginCtx.runToolSession,
+            dynamicTools: bound.tools,
             hitlActionOverrides: hitlOverrides,
             checkpointRef: {
               archiveVersion: counters.archiveVersion,
@@ -342,7 +349,7 @@ export async function executeToolCallsBatch(deps: ExecuteToolCallsBatchDeps): Pr
             },
             executionId: toolExecutionId,
             onBeforeExecute:
-              durableCtx && toolExecutionId
+              durableCtx && toolExecutionId && !bound.isCollaboration
                 ? async (meta) => {
                     const idemKey = `turn:${durableCtx.turnId}:tool:step:${effectiveStepSeq}:${tc.toolCallId}`;
                     await durableCtx.durableStore.commitMilestone(scope.tenantContext, {
@@ -383,6 +390,12 @@ export async function executeToolCallsBatch(deps: ExecuteToolCallsBatchDeps): Pr
     // P1-2：官方付费工具实扣积分归因计入本轮 consumedCredits 与 maxRunCredits 预算
     if (outcome.chargedPoints && outcome.chargedPoints > 0) {
       guard.recordStepCredits(outcome.chargedPoints, false);
+    }
+
+    // 同步派发已在事务中写入逐项 WAITING 账本；恢复时整批只生成一条工具响应。
+    if (bound.waiting()) {
+      await sink.emitStepUpdate({ step: 'tool_delegate_to_agent', status: 'done', summary: '等待协同任务完成' });
+      return { circuitBroken: 'ASYNC_DISPATCHED', abortTiming: null };
     }
 
     if (outcome.suspendedAuth) {
@@ -431,13 +444,14 @@ export async function executeToolCallsBatch(deps: ExecuteToolCallsBatchDeps): Pr
         },
         { ignorable: true },
       );
+      const hitlDeadlineAt = new Date(Date.now() + WAIT_DEFAULT_DEADLINE_MS.HITL_APPROVAL);
       await suspendToolWaitAndCommit({
         stepSeq: effectiveStepSeq,
         tc,
         entryId: toolExecutionId,
         waitKind: 'HITL_APPROVAL',
         signalKey: SignalKeys.hitl(outcome.suspendedHitl.approvalId),
-        deadlineAt: new Date(Date.now() + WAIT_DEFAULT_DEADLINE_MS.HITL_APPROVAL),
+        deadlineAt: hitlDeadlineAt,
         recoveryPolicy: deps.toolPlane.getRecoveryPolicy(tc.toolName, pluginCtx.runToolSession),
         inputHash: toolInputHash ?? null,
         inputJson: toolArgsObj,
@@ -445,6 +459,12 @@ export async function executeToolCallsBatch(deps: ExecuteToolCallsBatchDeps): Pr
         alreadyDispatched: toolLedgerDispatched,
         extraEventsStartIdx: suspendStartIdx,
       });
+      if (durableCtx?.parentThreadId && durableCtx.delegationPort) {
+        await durableCtx.delegationPort.extendParentDelegationDeadline(scope.tenantContext, {
+          childThreadId: durableCtx.threadId,
+          newDeadlineAt: hitlDeadlineAt,
+        });
+      }
       await sink.emitStepUpdate({ step: `tool_${tc.toolName}`, status: 'done', summary: '等待人工审批确认' });
       return { circuitBroken: 'HITL_SUSPENDED', abortTiming: null };
     }
@@ -526,6 +546,11 @@ export async function executeToolCallsBatch(deps: ExecuteToolCallsBatchDeps): Pr
     deps.pushEvent('tool/result', toolResultPayload, { surfaceOp: 'append' });
 
     if (durableCtx && toolExecutionId) {
+      const pinnedEvidences = outcome.ok ? extractPinnedEvidences(tc.toolName, finalOutput) : [];
+      const mergedEvidenceRefs: Record<string, unknown> | null =
+        pinnedEvidences.length > 0 || dynEvidence
+          ? { ...(dynEvidence ?? {}), ...(pinnedEvidences.length > 0 ? { pinnedEvidences } : {}) }
+          : null;
       await durableCtx.durableStore.commitMilestone(scope.tenantContext, {
         sessionId: input.sessionId,
         threadId: durableCtx.threadId,
@@ -544,6 +569,7 @@ export async function executeToolCallsBatch(deps: ExecuteToolCallsBatchDeps): Pr
                   ...(outcome.errorCode ? { errorCode: outcome.errorCode } : {}),
                   ...(outcome.spillFileId ? { spillFileId: outcome.spillFileId } : {}),
                 },
+                ...(mergedEvidenceRefs ? { evidenceRefsJson: mergedEvidenceRefs } : {}),
                 bindAppliedToEventIndex: 0,
               },
             ]
@@ -560,6 +586,7 @@ export async function executeToolCallsBatch(deps: ExecuteToolCallsBatchDeps): Pr
                   toolName: tc.toolName,
                   inputHash: toolInputHash ?? null,
                   inputJson: toolArgsObj,
+                  evidenceRefsJson: mergedEvidenceRefs,
                 },
                 status: outcome.ok ? 'COMPLETED' : 'FAILED',
                 resultJson: {
@@ -567,6 +594,7 @@ export async function executeToolCallsBatch(deps: ExecuteToolCallsBatchDeps): Pr
                   output: finalOutput,
                   ...(outcome.errorCode ? { errorCode: outcome.errorCode } : {}),
                 },
+                ...(mergedEvidenceRefs ? { evidenceRefsJson: mergedEvidenceRefs } : {}),
                 bindAppliedToEventIndex: 0,
               },
             ],

@@ -1,6 +1,7 @@
 import { and, count, desc, eq, gte, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
 import {
   PLATFORM_TENANT_ID,
+  type AgentTraceLink,
   type AutoTierRules,
   type CapabilitySource,
   type JevEngineTier,
@@ -642,6 +643,7 @@ export interface InsertModelInvocationLogInput {
   readonly redactedResponseBody?: string | null;
   readonly requestPayloadJson?: Record<string, unknown> | null;
   readonly responsePayloadJson?: Record<string, unknown> | null;
+  readonly agentTraceJson?: AgentTraceLink | null;
 }
 
 const SUMMARY_COLUMNS = {
@@ -685,6 +687,7 @@ const SUMMARY_COLUMNS = {
   jevCalibrated: modelInvocationLogs.jevCalibrated,
   jevEngineTier: modelInvocationLogs.jevEngineTier,
   bodyPurgedAt: modelInvocationLogs.bodyPurgedAt,
+  agentTraceJson: modelInvocationLogs.agentTraceJson,
   createdAt: modelInvocationLogs.createdAt,
 };
 
@@ -734,6 +737,7 @@ export const modelInvocationLogRepository = {
       redactedResponseBody: input.redactedResponseBody ?? null,
       requestPayloadJson: input.requestPayloadJson ?? null,
       responsePayloadJson: input.responsePayloadJson ?? null,
+      agentTraceJson: input.agentTraceJson ?? null,
     });
   },
 

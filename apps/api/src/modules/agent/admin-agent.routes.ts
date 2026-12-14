@@ -1,3 +1,4 @@
+import { optionalAssetIcon } from '@lingshu/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
@@ -6,9 +7,12 @@ import {
   AgentRunIdSchema,
   AgentSkillIdSchema,
   AgentThinkingModeSchema,
+  AgentThreadIdSchema,
+  AgentTurnIdSchema,
   AiAgentCodeSchema,
   ApiResult,
   AppError,
+  ForkEvidenceModeSchema,
   HitlLevelSchema,
   SessionIdSchema,
   StoreIdSchema,
@@ -39,7 +43,7 @@ const CreatePresetBodySchema = z.object({
   agentCode: AiAgentCodeSchema,
   name: z.string().trim().min(1).max(64),
   description: z.string().trim().max(500).optional(),
-  icon: z.string().trim().max(64).nullable().optional(),
+  icon: optionalAssetIcon(64),
   category: z.string().trim().min(1).max(32).optional(),
   systemPrompt: z.string().trim().min(1).max(20_000),
   modelProfileKey: z.string().trim().min(1).max(64).optional(),
@@ -52,7 +56,7 @@ const CreatePresetBodySchema = z.object({
 const UpdatePresetBodySchema = z.object({
   name: z.string().trim().min(1).max(64).optional(),
   description: z.string().trim().max(500).optional(),
-  icon: z.string().trim().max(64).nullable().optional(),
+  icon: optionalAssetIcon(64),
   category: z.string().trim().min(1).max(32).optional(),
   status: AgentPresetStatusSchema.optional(),
 });
@@ -78,6 +82,7 @@ const CreatePlatformSkillBodySchema = z.object({
   scope: z.enum(['PLATFORM', 'INDUSTRY']),
   industryCode: z.string().trim().min(1).max(64).nullable().optional(),
   title: z.string().trim().min(1).max(100),
+  icon: optionalAssetIcon(),
   summary: z.string().trim().min(1).max(300),
   content: z.string().trim().min(1).max(20_000),
   requiredConnectors: z.array(z.string().trim().min(1).max(64)).max(20).optional(),
@@ -88,6 +93,7 @@ const CreatePlatformSkillBodySchema = z.object({
 
 const UpdatePlatformSkillBodySchema = z.object({
   title: z.string().trim().min(1).max(100).optional(),
+  icon: optionalAssetIcon(),
   summary: z.string().trim().min(1).max(300).optional(),
   content: z.string().trim().min(1).max(20_000).optional(),
   requiredConnectors: z.array(z.string().trim().min(1).max(64)).max(20).optional(),
@@ -96,12 +102,47 @@ const UpdatePlatformSkillBodySchema = z.object({
   enabled: z.boolean().optional(),
 });
 
-const ForkBodySchema = z.object({
-  tenantId: TenantIdSchema,
-  fromStepIndex: z.number().int().min(0),
-  presetVersion: z.number().int().positive().optional(),
-  thinkingMode: AgentThinkingModeSchema.optional(),
-  overrideUserText: z.string().trim().max(4000).optional(),
+const ForkBodySchema = z
+  .object({
+    tenantId: TenantIdSchema,
+    turnId: AgentTurnIdSchema.optional(),
+    threadId: AgentThreadIdSchema.optional(),
+    fromStepSeq: z.number().int().min(0).optional(),
+    fromStepIndex: z.number().int().min(0).optional(),
+    evidenceMode: ForkEvidenceModeSchema.optional().default('PINNED_EVIDENCE'),
+    presetVersion: z.number().int().positive().optional(),
+    thinkingMode: AgentThinkingModeSchema.optional(),
+    overrideUserText: z.string().trim().max(4000).optional(),
+  })
+  .refine((v) => v.fromStepSeq !== undefined || v.fromStepIndex !== undefined, {
+    message: '必须提供 fromStepSeq 或 fromStepIndex',
+    path: ['fromStepSeq'],
+  });
+
+const AdminSessionsQuerySchema = z.object({
+  tenantKeyword: z.string().trim().max(80).optional(),
+  tenantId: TenantIdSchema.optional(),
+  storeId: StoreIdSchema.optional(),
+  agentCode: z.string().trim().min(1).max(64).optional(),
+  status: z.enum(['ACTIVE', 'ARCHIVED']).optional(),
+  hasDelegation: z
+    .enum(['true', 'false'])
+    .transform((v) => v === 'true')
+    .optional(),
+  hasHandoff: z
+    .enum(['true', 'false'])
+    .transform((v) => v === 'true')
+    .optional(),
+  hasError: z
+    .enum(['true', 'false'])
+    .transform((v) => v === 'true')
+    .optional(),
+  traceId: z.string().trim().max(128).optional(),
+  sessionId: SessionIdSchema.optional(),
+  from: z.string().datetime(),
+  to: z.string().datetime(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(20),
 });
 
 const ObservabilityQuerySchema = z.object({
@@ -231,10 +272,36 @@ export function registerAdminAgentRoutes(
     return reply.code(200).send(ApiResult.ok(data, req.traceId));
   });
 
+  app.get('/agent/sessions', { preHandler: [readAuth] }, async (req, reply) => {
+    const q = parseOrThrow(AdminSessionsQuerySchema, req.query ?? {});
+    const { items, total } = await deps.opsService.listAdminSessions({
+      tenantKeyword: q.tenantKeyword,
+      tenantId: q.tenantId,
+      storeId: q.storeId,
+      agentCode: q.agentCode,
+      status: q.status,
+      hasDelegation: q.hasDelegation,
+      hasHandoff: q.hasHandoff,
+      hasError: q.hasError,
+      traceId: q.traceId,
+      sessionId: q.sessionId,
+      from: new Date(q.from),
+      to: new Date(q.to),
+      page: q.page,
+      pageSize: q.pageSize,
+    });
+    return reply.code(200).send(
+      ApiResult.ok({ items, total, page: q.page, pageSize: q.pageSize }, req.traceId),
+    );
+  });
+
   app.get('/agent/sessions/:sessionId/replay', { preHandler: [readAuth] }, async (req, reply) => {
     const { sessionId } = parseOrThrow(z.object({ sessionId: SessionIdSchema }), req.params);
-    const { tenantId } = parseOrThrow(z.object({ tenantId: TenantIdSchema }), req.query ?? {});
-    const data = await deps.opsService.getSessionReplay(req.tenantContext!, tenantId, sessionId);
+    const { tenantId, turnId } = parseOrThrow(
+      z.object({ tenantId: TenantIdSchema, turnId: AgentTurnIdSchema.optional() }),
+      req.query ?? {},
+    );
+    const data = await deps.opsService.getSessionReplay(req.tenantContext!, tenantId, sessionId, turnId);
     return reply.code(200).send(ApiResult.ok(data, req.traceId));
   });
 
@@ -243,6 +310,20 @@ export function registerAdminAgentRoutes(
     const body = parseOrThrow(ForkBodySchema, req.body ?? {});
     const data = await deps.opsService.forkSessionSandbox(req.tenantContext!, { sessionId, ...body });
     return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.get('/agent/sessions/:sessionId/export', { preHandler: [manageAuth] }, async (req, reply) => {
+    const { sessionId } = parseOrThrow(z.object({ sessionId: SessionIdSchema }), req.params);
+    const { tenantId } = parseOrThrow(
+      z.object({ tenantId: TenantIdSchema, format: z.enum(['jsonl']).default('jsonl') }),
+      req.query ?? {},
+    );
+    const exported = await deps.opsService.exportSessionJsonl(req.tenantContext!, tenantId, sessionId);
+    return reply
+      .code(200)
+      .header('content-type', 'application/x-ndjson; charset=utf-8')
+      .header('content-disposition', `attachment; filename="${exported.fileName}"`)
+      .send(exported.ndjson);
   });
 
   app.get('/agent/observability', { preHandler: [readAuth] }, async (req, reply) => {
@@ -263,6 +344,11 @@ export function registerAdminAgentRoutes(
     const { runId } = parseOrThrow(z.object({ runId: AgentRunIdSchema }), req.params);
     const body = parseOrThrow(KillRunBodySchema, req.body ?? {});
     const data = await deps.opsService.killRun(req.tenantContext!, { runId, ...body });
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.get('/agent/circuit-breakers', { preHandler: [readAuth] }, async (req, reply) => {
+    const data = await deps.opsService.listActiveCircuitBreakers();
     return reply.code(200).send(ApiResult.ok(data, req.traceId));
   });
 

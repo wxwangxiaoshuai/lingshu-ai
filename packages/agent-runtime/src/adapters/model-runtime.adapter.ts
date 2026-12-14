@@ -62,6 +62,7 @@ export function createModelRuntimeLlmAdapter(modelRuntime: ModelRuntimeClient): 
         tools: input.tools as readonly ChatToolDefinition[],
         ...(input.enableThinking !== undefined ? { enableThinking: input.enableThinking } : {}),
         ...(input.reasoningEffort ? { reasoningEffort: input.reasoningEffort } : {}),
+        ...(input.agentTrace ? { agentTrace: input.agentTrace } : {}),
         signal: input.signal,
       });
 

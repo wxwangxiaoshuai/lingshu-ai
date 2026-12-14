@@ -1,6 +1,7 @@
 import type { Readable } from 'node:stream';
 import type { z } from 'zod';
 import type {
+  AgentTraceLink,
   CapabilitySource,
   ThinkingMode,
   ChargingStrategy,
@@ -113,6 +114,8 @@ export interface ChatCommonRequest<T = string> {
   readonly guardMode?: 'enforce' | 'bypass_for_compliance';
   /** CHG-05：复合业务聚合子调用计费上下文（如 kb.ingest VLM 描述），跳过独立 Hold/Commit */
   readonly billingContext?: SubCallBillingContext;
+  /** 960：Agent 链路对账标识（写入 model_invocation_logs.agent_trace_json） */
+  readonly agentTrace?: AgentTraceLink;
   readonly signal?: AbortSignal;
 }
 
@@ -174,6 +177,7 @@ export interface JevChoiceRequest<K extends string = string> {
   readonly options: readonly JevChoiceOption<K>[];
   readonly temperature?: number;
   readonly guardMode?: 'enforce' | 'bypass_for_compliance';
+  readonly agentTrace?: AgentTraceLink;
   readonly signal?: AbortSignal;
 }
 
@@ -194,6 +198,7 @@ export interface JevNoulRequest {
   readonly prompt: string;
   readonly systemPrompt?: string;
   readonly guardMode?: 'enforce' | 'bypass_for_compliance';
+  readonly agentTrace?: AgentTraceLink;
   readonly signal?: AbortSignal;
 }
 
@@ -217,6 +222,7 @@ export interface JevScoreRequest {
   readonly minScore?: number;
   readonly maxScore?: number;
   readonly guardMode?: 'enforce' | 'bypass_for_compliance';
+  readonly agentTrace?: AgentTraceLink;
   readonly signal?: AbortSignal;
 }
 

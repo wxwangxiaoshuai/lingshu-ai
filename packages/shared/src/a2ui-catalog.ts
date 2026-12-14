@@ -50,6 +50,8 @@ export const A2UI_BUSINESS_COMPONENTS = [
   'content_preview',
   'connector_auth',
   'manual_reconcile',
+  'delegation_task_graph',
+  'handoff_receipt',
 ] as const;
 export type A2UIBusinessComponentName = (typeof A2UI_BUSINESS_COMPONENTS)[number];
 
@@ -136,7 +138,74 @@ export const ManualReconcileCardPropsSchema = z
   .strict();
 export type ManualReconcileCardProps = z.infer<typeof ManualReconcileCardPropsSchema>;
 
-/** lingshu.business 9 张 server_only 强事务业务卡 Props Schema */
+/** L5 多员工协同任务卡片步骤 Props Schema */
+export const DelegationTaskGraphCardStepSchema = z
+  .object({
+    delegationId: z.string().min(1),
+    agentCode: z.string().min(1).optional(),
+    agentName: z.string().min(1).max(80),
+    goal: z.string().min(1).max(400),
+    mode: z.enum(['SYNC_WAIT', 'ASYNC_DELEGATE']),
+    status: z.enum(['QUEUED', 'RUNNING', 'WAITING_APPROVAL', 'COMPLETED', 'FAILED', 'CANCELLED']),
+    durationMs: z.number().int().nonnegative().nullable().optional(),
+    consumedCredits: z.number().int().nonnegative().optional(),
+    resultSummary: z.string().max(2000).nullable().optional(),
+    failureReasonZh: z.string().max(400).nullable().optional(),
+    nestedSummary: z.string().max(240).nullable().optional(),
+    pendingApprovalId: z.string().nullable().optional(),
+    canRetry: z.boolean().optional(),
+    canCancel: z.boolean().optional(),
+  })
+  .strict();
+export type DelegationTaskGraphCardStep = z.infer<typeof DelegationTaskGraphCardStepSchema>;
+
+/** L5 多员工协同任务卡片 Props Schema */
+export const DelegationTaskGraphCardPropsSchema = z
+  .object({
+    turnId: AgentTurnIdSchema,
+    mode: z.enum(['SYNC_WAIT', 'ASYNC_DELEGATE']),
+    totalCount: z.number().int().min(1).max(20),
+    completedCount: z.number().int().min(0).max(20),
+    steps: z.array(DelegationTaskGraphCardStepSchema).min(1).max(20),
+    updatedAt: z.string().datetime().optional(),
+  })
+  .strict();
+export type DelegationTaskGraphCardProps = z.infer<typeof DelegationTaskGraphCardPropsSchema>;
+
+/** L5 跨会话交接回执卡片 Props Schema */
+export const HandoffReceiptCardPropsSchema = z
+  .object({
+    handoffId: z.string().startsWith('hnd_'),
+    fromAgentCode: z.string().min(1),
+    fromAgentName: z.string().min(1).max(80),
+    toAgentCode: z.string().min(1),
+    toAgentName: z.string().min(1).max(80),
+    handoffType: z.enum(['DELEGATION', 'LEAD_TRANSFER', 'ESCALATION', 'RESULT_RETURN']),
+    status: z.enum([
+      'CREATED',
+      'PENDING_GATE',
+      'DISPATCHED',
+      'ACCEPTED',
+      'COMPLETED',
+      'REJECTED',
+      'FAILED',
+      'EXPIRED',
+      'CANCELLED',
+    ]),
+    hopCount: z.number().int().min(1).max(10),
+    maxHops: z.number().int().min(1).max(10).default(5),
+    goalSummary: z.string().min(1).max(400),
+    targetSessionId: z.string().startsWith('ses_').nullable().optional(),
+    canOpenTarget: z.boolean().optional(),
+    approvalId: z.string().startsWith('hitl_').nullable().optional(),
+    degradedToManual: z.boolean().optional(),
+    failureReasonZh: z.string().max(400).nullable().optional(),
+    createdAt: z.string().datetime().optional(),
+  })
+  .strict();
+export type HandoffReceiptCardProps = z.infer<typeof HandoffReceiptCardPropsSchema>;
+
+/** lingshu.business 11 张 server_only 强事务业务卡 Props Schema */
 export const A2UI_BUSINESS_COMPONENT_SCHEMAS: Readonly<Record<A2UIBusinessComponentName, z.ZodTypeAny>> = {
   step_rail: z.object({ steps: z.array(z.object({ key: z.string(), label: z.string(), status: z.enum(['pending', 'running', 'done', 'error']) })).min(1) }).strict(),
   hitl_approval: z
@@ -150,6 +219,10 @@ export const A2UI_BUSINESS_COMPONENT_SCHEMAS: Readonly<Record<A2UIBusinessCompon
       progressiveTrust: HitlProgressiveTrustSignalSchema.optional(),
       allowAutoApproveOverride: z.boolean().optional(),
       desktopOffline: z.boolean().optional(),
+      delegationId: z.string().min(1).optional(),
+      subagentName: z.string().min(1).max(80).optional(),
+      canDecide: z.boolean().optional(),
+      cannotDecideReason: z.string().max(200).optional(),
       resolvedState: HitlApprovalResolvedStateSchema.optional(),
     })
     .strict(),
@@ -187,6 +260,8 @@ export const A2UI_BUSINESS_COMPONENT_SCHEMAS: Readonly<Record<A2UIBusinessCompon
     })
     .strict(),
   manual_reconcile: ManualReconcileCardPropsSchema,
+  delegation_task_graph: DelegationTaskGraphCardPropsSchema,
+  handoff_receipt: HandoffReceiptCardPropsSchema,
 };
 
 /** 导出供 LLM Prompt 注入的精简 lingshu.basic 目录清单 */

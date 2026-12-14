@@ -310,6 +310,8 @@ export function createMerchantAgentSessionOperations(deps: {
         messages: snapshot.messages,
         activeTurn: snapshot.activeTurn,
         queuedTurns: snapshot.queuedTurns,
+        asyncInboxItems: snapshot.asyncInboxItems ?? [],
+        asyncInboxCount: snapshot.asyncInboxCount ?? 0,
       };
     },
 

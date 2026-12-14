@@ -197,6 +197,7 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
             ...(input.selectedSkillCodes?.length ? { selectedSkillCodes: input.selectedSkillCodes } : {}),
             ...(input.a2uiAction ? { a2uiAction: input.a2uiAction } : {}),
             ...(ctx.entitlements ? { entitlements: ctx.entitlements } : {}),
+            ...(ctx.traceparent ? { traceparent: ctx.traceparent } : {}),
           },
         });
 

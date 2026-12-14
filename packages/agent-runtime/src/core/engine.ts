@@ -31,6 +31,7 @@ import { AgentPluginPipeline, type AgentHarnessPlugin, type RunPluginContext } f
 import { createRunScope } from './run-scope.js';
 import type { TempHireGatePort } from './hitl-types.js';
 import { executeAgentStepLoop, type StepLoopCounters } from './step-loop.js';
+import { createDelegateToAgentTool, createHandoffToAgentTool } from '../adapters/builtin-tools.js';
 import { mountDynamicToolsIntoRun, type DurableStepContext } from './step-loop-tools.js';
 import type { CoreToolPlane } from './tool-plane.js';
 import type {
@@ -174,11 +175,24 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
           preset.hitlActionOverrides ? [['hitlActionOverrides', preset.hitlActionOverrides]] : [],
         ),
       };
+      const collab = input.collaboration;
+      if (collab && !input.dryRun) {
+        // 子任务只保留父、子预设共同授权的工具；空交集不能退化为全量。
+        if (collab.allowedTools) {
+          pluginCtx.availableTools = pluginCtx.availableTools.filter((t) => collab.allowedTools?.includes(t.name));
+        }
+        const tools = [createHandoffToAgentTool()];
+        if (collab.depth < 2) tools.push(createDelegateToAgentTool());
+        mountDynamicToolsIntoRun(pluginCtx, tools.filter((t) => !collab.allowedTools || collab.allowedTools.includes(t.name)));
+      }
       await pluginPipeline.runBeforeRun(pluginCtx);
 
       const durableCtx: DurableStepContext | undefined =
         input.durableStore && input.threadId && input.turnId && input.fencingToken !== undefined
           ? {
+              delegationPort: collab?.delegation,
+              parentThreadId: collab?.parentThreadId,
+              threadDepth: collab?.depth,
               durableStore: input.durableStore,
               threadId: input.threadId,
               turnId: input.turnId,

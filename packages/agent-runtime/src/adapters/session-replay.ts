@@ -1,13 +1,20 @@
 import type { FileQueryPort } from '@lingshu/core-domains/file';
 import {
   agentEventRepository,
+  agentHandoffRepository,
   agentRunRepository,
   agentSessionRepository,
+  agentTaskGraphRepository,
   hitlApprovalRepository,
   toLingshuSessionEvent,
   withPlatformAdminTransaction,
+  type AgentEventRow,
+  type AgentHandoffRow,
+  type AgentLedgerEntryRow,
   type AgentRunRow,
   type AgentSessionRow,
+  type AgentThreadRow,
+  type AgentTurnRow,
   type HitlApprovalRow,
   type LingShuDb,
 } from '@lingshu/db';
@@ -16,44 +23,72 @@ import {
   type SessionId,
   type TenantId,
 } from '@lingshu/shared';
-import { isSpilledPayloadRef } from '../core/durable-types.js';
+import { isSpilledPayloadRef, type SpilledPayloadRef } from '../core/durable-types.js';
+import { redactSensitiveData } from '../core/redaction.js';
 import type { LingshuSessionEvent, LingshuSessionHeader } from '../core/types.js';
 
-const MOBILE_RE = /\b(1[3-9]\d)\d{4}(\d{4})\b/g;
-const ID_CARD_RE = /\b([1-9]\d{5})\d{8}(\d{3}[\dXx])\b/g;
-const SECRET_TOKEN_RE = /\b(?:Bearer\s+|sk-|ls_live_|ls_test_)[A-Za-z0-9_\-.]{8,}\b/gi;
-const SENSITIVE_KEYS = new Set([
-  'password',
-  'token',
-  'secret',
-  'authorization',
-  'apikey',
-  'accesskey',
-  'mobile',
-  'phone',
-  'idcard',
-]);
+export { redactSensitiveData };
 
-/** 递归脱敏手机号、身份证号、密钥 Token 与敏感键名（回放只读安全底线） */
-export function redactSensitiveData(value: unknown, depth = 0): unknown {
-  if (depth > 10 || value === null || value === undefined) return value;
-  if (typeof value === 'string') {
-    return value
-      .replace(SECRET_TOKEN_RE, '[REDACTED_SECRET]')
-      .replace(MOBILE_RE, '$1****$2')
-      .replace(ID_CARD_RE, '$1********$2');
-  }
-  if (Array.isArray(value)) {
-    return value.map((item) => redactSensitiveData(item, depth + 1));
-  }
-  if (typeof value === 'object') {
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      out[k] = SENSITIVE_KEYS.has(k.toLowerCase()) ? '[REDACTED]' : redactSensitiveData(v, depth + 1);
+const SPILL_FETCH_CONCURRENCY = 5;
+const MAX_SPILL_FETCH_PER_REPLAY = 50;
+
+/** 精确判定会话是否已被冷归档且热表事件已清理（热期内已备份 COS 但 PG 事件尚在时不误报 422） */
+export function isSessionColdArchivedPurged(
+  session: Pick<AgentSessionRow, 'eventCount' | 'coldArchiveFileId'>,
+  eventRowsCount: number,
+): boolean {
+  return session.eventCount > 0 && eventRowsCount === 0 && Boolean(session.coldArchiveFileId);
+}
+
+/** 轻量有界并发执行器（遵循铁律 11，避免长会话 Spill 回读串行拖慢） */
+export async function runWithConcurrencyLimit<T>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T) => Promise<void>,
+): Promise<void> {
+  let cursor = 0;
+  const limit = Math.max(1, Math.min(concurrency, items.length));
+  const runners = Array.from({ length: limit }, async () => {
+    while (cursor < items.length) {
+      const idx = cursor;
+      cursor += 1;
+      await worker(items[idx]!);
     }
-    return out;
+  });
+  await Promise.all(runners);
+}
+
+async function hydrateSpilledEventsBounded(
+  fileQueryPort: FileQueryPort,
+  tenantId: TenantId,
+  eventRows: readonly AgentEventRow[],
+): Promise<LingshuSessionEvent[]> {
+  const views = eventRows.map((row) => {
+    const view = toLingshuSessionEvent(row);
+    return { ...view, threadId: row.threadId, turnId: row.turnId, type: view.type as LingshuSessionEvent['type'] };
+  });
+  const spillIndices = views
+    .map((v, idx) => (isSpilledPayloadRef(v.data) ? idx : -1))
+    .filter((idx) => idx >= 0);
+
+  const fetchTargets = spillIndices.slice(0, MAX_SPILL_FETCH_PER_REPLAY);
+  await runWithConcurrencyLimit(fetchTargets, SPILL_FETCH_CONCURRENCY, async (idx) => {
+    const ref = views[idx]!.data as unknown as SpilledPayloadRef;
+    const obj = await fileQueryPort.getObjectBuffer(tenantId, ref.fileId);
+    views[idx] = {
+      ...views[idx]!,
+      data: JSON.parse(obj.buffer.toString('utf8')) as Record<string, unknown>,
+    };
+  });
+
+  for (const idx of spillIndices.slice(MAX_SPILL_FETCH_PER_REPLAY)) {
+    const ref = views[idx]!.data as unknown as SpilledPayloadRef;
+    views[idx] = {
+      ...views[idx]!,
+      data: { spilledTruncated: true, fileId: ref.fileId },
+    };
   }
-  return value;
+  return views;
 }
 
 export interface SessionReplayTimeline {
@@ -67,6 +102,7 @@ export interface SessionReplayTimeline {
     readonly status: string;
     readonly lastEventSeq: number;
     readonly eventCount: number;
+    readonly coldArchived: boolean;
     readonly createdAt: string;
   };
   readonly runs: readonly {
@@ -82,6 +118,7 @@ export interface SessionReplayTimeline {
     readonly consumedCredits: number;
     readonly wastedCredits: number;
     readonly errorCode: string | null;
+    readonly traceId: string;
     readonly createdAt: string;
   }[];
   readonly approvals: readonly {
@@ -106,10 +143,15 @@ export interface SessionReplayTimeline {
 
 export interface RawSessionReplaySnapshot {
   readonly session: AgentSessionRow;
+  readonly threads: readonly AgentThreadRow[];
+  readonly turns: readonly AgentTurnRow[];
   readonly runs: readonly AgentRunRow[];
+  readonly ledgerEntries: readonly AgentLedgerEntryRow[];
+  readonly handoffs: readonly AgentHandoffRow[];
   readonly approvals: readonly HitlApprovalRow[];
   readonly header: LingshuSessionHeader | null;
   readonly inheritedEventCount: number;
+  readonly coldArchivedPurged: boolean;
   readonly events: readonly LingshuSessionEvent[];
 }
 
@@ -118,37 +160,41 @@ export interface SessionReplayQueryPort {
   getReplayTimeline(tenantId: TenantId, sessionId: SessionId): Promise<SessionReplayTimeline>;
 }
 
-/** 只读会话回放查询适配器（D5：基于 PlatformTx 直读 PG agent_events，按需从 993 回读 Spill 载荷并脱敏） */
+/** 只读会话回放查询适配器（基于 PlatformTx 直读 PG agent_events，有界并发回读 Spill 载荷并脱敏） */
 export function createSessionReplayQueryAdapter(deps: {
   readonly db: LingShuDb;
   readonly fileQueryPort: FileQueryPort;
 }): SessionReplayQueryPort {
   async function getRawSnapshot(tenantId: TenantId, sessionId: SessionId): Promise<RawSessionReplaySnapshot> {
-    const { session, runs, approvals, eventRows } = await withPlatformAdminTransaction(deps.db, async (tx) => {
-      const s = await agentSessionRepository.findByIdPlatform(tx, tenantId, sessionId);
-      if (!s) {
-        throw AppError.of({
-          code: 'AGENT_SESSION_NOT_FOUND',
-          httpStatus: 404,
-          message: '目标会话不存在',
-        });
-      }
-      const [r, a, evts] = await Promise.all([
-        agentRunRepository.listBySessionPlatform(tx, tenantId, sessionId, 200),
-        hitlApprovalRepository.listBySessionPlatform(tx, tenantId, sessionId),
-        agentEventRepository.listBySessionPlatform(tx, tenantId, sessionId, 0),
-      ]);
-      return { session: s, runs: r, approvals: a, eventRows: evts };
-    });
+    const { session, runs, approvals, eventRows, bundle, lineageHandoffs } = await withPlatformAdminTransaction(
+      deps.db,
+      async (tx) => {
+        const s = await agentSessionRepository.findByIdPlatform(tx, tenantId, sessionId);
+        if (!s) {
+          throw AppError.of({
+            code: 'AGENT_SESSION_NOT_FOUND',
+            httpStatus: 404,
+            message: '目标会话不存在',
+          });
+        }
+        const [r, a, evts, rawBundle, hndChain] = await Promise.all([
+          agentRunRepository.listBySessionPlatform(tx, tenantId, sessionId, 200),
+          hitlApprovalRepository.listBySessionPlatform(tx, tenantId, sessionId),
+          agentEventRepository.listBySessionPlatform(tx, tenantId, sessionId, 0),
+          agentTaskGraphRepository.querySessionTaskGraphsPlatform(tx, tenantId, sessionId),
+          agentHandoffRepository.listBySessionLineagePlatform(
+            tx,
+            tenantId,
+            sessionId,
+            (s.rootSessionId as SessionId | null) ?? null,
+          ),
+        ]);
+        return { session: s, runs: r, approvals: a, eventRows: evts, bundle: rawBundle, lineageHandoffs: hndChain };
+      },
+    );
 
-    const events: LingshuSessionEvent[] = [];
-    for (const row of eventRows) {
-      const view = toLingshuSessionEvent(row);
-      const data = isSpilledPayloadRef(view.data)
-        ? (JSON.parse((await deps.fileQueryPort.getObjectBuffer(tenantId, view.data.fileId)).buffer.toString('utf8')) as Record<string, unknown>)
-        : view.data;
-      events.push({ ...view, type: view.type as LingshuSessionEvent['type'], data });
-    }
+    const coldArchivedPurged = isSessionColdArchivedPurged(session, eventRows.length);
+    const events = await hydrateSpilledEventsBounded(deps.fileQueryPort, tenantId, eventRows);
 
     const header: LingshuSessionHeader = {
       version: 4,
@@ -162,10 +208,15 @@ export function createSessionReplayQueryAdapter(deps: {
 
     return {
       session,
+      threads: bundle.threads,
+      turns: bundle.turns,
       runs,
+      ledgerEntries: bundle.ledgerEntries,
+      handoffs: lineageHandoffs,
       approvals,
       header,
       inheritedEventCount: session.inheritedEventCount,
+      coldArchivedPurged,
       events,
     };
   }
@@ -191,6 +242,7 @@ export function createSessionReplayQueryAdapter(deps: {
           status: snap.session.status,
           lastEventSeq: snap.session.lastEventSeq,
           eventCount: snap.session.eventCount,
+          coldArchived: snap.coldArchivedPurged,
           createdAt: snap.session.createdAt.toISOString(),
         },
         runs: snap.runs.map((r) => ({
@@ -206,6 +258,7 @@ export function createSessionReplayQueryAdapter(deps: {
           consumedCredits: r.consumedCredits,
           wastedCredits: r.wastedCredits,
           errorCode: r.errorCode,
+          traceId: r.traceId,
           createdAt: r.createdAt.toISOString(),
         })),
         approvals: snap.approvals.map((a) => ({

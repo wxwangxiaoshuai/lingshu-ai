@@ -210,6 +210,18 @@ export async function executeAgentStepLoop(deps: RunStepLoopDeps): Promise<{
         tools: pluginCtx.availableTools,
         enableThinking: scope.policy.thinkingMode === 'DEEP',
         ...(scope.policy.thinkingMode === 'DEEP' ? { reasoningEffort: 'high' as const } : {}),
+        ...(durableCtx
+          ? {
+              agentTrace: {
+                sessionId: input.sessionId,
+                threadId: durableCtx.threadId,
+                turnId: durableCtx.turnId,
+                runId: input.runId,
+                stepSeq: durableStepSeq,
+                agentCode: pluginCtx.agentCode,
+              },
+            }
+          : {}),
         signal: scope.signal,
       });
 

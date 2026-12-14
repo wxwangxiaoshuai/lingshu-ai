@@ -472,7 +472,7 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
 
     // 余额为 0 时顶缘横幅提示，不挤占居中首屏
     expect(screen.getByRole('alert').textContent).toContain('算力积分不足');
-    expect(screen.getByRole('button', { name: '前往订阅与账本' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '去充值，前往订阅与账本' })).toBeTruthy();
 
     // 发送触发 402 → 原位渲染 credit_insufficient 卡片
     fireEvent.change(screen.getByLabelText('输入经营目标'), { target: { value: '生成海报方案' } });

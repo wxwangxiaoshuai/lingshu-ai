@@ -140,3 +140,58 @@ export function createConnectorLoadTool(): ToolSpec {
     },
   };
 }
+
+/** 内置多员工协同委派元工具：delegate_to_agent（仅在 threadDepth < 2 时挂载，实际派发由 Worker DelegationDispatchPort 接管） */
+export function createDelegateToAgentTool(dispatch?: (args: Pick<Parameters<import('../ports/delegation-handoff.port.js').DelegationDispatchPort['dispatchBatch']>[1], 'mode' | 'tasks'>) => Promise<unknown>): ToolSpec {
+  return {
+    name: 'delegate_to_agent',
+    description:
+      '将复合任务拆分为最多 5 个子任务并行委派给不同数字员工协同执行。同一批次统一使用 SYNC_WAIT（等待全齐后汇总）或 ASYNC_DELEGATE（后台异步完成后汇总）。',
+    parameters: z.object({
+      mode: z.enum(['SYNC_WAIT', 'ASYNC_DELEGATE']).default('SYNC_WAIT'),
+      tasks: z
+        .array(
+          z.object({
+            toAgentCode: z.string().trim().min(2).max(64),
+            goal: z.string().trim().min(1).max(400),
+            contextSummary: z.string().trim().min(1).max(1500),
+            requestedMaxCredits: z.number().int().min(1).max(2000).optional(),
+          }),
+        )
+        .min(1)
+        .max(5),
+    }),
+    requiredPermission: 'workspace.chat',
+    timeoutMs: 15_000,
+    retryable: false,
+    async execute(_ctx, args) {
+      if (!dispatch) throw new Error('当前会话未启用协同执行');
+      return dispatch(args);
+    },
+  };
+}
+
+/** 内置跨会话 9 态防环业务事件交接工具：handoff_to_agent（支持线索移交/异常升级/跨会话交接） */
+export function createHandoffToAgentTool(dispatch?: (args: Omit<import('../ports/delegation-handoff.port.js').InitiateHandoffToolInput, 'sourceSessionId' | 'sourceThreadId' | 'sourceTurnId' | 'fromAgentCode' | 'idempotencyKey'>) => Promise<unknown>): ToolSpec {
+  return {
+    name: 'handoff_to_agent',
+    description:
+      '将当前业务线索或跨职责事项通过 4 段式脱敏交接包移交给目标数字员工的新独立会话（自动执行防环、最大 5 跳与权限门禁校验）。',
+    parameters: z.object({
+      toAgentCode: z.string().trim().min(2).max(64),
+      handoffType: z.enum(['DELEGATION', 'LEAD_TRANSFER', 'ESCALATION', 'RESULT_RETURN']).default('LEAD_TRANSFER'),
+      goal: z.string().trim().min(1).max(400),
+      factsSummary: z.string().trim().min(1).max(1500),
+      constraints: z.array(z.string().trim().min(1).max(200)).max(20).optional().default([]),
+      expectedDeliverable: z.string().trim().min(1).max(300),
+      refs: z.record(z.string(), z.unknown()).optional(),
+    }),
+    requiredPermission: 'workspace.chat',
+    timeoutMs: 15_000,
+    retryable: false,
+    async execute(_ctx, args) {
+      if (!dispatch) throw new Error('当前会话未启用协同执行');
+      return dispatch(args);
+    },
+  };
+}

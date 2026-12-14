@@ -3,6 +3,7 @@ import {
   IdFactory,
   PLATFORM_TENANT_ID,
   createLogger,
+  type AgentTraceLink,
   type JevEngineTier,
   type JsonRepairLevel,
   type MeteringUsageInput,
@@ -274,6 +275,7 @@ export async function executeSyncWithGovernance<T>(
     readonly hasOutputSchema?: boolean;
     readonly guardMode?: 'enforce' | 'bypass_for_compliance';
     readonly billingContext?: SubCallBillingContext;
+    readonly agentTrace?: AgentTraceLink;
     readonly signal?: AbortSignal;
     /** 候选前置校验钩子（位于查计价/建 Hold 之前，返回 skip 时顺延且不计熔断） */
     readonly beforeCandidate?: (
@@ -585,6 +587,7 @@ export async function executeSyncWithGovernance<T>(
           responsePayloadJson: (typeof outcome.data === 'object' && outcome.data !== null
             ? outcome.data
             : { text: outcome.responseSummary }) as Record<string, unknown>,
+          agentTraceJson: params.agentTrace ?? null,
         });
 
         return {
@@ -698,6 +701,7 @@ export async function executeSyncWithGovernance<T>(
         jevEngineTier: lastJevEngineTier ?? null,
         redactedRequestBody: redactedReq,
         redactedResponseBody: null,
+        agentTraceJson: params.agentTrace ?? null,
       });
     }
   }

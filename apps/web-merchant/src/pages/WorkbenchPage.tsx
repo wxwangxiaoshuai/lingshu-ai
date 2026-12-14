@@ -6,6 +6,7 @@ import {
 import { hasAnyPermission } from '@lingshu/shared/permissions';
 import {
   AgentConversationCanvas,
+  AsyncInboxCapsule,
   Button,
   Divider,
   Heading,
@@ -18,7 +19,7 @@ import {
   type LiquidActionHostAdapter,
   type PulseStripItem,
 } from '@lingshu/ui';
-import { History, SlidersHorizontal } from 'lucide-react';
+import { ChevronRight, History, SlidersHorizontal } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { previewUploadedFile } from '../api/file-api';
@@ -26,6 +27,12 @@ import { useMerchantTopbarSlot } from '../layout/merchant-topbar-context';
 import { useMerchantSession } from '../session/merchant-session';
 import { AiPreferenceModal } from './workbench/AiPreferenceModal';
 import { ApprovalInspectModal } from './workbench/ApprovalInspectModal';
+import {
+  AsyncInboxPreviewModal,
+  HandoffDetailModal,
+  SubagentResultModal,
+  findTaskSummary,
+} from './workbench/CollabInspectModals';
 import { ConnectorQuickPicker } from './workbench/ConnectorQuickPicker';
 import { WorkbenchComposer } from './workbench/WorkbenchComposer';
 import { WorkbenchEmptyCanvas } from './workbench/WorkbenchEmptyCanvas';
@@ -69,6 +76,9 @@ export function WorkbenchPage() {
     () => searchParams.get('approvalId'),
   );
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
+  const [inspectSubagentId, setInspectSubagentId] = useState<string | null>(null);
+  const [inspectHandoffId, setInspectHandoffId] = useState<string | null>(null);
+  const [asyncInboxOpen, setAsyncInboxOpen] = useState(false);
 
   const ctrl = useWorkbenchController({
     currentStoreId,
@@ -100,11 +110,11 @@ export function WorkbenchPage() {
         ? '您当前以只读权限查看该会话，无法发送新消息。'
         : null;
 
-  /** 积分不足 / 账户冻结走画布顶缘横幅，不挤占居中首屏；软脉搏仍留在空态 */
+  /** 冻结原因由全局横幅呈现，避免重复提示和误导用户充值 */
   const billingNotice = useMemo(() => {
-    if (tenant?.isFrozen) return '企业账户已冻结，仅支持只读查看历史对话。';
+    if (tenant?.isFrozen) return null;
     if (typeof tenant?.creditBalance === 'number' && tenant.creditBalance <= 0) {
-      return '算力积分不足，充值后即可继续发起对话。';
+      return '算力积分不足，充值后可继续对话';
     }
     return null;
   }, [tenant]);
@@ -148,6 +158,12 @@ export function WorkbenchPage() {
           void previewUploadedFile(req.refId)
             .then((url) => setPreviewImageUrl(url))
             .catch(() => toast.error('无法加载附件预览'));
+        } else if (req.modalKind === 'subagent_result') {
+          setInspectSubagentId(req.refId);
+        } else if (req.modalKind === 'handoff_detail') {
+          setInspectHandoffId(req.refId);
+        } else if (req.modalKind === 'async_inbox_preview') {
+          setAsyncInboxOpen(true);
         }
       },
       onAgentContinue: async (action, readableIntent) => {
@@ -159,8 +175,11 @@ export function WorkbenchPage() {
     [canApprove, disabledReason, navigate, ctrl.sendMessage, ctrl.directApiHandlers, ctrl.handleHitlDecide],
   );
 
+  const asyncInboxItems = ctrl.activeSession?.asyncInboxItems ?? [];
   const composerElement = (
-    <WorkbenchComposer
+    <div className="space-y-2">
+      <AsyncInboxCapsule count={asyncInboxItems.length} onPreview={() => setAsyncInboxOpen(true)} />
+      <WorkbenchComposer
       value={ctrl.draft.text}
       onChange={(text) => ctrl.updateDraft((prev) => ({ ...prev, text }))}
       selectedSkills={ctrl.draft.skills}
@@ -231,6 +250,7 @@ export function WorkbenchPage() {
       onSend={() => ctrl.sendMessage()}
       onStop={ctrl.stopGeneration}
     />
+    </div>
   );
 
   const headerTitle = ctrl.activeSession?.title ?? agentLabel;
@@ -249,13 +269,13 @@ export function WorkbenchPage() {
         >
           <History className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
         </Button>
-        <Heading level={1} size="section" className="max-w-52 truncate">
+        <Heading level={1} size="section" className="max-w-52 truncate max-sm:sr-only">
           {headerTitle}
         </Heading>
         {ctrl.activeSession ? (
-          <StatusBadge tone="gray">{AGENT_VISIBILITY_LABELS[ctrl.activeSession.visibilityScope]}</StatusBadge>
+          <span className="max-[840px]:hidden"><StatusBadge tone="gray">{AGENT_VISIBILITY_LABELS[ctrl.activeSession.visibilityScope]}</StatusBadge></span>
         ) : null}
-        <Divider orientation="vertical" />
+        <span className="max-sm:hidden"><Divider orientation="vertical" /></span>
         <Button
           type="button"
           variant="ghost"
@@ -266,7 +286,7 @@ export function WorkbenchPage() {
           }}
         >
           <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-          AI 偏好
+          <span className="max-sm:sr-only">AI 偏好</span>
         </Button>
       </div>
     ),
@@ -313,11 +333,12 @@ export function WorkbenchPage() {
         topCallout={
           billingNotice ? (
             <TopBanner
-              tone="error"
+              tone="warn"
+              appearance="credit"
               message={billingNotice}
               action={
-                <Button type="button" size="sm" variant="secondary" onClick={() => navigate('/settings/billing')}>
-                  前往订阅与账本
+                <Button type="button" size="sm" variant="link" aria-label="去充值，前往订阅与账本" onClick={() => navigate('/settings/billing')}>
+                  去充值<ChevronRight className="size-3.5" aria-hidden="true" />
                 </Button>
               }
             />
@@ -385,6 +406,29 @@ export function WorkbenchPage() {
         onClose={() => setInspectApprovalId(null)}
         onDecide={ctrl.handleHitlDecide}
         onNavigate={(path) => navigate(path)}
+      />
+
+      <SubagentResultModal
+        open={Boolean(inspectSubagentId)}
+        delegationId={inspectSubagentId}
+        summary={inspectSubagentId ? findTaskSummary([
+          ...(ctrl.activeSession?.messages.flatMap((message) => message.a2uiSurfaces ?? []) ?? []),
+          ...(ctrl.streaming?.a2uiSurfaces ?? []),
+        ], inspectSubagentId) : null}
+        onClose={() => setInspectSubagentId(null)}
+      />
+
+      <HandoffDetailModal
+        open={Boolean(inspectHandoffId)}
+        handoffId={inspectHandoffId}
+        onClose={() => setInspectHandoffId(null)}
+        onOpenTargetSession={(sessionId) => navigate(`/workbench?sessionId=${encodeURIComponent(sessionId)}`)}
+      />
+
+      <AsyncInboxPreviewModal
+        open={asyncInboxOpen}
+        items={asyncInboxItems}
+        onClose={() => setAsyncInboxOpen(false)}
       />
 
       <Modal

@@ -36,6 +36,7 @@ import type { StreamingAssistantState } from './WorkbenchMessageFeed';
 import { shouldResetWorkbenchOnStoreSwitch } from './workbench-rules';
 import {
   applyA2uiSurfaceEvent,
+  applyAsyncInboxUpdatedEvent,
   applyCardStateEvent,
   applyCommittedMessage,
   applyComplianceAnnotateEvent,
@@ -359,6 +360,10 @@ export function useWorkbenchController(opts: {
                 ? applyComplianceAnnotateEvent(prev, payload.annotations ?? [])
                 : prev,
             );
+          } else if (type === 'async_inbox.updated') {
+            const inbox = rawData as import('@lingshu/shared').AsyncInboxUpdatedEventPayload;
+            // 只替换主线程收件箱，孙任务的通知不能覆盖主会话。
+            setActiveSession((prev) => (prev?.id === sessionId ? applyAsyncInboxUpdatedEvent(prev, inbox) : prev));
           } else if (type === 'turn.state') {
             const payload = rawData as TurnStateEventPayload;
             if (
@@ -843,6 +848,23 @@ export function useWorkbenchController(opts: {
             }
             throw err;
           }
+        },
+        'delegation.retry': async (payload: Record<string, unknown>, meta?: LiquidDirectApiMeta) => {
+          const delegationId = String(payload.delegationId ?? '');
+          const idempotencyKey = meta?.idempotencyKey ?? `dlg_retry_${delegationId}_${Date.now()}`;
+          const res = await merchantAgentApi.retryDelegation(delegationId, idempotencyKey);
+          toast.success('已安排重新执行该协同子任务');
+          if (actionSessionId) void refreshSessionDetail(actionSessionId);
+          return res;
+        },
+        'delegation.cancel': async (payload: Record<string, unknown>, meta?: LiquidDirectApiMeta) => {
+          const delegationId = String(payload.delegationId ?? '');
+          const idempotencyKey = meta?.idempotencyKey ?? `dlg_cancel_${delegationId}_${Date.now()}`;
+          const reason = typeof payload.reason === 'string' ? payload.reason : undefined;
+          const res = await merchantAgentApi.cancelDelegation(delegationId, idempotencyKey, reason);
+          toast.info('已发送取消协同子任务指令');
+          if (actionSessionId) void refreshSessionDetail(actionSessionId);
+          return res;
         },
         'connector.oauth_start': async (payload: Record<string, unknown>) => {
           const connectorId = String(payload.connectorId ?? '') as ConnectorId;

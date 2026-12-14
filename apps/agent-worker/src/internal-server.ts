@@ -3,6 +3,10 @@ import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import { z } from 'zod';
 import {
   AgentThinkingModeSchema,
+  AgentThreadIdSchema,
+  AgentTurnIdSchema,
+  AppError,
+  ForkEvidenceModeSchema,
   SessionIdSchema,
   TenantIdSchema,
   TraceIdSchema,
@@ -16,7 +20,11 @@ export const ForkSandboxPayloadSchema = z.object({
   adminUserId: UserIdSchema,
   sourceTenantId: TenantIdSchema,
   sessionId: SessionIdSchema,
-  fromStepIndex: z.number().int().min(0),
+  turnId: AgentTurnIdSchema.optional(),
+  threadId: AgentThreadIdSchema.optional(),
+  fromStepSeq: z.number().int().min(0).optional(),
+  fromStepIndex: z.number().int().min(0).optional(),
+  evidenceMode: ForkEvidenceModeSchema.optional().default('PINNED_EVIDENCE'),
   presetVersion: z.number().int().positive().optional(),
   thinkingMode: AgentThinkingModeSchema.optional(),
   overrideUserText: z.string().max(4000).optional(),
@@ -122,7 +130,11 @@ export async function startAgentWorkerInternalServer(deps: {
     })().catch((err) => {
       deps.logger.error({ err }, 'agent-worker 内网请求处理异常');
       if (!res.headersSent) {
-        sendJson(res, 500, { ok: false, code: 'SYS_INTERNAL_ERROR', message: 'Internal Error' });
+        if (err instanceof AppError) {
+          sendJson(res, err.httpStatus, { ok: false, code: err.code, message: err.message });
+        } else {
+          sendJson(res, 500, { ok: false, code: 'SYS_INTERNAL_ERROR', message: 'Internal Error' });
+        }
       }
     });
   });

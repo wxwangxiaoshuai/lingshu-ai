@@ -1,0 +1,499 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Multi-Agent 异步委派、事件 Handoff 与 TaskGraph/OTel 观测飞轮（L5）技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#sec-arch">设计原则与架构</a>
+        <a href="#sec-data">数据结构</a>
+        <a href="#sec-flow">核心数据流</a>
+        <a href="#sec-api">接口与契约</a>
+        <a href="#sec-code">变更与核心代码</a>
+        <a href="#sec-summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">Multi-Agent 异步委派、事件 Handoff 与 TaskGraph/OTel 观测飞轮（L5）</h1>
+          <p class="hero-lead">基于 PG 16 热表单一真源（仅增 1 张 <code>agent_handoffs</code> 表与 1 个对账列），打通主/子 Thread 同步与异步委派、9 态防环跨会话交接、Turn 级 TaskGraph 双端投影、证据固定与零副作用 Dry-Run Fork 沙箱，以及 W3C <code>traceparent</code> 与强脱敏样本导出底座。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 640 240" width="100%" role="img" aria-label="L5 Multi-Agent 协同与观测闭环架构图" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--doc-brand)"/>
+                </marker>
+              </defs>
+              <!-- 左侧：商家端总管家与主/子委派 -->
+              <rect x="16" y="20" width="176" height="90" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.6"/>
+              <text x="104" y="48" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">主/子 Thread 协同</text>
+              <text x="104" y="70" text-anchor="middle" font-size="11" fill="var(--doc-text)" opacity="0.78">SYNC_WAIT · ASYNC_DELEGATE</text>
+              <text x="104" y="90" text-anchor="middle" font-size="11" fill="var(--doc-text)" opacity="0.78">depth ≤ 2 · 并发 ≤ 5 · 权限收窄</text>
+
+              <!-- 左下：跨会话 Handoff -->
+              <rect x="16" y="132" width="176" height="88" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.6" stroke-dasharray="5 3"/>
+              <text x="104" y="160" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">跨会话事件 Handoff</text>
+              <text x="104" y="182" text-anchor="middle" font-size="11" fill="var(--doc-text)" opacity="0.78">9 态防环 · hop ≤ 5 · JEV 快检</text>
+              <text x="104" y="202" text-anchor="middle" font-size="11" fill="var(--doc-text)" opacity="0.78">源回执卡 → 目标新会话</text>
+
+              <!-- 中央：PG 16 热状态与证据真源 -->
+              <rect x="232" y="34" width="176" height="172" rx="12" fill="var(--doc-brand)" fill-opacity="0.08" stroke="var(--doc-brand)" stroke-width="2"/>
+              <text x="320" y="68" text-anchor="middle" font-size="14" font-weight="700" fill="var(--doc-brand)">PG 16 热表 SSOT</text>
+              <text x="320" y="96" text-anchor="middle" font-size="11" fill="var(--doc-text)">agent_threads / turns / ledger</text>
+              <text x="320" y="118" text-anchor="middle" font-size="11" fill="var(--doc-text)">agent_thread_states (收件箱)</text>
+              <text x="320" y="140" text-anchor="middle" font-size="11" fill="var(--doc-text)">agent_handoffs (新增 1 表)</text>
+              <text x="320" y="162" text-anchor="middle" font-size="11" fill="var(--doc-text)">pinnedEvidences 证据快照</text>
+              <text x="320" y="184" text-anchor="middle" font-size="11" fill="var(--doc-text)" opacity="0.78">W3C traceparent + agentTrace</text>
+
+              <!-- 右上：TaskGraph 与 Dry-Run Fork -->
+              <rect x="448" y="20" width="176" height="90" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.6"/>
+              <text x="536" y="48" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">TaskGraph &amp; Fork 沙箱</text>
+              <text x="536" y="70" text-anchor="middle" font-size="11" fill="var(--doc-text)" opacity="0.78">双端实时投影 · 冻结/重查</text>
+              <text x="536" y="90" text-anchor="middle" font-size="11" fill="var(--doc-text)" opacity="0.78">零写副作用 · 零扣费复现</text>
+
+              <!-- 右下：OTel 与脱敏飞轮 -->
+              <rect x="448" y="132" width="176" height="88" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.6"/>
+              <text x="536" y="160" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">OTel 追踪 &amp; 飞轮导出</text>
+              <text x="536" y="182" text-anchor="middle" font-size="11" fill="var(--doc-text)" opacity="0.78">model_invocation_logs 对账</text>
+              <text x="536" y="202" text-anchor="middle" font-size="11" fill="var(--doc-text)" opacity="0.78">强脱敏 JSONL (100% 掩码)</text>
+
+              <!-- 连线 -->
+              <line x1="192" y1="65" x2="228" y2="85" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arr)"/>
+              <line x1="192" y1="176" x2="228" y2="155" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arr)"/>
+              <line x1="408" y1="85" x2="444" y2="65" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arr)"/>
+              <line x1="408" y1="155" x2="444" y2="176" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arr)"/>
+            </svg>
+          </div>
+          <figcaption>L5 核心闭环：主/子协同与跨会话 Handoff 统一落库 PG 16，双端实时投影 TaskGraph，支撑确定性 Dry-Run Fork 复现与脱敏飞轮导出</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="sec-arch">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <p>坚持 <strong>MVP 最小增量与硬约束零妥协</strong>：最大化复用 L1~L4 已落地的 <code>agent_threads</code>、<code>agent_turns</code>、<code>agent_ledger_entries</code>、<code>agent_thread_states</code> 与 Session 级双轨 SSE，不引入外部图数据库或重型 OTel 自动探针。所有委派与交接严格执行<strong>逾额预检最前置</strong>、<strong>并行预算防穿仓</strong>、<strong>四重代码级多租户隔离</strong>与<strong>工作台五类动作零漂移</strong>。</p>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>跨子系统模块职责与依赖边界</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart TB
+    accTitle: Multi-Agent 协同与观测整体架构
+    subgraph Merchant["商家端 web-merchant + packages/ui"]
+        WB["工作台任务画布&lt;br/&gt;协同任务卡 · 交接回执卡 · 异步收件箱胶囊"]
+        MOD["居中 Modal（零 Drawer）&lt;br/&gt;subagent_result · handoff_detail · async_inbox_preview"]
+    end
+    subgraph Admin["管理端 web-admin"]
+        OBS["Agent 观测与回放&lt;br/&gt;Tab1 监控与熔断 · Tab2 回放与沙箱"]
+    end
+    subgraph API["apps/api 控制面与 BFF"]
+        MR["merchant-agent-collab / turn-control routes"]
+        AR["admin-agent.routes 升级&lt;br/&gt;会话检索 · TaskGraph · Fork · Export"]
+        SSE["Session 双轨 SSE 网关"]
+    end
+    subgraph Worker["apps/agent-worker + agent-runtime"]
+        DEL["delegate_to_agent&lt;br/&gt;SYNC_WAIT / ASYNC_DELEGATE"]
+        HND["handoff_to_agent&lt;br/&gt;9态防环 + JEV 边界快检"]
+        EVD["Evidence Pinning&lt;br/&gt;查询证据不可变快照"]
+        FRK["Dry-Run Fork 沙箱&lt;br/&gt;PINNED_EVIDENCE / LIVE_REQUERY"]
+    end
+    subgraph Infra["PG 16 + Redis + JobWorker + ModelRuntime"]
+        PG["PG 16 热表 SSOT + agent_handoffs"]
+        MRL["model-runtime (JEV + agent_trace_json)"]
+        JW["job-worker (Wait &amp; Handoff 超时守护)"]
+    end
+    WB --&gt;|"五类动作契约"| MR
+    WB &lt;--&gt;|"双轨 SSE"| SSE
+    OBS --&gt; AR
+    MR &amp; AR --&gt; PG
+    AR --&gt;|"Internal RPC"| FRK
+    DEL &amp; HND &amp; EVD --&gt; PG
+    DEL &amp; HND --&gt; MRL
+    JW --&gt; PG</pre>
+            </details>
+          </figure>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>关键决策</th>
+                  <th>推荐方案与理由</th>
+                  <th>备选与取舍代价</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>异步收件箱存储</strong></td>
+                  <td>复用 <code>agent_thread_states(namespace='async_inbox')</code> + CAS <code>revision</code></td>
+                  <td>零新增表；单 Thread 上限 20 条，JSONB + CAS 足够防并发丢失</td>
+                </tr>
+                <tr>
+                  <td><strong>TaskGraph 投影</strong></td>
+                  <td>纯 PG 6 表批量索引查询 + 内存 O(N) 构树 + 双视角裁剪</td>
+                  <td>免维护冗余物化表与双写一致性；单 Turn P95 远低于 200ms</td>
+                </tr>
+                <tr>
+                  <td><strong>子审批 24h 顺延</strong></td>
+                  <td>子 Thread 落 HITL/OAuth 时同事务顺延父 <code>DELEGATION</code> <code>deadlineAt</code></td>
+                  <td>彻底消除 15 分钟子任务超时与 24h 审批等待死锁</td>
+                </tr>
+                <tr>
+                  <td><strong>W3C / OTel 桥接</strong></td>
+                  <td><code>@lingshu/shared</code> 内建零重依赖编解码 + 异步 OTLP/HTTP（缺失降级 Pino）</td>
+                  <td>免引入 15+ OTel SDK 依赖，附加开销 P95 ≤ 5ms</td>
+                </tr>
+                <tr>
+                  <td><strong>Fork 单分支双上下文</strong></td>
+                  <td>锁定单 <code>threadId</code> + <code>fromStepSeq</code>（按 <code>appliedAtEventSeq</code> 切片），源租户只读 + 平台计费 LLM 包装层</td>
+                  <td>既保证 <code>LIVE_REQUERY</code> 命中源租户数据，又确保零扣费、<code>PINNED_EVIDENCE</code> 零穿透查库</td>
+                </tr>
+                <tr>
+                  <td><strong>Handoff 审批复用</strong></td>
+                  <td><code>PENDING_GATE</code> 统一写 <code>hitl_approvals(actionType='agent.handoff')</code>，复用既有 <code>POST /approvals/:id/decide</code></td>
+                  <td>删除多余独立 <code>/handoffs/:id/approve</code> 接口，避免审批中心与工作台状态割裂</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-data">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构设计</h2>
+          <p>迁移 <code>0024_multi_agent_handoffs_and_trace.sql</code> 严格遵守零物理外键、强制 <code>tenant_id</code> + <code>FORCE RLS</code>、全表全字段中文 <code>COMMENT</code> 规范：仅新增 1 张 <code>agent_handoffs</code> 表，并在 <code>model_invocation_logs</code> 新增可空列 <code>agent_trace_json</code>。</p>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>新增 agent_handoffs 与已有 Durable Runtime 核心表逻辑关系（零物理外键）</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>erDiagram
+    accTitle: Multi-Agent 数据模型关系图
+    agent_sessions ||--o{ agent_threads : "session_id"
+    agent_threads ||--o{ agent_threads : "parent_thread_id (depth&lt;=2)"
+    agent_threads ||--o{ agent_turns : "thread_id"
+    agent_turns ||--o{ agent_ledger_entries : "turn_id (DELEGATION/TOOL_CALL)"
+    agent_threads ||--o{ agent_thread_states : "thread_id (async_inbox/handoff_context)"
+    agent_sessions ||--o{ agent_handoffs : "source/target/root_session_id"
+    agent_runs ||--o{ model_invocation_logs : "trace_id + agent_trace_json"
+
+    agent_handoffs {
+        text id PK "交接单ID hnd_xxx"
+        text tenant_id "租户ID (FORCE RLS)"
+        text store_id "门店ID"
+        text source_session_id "源会话ID"
+        text target_session_id "目标会话ID"
+        text root_session_id "根会话ID (防环血缘)"
+        text handoff_type "4类交接类型"
+        text status "9态状态机"
+        int hop_count "当前跳数 1..5"
+        jsonb visited_agents_json "已访问员工数组"
+        text from_agent_code "发起员工"
+        text to_agent_code "接收员工"
+        text approval_id "PENDING_GATE审批ID"
+        text idempotency_key UK "租户内幂等键"
+        jsonb packet_json "4段式脱敏交接包"
+        jsonb outcome_json "终态回执"
+        timestamptz expires_at "过期时间"
+        timestamptz created_at "创建时间"
+        timestamptz updated_at "更新时间"
+    }</pre>
+            </details>
+          </figure>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>表 / 字段位置</th>
+                  <th>变更类型</th>
+                  <th>用途与关键索引 / 约束</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>agent_handoffs</code></td>
+                  <td>新增表</td>
+                  <td>承载 9 态防环跨会话交接；索引：<code>(tenant_id, idempotency_key)</code> 唯一、<code>(tenant_id, root_session_id, created_at DESC)</code>、<code>(tenant_id, source_session_id)</code>、<code>(tenant_id, target_session_id)</code>、部分索引 <code>(status, expires_at)</code></td>
+                </tr>
+                <tr>
+                  <td><code>model_invocation_logs.agent_trace_json</code></td>
+                  <td>新增列</td>
+                  <td>记录 <code>{ sessionId, threadId, turnId, runId, stepSeq, agentCode }</code>，配部分索引 <code>(agent_trace_json-&gt;&gt;'turnId')</code> 实现精确对账</td>
+                </tr>
+                <tr>
+                  <td><code>agent_ledger_entries.evidence_refs_json</code></td>
+                  <td>结构扩展</td>
+                  <td>新增 <code>pinnedEvidences: EvidenceRefItem[]</code> 不可变证据数组，超 64KB 自动复用 COS Spill</td>
+                </tr>
+                <tr>
+                  <td><code>agent_thread_states</code></td>
+                  <td>零 DDL 复用</td>
+                  <td><code>namespace='async_inbox'</code> 存待汇总子任务（CAS 乐观锁）；<code>namespace='handoff_context'</code> 存目标会话初始交接单背景</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>核心数据流</h2>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>主/子 Thread 同步与异步委派、子审批 24h 顺延与零打断异步收件箱</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+    accTitle: 主子 Thread 委派与异步收件箱时序图
+    participant U as 商家工作台
+    participant P as 父 Thread (总管家)
+    participant DB as PG 16 (SSOT)
+    participant C as 子 Thread (数字员工)
+    participant SSE as Session 双轨 SSE
+
+    U-&gt;&gt;P: 下达复合指令
+    P-&gt;&gt;DB: 1. 积分与套餐并发只读预检 + depth&lt;=2 + 并发&lt;=5
+    P-&gt;&gt;DB: 2. 单事务写 DELEGATION 账本 + 子Thread/Turn + 协同卡事件
+    DB--&gt;&gt;SSE: 推送 delegation_task_graph 卡片
+    alt SYNC_WAIT
+        P-&gt;&gt;DB: 父 Turn 置 WAITING(SUBAGENT, 15m)，释放推理槽
+    else ASYNC_DELEGATE
+        P--&gt;&gt;U: 先回复已安排后台协同，父 Turn 正常完结
+    end
+    C-&gt;&gt;C: 按收窄工具交集执行子任务
+    opt 子员工触发 L2/L3 HITL 审批
+        C-&gt;&gt;DB: 子 Turn 落 WAITING(HITL_APPROVAL) + 顺延父 DELEGATION deadline 至 24h
+        DB--&gt;&gt;SSE: 原位推送子员工审批卡至主对话流
+        U-&gt;&gt;DB: 商家原位审批
+        DB-&gt;&gt;C: signalTurn 唤醒子 Thread 续跑
+    end
+    C-&gt;&gt;C: 可选 JEV 轻量质量快检 (3s 超时降级)
+    alt SYNC_WAIT 完工
+        C-&gt;&gt;DB: signalTurn(subagent:delegationId)，全齐后置父 Turn=QUEUED 唤醒汇总
+    else ASYNC_DELEGATE 完工
+        C-&gt;&gt;DB: 固定锁序(先锁父Thread→再锁Turn)闭合父DELEGATION账本终态
+        alt 父空闲
+            DB-&gt;&gt;P: 幂等创建轻量汇总 Turn(QUEUED)
+        else 父 RUNNING / WAITING / PAUSED
+            DB-&gt;&gt;DB: CAS 写 async_inbox，父 Turn 终态同事务原子清空派生汇总(防 Lost Wakeup)
+            DB--&gt;&gt;SSE: 推送底部待汇总轻胶囊
+        end
+    end</pre>
+            </details>
+          </figure>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>管理端 Dry-Run Fork 零副作用沙箱复现链路</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart LR
+    accTitle: Dry-Run Fork 沙箱复现流程图
+    A["运维发起 Fork&lt;br/&gt;threadId + fromStepSeq + evidenceMode"] --&gt; B["PlatformTx 按 threadId 过滤&lt;br/&gt;按 appliedAtEventSeq 切片"]
+    B --&gt; C{"已冷归档清理?&lt;br/&gt;(eventCount&gt;0 &amp;&amp; events=0 &amp;&amp; coldArchiveFileId)"}
+    C --&gt;|是| D["返回 422 冷归档提示"]
+    C --&gt;|否| E["双上下文沙箱引擎&lt;br/&gt;源租户只读 + 平台计费LLM包装层"]
+    E --&gt; F{"工具拦截器"}
+    F --&gt;|写工具 / Handoff| G["100% 硬拦截记入 dryRunIntercepts&lt;br/&gt;零外调 · 零扣费"]
+    F --&gt;|delegate_to_agent| H["复用历史子任务结果&lt;br/&gt;禁止递归派发"]
+    F --&gt;|查询工具 PINNED_EVIDENCE| I["回放冻结快照，未命中标空严禁穿透"]
+    F --&gt;|查询工具 LIVE_REQUERY| J["源租户只读重查 + 输出 evidenceDiffs"]
+    G &amp; H &amp; I &amp; J --&gt; K["脱敏返回原结果 vs 沙箱结果&lt;br/&gt;记平台审计日志"]</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-api">
+          <h2><span data-icon="module" aria-hidden="true"></span>接口与共享契约</h2>
+          <p>工作台所有交互严格收口在 5 类动作契约（<code>LOCAL_UI / INSPECT_NAV / AGENT_CONTINUE / DIRECT_API / HITL_DECISION</code>）与零抽屉红线内：新增白名单 <code>DIRECT_API</code> 键 <code>delegation.retry</code> / <code>delegation.cancel</code>，新增居中 <code>Modal</code> 类型 <code>subagent_result</code> / <code>handoff_detail</code> / <code>async_inbox_preview</code>，新增业务卡 <code>delegation_task_graph</code> / <code>handoff_receipt</code>。</p>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>端与路由</th>
+                  <th>类型</th>
+                  <th>核心能力与权限 / 幂等约束</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>GET /merchant/agent/sessions/:sid/turns/:tid/task-graph</code></td>
+                  <td>商家端新增</td>
+                  <td>商家视角 TaskGraph（无 <code>runId</code>/堆栈，<code>depth=2</code> 压平为单行附属摘要）</td>
+                </tr>
+                <tr>
+                  <td><code>POST /merchant/agent/delegations/:id/retry</code></td>
+                  <td>商家端新增</td>
+                  <td><code>delegation.retry</code>：积分预检最前置，派补跑子 Turn，完工自动触发补充汇总 Turn</td>
+                </tr>
+                <tr>
+                  <td><code>POST /merchant/agent/delegations/:id/cancel</code></td>
+                  <td>商家端新增</td>
+                  <td><code>delegation.cancel</code>：单点取消在途子任务；同步模式下向父 Turn 投递 <code>CANCELLED</code> 信号</td>
+                </tr>
+                <tr>
+                  <td><code>GET /merchant/agent/handoffs/:id</code></td>
+                  <td>商家端新增</td>
+                  <td>居中弹窗查交接单详情；<code>PENDING_GATE</code> 审批统一复用既有 <code>POST /approvals/:id/decide</code>（<code>actionType='agent.handoff'</code>）</td>
+                </tr>
+                <tr>
+                  <td><code>GET /admin/agent/sessions</code></td>
+                  <td>管理端新增</td>
+                  <td>跨租户分页检索（≤ 30d），批量补齐可读租户/门店/用户/员工名；<code>admin.agent.read</code></td>
+                </tr>
+                <tr>
+                  <td><code>GET /admin/agent/sessions/:id/replay</code></td>
+                  <td>管理端升级</td>
+                  <td>升级为 Turn 级 TaskGraph + Handoff 血缘 + 证据快照 + <code>traceId</code> + 冷归档标记</td>
+                </tr>
+                <tr>
+                  <td><code>POST /admin/agent/sessions/:id/fork</code></td>
+                  <td>管理端升级</td>
+                  <td>新增 <code>threadId / fromStepSeq / evidenceMode</code>（兼容旧 <code>fromStepIndex</code>）；<code>admin.agent.manage</code> + 审计</td>
+                </tr>
+                <tr>
+                  <td><code>GET /admin/agent/sessions/:id/export</code></td>
+                  <td>管理端新增</td>
+                  <td><code>SessionDatasetExportPort</code> 强脱敏 JSONL 导出（100% 掩码）；<code>admin.agent.manage</code> + 审计</td>
+                </tr>
+                <tr>
+                  <td><code>GET /admin/agent/observability</code> &amp; <code>GET /admin/agent/circuit-breakers</code></td>
+                  <td>管理端升级</td>
+                  <td>补齐异常员工/工具下钻排行与已激活熔断开关列表；零调用指标前端展示 <code>—</code></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件与核心代码设计</h2>
+
+          <pre><code class="language-diff">! packages/shared/src/a2ui-actions.ts            # 登记 delegation.retry/cancel 与 3 个居中 Modal 类型
+! packages/shared/src/a2ui-catalog.ts            # 新增 delegation_task_graph / handoff_receipt 业务卡契约
+! packages/shared/src/agent-durable.ts           # 新增 DelegationMode / EvidenceRefItem / AsyncInboxItem / TaskGraph DTO
++ packages/shared/src/trace-context.ts           # 零重依赖 W3C traceparent 与 OTel GenAI 轻量桥接
++ packages/db/migrations/0024_multi_agent_handoffs_and_trace.sql # agent_handoffs 表 + agent_trace_json 列
++ packages/db/src/repositories/agent-handoff.repo.ts     # 9 态 Handoff 租户/平台仓储
++ packages/db/src/repositories/agent-task-graph.repo.ts  # 6 表批量索引聚合 TaskGraph 仓储
++ packages/agent-runtime/src/core/evidence-pinning.ts    # 查询工具不可变证据快照抽取
++ packages/agent-runtime/src/core/task-graph-projector.ts # 双端视角 TaskGraph 纯函数投影
++ packages/agent-runtime/src/core/redaction.ts           # 统一强脱敏管线（手机号/身份证/营业执照/银行卡/密钥）
+! packages/agent-runtime/src/adapters/session-replay.ts  # 冷归档精确判定 + Spill 载荷有界并发（并发度 5）
+! packages/agent-runtime/src/adapters/fork-sandbox.ts    # 双上下文隔离 + threadId 过滤 + PINNED 零穿透拦截
++ packages/agent-runtime/src/adapters/delegation-outcome.ts             # 固定锁序父账本闭环 + 父Turn终态防 Lost Wakeup
++ packages/agent-runtime/src/adapters/session-dataset-export.adapter.ts # 脱敏只读 JSONL 导出实现
++ apps/agent-worker/src/adapters/pg-delegation-handoff.adapter.ts       # 主子委派、确定性幂等、套餐权益校验与 24h 顺延
+! apps/job-worker/src/handlers/agent-wait-deadline-sweep.handler.ts     # 子审批 24h 超期联动 + SUBAGENT 15m 级联取消子 Turn
+! apps/api/src/modules/agent/agent-hitl.service.ts                      # 复用 decideApproval 处理 agent.handoff 审批
+! apps/api/src/modules/agent/agent-turn-control.service.ts              # 父 Cancel 级联 SYNC_WAIT 不误杀 ASYNC
+! apps/api/src/modules/agent/admin-agent.routes.ts &amp; agent-ops.service.ts # 会话检索/回放/Fork/导出接口升级
++ packages/ui/src/ai/delegation-task-graph-card.tsx &amp; handoff-receipt-card.tsx &amp; async-inbox-capsule.tsx
++ apps/web-admin/src/pages/agent-observability/*         # 管理端双 Tab「Agent 观测与回放」页面</code></pre>
+
+          <div data-tabs>
+            <div role="tablist" aria-label="核心代码设计片段">
+              <button role="tab" aria-selected="true" type="button">拟议代码 · 委派护栏与异步收件箱</button>
+              <button role="tab" aria-selected="false" type="button">拟议代码 · Fork 零副作用拦截</button>
+              <button role="tab" aria-selected="false" type="button">拟议代码 · 强脱敏与 W3C Trace</button>
+            </div>
+            <div role="tabpanel">
+              <pre><code class="language-ts">// [拟议伪代码] packages/agent-runtime/src/adapters/delegation-outcome.ts
+// 1. 积分与目标员工套餐权益预检最前置（BR-01 / DR-05）+ 确定性幂等键（DR-04）
+const quota = await creditQueryPort.checkAvailable(ctx, tasks.length * 10);
+if (!quota.sufficient) return { ok: false, reason: 'INSUFFICIENT_CREDITS', quotaCard };
+for (const task of tasks) {
+  if (!(await tempHireGate.checkAgentAccess(ctx, task.toAgentCode)).allowed) {
+    return { ok: false, reason: 'AGENT_ACCESS_DENIED' };
+  }
+}
+
+// 2. 固定锁序（先锁父 Thread -&gt; 再锁 Turn）：闭合父 DELEGATION 账本终态 + 写/清空 async_inbox 防 Lost Wakeup
+await agentLedgerRepository.applyMutation(tx, ctx.tenantId, { entryId: parentEntryId, status: item.status, resultJson });
+if (activeTurn &amp;&amp; ['WAITING', 'PAUSED', 'RUNNING'].includes(activeTurn.status)) {
+  const existing = await agentThreadStateRepository.getByNamespace(tx, ctx.tenantId, parentThreadId, 'async_inbox');
+  const prev = (existing?.stateJson?.items ?? []) as AsyncInboxItem[];
+  if (prev.some((x) =&gt; x.delegationId === item.delegationId)) return { bufferedToInbox: true };
+  await agentThreadStateRepository.upsertCas(tx, ctx.tenantId, {
+    threadId: parentThreadId,
+    namespace: 'async_inbox',
+    expectedRevision: existing?.revision ?? 0,
+    stateJson: { items: [...prev, item].slice(-20) },
+  });
+  return { bufferedToInbox: true };
+}</code></pre>
+            </div>
+            <div role="tabpanel" hidden>
+              <pre><code class="language-ts">// [拟议代码] packages/agent-runtime/src/adapters/fork-sandbox.ts（双上下文 + PINNED 零穿透）
+// readCtx(sourceTenantId) 用于只读工具与知识库；llmPort 经 createPlatformBillingLlmAdapter 固定 PLATFORM_TENANT_ID 零扣费
+async executeTool(req) {
+  if (isWriteOrSideEffectTool(req.toolName, req.dynamicTools) || req.toolName === 'handoff_to_agent') {
+    onIntercept({ toolName: req.toolName, args: req.rawArgs, reason: 'DRY_RUN_FORK_WRITE_BLOCKED' });
+    return { ok: true, output: JSON.stringify({ ok: true, dryRunIntercepted: true }), durationMs: 0, spilled: false };
+  }
+  if (req.toolName === 'delegate_to_agent') {
+    const hist = findHistoricalDelegationOutcome(historicalEntries, req.rawArgs);
+    return { ok: true, output: JSON.stringify({ ok: true, reusedFromHistory: true, result: hist }), durationMs: 0, spilled: false };
+  }
+  const exactPinned = findHistoricalPinnedEvidences(historicalEntries, req.toolName, req.rawArgs);
+  if (evidenceMode === 'PINNED_EVIDENCE') {
+    const hits = exactPinned ?? findToolLevelPinnedEvidences(historicalEntries, req.toolName) ?? [];
+    // 严禁静默穿透查库，未精确命中显式记入 pinnedEvidenceNotices
+    return { ok: true, output: JSON.stringify({ ok: true, fromPinnedEvidence: true, hits }), durationMs: 0, spilled: false };
+  }
+  const liveOutcome = await base.executeTool({ ...req, dryRun: true });
+  if (exactPinned) {
+    const diff = diffEvidenceSets(req.toolName, exactPinned, extractPinnedEvidences(req.toolName, liveOutcome.output));
+    if (diff.hasChanges) onEvidenceDiff(diff);
+  }
+  return liveOutcome;
+}</code></pre>
+            </div>
+            <div role="tabpanel" hidden>
+              <pre><code class="language-ts">// [拟议代码] packages/shared/src/trace-context.ts &amp; core/redaction.ts
+const TRACEPARENT_RE = /^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/;
+export function parseOrCreateTraceparent(header?: string | null): W3CTraceContext {
+  const m = header ? TRACEPARENT_RE.exec(header.trim().toLowerCase()) : null;
+  if (m &amp;&amp; !/^0+$/.test(m[1]!) &amp;&amp; !/^0+$/.test(m[2]!)) {
+    return { traceId: m[1]!, spanId: m[2]!, traceFlags: m[3]!, traceparent: header!.trim().toLowerCase() };
+  }
+  const traceId = randomBytes(16).toString('hex');
+  const spanId = randomBytes(8).toString('hex');
+  return { traceId, spanId, traceFlags: '01', traceparent: `00-${traceId}-${spanId}-01` };
+}
+
+// 100% 脱敏掩码：手机号 / 身份证 / 18位统一社会信用代码 / 银行卡 / 密钥 Token
+const BIZ_LICENSE_RE = /(?&lt;![A-Z0-9])([0-9A-HJ-NPQRTUWXY]{2}\d{6})[0-9A-HJ-NPQRTUWXY]{8}([0-9A-HJ-NPQRTUWXY]{2})(?![A-Z0-9])/g;
+const BANK_CARD_RE = /(?&lt;!\d)(\d{4})\d{8,11}(\d{4})(?!\d)/g;</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="sec-summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案以<strong>最小存储增量（+1 表 +1 列）</strong>打通灵枢 Durable Agent Runtime v2 的 L5 终局能力：商家端在任务画布内原位完成总管家多员工并行协同、子审批浮出与跨会话交接回执（严格遵守 Feature 957 风格与五类动作零漂移）；管理端复用既有运维接口交付「Agent 观测与回放」双 Tab 工作台，实现从监控巡检、TaskGraph 排障、冻结证据零副作用沙箱复现到脱敏 JSONL 样本导出的完整治理闭环。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

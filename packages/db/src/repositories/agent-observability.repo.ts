@@ -1,7 +1,8 @@
-import { and, eq, gte, lt, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, gte, isNotNull, lt, sql, type SQL } from 'drizzle-orm';
 import type { StoreId, TenantId } from '@lingshu/shared';
 import type { PlatformTx } from '../client.js';
 import { agentRuns, hitlApprovals } from '../schema/agent.js';
+import { agentLedgerEntries } from '../schema/agent-durable.js';
 
 export type ObservabilityGranularity = 'hour' | 'day';
 
@@ -83,6 +84,26 @@ function toIsoBucket(val: unknown): string {
   return new Date(String(val)).toISOString();
 }
 
+export interface AgentAnomalyRankItem {
+  readonly agentCode: string;
+  readonly totalRuns: number;
+  readonly failedOrAbortedRuns: number;
+  readonly errorRateBps: number;
+  readonly wastedCredits: number;
+}
+
+export interface ToolAnomalyRankItem {
+  readonly toolName: string;
+  readonly totalCalls: number;
+  readonly failedCalls: number;
+  readonly failureRateBps: number;
+}
+
+export interface AgentObservabilityTopAnomalies {
+  readonly agents: readonly AgentAnomalyRankItem[];
+  readonly tools: readonly ToolAnomalyRankItem[];
+}
+
 /** 平台级 4 维观测实时聚合仓储（无大表 JOIN，走复合索引，全部 *Platform + PlatformTx） */
 export const agentObservabilityRepository = {
   async queryObservabilityPlatform(
@@ -91,6 +112,7 @@ export const agentObservabilityRepository = {
   ): Promise<{
     readonly summary: AgentObservabilitySummary;
     readonly series: readonly AgentObservabilitySeriesPoint[];
+    readonly topAnomalies: AgentObservabilityTopAnomalies;
   }> {
     const gran = filter.granularity === 'hour' ? 'hour' : 'day';
     const runWhere = and(...buildRunFilters(filter));
@@ -208,6 +230,69 @@ export const agentObservabilityRepository = {
     }
 
     const series = [...mergedMap.values()].sort((a, b) => a.bucketAt.localeCompare(b.bucketAt));
+
+    // 查询 5：异常数字员工 Top 10（按失败/中止次数降序）
+    const agentAnomalyRows = await tx
+      .select({
+        agentCode: agentRuns.agentCode,
+        totalRuns: sql<number>`COUNT(*)::int`,
+        failedOrAbortedRuns: sql<number>`COUNT(*) FILTER (WHERE ${agentRuns.turnEndReason} IS DISTINCT FROM 'COMPLETED')::int`,
+        wastedCredits: sql<number>`COALESCE(SUM(${agentRuns.wastedCredits}), 0)::int`,
+      })
+      .from(agentRuns)
+      .where(runWhere)
+      .groupBy(agentRuns.agentCode)
+      .orderBy(desc(sql`COUNT(*) FILTER (WHERE ${agentRuns.turnEndReason} IS DISTINCT FROM 'COMPLETED')`))
+      .limit(10);
+
+    // 查询 6：异常工具 Top 10（按失败/异常核实次数降序）
+    const ledgerConds: SQL[] = [
+      gte(agentLedgerEntries.createdAt, filter.from),
+      lt(agentLedgerEntries.createdAt, filter.to),
+      eq(agentLedgerEntries.entryKind, 'TOOL_CALL'),
+      isNotNull(agentLedgerEntries.toolName),
+    ];
+    if (filter.tenantId) ledgerConds.push(eq(agentLedgerEntries.tenantId, filter.tenantId));
+    const toolAnomalyRows = await tx
+      .select({
+        toolName: agentLedgerEntries.toolName,
+        totalCalls: sql<number>`COUNT(*)::int`,
+        failedCalls: sql<number>`COUNT(*) FILTER (WHERE ${agentLedgerEntries.status} IN ('FAILED', 'NEEDS_RECONCILE'))::int`,
+      })
+      .from(agentLedgerEntries)
+      .where(and(...ledgerConds))
+      .groupBy(agentLedgerEntries.toolName)
+      .orderBy(desc(sql`COUNT(*) FILTER (WHERE ${agentLedgerEntries.status} IN ('FAILED', 'NEEDS_RECONCILE'))`))
+      .limit(10);
+
+    const topAnomalies: AgentObservabilityTopAnomalies = {
+      agents: agentAnomalyRows
+        .filter((r) => Number(r.failedOrAbortedRuns ?? 0) > 0)
+        .map((r) => {
+          const total = Number(r.totalRuns ?? 0);
+          const failed = Number(r.failedOrAbortedRuns ?? 0);
+          return {
+            agentCode: r.agentCode,
+            totalRuns: total,
+            failedOrAbortedRuns: failed,
+            errorRateBps: total > 0 ? Math.round((failed * 10_000) / total) : 0,
+            wastedCredits: Number(r.wastedCredits ?? 0),
+          };
+        }),
+      tools: toolAnomalyRows
+        .filter((r) => Boolean(r.toolName) && Number(r.failedCalls ?? 0) > 0)
+        .map((r) => {
+          const total = Number(r.totalCalls ?? 0);
+          const failed = Number(r.failedCalls ?? 0);
+          return {
+            toolName: r.toolName!,
+            totalCalls: total,
+            failedCalls: failed,
+            failureRateBps: total > 0 ? Math.round((failed * 10_000) / total) : 0,
+          };
+        }),
+    };
+
     return {
       summary: {
         totalRuns: Number(runSummary?.totalRuns ?? 0),
@@ -239,6 +324,7 @@ export const agentObservabilityRepository = {
         avgEditDistanceBps: Number(approvalSummary?.avgEditDistanceBps ?? 0),
       },
       series,
+      topAnomalies,
     };
   },
 };

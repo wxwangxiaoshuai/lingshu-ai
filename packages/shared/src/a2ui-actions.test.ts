@@ -25,6 +25,8 @@ describe('a2ui-actions & agent-labels', () => {
       'connector.complete_key',
       'connector.auth_cancel',
       'turn.reconcile_decide',
+      'delegation.retry',
+      'delegation.cancel',
     ]);
   });
 

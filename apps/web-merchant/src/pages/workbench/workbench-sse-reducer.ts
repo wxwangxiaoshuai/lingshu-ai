@@ -2,6 +2,7 @@ import type {
   A2UIV1Message,
   ActiveTurnViewDto,
   AgentSessionDetailDto,
+  AsyncInboxUpdatedEventPayload,
   CardStateEventPayload,
   ComplianceAnnotationItem,
   ProjectedSessionMessage,
@@ -29,6 +30,8 @@ export function applySnapshotReset(
     messages: [...snap.messages],
     activeTurn: snap.activeTurn,
     queuedTurns: [...snap.queuedTurns],
+    asyncInboxItems: snap.asyncInboxItems ?? [],
+    asyncInboxCount: snap.asyncInboxItems?.length ?? 0,
     hasPendingApproval: snap.hasPendingApproval,
     hasActiveRun: Boolean(snap.activeTurn || snap.queuedTurns.length > 0),
   };
@@ -218,4 +221,20 @@ export function applyCardStateEvent(
   });
 
   return changed ? { ...prev, messages: nextMessages } : prev;
+}
+
+/** 应用 async_inbox.updated：仅当事件归属主线程时同步待汇总收件箱 */
+export function applyAsyncInboxUpdatedEvent(
+  prev: AgentSessionDetailDto,
+  payload: AsyncInboxUpdatedEventPayload,
+): AgentSessionDetailDto {
+  if (prev.primaryThreadId && payload.threadId !== prev.primaryThreadId) {
+    return prev;
+  }
+  const items = [...payload.items];
+  return {
+    ...prev,
+    asyncInboxItems: items,
+    asyncInboxCount: items.length,
+  };
 }

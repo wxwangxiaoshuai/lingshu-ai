@@ -218,6 +218,7 @@ export function createAuthGuards(deps: {
           : fallbackEnabledAgents;
         req.tenantContext = {
           traceId: req.traceId,
+          ...(req.traceContext ? { traceparent: req.traceContext.traceparent } : {}),
           tenantId: session.tenantId,
           storeId: resolvedStoreId,
           userId: session.userId,
@@ -275,6 +276,7 @@ export function createAuthGuards(deps: {
         req.authUser = user;
         req.tenantContext = {
           traceId: req.traceId,
+          ...(req.traceContext ? { traceparent: req.traceContext.traceparent } : {}),
           tenantId: session.tenantId,
           userId: session.userId,
           role: user.role,

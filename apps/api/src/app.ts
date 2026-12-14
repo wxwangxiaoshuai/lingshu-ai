@@ -38,6 +38,7 @@ import {
   ApiResult,
   JOB_QUEUES,
   createLogger,
+  createOtelGenAiTracer,
   type JobControlPort,
 } from '@lingshu/shared';
 import { registerAdminJobRoutes } from './modules/job-control/admin-job.routes.js';
@@ -199,6 +200,9 @@ import { createMerchantAgentService } from './modules/agent/agent.service.js';
 import { createAgentReconcileService } from './modules/agent/agent-reconcile.service.js';
 import { createAgentTurnControlService } from './modules/agent/agent-turn-control.service.js';
 import { registerHandsWebhookRoutes } from './modules/agent/hands-webhook.routes.js';
+import { createAgentDelegationService } from './modules/agent/agent-delegation.service.js';
+import { createAgentHandoffService } from './modules/agent/agent-handoff.service.js';
+import { registerMerchantAgentCollabRoutes } from './modules/agent/merchant-agent-collab.routes.js';
 import { registerMerchantAgentGovernanceRoutes } from './modules/agent/merchant-agent-governance.routes.js';
 import { registerMerchantAgentRoutes } from './modules/agent/merchant-agent.routes.js';
 import { registerMerchantAgentTurnRoutes } from './modules/agent/merchant-agent-turn.routes.js';
@@ -1049,7 +1053,11 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
 
   await app.register(cors, { origin: corsOrigin, credentials: true });
   await app.register(cookie, { secret: env.COOKIE_SECRET });
-  registerErrorAndTraceHooks(app);
+  const otelTracer = createOtelGenAiTracer({
+    serviceName: env.OTEL_SERVICE_NAME ?? 'lingshu-api',
+    endpoint: env.OTEL_EXPORTER_OTLP_ENDPOINT,
+  });
+  registerErrorAndTraceHooks(app, { otelTracer });
 
   // 健康探针：/healthz 与 /readyz
   app.get('/healthz', async (req) => ApiResult.ok({ status: 'ok' }, req.traceId));
@@ -1176,6 +1184,22 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           turnControlService: agentTurnControlService,
           reconcileService: agentReconcileService,
         });
+        const agentDelegationService = createAgentDelegationService({
+          db: dbHandle.db,
+          redis: redisHandle.client,
+          creditQueryPort,
+        });
+        const agentHandoffService = createAgentHandoffService({
+          db: dbHandle.db,
+          redis: redisHandle.client,
+          creditQueryPort,
+          modelRuntime: modelRuntimeCenter?.client,
+        });
+        registerMerchantAgentCollabRoutes(merchantApp, {
+          guards,
+          delegationService: agentDelegationService,
+          handoffService: agentHandoffService,
+        });
         if (complianceCenter) {
           const agentHitlService = createAgentHitlService({
             db: dbHandle.db,
@@ -1185,6 +1209,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
             workerClient: agentWorkerClient,
             pricingService: catalogPricingCenter?.pricingService,
             creditService,
+            handoffService: agentHandoffService,
             logger,
           });
           registerMerchantAgentGovernanceRoutes(merchantApp, {

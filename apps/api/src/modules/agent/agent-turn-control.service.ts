@@ -279,6 +279,7 @@ export function createAgentTurnControlService(deps: AgentTurnControlServiceDeps)
       readonly turnStatus: 'CANCELLED' | 'CANCELLING';
       readonly cancelledApprovals: number;
       readonly expiredAuthRequests: number;
+      readonly skippedAsyncDelegations: number;
     }> {
       const now = new Date();
       const txRes = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
@@ -306,10 +307,41 @@ export function createAgentTurnControlService(deps: AgentTurnControlServiceDeps)
             turnStatus: turn.status,
             cancelledApprovals: 0,
             expiredAuthRequests: 0,
+            skippedAsyncDelegations: 0,
+            cascadedChildTurnIds: [] as AgentTurnId[],
             handsToCancel: [],
             holdsToRelease: [],
             lastSeq: null as number | null,
           };
+        }
+
+        // BR-12：取消父 Turn 时级联取消在途 SYNC_WAIT 子任务，跳过 ASYNC_DELEGATE 并在响应中返回计数
+        const activeDelegations = await agentLedgerRepository.listActiveDelegationsByTurn(tx, ctx.tenantId, turnId);
+        let skippedAsyncDelegations = 0;
+        const cascadedChildTurnIds: AgentTurnId[] = [];
+        for (const dlg of activeDelegations) {
+          const inp = (dlg.inputJson ?? {}) as Record<string, unknown>;
+          if (inp.mode === 'ASYNC_DELEGATE') {
+            skippedAsyncDelegations += 1;
+            continue;
+          }
+          const childTurnId = inp.childTurnId as AgentTurnId | undefined;
+          if (childTurnId) {
+            const childTurn = await agentTurnRepository.findByIdForUpdate(tx, ctx.tenantId, childTurnId);
+            if (childTurn && (childTurn.status === 'QUEUED' || childTurn.status === 'WAITING' || childTurn.status === 'PAUSED')) {
+              await agentTurnRepository.markCancelled(tx, ctx.tenantId, childTurnId, now);
+              await agentThreadRepository.updateActiveTurn(tx, ctx.tenantId, childTurn.threadId as AgentThreadId, null);
+              await agentLedgerRepository.applyMutation(tx, ctx.tenantId, {
+                entryId: dlg.id as AgentLedgerEntryId,
+                status: 'CANCELLED',
+                resultJson: { reason: reason ?? 'PARENT_CANCELLED', cancelledAt: now.toISOString() },
+                now,
+              });
+            } else if (childTurn && childTurn.status === 'RUNNING') {
+              await agentTurnRepository.markCancelling(tx, ctx.tenantId, childTurnId, now);
+              cascadedChildTurnIds.push(childTurnId);
+            }
+          }
         }
 
         const activeHands = await agentLedgerRepository.listActiveHandsByTurn(tx, ctx.tenantId, turnId);
@@ -329,6 +361,8 @@ export function createAgentTurnControlService(deps: AgentTurnControlServiceDeps)
             turnStatus: 'CANCELLING' as const,
             cancelledApprovals: 0,
             expiredAuthRequests: 0,
+            skippedAsyncDelegations,
+            cascadedChildTurnIds,
             handsToCancel: activeHands,
             holdsToRelease: [],
             lastSeq,
@@ -356,6 +390,8 @@ export function createAgentTurnControlService(deps: AgentTurnControlServiceDeps)
           turnStatus: 'CANCELLED' as const,
           cancelledApprovals,
           expiredAuthRequests,
+          skippedAsyncDelegations,
+          cascadedChildTurnIds,
           handsToCancel: [],
           holdsToRelease,
           lastSeq,
@@ -363,8 +399,11 @@ export function createAgentTurnControlService(deps: AgentTurnControlServiceDeps)
       });
 
       await notifyCommitted(ctx, txRes.sessionId, txRes.lastSeq);
-      // 事务外：即时广播中断 + 幂等释放 Hold + 异步下发 Hands cancelExecution（零进程内 setTimeout）
+      // 事务外：即时广播中断 + 级联通知在途 SYNC_WAIT 子任务 + 幂等释放 Hold + 异步下发 Hands cancelExecution
       await coordinator.publishTurnControl(ctx.tenantId, turnId, { action: 'CANCEL', reason }).catch(() => {});
+      for (const childId of txRes.cascadedChildTurnIds) {
+        await coordinator.publishTurnControl(ctx.tenantId, childId, { action: 'CANCEL', reason: reason ?? 'PARENT_CANCELLED' }).catch(() => {});
+      }
 
       if (deps.creditService) {
         for (const hold of txRes.holdsToRelease) {
@@ -447,6 +486,7 @@ export function createAgentTurnControlService(deps: AgentTurnControlServiceDeps)
         turnStatus: txRes.turnStatus,
         cancelledApprovals: txRes.cancelledApprovals,
         expiredAuthRequests: txRes.expiredAuthRequests,
+        skippedAsyncDelegations: txRes.skippedAsyncDelegations,
       };
     },
 

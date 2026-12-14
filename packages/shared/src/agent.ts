@@ -282,7 +282,7 @@ export interface ProgressiveTrustViewDto {
 }
 
 /** 商家端 Agent 会话详情 DTO（复用 Session 窗口快照与实时活跃/排队 Turn 视图，彻底移除 activeRunId） */
-export interface AgentSessionDetailDto extends AgentSessionDto {
+export interface AgentSessionDetailDto extends AgentSessionDto, Pick<import('./agent-durable.js').SessionSnapshotPayload, 'asyncInboxItems' | 'asyncInboxCount'> {
   readonly primaryThreadId: AgentThreadId | null;
   readonly snapshotSeq: number;
   readonly oldestSeq: number | null;

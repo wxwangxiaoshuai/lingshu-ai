@@ -168,20 +168,13 @@ export const ADMIN_NAV_GROUPS: readonly AdminNavGroupMeta[] = [
     title: '运营与风控',
     items: [
       {
-        id: 'observability',
-        label: '监控与观测',
-        path: '/observability',
-        description: '追踪核心接口延迟、错误率、缓存命中率与系统资源告警。',
+        id: 'agent-observability',
+        label: 'Agent 观测与回放',
+        path: '/agent-observability',
+        description: '追踪全平台数字员工运行健康、异常排行、实时熔断与跨租户会话回放及 Dry-Run 沙箱复现。',
         icon: <Activity className="h-4 w-4" strokeWidth={1.75} />,
-        requiredPermissions: ['admin.overview.read'],
-      },
-      {
-        id: 'sessions',
-        label: '会话回放',
-        path: '/sessions',
-        description: '按时间线回放跨 Agent SessionEvent 轨迹与合规检查记录，支持沙箱复现。',
-        icon: <History className="h-4 w-4" strokeWidth={1.75} />,
-        requiredPermissions: ['admin.audit.read'],
+        requiredPermissions: ['admin.agent.read'],
+        implemented: true,
       },
       {
         id: 'compliance',

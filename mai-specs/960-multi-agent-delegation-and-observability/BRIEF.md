@@ -2,7 +2,7 @@
 
 | 项 | 值 |
 |---|---|
-| Phase | draft |
+| Phase | done |
 | Profile | standard |
 | 优先级 | P1 |
 | 负责人 | wangxing |
@@ -30,6 +30,10 @@
 ## 产物与上下文索引
 
 - [产品规格说明书（PRD · 有效需求与 AC 维护源）](spec/PRD.md)
+- [技术设计方案（TECH_DESIGN · 待评审）](design/TECH_DESIGN.md)
+- [代码设计附录（CODE_DESIGN · for review check）](design/CODE_DESIGN.md)
+- [技术方案图解审阅版（HTML · file:// 可直接预览）](design/TECH_DESIGN.html)
+- [业务测试计划（TEST_PLAN · 规划就绪，待 T1~T7 实现后执行）](test/TEST_PLAN.md)
 - [双端高保真静态原型（957 风格对齐 · file:// 可直接预览）](spec/prototype/index.html)
 - [Feature 957 冻结双端设计地图](../../957-cross-portal-ui-refinement/spec/PAGE_PATTERNS.md)
 - [素材索引](context/_INDEX.md)

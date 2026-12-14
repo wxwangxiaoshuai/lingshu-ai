@@ -46,6 +46,7 @@ export function createChatCapability(deps: PipelineDeps, executor: ProtocolExecu
         hasOutputSchema: Boolean(req.outputSchema),
         guardMode: req.guardMode,
         billingContext: req.billingContext,
+        agentTrace: req.agentTrace,
         signal: req.signal,
         executeAttempt: async (candidate, attemptSignal) => {
           const first = await executor.generateText({

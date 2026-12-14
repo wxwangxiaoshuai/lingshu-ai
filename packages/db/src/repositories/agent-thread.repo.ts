@@ -65,6 +65,46 @@ export const agentThreadRepository = {
     return reloaded;
   },
 
+  /** 为多 Agent 委派创建子 Thread（depth=1 或 2，零物理外键） */
+  async createChild(
+    tx: TenantTx,
+    tenantId: TenantId,
+    input: {
+      readonly id?: AgentThreadId;
+      readonly sessionId: SessionId;
+      readonly parentThreadId: AgentThreadId;
+      readonly delegationId: string;
+      readonly depth: number;
+      readonly agentCode: string;
+      readonly presetVersion?: number | null;
+      readonly intakePolicy?: ThreadIntakePolicy;
+    },
+  ): Promise<AgentThreadRow> {
+    const scope = createTenantScope(tx, tenantId);
+    const now = new Date();
+    const id = input.id ?? IdFactory.agentThread();
+    const rows = await scope.tx
+      .insert(agentThreads)
+      .values({
+        id,
+        tenantId,
+        sessionId: input.sessionId,
+        parentThreadId: input.parentThreadId,
+        delegationId: input.delegationId,
+        depth: input.depth,
+        agentCode: input.agentCode,
+        presetVersion: input.presetVersion ?? null,
+        stateSchemaVersion: 1,
+        intakePolicyJson: input.intakePolicy ?? WORKBENCH_DEFAULT_INTAKE_POLICY,
+        activeTurnId: null,
+        status: 'ACTIVE',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning();
+    return rows[0]!;
+  },
+
   async findById(tx: TenantTx, tenantId: TenantId, threadId: AgentThreadId): Promise<AgentThreadRow | null> {
     const scope = createTenantScope(tx, tenantId);
     const rows = await scope.selectFrom(agentThreads, eq(agentThreads.id, threadId)).limit(1);
