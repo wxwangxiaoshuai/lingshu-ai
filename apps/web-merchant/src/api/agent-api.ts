@@ -1,5 +1,6 @@
 import type {
   A2UIUserAction,
+  AgentCapabilitiesDto,
   AgentLedgerEntryId,
   AgentSessionDetailDto,
   AgentSessionDto,
@@ -85,6 +86,14 @@ function buildQuery(params: Record<string, string | number | boolean | undefined
 
 /** 商家端 AI 工作台与审批中心 API 客户端 */
 export const merchantAgentApi = {
+  /** 获取数字员工脱敏后的实时有效能力契约（四模态状态、上限与思考三态） */
+  getCapabilities(params?: {
+    readonly agentCode?: string;
+    readonly sessionId?: SessionId;
+  }): Promise<AgentCapabilitiesDto> {
+    return merchantFetch(`/api/v1/merchant/agent/capabilities${buildQuery(params ?? {})}`);
+  },
+
   listSessions(params?: {
     readonly cursor?: string;
     readonly limit?: number;
@@ -152,6 +161,10 @@ export const merchantAgentApi = {
     body: {
       readonly content: string;
       readonly fileIds?: readonly FileId[];
+      readonly attachmentMetas?: readonly {
+        readonly fileId: FileId;
+        readonly declaredDurationSeconds?: number;
+      }[];
       readonly selectedConnectorIds?: readonly string[];
       readonly selectedSkillCodes?: readonly string[];
       readonly a2uiAction?: A2UIUserAction;
@@ -216,6 +229,14 @@ export const merchantAgentApi = {
   ): Promise<{ readonly turnId: AgentTurnId; readonly turnStatus: 'CANCELLED' }> {
     return merchantFetch(`/api/v1/merchant/agent/turns/${encodeURIComponent(turnId)}`, {
       method: 'DELETE',
+    });
+  },
+
+  retryTurn(
+    turnId: AgentTurnId,
+  ): Promise<{ readonly turnId: AgentTurnId; readonly status: 'QUEUED' }> {
+    return merchantFetch(`/api/v1/merchant/agent/turns/${encodeURIComponent(turnId)}/retry`, {
+      method: 'POST',
     });
   },
 

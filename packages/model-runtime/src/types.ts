@@ -5,6 +5,7 @@ import type {
   CapabilitySource,
   ThinkingMode,
   ChargingStrategy,
+  EffectiveCapabilities,
   FileId,
   HoldId,
   JevEngineTier,
@@ -116,6 +117,8 @@ export interface ChatCommonRequest<T = string> {
   readonly billingContext?: SubCallBillingContext;
   /** 960：Agent 链路对账标识（写入 model_invocation_logs.agent_trace_json） */
   readonly agentTrace?: AgentTraceLink;
+  /** 955 预留：会话粘滞路由键（透传 sessionId，本期不参与路由计算） */
+  readonly affinityKey?: string;
   readonly signal?: AbortSignal;
 }
 
@@ -437,6 +440,7 @@ export interface OcrParseRequest {
   readonly pageRange?: { readonly start: number; readonly end: number };
   readonly estimatedPages?: number;
   readonly billingContext?: SubCallBillingContext;
+  readonly agentTrace?: AgentTraceLink;
   readonly signal?: AbortSignal;
 }
 
@@ -734,6 +738,7 @@ export interface AsrTranscribeRequest {
   readonly hotwords?: readonly string[];
   readonly estimatedDurationSeconds?: number;
   readonly billingContext?: SubCallBillingContext;
+  readonly agentTrace?: AgentTraceLink;
   readonly signal?: AbortSignal;
 }
 
@@ -767,6 +772,7 @@ export interface TtsSynthesizeRequest {
   readonly saveToCos?: boolean;
   readonly vendorExtras?: Record<string, unknown>;
   readonly billingContext?: SubCallBillingContext;
+  readonly agentTrace?: AgentTraceLink;
   readonly signal?: AbortSignal;
 }
 
@@ -831,6 +837,8 @@ export interface ProtocolExecutor {
 }
 
 export interface ModelRuntimeClient {
+  /** 956：解析路由策略的实时有效能力（含四模态运行态、桥接指纹、思考三态与有效上下文窗口） */
+  resolveEffectiveCapabilities(profileKey: string): Promise<EffectiveCapabilities>;
   readonly chat: {
     invoke<T = string>(ctx: TenantContext, req: ChatInvokeRequest<T>): Promise<ChatInvokeResult<T>>;
     stream<T = string>(ctx: TenantContext, req: ChatStreamRequest<T>): AsyncIterable<ChatStreamChunk<T>>;

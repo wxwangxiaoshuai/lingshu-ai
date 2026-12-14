@@ -83,28 +83,28 @@
 </head>
 <body>
   <div class="shell">
-    <aside class="sidebar" aria-label="数字员工切换">
+    <aside class="sidebar" aria-label="演示契约场景">
       <div class="brand-row">
         <span class="brand-mark" aria-hidden="true"></span>
         <strong style="font-size:15px;">灵枢 AI 工作台</strong>
       </div>
       <div>
-        <div class="label" style="padding:0 8px 6px;">数字员工</div>
+        <div class="label" style="padding:0 8px 6px;">演示契约场景（仅评审）</div>
         <div class="agent-list" id="agentList">
           <button type="button" class="agent-item" data-scene="full" aria-current="true">
-            <span class="title">经营总管家</span>
+            <span class="title">经营总管家 · 标准桥接</span>
             <span class="desc">图片 · 音频 · 文档 · 深度思考可选</span>
           </button>
           <button type="button" class="agent-item" data-scene="locked">
-            <span class="title">全模态策略分析官</span>
+            <span class="title">经营总管家 · 全模态常开</span>
             <span class="desc">图 · 音 · 视 · 文 · 深度思考常开</span>
           </button>
           <button type="button" class="agent-item" data-scene="textOnly">
-            <span class="title">极速文案专员</span>
+            <span class="title">经营总管家 · 策略关闭音频</span>
             <span class="desc">仅图片与文档 · 关闭深度思考</span>
           </button>
           <button type="button" class="agent-item" data-scene="degraded">
-            <span class="title">语音复盘顾问（桥接繁忙态）</span>
+            <span class="title">经营总管家 · 桥接繁忙降级</span>
             <span class="desc">语音识别暂时繁忙 · 优雅降级</span>
           </button>
         </div>
@@ -129,7 +129,7 @@
           <div class="composer-inner">
             <!-- 不兼容附件防呆条 -->
             <div class="callout danger" id="incompatBanner" hidden>
-              <span>当前数字员工暂不支持部分已选附件，移除后即可发送</span>
+              <span>部分已选附件当前暂不可用，移除后即可发送</span>
               <button type="button" class="btn danger" id="btnRemoveIncompat" style="height:26px;padding:0 10px;font-size:12px;">一键移除不兼容附件</button>
             </div>
 
@@ -146,7 +146,8 @@
                 </div>
                 <div class="record-actions">
                   <button type="button" class="btn" id="btnCancelRec" style="height:28px;padding:0 10px;font-size:12px;">取消</button>
-                  <button type="button" class="btn primary" id="btnFinishRec" style="height:28px;padding:0 10px;font-size:12px;">完成</button>
+                  <button type="button" class="btn" id="btnFinishRec" style="height:28px;padding:0 10px;font-size:12px;">添加附件</button>
+                  <button type="button" class="btn primary" id="btnFinishAndSendRec" style="height:28px;padding:0 10px;font-size:12px;">完成并发送</button>
                 </div>
               </div>
 
@@ -160,10 +161,9 @@
                     <span>附件</span>
                   </button>
 
-                  <!-- 独立麦克风按钮 -->
+                  <!-- 独立麦克风按钮（iconOnly 防工具栏拥挤） -->
                   <button type="button" class="tool-btn" id="btnRecord" aria-label="语音输入" title="语音输入">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
-                    <span>语音输入</span>
                   </button>
 
                   <!-- 深度思考三态按钮 -->
@@ -196,7 +196,7 @@
     <span class="sep">|</span>
     <button type="button" data-proto="full" aria-pressed="true">1. 总管家（可选思考+录音）</button>
     <button type="button" data-proto="locked" aria-pressed="false">2. 锁定常开+全模态</button>
-    <button type="button" data-proto="textOnly" aria-pressed="false">3. 切员工防呆+隐藏思考</button>
+    <button type="button" data-proto="textOnly" aria-pressed="false">3. 策略关闭音频防呆+隐藏思考</button>
     <button type="button" data-proto="degraded" aria-pressed="false">4. 语音桥接繁忙降级</button>
     <span class="sep">|</span>
     <button type="button" data-rail="done" aria-pressed="true">步骤轨：转写完成</button>
@@ -220,7 +220,7 @@
         ],
       },
       locked: {
-        title: '全模态策略分析官',
+        title: 'AI 经营总管家',
         pill: '支持图片 · 音频 · 视频 · 文档',
         thinking: 'LOCKED_ON',
         audioStatus: 'NATIVE',
@@ -233,7 +233,7 @@
         ],
       },
       textOnly: {
-        title: '极速文案专员',
+        title: 'AI 经营总管家',
         pill: '支持图片 · 文档',
         thinking: 'HIDDEN',
         audioStatus: 'OFF',
@@ -244,7 +244,7 @@
         ],
       },
       degraded: {
-        title: '语音复盘顾问',
+        title: 'AI 经营总管家',
         pill: '图片 · 文档可用 · 语音暂时繁忙',
         thinking: 'TOGGLEABLE',
         audioStatus: 'DEGRADED',
@@ -396,7 +396,7 @@
         tBtn.classList.add('locked');
         tBtn.setAttribute('aria-pressed', 'true');
         tBtn.title = '当前数字员工默认开启深度思考';
-        tLbl.textContent = '深度思考已开启';
+        tLbl.textContent = '🔒 深度思考';
         thinkingOn = true;
       } else {
         tBtn.hidden = false;
@@ -494,6 +494,10 @@
 
     $('btnCancelRec').addEventListener('click', () => stopRecording(false));
     $('btnFinishRec').addEventListener('click', () => stopRecording(true));
+    $('btnFinishAndSendRec').addEventListener('click', () => {
+      stopRecording(true);
+      showToast('录音已上传并发送（静态演示）');
+    });
 
     $('btnRemoveIncompat').addEventListener('click', () => {
       const allowed = SCENES[currentScene].allowedKinds;

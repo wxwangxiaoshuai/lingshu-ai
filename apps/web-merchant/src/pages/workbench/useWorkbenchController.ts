@@ -1,6 +1,7 @@
 import {
   AGENT_KERNEL_INVARIANTS,
   formatAgentToolStepLabel,
+  inferModalityFromMime,
   type A2UIUserAction,
   type A2UIV1Message,
   type AgentLedgerEntryId,
@@ -307,8 +308,30 @@ export function useWorkbenchController(opts: {
             const summary =
               typeof payload.summary === 'string' && payload.summary
                 ? payload.summary
-                : formatAgentToolStepLabel(stepKey);
-            const status: 'current' | 'complete' = payload.status === 'done' ? 'complete' : 'current';
+                : stepKey === 'input_materialize'
+                  ? '正在处理附件…'
+                  : formatAgentToolStepLabel(stepKey);
+            const status: 'current' | 'complete' | 'blocked' =
+              payload.status === 'done'
+                ? 'complete'
+                : payload.status === 'failed'
+                  ? 'blocked'
+                  : 'current';
+            const rawDetails = Array.isArray(payload.details)
+              ? (payload.details as readonly {
+                  readonly fileId?: string;
+                  readonly fileName?: string;
+                  readonly status?: 'running' | 'done' | 'failed';
+                  readonly summary?: string;
+                  readonly errorMessage?: string;
+                }[])
+              : undefined;
+            const details = rawDetails?.map((d, i) => ({
+              id: d.fileId ?? `att_${i}`,
+              label: d.fileName ?? `附件 ${i + 1}`,
+              status: d.status ?? 'running',
+              summary: d.errorMessage ?? d.summary,
+            }));
             setStreaming((prev) => {
               const base: StreamingAssistantState = prev ?? {
                 turnId,
@@ -321,9 +344,10 @@ export function useWorkbenchController(opts: {
                 errorMessage: null,
               };
               const exists = base.steps.some((s) => s.id === stepKey);
+              const nextItem = { id: stepKey, label: summary, status, ...(details ? { details } : {}) };
               const nextSteps = exists
-                ? base.steps.map((s) => (s.id === stepKey ? { ...s, label: summary, status } : s))
-                : [...base.steps, { id: stepKey, label: summary, status }];
+                ? base.steps.map((s) => (s.id === stepKey ? nextItem : s))
+                : [...base.steps, nextItem];
               return { ...base, turnId: turnId || base.turnId, steps: nextSteps };
             });
           }
@@ -366,15 +390,31 @@ export function useWorkbenchController(opts: {
             setActiveSession((prev) => (prev?.id === sessionId ? applyAsyncInboxUpdatedEvent(prev, inbox) : prev));
           } else if (type === 'turn.state') {
             const payload = rawData as TurnStateEventPayload;
-            if (
+            if (payload.status === 'QUEUED') {
+              // 原位重试重新入队时清除历史错误条（修正 F-07）
+              setStreaming((prev) => (prev ? { ...prev, turnId: payload.turnId, errorMessage: null } : prev));
+            } else if (
               payload.status === 'COMPLETED' ||
               payload.status === 'CANCELLED' ||
-              payload.status === 'FAILED' ||
               payload.status === 'WAITING' ||
               payload.status === 'PAUSED'
             ) {
               clearPreviewBuffers();
               setStreaming(null);
+              void loadSessions();
+              void onRefreshBadgeRef.current();
+            } else if (payload.status === 'FAILED') {
+              clearPreviewBuffers();
+              setStreaming((prev) => ({
+                turnId: payload.turnId || prev?.turnId || '',
+                thinking: prev?.thinking ?? '',
+                content: prev?.content ?? '',
+                steps: prev?.steps ?? [],
+                a2uiSurfaces: prev?.a2uiSurfaces ?? [],
+                annotations: prev?.annotations ?? [],
+                reconnectingAttempt: 0,
+                errorMessage: prev?.errorMessage ?? '本轮执行失败，请重试发送',
+              }));
               void loadSessions();
               void onRefreshBadgeRef.current();
             }
@@ -388,17 +428,17 @@ export function useWorkbenchController(opts: {
             void onRefreshBadgeRef.current();
           } else if (type === 'error') {
             clearPreviewBuffers();
-            const payload = (rawData ?? {}) as { readonly message?: string };
-            setStreaming({
-              turnId: '',
-              thinking: '',
-              content: '',
-              steps: [],
-              a2uiSurfaces: [],
-              annotations: [],
+            const payload = (rawData ?? {}) as { readonly message?: string; readonly turnId?: string };
+            setStreaming((prev) => ({
+              turnId: payload.turnId || prev?.turnId || '',
+              thinking: prev?.thinking ?? '',
+              content: prev?.content ?? '',
+              steps: prev?.steps ?? [],
+              a2uiSurfaces: prev?.a2uiSurfaces ?? [],
+              annotations: prev?.annotations ?? [],
               reconnectingAttempt: 0,
               errorMessage: String(payload.message ?? '生成中断，请稍后重试'),
-            });
+            }));
             void loadSessions();
           }
         },
@@ -509,12 +549,22 @@ export function useWorkbenchController(opts: {
     async (override?: {
       readonly content?: string;
       readonly fileIds?: readonly FileId[];
+      readonly attachments?: readonly UploadedAttachmentItem[];
       readonly skillCodes?: readonly string[];
       readonly a2uiAction?: A2UIUserAction;
     }) => {
       const content = (override?.content ?? draft.text).trim();
-      if (!content) return;
       const snapshotDraft = draft;
+      const pendingAttachments = override?.attachments
+        ? override.attachments
+        : override?.a2uiAction
+          ? []
+          : snapshotDraft.attachments;
+      const pendingFileIds = override?.fileIds
+        ? [...override.fileIds]
+        : pendingAttachments.map((a) => a.fileId);
+      // 放行纯附件直发（BR-12）：仅当文本与附件均为空时拦截
+      if (!content && pendingFileIds.length === 0) return;
 
       // 运行中「插入纠偏」模式：向当前活跃 Turn 发送 Steer，成功后自动复位为 queue 模式
       if (
@@ -566,11 +616,10 @@ export function useWorkbenchController(opts: {
           subscribeSession(created.id, 0);
         }
 
-        const fileIds = override?.fileIds
-          ? [...override.fileIds]
-          : override?.a2uiAction
-            ? []
-            : snapshotDraft.attachments.map((a) => a.fileId);
+        const fileIds = pendingFileIds;
+        const attachmentMetas = pendingAttachments
+          .filter((a) => a.durationSeconds !== undefined)
+          .map((a) => ({ fileId: a.fileId, declaredDurationSeconds: a.durationSeconds }));
         const skillCodes = override?.skillCodes
           ? [...override.skillCodes]
           : override?.a2uiAction
@@ -587,13 +636,25 @@ export function useWorkbenchController(opts: {
             role: 'user',
             content,
             ...(fileIds.length > 0 ? { fileIds } : {}),
+            ...(pendingAttachments.length > 0
+              ? {
+                  attachments: pendingAttachments.map((a) => ({
+                    fileId: a.fileId,
+                    fileName: a.fileName,
+                    mimeType: a.mimeType,
+                    modality: inferModalityFromMime(a.mimeType),
+                    sizeBytes: a.sizeBytes,
+                    ...(a.durationSeconds !== undefined ? { durationSeconds: a.durationSeconds } : {}),
+                  })),
+                }
+              : {}),
             ...(skillCodes.length > 0 ? { selectedSkillCodes: skillCodes } : {}),
             createdAt: new Date().toISOString(),
           };
           setActiveSession((prev) => (prev ? { ...prev, messages: [...prev.messages, optimisticMsg] } : prev));
         }
 
-        if (!override?.a2uiAction && !override?.fileIds) {
+        if (!override?.a2uiAction && !override?.fileIds && !override?.attachments) {
           draftsRef.current.set(targetSessionId, EMPTY_DRAFT);
           draftsRef.current.set('__new__', EMPTY_DRAFT);
           setDraft(EMPTY_DRAFT);
@@ -602,6 +663,7 @@ export function useWorkbenchController(opts: {
         const receipt = await merchantAgentApi.sendMessage(targetSessionId, {
           content,
           ...(fileIds.length > 0 ? { fileIds } : {}),
+          ...(attachmentMetas.length > 0 ? { attachmentMetas } : {}),
           ...(skillCodes.length > 0 ? { selectedSkillCodes: skillCodes } : {}),
           ...(snapshotDraft.connectorMode === 'CUSTOM'
             ? { selectedConnectorIds: [...snapshotDraft.selectedConnectorIds] }
@@ -980,14 +1042,28 @@ export function useWorkbenchController(opts: {
     cancelActiveTurn,
     editQueuedTurn,
     withdrawQueuedTurn,
-    retryLast: () =>
-      lastSubmittedRef.current
-        ? void sendMessage({
-            content: lastSubmittedRef.current.content,
-            fileIds: lastSubmittedRef.current.fileIds,
-            skillCodes: lastSubmittedRef.current.skillCodes,
+    retryLast: () => {
+      const failedTurnId = streaming?.turnId;
+      if (failedTurnId && failedTurnId.startsWith('atrn_') && activeSession?.id) {
+        void merchantAgentApi
+          .retryTurn(failedTurnId as AgentTurnId)
+          .then(() => {
+            setStreaming((prev) => (prev ? { ...prev, errorMessage: null } : prev));
+            subscribeSession(activeSession.id, lastCommittedSeqRef.current);
           })
-        : undefined,
+          .catch((err) => {
+            toast.error(err instanceof Error ? err.message : '重试发送失败，请稍后再试');
+          });
+        return;
+      }
+      if (lastSubmittedRef.current) {
+        void sendMessage({
+          content: lastSubmittedRef.current.content,
+          fileIds: lastSubmittedRef.current.fileIds,
+          skillCodes: lastSubmittedRef.current.skillCodes,
+        });
+      }
+    },
     renameSession: async (id: SessionId, title: string) => {
       const updated = await merchantAgentApi.updateSession(id, { title });
       setSessions((prev) => prev.map((s) => (s.id === id ? { ...s, title: updated.title } : s)));

@@ -3,6 +3,7 @@ import {
   IdFactory,
   PLATFORM_TENANT_ID,
   createLogger,
+  type AgentTraceLink,
   type MeteringUsageInput,
   type ModelAttemptTrace,
   type ModelBillingMode,
@@ -87,6 +88,7 @@ async function settlePartialOrReleaseOnFailure(
     readonly isPlatform: boolean;
     readonly isAggregated: boolean;
     readonly billingContext?: SubCallBillingContext;
+    readonly agentTrace?: AgentTraceLink;
     readonly partialProgress: ModalityPartialProgress | null;
     readonly aborted: boolean;
     readonly finalStatus: ModelInvocationStatus;
@@ -205,6 +207,7 @@ async function settlePartialOrReleaseOnFailure(
     costUnpriced,
     redactedRequestBody: redactPayload(input.redactedRequestSummary),
     redactedResponseBody: null,
+    agentTraceJson: input.agentTrace ?? null,
   });
 
   return {
@@ -236,6 +239,7 @@ export async function executeModalityWithGovernance<T>(
       | 'speech.asr'
       | 'speech.tts';
     readonly billingContext?: SubCallBillingContext;
+    readonly agentTrace?: AgentTraceLink;
     readonly expectedEmbeddingDimensions?: number;
     readonly preferRealtimePoolForSync?: boolean;
     readonly redactedRequestSummary: unknown;
@@ -530,6 +534,7 @@ export async function executeModalityWithGovernance<T>(
         costUnpriced,
         redactedRequestBody: redactPayload(params.redactedRequestSummary),
         redactedResponseBody: redactPayload(outcome.responseSummary),
+        agentTraceJson: params.agentTrace ?? null,
       });
 
       return {
@@ -580,6 +585,7 @@ export async function executeModalityWithGovernance<T>(
       isPlatform: lastAttemptCostOnly && !isAggregated,
       isAggregated,
       billingContext: params.billingContext,
+      agentTrace: params.agentTrace,
       partialProgress: lastAttemptPartialProgress,
       aborted: Boolean(params.signal?.aborted),
       finalStatus,

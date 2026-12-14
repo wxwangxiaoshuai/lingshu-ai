@@ -44,11 +44,22 @@ const UpdateSessionBodySchema = z
   })
   .refine((v) => v.title !== undefined || v.visibilityScope !== undefined, '至少提供一项更新字段');
 
+const GetCapabilitiesQuerySchema = z.object({
+  agentCode: z.string().trim().min(1).max(64).optional(),
+  sessionId: SessionIdSchema.optional(),
+});
+
+const AttachmentMetaSchema = z.object({
+  fileId: FileIdSchema,
+  declaredDurationSeconds: z.number().nonnegative().max(86_400).optional(),
+});
+
 const SendMessageBodySchema = z
   .object({
-    content: z.string().trim().min(1, '消息内容不能为空').max(20_000),
+    content: z.string().trim().max(20_000).default(''),
     threadId: AgentThreadIdSchema.optional(),
     fileIds: z.array(FileIdSchema).max(10).optional(),
+    attachmentMetas: z.array(AttachmentMetaSchema).max(10).optional(),
     selectedConnectorIds: z.array(ConnectorIdSchema).max(20).optional(),
     selectedSkillCodes: z.array(z.string().trim().min(1).max(64)).max(10).optional(),
     a2uiAction: A2UIUserActionSchema.optional(),
@@ -56,6 +67,7 @@ const SendMessageBodySchema = z
     clientRequestId: z.string().trim().min(4, 'clientRequestId 无效').max(128).optional(),
     idempotencyKey: z.string().trim().min(4, 'idempotencyKey 无效').max(128).optional(),
   })
+  .refine((v) => v.content.trim().length > 0 || (v.fileIds?.length ?? 0) > 0, '消息内容和附件不能同时为空')
   .refine((v) => Boolean(v.clientRequestId || v.idempotencyKey), '必须提供 clientRequestId 或 idempotencyKey');
 
 function parseOrThrow<TOut, TDef extends z.ZodTypeDef, TIn>(
@@ -87,6 +99,12 @@ export function registerMerchantAgentRoutes(
   const readAuth = deps.guards.requireMerchantAuth({
     permission: 'workspace.chat',
     allowFrozenReadonly: true,
+  });
+
+  app.get('/agent/capabilities', { preHandler: [readAuth] }, async (req, reply) => {
+    const query = parseOrThrow(GetCapabilitiesQuerySchema, req.query ?? {});
+    const data = await deps.agentService.getCapabilities(req.tenantContext!, query);
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
   });
 
   app.post('/agent/sessions', { preHandler: [writeAuth] }, async (req, reply) => {

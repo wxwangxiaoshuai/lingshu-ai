@@ -30,6 +30,20 @@ export interface SequencedChatMessage {
   readonly message: CoreChatMessage;
   /** 标记该条为历史压缩摘要，防止二次 Compaction 时仅对摘要本身做无意义重压缩 */
   readonly isSummary?: true;
+  /** 对应 Turn ID（用于重试时内存排除当轮已落库 user/message 防双 user，以及关联 attachment/materialized） */
+  readonly turnId?: string;
+  /** 本条用户消息附带的附件 ID 列表（供多轮 NATIVE 分级保留） */
+  readonly fileIds?: readonly FileId[];
+}
+
+interface StoredMaterializedRecord {
+  readonly fileId: string;
+  readonly fileName: string;
+  readonly modality: string;
+  readonly mode: 'INLINE' | 'POINTER' | 'NATIVE';
+  readonly inlineText?: string;
+  readonly summaryPreview?: string;
+  readonly charCount?: number;
 }
 
 /** 使用 Node 24 原生异步 Zstd 编码为 Session Format v4 的 .jsonl.zst 归档（不阻塞主事件循环） */
@@ -96,11 +110,70 @@ function eventToChatMessage(evt: LingshuSessionEvent): CoreChatMessage | null {
   return null;
 }
 
+function formatMaterializedHistorySuffix(records: readonly StoredMaterializedRecord[]): string {
+  const blocks: string[] = [];
+  for (const r of records) {
+    if (r.mode === 'INLINE' && r.inlineText) {
+      blocks.push(`[附件内容：${r.fileName}]\n${r.inlineText}`);
+    } else if (r.mode === 'POINTER') {
+      const preview = r.summaryPreview ? `，前段摘要：${r.summaryPreview}` : '';
+      const chars = r.charCount ? `（共 ${r.charCount} 字）` : '';
+      blocks.push(
+        `[附件：${r.fileName}(fileId=${r.fileId})${chars}${preview}，如需查阅全文请调用 read_attachment 工具]`,
+      );
+    }
+  }
+  return blocks.join('\n\n');
+}
+
+function eventToSequencedMessage(
+  evt: LingshuSessionEvent,
+  materializedByTurn: ReadonlyMap<string, readonly StoredMaterializedRecord[]>,
+): SequencedChatMessage | null {
+  if (evt.type === 'user/message') {
+    const turnId = typeof evt.data['turnId'] === 'string' ? evt.data['turnId'] : undefined;
+    const fileIds = Array.isArray(evt.data['fileIds'])
+      ? (evt.data['fileIds'] as FileId[])
+      : undefined;
+    let text = String(evt.data['text'] ?? '');
+    if (turnId) {
+      const mats = materializedByTurn.get(turnId);
+      if (mats && mats.length > 0) {
+        const suffix = formatMaterializedHistorySuffix(mats);
+        if (suffix) {
+          text = text ? `${text}\n\n${suffix}` : suffix;
+        }
+      }
+    }
+    return {
+      seq: evt.seq,
+      message: { role: 'user', content: text },
+      ...(turnId ? { turnId } : {}),
+      ...(fileIds && fileIds.length > 0 ? { fileIds } : {}),
+    };
+  }
+  const msg = eventToChatMessage(evt);
+  return msg ? { seq: evt.seq, message: msg } : null;
+}
+
 /**
  * H-01：带事件序号投影历史消息，严格按最新 compaction/summary 的 coveredUntilSeq 跳过已被压缩的早期事件，
- * 无损保留 [summary] + keepRecent + 压缩后所有轮次消息。
+ * 无损保留 [summary] + keepRecent + 压缩后所有轮次消息；同步合并 attachment/materialized 物化文本供次轮零扣费追问。
  */
 export function projectHistoryWithSeqs(events: readonly LingshuSessionEvent[]): SequencedChatMessage[] {
+  const materializedByTurn = new Map<string, readonly StoredMaterializedRecord[]>();
+  for (const evt of events) {
+    if (evt.type === 'attachment/materialized') {
+      const turnId = typeof evt.data['turnId'] === 'string' ? evt.data['turnId'] : undefined;
+      const items = Array.isArray(evt.data['items'])
+        ? (evt.data['items'] as StoredMaterializedRecord[])
+        : undefined;
+      if (turnId && items && items.length > 0) {
+        materializedByTurn.set(turnId, items);
+      }
+    }
+  }
+
   const result: SequencedChatMessage[] = [];
   let latestSummaryIdx = -1;
   let coveredUntilSeq: number | undefined;
@@ -130,8 +203,8 @@ export function projectHistoryWithSeqs(events: readonly LingshuSessionEvent[]): 
   if (latestSummaryIdx >= 0 && coveredUntilSeq !== undefined) {
     for (const evt of events) {
       if (evt.seq <= coveredUntilSeq || evt.type === 'compaction/summary') continue;
-      const msg = eventToChatMessage(evt);
-      if (msg) result.push({ seq: evt.seq, message: msg });
+      const item = eventToSequencedMessage(evt, materializedByTurn);
+      if (item) result.push(item);
     }
     return result;
   }
@@ -140,8 +213,8 @@ export function projectHistoryWithSeqs(events: readonly LingshuSessionEvent[]): 
   const startIndex = latestSummaryIdx >= 0 ? latestSummaryIdx + 1 : 0;
   for (let i = startIndex; i < events.length; i += 1) {
     const evt = events[i]!;
-    const msg = eventToChatMessage(evt);
-    if (msg) result.push({ seq: evt.seq, message: msg });
+    const item = eventToSequencedMessage(evt, materializedByTurn);
+    if (item) result.push(item);
   }
   return result;
 }

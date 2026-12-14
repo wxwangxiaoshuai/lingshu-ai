@@ -16,16 +16,22 @@ import {
   type PresetResolverPort,
   type RedisAgentCoordinator,
 } from '@lingshu/agent-runtime';
+import type { ModelRuntimeClient } from '@lingshu/model-runtime';
 import type { RedisHandle } from '@lingshu/redis';
 import {
   AGENT_KERNEL_INVARIANTS,
   AppError,
   evaluateA2UIActionGuard,
+  resolveEffectiveEnableThinking,
+  toAgentCapabilitiesDto,
+  validateAttachmentAgainstCapabilities,
   type A2UIUserAction,
+  type AgentCapabilitiesDto,
   type AgentSessionDetailDto,
   type AgentSessionDto,
   type AgentThinkingMode,
   type AgentThreadId,
+  type EffectiveCapabilities,
   type FileId,
   type Logger,
   type PlanCode,
@@ -45,6 +51,7 @@ export interface MerchantAgentServiceDeps {
   readonly fileQueryPort: FileQueryPort;
   readonly creditQueryPort: CreditQueryPort;
   readonly workerClient?: AgentWorkerClient;
+  readonly modelRuntime?: Pick<ModelRuntimeClient, 'resolveEffectiveCapabilities'>;
   readonly presetResolver?: PresetResolverPort;
   readonly resolvePresetVersion?: (tenantId: TenantContext['tenantId'], agentCode: string) => Promise<number>;
   readonly getPlanAgentPolicy?: (planCode: PlanCode) => Promise<PlanAgentAccessPolicy>;
@@ -78,6 +85,46 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
     unarchiveSession: sessionOps.unarchiveSession,
     deleteSession: sessionOps.deleteSession,
 
+    /** 956：商家端脱敏有效能力契约下发（支持按 agentCode 或 sessionId 查询，零内部路由字段泄露） */
+    async getCapabilities(
+      ctx: TenantContext,
+      query: { readonly agentCode?: string; readonly sessionId?: SessionId },
+    ): Promise<AgentCapabilitiesDto> {
+      let agentCode = query.agentCode?.trim() || AGENT_KERNEL_INVARIANTS.DEFAULT_AGENT_CODE;
+      let pinnedVersion: number | undefined;
+      if (query.sessionId) {
+        const session = await sessionOps.requireReadableSession(ctx, query.sessionId);
+        agentCode = session.agentCode;
+        pinnedVersion = session.presetVersion ?? undefined;
+      }
+
+      if (deps.presetResolver?.exists) {
+        const exists = await deps.presetResolver.exists(ctx, agentCode);
+        if (!exists) {
+          throw AppError.of({
+            code: 'AGENT_PRESET_NOT_FOUND',
+            httpStatus: 404,
+            message: '未找到对应的数字员工配置',
+          });
+        }
+      }
+
+      const preset = deps.presetResolver
+        ? await deps.presetResolver.resolve(ctx, agentCode, { pinnedVersion })
+        : { modelProfileKey: 'chat.default' };
+      const profileKey = preset.modelProfileKey ?? 'chat.default';
+
+      if (!deps.modelRuntime) {
+        throw AppError.of({
+          code: 'SYS_INTERNAL_ERROR',
+          httpStatus: 503,
+          message: '模型能力自省服务暂不可用',
+        });
+      }
+      const effective = await deps.modelRuntime.resolveEffectiveCapabilities(profileKey);
+      return toAgentCapabilitiesDto(agentCode, effective);
+    },
+
     async sendMessage(
       ctx: TenantContext,
       sessionId: SessionId,
@@ -85,6 +132,10 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
         readonly content: string;
         readonly threadId?: AgentThreadId;
         readonly fileIds?: readonly FileId[];
+        readonly attachmentMetas?: readonly {
+          readonly fileId: FileId;
+          readonly declaredDurationSeconds?: number;
+        }[];
         readonly selectedConnectorIds?: readonly string[];
         readonly selectedSkillCodes?: readonly string[];
         readonly a2uiAction?: A2UIUserAction;
@@ -131,15 +182,89 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
         throw AppError.insufficientCredits('算力积分不足，请先充值后再发起对话');
       }
 
-      // 确认附件（事务外）
+      // ③ 批量校验附件租户归属 + CONFIRMED + 有效能力契约（单次 IN 查询，无 N+1）与思考模式归一化
       const fileIds = input.fileIds ?? [];
-      for (const fid of fileIds) {
-        await deps.fileQueryPort.getConfirmedFile(ctx.tenantId, fid);
+      if (input.content.trim().length === 0 && fileIds.length === 0) {
+        throw AppError.validation({ content: ['消息内容和附件不能同时为空'] });
       }
+
+      let capabilities: EffectiveCapabilities | null = null;
+      if (deps.modelRuntime) {
+        const preset = deps.presetResolver
+          ? await deps.presetResolver.resolve(ctx, session.agentCode, {
+              pinnedVersion: session.presetVersion ?? undefined,
+            })
+          : { modelProfileKey: 'chat.default' };
+        try {
+          capabilities = await deps.modelRuntime.resolveEffectiveCapabilities(
+            preset.modelProfileKey ?? 'chat.default',
+          );
+        } catch (err) {
+          // 仅纯文本对话允许能力自省异常降级放行；携带附件必须 fail-closed 拦截（BR-04）
+          if (fileIds.length > 0) {
+            if (err instanceof AppError) throw err;
+            throw AppError.of({
+              code: 'MODEL_CAPABILITY_UNAVAILABLE',
+              httpStatus: 503,
+              message: '当前数字员工多模态能力校验暂时不可用，请稍后重试',
+            });
+          }
+          capabilities = null;
+        }
+      }
+
+      let firstAttachmentName: string | undefined;
+      if (fileIds.length > 0) {
+        if (capabilities && fileIds.length > capabilities.maxAttachmentsPerMessage) {
+          throw AppError.validation({
+            fileIds: [`单条消息最多附带 ${capabilities.maxAttachmentsPerMessage} 个附件`],
+          });
+        }
+        const uniqueIds = [...new Set(fileIds)];
+        const confirmedFiles = deps.fileQueryPort.getConfirmedFilesBatch
+          ? await deps.fileQueryPort.getConfirmedFilesBatch(ctx.tenantId, uniqueIds)
+          : await Promise.all(uniqueIds.map((fid) => deps.fileQueryPort.getConfirmedFile(ctx.tenantId, fid)));
+        if (confirmedFiles.length !== uniqueIds.length) {
+          throw AppError.of({
+            code: 'FILE_NOT_FOUND',
+            httpStatus: 404,
+            message: '附件不存在或尚未完成上传',
+          });
+        }
+        firstAttachmentName = confirmedFiles[0]?.originalFileName;
+
+        if (capabilities) {
+          const metaById = new Map((input.attachmentMetas ?? []).map((m) => [m.fileId, m]));
+          for (const file of confirmedFiles) {
+            const verdict = validateAttachmentAgainstCapabilities(
+              {
+                fileName: file.originalFileName,
+                mimeType: file.mimeType,
+                sizeBytes: file.sizeBytes,
+                durationSeconds: metaById.get(file.fileId)?.declaredDurationSeconds,
+              },
+              capabilities,
+            );
+            if (!verdict.ok) {
+              throw AppError.of({
+                code: 'MODEL_CAPABILITY_MISMATCH',
+                httpStatus: 400,
+                message: verdict.reason,
+              });
+            }
+          }
+        }
+      }
+
+      const normalizedThinkingMode: AgentThinkingMode = capabilities
+        ? resolveEffectiveEnableThinking(capabilities.thinkingPolicy, input.thinkingMode)
+          ? 'DEEP'
+          : 'AUTO'
+        : (input.thinkingMode ?? 'AUTO');
 
       const immediateTitle =
         session.title === '新对话' && session.titleSource === 'TRUNCATED'
-          ? buildImmediateSessionTitle(input.content)
+          ? buildImmediateSessionTitle(input.content.trim() || firstAttachmentName || '附件对话')
           : null;
 
       // 单 PG 租户事务内：锁定 Thread -> 校验幂等 -> 按 intakePolicy 排队或防抖合并 -> 追加 turn/state_changed
@@ -192,7 +317,7 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
           content: input.content,
           fileIds,
           executionOptions: {
-            thinkingMode: input.thinkingMode ?? 'AUTO',
+            thinkingMode: normalizedThinkingMode,
             ...(input.selectedConnectorIds !== undefined ? { selectedConnectorIds: input.selectedConnectorIds } : {}),
             ...(input.selectedSkillCodes?.length ? { selectedSkillCodes: input.selectedSkillCodes } : {}),
             ...(input.a2uiAction ? { a2uiAction: input.a2uiAction } : {}),

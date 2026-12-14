@@ -1,4 +1,4 @@
-import { and, count, eq, gt, isNull, lt } from 'drizzle-orm';
+import { and, count, eq, gt, inArray, isNull, lt } from 'drizzle-orm';
 import type {
   FileId,
   StorageAccessLevel,
@@ -6,7 +6,7 @@ import type {
   TenantId,
   UserId,
 } from '@lingshu/shared';
-import type { PlatformTx, TenantTx } from '../client.js';
+import type { AnyDbTx, PlatformTx, TenantTx } from '../client.js';
 import { storageFiles } from '../schema/storage.js';
 
 export type StorageFileRow = typeof storageFiles.$inferSelect;
@@ -43,6 +43,26 @@ export const fileRepository = {
       .where(and(eq(storageFiles.tenantId, tenantId), eq(storageFiles.id, fileId)))
       .limit(1);
     return rows[0] ?? null;
+  },
+
+  /** 单次 IN 批量查询同租户下已确认文件，消除消息门禁与历史快照的 N+1 查库 */
+  async findConfirmedByIds(
+    tx: AnyDbTx,
+    tenantId: TenantId,
+    fileIds: readonly FileId[],
+  ): Promise<StorageFileRow[]> {
+    if (fileIds.length === 0) return [];
+    const uniqueIds = [...new Set(fileIds)];
+    return tx
+      .select()
+      .from(storageFiles)
+      .where(
+        and(
+          eq(storageFiles.tenantId, tenantId),
+          eq(storageFiles.status, 'CONFIRMED'),
+          inArray(storageFiles.id, uniqueIds),
+        ),
+      );
   },
 
   /** 平台管理端合规审核按 fileId 查询（仅限 withPlatformAdminTransaction 调用） */

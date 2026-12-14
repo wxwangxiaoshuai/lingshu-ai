@@ -2,10 +2,14 @@ import {
   IdFactory,
   SignalKeys,
   WAIT_DEFAULT_DEADLINE_MS,
+  resolveEffectiveEnableThinking,
   type AgentAbortTiming,
   type AgentTurnEndReason,
+  type EffectiveCapabilities,
+  type FileId,
   type Logger,
 } from '@lingshu/shared';
+import type { FileQueryPort } from '@lingshu/core-domains/file';
 import {
   DEFAULT_PLATFORM_BASELINE_PROMPT,
   type CapabilityProviderPort,
@@ -15,7 +19,17 @@ import {
   type TenantProfilePort,
 } from '../ports/extension-ports.js';
 import { compactHistoryIfNeeded } from './compaction.js';
-import { assembleFiveLayerMessages, formatShanghaiNowIso } from './context.js';
+import {
+  applyMultimodalHistoryRetention,
+  assembleFiveLayerMessages,
+  formatShanghaiNowIso,
+  type HistoryAttachmentMeta,
+} from './context.js';
+import {
+  computeDynamicCompactionBudget,
+  type InputMaterializerPort,
+  type MaterializedAttachmentsResult,
+} from '../adapters/input-materializer.js';
 import {
   buildHandoffSeedData,
   formatHandoffPrefix,
@@ -149,6 +163,9 @@ export async function prepareRunContext(deps: {
   readonly memorySlot: MemorySlotPort;
   readonly tenantProfile: TenantProfilePort;
   readonly attachmentResolver: AttachmentResolverPort;
+  readonly capabilityIntrospector?: (profileKey: string) => Promise<EffectiveCapabilities>;
+  readonly inputMaterializer?: InputMaterializerPort;
+  readonly fileQueryPort?: FileQueryPort;
   readonly guard: HarnessGuardTracker;
   readonly counters: StepLoopCounters;
   readonly durableCtx?: DurableStepContext;
@@ -167,11 +184,50 @@ export async function prepareRunContext(deps: {
   const { pluginCtx, preset, guard, counters, pushEvent } = deps;
   const { input, scope, agentCode } = pluginCtx;
 
+  // 1. 解析当前策略有效能力：动态 Compaction 阈值 + thinkingPolicy 归一化（BR-02 / BR-09）
+  let effectiveCapabilities: EffectiveCapabilities | null = null;
+  if (deps.capabilityIntrospector) {
+    try {
+      effectiveCapabilities = await deps.capabilityIntrospector(pluginCtx.modelProfileKey);
+    } catch (err) {
+      deps.logger.warn(
+        { err, traceId: input.ctx.traceId, profileKey: pluginCtx.modelProfileKey },
+        '解析策略有效能力失败，回落默认上下文预算与思考策略',
+      );
+    }
+  }
+  pluginCtx.effectiveEnableThinking = effectiveCapabilities
+    ? resolveEffectiveEnableThinking(effectiveCapabilities.thinkingPolicy, scope.policy.thinkingMode)
+    : scope.policy.thinkingMode === 'DEEP';
+
+  const effectiveMaxHistoryTokens =
+    deps.maxHistoryTokens ??
+    (effectiveCapabilities
+      ? computeDynamicCompactionBudget(effectiveCapabilities.effectiveContextWindowTokens)
+      : undefined);
+
+  // P2-3 & F-01：提前检查是否已落库 user/message，重试时在内存中排除当轮已落库 user/message 避免双 user 连续消息
+  const alreadyHasUserMessage = deps.durableCtx
+    ? await deps.durableCtx.durableStore.hasTurnEventType(
+        input.ctx.tenantId,
+        deps.durableCtx.turnId,
+        'user/message',
+      )
+    : false;
+
+  const rawSequencedHistory = projectHistoryWithSeqs(deps.loadedEvents);
+  const sequencedHistory =
+    alreadyHasUserMessage && deps.durableCtx
+      ? rawSequencedHistory.filter(
+          (item) => !(item.message.role === 'user' && item.turnId === deps.durableCtx!.turnId),
+        )
+      : rawSequencedHistory;
+
   const compacted = await compactHistoryIfNeeded({
     ctx: input.ctx,
     llmPort: deps.llmPort,
-    sequencedHistory: projectHistoryWithSeqs(deps.loadedEvents),
-    maxHistoryTokens: deps.maxHistoryTokens,
+    sequencedHistory,
+    maxHistoryTokens: effectiveMaxHistoryTokens,
     keepRecentMessages: deps.keepRecentMessages,
     profileKey: pluginCtx.modelProfileKey,
     idempotencyKey: `compact:${input.runId}`,
@@ -196,14 +252,6 @@ export async function prepareRunContext(deps: {
   }
 
   const turnStartIndex = pluginCtx.events.length;
-  // P2-3：崩溃接管路径严禁重复写入 turn/start 与 user/message
-  const alreadyHasUserMessage = deps.durableCtx
-    ? await deps.durableCtx.durableStore.hasTurnEventType(
-        input.ctx.tenantId,
-        deps.durableCtx.turnId,
-        'user/message',
-      )
-    : false;
 
   if (!alreadyHasUserMessage) {
     pushEvent('turn/start', { runId: input.runId, agentCode, thinkingMode: scope.policy.thinkingMode });
@@ -216,6 +264,7 @@ export async function prepareRunContext(deps: {
   const selectedSkillCodes = input.selectedSkillCodes?.filter(Boolean) ?? [];
   const userMessagePayload: Record<string, unknown> = {
     text: input.userText,
+    ...(deps.durableCtx ? { turnId: deps.durableCtx.turnId } : {}),
     ...(effectiveFileIds.length > 0 ? { fileIds: effectiveFileIds } : {}),
     ...(selectedSkillCodes.length > 0 ? { selectedSkillCodes } : {}),
   };
@@ -265,15 +314,96 @@ export async function prepareRunContext(deps: {
   const mergedBoundSkills = input.selectedSkillCodes?.length
     ? [...new Set([...(preset.boundSkillCodes ?? []), ...input.selectedSkillCodes])]
     : preset.boundSkillCodes;
-  const [skillSummary, memorySummary, profileSnapshot, attachments, connectorCatalogSummary] = await Promise.all([
+  const [skillSummary, memorySummary, profileSnapshot, connectorCatalogSummary] = await Promise.all([
     deps.skillCatalog.buildCatalogSummary(input.ctx, agentCode, { boundSkillCodes: mergedBoundSkills }),
     deps.memorySlot.buildMemorySummary(input.ctx, agentCode),
     deps.tenantProfile.getProfile(input.ctx.tenantId, input.ctx.storeId),
-    deps.attachmentResolver.resolve(input.ctx, effectiveFileIds),
     allowExternal && deps.capabilityProvider
       ? deps.capabilityProvider.buildCatalogSummary(input.ctx, input.selectedConnectorIds).catch(() => '')
       : Promise.resolve(''),
   ]);
+
+  let materialized: MaterializedAttachmentsResult | null = null;
+  let fallbackAttachments: {
+    readonly userImages: readonly { readonly imageUrl: string; readonly mimeType: string }[];
+    readonly documentAttachments: readonly { readonly fileId: string; readonly fileName: string; readonly mimeType: string }[];
+  } = { userImages: [], documentAttachments: [] };
+
+  if (effectiveFileIds.length > 0) {
+    if (deps.inputMaterializer && effectiveCapabilities) {
+      materialized = await deps.inputMaterializer.materialize({
+        ctx: input.ctx,
+        fileIds: effectiveFileIds,
+        capabilities: effectiveCapabilities,
+        sessionId: input.sessionId,
+        threadId: deps.durableCtx?.threadId,
+        turnId: deps.durableCtx?.turnId,
+        runId: input.runId,
+        agentCode,
+        sink: pluginCtx.sink,
+        signal: scope.signal,
+        onAttachmentBilling: (pts) => {
+          if (pts > 0) guard.recordStepCredits(pts, false);
+        },
+      });
+      // F-02：写入轻量内部事件 attachment/materialized（ignorable: true，UI 忽略不渲染），供次轮零扣费追问
+      if (materialized.materializedRecords.length > 0 && deps.durableCtx) {
+        const matPayload = { turnId: deps.durableCtx.turnId, items: materialized.materializedRecords };
+        pushEvent('attachment/materialized', matPayload, { ignorable: true });
+        await deps.durableCtx.durableStore.commitMilestone(input.ctx, {
+          sessionId: input.sessionId,
+          threadId: deps.durableCtx.threadId,
+          turnId: deps.durableCtx.turnId,
+          runId: input.runId,
+          fencingToken: deps.durableCtx.fencingToken,
+          events: [{ type: 'attachment/materialized', payload: matPayload, ignorable: true }],
+          ledgerMutations: [],
+        });
+      }
+    } else {
+      fallbackAttachments = await deps.attachmentResolver.resolve(input.ctx, effectiveFileIds);
+    }
+  }
+
+  // 多轮历史多模态分级保留（方案 C，含 Compaction 当轮尾部未压缩消息：刷新最近 2 轮/4 张 NATIVE 图片签名 URL）
+  let finalHistoryMessages = compacted.messages;
+  const retentionItems = compacted.compacted ? compacted.retainedItems : sequencedHistory;
+  if (deps.fileQueryPort && effectiveCapabilities && retentionItems.length > 0) {
+    const historyFileIds = [
+      ...new Set(retentionItems.flatMap((item) => item.fileIds ?? [])),
+    ];
+    if (historyFileIds.length > 0) {
+      const metaMap = new Map<FileId, HistoryAttachmentMeta>();
+      const confirmedFiles = deps.fileQueryPort.getConfirmedFilesBatch
+        ? await deps.fileQueryPort.getConfirmedFilesBatch(input.ctx.tenantId, historyFileIds).catch(() => [])
+        : (
+            await Promise.all(
+              historyFileIds.map((fid) =>
+                deps.fileQueryPort!.getConfirmedFile(input.ctx.tenantId, fid).catch(() => null),
+              ),
+            )
+          ).filter((f): f is NonNullable<typeof f> => f !== null);
+      for (const info of confirmedFiles) {
+        metaMap.set(info.fileId, {
+          fileId: info.fileId,
+          fileName: info.originalFileName,
+          mimeType: info.mimeType,
+          modality: null,
+        });
+      }
+      const retainedMessages = await applyMultimodalHistoryRetention(retentionItems, {
+        nativeImageEnabled: effectiveCapabilities.modalities.image.status === 'NATIVE',
+        attachmentMetaMap: metaMap,
+        signUrlFn: async (fid) => {
+          const signed = await deps.fileQueryPort!.getSignedReadUrl(input.ctx.tenantId, fid, 300).catch(() => null);
+          return signed?.url ?? null;
+        },
+      });
+      finalHistoryMessages = compacted.compacted && compacted.messages[0]
+        ? [compacted.messages[0], ...retainedMessages]
+        : retainedMessages;
+    }
+  }
   if (connectorCatalogSummary) {
     pluginCtx.systemPromptExtras.push(connectorCatalogSummary);
   }
@@ -301,16 +431,18 @@ export async function prepareRunContext(deps: {
     tenantProfileSummary: formatTenantProfileLayer3(profileSnapshot),
     memorySlotSummary: memorySummary,
     extraSystemSections: pluginCtx.systemPromptExtras,
-    historyMessages: compacted.messages,
+    historyMessages: finalHistoryMessages,
     shanghaiNowIso: formatShanghaiNowIso(),
     storeRuntimeHint: profileSnapshot.storeName
       ? `${profileSnapshot.storeName}(${profileSnapshot.storeId})`
       : input.ctx.storeId
         ? `门店ID=${input.ctx.storeId}`
         : undefined,
-    documentAttachments: attachments.documentAttachments,
+    documentAttachments: materialized ? materialized.pointerAttachments : fallbackAttachments.documentAttachments,
+    inlineAttachmentBlocks: materialized?.inlineBlocks,
     userText: effectiveUserText,
-    userImages: attachments.userImages,
+    userImages: materialized ? [] : fallbackAttachments.userImages,
+    nativeParts: materialized?.nativeParts,
   });
 
   pluginCtx.stablePrefixHash = assembled.stablePrefixHash;

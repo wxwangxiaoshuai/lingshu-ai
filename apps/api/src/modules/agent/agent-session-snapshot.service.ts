@@ -23,6 +23,7 @@ import {
 } from '@lingshu/agent-runtime';
 import {
   AGENT_SSE_INVARIANTS,
+  inferModalityFromMime,
   type A2UIV1Message,
   type ActiveTurnViewDto,
   type AgentThreadId,
@@ -31,6 +32,7 @@ import {
   type CommittedSseFrame,
   type FileId,
   type HitlEditDiff,
+  type ProjectedMessageAttachment,
   type ProjectedSessionMessage,
   type QueuedTurnViewDto,
   type SessionHistoryPageDto,
@@ -307,7 +309,51 @@ export function createAgentSessionSnapshotService(deps: {
       type: row.eventType as LingshuSessionEvent['type'],
       data: payload,
     }));
-    const rawMessages = projectDisplayMessages(lingshuEvents);
+    const rawMessages = projectDisplayMessages(
+      lingshuEvents.filter((evt) => evt.type !== 'attachment/materialized'),
+    );
+
+    // 批量回填历史用户消息附件的人类可读元信息（单次 IN 查询，防 N+1）
+    const allFileIds = [
+      ...new Set(rawMessages.flatMap((m) => (m.role === 'user' && m.fileIds?.length ? m.fileIds : []))),
+    ];
+    const fileInfoById = new Map<FileId, ProjectedMessageAttachment>();
+    if (allFileIds.length > 0 && deps.fileQueryPort) {
+      const confirmed = deps.fileQueryPort.getConfirmedFilesBatch
+        ? await deps.fileQueryPort.getConfirmedFilesBatch(ctx.tenantId, allFileIds).catch(() => [])
+        : (
+            await Promise.all(
+              allFileIds.map((fid) => deps.fileQueryPort!.getConfirmedFile(ctx.tenantId, fid).catch(() => null)),
+            )
+          ).filter((x): x is NonNullable<typeof x> => Boolean(x));
+      for (const f of confirmed) {
+        fileInfoById.set(f.fileId, {
+          fileId: f.fileId,
+          fileName: f.originalFileName,
+          mimeType: f.mimeType,
+          modality: inferModalityFromMime(f.mimeType),
+          sizeBytes: f.sizeBytes,
+        });
+      }
+    }
+    const enrichedRawMessages: ProjectedSessionMessage[] =
+      allFileIds.length > 0
+        ? rawMessages.map((m) => {
+            if (m.role !== 'user' || !m.fileIds?.length) return m;
+            const attachments: ProjectedMessageAttachment[] = m.fileIds.map(
+              (fid) =>
+                fileInfoById.get(fid) ?? {
+                  fileId: fid,
+                  fileName: '已失效附件',
+                  mimeType: 'application/octet-stream',
+                  modality: null,
+                  sizeBytes: 0,
+                  expired: true,
+                },
+            );
+            return { ...m, attachments };
+          })
+        : rawMessages;
 
     const { authRequests, sessionApprovals, reconcileEntries, turnsForCards } = await withTenantTransaction(
       deps.db,
@@ -352,7 +398,7 @@ export function createAgentSessionSnapshotService(deps: {
     const messages = mergeReplayCardStates({
       ctx,
       session,
-      rawMessages,
+      rawMessages: enrichedRawMessages,
       authStatusMap,
       approvals: sessionApprovals,
       reconcileEntries,

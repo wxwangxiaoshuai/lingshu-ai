@@ -1,5 +1,7 @@
 import type { MeteringService } from '@lingshu/core-domains/catalog-pricing';
 import type { CreditQueryPort, CreditService } from '@lingshu/core-domains/credit';
+import type { FileQueryPort } from '@lingshu/core-domains/file';
+import type { ModelRuntimeClient } from '@lingshu/model-runtime';
 import {
   agentEventRepository,
   agentLedgerRepository,
@@ -16,11 +18,13 @@ import {
 import {
   createRedisAgentCoordinator,
   type HandsDispatchPort,
+  type PresetResolverPort,
 } from '@lingshu/agent-runtime';
 import type { RedisHandle } from '@lingshu/redis';
 import {
   AppError,
   WAIT_DEFAULT_DEADLINE_MS,
+  validateAttachmentAgainstCapabilities,
   type AgentLedgerEntryId,
   type AgentSessionVisibility,
   type AgentThreadId,
@@ -72,12 +76,78 @@ export interface AgentTurnControlServiceDeps {
   readonly creditQueryPort?: CreditQueryPort;
   readonly meteringService?: MeteringService;
   readonly handsDispatcher?: HandsDispatchPort;
+  readonly fileQueryPort?: FileQueryPort;
+  readonly presetResolver?: PresetResolverPort;
+  readonly modelRuntime?: Pick<ModelRuntimeClient, 'resolveEffectiveCapabilities'>;
   readonly logger: Logger;
 }
 
-/** 运行中控制面服务：Steer / Pause / Resume / Cancel(30s 无状态核实) / 排队编辑与撤回 */
+/** 运行中控制面服务：Steer / Pause / Resume / Cancel(30s 无状态核实) / 排队编辑、撤回与失败原位重试 */
 export function createAgentTurnControlService(deps: AgentTurnControlServiceDeps) {
   const coordinator = createRedisAgentCoordinator(deps.redis);
+
+  /** 批量校验附件租户归属 + CONFIRMED + 当前策略模态契约（供 editQueuedTurn 与 retryFailedTurn 共用，修正 F-04） */
+  async function assertTurnFilesCompatibleWithPolicy(
+    ctx: TenantContext,
+    session: { readonly agentCode: string; readonly presetVersion: number | null },
+    fileIds: readonly FileId[],
+  ): Promise<void> {
+    if (fileIds.length === 0) return;
+    if (!deps.fileQueryPort) return;
+    const uniqueIds = [...new Set(fileIds)];
+    const confirmedFiles = deps.fileQueryPort.getConfirmedFilesBatch
+      ? await deps.fileQueryPort.getConfirmedFilesBatch(ctx.tenantId, uniqueIds)
+      : await Promise.all(uniqueIds.map((fid) => deps.fileQueryPort!.getConfirmedFile(ctx.tenantId, fid)));
+    if (confirmedFiles.length !== uniqueIds.length) {
+      throw AppError.of({
+        code: 'FILE_NOT_FOUND',
+        httpStatus: 404,
+        message: '附件不存在或尚未完成上传',
+      });
+    }
+    if (!deps.modelRuntime) return;
+    const preset = deps.presetResolver
+      ? await deps.presetResolver.resolve(ctx, session.agentCode, {
+          pinnedVersion: session.presetVersion ?? undefined,
+        })
+      : { modelProfileKey: 'chat.default' };
+    let capabilities;
+    try {
+      capabilities = await deps.modelRuntime.resolveEffectiveCapabilities(
+        preset.modelProfileKey ?? 'chat.default',
+      );
+    } catch (err) {
+      // 携带附件时能力自省异常必须 fail-closed 拦截，防止绕过 BR-04 入口强门禁
+      if (err instanceof AppError) throw err;
+      throw AppError.of({
+        code: 'MODEL_CAPABILITY_UNAVAILABLE',
+        httpStatus: 503,
+        message: '当前数字员工多模态能力校验暂时不可用，请稍后重试',
+      });
+    }
+    if (uniqueIds.length > capabilities.maxAttachmentsPerMessage) {
+      throw AppError.validation({
+        fileIds: [`单条消息最多附带 ${capabilities.maxAttachmentsPerMessage} 个附件`],
+      });
+    }
+    for (const file of confirmedFiles) {
+      const verdict = validateAttachmentAgainstCapabilities(
+        {
+          fileName: file.originalFileName,
+          mimeType: file.mimeType,
+          sizeBytes: file.sizeBytes,
+        },
+        capabilities,
+      );
+      if (!verdict.ok) {
+        throw AppError.of({
+          code: 'MODEL_CAPABILITY_MISMATCH',
+          httpStatus: 400,
+          message: verdict.reason,
+        });
+      }
+    }
+  }
 
   async function appendTurnStateInTx(
     tx: TenantTx,
@@ -495,6 +565,22 @@ export function createAgentTurnControlService(deps: AgentTurnControlServiceDeps)
       turnId: AgentTurnId,
       input: { readonly text: string; readonly fileIds?: readonly FileId[] },
     ): Promise<{ readonly turnId: AgentTurnId; readonly turnStatus: 'QUEUED'; readonly updatedAt: string }> {
+      const fileIds = input.fileIds ?? [];
+      if (input.text.trim().length === 0 && fileIds.length === 0) {
+        throw AppError.validation({ text: ['编辑后的消息内容与附件不能同时为空'] });
+      }
+      // 事务外预先读取会话以执行附件归属与模态强校验（防止在事务内调用外部缓存/Redis）
+      if (fileIds.length > 0) {
+        const preCheck = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+          const turn = await agentTurnRepository.findById(tx, ctx.tenantId, turnId);
+          if (!turn) return null;
+          const session = await agentSessionRepository.findById(tx, ctx.tenantId, turn.sessionId as SessionId);
+          return session ? { turn, session } : null;
+        });
+        if (!preCheck) throw AppError.notFound('任务或会话不存在');
+        await assertTurnFilesCompatibleWithPolicy(ctx, preCheck.session, fileIds);
+      }
+
       const now = new Date();
       const updated = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
         const turn = await agentTurnRepository.findByIdForUpdate(tx, ctx.tenantId, turnId);
@@ -575,6 +661,90 @@ export function createAgentTurnControlService(deps: AgentTurnControlServiceDeps)
       });
       await notifyCommitted(ctx, txOut.sessionId, txOut.lastSeq);
       return { turnId, turnStatus: 'CANCELLED' };
+    },
+
+    /** 失败 Turn 原位重试：最前置积分余额预检 + 模态策略复检 + 事务内锁 Thread 重置为 QUEUED（不产生重复用户气泡） */
+    async retryFailedTurn(
+      ctx: TenantContext,
+      turnId: AgentTurnId,
+    ): Promise<{ readonly turnId: AgentTurnId; readonly status: 'QUEUED' }> {
+      // ① 最前置积分余额只读预检
+      if (deps.creditQueryPort) {
+        const balance = await deps.creditQueryPort.getAccountSummary(ctx);
+        if (balance.status === 'FROZEN') {
+          throw AppError.of({
+            code: 'CREDIT_ACCOUNT_FROZEN',
+            httpStatus: 403,
+            message: '积分账户已冻结，暂无法重试对话',
+          });
+        }
+        if (balance.signedNetAvailablePoints <= 0) {
+          throw AppError.insufficientCredits('算力积分不足，请先充值后再重试');
+        }
+      }
+
+      // ② 读取 Turn 与 Session，校验权限、FAILED 状态及附件模态契约
+      const loaded = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const turn = await agentTurnRepository.findById(tx, ctx.tenantId, turnId);
+        if (!turn) return null;
+        const session = await agentSessionRepository.findById(tx, ctx.tenantId, turn.sessionId as SessionId);
+        return session ? { turn, session } : null;
+      });
+      if (!loaded) {
+        throw AppError.of({ code: 'AGENT_TURN_NOT_FOUND', httpStatus: 404, message: '未找到对应的对话轮次' });
+      }
+      assertTurnOperatorPermission({
+        ctx,
+        turnTriggeredBy: loaded.turn.triggeredBy,
+        sessionVisibilityScope: loaded.session.visibilityScope,
+        sessionStoreId: loaded.session.storeId,
+      });
+      if (loaded.turn.status !== 'FAILED') {
+        throw AppError.of({
+          code: 'TURN_NOT_RETRYABLE',
+          httpStatus: 409,
+          message: '仅失败状态的轮次支持原位重试',
+        });
+      }
+
+      const fileIds = [
+        ...new Set(loaded.turn.inputSegmentsJson.flatMap((seg) => seg.fileIds ?? [])),
+      ] as FileId[];
+      if (fileIds.length > 0) {
+        await assertTurnFilesCompatibleWithPolicy(ctx, loaded.session, fileIds);
+      }
+
+      // ③ 单租户事务内锁 Thread 并原位重置为 QUEUED（复用原 turnId 与 user/message）
+      const now = new Date();
+      const sessionId = loaded.turn.sessionId as SessionId;
+      const threadId = loaded.turn.threadId as AgentThreadId;
+      const lastSeq = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const thread = await agentThreadRepository.lockByIdForUpdate(tx, ctx.tenantId, threadId, sessionId);
+        if (!thread) {
+          throw AppError.of({ code: 'AGENT_THREAD_NOT_FOUND', httpStatus: 404, message: '对话线程不存在' });
+        }
+        if (thread.activeTurnId) {
+          throw AppError.of({
+            code: 'THREAD_BUSY',
+            httpStatus: 409,
+            message: '当前会话有正在执行的任务，请稍后重试',
+          });
+        }
+        await agentTurnRepository.resetFailedTurnToQueued(tx, ctx.tenantId, {
+          turnId,
+          threadId,
+          now,
+        });
+        return appendTurnStateInTx(tx, ctx, sessionId, threadId, turnId, {
+          turnId,
+          threadId,
+          status: 'QUEUED',
+        });
+      });
+
+      await notifyCommitted(ctx, sessionId, lastSeq);
+      await coordinator.publishTurnWake(turnId);
+      return { turnId, status: 'QUEUED' };
     },
   };
 }

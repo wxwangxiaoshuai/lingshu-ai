@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { inferModalityFromMime, type FileId, type ModalityKey } from '@lingshu/shared';
+import type { SequencedChatMessage } from './session-format.js';
 import type { CoreChatContentPart, CoreChatMessage, CoreToolDefinition } from './types.js';
 
 export interface FiveLayerAssembleInput {
@@ -22,9 +24,18 @@ export interface FiveLayerAssembleInput {
     readonly fileId: string;
     readonly fileName: string;
     readonly mimeType: string;
+    readonly summaryPreview?: string;
+    readonly charCount?: number;
+  }[];
+  /** 本轮内联注入的短文本/转写/识别结果块 */
+  readonly inlineAttachmentBlocks?: readonly {
+    readonly fileName: string;
+    readonly text: string;
   }[];
   readonly userText: string;
   readonly userImages: readonly { readonly imageUrl: string; readonly mimeType: string }[];
+  /** 本轮 NATIVE 直通多模态 Content Parts（image/audio/video/file） */
+  readonly nativeParts?: readonly CoreChatContentPart[];
 }
 
 export interface FiveLayerAssembleResult {
@@ -81,27 +92,38 @@ export function assembleFiveLayerMessages(input: FiveLayerAssembleInput): FiveLa
     input.storeRuntimeHint ? `[当前门店] ${input.storeRuntimeHint}` : null,
     input.documentAttachments.length > 0
       ? `[本轮引用文档（如需查阅内容，请按需调用 read_attachment 工具并传入对应 fileId，支持 meta/range/search 模式）] ${input.documentAttachments
-          .map((d) => `${d.fileName}(fileId=${d.fileId}, type=${d.mimeType})`)
+          .map((d) => {
+            const extra = d.charCount ? `, 共${d.charCount}字` : '';
+            const preview = d.summaryPreview ? `, 摘要：${d.summaryPreview.slice(0, 200)}` : '';
+            return `${d.fileName}(fileId=${d.fileId}, type=${d.mimeType}${extra}${preview})`;
+          })
           .join('; ')}`
       : null,
   ]
     .filter(Boolean)
     .join('\n');
 
-  const combinedUserText = layer5TailNote ? `${layer5TailNote}\n\n${input.userText}` : input.userText;
+  const inlineSection =
+    input.inlineAttachmentBlocks && input.inlineAttachmentBlocks.length > 0
+      ? input.inlineAttachmentBlocks.map((b) => `[附件内容：${b.fileName}]\n${b.text}`).join('\n\n')
+      : '';
+
+  const textSegments = [layer5TailNote, input.userText, inlineSection].filter((s) => s.length > 0);
+  const combinedUserText = textSegments.join('\n\n');
 
   const userParts: CoreChatContentPart[] = [
-    { type: 'text', text: combinedUserText },
+    ...(combinedUserText ? [{ type: 'text' as const, text: combinedUserText }] : []),
     ...input.userImages.map((img) => ({
       type: 'image' as const,
       imageUrl: img.imageUrl,
       mimeType: img.mimeType,
     })),
+    ...(input.nativeParts ?? []),
   ];
 
   const userMessage: CoreChatMessage = {
     role: 'user',
-    content: userParts.length === 1 ? combinedUserText : userParts,
+    content: userParts.length === 1 && userParts[0]?.type === 'text' ? combinedUserText : userParts,
   };
 
   return {
@@ -119,4 +141,98 @@ export function assembleFiveLayerMessages(input: FiveLayerAssembleInput): FiveLa
 export function formatShanghaiNowIso(now: Date = new Date()): string {
   const cst = new Date(now.getTime() + 8 * 60 * 60_000);
   return `${cst.toISOString().slice(0, 19)}+08:00`;
+}
+
+export interface HistoryAttachmentMeta {
+  readonly fileId: FileId;
+  readonly fileName: string;
+  readonly mimeType: string;
+  readonly modality: ModalityKey | null;
+}
+
+const HISTORY_NATIVE_IMAGE_MAX_TURNS = 2;
+const HISTORY_NATIVE_IMAGE_MAX_COUNT = 4;
+
+/**
+ * 多轮历史多模态分级保留（方案 C，BR-06）：
+ * - NATIVE 图片：倒序滑动窗口保留最近 2 轮且累计最多 4 张原图（按需刷新签名 URL），超出折叠为文本占位；
+ * - NATIVE 音频/视频：历史轮次一律折叠为轻量占位，防上下文膨胀；
+ * - NATIVE 文档：历史轮次折叠为 read_attachment 指针。
+ */
+export async function applyMultimodalHistoryRetention(
+  historyItems: readonly SequencedChatMessage[],
+  options: {
+    readonly nativeImageEnabled: boolean;
+    readonly attachmentMetaMap: ReadonlyMap<FileId, HistoryAttachmentMeta>;
+    readonly signUrlFn: (fileId: FileId) => Promise<string | null>;
+  },
+): Promise<CoreChatMessage[]> {
+  let keptImageTurns = 0;
+  let keptImageCount = 0;
+
+  const reversedOutput = new Array<CoreChatMessage>(historyItems.length);
+  for (let i = historyItems.length - 1; i >= 0; i -= 1) {
+    const item = historyItems[i]!;
+    if (item.message.role !== 'user' || !item.fileIds || item.fileIds.length === 0) {
+      reversedOutput[i] = item.message;
+      continue;
+    }
+
+    const baseText = typeof item.message.content === 'string' ? item.message.content : '';
+    const extraPlaceholders: string[] = [];
+    const imageParts: CoreChatContentPart[] = [];
+    let turnUsedImage = false;
+
+    for (const fid of item.fileIds) {
+      const meta = options.attachmentMetaMap.get(fid);
+      if (!meta) continue;
+      const mod = meta.modality ?? inferModalityFromMime(meta.mimeType);
+      if (mod === 'image') {
+        if (
+          options.nativeImageEnabled &&
+          keptImageTurns < HISTORY_NATIVE_IMAGE_MAX_TURNS &&
+          keptImageCount < HISTORY_NATIVE_IMAGE_MAX_COUNT
+        ) {
+          const url = await options.signUrlFn(fid);
+          if (url) {
+            imageParts.push({ type: 'image', imageUrl: url, mimeType: meta.mimeType });
+            keptImageCount += 1;
+            turnUsedImage = true;
+            continue;
+          }
+        }
+        extraPlaceholders.push(`[历史图片：${meta.fileName}]`);
+      } else if (mod === 'audio') {
+        if (!baseText.includes(`[附件内容：${meta.fileName}]`) && !baseText.includes(`fileId=${fid}`)) {
+          extraPlaceholders.push(`[历史音频：${meta.fileName}]`);
+        }
+      } else if (mod === 'video') {
+        extraPlaceholders.push(`[历史视频：${meta.fileName}]`);
+      } else if (mod === 'document') {
+        if (!baseText.includes(`[附件内容：${meta.fileName}]`) && !baseText.includes(`fileId=${fid}`)) {
+          extraPlaceholders.push(
+            `[历史文档：${meta.fileName}(fileId=${fid})，如需查阅请调用 read_attachment 工具]`,
+          );
+        }
+      }
+    }
+    if (turnUsedImage) {
+      keptImageTurns += 1;
+    }
+
+    const combinedText = [baseText, ...extraPlaceholders].filter(Boolean).join('\n');
+    if (imageParts.length > 0) {
+      reversedOutput[i] = {
+        role: 'user',
+        content: [
+          ...(combinedText ? [{ type: 'text' as const, text: combinedText }] : []),
+          ...imageParts,
+        ],
+      };
+    } else {
+      reversedOutput[i] = { role: 'user', content: combinedText };
+    }
+  }
+
+  return reversedOutput;
 }

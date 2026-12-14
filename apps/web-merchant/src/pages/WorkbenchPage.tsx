@@ -38,6 +38,7 @@ import { WorkbenchComposer } from './workbench/WorkbenchComposer';
 import { WorkbenchEmptyCanvas } from './workbench/WorkbenchEmptyCanvas';
 import { WorkbenchMessageFeed } from './workbench/WorkbenchMessageFeed';
 import { WorkbenchSidebarPanel } from './workbench/WorkbenchSidebarPanel';
+import { useAgentCapabilities } from '../hooks/use-agent-capabilities';
 import { useWorkbenchController } from './workbench/useWorkbenchController';
 
 /** 商家端 /workbench 多会话画布式 AI 工作台（工作台零抽屉，重型配置/检视统一居中 Modal） */
@@ -96,6 +97,21 @@ export function WorkbenchPage() {
   });
 
   const activeAgentCode = ctrl.activeSession?.agentCode ?? urlAgentCode ?? 'orchestrator';
+  const {
+    capabilities: agentCapabilities,
+    status: capabilitiesStatus,
+    refresh: refreshCapabilities,
+  } = useAgentCapabilities(activeAgentCode, ctrl.activeSession?.id);
+  const thinkingControl = agentCapabilities?.thinkingControl;
+
+  // 能力契约热变更时同步草稿 thinkingMode，避免界面与提交载荷漂移（FR-07 #2）
+  useEffect(() => {
+    if (thinkingControl === 'LOCKED_ON') {
+      ctrl.updateDraft((prev) => (prev.thinkingMode === 'DEEP' ? prev : { ...prev, thinkingMode: 'DEEP' }));
+    } else if (thinkingControl === 'HIDDEN') {
+      ctrl.updateDraft((prev) => (prev.thinkingMode === 'AUTO' ? prev : { ...prev, thinkingMode: 'AUTO' }));
+    }
+  }, [thinkingControl, ctrl.updateDraft]);
   const agentLabel =
     ctrl.activeSession?.agentName ??
     OFFICIAL_AI_AGENT_CATALOG[activeAgentCode as keyof typeof OFFICIAL_AI_AGENT_CATALOG]?.name ??
@@ -182,6 +198,9 @@ export function WorkbenchPage() {
       <WorkbenchComposer
       value={ctrl.draft.text}
       onChange={(text) => ctrl.updateDraft((prev) => ({ ...prev, text }))}
+      capabilities={agentCapabilities}
+      capabilitiesStatus={capabilitiesStatus}
+      onRefreshCapabilities={() => void refreshCapabilities()}
       selectedSkills={ctrl.draft.skills}
       onAddSkill={(skill) =>
         ctrl.updateDraft((prev) => ({
@@ -199,6 +218,10 @@ export function WorkbenchPage() {
       onRemoveAttachment={(fileId) =>
         ctrl.updateDraft((prev) => ({ ...prev, attachments: prev.attachments.filter((a) => a.fileId !== fileId) }))
       }
+      onRemoveAttachments={(fileIds) =>
+        ctrl.updateDraft((prev) => ({ ...prev, attachments: prev.attachments.filter((a) => !fileIds.has(a.fileId)) }))
+      }
+      onSendVoiceDirect={(att) => ctrl.sendMessage({ content: '', attachments: [att] })}
       thinkingMode={ctrl.draft.thinkingMode}
       onToggleThinkingMode={() =>
         ctrl.updateDraft((prev) => ({ ...prev, thinkingMode: prev.thinkingMode === 'DEEP' ? 'AUTO' : 'DEEP' }))

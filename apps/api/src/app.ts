@@ -1136,13 +1136,15 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           db: dbHandle.db,
           toolGovernanceRegistry: agentToolGovernanceRegistry,
         });
+        const agentPresetResolver = createDbPresetResolverAdapter({ db: dbHandle.db });
         const merchantAgentService = createMerchantAgentService({
           db: dbHandle.db,
           redis: redisHandle.client,
           fileQueryPort: fileCenter.fileQueryPort,
           creditQueryPort,
           workerClient: agentWorkerClient,
-          presetResolver: createDbPresetResolverAdapter({ db: dbHandle.db }),
+          modelRuntime: modelRuntimeCenter?.client,
+          presetResolver: agentPresetResolver,
           resolvePresetVersion: agentPresetService.resolveVersionForNewSession,
           getPlanAgentPolicy: agentPresetService.getPlanAgentPolicy,
           logger,
@@ -1169,6 +1171,9 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           creditQueryPort,
           meteringService: catalogPricingCenter?.meteringService,
           handsDispatcher,
+          fileQueryPort: fileCenter.fileQueryPort,
+          presetResolver: agentPresetResolver,
+          modelRuntime: modelRuntimeCenter?.client,
           logger,
         });
         const agentReconcileService = createAgentReconcileService({

@@ -208,8 +208,9 @@ export async function executeAgentStepLoop(deps: RunStepLoopDeps): Promise<{
         idempotencyKey: llmIdempotencyKey,
         messages: pluginCtx.loopMessages,
         tools: pluginCtx.availableTools,
-        enableThinking: scope.policy.thinkingMode === 'DEEP',
-        ...(scope.policy.thinkingMode === 'DEEP' ? { reasoningEffort: 'high' as const } : {}),
+        enableThinking: pluginCtx.effectiveEnableThinking,
+        ...(pluginCtx.effectiveEnableThinking ? { reasoningEffort: 'high' as const } : {}),
+        affinityKey: input.sessionId,
         ...(durableCtx
           ? {
               agentTrace: {
@@ -227,8 +228,8 @@ export async function executeAgentStepLoop(deps: RunStepLoopDeps): Promise<{
 
       for await (const chunk of stream) {
         if (chunk.type === 'reasoning-delta') {
-          // AUTO 档（未开启深度思考）禁用思考：丢弃模型思考增量，不展示、不归档，前端无思考块
-          if (scope.policy.thinkingMode !== 'DEEP') continue;
+          // 仅在归一化后禁用深度思考时丢弃；修复 thinkingPolicy=always_on 丢弃思考流问题
+          if (!pluginCtx.effectiveEnableThinking) continue;
           if (counters.ttftMs === null) counters.ttftMs = Date.now() - deps.startedAtMs;
           guard.markFirstToken();
           stepThinking += chunk.delta;

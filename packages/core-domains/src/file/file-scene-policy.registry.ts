@@ -1,4 +1,12 @@
-import { AppError, type PermissionCode, type StorageAccessLevel } from '@lingshu/shared';
+import {
+  AppError,
+  CHAT_ATTACHMENT_ALL_ALLOWED_MIME_TYPES,
+  CHAT_ATTACHMENT_MAX_SIZE_BY_MODALITY,
+  CHAT_ATTACHMENT_MODALITY_DEFAULTS,
+  type ModalityKey,
+  type PermissionCode,
+  type StorageAccessLevel,
+} from '@lingshu/shared';
 
 export type FileSceneUploadMode = 'CLIENT_PRESIGN' | 'SERVER_ONLY';
 
@@ -7,6 +15,8 @@ export interface FileScenePolicy {
   readonly bizScene: string;
   readonly allowedMimeTypes: readonly string[];
   readonly maxSizeBytes: number;
+  /** 按模态细分单文件上限（命中时优先生效，避免放行超大图片/文档直传 COS） */
+  readonly maxSizeBytesByModality?: Readonly<Partial<Record<ModalityKey, number>>>;
   readonly accessLevel: StorageAccessLevel;
   /** 上传模式：默认 CLIENT_PRESIGN；设为 SERVER_ONLY 时拒绝客户端 presignUpload/confirmUpload */
   readonly uploadMode?: FileSceneUploadMode;
@@ -79,18 +89,9 @@ export function registerAgentFileScenePolicies(registry: FileScenePolicyRegistry
   registry.register({
     bizDomain: 'agent',
     bizScene: 'chat_attachment',
-    allowedMimeTypes: [
-      'image/jpeg',
-      'image/png',
-      'image/webp',
-      'application/pdf',
-      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      'text/csv',
-      'text/markdown',
-      'text/plain',
-    ],
-    maxSizeBytes: 20 * 1024 * 1024,
+    allowedMimeTypes: CHAT_ATTACHMENT_ALL_ALLOWED_MIME_TYPES,
+    maxSizeBytes: CHAT_ATTACHMENT_MODALITY_DEFAULTS.video.maxSizeBytes,
+    maxSizeBytesByModality: CHAT_ATTACHMENT_MAX_SIZE_BY_MODALITY,
     accessLevel: 'PRIVATE',
     uploadMode: 'CLIENT_PRESIGN',
     requiredPermissions: ['workspace.chat'],

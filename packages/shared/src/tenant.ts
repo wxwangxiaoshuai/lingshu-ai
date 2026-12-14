@@ -159,6 +159,10 @@ export const RedisKeys = {
   agentPresetVersionCache(agentCode: string): string {
     return RedisKeys.system('agent', `preset_ver:${agentCode}`);
   },
+  /** 文件多模态解析热缓存键（ls:{tenantId}:agent:parse_cache:{fileId}:{bridgeStrategyVersion}） */
+  agentFileParseCache(tenantId: TenantId, fileId: FileId, bridgeStrategyVersion: string): string {
+    return RedisKeys.tenant(tenantId, 'agent', `parse_cache:${fileId}:${bridgeStrategyVersion}`);
+  },
   /** 985 商业化套餐内置数字员工版本号（ls:sys:catalog:plan_agents_ver） */
   catalogPlanAgentsVersion(): string {
     return RedisKeys.system('catalog', 'plan_agents_ver');

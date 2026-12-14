@@ -87,6 +87,8 @@ export async function spillToolResultIfNeeded(deps: {
 
 export interface CompactionResult {
   readonly messages: readonly CoreChatMessage[];
+  /** 未被压缩的尾部原始序号消息（含 fileIds 元信息，供 Compaction 当轮继续执行历史多模态分级保留） */
+  readonly retainedItems: readonly SequencedChatMessage[];
   readonly compacted: boolean;
   readonly summaryText?: string;
   /** H-01：被压缩早期事件的首尾序号（用于 Format v4 surfaceOp.replace 与精准跳过） */
@@ -116,7 +118,7 @@ export async function compactHistoryIfNeeded(deps: {
   const allMessages = deps.sequencedHistory.map((item) => item.message);
 
   if (deps.sequencedHistory.length <= keepRecent || estimateMessagesTokens(allMessages) <= maxTokens) {
-    return { messages: allMessages, compacted: false };
+    return { messages: allMessages, retainedItems: deps.sequencedHistory, compacted: false };
   }
 
   const splitIdx = deps.sequencedHistory.length - keepRecent;
@@ -124,13 +126,19 @@ export async function compactHistoryIfNeeded(deps: {
   const recentItems = deps.sequencedHistory.slice(splitIdx);
   // 若待压缩区仅含既有摘要而无新增历史消息，跳过无意义重压缩，避免重复消耗摘要 Token
   if (olderItems.every((item) => item.isSummary)) {
-    return { messages: allMessages, compacted: false };
+    return { messages: allMessages, retainedItems: deps.sequencedHistory, compacted: false };
   }
   const startSeq = Math.min(...olderItems.map((item) => item.seq));
   const coveredUntilSeq = Math.max(...olderItems.map((item) => item.seq));
 
   const olderTranscript = olderItems
-    .map((item) => `${item.message.role}: ${typeof item.message.content === 'string' ? item.message.content : '[多模态消息]'}`)
+    .map((item) => {
+      if (typeof item.message.content === 'string') {
+        return `${item.message.role}: ${item.message.content}`;
+      }
+      const parts = item.message.content.map((p) => (p.type === 'text' ? p.text : '[附件]'));
+      return `${item.message.role}: ${parts.join(' ').trim() || '[多模态消息]'}`;
+    })
     .join('\n')
     .slice(0, 12_000);
 
@@ -163,6 +171,7 @@ export async function compactHistoryIfNeeded(deps: {
       { role: 'assistant', content: `[历史对话压缩摘要]\n${summaryText}` },
       ...recentItems.map((item) => item.message),
     ],
+    retainedItems: recentItems,
     compacted: true,
     summaryText,
     startSeq,

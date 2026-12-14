@@ -28,6 +28,8 @@ export * from './adapters/model-recovery.adapter.js';
 export * from './adapters/pg-durable-store.adapter.js';
 export * from './adapters/dual-channel-output.js';
 export * from './adapters/read-attachment.tool.js';
+export * from './adapters/media-duration-probe.js';
+export * from './adapters/input-materializer.js';
 export * from './adapters/builtin-tools.js';
 export * from './adapters/tenant-profile.adapter.js';
 export * from './adapters/async-title.js';

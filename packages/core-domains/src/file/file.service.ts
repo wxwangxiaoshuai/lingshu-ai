@@ -5,6 +5,8 @@ import {
   CosPaths,
   hasPermission,
   IdFactory,
+  inferModalityFromMime,
+  normalizeMimeType,
   type FileId,
   type Logger,
   type TenantContext,
@@ -31,14 +33,30 @@ const MIME_TO_DEFAULT_EXT: Record<string, string> = {
   'text/markdown': 'md',
   'text/plain': 'txt',
   'video/mp4': 'mp4',
+  'video/quicktime': 'mov',
   'video/webm': 'webm',
   'audio/mpeg': 'mp3',
   'audio/wav': 'wav',
+  'audio/mp4': 'm4a',
+  'audio/x-m4a': 'm4a',
   'audio/ogg': 'ogg',
+  'audio/webm': 'webm',
   'audio/opus': 'opus',
   'audio/flac': 'flac',
   'audio/pcm': 'pcm',
 };
+
+function resolveEffectiveMaxSizeBytes(
+  policy: {
+    readonly maxSizeBytes: number;
+    readonly maxSizeBytesByModality?: Readonly<Partial<Record<string, number>>>;
+  },
+  normalizedMime: string,
+): number {
+  const modality = inferModalityFromMime(normalizedMime);
+  const modalityLimit = modality ? policy.maxSizeBytesByModality?.[modality] : undefined;
+  return modalityLimit !== undefined ? Math.min(policy.maxSizeBytes, modalityLimit) : policy.maxSizeBytes;
+}
 
 function extractSafeExt(fileName: string, mimeType: string): string {
   const dotIdx = fileName.lastIndexOf('.');
@@ -160,7 +178,7 @@ export function createFileService(deps: {
         assertPermission({ role: ctx.role }, policy.requiredPermission);
       }
 
-      const normalizedMime = input.mimeType.trim().toLowerCase();
+      const normalizedMime = normalizeMimeType(input.mimeType);
       if (!policy.allowedMimeTypes.includes(normalizedMime)) {
         throw AppError.of({
           code: 'FILE_POLICY_VIOLATION',
@@ -168,11 +186,16 @@ export function createFileService(deps: {
           message: `不支持的文件类型：${normalizedMime}`,
         });
       }
-      if (!Number.isInteger(input.declaredSizeBytes) || input.declaredSizeBytes <= 0 || input.declaredSizeBytes > policy.maxSizeBytes) {
+      const effectiveMaxSizeBytes = resolveEffectiveMaxSizeBytes(policy, normalizedMime);
+      if (
+        !Number.isInteger(input.declaredSizeBytes) ||
+        input.declaredSizeBytes <= 0 ||
+        input.declaredSizeBytes > effectiveMaxSizeBytes
+      ) {
         throw AppError.of({
           code: 'FILE_POLICY_VIOLATION',
           httpStatus: 422,
-          message: `文件大小超出限制（上限 ${Math.round(policy.maxSizeBytes / (1024 * 1024))} MB）`,
+          message: `文件大小超出限制（上限 ${Math.round(effectiveMaxSizeBytes / (1024 * 1024))} MB）`,
         });
       }
 
@@ -339,8 +362,9 @@ export function createFileService(deps: {
           message: '云端未检测到已上传文件，请重新上传',
         });
       }
-      const actualMime = (head.contentType ?? record.declaredMimeType).toLowerCase();
-      if (head.contentLength > policy.maxSizeBytes || !policy.allowedMimeTypes.includes(actualMime)) {
+      const actualMime = normalizeMimeType(head.contentType ?? record.declaredMimeType);
+      const effectiveMaxSizeBytes = resolveEffectiveMaxSizeBytes(policy, actualMime);
+      if (head.contentLength > effectiveMaxSizeBytes || !policy.allowedMimeTypes.includes(actualMime)) {
         throw AppError.of({
           code: 'FILE_UPLOAD_VERIFY_FAILED',
           httpStatus: 422,

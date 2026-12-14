@@ -1,16 +1,18 @@
 import { eq, inArray, isNull, sql } from 'drizzle-orm';
-import type {
-  AgentTurnId,
-  AgentTurnStatus,
-  FileId,
-  PendingSteerItem,
-  TenantId,
-  TurnInputSegment,
-  UserId,
+import {
+  AppError,
+  type AgentThreadId,
+  type AgentTurnId,
+  type AgentTurnStatus,
+  type FileId,
+  type PendingSteerItem,
+  type TenantId,
+  type TurnInputSegment,
+  type UserId,
 } from '@lingshu/shared';
 import type { TenantTx } from '../client.js';
 import { createTenantScope } from '../tenant-scope.js';
-import { agentLedgerEntries, agentTurns, type AgentTurnRow } from '../schema/agent-durable.js';
+import { agentLedgerEntries, agentThreads, agentTurns, type AgentTurnRow } from '../schema/agent-durable.js';
 
 export interface TurnControlSnapshot {
   readonly cancelRequested: boolean;
@@ -329,5 +331,45 @@ export const agentTurnControlOps = {
       )
       .returning({ id: agentTurns.id });
     return rows.length === 1;
+  },
+
+  /** 失败 Turn 原位重置为 QUEUED（清空失败态与毒丸计数，并同步维护 agent_threads.activeTurnId） */
+  async resetFailedTurnToQueued(
+    tx: TenantTx,
+    tenantId: TenantId,
+    input: { readonly turnId: AgentTurnId; readonly threadId: AgentThreadId; readonly now: Date },
+  ): Promise<void> {
+    const scope = createTenantScope(tx, tenantId);
+    const [updated] = await scope
+      .update(
+        agentTurns,
+        {
+          status: 'QUEUED',
+          errorCode: null,
+          finishedAt: null,
+          leaseOwner: null,
+          leaseExpiresAt: null,
+          retryCount: 0,
+          scheduledAt: input.now,
+          updatedAt: input.now,
+        },
+        eq(agentTurns.id, input.turnId),
+        eq(agentTurns.status, 'FAILED'),
+      )
+      .returning({ id: agentTurns.id });
+    if (!updated) {
+      throw AppError.of({
+        code: 'TURN_NOT_RETRYABLE',
+        httpStatus: 409,
+        message: '该轮次状态已变化，无法重试',
+      });
+    }
+
+    await scope.update(
+      agentThreads,
+      { activeTurnId: input.turnId, updatedAt: input.now },
+      eq(agentThreads.id, input.threadId),
+      isNull(agentThreads.activeTurnId),
+    );
   },
 };

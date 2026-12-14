@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { Check } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { Check, ChevronDown, ChevronRight } from 'lucide-react';
 
 /** 轻表格容器：无竖向边框、仅保留水平极轻分割线、表头浅灰 12px、48px 行高与柔和悬停态 */
 export function LightTable({ label, children }: { label: string; children: ReactNode }) {
@@ -19,11 +19,20 @@ export function A2UISurface({ children }: { children: ReactNode }) {
   return <div className="space-y-3 rounded-lg border border-surface/80 bg-surface p-5 shadow-xs">{children}</div>;
 }
 
+export interface StepRailDetailItem {
+  readonly id: string;
+  readonly label: string;
+  readonly status: 'running' | 'done' | 'failed';
+  readonly summary?: string;
+}
+
 export type StepRailItem = {
   id: string;
   label: string;
   detail?: string;
   status: 'pending' | 'current' | 'complete' | 'blocked';
+  /** 多附件聚合步骤明细（>1 项时支持折叠展开，防止步骤轨刷屏） */
+  details?: readonly StepRailDetailItem[];
 };
 
 const stepLabels = {
@@ -60,6 +69,79 @@ const H_LABEL_CLS: Record<StepRailItem['status'], string> = {
   complete: 'font-medium text-content',
   blocked: 'font-semibold text-danger',
 };
+
+const DETAIL_DOT_CLS: Record<StepRailDetailItem['status'], string> = {
+  running: 'bg-brand motion-safe:animate-pulse',
+  done: 'bg-success',
+  failed: 'bg-danger',
+};
+
+function VerticalStepItem({ step }: { readonly step: StepRailItem }) {
+  const [expanded, setExpanded] = useState(false);
+  const details = step.details ?? [];
+  const hasMultiDetails = details.length > 1;
+  const singleDetail = details.length === 1 ? details[0] : undefined;
+
+  return (
+    <li aria-current={step.status === 'current' ? 'step' : undefined} className="relative text-label">
+      <span
+        aria-hidden="true"
+        className={`absolute top-1.5 -left-[21px] size-2 rounded-full ${STEP_DOT_CLS[step.status]} ${
+          step.status === 'current' ? 'motion-safe:animate-pulse' : ''
+        }`}
+      />
+      <div className="flex flex-wrap items-center gap-2">
+        <span
+          className={
+            step.status === 'pending'
+              ? 'font-medium text-content-muted'
+              : step.status === 'current'
+                ? 'font-semibold text-content'
+                : 'font-medium text-content'
+          }
+        >
+          {step.label}
+        </span>
+        <span className={`text-caption ${STEP_STATUS_CLS[step.status]}`}>{stepLabels[step.status]}</span>
+        {hasMultiDetails ? (
+          <button
+            type="button"
+            aria-expanded={expanded}
+            onClick={() => setExpanded((open) => !open)}
+            className="inline-flex items-center gap-0.5 rounded-sm px-1 py-0.5 text-caption text-brand hover:bg-brand-subtle focus-visible:outline-2 focus-visible:outline-focus"
+          >
+            {expanded ? (
+              <ChevronDown className="size-3" aria-hidden="true" />
+            ) : (
+              <ChevronRight className="size-3" aria-hidden="true" />
+            )}
+            <span>{expanded ? '收起明细' : `查看 ${details.length} 项`}</span>
+          </button>
+        ) : null}
+      </div>
+      {step.detail ? <p className="mt-0.5 text-caption text-content-muted">{step.detail}</p> : null}
+      {singleDetail && !step.detail ? (
+        <p className="mt-0.5 text-caption text-content-muted">
+          {singleDetail.summary ?? singleDetail.label}
+        </p>
+      ) : null}
+      {hasMultiDetails && expanded ? (
+        <ul className="mt-1.5 space-y-1 border-l border-hairline pl-3">
+          {details.map((item) => (
+            <li key={item.id} className="flex items-center gap-2 text-caption text-content-muted">
+              <span
+                aria-hidden="true"
+                className={`size-1.5 shrink-0 rounded-full ${DETAIL_DOT_CLS[item.status]}`}
+              />
+              <span className="truncate font-medium text-content">{item.label}</span>
+              {item.summary ? <span className="truncate">{item.summary}</span> : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </li>
+  );
+}
 
 export function StepRail({
   label,
@@ -101,29 +183,7 @@ export function StepRail({
   return (
     <ol aria-label={label} className="ml-1.5 space-y-3 border-l border-hairline pl-4">
       {steps.map((step) => (
-        <li key={step.id} aria-current={step.status === 'current' ? 'step' : undefined} className="relative text-label">
-          <span
-            aria-hidden="true"
-            className={`absolute top-1.5 -left-[21px] size-2 rounded-full ${STEP_DOT_CLS[step.status]} ${
-              step.status === 'current' ? 'motion-safe:animate-pulse' : ''
-            }`}
-          />
-          <div className="flex flex-wrap items-center gap-2">
-            <span
-              className={
-                step.status === 'pending'
-                  ? 'font-medium text-content-muted'
-                  : step.status === 'current'
-                    ? 'font-semibold text-content'
-                    : 'font-medium text-content'
-              }
-            >
-              {step.label}
-            </span>
-            <span className={`text-caption ${STEP_STATUS_CLS[step.status]}`}>{stepLabels[step.status]}</span>
-          </div>
-          {step.detail && <p className="mt-0.5 text-caption text-content-muted">{step.detail}</p>}
-        </li>
+        <VerticalStepItem key={step.id} step={step} />
       ))}
     </ol>
   );

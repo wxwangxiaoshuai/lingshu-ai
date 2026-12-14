@@ -3,6 +3,7 @@ import {
   AppError,
   IdFactory,
   PLATFORM_TENANT_ID,
+  type AgentTraceLink,
   type ImageGenModelConfig,
   type ModelAsyncCapabilityFamily,
   type ModelAsyncJobId,
@@ -64,6 +65,7 @@ export interface SubmitAsyncJobInput {
   readonly capabilityFamily: ModelAsyncCapabilityFamily;
   readonly requiredCapability: 'image_gen' | 'image_edit' | 'video_gen' | 'asr' | 'tts';
   readonly billingContext?: SubCallBillingContext;
+  readonly agentTrace?: AgentTraceLink;
   readonly bizType?: string;
   readonly bizRefId?: string;
   readonly retriedFromJobId?: ModelAsyncJobId;
@@ -132,7 +134,9 @@ export async function submitAsyncModelJob(
         bizRefId: input.bizRefId ?? null,
         retriedFromJobId: input.retriedFromJobId ?? null,
         expiresAt: new Date(Date.now() + maxLifetimeSec * 1000),
-        inputSummaryJson: input.redactedInputSummary,
+        inputSummaryJson: input.agentTrace
+          ? { ...input.redactedInputSummary, agentTrace: input.agentTrace }
+          : input.redactedInputSummary,
         workerPayloadJson: input.deferredWorkerPayload ?? null,
       }),
     );

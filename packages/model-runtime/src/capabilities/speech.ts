@@ -163,6 +163,7 @@ export function createSpeechCapability(
         preferRealtimePoolForSync: true,
         redactedRequestSummary: { mimeType, bytes: audioBuffer.byteLength, estimatedSeconds },
         billingContext: req.billingContext,
+        agentTrace: req.agentTrace,
         signal: req.signal,
         estimateForMode(_mode) {
           return { usage: { mode: 'FLAT_UNIT', quantity: estimatedSeconds }, rateLimitEstimatedTokens: 64 };
@@ -219,6 +220,7 @@ export function createSpeechCapability(
         capabilityFamily: 'speech.asr',
         requiredCapability: 'asr',
         billingContext: req.billingContext,
+        agentTrace: req.agentTrace,
         bizType: req.bizType,
         bizRefId: req.bizRefId,
         retriedFromJobId,
@@ -271,6 +273,7 @@ export function createSpeechCapability(
         preferRealtimePoolForSync: true,
         redactedRequestSummary: { chars: req.text.length, voiceId: req.voiceId, format, speed },
         billingContext: req.billingContext,
+        agentTrace: req.agentTrace,
         signal: req.signal,
         estimateForMode(_mode, candidate) {
           const cfg = candidate.configJson as TtsModelConfig;
@@ -358,6 +361,7 @@ export function createSpeechCapability(
         capabilityFamily: 'speech.tts',
         requiredCapability: 'tts',
         billingContext: req.billingContext,
+        agentTrace: req.agentTrace,
         bizType: req.bizType,
         bizRefId: req.bizRefId,
         retriedFromJobId,

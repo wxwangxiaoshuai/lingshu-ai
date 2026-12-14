@@ -37,7 +37,14 @@ export function applySnapshotReset(
   };
 }
 
-/** 应用 message.committed：替换同文本乐观用户消息或按 seq 幂等追加 */
+function sameFileIdSet(a?: readonly string[], b?: readonly string[]): boolean {
+  const listA = [...(a ?? [])].sort();
+  const listB = [...(b ?? [])].sort();
+  if (listA.length !== listB.length) return false;
+  return listA.every((id, i) => id === listB[i]);
+}
+
+/** 应用 message.committed：替换同文本与附件集合的乐观用户消息或按 seq 幂等追加（防纯附件消息去重碰撞） */
 export function applyCommittedMessage(
   prev: AgentSessionDetailDto,
   msg: ProjectedSessionMessage,
@@ -48,7 +55,11 @@ export function applyCommittedMessage(
   const nextMessages = [...prev.messages];
   if (msg.role === 'user') {
     const optIdx = nextMessages.findIndex(
-      (m) => m.role === 'user' && m.seq > 1_000_000_000_000 && m.content === msg.content,
+      (m) =>
+        m.role === 'user' &&
+        m.seq > 1_000_000_000_000 &&
+        m.content === msg.content &&
+        sameFileIdSet(m.fileIds, msg.fileIds),
     );
     if (optIdx >= 0) {
       nextMessages[optIdx] = msg;

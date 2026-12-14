@@ -1,4 +1,13 @@
-import type { AgentSessionVisibility, StoreId, TenantAgentMemoryScope } from '@lingshu/shared';
+import {
+  CHAT_ATTACHMENT_MODALITY_DEFAULTS,
+  MODALITY_DISPLAY_LABELS,
+  validateAttachmentAgainstCapabilities,
+  type AgentCapabilitiesDto,
+  type AgentSessionVisibility,
+  type ModalityKey,
+  type StoreId,
+  type TenantAgentMemoryScope,
+} from '@lingshu/shared';
 import type { IntentStarterItem } from '@lingshu/ui';
 import type { MerchantRole } from '../../session/merchant-session';
 
@@ -68,38 +77,101 @@ export function shouldResetWorkbenchOnStoreSwitch(
   return activeSessionStoreId !== nextStoreId;
 }
 
-const IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
-const DOC_MIMES = new Set([
-  'application/pdf',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  'text/csv',
-  'text/markdown',
-  'text/plain',
-]);
-const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
-const MAX_DOC_BYTES = 20 * 1024 * 1024;
-export const MAX_CHAT_ATTACHMENTS = 10;
+export const MAX_CHAT_ATTACHMENTS = CHAT_ATTACHMENT_MODALITY_DEFAULTS.maxAttachmentsPerMessage;
 
-/** 前端多模态附件即时校验（不消耗预签名请求） */
+const FALLBACK_CAPABILITIES: Pick<AgentCapabilitiesDto, 'modalities'> = {
+  modalities: {
+    image: {
+      status: 'NATIVE',
+      allowedMimeTypes: CHAT_ATTACHMENT_MODALITY_DEFAULTS.image.allowedMimeTypes,
+      maxSizeBytes: CHAT_ATTACHMENT_MODALITY_DEFAULTS.image.maxSizeBytes,
+    },
+    audio: { status: 'OFF', allowedMimeTypes: [], maxSizeBytes: 0 },
+    video: { status: 'OFF', allowedMimeTypes: [], maxSizeBytes: 0 },
+    document: {
+      status: 'BRIDGE',
+      allowedMimeTypes: CHAT_ATTACHMENT_MODALITY_DEFAULTS.document.allowedMimeTypes,
+      maxSizeBytes: CHAT_ATTACHMENT_MODALITY_DEFAULTS.document.maxSizeBytes,
+    },
+  },
+};
+
+/** 前端多模态附件即时校验（严格依据最新能力契约，不消耗预签名请求） */
 export function validateChatAttachmentFile(
   file: Pick<File, 'name' | 'type' | 'size'>,
   currentCount: number,
+  capabilities?: AgentCapabilitiesDto | null,
+  durationSeconds?: number,
 ): { readonly ok: true } | { readonly ok: false; readonly reason: string } {
-  if (currentCount >= MAX_CHAT_ATTACHMENTS) {
-    return { ok: false, reason: `单条消息最多上传 ${MAX_CHAT_ATTACHMENTS} 个附件` };
+  const maxCount = capabilities?.maxAttachmentsPerMessage ?? MAX_CHAT_ATTACHMENTS;
+  if (currentCount >= maxCount) {
+    return { ok: false, reason: `单条消息最多上传 ${maxCount} 个附件` };
   }
-  if (IMAGE_MIMES.has(file.type)) {
-    return file.size <= MAX_IMAGE_BYTES
-      ? { ok: true }
-      : { ok: false, reason: `图片「${file.name}」超过 10MB 限制` };
+  const verdict = validateAttachmentAgainstCapabilities(
+    {
+      fileName: file.name,
+      mimeType: file.type,
+      sizeBytes: file.size,
+      durationSeconds,
+    },
+    capabilities ?? FALLBACK_CAPABILITIES,
+  );
+  return verdict.ok ? { ok: true } : { ok: false, reason: verdict.reason };
+}
+
+/** 本地音视频元数据时长预检（不上传即拦截超限文件，3s 超时自动放弃不阻塞） */
+export function probeBrowserMediaDuration(file: File): Promise<number | undefined> {
+  if (!file.type.startsWith('audio/') && !file.type.startsWith('video/')) {
+    return Promise.resolve(undefined);
   }
-  if (DOC_MIMES.has(file.type)) {
-    return file.size <= MAX_DOC_BYTES
-      ? { ok: true }
-      : { ok: false, reason: `文档「${file.name}」超过 20MB 限制` };
+  if (typeof document === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+    return Promise.resolve(undefined);
   }
-  return { ok: false, reason: `不支持的文件格式「${file.name}」，仅支持图片与常见办公文档` };
+  return new Promise((resolve) => {
+    const el = document.createElement(file.type.startsWith('video/') ? 'video' : 'audio');
+    const url = URL.createObjectURL(file);
+    let settled = false;
+    const finish = (val: number | undefined) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      URL.revokeObjectURL(url);
+      el.removeAttribute('src');
+      resolve(val);
+    };
+    const timer = setTimeout(() => finish(undefined), 3000);
+    el.preload = 'metadata';
+    el.onloadedmetadata = () => {
+      const dur = Number.isFinite(el.duration) && el.duration > 0 ? Math.ceil(el.duration) : undefined;
+      finish(dur);
+    };
+    el.onerror = () => finish(undefined);
+    el.src = url;
+  });
+}
+
+/** 汇总当前数字员工支持的附件类型与降级提示（用于附件按钮 Tooltip） */
+export function buildAttachmentCapabilitiesSummary(capabilities: AgentCapabilitiesDto | null): string {
+  if (!capabilities) return '上传图片或文档附件';
+  const supported: string[] = [];
+  const degraded: string[] = [];
+  for (const mod of ['image', 'audio', 'video', 'document'] as const satisfies readonly ModalityKey[]) {
+    const rule = capabilities.modalities[mod];
+    const label = MODALITY_DISPLAY_LABELS[mod];
+    if (rule.status === 'NATIVE' || rule.status === 'BRIDGE') {
+      const mb = Math.round(rule.maxSizeBytes / (1024 * 1024));
+      const dur = rule.maxDurationSeconds ? `/${Math.ceil(rule.maxDurationSeconds / 60)}分钟` : '';
+      supported.push(`${label}（≤${mb}MB${dur}）`);
+    } else if (rule.status === 'DEGRADED') {
+      degraded.push(`${label}暂时繁忙`);
+    }
+  }
+  if (supported.length === 0) {
+    return degraded.length > 0 ? degraded.join('，') : '当前数字员工暂不支持上传附件';
+  }
+  return degraded.length > 0
+    ? `支持：${supported.join('、')}；${degraded.join('、')}`
+    : `支持：${supported.join('、')}`;
 }
 
 /** 估算已启用偏好记忆的注入 Token 占用（中文 ≈ 1.5 Token，英文/数字 ≈ 0.25 Token） */

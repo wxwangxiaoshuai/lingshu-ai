@@ -17,6 +17,7 @@ export interface FileStore {
   runInTenantTx<T>(tenantId: TenantId, fn: (tx: TenantTx) => Promise<T>): Promise<T>;
   runInPlatformTx<T>(fn: (tx: PlatformTx) => Promise<T>): Promise<T>;
   findById(tx: TenantTx, tenantId: TenantId, fileId: FileId): Promise<StorageFileRow | null>;
+  findConfirmedByIds?(tx: TenantTx, tenantId: TenantId, fileIds: readonly FileId[]): Promise<StorageFileRow[]>;
   findByIdPlatform(tx: PlatformTx, fileId: FileId): Promise<StorageFileRow | null>;
   findByIdempotencyKey(tx: TenantTx, tenantId: TenantId, idempotencyKey: string): Promise<StorageFileRow | null>;
   countActivePendingByTenant(tx: TenantTx, tenantId: TenantId, now: Date): Promise<number>;
@@ -50,6 +51,7 @@ export function createPgFileStore(db: LingShuDb): FileStore {
     runInTenantTx: (tenantId, fn) => withTenantTransaction(db, tenantId, fn),
     runInPlatformTx: (fn) => withPlatformAdminTransaction(db, fn),
     findById: (tx, tenantId, fileId) => fileRepository.findById(tx, tenantId, fileId),
+    findConfirmedByIds: (tx, tenantId, fileIds) => fileRepository.findConfirmedByIds(tx, tenantId, fileIds),
     findByIdPlatform: (tx, fileId) => fileRepository.findByIdPlatform(tx, fileId),
     findByIdempotencyKey: (tx, tenantId, idempotencyKey) =>
       fileRepository.findByIdempotencyKey(tx, tenantId, idempotencyKey),

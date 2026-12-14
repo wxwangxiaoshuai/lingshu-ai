@@ -1,4 +1,4 @@
-import { ArrowUp, Paperclip, Plug, Sparkles, Square, UploadCloud, X } from 'lucide-react';
+import { ArrowUp, Paperclip, Pause, Play, Plug, Sparkles, Square, UploadCloud, X } from 'lucide-react';
 import {
   useEffect,
   useImperativeHandle,
@@ -17,6 +17,14 @@ export interface AiChatComposerCapsule {
   readonly id: string;
   readonly label: string;
   readonly kind: 'skill' | 'file' | 'connector';
+  /** 语义色调：danger 用于降级/策略变更后的不兼容附件标红防呆 */
+  readonly tone?: 'default' | 'danger';
+  /** 次级标注（如音频时长 00:24 或文件大小） */
+  readonly subtitle?: string;
+  /** 提示文案（如不兼容原因） */
+  readonly hint?: string;
+  /** 本地录音试听地址（存在时展示播放/暂停微控件） */
+  readonly audioPreviewUrl?: string;
   readonly onRemove: () => void;
 }
 
@@ -35,6 +43,10 @@ export interface AiChatComposerProps {
   readonly sending?: boolean;
   readonly disabled?: boolean;
   readonly sendDisabled?: boolean;
+  /** 允许纯附件无文本直发（BR-12） */
+  readonly allowEmptyTextSend?: boolean;
+  /** 原位录音控制条（存在时替代输入区与底部工具栏并锁定 Enter） */
+  readonly recorderBar?: ReactNode;
   readonly sendLabel?: string;
   readonly stopLabel?: string;
   readonly capsules?: readonly AiChatComposerCapsule[];
@@ -70,6 +82,8 @@ export function AiChatComposer({
   sending = false,
   disabled = false,
   sendDisabled = false,
+  allowEmptyTextSend = false,
+  recorderBar,
   sendLabel = '发送',
   stopLabel = '停止生成',
   capsules,
@@ -84,7 +98,31 @@ export function AiChatComposer({
   className,
 }: AiChatComposerProps) {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [playingCapsuleId, setPlayingCapsuleId] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      audioRef.current?.pause();
+      audioRef.current = null;
+    };
+  }, []);
+
+  function toggleAudioPreview(capId: string, url: string) {
+    if (playingCapsuleId === capId) {
+      audioRef.current?.pause();
+      setPlayingCapsuleId(null);
+      return;
+    }
+    audioRef.current?.pause();
+    const audio = new Audio(url);
+    audio.onended = () => setPlayingCapsuleId(null);
+    audio.onerror = () => setPlayingCapsuleId(null);
+    audioRef.current = audio;
+    setPlayingCapsuleId(capId);
+    void audio.play().catch(() => setPlayingCapsuleId(null));
+  }
 
   useImperativeHandle(composerRef, () => ({
     focus: () => textareaRef.current?.focus(),
@@ -100,7 +138,7 @@ export function AiChatComposer({
   }, [value]);
 
   const blocked = disabled || sending || sendDisabled;
-  const hasDraft = value.trim().length > 0;
+  const hasDraft = value.trim().length > 0 || allowEmptyTextSend;
 
   function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     // 中文等输入法组字阶段禁止触发回车发送或斜杠菜单确认
@@ -172,18 +210,39 @@ export function AiChatComposer({
           {capsules.map((cap) => {
             const meta = CAPSULE_META[cap.kind];
             const CapIcon = meta.icon;
+            const isDanger = cap.tone === 'danger';
+            const isPlaying = playingCapsuleId === cap.id;
             return (
               <span
                 key={cap.id}
+                title={cap.hint ?? cap.label}
                 className={cn(
                   'inline-flex items-center gap-1 rounded-full border py-0.5 pl-2 pr-1 text-label font-medium',
-                  meta.style,
+                  isDanger ? 'border-danger/60 bg-danger-subtle text-danger' : meta.style,
                 )}
               >
-                <CapIcon className="h-3 w-3 shrink-0" aria-hidden="true" />
-                <span className="max-w-44 truncate" title={cap.label}>
-                  {cap.label}
-                </span>
+                {cap.audioPreviewUrl ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label={isPlaying ? `暂停试听 ${cap.label}` : `试听 ${cap.label}`}
+                    onClick={() => toggleAudioPreview(cap.id, cap.audioPreviewUrl!)}
+                    className="size-4 rounded-full p-0"
+                  >
+                    {isPlaying ? (
+                      <Pause className="h-3 w-3" aria-hidden="true" />
+                    ) : (
+                      <Play className="h-3 w-3" aria-hidden="true" />
+                    )}
+                  </Button>
+                ) : (
+                  <CapIcon className="h-3 w-3 shrink-0" aria-hidden="true" />
+                )}
+                <span className="max-w-44 truncate">{cap.label}</span>
+                {cap.subtitle ? (
+                  <span className="num text-caption opacity-80">{cap.subtitle}</span>
+                ) : null}
                 <Button
                   type="button"
                   variant="ghost"
@@ -200,62 +259,68 @@ export function AiChatComposer({
         </div>
       ) : null}
 
-      <textarea
-        ref={textareaRef}
-        rows={2}
-        aria-label={ariaLabel}
-        disabled={disabled}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        onKeyDown={handleKeyDown}
-        onPaste={handlePaste}
-        placeholder={placeholder}
-        className="workbench-composer-input block w-full resize-none border-0 bg-transparent text-content focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
-      />
+      {recorderBar ? (
+        recorderBar
+      ) : (
+        <>
+          <textarea
+            ref={textareaRef}
+            rows={2}
+            aria-label={ariaLabel}
+            disabled={disabled}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            onKeyDown={handleKeyDown}
+            onPaste={handlePaste}
+            placeholder={placeholder}
+            className="workbench-composer-input block w-full resize-none border-0 bg-transparent text-content focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+          />
 
-      <div className="flex items-center gap-2">
-        <div className="workbench-composer-tools flex min-w-0 flex-wrap items-center">
-          {leadingTools}
-        </div>
+          <div className="flex items-center gap-2">
+            <div className="workbench-composer-tools flex min-w-0 flex-wrap items-center">
+              {leadingTools}
+            </div>
 
-        <div className="ml-auto flex shrink-0 items-center gap-2.5">
-          {shortcutHint && !isStreaming ? (
-            <span className="hidden select-none text-label text-content-subtle/75 sm:inline">{shortcutHint}</span>
-          ) : null}
+            <div className="ml-auto flex shrink-0 items-center gap-2.5">
+              {shortcutHint && !isStreaming ? (
+                <span className="hidden select-none text-label text-content-subtle/75 sm:inline">{shortcutHint}</span>
+              ) : null}
 
-          {isStreaming && onStop ? (
-            <Button
-              type="button"
-              variant="danger"
-              size="sm"
-              aria-label={stopLabel}
-              onClick={() => void onStop()}
-              className="rounded-full"
-            >
-              <Square className="h-3 w-3 fill-current" aria-hidden="true" />
-              {stopLabel}
-            </Button>
-          ) : (
-            <Button
-              type="button"
-              variant="primary"
-              size="icon"
-              aria-label={sending ? '发送中' : sendLabel}
-              disabled={blocked}
-              onClick={() => {
-                if (!hasDraft) {
-                  textareaRef.current?.focus();
-                  return;
-                }
-                void onSend();
-              }}
-              className="workbench-send"
-            >
-              <ArrowUp className="h-4 w-4" strokeWidth={2.25} aria-hidden="true" />
-            </Button>
-          )}
-        </div>
-      </div>
+              {isStreaming && onStop ? (
+                <Button
+                  type="button"
+                  variant="danger"
+                  size="sm"
+                  aria-label={stopLabel}
+                  onClick={() => void onStop()}
+                  className="rounded-full"
+                >
+                  <Square className="h-3 w-3 fill-current" aria-hidden="true" />
+                  {stopLabel}
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="icon"
+                  aria-label={sending ? '发送中' : sendLabel}
+                  disabled={blocked}
+                  onClick={() => {
+                    if (!hasDraft) {
+                      textareaRef.current?.focus();
+                      return;
+                    }
+                    void onSend();
+                  }}
+                  className="workbench-send"
+                >
+                  <ArrowUp className="h-4 w-4" strokeWidth={2.25} aria-hidden="true" />
+                </Button>
+              )}
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }

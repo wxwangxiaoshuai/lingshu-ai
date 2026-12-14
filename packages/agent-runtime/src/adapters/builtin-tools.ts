@@ -4,13 +4,14 @@ import type { FileQueryPort } from '@lingshu/core-domains/file';
 import type { KbSearchPort } from '@lingshu/kb';
 import type { ToolSpec } from '../core/types.js';
 import { createSkillLoadTool, type DbSkillCatalogAdapter } from './db-skill-catalog.js';
-import { createReadAttachmentTool } from './read-attachment.tool.js';
+import { createReadAttachmentTool, type ReadAttachmentParseCachePort } from './read-attachment.tool.js';
 
 /** 构造灵枢内置生产工具集：kb_search（含溯源）、compliance_check、compliance_rewrite、read_attachment、skill_load */
 export function createBuiltinAgentTools(deps: {
   readonly kbSearchPort?: KbSearchPort;
   readonly complianceGuard: ComplianceGuardService;
   readonly fileQueryPort?: FileQueryPort;
+  readonly fileParseCachePort?: ReadAttachmentParseCachePort;
   readonly skillCatalog?: DbSkillCatalogAdapter;
 }): ToolSpec[] {
   const tools: ToolSpec[] = [];
@@ -57,7 +58,7 @@ export function createBuiltinAgentTools(deps: {
   }
 
   if (deps.fileQueryPort) {
-    tools.push(createReadAttachmentTool(deps.fileQueryPort));
+    tools.push(createReadAttachmentTool(deps.fileQueryPort, deps.fileParseCachePort));
   }
 
   if (deps.skillCatalog) {

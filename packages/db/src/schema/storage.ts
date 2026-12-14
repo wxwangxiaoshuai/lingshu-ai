@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { bigint, index, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
+import { bigint, index, integer, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
 import type { StorageAccessLevel, StorageFileStatus, StorageProviderCode } from '@lingshu/shared';
 
 /**
@@ -62,5 +62,48 @@ export const storageFiles = pgTable(
     index('idx_storage_files_sweep_deleted')
       .on(t.status, t.purgedAt)
       .where(sql`${t.status} = 'DELETED' AND ${t.purgedAt} IS NULL`),
+  ],
+);
+
+/** 解析来源枚举 */
+export type FileParseSource = 'local_extract' | 'bridge_asr' | 'bridge_ocr' | 'bridge_vision';
+
+/**
+ * 文件多模态解析结果持久化缓存表（供 BRIDGE 桥接与本地超长文档提取跨会话复用，防重复扣费）
+ * 硬约束：严禁物理外键；启用 FORCE ROW LEVEL SECURITY；正文直存 PG TOAST（安全截断上限 2MB）
+ */
+export const storageFileParseCaches = pgTable(
+  'storage_file_parse_caches',
+  {
+    /** 主键：带前缀 fpc_ 的 ULID */
+    id: text('id').primaryKey(),
+    /** 所属租户 ID（逻辑外键，FORCE RLS 隔离键） */
+    tenantId: text('tenant_id').notNull(),
+    /** 关联文件 ID（storage_files.id，逻辑外键） */
+    fileId: text('file_id').notNull(),
+    /** 解析模态：image | audio | document */
+    modality: text('modality').notNull(),
+    /** 桥接策略版本指纹（本地提取固定为 local_v1，策略变更自动不命中） */
+    bridgeStrategyVersion: text('bridge_strategy_version').notNull(),
+    /** 解析来源：local_extract | bridge_asr | bridge_ocr | bridge_vision */
+    parseSource: text('parse_source').$type<FileParseSource>().notNull(),
+    /** 解析正文（直存 PG TOAST，安全截断上限 2MB） */
+    parsedText: text('parsed_text').notNull(),
+    /** 解析正文原文总字符数（超 2MB 截断时保留原值） */
+    charCount: integer('char_count').notNull(),
+    /** 音频实际时长（毫秒，可空） */
+    durationMs: integer('duration_ms'),
+    /** 文档总页数（可空） */
+    pageCount: integer('page_count'),
+    /** 前段摘要（<=600 字，供超长文档指针注入） */
+    summaryPreview: text('summary_preview').notNull(),
+    /** 创建时间（UTC） */
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    /** 更新时间（UTC） */
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('uq_file_parse_cache_tenant_file_ver').on(t.tenantId, t.fileId, t.bridgeStrategyVersion),
+    index('idx_file_parse_cache_tenant_file').on(t.tenantId, t.fileId),
   ],
 );

@@ -4,7 +4,9 @@ import {
   AgentCollabStage,
   AgentConversationCanvas,
   AgentMechaAvatar,
+  AudioRecorderBar,
   Button,
+  StepRail,
   SegmentedControl,
   Surface,
   Text,
@@ -191,6 +193,48 @@ export function AiTeamSection() {
             }
           />
         </div>
+      </Specimen>
+
+      <Specimen label="AudioRecorderBar（正常 / 警戒 / 上传）· StepRail 多附件展开" className="grid gap-4">
+        <div className="space-y-2">
+          <AudioRecorderBar
+            elapsedSeconds={18}
+            maxSeconds={300}
+            onCancel={() => toast.info('已取消录音')}
+            onAttach={() => toast.info('已挂入草稿附件')}
+            onSend={() => toast.info('已发送语音')}
+          />
+          <AudioRecorderBar
+            elapsedSeconds={293}
+            maxSeconds={300}
+            onCancel={() => toast.info('已取消录音')}
+            onAttach={() => toast.info('已挂入草稿附件')}
+            onSend={() => toast.info('已发送语音')}
+          />
+          <AudioRecorderBar
+            elapsedSeconds={42}
+            maxSeconds={300}
+            uploading
+            onCancel={() => undefined}
+            onAttach={() => undefined}
+            onSend={() => undefined}
+          />
+        </div>
+        <StepRail
+          label="多模态附件处理步骤轨"
+          steps={[
+            {
+              id: 'mat',
+              label: '附件解析与转写',
+              detail: '正在处理 2 个附件（1/2）',
+              status: 'current',
+              details: [
+                { id: 'f1', label: '客户语音.m4a', status: 'done', summary: '已完成 · 已复用历史识别结果（128 字）' },
+                { id: 'f2', label: '扫描合同.pdf', status: 'running', summary: '正在识别扫描文档...' },
+              ],
+            },
+          ]}
+        />
       </Specimen>
     </Section>
   );

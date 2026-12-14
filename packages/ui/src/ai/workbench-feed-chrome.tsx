@@ -6,13 +6,45 @@ import { AgentMechaAvatar } from './agent-mecha-avatar.js';
 
 const LONG_BUBBLE_CHARS = 160;
 
+export interface WorkbenchUserBubbleAttachment {
+  readonly id: string;
+  readonly name: string;
+  readonly isImage?: boolean;
+  readonly modality?: 'image' | 'audio' | 'video' | 'document' | null;
+  readonly sizeBytes?: number;
+  readonly durationSeconds?: number;
+  readonly expired?: boolean;
+}
+
 export interface WorkbenchUserBubbleProps {
   readonly content: string;
   readonly senderMark?: string;
   readonly skillTags?: readonly string[];
-  readonly attachments?: readonly { readonly id: string; readonly name: string; readonly isImage?: boolean }[];
+  readonly attachments?: readonly WorkbenchUserBubbleAttachment[];
   readonly onPreviewAttachment?: (id: string) => void;
   readonly onRefill?: (content: string) => void;
+}
+
+function formatAttachmentMeta(att: WorkbenchUserBubbleAttachment): string | null {
+  if (att.durationSeconds !== undefined && att.durationSeconds > 0) {
+    const mins = Math.floor(att.durationSeconds / 60);
+    const secs = Math.floor(att.durationSeconds % 60);
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+  if (att.sizeBytes !== undefined && att.sizeBytes > 0) {
+    if (att.sizeBytes >= 1024 * 1024) return `${(att.sizeBytes / (1024 * 1024)).toFixed(1)}MB`;
+    return `${Math.max(1, Math.round(att.sizeBytes / 1024))}KB`;
+  }
+  return null;
+}
+
+function getAttachmentBadge(att: WorkbenchUserBubbleAttachment): { readonly text: string; readonly cls: string } {
+  if (att.expired) return { text: '已失效', cls: 'bg-surface-subtle text-content-muted' };
+  const mod = att.modality ?? (att.isImage ? 'image' : 'document');
+  if (mod === 'image') return { text: '图', cls: 'bg-success-subtle text-success' };
+  if (mod === 'audio') return { text: '音', cls: 'bg-brand-subtle text-brand' };
+  if (mod === 'video') return { text: '视', cls: 'bg-warning-subtle text-warning' };
+  return { text: '文档', cls: 'bg-surface-subtle text-content-muted' };
 }
 
 /** 用户气泡：右对齐浅蓝渐变，外侧首字头像，悬停复制 / 填入重发 */
@@ -43,22 +75,30 @@ export function WorkbenchUserBubble({
             ))}
           </div>
         ) : null}
-        <p className={cn('whitespace-pre-wrap break-words', long && !expanded && 'line-clamp-4')}>{content}</p>
+        {content.trim().length > 0 ? (
+          <p className={cn('whitespace-pre-wrap break-words', long && !expanded && 'line-clamp-4')}>{content}</p>
+        ) : null}
         {attachments && attachments.length > 0 ? (
-          <div className="mt-2 flex flex-wrap justify-end gap-2">
-            {attachments.map((att) => (
-              <button
-                key={att.id}
-                type="button"
-                onClick={() => onPreviewAttachment?.(att.id)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-outline bg-surface px-2.5 py-1.5 text-label text-content hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-focus"
-              >
-                <span className="rounded-sm bg-success-subtle px-1 py-0.5 text-caption font-semibold text-success">
-                  {att.isImage ? '图' : '文件'}
-                </span>
-                <span className="max-w-40 truncate">{att.name}</span>
-              </button>
-            ))}
+          <div className={cn('flex flex-wrap justify-end gap-2', content.trim().length > 0 && 'mt-2')}>
+            {attachments.map((att) => {
+              const badge = getAttachmentBadge(att);
+              const metaText = formatAttachmentMeta(att);
+              return (
+                <button
+                  key={att.id}
+                  type="button"
+                  disabled={att.expired}
+                  onClick={() => onPreviewAttachment?.(att.id)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-outline bg-surface px-2.5 py-1.5 text-label text-content hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <span className={cn('rounded-sm px-1 py-0.5 text-caption font-semibold', badge.cls)}>
+                    {badge.text}
+                  </span>
+                  <span className="max-w-40 truncate">{att.name}</span>
+                  {metaText ? <span className="num text-caption text-content-subtle">{metaText}</span> : null}
+                </button>
+              );
+            })}
           </div>
         ) : null}
         {long ? (
@@ -105,6 +145,7 @@ export interface WorkbenchAssistantTurnProps {
   readonly copyText?: string;
   readonly failedMessage?: string | null;
   readonly onRetry?: () => void;
+  readonly retryLabel?: string;
   readonly statusHint?: string | null;
 }
 
@@ -117,6 +158,7 @@ export function WorkbenchAssistantTurn({
   copyText,
   failedMessage,
   onRetry,
+  retryLabel = '继续生成',
   statusHint,
 }: WorkbenchAssistantTurnProps) {
   const [copied, setCopied] = useState(false);
@@ -134,7 +176,7 @@ export function WorkbenchAssistantTurn({
           <span>{failedMessage}</span>
           {onRetry ? (
             <Button type="button" variant="ghost" size="sm" onClick={onRetry}>
-              继续生成
+              {retryLabel}
             </Button>
           ) : null}
         </div>

@@ -14,6 +14,7 @@ import type {
   FileId,
   HandoffPacket,
   HarnessRunPolicyInput,
+  MaterializeProgressItem,
   PermissionCode,
   ResolvedHarnessRunPolicy,
   SessionId,
@@ -28,7 +29,10 @@ import type { RunCancelReason, ToolGovernanceMetadata } from './hitl-types.js';
 
 export type CoreChatContentPart =
   | { readonly type: 'text'; readonly text: string }
-  | { readonly type: 'image'; readonly imageUrl: string; readonly mimeType?: string };
+  | { readonly type: 'image'; readonly imageUrl: string; readonly mimeType?: string }
+  | { readonly type: 'audio'; readonly data: string; readonly format: 'wav' | 'mp3' | 'm4a' | 'ogg' | 'webm' }
+  | { readonly type: 'video'; readonly videoUrl: string; readonly mimeType?: string }
+  | { readonly type: 'file'; readonly fileUrl: string; readonly mimeType: string; readonly fileName?: string };
 
 export interface CoreToolCall {
   readonly toolCallId: string;
@@ -138,6 +142,7 @@ export interface LlmStreamPort {
       readonly enableThinking?: boolean;
       readonly reasoningEffort?: 'high';
       readonly agentTrace?: AgentTraceLink;
+      readonly affinityKey?: string;
       readonly signal: AbortSignal;
     },
   ): AsyncIterable<LlmStreamChunk>;
@@ -168,6 +173,7 @@ export interface LingshuSessionEvent {
   readonly type:
     | 'user/message'
     | 'user/steer'
+    | 'attachment/materialized'
     | 'assistant/message'
     | 'tool/call'
     | 'tool/result'
@@ -224,7 +230,12 @@ export interface ArchiveStorePort {
 }
 
 export interface StreamSinkPort {
-  emitStepUpdate(payload: { readonly step: string; readonly status: 'running' | 'done'; readonly summary?: string }): Promise<void>;
+  emitStepUpdate(payload: {
+    readonly step: string;
+    readonly status: 'running' | 'done' | 'failed';
+    readonly summary?: string;
+    readonly details?: readonly MaterializeProgressItem[];
+  }): Promise<void>;
   emitThinking(delta: string): Promise<void>;
   emitText(delta: string): Promise<void>;
   emitA2ui(message: A2UIV1Message): Promise<void>;

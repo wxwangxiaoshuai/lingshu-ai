@@ -1,5 +1,6 @@
 import type { A2UIV1Message } from './a2ui.js';
 import type { AgentRunId, AgentTurnId } from './ids.js';
+import type { MaterializeProgressItem } from './multimodal-capabilities.js';
 import { AppError } from './errors.js';
 
 /** 事实轨 SSE 事件类型（必带 PG seq 作为 SSE id） */
@@ -37,7 +38,12 @@ export interface SessionLivePreviewFrame {
   readonly runId: AgentRunId;
   readonly data:
     | { readonly delta: string }
-    | { readonly step: string; readonly status: 'running' | 'done'; readonly summary?: string };
+    | {
+        readonly step: string;
+        readonly status: 'running' | 'done' | 'failed';
+        readonly summary?: string;
+        readonly details?: readonly MaterializeProgressItem[];
+      };
 }
 
 /** 事实轨已提交帧（带 PG seq，经网关按序输出） */

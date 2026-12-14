@@ -2,8 +2,11 @@ import {
   AGENT_KERNEL_INVARIANTS,
   AppError,
   resolveHarnessRunPolicy,
+  type EffectiveCapabilities,
   type Logger,
 } from '@lingshu/shared';
+import type { FileQueryPort } from '@lingshu/core-domains/file';
+import type { InputMaterializerPort } from '../adapters/input-materializer.js';
 import {
   createDefaultPresetResolverPort,
   createFallbackTenantProfilePort,
@@ -55,6 +58,9 @@ export interface AgentRuntimeEngineDeps {
   readonly toolPlane: CoreToolPlane;
   readonly outputPipelineFactory: OutputPipelineFactory;
   readonly attachmentResolver: AttachmentResolverPort;
+  readonly capabilityIntrospector?: (profileKey: string) => Promise<EffectiveCapabilities>;
+  readonly inputMaterializer?: InputMaterializerPort;
+  readonly fileQueryPort?: FileQueryPort;
   readonly coordination: RunCoordinationPort;
   readonly metricsRecorder: RunMetricsRecorderPort;
   readonly createStreamSink: (input: ExecuteAgentRunInput) => StreamSinkPort;
@@ -167,6 +173,7 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
         loadedEventCount: loaded.events.length,
         systemPromptExtras: [],
         modelProfileKey: preset.modelProfileKey ?? 'chat.default',
+        effectiveEnableThinking: policy.thinkingMode === 'DEEP',
         availableTools: deps.toolPlane.getToolDefinitions(effectiveAllowedTools),
         runToolSession: new Map(),
         loopMessages: [],
@@ -240,6 +247,9 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
         memorySlot,
         tenantProfile,
         attachmentResolver: deps.attachmentResolver,
+        capabilityIntrospector: deps.capabilityIntrospector,
+        inputMaterializer: deps.inputMaterializer,
+        fileQueryPort: deps.fileQueryPort,
         guard,
         counters,
         durableCtx,
@@ -461,14 +471,26 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
         'Agent Run 执行发生未预期异常',
       );
       const appErr = err instanceof AppError ? err : AppError.internal(err);
+      const isMaterializeBusinessErr =
+        appErr.code === 'MEDIA_DURATION_EXCEEDED' ||
+        appErr.code === 'ATTACHMENT_MATERIALIZE_FAILED' ||
+        appErr.code === 'MODEL_CAPABILITY_MISMATCH' ||
+        appErr.code === 'BILLING_INSUFFICIENT_CREDITS' ||
+        appErr.code === 'CREDIT_ACCOUNT_FROZEN';
+      const failedReason =
+        appErr.code === 'MODEL_ABORTED'
+          ? 'USER_ABORTED'
+          : isMaterializeBusinessErr
+            ? 'MODEL_ERROR'
+            : 'INTERNAL_ERROR';
       await persistRunMetrics({
         metricsRecorder: deps.metricsRecorder,
         input,
         counters,
         guard,
         startedAtMs,
-        status: 'FAILED',
-        turnEndReason: 'INTERNAL_ERROR',
+        status: failedReason === 'USER_ABORTED' ? 'ABORTED' : 'FAILED',
+        turnEndReason: failedReason,
         abortTiming: null,
         errorCode: appErr.code,
         forceAllWasted: true,
@@ -478,8 +500,8 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
       return {
         runId: input.runId,
         sessionId: input.sessionId,
-        status: 'FAILED',
-        turnEndReason: 'INTERNAL_ERROR',
+        status: failedReason === 'USER_ABORTED' ? 'ABORTED' : 'FAILED',
+        turnEndReason: failedReason,
         abortTiming: null,
         finalText: finalPlainText,
         consumedCredits: g.consumedCredits,

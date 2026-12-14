@@ -263,10 +263,10 @@ export function createProdTencentCosAdapter(config: ProdTencentCosConfig): Stora
     async presignUpload(input) {
       const nowSec = Math.floor(Date.now() / 1000);
       const endSec = nowSec + input.expiresInSeconds;
+      // 浏览器直传只签名 Host + Content-Type：Content-Length 由浏览器自动附加且常触发 CORS 预检失败
       const headers = {
         host,
         'content-type': input.contentType,
-        'content-length': String(input.contentLength),
       };
       const signed = buildCosV5Authorization({
         secretId: config.secretId,
@@ -282,7 +282,6 @@ export function createProdTencentCosAdapter(config: ProdTencentCosConfig): Stora
         method: 'PUT',
         headers: {
           'Content-Type': input.contentType,
-          'Content-Length': String(input.contentLength),
         },
         expiresAt: new Date(endSec * 1000),
       };

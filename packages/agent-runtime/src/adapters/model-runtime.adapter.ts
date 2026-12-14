@@ -63,6 +63,7 @@ export function createModelRuntimeLlmAdapter(modelRuntime: ModelRuntimeClient): 
         ...(input.enableThinking !== undefined ? { enableThinking: input.enableThinking } : {}),
         ...(input.reasoningEffort ? { reasoningEffort: input.reasoningEffort } : {}),
         ...(input.agentTrace ? { agentTrace: input.agentTrace } : {}),
+        ...(input.affinityKey ? { affinityKey: input.affinityKey } : {}),
         signal: input.signal,
       });
 

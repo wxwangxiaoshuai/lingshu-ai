@@ -57,7 +57,7 @@ export {
   type PasswordInputProps,
   type UnderlineTabItem,
 } from './form-field.js';
-export { LightTable, A2UISurface, StepRail, type StepRailItem } from './surfaces.js';
+export { LightTable, A2UISurface, StepRail, type StepRailItem, type StepRailDetailItem } from './surfaces.js';
 export { TooltipProvider, Tooltip, Popover } from './overlays.js';
 export {
   AppShell,
@@ -105,6 +105,7 @@ export {
 } from './chart.js';
 export { ScrollArea, type ScrollAreaProps } from './scroll-area.js';
 export { AiMarkdown, type AiMarkdownProps } from './ai/ai-markdown.js';
+export { AudioRecorderBar, type AudioRecorderBarProps } from './ai/audio-recorder-bar.js';
 export {
   AiConversation,
   AiReasoningBlock,

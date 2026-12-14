@@ -23,6 +23,8 @@ export interface RunPluginContext {
   readonly loadedEventCount: number;
   systemPromptExtras: string[];
   modelProfileKey: string;
+  /** 归一化后的本轮深度思考生效开关（结合 thinkingPolicy 与用户 thinkingMode，避免 always_on 丢弃思考流） */
+  effectiveEnableThinking: boolean;
   availableTools: CoreToolDefinition[];
   /** 本轮租户/用户隔离的动态挂载工具表（P0-1：严禁写入单例 toolMap） */
   readonly runToolSession: Map<string, ToolSpec>;

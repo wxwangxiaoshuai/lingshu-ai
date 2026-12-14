@@ -72,6 +72,7 @@ export const covers: readonly string[] = [
   'WorkbenchMessageStream',
   'WorkbenchUserBubble',
   'WorkbenchAssistantTurn',
+  'AudioRecorderBar',
   'IntentComposerShell',
   'PulseStrip',
   'IntentStarterGrid',

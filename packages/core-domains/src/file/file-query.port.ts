@@ -30,6 +30,8 @@ export interface FileQueryPort {
     fileId: FileId,
     expected?: { readonly bizDomain?: string; readonly bizScene?: string },
   ): Promise<ConfirmedFileInfo>;
+  /** 单次 IN 批量查询同租户下已确认文件（缺失或跨租户文件不会出现在结果中） */
+  getConfirmedFilesBatch?(tenantId: TenantId, fileIds: readonly FileId[]): Promise<ConfirmedFileInfo[]>;
   getSignedReadUrl(tenantId: TenantId, fileId: FileId, ttlSeconds?: number): Promise<{ url: string; expiresAt: string }>;
   /** 服务端直读已确认文件的二进制内容（租户隔离 + CONFIRMED 强校验） */
   getObjectBuffer(
@@ -80,6 +82,30 @@ export function createFileQueryPort(deps: {
         sizeBytes: row.actualSizeBytes ?? row.declaredSizeBytes,
         confirmedAt: (row.confirmedAt ?? row.updatedAt).toISOString(),
       };
+    },
+
+    async getConfirmedFilesBatch(tenantId, fileIds) {
+      if (fileIds.length === 0) return [];
+      const uniqueIds = [...new Set(fileIds)];
+      const rows = deps.fileStore.findConfirmedByIds
+        ? await deps.fileStore.runInTenantTx(tenantId, (tx) =>
+            deps.fileStore.findConfirmedByIds!(tx, tenantId, uniqueIds),
+          )
+        : (
+            await deps.fileStore.runInTenantTx(tenantId, (tx) =>
+              Promise.all(uniqueIds.map((fid) => deps.fileStore.findById(tx, tenantId, fid))),
+            )
+          ).filter((r): r is NonNullable<typeof r> => Boolean(r && r.status === 'CONFIRMED'));
+      return rows.map((row) => ({
+        fileId: row.id as FileId,
+        tenantId: row.tenantId as TenantId,
+        bizDomain: row.bizDomain,
+        bizScene: row.bizScene,
+        originalFileName: row.originalFileName,
+        mimeType: row.actualMimeType ?? row.declaredMimeType,
+        sizeBytes: row.actualSizeBytes ?? row.declaredSizeBytes,
+        confirmedAt: (row.confirmedAt ?? row.updatedAt).toISOString(),
+      }));
     },
 
     async getSignedReadUrl(tenantId, fileId, ttlSeconds = DEFAULT_READ_TTL_SECONDS) {

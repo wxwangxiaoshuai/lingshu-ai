@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { A2UIV1Message } from './a2ui.js';
 import type { AgentThreadId, FileId, SessionId } from './ids.js';
+import type { ModalityKey } from './model-runtime.js';
 import type { ComplianceAnnotationItem } from './realtime.js';
 import type { ActiveTurnViewDto, QueuedTurnViewDto } from './agent-durable.js';
 
@@ -161,6 +162,17 @@ export interface ProjectedSessionToolCall {
   readonly args: unknown;
 }
 
+/** 历史消息附件元数据投影（供工作台气泡展示人类可读文件名、缩略图与时长） */
+export interface ProjectedMessageAttachment {
+  readonly fileId: FileId;
+  readonly fileName: string;
+  readonly mimeType: string;
+  readonly modality: ModalityKey | null;
+  readonly sizeBytes: number;
+  readonly durationSeconds?: number;
+  readonly expired?: boolean;
+}
+
 /** 面向前端详情页投影的结构化展示消息（SSOT） */
 export interface ProjectedSessionMessage {
   readonly seq: number;
@@ -168,6 +180,7 @@ export interface ProjectedSessionMessage {
   readonly content: string;
   readonly thinking?: string;
   readonly fileIds?: readonly FileId[];
+  readonly attachments?: readonly ProjectedMessageAttachment[];
   readonly selectedSkillCodes?: readonly string[];
   readonly usagePoints?: number;
   readonly toolCalls?: readonly ProjectedSessionToolCall[];

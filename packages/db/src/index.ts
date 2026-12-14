@@ -21,6 +21,7 @@ export * from './repositories/team-invite.repository.js';
 export * from './repositories/order.repository.js';
 export * from './repositories/credit.repository.js';
 export * from './repositories/file.repository.js';
+export * from './repositories/file-parse-cache.repo.js';
 export * from './repositories/kyb.repository.js';
 export * from './repositories/catalog-pricing.repository.js';
 export * from './repositories/subscription.repository.js';

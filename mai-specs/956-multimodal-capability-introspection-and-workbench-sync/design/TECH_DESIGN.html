@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>全模态能力自省与 Agent 工作台端到端联动 — 技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#sec-arch">设计原则与架构</a>
+        <a href="#sec-data">数据结构与契约</a>
+        <a href="#sec-flow">端到端数据流</a>
+        <a href="#sec-modules">模块职责与取舍</a>
+        <a href="#sec-code">变更清单与核心代码</a>
+        <a href="#sec-summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">全模态能力自省与 Agent 工作台端到端联动</h1>
+          <p class="hero-lead">以模型路由策略自省契约作为唯一事实源，端到端打通商家端零硬编码多模态输入与录音、最前置余额与模态门禁、Worker 输入物化与解析缓存、动态上下文窗口及深度思考透传。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 560 220" width="100%" role="img" aria-label="全模态能力自省与端到端联动核心架构示意">
+              <defs>
+                <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--doc-brand)"></path>
+                </marker>
+              </defs>
+              <rect x="14" y="24" width="144" height="72" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.6"></rect>
+              <text x="86" y="52" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">商家端工作台</text>
+              <text x="86" y="72" text-anchor="middle" font-size="11" fill="var(--doc-text)" opacity="0.72">动态附件 · 录音 · 思考三态</text>
+
+              <rect x="208" y="24" width="144" height="72" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.6"></rect>
+              <text x="280" y="52" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">商家 BFF 门禁</text>
+              <text x="280" y="72" text-anchor="middle" font-size="11" fill="var(--doc-text)" opacity="0.72">能力脱敏 · 余额最前置 · 重试</text>
+
+              <rect x="402" y="24" width="144" height="72" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.6"></rect>
+              <text x="474" y="52" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">能力自省引擎</text>
+              <text x="474" y="72" text-anchor="middle" font-size="11" fill="var(--doc-text)" opacity="0.72">策略契约 + 熔断健康态</text>
+
+              <rect x="110" y="132" width="180" height="72" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.6"></rect>
+              <text x="200" y="160" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">Worker 输入物化管线</text>
+              <text x="200" y="180" text-anchor="middle" font-size="11" fill="var(--doc-text)" opacity="0.72">本地提取 · NATIVE · BRIDGE</text>
+
+              <rect x="336" y="132" width="180" height="72" rx="10" fill="none" stroke="var(--doc-text)" stroke-opacity="0.45" stroke-width="1.4" stroke-dasharray="4 3"></rect>
+              <text x="426" y="160" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">双层解析缓存 + 主 LLM</text>
+              <text x="426" y="180" text-anchor="middle" font-size="11" fill="var(--doc-text)" opacity="0.72">PG 持久 + Redis 热缓 · 动态窗口</text>
+
+              <line x1="158" y1="60" x2="206" y2="60" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arrow)"></line>
+              <line x1="352" y1="60" x2="400" y2="60" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arrow)"></line>
+              <line x1="250" y1="96" x2="215" y2="130" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arrow)"></line>
+              <line x1="450" y1="96" x2="292" y2="148" stroke="var(--doc-brand)" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arrow)"></line>
+              <line x1="290" y1="168" x2="334" y2="168" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arrow)"></line>
+            </svg>
+          </div>
+          <figcaption>策略自省契约驱动前端渲染、入口门禁与 Worker 物化三端一致</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="sec-arch">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>契约单一事实源（SSOT）</strong>：四模态枚举、默认大小/时长上限、MIME 白名单与附件校验纯函数统一收口在 <code>packages/shared</code>，被文件策略、能力自省、入口校验与前端输入区共同消费，消除硬编码漂移。</li>
+            <li><strong>复用既有底座</strong>：能力自省直接复用 <code>configCache</code>（Redis 版本号 + 5s L1）与 <code>circuitBreaker</code>；进度推送复用双轨 SSE 预览帧 <code>tool.progress</code>；失败原位重试复用 Durable Turn 的 <code>alreadyHasUserMessage</code> 幂等性。</li>
+            <li><strong>多租户隔离与余额最前置</strong>：解析缓存表强制携带 <code>tenant_id</code>、无物理外键 DDL、全中文注释，所有读写通过 <code>createTenantScope</code> 显式隔离；发送消息与原位重试接口均严格将「积分余额只读预检」置于最前。</li>
+            <li><strong>UI 规范约束</strong>：零紫色、零原生表单控件、工作台零抽屉；新增 <code>AudioRecorderBar</code> 沉入 <code>packages/ui</code> 并登记管理端画廊，色值/等宽数字/动效严格经 <code>tokens.css</code> 语义层表达。</li>
+          </ul>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>跨子系统整体架构与依赖边界</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart LR
+    accTitle: 全模态能力自省与端到端联动整体架构
+    subgraph Web["apps/web-merchant + packages/ui"]
+        Hook["useAgentCapabilities(agentCode)"]
+        Comp["WorkbenchComposer + AudioRecorderBar"]
+        Feed["WorkbenchMessageFeed + StepRail"]
+    end
+    subgraph Api["apps/api (商家 BFF)"]
+        CapApi["GET /merchant/agent/capabilities"]
+        MsgApi["POST /merchant/agent/sessions/:id/messages"]
+        RetryApi["POST /merchant/agent/turns/:turnId/retry"]
+        FileApi["POST /merchant/files/presign"]
+    end
+    subgraph Runtime["packages/model-runtime"]
+        Intro["resolveEffectiveCapabilities"]
+        Cache["configCache + circuitBreaker"]
+        Modalities["chat.stream / speech.transcribe / ocr.parse"]
+    end
+    subgraph Worker["apps/agent-worker + packages/agent-runtime"]
+        Prep["engine-prepare (动态窗口 + 思考归一化)"]
+        Mat["InputMaterializer (本地/NATIVE/BRIDGE)"]
+        Loop["step-loop (enableThinking + affinityKey)"]
+        ReadTool["read_attachment (优先读解析缓存)"]
+    end
+    subgraph Store["PG + Redis + COS"]
+        ParseTbl["storage_file_parse_caches"]
+        RedisCache["Redis 热缓存 + Session Live SSE"]
+        Cos["COS 私有对象存储"]
+    end
+    Hook --&gt; CapApi --&gt; Intro --&gt; Cache
+    Comp --&gt; FileApi --&gt; Cos
+    Comp --&gt; MsgApi
+    Feed --&gt; RetryApi
+    MsgApi --&gt;|余额最前置+契约校验| Intro
+    RetryApi --&gt;|余额预检+原位重置QUEUED| Intro
+    Prep --&gt; Intro
+    Prep --&gt; Mat
+    Mat &lt;--&gt; ParseTbl
+    Mat &lt;--&gt; RedisCache
+    Mat --&gt; Modalities
+    Mat --&gt;|tool.progress| RedisCache --&gt; Feed
+    Prep --&gt; Loop --&gt; Modalities
+    ReadTool &lt;--&gt; ParseTbl</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-data">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构与共享契约</h2>
+          <p>新增 1 张轻量租户持久化表 <code>storage_file_parse_caches</code> 承接 BRIDGE（ASR / OCR / Vision）与大文档本地提取结果，配合 Redis 24h 热缓存（<code>ls:{tenantId}:agent:parse_cache:{fileId}:{version}</code>，≤ 64KB 内联）实现多轮追问、失败重试与跨会话复用零重复扣费，并支持 <code>read_attachment</code> 直接翻页检索扫描版 PDF 识别正文。</p>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>解析缓存表 ER 结构（逻辑外键无物理 FK，唯一键绑定 tenant_id + file_id + bridge_strategy_version）</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>erDiagram
+    accTitle: 文件解析缓存表结构
+    storage_files ||--o{ storage_file_parse_caches : "逻辑关联(tenant_id, file_id)"
+    storage_file_parse_caches {
+        text id PK "主键 fpc_ ULID"
+        text tenant_id UK "租户ID(逻辑外键,必填)"
+        text file_id UK "文件ID(逻辑外键)"
+        text bridge_strategy_version UK "桥接策略版本指纹"
+        text modality "image | audio | document"
+        text parse_source "local_extract | bridge_asr | bridge_ocr | bridge_vision"
+        text parsed_text "解析正文(直存PG TOAST,2MB安全截断)"
+        integer char_count "原文总字符数"
+        integer duration_ms "音频实际时长毫秒(可空)"
+        integer page_count "文档页数(可空)"
+        text summary_preview "前600字摘要"
+        timestamptz created_at "创建时间(UTC)"
+        timestamptz updated_at "更新时间(UTC)"
+    }</pre>
+            </details>
+          </figure>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>共享契约 / 接口</th>
+                  <th>核心字段与约束</th>
+                  <th>安全 / 兼容要点</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>GET /api/v1/merchant/agent/capabilities</code></td>
+                  <td>Query：<code>agentCode?</code>（缺省 <code>orchestrator</code>）、<code>sessionId?</code>；返回 <code>AgentCapabilitiesDto</code>（四模态状态、允许 MIME、大小/时长上限、思考三态与策略指纹）</td>
+                  <td>权限 <code>workspace.chat</code>；严格脱敏，严禁透出 <code>profileKey</code>、<code>modelKey</code>、厂商名或桥接策略键</td>
+                </tr>
+                <tr>
+                  <td><code>POST /api/v1/merchant/agent/sessions/:id/messages</code> 与 <code>PATCH /turns/:turnId</code></td>
+                  <td>允许 <code>content</code> 为空当 <code>fileIds.length &gt; 0</code>；新增可选 <code>attachmentMetas</code> 上报声明时长</td>
+                  <td>严格顺序：鉴权 → <strong>积分余额只读预检</strong> → 批量校验 <code>fileIds</code> 归属/状态/模态/MIME/大小/时长 → 归一化 <code>thinkingMode</code> → 入队；<code>PATCH /turns/:turnId</code> 同步执行全套模态与归属门禁防绕过；跨租户 <code>fileId</code> 返 <code>404</code></td>
+                </tr>
+                <tr>
+                  <td><code>POST /api/v1/merchant/agent/turns/:turnId/retry</code></td>
+                  <td>对 <code>FAILED</code> 状态 Turn 执行原位重置为 <code>QUEUED</code></td>
+                  <td>余额预检最前置 + 从 <code>inputSegmentsJson</code> 提取附件复检契约；事务内清空失败字段/重置 <code>retryCount=0</code> 并维护 <code>activeTurnId</code>；Worker 内存排除当轮已落库 <code>user/message</code> 避免双 <code>user</code> 连续消息</td>
+                </tr>
+                <tr>
+                  <td><code>tool.progress</code>（预览轨 SSE 扩展）</td>
+                  <td>固定 <code>step: 'input_materialize'</code>，新增可选 <code>details[]</code>（每附件 <code>fileName/modality/status/cacheHit/summary</code>）</td>
+                  <td>完全向后兼容旧端；多附件聚合为 1 个可展开步骤节点防刷屏</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>端到端数据流与失败恢复</h2>
+          <p>消息经两段式最前置门禁入队后，Worker 在首次调用主 LLM 前执行有界并发（并发度 3）输入物化：本地可提取文档零成本分流（≤ 8,000 字符内联，&gt; 8,000 字符转 <code>read_attachment</code> 指针）；NATIVE 模态直通且多轮历史按模态分级保留；BRIDGE 模态先查双层缓存，未命中则做真实媒体头时长兜底校验并调用桥接策略，任一失败或用户取消立即中止本轮 Turn，绝不向主 LLM 喂空壳。</p>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>消息门禁、输入物化、双层缓存与原位重试时序</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+    accTitle: 消息门禁与多模态输入物化端到端时序
+    participant U as 商家端工作台
+    participant API as apps/api
+    participant MR as model-runtime
+    participant W as agent-worker
+    participant DB as PG / Redis / COS
+
+    U-&gt;&gt;API: POST /sessions/:id/messages (content?, fileIds, thinkingMode)
+    API-&gt;&gt;DB: ① 最前置门禁：积分余额只读预检
+    alt 余额不足或冻结
+        API--&gt;&gt;U: 402/403 立即拦截
+    end
+    API-&gt;&gt;MR: ② resolveEffectiveCapabilities(profileKey)
+    API-&gt;&gt;DB: 批量校验 fileIds 租户归属 + 模态/MIME/大小/声明时长
+    API-&gt;&gt;DB: ③ 归一化 thinkingMode，写 agent_turns(QUEUED)
+    API--&gt;&gt;U: 202 SendMessageReceiptDto
+
+    W-&gt;&gt;DB: 认领 Turn，写 user/message（幂等防重）
+    W-&gt;&gt;MR: 自省有效能力 → 动态 Compaction 阈值 + enableThinking
+    W-&gt;&gt;W: 输入物化（有界并发=3，透传 AbortSignal）
+    alt 本地可提取文档
+        W-&gt;&gt;DB: 零成本提取（&lt;=8K内联 / &gt;8K写缓存+指针）
+    else BRIDGE 模态(音频/图片/扫描PDF)
+        W-&gt;&gt;DB: 查 Redis -&gt; PG 缓存 (tenantId+fileId+version)
+        alt 未命中
+            W-&gt;&gt;W: 轻量容器头真实时长兜底校验
+            W--&gt;&gt;U: SSE tool.progress (running)
+            W-&gt;&gt;MR: speech.transcribe / ocr.parse (idempotencyKey + agentTrace)
+            W-&gt;&gt;DB: 写 PG + Redis 缓存，计费归因至本轮 guard
+        end
+        W--&gt;&gt;U: SSE tool.progress (done / cacheHit)
+    end
+    alt 任一附件失败或超限
+        W-&gt;&gt;DB: Turn 标 FAILED（透出业务错误码与中文原因，绝不调主 LLM）
+        U-&gt;&gt;API: POST /turns/:turnId/retry（原位重置 QUEUED + 清毒丸计数）
+    else 物化成功
+        W-&gt;&gt;DB: 写轻量内部事件 attachment/materialized (ignorable=true, 供次轮零扣费投影)
+        W-&gt;&gt;MR: chat.stream(enableThinking, affinityKey=sessionId)
+        MR--&gt;&gt;U: 流式 reasoning-delta / text-delta
+    end</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-modules">
+          <h2><span data-icon="module" aria-hidden="true"></span>模块职责与关键取舍</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>关键取舍</th>
+                  <th>推荐方案</th>
+                  <th>备选与权衡</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>BRIDGE 解析缓存介质</td>
+                  <td>PG 持久表 <code>storage_file_parse_caches</code>（直存 PG TOAST，2MB 截断上限，MVP 延后 COS 旁路）+ Redis 24h 热缓存（≤64KB）</td>
+                  <td>省去 Worker 侧 COS 双介质读写与清理复杂度；纯 Redis 过期后跨会话复用会重复扣费且无法支撑 <code>read_attachment</code> 翻页</td>
+                </tr>
+                <tr>
+                  <td>能力自省缓存失效</td>
+                  <td>复用 <code>configCache</code>（5s L1 + Redis 版本号）+ 桥接链活跃节点并发查熔断器（2s 微缓存）</td>
+                  <td>不新增 Pub/Sub 通道；后端执行实时直查熔断器，前端提示最多延迟 2s 且 P95 远低于 50ms</td>
+                </tr>
+                <tr>
+                  <td>音视频真实时长兜底</td>
+                  <td>纯 TypeScript 轻量容器头解析（MP4/MOV/WAV/MP3/OGG/WebM）+ ASR 返回 <code>durationMs</code> 二次兜底</td>
+                  <td>不引入 <code>ffprobe</code> 二进制依赖，避免扩大镜像体积与子进程开销</td>
+                </tr>
+                <tr>
+                  <td>NATIVE 多轮历史保留</td>
+                  <td>音视频与原生文档仅当前轮直通（历史折叠占位/指针）；图片滑动窗口保留最近 2 轮且最多 4 张原图</td>
+                  <td>避免多轮追问上下文 Token 与带宽爆炸，同时保留近期视觉指代能力</td>
+                </tr>
+                <tr>
+                  <td>深度思考流式放行修复</td>
+                  <td><code>step-loop.ts</code> 统一消费归一化后的 <code>effectiveEnableThinking</code> 并透传 <code>affinityKey = sessionId</code></td>
+                  <td>修复既有代码 <code>scope.policy.thinkingMode !== 'DEEP'</code> 导致策略 <code>always_on</code> 时丢失思考流的隐患</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件清单与核心代码设计</h2>
+          <p>完整供评审代码骨架见同目录 <a href="CODE_DESIGN.md">CODE_DESIGN.md</a>，以下为按子系统汇总的变更文件清单与核心片段：</p>
+          <pre><code class="language-diff">+ packages/shared/src/multimodal-capabilities.ts          # 全模态默认上限、脱敏 DTO 与共享校验纯函数
+! packages/shared/src/tenant.ts                         # RedisKeys 新增解析缓存 Key
+! packages/shared/src/realtime.ts                       # tool.progress 扩展可选 details 聚合进度
+! packages/shared/src/agent.ts                          # ProjectedSessionMessage 扩展可选 attachments
+! packages/core-domains/src/file/file-scene-policy.registry.ts  # chat_attachment 放行音视频 MIME 与按模态上限
+! packages/core-domains/src/file/file.service.ts        # presign/confirm 按模态上限校验 + 补齐 m4a/mov 兜底后缀
+! packages/db/src/schema/storage.ts                     # 新增 storage_file_parse_caches 表（PG TOAST 直存，零外键）
++ packages/db/src/repositories/file-parse-cache.repo.ts # createTenantScope 强制隔离解析缓存仓储
+! packages/db/src/repositories/file.repository.ts       # 补齐 findConfirmedByIds 批量查询
+! packages/db/src/repositories/agent-turn-control.repo.ts # resetFailedTurnToQueued 清毒丸并维护 activeTurnId
++ packages/model-runtime/src/core/capability-introspector.ts # resolveEffectiveCapabilities 引擎（传 cooldownSeconds）
+! packages/model-runtime/src/types.ts                   # ChatCommonRequest 预留 affinityKey；OCR/ASR 含异步补 agentTrace
+! packages/model-runtime/src/core/modality-pipeline.ts  # OCR/ASR 同步与异步管线透传 agentTrace 落库
++ packages/agent-runtime/src/adapters/input-materializer.ts  # 本地提取/NATIVE/BRIDGE 有界并发物化管线（即刻记账 points）
++ packages/agent-runtime/src/adapters/media-duration-probe.ts # 轻量容器头时长解析
+! packages/agent-runtime/src/core/session-format.ts     # 历史投影透出 fileIds 并合并 attachment/materialized
+! packages/agent-runtime/src/core/engine-prepare.ts     # 重试内存排除重复 user + 落账 attachment/materialized
+! packages/agent-runtime/src/core/engine.ts             # 保留物化业务错误码经 SSE 透出（非统一 INTERNAL_ERROR）
+! packages/agent-runtime/src/core/compaction.ts         # 动态上下文窗口 Compaction 阈值 + 保留多模态文本 part
+! packages/agent-runtime/src/core/context.ts            # NATIVE 多轮历史分级保留与全模态 Part 组装
+! packages/agent-runtime/src/core/step-loop.ts          # 归一化 enableThinking + 预留 affinityKey
+! packages/agent-runtime/src/adapters/executor-facade.ts # 注入 redis / fileParseCacheRepo / capabilityIntrospector
+! packages/agent-runtime/src/adapters/read-attachment.tool.ts # 导出 decodeAttachmentBuffer + 优先读解析缓存
+! apps/api/src/modules/agent/merchant-agent.routes.ts   # 新增 GET /agent/capabilities，升级 SendMessageBodySchema
+! apps/api/src/modules/agent/merchant-agent-turn.routes.ts   # 新增 POST /agent/turns/:turnId/retry
+! apps/api/src/modules/agent/agent-turn-control.service.ts   # editQueuedTurn 补齐模态门禁 + retryFailedTurn
+! apps/api/src/modules/agent/agent-session-snapshot.service.ts # 过滤 attachment/materialized + 批量回填 attachments
++ packages/ui/src/ai/audio-recorder-bar.tsx             # 紧凑录音条控件（登记画廊 registry.ts）
+! packages/ui/src/surfaces.tsx                          # StepRailItem 支持多附件聚合可展开子项（登记画廊）
+! packages/ui/src/ai/ai-chat-composer.tsx               # 支持纯附件直发、录音条插槽、红框防呆与试听胶囊
+! packages/ui/src/ai/workbench-feed-chrome.tsx          # 用户气泡多模态附件缩略图与紧凑条
++ apps/web-merchant/src/hooks/use-agent-capabilities.ts # 按 agentCode 解耦的能力契约 Hook（适配 954）
++ apps/web-merchant/src/hooks/use-audio-recorder.ts     # MediaRecorder 编码协商与轨道安全释放 Hook
+! apps/web-merchant/src/pages/workbench/WorkbenchComposer.tsx # 扩展 UploadedAttachmentItem + 动态附件/录音/思考三态
+! apps/web-merchant/src/pages/workbench/useWorkbenchController.ts # 放行纯附件直发 + SSE error 保留 turnId + QUEUED 清错
+! apps/web-merchant/src/pages/workbench/workbench-sse-reducer.ts  # 乐观去重同步比对 fileIds</code></pre>
+
+          <div data-tabs>
+            <div role="tablist" aria-label="核心代码片段">
+              <button type="button" role="tab" aria-selected="true" data-tab="introspector">能力自省与思考归一化（拟议）</button>
+              <button type="button" role="tab" aria-selected="false" data-tab="gate">消息门禁与原位重试（拟议）</button>
+              <button type="button" role="tab" aria-selected="false" data-tab="materialize">物化并发与动态窗口（拟议）</button>
+            </div>
+            <div role="tabpanel" data-panel="introspector">
+              <pre><code class="language-ts">// [拟议代码] packages/shared/src/multimodal-capabilities.ts
+export function resolveEffectiveEnableThinking(
+  thinkingPolicy: ThinkingPolicy,
+  requestedMode: AgentThinkingMode | undefined,
+): boolean {
+  if (thinkingPolicy === 'off') return false;
+  if (thinkingPolicy === 'always_on') return true;
+  return requestedMode === 'DEEP';
+}
+
+// [拟议代码] packages/agent-runtime/src/core/step-loop.ts
+const stream = deps.llmPort.stream(scope.tenantContext, {
+  profileKey: pluginCtx.modelProfileKey,
+  idempotencyKey: llmIdempotencyKey,
+  messages: pluginCtx.loopMessages,
+  tools: pluginCtx.availableTools,
+  enableThinking: pluginCtx.effectiveEnableThinking,
+  ...(pluginCtx.effectiveEnableThinking ? { reasoningEffort: 'high' as const } : {}),
+  affinityKey: input.sessionId, // 955 粘滞路由接口预留透传
+  signal: scope.signal,
+});
+// 仅在归一化后禁用深度思考时丢弃 reasoning-delta，修复 always_on 丢失思考流问题
+if (chunk.type === 'reasoning-delta' &amp;&amp; !pluginCtx.effectiveEnableThinking) continue;</code></pre>
+            </div>
+            <div role="tabpanel" data-panel="gate" hidden>
+              <pre><code class="language-ts">// [拟议代码] apps/api/src/modules/agent/agent.service.ts
+// ① 最前置门禁：积分余额只读预检（严格早于附件查询与契约校验）
+const balance = await deps.creditQueryPort.getAccountSummary(ctx);
+if (balance.status === 'FROZEN') throw AppError.creditAccountFrozen();
+if (balance.signedNetAvailablePoints &lt;= 0) throw AppError.insufficientCredits();
+
+// ② 批量查询 fileIds（单次 IN 查询防 N+1），跨租户或未确认一律 404
+const confirmedFiles = await deps.fileQueryPort.getConfirmedFilesBatch(ctx.tenantId, fileIds);
+if (confirmedFiles.length !== fileIds.length) {
+  throw AppError.notFound('FILE_NOT_FOUND', '附件不存在或尚未完成上传');
+}
+for (const file of confirmedFiles) {
+  const verdict = validateAttachmentAgainstCapabilities(file, capabilities);
+  if (!verdict.ok) {
+    throw AppError.of({ code: 'MODEL_CAPABILITY_MISMATCH', httpStatus: 400, message: verdict.reason });
+  }
+}</code></pre>
+            </div>
+            <div role="tabpanel" data-panel="materialize" hidden>
+              <pre><code class="language-ts">// [拟议代码] packages/agent-runtime/src/adapters/input-materializer.ts
+export function computeDynamicCompactionBudget(effectiveContextWindowTokens: number): number {
+  const raw = Math.floor(effectiveContextWindowTokens * 0.65);
+  return Math.min(160_000, Math.max(16_000, raw));
+}
+
+export function isScannedPdf(extractedText: string, pageCount: number): boolean {
+  const nonWsChars = extractedText.replace(/\s+/g, '').length;
+  const safePages = Math.max(1, pageCount);
+  return nonWsChars &lt; 80 || nonWsChars / safePages &lt; 20;
+}</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="sec-summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案以 <code>resolveEffectiveCapabilities</code> 为核心契约真源，仅新增 1 张租户隔离解析缓存表 <code>storage_file_parse_caches</code>、2 个商家端控制面接口（能力下发与原位重试）及 1 个 <code>@lingshu/ui</code> 录音条组件，全面复用 958 策略契约、961 Durable Turn / 双轨 SSE 与 <code>read_attachment</code> 工具链，彻底消除工作台与执行层的多模态硬编码，并原生兼容 954 独立员工对话页与 955 粘滞路由透传。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

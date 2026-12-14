@@ -48,6 +48,7 @@ export function createOcrCapability(deps: PipelineDeps, driver: OcrProviderDrive
         requiredCapability: 'ocr',
         capabilityFamily: 'ocr.parse',
         billingContext: req.billingContext,
+        agentTrace: req.agentTrace,
         // NFR-03：观测请求摘要严禁包含任何原图/PDF Base64
         redactedRequestSummary: {
           cosFileId: resolvedSource.cosFileId ?? null,

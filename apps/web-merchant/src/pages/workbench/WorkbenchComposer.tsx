@@ -1,17 +1,23 @@
-import type {
-  ActiveTurnViewDto,
-  AgentThinkingMode,
-  AgentTurnId,
-  FileId,
-  QueuedTurnViewDto,
+import {
+  CHAT_ATTACHMENT_MODALITY_DEFAULTS,
+  type ActiveTurnViewDto,
+  type AgentCapabilitiesDto,
+  type AgentThinkingMode,
+  type AgentTurnId,
+  type FileId,
+  type ModalityKey,
+  type QueuedTurnViewDto,
 } from '@lingshu/shared';
 import {
   AiChatComposer,
+  AudioRecorderBar,
   Button,
   InlineCallout,
   LocalFilePicker,
   StatusBadge,
   Text,
+  Tooltip,
+  TooltipProvider,
   toast,
   WorkbenchQueueStrip,
   WorkbenchTurnControlBar,
@@ -19,21 +25,34 @@ import {
   type AiChatComposerHandle,
   type WorkbenchConnectionStatus,
 } from '@lingshu/ui';
-import { Blocks, Brain } from 'lucide-react';
+import { Blocks, Brain, Lock, Mic } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { AgentSkillItemDto } from '../../api/agent-api';
 import { fileApi } from '../../api/file-api';
-import { MAX_CHAT_ATTACHMENTS, validateChatAttachmentFile } from './workbench-rules';
+import { evaluateDraftAttachmentCompatibility } from '../../hooks/use-agent-capabilities';
+import { useAudioRecorder, type RecordedAudioPayload } from '../../hooks/use-audio-recorder';
+import {
+  MAX_CHAT_ATTACHMENTS,
+  buildAttachmentCapabilitiesSummary,
+  probeBrowserMediaDuration,
+  validateChatAttachmentFile,
+} from './workbench-rules';
 
 export interface UploadedAttachmentItem {
   readonly fileId: FileId;
   readonly fileName: string;
   readonly mimeType: string;
+  readonly sizeBytes: number;
+  readonly durationSeconds?: number;
+  readonly previewUrl?: string;
 }
 
 export interface WorkbenchComposerProps {
   readonly value: string;
   readonly onChange: (val: string) => void;
+  readonly capabilities?: AgentCapabilitiesDto | null;
+  readonly capabilitiesStatus?: 'loading' | 'ready' | 'error';
+  readonly onRefreshCapabilities?: () => void;
   readonly selectedSkills: readonly AgentSkillItemDto[];
   readonly onAddSkill: (skill: AgentSkillItemDto) => void;
   readonly onRemoveSkill: (skillCode: string) => void;
@@ -43,6 +62,8 @@ export interface WorkbenchComposerProps {
   readonly attachments: readonly UploadedAttachmentItem[];
   readonly onAddAttachment: (att: UploadedAttachmentItem) => void;
   readonly onRemoveAttachment: (fileId: FileId) => void;
+  readonly onRemoveAttachments?: (fileIds: ReadonlySet<FileId>) => void;
+  readonly onSendVoiceDirect?: (att: UploadedAttachmentItem) => Promise<void>;
   readonly thinkingMode: AgentThinkingMode;
   readonly onToggleThinkingMode: () => void;
   readonly isStreaming: boolean;
@@ -70,11 +91,78 @@ export interface WorkbenchComposerProps {
   readonly onStop: () => Promise<void>;
 }
 
-/** 商家工作台业务输入装配器：基于通用 AiChatComposer 挂接 /技能菜单、直传附件、连接器快选与深度思考 */
+function formatShortDuration(sec?: number): string | undefined {
+  if (sec === undefined || sec <= 0) return undefined;
+  const mins = Math.floor(sec / 60);
+  const rem = Math.floor(sec % 60);
+  return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+}
+
+/** 商家工作台业务输入装配器：按有效能力契约动态渲染多模态上传、一键录音、三态深度思考与防呆拦截 */
 export function WorkbenchComposer(props: WorkbenchComposerProps) {
   const [uploading, setUploading] = useState(false);
   const [slashIndex, setSlashIndex] = useState(0);
   const composerRef = useRef<AiChatComposerHandle | null>(null);
+
+  const capabilities = props.capabilities?.modalities ? props.capabilities : null;
+  const capabilitiesPendingOrError = !capabilities && (props.capabilitiesStatus === 'loading' || props.capabilitiesStatus === 'error');
+  const maxAttachments = capabilities?.maxAttachmentsPerMessage ?? MAX_CHAT_ATTACHMENTS;
+
+  const {
+    acceptMimes,
+    maxPickerSizeBytes,
+    anyAttachmentEnabled,
+    audioStatus,
+    audioDegradedReason,
+    audioMaxDuration,
+    audioAllowedMimes,
+  } = useMemo(() => {
+    if (!capabilities) {
+      return {
+        acceptMimes: [
+          ...CHAT_ATTACHMENT_MODALITY_DEFAULTS.image.allowedMimeTypes,
+          ...CHAT_ATTACHMENT_MODALITY_DEFAULTS.document.allowedMimeTypes,
+        ],
+        maxPickerSizeBytes: CHAT_ATTACHMENT_MODALITY_DEFAULTS.document.maxSizeBytes,
+        anyAttachmentEnabled: !capabilitiesPendingOrError,
+        audioStatus: 'OFF' as const,
+        audioDegradedReason: undefined as string | undefined,
+        audioMaxDuration: CHAT_ATTACHMENT_MODALITY_DEFAULTS.audio.maxDurationSeconds,
+        audioAllowedMimes: [] as readonly string[],
+      };
+    }
+    const mimes: string[] = [];
+    let maxBytes = 0;
+    for (const mod of ['image', 'audio', 'video', 'document'] as const satisfies readonly ModalityKey[]) {
+      const rule = capabilities.modalities[mod];
+      if (rule && (rule.status === 'NATIVE' || rule.status === 'BRIDGE')) {
+        mimes.push(...rule.allowedMimeTypes);
+        if (rule.maxSizeBytes > maxBytes) maxBytes = rule.maxSizeBytes;
+      }
+    }
+    const audioRule = capabilities.modalities.audio;
+    return {
+      acceptMimes: mimes,
+      maxPickerSizeBytes: maxBytes || CHAT_ATTACHMENT_MODALITY_DEFAULTS.document.maxSizeBytes,
+      anyAttachmentEnabled: mimes.length > 0,
+      audioStatus: audioRule?.status ?? ('OFF' as const),
+      audioDegradedReason: audioRule?.degradedReason,
+      audioMaxDuration: audioRule?.maxDurationSeconds ?? CHAT_ATTACHMENT_MODALITY_DEFAULTS.audio.maxDurationSeconds,
+      audioAllowedMimes: audioRule?.allowedMimeTypes ?? [],
+    };
+  }, [capabilities, capabilitiesPendingOrError]);
+
+  const incompatibleMap = useMemo(
+    () => evaluateDraftAttachmentCompatibility(props.attachments, capabilities),
+    [props.attachments, capabilities],
+  );
+  const hasIncompatibleAttachments = incompatibleMap.size > 0;
+
+  const canSwitchSteer =
+    Boolean(props.activeTurn) &&
+    props.activeTurn?.status !== 'CANCELLING' &&
+    Boolean(props.onComposerModeChange);
+  const isSteerMode = canSwitchSteer && props.composerMode === 'steer';
 
   const slashMatch = /(?:^|\s)\/([^\s/]*)$/.exec(props.value);
   const slashQuery = slashMatch ? (slashMatch[1] ?? '').toLowerCase() : null;
@@ -96,43 +184,60 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
     setSlashIndex(0);
   }, [slashQuery]);
 
+  async function uploadSingleFile(
+    file: File,
+    presetDurationSeconds?: number,
+    previewUrl?: string,
+  ): Promise<UploadedAttachmentItem | null> {
+    const durationSeconds = presetDurationSeconds ?? (await probeBrowserMediaDuration(file));
+    const check = validateChatAttachmentFile(file, props.attachments.length, capabilities, durationSeconds);
+    if (!check.ok) {
+      toast.warning(check.reason);
+      return null;
+    }
+    const idempotencyKey = `chat_att_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const presign = await fileApi.presign({
+      bizDomain: 'agent',
+      bizScene: 'chat_attachment',
+      fileName: file.name,
+      mimeType: file.type || 'application/octet-stream',
+      declaredSizeBytes: file.size,
+      idempotencyKey,
+    });
+    if (presign.uploadUrl) {
+      const putRes = await fetch(presign.uploadUrl, {
+        method: presign.method ?? 'PUT',
+        headers: presign.headers ?? { 'content-type': file.type || 'application/octet-stream' },
+        body: file,
+      });
+      if (!putRes.ok) {
+        throw new Error(`上传「${file.name}」失败`);
+      }
+      await fileApi.confirm(presign.fileId);
+    }
+    return {
+      fileId: presign.fileId as FileId,
+      fileName: file.name,
+      mimeType: file.type || 'application/octet-stream',
+      sizeBytes: file.size,
+      ...(durationSeconds !== undefined ? { durationSeconds } : {}),
+      ...(previewUrl ? { previewUrl } : {}),
+    };
+  }
+
   async function uploadFiles(files: readonly File[]) {
     if (props.disabledReason) return;
-    let curCount = props.attachments.length;
+    if (isSteerMode) {
+      toast.info('插入纠偏模式仅支持纯文本，如需附带文件请切回「排入下一条」');
+      return;
+    }
     setUploading(true);
     try {
       for (const file of files) {
-        const check = validateChatAttachmentFile(file, curCount);
-        if (!check.ok) {
-          toast.warning(check.reason);
-          continue;
+        const uploaded = await uploadSingleFile(file);
+        if (uploaded) {
+          props.onAddAttachment(uploaded);
         }
-        const idempotencyKey = `chat_att_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-        const presign = await fileApi.presign({
-          bizDomain: 'agent',
-          bizScene: 'chat_attachment',
-          fileName: file.name,
-          mimeType: file.type || 'application/octet-stream',
-          declaredSizeBytes: file.size,
-          idempotencyKey,
-        });
-        if (presign.uploadUrl) {
-          const putRes = await fetch(presign.uploadUrl, {
-            method: presign.method ?? 'PUT',
-            headers: presign.headers ?? { 'content-type': file.type || 'application/octet-stream' },
-            body: file,
-          });
-          if (!putRes.ok) {
-            throw new Error(`上传「${file.name}」失败`);
-          }
-          await fileApi.confirm(presign.fileId);
-        }
-        props.onAddAttachment({
-          fileId: presign.fileId as FileId,
-          fileName: file.name,
-          mimeType: file.type,
-        });
-        curCount += 1;
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '附件上传失败，请重试');
@@ -140,6 +245,38 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
       setUploading(false);
     }
   }
+
+  async function handleRecordedPayload(payload: RecordedAudioPayload, directSend: boolean) {
+    setUploading(true);
+    try {
+      const uploaded = await uploadSingleFile(payload.file, payload.durationSeconds, payload.previewUrl);
+      if (!uploaded) {
+        URL.revokeObjectURL(payload.previewUrl);
+        return;
+      }
+      if (directSend && props.onSendVoiceDirect) {
+        await props.onSendVoiceDirect(uploaded);
+        URL.revokeObjectURL(payload.previewUrl);
+      } else {
+        props.onAddAttachment(uploaded);
+      }
+    } catch (err) {
+      URL.revokeObjectURL(payload.previewUrl);
+      toast.error(err instanceof Error ? err.message : '语音上传失败，请重试');
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  const recorder = useAudioRecorder({
+    maxDurationSeconds: audioMaxDuration,
+    allowedMimeTypes: audioAllowedMimes,
+    onMaxDurationReached: (payload) => {
+      toast.info(`已达 ${Math.ceil(audioMaxDuration / 60)} 分钟录音上限，已自动保存至草稿附件`);
+      void handleRecordedPayload(payload, false);
+    },
+    onError: (msg) => toast.warning(msg),
+  });
 
   function pickSkill(skill: AgentSkillItemDto) {
     props.onAddSkill(skill);
@@ -165,6 +302,16 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
     }
   }
 
+  function removeIncompatibleAttachments() {
+    if (props.onRemoveAttachments) {
+      props.onRemoveAttachments(new Set(incompatibleMap.keys()));
+      return;
+    }
+    for (const fid of incompatibleMap.keys()) {
+      props.onRemoveAttachment(fid);
+    }
+  }
+
   const capsules: AiChatComposerCapsule[] = [
     ...(props.connectorScopeCapsule
       ? [
@@ -182,21 +329,31 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
       kind: 'skill' as const,
       onRemove: () => props.onRemoveSkill(s.skillCode),
     })),
-    ...props.attachments.map((a) => ({
-      id: `file_${a.fileId}`,
-      label: a.fileName,
-      kind: 'file' as const,
-      onRemove: () => props.onRemoveAttachment(a.fileId),
-    })),
+    ...props.attachments.map((a) => {
+      const badReason = incompatibleMap.get(a.fileId);
+      return {
+        id: `file_${a.fileId}`,
+        label: a.fileName,
+        kind: 'file' as const,
+        tone: badReason ? ('danger' as const) : ('default' as const),
+        subtitle: formatShortDuration(a.durationSeconds),
+        hint: badReason,
+        audioPreviewUrl: a.previewUrl,
+        onRemove: () => {
+          if (a.previewUrl) URL.revokeObjectURL(a.previewUrl);
+          props.onRemoveAttachment(a.fileId);
+        },
+      };
+    }),
   ];
 
-  const canSwitchSteer =
-    Boolean(props.activeTurn) &&
-    props.activeTurn?.status !== 'CANCELLING' &&
-    Boolean(props.onComposerModeChange);
-  const isSteerMode = canSwitchSteer && props.composerMode === 'steer';
+  const attachmentSummary = buildAttachmentCapabilitiesSummary(capabilities);
+  const thinkingControl = capabilities?.thinkingControl ?? 'TOGGLEABLE';
+  const steerHasDraftFiles = isSteerMode && props.attachments.length > 0;
+  const sendBlocked = uploading || hasIncompatibleAttachments || steerHasDraftFiles;
 
   return (
+    <TooltipProvider>
     <div className="space-y-2">
       <WorkbenchTurnControlBar
         activeTurn={props.activeTurn ?? null}
@@ -218,6 +375,30 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
         onWithdraw={props.onWithdrawQueuedTurn}
       />
 
+      {hasIncompatibleAttachments ? (
+        <InlineCallout tone="warn">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>
+              有 {incompatibleMap.size} 个草稿附件与当前数字员工能力不兼容或服务暂时繁忙，请移除后再发送。
+            </span>
+            <Button type="button" variant="secondary" size="sm" onClick={removeIncompatibleAttachments}>
+              一键移除不兼容附件
+            </Button>
+          </div>
+        </InlineCallout>
+      ) : null}
+
+      {steerHasDraftFiles ? (
+        <InlineCallout tone="info">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>插入纠偏模式仅支持纯文本，如需附带当前附件请切回排队模式。</span>
+            <Button type="button" variant="secondary" size="sm" onClick={() => props.onComposerModeChange?.('queue')}>
+              切回排入下一条
+            </Button>
+          </div>
+        </InlineCallout>
+      ) : null}
+
       {props.disabledReason ? (
         <InlineCallout tone="info">{props.disabledReason}</InlineCallout>
       ) : (
@@ -233,100 +414,204 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
           onChange={props.onChange}
           onSend={props.onSend}
           onStop={props.onStop}
-          // 存在 activeTurn 时停止控制已由 WorkbenchTurnControlBar 承接，保持发送/纠偏主按钮可点击
           isStreaming={props.activeTurn ? false : props.isStreaming}
           sendLabel={isSteerMode ? '发送纠偏' : '发送'}
           sending={props.sending}
-          sendDisabled={uploading}
-        capsules={capsules}
-        onKeyDown={handleSlashKeyDown}
-        onPasteFiles={(files) => void uploadFiles(files)}
-        onDropFiles={(files) => void uploadFiles(files)}
-        slashMenu={
-          slashQuery !== null ? (
-            matchedSkills.length > 0 ? (
-              <div role="listbox" aria-label="选择技能" className="space-y-1">
-                {matchedSkills.map((skill, idx) => (
-                  <Button
-                    key={skill.skillCode}
-                    type="button"
-                    role="option"
-                    aria-selected={idx === slashIndex}
-                    variant={idx === slashIndex ? 'secondary' : 'ghost'}
-                    size="sm"
-                    onClick={() => pickSkill(skill)}
-                    className="w-full justify-between"
-                  >
-                    <span className="truncate">{skill.title}</span>
-                    <StatusBadge tone={skill.scope === 'TENANT' ? 'green' : 'blue'}>
-                      {skill.scope === 'TENANT' ? '企业技能' : '官方'}
-                    </StatusBadge>
-                  </Button>
-                ))}
-              </div>
-            ) : (
-              <div className="px-2 py-3 text-center">
-                <Text size="label" tone="muted">
-                  {props.skillsLoadError ? '技能列表加载失败，请稍后重试' : '没有匹配的技能'}
-                </Text>
-              </div>
-            )
-          ) : null
-        }
-        leadingTools={
-          <>
-            <LocalFilePicker
-              variant="toolbar"
-              iconOnly
-              accept={['image/jpeg', 'image/png', 'image/webp', '.pdf', '.docx', '.xlsx', '.csv', '.md', '.txt']}
-              maxSizeBytes={20 * 1024 * 1024}
-              disabled={uploading || props.attachments.length >= MAX_CHAT_ATTACHMENTS}
-              label={uploading ? '上传中…' : '附件'}
-              onSelect={(file) => void uploadFiles([file])}
-              onReject={(reason) => toast.warning(reason)}
-            />
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                const current = props.value;
-                const needsSpace = current.length > 0 && !/\s$/.test(current);
-                if (!/(?:^|\s)\/[^\s/]*$/.test(current)) {
-                  props.onChange(`${current}${needsSpace ? ' ' : ''}/`);
-                }
-                composerRef.current?.focus();
-              }}
-            >
-              <Blocks className="h-4 w-4" aria-hidden="true" />
-              技能
-            </Button>
-            {props.connectorLeadingSlot}
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={props.onToggleThinkingMode}
-              aria-pressed={props.thinkingMode === 'DEEP'}
-            >
-              <Brain className="h-4 w-4" aria-hidden="true" />
-              深度思考
-            </Button>
-            {canSwitchSteer ? (
+          sendDisabled={sendBlocked}
+          allowEmptyTextSend={!isSteerMode && props.attachments.length > 0}
+          recorderBar={
+            recorder.recording ? (
+              <AudioRecorderBar
+                elapsedSeconds={recorder.elapsedSeconds}
+                maxSeconds={audioMaxDuration}
+                uploading={uploading}
+                onCancel={recorder.cancel}
+                onAttach={() => {
+                  void recorder.stopAndCapture().then((p) => {
+                    if (p) void handleRecordedPayload(p, false);
+                  });
+                }}
+                onSend={() => {
+                  void recorder.stopAndCapture().then((p) => {
+                    if (p) void handleRecordedPayload(p, true);
+                  });
+                }}
+              />
+            ) : undefined
+          }
+          capsules={capsules}
+          onKeyDown={handleSlashKeyDown}
+          onPasteFiles={anyAttachmentEnabled && !isSteerMode ? (files) => void uploadFiles(files) : undefined}
+          onDropFiles={anyAttachmentEnabled && !isSteerMode ? (files) => void uploadFiles(files) : undefined}
+          slashMenu={
+            slashQuery !== null ? (
+              matchedSkills.length > 0 ? (
+                <div role="listbox" aria-label="选择技能" className="space-y-1">
+                  {matchedSkills.map((skill, idx) => (
+                    <Button
+                      key={skill.skillCode}
+                      type="button"
+                      role="option"
+                      aria-selected={idx === slashIndex}
+                      variant={idx === slashIndex ? 'secondary' : 'ghost'}
+                      size="sm"
+                      onClick={() => pickSkill(skill)}
+                      className="w-full justify-between"
+                    >
+                      <span className="truncate">{skill.title}</span>
+                      <StatusBadge tone={skill.scope === 'TENANT' ? 'green' : 'blue'}>
+                        {skill.scope === 'TENANT' ? '企业技能' : '官方'}
+                      </StatusBadge>
+                    </Button>
+                  ))}
+                </div>
+              ) : (
+                <div className="px-2 py-3 text-center">
+                  <Text size="label" tone="muted">
+                    {props.skillsLoadError ? '技能列表加载失败，请稍后重试' : '没有匹配的技能'}
+                  </Text>
+                </div>
+              )
+            ) : null
+          }
+          leadingTools={
+            <>
+              {anyAttachmentEnabled || capabilitiesPendingOrError ? (
+                <Tooltip
+                  content={
+                    capabilitiesPendingOrError
+                      ? props.capabilitiesStatus === 'error'
+                        ? '能力契约加载失败，可点击右侧重试（纯文本对话不受影响）'
+                        : '正在同步数字员工附件能力…'
+                      : isSteerMode
+                        ? '插入纠偏模式暂不支持附件'
+                        : attachmentSummary
+                  }
+                >
+                  <span>
+                    <LocalFilePicker
+                      variant="toolbar"
+                      iconOnly
+                      accept={acceptMimes}
+                      maxSizeBytes={maxPickerSizeBytes}
+                      disabled={
+                        capabilitiesPendingOrError ||
+                        uploading ||
+                        isSteerMode ||
+                        props.attachments.length >= maxAttachments
+                      }
+                      label={uploading ? '上传中…' : '附件'}
+                      onSelect={(file) => void uploadFiles([file])}
+                      onReject={(reason) => toast.warning(reason)}
+                    />
+                  </span>
+                </Tooltip>
+              ) : null}
+
+              {!capabilities && props.capabilitiesStatus === 'error' && props.onRefreshCapabilities ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={props.onRefreshCapabilities}
+                >
+                  重试能力同步
+                </Button>
+              ) : null}
+
+              {recorder.supported && audioStatus !== 'OFF' ? (
+                <Tooltip
+                  content={
+                    isSteerMode
+                      ? '插入纠偏模式暂不支持录音'
+                      : audioStatus === 'DEGRADED'
+                        ? (audioDegradedReason || '语音识别服务暂时不可用，请稍后重试')
+                        : `按住或点击录制语音（最长 ${Math.ceil(audioMaxDuration / 60)} 分钟）`
+                  }
+                >
+                  <span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label="语音输入"
+                      disabled={
+                        uploading ||
+                        isSteerMode ||
+                        audioStatus === 'DEGRADED' ||
+                        props.attachments.length >= maxAttachments
+                      }
+                      onClick={() => void recorder.start()}
+                    >
+                      <Mic className="h-4 w-4" aria-hidden="true" />
+                    </Button>
+                  </span>
+                </Tooltip>
+              ) : null}
+
               <Button
                 type="button"
-                variant={isSteerMode ? 'secondary' : 'ghost'}
+                variant="ghost"
                 size="sm"
-                aria-pressed={isSteerMode}
-                onClick={() => props.onComposerModeChange?.(isSteerMode ? 'queue' : 'steer')}
+                onClick={() => {
+                  const current = props.value;
+                  const needsSpace = current.length > 0 && !/\s$/.test(current);
+                  if (!/(?:^|\s)\/[^\s/]*$/.test(current)) {
+                    props.onChange(`${current}${needsSpace ? ' ' : ''}/`);
+                  }
+                  composerRef.current?.focus();
+                }}
               >
-                {isSteerMode ? '插入纠偏' : '排入下一条'}
+                <Blocks className="h-4 w-4" aria-hidden="true" />
+                技能
               </Button>
-            ) : null}
-          </>
-        }
-      />
+
+              {props.connectorLeadingSlot}
+
+              {thinkingControl === 'LOCKED_ON' ? (
+                <Tooltip content="当前模式默认开启深度思考">
+                  <span>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      disabled
+                      aria-pressed={true}
+                    >
+                      <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                      深度思考
+                    </Button>
+                  </span>
+                </Tooltip>
+              ) : thinkingControl === 'TOGGLEABLE' ? (
+                <Button
+                  type="button"
+                  variant={props.thinkingMode === 'DEEP' ? 'secondary' : 'ghost'}
+                  size="sm"
+                  onClick={props.onToggleThinkingMode}
+                  aria-pressed={props.thinkingMode === 'DEEP'}
+                >
+                  <Brain className="h-4 w-4" aria-hidden="true" />
+                  深度思考
+                </Button>
+              ) : null}
+
+              {canSwitchSteer ? (
+                <Button
+                  type="button"
+                  variant={isSteerMode ? 'secondary' : 'ghost'}
+                  size="sm"
+                  aria-pressed={isSteerMode}
+                  onClick={() => props.onComposerModeChange?.(isSteerMode ? 'queue' : 'steer')}
+                >
+                  {isSteerMode ? '插入纠偏' : '排入下一条'}
+                </Button>
+              ) : null}
+            </>
+          }
+        />
       )}
     </div>
+    </TooltipProvider>
   );
 }

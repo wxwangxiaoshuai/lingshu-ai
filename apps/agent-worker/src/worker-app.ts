@@ -32,6 +32,7 @@ import {
   complianceEvolutionRepository,
   complianceRepository,
   createDbPool,
+  fileParseCacheRepository,
   withTenantTransaction,
   type DbPoolHandle,
 } from '@lingshu/db';
@@ -266,8 +267,21 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     logger,
   });
 
+  const fileParseCachePort = {
+    findLatestByFile: (tenantId: import('@lingshu/shared').TenantId, fileId: import('@lingshu/shared').FileId) =>
+      withTenantTransaction(dbHandle.db, tenantId, (tx) =>
+        fileParseCacheRepository.findLatestByFile(tx, tenantId, fileId),
+      ),
+  };
+
   const allTools: ToolSpec[] = [
-    ...createBuiltinAgentTools({ kbSearchPort: opts.kbSearchPort, complianceGuard, fileQueryPort, skillCatalog }),
+    ...createBuiltinAgentTools({
+      kbSearchPort: opts.kbSearchPort,
+      complianceGuard,
+      fileQueryPort,
+      fileParseCachePort,
+      skillCatalog,
+    }),
     ...(opts.extraTools ?? []),
   ];
   const toolPlane = createToolPlane({
@@ -283,6 +297,8 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
 
   const executor = createAgentRunExecutor({
     db: dbHandle.db,
+    redis: redisHandle.client,
+    fileParseCacheRepo: fileParseCacheRepository,
     modelRuntime: opts.modelRuntime,
     complianceGuard,
     fileQueryPort,

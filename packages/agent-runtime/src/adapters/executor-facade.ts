@@ -1,9 +1,10 @@
 import { Readable } from 'node:stream';
+import type { Redis } from 'ioredis';
 import type { ComplianceGuardService } from '@lingshu/compliance';
 import type { FileQueryPort, FileService } from '@lingshu/core-domains/file';
-import { agentRunRepository, withTenantTransaction, type LingShuDb } from '@lingshu/db';
+import { agentRunRepository, fileParseCacheRepository, withTenantTransaction, type LingShuDb } from '@lingshu/db';
 import type { ModelRuntimeClient } from '@lingshu/model-runtime';
-import type { Logger } from '@lingshu/shared';
+import type { Logger, MaterializeProgressItem } from '@lingshu/shared';
 import type { RedisAgentCoordinator } from '../coordination/redis-coordinator.js';
 import { createAgentRuntimeEngine } from '../core/engine.js';
 import type { DurableCommitPort } from '../core/durable-types.js';
@@ -31,6 +32,7 @@ import type {
 import { createAsyncTitlePlugin } from './async-title.js';
 import { createDualChannelOutputPipeline } from './dual-channel-output.js';
 import { createHeadlessLauncher } from './headless-launcher.js';
+import { createInputMaterializer } from './input-materializer.js';
 import { createModelRuntimeLlmAdapter } from './model-runtime.adapter.js';
 import { createPgTenantProfileAdapter } from './tenant-profile.adapter.js';
 
@@ -97,6 +99,8 @@ export type ToolPlane = CoreToolPlane;
 
 export interface AgentRunExecutorDeps {
   readonly db: LingShuDb;
+  readonly redis?: Redis;
+  readonly fileParseCacheRepo?: typeof fileParseCacheRepository;
   readonly modelRuntime: ModelRuntimeClient;
   readonly complianceGuard: ComplianceGuardService;
   readonly fileQueryPort: FileQueryPort;
@@ -122,6 +126,14 @@ export interface AgentRunExecutorDeps {
 export function createAgentRunExecutor(deps: AgentRunExecutorDeps) {
   const llmPort = createModelRuntimeLlmAdapter(deps.modelRuntime);
   const tenantProfile = deps.tenantProfile ?? createPgTenantProfileAdapter({ db: deps.db, logger: deps.logger });
+  const inputMaterializer = createInputMaterializer({
+    db: deps.db,
+    redis: deps.redis,
+    fileQueryPort: deps.fileQueryPort,
+    modelRuntime: deps.modelRuntime,
+    fileParseCacheRepo: deps.fileParseCacheRepo ?? fileParseCacheRepository,
+    logger: deps.logger,
+  });
 
   const attachmentResolver: AttachmentResolverPort = {
     async resolve(ctx, fileIds) {
@@ -159,7 +171,12 @@ export function createAgentRunExecutor(deps: AgentRunExecutorDeps) {
       event: 'thinking.delta' | 'text.delta' | 'tool.progress',
       data:
         | { readonly delta: string }
-        | { readonly step: string; readonly status: 'running' | 'done'; readonly summary?: string },
+        | {
+            readonly step: string;
+            readonly status: 'running' | 'done' | 'failed';
+            readonly summary?: string;
+            readonly details?: readonly MaterializeProgressItem[];
+          },
     ) =>
       deps.coordinator
         .publishSessionLivePreview(input.ctx.tenantId, input.sessionId, {
@@ -194,6 +211,9 @@ export function createAgentRunExecutor(deps: AgentRunExecutorDeps) {
         logger: deps.logger,
       }),
     attachmentResolver,
+    capabilityIntrospector: (profileKey) => deps.modelRuntime.resolveEffectiveCapabilities(profileKey),
+    inputMaterializer,
+    fileQueryPort: deps.fileQueryPort,
     coordination: deps.coordinator,
     metricsRecorder,
     createStreamSink,

@@ -7,17 +7,24 @@ import {
   parseXlsxBuffer,
   probePdfPages,
 } from '@lingshu/kb';
-import { FileIdSchema, type FileId } from '@lingshu/shared';
+import { FileIdSchema, type FileId, type TenantId } from '@lingshu/shared';
 import type { ToolSpec } from '../core/types.js';
 
 const MAX_RANGE_CHARS = 8_000;
 const DEFAULT_RANGE_CHARS = 3_000;
 const MAX_SEARCH_HITS = 20;
 
-interface ParsedDocumentContent {
+export interface ParsedDocumentContent {
   readonly text: string;
   readonly pageCount?: number;
   readonly headings: readonly string[];
+}
+
+export interface ReadAttachmentParseCachePort {
+  findLatestByFile(
+    tenantId: TenantId,
+    fileId: FileId,
+  ): Promise<{ readonly parsedText: string; readonly pageCount: number | null } | null>;
 }
 
 function isPlainTextMime(mimeType: string, fileName: string): boolean {
@@ -31,7 +38,7 @@ function isPlainTextMime(mimeType: string, fileName: string): boolean {
   );
 }
 
-async function decodeAttachmentBuffer(
+export async function decodeAttachmentBuffer(
   buffer: Buffer,
   mimeType: string,
   fileName: string,
@@ -100,7 +107,10 @@ async function decodeAttachmentBuffer(
  * - 支持 meta（元信息/目录概览）、range（offset + limit 无损分段翻页）、search（关键词全文匹配与上下文）；
  * - 纯文本/MD/CSV/JSON 直接解码，PDF/DOCX/XLSX 复用 @lingshu/kb 既有解析能力。
  */
-export function createReadAttachmentTool(fileQueryPort: FileQueryPort): ToolSpec {
+export function createReadAttachmentTool(
+  fileQueryPort: FileQueryPort,
+  parseCachePort?: ReadAttachmentParseCachePort,
+): ToolSpec {
   return {
     name: 'read_attachment',
     description:
@@ -119,8 +129,19 @@ export function createReadAttachmentTool(fileQueryPort: FileQueryPort): ToolSpec
       const fileId = args.fileId as FileId;
       // 强制校验租户归属与 CONFIRMED 状态（跨租户自动抛 404 FILE_NOT_FOUND）
       const info = await fileQueryPort.getConfirmedFile(ctx.tenantId, fileId);
-      const { buffer } = await fileQueryPort.getObjectBuffer(ctx.tenantId, fileId);
-      const parsed = await decodeAttachmentBuffer(buffer, info.mimeType, info.originalFileName);
+      const cached = parseCachePort
+        ? await parseCachePort.findLatestByFile(ctx.tenantId, fileId).catch(() => null)
+        : null;
+      const parsed: ParsedDocumentContent = cached
+        ? {
+            text: cached.parsedText,
+            ...(cached.pageCount !== null ? { pageCount: cached.pageCount } : {}),
+            headings: [],
+          }
+        : await (async () => {
+            const { buffer } = await fileQueryPort.getObjectBuffer(ctx.tenantId, fileId);
+            return decodeAttachmentBuffer(buffer, info.mimeType, info.originalFileName);
+          })();
       const totalChars = parsed.text.length;
       const totalLines = totalChars === 0 ? 0 : parsed.text.split('\n').length;
 

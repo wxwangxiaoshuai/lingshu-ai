@@ -6,6 +6,7 @@ import {
   PLATFORM_TENANT_ID,
   RedisKeys,
   SYSTEM_ROUTING_PROFILE_KEYS,
+  type AgentTraceLink,
   type FileId,
   type HoldId,
   type Logger,
@@ -404,6 +405,12 @@ export async function finalizeJobAsTerminal(
         billingMultiplierBps: updated.billingMultiplierBps,
         costCnyMicros: input.billingSummary?.costCnyMicros ?? 0,
         costUnpriced: input.billingSummary?.costUnpriced ?? false,
+        agentTraceJson:
+          updated.inputSummaryJson &&
+          typeof updated.inputSummaryJson === 'object' &&
+          'agentTrace' in updated.inputSummaryJson
+            ? ((updated.inputSummaryJson as { agentTrace?: AgentTraceLink }).agentTrace ?? null)
+            : null,
       }),
     ).catch((err) => {
       deps.logger.warn({ err, jobId: updated.id }, '异步作业写入 model_invocation_logs 失败');

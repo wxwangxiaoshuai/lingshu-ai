@@ -14,10 +14,12 @@ import type { AuthGuards } from '../../plugins/auth-guard.js';
 import type { AgentReconcileService } from './agent-reconcile.service.js';
 import type { AgentTurnControlService } from './agent-turn-control.service.js';
 
-const EditQueuedTurnBodySchema = z.object({
-  text: z.string().trim().min(1, '消息内容不能为空').max(8000),
-  fileIds: z.array(FileIdSchema).max(10).optional(),
-});
+const EditQueuedTurnBodySchema = z
+  .object({
+    text: z.string().trim().max(8000).default(''),
+    fileIds: z.array(FileIdSchema).max(10).optional(),
+  })
+  .refine((v) => v.text.trim().length > 0 || (v.fileIds?.length ?? 0) > 0, '编辑后的消息内容与附件不能同时为空');
 
 function parseOrThrow<TOut, TDef extends z.ZodTypeDef, TIn>(
   schema: z.ZodType<TOut, TDef, TIn>,
@@ -83,6 +85,12 @@ export function registerMerchantAgentTurnRoutes(
     const { turnId } = parseOrThrow(z.object({ turnId: AgentTurnIdSchema }), req.params);
     const data = await deps.turnControlService.withdrawQueuedTurn(req.tenantContext!, turnId);
     return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.post('/agent/turns/:turnId/retry', { preHandler: [writeAuth] }, async (req, reply) => {
+    const { turnId } = parseOrThrow(z.object({ turnId: AgentTurnIdSchema }), req.params);
+    const data = await deps.turnControlService.retryFailedTurn(req.tenantContext!, turnId);
+    return reply.code(202).send(ApiResult.ok(data, req.traceId));
   });
 
   app.post('/agent/turns/:turnId/reconcile/:entryId', { preHandler: [writeAuth] }, async (req, reply) => {

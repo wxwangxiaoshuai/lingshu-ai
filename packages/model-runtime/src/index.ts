@@ -43,6 +43,7 @@ import { createMediaCapability } from './capabilities/media.js';
 import { createSpeechCapability } from './capabilities/speech.js';
 import { createRealtimeVoiceCapability } from './capabilities/realtime-voice.js';
 import { createModelAsyncJobCompletionRegistry } from './core/completion-registry.js';
+import { createCapabilityIntrospector } from './core/capability-introspector.js';
 import {
   processAsyncPollTick,
   reconcileStaleAsyncJobs,
@@ -91,6 +92,7 @@ export * from './core/modality-pipeline.js';
 export * from './core/async-job-helpers.js';
 export * from './core/async-job-engine.js';
 export * from './core/completion-registry.js';
+export * from './core/capability-introspector.js';
 export * from './adapters/model-billing.adapter.js';
 export * from './adapters/model-file-resolver.adapter.js';
 export * from './adapters/model-media-storage.adapter.js';
@@ -293,7 +295,13 @@ export function createModelRuntime(deps: CreateModelRuntimeDeps): ModelRuntimeIn
     });
   }
 
+  const capabilityIntrospector = createCapabilityIntrospector({
+    configCache,
+    circuitBreaker,
+  });
+
   const client: ModelRuntimeClient = {
+    resolveEffectiveCapabilities: capabilityIntrospector.resolveEffectiveCapabilities,
     chat: createChatCapability(pipelineDeps, executor),
     jev: createJevCapability(pipelineDeps, executor, jevDriver),
     embedding: createEmbeddingCapability(pipelineDeps, embeddingDriver),

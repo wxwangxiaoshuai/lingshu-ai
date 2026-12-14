@@ -14,6 +14,7 @@ import {
   WorkbenchMessageStream,
   WorkbenchUserBubble,
   type LiquidActionHostAdapter,
+  type StepRailDetailItem,
   type StepRailItem,
 } from '@lingshu/ui';
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -22,7 +23,12 @@ export interface StreamingAssistantState {
   readonly turnId: string;
   readonly thinking: string;
   readonly content: string;
-  readonly steps: readonly { readonly id: string; readonly label: string; readonly status: 'current' | 'complete' }[];
+  readonly steps: readonly {
+    readonly id: string;
+    readonly label: string;
+    readonly status: 'current' | 'complete' | 'blocked';
+    readonly details?: readonly StepRailDetailItem[];
+  }[];
   readonly a2uiSurfaces: readonly A2UIV1Message[];
   readonly annotations: readonly ComplianceAnnotationItem[];
   readonly reconnectingAttempt: number;
@@ -64,12 +70,23 @@ const HistoryMessageItem = memo(function HistoryMessageItem({
   if (msg.role === 'tool') return null;
 
   if (msg.role === 'user') {
+    const mappedAttachments = msg.attachments?.length
+      ? msg.attachments.map((att) => ({
+          id: att.fileId,
+          name: att.fileName,
+          isImage: att.modality === 'image',
+          modality: att.modality,
+          sizeBytes: att.sizeBytes,
+          durationSeconds: att.durationSeconds,
+          expired: att.expired,
+        }))
+      : (msg.fileIds ?? []).map((id, idx) => ({ id, name: `附件 ${idx + 1}` }));
     return (
       <WorkbenchUserBubble
         content={msg.content}
         senderMark={senderMark}
         skillTags={msg.selectedSkillCodes}
-        attachments={(msg.fileIds ?? []).map((id, idx) => ({ id, name: `附件 ${idx + 1}` }))}
+        attachments={mappedAttachments}
         onPreviewAttachment={onPreviewAttachment}
         onRefill={onRefillPrompt}
       />
@@ -208,6 +225,7 @@ export function WorkbenchMessageFeed({
           }
           failedMessage={streaming.errorMessage}
           onRetry={onRetryLast}
+          retryLabel={streaming.turnId.startsWith('atrn_') ? '重试发送' : '继续生成'}
           statusHint={
             !streaming.errorMessage &&
             !streaming.thinking &&
