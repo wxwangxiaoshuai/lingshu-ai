@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   formatMicrosCurrency,
   getFulfillmentStatusMeta,
@@ -14,12 +14,14 @@ import {
   Button,
   Drawer,
   InlineCallout,
+  KeyValueList,
   LightTable,
   Skeleton,
   StatusBadge,
   Surface,
   Text,
   toast,
+  type KeyValueItem,
 } from '@lingshu/ui';
 import { Copy, Pencil, RefreshCw } from 'lucide-react';
 import { handleAdminApiError } from '../../api-client';
@@ -36,6 +38,50 @@ import {
   AdminSubscriptionRefundModal,
   shouldUseSubscriptionRefundWizard,
 } from './AdminSubscriptionRefundModal';
+
+/** 递归展平嵌套业务快照为结构化键值列表，禁止回退裸 JSON.stringify */
+function flattenSnapshotValue(
+  value: unknown,
+  labelPath: string,
+  keyPath: string,
+  depth = 0,
+): KeyValueItem[] {
+  if (value === null || value === undefined) {
+    return [{ key: keyPath, label: labelPath, value: '—', mono: true }];
+  }
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    return [{ key: keyPath, label: labelPath, value: String(value), mono: true }];
+  }
+  if (depth >= 5) {
+    return [{ key: keyPath, label: labelPath, value: Array.isArray(value) ? `[${value.length} 项]` : '[嵌套对象]', mono: true }];
+  }
+  if (Array.isArray(value)) {
+    if (value.length === 0) {
+      return [{ key: keyPath, label: labelPath, value: '（空列表）', mono: true }];
+    }
+    return value.flatMap((item, idx) =>
+      flattenSnapshotValue(item, `${labelPath}[${idx}]`, `${keyPath}[${idx}]`, depth + 1),
+    );
+  }
+  const entries = Object.entries(value as Record<string, unknown>);
+  if (entries.length === 0) {
+    return [{ key: keyPath, label: labelPath, value: '（空对象）', mono: true }];
+  }
+  return entries.flatMap(([k, v]) =>
+    flattenSnapshotValue(v, `${labelPath}.${k}`, `${keyPath}.${k}`, depth + 1),
+  );
+}
+
+function flattenRecordEntries(
+  record: Record<string, unknown> | null | undefined,
+  group: string,
+  keyPrefix: string,
+): KeyValueItem[] {
+  if (!record) return [];
+  return Object.entries(record).flatMap(([k, v]) =>
+    flattenSnapshotValue(v, `${group} · ${k}`, `${keyPrefix}.${k}`),
+  );
+}
 
 function formatDateTime(iso: string | null): string {
   if (!iso) return '—';
@@ -71,16 +117,21 @@ export function AdminOrderDetailDrawer({
   const [refundTarget, setRefundTarget] = useState<RefundModalTarget | null>(null);
   const [subRefundOpen, setSubRefundOpen] = useState(false);
   const [adjustPriceOpen, setAdjustPriceOpen] = useState(false);
+  const requestSeqRef = useRef(0);
 
   const loadDetail = useCallback(async (id: OrderId) => {
+    const seq = ++requestSeqRef.current;
     setLoading(true);
     setError(null);
     try {
-      setDetail(await adminOrderApi.getOrderDetail(id));
+      const next = await adminOrderApi.getOrderDetail(id);
+      if (seq !== requestSeqRef.current) return;
+      setDetail(next);
     } catch (err) {
+      if (seq !== requestSeqRef.current) return;
       handleAdminApiError(err, { onFallback: (msg) => setError(msg) });
     } finally {
-      setLoading(false);
+      if (seq === requestSeqRef.current) setLoading(false);
     }
   }, []);
 
@@ -88,10 +139,14 @@ export function AdminOrderDetailDrawer({
     if (open && orderId) {
       void loadDetail(orderId);
     } else if (!open) {
+      requestSeqRef.current += 1;
       setDetail(null);
       setError(null);
       setRefundTarget(null);
     }
+    return () => {
+      requestSeqRef.current += 1;
+    };
   }, [open, orderId, loadDetail]);
 
   async function handleSyncRefund(refundId: RefundOrderId) {
@@ -285,40 +340,16 @@ export function AdminOrderDetailDrawer({
                   value: 'payload',
                   title: '业务参数与快照',
                   content: (() => {
-                    const entries: readonly { key: string; group: string; value: string }[] = [
-                      ...Object.entries(order.bizPayload ?? {}).map(([k, v]) => ({
-                        key: `payload.${k}`,
-                        group: '下单参数',
-                        value: typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? String(v) : v == null ? '—' : Object.prototype.toString.call(v),
-                      })),
-                      ...Object.entries(order.bizSnapshot ?? {}).map(([k, v]) => ({
-                        key: `snapshot.${k}`,
-                        group: '履约快照',
-                        value: typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? String(v) : v == null ? '—' : Object.prototype.toString.call(v),
-                      })),
+                    const items: KeyValueItem[] = [
+                      ...flattenRecordEntries(order.bizPayload, '下单参数', 'payload'),
+                      ...flattenRecordEntries(order.bizSnapshot, '履约快照', 'snapshot'),
                     ];
-                    if (entries.length === 0) {
-                      return <Text size="label" tone="muted">暂无业务参数与快照</Text>;
-                    }
                     return (
-                      <LightTable label="业务参数与快照">
-                        <thead>
-                          <tr>
-                            <th>来源</th>
-                            <th>字段</th>
-                            <th>快照值</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {entries.map((entry) => (
-                            <tr key={entry.key}>
-                              <td><Text size="label" tone="muted">{entry.group}</Text></td>
-                              <td><Text size="label" mono>{entry.key.split('.').slice(1).join('.')}</Text></td>
-                              <td><Text size="label" mono>{entry.value}</Text></td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </LightTable>
+                      <KeyValueList
+                        items={items}
+                        columns={1}
+                        emptyLabel="暂无业务参数与快照"
+                      />
                     );
                   })(),
                 },

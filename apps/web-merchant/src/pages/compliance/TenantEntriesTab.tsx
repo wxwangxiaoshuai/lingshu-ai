@@ -13,6 +13,7 @@ import {
 import {
   AlertDialog,
   Button,
+  ComplianceGuide,
   DataTable,
   EmptyState,
   InlineCallout,
@@ -309,6 +310,15 @@ export function TenantEntriesTab() {
         <InlineCallout tone="warn">
           已达当前词库上限（{used}/{limit}），请删除或停用旧词条后再新增
         </InlineCallout>
+      ) : null}
+
+      {layer === 'TENANT_WHITELIST' ? (
+        <ComplianceGuide
+          title="什么时候需要加白？"
+          details="普通描述如「上门量房」可直接写。没有专利证明，可按实际情况改为「产品工艺」。想禁止员工使用某个词，请加入企业黑名单。白名单由全门店共享，仅豁免对应词条，其他规则仍会检查。"
+        >
+          例如文案要写「专利技术」，只有平台开放了这个词，且你持有对应证明，才需要在这里登记。
+        </ComplianceGuide>
       ) : null}
 
       <div className="flex flex-wrap items-center gap-2">

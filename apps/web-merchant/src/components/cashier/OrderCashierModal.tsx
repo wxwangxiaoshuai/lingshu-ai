@@ -26,6 +26,7 @@ export function OrderCashierModal({
     <Modal
       open={open && Boolean(orderId)}
       onOpenChange={onOpenChange}
+      appearance="checkout"
       title="订单支付"
     >
       {orderId ? (

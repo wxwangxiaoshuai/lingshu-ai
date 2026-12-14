@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { KybStatus } from '@lingshu/shared/enums';
-import { Button, Divider, InlineCallout, PageSkeleton, Text, UnderlineTabs } from '@lingshu/ui';
+import { KYB_STATUS_LABELS, type KybStatus } from '@lingshu/shared/enums';
+import { Button, InlineCallout, PageSkeleton, SegmentedControl, Text, VerifyTip } from '@lingshu/ui';
 import { kybApi, type MerchantKybStatus } from '../../api/kyb-api';
 import { useMerchantSession } from '../../session/merchant-session';
 import { KybAutoFlow, type AutoDraft, type ManualPrefill } from './KybAutoFlow';
@@ -16,13 +16,12 @@ import {
 import { formatLocalDateTime, remainingAttemptsForDisplay, resolveKybScreen } from './kyb-flow';
 import { revokeRateLimitCopy } from './kyb-copy';
 import { UPLOADED_LICENSE_NAME } from './kyb-upload';
-import { KybStatusBadge } from './kyb-fields';
 
 function KybReentryNotice(props: { status: MerchantKybStatus }) {
   if (props.status.kybStatus === 'UNSUBMITTED') return null;
   const nextAt = props.status.capabilities.nextSelfRevokeAllowedAt;
   if (props.status.kybStatus === 'REVOKED' && nextAt) {
-    return <InlineCallout tone="warn">{revokeRateLimitCopy(formatLocalDateTime(nextAt))}</InlineCallout>;
+    return <VerifyTip tone="warn">{revokeRateLimitCopy(formatLocalDateTime(nextAt))}</VerifyTip>;
   }
   return null;
 }
@@ -46,8 +45,8 @@ export function KybWizard(props: {
   const [activeTab, setActiveTab] = useState<'info' | 'history'>('info');
   const [formOpen, setFormOpen] = useState(props.surface === 'gate');
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (opts?: { quiet?: boolean }) => {
+    if (!opts?.quiet) setLoading(true);
     setError(null);
     try {
       const next = await kybApi.getStatus();
@@ -55,17 +54,21 @@ export function KybWizard(props: {
       setBadgeStatus(next.kybStatus);
       setForceManual(false);
       if (props.surface === 'page') {
-        setFormOpen(next.kybStatus === 'WITHDRAWN');
+        setFormOpen(next.kybStatus === 'WITHDRAWN' || next.kybStatus === 'UNSUBMITTED');
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : '企业认证状态加载失败');
     } finally {
-      setLoading(false);
+      if (!opts?.quiet) setLoading(false);
     }
   }, [props.surface]);
 
   useEffect(() => {
     void load();
+  }, [load]);
+
+  const refreshQuiet = useCallback(() => {
+    void load({ quiet: true });
   }, [load]);
 
   if (loading && !status) return <PageSkeleton variant="detail" />;
@@ -96,32 +99,48 @@ export function KybWizard(props: {
   const needsStartTrigger = isPage && !formOpen && (screen.kind === 'auto' || screen.kind === 'manual');
   const history = status.history ?? [];
   const attempts = status.attempts ?? [];
+  const historyCount = attempts.length > 0 ? attempts.length : history.length;
+
+  const rejectNotice = status.kybStatus === 'REJECTED' ? status.verification?.rejectReason : null;
+
+  const onStatusChange = (next: KybStatus) => {
+    setBadgeStatus(next);
+    // 认证刚落库时立刻拉状态，避免点「认证流水」仍读到提交前的空列表
+    if (next === 'APPROVED' || next === 'REJECTED' || next === 'MANUAL_REVIEW_PENDING') {
+      refreshQuiet();
+    }
+  };
 
   return (
-    <div className="space-y-5">
+    <div>
       {isPage ? (
-        <div className="space-y-4">
-          <div className="flex items-center justify-end">
-            <KybStatusBadge status={displayStatus} />
-          </div>
+        <div className="verify-switch">
           {isOwner ? (
-            <UnderlineTabs
-              ariaLabel="企业认证视图切换"
+            <SegmentedControl
+              aria-label="企业认证视图切换"
+              size="sm"
               value={activeTab}
-              onChange={(value) => setActiveTab(value as 'info' | 'history')}
-              items={[
+              onValueChange={(value) => {
+                const next = value as 'info' | 'history';
+                setActiveTab(next);
+                if (next === 'history') refreshQuiet();
+              }}
+              options={[
                 { value: 'info', label: '认证信息' },
-                { value: 'history', label: history.length > 0 ? `认证流水 (${history.length})` : '认证流水' },
+                { value: 'history', label: historyCount > 0 ? `认证流水 · ${historyCount}` : '认证流水' },
               ]}
             />
           ) : (
-            <Divider />
+            <Text size="label" weight="medium">认证信息</Text>
           )}
+          {activeTab === 'info' || !isOwner ? (
+            <Text as="small" size="label" tone="muted" className="verify-caption">{KYB_STATUS_LABELS[displayStatus]}</Text>
+          ) : null}
         </div>
       ) : (
-        <div className="flex items-center justify-between gap-2">
+        <div className="verify-switch">
           <Text size="label" tone="muted">当前认证状态</Text>
-          <KybStatusBadge status={displayStatus} />
+          <Text as="small" size="label" tone="muted" className="verify-caption">{KYB_STATUS_LABELS[displayStatus]}</Text>
         </div>
       )}
 
@@ -152,10 +171,11 @@ export function KybWizard(props: {
             <KybAutoFlow
               remaining={remaining}
               doneLabel={doneLabel}
+              notice={rejectNotice}
               wide={isPage}
               initialDraft={props.initialDraft}
               onDraft={props.onDraft ?? (() => undefined)}
-              onStatusChange={setBadgeStatus}
+              onStatusChange={onStatusChange}
               onCancel={isPage ? () => setFormOpen(false) : undefined}
               onDone={() => {
                 if (props.surface === 'gate') props.onDone?.();

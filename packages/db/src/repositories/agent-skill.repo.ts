@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, isNull, or, sql } from 'drizzle-orm';
 import {
   PLATFORM_TENANT_ID,
   type AgentSkillId,
@@ -18,6 +18,7 @@ export interface CreateAgentSkillInput {
   readonly scope: AgentSkillScope;
   readonly industryCode?: string | null;
   readonly title: string;
+  readonly icon?: string | null;
   readonly summary: string;
   readonly content: string;
   readonly requiredConnectors?: readonly string[];
@@ -29,6 +30,7 @@ export interface CreateAgentSkillInput {
 
 export interface UpdateAgentSkillInput {
   readonly title?: string;
+  readonly icon?: string | null;
   readonly summary?: string;
   readonly content?: string;
   readonly requiredConnectors?: readonly string[];
@@ -98,6 +100,7 @@ export const agentSkillRepository = {
         scope: input.scope,
         industryCode: input.industryCode ?? null,
         title: input.title,
+        icon: input.icon,
         summary: input.summary,
         content: input.content,
         requiredConnectors: [...(input.requiredConnectors ?? [])],
@@ -125,6 +128,7 @@ export const agentSkillRepository = {
       updatedAt: new Date(),
     };
     if (input.title !== undefined) setValues.title = input.title;
+    if (input.icon !== undefined) setValues.icon = input.icon;
     if (input.summary !== undefined) setValues.summary = input.summary;
     if (input.content !== undefined) setValues.content = input.content;
     if (input.requiredConnectors !== undefined) setValues.requiredConnectors = [...input.requiredConnectors];
@@ -189,5 +193,44 @@ export const agentSkillRepository = {
       .from(agentSkills)
       .where(and(...conds))
       .orderBy(asc(agentSkills.scope), asc(agentSkills.skillCode));
+  },
+
+  /** 平台管理端分页查询平台/行业级 Skill（支持层级筛选与模糊搜索） */
+  async listPlatformSkillsPagedPlatform(
+    tx: PlatformTx,
+    filter: {
+      readonly scope?: 'PLATFORM' | 'INDUSTRY';
+      readonly industryCode?: string;
+      readonly keyword?: string;
+      readonly page: number;
+      readonly pageSize: number;
+    },
+  ): Promise<{ readonly items: AgentSkillRow[]; readonly total: number }> {
+    const conds = [eq(agentSkills.tenantId, PLATFORM_TENANT_ID), isNull(agentSkills.deletedAt)];
+    if (filter.scope) conds.push(eq(agentSkills.scope, filter.scope));
+    if (filter.industryCode) conds.push(eq(agentSkills.industryCode, filter.industryCode));
+    const kw = filter.keyword?.trim();
+    if (kw) {
+      const pattern = `%${kw}%`;
+      conds.push(
+        or(
+          ilike(agentSkills.title, pattern),
+          ilike(agentSkills.summary, pattern),
+          ilike(agentSkills.skillCode, pattern),
+        )!,
+      );
+    }
+    const whereClause = and(...conds);
+    const [countRows, items] = await Promise.all([
+      tx.select({ cnt: sql<number>`COUNT(*)::int` }).from(agentSkills).where(whereClause),
+      tx
+        .select()
+        .from(agentSkills)
+        .where(whereClause)
+        .orderBy(asc(agentSkills.scope), desc(agentSkills.updatedAt), asc(agentSkills.skillCode))
+        .limit(filter.pageSize)
+        .offset((filter.page - 1) * filter.pageSize),
+    ]);
+    return { items, total: countRows[0]?.cnt ?? 0 };
   },
 };

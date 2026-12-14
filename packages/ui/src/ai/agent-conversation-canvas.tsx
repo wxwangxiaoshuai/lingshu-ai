@@ -64,8 +64,8 @@ export function AgentConversationCanvas(props: AgentConversationCanvasProps) {
         />
       )}
       {props.topCallout ? (
-        <div className="pointer-events-none absolute inset-x-0 top-0 z-20">
-          <div className="pointer-events-auto">{props.topCallout}</div>
+        <div className="mx-auto w-full max-w-[760px] shrink-0 px-4 pt-2">
+          {props.topCallout}
         </div>
       ) : null}
 

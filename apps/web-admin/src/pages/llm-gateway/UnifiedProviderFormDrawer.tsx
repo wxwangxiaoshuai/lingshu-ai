@@ -15,7 +15,7 @@ import {
   Accordion,
   Button,
   Checkbox,
-  Drawer,
+  Modal,
   FormField,
   InlineCallout,
   PasswordInput,
@@ -264,42 +264,41 @@ export function UnifiedProviderFormDrawer({
   }
 
   return (
-    <Drawer
+    <Modal
       open={open}
       onOpenChange={(v) => {
         if (!saving) onOpenChange(v);
       }}
-      mode="form"
-      size="md"
+      appearance="gateway"
       title={isEdit ? `编辑厂商账号 · ${editingProvider?.displayName}` : '接入模型厂商账号'}
-      description="内置厂商只需录入一次主 API Key，即可自动收纳对话、向量、重排、解析、生图与语音等全部能力域。"
       footer={
         <div className="flex justify-end gap-2">
-          <Button variant="secondary" disabled={saving} onClick={() => onOpenChange(false)}>
+          <Button type="button" variant="secondary" disabled={saving} onClick={() => onOpenChange(false)}>
             取消
           </Button>
-          <Button variant="primary" loading={saving} onClick={() => void executeSave(false)}>
+          <Button type="button" variant="primary" loading={saving} onClick={() => void executeSave(false)}>
             {isEdit ? '保存配置' : '保存并探活'}
           </Button>
         </div>
       }
     >
-      <div className="space-y-4">
+      <div className="gw-modal-form">
         {errorMsg ? <InlineCallout tone="error">{errorMsg}</InlineCallout> : null}
 
-        <FormField label="模型厂商" id="upf-preset">
-          {(c) => (
-            <SelectInput
-              {...c}
-              disabled={isEdit}
-              value={preset}
-              onValueChange={(v) => handlePresetChange(v as ModelProviderPreset)}
-              options={PRESET_OPTIONS}
-            />
-          )}
-        </FormField>
+        <InlineCallout tone="info">仅演示配置布局时请勿输入生产密钥；主密钥采用 AES-256-GCM 加密存储。</InlineCallout>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="gw-fields">
+          <FormField label="模型厂商" id="upf-preset">
+            {(c) => (
+              <SelectInput
+                {...c}
+                disabled={isEdit}
+                value={preset}
+                onValueChange={(v) => handlePresetChange(v as ModelProviderPreset)}
+                options={PRESET_OPTIONS}
+              />
+            )}
+          </FormField>
           <FormField label="账号展示名称" id="upf-name">
             {(c) => (
               <TextInput
@@ -311,11 +310,7 @@ export function UnifiedProviderFormDrawer({
               />
             )}
           </FormField>
-          <FormField
-            label="渠道编码"
-            id="upf-code"
-            description="用于生成不可变 modelKey，创建后不可修改"
-          >
+          <FormField label="渠道编码" id="upf-code">
             {(c) => (
               <TextInput
                 {...c}
@@ -327,6 +322,22 @@ export function UnifiedProviderFormDrawer({
               />
             )}
           </FormField>
+          {preset === 'custom' ? (
+            <FormField label="通信协议" id="upf-custom-proto" tooltip={customProtocolSpec.description}>
+              {(c) => (
+                <SelectInput
+                  {...c}
+                  value={customProtocol}
+                  onValueChange={(v) => setCustomProtocol(v as ModelWireProtocol)}
+                  options={ALL_PROTOCOL_OPTIONS}
+                />
+              )}
+            </FormField>
+          ) : (
+            <FormField label="通信协议" id="upf-proto-ro">
+              {(c) => <TextInput {...c} disabled value="兼容协议" />}
+            </FormField>
+          )}
         </div>
 
         <FormField
@@ -364,33 +375,17 @@ export function UnifiedProviderFormDrawer({
         </FormField>
 
         {preset === 'custom' ? (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <FormField
-              label="通信协议"
-              id="upf-custom-proto"
-              tooltip={customProtocolSpec.description}
-            >
-              {(c) => (
-                <SelectInput
-                  {...c}
-                  value={customProtocol}
-                  onValueChange={(v) => setCustomProtocol(v as ModelWireProtocol)}
-                  options={ALL_PROTOCOL_OPTIONS}
-                />
-              )}
-            </FormField>
-            <FormField label="基础接口地址" id="upf-custom-url">
-              {(c) => (
-                <TextInput
-                  {...c}
-                  autoComplete="off"
-                  placeholder={customProtocolSpec.baseUrlPlaceholder}
-                  value={customBaseUrl}
-                  onChange={(e) => setCustomBaseUrl(e.target.value)}
-                />
-              )}
-            </FormField>
-          </div>
+          <FormField label="基础接口地址" id="upf-custom-url">
+            {(c) => (
+              <TextInput
+                {...c}
+                autoComplete="off"
+                placeholder={customProtocolSpec.baseUrlPlaceholder}
+                value={customBaseUrl}
+                onChange={(e) => setCustomBaseUrl(e.target.value)}
+              />
+            )}
+          </FormField>
         ) : (
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -404,18 +399,15 @@ export function UnifiedProviderFormDrawer({
               ))}
             </div>
 
+            <h3 className="gw-section-title">能力域独立配置</h3>
             <Accordion
+              showActionLabel
               type="single"
               collapsible
               items={[
                 {
                   value: 'overrides',
-                  title: '能力域独立覆写（选填）',
-                  meta: (
-                    <Text size="label" tone="muted">
-                      私有代理地址或独立 AK/SK 凭证
-                    </Text>
-                  ),
+                  title: '展开各能力域独立凭证与地址',
                   content: (
                     <div className="space-y-3 py-2">
                       {overrideDomains.map((domain) => {
@@ -555,6 +547,6 @@ export function UnifiedProviderFormDrawer({
           </div>
         )}
       </div>
-    </Drawer>
+    </Modal>
   );
 }

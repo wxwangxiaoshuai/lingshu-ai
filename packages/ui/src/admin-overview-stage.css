@@ -1,0 +1,141 @@
+/* 管理端系统概览：待办 + 四联 KPI 单面板（1:1 对齐 admin.html .panel/.todo/.metrics） */
+
+.admin-overview-stage {
+  container-type: inline-size;
+  container-name: adminoverview;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.admin-overview-panel {
+  margin: 0;
+  padding: 17px 20px;
+  border: 1px solid var(--color-outline);
+  border-radius: 13px;
+  background: var(--color-surface);
+}
+
+.admin-overview-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.admin-overview-todo {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.admin-overview-todo-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--color-content-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.admin-overview-todo-value {
+  color: var(--color-content);
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-overview-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 18px;
+  border-top: 1px solid var(--color-outline);
+}
+
+.admin-overview-metric {
+  min-width: 0;
+  padding-left: 8px;
+  border-right: 1px solid var(--color-outline);
+}
+
+.admin-overview-metric:last-child {
+  border-right: none;
+}
+
+.admin-overview-metric-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-content-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.admin-overview-metric-row svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  color: var(--color-brand);
+}
+
+.admin-overview-metric-value {
+  display: block;
+  margin-top: 5px;
+  color: var(--color-content);
+  font-size: 29px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: -0.6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-overview-metric-value.is-accent {
+  color: var(--color-brand);
+}
+
+.admin-overview-pending {
+  margin: 0;
+  padding: 14px 16px;
+  border: 1px dashed var(--color-outline);
+  border-radius: 12px;
+  background: var(--color-surface-subtle);
+  color: var(--color-content-muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+@container adminoverview (max-width: 840px) {
+  .admin-overview-panel {
+    padding: 14px;
+  }
+
+  .admin-overview-metric {
+    padding-left: 0;
+  }
+
+  .admin-overview-metric-value {
+    font-size: 24px;
+  }
+
+  .admin-overview-todo,
+  .admin-overview-metrics {
+    gap: 8px;
+  }
+}
+
+@container adminoverview (max-width: 590px) {
+  .admin-overview-todo,
+  .admin-overview-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  .admin-overview-metric:nth-child(2) {
+    border-right: none;
+  }
+}

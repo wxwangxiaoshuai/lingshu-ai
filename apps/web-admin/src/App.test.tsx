@@ -42,9 +42,9 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
         ok: true,
         data: {
           activeTenants: 42,
-          grossMarginPct: 68.5,
-          onlineDesktopNodes: 19,
-          complianceBlocksToday: 7,
+          grossMarginPct: null,
+          onlineDesktopNodes: null,
+          complianceBlocksToday: null,
         },
       }),
     );
@@ -52,7 +52,7 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
     renderAdminApp('/');
 
     const nav = screen.getByRole('navigation', { name: '管理端主导航' });
-    expect(nav.querySelectorAll('a')).toHaveLength(20);
+    expect(nav.querySelectorAll('a')).toHaveLength(19);
     expect(screen.getByText('租户与客户')).toBeTruthy();
     expect(screen.getByText('AI 能力与运行')).toBeTruthy();
     expect(screen.getByText('运营与风控')).toBeTruthy();
@@ -60,18 +60,18 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
 
     await waitFor(() => {
       expect(screen.getByText('42')).toBeTruthy();
-      expect(screen.getByText('68.5%')).toBeTruthy();
-      expect(screen.getByText('19')).toBeTruthy();
-      expect(screen.getByText('7')).toBeTruthy();
     });
-    // C-15：无接口的区块显示「数据接入中」，不得误导为「暂无待处理事项」
-    expect(screen.getAllByText('数据接入中').length).toBeGreaterThan(0);
+    // C-15 / Page 09：未接入 KPI 与待办一律显示「—」，严禁假数据
+    const emDashes = screen.getAllByText('—');
+    expect(emDashes.length).toBeGreaterThanOrEqual(7);
+    expect(screen.queryByText('68.5%')).toBeNull();
     expect(screen.queryByText(/暂无待处理/)).toBeNull();
-    expect(screen.getByRole('link', { name: '会话回放' })).toBeTruthy();
+    expect(screen.getAllByText(/尚未接入/).length).toBeGreaterThan(0);
+    expect(screen.getByRole('link', { name: 'Agent 观测与回放' })).toBeTruthy();
 
     // 打开管理员菜单应展示中文角色「平台管理员」，无裸枚举 platform_admin
     fireEvent.click(screen.getByRole('button', { name: /管理员菜单：/ }));
-    expect(screen.getAllByText('平台管理员').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/平台管理员/).length).toBeGreaterThanOrEqual(1);
     expect(screen.queryByText('platform_admin')).toBeNull();
   });
 
@@ -103,14 +103,13 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
     renderAdminApp('/tenants');
     await waitFor(() => {
       expect(screen.getByText('星辰美业连锁')).toBeTruthy();
-      expect(screen.getByText('12,800 点')).toBeTruthy();
-      expect(screen.getByText('¥368.50')).toBeTruthy();
+      expect(screen.getByText('12,800 · ¥368.50')).toBeTruthy();
     });
     cleanup();
 
     renderAdminApp('/billing');
     expect(screen.getByRole('heading', { level: 1, name: '订阅与计费' })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: '商品目录 SKU' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: '商品目录' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: '计量与计价规则' })).toBeTruthy();
   });
 
@@ -168,8 +167,8 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
   });
 
   it('AC-02 & AC-03 & P2-01: 未上线路由 ComingSoon、未知路由 404、未登录自动跳转登录页、加载骨架与错误归类', async () => {
-    renderAdminApp('/sessions');
-    expect(screen.getByRole('heading', { level: 2, name: '会话回放即将上线' })).toBeTruthy();
+    renderAdminApp('/audit-logs');
+    expect(screen.getByRole('heading', { level: 2, name: '审计日志即将上线' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '返回 系统概览' })).toBeTruthy();
     cleanup();
 
@@ -333,10 +332,10 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
 
     fireEvent.click(screen.getByRole('button', { name: '详情' }));
     await waitFor(() => {
-      expect(screen.getByText('清风茶社（总店）')).toBeTruthy();
+      expect(screen.getByText(/清风茶社（总店）/)).toBeTruthy();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: '冻结租户' }));
+    fireEvent.click(screen.getByRole('button', { name: '风控冻结' }));
     fireEvent.change(screen.getByLabelText('冻结原因（必填，2~200 字）'), {
       target: { value: '违规外呼投诉' },
     });
@@ -375,6 +374,9 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
 
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: '登录管理控制台' })).toBeTruthy();
+      expect(
+        screen.getByText('当前管理员会话已失效或已在其他设备登录，请重新验证身份。'),
+      ).toBeTruthy();
     });
     expect(warnSpy).toHaveBeenCalledWith('登录状态已过期，请重新登录', { id: 'admin-session-expired' });
   });

@@ -127,7 +127,7 @@ describe('商家端订单中心与双形态收银台（AC-03 ~ AC-06）', () => 
 
     renderMerchant('/settings/orders');
 
-    expect(await screen.findByText('成长版季付套餐')).toBeTruthy();
+    expect(await screen.findByText(/成长版季付套餐/)).toBeTruthy();
     expect(screen.getByText('¥299.00')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: '去支付' }));
@@ -194,7 +194,7 @@ describe('商家端订单中心与双形态收银台（AC-03 ~ AC-06）', () => 
     renderMerchant('/settings/orders', {
       user: { id: 'usr_mgr' as UserId, name: '李店长', role: 'store_manager' },
     });
-    expect(await screen.findByText('成长版季付套餐')).toBeTruthy();
+    expect(await screen.findByText(/成长版季付套餐/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: '去支付' })).toBeNull();
     cleanup();
 

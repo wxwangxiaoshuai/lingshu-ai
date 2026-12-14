@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import {
-  Accordion, Breadcrumb, ChartDistributionBar, ChartTrend, CreditBucketRatioBar, DataTable, KeyValueList, MasterDetailLayout, Pagination, QaImportPreview, ScrollArea, SplitCompareLayout, StatCard, Tabs, Tag, Topbar, Text, VersionDiffTable,
+  Accordion, BillingHero, BillingMoneyStrip, Breadcrumb, Button, ChartDistributionBar, ChartTrend, ComplianceGuide, CreditBucketMixRing, CreditBucketRatioBar, DataTable, DesktopDeviceList, DesktopFirstConnectWalk, DesktopFleetHero, DesktopPairCode, DirectoryBlank, DirectoryCell, DirectoryCount, DirectoryIdentity, DirectoryNotice, DirectoryRow, DirectorySheet, DirectoryToolbar, FaceStage, KeyValueList, MasterDetailLayout, OpsEntityCell, OpsKvRow, OpsStateDot, OpsStatsStrip, OrderBillHeader, OrderIdentityMark, OrderKvRow, OrderListTopline, OrderRecordList, OrderStatusDot, Pagination, QaImportPreview, ReachTimeTrack, RecordLines, ScrollArea, SettingsPageTitle, SplitCompareLayout, StatCard, StatusMark, Tabs, Tag, Topbar, Text, VerifyEnds, VerifyHero, VerifyRail, VerifyRecord, VerifyTip, VersionDiffTable,
   type DataTableColumn, type SortState,
 } from '@lingshu/ui';
-import { Users, Wallet } from 'lucide-react';
+import { ShieldCheck, Store, Users, Wallet } from 'lucide-react';
 import { Section, Specimen } from '../Section';
 
 interface Row { readonly id: string; readonly name: string; readonly plan: string; readonly credit: number }
@@ -110,6 +110,31 @@ export function DataSection() {
           ]}
         />
       </Specimen>
+      <Specimen label="管理端运营表实体与状态点（OpsEntityCell / OpsStateDot）" className="grid gap-3">
+        <div className="admin-ops space-y-3">
+          <OpsEntityCell markName="云栖装饰" name="云栖装饰" sub="T-1086" />
+          <div className="flex flex-wrap gap-4">
+            <OpsStateDot>使用中</OpsStateDot>
+            <OpsStateDot tone="wait">试用中</OpsStateDot>
+            <OpsStateDot tone="bad">已冻结</OpsStateDot>
+            <OpsStateDot tone="dim">已到期</OpsStateDot>
+          </div>
+        </div>
+      </Specimen>
+      <Specimen label="管理端运营详情 KPI / 键值行（OpsStatsStrip / OpsKvRow）" className="grid gap-3">
+        <div className="admin-ops">
+          <OpsStatsStrip
+            items={[
+              { key: 'net', label: '净可用积分', value: '11,600' },
+              { key: 'held', label: '在途冻结', value: '120' },
+              { key: 'debt', label: '透支负债', value: '0' },
+              { key: 'exp', label: '7日临期', value: '800' },
+            ]}
+          />
+          <OpsKvRow label="结转桶 · 2026-12-31 到期" value="1,600 积分" mono />
+          <OpsKvRow label="月赠桶 · 2026-12-31 到期" value="6,500 积分" mono />
+        </div>
+      </Specimen>
       <Specimen label="算力积分多桶占比条（CreditBucketRatioBar：正常 / 零积分）" className="grid gap-4 lg:grid-cols-2">
         <CreditBucketRatioBar
           totalPoints={19050}
@@ -124,6 +149,120 @@ export function DataSection() {
           segments={[
             { key: 'sub', label: '套餐月赠', points: 0, hue: 'blue' },
             { key: 'topup', label: '加油包', points: 0, hue: 'wathet' },
+          ]}
+        />
+      </Specimen>
+      <Specimen label="订阅账本舞台（BillingHero / MoneyStrip / MixRing）" className="space-y-4">
+        <BillingHero
+          title="轻量获客组"
+          subtitle="本周期至 2026 年 12 月 31 日 · 下次发放 01 月 01 日"
+          benefits={[
+            { label: '每月赠送', value: '15,000 点' },
+            { label: '免费空间', value: '20 GB' },
+            { label: '云端并发', value: '3 路' },
+            { label: '加油包', value: '标准价' },
+          ]}
+        />
+        <BillingMoneyStrip netAvailable={11280} totalRemaining={11600} heldPoints={320} overdraftPoints={0} />
+        <CreditBucketMixRing
+          totalPoints={11600}
+          segments={[
+            { key: 'sub', label: '套餐月赠', points: 7200, hue: 'blue' },
+            { key: 'topup', label: '加油包', points: 3000, hue: 'turquoise' },
+            { key: 'gift', label: '活动赠送', points: 1400, hue: 'wathet' },
+          ]}
+        />
+      </Specimen>
+      <Specimen label="合规引导与触达时段轨 / 订单身份标" className="space-y-4">
+        <ComplianceGuide title="什么时候需要加白？">持有对应证明时才需要登记。</ComplianceGuide>
+        <ReachTimeTrack
+          startMinute={9 * 60}
+          endMinute={19 * 60}
+          legalStartMinute={8 * 60}
+          legalEndMinute={21 * 60}
+          onChange={() => undefined}
+        />
+        <div className="flex gap-3">
+          <OrderIdentityMark />
+          <OrderIdentityMark energy />
+        </div>
+        <OrderListTopline action={<Button type="button" variant="link" size="sm">刷新</Button>} />
+        <OrderRecordList
+          rows={[
+            {
+              id: 'LS202612140831',
+              subject: '轻量获客组',
+              bizLabel: '续费 · 月付',
+              amountLabel: '¥199.00',
+              paymentLabel: '待支付',
+              paymentTone: 'orange',
+              fulfillmentLabel: '待履约',
+              fulfillmentTone: 'dim',
+              dateLabel: '2026-12-14',
+              timeLabel: '14:32:08',
+            },
+            {
+              id: 'LS202612130832',
+              subject: '积分加油包',
+              bizLabel: '单次购买',
+              energy: true,
+              amountLabel: '¥500.00',
+              paymentLabel: '已支付',
+              paymentTone: 'green',
+              fulfillmentLabel: '履约处理中',
+              fulfillmentTone: 'orange',
+              dateLabel: '2026-12-13',
+              timeLabel: '14:32:08',
+            },
+          ]}
+          renderActions={() => (
+            <Button type="button" variant="link" size="sm">查看详情</Button>
+          )}
+        />
+        <OrderBillHeader
+          title="轻量获客组 · 续费 · 月付"
+          payment={<OrderStatusDot label="待支付" tone="orange" />}
+          fulfillment={<OrderStatusDot label="待履约" tone="dim" />}
+        />
+        <OrderKvRow label="订单号" value="LS202612140831" />
+      </Specimen>
+      <Specimen label="桌面执行端舞台（Fleet / DeviceList / PairCode / Walk）" className="space-y-4">
+        <DesktopFleetHero
+          boundCount={3}
+          maxQuota={4}
+          onlineCount={2}
+          idleSlots={5}
+          actions={<Button type="button" variant="primary" size="sm">＋ 连接电脑</Button>}
+        />
+        <DesktopDeviceList
+          devices={[
+            {
+              id: 'g1',
+              name: '前台工作站',
+              storeName: '云栖总店',
+              online: true,
+              lastSeen: '刚刚',
+              busySlots: 2,
+              totalSlots: 4,
+            },
+            {
+              id: 'g2',
+              name: '设计部电脑',
+              storeName: '云栖总店',
+              online: false,
+              lastSeen: '昨天 18:42',
+              busySlots: 0,
+              totalSlots: 3,
+            },
+          ]}
+          onInspect={() => undefined}
+        />
+        <DesktopPairCode code="482 619" />
+        <DesktopFirstConnectWalk
+          steps={[
+            { where: '在目标电脑', title: '打开桌面执行端', copy: '登录后选择「连接企业」。', art: 'app' },
+            { where: '网页 → 电脑', title: '获取并输入配对码', copy: '在电脑端输入配对码。', art: 'pin' },
+            { where: '回到本页', title: '核对电脑名称', copy: '确认是自己的电脑。', art: 'verify' },
           ]}
         />
       </Specimen>
@@ -153,6 +292,39 @@ export function DataSection() {
           master={<Text size="label" tone="muted">左侧主列表导航区（词库目录 / 书架）</Text>}
           detail={<Text size="body">右侧详情区，宽屏并排展示，窄屏自动上下堆叠。</Text>}
         />
+      </Specimen>
+      <Specimen label="SettingsPageTitle / Directory / Verify" className="grid gap-4">
+        <SettingsPageTitle title="门店管理" description="管理门店信息、负责人和营业状态" />
+        <DirectoryToolbar
+          leading={<DirectoryCount label="营业中门店" value={3} unit="家" />}
+          actions={<Text size="label" tone="muted">新建门店</Text>}
+        />
+        <DirectoryNotice>企业账户已冻结，当前仅可查看。</DirectoryNotice>
+        <DirectorySheet label="门店目录样张" variant="stores" columns={['门店名称 / 地址', '营业状态', '关联成员', '操作']}>
+          <DirectoryRow>
+            <DirectoryCell>
+              <DirectoryIdentity mark={<Store className="size-4" />} title="云栖装饰" meta="杭州 · 西湖区" badge="总店" />
+            </DirectoryCell>
+            <DirectoryCell><StatusMark tone="live">营业中</StatusMark></DirectoryCell>
+            <DirectoryCell>5 人</DirectoryCell>
+            <DirectoryCell ops>编辑</DirectoryCell>
+          </DirectoryRow>
+        </DirectorySheet>
+        <DirectoryBlank title="暂无门店" />
+        <VerifyTip tone="warn">营业执照右下角被遮挡，请重新提供完整清晰的执照。</VerifyTip>
+        <VerifyHero icon={<ShieldCheck />} title="企业认证已生效" description="直播助播、AI 外呼等能力可按套餐开通。" />
+        <VerifyRail
+          label="企业认证进度样张"
+          steps={[
+            { id: 'info', label: '企业与法人信息', status: 'done' },
+            { id: 'face', label: '法人刷脸', status: 'active' },
+            { id: 'result', label: '核验结果', status: 'pending' },
+          ]}
+        />
+        <RecordLines items={[{ label: '企业名称', value: '杭州云栖装饰有限公司' }]} />
+        <VerifyRecord icon={<Store className="size-4" />} title="自动核验" meta="12 月 12 日" status={<StatusMark tone="live">通过</StatusMark>} />
+        <FaceStage title="请法定代表人本人扫码核身" qr={<Text size="label" tone="muted">二维码</Text>} caption="核身完成后自动继续" />
+        <VerifyEnds hint="还可免费核验 2 次"><Text size="label">下一步</Text></VerifyEnds>
       </Specimen>
     </Section>
   );

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CAPABILITY_SOURCE_LABELS,
   MODEL_CAPABILITY_LABELS,
@@ -25,17 +25,20 @@ import { microsToYuanString } from '@lingshu/shared/money';
 import {
   AlertDialog,
   Button,
-  Card,
   DataTable,
-  EmptyState,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
   InlineCallout,
   Modal,
   SegmentedControl,
   SelectInput,
   StatusBadge,
-  Surface,
   Tag,
   Text,
+  TextInput,
   toast,
   type DataTableColumn,
 } from '@lingshu/ui';
@@ -53,6 +56,7 @@ import {
   extractAssetImpactError,
   type AssetImpactGuardState,
 } from './AssetImpactGuardModal';
+import { PricingFeedback, ProviderProbeFeedback } from './GatewayFeedback';
 import { ModelAssetFormDrawer } from './ModelAssetFormDrawer';
 import { ModelDiscoveryDrawer } from './ModelDiscoveryDrawer';
 import { UnifiedProviderFormDrawer } from './UnifiedProviderFormDrawer';
@@ -133,10 +137,15 @@ export function ProvidersAndModelsTab({
   const canManagePricing = Boolean(user && hasPermission(user.role, 'admin.pricing.manage'));
 
   const [subTab, setSubTab] = useState<'providers' | 'models'>(initialSubTab ?? 'providers');
-  const [pricingFilter, setPricingFilter] = useState<'all' | 'unpriced'>(initialPricingFilter ?? 'all');
+  const [pricingFilter, setPricingFilter] = useState<'all' | 'unpriced' | 'priced'>(
+    initialPricingFilter ?? 'all',
+  );
   const [modelTypeFilter, setModelTypeFilter] = useState<string>('all');
   const [providerFilter, setProviderFilter] = useState<string>('all');
+  const [modelKeyword, setModelKeyword] = useState('');
   const [manageModelsProviderId, setManageModelsProviderId] = useState<string | null>(null);
+  const [manageModelsKeyword, setManageModelsKeyword] = useState('');
+  const [manageModelsPricing, setManageModelsPricing] = useState<'all' | 'unpriced' | 'priced'>('all');
   const [onlyUnhealthy, setOnlyUnhealthy] = useState(Boolean(focusUnhealthyProviders));
 
   const [catalog, setCatalog] = useState<UnifiedVendorCatalogDto | null>(null);
@@ -147,7 +156,8 @@ export function ProvidersAndModelsTab({
 
   const [providerDrawerOpen, setProviderDrawerOpen] = useState(false);
   const [editingProvider, setEditingProvider] = useState<AdminModelProviderDto | null>(null);
-  const [probingProviderId, setProbingProviderId] = useState<string | null>(null);
+  const [probes, setProbes] = useState<Record<string, { busy?: boolean; reason?: string }>>({});
+  const [savedId, setSavedId] = useState<string | null>(null);
 
   const [discoveryProvider, setDiscoveryProvider] = useState<AdminModelProviderDto | null>(null);
   const [modelDrawerOpen, setModelDrawerOpen] = useState(false);
@@ -168,12 +178,21 @@ export function ProvidersAndModelsTab({
 
   useEffect(() => {
     if (!focusSeq) return;
+    setSavedId(null);
+    if (initialPricingFilter === 'unpriced') {
+      setProviderFilter('all');
+      setModelTypeFilter('all');
+      setModelKeyword('');
+    }
     if (initialSubTab) setSubTab(initialSubTab);
     if (initialPricingFilter) setPricingFilter(initialPricingFilter);
     setOnlyUnhealthy(Boolean(focusUnhealthyProviders));
   }, [focusSeq, initialSubTab, initialPricingFilter, focusUnhealthyProviders]);
 
+  // 并发探活后可能触发多次刷新，只采用最后一次请求的列表。
+  const revision = useRef(0);
   const loadAll = useCallback(async () => {
+    const current = ++revision.current;
     setLoading(true);
     setError(null);
     try {
@@ -182,13 +201,15 @@ export function ProvidersAndModelsTab({
         adminModelGatewayApi.listProviders(),
         adminModelGatewayApi.listModels(),
       ]);
+      if (current !== revision.current) return;
       setCatalog(catRes);
       setProviders(prvRes);
       setModels(modRes);
     } catch (err) {
+      if (current !== revision.current) return;
       setError(err instanceof Error ? err.message : '加载渠道与模型失败');
     } finally {
-      setLoading(false);
+      if (current === revision.current) setLoading(false);
     }
   }, []);
 
@@ -202,9 +223,11 @@ export function ProvidersAndModelsTab({
   }
 
   async function handleProbeProvider(p: AdminModelProviderDto) {
-    setProbingProviderId(p.id);
+    const update = (reason?: string) => setProbes((prev) => ({ ...prev, [p.id]: { reason } }));
+    setProbes((prev) => ({ ...prev, [p.id]: { busy: true } }));
     try {
       const res = await adminModelGatewayApi.probeProvider(p.id);
+      update(res.ok ? undefined : res.errorReason || '探活失败');
       if (res.ok) {
         toast.success(`「${p.displayName}」探活成功（${res.latencyMs} ms）`);
       } else {
@@ -212,9 +235,7 @@ export function ProvidersAndModelsTab({
       }
       notifyMutated();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '探活请求失败');
-    } finally {
-      setProbingProviderId(null);
+      update(err instanceof Error ? err.message : '探活请求失败，请重试');
     }
   }
 
@@ -319,6 +340,10 @@ export function ProvidersAndModelsTab({
     try {
       const list = await adminBillingApi.listMeters({ page: 1, pageSize: 20, keyword: model.modelKey });
       const found = list.items.find((x) => x.meterKey === model.modelKey) ?? null;
+      if (!found) {
+        toast.error('未找到当前计价规则，请刷新模型列表后重试');
+        return;
+      }
       setEditingMeter(found);
       setPricingDrawerOpen(true);
     } catch (err) {
@@ -336,6 +361,9 @@ export function ProvidersAndModelsTab({
     if (pricingFilter === 'unpriced' && (m.meterStatus === 'ACTIVE' || m.modelType === 'realtime_voice')) {
       return false;
     }
+    if (pricingFilter === 'priced' && m.meterStatus !== 'ACTIVE') return false;
+    const kw = modelKeyword.trim().toLowerCase();
+    if (kw && !`${m.displayName} ${m.modelKey}`.toLowerCase().includes(kw)) return false;
     return true;
   });
 
@@ -343,16 +371,136 @@ export function ProvidersAndModelsTab({
     ? (providers.find((p) => p.id === manageModelsProviderId) ?? null)
     : null;
   const managingProviderModels = manageModelsProviderId
-    ? models.filter((m) => m.providerId === manageModelsProviderId)
+    ? models.filter((m) => {
+        if (m.providerId !== manageModelsProviderId) return false;
+        if (manageModelsPricing === 'unpriced' && (m.meterStatus === 'ACTIVE' || m.modelType === 'realtime_voice')) {
+          return false;
+        }
+        if (manageModelsPricing === 'priced' && m.meterStatus !== 'ACTIVE') return false;
+        const kw = manageModelsKeyword.trim().toLowerCase();
+        if (!kw) return true;
+        return `${m.displayName} ${m.modelKey}`.toLowerCase().includes(kw);
+      })
     : [];
 
   function jumpToProviderModels(providerId: string, onlyUnpriced = false) {
+    setSavedId(null);
     setManageModelsProviderId(null);
+    setManageModelsKeyword('');
+    setManageModelsPricing('all');
+    setModelKeyword('');
     setProviderFilter(providerId);
     setModelTypeFilter('all');
     setPricingFilter(onlyUnpriced ? 'unpriced' : 'all');
     setSubTab('models');
   }
+
+  useEffect(() => {
+    setSavedId(null);
+  }, [subTab, providerFilter, pricingFilter, modelTypeFilter, modelKeyword, manageModelsKeyword, manageModelsPricing]);
+
+  const saved = models.find((m) => m.id === savedId);
+  const feedback = saved && canManagePricing && !loading && !error ? (
+    <PricingFeedback
+      saved={saved}
+      rows={managingProvider ? managingProviderModels : visibleModels}
+      onOpen={(m) => void handleOpenPricing(m)}
+      onDismiss={() => setSavedId(null)}
+    />
+  ) : null;
+
+  /** 「管理模型」弹窗精简列：名称/能力规格/计价/状态/操作（对齐 gateway-pricing manageModels） */
+  const manageModelColumns: DataTableColumn<AdminModelAssetDto>[] = [
+    {
+      key: 'name',
+      header: '模型名称 / 标识',
+      sticky: 'left',
+      cell: (r) => (
+        <div className="min-w-40 space-y-0.5">
+          <Text size="body" weight="semibold">{r.displayName}</Text>
+          <Text as="div" size="label" tone="muted" mono>{r.modelKey}</Text>
+        </div>
+      ),
+    },
+    {
+      key: 'capability',
+      header: '能力及规格',
+      cell: (r) => (
+        <div className="space-y-0.5">
+          <Text size="body">{MODEL_TYPE_LABELS[r.modelType]}</Text>
+          <Text as="div" size="label" tone="muted" className="tabular-nums">{formatModelSpecSummary(r)}</Text>
+        </div>
+      ),
+    },
+    {
+      key: 'pricing',
+      header: '计价',
+      cell: (r) => (
+        r.modelType === 'realtime_voice' ? (
+          <Tag tone="gray">预留</Tag>
+        ) : r.meterStatus === 'ACTIVE' ? (
+          <div className="space-y-0.5">
+            <StatusBadge tone="green">已生效</StatusBadge>
+            <Text as="div" size="label" tone="muted" className="tabular-nums">
+              {r.meterMode === 'LLM_TOKEN'
+                ? `入 ¥${microsToYuanString(r.inputUncachedPricePerMillionMicros ?? 0)} / 出 ¥${microsToYuanString(r.outputPricePerMillionMicros ?? 0)}`
+                : r.pointsPerUnit !== null
+                  ? `${r.pointsPerUnit} 点 / ${r.unitName ?? '次'}`
+                  : '平台承担'}
+            </Text>
+          </div>
+        ) : (
+          <StatusBadge tone="orange">待配价</StatusBadge>
+        )
+      ),
+    },
+    {
+      key: 'status',
+      header: '状态',
+      cell: (r) => (
+        <StatusBadge tone={r.status === 'ACTIVE' ? 'green' : 'gray'}>
+          {r.status === 'ACTIVE' ? '启用' : '已停用'}
+        </StatusBadge>
+      ),
+    },
+    {
+      key: 'actions',
+      header: '操作',
+      sticky: 'right',
+      cell: (r) => (
+        <div className="flex flex-wrap items-center gap-1">
+          {r.modelType !== 'realtime_voice' ? (
+            <Button
+              variant="text"
+              size="sm"
+              onClick={() =>
+                onOpenPlayground({ mode: 'model', modelKey: r.modelKey }, r.displayName, r.modelType, r.configJson)
+              }
+            >
+              试跑
+            </Button>
+          ) : null}
+          {canManage ? (
+            <Button
+              variant="text"
+              size="sm"
+              onClick={() => {
+                setEditingModel(r);
+                setModelDrawerOpen(true);
+              }}
+            >
+              编辑
+            </Button>
+          ) : null}
+          {canManagePricing && r.modelType !== 'realtime_voice' ? (
+            <Button variant="secondary" size="sm" onClick={() => void handleOpenPricing(r)}>
+              {r.meterStatus === 'ACTIVE' ? '改价' : '去配价'}
+            </Button>
+          ) : null}
+        </div>
+      ),
+    },
+  ];
 
   const modelColumns: DataTableColumn<AdminModelAssetDto>[] = [
     {
@@ -441,14 +589,7 @@ export function ProvidersAndModelsTab({
               </Text>
             </div>
           ) : (
-            <div className="flex items-center gap-1.5">
-              <StatusBadge tone="orange">待配价</StatusBadge>
-              {canManagePricing ? (
-                <Button variant="text" size="sm" onClick={() => void handleOpenPricing(r)}>
-                  去配价
-                </Button>
-              ) : null}
-            </div>
+            <StatusBadge tone="orange">待配价</StatusBadge>
           )}
         </div>
       ),
@@ -467,13 +608,19 @@ export function ProvidersAndModelsTab({
       header: '操作',
       sticky: 'right',
       cell: (r) => (
-        <div className="flex flex-wrap items-center gap-1">
+        <div className="flex flex-nowrap items-center gap-1">
           {r.modelType !== 'realtime_voice' ? (
             <Button
+              type="button"
               variant="text"
               size="sm"
               onClick={() =>
-                onOpenPlayground({ mode: 'model', modelKey: r.modelKey }, r.displayName, r.modelType, r.configJson)
+                onOpenPlayground(
+                  { mode: 'model', modelKey: r.modelKey },
+                  r.displayName,
+                  r.modelType,
+                  r.configJson,
+                )
               }
             >
               试跑
@@ -481,6 +628,7 @@ export function ProvidersAndModelsTab({
           ) : null}
           {canManage ? (
             <Button
+              type="button"
               variant="text"
               size="sm"
               onClick={() => {
@@ -491,47 +639,54 @@ export function ProvidersAndModelsTab({
               编辑
             </Button>
           ) : null}
-          {canManagePricing && r.meterStatus === 'ACTIVE' ? (
-            <Button variant="text" size="sm" onClick={() => void handleOpenPricing(r)}>
-              改价
+          {canManagePricing && r.modelType !== 'realtime_voice' ? (
+            <Button type="button" variant={r.meterStatus === 'ACTIVE' ? 'text' : 'secondary'} size="sm" onClick={() => void handleOpenPricing(r)}>
+              {r.meterStatus === 'ACTIVE' ? '改价' : '去配价'}
             </Button>
           ) : null}
           {canManage ? (
-            <Button
-              variant={r.status === 'ACTIVE' ? 'danger-outline' : 'text'}
-              size="sm"
-              onClick={() => void handleToggleModelStatus(r)}
-            >
-              {r.status === 'ACTIVE' ? '停用' : '启用'}
-            </Button>
-          ) : null}
-          {canManage ? (
-            <Button
-              variant="danger-outline"
-              size="sm"
-              onClick={() => setConfirmDelete({ kind: 'model', target: r })}
-            >
-              删除
-            </Button>
-          ) : null}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button type="button" variant="secondary" size="sm">
+                  更多 ⋯
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => void handleToggleModelStatus(r)}>
+                  {r.status === 'ACTIVE' ? '停用' : '启用'}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  tone="danger"
+                  onSelect={() => setConfirmDelete({ kind: 'model', target: r })}
+                >
+                  删除
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : (
+            <Text size="label" tone="muted">
+              只读
+            </Text>
+          )}
         </div>
       ),
     },
   ];
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="gw-stage">
+      <div className="gw-tools">
         <SegmentedControl
           aria-label="渠道与模型视图切换"
           value={subTab}
           onValueChange={(v: string) => setSubTab(v as 'providers' | 'models')}
           options={[
-            { value: 'providers', label: `厂商账号 (${providers.length})` },
-            { value: 'models', label: `全部模型 (${models.length})` },
+            { value: 'providers', label: '厂商账号' },
+            { value: 'models', label: '全部模型' },
           ]}
         />
-        <div className="flex items-center gap-2">
+        <div className="gw-tools-grow">
           {subTab === 'providers' && onlyUnhealthy ? (
             <Button variant="text" size="sm" onClick={() => setOnlyUnhealthy(false)}>
               查看全部厂商
@@ -539,7 +694,9 @@ export function ProvidersAndModelsTab({
           ) : null}
           {canManage && subTab === 'models' ? (
             <Button
-              variant="primary"
+              type="button"
+              variant="secondary"
+              size="sm"
               disabled={providers.length === 0}
               onClick={() => {
                 setEditingModel(null);
@@ -552,214 +709,258 @@ export function ProvidersAndModelsTab({
           ) : null}
           {canManage && subTab === 'providers' ? (
             <Button
+              type="button"
               variant="primary"
+              size="sm"
               onClick={() => {
                 setEditingProvider(null);
                 setProviderDrawerOpen(true);
               }}
             >
-              接入厂商账号
+              ＋ 接入厂商账号
             </Button>
           ) : null}
         </div>
       </div>
 
-      {error ? <InlineCallout tone="error">{error}</InlineCallout> : null}
+      {error ? (
+        <InlineCallout tone="error">
+          {error}
+          <Button variant="text" size="sm" onClick={() => void loadAll()}>重新加载</Button>
+        </InlineCallout>
+      ) : null}
 
       {subTab === 'providers' ? (
-        visibleProviders.length === 0 && !loading ? (
-          <EmptyState
-            title="尚未接入模型厂商账号"
-            description="内置厂商只需录入一次主 API Key，即可统一发现与管理该厂商旗下全模态模型。"
-            action={
-              canManage ? (
-                <Button
-                  variant="primary"
-                  onClick={() => {
-                    setEditingProvider(null);
-                    setProviderDrawerOpen(true);
-                  }}
-                >
-                  接入第一个厂商账号
-                </Button>
-              ) : undefined
-            }
-          />
+        visibleProviders.length === 0 && !loading && !error ? (
+          onlyUnhealthy ? (
+            <section className="gw-panel" role="status">当前没有需要检查的厂商账号</section>
+          ) : <section className="gw-panel">
+            <div className="gw-zero">
+              尚未接入模型厂商账号
+              {canManage ? (
+                <div className="gw-zero-actions">
+                  <Button
+                    type="button"
+                    variant="primary"
+                    onClick={() => {
+                      setEditingProvider(null);
+                      setProviderDrawerOpen(true);
+                    }}
+                  >
+                    接入第一个厂商账号
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          </section>
         ) : (
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <div className="gw-provider-cards">
             {visibleProviders.map((p) => {
               const domainEntries = Object.entries(p.modelCountByType ?? {}) as Array<[ModelType, number]>;
               const providerModelsCount = models.filter((m) => m.providerId === p.id).length;
+              const brandGlyph = Array.from(p.displayName)[0] ?? '厂';
               return (
-                <Card key={p.id}>
-                  <div className="space-y-3">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <Text size="section" weight="semibold">
-                            {p.displayName}
-                          </Text>
-                          <Tag tone="wathet">{MODEL_PROVIDER_PRESET_LABELS[p.preset]}</Tag>
-                          {p.status === 'DISABLED' ? <StatusBadge tone="gray">已停用</StatusBadge> : null}
-                        </div>
+                <article key={p.id} className="gw-provider-card">
+                  <div className="gw-provider-card-head">
+                    <div className="flex min-w-0 items-start gap-2.5">
+                      <span className="gw-provider-brand" aria-hidden="true">
+                        {brandGlyph}
+                      </span>
+                      <div className="min-w-0 space-y-0.5">
+                        <Text as="div" size="section" weight="semibold">
+                          {p.displayName}
+                        </Text>
                         <Text as="div" size="label" tone="muted" mono>
-                          {p.providerCode} · {p.apiKeyMask}
+                          {p.providerCode}
+                          {p.hasCapabilityOverrides ? ' · 含局部覆写' : ''}
                         </Text>
                       </div>
-                      <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                        {p.hasCapabilityOverrides ? <Tag tone="blue">含局部覆写</Tag> : null}
-                        {p.lastProbeStatus === 'OK' ? (
-                          <StatusBadge tone="green">
-                            连接正常{p.lastProbeLatencyMs !== null ? ` · ${p.lastProbeLatencyMs} ms` : ''}
-                          </StatusBadge>
-                        ) : p.lastProbeStatus === 'FAILED' ? (
-                          <StatusBadge tone="red">探活异常</StatusBadge>
-                        ) : (
-                          <StatusBadge tone="orange">未探活</StatusBadge>
-                        )}
-                      </div>
                     </div>
+                    {p.status === 'DISABLED' ? (
+                      <StatusBadge tone="gray">已停用</StatusBadge>
+                    ) : p.lastProbeStatus === 'OK' ? (
+                      <StatusBadge tone="green">连接正常</StatusBadge>
+                    ) : p.lastProbeStatus === 'FAILED' ? (
+                      <StatusBadge tone="orange">探活异常</StatusBadge>
+                    ) : (
+                      <StatusBadge tone="gray">未探活</StatusBadge>
+                    )}
+                  </div>
 
-                    <Surface tone="subtle" border="hairline" radius="md" padding="sm">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {domainEntries.length > 0 ? (
-                            domainEntries.map(([t, count]) => (
-                              <Tag key={t} tone="gray">
-                                {MODEL_TYPE_LABELS[t]} {count}
-                              </Tag>
-                            ))
-                          ) : (
-                            <Text size="label" tone="muted">
-                              尚未挂载模型，点击下方「发现模型」一键挂载
-                            </Text>
-                          )}
-                        </div>
-                        {(p.unpricedModelCount ?? 0) > 0 ? (
-                          <Button
-                            variant="text"
-                            size="sm"
-                            onClick={() => jumpToProviderModels(p.id, true)}
-                          >
-                            {p.unpricedModelCount} 个待配价
-                          </Button>
-                        ) : null}
-                      </div>
-                    </Surface>
+                  <div className="gw-provider-channels">
+                    {domainEntries.length > 0 ? (
+                      domainEntries.map(([t]) => (
+                        <Tag key={t} tone="blue">
+                          {MODEL_TYPE_LABELS[t]}
+                        </Tag>
+                      ))
+                    ) : (
+                      <Text size="label" tone="muted">
+                        尚未挂载模型
+                      </Text>
+                    )}
+                  </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                      <div className="flex flex-wrap items-center gap-1">
-                        {providerModelsCount > 0 ? (
-                          <Button
-                            variant="text"
-                            size="sm"
-                            onClick={() => setManageModelsProviderId(p.id)}
-                          >
-                            管理模型 ({providerModelsCount})
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Text weight="semibold">{providerModelsCount} 个模型</Text>
+                    {(p.unpricedModelCount ?? 0) > 0 ? (
+                      <Button
+                        type="button"
+                        variant="text"
+                        size="sm"
+                        onClick={() => jumpToProviderModels(p.id, true)}
+                      >
+                        {p.unpricedModelCount} 个待配价
+                      </Button>
+                    ) : (
+                      <Text size="label" tone="muted">
+                        计价已生效
+                      </Text>
+                    )}
+                  </div>
+
+                  <div className="my-3">
+                    <ProviderProbeFeedback
+                      provider={p}
+                      reason={probes[p.id]?.reason}
+                      onEdit={canManage ? () => {
+                        setEditingProvider(p);
+                        setProviderDrawerOpen(true);
+                      } : undefined}
+                    />
+                  </div>
+                  <div className="gw-provider-actions">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => {
+                        setSavedId(null);
+                        setManageModelsKeyword('');
+                        setManageModelsPricing('all');
+                        setManageModelsProviderId(p.id);
+                      }}
+                    >
+                      管理模型
+                    </Button>
+                    {canManage ? (
+                      <Button type="button" variant="text" size="sm" onClick={() => setDiscoveryProvider(p)}>
+                        发现模型
+                      </Button>
+                    ) : null}
+                    {canManage && p.status === 'ACTIVE' ? (
+                      <Button
+                        type="button"
+                        variant="text"
+                        size="sm"
+                        loading={Boolean(probes[p.id]?.busy)}
+                        onClick={() => void handleProbeProvider(p)}
+                      >
+                        {p.lastProbeStatus === 'FAILED' ? '重新探活' : '探活'}
+                      </Button>
+                    ) : null}
+                    {canManage ? (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button type="button" variant="text" size="sm">
+                            更多 ⋯
                           </Button>
-                        ) : null}
-                        <Button variant="text" size="sm" onClick={() => setDiscoveryProvider(p)}>
-                          发现模型
-                        </Button>
-                        {canManage ? (
-                          <Button
-                            variant="text"
-                            size="sm"
-                            onClick={() => {
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem
+                            onSelect={() => {
                               setEditingProvider(p);
                               setProviderDrawerOpen(true);
                             }}
                           >
                             编辑配置
-                          </Button>
-                        ) : null}
-                        {canManage ? (
-                          <Button
-                            variant="text"
-                            size="sm"
-                            loading={probingProviderId === p.id}
-                            onClick={() => void handleProbeProvider(p)}
-                          >
-                            探活
-                          </Button>
-                        ) : null}
-                      </div>
-                      {canManage ? (
-                        <div className="flex items-center gap-1.5">
-                          <Button
-                            variant={p.status === 'ACTIVE' ? 'danger-outline' : 'text'}
-                            size="sm"
-                            onClick={() => void handleToggleProviderStatus(p)}
-                          >
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onSelect={() => void handleToggleProviderStatus(p)}>
                             {p.status === 'ACTIVE' ? '停用' : '启用'}
-                          </Button>
-                          <Button
-                            variant="danger-outline"
-                            size="sm"
-                            onClick={() => setConfirmDelete({ kind: 'provider', target: p })}
+                          </DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            tone="danger"
+                            onSelect={() => setConfirmDelete({ kind: 'provider', target: p })}
                           >
                             删除
-                          </Button>
-                        </div>
-                      ) : null}
-                    </div>
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    ) : null}
                   </div>
-                </Card>
+                </article>
               );
             })}
           </div>
         )
       ) : (
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="w-48">
-                <SelectInput
-                  aria-label="按厂商筛选模型"
-                  value={providerFilter}
-                  onValueChange={setProviderFilter}
-                  options={[
-                    { value: 'all', label: `全部厂商 (${providers.length})` },
-                    ...providers.map((p) => ({
-                      value: p.id,
-                      label: `${p.displayName} (${p.modelCount})`,
-                    })),
-                  ]}
-                />
-              </div>
-              <SegmentedControl
-                aria-label="按计价状态筛选模型"
-                value={pricingFilter}
-                onValueChange={(v: string) => setPricingFilter(v as 'all' | 'unpriced')}
+        <>
+          <div className="gw-tools">
+            <div className="w-44">
+              <SelectInput
+                aria-label="按厂商筛选模型"
+                value={providerFilter}
+                onValueChange={setProviderFilter}
                 options={[
-                  { value: 'all', label: '全部状态' },
-                  { value: 'unpriced', label: '仅看待配价' },
+                  { value: 'all', label: '全部厂商' },
+                  ...providers.map((p) => ({
+                    value: p.id,
+                    label: p.displayName,
+                  })),
                 ]}
               />
             </div>
-            <SegmentedControl
-              aria-label="按能力域筛选模型"
-              value={modelTypeFilter}
-              onValueChange={setModelTypeFilter}
-              options={[
-                { value: 'all', label: '全部类型' },
-                ...MODEL_TYPES.filter((t) => t !== 'realtime_voice').map((t) => ({
-                  value: t,
-                  label: MODEL_TYPE_LABELS[t],
-                })),
-              ]}
-            />
+            <div className="w-36">
+              <SelectInput
+                aria-label="按计价状态筛选模型"
+                value={pricingFilter}
+                onValueChange={(v) => setPricingFilter(v as 'all' | 'unpriced' | 'priced')}
+                options={[
+                  { value: 'all', label: '全部计价' },
+                  { value: 'unpriced', label: '待配价' },
+                  { value: 'priced', label: '已生效' },
+                ]}
+              />
+            </div>
+            <div className="w-40">
+              <SelectInput
+                aria-label="按能力域筛选模型"
+                value={modelTypeFilter}
+                onValueChange={setModelTypeFilter}
+                options={[
+                  { value: 'all', label: '全部能力' },
+                  ...MODEL_TYPES.filter((t) => t !== 'realtime_voice').map((t) => ({
+                    value: t,
+                    label: MODEL_TYPE_LABELS[t],
+                  })),
+                ]}
+              />
+            </div>
+            <div className="min-w-44 flex-1 sm:max-w-52">
+              <TextInput
+                name="modelKeyword"
+                aria-label="搜索模型"
+                autoComplete="off"
+                placeholder="搜索模型"
+                value={modelKeyword}
+                onChange={(e) => setModelKeyword(e.target.value)}
+              />
+            </div>
           </div>
 
-          <DataTable
-            label="已挂载模型列表"
-            loading={loading}
-            rows={visibleModels}
-            columns={modelColumns}
-            getRowKey={(r) => r.id}
-            emptyText="暂无已挂载模型。请先在「厂商账号」卡片中点击「发现模型」一键挂载，或手动新增模型。"
-          />
-        </div>
+          {!managingProvider && feedback}
+          <section className="gw-panel gw-sticky-actions !p-0 overflow-hidden">
+            <DataTable
+              label="已挂载模型列表"
+              loading={loading}
+              rows={visibleModels}
+              columns={modelColumns}
+              getRowKey={(r) => r.id}
+              emptyText={models.length ? '当前筛选条件下没有匹配的模型' : '暂无已挂载模型'}
+            />
+          </section>
+        </>
       )}
 
       <UnifiedProviderFormDrawer
@@ -769,6 +970,7 @@ export function ProvidersAndModelsTab({
         editingProvider={editingProvider}
         onSaved={(saved, isCreate) => {
           notifyMutated();
+          setProbes((prev) => ({ ...prev, [saved.id]: {} }));
           if (isCreate) setDiscoveryProvider(saved);
         }}
         onImpactGuard={setImpactGuard}
@@ -806,46 +1008,35 @@ export function ProvidersAndModelsTab({
         open={pricingDrawerOpen}
         onOpenChange={setPricingDrawerOpen}
         editingMeter={editingMeter}
-        lockedModel={
-          pricingPresetModel
-            ? {
-                modelKey: pricingPresetModel.modelKey,
-                displayName: pricingPresetModel.displayName,
-                modelType: pricingPresetModel.modelType,
-                protocol: pricingPresetModel.protocol,
-              }
-            : null
-        }
+        lockedModel={pricingPresetModel}
         activateImmediately
-        onSaved={notifyMutated}
+        onSaved={() => {
+          setSavedId(pricingPresetModel?.id ?? null);
+          notifyMutated();
+        }}
       />
 
       <Modal
         open={Boolean(managingProvider)}
         onOpenChange={(open) => {
-          if (!open) setManageModelsProviderId(null);
+          if (!open) {
+            setSavedId(null);
+            setManageModelsProviderId(null);
+            setManageModelsKeyword('');
+            setManageModelsPricing('all');
+          }
         }}
-        size="xl"
-        title={managingProvider ? `${managingProvider.displayName} · 已挂载模型（${managingProviderModels.length}）` : ''}
+        appearance="gateway"
+        title={managingProvider ? managingProvider.displayName : ''}
         description={
           managingProvider
-            ? `${MODEL_PROVIDER_PRESET_LABELS[managingProvider.preset]} · ${managingProvider.providerCode}，可直接对旗下模型执行试跑、配价、编辑、停用或删除。`
+            ? `${MODEL_PROVIDER_PRESET_LABELS[managingProvider.preset]} · ${managingProvider.providerCode}`
             : undefined
         }
         footer={
           managingProvider ? (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Button
-                  variant="secondary"
-                  onClick={() => {
-                    const target = managingProvider;
-                    setManageModelsProviderId(null);
-                    setDiscoveryProvider(target);
-                  }}
-                >
-                  发现新模型
-                </Button>
                 {canManage ? (
                   <Button
                     variant="secondary"
@@ -857,24 +1048,64 @@ export function ProvidersAndModelsTab({
                       setModelDrawerOpen(true);
                     }}
                   >
-                    手动新增模型
+                    手动新增
                   </Button>
                 ) : null}
+                <Button
+                  variant="primary"
+                  onClick={() => {
+                    const target = managingProvider;
+                    setManageModelsProviderId(null);
+                    setDiscoveryProvider(target);
+                  }}
+                >
+                  发现模型
+                </Button>
               </div>
-              <Button variant="primary" onClick={() => setManageModelsProviderId(null)}>
-                关闭
+              <Button variant="secondary" onClick={() => jumpToProviderModels(managingProvider.id)}>
+                在全部模型表查看 ↗
               </Button>
             </div>
           ) : undefined
         }
       >
-        <DataTable
-          label="厂商已挂载模型列表"
-          rows={managingProviderModels}
-          columns={modelColumns}
-          getRowKey={(r) => r.id}
-          emptyText="该厂商暂未挂载模型，点击左下角「发现新模型」或「手动新增模型」开始配置。"
-        />
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="min-w-48 flex-1">
+              <TextInput
+                name="manageModelsKeyword"
+                aria-label="搜索已挂载模型"
+                autoComplete="off"
+                placeholder="搜索名称或标识"
+                value={manageModelsKeyword}
+                onChange={(e) => setManageModelsKeyword(e.target.value)}
+              />
+            </div>
+            <div className="w-36">
+              <SelectInput
+                aria-label="按计价状态筛选"
+                value={manageModelsPricing}
+                onValueChange={(v) => setManageModelsPricing(v as 'all' | 'unpriced' | 'priced')}
+                options={[
+                  { value: 'all', label: '全部计价' },
+                  { value: 'unpriced', label: '待配价' },
+                  { value: 'priced', label: '已生效' },
+                ]}
+              />
+            </div>
+            <Text size="label" tone="muted">
+              已挂载 {models.filter((m) => m.providerId === manageModelsProviderId).length} 个模型
+            </Text>
+          </div>
+          {feedback}
+          <DataTable
+            label="厂商已挂载模型列表"
+            rows={managingProviderModels}
+            columns={manageModelColumns}
+            getRowKey={(r) => r.id}
+            emptyText={manageModelsKeyword || manageModelsPricing !== 'all' ? '当前筛选条件下没有匹配的模型' : '该厂商暂未挂载模型'}
+          />
+        </div>
       </Modal>
 
       <AssetImpactGuardModal

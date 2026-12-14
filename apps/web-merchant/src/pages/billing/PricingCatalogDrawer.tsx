@@ -1,4 +1,4 @@
-import { ArrowRight, Check, Sparkles } from 'lucide-react';
+import { ArrowRight, Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import type {
@@ -8,10 +8,12 @@ import type {
   PublicCatalogSkuDto,
 } from '@lingshu/shared';
 import { microsToYuanString } from '@lingshu/shared/money';
-import { getAiAgentDisplay } from '@lingshu/shared/subscription-views';
 import {
+  AgentMechaAvatar,
+  BillingOfferCard,
+  BillingOffersGrid,
+  BillingShopTitle,
   Button,
-  Divider,
   Icon,
   InlineCallout,
   Modal,
@@ -21,6 +23,7 @@ import {
   Tag,
   Text,
   toast,
+  type AgentMechaRole,
 } from '@lingshu/ui';
 import { MerchantApiError } from '../../api-client';
 import { merchantSubscriptionApi, type PurchaseQuoteDto } from '../../api/subscription-api';
@@ -165,39 +168,42 @@ export function PricingCatalogDrawer(props: PricingCatalogDrawerProps) {
     }
   }
 
+  const PLAN_MECHA: Readonly<Record<string, AgentMechaRole>> = {
+    LITE: 'acquisition',
+    PRO: 'orchestrator',
+    ENTERPRISE: 'legal',
+  };
+  const PLAN_TINT: Readonly<Record<string, 'blue' | 'teal' | 'gold'>> = {
+    LITE: 'blue',
+    PRO: 'teal',
+    ENTERPRISE: 'gold',
+  };
+
   return (
     <Modal
       open={props.open}
       onOpenChange={props.onOpenChange}
       size="xl"
+      appearance="shop"
       title="雇佣 AI 增长小队"
       description="所有门店、员工账号、桌面端与社媒绑定永久免费，按需选择最适合的 AI 小队"
       footer={
-        <div className="flex w-full flex-wrap items-center justify-between gap-4">
-          <div className="space-y-0.5">
-            {quoteLoading ? (
-              <Skeleton className="h-5 w-44" />
-            ) : quote ? (
-              <>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Text size="label" tone="muted">实付总额</Text>
-                  <Text size="heading" weight="semibold" tone="brand" mono>
-                    ¥{microsToYuanString(quote.payableAmountMicros)}
-                  </Text>
-                  {quote.discountAmountMicros > 0 ? (
-                    <Tag tone="turquoise">
-                      已为您省 ¥{microsToYuanString(quote.discountAmountMicros)}
-                    </Tag>
-                  ) : null}
-                </div>
-                <Text size="label" tone="subtle">
-                  {quote.isFirstMonthPromo ? '命中首月转正特惠 · ' : ''}
-                  预计到账 {(quote.grantPoints + quote.bonusGrantPoints).toLocaleString()} 能量点
-                </Text>
-              </>
-            ) : (
-              <Text size="label" tone="muted">请选择上方方案查看实时报价</Text>
-            )}
+        <div className="billing-shop-buy w-full">
+          <div>
+            <b>{quote ? '确认选购' : '请选择方案'}</b>
+            <small>
+              {quoteLoading
+                ? '正在核算报价…'
+                : quote
+                  ? `${quote.isFirstMonthPromo ? '首月特惠 · ' : ''}预计到账 ${(quote.grantPoints + quote.bonusGrantPoints).toLocaleString()} 点${quote.discountAmountMicros > 0 ? ` · 已省 ¥${microsToYuanString(quote.discountAmountMicros)}` : ''}`
+                  : '门店与团队成员不额外计费'}
+            </small>
+          </div>
+          <div>
+            <small>应付总额</small>
+            <strong>
+              {quote ? `¥${microsToYuanString(quote.payableAmountMicros)}` : '—'}
+            </strong>
           </div>
           <Button
             type="button"
@@ -210,7 +216,7 @@ export function PricingCatalogDrawer(props: PricingCatalogDrawerProps) {
             {quote
               ? quote.payableAmountMicros === 0
                 ? '免费开通 · 立即启用'
-                : `立即支付 ¥${microsToYuanString(quote.payableAmountMicros)} · 马上启用`
+                : '确认并去支付'
               : '确认并去支付'}
             <ArrowRight className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
           </Button>
@@ -218,19 +224,18 @@ export function PricingCatalogDrawer(props: PricingCatalogDrawerProps) {
       }
     >
       <div className="space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <SegmentedControl
-            aria-label="选择计费周期"
-            value={cycle}
-            onValueChange={(v) => setCycle(v as BillingCycle)}
-            options={CYCLE_OPTIONS}
-          />
-          {cycle !== 'YEARLY' ? (
-            <Tag tone="turquoise">切换按年付费立享 8 折，额外再赠 1 个月能量点</Tag>
-          ) : (
-            <Tag tone="blue">当前已享年付 8 折 + 额外加赠 1 个月能量点</Tag>
-          )}
-        </div>
+        <BillingShopTitle
+          title="选择适合门店的 AI 团队"
+          description="门店与团队成员不额外计费 · 未用月赠积分可结转 50%"
+          cycleControl={
+            <SegmentedControl
+              aria-label="选择计费周期"
+              value={cycle}
+              onValueChange={(v) => setCycle(v as BillingCycle)}
+              options={CYCLE_OPTIONS}
+            />
+          }
+        />
 
         {showTrialPack && trialSku ? (
           <Surface
@@ -275,7 +280,7 @@ export function PricingCatalogDrawer(props: PricingCatalogDrawerProps) {
             <Skeleton className="h-64 w-full" />
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <BillingOffersGrid cols={3}>
             {planSkus.map((sku) => {
               const isContactSales = sku.purchaseChannel === 'CONTACT_SALES';
               const isSelected = selectedSkuCode === sku.skuCode;
@@ -288,100 +293,53 @@ export function PricingCatalogDrawer(props: PricingCatalogDrawerProps) {
               const displayMicros = isPromoLite
                 ? sku.cycleDiscounts.firstMonthPromoPriceMicros!
                 : sku.basePriceMicros;
-              const agents: readonly string[] = Array.isArray(sku.payload.enabledAgents)
-                ? sku.payload.enabledAgents.filter((x): x is string => typeof x === 'string').slice(0, 6)
-                : [];
+              const planCode = sku.planCode ?? 'LITE';
+              const perks = [
+                `每月 ${(sku.payload.monthlyGrantPoints ?? 0).toLocaleString()} 点`,
+                `${sku.payload.freeStorageGb ?? 0} GB 素材空间`,
+                `${sku.payload.cloudConcurrencyLimit ?? 1} 路云端并发`,
+                (sku.payload.creditPackDiscountBps ?? 10000) < 10000
+                  ? `加油包 ${(sku.payload.creditPackDiscountBps! % 100 === 0 ? sku.payload.creditPackDiscountBps! / 100 : (sku.payload.creditPackDiscountBps! / 1000).toFixed(1))} 折`
+                  : '加油包标准价',
+              ];
 
               return (
-                <Surface
+                <BillingOfferCard
                   key={sku.skuCode}
-                  tone={isSelected ? 'selected' : 'plain'}
-                  border="outline"
-                  radius="lg"
-                  padding="md"
-                  className="flex flex-col justify-between gap-4"
-                >
-                  <div className="space-y-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="space-y-0.5">
-                        <Text size="section" weight="semibold">{sku.displayName}</Text>
-                        <Text as="p" size="label" tone="muted">{sku.description}</Text>
-                      </div>
-                      {sku.badgeText ? (
-                        <Tag tone={sku.highlight ? 'blue' : 'turquoise'}>{sku.badgeText}</Tag>
-                      ) : null}
-                    </div>
-
-                    <div className="space-y-1">
-                      {isContactSales ? (
-                        <Text as="div" size="heading" weight="semibold">定制报价</Text>
-                      ) : (
-                        <div className="flex flex-wrap items-baseline gap-2">
-                          <Text size="heading" weight="semibold" mono>
-                            ¥{displayMicros !== null ? microsToYuanString(displayMicros) : '—'}
-                          </Text>
-                          <Text size="label" tone="muted">/月起</Text>
-                          {isPromoLite && sku.basePriceMicros !== null ? (
-                            <Tag tone="turquoise">
-                              首月特惠 · 原价 ¥{microsToYuanString(sku.basePriceMicros)}
-                            </Tag>
-                          ) : null}
-                        </div>
-                      )}
-                      {isPromoLite && sku.basePriceMicros !== null ? (
-                        <Text size="label" tone="subtle">
-                          次月按 ¥{microsToYuanString(sku.basePriceMicros)}/月 续费 · 每企业限享 1 次
-                        </Text>
-                      ) : null}
-                    </div>
-
-                    <Divider />
-
-                    <div className="space-y-1.5">
-                      <Text size="label" weight="medium">
-                        月赠 {(sku.payload.monthlyGrantPoints ?? 0).toLocaleString()} 能量点 · 享 50% 结转
-                      </Text>
-                      <Text as="div" size="label" tone="muted">
-                        免费素材空间 {sku.payload.freeStorageGb ?? 0} GB · 云端并发 {sku.payload.cloudConcurrencyLimit ?? 1} 路
-                      </Text>
-                      {(sku.payload.creditPackDiscountBps ?? 10000) < 10000 ? (
-                        <Tag tone="turquoise">
-                          能量点加油包享 {sku.payload.creditPackDiscountBps! % 100 === 0 ? sku.payload.creditPackDiscountBps! / 100 : (sku.payload.creditPackDiscountBps! / 1000).toFixed(1)} 折
-                        </Tag>
-                      ) : null}
-                    </div>
-
-                    {agents.length > 0 ? (
-                      <div className="space-y-1">
-                        {agents.map((code) => (
-                          <div key={code} className="flex items-center gap-1.5">
-                            <Icon tone="success">
-                              <Check className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
-                            </Icon>
-                            <Text size="label" tone="muted">{getAiAgentDisplay(code).name}</Text>
-                          </div>
-                        ))}
-                      </div>
-                    ) : null}
-                  </div>
-
-                  {isContactSales ? (
-                    <Button type="button" variant="secondary" onClick={props.onOpenAdvisor}>
-                      联系专属顾问
-                    </Button>
-                  ) : (
-                    <Button
-                      type="button"
-                      variant={isSelected ? 'primary' : 'secondary'}
-                      onClick={() => setSelectedSkuCode(sku.skuCode)}
-                    >
-                      {isSelected ? '已选该方案' : `选择${sku.displayName}`}
-                    </Button>
-                  )}
-                </Surface>
+                  name={sku.displayName}
+                  description={sku.description}
+                  tint={PLAN_TINT[planCode] ?? 'blue'}
+                  selected={isSelected}
+                  bust={
+                    <AgentMechaAvatar
+                      roleCode={PLAN_MECHA[planCode] ?? 'orchestrator'}
+                      size="lg"
+                      decorative
+                    />
+                  }
+                  priceLabel={
+                    isContactSales ? (
+                      <>定制报价</>
+                    ) : (
+                      <>
+                        ¥{displayMicros !== null ? microsToYuanString(displayMicros) : '—'}
+                        <small> / 月</small>
+                      </>
+                    )
+                  }
+                  perks={perks}
+                  chooseLabel={isContactSales ? '联系顾问' : isSelected ? '已选择' : '选择该方案'}
+                  onSelect={() => {
+                    if (isContactSales) {
+                      props.onOpenAdvisor();
+                      return;
+                    }
+                    setSelectedSkuCode(sku.skuCode);
+                  }}
+                />
               );
             })}
-          </div>
+          </BillingOffersGrid>
         )}
 
         {quoteError ? (

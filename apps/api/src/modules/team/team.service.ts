@@ -12,13 +12,12 @@ import type { SessionStorePort } from '../../infra/session/session.store.js';
 import { maskMobile, type SmsProviderPort } from '../../infra/sms/sms.port.js';
 import { toMaskedMemberDto } from './domain/team.rules.js';
 import type {
-  SubAccountQuotaSummaryDto,
   TeamDataStorePort,
   TeamMemberDto,
   TeamMembersFilter,
 } from './domain/team.types.js';
 
-export type { SubAccountQuotaSummaryDto, TeamMemberDto } from './domain/team.types.js';
+export type { TeamMemberDto } from './domain/team.types.js';
 
 export function createTeamService(deps: {
   teamStore: TeamDataStorePort;
@@ -33,18 +32,11 @@ export function createTeamService(deps: {
       filter: TeamMembersFilter,
     ): Promise<{
       items: TeamMemberDto[];
-      quota: SubAccountQuotaSummaryDto;
       pendingJoinRequestCount: number;
     }> {
       const res = await deps.teamStore.listMembersWithQuota(ctx.tenantId, filter);
       return {
         items: res.items.map(toMaskedMemberDto),
-        quota: {
-          activeCount: res.activeSubAccountCount,
-          maxSubAccounts: res.quota.maxSubAccounts,
-          planCode: res.quota.planCode,
-          planName: res.quota.planName,
-        },
         pendingJoinRequestCount: res.pendingJoinRequestCount,
       };
     },

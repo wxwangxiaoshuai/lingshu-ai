@@ -497,12 +497,14 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
 
   it('AC-01 / AC-02 / AC-03 & DR-10: store_operator 触发可代批 L2 不被 403 拦截、多工具 L1 优先+全闭合+审批卡持久化、行内改稿 980 复检与跨角色代批 Resume', async () => {
     // 1. 临时给测试用 customAgentCode 发布包含 mock_l1_lookup + mock_publish_note 的版本（不污染官方 Seed）
-    await presetService.createPreset(adminCtx, {
+    const created = await presetService.createPreset(adminCtx, {
+      icon: 'robot',
       agentCode: customAgentCode,
       name: '测试营销专员',
       systemPrompt: '你是测试营销专员',
       allowedTools: ['read_attachment', 'skill_load', 'mock_l1_lookup', 'mock_publish_note', 'mock_batch_outbound'],
     });
+    expect(created.preset.icon).toBe('robot');
     await presetService.publishVersion(adminCtx, customAgentCode, 1);
 
     const sessionId = IdFactory.session();
@@ -708,7 +710,8 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
     // 2. 平台创建 locked=true 技能，租户同名创建被 403 AGENT_SKILL_LOCKED 拦截
     const lockedCode = `skill_locked_${Date.now().toString(36).slice(-5)}`;
     createdSkillCodes.push(lockedCode);
-    await skillService.createPlatformSkill(adminCtx, {
+    const platformSkill = await skillService.createPlatformSkill(adminCtx, {
+      icon: 'chart',
       skillCode: lockedCode,
       scope: 'PLATFORM',
       title: '平台合规铁律',
@@ -716,6 +719,7 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
       content: '正文：所有营销内容必须真实合规',
       locked: true,
     });
+    expect(platformSkill.icon).toBe('chart');
     await expect(
       skillService.createTenantSkill(ownerCtx, {
         skillCode: lockedCode,
@@ -730,6 +734,7 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
       platformSkills: [
         {
           id: 'askl_p1',
+          icon: null,
           tenantId: PLATFORM_TENANT_ID,
           skillCode: lockedCode,
           scope: 'PLATFORM',

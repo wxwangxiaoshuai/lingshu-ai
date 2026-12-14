@@ -8,7 +8,7 @@ import {
 import { microsToYuanString } from '@lingshu/shared/money';
 import {
   Divider,
-  Drawer,
+  Modal,
   InlineCallout,
   Button,
   Skeleton,
@@ -79,12 +79,12 @@ export function InvocationDetailDrawer({
       : null;
 
   return (
-    <Drawer
+    <Modal
       open={Boolean(invocationId)}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      size="md"
+      appearance="gateway"
       title="调用链路与脱敏详情"
       description={detail ? `链路追踪：${detail.traceId}` : '查看本次模型路由尝试轨迹、用量与脱敏摘要'}
     >
@@ -164,7 +164,7 @@ export function InvocationDetailDrawer({
                   <Button
                     type="button"
                     variant="text"
-                    size="sm"
+                    size="md"
                     onClick={() => {
                       const jid = detail.asyncJobId!;
                       onClose();
@@ -255,6 +255,6 @@ export function InvocationDetailDrawer({
           </>
         ) : null}
       </div>
-    </Drawer>
+    </Modal>
   );
 }

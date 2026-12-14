@@ -7,7 +7,6 @@ const SCALAR_KEYS = [
   'creditPackDiscountBps',
   'carryoverRateBps',
   'maxStores',
-  'maxSubAccounts',
   'maxDesktopNodes',
   'maxSocialAccounts',
 ] as const;

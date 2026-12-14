@@ -5,12 +5,11 @@ import { microsToYuanString } from '@lingshu/shared/money';
 import { getAiAgentDisplay } from '@lingshu/shared/subscription-views';
 import {
   Button,
-  Divider,
   InlineCallout,
   LightTable,
+  OpsKvRow,
   Skeleton,
   StatusBadge,
-  Surface,
   Tag,
   Text,
 } from '@lingshu/ui';
@@ -95,80 +94,68 @@ export function AdminTenantSubscriptionPanel(props: AdminTenantSubscriptionPanel
   const statusMeta = ADMIN_SUBSCRIPTION_STATUS_META[sub.status];
 
   return (
-    <div className="space-y-5">
-      {/* 顶部订阅概览与运维按钮 */}
-      <Surface tone="subtle" radius="lg" padding="md" className="space-y-3">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <Text size="section" weight="semibold">{ADMIN_PLAN_NAMES[sub.planCode]}</Text>
+    <div className="admin-ops space-y-4">
+      {/* 对齐原型：键值行 + 人工延期 / 线下开通 */}
+      <div>
+        <OpsKvRow label="当前套餐" value={ADMIN_PLAN_NAMES[sub.planCode]} />
+        <OpsKvRow
+          label="业务状态"
+          value={
+            <span className="inline-flex items-center gap-1.5">
               <StatusBadge tone={statusMeta.tone}>{statusMeta.label}</StatusBadge>
               <Tag tone="gray">{ADMIN_CYCLE_LABELS[sub.billingCycle]}</Tag>
               {detail.isCustomOverride ? <Tag tone="orange">已定制覆写</Tag> : null}
-            </div>
-            <Text as="div" size="label" tone="muted">
-              当前周期：<Text size="label" mono>{formatAdminDateTime(sub.currentPeriodStart)}</Text> 至{' '}
-              <Text size="label" mono>{formatAdminDateTime(sub.currentPeriodEnd)}</Text>
-            </Text>
-            {detail.currentPeriodPaidMicros !== null ? (
-              <Text as="div" size="label" tone="muted">
-                当期合同实收：<Text size="label" weight="semibold" mono>¥{microsToYuanString(detail.currentPeriodPaidMicros)}</Text>
-              </Text>
-            ) : null}
+            </span>
+          }
+        />
+        <OpsKvRow
+          label="当前周期"
+          value={`${formatAdminDateTime(sub.currentPeriodStart)} — ${formatAdminDateTime(sub.currentPeriodEnd)}`}
+          mono
+        />
+        <OpsKvRow
+          label="企业定制覆写"
+          value={detail.isCustomOverride ? '已人工覆盖数字员工白名单' : '默认标准权益（可人工覆盖数字员工白名单）'}
+        />
+        {detail.currentPeriodPaidMicros !== null ? (
+          <OpsKvRow
+            label="当期合同实收"
+            value={`¥${microsToYuanString(detail.currentPeriodPaidMicros)}`}
+            mono
+          />
+        ) : null}
+        <OpsKvRow
+          label="月赠能量点"
+          value={`${detail.monthlyGrantPoints.toLocaleString()} 积分`}
+          mono
+        />
+        {props.canAdjust ? (
+          <div className="admin-ops-end-ops">
+            <Button type="button" size="sm" variant="secondary" onClick={() => setExtendOpen(true)}>
+              人工延期
+            </Button>
+            <Button type="button" size="sm" variant="secondary" onClick={() => setActivateOpen(true)}>
+              线下开通
+            </Button>
           </div>
+        ) : null}
+      </div>
 
-          {props.canAdjust ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button type="button" size="sm" variant="secondary" onClick={() => setExtendOpen(true)}>
-                人工延期
-              </Button>
-              <Button type="button" size="sm" variant="primary" onClick={() => setActivateOpen(true)}>
-                线下开通
-              </Button>
-            </div>
-          ) : null}
-        </div>
-
-        <Divider />
-
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div>
-            <Text size="label" tone="muted">月赠能量点</Text>
-            <Text as="div" size="body" weight="semibold" mono>{detail.monthlyGrantPoints.toLocaleString()}</Text>
-          </div>
-          <div>
-            <Text size="label" tone="muted">结转比例</Text>
-            <Text as="div" size="body" weight="semibold" mono>{Math.round(detail.quota.carryoverRateBps / 100)}%</Text>
-          </div>
-          <div>
-            <Text size="label" tone="muted">免费空间 / 并发</Text>
-            <Text as="div" size="body" weight="semibold" mono>
-              {detail.quota.freeStorageGb} GB / {detail.quota.cloudConcurrencyLimit} 路
-            </Text>
-          </div>
-          <div>
-            <Text size="label" tone="muted">加油包折扣</Text>
-            <Text as="div" size="body" weight="semibold" mono>
-              {detail.quota.creditPackDiscountBps < 10000
-                ? `${(detail.quota.creditPackDiscountBps / 100).toFixed(0)} 折`
-                : '原价'}
-            </Text>
-          </div>
-        </div>
-
-        <div className="space-y-1.5">
-          <Text size="label" tone="muted">在编 AI 员工（{detail.enabledAgents.length}）</Text>
-          <div className="flex flex-wrap gap-1.5">
-            {detail.enabledAgents.map((code) => (
+      <section className="admin-ops-block">
+        <h3>在编 AI 员工（{detail.enabledAgents.length}）</h3>
+        <div className="flex flex-wrap gap-1.5 py-2">
+          {detail.enabledAgents.length === 0 ? (
+            <Text size="label" tone="muted">暂无在编员工</Text>
+          ) : (
+            detail.enabledAgents.map((code) => (
               <Tag key={code} tone="turquoise">{getAiAgentDisplay(code).name}</Tag>
-            ))}
-          </div>
+            ))
+          )}
         </div>
-      </Surface>
+      </section>
 
-      {/* 按月发分排期表 */}
-      <div className="space-y-2">
-        <Text size="body" weight="semibold">按月发分排期（{detail.creditSchedules.length}）</Text>
+      <section className="admin-ops-block space-y-2">
+        <h3>权益发放记录 · 按月发分排期（{detail.creditSchedules.length}）</h3>
         {detail.creditSchedules.length === 0 ? (
           <Text size="label" tone="muted">暂无按月发分排期</Text>
         ) : (
@@ -196,11 +183,10 @@ export function AdminTenantSubscriptionPanel(props: AdminTenantSubscriptionPanel
             </tbody>
           </LightTable>
         )}
-      </div>
+      </section>
 
-      {/* 历史商业退款记录表 */}
-      <div className="space-y-2">
-        <Text size="body" weight="semibold">商业退款记录（{detail.refundRecords.length}）</Text>
+      <section className="admin-ops-block space-y-2">
+        <h3>商业退款记录（{detail.refundRecords.length}）</h3>
         {detail.refundRecords.length === 0 ? (
           <Text size="label" tone="muted">暂无商业退款记录</Text>
         ) : (
@@ -247,7 +233,7 @@ export function AdminTenantSubscriptionPanel(props: AdminTenantSubscriptionPanel
             </tbody>
           </LightTable>
         )}
-      </div>
+      </section>
 
       <AdminManualActivateModal
         open={activateOpen}

@@ -25,6 +25,8 @@ import {
 } from '@lingshu/db';
 import { createRedisClient, type RedisHandle } from '@lingshu/redis';
 import {
+  ICON_PREFIX,
+  ICON_SIDE,
   createLogger,
   IdFactory,
   PLATFORM_TENANT_ID,
@@ -158,6 +160,27 @@ describeIfLive('969 能力层 HTTP 路由安全、USER_PERSONAL 禁代批、L2 �
     } finally {
       await Promise.all([redisHandle?.close(), dbHandle?.close()]);
     }
+  });
+
+  it('租户技能图标经真实接口保存、查询和更新，拒绝截断的图片', async () => {
+    const headers = { cookie: ownerCookie };
+    const url = '/api/v1/merchant/agent/skills';
+    const icon = ICON_PREFIX + Buffer.alloc(ICON_SIDE ** 2 * 4, 255).toString('base64');
+    const skillCode = 'asset_icon_report';
+    const created = await app.inject({
+      method: 'POST', url, headers,
+      payload: { skillCode, title: '经营日报', summary: '生成经营日报', content: '汇总昨日经营数据', icon },
+    });
+    expect(created.statusCode).toBe(201);
+    const { data } = created.json<{ data: { id: string } }>();
+    const list = await app.inject({ method: 'GET', url, headers });
+    const result = list.json<{ data: { items: { id: string; icon: string }[] } }>();
+    expect(result.data.items.find((item) => item.id === data.id)?.icon).toBe(icon);
+    const patch = (value: string) => app.inject({
+      method: 'PATCH', url: url + '/' + data.id, headers, payload: { icon: value },
+    });
+    expect((await patch(icon.slice(0, -1))).statusCode).toBe(422);
+    expect((await patch('chart')).json().data.icon).toBe('chart');
   });
 
   it('968：真实管理端沙箱只返回脱敏预览，商家按请求查询仅限本人', async () => {
@@ -322,6 +345,7 @@ describeIfLive('969 能力层 HTTP 路由安全、USER_PERSONAL 禁代批、L2 �
     });
 
     const tenantConn = await connectorService.createConnector(ownerCtx, {
+      icon: 'store',
       ownerScope: 'TENANT',
       slug: `erp_${Date.now().toString(36).slice(-5)}`,
       name: '商家自建 ERP',
@@ -339,6 +363,7 @@ describeIfLive('969 能力层 HTTP 路由安全、USER_PERSONAL 禁代批、L2 �
       ],
     });
 
+    expect(tenantConn.icon).toBe('store');
     const sessionId = IdFactory.session();
     const runId = IdFactory.agentRun();
     await withTenantTransaction(dbHandle.db, tenantId, async (tx) => {

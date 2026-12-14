@@ -13,12 +13,13 @@ export function registerAdminOverviewRoutes(
     { preHandler: [deps.guards.requireAdminAuth({ permission: 'admin.overview.read' })] },
     async (req) => {
       const activeTenants = await deps.tenantQueryPort.countActiveTenants();
+      // 未接入指标一律返回 null，前端展示「—」，严禁回填假 KPI（957 Page 09 / C-15）
       return ApiResult.ok(
         {
           activeTenants,
-          grossMarginPct: 64.2,
-          onlineDesktopNodes: 2,
-          complianceBlocksToday: 14,
+          grossMarginPct: null,
+          onlineDesktopNodes: null,
+          complianceBlocksToday: null,
           snapshotId: IdFactory.trace(),
         },
         req.traceId,

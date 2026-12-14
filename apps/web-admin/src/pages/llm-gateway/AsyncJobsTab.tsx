@@ -8,9 +8,7 @@ import {
 import { microsToYuanString } from '@lingshu/shared/money';
 import {
   Button,
-  Card,
   DataTable,
-  EmptyState,
   InlineCallout,
   Modal,
   Pagination,
@@ -220,27 +218,36 @@ export function AsyncJobsTab({
       },
     },
     {
-      key: 'multiplier',
-      header: '规格倍率',
+      key: 'spec',
+      header: '倍率 / 轮询',
       numeric: true,
-      cell: (r) => <Text size="label" mono>{formatMultiplier(r.billingMultiplierBps)}</Text>,
-    },
-    {
-      key: 'polls',
-      header: '轮询次数',
-      numeric: true,
-      cell: (r) => <Text size="label" mono>{r.pollCount} 次</Text>,
+      cell: (r) => (
+        <Text size="label" mono>
+          {formatMultiplier(r.billingMultiplierBps)} · {r.pollCount} 次
+        </Text>
+      ),
     },
     {
       key: 'cost',
       header: '积分 / 成本',
       numeric: true,
-      cell: (r) => (
-        <Text size="label" mono>
-          {(r.billingSummary?.chargedPoints ?? r.billingSummary?.estimatedPoints ?? 0).toLocaleString()} 点 / ¥
-          {microsToYuanString(r.billingSummary?.costCnyMicros ?? 0)}
-        </Text>
-      ),
+      cell: (r) => {
+        // 在途任务只展示预扣积分，完结后才显示实扣点与采购成本（对齐 gateway.html）
+        if (isNonTerminal(r.status)) {
+          const hold = r.billingSummary?.estimatedPoints ?? 0;
+          return (
+            <Text size="label" mono>
+              {hold > 0 ? `预扣 ${hold.toLocaleString()} 点` : '—'}
+            </Text>
+          );
+        }
+        return (
+          <Text size="label" mono>
+            {(r.billingSummary?.chargedPoints ?? 0).toLocaleString()} 点 / ¥
+            {microsToYuanString(r.billingSummary?.costCnyMicros ?? 0)}
+          </Text>
+        );
+      },
     },
     {
       key: 'actions',
@@ -279,82 +286,81 @@ export function AsyncJobsTab({
   ];
 
   return (
-    <div className="space-y-4">
-      <Card>
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="w-40">
-            <SelectInput
-              aria-label="按异步状态筛选"
-              value={statusFilter}
-              onValueChange={(v) => {
-                setStatusFilter(v);
-                setPage(1);
-              }}
-              options={STATUS_OPTIONS}
-            />
-          </div>
-          <div className="w-40">
-            <SelectInput
-              aria-label="按能力类型筛选"
-              value={capFilter}
-              onValueChange={(v) => {
-                setCapFilter(v);
-                setPage(1);
-              }}
-              options={CAPABILITY_OPTIONS}
-            />
-          </div>
-          <div className="w-48">
-            <TextInput
-              name="tenantIdFilter"
-              autoComplete="off"
-              spellCheck={false}
-              aria-label="按租户编号搜索"
-              placeholder="筛选租户编号…"
-              value={tenantFilter}
-              onChange={(e) => {
-                setTenantFilter(e.target.value);
-                setPage(1);
-              }}
-            />
-          </div>
-          <div className="w-52">
-            <TextInput
-              name="jobIdFilter"
-              autoComplete="off"
-              spellCheck={false}
-              aria-label="按作业号搜索"
-              placeholder="搜索作业号或上游任务号…"
-              value={jobIdFilter}
-              onChange={(e) => {
-                setJobIdFilter(e.target.value);
-                setPage(1);
-              }}
-            />
-          </div>
+    <div className="gw-stage">
+      <div className="gw-tools">
+        <div className="w-40">
+          <SelectInput
+            aria-label="按异步状态筛选"
+            value={statusFilter}
+            onValueChange={(v) => {
+              setStatusFilter(v);
+              setPage(1);
+            }}
+            options={STATUS_OPTIONS}
+          />
+        </div>
+        <div className="w-40">
+          <SelectInput
+            aria-label="按能力类型筛选"
+            value={capFilter}
+            onValueChange={(v) => {
+              setCapFilter(v);
+              setPage(1);
+            }}
+            options={CAPABILITY_OPTIONS}
+          />
+        </div>
+        <div className="w-48">
+          <TextInput
+            name="tenantIdFilter"
+            autoComplete="off"
+            spellCheck={false}
+            aria-label="按租户编号搜索"
+            placeholder="租户编号"
+            value={tenantFilter}
+            onChange={(e) => {
+              setTenantFilter(e.target.value);
+              setPage(1);
+            }}
+          />
+        </div>
+        <div className="w-52">
+          <TextInput
+            name="jobIdFilter"
+            autoComplete="off"
+            spellCheck={false}
+            aria-label="按作业号搜索"
+            placeholder="作业号或上游任务号"
+            value={jobIdFilter}
+            onChange={(e) => {
+              setJobIdFilter(e.target.value);
+              setPage(1);
+            }}
+          />
+        </div>
+        <div className="gw-tools-grow">
           <Button type="button" variant="secondary" size="sm" onClick={() => void loadJobs()}>
             刷新
           </Button>
         </div>
-      </Card>
+      </div>
 
       {error ? <InlineCallout tone="error">{error}</InlineCallout> : null}
 
-      <Card>
+      <section className="gw-panel gw-sticky-actions space-y-4">
         {!loading && items.length === 0 ? (
-          <EmptyState
-            title="暂无异步模型任务"
-            description="提交图像生成、视频生成或长语音转写与合成后，可在此实时追踪进度并预览成品。"
-            action={
-              onGoToProviders ? (
+          <div className="gw-zero">
+            暂无异步模型任务
+            {onGoToProviders ? (
+              <div className="gw-zero-actions">
                 <Button type="button" variant="primary" onClick={onGoToProviders}>
                   前往渠道与模型试跑
                 </Button>
-              ) : undefined
-            }
-          />
+              </div>
+            ) : null}
+          </div>
         ) : (
-          <div className="space-y-4">
+          <>
             <DataTable
               label="异步模型任务表"
               columns={columns}
@@ -375,9 +381,9 @@ export function AsyncJobsTab({
                 }}
               />
             ) : null}
-          </div>
+          </>
         )}
-      </Card>
+      </section>
 
       <AsyncJobDetailDrawer jobId={detailJobId} onClose={() => setDetailJobId(null)} />
 

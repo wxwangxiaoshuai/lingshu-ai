@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ORDER_FULFILLMENT_STATUSES,
   ORDER_PAYMENT_STATUSES,
@@ -17,19 +17,18 @@ import type { OrderId } from '@lingshu/shared';
 import { hasPermission } from '@lingshu/shared/permissions';
 import {
   Button,
-  Card,
-  DataTable,
   DateRange,
   EmptyState,
   InlineCallout,
+  OrderListTopline,
+  OrderRecordList,
   Pagination,
   SelectInput,
-  StatusBadge,
-  Surface,
-  Text,
-  type DataTableColumn,
+  Skeleton,
   type DateRangeValue,
+  type OrderRecordRowData,
 } from '@lingshu/ui';
+import { RefreshCw } from 'lucide-react';
 import { handleMerchantApiError } from '../../api-client';
 import { merchantOrderApi } from '../../api/order-api';
 import { OrderCashierModal } from '../../components/cashier/OrderCashierModal';
@@ -56,7 +55,30 @@ function formatDateParts(iso: string): { date: string; time: string } {
   return { date, time };
 }
 
-/** 商家端「订单与账单」中心（/settings/orders） */
+function toRecordRow(row: OrderSummaryDto): OrderRecordRowData {
+  const { date, time } = formatDateParts(row.createdAt);
+  const payMeta = ORDER_PAYMENT_STATUS_META[row.paymentStatus];
+  const fulMeta = getFulfillmentStatusMeta(row.paymentStatus, row.fulfillmentStatus);
+  const isEnergy = /加油|积分|能量|CREDIT/i.test(`${row.subject} ${row.bizType}`);
+  return {
+    id: row.id,
+    subject: row.subject,
+    bizLabel: row.bizType || undefined,
+    energy: isEnergy,
+    amountLabel: formatMicrosCurrency(row.payableAmountMicros),
+    refundLabel: row.refundedAmountMicros > 0
+      ? `已退 ${formatMicrosCurrency(row.refundedAmountMicros)}`
+      : undefined,
+    paymentLabel: payMeta.label,
+    paymentTone: payMeta.tone,
+    fulfillmentLabel: fulMeta.label,
+    fulfillmentTone: fulMeta.tone,
+    dateLabel: date,
+    timeLabel: time || undefined,
+  };
+}
+
+/** 商家端「订单与账单」：1:1 复刻 orders.html 记录栅格（非 DataTable 卡片壳） */
 export function MerchantOrdersPage() {
   const { user, tenant } = useMerchantSession();
   const canManageBilling = user ? hasPermission(user.role, 'billing.manage') : false;
@@ -113,117 +135,27 @@ export function MerchantOrdersPage() {
     setPage(1);
   }
 
-  const columns: readonly DataTableColumn<OrderSummaryDto>[] = [
-    {
-      key: 'subject',
-      header: '订单信息',
-      sticky: 'left',
-      cell: (row) => (
-        <div className="flex max-w-[196px] flex-col gap-0.5">
-          <Text size="body" weight="medium" truncate title={row.subject}>
-            {row.subject}
-          </Text>
-          <Text size="label" tone="subtle" mono truncate title={row.id}>
-            {row.id}
-          </Text>
-        </div>
-      ),
-    },
-    {
-      key: 'bizType',
-      header: '业务类型',
-      cell: (row) => (
-        <div className="flex max-w-[124px] flex-col gap-0.5">
-          <Text size="label" tone="muted" truncate title={row.bizDomain}>
-            {row.bizDomain}
-          </Text>
-          <Text size="label" tone="subtle" truncate title={row.bizType}>
-            {row.bizType}
-          </Text>
-        </div>
-      ),
-    },
-    {
-      key: 'payableAmountMicros',
-      header: '应付金额',
-      numeric: true,
-      align: 'right',
-      cell: (row) => (
-        <div className="flex flex-col items-end whitespace-nowrap">
-          <Text size="body" weight="medium" mono>
-            {formatMicrosCurrency(row.payableAmountMicros)}
-          </Text>
-          {row.refundedAmountMicros > 0 ? (
-            <Text size="label" tone="muted" mono>
-              已退 {formatMicrosCurrency(row.refundedAmountMicros)}
-            </Text>
-          ) : null}
-        </div>
-      ),
-    },
-    {
-      key: 'paymentStatus',
-      header: '支付状态',
-      cell: (row) => (
-        <StatusBadge tone={ORDER_PAYMENT_STATUS_META[row.paymentStatus].tone}>
-          {ORDER_PAYMENT_STATUS_META[row.paymentStatus].label}
-        </StatusBadge>
-      ),
-    },
-    {
-      key: 'fulfillmentStatus',
-      header: '履约状态',
-      cell: (row) => {
-        const meta = getFulfillmentStatusMeta(row.paymentStatus, row.fulfillmentStatus);
-        return <StatusBadge tone={meta.tone}>{meta.label}</StatusBadge>;
-      },
-    },
-    {
-      key: 'createdAt',
-      header: '创建时间',
-      cell: (row) => {
-        const { date, time } = formatDateParts(row.createdAt);
-        return (
-          <div className="flex flex-col whitespace-nowrap">
-            <Text size="label" tone="muted" mono>{date}</Text>
-            {time ? <Text size="label" tone="subtle" mono>{time}</Text> : null}
-          </div>
-        );
-      },
-    },
-    {
-      key: 'actions',
-      header: '操作',
-      align: 'right',
-      sticky: 'right',
-      cell: (row) => {
-        const isExpired = Date.now() >= new Date(row.expiresAt).getTime();
-        const showPay = row.paymentStatus === 'UNPAID' && !isExpired && canManageBilling && !isRiskFrozen;
-        return (
-          <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
-            {showPay ? (
-              <Button size="sm" variant="primary" onClick={() => setCashierOrderId(row.id)}>
-                去支付
-              </Button>
-            ) : null}
-            <Button size="sm" variant="text" onClick={() => setDetailOrderId(row.id)}>
-              查看详情
-            </Button>
-          </div>
-        );
-      },
-    },
-  ];
+  const recordRows = useMemo(() => items.map(toRecordRow), [items]);
+  const itemById = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-1">
       {isRiskFrozen ? (
         <InlineCallout tone="error">
           当前企业账号已冻结，暂不可发起支付或取消订单，请联系平台客服处理。
         </InlineCallout>
       ) : null}
 
-      <div className="flex flex-wrap items-center gap-3">
+      <OrderListTopline
+        action={
+          <Button size="sm" variant="link" loading={loading} onClick={() => void loadOrders()}>
+            <RefreshCw className="size-3.5" aria-hidden="true" />
+            刷新
+          </Button>
+        }
+      />
+
+      <div className="cashier-order-filters">
         <div className="w-40">
           <SelectInput
             aria-label="按支付状态筛选"
@@ -258,46 +190,68 @@ export function MerchantOrdersPage() {
           />
         </div>
         {hasActiveFilter ? (
-          <Button size="sm" variant="text" onClick={resetFilters}>
-            重置筛选
+          <Button size="sm" variant="link" onClick={resetFilters}>
+            重置
           </Button>
         ) : null}
       </div>
 
-      {!loading && !error && items.length === 0 ? (
+      {error ? (
+        <EmptyState
+          title="订单加载失败"
+          description={error}
+          action={
+            <Button size="sm" variant="primary" onClick={() => void loadOrders()}>
+              重新加载
+            </Button>
+          }
+        />
+      ) : loading && items.length === 0 ? (
+        <div className="space-y-3 py-4">
+          <Skeleton className="h-12 w-full" />
+          <Skeleton className="h-12 w-full" />
+          <Skeleton className="h-12 w-full" />
+        </div>
+      ) : items.length === 0 ? (
         hasActiveFilter ? (
           <EmptyState
-            title="未找到匹配的订单"
-            description="可尝试调整支付状态、履约状态或日期范围后重试。"
+            title="没有匹配的订单"
+            description="试试调整日期或状态。"
             action={
-              <Button size="sm" variant="secondary" onClick={resetFilters}>
-                清空筛选
+              <Button size="sm" variant="primary" onClick={resetFilters}>
+                清除筛选
               </Button>
             }
           />
         ) : (
           <EmptyState
-            title="暂无订单记录"
-            description="完成套餐开通或服务购买后，订单与账单将在此处展示。"
+            title="暂无订单"
+            description="订阅套餐或购买加油包后，订单会出现在这里。"
           />
         )
       ) : (
-        <Card className="overflow-hidden p-0">
-          <Surface border="bottom-hairline" className="flex items-center justify-between px-5 py-4">
-            <Text size="label" tone="muted">
-              共 {total} 笔订单
-            </Text>
-          </Surface>
-          <DataTable
-            label="企业订单列表"
-            columns={columns}
-            rows={items}
-            getRowKey={(row) => row.id}
-            loading={loading}
-            error={error ?? undefined}
-            onRetry={() => void loadOrders()}
-          />
-        </Card>
+        <OrderRecordList
+          rows={recordRows}
+          loading={loading}
+          renderActions={(row) => {
+            const source = itemById.get(row.id as OrderId);
+            const isExpired = source ? Date.now() >= new Date(source.expiresAt).getTime() : false;
+            const showPay =
+              source?.paymentStatus === 'UNPAID' && !isExpired && canManageBilling && !isRiskFrozen;
+            return (
+              <>
+                <Button size="sm" variant="link" onClick={() => setDetailOrderId(row.id as OrderId)}>
+                  查看详情
+                </Button>
+                {showPay ? (
+                  <Button size="sm" variant="primary" onClick={() => setCashierOrderId(row.id as OrderId)}>
+                    去支付
+                  </Button>
+                ) : null}
+              </>
+            );
+          }}
+        />
       )}
 
       {total > 0 ? (

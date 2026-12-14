@@ -115,13 +115,6 @@ export interface TeamMemberDto {
   readonly createdAt: string;
 }
 
-export interface SubAccountQuotaSummaryDto {
-  readonly activeCount: number;
-  readonly maxSubAccounts: number;
-  readonly planCode: PlanCode;
-  readonly planName: string;
-}
-
 export interface TeamInviteDto {
   readonly id: TeamInviteId;
   readonly storeId: StoreId;
@@ -439,7 +432,6 @@ export const merchantTeamApi = {
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
     return merchantFetch<{
       items: TeamMemberDto[];
-      quota: SubAccountQuotaSummaryDto;
       pendingJoinRequestCount: number;
     }>(`/api/v1/merchant/team/members${suffix}`, { method: 'GET' });
   },

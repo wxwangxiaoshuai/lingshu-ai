@@ -1,5 +1,5 @@
 import { hasPermission, type ConnectorDto } from '@lingshu/shared';
-import { Button, InlineCallout, PageContainer, PageSkeleton, Tabs } from '@lingshu/ui';
+import { Button, InlineCallout, PageContainer, PageSkeleton, Tabs, TeamPageFrame, type LibraryLayout } from '@lingshu/ui';
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { merchantAgentApi, type AgentPresetItemDto, type AgentSkillItemDto } from '../../api/agent-api';
@@ -29,6 +29,8 @@ export function AgentsWorkspacePage() {
   const [skills, setSkills] = useState<readonly AgentSkillItemDto[]>([]);
   const [connectors, setConnectors] = useState<readonly ConnectorDto[]>([]);
   const [skillCreateTrigger, setSkillCreateTrigger] = useState(0);
+  const [skillLayout, setSkillLayout] = useState<LibraryLayout>('cards');
+  const [connectorLayout, setConnectorLayout] = useState<LibraryLayout>('cards');
   const [wizardTrigger, setWizardTrigger] = useState(0);
 
   const canManageSkills = Boolean(user && hasPermission(user.role, 'agent.config.manage'));
@@ -83,23 +85,23 @@ export function AgentsWorkspacePage() {
     ) : undefined;
 
   return (
-    <PageContainer
-      title="数字员工"
-      description="统一管理数字员工、技能库与外部连接器，让 AI 开箱即用。"
-      actions={headerAction}
-    >
-      <div className="space-y-5">
-        <Tabs
-          ariaLabel="数字员工工作台切换"
-          value={activeTab}
-          onChange={setTab}
-          items={[
-            { value: 'agents', label: '数字员工' },
-            { value: 'skills', label: '技能库' },
-            { value: 'connectors', label: '连接器' },
-          ]}
-        />
-
+    <PageContainer width="workspace">
+      <TeamPageFrame
+        title="数字员工"
+        action={headerAction}
+        tabs={
+          <Tabs
+            ariaLabel="数字员工工作台切换"
+            value={activeTab}
+            onChange={setTab}
+            items={[
+              { value: 'agents', label: '数字员工' },
+              { value: 'skills', label: '技能库' },
+              { value: 'connectors', label: '连接器' },
+            ]}
+          />
+        }
+      >
         {errorMsg ? (
           <InlineCallout tone="error">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -117,6 +119,8 @@ export function AgentsWorkspacePage() {
           <AgentsPresetsTab presets={presets} skills={skills} connectors={connectors} />
         ) : activeTab === 'skills' ? (
           <SkillsLibraryTab
+            layout={skillLayout}
+            onLayoutChange={setSkillLayout}
             skills={skills}
             connectors={connectors}
             canManageSkills={canManageSkills}
@@ -126,6 +130,8 @@ export function AgentsWorkspacePage() {
           />
         ) : (
           <ConnectorsTab
+            layout={connectorLayout}
+            onLayoutChange={setConnectorLayout}
             connectors={connectors}
             canManageTeam={canManageConnectors}
             wizardTriggerCount={wizardTrigger}
@@ -133,7 +139,7 @@ export function AgentsWorkspacePage() {
             onRefresh={() => void loadAll()}
           />
         )}
-      </div>
+      </TeamPageFrame>
     </PageContainer>
   );
 }

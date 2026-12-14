@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import type { KbStatus, StoreId } from '@lingshu/shared';
 import {
+  AssetIconPicker,
   Button,
   FormField,
   InlineCallout,
@@ -32,6 +33,8 @@ export function KbFormModal(props: KbFormModalProps) {
   const isManager = props.roleCtx.role === 'store_manager';
   const collapseStore = shouldCollapseStoreGroup(props.roleCtx);
 
+  const [icon, setIcon] = useState('book');
+  const [iconBusy, setIconBusy] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [bizScope, setBizScope] = useState('');
@@ -46,6 +49,8 @@ export function KbFormModal(props: KbFormModalProps) {
     if (!props.open) return;
     setError(null);
     setBillingBlocked(null);
+    setIcon(props.editingKb?.icon ?? 'book');
+    setIconBusy(false);
     if (props.editingKb) {
       setName(props.editingKb.name);
       setDescription(props.editingKb.description ?? '');
@@ -64,6 +69,7 @@ export function KbFormModal(props: KbFormModalProps) {
   }, [props.open, props.editingKb, isManager, props.roleCtx.currentStoreId, props.stores]);
 
   const handleSubmit = async () => {
+    if (iconBusy || submitting) return;
     const trimmedName = name.trim();
     if (!trimmedName) {
       setError('请输入知识库名称');
@@ -80,12 +86,14 @@ export function KbFormModal(props: KbFormModalProps) {
       const saved = isEdit && props.editingKb
         ? await merchantKbApi.updateKb(props.editingKb.id, {
             name: trimmedName,
+            icon,
             description: description.trim() || null,
             bizScope: bizScope.trim() || null,
             status,
           })
         : await merchantKbApi.createKb({
             name: trimmedName,
+            icon,
             description: description.trim() || undefined,
             bizScope: bizScope.trim() || undefined,
             scope: isManager ? 'STORE_SCOPED' : collapseStore ? 'TENANT_GLOBAL' : scope,
@@ -113,6 +121,7 @@ export function KbFormModal(props: KbFormModalProps) {
 
   return (
     <Modal
+      size="lg"
       open={props.open}
       onOpenChange={props.onOpenChange}
       title={isEdit ? '编辑知识库' : '新建知识库'}
@@ -126,7 +135,7 @@ export function KbFormModal(props: KbFormModalProps) {
           <Button type="button" variant="secondary" onClick={() => props.onOpenChange(false)}>
             取消
           </Button>
-          <Button type="button" variant="primary" loading={submitting} onClick={() => void handleSubmit()}>
+          <Button type="button" variant="primary" disabled={iconBusy} loading={submitting} onClick={() => void handleSubmit()}>
             {isEdit ? '保存更改' : '创建知识库'}
           </Button>
         </div>
@@ -164,11 +173,13 @@ export function KbFormModal(props: KbFormModalProps) {
             />
           )}
         </FormField>
+        <AssetIconPicker knowledgeName={name} value={icon} fallback="book" onChange={setIcon} onBusy={setIconBusy} />
 
         {!isEdit && !isManager && !collapseStore ? (
           <FormField label="作用域" description="品牌通用由全部门店共享；门店专属仅指定门店生效并优先召回">
             {() => (
               <RadioGroup
+                aria-label="作用域"
                 value={scope}
                 onValueChange={(v) => setScope(v as 'TENANT_GLOBAL' | 'STORE_SCOPED')}
                 options={[

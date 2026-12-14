@@ -5,7 +5,7 @@ import {
 } from '@lingshu/ui';
 import { Section, Specimen } from '../Section';
 
-const VARIANTS = ['primary', 'secondary', 'text', 'danger-outline', 'danger', 'ai'] as const;
+const VARIANTS = ['primary', 'secondary', 'brand-outline', 'text', 'success-outline', 'danger-ghost', 'danger-outline', 'danger', 'ai'] as const;
 const TONES = ['blue', 'wathet', 'turquoise', 'green', 'yellow', 'orange', 'red', 'gray'] as const;
 const OPTIONS = [{ value: 'a', label: '北京朝阳店' }, { value: 'b', label: '上海徐汇店' }, { value: 'c', label: '杭州西湖店' }];
 

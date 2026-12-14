@@ -1,4 +1,5 @@
 const pickScene=()=>groups.map((o,i)=>'<optgroup label="'+['大盘','渠道与模型','路由策略','在线试跑','调用明细','异步任务'][i]+'">'+Object.entries(o).map(([k,t])=>'<option value="'+k+'">'+t+'</option>').join('')+'</optgroup>').join('')
+let manageFilters=null,accountTrigger=''
 function render(){
 let wasOpen=dlg.open,prev=s
 let keepRoute=wasOpen&&$('#routeType')&&['#tier','#chain','#contract'].includes(location.hash)
@@ -24,19 +25,28 @@ if(s==='retry'&&!launched){launched=true;jobNames.push('视频生成');statuses.
 tab=['home','providers','routes',flow?'routes':'providers','calls','jobs'][group]
 if(s==='trip'&&prev!=='trip')restored=false
 mainTabs.jobs='异步任务 ('+inflight()+')'
-let message=s==='ready'?'':read?info('当前为只读预览 · 无网关管理与定价权限'):div('healthbar','<b>配置待完善</b>'+b('route:4','1 条策略未绑定')+(dueCount()?b('unpriced',dueCount()+' 个模型待配价'):'')+b('bad','1 个渠道异常')+(restored?'':b('trip','1 条策略熔断')))
+let message=s==='ready'?'':read?info('当前为只读预览 · 无网关管理与定价权限'):div('healthbar','<b>配置待完善</b>'+b('route:4','1 条策略未绑定')+(dueCount()?b('unpriced',dueCount()+' 个模型待配价'):'')+(unhealthy(3)?b('bad','1 个渠道异常'):'')+(restored?'':b('trip','1 条策略熔断')))
 $('#page').innerHTML=seg(mainTabs,tab,'tabs')+message+(s==='failure'?panel(div('zero','大盘加载失败'+B('home','重新加载'))):tab==='home'?dashboard():tab==='providers'?assets():tab==='routes'?routes():logs(tab==='jobs'))
 $('footer select').innerHTML=pickScene();$('footer select').value=s
 if(origin===s&&wasOpen)for(let [key,val] of Object.entries(filterState)){let f=$('#page #'+key);if(f)f.value=val}
 all('.pager button').forEach(el=>el.disabled=true)
-if(['home','ready','noData','failure','read','providers','first','bad','models','unpriced','routes','trip','custom','missing','calls','jobs','active'].includes(s)){dlg.close();backTo='';filterRows();return}
+if(['home','ready','noData','failure','read','providers','first','bad','models','unpriced','routes','trip','custom','missing','calls','jobs','active'].includes(s)){dlg.close();backTo='';filterRows()
+if(wasOpen&&accountTrigger)$('#page [data-go="'+accountTrigger+'"]')?.focus({preventScroll:true})
+accountTrigger=''
+return}
 
 let [body,actions,style]=[null,assetsDialog,routeDialog,playground,callDetail,jobDetail][group]()
 dlg.className=style||(group===1||backTo==='manage'?'wide flowbox':'drawer')
 dlg.innerHTML=div('dock',h(['discover','probe','degraded','batch','noPrice','unitBatch','mixBatch'].includes(s)?'发现与挂载模型':pricingKeys.includes(s)?'配置模型单价':scenes[s])+grow(b('close','关闭 ×','btn')))+div('inside',body)+div('bottom','<select aria-label="预览场景">'+pickScene()+'</select>'+B('close',backTo?'返回':s==='manage'?'完成':['batch','noPrice','unitBatch','mixBatch'].includes(s)?'完成并返回':'取消')+actions)
 $('dialog select[aria-label="预览场景"]').value=s
 if($('#routeType'))$('#routeType').disabled=!creating
-if(s==='manage')dlg.classList.add('manageBox')
+if(s==='manage'){
+dlg.classList.add('manageBox')
+if(manageFilters){
+$('dialog #search').value=manageFilters.keyword
+$('dialog #pricing').selectedIndex=manageFilters.pricing
+}
+}
 if(s==='edit')$('#modelType').disabled=true
 if(!dlg.open)dlg.showModal()
 all('dialog .meter').forEach(initRate)
@@ -66,7 +76,6 @@ function go(k){if(k===s)render();else location.hash=k}
 function toast(t){let el=document.createElement('div');el.className='toast';el.setAttribute('role','status');el.textContent=t;(dlg.open?dlg:document.body).append(el);setTimeout(()=>el.remove(),2200)}
 function closeView(){if(backTo){let k=backTo;backTo='';return go(k)}if(origin&&['models','unpriced','providers','bad','active','jobs','routes','custom','calls','trip'].includes(origin)&&((group===3&&['models','unpriced','providers','routes','custom','trip'].includes(origin))||groups[group][origin]))return go(origin);go(group===1&&['edit','voice','price','peak','remove','create','detach'].includes(s)?'models':tab)}
 function nav(g){
-if(g==='reveal'){let d=$('dialog details');d.open=true;d.scrollIntoView({block:'nearest'});return}
 if(g==='dict'){go('discover');return toast('开放字典已刷新')}
 if(g==='系统概览')return location.assign('admin.html')
 if(g==='模型网关')return go('home')
@@ -98,6 +107,24 @@ if(g==='batch'&&!chosen.size)return toast('请先选择待挂载模型')
 if(Object.hasOwn(scenes,g))return go(g)
 toast('当前为模型网关预览 · '+g)
 }
+// 复测只更新当前列表，避免后台完成时打断已打开的编辑弹窗。
+function probeAccount(i){
+const item=checks[i]
+if(item.busy||read||stopped.has('p'+i))return
+item.busy=true
+render()
+setTimeout(()=>{
+item.busy=false
+item.time=new Date().toTimeString().slice(0,5)
+if(item.ms===null&&!item.reason)item.reason='请求超时，请核对接口地址'
+else {item.ms=92;item.reason=''}
+if(dlg.open||!['bad','providers'].includes(s))return
+render()
+const trigger=$('[data-go="ping:'+i+'"]')||$('#page .notice [data-go="providers"]')
+trigger?.focus({preventScroll:true})
+toast(providers[i]+(item.ms===null?' · 探活超时':' · 连接正常，92 ms'))
+},650)
+}
 document.onclick=e=>{
 let target=e.target.closest('[data-go]');if(!target){$('.popmenu')?.remove();return}
 let [g,index]=target.dataset.go.split(':'),i=Number(index)
@@ -108,8 +135,13 @@ let el=document.createElement('div');el.className='popmenu'
 el.innerHTML=(p?b('account:'+i,'编辑配置'):'')+b((p?'toggleP:':'toggleM:')+i,off?'启用':'停用')+b((p?'removeP:':'remove:')+i,'删除','link bad')
 let r=target.getBoundingClientRect();el.style.right=Math.max(8,innerWidth-r.right)+'px';el.style.top=Math.min(innerHeight-130,r.bottom+5)+'px';document.body.append(el);el.querySelector('button').focus();return}
 if(['saveRate','saveBatch','mul','addWindow','removeWindow','simulate'].includes(g))return meterAction(g,i,target)
-if(g==='expand'){pi=i;backTo='';return go('manage')}
-if(s==='manage'&&['edit','play','price','create','discover'].includes(g))backTo='manage'
+if(g==='ping'&&index!==undefined)return probeAccount(i)
+if(!dlg.open&&['account','expand','discover'].includes(g))accountTrigger=target.closest('.popmenu')?'moreP:'+i:target.dataset.go
+if(g==='expand'){manageFilters=null;pi=i;backTo='';return go('manage')}
+if(s==='manage'&&['edit','play','price','create','discover'].includes(g)){
+manageFilters={keyword:$('dialog #search').value,pricing:$('dialog #pricing').selectedIndex}
+backTo='manage'
+}
 if(g==='price'&&group===2){backTo=s;routeDraft=Array.from(dlg.querySelectorAll('.inside input,.inside select,.inside details'),e=>[e.value,e.checked,e.open])}
 if(g==='discover'){chosen=new Set([0,1].filter(j=>!models.includes(catalog[i][j])));measured=-1}
 if(g==='route'||g==='scope')backTo=''

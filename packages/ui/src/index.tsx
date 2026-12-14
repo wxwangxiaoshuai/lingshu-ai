@@ -104,8 +104,8 @@ export {
   type ChartDonutProps,
 } from './chart.js';
 export { ScrollArea, type ScrollAreaProps } from './scroll-area.js';
-export { AiMarkdown, type AiMarkdownProps } from './ai/ai-markdown.js';
 export { AudioRecorderBar, type AudioRecorderBarProps } from './ai/audio-recorder-bar.js';
+export { AiMarkdown, type AiMarkdownProps } from './ai/ai-markdown.js';
 export {
   AiConversation,
   AiReasoningBlock,
@@ -145,6 +145,7 @@ export {
   HitlDiffView,
   type HitlCardViewMode,
   type HitlApprovalCardProps,
+  type HitlActionCopy,
 } from './ai/hitl-approval-card.js';
 export {
   ComplianceRewriteCard,
@@ -188,10 +189,75 @@ export {
   type AgentMechaAvatarProps,
 } from './ai/agent-mecha-avatar.js';
 export {
+  AgentAvatar,
+  AgentMechaIconPicker,
+  resolveMechaRoleFromIcon,
+  type AgentAvatarProps,
+  type AgentMechaIconPickerProps,
+} from './ai/agent-avatar.js';
+export {
   AgentCollabStage,
   type AgentCollabStep,
   type AgentCollabStageProps,
 } from './ai/agent-collab-stage.js';
+export { AgentTeamBoard, AgentTeamCard, type AgentTeamBoardProps, type AgentTeamCardProps } from './ai/agent-team-card.js';
+export {
+  LibraryBoard,
+  LibraryEntry,
+  type LibraryActionItem,
+  type LibraryLayout,
+  type LibraryBoardProps,
+  type LibraryEntryProps,
+  type LibraryFilterOption,
+  type LibraryStampHue,
+} from './ai/library-catalog.js';
+export { TeamPageFrame, type TeamPageFrameProps } from './ai/team-page-frame.js';
+export {
+  SettingsPageTitle,
+  DirectoryToolbar,
+  DirectoryCount,
+  DirectoryNotice,
+  DirectorySheet,
+  DirectoryRow,
+  DirectoryCell,
+  DirectoryIdentity,
+  DirectoryBlank,
+  StatusMark,
+  type SettingsPageTitleProps,
+  type DirectoryVariant,
+  type StatusMarkTone,
+} from './org-directory.js';
+export {
+  VerifyHero,
+  VerifyRail,
+  VerifyTip,
+  RecordLines,
+  VerifyEnds,
+  FaceStage,
+  VerifyRecord,
+  type VerifyStep,
+  type VerifyStepStatus,
+} from './verify-stage.js';
+export {
+  ApprovalQueue,
+  type ApprovalQueueProps,
+  type ApprovalQueueRowData,
+  type ApprovalQueueTone,
+  type ApprovalRuleRowData,
+} from './ai/approval-queue.js';
+export {
+  ReachCapabilityBoard,
+  type ReachCapabilityBoardProps,
+  type ReachCapabilityItem,
+  type ReachNotice,
+} from './ai/reach-stage.js';
+export {
+  ConnectorAccessHero,
+  ConnectorAuthBridge,
+  type ConnectorAccessHeroProps,
+  type ConnectorAuthBridgeProps,
+  type ConnectorStampHue,
+} from './ai/connector-auth-bridge.js';
 export {
   VersionDiffTable,
   type VersionDiffRow,
@@ -202,6 +268,86 @@ export {
   type CreditBucketSegment,
   type CreditBucketRatioBarProps,
 } from './credit-bucket-ratio-bar.js';
+export {
+  OpsEntityMark,
+  OpsEntityCell,
+  OpsStateDot,
+  type OpsStateTone,
+} from './admin-ops-widgets.js';
+export {
+  OpsStatsStrip,
+  OpsKvRow,
+  type OpsStatItem,
+} from './admin-ops-stats.js';
+export {
+  BillingHero,
+  BillingMoneyStrip,
+  CreditBucketMixRing,
+  BillingShopTitle,
+  BillingOfferCard,
+  BillingCoinStack,
+  BillingShopBuyBar,
+  BillingOffersGrid,
+  BillingLedgerBar,
+  BillingChartHead,
+  BillingGraphs,
+  type BillingHeroProps,
+  type BillingMoneyStripProps,
+  type CreditBucketMixRingProps,
+  type BillingShopTitleProps,
+  type BillingOfferCardProps,
+  type BillingCoinStackProps,
+  type BillingShopBuyBarProps,
+} from './billing-stage.js';
+export {
+  ComplianceGuide,
+  ReachTimeTrack,
+  ComplianceNormRow,
+  ComplianceSplit,
+  ComplianceQuote,
+  type ComplianceGuideProps,
+  type ReachTimeTrackProps,
+} from './compliance-stage.js';
+export {
+  CashierCheckoutLayout,
+  CashierReceiptSummary,
+  CashierScanPanel,
+  OrderIdentityMark,
+  OrderStatusDot,
+  toOrderStatusDotTone,
+  OrderListTopline,
+  OrderRecordList,
+  OrderBillHeader,
+  OrderKvRow,
+  OrderInlineNote,
+  type CashierCheckoutLayoutProps,
+  type CashierReceiptSummaryProps,
+  type CashierScanPanelProps,
+  type OrderIdentityMarkProps,
+  type OrderStatusDotTone,
+  type OrderStatusDotProps,
+  type OrderListToplineProps,
+  type OrderRecordRowData,
+  type OrderRecordListProps,
+  type OrderBillHeaderProps,
+  type OrderKvRowProps,
+  type OrderInlineNoteProps,
+} from './cashier-checkout.js';
+export {
+  DesktopFleetHero,
+  DesktopNetworkMark,
+  DesktopDeviceList,
+  DesktopFirstConnectWalk,
+  DesktopPairCode,
+  DesktopOfflineChecklist,
+  type DesktopFleetHeroProps,
+  type DesktopDeviceRowData,
+  type DesktopDeviceListProps,
+  type DesktopFirstConnectStep,
+  type DesktopFirstConnectWalkProps,
+  type DesktopPairCodeProps,
+  type DesktopOfflineChecklistProps,
+} from './desktop-stage.js';
 export {
   SplitCompareLayout,
   MasterDetailLayout,
@@ -319,6 +465,25 @@ export {
   type CashierSuccessReceiptItem,
   type CashierSuccessViewProps,
 } from './cashier.js';
+export * from './asset-icon.js';
+export {
+  KnowledgeShelfCard,
+  KnowledgeShelfList,
+  KnowledgeShelfRow,
+  KnowledgeViewToggle,
+  KnowledgeLightList,
+  KnowledgeLightRow,
+  KnowledgeChunkSummary,
+  KnowledgeChunkItem,
+  KnowledgeSourcePaper,
+  KnowledgeHighlightText,
+  KnowledgeMetricBar,
+  KnowledgeRankTrack,
+  KnowledgeImportTable,
+  type KnowledgeViewMode,
+  type KnowledgeMetricItem,
+} from './knowledge-stage.js';
+export { RangeSlider, type RangeSliderProps } from './range-slider.js';
 export {
   DelegationTaskGraphCard,
   type DelegationTaskGraphCardComponentProps,

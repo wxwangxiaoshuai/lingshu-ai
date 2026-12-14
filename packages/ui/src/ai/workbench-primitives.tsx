@@ -1,3 +1,4 @@
+import { SessionActions, type SessionActionsProps } from './session-actions.js';
 import { ArrowDown, X } from 'lucide-react';
 import { type DragEvent, type ReactNode } from 'react';
 import { Button } from '../button.js';
@@ -41,10 +42,11 @@ export interface SessionListItemProps {
   readonly unread?: boolean;
   readonly archived?: boolean;
   readonly onSelect: () => void;
+  readonly menu?: Omit<SessionActionsProps, 'title' | 'archived' | 'running'>;
   readonly actions?: ReactNode;
 }
 
-/** 会话轨道列表项：支持运行中呼吸点、待审批暖橙点与新结果未读点；操作钮悬停浮层不挤占标题宽度 */
+/** 会话轨道列表项：支持运行中呼吸点、待审批暖橙点与新结果未读点；给操作钮预留空间，避免悬停遮挡长标题 */
 export function SessionListItem({
   title,
   subtitle,
@@ -54,62 +56,59 @@ export function SessionListItem({
   unread = false,
   archived = false,
   onSelect,
+  menu,
   actions,
 }: SessionListItemProps) {
   return (
     <div
       className={cn(
-        'group relative rounded-lg px-2.5 py-2 transition-colors duration-fast',
+        'group relative rounded-lg motion-safe:transition-colors duration-fast',
         active
-          ? 'workbench-session-active font-medium'
-          : 'text-content-muted hover:bg-surface/80 hover:text-content',
+          ? 'nav-merchant-active'
+          : 'text-content hover:bg-brand/5 has-[[aria-expanded=true]]:bg-brand/5',
       )}
     >
       <button
         type="button"
         onClick={onSelect}
         title={title}
-        className="flex w-full min-w-0 flex-col text-left focus-visible:outline-2 focus-visible:outline-brand rounded-sm"
+        aria-current={active ? 'true' : undefined}
+        className={cn(
+          'flex w-full min-w-0 flex-col rounded-lg py-2 pl-4 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus',
+          menu || actions ? 'pr-9 pointer-coarse:pr-12' : 'pr-2.5',
+        )}
       >
-        <div className="flex items-start gap-2 min-w-0">
+        <div className="flex w-full min-w-0 items-start">
           {hasActiveRun ? (
             <span
               role="img"
-              className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand motion-safe:animate-pulse"
+              className="absolute left-1.5 mt-1.5 size-1.5 rounded-full bg-brand motion-safe:animate-pulse"
               aria-label="正在执行"
             />
           ) : hasPendingApproval ? (
-            <span role="img" className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-warning" aria-label="待审批" />
+            <span role="img" className="absolute left-1.5 mt-1.5 size-1.5 rounded-full bg-warning" aria-label="待审批" />
           ) : unread ? (
-            <span role="img" className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-success" aria-label="有新结果" />
-          ) : (
-            <span aria-hidden="true" className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-transparent" />
-          )}
+            <span role="img" className="absolute left-1.5 mt-1.5 size-1.5 rounded-full bg-success" aria-label="有新结果" />
+          ) : null}
           <span
             className={cn(
-              'line-clamp-2 text-pretty text-label',
-              active ? 'font-semibold text-content' : 'font-medium text-content',
+              'line-clamp-2 break-words text-pretty text-label',
+              active ? 'font-semibold text-brand-action' : 'font-medium text-content',
             )}
           >
             {title}
           </span>
         </div>
         {subtitle ? (
-          <span className="mt-0.5 truncate pl-3.5 font-normal text-workbench-meta text-content-subtle">
+          <span className="mt-0.5 max-w-full truncate font-normal text-workbench-meta text-content-muted">
             {archived ? '已归档 · ' : ''}
             {subtitle}
           </span>
         ) : null}
       </button>
-      {actions ? (
-        <div
-          className={cn(
-            'absolute right-1 top-1/2 z-10 flex -translate-y-1/2 items-center rounded-sm pl-1 opacity-0 shadow-xs transition-opacity duration-fast',
-            'group-hover:opacity-100 group-focus-within:opacity-100',
-            active ? 'bg-surface-selected' : 'bg-surface',
-          )}
-        >
-          {actions}
+      {menu || actions ? (
+        <div className="absolute right-1 top-1/2 flex -translate-y-1/2 items-center opacity-0 transition-opacity duration-fast group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 has-[[aria-expanded=true]]:opacity-100 pointer-coarse:opacity-100">
+          {menu ? <SessionActions {...menu} title={title} archived={archived} running={hasActiveRun} /> : actions}
         </div>
       ) : null}
     </div>

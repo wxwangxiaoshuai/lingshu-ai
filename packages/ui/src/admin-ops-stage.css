@@ -1,0 +1,327 @@
+/*
+ * 管理端商业与租户域运营工作台舞台（admin-ops）。
+ * 对齐原型 admin-ops.css / admin.html：白底面板、筛选条、首字标、状态点、右侧 sticky 操作。
+ * 色值仅引用 tokens.css 语义变量。
+ */
+
+.admin-ops {
+  color: var(--color-content);
+  line-height: 1.6;
+  container-type: inline-size;
+  container-name: adminops;
+}
+
+.admin-ops-panel {
+  background: var(--color-surface);
+  border: 1px solid var(--color-outline);
+  border-radius: 13px;
+  margin-top: 4px;
+  padding: 16px 20px;
+  overflow: hidden;
+}
+
+.admin-ops-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.admin-ops-panel-head h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--color-brand-action);
+}
+
+.admin-ops-panel-head h2 small {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-brand-action);
+}
+
+.admin-ops-query {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin: 16px 0 8px;
+}
+
+.admin-ops-query > .admin-ops-search {
+  width: 208px;
+  max-width: 100%;
+}
+
+.admin-ops-query > .admin-ops-filter {
+  width: 160px;
+  max-width: 185px;
+}
+
+.admin-ops-logo {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  margin-right: 9px;
+  border-radius: 7px;
+  background: var(--color-brand-subtle);
+  color: var(--color-brand);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.admin-ops tbody tr:nth-child(even) .admin-ops-logo {
+  background: var(--color-hue-turquoise-bg);
+  color: var(--color-hue-turquoise-fg);
+}
+
+.admin-ops-entity {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  min-width: 0;
+}
+
+.admin-ops-entity > div {
+  min-width: 0;
+}
+
+.admin-ops-entity-name {
+  display: block;
+  color: var(--color-content);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.admin-ops-entity-name > button {
+  font-weight: 600;
+}
+
+.admin-ops-entity small {
+  display: block;
+  margin-top: 1px;
+  font: 11px/1.7 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--color-content-muted);
+}
+
+.admin-ops-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-success);
+  font-size: 12px;
+}
+
+.admin-ops-state::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.admin-ops-state.is-bad {
+  color: var(--color-danger);
+}
+
+.admin-ops-state.is-wait {
+  color: var(--color-warning);
+}
+
+.admin-ops-state.is-dim {
+  color: var(--color-content-muted);
+}
+
+.admin-ops-acts {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.admin-ops-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  margin: 12px 0;
+  padding: 13px 16px;
+  border-radius: 12px;
+  background: linear-gradient(
+    105deg,
+    var(--color-brand-subtle),
+    color-mix(in srgb, var(--color-hue-turquoise-bg) 70%, var(--color-brand-subtle))
+  );
+}
+
+.admin-ops-stats > .admin-ops-stat {
+  flex: 1 1 120px;
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.admin-ops-stats .admin-ops-stat-label {
+  font-size: 12px;
+  color: var(--color-content-muted);
+}
+
+.admin-ops-stats .admin-ops-stat-value {
+  font-size: 19px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-content);
+}
+
+.admin-ops-block {
+  margin: 14px 0;
+}
+
+.admin-ops-block > h3 {
+  margin: 16px 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-content);
+}
+
+.admin-ops-kv {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--color-hairline);
+}
+
+.admin-ops-kv:last-child {
+  border-bottom: 0;
+}
+
+.admin-ops-kv > span:first-child {
+  color: var(--color-content-muted);
+  font-size: 13px;
+}
+
+.admin-ops-kv > b {
+  font-weight: 500;
+  color: var(--color-content);
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.admin-ops-end-ops {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+  margin-top: 17px;
+}
+
+/* 列表页说明与待办提示条（对齐原型 .opIntro / .opNote） */
+.admin-ops-intro {
+  margin: 4px 0 17px;
+  color: var(--color-content-muted);
+  font-size: 13px;
+}
+
+.admin-ops-note {
+  margin: 14px 0;
+  padding: 10px 14px;
+  border-radius: 9px;
+  background: var(--color-brand-subtle);
+  color: var(--color-brand-action);
+  font-size: 13px;
+}
+
+.admin-ops-note .admin-ops-note-act {
+  margin-left: 8px;
+}
+
+/* 认证详情左右对照：证照纸面 + 申报资料（对齐原型 .compare / .paper / .trail） */
+.admin-ops-compare {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+  margin-top: 12px;
+}
+
+.admin-ops-paper {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 10px;
+  min-height: 215px;
+  margin: 12px 0;
+  padding: 22px;
+  border: 4px double var(--color-outline);
+  border-radius: 8px;
+  background: linear-gradient(
+    110deg,
+    var(--color-surface),
+    color-mix(in srgb, var(--color-surface) 85%, var(--color-brand-subtle))
+  );
+  text-align: center;
+}
+
+.admin-ops-paper > small {
+  color: var(--color-content-muted);
+  font-size: 12px;
+}
+
+.admin-ops-paper > h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--color-content);
+}
+
+.admin-ops-paper img {
+  max-height: 220px;
+  max-width: 100%;
+  object-fit: contain;
+}
+
+.admin-ops-trail {
+  padding: 20px 4px;
+  line-height: 3;
+  font-size: 13px;
+  color: var(--color-content);
+}
+
+.admin-ops-trail hr {
+  border: 0;
+  border-top: 1px solid var(--color-hairline);
+  margin: 0;
+}
+
+@container adminops (min-width: 610px) {
+  .admin-ops-compare {
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+  }
+}
+
+@container adminops (max-width: 850px) {
+  .admin-ops-query > .admin-ops-search {
+    flex: 1 0 148px;
+  }
+
+  .admin-ops-query > .admin-ops-filter {
+    max-width: 132px;
+  }
+}
+
+@container adminops (max-width: 600px) {
+  .admin-ops-panel {
+    padding: 13px;
+  }
+
+  .admin-ops-query > .admin-ops-search {
+    flex-basis: 100%;
+    width: 100%;
+  }
+}

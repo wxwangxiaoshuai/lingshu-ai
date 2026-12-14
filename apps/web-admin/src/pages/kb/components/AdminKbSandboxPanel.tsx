@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { KbId, KbSearchHitDto } from '@lingshu/shared';
-import { Button, EmptyState, FormField, SelectInput, Surface, Switch, Tag, Text, Textarea, toast } from '@lingshu/ui';
+import { Accordion, InlineCallout, Button, EmptyState, FormField, SelectInput, Surface, Switch, Tag, Text, Textarea, toast } from '@lingshu/ui';
 import { adminKbApi } from '../../../api/kb-api';
 
 interface AdminKbSandboxPanelProps {
@@ -13,6 +13,7 @@ export function AdminKbSandboxPanel(props: AdminKbSandboxPanelProps) {
   const [query, setQuery] = useState('');
   const [topK, setTopK] = useState('5');
   const [enableRerank, setEnableRerank] = useState(false);
+  const [error, setError] = useState('');
   const [running, setRunning] = useState(false);
   const [hits, setHits] = useState<readonly KbSearchHitDto[] | null>(null);
   const [latencyMs, setLatencyMs] = useState<number | null>(null);
@@ -23,6 +24,9 @@ export function AdminKbSandboxPanel(props: AdminKbSandboxPanelProps) {
       toast.error('请先写下要试跑的问题');
       return;
     }
+    if (running) return;
+    setHits(null);
+    setError('');
     setRunning(true);
     try {
       const output = await adminKbApi.searchPlatformSandbox(props.kbId, {
@@ -34,18 +38,19 @@ export function AdminKbSandboxPanel(props: AdminKbSandboxPanelProps) {
       setLatencyMs(output.latencyMs);
     } catch (err) {
       setHits(null);
-      toast.error(err instanceof Error ? err.message : '试跑失败');
+      setError(err instanceof Error ? err.message : '召回测试失败，请重试');
     } finally {
       setRunning(false);
     }
   };
 
   return (
-    <div className="space-y-4">
+    <div className="grid gap-5 lg:grid-cols-2">
+      <div className="min-w-0 space-y-4">
       <Text as="p" size="label" tone="muted">
         只在《{props.kbName}》里召回。精排通道未配置时保持关闭，仍可看到向量和全文结果。
       </Text>
-      <FormField label="试跑问题">
+      <FormField label="模拟客户提问">
         {(control) => (
           <Textarea
             {...control}
@@ -53,6 +58,12 @@ export function AdminKbSandboxPanel(props: AdminKbSandboxPanelProps) {
             rows={3}
             placeholder="例如：热玛吉做完多久可以化妆"
             onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (!event.nativeEvent.isComposing && event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+                event.preventDefault();
+                void run();
+              }
+            }}
           />
         )}
       </FormField>
@@ -78,10 +89,12 @@ export function AdminKbSandboxPanel(props: AdminKbSandboxPanelProps) {
           <Text size="body">启用精排</Text>
         </div>
         <Button type="button" variant="primary" loading={running} onClick={() => void run()}>
-          开始试跑
+          开始测试
         </Button>
       </div>
-      {hits ? (
+      </div>
+      <div className="min-w-0" aria-live="polite">
+      {error ? <InlineCallout tone="error">{error}</InlineCallout> : hits ? (
         hits.length === 0 ? (
           <EmptyState title="没有召回到内容" description="可以换一种问法，或确认文档已经生效。" />
         ) : (
@@ -98,16 +111,28 @@ export function AdminKbSandboxPanel(props: AdminKbSandboxPanelProps) {
                   <Text size="body" weight="medium">
                     {hit.documentTitle}
                   </Text>
-                  <Tag tone="blue">{hit.score.toFixed(3)}</Tag>
+                  {hit.pageNo ? <Tag tone="gray">第 {hit.pageNo} 页</Tag> : null}
+                  <Tag tone="blue">相关度 {hit.score.toFixed(3)}</Tag>
                 </div>
-                <Text as="p" size="body" tone="muted" className="line-clamp-4 whitespace-pre-wrap">
-                  {hit.content}
+                <Text as="p" size="body" tone="muted" className="whitespace-pre-wrap break-words">
+                  {hit.content.slice(0, 180)}
                 </Text>
+                {hit.content.length > 180 && (
+                  <Accordion showActionLabel items={[{
+                    value: 'more', title: '剩余内容',
+                    content: <Text className="whitespace-pre-wrap break-words">{hit.content.slice(180)}</Text>,
+                  }]} />
+                )}
               </Surface>
             ))}
           </div>
         )
-      ) : null}
+      ) : (
+        <Surface tone="subtle" radius="md" padding="md">
+          <Text tone="muted">{running ? '正在检索…' : '输入问题后，这里会显示命中文档、相关度和引用片段。'}</Text>
+        </Surface>
+      )}
+      </div>
     </div>
   );
 }

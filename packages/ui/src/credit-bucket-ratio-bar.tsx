@@ -12,6 +12,8 @@ export interface CreditBucketRatioBarProps {
   readonly segments: readonly CreditBucketSegment[];
   readonly unitLabel?: string;
   readonly ariaLabel?: string;
+  /** 隐藏顶部「标题 + 总点数」行，由外层自管标题（管理端运营详情） */
+  readonly hideHeader?: boolean;
   readonly className?: string;
 }
 
@@ -32,6 +34,7 @@ export function CreditBucketRatioBar({
   segments,
   unitLabel = '积分',
   ariaLabel = '算力积分桶占比',
+  hideHeader = false,
   className,
 }: CreditBucketRatioBarProps) {
   const safeTotal = Number.isFinite(totalPoints) && totalPoints > 0 ? totalPoints : 0;
@@ -41,12 +44,14 @@ export function CreditBucketRatioBar({
 
   return (
     <div className={cn('space-y-2.5', className)}>
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="text-label font-medium text-content-muted">{ariaLabel}</span>
-        <span className="font-mono text-body font-semibold text-content tabular-nums">
-          {safeTotal.toLocaleString()} {unitLabel}
-        </span>
-      </div>
+      {hideHeader ? null : (
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="text-label font-medium text-content-muted">{ariaLabel}</span>
+          <span className="font-mono text-body font-semibold text-content tabular-nums">
+            {safeTotal.toLocaleString()} {unitLabel}
+          </span>
+        </div>
+      )}
 
       <div
         role="img"

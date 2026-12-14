@@ -139,19 +139,19 @@ export function QueueJobsTab({
 
   const columns: readonly DataTableColumn<JobSummaryDto>[] = [
     {
-      key: 'jobId',
-      header: '任务 ID',
-      sticky: 'left',
-      cell: (row) => (
-        <Text size="label" mono className="block max-w-[160px] truncate" title={row.jobId}>
-          {row.jobId}
-        </Text>
-      ),
-    },
-    {
       key: 'jobName',
       header: '任务类型',
-      cell: (row) => <Text size="body">{getJobDisplayName(row.jobName)}</Text>,
+      sticky: 'left',
+      cell: (row) => (
+        <div className="min-w-40 max-w-60 space-y-0.5">
+          <Text as="p" size="body" weight="medium" className="truncate">
+            {getJobDisplayName(row.jobName)}
+          </Text>
+          <Text as="p" size="label" mono tone="muted" className="truncate" title={row.jobId}>
+            {row.jobId}
+          </Text>
+        </div>
+      ),
     },
     {
       key: 'state',
@@ -274,6 +274,7 @@ export function QueueJobsTab({
             columns={columns}
             rows={rows}
             getRowKey={(r) => r.jobId}
+            getRowTone={(r) => (r.state === 'failed' ? 'danger' : undefined)}
             loading={loading}
             error={error}
             onRetry={() => void loadJobs()}

@@ -34,11 +34,13 @@ export function KybCompanyFields(props: {
   creditCode: string;
   legalPersonName: string;
   creditError?: string | null;
+  /** cells：交给外层认证表单网格；stack：字段自行纵向排列 */
+  layout?: 'stack' | 'cells';
   onChange: (patch: Partial<{ entityType: KybEntityType; companyName: string; creditCode: string; legalPersonName: string }>) => void;
 }) {
   const creditInvalid = props.creditCode.trim().length > 0 && !isValidCreditCode(props.creditCode);
-  return (
-    <div className="space-y-4">
+  const fields = (
+    <>
       <FormField label="主体类型">
         {(control) => (
           <SegmentedControl
@@ -65,38 +67,38 @@ export function KybCompanyFields(props: {
           />
         )}
       </FormField>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <FormField
-          label="统一社会信用代码"
-          error={props.creditError ?? (creditInvalid ? '请输入 8 到 32 位统一社会信用代码' : undefined)}
-        >
-          {(control) => (
-            <TextInput
-              {...control}
-              name="creditCode"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="如 91330106MA2XXXXX8K…"
-              value={props.creditCode}
-              onChange={(event) => props.onChange({ creditCode: event.target.value.toUpperCase() })}
-            />
-          )}
-        </FormField>
-        <FormField label="法人姓名">
-          {(control) => (
-            <TextInput
-              {...control}
-              name="legalPersonName"
-              autoComplete="name"
-              placeholder="请输入法定代表人姓名…"
-              value={props.legalPersonName}
-              onChange={(event) => props.onChange({ legalPersonName: event.target.value })}
-            />
-          )}
-        </FormField>
-      </div>
-    </div>
+      <FormField
+        label="统一社会信用代码"
+        error={props.creditError ?? (creditInvalid ? '请输入 8 到 32 位统一社会信用代码' : undefined)}
+      >
+        {(control) => (
+          <TextInput
+            {...control}
+            name="creditCode"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="如 91330106MA2XXXXX8K…"
+            value={props.creditCode}
+            onChange={(event) => props.onChange({ creditCode: event.target.value.toUpperCase() })}
+          />
+        )}
+      </FormField>
+      <FormField label="法人姓名">
+        {(control) => (
+          <TextInput
+            {...control}
+            name="legalPersonName"
+            autoComplete="name"
+            placeholder="请输入法定代表人姓名…"
+            value={props.legalPersonName}
+            onChange={(event) => props.onChange({ legalPersonName: event.target.value })}
+          />
+        )}
+      </FormField>
+    </>
   );
+  if (props.layout === 'cells') return fields;
+  return <div className="space-y-4">{fields}</div>;
 }
 
 export function AttemptHint(props: { remaining: number }) {

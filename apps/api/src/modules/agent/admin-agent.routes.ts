@@ -182,7 +182,17 @@ export function registerAdminAgentRoutes(
   const manageAuth = deps.guards.requireAdminAuth({ permission: 'admin.agent.manage' });
 
   app.get('/agent/presets', { preHandler: [readAuth] }, async (req, reply) => {
-    const data = await deps.presetService.listPresetsAdmin();
+    const q = parseOrThrow(
+      z.object({
+        status: AgentPresetStatusSchema.optional(),
+        category: z.string().trim().min(1).max(32).optional(),
+        keyword: z.string().trim().max(100).optional(),
+        page: z.coerce.number().int().min(1).optional(),
+        pageSize: z.coerce.number().int().min(1).max(100).optional(),
+      }),
+      req.query ?? {},
+    );
+    const data = await deps.presetService.listPresetsAdmin(q);
     return reply.code(200).send(ApiResult.ok(data, req.traceId));
   });
 
@@ -246,6 +256,9 @@ export function registerAdminAgentRoutes(
       z.object({
         scope: z.enum(['PLATFORM', 'INDUSTRY']).optional(),
         industryCode: z.string().trim().min(1).max(64).optional(),
+        keyword: z.string().trim().max(100).optional(),
+        page: z.coerce.number().int().min(1).optional(),
+        pageSize: z.coerce.number().int().min(1).max(100).optional(),
       }),
       req.query ?? {},
     );

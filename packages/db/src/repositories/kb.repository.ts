@@ -52,6 +52,7 @@ export const kbRepository = {
       name: string;
       description?: string | null;
       scope: KbScope;
+      icon?: string | null;
       bizScope?: string | null;
       status: KbStatus;
       metadataJson?: KbMetadata;
@@ -69,6 +70,7 @@ export const kbRepository = {
         name: input.name,
         description: input.description ?? null,
         scope: input.scope,
+        icon: input.icon ?? null,
         bizScope: input.bizScope ?? null,
         status: input.status,
         metadataJson: input.metadataJson ?? {},
@@ -130,6 +132,7 @@ export const kbRepository = {
     patch: {
       name?: string;
       description?: string | null;
+      icon?: string | null;
       bizScope?: string | null;
       metadataJson?: KbMetadata;
       status?: KbStatus;
@@ -205,6 +208,16 @@ export const kbRepository = {
       .where(tenantWhere(kbTenantMounts, tenantId, eq(kbTenantMounts.kbId, kbId), isNull(kbTenantMounts.deletedAt)))
       .returning({ id: kbTenantMounts.id });
     return rows.length > 0;
+  },
+
+  /** 管理端跨租户：删除平台官方行业库时同步清理全部租户挂载关系 */
+  async softDeletePlatformMountsByKbPlatform(tx: PlatformTx, kbId: KbId): Promise<number> {
+    const rows = await tx
+      .update(kbTenantMounts)
+      .set({ deletedAt: new Date() })
+      .where(and(eq(kbTenantMounts.kbId, kbId), isNull(kbTenantMounts.deletedAt)))
+      .returning({ id: kbTenantMounts.id });
+    return rows.length;
   },
 
   async createReindexJob(
@@ -327,7 +340,14 @@ export const kbRepository = {
     const trimmed = filter.keyword?.trim();
     if (trimmed) {
       const pattern = `%${escapeLikePattern(trimmed)}%`;
-      conds.push(or(ilike(tenants.name, pattern), eq(kbDocuments.tenantId, trimmed))!);
+      conds.push(
+        or(
+          ilike(tenants.name, pattern),
+          eq(kbDocuments.tenantId, trimmed),
+          ilike(knowledgeBases.name, pattern),
+          ilike(kbDocuments.title, pattern),
+        )!,
+      );
     }
     const whereClause = and(...conds);
 
@@ -335,6 +355,7 @@ export const kbRepository = {
       .select({ total: sql<number>`count(*)::int` })
       .from(kbDocuments)
       .leftJoin(tenants, eq(kbDocuments.tenantId, tenants.id))
+      .leftJoin(knowledgeBases, eq(kbDocuments.kbId, knowledgeBases.id))
       .where(whereClause);
 
     const rows = await tx

@@ -20,15 +20,6 @@ export function createInMemoryTeamInviteStore(
   state: InMemoryDatabaseState,
   deps: { tenantQuery: TenantQueryPort; storeQuery: StoreQueryPort },
 ): TeamInviteStoreMethods {
-  function countActiveSubAccounts(tenantId: TenantId): number {
-    return [...state.users.values()].filter(
-      (u) =>
-        u.tenantId === tenantId &&
-        u.status === 'ACTIVE' &&
-        (u.role === 'store_manager' || u.role === 'store_operator'),
-    ).length;
-  }
-
   function assertValidPublicInvite(token: string) {
     const inv = [...state.teamInvites.values()].find((i) => i.token === token);
     const now = new Date();
@@ -150,7 +141,7 @@ export function createInMemoryTeamInviteStore(
     },
 
     async approveJoinRequestAtomic(tenantId, input) {
-      const { tenantName, quota } = await deps.tenantQuery.getTenantQuotaForUpdate(tenantId);
+      const { tenantName } = await deps.tenantQuery.getTenantQuotaForUpdate(tenantId);
       const reqRec = state.teamJoinRequests.get(input.requestId);
       if (!reqRec || reqRec.tenantId !== tenantId) throw AppError.notFound('加入申请不存在');
       if (reqRec.status !== 'PENDING') {
@@ -164,16 +155,6 @@ export function createInMemoryTeamInviteStore(
         throw AppError.validation({ storeId: ['目标门店已暂停使用，请先选择其他营业中门店后再通过'] });
       }
 
-      const activeSubCount = countActiveSubAccounts(tenantId);
-      if (activeSubCount >= quota.maxSubAccounts) {
-        throw AppError.quotaExceeded({
-          resource: 'sub_accounts',
-          current: activeSubCount,
-          limit: quota.maxSubAccounts,
-          planCode: quota.planCode,
-          message: '已达系统防滥用上限，如需扩容请联系客服',
-        });
-      }
       if ([...state.users.values()].some((u) => u.mobile === reqRec.mobile)) {
         throw AppError.conflict('该手机号已在平台完成注册，请拒绝此加入申请');
       }

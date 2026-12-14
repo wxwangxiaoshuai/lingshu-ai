@@ -56,7 +56,7 @@ describe('Feature 996：租户治理与门店/团队管理全链路测试', () =
     const smsSpy = createSpySmsProvider();
     const app = await buildApp({ env: TEST_ENV, inMemoryDb: memState, smsProvider: smsSpy.provider });
 
-    // 1. 自助注册默认写入 TRIAL（maxStores=1, maxSubAccounts=1）
+    // 1. 自助注册默认写入 TRIAL（maxStores=1）
     await app.inject({ method: 'POST', url: '/api/v1/merchant/auth/sms/send', payload: { mobile: '13810000001', scene: 'register' } });
     const reg = await app.inject({
       method: 'POST',
@@ -217,7 +217,7 @@ describe('Feature 996：租户治理与门店/团队管理全链路测试', () =
     const smsSpy = createSpySmsProvider();
     const app = await buildApp({ env: TEST_ENV, inMemoryDb: memState, smsProvider: smsSpy.provider });
 
-    // 注册老板（默认 maxSubAccounts=1）
+    // 注册老板
     await app.inject({ method: 'POST', url: '/api/v1/merchant/auth/sms/send', payload: { mobile: '13820000001', scene: 'register' } });
     const reg = await app.inject({
       method: 'POST',
@@ -264,7 +264,7 @@ describe('Feature 996：租户治理与门店/团队管理全链路测试', () =
     });
     expect(dupInviteSms.statusCode).toBe(409);
 
-    // 4. 两名未注册员工通过同一链接提交加入申请（均不占配额）
+    // 4. 两名未注册员工通过同一链接提交加入申请
     for (const [mobile, name] of [
       ['13820000002', '员工甲'],
       ['13820000003', '员工乙'],
@@ -312,13 +312,7 @@ describe('Feature 996：租户治理与门店/团队管理全链路测试', () =
     expect(reqList.json().data.pendingCount).toBe(2);
     const [r1, r2] = reqList.json().data.items as Array<{ id: string }>;
 
-    // 5. AC-14：显式设软上限 maxSubAccounts=1 验证审批防超发，审批通过 r1 成功，审批 r2 返回 403 QUOTA_EXCEEDED 且 r2 保留 PENDING
-    const tenantIdForInvite = reg.json().data.tenant.id as TenantId;
-    memState.tenants.get(tenantIdForInvite)!.entitlementsSnapshot = {
-      planCode: 'TRIAL',
-      maxStores: 3,
-      maxSubAccounts: 1,
-    };
+    // 5. 子账号不再受限：两条 PENDING 均可审批通过
     const approve1 = await app.inject({
       method: 'POST',
       url: `/api/v1/merchant/team/join-requests/${r1!.id}/approve`,
@@ -334,20 +328,11 @@ describe('Feature 996：租户治理与门店/团队管理全链路测试', () =
       headers: { cookie: ownerCookie },
       payload: {},
     });
-    expect(approve2.statusCode).toBe(403);
-    expect(approve2.json().error.code).toBe('QUOTA_EXCEEDED');
-
-    // 拒绝 r2 成功
-    const reject2 = await app.inject({
-      method: 'POST',
-      url: `/api/v1/merchant/team/join-requests/${r2!.id}/reject`,
-      headers: { cookie: ownerCookie },
-      payload: { rejectReason: '暂不扩编' },
-    });
-    expect(reject2.statusCode).toBe(200);
-    expect(reject2.json().data.request.status).toBe('REJECTED');
+    expect(approve2.statusCode).toBe(200);
+    expect(approve2.json().data.member.mobile).toMatch(/\*{4}/);
 
     // 6. 审批通过的员工用自设密码登录成功，且无权访问门店/团队管理（AC-07）
+    // r2 为员工乙 13820000003
     const staffLogin = await app.inject({
       method: 'POST',
       url: '/api/v1/merchant/auth/login/password',
@@ -640,7 +625,7 @@ describe('Feature 996：租户治理与门店/团队管理全链路测试', () =
     expect(dupJoin.statusCode).toBe(409);
     expect(dupJoin.json().error.code).toBe('JOIN_REQUEST_DUPLICATE');
 
-    // 3. AC-14：maxSubAccounts=1，Promise.all 并发审批两条 PENDING 申请，仅 1 条成功、总数绝不超限、另一条保持 PENDING
+    // 3. 并发审批两条 PENDING：子账号不再受限，两条均应成功
     const secondJoin = await app.inject({
       method: 'POST',
       url: `/api/v1/public/invites/${tokenA}/join-requests`,
@@ -663,18 +648,16 @@ describe('Feature 996：租户治理与门店/团队管理全链路测试', () =
         payload: {},
       }),
     ]);
-    const statusCodes = [res1.statusCode, res2.statusCode].sort();
-    expect(statusCodes[0]).toBe(200);
-    expect([403, 409]).toContain(statusCodes[1]);
+    expect([res1.statusCode, res2.statusCode].sort()).toEqual([200, 200]);
 
     const activeSubsA = [...memState.users.values()].filter(
       (u) => u.tenantId === tenantAId && u.status === 'ACTIVE' && u.role !== 'tenant_owner',
     );
-    expect(activeSubsA).toHaveLength(1);
+    expect(activeSubsA).toHaveLength(2);
     const pendingReqsA = [...memState.teamJoinRequests.values()].filter(
       (r) => r.tenantId === tenantAId && r.status === 'PENDING',
     );
-    expect(pendingReqsA).toHaveLength(1);
+    expect(pendingReqsA).toHaveLength(0);
 
     // 4. AC-07：跨租户隔离 —— 租户 B 创建成员、邀请与申请，租户 A 越权操作全部被 404 拦截且数据零变更
     const staffBRes = await app.inject({

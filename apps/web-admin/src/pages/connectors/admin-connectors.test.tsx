@@ -4,6 +4,8 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { adminBillingApi } from '../../api/billing-api';
 import { adminCapabilityApi } from '../../api/capability-api';
+import { adminModelGatewayApi } from '../../api/model-gateway-api';
+import { AdminDigitalEmployeesPage } from '../agents/AdminDigitalEmployeesPage';
 import { AdminConnectorsPage } from './AdminConnectorsPage';
 
 let mockPermissions: PermissionCode[] = ['admin.agent.read', 'admin.agent.manage'];
@@ -82,6 +84,45 @@ describe('AdminConnectorsPage (T6)', () => {
       ],
     });
   }
+
+  it('数字员工模块新建草稿时提交选定的 3D 机甲形象并支持版本发布闭环', async () => {
+    setupMocks();
+    vi.spyOn(adminModelGatewayApi, 'listProfiles').mockResolvedValue([]);
+    vi.spyOn(adminBillingApi, 'listSkus').mockResolvedValue({
+      items: [],
+      pagination: { page: 1, pageSize: 50, total: 0, totalPages: 0, hasMore: false },
+    });
+    vi.spyOn(adminCapabilityApi, 'listPresets').mockResolvedValue({ items: [] });
+    const create = vi.spyOn(adminCapabilityApi, 'createPreset').mockResolvedValue({
+      preset: { agentCode: 'reporter', name: '经营分析师', icon: 'mecha:acquisition', publishedVersion: null },
+      version: {
+        id: 'ver_1',
+        presetId: 'pre_1',
+        agentCode: 'reporter',
+        version: 1,
+        status: 'DRAFT',
+        systemPrompt: '制作日报',
+        modelProfileKey: 'chat.default',
+        allowedTools: ['read_attachment', 'skill_load'],
+        allowExternalConnectors: true,
+        boundSkillCodes: null,
+        hitlActionOverrides: {},
+        changeNote: '初始草稿 v1',
+        publishedAt: null,
+        createdAt: '2026-12-14T00:00:00.000Z',
+      },
+    });
+    render(<MemoryRouter initialEntries={['/agent-templates']}><AdminDigitalEmployeesPage /></MemoryRouter>);
+    fireEvent.click(await screen.findByText('新建数字员工'));
+    fireEvent.click(screen.getByTitle('获客官'));
+    fireEvent.change(screen.getByLabelText(/员工名称/), { target: { value: '经营分析师' } });
+    fireEvent.change(screen.getByLabelText(/员工编码/), { target: { value: 'reporter' } });
+    fireEvent.change(screen.getByLabelText(/首版工作指令/), { target: { value: '制作日报' } });
+    fireEvent.click(screen.getByText('创建并保存 v1 草稿'));
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith(expect.objectContaining({ icon: 'mecha:acquisition' })),
+    );
+  });
 
   it('hides all write actions for read-only admin (admin.agent.read only)', async () => {
     mockPermissions = ['admin.agent.read'];

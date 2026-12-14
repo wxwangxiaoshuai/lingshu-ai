@@ -1,14 +1,37 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { MoreHorizontal } from 'lucide-react';
 import type { TenantId, TenantStatus } from '@lingshu/shared';
 import { TENANT_INDUSTRIES, TENANT_INDUSTRY_LABELS } from '@lingshu/shared/enums';
+import { microsToYuanString } from '@lingshu/shared/money';
 import {
-  DataTable, Drawer, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, EmptyState, Button, FormField, InlineCallout, Card, LightTable, Modal, PageContainer, PageSkeleton, Pagination, SelectInput, StatusBadge, Tabs, Textarea, TextInput, toast, Text, Surface, type DataTableColumn,
+  DataTable,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  EmptyState,
+  Button,
+  FormField,
+  InlineCallout,
+  Modal,
+  OpsEntityCell,
+  OpsKvRow,
+  OpsStateDot,
+  PageContainer,
+  PageSkeleton,
+  Pagination,
+  SelectInput,
+  Tabs,
+  Textarea,
+  TextInput,
+  toast,
+  Text,
+  type DataTableColumn,
 } from '@lingshu/ui';
 import { hasPermission } from '@lingshu/shared/permissions';
 import { useAdminSession } from '../session/admin-session';
 import { AdminTenantCreditPanel } from './credits/AdminTenantCreditPanel';
+import { CalibrateBalanceModal } from './credits/AdminCreditActionModals';
 import { AdminTenantSubscriptionPanel } from './tenants/AdminTenantSubscriptionPanel';
 import {
   adminAuthApi,
@@ -17,7 +40,7 @@ import {
   type AdminTenantSummaryDto,
 } from '../api-client';
 import { AdminApiErrorPage } from './AdminApiErrorPage';
-import { TENANT_STATUS_LABELS, formatDateTime } from './tenant-labels';
+import { TENANT_STATUS_LABELS, formatDateTime, tenantStatusTone } from './tenant-labels';
 
 function truncateTenantName(name: string): string {
   return name.length > 30 ? `${name.slice(0, 30)}…` : name;
@@ -28,7 +51,11 @@ export function TenantsPage() {
   const { user } = useAdminSession();
   const canAdjustCredits = Boolean(user && hasPermission(user.role, 'admin.billing.adjust'));
 
-  // 4 项筛选栏 + 分页状态（默认 10 条/页）
+  // 筛选：草稿 / 已提交分离，对齐原型「查询」才发请求
+  const [draftKeyword, setDraftKeyword] = useState('');
+  const [draftStatus, setDraftStatus] = useState('');
+  const [draftFrozen, setDraftFrozen] = useState<'all' | 'true' | 'false'>('all');
+  const [draftIndustry, setDraftIndustry] = useState('');
   const [keyword, setKeyword] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [isFrozenFilter, setIsFrozenFilter] = useState<'all' | 'true' | 'false'>('all');
@@ -46,6 +73,10 @@ export function TenantsPage() {
   const [actionReason, setActionReason] = useState('');
   const [reasonError, setReasonError] = useState<string | undefined>();
   const [kickTarget, setKickTarget] = useState<AdminTenantSummaryDto | null>(null);
+  /** 列表级「手动账务校准」：先选租户，再打开校准弹窗 */
+  const [calibratePickerOpen, setCalibratePickerOpen] = useState(false);
+  const [calibrateTenantId, setCalibrateTenantId] = useState<string>('');
+  const [calibrateTarget, setCalibrateTarget] = useState<{ id: TenantId; name: string } | null>(null);
 
   const tenants = useQuery({
     queryKey: ['admin-tenants', keyword, statusFilter, isFrozenFilter, industryFilter, page, pageSize],
@@ -120,291 +151,292 @@ export function TenantsPage() {
     freezeMutation.mutate();
   };
 
-  const hasFilters = Boolean(keyword || statusFilter || isFrozenFilter !== 'all' || industryFilter);
+  const calibrateOptions = (tenants.data?.items ?? []).map((t) => ({
+    value: t.id,
+    label: `${t.name}（${t.id}）`,
+  }));
+
+  const applyFilters = (event?: FormEvent) => {
+    event?.preventDefault();
+    setKeyword(draftKeyword.trim());
+    setStatusFilter(draftStatus);
+    setIsFrozenFilter(draftFrozen);
+    setIndustryFilter(draftIndustry);
+    setPage(1);
+  };
+
+  const resetFilters = () => {
+    setDraftKeyword('');
+    setDraftStatus('');
+    setDraftFrozen('all');
+    setDraftIndustry('');
+    setKeyword('');
+    setStatusFilter('');
+    setIsFrozenFilter('all');
+    setIndustryFilter('');
+    setPage(1);
+  };
+
+  const columns: readonly DataTableColumn<AdminTenantSummaryDto>[] = [
+    {
+      key: 'name',
+      header: '商家名称',
+      sticky: 'left',
+      cell: (row) => (
+        <OpsEntityCell
+          markName={row.name}
+          name={
+            <Button
+              type="button"
+              variant="link"
+              className="text-left font-semibold"
+              onClick={() => {
+                setDetailTab('overview');
+                setDetailTenantId(row.id);
+              }}
+            >
+              {row.name}
+            </Button>
+          }
+          sub={row.id}
+        />
+      ),
+    },
+    { key: 'industry', header: '行业', cell: (row) => row.industry },
+    { key: 'plan', header: '套餐', cell: (row) => row.planName ?? row.planCode },
+    {
+      key: 'status',
+      header: '业务状态',
+      cell: (row) => (
+        <OpsStateDot tone={tenantStatusTone(row.status)}>
+          {TENANT_STATUS_LABELS[row.status] ?? row.status}
+        </OpsStateDot>
+      ),
+    },
+    {
+      key: 'frozen',
+      header: '风控状态',
+      cell: (row) => (
+        <OpsStateDot tone={row.isFrozen ? 'bad' : 'ok'}>
+          {row.isFrozen ? '已冻结' : '正常'}
+        </OpsStateDot>
+      ),
+    },
+    {
+      key: 'scale',
+      header: '门店 / 成员',
+      cell: (row) => (
+        <Text size="label" mono>
+          {row.storeCount ?? 0} / {row.memberCount ?? 0}
+        </Text>
+      ),
+    },
+    {
+      key: 'balance',
+      header: '双账本余额',
+      cell: (row) => (
+        <Text size="label" mono>
+          {row.creditBalance.toLocaleString()} · ¥{microsToYuanString(row.telecomBalanceMicros)}
+        </Text>
+      ),
+    },
+    {
+      key: 'actions',
+      header: '操作',
+      sticky: 'right',
+      cell: (row) => (
+        <div className="admin-ops-acts">
+          <Button
+            type="button"
+            variant="text"
+            size="sm"
+            onClick={() => {
+              setDetailTab('overview');
+              setDetailTenantId(row.id);
+            }}
+          >
+            详情
+          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button type="button" variant="text" size="sm" aria-label={`更多操作：${row.name}`}>
+                更多
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-36">
+              <DropdownMenuItem
+                onSelect={() => {
+                  setDetailTab('credits');
+                  setDetailTenantId(row.id);
+                }}
+              >
+                积分管理
+              </DropdownMenuItem>
+              {row.status !== 'ARCHIVED' ? (
+                <DropdownMenuItem
+                  onSelect={() => {
+                    setActionReason('');
+                    setReasonError(undefined);
+                    setFreezeAction({
+                      mode: row.isFrozen ? 'unfreeze' : 'freeze',
+                      tenant: { id: row.id, name: row.name, status: row.status },
+                    });
+                  }}
+                >
+                  {row.isFrozen ? '解冻租户' : '风控冻结'}
+                </DropdownMenuItem>
+              ) : null}
+              <DropdownMenuItem tone="danger" onSelect={() => setKickTarget(row)}>
+                强制下线
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      ),
+    },
+  ];
+
+  const listTotal = tenants.data?.pagination.total ?? 0;
 
   return (
     <PageContainer
       title="租户管理"
-      description="按多条件筛选租户、查看组织与双账本详情，并执行风控治理与算力积分管理"
+      description="按商家查找订阅、积分与风控记录。"
+      width="workspace"
     >
-      {/* 顶部筛选栏（≤4 项） */}
-      <Card className="mb-4 flex flex-wrap items-center gap-3 py-3.5">
-        <div className="w-60">
-          <TextInput
-            aria-label="搜索租户名称或主理人手机号"
-            placeholder="搜索租户名称 / 主理人手机号"
-            value={keyword}
-            onChange={(e) => {
-              setKeyword(e.target.value);
-              setPage(1);
-            }}
-          />
-        </div>
-        <div className="w-36">
-          <SelectInput
-            aria-label="按业务状态筛选"
-            value={statusFilter}
-            onValueChange={(v) => {
-              setStatusFilter(v);
-              setPage(1);
-            }}
-            options={[
-              { value: '', label: '全部业务状态' },
-              ...(Object.keys(TENANT_STATUS_LABELS) as TenantStatus[]).map((st) => ({
-                value: st,
-                label: TENANT_STATUS_LABELS[st],
-              })),
-            ]}
-          />
-        </div>
-        <div className="w-36">
-          <SelectInput
-            aria-label="按风控状态筛选"
-            value={isFrozenFilter}
-            onValueChange={(v) => {
-              setIsFrozenFilter(v as 'all' | 'true' | 'false');
-              setPage(1);
-            }}
-            options={[
-              { value: 'all', label: '全部风控态' },
-              { value: 'false', label: '风控正常' },
-              { value: 'true', label: '已风控冻结' },
-            ]}
-          />
-        </div>
-        <div className="w-36">
-          <SelectInput
-            aria-label="按行业筛选"
-            value={industryFilter}
-            onValueChange={(v) => {
-              setIndustryFilter(v);
-              setPage(1);
-            }}
-            options={[
-              { value: '', label: '全部行业' },
-              ...TENANT_INDUSTRIES.map((ind) => ({
-                value: ind,
-                label: TENANT_INDUSTRY_LABELS[ind],
-              })),
-            ]}
-          />
-        </div>
-        {hasFilters ? (
-          <Button
-            type="button"
-            variant="link"
-            size="sm"
-            onClick={() => {
-              setKeyword('');
-              setStatusFilter('');
-              setIsFrozenFilter('all');
-              setIndustryFilter('');
-              setPage(1);
-            }}
-          >
-            重置
-          </Button>
-        ) : null}
-      </Card>
+      <div className="admin-ops">
+        <section className="admin-ops-panel">
+          <div className="admin-ops-panel-head">
+            <h2>
+              全部租户 <small>· {tenants.isPending ? '…' : listTotal}</small>
+            </h2>
+            {canAdjustCredits ? (
+              <Button
+                type="button"
+                variant="primary"
+                onClick={() => {
+                  setCalibrateTenantId('');
+                  setCalibratePickerOpen(true);
+                }}
+              >
+                手动账务校准
+              </Button>
+            ) : null}
+          </div>
 
-      {tenants.isPending ? (
-        <PageSkeleton variant="table" label="正在加载租户列表" />
-      ) : tenants.isError ? (
-        <AdminApiErrorPage
-          error={tenants.error}
-          isFetching={tenants.isFetching}
-          onRetry={() => void tenants.refetch()}
-        />
-      ) : tenants.data.items.length === 0 ? (
-        <EmptyState
-          title="暂无匹配的租户"
-          description={hasFilters ? '请调整筛选条件后重试。' : '新注册的租户将自动出现在此处。'}
-        />
-      ) : (
-        <div className="space-y-3">
-          <DataTable
-            label="租户列表"
-            rows={tenants.data.items}
-            getRowKey={(row) => row.id}
-            columns={[
-              {
-                key: 'name',
-                header: '商家名称',
-                cell: (row) => (
-                  <div>
-                    <Button
-                      type="button"
-                      variant="link"
-                      className="text-left"
-                      onClick={() => setDetailTenantId(row.id)}
-                    >
-                      {row.name}
-                    </Button>
-                    {row.ownerMobile ? (
-                      <Text as="div" mono size="label" tone="muted">{row.ownerMobile}</Text>
-                    ) : null}
-                  </div>
-                ),
-              },
-              { key: 'industry', header: '行业', cell: (row) => row.industry },
-              { key: 'plan', header: '套餐', cell: (row) => row.planName ?? row.planCode },
-              {
-                key: 'status',
-                header: '业务状态',
-                cell: (row) => (
-                  <StatusBadge
-                    tone={row.status === 'ACTIVE' ? 'green' : row.status === 'INACTIVE' ? 'orange' : 'blue'}
-                  >
-                    {TENANT_STATUS_LABELS[row.status] ?? row.status}
-                  </StatusBadge>
-                ),
-              },
-              {
-                key: 'frozen',
-                header: '风控状态',
-                cell: (row) =>
-                  row.isFrozen ? (
-                    <StatusBadge tone="red">已冻结</StatusBadge>
-                  ) : (
-                    <StatusBadge tone="green">正常</StatusBadge>
-                  ),
-              },
-              {
-                key: 'scale',
-                header: '门店 / 成员',
-                numeric: true,
-                cell: (row) => (
-                  <Text size="label" mono>
-                    {row.storeCount ?? 0} 店 / {row.memberCount ?? 0} 人
-                  </Text>
-                ),
-              },
-              {
-                key: 'balance',
-                header: '双账本余额',
-                numeric: true,
-                cell: (row) => (
-                  <div>
-                    <Text as="div" size="label" mono>{row.creditBalance.toLocaleString()} 点</Text>
-                    <Text as="div" size="label" mono tone="muted">
-                      ¥{(row.telecomBalanceMicros / 1_000_000).toFixed(2)}
-                    </Text>
-                  </div>
-                ),
-              },
-              {
-                key: 'actions',
-                header: '操作',
-                align: 'right',
-                sticky: 'right',
-                cell: (row) => (
-                  <div className="inline-flex items-center justify-end gap-1">
-                    <Button
-                      type="button"
-                      variant="text"
-                      size="sm"
-                      onClick={() => {
-                        setDetailTab('overview');
-                        setDetailTenantId(row.id);
-                      }}
-                    >
-                      详情
-                    </Button>
-                    {row.status !== 'ARCHIVED' ? (
-                      <Button
-                        type="button"
-                        variant={row.isFrozen ? 'text' : 'danger-outline'}
-                        size="sm"
-                        onClick={() => {
-                          setActionReason('');
-                          setReasonError(undefined);
-                          setFreezeAction({
-                            mode: row.isFrozen ? 'unfreeze' : 'freeze',
-                            tenant: { id: row.id, name: row.name, status: row.status },
-                          });
-                        }}
-                      >
-                        {row.isFrozen ? '解冻' : '冻结'}
-                      </Button>
-                    ) : null}
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button
-                          type="button"
-                          variant="text"
-                          size="icon"
-                          aria-label={`更多操作：${row.name}`}
-                        >
-                          <MoreHorizontal className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="w-32">
-                        <DropdownMenuItem
-                          onSelect={() => {
-                            setDetailTab('credits');
-                            setDetailTenantId(row.id);
-                          }}
-                        >
-                          积分管理
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          tone="danger"
-                          onSelect={() => setKickTarget(row)}
-                        >
-                          强制下线
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </div>
-                ),
-              },
-            ] satisfies readonly DataTableColumn<AdminTenantSummaryDto>[]}
-          />
-          {tenants.data.pagination.total > 0 ? (
-            <Pagination
-              aria-label="租户分页"
-              page={page}
-              pageSize={pageSize}
-              total={tenants.data.pagination.total}
-              onPageChange={setPage}
-              onPageSizeChange={(next) => {
-                setPageSize(next);
-                setPage(1);
-              }}
+          <form className="admin-ops-query" onSubmit={applyFilters} onReset={resetFilters}>
+            <div className="admin-ops-search">
+              <TextInput
+                aria-label="商家名称或主理人手机号"
+                placeholder="商家名称或主理人手机号"
+                value={draftKeyword}
+                onChange={(e) => setDraftKeyword(e.target.value)}
+              />
+            </div>
+            <div className="admin-ops-filter">
+              <SelectInput
+                aria-label="业务状态"
+                value={draftStatus}
+                onValueChange={setDraftStatus}
+                options={[
+                  { value: '', label: '全部业务状态' },
+                  ...(Object.keys(TENANT_STATUS_LABELS) as TenantStatus[]).map((st) => ({
+                    value: st,
+                    label: TENANT_STATUS_LABELS[st],
+                  })),
+                ]}
+              />
+            </div>
+            <div className="admin-ops-filter">
+              <SelectInput
+                aria-label="风控状态"
+                value={draftFrozen}
+                onValueChange={(v) => setDraftFrozen(v as 'all' | 'true' | 'false')}
+                options={[
+                  { value: 'all', label: '全部风控状态' },
+                  { value: 'false', label: '正常' },
+                  { value: 'true', label: '已冻结' },
+                ]}
+              />
+            </div>
+            <div className="admin-ops-filter">
+              <SelectInput
+                aria-label="行业"
+                value={draftIndustry}
+                onValueChange={setDraftIndustry}
+                options={[
+                  { value: '', label: '全部行业' },
+                  ...TENANT_INDUSTRIES.map((ind) => ({
+                    value: ind,
+                    label: TENANT_INDUSTRY_LABELS[ind],
+                  })),
+                ]}
+              />
+            </div>
+            <Button type="submit" variant="secondary">
+              查询
+            </Button>
+            <Button type="reset" variant="text">
+              重置
+            </Button>
+          </form>
+
+          {tenants.isPending ? (
+            <PageSkeleton variant="table" label="正在加载租户列表" />
+          ) : tenants.isError ? (
+            <AdminApiErrorPage
+              error={tenants.error}
+              isFetching={tenants.isFetching}
+              onRetry={() => void tenants.refetch()}
             />
-          ) : null}
-        </div>
-      )}
+          ) : tenants.data.items.length === 0 ? (
+            <EmptyState
+              title="暂无匹配的租户"
+              description={
+                keyword || statusFilter || isFrozenFilter !== 'all' || industryFilter
+                  ? '未找到匹配结果，请调整筛选条件。'
+                  : '新注册的租户将自动出现在此处。'
+              }
+            />
+          ) : (
+            <DataTable
+              label="全部租户"
+              rows={tenants.data.items}
+              getRowKey={(row) => row.id}
+              columns={columns}
+            />
+          )}
 
-      {/* 租户详情右侧抽屉（browse 模式无黑蒙层） */}
-      <Drawer
-        mode="browse"
+          {listTotal > 0 ? (
+            <div className="mt-3">
+              <Pagination
+                aria-label="租户分页"
+                page={page}
+                pageSize={pageSize}
+                total={listTotal}
+                onPageChange={setPage}
+                onPageSizeChange={(next) => {
+                  setPageSize(next);
+                  setPage(1);
+                }}
+              />
+            </div>
+          ) : null}
+        </section>
+      </div>
+
+      {/* 租户详情：对齐原型居中宽弹窗 dialog.ops.wide */}
+      <Modal
         open={detailTenantId !== null}
         onOpenChange={(open) => {
           if (!open) setDetailTenantId(null);
         }}
-        title={detailQuery.data?.tenant.name ?? '租户详情'}
-        description={detailQuery.data ? `租户 ID：${detailQuery.data.tenant.id}` : '加载租户治理信息…'}
-        footer={
-          detailQuery.data && detailQuery.data.tenant.status !== 'ARCHIVED' ? (
-            <div className="flex items-center justify-end gap-2">
-              <Button
-                type="button"
-                variant={detailQuery.data.tenant.isFrozen ? 'primary' : 'danger-outline'}
-                onClick={() => {
-                  const t = detailQuery.data!.tenant;
-                  setActionReason('');
-                  setReasonError(undefined);
-                  setFreezeAction({
-                    mode: t.isFrozen ? 'unfreeze' : 'freeze',
-                    tenant: { id: t.id, name: t.name, status: t.status },
-                  });
-                }}
-              >
-                {detailQuery.data.tenant.isFrozen ? '解冻租户' : '冻结租户'}
-              </Button>
-            </div>
-          ) : undefined
+        size="lg"
+        title="租户详情"
+        description={
+          detailQuery.data
+            ? `${detailQuery.data.tenant.name} · ${detailQuery.data.tenant.id}`
+            : '加载租户治理信息…'
         }
       >
         {detailQuery.isPending ? (
@@ -412,7 +444,7 @@ export function TenantsPage() {
         ) : detailQuery.isError || !detailQuery.data ? (
           <InlineCallout tone="error">加载租户详情失败，请关闭后重试</InlineCallout>
         ) : (
-          <div className="space-y-5">
+          <div className="admin-ops space-y-3">
             <Tabs
               ariaLabel="租户详情视图切换"
               value={detailTab}
@@ -439,113 +471,124 @@ export function TenantsPage() {
                 onMutated={() => void invalidateAll()}
               />
             ) : (
-              <>
-            {/* 区块 1：基础信息与风控记录 */}
-            <Surface radius="lg" border="outline" className="space-y-2.5 p-4">
-              <div className="flex flex-wrap items-center gap-2">
-                <StatusBadge
-                  tone={detailQuery.data.tenant.status === 'ACTIVE' ? 'green' : 'blue'}
-                >
-                  业务状态：{TENANT_STATUS_LABELS[detailQuery.data.tenant.status]}
-                </StatusBadge>
+              <div>
+                <OpsKvRow label="行业" value={detailQuery.data.tenant.industry} />
+                <OpsKvRow
+                  label="套餐"
+                  value={`${detailQuery.data.quota.planName}（${detailQuery.data.quota.planCode}）`}
+                />
+                <OpsKvRow
+                  label="业务状态"
+                  value={
+                    <OpsStateDot tone={tenantStatusTone(detailQuery.data.tenant.status)}>
+                      {TENANT_STATUS_LABELS[detailQuery.data.tenant.status]}
+                    </OpsStateDot>
+                  }
+                />
+                <OpsKvRow
+                  label="风控状态"
+                  value={
+                    <OpsStateDot tone={detailQuery.data.tenant.isFrozen ? 'bad' : 'ok'}>
+                      {detailQuery.data.tenant.isFrozen ? '已冻结' : '正常'}
+                    </OpsStateDot>
+                  }
+                />
+                <OpsKvRow
+                  label="门店 / 成员"
+                  value={`${detailQuery.data.usage.activeStoreCount} / ${detailQuery.data.quota.maxStores} · ${detailQuery.data.usage.activeSubAccountCount} / ${detailQuery.data.quota.maxSubAccounts}`}
+                  mono
+                />
+                <OpsKvRow
+                  label="双账本余额"
+                  value={`${detailQuery.data.balances.creditPoints.toLocaleString()} · ¥${microsToYuanString(detailQuery.data.balances.telecomMicros)}`}
+                  mono
+                />
+                <OpsKvRow
+                  label="创建时间"
+                  value={formatDateTime(detailQuery.data.tenant.createdAt)}
+                  mono
+                />
                 {detailQuery.data.tenant.isFrozen ? (
-                  <StatusBadge tone="red">风控已冻结</StatusBadge>
-                ) : (
-                  <StatusBadge tone="green">风控正常</StatusBadge>
-                )}
+                  <InlineCallout tone="error">
+                    冻结时间：{formatDateTime(detailQuery.data.tenant.frozenAt)}；原因：
+                    {detailQuery.data.tenant.frozenReason ?? '—'}
+                  </InlineCallout>
+                ) : null}
+
+                {detailQuery.data.stores.length > 0 ? (
+                  <section className="admin-ops-block">
+                    <h3>下属门店（{detailQuery.data.stores.length}）</h3>
+                    {detailQuery.data.stores.map((st) => (
+                      <OpsKvRow
+                        key={st.id}
+                        label={`${st.name} · ${st.city || '未填城市'}`}
+                        value={st.status === 'ACTIVE' ? '营业中' : '已冻结'}
+                      />
+                    ))}
+                  </section>
+                ) : null}
+
+                {detailQuery.data.members.length > 0 ? (
+                  <section className="admin-ops-block">
+                    <h3>团队成员（{detailQuery.data.members.length}）</h3>
+                    {detailQuery.data.members.map((m) => (
+                      <OpsKvRow
+                        key={m.id}
+                        label={`${m.displayName} · ${m.roleLabel}`}
+                        value={m.status === 'ACTIVE' ? '正常' : '已停用'}
+                      />
+                    ))}
+                  </section>
+                ) : null}
+
+                {detailQuery.data.tenant.status !== 'ARCHIVED' ? (
+                  <div className="admin-ops-end-ops">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        const t = detailQuery.data!.tenant;
+                        setActionReason('');
+                        setReasonError(undefined);
+                        setFreezeAction({
+                          mode: t.isFrozen ? 'unfreeze' : 'freeze',
+                          tenant: { id: t.id, name: t.name, status: t.status },
+                        });
+                      }}
+                    >
+                      {detailQuery.data.tenant.isFrozen ? '解冻' : '风控冻结'}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        const row = tenants.data?.items.find((t) => t.id === detailQuery.data!.tenant.id);
+                        if (row) setKickTarget(row);
+                        else {
+                          setKickTarget({
+                            id: detailQuery.data!.tenant.id,
+                            name: detailQuery.data!.tenant.name,
+                            industry: detailQuery.data!.tenant.industry,
+                            planCode: detailQuery.data!.quota.planCode,
+                            planName: detailQuery.data!.quota.planName,
+                            status: detailQuery.data!.tenant.status,
+                            creditBalance: detailQuery.data!.balances.creditPoints,
+                            telecomBalanceMicros: detailQuery.data!.balances.telecomMicros,
+                          });
+                        }
+                      }}
+                    >
+                      强制下线
+                    </Button>
+                  </div>
+                ) : null}
               </div>
-              <Text as="div" size="label" tone="muted" className="grid grid-cols-2 gap-2">
-                <div>行业：<Text tone="default">{detailQuery.data.tenant.industry}</Text></div>
-                <div>创建时间：<Text mono tone="default">{formatDateTime(detailQuery.data.tenant.createdAt)}</Text></div>
-              </Text>
-              {detailQuery.data.tenant.isFrozen ? (
-                <InlineCallout tone="error">
-                  冻结时间：{formatDateTime(detailQuery.data.tenant.frozenAt)}；原因：
-                  {detailQuery.data.tenant.frozenReason ?? '—'}
-                </InlineCallout>
-              ) : null}
-            </Surface>
-
-            {/* 区块 2：套餐配额与双账本 */}
-            <Surface radius="lg" border="outline" className="space-y-2 p-4">
-              <Text as="h3" size="body" weight="semibold" tone="default">套餐配额与双账本</Text>
-              <Text as="div" size="label" className="grid grid-cols-2 gap-3">
-                <Surface radius="lg" tone="subtle" className="p-3">
-                  <Text as="div" tone="muted">当前套餐</Text>
-                  <Text as="div" weight="medium" tone="default">
-                    {detailQuery.data.quota.planName} ({detailQuery.data.quota.planCode})
-                  </Text>
-                </Surface>
-                <Surface radius="lg" tone="subtle" className="p-3">
-                  <Text as="div" tone="muted">门店 / 子账号用量</Text>
-                  <Text as="div" mono tone="default">
-                    {detailQuery.data.usage.activeStoreCount} / {detailQuery.data.quota.maxStores} 店 ·{' '}
-                    {detailQuery.data.usage.activeSubAccountCount} / {detailQuery.data.quota.maxSubAccounts} 人
-                  </Text>
-                </Surface>
-                <Surface radius="lg" tone="subtle" className="p-3">
-                  <Text as="div" tone="muted">算力积分余额</Text>
-                  <Text as="div" mono tone="default">
-                    {detailQuery.data.balances.creditPoints.toLocaleString()} 点
-                  </Text>
-                </Surface>
-                <Surface radius="lg" tone="subtle" className="p-3">
-                  <Text as="div" tone="muted">独立通讯余额</Text>
-                  <Text as="div" mono tone="default">
-                    ¥{(detailQuery.data.balances.telecomMicros / 1_000_000).toFixed(2)}
-                  </Text>
-                </Surface>
-              </Text>
-            </Surface>
-
-            {/* 区块 3：门店只读列表 */}
-            <div className="space-y-2">
-              <Text as="h3" size="body" weight="semibold" tone="default">
-                下属门店（{detailQuery.data.stores.length}）
-              </Text>
-              <Surface divided radius="lg" border="outline">
-                {detailQuery.data.stores.map((st) => (
-                  <Text as="div" size="label" key={st.id} className="flex items-center justify-between px-3.5 py-2.5">
-                    <div>
-                      <Text as="div" weight="medium" tone="default">{st.name}</Text>
-                      <Text as="div" tone="muted">{st.city || '未填写城市'}</Text>
-                    </div>
-                    <StatusBadge tone={st.status === 'ACTIVE' ? 'green' : 'orange'}>
-                      {st.status === 'ACTIVE' ? '营业中' : '已冻结'}
-                    </StatusBadge>
-                  </Text>
-                ))}
-              </Surface>
-            </div>
-
-            {/* 区块 4：成员只读列表 */}
-            <div className="space-y-2">
-              <Text as="h3" size="body" weight="semibold" tone="default">
-                团队成员（{detailQuery.data.members.length}）
-              </Text>
-              <Surface divided radius="lg" border="outline">
-                {detailQuery.data.members.map((m) => (
-                  <Text as="div" size="label" key={m.id} className="flex items-center justify-between px-3.5 py-2.5">
-                    <div>
-                      <Text as="div" weight="medium" tone="default">
-                        {m.displayName} · <Text mono tone="muted">{m.mobile}</Text>
-                      </Text>
-                      <Text as="div" tone="muted">
-                        {m.roleLabel} · {m.storeName ?? '—'}
-                      </Text>
-                    </div>
-                    <StatusBadge tone={m.status === 'ACTIVE' ? 'green' : 'gray'}>
-                      {m.status === 'ACTIVE' ? '正常' : '已停用'}
-                    </StatusBadge>
-                  </Text>
-                ))}
-              </Surface>
-            </div>
-              </>
             )}
           </div>
         )}
-      </Drawer>
+      </Modal>
 
       {/* 冻结 / 解冻高危确认弹窗 */}
       <Modal
@@ -651,6 +694,77 @@ export function TenantsPage() {
           该操作会立即清除 Redis 中的全部活跃会话并写入平台审计日志。
         </Text>
       </Modal>
+
+      {/* 列表级手动账务校准：对齐原型 callout + 目标租户选择 */}
+      <Modal
+        open={calibratePickerOpen}
+        onOpenChange={(open) => {
+          if (!open) setCalibratePickerOpen(false);
+        }}
+        title="手动账务校准"
+        footer={
+          <div className="flex items-center justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setCalibratePickerOpen(false)}>
+              取消
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              disabled={!calibrateTenantId}
+              onClick={() => {
+                const hit = (tenants.data?.items ?? []).find((t) => t.id === calibrateTenantId);
+                if (!hit) return;
+                setCalibratePickerOpen(false);
+                setCalibrateTarget({ id: hit.id, name: hit.name });
+              }}
+            >
+              执行账务校准
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <InlineCallout tone="info">
+            当 Redis 热缓存余额与 PG 复式账本存在冷启动偏差时，可按租户执行安全只读对账并同步缓存版本。
+          </InlineCallout>
+          <FormField label="目标租户">
+            {(control) => (
+              <SelectInput
+                id={control.id}
+                aria-label="选择目标租户"
+                value={calibrateTenantId}
+                placeholder={calibrateOptions.length === 0 ? '请先加载租户列表' : '选择要校准的租户…'}
+                options={calibrateOptions}
+                onValueChange={setCalibrateTenantId}
+                disabled={calibrateOptions.length === 0}
+              />
+            )}
+          </FormField>
+          <FormField label="校准说明">
+            {(control) => (
+              <TextInput
+                {...control}
+                name="calibrateNote"
+                autoComplete="off"
+                placeholder="例行账务一致性校验"
+                defaultValue="例行账务一致性校验"
+              />
+            )}
+          </FormField>
+        </div>
+      </Modal>
+
+      {calibrateTarget ? (
+        <CalibrateBalanceModal
+          open
+          tenantId={calibrateTarget.id}
+          tenantName={calibrateTarget.name}
+          onOpenChange={(open) => {
+            if (!open) setCalibrateTarget(null);
+          }}
+          onSucceeded={() => void invalidateAll()}
+        />
+      ) : null}
     </PageContainer>
   );
 }

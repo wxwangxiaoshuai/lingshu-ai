@@ -62,7 +62,7 @@ describe('AgentCollabStage', () => {
     expect(screen.getByText('获客官撰写初稿')).toBeTruthy();
 
     // 手选第 3 步后停止自动推进
-    fireEvent.click(screen.getByRole('tab', { name: '3. 审校' }));
+    fireEvent.click(screen.getByRole('tab', { name: '审校' }));
     expect(screen.getByText('法务官合规审校')).toBeTruthy();
     act(() => {
       vi.advanceTimersByTime(5000);

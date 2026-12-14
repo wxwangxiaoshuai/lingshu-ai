@@ -1,3 +1,4 @@
+import { AssetIconPicker } from '@lingshu/ui';
 import type { ConnectorDto } from '@lingshu/shared';
 import {
   Button,
@@ -37,6 +38,8 @@ export function PlatformSkillDrawer({
   const [skillCode, setSkillCode] = useState('');
   const [category, setCategory] = useState('');
   const [title, setTitle] = useState('');
+  const [icon, setIcon] = useState('document');
+  const [iconBusy, setIconBusy] = useState(false);
   const [summary, setSummary] = useState('');
   const [content, setContent] = useState('');
   const [selectedConnectors, setSelectedConnectors] = useState<readonly string[]>([]);
@@ -46,6 +49,8 @@ export function PlatformSkillDrawer({
 
   useEffect(() => {
     if (!open) return;
+    setIcon(editingSkill?.icon ?? 'document');
+    setIconBusy(false);
     setErrorMsg(null);
     if (editingSkill) {
       setScope(editingSkill.scope === 'INDUSTRY' ? 'INDUSTRY' : 'PLATFORM');
@@ -101,6 +106,7 @@ export function PlatformSkillDrawer({
       if (editingSkill) {
         await adminCapabilityApi.updateSkill(editingSkill.id, {
           title: title.trim(),
+          icon,
           summary: summary.trim(),
           content: content.trim(),
           category: category.trim() || undefined,
@@ -115,6 +121,7 @@ export function PlatformSkillDrawer({
           scope,
           category: category.trim() || undefined,
           title: title.trim(),
+          icon,
           summary: summary.trim(),
           content: content.trim(),
           requiredConnectors: selectedConnectors,
@@ -144,7 +151,7 @@ export function PlatformSkillDrawer({
           onCancel={() => onOpenChange(false)}
           onSubmit={() => void handleSave()}
           submitLabel="保存技能"
-          loading={saving}
+          loading={saving || iconBusy}
         />
       }
     >
@@ -178,6 +185,7 @@ export function PlatformSkillDrawer({
           </FormField>
         </div>
 
+        <AssetIconPicker value={icon} fallback="document" onChange={setIcon} onBusy={setIconBusy} />
         <FormField id="admin-skill-title" label="技能中文名">
           {(control) => (
             <TextInput

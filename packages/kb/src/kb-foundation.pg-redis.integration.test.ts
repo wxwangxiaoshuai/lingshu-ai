@@ -268,35 +268,40 @@ describe.skipIf(!SHOULD_RUN)('Feature 976: @lingshu/kb 真机 PG16 + Redis 全�
 
   afterAll(async () => {
     // 铁律 3：彻底清理测试产生的全部 PG 行与 Redis Key，零残留
-    await withPlatformAdminTransaction(dbHandle.db, async (tx) => {
-      const targetTenants = [tenantA, tenantB];
-      for (const tid of targetTenants) {
-        await tx.execute(`DELETE FROM kb_search_logs WHERE tenant_id = '${tid}'`);
-        await tx.execute(`DELETE FROM kb_reindex_jobs WHERE tenant_id = '${tid}'`);
-        await tx.execute(`DELETE FROM kb_chunk_assets WHERE tenant_id = '${tid}'`);
-        await tx.execute(`DELETE FROM kb_chunk_vectors WHERE tenant_id = '${tid}'`);
-        await tx.execute(`DELETE FROM kb_child_chunks WHERE tenant_id = '${tid}'`);
-        await tx.execute(`DELETE FROM kb_parent_chunks WHERE tenant_id = '${tid}'`);
-        await tx.execute(`DELETE FROM kb_documents WHERE tenant_id = '${tid}'`);
-        await tx.execute(`DELETE FROM kb_tenant_mounts WHERE tenant_id = '${tid}'`);
-        await tx.execute(`DELETE FROM knowledge_bases WHERE tenant_id = '${tid}'`);
-        await tx.execute(`DELETE FROM file_objects WHERE tenant_id = '${tid}'`);
-        await tx.execute(`DELETE FROM audit_logs WHERE tenant_id = '${tid}'`);
-        await tx.execute(`DELETE FROM tenants WHERE id = '${tid}'`);
-      }
-      await tx.execute(`DELETE FROM audit_logs WHERE actor_user_id = '${adminUser}'`);
-      if (createdPlatformKbId) {
-        await tx.execute(`DELETE FROM kb_chunk_assets WHERE kb_id = '${createdPlatformKbId}'`);
-        await tx.execute(`DELETE FROM kb_chunk_vectors WHERE kb_id = '${createdPlatformKbId}'`);
-        await tx.execute(`DELETE FROM kb_child_chunks WHERE kb_id = '${createdPlatformKbId}'`);
-        await tx.execute(`DELETE FROM kb_parent_chunks WHERE kb_id = '${createdPlatformKbId}'`);
-        await tx.execute(`DELETE FROM kb_documents WHERE kb_id = '${createdPlatformKbId}'`);
-        await tx.execute(`DELETE FROM knowledge_bases WHERE id = '${createdPlatformKbId}'`);
-      }
-    }).catch(() => undefined);
-    await redisHandle?.client.del(RedisKeys.kbIngestConcurrency(tenantA), RedisKeys.kbIngestConcurrency(tenantB)).catch(() => undefined);
-    await dbHandle?.close();
-    await redisHandle?.close();
+    try {
+      await withPlatformAdminTransaction(dbHandle.db, async (tx) => {
+        const targetTenants = [tenantA, tenantB];
+        for (const tid of targetTenants) {
+          await tx.execute(`DELETE FROM kb_search_logs WHERE tenant_id = '${tid}'`);
+          await tx.execute(`DELETE FROM kb_reindex_jobs WHERE tenant_id = '${tid}'`);
+          await tx.execute(`DELETE FROM kb_chunk_assets WHERE tenant_id = '${tid}'`);
+          await tx.execute(`DELETE FROM kb_chunk_vectors WHERE tenant_id = '${tid}'`);
+          await tx.execute(`DELETE FROM kb_child_chunks WHERE tenant_id = '${tid}'`);
+          await tx.execute(`DELETE FROM kb_parent_chunks WHERE tenant_id = '${tid}'`);
+          await tx.execute(`DELETE FROM kb_documents WHERE tenant_id = '${tid}'`);
+          await tx.execute(`DELETE FROM kb_tenant_mounts WHERE tenant_id = '${tid}'`);
+          await tx.execute(`DELETE FROM knowledge_bases WHERE tenant_id = '${tid}'`);
+          await tx.execute(`DELETE FROM storage_file_parse_caches WHERE tenant_id = '${tid}'`);
+          await tx.execute(`DELETE FROM storage_files WHERE tenant_id = '${tid}'`);
+          await tx.execute(`DELETE FROM audit_logs WHERE tenant_id = '${tid}'`);
+          await tx.execute(`DELETE FROM tenants WHERE id = '${tid}'`);
+        }
+        await tx.execute(`DELETE FROM audit_logs WHERE actor_user_id = '${adminUser}'`);
+        if (createdPlatformKbId) {
+          await tx.execute(`DELETE FROM kb_chunk_assets WHERE kb_id = '${createdPlatformKbId}'`);
+          await tx.execute(`DELETE FROM kb_chunk_vectors WHERE kb_id = '${createdPlatformKbId}'`);
+          await tx.execute(`DELETE FROM kb_child_chunks WHERE kb_id = '${createdPlatformKbId}'`);
+          await tx.execute(`DELETE FROM kb_parent_chunks WHERE kb_id = '${createdPlatformKbId}'`);
+          await tx.execute(`DELETE FROM kb_documents WHERE kb_id = '${createdPlatformKbId}'`);
+          await tx.execute(`DELETE FROM knowledge_bases WHERE id = '${createdPlatformKbId}'`);
+        }
+      });
+    } finally {
+      await Promise.all([
+        redisHandle?.client.del(RedisKeys.kbIngestConcurrency(tenantA), RedisKeys.kbIngestConcurrency(tenantB)),
+        dbHandle?.close(),
+      ]).finally(() => redisHandle?.close());
+    }
   });
 
   it('AC-01~AC-14 核心链路：入库切片、混合检索、跨租户 FORCE RLS 隔离、平台库挂载与 Re-index 平滑切换', async () => {
@@ -799,5 +804,38 @@ describe.skipIf(!SHOULD_RUN)('Feature 976: @lingshu/kb 真机 PG16 + Redis 全�
     });
     expect(adminDocsByName.total).toBe(adminDocsById.total);
     expect(adminDocsByName.items.some((d) => d.id === pdfKbDoc.id)).toBe(true);
+
+    // 跨租户脱敏文档列表支持按文档标题与知识库名称模糊检索
+    const adminDocsByTitle = await mgmt.listTenantDocumentsAdmin({
+      keyword: '混合三页',
+      page: 1,
+      pageSize: 20,
+    });
+    expect(adminDocsByTitle.items.some((d) => d.id === pdfKbDoc.id)).toBe(true);
+
+    const adminDocsByKbName = await mgmt.listTenantDocumentsAdmin({
+      keyword: kbGlobalA.name,
+      page: 1,
+      pageSize: 20,
+    });
+    expect(adminDocsByKbName.items.some((d) => d.kbId === kbGlobalA.id)).toBe(true);
+
+    // 管理端平台官方行业库删除守卫：已发布态拒绝删除（409），归档后可删除并清理挂载
+    await expect(
+      mgmt.deletePlatformKbAdmin({ traceId: IdFactory.trace(), actorId: adminUser }, createdPlatformKbId),
+    ).rejects.toMatchObject({ httpStatus: 409 });
+
+    await mgmt.updatePlatformKbAdmin(
+      { traceId: IdFactory.trace(), actorId: adminUser },
+      createdPlatformKbId,
+      { status: 'ARCHIVED' },
+    );
+    const deleteRes = await mgmt.deletePlatformKbAdmin(
+      { traceId: IdFactory.trace(), actorId: adminUser },
+      createdPlatformKbId,
+    );
+    expect(deleteRes.deleted).toBe(true);
+    const platformListAfterDel = await mgmt.listPlatformKbsAdmin();
+    expect(platformListAfterDel.some((k) => k.id === createdPlatformKbId)).toBe(false);
   });
 });

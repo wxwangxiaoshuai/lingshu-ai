@@ -68,18 +68,13 @@ export function AppShell(props: AppShellProps) {
     </MobileDrawer>
   );
 
-  const brandVisibleCls = collapsed
-    ? isMerchant
-      ? 'hidden min-[601px]:block'
-      : 'hidden lg:block'
-    : 'flex min-w-0 items-center gap-2';
-
+  // 桌面折叠后只展示展开按钮，手机仍保留入口和标志。
   const identity =
     isMerchant ? (
       <>
-        <div className="flex min-w-0 items-center gap-2">
+        <div className={collapsed ? 'flex items-center gap-2 min-[601px]:hidden' : 'flex min-w-0 items-center gap-2'}>
           {mobileTrigger}
-          <div className={brandVisibleCls}>{props.brand}</div>
+          {props.brand}
         </div>
         {collapseBtn}
       </>

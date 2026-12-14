@@ -1,23 +1,27 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   BillingCycle,
   MerchantSubscriptionViewDto,
   OrderSummaryDto,
   PlanCode,
+  PublicCatalogSkuDto,
 } from '@lingshu/shared';
 import { microsToYuanString } from '@lingshu/shared/money';
 import {
+  AgentMechaAvatar,
+  BillingOfferCard,
+  BillingOffersGrid,
+  BillingShopTitle,
   Button,
-  Divider,
   InlineCallout,
   Modal,
   SegmentedControl,
   Skeleton,
-  Surface,
-  Tag,
   Text,
   toast,
+  type AgentMechaRole,
 } from '@lingshu/ui';
+import { ArrowRight } from 'lucide-react';
 import { MerchantApiError } from '../../api-client';
 import { merchantSubscriptionApi, type RenewalQuoteDto } from '../../api/subscription-api';
 import { PLAN_DISPLAY_NAMES } from '../../layout/subscription-banner';
@@ -31,19 +35,38 @@ export interface SubscriptionRenewalDrawerProps {
 }
 
 const CYCLE_OPTIONS = [
-  { value: 'MONTHLY', label: '按月续费' },
-  { value: 'QUARTERLY', label: '按季 · 9 折' },
-  { value: 'YEARLY', label: '按年 · 省 20% 赠 1 月' },
+  { value: 'MONTHLY', label: '月付' },
+  { value: 'QUARTERLY', label: '季付 · 9折' },
+  { value: 'YEARLY', label: '年付 · 8折赠1月' },
 ];
 
-const RENEWAL_PLAN_OPTIONS: readonly { readonly value: PlanCode; readonly label: string }[] = [
-  { value: 'LITE', label: '轻量获客组' },
-  { value: 'PRO', label: '全能增长小队' },
-];
+const PLAN_MECHA: Readonly<Record<string, AgentMechaRole>> = {
+  LITE: 'acquisition',
+  PRO: 'orchestrator',
+};
 
-/** 商家端主套餐续费抽屉（FR-05：极简无 Add-on，支持周期与可选目标方案切换） */
+const PLAN_TINT: Readonly<Record<string, 'blue' | 'teal'>> = {
+  LITE: 'blue',
+  PRO: 'teal',
+};
+
+function buildPerks(sku: PublicCatalogSkuDto): string[] {
+  const packBps = sku.payload.creditPackDiscountBps ?? 10000;
+  return [
+    sku.planCode === 'PRO' ? '高阶员工在编' : '3 位核心员工',
+    `每月 ${(sku.payload.monthlyGrantPoints ?? 0).toLocaleString()} 点`,
+    `${sku.payload.freeStorageGb ?? 0} GB 素材空间`,
+    `${sku.payload.cloudConcurrencyLimit ?? 1} 路云端并发`,
+    packBps < 10000
+      ? `加油包 ${(packBps % 1000 === 0 ? packBps / 1000 : (packBps / 1000).toFixed(1))} 折`
+      : '加油包标准价',
+  ];
+}
+
+/** 续费选购窗：对齐 billing.html `#renew` shopWindow（方案卡 + 周期切换 + 应付总额） */
 export function SubscriptionRenewalDrawer(props: SubscriptionRenewalDrawerProps) {
   const sub = props.view?.subscription;
+  const [skus, setSkus] = useState<readonly PublicCatalogSkuDto[]>([]);
   const [cycle, setCycle] = useState<BillingCycle>('MONTHLY');
   const [targetPlan, setTargetPlan] = useState<PlanCode>('PRO');
   const [quote, setQuote] = useState<RenewalQuoteDto | null>(null);
@@ -53,16 +76,31 @@ export function SubscriptionRenewalDrawer(props: SubscriptionRenewalDrawerProps)
   const idemKeyRef = useRef(`sub_ren_${Date.now()}`);
 
   const isInActivePeriod = sub?.status === 'ACTIVE' || sub?.status === 'PENDING_DOWNGRADE';
-  const selectablePlans =
-    isInActivePeriod && sub?.planCode === 'LITE'
-      ? RENEWAL_PLAN_OPTIONS.filter((p) => p.value === 'LITE')
-      : RENEWAL_PLAN_OPTIONS;
+  const allowPlanSwitch = !(isInActivePeriod && sub?.planCode === 'LITE');
+
+  const planSkus = useMemo(() => {
+    const list = skus
+      .filter((s) => s.skuType === 'PLAN' && s.purchaseChannel === 'SELF_SERVE' && (s.planCode === 'LITE' || s.planCode === 'PRO'))
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+    if (!allowPlanSwitch && sub?.planCode === 'LITE') {
+      return list.filter((s) => s.planCode === 'LITE');
+    }
+    return list;
+  }, [skus, allowPlanSwitch, sub?.planCode]);
 
   useEffect(() => {
     if (!props.open || !sub) return;
     setCycle(sub.billingCycle);
-    const defaultPlan = sub.pendingPlanCode ?? (sub.planCode === 'LITE' || sub.planCode === 'PRO' ? sub.planCode : 'LITE');
+    const defaultPlan =
+      sub.pendingPlanCode ?? (sub.planCode === 'LITE' || sub.planCode === 'PRO' ? sub.planCode : 'LITE');
     setTargetPlan(defaultPlan);
+    let cancelled = false;
+    void merchantSubscriptionApi.listCatalogSkus('PLAN').then((list) => {
+      if (!cancelled) setSkus(list);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [props.open, sub]);
 
   useEffect(() => {
@@ -110,27 +148,30 @@ export function SubscriptionRenewalDrawer(props: SubscriptionRenewalDrawerProps)
   }
 
   const savingsMicros = quote ? Math.max(0, quote.totalListMicros - quote.totalPayMicros) : 0;
-  const firstLine = quote?.lineItems[0];
+  const months = cycle === 'YEARLY' ? 12 : cycle === 'QUARTERLY' ? 3 : 1;
+  const buyTitle = `${PLAN_DISPLAY_NAMES[targetPlan]} · ${months}个月`;
+  const buyDetail = quote
+    ? `原价 ¥${microsToYuanString(quote.totalListMicros)}${savingsMicros > 0 ? ` · 周期优惠 ¥${microsToYuanString(savingsMicros)}` : ''}${cycle === 'YEARLY' ? ' · 赠 1 个月能量点' : ''}`
+    : loading
+      ? '正在核算报价…'
+      : '门店与团队成员不额外计费 · 未用月赠积分可结转 50%';
 
   return (
     <Modal
       open={props.open}
       onOpenChange={props.onOpenChange}
-      size="lg"
-      title={sub?.status === 'FROZEN_READONLY' ? '续费并恢复服务' : '续费 AI 增长小队'}
+      appearance="shop"
+      title={sub?.status === 'FROZEN_READONLY' ? '续费并恢复服务' : '续费套餐'}
       description="续费后服务期顺延，门店与员工账号零中断"
       footer={
-        <div className="flex w-full items-center justify-between gap-3">
+        <div className="billing-shop-buy w-full">
           <div>
-            <Text size="label" tone="muted">应付总额</Text>
-            <div className="flex items-center gap-2">
-              <Text size="heading" weight="semibold" tone="brand" mono>
-                {quote ? `¥${microsToYuanString(quote.totalPayMicros)}` : '—'}
-              </Text>
-              {savingsMicros > 0 ? (
-                <Tag tone="turquoise">已省 ¥{microsToYuanString(savingsMicros)}</Tag>
-              ) : null}
-            </div>
+            <b>{buyTitle}</b>
+            <small>{buyDetail}</small>
+          </div>
+          <div>
+            <small>应付总额</small>
+            <strong>{quote ? `¥${microsToYuanString(quote.totalPayMicros)}` : '—'}</strong>
           </div>
           <Button
             type="button"
@@ -140,80 +181,67 @@ export function SubscriptionRenewalDrawer(props: SubscriptionRenewalDrawerProps)
             disabled={!quote || loading}
             onClick={() => void handleConfirm()}
           >
-            确认续费并去支付
+            确认并去支付
+            <ArrowRight className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
           </Button>
         </div>
       }
     >
       <div className="space-y-5">
-        {selectablePlans.length > 1 ? (
-          <div className="space-y-2">
-            <Text size="label" weight="medium">选择续费目标方案</Text>
+        <BillingShopTitle
+          title={sub?.status === 'FROZEN_READONLY' ? '续费并恢复服务' : '续费 AI 增长小队'}
+          description="门店与团队成员不额外计费 · 未用月赠积分可结转 50%"
+          cycleControl={
             <SegmentedControl
-              aria-label="选择续费目标方案"
-              value={targetPlan}
-              onValueChange={(v) => setTargetPlan(v as PlanCode)}
-              options={selectablePlans}
+              aria-label="选择续费周期"
+              value={cycle}
+              onValueChange={(v) => setCycle(v as BillingCycle)}
+              options={CYCLE_OPTIONS}
             />
-          </div>
-        ) : null}
+          }
+        />
 
-        <div className="space-y-2">
-          <Text size="label" weight="medium">选择续费周期</Text>
-          <SegmentedControl
-            aria-label="选择续费周期"
-            value={cycle}
-            onValueChange={(v) => setCycle(v as BillingCycle)}
-            options={CYCLE_OPTIONS}
-          />
-          {cycle !== 'YEARLY' ? (
-            <Text as="p" size="label" tone="muted">
-              建议选择按年续费：立享 8 折优惠并额外加赠 1 个月能量点。
-            </Text>
-          ) : null}
-        </div>
+        {planSkus.length === 0 ? (
+          <Skeleton className="h-64 w-full" />
+        ) : (
+          <BillingOffersGrid cols={planSkus.length >= 2 ? 2 : 2}>
+            {planSkus.map((sku) => {
+              const planCode = (sku.planCode ?? 'LITE') as PlanCode;
+              const selected = targetPlan === planCode;
+              return (
+                <BillingOfferCard
+                  key={sku.skuCode}
+                  name={sku.displayName}
+                  description={sku.description}
+                  tint={PLAN_TINT[planCode] ?? 'blue'}
+                  selected={selected}
+                  chooseLabel={selected ? '已选择' : '选择该方案'}
+                  bust={
+                    <AgentMechaAvatar
+                      roleCode={PLAN_MECHA[planCode] ?? 'orchestrator'}
+                      size="lg"
+                      decorative
+                    />
+                  }
+                  priceLabel={
+                    <>
+                      ¥{sku.basePriceMicros !== null ? microsToYuanString(sku.basePriceMicros) : '—'}
+                      <small> / 月</small>
+                    </>
+                  }
+                  perks={buildPerks(sku)}
+                  onSelect={() => setTargetPlan(planCode)}
+                />
+              );
+            })}
+          </BillingOffersGrid>
+        )}
 
-        {loading ? (
-          <Skeleton className="h-36 w-full" />
-        ) : error ? (
-          <InlineCallout tone="error">{error}</InlineCallout>
-        ) : quote ? (
-          <Surface tone="subtle" radius="lg" padding="md" className="space-y-2.5">
-            <div className="flex items-center justify-between">
-              <Text size="label" tone="muted">续费方案</Text>
-              <Text size="label" weight="semibold">{PLAN_DISPLAY_NAMES[quote.targetPlanCode]}</Text>
-            </div>
-            <div className="flex items-center justify-between">
-              <Text size="label" tone="muted">续费后有效期</Text>
-              <Text size="label" mono>
-                {formatDateOnly(quote.newPeriodStart)} 至 {formatDateOnly(quote.newPeriodEnd)}
-              </Text>
-            </div>
-            {firstLine ? (
-              <div className="flex items-center justify-between">
-                <Text size="label" tone="muted">月赠能量点</Text>
-                <Text size="label" mono>
-                  {firstLine.monthlyGrantPoints.toLocaleString()} 点/月
-                  {firstLine.bonusGrantPoints > 0 ? `（另赠 ${firstLine.bonusGrantPoints.toLocaleString()} 点）` : ''}
-                </Text>
-              </div>
-            ) : null}
-            <Divider />
-            <div className="flex items-center justify-between">
-              <Text size="label" tone="muted">周期原价</Text>
-              <Text size="label" mono>¥{microsToYuanString(quote.totalListMicros)}</Text>
-            </div>
-            {savingsMicros > 0 ? (
-              <div className="flex items-center justify-between">
-                <Text size="label" tone="muted">周期优惠</Text>
-                <Text size="label" mono tone="success">-¥{microsToYuanString(savingsMicros)}</Text>
-              </div>
-            ) : null}
-            <div className="flex items-center justify-between">
-              <Text size="body" weight="semibold">实付总额</Text>
-              <Text size="section" weight="semibold" mono>¥{microsToYuanString(quote.totalPayMicros)}</Text>
-            </div>
-          </Surface>
+        {error ? <InlineCallout tone="error">{error}</InlineCallout> : null}
+        {quote ? (
+          <Text as="p" size="label" tone="muted">
+            续费后有效期 {formatDateOnly(quote.newPeriodStart)} 至 {formatDateOnly(quote.newPeriodEnd)}。
+          </Text>
         ) : null}
       </div>
     </Modal>

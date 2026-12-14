@@ -281,7 +281,7 @@ export const teamInvites = pgTable(
   ],
 );
 
-/** 受邀员工入职审批申请表（不预占子账号配额，审批通过后正式建号） */
+/** 受邀员工入职审批申请表（审批通过后正式建号） */
 export const teamJoinRequests = pgTable(
   'team_join_requests',
   {

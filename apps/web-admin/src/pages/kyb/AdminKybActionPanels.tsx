@@ -1,12 +1,21 @@
 import { useState } from 'react';
-import { AlertDialog, Button, Checkbox, Divider, FormField, Heading, InlineCallout, Text, Textarea } from '@lingshu/ui';
+import {
+  AlertDialog,
+  Button,
+  FormField,
+  InlineCallout,
+  Modal,
+  SelectInput,
+  Textarea,
+} from '@lingshu/ui';
 
-const REJECT_PRESETS = [
-  '营业执照照片模糊或关键信息被遮挡，请重新上传清晰原件',
-  '填写的企业名称或信用代码与营业执照不一致，请核对后重提',
-  '缺少加盖公章的补充说明材料，请补充上传后提交',
-] as const;
+/** 原型驳回快捷标签 → 写入原因文本 */
+const REJECT_QUICK: readonly { label: string; note: string }[] = [
+  { label: '证照模糊', note: '营业执照照片模糊或关键信息被遮挡，请重新上传清晰原件' },
+  { label: '信息不一致', note: '填写的企业名称或信用代码与营业执照不一致，请核对后重提' },
+];
 
+/** 待复审底部操作：驳回 / 审核通过均走弹窗，对齐原型 opsDialog */
 export function AdminKybReviewActions(props: {
   busy: boolean;
   rejecting: boolean;
@@ -19,83 +28,96 @@ export function AdminKybReviewActions(props: {
   const rejectOk = props.note.trim().length >= 2;
   const [confirming, setConfirming] = useState(false);
 
-  if (props.rejecting) {
-    return (
-      <div className="space-y-4">
-        <div className="space-y-1">
-          <Heading level={3} size="section">填写驳回原因</Heading>
-          <Text as="p" size="label" tone="muted">驳回原因将直接展示给商家，帮助其修改资料后重新提交。</Text>
-        </div>
+  return (
+    <>
+      <div className="admin-ops-end-ops">
+        <Button type="button" variant="secondary" onClick={() => props.onRejecting(true)}>
+          驳回
+        </Button>
+        <Button type="button" variant="primary" loading={props.busy} onClick={() => setConfirming(true)}>
+          审核通过
+        </Button>
+      </div>
 
-        <div className="space-y-2">
-          <Text as="p" size="label" tone="muted">常用原因（点击快速填入）</Text>
-          <div className="flex flex-wrap gap-1.5">
-            {REJECT_PRESETS.map((preset) => (
+      <Modal
+        open={props.rejecting}
+        onOpenChange={(open) => {
+          if (!open) {
+            props.onRejecting(false);
+            props.onNote('');
+          }
+        }}
+        title="驳回"
+        description="驳回原因会展示给商家。"
+        footer={
+          <div className="admin-ops-end-ops" style={{ marginTop: 0 }}>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                props.onRejecting(false);
+                props.onNote('');
+              }}
+            >
+              取消
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              disabled={!rejectOk}
+              loading={props.busy}
+              onClick={props.onReject}
+            >
+              确认驳回
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <InlineCallout tone="info">驳回原因会展示给商家。</InlineCallout>
+          <div className="admin-ops-end-ops" style={{ marginTop: 0, justifyContent: 'flex-start' }}>
+            {REJECT_QUICK.map((item) => (
               <Button
-                key={preset}
+                key={item.label}
                 type="button"
                 variant="secondary"
                 size="sm"
-                onClick={() => props.onNote(preset)}
+                onClick={() => props.onNote(item.note)}
               >
-                {preset.slice(0, 12)}…
+                {item.label}
               </Button>
             ))}
           </div>
+          <FormField label="驳回原因" description="至少 2 个字">
+            {(control) => (
+              <Textarea
+                {...control}
+                name="reviewNote"
+                autoComplete="off"
+                rows={3}
+                placeholder="请写明驳回原因…"
+                value={props.note}
+                onChange={(event) => props.onNote(event.target.value)}
+              />
+            )}
+          </FormField>
         </div>
+      </Modal>
 
-        <FormField label="驳回原因" description="至少 2 个字，将展示给商家">
-          {(control) => (
-            <Textarea
-              {...control}
-              name="reviewNote"
-              autoComplete="off"
-              rows={4}
-              placeholder="请写明驳回原因与补充建议…"
-              value={props.note}
-              onChange={(event) => props.onNote(event.target.value)}
-            />
-          )}
-        </FormField>
-
-        <Divider />
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="secondary" onClick={() => { props.onRejecting(false); props.onNote(''); }}>
-            取消
-          </Button>
-          <Button type="button" variant="danger" disabled={!rejectOk} loading={props.busy} onClick={props.onReject}>
-            确认驳回
-          </Button>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="space-y-4">
-      <div className="space-y-1">
-        <Heading level={3} size="section">人工复审决策</Heading>
-        <Text as="p" size="label" tone="muted">
-          请核对左侧营业执照原件、企业四要素与申诉说明无误后再做审批。
-        </Text>
-      </div>
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        <Button type="button" variant="danger-outline" onClick={() => props.onRejecting(true)}>驳回</Button>
-        <Button type="button" variant="primary" loading={props.busy} onClick={() => setConfirming(true)}>通过认证</Button>
-      </div>
       <AlertDialog
         open={confirming}
         onOpenChange={setConfirming}
-        title="通过认证"
-        description="确认后该企业将完成实名认证，立即解锁直播与 AI 外呼能力。"
-        confirmLabel="确认通过"
+        title="审核通过"
+        description="确认企业名称、信用代码与证照原件一致后通过复审。"
+        confirmLabel="确认审核通过"
         loading={props.busy}
         onConfirm={props.onApprove}
       />
-    </div>
+    </>
   );
 }
 
+/** 已通过底部操作：撤销认证弹窗 */
 export function AdminKybRevokeActions(props: {
   busy: boolean;
   open: boolean;
@@ -108,51 +130,79 @@ export function AdminKybRevokeActions(props: {
 }) {
   const ok = props.reason.trim().length >= 5;
 
-  if (!props.open) {
-    return (
-      <div className="space-y-4">
-        <div className="space-y-1">
-          <Heading level={3} size="section">合规处置</Heading>
-          <Text as="p" size="label" tone="muted">
-            如核查发现证照造假或主体异常，可执行合规撤销，立即停用该企业实名权限。
-          </Text>
-        </div>
-        <div className="flex justify-end">
-          <Button type="button" variant="danger-outline" onClick={() => props.onOpen(true)}>撤销认证</Button>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="space-y-4">
-      <Heading level={3} size="section">合规撤销认证</Heading>
-      <InlineCallout tone="warn">
-        撤销后将立即停用该企业的实名认证能力并释放统一社会信用代码。
-      </InlineCallout>
-      <FormField label="撤销原因" description="至少 5 个字，记入合规审计流水">
-        {(control) => (
-          <Textarea
-            {...control}
-            name="revokeReason"
-            autoComplete="off"
-            rows={4}
-            placeholder="请填写合规撤销原因…"
-            value={props.reason}
-            onChange={(event) => props.onReason(event.target.value)}
-          />
-        )}
-      </FormField>
-      <Checkbox label="恢复免费核验次数" checked={props.resetAttempts} onCheckedChange={props.onReset} />
-      <Divider />
-      <div className="flex justify-end gap-2">
-        <Button type="button" variant="secondary" onClick={() => { props.onOpen(false); props.onReason(''); props.onReset(false); }}>
-          取消
-        </Button>
-        <Button type="button" variant="danger" disabled={!ok} loading={props.busy} onClick={props.onConfirm}>
-          确认撤销认证
+    <>
+      <div className="admin-ops-end-ops">
+        <Button type="button" variant="secondary" onClick={() => props.onOpen(true)}>
+          撤销认证
         </Button>
       </div>
-    </div>
+
+      <Modal
+        open={props.open}
+        onOpenChange={(open) => {
+          if (!open) {
+            props.onOpen(false);
+            props.onReason('');
+            props.onReset(false);
+          }
+        }}
+        title="撤销认证"
+        footer={
+          <div className="admin-ops-end-ops" style={{ marginTop: 0 }}>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                props.onOpen(false);
+                props.onReason('');
+                props.onReset(false);
+              }}
+            >
+              取消
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              disabled={!ok}
+              loading={props.busy}
+              onClick={props.onConfirm}
+            >
+              确认撤销认证
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <FormField label="撤销原因" description="至少 5 个字，记入合规审计流水">
+            {(control) => (
+              <Textarea
+                {...control}
+                name="revokeReason"
+                autoComplete="off"
+                rows={3}
+                placeholder="请填写合规撤销原因…"
+                value={props.reason}
+                onChange={(event) => props.onReason(event.target.value)}
+              />
+            )}
+          </FormField>
+          <FormField label="恢复免费核验次数">
+            {(control) => (
+              <SelectInput
+                id={control.id}
+                aria-label="恢复免费核验次数"
+                value={props.resetAttempts ? 'yes' : 'no'}
+                options={[
+                  { value: 'no', label: '否' },
+                  { value: 'yes', label: '是' },
+                ]}
+                onValueChange={(value) => props.onReset(value === 'yes')}
+              />
+            )}
+          </FormField>
+        </div>
+      </Modal>
+    </>
   );
 }

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ModelConfigJson, ModelTarget, ModelType } from '@lingshu/shared';
 import { inferModelTypeFromCapabilities } from '@lingshu/shared/model-runtime';
 import { hasPermission } from '@lingshu/shared/permissions';
-import { PageContainer, Tabs } from '@lingshu/ui';
+import { PageContainer, Tabs, toast } from '@lingshu/ui';
 import { useAdminSession } from '../../session/admin-session';
 import {
   adminModelGatewayApi,
@@ -62,11 +62,19 @@ export function LlmGatewayPage() {
     void adminModelGatewayApi
       .listModels()
       .then((list) => setAllModels(list))
-      .catch(() => undefined);
+      .catch((err) => {
+        toast.error(err instanceof Error ? err.message : '加载模型资产列表失败', {
+          id: 'gateway-summary-models-err',
+        });
+      });
     void adminModelGatewayApi
       .listProfiles()
       .then((list) => setAllProfiles(list))
-      .catch(() => undefined);
+      .catch((err) => {
+        toast.error(err instanceof Error ? err.message : '加载路由策略列表失败', {
+          id: 'gateway-summary-profiles-err',
+        });
+      });
   }, []);
 
   useEffect(() => {
@@ -106,43 +114,52 @@ export function LlmGatewayPage() {
       title="模型网关"
       description="配置全模态模型渠道、配价规则与智能路由策略，实时观测调用质量与成本。"
     >
-      <div className="space-y-4">
-        <GatewayReadinessBar
-          readiness={readiness}
-          canManageGateway={canManageGateway}
-          canManagePricing={canManagePricing}
-          onFixUnboundProfiles={(firstKey) => {
-            setProfilesFocus((prev) => ({ openProfileKey: firstKey, onlyOpenCircuit: false, seq: prev.seq + 1 }));
-            setActiveTab('profiles');
-          }}
-          onFixUnpricedModels={() => {
-            setProvidersFocus((prev) => ({
-              subTab: 'models',
-              pricingFilter: 'unpriced',
-              unhealthyOnly: false,
-              seq: prev.seq + 1,
-            }));
-            setActiveTab('providers');
-          }}
-          onFixUnhealthyProviders={() => {
-            setProvidersFocus((prev) => ({
-              subTab: 'providers',
-              pricingFilter: 'all',
-              unhealthyOnly: true,
-              seq: prev.seq + 1,
-            }));
-            setActiveTab('providers');
-          }}
-          onFixOpenCircuitProfiles={(firstKey) => {
-            setProfilesFocus((prev) => ({ openProfileKey: firstKey, onlyOpenCircuit: true, seq: prev.seq + 1 }));
-            setActiveTab('profiles');
-          }}
-        />
-
+      <div className="gw-stage">
         <Tabs<GatewayTabKey>
           ariaLabel="模型网关模块切换"
           value={activeTab}
           onChange={setActiveTab}
+          beforeContent={
+            <GatewayReadinessBar
+              readiness={readiness}
+              canManageGateway={canManageGateway}
+              canManagePricing={canManagePricing}
+              onFixUnboundProfiles={(firstKey) => {
+                setProfilesFocus((prev) => ({
+                  openProfileKey: firstKey,
+                  onlyOpenCircuit: false,
+                  seq: prev.seq + 1,
+                }));
+                setActiveTab('profiles');
+              }}
+              onFixUnpricedModels={() => {
+                setProvidersFocus((prev) => ({
+                  subTab: 'models',
+                  pricingFilter: 'unpriced',
+                  unhealthyOnly: false,
+                  seq: prev.seq + 1,
+                }));
+                setActiveTab('providers');
+              }}
+              onFixUnhealthyProviders={() => {
+                setProvidersFocus((prev) => ({
+                  subTab: 'providers',
+                  pricingFilter: 'all',
+                  unhealthyOnly: true,
+                  seq: prev.seq + 1,
+                }));
+                setActiveTab('providers');
+              }}
+              onFixOpenCircuitProfiles={(firstKey) => {
+                setProfilesFocus((prev) => ({
+                  openProfileKey: firstKey,
+                  onlyOpenCircuit: true,
+                  seq: prev.seq + 1,
+                }));
+                setActiveTab('profiles');
+              }}
+            />
+          }
           items={[
             {
               value: 'overview',
@@ -152,6 +169,7 @@ export function LlmGatewayPage() {
                   onActiveAsyncCountChange={setActiveAsyncCount}
                   onJumpToAsyncJobs={handleJumpToAsyncJobs}
                   onJumpToInvocations={() => setActiveTab('invocations')}
+                  onJumpToProviders={() => setActiveTab('providers')}
                 />
               ),
             },

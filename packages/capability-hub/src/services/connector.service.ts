@@ -345,6 +345,52 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
       );
     },
 
+    /** 管理端分页查询官方 PLATFORM 连接器（服务端真分页 + 状态/关键词筛选） */
+    async listPlatformConnectorsPaged(
+      ctx: TenantContext,
+      filter: {
+        readonly status?: ConnectorStatus;
+        readonly keyword?: string;
+        readonly page?: number;
+        readonly pageSize?: number;
+      },
+    ): Promise<{
+      readonly items: ConnectorDto[];
+      readonly pagination: {
+        readonly page: number;
+        readonly pageSize: number;
+        readonly total: number;
+        readonly totalPages: number;
+        readonly hasMore: boolean;
+      };
+    }> {
+      assertPermission(ctx, 'admin.agent.read');
+      const page = Math.max(1, filter.page ?? 1);
+      const pageSize = Math.min(100, Math.max(1, filter.pageSize ?? 100));
+      const [{ items: rows, total }, creds] = await Promise.all([
+        withPlatformAdminTransaction(deps.db, (tx) =>
+          capabilityConnectorRepository.listPlatformConnectorsPagedPlatform(tx, {
+            status: filter.status,
+            keyword: filter.keyword,
+            page,
+            pageSize,
+          }),
+        ),
+        withTenantTransaction(deps.db, PLATFORM_TENANT_ID, (tx) =>
+          capabilityCredentialRepository.listActiveForUser(tx, PLATFORM_TENANT_ID, ctx.userId),
+        ),
+      ]);
+      const credMap = new Map(creds.map((c) => [`${c.connectorId}:${c.authScope}`, c]));
+      const items = rows.map((r) =>
+        toConnectorDto(r, undefined, r.authScope !== 'NONE' ? credMap.get(`${r.id}:${r.authScope}`) : undefined),
+      );
+      const totalPages = Math.max(1, Math.ceil(total / pageSize));
+      return {
+        items,
+        pagination: { page, pageSize, total, totalPages, hasMore: page < totalPages },
+      };
+    },
+
     async getConnectorDetail(ctx: TenantContext, connectorId: ConnectorId): Promise<ConnectorDto> {
       const { row } = await loadVisibleRow(ctx, connectorId);
       const scopeType = row.ownerScope === 'USER' ? 'USER' : 'TENANT';

@@ -73,6 +73,15 @@ export function registerAdminKbRoutes(
     return ApiResult.ok(data, req.traceId);
   });
 
+  app.delete('/kb/platform/:kbId', { preHandler: [kbManage] }, async (req) => {
+    const { kbId } = KbIdParamsSchema.parse(req.params);
+    const data = await deps.managementService.deletePlatformKbAdmin(
+      { traceId: req.traceId, actorId: req.tenantContext!.userId },
+      kbId,
+    );
+    return ApiResult.ok(data, req.traceId);
+  });
+
   app.get('/kb/platform/:kbId/documents', { preHandler: [kbRead] }, async (req) => {
     const { kbId } = KbIdParamsSchema.parse(req.params);
     await deps.managementService.assertPlatformSharedKb(kbId);

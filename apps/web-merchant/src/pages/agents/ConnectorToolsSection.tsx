@@ -1,9 +1,12 @@
 import { CONNECTOR_HITL_LABELS, type ConnectorDto } from '@lingshu/shared';
 import { SelectInput, Surface, Switch, Text } from '@lingshu/ui';
+import type { ReactNode } from 'react';
 
 interface ConnectorToolsSectionProps {
   readonly detail: ConnectorDto;
   readonly canEditGovernance: boolean;
+  readonly canSyncTools?: boolean;
+  readonly actions?: ReactNode;
   readonly onToolOverride: (
     rawToolName: string,
     patch: { readonly enabled?: boolean; readonly hitlLevel?: 'L1_AUTO' | 'L2_INLINE_CONFIRM' },
@@ -14,16 +17,27 @@ interface ConnectorToolsSectionProps {
 export function ConnectorToolsSection({
   detail,
   canEditGovernance,
+  canSyncTools = false,
+  actions,
   onToolOverride,
 }: ConnectorToolsSectionProps) {
+  const awaiting = detail.authScope !== 'NONE' && detail.credentialStatus !== 'CONFIGURED';
+  const title = awaiting && detail.toolsSnapshot.length === 0
+    ? '授权后可用'
+    : `可用工具 · ${detail.toolsSnapshot.length}`;
   return (
     <div className="space-y-3">
-      <Text as="h3" size="label" weight="semibold">
-        可用工具（<Text as="span" mono>{detail.toolsSnapshot.length}</Text>）
-      </Text>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Text as="h3" size="label" weight="semibold">
+          {title}
+        </Text>
+        {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
+      </div>
       {detail.toolsSnapshot.length === 0 ? (
         <Text as="p" size="label" tone="muted">
-          尚未同步到可用工具，点击上方「同步工具」拉取最新能力清单。
+          {canSyncTools
+            ? '尚未同步到可用工具，点击上方「同步工具」拉取最新能力清单。'
+            : '该连接器暂未同步到可用工具清单。'}
         </Text>
       ) : (
         <Surface tone="plain" radius="md" border="hairline" divided>

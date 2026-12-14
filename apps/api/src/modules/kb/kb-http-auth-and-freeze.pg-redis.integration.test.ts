@@ -107,7 +107,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
           await tx.execute(`DELETE FROM audit_logs WHERE actor_user_id = '${adminUserId}'`);
           await tx.execute(`DELETE FROM users WHERE id = '${adminUserId}'`);
         }
-      }).catch(() => undefined);
+      });
       await redisHandle?.client.flushdb().catch(() => undefined);
       await dbHandle?.close();
       await redisHandle?.close();
@@ -186,17 +186,19 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         method: 'POST',
         url: '/api/v1/admin/kb/platform',
         headers: { cookie: adminCookie },
-        payload: { name: '平台美业官方话术库' },
+        payload: { name: '平台美业官方话术库', icon: 'faq' },
       });
       expect(createPlatformRes.statusCode).toBe(201);
       const platformKbId = createPlatformRes.json().data.id as KbId;
       createdPlatformKbIds.push(platformKbId);
+      expect(createPlatformRes.json().data.icon).toBe('faq');
+      const pixels = 'rgba48:' + Buffer.alloc(48 * 48 * 4, 128).toString('base64');
 
       const pubRes = await app.inject({
         method: 'PATCH',
         url: `/api/v1/admin/kb/platform/${platformKbId}`,
         headers: { cookie: adminCookie },
-        payload: { status: 'PUBLISHED' },
+        payload: { status: 'PUBLISHED', icon: pixels },
       });
       expect(pubRes.statusCode).toBe(200);
 
@@ -211,7 +213,12 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         expect(res.statusCode).toBe(201);
         return res.json().data.id as KbId;
       };
-      const globalKbId = await createKb({ name: '品牌通用库', scope: 'TENANT_GLOBAL' });
+      const globalKbId = await createKb({ name: '品牌通用库', scope: 'TENANT_GLOBAL', icon: pixels });
+      const iconChange = await app.inject({
+        method: 'PATCH', url: `/api/v1/merchant/kb/${globalKbId}`,
+        headers: { cookie: ownerCookie }, payload: { icon: 'product' },
+      });
+      expect(iconChange.statusCode).toBe(200);
       const store1KbId = await createKb({ name: '静安店专属库', scope: 'STORE_SCOPED', storeId: store1Id });
       const store2KbId = await createKb({ name: '徐汇店专属库', scope: 'STORE_SCOPED', storeId: store2Id });
 
@@ -265,6 +272,11 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         headers: { cookie: ownerCookie },
       });
       expect(ownerMountPlatform.statusCode).toBe(200);
+      const shelf = await app.inject({
+        method: 'GET', url: '/api/v1/merchant/kb', headers: { cookie: ownerCookie },
+      });
+      expect(shelf.json().data.ownKbs).toContainEqual(expect.objectContaining({ id: globalKbId, icon: 'product' }));
+      expect(shelf.json().data.mountedPlatformKbs).toContainEqual(expect.objectContaining({ id: platformKbId, icon: pixels }));
 
       // 5. AC-08：门店专员仅只读，禁止创建/修改/跨门店检索
       const opCreateRes = await app.inject({

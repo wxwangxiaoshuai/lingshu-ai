@@ -23,7 +23,7 @@ export function StoreSwitcher() {
   /** 单店租户下折叠多余切店下拉，仅以只读方式展示当前门店名称（BR-04） */
   if (stores.length <= 1) {
     return (
-      <div className="flex items-center gap-2 pr-1">
+      <div className="hidden items-center gap-2 pr-1 min-[841px]:flex">
         <div className="flex max-w-48 items-center gap-1.5 px-1.5 py-1" title={currentStore.name}>
           <Icon tone="muted"><Store className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" /></Icon>
           <Text size="label" weight="medium" truncate>{currentStore.name}</Text>
@@ -47,14 +47,14 @@ export function StoreSwitcher() {
             size="sm"
             title={currentStore.name}
             aria-label={`切换门店，当前为 ${currentStore.name}`}
-            className="max-w-56 gap-1.5 px-2"
+            className="max-w-56 gap-1.5 px-2 max-[840px]:gap-0 max-[840px]:px-1"
           >
             <Icon tone="muted"><Store className="h-4 w-4 shrink-0" strokeWidth={1.75} /></Icon>
-            <span className="flex min-w-0 items-center gap-1 truncate">
+            <span className="hidden min-w-0 items-center gap-1 truncate min-[841px]:flex">
               {tenant ? <Text size="label" tone="muted" truncate>{tenant.name} ·</Text> : null}
               <Text size="label" weight="semibold" truncate>{currentStore.name}</Text>
             </span>
-            <Icon tone="subtle"><ChevronDown className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} /></Icon>
+            <span className="hidden min-[841px]:inline-flex"><Icon tone="subtle"><ChevronDown className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} /></Icon></span>
           </Button>
         }
       >

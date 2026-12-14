@@ -22,6 +22,7 @@ import {
   toast,
 } from '@lingshu/ui';
 import { adminBillingApi } from '../../api/billing-api';
+import { adminCapabilityApi } from '../../api/capability-api';
 import { ADMIN_CYCLE_LABELS } from '../billing/billing-labels';
 import { buildCustomEntitlementsOverrideDiff } from './manual-activate-diff';
 
@@ -30,7 +31,10 @@ const CYCLE_OPTIONS = (['MONTHLY', 'QUARTERLY', 'YEARLY'] as const).map((c) => (
   label: ADMIN_CYCLE_LABELS[c],
 }));
 
-const ALL_AGENT_CODES = Object.keys(AI_AGENT_CATALOG);
+const DEFAULT_AGENT_OPTIONS = Object.entries(AI_AGENT_CATALOG).map(([code, meta]) => ({
+  agentCode: code,
+  name: meta.name,
+}));
 
 function extractBaselineFromSku(sku: CatalogSkuEntity | null): CustomEntitlementsOverride {
   const p = sku?.payload ?? {};
@@ -45,7 +49,6 @@ function extractBaselineFromSku(sku: CatalogSkuEntity | null): CustomEntitlement
     carryoverRateBps: typeof p.carryoverRateBps === 'number' ? p.carryoverRateBps : 5000,
     enabledAgents: agents,
     maxStores: typeof p.maxStores === 'number' ? p.maxStores : 50,
-    maxSubAccounts: typeof p.maxSubAccounts === 'number' ? p.maxSubAccounts : 100,
     maxDesktopNodes: typeof p.maxDesktopNodes === 'number' ? p.maxDesktopNodes : 20,
     maxSocialAccounts: typeof p.maxSocialAccounts === 'number' ? p.maxSocialAccounts : 100,
   };
@@ -62,6 +65,9 @@ export interface AdminManualActivateModalProps {
 /** 管理端线下开通 Modal（FR-13 / D-04：常规极简，选 PLAN_ENTERPRISE 自动展开定制覆写） */
 export function AdminManualActivateModal(props: AdminManualActivateModalProps) {
   const [skus, setSkus] = useState<readonly CatalogSkuEntity[]>([]);
+  const [agentOptions, setAgentOptions] = useState<readonly { readonly agentCode: string; readonly name: string }[]>(
+    DEFAULT_AGENT_OPTIONS,
+  );
   const [skuCode, setSkuCode] = useState('');
   const [billingCycle, setBillingCycle] = useState<BillingCycle>('YEARLY');
   const [offlineRef, setOfflineRef] = useState('');
@@ -87,6 +93,15 @@ export function AdminManualActivateModal(props: AdminManualActivateModalProps) {
         if (cancelled) return;
         setSkus(res.items);
         if (res.items[0]) setSkuCode(res.items[0].skuCode);
+      });
+    void adminCapabilityApi
+      .listPresets({ page: 1, pageSize: 100 })
+      .then((res) => {
+        if (cancelled || res.items.length === 0) return;
+        setAgentOptions(res.items.map((item) => ({ agentCode: item.agentCode, name: item.name })));
+      })
+      .catch(() => {
+        if (!cancelled) setAgentOptions(DEFAULT_AGENT_OPTIONS);
       });
     return () => {
       cancelled = true;
@@ -286,18 +301,6 @@ export function AdminManualActivateModal(props: AdminManualActivateModalProps) {
                   />
                 )}
               </FormField>
-              <FormField label="防滥用软上限：员工账号数" id="ma-max-sub">
-                {(c) => (
-                  <TextInput
-                    {...c}
-                    name="maxSubAccounts"
-                    autoComplete="off"
-                    type="number"
-                    value={String(overrideForm.maxSubAccounts ?? '')}
-                    onChange={(e) => setOverrideForm((prev) => ({ ...prev, maxSubAccounts: Number(e.target.value) || 1 }))}
-                  />
-                )}
-              </FormField>
               <FormField label="防滥用软上限：桌面节点数" id="ma-max-desk">
                 {(c) => (
                   <TextInput
@@ -327,13 +330,13 @@ export function AdminManualActivateModal(props: AdminManualActivateModalProps) {
             <div className="space-y-2">
               <Text size="label" weight="medium">在编 AI 员工覆写</Text>
               <div className="grid grid-cols-2 gap-2">
-                {ALL_AGENT_CODES.map((code) => {
+                {agentOptions.map(({ agentCode: code, name }) => {
                   const checked = (overrideForm.enabledAgents ?? []).includes(code);
                   return (
                     <Checkbox
                       key={code}
                       checked={checked}
-                      label={AI_AGENT_CATALOG[code]!.name}
+                      label={name}
                       onCheckedChange={(next) => {
                         setOverrideForm((prev) => {
                           const cur = new Set(prev.enabledAgents ?? []);

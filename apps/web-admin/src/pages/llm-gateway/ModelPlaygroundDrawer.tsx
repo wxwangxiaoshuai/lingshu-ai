@@ -22,7 +22,7 @@ import {
   AiMessageBubble,
   AiPromptComposer,
   Button,
-  Drawer,
+  Modal,
   FileUploader,
   FormField,
   InlineCallout,
@@ -448,13 +448,13 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
   const scrollKey = `${turns.length}_${lastTurn?.content.length ?? 0}_${lastTurn?.reasoning?.length ?? 0}`;
 
   return (
-    <Drawer
+    <Modal
       open={props.open}
       onOpenChange={(open) => {
         if (!open) handleStop();
         props.onOpenChange(open);
       }}
-      size="lg"
+      appearance="gateway"
       title={`在线试跑 · ${props.targetLabel}`}
       description="平台内部测试免扣商家能量点，仅记录平台采购成本与脱敏观测明细"
     >
@@ -490,7 +490,7 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
           {allowedModes.length > 1 ? (
             <SegmentedControl
               aria-label="试跑能力模式"
-              size="sm"
+              size="md"
               value={mode}
               onValueChange={(v) => {
                 setMode(v as PlaygroundMode);
@@ -503,7 +503,7 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
           )}
           <div className="flex items-center gap-2">
             <Tag tone="wathet">平台内部测试（不扣商家积分）</Tag>
-            <Button type="button" variant="text" size="sm" onClick={handleClear}>
+            <Button type="button" variant="text" size="md" onClick={handleClear}>
               清空记录
             </Button>
           </div>
@@ -549,7 +549,7 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
                               <Button
                                 type="button"
                                 variant="text"
-                                size="sm"
+                                size="md"
                                 onClick={() => props.onSwitchToProfile!(bridgeTarget)}
                               >
                                 试跑辅助策略
@@ -634,7 +634,7 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
                       <Button
                         type="button"
                         variant="secondary"
-                        size="sm"
+                        size="md"
                         disabled={!videoUrlDraft.trim().startsWith('http')}
                         onClick={() => {
                           setChatAttachments((prev) => [
@@ -658,7 +658,7 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
                       {att.fileName}
                     </Tag>
                   ))}
-                  <Button type="button" variant="text" size="sm" onClick={() => setChatAttachments([])}>
+                  <Button type="button" variant="text" size="md" onClick={() => setChatAttachments([])}>
                     清空附件
                   </Button>
                 </div>
@@ -1005,6 +1005,6 @@ export function ModelPlaygroundDrawer(props: ModelPlaygroundDrawerProps) {
         ) : null}
       </div>
       )}
-    </Drawer>
+    </Modal>
   );
 }

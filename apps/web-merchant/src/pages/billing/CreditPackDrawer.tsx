@@ -6,6 +6,10 @@ import type {
 } from '@lingshu/shared';
 import { microsToYuanString } from '@lingshu/shared/money';
 import {
+  BillingCoinStack,
+  BillingOfferCard,
+  BillingOffersGrid,
+  BillingShopTitle,
   Button,
   Divider,
   FormField,
@@ -124,21 +128,25 @@ export function CreditPackDrawer(props: CreditPackDrawerProps) {
     <Modal
       open={props.open}
       onOpenChange={props.onOpenChange}
-      size="lg"
+      size="xl"
+      appearance="shop"
       title="购买能量点加油包"
       description="支付后立即到账，有效期 12 个月，全门店与全部 AI 员工通用"
       footer={
-        <div className="flex w-full items-center justify-between gap-3">
+        <div className="billing-shop-buy w-full">
           <div>
-            <Text size="label" tone="muted">折后实付</Text>
-            <div className="flex items-center gap-2">
-              <Text size="heading" weight="semibold" tone="brand" mono>
-                {quote ? `¥${microsToYuanString(quote.payableAmountMicros)}` : '—'}
-              </Text>
-              {quote && quote.discountAmountMicros > 0 ? (
-                <Tag tone="turquoise">已省 ¥{microsToYuanString(quote.discountAmountMicros)}</Tag>
-              ) : null}
-            </div>
+            <b>{quote ? `到账 ${quote.grantPoints.toLocaleString()} 点` : '请选择加油包'}</b>
+            <small>
+              {quote
+                ? `原价 ¥${microsToYuanString(quote.listAmountMicros)}${quote.discountAmountMicros > 0 ? ` · 优惠 ¥${microsToYuanString(quote.discountAmountMicros)}` : ''}`
+                : hasDiscount
+                  ? `${planName}享专属礼遇折扣`
+                  : '一次购买，按需使用'}
+            </small>
+          </div>
+          <div>
+            <small>应付总额</small>
+            <strong>{quote ? `¥${microsToYuanString(quote.payableAmountMicros)}` : '—'}</strong>
           </div>
           <Button
             type="button"
@@ -148,73 +156,52 @@ export function CreditPackDrawer(props: CreditPackDrawerProps) {
             disabled={!quote || quoteLoading}
             onClick={() => void handleConfirm()}
           >
-            确认购买并去支付
+            确认并去支付
           </Button>
         </div>
       }
     >
       <div className="space-y-5">
-        {hasDiscount ? (
-          <Surface tone="selected" radius="md" padding="sm" className="flex items-center justify-between gap-2">
-            <Text size="label" tone="brand-action">
-              {planName}专属礼遇：购买任意能量点加油包自动享 {discountBps % 100 === 0 ? discountBps / 100 : (discountBps / 1000).toFixed(1)} 折
-            </Text>
-            <Tag tone="turquoise">{discountBps % 100 === 0 ? discountBps / 100 : (discountBps / 1000).toFixed(1)} 折</Tag>
-          </Surface>
-        ) : null}
+        <BillingShopTitle
+          title="为数字员工补充能量"
+          description={`全门店共享 · 有效期 12 个月 · ${hasDiscount ? `当前套餐享 ${discountBps % 100 === 0 ? discountBps / 100 : (discountBps / 1000).toFixed(1)} 折` : '一次购买，按需使用'}`}
+        />
 
         {loadingPacks ? (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <Skeleton className="h-32 w-full" />
-            <Skeleton className="h-32 w-full" />
-            <Skeleton className="h-32 w-full" />
+            <Skeleton className="h-48 w-full" />
+            <Skeleton className="h-48 w-full" />
+            <Skeleton className="h-48 w-full" />
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            {packs.map((sku) => {
+          <BillingOffersGrid cols={3} packs>
+            {packs.map((sku, index) => {
               const selected = sku.skuCode === selectedSkuCode;
               const points = sku.payload.grantPoints ?? 0;
               const listMicros = sku.basePriceMicros ?? 0;
-              const per100PointsMicros = points > 0 ? Math.round((listMicros * 100) / points) : 0;
+              const discountedMicros = hasDiscount
+                ? Math.round((listMicros * discountBps) / 10000)
+                : listMicros;
+              const per100PointsMicros = points > 0 ? Math.round((discountedMicros * 100) / points) : 0;
+              const coinCount = (Math.min(3, Math.max(1, index + 1)) as 1 | 2 | 3);
 
               return (
-                <Surface
+                <BillingOfferCard
                   key={sku.skuCode}
-                  tone={selected ? 'selected' : 'plain'}
-                  border="outline"
-                  radius="lg"
-                  padding="md"
-                  className="flex flex-col justify-between gap-3"
-                >
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-1">
-                      <Text weight="semibold">{sku.displayName}</Text>
-                      {sku.badgeText ? <Tag tone="turquoise">{sku.badgeText}</Tag> : null}
-                    </div>
-                    <Text as="div" size="heading" weight="semibold" mono>
-                      {points.toLocaleString()} <Text size="label" tone="muted">点</Text>
-                    </Text>
-                    <Text as="div" size="label" mono tone="muted">
-                      原价 ¥{microsToYuanString(listMicros)}
-                    </Text>
-                    {per100PointsMicros > 0 ? (
-                      <Text as="div" size="label" tone="subtle">
-                        折合 ¥{microsToYuanString(per100PointsMicros)} / 100 点
-                      </Text>
-                    ) : null}
-                  </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={selected ? 'primary' : 'secondary'}
-                    onClick={() => setSelectedSkuCode(sku.skuCode)}
-                  >
-                    {selected ? '已选择' : '选择此包'}
-                  </Button>
-                </Surface>
+                  packs
+                  name={`${points.toLocaleString()} 点`}
+                  description={per100PointsMicros > 0 ? `每 100 点约 ¥${microsToYuanString(per100PointsMicros)}` : sku.description}
+                  tint={index === 0 ? 'blue' : index === 1 ? 'teal' : 'gold'}
+                  selected={selected}
+                  leading={<BillingCoinStack count={coinCount} />}
+                  priceLabel={<>¥{microsToYuanString(discountedMicros)}</>}
+                  perks={sku.badgeText ? [sku.badgeText] : ['有效期 12 个月', '全门店共享']}
+                  chooseLabel={selected ? '已选择' : '选择此包'}
+                  onSelect={() => setSelectedSkuCode(sku.skuCode)}
+                />
               );
             })}
-          </div>
+          </BillingOffersGrid>
         )}
 
         <FormField label="购买份数（1–100）" id="credit-pack-qty">

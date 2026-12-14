@@ -238,10 +238,25 @@ export function AdminOrdersPage() {
       header: '履约状态',
       cell: (row) => {
         const meta = getFulfillmentStatusMeta(row.paymentStatus, row.fulfillmentStatus);
+        return <StatusBadge tone={meta.tone}>{meta.label}</StatusBadge>;
+      },
+    },
+    {
+      key: 'anomaly',
+      header: '异常类型',
+      cell: (row) => {
+        const labels: string[] = [];
+        if (row.fulfillmentStatus === 'FAILED') labels.push('履约失败');
+        if (row.fulfillmentStatus === 'CONFLICT') labels.push('状态冲突');
+        if (row.hasDuplicatePaid) labels.push('极端双付');
+        if (labels.length === 0) {
+          return <Text size="label" tone="muted">—</Text>;
+        }
         return (
           <div className="flex flex-wrap items-center gap-1.5">
-            <StatusBadge tone={meta.tone}>{meta.label}</StatusBadge>
-            {row.hasDuplicatePaid ? <StatusBadge tone="red">含重复支付</StatusBadge> : null}
+            {labels.map((label) => (
+              <StatusBadge key={label} tone="red">{label}</StatusBadge>
+            ))}
           </div>
         );
       },
@@ -403,6 +418,11 @@ export function AdminOrdersPage() {
               columns={columns}
               rows={items}
               getRowKey={(row) => row.id}
+              getRowTone={(row) => {
+                if (row.fulfillmentStatus === 'FAILED' || row.hasDuplicatePaid) return 'danger';
+                if (row.fulfillmentStatus === 'CONFLICT') return 'warning';
+                return undefined;
+              }}
               loading={loading}
               error={error ?? undefined}
               onRetry={() => void loadOrders()}

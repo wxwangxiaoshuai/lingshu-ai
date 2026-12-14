@@ -1,3 +1,4 @@
+import { AssetIconPicker } from '@lingshu/ui';
 import type { ConnectorDto } from '@lingshu/shared';
 import {
   Button,
@@ -38,6 +39,8 @@ export function TenantSkillDrawer({
   onJumpConnector,
 }: TenantSkillDrawerProps) {
   const [title, setTitle] = useState('');
+  const [icon, setIcon] = useState('document');
+  const [iconBusy, setIconBusy] = useState(false);
   const [summary, setSummary] = useState('');
   const [content, setContent] = useState('');
   const [selectedSlugs, setSelectedSlugs] = useState<readonly string[]>([]);
@@ -46,6 +49,8 @@ export function TenantSkillDrawer({
 
   useEffect(() => {
     if (!open) return;
+    setIcon(editingSkill?.icon ?? 'document');
+    setIconBusy(false);
     setErrorMsg(null);
     if (editingSkill) {
       setTitle(editingSkill.title);
@@ -80,6 +85,7 @@ export function TenantSkillDrawer({
       if (editingSkill) {
         await merchantAgentApi.updateSkill(editingSkill.id, {
           title: title.trim(),
+          icon,
           summary: summary.trim(),
           content: content.trim(),
           requiredConnectors: selectedSlugs,
@@ -90,6 +96,7 @@ export function TenantSkillDrawer({
         await merchantAgentApi.createSkill({
           skillCode: autoSkillCode,
           title: title.trim(),
+          icon,
           summary: summary.trim(),
           content: content.trim(),
           requiredConnectors: selectedSlugs,
@@ -118,13 +125,14 @@ export function TenantSkillDrawer({
           onCancel={() => onOpenChange(false)}
           onSubmit={() => void handleSubmit()}
           submitLabel="保存技能"
-          loading={saving}
+          loading={saving || iconBusy}
         />
       }
     >
       <div className="space-y-4">
         {errorMsg ? <InlineCallout tone="error">{errorMsg}</InlineCallout> : null}
 
+        <AssetIconPicker value={icon} fallback="document" onChange={setIcon} onBusy={setIconBusy} />
         <FormField id="tenant-skill-title" label="技能名称">
           {(control) => (
             <TextInput

@@ -17,6 +17,9 @@ export const buttonVariants = cva(
           'bg-brand text-on-action shadow-brand enabled:hover:bg-brand-hover enabled:active:bg-brand-action disabled:opacity-50',
         secondary:
           'border-control-outline bg-surface text-content shadow-xs enabled:hover:border-brand enabled:hover:text-brand enabled:active:bg-surface-selected disabled:border-outline disabled:bg-surface-hover disabled:text-content-disabled',
+        /** 列表行内常规操作：白底、品牌蓝描边与文字 */
+        'brand-outline':
+          'border-brand bg-surface text-brand shadow-xs enabled:hover:bg-surface-selected enabled:active:bg-surface-selected-hover disabled:border-outline disabled:bg-surface-hover disabled:text-content-disabled',
         subtle:
           'border-outline/80 bg-surface/70 text-content enabled:hover:border-control-outline enabled:hover:bg-surface enabled:hover:shadow-xs enabled:active:bg-surface-hover disabled:border-outline disabled:bg-surface-hover disabled:text-content-disabled',
         ghost:
@@ -24,7 +27,13 @@ export const buttonVariants = cva(
         text: 'text-brand enabled:hover:bg-surface-selected enabled:active:bg-surface-selected-hover disabled:text-content-disabled',
         'danger-outline':
           'border-danger-border bg-danger-surface text-danger enabled:hover:bg-danger-subtle enabled:active:bg-danger-subtle disabled:border-outline disabled:bg-surface-hover disabled:text-content-disabled',
+        /** 列表行内危险操作：红字红图标，悬停才铺一层浅底，避免整行被实心红按钮压住 */
+        'danger-ghost':
+          'border-transparent bg-transparent text-danger enabled:hover:bg-danger-subtle enabled:active:bg-danger-subtle disabled:text-content-disabled',
         danger: 'bg-danger-solid text-on-action enabled:hover:bg-danger-solid-hover disabled:opacity-50',
+        /** 正向次操作：白底、成功色描边与文字 */
+        'success-outline':
+          'border-success bg-surface text-success shadow-xs enabled:hover:bg-success-subtle enabled:active:bg-success-subtle disabled:border-outline disabled:bg-surface-hover disabled:text-content-disabled',
         /** BR-03：仅 AI 入口使用；底色用可承载白字的 ai-solid 渐变 */
         ai: 'bg-ai-solid text-on-action shadow-brand enabled:hover:brightness-105 disabled:opacity-50',
         link: 'rounded-none px-0 py-0 text-brand hover:underline disabled:text-content-disabled disabled:no-underline',

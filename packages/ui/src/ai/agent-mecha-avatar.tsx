@@ -9,7 +9,7 @@ export type { AgentMechaRole };
 export interface AgentMechaAvatarProps {
   /** 角色编码；未知编码自动回退至 AiRobotAvatar */
   readonly roleCode: string;
-  readonly size?: 'sm' | 'md' | 'lg' | 'hero' | 'chat' | 'stage' | 'wing';
+  readonly size?: 'sm' | 'md' | 'lg' | 'hero' | 'chat' | 'stage' | 'wing' | 'card' | 'scene' | 'bridge' | 'queue' | 'reach';
   /** 水平朝向（1 默认向右，-1 镜像翻转） */
   readonly face?: 1 | -1;
   /** 是否开启 5.4s 周期自然眨眼动画（hero 尺寸默认开启） */
@@ -30,6 +30,16 @@ const SIZE_MAP = {
   stage: 'workbench-mecha-stage',
   /** 首屏两侧搭档 72px */
   wing: 'workbench-mecha-wing',
+  /** 数字员工团队卡 66px */
+  card: 'team-member-avatar',
+  /** 协作舞台平台上的半身机甲，尺寸由舞台定位 */
+  scene: 'team-bust',
+  /** 授权桥接页 78px */
+  bridge: 'team-bridge-bust',
+  /** 审批队列行内 39px */
+  queue: 'ops-mecha',
+  /** 直播与外呼能力卡 146px */
+  reach: 'ops-reach-bust',
 } as const;
 
 const FALLBACK_SIZE_MAP = {
@@ -40,6 +50,11 @@ const FALLBACK_SIZE_MAP = {
   chat: 'xs',
   stage: 'lg',
   wing: 'sm',
+  card: 'lg',
+  scene: 'lg',
+  bridge: 'lg',
+  queue: 'xs',
+  reach: 'lg',
 } as const;
 
 const BLINK_INTERVAL_MS = 5400;

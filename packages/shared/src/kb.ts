@@ -1,3 +1,4 @@
+import { optionalAssetIcon } from './asset-icon.js';
 import { z } from 'zod';
 import {
   FileIdSchema,
@@ -111,12 +112,32 @@ export const KB_FILE_SCENES = {
 export const KbMetadataSchema = z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).default({});
 export type KbMetadata = z.infer<typeof KbMetadataSchema>;
 
-/** 创建知识库请求体 */
+/** 商家书架、挂载目录与平台官方库共用的展示字段 */
+export interface KnowledgeBaseDto {
+  readonly id: KbId;
+  readonly tenantId: string;
+  readonly name: string;
+  readonly description: string | null;
+  readonly scope: KbScope;
+  readonly storeId: StoreId | null;
+  readonly icon?: string | null;
+  readonly bizScope: string | null;
+  readonly status: KbStatus;
+  readonly docCount: number;
+  readonly chunkCount: number;
+  readonly storageBytes: number;
+  readonly embeddingModelKey: string;
+  readonly embeddingDimensions: number;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
 export const CreateKbBodySchema = z.object({
   name: z.string().trim().min(1, '知识库名称不能为空').max(100),
   description: z.string().trim().max(500).optional(),
   scope: z.enum(['TENANT_GLOBAL', 'STORE_SCOPED']).default('TENANT_GLOBAL'),
   storeId: StoreIdSchema.optional(),
+  icon: optionalAssetIcon(),
   bizScope: z.string().trim().max(64).optional(),
   metadata: KbMetadataSchema.optional(),
   embeddingModelKey: z.string().trim().max(128).optional(),
@@ -128,6 +149,7 @@ export type CreateKbBody = z.infer<typeof CreateKbBodySchema>;
 export const CreatePlatformKbBodySchema = z.object({
   name: z.string().trim().min(1, '知识库名称不能为空').max(100),
   description: z.string().trim().max(500).optional(),
+  icon: optionalAssetIcon(),
   bizScope: z.string().trim().max(64).optional(),
   metadata: KbMetadataSchema.optional(),
   embeddingModelKey: z.string().trim().max(128).optional(),
@@ -139,6 +161,7 @@ export type CreatePlatformKbBody = z.infer<typeof CreatePlatformKbBodySchema>;
 export const UpdateKbBodySchema = z.object({
   name: z.string().trim().min(1).max(100).optional(),
   description: z.string().trim().max(500).nullable().optional(),
+  icon: optionalAssetIcon(),
   bizScope: z.string().trim().max(64).nullable().optional(),
   metadata: KbMetadataSchema.optional(),
   status: KbStatusSchema.optional(),

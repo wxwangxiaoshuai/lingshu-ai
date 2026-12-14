@@ -141,6 +141,38 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       }
     }
 
+    /** 模拟管理端改价 / 全额优惠：原价 > 0、实付 0，但仍完成履约 */
+    async function grantPromoZeroPayableOrder(tenantId: TenantId, originalAmountMicros: number): Promise<void> {
+      if (!app.orderCenter.fulfillmentRegistry.has('subscription', 'kyb_test_order')) {
+        app.orderCenter.fulfillmentRegistry.register('subscription', 'kyb_test_order', {
+          async onOrderPaid() {},
+        });
+      }
+      const created = await app.orderCenter.orderService.createOrder(
+        {
+          traceId: IdFactory.trace(),
+          tenantId,
+          userId: IdFactory.user(),
+          role: 'tenant_owner',
+        },
+        {
+          bizDomain: 'subscription',
+          bizType: 'kyb_test_order',
+          bizRefId: `ref_promo_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          subject: '轻量获客组（全额优惠）',
+          originalAmountMicros,
+          discountAmountMicros: originalAmountMicros,
+          payableAmountMicros: 0,
+          initialChannelCode: 'ZERO_AMOUNT',
+          idempotencyKey: `idem_promo_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        },
+      );
+      expect(created.order.paymentStatus).toBe('PAID');
+      expect(created.order.fulfillmentStatus).toBe('SUCCEEDED');
+      expect(created.order.payableAmountMicros).toBe(0);
+      expect(created.order.originalAmountMicros).toBe(originalAmountMicros);
+    }
+
     async function uploadConfirmedLicense(
       cookie: string,
       bizScene: 'business_license' | 'supplement_doc' = 'business_license',
@@ -324,15 +356,18 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       expect(sweepRes.purgedCount).toBeGreaterThanOrEqual(1);
     });
 
-    it('AC-03：套餐开通温和前置引导、排除 0 元单与 FROZEN_READONLY 欠费只读拦截', async () => {
+    it('AC-03：套餐开通温和前置引导、排除原价 0 元单、放行全额优惠履约单与 FROZEN_READONLY 欠费只读拦截', async () => {
       const unpaid = await registerAndLoginMerchant('0003');
       const zeroOrder = await registerAndLoginMerchant('0004');
       const paid = await registerAndLoginMerchant('0005');
+      const promoZeroPayable = await registerAndLoginMerchant('0015');
       const readonly = await registerAndLoginMerchant('0006');
 
       await grantPaidOrder(zeroOrder.tenantId, 0);
       await grantPaidOrder(paid.tenantId, 9_900_000);
       await grantPaidOrder(readonly.tenantId, 9_900_000);
+      // 管理端改价 / 全额优惠：原价 > 0、实付 = 0，履约成功后应视为已开通套餐
+      await grantPromoZeroPayableOrder(promoZeroPayable.tenantId, 199_000_000);
       const roClient = await dbHandle.pool.connect();
       try {
         await roClient.query("SELECT set_config('app.is_platform_admin', 'true', false)");
@@ -373,6 +408,13 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
 
       const paidStatus = await app.inject({ method: 'GET', url: '/api/v1/merchant/kyb/status', headers: { cookie: paid.cookie } });
       expect(paidStatus.json().data.eligibility.eligible).toBe(true);
+
+      const promoStatus = await app.inject({
+        method: 'GET',
+        url: '/api/v1/merchant/kyb/status',
+        headers: { cookie: promoZeroPayable.cookie },
+      });
+      expect(promoStatus.json().data.eligibility.eligible).toBe(true);
     });
 
     it('AC-04 ~ AC-08：PC 扫码轮询/节流、防重放、503 同键重试、人工复审、商家撤回/短信自助解除、管理端撤销与一照多开并发', async () => {

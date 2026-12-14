@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Copy, Download, Link2, MoreHorizontal, Plus } from 'lucide-react';
+import { Copy, Download } from 'lucide-react';
 import QRCode from 'qrcode';
 import type { StoreId } from '@lingshu/shared';
 import {
@@ -8,7 +8,21 @@ import {
   USER_ROLE_LABELS,
   type MerchantSubRole,
 } from '@lingshu/shared/enums';
-import { Drawer, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, EmptyState, Button, FormField, InlineCallout, Card, LightTable, Modal, PageSkeleton, PhoneInput, SegmentedControl, SelectInput, StatusBadge, TextInput, UnderlineTabs, toast, Text, Surface } from '@lingshu/ui';
+import {
+  Button,
+  DirectoryBlank,
+  FormField,
+  InlineCallout,
+  Modal,
+  PageSkeleton,
+  PhoneInput,
+  SelectInput,
+  StatusMark,
+  Surface,
+  Text,
+  TextInput,
+  toast,
+} from '@lingshu/ui';
 import {
   MerchantApiError,
   merchantTeamApi,
@@ -17,6 +31,7 @@ import {
   type TeamMemberDto,
 } from '../api-client';
 import { useMerchantSession } from '../session/merchant-session';
+import { TeamRoster } from './team-roster';
 
 const MOBILE_RE = /^1[3-9]\d{9}$/;
 
@@ -305,366 +320,77 @@ export function TeamSettingsPage() {
     return <PageSkeleton variant="table" label="正在加载团队成员列表" />;
   }
 
+
   if (membersQuery.isError) {
+    const message = membersQuery.error instanceof MerchantApiError
+      ? membersQuery.error.message
+      : '加载团队成员失败';
     return (
-      <Card className="space-y-3">
-        <InlineCallout tone="error">
-          {membersQuery.error instanceof MerchantApiError
-            ? membersQuery.error.message
-            : '加载团队成员失败，请稍后重试'}
-        </InlineCallout>
-        <div>
+      <DirectoryBlank
+        title={message}
+        action={(
           <Button type="button" variant="secondary" onClick={() => void membersQuery.refetch()}>
             重试
           </Button>
-        </div>
-      </Card>
+        )}
+      />
     );
   }
 
-  const { items: members, quota, pendingJoinRequestCount } = membersQuery.data;
+  const { items: members, pendingJoinRequestCount } = membersQuery.data;
   const isMultiStore = activeStores.length > 1;
 
   return (
-    <div className="space-y-4">
-      <Card className="space-y-3 py-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <Text as="div" size="body" className="flex flex-wrap items-center gap-3">
-            <Text tone="muted">
-              启用中子账号{' '}
-              <Text as="strong" mono weight="semibold" tone="default">
-                {quota.activeCount}
-              </Text>{' '}
-              人（不含企业主理人）
-            </Text>
-          </Text>
+    <div>
+      <TeamRoster
+        frozen={isReadOnlyFrozen}
+        multiStore={isMultiStore}
+        pendingCount={pendingJoinRequestCount}
+        tab={activeTab}
+        onTab={setActiveTab}
+        onInvite={() => {
+          setLatestInvite(null);
+          setInviteDrawerOpen(true);
+        }}
+        onAdd={openAddMemberDrawer}
+        keyword={keyword}
+        onKeyword={setKeyword}
+        roleFilter={roleFilter}
+        onRoleFilter={setRoleFilter}
+        statusFilter={statusFilter}
+        onStatusFilter={setStatusFilter}
+        onClearFilters={() => {
+          setKeyword('');
+          setRoleFilter('');
+          setStatusFilter('');
+        }}
+        members={members}
+        onEdit={openEditMemberDrawer}
+        onDisable={setDisableTarget}
+        onEnable={(member) => enableMutation.mutate(member)}
+        enablingId={enableMutation.isPending ? enableMutation.variables?.id : undefined}
+        onReset={setResetPwdTarget}
+        requestFilter={requestStatusFilter}
+        onRequestFilter={setRequestStatusFilter}
+        requestsLoading={joinRequestsQuery.isPending}
+        requests={joinRequestsQuery.data?.items ?? []}
+        onApprove={(req) => {
+          setApproveTarget(req);
+          setApproveRole(req.role);
+          const matchedActive = activeStores.some((store) => store.id === req.storeId);
+          setApproveStoreId(matchedActive ? req.storeId : (activeStores[0]?.id ?? ''));
+        }}
+        onReject={(req) => {
+          setRejectTarget(req);
+          setRejectReason('');
+        }}
+        formatTime={formatDateTime}
+      />
 
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={isReadOnlyFrozen}
-              onClick={() => {
-                setLatestInvite(null);
-                setInviteDrawerOpen(true);
-              }}
-            >
-              <span className="inline-flex items-center gap-1.5">
-                <Link2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                <span>邀请成员</span>
-              </span>
-            </Button>
-            <Button
-              type="button"
-              variant="primary"
-              disabled={isReadOnlyFrozen}
-              onClick={openAddMemberDrawer}
-            >
-              <span className="inline-flex items-center gap-1.5">
-                <Plus className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                <span>添加成员</span>
-              </span>
-            </Button>
-          </div>
-        </div>
 
-        <Surface border="top-hairline" className="flex items-center gap-4 pt-3">
-          <UnderlineTabs
-            ariaLabel="团队管理视图切换"
-            value={activeTab}
-            onChange={setActiveTab}
-            items={[
-              { value: 'members', label: '成员列表' },
-              {
-                value: 'requests',
-                label: pendingJoinRequestCount > 0 ? `加入申请 (${pendingJoinRequestCount})` : '加入申请',
-              },
-            ]}
-          />
-        </Surface>
-      </Card>
-
-      {activeTab === 'members' ? (
-        <Card className="overflow-hidden p-0">
-          <Surface border="bottom-hairline" className="flex flex-wrap items-center gap-3 px-5 py-3.5">
-            <div className="w-60">
-              <TextInput
-                aria-label="搜索成员姓名或手机号"
-                placeholder="搜索姓名或手机号"
-                value={keyword}
-                onChange={(e) => setKeyword(e.target.value)}
-              />
-            </div>
-            <div className="w-36">
-              <SelectInput
-                aria-label="按角色筛选"
-                value={roleFilter}
-                onValueChange={setRoleFilter}
-                options={[
-                  { value: '', label: '全部角色' },
-                  { value: 'tenant_owner', label: '企业主理人' },
-                  { value: 'store_manager', label: '店长' },
-                  { value: 'store_operator', label: '门店运营' },
-                ]}
-              />
-            </div>
-            <div className="w-32">
-              <SelectInput
-                aria-label="按账号状态筛选"
-                value={statusFilter}
-                onValueChange={setStatusFilter}
-                options={[
-                  { value: '', label: '全部状态' },
-                  { value: 'ACTIVE', label: '正常' },
-                  { value: 'DISABLED', label: '已停用' },
-                ]}
-              />
-            </div>
-            {(keyword || roleFilter || statusFilter) ? (
-              <Button
-                type="button"
-                variant="link"
-                size="sm"
-                onClick={() => {
-                  setKeyword('');
-                  setRoleFilter('');
-                  setStatusFilter('');
-                }}
-              >
-                清空筛选
-              </Button>
-            ) : null}
-          </Surface>
-
-          {members.length === 0 ? (
-            <div className="p-6">
-              <EmptyState
-                title="未找到符合条件的成员"
-                description="请调整搜索关键词或筛选条件。"
-                action={
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => {
-                      setKeyword('');
-                      setRoleFilter('');
-                      setStatusFilter('');
-                    }}
-                  >
-                    清空筛选
-                  </Button>
-                }
-              />
-            </div>
-          ) : (
-            <LightTable label="团队成员列表">
-              <thead>
-                <tr>
-                  <th scope="col" className="px-5 py-3 font-medium">姓名</th>
-                  <th scope="col" className="px-5 py-3 font-medium">手机号</th>
-                  <th scope="col" className="px-5 py-3 font-medium">角色</th>
-                  {isMultiStore ? <th scope="col" className="px-5 py-3 font-medium">所属门店</th> : null}
-                  <th scope="col" className="px-5 py-3 font-medium">状态</th>
-                  <th scope="col" className="px-5 py-3 text-right font-medium">操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {members.map((m) => (
-                  <tr key={m.id} className="h-12">
-                    <td className="px-5 font-medium">
-                      <div className="flex items-center gap-2">
-                        <span>{m.displayName}</span>
-                        {m.role === 'tenant_owner' ? <StatusBadge tone="blue">主理人</StatusBadge> : null}
-                      </div>
-                    </td>
-                    <td className="px-5 font-mono">{m.mobile}</td>
-                    <td className="px-5">{m.roleLabel}</td>
-                    {isMultiStore ? (
-                      <td className="px-5">
-                        <span>{m.storeName ?? '—'}</span>
-                        {m.storeStatus === 'FROZEN' ? (
-                          <Text tone="warning" className="ml-1.5">（已冻结）</Text>
-                        ) : null}
-                      </td>
-                    ) : null}
-                    <td className="px-5">
-                      <StatusBadge tone={m.status === 'ACTIVE' ? 'green' : 'gray'}>
-                        {m.status === 'ACTIVE' ? '正常' : '已停用'}
-                      </StatusBadge>
-                    </td>
-                    <td className="px-5 text-right">
-                      {m.role === 'tenant_owner' ? (
-                        <Text tone="muted">—</Text>
-                      ) : (
-                        <div className="inline-flex items-center justify-end gap-1">
-                          <Button
-                            type="button"
-                            variant="text"
-                            size="sm"
-                            disabled={isReadOnlyFrozen}
-                            onClick={() => openEditMemberDrawer(m)}
-                          >
-                            编辑
-                          </Button>
-                          {m.status === 'ACTIVE' ? (
-                            <Button
-                              type="button"
-                              variant="danger-outline"
-                              size="sm"
-                              disabled={isReadOnlyFrozen}
-                              onClick={() => setDisableTarget(m)}
-                            >
-                              停用
-                            </Button>
-                          ) : (
-                            <Button
-                              type="button"
-                              variant="text"
-                              size="sm"
-                              disabled={isReadOnlyFrozen}
-                              loading={enableMutation.isPending && enableMutation.variables?.id === m.id}
-                              onClick={() => enableMutation.mutate(m)}
-                            >
-                              启用
-                            </Button>
-                          )}
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button
-                                type="button"
-                                variant="text"
-                                size="icon"
-                                disabled={isReadOnlyFrozen}
-                                aria-label={`更多操作：${m.displayName}`}
-                              >
-                                <MoreHorizontal className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-32">
-                              <DropdownMenuItem onSelect={() => setResetPwdTarget(m)}>
-                                重置密码
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </LightTable>
-          )}
-        </Card>
-      ) : (
-        <Card className="overflow-hidden p-0">
-          <Surface border="bottom-hairline" className="flex items-center justify-between px-5 py-3.5">
-            <SegmentedControl
-              aria-label="筛选加入申请状态"
-              value={requestStatusFilter}
-              onValueChange={(v) => setRequestStatusFilter(v as 'PENDING' | 'ALL')}
-              options={[
-                { value: 'PENDING', label: '待审批' },
-                { value: 'ALL', label: '全部记录' },
-              ]}
-            />
-          </Surface>
-
-          {joinRequestsQuery.isPending ? (
-            <div className="p-5">
-              <PageSkeleton variant="table" label="正在加载加入申请" />
-            </div>
-          ) : (joinRequestsQuery.data?.items.length ?? 0) === 0 ? (
-            <div className="p-6">
-              <EmptyState
-                title="暂无待审批加入申请"
-                description="您可以生成邀请链接或二维码分享至工作群，员工提交后将出现在此处。"
-                action={
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    disabled={isReadOnlyFrozen}
-                    onClick={() => setInviteDrawerOpen(true)}
-                  >
-                    生成邀请链接
-                  </Button>
-                }
-              />
-            </div>
-          ) : (
-            <LightTable label="加入申请列表">
-              <thead>
-                <tr>
-                  <th scope="col" className="px-5 py-3 font-medium">申请人</th>
-                  <th scope="col" className="px-5 py-3 font-medium">手机号</th>
-                  <th scope="col" className="px-5 py-3 font-medium">申请角色</th>
-                  {isMultiStore ? <th scope="col" className="px-5 py-3 font-medium">所属门店</th> : null}
-                  <th scope="col" className="px-5 py-3 font-medium">提交时间</th>
-                  <th scope="col" className="px-5 py-3 font-medium">状态</th>
-                  <th scope="col" className="px-5 py-3 text-right font-medium">操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {joinRequestsQuery.data?.items.map((req) => (
-                  <tr key={req.id} className="h-12">
-                    <td className="px-5 font-medium">{req.displayName}</td>
-                    <td className="px-5 font-mono">{req.mobile}</td>
-                    <td className="px-5">{req.roleLabel}</td>
-                    {isMultiStore ? <td className="px-5">{req.storeName}</td> : null}
-                    <td className="px-5 font-mono">{formatDateTime(req.createdAt)}</td>
-                    <td className="px-5">
-                      <StatusBadge
-                        tone={req.status === 'PENDING' ? 'orange' : req.status === 'APPROVED' ? 'green' : 'gray'}
-                      >
-                        {req.status === 'PENDING' ? '待审批' : req.status === 'APPROVED' ? '已通过' : '已拒绝'}
-                      </StatusBadge>
-                    </td>
-                    <td className="px-5 text-right">
-                      {req.status === 'PENDING' ? (
-                        <div className="inline-flex items-center justify-end gap-2">
-                          <Button
-                            type="button"
-                            variant="text"
-                            size="sm"
-                            disabled={isReadOnlyFrozen}
-                            onClick={() => {
-                              setApproveTarget(req);
-                              setApproveRole(req.role);
-                              const matchedActive = activeStores.some((s) => s.id === req.storeId);
-                              setApproveStoreId(matchedActive ? req.storeId : (activeStores[0]?.id ?? ''));
-                            }}
-                          >
-                            通过
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="danger-outline"
-                            size="sm"
-                            disabled={isReadOnlyFrozen}
-                            onClick={() => {
-                              setRejectTarget(req);
-                              setRejectReason('');
-                            }}
-                          >
-                            拒绝
-                          </Button>
-                        </div>
-                      ) : (
-                        <Text size="label" tone="muted">
-                          {req.rejectReason ? `原因：${req.rejectReason}` : req.reviewedAt ? formatDateTime(req.reviewedAt) : '—'}
-                        </Text>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </LightTable>
-          )}
-        </Card>
-      )}
-
-      {/* 添加 / 编辑成员抽屉 */}
-      <Drawer
-        mode="form"
+      {/* 添加 / 编辑成员弹窗 */}
+      <Modal
+        size="md"
         open={memberDrawerOpen}
         onOpenChange={(open) => {
           if (!saveMemberMutation.isPending) setMemberDrawerOpen(open);
@@ -672,7 +398,7 @@ export function TeamSettingsPage() {
         title={editingMember ? '编辑成员' : '添加成员'}
         description={editingMember ? '调整成员姓名、角色或所属营业中门店' : '直接开通门店员工账号，由系统短信下发初始密码'}
         footer={
-          <div className="flex items-center justify-end gap-2">
+          <>
             <Button
               type="button"
               variant="secondary"
@@ -689,7 +415,7 @@ export function TeamSettingsPage() {
             >
               {editingMember ? '保存修改' : '确认添加'}
             </Button>
-          </div>
+          </>
         }
       >
         <form id="team-member-form" onSubmit={handleSaveMember} className="space-y-4" noValidate>
@@ -756,110 +482,96 @@ export function TeamSettingsPage() {
             </InlineCallout>
           ) : null}
         </form>
-      </Drawer>
+      </Modal>
 
-      {/* 邀请成员抽屉 */}
-      <Drawer
-        mode="form"
+      {/* 邀请成员弹窗 */}
+      <Modal
+        size="lg"
         open={inviteDrawerOpen}
         onOpenChange={setInviteDrawerOpen}
         title="邀请成员"
         description="生成有效期内可多人使用的邀请链接与二维码，员工自助申请后由您审批开通"
       >
         <div className="space-y-5">
-          <Surface radius="lg" border="outline" className="space-y-3 p-4">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <FormField label="预设角色">
-                {(control) => (
-                  <SelectInput
-                    {...control}
-                    value={inviteRole}
-                    onValueChange={(v) => setInviteRole(v as MerchantSubRole)}
-                    options={MERCHANT_SUB_ROLES.map((r) => ({
-                      value: r,
-                      label: USER_ROLE_LABELS[r],
-                    }))}
-                  />
-                )}
-              </FormField>
-              <FormField label="预设门店">
-                {(control) => (
-                  <SelectInput
-                    {...control}
-                    value={inviteStoreId}
-                    onValueChange={(v) => setInviteStoreId(v as StoreId)}
-                    options={activeStores.map((st) => ({
-                      value: st.id,
-                      label: st.name,
-                    }))}
-                  />
-                )}
-              </FormField>
-            </div>
-            <FormField label="链接有效期">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <FormField label="预设角色">
               {(control) => (
                 <SelectInput
                   {...control}
-                  value={String(inviteHours)}
-                  onValueChange={(v) => setInviteHours(Number(v) as 24 | 168 | 720)}
-                  options={[
-                    { value: '24', label: '24 小时' },
-                    { value: '168', label: '7 天（推荐）' },
-                    { value: '720', label: '30 天' },
-                  ]}
+                  value={inviteRole}
+                  onValueChange={(v) => setInviteRole(v as MerchantSubRole)}
+                  options={MERCHANT_SUB_ROLES.map((r) => ({
+                    value: r,
+                    label: USER_ROLE_LABELS[r],
+                  }))}
                 />
               )}
             </FormField>
+            <FormField label="预设门店">
+              {(control) => (
+                <SelectInput
+                  {...control}
+                  value={inviteStoreId}
+                  onValueChange={(v) => setInviteStoreId(v as StoreId)}
+                  options={activeStores.map((st) => ({
+                    value: st.id,
+                    label: st.name,
+                  }))}
+                />
+              )}
+            </FormField>
+          </div>
+          <FormField label="链接有效期">
+            {(control) => (
+              <SelectInput
+                {...control}
+                value={String(inviteHours)}
+                onValueChange={(v) => setInviteHours(Number(v) as 24 | 168 | 720)}
+                options={[
+                  { value: '24', label: '24 小时' },
+                  { value: '168', label: '7 天（推荐）' },
+                  { value: '720', label: '30 天' },
+                ]}
+              />
+            )}
+          </FormField>
+          <div className="flex justify-end">
             <Button
               type="button"
               variant="primary"
               loading={createInviteMutation.isPending}
               disabled={!inviteStoreId || isReadOnlyFrozen}
               onClick={() => createInviteMutation.mutate()}
-              className="w-full"
             >
               生成邀请链接
             </Button>
-          </Surface>
+          </div>
 
           {latestInvite ? (
-            <Surface radius="lg" border="outline" tone="subtle" className="space-y-3 p-4">
-              <Text as="div" size="label" weight="medium" tone="default">最新生成的邀请链接与二维码</Text>
-              <div className="flex flex-col items-center gap-3 sm:flex-row">
-                <Surface tone="plain" radius="lg" border="outline" className="size-36 shrink-0 p-1.5">
-                  <img src={latestInvite.qrDataUrl} alt="团队邀请二维码" width={132} height={132} className="h-full w-full" />
-                </Surface>
-                <div className="min-w-0 flex-1 space-y-2">
-                  <Surface as="p" radius="lg" border="outline" className="break-all px-3 py-2"><Text size="label" tone="default" mono>
-                    {latestInvite.fullUrl}
-                  </Text></Surface>
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      type="button"
-                      variant="primary"
-                      size="sm"
-                      onClick={() => void handleCopyInviteLink(latestInvite.fullUrl)}
-                    >
-                      <span className="inline-flex items-center gap-1">
-                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>复制链接</span>
-                      </span>
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => handleDownloadQr(latestInvite.qrDataUrl, latestInvite.invite.storeName)}
-                    >
-                      <span className="inline-flex items-center gap-1">
-                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>下载二维码</span>
-                      </span>
-                    </Button>
-                  </div>
-                </div>
+            <div className="org-invite-row">
+              <div className="org-invite-copy">
+                <strong>邀请链接 · {latestInvite.invite.storeName}</strong>
+                <small className="break-all">{latestInvite.fullUrl}</small>
               </div>
-            </Surface>
+              <div className="org-invite-side">
+                <Surface tone="plain" radius="md" border="outline" className="size-20 shrink-0 p-1">
+                  <img src={latestInvite.qrDataUrl} alt="团队邀请二维码" width={72} height={72} className="h-full w-full" />
+                </Surface>
+                <Button type="button" variant="brand-outline" size="sm" onClick={() => void handleCopyInviteLink(latestInvite.fullUrl)}>
+                  <Copy className="size-3.5" aria-hidden="true" />
+                  复制链接
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => handleDownloadQr(latestInvite.qrDataUrl, latestInvite.invite.storeName)}
+                >
+                  <Download className="size-3.5" aria-hidden="true" />
+                  下载二维码
+                </Button>
+              </div>
+            </div>
           ) : null}
 
           <div className="space-y-2">
@@ -869,42 +581,38 @@ export function TeamSettingsPage() {
             ) : (invitesQuery.data?.items.length ?? 0) === 0 ? (
               <Text as="p" size="label" tone="muted">暂无邀请链接记录</Text>
             ) : (
-              <Surface divided radius="lg" border="outline">
-                {invitesQuery.data?.items.map((inv) => (
-                  <div key={inv.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
-                    <div className="min-w-0 space-y-0.5">
-                      <Text as="div" size="label" weight="medium" tone="default" className="flex items-center gap-2">
-                        <span>{inv.storeName}</span>
-                        <span>·</span>
-                        <span>{inv.roleLabel}</span>
-                        <StatusBadge
-                          tone={inv.status === 'ACTIVE' ? 'green' : inv.status === 'REVOKED' ? 'gray' : 'orange'}
-                        >
-                          {inv.status === 'ACTIVE' ? '生效中' : inv.status === 'REVOKED' ? '已撤销' : '已过期'}
-                        </StatusBadge>
-                      </Text>
-                      <Text as="div" size="label" tone="muted">
-                        有效期至 {formatDateTime(inv.expiresAt)} · 已提交 {inv.requestCount} 人
-                      </Text>
+              <div className="org-invite-list">
+                {invitesQuery.data?.items.map((inv) => {
+                  const statusTone = inv.status === 'ACTIVE' ? 'live' : 'dim';
+                  const statusLabel = inv.status === 'ACTIVE' ? '生效中' : inv.status === 'REVOKED' ? '已撤销' : '已过期';
+                  return (
+                    <div key={inv.id} className="org-invite-row">
+                      <div className="org-invite-copy">
+                        <strong>{inv.storeName} · {inv.roleLabel}</strong>
+                        <small>有效期至 {formatDateTime(inv.expiresAt)} · 已提交 {inv.requestCount} 人</small>
+                      </div>
+                      <div className="org-invite-side">
+                        <StatusMark tone={statusTone}>{statusLabel}</StatusMark>
+                        {inv.status === 'ACTIVE' ? (
+                          <Button
+                            type="button"
+                            variant="danger-outline"
+                            size="sm"
+                            loading={revokeInviteMutation.isPending && revokeInviteMutation.variables?.id === inv.id}
+                            onClick={() => revokeInviteMutation.mutate(inv)}
+                          >
+                            撤销
+                          </Button>
+                        ) : null}
+                      </div>
                     </div>
-                    {inv.status === 'ACTIVE' ? (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        loading={revokeInviteMutation.isPending && revokeInviteMutation.variables?.id === inv.id}
-                        onClick={() => revokeInviteMutation.mutate(inv)}
-                      >
-                        撤销
-                      </Button>
-                    ) : null}
-                  </div>
-                ))}
-              </Surface>
+                  );
+                })}
+              </div>
             )}
           </div>
         </div>
-      </Drawer>
+      </Modal>
 
       {/* 停用成员确认弹窗 */}
       <Modal
@@ -941,7 +649,7 @@ export function TeamSettingsPage() {
           </div>
         }
       >
-        <Text as="p" size="label" tone="muted">停用成员将释放 1 个启用中子账号配额，后续可随时重新启用。</Text>
+        <Text as="p" size="label" tone="muted">停用后该成员无法登录；后续可随时重新启用。</Text>
       </Modal>
 
       {/* 重置密码确认弹窗 */}
@@ -991,7 +699,7 @@ export function TeamSettingsPage() {
         title="确认通过加入申请？"
         description={
           approveTarget
-            ? `通过后将为「${approveTarget.displayName}」正式开通「${USER_ROLE_LABELS[approveRole]}」账号（所属门店：${activeStores.find((s) => s.id === approveStoreId)?.name ?? approveTarget.storeName}），并占用 1 个子账号配额。`
+            ? `通过后将为「${approveTarget.displayName}」正式开通「${USER_ROLE_LABELS[approveRole]}」账号（所属门店：${activeStores.find((s) => s.id === approveStoreId)?.name ?? approveTarget.storeName}）。`
             : undefined
         }
         footer={
@@ -1054,7 +762,7 @@ export function TeamSettingsPage() {
           if (!open && !rejectMutation.isPending) setRejectTarget(null);
         }}
         title="确认拒绝该加入申请？"
-        description={rejectTarget ? `拒绝「${rejectTarget.displayName}」的加入申请后，不会创建账号也不占用配额。` : undefined}
+        description={rejectTarget ? `拒绝「${rejectTarget.displayName}」的加入申请后，不会创建账号。` : undefined}
         footer={
           <div className="flex items-center justify-end gap-2">
             <Button

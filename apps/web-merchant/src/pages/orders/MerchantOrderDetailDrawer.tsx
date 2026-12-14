@@ -13,12 +13,13 @@ import {
   Accordion,
   AlertDialog,
   Button,
-  Drawer,
   InlineCallout,
-  LightTable,
+  Modal,
+  OrderBillHeader,
+  OrderInlineNote,
+  OrderKvRow,
+  OrderStatusDot,
   Skeleton,
-  StatusBadge,
-  Surface,
   Text,
   Textarea,
   toast,
@@ -44,7 +45,7 @@ export interface MerchantOrderDetailDrawerProps {
   readonly onOrderMutated: () => void;
 }
 
-/** 商家端订单详情抽屉（520px）：状态头 + 价格三元组 + Accordion 折叠商品/1:N 支付/退款流水 + 底部操作栏 */
+/** 商家端订单详情居中 Modal：对齐 orders.html detail（非侧滑抽屉） */
 export function MerchantOrderDetailDrawer({
   orderId,
   open,
@@ -66,8 +67,7 @@ export function MerchantOrderDetailDrawer({
     setLoading(true);
     setError(null);
     try {
-      const res = await merchantOrderApi.getOrderDetail(id);
-      setDetail(res);
+      setDetail(await merchantOrderApi.getOrderDetail(id));
     } catch (err) {
       handleMerchantApiError(err, { onFallback: (msg) => setError(msg) });
     } finally {
@@ -76,9 +76,8 @@ export function MerchantOrderDetailDrawer({
   }, []);
 
   useEffect(() => {
-    if (open && orderId) {
-      void loadDetail(orderId);
-    } else if (!open) {
+    if (open && orderId) void loadDetail(orderId);
+    else if (!open) {
       setDetail(null);
       setError(null);
       setCloseReason('');
@@ -92,11 +91,7 @@ export function MerchantOrderDetailDrawer({
       const res = await merchantOrderApi.syncOrderStatus(orderId);
       await loadDetail(orderId);
       onOrderMutated();
-      if (res.throttled) {
-        toast.info('刷新过于频繁，请稍候再试');
-      } else {
-        toast.success('订单状态已刷新');
-      }
+      toast[res.throttled ? 'info' : 'success'](res.throttled ? '刷新过于频繁，请稍候再试' : '订单状态已刷新');
     } catch (err) {
       handleMerchantApiError(err);
     } finally {
@@ -113,13 +108,9 @@ export function MerchantOrderDetailDrawer({
       setCloseReason('');
       await loadDetail(orderId);
       onOrderMutated();
-      if (res.kind === 'already_paid') {
-        toast.success(res.message);
-      } else if (res.kind === 'already_closed') {
-        toast.info(res.message);
-      } else {
-        toast.success('订单已取消');
-      }
+      if (res.kind === 'already_paid') toast.success(res.message);
+      else if (res.kind === 'already_closed') toast.info(res.message);
+      else toast.success('订单已取消');
     } catch (err) {
       handleMerchantApiError(err);
     } finally {
@@ -127,24 +118,30 @@ export function MerchantOrderDetailDrawer({
     }
   }
 
-  function handleCopyOrderId(id: string) {
-    void navigator.clipboard?.writeText(id);
-    toast.success('订单号已复制');
-  }
-
   const order = detail?.order;
   const isUnpaid = order?.paymentStatus === 'UNPAID';
   const isExpired = order ? Date.now() >= new Date(order.expiresAt).getTime() : false;
   const canPay = Boolean(order && isUnpaid && !isExpired && canManageBilling && !isRiskFrozen);
   const canClose = Boolean(order && isUnpaid && canManageBilling && !isRiskFrozen);
+  const paid = order ? !['CLOSED', 'UNPAID'].includes(order.paymentStatus) : false;
+  const payMeta = order ? ORDER_PAYMENT_STATUS_META[order.paymentStatus] : null;
+  const fulMeta = order
+    ? getFulfillmentStatusMeta(order.paymentStatus, order.fulfillmentStatus)
+    : null;
+  const fulfillmentNote =
+    order?.paymentStatus === 'PAID' && order.fulfillmentStatus === 'FAILED'
+      ? '款项已收到，权益发放失败，请联系支持。无需重复付款。'
+      : order?.paymentStatus === 'PAID' && order.fulfillmentStatus === 'PENDING'
+        ? '款项已收到，正在发放权益，请稍后刷新。无需重复付款。'
+        : null;
 
   return (
     <>
-      <Drawer
+      <Modal
         open={open}
         onOpenChange={onOpenChange}
+        size="md"
         title="订单详情"
-        description={order ? order.subject : '查看订单价格明细、支付尝试流水与退款记录'}
         footer={
           order ? (
             <>
@@ -190,219 +187,135 @@ export function MerchantOrderDetailDrawer({
               ) : null}
             </div>
           </InlineCallout>
-        ) : order ? (
-          <div className="flex flex-col gap-5">
+        ) : order && payMeta && fulMeta ? (
+          <div className="flex flex-col gap-1">
             {isRiskFrozen ? (
               <InlineCallout tone="error">
                 当前企业账号已冻结，暂不可发起支付或取消订单，请联系平台客服处理。
               </InlineCallout>
             ) : null}
 
-            <div className="flex flex-col gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <StatusBadge tone={ORDER_PAYMENT_STATUS_META[order.paymentStatus].tone}>
-                  {ORDER_PAYMENT_STATUS_META[order.paymentStatus].label}
-                </StatusBadge>
-                <StatusBadge
-                  tone={getFulfillmentStatusMeta(order.paymentStatus, order.fulfillmentStatus).tone}
-                >
-                  {getFulfillmentStatusMeta(order.paymentStatus, order.fulfillmentStatus).label}
-                </StatusBadge>
-                {isUnpaid && isExpired ? <StatusBadge tone="gray">已超时</StatusBadge> : null}
-              </div>
-              <div className="flex items-center gap-2">
-                <Text size="label" tone="muted" mono>
-                  订单号：{order.id}
-                </Text>
-                <Button
-                  size="sm"
-                  variant="text"
-                  aria-label="复制订单号"
-                  onClick={() => handleCopyOrderId(order.id)}
-                >
-                  <Copy className="size-3.5" aria-hidden="true" />
-                </Button>
-              </div>
-              {order.closeReason ? (
-                <Text size="label" tone="muted">
-                  关闭原因：{order.closeReason}
-                </Text>
-              ) : null}
-            </div>
+            <OrderBillHeader
+              title={`${order.subject}${order.bizType ? ` · ${order.bizType}` : ''}`}
+              payment={<OrderStatusDot label={payMeta.label} tone={payMeta.tone} />}
+              fulfillment={<OrderStatusDot label={fulMeta.label} tone={fulMeta.tone} />}
+            />
 
-            <Surface tone="subtle" radius="md" border="hairline" className="grid grid-cols-2 gap-3 p-4">
-              <div>
-                <Text size="label" tone="muted">订单原价</Text>
-                <Text as="p" size="body" weight="medium" mono>
-                  {formatMicrosCurrency(order.originalAmountMicros)}
-                </Text>
-              </div>
-              <div>
-                <Text size="label" tone="muted">优惠抵扣</Text>
-                <Text as="p" size="body" weight="medium" mono>
-                  -{formatMicrosCurrency(order.discountAmountMicros)}
-                </Text>
-              </div>
-              <div>
-                <Text size="label" tone="muted">应付金额</Text>
-                <Text as="p" size="section" weight="semibold" mono>
-                  {formatMicrosCurrency(order.payableAmountMicros)}
-                </Text>
-              </div>
-              <div>
-                <Text size="label" tone="muted">已退金额</Text>
-                <Text as="p" size="body" weight="medium" mono>
-                  {formatMicrosCurrency(order.refundedAmountMicros)}
-                </Text>
-              </div>
-            </Surface>
+            {fulfillmentNote ? <OrderInlineNote>{fulfillmentNote}</OrderInlineNote> : null}
 
-            <div className="grid grid-cols-2 gap-2">
-              <Text size="label" tone="muted">
-                创建时间：<Text as="span" size="label" mono>{formatDateTime(order.createdAt)}</Text>
-              </Text>
-              <Text size="label" tone="muted">
-                支付截止：<Text as="span" size="label" mono>{formatDateTime(order.expiresAt)}</Text>
-              </Text>
-              <Text size="label" tone="muted">
-                支付时间：<Text as="span" size="label" mono>{formatDateTime(order.paidAt)}</Text>
-              </Text>
-              <Text size="label" tone="muted">
-                业务类型：<Text as="span" size="label">{order.bizDomain} / {order.bizType}</Text>
-              </Text>
-            </div>
+            <OrderKvRow
+              label="订单号"
+              value={
+                <span className="inline-flex items-center gap-2">
+                  <Text as="span" size="body" mono>{order.id}</Text>
+                  <Button
+                    size="sm"
+                    variant="link"
+                    aria-label="复制订单号"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(order.id);
+                      toast.success('订单号已复制');
+                    }}
+                  >
+                    <Copy className="size-3.5" aria-hidden="true" />
+                    复制
+                  </Button>
+                </span>
+              }
+            />
+            <OrderKvRow label="创建时间" value={formatDateTime(order.createdAt)} />
+            <OrderKvRow
+              label={paid ? '支付时间' : '支付截止'}
+              value={formatDateTime(paid ? order.paidAt : order.expiresAt)}
+            />
+            {order.closeReason ? <OrderKvRow label="关闭原因" value={order.closeReason} /> : null}
 
             <Accordion
               type="multiple"
-              defaultValue={['items', 'transactions']}
+              defaultValue={['items']}
               items={[
                 {
                   value: 'items',
-                  title: '商品明细快照',
-                  meta: `${order.itemsSnapshot.length} 项`,
-                  content:
-                    order.itemsSnapshot.length === 0 ? (
-                      <Text size="label" tone="muted">无商品明细快照</Text>
-                    ) : (
-                      <LightTable label="商品明细快照">
-                        <thead>
-                          <tr>
-                            <th>商品名称</th>
-                            <th>数量</th>
-                            <th>小计</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {order.itemsSnapshot.map((item) => (
-                            <tr key={item.skuCode}>
-                              <td>{item.name}</td>
-                              <td><Text size="label" mono>{item.quantity}</Text></td>
-                              <td><Text size="label" mono>{formatMicrosCurrency(item.subtotalMicros)}</Text></td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </LightTable>
-                    ),
+                  title: '商品明细',
+                  content: (
+                    <>
+                      <OrderKvRow label="业务类型" value={`${order.bizDomain} / ${order.bizType}`} />
+                      <OrderKvRow label="原价" value={formatMicrosCurrency(order.originalAmountMicros)} />
+                      <OrderKvRow
+                        label="优惠抵扣"
+                        value={
+                          order.discountAmountMicros > 0
+                            ? `−${formatMicrosCurrency(order.discountAmountMicros)}`
+                            : formatMicrosCurrency(0)
+                        }
+                      />
+                      <OrderKvRow label="应付金额" value={formatMicrosCurrency(order.payableAmountMicros)} />
+                    </>
+                  ),
                 },
                 {
                   value: 'transactions',
-                  title: '支付尝试流水',
-                  meta: `${detail.transactions.length} 条`,
+                  title: `支付尝试 · ${detail?.transactions.length ?? 0}`,
                   content:
-                    detail.transactions.length === 0 ? (
-                      <Text size="label" tone="muted">暂无支付尝试记录</Text>
+                    !detail || detail.transactions.length === 0 ? (
+                      <Text size="label" tone="muted">暂无支付记录</Text>
                     ) : (
-                      <LightTable label="支付尝试流水">
-                        <thead>
-                          <tr>
-                            <th>渠道 / 单号</th>
-                            <th>金额</th>
-                            <th>状态</th>
-                            <th>时间</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {detail.transactions.map((tx) => (
-                            <tr key={tx.id}>
-                              <td>
-                                <div className="flex flex-col">
-                                  <Text size="label" weight="medium">{PAYMENT_CHANNEL_LABELS[tx.channelCode]}</Text>
-                                  <Text size="label" tone="subtle" mono>{tx.outTradeNo}</Text>
-                                </div>
-                              </td>
-                              <td><Text size="label" mono>{formatMicrosCurrency(tx.amountMicros)}</Text></td>
-                              <td>
-                                <StatusBadge tone={PAYMENT_TX_STATUS_META[tx.status].tone}>
-                                  {PAYMENT_TX_STATUS_META[tx.status].label}
-                                </StatusBadge>
-                              </td>
-                              <td>
-                                <Text size="label" mono>
-                                  {formatDateTime(tx.paidAt ?? tx.closedAt ?? tx.createdAt)}
-                                </Text>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </LightTable>
+                      detail.transactions.map((tx) => (
+                        <div key={tx.id} className="py-2">
+                          <OrderKvRow
+                            label={`${PAYMENT_CHANNEL_LABELS[tx.channelCode]} · ${PAYMENT_TX_STATUS_META[tx.status].label}`}
+                            value={formatMicrosCurrency(tx.amountMicros)}
+                          />
+                          <OrderKvRow label="渠道单号" value={tx.outTradeNo} />
+                          <OrderKvRow
+                            label="付款时间"
+                            value={formatDateTime(tx.paidAt ?? tx.closedAt ?? tx.createdAt)}
+                          />
+                        </div>
+                      ))
                     ),
                 },
                 {
                   value: 'refunds',
-                  title: '退款记录',
-                  meta: `${detail.refunds.length} 条`,
+                  title: `退款记录 · ${detail?.refunds.length ?? 0}`,
                   content:
-                    detail.refunds.length === 0 ? (
+                    !detail || detail.refunds.length === 0 ? (
                       <Text size="label" tone="muted">暂无退款记录</Text>
                     ) : (
-                      <LightTable label="退款记录">
-                        <thead>
-                          <tr>
-                            <th>退款单号</th>
-                            <th>金额</th>
-                            <th>状态</th>
-                            <th>原因</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {detail.refunds.map((rfd) => (
-                            <tr key={rfd.id}>
-                              <td><Text size="label" mono>{rfd.outRefundNo}</Text></td>
-                              <td><Text size="label" mono>{formatMicrosCurrency(rfd.amountMicros)}</Text></td>
-                              <td>
-                                <StatusBadge tone={REFUND_ORDER_STATUS_META[rfd.status].tone}>
-                                  {REFUND_ORDER_STATUS_META[rfd.status].label}
-                                </StatusBadge>
-                              </td>
-                              <td><Text size="label">{rfd.reason}</Text></td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </LightTable>
+                      detail.refunds.map((rfd) => (
+                        <div key={rfd.id} className="py-2">
+                          <OrderKvRow
+                            label={`已退款 · ${REFUND_ORDER_STATUS_META[rfd.status].label}`}
+                            value={formatMicrosCurrency(rfd.amountMicros)}
+                          />
+                          <OrderKvRow label="退款单号" value={rfd.outRefundNo} />
+                          <OrderKvRow label="退款原因" value={rfd.reason || '—'} />
+                        </div>
+                      ))
                     ),
                 },
               ]}
             />
           </div>
         ) : null}
-      </Drawer>
+      </Modal>
 
       <AlertDialog
         open={closeDialogOpen}
         onOpenChange={setCloseDialogOpen}
         tone="danger"
         title="确认取消该订单？"
-        description="取消后订单将关闭且不可继续支付；如您已完成付款，系统将自动核验并保留付款记录。"
-        confirmLabel="确认取消订单"
+        description="取消后订单将关闭，无法继续支付。如已付款，系统会自动核验并保留付款记录。"
+        confirmLabel="确认取消"
         loading={closing}
         onConfirm={() => void handleConfirmClose()}
       >
         <div className="mt-3">
           <Textarea
-            aria-label="取消原因（选填）"
-            placeholder="选填取消原因（最多 200 字）"
+            aria-label="取消原因"
+            placeholder="取消原因（选填）"
             maxLength={200}
-            rows={2}
+            rows={3}
             value={closeReason}
             onChange={(e) => setCloseReason(e.target.value)}
           />

@@ -1,3 +1,4 @@
+import { optionalAssetIcon } from '@lingshu/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { parseCurlCommand, parseOpenApiSpec } from '@lingshu/capability-hub';
@@ -43,7 +44,7 @@ const CreateMerchantConnectorSchema = z.object({
   slug: ConnectorSlugSchema,
   name: z.string().trim().min(1).max(80),
   description: z.string().trim().max(300).optional(),
-  icon: z.string().trim().max(256).nullable().optional(),
+  icon: optionalAssetIcon(256),
   category: z.string().trim().max(40).optional(),
   transportType: ConnectorTransportTypeSchema,
   endpointConfig: z.record(z.unknown()).default({}),
@@ -58,7 +59,7 @@ const CreateMerchantConnectorSchema = z.object({
 const UpdateMerchantConnectorSchema = z.object({
   name: z.string().trim().min(1).max(80).optional(),
   description: z.string().trim().max(300).optional(),
-  icon: z.string().trim().max(256).nullable().optional(),
+  icon: optionalAssetIcon(256),
   category: z.string().trim().max(40).optional(),
   endpointConfig: z.record(z.unknown()).optional(),
   authScope: ConnectorAuthScopeSchema.optional(),

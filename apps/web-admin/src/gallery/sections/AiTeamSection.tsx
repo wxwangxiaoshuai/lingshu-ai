@@ -1,13 +1,25 @@
+import { CollaborationSpecimen } from './CollaborationSpecimen';
 import type { A2UIV1Message, SurfaceId } from '@lingshu/shared';
 import {
   A2UISurfaceRenderer,
+  AssetIcon,
+  AssetIconPicker,
+  TopBanner,
   AgentCollabStage,
   AgentConversationCanvas,
   AgentMechaAvatar,
+  AgentTeamBoard,
+  AgentTeamCard,
   AudioRecorderBar,
   Button,
-  StepRail,
+  ConnectorAccessHero,
+  ConnectorAuthBridge,
+  ApprovalQueue,
+  LibraryBoard,
+  LibraryEntry,
+  ReachCapabilityBoard,
   SegmentedControl,
+  StepRail,
   Surface,
   Text,
   WorkbenchAssistantTurn,
@@ -18,6 +30,7 @@ import {
   type AgentMechaRole,
   type LiquidActionHostAdapter,
 } from '@lingshu/ui';
+import { Plug } from 'lucide-react';
 import { useState } from 'react';
 import { Section, Specimen } from '../Section';
 
@@ -116,6 +129,8 @@ const STANDALONE_ADAPTER: LiquidActionHostAdapter = {
 
 /** 数字员工机甲体系与跨 Agent 原生对话视图样张 */
 export function AiTeamSection() {
+  const [assetIcon, setAssetIcon] = useState('document');
+  const [reading, setReading] = useState(false);
   const [canvasMode, setCanvasMode] = useState<'empty' | 'active' | 'readonly'>('active');
 
   return (
@@ -141,6 +156,72 @@ export function AiTeamSection() {
           onPrimaryAction={() => toast.info('演示模式：进入工作台与总管家对话')}
           steps={DEMO_COLLAB_STEPS}
         />
+      </Specimen>
+
+      <CollaborationSpecimen />
+      <Specimen label="资产图标与账户提示" className="grid grid-cols-1 gap-4">
+        <AssetIconPicker value={assetIcon} fallback="document" onChange={setAssetIcon} onBusy={setReading} />
+        {reading && <Text>正在读取图片…</Text>}
+        <TopBanner appearance="credit" tone="warn" message="算力积分不足，充值后可继续对话"
+          action={<Button variant="link" size="sm" onClick={() => toast.info('演示：订阅与账本')}>去充值</Button>} />
+        <TopBanner appearance="frozen" tone="error" message="当前企业账号已被冻结，仅支持只读查看，请联系平台客服处理。" />
+      </Specimen>
+      <Specimen label="AgentTeamCard / LibraryEntry（团队卡与技能、连接器紧凑目录）" className="grid grid-cols-1 gap-4">
+        <AgentTeamBoard subtitle="已包含在当前套餐">
+          <AgentTeamCard
+            roleCode="acquisition"
+            name="获客官"
+            description="策划推广内容，触达潜在客户"
+            availability="ready"
+            onWork={() => toast.info('演示：进入工作台')}
+          />
+          <AgentTeamCard
+            roleCode="legal"
+            name="AI 法务官"
+            description="审查合同与推广文案中的合规风险"
+            availability="metered"
+            onWork={() => toast.info('演示：进入工作台')}
+          />
+        </AgentTeamBoard>
+        <LibraryBoard
+          filterLabel="目录筛选演示"
+          filter="all"
+          onFilter={() => undefined}
+          filters={[{ value: 'all', label: '全部', count: 2 }]}
+          keyword=""
+          onKeyword={() => undefined}
+          searchPlaceholder="搜索技能名称或场景…"
+          searchLabel="搜索技能"
+          sectionTitle="技能库"
+          emptyTitle="没有匹配的技能"
+          emptyDescription="请更换关键词或筛选范围。"
+        >
+          <LibraryEntry
+            variant="skill"
+            hue="blue"
+            icon={<AssetIcon value={assetIcon} fallback="document" />}
+            title="到店活动文案"
+            origin="平台官方"
+            description="输入活动时间和到店礼，生成一篇带预约引导的推广文案。"
+            memo="无需连接器"
+            actions={[{ key: 'use', label: '在对话中使用', kind: 'use', onClick: () => toast.info('演示：进入对话') }]}
+          />
+          <LibraryEntry
+            variant="connector"
+            hue="turquoise"
+            icon={<Plug aria-hidden="true" />}
+            title="共享资料库"
+            origin="官方内置"
+            description="查找产品手册、完工照片和活动素材。"
+            memo="已连接"
+            memoTone="good"
+            actions={[{ key: 'manage', label: '管理', kind: 'manage', onClick: () => toast.info('演示：打开详情') }]}
+          />
+        </LibraryBoard>
+        <ConnectorAccessHero hue="blue" title="官方内置 · 已连接" description="查询客户档案、咨询记录和跟进进度。" />
+        <ConnectorAuthBridge layout="card" title="授权已完成" description="授权凭证已保存，你可以返回工作台继续任务。">
+          <Button type="button" variant="primary" onClick={() => toast.info('演示：返回工作台')}>返回工作台</Button>
+        </ConnectorAuthBridge>
       </Specimen>
 
       <Specimen label="AgentConversationCanvas（无会话栏独立 Agent + 真实 A2UISurfaceRenderer）" className="grid gap-3">
@@ -193,6 +274,37 @@ export function AiTeamSection() {
             }
           />
         </div>
+      </Specimen>
+
+      <Specimen label="ApprovalQueue · ReachCapabilityBoard（空列表无表头 / 已认证禁用）" className="grid gap-4">
+        <ApprovalQueue
+          label="审批队列演示"
+          headers={['审批事项', '数字员工', '等级 / 积分', '剩余有效期', '操作']}
+          blank="当前没有待审批事项"
+        />
+        <ReachCapabilityBoard
+          certified
+          items={[
+            {
+              id: 'outbound',
+              kind: 'outbound',
+              roleCode: 'voice_outbound',
+              title: 'AI 外呼任务',
+              description: '批量回访潜在客户，根据通话内容整理意向标签。',
+              action: '开通 AI 外呼',
+              onEnable: () => toast.info('演示：核验企业认证'),
+            },
+            {
+              id: 'live',
+              kind: 'live',
+              roleCode: 'live_host',
+              title: 'AI 直播助播',
+              description: '协助讲解商品，回答直播间的常见问题。',
+              action: '开通直播助播',
+              onEnable: () => toast.info('演示：核验企业认证'),
+            },
+          ]}
+        />
       </Specimen>
 
       <Specimen label="AudioRecorderBar（正常 / 警戒 / 上传）· StepRail 多附件展开" className="grid gap-4">

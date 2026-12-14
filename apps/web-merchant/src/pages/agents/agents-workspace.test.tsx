@@ -113,6 +113,8 @@ describe('AgentsWorkspacePage (T4)', () => {
     await waitFor(() => {
       expect(screen.getByText('周末促销复盘')).toBeTruthy();
     });
+    fireEvent.click(screen.getByText('紧凑清单'));
+    expect(screen.getByText('周末促销复盘').closest('[data-layout]')?.getAttribute('data-layout')).toBe('rows');
     // 执行专员不可见「新建技能」「编辑」「删除」
     expect(screen.queryByRole('button', { name: '新建技能' })).toBeNull();
     expect(screen.queryByRole('button', { name: '编辑' })).toBeNull();
@@ -125,16 +127,55 @@ describe('AgentsWorkspacePage (T4)', () => {
     await waitFor(() => {
       expect(screen.getByText('个人日程助手')).toBeTruthy();
     });
+    expect(screen.getByText('个人日程助手').closest('[data-layout]')?.getAttribute('data-layout')).toBe('cards');
+    fireEvent.click(screen.getByText('紧凑清单'));
+    expect(screen.getByText('个人日程助手').closest('[data-layout]')?.getAttribute('data-layout')).toBe('rows');
     const headings = screen.getAllByRole('heading', { level: 3 }).map((el) => el.textContent);
     expect(headings.indexOf('官方客户管理')).toBeLessThan(headings.indexOf('个人日程助手'));
 
-    // 打开官方连接器抽屉：专员不应触发 listAudits 请求
-    const manageBtns = screen.getAllByRole('button', { name: '管理' });
-    fireEvent.click(manageBtns[0]!);
+    // 打开官方连接器抽屉：专员以只读「查看」进入，且不应触发 listAudits 请求
+    const viewBtn = screen.getByRole('button', { name: '查看' });
+    fireEvent.click(viewBtn);
     await waitFor(() => {
       expect(screen.getByText(/由老板或店长统一管理/)).toBeTruthy();
     });
     expect(auditsSpy).not.toHaveBeenCalled();
+  });
+
+  it('hides connect button for unconfigured PLATFORM_SHARED connectors to prevent 403 redirect', async () => {
+    mockRole = 'tenant_owner';
+    setupMocks();
+    vi.spyOn(merchantCapabilityApi, 'listConnectors').mockResolvedValue({
+      items: [
+        {
+          ...MOCK_CONNECTORS[0]!,
+          id: 'conn_platform_shared_unconfigured' as ConnectorId,
+          slug: 'platform_oauth',
+          name: '平台托管企查',
+          authScope: 'PLATFORM_SHARED',
+          authType: 'OAUTH_2_1',
+          credentialStatus: 'UNCONFIGURED',
+          credentialMaskedHint: null,
+        },
+      ],
+    });
+    const oauthSpy = vi.spyOn(merchantCapabilityApi, 'authorizeOAuth');
+
+    const { unmount } = render(
+      <MemoryRouter initialEntries={['/agents?tab=connectors']}>
+        <Routes>
+          <Route path="/agents" element={<AgentsWorkspacePage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('平台托管企查')).toBeTruthy();
+    });
+    expect(screen.getByText('平台配置中')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '一键连接' })).toBeNull();
+    expect(oauthSpy).not.toHaveBeenCalled();
+    unmount();
   });
 
   it('requires successful connectivity check and enables the same tested draft', async () => {
@@ -188,6 +229,7 @@ describe('AgentsWorkspacePage (T4)', () => {
     });
 
     fireEvent.click(screen.getByRole('button', { name: '下一步：范围与认证' }));
+    fireEvent.click(screen.getByTitle('门店'));
     fireEvent.change(screen.getByLabelText(/连接器名称/), { target: { value: '自建订单系统' } });
     fireEvent.click(screen.getByRole('button', { name: '下一步：连通测试' }));
     const enable = screen.getByRole<HTMLButtonElement>('button', { name: '完成并启用' });
@@ -206,6 +248,7 @@ describe('AgentsWorkspacePage (T4)', () => {
       expect(createSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           name: '自建订单系统',
+          icon: 'store',
           slug: expect.stringMatching(/^custom_[a-z0-9]+$/),
           skipDiscovery: true,
           initialStatus: 'DISABLED',

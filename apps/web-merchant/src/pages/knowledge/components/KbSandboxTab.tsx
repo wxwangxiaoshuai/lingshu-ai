@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { Image as ImageIcon, Search, Sparkles } from 'lucide-react';
+import { Play, Search, Sparkles } from 'lucide-react';
 import type {
   KbChunkAssetId,
   KbId,
@@ -11,19 +11,16 @@ import type {
 } from '@lingshu/shared';
 import { KB_SCOPE_LABELS } from '@lingshu/shared/kb-labels';
 import {
-  Accordion,
   Button,
-  Card,
   EmptyState,
   FormField,
   InlineCallout,
   Modal,
+  RangeSlider,
   SelectInput,
   SplitCompareLayout,
   StatusBadge,
-  Surface,
   Switch,
-  Tag,
   Text,
   Textarea,
   TextInput,
@@ -32,33 +29,29 @@ import {
 import type { StoreSummary } from '../../../session/merchant-session';
 import { merchantKbApi, type MerchantKbDto } from '../../../api/kb-api';
 import { canWriteKb, isBillingBlockError, type KbRoleContext } from '../kb-permissions';
-import {
-  buildHumanMatchReasons,
-  buildNaturalAttribution,
-  mapMatchLevel,
-  resolveSandboxEditAction,
-} from '../kb-sandbox-helpers';
 import { useKbAssetPreview } from '../use-kb-asset-preview';
+import { KbSandboxHitCard } from './KbSandboxHitCard';
 
 interface KbSandboxTabProps {
   readonly roleCtx: KbRoleContext;
   readonly stores: readonly StoreSummary[];
+  readonly initialKb?: MerchantKbDto | null;
   readonly allKbs: readonly MerchantKbDto[];
   readonly initialQuery?: string;
   readonly onClearInitialQuery?: () => void;
   readonly onJumpToQaEdit: (kbId: KbId) => void;
 }
 
-/** 商家端 Tab 3：带图溯源召回测试沙箱（定性匹配度、人话依据、P1-5 权限与 QA 分流编辑） */
+/** 商家端 Tab 3：带图溯源召回测试沙箱（RangeSlider 相关度滑块 + 原文青绿高亮 + 原位微调/转问答） */
 export function KbSandboxTab(props: KbSandboxTabProps) {
   const navigate = useNavigate();
   const { urls, ensureAssetUrl } = useKbAssetPreview();
   const [query, setQuery] = useState(props.initialQuery ?? '');
-  const [selectedKbId, setSelectedKbId] = useState<string>('ALL');
-  const [selectedStoreId, setSelectedStoreId] = useState<string>(props.roleCtx.currentStoreId ?? 'NONE');
+  const [selectedKbId, setSelectedKbId] = useState<string>(props.initialKb?.id ?? 'ALL');
+  const [selectedStoreId, setSelectedStoreId] = useState<string>(props.initialKb?.storeId ?? props.roleCtx.currentStoreId ?? 'NONE');
   const [includePlatform, setIncludePlatform] = useState(true);
   const [topK, setTopK] = useState('5');
-  const [scoreThreshold, setScoreThreshold] = useState('0.25');
+  const [scoreThreshold, setScoreThreshold] = useState(0.25);
   const [enableRerank, setEnableRerank] = useState(true);
   const [searching, setSearching] = useState(false);
   const [result, setResult] = useState<KbSearchOutputDto | null>(null);
@@ -73,7 +66,6 @@ export function KbSandboxTab(props: KbSandboxTabProps) {
   const [convertQuestion, setConvertQuestion] = useState('');
   const [convertAnswer, setConvertAnswer] = useState('');
   const [converting, setConverting] = useState(false);
-
   const [lightbox, setLightbox] = useState<{ readonly url: string; readonly caption: string } | null>(null);
 
   useEffect(() => {
@@ -83,12 +75,7 @@ export function KbSandboxTab(props: KbSandboxTabProps) {
     }
   }, [props.initialQuery, props.onClearInitialQuery]);
 
-  const kbMap = useMemo(() => {
-    const map = new Map<string, MerchantKbDto>();
-    for (const kb of props.allKbs) map.set(kb.id, kb);
-    return map;
-  }, [props.allKbs]);
-
+  const kbMap = useMemo(() => new Map<string, MerchantKbDto>(props.allKbs.map((kb) => [kb.id, kb])), [props.allKbs]);
   const writableKbs = useMemo(
     () => props.allKbs.filter((kb) => kb.status === 'ACTIVE' && canWriteKb(props.roleCtx, kb)),
     [props.allKbs, props.roleCtx],
@@ -96,17 +83,15 @@ export function KbSandboxTab(props: KbSandboxTabProps) {
 
   const runSearch = async () => {
     const trimmed = query.trim();
+    if (searching) return;
     if (!trimmed) {
       toast.error('请输入要测试的客户提问');
       return;
     }
+    setResult(null);
     setSearching(true);
     setBillingBlocked(false);
     try {
-      const parsedThreshold = Number(scoreThreshold);
-      const clampedThreshold = Number.isFinite(parsedThreshold)
-        ? Math.min(1, Math.max(0, parsedThreshold))
-        : 0.25;
       const output = await merchantKbApi.searchSandbox({
         query: trimmed,
         kbIds: selectedKbId !== 'ALL' ? [selectedKbId as KbId] : undefined,
@@ -116,24 +101,20 @@ export function KbSandboxTab(props: KbSandboxTabProps) {
             : selectedStoreId !== 'NONE'
               ? (selectedStoreId as StoreId)
               : undefined,
-        includePlatformShared: includePlatform,
+        includePlatformShared:
+          selectedKbId === 'ALL' ? includePlatform : kbMap.get(selectedKbId)?.scope === 'PLATFORM_SHARED',
         topK: Number(topK) || 5,
-        scoreThreshold: clampedThreshold,
+        scoreThreshold,
         enableRerank,
         callerSource: 'sandbox',
       });
       setResult(output);
       for (const hit of output.hits) {
-        for (const att of hit.attachments) {
-          void ensureAssetUrl(att.assetId);
-        }
+        for (const att of hit.attachments) void ensureAssetUrl(att.assetId);
       }
     } catch (err) {
-      if (isBillingBlockError(err)) {
-        setBillingBlocked(true);
-      } else {
-        toast.error(err instanceof Error ? err.message : '召回测试失败，请稍后重试');
-      }
+      if (isBillingBlockError(err)) setBillingBlocked(true);
+      else toast.error(err instanceof Error ? err.message : '召回测试失败，请稍后重试');
     } finally {
       setSearching(false);
     }
@@ -164,14 +145,7 @@ export function KbSandboxTab(props: KbSandboxTabProps) {
     try {
       await merchantKbApi.submitQaBatch(convertKbId as KbId, {
         sourceChannel: 'manual_upload',
-        items: [
-          {
-            question: convertQuestion.trim(),
-            similarQuestions: [],
-            answer: convertAnswer.trim(),
-            attachmentFileIds: [],
-          },
-        ],
+        items: [{ question: convertQuestion.trim(), similarQuestions: [], answer: convertAnswer.trim(), attachmentFileIds: [] }],
       });
       toast.success('已转为标准 Q&A 并提交入库');
       setConvertHit(null);
@@ -193,9 +167,10 @@ export function KbSandboxTab(props: KbSandboxTabProps) {
 
   const kbOptions = [
     { value: 'ALL', label: '全部可用知识库' },
-    ...props.allKbs.map((kb) => ({ value: kb.id, label: `${kb.name}（${KB_SCOPE_LABELS[kb.scope]}）` })),
+    ...props.allKbs
+      .filter((kb) => kb.status !== 'ARCHIVED')
+      .map((kb) => ({ value: kb.id, label: `${kb.name}（${KB_SCOPE_LABELS[kb.scope]}）` })),
   ];
-
   const storeOptions = [
     { value: 'NONE', label: '不指定门店' },
     ...props.stores.map((s) => ({ value: s.id, label: s.name })),
@@ -209,38 +184,46 @@ export function KbSandboxTab(props: KbSandboxTabProps) {
             {...control}
             rows={4}
             value={query}
-            placeholder="输入客户可能会问的问题，例如：热玛吉单次多少钱？周末营业吗？"
+            placeholder="输入客户可能会问的问题，例如：周末可以预约到店看样板间吗？"
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
-                void runSearch();
-              }
+              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) void runSearch();
             }}
           />
         )}
       </FormField>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <FormField label="限定知识库">
+      <div className="space-y-3">
+        <FormField label="检索范围">
           {(control) => (
             <SelectInput
               id={control.id}
               aria-label="限定检索知识库"
               value={selectedKbId}
               options={kbOptions}
-              onValueChange={setSelectedKbId}
+              onValueChange={(id) => {
+                setSelectedKbId(id);
+                const store = kbMap.get(id)?.storeId;
+                if (store) setSelectedStoreId(store);
+                setResult(null);
+              }}
             />
           )}
         </FormField>
         {props.roleCtx.role === 'tenant_owner' && props.stores.length > 1 ? (
-          <FormField label="模拟门店">
+          <FormField label="咨询门店">
             {(control) => (
               <SelectInput
                 id={control.id}
                 aria-label="模拟咨询门店"
                 value={selectedStoreId}
                 options={storeOptions}
-                onValueChange={setSelectedStoreId}
+                onValueChange={(id) => {
+                  setSelectedStoreId(id);
+                  const store = kbMap.get(selectedKbId)?.storeId;
+                  if (store && store !== id) setSelectedKbId('ALL');
+                  setResult(null);
+                }}
               />
             )}
           </FormField>
@@ -262,15 +245,14 @@ export function KbSandboxTab(props: KbSandboxTabProps) {
         </FormField>
         <FormField label="最低相关度">
           {(control) => (
-            <TextInput
-              {...control}
-              type="number"
+            <RangeSlider
+              id={control.id}
+              ariaLabel="最低相关度"
               min={0}
               max={1}
               step={0.05}
-              aria-label="最低相关度阈值"
               value={scoreThreshold}
-              onChange={(e) => setScoreThreshold(e.target.value)}
+              onValueChange={setScoreThreshold}
             />
           )}
         </FormField>
@@ -278,25 +260,15 @@ export function KbSandboxTab(props: KbSandboxTabProps) {
 
       <div className="flex flex-wrap items-center gap-4">
         <div className="flex items-center gap-2">
-          <Switch
-            checked={enableRerank}
-            onCheckedChange={setEnableRerank}
-            aria-label="启用结果智能重排"
-          />
-          <Text size="label" tone="muted">
-            智能重排
-          </Text>
+          <Switch checked={enableRerank} onCheckedChange={setEnableRerank} aria-label="启用结果智能重排" />
+          <Text size="label" tone="muted">智能重排</Text>
         </div>
-        <div className="flex items-center gap-2">
-          <Switch
-            checked={includePlatform}
-            onCheckedChange={setIncludePlatform}
-            aria-label="包含已挂载平台行业库"
-          />
-          <Text size="label" tone="muted">
-            包含已挂载平台库
-          </Text>
-        </div>
+        {selectedKbId === 'ALL' ? (
+          <div className="flex items-center gap-2">
+            <Switch checked={includePlatform} onCheckedChange={setIncludePlatform} aria-label="包含已挂载平台行业库" />
+            <Text size="label" tone="muted">包含已挂载平台库</Text>
+          </div>
+        ) : null}
       </div>
 
       {billingBlocked ? (
@@ -310,12 +282,10 @@ export function KbSandboxTab(props: KbSandboxTabProps) {
         </InlineCallout>
       ) : null}
 
-      <div className="flex justify-end">
-        <Button type="button" variant="primary" loading={searching} onClick={() => void runSearch()}>
-          <Search className="size-4" aria-hidden="true" />
-          开始测试
-        </Button>
-      </div>
+      <Button type="button" variant="primary" size="sm" loading={searching} onClick={() => void runSearch()}>
+        <Play className="size-3.5" aria-hidden="true" />
+        开始测试
+      </Button>
     </div>
   );
 
@@ -328,144 +298,34 @@ export function KbSandboxTab(props: KbSandboxTabProps) {
   ) : result.hits.length === 0 ? (
     <EmptyState
       title="未命中相关知识片段"
-      description="当前知识库暂未覆盖该问题，建议补充对应文档、降低最低相关度或新增标准 Q&A。"
+      description="当前知识库暂未覆盖该问题，建议调整检索范围、降低最低相关度或新增标准问答。"
     />
   ) : (
-    <div className="space-y-3">
+    <div>
       {result.hits.map((hit, idx) => {
-        const match = mapMatchLevel(hit.score);
-        const reasons = buildHumanMatchReasons(hit);
         const kb = kbMap.get(hit.kbId);
-        const writable = kb ? canWriteKb(props.roleCtx, kb) : false;
-        const editAction = resolveSandboxEditAction(hit, writable);
-
         return (
-          <Card key={`${hit.parentChunkId}-${idx}`} padding="sm" className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <StatusBadge tone={match.tone}>{match.label}</StatusBadge>
-                <Text size="body" weight="semibold">
-                  {hit.documentTitle}
-                </Text>
-                <Tag tone="gray">{kb?.name ?? KB_SCOPE_LABELS[hit.scope]}</Tag>
-                {hit.pageNo ? <Tag tone="gray">第 {hit.pageNo} 页</Tag> : null}
-                {hit.sectionPath.length > 0 ? (
-                  <Text size="label" tone="muted" truncate>
-                    {hit.sectionPath.join(' / ')}
-                  </Text>
-                ) : null}
-              </div>
-              <div className="flex flex-wrap items-center gap-1">
-                {reasons.map((r) => (
-                  <Tag key={r} tone="blue">
-                    {r}
-                  </Tag>
-                ))}
-              </div>
-            </div>
-
-            <Text as="p" size="body" className="whitespace-pre-wrap">
-              {hit.content}
-            </Text>
-
-            {hit.attachments.length > 0 ? (
-              <div className="flex flex-wrap gap-2">
-                {hit.attachments.map((att) => {
-                  const thumbUrl = urls[att.assetId];
-                  const label = att.caption || (att.pageNo ? `第 ${att.pageNo} 页附图` : '溯源附图');
-                  return (
-                    <Button
-                      key={att.assetId}
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => void openLightbox(att.assetId, label)}
-                    >
-                      {thumbUrl ? (
-                        <img
-                          src={thumbUrl}
-                          alt={label}
-                          width={24}
-                          height={24}
-                          className="size-5 object-cover"
-                        />
-                      ) : (
-                        <ImageIcon className="size-3.5" aria-hidden="true" />
-                      )}
-                      <span>{label}</span>
-                    </Button>
-                  );
-                })}
-              </div>
-            ) : null}
-
-            <Accordion
-              type="single"
-              collapsible
-              items={[
-                {
-                  value: 'why',
-                  title: '为什么找到这条？',
-                  content: (
-                    <div className="space-y-3">
-                      <Text as="p" size="label" tone="muted">
-                        {buildNaturalAttribution(hit)}
-                      </Text>
-                      {hit.debug?.matchedChildSnippet ? (
-                        <Surface tone="subtle" radius="md" border="hairline" padding="sm">
-                          <Text size="label" tone="muted">
-                            最相关原文子片段：
-                          </Text>
-                          <Text as="p" size="label" className="mt-1 whitespace-pre-wrap">
-                            {hit.debug.matchedChildSnippet}
-                          </Text>
-                        </Surface>
-                      ) : null}
-                      <div className="flex flex-wrap items-center gap-2">
-                        {editAction === 'INLINE_CONTENT' ? (
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => {
-                              setEditingHit(hit);
-                              setEditContent(hit.content);
-                            }}
-                          >
-                            微调该片段
-                          </Button>
-                        ) : editAction === 'REDIRECT_QA' ? (
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => props.onJumpToQaEdit(hit.kbId)}
-                          >
-                            微调该片段
-                          </Button>
-                        ) : null}
-                        {writableKbs.length > 0 ? (
-                          <Button
-                            type="button"
-                            variant="text"
-                            size="sm"
-                            onClick={() => {
-                              setConvertHit(hit);
-                              setConvertKbId(writableKbs[0]?.id ?? '');
-                              setConvertQuestion(query.trim());
-                              setConvertAnswer(hit.content);
-                            }}
-                          >
-                            转为标准 Q&A
-                          </Button>
-                        ) : null}
-                      </div>
-                    </div>
-                  ),
-                },
-              ]}
-            />
-          </Card>
+          <KbSandboxHitCard
+            key={`${hit.parentChunkId}-${idx}`}
+            hit={hit}
+            query={query}
+            kb={kb}
+            writable={kb ? canWriteKb(props.roleCtx, kb) : false}
+            canConvertQa={writableKbs.length > 0}
+            urls={urls}
+            onEditInline={(target) => {
+              setEditingHit(target);
+              setEditContent(target.content);
+            }}
+            onJumpToQaEdit={props.onJumpToQaEdit}
+            onConvertToQa={(target) => {
+              setConvertHit(target);
+              setConvertKbId(writableKbs[0]?.id ?? '');
+              setConvertQuestion(query.trim());
+              setConvertAnswer(target.content);
+            }}
+            onOpenLightbox={(assetId, caption) => void openLightbox(assetId, caption)}
+          />
         );
       })}
     </div>
@@ -475,11 +335,7 @@ export function KbSandboxTab(props: KbSandboxTabProps) {
     <div className="space-y-4">
       <SplitCompareLayout
         ratio="narrow-left"
-        left={{
-          title: '提问与检索条件',
-          subtitle: '输入客户问题并限定知识库范围，验证召回质量',
-          content: searchFormPane,
-        }}
+        left={{ title: '模拟客户提问', subtitle: '限定知识库范围与相关度阈值，验证召回质量', content: searchFormPane }}
         right={{
           title: result ? `命中 ${result.hits.length} 条参考片段` : '召回结果与出处',
           subtitle: result ? `检索耗时 ${result.latencyMs} ms` : '展示出处、页码、相关度与命中原文',
@@ -495,45 +351,28 @@ export function KbSandboxTab(props: KbSandboxTabProps) {
 
       <Modal
         open={Boolean(editingHit)}
-        onOpenChange={(open) => {
-          if (!open) setEditingHit(null);
-        }}
+        onOpenChange={(open) => { if (!open) setEditingHit(null); }}
         title="微调该片段"
         description="保存后将重新构建该片段的向量索引，便于下一次召回更精准。"
         footer={
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="secondary" onClick={() => setEditingHit(null)}>
-              取消
-            </Button>
-            <Button type="button" variant="primary" loading={savingEdit} onClick={() => void handleSaveInlineEdit()}>
-              保存微调
-            </Button>
+            <Button type="button" variant="secondary" onClick={() => setEditingHit(null)}>取消</Button>
+            <Button type="button" variant="primary" loading={savingEdit} onClick={() => void handleSaveInlineEdit()}>保存微调</Button>
           </div>
         }
       >
-        <Textarea
-          value={editContent}
-          rows={7}
-          aria-label="切片正文内容"
-          onChange={(e) => setEditContent(e.target.value)}
-        />
+        <Textarea value={editContent} rows={7} aria-label="切片正文内容" onChange={(e) => setEditContent(e.target.value)} />
       </Modal>
 
       <Modal
         open={Boolean(convertHit)}
-        onOpenChange={(open) => {
-          if (!open) setConvertHit(null);
-        }}
-        title="转为标准 Q&A"
+        onOpenChange={(open) => { if (!open) setConvertHit(null); }}
+        title="转为标准问答"
         description="将本次测试提问与参考内容沉淀为标准问答，后续命中时优先精准回复。"
         footer={
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="secondary" onClick={() => setConvertHit(null)}>
-              取消
-            </Button>
-            <Button type="button" variant="primary" loading={converting} onClick={() => void handleConvertToQa()}>
-              提交为标准 Q&A
-            </Button>
+            <Button type="button" variant="secondary" onClick={() => setConvertHit(null)}>取消</Button>
+            <Button type="button" variant="primary" loading={converting} onClick={() => void handleConvertToQa()}>提交入库</Button>
           </div>
         }
       >
@@ -549,44 +388,23 @@ export function KbSandboxTab(props: KbSandboxTabProps) {
             )}
           </FormField>
           <FormField label="标准问">
-            {(control) => (
-              <TextInput
-                {...control}
-                value={convertQuestion}
-                onChange={(e) => setConvertQuestion(e.target.value)}
-              />
-            )}
+            {(control) => <TextInput {...control} value={convertQuestion} onChange={(e) => setConvertQuestion(e.target.value)} />}
           </FormField>
           <FormField label="标准答复">
-            {(control) => (
-              <Textarea
-                {...control}
-                value={convertAnswer}
-                rows={5}
-                onChange={(e) => setConvertAnswer(e.target.value)}
-              />
-            )}
+            {(control) => <Textarea {...control} value={convertAnswer} rows={5} onChange={(e) => setConvertAnswer(e.target.value)} />}
           </FormField>
         </div>
       </Modal>
 
       <Modal
         open={Boolean(lightbox)}
-        onOpenChange={(open) => {
-          if (!open) setLightbox(null);
-        }}
+        onOpenChange={(open) => { if (!open) setLightbox(null); }}
         size="lg"
         title={lightbox?.caption ?? '溯源附图'}
       >
         {lightbox ? (
           <div className="flex justify-center">
-            <img
-              src={lightbox.url}
-              alt={lightbox.caption}
-              width={960}
-              height={640}
-              className="max-h-[70vh] w-auto object-contain"
-            />
+            <img src={lightbox.url} alt={lightbox.caption} width={960} height={640} className="max-h-[70vh] w-auto object-contain" />
           </div>
         ) : null}
       </Modal>

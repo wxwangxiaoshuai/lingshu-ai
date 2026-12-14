@@ -9,38 +9,20 @@ import type {
   KbId,
   KbParentChunkAssetDto,
   KbParentChunkId,
-  KbScope,
+  KnowledgeBaseDto,
   KbSearchBody,
   KbSearchOutputDto,
   KbSourceChannel,
   KbSourceType,
-  KbStatus,
   OverrideKbDocumentBody,
   PagedResult,
-  StoreId,
   UpdateKbBody,
   UpdateKbChunkBody,
   UpdateKbDocumentBody,
 } from '@lingshu/shared';
 import { merchantFetch } from '../api-client';
 
-export interface MerchantKbDto {
-  readonly id: KbId;
-  readonly tenantId: string;
-  readonly name: string;
-  readonly description: string | null;
-  readonly scope: KbScope;
-  readonly storeId: StoreId | null;
-  readonly bizScope: string | null;
-  readonly status: KbStatus;
-  readonly docCount: number;
-  readonly chunkCount: number;
-  readonly storageBytes: number;
-  readonly embeddingModelKey: string;
-  readonly embeddingDimensions: number;
-  readonly createdAt: string;
-  readonly updatedAt: string;
-}
+export type MerchantKbDto = KnowledgeBaseDto;
 
 export interface MerchantKbListDto {
   readonly ownKbs: readonly MerchantKbDto[];

@@ -32,8 +32,7 @@ export function createPgTeamMemberStore(
   return {
     async listMembersWithQuota(tenantId, filter) {
       return withTenantTransaction(db, tenantId, async (tx) => {
-        const [{ quota }, storeMap, userRows, pendingJoinRequestCount] = await Promise.all([
-          deps.tenantQuery.getTenantQuota(tenantId, tx),
+        const [storeMap, userRows, pendingJoinRequestCount] = await Promise.all([
           deps.storeQuery.listStoresMap(tenantId, tx),
           userRepository.listByTenant(tx, tenantId),
           teamInviteRepository.countPendingJoinRequests(tx, tenantId),
@@ -55,14 +54,8 @@ export function createPgTeamMemberStore(
           };
         });
 
-        const activeSubAccountCount = allMembers.filter(
-          (u) => u.status === 'ACTIVE' && (u.role === 'store_manager' || u.role === 'store_operator'),
-        ).length;
-
         return {
           items: applyMemberFilter(allMembers, filter),
-          quota,
-          activeSubAccountCount,
           pendingJoinRequestCount,
         };
       });
@@ -71,21 +64,11 @@ export function createPgTeamMemberStore(
     async createSubAccountAtomic(tenantId, input) {
       try {
         return await withTenantTransaction(db, tenantId, async (tx) => {
-          const { tenantName, quota } = await deps.tenantQuery.getTenantQuotaForUpdate(tenantId, tx);
+          // 串行化同租户建号（防手机号竞态）；子账号人数不再做套餐硬上限校验
+          const { tenantName } = await deps.tenantQuery.getTenantQuotaForUpdate(tenantId, tx);
           const store = await deps.storeQuery.findStoreBasic(tenantId, input.storeId, tx);
           if (!store || store.status !== 'ACTIVE') {
             throw AppError.validation({ storeId: ['请选择本企业下营业中的门店'] });
-          }
-
-          const activeSubCount = await userRepository.countActiveSubAccounts(tx, tenantId);
-          if (activeSubCount >= quota.maxSubAccounts) {
-            throw AppError.quotaExceeded({
-              resource: 'sub_accounts',
-              current: activeSubCount,
-              limit: quota.maxSubAccounts,
-              planCode: quota.planCode,
-              message: '已达系统防滥用上限，如需扩容请联系客服',
-            });
           }
 
           const created = await userRepository.createSubAccount(tx, {
@@ -185,7 +168,8 @@ export function createPgTeamMemberStore(
 
     async enableSubAccountAtomic(tenantId, userId) {
       return withTenantTransaction(db, tenantId, async (tx) => {
-        const { quota } = await deps.tenantQuery.getTenantQuotaForUpdate(tenantId, tx);
+        // 串行化启用；子账号人数不再做套餐硬上限校验
+        await deps.tenantQuery.getTenantQuotaForUpdate(tenantId, tx);
         const existing = await userRepository.findById(tx, tenantId, userId);
         if (!existing) throw AppError.notFound('目标成员不存在');
         if (existing.role === 'tenant_owner' || existing.role === 'platform_admin') {
@@ -213,17 +197,6 @@ export function createPgTeamMemberStore(
         });
 
         if (existing.status === 'ACTIVE') return buildEntity('ACTIVE');
-
-        const activeSubCount = await userRepository.countActiveSubAccounts(tx, tenantId);
-        if (activeSubCount >= quota.maxSubAccounts) {
-          throw AppError.quotaExceeded({
-            resource: 'sub_accounts',
-            current: activeSubCount,
-            limit: quota.maxSubAccounts,
-            planCode: quota.planCode,
-            message: '已达系统防滥用上限，如需扩容请联系客服',
-          });
-        }
 
         const updated = (await userRepository.updateStatus(tx, tenantId, userId, 'ACTIVE')) ?? existing;
         return buildEntity(updated.status);

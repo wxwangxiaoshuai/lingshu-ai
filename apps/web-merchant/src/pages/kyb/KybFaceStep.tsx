@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { RefreshCw } from 'lucide-react';
-import { Button, Divider, InlineCallout, Surface, Text } from '@lingshu/ui';
+import { Button, FaceStage, InlineCallout, Text } from '@lingshu/ui';
 import { kybApi, type FaceSessionStart } from '../../api/kyb-api';
 import { KYB_COPY } from './kyb-copy';
 import { formatClock } from './kyb-flow';
@@ -96,50 +96,37 @@ export function KybFaceStep(props: {
     onError: () => setHint('网络波动，暂未获取到刷脸结果，请重新生成二维码重试'),
   });
 
+  const caption = terminal === 'failed'
+    ? '刷脸未通过，本次不扣次数'
+    : isExpired
+      ? '二维码已过期'
+      : remain > 0
+        ? <>二维码 <Text mono weight="semibold">{formatClock(remain)}</Text> 后过期，核身完成后自动继续</>
+        : '正在准备核身二维码';
+
   return (
-    <div className="space-y-4">
+    <div>
       {hint ? <InlineCallout tone="error">{hint}</InlineCallout> : null}
-
-      <Surface tone="subtle" radius="lg" border="hairline" padding="lg" className="flex flex-col items-center gap-4 text-center">
-        <Text as="p" weight="medium">{KYB_COPY.faceHint}</Text>
-
-        <Surface tone="plain" radius="lg" border="hairline" padding="sm" className="relative flex h-[204px] w-[204px] items-center justify-center">
-          {qr ? (
-            <img src={qr} alt="法人刷脸二维码" width={180} height={180} />
-          ) : (
-            <Text size="label" tone="muted">正在生成二维码…</Text>
-          )}
-          {(terminal === 'failed' || isExpired) ? (
-            <Surface
-              tone="plain"
-              radius="lg"
-              className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-4"
-            >
-              <Text size="label" weight="medium">
-                {terminal === 'failed' ? '刷脸未通过，本次不扣次数' : '二维码已过期'}
-              </Text>
-              <Button type="button" variant="primary" size="sm" onClick={() => void load()}>
+      <FaceStage
+        title={KYB_COPY.faceHint}
+        caption={caption}
+        qr={qr ? (
+          <img src={qr} alt="法人刷脸二维码" width={140} height={140} />
+        ) : (
+          <Text size="label" tone="muted">正在生成二维码…</Text>
+        )}
+        actions={(
+          <>
+            <Button type="button" variant="secondary" onClick={props.onBack}>返回修改信息</Button>
+            {needsRegenerate ? (
+              <Button type="button" variant="primary" onClick={() => void load()}>
                 <RefreshCw className="size-3.5" aria-hidden="true" />
                 重新生成二维码
               </Button>
-            </Surface>
-          ) : null}
-        </Surface>
-
-        {terminal === null && !isExpired && remain > 0 ? (
-          <Text size="label" tone="muted">
-            二维码 <Text mono weight="semibold">{formatClock(remain)}</Text> 后过期，完成后自动进入下一步
-          </Text>
-        ) : null}
-      </Surface>
-
-      <Divider />
-      <div className="flex items-center justify-between gap-2">
-        <Button type="button" variant="text" onClick={props.onBack}>返回修改信息</Button>
-        {needsRegenerate && !isExpired && terminal !== 'failed' ? (
-          <Button type="button" variant="secondary" onClick={() => void load()}>重新生成二维码</Button>
-        ) : null}
-      </div>
+            ) : null}
+          </>
+        )}
+      />
     </div>
   );
 }

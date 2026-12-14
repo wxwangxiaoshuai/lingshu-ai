@@ -8,6 +8,17 @@
 
 @import "./auth/auth-scene.css";
 @import "./auth/auth-street.css";
+@import "./ai/digital-team.css"; /* 数字员工页舞台与目录卡 */
+@import "./ai/ops-stage.css"; /* 审批队列与直播外呼能力卡 */
+@import "./org-directory.css"; /* 企业设置目录、认证步骤与证照舞台 */
+@import "./billing-stage.css"; /* 订阅账本英雄区、净可用积分与选购窗 */
+@import "./compliance-stage.css"; /* 合规引导、触达时段轨与试跑对照 */
+@import "./cashier-stage.css"; /* 独立收银台双栏回执 + 扫码 */
+@import "./desktop-stage.css"; /* 桌面执行端舰队英雄区、设备行与首次连接走查 */
+@import "./admin-overview-stage.css"; /* 管理端系统概览待办 + 四联 KPI 单面板 */
+@import "./admin-ops-stage.css"; /* 管理端租户/认证/计费/订单运营面板 */
+@import "./ai/gateway-stage.css"; /* 管理端模型网关挂载步骤 / 配价双列 / 策略轨道 */
+@import "./knowledge-stage.css"; /* 知识库双端 3D 书本封面 / 轻列表 / 原件纸张 / 占比条 */
 
 @source "./";
 
@@ -175,6 +186,32 @@
   --ref-mecha-stage-pulse: #03bba9;
   --ref-mecha-stage-relay: #59cfd4;
   --ref-mecha-stage-relay-shadow: #168ece25;
+  /* 数字员工首屏舞台插画色（对齐 digital-team.html，仅装饰层使用） */
+  --ref-team-lead-mint: #c5f7efc9;
+  --ref-team-lead-blue: #c8e3ff;
+  --ref-team-lead-from: #f6faff;
+  --ref-team-lead-mid: #e7f3ff;
+  --ref-team-lead-to: #effcff;
+  --ref-team-lead-line: #dcebf9;
+  --ref-team-platform-core: #7caaf794;
+  --ref-team-platform-mid: #def4ff;
+  --ref-team-platform-lip: #d2e9fa;
+  --ref-team-platform-shadow: #1d74ae25;
+  --ref-team-platform-ring: #69bfff99;
+  --ref-team-scene-dot: #649cde48;
+  --ref-team-path-dash: #66b6df80;
+  --ref-team-paper-shadow: #2455ab20;
+  --ref-team-check: #009682;
+  --ref-team-active-lip: #a7d8ff;
+  --ref-team-active-glow: #008bff88;
+  --ref-team-card-shadow: #142f6106;
+  --ref-team-card-shadow-hover: #326cc41a;
+  --ref-team-cta-end: #125bda;
+  --ref-team-cta-shadow: #145deb29;
+  --ref-team-auth-from: #287afe;
+  --ref-team-auth-to: #00bfa6;
+  --ref-team-auth-hero-from: #edf5ff;
+  --ref-team-auth-hero-to: #ecfbf8;
   --ref-mecha-hero-shadow: #095fb428;
   --ref-mecha-card-shadow: #245c9a14;
   --ref-mecha-title: #102b49;
@@ -851,11 +888,9 @@
 
 @utility w-workbench-rail {
   width: 206px;
-}
-
-@utility workbench-session-active {
-  background-color: var(--ref-wb-rail-active);
-  color: var(--ref-wb-rail-active-ink);
+  @media (max-width: 1120px) { width: 184px; }
+  @media (max-width: 840px) { width: 171px; }
+  @media (max-width: 625px) { width: 100%; }
 }
 
 /* 会话轨道副文案：比标题（12px）再轻一档，避免相对时间抢标题 */

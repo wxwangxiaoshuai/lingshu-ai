@@ -13,8 +13,10 @@ import { LlmGatewayPage } from './pages/llm-gateway/LlmGatewayPage';
 import { AdminKbPage } from './pages/kb/AdminKbPage';
 import { AdminJobsPage } from './pages/jobs/AdminJobsPage';
 import { AdminCompliancePage } from './pages/compliance/AdminCompliancePage';
+import { AdminAgentObservabilityPage } from './pages/agent-observability/AdminAgentObservabilityPage';
 import { AdminConnectorsPage } from './pages/connectors/AdminConnectorsPage';
 import { AdminOAuthCallbackPage } from './pages/connectors/AdminOAuthCallbackPage';
+import { AdminDigitalEmployeesPage } from './pages/agents/AdminDigitalEmployeesPage';
 import { AdminForbiddenPage, AdminNotFoundPage, AdminRouteGuard } from './router/route-guard';
 import { ADMIN_ALL_ROUTES } from './router/routes';
 
@@ -129,6 +131,15 @@ export function App() {
           />
 
           <Route
+            path="/agent-templates"
+            element={
+              <AdminRouteGuard requiredPermissions={['admin.agent.read']}>
+                <AdminDigitalEmployeesPage />
+              </AdminRouteGuard>
+            }
+          />
+
+          <Route
             path="/connectors"
             element={
               <AdminRouteGuard requiredPermissions={['admin.agent.read']}>
@@ -145,6 +156,17 @@ export function App() {
               </AdminRouteGuard>
             }
           />
+
+          <Route
+            path="/agent-observability"
+            element={
+              <AdminRouteGuard requiredPermissions={['admin.agent.read']}>
+                <AdminAgentObservabilityPage />
+              </AdminRouteGuard>
+            }
+          />
+          <Route path="/observability" element={<Navigate to="/agent-observability?tab=monitoring" replace />} />
+          <Route path="/sessions" element={<Navigate to="/agent-observability?tab=replay" replace />} />
 
           <Route
             path="/compliance"

@@ -77,6 +77,7 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
       input: {
         readonly skillCode: string;
         readonly title: string;
+        readonly icon?: string | null;
         readonly summary: string;
         readonly content: string;
         readonly requiredConnectors?: readonly string[];
@@ -117,6 +118,7 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
           skillCode: input.skillCode,
           scope: 'TENANT',
           title: input.title,
+          icon: input.icon,
           summary: input.summary,
           content: input.content,
           requiredConnectors: input.requiredConnectors,
@@ -132,6 +134,7 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
       skillId: AgentSkillId,
       input: {
         readonly title?: string;
+        readonly icon?: string | null;
         readonly summary?: string;
         readonly content?: string;
         readonly requiredConnectors?: readonly string[];
@@ -190,11 +193,35 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
     async listPlatformSkills(filter?: {
       readonly scope?: 'PLATFORM' | 'INDUSTRY';
       readonly industryCode?: string;
-    }): Promise<{ readonly items: AgentSkillRow[] }> {
-      const items = await withPlatformAdminTransaction(deps.db, (tx) =>
-        agentSkillRepository.listPlatformSkillsPlatform(tx, filter),
+      readonly keyword?: string;
+      readonly page?: number;
+      readonly pageSize?: number;
+    }): Promise<{
+      readonly items: AgentSkillRow[];
+      readonly pagination: {
+        readonly page: number;
+        readonly pageSize: number;
+        readonly total: number;
+        readonly totalPages: number;
+        readonly hasMore: boolean;
+      };
+    }> {
+      const page = Math.max(1, filter?.page ?? 1);
+      const pageSize = Math.min(100, Math.max(1, filter?.pageSize ?? 100));
+      const { items, total } = await withPlatformAdminTransaction(deps.db, (tx) =>
+        agentSkillRepository.listPlatformSkillsPagedPlatform(tx, {
+          scope: filter?.scope,
+          industryCode: filter?.industryCode,
+          keyword: filter?.keyword,
+          page,
+          pageSize,
+        }),
       );
-      return { items };
+      const totalPages = Math.max(1, Math.ceil(total / pageSize));
+      return {
+        items,
+        pagination: { page, pageSize, total, totalPages, hasMore: page < totalPages },
+      };
     },
 
     /** 管理端：创建平台/行业 Skill（统一落库 PLATFORM_TENANT_ID） */
@@ -205,6 +232,7 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
         readonly scope: 'PLATFORM' | 'INDUSTRY';
         readonly industryCode?: string | null;
         readonly title: string;
+        readonly icon?: string | null;
         readonly summary: string;
         readonly content: string;
         readonly requiredConnectors?: readonly string[];
@@ -235,6 +263,7 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
           scope: input.scope,
           industryCode: input.scope === 'INDUSTRY' ? input.industryCode!.trim() : null,
           title: input.title,
+          icon: input.icon,
           summary: input.summary,
           content: input.content,
           requiredConnectors: input.requiredConnectors,
@@ -261,6 +290,7 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
       skillId: AgentSkillId,
       input: {
         readonly title?: string;
+        readonly icon?: string | null;
         readonly summary?: string;
         readonly content?: string;
         readonly requiredConnectors?: readonly string[];

@@ -1,0 +1,14 @@
+.rate-list .rate-action{background:var(--soft,#e8f0ff);color:var(--blue);border-radius:6px;padding:5px 10px;font-weight:600}
+.rate-list .rate-action:hover{background:var(--blue);color:white}
+.rate-list td:nth-child(4) small{font-variant-numeric:tabular-nums;max-width:200px;white-space:normal;overflow-wrap:anywhere}
+#rate-result:not([hidden]){display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:12px 0;padding:10px 16px;border:1px solid #b9e5dc;background:#f2fcf9;border-radius:10px}
+#rate-result span{color:#126956;margin-right:auto;overflow-wrap:anywhere}
+.rate-edit .setup>.fields:first-of-type{margin-bottom:16px}
+.rate-edit .basis{display:block;color:var(--blue);font-variant-numeric:tabular-nums;margin:6px 0 14px}
+.rate-edit .report{font-variant-numeric:tabular-nums;line-height:1.7}
+.rate-edit input:focus-visible,.rate-list button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.previous-rate{border-left:3px solid var(--blue);background:#f3f7fc;padding:8px 12px;margin-bottom:14px;overflow-wrap:anywhere}
+.rate-edit .purchase-fields label:first-child{grid-column:1/-1;max-width:100%}
+.rate-edit .basis{background:#f3f7fc;padding:8px 10px;border-radius:6px;color:#385477;overflow-wrap:anywhere}
+.rate-edit .sim [data-go=simulate]{justify-content:center;font-weight:600}
+@media(min-width:1000px){.rate-edit .purchase-fields{grid-template-columns:1fr 1.3fr 1.5fr}.rate-edit .purchase-fields label:first-child{grid-column:auto}}

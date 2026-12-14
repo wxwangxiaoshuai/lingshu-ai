@@ -9,7 +9,7 @@ export const KYB_COPY = {
   busyBody: '本次不会扣减免费次数，请稍后直接重试。',
   exhaustedTitle: '免费自动核验次数已用完',
   exhaustedBody: '可提交人工复审，由平台核对资料后给出结果，不再扣减次数。',
-  faceHint: '请法人使用微信扫码完成刷脸',
+  faceHint: '请法定代表人本人扫码核身',
   withdrawConfirm: '撤回后可修改资料重新提交，不扣减核验次数。',
   uploadedLicense: '已上传的营业执照',
 } as const;

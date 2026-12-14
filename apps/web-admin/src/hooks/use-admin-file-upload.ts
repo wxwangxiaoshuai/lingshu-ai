@@ -8,16 +8,33 @@ function aborted(): DOMException {
   return new DOMException('已取消上传', 'AbortError');
 }
 
+function parseCosXmlMessage(body: string): string | undefined {
+  const message = body.match(/<Message>([^<]+)<\/Message>/i)?.[1]?.trim();
+  const code = body.match(/<Code>([^<]+)<\/Code>/i)?.[1]?.trim();
+  if (message && code) return `${message}（${code}）`;
+  return message || undefined;
+}
+
 function parseXhrError(xhr: XMLHttpRequest): string {
-  try {
-    const parsed = JSON.parse(xhr.responseText) as { message?: string };
-    if (parsed?.message && parsed.message.trim().length > 0) return parsed.message.trim();
-  } catch {
-    // 走状态码兜底
+  const raw = (xhr.responseText ?? '').trim();
+  if (raw.length > 0) {
+    try {
+      const parsed = JSON.parse(raw) as { message?: string; error?: { message?: string; code?: string } };
+      const nested = parsed.error?.message?.trim();
+      if (nested) {
+        return parsed.error?.code ? `${nested}（${parsed.error.code}）` : nested;
+      }
+      if (parsed.message?.trim()) return parsed.message.trim();
+    } catch {
+      const cosMessage = parseCosXmlMessage(raw);
+      if (cosMessage) return cosMessage;
+    }
   }
   if (xhr.status === 413) return '文件超过服务器单次上传上限，请压缩后重试';
   if (xhr.status === 403) return '上传凭证已失效或文件类型不匹配，请点击重试';
-  return `文件上传失败（${xhr.status}），请点击重试`;
+  if (xhr.status >= 500) return '文件上传服务暂时异常，请稍后点击重试';
+  if (xhr.status > 0) return `文件上传失败（HTTP ${xhr.status}），请点击重试`;
+  return '无法连接文件存储：可能是跨域未放行、证书或网络中断，请检查 COS CORS / 网络后重试';
 }
 
 function putWithProgress(
@@ -60,7 +77,7 @@ function putWithProgress(
       const ok = xhr.status >= 200 && xhr.status < 300;
       finish(() => (ok ? resolve() : reject(new Error(parseXhrError(xhr)))));
     };
-    xhr.onerror = () => finish(() => reject(new Error('上传连接失败，请检查网络后重试')));
+    xhr.onerror = () => finish(() => reject(new Error(parseXhrError(xhr))));
     xhr.send(file);
   });
 }

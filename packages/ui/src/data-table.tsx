@@ -28,6 +28,8 @@ export interface DataTableProps<Row> {
   readonly columns: readonly DataTableColumn<Row>[];
   readonly rows: readonly Row[];
   readonly getRowKey: (row: Row) => string;
+  /** 行级语义强调（待复审=warning / 异常=danger），颜色收口在本组件内满足 U4 */
+  readonly getRowTone?: (row: Row) => 'warning' | 'danger' | undefined;
   readonly sort?: SortState;
   readonly onSortChange?: (next: SortState) => void;
   readonly loading?: boolean;
@@ -64,7 +66,19 @@ function StatusRow({ span, children }: { span: number; children: ReactNode }) {
 }
 
 /** 数据表格：在 LightTable 之上提供列定义、排序态、加载 / 错误 / 空态与行悬停，保持语义化 <table> */
-export function DataTable<Row>({ label, columns, rows, getRowKey, sort, onSortChange, loading, error, onRetry, emptyText = '暂无数据' }: DataTableProps<Row>) {
+export function DataTable<Row>({
+  label,
+  columns,
+  rows,
+  getRowKey,
+  getRowTone,
+  sort,
+  onSortChange,
+  loading,
+  error,
+  onRetry,
+  emptyText = '暂无数据',
+}: DataTableProps<Row>) {
   const alignCls = (c: DataTableColumn<Row>) => (c.numeric || c.align === 'right' ? 'text-right' : undefined);
   const stickyHeaderCls = (c: DataTableColumn<Row>) =>
     c.sticky === 'left'
@@ -72,11 +86,18 @@ export function DataTable<Row>({ label, columns, rows, getRowKey, sort, onSortCh
       : c.sticky === 'right'
         ? 'sticky right-0 z-10 border-l border-hairline bg-surface-subtle'
         : undefined;
+  // sticky 单元格用 bg-inherit，才能透出行级 tone 底色
   const stickyCellCls = (c: DataTableColumn<Row>) =>
     c.sticky === 'left'
-      ? 'sticky left-0 z-10 border-r border-hairline bg-surface group-hover/row:bg-surface-subtle'
+      ? 'sticky left-0 z-10 border-r border-hairline bg-inherit'
       : c.sticky === 'right'
-        ? 'sticky right-0 z-10 border-l border-hairline bg-surface shadow-xs group-hover/row:bg-surface-subtle'
+        ? 'sticky right-0 z-10 border-l border-hairline bg-inherit shadow-xs'
+        : undefined;
+  const rowToneCls = (tone: 'warning' | 'danger' | undefined) =>
+    tone === 'warning'
+      ? 'bg-warning-subtle hover:bg-warning-subtle'
+      : tone === 'danger'
+        ? 'bg-danger-subtle/70 hover:bg-danger-subtle'
         : undefined;
   return (
     <LightTable label={label}>
@@ -131,7 +152,7 @@ export function DataTable<Row>({ label, columns, rows, getRowKey, sort, onSortCh
             : rows.length === 0
               ? <StatusRow span={columns.length}>{emptyText}</StatusRow>
               : rows.map((row) => (
-                  <tr key={getRowKey(row)} className="group/row">
+                  <tr key={getRowKey(row)} className={cn('group/row bg-surface', rowToneCls(getRowTone?.(row)))}>
                     {columns.map((c) => (
                       <td key={c.key} className={cn(alignCls(c), c.numeric && 'num', stickyCellCls(c))}>
                         {c.cell(row)}

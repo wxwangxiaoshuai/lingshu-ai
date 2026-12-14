@@ -203,7 +203,8 @@ export function createKybService(deps: KybServiceDeps): KybService {
   const nowFn = deps.now ?? (() => new Date());
 
   async function requirePaidOrder(tenantId: TenantId): Promise<void> {
-    const ok = await deps.orderQueryPort.hasPaidOrder(tenantId, { minPayableAmountMicros: 1 });
+    // 用原价 > 0 认定“已开通套餐”：排除 ZERO_AMOUNT 原价 0 元单，同时放行管理端改价 / 全额优惠后实付为 0 的已履约正式单
+    const ok = await deps.orderQueryPort.hasPaidOrder(tenantId, { minOriginalAmountMicros: 1 });
     if (!ok) {
       throw AppError.of({
         code: 'KYB_PAYMENT_REQUIRED',
@@ -218,7 +219,7 @@ export function createKybService(deps: KybServiceDeps): KybService {
     async getMerchantStatus(ctx, tenantMeta) {
       const now = nowFn();
       const [hasPaidOrder, state] = await Promise.all([
-        deps.orderQueryPort.hasPaidOrder(ctx.tenantId, { minPayableAmountMicros: 1 }),
+        deps.orderQueryPort.hasPaidOrder(ctx.tenantId, { minOriginalAmountMicros: 1 }),
         deps.kybStore.runInTenantTx(ctx.tenantId, async (tx) => {
           const [verification, allVerifications, allAttempts, lastRevoke] = await Promise.all([
             deps.kybStore.findByTenant(tx, ctx.tenantId),

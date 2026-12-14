@@ -129,11 +129,12 @@ export const ADMIN_NAV_GROUPS: readonly AdminNavGroupMeta[] = [
       },
       {
         id: 'agent-templates',
-        label: 'Agent 模板库',
+        label: '数字员工',
         path: '/agent-templates',
-        description: '维护官方数字员工角色模板、Prompt 版本与行业 Skill 资产。',
+        description: '管理平台数字员工的 3D 机甲形象、工作指令版本、技能与路由绑定及灰度发布。',
         icon: <Bot className="h-4 w-4" strokeWidth={1.75} />,
-        requiredPermissions: ['admin.overview.read'],
+        requiredPermissions: ['admin.agent.read'],
+        implemented: true,
       },
       {
         id: 'connectors',

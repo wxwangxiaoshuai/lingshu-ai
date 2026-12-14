@@ -31,6 +31,7 @@ export interface CreateMerchantConnectorBody {
   readonly ownerScope: 'TENANT' | 'USER';
   readonly slug: string;
   readonly name: string;
+  readonly icon?: string | null;
   readonly description?: string;
   readonly category?: string;
   readonly transportType: ConnectorTransportType;
@@ -73,6 +74,7 @@ export const merchantCapabilityApi = {
     id: ConnectorId,
     body: {
       readonly name?: string;
+      readonly icon?: string | null;
       readonly description?: string;
       readonly endpointConfig?: Record<string, unknown>;
       readonly authScope?: ConnectorAuthScope;

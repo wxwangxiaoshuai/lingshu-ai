@@ -64,6 +64,34 @@ export interface HitlApprovalCardProps {
   readonly cannotDecideReason?: string;
   readonly readonlyMode?: boolean;
   readonly className?: string;
+  /** 审批抽屉内去掉卡片外框，操作文案对齐原型单行 */
+  readonly plain?: boolean;
+  readonly actionCopy?: Partial<HitlActionCopy>;
+}
+
+export interface HitlActionCopy {
+  readonly edit: string;
+  readonly reject: string;
+  readonly approve: string;
+  readonly cancelEdit: string;
+  readonly save: string;
+  readonly cancelReject: string;
+  readonly confirmReject: string;
+}
+
+const DEFAULT_HITL_COPY: HitlActionCopy = {
+  edit: '行内微调',
+  reject: '驳回',
+  approve: '确认执行',
+  cancelEdit: '取消编辑',
+  save: '保存并批准执行',
+  cancelReject: '返回',
+  confirmReject: '确认驳回',
+};
+
+function budgetLabel(level: HitlLevel, points?: number | null): string {
+  const rank = level === 'L1_AUTO' ? 'L1 自动执行' : level === 'L3_STRONG_APPROVAL' ? 'L3 强审批' : 'L2 人工确认';
+  return typeof points === 'number' ? `${rank} · 预计 ${points} 点` : rank;
 }
 
 function makeDecisionKey(approvalId: string, decision: string): string {
@@ -87,7 +115,10 @@ export function HitlApprovalCard({
   cannotDecideReason,
   readonlyMode = false,
   className,
+  plain = false,
+  actionCopy,
 }: HitlApprovalCardProps) {
+  const copy = { ...DEFAULT_HITL_COPY, ...actionCopy };
   const { dispatch } = useLiquidActionDispatch();
   const [localResolved, setLocalResolved] = useState<HitlApprovalResolvedState | null>(null);
   const [preferenceCreatedId, setPreferenceCreatedId] = useState<string | null>(null);
@@ -158,6 +189,7 @@ export function HitlApprovalCard({
       <LiquidSurfaceFrame
         state="converged"
         className={className}
+        plain={plain}
         convergedSummary={
           <span className="flex flex-wrap items-center gap-1.5">
             <span className="font-medium text-content">{title}</span>
@@ -207,6 +239,7 @@ export function HitlApprovalCard({
       state="interactive"
       title={title}
       className={className}
+      plain={plain}
       headerExtra={
         <>
           <StatusBadge tone={level === 'L3_STRONG_APPROVAL' ? 'orange' : 'blue'}>
@@ -222,14 +255,15 @@ export function HitlApprovalCard({
       footerActions={
         !canDecide || readonlyMode ? null : viewMode === 'preview' ? (
           <>
+            {plain ? <span className="ops-budget">{budgetLabel(level, estimatedCreditPoints)}</span> : null}
             {editableFields.length > 0 ? (
-              <Button type="button" variant="secondary" size="sm" disabled={submitting} onClick={() => setMode('editing')}>
-                <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-                行内微调
+              <Button type="button" variant={plain ? 'link' : 'secondary'} size="sm" disabled={submitting} onClick={() => setMode('editing')}>
+                {plain ? null : <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />}
+                {copy.edit}
               </Button>
             ) : null}
-            <Button type="button" variant="ghost" size="sm" disabled={submitting} onClick={() => setMode('rejecting')}>
-              驳回
+            <Button type="button" variant={plain ? 'secondary' : 'ghost'} size="sm" disabled={submitting} onClick={() => setMode('rejecting')}>
+              {copy.reject}
             </Button>
             <Button
               type="button"
@@ -238,14 +272,15 @@ export function HitlApprovalCard({
               disabled={isActionDisabled}
               onClick={() => void submitDecision('APPROVED')}
             >
-              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-              {submitting ? '提交中…' : '确认执行'}
+              {plain ? null : <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />}
+              {submitting ? '提交中…' : copy.approve}
             </Button>
           </>
         ) : viewMode === 'editing' ? (
           <>
+            {plain ? <span className="ops-budget">{budgetLabel(level, estimatedCreditPoints)}</span> : null}
             <Button type="button" variant="ghost" size="sm" disabled={submitting} onClick={() => setMode('preview')}>
-              取消编辑
+              {copy.cancelEdit}
             </Button>
             <Button
               type="button"
@@ -254,13 +289,14 @@ export function HitlApprovalCard({
               disabled={isActionDisabled}
               onClick={() => void submitDecision('APPROVED_WITH_EDITS')}
             >
-              {submitting ? '复检并提交中…' : '保存并批准执行'}
+              {submitting ? '复检并提交中…' : copy.save}
             </Button>
           </>
         ) : (
           <>
+            {plain ? <span className="ops-budget">{budgetLabel(level, estimatedCreditPoints)}</span> : null}
             <Button type="button" variant="ghost" size="sm" disabled={submitting} onClick={() => setMode('preview')}>
-              返回
+              {copy.cancelReject}
             </Button>
             <Button
               type="button"
@@ -269,13 +305,13 @@ export function HitlApprovalCard({
               disabled={readonlyMode || !canDecide || submitting}
               onClick={() => void submitDecision('REJECTED')}
             >
-              {submitting ? '驳回中…' : '确认驳回'}
+              {submitting ? '驳回中…' : copy.confirmReject}
             </Button>
           </>
         )
       }
     >
-      <p className="text-body text-content-muted leading-relaxed">{summary}</p>
+      <p className={cn('text-body leading-relaxed text-content-muted', plain && 'ops-copy')}>{summary}</p>
 
       <div className="flex items-center gap-1.5 text-caption text-success">
         <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />

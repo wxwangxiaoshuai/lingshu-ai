@@ -15,7 +15,6 @@ import { hasPermission } from '@lingshu/shared/permissions';
 import {
   AlertDialog,
   Button,
-  Card,
   EmptyState,
   InlineCallout,
   SegmentedControl,
@@ -256,75 +255,76 @@ export function RoutingProfilesTab({
   const customProfiles = useMemo(() => applyFilterAndSort(allCustomProfiles), [applyFilterAndSort, allCustomProfiles]);
   const hasActiveFilters = Boolean(keyword.trim() || statusFilter !== 'all' || typeFilter !== 'all');
 
+  function renderPolicyTrack(label: string, keys: readonly string[], variant: 'fast' | 'pro' | 'fixed') {
+    return (
+      <div className={variant === 'pro' ? 'gw-policy-track is-pro' : 'gw-policy-track'}>
+        <span>{label}</span>
+        <i aria-hidden="true" />
+        <b title={formatChainReadable(keys)}>{formatChainReadable(keys)}</b>
+      </div>
+    );
+  }
+
+  /** 单列策略行：身份 / 轨道链 / 健康态 / 操作（1:1 对齐 gateway.html .policy） */
   function renderProfileCard(p: AdminRoutingProfileDto) {
     const hasOpenCircuit = Object.values(p.circuitStates).some((s) => s === 'open');
     const isUnbound =
       p.fixedChainJson.length === 0 && p.fastChainJson.length === 0 && p.proChainJson.length === 0;
-    const chainSummary =
-      p.routingMode === 'fixed'
-        ? formatChainReadable(p.fixedChainJson)
-        : `极速档：${formatChainReadable(p.fastChainJson)} ｜ 旗舰档：${formatChainReadable(p.proChainJson)}`;
+    const modeLabel = p.routingMode === 'auto_tier' ? '智能分级' : '固定主备';
+    const capabilityHint = p.embeddingDimensions
+      ? `固定 ${p.embeddingDimensions} 维`
+      : p.requiredCapabilities.includes('chat')
+        ? `思考：${THINKING_POLICY_LABELS[p.thinkingPolicy ?? 'off']}`
+        : MODEL_TYPE_LABELS[inferModelTypeFromCapabilities(p.requiredCapabilities)];
 
     return (
-      <Card key={p.id} padding="md" className="flex flex-col justify-between gap-3">
-        <div className="space-y-2">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0 space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <Text weight="semibold">{p.displayName}</Text>
-                <Tag tone={p.profileType === 'system' ? 'wathet' : 'turquoise'}>
-                  {p.profileType === 'system' ? '系统内置' : '自定义'}
-                </Tag>
-                <Tag tone={p.routingMode === 'auto_tier' ? 'blue' : 'gray'}>
-                  {p.routingMode === 'auto_tier' ? '2 档智能分级' : '固定主备'}
-                </Tag>
-                {p.requiredCapabilities.includes('chat') ? (
-                  <Tag tone="blue">思考：{THINKING_POLICY_LABELS[p.thinkingPolicy ?? 'off']}</Tag>
-                ) : null}
-                {(p.unpricedModelKeys?.length ?? 0) > 0 ? (
-                  <Tag tone="orange">{p.unpricedModelKeys!.length} 个待配价</Tag>
-                ) : null}
-                {p.status === 'DISABLED' ? <Tag tone="gray">草稿/停用</Tag> : null}
-                {p.embeddingDimensions ? <Tag tone="gray">固定 {p.embeddingDimensions} 维</Tag> : null}
-                {p.poolOverride ? (
-                  <Tag tone={p.poolOverride === 'kb_ingest' ? 'wathet' : 'gray'}>
-                    {MODEL_RESOURCE_POOL_LABELS[p.poolOverride]}
-                  </Tag>
-                ) : null}
-              </div>
-              <Text size="label" tone="muted" mono>
-                {p.profileKey}
-              </Text>
-            </div>
-            <StatusBadge tone={hasOpenCircuit ? 'red' : isUnbound ? 'orange' : 'green'}>
-              {hasOpenCircuit ? '存在熔断通道' : isUnbound ? '未绑定模型' : '通道健康'}
-            </StatusBadge>
-          </div>
-
-          {p.description ? (
-            <div>
-              <Text size="label" tone="muted">
-                {p.description}
-              </Text>
-            </div>
+      <div key={p.id} className="gw-policy-row">
+        <div className="min-w-0 space-y-1">
+          <Text as="div" weight="semibold">{p.displayName}</Text>
+          <Text as="div" size="label" tone="muted" mono>
+            {p.profileKey} · {modeLabel}
+          </Text>
+          <Text as="div" size="label" tone="muted">{capabilityHint}</Text>
+          {(p.unpricedModelKeys?.length ?? 0) > 0 ? (
+            <Tag tone="orange">{p.unpricedModelKeys!.length} 个待配价</Tag>
           ) : null}
-          <div>
-            <Text size="label">{chainSummary}</Text>
-          </div>
+          {p.status === 'DISABLED' ? <Tag tone="gray">草稿/停用</Tag> : null}
+          {p.poolOverride ? (
+            <Tag tone={p.poolOverride === 'kb_ingest' ? 'wathet' : 'gray'}>
+              {MODEL_RESOURCE_POOL_LABELS[p.poolOverride]}
+            </Tag>
+          ) : null}
+        </div>
+
+        <div className="gw-policy-tracks">
+          {p.routingMode === 'auto_tier' ? (
+            <>
+              {renderPolicyTrack('极速', p.fastChainJson, 'fast')}
+              {renderPolicyTrack('旗舰', p.proChainJson, 'pro')}
+            </>
+          ) : (
+            renderPolicyTrack(isUnbound ? '草稿' : '主模型', p.fixedChainJson, 'fixed')
+          )}
+        </div>
+
+        <div className="space-y-2">
+          <StatusBadge tone={hasOpenCircuit ? 'red' : isUnbound ? 'orange' : 'green'}>
+            {hasOpenCircuit ? '存在熔断' : isUnbound ? '未绑定模型' : '通道健康'}
+          </StatusBadge>
+          {hasOpenCircuit && canManageGateway ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => void handleResetCircuit(p.profileKey)}
+            >
+              恢复主通道
+            </Button>
+          ) : null}
         </div>
 
         {canManageGateway ? (
           <div className="flex flex-wrap items-center justify-end gap-2">
-            {hasOpenCircuit ? (
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => void handleResetCircuit(p.profileKey)}
-              >
-                一键恢复主通道
-              </Button>
-            ) : null}
             <Button
               type="button"
               variant="text"
@@ -342,7 +342,7 @@ export function RoutingProfilesTab({
             </Button>
             <Button
               type="button"
-              variant="text"
+              variant="secondary"
               size="sm"
               onClick={() => {
                 setEditing(p);
@@ -357,41 +357,57 @@ export function RoutingProfilesTab({
               </Button>
             ) : null}
           </div>
-        ) : null}
-      </Card>
+        ) : (
+          <Text size="label" tone="muted">只读</Text>
+        )}
+      </div>
     );
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <SegmentedControl
-            aria-label="路由策略分类切换"
-            value={subTab}
-            onValueChange={(v) => setSubTab(v as 'system' | 'custom')}
-            options={[
-              { value: 'system', label: `系统内置策略（${allSystemProfiles.length}）` },
-              { value: 'custom', label: `自定义策略（${allCustomProfiles.length}）` },
-            ]}
-          />
-        </div>
-        {canManageGateway ? (
+    <div className="gw-stage">
+      <div className="gw-tools">
+        <SegmentedControl
+          aria-label="路由策略分类切换"
+          value={subTab}
+          onValueChange={(v) => setSubTab(v as 'system' | 'custom')}
+          options={[
+            { value: 'system', label: '系统内置策略' },
+            { value: 'custom', label: '自定义策略' },
+          ]}
+        />
+        {statusFilter === 'open_circuit' ? (
+          <Button type="button" variant="text" size="sm" onClick={() => setStatusFilter('all')}>
+            清除筛选 ×
+          </Button>
+        ) : subTab === 'system' ? (
           <Button
             type="button"
-            variant="primary"
-            onClick={() => {
-              setEditing(null);
-              setDrawerOpen(true);
-            }}
+            variant="text"
+            size="sm"
+            onClick={() => setStatusFilter('open_circuit')}
           >
-            新建自定义策略
+            仅看熔断策略
           </Button>
         ) : null}
+        <div className="gw-tools-grow">
+          {canManageGateway ? (
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              onClick={() => {
+                setEditing(null);
+                setDrawerOpen(true);
+              }}
+            >
+              ＋ 新建自定义策略
+            </Button>
+          ) : null}
+        </div>
       </div>
 
-      {/* 检索、过滤与稳定排序工具条 */}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="gw-tools">
         <div className="min-w-52 flex-1 sm:max-w-72">
           <TextInput
             name="profileKeyword"
@@ -472,7 +488,7 @@ export function RoutingProfilesTab({
             }
           />
         ) : (
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">{systemProfiles.map(renderProfileCard)}</div>
+          <div className="gw-policy-list">{systemProfiles.map(renderProfileCard)}</div>
         )
       ) : !loading && customProfiles.length === 0 ? (
         <EmptyState
@@ -484,7 +500,7 @@ export function RoutingProfilesTab({
           }
         />
       ) : (
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">{customProfiles.map(renderProfileCard)}</div>
+        <div className="gw-policy-list">{customProfiles.map(renderProfileCard)}</div>
       )}
 
       <RoutingProfileFormDrawer

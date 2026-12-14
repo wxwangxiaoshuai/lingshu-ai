@@ -1,8 +1,28 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { MoreHorizontal, Plus } from 'lucide-react';
-import { Drawer, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, EmptyState, Button, FormField, InlineCallout, Card, LightTable, Modal, PageSkeleton, StatusBadge, TextInput, toast, Text, linkClassName } from '@lingshu/ui';
+import { Plus, Store, Trash2 } from 'lucide-react';
+import {
+  Button,
+  DirectoryBlank,
+  DirectoryCell,
+  DirectoryCount,
+  DirectoryIdentity,
+  DirectoryNotice,
+  DirectoryRow,
+  DirectorySheet,
+  DirectoryToolbar,
+  Drawer,
+  FormField,
+  InlineCallout,
+  Modal,
+  PageSkeleton,
+  StatusMark,
+  Text,
+  TextInput,
+  linkClassName,
+  toast,
+} from '@lingshu/ui';
 import {
   MerchantApiError,
   merchantStoresApi,
@@ -12,6 +32,13 @@ import { useMerchantSession } from '../session/merchant-session';
 
 function truncateText(text: string, max = 30): string {
   return text.length > max ? `${text.slice(0, max)}…` : text;
+}
+
+function storePlace(store: StoreManageItemDto): string {
+  const city = store.city.trim();
+  const address = store.address.trim();
+  if (city && address && !address.startsWith(city)) return `${city} · ${address}`;
+  return address || city || '地址未填写';
 }
 
 export function StoresSettingsPage() {
@@ -148,161 +175,115 @@ export function StoresSettingsPage() {
   }
 
   if (storesQuery.isError) {
+    const message = storesQuery.error instanceof MerchantApiError
+      ? storesQuery.error.message
+      : '加载门店列表失败';
     return (
-      <Card className="space-y-3">
-        <InlineCallout tone="error">
-          {storesQuery.error instanceof MerchantApiError
-            ? storesQuery.error.message
-            : '加载门店列表失败，请稍后重试'}
-        </InlineCallout>
-        <div>
+      <DirectoryBlank
+        title={message}
+        action={(
           <Button type="button" variant="secondary" onClick={() => void storesQuery.refetch()}>
             重试
           </Button>
-        </div>
-      </Card>
+        )}
+      />
     );
   }
 
   const { items, quota } = storesQuery.data;
 
   return (
-    <div className="space-y-4">
-      <Card className="flex flex-wrap items-center justify-between gap-3 py-4">
-        <Text as="div" size="body" className="flex flex-wrap items-center gap-3">
-          <Text tone="muted">
-            营业中门店{' '}
-            <Text as="strong" mono weight="semibold" tone="default">
-              {quota.activeCount}
-            </Text>{' '}
-            家
-          </Text>
-        </Text>
-        <Button
-          type="button"
-          variant="primary"
-          disabled={isReadOnlyFrozen}
-          title={isReadOnlyFrozen ? '当前企业处于只读冻结状态，无法新建门店' : undefined}
-          onClick={openCreateDrawer}
-        >
-          <span className="inline-flex items-center gap-1.5">
-            <Plus className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-            <span>新建门店</span>
-          </span>
-        </Button>
-      </Card>
+    <div>
+      <DirectoryToolbar
+        leading={<DirectoryCount label="营业中门店" value={quota.activeCount} unit="家" />}
+        actions={(
+          <Button
+            type="button"
+            variant="primary"
+            disabled={isReadOnlyFrozen}
+            title={isReadOnlyFrozen ? '当前企业处于只读冻结状态，无法新建门店' : undefined}
+            onClick={openCreateDrawer}
+          >
+            <Plus className="size-4" strokeWidth={1.75} aria-hidden="true" />
+            新建门店
+          </Button>
+        )}
+      />
+
+      {isReadOnlyFrozen ? <DirectoryNotice>企业账户已冻结，当前仅可查看。</DirectoryNotice> : null}
 
       {items.length === 0 ? (
-        <EmptyState
+        <DirectoryBlank
           title="暂无门店"
-          description="新建门店后即可配置专属团队成员与经营任务。"
-          action={
-            <Button
-              type="button"
-              variant="primary"
-              disabled={isReadOnlyFrozen}
-              onClick={openCreateDrawer}
-            >
+          action={(
+            <Button type="button" variant="primary" disabled={isReadOnlyFrozen} onClick={openCreateDrawer}>
               新建门店
             </Button>
-          }
+          )}
         />
       ) : (
-        <Card className="overflow-hidden p-0">
-          <LightTable label="门店管理列表">
-            <thead>
-              <tr>
-                <th scope="col" className="px-5 py-3 font-medium">门店名称</th>
-                <th scope="col" className="px-5 py-3 font-medium">所在城市</th>
-                <th scope="col" className="px-5 py-3 font-medium">详细地址</th>
-                <th scope="col" className="px-5 py-3 font-medium">营业状态</th>
-                <th scope="col" className="px-5 py-3 font-medium">关联成员</th>
-                <th scope="col" className="px-5 py-3 text-right font-medium">操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((store) => (
-                <tr key={store.id} className="h-12">
-                  <td className="px-5 font-medium">
-                    <div className="flex items-center gap-2">
-                      <span>{store.name}</span>
-                      {store.isPrimary ? <StatusBadge tone="gray">总店</StatusBadge> : null}
-                    </div>
-                  </td>
-                  <td className="px-5">{store.city || '—'}</td>
-                  <td className="max-w-60 truncate px-5" title={store.address || undefined}>
-                    {store.address || '—'}
-                  </td>
-                  <td className="px-5">
-                    <StatusBadge tone={store.status === 'ACTIVE' ? 'green' : 'orange'}>
-                      {store.status === 'ACTIVE' ? '营业中' : '已冻结'}
-                    </StatusBadge>
-                  </td>
-                  <td className="px-5 font-mono">{store.totalMemberCount} 人</td>
-                  <td className="px-5 text-right">
-                    <div className="inline-flex items-center justify-end gap-1">
+        <DirectorySheet
+          label="门店管理列表"
+          variant="stores"
+          columns={['门店名称 / 地址', '营业状态', '关联成员', '操作']}
+        >
+          {items.map((store) => (
+            <DirectoryRow key={store.id}>
+              <DirectoryCell>
+                <DirectoryIdentity
+                  mark={<Store strokeWidth={1.75} aria-hidden="true" />}
+                  title={store.name}
+                  badge={store.isPrimary ? '总店' : undefined}
+                  meta={storePlace(store)}
+                />
+              </DirectoryCell>
+              <DirectoryCell>
+                <StatusMark tone={store.status === 'ACTIVE' ? 'live' : 'dim'}>
+                  {store.status === 'ACTIVE' ? '营业中' : '已冻结'}
+                </StatusMark>
+              </DirectoryCell>
+              <DirectoryCell>{store.totalMemberCount} 人</DirectoryCell>
+              <DirectoryCell ops>
+                {isReadOnlyFrozen ? (
+                  <Text tone="muted">—</Text>
+                ) : (
+                  <>
+                    <Button type="button" variant="brand-outline" size="sm" onClick={() => openEditDrawer(store)}>
+                      编辑
+                    </Button>
+                    {store.status === 'ACTIVE' ? (
+                      <Button type="button" variant="danger-outline" size="sm" onClick={() => setFreezeTarget(store)}>
+                        冻结
+                      </Button>
+                    ) : (
                       <Button
                         type="button"
-                        variant="text"
+                        variant="brand-outline"
                         size="sm"
-                        disabled={isReadOnlyFrozen}
-                        onClick={() => openEditDrawer(store)}
+                        loading={restoreMutation.isPending && restoreMutation.variables?.id === store.id}
+                        onClick={() => restoreMutation.mutate(store)}
                       >
-                        编辑
+                        恢复
                       </Button>
-                      {store.status === 'ACTIVE' ? (
-                        <Button
-                          type="button"
-                          variant="danger-outline"
-                          size="sm"
-                          disabled={isReadOnlyFrozen}
-                          onClick={() => setFreezeTarget(store)}
-                        >
-                          冻结
-                        </Button>
-                      ) : (
-                        <Button
-                          type="button"
-                          variant="text"
-                          size="sm"
-                          disabled={isReadOnlyFrozen}
-                          loading={restoreMutation.isPending && restoreMutation.variables?.id === store.id}
-                          onClick={() => restoreMutation.mutate(store)}
-                        >
-                          恢复
-                        </Button>
-                      )}
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            type="button"
-                            variant="text"
-                            size="icon"
-                            disabled={isReadOnlyFrozen}
-                            aria-label={`更多操作：${store.name}`}
-                          >
-                            <MoreHorizontal className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-32">
-                          <DropdownMenuItem
-                            tone="danger"
-                            onSelect={() => {
-                              setDeleteBlockedMsg(null);
-                              setDeleteTarget(store);
-                            }}
-                          >
-                            删除门店
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </LightTable>
-        </Card>
+                    )}
+                    <Button
+                      type="button"
+                      variant="danger-outline"
+                      size="icon"
+                      aria-label={`删除门店 ${store.name}`}
+                      onClick={() => {
+                        setDeleteBlockedMsg(null);
+                        setDeleteTarget(store);
+                      }}
+                    >
+                      <Trash2 className="size-4" strokeWidth={1.75} aria-hidden="true" />
+                    </Button>
+                  </>
+                )}
+              </DirectoryCell>
+            </DirectoryRow>
+          ))}
+        </DirectorySheet>
       )}
 
       {/* 新建 / 编辑门店抽屉 */}

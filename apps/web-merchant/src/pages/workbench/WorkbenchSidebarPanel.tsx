@@ -2,18 +2,13 @@ import type { AgentSessionDto, AgentSessionStatus, AgentSessionVisibility, Sessi
 import {
   AlertDialog,
   Button,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
   Modal,
   SegmentedControl,
   SessionListItem,
   Text,
   TextInput,
 } from '@lingshu/ui';
-import { Archive, MessageSquarePlus, MoreHorizontal, Pencil, RotateCcw, Trash2 } from 'lucide-react';
+import { MessageSquarePlus } from 'lucide-react';
 import { useState } from 'react';
 import type { MerchantRole } from '../../session/merchant-session';
 import { buildSessionListSubtitle, getSessionVisibilityOptions } from './workbench-rules';
@@ -145,67 +140,19 @@ export function WorkbenchSidebarPanel(props: WorkbenchSidebarPanelProps) {
               unread={props.unreadSessionIds.has(session.id)}
               archived={session.status === 'ARCHIVED'}
               onSelect={() => props.onSelectSession(session.id)}
-              actions={
-                canManage ? (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button type="button" variant="ghost" size="sm" aria-label={`管理会话 ${session.title}`}>
-                        <MoreHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem
-                        onSelect={() => {
-                          setRenamingSession(session);
-                          setRenameText(session.title);
-                        }}
-                      >
-                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                        重命名
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      {visibilityOptions.map((opt) => (
-                        <DropdownMenuItem
-                          key={opt.value}
-                          onSelect={() => void props.onChangeVisibility(session.id, opt.value)}
-                        >
-                          {session.visibilityScope === opt.value ? '✓ ' : ''}
-                          设为{opt.label}
-                        </DropdownMenuItem>
-                      ))}
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        onSelect={() =>
-                          void props.onArchiveToggle(
-                            session.id,
-                            session.status === 'ARCHIVED' ? 'ACTIVE' : 'ARCHIVED',
-                          )
-                        }
-                      >
-                        {session.status === 'ARCHIVED' ? (
-                          <>
-                            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                            恢复会话
-                          </>
-                        ) : (
-                          <>
-                            <Archive className="h-3.5 w-3.5" aria-hidden="true" />
-                            归档会话
-                          </>
-                        )}
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        tone="danger"
-                        disabled={Boolean(session.hasActiveRun)}
-                        onSelect={() => setDeletingSession(session)}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        删除会话
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                ) : null
-              }
+              menu={canManage ? {
+                visibility: session.visibilityScope,
+                options: visibilityOptions,
+                onVisibility: (scope) => void props.onChangeVisibility(session.id, scope),
+                onRename: () => {
+                  setRenamingSession(session);
+                  setRenameText(session.title);
+                },
+                onArchive: () => void props.onArchiveToggle(
+                  session.id, session.status === 'ARCHIVED' ? 'ACTIVE' : 'ARCHIVED',
+                ),
+                onDelete: () => setDeletingSession(session),
+              } : undefined}
             />
           );
         })}

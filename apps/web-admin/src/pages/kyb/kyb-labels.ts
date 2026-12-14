@@ -1,7 +1,17 @@
 import { KYB_STATUS_LABELS, type KybAttemptType, type KybCheckStatus, type KybStatus } from '@lingshu/shared/enums';
-import type { TagTone } from '@lingshu/ui';
+import type { OpsStateTone, TagTone } from '@lingshu/ui';
 
 export const KYB_STATUS_LABEL = KYB_STATUS_LABELS;
+
+/** 管理端运营队列文案：对齐原型 admin-ops「待复审 / 已通过 / 已驳回」 */
+export const ADMIN_KYB_STATUS_LABEL: Readonly<Record<KybStatus, string>> = {
+  UNSUBMITTED: '未提交',
+  MANUAL_REVIEW_PENDING: '待复审',
+  WITHDRAWN: '已撤回',
+  APPROVED: '已通过',
+  REJECTED: '已驳回',
+  REVOKED: '已撤销',
+};
 
 export const KYB_STATUS_TONE: Record<KybStatus, TagTone> = {
   UNSUBMITTED: 'gray',
@@ -11,6 +21,14 @@ export const KYB_STATUS_TONE: Record<KybStatus, TagTone> = {
   REJECTED: 'red',
   REVOKED: 'orange',
 };
+
+/** 列表状态点色相：对齐原型 `.state` wait / bad / dim */
+export function kybOpsTone(status: KybStatus): OpsStateTone {
+  if (status === 'MANUAL_REVIEW_PENDING') return 'wait';
+  if (status === 'REJECTED' || status === 'REVOKED') return 'bad';
+  if (status === 'APPROVED') return 'ok';
+  return 'dim';
+}
 
 export const ATTEMPT_LABEL: Record<KybAttemptType, string> = {
   AUTO_VERIFY: '自动核验',

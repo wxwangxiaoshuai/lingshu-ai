@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KybEntityType, KybStatus } from '@lingshu/shared';
-import { Button, Divider, FileUploader, FormField, InlineCallout, StepRail, TextInput, type UploadedFile } from '@lingshu/ui';
+import { Button, FileUploader, FormField, InlineCallout, TextInput, VerifyEnds, VerifyRail, VerifyTip, type UploadedFile, type VerifyStep } from '@lingshu/ui';
 import { previewUploadedFile } from '../../api/file-api';
 import { kybApi, type MerchantKybVerification } from '../../api/kyb-api';
 import { AttemptHint, KybCompanyFields } from './kyb-fields';
@@ -51,6 +51,8 @@ function viewToOutcome(view: MerchantKybVerification): AutoOutcome {
 export function KybAutoFlow(props: {
   remaining: number;
   doneLabel: string;
+  /** 上次驳回原因，展示在步骤条之前 */
+  notice?: string | null;
   wide?: boolean;
   initialDraft?: AutoDraft | null;
   onDraft: (draft: AutoDraft) => void;
@@ -136,14 +138,14 @@ export function KybAutoFlow(props: {
   };
 
   return (
-    <div className="space-y-5">
-      <StepRail orientation="horizontal" label="企业认证进度" steps={rail(step, outcome)} />
+    <div>
+      {props.notice ? <VerifyTip tone="warn">{props.notice}</VerifyTip> : null}
+      <VerifyRail label="企业认证进度" steps={rail(step, outcome)} />
       {formError ? <InlineCallout tone="error">{formError}</InlineCallout> : null}
       {step === 1 ? (
         <LicenseStep
           draft={draft}
           remaining={props.remaining}
-          wide={props.wide}
           creditError={creditError}
           upload={upload}
           onPatch={patch}
@@ -199,18 +201,18 @@ function seedDraft(initial: AutoDraft | null | undefined): AutoDraft {
   };
 }
 
-function rail(step: 1 | 2 | 3, outcome: AutoOutcome | null) {
-  const step3Status = step < 3
-    ? 'pending' as const
+function rail(step: 1 | 2 | 3, outcome: AutoOutcome | null): VerifyStep[] {
+  const step3Status: VerifyStep['status'] = step < 3
+    ? 'pending'
     : outcome?.kind === 'passed'
-      ? 'complete' as const
+      ? 'done'
       : outcome && outcome.kind !== 'busy'
-        ? 'blocked' as const
-        : 'current' as const;
+        ? 'blocked'
+        : 'active';
 
   return [
-    { id: 'info', label: '企业与法人信息', status: step > 1 ? 'complete' as const : 'current' as const },
-    { id: 'face', label: '法人刷脸', status: step === 2 ? 'current' as const : step > 2 ? 'complete' as const : 'pending' as const },
+    { id: 'info', label: '企业与法人信息', status: step > 1 ? 'done' : 'active' },
+    { id: 'face', label: '法人刷脸', status: step === 2 ? 'active' : step > 2 ? 'done' : 'pending' },
     { id: 'result', label: '核验结果', status: step3Status },
   ];
 }
@@ -218,7 +220,6 @@ function rail(step: 1 | 2 | 3, outcome: AutoOutcome | null) {
 function LicenseStep(props: {
   draft: AutoDraft;
   remaining: number;
-  wide?: boolean;
   creditError: string | null;
   upload: ReturnType<typeof useFileUpload>;
   onPatch: (next: Partial<AutoDraft>) => void;
@@ -227,31 +228,34 @@ function LicenseStep(props: {
   onNext: () => void;
 }) {
   return (
-    <div className="space-y-5">
-      <div className={props.wide ? 'grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:items-start' : 'space-y-4'}>
-        <FileUploader
-          label="营业执照"
-          accept={KYB_ACCEPT}
-          maxSizeBytes={KYB_MAX_BYTES}
-          maxCount={1}
-          value={props.draft.license ? [props.draft.license] : []}
-          onUpload={async (file, attempt, onProgress, signal) => {
-            const uploaded = await props.upload(file, attempt, onProgress, signal);
-            props.onPatch({ license: uploaded });
-            return uploaded;
-          }}
-          onPreview={previewUploadedFile}
-          onRemove={props.onRemoveLicense}
-        />
-        <div className="space-y-4">
-          <KybCompanyFields
-            entityType={props.draft.entityType}
-            companyName={props.draft.companyName}
-            creditCode={props.draft.creditCode}
-            legalPersonName={props.draft.legalPersonName}
-            creditError={props.creditError}
-            onChange={props.onPatch}
+    <div>
+      <div className="verify-fields">
+        <div className="verify-wide">
+          <FileUploader
+            label="营业执照"
+            accept={KYB_ACCEPT}
+            maxSizeBytes={KYB_MAX_BYTES}
+            maxCount={1}
+            value={props.draft.license ? [props.draft.license] : []}
+            onUpload={async (file, attempt, onProgress, signal) => {
+              const uploaded = await props.upload(file, attempt, onProgress, signal);
+              props.onPatch({ license: uploaded });
+              return uploaded;
+            }}
+            onPreview={previewUploadedFile}
+            onRemove={props.onRemoveLicense}
           />
+        </div>
+        <KybCompanyFields
+          layout="cells"
+          entityType={props.draft.entityType}
+          companyName={props.draft.companyName}
+          creditCode={props.draft.creditCode}
+          legalPersonName={props.draft.legalPersonName}
+          creditError={props.creditError}
+          onChange={props.onPatch}
+        />
+        <div className="verify-wide">
           <FormField label="法人身份证号" error={props.draft.legalPersonIdNo && !isValidIdCard(props.draft.legalPersonIdNo) ? '请输入有效的 18 位身份证号' : undefined}>
             {(control) => (
               <TextInput
@@ -267,18 +271,14 @@ function LicenseStep(props: {
           </FormField>
         </div>
       </div>
-      <Divider />
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <AttemptHint remaining={props.remaining} />
-        <div className="flex items-center gap-2">
-          {props.onCancel ? (
-            <Button type="button" variant="secondary" onClick={props.onCancel}>返回</Button>
-          ) : null}
-          <Button type="button" variant="primary" disabled={!ready(props.draft)} onClick={props.onNext}>
-            下一步，法人刷脸
-          </Button>
-        </div>
-      </div>
+      <VerifyEnds hint={<AttemptHint remaining={props.remaining} />}>
+        {props.onCancel ? (
+          <Button type="button" variant="secondary" onClick={props.onCancel}>返回</Button>
+        ) : null}
+        <Button type="button" variant="primary" disabled={!ready(props.draft)} onClick={props.onNext}>
+          下一步，法人刷脸
+        </Button>
+      </VerifyEnds>
     </div>
   );
 }

@@ -166,6 +166,7 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
           name: body.name,
           description: body.description ?? null,
           scope,
+          icon: body.icon ?? null,
           bizScope: body.bizScope ?? null,
           status: 'ACTIVE',
           metadataJson: body.metadata ?? {},
@@ -207,6 +208,7 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
         const updated = await kbRepository.update(tx, ctx.tenantId, kbId, {
           ...(body.name !== undefined ? { name: body.name } : {}),
           ...(body.description !== undefined ? { description: body.description } : {}),
+          ...(body.icon !== undefined ? { icon: body.icon } : {}),
           ...(body.bizScope !== undefined ? { bizScope: body.bizScope } : {}),
           ...(body.metadata !== undefined ? { metadataJson: body.metadata } : {}),
           ...(body.status !== undefined && body.status !== 'PUBLISHED' ? { status: body.status } : {}),
@@ -891,6 +893,7 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
           name: body.name,
           description: body.description ?? null,
           scope: 'PLATFORM_SHARED',
+          icon: body.icon ?? null,
           bizScope: body.bizScope ?? null,
           status: 'ACTIVE',
           metadataJson: body.metadata ?? {},
@@ -916,6 +919,7 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
         const updated = await kbRepository.update(tx, PLATFORM_TENANT_ID, kbId, {
           ...(body.name !== undefined ? { name: body.name } : {}),
           ...(body.description !== undefined ? { description: body.description } : {}),
+          ...(body.icon !== undefined ? { icon: body.icon } : {}),
           ...(body.bizScope !== undefined ? { bizScope: body.bizScope } : {}),
           ...(body.metadata !== undefined ? { metadataJson: body.metadata } : {}),
           ...(body.status !== undefined ? { status: body.status } : {}),
@@ -932,6 +936,40 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
         });
         return updated;
       });
+    },
+
+    /** 管理端删除平台官方行业库（仅允许删除草稿或已归档状态，防止误删线上在用库） */
+    async deletePlatformKbAdmin(actor: { traceId: TraceId; actorId: UserId }, kbId: KbId): Promise<{ deleted: true }> {
+      await withPlatformAdminTransaction(deps.db, async (tx) => {
+        const existing = await kbRepository.findById(tx, PLATFORM_TENANT_ID, kbId);
+        if (!existing || existing.scope !== 'PLATFORM_SHARED') {
+          throw AppError.of({ code: 'KB_NOT_FOUND', httpStatus: 404, message: '平台官方知识库不存在' });
+        }
+        if (existing.status === 'PUBLISHED') {
+          throw AppError.conflict('已发布的平台行业库请先归档下线后再删除');
+        }
+        await kbRepository.softDeletePlatformMountsByKbPlatform(tx, kbId);
+        await kbRepository.softDelete(tx, PLATFORM_TENANT_ID, kbId);
+        await auditRepository.append(tx, {
+          tenantId: PLATFORM_TENANT_ID,
+          actorUserId: actor.actorId,
+          action: 'kb.platform.delete',
+          targetType: 'knowledge_base',
+          targetId: kbId,
+          traceId: actor.traceId,
+          beforeSnapshot: { name: existing.name, status: existing.status },
+        });
+      });
+      const cleanupPayload: KbCleanupDeletedJobPayload = { tenantId: PLATFORM_TENANT_ID, kbId };
+      await deps.jobQueue.enqueue(JOB_QUEUES.ASYNC_WORKLOAD, ASYNC_WORKLOAD_JOB_NAMES.KB_CLEANUP_DELETED, {
+        traceId: actor.traceId,
+        tenantId: PLATFORM_TENANT_ID,
+        idempotencyKey: `kb_cleanup_platform_kb:${kbId}`,
+        triggerSource: 'event',
+        triggeredBy: actor.actorId,
+        payload: cleanupPayload,
+      });
+      return { deleted: true };
     },
 
     /** 显式断言目标知识库属于平台官方行业库（防管理端路由越权访问租户私域库） */

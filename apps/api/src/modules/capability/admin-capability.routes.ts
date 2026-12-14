@@ -1,3 +1,4 @@
+import { optionalAssetIcon } from '@lingshu/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
@@ -39,7 +40,7 @@ const CreatePlatformConnectorSchema = z.object({
   slug: ConnectorSlugSchema,
   name: z.string().trim().min(1).max(80),
   description: z.string().trim().max(300).optional(),
-  icon: z.string().trim().max(256).nullable().optional(),
+  icon: optionalAssetIcon(256),
   category: z.string().trim().max(40).optional(),
   transportType: ConnectorTransportTypeSchema,
   endpointConfig: z.record(z.unknown()).default({}),
@@ -53,7 +54,7 @@ const CreatePlatformConnectorSchema = z.object({
 const UpdatePlatformConnectorSchema = z.object({
   name: z.string().trim().min(1).max(80).optional(),
   description: z.string().trim().max(300).optional(),
-  icon: z.string().trim().max(256).nullable().optional(),
+  icon: optionalAssetIcon(256),
   category: z.string().trim().max(40).optional(),
   endpointConfig: z.record(z.unknown()).optional(),
   authScope: ConnectorAuthScopeSchema.optional(),
@@ -75,8 +76,20 @@ export function registerAdminCapabilityRoutes(
   const writeAuth = deps.guards.requireAdminAuth({ permission: 'admin.agent.manage' });
 
   app.get('/connectors', { preHandler: [readAuth] }, async (req, reply) => {
-    const items = await deps.capability.connectorService.listPlatformConnectors(asPlatformCtx(req.tenantContext!));
-    return reply.code(200).send(ApiResult.ok({ items }, req.traceId));
+    const query = parseOrThrow(
+      z.object({
+        status: ConnectorStatusSchema.optional(),
+        keyword: z.string().trim().max(100).optional(),
+        page: z.coerce.number().int().min(1).optional(),
+        pageSize: z.coerce.number().int().min(1).max(100).optional(),
+      }),
+      req.query ?? {},
+    );
+    const data = await deps.capability.connectorService.listPlatformConnectorsPaged(
+      asPlatformCtx(req.tenantContext!),
+      query,
+    );
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
   });
 
   app.post('/connectors', { preHandler: [writeAuth] }, async (req, reply) => {

@@ -29,4 +29,5 @@ export * from './agent-durable.js';
 export * from './agent-collab.js';
 export * from './agent-labels.js';
 export * from './capability.js';
+export * from './asset-icon.js';
 export * from './trace-context.js';

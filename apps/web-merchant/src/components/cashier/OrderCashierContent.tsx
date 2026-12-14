@@ -14,11 +14,12 @@ import {
   AlertDialog,
   Button,
   CashierBenefitStrip,
+  CashierCheckoutLayout,
   CashierHeader,
   CashierQrStage,
+  CashierReceiptSummary,
   CashierSuccessView,
   CashierZeroCard,
-  Divider,
   InlineCallout,
   Skeleton,
   StatusBadge,
@@ -300,6 +301,8 @@ export function OrderCashierContent({
     (order.fulfillmentStatus === 'SUCCEEDED' || order.fulfillmentStatus === 'MANUAL_RESOLVED');
   const fulfillmentMeta = getFulfillmentStatusMeta(order.paymentStatus, order.fulfillmentStatus);
   const benefit = extractCashierBenefitInfo(order);
+  const showCheckout =
+    order.paymentStatus === 'UNPAID' && !isExpired && order.payableAmountMicros > 0;
 
   return (
     <div className="flex flex-col gap-4">
@@ -319,23 +322,21 @@ export function OrderCashierContent({
         </InlineCallout>
       ) : null}
 
-      <CashierHeader
-        subject={order.subject}
-        orderId={order.id}
-        formattedAmount={formatMicrosCurrency(order.payableAmountMicros)}
-        countdownText={
-          order.paymentStatus === 'UNPAID' && !isExpired && order.payableAmountMicros > 0
-            ? formatCountdown(remainingMs)
-            : null
-        }
-        isUrgent={remainingMs < 180_000}
-        onCopyOrderId={() => {
-          void navigator.clipboard?.writeText(order.id);
-          toast.success('订单号已复制');
-        }}
-      />
+      {!showCheckout ? (
+        <CashierHeader
+          subject={order.subject}
+          orderId={order.id}
+          formattedAmount={formatMicrosCurrency(order.payableAmountMicros)}
+          countdownText={null}
+          isUrgent={remainingMs < 180_000}
+          onCopyOrderId={() => {
+            void navigator.clipboard?.writeText(order.id);
+            toast.success('订单号已复制');
+          }}
+        />
+      ) : null}
 
-      {order.paymentStatus === 'UNPAID' && !isExpired && benefit.stripSummary ? (
+      {showCheckout && benefit.stripSummary ? (
         <CashierBenefitStrip summary={benefit.stripSummary} savingsText={benefit.savingsText} />
       ) : null}
 
@@ -437,65 +438,90 @@ export function OrderCashierContent({
         />
       ) : (
         <div className="flex flex-col gap-4">
-          <CashierQrStage
-            qrDataUrl={qrDataUrl}
-            loading={submitting}
-            channelLabel="微信扫码支付"
-            fallbackAction={
-              <Button
-                size="sm"
-                variant="primary"
-                disabled={isWriteBlocked}
-                onClick={() => void handleInitiatePay('WECHAT_NATIVE')}
-              >
-                获取微信支付二维码
-              </Button>
-            }
-          />
-          {onContactAdvisor ? (
-            <div className="flex items-center justify-center gap-1">
-              <Text size="label" tone="subtle">如需企业对公转账或定制签约，</Text>
-              <Button type="button" size="sm" variant="text" onClick={onContactAdvisor}>
-                请联系专属顾问办理
-              </Button>
-            </div>
-          ) : null}
-
-          <Divider />
-
-          <div className="flex w-full flex-wrap items-center justify-between gap-2">
-            <Button
-              size="sm"
-              variant="secondary"
-              loading={syncing}
-              disabled={syncCooldown > 0}
-              onClick={() => void handleSyncStatus()}
-            >
-              <RefreshCw className="size-3.5" aria-hidden="true" />
-              {syncCooldown > 0 ? `刷新状态 (${syncCooldown}s)` : '我已支付，刷新状态'}
-            </Button>
-            <div className="flex items-center gap-2">
-              {!isWriteBlocked ? (
-                <>
-                  <Button
-                    size="sm"
-                    variant="text"
-                    loading={submitting}
-                    onClick={() => void handleInitiatePay('WECHAT_NATIVE')}
-                  >
-                    重新获取二维码
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="danger-outline"
-                    onClick={() => setCloseDialogOpen(true)}
-                  >
-                    取消订单
-                  </Button>
-                </>
-              ) : null}
-            </div>
-          </div>
+          {(() => {
+            const amount = formatMicrosCurrency(order.payableAmountMicros);
+            const whole = amount.startsWith('¥') ? amount.slice(1).split('.')[0]! : amount.split('.')[0]!;
+            const frac = amount.includes('.') ? `.${amount.split('.')[1]}` : '';
+            return (
+              <CashierCheckoutLayout
+                receipt={
+                  <CashierReceiptSummary
+                    planName={order.subject}
+                    planBadge={order.bizType}
+                    amountWhole={whole}
+                    amountFrac={frac}
+                    lines={[
+                      { label: '原价', value: formatMicrosCurrency(order.originalAmountMicros) },
+                      {
+                        label: '优惠抵扣',
+                        value:
+                          order.discountAmountMicros > 0
+                            ? `−${formatMicrosCurrency(order.discountAmountMicros)}`
+                            : '¥0.00',
+                      },
+                      { label: '应付金额', value: amount },
+                    ]}
+                    footer={
+                      !isWriteBlocked ? (
+                        <Button type="button" size="sm" variant="text" onClick={() => setCloseDialogOpen(true)}>
+                          取消订单
+                        </Button>
+                      ) : null
+                    }
+                  />
+                }
+                scan={
+                  <>
+                    <CashierQrStage
+                      qrDataUrl={qrDataUrl}
+                      loading={submitting}
+                      channelLabel="微信扫码支付"
+                      fallbackAction={
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          disabled={isWriteBlocked}
+                          onClick={() => void handleInitiatePay('WECHAT_NATIVE')}
+                        >
+                          获取微信支付二维码
+                        </Button>
+                      }
+                    />
+                    <div className="flex flex-col items-center gap-2">
+                      <Text size="label" tone="muted" mono>
+                        剩余 {formatCountdown(remainingMs)}
+                      </Text>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        loading={syncing}
+                        disabled={syncCooldown > 0}
+                        onClick={() => void handleSyncStatus()}
+                      >
+                        <RefreshCw className="size-3.5" aria-hidden="true" />
+                        {syncCooldown > 0 ? `刷新状态 (${syncCooldown}s)` : '我已支付，刷新状态'}
+                      </Button>
+                      {!isWriteBlocked ? (
+                        <Button
+                          size="sm"
+                          variant="text"
+                          loading={submitting}
+                          onClick={() => void handleInitiatePay('WECHAT_NATIVE')}
+                        >
+                          重新获取二维码
+                        </Button>
+                      ) : null}
+                      {onContactAdvisor ? (
+                        <Button type="button" size="sm" variant="text" onClick={onContactAdvisor}>
+                          企业对公转账请联系顾问
+                        </Button>
+                      ) : null}
+                    </div>
+                  </>
+                }
+              />
+            );
+          })()}
         </div>
       )}
 

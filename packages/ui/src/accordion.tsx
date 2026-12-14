@@ -15,6 +15,7 @@ export interface AccordionProps {
   readonly type?: 'single' | 'multiple';
   /** type='single' 时是否允许收起全部项（默认 true） */
   readonly collapsible?: boolean;
+  readonly showActionLabel?: boolean;
   readonly items: readonly AccordionItemData[];
   /** 受控展开值（统一使用字符串数组，兼容 single 与 multiple） */
   readonly value?: readonly string[];
@@ -31,6 +32,7 @@ export interface AccordionProps {
 export function Accordion({
   type = 'multiple',
   collapsible = true,
+  showActionLabel = false,
   items,
   value,
   defaultValue,
@@ -84,13 +86,19 @@ export function Accordion({
   }
 
   return (
-    <div className={cn('divide-y divide-hairline border-y border-hairline', className)}>
+    <div className={cn('flex flex-col gap-2', className)}>
       {items.map((item, index) => {
         const isOpen = openValues.includes(item.value);
         const triggerId = `${baseId}-trigger-${index}`;
         const panelId = `${baseId}-panel-${index}`;
         return (
-          <div key={item.value}>
+          <div
+            key={item.value}
+            className={cn(
+              'overflow-hidden rounded-md border border-outline transition-colors duration-200 motion-reduce:transition-none',
+              isOpen ? 'border-brand/25 bg-surface' : 'bg-surface-subtle/70',
+            )}
+          >
             <button
               ref={(el) => {
                 triggerRefs.current[index] = el;
@@ -103,23 +111,37 @@ export function Accordion({
               onClick={() => toggleItem(item.value)}
               onKeyDown={(e) => handleKeyDown(e, index)}
               className={cn(
-                'flex w-full items-center justify-between gap-3 py-3 text-left text-body font-medium text-content transition-colors duration-200 motion-reduce:transition-none',
-                'hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/20 focus-visible:rounded-xs',
-                item.disabled && 'cursor-not-allowed text-content-disabled hover:text-content-disabled',
+                'flex w-full cursor-pointer items-center justify-between gap-3 px-3.5 py-2.5 text-left text-body font-semibold transition-colors duration-200 motion-reduce:transition-none',
+                isOpen ? 'text-brand' : 'text-brand/90',
+                'hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand',
+                item.disabled &&
+                  'cursor-not-allowed text-content-disabled hover:bg-transparent hover:text-content-disabled',
               )}
             >
-              <span className="min-w-0 flex-1 truncate">{item.title}</span>
+              <span className={cn('min-w-0 flex-1', showActionLabel ? 'break-words' : 'truncate')}>{item.title}</span>
               <span className="flex shrink-0 items-center gap-2">
                 {item.meta ? (
                   <span className="text-caption font-normal text-content-muted">{item.meta}</span>
                 ) : null}
-                <ChevronDown
+                {showActionLabel && (
+                  <span aria-hidden="true" className="text-label font-medium">
+                    {isOpen ? '收起' : '展开'}
+                  </span>
+                )}
+                <span
                   aria-hidden="true"
                   className={cn(
-                    'size-4 text-content-muted transition-transform duration-200 motion-reduce:transition-none',
-                    isOpen && 'rotate-180',
+                    'inline-flex size-6 items-center justify-center rounded-sm border border-brand/20 bg-surface text-brand',
+                    isOpen && 'bg-brand/10',
                   )}
-                />
+                >
+                  <ChevronDown
+                    className={cn(
+                      'size-3.5 transition-transform duration-200 motion-reduce:transition-none',
+                      isOpen && 'rotate-180',
+                    )}
+                  />
+                </span>
               </span>
             </button>
             <div
@@ -127,7 +149,7 @@ export function Accordion({
               role="region"
               aria-labelledby={triggerId}
               hidden={!isOpen}
-              className="pb-3.5 text-body text-content-muted"
+              className="border-t border-hairline px-3.5 pb-3.5 pt-2 text-body text-content-muted"
             >
               {isOpen ? item.content : null}
             </div>

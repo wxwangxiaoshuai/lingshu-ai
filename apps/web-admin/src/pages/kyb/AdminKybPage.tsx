@@ -3,43 +3,54 @@ import { useNavigate } from 'react-router';
 import type { KybStatus } from '@lingshu/shared';
 import {
   Button,
-  Card,
   DataTable,
-  FormField,
+  EmptyState,
+  OpsEntityCell,
+  OpsStateDot,
   PageContainer,
+  PageSkeleton,
   Pagination,
-  SegmentedControl,
   SelectInput,
-  StatusBadge,
   Text,
   TextInput,
   type DataTableColumn,
 } from '@lingshu/ui';
 import { handleAdminApiError } from '../../api-client';
 import { adminKybApi, type AdminKybRecord } from '../../api/kyb-api';
-import { formatDateTime, KYB_STATUS_LABEL, KYB_STATUS_TONE } from './kyb-labels';
+import { AdminApiErrorPage } from '../AdminApiErrorPage';
+import {
+  ADMIN_KYB_STATUS_LABEL,
+  formatDateTime,
+  kybOpsTone,
+} from './kyb-labels';
 
 const DEFAULT_PAGE_SIZE = 10;
-type Queue = 'pending' | 'all';
 
 interface DraftFilters {
-  readonly tenantId: string;
-  readonly companyName: string;
-  readonly creditCode: string;
+  readonly keyword: string;
   readonly status: '' | KybStatus;
 }
 
-const EMPTY_FILTERS: DraftFilters = { tenantId: '', companyName: '', creditCode: '', status: '' };
+const EMPTY_FILTERS: DraftFilters = { keyword: '', status: '' };
 
 const STATUS_OPTIONS = [
   { value: '', label: '全部状态' },
-  ...(Object.keys(KYB_STATUS_LABEL) as KybStatus[]).map((status) => ({ value: status, label: KYB_STATUS_LABEL[status] })),
+  ...(Object.keys(ADMIN_KYB_STATUS_LABEL) as KybStatus[])
+    .filter((status) => status !== 'UNSUBMITTED')
+    .map((status) => ({ value: status, label: ADMIN_KYB_STATUS_LABEL[status] })),
 ];
 
-/** 管理端企业认证工作台。筛选要点「查询」才发请求，待复审数量用分页 total。 */
+/** 关键词同时覆盖企业名称与信用代码：纯字母数字长串按信用代码查 */
+function resolveKeyword(keyword: string): { companyName?: string; creditCode?: string } {
+  const term = keyword.trim();
+  if (!term) return {};
+  if (/^[0-9A-Za-z]{10,}$/.test(term)) return { creditCode: term };
+  return { companyName: term };
+}
+
+/** 管理端企业认证队列：对齐原型 admin-ops `#kyb` 面板 / 待复审提示 / 查询条 */
 export function AdminKybPage() {
   const navigate = useNavigate();
-  const [queue, setQueue] = useState<Queue>('pending');
   const [draft, setDraft] = useState<DraftFilters>(EMPTY_FILTERS);
   const [applied, setApplied] = useState<DraftFilters>(EMPTY_FILTERS);
   const [page, setPage] = useState(1);
@@ -50,37 +61,41 @@ export function AdminKybPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async (syncPending = false) => {
+  const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const status = queue === 'pending' ? 'MANUAL_REVIEW_PENDING' : applied.status || undefined;
+      const resolved = resolveKeyword(applied.keyword);
       const result = await adminKybApi.list({
         page,
         pageSize,
-        status,
-        tenantId: applied.tenantId,
-        companyName: applied.companyName,
-        creditCode: applied.creditCode,
+        status: applied.status || undefined,
+        companyName: resolved.companyName,
+        creditCode: resolved.creditCode,
       });
       setRows(result.items);
       setTotal(result.pagination.total);
-      if (queue === 'pending') {
-        setPendingTotal(result.pagination.total);
-      } else if (syncPending) {
-        const pendingRes = await adminKybApi.list({ page: 1, pageSize: 1, status: 'MANUAL_REVIEW_PENDING' });
-        setPendingTotal(pendingRes.pagination.total);
-      }
+
+      const pendingRes = await adminKybApi.list({
+        page: 1,
+        pageSize: 1,
+        status: 'MANUAL_REVIEW_PENDING',
+      });
+      setPendingTotal(pendingRes.pagination.total);
     } catch (err) {
       handleAdminApiError(err, { onFallback: (message) => setError(message) });
     } finally {
       setLoading(false);
     }
-  }, [applied, page, pageSize, queue]);
+  }, [applied, page, pageSize]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  const openDetail = (row: AdminKybRecord) => {
+    void navigate(`/kyb/${encodeURIComponent(row.id)}`);
+  };
 
   const columns: readonly DataTableColumn<AdminKybRecord>[] = [
     {
@@ -88,38 +103,66 @@ export function AdminKybPage() {
       header: '企业名称',
       sticky: 'left',
       cell: (row) => (
-        <Button type="button" variant="link" onClick={() => void navigate(`/kyb/${encodeURIComponent(row.id)}`)}>
-          {row.companyName}
-        </Button>
+        <OpsEntityCell
+          markName={row.companyName}
+          showMark={false}
+          name={
+            <Button type="button" variant="link" onClick={() => openDetail(row)}>
+              {row.companyName}
+            </Button>
+          }
+          sub={row.id}
+        />
       ),
     },
-    { key: 'credit', header: '统一社会信用代码', cell: (row) => <Text mono>{row.creditCode}</Text> },
+    {
+      key: 'credit',
+      header: '统一社会信用代码',
+      cell: (row) => (
+        <Text size="label" mono>
+          {row.creditCode}
+        </Text>
+      ),
+    },
     {
       key: 'status',
       header: '状态',
-      cell: (row) => <StatusBadge tone={KYB_STATUS_TONE[row.status]}>{KYB_STATUS_LABEL[row.status]}</StatusBadge>,
+      cell: (row) => (
+        <OpsStateDot tone={kybOpsTone(row.status)}>
+          {ADMIN_KYB_STATUS_LABEL[row.status]}
+        </OpsStateDot>
+      ),
     },
     {
       key: 'attempts',
       header: '剩余免费核验',
       numeric: true,
-      cell: (row) => <Text mono>{String(row.remainingFreeAttempts)}</Text>,
+      cell: (row) => (
+        <Text size="label" mono>
+          {row.remainingFreeAttempts} 次
+        </Text>
+      ),
     },
-    { key: 'created', header: '提交时间', cell: (row) => <Text mono tone="muted">{formatDateTime(row.createdAt)}</Text> },
+    {
+      key: 'created',
+      header: '提交时间',
+      cell: (row) => (
+        <Text size="label" mono tone="muted">
+          {formatDateTime(row.createdAt)}
+        </Text>
+      ),
+    },
     {
       key: 'actions',
       header: '操作',
       align: 'right',
       sticky: 'right',
       cell: (row) => (
-        <Button
-          type="button"
-          variant="text"
-          size="sm"
-          onClick={() => void navigate(`/kyb/${encodeURIComponent(row.id)}`)}
-        >
-          {row.status === 'MANUAL_REVIEW_PENDING' ? '审核处理' : '查看详情'}
-        </Button>
+        <div className="admin-ops-acts">
+          <Button type="button" variant="text" size="sm" onClick={() => openDetail(row)}>
+            {row.status === 'MANUAL_REVIEW_PENDING' ? '审核处理' : '查看详情'}
+          </Button>
+        </div>
       ),
     },
   ];
@@ -136,115 +179,105 @@ export function AdminKybPage() {
     setPage(1);
   };
 
+  const viewPendingOnly = () => {
+    const next: DraftFilters = { keyword: '', status: 'MANUAL_REVIEW_PENDING' };
+    setDraft(next);
+    setApplied(next);
+    setPage(1);
+  };
+
   return (
-    <PageContainer title="企业认证" description="检索认证档案，处理人工复审与合规撤销">
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <SegmentedControl
-            aria-label="认证队列"
-            value={queue}
-            onValueChange={(value) => {
-              setQueue(value);
-              setPage(1);
-            }}
-            options={[
-              { value: 'pending', label: `待复审 ${pendingTotal}` },
-              { value: 'all', label: '全部' },
-            ]}
-          />
-          <Text size="label" tone="muted">
-            共 <Text mono weight="semibold">{total}</Text> 条认证记录
-          </Text>
+    <PageContainer
+      title="企业认证"
+      description="核对企业资料，处理人工复审与认证撤销。"
+      width="workspace"
+    >
+      <div className="admin-ops">
+        <div className="admin-ops-note" role="status">
+          待复审 {pendingTotal} 家
+          <Button
+            type="button"
+            variant="text"
+            size="sm"
+            className="admin-ops-note-act"
+            onClick={viewPendingOnly}
+          >
+            只看待复审
+          </Button>
         </div>
 
-        <Card padding="md">
-          <form className="flex flex-wrap items-end gap-3" onSubmit={search}>
-            <div className="min-w-[180px] flex-1">
-              <FormField label="租户">
-                {(control) => (
-                  <TextInput
-                    {...control}
-                    name="tenantId"
-                    autoComplete="off"
-                    placeholder="输入租户 ID…"
-                    value={draft.tenantId}
-                    onChange={(event) => setDraft({ ...draft, tenantId: event.target.value })}
-                  />
-                )}
-              </FormField>
-            </div>
-            <div className="min-w-[180px] flex-1">
-              <FormField label="企业名称">
-                {(control) => (
-                  <TextInput
-                    {...control}
-                    name="companyName"
-                    autoComplete="organization"
-                    placeholder="输入企业名称…"
-                    value={draft.companyName}
-                    onChange={(event) => setDraft({ ...draft, companyName: event.target.value })}
-                  />
-                )}
-              </FormField>
-            </div>
-            <div className="min-w-[180px] flex-1">
-              <FormField label="信用代码">
-                {(control) => (
-                  <TextInput
-                    {...control}
-                    name="creditCode"
-                    autoComplete="off"
-                    spellCheck={false}
-                    placeholder="输入信用代码…"
-                    value={draft.creditCode}
-                    onChange={(event) => setDraft({ ...draft, creditCode: event.target.value })}
-                  />
-                )}
-              </FormField>
-            </div>
-            {queue === 'all' ? (
-              <div className="min-w-[150px]">
-                <FormField label="状态">
-                  {(control) => (
-                    <SelectInput
-                      id={control.id}
-                      aria-label="状态"
-                      value={draft.status}
-                      options={STATUS_OPTIONS}
-                      onValueChange={(value) => setDraft({ ...draft, status: value as DraftFilters['status'] })}
-                    />
-                  )}
-                </FormField>
-              </div>
-            ) : null}
-            <div className="flex shrink-0 items-center gap-2">
-              <Button type="submit" variant="primary">查询</Button>
-              <Button type="button" variant="secondary" onClick={reset}>重置</Button>
-            </div>
-          </form>
-        </Card>
+        <section className="admin-ops-panel">
+          <div className="admin-ops-panel-head">
+            <h2>
+              认证队列 <small>· {loading ? '…' : total}</small>
+            </h2>
+          </div>
 
-        <DataTable
-          label="企业认证列表"
-          columns={columns}
-          rows={rows}
-          getRowKey={(row) => row.id}
-          loading={loading}
-          error={error ?? undefined}
-          onRetry={() => void load()}
-          emptyText="没有符合条件的认证档案"
-        />
-        <Pagination
-          page={page}
-          pageSize={pageSize}
-          total={total}
-          onPageChange={setPage}
-          onPageSizeChange={(next) => {
-            setPageSize(next);
-            setPage(1);
-          }}
-          aria-label="认证列表分页"
-        />
+          <form className="admin-ops-query" onSubmit={search} onReset={reset}>
+            <div className="admin-ops-search">
+              <TextInput
+                aria-label="企业名称或信用代码"
+                placeholder="企业名称或信用代码"
+                value={draft.keyword}
+                onChange={(event) => setDraft({ ...draft, keyword: event.target.value })}
+              />
+            </div>
+            <div className="admin-ops-filter">
+              <SelectInput
+                aria-label="状态"
+                value={draft.status}
+                options={STATUS_OPTIONS}
+                onValueChange={(value) =>
+                  setDraft({ ...draft, status: value as DraftFilters['status'] })
+                }
+              />
+            </div>
+            <Button type="submit" variant="secondary">
+              查询
+            </Button>
+            <Button type="reset" variant="text">
+              重置
+            </Button>
+          </form>
+
+          {loading ? (
+            <PageSkeleton variant="table" label="正在加载认证队列" />
+          ) : error ? (
+            <AdminApiErrorPage
+              error={new Error(error)}
+              isFetching={false}
+              onRetry={() => void load()}
+            />
+          ) : rows.length === 0 ? (
+            <EmptyState
+              title="暂无匹配的认证记录"
+              description={
+                applied.keyword || applied.status
+                  ? '未找到匹配结果，请调整筛选条件。'
+                  : '当前暂无认证队列记录。'
+              }
+            />
+          ) : (
+            <DataTable
+              label="企业认证列表"
+              columns={columns}
+              rows={rows}
+              getRowKey={(row) => row.id}
+            />
+          )}
+
+          <Pagination
+            page={page}
+            pageSize={pageSize}
+            total={total}
+            onPageChange={setPage}
+            onPageSizeChange={(next) => {
+              setPageSize(next);
+              setPage(1);
+            }}
+            aria-label="认证列表分页"
+          />
+        </section>
       </div>
     </PageContainer>
   );

@@ -1,0 +1,663 @@
+/* 订阅账本舞台：对齐 957 billing.html。色值只引用 tokens 语义变量。 */
+
+.billing-hero {
+  padding: 18px 22px 15px;
+  border-radius: var(--radius-xl);
+  background:
+    radial-gradient(ellipse at 68% 0%, color-mix(in srgb, var(--color-accent) 18%, transparent), transparent 50%),
+    linear-gradient(115deg, var(--color-brand-subtle), color-mix(in srgb, var(--color-accent) 8%, var(--color-surface)));
+}
+
+.billing-hero-row,
+.billing-hero-actions,
+.billing-crew,
+.billing-benefits,
+.billing-money,
+.billing-breakdown,
+.billing-phone-row,
+.billing-chart-head,
+.billing-mix,
+.billing-shop-title,
+.billing-shop-buy,
+.billing-offer-perks,
+.billing-coins {
+  display: flex;
+  align-items: center;
+}
+
+.billing-hero-row,
+.billing-hero-actions,
+.billing-benefits,
+.billing-money,
+.billing-breakdown,
+.billing-chart-head,
+.billing-shop-buy,
+.billing-offer-perks {
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+.billing-hero-row {
+  gap: 12px;
+}
+
+.billing-hero-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.billing-hero-copy h2 {
+  margin: 0;
+  font-size: var(--text-section);
+  font-weight: 600;
+  color: var(--color-content);
+  letter-spacing: -0.2px;
+}
+
+.billing-hero-copy small {
+  display: block;
+  margin-top: 3px;
+  font-size: var(--text-label);
+  color: var(--color-content-muted);
+}
+
+.billing-hero-actions {
+  margin-left: auto;
+  gap: 8px;
+}
+
+.billing-crew {
+  gap: 0;
+  margin-right: 4px;
+}
+
+.billing-crew > * {
+  width: 45px;
+  height: 45px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--color-surface) 90%, transparent);
+  margin-right: -8px;
+  box-shadow: 0 3px 9px color-mix(in srgb, var(--color-brand-strong) 8%, transparent);
+}
+
+.billing-benefits {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: 15px;
+  padding-top: 12px;
+  border-top: 1px solid color-mix(in srgb, var(--color-brand) 12%, var(--color-hairline));
+  gap: 9px;
+}
+
+.billing-benefit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px;
+  font-size: var(--text-label);
+  color: var(--color-content-muted);
+}
+
+.billing-benefit b {
+  color: var(--color-content);
+  font-size: var(--text-body);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.billing-ledger-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+  margin: 22px 0 10px;
+}
+
+.billing-ledger-bar h2 {
+  margin: 0;
+  font-size: var(--text-section);
+  font-weight: 600;
+}
+
+.billing-ledger-bar .billing-hero-actions {
+  margin-left: auto;
+}
+
+.billing-money {
+  align-items: stretch;
+  gap: 22px;
+  padding: 5px 0 16px;
+  border-bottom: 1px solid var(--color-hairline);
+}
+
+.billing-amount {
+  flex: 1;
+  min-width: 140px;
+}
+
+.billing-amount small {
+  display: block;
+  font-size: var(--text-label);
+  color: var(--color-content-muted);
+  line-height: 1.8;
+}
+
+.billing-amount strong {
+  display: block;
+  font: 600 30px/1.4 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: var(--color-brand-action);
+  letter-spacing: -0.6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.billing-amount[data-tone='danger'] strong {
+  color: var(--color-danger);
+}
+
+.billing-breakdown {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  align-items: center;
+  flex: 1.65;
+}
+
+.billing-breakdown > div small {
+  display: block;
+  font-size: var(--text-label);
+  color: var(--color-content-muted);
+}
+
+.billing-breakdown > div b {
+  display: block;
+  font: 600 19px/1.7 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-content);
+}
+
+.billing-phone {
+  border-left: 1px solid var(--color-hairline);
+  padding-left: 20px;
+  align-self: center;
+  min-width: 140px;
+}
+
+.billing-phone-row {
+  gap: 5px;
+  font-size: var(--text-body);
+  color: var(--color-content);
+}
+
+.billing-phone-amount {
+  display: block;
+  margin-top: 4px;
+  font: 600 var(--text-section) / 1.4 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-content);
+}
+
+.billing-phone small {
+  display: block;
+  margin-top: 6px;
+  font-size: var(--text-label);
+  color: var(--color-content-muted);
+}
+
+.billing-chart-head {
+  margin: 18px 0 9px;
+  gap: 12px;
+}
+
+.billing-chart-head > b {
+  font-size: var(--text-body);
+  font-weight: 600;
+}
+
+.billing-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: var(--text-label);
+  color: var(--color-content-muted);
+}
+
+.billing-legend span::before {
+  content: '';
+  display: inline-block;
+  width: 14px;
+  margin-right: 5px;
+  vertical-align: middle;
+  border-top: 2px solid var(--color-brand);
+}
+
+.billing-legend span + span::before {
+  border-top-style: dashed;
+  border-top-color: var(--color-accent);
+}
+
+.billing-graphs {
+  display: grid;
+  grid-template-columns: 1.8fr 1fr;
+  gap: 25px;
+  align-items: center;
+}
+
+.billing-mix {
+  justify-content: space-evenly;
+  gap: 14px;
+}
+
+.billing-ring {
+  width: 106px;
+  height: 106px;
+  flex: none;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+
+.billing-ring-core {
+  width: 80px;
+  height: 80px;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  background: var(--color-surface);
+  border-radius: 50%;
+}
+
+.billing-ring-core small {
+  font-size: var(--text-label);
+  color: var(--color-content-muted);
+}
+
+.billing-ring-core b {
+  font: 600 var(--text-body) / 1.4 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-content);
+}
+
+.billing-mix-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 145px;
+}
+
+.billing-mix-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-label);
+  color: var(--color-content-muted);
+  margin: 10px 0;
+}
+
+.billing-mix-list i {
+  height: 7px;
+  width: 7px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.billing-mix-list i[data-hue='blue'] { background: var(--color-hue-blue); }
+.billing-mix-list i[data-hue='turquoise'] { background: var(--color-hue-turquoise); }
+.billing-mix-list i[data-hue='wathet'] { background: var(--color-hue-wathet); }
+.billing-mix-list i[data-hue='orange'] { background: var(--color-hue-orange); }
+
+.billing-mix-list b {
+  margin-left: auto;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: var(--color-content);
+}
+
+.billing-shop-shell {
+  background:
+    linear-gradient(
+      155deg,
+      var(--color-brand-subtle),
+      var(--color-surface) 46%,
+      color-mix(in srgb, var(--color-accent) 8%, var(--color-surface))
+    );
+}
+
+.billing-shop-dialog {
+  border-radius: 20px;
+}
+
+.billing-shop-body {
+  padding-inline: 30px;
+  padding-top: 4px;
+}
+
+.billing-shop-title {
+  flex-direction: column;
+  text-align: center;
+  margin-bottom: 21px;
+  gap: 4px;
+}
+
+.billing-shop-title h2 {
+  margin: 0;
+  font-size: 25px;
+  font-weight: 600;
+  letter-spacing: -0.6px;
+  color: var(--color-content);
+}
+
+.billing-shop-title p {
+  margin: 0;
+  color: var(--color-content-muted);
+  font-size: var(--text-label);
+}
+
+.billing-offers {
+  display: grid;
+  grid-template-columns: repeat(var(--billing-cols, 3), minmax(0, 1fr));
+  gap: 16px;
+}
+
+.billing-offer {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  text-align: left;
+  overflow: hidden;
+  border: 1px solid var(--color-outline);
+  border-radius: var(--radius-xl);
+  padding: 21px;
+  gap: 9px;
+  background:
+    radial-gradient(ellipse at top right, var(--billing-tint, var(--color-brand-subtle)), transparent 56%),
+    var(--color-surface);
+  color: var(--color-content);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--color-brand-strong) 4%, transparent);
+  cursor: pointer;
+}
+
+.billing-offer:hover {
+  border-color: color-mix(in srgb, var(--color-brand) 45%, var(--color-outline));
+}
+
+.billing-offer[aria-pressed='true'] {
+  border-color: var(--color-brand);
+  box-shadow:
+    inset 0 0 0 1px var(--color-brand),
+    0 8px 20px color-mix(in srgb, var(--color-brand) 8%, transparent);
+}
+
+.billing-offer[data-tint='blue'] { --billing-tint: var(--color-brand-subtle); }
+.billing-offer[data-tint='teal'] { --billing-tint: var(--color-hue-turquoise-bg); }
+.billing-offer[data-tint='gold'] { --billing-tint: var(--color-warning-subtle); }
+
+.billing-offer-bust {
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  width: 83px;
+  height: 83px;
+  filter: drop-shadow(0 5px 4px color-mix(in srgb, var(--color-brand-strong) 15%, transparent));
+}
+
+.billing-offer-name {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.6;
+  padding-right: 72px;
+}
+
+.billing-offer-desc {
+  font-size: var(--text-label);
+  color: var(--color-content-muted);
+  min-height: 32px;
+  max-width: calc(100% - 43px);
+}
+
+.billing-offer-price {
+  font: 600 32px/1.3 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  letter-spacing: -1px;
+  font-variant-numeric: tabular-nums;
+}
+
+.billing-offer-price small {
+  font: 400 var(--text-label) / 1.4 inherit;
+  letter-spacing: 0;
+  color: var(--color-content-muted);
+}
+
+.billing-offer-perks {
+  display: grid;
+  gap: 10px;
+  padding: 14px 0;
+  border-top: 1px solid var(--color-hairline);
+  font-size: var(--text-body);
+}
+
+.billing-offer-perks span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--color-content);
+}
+
+.billing-offer-choose {
+  margin-top: auto;
+  background: var(--color-surface-selected);
+  border-radius: var(--radius-md);
+  color: var(--color-brand-action);
+  text-align: center;
+  padding: 8px;
+  font-size: var(--text-body);
+  font-weight: 500;
+}
+
+.billing-offer[aria-pressed='true'] .billing-offer-choose {
+  background: color-mix(in srgb, var(--color-brand) 12%, var(--color-surface-selected));
+  color: var(--color-brand-action);
+}
+
+.billing-offer:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+.billing-offer:disabled .billing-offer-choose {
+  background: var(--color-surface-subtle);
+  color: var(--color-content-muted);
+}
+
+.billing-shop-buy {
+  gap: 16px;
+  padding: 18px 0 0;
+  margin-top: 18px;
+  border-top: 1px solid var(--color-outline);
+}
+
+.billing-shop-buy > div:first-child {
+  flex: 1;
+  font-size: var(--text-body);
+  min-width: 160px;
+}
+
+.billing-shop-buy small {
+  display: block;
+  margin-top: 3px;
+  color: var(--color-content-muted);
+}
+
+.billing-shop-buy strong {
+  font: 600 24px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: var(--color-brand-action);
+  font-variant-numeric: tabular-nums;
+}
+
+.billing-coins {
+  height: 82px;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 1px;
+  margin: 0 0 8px;
+}
+
+.billing-coins i {
+  width: 59px;
+  height: var(--billing-coin-h, 34px);
+  position: relative;
+  border-radius: 50% / 12px;
+  background:
+    repeating-linear-gradient(
+      0deg,
+      transparent 0 6px,
+      color-mix(in srgb, var(--color-surface) 55%, transparent) 7px,
+      color-mix(in srgb, var(--color-warning) 15%, transparent) 9px
+    ),
+    linear-gradient(
+      90deg,
+      var(--color-warning),
+      color-mix(in srgb, var(--color-warning) 55%, var(--color-surface)),
+      color-mix(in srgb, var(--color-warning) 25%, var(--color-surface)),
+      var(--color-warning)
+    );
+  box-shadow: 0 6px 8px color-mix(in srgb, var(--color-warning) 12%, transparent);
+}
+
+.billing-coins i + i {
+  margin-left: -17px;
+}
+
+.billing-coins i::before {
+  content: '✦';
+  position: absolute;
+  top: -5px;
+  left: 0;
+  right: 0;
+  border: 2px solid color-mix(in srgb, var(--color-warning) 40%, var(--color-surface));
+  color: var(--color-warning);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--color-warning) 20%, var(--color-surface)),
+    var(--color-warning)
+  );
+  text-align: center;
+  font: 18px/19px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  border-radius: 50%;
+}
+
+.billing-offers[data-packs] .billing-offer {
+  text-align: center;
+}
+
+.billing-offers[data-packs] .billing-offer-name,
+.billing-offers[data-packs] .billing-offer-price,
+.billing-offers[data-packs] .billing-offer-desc {
+  padding-right: 0;
+  max-width: 100%;
+}
+
+.billing-offers[data-packs] .billing-offer-perks span {
+  justify-content: center;
+}
+
+@media (max-width: 860px) {
+  .billing-graphs {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+
+  .billing-mix {
+    justify-content: flex-start;
+  }
+
+  .billing-mix-list {
+    flex: 1;
+    display: flex;
+    justify-content: space-around;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .billing-ring {
+    width: 78px;
+    height: 78px;
+  }
+
+  .billing-ring-core {
+    width: 60px;
+    height: 60px;
+    font-size: var(--text-label);
+  }
+
+  .billing-hero {
+    padding: 14px;
+  }
+
+  .billing-phone {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    border: 0;
+    padding: 0;
+  }
+
+  .billing-phone small {
+    margin: 0;
+  }
+
+  .billing-money {
+    gap: 12px;
+  }
+
+  .billing-benefits {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .billing-hero-actions {
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 680px) {
+  .billing-offers {
+    grid-template-columns: 1fr;
+  }
+
+  .billing-shop-title h2 {
+    font-size: 20px;
+  }
+
+  .billing-offer-bust {
+    width: 60px;
+    height: 60px;
+    right: 7px;
+  }
+
+  .billing-offer-price {
+    font-size: 26px;
+  }
+
+  .billing-crew > * {
+    width: 34px;
+    height: 34px;
+  }
+
+  .billing-hero-copy h2 {
+    font-size: var(--text-body);
+  }
+
+  .billing-amount strong {
+    font-size: 26px;
+  }
+
+  .billing-breakdown {
+    flex-basis: 100%;
+    gap: 5px;
+  }
+
+  .billing-breakdown > div b {
+    font-size: 17px;
+  }
+}

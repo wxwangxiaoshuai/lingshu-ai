@@ -5,7 +5,6 @@ import { KB_DOCUMENT_STATUS_LABELS, KB_SOURCE_TYPE_LABELS } from '@lingshu/share
 import {
   AlertDialog,
   Button,
-  DataTable,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -13,15 +12,15 @@ import {
   DropdownMenuTrigger,
   EmptyState,
   InlineCallout,
+  KnowledgeLightList,
+  KnowledgeLightRow,
   Pagination,
   SelectInput,
   StatusBadge,
-  Tag,
   Text,
   TextInput,
   Tooltip,
   toast,
-  type DataTableColumn,
 } from '@lingshu/ui';
 import { merchantKbApi, type KbDocumentDto, type MerchantKbDto } from '../../../api/kb-api';
 import {
@@ -55,7 +54,7 @@ const STATUS_OPTIONS = [
   { value: 'REJECTED_UNSAFE', label: KB_DOCUMENT_STATUS_LABELS.REJECTED_UNSAFE },
 ] as const;
 
-/** 商家端知识库右栏：文档资料列表（含 4 秒静默轮询、防竞态序号、覆盖/微调/重试闭环） */
+/** 商家端知识库：资料文档无外框轻列表（对齐 957 knowledge.html，含 4s 静默轮询与覆盖/微调/重试） */
 export function KbDocumentsPanel(props: KbDocumentsPanelProps) {
   const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
@@ -64,11 +63,13 @@ export function KbDocumentsPanel(props: KbDocumentsPanelProps) {
   const [rows, setRows] = useState<readonly KbDocumentDto[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState('');
 
   const [uploadOpen, setUploadOpen] = useState(false);
   const [overrideDoc, setOverrideDoc] = useState<KbDocumentDto | null>(null);
   const [metaDoc, setMetaDoc] = useState<KbDocumentDto | null>(null);
   const [chunksDoc, setChunksDoc] = useState<KbDocumentDto | null>(null);
+  const [chunksInitialMode, setChunksInitialMode] = useState<'chunks' | 'source'>('chunks');
   const [deletingDoc, setDeletingDoc] = useState<KbDocumentDto | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -87,11 +88,12 @@ export function KbDocumentsPanel(props: KbDocumentsPanelProps) {
           contentKind: 'material',
         });
         if (seq !== requestSeqRef.current) return;
+        setLoadError('');
         setRows(res.items);
         setTotal(res.pagination.total);
       } catch (err) {
         if (!opts.silent && seq === requestSeqRef.current) {
-          toast.error(err instanceof Error ? err.message : '加载文档列表失败');
+          setLoadError(err instanceof Error ? err.message : '加载文档列表失败');
         }
       } finally {
         if (!opts.silent && seq === requestSeqRef.current) setLoading(false);
@@ -106,8 +108,13 @@ export function KbDocumentsPanel(props: KbDocumentsPanelProps) {
   }, [props.kb.id, statusFilter, keyword, fetchDocs]);
 
   const hasProcessing = useMemo(() => rows.some((r) => isDocumentProcessing(r.status)), [rows]);
+  const processingRef = useRef(false);
+  useEffect(() => {
+    if (processingRef.current && !hasProcessing && !keyword && statusFilter === 'ALL') props.onStatsChanged();
+    processingRef.current = hasProcessing;
+  }, [hasProcessing, keyword, statusFilter, props.onStatsChanged]);
 
-  useKbSilentPolling(hasProcessing, async () => {
+  useKbSilentPolling(hasProcessing && !loading, async () => {
     await fetchDocs({ targetPage: page, silent: true });
   });
 
@@ -144,7 +151,9 @@ export function KbDocumentsPanel(props: KbDocumentsPanelProps) {
       toast.success('文档已删除');
       setDeletingDoc(null);
       props.onStatsChanged();
-      void fetchDocs({ targetPage: page });
+      const next = page > 1 && rows.length === 1 ? page - 1 : page;
+      setPage(next);
+      void fetchDocs({ targetPage: next });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '删除失败');
     } finally {
@@ -152,141 +161,10 @@ export function KbDocumentsPanel(props: KbDocumentsPanelProps) {
     }
   };
 
-  const columns: readonly DataTableColumn<KbDocumentDto>[] = useMemo(
-    () => [
-      {
-        key: 'title',
-        header: '文档标题',
-        sticky: 'left',
-        cell: (row) => (
-          <div className="min-w-[200px] max-w-[300px] space-y-0.5">
-            <Button type="button" variant="text" size="sm" onClick={() => setChunksDoc(row)}>
-              {row.title}
-            </Button>
-            {row.originalFileName ? (
-              <Text as="p" size="label" tone="muted" truncate>
-                {row.originalFileName}
-              </Text>
-            ) : null}
-          </div>
-        ),
-      },
-      {
-        key: 'sourceType',
-        header: '来源',
-        cell: (row) => <Tag tone="gray">{KB_SOURCE_TYPE_LABELS[row.sourceType]}</Tag>,
-      },
-      {
-        key: 'status',
-        header: '状态',
-        cell: (row) => (
-          <StatusBadge
-            tone={getDocumentStatusTone(row.status)}
-            hint={
-              row.status === 'FAILED' || row.status === 'REJECTED_UNSAFE'
-                ? row.errorMessage?.trim() || '解析没有完成，请重试。'
-                : null
-            }
-          >
-            {KB_DOCUMENT_STATUS_LABELS[row.status]}
-          </StatusBadge>
-        ),
-      },
-      {
-        key: 'size',
-        header: '大小 / 页数',
-        numeric: true,
-        cell: (row) => (
-          <Text size="label" tone="muted" mono>
-            {formatBytes(row.fileSizeBytes)}
-            {row.pageCount ? ` · ${row.pageCount} 页` : ''}
-          </Text>
-        ),
-      },
-      {
-        key: 'version',
-        header: '版本',
-        numeric: true,
-        cell: (row) => (
-          <Text size="label" tone="muted" mono>
-            v{row.activeVersion > 0 ? row.activeVersion : row.latestVersion}
-          </Text>
-        ),
-      },
-      {
-        key: 'updatedAt',
-        header: '更新时间',
-        cell: (row) => (
-          <Text size="label" tone="muted" mono>
-            {formatDateTime(row.updatedAt)}
-          </Text>
-        ),
-      },
-      {
-        key: 'actions',
-        header: '操作',
-        sticky: 'right',
-        cell: (row) => (
-          <div className="flex items-center gap-1">
-            <Button type="button" variant="text" size="sm" onClick={() => setChunksDoc(row)}>
-              查看拆分
-            </Button>
-            {row.sourceType === 'FILE' || row.sourceType === 'IMAGE' ? (
-              <Button type="button" variant="text" size="sm" onClick={() => void handleDownload(row)}>
-                预览原件
-              </Button>
-            ) : null}
-            {props.canWrite && canRetryDocument(row) ? (
-              <Button type="button" variant="text" size="sm" onClick={() => void handleRetry(row)}>
-                重试
-              </Button>
-            ) : props.canWrite && row.status === 'FAILED' ? (
-              <Tooltip content="纯文本或 Q&A 失败记录请删除后重新提交">
-                <span>
-                  <Button type="button" variant="text" size="sm" disabled>
-                    重试
-                  </Button>
-                </span>
-              </Tooltip>
-            ) : null}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button type="button" variant="text" size="sm" aria-label={`更多操作 ${row.title}`}>
-                  <MoreHorizontal className="size-4" aria-hidden="true" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                {row.sourceType === 'FILE' || row.sourceType === 'IMAGE' ? (
-                  <DropdownMenuItem onSelect={() => void handleDownload(row)}>
-                    <Download className="size-3.5" aria-hidden="true" />
-                    下载原件
-                  </DropdownMenuItem>
-                ) : null}
-                {props.canWrite ? (
-                  <>
-                    <DropdownMenuItem
-                      onSelect={() => {
-                        setOverrideDoc(row);
-                        setUploadOpen(true);
-                      }}
-                    >
-                      零停机覆盖更新
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => setMetaDoc(row)}>编辑标题与有效期</DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem tone="danger" onSelect={() => setDeletingDoc(row)}>
-                      删除文档
-                    </DropdownMenuItem>
-                  </>
-                ) : null}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        ),
-      },
-    ],
-    [props.canWrite, handleDownload, handleRetry],
-  );
+  const openDocDrawer = (doc: KbDocumentDto, mode: 'chunks' | 'source') => {
+    setChunksInitialMode(mode);
+    setChunksDoc(doc);
+  };
 
   return (
     <div className="space-y-4">
@@ -327,16 +205,17 @@ export function KbDocumentsPanel(props: KbDocumentsPanelProps) {
           </Button>
         </div>
 
-        {props.canWrite ? (
+        {props.canWrite && (rows.length > 0 || keyword || statusFilter !== 'ALL') ? (
           <Button
             type="button"
             variant="primary"
+            size="sm"
             onClick={() => {
               setOverrideDoc(null);
               setUploadOpen(true);
             }}
           >
-            <Upload className="size-4" aria-hidden="true" />
+            <Upload className="size-3.5" aria-hidden="true" />
             上传资料
           </Button>
         ) : null}
@@ -346,7 +225,22 @@ export function KbDocumentsPanel(props: KbDocumentsPanelProps) {
         <InlineCallout tone="info">存在正在解析入库的文档，系统每 4 秒自动静默刷新状态。</InlineCallout>
       ) : null}
 
-      {rows.length === 0 && !loading ? (
+      {loadError ? (
+        <InlineCallout tone="error">
+          {loadError}
+          <Button variant="text" onClick={() => void fetchDocs({ targetPage: page })}>重新加载</Button>
+        </InlineCallout>
+      ) : !rows.length && !loading && (keyword || statusFilter !== 'ALL') ? (
+        <EmptyState
+          title="没有符合条件的资料"
+          actionLabel="清除筛选"
+          onAction={() => {
+            setKeywordInput('');
+            setKeyword('');
+            setStatusFilter('ALL');
+          }}
+        />
+      ) : rows.length === 0 && !loading ? (
         <EmptyState
           icon={<FileText className="size-5" aria-hidden="true" />}
           title="当前知识库暂无文档资料"
@@ -366,13 +260,98 @@ export function KbDocumentsPanel(props: KbDocumentsPanelProps) {
           }
         />
       ) : (
-        <DataTable
-          label="知识库文档列表"
-          columns={columns}
-          rows={rows}
-          getRowKey={(r) => r.id}
-          loading={loading}
-        />
+        <KnowledgeLightList>
+          {rows.map((row) => {
+            const metaParts = [
+              KB_SOURCE_TYPE_LABELS[row.sourceType],
+              formatBytes(row.fileSizeBytes),
+              row.pageCount ? `${row.pageCount} 页` : null,
+              `v${row.activeVersion > 0 ? row.activeVersion : row.latestVersion}`,
+              formatDateTime(row.updatedAt),
+            ].filter(Boolean);
+
+            return (
+              <KnowledgeLightRow key={row.id}>
+                <FileText className="size-4 shrink-0" aria-hidden="true" />
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <Button type="button" variant="text" size="sm" onClick={() => openDocDrawer(row, 'chunks')}>
+                    <span className="break-words text-left">{row.title}</span>
+                  </Button>
+                  <Text as="p" size="label" tone="muted" mono>
+                    {metaParts.join(' · ')}
+                  </Text>
+                </div>
+
+                <StatusBadge
+                  tone={getDocumentStatusTone(row.status)}
+                  hint={
+                    row.status === 'FAILED' || row.status === 'REJECTED_UNSAFE'
+                      ? row.errorMessage?.trim() || '解析没有完成，请重试。'
+                      : null
+                  }
+                >
+                  {KB_DOCUMENT_STATUS_LABELS[row.status]}
+                </StatusBadge>
+
+                <div className="flex flex-wrap items-center gap-1">
+                  <Button type="button" variant="text" size="sm" onClick={() => openDocDrawer(row, 'chunks')}>
+                    查看拆分
+                  </Button>
+                  <Button type="button" variant="text" size="sm" onClick={() => openDocDrawer(row, 'source')}>
+                    预览原件
+                  </Button>
+                  {props.canWrite && canRetryDocument(row) ? (
+                    <Button type="button" variant="text" size="sm" onClick={() => void handleRetry(row)}>
+                      重试
+                    </Button>
+                  ) : props.canWrite && row.status === 'FAILED' ? (
+                    <Tooltip content="纯文本或 Q&A 失败记录请删除后重新提交">
+                      <span>
+                        <Button type="button" variant="text" size="sm" disabled>
+                          重试
+                        </Button>
+                      </span>
+                    </Tooltip>
+                  ) : null}
+                  {props.canWrite || row.sourceType === 'FILE' || row.sourceType === 'IMAGE' ? (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button type="button" variant="text" size="sm" aria-label={`更多操作 ${row.title}`}>
+                          <MoreHorizontal className="size-4" aria-hidden="true" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        {row.sourceType === 'FILE' || row.sourceType === 'IMAGE' ? (
+                          <DropdownMenuItem onSelect={() => void handleDownload(row)}>
+                            <Download className="size-3.5" aria-hidden="true" />
+                            下载原件
+                          </DropdownMenuItem>
+                        ) : null}
+                        {props.canWrite ? (
+                          <>
+                            <DropdownMenuItem
+                              onSelect={() => {
+                                setOverrideDoc(row);
+                                setUploadOpen(true);
+                              }}
+                            >
+                              覆盖更新版本
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onSelect={() => setMetaDoc(row)}>编辑标题与有效期</DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem tone="danger" onSelect={() => setDeletingDoc(row)}>
+                              删除文档
+                            </DropdownMenuItem>
+                          </>
+                        ) : null}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  ) : null}
+                </div>
+              </KnowledgeLightRow>
+            );
+          })}
+        </KnowledgeLightList>
       )}
 
       {total > PAGE_SIZE ? (
@@ -394,6 +373,7 @@ export function KbDocumentsPanel(props: KbDocumentsPanelProps) {
         overrideDoc={overrideDoc}
         onSubmitted={() => {
           props.onStatsChanged();
+          setPage(1);
           void fetchDocs({ targetPage: 1 });
         }}
       />
@@ -416,6 +396,7 @@ export function KbDocumentsPanel(props: KbDocumentsPanelProps) {
         kbId={props.kb.id}
         doc={chunksDoc}
         canWrite={props.canWrite}
+        initialMode={chunksInitialMode}
       />
 
       <AlertDialog

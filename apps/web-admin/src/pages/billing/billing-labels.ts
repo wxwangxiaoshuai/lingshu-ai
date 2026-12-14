@@ -34,6 +34,23 @@ export const CATALOG_STATUS_META: Readonly<
   ARCHIVED: { label: '已归档', tone: 'orange' },
 };
 
+/** 管理端运营列表文案：对齐原型「已启用 / 已停用」 */
+export const ADMIN_OPS_STATUS_LABEL: Readonly<
+  Record<CatalogStatus | PricingMeterStatus, string>
+> = {
+  DRAFT: '草稿',
+  ACTIVE: '已启用',
+  ARCHIVED: '已停用',
+};
+
+export function catalogOpsTone(
+  status: CatalogStatus | PricingMeterStatus,
+): 'ok' | 'wait' | 'bad' | 'dim' {
+  if (status === 'ACTIVE') return 'ok';
+  if (status === 'DRAFT') return 'wait';
+  return 'dim';
+}
+
 export const METER_MODE_META: Readonly<Record<PricingMeterMode, { readonly label: string; readonly tone: TagTone }>> = {
   LLM_TOKEN: { label: '大模型 Token', tone: 'blue' },
   FLAT_UNIT: { label: '通用按量工具', tone: 'turquoise' },

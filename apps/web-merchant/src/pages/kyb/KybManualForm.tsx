@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
-import { Button, Divider, FileUploader, FormField, Heading, InlineCallout, Text, Textarea } from '@lingshu/ui';
+import { FileCheck2 } from 'lucide-react';
+import { Button, FileUploader, FormField, InlineCallout, Textarea, VerifyEnds, VerifyHero } from '@lingshu/ui';
 import type { UploadedFile } from '@lingshu/ui';
 import { previewUploadedFile } from '../../api/file-api';
 import { kybApi } from '../../api/kyb-api';
@@ -60,16 +61,15 @@ export function KybManualForm(props: { prefill?: ManualPrefill | null; wide?: bo
   };
 
   return (
-    <div className="space-y-4">
-      <div className="space-y-1">
-        <Heading level={3} size="section">提交人工复审</Heading>
-        <Text as="p" size="label" tone="muted">
-          平台将在 1 个工作日内人工核对企业资料与补充材料，本次不扣减核验次数。
-        </Text>
-      </div>
+    <div>
+      <VerifyHero
+        icon={<FileCheck2 strokeWidth={1.75} aria-hidden="true" />}
+        title="提交人工复审"
+        description="预计 1 个工作日内完成，不扣减核验次数。"
+      />
       {error ? <InlineCallout tone="error">{error}</InlineCallout> : null}
-      <div className={props.wide ? 'grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start' : 'space-y-4'}>
-        <div className="space-y-4">
+      <div className="verify-fields">
+        <div className="verify-wide">
           <FileUploader
             label="营业执照"
             accept={KYB_ACCEPT}
@@ -83,6 +83,8 @@ export function KybManualForm(props: { prefill?: ManualPrefill | null; wide?: bo
             onPreview={previewUploadedFile}
             onRemove={(fileId) => setLicense((curr) => (curr?.fileId === fileId ? null : curr))}
           />
+        </div>
+        <div className="verify-wide">
           <FileUploader
             label="补充材料（选填，最多 5 个）"
             accept={KYB_ACCEPT}
@@ -98,20 +100,21 @@ export function KybManualForm(props: { prefill?: ManualPrefill | null; wide?: bo
             onRemove={(fileId) => setSupplements((curr) => curr.filter((item) => item.fileId !== fileId))}
           />
         </div>
-        <div className="space-y-4">
-          <KybCompanyFields
-            entityType={entityType}
-            companyName={companyName}
-            creditCode={creditCode}
-            legalPersonName={legalPersonName}
-            creditError={creditError}
-            onChange={(patch) => {
-              if (patch.entityType) setEntityType(patch.entityType);
-              if (patch.companyName !== undefined) setCompanyName(patch.companyName);
-              if (patch.creditCode !== undefined) setCreditCode(patch.creditCode);
-              if (patch.legalPersonName !== undefined) setLegalPersonName(patch.legalPersonName);
-            }}
-          />
+        <KybCompanyFields
+          layout="cells"
+          entityType={entityType}
+          companyName={companyName}
+          creditCode={creditCode}
+          legalPersonName={legalPersonName}
+          creditError={creditError}
+          onChange={(patch) => {
+            if (patch.entityType) setEntityType(patch.entityType);
+            if (patch.companyName !== undefined) setCompanyName(patch.companyName);
+            if (patch.creditCode !== undefined) setCreditCode(patch.creditCode);
+            if (patch.legalPersonName !== undefined) setLegalPersonName(patch.legalPersonName);
+          }}
+        />
+        <div className="verify-wide">
           <FormField
             label="申诉说明"
             description={`已填 ${appealLen}/500 字（需 10 到 500 字）`}
@@ -123,7 +126,7 @@ export function KybManualForm(props: { prefill?: ManualPrefill | null; wide?: bo
                 name="appealNote"
                 autoComplete="off"
                 rows={4}
-                placeholder="请说明核验失败或信息变更原因，例如新注册企业工商数据尚未同步…"
+                placeholder="请说明核验失败或信息变更原因，10 至 500 字…"
                 value={appeal}
                 onChange={(event) => setAppeal(event.target.value)}
               />
@@ -131,15 +134,14 @@ export function KybManualForm(props: { prefill?: ManualPrefill | null; wide?: bo
           </FormField>
         </div>
       </div>
-      <Divider />
-      <div className="flex justify-end gap-2">
+      <VerifyEnds hint="本次不扣减核验次数">
         {props.onCancel ? (
           <Button type="button" variant="secondary" onClick={props.onCancel}>返回</Button>
         ) : null}
         <Button type="button" variant="primary" loading={busy} disabled={!canSubmit} onClick={() => void submit()}>
           提交人工复审
         </Button>
-      </div>
+      </VerifyEnds>
     </div>
   );
 }

@@ -22,7 +22,7 @@ import { microsToYuanString, yuanStringToMicros } from '@lingshu/shared/money';
 import {
   Accordion,
   Button,
-  Drawer,
+  Modal,
   FormField,
   InlineCallout,
   SelectInput,
@@ -82,7 +82,7 @@ export function resolveRecommendedPricingPreset(
 
 const MODE_OPTIONS = [
   { value: 'LLM_TOKEN', label: '按词元计费（Token）' },
-  { value: 'FLAT_UNIT', label: '按量计费（次 / 页 / 张）' },
+  { value: 'FLAT_UNIT', label: '按量计费' },
 ];
 
 const STRATEGY_OPTIONS = [
@@ -494,13 +494,15 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
     disabled: a.meterStatus !== 'UNPRICED',
   }));
 
-  const currentModeLabel = MODE_OPTIONS.find((m) => m.value === mode)?.label ?? mode;
+  const currentModeLabel = mode === 'FLAT_UNIT'
+    ? `按量计费（${unitName.trim() || '次'}）`
+    : MODE_OPTIONS.find((m) => m.value === mode)?.label ?? mode;
 
   return (
-    <Drawer
+    <Modal
       open={props.open}
       onOpenChange={props.onOpenChange}
-      size="md"
+      appearance="gateway"
       title={
         isLockedModel
           ? `配置模型单价 · ${props.lockedModel?.displayName}`
@@ -536,6 +538,13 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
                 <Text as="div" size="label" tone="muted" mono>
                   {props.lockedModel.modelKey}
                 </Text>
+                {props.editingMeter?.status === 'ACTIVE' && (
+                  <Text as="div" size="label" tone="muted">
+                    当前生效 · {props.editingMeter.costConfig.mode === 'FLAT_UNIT'
+                      ? `采购 ¥${microsToYuanString(props.editingMeter.costConfig.unitCostMicros)} / ${props.editingMeter.costConfig.priceBasisUnits ?? 1} ${props.editingMeter.costConfig.unitName}`
+                      : `每百万词元采购价 · 输入 ¥${microsToYuanString(props.editingMeter.costConfig.inputUncachedPricePerMillionMicros)} / 输出 ¥${microsToYuanString(props.editingMeter.costConfig.outputPricePerMillionMicros)}`}
+                  </Text>
+                )}
               </div>
               {isMeterModeLocked ? <Tag tone="gray">{currentModeLabel}</Tag> : null}
             </div>
@@ -550,7 +559,7 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
                 : `已按「${typeManifest.label}」适配为仅按输入词元计费，请填写人民币输入采购成本（单位：元 / 百万 Token）。`
               : allowedMeterModes.length > 1
                 ? `已按「${typeManifest.label}」推荐按量计价（单位：${unitName || '次'}），如需按词元计费可切换计费模式。`
-                : `已按「${typeManifest.label}」锁定为按量计价（单位：${unitName || '次'}），请填写单次采购成本。`}
+                : `已按「${typeManifest.label}」锁定为按量计价（单位：${unitName || '次'}），请填写采购总价和对应数量。`}
           </InlineCallout>
         ) : null}
 
@@ -702,19 +711,21 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
             </>
           ) : (
             <>
-              <FormField label="计费单位名称" id="meter-unit-name">
-                {(c) => (
-                  <TextInput
-                    {...c}
-                    name="unitName"
-                    autoComplete="off"
-                    value={unitName}
-                    onChange={(e) => setUnitName(e.target.value)}
-                  />
-                )}
-              </FormField>
+              <div className="sm:col-span-2">
+                <FormField label="计费单位名称" id="meter-unit-name">
+                  {(c) => (
+                    <TextInput
+                      {...c}
+                      name="unitName"
+                      autoComplete="off"
+                      value={unitName}
+                      onChange={(e) => setUnitName(e.target.value)}
+                    />
+                  )}
+                </FormField>
+              </div>
               <FormField
-                label="进价成本（元）"
+                label="采购总价（元）"
                 id="meter-unit-cost"
                 description={unitBasisPreview ?? undefined}
               >
@@ -731,9 +742,9 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
                 )}
               </FormField>
               <FormField
-                label={`计价基数（每多少${unitName.trim() || '次'}对应上方进价）`}
+                label={`采购数量（${unitName.trim() || '次'}）`}
                 id="meter-price-basis"
-                description="默认 1；大基数包价如 10 元/15 万次可填 150000"
+                description={`例如 100 ${unitName.trim() || '次'}共 10 元，总价填 10，数量填 100。`}
               >
                 {(c) => (
                   <TextInput
@@ -798,7 +809,7 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
           </div>
         ) : (
           <FormField
-            label={mode === 'LLM_TOKEN' ? '百万输入固定扣分（点）' : '单次固定扣分（点）'}
+            label={mode === 'LLM_TOKEN' ? '百万输入固定扣分（点）' : `每${unitName.trim() || '次'}固定扣分（点）`}
             id="meter-fixed-pts"
           >
             {(c) => (
@@ -825,6 +836,7 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
         ) : null}
 
         <Accordion
+          showActionLabel
           type="single"
           collapsible
           items={[
@@ -1098,6 +1110,6 @@ export function PricingMeterFormDrawer(props: PricingMeterFormDrawerProps) {
           ]}
         />
       </div>
-    </Drawer>
+    </Modal>
   );
 }

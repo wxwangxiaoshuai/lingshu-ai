@@ -206,6 +206,9 @@ export function createInMemoryOrderStore(state: InMemoryDatabaseState): OrderSto
         if (filter.minPayableAmountMicros !== undefined && o.payableAmountMicros < filter.minPayableAmountMicros) {
           return false;
         }
+        if (filter.minOriginalAmountMicros !== undefined && o.originalAmountMicros < filter.minOriginalAmountMicros) {
+          return false;
+        }
         return true;
       });
     },

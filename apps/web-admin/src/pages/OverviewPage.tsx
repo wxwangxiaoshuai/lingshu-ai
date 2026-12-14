@@ -1,13 +1,10 @@
 import { Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { Building2, MonitorSmartphone, ShieldAlert, TrendingUp } from 'lucide-react';
+import { Building2, MonitorSmartphone, ShieldAlert, TrendingUp, type LucideIcon } from 'lucide-react';
 import {
   Card,
   DataTable,
-  Divider,
   Heading,
-  Icon,
-  InlineCallout,
   PageContainer,
   PageSkeleton,
   StatusBadge,
@@ -21,9 +18,10 @@ import { TENANT_STATUS_LABELS, formatDateTime } from './tenant-labels';
 
 export interface OverviewData {
   activeTenants: number;
-  grossMarginPct: number;
-  onlineDesktopNodes: number;
-  complianceBlocksToday: number;
+  /** null = 尚未接入，UI 显示 — */
+  grossMarginPct: number | null;
+  onlineDesktopNodes: number | null;
+  complianceBlocksToday: number | null;
 }
 
 /** 待处理事务分类：无接口前计数位显示「—」，不得写成「暂无待处理」以免误导为无事务（C-15） */
@@ -56,68 +54,73 @@ const TENANT_COLUMNS: readonly DataTableColumn<AdminTenantSummaryDto>[] = [
   { key: 'createdAt', header: '入驻时间', cell: (row) => <Text size="label" tone="muted" mono>{formatDateTime(row.createdAt)}</Text> },
 ];
 
+function formatMetric(value: number | null, suffix = ''): string {
+  if (value == null) return '—';
+  return `${value.toLocaleString()}${suffix}`;
+}
+
 /** 合并待处理事务与核心 KPI 的单面板（1:1 对齐 admin.html .panel + .todo + .metrics） */
 function OverviewSummaryPanel({ data }: { readonly data: OverviewData }) {
-  const metrics = [
+  const metrics: readonly {
+    label: string;
+    value: string;
+    accent: boolean;
+    Icon: LucideIcon;
+  }[] = [
     {
       label: '活跃付费租户',
-      value: data.activeTenants.toLocaleString(),
-      highlight: true,
-      icon: <Icon tone="brand"><Building2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" /></Icon>,
+      value: formatMetric(data.activeTenants),
+      accent: true,
+      Icon: Building2,
     },
     {
       label: '平台算力毛利率',
-      value: `${data.grossMarginPct}%`,
-      highlight: false,
-      icon: <Icon tone="success"><TrendingUp className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" /></Icon>,
+      value: formatMetric(data.grossMarginPct, '%'),
+      accent: false,
+      Icon: TrendingUp,
     },
     {
       label: '在线桌面执行端',
-      value: data.onlineDesktopNodes.toLocaleString(),
-      highlight: false,
-      icon: <Icon tone="brand"><MonitorSmartphone className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" /></Icon>,
+      value: formatMetric(data.onlineDesktopNodes),
+      accent: false,
+      Icon: MonitorSmartphone,
     },
     {
       label: '今日合规拦截',
-      value: data.complianceBlocksToday.toLocaleString(),
-      highlight: false,
-      icon: <Icon tone="warning"><ShieldAlert className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" /></Icon>,
+      value: formatMetric(data.complianceBlocksToday),
+      accent: false,
+      Icon: ShieldAlert,
     },
-  ] as const;
+  ];
 
   return (
-    <Card className="space-y-4">
-      <div className="space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <Heading level={2} size="section">待处理事务</Heading>
-          <Text size="label" tone="muted">数据接入中</Text>
-        </div>
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {PENDING_CATEGORIES.map((name) => (
-            <div key={name} className="flex items-center gap-2" title="数据接入中">
-              <Text size="label" tone="muted">{name}</Text>
-              <Text weight="semibold" mono>—</Text>
-            </div>
-          ))}
-        </div>
+    <section className="admin-overview-panel" aria-label="待处理事务与核心指标">
+      <div className="admin-overview-panel-head">
+        <Heading level={2} size="section">待处理事务</Heading>
+        <Text size="label" tone="muted">— 表示尚未接入</Text>
       </div>
-
-      <Divider />
-
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        {metrics.map((m) => (
-          <div key={m.label} className="space-y-1.5 px-1">
-            <div className="flex items-center gap-2">
-              {m.icon}
-              <Text size="label" tone="muted">{m.label}</Text>
-            </div>
-            <Text as="div" size="heading" weight="semibold" mono tone={m.highlight ? 'brand' : 'default'}>
-              {m.value}
-            </Text>
+      <div className="admin-overview-todo">
+        {PENDING_CATEGORIES.map((name) => (
+          <div key={name} className="admin-overview-todo-item" title="数据接入中">
+            <span>{name}</span>
+            <span className="admin-overview-todo-value">—</span>
           </div>
         ))}
       </div>
-    </Card>
+      <div className="admin-overview-metrics">
+        {metrics.map((m) => (
+          <div key={m.label} className="admin-overview-metric">
+            <div className="admin-overview-metric-row">
+              <m.Icon strokeWidth={1.75} aria-hidden="true" />
+              <span>{m.label}</span>
+            </div>
+            <strong className={m.accent ? 'admin-overview-metric-value is-accent' : 'admin-overview-metric-value'}>
+              {m.value}
+            </strong>
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -167,11 +170,11 @@ export function OverviewPage() {
           onRetry={() => void overview.refetch()}
         />
       ) : (
-        <div className="space-y-4">
+        <div className="admin-overview-stage">
           <OverviewSummaryPanel data={overview.data} />
-          <InlineCallout tone="info">
+          <p className="admin-overview-pending" role="status">
             平台运行趋势与系统健康尚未接入，当前优先展示实时核心指标与最新入驻商家。
-          </InlineCallout>
+          </p>
           <LatestTenants />
         </div>
       )}

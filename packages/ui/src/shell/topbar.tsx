@@ -52,8 +52,8 @@ export function Topbar(props: TopbarProps) {
     return (
       <header className="z-20 flex h-[58px] shrink-0 items-center gap-4 bg-transparent pr-2 max-[600px]:h-[50px] max-[600px]:gap-1 max-[600px]:pr-1.5 min-[601px]:pr-4">
         <div
-          className={`flex shrink-0 items-center justify-between gap-2 pl-0 transition-[width] duration-150 max-[600px]:pl-1.5 min-[601px]:pl-5 min-[601px]:pr-3 ${
-            props.collapsed ? 'min-[601px]:w-[78px]' : 'min-[601px]:w-[194px]'
+          className={`flex shrink-0 items-center justify-between gap-2 pl-0 max-[600px]:pl-1.5 ${
+            props.collapsed ? 'min-[601px]:w-[78px] min-[601px]:justify-center min-[601px]:px-0' : 'min-[601px]:w-[194px] min-[601px]:pl-5 min-[601px]:pr-3'
           }`}
         >
           {props.identity}

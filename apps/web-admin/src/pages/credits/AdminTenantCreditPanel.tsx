@@ -1,25 +1,20 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { TenantId } from '@lingshu/shared';
 import {
   Button,
   CreditBucketRatioBar,
   DataTable,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
   InlineCallout,
+  OpsKvRow,
+  OpsStatsStrip,
   PageSkeleton,
   ScrollArea,
   StatusBadge,
-  Surface,
   Tabs,
-  Tag,
   Text,
   type CreditBucketSegment,
   type DataTableColumn,
 } from '@lingshu/ui';
-import { MoreHorizontal } from 'lucide-react';
 import {
   adminCreditApi,
   formatMicrosToYuan,
@@ -31,7 +26,6 @@ import {
 import { ApiHttpError } from '../../api-client';
 import {
   ADMIN_BUCKET_CATEGORY_META,
-  ADMIN_BUCKET_STATUS_META,
   ADMIN_HOLD_STATUS_META,
   ADMIN_LEDGER_ENTRY_META,
   formatAdminDateTime,
@@ -45,7 +39,15 @@ export interface AdminTenantCreditPanelProps {
   readonly onMutated?: () => void;
 }
 
-/** 嵌入「租户管理」详情抽屉的单租户算力积分面板（方案 A 收拢） */
+const BUCKET_HUE: Readonly<Record<string, CreditBucketSegment['hue']>> = {
+  GIFT: 'turquoise',
+  SUBSCRIPTION: 'blue',
+  TOPUP: 'wathet',
+  COMPENSATION: 'orange',
+  CUSTOM: 'orange',
+};
+
+/** 租户详情「算力积分」Tab：对齐原型 opStats + 桶占比 + 调账/校准 + 账本明细子 Tab */
 export function AdminTenantCreditPanel(props: AdminTenantCreditPanelProps) {
   const [summary, setSummary] = useState<AdminCreditSummaryDto | null>(null);
   const [loading, setLoading] = useState(true);
@@ -56,26 +58,34 @@ export function AdminTenantCreditPanel(props: AdminTenantCreditPanelProps) {
   const [ledgers, setLedgers] = useState<readonly AdminCreditLedgerDto[]>([]);
   const [holds, setHolds] = useState<readonly AdminCreditHoldDto[]>([]);
   const [subLoading, setSubLoading] = useState(false);
+  const [subError, setSubError] = useState<string | null>(null);
+  const summaryReqSeqRef = useRef(0);
+  const subReqSeqRef = useRef(0);
 
   const [adjustOpen, setAdjustOpen] = useState(false);
   const [freezeOpen, setFreezeOpen] = useState(false);
   const [calibrateOpen, setCalibrateOpen] = useState(false);
 
   const loadSummary = useCallback(async () => {
+    const seq = ++summaryReqSeqRef.current;
     setLoading(true);
     setError(null);
     try {
       const res = await adminCreditApi.getAccountSummary(props.tenantId);
+      if (seq !== summaryReqSeqRef.current) return;
       setSummary(res);
     } catch (err) {
+      if (seq !== summaryReqSeqRef.current) return;
       setError(err instanceof ApiHttpError ? err.message : '加载租户积分概览失败');
     } finally {
-      setLoading(false);
+      if (seq === summaryReqSeqRef.current) setLoading(false);
     }
   }, [props.tenantId]);
 
   const loadSubTab = useCallback(async () => {
+    const seq = ++subReqSeqRef.current;
     setSubLoading(true);
+    setSubError(null);
     try {
       if (subTab === 'buckets') {
         const res = await adminCreditApi.listBuckets({
@@ -84,6 +94,7 @@ export function AdminTenantCreditPanel(props: AdminTenantCreditPanelProps) {
           page: 1,
           pageSize: 30,
         });
+        if (seq !== subReqSeqRef.current) return;
         setBuckets(res.items);
       } else if (subTab === 'ledger') {
         const res = await adminCreditApi.listLedger({
@@ -91,6 +102,7 @@ export function AdminTenantCreditPanel(props: AdminTenantCreditPanelProps) {
           page: 1,
           pageSize: 30,
         });
+        if (seq !== subReqSeqRef.current) return;
         setLedgers(res.items);
       } else {
         const res = await adminCreditApi.listHolds({
@@ -98,10 +110,14 @@ export function AdminTenantCreditPanel(props: AdminTenantCreditPanelProps) {
           page: 1,
           pageSize: 30,
         });
+        if (seq !== subReqSeqRef.current) return;
         setHolds(res.items);
       }
+    } catch (err) {
+      if (seq !== subReqSeqRef.current) return;
+      setSubError(err instanceof ApiHttpError ? err.message : '加载账本明细失败');
     } finally {
-      setSubLoading(false);
+      if (seq === subReqSeqRef.current) setSubLoading(false);
     }
   }, [props.tenantId, subTab]);
 
@@ -119,38 +135,19 @@ export function AdminTenantCreditPanel(props: AdminTenantCreditPanelProps) {
     props.onMutated?.();
   }, [loadSummary, loadSubTab, props]);
 
-  const bucketCols = useMemo<readonly DataTableColumn<AdminCreditBucketDto>[]>(
-    () => [
-      {
-        key: 'cat',
-        header: '类型',
-        cell: (r) => <Tag tone={ADMIN_BUCKET_CATEGORY_META[r.bucketCategory].tone}>{ADMIN_BUCKET_CATEGORY_META[r.bucketCategory].label}</Tag>,
-      },
-      {
-        key: 'priority',
-        header: '优先级',
-        numeric: true,
-        cell: (r) => <Text size="label" mono>{r.priority}</Text>,
-      },
-      {
-        key: 'points',
-        header: '剩余 / 总额',
-        numeric: true,
-        cell: (r) => <Text size="label" mono>{r.remainingPoints.toLocaleString()} / {r.totalPoints.toLocaleString()}</Text>,
-      },
-      {
-        key: 'status',
-        header: '状态',
-        cell: (r) => <StatusBadge tone={ADMIN_BUCKET_STATUS_META[r.status].tone}>{ADMIN_BUCKET_STATUS_META[r.status].label}</StatusBadge>,
-      },
-      {
-        key: 'expires',
-        header: '到期时间',
-        cell: (r) => <Text size="label" mono>{formatAdminDateTime(r.expiresAt)}</Text>,
-      },
-    ],
-    [],
-  );
+  const ratioSegments = useMemo(() => {
+    const totals = new Map<string, number>();
+    for (const b of buckets) {
+      if (b.status !== 'ACTIVE' || b.remainingPoints <= 0) continue;
+      totals.set(b.bucketCategory, (totals.get(b.bucketCategory) ?? 0) + b.remainingPoints);
+    }
+    return Array.from(totals.entries()).map(([cat, points]) => ({
+      key: cat,
+      label: ADMIN_BUCKET_CATEGORY_META[cat as keyof typeof ADMIN_BUCKET_CATEGORY_META]?.label ?? cat,
+      points,
+      hue: BUCKET_HUE[cat] ?? 'blue',
+    }));
+  }, [buckets]);
 
   const ledgerCols = useMemo<readonly DataTableColumn<AdminCreditLedgerDto>[]>(
     () => [
@@ -162,7 +159,11 @@ export function AdminTenantCreditPanel(props: AdminTenantCreditPanelProps) {
       {
         key: 'type',
         header: '类型',
-        cell: (r) => <StatusBadge tone={ADMIN_LEDGER_ENTRY_META[r.entryType].tone}>{ADMIN_LEDGER_ENTRY_META[r.entryType].label}</StatusBadge>,
+        cell: (r) => (
+          <StatusBadge tone={ADMIN_LEDGER_ENTRY_META[r.entryType].tone}>
+            {ADMIN_LEDGER_ENTRY_META[r.entryType].label}
+          </StatusBadge>
+        ),
       },
       {
         key: 'delta',
@@ -186,22 +187,6 @@ export function AdminTenantCreditPanel(props: AdminTenantCreditPanelProps) {
           </Text>
         ),
       },
-      {
-        key: 'allocs',
-        header: '分摊明细',
-        cell: (r) =>
-          r.allocations.length === 0 ? (
-            <Text size="label" tone="subtle">—</Text>
-          ) : (
-            <div className="space-y-0.5">
-              {r.allocations.map((a) => (
-                <Text key={a.id} as="div" size="label" mono tone="muted">
-                  {a.bucketId} ({a.deltaPoints > 0 ? `+${a.deltaPoints}` : a.deltaPoints} · {formatMicrosToYuan(a.unitValueMicros)}/点)
-                </Text>
-              ))}
-            </div>
-          ),
-      },
     ],
     [],
   );
@@ -216,7 +201,11 @@ export function AdminTenantCreditPanel(props: AdminTenantCreditPanelProps) {
       {
         key: 'status',
         header: '状态',
-        cell: (r) => <StatusBadge tone={ADMIN_HOLD_STATUS_META[r.status].tone}>{ADMIN_HOLD_STATUS_META[r.status].label}</StatusBadge>,
+        cell: (r) => (
+          <StatusBadge tone={ADMIN_HOLD_STATUS_META[r.status].tone}>
+            {ADMIN_HOLD_STATUS_META[r.status].label}
+          </StatusBadge>
+        ),
       },
       {
         key: 'points',
@@ -242,135 +231,150 @@ export function AdminTenantCreditPanel(props: AdminTenantCreditPanelProps) {
   }
 
   if (error || !summary) {
-    return <InlineCallout tone="error">{error ?? '加载租户积分概览失败'}</InlineCallout>;
+    return (
+      <InlineCallout tone="error">
+        <span>{error ?? '加载租户积分概览失败'}</span>{' '}
+        <Button type="button" size="sm" variant="link" onClick={() => void loadSummary()}>
+          重试
+        </Button>
+      </InlineCallout>
+    );
   }
 
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <StatusBadge tone={summary.status === 'FROZEN' ? 'red' : 'green'}>
-          积分账户：{summary.status === 'FROZEN' ? '已冻结' : '正常'}
-        </StatusBadge>
-        {props.canAdjust ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" size="sm" variant="primary" onClick={() => setAdjustOpen(true)}>
-              人工调账
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant={summary.status === 'ACTIVE' ? 'danger-outline' : 'secondary'}
-              onClick={() => setFreezeOpen(true)}
-            >
-              {summary.status === 'ACTIVE' ? '冻结积分账户' : '解冻积分账户'}
-            </Button>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button type="button" size="sm" variant="secondary" aria-label="更多积分操作">
-                  <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem onSelect={() => setCalibrateOpen(true)}>
-                  校准余额
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        ) : null}
-      </div>
+  const activeBuckets = buckets.filter((b) => b.status === 'ACTIVE' && b.remainingPoints > 0);
 
-      {summary.status === 'FROZEN' && summary.frozenReason ? (
-        <InlineCallout tone="error">积分冻结原因：{summary.frozenReason}</InlineCallout>
+  return (
+    <div className="admin-ops space-y-1">
+      {summary.status === 'FROZEN' ? (
+        <InlineCallout tone="error">
+          积分账户已冻结{summary.frozenReason ? `：${summary.frozenReason}` : ''}
+        </InlineCallout>
       ) : null}
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Surface tone="selected" radius="md" padding="sm" className="space-y-1">
-          <Text size="label" tone="muted">净可用积分</Text>
-          <Text as="div" size="heading" weight="semibold" mono tone={summary.signedNetAvailablePoints < 0 ? 'danger' : 'default'}>
-            {summary.signedNetAvailablePoints.toLocaleString()}
-          </Text>
-        </Surface>
-        <Surface tone="subtle" radius="md" padding="sm" className="space-y-1">
-          <Text size="label" tone="muted">桶内剩余</Text>
-          <Text as="div" size="heading" weight="semibold" mono>{summary.availablePoints.toLocaleString()}</Text>
-        </Surface>
-        <Surface tone="subtle" radius="md" padding="sm" className="space-y-1">
-          <Text size="label" tone="muted">在途冻结</Text>
-          <Text as="div" size="heading" weight="semibold" mono>{summary.heldPoints.toLocaleString()}</Text>
-        </Surface>
-        <Surface tone="subtle" radius="md" padding="sm" className="space-y-1">
-          <Text size="label" tone="muted">透支负债</Text>
-          <Text as="div" size="heading" weight="semibold" mono tone={summary.overdraftPoints > 0 ? 'danger' : 'default'}>
-            {summary.overdraftPoints.toLocaleString()}
-          </Text>
-        </Surface>
-      </div>
-
-      <Surface tone="plain" border="outline" radius="md" padding="md">
-        <CreditBucketRatioBar
-          ariaLabel="活跃积分桶占比"
-          totalPoints={summary.availablePoints}
-          unitLabel="点"
-          segments={(() => {
-            const totals = new Map<string, number>();
-            for (const b of buckets) {
-              if (b.status !== 'ACTIVE' || b.remainingPoints <= 0) continue;
-              totals.set(b.bucketCategory, (totals.get(b.bucketCategory) ?? 0) + b.remainingPoints);
-            }
-            const hues: readonly CreditBucketSegment['hue'][] = ['blue', 'turquoise', 'wathet', 'orange'];
-            return Array.from(totals.entries()).map(([cat, points], idx) => ({
-              key: cat,
-              label:
-                ADMIN_BUCKET_CATEGORY_META[cat as keyof typeof ADMIN_BUCKET_CATEGORY_META]?.label ?? cat,
-              points,
-              hue: hues[idx % hues.length] ?? 'blue',
-            }));
-          })()}
-        />
-      </Surface>
-
-      <Tabs
-        ariaLabel="单租户积分明细切换"
-        value={subTab}
-        onChange={(v) => setSubTab(v as 'buckets' | 'ledger' | 'holds')}
+      <OpsStatsStrip
+        ariaLabel="算力积分关键指标"
         items={[
-          { value: 'buckets', label: '积分桶' },
-          { value: 'ledger', label: '变动流水' },
-          { value: 'holds', label: '在途冻结' },
+          {
+            key: 'net',
+            label: '净可用积分',
+            value: summary.signedNetAvailablePoints.toLocaleString(),
+          },
+          {
+            key: 'held',
+            label: '在途冻结',
+            value: summary.heldPoints.toLocaleString(),
+          },
+          {
+            key: 'overdraft',
+            label: '透支负债',
+            value: summary.overdraftPoints.toLocaleString(),
+          },
+          {
+            key: 'expiring',
+            label: '7日临期',
+            value: summary.expiringWithin7DaysPoints.toLocaleString(),
+          },
         ]}
       />
 
-      <ScrollArea ariaLabel="租户积分明细表" orientation="horizontal">
-        {subTab === 'buckets' ? (
-          <DataTable
-            label="租户积分桶"
-            columns={bucketCols}
-            rows={buckets}
-            getRowKey={(r) => r.id}
-            loading={subLoading}
-            emptyText="该租户暂无积分桶"
-          />
-        ) : subTab === 'ledger' ? (
-          <DataTable
-            label="租户变动流水"
-            columns={ledgerCols}
-            rows={ledgers}
-            getRowKey={(r) => r.id}
-            loading={subLoading}
-            emptyText="该租户暂无变动流水"
-          />
+      <section className="admin-ops-block">
+        <h3>活跃积分桶构成（扣减顺位：结转 → 月赠 → 加油包）</h3>
+        <CreditBucketRatioBar
+          hideHeader
+          ariaLabel="活跃积分桶占比"
+          totalPoints={summary.availablePoints}
+          unitLabel="积分"
+          segments={ratioSegments}
+        />
+      </section>
+
+      {props.canAdjust ? (
+        <div className="admin-ops-end-ops">
+          <Button type="button" size="sm" variant="secondary" onClick={() => setAdjustOpen(true)}>
+            人工调账
+          </Button>
+          <Button type="button" size="sm" variant="secondary" onClick={() => setCalibrateOpen(true)}>
+            校准余额
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="text"
+            onClick={() => setFreezeOpen(true)}
+          >
+            {summary.status === 'ACTIVE' ? '冻结积分账户' : '解冻积分账户'}
+          </Button>
+        </div>
+      ) : null}
+
+      <section className="admin-ops-block">
+        <h3>账本明细</h3>
+        <Tabs
+          ariaLabel="账本明细切换"
+          value={subTab}
+          onChange={(v) => setSubTab(v as 'buckets' | 'ledger' | 'holds')}
+          items={[
+            { value: 'buckets', label: '活跃分桶' },
+            { value: 'ledger', label: '变动流水（含财务口径）' },
+            { value: 'holds', label: '在途冻结' },
+          ]}
+        />
+
+        {subError ? (
+          <InlineCallout tone="error">
+            <span>{subError}</span>{' '}
+            <Button type="button" size="sm" variant="link" onClick={() => void loadSubTab()}>
+              重试
+            </Button>
+          </InlineCallout>
+        ) : subTab === 'buckets' ? (
+          subLoading ? (
+            <PageSkeleton variant="detail" label="正在加载分桶" />
+          ) : activeBuckets.length === 0 ? (
+            <Text size="label" tone="muted">该租户暂无活跃积分桶</Text>
+          ) : (
+            <div>
+              {activeBuckets.map((b) => {
+                const catLabel =
+                  ADMIN_BUCKET_CATEGORY_META[b.bucketCategory]?.label ?? b.bucketCategory;
+                const expiry = b.expiresAt
+                  ? `${formatAdminDateTime(b.expiresAt)} 到期`
+                  : '长期有效';
+                return (
+                  <OpsKvRow
+                    key={b.id}
+                    label={`${catLabel} · ${expiry}`}
+                    value={`${b.remainingPoints.toLocaleString()} 积分`}
+                    mono
+                  />
+                );
+              })}
+            </div>
+          )
         ) : (
-          <DataTable
-            label="租户在途冻结"
-            columns={holdCols}
-            rows={holds}
-            getRowKey={(r) => r.id}
-            loading={subLoading}
-            emptyText="该租户暂无在途冻结记录"
-          />
+          <ScrollArea ariaLabel="租户积分明细表" orientation="horizontal">
+            {subTab === 'ledger' ? (
+              <DataTable
+                label="变动流水"
+                columns={ledgerCols}
+                rows={ledgers}
+                getRowKey={(r) => r.id}
+                loading={subLoading}
+                emptyText="该租户暂无变动流水"
+              />
+            ) : (
+              <DataTable
+                label="在途冻结"
+                columns={holdCols}
+                rows={holds}
+                getRowKey={(r) => r.id}
+                loading={subLoading}
+                emptyText="该租户暂无在途冻结记录"
+              />
+            )}
+          </ScrollArea>
         )}
-      </ScrollArea>
+      </section>
 
       {props.canAdjust ? (
         <>

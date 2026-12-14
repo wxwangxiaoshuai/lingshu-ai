@@ -96,3 +96,50 @@ export function formatLocalDateTime(iso: string | null | undefined): string {
   const dt = new Date(iso);
   return Number.isNaN(dt.getTime()) ? '—' : DATE_TIME_FMT.format(dt);
 }
+
+/** 档案页时间：2026 年 12 月 12 日 10:26 */
+export function formatArchiveDateTime(iso: string | null | undefined): string {
+  const parts = dateParts(iso);
+  if (!parts) return '—';
+  return `${parts.year} 年 ${parts.month} 月 ${parts.day} 日 ${parts.hour}:${parts.minute}`;
+}
+
+/** 流水列表时间：12 月 12 日 10:26 */
+export function formatHistoryDateTime(iso: string | null | undefined): string {
+  const parts = dateParts(iso);
+  if (!parts) return '—';
+  return `${parts.month} 月 ${parts.day} 日 ${parts.hour}:${parts.minute}`;
+}
+
+/** 档案展示：信用代码中间打点，对齐设计稿。 */
+export function maskCreditCodeDisplay(code: string): string {
+  const trimmed = code.trim();
+  if (trimmed.length <= 8) return trimmed || '—';
+  return `${trimmed.slice(0, 6)}${'·'.repeat(8)}${trimmed.slice(-2)}`;
+}
+
+/** 档案展示：法人姓名仅留姓氏。 */
+export function maskLegalPersonDisplay(name: string): string {
+  const trimmed = name.trim();
+  if (!trimmed) return '—';
+  return `${trimmed.slice(0, 1)}**`;
+}
+
+function dateParts(iso: string | null | undefined): {
+  year: number;
+  month: string;
+  day: string;
+  hour: string;
+  minute: string;
+} | null {
+  if (!iso) return null;
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return null;
+  return {
+    year: dt.getFullYear(),
+    month: String(dt.getMonth() + 1).padStart(2, '0'),
+    day: String(dt.getDate()).padStart(2, '0'),
+    hour: String(dt.getHours()).padStart(2, '0'),
+    minute: String(dt.getMinutes()).padStart(2, '0'),
+  };
+}

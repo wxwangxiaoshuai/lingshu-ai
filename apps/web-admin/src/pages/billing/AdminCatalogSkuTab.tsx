@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import type {
   CatalogSkuEntity,
   CatalogSkuType,
@@ -10,10 +10,11 @@ import {
   Button,
   DataTable,
   EmptyState,
+  OpsEntityCell,
+  OpsStateDot,
+  PageSkeleton,
   Pagination,
   SelectInput,
-  StatusBadge,
-  Tag,
   Text,
   TextInput,
   toast,
@@ -23,9 +24,11 @@ import { adminBillingApi } from '../../api/billing-api';
 import { AdminSkuFormDrawer } from './AdminSkuFormDrawer';
 import { AdminVersionHistoryDrawer } from './AdminVersionHistoryDrawer';
 import {
+  ADMIN_OPS_STATUS_LABEL,
   ADMIN_PLAN_NAMES,
   CATALOG_STATUS_META,
   CATALOG_STATUS_OPTIONS,
+  catalogOpsTone,
   formatAdminDateTime,
   PURCHASE_CHANNEL_META,
   SKU_TYPE_META,
@@ -36,10 +39,14 @@ const DEFAULT_PAGE_SIZE = 10;
 
 export interface AdminCatalogSkuTabProps {
   readonly createTrigger: number;
+  readonly onRequestCreate: () => void;
 }
 
-/** 管理端 /billing「商品目录 SKU」Tab（FR-08 / FR-09） */
+/** 管理端 /billing「商品目录」Tab：对齐原型 ops 面板与查询条 */
 export function AdminCatalogSkuTab(props: AdminCatalogSkuTabProps) {
+  const [draftKeyword, setDraftKeyword] = useState('');
+  const [draftSkuType, setDraftSkuType] = useState('all');
+  const [draftStatus, setDraftStatus] = useState('all');
   const [keyword, setKeyword] = useState('');
   const [skuType, setSkuType] = useState('all');
   const [status, setStatus] = useState('all');
@@ -90,6 +97,24 @@ export function AdminCatalogSkuTab(props: AdminCatalogSkuTabProps) {
     }
   }, [props.createTrigger]);
 
+  const applyFilters = (event: FormEvent) => {
+    event.preventDefault();
+    setKeyword(draftKeyword);
+    setSkuType(draftSkuType);
+    setStatus(draftStatus);
+    setPage(1);
+  };
+
+  const resetFilters = () => {
+    setDraftKeyword('');
+    setDraftSkuType('all');
+    setDraftStatus('all');
+    setKeyword('');
+    setSkuType('all');
+    setStatus('all');
+    setPage(1);
+  };
+
   async function handleConfirmStatus() {
     if (!statusAction || statusSubmitting) return;
     setStatusSubmitting(true);
@@ -112,73 +137,95 @@ export function AdminCatalogSkuTab(props: AdminCatalogSkuTabProps) {
     () => [
       {
         key: 'sku',
-        header: '商品编码与名称',
+        header: '商品名称',
         sticky: 'left',
         cell: (row) => (
-          <div className="space-y-0.5">
-            <div className="flex items-center gap-1.5">
-              <Text weight="medium">{row.displayName}</Text>
-              {row.badgeText ? <Tag tone="blue">{row.badgeText}</Tag> : null}
-            </div>
-            <Text as="div" size="label" mono tone="muted">{row.skuCode}</Text>
-          </div>
+          <OpsEntityCell
+            markName={row.displayName}
+            showMark={false}
+            name={row.displayName}
+            sub={row.skuCode}
+          />
         ),
       },
       {
         key: 'type',
         header: '分类与渠道',
         cell: (row) => (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Tag tone={SKU_TYPE_META[row.skuType].tone}>{SKU_TYPE_META[row.skuType].label}</Tag>
-            <Tag tone={PURCHASE_CHANNEL_META[row.purchaseChannel].tone}>
-              {PURCHASE_CHANNEL_META[row.purchaseChannel].label}
-            </Tag>
-          </div>
+          <Text size="label">
+            {SKU_TYPE_META[row.skuType].label} · {PURCHASE_CHANNEL_META[row.purchaseChannel].label}
+          </Text>
         ),
       },
       {
         key: 'plan',
         header: '关联档位',
         cell: (row) => (
-          <Text size="label" tone="muted">
-            {row.planCode ? ADMIN_PLAN_NAMES[row.planCode] : '—'}
+          <Text size="label">{row.planCode ? ADMIN_PLAN_NAMES[row.planCode] : '—'}</Text>
+        ),
+      },
+      {
+        key: 'agents',
+        header: '数字员工权益',
+        cell: (row) => {
+          if (row.skuType !== 'PLAN') {
+            return <Text size="label" tone="muted">—</Text>;
+          }
+          const enabled = Array.isArray(row.payload.enabledAgents) ? row.payload.enabledAgents.length : 0;
+          const tempHire =
+            row.payload.allowTempHire && Array.isArray(row.payload.tempHireableAgents)
+              ? row.payload.tempHireableAgents.length
+              : 0;
+          return (
+            <div className="space-y-0.5">
+              <Text as="p" size="label">内置 {enabled} 位</Text>
+              {tempHire > 0 ? (
+                <Text as="p" size="label" tone="muted">按次雇佣 {tempHire} 位</Text>
+              ) : null}
+            </div>
+          );
+        },
+      },
+      {
+        key: 'price',
+        header: '基准价',
+        cell: (row) => (
+          <Text size="label" mono weight="semibold">
+            ¥{microsToYuanString(row.basePriceMicros)}
           </Text>
         ),
       },
       {
-        key: 'price',
-        header: '基准价 / 指导价',
-        cell: (row) => (
-          <div className="space-y-0.5">
-            <Text size="body" weight="semibold" mono>
-              ¥{microsToYuanString(row.basePriceMicros)}
+        key: 'promo',
+        header: '首月特惠',
+        cell: (row) =>
+          row.cycleDiscounts.firstMonthPromoPriceMicros !== undefined ? (
+            <Text size="label" mono>
+              ¥{microsToYuanString(row.cycleDiscounts.firstMonthPromoPriceMicros)}
             </Text>
-            {row.purchaseChannel === 'CONTACT_SALES' ? (
-              <Text as="div" size="label" tone="warning">内部指导价 · 商家不可见</Text>
-            ) : row.cycleDiscounts.firstMonthPromoPriceMicros !== undefined ? (
-              <Text as="div" size="label" tone="brand">
-                首月特惠 ¥{microsToYuanString(row.cycleDiscounts.firstMonthPromoPriceMicros)}
-              </Text>
-            ) : null}
-          </div>
-        ),
+          ) : (
+            <Text size="label" tone="muted">
+              —
+            </Text>
+          ),
       },
       {
         key: 'status',
-        header: '版本与状态',
+        header: '状态',
         cell: (row) => (
-          <div className="flex items-center gap-1.5">
-            <Tag tone="gray">v{row.version}</Tag>
-            <StatusBadge tone={CATALOG_STATUS_META[row.status].tone}>
-              {CATALOG_STATUS_META[row.status].label}
-            </StatusBadge>
-          </div>
+          <OpsStateDot tone={catalogOpsTone(row.status)}>
+            {ADMIN_OPS_STATUS_LABEL[row.status]}
+          </OpsStateDot>
         ),
       },
       {
-        key: 'updatedAt',
-        header: '更新时间',
-        cell: (row) => <Text size="label" mono tone="muted">{formatAdminDateTime(row.updatedAt)}</Text>,
+        key: 'version',
+        header: '版本',
+        cell: (row) => (
+          <Text size="label" mono>
+            v{row.version}
+          </Text>
+        ),
       },
       {
         key: 'actions',
@@ -186,7 +233,7 @@ export function AdminCatalogSkuTab(props: AdminCatalogSkuTabProps) {
         align: 'right',
         sticky: 'right',
         cell: (row) => (
-          <div className="flex items-center justify-end gap-1">
+          <div className="admin-ops-acts">
             <Button
               type="button"
               size="sm"
@@ -198,33 +245,22 @@ export function AdminCatalogSkuTab(props: AdminCatalogSkuTabProps) {
             >
               编辑
             </Button>
+            <Button type="button" size="sm" variant="text" onClick={() => setVersionTarget(row)}>
+              版本
+            </Button>
             <Button
               type="button"
               size="sm"
               variant="text"
-              onClick={() => setVersionTarget(row)}
+              onClick={() =>
+                setStatusAction({
+                  sku: row,
+                  nextStatus: row.status === 'ACTIVE' ? 'ARCHIVED' : 'ACTIVE',
+                })
+              }
             >
-              版本
+              切换状态
             </Button>
-            {row.status === 'ACTIVE' ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="danger-outline"
-                onClick={() => setStatusAction({ sku: row, nextStatus: 'ARCHIVED' })}
-              >
-                归档
-              </Button>
-            ) : (
-              <Button
-                type="button"
-                size="sm"
-                variant="text"
-                onClick={() => setStatusAction({ sku: row, nextStatus: 'ACTIVE' })}
-              >
-                上架
-              </Button>
-            )}
           </div>
         ),
       },
@@ -233,54 +269,74 @@ export function AdminCatalogSkuTab(props: AdminCatalogSkuTabProps) {
   );
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="w-60">
+    <section className="admin-ops-panel">
+      <div className="admin-ops-panel-head">
+        <h2>
+          商品目录 <small>· {loading ? '…' : total}</small>
+        </h2>
+        <Button type="button" variant="primary" onClick={props.onRequestCreate}>
+          新建商品
+        </Button>
+      </div>
+
+      <form className="admin-ops-query" onSubmit={applyFilters} onReset={resetFilters}>
+        <div className="admin-ops-search">
           <TextInput
-            aria-label="搜索商品编码或名称"
-            placeholder="搜索商品编码或名称…"
-            value={keyword}
-            onChange={(e) => {
-              setKeyword(e.target.value);
-              setPage(1);
-            }}
+            aria-label="编码或名称"
+            placeholder="编码或名称"
+            value={draftKeyword}
+            onChange={(e) => setDraftKeyword(e.target.value)}
           />
         </div>
-        <div className="w-40">
+        <div className="admin-ops-filter">
           <SelectInput
-            aria-label="按商品分类筛选"
-            value={skuType}
-            onValueChange={(v) => {
-              setSkuType(v);
-              setPage(1);
-            }}
+            aria-label="分类与渠道"
+            value={draftSkuType}
+            onValueChange={setDraftSkuType}
             options={SKU_TYPE_OPTIONS}
           />
         </div>
-        <div className="w-36">
+        <div className="admin-ops-filter">
           <SelectInput
-            aria-label="按商品状态筛选"
-            value={status}
-            onValueChange={(v) => {
-              setStatus(v);
-              setPage(1);
-            }}
-            options={CATALOG_STATUS_OPTIONS}
+            aria-label="状态"
+            value={draftStatus}
+            onValueChange={setDraftStatus}
+            options={CATALOG_STATUS_OPTIONS.map((opt) =>
+              opt.value === 'ACTIVE'
+                ? { ...opt, label: '已启用' }
+                : opt.value === 'ARCHIVED'
+                  ? { ...opt, label: '已停用' }
+                  : opt,
+            )}
           />
         </div>
-      </div>
+        <Button type="submit" variant="secondary">
+          查询
+        </Button>
+        <Button type="reset" variant="text">
+          重置
+        </Button>
+      </form>
 
-      {!loading && !error && rows.length === 0 ? (
-        <EmptyState title="暂无符合条件的商品 SKU" description="可调整筛选条件或点击右上角新建商品。" />
+      {loading ? (
+        <PageSkeleton variant="table" label="正在加载商品目录" />
+      ) : error ? (
+        <EmptyState title="加载失败" description={error} />
+      ) : rows.length === 0 ? (
+        <EmptyState
+          title="暂无匹配的商品"
+          description={
+            keyword || skuType !== 'all' || status !== 'all'
+              ? '未找到匹配结果，请调整筛选条件。'
+              : '可点击右上角新建商品。'
+          }
+        />
       ) : (
         <DataTable
-          label="商品目录 SKU 列表"
+          label="商品目录列表"
           columns={columns}
           rows={rows}
           getRowKey={(r) => r.skuCode}
-          loading={loading}
-          error={error ?? undefined}
-          onRetry={() => void loadList()}
         />
       )}
 
@@ -321,12 +377,12 @@ export function AdminCatalogSkuTab(props: AdminCatalogSkuTabProps) {
           if (!open) setStatusAction(null);
         }}
         tone={statusAction?.nextStatus === 'ARCHIVED' ? 'danger' : 'default'}
-        title={`确认将商品「${statusAction?.sku.displayName ?? ''}」切换为${statusAction ? CATALOG_STATUS_META[statusAction.nextStatus].label : ''}？`}
-        description="状态变更将立即生效并递增版本号，同一套餐档位同时仅允许存在一条已上架商品。"
+        title={`确认将商品「${statusAction?.sku.displayName ?? ''}」切换为${statusAction ? ADMIN_OPS_STATUS_LABEL[statusAction.nextStatus] : ''}？`}
+        description="状态变更将立即生效并递增版本号，同一套餐档位同时仅允许存在一条已启用商品。"
         confirmLabel="确认切换状态"
         loading={statusSubmitting}
         onConfirm={() => void handleConfirmStatus()}
       />
-    </div>
+    </section>
   );
 }

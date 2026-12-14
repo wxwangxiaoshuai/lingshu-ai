@@ -13,11 +13,13 @@ import {
   Divider,
   Drawer,
   InlineCallout,
+  KeyValueList,
   PageSkeleton,
   StatusBadge,
   Surface,
   Text,
   toast,
+  type KeyValueItem,
 } from '@lingshu/ui';
 
 export interface JobDetailDrawerProps {
@@ -41,6 +43,36 @@ function copyText(value: string, label: string): void {
       () => toast.error(`复制${label}失败`),
     );
   }
+}
+
+/** 递归展平任务信封或返回值对象为结构化键值列表（禁止渲染裸 JSON.stringify） */
+function flattenDiagnosticValue(
+  value: unknown,
+  prefix: string,
+  depth = 0,
+): KeyValueItem[] {
+  if (value === null || value === undefined) {
+    return [{ key: prefix, label: prefix, value: '—', mono: true }];
+  }
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    return [{ key: prefix, label: prefix, value: String(value), mono: true }];
+  }
+  if (depth >= 5) {
+    return [{ key: prefix, label: prefix, value: Array.isArray(value) ? `[${value.length} 项]` : '[嵌套对象]', mono: true }];
+  }
+  if (Array.isArray(value)) {
+    if (value.length === 0) {
+      return [{ key: prefix, label: prefix, value: '（空列表）', mono: true }];
+    }
+    return value.flatMap((item, idx) => flattenDiagnosticValue(item, `${prefix}[${idx}]`, depth + 1));
+  }
+  const entries = Object.entries(value as Record<string, unknown>);
+  if (entries.length === 0) {
+    return [{ key: prefix, label: prefix, value: '（空对象）', mono: true }];
+  }
+  return entries.flatMap(([k, v]) =>
+    flattenDiagnosticValue(v, prefix ? `${prefix}.${k}` : k, depth + 1),
+  );
 }
 
 function MetaItem(props: {
@@ -123,9 +155,7 @@ export function JobDetailDrawer({
             title: '原始任务信封（诊断折叠）',
             content: (
               <Surface tone="subtle" padding="sm" className="max-h-60 overflow-auto">
-                <Text as="pre" size="label" mono className="whitespace-pre-wrap break-all">
-                  {JSON.stringify(rawEnvelope, null, 2)}
-                </Text>
+                <KeyValueList items={flattenDiagnosticValue(rawEnvelope, '')} columns={1} />
               </Surface>
             ),
           },
@@ -138,9 +168,7 @@ export function JobDetailDrawer({
             title: '任务返回值（诊断折叠）',
             content: (
               <Surface tone="subtle" padding="sm" className="max-h-60 overflow-auto">
-                <Text as="pre" size="label" mono className="whitespace-pre-wrap break-all">
-                  {JSON.stringify(jobDetail.returnvalue, null, 2)}
-                </Text>
+                <KeyValueList items={flattenDiagnosticValue(jobDetail.returnvalue, '返回值')} columns={1} />
               </Surface>
             ),
           },

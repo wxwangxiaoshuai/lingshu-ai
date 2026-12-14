@@ -110,12 +110,39 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
       return { items };
     },
 
-    /** 管理端：列出全部数字员工主记录 */
-    async listPresetsAdmin(): Promise<{ readonly items: AgentPresetRow[] }> {
-      const items = await withPlatformAdminTransaction(deps.db, (tx) =>
-        agentPresetRepository.listPresetsPlatform(tx),
+    /** 管理端：分页查询平台数字员工主记录（支持状态/领域筛选与关键词搜索） */
+    async listPresetsAdmin(filter?: {
+      readonly status?: AgentPresetStatus;
+      readonly category?: string;
+      readonly keyword?: string;
+      readonly page?: number;
+      readonly pageSize?: number;
+    }): Promise<{
+      readonly items: AgentPresetRow[];
+      readonly pagination: {
+        readonly page: number;
+        readonly pageSize: number;
+        readonly total: number;
+        readonly totalPages: number;
+        readonly hasMore: boolean;
+      };
+    }> {
+      const page = Math.max(1, filter?.page ?? 1);
+      const pageSize = Math.min(100, Math.max(1, filter?.pageSize ?? 100));
+      const { items, total } = await withPlatformAdminTransaction(deps.db, (tx) =>
+        agentPresetRepository.listPresetsPagedPlatform(tx, {
+          status: filter?.status,
+          category: filter?.category,
+          keyword: filter?.keyword,
+          page,
+          pageSize,
+        }),
       );
-      return { items };
+      const totalPages = Math.max(1, Math.ceil(total / pageSize));
+      return {
+        items,
+        pagination: { page, pageSize, total, totalPages, hasMore: page < totalPages },
+      };
     },
 
     /** 管理端：新建数字员工主记录 + 初始 v1 DRAFT 版本 */

@@ -211,7 +211,7 @@ export const MERCHANT_SETTINGS_ROUTES: readonly MerchantSettingsSubRouteMeta[] =
     id: 'desktop',
     path: '/settings/desktop',
     label: '桌面执行端',
-    description: '连接电脑并查看设备状态',
+    description: '连接门店电脑，查看在线节点与浏览器槽位',
     permission: 'desktop.bind',
   },
 ];

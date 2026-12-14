@@ -6,15 +6,13 @@ import {
 } from '@lingshu/shared';
 import {
   Button,
-  Card,
-  Divider,
+  ComplianceNormRow,
   FormField,
   Heading,
   InlineCallout,
   PageSkeleton,
+  ReachTimeTrack,
   SelectInput,
-  StatusBadge,
-  Surface,
   Text,
   toast,
 } from '@lingshu/ui';
@@ -98,23 +96,32 @@ export function ReachPolicyTab() {
         </InlineCallout>
       ) : null}
 
-      <Card padding="lg" className="space-y-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-1">
-            <Heading level={3} size="section">
-              东八区触达时段策略
-            </Heading>
-            <Text as="p" size="label" tone="muted">
-              控制 AI 外呼、企微群发与自动触达任务允许执行的时间窗口，全门店共享生效。
-            </Text>
-          </div>
-          <StatusBadge tone="blue">
-            法定红线：{formatMinuteOfDay(legalStart)}–{formatMinuteOfDay(legalEnd)}
-          </StatusBadge>
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Heading level={3} size="section">
+            允许触达时段
+          </Heading>
+          <Text size="label" tone="muted">
+            东八区 · 全门店共享 · 法定红线 {formatMinuteOfDay(legalStart)}–{formatMinuteOfDay(legalEnd)}
+          </Text>
         </div>
+        <Text as="p" size="label" tone="muted">
+          AI 外呼、企微群发和自动触达共用此窗口。超出时段的任务将顺延。拖动两端调整起止时间，拖动中间平移时段。也可在下方选择时间。
+        </Text>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <FormField label="允许开始时间（东八区）">
+        <ReachTimeTrack
+          startMinute={startMinute}
+          endMinute={endMinute}
+          legalStartMinute={legalStart}
+          legalEndMinute={legalEnd}
+          onChange={({ startMinute: nextStart, endMinute: nextEnd }) => {
+            setStartMinute(nextStart);
+            setEndMinute(nextEnd);
+          }}
+        />
+
+        <div className="flex flex-wrap items-end gap-3">
+          <FormField label="开始时间">
             {(c) => (
               <SelectInput
                 id={c.id}
@@ -125,8 +132,8 @@ export function ReachPolicyTab() {
               />
             )}
           </FormField>
-
-          <FormField label="允许结束时间（东八区）">
+          <Text size="label" tone="muted">至</Text>
+          <FormField label="结束时间">
             {(c) => (
               <SelectInput
                 id={c.id}
@@ -137,30 +144,6 @@ export function ReachPolicyTab() {
               />
             )}
           </FormField>
-        </div>
-
-        <Surface tone="subtle" border="hairline" radius="md" padding="sm" className="space-y-1">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <Text size="label" tone="muted">
-              当前已选触达窗口
-            </Text>
-            <Text size="body" mono weight="medium" tone={isRangeValid ? 'default' : 'danger'}>
-              {formatMinuteOfDay(startMinute)} – {formatMinuteOfDay(endMinute)}（UTC+8）
-            </Text>
-          </div>
-          <Text as="p" size="label" tone="muted">
-            超出该窗口的触达任务将被合规闸门拦截并推迟至下一个允许时段。
-          </Text>
-        </Surface>
-
-        {!isRangeValid ? (
-          <InlineCallout tone="error">
-            触达时段须在法定时间 {formatMinuteOfDay(legalStart)}–{formatMinuteOfDay(legalEnd)}{' '}
-            内，且开始时间需早于结束时间
-          </InlineCallout>
-        ) : null}
-
-        <div className="flex justify-end">
           <Button
             variant="primary"
             disabled={!isRangeValid}
@@ -170,48 +153,33 @@ export function ReachPolicyTab() {
             保存触达时段
           </Button>
         </div>
-      </Card>
 
-      <Card padding="lg" className="space-y-4">
-        <div className="space-y-1">
-          <Heading level={3} size="section">
-            平台 AI 标识分级规范（法定只读）
-          </Heading>
-          <Text as="p" size="label" tone="muted">
-            依据生成式人工智能内容标识相关法定要求，以下分级策略由平台统一强制执行，不支持关闭或降级。
+        {!isRangeValid ? (
+          <InlineCallout tone="error">
+            触达时段须在法定时间 {formatMinuteOfDay(legalStart)}–{formatMinuteOfDay(legalEnd)}{' '}
+            内，且开始时间需早于结束时间
+          </InlineCallout>
+        ) : (
+          <Text as="p" size="label" tone="muted" role="status">
+            当前窗口 {formatMinuteOfDay(startMinute)} – {formatMinuteOfDay(endMinute)}（UTC+8）
           </Text>
-        </div>
+        )}
+      </div>
 
-        <Divider />
-
-        <div className="space-y-3">
-          {AI_DISCLOSURE_POLICY_TIERS.map((tier) => (
-            <Surface
-              key={tier.scene}
-              tone="subtle"
-              border="hairline"
-              radius="md"
-              padding="sm"
-              className="space-y-1.5"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <Text size="body" weight="medium">
-                  {tier.label}
-                </Text>
-                <StatusBadge tone={tier.tone}>{tier.requirement}</StatusBadge>
-              </div>
-              <Text as="p" size="label" tone="muted">
-                {tier.description}
-              </Text>
-              {tier.standardNotice ? (
-                <Text as="p" size="label" tone="default">
-                  标准声明示例：「{tier.standardNotice}」
-                </Text>
-              ) : null}
-            </Surface>
-          ))}
+      <div className="space-y-1">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Heading level={3} size="section">
+            平台 AI 标识规范
+          </Heading>
+          <Text size="label" tone="muted">只读 · 平台强制</Text>
         </div>
-      </Card>
+        {AI_DISCLOSURE_POLICY_TIERS.map((tier) => (
+          <ComplianceNormRow key={tier.scene} title={tier.label}>
+            {tier.description}
+            {tier.standardNotice ? ` 示例：「${tier.standardNotice}」` : ''}
+          </ComplianceNormRow>
+        ))}
+      </div>
     </div>
   );
 }

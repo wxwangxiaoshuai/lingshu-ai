@@ -1,6 +1,5 @@
 import { OAUTH_BROADCAST_CHANNEL, type OAuthCallbackMessage } from '@lingshu/shared';
-import { Button, Card, Heading, InlineCallout, Surface, Text } from '@lingshu/ui';
-import { CheckCircle2, Loader2, XCircle } from 'lucide-react';
+import { Button, ConnectorAuthBridge } from '@lingshu/ui';
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { merchantCapabilityApi } from '../../api/capability-api';
@@ -96,68 +95,43 @@ export function ConnectorOAuthCallbackPage() {
     };
   }, [sessionStatus, state, code, oauthError, location.pathname, location.search, navigate]);
 
+  const title =
+    phase === 'loading' ? '正在完成授权验证…'
+    : phase === 'success' ? '授权已完成'
+    : phase === 'denied' ? '已取消本次授权'
+    : '授权验证未通过';
+  const description =
+    phase === 'loading' ? '正在同步授权状态'
+    : phase === 'success'
+      ? hasOpener
+        ? '已通知原页面自动继续执行，本窗口将在 1.5 秒后自动关闭。'
+        : '授权凭证已保存，你可以返回工作台继续任务。'
+      : phase === 'denied'
+        ? '你已拒绝或取消外部系统授权，不会保存任何凭证。'
+        : errorMsg || '授权回调处理失败，请重试';
+
   return (
-    <Surface tone="subtle" className="flex min-h-screen items-center justify-center p-6">
-      <Card className="w-full max-w-md space-y-4">
-        {phase === 'loading' ? (
-          <div role="status" aria-live="polite" className="flex flex-col items-center gap-3 py-6 text-center">
-            <Loader2 className="h-6 w-6 motion-safe:animate-spin" aria-hidden="true" />
-            <Heading level={2} size="section">正在完成授权验证…</Heading>
-            <Text as="p" size="body" tone="muted">请稍候，系统正在安全交换凭证并同步到工作台。</Text>
-          </div>
-        ) : phase === 'success' ? (
-          <div role="status" aria-live="polite" className="flex flex-col items-center gap-3 py-4 text-center">
-            <CheckCircle2 className="h-8 w-8" aria-hidden="true" />
-            <Heading level={2} size="section">授权已完成</Heading>
-            <Text as="p" size="body" tone="muted">
-              {hasOpener
-                ? '已通知原页面自动继续执行，本窗口将在 1.5 秒后自动关闭。'
-                : '授权凭证已保存，你可以返回工作台继续任务。'}
-            </Text>
-            <div className="flex items-center justify-center gap-2 pt-2">
-              {hasOpener ? (
-                <Button type="button" variant="secondary" onClick={() => window.close()}>
-                  立即关闭窗口
-                </Button>
-              ) : (
-                <Button type="button" variant="primary" onClick={() => void navigate('/workbench', { replace: true })}>
-                  返回工作台
-                </Button>
-              )}
-            </div>
-          </div>
-        ) : phase === 'denied' ? (
-          <div className="flex flex-col items-center gap-3 py-4 text-center">
-            <XCircle className="h-8 w-8" aria-hidden="true" />
-            <Heading level={2} size="section">已取消本次授权</Heading>
-            <Text as="p" size="body" tone="muted">你已拒绝或取消外部系统授权，不会保存任何凭证。</Text>
-            <div className="flex items-center justify-center gap-2 pt-2">
-              {hasOpener ? (
-                <Button type="button" variant="secondary" onClick={() => window.close()}>
-                  关闭窗口
-                </Button>
-              ) : (
-                <Button type="button" variant="primary" onClick={() => void navigate('/workbench', { replace: true })}>
-                  返回工作台
-                </Button>
-              )}
-            </div>
-          </div>
+    <ConnectorAuthBridge title={title} description={description}>
+      {phase === 'success' || phase === 'denied' ? (
+        hasOpener ? (
+          <Button type="button" variant="secondary" onClick={() => window.close()}>
+            {phase === 'success' ? '立即关闭窗口' : '关闭窗口'}
+          </Button>
         ) : (
-          <div className="space-y-4 py-2">
-            <Heading level={2} size="section">授权验证未通过</Heading>
-            <InlineCallout tone="error">{errorMsg}</InlineCallout>
-            <div className="flex items-center justify-end gap-2">
-              <Button type="button" variant="secondary" onClick={() => window.close()}>
-                关闭窗口
-              </Button>
-              <Button type="button" variant="primary" onClick={() => void navigate('/agents?tab=connectors', { replace: true })}>
-                返回连接器
-              </Button>
-            </div>
-          </div>
-        )}
-      </Card>
-    </Surface>
+          <Button type="button" variant="primary" onClick={() => void navigate('/workbench', { replace: true })}>
+            返回工作台
+          </Button>
+        )
+      ) : phase === 'error' ? (
+        <>
+          <Button type="button" variant="secondary" onClick={() => window.close()}>
+            关闭窗口
+          </Button>
+          <Button type="button" variant="primary" onClick={() => void navigate('/agents?tab=connectors', { replace: true })}>
+            返回连接器
+          </Button>
+        </>
+      ) : null}
+    </ConnectorAuthBridge>
   );
 }

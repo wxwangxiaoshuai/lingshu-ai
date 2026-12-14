@@ -138,7 +138,8 @@ describe('管理端跨租户订单与退款运维工作台（AC-07 ~ AC-10）', 
 
     renderAdmin('/orders');
     expect(await screen.findByText('旗舰版年付套餐')).toBeTruthy();
-    expect(screen.getByText('含重复支付')).toBeTruthy();
+    // 快捷筛选 radio 与异常类型列均展示「极端双付」
+    expect(screen.getAllByText('极端双付').length).toBeGreaterThanOrEqual(2);
 
     // 切换快捷视图「极端双付」
     fireEvent.click(screen.getByRole('radio', { name: '极端双付' }));

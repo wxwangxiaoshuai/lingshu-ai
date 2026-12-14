@@ -13,9 +13,8 @@ import type {
   KbReindexBillingOwner,
   KbReindexJobId,
   KbReindexStatus,
-  KbScope,
+  KnowledgeBaseDto,
   KbSourceType,
-  KbStatus,
   PagedResult,
   TenantId,
   TriggerKbReindexBody,
@@ -24,22 +23,7 @@ import type {
 } from '@lingshu/shared';
 import { adminFetch } from '../api-client';
 
-export interface AdminPlatformKbDto {
-  readonly id: KbId;
-  readonly tenantId: string;
-  readonly name: string;
-  readonly description: string | null;
-  readonly scope: KbScope;
-  readonly bizScope: string | null;
-  readonly status: KbStatus;
-  readonly docCount: number;
-  readonly chunkCount: number;
-  readonly storageBytes: number;
-  readonly embeddingModelKey: string;
-  readonly embeddingDimensions: number;
-  readonly createdAt: string;
-  readonly updatedAt: string;
-}
+export type AdminPlatformKbDto = KnowledgeBaseDto;
 
 export interface AdminPlatformDocDto {
   readonly id: KbDocumentId;
@@ -111,6 +95,12 @@ export const adminKbApi = {
     return adminFetch(`${BASE}/platform/${encodeURIComponent(kbId)}`, {
       method: 'PATCH',
       body: JSON.stringify(body),
+    });
+  },
+
+  deletePlatformKb(kbId: KbId): Promise<{ readonly deleted: true }> {
+    return adminFetch(`${BASE}/platform/${encodeURIComponent(kbId)}`, {
+      method: 'DELETE',
     });
   },
 

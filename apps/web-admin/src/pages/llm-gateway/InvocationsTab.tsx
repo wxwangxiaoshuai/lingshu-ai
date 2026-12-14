@@ -3,11 +3,9 @@ import { MODEL_BILLING_MODE_LABELS, type ModelBillingMode } from '@lingshu/share
 import { microsToYuanString } from '@lingshu/shared/money';
 import {
   Button,
-  Card,
   DataTable,
   InlineCallout,
   Pagination,
-  SegmentedControl,
   SelectInput,
   StatusBadge,
   Tag,
@@ -206,12 +204,11 @@ export function InvocationsTab({ onJumpToAsyncJobs }: InvocationsTabProps) {
   ];
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <SegmentedControl
+    <div className="gw-stage">
+      <div className="gw-tools">
+        <div className="w-36">
+          <SelectInput
             aria-label="调用明细时间窗"
-            size="sm"
             value={windowKey}
             onValueChange={(v) => {
               setWindowKey(v as '24h' | '7d' | '30d');
@@ -223,9 +220,10 @@ export function InvocationsTab({ onJumpToAsyncJobs }: InvocationsTabProps) {
               { value: '30d', label: '近 30 天' },
             ]}
           />
-          <SegmentedControl
+        </div>
+        <div className="w-36">
+          <SelectInput
             aria-label="调用明细流量来源"
-            size="sm"
             value={trafficSource}
             onValueChange={(v) => {
               setTrafficSource(v as 'all' | 'merchant' | 'platform');
@@ -238,44 +236,43 @@ export function InvocationsTab({ onJumpToAsyncJobs }: InvocationsTabProps) {
             ]}
           />
         </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="w-36 shrink-0">
-            <SelectInput
-              aria-label="按能力类型筛选"
-              value={capabilityFilter}
-              onValueChange={(v) => {
-                setCapabilityFilter(v);
-                setPage(1);
-              }}
-              options={CAPABILITY_FAMILY_OPTIONS}
-            />
-          </div>
-          <div className="w-36 shrink-0">
-            <SelectInput
-              aria-label="按结算方式筛选"
-              value={billingModeFilter}
-              onValueChange={(v) => {
-                setBillingModeFilter(v as '__all__' | ModelBillingMode);
-                setPage(1);
-              }}
-              options={BILLING_MODE_OPTIONS}
-            />
-          </div>
-          <div className="w-56 shrink-0">
-            <TextInput
-              name="traceFilter"
-              autoComplete="off"
-              spellCheck={false}
-              aria-label="按追踪编号搜索"
-              placeholder="输入追踪编号精确检索…"
-              value={traceFilter}
-              onChange={(e) => {
-                setTraceFilter(e.target.value);
-                setPage(1);
-              }}
-            />
-          </div>
+        <div className="w-40">
+          <SelectInput
+            aria-label="按能力类型筛选"
+            value={capabilityFilter}
+            onValueChange={(v) => {
+              setCapabilityFilter(v);
+              setPage(1);
+            }}
+            options={CAPABILITY_FAMILY_OPTIONS}
+          />
+        </div>
+        <div className="w-40">
+          <SelectInput
+            aria-label="按结算方式筛选"
+            value={billingModeFilter}
+            onValueChange={(v) => {
+              setBillingModeFilter(v as '__all__' | ModelBillingMode);
+              setPage(1);
+            }}
+            options={BILLING_MODE_OPTIONS}
+          />
+        </div>
+        <div className="min-w-48 flex-1 sm:max-w-56">
+          <TextInput
+            name="traceFilter"
+            autoComplete="off"
+            spellCheck={false}
+            aria-label="按追踪编号搜索"
+            placeholder="追踪编号精确检索"
+            value={traceFilter}
+            onChange={(e) => {
+              setTraceFilter(e.target.value);
+              setPage(1);
+            }}
+          />
+        </div>
+        <div className="gw-tools-grow">
           <Button type="button" variant="secondary" size="sm" onClick={() => void loadData()}>
             刷新
           </Button>
@@ -284,7 +281,7 @@ export function InvocationsTab({ onJumpToAsyncJobs }: InvocationsTabProps) {
 
       {error ? <InlineCallout tone="error">{error}</InlineCallout> : null}
 
-      <Card padding="md" className="space-y-4">
+      <section className="gw-panel gw-sticky-actions space-y-4">
         <DataTable
           label="模型调用明细表"
           columns={columns}
@@ -304,7 +301,7 @@ export function InvocationsTab({ onJumpToAsyncJobs }: InvocationsTabProps) {
             setPage(1);
           }}
         />
-      </Card>
+      </section>
 
       <InvocationDetailDrawer
         invocationId={detailId}

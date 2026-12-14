@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CAPABILITY_SOURCE_LABELS,
   MODEL_CAPABILITY_LABELS,
@@ -9,7 +9,7 @@ import {
 import {
   Button,
   Checkbox,
-  Drawer,
+  Modal,
   EmptyState,
   InlineCallout,
   SegmentedControl,
@@ -88,22 +88,31 @@ export function ModelDiscoveryDrawer({
   const [completedAssets, setCompletedAssets] = useState<readonly AdminModelAssetDto[] | null>(null);
   const [recommendedProfiles, setRecommendedProfiles] = useState<readonly RecommendedProfileDto[]>([]);
 
+  const request = useRef(0);
   const loadDiscover = useCallback(async () => {
     if (!provider) return;
+    const current = ++request.current;
     setLoading(true);
     setErrorMsg(null);
     try {
       const res = await adminModelGatewayApi.discoverProviderModels(provider.id, 'all');
+      if (current !== request.current) return;
       setData(res);
+      // 字典刷新后剔除已挂载或凭证失效的模型，避免提交不可选项。
+      const available = new Set(res.models.filter((m) => !m.alreadyMounted && !m.isCredentialMissing)
+        .map((m) => m.providerModelId));
+      setSelectedIds((prev) => prev.filter((id) => available.has(id)));
     } catch (err) {
+      if (current !== request.current) return;
       setErrorMsg(err instanceof Error ? err.message : '拉取厂商模型列表失败');
     } finally {
-      setLoading(false);
+      if (current === request.current) setLoading(false);
     }
   }, [provider]);
 
   useEffect(() => {
     if (!open || !provider) return;
+    setData(null);
     setDomainFilter('all');
     setSearchText('');
     setSelectedIds([]);
@@ -111,6 +120,7 @@ export function ModelDiscoveryDrawer({
     setCompletedAssets(null);
     setRecommendedProfiles([]);
     void loadDiscover();
+    return () => { request.current++; };
   }, [open, provider, loadDiscover]);
 
   const availableDomains = useMemo(() => {
@@ -209,7 +219,7 @@ export function ModelDiscoveryDrawer({
 
   async function handleImportSelected() {
     if (!provider || selectedIds.length === 0 || importing) return;
-    const chosen = (data?.models ?? []).filter((m) => selectedIds.includes(m.providerModelId) && !m.alreadyMounted);
+    const chosen = selectedUnmountedModels;
     if (chosen.length === 0) return;
 
     setImporting(true);
@@ -264,21 +274,27 @@ export function ModelDiscoveryDrawer({
   }
 
   const selectedUnmountedModels = useMemo(
-    () => (data?.models ?? []).filter((m) => selectedIds.includes(m.providerModelId) && !m.alreadyMounted),
+    () => (data?.models ?? []).filter((m) => selectedIds.includes(m.providerModelId) && !m.alreadyMounted && !m.isCredentialMissing),
     [data, selectedIds],
   );
+  const hiddenCount = selectedUnmountedModels.length - visibleModels.filter(
+    (m) => !m.alreadyMounted && !m.isCredentialMissing && selectedIds.includes(m.providerModelId),
+  ).length;
+  const filtered = domainFilter !== 'all' || Boolean(searchText.trim());
+  function resetFilters() {
+    setDomainFilter('all');
+    setSearchText('');
+  }
   const selectedProbeCount = selectedUnmountedModels.filter((m) => m.modelType === 'llm').length;
 
   return (
-    <Drawer
+    <Modal
       open={open}
       onOpenChange={(v) => {
         if (!importing && !batchProbing) onOpenChange(v);
       }}
-      mode="form"
-      size="lg"
+      appearance="gateway"
       title={provider ? `发现与挂载模型 · ${provider.displayName}` : '发现与挂载模型'}
-      description="自动合并厂商原生元数据、开放字典与基础推断；需精确校验工具调用、视觉与思考开关时可按需实测。"
       footer={
         completedAssets ? (
           <div className="flex justify-end">
@@ -288,10 +304,17 @@ export function ModelDiscoveryDrawer({
           </div>
         ) : (
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <Text size="label" tone="muted">
-              已选 {selectedUnmountedModels.length} 个未挂载模型
-            </Text>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Text size="label" tone="muted" role="status">
+                已选 {selectedUnmountedModels.length} 个未挂载模型
+                {hiddenCount > 0 && `（含筛选外 ${hiddenCount} 个）`}
+              </Text>
+              {hiddenCount > 0 && <Button variant="text" size="sm" onClick={resetFilters}>查看全部</Button>}
+              {selectedUnmountedModels.length > 0 && (
+                <Button variant="text" size="sm" disabled={importing} onClick={() => setSelectedIds([])}>清空选择</Button>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
               <Button variant="secondary" disabled={importing} onClick={() => onOpenChange(false)}>
                 取消
               </Button>
@@ -306,7 +329,7 @@ export function ModelDiscoveryDrawer({
               ) : null}
               <Button
                 variant="primary"
-                disabled={!canManageGateway || selectedUnmountedModels.length === 0}
+                disabled={!canManageGateway || loading || batchProbing || selectedUnmountedModels.length === 0}
                 loading={importing}
                 onClick={() => void handleImportSelected()}
               >
@@ -317,6 +340,15 @@ export function ModelDiscoveryDrawer({
         )
       }
     >
+      {provider ? (
+        <div className="gw-mount-steps" aria-label="发现挂载步骤">
+          <b>{provider.displayName}</b>
+          <span>{completedAssets ? '✓' : '01'}　发现与挂载</span>
+          <i aria-hidden="true" />
+          <span className={completedAssets ? undefined : 'is-muted'}>02　快捷配价</span>
+        </div>
+      ) : null}
+
       {completedAssets ? (
         <div className="space-y-4">
           <InlineCallout tone="success">
@@ -346,7 +378,7 @@ export function ModelDiscoveryDrawer({
                       </div>
                       <Button
                         variant="text"
-                        size="sm"
+                        size="md"
                         onClick={() => {
                           onOpenChange(false);
                           onGoToProfile(rec.profileKey);
@@ -386,7 +418,7 @@ export function ModelDiscoveryDrawer({
                 {canManageGateway ? (
                   <Button
                     variant="text"
-                    size="sm"
+                    size="md"
                     loading={refreshingCatalog}
                     onClick={() => void handleRefreshCatalog()}
                   >
@@ -396,7 +428,7 @@ export function ModelDiscoveryDrawer({
                 {canManageGateway && provider ? (
                   <Button
                     variant="secondary"
-                    size="sm"
+                    size="md"
                     onClick={() => {
                       onOpenChange(false);
                       onOpenManualCreate(provider);
@@ -429,8 +461,8 @@ export function ModelDiscoveryDrawer({
             />
             <div className="w-56">
               <TextInput
-                aria-label="搜索模型 ID"
-                placeholder="搜索模型 ID…"
+                aria-label="搜索模型名称或 ID"
+                placeholder="搜索模型名称或 ID…"
                 value={searchText}
                 onChange={(e) => setSearchText(e.target.value)}
               />
@@ -445,6 +477,13 @@ export function ModelDiscoveryDrawer({
                 正在拉取厂商模型清单并匹配开放字典…
               </Text>
             </Surface>
+          ) : errorMsg && !data ? (
+            <Button variant="secondary" onClick={() => void loadDiscover()}>重新加载</Button>
+          ) : !visibleModels.length && filtered ? (
+            <div className="flex flex-wrap items-center justify-center gap-2 py-6">
+              <Text tone="muted">当前筛选下没有匹配的模型</Text>
+              <Button variant="secondary" onClick={resetFilters}>清除筛选</Button>
+            </div>
           ) : visibleModels.length === 0 ? (
             <EmptyState
               title="未发现匹配模型"
@@ -476,7 +515,7 @@ export function ModelDiscoveryDrawer({
                         <div className="flex items-start gap-2.5">
                           <Checkbox
                             aria-label={`选择模型 ${m.providerModelId}`}
-                            disabled={m.alreadyMounted || m.isCredentialMissing}
+                            disabled={importing || m.alreadyMounted || m.isCredentialMissing}
                             checked={checked}
                             onCheckedChange={() => toggleSelect(m.providerModelId)}
                           />
@@ -503,7 +542,7 @@ export function ModelDiscoveryDrawer({
                           {canManageGateway && m.modelType === 'llm' && !m.isCredentialMissing ? (
                             <Button
                               variant="text"
-                              size="sm"
+                              size="md"
                               loading={isProbing}
                               onClick={() => void runProbes([m])}
                             >
@@ -513,7 +552,7 @@ export function ModelDiscoveryDrawer({
                           {canManageGateway && m.alreadyMounted ? (
                             <Button
                               variant="text"
-                              size="sm"
+                              size="md"
                               onClick={() => void handleSyncMountedMetadata(m)}
                             >
                               同步元数据
@@ -548,6 +587,6 @@ export function ModelDiscoveryDrawer({
           )}
         </div>
       )}
-    </Drawer>
+    </Modal>
   );
 }

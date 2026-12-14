@@ -1,51 +1,57 @@
+import { AssetIcon } from '@lingshu/ui';
 import {
   CONNECTOR_AUTH_SCOPE_LABELS,
   CONNECTOR_STATUS_LABELS,
   CONNECTOR_TRANSPORT_LABELS,
   type ConnectorDto,
+  type ConnectorStatus,
 } from '@lingshu/shared';
 import {
   AlertDialog,
   Button,
   DataTable,
+  Pagination,
   SelectInput,
   StatusBadge,
+  Surface,
   Text,
   TextInput,
   toast,
   type DataTableColumn,
 } from '@lingshu/ui';
-import { Copy, Search } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { Search } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { adminCapabilityApi } from '../../api/capability-api';
 import { ConnectorFormDrawer } from './ConnectorFormDrawer';
 import { ConnectorSandboxDrawer } from './ConnectorSandboxDrawer';
 
 interface OfficialConnectorsTabProps {
-  readonly connectors: readonly ConnectorDto[];
-  readonly loading: boolean;
-  readonly error?: string;
   readonly canManage: boolean;
   readonly createTriggerCount: number;
-  readonly onRefresh: () => void;
 }
 
-/** 管理端「官方连接器」Tab（FR-08：首列 sticky left 中文名+等宽 ID，操作列 sticky right + 紧急下线二次确认） */
+/** 管理端「官方连接器」Tab：后端真分页查询 + 托管凭证/沙箱/上下线治理 */
 export function OfficialConnectorsTab({
-  connectors,
-  loading,
-  error,
   canManage,
   createTriggerCount,
-  onRefresh,
 }: OfficialConnectorsTabProps) {
+  const [connectors, setConnectors] = useState<readonly ConnectorDto[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | undefined>(undefined);
+
+  const [keywordInput, setKeywordInput] = useState('');
   const [keyword, setKeyword] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<ConnectorDto | null>(null);
   const [sandboxTarget, setSandboxTarget] = useState<ConnectorDto | null>(null);
   const [suspendTarget, setSuspendTarget] = useState<ConnectorDto | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ConnectorDto | null>(null);
   const [syncingId, setSyncingId] = useState<string | null>(null);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
   const [lastTrigger, setLastTrigger] = useState(createTriggerCount);
 
   if (createTriggerCount !== lastTrigger) {
@@ -54,25 +60,40 @@ export function OfficialConnectorsTab({
     setFormOpen(true);
   }
 
-  const filtered = useMemo(() => {
-    const kw = keyword.trim().toLowerCase();
-    return connectors.filter((c) => {
-      if (statusFilter !== 'ALL' && c.status !== statusFilter) return false;
-      if (!kw) return true;
-      return (
-        c.name.toLowerCase().includes(kw) ||
-        c.slug.toLowerCase().includes(kw) ||
-        c.id.toLowerCase().includes(kw)
-      );
-    });
-  }, [connectors, keyword, statusFilter]);
+  const loadPage = useCallback(async () => {
+    setLoading(true);
+    setError(undefined);
+    try {
+      const res = await adminCapabilityApi.listConnectors({
+        page,
+        pageSize,
+        status: statusFilter === 'ALL' ? undefined : (statusFilter as ConnectorStatus),
+        keyword: keyword || undefined,
+      });
+      setConnectors(res.items);
+      setTotal(res.pagination?.total ?? res.items.length);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '加载官方连接器列表失败');
+    } finally {
+      setLoading(false);
+    }
+  }, [page, pageSize, statusFilter, keyword]);
+
+  useEffect(() => {
+    void loadPage();
+  }, [loadPage]);
+
+  const liveEditing = useMemo(
+    () => (editing ? (connectors.find((c) => c.id === editing.id) ?? editing) : null),
+    [connectors, editing],
+  );
 
   const handleSync = async (c: ConnectorDto) => {
     setSyncingId(c.id);
     try {
       const updated = await adminCapabilityApi.syncTools(c.id);
       toast.success(`已同步「${c.name}」共 ${updated.toolCount} 个工具`);
-      onRefresh();
+      void loadPage();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '同步工具目录失败');
     } finally {
@@ -88,9 +109,34 @@ export function OfficialConnectorsTab({
       });
       toast.success(`已紧急下线「${suspendTarget.name}」`);
       setSuspendTarget(null);
-      onRefresh();
+      void loadPage();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '紧急下线失败');
+    }
+  };
+
+  const handleRestore = async (c: ConnectorDto) => {
+    setRestoringId(c.id);
+    try {
+      await adminCapabilityApi.updateConnector(c.id, { status: 'ACTIVE' });
+      toast.success(`已恢复上线「${c.name}」`);
+      void loadPage();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '恢复上线失败');
+    } finally {
+      setRestoringId(null);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    try {
+      await adminCapabilityApi.deleteConnector(deleteTarget.id);
+      toast.success(`已删除官方连接器「${deleteTarget.name}」`);
+      setDeleteTarget(null);
+      void loadPage();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '删除官方连接器失败');
     }
   };
 
@@ -100,26 +146,21 @@ export function OfficialConnectorsTab({
       header: '官方连接器',
       sticky: 'left',
       cell: (row) => (
-        <div className="min-w-44 space-y-0.5">
-          <Text as="p" size="body" weight="medium" className="truncate">
-            {row.name}
-          </Text>
-          <div className="flex items-center gap-1">
-            <Text as="span" size="label" tone="muted" mono>
-              {row.slug} · {row.id}
+        <div className="flex min-w-52 max-w-64 items-center gap-2.5">
+          <Surface
+            tone="subtle"
+            radius="md"
+            className="inline-flex size-8 shrink-0 items-center justify-center p-1.5"
+          >
+            <AssetIcon value={row.icon} fallback="plug" />
+          </Surface>
+          <div className="min-w-0 space-y-0.5">
+            <Text as="p" size="body" weight="medium" className="truncate">
+              {row.name}
             </Text>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label={`复制 ${row.name} 标识`}
-              onClick={() => {
-                void navigator.clipboard?.writeText(row.id).catch(() => {});
-                toast.success('已复制连接器标识');
-              }}
-            >
-              <Copy className="h-3 w-3" aria-hidden="true" />
-            </Button>
+            <Text as="p" size="label" tone="muted" mono className="truncate">
+              {row.slug}
+            </Text>
           </div>
         </div>
       ),
@@ -132,7 +173,20 @@ export function OfficialConnectorsTab({
     {
       key: 'auth',
       header: '认证模式',
-      cell: (row) => <Text size="label">{CONNECTOR_AUTH_SCOPE_LABELS[row.authScope]}</Text>,
+      cell: (row) => (
+        <div className="space-y-0.5">
+          <Text as="p" size="label">{CONNECTOR_AUTH_SCOPE_LABELS[row.authScope]}</Text>
+          {row.authScope === 'PLATFORM_SHARED' && row.authType !== 'NONE' ? (
+            <Text
+              as="p"
+              size="label"
+              tone={row.credentialStatus === 'CONFIGURED' ? 'muted' : 'warning'}
+            >
+              {row.credentialStatus === 'CONFIGURED' ? '凭证已托管' : '待配置凭证'}
+            </Text>
+          ) : null}
+        </div>
+      ),
     },
     {
       key: 'tools',
@@ -194,25 +248,45 @@ export function OfficialConnectorsTab({
                 >
                   编辑
                 </Button>
+                {row.transportType === 'MCP_STREAMABLE_HTTP' || row.transportType === 'MCP_SSE' ? (
+                  <Button
+                    type="button"
+                    variant="text"
+                    size="sm"
+                    loading={syncingId === row.id}
+                    onClick={() => void handleSync(row)}
+                  >
+                    同步
+                  </Button>
+                ) : null}
+                {row.status === 'ACTIVE' ? (
+                  <Button
+                    type="button"
+                    variant="text"
+                    size="sm"
+                    onClick={() => setSuspendTarget(row)}
+                  >
+                    <Text as="span" size="label" tone="danger">紧急下线</Text>
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="text"
+                    size="sm"
+                    loading={restoringId === row.id}
+                    onClick={() => void handleRestore(row)}
+                  >
+                    恢复上线
+                  </Button>
+                )}
                 <Button
                   type="button"
                   variant="text"
                   size="sm"
-                  loading={syncingId === row.id}
-                  onClick={() => void handleSync(row)}
+                  onClick={() => setDeleteTarget(row)}
                 >
-                  同步
+                  <Text as="span" size="label" tone="muted">删除</Text>
                 </Button>
-                {row.status !== 'SUSPENDED_BY_PLATFORM' ? (
-                  <Button
-                    type="button"
-                    variant="danger-outline"
-                    size="sm"
-                    onClick={() => setSuspendTarget(row)}
-                  >
-                    紧急下线
-                  </Button>
-                ) : null}
               </div>
             ),
           },
@@ -222,12 +296,30 @@ export function OfficialConnectorsTab({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="w-44">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <div className="w-full sm:w-64">
+          <TextInput
+            value={keywordInput}
+            onChange={(e) => setKeywordInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                setKeyword(keywordInput.trim());
+                setPage(1);
+              }
+            }}
+            placeholder="搜索连接器名称或标识…"
+            prefixIcon={<Search className="h-4 w-4" aria-hidden="true" />}
+            aria-label="搜索官方连接器"
+          />
+        </div>
+        <div className="w-40">
           <SelectInput
             aria-label="筛选连接器状态"
             value={statusFilter}
-            onValueChange={setStatusFilter}
+            onValueChange={(next) => {
+              setStatusFilter(next);
+              setPage(1);
+            }}
             options={[
               { value: 'ALL', label: '全部状态' },
               { value: 'ACTIVE', label: '已启用' },
@@ -236,33 +328,66 @@ export function OfficialConnectorsTab({
             ]}
           />
         </div>
-        <div className="w-full sm:w-64">
-          <TextInput
-            value={keyword}
-            onChange={(e) => setKeyword(e.target.value)}
-            placeholder="搜索连接器名称或标识…"
-            prefixIcon={<Search className="h-4 w-4" aria-hidden="true" />}
-            aria-label="搜索官方连接器"
-          />
-        </div>
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={() => {
+            setKeyword(keywordInput.trim());
+            setPage(1);
+          }}
+        >
+          查询
+        </Button>
+        {keyword || statusFilter !== 'ALL' ? (
+          <Button
+            type="button"
+            variant="text"
+            size="sm"
+            onClick={() => {
+              setKeywordInput('');
+              setKeyword('');
+              setStatusFilter('ALL');
+              setPage(1);
+            }}
+          >
+            重置
+          </Button>
+        ) : null}
+        <Text size="label" tone="muted" className="ml-auto">
+          共 {total} 个连接器
+        </Text>
       </div>
 
       <DataTable
         label="官方连接器列表"
         columns={columns}
-        rows={filtered}
+        rows={connectors}
         getRowKey={(row) => row.id}
         loading={loading}
         error={error}
-        onRetry={onRefresh}
+        onRetry={() => void loadPage()}
         emptyText="暂无官方连接器，点击右上角「新建官方连接器」开始配置。"
       />
+
+      {total > 0 ? (
+        <Pagination
+          page={page}
+          pageSize={pageSize}
+          total={total}
+          onPageChange={setPage}
+          onPageSizeChange={(nextSize) => {
+            setPageSize(nextSize);
+            setPage(1);
+          }}
+        />
+      ) : null}
 
       <ConnectorFormDrawer
         open={formOpen}
         onOpenChange={setFormOpen}
-        editingConnector={editing}
-        onSaved={onRefresh}
+        editingConnector={liveEditing}
+        onSaved={() => void loadPage()}
       />
 
       <ConnectorSandboxDrawer
@@ -283,6 +408,18 @@ export function OfficialConnectorsTab({
         confirmLabel="确认紧急下线"
         tone="danger"
         onConfirm={() => void handleConfirmSuspend()}
+      />
+
+      <AlertDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+        title="确认删除官方连接器"
+        description={`删除「${deleteTarget?.name ?? ''}」后，商家端将不再可见且依赖该连接器的技能无法调用，此操作不可恢复。`}
+        confirmLabel="确认删除"
+        tone="danger"
+        onConfirm={() => void handleConfirmDelete()}
       />
     </div>
   );

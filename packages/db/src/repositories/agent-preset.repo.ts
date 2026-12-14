@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, isNull, or, sql } from 'drizzle-orm';
 import type {
   AgentPresetId,
   AgentPresetStatus,
@@ -56,6 +56,45 @@ export const agentPresetRepository = {
       .from(agentPresets)
       .where(conds.length > 0 ? and(...conds) : undefined)
       .orderBy(desc(agentPresets.isOfficial), asc(agentPresets.createdAt));
+  },
+
+  /** 平台管理端分页查询数字员工主记录（支持状态/领域筛选与模糊搜索） */
+  async listPresetsPagedPlatform(
+    tx: PlatformTx,
+    filter: {
+      readonly status?: AgentPresetStatus;
+      readonly category?: string;
+      readonly keyword?: string;
+      readonly page: number;
+      readonly pageSize: number;
+    },
+  ): Promise<{ readonly items: AgentPresetRow[]; readonly total: number }> {
+    const conds = [isNull(agentPresets.deletedAt)];
+    if (filter.status) conds.push(eq(agentPresets.status, filter.status));
+    if (filter.category) conds.push(eq(agentPresets.category, filter.category));
+    const kw = filter.keyword?.trim();
+    if (kw) {
+      const pattern = `%${kw}%`;
+      conds.push(
+        or(
+          ilike(agentPresets.name, pattern),
+          ilike(agentPresets.agentCode, pattern),
+          ilike(agentPresets.description, pattern),
+        )!,
+      );
+    }
+    const whereClause = and(...conds);
+    const [countRows, items] = await Promise.all([
+      tx.select({ cnt: sql<number>`COUNT(*)::int` }).from(agentPresets).where(whereClause),
+      tx
+        .select()
+        .from(agentPresets)
+        .where(whereClause)
+        .orderBy(desc(agentPresets.isOfficial), asc(agentPresets.createdAt))
+        .limit(filter.pageSize)
+        .offset((filter.page - 1) * filter.pageSize),
+    ]);
+    return { items, total: countRows[0]?.cnt ?? 0 };
   },
 
   async findByCodePlatform(tx: PlatformTx, agentCode: string): Promise<AgentPresetRow | null> {

@@ -1,0 +1,703 @@
+/* 管理端模型网关：1:1 对齐 gateway.html（大盘 / 挂载步骤 / 配价 / 策略轨道 / 就绪条） */
+
+.gw-stage {
+  container-type: inline-size;
+  container-name: gateway;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* —— 就绪引导条（.healthbar） —— */
+.gw-healthbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--color-brand) 18%, var(--color-outline));
+  border-radius: 10px;
+  background: linear-gradient(
+    110deg,
+    color-mix(in srgb, var(--color-brand) 8%, var(--color-surface)),
+    color-mix(in srgb, var(--color-hue-turquoise) 8%, var(--color-surface))
+  );
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--color-content);
+}
+
+.gw-healthbar-lead {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  margin: 0;
+  font-weight: 700;
+  color: var(--color-content);
+}
+
+.gw-healthbar-lead::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-warning);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-warning) 12%, transparent);
+}
+
+.gw-healthbar-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-content-muted);
+}
+
+.gw-healthbar-item button {
+  color: color-mix(in srgb, var(--color-brand) 70%, var(--color-content-muted));
+  text-decoration: none;
+}
+
+.gw-healthbar-item button:hover {
+  color: var(--color-brand);
+  text-decoration: underline;
+}
+
+.gw-healthbar-item button::after {
+  content: ' ›';
+  color: color-mix(in srgb, var(--color-brand) 45%, var(--color-content-muted));
+}
+
+/* —— 工具条 —— */
+.gw-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.gw-tools-grow {
+  margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* —— 五联 KPI 单面板（.panel > .metrics > .metric） —— */
+.gw-metrics-panel {
+  margin: 0;
+  padding: 16px 12px;
+  border: 1px solid var(--color-outline);
+  border-radius: 13px;
+  background: linear-gradient(
+    112deg,
+    color-mix(in srgb, var(--color-brand) 7%, var(--color-surface)) 0%,
+    var(--color-surface) 45%,
+    color-mix(in srgb, var(--color-hue-turquoise) 6%, var(--color-surface))
+  );
+}
+
+.gw-metrics {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.gw-metric {
+  min-width: 0;
+  padding: 0 10px;
+  border-right: 1px solid var(--color-outline);
+}
+
+.gw-metric:last-child {
+  border-right: none;
+}
+
+.gw-metric-label {
+  display: block;
+  color: var(--color-content-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.gw-metric-value {
+  display: block;
+  margin-top: 4px;
+  color: var(--color-content);
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.gw-metric:nth-child(1) .gw-metric-value {
+  color: var(--color-brand);
+}
+
+.gw-metric:nth-child(2) .gw-metric-value {
+  color: var(--color-hue-turquoise-fg);
+}
+
+.gw-metric-sub {
+  display: block;
+  margin-top: 4px;
+  color: var(--color-content-muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+/* —— 双栏图表 —— */
+.gw-duo {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr;
+  gap: 12px;
+  min-width: 0;
+}
+
+.gw-duo > * {
+  min-width: 0;
+}
+
+.gw-panel {
+  margin: 0;
+  padding: 16px;
+  border: 1px solid var(--color-outline);
+  border-radius: 13px;
+  background: var(--color-surface);
+}
+
+.gw-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.gw-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--color-content-muted);
+}
+
+.gw-legend-calls {
+  color: var(--color-brand);
+}
+
+.gw-legend-fallback {
+  color: var(--color-warning);
+}
+
+/* —— 空态（.zero） —— */
+.gw-zero {
+  padding: 48px 10px;
+  text-align: center;
+  color: var(--color-content-muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.gw-zero > .gw-zero-actions {
+  display: flex;
+  justify-content: center;
+  margin-top: 12px;
+}
+
+/* —— 排行条（.rank + .bar） —— */
+.gw-rank-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin-top: 4px;
+}
+
+.gw-rank {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 14px 0;
+  min-width: 0;
+}
+
+.gw-rank > span {
+  flex: 0 0 130px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-content);
+  font-size: 13px;
+}
+
+.gw-rank-bar {
+  flex: 1;
+  min-width: 0;
+  height: 7px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--color-brand) 8%, var(--color-surface-subtle));
+  overflow: hidden;
+}
+
+.gw-rank-bar > i {
+  display: block;
+  height: 100%;
+  border-radius: 6px;
+  background: linear-gradient(
+    90deg,
+    var(--color-brand),
+    color-mix(in srgb, var(--color-brand) 55%, var(--color-hue-wathet))
+  );
+}
+
+.gw-rank > b {
+  flex: 0 0 65px;
+  text-align: right;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-content);
+}
+
+/* —— 分布图例旁环图布局 —— */
+.gw-distribution {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 8px 0 4px;
+}
+
+.gw-distribution-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.gw-distribution-legend-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--color-content);
+}
+
+.gw-distribution-legend-row b {
+  font-variant-numeric: tabular-nums;
+}
+
+/* —— 表格操作列 sticky —— */
+.gw-stage .gw-sticky-actions tbody td:last-child {
+  position: sticky;
+  right: 0;
+  background: var(--color-surface);
+  box-shadow: -6px 0 9px -9px color-mix(in srgb, var(--color-content) 35%, transparent);
+}
+
+.gw-stage .gw-sticky-actions thead th:last-child {
+  position: sticky;
+  right: 0;
+  background: color-mix(in srgb, var(--color-brand) 4%, var(--color-surface-subtle));
+  z-index: 1;
+}
+
+/* —— 挂载步骤 / 配价双列 —— */
+.gw-mount-steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 14px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--color-outline);
+  color: var(--color-brand);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.gw-mount-steps > b {
+  margin-right: auto;
+  color: var(--color-content);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.gw-mount-steps > i {
+  display: block;
+  width: 48px;
+  height: 1px;
+  background: color-mix(in srgb, var(--color-brand) 28%, var(--color-outline));
+}
+
+.gw-mount-steps .is-muted {
+  color: var(--color-content-muted);
+}
+
+.gw-quick-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+/* —— 厂商账号卡（.cards > .account） —— */
+.gw-provider-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.gw-provider-card {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--color-outline);
+  border-radius: 14px;
+  background: var(--color-surface);
+}
+
+.gw-provider-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.gw-provider-brand {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: 11px;
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--color-brand) 12%, var(--color-surface)),
+    color-mix(in srgb, var(--color-hue-turquoise) 14%, var(--color-surface))
+  );
+  color: var(--color-brand);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.gw-provider-card:nth-child(even) .gw-provider-brand {
+  color: var(--color-hue-turquoise-fg);
+  background: color-mix(in srgb, var(--color-hue-turquoise) 14%, var(--color-surface));
+}
+
+.gw-provider-channels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0;
+}
+
+.gw-provider-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-outline);
+}
+
+@container gateway (max-width: 570px) {
+  .gw-provider-cards {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* —— 策略列表 —— */
+.gw-policy-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--color-outline);
+  border-radius: 14px;
+  background: var(--color-surface);
+  overflow: hidden;
+}
+
+.gw-policy-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.35fr) minmax(0, 0.8fr) auto;
+  gap: 16px;
+  align-items: center;
+  padding: 18px;
+}
+
+.gw-policy-row + .gw-policy-row {
+  border-top: 1px solid var(--color-outline);
+}
+
+.gw-policy-row:hover {
+  background: var(--color-surface-subtle);
+}
+
+.gw-policy-tracks {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+
+.gw-policy-track {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.gw-policy-track > span {
+  flex-shrink: 0;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--color-brand) 10%, var(--color-surface));
+  color: var(--color-brand);
+}
+
+.gw-policy-track.is-pro > span {
+  background: color-mix(in srgb, var(--color-hue-turquoise) 14%, var(--color-surface));
+  color: var(--color-hue-turquoise-fg);
+}
+
+.gw-policy-track > i {
+  display: block;
+  width: 22px;
+  height: 1px;
+  margin-right: 9px;
+  background: color-mix(in srgb, var(--color-brand) 35%, var(--color-outline));
+}
+
+.gw-policy-track > b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--color-content);
+}
+
+@media (max-width: 850px) {
+  .gw-quick-list {
+    grid-template-columns: 1fr;
+  }
+
+  .gw-mount-steps > i {
+    width: 20px;
+  }
+}
+
+@container gateway (max-width: 900px) {
+  .gw-duo {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .gw-metric-value {
+    font-size: 20px;
+  }
+}
+
+@container gateway (max-width: 820px) {
+  .gw-policy-row {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    padding: 13px 16px;
+  }
+
+  .gw-healthbar {
+    gap: 7px 12px;
+  }
+}
+
+@container gateway (max-width: 720px) {
+  .gw-metrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  .gw-metric {
+    border-right: none;
+    padding: 0 6px;
+  }
+
+  .gw-duo {
+    grid-template-columns: 1fr;
+  }
+}
+
+@container gateway (max-width: 570px) {
+  .gw-policy-row {
+    grid-template-columns: 1fr;
+  }
+
+  .gw-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* —— 网关弹窗外壳（对齐 dialog.flowbox / .dock / .inside / .bottom） —— */
+.gw-flowbox {
+  border-radius: 16px;
+}
+
+.gw-dock {
+  background: linear-gradient(
+    100deg,
+    color-mix(in srgb, var(--color-brand) 7%, var(--color-surface)),
+    color-mix(in srgb, var(--color-hue-turquoise) 6%, var(--color-surface))
+  );
+}
+
+.gw-bottom {
+  background: var(--color-surface);
+}
+
+.gw-inside {
+  font-variant-numeric: tabular-nums;
+}
+
+.gw-inside > .gw-section-title:first-child,
+.gw-modal-form > .gw-section-title:first-child {
+  margin-top: 0;
+}
+
+/* —— 弹窗表单原语 —— */
+.gw-modal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+}
+
+.gw-modal-form .gw-section-title {
+  margin: 17px 0 9px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-content);
+  line-height: 1.4;
+}
+
+.gw-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 12px 0;
+  min-width: 0;
+}
+
+.gw-fields > * {
+  min-width: 0;
+}
+
+.gw-well {
+  margin: 12px 0;
+  padding: 14px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--color-brand) 5%, var(--color-surface-subtle));
+  line-height: 1.8;
+}
+
+.gw-well .gw-well-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+  min-width: 0;
+}
+
+.gw-well .gw-well-line + .gw-well-line {
+  border-top: 1px solid color-mix(in srgb, var(--color-brand) 12%, var(--color-outline));
+  margin-top: 4px;
+  padding-top: 8px;
+}
+
+.gw-parallel {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.gw-parallel > .gw-well {
+  margin: 0;
+  border-top: 3px solid var(--color-brand);
+}
+
+.gw-parallel > .gw-well:nth-child(2) {
+  border-top-color: var(--color-hue-turquoise-fg);
+}
+
+.gw-chain-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.gw-chain-switch-hint {
+  display: block;
+  margin: 4px 0 2px;
+  font-size: 12px;
+  color: var(--color-content-muted);
+}
+
+.gw-contract-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 8px 0 12px;
+  font-size: 12px;
+}
+
+.gw-contract-table th,
+.gw-contract-table td {
+  padding: 10px 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-brand) 8%, var(--color-outline));
+  text-align: left;
+  vertical-align: middle;
+}
+
+.gw-contract-table th {
+  font-weight: 400;
+  background: color-mix(in srgb, var(--color-brand) 4%, var(--color-surface-subtle));
+  color: var(--color-content-muted);
+}
+
+.gw-cap-checks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin: 10px 0 4px;
+}
+
+.gw-sticky-preview {
+  position: sticky;
+  top: -1px;
+  z-index: 2;
+  margin: 0 0 12px;
+}
+
+@media (max-width: 850px) {
+  .gw-parallel,
+  .gw-fields {
+    grid-template-columns: 1fr;
+  }
+}

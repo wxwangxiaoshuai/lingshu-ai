@@ -18,15 +18,6 @@ export function createInMemoryTeamMemberStore(
   state: InMemoryDatabaseState,
   deps: { tenantQuery: TenantQueryPort; storeQuery: StoreQueryPort },
 ): TeamMemberStoreMethods {
-  function countActiveSubAccounts(tenantId: TenantId): number {
-    return [...state.users.values()].filter(
-      (u) =>
-        u.tenantId === tenantId &&
-        u.status === 'ACTIVE' &&
-        (u.role === 'store_manager' || u.role === 'store_operator'),
-    ).length;
-  }
-
   async function toMember(u: {
     id: UserId;
     tenantId: TenantId;
@@ -54,10 +45,7 @@ export function createInMemoryTeamMemberStore(
 
   return {
     async listMembersWithQuota(tenantId, filter) {
-      const [{ quota }, storeMap] = await Promise.all([
-        deps.tenantQuery.getTenantQuota(tenantId),
-        deps.storeQuery.listStoresMap(tenantId),
-      ]);
+      const storeMap = await deps.storeQuery.listStoresMap(tenantId);
       const all: TeamMemberEntity[] = [...state.users.values()]
         .filter((u) => u.tenantId === tenantId)
         .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
@@ -76,33 +64,20 @@ export function createInMemoryTeamMemberStore(
             createdAt: u.createdAt,
           };
         });
-      const activeSubAccountCount = countActiveSubAccounts(tenantId);
       const pendingJoinRequestCount = [...state.teamJoinRequests.values()].filter(
         (r) => r.tenantId === tenantId && r.status === 'PENDING',
       ).length;
       return {
         items: applyMemberFilter(all, filter),
-        quota,
-        activeSubAccountCount,
         pendingJoinRequestCount,
       };
     },
 
     async createSubAccountAtomic(tenantId, input) {
-      const { tenantName, quota } = await deps.tenantQuery.getTenantQuotaForUpdate(tenantId);
+      const { tenantName } = await deps.tenantQuery.getTenantQuotaForUpdate(tenantId);
       const st = await deps.storeQuery.findStoreBasic(tenantId, input.storeId);
       if (!st || st.status !== 'ACTIVE') {
         throw AppError.validation({ storeId: ['请选择本企业下营业中的门店'] });
-      }
-      const activeSubCount = countActiveSubAccounts(tenantId);
-      if (activeSubCount >= quota.maxSubAccounts) {
-        throw AppError.quotaExceeded({
-          resource: 'sub_accounts',
-          current: activeSubCount,
-          limit: quota.maxSubAccounts,
-          planCode: quota.planCode,
-          message: '已达系统防滥用上限，如需扩容请联系客服',
-        });
       }
       if ([...state.users.values()].some((u) => u.mobile === input.mobile)) {
         throw AppError.conflict(COPY_MOBILE_CONFLICT);
@@ -159,7 +134,7 @@ export function createInMemoryTeamMemberStore(
     },
 
     async enableSubAccountAtomic(tenantId, userId) {
-      const { quota } = await deps.tenantQuery.getTenantQuotaForUpdate(tenantId);
+      await deps.tenantQuery.getTenantQuotaForUpdate(tenantId);
       const existing = state.users.get(userId);
       if (!existing || existing.tenantId !== tenantId) throw AppError.notFound('目标成员不存在');
       if (existing.role === 'tenant_owner' || existing.role === 'platform_admin') {
@@ -171,16 +146,6 @@ export function createInMemoryTeamMemberStore(
       }
       if (existing.status === 'ACTIVE') return toMember(existing);
 
-      const activeSubCount = countActiveSubAccounts(tenantId);
-      if (activeSubCount >= quota.maxSubAccounts) {
-        throw AppError.quotaExceeded({
-          resource: 'sub_accounts',
-          current: activeSubCount,
-          limit: quota.maxSubAccounts,
-          planCode: quota.planCode,
-          message: '已达系统防滥用上限，如需扩容请联系客服',
-        });
-      }
       existing.status = 'ACTIVE';
       existing.updatedAt = new Date();
       return toMember(existing);

@@ -8,7 +8,7 @@ import {
 import { microsToYuanString } from '@lingshu/shared/money';
 import {
   Divider,
-  Drawer,
+  Modal,
   InlineCallout,
   Skeleton,
   StatusBadge,
@@ -151,12 +151,12 @@ export function AsyncJobDetailDrawer({ jobId, onClose }: AsyncJobDetailDrawerPro
     : [];
 
   return (
-    <Drawer
+    <Modal
       open={Boolean(jobId)}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      size="md"
+      appearance="gateway"
       title="异步模型作业详情"
       description={detail ? `作业编号：${detail.jobId}` : '查看作业状态时间轨、成品预览与倍率成本明细'}
     >
@@ -206,7 +206,16 @@ export function AsyncJobDetailDrawer({ jobId, onClose }: AsyncJobDetailDrawerPro
               </div>
               <div>
                 <Text size="label" tone="muted">所属租户</Text>
-                <div><Text mono size="label">{detail.tenantId}</Text></div>
+                <div>
+                  {detail.tenantName ? (
+                    <>
+                      <Text as="div" size="body" weight="medium">{detail.tenantName}</Text>
+                      <Text as="div" mono size="label" tone="muted">{detail.tenantId}</Text>
+                    </>
+                  ) : (
+                    <Text mono size="label">{detail.tenantId}</Text>
+                  )}
+                </div>
               </div>
             </Surface>
 
@@ -234,7 +243,12 @@ export function AsyncJobDetailDrawer({ jobId, onClose }: AsyncJobDetailDrawerPro
                           className="max-h-56 w-full"
                         />
                       ) : file.previewUrl && file.mimeType.startsWith('audio/') ? (
-                        <audio src={file.previewUrl} controls className="w-full" />
+                        <audio
+                          src={file.previewUrl}
+                          controls
+                          aria-label={`生成音频成品 ${file.fileId}`}
+                          className="w-full"
+                        />
                       ) : (
                         <Text size="label" tone="muted">已安全隔离存储（暂不可直接预览）</Text>
                       )}
@@ -287,6 +301,6 @@ export function AsyncJobDetailDrawer({ jobId, onClose }: AsyncJobDetailDrawerPro
           </>
         ) : null}
       </div>
-    </Drawer>
+    </Modal>
   );
 }

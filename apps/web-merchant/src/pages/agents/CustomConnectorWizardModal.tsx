@@ -1,3 +1,4 @@
+import { AssetIconPicker } from '@lingshu/ui';
 import type { ConnectorAuthType, ConnectorId, ConnectorTransportType } from '@lingshu/shared';
 import {
   Button,
@@ -49,6 +50,8 @@ export function CustomConnectorWizardModal({
   const [parsedTools, setParsedTools] = useState<readonly EditableToolItem[]>([]);
 
   const [name, setName] = useState('');
+  const [icon, setIcon] = useState('plug');
+  const [iconBusy, setIconBusy] = useState(false);
   const [description, setDescription] = useState('');
   const [ownerScope, setOwnerScope] = useState<'USER' | 'TENANT'>('USER');
   const [authType, setAuthType] = useState<ConnectorAuthType>('NONE');
@@ -71,6 +74,8 @@ export function CustomConnectorWizardModal({
 
   useEffect(() => {
     if (!open) return;
+    setIcon('plug');
+    setIconBusy(false);
     setStep(1);
     setImportMode('curl');
     setRawSource('');
@@ -146,6 +151,7 @@ export function CustomConnectorWizardModal({
       ownerScope,
       slug,
       name: name.trim(),
+      icon,
       description: description.trim() || undefined,
       transportType,
       endpointConfig: importMode === 'mcp' ? { url: mcpUrl.trim() } : {},
@@ -374,6 +380,7 @@ export function CustomConnectorWizardModal({
           </div>
         ) : step === 2 ? (
           <div className="space-y-4">
+            <AssetIconPicker value={icon} fallback="plug" onChange={setIcon} onBusy={setIconBusy} />
             <FormField id="wizard-conn-name" label="连接器名称">
               {(control) => (
                 <TextInput
@@ -402,6 +409,7 @@ export function CustomConnectorWizardModal({
             >
               {() => (
                 <RadioGroup
+                  aria-label="归属范围"
                   value={ownerScope}
                   onValueChange={(v) => setOwnerScope(v as 'USER' | 'TENANT')}
                   options={[
@@ -413,8 +421,10 @@ export function CustomConnectorWizardModal({
             </FormField>
 
             <FormField label="认证方式">
-              {() => (
+              {(control) => (
                 <SelectInput
+                  id={control.id}
+                  aria-label="认证方式"
                   value={authType}
                   onValueChange={(v) => setAuthType(v as ConnectorAuthType)}
                   options={[
@@ -447,7 +457,7 @@ export function CustomConnectorWizardModal({
               <Button
                 type="button"
                 variant="primary"
-                disabled={!name.trim() || (authType !== 'NONE' && !secretValue.trim())}
+                disabled={iconBusy || !name.trim() || (authType !== 'NONE' && !secretValue.trim())}
                 onClick={() => setStep(3)}
               >
                 下一步：连通测试

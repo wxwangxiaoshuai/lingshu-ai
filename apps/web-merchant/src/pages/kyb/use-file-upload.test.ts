@@ -141,6 +141,42 @@ describe('useFileUpload', () => {
     expect(vi.mocked(fileApi.confirm)).not.toHaveBeenCalled();
   });
 
+  it('直传失败透出 COS/JSON 错误原文，网络中断给出可排查提示', async () => {
+    class FailXhr extends MockXHR {
+      override status = 403;
+      responseText = '<Error><Code>AccessDenied</Code><Message>CORS 未放行该来源</Message></Error>';
+      override send = vi.fn(() => {
+        this.onload?.();
+      });
+    }
+    vi.stubGlobal('XMLHttpRequest', FailXhr);
+    await expect(
+      putWithProgress(
+        { uploadUrl: 'https://upload.example/put', method: 'PUT', headers: { 'Content-Type': 'image/png' } },
+        file,
+        vi.fn(),
+        new AbortController().signal,
+      ),
+    ).rejects.toThrow('CORS 未放行该来源（AccessDenied）');
+
+    class NetFailXhr extends MockXHR {
+      override status = 0;
+      responseText = '';
+      override send = vi.fn(() => {
+        this.onerror?.();
+      });
+    }
+    vi.stubGlobal('XMLHttpRequest', NetFailXhr);
+    await expect(
+      putWithProgress(
+        { uploadUrl: 'https://upload.example/put', method: 'PUT', headers: { 'Content-Type': 'image/png' } },
+        file,
+        vi.fn(),
+        new AbortController().signal,
+      ),
+    ).rejects.toThrow(/跨域未放行|网络中断/);
+  });
+
   it('预览每次重新要地址', async () => {
     vi.mocked(fileApi.downloadUrl).mockResolvedValue({
       fileId: 'file_1',

@@ -134,7 +134,7 @@ describe('MerchantBillingPage（991 商家端订阅与账本）', () => {
     expect(screen.getByText('独立通讯余额')).toBeTruthy();
     expect(screen.getByText('¥286.40')).toBeTruthy();
     expect(screen.getByText('18,450')).toBeTruthy();
-    expect(screen.getByText(/未来 7 天内将有 1,200 点算力积分到期/)).toBeTruthy();
+    expect(screen.getByText(/未来 7 天有 1,200 点到期/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: '查看临期积分' }));
     await waitFor(() => {
@@ -142,8 +142,8 @@ describe('MerchantBillingPage（991 商家端订阅与账本）', () => {
         expect.objectContaining({ expiringWithinDays: 7, status: 'ACTIVE' }),
       );
     });
-    // P1-03：顶部活跃积分桶构成图不因表格筛选为空而失真（960 改用 CreditBucketRatioBar）
-    expect(screen.getByRole('img', { name: /活跃积分桶构成：共/ })).toBeTruthy();
+    // P1-03：顶部活跃积分桶构成图不因表格筛选为空而失真（环形占比）
+    expect(screen.getByRole('img', { name: /活跃积分桶构成/ })).toBeTruthy();
     expect(screen.getByText('1,200')).toBeTruthy();
   });
 
@@ -265,12 +265,12 @@ describe('MerchantBillingPage（991 商家端订阅与账本）', () => {
 
     await waitFor(() => {
       expect(screen.getByText('轻量获客组')).toBeTruthy();
-      expect(screen.getByText('AI 经营总管家')).toBeTruthy();
+      expect(screen.getByRole('region', { name: '轻量获客组' })).toBeTruthy();
       expect(screen.getByText('上期结转 · 优先消耗')).toBeTruthy();
-      expect(screen.getAllByText(/未用部分到期自动结转 50%/).length).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByText(/结转 50%/).length).toBeGreaterThanOrEqual(1);
     });
-    expect(screen.getByText(/如需雇佣或调整 AI 增长小队，请联系企业主理人办理/)).toBeTruthy();
+    expect(screen.getByText(/请联系企业主理人调整方案/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: '购买加油包' })).toBeNull();
-    expect(screen.queryByRole('button', { name: '升级全能增长小队' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '升级方案' })).toBeNull();
   });
 });

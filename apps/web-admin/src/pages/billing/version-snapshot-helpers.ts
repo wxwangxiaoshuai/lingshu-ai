@@ -134,6 +134,13 @@ export function extractSnapshotFields(
       ? Boolean(s.freeOnFailure ?? s.free_on_failure)
       : null;
 
+  const offPeak = asRecord(cost.offPeakSchedule ?? cost.off_peak_schedule);
+  const offPeakEnabled = typeof offPeak.enabled === 'boolean' ? offPeak.enabled : null;
+  const offPeakDiscountBps = asNumber(offPeak.offPeakDiscountBps ?? offPeak.off_peak_discount_bps);
+  const peakWindows = Array.isArray(offPeak.peakWindows ?? offPeak.peak_windows)
+    ? ((offPeak.peakWindows ?? offPeak.peak_windows) as unknown[])
+    : [];
+
   const fields: SnapshotSummaryField[] = [
     { key: 'status', label: '规则状态', value: statusLabel },
     { key: 'mode', label: '计费模式', value: modeLabel },
@@ -168,6 +175,16 @@ export function extractSnapshotFields(
       key: 'failure',
       label: '失败策略',
       value: freeOnFailure === null ? '—' : freeOnFailure ? '失败免扣' : '照常计费',
+    },
+    {
+      key: 'offPeak',
+      label: '峰谷时段',
+      value:
+        offPeakEnabled === null
+          ? '—'
+          : offPeakEnabled
+            ? `已开启 · 谷时 ${formatDiscountBps(offPeakDiscountBps)} · 高峰窗 ${peakWindows.length} 段`
+            : '未启用（全天原价）',
     },
   ];
 

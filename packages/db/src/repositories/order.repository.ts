@@ -82,6 +82,8 @@ export interface HasPaidOrderFilter {
   readonly fulfillmentStatuses?: readonly OrderFulfillmentStatus[];
   /** 实付金额下限（微元），传 1 可精准排除 ZERO_AMOUNT 零元单 */
   readonly minPayableAmountMicros?: number;
+  /** 原价金额下限（微元）。管理端改价 / 全额优惠后实付为 0，但仍属已开通的付费商品履约单时用此字段判定 */
+  readonly minOriginalAmountMicros?: number;
 }
 
 export const orderRepository = {
@@ -321,6 +323,9 @@ export const orderRepository = {
     if (filter.bizRefId) conditions.push(eq(orders.bizRefId, filter.bizRefId));
     if (filter.minPayableAmountMicros !== undefined) {
       conditions.push(gte(orders.payableAmountMicros, filter.minPayableAmountMicros));
+    }
+    if (filter.minOriginalAmountMicros !== undefined) {
+      conditions.push(gte(orders.originalAmountMicros, filter.minOriginalAmountMicros));
     }
 
     const rows = await tx

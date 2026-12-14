@@ -18,17 +18,16 @@ import {
   type ThinkingMode,
   type TtsVoiceEntry,
 } from '@lingshu/shared/model-runtime';
-import { normalizeLlmCapabilitiesWithThinking } from '@lingshu/shared';
+import { normalizeLlmCapabilitiesWithThinking, type ModelEntityStatus } from '@lingshu/shared';
 import {
   Accordion,
   Button,
   Checkbox,
-  Drawer,
+  Modal,
   FormField,
   InlineCallout,
   SegmentedControl,
   SelectInput,
-  Surface,
   Switch,
   Tag,
   Text,
@@ -258,6 +257,7 @@ export function ModelAssetFormDrawer(props: ModelAssetFormDrawerProps) {
   const [voiceCatalog, setVoiceCatalog] = useState<TtsVoiceEntry[]>([]);
   const [presetSpecs, setPresetSpecs] = useState<readonly ModelPresetSpecDto[]>([]);
   const [matchedPresetLabel, setMatchedPresetLabel] = useState<string | null>(null);
+  const [status, setStatus] = useState<ModelEntityStatus>('ACTIVE');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -282,7 +282,12 @@ export function ModelAssetFormDrawer(props: ModelAssetFormDrawerProps) {
 
   useEffect(() => {
     if (!props.open || presetSpecs.length > 0) return;
-    void adminModelGatewayApi.getMeta().then((m) => setPresetSpecs(m.modelPresetSpecs)).catch(() => undefined);
+    void adminModelGatewayApi
+      .getMeta()
+      .then((m) => setPresetSpecs(m.modelPresetSpecs))
+      .catch(() => {
+        toast.warning('未能加载模型预设模板，请手动填写参数', { id: 'gateway-model-meta-warn' });
+      });
   }, [props.open, presetSpecs.length]);
 
   useEffect(() => {
@@ -298,6 +303,7 @@ export function ModelAssetFormDrawer(props: ModelAssetFormDrawerProps) {
       setModelType(m.modelType);
       setThinkingMode(m.thinkingMode);
       setProtocolOverride(m.protocolOverride ?? '');
+      setStatus(m.status);
       setCaps([...m.capabilities]);
       const rawCfg = m.configJson as unknown as Record<string, unknown>;
       setFieldTexts(buildInitialFieldTexts(m.modelType, rawCfg));
@@ -313,6 +319,7 @@ export function ModelAssetFormDrawer(props: ModelAssetFormDrawerProps) {
       setModelType(firstType);
       setThinkingMode('none');
       setProtocolOverride('');
+      setStatus('ACTIVE');
       setCaps([...MODEL_TYPE_MANIFEST[firstType].defaultCapabilities]);
       setFieldTexts(buildInitialFieldTexts(firstType));
       hydrateStructuredFields(firstType);
@@ -482,6 +489,7 @@ export function ModelAssetFormDrawer(props: ModelAssetFormDrawerProps) {
           displayName: displayName.trim(),
           protocolOverride: protoOverridePayload,
           capabilities: normalizedCaps,
+          status,
           ...(modelType === 'llm' ? { thinkingMode } : {}),
           configJson,
         });
@@ -514,16 +522,11 @@ export function ModelAssetFormDrawer(props: ModelAssetFormDrawerProps) {
   }
 
   return (
-    <Drawer
+    <Modal
       open={props.open}
       onOpenChange={props.onOpenChange}
-      size="sm"
+      appearance="gateway"
       title={isEdit ? `编辑模型 · ${props.editingModel?.displayName}` : '注册模型资产'}
-      description={
-        isEdit
-          ? `模型标识 ${props.editingModel?.modelKey} 与模型类型已只读锁定，可维护专属配置与能力标签`
-          : '先选择所属渠道，系统将按渠道协议自动限定可选模型类型并展开对应参数'
-      }
       footer={
         <div className="flex w-full items-center justify-end gap-2">
           <Button type="button" variant="secondary" onClick={() => props.onOpenChange(false)}>
@@ -535,148 +538,191 @@ export function ModelAssetFormDrawer(props: ModelAssetFormDrawerProps) {
         </div>
       }
     >
-      <div className="space-y-4">
+      <div className="gw-modal-form">
         {error ? <InlineCallout tone="error">{error}</InlineCallout> : null}
 
-        {isEdit && props.editingModel ? (
-          <Surface tone="subtle" border="hairline" radius="md" padding="sm">
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Text size="label" tone="muted">
-                    元数据来源：
-                  </Text>
-                  <Tag tone={props.editingModel.capabilitySource === 'probed' ? 'green' : 'blue'}>
-                    {CAPABILITY_SOURCE_LABELS[props.editingModel.capabilitySource]}
-                  </Tag>
-                </div>
-                {props.editingModel.lastProbedAt ? (
-                  <Text size="label" tone="muted">
-                    最近实测：{new Date(props.editingModel.lastProbedAt).toLocaleString('zh-CN')}
-                  </Text>
-                ) : null}
-              </div>
-              {props.editingModel.lockedFields.length > 0 ? (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Text size="label" tone="muted">
-                    人工锁定（不被发现与探针覆盖）：
-                  </Text>
-                  {props.editingModel.lockedFields.map((f) => (
-                    <Button
-                      key={f}
-                      variant="text"
-                      size="sm"
-                      loading={unlockingField === f}
-                      onClick={() => void handleUnlockField(f)}
-                    >
-                      解锁{MODEL_LOCKED_FIELD_LABELS[f]}
-                    </Button>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-          </Surface>
-        ) : null}
+        <InlineCallout tone="info">
+          {isEdit
+            ? `来源：${CAPABILITY_SOURCE_LABELS[props.editingModel?.capabilitySource ?? 'manual']} · 探针不会覆盖已锁定的元数据。`
+            : '先选择厂商和主类型，再核对模型参数。'}
+          {isEdit && props.editingModel && props.editingModel.lockedFields.length > 0
+            ? props.editingModel.lockedFields.map((f) => (
+                <Button
+                  key={f}
+                  type="button"
+                  variant="text"
+                  size="sm"
+                  loading={unlockingField === f}
+                  onClick={() => void handleUnlockField(f)}
+                >
+                  解锁{MODEL_LOCKED_FIELD_LABELS[f]}
+                </Button>
+              ))
+            : null}
+        </InlineCallout>
 
-        {!isEdit ? (
-          <FormField
-            label="所属厂商账号"
-            id="mod-prv"
-            tooltip="选择统一厂商账号后，下方会自动展示该厂商支持的能力域。"
-          >
+        <div className="gw-fields">
+          {!isEdit ? (
+            <FormField label="所属厂商账号" id="mod-prv">
+              {(c) => (
+                <SelectInput
+                  {...c}
+                  disabled={Boolean(props.lockProvider)}
+                  value={providerId}
+                  onValueChange={handleProviderChange}
+                  options={props.providers.map((p) => ({
+                    value: p.id,
+                    label: `${p.displayName}（${MODEL_PROVIDER_PRESET_LABELS[p.preset]}）`,
+                  }))}
+                />
+              )}
+            </FormField>
+          ) : (
+            <FormField label="所属厂商账号" id="mod-prv-ro">
+              {(c) => (
+                <TextInput
+                  {...c}
+                  disabled
+                  value={
+                    props.providers.find((p) => p.id === props.editingModel?.providerId)?.displayName ??
+                    props.editingModel?.providerName ??
+                    '—'
+                  }
+                />
+              )}
+            </FormField>
+          )}
+
+          {allowedProtocols.length > 1 ? (
+            <FormField label="单模型协议覆写" id="mod-proto-ov">
+              {(c) => (
+                <SelectInput
+                  {...c}
+                  value={protocolOverride || '__default__'}
+                  onValueChange={(v) => setProtocolOverride(v === '__default__' ? '' : v)}
+                  options={[
+                    { value: '__default__', label: '继承默认协议' },
+                    ...allowedProtocols.map((p) => ({
+                      value: p,
+                      label: MODEL_PROTOCOL_LABELS[p],
+                    })),
+                  ]}
+                />
+              )}
+            </FormField>
+          ) : (
+            <FormField label="单模型协议覆写" id="mod-proto-ov-ro">
+              {(c) => <TextInput {...c} disabled value="继承默认协议" />}
+            </FormField>
+          )}
+
+          <FormField label="主类型" id="mod-type">
             {(c) => (
               <SelectInput
                 {...c}
-                disabled={Boolean(props.lockProvider)}
-                value={providerId}
-                onValueChange={handleProviderChange}
-                options={props.providers.map((p) => ({
-                  value: p.id,
-                  label: `${p.displayName}（${MODEL_PROVIDER_PRESET_LABELS[p.preset]}）`,
-                }))}
+                disabled={isEdit || isSingleTypeLocked}
+                value={modelType}
+                onValueChange={(v) => applyModelType(v as ModelType)}
+                options={allowedModelTypes.map((t) => ({ value: t, label: MODEL_TYPE_LABELS[t] }))}
               />
             )}
           </FormField>
-        ) : null}
 
-        {allowedProtocols.length > 1 ? (
-          <FormField
-            label="单模型协议覆写（可选）"
-            id="mod-proto-ov"
-            description="留空时继承厂商能力域默认协议"
-          >
+          {!isEdit ? (
+            <FormField label="原生模型标识" id="mod-vid">
+              {(c) => (
+                <TextInput
+                  {...c}
+                  name="providerModelId"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={vendorId}
+                  onChange={(e) => handleVendorIdChange(e.target.value)}
+                  placeholder={MODEL_ID_PLACEHOLDERS[modelType]}
+                />
+              )}
+            </FormField>
+          ) : (
+            <FormField label="原生模型标识" id="mod-vid-ro">
+              {(c) => (
+                <TextInput {...c} disabled value={props.editingModel?.providerModelId ?? '—'} />
+              )}
+            </FormField>
+          )}
+
+          <FormField label="展示名称" id="mod-dname">
             {(c) => (
-              <SelectInput
+              <TextInput
                 {...c}
-                value={protocolOverride || '__default__'}
-                onValueChange={(v) => setProtocolOverride(v === '__default__' ? '' : v)}
+                name="displayName"
+                autoComplete="off"
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                placeholder={MODEL_NAME_PLACEHOLDERS[modelType]}
+              />
+            )}
+          </FormField>
+
+          <FormField label="状态" id="mod-status">
+            {(c) => (
+              <SegmentedControl
+                {...c}
+                aria-label="模型状态"
+                value={status}
+                onValueChange={(v) => setStatus(v as ModelEntityStatus)}
                 options={[
-                  { value: '__default__', label: '继承厂商默认协议' },
-                  ...allowedProtocols.map((p) => ({
-                    value: p,
-                    label: `${MODEL_PROTOCOL_LABELS[p]} (${p})`,
-                  })),
+                  { value: 'ACTIVE', label: '启用' },
+                  { value: 'DISABLED', label: '停用' },
                 ]}
               />
             )}
           </FormField>
-        ) : null}
-
-        <FormField
-          label="模型主类型"
-          id="mod-type"
-          tooltip={
-            isSingleTypeLocked
-              ? `当前渠道协议专用于「${MODEL_TYPE_LABELS[allowedModelTypes[0]!]}」模型，已自动锁定。`
-              : '决定模型唯一前缀与计费/参数形态；创建后只读锁定。'
-          }
-        >
-          {(c) => (
-            <SelectInput
-              {...c}
-              disabled={isEdit || isSingleTypeLocked}
-              value={modelType}
-              onValueChange={(v) => applyModelType(v as ModelType)}
-              options={allowedModelTypes.map((t) => ({ value: t, label: MODEL_TYPE_LABELS[t] }))}
-            />
-          )}
-        </FormField>
-
-        {!isEdit ? (
-          <FormField label="厂商原生模型 ID" id="mod-vid" description={matchedPresetLabel ?? undefined}>
-            {(c) => (
-              <TextInput
-                {...c}
-                name="providerModelId"
-                autoComplete="off"
-                spellCheck={false}
-                value={vendorId}
-                onChange={(e) => handleVendorIdChange(e.target.value)}
-                placeholder={MODEL_ID_PLACEHOLDERS[modelType]}
-              />
-            )}
-          </FormField>
-        ) : null}
-
-        <FormField label="模型展示名称" id="mod-dname">
-          {(c) => (
-            <TextInput
-              {...c}
-              name="displayName"
-              autoComplete="off"
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              placeholder={MODEL_NAME_PLACEHOLDERS[modelType]}
-            />
-          )}
-        </FormField>
-
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {basicFields.map((field) => renderConfigField(field))}
         </div>
+
+        {modelType === 'llm' ? (
+          <>
+            <FormField label="深度思考模式" id="mod-thinking">
+              {(c) => (
+                <SegmentedControl
+                  {...c}
+                  aria-label="模型深度思考模式"
+                  value={thinkingMode}
+                  onValueChange={(v: string) => handleThinkingModeChange(v as ThinkingMode)}
+                  options={[...THINKING_MODE_OPTIONS]}
+                />
+              )}
+            </FormField>
+            <div className="gw-cap-checks">
+              {LLM_COMMON_CAPS.map(({ cap }) => (
+                <Checkbox
+                  key={cap}
+                  checked={caps.includes(cap)}
+                  onCheckedChange={(checked) => toggleCap(cap, Boolean(checked))}
+                  label={MODEL_CAPABILITY_LABELS[cap]}
+                />
+              ))}
+              {LLM_ADVANCED_CAPS.map(({ cap }) => {
+                const isJevBlocked = cap === 'jev' && thinkingMode === 'always_on';
+                return (
+                  <Checkbox
+                    key={cap}
+                    checked={isJevBlocked ? false : caps.includes(cap)}
+                    disabled={isJevBlocked}
+                    onCheckedChange={(checked) => toggleCap(cap, Boolean(checked))}
+                    label={MODEL_CAPABILITY_LABELS[cap]}
+                  />
+                );
+              })}
+            </div>
+          </>
+        ) : null}
+
+        <h3 className="gw-section-title">能力与规格</h3>
+        <div className="gw-fields">{basicFields.map((field) => renderConfigField(field))}</div>
 
         {advancedFields.length > 0 ? (
           <Accordion
+            showActionLabel
             type="single"
             collapsible
             items={[
@@ -685,7 +731,7 @@ export function ModelAssetFormDrawer(props: ModelAssetFormDrawerProps) {
                 title: '高级规格参数',
                 meta: hasCustomAdvanced ? <Tag tone="wathet">已自定义</Tag> : '可选',
                 content: (
-                  <div className="grid grid-cols-1 gap-3 pt-2 sm:grid-cols-2">
+                  <div className="gw-fields pt-2">
                     {advancedFields.map((field) => renderConfigField(field))}
                   </div>
                 ),
@@ -694,96 +740,23 @@ export function ModelAssetFormDrawer(props: ModelAssetFormDrawerProps) {
           />
         ) : null}
 
-        <div className="space-y-3">
-          {manifest.allowedCapabilities.length === 1 ? (
-            <div className="flex items-center gap-2">
-              <Text size="label" weight="medium">
-                模型主能力
-              </Text>
+        {modelType !== 'llm' && manifest.allowedCapabilities.length > 0 ? (
+          <div className="gw-cap-checks">
+            {manifest.allowedCapabilities.length === 1 ? (
               <Tag tone="wathet">{MODEL_CAPABILITY_LABELS[manifest.allowedCapabilities[0]!]}</Tag>
-            </div>
-          ) : modelType === 'llm' ? (
-            <>
-              <div className="space-y-1.5">
-                <Text size="label" weight="medium">
-                  深度思考模式
-                </Text>
-                <SegmentedControl
-                  aria-label="模型深度思考模式"
-                  value={thinkingMode}
-                  onValueChange={(v: string) => handleThinkingModeChange(v as ThinkingMode)}
-                  options={[...THINKING_MODE_OPTIONS]}
+            ) : (
+              manifest.allowedCapabilities.map((cap) => (
+                <Checkbox
+                  key={cap}
+                  checked={caps.includes(cap)}
+                  onCheckedChange={(checked) => toggleCap(cap, Boolean(checked))}
+                  label={MODEL_CAPABILITY_LABELS[cap]}
                 />
-                <Text as="div" size="label" tone="muted">
-                  可开关 / 始终开启将自动携带「深度思考」能力标签，不支持思考将自动移除该标签。
-                </Text>
-              </div>
-              <div className="space-y-2">
-                <Text size="label" weight="medium">
-                  对话与多模态输入能力
-                </Text>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {LLM_COMMON_CAPS.map(({ cap, desc }) => (
-                    <div key={cap} className="space-y-0.5">
-                      <Checkbox
-                        checked={caps.includes(cap)}
-                        onCheckedChange={(checked) => toggleCap(cap, Boolean(checked))}
-                        label={MODEL_CAPABILITY_LABELS[cap]}
-                      />
-                      <div className="pl-6">
-                        <Text size="label" tone="muted">
-                          {desc}
-                        </Text>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-              <div className="space-y-2">
-                <Text size="label" weight="medium">
-                  进阶与兜底能力
-                </Text>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {LLM_ADVANCED_CAPS.map(({ cap, desc }) => {
-                    const isJevBlocked = cap === 'jev' && thinkingMode === 'always_on';
-                    return (
-                      <div key={cap} className="space-y-0.5">
-                        <Checkbox
-                          checked={isJevBlocked ? false : caps.includes(cap)}
-                          disabled={isJevBlocked}
-                          onCheckedChange={(checked) => toggleCap(cap, Boolean(checked))}
-                          label={MODEL_CAPABILITY_LABELS[cap]}
-                        />
-                        <div className="pl-6">
-                          <Text size="label" tone="muted">
-                            {isJevBlocked ? '始终开启深度思考的模型不可勾选轻量裁决' : desc}
-                          </Text>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </>
-          ) : (
-            <div className="space-y-2">
-              <Text size="label" weight="medium">
-                模型具备能力
-              </Text>
-              <div className="flex flex-wrap gap-3">
-                {manifest.allowedCapabilities.map((cap) => (
-                  <Checkbox
-                    key={cap}
-                    checked={caps.includes(cap)}
-                    onCheckedChange={(checked) => toggleCap(cap, Boolean(checked))}
-                    label={MODEL_CAPABILITY_LABELS[cap]}
-                  />
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
+              ))
+            )}
+          </div>
+        ) : null}
       </div>
-    </Drawer>
+    </Modal>
   );
 }

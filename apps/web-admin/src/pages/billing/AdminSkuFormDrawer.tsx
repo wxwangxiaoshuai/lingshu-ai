@@ -9,9 +9,9 @@ import { microsToYuanString, yuanStringToMicros } from '@lingshu/shared/money';
 import {
   Button,
   Divider,
-  Drawer,
   FormField,
   InlineCallout,
+  Modal,
   SelectInput,
   Switch,
   Text,
@@ -20,6 +20,7 @@ import {
   toast,
 } from '@lingshu/ui';
 import { adminBillingApi } from '../../api/billing-api';
+import { PlanAgentsBindingSection } from './PlanAgentsBindingSection';
 
 export interface AdminSkuFormDrawerProps {
   readonly open: boolean;
@@ -78,6 +79,8 @@ export function AdminSkuFormDrawer(props: AdminSkuFormDrawerProps) {
   const [creditPackDiscountBps, setCreditPackDiscountBps] = useState('10000');
   const [carryoverRateBps, setCarryoverRateBps] = useState('5000');
   const [allowTempHire, setAllowTempHire] = useState(false);
+  const [enabledAgents, setEnabledAgents] = useState<readonly string[]>(['orchestrator']);
+  const [tempHireableAgents, setTempHireableAgents] = useState<readonly string[]>([]);
   const [maxDaysSinceReg, setMaxDaysSinceReg] = useState('');
   const [maxPurchasesPerTenant, setMaxPurchasesPerTenant] = useState('');
   const [changeNote, setChangeNote] = useState('');
@@ -115,6 +118,14 @@ export function AdminSkuFormDrawer(props: AdminSkuFormDrawerProps) {
       setCreditPackDiscountBps(String(s.payload.creditPackDiscountBps ?? ''));
       setCarryoverRateBps(String(s.payload.carryoverRateBps ?? ''));
       setAllowTempHire(Boolean(s.payload.allowTempHire));
+      const rawEnabled = Array.isArray(s.payload.enabledAgents)
+        ? s.payload.enabledAgents.filter((x): x is string => typeof x === 'string')
+        : ['orchestrator'];
+      setEnabledAgents(rawEnabled.includes('orchestrator') ? rawEnabled : ['orchestrator', ...rawEnabled]);
+      const rawTemp = Array.isArray(s.payload.tempHireableAgents)
+        ? s.payload.tempHireableAgents.filter((x): x is string => typeof x === 'string')
+        : [];
+      setTempHireableAgents(rawTemp.filter((code) => !rawEnabled.includes(code)));
       setMaxDaysSinceReg(
         s.eligibilityRule?.maxDaysSinceRegistration !== undefined
           ? String(s.eligibilityRule.maxDaysSinceRegistration)
@@ -149,6 +160,8 @@ export function AdminSkuFormDrawer(props: AdminSkuFormDrawerProps) {
       setCreditPackDiscountBps('10000');
       setCarryoverRateBps('5000');
       setAllowTempHire(false);
+      setEnabledAgents(['orchestrator']);
+      setTempHireableAgents([]);
       setMaxDaysSinceReg('');
       setMaxPurchasesPerTenant('');
       setChangeNote('');
@@ -196,6 +209,12 @@ export function AdminSkuFormDrawer(props: AdminSkuFormDrawerProps) {
             creditPackDiscountBps: parseOptionalInt(creditPackDiscountBps),
             carryoverRateBps: parseOptionalInt(carryoverRateBps),
             allowTempHire,
+            enabledAgents: enabledAgents.includes('orchestrator')
+              ? [...enabledAgents]
+              : ['orchestrator', ...enabledAgents],
+            tempHireableAgents: allowTempHire
+              ? tempHireableAgents.filter((code) => !enabledAgents.includes(code))
+              : [],
           }
         : {
             grantPoints: parseOptionalInt(grantPoints),
@@ -261,18 +280,19 @@ export function AdminSkuFormDrawer(props: AdminSkuFormDrawerProps) {
   }
 
   return (
-    <Drawer
+    <Modal
       open={props.open}
       onOpenChange={props.onOpenChange}
-      title={isEdit ? `编辑商品 · ${props.editingSku?.skuCode}` : '新建商品 SKU'}
+      size="xl"
+      title={isEdit ? `编辑商品 · ${props.editingSku?.skuCode}` : '新建商品'}
       description="金额按人民币“元”录入并自动零浮点换算；保存后版本号自动 +1"
       footer={
-        <div className="flex w-full items-center justify-end gap-2">
+        <div className="admin-ops-end-ops" style={{ marginTop: 0 }}>
           <Button type="button" variant="secondary" onClick={() => props.onOpenChange(false)}>
             取消
           </Button>
           <Button type="button" variant="primary" loading={submitting} onClick={() => void handleSave()}>
-            保存并生成新版本
+            保存
           </Button>
         </div>
       }
@@ -376,7 +396,29 @@ export function AdminSkuFormDrawer(props: AdminSkuFormDrawerProps) {
             </FormField>
             <div className="flex items-center justify-between pt-5">
               <Text size="label" weight="medium">允许按次临时雇佣高阶员工</Text>
-              <Switch checked={allowTempHire} onCheckedChange={setAllowTempHire} aria-label="允许按次临时雇佣" />
+              <Switch
+                checked={allowTempHire}
+                onCheckedChange={(checked) => {
+                  setAllowTempHire(checked);
+                  if (!checked) setTempHireableAgents([]);
+                }}
+                aria-label="允许按次临时雇佣"
+              />
+            </div>
+            <div className="sm:col-span-2 pt-2">
+              <Divider />
+            </div>
+            <div className="sm:col-span-2">
+              <PlanAgentsBindingSection
+                open={props.open}
+                allowTempHire={allowTempHire}
+                enabledAgents={enabledAgents}
+                tempHireableAgents={tempHireableAgents}
+                onChange={({ enabledAgents: nextEnabled, tempHireableAgents: nextTemp }) => {
+                  setEnabledAgents(nextEnabled);
+                  setTempHireableAgents(nextTemp);
+                }}
+              />
             </div>
           </div>
         ) : (
@@ -404,6 +446,6 @@ export function AdminSkuFormDrawer(props: AdminSkuFormDrawerProps) {
           {(c) => <TextInput {...c} value={changeNote} onChange={(e) => setChangeNote(e.target.value)} placeholder="记录本次改价或权益调整原因" />}
         </FormField>
       </div>
-    </Drawer>
+    </Modal>
   );
 }

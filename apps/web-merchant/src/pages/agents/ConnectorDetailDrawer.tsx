@@ -1,29 +1,42 @@
 import {
-  CONNECTOR_AUTH_SCOPE_LABELS,
   CONNECTOR_OWNER_SCOPE_LABELS,
+  CONNECTOR_STATUS_LABELS,
   type ConnectorAuditDto,
   type ConnectorDto,
 } from '@lingshu/shared';
 import {
   Accordion,
   AlertDialog,
-  AppIcon,
   Button,
+  ConnectorAccessHero,
   Divider,
   Drawer,
   FormField,
   InlineCallout,
   PasswordInput,
-  StatusBadge,
-  Surface,
   Text,
   toast,
+  type ConnectorStampHue,
 } from '@lingshu/ui';
-import { Plug } from 'lucide-react';
+import { AssetIcon } from '@lingshu/ui';
 import { useEffect, useState } from 'react';
 import { merchantCapabilityApi } from '../../api/capability-api';
 import { ConnectorToolsSection } from './ConnectorToolsSection';
 import { startOAuthPopupSession } from './oauth-popup';
+
+function accessHue(detail: ConnectorDto): ConnectorStampHue {
+  if (detail.status === 'SUSPENDED_BY_PLATFORM') return 'orange';
+  if (detail.ownerScope === 'USER' || detail.authScope === 'USER_PERSONAL') return 'wathet';
+  if (detail.ownerScope === 'TENANT') return 'turquoise';
+  return 'blue';
+}
+
+function accessState(detail: ConnectorDto): string {
+  if (detail.status === 'SUSPENDED_BY_PLATFORM') return CONNECTOR_STATUS_LABELS.SUSPENDED_BY_PLATFORM;
+  if (detail.status === 'DISABLED') return CONNECTOR_STATUS_LABELS.DISABLED;
+  if (detail.authScope === 'NONE' || detail.credentialStatus === 'CONFIGURED') return '已连接';
+  return '未连接';
+}
 
 interface ConnectorDetailDrawerProps {
   readonly connector: ConnectorDto | null;
@@ -60,8 +73,14 @@ export function ConnectorDetailDrawer({
 
   if (!detail) return null;
 
+  const isPlatformOfficial = detail.ownerScope === 'PLATFORM';
   const isUserPrivate = detail.ownerScope === 'USER';
   const canEditGovernance = isUserPrivate || canManageTeam;
+  // 官方连接器工具定义由平台维护，商家端不可触发同步，防止 403
+  const canSyncTools = !isPlatformOfficial && canEditGovernance;
+  const canProbe =
+    detail.status === 'ACTIVE' &&
+    (detail.authScope === 'NONE' || detail.credentialStatus === 'CONFIGURED');
   const canEditCredential =
     detail.authScope === 'USER_PERSONAL' || (detail.authScope === 'TENANT_SHARED' && canManageTeam);
   // 规则 P1-1：仅 USER 私有或具备 connector.manage 时渲染并懒加载审计，杜绝执行专员触发 403
@@ -196,45 +215,37 @@ export function ConnectorDetailDrawer({
         onOpenChange={onOpenChange}
         size="sm"
         title={detail.name}
-        description={detail.description || '外部能力连接器详情与工具治理'}
       >
         <div className="space-y-5">
+          <ConnectorAccessHero
+            hue={accessHue(detail)}
+            icon={<AssetIcon value={detail.icon} fallback="plug" />}
+            title={`${CONNECTOR_OWNER_SCOPE_LABELS[detail.ownerScope]} · ${accessState(detail)}`}
+            description={detail.description || '外部能力连接器详情与工具治理'}
+          />
+
           {!canEditGovernance ? (
             <InlineCallout tone="info">
               由老板或店长统一管理，你可查看能力清单或管理个人账号授权。
             </InlineCallout>
-          ) : null}
-
-          <Surface tone="subtle" radius="md" border="hairline" padding="sm" className="flex items-start gap-3">
-            <AppIcon hue={detail.ownerScope === 'PLATFORM' ? 'blue' : 'turquoise'} size="md">
-              <Plug className="h-4 w-4" aria-hidden="true" />
-            </AppIcon>
-            <div className="min-w-0 flex-1 space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <StatusBadge tone="gray">{CONNECTOR_OWNER_SCOPE_LABELS[detail.ownerScope]}</StatusBadge>
-                <StatusBadge tone={detail.credentialStatus === 'CONFIGURED' || detail.authScope === 'NONE' ? 'green' : 'orange'}>
-                  {CONNECTOR_AUTH_SCOPE_LABELS[detail.authScope]}
-                </StatusBadge>
-              </div>
-              <Text as="p" size="label" tone="muted">
-                {detail.description || '外部能力连接器详情与工具治理'}
-              </Text>
-            </div>
-          </Surface>
-
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            {canEditGovernance ? (
-              <Button type="button" variant="secondary" size="sm" loading={syncing} onClick={() => void handleSyncTools()}>
-                同步工具
-              </Button>
-            ) : null}
-            <Button type="button" variant="secondary" size="sm" loading={testing} onClick={() => void handleProbeConnection()}>
-              测试连通
-            </Button>
-          </div>
+          ) : (
+            <Text as="p" size="label" tone="muted">
+              {isUserPrivate
+                ? '个人账号授权仅你本人可用。'
+                : '团队共享授权，数字员工可在权限范围内调用。'}
+            </Text>
+          )}
 
           {testFeedback ? (
             <InlineCallout tone={testFeedback.ok ? 'success' : 'error'}>{testFeedback.text}</InlineCallout>
+          ) : null}
+
+          {detail.authScope === 'PLATFORM_SHARED' ? (
+            <InlineCallout tone="info">
+              {detail.credentialStatus === 'CONFIGURED'
+                ? '该连接器由平台统一托管凭证，当前已就绪，数字员工可直接调用。'
+                : '该连接器为平台托管共享能力，当前尚未完成平台侧凭证配置，请等待平台开通。'}
+            </InlineCallout>
           ) : null}
 
           {detail.authScope !== 'NONE' && detail.authScope !== 'PLATFORM_SHARED' ? (
@@ -248,22 +259,27 @@ export function ConnectorDetailDrawer({
                 </Text>
               ) : null}
               {detail.authType === 'OAUTH_2_1' ? (
-                <div className="flex items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="primary"
-                    size="sm"
-                    disabled={!canEditCredential}
-                    onClick={() => void handleOAuthConnect()}
-                  >
-                    {detail.credentialStatus === 'CONFIGURED' ? '重新授权' : '一键授权'}
-                  </Button>
-                  {detail.credentialStatus === 'CONFIGURED' && canEditCredential ? (
-                    <Button type="button" variant="danger-outline" size="sm" onClick={() => setRevokeConfirmOpen(true)}>
-                      断开授权
+                canEditCredential ? (
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      onClick={() => void handleOAuthConnect()}
+                    >
+                      {detail.credentialStatus === 'CONFIGURED' ? '重新授权' : '一键授权'}
                     </Button>
-                  ) : null}
-                </div>
+                    {detail.credentialStatus === 'CONFIGURED' ? (
+                      <Button type="button" variant="danger-outline" size="sm" onClick={() => setRevokeConfirmOpen(true)}>
+                        断开授权
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : (
+                  <Text as="p" size="label" tone="muted">
+                    由老板或店长统一完成团队授权。
+                  </Text>
+                )
               ) : canEditCredential ? (
                 <div className="space-y-2">
                   <FormField id="detail-secret-input" label="更新接口密钥">
@@ -304,6 +320,23 @@ export function ConnectorDetailDrawer({
           <ConnectorToolsSection
             detail={detail}
             canEditGovernance={canEditGovernance}
+            canSyncTools={canSyncTools}
+            actions={
+              canSyncTools || canProbe ? (
+                <>
+                  {canSyncTools ? (
+                    <Button type="button" variant="secondary" size="sm" loading={syncing} onClick={() => void handleSyncTools()}>
+                      同步工具
+                    </Button>
+                  ) : null}
+                  {canProbe ? (
+                    <Button type="button" variant="secondary" size="sm" loading={testing} onClick={() => void handleProbeConnection()}>
+                      测试连通
+                    </Button>
+                  ) : null}
+                </>
+              ) : undefined
+            }
             onToolOverride={(rawToolName, patch) => void handleToolOverride(rawToolName, patch)}
           />
 

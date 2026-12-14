@@ -1,6 +1,6 @@
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { hasAnyPermission } from '@lingshu/shared/permissions';
-import { ErrorPage, Heading, PageContainer, toast, Surface, Text, subNavItemClassName } from '@lingshu/ui';
+import { ErrorPage, PageContainer, SettingsPageTitle, toast } from '@lingshu/ui';
 import { MERCHANT_SETTINGS_ROUTES } from '../router/routes';
 import { MERCHANT_ROLE_LABELS, useMerchantSession } from '../session/merchant-session';
 
@@ -40,27 +40,16 @@ export function SettingsLayout() {
   );
 
   return (
-    <PageContainer>
-      <Surface as="nav" border="bottom-hairline" aria-label="设置子导航" className="flex flex-wrap gap-1 pb-3">
+    <PageContainer width="workspace">
+      <nav className="settings-links" aria-label="设置子导航">
         {visibleTabs.map((tab) => (
-          <NavLink
-            key={tab.path}
-            to={tab.path}
-            className={({ isActive }) => subNavItemClassName(isActive)}
-          >
+          <NavLink key={tab.path} to={tab.path} className="settings-link">
             {tab.label}
           </NavLink>
         ))}
-      </Surface>
-      {current ? (
-        <header className="flex flex-wrap items-baseline gap-x-3.5 gap-y-1">
-          <Heading level={1} size="heading">{current.label}</Heading>
-          <Text as="p" size="label" tone="muted">{current.description}</Text>
-        </header>
-      ) : null}
-      <div>
-        <Outlet />
-      </div>
+      </nav>
+      {current ? <SettingsPageTitle title={current.label} description={current.description} /> : null}
+      <Outlet />
     </PageContainer>
   );
 }

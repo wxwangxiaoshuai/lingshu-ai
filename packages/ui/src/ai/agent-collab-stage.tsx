@@ -1,8 +1,9 @@
-import { FileText, Pause, Play, RotateCcw, Sparkles, X } from 'lucide-react';
+import { ArrowUpRight, CirclePlay, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../button.js';
 import { cn } from '../utils/cn.js';
-import { AgentMechaAvatar, type AgentMechaRole } from './agent-mecha-avatar.js';
+import { AgentCollabScene } from './agent-collab-scene.js';
+import type { AgentMechaRole } from './agent-mecha-avatar.js';
 
 export interface AgentCollabStep {
   readonly id: string;
@@ -17,24 +18,33 @@ export interface AgentCollabStageProps {
   readonly description: string;
   readonly primaryActionLabel: string;
   readonly onPrimaryAction: () => void;
-  /** 固定 4 步本地协作示例（分工 -> 撰写 -> 审校 -> 汇总），纯本地 UI 状态机，绝不发真实请求 */
+  /** 固定 4 步本地协作示例，纯本地状态机，绝不发请求 */
   readonly steps: readonly AgentCollabStep[];
   readonly demoButtonLabel?: string;
+  /** 示例标题，默认周末到店活动文案 */
+  readonly demoTitle?: string;
+  /** ready：套餐内随时待命；metered：按次雇佣 */
+  readonly availability?: 'ready' | 'metered';
   readonly className?: string;
 }
 
 const STEP_INTERVAL_MS = 3800;
+const DEFAULT_DEMO_TITLE = '为周末到店活动准备一篇推广文案';
 
 function prefersReducedMotion(): boolean {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
+function platformOf(role: AgentMechaRole): 0 | 1 | 2 {
+  if (role === 'acquisition') return 1;
+  if (role === 'legal') return 2;
+  return 0;
+}
+
 /**
- * 数字员工首屏总管家主视觉与本地 4 步协作示例舞台：
- * - 日常打开时完全静止，仅在点击「看协作示例」后进入交互示意态
- * - 手选步骤立即停留；关闭、按 Esc、切换标签或卸载时强制 clearTimeout 并将焦点归还触发按钮
- * - 检测到 prefers-reduced-motion 时禁用自动轮播，仅逐步浏览
+ * 数字员工首屏：左文右舞台。日常静止；
+ * 「看协作示例」后本地 4 步（分工 → 撰写 → 审校 → 汇总），支持暂停、手选、Esc 与减少动效。
  */
 export function AgentCollabStage({
   title,
@@ -43,12 +53,16 @@ export function AgentCollabStage({
   onPrimaryAction,
   steps,
   demoButtonLabel = '看协作示例',
+  demoTitle = DEFAULT_DEMO_TITLE,
+  availability = 'ready',
   className,
 }: AgentCollabStageProps) {
   const [demoOpen, setDemoOpen] = useState(false);
   const [stepIndex, setStepIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
   const demoTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const closeRef = useRef<HTMLButtonElement | null>(null);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const clearTimer = useCallback(() => {
@@ -84,6 +98,10 @@ export function AgentCollabStage({
   }, [clearTimer, demoOpen, playing, stepIndex, steps.length]);
 
   useEffect(() => {
+    if (demoOpen) closeRef.current?.focus();
+  }, [demoOpen]);
+
+  useEffect(() => {
     if (!demoOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -105,184 +123,98 @@ export function AgentCollabStage({
     };
   }, [clearTimer, closeDemo, demoOpen]);
 
-  const currentStep = steps[stepIndex] ?? steps[0];
-  const activeRole: AgentMechaRole = demoOpen && currentStep ? currentStep.activeRole : 'orchestrator';
-  const finished = demoOpen && stepIndex >= steps.length - 1 && !playing;
+  const current = steps[stepIndex] ?? steps[0];
+  const atEnd = demoOpen && stepIndex >= steps.length - 1;
+  const pauseLabel = playing ? '暂停示例' : atEnd ? '重新播放' : '继续播放';
+  const activeIndex = demoOpen && current ? platformOf(current.activeRole) : null;
+
+  const holdStep = (index: number) => {
+    clearTimer();
+    setPlaying(false);
+    setStepIndex(index);
+  };
+
+  const onPause = () => {
+    if (playing) {
+      setPlaying(false);
+      return;
+    }
+    const next = atEnd ? 0 : Math.min(stepIndex + 1, steps.length - 1);
+    setStepIndex(next);
+    setPlaying(!prefersReducedMotion());
+  };
 
   return (
-    <section
-      aria-label={demoOpen ? '协作示例舞台' : title}
-      className={cn(
-        'bg-mecha-stage relative overflow-hidden rounded-xl border border-outline/70 px-6 py-5 shadow-xs',
-        className,
-      )}
-    >
-      <div className="grid items-center gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(280px,420px)]">
-        {/* 左侧文案与控制区（纯浅色底，避开插画） */}
-        <div className="min-w-0 space-y-3">
-          {demoOpen && currentStep ? (
-            <>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-outline/70 bg-surface px-2.5 py-0.5 text-label font-medium text-brand-action">
-                  <Sparkles className="h-3 w-3" aria-hidden="true" />
-                  <span>协作示例 · 本地示意</span>
-                </span>
-                <Button type="button" variant="ghost" size="sm" onClick={closeDemo} aria-label="退出协作示例">
-                  <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>退出</span>
-                </Button>
-              </div>
-              <div aria-live="polite" className="space-y-1">
-                <h2 className="text-balance text-section font-semibold text-content">{currentStep.headline}</h2>
-                <p className="text-body text-content-muted">交付物：{currentStep.deliverable}</p>
-              </div>
-              <div
-                role="tablist"
-                aria-label="协作步骤"
-                className="flex flex-wrap items-center gap-1.5 pt-1"
-                onKeyDown={(e) => {
-                  if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-                    e.preventDefault();
-                    clearTimer();
-                    setPlaying(false);
-                    setStepIndex((prev) =>
-                      e.key === 'ArrowRight'
-                        ? (prev + 1) % steps.length
-                        : (prev - 1 + steps.length) % steps.length,
-                    );
-                  }
-                }}
-              >
-                {steps.map((step, idx) => {
-                  const selected = idx === stepIndex;
-                  return (
-                    <button
-                      key={step.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={selected}
-                      onClick={() => {
-                        clearTimer();
-                        setPlaying(false);
-                        setStepIndex(idx);
-                      }}
-                      className={cn(
-                        'rounded-full border px-3 py-1 text-label font-medium transition-colors duration-fast focus-visible:outline-2 focus-visible:outline-focus',
-                        selected
-                          ? 'border-brand bg-brand text-on-action'
-                          : 'border-outline bg-surface text-content-muted hover:text-content',
-                      )}
-                    >
-                      {idx + 1}. {step.label}
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                {finished ? (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => {
-                      setStepIndex(0);
-                      setPlaying(!prefersReducedMotion());
-                    }}
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>重播示例</span>
-                  </Button>
-                ) : (
-                  <Button type="button" variant="secondary" size="sm" onClick={() => setPlaying((prev) => !prev)}>
-                    {playing ? <Pause className="h-3.5 w-3.5" aria-hidden="true" /> : <Play className="h-3.5 w-3.5" aria-hidden="true" />}
-                    <span>{playing ? '暂停' : '继续'}</span>
-                  </Button>
-                )}
-                <Button type="button" variant="ai" size="sm" onClick={onPrimaryAction}>
-                  {primaryActionLabel}
-                </Button>
-              </div>
-            </>
-          ) : (
-            <>
-              <div className="space-y-1.5">
-                <h2 className="text-balance text-heading font-semibold tracking-tight text-content">{title}</h2>
-                <p className="max-w-xl text-body leading-relaxed text-content-muted">{description}</p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                <Button type="button" variant="ai" size="md" onClick={onPrimaryAction}>
-                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{primaryActionLabel}</span>
-                </Button>
-                {steps.length > 0 ? (
-                  <Button
-                    ref={demoTriggerRef}
-                    type="button"
-                    variant="secondary"
-                    size="md"
-                    onClick={openDemo}
-                  >
-                    {demoButtonLabel}
-                  </Button>
-                ) : null}
-              </div>
-            </>
-          )}
-        </div>
-
-        {/* 右侧机甲团队舞台（总管家居中，获客官与法务官分居两侧约七成高） */}
-        <div
-          aria-hidden="true"
-          className="relative flex min-h-[156px] items-end justify-center gap-4 pt-4 pb-2"
-        >
-          <div
-            className={cn(
-              'flex flex-col items-center transition-transform duration-200',
-              demoOpen && activeRole === 'acquisition' && '-translate-y-1.5',
-            )}
-          >
-            <AgentMechaAvatar roleCode="acquisition" size="lg" />
-            <span className="mt-1 text-label text-content-muted">获客官</span>
-          </div>
-
-          <div
-            className={cn(
-              'relative z-10 flex flex-col items-center transition-transform duration-200',
-              demoOpen && activeRole === 'orchestrator' && '-translate-y-1.5',
-            )}
-          >
-            <AgentMechaAvatar roleCode="orchestrator" size="hero" />
-            <span className="mt-1 text-label font-medium text-content">AI 经营总管家</span>
-          </div>
-
-          <div
-            className={cn(
-              'flex flex-col items-center transition-transform duration-200',
-              demoOpen && activeRole === 'legal' && '-translate-y-1.5',
-            )}
-          >
-            <AgentMechaAvatar roleCode="legal" size="lg" />
-            <span className="mt-1 text-label text-content-muted">AI 法务官</span>
-          </div>
-
-          {/* 协作交接文件标签（仅示例打开时呈现，随当前步骤平滑平移） */}
-          {demoOpen && currentStep ? (
-            <div
-              className={cn(
-                'pointer-events-none absolute top-1 left-1/2 flex items-center gap-1.5 rounded-full border border-brand/25 bg-surface px-2.5 py-1 text-label font-medium text-brand-action shadow-xs transition-transform duration-300',
-                activeRole === 'acquisition'
-                  ? '-translate-x-[135%]'
-                  : activeRole === 'legal'
-                    ? 'translate-x-[35%]'
-                    : '-translate-x-1/2',
-              )}
-            >
-              <FileText className="h-3.5 w-3.5 shrink-0" />
-              <span className="max-w-32 truncate">{currentStep.label}</span>
+    <div className={cn('team-stage', className)}>
+      <section className="team-lead" data-active={activeIndex === null ? undefined : String(activeIndex)} aria-label={demoOpen ? '协作示例舞台' : title}>
+        <AgentCollabScene activeIndex={activeIndex} />
+        {demoOpen && current ? (
+          <div className="team-example">
+            <div className="team-example-bar">
+              <span className="team-example-kicker">协作示例</span>
+              <button ref={closeRef} type="button" className="team-icon-btn" aria-label="关闭示例" onClick={closeDemo}>
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
             </div>
-          ) : null}
-        </div>
-      </div>
-    </section>
+            <h2 className="team-example-title">{demoTitle}</h2>
+            <div
+              role="tablist"
+              aria-label="协作步骤"
+              className="team-sequence"
+              onKeyDown={(e) => {
+                if (steps.length === 0) return;
+                let nextIndex: number | null = null;
+                if (e.key === 'ArrowRight') nextIndex = (stepIndex + 1) % steps.length;
+                else if (e.key === 'ArrowLeft') nextIndex = (stepIndex - 1 + steps.length) % steps.length;
+                else if (e.key === 'Home') nextIndex = 0;
+                else if (e.key === 'End') nextIndex = steps.length - 1;
+                if (nextIndex === null) return;
+                e.preventDefault();
+                holdStep(nextIndex);
+                tabRefs.current[nextIndex]?.focus();
+              }}
+            >
+              {steps.map((step, idx) => (
+                <button
+                  key={step.id}
+                  ref={(el) => {
+                    tabRefs.current[idx] = el;
+                  }}
+                  type="button"
+                  role="tab"
+                  aria-selected={idx === stepIndex}
+                  tabIndex={idx === stepIndex ? 0 : -1}
+                  onClick={() => holdStep(idx)}
+                >
+                  {step.label}
+                </button>
+              ))}
+            </div>
+            <p className="team-example-copy" aria-live="polite">{current.headline}</p>
+            <button type="button" className="team-pause" onClick={onPause}>{pauseLabel}</button>
+          </div>
+        ) : (
+          <div className="team-intro">
+            <div className={cn('team-status', availability === 'metered' && 'is-paid')}>
+              {availability === 'metered' ? '按次雇佣' : '随时待命'}
+            </div>
+            <h2>{title}</h2>
+            <p>{description}</p>
+            <div className="team-actions">
+              <Button type="button" variant="primary" className="team-cta" onClick={onPrimaryAction}>
+                <span>{primaryActionLabel}</span>
+                <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Button>
+              {steps.length > 0 ? (
+                <Button ref={demoTriggerRef} type="button" variant="ghost" className="team-text-action" onClick={openDemo}>
+                  <CirclePlay className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{demoButtonLabel}</span>
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        )}
+      </section>
+    </div>
   );
 }

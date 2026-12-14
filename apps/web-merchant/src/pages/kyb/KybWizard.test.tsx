@@ -48,8 +48,8 @@ describe('KybWizard 落点', () => {
   it('主理人未提交看到剩余 2 次，店长只读且没有原件入口', async () => {
     vi.spyOn(kybApi, 'getStatus').mockResolvedValue(status());
     renderWizard();
-    expect(await screen.findByText(/还可免费核验/)).toBeTruthy();
-    expect(screen.getByText('2')).toBeTruthy();
+    const hint = await screen.findByText(/还可免费核验/);
+    expect(hint.textContent).toContain('2');
     cleanup();
 
     vi.spyOn(kybApi, 'getStatus').mockResolvedValue(status({
@@ -127,9 +127,84 @@ describe('KybWizard 落点', () => {
     }));
     renderWizard();
     expect(await screen.findByText('已解除')).toBeTruthy();
-    expect(screen.getByText(/30 天内仅支持自助解除认证 1 次/)).toBeTruthy();
+    expect(screen.getAllByText(/30 天内仅支持自助解除认证 1 次/).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: '重新发起认证' }));
     expect(screen.getByRole('button', { name: '下一步，法人刷脸' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: '解除认证' })).toBeNull();
+  });
+
+  it('切换认证流水会重新拉取，并按核验方式展示行', async () => {
+    const getStatus = vi.spyOn(kybApi, 'getStatus').mockResolvedValue(status({
+      kybStatus: 'APPROVED',
+      capabilities: { canWithdrawReview: false, canSelfRevoke: true, nextSelfRevokeAllowedAt: null },
+      verification: {
+        kybId: 'kyb_1',
+        entityType: 'ENTERPRISE',
+        companyName: '飞扬美发有限责任公司',
+        creditCode: '91110105Q7KM3W849M',
+        legalPersonName: '张三',
+        legalPersonIdMasked: '1101**********1234',
+        status: 'APPROVED',
+        remainingFreeAttempts: 1,
+        rejectReason: null,
+        verifiedAt: '2026-12-14T06:48:00.000Z',
+        revokedAt: null,
+        revokedReason: null,
+      },
+      history: [],
+      attempts: [],
+    }));
+    renderWizard();
+    expect(await screen.findByText('企业认证已生效')).toBeTruthy();
+
+    getStatus.mockResolvedValue(status({
+      kybStatus: 'APPROVED',
+      capabilities: { canWithdrawReview: false, canSelfRevoke: true, nextSelfRevokeAllowedAt: null },
+      verification: {
+        kybId: 'kyb_1',
+        entityType: 'ENTERPRISE',
+        companyName: '飞扬美发有限责任公司',
+        creditCode: '91110105Q7KM3W849M',
+        legalPersonName: '张三',
+        legalPersonIdMasked: '1101**********1234',
+        status: 'APPROVED',
+        remainingFreeAttempts: 1,
+        rejectReason: null,
+        verifiedAt: '2026-12-14T06:48:00.000Z',
+        revokedAt: null,
+        revokedReason: null,
+      },
+      history: [{
+        kybId: 'kyb_1',
+        entityType: 'ENTERPRISE',
+        companyName: '飞扬美发有限责任公司',
+        creditCode: '91110105Q7KM3W849M',
+        legalPersonName: '张三',
+        legalPersonIdMasked: '1101**********1234',
+        status: 'APPROVED',
+        rejectReason: null,
+        revokedReason: null,
+        createdAt: '2026-12-14T06:48:00.000Z',
+        verifiedAt: '2026-12-14T06:48:00.000Z',
+        revokedAt: null,
+      }],
+      attempts: [{
+        id: 'att_1',
+        kybId: 'kyb_1',
+        attemptType: 'AUTO_VERIFY',
+        checkStatus: 'PASSED',
+        companyName: '飞扬美发有限责任公司',
+        creditCode: '91110105Q7KM3W849M',
+        legalPersonName: '张三',
+        reason: null,
+        createdAt: '2026-12-14T06:48:00.000Z',
+      }],
+    }));
+
+    fireEvent.click(screen.getByRole('radio', { name: '认证流水' }));
+    expect(await screen.findByText('自动核验')).toBeTruthy();
+    expect(screen.getByText('通过')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '查看详情' })).toBeTruthy();
+    expect(getStatus.mock.calls.length).toBeGreaterThanOrEqual(2);
   });
 });

@@ -23,10 +23,14 @@ export interface AdminSessionValue {
   readonly status: 'loading' | 'authenticated' | 'unauthenticated';
   /** 首次进入时服务不可达。已登录态不会因此被清掉，恢复后自动继续。 */
   readonly connectionIssue: boolean;
+  /** 是否因 401 会话过期触发回跳登录页（用于拼接 ?reason=expired） */
+  readonly sessionExpired: boolean;
   readonly user: {
     readonly id: UserId;
     readonly name: string;
     readonly role: 'platform_admin';
+    /** 登录手机号（账号菜单脱敏展示） */
+    readonly mobile?: string;
   } | null;
   readonly permissions: readonly PermissionCode[];
   readonly applyAdminPayload: (payload: AdminAuthPayload) => void;
@@ -36,6 +40,7 @@ export interface AdminSessionValue {
 
 export interface AdminSessionOverride {
   status?: AdminSessionValue['status'];
+  sessionExpired?: boolean;
   user?: AdminSessionValue['user'];
   permissions?: readonly PermissionCode[];
   logout?: () => Promise<void> | void;
@@ -61,18 +66,21 @@ export function AdminSessionProvider(props: {
   const [remoteUser, setRemoteUser] = useState<AdminSessionValue['user']>(null);
   const [remotePermissions, setRemotePermissions] = useState<readonly PermissionCode[]>([]);
   const [connectionIssue, setConnectionIssue] = useState(false);
+  const [sessionExpired, setSessionExpired] = useState(false);
 
   const applyAdminPayload = useCallback((payload: AdminAuthPayload) => {
     setRemoteUser({
       id: payload.user.id,
       name: payload.user.displayName,
       role: 'platform_admin',
+      mobile: payload.user.mobile,
     });
     setRemotePermissions(
       payload.permissions.length > 0 ? payload.permissions : ROLE_PERMISSIONS.platform_admin,
     );
     setRemoteStatus('authenticated');
     setConnectionIssue(false);
+    setSessionExpired(false);
   }, []);
 
   const markRemoteSignedOut = useCallback(() => {
@@ -112,6 +120,7 @@ export function AdminSessionProvider(props: {
     registerAdminSessionExpiredHandler((message) => {
       setRemoteUser(null);
       setRemoteStatus('unauthenticated');
+      setSessionExpired(true);
       const path = typeof window !== 'undefined' ? window.location.pathname : '';
       if (path !== '/login') {
         toast.warning(message?.trim() || '登录状态已过期，请重新登录', {
@@ -169,6 +178,7 @@ export function AdminSessionProvider(props: {
     setRemotePermissions([]);
     setRemoteStatus('unauthenticated');
     setConnectionIssue(false);
+    setSessionExpired(false);
     toast.success('已退出管理控制台');
   }, [props.initialOverride]);
 
@@ -176,13 +186,14 @@ export function AdminSessionProvider(props: {
     () => ({
       status,
       connectionIssue: hasOverride ? false : connectionIssue,
+      sessionExpired: hasOverride ? (props.initialOverride?.sessionExpired ?? false) : sessionExpired,
       user,
       permissions,
       applyAdminPayload,
       refreshSession,
       logout: handleLogout,
     }),
-    [status, connectionIssue, hasOverride, user, permissions, applyAdminPayload, refreshSession, handleLogout],
+    [status, connectionIssue, sessionExpired, hasOverride, props.initialOverride?.sessionExpired, user, permissions, applyAdminPayload, refreshSession, handleLogout],
   );
 
   return (

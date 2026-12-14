@@ -52,6 +52,7 @@ export const knowledgeBases = pgTable('knowledge_bases', {
   name: text('name').notNull(),
   description: text('description'),
   scope: text('scope').$type<KbScope>().notNull().default('TENANT_GLOBAL'),
+  icon: text('icon'),
   bizScope: text('biz_scope'),
   status: text('status').$type<KbStatus>().notNull().default('ACTIVE'),
   metadataJson: jsonb('metadata_json').$type<KbMetadata>().notNull().default({}),

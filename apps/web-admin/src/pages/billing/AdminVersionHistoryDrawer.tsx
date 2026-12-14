@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import {
   Divider,
-  Drawer,
   EmptyState,
   InlineCallout,
+  Modal,
   Skeleton,
   StatusBadge,
   Surface,
@@ -32,7 +32,7 @@ export interface AdminVersionHistoryDrawerProps {
   readonly targetTitle?: string;
 }
 
-/** 管理端不可变历史版本快照抽屉（运营可读摘要 + VersionDiffTable 结构化前后对照，FR-11） */
+/** 管理端不可变历史版本快照弹窗（对齐原型 opsDialog.wide + VersionDiffTable，FR-11） */
 export function AdminVersionHistoryDrawer(props: AdminVersionHistoryDrawerProps) {
   const [items, setItems] = useState<readonly VersionRecordItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -66,11 +66,12 @@ export function AdminVersionHistoryDrawer(props: AdminVersionHistoryDrawerProps)
   }, [props.open, props.targetKind, props.targetKey]);
 
   return (
-    <Drawer
+    <Modal
       open={props.open}
       onOpenChange={props.onOpenChange}
-      title={`版本历史 · ${props.targetTitle ?? props.targetKey ?? ''}`}
-      description="展示每次调价、改配或上下架的结构化字段前后对照，保障运营审计可追溯"
+      size="xl"
+      title={`版本 · ${props.targetTitle ?? props.targetKey ?? ''}`}
+      description="结构化字段前后对照，不暴露底层 JSON 原始快照。"
     >
       {loading ? (
         <div className="space-y-3">
@@ -165,6 +166,6 @@ export function AdminVersionHistoryDrawer(props: AdminVersionHistoryDrawerProps)
           })}
         </div>
       )}
-    </Drawer>
+    </Modal>
   );
 }

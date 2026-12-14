@@ -1,19 +1,17 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { Monitor, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import {
   Button,
-  DataTable,
-  EmptyState,
+  DesktopDeviceList,
+  DesktopFirstConnectWalk,
+  DesktopFleetHero,
   Heading,
-  Icon,
   SegmentedControl,
   SelectInput,
-  StatusBadge,
-  Surface,
   Text,
   toast,
-  type DataTableColumn,
+  type DesktopDeviceRowData,
 } from '@lingshu/ui';
 import { useMerchantSession } from '../session/merchant-session';
 import {
@@ -29,7 +27,7 @@ const INITIAL_NODES: readonly DesktopNodeItem[] = [
   {
     id: 'node-1',
     name: '前台工作站',
-    storeName: '总店',
+    storeName: '云栖总店',
     online: true,
     lastSeen: '刚刚',
     busySlots: 2,
@@ -49,7 +47,7 @@ const INITIAL_NODES: readonly DesktopNodeItem[] = [
   {
     id: 'node-3',
     name: '设计部电脑',
-    storeName: '总店',
+    storeName: '云栖总店',
     online: false,
     lastSeen: '昨天 18:42',
     busySlots: 0,
@@ -71,7 +69,10 @@ const PENDING_BIND_NODE: DesktopNodeItem = {
 
 type FilterTab = 'all' | 'online' | 'offline';
 
-/** 商家端「设置 · 桌面执行端」：1:1 复刻 957 desktop.html 原型（待后续接入真实设备网关接口） */
+/**
+ * 商家端「设置 · 桌面执行端」：1:1 复刻 957 desktop.html。
+ * 设备列表与配对流为前端演示态，待设备网关接口接入后替换数据源。
+ */
 export function SettingsDesktopPage() {
   const navigate = useNavigate();
   const { tenant } = useMerchantSession();
@@ -104,79 +105,11 @@ export function SettingsDesktopPage() {
   );
 
   const atCapacity = nodes.length >= MAX_DEVICE_QUOTA;
+  const empty = nodes.length === 0;
 
-  const columns: DataTableColumn<DesktopNodeItem>[] = [
-    {
-      key: 'name',
-      header: '电脑 / 门店',
-      cell: (row) => (
-        <div className="flex items-center gap-2.5">
-          <Surface tone="selected" radius="md" className="flex size-8 shrink-0 items-center justify-center">
-            <Icon tone="brand"><Monitor className="h-4 w-4" aria-hidden="true" /></Icon>
-          </Surface>
-          <div className="min-w-0">
-            <Text as="div" weight="semibold" truncate>{row.name}</Text>
-            <Text as="div" size="label" tone="muted" truncate>{row.storeName}</Text>
-          </div>
-        </div>
-      ),
-    },
-    {
-      key: 'status',
-      header: '状态',
-      cell: (row) => (
-        <StatusBadge tone={row.online ? 'green' : 'gray'}>
-          {row.online ? '在线' : '离线'}
-        </StatusBadge>
-      ),
-    },
-    {
-      key: 'slots',
-      header: '浏览器槽位',
-      cell: (row) => (
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1" aria-hidden="true">
-            {Array.from({ length: row.totalSlots }, (_, idx) => (
-              <Surface
-                key={idx}
-                tone={!row.online ? 'subtle' : idx < row.busySlots ? 'selected' : 'success'}
-                radius="sm"
-                border="hairline"
-                className="h-4 w-3"
-              />
-            ))}
-          </div>
-          <Text size="label" tone="muted" mono>
-            {row.online ? `${row.busySlots} / ${row.totalSlots} 使用中` : '暂不可用'}
-          </Text>
-        </div>
-      ),
-    },
-    {
-      key: 'lastSeen',
-      header: '最近在线',
-      cell: (row) => <Text size="label" tone="muted">{row.lastSeen}</Text>,
-    },
-    {
-      key: 'action',
-      header: '操作',
-      sticky: 'right',
-      align: 'right',
-      cell: (row) => (
-        <Button
-          type="button"
-          variant="link"
-          size="sm"
-          onClick={() => {
-            setOfflineFeedback(null);
-            setInspectNode(row);
-          }}
-        >
-          {row.online ? '查看槽位' : '排查离线'}
-        </Button>
-      ),
-    },
-  ];
+  function openBind() {
+    setBindStep(atCapacity ? 'full' : 'code');
+  }
 
   function handleConfirmBind() {
     setNodes((prev) => (prev.some((n) => n.id === PENDING_BIND_NODE.id) ? prev : [...prev, PENDING_BIND_NODE]));
@@ -184,82 +117,105 @@ export function SettingsDesktopPage() {
     toast.success(`${PENDING_BIND_NODE.name}已连接`);
   }
 
+  function handleInspect(device: DesktopDeviceRowData) {
+    const full = nodes.find((n) => n.id === device.id) ?? null;
+    setOfflineFeedback(null);
+    setInspectNode(full);
+  }
+
   return (
     <div className="space-y-5">
-      <Surface tone="plan" radius="xl" padding="lg" className="flex flex-wrap items-center justify-between gap-4">
-        <div className="min-w-0 flex-1 space-y-2">
-          <Text as="div" size="label" tone="muted" mono>
-            桌面执行端 / 已绑定 {nodes.length} 台，共 {MAX_DEVICE_QUOTA} 台
-          </Text>
-          <Heading level={2} size="metric">
-            {nodes.length === 0
-              ? '连接一台电脑，让数字员工执行本地任务'
-              : `${onlineNodes.length} 台在线 · ${nodes.length - onlineNodes.length} 台离线`}
-          </Heading>
-          <Text as="p" size="label" tone="muted">
-            {nodes.length === 0
-              ? '选择工作时间能保持开机、联网的电脑。'
-              : `在线设备共有 ${idleSlots} 个空闲浏览器槽位。每个槽位可运行一个独立浏览器环境。`}
-          </Text>
-          <div className="pt-1">
-            <Button
-              type="button"
-              variant="primary"
-              size="md"
-              onClick={() => setBindStep(atCapacity ? 'full' : 'code')}
-            >
+      <DesktopFleetHero
+        boundCount={nodes.length}
+        maxQuota={MAX_DEVICE_QUOTA}
+        onlineCount={onlineNodes.length}
+        idleSlots={idleSlots}
+        empty={empty}
+        actions={
+          empty ? null : (
+            <Button type="button" variant="primary" size="md" onClick={openBind}>
               <Plus className="h-4 w-4" aria-hidden="true" />
               {atCapacity ? '查看设备额度' : '连接电脑'}
             </Button>
+          )
+        }
+      />
+
+      {empty ? (
+        <>
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <Heading level={2} size="section">首次连接</Heading>
+            <Text size="label" tone="muted">网页与目标电脑配合完成</Text>
           </div>
-        </div>
-        <Surface tone="plain" radius="xl" border="hairline" padding="lg" className="hidden items-center justify-center sm:flex">
-          <Icon tone="brand"><Monitor className="h-10 w-10" strokeWidth={1.6} aria-hidden="true" /></Icon>
-        </Surface>
-      </Surface>
-
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <SegmentedControl
-          aria-label="按在线状态筛选设备"
-          value={filter}
-          onValueChange={(v) => setFilter(v as FilterTab)}
-          options={[
-            { value: 'all', label: `全部设备 ${nodes.length}` },
-            { value: 'online', label: `在线 ${onlineNodes.length}` },
-            { value: 'offline', label: `离线 ${nodes.length - onlineNodes.length}` },
-          ]}
-        />
-        <div className="w-40">
-          <SelectInput
-            aria-label="筛选门店"
-            value={storeFilter}
-            onValueChange={setStoreFilter}
-            options={storeOptions}
+          <DesktopFirstConnectWalk
+            steps={[
+              {
+                where: '在目标电脑',
+                title: '打开桌面执行端',
+                copy: '登录后选择「连接企业」。',
+                art: 'app',
+              },
+              {
+                where: '网页 → 电脑',
+                title: '获取并输入配对码',
+                copy: '在电脑端输入下方获取的配对码。',
+                art: 'pin',
+                action: (
+                  <Button type="button" variant="primary" size="sm" onClick={openBind}>
+                    获取配对码 →
+                  </Button>
+                ),
+              },
+              {
+                where: '回到本页',
+                title: '核对电脑名称',
+                copy: '确认是自己的电脑，再完成连接。',
+                art: 'verify',
+              },
+            ]}
           />
-        </div>
-      </div>
-
-      {filteredNodes.length === 0 ? (
-        <EmptyState
-          icon={<Monitor className="h-6 w-6" aria-hidden="true" />}
-          title="此筛选下暂无设备"
-          description="请切换状态或门店筛选条件。"
-          action={
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                setFilter('all');
-                setStoreFilter('ALL');
-              }}
-            >
-              清除筛选
-            </Button>
-          }
-        />
+        </>
       ) : (
-        <DataTable label="桌面执行端设备列表" columns={columns} rows={filteredNodes} getRowKey={(r) => r.id} />
+        <>
+          <div className="desktop-toolbar">
+            <SegmentedControl
+              aria-label="按在线状态筛选设备"
+              value={filter}
+              onValueChange={(v) => setFilter(v as FilterTab)}
+              options={[
+                { value: 'all', label: `全部设备 ${nodes.length}` },
+                { value: 'online', label: `在线 ${onlineNodes.length}` },
+                { value: 'offline', label: `离线 ${nodes.length - onlineNodes.length}` },
+              ]}
+            />
+            <div className="w-40">
+              <SelectInput
+                aria-label="筛选门店"
+                value={storeFilter}
+                onValueChange={setStoreFilter}
+                options={storeOptions}
+              />
+            </div>
+          </div>
+
+          <DesktopDeviceList
+            devices={filteredNodes}
+            onInspect={handleInspect}
+            emptyAction={
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setFilter('all');
+                  setStoreFilter('ALL');
+                }}
+              >
+                清除筛选
+              </Button>
+            }
+          />
+        </>
       )}
 
       <DesktopBindModal

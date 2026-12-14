@@ -1,24 +1,47 @@
 import {
-  HITL_APPROVAL_STATUS_LABELS,
-  HITL_LEVEL_LABELS,
+  type HitlApprovalStatus,
   type HitlApprovalViewDto,
   type LiquidActionSpec,
 } from '@lingshu/shared';
 import {
+  AgentMechaAvatar,
   Button,
   Drawer,
   HitlApprovalCard,
   HitlDiffView,
-  KeyValueList,
   LiquidActionProvider,
-  StatusBadge,
-  Surface,
-  Text,
   toast,
+  type HitlActionCopy,
 } from '@lingshu/ui';
-import { ArrowLeft, ArrowRight, ExternalLink } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { merchantAgentApi } from '../../api/agent-api';
+
+const DRAWER_COPY: Partial<HitlActionCopy> = {
+  edit: '微调',
+  reject: '驳回',
+  approve: '确认通过',
+  cancelEdit: '取消',
+  save: '复检并通过',
+  cancelReject: '取消',
+  confirmReject: '确认驳回',
+};
+
+const SETTLED_LABEL: Record<HitlApprovalStatus, string> = {
+  PENDING: '待审批',
+  APPROVED: '已通过',
+  APPROVED_WITH_EDITS: '已通过',
+  REJECTED: '已驳回',
+  EXPIRED: '已超时',
+  CANCELLED: '已取消',
+};
+
+function remainingLabel(expiresAtIso: string): string {
+  const diffMs = new Date(expiresAtIso).getTime() - Date.now();
+  if (diffMs <= 0) return '已超时';
+  const mins = Math.ceil(diffMs / 60_000);
+  if (mins < 60) return `剩 ${mins} 分钟`;
+  return `剩 ${Math.floor(mins / 60)} 小时`;
+}
 
 export interface ApprovalDetailDrawerProps {
   readonly approval: HitlApprovalViewDto | null;
@@ -30,7 +53,7 @@ export interface ApprovalDetailDrawerProps {
   readonly onDecided: (approvalId: string) => Promise<void>;
 }
 
-/** 审批中心 640px 详情抽屉：支持上一条/下一条连续清零、原位改稿合规复检、个人授权禁代批与结构化 Diff */
+/** 审批详情抽屉：原文、改稿、复检与驳回收在同一操作行，权限与状态机保持不变 */
 export function ApprovalDetailDrawer({
   approval,
   onClose,
@@ -54,10 +77,12 @@ export function ApprovalDetailDrawer({
     });
     toast.success(input.decision === 'REJECTED' ? '已驳回该审批单' : '审批已通过并自动恢复执行');
     await onDecided(input.approvalId);
-    return {
-      preferenceCreatedId: res.preferenceCreatedId ?? null,
-    };
+    return { preferenceCreatedId: res.preferenceCreatedId ?? null };
   }
+
+  const caption = approval
+    ? `${approval.actionLabel} · ${approval.status === 'PENDING' ? remainingLabel(approval.expiresAt) : SETTLED_LABEL[approval.status]}`
+    : '';
 
   return (
     <Drawer
@@ -65,68 +90,25 @@ export function ApprovalDetailDrawer({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={approval?.title ?? '审批详情'}
-      size="lg"
-      footer={
+      title="审批详情"
+      size="md"
+      headerActions={
         approval ? (
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Button type="button" variant="secondary" size="sm" disabled={!hasPrev} onClick={onPrev}>
-                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                上一条
-              </Button>
-              <Button type="button" variant="secondary" size="sm" disabled={!hasNext} onClick={onNext}>
-                下一条
-                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-              </Button>
-            </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => navigate(`/workbench?sessionId=${encodeURIComponent(approval.sessionId)}&approvalId=${encodeURIComponent(approval.id)}`)}
-            >
-              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-              前往原会话
-            </Button>
-          </div>
+          <>
+            <Button type="button" variant="secondary" size="sm" disabled={!hasPrev} onClick={onPrev}>上一条</Button>
+            <Button type="button" variant="secondary" size="sm" disabled={!hasNext} onClick={onNext}>下一条</Button>
+          </>
         ) : null
       }
     >
       {approval ? (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <StatusBadge
-              tone={
-                approval.status === 'PENDING'
-                  ? 'orange'
-                  : approval.status === 'REJECTED'
-                    ? 'red'
-                    : approval.status === 'APPROVED' || approval.status === 'APPROVED_WITH_EDITS'
-                      ? 'green'
-                      : 'gray'
-              }
-            >
-              {HITL_APPROVAL_STATUS_LABELS[approval.status]}
-            </StatusBadge>
-            <StatusBadge tone={approval.level === 'L3_STRONG_APPROVAL' ? 'orange' : 'blue'}>
-              {HITL_LEVEL_LABELS[approval.level]}
-            </StatusBadge>
-            {approval.authScope === 'USER_PERSONAL' ? <StatusBadge tone="orange">个人授权</StatusBadge> : null}
+        <div>
+          <p className="ops-detail-caption">{caption}</p>
+          <h2 className="ops-detail-title">{approval.title}</h2>
+          <div className="ops-who">
+            <AgentMechaAvatar roleCode={approval.agentCode} size="queue" animated={false} />
+            <span>{approval.agentName} · {approval.storeName ?? '全企业'} · {approval.requestedByName}发起</span>
           </div>
-
-          <Surface tone="subtle" radius="md" border="hairline" padding="sm">
-            <KeyValueList
-              columns={2}
-              items={[
-                { key: 'requester', label: '发起人', value: approval.requestedByName },
-                { key: 'agent', label: '执行数字员工', value: approval.agentName },
-                { key: 'action', label: '动作类型', value: approval.actionLabel },
-                { key: 'store', label: '所属门店', value: approval.storeName ?? '全企业' },
-              ]}
-            />
-          </Surface>
-
           {approval.status === 'PENDING' ? (
             <LiquidActionProvider
               surfaceId="sfc_approval_drawer"
@@ -139,6 +121,8 @@ export function ApprovalDetailDrawer({
             >
               <HitlApprovalCard
                 key={approval.id}
+                plain
+                actionCopy={DRAWER_COPY}
                 approvalId={approval.id}
                 level={approval.level}
                 title={approval.title}
@@ -150,17 +134,26 @@ export function ApprovalDetailDrawer({
               />
             </LiquidActionProvider>
           ) : (
-            <div className="space-y-3">
-              <Text>{approval.summary}</Text>
+            <div className="flex flex-col gap-3">
+              <p className="ops-copy">{approval.summary}</p>
               {approval.decidedByName ? (
-                <Text size="label" tone="muted">
-                  审批人：{approval.decidedByName}
-                  {approval.decisionReason ? ` · 意见：${approval.decisionReason}` : ''}
-                </Text>
+                <p className="ops-note">
+                  {approval.decidedByName}
+                  {approval.decisionReason ? ` · ${approval.decisionReason}` : ''}
+                </p>
               ) : null}
               <HitlDiffView diff={approval.editDiff} />
             </div>
           )}
+          <div className="mt-4">
+            <Button
+              type="button"
+              variant="link"
+              onClick={() => navigate(`/workbench?sessionId=${encodeURIComponent(approval.sessionId)}&approvalId=${encodeURIComponent(approval.id)}`)}
+            >
+              前往原会话
+            </Button>
+          </div>
         </div>
       ) : null}
     </Drawer>

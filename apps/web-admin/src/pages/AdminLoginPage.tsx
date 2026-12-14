@@ -25,6 +25,8 @@ export function AdminLoginPage() {
   const [passwordError, setPasswordError] = useState<string | undefined>();
   const [formError, setFormError] = useState<string | undefined>();
   const [accountLocked, setAccountLocked] = useState(false);
+  /** 服务端凭证失败时字段标红（banner 已有文案，不重复字段错误） */
+  const [fieldsInvalid, setFieldsInvalid] = useState(false);
   const [fieldSummary, setFieldSummary] = useState<readonly { id: string; message: string }[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const focusTarget = useRef<string | null>(null);
@@ -38,10 +40,21 @@ export function AdminLoginPage() {
 
   const redirectTo = resolveSafeRedirect(searchParams.get('redirect'));
   const sessionExpired = searchParams.get('reason') === 'expired';
+  const fieldsDisabled = submitting || accountLocked;
+
+  const clearFieldMarks = () => {
+    setMobileError(undefined);
+    setPasswordError(undefined);
+    setFieldsInvalid(false);
+    setFieldSummary([]);
+    if (accountLocked) setAccountLocked(false);
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (accountLocked) return;
     setFormError(undefined);
+    setFieldsInvalid(false);
 
     const mobileOk = MOBILE_RE.test(mobile.trim());
     const pwdOk = password.length > 0;
@@ -71,6 +84,9 @@ export function AdminLoginPage() {
         (err.status === 429 || err.code === 'AUTH_ACCOUNT_LOCKED' || err.code === 'AUTH_ACCOUNT_DISABLED')
       ) {
         setAccountLocked(true);
+        setFieldsInvalid(true);
+      } else {
+        setFieldsInvalid(true);
       }
       setFormError(err instanceof ApiHttpError ? err.message : '登录失败，请稍后重试');
     } finally {
@@ -81,7 +97,7 @@ export function AdminLoginPage() {
   return (
     <AuthLayout
       title="登录管理控制台"
-      subtitle="平台运营、计费治理与风控中心（独立 Host-Only 会话）"
+      subtitle="平台运营与计费治理"
       variant="admin"
     >
       <form onSubmit={handleSubmit} className="space-y-4" noValidate>
@@ -110,12 +126,13 @@ export function AdminLoginPage() {
               spellCheck={false}
               className="h-control-auth"
               autoComplete="tel"
-              disabled={submitting}
-              placeholder="请输入 11 位手机号"
+              disabled={fieldsDisabled}
+              aria-invalid={mobileError || fieldsInvalid ? true : undefined}
+              placeholder="请输入 11 位手机号…"
               value={mobile}
               onChange={(e) => {
                 setMobile(e.target.value);
-                if (mobileError) setMobileError(undefined);
+                clearFieldMarks();
               }}
             />
           )}
@@ -128,13 +145,13 @@ export function AdminLoginPage() {
               name="password"
               className="h-control-auth"
               autoComplete="current-password"
-              disabled={submitting || accountLocked}
-              placeholder="请输入管理员密码"
+              disabled={fieldsDisabled}
+              aria-invalid={passwordError || fieldsInvalid ? true : undefined}
+              placeholder="请输入管理员密码…"
               value={password}
               onChange={(e) => {
                 setPassword(e.target.value);
-                if (passwordError) setPasswordError(undefined);
-                if (accountLocked) setAccountLocked(false);
+                clearFieldMarks();
               }}
             />
           )}
@@ -158,11 +175,11 @@ export function AdminLoginPage() {
                   : '登录管理控制台'}
           </Button>
         </div>
-
-        <Text as="p" size="label" tone="subtle" className="pt-1 text-pretty">
-          仅授权平台运维与审计人员登录。如需重置密码，请联系超级管理员。
-        </Text>
       </form>
+
+      <Text as="p" size="label" tone="subtle" className="mt-4 text-pretty">
+        仅授权平台运维与审计人员登录。如需重置密码，请联系超级管理员。
+      </Text>
     </AuthLayout>
   );
 }

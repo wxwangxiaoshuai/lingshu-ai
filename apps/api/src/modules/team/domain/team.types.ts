@@ -1,7 +1,5 @@
-import type { ResolvedTenantQuota } from '@lingshu/billing';
 import type {
   MerchantSubRole,
-  PlanCode,
   StoreId,
   StoreStatus,
   TeamInviteId,
@@ -87,21 +85,12 @@ export interface TeamMemberDto {
   readonly createdAt: string;
 }
 
-export interface SubAccountQuotaSummaryDto {
-  readonly activeCount: number;
-  readonly maxSubAccounts: number;
-  readonly planCode: PlanCode;
-  readonly planName: string;
-}
-
 export interface TeamDataStorePort {
   listMembersWithQuota(
     tenantId: TenantId,
     filter: TeamMembersFilter,
   ): Promise<{
     items: readonly TeamMemberEntity[];
-    quota: ResolvedTenantQuota;
-    activeSubAccountCount: number;
     pendingJoinRequestCount: number;
   }>;
   createSubAccountAtomic(

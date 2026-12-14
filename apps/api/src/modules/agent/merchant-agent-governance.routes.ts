@@ -1,3 +1,4 @@
+import { optionalAssetIcon } from '@lingshu/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
@@ -55,6 +56,7 @@ const PutProgressiveTrustBodySchema = z.object({
 const CreateTenantSkillBodySchema = z.object({
   skillCode: z.string().trim().regex(/^[a-z][a-z0-9_-]{1,63}$/, 'skillCode 格式无效'),
   title: z.string().trim().min(1).max(100),
+  icon: optionalAssetIcon(),
   summary: z.string().trim().min(1).max(300),
   content: z.string().trim().min(1).max(10_000),
   requiredConnectors: z.array(z.string().trim().min(1).max(64)).max(20).optional(),
@@ -64,6 +66,7 @@ const CreateTenantSkillBodySchema = z.object({
 
 const UpdateTenantSkillBodySchema = z.object({
   title: z.string().trim().min(1).max(100).optional(),
+  icon: optionalAssetIcon(),
   summary: z.string().trim().min(1).max(300).optional(),
   content: z.string().trim().min(1).max(10_000).optional(),
   requiredConnectors: z.array(z.string().trim().min(1).max(64)).max(20).optional(),

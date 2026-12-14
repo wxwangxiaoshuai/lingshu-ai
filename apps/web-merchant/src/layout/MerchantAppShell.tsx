@@ -201,14 +201,14 @@ export function MerchantAppShell() {
   const brand = (
     <Link to="/workbench" aria-label="灵枢 AI 首页" className="flex items-center gap-2">
       <BrandMark size={26} title="" />
-      <Text size="section" weight="semibold" className="whitespace-nowrap">灵枢 AI</Text>
+      <Text size="section" weight="semibold" className="whitespace-nowrap max-sm:hidden">灵枢 AI</Text>
     </Link>
   );
 
   const isSettingsRoute = location.pathname.startsWith('/settings');
   const defaultWhereLabel = isSettingsRoute ? '企业设置' : '商家工作台';
   const topbarLeading = topbarSlot ?? (
-    <Text weight="semibold" className="whitespace-nowrap">{defaultWhereLabel}</Text>
+    <Text weight="semibold" className="whitespace-nowrap max-sm:hidden">{defaultWhereLabel}</Text>
   );
 
   const topbarTrailing = (
@@ -273,6 +273,8 @@ export function MerchantAppShell() {
           resolvedBanner ? (
             <TopBanner
               tone={resolvedBanner.tone}
+              appearance={resolvedBanner.kind === 'risk_frozen' || resolvedBanner.kind === 'frozen_readonly'
+                ? 'frozen' : 'default'}
               message={resolvedBanner.message}
               onDismiss={
                 resolvedBanner.dismissible ? () => setTrialBannerDismissed(true) : undefined

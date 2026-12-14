@@ -3,10 +3,14 @@ import { useNavigate } from 'react-router';
 import type { CreditBucketCategory, CreditBucketStatus, CreditLedgerEntryType, StoreId } from '@lingshu/shared';
 import { hasPermission } from '@lingshu/shared/permissions';
 import {
+  BillingChartHead,
+  BillingGraphs,
+  BillingLedgerBar,
+  BillingMoneyStrip,
   Button,
   Card,
   ChartTrend,
-  CreditBucketRatioBar,
+  CreditBucketMixRing,
   DataTable,
   DateRange,
   EmptyState,
@@ -17,7 +21,6 @@ import {
   SegmentedControl,
   SelectInput,
   StatusBadge,
-  Surface,
   Tabs,
   Tag,
   Text,
@@ -415,7 +418,7 @@ export function MerchantBillingPage() {
         <InlineCallout tone="warn">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span>
-              未来 7 天内将有 {summary.expiringWithin7DaysPoints.toLocaleString()} 点算力积分到期，系统会优先消耗临期额度。
+              未来 7 天有 {summary.expiringWithin7DaysPoints.toLocaleString()} 点到期，将优先消耗。
             </span>
             <Button
               type="button"
@@ -434,146 +437,73 @@ export function MerchantBillingPage() {
         </InlineCallout>
       ) : null}
 
-      {/* 双账本物理分区头（BR-02） */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <Card className="space-y-4 lg:col-span-8">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <Text as="h2" size="section" weight="semibold">算力积分账本</Text>
-              <StatusBadge tone={summary.status === 'FROZEN' ? 'red' : 'green'}>
-                {summary.status === 'FROZEN' ? '已冻结' : '正常'}
-              </StatusBadge>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button type="button" size="sm" variant="secondary" onClick={() => void navigate('/settings/orders')}>
-                查看历史订单
-              </Button>
-              {canManageBilling ? (
-                canBuyCreditPack ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="primary"
-                    onClick={() => setRequestedAction('credit-pack')}
-                  >
-                    购买加油包
-                  </Button>
-                ) : (
-                  <Tooltip content="开通正式方案后即可随时按需补充能量点加油包。">
-                    <span className="inline-flex">
-                      <Button type="button" size="sm" variant="primary" disabled>
-                        购买加油包
-                      </Button>
-                    </span>
-                  </Tooltip>
-                )
-              ) : null}
-            </div>
-          </div>
+      <BillingLedgerBar
+        title="算力积分账本"
+        actions={
+          <>
+            <Button type="button" size="sm" variant="secondary" onClick={() => void navigate('/settings/orders')}>
+              查看历史订单
+            </Button>
+            {canManageBilling ? (
+              canBuyCreditPack ? (
+                <Button type="button" size="sm" variant="primary" onClick={() => setRequestedAction('credit-pack')}>
+                  购买加油包
+                </Button>
+              ) : (
+                <Tooltip content="开通正式方案后即可随时按需补充能量点加油包。">
+                  <span className="inline-flex">
+                    <Button type="button" size="sm" variant="primary" disabled>
+                      购买加油包
+                    </Button>
+                  </span>
+                </Tooltip>
+              )
+            ) : null}
+          </>
+        }
+      />
 
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <Surface tone="selected" radius="md" padding="md" className="space-y-1">
-              <Text size="label" tone="muted">净可用积分</Text>
-              <Text
-                as="div"
-                size="heading"
-                weight="semibold"
-                mono
-                tone={summary.signedNetAvailablePoints < 0 ? 'danger' : 'default'}
-              >
-                {summary.signedNetAvailablePoints.toLocaleString()}
-              </Text>
-              <Text size="label" tone="subtle">可直接发起 AI 任务</Text>
-            </Surface>
+      <BillingMoneyStrip
+        netAvailable={summary.signedNetAvailablePoints}
+        totalRemaining={summary.availablePoints}
+        heldPoints={summary.heldPoints}
+        overdraftPoints={summary.overdraftPoints}
+        telecomAmount={`¥${telecomYuan}`}
+        telecomHint="外呼专用 · 明细接入中"
+      />
 
-            <Surface tone="subtle" radius="md" padding="md" className="space-y-1">
-              <Text size="label" tone="muted">桶内剩余总额</Text>
-              <Text as="div" size="heading" weight="semibold" mono>
-                {summary.availablePoints.toLocaleString()}
-              </Text>
-              <Text size="label" tone="subtle">活跃积分桶合计</Text>
-            </Surface>
-
-            <Surface tone="subtle" radius="md" padding="md" className="space-y-1">
-              <Text size="label" tone="muted">执行中暂扣</Text>
-              <Text as="div" size="heading" weight="semibold" mono>
-                {summary.heldPoints.toLocaleString()}
-              </Text>
-              <Text size="label" tone="subtle">任务完成后按实结算</Text>
-            </Surface>
-
-            <Surface tone="subtle" radius="md" padding="md" className="space-y-1">
-              <Text size="label" tone="muted">待补扣透支</Text>
-              <Text
-                as="div"
-                size="heading"
-                weight="semibold"
-                mono
-                tone={summary.overdraftPoints > 0 ? 'danger' : 'default'}
-              >
-                {summary.overdraftPoints.toLocaleString()}
-              </Text>
-              <Text size="label" tone="subtle">入账时优先自动抵扣</Text>
-            </Surface>
-          </div>
-        </Card>
-
-        <Card className="flex flex-col justify-between space-y-3 lg:col-span-4">
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <Text as="h2" size="section" weight="semibold">独立通讯余额</Text>
-              <Tag tone="gray">外呼专用</Tag>
-            </div>
-            <Text as="div" size="heading" weight="semibold" mono>
-              ¥{telecomYuan}
-            </Text>
-            <Text as="p" size="label" tone="muted">
-              用于 AI 外呼与语音触达，与算力积分独立核算。明细账单数据接入中。
-            </Text>
-          </div>
-        </Card>
-      </div>
-
-      {/* 趋势图与活跃桶构成 */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <Card className="space-y-3 lg:col-span-7">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <Text as="h3" size="body" weight="semibold">算力消耗与入账趋势</Text>
-            <SegmentedControl
-              aria-label="选择统计周期"
-              value={trendDays}
-              onValueChange={(v) => setTrendDays(v as '7' | '30')}
-              options={[
-                { value: '7', label: '近 7 天' },
-                { value: '30', label: '近 30 天' },
-              ]}
-            />
-          </div>
-          <ChartTrend
-            ariaLabel={`近 ${trendDays} 天算力消耗与入账趋势`}
-            data={(trend?.points ?? []) as unknown as readonly Record<string, unknown>[]}
-            xKey="date"
-            series={[
-              { key: 'consumedPoints', label: '每日消耗', colorIndex: 1 },
-              { key: 'grantedPoints', label: '每日入账', colorIndex: 2, dashed: true },
+      <BillingChartHead
+        title="积分趋势"
+        periodControl={
+          <SegmentedControl
+            aria-label="选择统计周期"
+            value={trendDays}
+            onValueChange={(v) => setTrendDays(v as '7' | '30')}
+            options={[
+              { value: '7', label: '近 7 天' },
+              { value: '30', label: '近 30 天' },
             ]}
-            emptyText={`近 ${trendDays} 天暂无算力积分变动`}
-            valueFormatter={(n) => `${n.toLocaleString()} 点`}
           />
-        </Card>
-
-        <Card className="space-y-3 lg:col-span-5">
-          <CreditBucketRatioBar
-            ariaLabel="活跃积分桶构成"
-            totalPoints={summary.availablePoints}
-            segments={bucketRatioSegments}
-            unitLabel="点"
-          />
-          <Text as="p" size="label" tone="subtle">
-            系统默认按优先级从高到低、临近到期优先的原则自动扣减。
-          </Text>
-        </Card>
-      </div>
+        }
+      />
+      <BillingGraphs>
+        <ChartTrend
+          ariaLabel={`近 ${trendDays} 天算力消耗与入账趋势`}
+          data={(trend?.points ?? []) as unknown as readonly Record<string, unknown>[]}
+          xKey="date"
+          series={[
+            { key: 'consumedPoints', label: '每日消耗', colorIndex: 1 },
+            { key: 'grantedPoints', label: '每日入账', colorIndex: 2, dashed: true },
+          ]}
+          emptyText={`近 ${trendDays} 天暂无算力积分变动`}
+          valueFormatter={(n) => `${n.toLocaleString()} 点`}
+        />
+        <CreditBucketMixRing
+          ariaLabel="活跃积分桶构成"
+          totalPoints={summary.availablePoints}
+          segments={bucketRatioSegments}
+        />
+      </BillingGraphs>
 
       {/* 积分构成 / 变动流水 */}
       <Card className="space-y-4">

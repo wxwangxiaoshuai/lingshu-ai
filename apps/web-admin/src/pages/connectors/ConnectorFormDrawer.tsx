@@ -1,3 +1,4 @@
+import { AssetIconPicker } from '@lingshu/ui';
 import type {
   ConnectorAuthScope,
   ConnectorAuthType,
@@ -22,6 +23,7 @@ import {
 import { useEffect, useState } from 'react';
 import { adminBillingApi } from '../../api/billing-api';
 import { adminCapabilityApi } from '../../api/capability-api';
+import { PlatformCredentialSection } from './PlatformCredentialSection';
 
 interface ConnectorFormDrawerProps {
   readonly open: boolean;
@@ -39,6 +41,8 @@ export function ConnectorFormDrawer({
 }: ConnectorFormDrawerProps) {
   const [slug, setSlug] = useState('');
   const [name, setName] = useState('');
+  const [icon, setIcon] = useState('plug');
+  const [iconBusy, setIconBusy] = useState(false);
   const [description, setDescription] = useState('');
   const [transportType, setTransportType] = useState<ConnectorTransportType>('MCP_STREAMABLE_HTTP');
   const [endpointUrl, setEndpointUrl] = useState('');
@@ -53,6 +57,8 @@ export function ConnectorFormDrawer({
 
   useEffect(() => {
     if (!open) return;
+    setIcon(editingConnector?.icon ?? 'plug');
+    setIconBusy(false);
     setErrorMsg(null);
     if (editingConnector) {
       setSlug(editingConnector.slug);
@@ -114,6 +120,7 @@ export function ConnectorFormDrawer({
       if (editingConnector) {
         await adminCapabilityApi.updateConnector(editingConnector.id, {
           name: name.trim(),
+          icon,
           description: description.trim(),
           endpointConfig,
           authScope,
@@ -125,6 +132,7 @@ export function ConnectorFormDrawer({
         await adminCapabilityApi.createConnector({
           slug: slug.trim(),
           name: name.trim(),
+          icon,
           description: description.trim(),
           transportType,
           endpointConfig,
@@ -155,13 +163,14 @@ export function ConnectorFormDrawer({
           onCancel={() => onOpenChange(false)}
           onSubmit={() => void handleSave()}
           submitLabel="保存配置"
-          loading={saving}
+          loading={saving || iconBusy}
         />
       }
     >
       <div className="space-y-4">
         {errorMsg ? <InlineCallout tone="error">{errorMsg}</InlineCallout> : null}
 
+        <AssetIconPicker value={icon} fallback="plug" onChange={setIcon} onBusy={setIconBusy} />
         <FormField id="admin-conn-name" label="连接器中文名">
           {(control) => (
             <TextInput
@@ -261,6 +270,15 @@ export function ConnectorFormDrawer({
             )}
           </FormField>
         </div>
+
+        {editingConnector &&
+        editingConnector.authScope === 'PLATFORM_SHARED' &&
+        editingConnector.authType !== 'NONE' ? (
+          <>
+            <Divider />
+            <PlatformCredentialSection connector={editingConnector} onChanged={onSaved} />
+          </>
+        ) : null}
 
         {editingConnector && toolsDraft.length > 0 ? (
           <>

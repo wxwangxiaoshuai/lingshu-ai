@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  A2UISurface, Button, Card, CashierBenefitStrip, CashierSuccessView, ComingSoonState, DismissibleNoticeBar,
+  A2UISurface, Button, Card, CashierBenefitStrip, CashierCheckoutLayout, CashierReceiptSummary, CashierSuccessView, ComingSoonState, DismissibleNoticeBar,
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, EmptyState,
   FeedbackArt, FormField, InlineCallout, LightTable, MetricCapsule, Notification, PageContainer, PageSkeleton,
   PasswordInput, PhoneInput, SelectInput, SmsCodeInput, StatusBadge, StepRail, Textarea, TopBanner, Text, toast,
@@ -25,6 +25,24 @@ export function FeedbackSection() {
         <TopBanner tone="warn" message="桌面执行端离线" action={<Button size="sm">恢复连接</Button>} />
         {notice ? <DismissibleNoticeBar badge="新功能" message="画布支持固定为工作区" actionLabel="查看" onAction={() => undefined} onDismiss={() => setNotice(false)} /> : null}
         <div><Button onClick={() => Notification({ title: '内容已生成', description: '3 条草稿等待确认', action: { label: '去查看', onClick: () => undefined } })}>弹出 Notification</Button></div>
+      </Specimen>
+      <Specimen label="CashierCheckoutLayout 双栏回执+扫码" className="grid gap-3">
+        <CashierCheckoutLayout
+          receipt={
+            <CashierReceiptSummary
+              planName="轻量获客组"
+              planBadge="续费 · 月付"
+              amountWhole="199"
+              amountFrac=".00"
+              lines={[
+                { label: '原价', value: '¥199.00' },
+                { label: '优惠抵扣', value: '¥0.00' },
+                { label: '应付金额', value: '¥199.00' },
+              ]}
+            />
+          }
+          scan={<Text size="label" tone="muted">扫码区示意</Text>}
+        />
       </Specimen>
       <Specimen label="CashierBenefitStrip / CashierSuccessView（收银台精装扩展）" className="grid gap-3">
         <CashierBenefitStrip summary="轻量获客组（首月特惠）· 支付后立得 15,000 能量点" savingsText="已省 ¥100.00" />

@@ -27,16 +27,16 @@
 |---|---|---|---|---|
 | **Page 01** | `[x]` | 身份入口 4 页 + 11 角色 Canvas 动态机甲引擎 | 商家端 + UI | `auth.html` · `auth-gallery.html` · `team-art.js` |
 | **Page 02** | `[x]` | 商家端壳层 + 通用反馈/空态/即将上线 | 商家端 + UI | `merchant-shell.css/js` · `feedback.css/js` |
-| **Page 03** | `[ ]` | AI 经营总管家工作台（首屏 + 对话流 + 11 类 A2UI） | 商家端 + UI | `workbench.html` · `chat.css/js` · `chat-blocks.js` |
-| **Page 04** | `[ ]` | 数字员工 · 技能库 · 连接器（含协作舞台与 OAuth） | 商家端 + UI | `digital-team.html` · `connector-detail.css/js` |
-| **Page 05** | `[ ]` | 知识库 4 Tab（书架 / 导入 / 分片 / 沙箱 / 洞察） | 商家端 | `knowledge.html` · `knowledge-gallery.html` |
-| **Page 06** | `[ ]` | 审批中心 + 直播与外呼 | 商家端 | `approvals.html` · `approvals-gallery.html` · `reach.html` |
-| **Page 07** | `[ ]` | 企业设置 · 门店与团队 + 企业认证 | 商家端 | `organization.html` · `organization-gallery.html` · `verification.html` · `verification-gallery.html` |
-| **Page 08** | `[ ]` | 企业设置 · 订阅与账本 + 订单/收银台 + 合规与词库 + 桌面端边界 | 商家端 | `billing.html` · `orders.html` · `compliance.html` · `desktop.html`（概念稿边界） |
-| **Page 09** | `[ ]` | 管理端登录 5 态 + 壳层 + 系统概览 | 管理端 + UI | `admin-login.html` · `admin.html` · `admin-gallery.html` |
-| **Page 10** | `[ ]` | 管理端模型网关 5 Tab | 管理端 | `gateway.html` · `gateway-gallery.html` · `gateway-pricing.js` · `gateway-events.js` |
-| **Page 11** | `[ ]` | 管理端商业与租户域（租户 / 企业认证 / 订阅计费 / 订单退款） | 管理端 | `admin.html#tenants,kyb,billing,orders` · `admin-ops.css/js` · `admin-ops-gallery.html` |
-| **Page 12** | `[ ]` | 管理端平台能力与治理域（知识库 / 连接器 / 队列 / 合规） | 管理端 | `admin.html#kb,connectors,jobs,compliance` · `admin-ops.css/js` · `admin-ops-gallery.html` |
+| **Page 03** | `[x]` | AI 经营总管家工作台（首屏 + 对话流 + 11 类 A2UI） | 商家端 + UI | `workbench.html` · `chat.css/js` · `chat-blocks.js` |
+| **Page 04** | `[x]` | 数字员工 · 技能库 · 连接器（含协作舞台与 OAuth） | 商家端 + UI | `digital-team.html` · `connector-detail.css/js` |
+| **Page 05** | `[x]` | 知识库 4 Tab（书架 / 导入 / 分片 / 沙箱 / 洞察） | 商家端 | `knowledge.html` · `knowledge-gallery.html` |
+| **Page 06** | `[x]` | 审批中心 + 直播与外呼 | 商家端 | `approvals.html` · `approvals-gallery.html` · `reach.html` |
+| **Page 07** | `[x]` | 企业设置 · 门店与团队 + 企业认证 | 商家端 | `organization.html` · `organization-gallery.html` · `verification.html` · `verification-gallery.html` |
+| **Page 08** | `[x]` | 企业设置 · 订阅与账本 + 订单/收银台 + 合规与词库 + 桌面执行端 | 商家端 | `billing.html` · `orders.html` · `compliance.html` · `desktop.html` |
+| **Page 09** | `[x]` | 管理端登录 5 态 + 壳层 + 系统概览 | 管理端 + UI | `admin-login.html` · `admin.html` · `admin-gallery.html` |
+| **Page 10** | `[x]` | 管理端模型网关 5 Tab | 管理端 | `gateway.html` · `gateway-gallery.html` · `gateway-pricing.js` · `gateway-events.js` |
+| **Page 11** | `[x]` | 管理端商业与租户域（租户 / 企业认证 / 订阅计费 / 订单退款） | 管理端 | `admin.html#tenants,kyb,billing,orders` · `admin-ops.css/js` · `admin-ops-gallery.html` |
+| **Page 12** | `[x]` | 管理端平台能力与治理域（知识库 / 连接器 / 队列 / 合规）+ 数字员工闭环 | 管理端 + 商家端 + API | `admin.html#kb,connectors,jobs,compliance` · `admin-ops.css/js` · `admin-ops-gallery.html` |
 
 ---
 
@@ -68,7 +68,10 @@
 
 ---
 
-### Page 03 · `[ ]` AI 经营总管家工作台（首屏 + 对话流 + 11 类 A2UI）
+### Page 03 · `[x]` AI 经营总管家工作台（首屏 + 对话流 + 11 类 A2UI）（已完成）
+
+> 2026-12-14 实施记录（待确认）。按原型默认输入优先模式保留单总管家，历史轨道按原型使用 206 / 184 / 171px。积分提醒位于阅读列，风控冻结仅保留全局原因与联系提示。真实测试租户已在 390 / 740 / 1280px 核查首屏与窄屏顶栏。冻结样张在画廊核查，流式、归档与全部 A2UI 状态尚未逐项做浏览器比对。
+
 - **原型真源**：`spec/prototype/workbench.html`、`spec/prototype/chat.css`、`spec/prototype/chat.js`、`spec/prototype/chat-blocks.js`、`spec/WORKBENCH_UI.md`
 - **目标源码**：
   - `packages/ui/src/ai/agent-conversation-canvas.tsx`、`workbench-primitives.tsx`、`a2ui-business-cards.tsx`、`hitl-approval-card.tsx`、`compliance-rewrite-card.tsx`、`connector-auth-card.tsx`、`step-rail.tsx`
@@ -82,7 +85,10 @@
 
 ---
 
-### Page 04 · `[ ]` 数字员工 · 技能库 · 连接器（含协作舞台与 OAuth）
+### Page 04 · `[x]` 数字员工 · 技能库 · 连接器（含协作舞台与 OAuth）（已完成）
+
+> 2026-12-14 实施记录（待确认）。按用户确认扩展两种视图与跨端图标保存。默认紧凑卡片，技能与连接器各自记住本页所选视图。共用 16 个场景图标与自定义图片，知识库后续复用。管理端数字员工创建 v1 草稿，沿用发布与可见性规则。真实租户已在三档宽度核查三个页签与双视图，完成商家技能上传、保存、刷新回显。画廊核查协作四步、暂停与 Esc。真实 OAuth 回调和其余资产上传尚未逐项做浏览器比对。
+
 - **原型真源**：`spec/prototype/digital-team.html`、`spec/prototype/connector-detail.css`、`spec/prototype/connector-detail.js`、`spec/DIGITAL_TEAM_UI.md`
 - **目标源码**：
   - `packages/ui/src/ai/agent-collab-stage.tsx`、`agent-mecha-avatar.tsx`
@@ -96,7 +102,7 @@
 
 ---
 
-### Page 05 · `[ ]` 知识库 4 Tab（书架 / 导入 / 分片 / 沙箱 / 洞察）
+### Page 05 · `[x]` 知识库 4 Tab（书架 / 导入 / 分片 / 沙箱 / 洞察）（已完成）
 - **原型真源**：`spec/prototype/knowledge.html`、`spec/prototype/knowledge-gallery.html`、`spec/KNOWLEDGE_UI.md`
 - **目标源码**：
   - `apps/web-merchant/src/pages/knowledge/MerchantKnowledgePage.tsx`、`components/MerchantKbLibrary.tsx`、`KbDocsPanel.tsx`、`KbQaPanel.tsx`、`KbChunksDrawer.tsx`、`KbSandboxTab.tsx`、`KbAnalyticsTab.tsx`
@@ -109,7 +115,7 @@
 
 ---
 
-### Page 06 · `[ ]` 审批中心 + 直播与外呼
+### Page 06 · `[x]` 审批中心 + 直播与外呼（已完成）
 - **原型真源**：`spec/prototype/approvals.html`、`spec/prototype/approvals-gallery.html`、`spec/prototype/reach.html`
 - **目标源码**：
   - `apps/web-merchant/src/pages/approvals/ApprovalsPage.tsx`、`ApprovalsTableSection.tsx`、`ApprovalDetailDrawer.tsx`
@@ -122,7 +128,7 @@
 
 ---
 
-### Page 07 · `[ ]` 企业设置 · 门店与团队 + 企业认证
+### Page 07 · `[x]` 企业设置 · 门店与团队 + 企业认证
 - **原型真源**：`spec/prototype/organization.html`、`spec/prototype/organization-gallery.html`、`spec/prototype/verification.html`、`spec/prototype/verification-gallery.html`
 - **目标源码**：
   - `apps/web-merchant/src/pages/SettingsLayout.tsx`、`StoresSettingsPage.tsx`、`TeamSettingsPage.tsx`
@@ -133,39 +139,55 @@
   3. 企业认证：步骤进度条清晰、驳回原因顶部突出展示、营业执照/法人证照预览与核身引导对齐 `verification.html`。
 - **实机验收**：`/settings/stores`、`/settings/team`、`/settings/kyb`（含草稿/审核中/驳回/已通过态）。
 
+> 2026-12-14 已确认完成。设置子导航与 `h1 + small` 单行标题已对齐壳层胶囊；门店与团队改为目录行，单店隐藏所属门店列，冻结态操作收成「—」；已移除子账号人数配额。企业认证对齐 `verification.html`：认证横幅 / 三步轨 / 档案键值行 / 流水按核验方式列表；认证完成后与切流水 Tab 会静默刷新，避免空列表。组件测试覆盖草稿、审核中、驳回、已通过与流水刷新。
+
 ---
 
-### Page 08 · `[ ]` 企业设置 · 订阅与账本 + 订单/收银台 + 合规与词库 + 桌面端边界
-- **原型真源**：`spec/prototype/billing.html`、`billing-gallery.html`、`orders.html`、`orders-gallery.html`、`compliance.html`、`compliance-gallery.html`、`feedback.js`（`cashierPage`）
+### Page 08 · `[x]` 企业设置 · 订阅与账本 + 订单/收银台 + 合规与词库 + 桌面执行端
+
+> 2026-12-14 实施记录（待确认）。下沉 `billing-stage` / `cashier-checkout` / `compliance-stage` / `desktop-stage` 至 `@lingshu/ui`（全局 token + 画廊登记）。订阅页英雄区机甲小队 + 净可用积分焦点行 + 环形占比；选购/加油包 `Modal appearance="shop"`。订单列表改为原型 `.record` 栅格（`OrderRecordList` + 圆点状态，去 DataTable 卡片壳）+ 详情居中 `Modal`（`OrderBillHeader`/`OrderKvRow`，非抽屉）；收银台双栏回执+扫码，`Modal appearance="checkout"`。升级补差 / 续费套餐对齐 `billing.html` shopWindow（`BillingOfferCard` 双卡 + 周期 Segmented + 底部应付栏）。合规白名单引导 + 双握柄触达时段轨。桌面执行端按用户拍板覆盖原 BR-05 ComingSoon，1:1 复刻 `desktop.html`。已跑 `@lingshu/ui` / merchant 相关单测与 `pnpm check:constraints`；真实租户实机核查 billing / orders / compliance / desktop。
+
+- **原型真源**：`spec/prototype/billing.html`、`billing-gallery.html`、`orders.html`、`orders-gallery.html`、`compliance.html`、`compliance-gallery.html`、`desktop.html`、`desktop-gallery.html`、`feedback.js`（`cashierPage`）
 - **目标源码**：
+  - `packages/ui/src/billing-stage.{tsx,css}`、`cashier-checkout.tsx`、`cashier-stage.css`、`compliance-stage.{tsx,css}`、`desktop-stage.{tsx,css}`
   - `apps/web-merchant/src/pages/billing/*`、`apps/web-merchant/src/pages/orders/*`、`apps/web-merchant/src/pages/compliance/*`
-  - `apps/web-merchant/src/pages/SettingsDesktopPage.tsx`（确认冻结边界：保留概念原型或切回 `ComingSoonState` 需按最新决策核实）
+  - `apps/web-merchant/src/pages/SettingsDesktopPage.tsx`、`SettingsDesktopDialogs.tsx`
 - **1:1 对齐核查点**：
-  1. 订阅与账本：首屏突出「净可用积分」核心指标 + `CreditBucketRatioBar` 多桶占比条，升级/续费/加油包弹窗层次清晰；
-  2. 订单与账单 + 独立收银台：金额等宽右对齐、退款明细清晰、单渠道隐藏切换器、零元单免选渠道；
-  3. 合规与词库：词库管理、触达策略与实时检测高亮对照对齐 `compliance.html`。
+  1. 订阅与账本：首屏突出「净可用积分」核心指标 + `CreditBucketMixRing` 多桶环形占比，升级/续费/加油包居中选购窗层次清晰；
+  2. 订单与账单 + 独立收银台：金额等宽右对齐、退款明细清晰、单渠道隐藏切换器、零元单免选渠道、双栏 checkout；
+  3. 合规与词库：词库管理、触达双握柄时段轨与实时检测对齐 `compliance.html`；
+  4. 桌面执行端：舰队英雄区 + 网络节点装饰、设备筛选与槽位条、连接/确认/额度弹窗、槽位与离线排查抽屉对齐 `desktop.html`。
 - **实机验收**：`/settings/billing`、`/settings/orders`、独立收银台、`/settings/compliance`、`/settings/desktop`。
 
 ---
 
-### Page 09 · `[ ]` 管理端登录 5 态 + 壳层 + 系统概览
+### Page 09 · `[x]` 管理端登录 5 态 + 壳层 + 系统概览（已完成）
+
+> 2026-12-14 实施记录（待确认）。登录卡圆角 22px + 轻光斑底；`?reason=expired` / 空表校验 / 锁定禁用已对齐。概览 API 未接入 KPI 回 `null` 前端显示 `—`（仅保留真实活跃租户数）；`admin-overview-stage.css` 复刻待办+四联 KPI 单面板。壳层 `⌘K`、账号菜单脱敏手机号、未上线路由 `ComingSoonState variant=admin` 已实机核对。
+
 - **原型真源**：`spec/prototype/admin-login.html`、`spec/prototype/admin.html`、`spec/prototype/admin-gallery.html`
 - **目标源码**：
+  - `packages/ui/src/auth/auth-scene.css`、`packages/ui/src/admin-overview-stage.css`
   - `apps/web-admin/src/pages/AdminLoginPage.tsx`
   - `apps/web-admin/src/layout/AdminAppShell.tsx`、`AdminUserMenu.tsx`
   - `apps/web-admin/src/pages/OverviewPage.tsx`
+  - `apps/api/src/modules/platform-overview/admin-overview.routes.ts`
 - **1:1 对齐核查点**：
   1. 登录页：居中 420px 半透明白卡 + 轻光斑背景，无多余锁图标，5 态完整（正常 / 提交中 / 校验失败 / 401 回跳 / 锁定禁用）；
-  2. 壳层：清爽低装饰控制台底板、`Ctrl K` 全局搜索、管理员账号菜单、10 个未上线路由统一管理端风格 `ComingSoonState`（无网格与紫色/AI 渐变）；
+  2. 壳层：清爽低装饰控制台底板、`Ctrl K` 全局搜索、管理员账号菜单、未上线路由统一管理端风格 `ComingSoonState`（无网格与紫色/AI 渐变）；
   3. 系统概览：合并待办+4 联 KPI 单面板，未接入指标显示 `—`（严禁假数据或大块空洞占位卡），下方展示「最新入驻商家」可读名称表。
 - **实机验收**：管理端 `/login`（含 `?reason=expired`）、`/overview`、侧栏折叠与 `Ctrl K`。
 
 ---
 
-### Page 10 · `[ ]` 管理端模型网关 5 Tab
+### Page 10 · `[x]` 管理端模型网关 5 Tab（已完成）
+
+> 2026-12-14 实施记录（待确认）。零调用 KPI 展示 `—` + 空态 CTA；趋势/分布双栏顺序对齐原型；「管理模型」精简列 + 搜索/计价筛选 +「在全部模型表查看」；发现抽屉 `01→02` 挂载步骤轨 + 配价双列；路由策略单列轨道行（极速/旗舰）；异步表「倍率/轮询」合并、在途显示「预扣」。`gateway-stage.css` 已下沉 `@lingshu/ui`。
+
 - **原型真源**：`spec/prototype/gateway.html`、`spec/prototype/gateway-gallery.html`、`spec/prototype/gateway-pricing.js`、`spec/prototype/gateway-events.js`
 - **目标源码**：
-  - `apps/web-admin/src/pages/llm-gateway/*`（`OverviewTab.tsx`、`ProvidersAndModelsTab.tsx`、`RoutingProfilesTab.tsx`、`ModelPlaygroundDrawer.tsx`、`InvocationsTab.tsx`、`AsyncJobsTab.tsx`、`gateway-formatters.ts`）
+  - `packages/ui/src/ai/gateway-stage.css`
+  - `apps/web-admin/src/pages/llm-gateway/*`（`OverviewTab.tsx`、`ProvidersAndModelsTab.tsx`、`ModelDiscoveryDrawer.tsx`、`BatchQuickPricingPanel.tsx`、`RoutingProfilesTab.tsx`、`ModelPlaygroundDrawer.tsx`、`InvocationsTab.tsx`、`AsyncJobsTab.tsx`、`gateway-formatters.ts`）
 - **1:1 对齐核查点**：
   1. 运行大盘：零调用时成功率/故障切换率/P95 延迟统一展示 `—`，杜绝虚假 `100.00%`；
   2. 厂商与模型：厂商卡「管理模型」弹窗、模型发现/挂载与批量配价弹窗对齐 `gateway-pricing.js`；
@@ -174,13 +196,17 @@
 
 ---
 
-### Page 11 · `[ ]` 管理端商业与租户域（租户 / 企业认证 / 订阅计费 / 订单退款）
+### Page 11 · `[x]` 管理端商业与租户域（租户 / 企业认证 / 订阅计费 / 订单退款）
+
+> 2026-12-14 实施记录（待确认）。`DataTable` 新增语义 `getRowTone`（warning/danger）供 KYB 待复审/驳回与订单异常行高亮；租户页顶栏「手动账务校准」+ 积分 Tab「校准余额」并排；计量列表新增「峰谷时段」列，版本 Diff 抽取谷时折扣；订单「异常类型」列 + 快照改 `KeyValueList` 展平嵌套对象。已过 `pnpm check:constraints` 与相关单测；浏览器核查 `/tenants` `/kyb` `/billing` 峰谷列 `/orders`。
+
 - **原型真源**：`spec/prototype/admin.html`（`#tenants`、`#kyb`、`#billing`、`#orders`）、`spec/prototype/admin-ops.css`、`spec/prototype/admin-ops.js`、`spec/prototype/admin-ops-gallery.html`
 - **目标源码**：
   - `apps/web-admin/src/pages/TenantsPage.tsx`、`pages/tenants/*`、`pages/credits/*`
   - `apps/web-admin/src/pages/kyb/*`
   - `apps/web-admin/src/pages/billing/*`
   - `apps/web-admin/src/pages/orders/*`
+  - `packages/ui/src/data-table.tsx`
 - **1:1 对齐核查点**：
   1. 租户管理：详情内嵌 `CreditBucketRatioBar` 双账本占比条 + 手动账务校准入口，主行可读名称（禁裸 ID），操作列 `sticky: 'right'`；
   2. 企业认证：列表异常高亮；详情页 `SplitCompareLayout` 证照原件与申报资料左右对照（窄屏上下）；
@@ -190,7 +216,10 @@
 
 ---
 
-### Page 12 · `[ ]` 管理端平台能力与治理域（知识库 / 连接器 / 队列 / 合规）
+### Page 12 · `[x]` 管理端平台能力与治理域（知识库 / 连接器 / 队列 / 合规）+ 数字员工与套餐绑定闭环（已完成）
+
+> 2026-12-14 已确认结项。统一 `@lingshu/ui` `AgentAvatar` 与 `AgentMechaIconPicker`（11 套 3D 机甲底模 `mecha:<role>` + 自定义上传）；修复商家端连接器 `PLATFORM_SHARED`/无权角色/停用态无权按钮与官方连接器禁同步防 403 跳转；管理端 `/connectors` 补齐平台托管凭证/OAuth 授权/吊销、恢复上线与删除，视觉去橙红整行底色与红框降噪；`/agent-templates` 升级为独立一级菜单「数字员工」补齐档案、版本/发布/回滚、灰度、技能白名单/自动发现切换；连接器、平台技能与数字员工全部落地服务端 SQL 真分页；「订阅与计费」套餐 SKU 接入数字员工三态绑定（不开放/按次雇佣/套餐内置）并同步动态化租户定制覆写；队列任务首列升级为可读中文任务类型。已通过 `pnpm check:constraints`、双端 `typecheck`、全量单测与真机 PG + Redis 集成验收。
+
 - **原型真源**：`spec/prototype/admin.html`（`#kb`、`#connectors`、`#jobs`、`#compliance`）、`spec/prototype/admin-ops.css`、`spec/prototype/admin-ops.js`、`spec/prototype/admin-ops-gallery.html`
 - **目标源码**：
   - `apps/web-admin/src/pages/kb/*`

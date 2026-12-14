@@ -151,7 +151,8 @@ export function createPgTeamInviteStore(
     async approveJoinRequestAtomic(tenantId, input) {
       try {
         return await withTenantTransaction(db, tenantId, async (tx) => {
-          const { tenantName, quota } = await deps.tenantQuery.getTenantQuotaForUpdate(tenantId, tx);
+          // 串行化审批建号；子账号人数不再做套餐硬上限校验
+          const { tenantName } = await deps.tenantQuery.getTenantQuotaForUpdate(tenantId, tx);
           const reqRow = await teamInviteRepository.findJoinRequestByIdForUpdate(tx, tenantId, input.requestId);
           if (!reqRow) throw AppError.notFound('加入申请不存在');
           if (reqRow.status !== 'PENDING') {
@@ -163,17 +164,6 @@ export function createPgTeamInviteStore(
           const st = await deps.storeQuery.findStoreBasic(tenantId, finalStoreId, tx);
           if (!st || st.status !== 'ACTIVE') {
             throw AppError.validation({ storeId: ['目标门店已暂停使用，请先选择其他营业中门店后再通过'] });
-          }
-
-          const activeSubCount = await userRepository.countActiveSubAccounts(tx, tenantId);
-          if (activeSubCount >= quota.maxSubAccounts) {
-            throw AppError.quotaExceeded({
-              resource: 'sub_accounts',
-              current: activeSubCount,
-              limit: quota.maxSubAccounts,
-              planCode: quota.planCode,
-              message: '已达系统防滥用上限，如需扩容请联系客服',
-            });
           }
 
           const createdUser = await userRepository.createSubAccount(tx, {

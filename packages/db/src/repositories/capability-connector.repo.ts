@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, isNull, or, sql } from 'drizzle-orm';
 import {
   PLATFORM_TENANT_ID,
   type ConnectorAuthScope,
@@ -349,5 +349,46 @@ export const capabilityConnectorRepository = {
       .from(connectors)
       .where(and(...conds))
       .orderBy(asc(connectors.id));
+  },
+
+  /** 平台管理端分页查询官方连接器（支持状态筛选与名称/标识模糊搜索） */
+  async listPlatformConnectorsPagedPlatform(
+    tx: PlatformTx,
+    filter: {
+      readonly status?: ConnectorStatus;
+      readonly keyword?: string;
+      readonly page: number;
+      readonly pageSize: number;
+    },
+  ): Promise<{ readonly items: ConnectorRow[]; readonly total: number }> {
+    const conds = [
+      eq(connectors.tenantId, PLATFORM_TENANT_ID),
+      eq(connectors.ownerScope, 'PLATFORM'),
+      isNull(connectors.deletedAt),
+    ];
+    if (filter.status) conds.push(eq(connectors.status, filter.status));
+    const kw = filter.keyword?.trim();
+    if (kw) {
+      const pattern = `%${kw}%`;
+      conds.push(
+        or(
+          ilike(connectors.name, pattern),
+          ilike(connectors.slug, pattern),
+          ilike(connectors.id, pattern),
+        )!,
+      );
+    }
+    const whereClause = and(...conds);
+    const [countRows, items] = await Promise.all([
+      tx.select({ cnt: sql<number>`COUNT(*)::int` }).from(connectors).where(whereClause),
+      tx
+        .select()
+        .from(connectors)
+        .where(whereClause)
+        .orderBy(desc(connectors.createdAt), asc(connectors.id))
+        .limit(filter.pageSize)
+        .offset((filter.page - 1) * filter.pageSize),
+    ]);
+    return { items, total: countRows[0]?.cnt ?? 0 };
   },
 };

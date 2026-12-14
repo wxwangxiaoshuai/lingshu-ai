@@ -197,6 +197,7 @@ export const agentPresetVersions = pgTable('agent_preset_versions', {
 export const agentSkills = pgTable('agent_skills', {
   id: text('id').primaryKey(),
   tenantId: text('tenant_id').notNull(),
+  icon: text('icon'),
   skillCode: text('skill_code').notNull(),
   scope: text('scope').$type<AgentSkillScope>().notNull(),
   industryCode: text('industry_code'),

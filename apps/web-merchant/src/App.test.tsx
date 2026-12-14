@@ -345,8 +345,8 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     }), { status: 200, headers: { 'content-type': 'application/json' } }));
 
     renderMerchantApp('/reach', { tenant: unverifiedTenant });
-    expect((await screen.findAllByText('已就绪')).length).toBe(2);
-    const readyButtons = screen.getAllByRole('button', { name: '已完成企业认证' });
+    expect(await screen.findByText('企业已认证')).toBeTruthy();
+    const readyButtons = screen.getAllByRole('button', { name: '已就绪' });
     expect(readyButtons).toHaveLength(2);
     expect(readyButtons.every((btn) => (btn as HTMLButtonElement).disabled)).toBe(true);
     expect(screen.queryByRole('button', { name: '开通 AI 外呼' })).toBeNull();

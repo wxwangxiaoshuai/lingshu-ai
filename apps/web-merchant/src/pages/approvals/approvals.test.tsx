@@ -142,8 +142,7 @@ describe('ApprovalsPage 角色分流与可读名称投影', () => {
     const approveBtns = await screen.findAllByRole('button', { name: '立即审批' });
     fireEvent.click(approveBtns[0]!);
 
-    // 第 1 条展示「确认执行」，点击批准后应自动切入第 2 条，且第 2 条仍可点击「确认执行」
-    const confirm1 = await screen.findByRole('button', { name: '确认执行' });
+    const confirm1 = await screen.findByRole('button', { name: '确认通过' });
     fireEvent.click(confirm1);
 
     await waitFor(() => {
@@ -151,15 +150,53 @@ describe('ApprovalsPage 角色分流与可读名称投影', () => {
       expect(decideSpy.mock.calls[0]?.[0]).toBe('hitl_01');
     });
 
-    // 自动切换至第 2 条待审单后，「确认执行」按钮必须依然可用且提交 hitl_02
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: '确认执行' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: '确认通过' })).toBeTruthy();
     });
-    fireEvent.click(screen.getByRole('button', { name: '确认执行' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认通过' }));
 
     await waitFor(() => {
       expect(decideSpy).toHaveBeenCalledTimes(2);
       expect(decideSpy.mock.calls[1]?.[0]).toBe('hitl_02');
     });
+  });
+
+  it('自动授权规则加载失败后可以重新加载', async () => {
+    vi.spyOn(merchantAgentApi, 'listApprovals').mockResolvedValue({
+      items: [],
+      total: 0,
+      page: 1,
+      pageSize: 20,
+    });
+    const trust = vi.spyOn(merchantAgentApi, 'listProgressiveTrust')
+      .mockRejectedValueOnce(new Error('网络中断'))
+      .mockResolvedValueOnce({ items: [] });
+
+    render(
+      <MemoryRouter>
+        <MerchantSessionProvider
+          initialOverride={{
+            user: { id: 'usr_owner' as UserId, name: '王总', role: 'tenant_owner' },
+            stores: [{ id: 'st_01' as StoreId, name: '静安旗舰店' }],
+            pendingApprovalCount: 0,
+          }}
+        >
+          <ApprovalsPage />
+        </MerchantSessionProvider>
+      </MemoryRouter>,
+    );
+
+    fireEvent.mouseDown(screen.getByRole('tab', { name: '自动授权规则' }), { button: 0 });
+    const retry = await screen.findByRole('button', { name: '重新加载' });
+    expect(screen.getByRole('status').textContent).toBe('网络中断');
+    fireEvent.click(retry);
+
+    await waitFor(() => {
+      expect(trust).toHaveBeenCalledTimes(2);
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toBe('暂无自动授权记录');
+    });
+    expect(screen.queryByRole('button', { name: '重新加载' })).toBeNull();
   });
 });

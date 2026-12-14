@@ -219,7 +219,7 @@ export function BatchQuickPricingPanel({
         ) : null}
       </div>
 
-      <div className="space-y-3">
+      <div className="gw-quick-list">
         {rows.map((row) => {
           const manifest = MODEL_TYPE_MANIFEST[row.model.modelType];
           const allowedModes = resolveAllowedMeterModes(row.model.modelType, row.model.protocol);
