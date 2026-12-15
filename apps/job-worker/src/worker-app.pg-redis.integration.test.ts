@@ -226,7 +226,7 @@ describe('apps/job-worker 真 PG+Redis 端到端集成测试', () => {
       expect(detail?.state).toBe('completed');
       expect(detail?.returnvalue).toBeTruthy();
     }
-  });
+  }, 20_000);
 
   it('P0-1 回归：过期未付但微信侧已付的加油包订单经 order.timeout-sweep 自动补单履约成功', async () => {
     const mobile = `137${String(Date.now()).slice(-8)}`;

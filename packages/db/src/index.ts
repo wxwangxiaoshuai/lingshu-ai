@@ -28,6 +28,7 @@ export * from './repositories/subscription.repository.js';
 export * from './repositories/compliance.repository.js';
 export * from './repositories/compliance-evolution.repository.js';
 export * from './repositories/model-runtime.repository.js';
+export * from './repositories/model-runtime-analytics.repository.js';
 export * from './repositories/model-async-job.repository.js';
 export * from './repositories/kb.repository.js';
 export * from './repositories/kb-document.repository.js';

@@ -107,6 +107,19 @@ export const RedisKeys = {
   modelRuntimeCircuitBreaker(modelKey: string): string {
     return RedisKeys.system('model_runtime', `cb:${modelKey}`);
   },
+  /** 955 会话粘滞绑定键（ls:{tenantId}:model_sticky:{profileKey}:{tier}:{affinityKey}） */
+  modelRuntimeSticky(
+    tenantId: TenantId,
+    profileKey: string,
+    tier: 'fixed' | 'fast' | 'pro',
+    affinityKey: string,
+  ): string {
+    return RedisKeys.tenant(tenantId, 'model_sticky', `${profileKey}:${tier}:${affinityKey}`);
+  },
+  /** 955 上游模型漂移巡检分布式防重锁（ls:sys:model_runtime:drift_sweep_lock） */
+  modelRuntimeDriftSweepLock(): string {
+    return RedisKeys.system('model_runtime', 'drift_sweep_lock');
+  },
   /** 租户分钟请求数限流计数（ls:{tenantId}:model_runtime:rpm:{pool}:{yyyyMMddHHmm}） */
   modelRuntimeRpm(tenantId: TenantId, pool: string, minuteKey: string): string {
     return RedisKeys.tenant(tenantId, 'model_runtime', `rpm:${pool}:${minuteKey}`);

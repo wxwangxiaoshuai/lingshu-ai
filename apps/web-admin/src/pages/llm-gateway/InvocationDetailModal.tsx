@@ -1,7 +1,7 @@
 import {useEffect, useState} from 'react';
 import {JEV_ENGINE_TIER_LABELS, MODEL_BILLING_MODE_LABELS, MODEL_PROTOCOL_LABELS, PARENT_BIZ_KEY_LABELS, } from '@lingshu/shared/model-runtime';
 import {microsToYuanString} from '@lingshu/shared/money';
-import {Divider, Modal, InlineCallout, Button, Skeleton, StatusBadge, StepRail, Surface, Tag, Text, } from '@lingshu/ui';
+import {Divider, Modal, InlineCallout, Button, Skeleton, StatusBadge, StepRail, Surface, Tag, Text, toast } from '@lingshu/ui';
 import {adminModelGatewayApi, type AdminInvocationDetailDto, } from '../../api/model-gateway-api';
 
 export interface InvocationDetailModalProps {
@@ -100,6 +100,22 @@ export function InvocationDetailModal({
                   {detail.resolvedTier === 'pro' ? '旗舰强推理档' : '极速省钱档'}
                 </Tag>
               ) : null}
+              {detail.trafficLane === 'canary' ? (
+                <Tag tone={detail.canaryFallback ? 'orange' : 'blue'}>
+                  {detail.canaryFallback ? '灰度回退主链' : '灰度泳道'}
+                </Tag>
+              ) : detail.stickyHit === true ? (
+                <Tag tone="turquoise">会话粘滞命中</Tag>
+              ) : null}
+              {detail.tierDecisionSource === 'custom_router' ? (
+                <Tag tone="blue">
+                  JEV 语义分流{detail.tierDecisionLatencyMs ? ` (${detail.tierDecisionLatencyMs}ms)` : ''}
+                </Tag>
+              ) : detail.tierDecisionSource === 'custom_router_fallback' ? (
+                <Tag tone="orange">
+                  JEV 降级回极速{detail.tierDecisionLatencyMs ? ` (${detail.tierDecisionLatencyMs}ms)` : ''}
+                </Tag>
+              ) : null}
               {detail.jevCalibrated !== null ? (
                 <Tag tone={detail.jevCalibrated ? 'green' : 'orange'}>
                   {detail.jevCalibrated ? '概率已校准' : '降级自评（未校准）'}
@@ -125,6 +141,52 @@ export function InvocationDetailModal({
                 归属业务单：{detail.parentBizKey ? (PARENT_BIZ_KEY_LABELS[detail.parentBizKey] ?? detail.parentBizKey) : '知识库入库'}（由父任务聚合单笔结算，本次仅核算真实采购成本）
               </InlineCallout>
             ) : null}
+
+            {/* 955 FR-08：链路追踪标识与一键复制 */}
+            <Surface tone="subtle" padding="sm" radius="md" className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="text"
+                size="sm"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(detail.traceId);
+                  toast.success('已复制链路 ID');
+                }}
+              >
+                复制 traceId
+              </Button>
+              {detail.agentTraceJson?.sessionId ? (
+                <Button
+                  type="button"
+                  variant="text"
+                  size="sm"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(detail.agentTraceJson!.sessionId);
+                    toast.success('已复制会话 ID');
+                  }}
+                >
+                  复制 sessionId ({detail.agentTraceJson.sessionId.slice(0, 12)}…)
+                </Button>
+              ) : null}
+              {detail.agentTraceJson?.turnId ? (
+                <Button
+                  type="button"
+                  variant="text"
+                  size="sm"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(detail.agentTraceJson!.turnId!);
+                    toast.success('已复制轮次 ID');
+                  }}
+                >
+                  复制 turnId ({detail.agentTraceJson.turnId.slice(0, 12)}…)
+                </Button>
+              ) : null}
+              {detail.agentTraceJson?.stepSeq !== undefined ? (
+                <Text size="label" tone="muted" mono>
+                  stepSeq #{detail.agentTraceJson.stepSeq}
+                </Text>
+              ) : null}
+            </Surface>
 
             {detail.asyncJobId || (detail.billingMultiplierBps && detail.billingMultiplierBps !== 10_000) ? (
               <Surface tone="subtle" padding="sm" radius="md" className="flex flex-wrap items-center justify-between gap-2">

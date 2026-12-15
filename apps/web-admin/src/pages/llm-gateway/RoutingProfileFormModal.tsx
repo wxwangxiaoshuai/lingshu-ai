@@ -1,8 +1,46 @@
 ﻿import {useEffect, useMemo, useState} from 'react';
 import {DEFAULT_MODALITY_POLICY_JSON, filterCandidateModelsForChain, type ModalityPolicyJson, type ModelEntityStatus, type PolicyContractProfileRef, type ThinkingPolicy, } from '@lingshu/shared';
-import {DEFAULT_AUTO_TIER_RULES, DEFAULT_KB_INGEST_PLAN_CONCURRENCY, MODEL_CAPABILITY_LABELS, MODEL_RESOURCE_POOL_LABELS, MODEL_TYPE_LABELS, MODEL_TYPES, SYSTEM_ROUTING_PROFILE_KEYS, inferModelTypeFromCapabilities, type EmbeddingModelConfig, type ModelCapability, type ModelResourcePool, type ModelType, type PlanConcurrencyMap, type RoutingMode, } from '@lingshu/shared/model-runtime';
-import {Accordion, Button, Checkbox, Modal, FormField, InlineCallout, SegmentedControl, SelectInput, Switch, Tag, Text, TextInput, toast, } from '@lingshu/ui';
-import {adminModelGatewayApi, type AdminModelAssetDto, type AdminRoutingProfileDto, } from '../../api/model-gateway-api';
+import {
+  DEFAULT_AUTO_TIER_RULES,
+  DEFAULT_KB_INGEST_PLAN_CONCURRENCY,
+  MODEL_CAPABILITY_LABELS,
+  MODEL_RESOURCE_POOL_LABELS,
+  MODEL_TYPE_LABELS,
+  MODEL_TYPES,
+  SYSTEM_ROUTING_PROFILE_KEYS,
+  inferModelTypeFromCapabilities,
+  validateCanaryBusinessRules,
+  type CanaryConfig,
+  type EmbeddingModelConfig,
+  type ModelCapability,
+  type ModelResourcePool,
+  type ModelType,
+  type PlanConcurrencyMap,
+  type RoutingMode,
+} from '@lingshu/shared/model-runtime';
+import {
+  Accordion,
+  Button,
+  Checkbox,
+  Combobox,
+  Modal,
+  FormField,
+  InlineCallout,
+  SegmentedControl,
+  SelectInput,
+  Surface,
+  Switch,
+  Tag,
+  Text,
+  TextInput,
+  toast,
+} from '@lingshu/ui';
+import {
+  adminModelGatewayApi,
+  type AdminModelAssetDto,
+  type AdminRoutingProfileDto,
+  type AdminTenantOptionDto,
+} from '../../api/model-gateway-api';
 import {msToSecondsText, parseSecondsToMs} from '../../components/pricing/pricing-units';
 import {extractAssetImpactError, type AssetImpactGuardState} from './AssetImpactGuardModal';
 import {RoutingChainNodeCard} from './RoutingChainNodeCard';
@@ -12,6 +50,9 @@ export interface RoutingProfileFormModalProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly editingProfile: AdminRoutingProfileDto | null;
+  /** 955 UI-01：从大盘原地打开时允许在弹窗顶部切换目标策略 */
+  readonly allowProfileSwitch?: boolean;
+  readonly onSwitchProfile?: (profile: AdminRoutingProfileDto) => void;
   readonly allProfiles: readonly AdminRoutingProfileDto[];
   readonly models: readonly AdminModelAssetDto[];
   readonly canManagePricing?: boolean;
@@ -49,6 +90,19 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
   const [proPrimary, setProPrimary] = useState('');
   const [proBackup, setProBackup] = useState('');
   const [inputCharThreshold, setInputCharThreshold] = useState('4000');
+  const [upgradeOnToolsMinCount, setUpgradeOnToolsMinCount] = useState('3');
+  const [enableJevRouter, setEnableJevRouter] = useState(false);
+  const [jevTimeoutMs, setJevTimeoutMs] = useState('800');
+  const [stickyEnabled, setStickyEnabled] = useState(true);
+  const [stickyMinutes, setStickyMinutes] = useState('15');
+  const [canaryEnabled, setCanaryEnabled] = useState(false);
+  const [canaryPercent, setCanaryPercent] = useState('10');
+  const [canaryWhitelistIds, setCanaryWhitelistIds] = useState<string[]>([]);
+  const [canaryFixedModelKey, setCanaryFixedModelKey] = useState('');
+  const [canaryFastModelKey, setCanaryFastModelKey] = useState('');
+  const [canaryProModelKey, setCanaryProModelKey] = useState('');
+  const [tenantOptions, setTenantOptions] = useState<readonly AdminTenantOptionDto[]>([]);
+  const [whitelistTenantNames, setWhitelistTenantNames] = useState<Record<string, string>>({});
   const [defaultMaxOut, setDefaultMaxOut] = useState('4096');
   const [attemptTimeoutSec, setAttemptTimeoutSec] = useState('45');
   const [totalTimeoutSec, setTotalTimeoutSec] = useState('90');
@@ -89,6 +143,19 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
       setProPrimary(p.proChainJson[0] ?? '');
       setProBackup(p.proChainJson[1] ?? '');
       setInputCharThreshold(String(p.autoTierRulesJson?.inputCharThreshold ?? 4000));
+      setUpgradeOnToolsMinCount(String(p.autoTierRulesJson?.upgradeOnToolsMinCount ?? 3));
+      setEnableJevRouter(Boolean(p.autoTierRulesJson?.enableJevRouter));
+      setJevTimeoutMs(String(p.autoTierRulesJson?.jevTimeoutMs ?? 800));
+      const ttlSec = p.stickyTtlSeconds ?? 900;
+      setStickyEnabled(ttlSec > 0);
+      setStickyMinutes(String(ttlSec > 0 ? Math.max(1, Math.round(ttlSec / 60)) : 15));
+      const c = p.canaryConfigJson;
+      setCanaryEnabled(Boolean(c?.enabled));
+      setCanaryPercent(String(c?.percent ?? 10));
+      setCanaryWhitelistIds([...(c?.whitelistTenantIds ?? [])]);
+      setCanaryFixedModelKey(c?.fixedModelKey ?? '');
+      setCanaryFastModelKey(c?.fastModelKey ?? '');
+      setCanaryProModelKey(c?.proModelKey ?? '');
       setDefaultMaxOut(String(p.defaultMaxOutputTokens));
       setAttemptTimeoutSec(msToSecondsText(p.attemptTimeoutMs));
       setTotalTimeoutSec(msToSecondsText(p.totalTimeoutMs));
@@ -121,6 +188,17 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
       setProPrimary('');
       setProBackup('');
       setInputCharThreshold('4000');
+      setUpgradeOnToolsMinCount('3');
+      setEnableJevRouter(false);
+      setJevTimeoutMs('800');
+      setStickyEnabled(true);
+      setStickyMinutes('15');
+      setCanaryEnabled(false);
+      setCanaryPercent('10');
+      setCanaryWhitelistIds([]);
+      setCanaryFixedModelKey('');
+      setCanaryFastModelKey('');
+      setCanaryProModelKey('');
       setDefaultMaxOut('4096');
       setAttemptTimeoutSec('45');
       setTotalTimeoutSec('90');
@@ -134,6 +212,46 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
 
   const isEmbeddingProfile = primaryType === 'embedding' || requiredCaps.includes('embedding');
   const isConversational = primaryType === 'llm';
+  const isJevDefaultBound = useMemo(() => {
+    const jevProfile = props.allProfiles.find((p) => p.profileKey === SYSTEM_ROUTING_PROFILE_KEYS.JEV_DEFAULT);
+    return Boolean(
+      jevProfile &&
+        jevProfile.status === 'ACTIVE' &&
+        (jevProfile.fixedChainJson.length > 0 || jevProfile.fastChainJson.length > 0),
+    );
+  }, [props.allProfiles]);
+
+  // 955 UI-02：白名单租户初始候选加载与已选租户名称回显
+  useEffect(() => {
+    if (!props.open) return;
+    void adminModelGatewayApi
+      .searchTenantOptions({})
+      .then((list) => setTenantOptions(list))
+      .catch(() => setTenantOptions([]));
+  }, [props.open]);
+
+  useEffect(() => {
+    if (!props.open || canaryWhitelistIds.length === 0) return;
+    const missing = canaryWhitelistIds.filter((id) => !whitelistTenantNames[id]);
+    if (missing.length === 0) return;
+    void adminModelGatewayApi
+      .searchTenantOptions({ ids: missing })
+      .then((list) => {
+        setWhitelistTenantNames((prev) => {
+          const next = { ...prev };
+          for (const t of list) next[t.tenantId] = t.tenantName;
+          return next;
+        });
+      })
+      .catch(() => undefined);
+  }, [props.open, canaryWhitelistIds, whitelistTenantNames]);
+
+  function handleSearchTenants(query: string) {
+    void adminModelGatewayApi
+      .searchTenantOptions({ q: query })
+      .then((list) => setTenantOptions(list))
+      .catch(() => undefined);
+  }
   const isBuiltin = Boolean(
     props.editingProfile &&
       (props.editingProfile.profileType === 'system' ||
@@ -375,6 +493,45 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
             }
           : null;
 
+      const parsedStickyMins = Number.parseInt(stickyMinutes, 10);
+      const stickyTtlSeconds = stickyEnabled
+        ? Math.min(7200, Math.max(60, (Number.isNaN(parsedStickyMins) ? 15 : parsedStickyMins) * 60))
+        : 0;
+
+      const parsedCanaryPercent = Number.parseInt(canaryPercent, 10);
+      const canaryConfigJson: CanaryConfig | null = canaryEnabled
+        ? {
+            enabled: true,
+            percent: Number.isNaN(parsedCanaryPercent) ? 0 : Math.min(50, Math.max(0, parsedCanaryPercent)),
+            whitelistTenantIds: canaryWhitelistIds,
+            fixedModelKey: routingMode === 'fixed' ? canaryFixedModelKey || null : null,
+            fastModelKey: routingMode === 'auto_tier' ? canaryFastModelKey || null : null,
+            proModelKey: routingMode === 'auto_tier' ? canaryProModelKey || null : null,
+          }
+        : props.editingProfile?.canaryConfigJson
+          ? { ...props.editingProfile.canaryConfigJson, enabled: false, startedAt: null }
+          : null;
+
+      if (canaryConfigJson?.enabled) {
+        const pricedSet = new Set(props.models.filter((m) => m.meterStatus === 'ACTIVE').map((m) => m.modelKey));
+        const canaryErr = validateCanaryBusinessRules({
+          routingMode,
+          fixedChain: draftProfileRef.fixedChainJson,
+          fastChain: draftProfileRef.fastChainJson,
+          proChain: draftProfileRef.proChainJson,
+          canaryConfig: canaryConfigJson,
+          pricedModelKeys: pricedSet,
+        });
+        if (canaryErr) {
+          setError(canaryErr);
+          setSubmitting(false);
+          return;
+        }
+      }
+
+      const parsedToolsMin = Number.parseInt(upgradeOnToolsMinCount, 10);
+      const parsedJevTimeout = Number.parseInt(jevTimeoutMs, 10);
+
       const payload = {
         profileKey: profileKey.trim(),
         displayName: displayName.trim(),
@@ -392,8 +549,15 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
             ? {
                 ...DEFAULT_AUTO_TIER_RULES,
                 inputCharThreshold: Math.max(200, Number.parseInt(inputCharThreshold, 10) || 4000),
+                upgradeOnToolsMinCount: Number.isNaN(parsedToolsMin) ? 3 : Math.min(50, Math.max(0, parsedToolsMin)),
+                enableJevRouter: isJevDefaultBound && enableJevRouter,
+                jevTimeoutMs: Number.isNaN(parsedJevTimeout)
+                  ? 800
+                  : Math.min(2000, Math.max(300, parsedJevTimeout)),
               }
             : null,
+        stickyTtlSeconds,
+        canaryConfigJson,
         defaultMaxOutputTokens: effectiveMaxOut,
         attemptTimeoutMs: attemptMs,
         totalTimeoutMs: totalMs,
@@ -442,10 +606,26 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
     return Boolean(formatContractMismatch(map, m.modelKey));
   });
 
+  const canaryCostHigherWarning = useMemo(() => {
+    if (!canaryEnabled) return false;
+    const comparePair = (primaryKey: string | undefined, canaryKey: string | undefined) => {
+      if (!primaryKey || !canaryKey) return false;
+      const p = modelMap.get(primaryKey);
+      const c = modelMap.get(canaryKey);
+      if (!p || !c) return false;
+      const pPrice = p.inputUncachedPricePerMillionMicros ?? p.unitCostMicros ?? 0;
+      const cPrice = c.inputUncachedPricePerMillionMicros ?? c.unitCostMicros ?? 0;
+      return pPrice > 0 && cPrice > pPrice;
+    };
+    if (routingMode === 'fixed') return comparePair(fixedChain[0], canaryFixedModelKey);
+    return comparePair(fastPrimary, canaryFastModelKey) || comparePair(proPrimary, canaryProModelKey);
+  }, [canaryEnabled, routingMode, fixedChain, fastPrimary, proPrimary, canaryFixedModelKey, canaryFastModelKey, canaryProModelKey, modelMap]);
+
   return (
     <Modal
       open={props.open}
       onOpenChange={props.onOpenChange}
+      size="xl"
       appearance="gateway"
       title={isEdit ? `配置路由策略 · ${props.editingProfile?.displayName}` : '新建自定义路由策略'}
       footer={
@@ -464,6 +644,27 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
     >
       <div className="gw-modal-form">
         {error ? <InlineCallout tone="error">{error}</InlineCallout> : null}
+
+        {props.allowProfileSwitch && props.onSwitchProfile && props.allProfiles.length > 0 ? (
+          <Surface tone="subtle" radius="md" border="hairline" padding="sm">
+            <FormField label="目标路由策略（可原地切换）" id="prf-switch-select">
+              {(c) => (
+                <SelectInput
+                  {...c}
+                  value={props.editingProfile?.profileKey ?? ''}
+                  onValueChange={(nextKey) => {
+                    const found = props.allProfiles.find((p) => p.profileKey === nextKey);
+                    if (found) props.onSwitchProfile!(found);
+                  }}
+                  options={props.allProfiles.map((p) => ({
+                    value: p.profileKey,
+                    label: `${p.displayName}（${p.profileKey}）`,
+                  }))}
+                />
+              )}
+            </FormField>
+          </Surface>
+        ) : null}
 
         <div className="gw-sticky-preview">
           <InlineCallout tone="info">{capabilityPreview}</InlineCallout>
@@ -834,6 +1035,292 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
               },
             ]}
           />
+        ) : null}
+
+        {/* 955 UI-02：会话粘滞路由 + 智能分级 JEV 规则 + 轻量灰度分流 */}
+        {isConversational ? (
+          <div className="space-y-3">
+            {/* 1. 会话粘滞 */}
+            <Surface tone="subtle" radius="md" border="hairline" padding="md" className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="space-y-0.5">
+                  <Text as="div" size="body" weight="semibold">
+                    会话粘滞路由
+                  </Text>
+                  <Text as="div" size="label" tone="muted">
+                    同会话在热窗内优先命中原健康模型，提升提示词缓存命中率
+                  </Text>
+                </div>
+                <Switch
+                  checked={stickyEnabled}
+                  onCheckedChange={setStickyEnabled}
+                  label="启用会话粘滞"
+                />
+              </div>
+              {stickyEnabled ? (
+                <div className="max-w-xs">
+                  <FormField label="粘滞热窗（分钟，范围 1～120）" id="prf-sticky-mins">
+                    {(c) => (
+                      <TextInput
+                        {...c}
+                        name="stickyMinutes"
+                        autoComplete="off"
+                        type="number"
+                        min={1}
+                        max={120}
+                        value={stickyMinutes}
+                        onChange={(e) => setStickyMinutes(e.target.value)}
+                      />
+                    )}
+                  </FormField>
+                </div>
+              ) : null}
+            </Surface>
+
+            {/* 2. 智能分级规则增强（含 JEV 语义复杂度分流） */}
+            {routingMode === 'auto_tier' ? (
+              <Surface tone="subtle" radius="md" border="hairline" padding="md" className="space-y-3">
+                <Text as="div" size="body" weight="semibold">
+                  智能分级与语义分流规则
+                </Text>
+                {proRequiredCaps.includes('tool_use') ? (
+                  <InlineCallout tone="info">
+                    当前已将工具调用设为旗舰专属能力，带工具请求将直接走旗舰档
+                  </InlineCallout>
+                ) : null}
+                <div className="gw-fields">
+                  <FormField label="工具数量硬升档阈值（填 0 表示关闭）" id="prf-tools-min">
+                    {(c) => (
+                      <TextInput
+                        {...c}
+                        name="upgradeOnToolsMinCount"
+                        autoComplete="off"
+                        type="number"
+                        min={0}
+                        max={50}
+                        value={upgradeOnToolsMinCount}
+                        onChange={(e) => setUpgradeOnToolsMinCount(e.target.value)}
+                      />
+                    )}
+                  </FormField>
+                  <FormField label="输入字符硬升档阈值" id="prf-tier-chars-main">
+                    {(c) => (
+                      <TextInput
+                        {...c}
+                        name="inputCharThreshold"
+                        autoComplete="off"
+                        type="number"
+                        min={200}
+                        max={200000}
+                        value={inputCharThreshold}
+                        onChange={(e) => setInputCharThreshold(e.target.value)}
+                      />
+                    )}
+                  </FormField>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-0.5">
+                    <Switch
+                      checked={enableJevRouter}
+                      disabled={!isJevDefaultBound}
+                      onCheckedChange={setEnableJevRouter}
+                      label="启用轻量语义复杂度分流（复用 jev.default）"
+                    />
+                    {!isJevDefaultBound ? (
+                      <Text as="div" size="label" tone="warning">
+                        轻量裁决系统策略（jev.default）尚未绑定模型，暂不可开启
+                      </Text>
+                    ) : (
+                      <Text as="div" size="label" tone="muted">
+                        平台内部成本核算（不扣商家积分），超时自动静默降级至极速档
+                      </Text>
+                    )}
+                  </div>
+                  {enableJevRouter ? (
+                    <div className="w-44">
+                      <FormField label="裁决超时上限（毫秒）" id="prf-jev-timeout">
+                        {(c) => (
+                          <TextInput
+                            {...c}
+                            name="jevTimeoutMs"
+                            autoComplete="off"
+                            type="number"
+                            min={300}
+                            max={2000}
+                            value={jevTimeoutMs}
+                            onChange={(e) => setJevTimeoutMs(e.target.value)}
+                          />
+                        )}
+                      </FormField>
+                    </div>
+                  ) : null}
+                </div>
+              </Surface>
+            ) : null}
+
+            {/* 3. 轻量灰度分流（Canary） */}
+            <Surface tone="selected" radius="md" border="hairline" padding="md" className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="space-y-0.5">
+                  <Text as="div" size="body" weight="semibold">
+                    轻量灰度分流（Canary）
+                  </Text>
+                  <Text as="div" size="label" tone="muted">
+                    测试商家白名单优先 + 0%～50% 会话级稳定分桶；灰度异常自动无缝回退主链
+                  </Text>
+                </div>
+                <Switch
+                  checked={canaryEnabled}
+                  onCheckedChange={setCanaryEnabled}
+                  label="启用灰度分流"
+                />
+              </div>
+
+              {canaryEnabled ? (
+                <div className="space-y-3">
+                  {canaryCostHigherWarning ? (
+                    <InlineCallout tone="warn">
+                      灰度模型单价高于主模型，命中商家将按实际执行模型计费，建议先用测试商家白名单验证
+                    </InlineCallout>
+                  ) : null}
+
+                  <div className="gw-fields">
+                    <FormField label="灰度流量占比（0%～50%，0 仅白名单）" id="prf-canary-pct">
+                      {(c) => (
+                        <TextInput
+                          {...c}
+                          name="canaryPercent"
+                          autoComplete="off"
+                          type="number"
+                          min={0}
+                          max={50}
+                          value={canaryPercent}
+                          onChange={(e) => setCanaryPercent(e.target.value)}
+                        />
+                      )}
+                    </FormField>
+
+                    {routingMode === 'fixed' ? (
+                      <FormField label="灰度目标模型（固定主备）" id="prf-canary-fixed">
+                        {(c) => (
+                          <SelectInput
+                            {...c}
+                            value={canaryFixedModelKey || '__none__'}
+                            onValueChange={(v) => setCanaryFixedModelKey(v === '__none__' ? '' : v)}
+                            options={[
+                              { value: '__none__', label: '请选择灰度模型…' },
+                              ...fixedSelectable.map((m) => ({
+                                value: m.modelKey,
+                                label: modelChoiceLabel(m, fixedChain[0]),
+                                disabled: m.modelKey === fixedChain[0],
+                              })),
+                            ]}
+                          />
+                        )}
+                      </FormField>
+                    ) : (
+                      <>
+                        <FormField label="极速档灰度模型（可选）" id="prf-canary-fast">
+                          {(c) => (
+                            <SelectInput
+                              {...c}
+                              value={canaryFastModelKey || '__none__'}
+                              onValueChange={(v) => setCanaryFastModelKey(v === '__none__' ? '' : v)}
+                              options={[
+                                { value: '__none__', label: '不配置极速档灰度' },
+                                ...fastSelectable.map((m) => ({
+                                  value: m.modelKey,
+                                  label: modelChoiceLabel(m, fastPrimary),
+                                  disabled: m.modelKey === fastPrimary,
+                                })),
+                              ]}
+                            />
+                          )}
+                        </FormField>
+                        <FormField label="旗舰档灰度模型（可选）" id="prf-canary-pro">
+                          {(c) => (
+                            <SelectInput
+                              {...c}
+                              value={canaryProModelKey || '__none__'}
+                              onValueChange={(v) => setCanaryProModelKey(v === '__none__' ? '' : v)}
+                              options={[
+                                { value: '__none__', label: '不配置旗舰档灰度' },
+                                ...proSelectable.map((m) => ({
+                                  value: m.modelKey,
+                                  label: modelChoiceLabel(m, proPrimary),
+                                  disabled: m.modelKey === proPrimary,
+                                })),
+                              ]}
+                            />
+                          )}
+                        </FormField>
+                      </>
+                    )}
+                  </div>
+
+                  {/* 测试商家白名单：Combobox 远程搜索 + 已选 Tag 列表 */}
+                  <div className="space-y-2">
+                    <FormField
+                      label={`测试商家白名单（最多 20 家，已选 ${canaryWhitelistIds.length} 家）`}
+                      id="prf-canary-whitelist"
+                    >
+                      {(c) => (
+                        <Combobox
+                          id={c.id}
+                          aria-label="搜索并添加测试商家白名单"
+                          placeholder="搜索商家名称或租户 ID 添加…"
+                          searchPlaceholder="输入商家名称搜索…"
+                          emptyText="未找到匹配商家"
+                          shouldFilter={false}
+                          onSearchChange={handleSearchTenants}
+                          options={tenantOptions
+                            .filter((t) => !canaryWhitelistIds.includes(t.tenantId))
+                            .map((t) => ({
+                              value: t.tenantId,
+                              label: t.tenantName,
+                              description: t.tenantId,
+                            }))}
+                          onValueChange={(tid) => {
+                            if (!tid || canaryWhitelistIds.includes(tid)) return;
+                            if (canaryWhitelistIds.length >= 20) {
+                              toast.error('测试商家白名单最多 20 家');
+                              return;
+                            }
+                            const opt = tenantOptions.find((t) => t.tenantId === tid);
+                            if (opt) {
+                              setWhitelistTenantNames((prev) => ({ ...prev, [tid]: opt.tenantName }));
+                            }
+                            setCanaryWhitelistIds((prev) => [...prev, tid]);
+                          }}
+                        />
+                      )}
+                    </FormField>
+
+                    {canaryWhitelistIds.length > 0 ? (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {canaryWhitelistIds.map((tid) => (
+                          <Tag key={tid} tone="blue" size="sm">
+                            <span>{whitelistTenantNames[tid] ?? tid}</span>
+                            <Button
+                              type="button"
+                              variant="text"
+                              size="sm"
+                              aria-label={`移除白名单商家 ${whitelistTenantNames[tid] ?? tid}`}
+                              onClick={() =>
+                                setCanaryWhitelistIds((prev) => prev.filter((id) => id !== tid))
+                              }
+                            >
+                              ×
+                            </Button>
+                          </Tag>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
+            </Surface>
+          </div>
         ) : null}
 
         <Accordion

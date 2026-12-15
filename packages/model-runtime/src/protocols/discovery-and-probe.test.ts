@@ -192,7 +192,7 @@ describe('963 L3 微探针（AC-04）', () => {
       const res = await discoverUnifiedProviderModels(customAccount, {
         catalog: { state: 'DEGRADED', snapshot: null, modelCount: 0 },
       });
-      expect(res.domains).toEqual([{ domain: 'llm', ok: true, modelCount: 1 }]);
+      expect(res.domains).toEqual([{ domain: 'llm', ok: true, checkStatus: 'OK', modelCount: 1 }]);
       expect(res.models).toHaveLength(1);
       expect(res.models[0]?.providerModelId).toBe('vllm-qwen-vl');
       expect(res.models[0]?.effectiveProtocol).toBe('openai_chat');

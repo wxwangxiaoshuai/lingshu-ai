@@ -1,6 +1,8 @@
 import type {
+  AgentTraceLink,
   AssetImpactItem,
   AutoTierRules,
+  CanaryConfig,
   CapabilitySource,
   EffectiveProfileCapabilities,
   JevEngineTier,
@@ -11,6 +13,9 @@ import type {
   ModelBillingMode,
   ModelCapability,
   ModelConfigJson,
+  ModelDriftCheckStatus,
+  ModelDriftDetailsJson,
+  ModelDriftStatus,
   ModelEntityStatus,
   ModelInvocationStatus,
   ModelLockedField,
@@ -18,6 +23,7 @@ import type {
   ModelProviderPreset,
   ModelResourcePool,
   ModelTarget,
+  ModelTrafficLane,
   ModelType,
   ModelWireProtocol,
   PagedResult,
@@ -27,6 +33,7 @@ import type {
   RoutingProfileType,
   ThinkingMode,
   ThinkingPolicy,
+  TierDecisionSource,
 } from '@lingshu/shared';
 import { adminFetch } from '../api-client';
 
@@ -71,6 +78,8 @@ export interface AdminGatewayReadinessDto {
   readonly unhealthyProvidersCount: number;
   readonly openCircuitProfilesCount: number;
   readonly openCircuitProfileKeys: readonly string[];
+  readonly upstreamMissingModelsCount: number;
+  readonly upstreamMissingAffectedProfilesCount: number;
 }
 
 export interface PlaygroundCallMetaDto {
@@ -105,6 +114,9 @@ export interface AdminModelProviderDto {
   readonly lastProbeAt: string | null;
   readonly lastProbeStatus: string | null;
   readonly lastProbeLatencyMs: number | null;
+  readonly lastDriftCheckedAt?: string | null;
+  readonly lastDriftCheckStatus?: ModelDriftCheckStatus | null;
+  readonly lastDriftCheckMessage?: string | null;
   readonly modelCount: number;
   readonly modelCountByType: Partial<Record<ModelType, number>>;
   readonly unpricedModelCount?: number;
@@ -132,6 +144,13 @@ export interface AdminModelAssetDto {
   readonly lastProbedAt: string | null;
   readonly probeEvidence: ModelProbeEvidenceJson | null;
   readonly configJson: ModelConfigJson;
+  readonly driftStatus?: ModelDriftStatus;
+  readonly driftFingerprint?: string | null;
+  readonly driftDetailsJson?: ModelDriftDetailsJson | null;
+  readonly driftDetectedAt?: string | null;
+  readonly ignoredDriftFingerprint?: string | null;
+  readonly ignoredDriftAt?: string | null;
+  readonly isDriftIgnored?: boolean;
   readonly status: ModelEntityStatus;
   readonly meterStatus: 'ACTIVE' | 'DRAFT' | 'DISABLED' | 'UNPRICED';
   readonly meterMode: PricingMeterMode | null;
@@ -163,6 +182,9 @@ export interface AdminRoutingProfileDto {
   readonly fastChainJson: readonly string[];
   readonly proChainJson: readonly string[];
   readonly autoTierRulesJson: AutoTierRules | null;
+  readonly stickyTtlSeconds: number;
+  readonly canaryConfigJson: CanaryConfig | null;
+  readonly driftedModels?: ReadonlyArray<{ readonly modelKey: string; readonly displayName: string }>;
   readonly defaultMaxOutputTokens: number;
   readonly attemptTimeoutMs: number;
   readonly totalTimeoutMs: number;
@@ -195,6 +217,47 @@ export interface AdminOverviewMetricsDto {
     readonly asyncSuccessRate24h?: number;
     readonly asyncFinished24h?: number;
   };
+  readonly experienceKpis?: {
+    readonly ttftP50Ms: number | null;
+    readonly ttftP95Ms: number | null;
+    readonly tpotP50TokensPerSec: number | null;
+    readonly cacheHitRateBps: number | null;
+    readonly cacheNetSavingsMicros: number | null;
+    readonly cacheSavingsPricedCalls: number;
+    readonly stickyHitRateBps: number | null;
+    readonly stickyHitCalls: number;
+    readonly stickyEligibleCalls: number;
+  };
+  readonly governance?: {
+    readonly tierBreakdown: {
+      readonly fastCalls: number;
+      readonly proCalls: number;
+      readonly jevDecidedCalls: number;
+      readonly totalAutoTierCalls: number;
+    };
+    readonly jevObservability: {
+      readonly totalCalls: number;
+      readonly fastCalls: number;
+      readonly proCalls: number;
+      readonly fallbackCalls: number;
+      readonly fallbackRateBps: number | null;
+      readonly p95LatencyMs: number | null;
+    };
+    readonly failover: {
+      readonly primaryFallbackCalls: number;
+      readonly primaryFallbackRateBps: number | null;
+      readonly canaryFallbackCalls: number;
+      readonly canaryFallbackRateBps: number | null;
+    };
+    readonly jsonRepair: {
+      readonly totalEligibleCalls: number;
+      readonly totalRepairedCalls: number;
+      readonly totalRateBps: number | null;
+      readonly l1RateBps: number | null;
+      readonly l2RateBps: number | null;
+      readonly l3RateBps: number | null;
+    };
+  };
   readonly capabilityCostBreakdown?: ReadonlyArray<{
     readonly capabilityFamily: string;
     readonly calls: number;
@@ -218,12 +281,80 @@ export interface AdminOverviewMetricsDto {
     readonly points: number;
     readonly directPoints?: number;
     readonly aggregatedPoints?: number;
+    readonly ttftP95Ms?: number | null;
+    readonly cacheHitRateBps?: number | null;
+    readonly routingMode?: RoutingMode | null;
   }>;
   readonly trend: ReadonlyArray<{
     readonly bucket: string;
     readonly calls: number;
     readonly fallbacks: number;
   }>;
+  readonly activeCanaryProfiles?: ReadonlyArray<{
+    readonly profileKey: string;
+    readonly displayName: string;
+    readonly routingMode: RoutingMode;
+    readonly enabled: boolean;
+    readonly percent: number;
+    readonly whitelistCount: number;
+    readonly canaryStartedAt: string | null;
+    readonly hasFixedCanary: boolean;
+    readonly hasFastCanary: boolean;
+    readonly hasProCanary: boolean;
+  }>;
+}
+
+export interface AdminCanaryLaneStatsDto {
+  readonly calls: number;
+  readonly successRateBps: number | null;
+  readonly ttftP95Ms: number | null;
+  readonly tpotP50TokensPerSec: number | null;
+  readonly cacheHitRateBps: number | null;
+  readonly jsonRepairRateBps: number | null;
+  readonly avgCostCnyMicros: number | null;
+  readonly fallbackCalls: number;
+}
+
+export interface AdminCanaryCompareDto {
+  readonly profileKey: string;
+  readonly profileDisplayName: string;
+  readonly routingMode: RoutingMode;
+  readonly tier: 'fixed' | 'fast' | 'pro';
+  readonly startedAt: string | null;
+  readonly ruleSummary: string;
+  readonly primaryModel: { readonly modelKey: string; readonly modelDisplayName: string } | null;
+  readonly canaryModel: { readonly modelKey: string; readonly modelDisplayName: string } | null;
+  readonly primary: AdminCanaryLaneStatsDto;
+  readonly canary: AdminCanaryLaneStatsDto;
+  readonly lowSampleWarning: boolean;
+  readonly highFallbackWarning: boolean;
+}
+
+export interface AdminDriftSweepResultDto {
+  readonly scannedProviders: number;
+  readonly skippedProviders: number;
+  readonly failedProviders: number;
+  readonly missingCount: number;
+  readonly capabilityDriftCount: number;
+  readonly newlyDetectedCount: number;
+  readonly checkedAt: string;
+}
+
+export interface AdminTenantOptionDto {
+  readonly tenantId: string;
+  readonly tenantName: string;
+  readonly status: string;
+}
+
+export interface AdminSessionSummaryDto {
+  readonly matchType: 'session' | 'turn';
+  readonly matchValue: string;
+  readonly totalCalls: number;
+  readonly cacheHitRateBps: number | null;
+  readonly totalInputTokens: number;
+  readonly totalOutputTokens: number;
+  readonly totalCostCnyMicros: number;
+  readonly totalChargedPoints: number;
 }
 
 export interface AdminInvocationSummaryDto {
@@ -236,6 +367,12 @@ export interface AdminInvocationSummaryDto {
   readonly profileDisplayName?: string | null;
   readonly profileArchived?: boolean;
   readonly resolvedTier: 'fast' | 'pro' | null;
+  readonly tierDecisionSource?: TierDecisionSource | null;
+  readonly tierDecisionLatencyMs?: number | null;
+  readonly trafficLane?: ModelTrafficLane;
+  readonly stickyHit?: boolean | null;
+  readonly canaryFallback?: boolean;
+  readonly agentTraceJson?: AgentTraceLink | null;
   readonly capabilityFamily: string;
   readonly modelKey: string;
   readonly modelDisplayName?: string;
@@ -548,9 +685,72 @@ export const adminModelGatewayApi = {
       body: JSON.stringify(body),
     });
   },
-  getOverviewMetrics(params: { window: '24h' | '7d' | '30d'; trafficSource: 'all' | 'merchant' | 'platform' }) {
-    const q = new URLSearchParams(params);
+  getOverviewMetrics(params: {
+    window: '24h' | '7d' | '30d';
+    trafficSource: 'all' | 'merchant' | 'platform';
+    profileKey?: string;
+    modelKey?: string;
+  }) {
+    const q = new URLSearchParams();
+    q.set('window', params.window);
+    q.set('trafficSource', params.trafficSource);
+    if (params.profileKey) q.set('profileKey', params.profileKey);
+    if (params.modelKey) q.set('modelKey', params.modelKey);
     return adminFetch<AdminOverviewMetricsDto>(`/api/v1/admin/model-gateway/overview/metrics?${q.toString()}`);
+  },
+
+  getCanaryCompare(params: {
+    profileKey: string;
+    tier: 'fixed' | 'fast' | 'pro';
+    window: '24h' | '7d' | '30d';
+    trafficSource: 'all' | 'merchant' | 'platform';
+  }) {
+    const q = new URLSearchParams(params);
+    return adminFetch<AdminCanaryCompareDto>(`/api/v1/admin/model-gateway/overview/canary-compare?${q.toString()}`);
+  },
+
+  promoteCanary(profileKey: string, tier: 'fixed' | 'fast' | 'pro') {
+    return adminFetch<{
+      profileKey: string;
+      tier: 'fixed' | 'fast' | 'pro';
+      promotedModelKey: string;
+      canaryConfigJson: CanaryConfig | null;
+    }>(`/api/v1/admin/model-gateway/profiles/${encodeURIComponent(profileKey)}/canary/promote`, {
+      method: 'POST',
+      body: JSON.stringify({ tier }),
+    });
+  },
+
+  stopCanary(profileKey: string, tier?: 'fixed' | 'fast' | 'pro') {
+    return adminFetch<{
+      profileKey: string;
+      canaryConfigJson: CanaryConfig | null;
+    }>(`/api/v1/admin/model-gateway/profiles/${encodeURIComponent(profileKey)}/canary/stop`, {
+      method: 'POST',
+      body: JSON.stringify(tier ? { tier } : {}),
+    });
+  },
+
+  sweepModelDrifts(providerId?: string) {
+    return adminFetch<AdminDriftSweepResultDto>('/api/v1/admin/model-gateway/drift/sweep', {
+      method: 'POST',
+      body: JSON.stringify(providerId ? { providerId } : {}),
+    });
+  },
+
+  ignoreModelDrift(modelId: string) {
+    return adminFetch<AdminModelAssetDto>(
+      `/api/v1/admin/model-gateway/models/${encodeURIComponent(modelId)}/ignore-drift`,
+      { method: 'POST', body: JSON.stringify({}) },
+    );
+  },
+
+  searchTenantOptions(params: { q?: string; ids?: readonly string[] }) {
+    const sp = new URLSearchParams();
+    if (params.q) sp.set('q', params.q);
+    if (params.ids && params.ids.length > 0) sp.set('ids', params.ids.join(','));
+    const suffix = sp.toString() ? `?${sp.toString()}` : '';
+    return adminFetch<AdminTenantOptionDto[]>(`/api/v1/admin/model-gateway/tenants/options${suffix}`);
   },
 
   listInvocations(params: {
@@ -558,8 +758,13 @@ export const adminModelGatewayApi = {
     pageSize: number;
     window?: '24h' | '7d' | '30d';
     trafficSource?: 'all' | 'merchant' | 'platform';
+    profileKey?: string;
+    modelKey?: string;
     status?: ModelInvocationStatus;
     traceId?: string;
+    keyword?: string;
+    trafficLane?: 'all' | 'primary' | 'canary' | 'canary_fallback' | 'jev_fallback';
+    tierDecisionSource?: TierDecisionSource;
     capabilityFamily?: string;
     billingMode?: ModelBillingMode;
     parentBizKey?: string;
@@ -570,13 +775,18 @@ export const adminModelGatewayApi = {
     q.set('pageSize', String(params.pageSize));
     if (params.window) q.set('window', params.window);
     if (params.trafficSource) q.set('trafficSource', params.trafficSource);
+    if (params.profileKey) q.set('profileKey', params.profileKey);
+    if (params.modelKey) q.set('modelKey', params.modelKey);
     if (params.status) q.set('status', params.status);
     if (params.traceId) q.set('traceId', params.traceId);
+    if (params.keyword) q.set('keyword', params.keyword);
+    if (params.trafficLane && params.trafficLane !== 'all') q.set('trafficLane', params.trafficLane);
+    if (params.tierDecisionSource) q.set('tierDecisionSource', params.tierDecisionSource);
     if (params.capabilityFamily) q.set('capabilityFamily', params.capabilityFamily);
     if (params.billingMode) q.set('billingMode', params.billingMode);
     if (params.parentBizKey) q.set('parentBizKey', params.parentBizKey);
     if (params.parentHoldId) q.set('parentHoldId', params.parentHoldId);
-    return adminFetch<PagedResult<AdminInvocationSummaryDto>>(
+    return adminFetch<PagedResult<AdminInvocationSummaryDto> & { sessionSummary?: AdminSessionSummaryDto | null }>(
       `/api/v1/admin/model-gateway/invocations?${q.toString()}`,
     );
   },

@@ -282,9 +282,62 @@ export const TierDecisionSourceSchema = z.enum([
   'explicit_hint',
   'rule_engine',
   'custom_router',
+  'custom_router_fallback',
   'tier_escalation',
 ]);
 export type TierDecisionSource = z.infer<typeof TierDecisionSourceSchema>;
+
+/** 955 模型调用流量泳道（primary 主链 / canary 灰度） */
+export const MODEL_TRAFFIC_LANES = ['primary', 'canary'] as const;
+export const ModelTrafficLaneSchema = z.enum(MODEL_TRAFFIC_LANES);
+export type ModelTrafficLane = z.infer<typeof ModelTrafficLaneSchema>;
+
+export const MODEL_TRAFFIC_LANE_LABELS: Record<ModelTrafficLane, string> = {
+  primary: '主链',
+  canary: '灰度',
+};
+
+/** 955 上游模型漂移状态（NORMAL 正常 / UPSTREAM_MISSING 上游已下线 / CAPABILITY_DRIFT 能力待核对） */
+export const MODEL_DRIFT_STATUSES = ['NORMAL', 'UPSTREAM_MISSING', 'CAPABILITY_DRIFT'] as const;
+export const ModelDriftStatusSchema = z.enum(MODEL_DRIFT_STATUSES);
+export type ModelDriftStatus = z.infer<typeof ModelDriftStatusSchema>;
+
+export const MODEL_DRIFT_STATUS_LABELS: Record<ModelDriftStatus, string> = {
+  NORMAL: '正常',
+  UPSTREAM_MISSING: '上游已下线',
+  CAPABILITY_DRIFT: '能力待核对',
+};
+
+/** 955 渠道最近一次上游漂移巡检状态 */
+export const MODEL_DRIFT_CHECK_STATUSES = [
+  'OK',
+  'SKIPPED_UNSUPPORTED',
+  'FAILED_TIMEOUT',
+  'FAILED_ERROR',
+] as const;
+export const ModelDriftCheckStatusSchema = z.enum(MODEL_DRIFT_CHECK_STATUSES);
+export type ModelDriftCheckStatus = z.infer<typeof ModelDriftCheckStatusSchema>;
+
+export const MODEL_DRIFT_CHECK_STATUS_LABELS: Record<ModelDriftCheckStatus, string> = {
+  OK: '巡检正常',
+  SKIPPED_UNSUPPORTED: '跳过巡检',
+  FAILED_TIMEOUT: '探测超时',
+  FAILED_ERROR: '探测失败',
+};
+
+/** 955 模型能力漂移单项差异结构（持久化至 model_assets.drift_details_json） */
+export interface ModelDriftDiffItem {
+  readonly field: string;
+  readonly label: string;
+  readonly localValue: string;
+  readonly upstreamValue: string;
+  readonly lockedByManual: boolean;
+}
+
+export interface ModelDriftDetailsJson {
+  readonly checkedAt: string;
+  readonly diffs: readonly ModelDriftDiffItem[];
+}
 
 /** BR-01：providerCode / modelSlug 仅限小写字母、数字、下划线、连字符；modelKey 总长 <= 64（对齐 985 METER_KEY_PATTERN） */
 export const MODEL_SEGMENT_PATTERN = /^[a-z0-9][a-z0-9_-]{0,47}$/;
@@ -1205,12 +1258,17 @@ export function getProtocolsByServiceType(serviceType: ProviderServiceType): Mod
   return MODEL_WIRE_PROTOCOLS.filter((p) => MODEL_PROTOCOL_MANIFEST[p].serviceType === serviceType);
 }
 
-/** 2 档智能分级确定性规则配置 */
+/** 2 档智能分级确定性规则配置（含 955 可选 JEV 语义复杂度分流） */
 export const AutoTierRulesSchema = z.object({
   inputCharThreshold: z.number().int().min(200).max(200_000).default(4000),
   upgradeOnVision: z.boolean().default(true),
-  upgradeOnToolsMinCount: z.number().int().min(1).max(32).default(3),
+  /** 0 表示关闭工具数硬升档（配合 JEV 语义分流使用） */
+  upgradeOnToolsMinCount: z.number().int().min(0).max(50).default(3),
   upgradeOnReasoning: z.boolean().default(true),
+  /** 是否启用基于 jev.default 的轻量语义复杂度分流（默认关闭） */
+  enableJevRouter: z.boolean().default(false),
+  /** JEV 语义分流硬超时毫秒数（范围 300..2000，默认 800ms，超时静默降级至 fast） */
+  jevTimeoutMs: z.number().int().min(300).max(2000).default(800),
 });
 export type AutoTierRules = z.infer<typeof AutoTierRulesSchema>;
 
@@ -1219,7 +1277,72 @@ export const DEFAULT_AUTO_TIER_RULES: AutoTierRules = {
   upgradeOnVision: true,
   upgradeOnToolsMinCount: 3,
   upgradeOnReasoning: true,
+  enableJevRouter: false,
+  jevTimeoutMs: 800,
 };
+
+/** 955 会话粘滞热窗秒数（0 表示关闭，开启范围 60..7200 秒，默认 900 秒 = 15 分钟） */
+export const DEFAULT_STICKY_TTL_SECONDS = 900;
+export const StickyTtlSecondsSchema = z
+  .number()
+  .int()
+  .refine((v) => v === 0 || (v >= 60 && v <= 7200), {
+    message: '会话粘滞热窗必须为 0（关闭）或 60～7200 秒',
+  });
+
+/** 955 策略级轻量灰度分流（Canary）配置 */
+export const CanaryConfigSchema = z.object({
+  enabled: z.boolean().default(false),
+  percent: z.number().int().min(0).max(50).default(0),
+  whitelistTenantIds: z.array(z.string().min(1)).max(20).default([]),
+  fixedModelKey: z.string().min(1).nullable().optional(),
+  fastModelKey: z.string().min(1).nullable().optional(),
+  proModelKey: z.string().min(1).nullable().optional(),
+  /** 本轮灰度开启或变更灰度目标模型的时间（ISO-8601），大盘对比据此隔离历史脏数据 */
+  startedAt: z.string().datetime().nullable().optional(),
+});
+export type CanaryConfig = z.infer<typeof CanaryConfigSchema>;
+
+/** 955 BR-03（含 P0-3 方案 A）：灰度配置业务校验纯函数（供 API 与管理端表单共用） */
+export function validateCanaryBusinessRules(input: {
+  readonly routingMode: 'fixed' | 'auto_tier';
+  readonly fixedChain: readonly string[];
+  readonly fastChain: readonly string[];
+  readonly proChain: readonly string[];
+  readonly canaryConfig: CanaryConfig | null | undefined;
+  readonly pricedModelKeys: ReadonlySet<string>;
+}): string | null {
+  const c = input.canaryConfig;
+  if (!c || !c.enabled) return null;
+
+  if (c.percent === 0 && c.whitelistTenantIds.length === 0) {
+    return '请至少设置灰度流量占比或选择 1 家测试商家';
+  }
+
+  const targetKeys: string[] = [];
+  if (input.routingMode === 'fixed') {
+    if (!c.fixedModelKey) return '请至少选择 1 个灰度目标模型';
+    if (c.fixedModelKey === input.fixedChain[0]) return '灰度模型不能与当前主模型相同';
+    targetKeys.push(c.fixedModelKey);
+  } else {
+    if (!c.fastModelKey && !c.proModelKey) return '请至少选择 1 个灰度目标模型';
+    if (c.fastModelKey && c.fastModelKey === input.fastChain[0]) {
+      return '灰度模型不能与当前主模型相同';
+    }
+    if (c.proModelKey && c.proModelKey === input.proChain[0]) {
+      return '灰度模型不能与当前主模型相同';
+    }
+    if (c.fastModelKey) targetKeys.push(c.fastModelKey);
+    if (c.proModelKey) targetKeys.push(c.proModelKey);
+  }
+
+  // P0-3 方案 A：启用灰度时所有选定灰度目标模型（含纯白名单）均须已完成配价，与运行期 SKIPPED_UNPRICED 一致
+  const unpriced = targetKeys.find((k) => !input.pricedModelKeys.has(k));
+  if (unpriced) {
+    return '启用灰度前请先完成灰度模型配价';
+  }
+  return null;
+}
 
 /** kb_ingest 等资源池按订阅套餐分档并发覆写表 */
 export const PlanConcurrencyMapSchema = z

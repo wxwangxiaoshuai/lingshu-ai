@@ -38,7 +38,7 @@ describe('packages/model-runtime 纯领域层与安全加密', () => {
 
     const r4 = await resolveComplexityTier(
       { totalInputChars: 100, hasVisionContent: false, toolCount: 1, hasReasoningEffort: false },
-      DEFAULT_AUTO_TIER_RULES,
+      { ...DEFAULT_AUTO_TIER_RULES, enableJevRouter: true },
       { classify: async () => 'pro' },
     );
     expect(r4.tier).toBe('pro');

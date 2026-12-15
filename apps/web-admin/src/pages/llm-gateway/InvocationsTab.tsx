@@ -8,12 +8,17 @@ import {
   Pagination,
   SelectInput,
   StatusBadge,
+  Surface,
   Tag,
   Text,
   TextInput,
   type DataTableColumn,
 } from '@lingshu/ui';
-import { adminModelGatewayApi, type AdminInvocationSummaryDto } from '../../api/model-gateway-api';
+import {
+  adminModelGatewayApi,
+  type AdminInvocationSummaryDto,
+  type AdminSessionSummaryDto,
+} from '../../api/model-gateway-api';
 import { InvocationDetailModal } from './InvocationDetailModal';
 
 const DEFAULT_PAGE_SIZE = 10;
@@ -40,29 +45,57 @@ const BILLING_MODE_OPTIONS = [
   { value: 'COST_ONLY', label: MODEL_BILLING_MODE_LABELS.COST_ONLY },
 ];
 
+const TRAFFIC_LANE_OPTIONS = [
+  { value: 'all', label: '全部泳道' },
+  { value: 'primary', label: '主链' },
+  { value: 'canary', label: '灰度' },
+  { value: 'canary_fallback', label: '灰度回退' },
+  { value: 'jev_fallback', label: '语义分流降级' },
+];
+
 function formatModelDisplayName(modelKey: string): string {
   return modelKey.split('.').slice(2).join('.') || modelKey;
 }
 
 export interface InvocationsTabProps {
+  readonly initialProfileKey?: string;
+  readonly initialTrafficLane?: 'all' | 'primary' | 'canary' | 'canary_fallback' | 'jev_fallback';
+  readonly focusSeq?: number;
   readonly onJumpToAsyncJobs?: (opts?: { activeOnly?: boolean; jobId?: string }) => void;
 }
 
-/** Tab 2：调用明细（独立一屏高密度日志排查：单行水平筛选条 + 分页明细表 + 详情弹窗） */
-export function InvocationsTab({ onJumpToAsyncJobs }: InvocationsTabProps) {
+/** Tab 4：调用明细（955 统一链路/会话/轮次检索 + 会话聚合摘要条 + 流量泳道与粘滞标识） */
+export function InvocationsTab({
+  initialProfileKey,
+  initialTrafficLane,
+  focusSeq = 0,
+  onJumpToAsyncJobs,
+}: InvocationsTabProps) {
   const [windowKey, setWindowKey] = useState<'24h' | '7d' | '30d'>('24h');
   const [trafficSource, setTrafficSource] = useState<'all' | 'merchant' | 'platform'>('all');
+  const [profileKeyFilter, setProfileKeyFilter] = useState<string>(initialProfileKey ?? '');
   const [capabilityFilter, setCapabilityFilter] = useState('__all__');
   const [billingModeFilter, setBillingModeFilter] = useState<'__all__' | ModelBillingMode>('__all__');
-  const [traceFilter, setTraceFilter] = useState('');
+  const [trafficLaneFilter, setTrafficLaneFilter] = useState<
+    'all' | 'primary' | 'canary' | 'canary_fallback' | 'jev_fallback'
+  >(initialTrafficLane ?? 'all');
+  const [keywordFilter, setKeywordFilter] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
 
   const [logs, setLogs] = useState<readonly AdminInvocationSummaryDto[]>([]);
   const [totalLogs, setTotalLogs] = useState(0);
+  const [sessionSummary, setSessionSummary] = useState<AdminSessionSummaryDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (focusSeq <= 0) return;
+    setProfileKeyFilter(initialProfileKey ?? '');
+    setTrafficLaneFilter(initialTrafficLane ?? 'all');
+    setPage(1);
+  }, [focusSeq, initialProfileKey, initialTrafficLane]);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -73,18 +106,31 @@ export function InvocationsTab({ onJumpToAsyncJobs }: InvocationsTabProps) {
         pageSize,
         window: windowKey,
         trafficSource,
+        profileKey: profileKeyFilter || undefined,
         capabilityFamily: capabilityFilter === '__all__' ? undefined : capabilityFilter,
         billingMode: billingModeFilter === '__all__' ? undefined : billingModeFilter,
-        traceId: traceFilter.trim() || undefined,
+        trafficLane: trafficLaneFilter === 'all' ? undefined : trafficLaneFilter,
+        keyword: keywordFilter.trim() || undefined,
       });
       setLogs(lRes.items);
       setTotalLogs(lRes.pagination.total);
+      setSessionSummary(lRes.sessionSummary ?? null);
     } catch (err) {
       setError(err instanceof Error ? err.message : '加载模型调用明细失败');
     } finally {
       setLoading(false);
     }
-  }, [windowKey, trafficSource, capabilityFilter, billingModeFilter, page, pageSize, traceFilter]);
+  }, [
+    windowKey,
+    trafficSource,
+    profileKeyFilter,
+    capabilityFilter,
+    billingModeFilter,
+    trafficLaneFilter,
+    page,
+    pageSize,
+    keywordFilter,
+  ]);
 
   useEffect(() => {
     void loadData();
@@ -98,32 +144,50 @@ export function InvocationsTab({ onJumpToAsyncJobs }: InvocationsTabProps) {
     },
     {
       key: 'profileKey',
-      header: '策略 / 模式',
-      cell: (r) => (
-        <div className="space-y-0.5">
-          <div className="flex items-center gap-1.5">
-            <Text size="label">
-              {r.profileDisplayName
-                ? r.profileArchived
-                  ? `${r.profileDisplayName}（已归档）`
-                  : r.profileDisplayName
-                : r.profileKey ?? '指定模型'}
-            </Text>
-            {r.resolvedTier ? (
-              <Tag tone={r.resolvedTier === 'pro' ? 'blue' : 'gray'}>
-                {r.resolvedTier === 'pro' ? '旗舰' : '极速'}
-              </Tag>
-            ) : null}
-          </div>
-          {r.profileKey ? (
-            <div>
-              <Text size="label" tone="muted" mono>
-                {r.profileKey}
+      header: '策略 / 泳道',
+      cell: (r) => {
+        const isCanary = r.trafficLane === 'canary';
+        return (
+          <div className="space-y-0.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Text size="label">
+                {r.profileDisplayName
+                  ? r.profileArchived
+                    ? `${r.profileDisplayName}（已归档）`
+                    : r.profileDisplayName
+                  : r.profileKey ?? '指定模型'}
               </Text>
+              {r.resolvedTier ? (
+                <Tag tone={r.resolvedTier === 'pro' ? 'blue' : 'gray'} size="sm">
+                  {r.resolvedTier === 'pro' ? '旗舰' : '极速'}
+                </Tag>
+              ) : null}
+              {isCanary ? (
+                <Tag tone={r.canaryFallback ? 'orange' : 'blue'} size="sm">
+                  {r.canaryFallback ? '灰度回退' : '灰度'}
+                </Tag>
+              ) : r.stickyHit === true ? (
+                <Tag tone="turquoise" size="sm">
+                  粘滞
+                </Tag>
+              ) : null}
             </div>
-          ) : null}
-        </div>
-      ),
+            <div className="flex flex-wrap items-center gap-2">
+              {r.profileKey ? (
+                <Text size="label" tone="muted" mono>
+                  {r.profileKey}
+                </Text>
+              ) : null}
+              {r.agentTraceJson?.turnId ? (
+                <Text size="label" tone="subtle" mono>
+                  {r.agentTraceJson.turnId}
+                  {r.agentTraceJson.stepSeq !== undefined ? ` · #${r.agentTraceJson.stepSeq}` : ''}
+                </Text>
+              ) : null}
+            </div>
+          </div>
+        );
+      },
     },
     {
       key: 'modelKey',
@@ -174,9 +238,14 @@ export function InvocationsTab({ onJumpToAsyncJobs }: InvocationsTabProps) {
     },
     {
       key: 'latency',
-      header: '总耗时',
+      header: 'TTFT / 总耗时',
       numeric: true,
-      cell: (r) => <Text size="label" mono>{r.totalLatencyMs} ms</Text>,
+      cell: (r) => (
+        <Text size="label" mono>
+          {r.ttftMs !== null && r.ttftMs > 0 ? `${r.ttftMs} / ` : ''}
+          {r.totalLatencyMs} ms
+        </Text>
+      ),
     },
     {
       key: 'cost',
@@ -206,7 +275,7 @@ export function InvocationsTab({ onJumpToAsyncJobs }: InvocationsTabProps) {
   return (
     <div className="gw-stage">
       <div className="gw-tools">
-        <div className="w-36">
+        <div className="w-32">
           <SelectInput
             aria-label="调用明细时间窗"
             value={windowKey}
@@ -221,7 +290,7 @@ export function InvocationsTab({ onJumpToAsyncJobs }: InvocationsTabProps) {
             ]}
           />
         </div>
-        <div className="w-36">
+        <div className="w-32">
           <SelectInput
             aria-label="调用明细流量来源"
             value={trafficSource}
@@ -236,7 +305,18 @@ export function InvocationsTab({ onJumpToAsyncJobs }: InvocationsTabProps) {
             ]}
           />
         </div>
-        <div className="w-40">
+        <div className="w-36">
+          <SelectInput
+            aria-label="按流量泳道筛选"
+            value={trafficLaneFilter}
+            onValueChange={(v) => {
+              setTrafficLaneFilter(v as 'all' | 'primary' | 'canary' | 'canary_fallback' | 'jev_fallback');
+              setPage(1);
+            }}
+            options={TRAFFIC_LANE_OPTIONS}
+          />
+        </div>
+        <div className="w-36">
           <SelectInput
             aria-label="按能力类型筛选"
             value={capabilityFilter}
@@ -247,7 +327,7 @@ export function InvocationsTab({ onJumpToAsyncJobs }: InvocationsTabProps) {
             options={CAPABILITY_FAMILY_OPTIONS}
           />
         </div>
-        <div className="w-40">
+        <div className="w-36">
           <SelectInput
             aria-label="按结算方式筛选"
             value={billingModeFilter}
@@ -258,21 +338,34 @@ export function InvocationsTab({ onJumpToAsyncJobs }: InvocationsTabProps) {
             options={BILLING_MODE_OPTIONS}
           />
         </div>
-        <div className="min-w-48 flex-1 sm:max-w-56">
+        <div className="min-w-48 flex-1 sm:max-w-64">
           <TextInput
-            name="traceFilter"
+            name="keywordFilter"
             autoComplete="off"
             spellCheck={false}
-            aria-label="按追踪编号搜索"
-            placeholder="追踪编号精确检索"
-            value={traceFilter}
+            aria-label="按链路、会话或轮次标识检索"
+            placeholder="搜索链路 / 会话 / 轮次 ID…"
+            value={keywordFilter}
             onChange={(e) => {
-              setTraceFilter(e.target.value);
+              setKeywordFilter(e.target.value);
               setPage(1);
             }}
           />
         </div>
         <div className="gw-tools-grow">
+          {profileKeyFilter ? (
+            <Button
+              type="button"
+              variant="text"
+              size="sm"
+              onClick={() => {
+                setProfileKeyFilter('');
+                setPage(1);
+              }}
+            >
+              清除策略筛选 ({profileKeyFilter})
+            </Button>
+          ) : null}
           <Button type="button" variant="secondary" size="sm" onClick={() => void loadData()}>
             刷新
           </Button>
@@ -280,6 +373,50 @@ export function InvocationsTab({ onJumpToAsyncJobs }: InvocationsTabProps) {
       </div>
 
       {error ? <InlineCallout tone="error">{error}</InlineCallout> : null}
+
+      {/* 955 FR-08：会话/轮次聚合摘要条（COPY-09） */}
+      {sessionSummary ? (
+        <Surface
+          tone="selected"
+          radius="md"
+          border="hairline"
+          padding="sm"
+          className="flex flex-wrap items-center justify-between gap-2"
+        >
+          <Text size="label">
+            当前{sessionSummary.matchType === 'session' ? '会话' : '轮次'}检索共{' '}
+            <Text weight="semibold" mono>
+              {sessionSummary.totalCalls}
+            </Text>{' '}
+            次调用 · 缓存命中率{' '}
+            <Text weight="semibold" mono>
+              {sessionSummary.cacheHitRateBps !== null
+                ? `${(sessionSummary.cacheHitRateBps / 100).toFixed(1)}%`
+                : '—'}
+            </Text>{' '}
+            · 总输入{' '}
+            <Text weight="semibold" mono>
+              {sessionSummary.totalInputTokens.toLocaleString()}
+            </Text>{' '}
+            / 输出{' '}
+            <Text weight="semibold" mono>
+              {sessionSummary.totalOutputTokens.toLocaleString()}
+            </Text>{' '}
+            Token · 估算成本{' '}
+            <Text weight="semibold" mono>
+              ¥{microsToYuanString(sessionSummary.totalCostCnyMicros)}
+            </Text>{' '}
+            · 消耗{' '}
+            <Text weight="semibold" mono>
+              {sessionSummary.totalChargedPoints.toLocaleString()}
+            </Text>{' '}
+            点
+          </Text>
+          <Text size="label" tone="muted" mono>
+            {sessionSummary.matchValue}
+          </Text>
+        </Surface>
+      ) : null}
 
       <section className="gw-panel gw-sticky-actions space-y-4">
         <DataTable

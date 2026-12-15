@@ -34,6 +34,7 @@ import type {
 import type { ModelConfigCache } from '../infra/config-cache.js';
 import type { ModelRateLimiter } from '../infra/redis-rate-limiter.js';
 import type { ModelCircuitBreaker } from '../infra/redis-circuit-breaker.js';
+import type { ModelStickyStore } from '../infra/redis-sticky-store.js';
 import type { ComplexityRouterPort } from '../domain/tier-router.js';
 import { RUNTIME_HARD_CAPS } from '../domain/param-merger.js';
 import { ZERO_TOKEN_USAGE, type NormalizedTokenUsage } from '../domain/token-normalizer.js';
@@ -51,6 +52,7 @@ export interface PipelineDeps {
   readonly configCache: ModelConfigCache;
   readonly rateLimiter: ModelRateLimiter;
   readonly circuitBreaker: ModelCircuitBreaker;
+  readonly stickyStore?: ModelStickyStore;
   readonly billingPort: ModelBillingPort;
   readonly fileResolver?: ModelFileResolverPort;
   readonly inputGuard?: ModelInputGuardPort;
@@ -275,6 +277,7 @@ export async function executeSyncWithGovernance<T>(
     readonly hasOutputSchema?: boolean;
     readonly guardMode?: 'enforce' | 'bypass_for_compliance';
     readonly billingContext?: SubCallBillingContext;
+    readonly affinityKey?: string;
     readonly agentTrace?: AgentTraceLink;
     readonly signal?: AbortSignal;
     /** 候选前置校验钩子（位于查计价/建 Hold 之前，返回 skip 时顺延且不计熔断） */
@@ -307,8 +310,10 @@ export async function executeSyncWithGovernance<T>(
     tools: params.tools,
     callerOverrides: params.callerOverrides,
     hasOutputSchema: params.hasOutputSchema,
+    affinityKey: params.affinityKey,
     snapshot,
     circuitBreaker: deps.circuitBreaker,
+    stickyStore: deps.stickyStore,
     customRouter: deps.customRouter,
   });
 
@@ -542,6 +547,17 @@ export async function executeSyncWithGovernance<T>(
         finalStatus = 'SUCCEEDED';
 
         const totalLatencyMs = Date.now() - startMs;
+        const canaryFallback =
+          plan.trafficLane === 'canary' &&
+          Boolean(plan.canaryModelKey) &&
+          candidate.modelKey !== plan.canaryModelKey;
+        // 955 FR-01：主链成功且启用粘滞时异步写入/续期粘滞键（fire-and-forget，不阻塞主响应）
+        if (plan.trafficLane === 'primary' && plan.stickyConfig && deps.stickyStore) {
+          void deps.stickyStore.setStickyModel({
+            ...plan.stickyConfig,
+            modelKey: candidate.modelKey,
+          });
+        }
         attempts.push({
           attempt: idx + 1,
           modelKey: candidate.modelKey,
@@ -588,6 +604,10 @@ export async function executeSyncWithGovernance<T>(
             ? outcome.data
             : { text: outcome.responseSummary }) as Record<string, unknown>,
           agentTraceJson: params.agentTrace ?? null,
+          trafficLane: plan.trafficLane,
+          stickyHit: plan.stickyHit,
+          canaryFallback,
+          tierDecisionLatencyMs: plan.tierDecisionLatencyMs ?? null,
         });
 
         return {
@@ -702,6 +722,10 @@ export async function executeSyncWithGovernance<T>(
         redactedRequestBody: redactedReq,
         redactedResponseBody: null,
         agentTraceJson: params.agentTrace ?? null,
+        trafficLane: plan.trafficLane,
+        stickyHit: plan.stickyHit,
+        canaryFallback: false,
+        tierDecisionLatencyMs: plan.tierDecisionLatencyMs ?? null,
       });
     }
   }

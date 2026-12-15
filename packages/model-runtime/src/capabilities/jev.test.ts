@@ -536,7 +536,7 @@ describe('959 内置厂商覆写 jev 域自动发现与主类型锁定 (BR-03)',
       },
     });
 
-    expect(result.domains).toEqual([{ domain: 'jev', ok: true, modelCount: 1 }]);
+    expect(result.domains).toEqual([{ domain: 'jev', ok: true, checkStatus: 'OK', modelCount: 1 }]);
     expect(result.models).toHaveLength(1);
     // 即使模型名为 bge-reranker-v2-m3，也必须锁定为 jev 而非 embedding/rerank
     expect(result.models[0]?.modelType).toBe('jev');

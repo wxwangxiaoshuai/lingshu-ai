@@ -9,6 +9,7 @@ export interface GatewayReadinessBarProps {
   readonly onFixUnpricedModels: () => void;
   readonly onFixUnhealthyProviders: () => void;
   readonly onFixOpenCircuitProfiles: (firstProfileKey?: string) => void;
+  readonly onFixUpstreamMissingModels: () => void;
 }
 
 /** 网关就绪度引导条（1:1 对齐 gateway.html .healthbar）：Tabs 下方；待办项本身即为可点按钮 */
@@ -20,6 +21,7 @@ export function GatewayReadinessBar({
   onFixUnpricedModels,
   onFixUnhealthyProviders,
   onFixOpenCircuitProfiles,
+  onFixUpstreamMissingModels,
 }: GatewayReadinessBarProps) {
   if (!readiness || readiness.totalPendingCount <= 0) {
     return null;
@@ -83,6 +85,21 @@ export function GatewayReadinessBar({
             onClick={() => onFixOpenCircuitProfiles(readiness.openCircuitProfileKeys[0])}
           >
             {readiness.openCircuitProfilesCount} 条策略熔断
+          </Button>
+        </span>
+      ) : null}
+
+      {readiness.upstreamMissingModelsCount > 0 ? (
+        <span className="gw-healthbar-item">
+          <Button
+            type="button"
+            variant="text"
+            size="sm"
+            onClick={onFixUpstreamMissingModels}
+          >
+            {readiness.upstreamMissingAffectedProfilesCount > 0
+              ? `${readiness.upstreamMissingModelsCount} 个模型上游已下线（影响 ${readiness.upstreamMissingAffectedProfilesCount} 条策略）`
+              : `${readiness.upstreamMissingModelsCount} 个模型上游已下线`}
           </Button>
         </span>
       ) : null}

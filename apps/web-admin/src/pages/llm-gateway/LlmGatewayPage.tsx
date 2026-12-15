@@ -17,6 +17,7 @@ import { RoutingProfilesTab } from './RoutingProfilesTab';
 import { ProvidersAndModelsTab } from './ProvidersAndModelsTab';
 import { ModelPlaygroundModal } from './ModelPlaygroundModal';
 import { GatewayReadinessBar } from './GatewayReadinessBar';
+import { RoutingProfileFormModal } from './RoutingProfileFormModal';
 
 type GatewayTabKey = 'overview' | 'providers' | 'profiles' | 'invocations' | 'async_jobs';
 
@@ -39,14 +40,25 @@ export function LlmGatewayPage() {
   const [providersFocus, setProvidersFocus] = useState<{
     subTab: 'providers' | 'models';
     pricingFilter: 'all' | 'unpriced';
+    driftOnly: boolean;
     unhealthyOnly: boolean;
     seq: number;
-  }>({ subTab: 'providers', pricingFilter: 'all', unhealthyOnly: false, seq: 0 });
+  }>({ subTab: 'providers', pricingFilter: 'all', driftOnly: false, unhealthyOnly: false, seq: 0 });
   const [profilesFocus, setProfilesFocus] = useState<{
     openProfileKey?: string;
     onlyOpenCircuit?: boolean;
     seq: number;
   }>({ seq: 0 });
+  const [invocationsFocus, setInvocationsFocus] = useState<{
+    profileKey?: string;
+    trafficLane?: 'all' | 'primary' | 'canary' | 'canary_fallback' | 'jev_fallback';
+    seq: number;
+  }>({ seq: 0 });
+
+  // 955 UI-01：大盘原地打开策略配置 XL 大弹窗（不跳 Tab）及原地变更后的大盘刷新序号
+  const [overviewProfileModalOpen, setOverviewProfileModalOpen] = useState(false);
+  const [overviewEditingProfile, setOverviewEditingProfile] = useState<AdminRoutingProfileDto | null>(null);
+  const [overviewRefreshSeq, setOverviewRefreshSeq] = useState(0);
 
   const [playgroundOpen, setPlaygroundOpen] = useState(false);
   const [playgroundTarget, setPlaygroundTarget] = useState<ModelTarget | null>(null);
@@ -79,6 +91,11 @@ export function LlmGatewayPage() {
 
   useEffect(() => {
     loadGatewaySummary();
+  }, [loadGatewaySummary]);
+
+  const handleGatewayMutated = useCallback(() => {
+    loadGatewaySummary();
+    setOverviewRefreshSeq((prev) => prev + 1);
   }, [loadGatewaySummary]);
 
   const modelsByKey = useMemo(
@@ -136,6 +153,7 @@ export function LlmGatewayPage() {
                 setProvidersFocus((prev) => ({
                   subTab: 'models',
                   pricingFilter: 'unpriced',
+                  driftOnly: false,
                   unhealthyOnly: false,
                   seq: prev.seq + 1,
                 }));
@@ -145,6 +163,7 @@ export function LlmGatewayPage() {
                 setProvidersFocus((prev) => ({
                   subTab: 'providers',
                   pricingFilter: 'all',
+                  driftOnly: false,
                   unhealthyOnly: true,
                   seq: prev.seq + 1,
                 }));
@@ -158,6 +177,16 @@ export function LlmGatewayPage() {
                 }));
                 setActiveTab('profiles');
               }}
+              onFixUpstreamMissingModels={() => {
+                setProvidersFocus((prev) => ({
+                  subTab: 'models',
+                  pricingFilter: 'all',
+                  driftOnly: true,
+                  unhealthyOnly: false,
+                  seq: prev.seq + 1,
+                }));
+                setActiveTab('providers');
+              }}
             />
           }
           items={[
@@ -166,10 +195,33 @@ export function LlmGatewayPage() {
               label: '运行大盘',
               content: (
                 <OverviewTab
+                  allProfiles={allProfiles}
+                  allModels={allModels}
+                  canManageGateway={canManageGateway}
+                  refreshSeq={overviewRefreshSeq}
                   onActiveAsyncCountChange={setActiveAsyncCount}
                   onJumpToAsyncJobs={handleJumpToAsyncJobs}
-                  onJumpToInvocations={() => setActiveTab('invocations')}
+                  onJumpToInvocations={(opts) => {
+                    setInvocationsFocus((prev) => ({
+                      profileKey: opts?.profileKey,
+                      trafficLane: opts?.trafficLane ?? 'all',
+                      seq: prev.seq + 1,
+                    }));
+                    setActiveTab('invocations');
+                  }}
                   onJumpToProviders={() => setActiveTab('providers')}
+                  onOpenProfileConfig={(pk) => {
+                    const target = pk
+                      ? (allProfiles.find((p) => p.profileKey === pk) ?? allProfiles[0] ?? null)
+                      : (allProfiles[0] ?? null);
+                    if (!target) {
+                      toast.info('暂无可配置的路由策略');
+                      return;
+                    }
+                    setOverviewEditingProfile(target);
+                    setOverviewProfileModalOpen(true);
+                  }}
+                  onGatewayMutated={handleGatewayMutated}
                 />
               ),
             },
@@ -180,9 +232,10 @@ export function LlmGatewayPage() {
                 <ProvidersAndModelsTab
                   initialSubTab={providersFocus.subTab}
                   initialPricingFilter={providersFocus.pricingFilter}
+                  initialDriftOnly={providersFocus.driftOnly}
                   focusUnhealthyProviders={providersFocus.unhealthyOnly}
                   focusSeq={providersFocus.seq}
-                  onGatewayMutated={loadGatewaySummary}
+                  onGatewayMutated={handleGatewayMutated}
                   onGoToProfiles={(profileKey) => {
                     if (profileKey) {
                       setProfilesFocus((prev) => ({
@@ -205,7 +258,7 @@ export function LlmGatewayPage() {
                   focusProfileKey={profilesFocus.openProfileKey}
                   focusOnlyOpenCircuit={profilesFocus.onlyOpenCircuit}
                   focusSeq={profilesFocus.seq}
-                  onGatewayMutated={loadGatewaySummary}
+                  onGatewayMutated={handleGatewayMutated}
                   onOpenPlayground={handleOpenPlayground}
                 />
               ),
@@ -213,7 +266,14 @@ export function LlmGatewayPage() {
             {
               value: 'invocations',
               label: '调用明细',
-              content: <InvocationsTab onJumpToAsyncJobs={handleJumpToAsyncJobs} />,
+              content: (
+                <InvocationsTab
+                  initialProfileKey={invocationsFocus.profileKey}
+                  initialTrafficLane={invocationsFocus.trafficLane}
+                  focusSeq={invocationsFocus.seq}
+                  onJumpToAsyncJobs={handleJumpToAsyncJobs}
+                />
+              ),
             },
             {
               value: 'async_jobs',
@@ -230,6 +290,18 @@ export function LlmGatewayPage() {
           ]}
         />
       </div>
+
+      <RoutingProfileFormModal
+        open={overviewProfileModalOpen}
+        onOpenChange={setOverviewProfileModalOpen}
+        editingProfile={overviewEditingProfile}
+        allowProfileSwitch
+        onSwitchProfile={(p) => setOverviewEditingProfile(p)}
+        allProfiles={allProfiles}
+        models={allModels}
+        canManagePricing={canManagePricing}
+        onSaved={handleGatewayMutated}
+      />
 
       <ModelPlaygroundModal
         open={playgroundOpen}

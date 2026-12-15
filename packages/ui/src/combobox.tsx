@@ -11,6 +11,10 @@ export interface ComboboxProps {
   readonly options: readonly SelectOption[];
   readonly value?: string;
   readonly onValueChange: (value: string) => void;
+  /** 可选：受控搜索词变更回调，用于远程检索（如白名单租户选择器） */
+  readonly onSearchChange?: (query: string) => void;
+  /** 可选：设为 false 时禁用 cmdk 本地过滤，由远端结果直接驱动选项列表（默认 true） */
+  readonly shouldFilter?: boolean;
   readonly placeholder?: string;
   readonly searchPlaceholder?: string;
   readonly emptyText?: string;
@@ -21,8 +25,22 @@ export interface ComboboxProps {
   readonly 'aria-invalid'?: boolean;
 }
 
-/** 可搜索下拉：选项较多（门店、行业、成员）时替代 SelectInput；Popover + cmdk 提供过滤与键盘导航 */
-export function Combobox({ id, options, value, onValueChange, placeholder = '请选择', searchPlaceholder = '搜索…', emptyText = '没有匹配项', disabled, controlSize, className, ...aria }: ComboboxProps) {
+/** 可搜索下拉：选项较多（门店、行业、成员、租户白名单）时替代 SelectInput；支持本地与远程检索及双行描述 */
+export function Combobox({
+  id,
+  options,
+  value,
+  onValueChange,
+  onSearchChange,
+  shouldFilter = true,
+  placeholder = '请选择',
+  searchPlaceholder = '搜索…',
+  emptyText = '没有匹配项',
+  disabled,
+  controlSize,
+  className,
+  ...aria
+}: ComboboxProps) {
   const [open, setOpen] = useState(false);
   const selected = options.find((o) => o.value === value);
   const invalid = Boolean(aria['aria-invalid']);
@@ -52,23 +70,46 @@ export function Combobox({ id, options, value, onValueChange, placeholder = '请
           sideOffset={6}
           className="z-50 w-[var(--radix-popover-trigger-width)] overflow-hidden rounded-md border border-hairline bg-surface text-body text-content shadow-overlay"
         >
-          <Cmdk>
-            <Cmdk.Input placeholder={searchPlaceholder} className="h-9 w-full border-b border-hairline bg-transparent px-3 text-body placeholder:text-content-subtle focus:outline-none" />
+          <Cmdk shouldFilter={shouldFilter}>
+            <Cmdk.Input
+              aria-label={searchPlaceholder}
+              placeholder={searchPlaceholder}
+              onValueChange={onSearchChange}
+              className="h-9 w-full border-b border-hairline bg-transparent px-3 text-body placeholder:text-content-subtle focus:outline-none"
+            />
             <Cmdk.List className="max-h-60 overflow-y-auto p-1">
               <Cmdk.Empty className="py-6 text-center text-label text-content-muted">{emptyText}</Cmdk.Empty>
               {options.map((opt) => (
                 <Cmdk.Item
                   key={opt.value}
-                  value={opt.label}
+                  value={opt.description ? `${opt.label} ${opt.description}` : opt.label}
                   disabled={opt.disabled}
                   onSelect={() => {
                     onValueChange(opt.value);
                     setOpen(false);
                   }}
-                  className="flex h-8 cursor-pointer items-center justify-between rounded-sm px-2.5 data-[disabled=true]:pointer-events-none data-[disabled=true]:text-content-disabled data-[selected=true]:bg-surface-hover"
+                  className={cn(
+                    'flex cursor-pointer items-center justify-between gap-2 rounded-sm px-2.5 data-[disabled=true]:pointer-events-none data-[disabled=true]:text-content-disabled data-[selected=true]:bg-surface-hover',
+                    opt.description ? 'min-h-11 py-1.5' : 'h-8',
+                  )}
                 >
-                  <span className={cn('truncate', opt.value === value && 'font-medium text-brand-action')}>{opt.label}</span>
-                  {opt.value === value ? <Check className="size-3.5 text-brand-action" strokeWidth={2} aria-hidden="true" /> : null}
+                  {opt.description ? (
+                    <div className="flex min-w-0 flex-col">
+                      <span className={cn('truncate', opt.value === value && 'font-medium text-brand-action')}>
+                        {opt.label}
+                      </span>
+                      <span className="truncate font-mono text-caption text-content-muted">
+                        {opt.description}
+                      </span>
+                    </div>
+                  ) : (
+                    <span className={cn('truncate', opt.value === value && 'font-medium text-brand-action')}>
+                      {opt.label}
+                    </span>
+                  )}
+                  {opt.value === value ? (
+                    <Check className="size-3.5 shrink-0 text-brand-action" strokeWidth={2} aria-hidden="true" />
+                  ) : null}
                 </Cmdk.Item>
               ))}
             </Cmdk.List>

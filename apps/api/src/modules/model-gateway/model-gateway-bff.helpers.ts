@@ -35,6 +35,55 @@ export interface GatewayReadinessDto {
   readonly unhealthyProvidersCount: number;
   readonly openCircuitProfilesCount: number;
   readonly openCircuitProfileKeys: readonly string[];
+  /** 955 未忽略的上游已下线模型数与受影响启用策略数 */
+  readonly upstreamMissingModelsCount: number;
+  readonly upstreamMissingAffectedProfilesCount: number;
+}
+
+/** 955 判断资产当前漂移是否已被运维忽略（指纹一致即视为已忽略） */
+export function isAssetDriftIgnored(
+  asset: Pick<ModelAssetRow, 'driftStatus' | 'driftFingerprint' | 'ignoredDriftFingerprint'>,
+): boolean {
+  return (
+    asset.driftStatus !== 'NORMAL' &&
+    asset.driftFingerprint !== null &&
+    asset.driftFingerprint === asset.ignoredDriftFingerprint
+  );
+}
+
+/** 955 收集单条策略引用的未忽略 UPSTREAM_MISSING 模型（含主备链与活跃灰度模型） */
+export function collectProfileDriftedModels(
+  profile: {
+    readonly fixedChainJson: readonly string[];
+    readonly fastChainJson: readonly string[];
+    readonly proChainJson: readonly string[];
+    readonly canaryConfigJson?: {
+      readonly enabled: boolean;
+      readonly fixedModelKey?: string | null;
+      readonly fastModelKey?: string | null;
+      readonly proModelKey?: string | null;
+    } | null;
+  },
+  assetsByKey: ReadonlyMap<string, ModelAssetRow>,
+): Array<{ readonly modelKey: string; readonly displayName: string }> {
+  const keys = new Set<string>([
+    ...profile.fixedChainJson,
+    ...profile.fastChainJson,
+    ...profile.proChainJson,
+  ]);
+  if (profile.canaryConfigJson?.enabled) {
+    if (profile.canaryConfigJson.fixedModelKey) keys.add(profile.canaryConfigJson.fixedModelKey);
+    if (profile.canaryConfigJson.fastModelKey) keys.add(profile.canaryConfigJson.fastModelKey);
+    if (profile.canaryConfigJson.proModelKey) keys.add(profile.canaryConfigJson.proModelKey);
+  }
+  const drifted: Array<{ readonly modelKey: string; readonly displayName: string }> = [];
+  for (const k of keys) {
+    const a = assetsByKey.get(k);
+    if (a && a.status === 'ACTIVE' && a.driftStatus === 'UPSTREAM_MISSING' && !isAssetDriftIgnored(a)) {
+      drifted.push({ modelKey: a.modelKey, displayName: a.displayName });
+    }
+  }
+  return drifted;
 }
 
 export interface SafeProviderDomainOverrideDto {
@@ -140,6 +189,9 @@ export function toSafeProviderDto(
     lastProbeAt: row.lastProbeAt?.toISOString() ?? null,
     lastProbeStatus: row.lastProbeStatus ?? null,
     lastProbeLatencyMs: row.lastProbeLatencyMs ?? null,
+    lastDriftCheckedAt: row.lastDriftCheckedAt?.toISOString() ?? null,
+    lastDriftCheckStatus: row.lastDriftCheckStatus ?? null,
+    lastDriftCheckMessage: row.lastDriftCheckMessage ?? null,
     modelCount: providerAssets.length,
     modelCountByType,
     unpricedModelCount,
@@ -153,13 +205,12 @@ export async function computeGatewayReadiness(
   deps: { readonly db: LingShuDb; readonly circuitBreaker: ModelCircuitBreaker },
   metersMap: ReadonlyMap<string, PricingMeterEntity>,
 ): Promise<GatewayReadinessDto> {
-  const [providers, assets, profiles] = await withPlatformAdminTransaction(deps.db, (tx) =>
-    Promise.all([
-      modelProviderRepository.listPlatform(tx),
-      modelAssetRepository.listPlatform(tx),
-      modelRoutingProfileRepository.listPlatform(tx),
-    ]),
-  );
+  const [providers, assets, profiles] = await withPlatformAdminTransaction(deps.db, async (tx) => {
+    const loadedProviders = await modelProviderRepository.listPlatform(tx);
+    const loadedAssets = await modelAssetRepository.listPlatform(tx);
+    const loadedProfiles = await modelRoutingProfileRepository.listPlatform(tx);
+    return [loadedProviders, loadedAssets, loadedProfiles] as const;
+  });
 
   const unboundSystemProfileKeys = profiles
     .filter(
@@ -201,11 +252,21 @@ export async function computeGatewayReadiness(
     .filter((p) => [...p.fixedChainJson, ...p.fastChainJson, ...p.proChainJson].some((k) => openKeySet.has(k)))
     .map((p) => p.profileKey);
 
+  // 955 CHG-02：仅统计未忽略的 UPSTREAM_MISSING 资产与受其影响的 ACTIVE 策略
+  const assetsByKey = new Map(assets.map((a) => [a.modelKey, a]));
+  const upstreamMissingModelsCount = assets.filter(
+    (a) => a.status === 'ACTIVE' && a.driftStatus === 'UPSTREAM_MISSING' && !isAssetDriftIgnored(a),
+  ).length;
+  const upstreamMissingAffectedProfilesCount = activeProfiles.filter(
+    (p) => collectProfileDriftedModels(p, assetsByKey).length > 0,
+  ).length;
+
   const totalPendingCount =
     unboundSystemProfileKeys.length +
     unpricedModelsCount +
     unhealthyProvidersCount +
-    openCircuitProfileKeys.length;
+    openCircuitProfileKeys.length +
+    upstreamMissingModelsCount;
 
   return {
     totalPendingCount,
@@ -215,6 +276,8 @@ export async function computeGatewayReadiness(
     unhealthyProvidersCount,
     openCircuitProfilesCount: openCircuitProfileKeys.length,
     openCircuitProfileKeys,
+    upstreamMissingModelsCount,
+    upstreamMissingAffectedProfilesCount,
   };
 }
 
@@ -251,15 +314,15 @@ export async function loadReadableNameResolver(
     (id) => id && id !== PLATFORM_TENANT_ID,
   ) as TenantId[];
 
-  const [assets, profiles, tenantMap] = await withPlatformAdminTransaction(db, (tx) =>
-    Promise.all([
-      input.needModels ? modelAssetRepository.listPlatform(tx) : Promise.resolve([]),
-      input.needProfiles ? modelRoutingProfileRepository.listPlatform(tx) : Promise.resolve([]),
+  const [assets, profiles, tenantMap] = await withPlatformAdminTransaction(db, async (tx) => {
+    const loadedAssets = input.needModels ? await modelAssetRepository.listPlatform(tx) : [];
+    const loadedProfiles = input.needProfiles ? await modelRoutingProfileRepository.listPlatform(tx) : [];
+    const loadedTenantMap =
       uniqueTenantIds.length > 0
-        ? tenantRepository.findNamesByIdsPlatform(tx, uniqueTenantIds)
-        : Promise.resolve(new Map<string, string>()),
-    ]),
-  );
+        ? await tenantRepository.findNamesByIdsPlatform(tx, uniqueTenantIds)
+        : new Map<string, string>();
+    return [loadedAssets, loadedProfiles, loadedTenantMap] as const;
+  });
 
   const modelNameMap = new Map<string, string>(assets.map((a) => [a.modelKey, a.displayName]));
   const profileNameMap = new Map<string, string>(profiles.map((p) => [p.profileKey, p.displayName]));

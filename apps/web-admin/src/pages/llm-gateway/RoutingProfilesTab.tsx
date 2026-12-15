@@ -277,89 +277,131 @@ export function RoutingProfilesTab({
         ? `思考：${THINKING_POLICY_LABELS[p.thinkingPolicy ?? 'off']}`
         : MODEL_TYPE_LABELS[inferModelTypeFromCapabilities(p.requiredCapabilities)];
 
+    const driftedModels = p.driftedModels ?? [];
+    const stickyMins = p.stickyTtlSeconds > 0 ? Math.round(p.stickyTtlSeconds / 60) : 0;
+    const canary = p.canaryConfigJson;
+
     return (
-      <div key={p.id} className="gw-policy-row">
-        <div className="min-w-0 space-y-1">
-          <Text as="div" weight="semibold">{p.displayName}</Text>
-          <Text as="div" size="label" tone="muted" mono>
-            {p.profileKey} · {modeLabel}
-          </Text>
-          <Text as="div" size="label" tone="muted">{capabilityHint}</Text>
-          {(p.unpricedModelKeys?.length ?? 0) > 0 ? (
-            <Tag tone="orange">{p.unpricedModelKeys!.length} 个待配价</Tag>
-          ) : null}
-          {p.status === 'DISABLED' ? <Tag tone="gray">草稿/停用</Tag> : null}
-          {p.poolOverride ? (
-            <Tag tone={p.poolOverride === 'kb_ingest' ? 'wathet' : 'gray'}>
-              {MODEL_RESOURCE_POOL_LABELS[p.poolOverride]}
-            </Tag>
-          ) : null}
-        </div>
+      <div key={p.id} className="space-y-2">
+        <div className="gw-policy-row">
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Text as="div" weight="semibold">{p.displayName}</Text>
+              {stickyMins > 0 ? (
+                <Tag tone="turquoise" size="sm">
+                  粘滞 {stickyMins}m
+                </Tag>
+              ) : null}
+              {canary?.enabled ? (
+                <Tag tone="blue" size="sm">
+                  {canary.percent > 0 ? `灰度 ${canary.percent}%` : '白名单灰度'}
+                </Tag>
+              ) : null}
+            </div>
+            <Text as="div" size="label" tone="muted" mono>
+              {p.profileKey} · {modeLabel}
+            </Text>
+            <Text as="div" size="label" tone="muted">{capabilityHint}</Text>
+            {(p.unpricedModelKeys?.length ?? 0) > 0 ? (
+              <Tag tone="orange">{p.unpricedModelKeys!.length} 个待配价</Tag>
+            ) : null}
+            {p.status === 'DISABLED' ? <Tag tone="gray">草稿/停用</Tag> : null}
+            {p.poolOverride ? (
+              <Tag tone={p.poolOverride === 'kb_ingest' ? 'wathet' : 'gray'}>
+                {MODEL_RESOURCE_POOL_LABELS[p.poolOverride]}
+              </Tag>
+            ) : null}
+          </div>
 
-        <div className="gw-policy-tracks">
-          {p.routingMode === 'auto_tier' ? (
-            <>
-              {renderPolicyTrack('极速', p.fastChainJson, 'fast')}
-              {renderPolicyTrack('旗舰', p.proChainJson, 'pro')}
-            </>
-          ) : (
-            renderPolicyTrack(isUnbound ? '草稿' : '主模型', p.fixedChainJson, 'fixed')
-          )}
-        </div>
+          <div className="gw-policy-tracks">
+            {p.routingMode === 'auto_tier' ? (
+              <>
+                {renderPolicyTrack('极速', p.fastChainJson, 'fast')}
+                {renderPolicyTrack('旗舰', p.proChainJson, 'pro')}
+              </>
+            ) : (
+              renderPolicyTrack(isUnbound ? '草稿' : '主模型', p.fixedChainJson, 'fixed')
+            )}
+          </div>
 
-        <div className="space-y-2">
-          <StatusBadge tone={hasOpenCircuit ? 'red' : isUnbound ? 'orange' : 'green'}>
-            {hasOpenCircuit ? '存在熔断' : isUnbound ? '未绑定模型' : '通道健康'}
-          </StatusBadge>
-          {hasOpenCircuit && canManageGateway ? (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => void handleResetCircuit(p.profileKey)}
-            >
-              恢复主通道
-            </Button>
-          ) : null}
-        </div>
-
-        {canManageGateway ? (
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            <Button
-              type="button"
-              variant="text"
-              size="sm"
-              disabled={isUnbound}
-              onClick={() =>
-                onOpenPlayground(
-                  { mode: 'profile', profileKey: p.profileKey },
-                  p.displayName,
-                  inferModelTypeFromCapabilities(p.requiredCapabilities),
-                )
-              }
-            >
-              测试策略
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                setEditing(p);
-                setDetailModalOpen(true);
-              }}
-            >
-              配置策略
-            </Button>
-            {p.profileType === 'custom' ? (
-              <Button type="button" variant="danger-outline" size="sm" onClick={() => setDeleting(p)}>
-                删除
+          <div className="space-y-2">
+            <StatusBadge tone={hasOpenCircuit ? 'red' : isUnbound ? 'orange' : 'green'}>
+              {hasOpenCircuit ? '存在熔断' : isUnbound ? '未绑定模型' : '通道健康'}
+            </StatusBadge>
+            {hasOpenCircuit && canManageGateway ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => void handleResetCircuit(p.profileKey)}
+              >
+                恢复主通道
               </Button>
             ) : null}
           </div>
-        ) : (
-          <Text size="label" tone="muted">只读</Text>
-        )}
+
+          {canManageGateway ? (
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Button
+                type="button"
+                variant="text"
+                size="sm"
+                disabled={isUnbound}
+                onClick={() =>
+                  onOpenPlayground(
+                    { mode: 'profile', profileKey: p.profileKey },
+                    p.displayName,
+                    inferModelTypeFromCapabilities(p.requiredCapabilities),
+                  )
+                }
+              >
+                测试策略
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setEditing(p);
+                  setDetailModalOpen(true);
+                }}
+              >
+                配置策略
+              </Button>
+              {p.profileType === 'custom' ? (
+                <Button type="button" variant="danger-outline" size="sm" onClick={() => setDeleting(p)}>
+                  删除
+                </Button>
+              ) : null}
+            </div>
+          ) : (
+            <Text size="label" tone="muted">只读</Text>
+          )}
+        </div>
+        {driftedModels.length > 0 ? (
+          <InlineCallout tone="warn">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>
+                {driftedModels.length === 1
+                  ? `依赖模型「${driftedModels[0]!.displayName}」已从上游列表消失，建议尽快替换`
+                  : `依赖模型「${driftedModels[0]!.displayName}」等 ${driftedModels.length} 个模型已从上游列表消失，建议尽快替换`}
+              </span>
+              {canManageGateway ? (
+                <Button
+                  type="button"
+                  variant="text"
+                  size="sm"
+                  onClick={() => {
+                    setEditing(p);
+                    setDetailModalOpen(true);
+                  }}
+                >
+                  去替换 →
+                </Button>
+              ) : null}
+            </div>
+          </InlineCallout>
+        ) : null}
       </div>
     );
   }

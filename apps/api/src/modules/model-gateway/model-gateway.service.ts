@@ -14,7 +14,9 @@ import {
   parseModelConfigByType,
   resolveBuiltInModerationConfig,
   sanitizeModelSlug,
+  validateCanaryBusinessRules,
   type AutoTierRules,
+  type CanaryConfig,
   type CapabilitySource,
   type ModalityPolicyJson,
   type ModelAssetId,
@@ -68,8 +70,10 @@ import {
 import type { PricingService } from '@lingshu/core-domains/catalog-pricing';
 import type { FileQueryPort } from '@lingshu/core-domains/file';
 import {
+  collectProfileDriftedModels,
   computeGatewayReadiness,
   decryptProviderRowToAccount,
+  isAssetDriftIgnored,
   resolveAssetEffectiveProtocol,
   toSafeProviderDto,
 } from './model-gateway-bff.helpers.js';
@@ -167,6 +171,13 @@ function toModelAssetDto(
     lastProbedAt: a.lastProbedAt?.toISOString() ?? null,
     probeEvidence: a.probeEvidenceJson ?? null,
     configJson: resolveBuiltInModerationConfig(effectiveProtocol, a.providerModelId) ?? a.configJson,
+    driftStatus: a.driftStatus,
+    driftFingerprint: a.driftFingerprint ?? null,
+    driftDetailsJson: a.driftDetailsJson ?? null,
+    driftDetectedAt: a.driftDetectedAt?.toISOString() ?? null,
+    ignoredDriftFingerprint: a.ignoredDriftFingerprint ?? null,
+    ignoredDriftAt: a.ignoredDriftAt?.toISOString() ?? null,
+    isDriftIgnored: isAssetDriftIgnored(a),
     status: a.status,
     ...meterSummary,
     createdAt: a.createdAt.toISOString(),
@@ -225,9 +236,19 @@ function assertLlmJevThinkingCompatibility(
 }
 
 export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
+  async function loadAllModelMetersMap(): Promise<Map<string, PricingMeterEntity>> {
+    const res = await deps.pricingService.listMetersAdmin({ page: 1, pageSize: 500 });
+    if (res.pagination.total > res.items.length) {
+      logger.warn({ total: res.pagination.total, loaded: res.items.length }, '计价规则总数超过 500 上限');
+    }
+    return new Map(res.items.map((m) => [m.meterKey, m]));
+  }
+
   const observabilityOps = createModelGatewayObservabilityOps({
     db: deps.db,
     runtimeClient: deps.runtimeClient,
+    configCache: deps.configCache,
+    loadAllModelMetersMap,
     fileQueryPort: deps.fileQueryPort,
   });
 
@@ -249,14 +270,6 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
         afterSnapshot: metadata,
       });
     });
-  }
-
-  async function loadAllModelMetersMap(): Promise<Map<string, PricingMeterEntity>> {
-    const res = await deps.pricingService.listMetersAdmin({ page: 1, pageSize: 500 });
-    if (res.pagination.total > res.items.length) {
-      logger.warn({ total: res.pagination.total, loaded: res.items.length }, '计价规则总数超过 500 上限');
-    }
-    return new Map(res.items.map((m) => [m.meterKey, m]));
   }
 
   function buildStoredOverrides(
@@ -1390,11 +1403,15 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
             assetsByKey,
             metersMap,
           );
+          const driftedModels = collectProfileDriftedModels(p, assetsByKey);
           return {
             ...p,
             proRequiredCapabilities: p.proRequiredCapabilities ?? [],
             modalityPolicyJson: p.modalityPolicyJson ?? null,
             thinkingPolicy: p.thinkingPolicy ?? 'off',
+            stickyTtlSeconds: p.stickyTtlSeconds,
+            canaryConfigJson: p.canaryConfigJson ?? null,
+            driftedModels,
             effectiveCapabilities,
             unpricedModelKeys,
             circuitStates,
@@ -1422,6 +1439,8 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
         readonly fastChainJson?: readonly string[];
         readonly proChainJson?: readonly string[];
         readonly autoTierRulesJson?: AutoTierRules | null;
+        readonly stickyTtlSeconds?: number;
+        readonly canaryConfigJson?: CanaryConfig | null;
         readonly defaultMaxOutputTokens?: number;
         readonly attemptTimeoutMs?: number;
         readonly totalTimeoutMs?: number;
@@ -1492,6 +1511,49 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
         }
 
         const targetStatus: ModelEntityStatus = input.status ?? existing?.status ?? 'ACTIVE';
+        const nextFixedChain = input.fixedChainJson ?? existing?.fixedChainJson ?? [];
+        const nextFastChain = input.fastChainJson ?? existing?.fastChainJson ?? [];
+        const nextProChain = input.proChainJson ?? existing?.proChainJson ?? [];
+
+        // 955 FR-02 / BR-03 / BR-04：灰度业务校验 + 自动维护 startedAt 隔离本轮数据
+        let resolvedCanaryConfig: CanaryConfig | null =
+          input.canaryConfigJson !== undefined
+            ? input.canaryConfigJson
+            : (existing?.canaryConfigJson ?? null);
+        if (resolvedCanaryConfig) {
+          const pricedModelKeys = new Set<string>();
+          for (const [k, m] of metersMap.entries()) {
+            if (m.status === 'ACTIVE') pricedModelKeys.add(k);
+          }
+          const canaryErr = validateCanaryBusinessRules({
+            routingMode: input.routingMode,
+            fixedChain: nextFixedChain,
+            fastChain: nextFastChain,
+            proChain: nextProChain,
+            canaryConfig: resolvedCanaryConfig,
+            pricedModelKeys,
+          });
+          if (canaryErr) {
+            throw AppError.validation({ canaryConfigJson: [canaryErr] });
+          }
+
+          const prevCanary = existing?.canaryConfigJson ?? null;
+          const justEnabled = resolvedCanaryConfig.enabled && !prevCanary?.enabled;
+          const targetChanged =
+            resolvedCanaryConfig.enabled &&
+            ((resolvedCanaryConfig.fixedModelKey ?? null) !== (prevCanary?.fixedModelKey ?? null) ||
+              (resolvedCanaryConfig.fastModelKey ?? null) !== (prevCanary?.fastModelKey ?? null) ||
+              (resolvedCanaryConfig.proModelKey ?? null) !== (prevCanary?.proModelKey ?? null));
+          resolvedCanaryConfig = {
+            ...resolvedCanaryConfig,
+            startedAt: !resolvedCanaryConfig.enabled
+              ? null
+              : justEnabled || targetChanged || !prevCanary?.startedAt
+                ? new Date().toISOString()
+                : prevCanary.startedAt,
+          };
+        }
+
         const candidateRef = {
           profileKey: input.profileKey,
           displayName: input.displayName,
@@ -1504,9 +1566,10 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
               : (existing?.modalityPolicyJson ?? null),
           thinkingPolicy: input.thinkingPolicy ?? existing?.thinkingPolicy ?? 'off',
           routingMode: input.routingMode,
-          fixedChainJson: input.fixedChainJson ?? existing?.fixedChainJson ?? [],
-          fastChainJson: input.fastChainJson ?? existing?.fastChainJson ?? [],
-          proChainJson: input.proChainJson ?? existing?.proChainJson ?? [],
+          fixedChainJson: nextFixedChain,
+          fastChainJson: nextFastChain,
+          proChainJson: nextProChain,
+          canaryConfigJson: resolvedCanaryConfig,
           status: targetStatus,
         };
 
@@ -1589,6 +1652,8 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
                 proRequiredCapabilities: candidateRef.proRequiredCapabilities,
                 modalityPolicyJson: candidateRef.modalityPolicyJson,
                 thinkingPolicy: candidateRef.thinkingPolicy,
+                stickyTtlSeconds: input.stickyTtlSeconds ?? 900,
+                canaryConfigJson: resolvedCanaryConfig,
                 status: targetStatus,
                 profileType: 'custom',
                 ownerModule: 'custom',
@@ -1599,6 +1664,8 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
                 proRequiredCapabilities: candidateRef.proRequiredCapabilities,
                 modalityPolicyJson: candidateRef.modalityPolicyJson,
                 thinkingPolicy: candidateRef.thinkingPolicy,
+                ...(input.stickyTtlSeconds !== undefined ? { stickyTtlSeconds: input.stickyTtlSeconds } : {}),
+                canaryConfigJson: resolvedCanaryConfig,
                 status: targetStatus,
                 updatedBy: ctx.userId,
               }))!;
@@ -1734,6 +1801,53 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
         resetModelKeys: keys,
       });
       return { resetModelKeys: keys };
+    },
+
+    /** 955 FR-03：薄封装调用共享漂移巡检执行器（零重复编排） */
+    async sweepModelDrifts(ctx: TenantContext, input?: { readonly providerId?: string }) {
+      const result = await deps.runtimeClient.adminOps.sweepModelDrifts(
+        input?.providerId ? { providerId: input.providerId } : undefined,
+      );
+      await writeAudit(ctx, 'model_gateway.drift.sweep', 'model_gateway', input?.providerId ?? 'all', {
+        ...result,
+      });
+      return result;
+    },
+
+    /** 955 FR-07 / BR-07：忽略当前漂移指纹降噪 */
+    async ignoreModelDrift(ctx: TenantContext, id: ModelAssetId) {
+      const updated = await withPlatformAdminTransaction(deps.db, async (tx) => {
+        const existing = await modelAssetRepository.findByIdPlatform(tx, id);
+        if (!existing) throw AppError.notFound('模型资产不存在');
+        if (existing.driftStatus === 'NORMAL' || !existing.driftFingerprint) {
+          throw AppError.validation({ id: ['该模型当前无漂移告警，无需忽略'] });
+        }
+        const row = await modelAssetRepository.ignoreDriftPlatform(tx, id, {
+          driftFingerprint: existing.driftFingerprint,
+          ignoredBy: ctx.userId,
+        });
+        await auditRepository.append(tx, {
+          tenantId: PLATFORM_TENANT_ID,
+          actorUserId: ctx.userId,
+          action: 'model_gateway.model.ignore_drift',
+          targetType: 'model_asset',
+          targetId: id,
+          traceId: ctx.traceId,
+          afterSnapshot: {
+            modelKey: existing.modelKey,
+            driftStatus: existing.driftStatus,
+            ignoredDriftFingerprint: existing.driftFingerprint,
+          },
+        });
+        return row!;
+      });
+      const [provider, metersMap] = await Promise.all([
+        withPlatformAdminTransaction(deps.db, (tx) =>
+          modelProviderRepository.findByIdPlatform(tx, updated.providerId as ModelProviderId),
+        ),
+        loadAllModelMetersMap(),
+      ]);
+      return toModelAssetDto(updated, provider ?? undefined, metersMap.get(updated.modelKey) ?? null);
     },
   };
 }

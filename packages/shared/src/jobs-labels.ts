@@ -43,6 +43,7 @@ export const MAINTENANCE_JOB_LABELS: Readonly<Record<MaintenanceJobName, string>
   'storage.orphan-sweep': '孤儿存储文件清理',
   'model.invocation-body-purge': '模型调用正文滚动清理',
   'model-runtime.reconcile-stale-async-jobs': '异步模型作业失联巡检',
+  'model.drift.sweep': '上游模型漂移每日巡检',
   'kb.search-log-purge': '知识库检索日志清理',
   'agent.zombie-run-sweep': '僵尸 Agent 运行记录清扫',
   'agent.cold-archive': '静默会话 COS 异步冷归档',

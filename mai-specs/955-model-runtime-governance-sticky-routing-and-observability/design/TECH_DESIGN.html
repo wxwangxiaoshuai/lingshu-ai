@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>模型运行时治理、会话粘滞与精细观测大盘 · 技术方案审阅</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#architecture">整体架构</a>
+        <a href="#database">数据结构</a>
+        <a href="#flow">核心链路</a>
+        <a href="#api-ui">接口与原型复刻</a>
+        <a href="#code">变更与核心代码</a>
+        <a href="#summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">模型运行时治理、会话粘滞与精细观测大盘</h1>
+          <p class="hero-lead">引入 Session Sticky Routing 护航多轮 Prompt Cache 命中率，交付策略级轻量灰度分流与安全切主、每日上游模型漂移巡检降噪，并将管理端运行大盘升级为 PG SQL 原生精细聚合与原型 1:1 交互闭环。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 640 230" width="100%" role="img" aria-label="模型运行时治理与观测闭环架构图">
+              <defs>
+                <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--doc-brand, #1a66ff)" />
+                </marker>
+              </defs>
+              <!-- 左侧调用入口 -->
+              <rect x="14" y="76" width="120" height="76" rx="10" fill="none" stroke="var(--doc-brand, #1a66ff)" stroke-width="1.6" />
+              <text x="74" y="106" text-anchor="middle" fill="var(--doc-text, #1f2329)" font-size="13" font-weight="600">Agent Runtime</text>
+              <text x="74" y="126" text-anchor="middle" fill="var(--doc-muted, #646a73)" font-size="11">affinityKey + trace</text>
+
+              <!-- 中央路由治理引擎 -->
+              <rect x="174" y="20" width="236" height="190" rx="12" fill="none" stroke="var(--doc-brand, #1a66ff)" stroke-width="1.8" stroke-dasharray="5 3" />
+              <text x="292" y="42" text-anchor="middle" fill="var(--doc-brand, #1a66ff)" font-size="12" font-weight="600">model-runtime 治理热路径</text>
+
+              <rect x="192" y="54" width="200" height="40" rx="8" fill="none" stroke="var(--doc-border, #d0d3d6)" stroke-width="1.3" />
+              <text x="292" y="72" text-anchor="middle" fill="var(--doc-text, #1f2329)" font-size="12" font-weight="600">智能分级 + 可选 JEV 裁决</text>
+              <text x="292" y="87" text-anchor="middle" fill="var(--doc-muted, #646a73)" font-size="10">800ms 硬超时静默回退 fast</text>
+
+              <rect x="192" y="104" width="200" height="40" rx="8" fill="none" stroke="var(--doc-brand, #1a66ff)" stroke-width="1.4" />
+              <text x="292" y="122" text-anchor="middle" fill="var(--doc-text, #1f2329)" font-size="12" font-weight="600">Canary 分流 &amp; 会话粘滞</text>
+              <text x="292" y="137" text-anchor="middle" fill="var(--doc-muted, #646a73)" font-size="10">白名单/哈希分桶 · 50ms 粘滞保护</text>
+
+              <rect x="192" y="154" width="200" height="40" rx="8" fill="none" stroke="var(--doc-border, #d0d3d6)" stroke-width="1.3" />
+              <text x="292" y="172" text-anchor="middle" fill="var(--doc-text, #1f2329)" font-size="12" font-weight="600">执行容灾与观测落盘</text>
+              <text x="292" y="187" text-anchor="middle" fill="var(--doc-muted, #646a73)" font-size="10">灰度无缝回退 · 粘滞滑动续期</text>
+
+              <!-- 右侧控制面与巡检 -->
+              <rect x="450" y="24" width="176" height="82" rx="10" fill="none" stroke="var(--doc-brand, #1a66ff)" stroke-width="1.6" />
+              <text x="538" y="54" text-anchor="middle" fill="var(--doc-text, #1f2329)" font-size="13" font-weight="600">管理端 3 层观测大盘</text>
+              <text x="538" y="74" text-anchor="middle" fill="var(--doc-muted, #646a73)" font-size="11">PG SQL 聚合 · 灰度切主</text>
+              <text x="538" y="91" text-anchor="middle" fill="var(--doc-muted, #646a73)" font-size="11">XL 原地大弹窗 · 会话对账</text>
+
+              <rect x="450" y="124" width="176" height="82" rx="10" fill="none" stroke="var(--doc-border, #d0d3d6)" stroke-width="1.5" />
+              <text x="538" y="154" text-anchor="middle" fill="var(--doc-text, #1f2329)" font-size="13" font-weight="600">上游漂移巡检闭环</text>
+              <text x="538" y="174" text-anchor="middle" fill="var(--doc-muted, #646a73)" font-size="11">每日 04:00 + 手动防重锁</text>
+              <text x="538" y="191" text-anchor="middle" fill="var(--doc-muted, #646a73)" font-size="11">穿透标黄 · 忽略收敛降噪</text>
+
+              <!-- 连线 -->
+              <line x1="134" y1="114" x2="170" y2="114" stroke="var(--doc-brand, #1a66ff)" stroke-width="1.6" marker-end="url(#arr)" />
+              <line x1="410" y1="74" x2="446" y2="65" stroke="var(--doc-brand, #1a66ff)" stroke-width="1.5" marker-end="url(#arr)" />
+              <line x1="410" y1="168" x2="446" y2="165" stroke="var(--doc-brand, #1a66ff)" stroke-width="1.5" marker-end="url(#arr)" />
+            </svg>
+          </div>
+          <figcaption>模型运行时治理热路径（粘滞/灰度/JEV）与控制面观测、漂移巡检的双向闭环</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="architecture">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>热路径零慢 I/O 与 Fail-Open</strong>：会话粘滞 Redis 查表加 50ms 竞态保护，超时或断连直接跳过不阻断推理；JEV 语义分流默认关闭，开启时硬超时 800ms（可配 300～2000ms），异常静默回退 <code>fast</code> 并记录 <code>custom_router_fallback</code>。</li>
+            <li><strong>契约单一真源与逻辑外键</strong>：枚举、校验、958 能力强一致及反向依赖评估统一收口至 <code>packages/shared</code>；全表零物理外键、全中文注释，管理端跨租户仓储方法一律 <code>*Platform</code> + <code>PlatformTx</code>。</li>
+            <li><strong>PG SQL 原生精细聚合</strong>：彻底消除原 <code>listMetricsWindowPlatform</code> 拉取 10,000 行进 Node 内存遍历的瓶颈，改由 5 条窄 SQL 并行聚合，缓存净节省按模型汇总后用 <code>BigInt</code> 结合 985 有效进价表微元精算。</li>
+            <li><strong>原型 1:1 复刻与极简 UI 铁律</strong>：零紫色、业务层零颜色/字阶/圆角/阴影类与零原生表单控件、全局零抽屉（策略配置升级为居中大弹窗 <code>Modal size="xl"</code>）、表格操作列 <code>sticky: 'right'</code> + 文字按钮、业务对象可读名称为主行。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>跨子系统职责边界与依赖关系</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart LR
+    accTitle: 模型运行时治理跨子系统架构
+    AR["agent-runtime (已透传 affinityKey)"] --&gt; CP["candidate-planner (灰度分桶 + 粘滞提权)"]
+    TR["tier-router + jev-complexity-router"] --&gt; CP
+    CP --&gt; ST["redis-sticky-store (50ms fail-open)"]
+    CP --&gt; PL["runtime/stream-pipeline (容灾回退 + 观测落盘)"]
+    ST &lt;--&gt; RD[("Redis 粘滞/熔断/巡检锁")]
+    PL --&gt; PG[("PostgreSQL 16 日志与配置")]
+    JW["job-worker 每日 04:00 薄封装"] --&gt; DR["packages/model-runtime adminOps.sweepModelDrifts (按域隔离)"]
+    API["apps/api 控制面聚合/切主/薄封装巡检"] --&gt; DR
+    API &lt;--&gt; PG
+    API &lt;--&gt; RD
+    WA["apps/web-admin + packages/ui (增强 Combobox)"] &lt;--&gt; API</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="database">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构与迁移设计</h2>
+          <p>仅通过 <code>0029_model_runtime_governance.sql</code> 做增量列与部分索引扩展，不新建表，存量数据完全向后兼容。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>4 张核心表增量字段与逻辑关联</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>erDiagram
+    accTitle: 模型网关增量实体关系图
+    model_providers ||--o{ model_assets : "provider_id"
+    model_assets ||--o{ model_routing_profiles : "主备与灰度引用"
+    model_routing_profiles ||--o{ model_invocation_logs : "profile_key"
+
+    model_providers {
+        text id PK
+        timestamptz last_drift_checked_at "最近漂移巡检时间"
+        text last_drift_check_status "OK|SKIPPED_UNSUPPORTED|FAILED_TIMEOUT|FAILED_ERROR"
+        text last_drift_check_message "跳过或失败原因"
+    }
+
+    model_assets {
+        text id PK
+        text drift_status "NORMAL|UPSTREAM_MISSING|CAPABILITY_DRIFT"
+        text drift_fingerprint "确定性漂移指纹"
+        jsonb drift_details_json "上游差异详情"
+        timestamptz drift_detected_at "检测时间"
+        text ignored_drift_fingerprint "已忽略指纹"
+        timestamptz ignored_drift_at "忽略时间"
+        text ignored_drift_by "忽略人"
+    }
+
+    model_routing_profiles {
+        text id PK
+        integer sticky_ttl_seconds "粘滞热窗秒数(0关闭,默认900)"
+        jsonb canary_config_json "轻量灰度配置(含startedAt)"
+        jsonb auto_tier_rules_json "扩展enableJevRouter/jevTimeoutMs"
+    }
+
+    model_invocation_logs {
+        text id PK
+        text tenant_id "多租户隔离列"
+        text traffic_lane "primary|canary"
+        boolean sticky_hit "粘滞命中(灰度恒为null)"
+        boolean canary_fallback "灰度失败回退主链"
+        integer tier_decision_latency_ms "JEV裁决耗时ms(可空)"
+        jsonb agent_trace_json "新增sessionId/turnId部分表达式索引"
+    }</pre>
+            </details>
+          </figure>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>索引 / Redis Key</th><th>归属</th><th>核心用途</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>idx_minv_session_id</code> / <code>idx_minv_turn_id</code></td><td><code>model_invocation_logs</code></td><td>部分表达式索引（<code>WHERE agent_trace_json IS NOT NULL</code>），零双写加速会话/轮次对账</td></tr>
+                <tr><td><code>idx_minv_lane_created</code></td><td><code>model_invocation_logs</code></td><td>部分索引（<code>WHERE traffic_lane = 'canary'</code>），加速 Canary 对比与灰度明细筛选</td></tr>
+                <tr><td><code>idx_mmod_drift_status</code></td><td><code>model_assets</code></td><td>部分索引（<code>WHERE deleted_at IS NULL AND drift_status &lt;&gt; 'NORMAL'</code>），加速就绪条与漂移筛选</td></tr>
+                <tr><td><code>ls:{tenantId}:model_sticky:{profile}:{tier}:{affinity}</code></td><td>Redis</td><td>多租户隔离会话粘滞键，存 <code>modelKey</code>，调用成功后滑动续期 <code>stickyTtlSeconds</code></td></tr>
+                <tr><td><code>ls:sys:model_runtime:drift_sweep_lock</code></td><td>Redis</td><td>定时任务与手动巡检共享分布式防重锁（TTL 120s），避免并发撞车</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>核心执行与失败降级链路</h2>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>带灰度分流、会话粘滞与 JEV 裁决的路由执行时序</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+    accTitle: 路由执行与降级时序图
+    participant Caller as 调用方 (agent-runtime)
+    participant CP as candidate-planner
+    participant JEV as jev-complexity-router
+    participant RD as Redis (粘滞/熔断)
+    participant PL as runtime/stream-pipeline
+    participant PG as PostgreSQL
+
+    Caller-&gt;&gt;CP: resolveCandidatePlan(profileKey, affinityKey)
+    alt auto_tier 且静态规则未判 pro 且开启 JEV
+        CP-&gt;&gt;JEV: classify(snippet, timeout=jevTimeoutMs)
+        alt 800ms 内成功
+            JEV--&gt;&gt;CP: fast/pro (source=custom_router)
+        else 超时/未绑定/异常
+            JEV--&gt;&gt;CP: fast (source=custom_router_fallback)
+        end
+    end
+    CP-&gt;&gt;CP: Canary 判定(白名单优先 -&gt; FNV-1a 确定性分桶)
+    alt 命中灰度
+        CP-&gt;&gt;RD: 过滤熔断(灰度置首 + 主链作无缝回退)
+    else 主链流量且开启粘滞
+        CP-&gt;&gt;RD: getStickyModel (50ms 超时 fail-open)
+        opt 命中且在有效健康候选链内
+            CP-&gt;&gt;CP: 粘滞模型提至候选队首 (stickyHit=true)
+        end
+    end
+    CP--&gt;&gt;PL: CandidateResolutionPlan
+    PL-&gt;&gt;PL: 依次尝试候选(灰度失败自动回退主链并标 canaryFallback=true)
+    opt 主链成功且启用粘滞
+        PL--)RD: 异步 setStickyModel 滑动续期 TTL
+    end
+    PL--)PG: 异步落盘 trafficLane / stickyHit / canaryFallback / tierDecisionSource / tierDecisionLatencyMs</pre>
+            </details>
+          </figure>
+          <ul>
+            <li><strong>粘滞打破边界</strong>：仅当粘滞模型仍在当前策略有效链内、未熔断且满足本次能力要求时才提权；否则自动按主链执行并在新模型成功后覆写绑定。<code>fast</code> 与 <code>pro</code> 粘滞键按 <code>tier</code> 隔离，升档不覆盖原档。</li>
+            <li><strong>灰度配价门槛（方案 A）</strong>：启用灰度时所有选定的灰度目标模型（含纯白名单灰度）均须已完成配价，测试商家同样按实际执行模型结算，与运行期 <code>SKIPPED_UNPRICED</code> 保护完全自洽。</li>
+            <li><strong>JEV 默认装配、自循环与计费保护</strong>：<code>createModelRuntime</code> 内部默认装配 <code>stickyStore</code> 与 <code>jevComplexityRouter</code>（一次覆盖 <code>api</code> / <code>agent-worker</code> / <code>job-worker</code>）；<code>jev.default</code> 自身或 <code>COST_ONLY</code> 内部调用硬跳过 <code>customRouter</code>；裁决调用固定使用 <code>PLATFORM_TENANT_ID</code> + <code>COST_ONLY</code>，单独落盘 <code>tier_decision_latency_ms</code> 供大盘按筛选条件精准聚合 P95。</li>
+            <li><strong>漂移按域隔离防误报底线</strong>：<code>unified-discovery.ts</code> 返回域级结构化状态码与 <code>contextWindowTokens</code>；巡检执行器下沉至 <code>packages/model-runtime</code> 并暴露为 <code>adminOps.sweepModelDrifts</code>，仅对 <code>checkStatus === 'OK'</code> 且上游非空的能力域（<code>modelType</code>）执行比对，失败/超时/跳过域严禁改写模型 <code>drift_status</code>。</li>
+          </ul>
+        </section>
+
+        <section id="api-ui">
+          <h2><span data-icon="module" aria-hidden="true"></span>控制面接口与原型 1:1 复刻要点</h2>
+          <p>管理端 API 统一沿用真实基线前缀 <code>/api/v1/admin/model-gateway/*</code>，只读鉴权使用 <code>admin.model_gateway.read</code>，写操作与切主/巡检使用 <code>admin.model_gateway.manage</code> 并全量写入 <code>audit_logs</code>。</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>能力域</th><th>关键接口（前缀 <code>/api/v1/admin/model-gateway</code>）</th><th>前端原型复刻与交互要点</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>3 层运行大盘</td><td><code>GET /overview/metrics</code>（新增 <code>profileKey</code>/<code>modelKey</code> 筛选，返回 <code>experienceKpis</code>、<code>governance</code>、<code>activeCanaryProfiles</code>）</td><td>5 格核心 KPI + 4 格体验/缓存护航条（无样本显 <code>—</code>）+ 路由治理与软故障（JEV 降级/切备/JSON 修复可下钻）+ 策略体验排行（点击行下钻）+ 工具栏原地打开策略大弹窗</td></tr>
+                <tr><td>灰度对比与安全切主</td><td><code>GET /overview/canary-compare</code>、<code>POST /profiles/:key/canary/promote</code>、<code>POST /profiles/:key/canary/stop</code></td><td>按需显隐对比卡片，支持 <code>auto_tier</code> 极速/旗舰档位切换与 <code>canaryStartedAt</code> 隔离；全量切主原主模型自动顺延为第一备选，低样本（&lt;50）或高回退（&gt;5%）叠加橙色风险提示条</td></tr>
+                <tr><td>策略 XL 大弹窗</td><td><code>PUT /profiles/:key</code>、<code>GET /tenants/options</code></td><td>升级为 <code>Modal size="xl"</code>（零抽屉），大盘未选具体策略时弹窗顶部可原地切换策略；内置粘滞热窗、工具数阈值（支持 0）+ JEV 分流开关、灰度浅蓝分区（贵于主模型行内提醒 + 租户名/ID 白名单选择器）</td></tr>
+                <tr><td>漂移巡检与核对</td><td><code>GET /readiness</code>、<code>POST /drift/sweep</code>、<code>POST /models/:id/ignore-drift</code></td><td>顶部就绪条新增下线汇总一键直达「模型目录 · 上游漂移」筛选；渠道表展示巡检状态与跳过原因；<code>CAPABILITY_DRIFT</code> 点「核对并编辑」复用 <code>ModelAssetFormModal</code> 顶部提示差异并保留人工锁定字段；策略列表穿透标黄</td></tr>
+                <tr><td>会话对账明细</td><td><code>GET /invocations</code>（<code>keyword</code> 统一搜 <code>traceId</code>/<code>sessionId</code>/<code>turnId</code> + <code>trafficLane</code>）</td><td>命中会话/轮次时顶部展示单行聚合摘要条；表格展示泳道/粘滞标签（灰度不打粘滞标）与 <code>TTFT / 总耗时</code>；详情弹窗展示决策来源并支持链路 ID 一键复制</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件与核心代码设计</h2>
+          <pre><code class="language-diff">! packages/shared/src/model-runtime.ts                  # 扩展泳道/漂移枚举、CanaryConfig、AutoTierRules、custom_router_fallback
+! packages/shared/src/model-policy-impact.ts            # 958 反向依赖评估扩展灰度引用(CONFIRM_REMOVE_BACKUP)
+! packages/shared/src/{tenant,jobs}.ts                  # 新增粘滞/巡检锁 RedisKey 与每日 04:00 漂移巡检任务定义
++ packages/db/migrations/0029_model_runtime_governance.sql  # 4表增量列(含tier_decision_latency_ms)、CHECK约束与部分索引(零物理外键)
+! packages/db/src/repositories/model-runtime.repository.ts  # 5条并行 PG SQL 聚合(含JEV P95)、Canary 对比、会话检索与摘要
++ packages/model-runtime/src/infra/redis-sticky-store.ts    # 50ms 超时 fail-open 粘滞存储
++ packages/model-runtime/src/domain/canary-router.ts        # 白名单优先 + FNV-1a 确定性分桶纯函数
++ packages/model-runtime/src/domain/jev-complexity-router.ts # 基于 jevCap.choice 的 800ms 语义分流器(对齐 winnerKey)
++ packages/model-runtime/src/domain/drift-detector.ts       # 按 modelType 域隔离比对纯函数(空列表防误报)
++ packages/model-runtime/src/core/drift-sweep.ts            # 共享分布式锁与并发度4漂移巡检执行器(adminOps.sweepModelDrifts)
+! packages/model-runtime/src/protocols/unified-discovery.ts # 扩展结构化状态码、8s超时参数与 contextWindowTokens
+! packages/model-runtime/src/index.ts                       # createModelRuntime 默认装配粘滞与 JEV 分流并暴露 sweepModelDrifts
+! packages/model-runtime/src/core/{candidate-planner,runtime-pipeline,stream-pipeline}.ts  # 路由规划与观测落盘
+! apps/api/src/modules/model-gateway/model-gateway-{routes,service,observability,bff,contract}.ts  # 控制面闭环与薄封装巡检
++ apps/job-worker/src/jobs/model-drift-sweep.job.ts     # 每日 04:00 (Asia/Shanghai) 薄封装调用 sweepModelDrifts
+! packages/ui/src/{select,combobox}.tsx + gallery/registry.ts # 扩展 Combobox 远程搜索与 description 次行等宽双行渲染
++ apps/web-admin/src/pages/llm-gateway/CanaryCompareCard.tsx  # 大盘第三层按档位灰度对比与切主确认卡
+! apps/web-admin/src/pages/llm-gateway/{OverviewTab,RoutingProfileFormModal,ProvidersAndModelsTab,RoutingProfilesTab,InvocationsTab,GatewayReadinessBar,AssetImpactGuardModal}.tsx  # 原型 1:1 复刻与升级</code></pre>
+
+          <div data-tabs>
+            <div data-tab="Canary 分桶与粘滞（拟议代码）">
+              <pre><code class="language-ts">// packages/model-runtime/src/domain/canary-router.ts（设计示意）
+export function decideCanaryLane(input: {
+  readonly tenantId: string;
+  readonly profileKey: string;
+  readonly tier: 'fixed' | 'fast' | 'pro';
+  readonly affinityKey?: string;
+  readonly canaryConfig: CanaryConfig | null | undefined;
+}): CanaryDecision {
+  const cfg = input.canaryConfig;
+  if (!cfg || !cfg.enabled) return { lane: 'primary', canaryModelKey: null, matchedBy: 'none' };
+  const canaryModelKey =
+    input.tier === 'fixed' ? (cfg.fixedModelKey ?? null)
+      : input.tier === 'fast' ? (cfg.fastModelKey ?? null) : (cfg.proModelKey ?? null);
+  if (!canaryModelKey) return { lane: 'primary', canaryModelKey: null, matchedBy: 'none' };
+  if (cfg.whitelistTenantIds.includes(input.tenantId)) {
+    return { lane: 'canary', canaryModelKey, matchedBy: 'whitelist' };
+  }
+  if (cfg.percent &gt; 0) {
+    const bucket = input.affinityKey
+      ? fnv1a32(`${input.profileKey}:${input.affinityKey}`) % 100
+      : Math.floor(Math.random() * 100);
+    if (bucket &lt; cfg.percent) {
+      return { lane: 'canary', canaryModelKey, matchedBy: input.affinityKey ? 'hash_bucket' : 'random_bucket' };
+    }
+  }
+  return { lane: 'primary', canaryModelKey: null, matchedBy: 'none' };
+}</code></pre>
+            </div>
+            <div data-tab="缓存净节省微元精算（拟议代码）">
+              <pre><code class="language-ts">// apps/api/src/modules/model-gateway/model-gateway-observability.helpers.ts（设计示意）
+export function computeCacheNetSavingsMicros(modelAggs, metersByModelKey) {
+  let totalMicros = 0n;
+  let pricedCalls = 0;
+  for (const row of modelAggs) {
+    if (row.cachedTokens &lt;= 0n &amp;&amp; row.cacheWriteTokens &lt;= 0n) continue;
+    const meter = metersByModelKey.get(row.modelKey);
+    if (!meter || meter.inputUncachedPricePerMillionMicros === null || meter.inputCachedPricePerMillionMicros === null) {
+      continue; // 未配价模型不计入净节省，避免误导性 0
+    }
+    const uncached = BigInt(meter.inputUncachedPricePerMillionMicros);
+    const cached = BigInt(meter.inputCachedPricePerMillionMicros);
+    const write = BigInt(meter.cacheWritePricePerMillionMicros ?? meter.inputUncachedPricePerMillionMicros);
+    const readSaved = (row.cachedTokens * (uncached - cached)) / 1_000_000n;
+    const writePenalty = (row.cacheWriteTokens * (write &gt; uncached ? write - uncached : 0n)) / 1_000_000n;
+    totalMicros += readSaved - writePenalty;
+    pricedCalls += row.callsWithCache;
+  }
+  return { netSavingsMicros: pricedCalls &gt; 0 ? Number(totalMicros) : null, pricedCalls };
+}</code></pre>
+            </div>
+            <div data-tab="安全切主顺延备选（拟议代码）">
+              <pre><code class="language-ts">// Canary 全量切主事务（先取 pg_advisory_xact_lock 串行化写入）
+const promoteChain = (chain: readonly string[], promoted: string): string[] =&gt; [
+  promoted,
+  ...chain.filter((k) =&gt; k !== promoted), // 原主模型自动顺延为第一备选
+];
+// 更新对应档位主备链 -&gt; 清空该档灰度（无其他档则 enabled=false）
+// -&gt; 校验 958 策略能力强一致契约 -&gt; 写入 audit_logs（前后快照）-&gt; 递增 config_ver</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案在不新增业务表、不改动上游 <code>agent-runtime</code> 调用方的前提下，通过最小增量迁移与热路径 fail-open 设计，完整补齐了会话粘滞、安全灰度切主、防误报漂移巡检、可选 JEV 语义分流与 PG SQL 精细大盘五大闭环。核心取舍包括：以「按模型 SQL 汇总 + BigInt 进价精算」替代日志冗余或浮点估算、以「部分表达式索引」替代双写会话列、以「居中 XL 原地大弹窗」1:1 复刻静态原型并严守全局零抽屉与零紫色设计体系。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

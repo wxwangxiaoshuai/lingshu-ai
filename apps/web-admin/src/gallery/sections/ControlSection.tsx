@@ -8,6 +8,11 @@ import { Section, Specimen } from '../Section';
 const VARIANTS = ['primary', 'secondary', 'brand-outline', 'text', 'success-outline', 'danger-ghost', 'danger-outline', 'danger', 'ai'] as const;
 const TONES = ['blue', 'wathet', 'turquoise', 'green', 'yellow', 'orange', 'red', 'gray'] as const;
 const OPTIONS = [{ value: 'a', label: '北京朝阳店' }, { value: 'b', label: '上海徐汇店' }, { value: 'c', label: '杭州西湖店' }];
+const REMOTE_TENANT_OPTIONS = [
+  { value: 'tn_01', label: '星辰烘焙连锁', description: 'tn_01 · 华东 12 店' },
+  { value: 'tn_02', label: '青禾茶饮品牌', description: 'tn_02 · 华南 8 店' },
+  { value: 'tn_03', label: '云帆汽服中心', description: 'tn_03 · 华北 5 店' },
+];
 
 /** L1 基础控件状态矩阵：默认 / 悬停(真实交互) / 禁用 / 加载 / 错误 */
 const LICENSE: readonly UploadedFile[] = [{ fileId: 'file_demo', name: '营业执照.pdf', sizeBytes: 248_000 }];
@@ -16,6 +21,11 @@ export function ControlSection() {
   const [preview, setPreview] = useState<number | null>(null);
   const [seg, setSeg] = useState<'day' | 'week'>('week');
   const [store, setStore] = useState('a');
+  const [tenantPick, setTenantPick] = useState('tn_01');
+  const [tenantQuery, setTenantQuery] = useState('');
+  const filteredTenants = REMOTE_TENANT_OPTIONS.filter(
+    (o) => !tenantQuery.trim() || o.label.includes(tenantQuery.trim()) || o.description.includes(tenantQuery.trim()),
+  );
   const [files, setFiles] = useState<readonly UploadedFile[]>([]);
   const [singleDate, setSingleDate] = useState<string | null>('2026-12-04');
   const [clock, setClock] = useState<string | null>('10:30');
@@ -44,6 +54,20 @@ export function ControlSection() {
         <FormField label="备注">{(c) => <Textarea {...c} rows={2} />}</FormField>
         <FormField label="门店（Combobox）">
           {(c) => <Combobox id={c.id} aria-label="门店" options={OPTIONS} value={store} onValueChange={setStore} />}
+        </FormField>
+        <FormField label="远程检索与双行（Combobox）">
+          {(c) => (
+            <Combobox
+              id={c.id}
+              aria-label="灰度测试商家"
+              options={filteredTenants}
+              value={tenantPick}
+              onValueChange={setTenantPick}
+              shouldFilter={false}
+              onSearchChange={setTenantQuery}
+              searchPlaceholder="按商家名或租户 ID 检索…"
+            />
+          )}
         </FormField>
         <FormField label="单日选择（DatePicker）">
           {() => <DatePicker value={singleDate} onChange={setSingleDate} />}

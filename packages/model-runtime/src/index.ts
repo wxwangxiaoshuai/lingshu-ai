@@ -1,5 +1,13 @@
 import type { Redis } from 'ioredis';
-import { AppError, createLogger, type ModelAsyncJobId, type ModelTarget, type TraceId, type UserId } from '@lingshu/shared';
+import {
+  AppError,
+  SYSTEM_ROUTING_PROFILE_KEYS,
+  createLogger,
+  type ModelAsyncJobId,
+  type ModelTarget,
+  type TraceId,
+  type UserId,
+} from '@lingshu/shared';
 import { modelAsyncJobRepository, withPlatformAdminTransaction, type LingShuDb } from '@lingshu/db';
 import { createRedisLock, type DistributedLockPort } from '@lingshu/redis';
 import type {
@@ -19,6 +27,9 @@ import type { SsrfGuardOptions } from './domain/ssrf-guard.js';
 import { createModelConfigCache, type ModelConfigCache } from './infra/config-cache.js';
 import { createRedisRateLimiter, type ModelRateLimiter } from './infra/redis-rate-limiter.js';
 import { createRedisCircuitBreaker, type ModelCircuitBreaker } from './infra/redis-circuit-breaker.js';
+import { createRedisStickyStore } from './infra/redis-sticky-store.js';
+import { createJevComplexityRouter } from './domain/jev-complexity-router.js';
+import { sweepModelDrifts } from './core/drift-sweep.js';
 import { createVercelProtocolExecutor } from './protocols/vercel-driver.js';
 import { createHttpEmbeddingDriver, type EmbeddingProtocolDriver } from './protocols/embedding-driver.js';
 import { createHttpRerankDriver, type RerankProtocolDriver } from './protocols/rerank-driver.js';
@@ -53,6 +64,9 @@ import { rebuildJobTenantContext, type AsyncEngineDeps } from './core/async-job-
 
 export * from './types.js';
 export * from './domain/tier-router.js';
+export * from './domain/canary-router.js';
+export * from './domain/jev-complexity-router.js';
+export * from './domain/drift-detector.js';
 export * from './domain/param-merger.js';
 export * from './domain/thinking-params.js';
 export * from './domain/token-normalizer.js';
@@ -93,6 +107,7 @@ export * from './core/async-job-helpers.js';
 export * from './core/async-job-engine.js';
 export * from './core/completion-registry.js';
 export * from './core/capability-introspector.js';
+export * from './core/drift-sweep.js';
 export * from './adapters/model-billing.adapter.js';
 export * from './adapters/model-file-resolver.adapter.js';
 export * from './adapters/model-media-storage.adapter.js';
@@ -100,6 +115,7 @@ export * from './adapters/model-runtime-compliance.adapters.js';
 export * from './infra/config-cache.js';
 export * from './infra/redis-rate-limiter.js';
 export * from './infra/redis-circuit-breaker.js';
+export * from './infra/redis-sticky-store.js';
 
 export interface CreateModelRuntimeDeps {
   readonly db: LingShuDb;
@@ -154,6 +170,7 @@ export function createModelRuntime(deps: CreateModelRuntimeDeps): ModelRuntimeIn
   });
   const rateLimiter = createRedisRateLimiter(deps.redis);
   const circuitBreaker = createRedisCircuitBreaker(deps.redis);
+  const stickyStore = createRedisStickyStore(deps.redis, logger);
   const redisLock = deps.redisLock ?? createRedisLock(deps.redis, logger);
   const executor = deps.protocolExecutor ?? createVercelProtocolExecutor();
   const embeddingDriver = deps.embeddingDriver ?? createHttpEmbeddingDriver();
@@ -166,15 +183,30 @@ export function createModelRuntime(deps: CreateModelRuntimeDeps): ModelRuntimeIn
   const ttsDriver = deps.ttsDriver ?? createHttpTtsDriver({ ssrfOptions: deps.ssrfOptions });
   const jevDriver = deps.jevDriver ?? createHttpJevDriver({ ssrfOptions: deps.ssrfOptions });
 
-  const pipelineDeps = {
+  // 955 P1-2：基础管线不含 customRouter，供 jevCap 及多模态能力使用，从装配层杜绝 JEV 递归调用
+  const basePipelineDeps = {
     db: deps.db,
     configCache,
     rateLimiter,
     circuitBreaker,
+    stickyStore,
     billingPort: deps.billingPort,
     fileResolver: deps.fileResolver,
     inputGuard: deps.inputGuard,
-    customRouter: deps.customRouter,
+  };
+  const jevCap = createJevCapability(basePipelineDeps, executor, jevDriver);
+  const defaultCustomRouter = createJevComplexityRouter({
+    logger,
+    isJevProfileBound: async () => {
+      const snapshot = await configCache.getSnapshot();
+      const p = snapshot.profilesByKey.get(SYSTEM_ROUTING_PROFILE_KEYS.JEV_DEFAULT);
+      return Boolean(p && (p.fixedChainJson.length > 0 || p.fastChainJson.length > 0));
+    },
+    invokeJevChoice: (ctx, req) => jevCap.choice(ctx, req),
+  });
+  const pipelineDeps = {
+    ...basePipelineDeps,
+    customRouter: deps.customRouter ?? defaultCustomRouter,
   };
 
   const moderationCap = createModerationCapability(pipelineDeps, moderationDriver);
@@ -303,7 +335,7 @@ export function createModelRuntime(deps: CreateModelRuntimeDeps): ModelRuntimeIn
   const client: ModelRuntimeClient = {
     resolveEffectiveCapabilities: capabilityIntrospector.resolveEffectiveCapabilities,
     chat: createChatCapability(pipelineDeps, executor),
-    jev: createJevCapability(pipelineDeps, executor, jevDriver),
+    jev: jevCap,
     embedding: createEmbeddingCapability(pipelineDeps, embeddingDriver),
     rerank: createRerankCapability(pipelineDeps, rerankDriver),
     ocr: createOcrCapability(pipelineDeps, ocrDriver),
@@ -331,8 +363,23 @@ export function createModelRuntime(deps: CreateModelRuntimeDeps): ModelRuntimeIn
         return discoverUnifiedProviderModels(account, {
           domain: options?.domain,
           catalog,
+          timeoutMs: options?.timeoutMs,
         });
       },
+      sweepModelDrifts: (options) =>
+        sweepModelDrifts(
+          {
+            db: deps.db,
+            redis: deps.redis,
+            redisLock,
+            configCache,
+            logger,
+            openCatalogPrimaryUrl: deps.openCatalogPrimaryUrl,
+            openCatalogMirrorUrl: deps.openCatalogMirrorUrl,
+            openCatalogFetch: deps.openCatalogFetch,
+          },
+          options,
+        ),
       refreshOpenCatalog: async () => {
         const res = await getOpenCatalog(deps.redis, {
           forceRefresh: true,

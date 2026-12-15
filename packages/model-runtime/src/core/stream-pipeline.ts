@@ -59,8 +59,10 @@ export async function* executeStreamWithGovernance<T = string>(
       reasoningEffort: req.reasoningEffort,
     },
     hasOutputSchema: Boolean(req.outputSchema),
+    affinityKey: req.affinityKey,
     snapshot,
     circuitBreaker: deps.circuitBreaker,
+    stickyStore: deps.stickyStore,
     customRouter: deps.customRouter,
   });
 
@@ -305,6 +307,17 @@ export async function* executeStreamWithGovernance<T = string>(
         finalStatus = 'SUCCEEDED';
 
         const totalLatencyMs = Date.now() - startMs;
+        const canaryFallback =
+          plan.trafficLane === 'canary' &&
+          Boolean(plan.canaryModelKey) &&
+          candidate.modelKey !== plan.canaryModelKey;
+        // 955 FR-01：主链流式成功且启用粘滞时异步写入/续期粘滞键（fire-and-forget）
+        if (plan.trafficLane === 'primary' && plan.stickyConfig && deps.stickyStore) {
+          void deps.stickyStore.setStickyModel({
+            ...plan.stickyConfig,
+            modelKey: candidate.modelKey,
+          });
+        }
         attempts.push({
           attempt: idx + 1,
           modelKey: candidate.modelKey,
@@ -353,6 +366,10 @@ export async function* executeStreamWithGovernance<T = string>(
             ...(parsedObject !== undefined ? { object: parsedObject } : {}),
           },
           agentTraceJson: req.agentTrace ?? null,
+          trafficLane: plan.trafficLane,
+          stickyHit: plan.stickyHit,
+          canaryFallback,
+          tierDecisionLatencyMs: plan.tierDecisionLatencyMs ?? null,
         });
 
         yield {
@@ -463,6 +480,10 @@ export async function* executeStreamWithGovernance<T = string>(
         redactedRequestBody: redactedReq,
         redactedResponseBody: fullText ? redactPayload(fullText) : null,
         agentTraceJson: req.agentTrace ?? null,
+        trafficLane: plan.trafficLane,
+        stickyHit: plan.stickyHit,
+        canaryFallback: false,
+        tierDecisionLatencyMs: plan.tierDecisionLatencyMs ?? null,
       });
     }
   }

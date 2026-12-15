@@ -2,6 +2,7 @@ import {
   DEFAULT_MODALITY_POLICY_JSON,
   MODEL_CAPABILITY_LABELS,
   THINKING_MODE_LABELS,
+  type CanaryConfig,
   type ModalityFulfillmentMode,
   type ModalityKey,
   type ModalityPolicyJson,
@@ -57,6 +58,8 @@ export interface PolicyContractProfileRef {
   readonly fixedChainJson: readonly string[];
   readonly fastChainJson: readonly string[];
   readonly proChainJson: readonly string[];
+  /** 955 可选策略级灰度配置（启用时纳入 958 能力强一致契约校验） */
+  readonly canaryConfigJson?: CanaryConfig | null;
   readonly status: ModelEntityStatus;
 }
 
@@ -68,7 +71,7 @@ export interface ContractViolation {
     | 'THINKING_POLICY_MISMATCH'
     | 'BRIDGE_TARGET_INVALID'
     | 'VIDEO_BRIDGE_FORBIDDEN';
-  readonly chain?: 'fixed' | 'fast' | 'pro';
+  readonly chain?: 'fixed' | 'fast' | 'pro' | 'canary_fixed' | 'canary_fast' | 'canary_pro';
   readonly modelKey?: string;
   readonly modality?: ModalityKey;
   readonly message: string;
@@ -198,7 +201,7 @@ function validateModalityBridges(
 }
 
 function validateChainAssets(
-  chain: 'fixed' | 'fast' | 'pro',
+  chain: 'fixed' | 'fast' | 'pro' | 'canary_fixed' | 'canary_fast' | 'canary_pro',
   keys: readonly string[],
   required: readonly ModelCapability[],
   assetsByKey: ReadonlyMap<string, PolicyContractAssetRef>,
@@ -297,13 +300,21 @@ export function evaluateRoutingProfileContract(
 
   const isLlmProfile = profile.requiredCapabilities.includes('chat');
   const checkThinking = (
-    chain: 'fixed' | 'fast' | 'pro',
+    chain: 'fixed' | 'fast' | 'pro' | 'canary_fixed' | 'canary_fast' | 'canary_pro',
     nodes: readonly PolicyContractAssetRef[],
     required: readonly ModelCapability[],
   ) => {
+    const baseChain: 'fixed' | 'fast' | 'pro' =
+      chain === 'canary_fixed'
+        ? 'fixed'
+        : chain === 'canary_fast'
+          ? 'fast'
+          : chain === 'canary_pro'
+            ? 'pro'
+            : chain;
     for (const node of nodes) {
       if (isLlmProfile) {
-        const msg = checkNodeThinkingCompatibility(profile.routingMode, chain, profile.thinkingPolicy, node);
+        const msg = checkNodeThinkingCompatibility(profile.routingMode, baseChain, profile.thinkingPolicy, node);
         if (msg) {
           violations.push({ code: 'THINKING_POLICY_MISMATCH', chain, modelKey: node.modelKey, message: msg });
         }
@@ -318,11 +329,43 @@ export function evaluateRoutingProfileContract(
   if (profile.routingMode === 'fixed') {
     const nodes = validateChainAssets('fixed', profile.fixedChainJson, baseRequired, assetsByKey, violations);
     checkThinking('fixed', nodes, baseRequired);
+    if (profile.canaryConfigJson?.enabled && profile.canaryConfigJson.fixedModelKey) {
+      const canaryNodes = validateChainAssets(
+        'canary_fixed',
+        [profile.canaryConfigJson.fixedModelKey],
+        baseRequired,
+        assetsByKey,
+        violations,
+      );
+      checkThinking('canary_fixed', canaryNodes, baseRequired);
+    }
   } else {
     const fastNodes = validateChainAssets('fast', profile.fastChainJson, baseRequired, assetsByKey, violations);
     const proNodes = validateChainAssets('pro', profile.proChainJson, proRequired, assetsByKey, violations);
     checkThinking('fast', fastNodes, baseRequired);
     checkThinking('pro', proNodes, proRequired);
+    if (profile.canaryConfigJson?.enabled) {
+      if (profile.canaryConfigJson.fastModelKey) {
+        const canaryFast = validateChainAssets(
+          'canary_fast',
+          [profile.canaryConfigJson.fastModelKey],
+          baseRequired,
+          assetsByKey,
+          violations,
+        );
+        checkThinking('canary_fast', canaryFast, baseRequired);
+      }
+      if (profile.canaryConfigJson.proModelKey) {
+        const canaryPro = validateChainAssets(
+          'canary_pro',
+          [profile.canaryConfigJson.proModelKey],
+          proRequired,
+          assetsByKey,
+          violations,
+        );
+        checkThinking('canary_pro', canaryPro, proRequired);
+      }
+    }
   }
 
   return { valid: violations.length === 0, violations };

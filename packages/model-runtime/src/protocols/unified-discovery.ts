@@ -7,6 +7,7 @@ import {
   sanitizeModelSlug,
   type CapabilitySource,
   type ModelCapability,
+  type ModelDriftCheckStatus,
   type ModelType,
   type ThinkingMode,
 } from '@lingshu/shared';
@@ -31,7 +32,15 @@ interface NativeMetadata {
   readonly capabilities: ModelCapability[];
   readonly thinkingMode?: ThinkingMode;
   readonly typeHint?: ModelType;
+  readonly contextWindowTokens?: number;
 }
+
+type FetchRawItemsResult =
+  | { readonly status: 'OK'; readonly items: RawVendorItem[] }
+  | {
+      readonly status: 'SKIPPED_UNSUPPORTED' | 'FAILED_TIMEOUT' | 'FAILED_ERROR';
+      readonly message: string;
+    };
 
 /** L1 原生解析器：DashScope inference_metadata / Gemini supportedGenerationMethods / OpenRouter architecture / 标准 capabilities */
 export function parseNativeMetadata(raw: Record<string, unknown>): NativeMetadata {
@@ -69,25 +78,51 @@ export function parseNativeMetadata(raw: Record<string, unknown>): NativeMetadat
     else if (key === 'audio' || key === 'audio_in') caps.add('audio_in');
     else if (key === 'video' || key === 'video_in') caps.add('video_in');
   }
-  return { capabilities: [...caps], ...(caps.has('reasoning') ? { thinkingMode: 'toggleable' as const } : {}), ...(typeHint ? { typeHint } : {}) };
+
+  const rawCtx =
+    raw['context_length'] ?? raw['input_token_limit'] ?? raw['max_context_length'] ?? raw['inputTokenLimit'];
+  const contextWindowTokens =
+    typeof rawCtx === 'number' && Number.isFinite(rawCtx) && rawCtx >= 1024 ? Math.round(rawCtx) : undefined;
+
+  return {
+    capabilities: [...caps],
+    ...(caps.has('reasoning') ? { thinkingMode: 'toggleable' as const } : {}),
+    ...(typeHint ? { typeHint } : {}),
+    ...(contextWindowTokens !== undefined ? { contextWindowTokens } : {}),
+  };
 }
 
-async function fetchRawItems(provider: DecryptedProviderConfig): Promise<RawVendorItem[] | null> {
+async function fetchRawItems(
+  provider: DecryptedProviderConfig,
+  timeoutMs: number = DISCOVERY_TIMEOUT_MS,
+): Promise<FetchRawItemsResult> {
   const { url, headers } = buildProbeEndpoint(provider);
   const modelsUrl = url.endsWith('/models') ? url : `${provider.baseUrl.replace(/\/+$/, '')}/models`;
-  const res = await fetch(modelsUrl, { method: 'GET', headers, signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS) });
-  if (!res.ok) return null;
-  const body = (await res.json()) as Record<string, unknown>;
-  const list = Array.isArray(body['data']) ? body['data'] : Array.isArray(body['models']) ? body['models'] : [];
-  const items: RawVendorItem[] = [];
-  for (const item of list as unknown[]) {
-    if (!item || typeof item !== 'object') continue;
-    const rec = item as Record<string, unknown>;
-    const rawId = typeof rec['id'] === 'string' ? rec['id'] : typeof rec['name'] === 'string' ? rec['name'] : '';
-    const id = rawId.replace(/^models\//, '').trim();
-    if (id) items.push({ id, raw: rec });
+  try {
+    const res = await fetch(modelsUrl, { method: 'GET', headers, signal: AbortSignal.timeout(timeoutMs) });
+    if (res.status === 404 || res.status === 405 || res.status === 501) {
+      return { status: 'SKIPPED_UNSUPPORTED', message: `上游返回 HTTP ${res.status}，不支持 /models 清单` };
+    }
+    if (!res.ok) {
+      return { status: 'FAILED_ERROR', message: `上游 /models 返回 HTTP ${res.status}` };
+    }
+    const body = (await res.json()) as Record<string, unknown>;
+    const list = Array.isArray(body['data']) ? body['data'] : Array.isArray(body['models']) ? body['models'] : [];
+    const items: RawVendorItem[] = [];
+    for (const item of list as unknown[]) {
+      if (!item || typeof item !== 'object') continue;
+      const rec = item as Record<string, unknown>;
+      const rawId = typeof rec['id'] === 'string' ? rec['id'] : typeof rec['name'] === 'string' ? rec['name'] : '';
+      const id = rawId.replace(/^models\//, '').trim();
+      if (id) items.push({ id, raw: rec });
+    }
+    return { status: 'OK', items };
+  } catch (err) {
+    if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+      return { status: 'FAILED_TIMEOUT', message: `探测超时（>${timeoutMs}ms）` };
+    }
+    return { status: 'FAILED_ERROR', message: err instanceof Error ? err.message : '拉取 /models 异常' };
   }
-  return items;
 }
 
 /** 合并 L1/L2/L4 为单个模型：vendor_native > open_catalog > heuristic */
@@ -127,12 +162,17 @@ export function mergeModelMetadata(input: {
  */
 export async function discoverUnifiedProviderModels(
   account: DecryptedProviderAccount,
-  options: { readonly domain?: ModelType | 'all'; readonly catalog: OpenCatalogResult },
+  options: {
+    readonly domain?: ModelType | 'all';
+    readonly catalog: OpenCatalogResult;
+    readonly timeoutMs?: number;
+  },
 ): Promise<DiscoveredUnifiedResult> {
   const wanted = options.domain && options.domain !== 'all' ? options.domain : null;
   const domainStatuses: DiscoveredUnifiedDomainStatus[] = [];
   const models = new Map<string, DiscoveredUnifiedModel>();
-  const fetched = new Map<string, Promise<RawVendorItem[] | null>>();
+  const fetched = new Map<string, Promise<FetchRawItemsResult>>();
+  const timeoutMs = options.timeoutMs ?? DISCOVERY_TIMEOUT_MS;
 
   const customSpec = account.preset === 'custom' && account.customProtocol
     ? MODEL_PROTOCOL_MANIFEST[account.customProtocol]
@@ -176,6 +216,7 @@ export async function discoverUnifiedProviderModels(
       domainStatuses.push({
         domain,
         ok: false,
+        checkStatus: 'FAILED_ERROR' as ModelDriftCheckStatus,
         modelCount: 0,
         message: err instanceof Error ? err.message : '能力域凭证缺失',
       });
@@ -186,20 +227,32 @@ export async function discoverUnifiedProviderModels(
       for (const s of BUILT_IN_GUARDRAIL_SERVICES) {
         models.set(`moderation:${s.serviceCode}`, builtInModeration(s.serviceCode, s.displayName, credMissing));
       }
-      domainStatuses.push({ domain, ok: true, modelCount: BUILT_IN_GUARDRAIL_SERVICES.length });
+      domainStatuses.push({
+        domain,
+        ok: true,
+        checkStatus: 'OK',
+        modelCount: BUILT_IN_GUARDRAIL_SERVICES.length,
+      });
       continue;
     }
     if (!MODEL_PROTOCOL_MANIFEST[provider.protocol].supportsDiscovery) continue;
 
     const fetchKey = `${provider.baseUrl}|${provider.protocol === 'google_gemini' ? 'g' : 'o'}|${provider.apiKey}`;
     if (!fetched.has(fetchKey)) {
-      fetched.set(fetchKey, fetchRawItems(provider).catch(() => null));
+      fetched.set(fetchKey, fetchRawItems(provider, timeoutMs));
     }
-    const items = await fetched.get(fetchKey)!;
-    if (items === null) {
-      domainStatuses.push({ domain, ok: false, modelCount: 0, message: '拉取厂商模型列表失败，可手动新增模型' });
+    const fetchResult = await fetched.get(fetchKey)!;
+    if (fetchResult.status !== 'OK') {
+      domainStatuses.push({
+        domain,
+        ok: false,
+        checkStatus: fetchResult.status,
+        modelCount: 0,
+        message: fetchResult.message,
+      });
       continue;
     }
+    const items = fetchResult.items;
 
     const protocolServiceType = MODEL_PROTOCOL_MANIFEST[provider.protocol].serviceType;
     let count = 0;
@@ -213,13 +266,15 @@ export async function discoverUnifiedProviderModels(
       // 仅归入当前能力域，避免同一 /models 清单在多个域重复出现
       if (modelType !== domain) continue;
       const protocol = provider.protocol;
+      const catalogEntry = lookupOpenCatalog(options.catalog.snapshot, item.id);
       const merged = mergeModelMetadata({
         providerModelId: item.id,
         modelType,
         protocol,
         native,
-        catalog: lookupOpenCatalog(options.catalog.snapshot, item.id),
+        catalog: catalogEntry,
       });
+      const contextWindowTokens = native.contextWindowTokens ?? catalogEntry?.contextWindowTokens;
       models.set(`${modelType}:${item.id}`, {
         providerModelId: item.id,
         suggestedSlug: sanitizeModelSlug(item.id) || `model-${models.size + 1}`,
@@ -227,12 +282,13 @@ export async function discoverUnifiedProviderModels(
         modelType,
         effectiveProtocol: protocol,
         ...merged,
+        ...(contextWindowTokens !== undefined ? { contextWindowTokens } : {}),
         defaultConfigJson: parseModelConfigByType(modelType, {}),
         isCredentialMissing: false,
       });
       count += 1;
     }
-    domainStatuses.push({ domain, ok: true, modelCount: count });
+    domainStatuses.push({ domain, ok: true, checkStatus: 'OK', modelCount: count });
   }
 
   return {

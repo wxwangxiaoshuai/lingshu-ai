@@ -109,6 +109,7 @@ export function createJevCapability(
         enableThinking: false,
       },
       guardMode: req.guardMode,
+      agentTrace: req.agentTrace,
       signal: req.signal,
       beforeCandidate: (candidate) => {
         // BR-03：运行时兜底拦截 always_on 深度思考模型
@@ -321,6 +322,7 @@ export function createJevCapability(
         { key: 'NO', label: '否 / 不通过' },
       ],
       guardMode: req.guardMode,
+      agentTrace: req.agentTrace,
       signal: req.signal,
     });
     return {
@@ -347,6 +349,7 @@ export function createJevCapability(
       systemPrompt: req.systemPrompt ?? '请按有序评分标尺客观评分，选择最符合的档位。',
       options: criteria,
       guardMode: req.guardMode,
+      agentTrace: req.agentTrace,
       signal: req.signal,
     });
 

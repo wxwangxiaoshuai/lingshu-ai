@@ -64,6 +64,7 @@ import { UnifiedProviderFormModal } from './UnifiedProviderFormModal';
 export interface ProvidersAndModelsTabProps {
   readonly initialSubTab?: 'providers' | 'models';
   readonly initialPricingFilter?: 'all' | 'unpriced';
+  readonly initialDriftOnly?: boolean;
   readonly focusUnhealthyProviders?: boolean;
   readonly focusSeq?: number;
   readonly onGatewayMutated?: () => void;
@@ -126,6 +127,7 @@ function formatModelSpecSummary(r: AdminModelAssetDto): string {
 export function ProvidersAndModelsTab({
   initialSubTab,
   initialPricingFilter,
+  initialDriftOnly,
   focusUnhealthyProviders,
   focusSeq,
   onGatewayMutated,
@@ -140,6 +142,8 @@ export function ProvidersAndModelsTab({
   const [pricingFilter, setPricingFilter] = useState<'all' | 'unpriced' | 'priced'>(
     initialPricingFilter ?? 'all',
   );
+  const [driftOnly, setDriftOnly] = useState(Boolean(initialDriftOnly));
+  const [sweepingDrift, setSweepingDrift] = useState(false);
   const [modelTypeFilter, setModelTypeFilter] = useState<string>('all');
   const [providerFilter, setProviderFilter] = useState<string>('all');
   const [modelKeyword, setModelKeyword] = useState('');
@@ -179,15 +183,16 @@ export function ProvidersAndModelsTab({
   useEffect(() => {
     if (!focusSeq) return;
     setSavedId(null);
-    if (initialPricingFilter === 'unpriced') {
+    if (initialPricingFilter === 'unpriced' || initialDriftOnly) {
       setProviderFilter('all');
       setModelTypeFilter('all');
       setModelKeyword('');
     }
     if (initialSubTab) setSubTab(initialSubTab);
     if (initialPricingFilter) setPricingFilter(initialPricingFilter);
+    setDriftOnly(Boolean(initialDriftOnly));
     setOnlyUnhealthy(Boolean(focusUnhealthyProviders));
-  }, [focusSeq, initialSubTab, initialPricingFilter, focusUnhealthyProviders]);
+  }, [focusSeq, initialSubTab, initialPricingFilter, initialDriftOnly, focusUnhealthyProviders]);
 
   // 并发探活后可能触发多次刷新，只采用最后一次请求的列表。
   const revision = useRef(0);
@@ -236,6 +241,32 @@ export function ProvidersAndModelsTab({
       notifyMutated();
     } catch (err) {
       update(err instanceof Error ? err.message : '探活请求失败，请重试');
+    }
+  }
+
+  async function handleSweepDrift(providerId?: string) {
+    if (sweepingDrift) return;
+    setSweepingDrift(true);
+    try {
+      const res = await adminModelGatewayApi.sweepModelDrifts(providerId);
+      toast.success(
+        `巡检完成：扫描 ${res.scannedProviders} 家、跳过 ${res.skippedProviders} 家、失败 ${res.failedProviders} 家；发现下线 ${res.missingCount} 个、能力差异 ${res.capabilityDriftCount} 个`,
+      );
+      notifyMutated();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '上游模型漂移巡检失败');
+    } finally {
+      setSweepingDrift(false);
+    }
+  }
+
+  async function handleIgnoreDrift(m: AdminModelAssetDto) {
+    try {
+      await adminModelGatewayApi.ignoreModelDrift(m.id);
+      toast.success(`已忽略「${m.displayName}」当前漂移提醒，后续有新变化将重新提示`);
+      notifyMutated();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '忽略漂移失败');
     }
   }
 
@@ -355,9 +386,22 @@ export function ProvidersAndModelsTab({
     ? providers.filter((p) => p.status === 'ACTIVE' && p.lastProbeStatus !== 'OK')
     : providers;
 
+  const activeDriftModelsCount = models.filter(
+    (m) => m.status === 'ACTIVE' && m.driftStatus && m.driftStatus !== 'NORMAL' && !m.isDriftIgnored,
+  ).length;
+
+  const latestDriftCheckedAt = providers
+    .map((p) => p.lastDriftCheckedAt)
+    .filter((v): v is string => Boolean(v))
+    .sort()
+    .at(-1);
+
   const visibleModels = models.filter((m) => {
     if (providerFilter !== 'all' && m.providerId !== providerFilter) return false;
     if (modelTypeFilter !== 'all' && m.modelType !== modelTypeFilter) return false;
+    if (driftOnly) {
+      if (!m.driftStatus || m.driftStatus === 'NORMAL' || m.isDriftIgnored) return false;
+    }
     if (pricingFilter === 'unpriced' && (m.meterStatus === 'ACTIVE' || m.modelType === 'realtime_voice')) {
       return false;
     }
@@ -453,6 +497,23 @@ export function ProvidersAndModelsTab({
           <StatusBadge tone="orange">待配价</StatusBadge>
         )
       ),
+    },
+    {
+      key: 'drift',
+      header: '上游状态',
+      cell: (r) => {
+        if (!r.driftStatus || r.driftStatus === 'NORMAL') {
+          return <Text size="label" tone="muted">正常</Text>;
+        }
+        if (r.isDriftIgnored) {
+          return <Tag tone="gray" size="sm">已忽略漂移</Tag>;
+        }
+        return r.driftStatus === 'UPSTREAM_MISSING' ? (
+          <StatusBadge tone="orange">上游已下线</StatusBadge>
+        ) : (
+          <Tag tone="blue" size="sm">能力待核对</Tag>
+        );
+      },
     },
     {
       key: 'status',
@@ -595,6 +656,23 @@ export function ProvidersAndModelsTab({
       ),
     },
     {
+      key: 'drift',
+      header: '上游状态',
+      cell: (r) => {
+        if (!r.driftStatus || r.driftStatus === 'NORMAL') {
+          return <Text size="label" tone="muted">正常</Text>;
+        }
+        if (r.isDriftIgnored) {
+          return <Tag tone="gray" size="sm">已忽略漂移</Tag>;
+        }
+        return r.driftStatus === 'UPSTREAM_MISSING' ? (
+          <StatusBadge tone="orange">上游已下线</StatusBadge>
+        ) : (
+          <Tag tone="blue" size="sm">能力待核对</Tag>
+        );
+      },
+    },
+    {
       key: 'status',
       header: '状态',
       cell: (r) => (
@@ -636,7 +714,17 @@ export function ProvidersAndModelsTab({
                 setModelModalOpen(true);
               }}
             >
-              编辑
+              {r.driftStatus === 'CAPABILITY_DRIFT' && !r.isDriftIgnored ? '核对并编辑' : '编辑'}
+            </Button>
+          ) : null}
+          {canManage && r.driftStatus && r.driftStatus !== 'NORMAL' && !r.isDriftIgnored ? (
+            <Button
+              type="button"
+              variant="text"
+              size="sm"
+              onClick={() => void handleIgnoreDrift(r)}
+            >
+              忽略漂移
             </Button>
           ) : null}
           {canManagePricing && r.modelType !== 'realtime_voice' ? (
@@ -819,7 +907,7 @@ export function ProvidersAndModelsTab({
                     )}
                   </div>
 
-                  <div className="my-3">
+                  <div className="my-3 space-y-1.5">
                     <ProviderProbeFeedback
                       provider={p}
                       reason={probes[p.id]?.reason}
@@ -828,6 +916,34 @@ export function ProvidersAndModelsTab({
                         setProviderModalOpen(true);
                       } : undefined}
                     />
+                    {p.lastDriftCheckStatus ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <Text size="label" tone="muted">
+                          漂移巡检：
+                          {p.lastDriftCheckStatus === 'OK'
+                            ? '正常'
+                            : p.lastDriftCheckStatus === 'SKIPPED_UNSUPPORTED'
+                              ? `跳过（${p.lastDriftCheckMessage ?? '不支持 /models'}）`
+                              : p.lastDriftCheckStatus === 'FAILED_TIMEOUT'
+                                ? '探测超时'
+                                : `失败（${p.lastDriftCheckMessage ?? '网络异常'}）`}
+                          {p.lastDriftCheckedAt
+                            ? ` · ${new Date(p.lastDriftCheckedAt).toLocaleString('zh-CN')}`
+                            : ''}
+                        </Text>
+                        {canManage && p.status === 'ACTIVE' && p.lastDriftCheckStatus !== 'OK' ? (
+                          <Button
+                            type="button"
+                            variant="text"
+                            size="sm"
+                            loading={sweepingDrift}
+                            onClick={() => void handleSweepDrift(p.id)}
+                          >
+                            重试巡检
+                          </Button>
+                        ) : null}
+                      </div>
+                    ) : null}
                   </div>
                   <div className="gw-provider-actions">
                     <Button
@@ -897,7 +1013,32 @@ export function ProvidersAndModelsTab({
       ) : (
         <>
           <div className="gw-tools">
-            <div className="w-44">
+            <SegmentedControl
+              aria-label="模型快速筛选"
+              size="sm"
+              value={driftOnly ? 'drift' : pricingFilter === 'unpriced' ? 'unpriced' : 'all'}
+              onValueChange={(v) => {
+                if (v === 'drift') {
+                  setDriftOnly(true);
+                  setPricingFilter('all');
+                } else if (v === 'unpriced') {
+                  setDriftOnly(false);
+                  setPricingFilter('unpriced');
+                } else {
+                  setDriftOnly(false);
+                  setPricingFilter('all');
+                }
+              }}
+              options={[
+                { value: 'all', label: '全部模型' },
+                { value: 'unpriced', label: '待配价' },
+                {
+                  value: 'drift',
+                  label: activeDriftModelsCount > 0 ? `上游漂移 (${activeDriftModelsCount})` : '上游漂移',
+                },
+              ]}
+            />
+            <div className="w-40">
               <SelectInput
                 aria-label="按厂商筛选模型"
                 value={providerFilter}
@@ -913,18 +1054,6 @@ export function ProvidersAndModelsTab({
             </div>
             <div className="w-36">
               <SelectInput
-                aria-label="按计价状态筛选模型"
-                value={pricingFilter}
-                onValueChange={(v) => setPricingFilter(v as 'all' | 'unpriced' | 'priced')}
-                options={[
-                  { value: 'all', label: '全部计价' },
-                  { value: 'unpriced', label: '待配价' },
-                  { value: 'priced', label: '已生效' },
-                ]}
-              />
-            </div>
-            <div className="w-40">
-              <SelectInput
                 aria-label="按能力域筛选模型"
                 value={modelTypeFilter}
                 onValueChange={setModelTypeFilter}
@@ -937,7 +1066,7 @@ export function ProvidersAndModelsTab({
                 ]}
               />
             </div>
-            <div className="min-w-44 flex-1 sm:max-w-52">
+            <div className="min-w-40 flex-1 sm:max-w-52">
               <TextInput
                 name="modelKeyword"
                 aria-label="搜索模型"
@@ -946,6 +1075,24 @@ export function ProvidersAndModelsTab({
                 value={modelKeyword}
                 onChange={(e) => setModelKeyword(e.target.value)}
               />
+            </div>
+            <div className="gw-tools-grow">
+              {latestDriftCheckedAt ? (
+                <Text size="label" tone="muted" mono>
+                  最近巡检 {new Date(latestDriftCheckedAt).toLocaleString('zh-CN')}
+                </Text>
+              ) : null}
+              {canManage ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  loading={sweepingDrift}
+                  onClick={() => void handleSweepDrift()}
+                >
+                  立即巡检漂移
+                </Button>
+              ) : null}
             </div>
           </div>
 

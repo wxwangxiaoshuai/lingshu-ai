@@ -60,6 +60,7 @@ import { createAgentZombieRunSweepJob } from './handlers/agent-zombie-sweep.js';
 import { createAgentColdArchiveJob } from './handlers/agent-cold-archive.handler.js';
 import { createAgentHandsCompletionHandler } from './handlers/agent-hands-completion.handler.js';
 import { createAgentWaitDeadlineSweepJob } from './handlers/agent-wait-deadline-sweep.handler.js';
+import { createModelDriftSweepJob } from './handlers/model-drift-sweep.handler.js';
 import {
   createModelBillingAdapter,
   createModelFileResolverAdapter,
@@ -417,6 +418,10 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
     creditService,
     logger,
   });
+  const modelDriftSweepJob = createModelDriftSweepJob({
+    modelRuntime: modelRuntime.client,
+    logger,
+  });
 
   const maintenanceHandlers = new Map<string, JobHandler>([
     [
@@ -487,6 +492,10 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
         const p = extractMaintenancePayload(ctx.envelope.payload);
         return modelRuntime.client.asyncOps.reconcileStaleJobs(p.batchSize ?? 100);
       },
+    ],
+    [
+      MAINTENANCE_JOB_NAMES.MODEL_DRIFT_SWEEP,
+      () => modelDriftSweepJob.runOnce(),
     ],
     [MAINTENANCE_JOB_NAMES.KB_SEARCH_LOG_PURGE, kbHandlers.searchLogPurge],
     [

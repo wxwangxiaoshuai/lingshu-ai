@@ -3,6 +3,7 @@ import {
   PLATFORM_TENANT_ID,
   type AgentTraceLink,
   type AutoTierRules,
+  type CanaryConfig,
   type CapabilitySource,
   type JevEngineTier,
   type JsonRepairLevel,
@@ -14,6 +15,9 @@ import {
   type ModelCapability,
   type ModelComplexityTier,
   type ModelConfigJson,
+  type ModelDriftCheckStatus,
+  type ModelDriftDetailsJson,
+  type ModelDriftStatus,
   type ModelEntityStatus,
   type ModelInvocationLogId,
   type ModelInvocationStatus,
@@ -23,6 +27,7 @@ import {
   type ModelProviderPreset,
   type ModelResourcePool,
   type ModelRoutingProfileId,
+  type ModelTrafficLane,
   type ModelType,
   type ModelWireProtocol,
   type PlanConcurrencyMap,
@@ -90,6 +95,11 @@ export interface ModelInvocationLogSummaryRow {
   readonly jevCalibrated: boolean | null;
   readonly jevEngineTier: JevEngineTier | null;
   readonly bodyPurgedAt: Date | null;
+  readonly agentTraceJson: AgentTraceLink | null;
+  readonly trafficLane: ModelTrafficLane;
+  readonly stickyHit: boolean | null;
+  readonly canaryFallback: boolean;
+  readonly tierDecisionLatencyMs: number | null;
   readonly createdAt: Date;
 }
 
@@ -221,6 +231,26 @@ export const modelProviderRepository = {
         lastProbeAt: new Date(),
         lastProbeStatus: input.status,
         lastProbeLatencyMs: input.latencyMs,
+      })
+      .where(and(eq(modelProviders.id, id), isNull(modelProviders.deletedAt)));
+  },
+
+  /** 955 更新渠道最近一次上游漂移巡检状态与跳过/失败说明 */
+  async updateDriftCheckResultPlatform(
+    tx: PlatformTx,
+    id: ModelProviderId,
+    input: {
+      readonly status: ModelDriftCheckStatus;
+      readonly message: string | null;
+      readonly checkedAt: Date;
+    },
+  ): Promise<void> {
+    await tx
+      .update(modelProviders)
+      .set({
+        lastDriftCheckedAt: input.checkedAt,
+        lastDriftCheckStatus: input.status,
+        lastDriftCheckMessage: input.message,
       })
       .where(and(eq(modelProviders.id, id), isNull(modelProviders.deletedAt)));
   },
@@ -402,6 +432,52 @@ export const modelAssetRepository = {
       .returning({ id: modelAssets.id });
     return rows.length > 0;
   },
+
+  /** 955 漂移巡检写回模型漂移状态（恢复正常时自动清空旧忽略快照） */
+  async updateDriftStatusPlatform(
+    tx: PlatformTx,
+    id: ModelAssetId,
+    input: {
+      readonly driftStatus: ModelDriftStatus;
+      readonly driftFingerprint: string | null;
+      readonly driftDetailsJson: ModelDriftDetailsJson | null;
+      readonly driftDetectedAt: Date | null;
+      readonly clearIgnore: boolean;
+    },
+  ): Promise<void> {
+    await tx
+      .update(modelAssets)
+      .set({
+        driftStatus: input.driftStatus,
+        driftFingerprint: input.driftFingerprint,
+        driftDetailsJson: input.driftDetailsJson,
+        driftDetectedAt: input.driftDetectedAt,
+        ...(input.clearIgnore
+          ? { ignoredDriftFingerprint: null, ignoredDriftAt: null, ignoredDriftBy: null }
+          : {}),
+      })
+      .where(and(eq(modelAssets.id, id), isNull(modelAssets.deletedAt)));
+  },
+
+  /** 955 运维忽略当前漂移指纹（BR-07） */
+  async ignoreDriftPlatform(
+    tx: PlatformTx,
+    id: ModelAssetId,
+    input: { readonly driftFingerprint: string; readonly ignoredBy: UserId },
+  ): Promise<ModelAssetRow | null> {
+    const rows = await tx
+      .update(modelAssets)
+      .set({
+        ignoredDriftFingerprint: input.driftFingerprint,
+        ignoredDriftAt: new Date(),
+        ignoredDriftBy: input.ignoredBy,
+        updatedBy: input.ignoredBy,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(modelAssets.id, id), isNull(modelAssets.deletedAt)))
+      .returning();
+    return rows[0] ?? null;
+  },
 };
 
 export const modelRoutingProfileRepository = {
@@ -446,6 +522,8 @@ export const modelRoutingProfileRepository = {
       readonly fastChainJson?: readonly string[];
       readonly proChainJson?: readonly string[];
       readonly autoTierRulesJson?: AutoTierRules | null;
+      readonly stickyTtlSeconds?: number;
+      readonly canaryConfigJson?: CanaryConfig | null;
       readonly defaultMaxOutputTokens?: number;
       readonly attemptTimeoutMs?: number;
       readonly totalTimeoutMs?: number;
@@ -483,6 +561,8 @@ export const modelRoutingProfileRepository = {
         fastChainJson: [...(input.fastChainJson ?? [])],
         proChainJson: [...(input.proChainJson ?? [])],
         autoTierRulesJson: input.autoTierRulesJson ?? null,
+        stickyTtlSeconds: input.stickyTtlSeconds ?? 900,
+        canaryConfigJson: input.canaryConfigJson ?? null,
         defaultMaxOutputTokens: input.defaultMaxOutputTokens ?? 4_096,
         attemptTimeoutMs: input.attemptTimeoutMs ?? 45_000,
         totalTimeoutMs: input.totalTimeoutMs ?? 90_000,
@@ -521,6 +601,8 @@ export const modelRoutingProfileRepository = {
       readonly fastChainJson?: readonly string[];
       readonly proChainJson?: readonly string[];
       readonly autoTierRulesJson?: AutoTierRules | null;
+      readonly stickyTtlSeconds?: number;
+      readonly canaryConfigJson?: CanaryConfig | null;
       readonly defaultMaxOutputTokens?: number;
       readonly attemptTimeoutMs?: number;
       readonly totalTimeoutMs?: number;
@@ -556,6 +638,8 @@ export const modelRoutingProfileRepository = {
         ...(input.fastChainJson !== undefined ? { fastChainJson: [...input.fastChainJson] } : {}),
         ...(input.proChainJson !== undefined ? { proChainJson: [...input.proChainJson] } : {}),
         ...(input.autoTierRulesJson !== undefined ? { autoTierRulesJson: input.autoTierRulesJson } : {}),
+        ...(input.stickyTtlSeconds !== undefined ? { stickyTtlSeconds: input.stickyTtlSeconds } : {}),
+        ...(input.canaryConfigJson !== undefined ? { canaryConfigJson: input.canaryConfigJson } : {}),
         ...(input.defaultMaxOutputTokens !== undefined ? { defaultMaxOutputTokens: input.defaultMaxOutputTokens } : {}),
         ...(input.attemptTimeoutMs !== undefined ? { attemptTimeoutMs: input.attemptTimeoutMs } : {}),
         ...(input.totalTimeoutMs !== undefined ? { totalTimeoutMs: input.totalTimeoutMs } : {}),
@@ -644,6 +728,10 @@ export interface InsertModelInvocationLogInput {
   readonly requestPayloadJson?: Record<string, unknown> | null;
   readonly responsePayloadJson?: Record<string, unknown> | null;
   readonly agentTraceJson?: AgentTraceLink | null;
+  readonly trafficLane?: ModelTrafficLane;
+  readonly stickyHit?: boolean | null;
+  readonly canaryFallback?: boolean;
+  readonly tierDecisionLatencyMs?: number | null;
 }
 
 const SUMMARY_COLUMNS = {
@@ -688,6 +776,10 @@ const SUMMARY_COLUMNS = {
   jevEngineTier: modelInvocationLogs.jevEngineTier,
   bodyPurgedAt: modelInvocationLogs.bodyPurgedAt,
   agentTraceJson: modelInvocationLogs.agentTraceJson,
+  trafficLane: modelInvocationLogs.trafficLane,
+  stickyHit: modelInvocationLogs.stickyHit,
+  canaryFallback: modelInvocationLogs.canaryFallback,
+  tierDecisionLatencyMs: modelInvocationLogs.tierDecisionLatencyMs,
   createdAt: modelInvocationLogs.createdAt,
 };
 
@@ -738,6 +830,10 @@ export const modelInvocationLogRepository = {
       requestPayloadJson: input.requestPayloadJson ?? null,
       responsePayloadJson: input.responsePayloadJson ?? null,
       agentTraceJson: input.agentTraceJson ?? null,
+      trafficLane: input.trafficLane ?? 'primary',
+      stickyHit: input.stickyHit ?? null,
+      canaryFallback: input.canaryFallback ?? false,
+      tierDecisionLatencyMs: input.tierDecisionLatencyMs ?? null,
     });
   },
 
@@ -775,16 +871,14 @@ export const modelInvocationLogRepository = {
   ): Promise<{ items: ModelInvocationLogSummaryRow[]; total: number }> {
     const offset = Math.max(0, (filter.page - 1) * filter.pageSize);
     const whereClause = eq(modelInvocationLogs.tenantId, tenantId);
-    const [items, totalRows] = await Promise.all([
-      tx
-        .select(SUMMARY_COLUMNS)
-        .from(modelInvocationLogs)
-        .where(whereClause)
-        .orderBy(desc(modelInvocationLogs.createdAt))
-        .limit(filter.pageSize)
-        .offset(offset),
-      tx.select({ value: count() }).from(modelInvocationLogs).where(whereClause),
-    ]);
+    const items = await tx
+      .select(SUMMARY_COLUMNS)
+      .from(modelInvocationLogs)
+      .where(whereClause)
+      .orderBy(desc(modelInvocationLogs.createdAt))
+      .limit(filter.pageSize)
+      .offset(offset);
+    const totalRows = await tx.select({ value: count() }).from(modelInvocationLogs).where(whereClause);
     return { items, total: Number(totalRows[0]?.value ?? 0) };
   },
 
@@ -800,6 +894,11 @@ export const modelInvocationLogRepository = {
       readonly modelKey?: string;
       readonly status?: ModelInvocationStatus;
       readonly traceId?: string;
+      /** 955 统一标识精确检索（匹配 traceId / sessionId / turnId） */
+      readonly keyword?: string;
+      /** 955 流量泳道与异常筛选 */
+      readonly trafficLane?: 'all' | 'primary' | 'canary' | 'canary_fallback' | 'jev_fallback';
+      readonly tierDecisionSource?: TierDecisionSource;
       readonly capabilityFamily?: string;
       readonly billingMode?: ModelBillingMode;
       readonly parentBizKey?: string;
@@ -817,23 +916,40 @@ export const modelInvocationLogRepository = {
     if (filter.profileKey) conditions.push(eq(modelInvocationLogs.profileKey, filter.profileKey));
     if (filter.modelKey) conditions.push(eq(modelInvocationLogs.modelKey, filter.modelKey));
     if (filter.status) conditions.push(eq(modelInvocationLogs.status, filter.status));
-    if (filter.traceId) conditions.push(eq(modelInvocationLogs.traceId, filter.traceId));
+    if (filter.keyword?.trim()) {
+      const kw = filter.keyword.trim();
+      conditions.push(
+        sql`(${modelInvocationLogs.traceId} = ${kw} OR ${modelInvocationLogs.agentTraceJson}->>'sessionId' = ${kw} OR ${modelInvocationLogs.agentTraceJson}->>'turnId' = ${kw})`,
+      );
+    } else if (filter.traceId) {
+      conditions.push(eq(modelInvocationLogs.traceId, filter.traceId));
+    }
+    if (filter.trafficLane === 'primary') {
+      conditions.push(eq(modelInvocationLogs.trafficLane, 'primary'));
+    } else if (filter.trafficLane === 'canary') {
+      conditions.push(eq(modelInvocationLogs.trafficLane, 'canary'));
+    } else if (filter.trafficLane === 'canary_fallback') {
+      conditions.push(eq(modelInvocationLogs.canaryFallback, true));
+    } else if (filter.trafficLane === 'jev_fallback') {
+      conditions.push(eq(modelInvocationLogs.tierDecisionSource, 'custom_router_fallback'));
+    }
+    if (filter.tierDecisionSource) {
+      conditions.push(eq(modelInvocationLogs.tierDecisionSource, filter.tierDecisionSource));
+    }
     if (filter.capabilityFamily) conditions.push(eq(modelInvocationLogs.capabilityFamily, filter.capabilityFamily));
     if (filter.billingMode) conditions.push(eq(modelInvocationLogs.billingMode, filter.billingMode));
     if (filter.parentBizKey) conditions.push(eq(modelInvocationLogs.parentBizKey, filter.parentBizKey));
     if (filter.parentHoldId) conditions.push(eq(modelInvocationLogs.parentHoldId, filter.parentHoldId));
 
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
-    const [items, totalRows] = await Promise.all([
-      tx
-        .select(SUMMARY_COLUMNS)
-        .from(modelInvocationLogs)
-        .where(whereClause)
-        .orderBy(desc(modelInvocationLogs.createdAt))
-        .limit(filter.pageSize)
-        .offset(offset),
-      tx.select({ value: count() }).from(modelInvocationLogs).where(whereClause),
-    ]);
+    const items = await tx
+      .select(SUMMARY_COLUMNS)
+      .from(modelInvocationLogs)
+      .where(whereClause)
+      .orderBy(desc(modelInvocationLogs.createdAt))
+      .limit(filter.pageSize)
+      .offset(offset);
+    const totalRows = await tx.select({ value: count() }).from(modelInvocationLogs).where(whereClause);
     return { items, total: Number(totalRows[0]?.value ?? 0) };
   },
 

@@ -9,6 +9,8 @@ const EMPTY_VALUE_SENTINEL = '__LINGSHU_SELECT_EMPTY__';
 export interface SelectOption {
   readonly value: string;
   readonly label: string;
+  /** 可选次行描述（如等宽业务 ID），在 Combobox 双行模式下弱化展示 */
+  readonly description?: string;
   readonly disabled?: boolean;
 }
 

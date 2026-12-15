@@ -10,6 +10,7 @@ import {
   type ModelComplexityTier,
   type ModelResourcePool,
   type ModelTarget,
+  type ModelTrafficLane,
   type PlanCode,
   type TenantContext,
   type TierDecisionSource,
@@ -24,6 +25,8 @@ import type {
 } from '../types.js';
 import type { ModelRuntimeSnapshot } from '../infra/config-cache.js';
 import type { ModelCircuitBreaker } from '../infra/redis-circuit-breaker.js';
+import type { ModelStickyStore } from '../infra/redis-sticky-store.js';
+import { decideCanaryLane } from '../domain/canary-router.js';
 import {
   resolveComplexityTier,
   type ComplexityRouterPort,
@@ -51,19 +54,26 @@ export function extractInputSignals(
   readonly toolCount: number;
   readonly hasReasoningEffort: boolean;
   readonly estimatedInputTokens: number;
+  /** 955 最新用户消息文本摘要（最多 600 字），供 JEV 语义复杂度分流使用 */
+  readonly latestUserPromptSnippet: string;
 } {
   let totalInputChars = 0;
   let hasVisionContent = false;
   let hasAudioContent = false;
   let hasVideoContent = false;
   let hasFileContent = false;
+  let latestUserPromptSnippet = '';
   for (const m of messages) {
+    let msgText = '';
     if (typeof m.content === 'string') {
       totalInputChars += m.content.length;
+      msgText = m.content;
     } else {
       for (const p of m.content) {
-        if (p.type === 'text') totalInputChars += p.text.length;
-        else if (p.type === 'image') {
+        if (p.type === 'text') {
+          totalInputChars += p.text.length;
+          msgText += (msgText ? ' ' : '') + p.text;
+        } else if (p.type === 'image') {
           hasVisionContent = true;
           totalInputChars += 512;
         } else if (p.type === 'audio') {
@@ -78,6 +88,9 @@ export function extractInputSignals(
         }
       }
     }
+    if (m.role === 'user' && msgText.trim()) {
+      latestUserPromptSnippet = msgText.trim().slice(0, 600);
+    }
   }
   const toolCount = tools?.length ?? 0;
   // 保守按每 2 字符 1 Token 估算输入，防止极短输入估出 0
@@ -91,6 +104,7 @@ export function extractInputSignals(
     toolCount,
     hasReasoningEffort: reasoningEffort !== undefined,
     estimatedInputTokens,
+    latestUserPromptSnippet,
   };
 }
 
@@ -123,8 +137,11 @@ export async function resolveCandidatePlan(input: {
     readonly reasoningEffort?: 'low' | 'medium' | 'high';
   };
   readonly hasOutputSchema?: boolean;
+  /** 955 会话亲和键（上游 agent-runtime 传入 sessionId，供粘滞路由与灰度分桶使用） */
+  readonly affinityKey?: string;
   readonly snapshot: ModelRuntimeSnapshot;
   readonly circuitBreaker: ModelCircuitBreaker;
+  readonly stickyStore?: ModelStickyStore;
   readonly customRouter?: ComplexityRouterPort;
 }): Promise<CandidateResolutionPlan> {
   const sig = extractInputSignals(
@@ -170,6 +187,11 @@ export async function resolveCandidatePlan(input: {
       estimatedInputTokens: sig.estimatedInputTokens,
       rateLimits: { maxConcurrency: 5, rpmLimit: 60, tpmLimit: 200_000 },
       circuitPolicy: { failureThreshold: 5, cooldownSeconds: 60 },
+      trafficLane: 'primary',
+      stickyHit: null,
+      stickyConfig: null,
+      canaryModelKey: null,
+      tierDecisionLatencyMs: null,
       candidates,
     };
   }
@@ -194,6 +216,7 @@ export async function resolveCandidatePlan(input: {
 
   let resolvedTier: ModelComplexityTier | null = null;
   let tierDecisionSource: TierDecisionSource = 'fixed';
+  let tierDecisionLatencyMs: number | null = null;
   let candidates: ResolvedModelCandidate[] = [];
 
   const effectiveThinking = resolveEffectiveThinkingIntent({
@@ -241,12 +264,17 @@ export async function resolveCandidatePlan(input: {
           hasVisionContent: sig.hasVisionContent,
           toolCount: sig.toolCount,
           hasReasoningEffort: sig.hasReasoningEffort || effectiveThinking === 'on',
+          latestUserPromptSnippet: sig.latestUserPromptSnippet,
+          profileKey: profile.profileKey,
+          isInternalCostOnly: input.ctx.tenantId === PLATFORM_TENANT_ID,
+          traceId: input.ctx.traceId,
         },
         profile.autoTierRulesJson ?? DEFAULT_AUTO_TIER_RULES,
         input.customRouter,
       );
       resolvedTier = tierRes.tier;
       tierDecisionSource = tierRes.source;
+      tierDecisionLatencyMs = tierRes.tierDecisionLatencyMs ?? null;
     }
 
     if (resolvedTier === 'fast') {
@@ -292,7 +320,67 @@ export async function resolveCandidatePlan(input: {
     }
   }
 
-  if (candidates.length === 0) {
+  // 955 FR-01 & FR-02：先判定 Canary 灰度分流（灰度优先于粘滞），未命中灰度再走主链会话粘滞
+  const effectiveTier: 'fixed' | 'fast' | 'pro' =
+    profile.routingMode === 'fixed' ? 'fixed' : (resolvedTier ?? 'fast');
+
+  const canaryDecision = decideCanaryLane({
+    tenantId: input.ctx.tenantId,
+    profileKey: profile.profileKey,
+    tier: effectiveTier,
+    affinityKey: input.affinityKey,
+    canaryConfig: profile.canaryConfigJson,
+  });
+
+  let finalCandidates = candidates;
+  let trafficLane: ModelTrafficLane = 'primary';
+  let stickyHit: boolean | null = null;
+  let canaryModelKey: string | null = null;
+  let stickyConfig: CandidateResolutionPlan['stickyConfig'] = null;
+
+  if (canaryDecision.lane === 'canary' && canaryDecision.canaryModelKey) {
+    trafficLane = 'canary';
+    canaryModelKey = canaryDecision.canaryModelKey;
+    const canaryCandidates = await buildAvailableCandidates({
+      modelKeys: [canaryDecision.canaryModelKey],
+      snapshot: input.snapshot,
+      circuitBreaker: input.circuitBreaker,
+      cooldownSeconds,
+      profileDefaults,
+      callerOverrides: input.callerOverrides,
+      effectiveThinking,
+    });
+    const dedupedPrimary = candidates.filter((c) => c.modelKey !== canaryDecision.canaryModelKey);
+    finalCandidates = [...canaryCandidates, ...dedupedPrimary];
+    // 灰度泳道不参与粘滞（stickyHit 恒为 null）
+  } else if (profile.stickyTtlSeconds > 0 && input.affinityKey && input.stickyStore) {
+    stickyConfig = {
+      tenantId: input.ctx.tenantId,
+      profileKey: profile.profileKey,
+      tier: effectiveTier,
+      affinityKey: input.affinityKey,
+      ttlSeconds: profile.stickyTtlSeconds,
+    };
+    const stickyKey = await input.stickyStore.getStickyModel({
+      tenantId: input.ctx.tenantId,
+      profileKey: profile.profileKey,
+      tier: effectiveTier,
+      affinityKey: input.affinityKey,
+    });
+    const hitIndex = stickyKey ? candidates.findIndex((c) => c.modelKey === stickyKey) : -1;
+    if (hitIndex >= 0) {
+      stickyHit = true;
+      finalCandidates = [
+        candidates[hitIndex]!,
+        ...candidates.slice(0, hitIndex),
+        ...candidates.slice(hitIndex + 1),
+      ];
+    } else {
+      stickyHit = false;
+    }
+  }
+
+  if (finalCandidates.length === 0) {
     throw AppError.of({
       code: 'MODEL_CIRCUIT_OPEN',
       httpStatus: 503,
@@ -308,7 +396,7 @@ export async function resolveCandidatePlan(input: {
     resolvedTier,
     tierDecisionSource,
     pool,
-    totalTimeoutMs: candidates[0]!.mergedParams.totalTimeoutMs,
+    totalTimeoutMs: finalCandidates[0]!.mergedParams.totalTimeoutMs,
     estimatedInputTokens: sig.estimatedInputTokens,
     rateLimits: {
       maxConcurrency: profile.tenantMaxConcurrency,
@@ -319,7 +407,12 @@ export async function resolveCandidatePlan(input: {
       failureThreshold: profile.circuitFailureThreshold,
       cooldownSeconds,
     },
-    candidates,
+    trafficLane,
+    stickyHit,
+    stickyConfig,
+    canaryModelKey,
+    tierDecisionLatencyMs,
+    candidates: finalCandidates,
   };
 }
 
@@ -515,6 +608,11 @@ export async function resolveModalityCandidatePlan(input: {
     circuitPolicy: { failureThreshold, cooldownSeconds },
     enableOutputModeration: profile?.enableOutputModeration ?? false,
     allowVoiceFallback: profile?.allowVoiceFallback ?? false,
+    trafficLane: 'primary',
+    stickyHit: null,
+    stickyConfig: null,
+    canaryModelKey: null,
+    tierDecisionLatencyMs: null,
     candidates: filteredCandidates,
     resolvedEmbeddingDimensions,
   };

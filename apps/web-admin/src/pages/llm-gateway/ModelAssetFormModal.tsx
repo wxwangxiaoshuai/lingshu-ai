@@ -503,6 +503,24 @@ export function ModelAssetFormModal(props: ModelAssetFormModalProps) {
       <div className="gw-modal-form">
         {error ? <InlineCallout tone="error">{error}</InlineCallout> : null}
 
+        {isEdit &&
+        props.editingModel?.driftStatus === 'CAPABILITY_DRIFT' &&
+        (props.editingModel.driftDetailsJson?.diffs.length ?? 0) > 0 ? (
+          <InlineCallout tone="warn">
+            <div className="space-y-1">
+              <Text as="div" size="label" weight="semibold">
+                上游元数据与本地配置存在差异，请核对后保存（已锁定字段不会自动覆盖）：
+              </Text>
+              {props.editingModel.driftDetailsJson!.diffs.map((d) => (
+                <Text as="div" key={d.field} size="label" mono>
+                  • {d.label}：本地 {d.localValue} → 上游 {d.upstreamValue}
+                  {d.lockedByManual ? '（已人工锁定）' : ''}
+                </Text>
+              ))}
+            </div>
+          </InlineCallout>
+        ) : null}
+
         <InlineCallout tone="info">
           {isEdit
             ? `来源：${CAPABILITY_SOURCE_LABELS[props.editingModel?.capabilitySource ?? 'manual']} · 探针不会覆盖已锁定的元数据。`

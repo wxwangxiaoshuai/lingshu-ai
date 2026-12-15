@@ -2,42 +2,73 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { microsToYuanString } from '@lingshu/shared/money';
 import {
   Button,
+  ChartDistributionBar,
   ChartDonut,
   ChartTrend,
   Heading,
   InlineCallout,
   SegmentedControl,
   SelectInput,
+  Surface,
   Text,
 } from '@lingshu/ui';
-import { adminModelGatewayApi, type AdminOverviewMetricsDto } from '../../api/model-gateway-api';
+import {
+  adminModelGatewayApi,
+  type AdminModelAssetDto,
+  type AdminOverviewMetricsDto,
+  type AdminRoutingProfileDto,
+} from '../../api/model-gateway-api';
 import {
   formatAsyncSuccessRate,
   formatGatewayFallbackRate,
   formatGatewayLatencyMs,
   formatGatewaySuccessRate,
 } from './gateway-formatters';
+import { CanaryCompareCard } from './CanaryCompareCard';
 
 function formatModelDisplayName(modelKey: string): string {
   return modelKey.split('.').slice(2).join('.') || modelKey;
 }
 
-export interface OverviewTabProps {
-  readonly onActiveAsyncCountChange?: (count: number) => void;
-  readonly onJumpToAsyncJobs?: (opts?: { activeOnly?: boolean; jobId?: string }) => void;
-  readonly onJumpToInvocations?: () => void;
-  readonly onJumpToProviders?: () => void;
+function formatBps(bps: number | null | undefined): string {
+  if (bps === null || bps === undefined) return '—';
+  return `${(bps / 100).toFixed(1)}%`;
 }
 
-/** Tab 1：运行大盘（1:1 对齐 gateway.html dashboard：tools + 五联 KPI + duo + 排行） */
+export interface OverviewTabProps {
+  readonly allProfiles?: readonly AdminRoutingProfileDto[];
+  readonly allModels?: readonly AdminModelAssetDto[];
+  readonly canManageGateway?: boolean;
+  /** 外部策略/资产变更后递增，驱动大盘指标与灰度对比区自动刷新 */
+  readonly refreshSeq?: number;
+  readonly onActiveAsyncCountChange?: (count: number) => void;
+  readonly onJumpToAsyncJobs?: (opts?: { activeOnly?: boolean; jobId?: string }) => void;
+  readonly onJumpToInvocations?: (opts?: {
+    profileKey?: string;
+    trafficLane?: 'all' | 'primary' | 'canary' | 'canary_fallback' | 'jev_fallback';
+  }) => void;
+  readonly onJumpToProviders?: () => void;
+  readonly onOpenProfileConfig?: (profileKey?: string) => void;
+  readonly onGatewayMutated?: () => void;
+}
+
+/** Tab 1：955 3 层精细观测大盘（核心 KPI + 体验缓存护航条 + 趋势分布/路由治理/软故障/策略排行 + 按需灰度对比） */
 export function OverviewTab({
+  allProfiles = [],
+  allModels = [],
+  canManageGateway = false,
+  refreshSeq = 0,
   onActiveAsyncCountChange,
   onJumpToAsyncJobs,
   onJumpToInvocations,
   onJumpToProviders,
+  onOpenProfileConfig,
+  onGatewayMutated,
 }: OverviewTabProps) {
   const [windowKey, setWindowKey] = useState<'24h' | '7d' | '30d'>('24h');
   const [trafficSource, setTrafficSource] = useState<'all' | 'merchant' | 'platform'>('all');
+  const [profileKeyFilter, setProfileKeyFilter] = useState<string>('');
+  const [modelKeyFilter, setModelKeyFilter] = useState<string>('');
   const [donutMetric, setDonutMetric] = useState<'calls' | 'cost'>('calls');
 
   const [metrics, setMetrics] = useState<AdminOverviewMetricsDto | null>(null);
@@ -48,7 +79,12 @@ export function OverviewTab({
     const seq = ++reqSeqRef.current;
     setError(null);
     try {
-      const mRes = await adminModelGatewayApi.getOverviewMetrics({ window: windowKey, trafficSource });
+      const mRes = await adminModelGatewayApi.getOverviewMetrics({
+        window: windowKey,
+        trafficSource,
+        ...(profileKeyFilter ? { profileKey: profileKeyFilter } : {}),
+        ...(modelKeyFilter ? { modelKey: modelKeyFilter } : {}),
+      });
       if (seq !== reqSeqRef.current) return;
       setMetrics(mRes);
       onActiveAsyncCountChange?.(mRes.kpis.activeAsyncJobsCount ?? 0);
@@ -56,13 +92,15 @@ export function OverviewTab({
       if (seq !== reqSeqRef.current) return;
       setError(err instanceof Error ? err.message : '加载模型运行大盘失败');
     }
-  }, [windowKey, trafficSource, onActiveAsyncCountChange]);
+  }, [windowKey, trafficSource, profileKeyFilter, modelKeyFilter, onActiveAsyncCountChange]);
 
   useEffect(() => {
     void loadData();
-  }, [loadData]);
+  }, [loadData, refreshSeq]);
 
   const k = metrics?.kpis;
+  const exp = metrics?.experienceKpis;
+  const gov = metrics?.governance;
   const hasCalls = Boolean(k && k.totalCalls > 0);
 
   const donutSegments = (metrics?.modelDistribution ?? []).map((item, idx) => ({
@@ -77,7 +115,7 @@ export function OverviewTab({
   }));
 
   const profileRanks = (metrics?.profileRanking ?? []).filter((item) => item.calls > 0);
-  const rankMax = Math.max(...profileRanks.map((item) => item.calls), 1);
+  const activeCanaryProfiles = metrics?.activeCanaryProfiles ?? [];
 
   const kpi = [
     {
@@ -95,9 +133,9 @@ export function OverviewTab({
         : '暂无调用记录',
     },
     {
-      label: 'P95 响应延迟',
+      label: 'P95 总耗时',
       value: formatGatewayLatencyMs(k?.totalCalls, k?.p95LatencyMs),
-      sub: hasCalls ? '首字与同步响应' : '暂无调用记录',
+      sub: hasCalls ? '全链路响应耗时' : '暂无调用记录',
     },
     {
       label: '估算采购成本',
@@ -115,10 +153,52 @@ export function OverviewTab({
     },
   ] as const;
 
+  const expStrip = [
+    {
+      label: '首字延迟 TTFT (P50 / P95)',
+      value:
+        exp?.ttftP50Ms !== null && exp?.ttftP50Ms !== undefined
+          ? `${exp.ttftP50Ms} / ${exp.ttftP95Ms ?? '—'} ms`
+          : '—',
+      sub: exp?.ttftP50Ms !== null && exp?.ttftP50Ms !== undefined ? '流式对话首字响应' : '无流式调用样本',
+    },
+    {
+      label: '输出吞吐中位数',
+      value:
+        exp?.tpotP50TokensPerSec !== null && exp?.tpotP50TokensPerSec !== undefined
+          ? `${exp.tpotP50TokensPerSec.toFixed(1)} tok/s`
+          : '—',
+      sub: exp?.tpotP50TokensPerSec !== null && exp?.tpotP50TokensPerSec !== undefined ? '含思考 Token' : '无有效吞吐样本',
+    },
+    {
+      label: '提示词缓存命中与净节省',
+      value: formatBps(exp?.cacheHitRateBps),
+      sub:
+        exp?.cacheNetSavingsMicros !== null && exp?.cacheNetSavingsMicros !== undefined
+          ? `估算净省 ¥${microsToYuanString(exp.cacheNetSavingsMicros)}`
+          : '暂无已配价缓存样本',
+    },
+    {
+      label: '会话粘滞命中率',
+      value: formatBps(exp?.stickyHitRateBps),
+      sub:
+        exp && exp.stickyEligibleCalls > 0
+          ? `命中 ${exp.stickyHitCalls.toLocaleString()} / ${exp.stickyEligibleCalls.toLocaleString()} 次`
+          : '无启用粘滞的会话调用',
+    },
+  ] as const;
+
+  const tierSegments = gov
+    ? [
+        { key: 'fast', label: '极速档', value: gov.tierBreakdown.fastCalls, colorIndex: 1 as const },
+        { key: 'pro', label: '旗舰档', value: gov.tierBreakdown.proCalls, colorIndex: 2 as const },
+      ]
+    : [];
+
   return (
     <div className="gw-stage">
       <div className="gw-tools">
-        <div className="w-36">
+        <div className="w-32">
           <SelectInput
             aria-label="统计时间窗"
             value={windowKey}
@@ -130,7 +210,7 @@ export function OverviewTab({
             ]}
           />
         </div>
-        <div className="w-36">
+        <div className="w-32">
           <SelectInput
             aria-label="流量来源筛选"
             value={trafficSource}
@@ -142,7 +222,39 @@ export function OverviewTab({
             ]}
           />
         </div>
+        <div className="w-44">
+          <SelectInput
+            aria-label="按路由策略筛选"
+            value={profileKeyFilter}
+            onValueChange={setProfileKeyFilter}
+            options={[
+              { value: '', label: '全部路由策略' },
+              ...allProfiles.map((p) => ({ value: p.profileKey, label: p.displayName })),
+            ]}
+          />
+        </div>
+        <div className="w-44">
+          <SelectInput
+            aria-label="按模型筛选"
+            value={modelKeyFilter}
+            onValueChange={setModelKeyFilter}
+            options={[
+              { value: '', label: '全部模型' },
+              ...allModels.map((m) => ({ value: m.modelKey, label: m.displayName })),
+            ]}
+          />
+        </div>
         <div className="gw-tools-grow">
+          {canManageGateway && onOpenProfileConfig ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => onOpenProfileConfig(profileKeyFilter || undefined)}
+            >
+              {profileKeyFilter ? '编辑该策略' : '配置策略灰度与粘滞'}
+            </Button>
+          ) : null}
           {onJumpToAsyncJobs ? (
             <Button
               type="button"
@@ -153,19 +265,24 @@ export function OverviewTab({
               在途异步 ({(k?.activeAsyncJobsCount ?? 0).toLocaleString()})
             </Button>
           ) : null}
-          {onJumpToInvocations ? (
-            <Button type="button" variant="text" size="sm" onClick={onJumpToInvocations}>
-              查看调用明细
-            </Button>
-          ) : null}
           <Button type="button" variant="secondary" size="sm" onClick={() => void loadData()}>
             刷新数据
           </Button>
         </div>
       </div>
 
-      {error ? <InlineCallout tone="error">{error}</InlineCallout> : null}
+      {error ? (
+        <InlineCallout tone="error">
+          <div className="flex items-center justify-between gap-3">
+            <span>{error}</span>
+            <Button type="button" variant="text" size="sm" onClick={() => void loadData()}>
+              重试
+            </Button>
+          </div>
+        </InlineCallout>
+      ) : null}
 
+      {/* 第一层 A：核心 5 项 KPI */}
       <section className="gw-metrics-panel" aria-label="核心运行指标">
         <div className="gw-metrics">
           {kpi.map((item) => (
@@ -178,10 +295,35 @@ export function OverviewTab({
         </div>
       </section>
 
+      {/* 第一层 B：体验与缓存护航条（4 格） */}
+      <Surface
+        as="section"
+        aria-label="体验与缓存护航指标"
+        tone="subtle"
+        radius="lg"
+        border="hairline"
+        padding="md"
+        className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
+      >
+        {expStrip.map((item) => (
+          <div key={item.label} className="space-y-1">
+            <Text as="div" size="label" tone="muted">
+              {item.label}
+            </Text>
+            <Text as="div" size="heading" weight="semibold" mono>
+              {item.value}
+            </Text>
+            <Text as="div" size="label" tone="subtle">
+              {item.sub}
+            </Text>
+          </div>
+        ))}
+      </Surface>
+
       {!hasCalls ? (
         <section className="gw-panel">
           <div className="gw-zero">
-            当前时间窗暂无调用记录
+            当前筛选条件下暂无调用记录
             {onJumpToProviders ? (
               <div className="gw-zero-actions">
                 <Button type="button" variant="primary" onClick={onJumpToProviders}>
@@ -193,6 +335,7 @@ export function OverviewTab({
         </section>
       ) : (
         <>
+          {/* 第二层上：趋势 + 分布 */}
           <div className="gw-duo">
             <section className="gw-panel">
               <div className="gw-panel-head">
@@ -250,40 +393,227 @@ export function OverviewTab({
             </section>
           </div>
 
-          <section className="gw-panel">
-            <div className="gw-panel-head">
-              <Heading level={3} size="section">
-                路由策略用量排行
-              </Heading>
-            </div>
-            {profileRanks.length === 0 ? (
-              <Text size="body" tone="muted">
-                当前时间窗暂无路由策略调用记录
-              </Text>
-            ) : (
-              <div className="gw-rank-list" role="list" aria-label="各路由策略用量排行">
-                {profileRanks.map((item) => {
-                  const label = item.profileDisplayName
-                    ? item.profileArchived
-                      ? `${item.profileDisplayName}（已归档）`
-                      : item.profileDisplayName
-                    : item.profileKey;
-                  const widthPct = Math.max(4, Math.round((item.calls / rankMax) * 100));
-                  return (
-                    <div key={item.profileKey} className="gw-rank" role="listitem">
-                      <span title={label}>{label}</span>
-                      <div className="gw-rank-bar" aria-hidden="true">
-                        <i style={{ width: `${widthPct}%` }} />
-                      </div>
-                      <b>{item.calls.toLocaleString()}</b>
-                    </div>
-                  );
-                })}
+          {/* 第二层下：路由治理与软故障 + 策略体验排行 */}
+          <div className="gw-duo">
+            <section className="gw-panel space-y-4" aria-label="路由治理与软故障">
+              <div className="gw-panel-head">
+                <Heading level={3} size="section">
+                  路由治理与软故障
+                </Heading>
               </div>
-            )}
-          </section>
+
+              {/* 1. 智能分级占比 */}
+              <div className="space-y-1.5">
+                <Text as="div" size="label" tone="muted">
+                  智能分级档位占比
+                </Text>
+                {gov && gov.tierBreakdown.totalAutoTierCalls > 0 ? (
+                  <ChartDistributionBar
+                    segments={tierSegments}
+                    unit="次"
+                    ariaLabel="智能分级极速档与旗舰档占比"
+                  />
+                ) : (
+                  <Text as="div" size="label" tone="subtle">
+                    当前筛选无智能分级调用
+                  </Text>
+                )}
+              </div>
+
+              {/* 2. 轻量语义复杂度分流（JEV）专项观测 */}
+              <Surface tone="subtle" radius="md" border="hairline" padding="sm" className="space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <Text size="label" weight="medium">
+                    轻量语义复杂度分流（JEV）
+                  </Text>
+                  {gov && gov.jevObservability.fallbackCalls > 0 && onJumpToInvocations ? (
+                    <Button
+                      type="button"
+                      variant="text"
+                      size="sm"
+                      onClick={() =>
+                        onJumpToInvocations({
+                          profileKey: profileKeyFilter || undefined,
+                          trafficLane: 'jev_fallback',
+                        })
+                      }
+                    >
+                      查看降级明细 →
+                    </Button>
+                  ) : null}
+                </div>
+                {gov && gov.jevObservability.totalCalls > 0 ? (
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                    <Text size="label" tone="muted" mono>
+                      裁决 {gov.jevObservability.totalCalls} 次（极速 {gov.jevObservability.fastCalls} / 旗舰{' '}
+                      {gov.jevObservability.proCalls}）
+                    </Text>
+                    <Text size="label" tone="muted" mono>
+                      P95 {gov.jevObservability.p95LatencyMs ?? '—'} ms
+                    </Text>
+                    <Text
+                      size="label"
+                      tone={gov.jevObservability.fallbackCalls > 0 ? 'warning' : 'muted'}
+                      mono
+                    >
+                      降级 {formatBps(gov.jevObservability.fallbackRateBps)} ({gov.jevObservability.fallbackCalls} 次)
+                    </Text>
+                  </div>
+                ) : (
+                  <Text size="label" tone="subtle">
+                    当前筛选暂无语义分流记录
+                  </Text>
+                )}
+              </Surface>
+
+              {/* 3. 容灾切备与灰度回退 */}
+              <Surface tone="subtle" radius="md" border="hairline" padding="sm" className="space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <Text size="label" weight="medium">
+                    容灾切备与灰度回退
+                  </Text>
+                  {gov && gov.failover.canaryFallbackCalls > 0 && onJumpToInvocations ? (
+                    <Button
+                      type="button"
+                      variant="text"
+                      size="sm"
+                      onClick={() =>
+                        onJumpToInvocations({
+                          profileKey: profileKeyFilter || undefined,
+                          trafficLane: 'canary_fallback',
+                        })
+                      }
+                    >
+                      查看回退明细 →
+                    </Button>
+                  ) : null}
+                </div>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                  <Text size="label" tone="muted" mono>
+                    主链切备 {formatBps(gov?.failover.primaryFallbackRateBps)} ({gov?.failover.primaryFallbackCalls ?? 0}{' '}
+                    次)
+                  </Text>
+                  <Text
+                    size="label"
+                    tone={(gov?.failover.canaryFallbackCalls ?? 0) > 0 ? 'warning' : 'muted'}
+                    mono
+                  >
+                    灰度回退 {formatBps(gov?.failover.canaryFallbackRateBps)} ({gov?.failover.canaryFallbackCalls ?? 0}{' '}
+                    次)
+                  </Text>
+                </div>
+              </Surface>
+
+              {/* 4. 结构化输出 JSON 修复率 */}
+              <Surface tone="subtle" radius="md" border="hairline" padding="sm" className="space-y-1">
+                <Text as="div" size="label" weight="medium">
+                  结构化输出 JSON 修复率
+                </Text>
+                {gov && gov.jsonRepair.totalEligibleCalls > 0 ? (
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                    <Text size="label" weight="semibold" mono>
+                      总修复 {formatBps(gov.jsonRepair.totalRateBps)} ({gov.jsonRepair.totalRepairedCalls}/
+                      {gov.jsonRepair.totalEligibleCalls})
+                    </Text>
+                    <Text size="label" tone="muted" mono>
+                      L1 {formatBps(gov.jsonRepair.l1RateBps)} · L2 {formatBps(gov.jsonRepair.l2RateBps)} · L3{' '}
+                      {formatBps(gov.jsonRepair.l3RateBps)}
+                    </Text>
+                  </div>
+                ) : (
+                  <Text size="label" tone="subtle">
+                    当前筛选无结构化输出样本
+                  </Text>
+                )}
+              </Surface>
+            </section>
+
+            {/* 策略体验排行 */}
+            <section className="gw-panel space-y-3" aria-label="策略体验排行">
+              <div className="gw-panel-head">
+                <Heading level={3} size="section">
+                  策略体验排行
+                </Heading>
+                <Text size="label" tone="muted">
+                  点击策略行下钻明细
+                </Text>
+              </div>
+              {profileRanks.length === 0 ? (
+                <Text size="body" tone="muted">
+                  当前时间窗暂无路由策略调用记录
+                </Text>
+              ) : (
+                <div className="space-y-1.5">
+                  {profileRanks.map((item) => {
+                    const label = item.profileDisplayName
+                      ? item.profileArchived
+                        ? `${item.profileDisplayName}（已归档）`
+                        : item.profileDisplayName
+                      : item.profileKey;
+                    return (
+                      <Surface
+                        key={item.profileKey}
+                        tone="subtle"
+                        radius="md"
+                        border="hairline"
+                        padding="sm"
+                        className="flex flex-wrap items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <Button
+                            type="button"
+                            variant="text"
+                            size="sm"
+                            onClick={() =>
+                              onJumpToInvocations?.({
+                                profileKey: item.profileKey === '直连指定模型' ? undefined : item.profileKey,
+                              })
+                            }
+                          >
+                            {label}
+                          </Button>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-3">
+                          <Text size="label" tone="muted" mono>
+                            {item.calls.toLocaleString()} 次
+                          </Text>
+                          <Text size="label" tone="muted" mono>
+                            TTFT P95 {item.ttftP95Ms !== null && item.ttftP95Ms !== undefined ? `${item.ttftP95Ms}ms` : '—'}
+                          </Text>
+                          <Text size="label" tone="muted" mono>
+                            缓存 {formatBps(item.cacheHitRateBps)}
+                          </Text>
+                          <Text size="label" weight="medium" mono>
+                            ¥{microsToYuanString(item.costMicros)}
+                          </Text>
+                        </div>
+                      </Surface>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          </div>
         </>
       )}
+
+      {/* 第三层：按需显隐的灰度效果对比区 */}
+      {activeCanaryProfiles.length > 0 ? (
+        <CanaryCompareCard
+          activeCanaryProfiles={activeCanaryProfiles}
+          windowKey={windowKey}
+          trafficSource={trafficSource}
+          canManageGateway={canManageGateway}
+          onOpenProfileConfig={(pk) => onOpenProfileConfig?.(pk)}
+          onDrilldownFallback={(pk) =>
+            onJumpToInvocations?.({ profileKey: pk, trafficLane: 'canary_fallback' })
+          }
+          onMutated={() => {
+            void loadData();
+            onGatewayMutated?.();
+          }}
+        />
+      ) : null}
     </div>
   );
 }

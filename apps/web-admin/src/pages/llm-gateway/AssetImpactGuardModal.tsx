@@ -43,10 +43,16 @@ export interface AssetImpactGuardModalProps {
   readonly onJumpToProfile?: (profileKey: string) => void;
 }
 
-const CHAIN_LABELS: Record<'fixed' | 'fast' | 'pro', string> = {
+const CHAIN_LABELS: Record<
+  'fixed' | 'fast' | 'pro' | 'canary_fixed' | 'canary_fast' | 'canary_pro',
+  string
+> = {
   fixed: '主备链',
   fast: '快链',
   pro: '强链',
+  canary_fixed: '灰度主备',
+  canary_fast: '灰度极速',
+  canary_pro: '灰度旗舰',
 };
 
 /**

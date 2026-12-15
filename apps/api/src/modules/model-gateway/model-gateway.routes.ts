@@ -6,7 +6,8 @@ import {
   ApiResult,
   AppError,
   AutoTierRulesSchema,
-   CapabilitySourceSchema,
+  CanaryConfigSchema,
+  CapabilitySourceSchema,
   GUARDRAIL_IMAGE_MAX_BYTES,
   MODALITY_KEYS,
   MODEL_ASYNC_CAPABILITY_FAMILY_LABELS,
@@ -35,8 +36,10 @@ import {
   PagedResult,
   PlanConcurrencyMapSchema,
   RoutingModeSchema,
+  StickyTtlSecondsSchema,
   ThinkingModeSchema,
   ThinkingPolicySchema,
+  TierDecisionSourceSchema,
   type ModelType,
   type TenantContext,
 } from '@lingshu/shared';
@@ -201,6 +204,8 @@ const ProfileBodySchema = z.object({
   fastChainJson: z.array(z.string().trim().min(1)).max(8).optional(),
   proChainJson: z.array(z.string().trim().min(1)).max(8).optional(),
   autoTierRulesJson: AutoTierRulesSchema.nullable().optional(),
+  stickyTtlSeconds: StickyTtlSecondsSchema.optional(),
+  canaryConfigJson: CanaryConfigSchema.nullable().optional(),
   defaultMaxOutputTokens: z.coerce.number().int().min(0).max(1_000_000).optional(),
   attemptTimeoutMs: z.coerce.number().int().min(3_000).max(120_000).optional(),
   totalTimeoutMs: z.coerce.number().int().min(5_000).max(3_600_000).optional(),
@@ -435,9 +440,24 @@ export function registerAdminModelGatewayRoutes(
       .object({
         window: z.enum(['24h', '7d', '30d']).default('24h'),
         trafficSource: z.enum(['all', 'merchant', 'platform']).default('all'),
+        profileKey: z.string().trim().min(1).optional(),
+        modelKey: z.string().trim().min(1).optional(),
       })
       .parse(req.query);
     const data = await deps.service.getOverviewMetrics(q);
+    return ApiResult.ok(data, req.traceId);
+  });
+
+  app.get('/model-gateway/overview/canary-compare', { preHandler: [readGuard] }, async (req) => {
+    const q = z
+      .object({
+        profileKey: z.string().trim().min(1),
+        tier: z.enum(['fixed', 'fast', 'pro']),
+        window: z.enum(['24h', '7d', '30d']).default('24h'),
+        trafficSource: z.enum(['all', 'merchant', 'platform']).default('all'),
+      })
+      .parse(req.query);
+    const data = await deps.service.getCanaryCompare(q);
     return ApiResult.ok(data, req.traceId);
   });
 
@@ -452,14 +472,41 @@ export function registerAdminModelGatewayRoutes(
         modelKey: z.string().trim().optional(),
         status: ModelInvocationStatusSchema.optional(),
         traceId: z.string().trim().optional(),
+        keyword: z.string().trim().optional(),
+        trafficLane: z.enum(['all', 'primary', 'canary', 'canary_fallback', 'jev_fallback']).optional(),
+        tierDecisionSource: TierDecisionSourceSchema.optional(),
         capabilityFamily: z.string().trim().optional(),
         billingMode: ModelBillingModeSchema.optional(),
         parentBizKey: z.string().trim().optional(),
         parentHoldId: z.string().trim().optional(),
       })
       .parse(req.query);
-    const { items, total } = await deps.service.listInvocations(q);
-    return ApiResult.ok(PagedResult.of(items, { page: q.page, pageSize: q.pageSize, total }), req.traceId);
+    const { items, total, sessionSummary } = await deps.service.listInvocations(q);
+    return ApiResult.ok(
+      { ...PagedResult.of(items, { page: q.page, pageSize: q.pageSize, total }), sessionSummary },
+      req.traceId,
+    );
+  });
+
+  app.get('/model-gateway/tenants/options', { preHandler: [readGuard] }, async (req) => {
+    const q = z
+      .object({
+        q: z.string().trim().max(64).optional(),
+        ids: z
+          .union([z.string(), z.array(z.string())])
+          .optional()
+          .transform((v) =>
+            typeof v === 'string'
+              ? v
+                  .split(',')
+                  .map((s) => s.trim())
+                  .filter(Boolean)
+              : v,
+          ),
+      })
+      .parse(req.query);
+    const data = await deps.service.searchTenantOptions(q);
+    return ApiResult.ok(data, req.traceId);
   });
 
   app.get('/model-gateway/invocations/:id', { preHandler: [readGuard] }, async (req) => {
@@ -624,6 +671,20 @@ export function registerAdminModelGatewayRoutes(
     return ApiResult.ok(data, req.traceId);
   });
 
+  app.post('/model-gateway/models/:id/ignore-drift', { preHandler: [manageGuard] }, async (req) => {
+    const { id } = z.object({ id: ModelAssetIdSchema }).parse(req.params);
+    const data = await deps.service.ignoreModelDrift(req.tenantContext!, id);
+    return ApiResult.ok(data, req.traceId);
+  });
+
+  app.post('/model-gateway/drift/sweep', { preHandler: [manageGuard] }, async (req) => {
+    const body = z
+      .object({ providerId: ModelProviderIdSchema.optional() })
+      .parse(req.body ?? {});
+    const data = await deps.service.sweepModelDrifts(req.tenantContext!, body);
+    return ApiResult.ok(data, req.traceId);
+  });
+
   // 4. 路由策略契约 CRUD 与熔断重置
   app.get('/model-gateway/profiles', { preHandler: [readGuard] }, async (req) => {
     const data = await deps.service.listProfiles();
@@ -662,6 +723,22 @@ export function registerAdminModelGatewayRoutes(
   app.post('/model-gateway/profiles/:profileKey/reset-circuit', { preHandler: [manageGuard] }, async (req) => {
     const { profileKey } = z.object({ profileKey: z.string().trim().min(1) }).parse(req.params);
     const data = await deps.service.resetProfileCircuit(req.tenantContext!, profileKey);
+    return ApiResult.ok(data, req.traceId);
+  });
+
+  app.post('/model-gateway/profiles/:profileKey/canary/promote', { preHandler: [manageGuard] }, async (req) => {
+    const { profileKey } = z.object({ profileKey: z.string().trim().min(1) }).parse(req.params);
+    const { tier } = z.object({ tier: z.enum(['fixed', 'fast', 'pro']) }).parse(req.body);
+    const data = await deps.service.promoteCanary(req.tenantContext!, { profileKey, tier });
+    return ApiResult.ok(data, req.traceId);
+  });
+
+  app.post('/model-gateway/profiles/:profileKey/canary/stop', { preHandler: [manageGuard] }, async (req) => {
+    const { profileKey } = z.object({ profileKey: z.string().trim().min(1) }).parse(req.params);
+    const { tier } = z
+      .object({ tier: z.enum(['fixed', 'fast', 'pro']).optional() })
+      .parse(req.body ?? {});
+    const data = await deps.service.stopCanary(req.tenantContext!, { profileKey, tier });
     return ApiResult.ok(data, req.traceId);
   });
 

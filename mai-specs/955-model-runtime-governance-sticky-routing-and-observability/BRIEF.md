@@ -2,7 +2,7 @@
 
 | 项 | 值 |
 |---|---|
-| Phase | draft |
+| Phase | done |
 | Profile | standard |
 | 优先级 | P1 |
 | 负责人 | 汪小帅 |
@@ -27,3 +27,8 @@
 - [素材索引](context/_INDEX.md)
 - [产品需求规格（PRD，有效需求来源）](spec/PRD.md)
 - [管理端观测与灰度静态原型](spec/prototype/index.html)
+- [技术方案（TECH_DESIGN）](design/TECH_DESIGN.md)
+- [供评审的代码设计附录（CODE_DESIGN）](design/CODE_DESIGN.md)
+- [技术方案审阅版 HTML](design/TECH_DESIGN.html)
+- [方案评审（design_review）](review/design_review.md)
+- [代码评审（code_review）](review/code_review.md)

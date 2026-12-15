@@ -52,6 +52,7 @@ export function toPolicyProfileRef(row: ModelRoutingProfileRow): PolicyContractP
     fixedChainJson: row.fixedChainJson,
     fastChainJson: row.fastChainJson,
     proChainJson: row.proChainJson,
+    canaryConfigJson: row.canaryConfigJson ?? null,
     status: row.status,
   };
 }
@@ -226,22 +227,46 @@ export async function executeModelRemovalInTx(
   }
 
   const removedFromProfileKeys: string[] = [];
+  const removeSet = new Set(input.removedModelKeys);
+  const pruneCanaryConfig = (
+    canary: ModelRoutingProfileRow['canaryConfigJson'],
+  ): ModelRoutingProfileRow['canaryConfigJson'] => {
+    if (!canary) return canary;
+    const nextFixedKey = canary.fixedModelKey && removeSet.has(canary.fixedModelKey) ? null : canary.fixedModelKey;
+    const nextFastKey = canary.fastModelKey && removeSet.has(canary.fastModelKey) ? null : canary.fastModelKey;
+    const nextProKey = canary.proModelKey && removeSet.has(canary.proModelKey) ? null : canary.proModelKey;
+    const changed =
+      nextFixedKey !== canary.fixedModelKey ||
+      nextFastKey !== canary.fastModelKey ||
+      nextProKey !== canary.proModelKey;
+    if (!changed) return canary;
+    const hasAny = Boolean(nextFixedKey || nextFastKey || nextProKey);
+    return {
+      ...canary,
+      fixedModelKey: nextFixedKey ?? null,
+      fastModelKey: nextFastKey ?? null,
+      proModelKey: nextProKey ?? null,
+      enabled: canary.enabled && hasAny,
+      startedAt: canary.enabled && hasAny ? canary.startedAt : null,
+    };
+  };
+
   if (impact.verdict === 'CONFIRM_REMOVE_BACKUP') {
     if (!input.removeFromBackupChains) {
       throw AppError.of({
         code: 'MODEL_POLICY_BACKUP_CONFIRM_REQUIRED',
         httpStatus: 409,
-        message: '目标模型在以下启用策略中作为备选节点，勾选确认后可同步移出并停用',
+        message: '目标模型在以下启用策略中作为备选或灰度节点，勾选确认后可同步移出并停用',
         meta: { impacts: impact.impacts },
       });
     }
-    const removeSet = new Set(input.removedModelKeys);
     for (const item of impact.impacts) {
       const profileRow = profileRowsByKey.get(item.profileKey)!;
       await modelRoutingProfileRepository.updateByProfileKeyPlatform(tx, profileRow.profileKey, {
         fixedChainJson: profileRow.fixedChainJson.filter((k) => !removeSet.has(k)),
         fastChainJson: profileRow.fastChainJson.filter((k) => !removeSet.has(k)),
         proChainJson: profileRow.proChainJson.filter((k) => !removeSet.has(k)),
+        canaryConfigJson: pruneCanaryConfig(profileRow.canaryConfigJson),
         updatedBy: ctx.userId,
       });
       removedFromProfileKeys.push(profileRow.profileKey);
@@ -257,6 +282,19 @@ export async function executeModelRemovalInTx(
           removedModelKeys: input.removedModelKeys,
           reason: 'atomic_backup_removal_on_asset_disable',
         },
+      });
+    }
+  }
+
+  // 静默清理已关闭灰度草稿中的悬空模型引用，防止后续重新开启灰度时引用已删除模型
+  const prunedSet = new Set(removedFromProfileKeys);
+  for (const profileRow of allProfiles) {
+    if (prunedSet.has(profileRow.profileKey) || !profileRow.canaryConfigJson) continue;
+    const nextCanary = pruneCanaryConfig(profileRow.canaryConfigJson);
+    if (nextCanary !== profileRow.canaryConfigJson) {
+      await modelRoutingProfileRepository.updateByProfileKeyPlatform(tx, profileRow.profileKey, {
+        canaryConfigJson: nextCanary,
+        updatedBy: ctx.userId,
       });
     }
   }

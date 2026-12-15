@@ -19,10 +19,12 @@ import type {
   ModelCapability,
   ModelComplexityTier,
   ModelConfigJson,
+  ModelDriftCheckStatus,
   ModelProviderId,
   ModelProviderPreset,
   ModelResourcePool,
   ModelTarget,
+  ModelTrafficLane,
   ModelType,
   ModelWireProtocol,
   PricingMeterMode,
@@ -292,6 +294,8 @@ export interface DiscoveredUnifiedModel {
   readonly capabilities: readonly ModelCapability[];
   readonly thinkingMode: ThinkingMode;
   readonly capabilitySource: CapabilitySource;
+  /** 955 上游原生或 L2 字典提取的上下文窗口大小（Token） */
+  readonly contextWindowTokens?: number;
   readonly defaultConfigJson: ModelConfigJson;
   /** 该能力域独立凭证未配置（如阿里云内容安全 AK/SK），前端提示补充 */
   readonly isCredentialMissing: boolean;
@@ -300,8 +304,21 @@ export interface DiscoveredUnifiedModel {
 export interface DiscoveredUnifiedDomainStatus {
   readonly domain: ModelType;
   readonly ok: boolean;
+  /** 955 结构化巡检状态码（防多域误报） */
+  readonly checkStatus: ModelDriftCheckStatus;
   readonly modelCount: number;
   readonly message?: string;
+}
+
+/** 955 上游模型漂移巡检汇总结果 */
+export interface ModelDriftSweepResult {
+  readonly scannedProviders: number;
+  readonly skippedProviders: number;
+  readonly failedProviders: number;
+  readonly missingCount: number;
+  readonly capabilityDriftCount: number;
+  readonly newlyDetectedCount: number;
+  readonly checkedAt: string;
 }
 
 export interface DiscoveredUnifiedResult {
@@ -902,8 +919,10 @@ export interface ModelRuntimeClient {
     ): Promise<{ ok: boolean; latencyMs: number; errorReason?: string; domain: ModelType | null }>;
     discoverUnifiedProvider(
       account: DecryptedProviderAccount,
-      options?: { readonly domain?: ModelType | 'all' },
+      options?: { readonly domain?: ModelType | 'all'; readonly timeoutMs?: number },
     ): Promise<DiscoveredUnifiedResult>;
+    /** 955 上游模型漂移共享巡检执行器（带分布式锁、有界并发 4 与按域隔离防误报） */
+    sweepModelDrifts(options?: { readonly providerId?: string }): Promise<ModelDriftSweepResult>;
     refreshOpenCatalog(): Promise<{
       readonly state: 'SYNCED' | 'DEGRADED';
       readonly syncedAt?: string;
@@ -967,5 +986,21 @@ export interface CandidateResolutionPlan {
   readonly circuitPolicy: { readonly failureThreshold: number; readonly cooldownSeconds: number };
   readonly enableOutputModeration?: boolean;
   readonly allowVoiceFallback?: boolean;
+  /** 955 流量泳道（primary 主链 / canary 灰度） */
+  readonly trafficLane: ModelTrafficLane;
+  /** 955 会话粘滞是否命中（灰度泳道或未启用粘滞时为 null） */
+  readonly stickyHit: boolean | null;
+  /** 955 主链粘滞写回配置（仅主链且开启粘滞且有 affinityKey 时非空） */
+  readonly stickyConfig?: {
+    readonly tenantId: TenantId;
+    readonly profileKey: string;
+    readonly tier: 'fixed' | 'fast' | 'pro';
+    readonly affinityKey: string;
+    readonly ttlSeconds: number;
+  } | null;
+  /** 955 灰度目标模型 Key（用于执行成功后判断是否发生了灰度回退主链） */
+  readonly canaryModelKey?: string | null;
+  /** 955 JEV 语义复杂度分流单次裁决耗时（ms，仅调用 customRouter 时有值） */
+  readonly tierDecisionLatencyMs?: number | null;
   readonly candidates: readonly ResolvedModelCandidate[];
 }
