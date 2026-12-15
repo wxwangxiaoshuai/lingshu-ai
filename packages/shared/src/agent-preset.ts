@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import type { HitlLevel } from './hitl-handoff.js';
+import type { AgentInteractionMode, AgentWorkspaceEntry } from './agent-team.js';
+export * from './agent-team.js';
 import type {
   AgentOutputComplianceMode,
   AgentPresetStatus,
@@ -158,6 +160,9 @@ export interface AgentPresetDraft {
   readonly boundSkillCodes?: readonly string[] | null;
   readonly harnessPolicy?: HarnessRunPolicyInput;
   readonly hitlActionOverrides?: Readonly<Record<string, HitlLevel>>;
+  readonly interactionMode?: AgentInteractionMode;
+  readonly delegationPrompt?: string | null;
+  readonly workspaceEntry?: AgentWorkspaceEntry | null;
 }
 
 /** 数字员工关联套餐摘要 */
@@ -183,6 +188,9 @@ export interface AgentPresetListItem {
   readonly canaryTenantIds?: readonly string[];
   readonly maxAllocatedVersion?: number;
   readonly planSummaries?: readonly AgentPresetPlanSummary[];
+  readonly interactionMode?: AgentInteractionMode;
+  readonly delegationPrompt?: string | null;
+  readonly workspaceEntry?: AgentWorkspaceEntry | null;
   readonly updatedAt?: string;
 }
 

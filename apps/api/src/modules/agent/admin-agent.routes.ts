@@ -4,12 +4,14 @@ import { z } from 'zod';
 import {
   AgentBuiltinToolCodeSchema,
   AgentCircuitBreakerTargetSchema,
+  AgentInteractionModeSchema,
   AgentPresetStatusSchema,
   AgentRunIdSchema,
   AgentSkillIdSchema,
   AgentThinkingModeSchema,
   AgentThreadIdSchema,
   AgentTurnIdSchema,
+  AgentWorkspaceEntrySchema,
   AiAgentCodeSchema,
   ApiResult,
   AppError,
@@ -59,6 +61,9 @@ const CreatePresetBodySchema = z.object({
   boundSkillCodes: z.array(z.string().trim().min(1).max(64)).max(50).nullable().optional(),
   harnessPolicy: HarnessRunPolicyInputSchema.optional(),
   hitlActionOverrides: HitlActionOverrideMapSchema.optional(),
+  interactionMode: AgentInteractionModeSchema.optional(),
+  delegationPrompt: z.string().trim().max(500).nullable().optional(),
+  workspaceEntry: AgentWorkspaceEntrySchema.nullable().optional(),
 });
 
 const UpdatePresetBodySchema = z.object({
@@ -67,6 +72,9 @@ const UpdatePresetBodySchema = z.object({
   icon: optionalAssetIcon(64),
   category: z.string().trim().min(1).max(32).optional(),
   status: AgentPresetStatusSchema.optional(),
+  interactionMode: AgentInteractionModeSchema.optional(),
+  delegationPrompt: z.string().trim().max(500).nullable().optional(),
+  workspaceEntry: AgentWorkspaceEntrySchema.nullable().optional(),
 });
 
 const CreatePresetVersionBodySchema = z.object({

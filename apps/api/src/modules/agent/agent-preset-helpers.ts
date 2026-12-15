@@ -1,9 +1,14 @@
 import type { AgentPresetVersionRow, ConnectorRow } from '@lingshu/db';
 import {
+  AGENT_KERNEL_INVARIANTS,
+  AgentWorkspaceEntrySchema,
+  AppError,
   BUILTIN_HITL_ACTION_CATALOG,
   HITL_CATEGORY_WILDCARD_CATALOG,
   resolveHarnessRunPolicy,
+  type AgentInteractionMode,
   type AgentPresetVersionDto,
+  type AgentWorkspaceEntry,
   type ChatRoutingProfileSummaryDto,
   type HarnessRunPolicyInput,
   type HitlActionCatalogDto,
@@ -20,6 +25,75 @@ export interface ModelRoutingQueryPort {
     readonly taskType: string;
     readonly status: string;
   } | null>;
+}
+
+export interface PresetInteractionConfig {
+  readonly interactionMode: AgentInteractionMode;
+  readonly delegationPrompt: string | null;
+  readonly workspaceEntry: AgentWorkspaceEntry | null;
+}
+
+/**
+ * 校验并规范化数字员工的商家端交互模式配置：
+ * 1) 受保护总管家锁定 orchestrator_hub，禁止修改；
+ * 2) 非总管家禁止设为 orchestrator_hub（保证总管家主入口全系统唯一）；
+ * 3) orchestrator_delegated 允许选填 delegationPrompt 并清空 workspaceEntry；
+ * 4) dedicated_workspace 必填合法 workspaceEntry 并清空 delegationPrompt。
+ */
+export function normalizeAndValidatePresetInteractionConfig(
+  target: { readonly agentCode: string; readonly isProtected: boolean },
+  current: PresetInteractionConfig,
+  patch: Partial<PresetInteractionConfig>,
+): PresetInteractionConfig {
+  const isOrchestrator =
+    target.isProtected || target.agentCode === AGENT_KERNEL_INVARIANTS.DEFAULT_AGENT_CODE;
+  const nextMode = patch.interactionMode ?? current.interactionMode;
+
+  if (isOrchestrator) {
+    if (patch.interactionMode !== undefined && patch.interactionMode !== 'orchestrator_hub') {
+      throw AppError.of({
+        code: 'AGENT_PRESET_PROTECTED',
+        httpStatus: 422,
+        message: '系统核心总管家的交互模式锁定为总管家主入口，不可修改',
+      });
+    }
+    return { interactionMode: 'orchestrator_hub', delegationPrompt: null, workspaceEntry: null };
+  }
+
+  if (nextMode === 'orchestrator_hub') {
+    throw AppError.of({
+      code: 'AGENT_PRESET_INVALID',
+      httpStatus: 422,
+      message: '仅系统总管家可使用总管家主入口模式',
+    });
+  }
+
+  if (nextMode === 'dedicated_workspace') {
+    const rawEntry =
+      patch.workspaceEntry !== undefined ? patch.workspaceEntry : current.workspaceEntry;
+    const parsed = AgentWorkspaceEntrySchema.safeParse(rawEntry);
+    if (!parsed.success) {
+      throw AppError.of({
+        code: 'AGENT_PRESET_INVALID',
+        httpStatus: 422,
+        message: '岗位专属空间模式必须配置合法的站内路由与入口按钮文案',
+      });
+    }
+    return {
+      interactionMode: 'dedicated_workspace',
+      delegationPrompt: null,
+      workspaceEntry: parsed.data,
+    };
+  }
+
+  const rawPrompt =
+    patch.delegationPrompt !== undefined ? patch.delegationPrompt : current.delegationPrompt;
+  const trimmedPrompt = rawPrompt?.trim() ?? '';
+  return {
+    interactionMode: 'orchestrator_delegated',
+    delegationPrompt: trimmedPrompt.length > 0 ? trimmedPrompt : null,
+    workspaceEntry: null,
+  };
 }
 
 export interface DraftVersionPatchFields {

@@ -30,6 +30,7 @@ export interface AiChatComposerCapsule {
 
 export interface AiChatComposerHandle {
   focus: () => void;
+  focusEnd: () => void;
 }
 
 export interface AiChatComposerProps {
@@ -126,6 +127,13 @@ export function AiChatComposer({
 
   useImperativeHandle(composerRef, () => ({
     focus: () => textareaRef.current?.focus(),
+    focusEnd: () => {
+      const el = textareaRef.current;
+      if (!el) return;
+      el.focus();
+      const len = el.value.length;
+      el.setSelectionRange(len, len);
+    },
   }));
 
   // 根据内容平滑自适应输入框高度，保持初始轻盈紧凑、长文本不挤压工具栏

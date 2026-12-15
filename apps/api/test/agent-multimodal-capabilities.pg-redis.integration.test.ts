@@ -229,7 +229,7 @@ describePgRedis('Feature 956 商家端多模态能力契约、消息/编辑门�
     expect(serializedCaps).not.toContain('profileKey');
 
     // 创建会话与测试文件（含跨租户文件）
-    const session = await agentService.createSession(ctxA, { agentCode: 'orchestrator' });
+    const session = await agentService.createSession(ctxA, {});
     createdSessionIds.push({ tenantId: tenantA, sessionId: session.id });
 
     const audioFileA = await createConfirmedTestFile(fileService, cos, ctxA, '客户语音.wav', 'audio/wav', Buffer.from('RIFF0000WAVE'));

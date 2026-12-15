@@ -14,6 +14,7 @@ import type {
   HandoffViewDto,
   HitlApprovalStatus,
   HitlApprovalViewDto,
+  MerchantAgentTeamItemDto,
   MerchantTaskGraphDto,
   ProgressiveTrustViewDto,
   ReconcileDecision,
@@ -40,16 +41,7 @@ export interface AgentSkillItemDto {
   readonly locked?: boolean;
 }
 
-export interface AgentPresetItemDto {
-  readonly icon?: string | null;
-  readonly agentCode: string;
-  readonly name: string;
-  readonly roleSummary?: string;
-  readonly description?: string;
-  readonly category?: string;
-  readonly includedInPlan?: boolean;
-  readonly locked?: boolean;
-}
+export type AgentPresetItemDto = MerchantAgentTeamItemDto;
 
 export interface AgentMemoryItemDto {
   readonly id: string;
@@ -107,7 +99,6 @@ export const merchantAgentApi = {
   createSession(body?: {
     readonly title?: string;
     readonly visibilityScope?: AgentSessionVisibility;
-    readonly agentCode?: string;
   }): Promise<AgentSessionDto> {
     return merchantFetch('/api/v1/merchant/agent/sessions', {
       method: 'POST',
@@ -116,7 +107,10 @@ export const merchantAgentApi = {
   },
 
   getSessionDetail(sessionId: SessionId): Promise<AgentSessionDetailDto> {
-    return merchantFetch(`/api/v1/merchant/agent/sessions/${encodeURIComponent(sessionId)}`);
+    // 403/404 由工作台原位兜底（回到空态并提示「找不到这条对话」），不触发全局 /forbidden 跳转
+    return merchantFetch(`/api/v1/merchant/agent/sessions/${encodeURIComponent(sessionId)}`, {
+      skipAuthRedirect: true,
+    });
   },
 
   listSessionMessages(
@@ -325,7 +319,7 @@ export const merchantAgentApi = {
     });
   },
 
-  listPresets(): Promise<{ readonly items: AgentPresetItemDto[] }> {
+  listPresets(): Promise<{ readonly items: MerchantAgentTeamItemDto[] }> {
     return merchantFetch('/api/v1/merchant/agent/presets');
   },
 

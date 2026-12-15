@@ -18,7 +18,7 @@ import { merchantAgentApi } from '../../api/agent-api';
 import { merchantCapabilityApi } from '../../api/capability-api';
 import * as runSse from '../../api/sse-stream';
 import { useWorkbenchController } from './useWorkbenchController';
-import { MerchantApiError } from '../../api-client';
+import { MerchantApiError, registerMerchantForbiddenHandler } from '../../api-client';
 import { MerchantSessionProvider } from '../../session/merchant-session';
 import { WorkbenchPage } from '../WorkbenchPage';
 import { WorkbenchComposer } from './WorkbenchComposer';
@@ -621,5 +621,241 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
     fireEvent.click(await screen.findByRole('button', { name: '发送' }));
     await waitFor(() => expect(sendSpy).toHaveBeenCalledTimes(2));
     expect(sendSpy.mock.calls[1]?.[1]).toMatchObject({ selectedConnectorIds: ['conn_a'] });
+  });
+
+  it('AC-01 & AC-03 & AC-06: 忽略 agentCode/旧 session 参数、消费一次性预填引导语且 404 重置为空态', async () => {
+    const { toast } = await import('@lingshu/ui');
+    const toastErrorSpy = vi.spyOn(toast, 'error').mockImplementation(() => 'err' as never);
+    vi.spyOn(merchantAgentApi, 'listSessions').mockResolvedValue({
+      items: [],
+      nextCursor: null,
+      hasMore: false,
+    });
+    vi.spyOn(merchantAgentApi, 'listSkills').mockResolvedValue({ items: [] });
+    vi.spyOn(merchantCapabilityApi, 'listConnectors').mockResolvedValue({ items: [] });
+    vi.spyOn(merchantAgentApi, 'getCapabilities').mockResolvedValue({
+      agentCode: 'orchestrator',
+      thinkingControl: 'TOGGLEABLE',
+      maxAttachmentsPerMessage: 5,
+      modalities: {
+        image: { status: 'NATIVE', allowedMimeTypes: ['image/png'], maxSizeBytes: 10_000_000 },
+        audio: { status: 'OFF', allowedMimeTypes: [], maxSizeBytes: 0, maxDurationSeconds: 0 },
+        video: { status: 'OFF', allowedMimeTypes: [], maxSizeBytes: 0, maxDurationSeconds: 0 },
+        document: { status: 'NATIVE', allowedMimeTypes: ['application/pdf'], maxSizeBytes: 20_000_000 },
+      },
+    } as never);
+    const detailSpy = vi
+      .spyOn(merchantAgentApi, 'getSessionDetail')
+      .mockRejectedValue(
+        new MerchantApiError({
+          message: '找不到这条对话',
+          httpStatus: 404,
+          code: 'AGENT_SESSION_NOT_FOUND',
+        }),
+      );
+
+    // 1. 携带一次性 prefillPrompt + 旧 agentCode + 旧 session 参数进入工作台
+    const { unmount } = render(
+      <MemoryRouter
+        initialEntries={[
+          {
+            pathname: '/workbench',
+            search: '?agentCode=acquisition&session=legacy_id',
+            state: { prefillPrompt: '帮我安排获客官，准备一条本周的门店获客内容：' },
+          },
+        ]}
+      >
+        <MerchantSessionProvider
+          initialOverride={{
+            user: { id: 'usr_owner' as UserId, name: '王总', role: 'tenant_owner' },
+            stores: [{ id: 'st_01' as StoreId, name: '静安旗舰店' }],
+            pendingApprovalCount: 0,
+          }}
+        >
+          <WorkbenchPage />
+        </MerchantSessionProvider>
+      </MemoryRouter>,
+    );
+
+    const input = (await screen.findByLabelText('输入经营目标')) as HTMLTextAreaElement;
+    await waitFor(() => {
+      expect(input.value).toBe('帮我安排获客官，准备一条本周的门店获客内容：');
+    });
+    // 旧 ?session= 不被识别，不触发 getSessionDetail
+    expect(detailSpy).not.toHaveBeenCalled();
+    unmount();
+
+    // 2. 访问非法或非总管家 sessionId -> 404 回到总管家空态并提示「找不到这条对话」
+    render(
+      <MemoryRouter initialEntries={['/workbench?sessionId=sess_non_orch']}>
+        <MerchantSessionProvider
+          initialOverride={{
+            user: { id: 'usr_owner' as UserId, name: '王总', role: 'tenant_owner' },
+            stores: [{ id: 'st_01' as StoreId, name: '静安旗舰店' }],
+            pendingApprovalCount: 0,
+          }}
+        >
+          <WorkbenchPage />
+        </MerchantSessionProvider>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(detailSpy).toHaveBeenCalledWith('sess_non_orch');
+      expect(toastErrorSpy).toHaveBeenCalledWith('找不到这条对话');
+    });
+  });
+
+  it('AC-04: HandoffDetailModal 展示回传结果且不渲染「前往目标会话」按钮', async () => {
+    const { HandoffDetailModal } = await import('./CollabInspectModals');
+    vi.spyOn(merchantAgentApi, 'getHandoffDetail').mockResolvedValue({
+      handoffId: 'hnd_01',
+      sourceSessionId: 'sess_orch',
+      targetSessionId: 'sess_child',
+      rootSessionId: 'sess_orch',
+      fromAgentCode: 'orchestrator',
+      fromAgentName: 'AI 经营总管家',
+      toAgentCode: 'acquisition',
+      toAgentName: '获客官',
+      handoffType: 'DELEGATION',
+      handoffTypeLabel: '协同委派',
+      status: 'COMPLETED',
+      statusLabel: '交接已完成',
+      hopCount: 1,
+      maxHops: 5,
+      approvalId: null,
+      canOpenTarget: false,
+      packet: {
+        goal: '准备本周获客文案',
+        factsSummary: '门店本周主打春季上新',
+        constraints: [],
+        expectedDeliverable: '3 条小红书笔记草稿',
+        refs: {},
+      },
+      outcome: {
+        summary: '已生成 3 条合规小红书笔记草稿并回传总管家',
+        completedAt: '2026-12-15T10:00:00.000Z',
+      },
+      timeline: [{ label: '发起交接', at: '2026-12-15T09:50:00.000Z' }],
+      expiresAt: '2026-12-16T09:50:00.000Z',
+      createdAt: '2026-12-15T09:50:00.000Z',
+      updatedAt: '2026-12-15T10:00:00.000Z',
+    });
+
+    render(<HandoffDetailModal open handoffId="hnd_01" onClose={vi.fn()} />);
+
+    expect(await screen.findByText('已生成 3 条合规小红书笔记草稿并回传总管家')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '前往目标会话' })).toBeNull();
+  });
+
+  it('P1-1 (AC-06): getSessionDetail 403 不触发全局 /forbidden 跳转，工作台原位兜底提示「找不到这条对话」', async () => {
+    const { toast } = await import('@lingshu/ui');
+    const toastErrorSpy = vi.spyOn(toast, 'error').mockImplementation(() => 'err' as never);
+    const forbiddenSpy = vi.fn();
+    registerMerchantForbiddenHandler(forbiddenSpy);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          ok: false,
+          error: {
+            code: 'AUTH_FORBIDDEN',
+            message: '无权查看他人私有会话',
+          },
+        }),
+        {
+          status: 403,
+          headers: { 'Content-Type': 'application/json' },
+        },
+      ),
+    );
+    vi.spyOn(merchantAgentApi, 'listSessions').mockResolvedValue({
+      items: [],
+      nextCursor: null,
+      hasMore: false,
+    });
+    vi.spyOn(merchantAgentApi, 'listSkills').mockResolvedValue({ items: [] });
+    vi.spyOn(merchantCapabilityApi, 'listConnectors').mockResolvedValue({ items: [] });
+    vi.spyOn(merchantAgentApi, 'getCapabilities').mockResolvedValue({
+      agentCode: 'orchestrator',
+      thinkingControl: 'TOGGLEABLE',
+      maxAttachmentsPerMessage: 5,
+      modalities: {
+        image: { status: 'NATIVE', allowedMimeTypes: ['image/png'], maxSizeBytes: 10_000_000 },
+        audio: { status: 'OFF', allowedMimeTypes: [], maxSizeBytes: 0, maxDurationSeconds: 0 },
+        video: { status: 'OFF', allowedMimeTypes: [], maxSizeBytes: 0, maxDurationSeconds: 0 },
+        document: { status: 'NATIVE', allowedMimeTypes: ['application/pdf'], maxSizeBytes: 20_000_000 },
+      },
+    } as never);
+
+    try {
+      render(
+        <MemoryRouter initialEntries={['/workbench?sessionId=sess_other_private']}>
+          <MerchantSessionProvider
+            initialOverride={{
+              user: { id: 'usr_owner' as UserId, name: '王总', role: 'tenant_owner' },
+              stores: [{ id: 'st_01' as StoreId, name: '静安旗舰店' }],
+              pendingApprovalCount: 0,
+            }}
+          >
+            <WorkbenchPage />
+          </MerchantSessionProvider>
+        </MemoryRouter>,
+      );
+
+      await waitFor(() => {
+        expect(fetchSpy).toHaveBeenCalledWith(
+          '/api/v1/merchant/agent/sessions/sess_other_private',
+          expect.objectContaining({ credentials: 'include' }),
+        );
+        expect(toastErrorSpy).toHaveBeenCalledWith('找不到这条对话');
+      });
+      // 关键断言：绝不触发全局 /forbidden 跳转，仍停留在工作台输入态
+      expect(forbiddenSpy).not.toHaveBeenCalled();
+      expect(screen.getByLabelText('输入经营目标')).toBeTruthy();
+    } finally {
+      registerMerchantForbiddenHandler(null);
+    }
+  });
+
+  it('P1-2 (AC-04): HandoffDetailModal 失败态展示可读中文提示，不暴露后端裸 errorCode', async () => {
+    const { HandoffDetailModal } = await import('./CollabInspectModals');
+    vi.spyOn(merchantAgentApi, 'getHandoffDetail').mockResolvedValue({
+      handoffId: 'hnd_fail_01',
+      sourceSessionId: 'sess_orch',
+      targetSessionId: 'sess_child',
+      rootSessionId: 'sess_orch',
+      fromAgentCode: 'orchestrator',
+      fromAgentName: 'AI 经营总管家',
+      toAgentCode: 'acquisition',
+      toAgentName: '获客官',
+      handoffType: 'DELEGATION',
+      handoffTypeLabel: '协同委派',
+      status: 'FAILED',
+      statusLabel: '执行失败',
+      hopCount: 1,
+      maxHops: 5,
+      approvalId: null,
+      canOpenTarget: false,
+      packet: {
+        goal: '准备本周获客文案',
+        factsSummary: '门店本周主打春季上新',
+        constraints: [],
+        expectedDeliverable: '3 条小红书笔记草稿',
+        refs: {},
+      },
+      outcome: {
+        errorCode: 'HANDOFF_EXECUTION_FAILED',
+        completedAt: '2026-12-15T10:05:00.000Z',
+      },
+      timeline: [{ label: '发起交接', at: '2026-12-15T09:50:00.000Z' }],
+      expiresAt: '2026-12-16T09:50:00.000Z',
+      createdAt: '2026-12-15T09:50:00.000Z',
+      updatedAt: '2026-12-15T10:05:00.000Z',
+    });
+
+    render(<HandoffDetailModal open handoffId="hnd_fail_01" onClose={vi.fn()} />);
+
+    expect(await screen.findByText('委派执行未完成，请回到主会话让总管家重新安排')).toBeTruthy();
+    expect(screen.queryByText(/HANDOFF_EXECUTION_FAILED/)).toBeNull();
   });
 });

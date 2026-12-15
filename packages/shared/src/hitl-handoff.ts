@@ -7,6 +7,7 @@ import {
   TenantIdSchema,
   TraceIdSchema,
   UserIdSchema,
+  type SessionId,
 } from './ids.js';
 import { PERMISSION_CODES } from './permissions.js';
 import { OFFICIAL_AI_AGENT_CATALOG } from './subscription-views.js';
@@ -77,6 +78,8 @@ export interface HitlApprovalViewDto {
   readonly tenantId: string;
   readonly storeId: string | null;
   readonly sessionId: string;
+  /** 可回跳的总管家主会话 ID（原会话或溯源父/根总管家会话，无权访问或不存在时为 null） */
+  readonly workbenchSessionId: SessionId | null;
   readonly runId: string;
   readonly agentCode: string;
   readonly traceId: string;

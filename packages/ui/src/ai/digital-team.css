@@ -100,6 +100,15 @@
   box-shadow: none;
 }
 
+.team-status.is-unavailable {
+  color: var(--color-content-muted);
+}
+
+.team-status.is-unavailable::before {
+  background: var(--color-content-disabled);
+  box-shadow: none;
+}
+
 .team-intro h2,
 .team-example-title {
   margin: 6px 0;
@@ -491,6 +500,15 @@
 .team-member-card .team-member-cta {
   align-self: flex-end;
   min-height: 28px;
+}
+
+.team-member-card .team-member-hint {
+  align-self: flex-end;
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  font-size: var(--text-label);
+  color: var(--color-content-muted);
 }
 
 .team-member-card:is(:hover, :focus-within) .team-member-cta {

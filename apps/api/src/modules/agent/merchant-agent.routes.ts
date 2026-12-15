@@ -22,7 +22,6 @@ import type { MerchantAgentService } from './agent.service.js';
 const CreateSessionBodySchema = z.object({
   title: z.string().trim().min(1).max(100).optional(),
   visibilityScope: AgentSessionVisibilitySchema.optional(),
-  agentCode: z.string().trim().min(1).max(64).optional(),
   intakePolicy: ThreadIntakePolicySchema.optional(),
 });
 

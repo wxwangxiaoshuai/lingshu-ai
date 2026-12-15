@@ -53,17 +53,34 @@ export function SubagentResultModal({
   );
 }
 
-/** 跨会话交接单详情居中 Modal（U7 仅居中 Modal，可读名称为主行，严禁暴露裸 ID 替代业务名） */
+/** 将后端交接错误码映射为面向商家的可读中文提示，严禁向界面暴露裸错误码 */
+function formatHandoffFailureMessage(errorCode: string): string {
+  switch (errorCode) {
+    case 'AGENT_RUN_TIMEOUT':
+    case 'HANDOFF_TIMEOUT':
+    case 'TIMEOUT':
+      return '委派执行超时，请回到主会话让总管家重新安排';
+    case 'HANDOFF_REJECTED':
+    case 'HITL_REJECTED':
+      return '本次委派已取消或未通过确认，可在主会话重新发起';
+    case 'BILLING_INSUFFICIENT_CREDITS':
+      return '算力积分不足导致委派未能完成，充值后可重新安排';
+    case 'COMPLIANCE_BLOCKED':
+      return '内容未通过合规校验，请回到主会话调整后重试';
+    default:
+      return '委派执行未完成，请回到主会话让总管家重新安排';
+  }
+}
+
+/** 跨会话交接单详情居中 Modal（U7 仅居中 Modal，可读名称为主行，严禁跨会话跳转与裸 ID 替代业务名） */
 export function HandoffDetailModal({
   open,
   handoffId,
   onClose,
-  onOpenTargetSession,
 }: {
   readonly open: boolean;
   readonly handoffId: string | null;
   readonly onClose: () => void;
-  readonly onOpenTargetSession: (sessionId: string) => void;
 }) {
   const [loading, setLoading] = useState(false);
   const [detail, setDetail] = useState<HandoffViewDto | null>(null);
@@ -107,7 +124,7 @@ export function HandoffDetailModal({
             {error}
           </Text>
           <div className="flex justify-end">
-            <Button variant="secondary" size="sm" onClick={onClose}>
+            <Button type="button" variant="secondary" size="sm" onClick={onClose}>
               关闭
             </Button>
           </div>
@@ -153,6 +170,33 @@ export function HandoffDetailModal({
             </div>
           </Surface>
 
+          {detail.outcome && (detail.outcome.summary || detail.outcome.completedAt || detail.outcome.errorCode) ? (
+            <Surface tone="subtle" padding="sm">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <Text size="label" tone="muted">
+                    回传结果
+                  </Text>
+                  {detail.outcome.completedAt ? (
+                    <Text size="label" tone="muted" className="tabular-nums">
+                      {new Date(detail.outcome.completedAt).toLocaleString('zh-CN')}
+                    </Text>
+                  ) : null}
+                </div>
+                {detail.outcome.summary ? (
+                  <Text size="body" className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+                    {detail.outcome.summary}
+                  </Text>
+                ) : null}
+                {detail.outcome.errorCode ? (
+                  <Text size="label" tone="danger">
+                    {formatHandoffFailureMessage(detail.outcome.errorCode)}
+                  </Text>
+                ) : null}
+              </div>
+            </Surface>
+          ) : null}
+
           {detail.timeline.length > 0 ? (
             <div className="space-y-1.5">
               <Text size="label" tone="muted">
@@ -171,22 +215,10 @@ export function HandoffDetailModal({
             </div>
           ) : null}
 
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" size="sm" onClick={onClose}>
+          <div className="flex justify-end">
+            <Button type="button" variant="primary" size="sm" onClick={onClose}>
               关闭
             </Button>
-            {detail.canOpenTarget && detail.targetSessionId ? (
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => {
-                  onClose();
-                  onOpenTargetSession(detail.targetSessionId!);
-                }}
-              >
-                前往目标会话
-              </Button>
-            ) : null}
           </div>
         </div>
       ) : null}

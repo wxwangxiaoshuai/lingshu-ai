@@ -1,4 +1,4 @@
-import { and, desc, eq, ilike, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, ilike, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import type {
   AgentSessionVisibility,
   FileId,
@@ -76,6 +76,22 @@ export const agentSessionRepository = {
     return rows[0] ?? null;
   },
 
+  /** 按会话 ID 列表批量查询本租户未删除会话（供审批中心溯源总管家父会话复用，零 N+1） */
+  async findByIds(
+    tx: TenantTx,
+    tenantId: TenantId,
+    sessionIds: readonly SessionId[],
+  ): Promise<AgentSessionRow[]> {
+    const uniqueIds = [...new Set(sessionIds)];
+    if (uniqueIds.length === 0) return [];
+    const scope = createTenantScope(tx, tenantId);
+    return scope.selectFrom(
+      agentSessions,
+      inArray(agentSessions.id, uniqueIds),
+      isNull(agentSessions.deletedAt),
+    );
+  },
+
   async listVisible(
     tx: TenantTx,
     tenantId: TenantId,
@@ -86,6 +102,10 @@ export const agentSessionRepository = {
 
     if (filter.status) {
       conditions.push(eq(agentSessions.status, filter.status));
+    }
+
+    if (filter.agentCode) {
+      conditions.push(eq(agentSessions.agentCode, filter.agentCode));
     }
 
     const trimmedKw = filter.keyword?.trim();

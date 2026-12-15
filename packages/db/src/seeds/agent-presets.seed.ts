@@ -1,5 +1,6 @@
 import {
   IdFactory,
+  OFFICIAL_AGENT_DELEGATION_PROMPTS,
   OFFICIAL_AI_AGENT_CATALOG,
   type OfficialAiAgentCode,
   type UserId,
@@ -131,6 +132,13 @@ export async function seedOfficialAgentPresets(
         isOfficial: true,
         isProtected: spec.isProtected ?? false,
         status: 'ACTIVE',
+        interactionMode:
+          spec.agentCode === 'orchestrator' ? 'orchestrator_hub' : 'orchestrator_delegated',
+        delegationPrompt:
+          spec.agentCode === 'orchestrator'
+            ? null
+            : (OFFICIAL_AGENT_DELEGATION_PROMPTS[spec.agentCode] ?? null),
+        workspaceEntry: null,
       });
       await agentPresetRepository.createVersionPlatform(tx, {
         id: IdFactory.agentPresetVersion(),

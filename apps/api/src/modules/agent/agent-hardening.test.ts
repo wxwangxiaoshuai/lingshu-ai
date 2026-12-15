@@ -62,7 +62,7 @@ describe('API Agent Hardening Tests (H-08 / H-11 / H-12)', () => {
     await hub.close();
   });
 
-  it('H-12: rejects invalid agentCode on createSession and forbids store_operator from promoting to TENANT_SHARED', async () => {
+  it('H-12: locks createSession to orchestrator and forbids store_operator from promoting to TENANT_SHARED', async () => {
     const tenantId = IdFactory.tenant();
     const operatorCtx: TenantContext = {
       traceId: IdFactory.trace(),
@@ -78,11 +78,7 @@ describe('API Agent Hardening Tests (H-08 / H-11 / H-12)', () => {
     });
 
     await expect(
-      ops.createSession(operatorCtx, { agentCode: 'unknown_bot' }),
-    ).rejects.toMatchObject({ code: 'AGENT_PRESET_INVALID', httpStatus: 422 });
-
-    await expect(
-      ops.createSession(operatorCtx, { agentCode: 'orchestrator', visibilityScope: 'TENANT_SHARED' }),
+      ops.createSession(operatorCtx, { visibilityScope: 'TENANT_SHARED' }),
     ).rejects.toMatchObject({ code: 'AUTH_FORBIDDEN', httpStatus: 403 });
   });
 

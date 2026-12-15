@@ -1,4 +1,4 @@
-import type { HitlApprovalViewDto, StoreId, UserId } from '@lingshu/shared';
+import type { HitlApprovalViewDto, SessionId, StoreId, UserId } from '@lingshu/shared';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -12,6 +12,7 @@ function makeMockApproval(overrides: Partial<HitlApprovalViewDto> = {}): HitlApp
     tenantId: 'tn_01',
     storeId: 'st_01',
     sessionId: 'sess_01',
+    workbenchSessionId: 'sess_01' as SessionId,
     runId: 'run_01',
     agentCode: 'orchestrator',
     traceId: 'tc_01',
@@ -198,5 +199,44 @@ describe('ApprovalsPage 角色分流与可读名称投影', () => {
       expect(screen.getByRole('status').textContent).toBe('暂无自动授权记录');
     });
     expect(screen.queryByRole('button', { name: '重新加载' })).toBeNull();
+  });
+
+  it('AC-04：workbenchSessionId 为空时隐藏「前往原会话」，成员可在弹窗内直接拍板', async () => {
+    const orphanApproval = makeMockApproval({
+      id: 'hitl_orphan',
+      sessionId: 'sess_bg_child',
+      workbenchSessionId: null,
+      title: '后台值守企微自动外发确认',
+    });
+    vi.spyOn(merchantAgentApi, 'listApprovals')
+      .mockResolvedValueOnce({ items: [orphanApproval], total: 1, page: 1, pageSize: 20 })
+      .mockResolvedValueOnce({ items: [], total: 0, page: 1, pageSize: 20 });
+    const decideSpy = vi.spyOn(merchantAgentApi, 'decideApproval').mockResolvedValue({
+      approval: { ...orphanApproval, status: 'APPROVED' },
+      signalApplied: true,
+    });
+
+    render(
+      <MemoryRouter>
+        <MerchantSessionProvider
+          initialOverride={{
+            user: { id: 'usr_owner' as UserId, name: '王总', role: 'tenant_owner' },
+            stores: [{ id: 'st_01' as StoreId, name: '静安旗舰店' }],
+            pendingApprovalCount: 1,
+          }}
+        >
+          <ApprovalsPage />
+        </MerchantSessionProvider>
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: '立即审批' }));
+    expect(await screen.findByRole('button', { name: '确认通过' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '前往原会话' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '确认通过' }));
+    await waitFor(() => {
+      expect(decideSpy).toHaveBeenCalledWith('hitl_orphan', expect.objectContaining({ decision: 'APPROVED' }));
+    });
   });
 });

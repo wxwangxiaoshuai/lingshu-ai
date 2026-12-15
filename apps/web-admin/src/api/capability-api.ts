@@ -2,6 +2,7 @@ import type {
   AdminTestRunMetricDto,
   AdminTestSessionDto,
   AgentBuiltinToolCode,
+  AgentInteractionMode,
   AgentPresetDraft,
   AgentPresetDto,
   AgentPresetListItem,
@@ -10,6 +11,7 @@ import type {
   AgentSessionDetailDto,
   AgentSkillScope,
   AgentThinkingMode,
+  AgentWorkspaceEntry,
   ChatRoutingProfileSummaryDto,
   ConnectorAuthScope,
   ConnectorAuthType,
@@ -90,6 +92,9 @@ export const adminCapabilityApi = {
       readonly icon?: string | null;
       readonly category?: string;
       readonly status?: AgentPresetStatus;
+      readonly interactionMode?: AgentInteractionMode;
+      readonly delegationPrompt?: string | null;
+      readonly workspaceEntry?: AgentWorkspaceEntry | null;
     },
   ): Promise<AgentPresetListItem> {
     return adminFetch(`/api/v1/admin/agent/presets/${encodeURIComponent(agentCode)}`, {

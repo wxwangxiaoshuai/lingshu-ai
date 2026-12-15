@@ -517,7 +517,7 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
         id: sessionId,
         storeId: storeAId,
         createdBy: operatorUserId,
-        agentCode: customAgentCode,
+        agentCode: 'orchestrator',
         presetVersion: 1,
         title: 'HITL 测试会话',
         visibilityScope: 'STORE_SHARED',
@@ -643,13 +643,20 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
     });
     expect(upgraded.trustState?.upgradedToAuto).toBe(true);
 
-    // 3. LITE 租户创建高阶员工 radar 会话 -> 返回 tempHireRequired=true；首轮触发 temp_hire_confirm 卡且禁改稿
-    const liteSession = await merchantAgentService.createSession(ownerCtx, {
-      agentCode: 'radar',
-      title: '临时雇佣测试',
-    });
-    createdSessionIds.push(liteSession.id);
-    expect(liteSession.tempHireRequired).toBe(true);
+    // 3. LITE 租户在后台交接生成的 radar 子会话首轮触发 temp_hire_confirm 卡且禁改稿
+    const liteSessionId = IdFactory.session();
+    createdSessionIds.push(liteSessionId);
+    const liteSession = await withTenantTransaction(dbHandle.db, tenantId, (tx) =>
+      agentSessionRepository.create(tx, tenantId, {
+        id: liteSessionId,
+        storeId: storeAId,
+        createdBy: ownerUserId,
+        agentCode: 'radar',
+        presetVersion: 1,
+        title: '临时雇佣测试',
+        spawnSource: 'HANDOFF',
+      }),
+    );
     expect(liteSession.presetVersion).toBe(1);
 
     const thRunId = IdFactory.agentRun();
@@ -657,7 +664,7 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
     await withTenantTransaction(dbHandle.db, tenantId, (tx) =>
       agentRunRepository.create(tx, tenantId, {
         id: thRunId,
-        sessionId: liteSession.id,
+        sessionId: liteSessionId,
         threadId: IdFactory.agentThread(),
         turnId: IdFactory.agentTurn(),
         storeId: storeAId,
@@ -675,7 +682,7 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
 
     const thRes = await executor.executeRun({
       ctx: ownerCtx,
-      sessionId: liteSession.id,
+      sessionId: liteSessionId,
       runId: thRunId,
       agentCode: 'radar',
       presetVersion: 1,

@@ -107,7 +107,7 @@ function buildHandoffReceiptCard(input: {
             maxHops: HANDOFF_MAX_HOPS,
             goalSummary: input.goalSummary.slice(0, 400),
             targetSessionId: input.targetSessionId ?? null,
-            canOpenTarget: Boolean(input.targetSessionId),
+            canOpenTarget: false,
             approvalId: input.approvalId ?? null,
             degradedToManual: input.degradedToManual ?? false,
             failureReasonZh: input.failureReasonZh ?? null,
@@ -588,7 +588,7 @@ export function createAgentHandoffService(deps: {
               cardKind: 'handoff_receipt',
               refId: handoffId,
               status: 'DISPATCHED',
-              resolvedState: { targetSessionId: spawned.sessionId, canOpenTarget: true },
+              resolvedState: { targetSessionId: spawned.sessionId, canOpenTarget: false },
             },
             ignorable: true,
           },
@@ -652,7 +652,7 @@ export function createAgentHandoffService(deps: {
         if (!canReadSource && !canReadTarget) {
           throw AppError.of({ code: 'AUTH_FORBIDDEN', httpStatus: 403, message: '无权查看该交接单' });
         }
-        return { row: h, canOpenTarget: canReadTarget };
+        return { row: h, canOpenTarget: false };
       });
 
       return mapHandoffRowToViewDto(row, canOpenTarget);

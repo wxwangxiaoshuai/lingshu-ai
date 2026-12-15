@@ -1,6 +1,7 @@
 import { boolean, integer, jsonb, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
 import type {
   AgentAbortTiming,
+  AgentInteractionMode,
   AgentOutputComplianceMode,
   AgentPresetStatus,
   AgentPresetVersionStatus,
@@ -12,6 +13,7 @@ import type {
   AgentSpawnSource,
   AgentThinkingMode,
   AgentTurnEndReason,
+  AgentWorkspaceEntry,
   HarnessRunPolicyInput,
   HitlApprovalStatus,
   HitlLevel,
@@ -171,6 +173,12 @@ export const agentPresets = pgTable('agent_presets', {
   canaryVersion: integer('canary_version'),
   canaryPercent: integer('canary_percent').notNull().default(0),
   canaryTenantIds: jsonb('canary_tenant_ids').$type<string[]>().notNull().default([]),
+  interactionMode: text('interaction_mode')
+    .$type<AgentInteractionMode>()
+    .notNull()
+    .default('orchestrator_delegated'),
+  delegationPrompt: text('delegation_prompt'),
+  workspaceEntry: jsonb('workspace_entry').$type<AgentWorkspaceEntry | null>(),
   deletedAt: timestamp('deleted_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

@@ -13,27 +13,35 @@ import {
 import { selectPresetVersionForNewSession } from '@lingshu/agent-runtime';
 import type { RedisHandle } from '@lingshu/redis';
 import {
+  AgentWorkspaceEntrySchema,
   AppError,
+  buildDefaultDelegationPrompt,
   IdFactory,
   PLATFORM_TENANT_ID,
   RedisKeys,
   resolveHarnessRunPolicy,
+  type AgentInteractionMode,
   type AgentPresetPlanSummary,
   type AgentPresetStatus,
+  type AgentWorkspaceEntry,
   type ChatRoutingProfileSummaryDto,
   type HarnessRunPolicyInput,
   type HitlActionCatalogDto,
   type HitlLevel,
+  type MerchantAgentTeamItemDto,
   type PlanCode,
   type TenantContext,
 } from '@lingshu/shared';
 import {
   buildHitlActionCatalogFromConnectors,
   isPresetVersionConfigEqual,
+  normalizeAndValidatePresetInteractionConfig,
   toAgentPresetVersionDto,
   type DraftVersionPatchFields,
   type ModelRoutingQueryPort,
 } from './agent-preset-helpers.js';
+
+export { normalizeAndValidatePresetInteractionConfig };
 
 export type { ModelRoutingQueryPort };
 
@@ -152,8 +160,10 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
       });
     },
 
-    /** 商家端：实时返回当前租户可见（INCLUDED 或 TEMP_HIRE_ALLOWED）的 ACTIVE 数字员工列表 */
-    async listVisiblePresetsForMerchant(ctx: TenantContext) {
+    /** 商家端：返回全部已发布 ACTIVE 数字员工、真实套餐编制三态与声明式交互模式 */
+    async listVisiblePresetsForMerchant(
+      ctx: TenantContext,
+    ): Promise<{ readonly items: MerchantAgentTeamItemDto[] }> {
       const planCode = ctx.entitlements?.planCode ?? 'TRIAL';
       const [presets, planPolicy] = await Promise.all([
         withPlatformAdminTransaction(deps.db, (tx) =>
@@ -162,19 +172,28 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
         loadPlanAgentPolicy(deps.db, planCode),
       ]);
 
+      // 固定以 canExecuteActiveAiTasks: true 计算套餐编制三态，避免冻结态误标全员「未包含」
       const ent = {
-        canExecuteActiveAiTasks: ctx.entitlements?.canExecuteActiveAiTasks ?? true,
+        canExecuteActiveAiTasks: true,
         allowTempHire: ctx.entitlements?.allowTempHire ?? false,
         enabledAgents: ctx.entitlements?.enabledAgents ?? planPolicy.enabledAgents,
         planCode,
         customEnabledAgentsOverride: ctx.entitlements?.customEnabledAgentsOverride,
       };
 
-      const items = [];
+      const items: MerchantAgentTeamItemDto[] = [];
       for (const p of presets) {
         if (p.publishedVersion === null) continue;
         const access = checkAgentAccess(ent, p.agentCode, planPolicy);
-        if (access.decision === 'DENIED') continue;
+        const interactionMode: AgentInteractionMode = p.interactionMode ?? 'orchestrator_delegated';
+        const delegationPrompt =
+          interactionMode === 'orchestrator_delegated'
+            ? p.delegationPrompt?.trim() || buildDefaultDelegationPrompt(p.agentCode, p.name)
+            : null;
+        const parsedEntry =
+          interactionMode === 'dedicated_workspace'
+            ? AgentWorkspaceEntrySchema.safeParse(p.workspaceEntry)
+            : null;
         items.push({
           agentCode: p.agentCode,
           name: p.name,
@@ -182,6 +201,9 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
           description: p.description,
           category: p.category,
           accessDecision: access.decision,
+          interactionMode,
+          delegationPrompt,
+          workspaceEntry: parsedEntry?.success ? parsedEntry.data : null,
         });
       }
       return { items };
@@ -240,10 +262,22 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
         readonly boundSkillCodes?: readonly string[] | null;
         readonly harnessPolicy?: HarnessRunPolicyInput;
         readonly hitlActionOverrides?: Readonly<Record<string, HitlLevel>>;
+        readonly interactionMode?: AgentInteractionMode;
+        readonly delegationPrompt?: string | null;
+        readonly workspaceEntry?: AgentWorkspaceEntry | null;
       },
     ): Promise<{ readonly preset: AgentPresetRow; readonly version: AgentPresetVersionRow }> {
       const targetProfileKey = input.modelProfileKey ?? 'chat.default';
       await assertChatRoutingReady(targetProfileKey, false);
+      const interactionConfig = normalizeAndValidatePresetInteractionConfig(
+        { agentCode: input.agentCode, isProtected: false },
+        { interactionMode: 'orchestrator_delegated', delegationPrompt: null, workspaceEntry: null },
+        {
+          interactionMode: input.interactionMode,
+          delegationPrompt: input.delegationPrompt,
+          workspaceEntry: input.workspaceEntry,
+        },
+      );
       const clampedPolicy = resolveHarnessRunPolicy(input.harnessPolicy);
       const res = await withPlatformAdminTransaction(deps.db, async (tx) => {
         const dup = await agentPresetRepository.findByCodePlatform(tx, input.agentCode);
@@ -258,6 +292,9 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
           description: input.description,
           icon: input.icon ?? null,
           category: input.category,
+          interactionMode: interactionConfig.interactionMode,
+          delegationPrompt: interactionConfig.delegationPrompt,
+          workspaceEntry: interactionConfig.workspaceEntry,
         });
         const version = await agentPresetRepository.createVersionPlatform(tx, {
           id: IdFactory.agentPresetVersion(),
@@ -284,7 +321,13 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
           targetType: 'agent_preset',
           targetId: preset.id,
           traceId: adminCtx.traceId,
-          afterSnapshot: { agentCode: preset.agentCode, name: preset.name },
+          afterSnapshot: {
+            agentCode: preset.agentCode,
+            name: preset.name,
+            interactionMode: preset.interactionMode,
+            delegationPrompt: preset.delegationPrompt,
+            workspaceEntry: preset.workspaceEntry,
+          },
         });
         return { preset, version };
       });
@@ -301,10 +344,40 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
         readonly icon?: string | null;
         readonly category?: string;
         readonly status?: AgentPresetStatus;
+        readonly interactionMode?: AgentInteractionMode;
+        readonly delegationPrompt?: string | null;
+        readonly workspaceEntry?: AgentWorkspaceEntry | null;
       },
     ): Promise<AgentPresetRow> {
       const updated = await withPlatformAdminTransaction(deps.db, async (tx) => {
-        const row = await agentPresetRepository.updatePresetPlatform(tx, agentCode, patch);
+        const existing = await agentPresetRepository.findByCodePlatform(tx, agentCode);
+        if (!existing) {
+          throw AppError.of({ code: 'AGENT_PRESET_INVALID', httpStatus: 404, message: '数字员工不存在' });
+        }
+        const hasInteractionPatch =
+          patch.interactionMode !== undefined ||
+          patch.delegationPrompt !== undefined ||
+          patch.workspaceEntry !== undefined;
+        const normalizedInteraction = hasInteractionPatch
+          ? normalizeAndValidatePresetInteractionConfig(
+              { agentCode: existing.agentCode, isProtected: existing.isProtected },
+              {
+                interactionMode: existing.interactionMode,
+                delegationPrompt: existing.delegationPrompt,
+                workspaceEntry: existing.workspaceEntry,
+              },
+              {
+                interactionMode: patch.interactionMode,
+                delegationPrompt: patch.delegationPrompt,
+                workspaceEntry: patch.workspaceEntry,
+              },
+            )
+          : null;
+        const finalPatch = {
+          ...patch,
+          ...(normalizedInteraction ?? {}),
+        };
+        const row = await agentPresetRepository.updatePresetPlatform(tx, agentCode, finalPatch);
         if (!row) {
           throw AppError.of({ code: 'AGENT_PRESET_INVALID', httpStatus: 404, message: '数字员工不存在' });
         }
@@ -315,7 +388,7 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
           targetType: 'agent_preset',
           targetId: row.id,
           traceId: adminCtx.traceId,
-          afterSnapshot: patch,
+          afterSnapshot: finalPatch,
         });
         return row;
       });

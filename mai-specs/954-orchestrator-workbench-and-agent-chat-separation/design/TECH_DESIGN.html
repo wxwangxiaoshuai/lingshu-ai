@@ -1,0 +1,450 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>总管家唯一对话工作台与数字员工团队收口 · 技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#architecture">整体架构</a>
+        <a href="#data-model">数据结构</a>
+        <a href="#data-flow">核心流程</a>
+        <a href="#modules">模块与接口</a>
+        <a href="#code-design">变更与代码</a>
+        <a href="#summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">总管家唯一对话工作台与数字员工团队收口</h1>
+          <p class="hero-lead">将商家端工作台锁定为 AI 经营总管家唯一日常对话入口，团队页全面由后端三态编制准入与声明式交互模式驱动，交接卡与审批详情收口为零报错主会话闭环，并同步补齐管理端 3 字段可视化配置闭环。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 540 210" width="100%" role="img" aria-label="总管家唯一工作台与团队声明式入口架构图">
+              <defs>
+                <marker id="arrow-954" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--doc-brand)" />
+                </marker>
+              </defs>
+              <rect x="14" y="20" width="150" height="170" rx="10" fill="none" stroke="var(--doc-border)" stroke-width="1.5" />
+              <text x="89" y="44" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">数字员工团队页</text>
+              <rect x="26" y="58" width="126" height="32" rx="6" fill="var(--doc-brand)" fill-opacity="0.12" stroke="var(--doc-brand)" />
+              <text x="89" y="78" text-anchor="middle" font-size="11" fill="var(--doc-brand)">总管家 · 进入工作台</text>
+              <rect x="26" y="98" width="126" height="32" rx="6" fill="none" stroke="var(--doc-border)" />
+              <text x="89" y="118" text-anchor="middle" font-size="11" fill="var(--doc-text)">专项 · 让总管家安排</text>
+              <rect x="26" y="138" width="126" height="32" rx="6" fill="none" stroke="var(--doc-border)" stroke-dasharray="4 3" />
+              <text x="89" y="158" text-anchor="middle" font-size="11" fill="var(--doc-muted)">未包含 · 了解升级</text>
+
+              <line x1="164" y1="74" x2="212" y2="74" stroke="var(--doc-brand)" stroke-width="1.5" marker-end="url(#arrow-954)" />
+              <line x1="164" y1="114" x2="212" y2="104" stroke="var(--doc-brand)" stroke-width="1.5" marker-end="url(#arrow-954)" />
+
+              <rect x="216" y="24" width="166" height="118" rx="10" fill="var(--doc-brand)" fill-opacity="0.06" stroke="var(--doc-brand)" stroke-width="1.5" />
+              <text x="299" y="48" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-brand)">唯一总管家工作台</text>
+              <text x="299" y="70" text-anchor="middle" font-size="11" fill="var(--doc-text)">固定 orchestrator 身份</text>
+              <text x="299" y="90" text-anchor="middle" font-size="11" fill="var(--doc-text)">一次性 state 预填引导</text>
+              <text x="299" y="110" text-anchor="middle" font-size="11" fill="var(--doc-text)">会话栏与脉搏强隔离</text>
+              <text x="299" y="130" text-anchor="middle" font-size="10" fill="var(--doc-muted)">交接单居中 Modal 检视</text>
+
+              <rect x="216" y="156" width="166" height="36" rx="8" fill="none" stroke="var(--doc-border)" stroke-dasharray="4 3" />
+              <text x="299" y="178" text-anchor="middle" font-size="11" fill="var(--doc-muted)">预留 dedicated_workspace</text>
+              <line x1="164" y1="154" x2="212" y2="174" stroke="var(--doc-muted)" stroke-width="1.2" stroke-dasharray="3 3" />
+
+              <rect x="410" y="38" width="116" height="104" rx="10" fill="none" stroke="var(--doc-border)" stroke-width="1.5" />
+              <text x="468" y="64" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">审批中心</text>
+              <text x="468" y="88" text-anchor="middle" font-size="10.5" fill="var(--doc-text)">批量溯源总管家</text>
+              <text x="468" y="106" text-anchor="middle" font-size="10.5" fill="var(--doc-text)">主会话或原位拍板</text>
+              <text x="468" y="126" text-anchor="middle" font-size="10" fill="var(--doc-muted)">零死链 · 零报错</text>
+              <line x1="410" y1="88" x2="386" y2="88" stroke="var(--doc-brand)" stroke-width="1.5" marker-end="url(#arrow-954)" />
+            </svg>
+          </div>
+          <figcaption>团队页后端驱动分流、唯一总管家工作台与审批中心溯源闭环</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="architecture">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>数据驱动、前端零硬编码与管理端闭环</strong>：员工列表、套餐编制三态准入（已包含 / 按次雇佣 / 未包含，冻结态不误标全员未包含）、声明式交互模式与默认引导语全部由后端接口下发；同步补齐管理端 3 字段 CRUD、唯一总管家不变量校验与基础档案联动配置。</li>
+            <li><strong>纵深隔离</strong>：工作台会话隔离同时落于数据库查询过滤、单会话鉴权（非总管家会话返回 404「找不到这条对话」）、路由与 Service 双层锁定建会话为总管家，以及前端异常统一 <code>startNewSession()</code> 重置防呆。</li>
+            <li><strong>零 N+1 与零死链</strong>：审批中心最多通过 2 次批量查询溯源可访问的总管家父会话；交接卡、审批派发状态更新与详情视图三处统一置 <code>canOpenTarget: false</code>，仅保留居中 Modal 检视。</li>
+            <li><strong>双 UI 规范门禁</strong>：严守零紫色、无硬编码色值（<code>.team-status.is-unavailable</code> 复用 <code>--color-content-disabled</code>）、业务层零原生表单控件、全局零抽屉，同步画廊三态矩阵并纳入离线逐行可访问性审计。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>单向依赖：共享契约 → 数据库与仓储 → 后端 API &amp; Runtime → 管理端与商家端 UI</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart LR
+  accTitle: 总管家工作台与团队收口整体架构
+  subgraph Shared["packages/shared (SSOT)"]
+    S1["AgentInteractionMode / MerchantAgentTeamItemDto / AgentPresetDraft&amp;ListItem"]
+    S2["HitlApprovalViewDto (+workbenchSessionId)"]
+  end
+  subgraph DB["packages/db"]
+    D1["0032 迁移: agent_presets 增 3 列 + CHECK 约束"]
+    D2["agentPresetRepository (+3 列) / agentSessionRepository (agentCode + findByIds)"]
+  end
+  subgraph API["apps/api + packages/agent-runtime"]
+    A1["GET /merchant/agent/presets 编制三态 + 交互模式"]
+    A2["/merchant/agent/sessions* 双层锁定 orchestrator"]
+    A3["GET /merchant/agent/approvals* 批量溯源 / 交接三处置 canOpenTarget=false"]
+    A4["POST/PATCH /admin/agent/presets 3 字段 CRUD + 唯一总管家校验"]
+  end
+  subgraph AdminUI["apps/web-admin"]
+    AD1["AgentProfileModal 3 字段联动配置"]
+    AD2["画廊 AiTeamSection 适配 onAction + unavailable"]
+  end
+  subgraph MerchantUI["packages/ui + apps/web-merchant"]
+    U1["AgentTeamCard 三态 / HandoffReceiptCard 移除跳转"]
+    U2["AgentsPresetsTab 零硬编码 + 错误态不叠加空态"]
+    U3["WorkbenchPage 固定总管家 + 一次性预填"]
+    U4["ApprovalDetailModal 按 workbenchSessionId 条件回跳"]
+  end
+  Shared --&gt; DB --&gt; API
+  API --&gt; AdminUI
+  API --&gt; MerchantUI</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="data-model">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构设计</h2>
+          <p>复用意图明确的现有表，仅在 <code>agent_presets</code> 增量扩展 3 个配置列（零物理外键、全量中文 <code>COMMENT</code>），其余会话谱系与审批关联均复用已有列。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>agent_presets 增量列与 agent_sessions / hitl_approvals 逻辑关联</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>erDiagram
+  accTitle: 数字员工预设与会话审批关联实体图
+  agent_presets {
+    text id PK "主键 aprs_xxx"
+    text agent_code UK "数字员工编码"
+    text name "展示名称"
+    text status "ACTIVE / DISABLED"
+    int published_version "当前发布版本"
+    text interaction_mode "新增：orchestrator_hub / orchestrator_delegated / dedicated_workspace"
+    text delegation_prompt "新增：默认引导语（可空）"
+    jsonb workspace_entry "新增：专属空间入口元数据（可空）"
+  }
+  agent_sessions {
+    text id PK "会话主键 ses_xxx"
+    text tenant_id "租户ID（逻辑外键+索引）"
+    text agent_code "归属员工编码"
+    text parent_session_id "父会话ID（逻辑外键）"
+    text root_session_id "根会话ID（逻辑外键）"
+    text visibility_scope "PRIVATE / STORE_SHARED / TENANT_SHARED"
+  }
+  hitl_approvals {
+    text id PK "审批主键 hitl_xxx"
+    text tenant_id "租户ID（逻辑外键+索引）"
+    text session_id "来源会话ID（逻辑外键）"
+    text agent_code "发起员工编码"
+    text status "PENDING / APPROVED / REJECTED 等"
+  }
+  agent_presets ||--o{ agent_sessions : "agent_code 逻辑关联"
+  agent_sessions ||--o{ hitl_approvals : "session_id 逻辑关联"</pre>
+            </details>
+          </figure>
+
+          <h3>共享 DTO 契约（<code>packages/shared</code>）</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>契约 / 字段</th><th>类型</th><th>说明与约束</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>MerchantAgentTeamItemDto.accessDecision</code></td><td><code>'INCLUDED' | 'TEMP_HIRE_ALLOWED' | 'DENIED'</code></td><td>真实三态准入；替代原悬空 <code>locked</code>，不暴露内部 <code>reasonCode</code></td></tr>
+                <tr><td><code>MerchantAgentTeamItemDto.interactionMode</code></td><td><code>'orchestrator_hub' | 'orchestrator_delegated' | 'dedicated_workspace'</code></td><td>声明式交互模式；总管家为 <code>orchestrator_hub</code>，本期专项默认 <code>orchestrator_delegated</code></td></tr>
+                <tr><td><code>MerchantAgentTeamItemDto.delegationPrompt</code></td><td><code>string | null</code></td><td>后端下发引导语；未配置时按 <code>帮我安排{name}处理这项任务：</code> 兜底</td></tr>
+                <tr><td><code>MerchantAgentTeamItemDto.workspaceEntry</code></td><td><code>{ routePath, actionLabel } | null</code></td><td><code>routePath</code> 强制站内相对路径（以 <code>/</code> 开头且非 <code>//</code>）</td></tr>
+                <tr><td><code>AgentPresetDraft / AgentPresetListItem</code></td><td>扩展 <code>interactionMode</code> / <code>delegationPrompt</code> / <code>workspaceEntry</code></td><td>管理端创建、编辑、列表与详情统一读写这 3 个配置字段</td></tr>
+                <tr><td><code>HitlApprovalViewDto.workbenchSessionId</code></td><td><code>SessionId | null</code></td><td>后端批量溯源且通过当前用户可读校验的总管家主会话 ID</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="data-flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>核心流程与边界处理</h2>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>团队页点击「让总管家安排」至工作台一次性预填时序</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+  accTitle: 团队页跳转总管家工作台一次性预填时序
+  participant U as 商家成员
+  participant Team as AgentsPresetsTab
+  participant API as GET /merchant/agent/presets
+  participant WB as WorkbenchPage
+  Team-&gt;&gt;API: 加载全量启用员工
+  API--&gt;&gt;Team: items[{accessDecision, interactionMode, delegationPrompt}]
+  U-&gt;&gt;Team: 点击可用专项员工「让总管家安排」
+  Team-&gt;&gt;WB: navigate('/workbench', { state: { prefillPrompt } })
+  WB-&gt;&gt;WB: 切新对话空态 -&gt; 写入 '__new__' 草稿 -&gt; 聚焦末尾
+  WB-&gt;&gt;WB: replace state: null 清理一次性导航状态
+  Note over U,WB: 不自动发送、不扣次；冻结/只读态维持禁用拦截</pre>
+            </details>
+          </figure>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>审批中心批量溯源总管家主会话决策分支（零 N+1）</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart TD
+  accTitle: 审批中心总管家主会话溯源流程
+  A["审批单 approval.sessionId"] --&gt; B["第1次批量查 agentSessions.findByIds"]
+  B --&gt; C{"原会话为 orchestrator 且可读?"}
+  C --&gt;|是| D["workbenchSessionId = 原会话ID"]
+  C --&gt;|否| E{"存在 rootSessionId 或 parentSessionId?"}
+  E --&gt;|是| F["第2次批量查祖先会话 findByIds"]
+  F --&gt; G{"root/parent 为 orchestrator 且可读?"}
+  G --&gt;|是| H["workbenchSessionId = 命中祖先ID"]
+  G --&gt;|否| I["workbenchSessionId = null"]
+  E --&gt;|否| I
+  D &amp; H --&gt; J["展示「前往原会话」"]
+  I --&gt; K["隐藏按钮，弹窗内直接拍板"]</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="modules">
+          <h2><span data-icon="module" aria-hidden="true"></span>模块职责与接口变更</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>模块 / 入口</th><th>变更摘要</th><th>权限与不变量</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>GET /api/v1/merchant/agent/presets</code></td><td>返回全量 <code>ACTIVE</code> 且已发布员工，固定以 <code>canExecuteActiveAiTasks: true</code> 计算套餐编制三态，不再过滤 <code>DENIED</code></td><td><code>workspace.chat</code>（允许冻结只读）；冻结态不误标全员未包含；禁止透出内部拒绝码</td></tr>
+                <tr><td><code>GET/POST /api/v1/merchant/agent/sessions</code></td><td>列表固定过滤 <code>agentCode = 'orchestrator'</code>；路由与 Service 双层移除 <code>agentCode</code> 入参并固定归属总管家</td><td>多租户 <code>TenantTx</code> + 原有可见性规则不变</td></tr>
+                <tr><td><code>requireReadableSession</code></td><td>非 <code>orchestrator</code> 会话统一抛 404「找不到这条对话」，覆盖详情/消息/流/修改/归档/删除</td><td>防止篡改 <code>sessionId</code> 越权切入后台子会话</td></tr>
+                <tr><td><code>POST/PATCH /api/v1/admin/agent/presets</code> &amp; <code>AgentProfileModal</code></td><td>支持 3 字段 CRUD 与联动显隐表单（受保护总管家只读展示，切换模式自动清理互斥字段）</td><td><code>admin.agent.manage</code>；总管家锁定 <code>orchestrator_hub</code>，非总管家禁止设为 <code>orchestrator_hub</code>，<code>dedicated_workspace</code> 必填 <code>workspaceEntry</code></td></tr>
+                <tr><td><code>AgentTeamCard</code> &amp; <code>HandoffReceiptCard</code> &amp; 画廊</td><td>团队卡支持 <code>unavailable</code>（<code>--color-content-disabled</code>）与 <code>onAction</code>；画廊 <code>AiTeamSection</code> 同步适配三态；交接卡移除「前往目标会话」</td><td><code>tokens.css</code> 语义变量；历史交接卡 Schema 保留可选字段防回放崩溃</td></tr>
+                <tr><td><code>WorkbenchPage</code> &amp; <code>AgentsWorkspacePage</code></td><td>清理 URL <code>agentCode</code>，<code>selectSession</code> 异常调用 <code>startNewSession()</code>，脉搏 <code>useMemo</code> 补 <code>activeSession?.id</code>；团队页错误态不叠加空态</td><td>零抽屉；冻结/只读态不因预填绕过禁用态</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="code-design">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件与核心代码设计</h2>
+          <pre><code class="language-diff">! packages/shared/src/agent-preset.ts            # 新增 AgentInteractionMode、MerchantAgentTeamItemDto、扩展管理端 DTO 3 字段
+! packages/shared/src/hitl-handoff.ts            # HitlApprovalViewDto 新增 workbenchSessionId
++ packages/db/migrations/0032_agent_preset_interaction_mode.sql  # agent_presets 增 3 列 + CHECK 约束及官方引导语回填
+! packages/db/src/schema/agent.ts                # 映射 interactionMode / delegationPrompt / workspaceEntry
+! packages/db/src/repositories/agent-preset.repo.ts # createPresetPlatform / updatePresetPlatform 支持 3 列读写
+! packages/db/src/repositories/agent-session.repo.ts # listVisible 支持 agentCode 过滤；新增批量 findByIds
+! apps/api/src/modules/agent/agent-preset.service.ts # 商家编制三态名录 + 管理端 3 字段不变量校验与规范化
+! apps/api/src/modules/agent/admin-agent.routes.ts # Create/UpdatePresetBodySchema 扩展 3 字段校验
+! apps/api/src/modules/agent/agent-session.service.ts # 列表/创建/单会话读取全锁定 orchestrator
+! apps/api/src/modules/agent/agent-projection.helpers.ts # 批量溯源审批单总管家主会话
+! packages/agent-runtime/src/adapters/agent-handoff.service.ts # 回执卡、审批派发状态更新与详情三处置 canOpenTarget: false
+! packages/ui/src/ai/agent-team-card.tsx         # 支持三态与声明式 onAction / staticHint
+! packages/ui/src/ai/digital-team.css            # .team-status.is-unavailable 使用 --color-content-disabled
+! packages/ui/src/ai/handoff-receipt-card.tsx    # 移除「前往目标会话」按钮
+! apps/web-admin/src/gallery/sections/AiTeamSection.tsx # 适配 onAction 并补齐 unavailable 状态矩阵
+! apps/web-admin/src/api/capability-api.ts       # updatePreset 补齐 3 字段
+! apps/web-admin/src/pages/agents/detail/AgentProfileModal.tsx # 补齐交互模式 / 引导语 / 专属入口联动配置
++ apps/web-merchant/src/pages/agents/team-card-rules.ts # 纯函数解析团队卡三态与扩展入口
+! apps/web-merchant/src/pages/agents/AgentsWorkspacePage.tsx # 错误态不叠加空态、传入 canViewBilling
+! apps/web-merchant/src/pages/agents/AgentsPresetsTab.tsx # 零硬编码渲染、清除 locked/roleSummary 与权限分流
+! apps/web-merchant/src/pages/WorkbenchPage.tsx  # 固定总管家、清理 agentCode、一次性预填与脉搏隔离
+! apps/web-merchant/src/pages/workbench/useWorkbenchController.ts # selectSession 异常调用 startNewSession() 重置状态
+! apps/web-merchant/src/pages/workbench/CollabInspectModals.tsx # 交接弹窗移除跳转并展示回传结果
+! apps/web-merchant/src/pages/approvals/ApprovalDetailModal.tsx # 按 workbenchSessionId 条件展示回跳</code></pre>
+
+          <div class="code-tabs" data-tabs>
+            <div role="tablist" aria-label="核心代码设计片段">
+              <button type="button" role="tab" aria-selected="true">共享契约（拟议代码）</button>
+              <button type="button" role="tab" aria-selected="false">管理端不变量校验（拟议代码）</button>
+              <button type="button" role="tab" aria-selected="false">审批批量溯源（拟议代码）</button>
+              <button type="button" role="tab" aria-selected="false">团队卡声明式解析（拟议代码）</button>
+            </div>
+            <div role="tabpanel">
+              <pre><code class="language-typescript">// 拟议代码：packages/shared/src/agent-preset.ts
+export const AGENT_INTERACTION_MODES = [
+  'orchestrator_hub',
+  'orchestrator_delegated',
+  'dedicated_workspace',
+] as const;
+
+export const AgentWorkspaceEntrySchema = z.object({
+  routePath: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .refine((p) =&gt; p.startsWith('/') &amp;&amp; !p.startsWith('//'), '专属空间路由必须为站内相对路径'),
+  actionLabel: z.string().trim().min(1).max(32),
+});
+
+export interface MerchantAgentTeamItemDto {
+  readonly agentCode: string;
+  readonly name: string;
+  readonly icon?: string | null;
+  readonly description: string;
+  readonly category: string;
+  readonly accessDecision: 'INCLUDED' | 'TEMP_HIRE_ALLOWED' | 'DENIED';
+  readonly interactionMode: (typeof AGENT_INTERACTION_MODES)[number];
+  readonly delegationPrompt: string | null;
+  readonly workspaceEntry: z.infer&lt;typeof AgentWorkspaceEntrySchema&gt; | null;
+}</code></pre>
+            </div>
+            <div role="tabpanel" hidden>
+              <pre><code class="language-typescript">// 拟议代码：apps/api/src/modules/agent/agent-preset.service.ts
+export function normalizeAndValidatePresetInteractionConfig(
+  target: { readonly agentCode: string; readonly isProtected: boolean },
+  current: PresetInteractionConfig,
+  patch: Partial&lt;PresetInteractionConfig&gt;,
+): PresetInteractionConfig {
+  const isOrchestrator =
+    target.isProtected || target.agentCode === AGENT_KERNEL_INVARIANTS.DEFAULT_AGENT_CODE;
+  const nextMode = patch.interactionMode ?? current.interactionMode;
+
+  if (isOrchestrator) {
+    if (patch.interactionMode !== undefined &amp;&amp; patch.interactionMode !== 'orchestrator_hub') {
+      throw AppError.of({
+        code: 'AGENT_PRESET_PROTECTED',
+        httpStatus: 422,
+        message: '系统核心总管家的交互模式锁定为总管家主入口，不可修改',
+      });
+    }
+    return { interactionMode: 'orchestrator_hub', delegationPrompt: null, workspaceEntry: null };
+  }
+
+  if (nextMode === 'orchestrator_hub') {
+    throw AppError.of({
+      code: 'AGENT_PRESET_INVALID',
+      httpStatus: 422,
+      message: '仅系统总管家可使用总管家主入口模式',
+    });
+  }
+
+  if (nextMode === 'dedicated_workspace') {
+    const rawEntry = patch.workspaceEntry !== undefined ? patch.workspaceEntry : current.workspaceEntry;
+    const parsed = AgentWorkspaceEntrySchema.safeParse(rawEntry);
+    if (!parsed.success) {
+      throw AppError.of({
+        code: 'AGENT_PRESET_INVALID',
+        httpStatus: 422,
+        message: '岗位专属空间模式必须配置合法的站内路由与入口按钮文案',
+      });
+    }
+    return { interactionMode: 'dedicated_workspace', delegationPrompt: null, workspaceEntry: parsed.data };
+  }
+
+  const rawPrompt = patch.delegationPrompt !== undefined ? patch.delegationPrompt : current.delegationPrompt;
+  const trimmed = rawPrompt?.trim() ?? '';
+  return {
+    interactionMode: 'orchestrator_delegated',
+    delegationPrompt: trimmed.length &gt; 0 ? trimmed : null,
+    workspaceEntry: null,
+  };
+}</code></pre>
+            </div>
+            <div role="tabpanel" hidden>
+              <pre><code class="language-typescript">// 拟议代码：apps/api/src/modules/agent/agent-projection.helpers.ts
+export async function resolveApprovalWorkbenchSessionIds(
+  tx: TenantTx,
+  ctx: Pick&lt;TenantContext, 'tenantId' | 'userId' | 'role' | 'storeId'&gt;,
+  sessionIds: readonly (string | null | undefined)[],
+): Promise&lt;ReadonlyMap&lt;string, SessionId | null&gt;&gt; {
+  const uniqueIds = [...new Set(sessionIds.filter((v): v is string =&gt; Boolean(v)))] as SessionId[];
+  const result = new Map&lt;string, SessionId | null&gt;();
+  if (uniqueIds.length === 0) return result;
+
+  const actor = { userId: ctx.userId, role: ctx.role, storeId: ctx.storeId };
+  const primaryRows = await agentSessionRepository.findByIds(tx, ctx.tenantId, uniqueIds);
+  const byId = new Map(primaryRows.map((r) =&gt; [r.id, r]));
+
+  const ancestorIds = new Set&lt;SessionId&gt;();
+  for (const row of primaryRows) {
+    if (row.agentCode === AGENT_KERNEL_INVARIANTS.DEFAULT_AGENT_CODE) continue;
+    if (row.rootSessionId &amp;&amp; !byId.has(row.rootSessionId)) ancestorIds.add(row.rootSessionId as SessionId);
+    if (row.parentSessionId &amp;&amp; !byId.has(row.parentSessionId)) ancestorIds.add(row.parentSessionId as SessionId);
+  }
+  if (ancestorIds.size &gt; 0) {
+    const ancestorRows = await agentSessionRepository.findByIds(tx, ctx.tenantId, [...ancestorIds]);
+    for (const r of ancestorRows) byId.set(r.id, r);
+  }
+
+  for (const sid of uniqueIds) {
+    const primary = byId.get(sid);
+    const candidates = primary
+      ? [primary, primary.rootSessionId ? byId.get(primary.rootSessionId) : undefined, primary.parentSessionId ? byId.get(primary.parentSessionId) : undefined]
+      : [];
+    const matched = candidates.find(
+      (c): c is AgentSessionRow =&gt;
+        Boolean(c) &amp;&amp;
+        c.agentCode === AGENT_KERNEL_INVARIANTS.DEFAULT_AGENT_CODE &amp;&amp;
+        canReadAgentSession(c, actor),
+    );
+    result.set(sid, matched ? (matched.id as SessionId) : null);
+  }
+  return result;
+}</code></pre>
+            </div>
+            <div role="tabpanel" hidden>
+              <pre><code class="language-typescript">// 拟议代码：apps/web-merchant/src/pages/agents/team-card-rules.ts
+export function resolveTeamCardAction(
+  agent: MerchantAgentTeamItemDto,
+  canViewBilling: boolean,
+): TeamCardActionSpec {
+  if (agent.accessDecision === 'DENIED') {
+    return canViewBilling
+      ? {
+          availability: 'unavailable',
+          actionLabel: '了解升级',
+          actionAriaLabel: `了解升级${agent.name}`,
+          navigation: { type: 'route', path: '/settings/billing' },
+        }
+      : { availability: 'unavailable', staticHint: '联系管理员升级' };
+  }
+
+  const availability = agent.accessDecision === 'TEMP_HIRE_ALLOWED' ? 'metered' : 'ready';
+  if (agent.interactionMode === 'dedicated_workspace' &amp;&amp; agent.workspaceEntry) {
+    return {
+      availability,
+      actionLabel: agent.workspaceEntry.actionLabel,
+      actionAriaLabel: `${agent.workspaceEntry.actionLabel}${agent.name}`,
+      navigation: { type: 'route', path: agent.workspaceEntry.routePath },
+    };
+  }
+  return {
+    availability,
+    actionLabel: '让总管家安排',
+    actionAriaLabel: `让总管家安排${agent.name}`,
+    navigation: { type: 'workbench_prefill', prompt: agent.delegationPrompt },
+  };
+}</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案通过 3 列轻量增量迁移（含 <code>CHECK</code> 值域约束）与 <code>packages/shared</code> 统一契约，在不引入新服务或换皮独立聊天页的前提下，完成商家端总管家工作台双层隔离纯化、团队页全后端驱动与冻结态/错误态修复、交接单居中检视与审批中心零死链闭环；同时补齐管理端 3 字段 CRUD、唯一总管家不变量校验与 <code>AgentProfileModal</code> 联动配置界面，使自定义员工与未来 <code>dedicated_workspace</code> 扩展具备完整运维闭环。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

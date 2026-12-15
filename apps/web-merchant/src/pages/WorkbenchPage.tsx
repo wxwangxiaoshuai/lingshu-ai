@@ -1,6 +1,6 @@
 import {
+  AGENT_KERNEL_INVARIANTS,
   AGENT_VISIBILITY_LABELS,
-  OFFICIAL_AI_AGENT_CATALOG,
   type SessionId,
 } from '@lingshu/shared';
 import { hasAnyPermission } from '@lingshu/shared/permissions';
@@ -21,7 +21,7 @@ import {
 } from '@lingshu/ui';
 import { ChevronRight, History, SlidersHorizontal } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router';
+import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { previewUploadedFile } from '../api/file-api';
 import { useMerchantTopbarSlot } from '../layout/merchant-topbar-context';
 import { useMerchantSession } from '../session/merchant-session';
@@ -44,6 +44,7 @@ import { useWorkbenchController } from './workbench/useWorkbenchController';
 /** 商家端 /workbench 多会话画布式 AI 工作台（工作台仅居中 Modal，重型配置/检视统一居中 Modal） */
 export function WorkbenchPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const {
     user,
@@ -56,9 +57,18 @@ export function WorkbenchPage() {
 
   const role = user?.role ?? 'store_operator';
   const isSingleStore = stores.length <= 1;
-  const urlAgentCode = searchParams.get('agentCode');
+  const hasLegacyAgentCode = searchParams.has('agentCode');
   const urlSkillCode = searchParams.get('skillCode');
   const urlSessionId = searchParams.get('sessionId') as SessionId | null;
+  const [focusEndToken, setFocusEndToken] = useState(0);
+
+  // FR-01：工作台固定绑定总管家，忽略并清理旧链接残留的 agentCode 参数
+  useEffect(() => {
+    if (!hasLegacyAgentCode) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete('agentCode');
+    setSearchParams(next, { replace: true });
+  }, [hasLegacyAgentCode, searchParams, setSearchParams]);
 
   const [sidebarOpen, setSidebarOpen] = useState(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true;
@@ -83,7 +93,6 @@ export function WorkbenchPage() {
 
   const ctrl = useWorkbenchController({
     currentStoreId,
-    initialAgentCode: urlAgentCode,
     initialSkillCode: urlSkillCode,
     initialSessionId: urlSessionId,
     onActiveSessionChange: (sessionId) => {
@@ -96,7 +105,19 @@ export function WorkbenchPage() {
     onRefreshPendingBadge: refreshPendingApprovalCount,
   });
 
-  const activeAgentCode = ctrl.activeSession?.agentCode ?? urlAgentCode ?? 'orchestrator';
+  // FR-03：消费团队页传入的一次性预填引导语，切回新对话草稿并立即清空导航状态防刷新覆盖
+  const prefillPrompt = (location.state as { readonly prefillPrompt?: unknown } | null)?.prefillPrompt;
+  useEffect(() => {
+    if (typeof prefillPrompt !== 'string') return;
+    const trimmed = prefillPrompt.trim();
+    if (trimmed.length > 0) {
+      ctrl.applyDelegationPrefill(trimmed);
+      setFocusEndToken((n) => n + 1);
+    }
+    void navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
+  }, [prefillPrompt, ctrl.applyDelegationPrefill, location.pathname, location.search, navigate]);
+
+  const activeAgentCode = AGENT_KERNEL_INVARIANTS.DEFAULT_AGENT_CODE;
   const {
     capabilities: agentCapabilities,
     status: capabilitiesStatus,
@@ -112,10 +133,7 @@ export function WorkbenchPage() {
       ctrl.updateDraft((prev) => (prev.thinkingMode === 'AUTO' ? prev : { ...prev, thinkingMode: 'AUTO' }));
     }
   }, [thinkingControl, ctrl.updateDraft]);
-  const agentLabel =
-    ctrl.activeSession?.agentName ??
-    OFFICIAL_AI_AGENT_CATALOG[activeAgentCode as keyof typeof OFFICIAL_AI_AGENT_CATALOG]?.name ??
-    'AI 经营总管家';
+  const agentLabel = 'AI 经营总管家';
 
   const canApprove = hasAnyPermission(role, ['content.publish', 'lead.handoff']);
   const disabledReason = tenant?.isFrozen
@@ -146,7 +164,12 @@ export function WorkbenchPage() {
         onClick: () => navigate('/approvals'),
       });
     }
-    const runningSession = ctrl.sessions?.find((s) => s.hasActiveRun);
+    const runningSession = ctrl.sessions?.find(
+      (s) =>
+        s.agentCode === AGENT_KERNEL_INVARIANTS.DEFAULT_AGENT_CODE &&
+        s.hasActiveRun &&
+        s.id !== ctrl.activeSession?.id,
+    );
     if (runningSession) {
       canvas.push({
         id: 'active_run',
@@ -157,7 +180,7 @@ export function WorkbenchPage() {
       });
     }
     return canvas;
-  }, [canApprove, pendingApprovalCount, ctrl.sessions, ctrl.selectSession, navigate]);
+  }, [canApprove, pendingApprovalCount, ctrl.sessions, ctrl.activeSession?.id, ctrl.selectSession, navigate]);
 
   const a2uiAdapter = useMemo<LiquidActionHostAdapter>(
     () => ({
@@ -270,6 +293,7 @@ export function WorkbenchPage() {
             }
           : null
       }
+      focusEndToken={focusEndToken}
       onSend={() => ctrl.sendMessage()}
       onStop={ctrl.stopGeneration}
     />
@@ -443,7 +467,6 @@ export function WorkbenchPage() {
         open={Boolean(inspectHandoffId)}
         handoffId={inspectHandoffId}
         onClose={() => setInspectHandoffId(null)}
-        onOpenTargetSession={(sessionId) => navigate(`/workbench?sessionId=${encodeURIComponent(sessionId)}`)}
       />
 
       <AsyncInboxPreviewModal

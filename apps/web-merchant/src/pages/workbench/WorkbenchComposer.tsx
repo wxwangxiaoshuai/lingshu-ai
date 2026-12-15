@@ -87,6 +87,8 @@ export interface WorkbenchComposerProps {
   readonly connectorLeadingSlot?: ReactNode;
   /** 仅当用户显式固定或屏蔽连接器时展示的紧凑范围胶囊 */
   readonly connectorScopeCapsule?: { readonly label: string; readonly onReset: () => void } | null;
+  /** 递增时将输入框聚焦到文本末尾（供团队页预填引导语使用） */
+  readonly focusEndToken?: number;
   readonly onSend: () => Promise<void>;
   readonly onStop: () => Promise<void>;
 }
@@ -183,6 +185,11 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
   useEffect(() => {
     setSlashIndex(0);
   }, [slashQuery]);
+
+  useEffect(() => {
+    if (!props.focusEndToken || props.disabledReason) return;
+    composerRef.current?.focusEnd();
+  }, [props.focusEndToken, props.disabledReason]);
 
   async function uploadSingleFile(
     file: File,

@@ -1,6 +1,8 @@
 import {
   AGENT_BUILTIN_TOOL_CATALOG,
+  AgentWorkspaceEntrySchema,
   type AgentBuiltinToolCode,
+  type AgentInteractionMode,
   type AgentPresetListItem,
   type ChatRoutingProfileSummaryDto,
 } from '@lingshu/shared';
@@ -22,6 +24,7 @@ import {
 import { useEffect, useState } from 'react';
 import { adminCapabilityApi } from '../../../api/capability-api';
 import { AGENT_CATEGORY_OPTIONS } from './agent-category';
+import { AgentInteractionConfigFields } from './AgentInteractionConfigFields';
 
 export interface AgentProfileModalProps {
   readonly open: boolean;
@@ -55,11 +58,17 @@ export function AgentProfileModal({
     'skill_load',
   ]);
   const [allowExternalConnectors, setAllowExternalConnectors] = useState(true);
+  const [interactionMode, setInteractionMode] = useState<AgentInteractionMode>('orchestrator_delegated');
+  const [delegationPrompt, setDelegationPrompt] = useState('');
+  const [workspaceRoutePath, setWorkspaceRoutePath] = useState('');
+  const [workspaceActionLabel, setWorkspaceActionLabel] = useState('');
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   const activeChatProfiles = chatProfiles.filter((p) => p.status === 'ACTIVE');
+  const isProtectedOrchestrator =
+    mode === 'edit' && Boolean(preset && (preset.isProtected || preset.agentCode === 'orchestrator'));
 
   useEffect(() => {
     if (!open) return;
@@ -70,6 +79,10 @@ export function AgentProfileModal({
       setCategory(preset.category ?? 'GENERAL');
       setDescription(preset.description ?? '');
       setActive((preset.status ?? 'ACTIVE') === 'ACTIVE');
+      setInteractionMode(preset.interactionMode ?? 'orchestrator_delegated');
+      setDelegationPrompt(preset.delegationPrompt ?? '');
+      setWorkspaceRoutePath(preset.workspaceEntry?.routePath ?? '');
+      setWorkspaceActionLabel(preset.workspaceEntry?.actionLabel ?? '');
     } else {
       setAgentCode('');
       setName('');
@@ -81,6 +94,10 @@ export function AgentProfileModal({
       setModelProfileKey(activeChatProfiles[0]?.profileKey ?? 'chat.default');
       setAllowedTools(['kb_search', 'read_attachment', 'skill_load']);
       setAllowExternalConnectors(true);
+      setInteractionMode('orchestrator_delegated');
+      setDelegationPrompt('');
+      setWorkspaceRoutePath('');
+      setWorkspaceActionLabel('');
     }
     setDirty(false);
     setConfirmDiscard(false);
@@ -115,6 +132,38 @@ export function AgentProfileModal({
       }
     }
 
+    let interactionPatch:
+      | {
+          readonly interactionMode: AgentInteractionMode;
+          readonly delegationPrompt: string | null;
+          readonly workspaceEntry: { readonly routePath: string; readonly actionLabel: string } | null;
+        }
+      | undefined;
+
+    if (!isProtectedOrchestrator) {
+      if (interactionMode === 'dedicated_workspace') {
+        const parsedEntry = AgentWorkspaceEntrySchema.safeParse({
+          routePath: workspaceRoutePath,
+          actionLabel: workspaceActionLabel,
+        });
+        if (!parsedEntry.success) {
+          toast.error(parsedEntry.error.issues[0]?.message ?? '请填写合法的专属空间路由与入口按钮文案');
+          return;
+        }
+        interactionPatch = {
+          interactionMode: 'dedicated_workspace',
+          delegationPrompt: null,
+          workspaceEntry: parsedEntry.data,
+        };
+      } else {
+        interactionPatch = {
+          interactionMode: 'orchestrator_delegated',
+          delegationPrompt: delegationPrompt.trim() || null,
+          workspaceEntry: null,
+        };
+      }
+    }
+
     setSaving(true);
     try {
       if (mode === 'create') {
@@ -128,6 +177,7 @@ export function AgentProfileModal({
           modelProfileKey,
           allowedTools,
           allowExternalConnectors,
+          ...(interactionPatch ?? {}),
         });
         toast.success(`已创建数字员工「${res.preset.name}」，正在进入编排工作台`);
         onSaved(res.preset.agentCode, true);
@@ -138,6 +188,7 @@ export function AgentProfileModal({
           category,
           description: description.trim(),
           ...(preset.isProtected ? {} : { status: active ? 'ACTIVE' : 'DISABLED' }),
+          ...(interactionPatch ?? {}),
         });
         toast.success('已保存基础档案');
         onSaved(preset.agentCode, false);
@@ -256,6 +307,31 @@ export function AgentProfileModal({
               />
             )}
           </FormField>
+
+          <AgentInteractionConfigFields
+            isProtectedOrchestrator={isProtectedOrchestrator}
+            agentName={name}
+            interactionMode={interactionMode}
+            delegationPrompt={delegationPrompt}
+            workspaceRoutePath={workspaceRoutePath}
+            workspaceActionLabel={workspaceActionLabel}
+            onInteractionModeChange={(next) => {
+              setInteractionMode(next);
+              setDirty(true);
+            }}
+            onDelegationPromptChange={(next) => {
+              setDelegationPrompt(next);
+              setDirty(true);
+            }}
+            onWorkspaceRoutePathChange={(next) => {
+              setWorkspaceRoutePath(next);
+              setDirty(true);
+            }}
+            onWorkspaceActionLabelChange={(next) => {
+              setWorkspaceActionLabel(next);
+              setDirty(true);
+            }}
+          />
 
           {mode === 'edit' && preset && !preset.isProtected ? (
             <div className="space-y-2">

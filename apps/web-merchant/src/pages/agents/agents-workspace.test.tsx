@@ -1,10 +1,11 @@
-import type { ConnectorDto, ConnectorId } from '@lingshu/shared';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import type { ConnectorDto, ConnectorId, MerchantAgentTeamItemDto } from '@lingshu/shared';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { merchantAgentApi } from '../../api/agent-api';
 import { merchantCapabilityApi } from '../../api/capability-api';
 import { AgentsWorkspacePage } from './AgentsWorkspacePage';
+import { resolveTeamCardAction } from './team-card-rules';
 
 let mockRole: 'tenant_owner' | 'store_operator' = 'tenant_owner';
 
@@ -70,13 +71,25 @@ const MOCK_CONNECTORS: ConnectorDto[] = [
 
 describe('AgentsWorkspacePage (T4)', () => {
   afterEach(() => {
+    cleanup();
     vi.restoreAllMocks();
     mockRole = 'tenant_owner';
   });
 
   function setupMocks() {
     vi.spyOn(merchantAgentApi, 'listPresets').mockResolvedValue({
-      items: [{ agentCode: 'orchestrator', name: '经营总管家', roleSummary: '统筹门店日常经营与增长任务' }],
+      items: [
+        {
+          agentCode: 'orchestrator',
+          name: '经营总管家',
+          description: '统筹门店日常经营与增长任务',
+          category: 'ORCHESTRATION',
+          accessDecision: 'INCLUDED',
+          interactionMode: 'orchestrator_hub',
+          delegationPrompt: null,
+          workspaceEntry: null,
+        },
+      ],
     });
     vi.spyOn(merchantAgentApi, 'listSkills').mockResolvedValue({
       items: [
@@ -340,5 +353,143 @@ describe('AgentsWorkspacePage (T4)', () => {
         expect.objectContaining({ requiredConnectors: [] }),
       );
     });
+  });
+
+  it('AC-02 & AC-07: 团队页完全由后端驱动渲染三态与声明式动作，并按计费权限分流「了解升级」', async () => {
+    const teamItems: MerchantAgentTeamItemDto[] = [
+      {
+        agentCode: 'orchestrator',
+        name: 'AI 经营总管家',
+        description: '统筹拆解经营目标并调度团队',
+        category: 'ORCHESTRATION',
+        accessDecision: 'INCLUDED',
+        interactionMode: 'orchestrator_hub',
+        delegationPrompt: null,
+        workspaceEntry: null,
+      },
+      {
+        agentCode: 'acquisition',
+        name: '获客官',
+        description: '多平台内容与获客发布',
+        category: 'GROWTH',
+        accessDecision: 'INCLUDED',
+        interactionMode: 'orchestrator_delegated',
+        delegationPrompt: '帮我安排获客官，准备一条本周的门店获客内容：',
+        workspaceEntry: null,
+      },
+      {
+        agentCode: 'legal',
+        name: 'AI 法务官',
+        description: '智能合同与合规审查',
+        category: 'COMPLIANCE',
+        accessDecision: 'TEMP_HIRE_ALLOWED',
+        interactionMode: 'orchestrator_delegated',
+        delegationPrompt: '帮我安排 AI 法务官，检查一下这份内容或合同的合规风险：',
+        workspaceEntry: null,
+      },
+      {
+        agentCode: 'live_host',
+        name: '数字人直播场控',
+        description: '直播间互动与场控',
+        category: 'GROWTH',
+        accessDecision: 'DENIED',
+        interactionMode: 'orchestrator_delegated',
+        delegationPrompt: '帮我安排数字人直播场控，准备下一场直播的脚本和互动安排：',
+        workspaceEntry: null,
+      },
+      {
+        agentCode: 'custom_studio',
+        name: '内容排版工作室',
+        description: '自定义专属排版工作台',
+        category: 'CUSTOM',
+        accessDecision: 'INCLUDED',
+        interactionMode: 'dedicated_workspace',
+        delegationPrompt: null,
+        workspaceEntry: { routePath: '/agents/copy-studio', actionLabel: '打开工作室' },
+      },
+    ];
+
+    vi.spyOn(merchantAgentApi, 'listPresets').mockResolvedValue({ items: teamItems });
+    vi.spyOn(merchantAgentApi, 'listSkills').mockResolvedValue({ items: [] });
+    vi.spyOn(merchantCapabilityApi, 'listConnectors').mockResolvedValue({ items: [] });
+
+    function LocationSpy() {
+      const loc = useLocation();
+      return (
+        <div data-testid="loc-spy">
+          {loc.pathname}|{JSON.stringify(loc.state)}
+        </div>
+      );
+    }
+
+    // 1. 老板（具备 billing.view）看到「进入工作台」「让总管家安排」「了解升级」与专属空间入口
+    mockRole = 'tenant_owner';
+    const { unmount } = render(
+      <MemoryRouter initialEntries={['/agents']}>
+        <Routes>
+          <Route path="/agents" element={<AgentsWorkspacePage />} />
+          <Route path="/workbench" element={<LocationSpy />} />
+          <Route path="/settings/billing" element={<LocationSpy />} />
+          <Route path="/agents/copy-studio" element={<LocationSpy />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('button', { name: '进入工作台' })).toBeTruthy();
+    expect(screen.getAllByText('随时待命').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('按次雇佣')).toBeTruthy();
+    expect(screen.getByText('未包含')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '让总管家安排获客官' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '让总管家安排AI 法务官' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '了解升级数字人直播场控' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '打开工作室内容排版工作室' })).toBeTruthy();
+
+    // 点击「让总管家安排获客官」通过一次性 location.state 传引导语进入 /workbench
+    fireEvent.click(screen.getByRole('button', { name: '让总管家安排获客官' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('loc-spy').textContent).toBe(
+        '/workbench|{"prefillPrompt":"帮我安排获客官，准备一条本周的门店获客内容："}',
+      );
+    });
+    unmount();
+
+    // 2. 执行专员（无 billing.view）对未包含员工展示静态提示「联系管理员升级」
+    mockRole = 'store_operator';
+    render(
+      <MemoryRouter initialEntries={['/agents']}>
+        <Routes>
+          <Route path="/agents" element={<AgentsWorkspacePage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('联系管理员升级')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '了解升级数字人直播场控' })).toBeNull();
+
+    // 3. 纯函数 AC-07 断言：dedicated_workspace 无需硬编码 agentCode
+    const studioSpec = resolveTeamCardAction(teamItems[4]!, false);
+    expect(studioSpec).toEqual({
+      availability: 'ready',
+      actionLabel: '打开工作室',
+      actionAriaLabel: '打开工作室内容排版工作室',
+      navigation: { type: 'route', path: '/agents/copy-studio' },
+    });
+  });
+
+  it('P1-3: 团队名录接口失败时展示错误提示与重试按钮，不叠加「暂无可用数字员工」空态', async () => {
+    vi.spyOn(merchantAgentApi, 'listPresets').mockRejectedValue(new Error('服务暂时不可用'));
+    vi.spyOn(merchantAgentApi, 'listSkills').mockResolvedValue({ items: [] });
+    vi.spyOn(merchantCapabilityApi, 'listConnectors').mockResolvedValue({ items: [] });
+
+    render(
+      <MemoryRouter initialEntries={['/agents']}>
+        <Routes>
+          <Route path="/agents" element={<AgentsWorkspacePage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('服务暂时不可用')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '重试' })).toBeTruthy();
+    expect(screen.queryByText('暂无可用数字员工')).toBeNull();
   });
 });

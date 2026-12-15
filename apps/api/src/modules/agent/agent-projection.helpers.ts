@@ -1,13 +1,17 @@
 import {
   agentPresetRepository,
+  agentSessionRepository,
+  canReadAgentSession,
   storeRepository,
   userRepository,
   withPlatformAdminTransaction,
+  type AgentSessionRow,
   type HitlApprovalRow,
   type LingShuDb,
   type TenantTx,
 } from '@lingshu/db';
 import {
+  AGENT_KERNEL_INVARIANTS,
   formatHitlActionTypeLabel,
   hasPermission,
   HitlEditableFieldSchema,
@@ -15,6 +19,7 @@ import {
   type HitlApprovalViewDto,
   type HitlEditDiff,
   type HitlEditableField,
+  type SessionId,
   type StoreId,
   type TenantContext,
   type TenantId,
@@ -121,12 +126,69 @@ function extractEditableFields(cpRef: Record<string, unknown> | null): readonly 
   return parsed;
 }
 
+/**
+ * 批量溯源审批单可回跳的总管家主会话 ID（零 N+1，严守多租户与会话可见性）：
+ * - 优先命中审批原会话（本身即 orchestrator 且当前用户可读）；
+ * - 否则溯源 rootSessionId → parentSessionId，命中首个可读 orchestrator 会话；
+ * - 均不满足时返回 null，前端隐藏「前往原会话」并在弹窗内直接完成审批。
+ */
+export async function resolveApprovalWorkbenchSessionIds(
+  tx: TenantTx,
+  ctx: Pick<TenantContext, 'tenantId' | 'userId' | 'role' | 'storeId'>,
+  sessionIds: readonly (string | null | undefined)[],
+): Promise<ReadonlyMap<string, SessionId | null>> {
+  const uniqueIds = [...new Set(sessionIds.filter((v): v is string => Boolean(v)))] as SessionId[];
+  const result = new Map<string, SessionId | null>();
+  if (uniqueIds.length === 0) return result;
+
+  const actor = { userId: ctx.userId, role: ctx.role, storeId: ctx.storeId };
+  const primaryRows = await agentSessionRepository.findByIds(tx, ctx.tenantId, uniqueIds);
+  const byId = new Map(primaryRows.map((r) => [r.id, r]));
+
+  const ancestorIds = new Set<SessionId>();
+  for (const row of primaryRows) {
+    if (row.agentCode === AGENT_KERNEL_INVARIANTS.DEFAULT_AGENT_CODE) continue;
+    if (row.rootSessionId && !byId.has(row.rootSessionId)) {
+      ancestorIds.add(row.rootSessionId as SessionId);
+    }
+    if (row.parentSessionId && !byId.has(row.parentSessionId)) {
+      ancestorIds.add(row.parentSessionId as SessionId);
+    }
+  }
+  if (ancestorIds.size > 0) {
+    const ancestorRows = await agentSessionRepository.findByIds(tx, ctx.tenantId, [...ancestorIds]);
+    for (const r of ancestorRows) byId.set(r.id, r);
+  }
+
+  for (const sid of uniqueIds) {
+    const primary = byId.get(sid);
+    if (!primary) {
+      result.set(sid, null);
+      continue;
+    }
+    const candidates = [
+      primary,
+      primary.rootSessionId ? byId.get(primary.rootSessionId) : undefined,
+      primary.parentSessionId ? byId.get(primary.parentSessionId) : undefined,
+    ];
+    const matched = candidates.find(
+      (c): c is AgentSessionRow =>
+        c !== undefined &&
+        c.agentCode === AGENT_KERNEL_INVARIANTS.DEFAULT_AGENT_CODE &&
+        canReadAgentSession(c, actor),
+    );
+    result.set(sid, matched ? (matched.id as SessionId) : null);
+  }
+  return result;
+}
+
 /** 将数据库 HitlApprovalRow 投影为前端可直接消费的 HitlApprovalViewDto */
 export function toHitlApprovalViewDto(
   ctx: Pick<TenantContext, 'userId' | 'role' | 'storeId'>,
   row: HitlApprovalRow,
   lookup: AgentDisplayNameLookup,
   nowMs: number = Date.now(),
+  workbenchSessionId: SessionId | null = null,
 ): HitlApprovalViewDto {
   const cpRef = (row.checkpointRef ?? null) as Record<string, unknown> | null;
   const decisionCheck = evaluateCanDecideApproval(ctx, row, nowMs);
@@ -140,6 +202,7 @@ export function toHitlApprovalViewDto(
     tenantId: row.tenantId,
     storeId: row.storeId,
     sessionId: row.sessionId,
+    workbenchSessionId,
     runId: row.runId,
     agentCode: row.agentCode,
     traceId: row.toolCallId,

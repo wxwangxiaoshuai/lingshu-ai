@@ -152,7 +152,7 @@ export function AiTeamSection() {
         <AgentCollabStage
           title="AI 经营总管家"
           description="告诉总管家你的经营目标，它会自动拆解任务并调度获客官、法务官等搭档协作交付。"
-          primaryActionLabel="找 TA 干活"
+          primaryActionLabel="进入工作台"
           onPrimaryAction={() => toast.info('演示模式：进入工作台与总管家对话')}
           steps={DEMO_COLLAB_STEPS}
         />
@@ -173,14 +173,22 @@ export function AiTeamSection() {
             name="获客官"
             description="策划推广内容，触达潜在客户"
             availability="ready"
-            onWork={() => toast.info('演示：进入工作台')}
+            onAction={() => toast.info('演示：带引导语进入总管家工作台')}
           />
           <AgentTeamCard
             roleCode="legal"
             name="AI 法务官"
             description="审查合同与推广文案中的合规风险"
             availability="metered"
-            onWork={() => toast.info('演示：进入工作台')}
+            onAction={() => toast.info('演示：带引导语进入总管家工作台')}
+          />
+          <AgentTeamCard
+            roleCode="live_host"
+            name="数字人直播场控"
+            description="直播脚本节奏编排与互动促单提醒"
+            availability="unavailable"
+            actionLabel="了解升级"
+            onAction={() => toast.info('演示：前往订阅与账本了解升级')}
           />
         </AgentTeamBoard>
         <LibraryBoard

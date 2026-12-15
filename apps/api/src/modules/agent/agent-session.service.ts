@@ -116,8 +116,8 @@ export function createMerchantAgentSessionOperations(deps: {
     const row = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
       agentSessionRepository.findById(tx, ctx.tenantId, sessionId),
     );
-    if (!row) {
-      throw AppError.of({ code: 'AGENT_SESSION_NOT_FOUND', httpStatus: 404, message: '会话不存在' });
+    if (!row || row.agentCode !== AGENT_KERNEL_INVARIANTS.DEFAULT_AGENT_CODE) {
+      throw AppError.of({ code: 'AGENT_SESSION_NOT_FOUND', httpStatus: 404, message: '找不到这条对话' });
     }
     if (!canReadAgentSession(row, actorOf(ctx))) {
       throw AppError.forbidden('您无权查看该会话');
@@ -142,11 +142,10 @@ export function createMerchantAgentSessionOperations(deps: {
       input: {
         readonly title?: string;
         readonly visibilityScope?: AgentSessionVisibility;
-        readonly agentCode?: string;
         readonly intakePolicy?: ThreadIntakePolicy;
       },
     ): Promise<AgentSessionDto> {
-      const agentCode = input.agentCode ?? AGENT_KERNEL_INVARIANTS.DEFAULT_AGENT_CODE;
+      const agentCode = AGENT_KERNEL_INVARIANTS.DEFAULT_AGENT_CODE;
       const validAgent = deps.presetResolver?.exists
         ? await deps.presetResolver.exists(ctx, agentCode)
         : agentCode === AGENT_KERNEL_INVARIANTS.DEFAULT_AGENT_CODE;
@@ -243,6 +242,7 @@ export function createMerchantAgentSessionOperations(deps: {
         async (tx) => {
           const rows = await agentSessionRepository.listVisible(tx, ctx.tenantId, {
             ...actorOf(ctx),
+            agentCode: AGENT_KERNEL_INVARIANTS.DEFAULT_AGENT_CODE,
             status: filter.status,
             includeStoreShared: filter.includeStoreShared,
             keyword: filter.keyword,

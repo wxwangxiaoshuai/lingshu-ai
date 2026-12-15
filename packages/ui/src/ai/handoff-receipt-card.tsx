@@ -21,7 +21,7 @@ const STATUS_TONE: Readonly<Record<HandoffStatus, TagTone>> = {
   CANCELLED: 'gray',
 };
 
-/** L5 跨会话 9 态交接回执卡（居中 Modal 检视 + 白名单路由跳转，严禁抽屉与直调网络） */
+/** L5 跨会话 9 态交接回执卡（居中 Modal 检视闭环，严禁跨会话跳转与抽屉） */
 export function HandoffReceiptCard({
   handoffId,
   fromAgentName,
@@ -31,8 +31,6 @@ export function HandoffReceiptCard({
   hopCount,
   maxHops = 5,
   goalSummary,
-  targetSessionId,
-  canOpenTarget = false,
   degradedToManual = false,
   failureReasonZh,
 }: HandoffReceiptCardProps) {
@@ -48,26 +46,14 @@ export function HandoffReceiptCard({
         </span>
       }
       footerActions={
-        <>
-          <LiquidActionButton
-            label="查看交接单"
-            variant="secondary"
-            action={{
-              kind: 'INSPECT_NAV',
-              target: { modalKind: 'handoff_detail', refId: handoffId },
-            }}
-          />
-          {canOpenTarget && targetSessionId ? (
-            <LiquidActionButton
-              label="前往目标会话"
-              variant="primary"
-              action={{
-                kind: 'INSPECT_NAV',
-                target: { routePath: `/workbench?session=${encodeURIComponent(targetSessionId)}` },
-              }}
-            />
-          ) : null}
-        </>
+        <LiquidActionButton
+          label="查看交接单"
+          variant="secondary"
+          action={{
+            kind: 'INSPECT_NAV',
+            target: { modalKind: 'handoff_detail', refId: handoffId },
+          }}
+        />
       }
     >
       <div className="space-y-2.5 [overflow-wrap:anywhere]">

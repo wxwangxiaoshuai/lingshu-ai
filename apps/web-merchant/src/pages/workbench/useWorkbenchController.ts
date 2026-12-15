@@ -76,13 +76,12 @@ function isConflictError(err: unknown): boolean {
 /** 商家端多会话 AI 工作台核心控制器（L4 Session 双轨 SSE、上翻分页、运行中控制面与排队编辑撤回） */
 export function useWorkbenchController(opts: {
   readonly currentStoreId: StoreId | null;
-  readonly initialAgentCode?: string | null;
   readonly initialSkillCode?: string | null;
   readonly initialSessionId?: SessionId | null;
   readonly onActiveSessionChange?: (sessionId: SessionId | null) => void;
   readonly onRefreshPendingBadge: () => Promise<void>;
 }) {
-  const { currentStoreId, initialAgentCode, initialSkillCode, initialSessionId } = opts;
+  const { currentStoreId, initialSkillCode, initialSessionId } = opts;
   const onRefreshBadgeRef = useRef(opts.onRefreshPendingBadge);
   onRefreshBadgeRef.current = opts.onRefreshPendingBadge;
   const onActiveSessionChangeRef = useRef(opts.onActiveSessionChange);
@@ -447,6 +446,29 @@ export function useWorkbenchController(opts: {
     [stopSse, loadSessions],
   );
 
+  const startNewSession = useCallback(() => {
+    stopSse();
+    activeSessionIdRef.current = null;
+    initialLoadedSessionRef.current = null;
+    onActiveSessionChangeRef.current?.(null);
+    setActiveSession(null);
+    setStreaming(null);
+    setConnectionStatus('connected');
+    setComposerMode('queue');
+    setDraft(draftsRef.current.get('__new__') ?? EMPTY_DRAFT);
+  }, [stopSse]);
+
+  const applyDelegationPrefill = useCallback(
+    (prompt: string) => {
+      startNewSession();
+      const base = draftsRef.current.get('__new__') ?? EMPTY_DRAFT;
+      const next: ComposerDraft = { ...base, text: prompt };
+      draftsRef.current.set('__new__', next);
+      setDraft(next);
+    },
+    [startNewSession],
+  );
+
   const selectSession = useCallback(
     async (sessionId: SessionId) => {
       stopSse();
@@ -464,27 +486,31 @@ export function useWorkbenchController(opts: {
       try {
         const detail = await merchantAgentApi.getSessionDetail(sessionId);
         if (activeSessionIdRef.current !== sessionId) return;
+        if (detail.agentCode !== AGENT_KERNEL_INVARIANTS.DEFAULT_AGENT_CODE) {
+          startNewSession();
+          toast.error('找不到这条对话');
+          return;
+        }
         setActiveSession(detail);
         onActiveSessionChangeRef.current?.(sessionId);
         subscribeSession(sessionId, detail.snapshotSeq);
       } catch (err) {
+        if (activeSessionIdRef.current !== sessionId) return;
+        const apiErr = err as { readonly httpStatus?: number; readonly code?: string } | null;
+        if (
+          apiErr?.httpStatus === 404 ||
+          apiErr?.httpStatus === 403 ||
+          apiErr?.code === 'AGENT_SESSION_NOT_FOUND'
+        ) {
+          startNewSession();
+          toast.error('找不到这条对话');
+          return;
+        }
         toast.error(err instanceof Error ? err.message : '加载对话详情失败');
       }
     },
-    [stopSse, subscribeSession],
+    [stopSse, subscribeSession, startNewSession],
   );
-
-  const startNewSession = useCallback(() => {
-    stopSse();
-    activeSessionIdRef.current = null;
-    initialLoadedSessionRef.current = null;
-    onActiveSessionChangeRef.current?.(null);
-    setActiveSession(null);
-    setStreaming(null);
-    setConnectionStatus('connected');
-    setComposerMode('queue');
-    setDraft(draftsRef.current.get('__new__') ?? EMPTY_DRAFT);
-  }, [stopSse]);
 
   const reconnectSession = useCallback(() => {
     if (!activeSession?.id) return;
@@ -596,9 +622,7 @@ export function useWorkbenchController(opts: {
       setSending(true);
       try {
         if (!targetSessionId) {
-          const created = await merchantAgentApi.createSession({
-            agentCode: initialAgentCode || AGENT_KERNEL_INVARIANTS.DEFAULT_AGENT_CODE,
-          });
+          const created = await merchantAgentApi.createSession({});
           targetSessionId = created.id;
           activeSessionIdRef.current = created.id;
           onActiveSessionChangeRef.current?.(created.id);
@@ -758,7 +782,7 @@ export function useWorkbenchController(opts: {
         setSending(false);
       }
     },
-    [activeSession, composerMode, draft, initialAgentCode, subscribeSession, loadSessions],
+    [activeSession, composerMode, draft, subscribeSession, loadSessions],
   );
 
   const pauseActiveTurn = useCallback(async () => {
@@ -1034,6 +1058,7 @@ export function useWorkbenchController(opts: {
     loadEarlierMessages,
     selectSession,
     startNewSession,
+    applyDelegationPrefill,
     reconnectSession,
     sendMessage,
     stopGeneration: cancelActiveTurn,

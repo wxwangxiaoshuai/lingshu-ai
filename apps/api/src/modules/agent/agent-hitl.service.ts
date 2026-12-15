@@ -50,6 +50,7 @@ import {
 import {
   evaluateCanDecideApproval,
   resolveAgentDisplayNames,
+  resolveApprovalWorkbenchSessionIds,
   toHitlApprovalViewDto,
 } from './agent-projection.helpers.js';
 import type { AgentHandoffService } from './agent-handoff.service.js';
@@ -144,44 +145,61 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
       const now = new Date();
       const nowMs = now.getTime();
 
-      const { rows, total, lookup } = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
-        const baseFilter = {
-          status: filter.status,
-          sessionId: filter.sessionId,
-          storeId: effectiveStoreId,
-          requestedBy,
-          keyword: filter.keyword,
-          now,
-        };
-        const [listRows, totalCount] = await Promise.all([
-          hitlApprovalRepository.list(tx, ctx.tenantId, {
-            ...baseFilter,
-            sort: filter.sort ?? 'created_desc',
-            offset,
-            limit: pageSize,
-          }),
-          hitlApprovalRepository.count(tx, ctx.tenantId, baseFilter),
-        ]);
-        const overdueIds = listRows
-          .filter((r) => r.status === 'PENDING' && r.expiresAt.getTime() <= nowMs)
-          .map((r) => r.id as HitlApprovalId);
-        if (overdueIds.length > 0) {
-          await hitlApprovalRepository.markExpiredBatch(tx, ctx.tenantId, overdueIds, now);
-        }
-        const displayLookup = await resolveAgentDisplayNames(deps.db, tx, ctx.tenantId, {
-          userIds: listRows.flatMap((r) => [r.requestedBy, r.decidedBy]),
-          storeIds: listRows.map((r) => r.storeId),
-          agentCodes: listRows.map((r) => r.agentCode),
-        });
-        return { rows: listRows, total: totalCount, lookup: displayLookup };
-      });
+      const { rows, total, lookup, workbenchSessionMap } = await withTenantTransaction(
+        deps.db,
+        ctx.tenantId,
+        async (tx) => {
+          const baseFilter = {
+            status: filter.status,
+            sessionId: filter.sessionId,
+            storeId: effectiveStoreId,
+            requestedBy,
+            keyword: filter.keyword,
+            now,
+          };
+          const [listRows, totalCount] = await Promise.all([
+            hitlApprovalRepository.list(tx, ctx.tenantId, {
+              ...baseFilter,
+              sort: filter.sort ?? 'created_desc',
+              offset,
+              limit: pageSize,
+            }),
+            hitlApprovalRepository.count(tx, ctx.tenantId, baseFilter),
+          ]);
+          const overdueIds = listRows
+            .filter((r) => r.status === 'PENDING' && r.expiresAt.getTime() <= nowMs)
+            .map((r) => r.id as HitlApprovalId);
+          if (overdueIds.length > 0) {
+            await hitlApprovalRepository.markExpiredBatch(tx, ctx.tenantId, overdueIds, now);
+          }
+          const [displayLookup, wbSessionMap] = await Promise.all([
+            resolveAgentDisplayNames(deps.db, tx, ctx.tenantId, {
+              userIds: listRows.flatMap((r) => [r.requestedBy, r.decidedBy]),
+              storeIds: listRows.map((r) => r.storeId),
+              agentCodes: listRows.map((r) => r.agentCode),
+            }),
+            resolveApprovalWorkbenchSessionIds(
+              tx,
+              ctx,
+              listRows.map((r) => r.sessionId),
+            ),
+          ]);
+          return { rows: listRows, total: totalCount, lookup: displayLookup, workbenchSessionMap: wbSessionMap };
+        },
+      );
 
       const normalized = rows.map((r) => {
         const effectiveRow =
           r.status === 'PENDING' && r.expiresAt.getTime() <= nowMs
             ? { ...r, status: 'EXPIRED' as const }
             : r;
-        return toHitlApprovalViewDto(ctx, effectiveRow, lookup, nowMs);
+        return toHitlApprovalViewDto(
+          ctx,
+          effectiveRow,
+          lookup,
+          nowMs,
+          workbenchSessionMap.get(r.sessionId) ?? null,
+        );
       });
       return { items: normalized, total, page, pageSize };
     },
@@ -208,30 +226,41 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
     },
 
     async getApproval(ctx: TenantContext, approvalId: HitlApprovalId): Promise<HitlApprovalViewDto> {
-      const { row, lookup } = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
-        const found = await hitlApprovalRepository.findById(tx, ctx.tenantId, approvalId);
-        if (!found) {
-          throw AppError.of({ code: 'HITL_APPROVAL_NOT_FOUND', httpStatus: 404, message: '审批单不存在' });
-        }
-        if (ctx.role !== 'tenant_owner' && found.storeId && found.storeId !== ctx.storeId) {
-          throw AppError.forbidden('您无权查看该门店的审批单');
-        }
-        if (ctx.role === 'store_operator' && found.requestedBy !== ctx.userId) {
-          throw AppError.forbidden('您无权查看他人发起的审批单');
-        }
-        const displayLookup = await resolveAgentDisplayNames(deps.db, tx, ctx.tenantId, {
-          userIds: [found.requestedBy, found.decidedBy],
-          storeIds: [found.storeId],
-          agentCodes: [found.agentCode],
-        });
-        return { row: found, lookup: displayLookup };
-      });
+      const { row, lookup, workbenchSessionId } = await withTenantTransaction(
+        deps.db,
+        ctx.tenantId,
+        async (tx) => {
+          const found = await hitlApprovalRepository.findById(tx, ctx.tenantId, approvalId);
+          if (!found) {
+            throw AppError.of({ code: 'HITL_APPROVAL_NOT_FOUND', httpStatus: 404, message: '审批单不存在' });
+          }
+          if (ctx.role !== 'tenant_owner' && found.storeId && found.storeId !== ctx.storeId) {
+            throw AppError.forbidden('您无权查看该门店的审批单');
+          }
+          if (ctx.role === 'store_operator' && found.requestedBy !== ctx.userId) {
+            throw AppError.forbidden('您无权查看他人发起的审批单');
+          }
+          const [displayLookup, wbSessionMap] = await Promise.all([
+            resolveAgentDisplayNames(deps.db, tx, ctx.tenantId, {
+              userIds: [found.requestedBy, found.decidedBy],
+              storeIds: [found.storeId],
+              agentCodes: [found.agentCode],
+            }),
+            resolveApprovalWorkbenchSessionIds(tx, ctx, [found.sessionId]),
+          ]);
+          return {
+            row: found,
+            lookup: displayLookup,
+            workbenchSessionId: wbSessionMap.get(found.sessionId) ?? null,
+          };
+        },
+      );
       const nowMs = Date.now();
       const effectiveRow =
         row.status === 'PENDING' && row.expiresAt.getTime() <= nowMs
           ? { ...row, status: 'EXPIRED' as const }
           : row;
-      return toHitlApprovalViewDto(ctx, effectiveRow, lookup, nowMs);
+      return toHitlApprovalViewDto(ctx, effectiveRow, lookup, nowMs, workbenchSessionId);
     },
 
     async decideApproval(

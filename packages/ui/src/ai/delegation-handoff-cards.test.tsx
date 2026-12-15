@@ -87,11 +87,14 @@ describe('L5 Delegation / Handoff / AsyncInbox UI components', () => {
           hopCount={5}
           maxHops={5}
           goalSummary="移交高意向线索"
+          targetSessionId="ses_legacy_target"
+          canOpenTarget
           degradedToManual
         />
       </LiquidActionProvider>,
     );
     expect(screen.getByText('已自动拦截并转为人工跟进')).toBeDefined();
+    expect(screen.queryByRole('button', { name: '前往目标会话' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '查看交接单' }));
     expect(onInspect).toHaveBeenCalledWith({ modalKind: 'handoff_detail', refId: 'hnd_1' });
   });

@@ -43,6 +43,7 @@ export interface CreateAgentSessionInput {
 
 export interface ListVisibleAgentSessionsFilter extends AgentSessionVisibilityActor {
   readonly status?: AgentSessionStatus;
+  readonly agentCode?: string;
   readonly includeStoreShared?: boolean;
   readonly keyword?: string;
   readonly cursor?: { readonly lastActiveAt: Date; readonly id: SessionId };

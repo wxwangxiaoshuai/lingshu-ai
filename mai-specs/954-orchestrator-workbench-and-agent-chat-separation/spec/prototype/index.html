@@ -1,0 +1,506 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>954 总管家唯一对话工作台与数字员工团队收口 — 静态原型</title>
+  <link rel="stylesheet" href="../../../_ui/base.css" />
+  <style>
+    html, body { height: 100%; }
+    body { padding-bottom: 52px; }
+    .app { display: grid; grid-template-columns: 220px 1fr; height: calc(100vh - 52px); background: var(--canvas); }
+    .nav { padding: 16px 12px; display: flex; flex-direction: column; gap: 4px; }
+    .nav-group { margin: 8px 8px 4px; font-size: 12px; color: var(--subtle); }
+    .nav-item { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px; border-radius: 8px; border: 0; background: transparent; color: var(--content); font: inherit; text-align: left; cursor: pointer; }
+    .nav-item:hover { background: rgba(255,255,255,.72); }
+    .nav-item[aria-current="page"] { background: var(--surface); box-shadow: var(--shadow-1); font-weight: 600; }
+    .nav-item.featured { border: 1px solid transparent; background: linear-gradient(var(--surface), var(--surface)) padding-box, linear-gradient(120deg, var(--brand), var(--accent)) border-box; }
+    .nav-item.featured[aria-current="page"] { background: var(--brand); color: #fff; }
+    .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+    .nav-foot { margin-top: auto; }
+    .stage-wrap { padding: 8px 8px 8px 0; min-width: 0; }
+    .stage { height: 100%; background: var(--surface); border: 1px solid var(--hairline); border-radius: 12px; box-shadow: var(--shadow-1); display: flex; flex-direction: column; min-width: 0; overflow: hidden; position: relative; }
+    .manage { padding: 20px 24px; overflow: auto; }
+    .manage-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .tabs { display: flex; gap: 16px; margin: 12px 0 18px; border-bottom: 1px solid var(--hairline); }
+    .tabs button { height: 36px; padding: 0; border: 0; border-bottom: 2px solid transparent; background: transparent; font: inherit; color: var(--muted); cursor: pointer; }
+    .tabs button[aria-selected="true"] { color: var(--content); font-weight: 600; border-bottom-color: var(--brand); }
+    .hero { display: grid; grid-template-columns: 1fr auto; gap: 16px; align-items: center; padding: 18px 20px; border: 1px solid var(--outline); border-radius: 12px; background: var(--surface-subtle); }
+    .team-section-head { margin-top: 20px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .team-grid { margin-top: 12px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .member { border: 1px solid var(--outline); border-radius: 12px; padding: 14px; display: grid; gap: 10px; align-content: start; background: var(--surface); }
+    .member-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+    .member h3 { margin: 0; font-size: 15px; }
+    .member p { margin: 0; color: var(--muted); font-size: 13px; min-height: 38px; line-height: 1.5; }
+    .member-tags { display: flex; gap: 6px; flex-wrap: wrap; min-height: 22px; }
+    .member-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 2px; }
+    .who { display: flex; gap: 10px; align-items: center; }
+    .avatar { width: 36px; height: 36px; border-radius: 8px; background: var(--brand-subtle); color: var(--brand-action); display: grid; place-items: center; font-size: 13px; font-weight: 600; flex-shrink: 0; }
+    .avatar.hero-av { width: 44px; height: 44px; font-size: 15px; background: var(--brand); color: #fff; }
+    .split { flex: 1; display: grid; grid-template-columns: 248px 1fr; min-height: 0; }
+    .rail { border-right: 1px solid var(--hairline); padding: 12px; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+    .rail-list { overflow: auto; display: grid; gap: 4px; }
+    .session { text-align: left; border: 1px solid transparent; background: transparent; border-radius: 8px; padding: 8px 10px; cursor: pointer; font: inherit; color: inherit; }
+    .session:hover { background: var(--surface-hover); }
+    .session[aria-current="true"] { background: var(--brand-subtle); }
+    .session b { display: block; font-weight: 500; font-size: 13px; }
+    .session span, .hint { color: var(--muted); font-size: 12px; }
+    .filters { display: flex; gap: 4px; }
+    .filters button { flex: 1; height: 26px; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; border-radius: 6px; }
+    .filters button[aria-pressed="true"] { background: var(--surface-subtle); color: var(--content); font-weight: 600; }
+    .chat { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+    .chat-head { height: 52px; padding: 0 16px; display: flex; align-items: center; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--hairline); }
+    .chat-head-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .feed { flex: 1; overflow: auto; }
+    .col { max-width: 760px; margin: 0 auto; padding: 24px 16px 12px; display: grid; gap: 16px; }
+    .user { justify-self: end; max-width: 82%; background: var(--brand-subtle); border-radius: 12px 12px 4px 12px; padding: 10px 14px; }
+    .ai { display: grid; gap: 8px; }
+    .card { border: 1px solid var(--outline); border-radius: 8px; padding: 16px; display: grid; gap: 10px; }
+    .card-top, .card-actions, .pulse { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .dock { padding: 0 16px 16px; }
+    .composer { max-width: 760px; margin: 0 auto; border: 1.5px solid transparent; border-radius: 16px; background: linear-gradient(var(--surface), var(--surface)) padding-box, linear-gradient(120deg, var(--brand), var(--accent)) border-box; padding: 10px 12px; display: grid; gap: 8px; }
+    .composer textarea { width: 100%; border: 0; resize: none; min-height: 48px; font: inherit; background: transparent; color: var(--content); }
+    .composer textarea:focus { outline: none; }
+    .composer:focus-within { box-shadow: 0 0 0 2px var(--brand-subtle); }
+    .composer-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .empty { min-height: 100%; display: grid; place-items: center; padding: 24px 16px 32px; }
+    .empty-box { width: min(760px, 100%); display: grid; gap: 14px; }
+    .starters { display: grid; gap: 8px; }
+    .starters button { text-align: left; border: 1px solid var(--outline); background: var(--surface); border-radius: 8px; padding: 10px 12px; font: inherit; cursor: pointer; color: var(--content); }
+    .starters button:hover { background: var(--surface-hover); }
+    .pulse { margin: 12px 16px 0; padding: 8px 12px; border-radius: 8px; background: var(--warning-bg); color: var(--warning); }
+    .callout { margin: 12px 16px 0; padding: 10px 12px; border-radius: 8px; background: var(--warning-bg); color: var(--warning); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .modal-wrap { position: fixed; inset: 0 0 52px 0; background: rgba(31,35,41,.32); display: grid; place-items: center; z-index: 20; }
+    .modal { width: min(520px, calc(100% - 32px)); background: var(--surface); border-radius: 12px; box-shadow: var(--shadow-3); padding: 20px; display: grid; gap: 12px; }
+    .modal-kv { display: grid; grid-template-columns: 88px 1fr; gap: 6px 12px; font-size: 13px; }
+    .modal-kv dt { color: var(--muted); }
+    .modal-kv dd { margin: 0; color: var(--content); }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+    .mobile-only { display: none; }
+    @media (max-width: 960px) {
+      .team-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 720px) {
+      .team-grid { grid-template-columns: 1fr; }
+      .hero { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 639px) {
+      .app { grid-template-columns: 1fr; }
+      .nav { display: none; }
+      .stage-wrap { padding: 8px; }
+      .split { grid-template-columns: 1fr; }
+      .rail { display: none; }
+      .rail.show { display: flex; position: absolute; inset: 0; background: var(--surface); z-index: 5; }
+      .mobile-only { display: inline-flex; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <nav class="nav" aria-label="商家端导航">
+      <a class="skip" href="#main">跳到主内容</a>
+      <div class="nav-group">工作台</div>
+      <button type="button" class="nav-item featured" id="nav-workbench" data-state="wb-chat">
+        <span class="dot" aria-hidden="true"></span> AI 经营总管家
+      </button>
+      <button type="button" class="nav-item" id="nav-agents" data-state="team">数字员工</button>
+      <button type="button" class="nav-item" disabled>知识库</button>
+      <button type="button" class="nav-item" disabled>审批中心</button>
+      <div class="nav-foot">
+        <button type="button" class="nav-item" disabled>设置</button>
+      </div>
+    </nav>
+
+    <div class="stage-wrap">
+      <main class="stage" id="main" tabindex="-1">
+        <!-- 视图 1：数字员工团队页（1A 收口） -->
+        <section id="view-team" class="manage" aria-label="数字员工团队">
+          <div class="manage-head">
+            <h1 class="h1">数字员工</h1>
+          </div>
+          <div class="tabs" role="tablist" aria-label="数字员工模块切换">
+            <button type="button" role="tab" aria-selected="true">数字员工</button>
+            <button type="button" role="tab" aria-selected="false" disabled>技能库</button>
+            <button type="button" role="tab" aria-selected="false" disabled>连接器</button>
+          </div>
+
+          <article class="hero" aria-label="AI 经营总管家">
+            <div class="who">
+              <div class="avatar hero-av" aria-hidden="true">管</div>
+              <div>
+                <h2 class="h2">AI 经营总管家</h2>
+                <p class="muted" style="margin:4px 0 0">日常经营直接找我，我来拆解目标并协调以下数字员工一起完成。</p>
+              </div>
+            </div>
+            <button type="button" class="btn primary" data-state="wb-chat">进入工作台</button>
+          </article>
+
+          <div class="team-section-head">
+            <h2 class="h2" style="font-size:15px">团队成员</h2>
+            <span class="hint">按需由总管家统一调度</span>
+          </div>
+
+          <div class="team-grid">
+            <article class="member">
+              <div class="member-top">
+                <div class="who">
+                  <div class="avatar" aria-hidden="true">获</div>
+                  <div>
+                    <h3>获客官</h3>
+                    <span class="badge ok">随时待命</span>
+                  </div>
+                </div>
+              </div>
+              <p>多平台内容策划、合规文案撰写与获客发布准备。</p>
+              <div class="member-tags">
+                <span class="badge">小红书</span>
+                <span class="badge">抖音</span>
+              </div>
+              <div class="member-foot">
+                <button
+                  type="button"
+                  class="btn secondary"
+                  aria-label="让总管家安排获客官"
+                  data-delegate="帮我安排获客官，准备一条本周的门店获客内容："
+                >让总管家安排</button>
+              </div>
+            </article>
+
+            <article class="member">
+              <div class="member-top">
+                <div class="who">
+                  <div class="avatar" aria-hidden="true">法</div>
+                  <div>
+                    <h3>AI 法务官</h3>
+                    <span class="badge warn">按次雇佣</span>
+                  </div>
+                </div>
+              </div>
+              <p>审查广告合规风险、合同条款要点与宣传用语边界。</p>
+              <div class="member-tags">
+                <span class="badge">合规词库</span>
+              </div>
+              <div class="member-foot">
+                <button
+                  type="button"
+                  class="btn secondary"
+                  aria-label="让总管家安排AI 法务官"
+                  data-delegate="帮我安排 AI 法务官，检查一下这份内容或合同的合规风险："
+                >让总管家安排</button>
+              </div>
+            </article>
+
+            <article class="member">
+              <div class="member-top">
+                <div class="who">
+                  <div class="avatar" aria-hidden="true">客</div>
+                  <div>
+                    <h3>企微基础客服</h3>
+                    <span class="badge ok">随时待命</span>
+                  </div>
+                </div>
+              </div>
+              <p>私域线索 24 小时自动承接、标准答疑与到店预约引导。</p>
+              <div class="member-tags">
+                <span class="badge">企业微信</span>
+              </div>
+              <div class="member-foot">
+                <button
+                  type="button"
+                  class="btn secondary"
+                  aria-label="让总管家安排企微基础客服"
+                  data-delegate="帮我安排企微基础客服，调整一下私域客户的接待与跟进策略："
+                >让总管家安排</button>
+              </div>
+            </article>
+
+            <article class="member">
+              <div class="member-top">
+                <div class="who">
+                  <div class="avatar" aria-hidden="true">播</div>
+                  <div>
+                    <h3>数字人直播场控</h3>
+                    <span class="badge">未包含</span>
+                  </div>
+                </div>
+              </div>
+              <p>直播脚本节奏编排、评论区互动答疑与转化促单提醒。</p>
+              <div class="member-tags"></div>
+              <div class="member-foot">
+                <button
+                  type="button"
+                  class="btn secondary"
+                  aria-label="了解升级数字人直播场控"
+                  id="btn-upgrade"
+                >了解升级</button>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <!-- 视图 2：总管家唯一工作台（覆盖：引导预填 / 对话与交接单 / 找不到会话） -->
+        <section id="view-workbench" class="split" hidden aria-label="AI 经营总管家工作台">
+          <aside class="rail" id="rail" aria-label="总管家历史会话">
+            <div style="display:flex;gap:6px">
+              <button type="button" class="btn primary" style="flex:1" id="btn-new-chat">新对话</button>
+              <button type="button" class="btn secondary mobile-only" id="btn-close-rail">返回对话</button>
+            </div>
+            <input type="search" class="input" placeholder="搜索总管家对话" aria-label="搜索总管家对话" />
+            <div class="filters" role="group" aria-label="会话状态筛选">
+              <button type="button" aria-pressed="true">全部</button>
+              <button type="button" aria-pressed="false">进行中</button>
+              <button type="button" aria-pressed="false">已归档</button>
+            </div>
+            <div class="rail-list">
+              <button type="button" class="session" id="sess-1" aria-current="true" data-state="wb-chat">
+                <b>周末到店促销活动筹备</b>
+                <span>今天 14:20</span>
+              </button>
+              <button type="button" class="session" id="sess-2" aria-current="false" data-state="wb-chat">
+                <b>12 月小红书探店排期</b>
+                <span>昨天 18:05 · 进行中</span>
+              </button>
+              <button type="button" class="session" id="sess-3" aria-current="false" data-state="wb-chat">
+                <b>门店周年庆私域邀约</b>
+                <span>12 月 12 日</span>
+              </button>
+            </div>
+          </aside>
+
+          <div class="chat">
+            <header class="chat-head">
+              <div class="chat-head-left">
+                <button type="button" class="btn secondary mobile-only" id="btn-open-rail">会话</button>
+                <strong id="chat-title">周末到店促销活动筹备</strong>
+              </div>
+              <span class="hint">仅展示 AI 经营总管家会话</span>
+            </header>
+
+            <!-- 顶上执行脉搏：仅限总管家自己的执行中会话 -->
+            <div class="pulse" id="wb-pulse" role="status">
+              <span>「12 月小红书探店排期」正在执行</span>
+              <button type="button" class="btn secondary" id="btn-switch-running">查看进度</button>
+            </div>
+
+            <!-- 找不到会话提示（携带非法或非总管家 sessionId 时） -->
+            <div class="callout" id="wb-not-found" role="alert" hidden>
+              <span>找不到这条对话。已为你停留在 AI 经营总管家工作台，可继续新建或切换已有对话。</span>
+              <button type="button" class="btn secondary" id="btn-dismiss-notfound">知道了</button>
+            </div>
+
+            <!-- 状态 A：总管家对话流 + 交接卡（2A，无跨会话跳转） -->
+            <div class="feed" id="wb-feed-chat">
+              <div class="col">
+                <div class="user">周末门店做 199 体验卡活动，帮我写一版小红书笔记并检查下有没有广告法风险。</div>
+                <div class="ai">
+                  <p style="margin:0">已拆解为两步：先由获客官产出初稿，再交给 AI 法务官审查宣传用语，汇总后交给你拍板。</p>
+                  <article class="card" aria-label="交接单摘要">
+                    <div class="card-top">
+                      <strong>已交接给 AI 法务官 · 合规审查</strong>
+                      <span class="badge ok">已完成并回传</span>
+                    </div>
+                    <p class="muted" style="margin:0">已标出 2 处绝对化用语并给出替换表述，结果已汇总到下方文案中。</p>
+                    <div class="card-actions">
+                      <button type="button" class="btn secondary" id="btn-open-handoff">查看交接单</button>
+                    </div>
+                  </article>
+                  <p style="margin:0">修改后的最终文案已就绪：已将“全城最低价”替换为“周末限定体验价”，可直接确认发布。</p>
+                </div>
+              </div>
+            </div>
+
+            <!-- 状态 B：总管家空态（支持团队页点击「让总管家安排」后预填引导语） -->
+            <div class="feed" id="wb-feed-empty" hidden>
+              <div class="empty">
+                <div class="empty-box">
+                  <div>
+                    <h2 class="h1" style="margin:0">你好，我是 AI 经营总管家</h2>
+                    <p class="muted" style="margin:6px 0 0">告诉我你的经营目标，我来拆解任务并协调团队完成。</p>
+                  </div>
+                  <div class="composer">
+                    <textarea id="empty-input" placeholder="输入目标或任务，Enter 发送，Shift+Enter 换行"></textarea>
+                    <div class="composer-foot">
+                      <span class="hint">可上传图片、文档或语音，由总管家统一处理</span>
+                      <button type="button" class="btn primary" id="btn-empty-send">发送</button>
+                    </div>
+                  </div>
+                  <div class="starters" aria-label="快捷任务建议">
+                    <button type="button" data-fill="帮我策划本周末的门店到店促销方案">帮我策划本周末的门店到店促销方案</button>
+                    <button type="button" data-fill="复盘本周各渠道线索转化并找出重点问题">复盘本周各渠道线索转化并找出重点问题</button>
+                    <button type="button" data-fill="检查这条对外宣传文案有没有广告法风险">检查这条对外宣传文案有没有广告法风险</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 底部输入区（有消息时展示） -->
+            <div class="dock" id="wb-dock">
+              <div class="composer">
+                <textarea id="chat-input" placeholder="继续向 AI 经营总管家下达指令，Enter 发送"></textarea>
+                <div class="composer-foot">
+                  <span class="hint">AI 经营总管家</span>
+                  <button type="button" class="btn primary" id="btn-chat-send">发送</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- 居中交接详情弹窗（2A：无「前往目标会话」跨会话跳转） -->
+  <div class="modal-wrap" id="modal-handoff" hidden role="dialog" aria-modal="true" aria-labelledby="modal-handoff-title">
+    <div class="modal">
+      <div class="card-top">
+        <h2 class="h2" id="modal-handoff-title" style="margin:0">交接单详情</h2>
+        <span class="badge ok">已完成</span>
+      </div>
+      <dl class="modal-kv">
+        <dt>协作员工</dt>
+        <dd>AI 法务官</dd>
+        <dt>交接类型</dt>
+        <dd>合规审查</dd>
+        <dt>委派任务</dt>
+        <dd>核查周末 199 体验卡小红书笔记文案中的广告法风险与极限词。</dd>
+        <dt>回传结果</dt>
+        <dd>发现 2 处高风险用语（“全城最低价”“100% 见效”），已替换为合规表述并回传总管家汇总。</dd>
+      </dl>
+      <div class="modal-actions">
+        <button type="button" class="btn primary" id="btn-close-handoff">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 升级提示弹窗（示意未包含卡片） -->
+  <div class="modal-wrap" id="modal-upgrade" hidden role="dialog" aria-modal="true" aria-labelledby="modal-upgrade-title">
+    <div class="modal">
+      <h2 class="h2" id="modal-upgrade-title" style="margin:0">当前套餐未包含该数字员工</h2>
+      <p class="muted" style="margin:0">升级套餐后即可在团队中启用「数字人直播场控」，由 AI 经营总管家统一调度。</p>
+      <div class="modal-actions">
+        <button type="button" class="btn secondary" id="btn-close-upgrade">取消</button>
+        <button type="button" class="btn primary" id="btn-confirm-upgrade">前往套餐升级</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="proto-bar" role="region" aria-label="原型状态切换">
+    <span class="proto-tag">静态演示，未接真实接口</span>
+    <button type="button" data-state="team" aria-pressed="true">1. 数字员工团队（1A）</button>
+    <button type="button" data-state="wb-delegate" aria-pressed="false">2. 总管家引导预填</button>
+    <button type="button" data-state="wb-chat" aria-pressed="false">3. 总管家对话与交接单（2A）</button>
+    <button type="button" data-state="wb-notfound" aria-pressed="false">4. 找不到会话兜底</button>
+  </div>
+
+  <script>
+    (function () {
+      const viewTeam = document.getElementById('view-team');
+      const viewWb = document.getElementById('view-workbench');
+      const navWb = document.getElementById('nav-workbench');
+      const navAgents = document.getElementById('nav-agents');
+      const feedChat = document.getElementById('wb-feed-chat');
+      const feedEmpty = document.getElementById('wb-feed-empty');
+      const dock = document.getElementById('wb-dock');
+      const pulse = document.getElementById('wb-pulse');
+      const notFound = document.getElementById('wb-not-found');
+      const chatTitle = document.getElementById('chat-title');
+      const emptyInput = document.getElementById('empty-input');
+      const modalHandoff = document.getElementById('modal-handoff');
+      const modalUpgrade = document.getElementById('modal-upgrade');
+      const rail = document.getElementById('rail');
+
+      function setState(state, prefillText) {
+        modalHandoff.hidden = true;
+        modalUpgrade.hidden = true;
+        rail.classList.remove('show');
+
+        document.querySelectorAll('.proto-bar button[data-state]').forEach((b) => {
+          b.setAttribute('aria-pressed', String(b.dataset.state === state));
+        });
+
+        if (state === 'team') {
+          viewTeam.hidden = false;
+          viewWb.hidden = true;
+          navAgents.setAttribute('aria-current', 'page');
+          navWb.removeAttribute('aria-current');
+          return;
+        }
+
+        viewTeam.hidden = true;
+        viewWb.hidden = false;
+        navWb.setAttribute('aria-current', 'page');
+        navAgents.removeAttribute('aria-current');
+
+        const isDelegate = state === 'wb-delegate';
+        const isNotFound = state === 'wb-notfound';
+
+        feedChat.hidden = isDelegate || isNotFound;
+        feedEmpty.hidden = !isDelegate && !isNotFound;
+        dock.hidden = isDelegate || isNotFound;
+        pulse.hidden = isDelegate || isNotFound;
+        notFound.hidden = !isNotFound;
+        chatTitle.textContent = isDelegate || isNotFound ? 'AI 经营总管家' : '周末到店促销活动筹备';
+
+        if (isDelegate) {
+          emptyInput.value = prefillText || '帮我安排获客官，准备一条本周的门店获客内容：';
+          emptyInput.focus();
+        } else if (isNotFound) {
+          emptyInput.value = '';
+        }
+      }
+
+      document.querySelectorAll('[data-state]').forEach((el) => {
+        el.addEventListener('click', () => setState(el.dataset.state));
+      });
+
+      document.querySelectorAll('[data-delegate]').forEach((el) => {
+        el.addEventListener('click', () => setState('wb-delegate', el.dataset.delegate));
+      });
+
+      document.querySelectorAll('[data-fill]').forEach((el) => {
+        el.addEventListener('click', () => {
+          emptyInput.value = el.dataset.fill;
+          emptyInput.focus();
+        });
+      });
+
+      document.getElementById('btn-new-chat').addEventListener('click', () => {
+        setState('wb-delegate', '');
+        emptyInput.value = '';
+        emptyInput.focus();
+      });
+
+      document.getElementById('btn-open-handoff').addEventListener('click', () => {
+        modalHandoff.hidden = false;
+      });
+      document.getElementById('btn-close-handoff').addEventListener('click', () => {
+        modalHandoff.hidden = true;
+      });
+      document.getElementById('btn-upgrade').addEventListener('click', () => {
+        modalUpgrade.hidden = false;
+      });
+      document.getElementById('btn-close-upgrade').addEventListener('click', () => {
+        modalUpgrade.hidden = true;
+      });
+      document.getElementById('btn-confirm-upgrade').addEventListener('click', () => {
+        modalUpgrade.hidden = true;
+      });
+      document.getElementById('btn-dismiss-notfound').addEventListener('click', () => {
+        notFound.hidden = true;
+      });
+      document.getElementById('btn-open-rail').addEventListener('click', () => {
+        rail.classList.add('show');
+      });
+      document.getElementById('btn-close-rail').addEventListener('click', () => {
+        rail.classList.remove('show');
+      });
+      document.getElementById('btn-switch-running').addEventListener('click', () => {
+        chatTitle.textContent = '12 月小红书探店排期';
+        pulse.hidden = true;
+      });
+
+      setState('team');
+    })();
+  </script>
+</body>
+</html>

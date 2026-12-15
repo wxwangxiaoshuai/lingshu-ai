@@ -132,15 +132,21 @@ export function ApprovalDetailModal({
               <HitlDiffView diff={approval.editDiff} />
             </div>
           )}
-          <div className="mt-4">
-            <Button
-              type="button"
-              variant="link"
-              onClick={() => navigate(`/workbench?sessionId=${encodeURIComponent(approval.sessionId)}&approvalId=${encodeURIComponent(approval.id)}`)}
-            >
-              前往原会话
-            </Button>
-          </div>
+          {approval.workbenchSessionId ? (
+            <div className="mt-4">
+              <Button
+                type="button"
+                variant="link"
+                onClick={() =>
+                  navigate(
+                    `/workbench?sessionId=${encodeURIComponent(approval.workbenchSessionId!)}&approvalId=${encodeURIComponent(approval.id)}`,
+                  )
+                }
+              >
+                前往原会话
+              </Button>
+            </div>
+          ) : null}
         </div>
       ) : null}
     </Modal>

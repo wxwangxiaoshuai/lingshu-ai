@@ -1,9 +1,11 @@
 import { and, asc, desc, eq, ilike, isNull, or, sql } from 'drizzle-orm';
 import {
   AppError,
+  type AgentInteractionMode,
   type AgentPresetId,
   type AgentPresetStatus,
   type AgentPresetVersionId,
+  type AgentWorkspaceEntry,
   type HarnessRunPolicyInput,
   type HitlLevel,
   type UserId,
@@ -24,6 +26,9 @@ export interface CreateAgentPresetInput {
   readonly isOfficial?: boolean;
   readonly isProtected?: boolean;
   readonly status?: AgentPresetStatus;
+  readonly interactionMode?: AgentInteractionMode;
+  readonly delegationPrompt?: string | null;
+  readonly workspaceEntry?: AgentWorkspaceEntry | null;
 }
 
 export interface CreateAgentPresetVersionInput {
@@ -163,6 +168,9 @@ export const agentPresetRepository = {
         isOfficial: input.isOfficial ?? false,
         isProtected: input.isProtected ?? false,
         status: input.status ?? 'ACTIVE',
+        interactionMode: input.interactionMode ?? 'orchestrator_delegated',
+        delegationPrompt: input.delegationPrompt ?? null,
+        workspaceEntry: input.workspaceEntry ?? null,
         canaryPercent: 0,
         canaryTenantIds: [],
         createdAt: now,
@@ -181,6 +189,9 @@ export const agentPresetRepository = {
       readonly icon?: string | null;
       readonly category?: string;
       readonly status?: AgentPresetStatus;
+      readonly interactionMode?: AgentInteractionMode;
+      readonly delegationPrompt?: string | null;
+      readonly workspaceEntry?: AgentWorkspaceEntry | null;
     },
   ): Promise<AgentPresetRow | null> {
     const setValues: Partial<typeof agentPresets.$inferInsert> = { updatedAt: new Date() };
@@ -189,6 +200,9 @@ export const agentPresetRepository = {
     if (patch.icon !== undefined) setValues.icon = patch.icon;
     if (patch.category !== undefined) setValues.category = patch.category;
     if (patch.status !== undefined) setValues.status = patch.status;
+    if (patch.interactionMode !== undefined) setValues.interactionMode = patch.interactionMode;
+    if (patch.delegationPrompt !== undefined) setValues.delegationPrompt = patch.delegationPrompt;
+    if (patch.workspaceEntry !== undefined) setValues.workspaceEntry = patch.workspaceEntry;
     const rows = await tx
       .update(agentPresets)
       .set(setValues)

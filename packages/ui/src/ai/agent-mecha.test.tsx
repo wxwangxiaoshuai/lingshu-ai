@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AgentCollabStage, type AgentCollabStep } from './agent-collab-stage.js';
 import { AgentMechaAvatar } from './agent-mecha-avatar.js';
+import { AgentTeamCard } from './agent-team-card.js';
 import { MECHA_ROLE_PALETTES, type AgentMechaRole } from './mecha-parts.js';
 
 afterEach(() => {
@@ -76,5 +77,44 @@ describe('AgentCollabStage', () => {
     });
     expect(screen.queryByRole('tablist', { name: '协作步骤' })).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: '看协作示例' }));
+  });
+});
+
+describe('AgentTeamCard', () => {
+  it('支持随时待命、按次雇佣、未包含三态及声明式动作/静态提示', () => {
+    const onAction = vi.fn();
+    render(
+      <>
+        <AgentTeamCard
+          roleCode="acquisition"
+          name="获客官"
+          description="策划推广内容"
+          availability="ready"
+          onAction={onAction}
+        />
+        <AgentTeamCard
+          roleCode="legal"
+          name="AI 法务官"
+          description="合规审查"
+          availability="metered"
+          onAction={onAction}
+        />
+        <AgentTeamCard
+          roleCode="live_host"
+          name="数字人直播场控"
+          description="直播互动"
+          availability="unavailable"
+          staticHint="联系管理员升级"
+        />
+      </>,
+    );
+
+    expect(screen.getByText('随时待命')).toBeTruthy();
+    expect(screen.getByText('按次雇佣')).toBeTruthy();
+    expect(screen.getByText('未包含')).toBeTruthy();
+    expect(screen.getByText('联系管理员升级')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '让总管家安排获客官' }));
+    expect(onAction).toHaveBeenCalledTimes(1);
   });
 });

@@ -35,13 +35,14 @@ export function AgentsWorkspacePage() {
 
   const canManageSkills = Boolean(user && hasPermission(user.role, 'agent.config.manage'));
   const canManageConnectors = Boolean(user && hasPermission(user.role, 'connector.manage'));
+  const canViewBilling = Boolean(user && hasPermission(user.role, 'billing.view'));
 
   const loadAll = useCallback(async () => {
     setLoading(true);
     setErrorMsg(null);
     try {
       const [presetsRes, skillsRes, connectorsRes] = await Promise.all([
-        merchantAgentApi.listPresets().catch(() => ({ items: [] as AgentPresetItemDto[] })),
+        merchantAgentApi.listPresets(),
         merchantAgentApi.listSkills({ includeOfficial: true }),
         merchantCapabilityApi.listConnectors(),
       ]);
@@ -116,7 +117,14 @@ export function AgentsWorkspacePage() {
         {loading ? (
           <PageSkeleton variant="dashboard" />
         ) : activeTab === 'agents' ? (
-          <AgentsPresetsTab presets={presets} skills={skills} connectors={connectors} />
+          errorMsg && presets.length === 0 ? null : (
+            <AgentsPresetsTab
+              presets={presets}
+              skills={skills}
+              connectors={connectors}
+              canViewBilling={canViewBilling}
+            />
+          )
         ) : activeTab === 'skills' ? (
           <SkillsLibraryTab
             layout={skillLayout}
