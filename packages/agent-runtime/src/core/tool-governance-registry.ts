@@ -31,6 +31,8 @@ export interface AgentToolGovernanceSpec<TParams extends z.ZodTypeAny = z.ZodTyp
   readonly extractComplianceText?: (args: z.infer<TParams>) => string;
   readonly editableFieldDefs?: readonly ToolEditableFieldDef[];
   readonly isWriteExternal?: boolean;
+  /** 标记系统硬红线门禁（BR-06）：禁止通过 hitlActionOverrides 降级 */
+  readonly isHardRedline?: boolean;
   /** 可选关联 985 pricing_meters 计量键（不硬编码积分价格，运行时由定价读端口查询展示） */
   readonly meterKey?: string;
 }

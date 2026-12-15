@@ -1,11 +1,12 @@
 import { and, asc, desc, eq, ilike, isNull, or, sql } from 'drizzle-orm';
-import type {
-  AgentPresetId,
-  AgentPresetStatus,
-  AgentPresetVersionId,
-  HarnessRunPolicyInput,
-  HitlLevel,
-  UserId,
+import {
+  AppError,
+  type AgentPresetId,
+  type AgentPresetStatus,
+  type AgentPresetVersionId,
+  type HarnessRunPolicyInput,
+  type HitlLevel,
+  type UserId,
 } from '@lingshu/shared';
 import type { PlatformTx } from '../client.js';
 import { agentPresets, agentPresetVersions } from '../schema/agent.js';
@@ -34,12 +35,32 @@ export interface CreateAgentPresetVersionInput {
   readonly systemPrompt: string;
   readonly modelProfileKey?: string;
   readonly allowedTools: readonly string[];
+  readonly allowExternalConnectors?: boolean;
+  readonly delegateTargetCodes?: readonly string[] | null;
+  readonly handoffTargetCodes?: readonly string[] | null;
   readonly boundSkillCodes?: readonly string[] | null;
   readonly harnessPolicy?: HarnessRunPolicyInput;
   readonly hitlActionOverrides?: Readonly<Record<string, HitlLevel>>;
   readonly changeNote?: string;
+  readonly createIdempotencyKey?: string | null;
   readonly createdBy: UserId;
   readonly publishedAt?: Date | null;
+}
+
+export interface UpdateDraftVersionInput {
+  readonly agentCode: string;
+  readonly version: number;
+  readonly nextRevision: number;
+  readonly systemPrompt?: string;
+  readonly modelProfileKey?: string;
+  readonly allowedTools?: readonly string[];
+  readonly allowExternalConnectors?: boolean;
+  readonly delegateTargetCodes?: readonly string[] | null;
+  readonly handoffTargetCodes?: readonly string[] | null;
+  readonly boundSkillCodes?: readonly string[] | null;
+  readonly harnessPolicy?: HarnessRunPolicyInput;
+  readonly hitlActionOverrides?: Readonly<Record<string, HitlLevel>>;
+  readonly changeNote?: string;
 }
 
 /** 平台级数字员工 Preset 与版本仓储（无 tenant_id，全部走 PlatformTx + *Platform 命名） */
@@ -104,6 +125,28 @@ export const agentPresetRepository = {
       .where(and(eq(agentPresets.agentCode, agentCode), isNull(agentPresets.deletedAt)))
       .limit(1);
     return rows[0] ?? null;
+  },
+
+  /** 行锁锁定数字员工主表记录，串行化同一员工并发版本写操作 */
+  async lockPresetByCodePlatform(tx: PlatformTx, agentCode: string): Promise<AgentPresetRow | null> {
+    const rows = await tx
+      .select()
+      .from(agentPresets)
+      .where(and(eq(agentPresets.agentCode, agentCode), isNull(agentPresets.deletedAt)))
+      .for('update')
+      .limit(1);
+    return rows[0] ?? null;
+  },
+
+  /** 在行锁内原子递增并分配下一个单调递增版本号（删除草稿后绝不回退复用） */
+  async allocateNextVersionNumberPlatform(tx: PlatformTx, agentCode: string): Promise<number> {
+    const rows = await tx
+      .update(agentPresets)
+      .set({ maxAllocatedVersion: sql`${agentPresets.maxAllocatedVersion} + 1` })
+      .where(and(eq(agentPresets.agentCode, agentCode), isNull(agentPresets.deletedAt)))
+      .returning({ nextVersion: agentPresets.maxAllocatedVersion });
+    if (!rows[0]) throw AppError.notFound(`数字员工 ${agentCode} 不存在`);
+    return rows[0].nextVersion;
   },
 
   async createPresetPlatform(tx: PlatformTx, input: CreateAgentPresetInput): Promise<AgentPresetRow> {
@@ -188,17 +231,144 @@ export const agentPresetRepository = {
         systemPrompt: input.systemPrompt,
         modelProfileKey: input.modelProfileKey ?? 'chat.default',
         allowedTools: [...input.allowedTools],
-        boundSkillCodes: input.boundSkillCodes === undefined ? null : input.boundSkillCodes ? [...input.boundSkillCodes] : null,
+        allowExternalConnectors: input.allowExternalConnectors ?? true,
+        delegateTargetCodes:
+          input.delegateTargetCodes === undefined
+            ? null
+            : input.delegateTargetCodes
+              ? [...input.delegateTargetCodes]
+              : null,
+        handoffTargetCodes:
+          input.handoffTargetCodes === undefined
+            ? null
+            : input.handoffTargetCodes
+              ? [...input.handoffTargetCodes]
+              : null,
+        boundSkillCodes:
+          input.boundSkillCodes === undefined ? null : input.boundSkillCodes ? [...input.boundSkillCodes] : null,
         harnessPolicy: input.harnessPolicy ?? {},
         hitlActionOverrides: input.hitlActionOverrides ? { ...input.hitlActionOverrides } : {},
         changeNote: input.changeNote ?? '',
+        configRevision: 1,
+        createIdempotencyKey: input.createIdempotencyKey ?? null,
         createdBy: input.createdBy,
         publishedAt: input.publishedAt ?? null,
         createdAt: now,
         updatedAt: now,
       })
       .returning();
+    // 同步维护主表 max_allocated_version 上界
+    await tx
+      .update(agentPresets)
+      .set({
+        maxAllocatedVersion: sql`GREATEST(${agentPresets.maxAllocatedVersion}, ${input.version})`,
+      })
+      .where(eq(agentPresets.agentCode, input.agentCode));
     return rows[0]!;
+  },
+
+  async findDraftVersionPlatform(tx: PlatformTx, agentCode: string): Promise<AgentPresetVersionRow | null> {
+    const rows = await tx
+      .select()
+      .from(agentPresetVersions)
+      .where(and(eq(agentPresetVersions.agentCode, agentCode), eq(agentPresetVersions.status, 'DRAFT')))
+      .limit(1);
+    return rows[0] ?? null;
+  },
+
+  async findVersionByCreateIdempotencyKeyPlatform(
+    tx: PlatformTx,
+    agentCode: string,
+    createIdempotencyKey: string,
+  ): Promise<AgentPresetVersionRow | null> {
+    const rows = await tx
+      .select()
+      .from(agentPresetVersions)
+      .where(
+        and(
+          eq(agentPresetVersions.agentCode, agentCode),
+          eq(agentPresetVersions.createIdempotencyKey, createIdempotencyKey),
+        ),
+      )
+      .limit(1);
+    return rows[0] ?? null;
+  },
+
+  /** 原地更新草稿配置并递增 config_revision */
+  async updateDraftVersionPlatform(
+    tx: PlatformTx,
+    input: UpdateDraftVersionInput,
+  ): Promise<AgentPresetVersionRow> {
+    const setValues: Partial<typeof agentPresetVersions.$inferInsert> = {
+      configRevision: input.nextRevision,
+      updatedAt: new Date(),
+    };
+    if (input.systemPrompt !== undefined) setValues.systemPrompt = input.systemPrompt;
+    if (input.modelProfileKey !== undefined) setValues.modelProfileKey = input.modelProfileKey;
+    if (input.allowedTools !== undefined) setValues.allowedTools = [...input.allowedTools];
+    if (input.allowExternalConnectors !== undefined) {
+      setValues.allowExternalConnectors = input.allowExternalConnectors;
+    }
+    if (input.delegateTargetCodes !== undefined) {
+      setValues.delegateTargetCodes = input.delegateTargetCodes ? [...input.delegateTargetCodes] : null;
+    }
+    if (input.handoffTargetCodes !== undefined) {
+      setValues.handoffTargetCodes = input.handoffTargetCodes ? [...input.handoffTargetCodes] : null;
+    }
+    if (input.boundSkillCodes !== undefined) {
+      setValues.boundSkillCodes = input.boundSkillCodes ? [...input.boundSkillCodes] : null;
+    }
+    if (input.harnessPolicy !== undefined) setValues.harnessPolicy = { ...input.harnessPolicy };
+    if (input.hitlActionOverrides !== undefined) {
+      setValues.hitlActionOverrides = { ...input.hitlActionOverrides };
+    }
+    if (input.changeNote !== undefined) setValues.changeNote = input.changeNote;
+
+    const rows = await tx
+      .update(agentPresetVersions)
+      .set(setValues)
+      .where(
+        and(
+          eq(agentPresetVersions.agentCode, input.agentCode),
+          eq(agentPresetVersions.version, input.version),
+          eq(agentPresetVersions.status, 'DRAFT'),
+        ),
+      )
+      .returning();
+    if (!rows[0]) throw AppError.notFound(`草稿版本 v${input.version} 不存在或状态已变更`);
+    return rows[0];
+  },
+
+  /** 物理删除未灰度草稿版本（不回退主表 max_allocated_version） */
+  async deleteDraftVersionPlatform(
+    tx: PlatformTx,
+    agentCode: string,
+    version: number,
+  ): Promise<boolean> {
+    const rows = await tx
+      .delete(agentPresetVersions)
+      .where(
+        and(
+          eq(agentPresetVersions.agentCode, agentCode),
+          eq(agentPresetVersions.version, version),
+          eq(agentPresetVersions.status, 'DRAFT'),
+        ),
+      )
+      .returning({ id: agentPresetVersions.id });
+    return rows.length > 0;
+  },
+
+  /** 仅写回平台试跑最近成功发起时间，显式不触碰 updated_at 与 config_revision（AC-11） */
+  async touchVersionLastTestedAtPlatform(
+    tx: PlatformTx,
+    agentCode: string,
+    version: number,
+    testedAt: Date,
+  ): Promise<void> {
+    await tx
+      .update(agentPresetVersions)
+      .set({ lastTestedAt: testedAt })
+      .where(and(eq(agentPresetVersions.agentCode, agentCode), eq(agentPresetVersions.version, version)));
   },
 
   async findVersionPlatform(

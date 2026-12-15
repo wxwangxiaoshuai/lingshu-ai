@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, ilike, inArray, lt, or, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, ilike, inArray, isNull, lt, or, type SQL } from 'drizzle-orm';
 import type {
   AgentRunId,
   AgentTurnId,
@@ -14,7 +14,7 @@ import type {
 } from '@lingshu/shared';
 import type { PlatformTx, TenantTx } from '../client.js';
 import { createTenantScope } from '../tenant-scope.js';
-import { hitlApprovals } from '../schema/agent.js';
+import { agentSessions, hitlApprovals } from '../schema/agent.js';
 
 export type HitlApprovalRow = typeof hitlApprovals.$inferSelect;
 
@@ -398,5 +398,47 @@ export const hitlApprovalRepository = {
       .from(hitlApprovals)
       .where(and(eq(hitlApprovals.tenantId, tenantId), eq(hitlApprovals.sessionId, sessionId)))
       .orderBy(asc(hitlApprovals.createdAt));
+  },
+
+  /** 草稿修改或删除时，批量取消该版本在平台试跑租户下的所有 PENDING 审批（PRD §11-3） */
+  async cancelPendingByPresetVersionPlatform(
+    tx: PlatformTx,
+    tenantId: TenantId,
+    agentCode: string,
+    presetVersion: number,
+    reason: string,
+    now: Date = new Date(),
+  ): Promise<number> {
+    const sessionRows = await tx
+      .select({ id: agentSessions.id })
+      .from(agentSessions)
+      .where(
+        and(
+          eq(agentSessions.tenantId, tenantId),
+          eq(agentSessions.agentCode, agentCode),
+          eq(agentSessions.presetVersion, presetVersion),
+          isNull(agentSessions.deletedAt),
+        ),
+      );
+    const sessionIds = sessionRows.map((r) => r.id);
+    if (sessionIds.length === 0) return 0;
+
+    const updated = await tx
+      .update(hitlApprovals)
+      .set({
+        status: 'CANCELLED',
+        decisionReason: reason,
+        decidedAt: now,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(hitlApprovals.tenantId, tenantId),
+          inArray(hitlApprovals.sessionId, sessionIds),
+          eq(hitlApprovals.status, 'PENDING'),
+        ),
+      )
+      .returning({ id: hitlApprovals.id });
+    return updated.length;
   },
 };

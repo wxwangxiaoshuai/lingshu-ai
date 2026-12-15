@@ -62,6 +62,12 @@ function ShellNoticeButton(props: {
   );
 }
 
+/** 解析侧栏高亮路径：独立数字员工详情页 /agents/:agentCode 归属「数字员工」导航项 */
+export function resolveAdminSidebarActivePath(pathname: string): string {
+  if (pathname.startsWith('/agents/')) return '/agent-templates';
+  return pathname;
+}
+
 export function AdminAppShell() {
   const { status, sessionExpired, user } = useAdminSession();
   const location = useLocation();
@@ -160,7 +166,7 @@ export function AdminAppShell() {
         onSearchTrigger={() => setCommandOpen(true)}
         topbarTrailing={topbarTrailing}
         navGroups={navGroups}
-        activePath={location.pathname}
+        activePath={resolveAdminSidebarActivePath(location.pathname)}
         renderNavLink={({ item, active, onSelect, className, children }) => (
           <Link
             to={item.path}

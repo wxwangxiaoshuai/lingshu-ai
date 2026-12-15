@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>数字员工 · 灵枢 AI 管理端</title>
+<link rel="stylesheet" href="../../../../docs/design/fonts/harmonyos-sans-sc.css">
+<link rel="stylesheet" href="../../../_ui/base.css">
+<link rel="stylesheet" href="studio.css">
+<link rel="stylesheet" href="profile.css">
+<body>
+<a class="skip" href="#main">跳到主内容</a>
+<header class="row">
+<strong class="brand row"><svg width="32" height="32" viewBox="0 0 48 48" aria-hidden="true">
+<defs><path id="leaf" d="M24 24C18.5 18 19.5 8.5 27.5 5C31.5 3.3 36.5 4.5 38.6 7.8C41 11.6 39 17 34.5 19.8C31.2 21.9 27.4 23 24 24Z"/></defs>
+<use href="#leaf" fill="#1a66ff"/><use href="#leaf" transform="rotate(120 24 24)" fill="#00ad98"/><use href="#leaf" transform="rotate(240 24 24)" fill="#0a388e"/></svg>灵枢 AI <small>管理端</small></strong>
+<button id="fold" aria-label="切换导航"></button>
+<button id="search" class="row">快速前往 <small class="push">⌘ K</small></button>
+<span class="push row"><b class="user">林</b> 林知远</span>
+</header>
+<nav id="side" aria-label="管理端"></nav>
+<main id="main" tabindex="-1"></main>
+<footer class="row"><small>静态演示，未接真实接口</small>
+<select id="scene" aria-label="演示场景">
+<option>默认工作台</option><option>灰度锁定</option><option>正式版（无草稿）</option><option>校验报错</option><option>路由未绑定</option><option>路由停用</option><option>试跑审批</option><option>发布确认</option><option>只读审计</option><option>首次发布</option><option>保存失败</option><option>人工审批规则</option></select>
+<button id="reset">重置</button></footer>
+<dialog aria-labelledby="title"></dialog><output role="status" hidden></output>
+<script src="icons.js"></script>
+<script src="studio.js"></script>
+<script src="profile.js"></script>
+<script src="drafts.js"></script>
+<script src="rules.js"></script>
+<script src="journey.js"></script>
+</body></html>

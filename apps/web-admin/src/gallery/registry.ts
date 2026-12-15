@@ -175,6 +175,7 @@ export const covers: readonly string[] = [
   'KnowledgeRankTrack',
   'KnowledgeImportTable',
   'RangeSlider',
+  'TextLineDiff',
 ];
 
 export const exempt: Readonly<Record<string, string>> = {

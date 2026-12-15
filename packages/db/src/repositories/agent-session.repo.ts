@@ -43,6 +43,8 @@ export const agentSessionRepository = {
         createdBy: input.createdBy,
         agentCode: input.agentCode ?? 'orchestrator',
         presetVersion: input.presetVersion ?? null,
+        presetConfigRevision: input.presetConfigRevision ?? null,
+        presetSnapshotJson: input.presetSnapshotJson ?? null,
         tempHiredAgents: [],
         title: input.title,
         titleSource: input.titleSource ?? 'TRUNCATED',
@@ -324,5 +326,31 @@ export const agentSessionRepository = {
       .update(agentSessions, { deletedAt: now, updatedAt: now }, eq(agentSessions.id, sessionId), isNull(agentSessions.deletedAt))
       .returning({ id: agentSessions.id });
     return rows.length > 0;
+  },
+
+  /** 按员工编码与创建者查询平台试跑会话列表（可选按版本筛选） */
+  async listByAgentAndCreator(
+    tx: TenantTx,
+    tenantId: TenantId,
+    filter: {
+      readonly agentCode: string;
+      readonly createdBy: string;
+      readonly presetVersion?: number;
+      readonly limit?: number;
+    },
+  ): Promise<AgentSessionRow[]> {
+    const scope = createTenantScope(tx, tenantId);
+    const conds = [
+      eq(agentSessions.agentCode, filter.agentCode),
+      eq(agentSessions.createdBy, filter.createdBy),
+      isNull(agentSessions.deletedAt),
+    ];
+    if (filter.presetVersion !== undefined) {
+      conds.push(eq(agentSessions.presetVersion, filter.presetVersion));
+    }
+    return scope
+      .selectFrom(agentSessions, ...conds)
+      .orderBy(desc(agentSessions.lastActiveAt), desc(agentSessions.id))
+      .limit(Math.max(1, Math.min(100, filter.limit ?? 30)));
   },
 };

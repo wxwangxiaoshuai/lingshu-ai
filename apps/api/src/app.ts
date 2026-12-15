@@ -191,7 +191,8 @@ import {
 import { createAgentHitlService } from './modules/agent/agent-hitl.service.js';
 import { createAgentMemoryService } from './modules/agent/agent-memory.service.js';
 import { createAgentOpsService } from './modules/agent/agent-ops.service.js';
-import { createAgentPresetService } from './modules/agent/agent-preset.service.js';
+import { createAgentPresetService, type ModelRoutingQueryPort } from './modules/agent/agent-preset.service.js';
+import { createAdminAgentTestService } from './modules/agent/admin-agent-test.service.js';
 import { createAgentSkillService } from './modules/agent/agent-skill.service.js';
 import { registerAdminAgentRoutes } from './modules/agent/admin-agent.routes.js';
 import { createAgentSseStreamHub, type AgentSseStreamHub } from './modules/agent/agent-sse-hub.js';
@@ -1040,6 +1041,8 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
 
   let isShuttingDown = false;
   let agentSseHub: AgentSseStreamHub | undefined;
+  let sharedAgentService: ReturnType<typeof createMerchantAgentService> | undefined;
+  let sharedAgentHitlService: ReturnType<typeof createAgentHitlService> | undefined;
   const allowedOrigins = (env.CORS_ALLOWED_ORIGINS ?? '')
     .split(',')
     .map((s) => s.trim())
@@ -1149,6 +1152,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           getPlanAgentPolicy: agentPresetService.getPlanAgentPolicy,
           logger,
         });
+        sharedAgentService = merchantAgentService;
         agentSseHub = createAgentSseStreamHub({
           redisUrl: env.REDIS_URL ?? 'redis://localhost:6379/0',
           maxConnections: env.AGENT_API_MAX_SSE_CONNECTIONS,
@@ -1217,6 +1221,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
             handoffService: agentHandoffService,
             logger,
           });
+          sharedAgentHitlService = agentHitlService;
           registerMerchantAgentGovernanceRoutes(merchantApp, {
             guards,
             presetService: agentPresetService,
@@ -1310,9 +1315,53 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
             internalToken: env.AGENT_INTERNAL_TOKEN,
             logger,
           });
+        const modelRoutingQueryPort: ModelRoutingQueryPort | undefined = modelRuntimeCenter
+          ? {
+              async listChatProfiles() {
+                const all = await modelRuntimeCenter.gatewayService.listProfiles();
+                return all
+                  .filter((p) => Array.isArray(p.requiredCapabilities) && p.requiredCapabilities.includes('chat'))
+                  .map((p) => {
+                    const caps: string[] = [];
+                    if (p.thinkingPolicy && p.thinkingPolicy !== 'off') caps.push('深度思考');
+                    if (p.effectiveCapabilities?.modalities?.image && p.effectiveCapabilities.modalities.image.mode !== 'OFF') {
+                      caps.push('图像理解');
+                    }
+                    if (p.routingMode === 'auto_tier') caps.push('自动快慢分档');
+                    const boundKeys =
+                      p.routingMode === 'fixed'
+                        ? p.fixedChainJson
+                        : [...p.fastChainJson, ...p.proChainJson];
+                    const hasBoundModels = Array.isArray(boundKeys) && boundKeys.length > 0;
+                    return {
+                      profileKey: p.profileKey,
+                      displayName: p.displayName || p.profileKey,
+                      description: p.description || '',
+                      status: p.status === 'ACTIVE' ? ('ACTIVE' as const) : ('DISABLED' as const),
+                      capabilitiesSummary: caps.join(' · ') || '标准对话',
+                      hasBoundModels,
+                    };
+                  });
+              },
+              async findProfileByKey(profileKey: string) {
+                const all = await modelRuntimeCenter.gatewayService.listProfiles();
+                const found = all.find((p) => p.profileKey === profileKey);
+                if (!found) return null;
+                const isChat =
+                  Array.isArray(found.requiredCapabilities) && found.requiredCapabilities.includes('chat');
+                return {
+                  profileKey: found.profileKey,
+                  displayName: found.displayName || found.profileKey,
+                  taskType: isChat ? 'CHAT' : 'OTHER',
+                  status: found.status,
+                };
+              },
+            }
+          : undefined;
         const adminPresetService = createAgentPresetService({
           db: dbHandle.db,
           redis: redisHandle.client,
+          modelRoutingQueryPort,
         });
         const adminSkillService = createAgentSkillService({ db: dbHandle.db });
         const adminOpsService = createAgentOpsService({
@@ -1321,11 +1370,23 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           fileQueryPort: fileCenter.fileQueryPort,
           workerClient: adminWorkerClient,
         });
+        const adminTestService =
+          sharedAgentService && sharedAgentHitlService
+            ? createAdminAgentTestService({
+                db: dbHandle.db,
+                redis: redisHandle.client,
+                agentService: sharedAgentService,
+                hitlService: sharedAgentHitlService,
+                modelRoutingQueryPort,
+              })
+            : undefined;
         registerAdminAgentRoutes(adminApp, {
           guards,
           presetService: adminPresetService,
           skillService: adminSkillService,
           opsService: adminOpsService,
+          testService: adminTestService,
+          sseHub: agentSseHub,
         });
         const adminCapability = createCapabilityModule({
           db: dbHandle.db,

@@ -1,9 +1,16 @@
 import type {
+  AdminTestRunMetricDto,
+  AdminTestSessionDto,
+  AgentBuiltinToolCode,
   AgentPresetDraft,
+  AgentPresetDto,
   AgentPresetListItem,
   AgentPresetStatus,
   AgentPresetVersionDto,
+  AgentSessionDetailDto,
   AgentSkillScope,
+  AgentThinkingMode,
+  ChatRoutingProfileSummaryDto,
   ConnectorAuthScope,
   ConnectorAuthType,
   ConnectorDto,
@@ -12,7 +19,10 @@ import type {
   ConnectorStatus,
   ConnectorToolSnapshot,
   ConnectorTransportType,
+  HarnessRunPolicyInput,
+  HitlActionCatalogDto,
   HitlLevel,
+  PresetTestSnapshotDto,
 } from '@lingshu/shared';
 import { adminFetch } from '../api-client';
 
@@ -60,6 +70,15 @@ export const adminCapabilityApi = {
   }): Promise<{ readonly items: readonly AgentPresetListItem[]; readonly pagination?: AdminPaginationMeta }> {
     return adminFetch(`/api/v1/admin/agent/presets${buildQuery(params ?? {})}`);
   },
+  getPresetDetail(agentCode: string): Promise<AgentPresetDto> {
+    return adminFetch(`/api/v1/admin/agent/presets/${encodeURIComponent(agentCode)}`);
+  },
+  listChatRoutingProfiles(): Promise<{ readonly items: readonly ChatRoutingProfileSummaryDto[] }> {
+    return adminFetch('/api/v1/admin/agent/chat-routing-profiles');
+  },
+  getHitlActionCatalog(): Promise<HitlActionCatalogDto> {
+    return adminFetch('/api/v1/admin/agent/hitl-action-catalog');
+  },
   createPreset(body: AgentPresetDraft): Promise<{ preset: AgentPresetListItem; version: AgentPresetVersionDto }> {
     return adminFetch('/api/v1/admin/agent/presets', { method: 'POST', body: JSON.stringify(body) });
   },
@@ -91,10 +110,16 @@ export const adminCapabilityApi = {
     body: {
       readonly systemPrompt: string;
       readonly modelProfileKey?: string;
-      readonly allowedTools: readonly string[];
+      readonly allowedTools: readonly AgentBuiltinToolCode[];
+      readonly allowExternalConnectors?: boolean;
+      readonly delegateTargetCodes?: readonly string[] | null;
+      readonly handoffTargetCodes?: readonly string[] | null;
       readonly boundSkillCodes?: readonly string[] | null;
+      readonly harnessPolicy?: HarnessRunPolicyInput;
       readonly hitlActionOverrides?: Readonly<Record<string, HitlLevel>>;
       readonly changeNote?: string;
+      readonly createIdempotencyKey?: string;
+      readonly cloneFromVersion?: number;
     },
   ): Promise<AgentPresetVersionDto> {
     return adminFetch(`/api/v1/admin/agent/presets/${encodeURIComponent(agentCode)}/versions`, {
@@ -102,10 +127,46 @@ export const adminCapabilityApi = {
       body: JSON.stringify(body),
     });
   },
-  publishPresetVersion(agentCode: string, version: number): Promise<unknown> {
+  updateDraftPresetVersion(
+    agentCode: string,
+    version: number,
+    body: {
+      readonly expectedRevision: number;
+      readonly systemPrompt?: string;
+      readonly modelProfileKey?: string;
+      readonly allowedTools?: readonly AgentBuiltinToolCode[];
+      readonly allowExternalConnectors?: boolean;
+      readonly delegateTargetCodes?: readonly string[] | null;
+      readonly handoffTargetCodes?: readonly string[] | null;
+      readonly boundSkillCodes?: readonly string[] | null;
+      readonly harnessPolicy?: HarnessRunPolicyInput;
+      readonly hitlActionOverrides?: Readonly<Record<string, HitlLevel>>;
+      readonly changeNote?: string;
+    },
+  ): Promise<AgentPresetVersionDto> {
+    return adminFetch(`/api/v1/admin/agent/presets/${encodeURIComponent(agentCode)}/versions/${version}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    });
+  },
+  deleteDraftPresetVersion(
+    agentCode: string,
+    version: number,
+    expectedRevision?: number,
+  ): Promise<{ readonly deletedVersion: number }> {
+    const qs = expectedRevision !== undefined ? `?expectedRevision=${expectedRevision}` : '';
+    return adminFetch(`/api/v1/admin/agent/presets/${encodeURIComponent(agentCode)}/versions/${version}${qs}`, {
+      method: 'DELETE',
+    });
+  },
+  publishPresetVersion(
+    agentCode: string,
+    version: number,
+    body?: { readonly expectedRevision?: number; readonly expectedPublishedVersion?: number | null },
+  ): Promise<{ readonly preset: AgentPresetListItem; readonly versionRow: AgentPresetVersionDto }> {
     return adminFetch(
       `/api/v1/admin/agent/presets/${encodeURIComponent(agentCode)}/versions/${version}/publish`,
-      { method: 'POST', body: JSON.stringify({}) },
+      { method: 'POST', body: JSON.stringify(body ?? {}) },
     );
   },
   configurePresetCanary(
@@ -115,10 +176,82 @@ export const adminCapabilityApi = {
       readonly canaryPercent: number;
       readonly canaryTenantIds?: readonly string[];
       readonly disable?: boolean;
+      readonly cloneToDraft?: boolean;
+      readonly expectedRevision?: number;
     },
-  ): Promise<AgentPresetListItem> {
+  ): Promise<{ readonly preset: AgentPresetListItem; readonly clonedDraftVersion?: AgentPresetVersionDto }> {
     return adminFetch(
       `/api/v1/admin/agent/presets/${encodeURIComponent(agentCode)}/versions/${version}/canary`,
+      { method: 'POST', body: JSON.stringify(body) },
+    );
+  },
+  listTestSessions(
+    agentCode: string,
+    presetVersion?: number,
+  ): Promise<{ readonly items: readonly AdminTestSessionDto[] }> {
+    return adminFetch(
+      `/api/v1/admin/agent/presets/${encodeURIComponent(agentCode)}/test-sessions${buildQuery({ presetVersion })}`,
+    );
+  },
+  createTestSession(
+    agentCode: string,
+    body: { readonly presetVersion: number; readonly title?: string },
+  ): Promise<AdminTestSessionDto> {
+    return adminFetch(`/api/v1/admin/agent/presets/${encodeURIComponent(agentCode)}/test-sessions`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+  deleteTestSession(agentCode: string, sessionId: string): Promise<{ readonly deleted: true }> {
+    return adminFetch(
+      `/api/v1/admin/agent/presets/${encodeURIComponent(agentCode)}/test-sessions/${encodeURIComponent(sessionId)}`,
+      { method: 'DELETE' },
+    );
+  },
+  getTestSessionMessages(
+    agentCode: string,
+    sessionId: string,
+    params?: { readonly beforeSeq?: number; readonly limit?: number },
+  ): Promise<
+    AgentSessionDetailDto & {
+      readonly presetConfigRevision: number | null;
+      readonly presetSnapshot: PresetTestSnapshotDto | null;
+      readonly isStale: boolean;
+      readonly runMetrics?: readonly AdminTestRunMetricDto[];
+    }
+  > {
+    return adminFetch(
+      `/api/v1/admin/agent/presets/${encodeURIComponent(agentCode)}/test-sessions/${encodeURIComponent(sessionId)}/messages${buildQuery(params ?? {})}`,
+    );
+  },
+  sendTestMessage(
+    agentCode: string,
+    sessionId: string,
+    body: { readonly content: string; readonly thinkingMode?: AgentThinkingMode; readonly idempotencyKey?: string },
+  ): Promise<{ readonly turnId: string; readonly sessionId: string }> {
+    return adminFetch(
+      `/api/v1/admin/agent/presets/${encodeURIComponent(agentCode)}/test-sessions/${encodeURIComponent(sessionId)}/messages`,
+      { method: 'POST', body: JSON.stringify(body) },
+    );
+  },
+  cancelTestTurn(agentCode: string, turnId: string): Promise<{ readonly cancelled: true }> {
+    return adminFetch(
+      `/api/v1/admin/agent/presets/${encodeURIComponent(agentCode)}/test-turns/${encodeURIComponent(turnId)}/cancel`,
+      { method: 'POST', body: JSON.stringify({}) },
+    );
+  },
+  decideTestApproval(
+    agentCode: string,
+    approvalId: string,
+    body: {
+      readonly decision: 'APPROVED' | 'APPROVED_WITH_EDITS' | 'REJECTED';
+      readonly reason?: string;
+      readonly editedArgs?: Record<string, unknown>;
+      readonly idempotencyKey: string;
+    },
+  ): Promise<unknown> {
+    return adminFetch(
+      `/api/v1/admin/agent/presets/${encodeURIComponent(agentCode)}/test-approvals/${encodeURIComponent(approvalId)}/decide`,
       { method: 'POST', body: JSON.stringify(body) },
     );
   },

@@ -7,6 +7,7 @@ import {
 } from '@lingshu/db';
 import {
   AppError,
+  PLATFORM_TENANT_ID,
   type TenantId,
 } from '@lingshu/shared';
 import type { PresetResolverPort, ResolvedAgentPreset } from '../ports/extension-ports.js';
@@ -50,8 +51,10 @@ export function createDbPresetResolverAdapter(deps: { readonly db: LingShuDb }):
 
     async resolve(ctx, agentCode, opts): Promise<ResolvedAgentPreset> {
       return withPlatformAdminTransaction(deps.db, async (tx) => {
+        const isPlatformPinnedTest =
+          ctx.tenantId === PLATFORM_TENANT_ID && opts?.pinnedVersion !== undefined;
         const preset = await agentPresetRepository.findByCodePlatform(tx, agentCode);
-        if (!preset || preset.status !== 'ACTIVE') {
+        if (!preset || (!isPlatformPinnedTest && preset.status !== 'ACTIVE')) {
           throw AppError.of({
             code: 'AGENT_PRESET_INVALID',
             httpStatus: 404,
@@ -61,14 +64,20 @@ export function createDbPresetResolverAdapter(deps: { readonly db: LingShuDb }):
 
         const targetVersion = opts?.pinnedVersion ?? selectPresetVersionForNewSession(preset, ctx.tenantId);
         let verRow = await agentPresetRepository.findVersionPlatform(tx, agentCode, targetVersion);
-        if (!verRow && opts?.pinnedVersion !== undefined && preset.publishedVersion !== null) {
+        // 商业租户老会话允许回退 publishedVersion；平台试跑禁止静默回退（AC-09）
+        if (
+          !verRow &&
+          !isPlatformPinnedTest &&
+          opts?.pinnedVersion !== undefined &&
+          preset.publishedVersion !== null
+        ) {
           verRow = await agentPresetRepository.findVersionPlatform(tx, agentCode, preset.publishedVersion);
         }
         if (!verRow) {
           throw AppError.of({
             code: 'AGENT_PRESET_VERSION_NOT_FOUND',
             httpStatus: 404,
-            message: `数字员工 ${agentCode} 版本 v${targetVersion} 不存在`,
+            message: `数字员工 ${agentCode} 版本 v${targetVersion} 不存在或已被删除`,
           });
         }
 
@@ -79,6 +88,8 @@ export function createDbPresetResolverAdapter(deps: { readonly db: LingShuDb }):
           modelProfileKey: verRow.modelProfileKey || 'chat.default',
           allowedTools: Array.isArray(verRow.allowedTools) ? verRow.allowedTools : [],
           allowExternalConnectors: verRow.allowExternalConnectors ?? true,
+          delegateTargetCodes: Array.isArray(verRow.delegateTargetCodes) ? verRow.delegateTargetCodes : null,
+          handoffTargetCodes: Array.isArray(verRow.handoffTargetCodes) ? verRow.handoffTargetCodes : null,
           ...(verRow.boundSkillCodes !== null ? { boundSkillCodes: verRow.boundSkillCodes } : {}),
           harnessPolicy: verRow.harnessPolicy ?? {},
           hitlActionOverrides: verRow.hitlActionOverrides ?? {},

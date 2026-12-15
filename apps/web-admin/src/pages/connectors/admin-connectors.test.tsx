@@ -105,9 +105,13 @@ describe('AdminConnectorsPage (T6)', () => {
         modelProfileKey: 'chat.default',
         allowedTools: ['read_attachment', 'skill_load'],
         allowExternalConnectors: true,
+        delegateTargetCodes: null,
+        handoffTargetCodes: null,
         boundSkillCodes: null,
         hitlActionOverrides: {},
         changeNote: '初始草稿 v1',
+        lastTestedAt: null,
+        configRevision: 1,
         publishedAt: null,
         createdAt: '2026-12-14T00:00:00.000Z',
       },
@@ -115,10 +119,10 @@ describe('AdminConnectorsPage (T6)', () => {
     render(<MemoryRouter initialEntries={['/agent-templates']}><AdminDigitalEmployeesPage /></MemoryRouter>);
     fireEvent.click(await screen.findByText('新建数字员工'));
     fireEvent.click(screen.getByTitle('获客官'));
-    fireEvent.change(screen.getByLabelText(/员工名称/), { target: { value: '经营分析师' } });
+    fireEvent.change(screen.getByLabelText(/显示名称/), { target: { value: '经营分析师' } });
     fireEvent.change(screen.getByLabelText(/员工编码/), { target: { value: 'reporter' } });
-    fireEvent.change(screen.getByLabelText(/首版工作指令/), { target: { value: '制作日报' } });
-    fireEvent.click(screen.getByText('创建并保存 v1 草稿'));
+    fireEvent.change(screen.getByLabelText(/初始工作指令/), { target: { value: '制作日报' } });
+    fireEvent.click(screen.getByText('创建并进入编排'));
     await waitFor(() =>
       expect(create).toHaveBeenCalledWith(expect.objectContaining({ icon: 'mecha:acquisition' })),
     );

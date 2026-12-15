@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Agent Runtime Harness 配置与数字员工能力编排闭环 · 技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#sec-arch">设计原则与架构</a>
+        <a href="#sec-data">数据结构与并发</a>
+        <a href="#sec-flow">核心数据流</a>
+        <a href="#sec-modules">模块职责与契约</a>
+        <a href="#sec-code">变更清单与核心代码</a>
+        <a href="#sec-summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">Agent Runtime Harness 配置与数字员工能力编排闭环</h1>
+          <p class="hero-lead">在管理端独立详情工作台（<code>/agents/:agentCode</code>）打通 11 项运行护栏、8 类内置与协同工具、分工具协同白名单、3 级 HITL 覆写、全平台单草稿静默自动保存与 <code>PLATFORM_TENANT_ID</code> 真实对话试跑发布闭环。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 640 210" width="100%" height="100%" role="img" aria-label="数字员工配置编排、平台真实试跑与灰度发布闭环">
+              <defs>
+                <marker id="arrow-953" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--doc-brand)" />
+                </marker>
+              </defs>
+              <rect x="16" y="28" width="176" height="112" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.75" />
+              <text x="104" y="54" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">Tab 1 · 版本与能力编排</text>
+              <text x="104" y="76" text-anchor="middle" fill="var(--doc-text)" opacity="0.78" font-size="11">11项护栏 · 8类工具 · 白名单</text>
+              <text x="104" y="95" text-anchor="middle" fill="var(--doc-text)" opacity="0.78" font-size="11">3级 HITL 覆写 · 中文对话路由</text>
+              <text x="104" y="118" text-anchor="middle" fill="var(--doc-brand)" font-size="11" font-weight="600">单草稿行锁 + 静默自动保存</text>
+
+              <line x1="192" y1="84" x2="228" y2="84" stroke="var(--doc-brand)" stroke-width="1.75" marker-end="url(#arrow-953)" />
+
+              <rect x="232" y="28" width="180" height="112" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.75" />
+              <text x="322" y="54" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">Tab 2 · 平台真实试跑</text>
+              <text x="322" y="76" text-anchor="middle" fill="var(--doc-text)" opacity="0.78" font-size="11">PLATFORM_TENANT_ID 隔离</text>
+              <text x="322" y="95" text-anchor="middle" fill="var(--doc-text)" opacity="0.78" font-size="11">双轨 SSE + 原位 HITL 审批</text>
+              <text x="322" y="118" text-anchor="middle" fill="var(--doc-brand)" font-size="11" font-weight="600">改稿自动作废旧会话审批</text>
+
+              <line x1="412" y1="84" x2="448" y2="84" stroke="var(--doc-brand)" stroke-width="1.75" marker-end="url(#arrow-953)" />
+
+              <rect x="452" y="28" width="172" height="112" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.75" />
+              <text x="538" y="54" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">Tab 3 · 对比与发布</text>
+              <text x="538" y="76" text-anchor="middle" fill="var(--doc-text)" opacity="0.78" font-size="11">结构化中文 Diff · Prompt行Diff</text>
+              <text x="538" y="95" text-anchor="middle" fill="var(--doc-text)" opacity="0.78" font-size="11">路由就绪拦截 · 先正版后灰度</text>
+              <text x="538" y="118" text-anchor="middle" fill="var(--doc-brand)" font-size="11" font-weight="600">递增缓存版本 · 秒级生效</text>
+
+              <path d="M 322 140 L 322 178 L 104 178 L 104 144" fill="none" stroke="var(--doc-text)" opacity="0.45" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arrow-953)" />
+              <text x="213" y="196" text-anchor="middle" fill="var(--doc-text)" opacity="0.7" font-size="11">微调草稿 → config_revision 自增 → 标记「修改后未重测」</text>
+            </svg>
+          </div>
+          <figcaption>管理端单页内完成“编排 → 真实试跑 → 对比 → 发布/灰度”全闭环</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="sec-arch">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>契约单一事实来源（SSOT）</strong>：11 项 Harness 强校验 Schema、8 类工具字典与 3 级 HITL 通配解析纯函数统一沉淀在 <code>@lingshu/shared</code>，写时强拒绝越界与未知键，运行态保留钳制与硬红线兜底。</li>
+            <li><strong>三域物理隔离与操作者防接管</strong>：平台试跑独立挂载在 <code>/api/v1/admin/agent/presets/:agentCode/test-*</code>，硬编码 <code>PLATFORM_TENANT_ID</code> 并按 <code>createdBy === admin.userId</code> 校验写操作与审批，底层复用真实 <code>agent-worker</code>、双轨 SSE 与 <code>agent-hitl.service</code>（通过内部 <code>platformTestMode</code> 分支跳过商家权限检查与渐进授权写回）。</li>
+            <li><strong>最小充分演进</strong>：复用既有 <code>agent_presets</code> / <code>agent_preset_versions</code> / <code>agent_sessions</code> / <code>hitl_approvals</code> 表与 <code>@lingshu/ui</code> 现有组件，仅新增 1 个共享行级 Diff 组件 <code>TextLineDiff</code>。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>跨包模块职责、单向依赖与运行态闭环边界</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart TB
+  accTitle: Feature 953 整体架构与模块边界
+  subgraph UI["apps/web-admin (/agents/:agentCode)"]
+    T1["Tab1 版本与能力编排&lt;br/&gt;单草稿自动保存 + 高级治理"]
+    T2["Tab2 对话试跑&lt;br/&gt;双轨SSE + 原位HITL"]
+    T3["Tab3 版本对比&lt;br/&gt;中文分区Diff + TextLineDiff"]
+  end
+  subgraph API["apps/api (/api/v1/admin/agent/*)"]
+    PS["agent-preset.service&lt;br/&gt;行锁/乐观锁/路由门禁"]
+    TS["admin-agent-test.service&lt;br/&gt;PLATFORM_TENANT_ID 试跑与审批"]
+    HC["hitl-action-catalog&lt;br/&gt;内置 + 连接器工具聚合"]
+  end
+  subgraph SHARED["packages/shared (SSOT)"]
+    SH["11项Harness Schema&lt;br/&gt;8类工具字典 · 3级HITL解析"]
+  end
+  subgraph RUNTIME["packages/agent-runtime + apps/agent-worker"]
+    PR["db-preset-resolver&lt;br/&gt;平台支持DRAFT/DISABLED"]
+    EN["engine &amp; engine-prepare&lt;br/&gt;memoryEnabled/keepRecentMessages&lt;br/&gt;协同4步校验"]
+    HG["db-hitl-gate&lt;br/&gt;3级通配 + 硬红线防降级"]
+  end
+  T1 --&gt; PS &amp; HC
+  T2 --&gt; TS
+  T3 --&gt; PS
+  PS &amp; TS --&gt; SHARED
+  RUNTIME --&gt; SHARED
+  TS -.-&gt;|"Redis TurnWake"| RUNTIME</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-data">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构与并发防线</h2>
+          <p>增量迁移 <code>0028_agent_preset_closure.sql</code> 严格遵守逻辑外键（零 <code>FOREIGN KEY</code>）与全字段中文注释，通过部分唯一索引与主表行锁保证并发安全：</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>数字员工版本、单草稿唯一约束与平台试跑会话实体关系</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>erDiagram
+  accTitle: Feature 953 核心数据表增量字段
+  agent_presets {
+    text id PK "主键 aprs_*"
+    text agent_code UK "员工编码"
+    int published_version "当前正式版本号"
+    int canary_version "当前灰度版本号"
+    int max_allocated_version "新增: 单调递增最大版本号"
+  }
+  agent_preset_versions {
+    text id PK "主键 aprsv_*"
+    text agent_code "逻辑关联员工编码"
+    int version "版本号(单调递增)"
+    text status "DRAFT|PUBLISHED|CANARY|ARCHIVED (单DRAFT唯一索引)"
+    bool allow_external_connectors "外部连接器总开关"
+    jsonb delegate_target_codes "新增: 委派白名单(NULL不限)"
+    jsonb handoff_target_codes "新增: 移交白名单(NULL不限)"
+    timestamptz last_tested_at "新增: 最近试跑时间(不改updated_at)"
+    int config_revision "新增: 乐观锁修订号"
+    text create_idempotency_key "新增: 创建草稿幂等键"
+  }
+  agent_sessions {
+    text id PK "主键"
+    text tenant_id "平台试跑固定 PLATFORM_TENANT_ID"
+    text agent_code "绑定员工"
+    int preset_version "绑定版本"
+    int preset_config_revision "新增: 创建时的配置修订号"
+    jsonb preset_snapshot_json "新增: 平台试跑只读配置快照"
+  }
+  hitl_approvals {
+    text id PK "主键"
+    text tenant_id "租户ID"
+    text session_id "所属会话"
+    text status "PENDING|APPROVED|REJECTED|CANCELLED"
+    text requested_by "操作者ID(防跨账号接管)"
+  }
+  agent_presets ||--o{ agent_preset_versions : "1:N 版本快照"
+  agent_preset_versions ||--o{ agent_sessions : "试跑绑定版本与修订号"
+  agent_sessions ||--o{ hitl_approvals : "1:N 审批记录"</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>核心数据流与状态不变量</h2>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>单草稿自动保存、乐观锁冲突防护与旧试跑审批自动失效链路</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+  accTitle: 单草稿静默自动保存与旧试跑失效时序
+  actor Admin as 平台管理员
+  participant UI as Tab1 编排表单
+  participant SVC as agent-preset.service
+  participant PG as PostgreSQL
+  participant RD as Redis
+
+  Admin-&gt;&gt;UI: 修改指令/路由/工具/护栏/HITL
+  UI-&gt;&gt;UI: 文本450ms防抖(避开IME) / 开关立即提交
+  UI-&gt;&gt;SVC: PATCH /versions/:ver (expectedRevision)
+  SVC-&gt;&gt;PG: SELECT agent_presets FOR UPDATE
+  alt status != DRAFT
+    SVC--&gt;&gt;UI: 409 LOCKED / IMMUTABLE
+  else config_revision != expectedRevision
+    SVC--&gt;&gt;UI: 409 CONFLICT (附服务端最新快照，保留本地编辑)
+  else 语义值无实质变化
+    SVC--&gt;&gt;UI: 200 (不递增 revision，不改 updated_at)
+  else 有实质变更
+    SVC-&gt;&gt;PG: UPDATE version (config_revision+1, updated_at=now)
+    SVC-&gt;&gt;PG: CANCEL 该版 PLATFORM_TENANT_ID 的 PENDING 审批
+    SVC-&gt;&gt;RD: INCR preset cache version
+    SVC--&gt;&gt;UI: 200 静默更新本地 revision
+  end</pre>
+            </details>
+          </figure>
+          <ul>
+            <li><strong>灰度与发布不变量</strong>：无正式版禁止开启灰度；已有其他灰度时必须先关闭原灰度（关闭即归档，无草稿时可选同步克隆）；发布或开启灰度前强制校验模型路由已启用且为 <code>CHAT</code> 类型（未绑定模型仅确认窗强警告）。</li>
+            <li><strong>4 步协同目标校验顺序</strong>：<code>1. 防自调</code> → <code>2. 父版本白名单</code> → <code>3. 目标员工 ACTIVE 且有正式版</code> → <code>4. 商业租户套餐权益（平台试跑跳过步骤 4）</code>。</li>
+            <li><strong>旧试跑会话保护</strong>：每次发消息与提交审批前比对 <code>session.presetConfigRevision === currentVersion.configRevision</code>，不等即返回 <code>409 AGENT_TEST_SESSION_STALE</code>，禁止续写或恢复旧审批。</li>
+          </ul>
+        </section>
+
+        <section id="sec-modules">
+          <h2><span data-icon="module" aria-hidden="true"></span>模块职责与关键契约</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>模块</th>
+                  <th>核心职责与接口变化</th>
+                  <th>关键不变量 / 安全约束</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>packages/shared</code></td>
+                  <td>11 项 <code>HarnessRunPolicyInputSchema</code>（<code>.strict()</code>）、8 类 <code>AGENT_BUILTIN_TOOL_CATALOG</code>、<code>resolveHitlActionOverride</code>、<code>hitl_approval</code> 严格 Schema 扩展命中来源字段</td>
+                  <td>通配符仅允许 <code>connector.&lt;id&gt;.*</code> 与 <code>connector.write.*</code>；硬红线工具不可降级；A2UI 新增字段可选向后兼容</td>
+                </tr>
+                <tr>
+                  <td><code>packages/db</code></td>
+                  <td><code>0028_agent_preset_closure.sql</code>；<code>agentPresetRepository</code> 行锁、单调版本号、草稿 PATCH/DELETE、<code>touchVersionLastTestedAtPlatform</code></td>
+                  <td><code>last_tested_at</code> 写回不触碰 <code>updated_at</code>；部分唯一索引保证单草稿</td>
+                </tr>
+                <tr>
+                  <td><code>packages/agent-runtime</code> &amp; <code>apps/agent-worker</code></td>
+                  <td><code>prepareRunContext</code> 接入 <code>memoryEnabled</code>/<code>keepRecentMessages</code>；<code>collaboration-call.ts</code> 透传白名单与覆写并清理过时强注入；<code>agent-handoff.service</code> 接入 <code>resolveHitlActionOverride</code>；<code>db-hitl-gate</code> 3 级通配与硬红线真源；<code>db-preset-resolver</code> 支持平台试跑 <code>DRAFT</code>/<code>DISABLED</code></td>
+                  <td>平台试跑 <code>pinnedVersion</code> 缺失不回退正式版；跳过商业余额/套餐预检与渐进授权降级</td>
+                </tr>
+                <tr>
+                  <td><code>apps/api</code></td>
+                  <td>收紧 Preset/Version 校验；新增草稿 <code>PATCH</code>/<code>DELETE</code>、只读 <code>chat-routing-profiles</code>、<code>hitl-action-catalog</code>、<code>agent-hitl.service</code> 平台试跑分支与 8 个 <code>test-*</code> 端点</td>
+                  <td>三域物理隔离；审批与写操作校验 <code>PLATFORM_TENANT_ID</code> + <code>createdBy === admin.userId</code>，跳过渐进授权写回</td>
+                </tr>
+                <tr>
+                  <td><code>packages/ui</code> &amp; <code>apps/web-admin</code></td>
+                  <td>新增 <code>TextLineDiff</code>（登记画廊）；扩展 <code>HitlApprovalCard</code> 展示命中来源；新增 <code>/agents/:agentCode</code> 3 Tab 工作台、居中档案弹窗与批量 HITL 弹窗</td>
+                  <td>零紫色、零原生表单控件、零裸 JSON、中文名为主展示、离线 a11y 审计 P0/P1 清零</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件与核心代码设计</h2>
+          <pre><code class="language-diff">! packages/shared/src/agent.ts                        # 11项 Harness 强 Schema、8类工具字典与 VersionDto
+! packages/shared/src/hitl-handoff.ts                 # HITL 通配键校验、3 级优先级解析与命中来源字典
+! packages/shared/src/a2ui-catalog.ts                 # hitl_approval .strict() Schema 扩展命中来源字段
+! packages/shared/src/errors.ts                       # 新增单草稿/冲突/路由/试跑过期错误码
++ packages/db/migrations/0028_agent_preset_closure.sql # 增量字段、部分唯一索引与全中文注释
+! packages/db/src/repositories/agent-preset.repo.ts   # 行锁、单调版本号、草稿改删、独立写回试跑时间
+! packages/agent-runtime/src/core/engine.ts           # allowedTools 协同门禁与 connector_load 联动
+! packages/agent-runtime/src/core/engine-prepare.ts   # memoryEnabled 与 keepRecentMessages 接线
+! packages/agent-runtime/src/core/collaboration-call.ts # 透传父员工、协同白名单与 HITL 覆写
+! packages/agent-runtime/src/core/tool-governance-registry.ts # 正式新增 isHardRedline 硬红线真源
+! packages/agent-runtime/src/adapters/db-preset-resolver.ts # 平台试跑解析 DRAFT/DISABLED
+! packages/agent-runtime/src/adapters/db-hitl-gate.ts # 3 级通配、硬红线防降级、平台试跑跳过渐进授权
+! packages/agent-runtime/src/adapters/agent-handoff.service.ts # 跳过平台积分预检 + 接入 HITL 覆写
+! apps/agent-worker/src/adapters/pg-delegation-handoff.adapter.ts # 4 步协同校验、跳过平台预检、清理过时强注入
+! apps/api/src/modules/agent/agent-preset.service.ts  # 乐观锁、语义相等短路径、路由就绪与灰度门禁
+! apps/api/src/modules/agent/agent-hitl.service.ts    # 内部 platformTestMode 无副作用审批分支
++ apps/api/src/modules/agent/admin-agent-test.service.ts # 平台试跑会话/消息/SSE/原位HITL服务
+! apps/api/src/modules/agent/admin-agent.routes.ts    # 注册草稿改删、chat-routing-profiles、HITL目录与试跑路由
++ packages/ui/src/text-line-diff.tsx                  # Prompt 行级 Diff 共享原语(登记画廊)
+! packages/ui/src/ai/hitl-approval-card.tsx           # 审批卡可选展示命中来源与规则键(兼容商家端)
++ apps/web-admin/src/pages/agents/detail/*            # /agents/:agentCode 3 Tab 独立工作台与自动保存
+- apps/web-admin/src/pages/agents/AgentVersionsDrawer.tsx # 废弃 720px 旧抽屉</code></pre>
+
+          <div data-tabs>
+            <div role="tablist" aria-label="核心拟议代码片段">
+              <button role="tab" aria-selected="true" id="tab-hitl" aria-controls="panel-hitl">3级 HITL 解析（拟议代码）</button>
+              <button role="tab" aria-selected="false" id="tab-collab" aria-controls="panel-collab">4步协同校验（拟议代码）</button>
+              <button role="tab" aria-selected="false" id="tab-draft" aria-controls="panel-draft">单草稿乐观锁（拟议代码）</button>
+            </div>
+            <div role="tabpanel" id="panel-hitl" aria-labelledby="tab-hitl">
+              <pre><code class="language-typescript">// 拟议代码：packages/shared/src/hitl-handoff.ts
+export function resolveHitlActionOverride(
+  actionType: string,
+  overrides: Readonly&lt;Record&lt;string, HitlLevel&gt;&gt; | undefined,
+  opts: { defaultLevel: HitlLevel; isExternalWrite?: boolean; isHardRedline?: boolean },
+): ResolvedHitlOverride {
+  let candidate: ResolvedHitlOverride | null = null;
+  if (overrides?.[actionType]) {
+    candidate = { level: overrides[actionType], matchSource: 'EXACT', matchedKey: actionType };
+  }
+  if (!candidate &amp;&amp; overrides) {
+    const m = /^connector\.([a-z0-9_-]+)\.([a-z0-9_.-]+)$/.exec(actionType);
+    if (m &amp;&amp; overrides[`connector.${m[1]}.*`]) {
+      candidate = { level: overrides[`connector.${m[1]}.*`], matchSource: 'CONNECTOR_WILDCARD', matchedKey: `connector.${m[1]}.*` };
+    }
+  }
+  if (!candidate &amp;&amp; overrides &amp;&amp; opts.isExternalWrite &amp;&amp; actionType.startsWith('connector.')) {
+    if (overrides['connector.write.*']) {
+      candidate = { level: overrides['connector.write.*'], matchSource: 'CATEGORY_WILDCARD', matchedKey: 'connector.write.*' };
+    }
+  }
+  if (!candidate) return { level: opts.defaultLevel, matchSource: 'TOOL_DEFAULT', matchedKey: null };
+  const rank = { L1_AUTO: 1, L2_INLINE_CONFIRM: 2, L3_STRONG_APPROVAL: 3 } as const;
+  if (opts.isHardRedline &amp;&amp; rank[candidate.level] &lt; rank[opts.defaultLevel]) {
+    return { level: opts.defaultLevel, matchSource: 'TOOL_DEFAULT', matchedKey: null };
+  }
+  return candidate;
+}</code></pre>
+            </div>
+            <div role="tabpanel" id="panel-collab" aria-labelledby="tab-collab" hidden>
+              <pre><code class="language-typescript">// 拟议代码：协同目标 4 步校验（delegate / handoff 共用）
+if (targetAgentCode === parentAgentCode) {
+  return { allowed: false, reason: '不允许协同调用数字员工自身' };
+}
+if (parentWhitelist !== null &amp;&amp; !parentWhitelist.includes(targetAgentCode)) {
+  return { allowed: false, reason: `目标数字员工 ${targetAgentCode} 不在当前版本的协同白名单内` };
+}
+if (!(await presetResolver.exists(ctx, targetAgentCode))) {
+  return { allowed: false, reason: `目标数字员工 ${targetAgentCode} 已停用或尚无已发布正式版` };
+}
+if (ctx.tenantId !== PLATFORM_TENANT_ID) {
+  const access = await checkCommercialAccess(ctx, targetAgentCode);
+  if (!access.allowed) return { allowed: false, reason: access.reason ?? '当前套餐无权调用该目标数字员工' };
+}
+return { allowed: true };</code></pre>
+            </div>
+            <div role="tabpanel" id="panel-draft" aria-labelledby="tab-draft" hidden>
+              <pre><code class="language-typescript">// 拟议代码：apps/api/src/modules/agent/agent-preset.service.ts
+const preset = await agentPresetRepository.lockPresetByCodePlatform(tx, agentCode);
+const row = await agentPresetRepository.findVersionPlatform(tx, agentCode, version);
+if (row.status === 'CANARY') throw AppError.of({ code: 'AGENT_PRESET_VERSION_LOCKED', httpStatus: 409, message: '灰度期间已锁定，不可修改' });
+if (row.status !== 'DRAFT') throw AppError.of({ code: 'AGENT_PRESET_VERSION_IMMUTABLE', httpStatus: 409, message: '正式版与历史版本不可修改' });
+if (row.configRevision !== input.expectedRevision) {
+  throw AppError.of({ code: 'AGENT_PRESET_VERSION_CONFLICT', httpStatus: 409, message: '该草稿已被其他管理员更新，请重新加载并核对差异', details: { latestVersion: toVersionDto(row) } });
+}
+if (isPresetVersionConfigEqual(row, input)) return { row, changed: false };
+const updated = await agentPresetRepository.updateDraftVersionPlatform(tx, { agentCode, version, patch: input, nextRevision: row.configRevision + 1 });
+await hitlApprovalRepository.cancelPendingByPresetVersion(tx, PLATFORM_TENANT_ID, agentCode, version, '草稿配置已修改，原审批已失效，请新建试跑会话重测');</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="sec-summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案以最小增量打通了 <code>@lingshu/shared</code> → <code>@lingshu/db</code> → <code>@lingshu/agent-runtime</code> / <code>agent-worker</code> → <code>apps/api</code> → <code>apps/web-admin</code> 全链路能力编排闭环。通过数据库部分唯一索引、主表行锁与 <code>config_revision</code> 乐观锁彻底消除多人并发覆盖与旧试跑误审批风险；通过物理独立的 <code>PLATFORM_TENANT_ID</code> 试跑入口复用真实执行与双轨 SSE，确保零影响商业租户的同时实现发布前 100% 真实行为验证。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

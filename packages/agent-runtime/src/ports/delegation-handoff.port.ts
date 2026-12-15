@@ -1,17 +1,20 @@
-import type {
-  A2UIV1Message,
-  AgentRunId,
-  AgentThreadId,
-  AgentTurnId,
-  DelegationMode,
-  EvidenceRefItem,
-  HandoffId,
-  HandoffStatus,
-  HandoffType,
-  HitlApprovalId,
-  SessionId,
-  TenantContext,
+import {
+  PLATFORM_TENANT_ID,
+  type A2UIV1Message,
+  type AgentRunId,
+  type AgentThreadId,
+  type AgentTurnId,
+  type DelegationMode,
+  type EvidenceRefItem,
+  type HandoffId,
+  type HandoffStatus,
+  type HandoffType,
+  type HitlApprovalId,
+  type HitlLevel,
+  type SessionId,
+  type TenantContext,
 } from '@lingshu/shared';
+import type { PresetResolverPort } from './extension-ports.js';
 
 export interface DelegateSubtaskRequest {
   readonly toAgentCode: string;
@@ -56,6 +59,8 @@ export interface DelegationDispatchPort {
       readonly toolCallId: string;
       readonly parentFencingToken: number;
       readonly parentDepth: number;
+      readonly parentAgentCode?: string;
+      readonly delegateTargetCodes?: readonly string[] | null;
       readonly parentAllowedTools: readonly string[];
       readonly remainingParentCredits: number;
       readonly mode: DelegationMode;
@@ -103,6 +108,8 @@ export interface InitiateHandoffToolInput {
   readonly expectedDeliverable: string;
   readonly refs?: Record<string, unknown>;
   readonly idempotencyKey: string;
+  readonly handoffTargetCodes?: readonly string[] | null;
+  readonly hitlActionOverrides?: Readonly<Record<string, HitlLevel>>;
 }
 
 export interface InitiateHandoffToolResult {
@@ -165,4 +172,51 @@ export function intersectTools(
 
   const [first, ...rest] = sets;
   return [...first!].filter((tool) => rest.every((s) => s.has(tool)));
+}
+
+/**
+ * 协同目标 4 步统一校验函数（BR-04：delegate 与 handoff 共用同一顺序）：
+ * 1. 防自调
+ * 2. 父版本白名单（null 不限，非空数组严格白名单）
+ * 3. 目标员工启用且存在已发布正式版
+ * 4. 商业租户套餐权益校验（平台试跑 PLATFORM_TENANT_ID 跳过）
+ */
+export async function validateCollaborationTarget(input: {
+  readonly ctx: TenantContext;
+  readonly parentAgentCode: string;
+  readonly parentWhitelist: readonly string[] | null | undefined;
+  readonly targetAgentCode: string;
+  readonly presetResolver?: PresetResolverPort;
+  readonly checkCommercialAccess?: (
+    ctx: TenantContext,
+    code: string,
+  ) => Promise<{ readonly allowed: boolean; readonly reason?: string }>;
+}): Promise<{ readonly allowed: true } | { readonly allowed: false; readonly reason: string }> {
+  if (input.targetAgentCode === input.parentAgentCode) {
+    return { allowed: false, reason: '不允许协同调用数字员工自身' };
+  }
+  if (input.parentWhitelist !== null && input.parentWhitelist !== undefined) {
+    if (!input.parentWhitelist.includes(input.targetAgentCode)) {
+      return {
+        allowed: false,
+        reason: `目标数字员工 ${input.targetAgentCode} 不在当前版本的协同白名单内`,
+      };
+    }
+  }
+  if (input.presetResolver?.exists) {
+    const exists = await input.presetResolver.exists(input.ctx, input.targetAgentCode);
+    if (!exists) {
+      return {
+        allowed: false,
+        reason: `目标数字员工 ${input.targetAgentCode} 已停用或尚无已发布正式版`,
+      };
+    }
+  }
+  if (input.ctx.tenantId !== PLATFORM_TENANT_ID && input.checkCommercialAccess) {
+    const access = await input.checkCommercialAccess(input.ctx, input.targetAgentCode);
+    if (!access.allowed) {
+      return { allowed: false, reason: access.reason ?? '当前套餐无权调用该目标数字员工' };
+    }
+  }
+  return { allowed: true };
 }

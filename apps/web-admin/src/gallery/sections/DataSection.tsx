@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  Accordion, BillingHero, BillingMoneyStrip, Breadcrumb, Button, ChartDistributionBar, ChartTrend, ComplianceGuide, CreditBucketMixRing, CreditBucketRatioBar, DataTable, DesktopDeviceList, DesktopFirstConnectWalk, DesktopFleetHero, DesktopPairCode, DirectoryBlank, DirectoryCell, DirectoryCount, DirectoryIdentity, DirectoryNotice, DirectoryRow, DirectorySheet, DirectoryToolbar, FaceStage, KeyValueList, MasterDetailLayout, OpsEntityCell, OpsKvRow, OpsStateDot, OpsStatsStrip, OrderBillHeader, OrderIdentityMark, OrderKvRow, OrderListTopline, OrderRecordList, OrderStatusDot, Pagination, QaImportPreview, ReachTimeTrack, RecordLines, ScrollArea, SettingsPageTitle, SplitCompareLayout, StatCard, StatusMark, Tabs, Tag, Topbar, Text, VerifyEnds, VerifyHero, VerifyRail, VerifyRecord, VerifyTip, VersionDiffTable,
+  Accordion, BillingHero, BillingMoneyStrip, Breadcrumb, Button, ChartDistributionBar, ChartTrend, ComplianceGuide, CreditBucketMixRing, CreditBucketRatioBar, DataTable, DesktopDeviceList, DesktopFirstConnectWalk, DesktopFleetHero, DesktopPairCode, DirectoryBlank, DirectoryCell, DirectoryCount, DirectoryIdentity, DirectoryNotice, DirectoryRow, DirectorySheet, DirectoryToolbar, FaceStage, KeyValueList, MasterDetailLayout, OpsEntityCell, OpsKvRow, OpsStateDot, OpsStatsStrip, OrderBillHeader, OrderIdentityMark, OrderKvRow, OrderListTopline, OrderRecordList, OrderStatusDot, Pagination, QaImportPreview, ReachTimeTrack, RecordLines, ScrollArea, SettingsPageTitle, SplitCompareLayout, StatCard, StatusMark, Tabs, Tag, TextLineDiff, Topbar, Text, VerifyEnds, VerifyHero, VerifyRail, VerifyRecord, VerifyTip, VersionDiffTable,
   type DataTableColumn, type SortState,
 } from '@lingshu/ui';
 import { ShieldCheck, Store, Users, Wallet } from 'lucide-react';
@@ -108,6 +108,14 @@ export function DataSection() {
             { key: 'quota', label: '月度算力配额', before: '50,000 积分', after: '55,000 积分', changed: true, mono: true },
             { key: 'overage', label: '超额倍率', before: '1.0x', after: '1.0x', changed: false, mono: true },
           ]}
+        />
+      </Specimen>
+      <Specimen label="提示词行级文本差异（TextLineDiff）" className="grid gap-4">
+        <TextLineDiff
+          beforeLabel="v1（线上正式版）"
+          afterLabel="v2（草稿）"
+          beforeText={'你是灵枢数字员工。\n回答需遵守广告法。'}
+          afterText={'你是灵枢数字员工。\n回答需遵守广告法与平台规则。\n不确定时先检索知识库。'}
         />
       </Specimen>
       <Specimen label="管理端运营表实体与状态点（OpsEntityCell / OpsStateDot）" className="grid gap-3">

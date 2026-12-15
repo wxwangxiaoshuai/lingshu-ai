@@ -98,6 +98,7 @@ export const AGENT_HARNESS_CEILINGS = {
   repeatToolCallThreshold: { default: 3, min: 2, max: 5 },
   toolTimeoutMs: { default: 10_000, min: 1_000, max: 60_000 },
   debounceMs: { default: 0, min: 0, max: 10_000 },
+  keepRecentMessages: { default: 6, min: 2, max: 30 },
 } as const;
 
 export interface HarnessRunPolicyInput {
@@ -106,6 +107,8 @@ export interface HarnessRunPolicyInput {
   readonly maxRunDurationMs?: number;
   readonly consecutiveToolFailureLimit?: number;
   readonly repeatToolCallThreshold?: number;
+  readonly memoryEnabled?: boolean;
+  readonly keepRecentMessages?: number;
   readonly sessionQueuePolicy?: SessionQueuePolicy;
   readonly debounceMs?: number;
   readonly outputComplianceMode?: AgentOutputComplianceMode;
@@ -118,6 +121,8 @@ export interface ResolvedHarnessRunPolicy {
   readonly maxRunDurationMs: number;
   readonly consecutiveToolFailureLimit: number;
   readonly repeatToolCallThreshold: number;
+  readonly memoryEnabled: boolean;
+  readonly keepRecentMessages: number;
   readonly sessionQueuePolicy: SessionQueuePolicy;
   readonly debounceMs: number;
   readonly outputComplianceMode: AgentOutputComplianceMode;
@@ -143,12 +148,17 @@ export function resolveHarnessRunPolicy(input: HarnessRunPolicyInput = {}): Reso
       input.repeatToolCallThreshold,
       AGENT_HARNESS_CEILINGS.repeatToolCallThreshold,
     ),
+    memoryEnabled: input.memoryEnabled ?? true,
+    keepRecentMessages: clampInt(input.keepRecentMessages, AGENT_HARNESS_CEILINGS.keepRecentMessages),
     sessionQueuePolicy: input.sessionQueuePolicy ?? 'QUEUE_COALESCE',
     debounceMs: clampInt(input.debounceMs, AGENT_HARNESS_CEILINGS.debounceMs),
     outputComplianceMode: input.outputComplianceMode ?? 'POST_AUDIT_ANNOTATE',
     thinkingMode: input.thinkingMode ?? 'AUTO',
   };
 }
+
+/** 默认 11 项 Harness 运行策略常量 */
+export const DEFAULT_HARNESS_RUN_POLICY: ResolvedHarnessRunPolicy = resolveHarnessRunPolicy({});
 
 /** 钳制单个工具的超时时间（默认 10s，硬天花板 60s） */
 export function clampAgentToolTimeoutMs(timeoutMs?: number): number {
@@ -307,3 +317,6 @@ export interface AgentSessionDetailDto extends AgentSessionDto, Pick<import('./a
 
 /** 商家端发送消息回执 DTO（由 agent-durable.ts 定义并统一导出） */
 export type { SendMessageReceiptDto } from './agent-durable.js';
+
+/** 数字员工 Preset、11 项 Harness 策略强校验与 8 类内置工具字典 */
+export * from './agent-preset.js';

@@ -473,7 +473,7 @@ describe('L5 Multi-Agent core primitives (T3)', () => {
             presetVersion: 1,
             displayName: 'AI 经营总管家',
             prompt: '你是总管家',
-            allowedTools: [],
+            allowedTools: ['delegate_to_agent', 'handoff_to_agent'],
           };
         },
       },
@@ -564,7 +564,7 @@ describe('L5 Multi-Agent core primitives (T3)', () => {
             presetVersion: 1,
             displayName: '内容创作官',
             prompt: '你是内容创作官',
-            allowedTools: [],
+            allowedTools: ['delegate_to_agent', 'handoff_to_agent'],
           };
         },
       },

@@ -6,6 +6,7 @@ import {
   type HitlApprovalResolvedState,
   type HitlEditableField,
   type HitlLevel,
+  type HitlOverrideMatchSource,
   type HitlProgressiveTrustSignal,
   type ManualReconcileCardProps as SharedManualReconcileCardProps,
 } from '@lingshu/shared';
@@ -191,6 +192,8 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
           allowAutoApproveOverride={Boolean(p.allowAutoApproveOverride)}
           desktopOffline={Boolean(p.desktopOffline)}
           resolvedState={(p.resolvedState as HitlApprovalResolvedState | undefined) ?? null}
+          hitlMatchSource={p.hitlMatchSource as HitlOverrideMatchSource | undefined}
+          hitlMatchedKey={typeof p.hitlMatchedKey === 'string' ? p.hitlMatchedKey : null}
           canDecide={canDecide}
           cannotDecideReason={typeof p.cannotDecideReason === 'string' ? p.cannotDecideReason : undefined}
           readonlyMode={readonlyMode}

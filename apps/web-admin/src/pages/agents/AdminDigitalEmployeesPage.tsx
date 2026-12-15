@@ -1,4 +1,9 @@
-import type { AgentPresetListItem, AgentPresetStatus, CatalogSkuEntity } from '@lingshu/shared';
+import type {
+  AgentPresetListItem,
+  AgentPresetStatus,
+  CatalogSkuEntity,
+  ChatRoutingProfileSummaryDto,
+} from '@lingshu/shared';
 import {
   AgentAvatar,
   AlertDialog,
@@ -17,17 +22,13 @@ import {
   type DataTableColumn,
 } from '@lingshu/ui';
 import { Search } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router';
 import { adminBillingApi } from '../../api/billing-api';
-import { adminCapabilityApi, type AdminSkillDto } from '../../api/capability-api';
-import { adminModelGatewayApi } from '../../api/model-gateway-api';
+import { adminCapabilityApi } from '../../api/capability-api';
 import { useAdminSession } from '../../session/admin-session';
-import {
-  AGENT_CATEGORY_LABELS,
-  AGENT_CATEGORY_OPTIONS,
-  AgentPresetFormDrawer,
-} from './AgentPresetFormDrawer';
-import { AgentVersionsDrawer } from './AgentVersionsDrawer';
+import { AGENT_CATEGORY_LABELS, AGENT_CATEGORY_OPTIONS } from './detail/agent-category';
+import { AgentProfileModal } from './detail/AgentProfileModal';
 
 function resolveBoundPlanNames(agentCode: string, planSkus: readonly CatalogSkuEntity[]): string[] {
   const names: string[] = [];
@@ -46,13 +47,13 @@ function resolveBoundPlanNames(agentCode: string, planSkus: readonly CatalogSkuE
 
 /** 管理端独立「数字员工」一级模块（完整生命周期：形象/档案/版本/能力编排/发布/灰度/套餐联动） */
 export function AdminDigitalEmployeesPage() {
+  const navigate = useNavigate();
   const { permissions } = useAdminSession();
   const canManage = permissions.includes('admin.agent.manage');
 
   const [presets, setPresets] = useState<readonly AgentPresetListItem[]>([]);
   const [total, setTotal] = useState(0);
-  const [skills, setSkills] = useState<readonly AdminSkillDto[]>([]);
-  const [profileKeys, setProfileKeys] = useState<readonly string[]>([]);
+  const [chatProfiles, setChatProfiles] = useState<readonly ChatRoutingProfileSummaryDto[]>([]);
   const [planSkus, setPlanSkus] = useState<readonly CatalogSkuEntity[]>([]);
 
   const [loading, setLoading] = useState(true);
@@ -66,7 +67,6 @@ export function AdminDigitalEmployeesPage() {
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingPreset, setEditingPreset] = useState<AgentPresetListItem | null>(null);
-  const [versionsCode, setVersionsCode] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AgentPresetListItem | null>(null);
 
   const loadAll = useCallback(async () => {
@@ -94,25 +94,16 @@ export function AdminDigitalEmployeesPage() {
   }, [loadAll]);
 
   useEffect(() => {
-    // 技能目录、路由策略与套餐权益为增强联动信息，无对应权限时静默降级不阻断主流程
+    // 路由摘要与套餐权益为增强联动信息，无对应权限时静默降级不阻断主流程
     void adminCapabilityApi
-      .listSkills({ page: 1, pageSize: 100 })
-      .then((res) => setSkills(res.items))
-      .catch(() => setSkills([]));
-    void adminModelGatewayApi
-      .listProfiles()
-      .then((list) => setProfileKeys(list.map((p) => p.profileKey)))
-      .catch(() => setProfileKeys([]));
+      .listChatRoutingProfiles()
+      .then((res) => setChatProfiles(res.items))
+      .catch(() => setChatProfiles([]));
     void adminBillingApi
       .listSkus({ skuType: 'PLAN', status: 'ACTIVE', page: 1, pageSize: 50 })
       .then((res) => setPlanSkus(res.items))
       .catch(() => setPlanSkus([]));
   }, []);
-
-  const liveVersionsPreset = useMemo(
-    () => (versionsCode ? (presets.find((p) => p.agentCode === versionsCode) ?? null) : null),
-    [presets, versionsCode],
-  );
 
   const handleToggleStatus = async (item: AgentPresetListItem, active: boolean) => {
     try {
@@ -236,9 +227,9 @@ export function AdminDigitalEmployeesPage() {
             type="button"
             variant="text"
             size="sm"
-            onClick={() => setVersionsCode(item.agentCode)}
+            onClick={() => navigate(`/agents/${encodeURIComponent(item.agentCode)}`)}
           >
-            版本与发布
+            能力编排
           </Button>
           {canManage ? (
             <>
@@ -415,28 +406,20 @@ export function AdminDigitalEmployeesPage() {
         )}
       </div>
 
-      <AgentPresetFormDrawer
+      <AgentProfileModal
         open={formOpen}
-        onOpenChange={setFormOpen}
-        editingPreset={editingPreset}
-        skills={skills}
-        profileKeys={profileKeys}
-        onSaved={() => void loadAll()}
-      />
-
-      <AgentVersionsDrawer
-        preset={liveVersionsPreset}
-        open={Boolean(liveVersionsPreset)}
-        onOpenChange={(open) => {
-          if (!open) setVersionsCode(null);
+        mode={editingPreset ? 'edit' : 'create'}
+        preset={editingPreset}
+        chatProfiles={chatProfiles}
+        onClose={() => setFormOpen(false)}
+        onSaved={(code, created) => {
+          setFormOpen(false);
+          if (created) {
+            navigate(`/agents/${encodeURIComponent(code)}`);
+          } else {
+            void loadAll();
+          }
         }}
-        canManage={canManage}
-        skills={skills}
-        profileKeys={profileKeys}
-        boundPlanNames={
-          liveVersionsPreset ? resolveBoundPlanNames(liveVersionsPreset.agentCode, planSkus) : []
-        }
-        onChanged={() => void loadAll()}
       />
 
       <AlertDialog

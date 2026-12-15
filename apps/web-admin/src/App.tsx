@@ -17,6 +17,7 @@ import { AdminAgentObservabilityPage } from './pages/agent-observability/AdminAg
 import { AdminConnectorsPage } from './pages/connectors/AdminConnectorsPage';
 import { AdminOAuthCallbackPage } from './pages/connectors/AdminOAuthCallbackPage';
 import { AdminDigitalEmployeesPage } from './pages/agents/AdminDigitalEmployeesPage';
+import { AdminAgentDetailPage } from './pages/agents/detail/AdminAgentDetailPage';
 import { AdminForbiddenPage, AdminNotFoundPage, AdminRouteGuard } from './router/route-guard';
 import { ADMIN_ALL_ROUTES } from './router/routes';
 
@@ -135,6 +136,15 @@ export function App() {
             element={
               <AdminRouteGuard requiredPermissions={['admin.agent.read']}>
                 <AdminDigitalEmployeesPage />
+              </AdminRouteGuard>
+            }
+          />
+
+          <Route
+            path="/agents/:agentCode"
+            element={
+              <AdminRouteGuard requiredPermissions={['admin.agent.read']}>
+                <AdminAgentDetailPage />
               </AdminRouteGuard>
             }
           />

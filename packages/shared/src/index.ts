@@ -19,6 +19,7 @@ export * from './a2ui-catalog.js';
 export * from './a2ui-actions.js';
 export * from './a2ui-stream-parser.js';
 export * from './hitl-handoff.js';
+export * from './hitl-override.js';
 export * from './model-runtime.js';
 export * from './model-policy-contract.js';
 export * from './multimodal-capabilities.js';

@@ -2,6 +2,7 @@ import { optionalAssetIcon } from '@lingshu/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
+  AgentBuiltinToolCodeSchema,
   AgentCircuitBreakerTargetSchema,
   AgentPresetStatusSchema,
   AgentRunIdSchema,
@@ -13,15 +14,19 @@ import {
   ApiResult,
   AppError,
   ForkEvidenceModeSchema,
-  HitlLevelSchema,
+  HarnessRunPolicyInputSchema,
+  HitlActionOverrideMapSchema,
   SessionIdSchema,
   StoreIdSchema,
   TenantIdSchema,
 } from '@lingshu/shared';
 import type { AuthGuards } from '../../plugins/auth-guard.js';
+import type { AdminAgentTestService } from './admin-agent-test.service.js';
+import { registerAdminAgentTestRoutes } from './admin-agent-test.routes.js';
 import type { AgentOpsService } from './agent-ops.service.js';
 import type { AgentPresetService } from './agent-preset.service.js';
 import type { AgentSkillService } from './agent-skill.service.js';
+import type { AgentSseStreamHub } from './agent-sse-hub.js';
 
 function parseOrThrow<TOut, TDef extends z.ZodTypeDef, TIn>(
   schema: z.ZodType<TOut, TDef, TIn>,
@@ -47,10 +52,13 @@ const CreatePresetBodySchema = z.object({
   category: z.string().trim().min(1).max(32).optional(),
   systemPrompt: z.string().trim().min(1).max(20_000),
   modelProfileKey: z.string().trim().min(1).max(64).optional(),
-  allowedTools: z.array(z.string().trim().min(1).max(64)).max(50).optional(),
+  allowedTools: z.array(AgentBuiltinToolCodeSchema).max(50).optional(),
+  allowExternalConnectors: z.boolean().optional(),
+  delegateTargetCodes: z.array(AiAgentCodeSchema).max(100).nullable().optional(),
+  handoffTargetCodes: z.array(AiAgentCodeSchema).max(100).nullable().optional(),
   boundSkillCodes: z.array(z.string().trim().min(1).max(64)).max(50).nullable().optional(),
-  harnessPolicy: z.record(z.unknown()).optional(),
-  hitlActionOverrides: z.record(HitlLevelSchema).optional(),
+  harnessPolicy: HarnessRunPolicyInputSchema.optional(),
+  hitlActionOverrides: HitlActionOverrideMapSchema.optional(),
 });
 
 const UpdatePresetBodySchema = z.object({
@@ -64,17 +72,43 @@ const UpdatePresetBodySchema = z.object({
 const CreatePresetVersionBodySchema = z.object({
   systemPrompt: z.string().trim().min(1).max(20_000),
   modelProfileKey: z.string().trim().min(1).max(64).optional(),
-  allowedTools: z.array(z.string().trim().min(1).max(64)).max(50),
+  allowedTools: z.array(AgentBuiltinToolCodeSchema).max(50),
+  allowExternalConnectors: z.boolean().optional(),
+  delegateTargetCodes: z.array(AiAgentCodeSchema).max(100).nullable().optional(),
+  handoffTargetCodes: z.array(AiAgentCodeSchema).max(100).nullable().optional(),
   boundSkillCodes: z.array(z.string().trim().min(1).max(64)).max(50).nullable().optional(),
-  harnessPolicy: z.record(z.unknown()).optional(),
-  hitlActionOverrides: z.record(HitlLevelSchema).optional(),
+  harnessPolicy: HarnessRunPolicyInputSchema.optional(),
+  hitlActionOverrides: HitlActionOverrideMapSchema.optional(),
   changeNote: z.string().trim().max(300).optional(),
+  createIdempotencyKey: z.string().trim().min(4).max(128).optional(),
+  cloneFromVersion: z.number().int().positive().optional(),
+});
+
+const UpdateDraftVersionBodySchema = z.object({
+  expectedRevision: z.number().int().positive(),
+  systemPrompt: z.string().trim().min(1).max(20_000).optional(),
+  modelProfileKey: z.string().trim().min(1).max(64).optional(),
+  allowedTools: z.array(AgentBuiltinToolCodeSchema).max(50).optional(),
+  allowExternalConnectors: z.boolean().optional(),
+  delegateTargetCodes: z.array(AiAgentCodeSchema).max(100).nullable().optional(),
+  handoffTargetCodes: z.array(AiAgentCodeSchema).max(100).nullable().optional(),
+  boundSkillCodes: z.array(z.string().trim().min(1).max(64)).max(50).nullable().optional(),
+  harnessPolicy: HarnessRunPolicyInputSchema.optional(),
+  hitlActionOverrides: HitlActionOverrideMapSchema.optional(),
+  changeNote: z.string().trim().max(300).optional(),
+});
+
+const PublishVersionBodySchema = z.object({
+  expectedRevision: z.number().int().positive().optional(),
+  expectedPublishedVersion: z.number().int().positive().nullable().optional(),
 });
 
 const CanaryBodySchema = z.object({
   canaryPercent: z.number().int().min(0).max(100),
   canaryTenantIds: z.array(TenantIdSchema).max(200).optional(),
   disable: z.boolean().optional(),
+  cloneToDraft: z.boolean().optional(),
+  expectedRevision: z.number().int().positive().optional(),
 });
 
 const CreatePlatformSkillBodySchema = z.object({
@@ -176,10 +210,22 @@ export function registerAdminAgentRoutes(
     readonly presetService: AgentPresetService;
     readonly skillService: AgentSkillService;
     readonly opsService: AgentOpsService;
+    readonly testService?: AdminAgentTestService;
+    readonly sseHub?: AgentSseStreamHub;
   },
 ): void {
   const readAuth = deps.guards.requireAdminAuth({ permission: 'admin.agent.read' });
   const manageAuth = deps.guards.requireAdminAuth({ permission: 'admin.agent.manage' });
+
+  app.get('/agent/chat-routing-profiles', { preHandler: [readAuth] }, async (req, reply) => {
+    const data = await deps.presetService.listChatRoutingProfiles();
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.get('/agent/hitl-action-catalog', { preHandler: [readAuth] }, async (req, reply) => {
+    const data = await deps.presetService.getHitlActionCatalog();
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
 
   app.get('/agent/presets', { preHandler: [readAuth] }, async (req, reply) => {
     const q = parseOrThrow(
@@ -193,6 +239,12 @@ export function registerAdminAgentRoutes(
       req.query ?? {},
     );
     const data = await deps.presetService.listPresetsAdmin(q);
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.get('/agent/presets/:agentCode', { preHandler: [readAuth] }, async (req, reply) => {
+    const { agentCode } = parseOrThrow(z.object({ agentCode: AiAgentCodeSchema }), req.params);
+    const data = await deps.presetService.getPresetDetail(agentCode);
     return reply.code(200).send(ApiResult.ok(data, req.traceId));
   });
 
@@ -228,12 +280,41 @@ export function registerAdminAgentRoutes(
     return reply.code(201).send(ApiResult.ok(data, req.traceId));
   });
 
+  app.patch('/agent/presets/:agentCode/versions/:version', { preHandler: [manageAuth] }, async (req, reply) => {
+    const { agentCode, version } = parseOrThrow(
+      z.object({ agentCode: AiAgentCodeSchema, version: z.coerce.number().int().positive() }),
+      req.params,
+    );
+    const body = parseOrThrow(UpdateDraftVersionBodySchema, req.body ?? {});
+    const data = await deps.presetService.updateDraftVersion(req.tenantContext!, agentCode, version, body);
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.delete('/agent/presets/:agentCode/versions/:version', { preHandler: [manageAuth] }, async (req, reply) => {
+    const { agentCode, version } = parseOrThrow(
+      z.object({ agentCode: AiAgentCodeSchema, version: z.coerce.number().int().positive() }),
+      req.params,
+    );
+    const q = parseOrThrow(
+      z.object({ expectedRevision: z.coerce.number().int().positive().optional() }),
+      req.query ?? {},
+    );
+    const data = await deps.presetService.deleteDraftVersion(
+      req.tenantContext!,
+      agentCode,
+      version,
+      q.expectedRevision,
+    );
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
   app.post('/agent/presets/:agentCode/versions/:version/publish', { preHandler: [manageAuth] }, async (req, reply) => {
     const { agentCode, version } = parseOrThrow(
       z.object({ agentCode: AiAgentCodeSchema, version: z.coerce.number().int().positive() }),
       req.params,
     );
-    const data = await deps.presetService.publishVersion(req.tenantContext!, agentCode, version);
+    const body = parseOrThrow(PublishVersionBodySchema, req.body ?? {});
+    const data = await deps.presetService.publishVersion(req.tenantContext!, agentCode, version, body);
     return reply.code(200).send(ApiResult.ok(data, req.traceId));
   });
 
@@ -247,9 +328,20 @@ export function registerAdminAgentRoutes(
       version: body.disable ? null : version,
       canaryPercent: body.canaryPercent,
       canaryTenantIds: body.canaryTenantIds,
+      disable: body.disable,
+      cloneToDraft: body.cloneToDraft,
+      expectedRevision: body.expectedRevision,
     });
     return reply.code(200).send(ApiResult.ok(data, req.traceId));
   });
+
+  if (deps.testService) {
+    registerAdminAgentTestRoutes(app, {
+      guards: deps.guards,
+      testService: deps.testService,
+      sseHub: deps.sseHub,
+    });
+  }
 
   app.get('/agent/skills', { preHandler: [readAuth] }, async (req, reply) => {
     const q = parseOrThrow(

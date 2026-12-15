@@ -12,9 +12,12 @@ import {
   HITL_DEFAULT_TTL_MS,
   HITL_PROGRESSIVE_TRUST_THRESHOLD,
   IdFactory,
+  PLATFORM_TENANT_ID,
+  resolveHitlActionOverride,
   type A2UIV1Message,
   type HitlEditableField,
   type HitlLevel,
+  type HitlOverrideMatchSource,
   type HitlProgressiveTrustSignal,
   type PermissionCode,
   type PlanCode,
@@ -22,7 +25,21 @@ import {
 } from '@lingshu/shared';
 import type { TempHireGatePort } from '../core/hitl-types.js';
 import type { AgentToolGovernanceRegistry, AgentToolGovernanceSpec } from '../core/tool-governance-registry.js';
-import type { HitlGatePort } from '../ports/extension-ports.js';
+import type { DynamicToolGovernanceSnapshot, HitlGatePort } from '../ports/extension-ports.js';
+
+/** 判定工具是否属于系统硬红线门禁（BR-06：禁止通过 hitlActionOverrides 降级） */
+function isToolHardRedline(
+  dynGov: DynamicToolGovernanceSnapshot | undefined,
+  staticSpec: AgentToolGovernanceSpec | undefined,
+): boolean {
+  if (dynGov) {
+    return (
+      dynGov.isHardRedline === true ||
+      (dynGov.hitlLevel === 'L3_STRONG_APPROVAL' && dynGov.allowAutoApproveOverride === false)
+    );
+  }
+  return staticSpec?.isHardRedline === true || staticSpec?.hitlLevel === 'L3_STRONG_APPROVAL';
+}
 
 /** 构造服务端强事务卡 hitl_approval（A2UI v1.0 lingshu.business） */
 export function buildHitlApprovalA2uiCard(input: {
@@ -34,6 +51,8 @@ export function buildHitlApprovalA2uiCard(input: {
   readonly editableFields?: readonly HitlEditableField[];
   readonly progressiveTrust?: HitlProgressiveTrustSignal;
   readonly allowAutoApproveOverride?: boolean;
+  readonly hitlMatchSource?: HitlOverrideMatchSource;
+  readonly hitlMatchedKey?: string | null;
 }): A2UIV1Message {
   const surfaceId = IdFactory.surface();
   return {
@@ -59,6 +78,8 @@ export function buildHitlApprovalA2uiCard(input: {
             ...(input.allowAutoApproveOverride !== undefined
               ? { allowAutoApproveOverride: input.allowAutoApproveOverride }
               : {}),
+            ...(input.hitlMatchSource ? { hitlMatchSource: input.hitlMatchSource } : {}),
+            ...(input.hitlMatchedKey !== undefined ? { hitlMatchedKey: input.hitlMatchedKey } : {}),
           },
         },
       ],
@@ -125,9 +146,13 @@ export function createDbHitlGateAdapter(deps: {
       const actionType = dynGov
         ? `connector.${dynGov.connectorId}.${dynGov.rawToolName}`
         : (staticSpec!.actionType ?? `tool.${staticSpec!.name}`);
-      const overrideLevel = input.hitlActionOverrides?.[actionType];
-      const effectiveLevel: HitlLevel =
-        overrideLevel ?? dynGov?.hitlLevel ?? staticSpec?.hitlLevel ?? 'L1_AUTO';
+      const defaultLevel: HitlLevel = dynGov?.hitlLevel ?? staticSpec?.hitlLevel ?? 'L1_AUTO';
+      const resolved = resolveHitlActionOverride(actionType, input.hitlActionOverrides, {
+        defaultLevel,
+        isExternalWrite: dynGov?.isWriteExternal ?? staticSpec?.isWriteExternal ?? false,
+        isHardRedline: isToolHardRedline(dynGov, staticSpec),
+      });
+      const effectiveLevel = resolved.level;
       if (effectiveLevel === 'L1_AUTO') {
         return { decision: 'ALLOW' };
       }
@@ -143,16 +168,21 @@ export function createDbHitlGateAdapter(deps: {
           ? await deps.estimateMeterPoints(meterKey).catch(() => undefined)
           : undefined;
 
+      const isPlatformTest = input.ctx.tenantId === PLATFORM_TENANT_ID;
+
       return withTenantTransaction(deps.db, input.ctx.tenantId, async (tx) => {
-        const trustRow = await tenantAgentMemoryRepository.findProgressiveTrust(tx, input.ctx.tenantId, {
-          storeId: input.ctx.storeId ?? null,
-          agentCode: input.agentCode,
-          actionType,
-        });
+        // 平台试跑不读取 progressiveTrust、不做 L2 自动降级，100% 忠实反映当前版本配置（P0-1）
+        const trustRow = isPlatformTest
+          ? null
+          : await tenantAgentMemoryRepository.findProgressiveTrust(tx, input.ctx.tenantId, {
+              storeId: input.ctx.storeId ?? null,
+              agentCode: input.agentCode,
+              actionType,
+            });
         const trustState = trustRow?.trustState ?? null;
 
         // BR-04：仅 L2 允许门店级显式确认后的渐进授权降级为 L1，L3 永久禁止降级
-        if (effectiveLevel === 'L2_INLINE_CONFIRM' && trustState?.upgradedToAuto) {
+        if (!isPlatformTest && effectiveLevel === 'L2_INLINE_CONFIRM' && trustState?.upgradedToAuto) {
           return { decision: 'ALLOW' as const };
         }
 
@@ -164,7 +194,7 @@ export function createDbHitlGateAdapter(deps: {
           dynGov?.requiredPermission ?? staticSpec?.requiredPermission ?? 'workspace.chat';
         const expiresAt = new Date(Date.now() + HITL_DEFAULT_TTL_MS);
 
-        const mergedCheckpointRef: Record<string, unknown> | null = input.checkpointRef
+        const baseCheckpointRef: Record<string, unknown> = input.checkpointRef
           ? { ...input.checkpointRef }
           : dynGov
             ? {
@@ -173,9 +203,14 @@ export function createDbHitlGateAdapter(deps: {
                 ownerScope: dynGov.ownerScope,
                 authScope: dynGov.authScope,
                 rawJsonSchema: dynGov.rawJsonSchema,
-                allowAutoApproveOverride: dynGov.allowAutoApproveOverride,
+                allowAutoApproveOverride: isPlatformTest ? false : dynGov.allowAutoApproveOverride,
               }
-            : null;
+            : {};
+        const mergedCheckpointRef: Record<string, unknown> = {
+          ...baseCheckpointRef,
+          hitlMatchSource: resolved.matchSource,
+          hitlMatchedKey: resolved.matchedKey,
+        };
 
         await hitlApprovalRepository.replacePendingAndCreate(tx, input.ctx.tenantId, {
           id: approvalId,
@@ -199,7 +234,7 @@ export function createDbHitlGateAdapter(deps: {
 
         const consecutive = trustState?.consecutiveApprovedCount ?? 0;
         const progressiveTrust: HitlProgressiveTrustSignal | undefined =
-          effectiveLevel === 'L2_INLINE_CONFIRM' && consecutive > 0
+          !isPlatformTest && effectiveLevel === 'L2_INLINE_CONFIRM' && consecutive > 0
             ? {
                 consecutiveApprovedCount: consecutive,
                 eligibleForUpgradeToAuto: consecutive >= HITL_PROGRESSIVE_TRUST_THRESHOLD,
@@ -214,8 +249,13 @@ export function createDbHitlGateAdapter(deps: {
           estimatedCreditPoints,
           editableFields: staticSpec ? buildEditableFields(staticSpec, rawArgs) : undefined,
           progressiveTrust,
-          allowAutoApproveOverride:
-            effectiveLevel === 'L2_INLINE_CONFIRM' ? dynGov?.allowAutoApproveOverride : false,
+          allowAutoApproveOverride: isPlatformTest
+            ? false
+            : effectiveLevel === 'L2_INLINE_CONFIRM'
+              ? dynGov?.allowAutoApproveOverride
+              : false,
+          hitlMatchSource: resolved.matchSource,
+          hitlMatchedKey: resolved.matchedKey,
         });
 
         return {
@@ -237,6 +277,10 @@ export function createDbTempHireGateAdapter(deps: {
 }): TempHireGatePort {
   return {
     async evaluateBeforeRun(input) {
+      // 平台试跑直接放行，不触发商业临时雇佣门禁
+      if (input.ctx.tenantId === PLATFORM_TENANT_ID) {
+        return { decision: 'ALLOW' };
+      }
       const entitlements = input.ctx.entitlements;
       if (!entitlements || entitlements.canExecuteActiveAiTasks === undefined) {
         return { decision: 'ALLOW' };

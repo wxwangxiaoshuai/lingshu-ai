@@ -223,12 +223,16 @@ export async function prepareRunContext(deps: {
         )
       : rawSequencedHistory;
 
+  const hasExplicitKeepRecent =
+    preset.harnessPolicy?.keepRecentMessages !== undefined || input.policy?.keepRecentMessages !== undefined;
   const compacted = await compactHistoryIfNeeded({
     ctx: input.ctx,
     llmPort: deps.llmPort,
     sequencedHistory,
     maxHistoryTokens: effectiveMaxHistoryTokens,
-    keepRecentMessages: deps.keepRecentMessages,
+    keepRecentMessages: hasExplicitKeepRecent
+      ? scope.policy.keepRecentMessages
+      : (deps.keepRecentMessages ?? scope.policy.keepRecentMessages),
     profileKey: pluginCtx.modelProfileKey,
     idempotencyKey: `compact:${input.runId}`,
     logger: deps.logger,
@@ -316,7 +320,9 @@ export async function prepareRunContext(deps: {
     : preset.boundSkillCodes;
   const [skillSummary, memorySummary, profileSnapshot, connectorCatalogSummary] = await Promise.all([
     deps.skillCatalog.buildCatalogSummary(input.ctx, agentCode, { boundSkillCodes: mergedBoundSkills }),
-    deps.memorySlot.buildMemorySummary(input.ctx, agentCode),
+    scope.policy.memoryEnabled === false
+      ? Promise.resolve(undefined)
+      : deps.memorySlot.buildMemorySummary(input.ctx, agentCode),
     deps.tenantProfile.getProfile(input.ctx.tenantId, input.ctx.storeId),
     allowExternal && deps.capabilityProvider
       ? deps.capabilityProvider.buildCatalogSummary(input.ctx, input.selectedConnectorIds).catch(() => '')

@@ -85,6 +85,7 @@ export interface DynamicToolGovernanceSnapshot {
   readonly meterKey?: string | null;
   readonly rawJsonSchema?: Record<string, unknown>;
   readonly allowAutoApproveOverride: boolean;
+  readonly isHardRedline?: boolean;
 }
 
 /** HITL 人工审批门禁入参 */
@@ -116,6 +117,8 @@ export interface ResolvedAgentPreset {
   readonly prompt: string;
   readonly allowedTools: readonly string[];
   readonly allowExternalConnectors?: boolean;
+  readonly delegateTargetCodes?: readonly string[] | null;
+  readonly handoffTargetCodes?: readonly string[] | null;
   readonly boundSkillCodes?: readonly string[];
   readonly harnessPolicy?: HarnessRunPolicyInput;
   readonly hitlActionOverrides?: Readonly<Record<string, HitlLevel>>;

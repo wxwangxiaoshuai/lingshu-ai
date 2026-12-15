@@ -2,6 +2,7 @@ import {
   allocateChildBudgets,
   deliverChildOutcomeInTx,
   intersectTools,
+  validateCollaborationTarget,
   type DelegationDispatchPort,
   type PresetResolverPort,
   type SpawnedDelegationRef,
@@ -19,6 +20,7 @@ import {
   AGENT_DELEGATION_INVARIANTS,
   IdFactory,
   OFFICIAL_AI_AGENT_CATALOG,
+  PLATFORM_TENANT_ID,
   RedisKeys,
   SignalKeys,
   WAIT_DEFAULT_DEADLINE_MS,
@@ -109,12 +111,12 @@ function buildDelegationCardMessage(
 export function createPgDelegationDispatchAdapter(deps: PgDelegationAdapterDeps): DelegationDispatchPort {
   return {
     async dispatchBatch(ctx, input) {
-      // 1. 聚合积分只读预检最前置
+      // 1. 聚合积分只读预检最前置（平台试跑 PLATFORM_TENANT_ID 跳过商业余额预检，BR-09）
       const minRequired = input.tasks.length * AGENT_DELEGATION_INVARIANTS.MIN_CHILD_ESTIMATE_CREDITS;
       if (input.remainingParentCredits < minRequired) {
         return { ok: false, reason: 'INSUFFICIENT_CREDITS', message: '当前轮次剩余预算不足以派发协同任务' };
       }
-      if (deps.creditQueryPort) {
+      if (deps.creditQueryPort && ctx.tenantId !== PLATFORM_TENANT_ID) {
         const balance = await deps.creditQueryPort.getAccountSummary(ctx);
         if (balance.availablePoints < minRequired) {
           return {
@@ -126,17 +128,22 @@ export function createPgDelegationDispatchAdapter(deps: PgDelegationAdapterDeps)
         }
       }
 
-      // 2. 目标员工套餐权益预检
-      if (deps.checkAgentAccess) {
-        for (const task of input.tasks) {
-          const access = await deps.checkAgentAccess(ctx, task.toAgentCode);
-          if (!access.allowed) {
-            return {
-              ok: false,
-              reason: 'AGENT_ACCESS_DENIED',
-              message: access.reason ?? `当前套餐尚未开通数字员工「${resolveAgentDisplayName(task.toAgentCode)}」`,
-            };
-          }
+      // 2. 4 步协同目标统一校验（防自调 -> 白名单 -> 目标启用且已发布 -> 商业套餐权益）
+      for (const task of input.tasks) {
+        const targetCheck = await validateCollaborationTarget({
+          ctx,
+          parentAgentCode: input.parentAgentCode ?? '',
+          parentWhitelist: input.delegateTargetCodes,
+          targetAgentCode: task.toAgentCode,
+          presetResolver: deps.presetResolver,
+          checkCommercialAccess: deps.checkAgentAccess,
+        });
+        if (!targetCheck.allowed) {
+          return {
+            ok: false,
+            reason: 'AGENT_ACCESS_DENIED',
+            message: targetCheck.reason,
+          };
         }
       }
 
@@ -187,10 +194,6 @@ export function createPgDelegationDispatchAdapter(deps: PgDelegationAdapterDeps)
             : null;
           const childAllowed = resolvedPreset?.allowedTools ?? [];
           const narrowedTools = intersectTools(childAllowed, [], input.parentAllowedTools);
-          // 协同元工具由深度门禁单独授权，子预设的普通工具列表不含它们。
-          for (const name of ['delegate_to_agent', 'handoff_to_agent']) {
-            if (input.parentAllowedTools.includes(name) && !narrowedTools.includes(name)) narrowedTools.push(name);
-          }
 
           const deterministicIdemKey = `delegation:${input.parentTurnId}:${input.parentStepSeq}:${input.toolCallId}:${i}`;
           const newDelegationId = IdFactory.agentDelegation();

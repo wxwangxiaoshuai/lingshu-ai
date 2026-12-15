@@ -5,6 +5,7 @@ import {
   HitlEditableFieldSchema,
   HitlProgressiveTrustSignalSchema,
 } from './hitl-handoff.js';
+import { HitlOverrideMatchSourceSchema } from './hitl-override.js';
 import {
   A2UIBindableBooleanSchema,
   A2UIBindableNumberSchema,
@@ -224,6 +225,8 @@ export const A2UI_BUSINESS_COMPONENT_SCHEMAS: Readonly<Record<A2UIBusinessCompon
       canDecide: z.boolean().optional(),
       cannotDecideReason: z.string().max(200).optional(),
       resolvedState: HitlApprovalResolvedStateSchema.optional(),
+      hitlMatchSource: HitlOverrideMatchSourceSchema.optional(),
+      hitlMatchedKey: z.string().max(128).nullable().optional(),
     })
     .strict(),
   compliance_rewrite: z.object({ decision: z.enum(['PASS', 'WARN', 'BLOCK']), blockCount: z.number().int().min(0), warnCount: z.number().int().min(0), affectedFields: z.array(z.string()), dataPath: z.string().startsWith('/').default('/compliance') }).strict(),

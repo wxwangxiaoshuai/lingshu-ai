@@ -2,7 +2,9 @@ import { checkAgentAccess, PLAN_CATALOG, type PlanAgentAccessPolicy } from '@lin
 import {
   agentPresetRepository,
   auditRepository,
+  capabilityConnectorRepository,
   catalogPricingRepository,
+  hitlApprovalRepository,
   withPlatformAdminTransaction,
   type AgentPresetRow,
   type AgentPresetVersionRow,
@@ -16,16 +18,29 @@ import {
   PLATFORM_TENANT_ID,
   RedisKeys,
   resolveHarnessRunPolicy,
+  type AgentPresetPlanSummary,
   type AgentPresetStatus,
+  type ChatRoutingProfileSummaryDto,
   type HarnessRunPolicyInput,
+  type HitlActionCatalogDto,
   type HitlLevel,
   type PlanCode,
   type TenantContext,
 } from '@lingshu/shared';
+import {
+  buildHitlActionCatalogFromConnectors,
+  isPresetVersionConfigEqual,
+  toAgentPresetVersionDto,
+  type DraftVersionPatchFields,
+  type ModelRoutingQueryPort,
+} from './agent-preset-helpers.js';
+
+export type { ModelRoutingQueryPort };
 
 export interface AgentPresetServiceDeps {
   readonly db: LingShuDb;
   readonly redis: RedisHandle['client'];
+  readonly modelRoutingQueryPort?: ModelRoutingQueryPort;
 }
 
 /** 从 985 catalog_skus.payload 正向读取套餐的内置员工与可临时雇佣员工策略 */
@@ -57,8 +72,70 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
     await deps.redis.incr(RedisKeys.agentPresetVersionCache(agentCode)).catch(() => {});
   }
 
+  /** 校验模型路由策略是否为 CHAT 类；发布/灰度前还需确认处于 ACTIVE 状态 */
+  async function assertChatRoutingReady(
+    modelProfileKey: string,
+    requireActive: boolean,
+  ): Promise<void> {
+    if (!deps.modelRoutingQueryPort) return;
+    const profile = await deps.modelRoutingQueryPort.findProfileByKey(modelProfileKey);
+    if (!profile || profile.taskType !== 'CHAT') {
+      throw AppError.of({
+        code: 'AGENT_PRESET_ROUTING_UNAVAILABLE',
+        httpStatus: 422,
+        message: `模型路由策略「${modelProfileKey}」不存在或不属于对话（CHAT）类型`,
+      });
+    }
+    if (requireActive && profile.status !== 'ACTIVE') {
+      throw AppError.of({
+        code: 'AGENT_PRESET_ROUTING_UNAVAILABLE',
+        httpStatus: 422,
+        message: `模型路由策略「${profile.displayName}」已停用，请先切换为可用对话路由后再发布或灰度`,
+      });
+    }
+  }
+
   return {
     getPlanAgentPolicy: (planCode: PlanCode) => loadPlanAgentPolicy(deps.db, planCode),
+
+    /** 管理端详情页直达加载：返回主记录与关联套餐摘要 */
+    async getPresetDetail(agentCode: string): Promise<AgentPresetRow & { readonly planSummaries: readonly AgentPresetPlanSummary[] }> {
+      return withPlatformAdminTransaction(deps.db, async (tx) => {
+        const preset = await agentPresetRepository.findByCodePlatform(tx, agentCode);
+        if (!preset) {
+          throw AppError.of({ code: 'AGENT_PRESET_NOT_FOUND', httpStatus: 404, message: `数字员工 ${agentCode} 不存在` });
+        }
+        const skus = await catalogPricingRepository.listActiveSkus(tx, 'PLAN');
+        const planSummaries: AgentPresetPlanSummary[] = [];
+        for (const sku of skus) {
+          const payload = sku.payload as Record<string, unknown> | undefined;
+          const enabled = Array.isArray(payload?.enabledAgents)
+            ? payload.enabledAgents.filter((x): x is string => typeof x === 'string')
+            : sku.planCode && sku.planCode in PLAN_CATALOG
+              ? PLAN_CATALOG[sku.planCode as PlanCode].enabledAgents
+              : [];
+          if (enabled.includes(agentCode) && sku.planCode) {
+            planSummaries.push({ planCode: sku.planCode, planName: sku.displayName });
+          }
+        }
+        return { ...preset, planSummaries };
+      });
+    },
+
+    /** 管理端只读对话类模型路由摘要（admin.agent.read 守卫，供只读审计员展示中文路由名） */
+    async listChatRoutingProfiles(): Promise<{ readonly items: readonly ChatRoutingProfileSummaryDto[] }> {
+      if (!deps.modelRoutingQueryPort) return { items: [] };
+      const items = await deps.modelRoutingQueryPort.listChatProfiles();
+      return { items };
+    },
+
+    /** 管理端分级 HITL 可选动作目录（内置治理动作 + 平台已启用连接器快照 + 全局范围通配） */
+    async getHitlActionCatalog(): Promise<HitlActionCatalogDto> {
+      const connectors = await withPlatformAdminTransaction(deps.db, (tx) =>
+        capabilityConnectorRepository.listPlatformConnectorsPlatform(tx),
+      );
+      return buildHitlActionCatalogFromConnectors(connectors);
+    },
 
     /** 为新会话按确定性灰度规则选版 */
     async resolveVersionForNewSession(tenantId: TenantContext['tenantId'], agentCode: string): Promise<number> {
@@ -157,11 +234,16 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
         readonly systemPrompt: string;
         readonly modelProfileKey?: string;
         readonly allowedTools?: readonly string[];
+        readonly allowExternalConnectors?: boolean;
+        readonly delegateTargetCodes?: readonly string[] | null;
+        readonly handoffTargetCodes?: readonly string[] | null;
         readonly boundSkillCodes?: readonly string[] | null;
         readonly harnessPolicy?: HarnessRunPolicyInput;
         readonly hitlActionOverrides?: Readonly<Record<string, HitlLevel>>;
       },
     ): Promise<{ readonly preset: AgentPresetRow; readonly version: AgentPresetVersionRow }> {
+      const targetProfileKey = input.modelProfileKey ?? 'chat.default';
+      await assertChatRoutingReady(targetProfileKey, false);
       const clampedPolicy = resolveHarnessRunPolicy(input.harnessPolicy);
       const res = await withPlatformAdminTransaction(deps.db, async (tx) => {
         const dup = await agentPresetRepository.findByCodePlatform(tx, input.agentCode);
@@ -184,8 +266,11 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
           version: 1,
           status: 'DRAFT',
           systemPrompt: input.systemPrompt,
-          modelProfileKey: input.modelProfileKey ?? 'chat.default',
+          modelProfileKey: targetProfileKey,
           allowedTools: input.allowedTools ?? ['read_attachment', 'skill_load'],
+          allowExternalConnectors: input.allowExternalConnectors ?? true,
+          delegateTargetCodes: input.delegateTargetCodes ?? null,
+          handoffTargetCodes: input.handoffTargetCodes ?? null,
           boundSkillCodes: input.boundSkillCodes ?? null,
           harnessPolicy: clampedPolicy,
           hitlActionOverrides: input.hitlActionOverrides ?? {},
@@ -280,19 +365,45 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
         readonly systemPrompt: string;
         readonly modelProfileKey?: string;
         readonly allowedTools: readonly string[];
+        readonly allowExternalConnectors?: boolean;
+        readonly delegateTargetCodes?: readonly string[] | null;
+        readonly handoffTargetCodes?: readonly string[] | null;
         readonly boundSkillCodes?: readonly string[] | null;
         readonly harnessPolicy?: HarnessRunPolicyInput;
         readonly hitlActionOverrides?: Readonly<Record<string, HitlLevel>>;
         readonly changeNote?: string;
+        readonly createIdempotencyKey?: string;
+        readonly cloneFromVersion?: number;
       },
     ): Promise<AgentPresetVersionRow> {
+      const targetProfileKey = input.modelProfileKey ?? 'chat.default';
+      await assertChatRoutingReady(targetProfileKey, false);
       const clampedPolicy = resolveHarnessRunPolicy(input.harnessPolicy);
-      return withPlatformAdminTransaction(deps.db, async (tx) => {
-        const preset = await agentPresetRepository.findByCodePlatform(tx, agentCode);
+      const created = await withPlatformAdminTransaction(deps.db, async (tx) => {
+        const preset = await agentPresetRepository.lockPresetByCodePlatform(tx, agentCode);
         if (!preset) {
           throw AppError.of({ code: 'AGENT_PRESET_INVALID', httpStatus: 404, message: '数字员工不存在' });
         }
-        const nextVer = await agentPresetRepository.getNextVersionNumberPlatform(tx, agentCode);
+        // 幂等重放命中直接返回已创建草稿
+        if (input.createIdempotencyKey) {
+          const idemRow = await agentPresetRepository.findVersionByCreateIdempotencyKeyPlatform(
+            tx,
+            agentCode,
+            input.createIdempotencyKey,
+          );
+          if (idemRow) return idemRow;
+        }
+        // 单草稿原子检查（BR-12）
+        const existingDraft = await agentPresetRepository.findDraftVersionPlatform(tx, agentCode);
+        if (existingDraft) {
+          throw AppError.of({
+            code: 'AGENT_PRESET_DRAFT_EXISTS',
+            httpStatus: 409,
+            message: `当前已存在草稿版本 v${existingDraft.version}，请先继续编辑或删除现有草稿`,
+            meta: { draftVersion: existingDraft.version },
+          });
+        }
+        const nextVer = await agentPresetRepository.allocateNextVersionNumberPlatform(tx, agentCode);
         return agentPresetRepository.createVersionPlatform(tx, {
           id: IdFactory.agentPresetVersion(),
           presetId: preset.id as ReturnType<typeof IdFactory.agentPreset>,
@@ -300,19 +411,221 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
           version: nextVer,
           status: 'DRAFT',
           systemPrompt: input.systemPrompt,
-          modelProfileKey: input.modelProfileKey ?? 'chat.default',
+          modelProfileKey: targetProfileKey,
           allowedTools: input.allowedTools,
+          allowExternalConnectors: input.allowExternalConnectors ?? true,
+          delegateTargetCodes: input.delegateTargetCodes ?? null,
+          handoffTargetCodes: input.handoffTargetCodes ?? null,
           boundSkillCodes: input.boundSkillCodes ?? null,
           harnessPolicy: clampedPolicy,
           hitlActionOverrides: input.hitlActionOverrides ?? {},
           changeNote: input.changeNote ?? '',
+          createIdempotencyKey: input.createIdempotencyKey ?? null,
           createdBy: adminCtx.userId,
         });
       });
+      await bumpPresetCache(agentCode);
+      return created;
     },
 
-    async publishVersion(adminCtx: TenantContext, agentCode: string, version: number) {
+    /** 原地更新未灰度草稿版本（乐观锁 + 无实质变化短路径 + 同事务失效旧试跑审批） */
+    async updateDraftVersion(
+      adminCtx: TenantContext,
+      agentCode: string,
+      version: number,
+      input: DraftVersionPatchFields & { readonly expectedRevision: number },
+    ): Promise<AgentPresetVersionRow> {
+      if (input.modelProfileKey !== undefined) {
+        await assertChatRoutingReady(input.modelProfileKey, false);
+      }
+      const normalizedPatch: DraftVersionPatchFields = {
+        ...input,
+        ...(input.harnessPolicy !== undefined
+          ? { harnessPolicy: resolveHarnessRunPolicy(input.harnessPolicy) }
+          : {}),
+      };
+      const result = await withPlatformAdminTransaction(deps.db, async (tx) => {
+        const preset = await agentPresetRepository.lockPresetByCodePlatform(tx, agentCode);
+        if (!preset) {
+          throw AppError.of({ code: 'AGENT_PRESET_NOT_FOUND', httpStatus: 404, message: `数字员工 ${agentCode} 不存在` });
+        }
+        const row = await agentPresetRepository.findVersionPlatform(tx, agentCode, version);
+        if (!row) {
+          throw AppError.of({
+            code: 'AGENT_PRESET_VERSION_NOT_FOUND',
+            httpStatus: 404,
+            message: `数字员工 ${agentCode} 版本 v${version} 不存在`,
+          });
+        }
+        if (row.status === 'CANARY') {
+          throw AppError.of({
+            code: 'AGENT_PRESET_VERSION_LOCKED',
+            httpStatus: 409,
+            message: '灰度期间已锁定，不可修改',
+          });
+        }
+        if (row.status !== 'DRAFT') {
+          throw AppError.of({
+            code: 'AGENT_PRESET_VERSION_IMMUTABLE',
+            httpStatus: 409,
+            message: '正式版与历史版本不可修改',
+          });
+        }
+        if (row.configRevision !== input.expectedRevision) {
+          throw AppError.of({
+            code: 'AGENT_PRESET_VERSION_CONFLICT',
+            httpStatus: 409,
+            message: '该草稿已被其他管理员更新，请重新加载并核对差异',
+            meta: { latestVersion: toAgentPresetVersionDto(row) },
+          });
+        }
+        // 值未变化短路径：不递增 configRevision，不改 updated_at，不重置试跑时效
+        if (isPresetVersionConfigEqual(row, normalizedPatch)) {
+          return { row, changed: false };
+        }
+        const updated = await agentPresetRepository.updateDraftVersionPlatform(tx, {
+          agentCode,
+          version,
+          nextRevision: row.configRevision + 1,
+          ...normalizedPatch,
+        });
+        await hitlApprovalRepository.cancelPendingByPresetVersionPlatform(
+          tx,
+          PLATFORM_TENANT_ID,
+          agentCode,
+          version,
+          '草稿配置已修改，原审批已失效，请新建试跑会话重测',
+        );
+        await auditRepository.append(tx, {
+          tenantId: PLATFORM_TENANT_ID,
+          actorUserId: adminCtx.userId,
+          action: 'admin.agent.preset.version.update',
+          targetType: 'agent_preset_version',
+          targetId: updated.id,
+          traceId: adminCtx.traceId,
+          afterSnapshot: { agentCode, version, configRevision: updated.configRevision },
+        });
+        return { row: updated, changed: true };
+      });
+      if (result.changed) {
+        await bumpPresetCache(agentCode);
+      }
+      return result.row;
+    },
+
+    /** 删除未灰度草稿版本（不回退版本号，同事务失效旧试跑审批） */
+    async deleteDraftVersion(
+      adminCtx: TenantContext,
+      agentCode: string,
+      version: number,
+      expectedRevision?: number,
+    ): Promise<{ readonly deletedVersion: number }> {
+      await withPlatformAdminTransaction(deps.db, async (tx) => {
+        const preset = await agentPresetRepository.lockPresetByCodePlatform(tx, agentCode);
+        if (!preset) {
+          throw AppError.of({ code: 'AGENT_PRESET_NOT_FOUND', httpStatus: 404, message: `数字员工 ${agentCode} 不存在` });
+        }
+        const row = await agentPresetRepository.findVersionPlatform(tx, agentCode, version);
+        if (!row) {
+          throw AppError.of({
+            code: 'AGENT_PRESET_VERSION_NOT_FOUND',
+            httpStatus: 404,
+            message: `数字员工 ${agentCode} 版本 v${version} 不存在`,
+          });
+        }
+        if (row.status === 'CANARY') {
+          throw AppError.of({
+            code: 'AGENT_PRESET_VERSION_LOCKED',
+            httpStatus: 409,
+            message: '灰度期间已锁定，不可删除',
+          });
+        }
+        if (row.status !== 'DRAFT') {
+          throw AppError.of({
+            code: 'AGENT_PRESET_VERSION_IMMUTABLE',
+            httpStatus: 409,
+            message: '正式版与历史版本不可删除',
+          });
+        }
+        if (expectedRevision !== undefined && row.configRevision !== expectedRevision) {
+          throw AppError.of({
+            code: 'AGENT_PRESET_VERSION_CONFLICT',
+            httpStatus: 409,
+            message: '草稿已被更新，请刷新后重试删除',
+            meta: { latestVersion: toAgentPresetVersionDto(row) },
+          });
+        }
+        await hitlApprovalRepository.cancelPendingByPresetVersionPlatform(
+          tx,
+          PLATFORM_TENANT_ID,
+          agentCode,
+          version,
+          '草稿已删除，原审批已失效',
+        );
+        await agentPresetRepository.deleteDraftVersionPlatform(tx, agentCode, version);
+        await auditRepository.append(tx, {
+          tenantId: PLATFORM_TENANT_ID,
+          actorUserId: adminCtx.userId,
+          action: 'admin.agent.preset.version.delete',
+          targetType: 'agent_preset_version',
+          targetId: row.id,
+          traceId: adminCtx.traceId,
+          beforeSnapshot: { agentCode, version },
+        });
+      });
+      await bumpPresetCache(agentCode);
+      return { deletedVersion: version };
+    },
+
+    async publishVersion(
+      adminCtx: TenantContext,
+      agentCode: string,
+      version: number,
+      opts?: { readonly expectedRevision?: number; readonly expectedPublishedVersion?: number | null },
+    ) {
+      const targetRowForCheck = await withPlatformAdminTransaction(deps.db, (tx) =>
+        agentPresetRepository.findVersionPlatform(tx, agentCode, version),
+      );
+      if (!targetRowForCheck) {
+        throw AppError.of({
+          code: 'AGENT_PRESET_VERSION_NOT_FOUND',
+          httpStatus: 404,
+          message: `数字员工 ${agentCode} 版本 v${version} 不存在`,
+        });
+      }
+      await assertChatRoutingReady(targetRowForCheck.modelProfileKey, true);
+
       const res = await withPlatformAdminTransaction(deps.db, async (tx) => {
+        const preset = await agentPresetRepository.lockPresetByCodePlatform(tx, agentCode);
+        if (!preset) {
+          throw AppError.of({ code: 'AGENT_PRESET_NOT_FOUND', httpStatus: 404, message: `数字员工 ${agentCode} 不存在` });
+        }
+        const verRow = await agentPresetRepository.findVersionPlatform(tx, agentCode, version);
+        if (!verRow) {
+          throw AppError.of({
+            code: 'AGENT_PRESET_VERSION_NOT_FOUND',
+            httpStatus: 404,
+            message: `数字员工 ${agentCode} 版本 v${version} 不存在`,
+          });
+        }
+        if (opts?.expectedRevision !== undefined && verRow.configRevision !== opts.expectedRevision) {
+          throw AppError.of({
+            code: 'AGENT_PRESET_VERSION_CONFLICT',
+            httpStatus: 409,
+            message: '目标版本配置已变更，请重新核对差异后再发布',
+            meta: { latestVersion: toAgentPresetVersionDto(verRow) },
+          });
+        }
+        if (
+          opts?.expectedPublishedVersion !== undefined &&
+          preset.publishedVersion !== opts.expectedPublishedVersion
+        ) {
+          throw AppError.of({
+            code: 'AGENT_PRESET_VERSION_CONFLICT',
+            httpStatus: 409,
+            message: '线上正式版已发生变化，请刷新后重新确认发布',
+          });
+        }
         const published = await agentPresetRepository.publishVersionPlatform(tx, agentCode, version);
         if (!published) {
           throw AppError.of({
@@ -343,11 +656,48 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
         readonly version: number | null;
         readonly canaryPercent: number;
         readonly canaryTenantIds?: readonly string[];
+        readonly disable?: boolean;
+        readonly cloneToDraft?: boolean;
+        readonly expectedRevision?: number;
       },
-    ): Promise<AgentPresetRow> {
-      const updated = await withPlatformAdminTransaction(deps.db, async (tx) => {
-        if (input.version !== null) {
-          const ver = await agentPresetRepository.findVersionPlatform(tx, agentCode, input.version);
+    ): Promise<{ readonly preset: AgentPresetRow; readonly clonedDraftVersion?: AgentPresetVersionRow }> {
+      const isDisable = input.disable === true || input.version === null;
+      if (!isDisable && input.version !== null) {
+        const verCheck = await withPlatformAdminTransaction(deps.db, (tx) =>
+          agentPresetRepository.findVersionPlatform(tx, agentCode, input.version!),
+        );
+        if (!verCheck) {
+          throw AppError.of({
+            code: 'AGENT_PRESET_VERSION_NOT_FOUND',
+            httpStatus: 404,
+            message: `数字员工 ${agentCode} 版本 v${input.version} 不存在`,
+          });
+        }
+        await assertChatRoutingReady(verCheck.modelProfileKey, true);
+      }
+
+      const outcome = await withPlatformAdminTransaction(deps.db, async (tx) => {
+        const preset = await agentPresetRepository.lockPresetByCodePlatform(tx, agentCode);
+        if (!preset) {
+          throw AppError.of({ code: 'AGENT_PRESET_INVALID', httpStatus: 404, message: '数字员工不存在' });
+        }
+
+        if (!isDisable) {
+          if (preset.publishedVersion === null) {
+            throw AppError.of({
+              code: 'AGENT_PRESET_PUBLISH_REQUIRED_BEFORE_CANARY',
+              httpStatus: 422,
+              message: '请先正式发布至少一个版本后，再开启灰度验证',
+            });
+          }
+          if (preset.canaryVersion !== null && preset.canaryVersion !== input.version) {
+            throw AppError.of({
+              code: 'AGENT_PRESET_CANARY_ALREADY_ACTIVE',
+              httpStatus: 409,
+              message: `当前已有灰度版本 v${preset.canaryVersion}，请先关闭现有灰度后再切换`,
+            });
+          }
+          const ver = await agentPresetRepository.findVersionPlatform(tx, agentCode, input.version!);
           if (!ver) {
             throw AppError.of({
               code: 'AGENT_PRESET_VERSION_NOT_FOUND',
@@ -355,15 +705,55 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
               message: `数字员工 ${agentCode} 版本 v${input.version} 不存在`,
             });
           }
+          if (input.expectedRevision !== undefined && ver.configRevision !== input.expectedRevision) {
+            throw AppError.of({
+              code: 'AGENT_PRESET_VERSION_CONFLICT',
+              httpStatus: 409,
+              message: '版本配置已变更，请刷新后重新开启灰度',
+              meta: { latestVersion: toAgentPresetVersionDto(ver) },
+            });
+          }
         }
+
+        const prevCanaryVersion = preset.canaryVersion;
         const row = await agentPresetRepository.configureCanaryPlatform(tx, agentCode, {
-          version: input.version,
-          canaryPercent: input.canaryPercent,
-          canaryTenantIds: input.canaryTenantIds ?? [],
+          version: isDisable ? null : input.version,
+          canaryPercent: isDisable ? 0 : input.canaryPercent,
+          canaryTenantIds: isDisable ? [] : (input.canaryTenantIds ?? []),
         });
         if (!row) {
           throw AppError.of({ code: 'AGENT_PRESET_INVALID', httpStatus: 404, message: '数字员工不存在' });
         }
+
+        let clonedDraftVersion: AgentPresetVersionRow | undefined;
+        if (isDisable && input.cloneToDraft && prevCanaryVersion !== null) {
+          const existingDraft = await agentPresetRepository.findDraftVersionPlatform(tx, agentCode);
+          if (!existingDraft) {
+            const sourceVer = await agentPresetRepository.findVersionPlatform(tx, agentCode, prevCanaryVersion);
+            if (sourceVer) {
+              const nextVer = await agentPresetRepository.allocateNextVersionNumberPlatform(tx, agentCode);
+              clonedDraftVersion = await agentPresetRepository.createVersionPlatform(tx, {
+                id: IdFactory.agentPresetVersion(),
+                presetId: preset.id as ReturnType<typeof IdFactory.agentPreset>,
+                agentCode,
+                version: nextVer,
+                status: 'DRAFT',
+                systemPrompt: sourceVer.systemPrompt,
+                modelProfileKey: sourceVer.modelProfileKey,
+                allowedTools: sourceVer.allowedTools,
+                allowExternalConnectors: sourceVer.allowExternalConnectors,
+                delegateTargetCodes: sourceVer.delegateTargetCodes,
+                handoffTargetCodes: sourceVer.handoffTargetCodes,
+                boundSkillCodes: sourceVer.boundSkillCodes,
+                harnessPolicy: sourceVer.harnessPolicy,
+                hitlActionOverrides: sourceVer.hitlActionOverrides,
+                changeNote: `从已关闭灰度 v${prevCanaryVersion} 克隆`,
+                createdBy: adminCtx.userId,
+              });
+            }
+          }
+        }
+
         await auditRepository.append(tx, {
           tenantId: PLATFORM_TENANT_ID,
           actorUserId: adminCtx.userId,
@@ -371,12 +761,12 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
           targetType: 'agent_preset',
           targetId: row.id,
           traceId: adminCtx.traceId,
-          afterSnapshot: input,
+          afterSnapshot: { ...input, clonedDraftVersion: clonedDraftVersion?.version ?? null },
         });
-        return row;
+        return { preset: row, ...(clonedDraftVersion ? { clonedDraftVersion } : {}) };
       });
       await bumpPresetCache(agentCode);
-      return updated;
+      return outcome;
     },
   };
 }

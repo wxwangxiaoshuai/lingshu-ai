@@ -448,6 +448,7 @@ export {
 } from './date-picker.js';
 export { TimePicker, type TimePickerProps } from './time-picker.js';
 export { QaImportPreview, type QaImportPreviewItem, type QaImportPreviewProps } from './qa-import-preview.js';
+export { TextLineDiff, type TextLineDiffProps } from './text-line-diff.js';
 export {
   CashierHeader,
   CashierChannelSelector,

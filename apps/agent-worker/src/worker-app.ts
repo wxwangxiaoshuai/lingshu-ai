@@ -321,7 +321,6 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
 
   const inFlight = createInFlightRegistry(opts.env.AGENT_WORKER_MAX_CONCURRENCY);
   const collabDeps = { db: dbHandle.db, redis: redisHandle.client, creditQueryPort: opts.creditQueryPort };
-  const service = createAgentHandoffService({ ...collabDeps, modelRuntime: opts.modelRuntime });
   const checkAccess = async (ctx: import('@lingshu/shared').TenantContext, code: string) => {
     const ent = ctx.entitlements;
     if (!ent?.canExecuteActiveAiTasks || !(await presetResolver.exists?.(ctx, code))) return { allowed: false };
@@ -331,6 +330,12 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     }, code, policy);
     return { allowed: access.decision !== 'DENIED' };
   };
+  const service = createAgentHandoffService({
+    ...collabDeps,
+    modelRuntime: opts.modelRuntime,
+    presetResolver,
+    checkCommercialAccess: checkAccess,
+  });
   const otelTracer = createOtelGenAiTracer({
     serviceName: opts.env.OTEL_SERVICE_NAME ?? 'lingshu-agent-worker',
     endpoint: opts.env.OTEL_EXPORTER_OTLP_ENDPOINT,
@@ -340,9 +345,6 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     delegation: createPgDelegationDispatchAdapter({ ...collabDeps, presetResolver, checkAgentAccess: checkAccess }),
     handoff: {
       async initiateHandoff(ctx, input) {
-        if (!(await checkAccess(ctx, input.toAgentCode)).allowed) {
-          return { ok: false, status: 'AGENT_ACCESS_DENIED', message: '当前套餐或员工状态不支持交接' };
-        }
         // 从可信会话血缘恢复根和上一跳，模型不能通过指定新根绕过防环。
         const lineage = await withTenantTransaction(dbHandle.db, ctx.tenantId, async (tx) => {
           const source = await agentSessionRepository.findById(tx, ctx.tenantId, input.sourceSessionId);

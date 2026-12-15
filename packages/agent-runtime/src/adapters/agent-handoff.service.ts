@@ -26,10 +26,12 @@ import {
   HandoffPacketSchema,
   IdFactory,
   OFFICIAL_AI_AGENT_CATALOG,
+  PLATFORM_TENANT_ID,
   RedisKeys,
   SYSTEM_ROUTING_PROFILE_KEYS,
   WORKBENCH_DEFAULT_INTAKE_POLICY,
   hasPermission,
+  resolveHitlActionOverride,
   validateHandoffGuard,
   type A2UIV1Message,
   type AgentThreadId,
@@ -40,9 +42,12 @@ import {
   type HandoffType,
   type HandoffViewDto,
   type HitlApprovalId,
+  type HitlLevel,
   type SessionId,
   type TenantContext,
 } from '@lingshu/shared';
+import { validateCollaborationTarget } from '../ports/delegation-handoff.port.js';
+import type { PresetResolverPort } from '../ports/extension-ports.js';
 
 export interface InitiateHandoffInput {
   readonly sourceSessionId: SessionId;
@@ -60,6 +65,8 @@ export interface InitiateHandoffInput {
   readonly refs?: Record<string, unknown>;
   readonly idempotencyKey: string;
   readonly isAutoRuleTriggered?: boolean;
+  readonly handoffTargetCodes?: readonly string[] | null;
+  readonly hitlActionOverrides?: Readonly<Record<string, HitlLevel>>;
 }
 
 function resolveAgentDisplayName(agentCode: string): string {
@@ -227,10 +234,33 @@ export function createAgentHandoffService(deps: {
   readonly redis: RedisHandle['client'];
   readonly creditQueryPort?: CreditQueryPort;
   readonly modelRuntime?: ModelRuntimeClient;
+  readonly presetResolver?: PresetResolverPort;
+  readonly checkCommercialAccess?: (
+    ctx: TenantContext,
+    code: string,
+  ) => Promise<{ readonly allowed: boolean; readonly reason?: string }>;
 }) {
   return {
     async initiateHandoff(ctx: TenantContext, input: InitiateHandoffInput) {
-      if (deps.creditQueryPort) {
+      // 1. 4 步协同目标校验（防自调 -> 白名单 -> 目标启用且已发布 -> 商业套餐，平台试跑跳过商业套餐）
+      const targetCheck = await validateCollaborationTarget({
+        ctx,
+        parentAgentCode: input.fromAgentCode,
+        parentWhitelist: input.handoffTargetCodes,
+        targetAgentCode: input.toAgentCode,
+        presetResolver: deps.presetResolver,
+        checkCommercialAccess: deps.checkCommercialAccess,
+      });
+      if (!targetCheck.allowed) {
+        return {
+          ok: false,
+          status: 'AGENT_ACCESS_DENIED' as const,
+          message: targetCheck.reason,
+        };
+      }
+
+      // 2. 商业租户积分余额预检最前置（平台试跑 PLATFORM_TENANT_ID 跳过，BR-09）
+      if (deps.creditQueryPort && ctx.tenantId !== PLATFORM_TENANT_ID) {
         const bal = await deps.creditQueryPort.getAccountSummary(ctx);
         if (bal.availablePoints < AGENT_DELEGATION_INVARIANTS.MIN_CHILD_ESTIMATE_CREDITS) {
           throw AppError.of({
@@ -355,8 +385,16 @@ export function createAgentHandoffService(deps: {
           return { handoff: rejected, wakeTurnId: undefined, lastSeq: seqs[seqs.length - 1], degradedToManual: true };
         }
 
-        const needsGate = !input.isAutoRuleTriggered && !hasPermission(ctx.role, 'lead.handoff');
-        if (needsGate) {
+        const defaultHandoffLevel: HitlLevel =
+          input.isAutoRuleTriggered ||
+          (ctx.tenantId !== PLATFORM_TENANT_ID && hasPermission(ctx.role, 'lead.handoff'))
+            ? 'L1_AUTO'
+            : 'L2_INLINE_CONFIRM';
+        const resolvedHitl = resolveHitlActionOverride('agent.handoff', input.hitlActionOverrides, {
+          defaultLevel: defaultHandoffLevel,
+          isHardRedline: false,
+        });
+        if (resolvedHitl.level !== 'L1_AUTO') {
           const { created: approval } = await hitlApprovalRepository.replacePendingAndCreate(tx, ctx.tenantId, {
             id: IdFactory.hitlApproval(),
             storeId: ctx.storeId ?? null,
@@ -364,14 +402,20 @@ export function createAgentHandoffService(deps: {
             runId: IdFactory.agentRun(),
             turnId: input.sourceTurnId,
             agentCode: input.fromAgentCode,
-            level: 'L2_INLINE_CONFIRM',
+            level: resolvedHitl.level,
             actionType: 'agent.handoff',
             toolName: 'handoff_to_agent',
             toolCallId: `hnd_gate:${handoffId}`,
             title: `确认将事项交接给「${resolveAgentDisplayName(input.toAgentCode)}」`,
             summary: input.goal.slice(0, 300),
             originalArgs: { handoffId, toAgentCode: input.toAgentCode, goal: input.goal },
-            checkpointRef: { handoffId, toAgentCode: input.toAgentCode, handoffType: input.handoffType },
+            checkpointRef: {
+              handoffId,
+              toAgentCode: input.toAgentCode,
+              handoffType: input.handoffType,
+              hitlMatchSource: resolvedHitl.matchSource,
+              hitlMatchedKey: resolvedHitl.matchedKey,
+            },
             requiredPermission: 'lead.handoff',
             requestedBy: ctx.userId,
             expiresAt: new Date(now.getTime() + HITL_DEFAULT_TTL_MS),

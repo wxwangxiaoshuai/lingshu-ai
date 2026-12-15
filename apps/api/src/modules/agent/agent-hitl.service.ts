@@ -24,6 +24,7 @@ import {
   assertPermission,
   hasPermission,
   IdFactory,
+  PLATFORM_TENANT_ID,
   SignalKeys,
   type AgentThreadId,
   type AgentTurnId,
@@ -84,12 +85,25 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
   const circuitBreaker = createAgentCircuitBreaker(deps.redis);
   const lock = deps.lock ?? createRedisLock(deps.redis, deps.logger);
 
-  async function loadAndAuthorizeApproval(ctx: TenantContext, approvalId: HitlApprovalId): Promise<HitlApprovalRow> {
+  async function loadAndAuthorizeApproval(
+    ctx: TenantContext,
+    approvalId: HitlApprovalId,
+    opts?: { readonly platformTestMode?: boolean },
+  ): Promise<HitlApprovalRow> {
     const approval = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
       hitlApprovalRepository.findById(tx, ctx.tenantId, approvalId),
     );
     if (!approval) {
       throw AppError.of({ code: 'HITL_APPROVAL_NOT_FOUND', httpStatus: 404, message: '审批单不存在' });
+    }
+    if (opts?.platformTestMode) {
+      if (ctx.tenantId !== PLATFORM_TENANT_ID || !hasPermission(ctx.role, 'admin.agent.manage')) {
+        throw AppError.forbidden('非法调用平台试跑审批模式');
+      }
+      if (approval.requestedBy !== ctx.userId) {
+        throw AppError.forbidden('仅试跑会话创建者可审批该请求');
+      }
+      return approval;
     }
     if (ctx.role !== 'tenant_owner' && approval.storeId && approval.storeId !== ctx.storeId) {
       throw AppError.forbidden('您无权审批其他门店的操作请求');
@@ -220,7 +234,13 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
       return toHitlApprovalViewDto(ctx, effectiveRow, lookup, nowMs);
     },
 
-    async decideApproval(ctx: TenantContext, approvalId: HitlApprovalId, input: DecideHitlInput) {
+    async decideApproval(
+      ctx: TenantContext,
+      approvalId: HitlApprovalId,
+      input: DecideHitlInput,
+      opts?: { readonly platformTestMode?: boolean },
+    ) {
+      const isPlatformTest = opts?.platformTestMode === true;
       return lock.withLock(
         {
           target: { scope: 'tenant', tenantId: ctx.tenantId, resource: `hitl:decide:${approvalId}` },
@@ -228,7 +248,7 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
           waitTimeoutMs: 3_000,
         },
         async () => {
-          const approval = await loadAndAuthorizeApproval(ctx, approvalId);
+          const approval = await loadAndAuthorizeApproval(ctx, approvalId, opts);
           // 幂等重放须在鉴权与分布式锁内执行：同单同键直接返回原结果，异单同键报 409
           if (approval.decisionIdempotencyKey === input.idempotencyKey) {
             return {
@@ -276,7 +296,7 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
                   : '临时雇佣确认单不支持行内改稿，请直接批准或拒绝',
             });
           }
-          if (approval.actionType === 'agent.handoff') {
+          if (approval.actionType === 'agent.handoff' && !isPlatformTest) {
             assertPermission(ctx, 'lead.handoff');
           }
 
@@ -334,8 +354,13 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
             editDistanceBps = diff.editDistanceBps;
           }
 
-          // LITE 临时雇佣在分布式锁保护下查 985 pricing_meters('agent.temp_hire') 并扣费（余额不足 402 保持 PENDING）
-          if (approval.actionType === 'agent.temp_hire' && input.decision === 'APPROVED' && deps.creditService) {
+          // LITE 临时雇佣在分布式锁保护下查 985 pricing_meters('agent.temp_hire') 并扣费（余额不足 402 保持 PENDING；平台试跑跳过）
+          if (
+            !isPlatformTest &&
+            approval.actionType === 'agent.temp_hire' &&
+            input.decision === 'APPROVED' &&
+            deps.creditService
+          ) {
             let unitPoints = 50;
             let costCnyMicros = 0;
             if (deps.pricingService) {
@@ -373,12 +398,14 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
             if (!updated) {
               throw AppError.of({ code: 'HITL_APPROVAL_ALREADY_DECIDED', httpStatus: 409, message: '审批状态并发变更，请刷新' });
             }
-            const progressiveTrust = await updateProgressiveTrustInTx(tx, ctx, approval, input.decision);
+            const progressiveTrust = isPlatformTest
+              ? null
+              : await updateProgressiveTrustInTx(tx, ctx, approval, input.decision);
             let preferenceCreatedId: TenantAgentMemoryId | null = null;
-            if (input.decision === 'APPROVED_WITH_EDITS' && input.rememberPreference) {
+            if (!isPlatformTest && input.decision === 'APPROVED_WITH_EDITS' && input.rememberPreference) {
               preferenceCreatedId = await writeHitlPreferenceMemoryInTx(tx, ctx, approval, input, editDiff);
             }
-            if (approval.actionType === 'agent.temp_hire' && input.decision === 'APPROVED') {
+            if (!isPlatformTest && approval.actionType === 'agent.temp_hire' && input.decision === 'APPROVED') {
               const orig = (approval.originalArgs ?? {}) as Record<string, unknown>;
               await agentSessionRepository.appendTempHiredAgent(tx, ctx.tenantId, approval.sessionId as SessionId, {
                 agentCode: String(orig.agentCode ?? approval.agentCode),
@@ -386,8 +413,9 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
                 grantedAt: new Date().toISOString(),
               });
             }
-            // BR-06 / P0-1：对话流 L2 确认卡一键“以后自动执行”覆写（L3 恒拒绝）
+            // BR-06 / P0-1：对话流 L2 确认卡一键“以后自动执行”覆写（L3 恒拒绝；平台试跑禁止写回）
             if (
+              !isPlatformTest &&
               input.autoApproveFuture &&
               (input.decision === 'APPROVED' || input.decision === 'APPROVED_WITH_EDITS') &&
               approval.level === 'L2_INLINE_CONFIRM' &&

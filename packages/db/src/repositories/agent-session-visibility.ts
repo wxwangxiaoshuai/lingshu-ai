@@ -4,6 +4,7 @@ import type {
   AgentSessionVisibility,
   AgentSpawnSource,
   HandoffId,
+  PresetTestSnapshotDto,
   SessionId,
   StoreId,
   TraceId,
@@ -26,6 +27,8 @@ export interface CreateAgentSessionInput {
   readonly createdBy: UserId;
   readonly agentCode?: string;
   readonly presetVersion?: number | null;
+  readonly presetConfigRevision?: number | null;
+  readonly presetSnapshotJson?: PresetTestSnapshotDto | null;
   readonly title: string;
   readonly titleSource?: AgentSessionTitleSource;
   readonly visibilityScope?: AgentSessionVisibility;

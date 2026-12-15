@@ -156,13 +156,30 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
       };
 
       const allowExternal = preset.allowExternalConnectors !== false;
+      const baseAllowedTools = allowExternal
+        ? preset.allowedTools
+        : preset.allowedTools.filter((t) => t !== 'connector_load');
       const effectiveAllowedTools =
         allowExternal &&
         deps.capabilityProvider &&
         deps.toolPlane.hasStaticTool('connector_load') &&
-        !preset.allowedTools.includes('connector_load')
-          ? [...preset.allowedTools, 'connector_load']
-          : preset.allowedTools;
+        !baseAllowedTools.includes('connector_load')
+          ? [...baseAllowedTools, 'connector_load']
+          : baseAllowedTools;
+
+      const initialStateEntries: Array<[string, unknown]> = [
+        [
+          'presetCollaborationMeta',
+          {
+            delegateTargetCodes: preset.delegateTargetCodes ?? null,
+            handoffTargetCodes: preset.handoffTargetCodes ?? null,
+            hitlActionOverrides: preset.hitlActionOverrides,
+          },
+        ],
+      ];
+      if (preset.hitlActionOverrides) {
+        initialStateEntries.push(['hitlActionOverrides', preset.hitlActionOverrides]);
+      }
 
       const pluginCtx: RunPluginContext = {
         scope,
@@ -178,9 +195,7 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
         runToolSession: new Map(),
         loopMessages: [],
         stablePrefixHash: '',
-        state: new Map<string, unknown>(
-          preset.hitlActionOverrides ? [['hitlActionOverrides', preset.hitlActionOverrides]] : [],
-        ),
+        state: new Map<string, unknown>(initialStateEntries),
       };
       const collab = input.collaboration;
       if (collab && !input.dryRun) {
@@ -188,9 +203,18 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
         if (collab.allowedTools) {
           pluginCtx.availableTools = pluginCtx.availableTools.filter((t) => collab.allowedTools?.includes(t.name));
         }
-        const tools = [createHandoffToAgentTool()];
-        if (collab.depth < 2) tools.push(createDelegateToAgentTool());
-        mountDynamicToolsIntoRun(pluginCtx, tools.filter((t) => !collab.allowedTools || collab.allowedTools.includes(t.name)));
+        // 协同工具不再无条件注入，必须受 preset.allowedTools 显式授权（FR-02）
+        const tools = [];
+        if (preset.allowedTools.includes('handoff_to_agent')) {
+          tools.push(createHandoffToAgentTool());
+        }
+        if (collab.depth < 2 && preset.allowedTools.includes('delegate_to_agent')) {
+          tools.push(createDelegateToAgentTool());
+        }
+        mountDynamicToolsIntoRun(
+          pluginCtx,
+          tools.filter((t) => !collab.allowedTools || collab.allowedTools.includes(t.name)),
+        );
       }
       await pluginPipeline.runBeforeRun(pluginCtx);
 

@@ -1,10 +1,12 @@
 import {
   HITL_APPROVAL_STATUS_LABELS,
   HITL_LEVEL_LABELS,
+  HITL_MATCH_SOURCE_LABELS,
   type HitlApprovalResolvedState,
   type HitlEditDiff,
   type HitlEditableField,
   type HitlLevel,
+  type HitlOverrideMatchSource,
   type HitlProgressiveTrustSignal,
 } from '@lingshu/shared';
 import { AlertTriangle, CheckCircle2, Edit3, ShieldCheck, WifiOff } from 'lucide-react';
@@ -60,6 +62,8 @@ export interface HitlApprovalCardProps {
   readonly allowAutoApproveOverride?: boolean;
   readonly desktopOffline?: boolean;
   readonly resolvedState?: HitlApprovalResolvedState | null;
+  readonly hitlMatchSource?: HitlOverrideMatchSource;
+  readonly hitlMatchedKey?: string | null;
   readonly canDecide?: boolean;
   readonly cannotDecideReason?: string;
   readonly readonlyMode?: boolean;
@@ -111,6 +115,8 @@ export function HitlApprovalCard({
   allowAutoApproveOverride = false,
   desktopOffline = false,
   resolvedState,
+  hitlMatchSource,
+  hitlMatchedKey,
   canDecide = true,
   cannotDecideReason,
   readonlyMode = false,
@@ -312,6 +318,18 @@ export function HitlApprovalCard({
       }
     >
       <p className={cn('text-body leading-relaxed text-content-muted', plain && 'ops-copy')}>{summary}</p>
+      {hitlMatchSource ? (
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-caption text-content-muted">
+          <StatusBadge tone={hitlMatchSource === 'TOOL_DEFAULT' ? 'gray' : 'blue'}>
+            规则来源：{HITL_MATCH_SOURCE_LABELS[hitlMatchSource]}
+          </StatusBadge>
+          {hitlMatchedKey ? (
+            <span className="rounded-sm bg-surface-subtle px-1.5 py-0.5 font-mono text-caption text-content">
+              {hitlMatchedKey}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
 
       <div className="flex items-center gap-1.5 text-caption text-success">
         <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
