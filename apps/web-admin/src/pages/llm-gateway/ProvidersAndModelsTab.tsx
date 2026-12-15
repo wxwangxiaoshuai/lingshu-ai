@@ -50,16 +50,16 @@ import {
   type AdminModelProviderDto,
   type UnifiedVendorCatalogDto,
 } from '../../api/model-gateway-api';
-import { PricingMeterFormDrawer } from '../../components/pricing/PricingMeterFormDrawer';
+import { PricingMeterFormModal } from '../../components/pricing/PricingMeterFormModal';
 import {
   AssetImpactGuardModal,
   extractAssetImpactError,
   type AssetImpactGuardState,
 } from './AssetImpactGuardModal';
 import { PricingFeedback, ProviderProbeFeedback } from './GatewayFeedback';
-import { ModelAssetFormDrawer } from './ModelAssetFormDrawer';
-import { ModelDiscoveryDrawer } from './ModelDiscoveryDrawer';
-import { UnifiedProviderFormDrawer } from './UnifiedProviderFormDrawer';
+import { ModelAssetFormModal } from './ModelAssetFormModal';
+import { ModelDiscoveryModal } from './ModelDiscoveryModal';
+import { UnifiedProviderFormModal } from './UnifiedProviderFormModal';
 
 export interface ProvidersAndModelsTabProps {
   readonly initialSubTab?: 'providers' | 'models';
@@ -122,7 +122,7 @@ function formatModelSpecSummary(r: AdminModelAssetDto): string {
   return '实时语音（预留）';
 }
 
-/** UI-01：统一厂商渠道卡片网格 + 全模态模型资产表（含四层发现抽屉、原位配价与反向保护双路径弹窗） */
+/** UI-01：统一厂商渠道卡片网格 + 全模态模型资产表（含四层发现弹窗、原位配价与反向保护双路径弹窗） */
 export function ProvidersAndModelsTab({
   initialSubTab,
   initialPricingFilter,
@@ -154,17 +154,17 @@ export function ProvidersAndModelsTab({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [providerDrawerOpen, setProviderDrawerOpen] = useState(false);
+  const [providerModalOpen, setProviderModalOpen] = useState(false);
   const [editingProvider, setEditingProvider] = useState<AdminModelProviderDto | null>(null);
   const [probes, setProbes] = useState<Record<string, { busy?: boolean; reason?: string }>>({});
   const [savedId, setSavedId] = useState<string | null>(null);
 
   const [discoveryProvider, setDiscoveryProvider] = useState<AdminModelProviderDto | null>(null);
-  const [modelDrawerOpen, setModelDrawerOpen] = useState(false);
+  const [modelModalOpen, setModelModalOpen] = useState(false);
   const [editingModel, setEditingModel] = useState<AdminModelAssetDto | null>(null);
   const [defaultModelProviderId, setDefaultModelProviderId] = useState<string | undefined>();
 
-  const [pricingDrawerOpen, setPricingDrawerOpen] = useState(false);
+  const [pricingModalOpen, setPricingModalOpen] = useState(false);
   const [editingMeter, setEditingMeter] = useState<PricingMeterEntity | null>(null);
   const [pricingPresetModel, setPricingPresetModel] = useState<AdminModelAssetDto | null>(null);
 
@@ -334,7 +334,7 @@ export function ProvidersAndModelsTab({
     setPricingPresetModel(model);
     if (model.meterStatus === 'UNPRICED') {
       setEditingMeter(null);
-      setPricingDrawerOpen(true);
+      setPricingModalOpen(true);
       return;
     }
     try {
@@ -345,7 +345,7 @@ export function ProvidersAndModelsTab({
         return;
       }
       setEditingMeter(found);
-      setPricingDrawerOpen(true);
+      setPricingModalOpen(true);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '加载计价规则失败');
     }
@@ -486,7 +486,7 @@ export function ProvidersAndModelsTab({
               size="sm"
               onClick={() => {
                 setEditingModel(r);
-                setModelDrawerOpen(true);
+                setModelModalOpen(true);
               }}
             >
               编辑
@@ -633,7 +633,7 @@ export function ProvidersAndModelsTab({
               size="sm"
               onClick={() => {
                 setEditingModel(r);
-                setModelDrawerOpen(true);
+                setModelModalOpen(true);
               }}
             >
               编辑
@@ -701,7 +701,7 @@ export function ProvidersAndModelsTab({
               onClick={() => {
                 setEditingModel(null);
                 setDefaultModelProviderId(providers[0]?.id);
-                setModelDrawerOpen(true);
+                setModelModalOpen(true);
               }}
             >
               手动新增模型
@@ -714,7 +714,7 @@ export function ProvidersAndModelsTab({
               size="sm"
               onClick={() => {
                 setEditingProvider(null);
-                setProviderDrawerOpen(true);
+                setProviderModalOpen(true);
               }}
             >
               ＋ 接入厂商账号
@@ -744,7 +744,7 @@ export function ProvidersAndModelsTab({
                     variant="primary"
                     onClick={() => {
                       setEditingProvider(null);
-                      setProviderDrawerOpen(true);
+                      setProviderModalOpen(true);
                     }}
                   >
                     接入第一个厂商账号
@@ -825,7 +825,7 @@ export function ProvidersAndModelsTab({
                       reason={probes[p.id]?.reason}
                       onEdit={canManage ? () => {
                         setEditingProvider(p);
-                        setProviderDrawerOpen(true);
+                        setProviderModalOpen(true);
                       } : undefined}
                     />
                   </div>
@@ -870,7 +870,7 @@ export function ProvidersAndModelsTab({
                           <DropdownMenuItem
                             onSelect={() => {
                               setEditingProvider(p);
-                              setProviderDrawerOpen(true);
+                              setProviderModalOpen(true);
                             }}
                           >
                             编辑配置
@@ -963,9 +963,9 @@ export function ProvidersAndModelsTab({
         </>
       )}
 
-      <UnifiedProviderFormDrawer
-        open={providerDrawerOpen}
-        onOpenChange={setProviderDrawerOpen}
+      <UnifiedProviderFormModal
+        open={providerModalOpen}
+        onOpenChange={setProviderModalOpen}
         catalog={catalog}
         editingProvider={editingProvider}
         onSaved={(saved, isCreate) => {
@@ -976,7 +976,7 @@ export function ProvidersAndModelsTab({
         onImpactGuard={setImpactGuard}
       />
 
-      <ModelDiscoveryDrawer
+      <ModelDiscoveryModal
         open={Boolean(discoveryProvider)}
         onOpenChange={(open) => {
           if (!open) setDiscoveryProvider(null);
@@ -988,14 +988,14 @@ export function ProvidersAndModelsTab({
         onOpenManualCreate={(prv) => {
           setEditingModel(null);
           setDefaultModelProviderId(prv.id);
-          setModelDrawerOpen(true);
+          setModelModalOpen(true);
         }}
         onGoToProfile={(profileKey) => onGoToProfiles?.(profileKey)}
       />
 
-      <ModelAssetFormDrawer
-        open={modelDrawerOpen}
-        onOpenChange={setModelDrawerOpen}
+      <ModelAssetFormModal
+        open={modelModalOpen}
+        onOpenChange={setModelModalOpen}
         providers={providers}
         catalog={catalog}
         defaultProviderId={defaultModelProviderId}
@@ -1004,9 +1004,9 @@ export function ProvidersAndModelsTab({
         onImpactGuard={setImpactGuard}
       />
 
-      <PricingMeterFormDrawer
-        open={pricingDrawerOpen}
-        onOpenChange={setPricingDrawerOpen}
+      <PricingMeterFormModal
+        open={pricingModalOpen}
+        onOpenChange={setPricingModalOpen}
         editingMeter={editingMeter}
         lockedModel={pricingPresetModel}
         activateImmediately
@@ -1045,7 +1045,7 @@ export function ProvidersAndModelsTab({
                       setManageModelsProviderId(null);
                       setEditingModel(null);
                       setDefaultModelProviderId(targetId);
-                      setModelDrawerOpen(true);
+                      setModelModalOpen(true);
                     }}
                   >
                     手动新增

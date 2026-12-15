@@ -1,7 +1,8 @@
-import type { KybAttemptType, KybCheckStatus, KybEntityType, KybStatus } from '@lingshu/shared';
+import type { KybMaterial, KybAttemptType, KybCheckStatus, KybEntityType, KybStatus } from '@lingshu/shared';
 import { merchantFetch } from '../api-client';
 
 export interface MerchantKybVerification {
+  readonly materials?: readonly KybMaterial[];
   readonly kybId: string;
   readonly entityType: KybEntityType;
   readonly companyName: string;
@@ -35,6 +36,7 @@ export interface MerchantKybHistoryItem {
 }
 
 export interface MerchantKybAttemptItem {
+  readonly materials?: readonly KybMaterial[];
   readonly id: string;
   readonly kybId: string | null;
   readonly attemptType: KybAttemptType;

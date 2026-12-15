@@ -1,3 +1,4 @@
+import { KybMaterials } from './KybLicensePreview';
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { CircleAlert, Clock3, ShieldAlert, ShieldCheck } from 'lucide-react';
@@ -64,6 +65,7 @@ export function KybStartOverview(props: {
           ]}
         />
       ) : null}
+      {(rejected || revoked) && verification && <KybMaterials files={verification.materials} />}
       <VerifyEnds hint={props.isManualOnly ? '免费自动核验次数已用完，本次提交人工复审' : <AttemptHint remaining={props.remaining} />}>
         <Button type="button" variant="primary" onClick={props.onStart}>{ctaLabel}</Button>
       </VerifyEnds>
@@ -170,6 +172,7 @@ export function KybPendingPanel(props: { status: MerchantKybStatus; wide?: boole
           ]}
         />
       ) : null}
+      {verification && <KybMaterials files={verification.materials} />}
       {error ? <InlineCallout tone="error">{error}</InlineCallout> : null}
       {props.status.capabilities.canWithdrawReview ? (
         <VerifyEnds>
@@ -205,17 +208,17 @@ export function KybApprovedPanel(props: {
       <VerifyHero
         icon={<ShieldCheck strokeWidth={1.75} aria-hidden="true" />}
         title="企业认证已生效"
-        description="直播助播、AI 外呼等能力可按套餐开通。"
+        description={props.verification.companyName}
       />
       <RecordLines
         items={[
           { label: '主体类型', value: props.verification.entityType === 'INDIVIDUAL_BUSINESS' ? '个体工商户' : '企业' },
-          { label: '企业名称', value: props.verification.companyName },
           { label: '统一社会信用代码', value: maskCreditCodeDisplay(props.verification.creditCode) },
           { label: '法定代表人', value: maskLegalPersonDisplay(props.verification.legalPersonName) },
           { label: '认证时间', value: formatArchiveDateTime(props.verification.verifiedAt) },
         ]}
       />
+      <KybMaterials files={props.verification.materials} />
       {limited && nextAt ? <VerifyTip tone="warn">{revokeRateLimitCopy(formatLocalDateTime(nextAt))}</VerifyTip> : null}
       <VerifyEnds hint="变更主体时使用 · 30 天内限解除 1 次">
         <Button

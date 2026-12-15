@@ -12,7 +12,6 @@ import {
   DirectoryRow,
   DirectorySheet,
   DirectoryToolbar,
-  Drawer,
   FormField,
   InlineCallout,
   Modal,
@@ -46,7 +45,7 @@ export function StoresSettingsPage() {
   const { tenant, refreshSession } = useMerchantSession();
   const isReadOnlyFrozen = Boolean(tenant?.isFrozen || tenant?.status === 'FROZEN_READONLY');
 
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [storeModalOpen, setStoreModalOpen] = useState(false);
   const [editingStore, setEditingStore] = useState<StoreManageItemDto | null>(null);
   const [name, setName] = useState('');
   const [city, setCity] = useState('');
@@ -68,24 +67,24 @@ export function StoresSettingsPage() {
     await queryClient.invalidateQueries({ queryKey: ['merchant-stores-manage'] });
   };
 
-  const openCreateDrawer = () => {
+  const openCreateModal = () => {
     setEditingStore(null);
     setName('');
     setCity('');
     setAddress('');
     setNameError(undefined);
     setFormError(undefined);
-    setDrawerOpen(true);
+    setStoreModalOpen(true);
   };
 
-  const openEditDrawer = (store: StoreManageItemDto) => {
+  const openEditModal = (store: StoreManageItemDto) => {
     setEditingStore(store);
     setName(store.name);
     setCity(store.city);
     setAddress(store.address);
     setNameError(undefined);
     setFormError(undefined);
-    setDrawerOpen(true);
+    setStoreModalOpen(true);
   };
 
   const saveMutation = useMutation({
@@ -102,7 +101,7 @@ export function StoresSettingsPage() {
     },
     onSuccess: async () => {
       toast.success(editingStore ? '门店信息已更新' : '门店创建成功');
-      setDrawerOpen(false);
+      setStoreModalOpen(false);
       await invalidateAll();
     },
     onError: (err) => {
@@ -202,7 +201,7 @@ export function StoresSettingsPage() {
             variant="primary"
             disabled={isReadOnlyFrozen}
             title={isReadOnlyFrozen ? '当前企业处于只读冻结状态，无法新建门店' : undefined}
-            onClick={openCreateDrawer}
+            onClick={openCreateModal}
           >
             <Plus className="size-4" strokeWidth={1.75} aria-hidden="true" />
             新建门店
@@ -216,7 +215,7 @@ export function StoresSettingsPage() {
         <DirectoryBlank
           title="暂无门店"
           action={(
-            <Button type="button" variant="primary" disabled={isReadOnlyFrozen} onClick={openCreateDrawer}>
+            <Button type="button" variant="primary" disabled={isReadOnlyFrozen} onClick={openCreateModal}>
               新建门店
             </Button>
           )}
@@ -248,7 +247,7 @@ export function StoresSettingsPage() {
                   <Text tone="muted">—</Text>
                 ) : (
                   <>
-                    <Button type="button" variant="brand-outline" size="sm" onClick={() => openEditDrawer(store)}>
+                    <Button type="button" variant="brand-outline" size="sm" onClick={() => openEditModal(store)}>
                       编辑
                     </Button>
                     {store.status === 'ACTIVE' ? (
@@ -286,12 +285,11 @@ export function StoresSettingsPage() {
         </DirectorySheet>
       )}
 
-      {/* 新建 / 编辑门店抽屉 */}
-      <Drawer
-        mode="form"
-        open={drawerOpen}
+      {/* 新建 / 编辑门店弹窗 */}
+      <Modal
+        open={storeModalOpen}
         onOpenChange={(open) => {
-          if (!saveMutation.isPending) setDrawerOpen(open);
+          if (!saveMutation.isPending) setStoreModalOpen(open);
         }}
         title={editingStore ? '编辑门店' : '新建门店'}
         description={editingStore ? '修改门店基础资料，保存后同步更新侧边栏门店列表' : '新增营业中门店，创建后可分配店长与运营成员'}
@@ -301,7 +299,7 @@ export function StoresSettingsPage() {
               type="button"
               variant="secondary"
               disabled={saveMutation.isPending}
-              onClick={() => setDrawerOpen(false)}
+              onClick={() => setStoreModalOpen(false)}
             >
               取消
             </Button>
@@ -361,7 +359,7 @@ export function StoresSettingsPage() {
             )}
           </FormField>
         </form>
-      </Drawer>
+      </Modal>
 
       {/* 冻结门店确认弹窗 */}
       <Modal

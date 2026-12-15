@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
-import { ExternalLink, RefreshCw } from 'lucide-react';
+import { Maximize2, RefreshCw } from 'lucide-react';
 import {
   Button,
+  DocumentPreview,
   InlineCallout,
   OpsKvRow,
   OpsStateDot,
@@ -29,10 +30,17 @@ function newKey(): string {
 /** 证照纸面预览：对齐原型 `.paper` */
 function LicensePaper(props: {
   url: string | null;
+  supplements: readonly string[];
   companyName: string;
   creditCode: string;
   onRefresh: () => void;
 }) {
+  const [index, setIndex] = useState<number | null>(null);
+  const files = [
+    ...(props.url ? [{ name: '营业执照原件', fileId: 'license', previewUrl: props.url }] : []),
+    ...props.supplements.map((previewUrl, i) => ({ name: '补充材料 ' + (i + 1), fileId: String(i), previewUrl })),
+  ];
+  const pdf = /\.pdf(?:$|[?#])/i.test(props.url ?? '');
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -43,7 +51,7 @@ function LicensePaper(props: {
     <div className="admin-ops-paper">
       <small>证照预览</small>
       <h3>营业执照</h3>
-      {props.url && !failed ? (
+      {props.url && !failed && !pdf ? (
         <img
           src={props.url}
           alt="营业执照原件"
@@ -60,22 +68,26 @@ function LicensePaper(props: {
             {props.creditCode}
           </Text>
           <Text size="label" tone="muted">
-            {props.url ? '预览链接已失效，请刷新后重试' : '暂时无法预览营业执照原件'}
+            {props.url ? failed ? '预览链接已失效，请刷新后重试' : 'PDF 文档' : '暂时无法预览营业执照原件'}
           </Text>
         </>
       )}
       <div className="admin-ops-end-ops" style={{ marginTop: 4, justifyContent: 'center' }}>
-        {props.url && !failed ? (
+        {props.url ? (
           <Button
             type="button"
             variant="secondary"
             size="sm"
-            onClick={() => window.open(props.url!, '_blank', 'noopener,noreferrer')}
+            onClick={() => setIndex(0)}
           >
-            查看原图
-            <ExternalLink className="size-3.5" aria-hidden="true" />
+            {pdf ? '预览 PDF' : '查看原图'}
+            <Maximize2 className="size-3.5" aria-hidden="true" />
           </Button>
         ) : null}
+        {props.supplements.length > 0 && <Button variant="text" size="sm" onClick={() => setIndex(props.url ? 1 : 0)}>
+          补充材料 · {props.supplements.length}
+        </Button>}
+        {index !== null && <DocumentPreview files={files} index={index} onIndexChange={setIndex} onClose={() => setIndex(null)} />}
         <Button type="button" variant="text" size="sm" onClick={props.onRefresh}>
           <RefreshCw className="size-3.5" aria-hidden="true" />
           刷新预览
@@ -235,6 +247,7 @@ export function AdminKybDetailPage() {
                 <div className="admin-ops-compare">
                   <LicensePaper
                     url={detail.licensePreviewUrl}
+                    supplements={detail.supplementPreviewUrls}
                     companyName={verification.companyName}
                     creditCode={verification.creditCode}
                     onRefresh={() => void load(kybId)}

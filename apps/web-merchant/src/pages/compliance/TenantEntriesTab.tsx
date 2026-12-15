@@ -33,7 +33,7 @@ import {
   merchantComplianceApi,
   type TenantWordEntryDto,
 } from '../../api/compliance-api';
-import { TenantEntryDrawer } from './TenantEntryDrawer';
+import { TenantEntryModal } from './TenantEntryModal';
 
 const LAYER_OPTIONS = TENANT_COMPLIANCE_DICT_LAYERS.map((v) => ({
   value: v,
@@ -83,7 +83,7 @@ export function TenantEntriesTab() {
     TENANT_WHITELIST: 0,
   });
 
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [detailModalOpen, setDetailModalOpen] = useState(false);
   const [editing, setEditing] = useState<TenantWordEntryDto | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<TenantWordEntryDto | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
@@ -262,7 +262,7 @@ export function TenantEntriesTab() {
             size="sm"
             onClick={() => {
               setEditing(r);
-              setDrawerOpen(true);
+              setDetailModalOpen(true);
             }}
           >
             编辑
@@ -297,7 +297,7 @@ export function TenantEntriesTab() {
             disabled={quotaReached}
             onClick={() => {
               setEditing(null);
-              setDrawerOpen(true);
+              setDetailModalOpen(true);
             }}
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
@@ -373,7 +373,7 @@ export function TenantEntriesTab() {
               disabled={quotaReached}
               onClick={() => {
                 setEditing(null);
-                setDrawerOpen(true);
+                setDetailModalOpen(true);
               }}
             >
               新增词条
@@ -404,9 +404,9 @@ export function TenantEntriesTab() {
         </>
       )}
 
-      <TenantEntryDrawer
-        open={drawerOpen}
-        onOpenChange={setDrawerOpen}
+      <TenantEntryModal
+        open={detailModalOpen}
+        onOpenChange={setDetailModalOpen}
         layer={layer}
         editing={editing}
         onSaved={async () => {

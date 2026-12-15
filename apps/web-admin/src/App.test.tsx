@@ -259,7 +259,7 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
     });
   });
 
-  it('996 AC-08 & AC-09: /tenants 支持打开详情抽屉并执行风控冻结弹窗提交', async () => {
+  it('996 AC-08 & AC-09: /tenants 支持打开详情弹窗并执行风控冻结弹窗提交', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = String(input);
       if (url.includes('/api/v1/admin/tenants/tn_gov_01/freeze') && init?.method === 'POST') {

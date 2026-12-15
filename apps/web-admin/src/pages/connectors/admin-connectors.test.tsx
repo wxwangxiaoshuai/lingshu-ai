@@ -180,13 +180,13 @@ describe('AdminConnectorsPage (T6)', () => {
       expect(screen.getByText('工商企查官方连接器')).toBeTruthy();
     });
 
-    // 1. 编辑抽屉：listMeters 403 降级为手动输入
+    // 1. 编辑弹窗：listMeters 403 降级为手动输入
     fireEvent.click(screen.getByRole('button', { name: '编辑' }));
     expect(await screen.findByText(/当前账号无计费目录读取权限/)).toBeTruthy();
     expect(screen.getByLabelText('query_company计费项标识')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '取消' }));
 
-    // 2. 720px 沙箱试跑抽屉：填入示例 + 运行试跑
+    // 2. 720px 沙箱试跑弹窗：填入示例 + 运行试跑
     fireEvent.click(screen.getByRole('button', { name: '试跑' }));
     fireEvent.click(await screen.findByRole('button', { name: '填入示例' }));
     fireEvent.click(screen.getByRole('button', { name: '运行试跑' }));
@@ -203,7 +203,7 @@ describe('AdminConnectorsPage (T6)', () => {
       expect(screen.getByText(/预估 30 积分/)).toBeTruthy();
     });
 
-    // 关闭抽屉（按 Esc）
+    // 关闭弹窗（按 Esc）
     fireEvent.keyDown(document, { key: 'Escape' });
 
     // 3. 紧急下线 AlertDialog 二次确认
@@ -273,8 +273,8 @@ describe('AdminConnectorsPage (T6)', () => {
     expect(screen.getByTestId('form-val').textContent).toContain('"limit":10');
   });
 
-  it('allows unchecking legacy connector id and namespacedToolName in PlatformSkillDrawer', async () => {
-    const { PlatformSkillDrawer } = await import('./PlatformSkillDrawer');
+  it('allows unchecking legacy connector id and namespacedToolName in PlatformSkillModal', async () => {
+    const { PlatformSkillModal } = await import('./PlatformSkillModal');
     const updateSkillSpy = vi.spyOn(adminCapabilityApi, 'updateSkill').mockResolvedValue({
       id: 'sk_plat_legacy',
       skillCode: 'plat_legacy',
@@ -288,7 +288,7 @@ describe('AdminConnectorsPage (T6)', () => {
     });
 
     render(
-      <PlatformSkillDrawer
+      <PlatformSkillModal
         open
         onOpenChange={vi.fn()}
         editingSkill={{

@@ -133,7 +133,7 @@ export function KybWizard(props: {
           ) : (
             <Text size="label" weight="medium">认证信息</Text>
           )}
-          {activeTab === 'info' || !isOwner ? (
+          {(activeTab === 'info' && screen.kind !== 'approved') || !isOwner ? (
             <Text as="small" size="label" tone="muted" className="verify-caption">{KYB_STATUS_LABELS[displayStatus]}</Text>
           ) : null}
         </div>
@@ -202,6 +202,7 @@ export function KybWizard(props: {
                     fileId: status.verification.licenseFileId,
                     name: UPLOADED_LICENSE_NAME,
                     sizeBytes: 0,
+                    mimeType: status.verification.materials?.find(file => file.kind === 'license')?.mimeType,
                     previewUrl: status.verification.licensePreviewUrl,
                   }
                   : null,

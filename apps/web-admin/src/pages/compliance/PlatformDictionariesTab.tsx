@@ -35,7 +35,7 @@ import {
 } from '../../api/compliance-api';
 import { BatchImportModal } from './BatchImportModal';
 import { PlatformDictModal } from './PlatformDictModal';
-import { PlatformEntryDrawer } from './PlatformEntryDrawer';
+import { PlatformEntryModal } from './PlatformEntryModal';
 
 const LAYER_FILTER_OPTIONS = [
   { value: '__all__', label: '全部层级' },
@@ -78,7 +78,7 @@ export function PlatformDictionariesTab() {
   const [entriesLoading, setEntriesLoading] = useState(false);
   const [entriesError, setEntriesError] = useState<string | undefined>();
 
-  const [entryDrawerOpen, setEntryDrawerOpen] = useState(false);
+  const [entryModalOpen, setEntryModalOpen] = useState(false);
   const [editingEntry, setEditingEntry] = useState<ComplianceWordEntryDto | null>(null);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ComplianceWordEntryDto | null>(null);
@@ -233,7 +233,7 @@ export function PlatformDictionariesTab() {
             size="sm"
             onClick={() => {
               setEditingEntry(r);
-              setEntryDrawerOpen(true);
+              setEntryModalOpen(true);
             }}
           >
             编辑
@@ -391,7 +391,7 @@ export function PlatformDictionariesTab() {
               disabled={!selectedDict}
               onClick={() => {
                 setEditingEntry(null);
-                setEntryDrawerOpen(true);
+                setEntryModalOpen(true);
               }}
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
@@ -411,7 +411,7 @@ export function PlatformDictionariesTab() {
                 variant="primary"
                 onClick={() => {
                   setEditingEntry(null);
-                  setEntryDrawerOpen(true);
+                  setEntryModalOpen(true);
                 }}
               >
                 新增词条
@@ -455,9 +455,9 @@ export function PlatformDictionariesTab() {
         }}
       />
 
-      <PlatformEntryDrawer
-        open={entryDrawerOpen}
-        onOpenChange={setEntryDrawerOpen}
+      <PlatformEntryModal
+        open={entryModalOpen}
+        onOpenChange={setEntryModalOpen}
         dictId={selectedDict?.id ?? null}
         editing={editingEntry}
         onSaved={loadEntries}

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { AlertCircle, AlertTriangle, CheckCircle2, Info, LockKeyhole, Coins, Sparkles, X } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CheckCircle2, Info, LockKeyhole, CalendarClock, Coins, Sparkles, X } from 'lucide-react';
 
 const CALLOUT_STYLES = {
   info: { cls: 'bg-surface-selected text-brand-strong', Icon: Info },
@@ -33,21 +33,33 @@ const TOP_BANNER_TONE_CLS = {
 /** L3 系统级顶部单行告警横幅（紧贴主画布顶缘） */
 export function TopBanner(props: {
   tone: 'info' | 'warn' | 'error';
-  appearance?: 'default' | 'credit' | 'frozen';
+  appearance?: 'default' | 'credit' | 'renewal' | 'frozen';
   message: string;
   action?: ReactNode;
   onDismiss?: () => void;
   dismissAriaLabel?: string;
 }) {
   const cls = TOP_BANNER_TONE_CLS[props.tone];
-  if (props.appearance && props.appearance !== 'default') {
-    const credit = props.appearance === 'credit';
-    const Icon = credit ? Coins : LockKeyhole;
+  if (props.appearance === 'renewal' || props.appearance === 'credit') {
+    const renewal = props.appearance === 'renewal';
+    const NoticeIcon = renewal ? CalendarClock : Coins;
     return (
-      <div role="alert" className={credit ? 'pt-1 pb-2' : 'px-3 py-2'}>
+      <div
+        role={renewal ? 'status' : 'alert'}
+        className={`flex items-center justify-center gap-2 text-label leading-5 text-content-muted ${renewal ? 'merchant-renewal px-3 py-1.5' : ''}`}
+      >
+        <NoticeIcon className="size-4 shrink-0 text-brand-action" aria-hidden="true" />
+        <span className="min-w-0">{props.message}</span>
+        {props.action && <span className="shrink-0">{props.action}</span>}
+      </div>
+    );
+  }
+  if (props.appearance === 'frozen') {
+    return (
+      <div role="alert" className="px-3 py-2">
         <div className="mx-auto flex w-fit max-w-[min(100%,760px)] items-center gap-2 rounded-xl border border-outline/70 bg-surface/95 py-1.5 pl-2 pr-3 text-label shadow-sm">
           <span className={`inline-flex size-6 shrink-0 items-center justify-center rounded-lg ${cls}`}>
-            <Icon className="size-3.5" strokeWidth={1.8} aria-hidden="true" />
+            <LockKeyhole className="size-3.5" strokeWidth={1.8} aria-hidden="true" />
           </span>
           <span className="min-w-0 break-words leading-5 text-content">{props.message}</span>
           {props.action ? (

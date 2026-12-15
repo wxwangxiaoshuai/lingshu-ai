@@ -3,7 +3,7 @@
  * 或 `exempt`（豁免并写明理由）中。画廊 `GalleryPage` 的各分区逐项展示这些组件。
  */
 export const covers: readonly string[] = [
-  'Button','Textarea','BrandMark','BrandLogo','Modal','Drawer','FormField','TextInput','TooltipProvider','Tooltip','Popover',
+  'Button','Textarea','BrandMark','BrandLogo','Modal','FormField','TextInput','TooltipProvider','Tooltip','Popover',
   'AppToaster','TopBanner','InlineCallout','DismissibleNoticeBar','StatusBadge','Card','MetricCapsule','SelectInput',
   'DropdownMenu','DropdownMenuTrigger','DropdownMenuContent','DropdownMenuItem','DropdownMenuSeparator','Notification',
   'PhoneInput','SmsCodeInput','PasswordInput','LightTable','A2UISurface','StepRail','PageContainer','PageSkeleton',
@@ -18,6 +18,7 @@ export const covers: readonly string[] = [
   'Avatar',
   'Progress',
   'FileUploader',
+  'DocumentPreview',
   'Skeleton',
   'AppIcon',
   'Breadcrumb',
@@ -25,7 +26,7 @@ export const covers: readonly string[] = [
   'Pagination',
   'Combobox',
   'CommandPalette',
-  'DrawerFormFooter',
+  'ModalFormFooter',
   'AlertDialog',
   'Tabs',
   'Topbar',

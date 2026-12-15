@@ -26,7 +26,7 @@ export interface ImageGenPlaygroundProps {
   readonly target: ModelTarget;
   readonly config?: Partial<ImageGenModelConfig>;
   readonly modelsByKey?: ReadonlyMap<string, AdminModelAssetDto>;
-  readonly onCloseDrawer?: () => void;
+  readonly onCloseModal?: () => void;
 }
 
 const QUALITY_LABELS: Record<string, string> = {
@@ -40,7 +40,7 @@ export function ImageGenPlayground({
   target,
   config,
   modelsByKey,
-  onCloseDrawer,
+  onCloseModal,
 }: ImageGenPlaygroundProps) {
   const sizes = config?.supportedSizes?.length ? config.supportedSizes : ['1024x1024'];
   const ratios = config?.supportedAspectRatios?.length ? config.supportedAspectRatios : ['1:1', '16:9', '9:16'];
@@ -172,9 +172,9 @@ export function ImageGenPlayground({
         <Button type="button" variant="primary" loading={submitting} onClick={() => void handleSubmit()}>
           开始生成图像
         </Button>
-        {jobId && onCloseDrawer ? (
-          <Button type="button" variant="secondary" onClick={onCloseDrawer}>
-            关闭抽屉，后台继续
+        {jobId && onCloseModal ? (
+          <Button type="button" variant="secondary" onClick={onCloseModal}>
+            关闭弹窗，后台继续
           </Button>
         ) : null}
       </div>
@@ -187,7 +187,7 @@ export function ImageGenPlayground({
             summary={buildAsyncJobPlaygroundSummary(target, jobHandle, jobDetail, modelsByKey)}
           />
           <InlineCallout tone="info">
-            任务已提交至后台队列处理，可留在当前页等待成品，或关闭抽屉后在「异步任务」中查看进度。
+            任务已提交至后台队列处理，可留在当前页等待成品，或关闭弹窗后在「异步任务」中查看进度。
           </InlineCallout>
           <StepRail
             label="图像生成进度"

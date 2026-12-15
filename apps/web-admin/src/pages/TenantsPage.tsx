@@ -63,7 +63,7 @@ export function TenantsPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
-  // 详情抽屉与操作弹窗
+  // 详情弹窗与操作弹窗
   const [detailTenantId, setDetailTenantId] = useState<TenantId | null>(null);
   const [detailTab, setDetailTab] = useState<'overview' | 'credits' | 'subscription'>('overview');
   const [freezeAction, setFreezeAction] = useState<{

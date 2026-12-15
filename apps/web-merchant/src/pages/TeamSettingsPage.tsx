@@ -63,8 +63,8 @@ export function TeamSettingsPage() {
   // 加入申请筛选
   const [requestStatusFilter, setRequestStatusFilter] = useState<'PENDING' | 'ALL'>('PENDING');
 
-  // 添加/编辑成员抽屉
-  const [memberDrawerOpen, setMemberDrawerOpen] = useState(false);
+  // 添加/编辑成员弹窗
+  const [memberModalOpen, setMemberModalOpen] = useState(false);
   const [editingMember, setEditingMember] = useState<TeamMemberDto | null>(null);
   const [mobile, setMobile] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -72,8 +72,8 @@ export function TeamSettingsPage() {
   const [storeId, setStoreId] = useState<StoreId | ''>('');
   const [memberFormError, setMemberFormError] = useState<string | undefined>();
 
-  // 邀请成员抽屉
-  const [inviteDrawerOpen, setInviteDrawerOpen] = useState(false);
+  // 邀请成员弹窗
+  const [inviteModalOpen, setInviteModalOpen] = useState(false);
   const [inviteRole, setInviteRole] = useState<MerchantSubRole>('store_operator');
   const [inviteStoreId, setInviteStoreId] = useState<StoreId | ''>('');
   const [inviteHours, setInviteHours] = useState<24 | 168 | 720>(168);
@@ -116,7 +116,7 @@ export function TeamSettingsPage() {
   const invitesQuery = useQuery({
     queryKey: ['merchant-team-invites'],
     queryFn: () => merchantTeamApi.listInvites(),
-    enabled: inviteDrawerOpen,
+    enabled: inviteModalOpen,
   });
 
   const invalidateTeam = async () => {
@@ -127,17 +127,17 @@ export function TeamSettingsPage() {
     ]);
   };
 
-  const openAddMemberDrawer = () => {
+  const openAddMemberModal = () => {
     setEditingMember(null);
     setMobile('');
     setDisplayName('');
     setRole('store_operator');
     setStoreId(activeStores[0]?.id ?? '');
     setMemberFormError(undefined);
-    setMemberDrawerOpen(true);
+    setMemberModalOpen(true);
   };
 
-  const openEditMemberDrawer = (member: TeamMemberDto) => {
+  const openEditMemberModal = (member: TeamMemberDto) => {
     setEditingMember(member);
     setMobile(member.mobile);
     setDisplayName(member.displayName);
@@ -145,7 +145,7 @@ export function TeamSettingsPage() {
     const matchedActive = Boolean(member.storeId && activeStores.some((s) => s.id === member.storeId));
     setStoreId(matchedActive && member.storeId ? member.storeId : (activeStores[0]?.id ?? ''));
     setMemberFormError(undefined);
-    setMemberDrawerOpen(true);
+    setMemberModalOpen(true);
   };
 
   const saveMemberMutation = useMutation({
@@ -172,7 +172,7 @@ export function TeamSettingsPage() {
       } else {
         toast.success('成员已添加，初始密码已通过短信发送至员工手机');
       }
-      setMemberDrawerOpen(false);
+      setMemberModalOpen(false);
       await invalidateTeam();
     },
     onError: (err) => {
@@ -350,9 +350,9 @@ export function TeamSettingsPage() {
         onTab={setActiveTab}
         onInvite={() => {
           setLatestInvite(null);
-          setInviteDrawerOpen(true);
+          setInviteModalOpen(true);
         }}
-        onAdd={openAddMemberDrawer}
+        onAdd={openAddMemberModal}
         keyword={keyword}
         onKeyword={setKeyword}
         roleFilter={roleFilter}
@@ -365,7 +365,7 @@ export function TeamSettingsPage() {
           setStatusFilter('');
         }}
         members={members}
-        onEdit={openEditMemberDrawer}
+        onEdit={openEditMemberModal}
         onDisable={setDisableTarget}
         onEnable={(member) => enableMutation.mutate(member)}
         enablingId={enableMutation.isPending ? enableMutation.variables?.id : undefined}
@@ -391,9 +391,9 @@ export function TeamSettingsPage() {
       {/* 添加 / 编辑成员弹窗 */}
       <Modal
         size="md"
-        open={memberDrawerOpen}
+        open={memberModalOpen}
         onOpenChange={(open) => {
-          if (!saveMemberMutation.isPending) setMemberDrawerOpen(open);
+          if (!saveMemberMutation.isPending) setMemberModalOpen(open);
         }}
         title={editingMember ? '编辑成员' : '添加成员'}
         description={editingMember ? '调整成员姓名、角色或所属营业中门店' : '直接开通门店员工账号，由系统短信下发初始密码'}
@@ -403,7 +403,7 @@ export function TeamSettingsPage() {
               type="button"
               variant="secondary"
               disabled={saveMemberMutation.isPending}
-              onClick={() => setMemberDrawerOpen(false)}
+              onClick={() => setMemberModalOpen(false)}
             >
               取消
             </Button>
@@ -487,8 +487,8 @@ export function TeamSettingsPage() {
       {/* 邀请成员弹窗 */}
       <Modal
         size="lg"
-        open={inviteDrawerOpen}
-        onOpenChange={setInviteDrawerOpen}
+        open={inviteModalOpen}
+        onOpenChange={setInviteModalOpen}
         title="邀请成员"
         description="生成有效期内可多人使用的邀请链接与二维码，员工自助申请后由您审批开通"
       >

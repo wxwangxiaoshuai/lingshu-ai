@@ -14,7 +14,7 @@ import {
   type DataTableColumn,
 } from '@lingshu/ui';
 import { adminModelGatewayApi, type AdminInvocationSummaryDto } from '../../api/model-gateway-api';
-import { InvocationDetailDrawer } from './InvocationDetailDrawer';
+import { InvocationDetailModal } from './InvocationDetailModal';
 
 const DEFAULT_PAGE_SIZE = 10;
 
@@ -48,7 +48,7 @@ export interface InvocationsTabProps {
   readonly onJumpToAsyncJobs?: (opts?: { activeOnly?: boolean; jobId?: string }) => void;
 }
 
-/** Tab 2：调用明细（独立一屏高密度日志排查：单行水平筛选条 + 分页明细表 + 详情抽屉） */
+/** Tab 2：调用明细（独立一屏高密度日志排查：单行水平筛选条 + 分页明细表 + 详情弹窗） */
 export function InvocationsTab({ onJumpToAsyncJobs }: InvocationsTabProps) {
   const [windowKey, setWindowKey] = useState<'24h' | '7d' | '30d'>('24h');
   const [trafficSource, setTrafficSource] = useState<'all' | 'merchant' | 'platform'>('all');
@@ -303,7 +303,7 @@ export function InvocationsTab({ onJumpToAsyncJobs }: InvocationsTabProps) {
         />
       </section>
 
-      <InvocationDetailDrawer
+      <InvocationDetailModal
         invocationId={detailId}
         onClose={() => setDetailId(null)}
         onOpenAsyncJob={(jobId) => onJumpToAsyncJobs?.({ jobId })}

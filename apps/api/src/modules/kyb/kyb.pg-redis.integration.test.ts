@@ -54,6 +54,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
     let dbHandle: DbPoolHandle;
     let redisHandle: RedisHandle;
     let app: FastifyInstance;
+    const cachePrefix = `kyb-test-${crypto.randomUUID()}:`;
     const createdTenantIds: TenantId[] = [];
     const createdAdminMobiles: string[] = [];
 
@@ -216,6 +217,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       const logger = createLogger('kyb-pg-test', 'silent');
       dbHandle = createDbPool({ connectionString: testDbUrl!, applicationName: 'kyb-pg-test', logger });
       redisHandle = createRedisClient({ url: testRedisUrl!, purpose: 'general', logger });
+      redisHandle.client.options.keyPrefix = cachePrefix;
       app = await buildApp({ env: PG_ENV, db: dbHandle, redis: redisHandle });
     });
 
@@ -243,7 +245,21 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         }
       }
       await app?.close();
-      await redisHandle?.close();
+      if (redisHandle) {
+        // 只移除本轮签发的会话、限流和核身缓存，不影响共享 Redis 的其他任务。
+        const client = redisHandle.client.duplicate({ keyPrefix: '' });
+        try {
+          let cursor = '0';
+          do {
+            const [next, keys] = await client.scan(cursor, 'MATCH', cachePrefix + '*', 'COUNT', 100);
+            if (keys.length) await client.unlink(...keys);
+            cursor = next;
+          } while (cursor !== '0');
+        } finally {
+          await client.quit();
+          await redisHandle.close();
+        }
+      }
       await dbHandle?.close();
     });
 
@@ -604,6 +620,31 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       expect(mr1.json().data.status).toBe('MANUAL_REVIEW_PENDING');
       const kybIdA = mr1.json().data.kybId as KybId;
 
+      const status = await app.inject({
+        method: 'GET', url: '/api/v1/merchant/kyb/status', headers: { cookie: merchantA.cookie },
+      });
+      expect(status.statusCode).toBe(200);
+      const archive = status.json().data;
+      expect(archive.verification.materials).toMatchObject([
+        { kind: 'license', fileId: licenseA, mimeType: 'image/png' },
+        { kind: 'supplement', fileId: supplementA, name: 'license.png' },
+      ]);
+      expect(archive.attempts[0].materials).toEqual(archive.verification.materials);
+      expect(archive.attempts[1].materials).toHaveLength(1);
+      const manager = { tenantId: merchantA.tenantId, role: 'store_manager' as const,
+        traceId: IdFactory.trace(), userId: IdFactory.user() };
+      const limited = await app.kybCenter!.kybService.getMerchantStatus(manager, { status: 'ACTIVE', isFrozen: false });
+      expect(limited.verification?.materials).toBeUndefined();
+      expect(limited.verification?.licensePreviewUrl).toBeUndefined();
+      expect(limited.attempts[0]?.materials).toBeUndefined();
+      await expect(app.fileCenter!.fileService.getDownloadUrl(manager, licenseA)).rejects.toMatchObject({ httpStatus: 403 });
+      const preview = await app.inject({ method: 'GET', url: `/api/v1/merchant/files/${supplementA}/download-url`,
+        headers: { cookie: merchantA.cookie } });
+      expect(preview.statusCode).toBe(200);
+      const foreign = await app.inject({ method: 'GET', url: `/api/v1/merchant/files/${supplementA}/download-url`,
+        headers: { cookie: merchantB.cookie } });
+      expect(foreign.statusCode).toBe(404);
+
       const withdrawRes = await app.inject({
         method: 'POST',
         url: '/api/v1/merchant/kyb/withdraw',
@@ -637,7 +678,9 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         headers: { cookie: adminCookie },
       });
       expect(adminDetail.statusCode).toBe(200);
-      expect(adminDetail.json().data.licensePreviewUrl).toContain('mock-cos.local');
+      const original = await app.inject({ method: 'GET', url: adminDetail.json().data.licensePreviewUrl });
+      expect(original.statusCode).toBe(200);
+      expect(original.headers['content-type']).toContain('image/png');
       // P1-1：按租户展示完整 1:N 认证历史，必须包含首次 503 ERROR 尝试流水且无孤儿 kyb_id（kybId 为 null）
       const historyAttempts = adminDetail.json().data.attempts as Array<{ checkStatus: string; kybId: string | null }>;
       const firstErr = historyAttempts.find((a) => a.checkStatus === 'ERROR');

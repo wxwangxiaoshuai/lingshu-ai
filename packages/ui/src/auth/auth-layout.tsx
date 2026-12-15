@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { BrandMark } from '../brand-logo.js';
+import { BrandLogo } from '../brand-logo.js';
 import { SkipLink } from '../shell/skip-link.js';
 import { AuthTeamStage } from './auth-team-stage.js';
 
@@ -74,8 +74,7 @@ export function AuthLayout(props: AuthLayoutProps) {
         <SkipLink />
         <main id="main-content" tabIndex={-1} className="auth-admin-card auth-skip-target">
           <div className="flex items-center gap-2.5 text-section font-bold text-content" translate="no">
-            <BrandMark size={26} title="" />
-            <span>灵枢 AI</span>
+            <BrandLogo size="md" />
           </div>
           {heading}
           {props.children}

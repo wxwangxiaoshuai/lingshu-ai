@@ -1,65 +1,45 @@
-import { useEffect, useState } from 'react';
-import { ExternalLink, RefreshCw } from 'lucide-react';
-import { Button, Surface, Text } from '@lingshu/ui';
+import { useState } from 'react';
+import { FileImage, FileText, Maximize2 } from 'lucide-react';
+import type { KybMaterial } from '@lingshu/shared';
+import { Button, DocumentPreview, Heading, Text, formatBytes } from '@lingshu/ui';
+import { previewUploadedFile } from '../../api/file-api';
+import { formatArchiveDateTime } from './kyb-flow';
 
-/** 营业执照原件直显预览卡：默认直接渲染原图，仅加载失败（链接过期）时提示刷新。 */
-export function KybLicensePreview(props: {
-  url?: string;
-  title?: string;
-  onRefresh?: () => void;
-}) {
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    setFailed(false);
-  }, [props.url]);
-
-  if (!props.url) return null;
-
+/** 流水和当前档案共用材料清单；无关联材料时绝不借用最新单据的原件。 */
+export function KybMaterials({ files = [] }: { files?: readonly KybMaterial[] }) {
+  const [index, setIndex] = useState<number | null>(null);
   return (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <Text size="label" weight="medium" tone="muted">{props.title ?? '营业执照原件'}</Text>
-        <div className="flex items-center gap-1">
-          {failed && props.onRefresh ? (
-            <Button type="button" variant="text" size="sm" onClick={props.onRefresh}>
-              <RefreshCw className="size-3.5" aria-hidden="true" />
-              刷新预览
-            </Button>
-          ) : null}
-          <Button
-            type="button"
-            variant="text"
-            size="sm"
-            onClick={() => window.open(props.url, '_blank', 'noopener,noreferrer')}
-          >
-            查看原件
-            <ExternalLink className="size-3.5" aria-hidden="true" />
-          </Button>
-        </div>
+    <section aria-label="认证附件" className="verify-materials">
+      <div className="flex items-center gap-2">
+        <Heading level={3} size="section">认证附件</Heading>
+        <Text size="label" tone="muted">{files.length} 份</Text>
       </div>
-      <Surface tone="subtle" radius="md" border="hairline" padding="sm">
-        {failed ? (
-          <div className="flex flex-col items-center justify-center gap-2 py-6 text-center">
-            <Text size="label" tone="muted">预览链接已失效，请点击刷新重新加载</Text>
-            {props.onRefresh ? (
-              <Button type="button" variant="secondary" size="sm" onClick={props.onRefresh}>
-                <RefreshCw className="size-3.5" aria-hidden="true" />
-                刷新预览
-              </Button>
-            ) : null}
-          </div>
-        ) : (
-          <img
-            src={props.url}
-            alt={props.title ?? '营业执照原件'}
-            width={520}
-            height={220}
-            className="max-h-[220px] w-full object-contain"
-            onError={() => setFailed(true)}
-          />
-        )}
-      </Surface>
-    </div>
+      {!files.length && <Text as="p" tone="muted">本次记录暂无可预览的附件</Text>}
+      <div className="verify-files">
+        {files.map((file, i) => {
+          const pdf = file.mimeType === 'application/pdf';
+          const label = file.kind === 'license' ? '营业执照' : '补充材料';
+          const Icon = pdf ? FileText : FileImage;
+          return (
+            <article className="verify-file" key={file.fileId + i}>
+              <div className="flex items-center gap-2">
+                <Icon className="size-5 shrink-0" aria-hidden="true" />
+                <Text weight="semibold">{label}</Text>
+                <Button variant="text" size="sm" className="ml-auto" onClick={() => setIndex(i)}
+                  aria-label={`预览${label} ${file.name}`}>
+                  <Maximize2 className="size-3.5" aria-hidden="true" />{pdf ? '预览 PDF' : '查看大图'}
+                </Button>
+              </div>
+              <Text as="p" className="break-all">{file.name}</Text>
+              <Text as="p" size="label" tone="muted">
+                {file.mimeType.split('/').pop()?.toUpperCase()} · {formatBytes(file.sizeBytes)} · {formatArchiveDateTime(file.confirmedAt)}
+              </Text>
+            </article>
+          );
+        })}
+      </div>
+      {index !== null && <DocumentPreview files={files} index={index} resolveUrl={previewUploadedFile}
+        onIndexChange={setIndex} onClose={() => setIndex(null)} />}
+    </section>
   );
 }

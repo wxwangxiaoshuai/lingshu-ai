@@ -14,78 +14,44 @@ export interface BrandMarkProps extends Omit<SVGProps<SVGSVGElement>, 'width' | 
 
 const SIZE_PX: Record<BrandSizePreset, number> = { sm: 32, md: 36, lg: 48 };
 
-/** 枢纽三叶的单片花瓣路径，三片按 0/120/240° 绕中心 (24,24) 旋转 */
-const PETAL =
-  'M24 24C18.5 18 19.5 8.5 27.5 5C31.5 3.3 36.5 4.5 38.6 7.8C41 11.6 39 17 34.5 19.8C31.2 21.9 27.4 23 24 24Z';
-const ROTATIONS = [0, 120, 240] as const;
-const PETAL_KEYS = ['a', 'b', 'c'] as const;
+const WING = 'M2 13L20 9Q22 8.6 24 9.2L37 14Q34 18 20 22Q26 16 2 13Z';
+const BODY = 'M5 33Q11 25 27 20Q35 18 38 13Q41 9 46 12Q43 12 41 17Q38 24 30 28L9 38L23 26Q16 27 5 33Z';
 
-/** 渐变端点全部来自 tokens.css 的 --brand-petal-*，组件内不出现十六进制 */
-function petalStops(variant: Exclude<BrandMarkVariant, 'mono'>, key: (typeof PETAL_KEYS)[number]) {
-  const prefix = variant === 'dark' ? '--brand-petal-dark' : '--brand-petal';
-  return [`var(${prefix}-${key}1)`, `var(${prefix}-${key}2)`] as const;
-}
-
-function resolveSize(size: BrandMarkProps['size']): number {
-  if (typeof size === 'number') return size;
-  return SIZE_PX[size ?? 'sm'];
-}
-
-/**
- * 灵枢 AI 品牌标志「枢纽三叶」（内联 SVG，无外部图片请求）。
- * 使用 useId 生成渐变 id，避免同页多实例 / 多变体时 id 冲突导致渐变串色。
- */
-export function BrandMark({ size, variant = 'color', title = '灵枢 AI', ...rest }: BrandMarkProps) {
+/** 小尺寸保留翼缝，避免光晕吞掉燕尾。 */
+export function BrandMark({ size = 'sm', variant = 'color', title = '灵枢 AI', ...rest }: BrandMarkProps) {
   const uid = useId().replace(/:/g, '');
-  const px = resolveSize(size);
-  const decorative = title === '';
-  const a11y = decorative ? { 'aria-hidden': true as const } : { role: 'img' as const, 'aria-label': title };
-
+  const px = typeof size === 'number' ? size : SIZE_PX[size];
+  const a11y = title ? { role: 'img', 'aria-label': title } : { 'aria-hidden': true };
   return (
     <svg viewBox="0 0 48 48" width={px} height={px} focusable="false" className="shrink-0" {...a11y} {...rest}>
-      {variant === 'mono' ? <MonoPetals /> : <ColorPetals uid={uid} variant={variant} />}
+      {variant === 'mono' ? (
+        <g fill="currentColor"><path d={WING} /><path d={BODY} /></g>
+      ) : <Swallow uid={uid} dark={variant === 'dark'} glow={px >= 24 && px <= 96} />}
     </svg>
   );
 }
 
-function MonoPetals() {
-  const opacities = [1, 0.72, 0.46] as const;
+function Swallow({ uid, dark, glow }: { uid: string; dark: boolean; glow: boolean }) {
+  const tones = [
+    ['sky', 'cyan'], ['azure', 'blue'], ['blue', 'azure'], ['deep', 'blue'],
+  ];
   return (
-    <g fill="currentColor">
-      {ROTATIONS.map((deg, i) => (
-        <path key={deg} d={PETAL} opacity={opacities[i]} transform={`rotate(${deg} 24 24)`} />
-      ))}
-    </g>
-  );
-}
-
-function ColorPetals({ uid, variant }: { uid: string; variant: Exclude<BrandMarkVariant, 'mono'> }) {
-  return (
-    <>
+    <g style={glow && dark ? { filter: 'var(--brand-glow)' } : undefined}>
       <defs>
-        {PETAL_KEYS.map((key) => {
-          const [from, to] = petalStops(variant, key);
-          return (
-            <linearGradient key={key} id={`${uid}-${key}`} gradientUnits="userSpaceOnUse" x1="24" y1="24" x2="37" y2="8">
-              <stop offset="0" style={{ stopColor: from }} />
-              <stop offset="1" style={{ stopColor: to }} />
-            </linearGradient>
-          );
-        })}
-        {/* 高光层：由枢点向外渐显的白色，增加纵深 */}
-        <linearGradient id={`${uid}-s`} gradientUnits="userSpaceOnUse" x1="24" y1="24" x2="37" y2="8">
-          <stop offset="0" style={{ stopColor: 'var(--brand-hub)', stopOpacity: 0 }} />
-          <stop offset="1" style={{ stopColor: 'var(--brand-hub)', stopOpacity: 0.35 }} />
-        </linearGradient>
+        {tones.map(([from, to], i) => (
+          <linearGradient key={i} id={`${uid}-plane${i}`} x2="25%" y2="100%">
+            <stop stopColor={`var(--brand-${from})`} />
+            <stop offset="1" stopColor={`var(--brand-${to})`} />
+          </linearGradient>
+        ))}
       </defs>
-      {ROTATIONS.map((deg, i) => (
-        <g key={deg} transform={`rotate(${deg} 24 24)`}>
-          <path d={PETAL} fill={`url(#${uid}-${PETAL_KEYS[i]})`} />
-          <path d={PETAL} fill={`url(#${uid}-s)`} />
-        </g>
-      ))}
-      <circle cx="24" cy="24" r="2.4" style={{ fill: 'var(--brand-hub)' }} />
-    </>
+      <path d={WING} fill={`url(#${uid}-plane0)`} />
+      <path d="M2 13Q26 16 20 22Q26 20.3 30 18.3Q18 14 2 13Z" fill={`url(#${uid}-plane1)`} />
+      <path d={BODY} fill={`url(#${uid}-plane2)`} />
+      <path d="M16 34.6L29 24Q35 23 38 21Q35 25.5 30 28Z" fill={`url(#${uid}-plane3)`} />
+      {glow && <path d="M21 22.9Q35 18.6 37.6 13.8" fill="none" stroke="var(--brand-light)"
+        strokeWidth="0.8" style={{ filter: 'var(--brand-glow)' }} />}
+    </g>
   );
 }
 
@@ -94,25 +60,40 @@ export interface BrandLogoProps {
   variant?: BrandMarkVariant;
   showSubtitle?: boolean;
   badge?: ReactNode;
+  compactOnMobile?: boolean;
 }
 
-/** 横版组合标：标志 +「灵枢 AI」+「LINGSHU AI」 + 可选端标签 */
-export function BrandLogo({ size = 'sm', variant = 'color', showSubtitle = true, badge }: BrandLogoProps) {
-  const titleCls =
-    size === 'lg'
-      ? 'text-heading font-semibold tracking-tight text-content leading-tight'
-      : 'text-body font-semibold tracking-tight text-content leading-tight';
-
+/** 用轮廓固定中文字形和 AI 的基线，避免系统字体替换导致组合标变形。 */
+function Wordmark({ variant, height }: { variant: BrandMarkVariant; height: number }) {
+  const dark = variant === 'dark';
+  const mono = variant === 'mono';
   return (
-    <span className="inline-flex min-w-0 items-center gap-2.5">
+    <svg aria-hidden="true" focusable="false" viewBox="0 0 388 104" height={height} width={height * 3.73}
+      fill={mono ? 'currentColor' : dark ? 'var(--brand-light)' : 'var(--ref-blue-900)'}>
+      <path d="M17 4H99Q105 4 105 10V40Q105 46 99 46H12V39H97V29H17V21H97V12H17Z
+        M12 58L19 54L32 68L25 73Z M85 68L97 54L104 58L91 73Z
+        M54 50H63Q64 86 119 96L116 103Q74 97 59 70Q45 96 3 103L0 96Q51 87 54 50Z" />
+      <path d="M151 1H159V19H173V27H159V36L175 57L169 63L159 49V101H151V49L136 74L130 70Q144 47 150 27H134V19H151Z
+        M253 4L256 7V12H186V91H259V99H184Q178 99 178 93V10Q178 4 184 4Z
+        M193 25L201 21L215 42L229 21L237 25L220 50L240 77L232 81L215 58L198 81L191 77L210 50Z" />
+      <path fillRule="evenodd" fill={mono ? 'currentColor' : dark ? 'var(--brand-azure)' : 'var(--brand-blue)'}
+        style={dark ? { filter: 'var(--brand-glow)' } : undefined}
+        d="M284 88L316 19H327L359 88H348L340 70H303L295 88ZM307 61H336L321.5 30Z M375 19H386V88H375Z" />
+    </svg>
+  );
+}
+
+export function BrandLogo({ size = 'sm', variant = 'color', showSubtitle = false, badge, compactOnMobile }: BrandLogoProps) {
+  const height = { sm: 18, md: 21, lg: 28 }[size];
+  return (
+    <span className="inline-flex min-w-0 items-center gap-1.5" translate="no">
       <BrandMark size={size} variant={variant} title="" />
-      <span className="flex min-w-0 flex-col">
-        <span className={`truncate ${titleCls}`}>灵枢 AI</span>
-        {showSubtitle ? (
-          <span className="truncate text-label font-medium leading-tight tracking-wider text-brand">LINGSHU AI</span>
-        ) : null}
+      <span className={compactOnMobile ? 'max-sm:hidden' : undefined}>
+        <span className="sr-only">灵枢 AI</span>
+        <Wordmark variant={variant} height={height} />
+        {showSubtitle && <span className="block text-label font-medium tracking-wider">LINGSHU AI</span>}
       </span>
-      {badge ? <span className="ml-0.5 shrink-0">{badge}</span> : null}
+      {badge && <span className="ml-0.5 shrink-0">{badge}</span>}
     </span>
   );
 }

@@ -13,7 +13,7 @@ interface ConnectorToolsSectionProps {
   ) => void;
 }
 
-/** 连接器详情抽屉内的可用工具策略列表子区块 */
+/** 连接器详情弹窗内的可用工具策略列表子区块 */
 export function ConnectorToolsSection({
   detail,
   canEditGovernance,

@@ -29,4 +29,11 @@ describe('门户 401 / 403 去向', () => {
     expect(shouldEndPortalSession(500, 'SYS_INTERNAL_ERROR')).toBe(false);
     expect(shouldOpenForbiddenPage(500, 'SYS_INTERNAL_ERROR')).toBe(false);
   });
+
+  it('连接器业务 403 留在当前页，不整页跳无权限', () => {
+    expect(shouldOpenForbiddenPage(403, 'CONNECTOR_SSRF_BLOCKED')).toBe(false);
+    expect(shouldOpenForbiddenPage(403, 'CONNECTOR_TRANSPORT_FORBIDDEN')).toBe(false);
+    expect(shouldOpenForbiddenPage(403, 'CONNECTOR_L3_OVERRIDE_FORBIDDEN')).toBe(false);
+    expect(shouldOpenForbiddenPage(403, 'CONNECTOR_PLATFORM_CREDENTIAL_FORBIDDEN')).toBe(false);
+  });
 });

@@ -5,7 +5,7 @@ import { z } from 'zod';
  *
  * 严格遵循 a2ui-patterns.md §5：
  * - LOCAL_UI：纯前端状态（零网络请求）
- * - INSPECT_NAV：居中 Modal 检视与白名单站内路由导航（禁外链 / 禁 Drawer）
+ * - INSPECT_NAV：居中 Modal 检视与白名单站内路由导航（禁外链）
  * - AGENT_CONTINUE：意图续聊（经 sendMessage + a2uiAction）
  * - DIRECT_API：白名单直调业务接口（仅限服务端 lingshu.business）
  * - HITL_DECISION：强事务审批/授权裁决（仅限服务端 lingshu.business）

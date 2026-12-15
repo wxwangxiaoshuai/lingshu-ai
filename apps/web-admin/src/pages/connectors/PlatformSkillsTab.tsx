@@ -18,7 +18,7 @@ import {
 import { Search } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { adminCapabilityApi, type AdminSkillDto } from '../../api/capability-api';
-import { PlatformSkillDrawer } from './PlatformSkillDrawer';
+import { PlatformSkillModal } from './PlatformSkillModal';
 
 interface PlatformSkillsTabProps {
   readonly canManage: boolean;
@@ -41,7 +41,7 @@ export function PlatformSkillsTab({
   const [keyword, setKeyword] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [skillModalOpen, setSkillModalOpen] = useState(false);
   const [editing, setEditing] = useState<AdminSkillDto | null>(null);
   const [deleting, setDeleting] = useState<AdminSkillDto | null>(null);
   const [lastTrigger, setLastTrigger] = useState(createTriggerCount);
@@ -49,7 +49,7 @@ export function PlatformSkillsTab({
   if (createTriggerCount !== lastTrigger) {
     setLastTrigger(createTriggerCount);
     setEditing(null);
-    setDrawerOpen(true);
+    setSkillModalOpen(true);
   }
 
   const loadPage = useCallback(async () => {
@@ -197,7 +197,7 @@ export function PlatformSkillsTab({
                   size="sm"
                   onClick={() => {
                     setEditing(row);
-                    setDrawerOpen(true);
+                    setSkillModalOpen(true);
                   }}
                 >
                   编辑
@@ -305,9 +305,9 @@ export function PlatformSkillsTab({
         />
       ) : null}
 
-      <PlatformSkillDrawer
-        open={drawerOpen}
-        onOpenChange={setDrawerOpen}
+      <PlatformSkillModal
+        open={skillModalOpen}
+        onOpenChange={setSkillModalOpen}
         editingSkill={editing}
         connectors={connectors}
         onSaved={() => void loadPage()}

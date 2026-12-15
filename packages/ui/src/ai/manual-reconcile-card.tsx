@@ -46,7 +46,7 @@ function formatShortTime(iso: string): string {
 
 /**
  * L4 异常核实卡片（归属 lingshu.business，走 DIRECT_API: turn.reconcile_decide）：
- * - 零 Drawer，仅「放弃任务」触发居中 AlertDialog 二次确认；
+ * - 零侧栏打断，仅「放弃任务」触发居中 AlertDialog 二次确认；
  * - 另两项单步提交并原地收敛；canDecide=false 或只读态时锁定操作并按原因展示提示。
  */
 export function ManualReconcileCard(props: ManualReconcileCardProps) {

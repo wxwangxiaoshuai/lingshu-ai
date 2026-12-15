@@ -1,5 +1,5 @@
 import { Bell, Box, ChartNoAxesColumn, Pencil, Rocket, Users } from 'lucide-react';
-import { BrandMark } from '../brand-logo.js';
+import { BrandLogo } from '../brand-logo.js';
 
 const STREET_ACTIONS = [
   { icon: Pencil, title: '写推广文案', description: '把新品卖点写成种草笔记' },
@@ -20,8 +20,7 @@ export function AuthStreet({ image }: { readonly image: string }) {
       <div className="auth-scene-art-frame" aria-hidden="true">
         <img className="auth-scene-art" src={image} alt="" width={1254} height={1254} fetchPriority="high" />
         <div className="auth-scene-shop-sign" translate="no">
-          <BrandMark title="" variant="dark" size={48} />
-          <span>灵枢 AI</span>
+          <BrandLogo variant="dark" />
         </div>
       </div>
       <header className="auth-scene-intro">

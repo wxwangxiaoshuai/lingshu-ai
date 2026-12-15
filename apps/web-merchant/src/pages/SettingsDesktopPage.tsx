@@ -16,7 +16,7 @@ import {
 import { useMerchantSession } from '../session/merchant-session';
 import {
   DesktopBindModal,
-  DesktopInspectDrawer,
+  DesktopInspectModal,
   type DesktopBindStep,
   type DesktopNodeItem,
 } from './SettingsDesktopDialogs';
@@ -236,7 +236,7 @@ export function SettingsDesktopPage() {
         }}
       />
 
-      <DesktopInspectDrawer
+      <DesktopInspectModal
         node={inspectNode}
         offlineFeedback={offlineFeedback}
         onClose={() => setInspectNode(null)}

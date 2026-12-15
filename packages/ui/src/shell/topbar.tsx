@@ -26,7 +26,7 @@ export function Topbar(props: TopbarProps) {
       aria-label={props.searchPlaceholder ?? '全局搜索'}
       className={
         isMerchant
-          ? 'inline-flex h-8 w-8 items-center justify-center gap-2 rounded-md border border-transparent bg-transparent text-label text-content-muted transition-[background-color,border-color,color] duration-fast hover:bg-surface hover:text-brand-action min-[1001px]:w-[clamp(210px,23vw,350px)] min-[1001px]:justify-between min-[1001px]:border-outline/75 min-[1001px]:bg-surface/85 min-[1001px]:px-2.5 min-[1001px]:hover:border-brand/40'
+          ? 'inline-flex h-8 w-8 items-center justify-center gap-2 rounded-md border border-transparent bg-transparent text-label text-content-muted transition-[background-color,border-color,color] duration-fast hover:bg-surface hover:text-brand-action min-[1001px]:w-[clamp(210px,23vw,350px)] min-[1001px]:justify-between min-[1001px]:border-brand/15 min-[1001px]:bg-brand-subtle/40 min-[1001px]:px-2.5 min-[1001px]:hover:border-brand/40'
           : 'inline-flex h-8 w-8 items-center justify-center gap-2 rounded-md border border-transparent bg-transparent text-label text-content-subtle transition-[background-color,border-color,color] duration-fast hover:bg-surface-subtle hover:text-content md:w-64 md:justify-between md:border-outline/80 md:bg-surface-subtle md:px-2.5 md:hover:border-brand/40 md:hover:bg-surface lg:w-80'
       }
     >
@@ -50,7 +50,7 @@ export function Topbar(props: TopbarProps) {
 
   if (isMerchant) {
     return (
-      <header className="z-20 flex h-[58px] shrink-0 items-center gap-4 bg-transparent pr-2 max-[600px]:h-[50px] max-[600px]:gap-1 max-[600px]:pr-1.5 min-[601px]:pr-4">
+      <header className="z-20 flex h-[58px] shrink-0 items-center gap-4 merchant-header pr-2 max-[600px]:h-[50px] max-[600px]:gap-1 max-[600px]:pr-1.5 min-[601px]:pr-4">
         <div
           className={`flex shrink-0 items-center justify-between gap-2 pl-0 max-[600px]:pl-1.5 ${
             props.collapsed ? 'min-[601px]:w-[78px] min-[601px]:justify-center min-[601px]:px-0' : 'min-[601px]:w-[194px] min-[601px]:pl-5 min-[601px]:pr-3'

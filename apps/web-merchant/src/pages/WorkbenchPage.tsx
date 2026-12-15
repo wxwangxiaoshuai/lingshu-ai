@@ -41,7 +41,7 @@ import { WorkbenchSidebarPanel } from './workbench/WorkbenchSidebarPanel';
 import { useAgentCapabilities } from '../hooks/use-agent-capabilities';
 import { useWorkbenchController } from './workbench/useWorkbenchController';
 
-/** 商家端 /workbench 多会话画布式 AI 工作台（工作台零抽屉，重型配置/检视统一居中 Modal） */
+/** 商家端 /workbench 多会话画布式 AI 工作台（工作台仅居中 Modal，重型配置/检视统一居中 Modal） */
 export function WorkbenchPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -273,6 +273,18 @@ export function WorkbenchPage() {
       onSend={() => ctrl.sendMessage()}
       onStop={ctrl.stopGeneration}
     />
+      {billingNotice ? (
+        <TopBanner
+          tone="warn"
+          appearance="credit"
+          message={billingNotice}
+          action={
+            <Button type="button" size="sm" variant="link" aria-label="去充值，前往订阅与账本" onClick={() => navigate('/settings/billing')}>
+              去充值<ChevronRight className="size-3.5" aria-hidden="true" />
+            </Button>
+          }
+        />
+      ) : null}
     </div>
   );
 
@@ -352,20 +364,6 @@ export function WorkbenchPage() {
             onArchiveToggle={ctrl.toggleArchiveSession}
             onDelete={ctrl.deleteSession}
           />
-        }
-        topCallout={
-          billingNotice ? (
-            <TopBanner
-              tone="warn"
-              appearance="credit"
-              message={billingNotice}
-              action={
-                <Button type="button" size="sm" variant="link" aria-label="去充值，前往订阅与账本" onClick={() => navigate('/settings/billing')}>
-                  去充值<ChevronRight className="size-3.5" aria-hidden="true" />
-                </Button>
-              }
-            />
-          ) : null
         }
         hasMessages={Boolean(ctrl.activeSession)}
         emptyCanvas={

@@ -358,7 +358,11 @@ export function createOAuth21Service(deps: OAuth21ServiceDeps) {
     }): Promise<{ readonly authorizeUrl: string; readonly state: string }> {
       const connector = await findConnectorForAuth(input.ctx, input.connectorId);
       if (input.trustDomain === 'merchant' && connector.authScope === 'PLATFORM_SHARED') {
-        throw AppError.forbidden('平台托管共享凭证仅允许管理端授权');
+        throw AppError.of({
+          code: 'CONNECTOR_PLATFORM_CREDENTIAL_FORBIDDEN',
+          httpStatus: 403,
+          message: '平台托管共享凭证仅允许管理端授权',
+        });
       }
       if (connector.authType !== 'OAUTH_2_1' || connector.authScope === 'NONE') {
         throw AppError.validation({ connectorId: ['该连接器未启用 OAuth 2.1 认证'] });

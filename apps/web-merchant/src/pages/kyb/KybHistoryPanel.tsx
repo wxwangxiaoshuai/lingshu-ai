@@ -1,7 +1,8 @@
+import { KybMaterials } from './KybLicensePreview';
 import { useMemo, useState } from 'react';
 import type { KybAttemptType, KybCheckStatus } from '@lingshu/shared/enums';
 import { FileText } from 'lucide-react';
-import { Button, EmptyState, Modal, RecordLines, Text, VerifyRecord, VerifyTip } from '@lingshu/ui';
+import { Button, EmptyState, Modal, RecordLines, VerifyRecord, VerifyTip } from '@lingshu/ui';
 import type { MerchantKybAttemptItem, MerchantKybHistoryItem } from '../../api/kyb-api';
 import {
   formatArchiveDateTime,
@@ -90,8 +91,9 @@ export function KybHistoryPanel(props: {
       <Modal
         open={Boolean(selected)}
         onOpenChange={(open) => { if (!open) setSelected(null); }}
+        size="lg"
         title="流水详情"
-        description="认证资料与办理结果"
+        description={selected ? ATTEMPT_LABEL[selected.attemptType] + ' · ' + attemptResultLabel(selected) : undefined}
         footer={
           <div className="flex justify-end">
             <Button type="button" variant="secondary" onClick={() => setSelected(null)}>关闭</Button>
@@ -99,13 +101,13 @@ export function KybHistoryPanel(props: {
         }
       >
         {selected ? (
-          <div className="max-h-[65vh] space-y-1 overflow-y-auto pr-1">
+          <div className="verify-detail">
             {selected.reason ? <VerifyTip tone="warn">{selected.reason}</VerifyTip> : null}
             <RecordLines
               items={[
                 { label: '认证方式', value: ATTEMPT_LABEL[selected.attemptType] },
                 { label: '提交时间', value: formatArchiveDateTime(selected.createdAt) },
-                { label: '主体类型', value: dossier?.entityType === 'INDIVIDUAL_BUSINESS' ? '个体工商户' : '企业' },
+                { label: '主体类型', value: !dossier?.entityType ? '—' : dossier.entityType === 'INDIVIDUAL_BUSINESS' ? '个体工商户' : '企业' },
                 { label: '企业名称', value: selected.companyName },
                 { label: '统一社会信用代码', value: maskCreditCodeDisplay(selected.creditCode) },
                 { label: '法定代表人', value: maskLegalPersonDisplay(selected.legalPersonName) },
@@ -113,9 +115,8 @@ export function KybHistoryPanel(props: {
                 ...(dossier?.verifiedAt ? [{ label: '认证时间', value: formatArchiveDateTime(dossier.verifiedAt) }] : []),
               ]}
             />
-            {!selected.reason && isPassedResult(selected) ? (
-              <Text as="p" size="label" tone="muted" className="pt-3">自动核验通过，认证已生效。</Text>
-            ) : null}
+            {dossier?.appealNote && <VerifyTip>复审说明 · {dossier.appealNote}</VerifyTip>}
+            <KybMaterials key={selected.id} files={selected.materials} />
           </div>
         ) : null}
       </Modal>

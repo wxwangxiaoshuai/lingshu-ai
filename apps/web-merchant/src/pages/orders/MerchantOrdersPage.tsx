@@ -33,7 +33,7 @@ import { handleMerchantApiError } from '../../api-client';
 import { merchantOrderApi } from '../../api/order-api';
 import { OrderCashierModal } from '../../components/cashier/OrderCashierModal';
 import { useMerchantSession } from '../../session/merchant-session';
-import { MerchantOrderDetailDrawer } from './MerchantOrderDetailDrawer';
+import { MerchantOrderDetailModal } from './MerchantOrderDetailModal';
 
 const DEFAULT_PAGE_SIZE = 10;
 
@@ -268,7 +268,7 @@ export function MerchantOrdersPage() {
         />
       ) : null}
 
-      <MerchantOrderDetailDrawer
+      <MerchantOrderDetailModal
         orderId={detailOrderId}
         open={Boolean(detailOrderId)}
         canManageBilling={canManageBilling}

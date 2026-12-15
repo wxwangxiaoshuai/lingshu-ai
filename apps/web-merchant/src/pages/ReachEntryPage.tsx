@@ -14,7 +14,7 @@ async function readReachReady(): Promise<{ ready: boolean } | { error: string }>
   }
 }
 
-/** 直播与外呼入口。未认证仍打开既有认证抽屉，避免退回只跳转、丢掉向导与返回路径。 */
+/** 直播与外呼入口。未认证仍打开既有认证弹窗，避免退回只跳转、丢掉向导与返回路径。 */
 export function ReachEntryPage() {
   const { openKybPrompt, kybPromptOpen } = useMerchantSession();
   const [ready, setReady] = useState(false);

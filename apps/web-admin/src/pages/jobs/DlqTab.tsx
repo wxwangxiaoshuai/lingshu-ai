@@ -24,7 +24,7 @@ import {
 import { handleAdminApiError } from '../../api-client';
 import { adminJobsApi } from '../../api/jobs-api';
 import { DlqBatchReplayModal } from './DlqBatchReplayModal';
-import { JobDetailDrawer } from './JobDetailDrawer';
+import { JobDetailModal } from './JobDetailModal';
 
 const MAX_BATCH_SELECT = 50;
 const QUEUE_OPTIONS = JOB_QUEUE_VALUES.map((q) => ({ value: q, label: JOB_QUEUE_LABELS[q] }));
@@ -370,7 +370,7 @@ export function DlqTab({
         </>
       )}
 
-      <JobDetailDrawer
+      <JobDetailModal
         open={detailRow !== null}
         onOpenChange={(open) => {
           if (!open) {

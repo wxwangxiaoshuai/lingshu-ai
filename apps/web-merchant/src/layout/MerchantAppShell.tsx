@@ -4,7 +4,7 @@ import { Bell, ChevronRight, HelpCircle } from 'lucide-react';
 import {
   AppShell,
   AuthRedirectingView,
-  BrandMark,
+  BrandLogo,
   Button,
   CommandPalette,
   Divider,
@@ -17,7 +17,7 @@ import {
   type CommandGroupData,
 } from '@lingshu/ui';
 import { registerMerchantForbiddenHandler } from '../api-client';
-import { KybGateDrawer } from '../components/KybGateDrawer';
+import { KybGateModal } from '../components/KybGateModal';
 import { EnterpriseAdvisorModal } from '../pages/billing/EnterpriseAdvisorModal';
 import { MERCHANT_PRIMARY_ROUTES } from '../router/routes';
 import { useMerchantSession } from '../session/merchant-session';
@@ -200,8 +200,7 @@ export function MerchantAppShell() {
 
   const brand = (
     <Link to="/workbench" aria-label="灵枢 AI 首页" className="flex items-center gap-2">
-      <BrandMark size={26} title="" />
-      <Text size="section" weight="semibold" className="whitespace-nowrap max-sm:hidden">灵枢 AI</Text>
+      <BrandLogo compactOnMobile />
     </Link>
   );
 
@@ -274,7 +273,7 @@ export function MerchantAppShell() {
             <TopBanner
               tone={resolvedBanner.tone}
               appearance={resolvedBanner.kind === 'risk_frozen' || resolvedBanner.kind === 'frozen_readonly'
-                ? 'frozen' : 'default'}
+                ? 'frozen' : resolvedBanner.kind === 'grace_period' ? 'renewal' : 'default'}
               message={resolvedBanner.message}
               onDismiss={
                 resolvedBanner.dismissible ? () => setTrialBannerDismissed(true) : undefined
@@ -284,7 +283,7 @@ export function MerchantAppShell() {
                   <Button
                     type="button"
                     size="sm"
-                    variant={resolvedBanner.tone === 'info' ? 'primary' : 'secondary'}
+                    variant={resolvedBanner.kind === 'grace_period' ? 'link' : resolvedBanner.tone === 'info' ? 'primary' : 'secondary'}
                     onClick={() => handleBannerAction(resolvedBanner.actionTarget!)}
                   >
                     {resolvedBanner.actionLabel}
@@ -308,7 +307,7 @@ export function MerchantAppShell() {
       >
         <Outlet />
       </AppShell>
-      <KybGateDrawer />
+      <KybGateModal />
       <EnterpriseAdvisorModal open={advisorOpen} onOpenChange={setAdvisorOpen} />
       <CommandPalette
         open={commandOpen}

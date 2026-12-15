@@ -21,8 +21,8 @@ import {
   type DataTableColumn,
 } from '@lingshu/ui';
 import { adminBillingApi } from '../../api/billing-api';
-import { AdminSkuFormDrawer } from './AdminSkuFormDrawer';
-import { AdminVersionHistoryDrawer } from './AdminVersionHistoryDrawer';
+import { AdminSkuFormModal } from './AdminSkuFormModal';
+import { AdminVersionHistoryModal } from './AdminVersionHistoryModal';
 import {
   ADMIN_OPS_STATUS_LABEL,
   ADMIN_PLAN_NAMES,
@@ -354,14 +354,14 @@ export function AdminCatalogSkuTab(props: AdminCatalogSkuTabProps) {
         />
       ) : null}
 
-      <AdminSkuFormDrawer
+      <AdminSkuFormModal
         open={formOpen}
         onOpenChange={setFormOpen}
         editingSku={editingSku}
         onSaved={() => void loadList()}
       />
 
-      <AdminVersionHistoryDrawer
+      <AdminVersionHistoryModal
         open={Boolean(versionTarget)}
         onOpenChange={(open) => {
           if (!open) setVersionTarget(null);

@@ -147,7 +147,7 @@ describe('MerchantBillingPage（991 商家端订阅与账本）', () => {
     expect(screen.getByText('1,200')).toBeTruthy();
   });
 
-  it('单店隐藏门店列，切至变动流水并打开扣减明细抽屉无成本泄漏（AC-04）', async () => {
+  it('单店隐藏门店列，切至变动流水并打开扣减明细弹窗无成本泄漏（AC-04）', async () => {
     renderBilling(false);
     await waitFor(() => {
       expect(screen.getByText('算力积分账本')).toBeTruthy();

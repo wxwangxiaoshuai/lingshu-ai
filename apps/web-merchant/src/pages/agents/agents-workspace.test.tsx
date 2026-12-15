@@ -133,7 +133,7 @@ describe('AgentsWorkspacePage (T4)', () => {
     const headings = screen.getAllByRole('heading', { level: 3 }).map((el) => el.textContent);
     expect(headings.indexOf('官方客户管理')).toBeLessThan(headings.indexOf('个人日程助手'));
 
-    // 打开官方连接器抽屉：专员以只读「查看」进入，且不应触发 listAudits 请求
+    // 打开官方连接器弹窗：专员以只读「查看」进入，且不应触发 listAudits 请求
     const viewBtn = screen.getByRole('button', { name: '查看' });
     fireEvent.click(viewBtn);
     await waitFor(() => {
@@ -154,7 +154,7 @@ describe('AgentsWorkspacePage (T4)', () => {
           name: '平台托管企查',
           authScope: 'PLATFORM_SHARED',
           authType: 'OAUTH_2_1',
-          credentialStatus: 'UNCONFIGURED',
+          credentialStatus: 'NOT_CONFIGURED',
           credentialMaskedHint: null,
         },
       ],
@@ -260,17 +260,20 @@ describe('AgentsWorkspacePage (T4)', () => {
     });
   });
 
-  it('uses real probeConnector in ConnectorDetailDrawer instead of dryRun sandboxRun', async () => {
-    const { ConnectorDetailDrawer } = await import('./ConnectorDetailDrawer');
+  it('uses real probeConnector in ConnectorDetailModal instead of dryRun sandboxRun', async () => {
+    const { toast } = await import('@lingshu/ui');
+    const { ConnectorDetailModal } = await import('./ConnectorDetailModal');
     const sandboxSpy = vi.spyOn(merchantCapabilityApi, 'sandboxRun');
     const probeSpy = vi
       .spyOn(merchantCapabilityApi, 'probeConnector')
       .mockRejectedValueOnce(new Error('外部接口返回 401，请检查凭证及接口是否支持 HEAD'))
       .mockResolvedValueOnce({ ok: true, durationMs: 38 });
+    const toastErrorSpy = vi.spyOn(toast, 'error').mockImplementation(() => 'toast-error' as never);
+    const toastSuccessSpy = vi.spyOn(toast, 'success').mockImplementation(() => 'toast-success' as never);
 
     const firstConnector = MOCK_CONNECTORS[0]!;
     render(
-      <ConnectorDetailDrawer
+      <ConnectorDetailModal
         connector={firstConnector}
         open
         onOpenChange={vi.fn()}
@@ -280,16 +283,20 @@ describe('AgentsWorkspacePage (T4)', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: '测试连通' }));
-    expect(await screen.findByText(/连通异常：外部接口返回 401/)).toBeTruthy();
+    await waitFor(() => {
+      expect(toastErrorSpy).toHaveBeenCalledWith(expect.stringMatching(/连通异常：外部接口返回 401/));
+    });
 
     fireEvent.click(screen.getByRole('button', { name: '测试连通' }));
-    expect(await screen.findByText(/连通正常 · 耗时 38ms/)).toBeTruthy();
+    await waitFor(() => {
+      expect(toastSuccessSpy).toHaveBeenCalledWith(expect.stringMatching(/连通正常 · 耗时 38ms/));
+    });
     expect(probeSpy).toHaveBeenCalledTimes(2);
     expect(sandboxSpy).not.toHaveBeenCalled();
   });
 
-  it('allows unchecking legacy connector bound by id in TenantSkillDrawer', async () => {
-    const { TenantSkillDrawer } = await import('./TenantSkillDrawer');
+  it('allows unchecking legacy connector bound by id in TenantSkillModal', async () => {
+    const { TenantSkillModal } = await import('./TenantSkillModal');
     const updateSkillSpy = vi.spyOn(merchantAgentApi, 'updateSkill').mockResolvedValue({
       id: 'sk_legacy_id',
       skillCode: 'legacy_skill',
@@ -303,7 +310,7 @@ describe('AgentsWorkspacePage (T4)', () => {
 
     const firstConnector = MOCK_CONNECTORS[0]!;
     render(
-      <TenantSkillDrawer
+      <TenantSkillModal
         open
         onOpenChange={vi.fn()}
         editingSkill={{

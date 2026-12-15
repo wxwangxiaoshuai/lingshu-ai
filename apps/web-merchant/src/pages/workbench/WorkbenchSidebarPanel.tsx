@@ -8,7 +8,7 @@ import {
   Text,
   TextInput,
 } from '@lingshu/ui';
-import { MessageSquarePlus } from 'lucide-react';
+import { MessageSquarePlus, Search } from 'lucide-react';
 import { useState } from 'react';
 import type { MerchantRole } from '../../session/merchant-session';
 import { buildSessionListSubtitle, getSessionVisibilityOptions } from './workbench-rules';
@@ -92,7 +92,9 @@ export function WorkbenchSidebarPanel(props: WorkbenchSidebarPanelProps) {
 
       <TextInput
         aria-label="搜索历史会话"
-        placeholder="搜索对话标题…"
+        prefixIcon={<Search className="size-4" />}
+        controlSize="md"
+        placeholder="搜索对话…"
         value={props.keyword}
         onChange={(e) => props.onKeywordChange(e.target.value)}
       />
@@ -114,7 +116,7 @@ export function WorkbenchSidebarPanel(props: WorkbenchSidebarPanelProps) {
         {props.sessions.length === 0 && !props.loading ? (
           <div className="px-2 pt-10 text-center">
             <Text as="p" size="label" tone="subtle">
-              还没有对话，说出第一个目标吧
+              新对话会显示在这里
             </Text>
           </div>
         ) : null}

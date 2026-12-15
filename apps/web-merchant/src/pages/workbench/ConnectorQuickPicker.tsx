@@ -22,7 +22,7 @@ function isConnectorReady(c: ConnectorDto): boolean {
   );
 }
 
-/** 工作台输入框左下角连接器快选 Popover（FR-06：默认自动发现，按需开关，零 Drawer） */
+/** 工作台输入框左下角连接器快选 Popover（FR-06：默认自动发现，按需开关，零弹窗打断） */
 export function ConnectorQuickPicker({
   connectors,
   mode,

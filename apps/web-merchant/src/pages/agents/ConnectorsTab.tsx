@@ -14,7 +14,7 @@ import {
 } from '@lingshu/ui';
 import { useEffect, useMemo, useState } from 'react';
 import { merchantCapabilityApi } from '../../api/capability-api';
-import { ConnectorDetailDrawer } from './ConnectorDetailDrawer';
+import { ConnectorDetailModal } from './ConnectorDetailModal';
 import { CustomConnectorWizardModal } from './CustomConnectorWizardModal';
 import { startOAuthPopupSession } from './oauth-popup';
 
@@ -83,7 +83,7 @@ export function ConnectorsTab({
   const [filter, setFilter] = useState<ConnectorFilter>('all');
   const [keyword, setKeyword] = useState('');
   const [selectedConnector, setSelectedConnector] = useState<ConnectorDto | null>(null);
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [detailOpen, setDetailOpen] = useState(false);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [lastWizardTrigger, setLastWizardTrigger] = useState(wizardTriggerCount);
 
@@ -97,7 +97,7 @@ export function ConnectorsTab({
     const found = connectors.find((c) => c.id === initialOpenId);
     if (found) {
       setSelectedConnector(found);
-      setDrawerOpen(true);
+      setDetailOpen(true);
     }
   }, [initialOpenId, connectors]);
 
@@ -146,7 +146,7 @@ export function ConnectorsTab({
       return;
     }
     setSelectedConnector(c);
-    setDrawerOpen(true);
+    setDetailOpen(true);
   };
 
   return (
@@ -203,7 +203,7 @@ export function ConnectorsTab({
                           kind: 'manage',
                           onClick: () => {
                             setSelectedConnector(c);
-                            setDrawerOpen(true);
+                            setDetailOpen(true);
                           },
                         },
                       ]
@@ -221,10 +221,10 @@ export function ConnectorsTab({
         })}
       </LibraryBoard>
 
-      <ConnectorDetailDrawer
+      <ConnectorDetailModal
         connector={selectedConnector}
-        open={drawerOpen}
-        onOpenChange={setDrawerOpen}
+        open={detailOpen}
+        onOpenChange={setDetailOpen}
         canManageTeam={canManageTeam}
         onUpdated={onRefresh}
       />

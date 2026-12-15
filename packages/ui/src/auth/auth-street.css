@@ -44,7 +44,12 @@
     transform: translate(-50%, -50%) rotate(8deg);
   }
 
-  .auth-scene-shop-sign svg {
+  .auth-scene-shop-sign span span svg {
+    width: 3.73em;
+    height: 1em;
+  }
+
+  .auth-scene-shop-sign > span > svg {
     width: 1.55em;
     height: 1.55em;
   }

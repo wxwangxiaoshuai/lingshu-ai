@@ -39,7 +39,7 @@ describe('usePolling (NFR-04 / DR-05)', () => {
     expect(onTick).toHaveBeenCalledTimes(2);
   });
 
-  it('抽屉/弹窗开启（paused=true）或页面切后台（document.hidden）时暂停，恢复后继续', async () => {
+  it('弹窗开启（paused=true）或页面切后台（document.hidden）时暂停，恢复后继续', async () => {
     const onTick = vi.fn().mockResolvedValue(undefined);
     const { result, rerender } = renderHook(
       ({ paused }: { paused: boolean }) =>
@@ -49,7 +49,7 @@ describe('usePolling (NFR-04 / DR-05)', () => {
 
     expect(result.current.isSuspended).toBe(false);
 
-    // 抽屉打开暂停
+    // 弹窗打开暂停
     rerender({ paused: true });
     expect(result.current.isSuspended).toBe(true);
     await act(async () => {
@@ -57,7 +57,7 @@ describe('usePolling (NFR-04 / DR-05)', () => {
     });
     expect(onTick).not.toHaveBeenCalled();
 
-    // 关闭抽屉恢复
+    // 关闭弹窗恢复
     rerender({ paused: false });
     expect(result.current.isSuspended).toBe(false);
 

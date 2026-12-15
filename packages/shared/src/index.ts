@@ -32,3 +32,4 @@ export * from './agent-labels.js';
 export * from './capability.js';
 export * from './asset-icon.js';
 export * from './trace-context.js';
+export * from './kyb-material.js';

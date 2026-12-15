@@ -20,8 +20,8 @@ import {
 import { merchantKbApi, type KbDocumentDto, type KbParentChunkDto, type MerchantKbDto } from '../../../api/kb-api';
 import { formatDateTime, getDocumentStatusTone, isDocumentProcessing, triggerBlobDownload } from '../kb-permissions';
 import { useKbSilentPolling } from '../use-kb-polling';
-import { KbChunksDrawer } from './KbChunksDrawer';
-import { KbQaBatchDrawer } from './KbQaBatchDrawer';
+import { KbChunksModal } from './KbChunksModal';
+import { KbQaBatchModal } from './KbQaBatchModal';
 
 function QaAnswerText(props: { readonly text: string }) {
   const [open, setOpen] = useState(false);
@@ -55,7 +55,7 @@ export function KbQaPanel(props: KbQaPanelProps) {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [detailModalOpen, setDetailModalOpen] = useState(false);
   const [editingChunk, setEditingChunk] = useState<KbParentChunkDto | null>(null);
   const [batches, setBatches] = useState<readonly KbDocumentDto[]>([]);
   const [importsExpanded, setImportsExpanded] = useState(true);
@@ -225,7 +225,7 @@ export function KbQaPanel(props: KbQaPanelProps) {
               size="sm"
               onClick={() => {
                 setEditingChunk(null);
-                setDrawerOpen(true);
+                setDetailModalOpen(true);
               }}
             >
               <Plus className="size-3.5" aria-hidden="true" />
@@ -255,7 +255,7 @@ export function KbQaPanel(props: KbQaPanelProps) {
               props.canWrite
                 ? () => {
                     setEditingChunk(null);
-                    setDrawerOpen(true);
+                    setDetailModalOpen(true);
                   }
                 : undefined
             }
@@ -298,7 +298,7 @@ export function KbQaPanel(props: KbQaPanelProps) {
                       size="sm"
                       onClick={() => {
                         setEditingChunk(row);
-                        setDrawerOpen(true);
+                        setDetailModalOpen(true);
                       }}
                     >
                       编辑问答
@@ -323,7 +323,7 @@ export function KbQaPanel(props: KbQaPanelProps) {
         ) : null}
       </section>
 
-      <KbChunksDrawer
+      <KbChunksModal
         open={Boolean(inspectBatch)}
         onOpenChange={(open) => {
           if (!open) setInspectBatch(null);
@@ -332,9 +332,9 @@ export function KbQaPanel(props: KbQaPanelProps) {
         doc={inspectBatch}
         canWrite={false}
       />
-      <KbQaBatchDrawer
-        open={drawerOpen}
-        onOpenChange={setDrawerOpen}
+      <KbQaBatchModal
+        open={detailModalOpen}
+        onOpenChange={setDetailModalOpen}
         kbId={props.kb.id}
         editingChunk={editingChunk}
         onSaved={() => {

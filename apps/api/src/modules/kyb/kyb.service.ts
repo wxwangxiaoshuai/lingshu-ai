@@ -1,3 +1,4 @@
+import { loadKybMaterials } from './kyb-materials.js';
 import type { KybVerificationRow } from '@lingshu/db';
 import type { DistributedLockPort } from '@lingshu/redis';
 import {
@@ -8,6 +9,7 @@ import {
   type KybCheckStatus,
   type KybEntityType,
   type KybId,
+  type KybMaterial,
   type KybStatus,
   type Logger,
   type TenantContext,
@@ -60,7 +62,8 @@ export interface MerchantKybVerificationView {
   readonly revokedAt: string | null;
   readonly revokedReason: string | null;
   /** 营业执照文件编号。撤回后前端没有原文件名，用它回填「已上传的营业执照」。 */
-  readonly licenseFileId: string;
+  readonly licenseFileId?: string;
+  readonly materials?: readonly KybMaterial[];
   readonly licensePreviewUrl?: string;
 }
 
@@ -81,6 +84,7 @@ export interface MerchantKybHistoryItem {
 }
 
 export interface MerchantKybAttemptItem {
+  readonly materials?: readonly KybMaterial[];
   readonly id: string;
   readonly kybId: string | null;
   readonly attemptType: KybAttemptType;
@@ -243,7 +247,10 @@ export function createKybService(deps: KybServiceDeps): KybService {
         (!nextAllowed || nextAllowed.getTime() <= now.getTime());
 
       let previewUrl: string | undefined;
-      if (state.verification?.licenseFileId) {
+      const materials = ctx.role === 'tenant_owner'
+        ? await loadKybMaterials(deps.fileQueryPort, ctx.tenantId, state.allVerifications, state.allAttempts)
+        : undefined;
+      if (materials && state.verification?.licenseFileId) {
         try {
           const signed = await deps.fileQueryPort.getSignedReadUrl(
             ctx.tenantId,
@@ -263,7 +270,11 @@ export function createKybService(deps: KybServiceDeps): KybService {
           canSelfRevoke,
           nextSelfRevokeAllowedAt: nextAllowed && nextAllowed.getTime() > now.getTime() ? nextAllowed.toISOString() : null,
         },
-        verification: state.verification ? toMerchantView(state.verification, previewUrl) : null,
+        verification: state.verification ? {
+          ...toMerchantView(state.verification, previewUrl),
+          licenseFileId: materials ? state.verification.licenseFileId : undefined,
+          materials: materials?.({ kybId: state.verification.id, licenseFileId: state.verification.licenseFileId }),
+        } : null,
         history: state.allVerifications.map((row) => ({
           kybId: row.id as KybId,
           entityType: row.entityType,
@@ -280,6 +291,7 @@ export function createKybService(deps: KybServiceDeps): KybService {
           revokedAt: row.revokedAt ? row.revokedAt.toISOString() : null,
         })),
         attempts: state.allAttempts.map((row) => ({
+          materials: materials?.(row),
           id: row.id,
           kybId: row.kybId ?? null,
           attemptType: row.attemptType,

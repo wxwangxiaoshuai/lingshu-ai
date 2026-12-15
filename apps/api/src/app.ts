@@ -602,6 +602,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     maxSizeBytes: 10 * 1024 * 1024,
     accessLevel: 'PRIVATE',
     requiredPermission: 'kyb.submit',
+    readPermission: 'kyb.submit',
   });
   filePolicyRegistry.register({
     bizDomain: 'kyb',
@@ -610,6 +611,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     maxSizeBytes: 10 * 1024 * 1024,
     accessLevel: 'PRIVATE',
     requiredPermission: 'kyb.submit',
+    readPermission: 'kyb.submit',
   });
   // 980 合规资质证件私有直传场景（业务简称 compliance_qualification）
   filePolicyRegistry.register({

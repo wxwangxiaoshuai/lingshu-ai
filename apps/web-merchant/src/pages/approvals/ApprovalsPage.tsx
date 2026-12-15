@@ -4,7 +4,7 @@ import { PageContainer, Tabs, TeamPageFrame } from '@lingshu/ui';
 import { useCallback, useEffect, useState } from 'react';
 import { merchantAgentApi } from '../../api/agent-api';
 import { useMerchantSession } from '../../session/merchant-session';
-import { ApprovalDetailDrawer } from './ApprovalDetailDrawer';
+import { ApprovalDetailModal } from './ApprovalDetailModal';
 import { ApprovalsTableSection } from './ApprovalsTableSection';
 import { ProgressiveTrustTab } from './ProgressiveTrustTab';
 
@@ -136,7 +136,7 @@ export function ApprovalsPage() {
         )}
       </TeamPageFrame>
 
-      <ApprovalDetailDrawer
+      <ApprovalDetailModal
         approval={selectedApproval}
         onClose={() => setSelectedId(null)}
         hasPrev={selectedIndex > 0}

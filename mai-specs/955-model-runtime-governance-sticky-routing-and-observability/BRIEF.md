@@ -25,3 +25,5 @@
 ## 上下文索引
 
 - [素材索引](context/_INDEX.md)
+- [产品需求规格（PRD，有效需求来源）](spec/PRD.md)
+- [管理端观测与灰度静态原型](spec/prototype/index.html)

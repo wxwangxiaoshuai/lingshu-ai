@@ -4,7 +4,7 @@ import { AppIcon, type AppIconHue } from '../app-icon.js';
 import { BrandMark } from '../brand-logo.js';
 import { cn } from '../utils/cn.js';
 
-/** 三位数字员工 + 商家本人：与 Logo 三叶、枢点一一对应；坐标基于 560×410 舞台 */
+/** 三位数字员工 + 商家本人：坐标基于 560×410 舞台 */
 const HERO_TAGS: ReadonlyArray<{
   id: string;
   name: string;
@@ -72,7 +72,7 @@ function HeroLines() {
 }
 
 /**
- * 登录页品牌光效主视觉：光晕 + 同心光环 + 三叶标志 + 引线标签。
+ * 登录页品牌光效主视觉：光晕 + 同心光环 + 飞燕标志 + 引线标签。
  * 装饰层整体 aria-hidden，对读屏仅提供一句话描述；入场只播放一次（减少动态效果时直接落到完成态）。
  */
 export function AuthHero({ variant = 'merchant' }: AuthHeroProps) {

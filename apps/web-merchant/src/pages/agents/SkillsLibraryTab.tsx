@@ -12,7 +12,7 @@ import {
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { merchantAgentApi, type AgentSkillItemDto } from '../../api/agent-api';
-import { TenantSkillDrawer } from './TenantSkillDrawer';
+import { TenantSkillModal } from './TenantSkillModal';
 
 interface SkillsLibraryTabProps {
   readonly skills: readonly AgentSkillItemDto[];
@@ -61,7 +61,7 @@ export function SkillsLibraryTab({
   const navigate = useNavigate();
   const [filter, setFilter] = useState<SkillFilter>('all');
   const [keyword, setKeyword] = useState('');
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [skillModalOpen, setSkillModalOpen] = useState(false);
   const [editingSkill, setEditingSkill] = useState<AgentSkillItemDto | null>(null);
   const [deletingSkill, setDeletingSkill] = useState<AgentSkillItemDto | null>(null);
   const [lastTrigger, setLastTrigger] = useState(createTriggerCount);
@@ -69,7 +69,7 @@ export function SkillsLibraryTab({
   if (createTriggerCount !== lastTrigger) {
     setLastTrigger(createTriggerCount);
     setEditingSkill(null);
-    setDrawerOpen(true);
+    setSkillModalOpen(true);
   }
 
   const connectorByRef = useMemo(() => {
@@ -113,7 +113,7 @@ export function SkillsLibraryTab({
 
   const openCreate = () => {
     setEditingSkill(null);
-    setDrawerOpen(true);
+    setSkillModalOpen(true);
   };
 
   return (
@@ -177,7 +177,7 @@ export function SkillsLibraryTab({
                       kind: 'quiet' as const,
                       onClick: () => {
                         setEditingSkill(skill);
-                        setDrawerOpen(true);
+                        setSkillModalOpen(true);
                       },
                     },
                     {
@@ -199,9 +199,9 @@ export function SkillsLibraryTab({
         );
       })}
     </LibraryBoard>
-      <TenantSkillDrawer
-        open={drawerOpen}
-        onOpenChange={setDrawerOpen}
+      <TenantSkillModal
+        open={skillModalOpen}
+        onOpenChange={setSkillModalOpen}
         editingSkill={editingSkill}
         connectors={connectors}
         onSaved={onRefresh}

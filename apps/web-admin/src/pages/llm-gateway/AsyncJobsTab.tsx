@@ -21,7 +21,7 @@ import {
   type DataTableColumn,
 } from '@lingshu/ui';
 import { adminModelGatewayApi, type AdminAsyncJobDto } from '../../api/model-gateway-api';
-import { AsyncJobDetailDrawer } from './AsyncJobDetailDrawer';
+import { AsyncJobDetailModal } from './AsyncJobDetailModal';
 
 export interface AsyncJobsTabProps {
   readonly initialActiveOnly?: boolean;
@@ -385,7 +385,7 @@ export function AsyncJobsTab({
         )}
       </section>
 
-      <AsyncJobDetailDrawer jobId={detailJobId} onClose={() => setDetailJobId(null)} />
+      <AsyncJobDetailModal jobId={detailJobId} onClose={() => setDetailJobId(null)} />
 
       <Modal
         open={Boolean(releaseTarget)}

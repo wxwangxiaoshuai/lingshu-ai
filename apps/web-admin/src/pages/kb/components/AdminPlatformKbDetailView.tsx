@@ -38,10 +38,10 @@ import {
   isAdminDocProcessing,
   useAdminSilentPolling,
 } from '../kb-admin-helpers';
-import { AdminDocChunksDrawer } from './AdminDocChunksDrawer';
+import { AdminDocChunksModal } from './AdminDocChunksModal';
 import { AdminKbSandboxPanel } from './AdminKbSandboxPanel';
-import { AdminPlatformUploadDrawer } from './AdminPlatformUploadDrawer';
-import { AdminReindexDrawer } from './AdminReindexDrawer';
+import { AdminPlatformUploadModal } from './AdminPlatformUploadModal';
+import { AdminReindexModal } from './AdminReindexModal';
 
 const PAGE_SIZE = 10;
 
@@ -441,7 +441,7 @@ export function AdminPlatformKbDetailView(props: AdminPlatformKbDetailViewProps)
         <AdminKbSandboxPanel key={kb.id} kbId={kb.id} kbName={kb.name} />
       )}
 
-      <AdminPlatformUploadDrawer
+      <AdminPlatformUploadModal
         open={uploadOpen}
         onOpenChange={setUploadOpen}
         kbId={kb.id}
@@ -452,8 +452,8 @@ export function AdminPlatformKbDetailView(props: AdminPlatformKbDetailViewProps)
           void loadDetail({ view: subView === 'QA' ? 'QA' : 'DOCS', page: 1, keyword: subView === 'DOCS' ? docKeyword : undefined, status: subView === 'DOCS' ? docStatusFilter : undefined });
         }}
       />
-      <AdminReindexDrawer open={reindexOpen} onOpenChange={setReindexOpen} kbId={kb.id} kbName={kb.name} canManage={props.canManage} />
-      <AdminDocChunksDrawer open={Boolean(inspectDoc)} onOpenChange={(open) => { if (!open) setInspectDoc(null); }} kbId={kb.id} doc={inspectDoc} />
+      <AdminReindexModal open={reindexOpen} onOpenChange={setReindexOpen} kbId={kb.id} kbName={kb.name} canManage={props.canManage} />
+      <AdminDocChunksModal open={Boolean(inspectDoc)} onOpenChange={(open) => { if (!open) setInspectDoc(null); }} kbId={kb.id} doc={inspectDoc} />
       <AlertDialog
         open={Boolean(deletingDoc)}
         onOpenChange={(open) => { if (!open) setDeletingDoc(null); }}

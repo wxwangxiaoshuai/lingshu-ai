@@ -242,6 +242,7 @@ function LicenseStep(props: {
               props.onPatch({ license: uploaded });
               return uploaded;
             }}
+            previewInModal
             onPreview={previewUploadedFile}
             onRemove={props.onRemoveLicense}
           />

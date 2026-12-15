@@ -80,6 +80,7 @@ export function KybManualForm(props: { prefill?: ManualPrefill | null; wide?: bo
               setLicense(uploaded);
               return uploaded;
             }}
+            previewInModal
             onPreview={previewUploadedFile}
             onRemove={(fileId) => setLicense((curr) => (curr?.fileId === fileId ? null : curr))}
           />
@@ -96,6 +97,7 @@ export function KybManualForm(props: { prefill?: ManualPrefill | null; wide?: bo
               setSupplements((curr) => [...curr, uploaded]);
               return uploaded;
             }}
+            previewInModal
             onPreview={previewUploadedFile}
             onRemove={(fileId) => setSupplements((curr) => curr.filter((item) => item.fileId !== fileId))}
           />

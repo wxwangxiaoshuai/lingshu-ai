@@ -41,8 +41,8 @@ export {
   type DropdownMenuItemProps,
 } from './dropdown-menu.js';
 export { BrandMark, BrandLogo, type BrandMarkProps, type BrandLogoProps } from './brand-logo.js';
-export { Modal, Drawer, type ModalSize, type DrawerSize } from './dialog.js';
-export { DrawerFormFooter, type DrawerFormFooterProps } from './form-actions.js';
+export { Modal, type ModalSize } from './dialog.js';
+export { ModalFormFooter, type ModalFormFooterProps } from './form-actions.js';
 export { Notification } from './notification.js';
 export {
   FormField,
@@ -491,3 +491,6 @@ export {
 } from './ai/delegation-task-graph-card.js';
 export { HandoffReceiptCard } from './ai/handoff-receipt-card.js';
 export { AsyncInboxCapsule, type AsyncInboxCapsuleProps } from './ai/async-inbox-capsule.js';
+
+export { DocumentPreview, type PreviewDocument } from './document-preview.js';
+export { formatBytes } from './file-uploader.js';

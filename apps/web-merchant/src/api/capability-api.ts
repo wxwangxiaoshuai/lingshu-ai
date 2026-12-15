@@ -109,12 +109,15 @@ export const merchantCapabilityApi = {
   probeConnector(id: ConnectorId): Promise<{ readonly ok: true; readonly durationMs: number }> {
     return merchantFetch(`/api/v1/merchant/connectors/${encodeURIComponent(id)}/probe`, {
       method: 'POST',
+      // 连通失败多为 SSRF/地址策略等业务 403，必须留在弹窗内展示，禁止整页跳 /forbidden
+      skipAuthRedirect: true,
     });
   },
 
   syncTools(id: ConnectorId): Promise<ConnectorDto> {
     return merchantFetch(`/api/v1/merchant/connectors/${encodeURIComponent(id)}/sync`, {
       method: 'POST',
+      skipAuthRedirect: true,
     });
   },
 
@@ -131,6 +134,7 @@ export const merchantCapabilityApi = {
     return merchantFetch(`/api/v1/merchant/connectors/${encodeURIComponent(id)}/installation`, {
       method: 'PATCH',
       body: JSON.stringify(body),
+      skipAuthRedirect: true,
     });
   },
 
@@ -146,12 +150,14 @@ export const merchantCapabilityApi = {
     return merchantFetch(`/api/v1/merchant/connectors/${encodeURIComponent(id)}/credentials`, {
       method: 'PUT',
       body: JSON.stringify(body),
+      skipAuthRedirect: true,
     });
   },
 
   revokeCredential(id: ConnectorId): Promise<{ readonly revoked: number }> {
     return merchantFetch(`/api/v1/merchant/connectors/${encodeURIComponent(id)}/credentials`, {
       method: 'DELETE',
+      skipAuthRedirect: true,
     });
   },
 
@@ -162,6 +168,8 @@ export const merchantCapabilityApi = {
     return merchantFetch(`/api/v1/merchant/connectors/${encodeURIComponent(id)}/oauth/authorize`, {
       method: 'POST',
       body: JSON.stringify(body ?? {}),
+      // 平台托管 OAuth 等业务拒绝应 toast，不能误跳无权限页
+      skipAuthRedirect: true,
     });
   },
 
@@ -212,6 +220,7 @@ export const merchantCapabilityApi = {
     return merchantFetch(`/api/v1/merchant/connectors/${encodeURIComponent(id)}/sandbox-run`, {
       method: 'POST',
       body: JSON.stringify(body),
+      skipAuthRedirect: true,
     });
   },
 
@@ -219,6 +228,9 @@ export const merchantCapabilityApi = {
     id: ConnectorId,
     params?: { readonly page?: number; readonly pageSize?: number },
   ): Promise<PagedResult<ConnectorAuditDto>> {
-    return merchantFetch(`/api/v1/merchant/connectors/${encodeURIComponent(id)}/audits${buildQuery(params ?? {})}`);
+    return merchantFetch(
+      `/api/v1/merchant/connectors/${encodeURIComponent(id)}/audits${buildQuery(params ?? {})}`,
+      { skipAuthRedirect: true },
+    );
   },
 };

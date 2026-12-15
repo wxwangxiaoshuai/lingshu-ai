@@ -147,7 +147,7 @@ describe('管理端跨租户订单与退款运维工作台（AC-07 ~ AC-10）', 
       expect(listSpy).toHaveBeenCalledWith(expect.objectContaining({ hasDuplicatePaid: true })),
     );
 
-    // 打开冲突订单抽屉 -> 标记人工已处置 -> 校验 2 字下限 -> 合法提交
+    // 打开冲突订单弹窗 -> 标记人工已处置 -> 校验 2 字下限 -> 合法提交
     const actionBtns = screen.getAllByRole('button', { name: '查看与处置' });
     fireEvent.click(actionBtns[1]!);
     fireEvent.click(await screen.findByRole('button', { name: '标记人工已处置' }));

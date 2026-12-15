@@ -25,7 +25,7 @@ export interface ApprovalInspectModalProps {
   readonly onNavigate?: (path: string) => void;
 }
 
-/** 工作台内通用的居中审批检视/快审弹窗（严格遵循工作台零抽屉原则） */
+/** 工作台内通用的居中审批检视/快审弹窗（严格遵循工作台仅居中 Modal 原则） */
 export function ApprovalInspectModal({
   approvalId,
   onClose,

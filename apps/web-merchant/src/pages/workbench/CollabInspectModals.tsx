@@ -18,7 +18,7 @@ export function findTaskSummary(frames: readonly A2UIV1Message[], id: string) {
   return null;
 }
 
-/** 子数字员工结果检视居中 Modal（U7 零抽屉，U4 仅布局类） */
+/** 子数字员工结果检视居中 Modal（U7 仅居中 Modal，U4 仅布局类） */
 export function SubagentResultModal({
   open,
   delegationId,
@@ -53,7 +53,7 @@ export function SubagentResultModal({
   );
 }
 
-/** 跨会话交接单详情居中 Modal（U7 零抽屉，可读名称为主行，严禁暴露裸 ID 替代业务名） */
+/** 跨会话交接单详情居中 Modal（U7 仅居中 Modal，可读名称为主行，严禁暴露裸 ID 替代业务名） */
 export function HandoffDetailModal({
   open,
   handoffId,
@@ -194,7 +194,7 @@ export function HandoffDetailModal({
   );
 }
 
-/** 异步协同待汇总收件箱预览居中 Modal（U7 零抽屉） */
+/** 异步协同待汇总收件箱预览居中 Modal（U7 仅居中 Modal） */
 export function AsyncInboxPreviewModal({
   open,
   items,

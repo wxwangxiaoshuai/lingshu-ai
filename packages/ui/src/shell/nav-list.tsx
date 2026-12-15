@@ -129,11 +129,11 @@ function ComingSoonNavTrigger(props: {
           ? isMerchant
             ? 'nav-merchant-active font-semibold'
             : 'bg-brand-subtle font-medium text-brand-action'
-          : 'text-content-muted hover:bg-surface/75 hover:text-brand-action',
+          : isMerchant ? 'merchant-nav' : 'text-content-muted hover:bg-surface/75 hover:text-brand-action',
       ].join(' ')}
     >
       <MoreHorizontal
-        className={`h-[19px] w-[19px] shrink-0 transition-colors ${anyActive ? 'text-brand' : 'text-content-subtle group-hover:text-brand'}`}
+        className={`h-[19px] w-[19px] shrink-0 transition-colors ${anyActive ? 'text-brand' : isMerchant ? 'text-brand-action/80 group-hover:text-brand' : 'text-content-subtle group-hover:text-brand'}`}
         strokeWidth={1.75}
         aria-hidden="true"
       />
@@ -217,7 +217,7 @@ function NavListItem(props: NavListProps & { item: AppShellNavItem }) {
       ? 'nav-merchant-active font-semibold'
       : 'bg-brand-subtle font-medium text-brand-action'
     : isMerchant
-      ? 'text-content-muted hover:bg-surface/75 hover:text-brand-action'
+      ? 'merchant-nav'
       : 'text-content-muted hover:bg-brand-subtle/70 hover:text-brand-action';
 
   const linkClass = [
@@ -233,7 +233,7 @@ function NavListItem(props: NavListProps & { item: AppShellNavItem }) {
     stateClass,
   ].join(' ');
 
-  const iconToneClass = active ? 'text-brand' : 'text-content-subtle group-hover:text-brand';
+  const iconToneClass = active ? 'text-brand' : isMerchant ? 'text-brand-action/80 group-hover:text-brand' : 'text-content-subtle group-hover:text-brand';
 
   const content = (
     <>

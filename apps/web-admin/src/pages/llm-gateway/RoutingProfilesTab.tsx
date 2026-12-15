@@ -31,14 +31,14 @@ import {
   type AdminModelAssetDto,
   type AdminRoutingProfileDto,
 } from '../../api/model-gateway-api';
-import { PricingMeterFormDrawer } from '../../components/pricing/PricingMeterFormDrawer';
+import { PricingMeterFormModal } from '../../components/pricing/PricingMeterFormModal';
 import { useAdminSession } from '../../session/admin-session';
 import {
   AssetImpactGuardModal,
   extractAssetImpactError,
   type AssetImpactGuardState,
 } from './AssetImpactGuardModal';
-import { RoutingProfileFormDrawer } from './RoutingProfileFormDrawer';
+import { RoutingProfileFormModal } from './RoutingProfileFormModal';
 
 export interface RoutingProfilesTabProps {
   readonly focusProfileKey?: string;
@@ -82,12 +82,12 @@ export function RoutingProfilesTab({
   const [models, setModels] = useState<readonly AdminModelAssetDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [detailModalOpen, setDetailModalOpen] = useState(false);
   const [editing, setEditing] = useState<AdminRoutingProfileDto | null>(null);
   const [deleting, setDeleting] = useState<AdminRoutingProfileDto | null>(null);
   const [impactGuard, setImpactGuard] = useState<AssetImpactGuardState | null>(null);
 
-  const [pricingDrawerOpen, setPricingDrawerOpen] = useState(false);
+  const [pricingModalOpen, setPricingModalOpen] = useState(false);
   const [pricingEditingMeter, setPricingEditingMeter] = useState<PricingMeterEntity | null>(null);
   const [pricingLockedModel, setPricingLockedModel] = useState<{
     modelKey: string;
@@ -119,7 +119,7 @@ export function RoutingProfilesTab({
 
   const handledFocusSeqRef = useRef(0);
 
-  // 响应就绪度引导条的跨 Tab 聚焦指令（按 focusSeq 去重，避免列表刷新/保存后反复重开抽屉）
+  // 响应就绪度引导条的跨 Tab 聚焦指令（按 focusSeq 去重，避免列表刷新/保存后反复重开弹窗）
   useEffect(() => {
     if (!focusSeq || focusSeq <= handledFocusSeqRef.current) return;
     if (focusOnlyOpenCircuit) setStatusFilter('open_circuit');
@@ -134,7 +134,7 @@ export function RoutingProfilesTab({
       setSubTab(target.profileType === 'system' ? 'system' : 'custom');
       if (canManageGateway) {
         setEditing(target);
-        setDrawerOpen(true);
+        setDetailModalOpen(true);
       }
     }
   }, [focusSeq, focusProfileKey, focusOnlyOpenCircuit, profiles, loading, canManageGateway]);
@@ -200,7 +200,7 @@ export function RoutingProfilesTab({
     } else {
       setPricingEditingMeter(null);
     }
-    setPricingDrawerOpen(true);
+    setPricingModalOpen(true);
   }
 
   const applyFilterAndSort = useCallback(
@@ -346,7 +346,7 @@ export function RoutingProfilesTab({
               size="sm"
               onClick={() => {
                 setEditing(p);
-                setDrawerOpen(true);
+                setDetailModalOpen(true);
               }}
             >
               配置策略
@@ -398,7 +398,7 @@ export function RoutingProfilesTab({
               size="sm"
               onClick={() => {
                 setEditing(null);
-                setDrawerOpen(true);
+                setDetailModalOpen(true);
               }}
             >
               ＋ 新建自定义策略
@@ -503,9 +503,9 @@ export function RoutingProfilesTab({
         <div className="gw-policy-list">{customProfiles.map(renderProfileCard)}</div>
       )}
 
-      <RoutingProfileFormDrawer
-        open={drawerOpen}
-        onOpenChange={setDrawerOpen}
+      <RoutingProfileFormModal
+        open={detailModalOpen}
+        onOpenChange={setDetailModalOpen}
         editingProfile={editing}
         allProfiles={profiles}
         models={models}
@@ -532,14 +532,14 @@ export function RoutingProfilesTab({
           const target = profiles.find((p) => p.profileKey === profileKey);
           if (target) {
             setEditing(target);
-            setDrawerOpen(true);
+            setDetailModalOpen(true);
           }
         }}
       />
 
-      <PricingMeterFormDrawer
-        open={pricingDrawerOpen}
-        onOpenChange={setPricingDrawerOpen}
+      <PricingMeterFormModal
+        open={pricingModalOpen}
+        onOpenChange={setPricingModalOpen}
         editingMeter={pricingEditingMeter}
         lockedModel={pricingLockedModel}
         activateImmediately

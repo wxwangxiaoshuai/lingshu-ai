@@ -42,8 +42,16 @@ describe('BrandMark', () => {
 });
 
 describe('BrandLogo', () => {
+  it('默认仅显示一行矢量字标，深浅底分别使用亮蓝与品牌蓝', () => {
+    const { container, rerender } = render(<BrandLogo />);
+    expect(screen.queryByText('LINGSHU AI')).toBeNull();
+    expect(container.querySelector('path[fill="var(--brand-blue)"]')).toBeTruthy();
+    rerender(<BrandLogo variant="dark" />);
+    expect(container.querySelector('path[fill="var(--brand-azure)"]')).toBeTruthy();
+  });
+
   it('字标可见，标志作为装饰隐藏', () => {
-    const { container } = render(<BrandLogo />);
+    const { container } = render(<BrandLogo showSubtitle />);
     expect(screen.getByText('灵枢 AI')).toBeTruthy();
     expect(screen.getByText('LINGSHU AI')).toBeTruthy();
     expect(container.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');

@@ -157,7 +157,7 @@ export function BatchQuickPricingPanel({
             },
             freeOnFailure: true,
             planDiscountBps: {},
-            changeNote: '发现抽屉批量快捷配价',
+            changeNote: '发现弹窗批量快捷配价',
           });
         } else {
           const unitCostMicros = yuanStringToMicros(row.unitCostYuan.trim());
@@ -182,7 +182,7 @@ export function BatchQuickPricingPanel({
                 : { strategy: 'FIXED_POINTS', pointsPerUnit: points },
             freeOnFailure: true,
             planDiscountBps: {},
-            changeNote: '发现抽屉批量快捷配价',
+            changeNote: '发现弹窗批量快捷配价',
           });
         }
         nextRows[i] = { ...row, status: 'saved', errorMsg: undefined };

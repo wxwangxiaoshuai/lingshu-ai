@@ -29,7 +29,7 @@ export interface VideoGenPlaygroundProps {
   readonly target: ModelTarget;
   readonly config?: Partial<VideoGenModelConfig>;
   readonly modelsByKey?: ReadonlyMap<string, AdminModelAssetDto>;
-  readonly onCloseDrawer?: () => void;
+  readonly onCloseModal?: () => void;
 }
 
 function fileToDataUrl(file: File): Promise<string> {
@@ -46,7 +46,7 @@ export function VideoGenPlayground({
   target,
   config,
   modelsByKey,
-  onCloseDrawer,
+  onCloseModal,
 }: VideoGenPlaygroundProps) {
   const resolutions = config?.supportedResolutions?.length ? config.supportedResolutions : ['720p'];
   const durations = config?.supportedDurations?.length ? config.supportedDurations : [5];
@@ -220,9 +220,9 @@ export function VideoGenPlayground({
         <Button type="button" variant="primary" loading={submitting} onClick={() => void handleSubmit()}>
           提交视频生成
         </Button>
-        {jobId && onCloseDrawer ? (
-          <Button type="button" variant="secondary" onClick={onCloseDrawer}>
-            关闭抽屉，后台继续
+        {jobId && onCloseModal ? (
+          <Button type="button" variant="secondary" onClick={onCloseModal}>
+            关闭弹窗，后台继续
           </Button>
         ) : null}
       </div>
@@ -235,7 +235,7 @@ export function VideoGenPlayground({
             summary={buildAsyncJobPlaygroundSummary(target, jobHandle, jobDetail, modelsByKey)}
           />
           <InlineCallout tone="info">
-            任务已提交至后台队列处理，可留在当前页等待成品，或关闭抽屉后在「异步任务」中查看进度。
+            任务已提交至后台队列处理，可留在当前页等待成品，或关闭弹窗后在「异步任务」中查看进度。
           </InlineCallout>
           <StepRail
             label="视频生成进度"

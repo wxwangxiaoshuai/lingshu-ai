@@ -3,7 +3,6 @@ import {
   Button,
   DesktopOfflineChecklist,
   DesktopPairCode,
-  Drawer,
   Heading,
   Icon,
   InlineCallout,
@@ -106,8 +105,8 @@ export function DesktopBindModal(props: {
   );
 }
 
-/** 槽位详情 / 离线排查抽屉：对齐 desktop.html detail / offline */
-export function DesktopInspectDrawer(props: {
+/** 槽位详情 / 离线排查弹窗：对齐 desktop.html detail / offline */
+export function DesktopInspectModal(props: {
   readonly node: DesktopNodeItem | null;
   readonly offlineFeedback: string | null;
   readonly onClose: () => void;
@@ -115,12 +114,12 @@ export function DesktopInspectDrawer(props: {
 }) {
   const { node } = props;
   return (
-    <Drawer
+    <Modal
       open={Boolean(node)}
       onOpenChange={(o) => !o && props.onClose()}
       title={node?.online ? '浏览器槽位' : '离线排查'}
       description={node ? `${node.name} · ${node.storeName}` : undefined}
-      size="md"
+      size="lg"
     >
       {node ? (
         <div className="space-y-4">
@@ -168,6 +167,6 @@ export function DesktopInspectDrawer(props: {
           )}
         </div>
       ) : null}
-    </Drawer>
+    </Modal>
   );
 }

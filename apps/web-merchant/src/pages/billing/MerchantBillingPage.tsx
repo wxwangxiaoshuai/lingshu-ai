@@ -55,11 +55,11 @@ import {
   LEDGER_ENTRY_OPTIONS,
   MERCHANT_METER_OPTIONS,
 } from './credit-labels';
-import { MerchantLedgerDetailDrawer } from './MerchantLedgerDetailDrawer';
+import { MerchantLedgerDetailModal } from './MerchantLedgerDetailModal';
 import {
-  SubscriptionActionDrawers,
-  type SubscriptionDrawerAction,
-} from './SubscriptionActionDrawers';
+  SubscriptionActionModals,
+  type SubscriptionModalAction,
+} from './SubscriptionActionModals';
 import { SubscriptionOverviewCard } from './SubscriptionOverviewCard';
 
 const DEFAULT_PAGE_SIZE = 10;
@@ -71,7 +71,7 @@ export function MerchantBillingPage() {
   const canBuyCreditPack = canBuyCreditPackStatus(subscriptionView?.subscription.status);
   const isMultiStore = stores.length > 1;
   const storeNameMap = useMemo(() => new Map(stores.map((s) => [s.id, s.name])), [stores]);
-  const [requestedAction, setRequestedAction] = useState<SubscriptionDrawerAction>(null);
+  const [requestedAction, setRequestedAction] = useState<SubscriptionModalAction>(null);
 
   const [summary, setSummary] = useState<MerchantCreditSummaryDto | null>(null);
   const [trendDays, setTrendDays] = useState<'7' | '30'>('7');
@@ -669,7 +669,7 @@ export function MerchantBillingPage() {
         )}
       </Card>
 
-      <MerchantLedgerDetailDrawer
+      <MerchantLedgerDetailModal
         entry={selectedLedger}
         open={Boolean(selectedLedger)}
         showStore={isMultiStore}
@@ -679,7 +679,7 @@ export function MerchantBillingPage() {
         }}
       />
 
-      <SubscriptionActionDrawers
+      <SubscriptionActionModals
         view={subscriptionView}
         canManage={canManageBilling}
         action={requestedAction}

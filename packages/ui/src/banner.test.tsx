@@ -21,6 +21,15 @@ describe('TopBanner', () => {
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 
+  it('宽限期用状态提示，积分不足保留告警语义和操作入口', () => {
+    const { rerender } = render(
+      <TopBanner appearance="renewal" tone="warn" message="宽限期还剩 3 天" action="立即续费" />,
+    );
+    expect(screen.getByRole('status').textContent).toContain('立即续费');
+    rerender(<TopBanner appearance="credit" tone="warn" message="算力积分不足" action="去充值" />);
+    expect(screen.getByRole('alert').textContent).toContain('去充值');
+  });
+
   it('uses alert role for error tone without dismiss button when omitted', () => {
     render(<TopBanner tone="error" message="订阅已暂停" />);
     expect(screen.getByRole('alert').textContent).toContain('订阅已暂停');

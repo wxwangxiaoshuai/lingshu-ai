@@ -274,7 +274,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     expect(screen.getByRole('button', { name: '重置密码' })).toBeTruthy();
   });
 
-  it('987 AC-07: 未认证主理人不再看到返积分福利条，直播/外呼原位打开认证抽屉', async () => {
+  it('987 AC-07: 未认证主理人不再看到返积分福利条，直播/外呼原位打开认证弹窗', async () => {
     const unverifiedTenant = {
       id: 'tn_unverified_01' as TenantId,
       name: '新注册餐饮',
@@ -327,7 +327,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     expect(screen.getByRole('button', { name: '我知道了' })).toBeTruthy();
   });
 
-  it('987 AC-07: 商业账号未认证但企业认证已通过时，外呼显示已就绪且不再打开抽屉', async () => {
+  it('987 AC-07: 商业账号未认证但企业认证已通过时，外呼显示已就绪且不再打开弹窗', async () => {
     const unverifiedTenant = {
       id: 'tn_unverified_01' as TenantId,
       name: '新注册餐饮',

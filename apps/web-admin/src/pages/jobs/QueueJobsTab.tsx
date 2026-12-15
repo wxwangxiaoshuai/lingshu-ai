@@ -23,7 +23,7 @@ import {
 } from '@lingshu/ui';
 import { handleAdminApiError } from '../../api-client';
 import { adminJobsApi } from '../../api/jobs-api';
-import { JobDetailDrawer } from './JobDetailDrawer';
+import { JobDetailModal } from './JobDetailModal';
 
 const STATE_OPTIONS: readonly { value: JobQueryState; label: string }[] = [
   { value: 'failed', label: JOB_STATE_LABELS.failed },
@@ -67,7 +67,7 @@ export function QueueJobsTab({
   const [error, setError] = useState<string | undefined>();
   const [retryingId, setRetryingId] = useState<string | null>(null);
 
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [detailModalOpen, setDetailModalOpen] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detail, setDetail] = useState<JobDetailDto | null>(null);
 
@@ -105,7 +105,7 @@ export function QueueJobsTab({
   }, [loadJobs, refreshTick]);
 
   const handleOpenDetail = async (row: JobSummaryDto) => {
-    setDrawerOpen(true);
+    setDetailModalOpen(true);
     onOverlayOpenChange(true);
     setDetailLoading(true);
     setDetail(null);
@@ -119,8 +119,8 @@ export function QueueJobsTab({
     }
   };
 
-  const handleCloseDrawer = (open: boolean) => {
-    setDrawerOpen(open);
+  const handleCloseDetailModal = (open: boolean) => {
+    setDetailModalOpen(open);
     onOverlayOpenChange(open);
   };
 
@@ -292,9 +292,9 @@ export function QueueJobsTab({
         </>
       )}
 
-      <JobDetailDrawer
-        open={drawerOpen}
-        onOpenChange={handleCloseDrawer}
+      <JobDetailModal
+        open={detailModalOpen}
+        onOpenChange={handleCloseDetailModal}
         loading={detailLoading}
         jobDetail={detail}
       />

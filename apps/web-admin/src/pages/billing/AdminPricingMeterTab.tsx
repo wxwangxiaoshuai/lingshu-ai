@@ -16,8 +16,8 @@ import {
   type DataTableColumn,
 } from '@lingshu/ui';
 import { adminBillingApi } from '../../api/billing-api';
-import { AdminMeterFormDrawer } from './AdminMeterFormDrawer';
-import { AdminVersionHistoryDrawer } from './AdminVersionHistoryDrawer';
+import { AdminMeterFormModal } from './AdminMeterFormModal';
+import { AdminVersionHistoryModal } from './AdminVersionHistoryModal';
 import {
   ADMIN_OPS_STATUS_LABEL,
   CATALOG_STATUS_META,
@@ -355,14 +355,14 @@ export function AdminPricingMeterTab(props: AdminPricingMeterTabProps) {
         />
       ) : null}
 
-      <AdminMeterFormDrawer
+      <AdminMeterFormModal
         open={formOpen}
         onOpenChange={setFormOpen}
         editingMeter={editingMeter}
         onSaved={() => void loadList()}
       />
 
-      <AdminVersionHistoryDrawer
+      <AdminVersionHistoryModal
         open={Boolean(versionTarget)}
         onOpenChange={(open) => {
           if (!open) setVersionTarget(null);

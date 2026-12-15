@@ -418,6 +418,9 @@ export function createFileService(deps: {
       if (!record) {
         throw AppError.of({ code: 'FILE_NOT_FOUND', httpStatus: 404, message: '文件不存在' });
       }
+      // 私有材料的原件读取独立鉴权，避免仅凭同租户文件编号绕过业务页权限。
+      const { readPermission } = deps.policyRegistry.getOrThrow(record.bizDomain, record.bizScene);
+      if (readPermission) assertPermission({ role: ctx.role }, readPermission);
       if (record.status !== 'CONFIRMED') {
         throw AppError.of({ code: 'FILE_NOT_CONFIRMED', httpStatus: 409, message: '文件尚未确认完成，无法访问' });
       }

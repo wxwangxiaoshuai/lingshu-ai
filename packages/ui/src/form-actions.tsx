@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Button } from './button.js';
 
-export interface DrawerFormFooterProps {
+export interface ModalFormFooterProps {
   readonly onCancel: () => void;
   readonly onSubmit: () => void;
   readonly cancelLabel?: string;
@@ -12,8 +12,8 @@ export interface DrawerFormFooterProps {
   readonly leading?: ReactNode;
 }
 
-/** 抽屉 / 弹窗统一表单页脚：取消 + 一个主操作，避免业务页各写一套 */
-export function DrawerFormFooter({
+/** 弹窗统一表单页脚：取消 + 一个主操作，避免业务页各写一套 */
+export function ModalFormFooter({
   onCancel,
   onSubmit,
   cancelLabel = '取消',
@@ -22,7 +22,7 @@ export function DrawerFormFooter({
   submitDisabled = false,
   submitVariant = 'primary',
   leading,
-}: DrawerFormFooterProps) {
+}: ModalFormFooterProps) {
   return (
     <div className="flex items-center justify-end gap-2">
       {leading}

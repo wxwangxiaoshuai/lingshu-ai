@@ -3,7 +3,6 @@ import { X } from 'lucide-react';
 import { useRef, type ReactElement, type ReactNode } from 'react';
 
 export type ModalSize = 'md' | 'lg' | 'xl';
-export type DrawerSize = 'sm' | 'md' | 'lg';
 
 type BaseDialogProps = {
   trigger?: ReactElement;
@@ -18,7 +17,7 @@ type BaseDialogProps = {
 };
 
 type ModalProps = BaseDialogProps & {
-  /** 仅 Modal 生效：md(520px 默认) / lg(760px 表单或双栏) / xl(1040px 多列对比矩阵) */
+  /** md(520px 默认) / lg(760px 表单或双栏) / xl(1040px 多列对比矩阵) */
   size?: ModalSize;
   /**
    * shop：订阅选购居中大窗；
@@ -28,26 +27,10 @@ type ModalProps = BaseDialogProps & {
   appearance?: 'default' | 'shop' | 'checkout' | 'gateway';
 };
 
-type DrawerMode = 'browse' | 'form';
-type DrawerProps = BaseDialogProps & {
-  mode?: DrawerMode;
-  /** 仅 Drawer 生效：sm(560px) / md(640px 默认) / lg(720px 全高宽抽屉)，小视口均自适应满宽 */
-  size?: DrawerSize;
-};
-
 const modalSizeClass: Record<ModalSize, string> = {
   md: 'w-[min(520px,calc(100%_-_2rem))]',
   lg: 'w-[min(760px,calc(100%_-_2rem))]',
   xl: 'w-[min(1040px,calc(100%_-_2rem))]',
-};
-const drawerSizeClass: Record<DrawerSize, string> = {
-  sm: 'w-full max-w-[560px]',
-  md: 'w-full max-w-[640px]',
-  lg: 'w-full max-w-[720px]',
-};
-const panelLayout = {
-  modal: 'top-1/2 left-1/2 max-h-[calc(100dvh_-_2rem)] -translate-x-1/2 -translate-y-1/2 rounded-xl',
-  drawer: 'inset-y-0 right-0 rounded-l-xl',
 };
 
 function DialogPanel({
@@ -60,13 +43,9 @@ function DialogPanel({
   footer,
   children,
   sizeClass,
-  layout,
-  modal,
   appearance = 'default',
 }: BaseDialogProps & {
   sizeClass: string;
-  layout: keyof typeof panelLayout;
-  modal: boolean;
   appearance?: 'default' | 'shop' | 'checkout' | 'gateway';
 }) {
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -76,17 +55,15 @@ function DialogPanel({
   const isGateway = appearance === 'gateway';
   const hideChrome = isShop || isCheckout;
   return (
-    <Dialog.Root modal={modal} open={open} onOpenChange={onOpenChange}>
+    <Dialog.Root modal open={open} onOpenChange={onOpenChange}>
       {trigger ? <Dialog.Trigger asChild ref={triggerRef}>{trigger}</Dialog.Trigger> : null}
       <Dialog.Portal>
-        {modal && (
-          <Dialog.Overlay
-            data-slot="dialog-overlay"
-            className={`fixed inset-0 z-30 transition-opacity duration-200 motion-reduce:transition-none ${layout === 'drawer' ? 'bg-overlay/35 backdrop-blur-xs' : 'bg-overlay/45 backdrop-blur-xs'}`}
-          />
-        )}
+        <Dialog.Overlay
+          data-slot="dialog-overlay"
+          className="fixed inset-0 z-30 bg-overlay/45 backdrop-blur-xs transition-opacity duration-200 motion-reduce:transition-none"
+        />
         <Dialog.Content
-          className={`fixed z-40 flex flex-col text-content ${sizeClass} ${isShop ? 'billing-shop-shell billing-shop-dialog shadow-overlay' : `bg-surface ${layout === 'drawer' ? 'border-l border-outline shadow-drawer' : 'shadow-overlay'}`} ${panelLayout[layout]} ${isCheckout ? 'overflow-hidden' : ''} ${isGateway ? 'gw-flowbox' : ''}`}
+          className={`fixed top-1/2 left-1/2 z-40 flex max-h-[calc(100dvh_-_2rem)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl text-content ${sizeClass} ${isShop ? 'billing-shop-shell billing-shop-dialog shadow-overlay' : 'bg-surface shadow-overlay'} ${isCheckout ? 'overflow-hidden' : ''} ${isGateway ? 'gw-flowbox' : ''}`}
           {...(!description && { 'aria-describedby': undefined })}
           onOpenAutoFocus={() => {
             // 受控浮层可以由面板外的按钮打开，关闭后仍需归还键盘焦点。
@@ -174,14 +151,6 @@ export function Modal({ size = 'md', appearance = 'default', ...props }: ModalPr
               ? 'w-[min(1000px,96vw)] h-[min(755px,91dvh)]'
               : modalSizeClass[size]
       }
-      layout="modal"
-      modal
     />
   );
-}
-
-export function Drawer({ mode = 'browse', size = 'md', ...props }: DrawerProps) {
-  // 所有抽屉均启用遮罩与点击空白关闭（保持 mode 属性向后兼容）
-  void mode;
-  return <DialogPanel {...props} sizeClass={drawerSizeClass[size]} layout="drawer" modal />;
 }

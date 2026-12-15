@@ -31,9 +31,9 @@ import {
   isDocumentProcessing,
 } from '../kb-permissions';
 import { useKbSilentPolling } from '../use-kb-polling';
-import { KbChunksDrawer } from './KbChunksDrawer';
+import { KbChunksModal } from './KbChunksModal';
 import { KbDocMetaModal } from './KbDocMetaModal';
-import { KbUploadDrawer } from './KbUploadDrawer';
+import { KbUploadModal } from './KbUploadModal';
 
 interface KbDocumentsPanelProps {
   readonly kb: MerchantKbDto;
@@ -161,7 +161,7 @@ export function KbDocumentsPanel(props: KbDocumentsPanelProps) {
     }
   };
 
-  const openDocDrawer = (doc: KbDocumentDto, mode: 'chunks' | 'source') => {
+  const openDocModal = (doc: KbDocumentDto, mode: 'chunks' | 'source') => {
     setChunksInitialMode(mode);
     setChunksDoc(doc);
   };
@@ -274,7 +274,7 @@ export function KbDocumentsPanel(props: KbDocumentsPanelProps) {
               <KnowledgeLightRow key={row.id}>
                 <FileText className="size-4 shrink-0" aria-hidden="true" />
                 <div className="min-w-0 flex-1 space-y-0.5">
-                  <Button type="button" variant="text" size="sm" onClick={() => openDocDrawer(row, 'chunks')}>
+                  <Button type="button" variant="text" size="sm" onClick={() => openDocModal(row, 'chunks')}>
                     <span className="break-words text-left">{row.title}</span>
                   </Button>
                   <Text as="p" size="label" tone="muted" mono>
@@ -294,10 +294,10 @@ export function KbDocumentsPanel(props: KbDocumentsPanelProps) {
                 </StatusBadge>
 
                 <div className="flex flex-wrap items-center gap-1">
-                  <Button type="button" variant="text" size="sm" onClick={() => openDocDrawer(row, 'chunks')}>
+                  <Button type="button" variant="text" size="sm" onClick={() => openDocModal(row, 'chunks')}>
                     查看拆分
                   </Button>
-                  <Button type="button" variant="text" size="sm" onClick={() => openDocDrawer(row, 'source')}>
+                  <Button type="button" variant="text" size="sm" onClick={() => openDocModal(row, 'source')}>
                     预览原件
                   </Button>
                   {props.canWrite && canRetryDocument(row) ? (
@@ -366,7 +366,7 @@ export function KbDocumentsPanel(props: KbDocumentsPanelProps) {
         />
       ) : null}
 
-      <KbUploadDrawer
+      <KbUploadModal
         open={uploadOpen}
         onOpenChange={setUploadOpen}
         kbId={props.kb.id}
@@ -388,7 +388,7 @@ export function KbDocumentsPanel(props: KbDocumentsPanelProps) {
         onSaved={() => void fetchDocs({ targetPage: page })}
       />
 
-      <KbChunksDrawer
+      <KbChunksModal
         open={Boolean(chunksDoc)}
         onOpenChange={(open) => {
           if (!open) setChunksDoc(null);

@@ -1,3 +1,4 @@
+import { DocumentPreview } from './document-preview.js';
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent, type KeyboardEvent, type RefObject } from 'react';
 import { ExternalLink, FileText, RefreshCw, Upload } from 'lucide-react';
 import { Button } from './button.js';
@@ -42,6 +43,7 @@ export interface FileUploaderProps {
     onProgress: (ratio: number) => void,
     signal: AbortSignal,
   ) => Promise<UploadedFile>;
+  readonly previewInModal?: boolean;
   readonly onPreview?: (fileId: string) => Promise<string>;
   readonly onRemove: (fileId: string) => void;
 }
@@ -110,7 +112,7 @@ function isImageFile(file: UploadedFile): boolean {
   return false;
 }
 
-function formatBytes(size: number): string {
+export function formatBytes(size: number): string {
   if (size < 1024) return `${size}\u00A0B`;
   if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)}\u00A0KB`;
   return `${(size / (1024 * 1024)).toFixed(1)}\u00A0MB`;
@@ -226,7 +228,13 @@ export function FileUploader(props: FileUploaderProps) {
     inputRef.current?.click();
   };
 
-  const handleOpenPreview = async (fileId: string) => {
+  const [previewId, setPreviewId] = useState<string>();
+  const handleOpenPreview = async (file: UploadedFile) => {
+    const fileId = file.fileId;
+    if (props.previewInModal) {
+      setPreviewId(fileId);
+      return;
+    }
     if (!props.onPreview) return;
     setLocalError(null);
     try {
@@ -265,8 +273,9 @@ export function FileUploader(props: FileUploaderProps) {
           key={file.fileId}
           file={file}
           disabled={props.disabled}
+          previewInModal={props.previewInModal}
           onFetchPreview={props.onPreview}
-          onPreview={props.onPreview ? () => void handleOpenPreview(file.fileId) : undefined}
+          onPreview={props.onPreview ? () => void handleOpenPreview(file) : undefined}
           onReplace={() => openPicker(file.fileId)}
           onRemove={() => props.onRemove(file.fileId)}
         />
@@ -298,6 +307,9 @@ export function FileUploader(props: FileUploaderProps) {
           选择文件
         </Button>
       </Surface>
+      {previewId && <DocumentPreview files={props.value} index={props.value.findIndex(item => item.fileId === previewId)}
+        resolveUrl={props.onPreview} onClose={() => setPreviewId(undefined)}
+        onIndexChange={index => setPreviewId(props.value[index]?.fileId)} />}
       {localError || props.error ? <Text as="p" size="label" tone="danger" role="alert">{localError ?? props.error}</Text> : null}
       <FileInput inputRef={inputRef} accept={props.accept} multiple={maxCount > 1} disabled={props.disabled} onPick={takeFiles} />
     </div>
@@ -338,6 +350,7 @@ function FileInput(props: {
 function FileRow(props: {
   file: UploadedFile;
   disabled?: boolean;
+  previewInModal?: boolean;
   onFetchPreview?: (fileId: string) => Promise<string>;
   onPreview?: () => void;
   onReplace: () => void;
@@ -398,7 +411,7 @@ function FileRow(props: {
           {props.onPreview ? (
             <Button type="button" variant="text" size="sm" aria-label={`预览 ${props.file.name}`} disabled={props.disabled} onClick={props.onPreview}>
               {isImage ? '查看原图' : '查看文件'}
-              <ExternalLink className="size-3.5" aria-hidden="true" />
+              {!props.previewInModal && <ExternalLink className="size-3.5" aria-hidden="true" />}
             </Button>
           ) : null}
           <Button type="button" variant="text" size="sm" aria-label={`替换 ${props.file.name}`} disabled={props.disabled} onClick={props.onReplace}>替换</Button>

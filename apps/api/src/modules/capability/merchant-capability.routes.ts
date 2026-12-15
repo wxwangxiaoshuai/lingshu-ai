@@ -249,7 +249,9 @@ export function registerMerchantCapabilityRoutes(
   app.patch('/connectors/:id/installation', { preHandler: [chatWriteAuth] }, async (req, reply) => {
     const { id } = parseOrThrow(z.object({ id: ConnectorIdSchema }), req.params);
     const body = parseOrThrow(UpdateInstallationSchema, req.body ?? {});
-    const data = await deps.capability.connectorService.updateInstallation(req.tenantContext!, id, body);
+    await deps.capability.connectorService.updateInstallation(req.tenantContext!, id, body);
+    // 安装覆写落库后回读完整 ConnectorDto，避免前端拿到 installation 行导致详情态损坏
+    const data = await deps.capability.connectorService.getConnectorDetail(req.tenantContext!, id);
     return reply.code(200).send(ApiResult.ok(data, req.traceId));
   });
 
@@ -261,7 +263,11 @@ export function registerMerchantCapabilityRoutes(
       throw AppError.validation({ id: ['该连接器不支持静态凭证写入'] });
     }
     if (detail.authScope === 'PLATFORM_SHARED') {
-      throw AppError.forbidden('平台托管共享凭证仅允许管理端配置');
+      throw AppError.of({
+        code: 'CONNECTOR_PLATFORM_CREDENTIAL_FORBIDDEN',
+        httpStatus: 403,
+        message: '平台托管共享凭证仅允许管理端配置',
+      });
     }
     if (detail.authScope === 'TENANT_SHARED') {
       assertPermission(req.tenantContext!, 'connector.manage', '仅老板或店长可配置租户共享凭证');
@@ -282,7 +288,11 @@ export function registerMerchantCapabilityRoutes(
       return reply.code(200).send(ApiResult.ok({ revoked: 0 }, req.traceId));
     }
     if (detail.authScope === 'PLATFORM_SHARED') {
-      throw AppError.forbidden('平台托管共享凭证仅允许管理端吊销');
+      throw AppError.of({
+        code: 'CONNECTOR_PLATFORM_CREDENTIAL_FORBIDDEN',
+        httpStatus: 403,
+        message: '平台托管共享凭证仅允许管理端吊销',
+      });
     }
     if (detail.authScope === 'TENANT_SHARED') {
       assertPermission(req.tenantContext!, 'connector.manage');
@@ -299,7 +309,11 @@ export function registerMerchantCapabilityRoutes(
     const body = parseOrThrow(OAuthAuthorizeSchema, req.body ?? {});
     const detail = await deps.capability.connectorService.getConnectorDetail(req.tenantContext!, id);
     if (detail.authScope === 'PLATFORM_SHARED') {
-      throw AppError.forbidden('平台托管共享凭证仅允许管理端授权');
+      throw AppError.of({
+        code: 'CONNECTOR_PLATFORM_CREDENTIAL_FORBIDDEN',
+        httpStatus: 403,
+        message: '平台托管共享凭证仅允许管理端授权',
+      });
     }
     if (detail.authScope === 'TENANT_SHARED') {
       assertPermission(req.tenantContext!, 'connector.manage');

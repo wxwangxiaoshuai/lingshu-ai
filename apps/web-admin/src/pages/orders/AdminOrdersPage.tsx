@@ -37,7 +37,7 @@ import { Copy } from 'lucide-react';
 import { handleAdminApiError } from '../../api-client';
 import { adminOrderApi } from '../../api/order-api';
 import { useAdminSession } from '../../session/admin-session';
-import { AdminOrderDetailDrawer } from './AdminOrderDetailDrawer';
+import { AdminOrderDetailModal } from './AdminOrderDetailModal';
 
 type QuickView = 'all' | 'failed' | 'conflict' | 'duplicate';
 
@@ -104,7 +104,7 @@ export function AdminOrdersPage() {
   const [selectedOrderId, setSelectedOrderId] = useState<OrderId | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
 
-  // P1-02 / FR-12：消费租户详情退款记录跳转携带的 ?orderId= 参数，自动定位并打开详情抽屉
+  // P1-02 / FR-12：消费租户详情退款记录跳转携带的 ?orderId= 参数，自动定位并打开详情弹窗
   useEffect(() => {
     const paramOrderId = searchParams.get('orderId')?.trim();
     if (!paramOrderId) return;
@@ -445,7 +445,7 @@ export function AdminOrdersPage() {
         ) : null}
       </div>
 
-      <AdminOrderDetailDrawer
+      <AdminOrderDetailModal
         orderId={selectedOrderId}
         open={Boolean(selectedOrderId)}
         canManageOrders={canManageOrders}

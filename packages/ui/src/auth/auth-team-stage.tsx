@@ -1,4 +1,4 @@
-import { BrandMark } from '../brand-logo.js';
+import { BrandLogo } from '../brand-logo.js';
 import { AgentMechaAvatar } from '../ai/agent-mecha-avatar.js';
 
 const TEAM_PARTNERS = [
@@ -77,8 +77,7 @@ export function AuthTeamStage() {
   return (
     <aside aria-label="灵枢 AI 数字团队" className="auth-team-aside">
       <header className="auth-team-brand" translate="no">
-        <BrandMark size={26} title="" />
-        <span>灵枢 AI</span>
+        <BrandLogo size="md" />
       </header>
 
       <div className="auth-team-scene" aria-hidden="true">

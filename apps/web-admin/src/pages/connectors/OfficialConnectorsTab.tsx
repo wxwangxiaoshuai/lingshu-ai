@@ -22,8 +22,8 @@ import {
 import { Search } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { adminCapabilityApi } from '../../api/capability-api';
-import { ConnectorFormDrawer } from './ConnectorFormDrawer';
-import { ConnectorSandboxDrawer } from './ConnectorSandboxDrawer';
+import { ConnectorFormModal } from './ConnectorFormModal';
+import { ConnectorSandboxModal } from './ConnectorSandboxModal';
 
 interface OfficialConnectorsTabProps {
   readonly canManage: boolean;
@@ -383,14 +383,14 @@ export function OfficialConnectorsTab({
         />
       ) : null}
 
-      <ConnectorFormDrawer
+      <ConnectorFormModal
         open={formOpen}
         onOpenChange={setFormOpen}
         editingConnector={liveEditing}
         onSaved={() => void loadPage()}
       />
 
-      <ConnectorSandboxDrawer
+      <ConnectorSandboxModal
         connector={sandboxTarget}
         open={Boolean(sandboxTarget)}
         onOpenChange={(open) => {

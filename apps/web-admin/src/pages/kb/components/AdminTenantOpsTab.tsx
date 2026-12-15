@@ -32,7 +32,7 @@ import {
   resolveTenantDisplayName,
   useAdminSilentPolling,
 } from '../kb-admin-helpers';
-import { AdminReindexDrawer } from './AdminReindexDrawer';
+import { AdminReindexModal } from './AdminReindexModal';
 
 interface AdminTenantOpsTabProps {
   readonly canManage: boolean;
@@ -319,7 +319,7 @@ export function AdminTenantOpsTab(props: AdminTenantOpsTabProps) {
         />
       ) : null}
 
-      <AdminReindexDrawer
+      <AdminReindexModal
         open={Boolean(reindexTarget)}
         onOpenChange={(open) => { if (!open) setReindexTarget(null); }}
         kbId={reindexTarget?.kbId ?? null}

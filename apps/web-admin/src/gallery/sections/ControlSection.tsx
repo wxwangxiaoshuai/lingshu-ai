@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  AppIcon, Avatar, Button, ButtonGroup, Checkbox, Combobox, DatePicker, DateRange, FileUploader, FormField, LocalFilePicker, Progress, RadioGroup, TimePicker,
+  AppIcon, Avatar, Button, ButtonGroup, Checkbox, Combobox, DatePicker, DateRange, DocumentPreview, FileUploader, FormField, LocalFilePicker, Progress, RadioGroup, TimePicker,
   SegmentedControl, Skeleton, Switch, Tag, TextInput, TextMark, Textarea, type DateRangeValue, type UploadedFile,
 } from '@lingshu/ui';
 import { Section, Specimen } from '../Section';
@@ -13,6 +13,7 @@ const OPTIONS = [{ value: 'a', label: '北京朝阳店' }, { value: 'b', label: 
 const LICENSE: readonly UploadedFile[] = [{ fileId: 'file_demo', name: '营业执照.pdf', sizeBytes: 248_000 }];
 
 export function ControlSection() {
+  const [preview, setPreview] = useState<number | null>(null);
   const [seg, setSeg] = useState<'day' | 'week'>('week');
   const [store, setStore] = useState('a');
   const [files, setFiles] = useState<readonly UploadedFile[]>([]);
@@ -76,6 +77,13 @@ export function ControlSection() {
         <Progress aria-label="进度 60%" value={60} className="w-40" />
         <Progress aria-label="不确定进度" className="w-40" />
         <Skeleton className="h-4 w-32" />
+      </Specimen>
+      <Specimen label="DocumentPreview · 附件切换与缩放">
+        <Button onClick={() => setPreview(0)}>预览示例图片</Button>
+        {preview !== null && <DocumentPreview files={[
+          { fileId: 'mark', name: '品牌图标.png', previewUrl: '/icon-512.png' },
+          { fileId: 'touch', name: '触屏图标.png', previewUrl: '/apple-touch-icon.png' },
+        ]} index={preview} onIndexChange={setPreview} onClose={() => setPreview(null)} />}
       </Specimen>
       <Specimen label="FileUploader 空 / 上传中 / 已选 / 失败 / 达到上限">
         <FileUploader

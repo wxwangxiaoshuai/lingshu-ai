@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { PricingMeterFormDrawer } from '../../components/pricing/PricingMeterFormDrawer';
+import { PricingMeterFormModal } from '../../components/pricing/PricingMeterFormModal';
 import { PricingFeedback, ProviderProbeFeedback } from './GatewayFeedback';
 
 afterEach(cleanup);
@@ -34,7 +34,7 @@ it('历史异常不推断原因，只读账号不展示配置按钮', () => {
 it('包价实时换算，切换高级设置保留已填价格', () => {
   const model = { modelKey: 'test.video', displayName: '视频生成', modelType: 'video_gen' } as const;
   const props = { open: true, lockedModel: model, editingMeter: null, onSaved: vi.fn(), onOpenChange: vi.fn() };
-  const view = render(<PricingMeterFormDrawer {...props} />);
+  const view = render(<PricingMeterFormModal {...props} />);
   const cost = screen.getByLabelText(/采购总价（元）/) as HTMLInputElement;
   fireEvent.change(cost, { target: { value: '10' } });
   fireEvent.change(screen.getByLabelText(/采购数量/), { target: { value: '100' } });
@@ -44,6 +44,6 @@ it('包价实时换算，切换高级设置保留已填价格', () => {
   fireEvent.click(toggle);
   expect(toggle.textContent).toContain('收起');
   fireEvent.click(toggle);
-  view.rerender(<PricingMeterFormDrawer {...props} />);
+  view.rerender(<PricingMeterFormModal {...props} />);
   expect(cost.value).toBe('10');
 });

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { A2UISurface, AppToaster, Drawer, Button, Modal, LightTable, Notification, StepRail, TopBanner, toast, Text, Heading, FormField, TextInput } from '@lingshu/ui';
+import { A2UISurface, AppToaster, Button, Modal, LightTable, Notification, StepRail, TopBanner, toast, Text, Heading, FormField, TextInput } from '@lingshu/ui';
 import { FormPreview } from './form-preview';
 import './index.css';
 
@@ -22,14 +22,14 @@ function ComponentPreview() {
         <Modal title="确认操作" description="预览居中弹窗的键盘操作。" trigger={<Button>打开弹窗</Button>}>
           <Button onClick={() => setStepComplete(true)}>标记完成</Button>
         </Modal>
-        <Drawer title="任务详情" trigger={<Button>浏览详情</Button>}>
-          <Text as="p" size="body">浏览详情时仍可操作背景页面。</Text>
-        </Drawer>
-        <Drawer mode="form" title="编辑示例" description="输入内容只留在当前预览。" trigger={<Button>打开表单抽屉</Button>}>
+        <Modal title="任务详情" description="预览居中详情弹窗。" size="md" trigger={<Button>浏览详情</Button>}>
+          <Text as="p" size="body">详情内容在弹窗内滚动查看。</Text>
+        </Modal>
+        <Modal title="编辑示例" description="输入内容只留在当前预览。" size="md" trigger={<Button>打开表单弹窗</Button>}>
           <FormField label="任务名称">
             {(control) => <TextInput {...control} defaultValue="准备资料" />}
           </FormField>
-        </Drawer>
+        </Modal>
       </div>
       {showBanner && <TopBanner tone="warn" message="示例设备离线" action={
         <Button size="sm" onClick={() => setShowBanner(false)}>恢复连接</Button>

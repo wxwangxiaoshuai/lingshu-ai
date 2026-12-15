@@ -15,12 +15,12 @@ import { InvocationsTab } from './InvocationsTab';
 import { AsyncJobsTab } from './AsyncJobsTab';
 import { RoutingProfilesTab } from './RoutingProfilesTab';
 import { ProvidersAndModelsTab } from './ProvidersAndModelsTab';
-import { ModelPlaygroundDrawer } from './ModelPlaygroundDrawer';
+import { ModelPlaygroundModal } from './ModelPlaygroundModal';
 import { GatewayReadinessBar } from './GatewayReadinessBar';
 
 type GatewayTabKey = 'overview' | 'providers' | 'profiles' | 'invocations' | 'async_jobs';
 
-/** 管理端「模型网关」主页面（5 个一级 Tab 重排 + 就绪度引导条 + 720px 上下文试跑抽屉） */
+/** 管理端「模型网关」主页面（5 个一级 Tab 重排 + 就绪度引导条 + 720px 上下文试跑弹窗） */
 export function LlmGatewayPage() {
   const { user } = useAdminSession();
   const canManageGateway = Boolean(user && hasPermission(user.role, 'admin.model_gateway.manage'));
@@ -231,7 +231,7 @@ export function LlmGatewayPage() {
         />
       </div>
 
-      <ModelPlaygroundDrawer
+      <ModelPlaygroundModal
         open={playgroundOpen}
         onOpenChange={setPlaygroundOpen}
         target={playgroundTarget}

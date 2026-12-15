@@ -95,21 +95,15 @@
   --gradient-ai-solid: linear-gradient(120deg, #1a66ff 0%, #0a72c8 50%, #00796f 100%);
   --gradient-ai-text: linear-gradient(120deg, #1a66ff 0%, #0a7fd6 50%, #00a08f 100%);
 
-  /* 品标「枢纽三叶」渐变端点与枢点（BrandMark 以 var() 引用，组件内不得写十六进制） */
-  --brand-petal-a1: #0a4fd6;
-  --brand-petal-a2: #4a9bff;
-  --brand-petal-b1: #00a493;
-  --brand-petal-b2: #3fe8d2;
-  --brand-petal-c1: #0a2a6e;
-  --brand-petal-c2: #2c64e0;
-  --brand-petal-dark-a1: #3b82ff;
-  --brand-petal-dark-a2: #8fc0ff;
-  --brand-petal-dark-b1: #19c9b5;
-  --brand-petal-dark-b2: #7bf5e4;
-  --brand-petal-dark-c1: #2c64e0;
-  --brand-petal-dark-c2: #8fb4ff;
-  --brand-petal-mono: #1f2329;
-  --brand-hub: #ffffff;
+  /* 飞燕组合标的翼面、燕身与微光 */
+  --brand-sky: #38bdf8;
+  --brand-cyan: #53e5ff;
+  --brand-azure: #249bff;
+  --brand-blue: var(--ref-blue-600);
+  --brand-deep: #003dbd;
+  --brand-light: #fff;
+  --brand-glow: drop-shadow(0 0 2px #00cfff) drop-shadow(0 0 4px #1a66ff80);
+  --ref-sky-highlight: #4a9bff;
 
   /* 浅色机甲数字员工原色（1:1 对齐冻结原型 auth.html / team-art.js，零紫粉） */
   --ref-mecha-shell: #f7fcff;
@@ -282,22 +276,22 @@
   --ref-auth-eye-hover-bg: #eff6ff;
 
   /* 957 商家端壳层底板 / 画布 / 反馈插画（对齐 merchant-shell.css · feedback.css） */
-  --ref-shell-backdrop-a: #eaf3ff;
-  --ref-shell-backdrop-b: #f4f8fe;
-  --ref-shell-backdrop-c: #eaf9f7;
+  --ref-shell-backdrop-a: #f0f8ff;
+  --ref-shell-backdrop-b: #ffffff;
+  --ref-shell-backdrop-c: #f3faff;
   --ref-shell-canvas-border: #dfe9f5;
   --ref-shell-canvas-shadow: #29568c;
-  --ref-shell-nav-active-a: #ffffff;
-  --ref-shell-nav-active-b: #f9feff;
-  --ref-shell-nav-ring: #d2e4ff;
+  --ref-shell-nav-active-a: #dcecff;
+  --ref-shell-nav-active-b: #e9f7ff;
+  --ref-shell-nav-ring: #cee5ff;
   --ref-shell-nav-bar-a: #1c67fa;
-  --ref-shell-nav-bar-b: #04c7b1;
+  --ref-shell-nav-bar-b: #34baff;
   --ref-shell-avatar-a: #e6f3ff;
   --ref-shell-avatar-b: #c7e8ff;
   --ref-shell-avatar-ring: #cbdef6;
   --ref-shell-plan-a: #edf4ff;
   --ref-shell-plan-b: #edfcfa;
-  --ref-shell-rail: #f8fbff;
+  --ref-shell-rail: #ffffff;
   --ref-fb-glow-mint: #d8fff6;
   --ref-fb-glow-sky: #daedff;
   --ref-fb-tile-a1: #9dece2;
@@ -358,7 +352,7 @@
   --ref-wb-sender-b: #d3e6ff;
   --ref-wb-sender-c: #cbf2f3;
   --ref-wb-sender-ink: #1759bc;
-  --ref-wb-stage-glow: #e9f6ffd9;
+  --ref-wb-stage-glow: #ddf3ff;
   --ref-wb-surface-a: #f2f8ff;
   --ref-wb-surface-b: #f8fbff;
   --ref-wb-surface-line: #e3eaf2;
@@ -823,16 +817,36 @@
   border-color: rgb(255 136 0 / 30%);
 }
 
-/* 全局商家端壳层底板：957 冻结原型唯一主题（冰蓝到薄荷青轻渐变） */
+/* 商家端的蓝色只在导航边缘聚集，让主画布与顶栏保持通透。 */
 @utility bg-app-backdrop {
-  background-color: var(--ref-shell-backdrop-b);
-  background-image: linear-gradient(
-    135deg,
-    var(--ref-shell-backdrop-a) 0%,
-    var(--ref-shell-backdrop-b) 32%,
-    var(--ref-shell-backdrop-c) 100%
-  );
-  background-attachment: fixed;
+  background: linear-gradient(155deg, var(--ref-shell-backdrop-a), var(--ref-shell-backdrop-b) 48%, var(--ref-shell-backdrop-c));
+}
+
+@utility merchant-header {
+  background-color: var(--ref-white);
+  --ref-gray-600: var(--ref-wb-quote-ink);
+  --ref-gray-550: var(--ref-wb-quote-ink);
+}
+
+@utility merchant-nav {
+  color: var(--ref-wb-bubble-ink);
+  &:hover {
+    color: var(--color-brand-action);
+    background: var(--ref-shell-backdrop-a);
+  }
+}
+
+@utility merchant-renewal {
+  width: fit-content;
+  max-width: calc(100% - 16px);
+  margin: 8px auto;
+  border-radius: var(--radius-lg);
+  color: var(--ref-wb-bubble-ink);
+  background: var(--ref-shell-backdrop-a);
+  & > span:last-child {
+    padding-left: 10px;
+    border-left: 1px solid var(--ref-shell-nav-ring);
+  }
 }
 
 /* 管理端控制台底板：低装饰冷灰蓝底（对齐 admin.html 原型） */
@@ -852,7 +866,7 @@
   border-radius: var(--radius-canvas);
 }
 
-/* 商家端侧栏选中项：白青渐变底 + 细蓝描边 + 左侧 3px 蓝绿竖条（对齐 merchant-shell.css） */
+/* 商家端侧栏选中项：浅蓝选中底与蓝色定位条 */
 @utility nav-merchant-active {
   background-image: linear-gradient(110deg, var(--ref-shell-nav-active-a), var(--ref-shell-nav-active-b));
   color: var(--color-brand-action);
@@ -884,6 +898,10 @@
 /* 总管家左侧历史会话栏浅底（对齐 workbench.html .rail，宽 206px） */
 @utility bg-workbench-rail {
   background-color: var(--ref-shell-rail);
+  border-color: var(--ref-shell-canvas-border);
+  --ref-gray-350: var(--ref-wb-new-border);
+  --ref-gray-600: var(--ref-wb-quote-ink);
+  --ref-gray-550: var(--ref-wb-quote-ink);
 }
 
 @utility w-workbench-rail {
@@ -903,18 +921,20 @@
 @utility workbench-rail-new {
   width: 100%;
   justify-content: center;
-  border-color: var(--ref-wb-new-border);
-  background-color: var(--ref-white);
-  color: var(--color-brand-action);
+  border: 1px solid transparent;
+  background-color: var(--color-brand-action);
+  color: var(--ref-white);
   font-weight: 600;
   border-radius: 9px;
-  box-shadow: none;
+  &:enabled:hover { background-color: var(--ref-blue-900); }
 }
 
-/* 首屏空态：径向高光舞台 + 三机甲对视（总管家居中） */
+/* 仅在欢迎区打光，向阅读区自然过渡至纯白。 */
 @utility workbench-home-stage {
-  background-color: var(--ref-white);
-  background-image: radial-gradient(ellipse at 50% 32%, var(--ref-wb-stage-glow), transparent 54%);
+  --ref-gray-600: var(--ref-wb-quote-ink);
+  background:
+    radial-gradient(ellipse 42% 36% at 53% 32%, var(--ref-wb-stage-glow), transparent),
+    linear-gradient(180deg, var(--ref-shell-backdrop-c), var(--ref-white) 56%);
 }
 
 @utility workbench-home-column {
@@ -1407,7 +1427,7 @@
 
 /* 品牌头像渐变底：与设计稿 v4 实心蓝渐变头像一致 */
 @utility bg-avatar-brand {
-  background-image: linear-gradient(160deg, var(--brand-petal-a2), var(--ref-blue-600));
+  background-image: linear-gradient(160deg, var(--ref-sky-highlight), var(--ref-blue-600));
 }
 
 /* 数字员工总管家首屏柔光舞台：浅蓝到薄荷青轻盈弥散，仅用于 AgentCollabStage */

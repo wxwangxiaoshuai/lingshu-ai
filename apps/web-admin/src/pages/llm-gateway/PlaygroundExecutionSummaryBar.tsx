@@ -108,7 +108,7 @@ export function buildAsyncJobPlaygroundSummary(
   };
 }
 
-/** 试跑抽屉命中链路摘要条（FR-07 / COPY-11） */
+/** 试跑弹窗命中链路摘要条（FR-07 / COPY-11） */
 export function PlaygroundExecutionSummaryBar({
   summary,
 }: {

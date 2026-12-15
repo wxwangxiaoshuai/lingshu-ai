@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { fileApi } from '../../api/file-api';
+import { cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { UserId } from '@lingshu/shared';
@@ -138,6 +139,8 @@ describe('KybWizard 落点', () => {
       kybStatus: 'APPROVED',
       capabilities: { canWithdrawReview: false, canSelfRevoke: true, nextSelfRevokeAllowedAt: null },
       verification: {
+        materials: [{ fileId: 'file_current', name: '当前执照.png', kind: 'license', mimeType: 'image/png',
+          sizeBytes: 2048, confirmedAt: '2026-12-14T06:48:00.000Z' }],
         kybId: 'kyb_1',
         entityType: 'ENTERPRISE',
         companyName: '飞扬美发有限责任公司',
@@ -190,6 +193,12 @@ describe('KybWizard 落点', () => {
       }],
       attempts: [{
         id: 'att_1',
+        materials: [
+          { fileId: 'file_previous', name: '旧执照.png', kind: 'license', mimeType: 'image/png',
+            sizeBytes: 2048, confirmedAt: '2026-12-14T06:48:00.000Z' },
+          { fileId: 'file_other', name: '补充说明.pdf', kind: 'supplement', mimeType: 'application/pdf',
+            sizeBytes: 123, confirmedAt: '2026-12-14T06:48:00.000Z' },
+        ],
         kybId: 'kyb_1',
         attemptType: 'AUTO_VERIFY',
         checkStatus: 'PASSED',
@@ -201,10 +210,33 @@ describe('KybWizard 落点', () => {
       }],
     }));
 
+    const sign = vi.spyOn(fileApi, 'downloadUrl').mockImplementation(async fileId => ({
+      fileId, downloadUrl: '/preview/' + fileId, expiresAt: '2026-12-14T06:53:00.000Z',
+    }));
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+    fireEvent.click(screen.getByRole('button', { name: /预览营业执照 当前执照/ }));
+    expect((await screen.findByRole('img', { name: '当前执照.png' })).getAttribute('src')).toBe('/preview/file_current');
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
     fireEvent.click(screen.getByRole('radio', { name: '认证流水' }));
     expect(await screen.findByText('自动核验')).toBeTruthy();
     expect(screen.getByText('通过')).toBeTruthy();
     expect(screen.getByRole('button', { name: '查看详情' })).toBeTruthy();
     expect(getStatus.mock.calls.length).toBeGreaterThanOrEqual(2);
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    fireEvent.click(screen.getByRole('button', { name: /预览营业执照 旧执照/ }));
+    const modal = await screen.findByRole('dialog', { name: '附件预览' });
+    const img = await within(modal).findByRole('img', { name: '旧执照.png' });
+    expect(img.getAttribute('src')).toBe('/preview/file_previous');
+    fireEvent.click(within(modal).getByRole('button', { name: '放大' }));
+    expect(img.style.width).toBe('150%');
+    fireEvent.error(img);
+    fireEvent.click(within(modal).getByRole('button', { name: '重新加载' }));
+    await within(modal).findByRole('img');
+    expect(sign).toHaveBeenCalledTimes(3);
+    fireEvent.click(within(modal).getByRole('button', { name: '下一份' }));
+    await waitFor(() => expect(modal.querySelector('object')?.getAttribute('data')).toBe('/preview/file_other'));
+    fireEvent.click(within(modal).getByRole('button', { name: '关闭' }));
+    expect(screen.getByRole('dialog', { name: '流水详情' })).toBeTruthy();
+    expect(open).not.toHaveBeenCalled();
   });
 });

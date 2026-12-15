@@ -408,7 +408,7 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
           placeholder={
             isSteerMode
               ? '补充要求给当前执行中的任务…'
-              : '描述你想推进的经营目标，输入 / 唤起专业技能…'
+              : '说说经营目标，输入 / 选择技能…'
           }
           value={props.value}
           onChange={props.onChange}

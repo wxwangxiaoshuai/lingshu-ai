@@ -1,0 +1,631 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>955 模型网关运行时治理与观测大盘 · 静态原型</title>
+  <link rel="stylesheet" href="../../../_ui/base.css" />
+  <style>
+    .shell { display: grid; grid-template-columns: 232px 1fr; min-height: 100vh; padding-bottom: 48px; }
+    .sidebar { background: var(--surface); border-right: 1px solid var(--hairline); padding: 16px 12px; display: flex; flex-direction: column; gap: 16px; }
+    .brand { display: flex; align-items: center; gap: 8px; padding: 4px 8px; font-weight: 600; font-size: 15px; }
+    .brand-dot { width: 22px; height: 22px; border-radius: 6px; background: var(--brand); color: #fff; display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+    .nav-group { display: grid; gap: 2px; }
+    .nav-title { font-size: 11px; color: var(--subtle); padding: 6px 10px 4px; }
+    .nav-item { padding: 7px 10px; border-radius: var(--r-md); color: var(--muted); font-size: 13px; text-decoration: none; display: block; }
+    .nav-item.active { background: var(--brand-subtle); color: var(--brand-action); font-weight: 500; }
+
+    .main { display: flex; flex-direction: column; min-width: 0; }
+    .topbar { height: 52px; background: var(--surface); border-bottom: 1px solid var(--hairline); padding: 0 24px; display: flex; align-items: center; justify-content: space-between; }
+    .content { padding: 20px 24px; display: grid; gap: 16px; max-width: 1320px; width: 100%; }
+
+    .tabs { display: flex; gap: 20px; border-bottom: 1px solid var(--hairline); }
+    .tab { padding: 10px 2px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); font: inherit; font-weight: 500; cursor: pointer; }
+    .tab[aria-selected="true"] { color: var(--brand-action); border-bottom-color: var(--brand); }
+
+    .healthbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 14px; border-radius: var(--r-lg); background: var(--warning-bg); border: 1px solid #f7d5a8; }
+    .healthbar-lead { font-size: 13px; font-weight: 600; color: var(--warning); }
+    .healthbar-link { border: 0; background: transparent; color: var(--warning); font: inherit; font-size: 13px; cursor: pointer; padding: 2px 6px; border-radius: var(--r-sm); text-decoration: underline; text-underline-offset: 2px; }
+    .healthbar-link:hover { background: rgba(158, 85, 1, .08); }
+
+    .tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .tools .grow { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+    .select-sm { width: 148px; height: 32px; font-size: 13px; }
+    .input-sm { width: 240px; height: 32px; font-size: 13px; }
+
+    .kpi-grid-5 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+    .kpi-grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    .metric-card { background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-xl); padding: 14px 16px; display: grid; gap: 4px; box-shadow: var(--shadow-1); }
+    .metric-card.subtle { background: var(--workspace); box-shadow: none; }
+    .metric-val { font-size: 22px; font-weight: 600; line-height: 28px; color: var(--content); }
+    .metric-sub { font-size: 12px; color: var(--muted); }
+    .metric-good { color: var(--success); }
+    .metric-warn { color: var(--warning); }
+
+    .duo { display: grid; grid-template-columns: 1.2fr 1fr; gap: 16px; }
+    .panel { background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-xl); padding: 16px 18px; box-shadow: var(--shadow-1); display: grid; gap: 12px; }
+    .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+
+    .bar-row { display: grid; gap: 6px; }
+    .bar-head { display: flex; justify-content: space-between; font-size: 13px; }
+    .bar-track { height: 8px; background: var(--surface-subtle); border-radius: 4px; overflow: hidden; display: flex; }
+    .bar-seg-1 { background: #1a66ff; }
+    .bar-seg-2 { background: #00c1a6; }
+    .bar-seg-3 { background: #ff8800; }
+    .bar-seg-4 { background: #14c0ff; }
+
+    .canary-card { background: var(--surface); border: 1px solid #c9dbff; border-radius: var(--r-xl); padding: 16px 18px; box-shadow: var(--shadow-1); display: grid; gap: 14px; }
+    .canary-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .lane-box { background: var(--workspace); border: 1px solid var(--hairline); border-radius: var(--r-lg); padding: 14px; display: grid; gap: 10px; }
+    .lane-box.canary { background: #f3f7ff; border-color: #d6e4ff; }
+    .lane-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .lane-stat-val { font-size: 16px; font-weight: 600; }
+
+    .drift-banner { padding: 8px 12px; border-radius: var(--r-md); background: var(--warning-bg); color: var(--warning); font-size: 12px; display: flex; justify-content: space-between; align-items: center; }
+    .summary-strip { padding: 10px 14px; border-radius: var(--r-lg); background: var(--brand-subtle); color: var(--brand-action); font-size: 13px; display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+
+    .section-box { border: 1px solid var(--hairline); border-radius: var(--r-lg); padding: 14px; display: grid; gap: 12px; background: var(--workspace); }
+    .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .chip-list { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 14px; background: var(--surface); border: 1px solid var(--outline); font-size: 12px; }
+
+    .modal-wrap { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: rgba(31, 35, 41, .36); }
+    .modal-box { width: 460px; max-width: calc(100vw - 32px); background: var(--surface); border-radius: var(--r-xl); box-shadow: var(--shadow-3); padding: 20px; display: grid; gap: 14px; }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
+    .sticky-col { position: sticky; right: 0; background: var(--surface); }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-dot">灵</span><span>灵枢管理控制台</span></div>
+      <div class="nav-group">
+        <a class="nav-item" href="javascript:void(0)">系统概览</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-title">AI 能力与运行</div>
+        <a class="nav-item active" href="javascript:void(0)">模型网关</a>
+        <a class="nav-item" href="javascript:void(0)">数字员工</a>
+        <a class="nav-item" href="javascript:void(0)">连接器与技能</a>
+        <a class="nav-item" href="javascript:void(0)">任务与队列</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-title">运营与风控</div>
+        <a class="nav-item" href="javascript:void(0)">Agent 观测与回放</a>
+        <a class="nav-item" href="javascript:void(0)">合规与风控</a>
+      </div>
+    </aside>
+
+    <div class="main">
+      <header class="topbar">
+        <div>
+          <span class="h2">模型网关</span>
+        </div>
+        <div class="label">平台管理员 · 汪小帅</div>
+      </header>
+
+      <main class="content">
+        <div class="tabs" role="tablist">
+          <button class="tab" role="tab" data-view="overview" aria-selected="true">运行大盘</button>
+          <button class="tab" role="tab" data-view="drift" aria-selected="false">渠道与模型 · 漂移告警</button>
+          <button class="tab" role="tab" data-view="profiles" aria-selected="false">路由策略</button>
+          <button class="tab" role="tab" data-view="invocations" aria-selected="false">调用明细</button>
+        </div>
+
+        <!-- 顶部就绪度引导条（含 955 上游下线模型汇总） -->
+        <div class="healthbar" id="readinessBar" role="status">
+          <span class="healthbar-lead">配置待完善</span>
+          <button class="healthbar-link" id="jumpDriftBtn">2 个模型上游已下线（影响 2 条策略）</button>
+          <button class="healthbar-link">1 个模型待配价</button>
+        </div>
+
+        <!-- 视图 1：运行大盘（UI-01） -->
+        <section id="view-overview" style="display:grid;gap:16px;">
+          <div class="tools">
+            <select class="input select-sm" aria-label="统计时间窗">
+              <option>近 24 小时</option>
+              <option>近 7 天</option>
+              <option>近 30 天</option>
+            </select>
+            <select class="input select-sm" aria-label="流量来源筛选">
+              <option>全部流量</option>
+              <option>商家计费</option>
+              <option>平台内部</option>
+            </select>
+            <select class="input select-sm" aria-label="策略筛选">
+              <option>全部路由策略</option>
+              <option>总管家对话主策略</option>
+              <option>工具摘要策略</option>
+            </select>
+            <select class="input select-sm" aria-label="模型筛选">
+              <option>全部模型</option>
+              <option>DeepSeek-V3.2</option>
+              <option>Qwen3-Max</option>
+            </select>
+            <div class="grow">
+              <button class="btn" id="openDrawerFromOverview">配置策略灰度与粘滞</button>
+              <button class="btn">刷新数据</button>
+            </div>
+          </div>
+
+          <!-- 第一层 A：核心 5 KPI -->
+          <div class="kpi-grid-5">
+            <div class="metric-card">
+              <span class="label">总调用次数</span>
+              <span class="metric-val mono">48,920</span>
+              <span class="metric-sub mono">故障切换率 0.42%</span>
+            </div>
+            <div class="metric-card">
+              <span class="label">整体成功率</span>
+              <span class="metric-val mono metric-good">99.68%</span>
+              <span class="metric-sub mono">24h 异步成功 99.1%</span>
+            </div>
+            <div class="metric-card">
+              <span class="label">估算采购成本</span>
+              <span class="metric-val mono">¥1,284.60</span>
+              <span class="metric-sub mono">消耗 186,420 点</span>
+            </div>
+            <div class="metric-card">
+              <span class="label">会话粘滞命中率</span>
+              <span class="metric-val mono metric-good">98.4%</span>
+              <span class="metric-sub mono">多轮命中 31,420 次</span>
+            </div>
+            <div class="metric-card">
+              <span class="label">在途异步任务</span>
+              <span class="metric-val mono">6</span>
+              <span class="metric-sub mono">24h 完结 342 笔</span>
+            </div>
+          </div>
+
+          <!-- 第一层 B：4 格体验与缓存护航条 -->
+          <div class="kpi-grid-4">
+            <div class="metric-card subtle">
+              <span class="label">首字延迟 TTFT（P50 / P95）</span>
+              <span class="metric-val mono">620ms <span class="label">/ 1.84s</span></span>
+              <span class="metric-sub">仅统计流式成功调用</span>
+            </div>
+            <div class="metric-card subtle">
+              <span class="label">输出吞吐 TPOT</span>
+              <span class="metric-val mono">46.8 <span class="label">tokens/s</span></span>
+              <span class="metric-sub mono">中位数 · P95 总耗时 6.4s</span>
+            </div>
+            <div class="metric-card subtle">
+              <span class="label">Prompt Cache 命中率与节省</span>
+              <span class="metric-val mono metric-good">68.5%</span>
+              <span class="metric-sub mono">已估算节省 ¥412.30</span>
+            </div>
+            <div class="metric-card subtle">
+              <span class="label">软故障 · JSON 修复率</span>
+              <span class="metric-val mono metric-warn">1.85%</span>
+              <span class="metric-sub mono">L1 1.4% · L2 0.35% · L3 0.1%</span>
+            </div>
+          </div>
+
+          <!-- 第二层：路由治理与策略排行 -->
+          <div class="duo">
+            <section class="panel">
+              <div class="panel-head">
+                <h3 class="h2">路由治理与软故障分布</h3>
+                <span class="label">近 24 小时</span>
+              </div>
+              <div class="bar-row">
+                <div class="bar-head"><span>智能分级档位占比（auto_tier）</span><span class="mono muted">极速 64% · 旗舰 27% · JEV 裁决 9%</span></div>
+                <div class="bar-track">
+                  <div class="bar-seg-1" style="width:64%"></div>
+                  <div class="bar-seg-2" style="width:9%"></div>
+                  <div class="bar-seg-4" style="width:27%"></div>
+                </div>
+              </div>
+              <div class="bar-row">
+                <div class="bar-head"><span>容灾切备与灰度回退</span><span class="mono muted">主链切备 0.42% · 灰度回退 0.08%</span></div>
+                <div class="bar-track">
+                  <div class="bar-seg-3" style="width:18%"></div>
+                </div>
+              </div>
+              <div class="bar-row">
+                <div class="bar-head"><span>结构化输出 JSON 修复级别</span><span class="mono muted">一次通过 98.15% · 修复 1.85%</span></div>
+                <div class="bar-track">
+                  <div class="bar-seg-2" style="width:98.15%"></div>
+                  <div class="bar-seg-3" style="width:1.85%"></div>
+                </div>
+              </div>
+            </section>
+
+            <section class="panel">
+              <div class="panel-head">
+                <h3 class="h2">策略体验排行</h3>
+                <span class="label">按调用量降序</span>
+              </div>
+              <table>
+                <thead>
+                  <tr><th>路由策略</th><th>调用量</th><th>TTFT P95</th><th>缓存命中</th></tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>总管家对话主策略<div class="label mono">agent.chat</div></td>
+                    <td class="mono">32,140</td>
+                    <td class="mono">1.72s</td>
+                    <td class="mono metric-good">72.4%</td>
+                  </tr>
+                  <tr>
+                    <td>知识库多模态解析<div class="label mono">kb.multimodal</div></td>
+                    <td class="mono">9,480</td>
+                    <td class="mono">2.15s</td>
+                    <td class="mono">41.2%</td>
+                  </tr>
+                  <tr>
+                    <td>合规改写候选<div class="label mono">compliance.rewrite</div></td>
+                    <td class="mono">4,120</td>
+                    <td class="mono">0.94s</td>
+                    <td class="mono">—</td>
+                  </tr>
+                </tbody>
+              </table>
+            </section>
+          </div>
+
+          <!-- 第三层：Canary 灰度对比区（按需显隐） -->
+          <section class="canary-card" id="canaryCompareSection">
+            <div class="panel-head">
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <h3 class="h2">灰度效果对比</h3>
+                <select class="input select-sm" style="width:200px;" aria-label="选择灰度策略">
+                  <option>总管家对话主策略 (agent.chat)</option>
+                </select>
+                <span class="pill info mono">灰度 10% + 2 家测试商家</span>
+              </div>
+              <div style="display:flex;gap:8px;">
+                <button class="btn" id="stopCanaryBtn">停止灰度</button>
+                <button class="btn primary" id="promoteCanaryBtn">全量切主</button>
+              </div>
+            </div>
+            <div class="canary-cols">
+              <div class="lane-box">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                  <strong>主链 · Qwen3-Max</strong>
+                  <span class="pill mute">主链</span>
+                </div>
+                <div class="lane-stats">
+                  <div><div class="label">调用量</div><div class="lane-stat-val mono">28,640</div></div>
+                  <div><div class="label">成功率</div><div class="lane-stat-val mono metric-good">99.72%</div></div>
+                  <div><div class="label">TTFT P95</div><div class="lane-stat-val mono">1.88s</div></div>
+                  <div><div class="label">输出吞吐</div><div class="lane-stat-val mono">43.2 t/s</div></div>
+                  <div><div class="label">缓存命中率</div><div class="lane-stat-val mono">71.8%</div></div>
+                  <div><div class="label">单次均价</div><div class="lane-stat-val mono">¥0.0312</div></div>
+                </div>
+              </div>
+              <div class="lane-box canary">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                  <strong>灰度 · DeepSeek-V3.2</strong>
+                  <span class="pill info">灰度 · 回退 3 次</span>
+                </div>
+                <div class="lane-stats">
+                  <div><div class="label">调用量</div><div class="lane-stat-val mono">3,500</div></div>
+                  <div><div class="label">成功率</div><div class="lane-stat-val mono metric-good">99.65%</div></div>
+                  <div><div class="label">TTFT P95</div><div class="lane-stat-val mono metric-good">1.34s</div></div>
+                  <div><div class="label">输出吞吐</div><div class="lane-stat-val mono metric-good">54.6 t/s</div></div>
+                  <div><div class="label">缓存命中率</div><div class="lane-stat-val mono metric-good">76.2%</div></div>
+                  <div><div class="label">单次均价</div><div class="lane-stat-val mono metric-good">¥0.0184</div></div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </section>
+
+        <!-- 视图 2：渠道与模型漂移告警（UI-03） -->
+        <section id="view-drift" hidden style="display:grid;gap:16px;">
+          <div class="tools">
+            <span class="h2">模型资产漂移监控</span>
+            <span class="pill warn">仅看漂移异常</span>
+            <div class="grow">
+              <span class="label mono">最近巡检：今天 04:00</span>
+              <button class="btn">立即巡检漂移</button>
+            </div>
+          </div>
+          <div class="panel" style="padding:0;overflow:hidden;">
+            <table>
+              <thead>
+                <tr>
+                  <th>模型名称</th>
+                  <th>所属渠道</th>
+                  <th>漂移状态</th>
+                  <th>影响策略</th>
+                  <th class="sticky-col">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr id="driftRow1">
+                  <td><strong>Qwen2.5-72B-Instruct</strong><div class="label mono">llm.dashscope.qwen2.5-72b</div></td>
+                  <td>阿里云百炼</td>
+                  <td><span class="pill warn">上游已下线</span></td>
+                  <td>总管家对话主策略、合规改写候选</td>
+                  <td class="sticky-col">
+                    <button class="btn ghost" id="ignoreDriftBtn">忽略当前漂移</button>
+                    <button class="btn ghost">停用模型</button>
+                  </td>
+                </tr>
+                <tr>
+                  <td><strong>DeepSeek-V3.2</strong><div class="label mono">llm.deepseek.deepseek-chat</div></td>
+                  <td>DeepSeek 官方</td>
+                  <td><span class="pill mute">能力待核对</span><div class="label">上下文 64K → 128K</div></td>
+                  <td>总管家对话主策略（灰度）</td>
+                  <td class="sticky-col">
+                    <button class="btn ghost">同步规格</button>
+                    <button class="btn ghost">忽略当前漂移</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- 视图 3：路由策略穿透标黄（UI-03） -->
+        <section id="view-profiles" hidden style="display:grid;gap:16px;">
+          <div class="tools">
+            <span class="h2">路由策略列表</span>
+            <div class="grow">
+              <button class="btn primary" id="openDrawerFromProfiles">编辑「总管家对话主策略」</button>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <strong>总管家对话主策略</strong> <span class="pill info">智能分级</span> <span class="pill ok">粘滞 15m</span> <span class="pill info">灰度 10%</span>
+                <div class="label mono">agent.chat</div>
+              </div>
+              <button class="btn" id="openDrawerFromCard">编辑策略</button>
+            </div>
+            <div class="drift-banner">
+              <span>依赖模型「Qwen2.5-72B-Instruct」已从上游列表消失，建议尽快替换</span>
+              <button class="btn ghost" id="openDrawerFromWarn">去替换</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 视图 4：调用明细按会话/轮次检索对账（UI-04） -->
+        <section id="view-invocations" hidden style="display:grid;gap:16px;">
+          <div class="tools">
+            <input class="input input-sm mono" value="sess_01JF9X8K2M" aria-label="按会话或轮次检索" placeholder="输入 sessionId 或 turnId" />
+            <select class="input select-sm" aria-label="流量泳道筛选">
+              <option>全部泳道</option>
+              <option>主链</option>
+              <option>灰度</option>
+              <option>灰度回退</option>
+            </select>
+            <button class="btn primary">检索</button>
+          </div>
+          <div class="summary-strip mono">
+            当前检索共 3 次调用 · 缓存命中率 74.2% · 总输入 42,600 / 输出 2,180 Token · 估算成本 ¥0.0684 · 消耗 12 点
+          </div>
+          <div class="panel" style="padding:0;overflow:hidden;">
+            <table>
+              <thead>
+                <tr>
+                  <th>调用时间</th>
+                  <th>策略 / 泳道</th>
+                  <th>命中模型</th>
+                  <th>租户</th>
+                  <th>TTFT / 总耗时</th>
+                  <th>缓存命中</th>
+                  <th>估算成本</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr class="row">
+                  <td class="mono">10:18:42</td>
+                  <td>总管家对话主策略 <span class="pill info">灰度</span> <span class="pill mute">极速</span><div class="label mono">turn_03 · step 1</div></td>
+                  <td>DeepSeek-V3.2</td>
+                  <td>星辰美业旗舰店<div class="label mono">ten_01H9K2</div></td>
+                  <td class="mono">540ms / 2.4s</td>
+                  <td class="mono metric-good">81.4%</td>
+                  <td class="mono">¥0.0192</td>
+                </tr>
+                <tr class="row">
+                  <td class="mono">10:16:15</td>
+                  <td>总管家对话主策略 <span class="pill warn">灰度回退</span> <span class="pill ok">粘滞</span><div class="label mono">turn_02 · step 1</div></td>
+                  <td>Qwen3-Max</td>
+                  <td>星辰美业旗舰店<div class="label mono">ten_01H9K2</div></td>
+                  <td class="mono">1.42s / 4.1s</td>
+                  <td class="mono metric-good">72.0%</td>
+                  <td class="mono">¥0.0308</td>
+                </tr>
+                <tr class="row">
+                  <td class="mono">10:14:03</td>
+                  <td>总管家对话主策略 <span class="pill info">灰度</span> <span class="pill mute">极速</span><div class="label mono">turn_01 · step 1</div></td>
+                  <td>DeepSeek-V3.2</td>
+                  <td>星辰美业旗舰店<div class="label mono">ten_01H9K2</div></td>
+                  <td class="mono">680ms / 2.8s</td>
+                  <td class="mono">0%</td>
+                  <td class="mono">¥0.0184</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- 策略抽屉：粘滞、JEV 与灰度配置（UI-02） -->
+  <div class="overlay" id="drawerOverlay" hidden></div>
+  <aside class="drawer" id="profileDrawer" style="width:680px;" hidden aria-label="编辑路由策略">
+    <header>
+      <div>
+        <div class="h2">编辑路由策略 · 总管家对话主策略</div>
+        <div class="label mono">agent.chat · 智能分级</div>
+      </div>
+      <button class="btn ghost" id="closeDrawerBtn">关闭</button>
+    </header>
+    <div class="body" style="display:grid;gap:16px;">
+      <div class="section-box">
+        <div class="switch-row">
+          <div>
+            <strong>会话粘滞路由</strong>
+            <div class="label">同会话在热窗内优先命中原健康模型，提升提示词缓存命中率</div>
+          </div>
+          <label><input type="checkbox" checked /> 已开启</label>
+        </div>
+        <div class="row-2">
+          <div class="field">
+            <label class="label">粘滞热窗（分钟）</label>
+            <input class="input mono" type="number" value="15" min="1" max="120" />
+          </div>
+          <div class="field">
+            <label class="label">粘滞粒度</label>
+            <input class="input" value="按策略 + 档位 + 会话（自动续期）" disabled />
+          </div>
+        </div>
+      </div>
+
+      <div class="section-box">
+        <strong>智能分级规则（auto_tier）</strong>
+        <div class="row-2">
+          <div class="field">
+            <label class="label">工具数量硬升档阈值（填 0 表示关闭）</label>
+            <input class="input mono" type="number" value="0" min="0" max="50" />
+          </div>
+          <div class="field">
+            <label class="label">输入字符数升档阈值</label>
+            <input class="input mono" type="number" value="6000" />
+          </div>
+        </div>
+        <div class="switch-row">
+          <div>
+            <strong>启用 JEV 语义复杂度分流</strong>
+            <div class="label">复用系统策略 jev.default 判别请求复杂度；超时或异常自动降级回规则引擎</div>
+          </div>
+          <label><input type="checkbox" checked /> 已开启</label>
+        </div>
+      </div>
+
+      <div class="section-box" style="background:#f3f7ff;border-color:#d6e4ff;">
+        <div class="switch-row">
+          <div>
+            <strong>轻量灰度分流（Canary）</strong>
+            <div class="label">白名单优先 + 同会话固定分桶；灰度异常自动无缝回退主链</div>
+          </div>
+          <label><input type="checkbox" checked /> 已开启</label>
+        </div>
+        <div class="row-2">
+          <div class="field">
+            <label class="label">灰度流量占比（0%～50%）</label>
+            <input class="input mono" type="number" value="10" min="0" max="50" />
+          </div>
+          <div class="field">
+            <label class="label">极速档灰度目标模型</label>
+            <select class="input">
+              <option>DeepSeek-V3.2（DeepSeek 官方）</option>
+              <option>不灰度此档位</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label class="label">测试租户白名单（100% 命中灰度）</label>
+          <div class="chip-list">
+            <span class="chip">星辰美业旗舰店 <span class="label mono">ten_01H9K2</span></span>
+            <span class="chip">灵枢内部测试商家 <span class="label mono">ten_01TEST</span></span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <footer>
+      <button class="btn" id="cancelDrawerBtn">取消</button>
+      <button class="btn primary" id="saveDrawerBtn">保存策略</button>
+    </footer>
+  </aside>
+
+  <!-- 二次确认弹窗（全量切主 / 停止灰度） -->
+  <div class="modal-wrap" id="confirmModal" hidden role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <div class="h2" id="confirmTitle">确认全量切主</div>
+      <div id="confirmDesc" class="muted"></div>
+      <div class="modal-actions">
+        <button class="btn" id="cancelConfirmBtn">取消</button>
+        <button class="btn primary" id="okConfirmBtn">确认全量切主</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 原型状态切换栏 -->
+  <div class="proto-bar">
+    <span>静态演示，未接真实接口</span>
+    <span class="sep">|</span>
+    <button data-proto-view="overview" aria-pressed="true">1. 运行大盘与灰度对比</button>
+    <button data-proto-view="drawer" aria-pressed="false">2. 策略抽屉（粘滞/JEV/灰度）</button>
+    <button data-proto-view="drift" aria-pressed="false">3. 上游漂移告警</button>
+    <button data-proto-view="invocations" aria-pressed="false">4. 调用明细对账</button>
+    <span class="sep">|</span>
+    <button id="toggleNoCanaryBtn" aria-pressed="false">切换：无灰度态</button>
+  </div>
+
+  <script>
+    const views = {
+      overview: document.getElementById('view-overview'),
+      drift: document.getElementById('view-drift'),
+      profiles: document.getElementById('view-profiles'),
+      invocations: document.getElementById('view-invocations'),
+    };
+    const drawer = document.getElementById('profileDrawer');
+    const overlay = document.getElementById('drawerOverlay');
+    const modal = document.getElementById('confirmModal');
+
+    function showView(name) {
+      Object.entries(views).forEach(([k, el]) => { el.hidden = k !== name; });
+      document.querySelectorAll('.tab').forEach((t) => {
+        t.setAttribute('aria-selected', String(t.dataset.view === name));
+      });
+      document.querySelectorAll('[data-proto-view]').forEach((b) => {
+        b.setAttribute('aria-pressed', String(b.dataset.protoView === name));
+      });
+    }
+    function setDrawer(open) {
+      drawer.hidden = !open;
+      overlay.hidden = !open;
+    }
+
+    document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => { setDrawer(false); showView(t.dataset.view); }));
+    document.querySelectorAll('[data-proto-view]').forEach((b) => b.addEventListener('click', () => {
+      if (b.dataset.protoView === 'drawer') { showView('profiles'); setDrawer(true); b.setAttribute('aria-pressed', 'true'); }
+      else { setDrawer(false); showView(b.dataset.protoView); }
+    }));
+
+    document.getElementById('jumpDriftBtn').addEventListener('click', () => showView('drift'));
+    ['openDrawerFromOverview', 'openDrawerFromProfiles', 'openDrawerFromCard', 'openDrawerFromWarn'].forEach((id) => {
+      document.getElementById(id).addEventListener('click', () => setDrawer(true));
+    });
+    ['closeDrawerBtn', 'cancelDrawerBtn', 'saveDrawerBtn', 'drawerOverlay'].forEach((id) => {
+      document.getElementById(id).addEventListener('click', () => setDrawer(false));
+    });
+
+    document.getElementById('promoteCanaryBtn').addEventListener('click', () => {
+      document.getElementById('confirmTitle').textContent = '确认全量切主';
+      document.getElementById('confirmDesc').textContent = '确认将「DeepSeek-V3.2」设为「总管家对话主策略」的主模型？确认后将关闭当前灰度并替换主链首位，不影响备选容灾模型。';
+      document.getElementById('okConfirmBtn').textContent = '确认全量切主';
+      modal.hidden = false;
+    });
+    document.getElementById('stopCanaryBtn').addEventListener('click', () => {
+      document.getElementById('confirmTitle').textContent = '确认停止灰度';
+      document.getElementById('confirmDesc').textContent = '确认停止「总管家对话主策略」的灰度分流？停止后全部流量将立即回归主链。';
+      document.getElementById('okConfirmBtn').textContent = '确认停止灰度';
+      modal.hidden = false;
+    });
+    document.getElementById('cancelConfirmBtn').addEventListener('click', () => { modal.hidden = true; });
+    document.getElementById('okConfirmBtn').addEventListener('click', () => {
+      modal.hidden = true;
+      document.getElementById('canaryCompareSection').hidden = true;
+    });
+
+    document.getElementById('ignoreDriftBtn').addEventListener('click', () => {
+      document.getElementById('driftRow1').hidden = true;
+      document.getElementById('jumpDriftBtn').textContent = '1 个模型上游已下线（影响 1 条策略）';
+    });
+    document.getElementById('toggleNoCanaryBtn').addEventListener('click', (e) => {
+      const sec = document.getElementById('canaryCompareSection');
+      const next = !sec.hidden;
+      sec.hidden = next;
+      e.target.setAttribute('aria-pressed', String(next));
+    });
+  </script>
+</body>
+</html>

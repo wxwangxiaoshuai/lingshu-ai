@@ -86,7 +86,7 @@ export function resolveMerchantTopBanner(input: {
       kind: 'grace_period',
       tone: 'warn',
       dismissible: false,
-      message: `当前方案已到期，处于 ${days} 天宽限保护期，服务正常运行中，请及时续费。`,
+      message: `方案已到期，宽限期还剩 ${days} 天`,
       actionLabel: isEnterprise ? '联系专属顾问' : '立即续费',
       actionTarget: isEnterprise ? 'advisor' : 'renewal',
     };

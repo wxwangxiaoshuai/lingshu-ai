@@ -368,7 +368,7 @@ describe('Feature 996：租户治理与门店/团队管理全链路测试', () =
     await app.close();
   });
 
-  it('AC-08 ~ AC-10：管理端多条件筛选、详情抽屉、独立风控冻结（不改 status + 强踢 + 审计）与无损解冻', async () => {
+  it('AC-08 ~ AC-10：管理端多条件筛选、详情弹窗、独立风控冻结（不改 status + 强踢 + 审计）与无损解冻', async () => {
     const memState = createInMemoryDatabaseState();
     const authStore = createInMemoryAuthDataStore(memState);
     await authStore.upsertPlatformAdmin({
@@ -427,7 +427,7 @@ describe('Feature 996：租户治理与门店/团队管理全链路测试', () =
     });
     const adminCookie = extractCookieHeader(adminLogin.headers['set-cookie']);
 
-    // AC-08：筛选 + 详情抽屉
+    // AC-08：筛选 + 详情弹窗
     const filtered = await app.inject({
       method: 'GET',
       url: '/api/v1/admin/tenants?keyword=13830000001&status=ACTIVE&isFrozen=false&industry=local_food',

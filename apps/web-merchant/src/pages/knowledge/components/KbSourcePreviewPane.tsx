@@ -21,7 +21,7 @@ interface KbSourcePreviewPaneProps {
   readonly onOpenLightbox: (assetId: KbChunkAssetId, caption: string) => void;
 }
 
-/** 分片抽屉内原件纸张对照视图（聚合该页片段并高亮当前片段） */
+/** 分片弹窗内原件纸张对照视图（聚合该页片段并高亮当前片段） */
 export function KbSourcePreviewPane(props: KbSourcePreviewPaneProps) {
   const pageNo = props.focusChunk?.pageNo ?? null;
 

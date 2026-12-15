@@ -12,7 +12,7 @@ export interface OrderCashierModalProps {
   readonly secondaryDoneLabel?: string;
 }
 
-/** 通用收银台弹窗形态（供订单列表、详情抽屉及未来 AI 对话流/选购页原位拉起） */
+/** 通用收银台弹窗形态（供订单列表、详情弹窗及未来 AI 对话流/选购页原位拉起） */
 export function OrderCashierModal({
   open,
   orderId,
