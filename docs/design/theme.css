@@ -1,0 +1,7 @@
+:root{
+ --brand:#0073eb;--signal:#0085ff;--action:#0065ce;--pressed:#0054af;
+ --selected:#e5f4ff;--accent:#00d6b9;
+}
+:root[data-tone="classic"]{
+ --brand:#006be6;--signal:#006be6;--action:#0059c7;--pressed:#00499f;--selected:#e6f3ff;
+}

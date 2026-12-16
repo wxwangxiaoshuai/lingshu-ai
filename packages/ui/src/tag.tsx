@@ -4,7 +4,7 @@ import { Tooltip } from './overlays.js';
 import { cn } from './utils/cn.js';
 
 /** 多彩语义标签：7 色 + 灰；文字一律用加深后的 `-fg`，浅底用 `-bg`，保证 ≥ 4.5:1 */
-export const tagVariants = cva('inline-flex items-center gap-1 rounded-xs font-medium leading-tight whitespace-nowrap', {
+export const tagVariants = cva('inline-flex items-center gap-1.5 rounded-sm font-medium leading-tight whitespace-nowrap', {
   variants: {
     tone: {
       blue: 'bg-hue-blue-bg text-hue-blue-fg',
@@ -17,8 +17,8 @@ export const tagVariants = cva('inline-flex items-center gap-1 rounded-xs font-m
       gray: 'bg-surface-subtle text-content-muted',
     },
     size: {
-      sm: 'px-1.5 py-0.5 text-label',
-      md: 'px-2 py-1 text-label',
+      sm: 'px-2 py-0.5 text-label',
+      md: 'px-2.5 py-1 text-label',
     },
   },
   defaultVariants: { tone: 'gray', size: 'sm' },
@@ -36,7 +36,7 @@ export interface TagProps extends VariantProps<typeof tagVariants> {
 export function Tag({ tone, size, dot = false, className, children }: TagProps) {
   return (
     <span className={cn(tagVariants({ tone, size }), className)}>
-      {dot ? <span aria-hidden="true" className="size-1.5 rounded-full bg-current" /> : null}
+      {dot ? <span aria-hidden="true" className="size-1.5 rounded-full bg-current ring-2 ring-current/15" /> : null}
       {children}
     </span>
   );

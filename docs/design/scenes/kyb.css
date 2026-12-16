@@ -1,0 +1,31 @@
+
+#day-team{font:13px/1.55 "HarmonyOS Sans SC",sans-serif;color:#172438;--blue:var(--brand);--line:#e1e9f3}
+#day-team:not(.slim):has(.portalTop){--navW:184px}
+#day-team .portalTop{height:52px}
+#day-team .frame:has(.portalNav) main{padding:18px 20px;border-radius:16px}
+#day-team main h1{font-size:20px}
+#day-team .pair,.compare{display:flex;background:white;gap:16px;padding:0}
+#day-team .pair button{color:#475b74;border:0;border-radius:0;border-bottom:2px solid transparent;background:none;box-shadow:none;padding:4px 0}
+#day-team .pair button[aria-pressed=true]{border-color:var(--brand);color:var(--action)}
+#day-team button.primary,#day-team .compare button[aria-pressed=true]{background:var(--brand);color:white}
+#day-team section{max-width:800px;margin:18px auto}
+#day-team .fields{display:block;max-width:550px;margin:auto}
+#day-team .side{display:grid;gap:16px;min-width:0}
+#day-team .side label:not(.wide){display:grid;grid-template-columns:112px minmax(0,1fr);text-align:right;align-items:center;gap:12px;font-weight:500}
+#day-team .fields :is(input,select),#day-team .ends button,#day-team footer :is(button,select){height:32px;font-size:13px;border-radius:6px;padding:0 10px;border-color:#cbd8e9;font-weight:400}
+#day-team .license{margin-bottom:16px}
+#day-team .license label{font-weight:500;margin-bottom:6px}
+#day-team .drop{border-radius:8px;background:#f7fbff;color:var(--action)}
+#day-team .progress{background:none;border:0;width:auto;padding:0;margin:24px 0}
+#day-team .paper{display:none}
+#day-team.split .fields{max-width:none;display:grid;grid-template-columns: minmax(230px,2fr) minmax(350px,3fr);gap:24px}
+#day-team.split .paper{display:block;padding:16px;margin-top:12px;line-height:1.9;background:#f8fafd;border:1px solid var(--line);border-radius:8px;color:#475b74}
+#day-team .paper p{font-size:13px;margin:0}
+#day-team .ends{max-width:550px;margin:18px auto 0}
+#day-team.split .ends{max-width:none}
+#day-team footer{gap:10px;flex-wrap:wrap;padding:8px}
+#day-team .compare{gap:6px;background:none}
+#day-team dialog{border-radius:16px}
+@container(max-width:700px){#day-team.split .fields{display:block;max-width:550px}#day-team.split .paper{display:none}}
+@container(max-width:480px){#day-team .side label:not(.wide){grid-template-columns:1fr;text-align:left;gap:6px}#day-team .progress{font-size:12px;gap:4px}#day-team .progress i{width:3%}}
+@media(max-width:700px){#day-team .frame:has(.portalNav) main{padding:14px 12px}#day-team .frame:has(.portalNav){height:calc(100dvh - 158px)}}

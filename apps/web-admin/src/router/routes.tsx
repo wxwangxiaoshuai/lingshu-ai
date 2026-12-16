@@ -18,7 +18,6 @@ import {
   ScrollText,
   Settings,
   ShieldAlert,
-  Store,
   Users,
 } from 'lucide-react';
 import type { PermissionCode } from '@lingshu/shared/permissions';
@@ -67,14 +66,6 @@ export const ADMIN_NAV_GROUPS: readonly AdminNavGroupMeta[] = [
         icon: <Building2 className="h-4 w-4" strokeWidth={1.75} />,
         requiredPermissions: ['admin.tenants.manage'],
         implemented: true,
-      },
-      {
-        id: 'stores-users',
-        label: '门店与用户',
-        path: '/stores-users',
-        description: '检索跨租户门店分布、账号绑定状态与角色归属。',
-        icon: <Store className="h-4 w-4" strokeWidth={1.75} />,
-        requiredPermissions: ['admin.tenants.manage'],
       },
       {
         id: 'kyb',

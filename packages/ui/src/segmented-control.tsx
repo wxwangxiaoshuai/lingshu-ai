@@ -48,11 +48,11 @@ export function SegmentedControl<T extends string>({
         text
           ? 'flex w-full items-center justify-between'
           : catalog
-            ? 'inline-flex max-w-full flex-wrap rounded-lg bg-surface p-0.5'
+            ? 'inline-flex max-w-full flex-wrap rounded-lg bg-surface-subtle p-0.5'
             : wrap
-              ? 'flex flex-wrap rounded-md border border-hairline bg-surface p-1'
-              : 'inline-flex max-w-full overflow-x-auto rounded-md border border-hairline bg-surface p-1',
-        !text && (size === 'sm' ? 'gap-0.5' : 'gap-1'),
+              ? 'flex flex-wrap rounded-md border border-hairline bg-surface-subtle p-0.5'
+              : 'inline-flex max-w-full overflow-x-auto rounded-md border border-hairline bg-surface-subtle p-0.5',
+        !text && 'gap-0.5',
         className,
       )}
     >
@@ -66,7 +66,7 @@ export function SegmentedControl<T extends string>({
               ? 'rounded-md px-1.5 py-1 text-label text-content-muted transition-colors duration-fast enabled:hover:text-brand data-[state=on]:bg-brand-subtle data-[state=on]:font-medium data-[state=on]:text-brand-action'
               : catalog
                 ? 'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md border-0 bg-transparent px-3 text-body font-medium text-content-muted transition-[color,background-color,box-shadow] duration-fast enabled:hover:text-content data-[state=on]:bg-surface data-[state=on]:font-semibold data-[state=on]:text-brand data-[state=on]:shadow-xs'
-                : 'inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-sm font-medium text-content-muted transition-[color,background-color,box-shadow] duration-fast enabled:hover:text-content data-[state=on]:bg-surface data-[state=on]:font-semibold data-[state=on]:text-brand data-[state=on]:ring-1 data-[state=on]:ring-brand/20 data-[state=on]:shadow-xs',
+                : 'inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-sm font-normal text-content-muted transition-[color,background-color,box-shadow] duration-fast enabled:hover:bg-surface/70 enabled:hover:text-content data-[state=on]:bg-surface data-[state=on]:font-medium data-[state=on]:text-brand data-[state=on]:shadow-xs',
             'disabled:cursor-not-allowed disabled:text-content-disabled',
             !text && !catalog && (size === 'sm' ? 'h-6.5 px-2 text-label' : 'h-7.5 px-3 text-body'),
             catalog && 'h-8',

@@ -26,7 +26,7 @@ export function PageSkeleton(props: { variant?: PageSkeletonVariant; label?: str
               </div>
             ))}
           </div>
-          <div className="space-y-3 rounded-lg border border-surface/80 bg-surface p-5 shadow-xs">
+          <div className="space-y-3 rounded-lg border border-hairline bg-surface p-5 shadow-xs">
             <div className="feedback-skeleton-bar w-36" />
             {Array.from({ length: 4 }).map((_, i) => (
               <div key={i} className="grid grid-cols-[2fr_.8fr_.7fr_1fr] gap-6 border-b border-hairline py-4 last:border-0">
@@ -39,7 +39,7 @@ export function PageSkeleton(props: { variant?: PageSkeletonVariant; label?: str
           </div>
         </>
       ) : variant === 'table' ? (
-        <div className="space-y-0 rounded-lg border border-surface/80 bg-surface p-2 shadow-xs" aria-busy="true">
+        <div className="space-y-0 rounded-lg border border-hairline bg-surface p-2 shadow-xs" aria-busy="true">
           {Array.from({ length: 4 }).map((_, i) => (
             <div
               key={i}
@@ -56,7 +56,7 @@ export function PageSkeleton(props: { variant?: PageSkeletonVariant; label?: str
         <div className="mx-auto max-w-[760px] space-y-5 py-8">
           <div className="feedback-skeleton-bar mx-auto h-7 w-48" />
           <div className="feedback-skeleton-bar mx-auto w-72" />
-          <div className="h-28 w-full rounded-lg border border-surface/80 bg-surface shadow-xs" />
+          <div className="h-28 w-full rounded-lg border border-hairline bg-surface shadow-xs" />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {Array.from({ length: 4 }).map((_, i) => (
               <div key={i} className="h-20 rounded-lg bg-surface-subtle" />
@@ -64,7 +64,7 @@ export function PageSkeleton(props: { variant?: PageSkeletonVariant; label?: str
           </div>
         </div>
       ) : (
-        <div className="space-y-4 rounded-lg border border-surface/80 bg-surface p-6 shadow-xs">
+        <div className="space-y-4 rounded-lg border border-hairline bg-surface p-6 shadow-xs">
           <div className="feedback-skeleton-bar h-5 w-44" />
           <div className="feedback-skeleton-bar w-72" />
           <div className="h-32 w-full rounded-md bg-surface-subtle/70" />

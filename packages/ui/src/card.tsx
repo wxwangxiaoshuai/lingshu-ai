@@ -3,12 +3,12 @@ import { ArrowDownRight, ArrowUpRight } from 'lucide-react';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from './utils/cn.js';
 
-export const cardVariants = cva('rounded-lg border border-surface/80 bg-surface shadow-xs', {
+export const cardVariants = cva('rounded-lg border border-hairline bg-surface shadow-xs', {
   variants: {
     padding: { none: '', sm: 'p-3', md: 'p-5', lg: 'p-6' },
     interactive: {
       false: '',
-      true: 'transition-shadow duration-fast hover:shadow-card',
+      true: 'transition-[border-color,box-shadow] duration-fast hover:border-brand/35 hover:shadow-card',
     },
   },
   defaultVariants: { padding: 'md', interactive: false },
@@ -28,7 +28,7 @@ export function Card({ children, className, padding, interactive }: CardProps) {
 export function MetricCapsule(props: { label: string; value: string; subText?: string; highlight?: boolean }) {
   const { highlight } = props;
   return (
-    <div className={cn('space-y-1 rounded-md p-4', highlight ? 'bg-surface-selected' : 'bg-surface')}>
+    <div className={cn('space-y-1 rounded-md border p-4', highlight ? 'border-brand/20 bg-surface-selected' : 'border-hairline bg-surface')}>
       <div className={cn('text-label', highlight ? 'text-brand-action' : 'text-content-muted')}>{props.label}</div>
       <div className={cn('num text-metric font-semibold', highlight ? 'text-brand-action' : 'text-content')}>
         {props.value}

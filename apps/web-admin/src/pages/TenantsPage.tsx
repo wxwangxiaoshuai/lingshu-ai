@@ -15,7 +15,6 @@ import {
   InlineCallout,
   Modal,
   OpsEntityCell,
-  OpsKvRow,
   OpsStateDot,
   PageContainer,
   PageSkeleton,
@@ -41,7 +40,9 @@ import {
   type AdminTenantSummaryDto,
 } from '../api-client';
 import { AdminApiErrorPage } from './AdminApiErrorPage';
-import { TENANT_STATUS_LABELS, formatDateTime, tenantStatusTone } from './tenant-labels';
+import { TENANT_STATUS_LABELS, tenantStatusTone } from './tenant-labels';
+
+import { TenantDirectory, TenantIdentity, TenantOverview } from './tenants/TenantOverview';
 
 function truncateTenantName(name: string): string {
   return name.length > 30 ? `${name.slice(0, 30)}…` : name;
@@ -66,7 +67,7 @@ export function TenantsPage() {
 
   // 详情弹窗与操作弹窗
   const [detailTenantId, setDetailTenantId] = useState<TenantId | null>(null);
-  const [detailTab, setDetailTab] = useState<'overview' | 'credits' | 'subscription'>('overview');
+  const [detailTab, setDetailTab] = useState<'overview' | 'directory' | 'credits' | 'subscription'>('overview');
   const [freezeAction, setFreezeAction] = useState<{
     mode: 'freeze' | 'unfreeze';
     tenant: { id: TenantId; name: string; status: TenantStatus };
@@ -326,10 +327,10 @@ export function TenantsPage() {
           </div>
 
           <form className="admin-ops-query" onSubmit={applyFilters} onReset={resetFilters}>
-            <div className="admin-ops-search">
+            <div className="w-64 max-w-full">
               <TextInput
-                aria-label="商家名称或主理人手机号"
-                placeholder="商家名称或主理人手机号"
+                aria-label="商家名、门店名或成员手机号"
+                placeholder="商家名、门店名或成员手机号"
                 value={draftKeyword}
                 onChange={(e) => setDraftKeyword(e.target.value)}
               />
@@ -436,25 +437,22 @@ export function TenantsPage() {
         viewport="stable"
         scroll="pane"
         title="租户详情"
-        description={
-          detailQuery.data
-            ? `${detailQuery.data.tenant.name} · ${detailQuery.data.tenant.id}`
-            : '加载租户治理信息…'
-        }
       >
         {detailQuery.isPending ? (
           <PageSkeleton variant="table" label="正在加载租户详情" />
         ) : detailQuery.isError || !detailQuery.data ? (
-          <InlineCallout tone="error">加载租户详情失败，请关闭后重试</InlineCallout>
+          <InlineCallout tone="error">加载租户详情失败 <Button size="sm" variant="text" onClick={() => void detailQuery.refetch()}>重新加载</Button></InlineCallout>
         ) : (
           <div className="admin-ops flex min-h-0 flex-1 flex-col gap-4">
-            <div className="shrink-0">
+            <div className="shrink-0 space-y-4">
+            <TenantIdentity data={detailQuery.data} />
             <Tabs
               ariaLabel="租户详情视图切换"
               value={detailTab}
-              onChange={(v) => setDetailTab(v as 'overview' | 'credits' | 'subscription')}
+              onChange={(v) => setDetailTab(v as 'overview' | 'directory' | 'credits' | 'subscription')}
               items={[
-                { value: 'overview', label: '基本信息' },
+                { value: 'overview', label: '概览' },
+                { value: 'directory', label: '门店与成员' },
                 { value: 'credits', label: '算力积分' },
                 { value: 'subscription', label: '订阅与权益' },
               ]}
@@ -475,83 +473,18 @@ export function TenantsPage() {
                 canAdjust={canAdjustCredits}
                 onMutated={() => void invalidateAll()}
               />
+            ) : detailTab === 'directory' ? (
+              <TenantDirectory data={detailQuery.data} />
             ) : (
-              <div>
-                <OpsKvRow label="行业" value={detailQuery.data.tenant.industry} />
-                <OpsKvRow
-                  label="套餐"
-                  value={`${detailQuery.data.quota.planName}（${detailQuery.data.quota.planCode}）`}
-                />
-                <OpsKvRow
-                  label="业务状态"
-                  value={
-                    <OpsStateDot tone={tenantStatusTone(detailQuery.data.tenant.status)}>
-                      {TENANT_STATUS_LABELS[detailQuery.data.tenant.status]}
-                    </OpsStateDot>
-                  }
-                />
-                <OpsKvRow
-                  label="风控状态"
-                  value={
-                    <OpsStateDot tone={detailQuery.data.tenant.isFrozen ? 'bad' : 'ok'}>
-                      {detailQuery.data.tenant.isFrozen ? '已冻结' : '正常'}
-                    </OpsStateDot>
-                  }
-                />
-                <OpsKvRow
-                  label="门店 / 成员"
-                  value={`${detailQuery.data.usage.activeStoreCount} / ${detailQuery.data.quota.maxStores} · ${detailQuery.data.usage.activeSubAccountCount} / ${detailQuery.data.quota.maxSubAccounts}`}
-                  mono
-                />
-                <OpsKvRow
-                  label="双账本余额"
-                  value={`${detailQuery.data.balances.creditPoints.toLocaleString()} · ¥${microsToYuanString(detailQuery.data.balances.telecomMicros)}`}
-                  mono
-                />
-                <OpsKvRow
-                  label="创建时间"
-                  value={formatDateTime(detailQuery.data.tenant.createdAt)}
-                  mono
-                />
-                {detailQuery.data.tenant.isFrozen ? (
-                  <InlineCallout tone="error">
-                    冻结时间：{formatDateTime(detailQuery.data.tenant.frozenAt)}；原因：
-                    {detailQuery.data.tenant.frozenReason ?? '—'}
-                  </InlineCallout>
-                ) : null}
-
-                {detailQuery.data.stores.length > 0 ? (
-                  <section className="admin-ops-block">
-                    <h3>下属门店（{detailQuery.data.stores.length}）</h3>
-                    {detailQuery.data.stores.map((st) => (
-                      <OpsKvRow
-                        key={st.id}
-                        label={`${st.name} · ${st.city || '未填城市'}`}
-                        value={st.status === 'ACTIVE' ? '营业中' : '已冻结'}
-                      />
-                    ))}
-                  </section>
-                ) : null}
-
-                {detailQuery.data.members.length > 0 ? (
-                  <section className="admin-ops-block">
-                    <h3>团队成员（{detailQuery.data.members.length}）</h3>
-                    {detailQuery.data.members.map((m) => (
-                      <OpsKvRow
-                        key={m.id}
-                        label={`${m.displayName} · ${m.roleLabel}`}
-                        value={m.status === 'ACTIVE' ? '正常' : '已停用'}
-                      />
-                    ))}
-                  </section>
-                ) : null}
-
+              <div className="space-y-5">
+                <TenantOverview data={detailQuery.data} />
                 {detailQuery.data.tenant.status !== 'ARCHIVED' ? (
-                  <div className="admin-ops-end-ops">
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <Text size="label" tone="muted" className="mr-auto">账号安全</Text>
                     <Button
                       type="button"
                       size="sm"
-                      variant="secondary"
+                      variant={detailQuery.data.tenant.isFrozen ? 'secondary' : 'danger-outline'}
                       onClick={() => {
                         const t = detailQuery.data!.tenant;
                         setActionReason('');

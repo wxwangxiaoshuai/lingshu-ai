@@ -1,0 +1,201 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>灵枢 AI · 数字员工职业档案</title>
+<link rel="stylesheet" href="../fonts/harmonyos-sans-sc.css">
+<style>
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(135deg,#eaf3ff,#f4f8fe 45%,#eaf9f7) fixed;font:13px/1.55 "HarmonyOS Sans SC",sans-serif;color:var(--ink);--ink:#172438;--sub:#475b74;--muted:#5d6b7e;--line:#e1e9f3;--edge:#cbd8e9;--shade:#29568c0b;--pop:#14345e20;--blue:var(--action)}
+body.gray{--ink:#1f2329;--sub:#494f58;--muted:#646a73;--line:#dee0e3;--edge:#c9cdd4;--shade:#20252d0b;--pop:#20252d20}
+main{max-width:1140px;margin:auto;padding:0 20px 28px}header,.flex,.tools,.row,.group{display:flex;align-items:center;gap:10px}header,.flex,.row{justify-content:space-between}header{min-height:68px;flex-wrap:wrap;padding:10px 0}strong,h1,h2,b{font-weight:600}h1,h2,p{margin:0}h1{font-size:20px}h2{font-size:16px}small,.small{font-size:12px;color:var(--muted)}.brand{font-size:17px;color:var(--blue)}.switch{display:flex;background:#ffffffac;padding:3px;border-radius:9px}button,input{font:inherit;color:inherit;border:none;background:none}button{display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:0 11px;cursor:pointer;height:32px;border-radius:6px;color:var(--blue)}button:hover{background:var(--selected)}button[aria-pressed=true],.primary{background:var(--brand);color:white}.primary:hover{background:var(--action)}button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}.tools label:focus-within{outline:none;border-color:var(--signal,var(--blue));box-shadow:0 0 0 3px #0085ff1c}
+section{background:white;border:1px solid var(--line);box-shadow:0 4px 20px var(--shade);border-radius:16px;padding:18px 20px;margin-bottom:16px}
+.tools{margin:16px 0;flex-wrap:wrap}.tools label,.outline{display:flex;align-items:center;gap:7px;border:1px solid var(--edge);border-radius:6px;height:32px;padding:0 10px;color:var(--sub)}input{width:154px;outline:none}input::placeholder{color:var(--muted)}svg{width:16px;height:16px;stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.row{display:grid;grid-template-columns:2fr 1fr 1fr 90px;border-top:1px solid var(--line);padding:9px 0}.row b{font-size:14px}.row small{display:block}.row>:last-child{justify-self:end}.row button{padding:0 5px}.row.small{border:0;padding:0 0 8px}.dot:before{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--dot);margin:0 7px 2px 0}.grid{display:grid;grid-template-columns:1.15fr 1fr;gap:28px}.swatch{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:14px 0}.swatch i{display:block;height:32px;border-radius:6px;background:var(--c);border:1px solid #1026400d;margin-bottom:4px}code{display:block;color:var(--muted);font-size:12px}.type{display:grid;grid-template-columns:85px 1fr;align-items:center;margin-top:12px;gap:9px}.type span{font-size:12px;color:var(--muted)}.rule{border-top:1px solid var(--line);margin-top:16px;padding-top:15px}.sample{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px}.sample span{padding:9px 12px;border:1px solid var(--line)}.popup,dialog{box-shadow:0 10px 32px var(--pop)}dialog{color:inherit;width:min(420px,92vw);border:1px solid var(--line);border-radius:16px;padding:20px}dialog::backdrop{background:#10244333}dialog p{margin:14px 0}form{text-align:right}.tag{color:var(--blue);font-size:12px}.group{flex-wrap:wrap}.row[hidden],[hidden]{display:none}
+@media(max-width:780px){.grid{grid-template-columns:1fr;gap:20px}.row{grid-template-columns:2fr 1fr 70px}.row>:nth-child(2){display:none}main{padding:0 8px}section{padding:16px 12px}.swatch{grid-template-columns:repeat(2,1fr)}.row{gap:4px}.flex{flex-wrap:wrap}}
+</style>
+<style>
+#directory{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+article{display:grid;grid-template-columns:78px 1fr;gap:10px 12px;align-items:center;border:1px solid var(--line);padding:14px 16px;border-radius:12px}
+article:hover,article:focus-within{border-color:#a7c9ed}
+canvas{width:78px;height:78px}
+h2{font-size:15px;margin-bottom:4px}
+article p{grid-column:1/-1;color:var(--sub)}
+article button{grid-column:1/-1;justify-self:end;background:var(--selected)}
+article button:hover{background:var(--brand);color:white}
+#directory.list{display:block}
+.list article{grid-template-columns:52px 200px 1fr auto;border:0;border-radius:0;border-bottom:1px solid var(--line);padding:9px 4px}
+.list article:hover{background:#f8fafd}
+.list canvas{width:52px;height:52px}
+.list article :is(p,button){grid-column:auto}
+.list article button{background:none;color:var(--blue)}
+.dot{--dot:#07967c}
+.tools{justify-content:space-between}
+nav{display:flex;gap:16px}
+nav button{padding:0;border-radius:0;color:var(--sub);border-bottom:2px solid transparent}
+nav button[aria-pressed=true]{background:white;color:var(--blue);border-bottom-color:var(--brand)}
+#empty{text-align:center;padding:44px 0}
+#empty svg{display:block;margin:0 auto 10px;color:#537ba6;width:40px;height:40px;stroke-width:1.5}
+#empty p{margin:6px 0;color:var(--muted)}
+textarea{width:100%;resize:vertical;font:inherit;color:inherit;min-height:92px;border:1px solid var(--edge);border-radius:6px;padding:10px;margin:10px 0}
+dialog{width:min(520px,94vw)}
+@media(max-width:960px){#directory{grid-template-columns:repeat(2,minmax(0,1fr))}.list article{grid-template-columns:52px 154px 1fr auto}}
+@media(max-width:650px){#directory{grid-template-columns:1fr}.list article{grid-template-columns:48px 1fr auto}.list article p{grid-column:2/-1}.list article button{grid-column:3;grid-row:1;padding:0}.list canvas{width:48px;height:48px}header{padding-block:10px}}
+</style>
+<style>
+#directory{gap:16px}article{display:flex;flex-direction:column;align-items:stretch;gap:12px;padding:16px;position:relative}
+article:hover{border-color:#9cbeeb}article canvas{width:80px;height:80px}h2{font-size:16px}
+.identity{display:flex;align-items:center;gap:12px}article .identity{margin:-6px 0 -4px}
+.dot{color:var(--sub)}article p{color:var(--sub);min-height:40px}
+article button{background:none;padding:0;color:var(--blue)}article button:hover{background:none;text-decoration:underline}
+article .go{background:var(--selected);padding:0 10px}article .go:hover{background:var(--brand);color:white;text-decoration:none}
+.skills{display:flex;flex-wrap:wrap;gap:6px}.skills span{padding:3px 7px;border-radius:5px;background:#f0f5fa;font-size:12px;color:#36516e}
+article .flex{border-top:1px solid var(--line);padding-top:10px;margin-top:auto}
+article .more:after{content:'';position:absolute;inset:0;border-radius:12px}
+article .go{z-index:1}article:focus-within{outline:2px solid var(--brand)}
+dialog{width:min(760px,95vw);padding:0;max-height:93dvh;overflow:auto}
+dialog p{margin:3px 0;color:var(--sub)}
+.head{padding:14px 24px;background:linear-gradient(110deg,#f2f8ff,#f7fcff 60%,#eafbf9);display:flex;align-items:center;gap:18px}
+.head canvas{width:108px;height:108px;flex:none}
+.head button{margin-left:auto;align-self:flex-start;font-size:20px;color:var(--sub)}
+.content{padding:0 24px}
+h3{font-size:14px;margin:0 0 10px}
+.block{padding:16px 0;border-bottom:1px solid var(--line)}
+.options{display:flex;gap:6px;flex-wrap:wrap}
+.options button{border:1px solid var(--edge);color:var(--sub)}
+.options button[aria-pressed=true]{color:var(--blue);background:var(--selected);border-color:#99c6fa}
+#example{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:12px 0 0}
+#example p{white-space:pre-line;line-height:1.8;color:var(--ink)}
+dl{display:grid;grid-template-columns:96px 1fr;gap:8px;margin:0}dt{color:var(--muted)}dd{margin:0}
+footer{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 24px;flex-wrap:wrap;position:sticky;bottom:0;background:white}
+textarea{font:inherit;width:100%;color:inherit;border:1px solid var(--edge);border-radius:6px;padding:10px;margin-top:8px;resize:vertical}
+#note{color:var(--blue);padding-bottom:10px}
+@media(max-width:600px){.head{padding:12px;gap:8px}.head canvas{width:64px;height:64px}.head button{padding:0 4px}.content{padding:0 14px}footer{padding:10px 14px}dl{grid-template-columns:72px 1fr}article p{min-height:0}}
+</style><main><header><div class="group"><strong class="brand">灵枢 AI</strong><b>数字团队</b><small>能力与权限均为演示数据</small></div><small>点击机甲或「查看档案」打开员工名片</small></header>
+<section><div class="flex"><h1>数字员工</h1><div class="group"><small id="count" role="status"></small><button id="demoBlink">预览眨眼</button><button id="pauseBlink">暂停动效</button></div></div>
+<div class="tools"><nav aria-label="按职责筛选"></nav><label><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input type="search" aria-label="搜索数字员工" placeholder="搜索员工或任务"></label></div>
+<div id="directory"></div><div id="empty" hidden><svg viewBox="0 0 40 40"><circle cx="16" cy="16" r="11"/><path d="m24 24 10 10M12 16h8"/></svg><b>没有匹配的员工</b><p>试试其他任务关键词，或清除筛选条件。</p><button class="outline" id="reset">清除筛选</button></div></section></main>
+<dialog aria-labelledby="name"><div class="head"><canvas></canvas><div><h1 id="name"></h1><p id="bio"></p><small class="dot" id="state"></small> <button id="replayBlink">重播眨眼</button></div><button id="close" aria-label="关闭">×</button></div>
+<div id="tabs" role="tablist" aria-label="员工档案"></div><div class="content"><div id="profile" role="tabpanel"><div class="block"><h3>能帮你做什么</h3><div class="options"></div><div id="example" aria-live="polite"><div class="flex"><b></b><small>交付示例</small></div><p></p></div></div>
+<div class="block"><h3>开始前需要什么</h3><dl></dl></div></div>
+<div role="tabpanel" id="resources" hidden></div><div role="tabpanel" id="collab" hidden></div><div role="tabpanel" id="limits" hidden></div><div class="block" id="edit" hidden><label for="task">交给总管家的任务</label><textarea rows="4" id="task"></textarea><p>你可以补充门店、时间和具体要求。此处只预览草稿。</p></div><div id="note" role="status"></div></div>
+<footer><small>离线示例 · 不会发起任务、授权或扣费</small><div><button id="back">返回能力</button><button class="primary" id="use"></button></div></footer></dialog>
+<script src="portrait.js?v=2"></script><script>
+const q=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)]
+const profiles=[
+[1,1,0,'把门店卖点写成引流内容，邀请顾客到店。','门店卖点、活动时间和预约方式','可参考已授权的活动资料，也可直接提供信息。','仅生成草稿，对外发布需你确认。',[
+['活动策划','周末到店活动方案','周六 14:00–17:00 · 户型咨询日\n顾客带上户型图，设计师现场给出两种收纳布局。每小时开放 3 个预约名额。','为滨江店策划一场周末到店活动，列出流程、分工和预约方式。'],
+['推广文案','门店推广笔记','客厅留给孩子玩，还是多做一排柜子？\n这个周末，带着户型图来滨江店。我们一起画两版布局，看看哪种更适合你家。','围绕小户型收纳，写一篇滨江店周末活动推广笔记。'],
+['邀约话术','客户邀约消息','上次您提到玄关收纳不够。周六下午设计师在店，可以一起看看图纸。两点和四点，哪个时间方便？','为咨询过收纳方案的客户写两条到店邀约消息。']]],
+[2,3,0,'标出推广文案和合同中值得复核的表述。','待审原文及适用场景','可粘贴原文，无需连接外部系统。','仅提供审阅建议，重要条款请专业人员复核。',[
+['文案审校','原文与建议','原文　全城最低价\n建议　改为具体的活动价格，并补充适用范围和截止时间。','检查这段活动文案，逐句给出修改建议。'],
+['合同初审','待核对条款','第 3 条提到“及时交付”，未写明交付日期。建议双方核对时间和验收方式。','找出合同中时间和交付范围不明确的条款。'],
+['改写建议','修改稿','周末到店可体验设计咨询。请提前预约，可选时段以门店确认为准。','保留活动原意，改写过度承诺的段落。']]],
+[3,2,0,'根据门店资料准备答复，整理需要跟进的咨询。','客户问题、接待规则','示例：客户系统未连接，可先粘贴脱敏问题。','生成建议回复，未授权时不可读取客户信息。',[
+['咨询回复','回复草稿','周六可预约到店，建议带上户型图。您上午还是下午方便？','根据门店预约规则，拟一条回复。'],
+['问题归类','高频问题清单','预约时段 · 8 次\n停车位置 · 5 次\n量房费用 · 3 次','归类这些客户问题，按频次排列。'],
+['跟进摘要','交接摘要','客户希望周末到店，尚未确认时间。下一步：核对周六下午的预约余量。','将以下咨询整理为交接摘要。']]],
+[5,1,0,'从评论中找出明确的咨询需求，准备跟进建议。','评论内容及筛选范围','使用你提供或已授权读取的评论。','仅整理建议，不自动发送消息。',[
+['意向识别','意向清单','“周末能过来看吗？” · 到店咨询\n“有同款尺寸吗？” · 产品咨询','从这些评论找出有到店意向的提问。'],
+['回复建议','评论回复草稿','周末可以到店体验。您想看哪种户型的样板间？','为咨询样板间的评论拟一条回复。'],
+['需求归纳','需求摘要','客户主要关心样板间开放时间、交通路线和预约方法。','归纳本周评论里的主要需求。']]],
+[7,2,1,'整理客户回访顺序，准备电话沟通提纲。','已获同意的回访范围、回访目标','实际呼叫需有可用线路和相应权限。','按次雇佣，执行前核对费用与范围。',[
+['回访计划','回访安排','优先处理已约定回拨时间的客户，其次核对未确认到店时段的预约。','帮我安排本周客户回访顺序。'],
+['电话提纲','通话提纲','确认是否方便接听 → 核对预约意愿 → 记录方便到店的时段。','写一份预约确认电话提纲。'],
+['结果整理','回访摘要','已确认到店 6 位，待改约 2 位，其余按客户意愿结束跟进。','按到店意愿整理回访结果。']]],
+[9,3,2,'对比各门店的线索和到店情况，定位经营差异。','统计时间、门店范围及统一指标口径','需有相应门店的数据权限。','当前套餐未包含，仅可查看示例。',[
+['门店对比','到店率对比','滨江店 24 / 80，达到 30%\n总店 20 / 100，达到 20%','比较本周两家门店的到店率。'],
+['趋势分析','预约变化','本周 45 次预约，上周 36 次，增加 9 次。','汇总近两周的预约变化。'],
+['经营复盘','复盘建议','先核对周末预约取消原因，再检查到店前提醒是否按时送达。','整理本月门店复盘要点。']]]]
+const states=['套餐已含','按次雇佣','未包含'],colors=['#07967c','#d87710','#8596ac']
+let cat=0,current,choice
+const btn=(text,fn)=>{const b=document.createElement('button');b.textContent=text;b.onclick=fn;return b}
+;['全部','内容获客','客户跟进','经营支持'].forEach((t,i)=>q('nav').append(btn(t,()=>{cat=i;filter()})))
+const cards=profiles.map(p=>{
+ const [id,c,s,bio,,,,tasks]=p,a=document.createElement('article'),name=teamArt.people[id][0]
+ a.innerHTML='<div class="identity"><canvas></canvas><div><h2>'+name+'</h2><small class="dot" style="--dot:'+colors[s]+'">'+states[s]+'</small></div></div><p>'+bio+'</p><div class="skills">'+tasks.map(t=>'<span>'+t[0]+'</span>').join('')+'</div><div class="flex"></div>'
+ teamArt.paint(a.querySelector('canvas'),id)
+ const more=btn('查看档案',()=>openCard(p,false));more.className='more';more.setAttribute('aria-label','查看'+name+'的档案')
+ a.lastChild.append(more)
+ if(s!==2){const go=btn('让总管家安排',()=>openCard(p,true));go.className='go';a.lastChild.append(go)}else a.lastChild.insertAdjacentHTML('beforeend','<small>联系管理员升级</small>')
+ q('#directory').append(a);return a})
+function filter(){all('nav button').forEach((b,i)=>b.setAttribute('aria-pressed',cat===i));cards.forEach((a,i)=>a.hidden=!!((cat&&profiles[i][1]!==cat)||![a.textContent,...profiles[i][7].flat()].join(' ').includes(q('input').value.trim())));const n=cards.filter(a=>!a.hidden).length;q('#empty').hidden=!!n;q('#count').textContent='共 '+n+' 位员工'}
+function select(i){
+ choice=current[7][i];all('.options button').forEach((b,j)=>b.setAttribute('aria-pressed',j===i))
+ q('#use').textContent='试用「'+choice[0]+'」示例';q('#example b').textContent=choice[1];q('#example p').textContent=choice[2]
+}
+function edit(on){
+ q('dialog').classList.toggle('editing',on);q('#edit').hidden=!on;q('#profile').hidden=on;q('#back').hidden=!on;q('#note').textContent=''
+ q('#use').hidden=current[2]===2;q('#use').textContent=on?'保留草稿':'用这个示例交代任务'
+ q('#tabs').hidden=on;tab(0);q('#profile').hidden=on;if(!on)q('#use').textContent='试用「'+choice[0]+'」示例';if(on){q('#task').value=drafts.get(choice)??choice[3];q('#task').focus()}
+}
+function openCard(p,direct){
+ current=p;const [id,c,s,bio,need,auth,limit,tasks]=p
+ teamArt.paint(q('.head canvas'),id);q('#name').textContent=teamArt.people[id][0];q('#bio').textContent=bio;q('#state').textContent=states[s];q('#state').style.setProperty('--dot',colors[s])
+ q('.options').replaceChildren(...tasks.map((t,i)=>btn(t[0],()=>select(i))))
+ q('dl').innerHTML='<dt>你需要提供</dt><dd>'+need+'</dd><dt>可用资料</dt><dd>'+auth+'</dd><dt>执行边界</dt><dd>'+limit+'</dd>'
+ select(0);buildProfile()
+ if(direct)choice=general.get(p)
+ edit(direct);q('dialog').showModal();window.wakeAgent?.();if(direct)q('#task').focus()
+}
+q('#close').onclick=()=>q('dialog').close()
+q('#back').onclick=()=>{if(choice===general.get(current))select(0);edit(false);all('.options button').find(b=>b.ariaPressed==='true').focus()}
+const drafts=new Map()
+const general=new Map(profiles.map(p=>[p,['自由任务','','','请安排'+teamArt.people[p[0]][0]+'，帮我']]))
+q('#use').onclick=()=>{if(q('#edit').hidden){edit(true);const text=drafts.get(choice);if(text)q('#task').value=text}else{drafts.set(choice,q('#task').value);q('#note').textContent='已在本页保留，刷新后清除。'}}
+q('#task').oninput=()=>q('#note').textContent=''
+q('input').oninput=filter;q('#reset').onclick=()=>{cat=0;q('input').value='';filter();q('input').focus()};filter()
+const records={
+1:['周末活动策划、门店推广文案、回访邀约','产品选型手册','活动素材库','已连接','仅可读取获准使用的产品图片和介绍。',2,'检查活动文案中的价格承诺和限制条件。','你确认内容与发布账号后，才可进入发布流程。'],
+2:['广告用语审校、合同条款核对、文案改写','家装行业合规指南','共享资料库','未连接','可直接粘贴待审内容，不读取共享文件。',1,'根据审阅意见重写文案，保留原活动信息。','不会替你签署合同或作出法律承诺。'],
+3:['预约答疑、咨询归类、跟进摘要','到店接待与预约','客户系统','未连接','可整理脱敏问题，暂时无法读取客户档案。',1,'为有明确到店意愿的客户起草邀约。','发送给客户前需核对接收对象和消息内容。'],
+5:['评论意向识别、评论回复、需求归纳','品牌与产品手册','评论管理','已连接','只读取已授权账号下的评论。',3,'根据客户的问题准备一对一回复建议。','不自动私信客户或导出联系方式。'],
+7:['客户分组、回访提纲、结果摘要','客户回访规范','外呼线路','未连接','可先准备提纲，接通线路前不能呼叫。',3,'将待跟进事项整理为客服接待摘要。','实际呼叫前需要确认范围、授权与费用。'],
+9:['门店对比、趋势分析、经营复盘','门店经营指标说明','门店报表','不可用','当前只能浏览示例，无法读取经营数据。',1,'根据门店差异提出下一周的活动计划。','不能查看未授权门店或跨企业的数据。']}
+const names=['能力示例','技能与资料','团队协作','权限与费用'],ids=['profile','resources','collab','limits']
+function tab(i){
+ all('#tabs button').forEach((b,j)=>{b.setAttribute('aria-selected',i===j);b.tabIndex=i===j?0:-1;q('#'+ids[j]).hidden=i!==j})
+ q('.content').scrollTop=0
+}
+names.forEach((name,i)=>{
+ const b=btn(name,()=>tab(i));b.id='tab'+i;b.setAttribute('role','tab');b.setAttribute('aria-controls',ids[i]);q('#'+ids[i]).setAttribute('aria-labelledby',b.id)
+ b.onkeydown=e=>{const j={ArrowRight:(i+1)%4,ArrowLeft:(i+3)%4,Home:0,End:3}[e.key];if(j===undefined)return;e.preventDefault();tab(j);q('#tab'+j).focus()}
+ q('#tabs').append(b)
+})
+function buildProfile(){
+ const [id,,s,bio,need,,limit,tasks]=current
+ const [skills,kb,connector,status,scope,partner,job,guard]=records[id]
+ const line=(title,desc,extra='')=>'<div class="item"><div><b>'+title+'</b><p>'+desc+'</p></div>'+extra+'</div>'
+ const marker=(text,color)=>'<small class="dot" style="--dot:'+color+'">'+text+'</small>'
+ q('#resources').innerHTML='<h3>已掌握的技能</h3><div class="skills">'+skills.split('、').map(x=>'<span>'+x+'</span>').join('')+'</div><h3>关联知识库</h3>'+line(kb,s===2?'演示资料，当前无权检索。':'回答时可参考该库已授权的内容。',marker(s===2?'不可用':'可检索',s===2?colors[2]:colors[0]))+'<h3>所需连接器</h3>'+line(connector,scope,marker(status,status==='已连接'?colors[0]:colors[1]))
+ const stages=[[0,'拆解目标','确认要解决的问题、门店范围和所需材料。'],[id,'完成专项任务',bio],[partner,'配合复核或跟进',job]]
+ q('#collab').innerHTML='<h3>一次协作示例</h3>'+stages.map(([k,label,desc])=>'<div class="step"><canvas></canvas><div><b>'+teamArt.people[k][0]+'</b>　<small>'+label+'</small><p>'+desc+'</p></div></div>').join('')+'<p class="tip">总管家汇总成果交给你。实际分工取决于任务和可用权限。</p>'
+ all('.step canvas').forEach((c,i)=>teamArt.paint(c,stages[i][0]))
+ q('#limits').innerHTML='<h3>使用条件</h3>'+line(states[s],['已包含员工使用权。具体任务仍可能消耗积分，以执行前提示为准。','需要按次雇佣。任务开始前展示费用，确认后才执行。','当前只能查看档案，请联系管理员了解升级。'][s])+'<h3>资料范围</h3>'+line(connector+' · '+status,scope)+'<h3>需要你决定的事</h3>'+line(limit,guard)
+}
+if(location.hash==='#profile')openCard(profiles[0],false)
+</script>
+<style>
+[hidden]{display:none!important}
+dialog[open].editing{height:auto}dialog[open]{display:flex;flex-direction:column;height:min(646px,94dvh);overflow:hidden}
+.head,footer,#tabs{flex:none}
+.content{flex:1;overflow:auto;min-height:0}
+#tabs{display:flex;gap:24px;padding:0 24px;border-bottom:1px solid var(--line)}
+#tabs button{height:46px;color:var(--sub);padding:0;border-bottom:2px solid transparent;border-radius:0;font-size:14px}
+#tabs button[aria-selected=true]{border-color:var(--brand);color:var(--action);font-weight:500}
+footer{border-top:1px solid var(--line)}
+.block:last-child{border:none}
+.item,.step{display:flex;align-items:center;gap:16px;padding:10px 0;border-bottom:1px solid var(--line)}
+.item{justify-content:space-between}
+.item small{white-space:nowrap}
+.step canvas{width:60px;height:60px}
+.step p,.item p{font-size:13px;color:var(--sub)}
+.tip{font-size:12px;color:var(--muted);margin-top:16px}
+#resources h3,#collab h3,#limits h3{margin:20px 0 6px;color:#475b74;font-size:13px;font-weight:500}
+#resources .skills span{font-size:13px;padding:6px 10px}
+#resources .skills{padding:8px 0}
+.item b,.step b{font-size:14px}
+@media(max-width:600px){#tabs{padding:0 12px;gap:0;justify-content:space-between}#tabs button{font-size:12px;height:40px}.head h1{font-size:17px}.head p{font-size:12px}.step{gap:8px}.step canvas{width:42px;height:42px}footer{gap:4px}footer div{margin-left:auto}.options button{padding:0 6px}.head canvas{width:56px;height:56px}}
+</style><style>
+.head #replayBlink{color:var(--action);font-size:12px;padding:0 6px;height:26px}
+#demoBlink{background:var(--selected)}#pauseBlink{font-size:12px;color:#475b74}
+@media(max-width:500px){header,.flex{flex-wrap:wrap}.head #replayBlink{padding:0 3px}}
+</style><script src="motion.js?v=2"></script></html>
+
+<link rel="stylesheet" href="../theme.css"><script src="../theme.js"></script>
+<link rel="stylesheet" href="../studio.css"><script src="../studio.js"></script>

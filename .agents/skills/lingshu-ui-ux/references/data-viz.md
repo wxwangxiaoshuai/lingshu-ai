@@ -6,7 +6,7 @@
 
 | 序 | 变量 | 色值 | 色相 |
 |---|---|---|---|
-| 1 | `--color-dataviz-1` | `#1a66ff` | 蓝 |
+| 1 | `--color-dataviz-1` | `样板 --brand` | 蓝 |
 | 2 | `--color-dataviz-2` | `#00c1a6` | 青绿 |
 | 3 | `--color-dataviz-3` | `#ff8800` | 橙 |
 | 4 | `--color-dataviz-4` | `#14c0ff` | 浅蓝 |

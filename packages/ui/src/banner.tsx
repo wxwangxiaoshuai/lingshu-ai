@@ -2,10 +2,10 @@ import type { ReactNode } from 'react';
 import { AlertCircle, AlertTriangle, CheckCircle2, Info, LockKeyhole, CalendarClock, Coins, Sparkles, X } from 'lucide-react';
 
 const CALLOUT_STYLES = {
-  info: { cls: 'bg-surface-selected text-brand-strong', Icon: Info },
-  success: { cls: 'bg-success-subtle text-success', Icon: CheckCircle2 },
-  warn: { cls: 'bg-warning-subtle text-warning', Icon: AlertTriangle },
-  error: { cls: 'bg-danger-subtle text-danger', Icon: AlertCircle },
+  info: { cls: 'border border-brand/15 bg-surface-selected/75 text-brand-strong', Icon: Info },
+  success: { cls: 'border border-success/20 bg-success-subtle/75 text-success', Icon: CheckCircle2 },
+  warn: { cls: 'border border-warning/25 bg-warning-subtle/80 text-warning', Icon: AlertTriangle },
+  error: { cls: 'border border-danger/20 bg-danger-subtle/75 text-danger', Icon: AlertCircle },
 } as const;
 
 export function InlineCallout({ tone = 'info', children }: {

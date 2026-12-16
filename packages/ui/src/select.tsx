@@ -81,10 +81,10 @@ export function SelectInput({
         aria-describedby={ariaDescribedBy}
         aria-invalid={ariaInvalid}
         className={cn(
-          'flex items-center justify-between gap-2 px-3 text-left text-body focus:outline-none data-[placeholder]:text-content-subtle',
+          'flex items-center justify-between gap-2 px-3 text-left text-body focus:outline-none focus-visible:outline-none data-[placeholder]:text-content-subtle',
           controlShellVariants({ size: controlSize, invalid: isInvalid, disabled: Boolean(disabled) }),
-          'focus:border-brand focus:ring-2 focus:ring-brand/15',
-          isInvalid && 'focus:border-danger-solid focus:ring-danger-solid/15',
+          'focus:border-brand focus:ring-3 focus:ring-brand/12',
+          isInvalid && 'focus:border-danger-solid focus:ring-danger-solid/12',
           className,
         )}
       >

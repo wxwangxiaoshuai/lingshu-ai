@@ -37,9 +37,9 @@ export function RadioGroup({ options, orientation = 'vertical', className, ...re
               id={id}
               value={opt.value}
               disabled={opt.disabled}
-              className="inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-control-outline bg-surface transition-colors duration-fast enabled:hover:border-brand data-[state=checked]:border-brand disabled:cursor-not-allowed disabled:border-outline disabled:bg-surface-hover"
+              className="inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-control-outline bg-surface transition-[border-color,box-shadow,background-color] duration-fast focus-visible:outline-none focus-visible:border-brand focus-visible:ring-3 focus-visible:ring-brand/15 enabled:hover:border-brand data-[state=checked]:border-brand disabled:cursor-not-allowed disabled:border-neutral-disabled-border disabled:bg-neutral-disabled-bg disabled:data-[state=checked]:border-brand-disabled-fg"
             >
-              <RadioPrimitive.Indicator className="size-2 rounded-full bg-brand" />
+              <RadioPrimitive.Indicator className="size-2 rounded-full bg-brand data-[disabled]:bg-brand-disabled-fg" />
             </RadioPrimitive.Item>
             <label htmlFor={id} className={cn('text-body text-content', (opt.disabled || rest.disabled) && 'text-content-disabled')}>
               {opt.label}

@@ -1,0 +1,203 @@
+.wave,.atelier,.sceneLinks{display:none}
+
+:root[data-look=studio]{
+ --ice:#eaf7ff;--edge:#c5daee;--line:#e1ebf6;--ink:#102949;
+ --air:radial-gradient(ellipse 66% 65% at 5% 3%,#d4edff,transparent),radial-gradient(ellipse 60% 80% at 98% 0,#d9fcf6,transparent),linear-gradient(135deg,#edf5ff,#f8fbff 65%,#eaf7ff);
+ --glass:linear-gradient(118deg,#ffffffed 5%,#f6fbffcf 55%,#e8fafcbd);
+ --shine:inset 0 1px 0 #ffffff82,inset 0 0 0 1px #ffffff20,0 3px 9px #006ed422;
+}
+:root[data-look=studio] :is(body:has(>aside),#day-team:has(.portalTop)){background:var(--air) fixed}
+:root[data-look=studio] :is(body>main>article,#day-team .frame main){box-shadow:0 8px 28px #285a8a09,inset 0 0 0 1px #fff}
+:root[data-look=studio] :is(button.primary,#day-team button.primary:not(.down,.hover),#day-team .create,#day-team #send):enabled:not(.hover,.down){
+ background:linear-gradient(180deg,#0f84ff,#0074f0);color:#fff;box-shadow:inset 0 1px 0 #ffffff2e,0 1px 2px #005ad61c,0 4px 10px -2px #0076f526;border-color:transparent
+}
+:root[data-look=studio] :is(button.primary,#day-team .create,#day-team #send):enabled:hover,:root[data-look=studio] button.primary.hover:enabled{background:linear-gradient(180deg,#1a8dff,#087ef5);box-shadow:inset 0 1px 0 #ffffff33,0 4px 12px -2px #0076f538;color:#fff}
+:root[data-look=studio] :is(button.primary,#day-team .create):active,:root[data-look=studio] button.primary.down:enabled{background:#0064d6;box-shadow:0 1px 2px #005ad624;transform:translateY(.5px);color:#fff}
+:root[data-look=studio] :is(input:not([type=radio],[type=checkbox]),select,textarea):is(:focus,:focus-visible){outline:none;border-color:var(--signal);box-shadow:0 0 0 3px #0085ff1f}
+:root[data-look=studio] dialog{box-shadow:0 24px 90px #0b3e7b32,inset 0 0 0 1px white;background:linear-gradient(160deg,#f0faff,white 110px)}
+:root[data-look=studio] dialog::backdrop{background:#12385d42;backdrop-filter:blur(5px)}
+:root[data-look=studio] :is(body>aside nav a,#day-team .portalNav a)[aria-current]{
+ background:linear-gradient(102deg,#fff,#f7fdffb5);box-shadow:0 3px 10px #0679df0f,inset 0 0 0 1px #fff;position:relative;color:var(--action)
+}
+:root[data-look=studio] :is(body>aside nav a,#day-team .portalNav a)[aria-current]:before{content:"";position:absolute;inset:22% auto 22% 0;width:3px;background:linear-gradient(#00d6c6,#0084ff);border-radius:3px}
+:root[data-look=studio] body>aside nav a:hover{text-decoration:none}
+:root[data-look=studio] :is(.tabs,#day-team main nav,.filters) button[aria-pressed=true]{border-image:linear-gradient(90deg,#0084ff 60%,#00cebc) 1}
+:root[data-look=studio] :is(.dot,.status):before{box-shadow:0 0 0 3px color-mix(in srgb,var(--dot,#009c87) 11%,transparent)}
+:root[data-look=studio] :is(.card:not(.entry),.choice){border-color:#dceaf7;background:linear-gradient(135deg,#f5fbff,white 58%)}
+:root[data-look=studio] :is(.card,.tile,.entry):focus-within{border-color:#96ccff}
+:root[data-look=studio] .metric{font-size:29px;letter-spacing:-.8px;color:#083f86}
+:root[data-look=studio] .card:has(.metric){background:radial-gradient(ellipse at top right,#d9f9ff,transparent 60%),linear-gradient(130deg,#f7fcff,white)}
+:root[data-look=studio] :is(.card,.callout) h3{color:#152e50}
+:root[data-look=studio] .callout{background:linear-gradient(95deg,#e9f5ff,#ebfcf9)}
+:root[data-look=studio] .appmark{box-shadow:inset 0 2px 4px #ffffff6e,0 3px 8px #0a618d20}
+:root[data-look=studio] .atelier{display:flex;isolation:isolate;position:relative;overflow:hidden;align-items:center;min-height:235px;margin-bottom:18px;border-radius:14px;background:radial-gradient(ellipse 44% 110% at 84% 12%,#a4f5f2a8,transparent),radial-gradient(ellipse 50% 120% at 65% 120%,#99ceffb8,transparent),linear-gradient(115deg,#f3faff,#e4f3ff 68%,#e8fcfe)}
+.atelier:after{content:"";position:absolute;inset:0;background:radial-gradient(#218cd740 .8px,transparent 1px) 0 0/13px 13px;mask-image:linear-gradient(100deg,transparent 30%,#000 82%);z-index:-2}
+.atelier img{position:absolute;right:2%;width:50%;height:103%;z-index:-1}
+.atelier>div{padding:24px 32px;max-width:54%}
+.atelier small{color:#0064bd;font-weight:500;letter-spacing:1px}
+.atelier h1{font-size:clamp(24px,2.6vw,38px);line-height:1.35;letter-spacing:-.8px;margin:10px 0}
+.atelier p{font-size:14px;color:#385770;margin:0 0 20px}
+.atelier a{display:inline-flex;align-items:center;gap:12px;background:var(--brand);color:white;padding:0 15px;height:32px;border-radius:6px;box-shadow:var(--shine)}
+.atelier a:hover{text-decoration:none;background:var(--action)}
+:root[data-look=studio] .sceneLinks{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:24px}
+.sceneLinks a{display:flex;align-items:center;gap:12px;padding:14px;border-radius:10px;color:var(--ink);border:1px solid var(--line);background:linear-gradient(140deg,#fff,#f6fbff)}
+.sceneLinks a:hover{border-color:#9bcffa;text-decoration:none}
+.sceneLinks small{display:block;font-size:12px}
+.sceneLinks .glyph{position:relative;isolation:isolate;display:grid;place-items:center;flex-shrink:0;width:37px;height:37px;background:linear-gradient(145deg,#74cfff,#0079ed 75%);border-radius:11px;color:white;box-shadow:var(--shine)}
+.sceneLinks a:nth-child(even) .glyph{background:linear-gradient(135deg,#63e7d7,#009b9c 80%)}
+.glyph svg{width:21px;height:21px}
+:root[data-look=studio] article:has(.atelier)>h1{display:none}
+@media(max-width:1080px){:root[data-look=studio] .sceneLinks{grid-template-columns:1fr 1fr}.atelier>div{padding:20px}.atelier p{font-size:13px}}
+@media(max-width:650px){
+ .atelier>div{padding:16px;max-width:68%}.atelier img{right:-6%;width:52%;top:-12%}
+ :root[data-look=studio] .atelier{min-height:185px}
+ .atelier h1{font-size:21px}.atelier p{max-width:150px}
+ .sceneLinks a{padding:8px;gap:8px}.sceneLinks small{display:none}
+ .sceneLinks .glyph{width:29px;height:29px;border-radius:8px}
+ body main header{gap:4px;font-size:12px}body main header select{font-size:12px;padding:0 4px;max-width:30%}
+ body main header>span{font-size:0}body main header>span:after{content:"灵枢 V4";font-size:13px}
+ body.scene header select{max-width:28%;font-size:11px}
+}
+/* 工作台只在待输入状态展示波面，协作内容保留白底。 */
+:root[data-look=studio] #day-team .stage:has(.home:not([hidden])){
+ background:radial-gradient(ellipse 33% 36% at 50% 26%,#d5f8ff96,transparent),radial-gradient(ellipse 62% 68% at 3% 16%,#e0efff99,transparent),radial-gradient(ellipse 58% 46% at 98% 37%,#d2fdfa88,transparent),white;
+ position:relative;isolation:isolate;overflow-x:hidden
+}
+:root[data-look=studio] #day-team .hero .art{isolation:isolate}
+:root[data-look=studio] #day-team .hero .wave{display:block;position:absolute;z-index:-1;width:110cqw;height:245px;top:-58px;left:50%;transform:translateX(-50%);mask-image:linear-gradient(90deg,#000 0%,#000 21%,transparent 46% 54%,#000 79%);pointer-events:none}
+:root[data-look=studio] #day-team .hero h1{font-size:27px;font-weight:600;color:#12335e}
+:root[data-look=studio] #day-team .composer{border:1.5px solid transparent;border-radius:18px;background:linear-gradient(white,white) padding-box,linear-gradient(115deg,#91d6ff,#468fff 40%,#36e0d0 80%,#a4f6ed) border-box;box-shadow:0 12px 42px #1374e21a,0 0 0 5px #b2dfff30}
+:root[data-look=studio] #day-team .composer:focus-within{box-shadow:0 12px 42px #1374e229,0 0 0 5px #b2dfff55}
+:root[data-look=studio] #day-team .composer textarea:focus-visible{outline:none;box-shadow:none}
+:root[data-look=studio] #day-team .starts button{border:1px solid #e4effb;background:linear-gradient(115deg,#fff,#f8fcff);border-radius:12px}
+:root[data-look=studio] #day-team .starts button:hover{border-color:#93cef9}
+:root[data-look=studio] #day-team .starts button:before{border-radius:12px}
+:root[data-look=studio] #day-team .starts strong:after{display:none}
+/* 资源书架与技能、连接器。 */
+:root[data-look=studio] #day-team .frame main:has(.tile,.library,#list){background:radial-gradient(ellipse 76% 160px at 82% 0,#e4f8ffac,transparent),white}
+:root[data-look=studio] #day-team main .tile{
+ --bookColor:var(--tint);border:1px solid #dae9f6;padding:18px;gap:18px;overflow:hidden;
+ background:linear-gradient(132deg,var(--bookColor),transparent 66%),white
+}
+:root[data-look=studio] .tile:before{
+ content:"";position:absolute;right:-16px;top:-28px;width:124px;height:118px;transform:rotate(27deg);z-index:-1;
+ background:repeating-radial-gradient(ellipse at 100% 0,transparent 0 5px,currentColor 5.5px 6.5px);mask-image:linear-gradient(215deg,black,transparent 78%);opacity:.32
+}
+:root[data-look=studio] .tile .book{border-radius:5px 9px 9px 5px;width:40px;height:49px;background:linear-gradient(135deg,#ffffff74,transparent 60%),var(--ink);box-shadow:inset 2px 2px 2px #ffffff8a,inset 5px 0 #11396716,3px 3px white,5px 5px color-mix(in srgb,var(--ink) 35%,white),4px 10px 15px var(--tint)}
+:root[data-look=studio] .tile .book:before{background:white;opacity:.82}
+:root[data-look=studio] .tile .meta b{font-size:17px;font-weight:600;color:#163866}
+:root[data-look=studio] #day-team .library .cards:not(.rows) .entry{
+ border-color:#dce9f7;background:radial-gradient(ellipse 95% 80% at 2% 0,hsl(var(--h) 94% 96%),transparent),white
+}
+:root[data-look=studio] #day-team .library .cards:not(.rows) .entry .act{border-top:1px solid #e8f0f8;padding-top:8px}
+:root[data-look=studio] #day-team .library:not(.skills) .stamp{border-radius:50%;box-shadow:0 0 0 4px hsl(var(--h) 88% 94%),inset 0 -4px 6px #024f9526}
+:root[data-look=studio] #day-team .library:not(.skills) .stamp:before{content:"";position:absolute;inset:-5px;border-radius:50%;border:1px dashed hsl(var(--h) 85% 68%)}
+:root[data-look=studio] #day-team .library .cards:not(.rows) .entry:hover,:root[data-look=studio] #day-team main .tile:hover{border-color:#99cfff;box-shadow:0 6px 22px #086abc11}
+:root[data-look=studio] #day-team #list .entry:not(.head,.rule)>div:first-child{padding-left:46px;position:relative}
+:root[data-look=studio] #list .entry:not(.head,.rule)>div:first-child:before{
+ content:"";position:absolute;left:0;top:50%;width:34px;height:34px;transform:translateY(-50%);border-radius:10px;
+ background:var(--symbol) center/20px no-repeat,linear-gradient(130deg,#fff9,transparent 72%),var(--hue);box-shadow:inset 0 1px #ffffff80,0 3px 8px #035daf17
+}
+:root[data-look=studio] #list .entry:has(.urgent){background:linear-gradient(90deg,#fff,#fff9ef 80%,#fff)}
+:root[data-look=studio] #list .entry .urgent{color:#a35300;font-weight:500}
+:root[data-look=studio] #list .entry .urgent:before{content:"";display:inline-block;width:6px;height:6px;background:#f09427;border-radius:50%;vertical-align:middle;margin-right:7px;box-shadow:0 0 0 3px #ffebcd}
+:root[data-look=studio] #day-team #list .entry:not(.head):hover{background:#f4faff}
+@media(prefers-reduced-motion:no-preference){
+ :root[data-look=studio] .wave g{transform-origin:center;animation:breathe 9s ease-in-out infinite alternate}
+ :root[data-look=studio] .stage:focus-within .wave g{animation-duration:4s}
+ :root[data-look=studio] .atelier img{animation:flight 7s ease-in-out infinite alternate}
+ :root[data-look=studio] :is(.tile .book,.sceneLinks .glyph,.stamp,button.primary){transition:transform .23s,box-shadow .2s}
+ :root[data-look=studio] :is(.tile:hover .book,.sceneLinks a:hover .glyph){transform:translateY(-3px) rotate(-4deg)}
+}
+@keyframes breathe{to{transform:scaleY(.74) translateY(12px)}}
+@keyframes flight{to{transform:translateY(-5px) rotate(-2deg)}}
+@media(max-width:620px){
+ :root[data-look=studio] #day-team #list .entry:not(.head,.rule)>div:first-child{padding-left:0}
+ :root[data-look=studio] #list .entry:not(.head,.rule)>div:first-child:before{display:none}
+ :root[data-look=studio] #day-team .hero .wave{opacity:.55}
+}
+header .look{margin-left:auto}
+header .look+select.push,body.scene header .look+select.push{margin-left:0}
+:root[data-look=studio] .tile:before{color:color-mix(in srgb,var(--tint) 100%,#208cee)}
+[data-kind="1"]{--hue:#007fff;--symbol:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M3%2010L21%203%2014%2021%2011%2013%203%2010ZM11%2013L21%203%22%20fill%3D%22none%22%20stroke%3D%22white%22%20stroke-width%3D%221.75%22%20stroke-linejoin%3D%22round%22%20stroke-linecap%3D%22round%22/%3E%3C/svg%3E")}
+[data-kind="3"]{--hue:#00aa99;--symbol:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M3%204H21V17H10L5%2021V17H3ZM7%209H17M7%2013H12%22%20fill%3D%22none%22%20stroke%3D%22white%22%20stroke-width%3D%221.75%22%20stroke-linejoin%3D%22round%22%20stroke-linecap%3D%22round%22/%3E%3C/svg%3E")}
+[data-kind="0"]{--hue:#3486c9;--symbol:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M4%205H20V21H4ZM4%2010H20M8%203V7M16%203V7M8%2015L11%2018%2016%2013%22%20fill%3D%22none%22%20stroke%3D%22white%22%20stroke-width%3D%221.75%22%20stroke-linejoin%3D%22round%22%20stroke-linecap%3D%22round%22/%3E%3C/svg%3E")}
+:root[data-look=studio] #day-team .hero .wave{overflow:visible}
+:root[data-look=studio] #day-team .tile{container-type:inline-size}
+:root[data-look=studio] #day-team .tile .info{padding-right:74px}
+:root[data-look=studio] #day-team .tile:before{
+ width:54px;height:54px;right:25px;top:6px;transform:scaleY(.54) rotate(45deg);border-radius:10px;
+ opacity:1;mask:none;z-index:-1;color:var(--cover);border:1px solid #ffffffc9;
+ background:linear-gradient(125deg,#ffffffcf,transparent 64%),linear-gradient(45deg,currentColor,#ffffffad);
+ box-shadow:2px 2px 0 currentColor,7px 7px 0 -1px white,9px 9px 0 currentColor,16px 16px 0 -1px white,18px 18px 0 currentColor,24px 24px 20px var(--tint)
+}
+:root[data-look=studio] #day-team .tile:after{
+ content:"";position:absolute;width:20px;height:20px;right:43px;top:24px;border-radius:5px;background:#ffffffa6;
+ transform:scaleY(.54) rotate(45deg);pointer-events:none;border:1px solid white
+}
+:root[data-look=studio] #day-team .tile .info .book{display:none}
+:root[data-look=studio] #day-team .tile h3,:root[data-look=studio] #day-team .tile h3 button{font-size:16px;line-height:24px}
+:root[data-look=studio] #day-team .tile .meta{border-top:1px solid #dce9f49c;padding-top:10px}
+:root[data-look=studio] #day-team .tile:has(.info):hover:before{transform:translateY(-3px) scaleY(.54) rotate(45deg)}
+@media(prefers-reduced-motion:no-preference){:root[data-look=studio] .tile:before{transition:transform .2s ease-out}}
+@media(max-width:480px){:root[data-look=studio] #day-team .hero .wave{height:168px;top:-15px;mask-image:linear-gradient(90deg,black,transparent 35% 65%,black)}}
+.taskShow,.live{display:none}
+:root[data-look=studio] .taskShow{display:flex;position:relative;isolation:isolate;align-items:center;gap:22px;padding:24px;margin:16px 0;overflow:hidden;border-radius:14px;border:1px solid #d4eafa;background:linear-gradient(118deg,#edf6ff,#f9fdff 50%,#ddfbf7)}
+.taskShow:after{content:"";inset:0;position:absolute;z-index:-1;background:repeating-radial-gradient(ellipse 45% 175% at 112% 143%,transparent 0 8px,#00abc526 9px 10px);mask-image:linear-gradient(90deg,transparent 40%,black)}
+.taskShow .taskIntro{min-width:0;overflow-wrap:anywhere}
+.taskIntro h2{font-size:19px;margin:4px 0}.taskIntro p{margin:0}.taskIntro+.row{margin-left:auto}
+.dial{position:relative;display:grid;place-items:center;flex:none;height:78px;width:78px;border-radius:50%;background:conic-gradient(from 205deg,#0075ff,#0daafa 39%,#0dd6c2 65%,#d6e8fa 65%);box-shadow:0 3px 15px #207de01a}
+.dial b{width:66px;height:66px;display:grid;grid-auto-flow:column;place-content:center;align-items:baseline;font-size:23px;color:#10437b;border-radius:50%;background:#f8fdff}
+.dial:after{content:"";position:absolute;inset:-6px;border:1px dashed #60b3fa87;border-radius:50%}
+.dial.paused{filter:grayscale(.85)}
+@media(prefers-reduced-motion:no-preference){.dial:not(.paused):after{animation:rotateDial 42s linear infinite}}
+@keyframes rotateDial{to{transform:rotate(360deg)}}
+:root[data-look=studio] .controlKit{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+:root[data-look=studio] .controlKit section{margin:0;padding:18px;border:1px solid var(--line);border-radius:12px}
+:root[data-look=studio] .controlKit section:nth-child(2){grid-column:2;grid-row:1/span 2}
+:root[data-look=studio] .controlKit section:nth-child(2) .row{gap:18px 12px}
+:root[data-look=studio] .controlKit section:nth-child(2) input[type=search]{width:100%}
+:root[data-look=studio] .controlKit h2{font-size:14px;margin-bottom:16px}
+:root[data-look=studio] .controlKit details{padding:10px 0;border:none}
+:root[data-look=studio] .formKit{display:grid;grid-template-columns:minmax(360px,1.5fr) minmax(300px,1fr);gap:6%;max-width:1120px;margin:18px 0}
+:root[data-look=studio] .live{display:block}
+.live .taskShow{align-items:start!important;flex-direction:column}
+.live .taskIntro{width:100%}
+.live .dial{width:48px;height:48px;background:linear-gradient(150deg,#63edec,#0076f2)}
+.live .dial b{background:none;width:auto;height:auto;color:white}
+.live .dial svg{width:24px;height:24px}
+.live #runDesc:not(:empty){white-space:pre-wrap;margin-top:14px;padding-top:10px;border-top:1px solid #c8e0f3;color:var(--ink);font-size:13px}
+:root[data-look=studio] article :is(input[type=text],input:not([type]),select,textarea,input[type=search],input[type=date]){background-color:#fafdff;box-shadow:inset 0 1px 3px #164e8406}
+:root[data-look=studio] article input[role=switch]:checked{background:linear-gradient(105deg,var(--brand),#009ebf)}
+:root[data-look=studio] article input[role=switch]:before{box-shadow:0 1px 4px #16324e40}
+:root[data-look=studio] article progress{appearance:none;border:0;height:6px;border-radius:6px;overflow:hidden}
+:root[data-look=studio] article progress::-webkit-progress-bar{background:#e3eef9}
+:root[data-look=studio] article progress::-webkit-progress-value{background:linear-gradient(90deg,#0078f4,#00cbb9);border-radius:6px}
+@media(max-width:970px){
+ :root[data-look=studio] :is(.formKit,.controlKit){grid-template-columns:1fr}
+ :root[data-look=studio] .controlKit section:nth-child(2){grid-area:auto}
+ :root[data-look=studio] .formKit{gap:22px}
+ .taskShow{flex-wrap:wrap}.taskIntro+.row{margin-left:0}
+}
+/* 灵动版扩展：表格、数据图表、反馈态、AI 卡片、品标与管理端微光层次 */
+:root[data-look=studio] .tableWrap{border-color:#d9e8f7;box-shadow:0 3px 14px #16488606}
+:root[data-look=studio] .tableWrap tbody tr:hover td{background:#f3f9ff}
+:root[data-look=studio] .actionCell,:root[data-look=studio] .healthRow,:root[data-look=studio] .semanticItem{border-color:#dceaf7;background:linear-gradient(125deg,#f8fcff,white 62%)}
+:root[data-look=studio] .stateOrb{background:radial-gradient(circle at 30% 25%,#ffffff,#d8f1ff 68%,#ccf8f3);box-shadow:0 6px 18px #007cf71c,inset 0 1px 0 white}
+:root[data-look=studio] .stateOrb.warn{background:radial-gradient(circle at 30% 25%,#fffdf8,#ffefc9 75%);box-shadow:0 6px 18px #c476001a,inset 0 1px 0 white}
+:root[data-look=studio] .brandTile:not(.night){background:radial-gradient(#218cd722 1px,transparent 1px) 0 0/12px 12px,linear-gradient(135deg,#f6fbff,white 68%)}
+:root[data-look=studio] .brandTile.night{background:radial-gradient(ellipse at 85% 15%,#0085ff33,transparent 58%),linear-gradient(135deg,#10233d,#163254)}
+:root[data-look=studio] .aiComposer{border:1.5px solid transparent;border-radius:14px;background:linear-gradient(white,white) padding-box,linear-gradient(115deg,#99d9ff,#3b8eff 42%,#2fdcc9 82%,#a6f7ee) border-box;box-shadow:0 8px 28px #1374e212,0 0 0 4px #b2dfff24}
+:root[data-look=studio] .aiComposer:focus-within{box-shadow:0 10px 32px #1374e21e,0 0 0 4px #b2dfff48}
+:root[data-look=studio] .deliverableCard{background:radial-gradient(ellipse 65% 90% at 100% 0,#e3faf7,transparent 65%),white;box-shadow:0 6px 22px #1049820c}
+:root[data-look=studio] .draftQuote{background:linear-gradient(95deg,#edf6ff,#f4fcfb)}
+:root[data-look=studio] .adminBar{background:linear-gradient(95deg,#eaf5ff,#f6fbff 55%,#e8fcf9)}
+:root[data-look=studio] .kpiCard:hover{border-color:#9bcffa;box-shadow:0 6px 20px #086abc0f}
+:root[data-look=studio] .codeBar{background:linear-gradient(95deg,#f4f9ff,#f7fdfc);border-color:#d8e8f7}
+@media(prefers-reduced-motion:no-preference){
+ :root[data-look=studio] .skeleton,:root[data-look=studio] .skDot,:root[data-look=studio] .skPill{background:linear-gradient(90deg,#e7f0f9 25%,#f4f9ff 50%,#e7f0f9 75%) 0 0/220% 100%;animation:shimmer 1.6s ease-in-out infinite}
+ :root[data-look=studio] .liveStep .dot:before{animation:pulseDot 1.8s ease-in-out infinite}
+ :root[data-look=studio] .kpiCard{transition:border-color .2s,box-shadow .2s}
+}
+@keyframes shimmer{to{background-position:-220% 0}}
+@keyframes pulseDot{0%,100%{box-shadow:0 0 0 2px #0085ff24}50%{box-shadow:0 0 0 6px #0085ff12}}

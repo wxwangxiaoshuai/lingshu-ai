@@ -21,9 +21,9 @@ export function Textarea({
       aria-invalid={ariaInvalid}
       className={cn(
         controlShellVariants({ size: 'lg', invalid: isInvalid, disabled: Boolean(disabled) }),
-        'h-auto px-3 py-2 focus:border-brand focus:ring-2 focus:ring-brand/15',
-        isInvalid && 'focus:border-danger-solid focus:ring-danger-solid/15',
-        'placeholder:text-content-subtle focus:outline-none',
+        'h-auto px-3 py-2 focus:border-brand focus:ring-3 focus:ring-brand/12',
+        isInvalid && 'focus:border-danger-solid focus:ring-danger-solid/12',
+        'placeholder:text-content-subtle focus:outline-none focus-visible:outline-none',
         className,
       )}
     />

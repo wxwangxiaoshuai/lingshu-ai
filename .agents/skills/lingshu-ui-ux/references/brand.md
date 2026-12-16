@@ -13,7 +13,7 @@
 
 ## 字体与许可
 
-- `Inter Variable` 负责拉丁与数字，`HarmonyOS Sans SC` 负责汉字，其余回退系统字体。
+- 样板使用 `HarmonyOS Sans SC`，数字等宽，其余回退系统字体。
 - 两套字体的许可文本随构建产物发布：`fonts/harmonyos-sans-sc/LICENSE.txt`、`fonts/inter/LICENSE.txt`。
 - 产品内显著声明入口：头像菜单「关于灵枢」（`AboutDialog`，含许可链接）。
 - 字体子集化口径需向权利方确认（遗留事项 Q-02）。

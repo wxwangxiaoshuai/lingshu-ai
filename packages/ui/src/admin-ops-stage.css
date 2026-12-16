@@ -325,3 +325,28 @@
     width: 100%;
   }
 }
+
+/* 按弹窗可用宽度调整列距，门店和团队状态保持同列。 */
+.admin-ops-directory {
+  container-type: inline-size;
+}
+
+@container (max-width: 520px) {
+  .admin-ops-directory table {
+    min-width: 0;
+  }
+
+  .admin-ops-directory table :is(th, td) {
+    padding-inline: 4px;
+    overflow-wrap: anywhere;
+  }
+
+  .admin-ops-directory table th {
+    width: auto;
+    white-space: nowrap;
+  }
+
+  .admin-ops-directory table th:last-child {
+    width: 64px;
+  }
+}

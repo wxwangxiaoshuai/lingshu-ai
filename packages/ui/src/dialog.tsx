@@ -94,10 +94,10 @@ function DialogPanel({
       <Dialog.Portal>
         <Dialog.Overlay
           data-slot="dialog-overlay"
-          className="fixed inset-0 z-30 bg-overlay/45 backdrop-blur-xs transition-opacity duration-200 motion-reduce:transition-none"
+          className="fixed inset-0 z-30 bg-overlay/35 backdrop-blur-xs transition-opacity duration-200 motion-reduce:transition-none"
         />
         <Dialog.Content
-          className={`fixed top-1/2 left-1/2 z-40 flex max-h-[calc(100dvh_-_2rem)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl text-content ${sizeClass} ${isShop ? 'billing-shop-shell billing-shop-dialog shadow-overlay' : 'bg-surface shadow-overlay'} ${isCheckout ? 'overflow-hidden' : ''} ${isGateway ? 'gw-flowbox' : ''}`}
+          className={`fixed top-1/2 left-1/2 z-40 flex max-h-[calc(100dvh_-_2rem)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl text-content ${sizeClass} ${isShop ? 'billing-shop-shell billing-shop-dialog shadow-overlay' : 'border border-hairline bg-surface shadow-overlay'} ${isCheckout ? 'overflow-hidden' : ''} ${isGateway ? 'gw-flowbox' : ''}`}
           {...(!description && { 'aria-describedby': undefined })}
           onOpenAutoFocus={() => {
             // 受控浮层可以由面板外的按钮打开，关闭后仍需归还键盘焦点。

@@ -1,0 +1,33 @@
+
+#day-team{font-family:"HarmonyOS Sans SC",sans-serif;color:#172438;--blue:var(--brand);--line:#e1e9f3;--r:12px}
+#day-team:not(.slim):has(.portalTop){--navW:184px}
+#day-team .portalTop{height:52px}
+#day-team .frame:has(.portalNav) main{padding:18px 20px;border-radius:16px}
+#day-team main h1{font-size:20px;color:#172438}
+#day-team main :is(.primary,.create){background:var(--brand);color:white;border-radius:6px;min-height:32px}
+#day-team main :is(.tabs,nav) button[aria-pressed=true]{color:var(--action);border-bottom-color:var(--brand)}
+#day-team .library .filters,#day-team main .pair{background:none;padding:0;gap:16px}
+#day-team .library .filters button,#day-team main .pair button{padding:0;min-height:32px;border:0;border-bottom:2px solid transparent;border-radius:0;background:white;color:#475b74;box-shadow:none}
+#day-team .library .filters button[aria-pressed=true],#day-team main .pair button[aria-pressed=true]{color:var(--action);border-color:var(--brand)}
+#day-team .library .tools label,#day-team main .tools :is(select,label){height:32px;border-radius:6px;border-color:#cbd8e9}
+#day-team .library .cards:not(.rows) .entry,#day-team main .tile{background:white;border:1px solid var(--line);border-radius:12px;box-shadow:none}
+#day-team .library .cards:not(.rows) .entry:hover,#day-team main .tile:hover{border-color:#a3c7ef}
+#day-team .library .entry .act button:not(.danger),#day-team main button.link,#day-team #clearSearch{color:var(--action);background:none;border:none;padding-inline:4px;min-height:32px;border-radius:6px}
+#day-team .library .entry .act button:not(.danger):hover,#day-team main button.link:hover{background:var(--selected)}
+#day-team .library .entry .act button.use{font-weight:500}
+#day-team .library .entry .origin,#day-team .library .entry .memo small,#day-team main .meta{font-size:12px;color:#5d6b7e}
+#day-team .library .entry h3,#day-team .tile h3 button{font-size:14px}
+#day-team .library .entry p,#day-team main .tile p{color:#475b74;font-size:13px}
+#day-team dialog.sheet,#day-team dialog#panel{inset:0;margin:auto;height:auto;max-height:90dvh;width:min(760px,94vw);border-radius:16px;box-shadow:0 16px 48px #10264526}
+#day-team dialog.sheet{overflow:auto}
+#day-team dialog#panel[open]{height:min(740px,90dvh)}
+#day-team :focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+#day-team :is(input:not([type=radio],[type=checkbox]),select,textarea):is(:focus,:focus-visible){outline:none;border-color:var(--signal,var(--brand));box-shadow:0 0 0 3px #0085ff1c}
+#day-team .frame main .library .empty svg{height:40px;width:40px}
+@media(max-width:700px){#day-team .frame:has(.portalNav) main{padding:14px 12px}#day-team .library .filters{gap:9px}#day-team main nav button{font-size:12px}}
+.lookup{display:flex;align-items:center;gap:12px;margin-top:16px}
+.lookup input{width:min(262px,70%);min-width:0;height:32px;border:1px solid #cbd8e9;border-radius:6px;padding:0 10px;font-size:13px}
+.noBooks{padding:56px 0;text-align:center}
+#day-team .noBooks svg{display:block;width:40px;height:40px;color:#537ba6;margin:0 auto 12px}
+#day-team .library .entry .act .danger{color:#b32a23}
+#day-team .library .entry .memo.bad{color:#994008}

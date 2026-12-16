@@ -1,4 +1,4 @@
-import { and, count, desc, eq, ilike, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, count, desc, eq, exists, ilike, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { PLATFORM_TENANT_ID, type TenantId, type TenantIndustry, type TenantStatus } from '@lingshu/shared';
 import type { AnyDbTx, PlatformTx, TenantTx } from '../client.js';
 import { telecomLedger } from '../schema/billing.js';
@@ -18,6 +18,8 @@ export interface ListTenantsFilter {
   readonly page: number;
   readonly pageSize: number;
   readonly keyword?: string;
+  /** 仅租户管理允许通过门店及非主理人成员反查。 */
+  readonly searchDirectory?: boolean;
   readonly status?: TenantStatus;
   readonly isFrozen?: boolean;
   readonly industry?: TenantIndustry;
@@ -68,19 +70,19 @@ export const tenantRepository = {
       conditions.push(eq(tenants.industry, filter.industry));
     }
     if (filter.keyword && filter.keyword.trim().length > 0) {
-      const pattern = `%${filter.keyword.trim()}%`;
-      const matchedOwnerTenants = await tx
-        .select({ tenantId: users.tenantId })
-        .from(users)
-        .where(and(eq(users.role, 'tenant_owner'), ilike(users.mobile, pattern)));
-      const ownerTenantIds = matchedOwnerTenants.map((r) => r.tenantId);
-
-      if (ownerTenantIds.length > 0) {
-        const kwCond = or(ilike(tenants.name, pattern), inArray(tenants.id, ownerTenantIds));
-        if (kwCond) conditions.push(kwCond);
-      } else {
-        conditions.push(ilike(tenants.name, pattern));
-      }
+      // 以租户为分页单位，门店和成员只参与匹配，避免同一租户重复计数。
+      const pattern = '%' + filter.keyword.trim().replace(/[\\%_]/g, '\\$&') + '%';
+      const member = tx.select({ id: users.id }).from(users).where(and(
+        eq(users.tenantId, tenants.id),
+        filter.searchDirectory ? inArray(users.role, ['tenant_owner', 'store_manager', 'store_operator'])
+          : eq(users.role, 'tenant_owner'),
+        ilike(users.mobile, pattern),
+      ));
+      const store = tx.select({ id: stores.id }).from(stores).where(and(
+        eq(stores.tenantId, tenants.id), isNull(stores.deletedAt), ilike(stores.name, pattern),
+      ));
+      const match = or(ilike(tenants.name, pattern), exists(member), filter.searchDirectory ? exists(store) : undefined);
+      if (match) conditions.push(match);
     }
 
     const whereClause = and(...conditions);
@@ -90,7 +92,7 @@ export const tenantRepository = {
         .select()
         .from(tenants)
         .where(whereClause)
-        .orderBy(desc(tenants.createdAt))
+        .orderBy(desc(tenants.createdAt), desc(tenants.id))
         .limit(filter.pageSize)
         .offset(offset),
       tx.select({ value: count() }).from(tenants).where(whereClause),

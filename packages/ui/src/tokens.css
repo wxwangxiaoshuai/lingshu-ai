@@ -40,25 +40,25 @@
   --gradient-auth-panel: radial-gradient(ellipse at 92% 2%, #deedfa, transparent 50%), linear-gradient(104deg, #f8fbfc, #eff6fd);
   --gradient-auth-submit: linear-gradient(100deg, #046ddb, #0959ed);
 
-  /* 品牌 */
-  --ref-blue-600: #1a66ff;
-  --ref-blue-500: #2a6deb;
-  --ref-blue-700: #0a4fd6;
+  /* 品牌（V4 明亮科技蓝定稿真源） */
+  --ref-blue-600: #0073eb;
+  --ref-blue-500: #0065ce;
+  --ref-blue-700: #0054af;
   --ref-blue-900: #0a2a6e;
-  --ref-blue-50: #e8f0ff;
-  --ref-blue-100: #dce8ff;
+  --ref-blue-50: #e5f4ff;
+  --ref-blue-100: #d6ecff;
   --ref-teal-500: #00d6b9;
 
-  /* 中性 */
-  --ref-gray-900: #1f2329;
-  --ref-gray-600: #646a73;
-  --ref-gray-550: #6d7178;
-  --ref-gray-400: #bbbfc4;
-  --ref-gray-350: #c9cdd4;
-  --ref-gray-300: #dee0e3;
-  --ref-gray-200: #eff0f1;
-  --ref-gray-100: #f5f6f7;
-  --ref-gray-50: #f8fafd;
+  /* 中性（V4 冷调蓝灰） */
+  --ref-gray-900: #172438;
+  --ref-gray-600: #475b74;
+  --ref-gray-550: #5d6b7e;
+  --ref-gray-400: #b4c2d2;
+  --ref-gray-350: #cbd8e9;
+  --ref-gray-300: #dbe6f2;
+  --ref-gray-200: #e1e9f3;
+  --ref-gray-100: #f2f6fb;
+  --ref-gray-50: #f5f9fe;
   --ref-white: #ffffff;
 
   /* 多彩语义：solid（图标块 / 描边 / 圆点，不承载文字）· bg（浅底）· fg（浅底上的文字，已按 NFR-01 加深） */
@@ -84,16 +84,27 @@
   --ref-hue-red-bg: #fde2e2;
   --ref-hue-red-fg: #bc322b;
 
-  /* 危险色：白字实心 / 线框按钮 */
-  --ref-danger-solid: #d03f3b;
-  --ref-danger-solid-hover: #b8332f;
-  --ref-danger-surface: #fff0ef;
-  --ref-danger-border: #f7a19d;
+  /* 危险色：白字实心 / 轻盈线框按钮 */
+  --ref-danger-solid: #cf3640;
+  --ref-danger-solid-hover: #b92832;
+  --ref-danger-surface: #fff9f9;
+  --ref-danger-border: #f5cfd2;
 
-  /* AI 渐变三档：装饰（不承载文字）/ 按钮底（承载白字）/ 大字渐变文字 */
-  --gradient-ai: linear-gradient(120deg, #1a66ff 0%, #0a9bff 50%, #00d2c8 100%);
-  --gradient-ai-solid: linear-gradient(120deg, #1a66ff 0%, #0a72c8 50%, #00796f 100%);
-  --gradient-ai-text: linear-gradient(120deg, #1a66ff 0%, #0a7fd6 50%, #00a08f 100%);
+  /* 按钮通透禁用态（保留各变体低饱和色相，告别死灰块） */
+  --ref-brand-disabled-bg: #eaf3fe;
+  --ref-brand-disabled-fg: #8fbdf4;
+  --ref-neutral-disabled-bg: #fbfdff;
+  --ref-neutral-disabled-border: #eaf0f6;
+  --ref-danger-disabled-bg: #fffbfb;
+  --ref-danger-disabled-border: #f9e3e5;
+  --ref-danger-disabled-fg: #e2a6ab;
+  --ref-ai-disabled-fg: #7cb5cb;
+
+  /* AI 渐变三档：装饰（不承载文字）/ 按钮底（承载白字，每色标对比度 ≥ 4.5）/ 大字渐变文字 */
+  --gradient-ai: linear-gradient(120deg, #0085ff 0%, #00aee8 55%, #00d2ba 100%);
+  --gradient-ai-solid: linear-gradient(120deg, #0073eb 0%, #007bb8 55%, #007e76 100%);
+  --gradient-ai-disabled: linear-gradient(120deg, #e9f5ff 0%, #e4faf7 100%);
+  --gradient-ai-text: linear-gradient(120deg, #0073eb 0%, #0a7fd6 50%, #00a08f 100%);
 
   /* 飞燕组合标的翼面、燕身与微光 */
   --brand-sky: #38bdf8;
@@ -447,6 +458,14 @@
   --color-danger-solid-hover: var(--ref-danger-solid-hover);
   --color-danger-surface: var(--ref-danger-surface);
   --color-danger-border: var(--ref-danger-border);
+  --color-brand-disabled-bg: var(--ref-brand-disabled-bg);
+  --color-brand-disabled-fg: var(--ref-brand-disabled-fg);
+  --color-neutral-disabled-bg: var(--ref-neutral-disabled-bg);
+  --color-neutral-disabled-border: var(--ref-neutral-disabled-border);
+  --color-danger-disabled-bg: var(--ref-danger-disabled-bg);
+  --color-danger-disabled-border: var(--ref-danger-disabled-border);
+  --color-danger-disabled-fg: var(--ref-danger-disabled-fg);
+  --color-ai-disabled-fg: var(--ref-ai-disabled-fg);
   --color-overlay: var(--ref-gray-900);
 
   /* 多彩语义 7 色：hue-{name}（实色）/ -bg / -fg */
@@ -519,12 +538,12 @@
   --radius-canvas: 15px;
   --radius-auth: 9px;
 
-  /* 三层蓝调轻阴影 + 两种品牌专属阴影 */
-  --shadow-xs: 0 0 0 1px rgb(16 32 72 / 4%), 0 1px 3px rgb(16 32 72 / 7%), 0 6px 18px -3px rgb(16 32 72 / 12%), inset 0 1px 0 rgb(255 255 255 / 90%);
-  --shadow-card: 0 0 0 1px rgb(16 32 72 / 4%), 0 2px 4px rgb(16 32 72 / 7%), 0 14px 32px -8px rgb(16 32 72 / 20%), inset 0 1px 0 rgb(255 255 255 / 90%);
-  --shadow-overlay: 0 2px 6px rgb(16 32 72 / 6%), 0 18px 40px -10px rgb(16 32 72 / 18%);
-  --shadow-drawer: -12px 0 40px -4px rgb(16 32 72 / 24%), -4px 0 14px -2px rgb(16 32 72 / 12%);
-  --shadow-brand: 0 2px 6px rgb(26 102 255 / 28%);
+  /* 三层轻盈蓝调阴影 + 品牌轻光晕（V4 去厚重定稿） */
+  --shadow-xs: 0 1px 2px rgb(16 42 72 / 6%);
+  --shadow-card: 0 0 0 1px rgb(16 32 72 / 4%), 0 2px 4px rgb(16 32 72 / 6%), 0 12px 28px -8px rgb(16 32 72 / 14%), inset 0 1px 0 rgb(255 255 255 / 90%);
+  --shadow-overlay: 0 2px 6px rgb(16 32 72 / 6%), 0 16px 36px -10px rgb(16 32 72 / 16%);
+  --shadow-drawer: -12px 0 40px -4px rgb(16 32 72 / 22%), -4px 0 14px -2px rgb(16 32 72 / 10%);
+  --shadow-brand: 0 1px 2px rgb(0 90 214 / 12%), 0 4px 10px -2px rgb(0 118 245 / 18%);
 
   /* 动效：120 / 200 / 300ms + 标准缓动 */
   --default-transition-duration: 200ms;
@@ -622,6 +641,14 @@
 /* ③ 组件层：AI 专用样式（BR-03：只能经 @lingshu/ui 的 AI 组件使用，apps/* 由门禁禁止直接引用） */
 @utility bg-ai-solid {
   background-image: var(--gradient-ai-solid);
+}
+
+@utility bg-ai-disabled {
+  background-image: var(--gradient-ai-disabled);
+}
+
+@utility bg-meter-brand {
+  background-image: linear-gradient(90deg, var(--ref-blue-600), var(--ref-teal-500));
 }
 
 @utility text-ai-gradient {

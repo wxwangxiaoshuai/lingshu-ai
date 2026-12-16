@@ -1,0 +1,29 @@
+
+#day-team{font:13px/1.55 "HarmonyOS Sans SC",sans-serif;color:#172438;--blue:var(--brand);--line:#e1e9f3}
+#day-team:not(.slim):has(.portalTop){--navW:184px}
+#day-team .portalTop{height:52px}
+#day-team .frame:has(.portalNav) main{padding:18px 20px;border-radius:16px}
+#day-team main h1{font-size:20px}
+#day-team .pair,.compare{display:flex;background:white;gap:16px;padding:0}
+#day-team .pair button{color:#475b74;border:0;border-radius:0;border-bottom:2px solid transparent;background:none;box-shadow:none;padding:4px 0}
+#day-team .settingsPage .line{padding:9px 4px;border-bottom:1px solid #e1e9f3}
+#day-team .settingsPage .labels{background:white;color:#5d6b7e;font-size:12px;border-radius:0}
+#day-team .name b{font-size:14px}
+#day-team .name small{font-size:12px;color:#5d6b7e}
+#day-team .operations .link{color:var(--action)}
+#day-team .tools :is(label,select),#day-team .actions button,#day-team .formFields :is(input,select),#day-team footer :is(button,select){height:32px;min-height:32px;padding-block:0;border-radius:6px;font-size:13px}
+#day-team #panel{inset:0;margin:auto;height:fit-content;max-height:92dvh;width:min(520px,94vw);border-radius:16px}
+#day-team .formFields{gap:16px}
+#day-team #panel .formFields label:not(:has(textarea)){display:grid;grid-template-columns:88px minmax(0,1fr);align-items:center;text-align:right;gap:12px}
+#day-team #panel .formFields select{width:100%}
+#sizes{display:flex;gap:6px}#sizes [aria-pressed=true]{background:var(--brand);color:white}
+#day-team footer{gap:10px;flex-wrap:wrap;padding:8px}
+#day-team.single [data-shell=store]{display:none}
+@container(min-width:551px){#day-team.single .line.people{grid-template-columns:2fr 1fr 1fr 96px}}
+@media(max-width:600px){#day-team #panel .formFields label:not(:has(textarea)){grid-template-columns:1fr;text-align:left;gap:6px}#day-team .frame:has(.portalNav) main{padding:14px 12px}#day-team .frame:has(.portalNav){height:calc(100dvh - 158px)}}
+#day-team .pair button[aria-pressed=true]{border-color:var(--brand);color:var(--action)}
+#day-team .settingsPage .line.labels{background:white;border-radius:0;border-bottom:1px solid var(--line)}
+#day-team .settingsLinks{gap:16px;padding-bottom:0}
+#day-team .settingsLinks a{padding:0;border-radius:0;border-bottom:2px solid transparent}
+#day-team .settingsLinks a[aria-current]{color:var(--action);background:white;border-color:var(--brand)}
+#day-team.single .operations :is([data-go=freeze],[data-go=remove]){display:none}

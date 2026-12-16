@@ -54,9 +54,10 @@ export function Combobox({
         aria-invalid={aria['aria-invalid']}
         disabled={disabled}
         className={cn(
-          'flex items-center justify-between gap-2 px-3 text-left text-body focus:outline-none',
+          'flex items-center justify-between gap-2 px-3 text-left text-body focus:outline-none focus-visible:outline-none',
           controlShellVariants({ size: controlSize, invalid, disabled: Boolean(disabled) }),
-          'focus:border-brand focus:ring-2 focus:ring-brand/15',
+          'focus:border-brand focus:ring-3 focus:ring-brand/12',
+          invalid && 'focus:border-danger-solid focus:ring-danger-solid/12',
           !selected && 'text-content-subtle',
           className,
         )}

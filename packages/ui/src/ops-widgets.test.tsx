@@ -11,12 +11,21 @@ import { VersionDiffTable } from './version-diff-table.js';
 
 afterEach(cleanup);
 
-describe('Button ai variant 对比度修复', () => {
-  it('ai 变体移除 disabled:bg-none，禁用态与加载态保持渐变底与 opacity-50', () => {
+describe('Button V4 轻盈变体与通透禁用态', () => {
+  it('ai 变体禁用态保留雾蓝青渐变与柔和字色，不再回退死灰底', () => {
     const cls = buttonVariants({ variant: 'ai' });
     expect(cls).toContain('bg-ai-solid');
-    expect(cls).toContain('disabled:opacity-50');
+    expect(cls).toContain('disabled:bg-ai-disabled');
+    expect(cls).toContain('disabled:text-ai-disabled-fg');
     expect(cls).not.toContain('disabled:bg-none');
+
+    const primaryCls = buttonVariants({ variant: 'primary' });
+    expect(primaryCls).toContain('disabled:bg-brand-disabled-bg');
+    expect(primaryCls).toContain('disabled:text-brand-disabled-fg');
+
+    const dangerOutlineCls = buttonVariants({ variant: 'danger-outline' });
+    expect(dangerOutlineCls).toContain('disabled:bg-danger-disabled-bg');
+    expect(dangerOutlineCls).toContain('disabled:text-danger-disabled-fg');
 
     render(
       <Button variant="ai" loading>

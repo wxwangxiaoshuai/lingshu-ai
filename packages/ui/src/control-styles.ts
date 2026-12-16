@@ -1,11 +1,11 @@
 import { cva, type VariantProps } from 'class-variance-authority';
 
 /**
- * 输入类控件（TextInput / PhoneInput / Textarea / SelectInput / Combobox）的统一外壳。
- * 五态：默认 / 悬停 / 聚焦 / 错误 / 禁用；禁用态用浅灰底 + 禁用字色，不再靠整体透明度。
+ * 输入类控件（TextInput / PhoneInput / Textarea / SelectInput / Combobox）的统一外壳（V4 单层聚焦环定稿）。
+ * 五态：默认 / 悬停 / 单层聚焦（严禁外层 outline 双层套圈）/ 错误 / 透白禁用。
  */
 export const controlShellVariants = cva(
-  'w-full rounded-sm border bg-surface text-content transition-colors duration-fast',
+  'w-full rounded-sm border bg-surface text-content transition-[border-color,box-shadow,background-color] duration-fast focus:outline-none focus-visible:outline-none',
   {
     variants: {
       size: {
@@ -14,12 +14,12 @@ export const controlShellVariants = cva(
       },
       invalid: {
         false:
-          'border-control-outline hover:border-brand focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/15',
-        true: 'border-danger-solid hover:border-danger-solid focus-within:border-danger-solid focus-within:ring-2 focus-within:ring-danger-solid/15',
+          'border-control-outline hover:border-brand/60 focus-within:border-brand focus-within:ring-3 focus-within:ring-brand/12',
+        true: 'border-danger-solid hover:border-danger-solid focus-within:border-danger-solid focus-within:ring-3 focus-within:ring-danger-solid/12',
       },
       disabled: {
         false: '',
-        true: 'cursor-not-allowed border-outline bg-surface-subtle text-content-disabled hover:border-outline',
+        true: 'cursor-not-allowed border-neutral-disabled-border bg-neutral-disabled-bg text-content-disabled hover:border-neutral-disabled-border',
       },
     },
     defaultVariants: { size: 'lg', invalid: false, disabled: false },

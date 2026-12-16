@@ -4,50 +4,50 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from './utils/cn.js';
 
 /**
- * 按钮变体（v4）。所有 hover / active 都以 `enabled:` 限定，杜绝禁用态悬停变色。
- * 主色填充按钮（primary / ai / danger）禁用时保留主色并降不透明度，避免「发送」等 CTA 灰成次按钮；
- * 描边与幽灵类按钮禁用时退为浅灰底。
+ * 按钮变体（V4 轻盈定稿）。所有 hover / active 都以 `enabled:` 限定，杜绝禁用态悬停变色。
+ * 禁用态保留各变体低饱和通透色相（雾蓝 / 透白细边 / 雾粉细边 / 雾蓝青渐变），不再压成统一死灰块。
  */
 export const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-1.5 rounded-sm border border-transparent font-medium whitespace-nowrap transition-colors duration-fast focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:shadow-none',
+  'inline-flex items-center justify-center gap-1.5 rounded-sm border border-transparent font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow,filter] duration-fast focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:shadow-none [&_svg]:size-3.5 [&_svg]:shrink-0',
   {
     variants: {
       variant: {
         primary:
-          'bg-brand text-on-action shadow-brand enabled:hover:bg-brand-hover enabled:active:bg-brand-action disabled:opacity-50',
+          'bg-brand text-on-action shadow-brand enabled:hover:brightness-105 enabled:active:bg-brand-action disabled:bg-brand-disabled-bg disabled:text-brand-disabled-fg',
         secondary:
-          'border-control-outline bg-surface text-content shadow-xs enabled:hover:border-brand enabled:hover:text-brand enabled:active:bg-surface-selected disabled:border-outline disabled:bg-surface-hover disabled:text-content-disabled',
+          'border-outline bg-surface font-normal text-content shadow-xs enabled:hover:border-brand/45 enabled:hover:bg-workspace enabled:hover:text-brand-action enabled:active:border-brand/65 enabled:active:bg-surface-selected disabled:border-neutral-disabled-border disabled:bg-neutral-disabled-bg disabled:text-content-disabled',
         /** 列表行内常规操作：白底、品牌蓝描边与文字 */
         'brand-outline':
-          'border-brand bg-surface text-brand shadow-xs enabled:hover:bg-surface-selected enabled:active:bg-surface-selected-hover disabled:border-outline disabled:bg-surface-hover disabled:text-content-disabled',
+          'border-brand/70 bg-surface font-normal text-brand enabled:hover:border-brand enabled:hover:bg-surface-selected enabled:active:bg-surface-selected-hover disabled:border-neutral-disabled-border disabled:bg-neutral-disabled-bg disabled:text-content-disabled',
         subtle:
-          'border-outline/80 bg-surface/70 text-content enabled:hover:border-control-outline enabled:hover:bg-surface enabled:hover:shadow-xs enabled:active:bg-surface-hover disabled:border-outline disabled:bg-surface-hover disabled:text-content-disabled',
+          'border-outline/80 bg-surface/80 font-normal text-content enabled:hover:border-brand/40 enabled:hover:bg-surface enabled:hover:text-brand-action enabled:active:bg-surface-selected disabled:border-neutral-disabled-border disabled:bg-neutral-disabled-bg disabled:text-content-disabled',
         ghost:
-          'border-transparent bg-transparent text-content-muted enabled:hover:bg-surface/90 enabled:hover:text-content enabled:hover:shadow-xs enabled:active:bg-surface-hover disabled:text-content-disabled',
-        text: 'text-brand enabled:hover:bg-surface-selected enabled:active:bg-surface-selected-hover disabled:text-content-disabled',
+          'border-transparent bg-transparent font-normal text-content-muted enabled:hover:bg-surface-selected/70 enabled:hover:text-content enabled:active:bg-surface-selected disabled:text-content-disabled',
+        text: 'text-brand enabled:hover:bg-surface-selected/80 enabled:active:bg-surface-selected-hover disabled:text-content-disabled',
         'danger-outline':
-          'border-danger-border bg-danger-surface text-danger enabled:hover:bg-danger-subtle enabled:active:bg-danger-subtle disabled:border-outline disabled:bg-surface-hover disabled:text-content-disabled',
+          'border-danger-border bg-danger-surface font-normal text-danger enabled:hover:border-danger/45 enabled:hover:bg-danger-subtle/60 enabled:active:border-danger-solid enabled:active:bg-danger-solid enabled:active:text-on-action disabled:border-danger-disabled-border disabled:bg-danger-disabled-bg disabled:text-danger-disabled-fg',
         /** 列表行内危险操作：红字红图标，悬停才铺一层浅底，避免整行被实心红按钮压住 */
         'danger-ghost':
-          'border-transparent bg-transparent text-danger enabled:hover:bg-danger-subtle enabled:active:bg-danger-subtle disabled:text-content-disabled',
-        danger: 'bg-danger-solid text-on-action enabled:hover:bg-danger-solid-hover disabled:opacity-50',
+          'border-transparent bg-transparent font-normal text-danger enabled:hover:bg-danger-subtle/60 enabled:active:bg-danger-subtle disabled:text-danger-disabled-fg',
+        danger:
+          'bg-danger-solid text-on-action enabled:hover:bg-danger-solid-hover disabled:border-danger-disabled-border disabled:bg-danger-disabled-bg disabled:text-danger-disabled-fg',
         /** 正向次操作：白底、成功色描边与文字 */
         'success-outline':
-          'border-success bg-surface text-success shadow-xs enabled:hover:bg-success-subtle enabled:active:bg-success-subtle disabled:border-outline disabled:bg-surface-hover disabled:text-content-disabled',
-        /** BR-03：仅 AI 入口使用；底色用可承载白字的 ai-solid 渐变 */
-        ai: 'bg-ai-solid text-on-action shadow-brand enabled:hover:brightness-105 disabled:opacity-50',
-        link: 'rounded-none px-0 py-0 text-brand hover:underline disabled:text-content-disabled disabled:no-underline',
+          'border-success/60 bg-surface font-normal text-success enabled:hover:border-success enabled:hover:bg-success-subtle/70 enabled:active:bg-success-subtle disabled:border-neutral-disabled-border disabled:bg-neutral-disabled-bg disabled:text-content-disabled',
+        /** BR-03：仅 AI 入口使用；底色用可承载白字的 ai-solid 渐变，禁用保留雾蓝青渐变 */
+        ai: 'bg-ai-solid text-on-action shadow-brand enabled:hover:brightness-105 disabled:bg-ai-disabled disabled:text-ai-disabled-fg',
+        link: 'rounded-sm px-2 py-0 text-brand enabled:hover:bg-surface-selected/80 enabled:active:bg-surface-selected-hover disabled:text-content-disabled',
         /** 会话轨道「新对话」：蓝底白字，居中 */
         rail: 'workbench-rail-new',
       },
       size: {
         sm: 'h-control-sm px-3 text-label',
-        md: 'h-control-md px-4 text-body',
-        lg: 'h-control-lg px-5 text-body',
+        md: 'h-control-md px-3.5 text-body',
+        lg: 'h-control-lg px-4.5 text-body',
         icon: 'size-control-md p-0 text-body',
       },
     },
-    compoundVariants: [{ variant: 'link', className: 'h-auto px-0 py-0' }],
+    compoundVariants: [{ variant: 'link', className: 'h-auto px-1.5 py-0.5' }],
     defaultVariants: {
       variant: 'secondary',
       size: 'md',

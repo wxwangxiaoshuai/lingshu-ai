@@ -1,0 +1,18 @@
+@import url('../fonts/harmonyos-sans-sc.css');
+@import url('../theme.css');
+#day-team{font-family:"HarmonyOS Sans SC",sans-serif;--blue:var(--brand);--line:#e1e9f3;color:#172438}
+#day-team:not(.slim):has(.portalTop){--navW:184px}
+#day-team .portalTop{height:52px}
+#day-team .portalNav a[aria-current=page],#day-team button.link{color:var(--action)}
+#day-team .portalNav a[aria-current=page] svg{color:var(--signal)}
+#day-team .frame main{border-radius:16px}
+#day-team main h1{font-size:20px}
+#day-team :is(.tabs,.filters,nav) button[aria-pressed=true]{border-bottom-color:var(--signal);color:var(--action)}
+#day-team button.primary:not(:disabled){background:var(--brand);color:white;border-radius:6px}
+#day-team button.primary:hover:not(:disabled){background:var(--action)}
+#day-team :focus-visible{outline:2px solid var(--signal);outline-offset:2px}
+#day-team :is(input:not([type=radio],[type=checkbox]),select,textarea):is(:focus,:focus-visible){outline:none;border-color:var(--signal);box-shadow:0 0 0 3px #0085ff1c}
+#day-team .tools label:focus-within{outline:none;border-color:var(--signal);box-shadow:0 0 0 3px #0085ff1c}
+#day-team .tools input:is(:focus,:focus-visible),#day-team .composer textarea:is(:focus,:focus-visible),#day-team .queryLine input:is(:focus,:focus-visible){box-shadow:none}
+#baseline{border:0;border-radius:16px;max-width:min(92vw,440px);color:#172438;padding:24px;font:14px/1.7 "HarmonyOS Sans SC",sans-serif}
+#baseline::backdrop{background:#14274660}

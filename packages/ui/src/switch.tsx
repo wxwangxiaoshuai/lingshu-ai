@@ -23,7 +23,7 @@ export function Switch({ id, label, className, ...rest }: SwitchProps) {
       <SwitchPrimitive.Root
         id={switchId}
         {...rest}
-        className="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full bg-control-outline transition-colors duration-fast data-[state=checked]:bg-brand disabled:cursor-not-allowed disabled:bg-surface-hover"
+        className="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full bg-control-outline transition-[background-color,box-shadow] duration-fast focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-brand/15 data-[state=checked]:bg-brand disabled:cursor-not-allowed disabled:bg-neutral-disabled-border disabled:data-[state=checked]:bg-brand-disabled-bg"
       >
         <SwitchPrimitive.Thumb className="block size-4 translate-x-0.5 rounded-full bg-surface shadow-xs transition-transform duration-fast data-[state=checked]:translate-x-[18px]" />
       </SwitchPrimitive.Root>

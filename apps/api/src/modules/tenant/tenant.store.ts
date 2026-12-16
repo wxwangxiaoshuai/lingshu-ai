@@ -72,7 +72,7 @@ export function createPgTenantStore(db: LingShuDb): TenantStorePort {
   return {
     async listTenantsFiltered(filter) {
       return withPlatformAdminTransaction(db, async (tx) => {
-        const { items: rows, total } = await tenantRepository.listPagedFiltered(tx, filter);
+        const { items: rows, total } = await tenantRepository.listPagedFiltered(tx, { ...filter, searchDirectory: true });
         const ids = rows.map((r) => r.id as TenantId);
         const statsMap = await tenantRepository.listTenantStats(tx, ids);
 

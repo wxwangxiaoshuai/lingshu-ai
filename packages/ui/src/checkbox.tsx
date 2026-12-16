@@ -27,7 +27,7 @@ export function Checkbox({ id, label, className, onCheckedChange, ...rest }: Che
         id={boxId}
         {...rest}
         onCheckedChange={(next) => onCheckedChange?.(next === true)}
-        className="inline-flex size-4 shrink-0 items-center justify-center rounded-xs border border-control-outline bg-surface text-on-action transition-colors duration-fast enabled:hover:border-brand data-[state=checked]:border-brand data-[state=checked]:bg-brand data-[state=indeterminate]:border-brand data-[state=indeterminate]:bg-brand disabled:cursor-not-allowed disabled:border-outline disabled:bg-surface-hover disabled:data-[state=checked]:text-content-disabled aria-[invalid=true]:border-danger-solid"
+        className="inline-flex size-4 shrink-0 items-center justify-center rounded-xs border border-control-outline bg-surface text-on-action transition-[color,background-color,border-color,box-shadow] duration-fast focus-visible:outline-none focus-visible:border-brand focus-visible:ring-3 focus-visible:ring-brand/15 enabled:hover:border-brand data-[state=checked]:border-brand data-[state=checked]:bg-brand data-[state=indeterminate]:border-brand data-[state=indeterminate]:bg-brand disabled:cursor-not-allowed disabled:border-neutral-disabled-border disabled:bg-neutral-disabled-bg disabled:data-[state=checked]:border-transparent disabled:data-[state=checked]:bg-brand-disabled-bg disabled:data-[state=checked]:text-brand-disabled-fg aria-[invalid=true]:border-danger-solid"
       >
         <CheckboxPrimitive.Indicator>
           {rest.checked === 'indeterminate' ? (

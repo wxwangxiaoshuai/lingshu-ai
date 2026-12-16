@@ -52,7 +52,8 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
     renderAdminApp('/');
 
     const nav = screen.getByRole('navigation', { name: '管理端主导航' });
-    expect(nav.querySelectorAll('a')).toHaveLength(19);
+    expect(nav.querySelectorAll('a')).toHaveLength(18);
+    expect(nav.textContent).not.toContain('门店与用户');
     expect(screen.getByText('租户与客户')).toBeTruthy();
     expect(screen.getByText('AI 能力与运行')).toBeTruthy();
     expect(screen.getByText('运营与风控')).toBeTruthy();
@@ -331,9 +332,12 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
     });
 
     fireEvent.click(screen.getByRole('button', { name: '详情' }));
-    await waitFor(() => {
-      expect(screen.getByText(/清风茶社（总店）/)).toBeTruthy();
-    });
+    expect(await screen.findByText(/团队共 1 人/)).toBeTruthy();
+    expect(screen.getByText('0 / 200')).toBeTruthy();
+    fireEvent.mouseDown(screen.getByRole('tab', { name: '门店与成员' }));
+    expect(screen.getByText(/清风茶社（总店）/)).toBeTruthy();
+    expect(screen.getByText('吴老板')).toBeTruthy();
+    fireEvent.mouseDown(screen.getByRole('tab', { name: '概览' }));
 
     fireEvent.click(screen.getByRole('button', { name: '风控冻结' }));
     fireEvent.change(screen.getByLabelText('冻结原因（必填，2~200 字）'), {

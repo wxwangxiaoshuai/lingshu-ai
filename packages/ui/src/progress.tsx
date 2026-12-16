@@ -10,7 +10,7 @@ export interface ProgressProps {
 }
 
 const TONE_CLS = {
-  brand: 'bg-brand',
+  brand: 'bg-meter-brand',
   success: 'bg-hue-green',
   warning: 'bg-hue-orange',
   danger: 'bg-hue-red',
@@ -23,7 +23,7 @@ export function Progress({ value, tone = 'brand', className, ...rest }: Progress
     <ProgressPrimitive.Root
       value={clamped ?? null}
       aria-label={rest['aria-label']}
-      className={cn('relative h-1.5 w-full overflow-hidden rounded-full bg-surface-hover', className)}
+      className={cn('relative h-1.5 w-full overflow-hidden rounded-full bg-surface-subtle', className)}
     >
       <ProgressPrimitive.Indicator
         className={cn(
