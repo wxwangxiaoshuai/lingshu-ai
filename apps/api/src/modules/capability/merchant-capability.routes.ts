@@ -108,7 +108,7 @@ export function registerMerchantCapabilityRoutes(
   },
 ): void {
   const chatReadAuth = deps.guards.requireMerchantAuth({ permission: 'workspace.chat', allowFrozenReadonly: true });
-  const chatWriteAuth = deps.guards.requireMerchantAuth({ permission: 'workspace.chat' });
+  const chatWriteAuth = deps.guards.requireMerchantAuth({ permission: 'workspace.chat', isWriteAction: true });
 
   app.get('/connectors', { preHandler: [chatReadAuth] }, async (req, reply) => {
     const items = await deps.capability.connectorService.listVisibleConnectors(req.tenantContext!);

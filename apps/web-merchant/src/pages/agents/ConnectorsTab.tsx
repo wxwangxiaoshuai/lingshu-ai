@@ -15,6 +15,13 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import { merchantCapabilityApi } from '../../api/capability-api';
 import { ConnectorDetailModal } from './ConnectorDetailModal';
+import {
+  canUserConnectConnector,
+  canUserEditConnectorDefinition,
+  canUserManageConnectorCard,
+  isConnectorCredentialConfigured,
+  isConnectorReady,
+} from './connector-permissions';
 import { CustomConnectorWizardModal } from './CustomConnectorWizardModal';
 import { startOAuthPopupSession } from './oauth-popup';
 
@@ -36,22 +43,11 @@ const SCOPE_ORDER: Record<ConnectorDto['ownerScope'], number> = {
   USER: 2,
 };
 
-function isConnectorConnected(c: ConnectorDto): boolean {
-  return c.authScope === 'NONE' || c.credentialStatus === 'CONFIGURED';
-}
-
 function connectorHue(c: ConnectorDto): LibraryStampHue {
   if (c.status === 'SUSPENDED_BY_PLATFORM') return 'orange';
   if (c.ownerScope === 'USER' || c.authScope === 'USER_PERSONAL') return 'wathet';
   if (c.ownerScope === 'TENANT') return 'turquoise';
   return 'blue';
-}
-
-function canUserConnectConnector(c: ConnectorDto, canManageTeam: boolean): boolean {
-  if (c.status !== 'ACTIVE') return false;
-  if (c.authScope === 'PLATFORM_SHARED') return false;
-  if (c.authScope === 'TENANT_SHARED' && !canManageTeam) return false;
-  return true;
 }
 
 function connectorState(
@@ -62,7 +58,8 @@ function connectorState(
     return { label: CONNECTOR_STATUS_LABELS.SUSPENDED_BY_PLATFORM, tone: 'bad' };
   }
   if (c.status === 'DISABLED') return { label: CONNECTOR_STATUS_LABELS.DISABLED, tone: 'bad' };
-  if (isConnectorConnected(c)) return { label: '已连接', tone: 'good' };
+  if (!c.installedEnabled) return { label: '已停用', tone: 'neutral' };
+  if (isConnectorCredentialConfigured(c)) return { label: '已连接', tone: 'good' };
   if (c.authScope === 'PLATFORM_SHARED') return { label: '平台配置中', tone: 'neutral' };
   if (c.authScope === 'TENANT_SHARED' && !canManageTeam) {
     return { label: '待管理员连接', tone: 'neutral' };
@@ -114,7 +111,7 @@ export function ConnectorsTab({
   const sortedFiltered = useMemo(
     () =>
       searched.filter((c) => {
-        if (filter === 'connected') return isConnectorConnected(c);
+        if (filter === 'connected') return isConnectorReady(c);
         if (filter === 'personal') return c.ownerScope === 'USER' || c.authScope === 'USER_PERSONAL';
         return true;
       }),
@@ -159,7 +156,7 @@ export function ConnectorsTab({
         onFilter={setFilter}
         filters={[
           { value: 'all', label: '全部', count: searched.length },
-          { value: 'connected', label: '已连接', count: searched.filter(isConnectorConnected).length },
+          { value: 'connected', label: '已连接', count: searched.filter(isConnectorReady).length },
           { value: 'personal', label: '仅我可用', count: searched.filter(isPersonal).length },
         ]}
         keyword={keyword}
@@ -176,10 +173,48 @@ export function ConnectorsTab({
         }
       >
         {sortedFiltered.map((c) => {
-          const connected = isConnectorConnected(c);
+          const configured = isConnectorCredentialConfigured(c);
+          const ready = isConnectorReady(c);
           const canConnect = canUserConnectConnector(c, canManageTeam);
+          const canManageDef = canUserEditConnectorDefinition(c, canManageTeam);
+          const canManageCard = canUserManageConnectorCard(c, canManageTeam);
           const state = connectorState(c, canManageTeam);
-          const canOperate = connected || canConnect;
+          const openDetail = () => {
+            setSelectedConnector(c);
+            setDetailOpen(true);
+          };
+          const actions =
+            c.status === 'SUSPENDED_BY_PLATFORM'
+              ? []
+              : c.status === 'DISABLED'
+                ? canManageDef
+                  ? [{ key: 'manage', label: '管理', kind: 'manage' as const, onClick: openDetail }]
+                  : []
+                : !c.installedEnabled
+                  ? canManageCard
+                    ? [{ key: 'manage', label: '管理', kind: 'manage' as const, onClick: openDetail }]
+                    : []
+                  : configured
+                    ? [
+                        {
+                          key: 'manage',
+                          label: canManageCard ? '管理' : '查看',
+                          kind: 'manage' as const,
+                          onClick: openDetail,
+                        },
+                      ]
+                    : canConnect
+                      ? [
+                          {
+                            key: 'connect',
+                            label: '一键连接',
+                            kind: 'use' as const,
+                            onClick: () => void handleQuickConnect(c),
+                          },
+                        ]
+                      : canManageDef
+                        ? [{ key: 'manage', label: '管理', kind: 'manage' as const, onClick: openDetail }]
+                        : [];
           return (
             <LibraryEntry
               key={c.id}
@@ -191,31 +226,8 @@ export function ConnectorsTab({
               description={c.description || '连接外部业务系统，让数字员工自动读取或处理数据。'}
               memo={state.label}
               memoTone={state.tone}
-              memoNote={isPersonal(c) && connected ? '仅你本人可见' : undefined}
-              actions={
-                !canOperate
-                  ? []
-                  : connected
-                    ? [
-                        {
-                          key: 'manage',
-                          label: canManageTeam || c.ownerScope === 'USER' ? '管理' : '查看',
-                          kind: 'manage',
-                          onClick: () => {
-                            setSelectedConnector(c);
-                            setDetailOpen(true);
-                          },
-                        },
-                      ]
-                    : [
-                        {
-                          key: 'connect',
-                          label: '一键连接',
-                          kind: 'use',
-                          onClick: () => void handleQuickConnect(c),
-                        },
-                      ]
-              }
+              memoNote={isPersonal(c) && ready ? '仅你本人可见' : undefined}
+              actions={actions}
             />
           );
         })}

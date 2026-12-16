@@ -271,4 +271,51 @@ describe('capability-hub real PG + Redis integration (T4/T6)', () => {
     expect(updatedReq?.toolArgs).toEqual({});
     expect(RedisKeys.capabilityOAuthState(tenantId, state)).toContain(tenantId);
   });
+
+  it('merges toolOverrides incrementally across updates without clobbering sibling tools', async () => {
+    const conn = await connectorService.createConnector(ctxA, {
+      ownerScope: 'TENANT',
+      slug: 'tenant_merge_ov',
+      name: '多工具策略合并连接器',
+      transportType: 'HTTP_BRIDGE',
+      endpointConfig: {},
+      authScope: 'NONE',
+      authType: 'NONE',
+      httpTools: [
+        {
+          rawToolName: 'read_items',
+          displayName: '查询商品',
+          description: '只读查询',
+          inputJsonSchema: { type: 'object', properties: {} },
+          httpSpec: { method: 'GET', urlTemplate: `${mockBaseUrl}/orders` },
+        },
+        {
+          rawToolName: 'create_item',
+          displayName: '新建商品',
+          description: '写入商品',
+          inputJsonSchema: { type: 'object', properties: {} },
+          httpSpec: { method: 'POST', urlTemplate: `${mockBaseUrl}/orders` },
+        },
+      ],
+    });
+
+    // 第一次仅更新 tool A
+    await connectorService.updateInstallation(ctxA, conn.id, {
+      toolOverrides: {
+        read_items: { enabled: false, hitlLevel: 'L1_AUTO' },
+      },
+    });
+    // 第二次仅更新 tool B，不应冲掉 tool A 的覆写
+    await connectorService.updateInstallation(ctxA, conn.id, {
+      toolOverrides: {
+        create_item: { enabled: true, hitlLevel: 'L2_INLINE_CONFIRM' },
+      },
+    });
+
+    const detail = await connectorService.getConnectorDetail(ctxA, conn.id);
+    expect(detail.toolOverrides.read_items?.enabled).toBe(false);
+    expect(detail.toolOverrides.read_items?.hitlLevel).toBe('L1_AUTO');
+    expect(detail.toolOverrides.create_item?.enabled).toBe(true);
+    expect(detail.toolOverrides.create_item?.hitlLevel).toBe('L2_INLINE_CONFIRM');
+  });
 });

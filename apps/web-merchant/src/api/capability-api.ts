@@ -67,6 +67,7 @@ export const merchantCapabilityApi = {
     return merchantFetch('/api/v1/merchant/connectors', {
       method: 'POST',
       body: JSON.stringify(body),
+      skipAuthRedirect: true,
     });
   },
 
@@ -86,12 +87,14 @@ export const merchantCapabilityApi = {
     return merchantFetch(`/api/v1/merchant/connectors/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: JSON.stringify(body),
+      skipAuthRedirect: true,
     });
   },
 
   deleteConnector(id: ConnectorId): Promise<{ readonly deleted: true }> {
     return merchantFetch(`/api/v1/merchant/connectors/${encodeURIComponent(id)}`, {
       method: 'DELETE',
+      skipAuthRedirect: true,
     });
   },
 
@@ -103,6 +106,7 @@ export const merchantCapabilityApi = {
     return merchantFetch('/api/v1/merchant/connectors/parse-http', {
       method: 'POST',
       body: JSON.stringify(body),
+      skipAuthRedirect: true,
     });
   },
 
@@ -178,7 +182,9 @@ export const merchantCapabilityApi = {
     readonly code?: string;
     readonly error?: string;
   }): Promise<{ readonly status: 'AUTHORIZED' | 'DENIED'; readonly turnId?: string | null }> {
-    return merchantFetch(`/api/v1/merchant/connectors/oauth/callback${buildQuery(params)}`);
+    return merchantFetch(`/api/v1/merchant/connectors/oauth/callback${buildQuery(params)}`, {
+      skipAuthRedirect: true,
+    });
   },
 
   listAuthRequests(params?: {
@@ -200,7 +206,7 @@ export const merchantCapabilityApi = {
   ): Promise<{ readonly status: 'AUTHORIZED'; readonly turnId?: string | null }> {
     return merchantFetch(
       `/api/v1/merchant/connectors/auth-requests/${encodeURIComponent(authRequestId)}/complete-key`,
-      { method: 'POST' },
+      { method: 'POST', skipAuthRedirect: true },
     );
   },
 
@@ -209,7 +215,7 @@ export const merchantCapabilityApi = {
   ): Promise<{ readonly status: AuthSuspendStatus }> {
     return merchantFetch(
       `/api/v1/merchant/connectors/auth-requests/${encodeURIComponent(authRequestId)}/cancel`,
-      { method: 'POST' },
+      { method: 'POST', skipAuthRedirect: true },
     );
   },
 

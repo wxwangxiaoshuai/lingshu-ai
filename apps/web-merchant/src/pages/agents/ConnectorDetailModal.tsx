@@ -7,20 +7,26 @@ import {
 import {
   Accordion,
   AlertDialog,
+  AssetIcon,
   Button,
   ConnectorAccessHero,
   Divider,
-  FormField,
   InlineCallout,
   Modal,
-  PasswordInput,
+  Switch,
   Text,
   toast,
   type ConnectorStampHue,
 } from '@lingshu/ui';
-import { AssetIcon } from '@lingshu/ui';
 import { useEffect, useState } from 'react';
 import { merchantCapabilityApi } from '../../api/capability-api';
+import { ConnectorCredentialSection } from './ConnectorCredentialSection';
+import {
+  canUserEditConnectorCredential,
+  canUserEditConnectorDefinition,
+  canUserEditConnectorGovernance,
+  isConnectorCredentialConfigured,
+} from './connector-permissions';
 import { ConnectorToolsSection } from './ConnectorToolsSection';
 import { startOAuthPopupSession } from './oauth-popup';
 
@@ -34,7 +40,8 @@ function accessHue(detail: ConnectorDto): ConnectorStampHue {
 function accessState(detail: ConnectorDto): string {
   if (detail.status === 'SUSPENDED_BY_PLATFORM') return CONNECTOR_STATUS_LABELS.SUSPENDED_BY_PLATFORM;
   if (detail.status === 'DISABLED') return CONNECTOR_STATUS_LABELS.DISABLED;
-  if (detail.authScope === 'NONE' || detail.credentialStatus === 'CONFIGURED') return '已连接';
+  if (!detail.installedEnabled) return '已停用';
+  if (isConnectorCredentialConfigured(detail)) return '已连接';
   return '未连接';
 }
 
@@ -46,7 +53,7 @@ interface ConnectorDetailModalProps {
   readonly onUpdated: () => void;
 }
 
-/** 商家端连接器详情治理弹窗（Modal md，严格遵循 P1-1 审计权限门控与展开懒加载） */
+/** 商家端连接器详情治理弹窗（Modal md，严格遵循权限门控与审计懒加载） */
 export function ConnectorDetailModal({
   connector,
   open,
@@ -56,16 +63,21 @@ export function ConnectorDetailModal({
 }: ConnectorDetailModalProps) {
   const [detail, setDetail] = useState<ConnectorDto | null>(connector);
   const [secretInput, setSecretInput] = useState('');
+  const [basicUsername, setBasicUsername] = useState('');
   const [savingSecret, setSavingSecret] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [togglingStatus, setTogglingStatus] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [revokeConfirmOpen, setRevokeConfirmOpen] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [audits, setAudits] = useState<readonly ConnectorAuditDto[] | null>(null);
   const [loadingAudits, setLoadingAudits] = useState(false);
 
   useEffect(() => {
     setDetail(connector);
     setSecretInput('');
+    setBasicUsername('');
     setAudits(null);
   }, [connector, open]);
 
@@ -73,35 +85,93 @@ export function ConnectorDetailModal({
 
   const isPlatformOfficial = detail.ownerScope === 'PLATFORM';
   const isUserPrivate = detail.ownerScope === 'USER';
-  const canEditGovernance = isUserPrivate || canManageTeam;
-  // 官方连接器工具定义由平台维护，商家端不可触发同步，防止 403
-  const canSyncTools = !isPlatformOfficial && canEditGovernance;
+  const canEditDefinition = canUserEditConnectorDefinition(detail, canManageTeam);
+  const canEditGovernance = canUserEditConnectorGovernance(detail, canManageTeam);
+  const isMcpTransport =
+    detail.transportType === 'MCP_STREAMABLE_HTTP' || detail.transportType === 'MCP_SSE';
+  const hasCredential = isConnectorCredentialConfigured(detail);
+  // 仅自定义 MCP 且非平台暂停、凭证已就绪时展示「同步工具」，杜绝点击后触发 401/403
+  const canSyncTools =
+    canEditDefinition && isMcpTransport && detail.status !== 'SUSPENDED_BY_PLATFORM' && hasCredential;
   const canProbe =
-    detail.status === 'ACTIVE' &&
-    (detail.authScope === 'NONE' || detail.credentialStatus === 'CONFIGURED');
-  const canEditCredential =
-    detail.authScope === 'USER_PERSONAL' || (detail.authScope === 'TENANT_SHARED' && canManageTeam);
-  // 规则 P1-1：仅 USER 私有或具备 connector.manage 时渲染并懒加载审计，杜绝执行专员触发 403
-  const canViewAudits = isUserPrivate || canManageTeam;
+    detail.status !== 'SUSPENDED_BY_PLATFORM' &&
+    (detail.status === 'ACTIVE' || canEditDefinition) &&
+    hasCredential;
+  const canEditCredential = canUserEditConnectorCredential(detail, canManageTeam);
+  const canViewAudits = canEditGovernance;
+
+  const refreshDetail = async () => {
+    const latest = await merchantCapabilityApi.getConnectorDetail(detail.id);
+    setDetail(latest);
+    onUpdated();
+    return latest;
+  };
 
   const handleSaveCredential = async () => {
-    if (!secretInput.trim()) return;
+    const isBasic = detail.authType === 'BASIC';
+    if (isBasic ? !basicUsername.trim() || !secretInput.trim() : !secretInput.trim()) return;
     setSavingSecret(true);
     try {
-      const payload =
-        detail.authType === 'BEARER'
+      const payload = isBasic
+        ? { username: basicUsername.trim(), password: secretInput.trim() }
+        : detail.authType === 'BEARER'
           ? { bearerToken: secretInput.trim() }
           : { apiKey: secretInput.trim() };
       await merchantCapabilityApi.upsertCredential(detail.id, payload);
       setSecretInput('');
+      setBasicUsername('');
       toast.success('凭证已加密保存');
-      const latest = await merchantCapabilityApi.getConnectorDetail(detail.id);
-      setDetail(latest);
-      onUpdated();
+      await refreshDetail();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '保存凭证失败');
     } finally {
       setSavingSecret(false);
+    }
+  };
+
+  const handleToggleDefinitionStatus = async () => {
+    if (!canEditDefinition || detail.status === 'SUSPENDED_BY_PLATFORM' || togglingStatus) return;
+    const nextStatus = detail.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE';
+    setTogglingStatus(true);
+    try {
+      await merchantCapabilityApi.updateConnector(detail.id, { status: nextStatus });
+      await refreshDetail();
+      toast.success(nextStatus === 'ACTIVE' ? '连接器已启用' : '连接器已停用');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '更新连接器状态失败');
+    } finally {
+      setTogglingStatus(false);
+    }
+  };
+
+  const handleToggleInstalledEnabled = async (nextEnabled: boolean) => {
+    if (!canEditGovernance || togglingStatus) return;
+    setTogglingStatus(true);
+    try {
+      const updated = await merchantCapabilityApi.updateInstallation(detail.id, { enabled: nextEnabled });
+      setDetail(updated);
+      toast.success(nextEnabled ? '已在本企业启用该连接器' : '已在本企业停用该连接器');
+      onUpdated();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '更新连接器启停状态失败');
+    } finally {
+      setTogglingStatus(false);
+    }
+  };
+
+  const handleDeleteConnector = async () => {
+    if (!canEditDefinition || deleting) return;
+    setDeleting(true);
+    try {
+      await merchantCapabilityApi.deleteConnector(detail.id);
+      toast.success(`已删除连接器「${detail.name}」`);
+      setDeleteConfirmOpen(false);
+      onOpenChange(false);
+      onUpdated();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '删除连接器失败');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -116,9 +186,7 @@ export function ConnectorDetailModal({
       const res = await session.completion;
       if (res.status === 'AUTHORIZED') {
         toast.success(`已完成「${detail.name}」授权`);
-        const latest = await merchantCapabilityApi.getConnectorDetail(detail.id);
-        setDetail(latest);
-        onUpdated();
+        await refreshDetail();
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '发起 OAuth 授权失败');
@@ -130,9 +198,7 @@ export function ConnectorDetailModal({
       await merchantCapabilityApi.revokeCredential(detail.id);
       toast.success('已断开连接器凭证');
       setRevokeConfirmOpen(false);
-      const latest = await merchantCapabilityApi.getConnectorDetail(detail.id);
-      setDetail(latest);
-      onUpdated();
+      await refreshDetail();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '断开凭证失败');
     }
@@ -141,10 +207,10 @@ export function ConnectorDetailModal({
   const handleSyncTools = async () => {
     setSyncing(true);
     try {
-      const updated = await merchantCapabilityApi.syncTools(detail.id);
-      setDetail(updated);
-      toast.success(`已同步 ${updated.toolCount} 个工具`);
-      onUpdated();
+      await merchantCapabilityApi.syncTools(detail.id);
+      // 同步接口不回读 install/credential，此处回读完整详情避免弹窗内凭证态丢失
+      const latest = await refreshDetail();
+      toast.success(`已同步 ${latest.toolCount} 个工具`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '同步工具目录失败');
     } finally {
@@ -156,7 +222,6 @@ export function ConnectorDetailModal({
     setTesting(true);
     try {
       const res = await merchantCapabilityApi.probeConnector(detail.id);
-      // 瞬时操作结果与弹窗内其他治理动作一致，用 toast，避免 InlineCallout 长期占位
       toast.success(`连通正常 · 耗时 ${res.durationMs}ms`);
     } catch (err) {
       toast.error(`连通异常：${err instanceof Error ? err.message : '目标地址不可达'}`);
@@ -222,11 +287,49 @@ export function ConnectorDetailModal({
               由老板或店长统一管理，你可查看能力清单或管理个人账号授权。
             </InlineCallout>
           ) : (
-            <Text as="p" size="label" tone="muted">
-              {isUserPrivate
-                ? '个人账号授权仅你本人可用。'
-                : '团队共享授权，数字员工可在权限范围内调用。'}
-            </Text>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Text as="p" size="label" tone="muted">
+                {isUserPrivate
+                  ? '个人账号授权仅你本人可用。'
+                  : '团队共享授权，数字员工可在权限范围内调用。'}
+              </Text>
+              {isPlatformOfficial && detail.status === 'ACTIVE' ? (
+                <div className="flex items-center gap-2">
+                  <Text as="span" size="label" tone="muted">
+                    企业内启用
+                  </Text>
+                  <Switch
+                    checked={detail.installedEnabled}
+                    disabled={togglingStatus}
+                    aria-label={`在本企业启用${detail.name}`}
+                    onCheckedChange={(checked) => void handleToggleInstalledEnabled(checked)}
+                  />
+                </div>
+              ) : canEditDefinition ? (
+                <div className="flex items-center gap-2">
+                  {detail.status !== 'SUSPENDED_BY_PLATFORM' ? (
+                    <Button
+                      type="button"
+                      variant={detail.status === 'ACTIVE' ? 'secondary' : 'primary'}
+                      size="sm"
+                      loading={togglingStatus}
+                      onClick={() => void handleToggleDefinitionStatus()}
+                    >
+                      {detail.status === 'ACTIVE' ? '停用' : '启用'}
+                    </Button>
+                  ) : null}
+                  <Button
+                    type="button"
+                    variant="danger-outline"
+                    size="sm"
+                    disabled={deleting}
+                    onClick={() => setDeleteConfirmOpen(true)}
+                  >
+                    删除
+                  </Button>
+                </div>
+              ) : null}
+            </div>
           )}
 
           {detail.authScope === 'PLATFORM_SHARED' ? (
@@ -237,72 +340,18 @@ export function ConnectorDetailModal({
             </InlineCallout>
           ) : null}
 
-          {detail.authScope !== 'NONE' && detail.authScope !== 'PLATFORM_SHARED' ? (
-            <div className="space-y-3">
-              <Text as="h3" size="label" weight="semibold">
-                凭证与授权
-              </Text>
-              {detail.credentialMaskedHint ? (
-                <Text as="p" size="label" tone="muted">
-                  当前已配置：<Text as="span" mono>{detail.credentialMaskedHint}</Text>
-                </Text>
-              ) : null}
-              {detail.authType === 'OAUTH_2_1' ? (
-                canEditCredential ? (
-                  <div className="flex items-center gap-2">
-                    <Button
-                      type="button"
-                      variant="primary"
-                      size="sm"
-                      onClick={() => void handleOAuthConnect()}
-                    >
-                      {detail.credentialStatus === 'CONFIGURED' ? '重新授权' : '一键授权'}
-                    </Button>
-                    {detail.credentialStatus === 'CONFIGURED' ? (
-                      <Button type="button" variant="danger-outline" size="sm" onClick={() => setRevokeConfirmOpen(true)}>
-                        断开授权
-                      </Button>
-                    ) : null}
-                  </div>
-                ) : (
-                  <Text as="p" size="label" tone="muted">
-                    由老板或店长统一完成团队授权。
-                  </Text>
-                )
-              ) : canEditCredential ? (
-                <div className="space-y-2">
-                  <FormField id="detail-secret-input" label="更新接口密钥">
-                    {(control) => (
-                      <PasswordInput
-                        {...control}
-                        value={secretInput}
-                        onChange={(e) => setSecretInput(e.target.value)}
-                        placeholder="输入新的密钥（仅单向加密保存）"
-                        autoComplete="off"
-                      />
-                    )}
-                  </FormField>
-                  <div className="flex items-center gap-2">
-                    <Button
-                      type="button"
-                      variant="primary"
-                      size="sm"
-                      loading={savingSecret}
-                      disabled={!secretInput.trim()}
-                      onClick={() => void handleSaveCredential()}
-                    >
-                      保存凭证
-                    </Button>
-                    {detail.credentialStatus === 'CONFIGURED' ? (
-                      <Button type="button" variant="danger-outline" size="sm" onClick={() => setRevokeConfirmOpen(true)}>
-                        断开凭证
-                      </Button>
-                    ) : null}
-                  </div>
-                </div>
-              ) : null}
-            </div>
-          ) : null}
+          <ConnectorCredentialSection
+            detail={detail}
+            canEditCredential={canEditCredential}
+            basicUsername={basicUsername}
+            secretInput={secretInput}
+            savingSecret={savingSecret}
+            onBasicUsernameChange={setBasicUsername}
+            onSecretInputChange={setSecretInput}
+            onSaveCredential={() => void handleSaveCredential()}
+            onOAuthConnect={() => void handleOAuthConnect()}
+            onRequestRevoke={() => setRevokeConfirmOpen(true)}
+          />
 
           <Divider />
 
@@ -380,6 +429,16 @@ export function ConnectorDetailModal({
         confirmLabel="确认断开"
         tone="danger"
         onConfirm={() => void handleRevokeCredential()}
+      />
+
+      <AlertDialog
+        open={deleteConfirmOpen}
+        onOpenChange={setDeleteConfirmOpen}
+        title="确认删除连接器"
+        description={`删除「${detail.name}」后，数字员工将无法再调用该连接器，此操作不可恢复。`}
+        confirmLabel="确认删除"
+        tone="danger"
+        onConfirm={() => void handleDeleteConnector()}
       />
     </>
   );

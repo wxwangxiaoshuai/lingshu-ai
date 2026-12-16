@@ -12,12 +12,14 @@ import {
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { merchantAgentApi, type AgentSkillItemDto } from '../../api/agent-api';
+import { canUserConnectConnector, isConnectorReady } from './connector-permissions';
 import { TenantSkillModal } from './TenantSkillModal';
 
 interface SkillsLibraryTabProps {
   readonly skills: readonly AgentSkillItemDto[];
   readonly connectors: readonly ConnectorDto[];
   readonly canManageSkills: boolean;
+  readonly canManageConnectors?: boolean;
   readonly createTriggerCount: number;
   readonly layout: LibraryLayout;
   readonly onLayoutChange: (layout: LibraryLayout) => void;
@@ -39,19 +41,12 @@ function scopeHue(scope: AgentSkillItemDto['scope']): LibraryStampHue {
   return 'blue';
 }
 
-function isConnectorReady(c: ConnectorDto): boolean {
-  return (
-    c.status === 'ACTIVE' &&
-    c.installedEnabled &&
-    (c.authScope === 'NONE' || c.credentialStatus === 'CONFIGURED')
-  );
-}
-
 /** 商家端「技能库」Tab（FR-02：官方/行业/门店自建技能展示、缺连接器微标与角色权限隔离） */
 export function SkillsLibraryTab({
   skills,
   connectors,
   canManageSkills,
+  canManageConnectors = canManageSkills,
   createTriggerCount,
   layout,
   onLayoutChange,
@@ -155,6 +150,9 @@ export function SkillsLibraryTab({
           const found = connectorByRef.get(ref);
           return !found || !isConnectorReady(found);
         });
+        const firstConnectableMissing = reqRefs
+          .map((ref) => connectorByRef.get(ref))
+          .find((c): c is ConnectorDto => Boolean(c && canUserConnectConnector(c, canManageConnectors)));
         const isTenantSkill = skill.scope === 'TENANT';
         const memo = reqRefs.length === 0 ? '无需连接器' : `${named.join('、')} · ${missing ? '缺连接器' : '已连接'}`;
         return (
@@ -188,6 +186,16 @@ export function SkillsLibraryTab({
                     },
                   ]
                 : []),
+              ...(firstConnectableMissing
+                ? [
+                    {
+                      key: 'connect',
+                      label: '去连接',
+                      kind: 'manage' as const,
+                      onClick: () => onJumpConnector(firstConnectableMissing.id),
+                    },
+                  ]
+                : []),
               {
                 key: 'use',
                 label: '在对话中使用',
@@ -204,6 +212,7 @@ export function SkillsLibraryTab({
         onOpenChange={setSkillModalOpen}
         editingSkill={editingSkill}
         connectors={connectors}
+        canManageConnectors={canManageConnectors}
         onSaved={onRefresh}
         onJumpConnector={onJumpConnector}
       />

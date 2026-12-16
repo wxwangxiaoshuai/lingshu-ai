@@ -4,27 +4,22 @@ import { Plug } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { merchantCapabilityApi } from '../../api/capability-api';
+import { canUserConnectConnector, isConnectorReady } from '../agents/connector-permissions';
 import { startOAuthPopupSession } from '../agents/oauth-popup';
 
 export interface ConnectorQuickPickerProps {
   readonly connectors: readonly ConnectorDto[];
+  readonly canManageTeam?: boolean;
   readonly mode: 'AUTO' | 'CUSTOM';
   readonly selectedIds: readonly ConnectorId[];
   readonly onChangeSelection: (mode: 'AUTO' | 'CUSTOM', selectedIds: readonly ConnectorId[]) => void;
   readonly onRefreshConnectors: () => void;
 }
 
-function isConnectorReady(c: ConnectorDto): boolean {
-  return (
-    c.status === 'ACTIVE' &&
-    c.installedEnabled &&
-    (c.authScope === 'NONE' || c.credentialStatus === 'CONFIGURED')
-  );
-}
-
 /** 工作台输入框左下角连接器快选 Popover（FR-06：默认自动发现，按需开关，零弹窗打断） */
 export function ConnectorQuickPicker({
   connectors,
+  canManageTeam = false,
   mode,
   selectedIds,
   onChangeSelection,
@@ -35,8 +30,14 @@ export function ConnectorQuickPicker({
 
   const list = Array.isArray(connectors) ? connectors : [];
   const readyConnectors = list.filter(isConnectorReady);
+  // 仅推荐当前用户确实有权连接且未被租户停用的官方连接器，杜绝无权角色看到「去连接」后触发 403
   const recommendedUnconnected = list
-    .filter((c) => c.ownerScope === 'PLATFORM' && c.status === 'ACTIVE' && !isConnectorReady(c))
+    .filter(
+      (c) =>
+        c.ownerScope === 'PLATFORM' &&
+        c.installedEnabled &&
+        canUserConnectConnector(c, canManageTeam),
+    )
     .slice(0, 3);
 
   const activeSet =
@@ -60,6 +61,7 @@ export function ConnectorQuickPicker({
   };
 
   const handleQuickConnect = async (c: ConnectorDto) => {
+    if (!canUserConnectConnector(c, canManageTeam)) return;
     if (c.authType === 'OAUTH_2_1') {
       try {
         const session = await startOAuthPopupSession({

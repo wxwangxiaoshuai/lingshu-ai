@@ -343,6 +343,7 @@ export const merchantAgentApi = {
     return merchantFetch('/api/v1/merchant/agent/skills', {
       method: 'POST',
       body: JSON.stringify(body),
+      skipAuthRedirect: true,
     });
   },
 
@@ -361,12 +362,14 @@ export const merchantAgentApi = {
     return merchantFetch(`/api/v1/merchant/agent/skills/${encodeURIComponent(skillId)}`, {
       method: 'PATCH',
       body: JSON.stringify(body),
+      skipAuthRedirect: true,
     });
   },
 
   deleteSkill(skillId: string): Promise<{ readonly deleted: true }> {
     return merchantFetch(`/api/v1/merchant/agent/skills/${encodeURIComponent(skillId)}`, {
       method: 'DELETE',
+      skipAuthRedirect: true,
     });
   },
 

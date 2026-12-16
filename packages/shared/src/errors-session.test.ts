@@ -35,5 +35,6 @@ describe('门户 401 / 403 去向', () => {
     expect(shouldOpenForbiddenPage(403, 'CONNECTOR_TRANSPORT_FORBIDDEN')).toBe(false);
     expect(shouldOpenForbiddenPage(403, 'CONNECTOR_L3_OVERRIDE_FORBIDDEN')).toBe(false);
     expect(shouldOpenForbiddenPage(403, 'CONNECTOR_PLATFORM_CREDENTIAL_FORBIDDEN')).toBe(false);
+    expect(shouldOpenForbiddenPage(403, 'AGENT_SKILL_LOCKED')).toBe(false);
   });
 });

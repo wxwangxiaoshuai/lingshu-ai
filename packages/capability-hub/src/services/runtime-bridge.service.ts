@@ -94,7 +94,7 @@ function buildConnectorAuthCard(input: {
   readonly connectorName: string;
   readonly connectorIcon?: string | null;
   readonly authMode: ConnectorAuthMode;
-  readonly authScope?: 'TENANT_SHARED' | 'USER_PERSONAL';
+  readonly authScope?: 'PLATFORM_SHARED' | 'TENANT_SHARED' | 'USER_PERSONAL';
   readonly canConfigureInPlace: boolean;
   readonly requestedScopes: readonly string[];
   readonly expiresAt: Date;
@@ -452,9 +452,9 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
         const defaultScopes = Array.isArray(row.authConfig?.defaultScopes)
           ? (row.authConfig.defaultScopes as string[])
           : [];
-        // PLATFORM_SHARED 凭证仅允许管理端配置，商家端不可渲染原位配置入口（防止 403 死胡同）
+        // 统一按凭证归属与角色权限判定当前用户能否原位完成授权/配置（含 OAuth 与 API Key）；BASIC 需双字段，引导前往连接器页配置
         const canConfigureInPlace =
-          authMode === 'API_KEY_REQUIRED' &&
+          row.authType !== 'BASIC' &&
           (row.authScope === 'USER_PERSONAL' ||
             (row.authScope === 'TENANT_SHARED' && hasPermission(input.ctx.role, 'connector.manage')));
         const summary = `需要完成「${row.name}」授权后继续执行 ${input.rawToolName}`;
@@ -494,7 +494,9 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
             connectorIcon: row.icon,
             authMode,
             authScope:
-              row.authScope === 'TENANT_SHARED' || row.authScope === 'USER_PERSONAL'
+              row.authScope === 'PLATFORM_SHARED' ||
+              row.authScope === 'TENANT_SHARED' ||
+              row.authScope === 'USER_PERSONAL'
                 ? row.authScope
                 : undefined,
             canConfigureInPlace,
@@ -533,8 +535,9 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
               ? 'STEP_UP_SCOPE'
               : 'OAUTH_2_1'
             : 'API_KEY_REQUIRED';
+        // 统一按凭证归属与角色权限判定当前用户能否原位重新授权/更新密钥（BASIC 需双字段，引导至连接器页配置）
         const canConfigureInPlace =
-          authMode === 'API_KEY_REQUIRED' &&
+          row?.authType !== 'BASIC' &&
           (row?.authScope === 'USER_PERSONAL' ||
             (row?.authScope === 'TENANT_SHARED' && hasPermission(input.ctx.role, 'connector.manage')));
         const summary = input.isStepUp
@@ -576,7 +579,9 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
             connectorIcon: row?.icon,
             authMode,
             authScope:
-              row?.authScope === 'TENANT_SHARED' || row?.authScope === 'USER_PERSONAL'
+              row?.authScope === 'PLATFORM_SHARED' ||
+              row?.authScope === 'TENANT_SHARED' ||
+              row?.authScope === 'USER_PERSONAL'
                 ? row.authScope
                 : undefined,
             canConfigureInPlace,

@@ -440,11 +440,12 @@ const PORTAL_FORBIDDEN_KEEP_CODES = new Set<string>([
   'KYB_PAYMENT_REQUIRED',
   'LAST_ACTIVE_STORE_PROTECTED',
   'STORE_HAS_MEMBERS',
-  // 连接器业务拒绝（SSRF/平台托管凭证/L3 覆写等）应留在抽屉内提示，不能整页跳 /forbidden
+  // 连接器与技能业务拒绝（SSRF/平台托管凭证/L3 覆写/平台锁定技能等）应留在弹窗内提示，不能整页跳 /forbidden
   'CONNECTOR_SSRF_BLOCKED',
   'CONNECTOR_TRANSPORT_FORBIDDEN',
   'CONNECTOR_L3_OVERRIDE_FORBIDDEN',
   'CONNECTOR_PLATFORM_CREDENTIAL_FORBIDDEN',
+  'AGENT_SKILL_LOCKED',
 ]);
 
 /**

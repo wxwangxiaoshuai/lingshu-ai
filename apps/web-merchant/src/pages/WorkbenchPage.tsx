@@ -3,7 +3,7 @@ import {
   AGENT_VISIBILITY_LABELS,
   type SessionId,
 } from '@lingshu/shared';
-import { hasAnyPermission } from '@lingshu/shared/permissions';
+import { hasAnyPermission, hasPermission } from '@lingshu/shared/permissions';
 import {
   AgentConversationCanvas,
   AsyncInboxCapsule,
@@ -269,6 +269,7 @@ export function WorkbenchPage() {
       connectorLeadingSlot={
         <ConnectorQuickPicker
           connectors={ctrl.availableConnectors}
+          canManageTeam={Boolean(user && hasPermission(user.role, 'connector.manage'))}
           mode={ctrl.draft.connectorMode}
           selectedIds={ctrl.draft.selectedConnectorIds}
           onChangeSelection={(connectorMode, selectedConnectorIds) =>

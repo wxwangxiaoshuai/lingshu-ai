@@ -15,18 +15,16 @@ import {
 } from '@lingshu/ui';
 import { useEffect, useState } from 'react';
 import { merchantAgentApi, type AgentSkillItemDto } from '../../api/agent-api';
+import { canUserConnectConnector, isConnectorReady } from './connector-permissions';
 
 interface TenantSkillModalProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly editingSkill: AgentSkillItemDto | null;
   readonly connectors: readonly ConnectorDto[];
+  readonly canManageConnectors?: boolean;
   readonly onSaved: () => void;
   readonly onJumpConnector?: (connectorId: string) => void;
-}
-
-function isConnected(c: ConnectorDto): boolean {
-  return c.authScope === 'NONE' || c.credentialStatus === 'CONFIGURED';
 }
 
 /** 租户自建 Skill 2.0 极简 4 项表单弹窗（Modal lg，不暴露底层 skillCode） */
@@ -35,6 +33,7 @@ export function TenantSkillModal({
   onOpenChange,
   editingSkill,
   connectors,
+  canManageConnectors = false,
   onSaved,
   onJumpConnector,
 }: TenantSkillModalProps) {
@@ -177,7 +176,16 @@ export function TenantSkillModal({
               <div className="space-y-2">
                 {connectors.map((c) => {
                   const checked = selectedSlugs.includes(c.slug) || selectedSlugs.includes(c.id);
-                  const ready = isConnected(c);
+                  const ready = isConnectorReady(c);
+                  const canConnect = canUserConnectConnector(c, canManageConnectors);
+                  const statusLabel =
+                    c.status === 'SUSPENDED_BY_PLATFORM'
+                      ? '平台维护中'
+                      : c.status === 'DISABLED' || !c.installedEnabled
+                        ? '已停用'
+                        : c.authScope === 'PLATFORM_SHARED'
+                          ? '平台配置中'
+                          : '未连接';
                   return (
                     <div key={c.id} className="flex items-center justify-between gap-2">
                       <Checkbox
@@ -190,8 +198,8 @@ export function TenantSkillModal({
                           <StatusBadge tone="green">已连接</StatusBadge>
                         ) : (
                           <>
-                            <StatusBadge tone="orange">未连接</StatusBadge>
-                            {onJumpConnector ? (
+                            <StatusBadge tone="orange">{statusLabel}</StatusBadge>
+                            {canConnect && onJumpConnector ? (
                               <Button
                                 type="button"
                                 variant="text"

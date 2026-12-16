@@ -1,6 +1,6 @@
 import type { SurfaceId } from '@lingshu/shared';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { A2UISurfaceRenderer } from './a2ui-renderer.js';
 import { ConnectorAuthCard, resolveEffectiveAuthStatus, type ConnectorAuthCardProps } from './connector-auth-card.js';
 import { LiquidActionProvider, type LiquidActionHostAdapter } from './liquid-action-button.js';
@@ -31,6 +31,9 @@ function renderCard(props: Partial<ConnectorAuthCardProps>, adapter: LiquidActio
 }
 
 describe('ConnectorAuthCard (T2)', () => {
+  afterEach(() => {
+    cleanup();
+  });
   it('resolveEffectiveAuthStatus prioritizes terminal states and 24h expiry', () => {
     const now = Date.parse('2026-12-11T12:00:00.000Z');
     expect(resolveEffectiveAuthStatus('AUTHORIZED', PAST, 'IDLE', now)).toBe('AUTHORIZED');
@@ -113,6 +116,27 @@ describe('ConnectorAuthCard (T2)', () => {
     ).toBeTruthy();
     expect(screen.queryByPlaceholderText('请输入接口密钥（API Key）')).toBeNull();
     expect(screen.getByRole('button', { name: '复制提醒' })).toBeTruthy();
+  });
+
+  it('hides OAuth authorize button for operator on TENANT_SHARED and for everyone on PLATFORM_SHARED', () => {
+    const { unmount } = renderCard({
+      authMode: 'OAUTH_2_1',
+      authScope: 'TENANT_SHARED',
+      canConfigureInPlace: false,
+    });
+    expect(screen.queryByRole('button', { name: '一键授权' })).toBeNull();
+    expect(screen.getByRole('button', { name: '复制提醒' })).toBeTruthy();
+    expect(screen.getByText(/需要由老板或店长统一完成授权/)).toBeTruthy();
+    unmount();
+
+    renderCard({
+      authMode: 'OAUTH_2_1',
+      authScope: 'PLATFORM_SHARED',
+      canConfigureInPlace: false,
+    });
+    expect(screen.queryByRole('button', { name: '一键授权' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '复制提醒' })).toBeNull();
+    expect(screen.getByText(/由平台统一托管凭证/)).toBeTruthy();
   });
 
   it('handles 402 creditInsufficient upfront and as fallback on action 402 error', async () => {

@@ -309,7 +309,13 @@ export const capabilityConnectorRepository = {
         updatedAt: now,
       };
       if (input.enabled !== undefined) setValues.enabled = input.enabled;
-      if (input.toolOverrides !== undefined) setValues.toolOverrides = input.toolOverrides;
+      // 按工具维度增量合并，避免单工具开关/审批修改冲掉同连接器下其他工具的既有覆写
+      if (input.toolOverrides !== undefined) {
+        setValues.toolOverrides = {
+          ...(existing.toolOverrides ?? {}),
+          ...input.toolOverrides,
+        };
+      }
       const rows = await scope
         .update(connectorInstallations, setValues, eq(connectorInstallations.id, existing.id))
         .returning();

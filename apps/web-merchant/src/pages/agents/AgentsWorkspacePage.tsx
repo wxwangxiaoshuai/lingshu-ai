@@ -132,6 +132,7 @@ export function AgentsWorkspacePage() {
             skills={skills}
             connectors={connectors}
             canManageSkills={canManageSkills}
+            canManageConnectors={canManageConnectors}
             createTriggerCount={skillCreateTrigger}
             onRefresh={() => void loadAll()}
             onJumpConnector={handleJumpConnector}
