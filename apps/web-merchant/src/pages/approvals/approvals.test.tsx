@@ -189,14 +189,14 @@ describe('ApprovalsPage 角色分流与可读名称投影', () => {
 
     fireEvent.mouseDown(screen.getByRole('tab', { name: '自动授权规则' }), { button: 0 });
     const retry = await screen.findByRole('button', { name: '重新加载' });
-    expect(screen.getByRole('status').textContent).toBe('网络中断');
+    expect(screen.getByRole('heading', { name: '网络中断' })).toBeTruthy();
     fireEvent.click(retry);
 
     await waitFor(() => {
       expect(trust).toHaveBeenCalledTimes(2);
     });
     await waitFor(() => {
-      expect(screen.getByRole('status').textContent).toBe('暂无自动授权记录');
+      expect(screen.getByRole('heading', { name: '暂无自动授权记录' })).toBeTruthy();
     });
     expect(screen.queryByRole('button', { name: '重新加载' })).toBeNull();
   });

@@ -37,6 +37,64 @@
   color: var(--color-content-muted);
 }
 
+.ops-note-good {
+  color: var(--color-hue-turquoise-fg);
+}
+
+.ops-note-urgent {
+  color: var(--color-warning);
+}
+
+.ops-section {
+  display: block;
+  margin: 20px 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--color-content);
+}
+
+.ops-notice {
+  margin-top: 16px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-selected);
+  color: var(--color-content);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.ops-notice-urgent {
+  background: var(--color-warning-subtle);
+}
+
+.ops-diff {
+  display: grid;
+  gap: 8px;
+}
+
+.ops-diff-before,
+.ops-diff-after {
+  display: block;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.ops-diff-before {
+  background: var(--color-warning-subtle);
+  color: var(--color-warning);
+  text-decoration: line-through;
+}
+
+.ops-diff-after {
+  background: var(--color-success-subtle);
+  color: var(--color-hue-turquoise-fg);
+  text-decoration: none;
+}
+
 .ops-sheet {
   min-width: 0;
 }
@@ -47,7 +105,7 @@
   align-items: center;
   gap: 12px;
   border-bottom: 1px solid var(--color-hairline);
-  padding: 16px 4px;
+  padding: 9px 4px;
   font-size: 13px;
   color: var(--color-content);
 }
@@ -76,6 +134,7 @@
   display: block;
   font-weight: 600;
   font-size: 14px;
+  line-height: 1.45;
   overflow-wrap: anywhere;
 }
 
@@ -84,6 +143,7 @@
   margin-top: 4px;
   color: var(--color-content-muted);
   font-size: 12px;
+  line-height: 18px;
 }
 
 .ops-person {
@@ -106,27 +166,66 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* 审批状态：6px 色点 + 文字。规则列表的「当前模式」只着色，不加点。 */
+.ops-queue:not(.ops-rules) .ops-entry:not(.ops-head) > :nth-child(4) {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 6px;
+  height: 23px;
+  white-space: nowrap;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ops-queue:not(.ops-rules) .ops-entry:not(.ops-head) > :nth-child(4)::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--ops-dot, var(--color-content-disabled));
+}
+
+.ops-queue:not(.ops-rules) .ops-action button {
+  height: 32px;
+  min-height: 32px;
+  border-radius: var(--radius-sm);
+  padding: 0 5px;
+  font-size: 13px;
+}
+
+.ops-queue:not(.ops-rules) .ops-action button:not(:disabled):hover {
+  background: var(--color-surface-selected);
+}
+
 .ops-tone-urgent {
   color: var(--color-warning);
+  --ops-dot: var(--color-hue-orange);
 }
 
 .ops-tone-good {
   color: var(--color-hue-turquoise-fg);
+  --ops-dot: var(--color-hue-turquoise);
 }
 
 .ops-tone-muted {
   color: var(--color-content-muted);
+  --ops-dot: var(--color-content-disabled);
 }
 
+/* 对齐审批原型 .blank：单行居中说明，不插图标、不保留表头 */
 .ops-blank {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  padding: 70px 16px;
+  display: block;
+  padding: 70px 0;
   text-align: center;
-  color: var(--color-content-muted);
+  color: var(--color-content-subtle);
   font-size: 14px;
+  line-height: 1.55;
+}
+
+.ops-blank > :not(:first-child) {
+  margin-top: 12px;
 }
 
 .ops-detail-caption {
@@ -139,7 +238,9 @@
   margin: 8px 0 15px;
   font-size: 19px;
   font-weight: 600;
+  line-height: 1.4;
   letter-spacing: -0.2px;
+  text-wrap: pretty;
   overflow-wrap: anywhere;
   color: var(--color-content);
 }
@@ -396,8 +497,8 @@
   .ops-queue:not(.ops-rules) .ops-entry {
     grid-template-columns: 1.6fr 1.23fr 72px 78px 64px;
     gap: 6px;
-    padding: 13px 0;
-    font-size: 12px;
+    padding: 9px 0;
+    font-size: 13px;
   }
 
   .ops-queue:not(.ops-rules) .ops-entry > :first-child,
@@ -425,9 +526,6 @@
     grid-row: auto;
   }
 
-  .ops-strong {
-    font-size: 13px;
-  }
 }
 
 @container opsqueue (max-width: 480px) {

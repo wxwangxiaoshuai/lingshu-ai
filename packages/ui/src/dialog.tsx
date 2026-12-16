@@ -121,7 +121,7 @@ function DialogPanel({
                   : `px-6 py-4 ${hideChrome ? 'border-0 pb-0' : 'border-b border-hairline'}`
             }`}
           >
-            <div className={`min-w-0 space-y-1 ${isCheckout ? 'sr-only' : ''}`}>
+            <div className={`min-w-0 flex-1 space-y-1 ${isCheckout ? 'sr-only' : ''}`}>
               <Dialog.Title
                 className={`${isGateway ? 'text-section font-semibold leading-snug text-content' : 'text-section font-semibold text-content'} ${hideChrome ? 'sr-only' : ''}`}
               >

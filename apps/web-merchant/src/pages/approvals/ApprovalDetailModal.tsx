@@ -3,7 +3,7 @@ import {AgentMechaAvatar, Button, Modal, HitlApprovalCard, HitlDiffView, LiquidA
 import {useNavigate} from 'react-router';
 import {merchantAgentApi} from '../../api/agent-api';
 
-const DRAWER_COPY: Partial<HitlActionCopy> = {
+const DETAIL_COPY: Partial<HitlActionCopy> = {
   edit: '微调',
   reject: '驳回',
   approve: '确认通过',
@@ -40,7 +40,21 @@ export interface ApprovalDetailModalProps {
   readonly onDecided: (approvalId: string) => Promise<void>;
 }
 
-/** 审批详情弹窗：原文、改稿、复检与驳回收在同一操作行，权限与状态机保持不变 */
+function settledNote(approval: HitlApprovalViewDto) {
+  const name = approval.decidedByName;
+  const reason = approval.decisionReason ? ` · ${approval.decisionReason}` : '';
+  if (approval.status === 'REJECTED') {
+    return <div className="ops-notice">{`${name ? `${name}已驳回` : '已驳回'}${reason}`}</div>;
+  }
+  if (approval.status === 'APPROVED' || approval.status === 'APPROVED_WITH_EDITS') {
+    return <p className="ops-note">{`${name ? `${name}已通过` : '已通过'}${reason}`}</p>;
+  }
+  if (approval.status === 'EXPIRED') return <div className="ops-notice">本次审批已过期，未执行。</div>;
+  if (approval.status === 'CANCELLED') return <div className="ops-notice">本次审批已取消。</div>;
+  return null;
+}
+
+/** 审批详情：760px 居中弹窗，原文、改稿、复检与驳回收在同一操作行 */
 export function ApprovalDetailModal({
   approval,
   onClose,
@@ -78,12 +92,12 @@ export function ApprovalDetailModal({
         if (!open) onClose();
       }}
       title="审批详情"
-      size="md"
+      size="lg"
       headerActions={
         approval ? (
           <>
-            <Button type="button" variant="secondary" size="sm" disabled={!hasPrev} onClick={onPrev}>上一条</Button>
-            <Button type="button" variant="secondary" size="sm" disabled={!hasNext} onClick={onNext}>下一条</Button>
+            <Button type="button" variant="secondary" size="md" disabled={!hasPrev} onClick={onPrev}>上一条</Button>
+            <Button type="button" variant="secondary" size="md" disabled={!hasNext} onClick={onNext}>下一条</Button>
           </>
         ) : null
       }
@@ -109,7 +123,7 @@ export function ApprovalDetailModal({
               <HitlApprovalCard
                 key={approval.id}
                 plain
-                actionCopy={DRAWER_COPY}
+                actionCopy={DETAIL_COPY}
                 approvalId={approval.id}
                 level={approval.level}
                 title={approval.title}
@@ -121,15 +135,15 @@ export function ApprovalDetailModal({
               />
             </LiquidActionProvider>
           ) : (
-            <div className="flex flex-col gap-3">
+            <div>
               <p className="ops-copy">{approval.summary}</p>
-              {approval.decidedByName ? (
-                <p className="ops-note">
-                  {approval.decidedByName}
-                  {approval.decisionReason ? ` · ${approval.decisionReason}` : ''}
-                </p>
+              {approval.editDiff && approval.editDiff.changes.length > 0 ? (
+                <>
+                  <h3 className="ops-section">改稿对照</h3>
+                  <HitlDiffView plain diff={approval.editDiff} />
+                </>
               ) : null}
-              <HitlDiffView diff={approval.editDiff} />
+              {settledNote(approval)}
             </div>
           )}
           {approval.workbenchSessionId ? (

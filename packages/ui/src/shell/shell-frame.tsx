@@ -42,11 +42,16 @@ export function ShellFrame(props: ShellFrameProps) {
           <div
             className={
               isMerchant
-                ? 'mr-1.5 mb-1.5 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-canvas border bg-canvas-stage min-[601px]:mr-3 min-[601px]:mb-2'
-                : 'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden'
+                ? 'relative mr-1.5 mb-1.5 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-canvas border bg-canvas-stage min-[601px]:mr-3 min-[601px]:mb-2'
+                : 'relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden'
             }
           >
-            {props.topBanner ? <div className="shrink-0">{props.topBanner}</div> : null}
+            {/* 横幅浮在画布最上层，不进入文档流，避免把页面内容整体下推 */}
+            {props.topBanner ? (
+              <div className="pointer-events-none absolute inset-x-0 top-0 z-30 [&_[role=alert]]:pointer-events-auto [&_[role=status]]:pointer-events-auto">
+                {props.topBanner}
+              </div>
+            ) : null}
             {main}
           </div>
         </div>

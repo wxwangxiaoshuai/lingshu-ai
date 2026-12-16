@@ -10,7 +10,8 @@ describe('ApprovalQueue', () => {
     const { rerender } = render(
       <ApprovalQueue label="审批记录列表" headers={['审批事项', '操作']} blank="当前没有待审批事项" />,
     );
-    expect(screen.getByRole('status').textContent).toBe('当前没有待审批事项');
+    expect(screen.getByRole('heading', { name: '当前没有待审批事项' })).toBeTruthy();
+    expect(document.querySelector('.feedback-art-stage')).toBeTruthy();
     expect(screen.queryByRole('columnheader')).toBeNull();
 
     const onOpen = vi.fn();
@@ -51,7 +52,7 @@ describe('ApprovalQueue', () => {
         blankAction={<button type="button" onClick={onRetry}>重新加载</button>}
       />,
     );
-    expect(screen.getByRole('status').textContent).toBe('自动授权规则加载失败，请重新加载。');
+    expect(screen.getByRole('heading', { name: '自动授权规则加载失败，请重新加载。' })).toBeTruthy();
     expect(screen.queryByRole('columnheader')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '重新加载' }));
     expect(onRetry).toHaveBeenCalledTimes(1);

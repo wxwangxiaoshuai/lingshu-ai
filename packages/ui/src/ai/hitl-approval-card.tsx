@@ -20,16 +20,32 @@ import { Textarea } from '../textarea.js';
 import { cn } from '../utils/cn.js';
 import { LiquidSurfaceFrame, useLiquidActionDispatch } from './liquid-action-button.js';
 
-/** 结构化字段级 Diff 展示组件（旧值删除线 → 新值高亮，零裸 JSON，供工作台弹窗与审批中心抽屉复用） */
+/** 结构化字段级 Diff：工作台用分块对照，审批详情用删除线 / 新值两行 */
 export function HitlDiffView({
   diff,
   className,
+  plain = false,
 }: {
   readonly diff?: HitlEditDiff | null;
   readonly className?: string;
+  readonly plain?: boolean;
 }) {
   if (!diff || diff.changes.length === 0) {
+    if (plain) return null;
     return <p className="text-label text-content-muted">本次审批按原方案执行，无字段修改记录。</p>;
+  }
+  if (plain) {
+    return (
+      <div className={cn('ops-diff', className)}>
+        {diff.changes.map((item, idx) => (
+          <div key={`${item.field}_${idx}`}>
+            {diff.changes.length > 1 ? <div className="ops-meta">{item.field}</div> : null}
+            <div className="ops-diff-before">{String(item.before ?? '（空）')}</div>
+            <div className="ops-diff-after">{String(item.after ?? '（空）')}</div>
+          </div>
+        ))}
+      </div>
+    );
   }
   return (
     <div className={cn('space-y-2.5', className)}>
@@ -145,6 +161,8 @@ export function HitlApprovalCard({
   const viewMode: HitlCardViewMode = effectiveResolved ? 'converged' : mode;
   const isActionDisabled = readonlyMode || !canDecide || desktopOffline || submitting;
   const isL2 = level === 'L2_INLINE_CONFIRM';
+  const actionSize = plain ? 'md' : 'sm';
+  const cancelVariant = plain ? 'secondary' : 'ghost';
 
   async function submitDecision(decision: 'APPROVED' | 'APPROVED_WITH_EDITS' | 'REJECTED') {
     setSubmitting(true);
@@ -263,18 +281,18 @@ export function HitlApprovalCard({
           <>
             {plain ? <span className="ops-budget">{budgetLabel(level, estimatedCreditPoints)}</span> : null}
             {editableFields.length > 0 ? (
-              <Button type="button" variant={plain ? 'link' : 'secondary'} size="sm" disabled={submitting} onClick={() => setMode('editing')}>
+              <Button type="button" variant={plain ? 'link' : 'secondary'} size={actionSize} disabled={submitting} onClick={() => setMode('editing')}>
                 {plain ? null : <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />}
                 {copy.edit}
               </Button>
             ) : null}
-            <Button type="button" variant={plain ? 'secondary' : 'ghost'} size="sm" disabled={submitting} onClick={() => setMode('rejecting')}>
+            <Button type="button" variant={plain ? 'secondary' : 'ghost'} size={actionSize} disabled={submitting} onClick={() => setMode('rejecting')}>
               {copy.reject}
             </Button>
             <Button
               type="button"
               variant="primary"
-              size="sm"
+              size={actionSize}
               disabled={isActionDisabled}
               onClick={() => void submitDecision('APPROVED')}
             >
@@ -285,13 +303,13 @@ export function HitlApprovalCard({
         ) : viewMode === 'editing' ? (
           <>
             {plain ? <span className="ops-budget">{budgetLabel(level, estimatedCreditPoints)}</span> : null}
-            <Button type="button" variant="ghost" size="sm" disabled={submitting} onClick={() => setMode('preview')}>
+            <Button type="button" variant={cancelVariant} size={actionSize} disabled={submitting} onClick={() => setMode('preview')}>
               {copy.cancelEdit}
             </Button>
             <Button
               type="button"
               variant="primary"
-              size="sm"
+              size={actionSize}
               disabled={isActionDisabled}
               onClick={() => void submitDecision('APPROVED_WITH_EDITS')}
             >
@@ -301,13 +319,13 @@ export function HitlApprovalCard({
         ) : (
           <>
             {plain ? <span className="ops-budget">{budgetLabel(level, estimatedCreditPoints)}</span> : null}
-            <Button type="button" variant="ghost" size="sm" disabled={submitting} onClick={() => setMode('preview')}>
+            <Button type="button" variant={cancelVariant} size={actionSize} disabled={submitting} onClick={() => setMode('preview')}>
               {copy.cancelReject}
             </Button>
             <Button
               type="button"
-              variant="danger"
-              size="sm"
+              variant={plain ? 'primary' : 'danger'}
+              size={actionSize}
               disabled={readonlyMode || !canDecide || submitting}
               onClick={() => void submitDecision('REJECTED')}
             >
@@ -317,7 +335,7 @@ export function HitlApprovalCard({
         )
       }
     >
-      <p className={cn('text-body leading-relaxed text-content-muted', plain && 'ops-copy')}>{summary}</p>
+      <p className={plain ? 'ops-copy' : 'text-body leading-relaxed text-content-muted'}>{summary}</p>
       {hitlMatchSource ? (
         <div className="mt-2 flex flex-wrap items-center gap-2 text-caption text-content-muted">
           <StatusBadge tone={hitlMatchSource === 'TOOL_DEFAULT' ? 'gray' : 'blue'}>
@@ -331,56 +349,89 @@ export function HitlApprovalCard({
         </div>
       ) : null}
 
-      <div className="flex items-center gap-1.5 text-caption text-success">
-        <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        <span>广告法与平台合规闸门已前置校验</span>
-      </div>
+      {plain ? null : (
+        <div className="flex items-center gap-1.5 text-caption text-success">
+          <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>广告法与平台合规闸门已前置校验</span>
+        </div>
+      )}
 
       {desktopOffline ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning/40 bg-warning-soft/50 px-3 py-2 text-label text-content">
-          <span className="inline-flex items-center gap-1.5">
-            <WifiOff className="h-4 w-4 text-warning" aria-hidden="true" />
-            <span>桌面执行端当前离线，暂无法派发执行</span>
-          </span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => void dispatch({ kind: 'INSPECT_NAV', target: { routePath: '/settings/desktop' } })}
-          >
-            查看重连指引
-          </Button>
-        </div>
+        plain ? (
+          <div className="ops-notice ops-notice-urgent">
+            桌面执行端当前离线，恢复连接后再派发。
+            <Button
+              type="button"
+              variant="link"
+              onClick={() => void dispatch({ kind: 'INSPECT_NAV', target: { routePath: '/settings/desktop' } })}
+            >
+              查看重连指引
+            </Button>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning/40 bg-warning-soft/50 px-3 py-2 text-label text-content">
+            <span className="inline-flex items-center gap-1.5">
+              <WifiOff className="h-4 w-4 text-warning" aria-hidden="true" />
+              <span>桌面执行端当前离线，暂无法派发执行</span>
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => void dispatch({ kind: 'INSPECT_NAV', target: { routePath: '/settings/desktop' } })}
+            >
+              查看重连指引
+            </Button>
+          </div>
+        )
       ) : null}
 
       {!canDecide ? (
-        <InlineCallout tone="warn">
-          {cannotDecideReason || '已提交门店负责人确认，通过后将自动继续执行'}
-        </InlineCallout>
+        plain ? (
+          <div className="ops-notice">{cannotDecideReason || '已提交门店负责人确认，通过后将自动继续执行'}</div>
+        ) : (
+          <InlineCallout tone="warn">
+            {cannotDecideReason || '已提交门店负责人确认，通过后将自动继续执行'}
+          </InlineCallout>
+        )
       ) : null}
 
       {viewMode === 'preview' && editableFields.length > 0 ? (
-        <div className="space-y-2 rounded-md bg-surface-subtle/60 p-3">
-          {editableFields.map((field) => (
-            <div key={field.key} className="space-y-0.5">
-              <div className="text-caption font-medium text-content-muted">{field.label}</div>
-              <div className="whitespace-pre-wrap break-words text-label text-content">{field.value}</div>
-            </div>
-          ))}
-        </div>
+        plain ? (
+          <div>
+            {editableFields.map((field) => (
+              <div key={field.key}>
+                <h3 className="ops-section">{field.label}</h3>
+                <p className="ops-copy">{field.value}</p>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="space-y-2 rounded-md bg-surface-subtle/60 p-3">
+            {editableFields.map((field) => (
+              <div key={field.key} className="space-y-0.5">
+                <div className="text-caption font-medium text-content-muted">{field.label}</div>
+                <div className="whitespace-pre-wrap break-words text-label text-content">{field.value}</div>
+              </div>
+            ))}
+          </div>
+        )
       ) : null}
 
       {viewMode === 'editing' ? (
         <div className="space-y-3 border-t border-hairline pt-3">
           {editableFields.map((field) => (
             <div key={field.key} className="space-y-1">
-              <label htmlFor={`hitl_edit_${approvalId}_${field.key}`} className="block text-label font-medium text-content">
+              <label
+                htmlFor={`hitl_edit_${approvalId}_${field.key}`}
+                className={plain ? 'ops-section' : 'block text-label font-medium text-content'}
+              >
                 {field.label}
               </label>
               {field.multiline ? (
                 <Textarea
                   id={`hitl_edit_${approvalId}_${field.key}`}
-                  rows={4}
+                  rows={plain ? 7 : 4}
                   value={fieldValues[field.key] ?? ''}
                   maxLength={field.maxLength}
                   onChange={(e) => setFieldValues((prev) => ({ ...prev, [field.key]: e.target.value }))}
@@ -399,7 +450,7 @@ export function HitlApprovalCard({
             <Checkbox
               checked={rememberPreference}
               onCheckedChange={(v) => setRememberPreference(v === true)}
-              label="记住本次修改偏好（自动沉淀至 AI 偏好记忆）"
+              label={plain ? '记住本次修改偏好' : '记住本次修改偏好（自动沉淀至 AI 偏好记忆）'}
             />
             {rememberPreference ? (
               <TextInput
@@ -415,13 +466,13 @@ export function HitlApprovalCard({
 
       {viewMode === 'rejecting' ? (
         <div className="space-y-1.5">
-          <label htmlFor={`hitl_reject_${approvalId}`} className="block text-label font-medium text-content">
-            驳回原因（填写后 AI 将按您的意见重新调整方案）
+          <label htmlFor={`hitl_reject_${approvalId}`} className={plain ? 'ops-section' : 'block text-label font-medium text-content'}>
+            {plain ? '驳回原因' : '驳回原因（填写后 AI 将按您的意见重新调整方案）'}
           </label>
           <Textarea
             id={`hitl_reject_${approvalId}`}
-            rows={2}
-            placeholder="例如：语气太硬，请更偏本地邻里亲切风格…"
+            rows={plain ? 3 : 2}
+            placeholder={plain ? '说明需要调整的内容…' : '例如：语气太硬，请更偏本地邻里亲切风格…'}
             value={rejectReason}
             onChange={(e) => setRejectReason(e.target.value)}
           />
@@ -442,7 +493,7 @@ export function HitlApprovalCard({
         </p>
       ) : null}
 
-      {complianceHits.length > 0 ? (
+      {complianceHits.length > 0 && !(plain && viewMode !== 'rejecting') ? (
         <div role="alert" className="rounded-md border border-danger/40 bg-danger-soft/50 p-3 space-y-1 text-label text-danger">
           <div className="flex items-center gap-1.5 font-semibold">
             <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -454,6 +505,19 @@ export function HitlApprovalCard({
             ))}
           </ul>
         </div>
+      ) : null}
+
+      {plain && canDecide && !readonlyMode && !desktopOffline && viewMode !== 'rejecting' ? (
+        <p
+          role="status"
+          className={cn('ops-note', complianceHits.length > 0 ? 'ops-note-urgent' : 'ops-note-good')}
+        >
+          {complianceHits.length > 0
+            ? `复检未通过 · ${complianceHits.join('、')}`
+            : viewMode === 'editing'
+              ? '提交前将重新检查修改后的内容'
+              : '已完成发布前合规检查'}
+        </p>
       ) : null}
 
       {errorMessage ? (

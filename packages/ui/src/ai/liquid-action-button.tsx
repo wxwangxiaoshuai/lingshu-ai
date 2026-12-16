@@ -227,7 +227,14 @@ export function LiquidSurfaceFrame({
       ) : null}
       <div className="space-y-3">{children}</div>
       {footerActions ? (
-        <footer className="mt-3 flex flex-wrap items-center justify-end gap-1.5 border-t border-hairline pt-2.5 [&_button]:min-h-control-sm">
+        <footer
+          className={cn(
+            'flex flex-wrap items-center justify-end border-t border-hairline',
+            plain
+              ? 'mt-3.5 gap-2 pt-3 [&_button]:min-h-control-md'
+              : 'mt-3 gap-1.5 pt-2.5 [&_button]:min-h-control-sm',
+          )}
+        >
           {footerActions}
         </footer>
       ) : null}

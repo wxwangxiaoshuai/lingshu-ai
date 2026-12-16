@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Clock, Inbox, Sparkles, Star } from 'lucide-react';
-import { FeedbackArt } from './feedback-art.js';
-import { Button } from './index.js';
+import { Button } from './button.js';
+import { FeedbackArt, type FeedbackArtTone } from './feedback-art.js';
 
 export type PageSkeletonVariant = 'dashboard' | 'table' | 'detail' | 'workbench';
 
@@ -76,6 +76,7 @@ export function PageSkeleton(props: { variant?: PageSkeletonVariant; label?: str
 
 export function EmptyState(props: {
   icon?: ReactNode;
+  tone?: FeedbackArtTone;
   title: string;
   description?: string;
   actionLabel?: string;
@@ -87,7 +88,10 @@ export function EmptyState(props: {
       role="status"
       className="flex min-h-[320px] flex-col items-center justify-center px-3 py-9 text-center"
     >
-      <FeedbackArt icon={props.icon ?? <Inbox className="h-5 w-5" strokeWidth={1.6} />} />
+      <FeedbackArt
+        tone={props.tone}
+        icon={props.icon ?? <Inbox className="h-5 w-5" strokeWidth={1.6} />}
+      />
       <h2 className="mt-3 text-section font-semibold text-content">{props.title}</h2>
       {props.description ? (
         <p className="mt-1.5 max-w-[360px] text-body leading-relaxed text-content-muted">{props.description}</p>

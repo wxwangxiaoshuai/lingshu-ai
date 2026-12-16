@@ -80,6 +80,9 @@ export function ProgressiveTrustTab({ currentStoreId }: ProgressiveTrustTabProps
         note="同类操作连续 5 次原样通过后，可按门店开启自动执行。关闭后恢复人工确认。"
         loading={loading}
         blank={blank}
+        blankDescription={items.length === 0 && !loading && !error ? '连续原样通过的操作会汇总在这里。' : undefined}
+        blankTone={error && !loading ? 'err' : undefined}
+        blankPlain={loading && items.length === 0}
         blankAction={error && !loading ? (
           <Button type="button" variant="secondary" onClick={() => void loadRules()}>重新加载</Button>
         ) : null}

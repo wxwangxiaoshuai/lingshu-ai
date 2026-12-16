@@ -35,6 +35,11 @@
   color: var(--color-content);
 }
 
+.approvals-page .team-heading h1 {
+  font-size: 20px;
+  line-height: 1.4;
+}
+
 .team-tabs {
   margin: 13px 0 18px;
 }

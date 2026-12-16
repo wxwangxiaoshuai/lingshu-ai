@@ -99,7 +99,7 @@ export function ApprovalsPage() {
 
   return (
     <PageContainer width="workspace">
-      <TeamPageFrame title={canApprove ? '审批中心' : '我发起的审批'} tabs={tabs}>
+      <TeamPageFrame className="approvals-page" title={canApprove ? '审批中心' : '我发起的审批'} tabs={tabs}>
         {canApprove && activeTab === 'trust' ? (
           <ProgressiveTrustTab currentStoreId={currentStoreId} />
         ) : (

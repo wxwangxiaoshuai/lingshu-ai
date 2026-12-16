@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
 import { Button } from '../button.js';
+import type { FeedbackArtTone } from '../feedback-art.js';
+import { EmptyState } from '../state-views.js';
 import { Switch } from '../switch.js';
 import { cn } from '../utils/cn.js';
 import { AgentMechaAvatar } from './agent-mecha-avatar.js';
@@ -39,8 +41,13 @@ export interface ApprovalQueueProps {
   readonly headers: readonly string[];
   readonly toolbar?: ReactNode;
   readonly note?: string;
-  /** 有文案时不渲染表头，避免空列表留下一整行栏目 */
+  /** 有文案时不渲染表头。无数据走全站插画空态；加载中配合 blankPlain 保持单行 */
   readonly blank?: string;
+  readonly blankDescription?: string;
+  readonly blankIcon?: ReactNode;
+  readonly blankTone?: FeedbackArtTone;
+  /** 加载中等过渡说明不放图标 */
+  readonly blankPlain?: boolean;
   /** 空态说明下方的恢复动作，例如规则加载失败后的重新加载 */
   readonly blankAction?: ReactNode;
   readonly loading?: boolean;
@@ -100,7 +107,7 @@ function RuleLine({ row }: { readonly row: ApprovalRuleRowData }) {
   );
 }
 
-/** 审批与自动授权的轻量队列：空数据只留说明，不保留表头 */
+/** 审批与自动授权的轻量队列：无数据用全站插画空态，不保留表头 */
 export function ApprovalQueue({
   label,
   variant = 'approvals',
@@ -108,6 +115,10 @@ export function ApprovalQueue({
   toolbar,
   note,
   blank,
+  blankDescription,
+  blankIcon,
+  blankTone,
+  blankPlain = false,
   blankAction,
   loading = false,
   rows = [],
@@ -119,10 +130,20 @@ export function ApprovalQueue({
       {toolbar ? <div className="ops-tools">{toolbar}</div> : null}
       {note ? <p className="ops-note">{note}</p> : null}
       {blank ? (
-        <div className="ops-blank">
-          <span role="status">{blank}</span>
-          {blankAction}
-        </div>
+        blankPlain ? (
+          <div className="ops-blank">
+            <span role="status">{blank}</span>
+            {blankAction}
+          </div>
+        ) : (
+          <EmptyState
+            tone={blankTone}
+            icon={blankIcon}
+            title={blank}
+            description={blankDescription}
+            action={blankAction}
+          />
+        )
       ) : (
         <div className="ops-sheet" role="table" aria-label={label} aria-busy={loading}>
           <div className="ops-entry ops-head" role="row">

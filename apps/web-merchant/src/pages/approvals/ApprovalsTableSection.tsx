@@ -4,8 +4,9 @@ import {
   type HitlLevel,
   type StoreId,
 } from '@lingshu/shared';
-import { ApprovalQueue, Button, Pagination, SelectInput, TextInput, type ApprovalQueueRowData, type ApprovalQueueTone } from '@lingshu/ui';
+import { ApprovalQueue, Button, Pagination, SelectInput, TextInput, type ApprovalQueueRowData, type ApprovalQueueTone, type FeedbackArtTone } from '@lingshu/ui';
 import { RefreshCw, Search } from 'lucide-react';
+import type { ReactNode } from 'react';
 import type { StoreSummary } from '../../session/merchant-session';
 
 function formatRemainingTtl(expiresAtIso: string, status: HitlApprovalStatus): { readonly label: string; readonly urgent: boolean } {
@@ -59,13 +60,33 @@ export interface ApprovalsTableSectionProps {
   readonly onOpenDetail: (item: HitlApprovalViewDto) => void;
 }
 
-function blankCopy(props: ApprovalsTableSectionProps): string | undefined {
+interface QueueBlank {
+  readonly text: string;
+  readonly description?: string;
+  readonly icon?: ReactNode;
+  readonly tone?: FeedbackArtTone;
+  readonly plain?: boolean;
+}
+
+function queueBlank(props: ApprovalsTableSectionProps): QueueBlank | undefined {
   if (props.items.length > 0) return undefined;
-  if (props.loading) return '正在加载审批记录…';
-  if (props.error) return props.error;
+  if (props.loading) return { text: '正在加载审批记录…', plain: true };
+  if (props.error) return { text: props.error, tone: 'err' };
   const unfiltered = !props.keyword.trim() && !props.selectedStoreId && !props.selectedStatus;
-  if (props.mode === 'pending' && unfiltered) return '当前没有待审批事项';
-  return '没有符合条件的审批记录';
+  if (!unfiltered) {
+    return {
+      text: '没有符合条件的审批记录',
+      description: '试试调整搜索或筛选条件。',
+      icon: <Search className="h-5 w-5" strokeWidth={1.6} aria-hidden="true" />,
+    };
+  }
+  if (props.mode === 'pending') {
+    return { text: '当前没有待审批事项', description: '需要你确认的操作会出现在这里。' };
+  }
+  if (props.mode === 'mine') {
+    return { text: '当前没有你发起的审批', description: '你提交的审批会出现在这里。' };
+  }
+  return { text: '当前没有审批记录', description: '处理过的审批会留在这里。' };
 }
 
 function toRow(row: HitlApprovalViewDto, mode: ApprovalsTableSectionProps['mode'], onOpen: (item: HitlApprovalViewDto) => void): ApprovalQueueRowData {
@@ -89,13 +110,18 @@ function toRow(row: HitlApprovalViewDto, mode: ApprovalsTableSectionProps['mode'
 /** 审批队列：搜索、门店与状态筛选，空列表不保留表头 */
 export function ApprovalsTableSection(props: ApprovalsTableSectionProps) {
   const rows = props.items.map((item) => toRow(item, props.mode, props.onOpenDetail));
+  const blank = queueBlank(props);
   return (
     <div className="flex flex-col gap-3">
       <ApprovalQueue
         label="审批记录列表"
         headers={['审批事项', '数字员工', '等级 / 积分', props.mode === 'pending' ? '剩余有效期' : '状态', '操作']}
         loading={props.loading}
-        blank={blankCopy(props)}
+        blank={blank?.text}
+        blankDescription={blank?.description}
+        blankIcon={blank?.icon}
+        blankTone={blank?.tone}
+        blankPlain={blank?.plain}
         rows={rows}
         toolbar={
           <>
