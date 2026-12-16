@@ -13,6 +13,7 @@ import {
   InlineCallout,
   Modal,
   Progress,
+  ScrollArea,
   SelectInput,
   StatusBadge,
   Surface,
@@ -161,6 +162,8 @@ export function AiPreferenceModal({
         title="AI 偏好记忆"
         description="已启用的偏好将自动注入数字员工上下文，让表达风格与门店禁忌持续对齐。"
         size="lg"
+        viewport="stable"
+        scroll="pane"
         footer={
           <div className="flex items-center justify-between gap-2">
             <div>
@@ -177,7 +180,8 @@ export function AiPreferenceModal({
           </div>
         }
       >
-        <div className="space-y-4">
+        <div className="flex min-h-0 flex-1 flex-col gap-4">
+          <div className="shrink-0 space-y-4">
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <Text size="label" tone="muted">
@@ -201,6 +205,15 @@ export function AiPreferenceModal({
             </InlineCallout>
           ) : null}
 
+          <Tabs
+            ariaLabel="按分类筛选偏好记忆"
+            value={activeCategory}
+            onChange={(v) => setActiveCategory(v as 'ALL' | EditableCategory)}
+            items={CATEGORY_TABS}
+          />
+          </div>
+          <ScrollArea ariaLabel="偏好记忆" className="min-h-0 flex-1">
+          <div className="space-y-2.5">
           {creating ? (
             <Surface padding="md" className="space-y-3">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -258,15 +271,6 @@ export function AiPreferenceModal({
               </div>
             </Surface>
           ) : null}
-
-          <Tabs
-            ariaLabel="按分类筛选偏好记忆"
-            value={activeCategory}
-            onChange={(v) => setActiveCategory(v as 'ALL' | EditableCategory)}
-            items={CATEGORY_TABS}
-          />
-
-          <div className="max-h-80 space-y-2.5 overflow-y-auto">
             {loading ? <Text tone="muted">正在加载偏好记忆…</Text> : null}
             {!loading && filtered.length === 0 ? (
               <EmptyState title="暂无偏好记忆" description="可点击左下角新增偏好，或在审批改稿时勾选自动沉淀。" />
@@ -324,6 +328,7 @@ export function AiPreferenceModal({
               );
             })}
           </div>
+          </ScrollArea>
         </div>
       </Modal>
 

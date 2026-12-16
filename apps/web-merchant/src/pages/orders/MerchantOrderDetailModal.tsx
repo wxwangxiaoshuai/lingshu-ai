@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useState} from 'react';
 import {formatMicrosCurrency, getFulfillmentStatusMeta, ORDER_PAYMENT_STATUS_META, PAYMENT_CHANNEL_LABELS, PAYMENT_TX_STATUS_META, REFUND_ORDER_STATUS_META, type OrderDetailDto, } from '@lingshu/shared/orders';
 import type { OrderId } from '@lingshu/shared';
-import {Accordion, AlertDialog, Button, InlineCallout, Modal, OrderBillHeader, OrderInlineNote, OrderKvRow, OrderStatusDot, Skeleton, Text, Textarea, toast, } from '@lingshu/ui';
+import {Tabs, AlertDialog, Button, InlineCallout, Modal, OrderBillHeader, OrderInlineNote, OrderKvRow, OrderStatusDot, ScrollArea, Skeleton, Text, Textarea, toast, } from '@lingshu/ui';
 import {Copy, RefreshCw} from 'lucide-react';
 import {handleMerchantApiError} from '../../api-client';
 import {merchantOrderApi} from '../../api/order-api';
@@ -33,6 +33,7 @@ export function MerchantOrderDetailModal({
   onOpenCashier,
   onOrderMutated,
 }: MerchantOrderDetailModalProps) {
+  const [tab, setTab] = useState('info');
   const [detail, setDetail] = useState<OrderDetailDto | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,6 +57,7 @@ export function MerchantOrderDetailModal({
   useEffect(() => {
     if (open && orderId) void loadDetail(orderId);
     else if (!open) {
+      setTab('info');
       setDetail(null);
       setError(null);
       setCloseReason('');
@@ -118,12 +120,14 @@ export function MerchantOrderDetailModal({
       <Modal
         open={open}
         onOpenChange={onOpenChange}
-        size="lg"
+        size="md"
+        viewport="stable"
+        scroll="pane"
         title="订单详情"
         footer={
           order ? (
             <>
-              <Button size="sm" variant="secondary" loading={syncing} onClick={() => void handleSyncStatus()}>
+              <Button size="sm" className="mr-auto" variant="text" loading={syncing} onClick={() => void handleSyncStatus()}>
                 <RefreshCw className="size-3.5" aria-hidden="true" />
                 刷新状态
               </Button>
@@ -165,8 +169,9 @@ export function MerchantOrderDetailModal({
               ) : null}
             </div>
           </InlineCallout>
-        ) : order && payMeta && fulMeta ? (
-          <div className="flex flex-col gap-1">
+        ) : detail && order && payMeta && fulMeta ? (
+          <div className="flex min-h-0 flex-1 flex-col gap-3">
+            <div className="shrink-0 space-y-3">
             {isRiskFrozen ? (
               <InlineCallout tone="error">
                 当前企业账号已冻结，暂不可发起支付或取消订单，请联系平台客服处理。
@@ -174,106 +179,91 @@ export function MerchantOrderDetailModal({
             ) : null}
 
             <OrderBillHeader
-              title={`${order.subject}${order.bizType ? ` · ${order.bizType}` : ''}`}
+              title={order.subject}
+              amount={formatMicrosCurrency(order.payableAmountMicros)}
               payment={<OrderStatusDot label={payMeta.label} tone={payMeta.tone} />}
-              fulfillment={<OrderStatusDot label={fulMeta.label} tone={fulMeta.tone} />}
+              fulfillment={order.paymentStatus === 'CLOSED' && order.fulfillmentStatus === 'PENDING' ? null : <OrderStatusDot label={fulMeta.label} tone={fulMeta.tone} />}
             />
 
             {fulfillmentNote ? <OrderInlineNote>{fulfillmentNote}</OrderInlineNote> : null}
 
-            <OrderKvRow
-              label="订单号"
-              value={
-                <span className="inline-flex items-center gap-2">
-                  <Text as="span" size="body" mono>{order.id}</Text>
-                  <Button
-                    size="sm"
-                    variant="link"
-                    aria-label="复制订单号"
-                    onClick={() => {
-                      void navigator.clipboard?.writeText(order.id);
-                      toast.success('订单号已复制');
-                    }}
-                  >
-                    <Copy className="size-3.5" aria-hidden="true" />
-                    复制
-                  </Button>
-                </span>
-              }
-            />
-            <OrderKvRow label="创建时间" value={formatDateTime(order.createdAt)} />
-            <OrderKvRow
-              label={paid ? '支付时间' : '支付截止'}
-              value={formatDateTime(paid ? order.paidAt : order.expiresAt)}
-            />
-            {order.closeReason ? <OrderKvRow label="关闭原因" value={order.closeReason} /> : null}
-
-            <Accordion
-              type="multiple"
-              defaultValue={['items']}
+            <div className="cashier-order-pricing">
+              <OrderKvRow label="原价" value={formatMicrosCurrency(order.originalAmountMicros)} />
+              {order.discountAmountMicros > 0 && (
+                <OrderKvRow label="优惠抵扣" value={`−${formatMicrosCurrency(order.discountAmountMicros)}`} />
+              )}
+              {order.refundedAmountMicros > 0 && (
+                <OrderKvRow label="已退款" value={formatMicrosCurrency(order.refundedAmountMicros)} />
+              )}
+            </div>
+            <Tabs
+              ariaLabel="订单明细"
+              value={tab}
+              onChange={setTab}
               items={[
-                {
-                  value: 'items',
-                  title: '商品明细',
-                  content: (
-                    <>
-                      <OrderKvRow label="业务类型" value={`${order.bizDomain} / ${order.bizType}`} />
-                      <OrderKvRow label="原价" value={formatMicrosCurrency(order.originalAmountMicros)} />
-                      <OrderKvRow
-                        label="优惠抵扣"
-                        value={
-                          order.discountAmountMicros > 0
-                            ? `−${formatMicrosCurrency(order.discountAmountMicros)}`
-                            : formatMicrosCurrency(0)
-                        }
-                      />
-                      <OrderKvRow label="应付金额" value={formatMicrosCurrency(order.payableAmountMicros)} />
-                    </>
-                  ),
-                },
-                {
-                  value: 'transactions',
-                  title: `支付尝试 · ${detail?.transactions.length ?? 0}`,
-                  content:
-                    !detail || detail.transactions.length === 0 ? (
-                      <Text size="label" tone="muted">暂无支付记录</Text>
-                    ) : (
-                      detail.transactions.map((tx) => (
-                        <div key={tx.id} className="py-2">
-                          <OrderKvRow
-                            label={`${PAYMENT_CHANNEL_LABELS[tx.channelCode]} · ${PAYMENT_TX_STATUS_META[tx.status].label}`}
-                            value={formatMicrosCurrency(tx.amountMicros)}
-                          />
-                          <OrderKvRow label="渠道单号" value={tx.outTradeNo} />
-                          <OrderKvRow
-                            label="付款时间"
-                            value={formatDateTime(tx.paidAt ?? tx.closedAt ?? tx.createdAt)}
-                          />
-                        </div>
-                      ))
-                    ),
-                },
-                {
-                  value: 'refunds',
-                  title: `退款记录 · ${detail?.refunds.length ?? 0}`,
-                  content:
-                    !detail || detail.refunds.length === 0 ? (
-                      <Text size="label" tone="muted">暂无退款记录</Text>
-                    ) : (
-                      detail.refunds.map((rfd) => (
-                        <div key={rfd.id} className="py-2">
-                          <OrderKvRow
-                            label={`已退款 · ${REFUND_ORDER_STATUS_META[rfd.status].label}`}
-                            value={formatMicrosCurrency(rfd.amountMicros)}
-                          />
-                          <OrderKvRow label="退款单号" value={rfd.outRefundNo} />
-                          <OrderKvRow label="退款原因" value={rfd.reason || '—'} />
-                        </div>
-                      ))
-                    ),
-                },
+                { value: 'info', label: '订单信息' },
+                { value: 'payments', label: `支付记录 (${detail.transactions.length})` },
+                { value: 'refunds', label: `退款记录 (${detail.refunds.length})` },
               ]}
             />
+            </div>
+            <ScrollArea ariaLabel="订单明细当前页签" className="min-h-0 flex-1">
+            <div className="min-h-36">
+              {tab === 'info' && (
+                <>
+                  <OrderKvRow
+                    label="订单号"
+                    value={
+                      <span className="inline-flex flex-wrap items-center gap-2">
+                        <Text as="span" size="body" mono>{order.id}</Text>
+                        <Button
+                          size="sm"
+                          variant="link"
+                          aria-label="复制订单号"
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(order.id);
+                            toast.success('订单号已复制');
+                          }}
+                        >
+                          <Copy className="size-3.5" aria-hidden="true" />
+                          复制
+                        </Button>
+                      </span>
+                    }
+                  />
+                  <OrderKvRow label="创建时间" value={formatDateTime(order.createdAt)} />
+                  <OrderKvRow
+                    label={order.closedAt ? '关闭时间' : paid ? '支付时间' : '支付截止'}
+                    value={formatDateTime(order.closedAt ?? (paid ? order.paidAt : order.expiresAt))}
+                  />
+                  {order.closeReason ? <OrderKvRow label="关闭原因" value={order.closeReason} /> : null}
+                </>
+              )}
+              {tab === 'payments' && (detail.transactions.length ? detail.transactions.map((tx) => (
+                <div key={tx.id} className="py-2">
+                  <OrderKvRow
+                    label={`${PAYMENT_CHANNEL_LABELS[tx.channelCode]} · ${PAYMENT_TX_STATUS_META[tx.status].label}`}
+                    value={formatMicrosCurrency(tx.amountMicros)}
+                  />
+                  <OrderKvRow label="渠道单号" value={tx.outTradeNo} />
+                  <OrderKvRow
+                    label={tx.paidAt ? '付款时间' : tx.closedAt ? '关闭时间' : '发起时间'}
+                    value={formatDateTime(tx.paidAt ?? tx.closedAt ?? tx.createdAt)}
+                  />
+                </div>
+              )) : <Text tone="muted">暂无支付记录</Text>)}
+              {tab === 'refunds' && (detail.refunds.length ? detail.refunds.map((rfd) => (
+                <div key={rfd.id} className="py-2">
+                  <OrderKvRow
+                    label={`退款 · ${REFUND_ORDER_STATUS_META[rfd.status].label}`}
+                    value={formatMicrosCurrency(rfd.amountMicros)}
+                  />
+                  <OrderKvRow label="退款单号" value={rfd.outRefundNo} />
+                  <OrderKvRow label="退款原因" value={rfd.reason || '—'} />
+                </div>
+              )) : <Text tone="muted">暂无退款记录</Text>)}
+            </div>
+            </ScrollArea>
           </div>
         ) : null}
       </Modal>

@@ -828,7 +828,7 @@ export function ModelPlaygroundModal(props: ModelPlaygroundModalProps) {
                   <Tag tone="gray">解析页数：{ocrResult.pageCount} 页</Tag>
                   <Text size="label" tone="muted" mono>耗时 {ocrResult.latencyMs} ms</Text>
                 </div>
-                <div className="max-h-64 overflow-y-auto whitespace-pre-wrap">
+                <div className="whitespace-pre-wrap">
                   <Text size="label" mono>{ocrResult.markdown || '（无提取文本）'}</Text>
                 </div>
                 {/^!\[\]\(page=\d+,bbox=\[[^\]]+\]\)$/.test(ocrResult.markdown.trim()) ? (

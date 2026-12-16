@@ -62,6 +62,8 @@ export function QualificationPreviewModal({
       open={open}
       onOpenChange={onOpenChange}
       size="lg"
+      viewport="stable"
+      scroll="pane"
       title={`资质凭证预览 · ${wordLabel}`}
       description={
         data
@@ -100,20 +102,20 @@ export function QualificationPreviewModal({
       ) : error ? (
         <InlineCallout tone="error">凭证加载失败：{error}</InlineCallout>
       ) : !data ? null : isImage ? (
-        <Surface tone="plain" border="hairline" padding="sm" className="flex max-h-[65vh] justify-center overflow-auto">
+        <div className="flex min-h-0 flex-1 items-center justify-center">
           <img
             src={data.downloadUrl}
             alt={`白名单「${wordLabel}」资质证明文件 ${data.originalFileName}`}
             width={960}
             height={640}
-            className="max-h-[60vh] w-auto object-contain"
+            className="max-h-full max-w-full object-contain"
           />
-        </Surface>
+        </div>
       ) : isPdf ? (
         <iframe
           src={data.downloadUrl}
           title={`白名单「${wordLabel}」资质证明 PDF 预览`}
-          className="h-[65vh] w-full"
+          className="min-h-0 w-full flex-1 border-0"
         />
       ) : (
         <InlineCallout tone="info">

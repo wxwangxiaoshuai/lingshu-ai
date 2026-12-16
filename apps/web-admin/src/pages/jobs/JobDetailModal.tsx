@@ -119,7 +119,7 @@ export function JobDetailModal({
             value: 'stacktrace',
             title: `错误堆栈（${stacktrace.length} 段）`,
             content: (
-              <Surface tone="plain" border="hairline" padding="sm" className="max-h-60 overflow-auto">
+              <Surface tone="plain" border="hairline" padding="sm">
                 <Text as="pre" size="label" mono className="whitespace-pre-wrap break-all">
                   {stacktrace.join('\n\n')}
                 </Text>
@@ -134,7 +134,7 @@ export function JobDetailModal({
             value: 'envelope',
             title: '原始任务信封（诊断折叠）',
             content: (
-              <Surface tone="plain" border="hairline" padding="sm" className="max-h-60 overflow-auto">
+              <Surface tone="plain" border="hairline" padding="sm">
                 <KeyValueList items={flattenDiagnosticValue(rawEnvelope, '')} columns={1} />
               </Surface>
             ),
@@ -147,7 +147,7 @@ export function JobDetailModal({
             value: 'returnvalue',
             title: '任务返回值（诊断折叠）',
             content: (
-              <Surface tone="plain" border="hairline" padding="sm" className="max-h-60 overflow-auto">
+              <Surface tone="plain" border="hairline" padding="sm">
                 <KeyValueList items={flattenDiagnosticValue(jobDetail.returnvalue, '返回值')} columns={1} />
               </Surface>
             ),

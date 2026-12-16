@@ -32,7 +32,7 @@ export function ScrollArea({
       style={maxHeight !== undefined ? { maxHeight } : undefined}
       className={cn(
         overflowClass,
-        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/30 rounded-md',
+        'modal-scroll overscroll-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/30 rounded-md',
         className,
       )}
     >

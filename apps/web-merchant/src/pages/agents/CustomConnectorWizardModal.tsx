@@ -7,6 +7,7 @@ import {
   InlineCallout,
   Modal,
   PasswordInput,
+  ScrollArea,
   RadioGroup,
   SegmentedControl,
   SelectInput,
@@ -241,10 +242,13 @@ export function CustomConnectorWizardModal({
       open={open}
       onOpenChange={(next) => { if (!next) void leaveStep(null); }}
       size="lg"
+      viewport="stable"
+      scroll="pane"
       title="接入自定义系统"
       description="3 步完成自有接口或 MCP 接入，全套餐档位免费使用。"
     >
-      <div className="space-y-5">
+      <div className="flex min-h-0 flex-1 flex-col gap-5">
+        <div className="shrink-0 space-y-3">
         <div className="flex flex-wrap items-center gap-2">
           {[
             { num: 1 as const, label: '1. 导入能力' },
@@ -265,7 +269,9 @@ export function CustomConnectorWizardModal({
         </div>
 
         {errorMsg ? <InlineCallout tone="error">{errorMsg}</InlineCallout> : null}
-
+        </div>
+        <ScrollArea ariaLabel="当前步骤" className="min-h-0 flex-1">
+        <div className="space-y-5">
         {step === 1 ? (
           <div className="space-y-4">
             <SegmentedControl
@@ -516,6 +522,8 @@ export function CustomConnectorWizardModal({
             </div>
           </div>
         )}
+        </div>
+        </ScrollArea>
       </div>
     </Modal>
   );

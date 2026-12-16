@@ -278,7 +278,7 @@ export function InvocationDetailModal({
 
             <div className="space-y-3">
               <Text size="label" weight="semibold">脱敏请求摘要</Text>
-              <Surface tone="plain" border="hairline" padding="md" radius="md" className="max-h-48 overflow-y-auto">
+              <Surface tone="plain" border="hairline" padding="md" radius="md">
                 <Text size="label" mono>
                   {detail.bodyPurgedAt
                     ? '正文已按 30 天安全保留策略自动清理。'
@@ -287,7 +287,7 @@ export function InvocationDetailModal({
               </Surface>
 
               <Text size="label" weight="semibold">脱敏响应摘要</Text>
-              <Surface tone="plain" border="hairline" padding="md" radius="md" className="max-h-48 overflow-y-auto">
+              <Surface tone="plain" border="hairline" padding="md" radius="md">
                 <Text size="label" mono>
                   {detail.bodyPurgedAt
                     ? '正文已按 30 天安全保留策略自动清理。'

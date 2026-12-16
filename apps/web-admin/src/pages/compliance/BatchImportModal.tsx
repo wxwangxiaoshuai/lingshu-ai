@@ -277,7 +277,7 @@ export function BatchImportModal({
                 ) : null}
               </div>
 
-              <div className="max-h-64 overflow-auto">
+              <div>
                 <DataTable
                   label="批量导入校验预览表"
                   columns={PREVIEW_COLUMNS}

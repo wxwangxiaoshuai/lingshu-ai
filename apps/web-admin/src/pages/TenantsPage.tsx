@@ -21,6 +21,7 @@ import {
   PageSkeleton,
   Pagination,
   SelectInput,
+  ScrollArea,
   Tabs,
   Textarea,
   TextInput,
@@ -432,6 +433,8 @@ export function TenantsPage() {
           if (!open) setDetailTenantId(null);
         }}
         size="lg"
+        viewport="stable"
+        scroll="pane"
         title="租户详情"
         description={
           detailQuery.data
@@ -444,7 +447,8 @@ export function TenantsPage() {
         ) : detailQuery.isError || !detailQuery.data ? (
           <InlineCallout tone="error">加载租户详情失败，请关闭后重试</InlineCallout>
         ) : (
-          <div className="admin-ops space-y-3">
+          <div className="admin-ops flex min-h-0 flex-1 flex-col gap-4">
+            <div className="shrink-0">
             <Tabs
               ariaLabel="租户详情视图切换"
               value={detailTab}
@@ -455,7 +459,8 @@ export function TenantsPage() {
                 { value: 'subscription', label: '订阅与权益' },
               ]}
             />
-
+            </div>
+            <ScrollArea ariaLabel="租户详情当前视图" className="min-h-0 flex-1">
             {detailTab === 'credits' ? (
               <AdminTenantCreditPanel
                 tenantId={detailQuery.data.tenant.id}
@@ -586,6 +591,7 @@ export function TenantsPage() {
                 ) : null}
               </div>
             )}
+            </ScrollArea>
           </div>
         )}
       </Modal>

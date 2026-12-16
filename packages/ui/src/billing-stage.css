@@ -325,6 +325,8 @@
 
 .billing-shop-dialog {
   border-radius: 20px;
+  /* 选购舞台锁高，档位切换不再把外壳上下推移 */
+  height: min(790px, calc(100dvh - 2rem));
 }
 
 .billing-shop-body {
@@ -513,9 +515,6 @@
 }
 
 @media (min-width: 681px) {
-  .billing-shop-dialog:has(.billing-plan-grid) {
-    height: min(790px, calc(100dvh - 2rem));
-  }
   .billing-shop-dialog:has(.billing-plan-grid) .billing-shop-buy > div:nth-child(2) {
     min-width: 9ch;
   }

@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>弹窗固定视口与内部细滚动 · 技术方案审阅</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#architecture">整体架构</a>
+        <a href="#flow">高度与滚动</a>
+        <a href="#module">组件契约</a>
+        <a href="#code">变更与代码</a>
+        <a href="#summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">弹窗固定视口与内部细滚动</h1>
+          <p class="hero-lead">切换 Tab 或步骤时外壳高度保持不变，放不下的内容在弹窗内用细滚动条滚动。短表单仍贴内容，确认框和选购、收银台、网关舞台各自锁自己的高度。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 640 240" width="100%" role="img" aria-label="贴内容弹窗与锁定高度弹窗的对比">
+              <rect x="36" y="28" width="250" height="184" rx="12" fill="none" stroke="var(--doc-border, #d0d3d6)" stroke-width="1.4" />
+              <text x="161" y="52" text-anchor="middle" fill="var(--doc-text, #1f2329)" font-size="13" font-weight="600">hug 短表单</text>
+              <rect x="58" y="68" width="206" height="78" rx="8" fill="none" stroke="var(--doc-brand, #1a66ff)" stroke-width="1.6" />
+              <text x="161" y="100" text-anchor="middle" fill="var(--doc-muted, #646a73)" font-size="12">高度随内容</text>
+              <text x="161" y="120" text-anchor="middle" fill="var(--doc-muted, #646a73)" font-size="12">上限为视口减边距</text>
+              <text x="161" y="168" text-anchor="middle" fill="var(--doc-muted, #646a73)" font-size="11">多一行校验可以长高</text>
+
+              <rect x="354" y="28" width="250" height="184" rx="12" fill="none" stroke="var(--doc-brand, #1a66ff)" stroke-width="1.8" />
+              <text x="479" y="52" text-anchor="middle" fill="var(--doc-text, #1f2329)" font-size="13" font-weight="600">stable 详情</text>
+              <rect x="376" y="66" width="206" height="22" rx="4" fill="none" stroke="var(--doc-border, #d0d3d6)" stroke-width="1.2" />
+              <text x="479" y="81" text-anchor="middle" fill="var(--doc-muted, #646a73)" font-size="11">摘要与 Tab 固定</text>
+              <rect x="376" y="96" width="206" height="72" rx="6" fill="none" stroke="var(--doc-brand, #1a66ff)" stroke-width="1.5" />
+              <text x="479" y="126" text-anchor="middle" fill="var(--doc-text, #1f2329)" font-size="12">当前页签 thin 滚动</text>
+              <text x="479" y="146" text-anchor="middle" fill="var(--doc-muted, #646a73)" font-size="11">换页签外壳不动</text>
+              <text x="479" y="190" text-anchor="middle" fill="var(--doc-muted, #646a73)" font-size="11">页脚留在壳外滚动层之外</text>
+            </svg>
+          </div>
+          <figcaption>短表单贴内容；会替换主内容的弹窗锁住外壳，只滚动当前面板</figcaption>
+        </figure>
+      </section>
+      <div class="sections-flow">
+        <section id="architecture">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>默认贴内容。</strong>未声明的 Modal 仍随内容增高，上限是视口减去边距。校验多一行时允许外壳变高。</li>
+            <li><strong>会换主内容才锁高。</strong>Tab、步骤、骨架换成正文的弹窗使用 <code>viewport="stable"</code>。md / lg / xl 各有一档高度，并与视口上限取较小值。</li>
+            <li><strong>确认框和三套舞台分开。</strong>AlertDialog 只加上限。shop、checkout、gateway 保留自己的宽度和顶底，各自锁外壳，不并入通用高度档。</li>
+            <li><strong>一根纵向细滚动条。</strong>内容区或内部唯一面板滚动。摘要、Tab、步骤条和页脚不跟着滚。滚动条复用 6px thin token，不做脚本滚动条。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>业务弹窗、共享 Modal 与确认框的高度归属</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart LR
+  accTitle: 弹窗高度归属
+  page[业务弹窗] --> modal[Modal]
+  modal --> hug[hug 贴内容]
+  modal --> stable[stable 按 size 锁高]
+  modal --> stage[shop checkout gateway]
+  hug --> bar[内容区 thin 滚动]
+  stable --> bar
+  stable --> pane[pane 固定摘要与 Tab]
+  alert[AlertDialog] --> mid[说明区滚动 按钮固定]</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>高度与滚动</h2>
+          <p>外壳高度在打开时由 props 算完。替换子树不改高度类，所以 Tab 切换不会再把居中弹窗上下推移。</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>形态</th><th>外壳</th><th>谁滚动</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>default + hug</td><td>随内容，不超过视口减 2rem</td><td>内容区</td></tr>
+                <tr><td>default + stable md</td><td>min(36rem, 视口减 2rem)</td><td>内容区，或 pane</td></tr>
+                <tr><td>default + stable lg</td><td>min(44rem, 视口减 2rem)</td><td>内容区，或 pane</td></tr>
+                <tr><td>default + stable xl</td><td>min(48rem, 视口减 2rem)</td><td>内容区，或 pane</td></tr>
+                <tr><td>shop</td><td>min(790px, 视口减 2rem)</td><td>内容区</td></tr>
+                <tr><td>checkout</td><td>min(44rem, 视口减 2rem)</td><td>内容区</td></tr>
+                <tr><td>gateway</td><td>保持 min(755px, 91dvh)</td><td>网关内容区；试跑对话由记录区滚</td></tr>
+                <tr><td>AlertDialog</td><td>随说明，不超过视口减 2rem</td><td>标题与按钮之间的说明</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>已点名要改成 stable 的页面：管理端和商家端订单详情、租户详情、AI 偏好记忆、自定义连接器向导。前四个固定摘要和 Tab；向导固定步骤条。</p>
+        </section>
+
+        <section id="module">
+          <h2><span data-icon="module" aria-hidden="true"></span>组件契约</h2>
+          <ul>
+            <li><code>viewport</code> 默认 <code>hug</code>，只在默认外观生效。shop、checkout、gateway 忽略它。</li>
+            <li><code>scroll</code> 默认 <code>body</code>。<code>pane</code> 要求外壳已经有界；贴内容的默认弹窗会退回内容区滚动。</li>
+            <li>业务页不写高度和滚动条颜色。滚动层复用 <code>ScrollArea</code>，加上 <code>modal-scroll</code>、<code>min-h-0</code> 和 <code>flex-1</code>。</li>
+            <li>内容区已经在滚时，子块去掉 <code>max-height</code> 加纵向溢出。宽表横向滚动保留。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>Modal 新属性如何决定外壳和滚动层</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart TD
+  accTitle: viewport 与 scroll 的判定
+  start[打开 Modal] --> app{外观是否 default}
+  app -->|否| stageH[使用舞台高度]
+  app -->|是| view{viewport}
+  view -->|hug| hugH[只保留视口上限]
+  view -->|stable| lockH[按 size 锁高]
+  stageH --> scr{scroll 是否 pane}
+  lockH --> scr
+  hugH --> body[内容区滚动]
+  scr -->|否| body
+  scr -->|是| pane[内容区不滚 内部一层滚动]</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更与核心代码</h2>
+          <p>以下为设计示意，尚未写入源码，也未运行。</p>
+          <pre><code class="language-diff">! packages/ui/src/dialog.tsx                         # viewport / scroll；stable 高度；checkout 锁高
+! packages/ui/src/tokens.css                         # .modal-scroll 6px thin
+! packages/ui/src/scroll-area.tsx                    # 滚动节点可叠加 modal-scroll 与 flex-1
+! packages/ui/src/alert-dialog.tsx                   # 上限内滚动说明，按钮固定
+! packages/ui/src/billing-stage.css                  # 全部 shop 外壳使用 790px 上限高度
+! apps/web-admin/src/pages/orders/AdminOrderDetailModal.tsx
+! apps/web-merchant/src/pages/orders/MerchantOrderDetailModal.tsx
+! apps/web-admin/src/pages/TenantsPage.tsx           # 仅租户详情弹窗
+! apps/web-merchant/src/pages/workbench/AiPreferenceModal.tsx
+! apps/web-merchant/src/pages/agents/CustomConnectorWizardModal.tsx
+! apps/web-admin/src/gallery/sections/OverlaySection.tsx
++ packages/ui/src/dialog.test.tsx                    # 高度类与确认框结构</code></pre>
+          <pre><code class="language-ts">const stableHeightClass = {
+  md: 'h-[min(36rem,calc(100dvh-2rem))]',
+  lg: 'h-[min(44rem,calc(100dvh-2rem))]',
+  xl: 'h-[min(48rem,calc(100dvh-2rem))]',
+} as const;
+
+function bodyLocksScroll(appearance: string, viewport: string, scroll: string) {
+  if (scroll !== 'pane') return false;
+  if (appearance !== 'default') return true;
+  return viewport === 'stable';
+}</code></pre>
+        </section>
+
+        <section id="summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>共享 Modal 增加贴内容与锁高两种视口，默认仍贴内容。会替换主内容的五个弹窗锁住外壳，摘要或步骤条固定，当前面板用细滚动条。确认框、选购、收银台和网关保持各自的舞台，只保证内部切换时外壳不再变高。</p>
+          <p>没有数据库和接口变更。现有短表单不用改调用。shop 与 checkout 会从贴内容变成稳定高度，短内容下方可以留白。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

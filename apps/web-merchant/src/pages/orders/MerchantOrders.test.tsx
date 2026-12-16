@@ -111,6 +111,23 @@ afterEach(() => {
 });
 
 describe('商家端订单中心与双形态收银台（AC-03 ~ AC-06）', () => {
+  it('已关闭订单显示关闭时间，按需查看支付和退款记录', async () => {
+    const order = makeOrder({ paymentStatus: 'CLOSED', closedAt: new Date().toISOString() });
+    vi.spyOn(merchantOrderApi, 'listOrders').mockResolvedValue({
+      items: [order],
+      pagination: { page: 1, pageSize: 10, total: 1, totalPages: 1, hasMore: false },
+    });
+    vi.spyOn(merchantOrderApi, 'getOrderDetail').mockResolvedValue(makeDetail(order, true));
+    renderMerchant('/settings/orders');
+    fireEvent.click(await screen.findByRole('button', { name: '查看详情' }));
+    expect(await screen.findByText('关闭时间')).toBeTruthy();
+    expect(screen.queryByText(/PLAN_UPGRADE|待履约/)).toBeNull();
+    fireEvent.mouseDown(screen.getByRole('tab', { name: /支付记录/ }));
+    expect(screen.getByText('渠道单号')).toBeTruthy();
+    fireEvent.mouseDown(screen.getByRole('tab', { name: /退款记录/ }));
+    expect(screen.getByText('暂无退款记录')).toBeTruthy();
+  });
+
   it('AC-03 & AC-04: 列表展示微元格式化金额，弹窗收银台复用已有 PENDING 二维码并支持节流查单', async () => {
     const unpaid = makeOrder();
     vi.spyOn(merchantOrderApi, 'listOrders').mockResolvedValue({

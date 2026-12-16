@@ -41,7 +41,7 @@ export {
   type DropdownMenuItemProps,
 } from './dropdown-menu.js';
 export { BrandMark, BrandLogo, type BrandMarkProps, type BrandLogoProps } from './brand-logo.js';
-export { Modal, type ModalSize } from './dialog.js';
+export { Modal, type ModalScroll, type ModalSize, type ModalViewport } from './dialog.js';
 export { ModalFormFooter, type ModalFormFooterProps } from './form-actions.js';
 export { Notification } from './notification.js';
 export {

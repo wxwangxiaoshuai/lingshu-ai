@@ -1,4 +1,4 @@
-import {Modal, EmptyState, ScrollArea, StatusBadge, Surface, Text} from '@lingshu/ui';
+import {Modal, EmptyState, StatusBadge, Surface, Text} from '@lingshu/ui';
 import type { MerchantCreditLedgerDto } from '../../api/credit-api';
 import {formatDateTime, formatMeterKeyForMerchant, LEDGER_ENTRY_META, } from './credit-labels';
 
@@ -91,8 +91,7 @@ export function MerchantLedgerDetailModal({
               description="该笔变动未涉及具体积分桶拆分（例如透支抵扣或纯状态记录）。"
             />
           ) : (
-            <ScrollArea ariaLabel="积分桶扣减明细列表" maxHeight={260}>
-              <div className="space-y-2">
+            <div className="space-y-2">
                 {entry.allocations.map((alloc, idx) => (
                   <Surface
                     key={alloc.id}
@@ -115,8 +114,7 @@ export function MerchantLedgerDetailModal({
                     </Text>
                   </Surface>
                 ))}
-              </div>
-            </ScrollArea>
+            </div>
           )}
           <Text as="p" size="label" tone="subtle">
             系统默认优先消耗即将到期的积分批次，不足部分自动顺延至下一顺位积分。

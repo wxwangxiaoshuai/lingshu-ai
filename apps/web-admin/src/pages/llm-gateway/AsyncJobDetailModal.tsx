@@ -254,7 +254,7 @@ export function AsyncJobDetailModal({ jobId, onClose }: AsyncJobDetailModalProps
             {asrSegments.length > 0 ? (
               <div className="space-y-2">
                 <Text size="label" weight="semibold">语音转写分句时间轴</Text>
-                <Surface tone="plain" border="hairline" padding="md" radius="lg" className="max-h-60 space-y-2 overflow-y-auto">
+                <Surface tone="plain" border="hairline" padding="md" radius="lg" className="space-y-2">
                   {asrSegments.map((seg, i) => (
                     <div key={`${seg.startMs}_${i}`} className="flex items-start gap-2">
                       <Text size="label" mono tone="muted">

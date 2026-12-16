@@ -24,13 +24,13 @@ export function AlertDialog({ trigger, open, onOpenChange, title, description, c
       {trigger ? <AlertPrimitive.Trigger asChild>{trigger}</AlertPrimitive.Trigger> : null}
       <AlertPrimitive.Portal>
         <AlertPrimitive.Overlay className="fixed inset-0 z-30 bg-overlay/40" />
-        <AlertPrimitive.Content className="fixed top-1/2 left-1/2 z-40 w-[min(420px,calc(100%_-_2rem))] -translate-x-1/2 -translate-y-1/2 space-y-4 rounded-xl bg-surface p-6 text-content shadow-overlay">
-          <div className="space-y-2">
-            <AlertPrimitive.Title className="text-section font-semibold">{title}</AlertPrimitive.Title>
+        <AlertPrimitive.Content className="fixed top-1/2 left-1/2 z-40 flex max-h-[calc(100dvh_-_2rem)] w-[min(420px,calc(100%_-_2rem))] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-xl bg-surface p-6 text-content shadow-overlay">
+          <AlertPrimitive.Title className="shrink-0 text-section font-semibold">{title}</AlertPrimitive.Title>
+          <div className="modal-scroll min-h-0 space-y-4 overflow-y-auto">
             <AlertPrimitive.Description className="text-body text-content-muted">{description}</AlertPrimitive.Description>
+            {children}
           </div>
-          {children}
-          <div className="flex justify-end gap-2">
+          <div className="flex shrink-0 justify-end gap-2">
             <AlertPrimitive.Cancel asChild>
               <Button variant="secondary">{cancelLabel}</Button>
             </AlertPrimitive.Cancel>

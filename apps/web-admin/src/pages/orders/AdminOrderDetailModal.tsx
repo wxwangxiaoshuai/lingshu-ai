@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import type { OrderDetailDto } from '@lingshu/shared/orders';
 import type { OrderId, RefundOrderId } from '@lingshu/shared';
-import { Button, Modal, InlineCallout, Skeleton, Tabs, toast } from '@lingshu/ui';
+import { Button, Modal, InlineCallout, ScrollArea, Skeleton, Tabs, toast } from '@lingshu/ui';
 import { Pencil } from 'lucide-react';
 import { AdminOrderFlows } from './AdminOrderFlows';
 import { AdminOrderSnapshot, AdminOrderSummary } from './AdminOrderSummary';
@@ -126,6 +126,8 @@ export function AdminOrderDetailModal({
         open={open}
         onOpenChange={onOpenChange}
         size="lg"
+        viewport="stable"
+        scroll="pane"
         title="订单详情"
         footer={
           order && (canRetryFulfillment || canResolveConflict) ? (
@@ -162,7 +164,8 @@ export function AdminOrderDetailModal({
             </div>
           </InlineCallout>
         ) : order && detail ? (
-          <div className="flex flex-col gap-4">
+          <div className="flex min-h-0 flex-1 flex-col gap-4">
+            <div className="shrink-0 space-y-4">
             {pendingDuplicateTxs.length > 0 ? (
               <InlineCallout tone="error">
                 检测到 {pendingDuplicateTxs.length} 笔待退还的重复支付流水，请在「支付与退款」中核对。
@@ -193,17 +196,20 @@ export function AdminOrderDetailModal({
                   </Button>
                 ) : null}
             </div>
-            {tab === 'snapshot' ? <AdminOrderSnapshot order={order} /> : (
-              <AdminOrderFlows
-                detail={detail}
-                canManageOrders={canManageOrders}
-                syncingRefundId={syncingRefundId}
-                handleSyncRefund={handleSyncRefund}
-                getRemainingTxRefundMicros={getRemainingTxRefundMicros}
-                setRefundTarget={setRefundTarget}
-                setSubRefundOpen={setSubRefundOpen}
-              />
-            )}
+            </div>
+            <ScrollArea ariaLabel="订单详情当前页签" className="min-h-0 flex-1">
+              {tab === 'snapshot' ? <AdminOrderSnapshot order={order} /> : (
+                <AdminOrderFlows
+                  detail={detail}
+                  canManageOrders={canManageOrders}
+                  syncingRefundId={syncingRefundId}
+                  handleSyncRefund={handleSyncRefund}
+                  getRemainingTxRefundMicros={getRemainingTxRefundMicros}
+                  setRefundTarget={setRefundTarget}
+                  setSubRefundOpen={setSubRefundOpen}
+                />
+              )}
+            </ScrollArea>
           </div>
         ) : null}
       </Modal>

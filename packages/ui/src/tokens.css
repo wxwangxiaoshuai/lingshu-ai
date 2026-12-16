@@ -1477,6 +1477,26 @@
     background: var(--color-control-outline);
   }
 
+  /* 弹窗滚动层显式 thin，避免浮层回退成系统粗滚动条 */
+  .modal-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-outline) transparent;
+  }
+  .modal-scroll::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  .modal-scroll::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .modal-scroll::-webkit-scrollbar-thumb {
+    background: var(--color-outline);
+    border-radius: var(--radius-xs);
+  }
+  .modal-scroll::-webkit-scrollbar-thumb:hover {
+    background: var(--color-control-outline);
+  }
+
   /* 白底胶囊 Toast：纯白底 + 1px 极轻描边 + 弥散投影 + 左侧语义图标 */
   [data-sonner-toaster] [data-sonner-toast] {
     background: var(--color-surface) !important;

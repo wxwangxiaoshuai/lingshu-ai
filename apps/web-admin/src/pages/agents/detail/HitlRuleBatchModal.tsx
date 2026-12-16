@@ -5,6 +5,7 @@ import {
   FormField,
   Modal,
   RadioGroup,
+  ScrollArea,
   StatusBadge,
   Surface,
   Tag,
@@ -162,6 +163,8 @@ export function HitlRuleBatchModal({
       title="批量添加审批覆写规则"
       description="从内置动作、已启用外部连接器与范围通配规则中勾选动作，统一设定审批等级。"
       size="lg"
+      viewport="stable"
+      scroll="pane"
       footer={
         <>
           <Button type="button" variant="secondary" onClick={onClose}>
@@ -178,7 +181,7 @@ export function HitlRuleBatchModal({
         </>
       }
     >
-      <div className="space-y-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-4">
         <FormField label="目标审批等级">
           {() => (
             <RadioGroup
@@ -197,7 +200,8 @@ export function HitlRuleBatchModal({
           onChange={(e) => setKeyword(e.target.value)}
         />
 
-        <div className="max-h-80 space-y-3 overflow-y-auto pr-1">
+        <ScrollArea ariaLabel="审批动作列表" className="min-h-0 flex-1">
+        <div className="space-y-3">
           {filteredGroups.length === 0 ? (
             <Text as="p" size="label" tone="muted" className="py-6 text-center">
               未找到匹配的审批动作
@@ -261,6 +265,7 @@ export function HitlRuleBatchModal({
             })
           )}
         </div>
+        </ScrollArea>
 
         {/* 手动输入自定义合法动作键 */}
         <FormField
