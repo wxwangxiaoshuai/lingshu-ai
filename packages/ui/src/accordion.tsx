@@ -96,7 +96,7 @@ export function Accordion({
             key={item.value}
             className={cn(
               'overflow-hidden rounded-md border border-outline transition-colors duration-200 motion-reduce:transition-none',
-              isOpen ? 'border-brand/25 bg-surface' : 'bg-surface-subtle/70',
+              isOpen ? 'border-brand/25 bg-surface' : 'bg-surface',
             )}
           >
             <button

@@ -329,7 +329,7 @@ export function ModelDiscoveryModal({
           </InlineCallout>
 
           {recommendedProfiles.length > 0 ? (
-            <Surface tone="subtle" border="hairline" radius="md" padding="sm">
+            <Surface tone="plain" border="hairline" radius="md" padding="sm">
               <div className="space-y-2">
                 <Text size="body" weight="semibold">
                   推荐关联的路由策略
@@ -375,7 +375,7 @@ export function ModelDiscoveryModal({
       ) : (
         <div className="space-y-4">
           {/* 顶部开放字典状态条 + 手动新增兜底入口 */}
-          <Surface tone="subtle" border="hairline" radius="md" padding="sm">
+          <Surface tone="plain" border="hairline" radius="md" padding="sm">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <StatusBadge tone={data?.catalogStatus.state === 'DEGRADED' ? 'orange' : 'green'}>
@@ -445,7 +445,7 @@ export function ModelDiscoveryModal({
           {errorMsg ? <InlineCallout tone="error">{errorMsg}</InlineCallout> : null}
 
           {loading ? (
-            <Surface tone="subtle" border="hairline" radius="md" padding="md">
+            <Surface tone="plain" border="hairline" radius="md" padding="md">
               <Text size="body" tone="muted">
                 正在拉取厂商模型清单并匹配开放字典…
               </Text>
@@ -478,7 +478,7 @@ export function ModelDiscoveryModal({
                 return (
                   <Surface
                     key={`${m.modelType}:${m.providerModelId}`}
-                    tone="subtle"
+                    tone="plain"
                     border="hairline"
                     radius="md"
                     padding="sm"

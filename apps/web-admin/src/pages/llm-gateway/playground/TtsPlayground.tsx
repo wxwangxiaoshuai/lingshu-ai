@@ -149,7 +149,7 @@ export function TtsPlayground({ target, config, modelsByKey }: TtsPlaygroundProp
       <PlaygroundExecutionSummaryBar summary={summary} />
 
       {result ? (
-        <Surface tone="subtle" padding="md" radius="lg" className="space-y-3">
+        <Surface tone="plain" border="hairline" padding="md" radius="lg" className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             <Tag tone="blue">
               计费字符数：<Text mono>{result.billedChars}</Text>

@@ -100,7 +100,7 @@ export function QualificationPreviewModal({
       ) : error ? (
         <InlineCallout tone="error">凭证加载失败：{error}</InlineCallout>
       ) : !data ? null : isImage ? (
-        <Surface tone="subtle" padding="sm" className="flex max-h-[65vh] justify-center overflow-auto">
+        <Surface tone="plain" border="hairline" padding="sm" className="flex max-h-[65vh] justify-center overflow-auto">
           <img
             src={data.downloadUrl}
             alt={`白名单「${wordLabel}」资质证明文件 ${data.originalFileName}`}

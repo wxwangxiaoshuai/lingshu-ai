@@ -26,7 +26,7 @@ export function BpsMultiplierEditor({ value, keys, onChange }: BpsMultiplierEdit
   }
 
   return (
-    <Surface tone="subtle" padding="sm" radius="md" className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+    <Surface tone="plain" border="hairline" padding="sm" radius="md" className="grid grid-cols-1 gap-3 sm:grid-cols-3">
       {keys.map((item) => {
         const bps = value[item.key];
         const displayVal = typeof bps === 'number' ? String(Number((bps / 10_000).toFixed(2))) : '';

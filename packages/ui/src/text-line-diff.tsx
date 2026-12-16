@@ -105,7 +105,7 @@ export function TextLineDiff({
       role="region"
       aria-label="提示词行级差异对比"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-surface-subtle/60 px-3 py-2 text-caption text-content-muted">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-surface px-3 py-2 text-caption text-content-muted">
         <span>
           {beforeLabel} → {afterLabel}
         </span>

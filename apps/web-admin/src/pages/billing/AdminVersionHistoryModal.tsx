@@ -1,5 +1,5 @@
 import {useEffect, useState} from 'react';
-import {Divider, EmptyState, InlineCallout, Modal, Skeleton, StatusBadge, Surface, Tag, Text, VersionDiffTable, } from '@lingshu/ui';
+import {EmptyState, InlineCallout, Modal, Skeleton, StatusBadge, Surface, Tag, Text, VersionDiffTable, } from '@lingshu/ui';
 import {adminBillingApi} from '../../api/billing-api';
 import {CATALOG_STATUS_META, formatAdminDateTime} from './billing-labels';
 import {buildVersionDiffRows, extractSnapshotFields} from './version-snapshot-helpers';
@@ -58,9 +58,8 @@ export function AdminVersionHistoryModal(props: AdminVersionHistoryModalProps) {
     <Modal
       open={props.open}
       onOpenChange={props.onOpenChange}
-      size="xl"
-      title={`版本 · ${props.targetTitle ?? props.targetKey ?? ''}`}
-      description="结构化字段前后对照，不暴露底层 JSON 原始快照。"
+      size="lg"
+      title={`版本历史 · ${props.targetTitle ?? props.targetKey ?? ''}`}
     >
       {loading ? (
         <div className="space-y-3">
@@ -72,7 +71,7 @@ export function AdminVersionHistoryModal(props: AdminVersionHistoryModalProps) {
       ) : items.length === 0 ? (
         <EmptyState title="暂无版本记录" description="保存新配置后将自动归档版本快照。" />
       ) : (
-        <div className="space-y-4">
+        <Surface divided className="[overflow-wrap:anywhere]">
           {items.map((item, idx) => {
             const parsed = extractSnapshotFields(props.targetKind, item.snapshot);
             const prevItem = items[idx + 1];
@@ -89,10 +88,7 @@ export function AdminVersionHistoryModal(props: AdminVersionHistoryModalProps) {
               <Surface
                 key={item.id}
                 tone="plain"
-                border="outline"
-                radius="lg"
-                padding="md"
-                className="space-y-3"
+                className="space-y-4 py-4 first:pt-0 last:pb-0"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
@@ -100,7 +96,7 @@ export function AdminVersionHistoryModal(props: AdminVersionHistoryModalProps) {
                       v{item.version}{idx === 0 ? ' · 当前' : ''}
                     </Tag>
                     <Text size="body" weight="semibold">
-                      {item.changeNote || '常规配置更新'}
+                      {item.changeNote === '系统初始化 Seed' ? '初始配置' : item.changeNote || '常规配置更新'}
                     </Text>
                   </div>
                   <Text size="label" mono tone="subtle">
@@ -116,14 +112,14 @@ export function AdminVersionHistoryModal(props: AdminVersionHistoryModalProps) {
                     onlyChangedDefault
                   />
                 ) : (
-                  <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 sm:grid-cols-3">
-                    {parsed.fields.map((f) => (
+                  <div className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-3">
+                    {parsed.fields.filter((field) => field.value !== '—').map((f) => (
                       <div key={f.key} className="space-y-0.5">
                         <Text as="div" size="label" tone="muted">{f.label}</Text>
                         {f.key === 'status' ? (
                           <StatusBadge tone={statusTone}>{f.value}</StatusBadge>
                         ) : (
-                          <Text as="div" size="label" weight="medium" mono={f.mono}>
+                          <Text as="div" size="body" weight="medium" mono={f.mono}>
                             {f.value}
                           </Text>
                         )}
@@ -143,17 +139,17 @@ export function AdminVersionHistoryModal(props: AdminVersionHistoryModalProps) {
                   </div>
                 ) : null}
 
-                <Divider />
+
 
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <Text size="label" tone="subtle">
-                    操作人账号：<Text size="label" mono tone="muted">{item.createdBy}</Text>
+                    操作人 · {item.createdBy === 'usr_system_seed' ? '系统' : item.createdBy}
                   </Text>
                 </div>
               </Surface>
             );
           })}
-        </div>
+        </Surface>
       )}
     </Modal>
   );

@@ -35,7 +35,7 @@ export function AgentInteractionConfigFields({
   const displayName = agentName.trim() || '该员工';
 
   return (
-    <Surface tone="subtle" padding="md" radius="md" className="space-y-3">
+    <Surface tone="plain" border="hairline" padding="md" radius="md" className="space-y-3">
       <div>
         <Text as="p" size="body" weight="medium">
           商家端交互配置

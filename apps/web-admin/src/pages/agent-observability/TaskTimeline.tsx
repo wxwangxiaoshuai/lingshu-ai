@@ -27,7 +27,7 @@ interface TimelineProps {
 /** 每层复用同一时间线，避免子员工只能查看第一步。 */
 export function TaskTimeline({ node, selected, onSelect, busy }: TimelineProps) {
   return (
-    <Surface tone="subtle" padding="sm">
+    <Surface tone="plain" border="hairline" padding="sm">
       <div className="space-y-2 [overflow-wrap:anywhere]">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Text size="body" weight="semibold">{node.agentName}</Text>

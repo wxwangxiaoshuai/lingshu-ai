@@ -479,7 +479,7 @@ export function ModelPlaygroundModal(props: ModelPlaygroundModalProps) {
 
         {/* UI-05：对话策略生效能力摘要、原生上传入口、桥接只读胶囊与三态思考开关 */}
         {mode === 'stream' && (effectiveCaps || effectiveThinkingPolicy !== 'off' || canAttachImage || canAttachAudio || canAttachVideo || canAttachDocument) ? (
-          <Surface tone="subtle" border="hairline" radius="md" padding="sm">
+          <Surface tone="plain" border="hairline" radius="md" padding="sm">
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -707,7 +707,7 @@ export function ModelPlaygroundModal(props: ModelPlaygroundModalProps) {
               </div>
             </div>
             {embResult ? (
-              <Surface tone="subtle" padding="md" radius="lg" className="space-y-3">
+              <Surface tone="plain" border="hairline" padding="md" radius="lg" className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <Text weight="semibold">两段文本语义相似度</Text>
                   <Text mono weight="semibold">{embResult.similarityPercent.toFixed(1)}%</Text>
@@ -753,7 +753,7 @@ export function ModelPlaygroundModal(props: ModelPlaygroundModalProps) {
                 {rerankResult.map((item, rank) => {
                   const pct = Math.round(item.relevanceBps / 100);
                   return (
-                    <Surface key={`${item.index}_${rank}`} tone="subtle" padding="sm" radius="md" className="space-y-2">
+                    <Surface key={`${item.index}_${rank}`} tone="plain" border="hairline" padding="sm" radius="md" className="space-y-2">
                       <div className="flex items-center justify-between gap-2">
                         <Text size="label" weight="semibold">第 {rank + 1} 名（原序 #{item.index + 1}）</Text>
                         <Text size="label" mono weight="semibold">{(item.relevanceBps / 100).toFixed(1)}%</Text>
@@ -822,7 +822,7 @@ export function ModelPlaygroundModal(props: ModelPlaygroundModalProps) {
               </Button>
             </div>
             {ocrResult ? (
-              <Surface tone="subtle" padding="md" radius="lg" className="space-y-2">
+              <Surface tone="plain" border="hairline" padding="md" radius="lg" className="space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <Tag tone="wathet">引擎：{OCR_ENGINE_LABELS[ocrResult.engineType] ?? '文档解析引擎'}</Tag>
                   <Tag tone="gray">解析页数：{ocrResult.pageCount} 页</Tag>
@@ -930,7 +930,7 @@ export function ModelPlaygroundModal(props: ModelPlaygroundModalProps) {
               </Button>
             </div>
             {modResult ? (
-              <Surface tone="subtle" padding="md" radius="lg" className="space-y-3" aria-live="polite">
+              <Surface tone="plain" border="hairline" padding="md" radius="lg" className="space-y-3" aria-live="polite">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <StatusBadge
                     tone={modResult.decision === 'pass' ? 'green' : modResult.decision === 'review' ? 'orange' : 'red'}

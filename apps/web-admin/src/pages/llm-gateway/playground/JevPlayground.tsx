@@ -320,7 +320,7 @@ export function JevPlayground({ target, modelsByKey }: JevPlaygroundProps) {
       </div>
 
       {primitive === 'choice' ? (
-        <Surface tone="subtle" border="hairline" radius="md" padding="sm">
+        <Surface tone="plain" border="hairline" radius="md" padding="sm">
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <Text size="label" weight="semibold">
@@ -416,7 +416,7 @@ export function JevPlayground({ target, modelsByKey }: JevPlaygroundProps) {
         ) : null}
 
         {!running && !error && !result ? (
-          <Surface tone="subtle" border="hairline" radius="md" padding="md">
+          <Surface tone="plain" border="hairline" radius="md" padding="md">
             <Text size="label" tone="muted">
               选择上方原语与业务样例后点击「执行裁决试跑」，查看概率分布与实际命中的裁决引擎层级。
             </Text>
@@ -439,7 +439,7 @@ export function JevPlayground({ target, modelsByKey }: JevPlaygroundProps) {
               </InlineCallout>
             ) : null}
 
-            <Surface tone="subtle" border="hairline" radius="lg" padding="md">
+            <Surface tone="plain" border="hairline" radius="lg" padding="md">
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">

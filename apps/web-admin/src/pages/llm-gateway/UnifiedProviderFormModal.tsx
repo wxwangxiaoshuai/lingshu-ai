@@ -394,7 +394,7 @@ export function UnifiedProviderFormModal({
                         const selectedJevProtoSpec =
                           isExtraJevDomain && draft.protocol ? MODEL_PROTOCOL_MANIFEST[draft.protocol] : null;
                         return (
-                          <Surface key={domain} tone="subtle" border="hairline" radius="md" padding="sm">
+                          <Surface key={domain} tone="plain" border="hairline" radius="md" padding="sm">
                             <div className="space-y-2.5">
                               <div className="flex flex-wrap items-center justify-between gap-2">
                                 <Text size="body" weight="semibold">

@@ -289,7 +289,7 @@ export function PlatformDictionariesTab() {
               return (
                 <Surface
                   key={d.id}
-                  tone={selected ? 'selected' : 'subtle'}
+                  tone={selected ? 'selected' : 'plain'}
                   border="hairline"
                   radius="md"
                   padding="sm"

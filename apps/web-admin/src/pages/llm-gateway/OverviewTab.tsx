@@ -299,7 +299,7 @@ export function OverviewTab({
       <Surface
         as="section"
         aria-label="体验与缓存护航指标"
-        tone="subtle"
+        tone="plain"
         radius="lg"
         border="hairline"
         padding="md"
@@ -421,7 +421,7 @@ export function OverviewTab({
               </div>
 
               {/* 2. 轻量语义复杂度分流（JEV）专项观测 */}
-              <Surface tone="subtle" radius="md" border="hairline" padding="sm" className="space-y-1">
+              <Surface tone="plain" radius="md" border="hairline" padding="sm" className="space-y-1">
                 <div className="flex items-center justify-between gap-2">
                   <Text size="label" weight="medium">
                     轻量语义复杂度分流（JEV）
@@ -467,7 +467,7 @@ export function OverviewTab({
               </Surface>
 
               {/* 3. 容灾切备与灰度回退 */}
-              <Surface tone="subtle" radius="md" border="hairline" padding="sm" className="space-y-1">
+              <Surface tone="plain" radius="md" border="hairline" padding="sm" className="space-y-1">
                 <div className="flex items-center justify-between gap-2">
                   <Text size="label" weight="medium">
                     容灾切备与灰度回退
@@ -505,7 +505,7 @@ export function OverviewTab({
               </Surface>
 
               {/* 4. 结构化输出 JSON 修复率 */}
-              <Surface tone="subtle" radius="md" border="hairline" padding="sm" className="space-y-1">
+              <Surface tone="plain" radius="md" border="hairline" padding="sm" className="space-y-1">
                 <Text as="div" size="label" weight="medium">
                   结构化输出 JSON 修复率
                 </Text>
@@ -553,7 +553,7 @@ export function OverviewTab({
                     return (
                       <Surface
                         key={item.profileKey}
-                        tone="subtle"
+                        tone="plain"
                         radius="md"
                         border="hairline"
                         padding="sm"

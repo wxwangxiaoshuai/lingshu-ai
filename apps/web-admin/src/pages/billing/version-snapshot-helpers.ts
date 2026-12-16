@@ -36,9 +36,9 @@ function asNumber(val: unknown): number | null {
   return typeof val === 'number' && Number.isFinite(val) ? val : null;
 }
 
-function formatDiscountBps(bps: number | null): string {
+export function formatDiscountBps(bps: number | null): string {
   if (bps === null || bps >= 10000) return '无折扣（原价）';
-  return bps % 100 === 0 ? `${bps / 100} 折` : `${(bps / 1000).toFixed(1)} 折`;
+  return `${bps / 1000} 折`;
 }
 
 /** 将 SKU 或计量规则快照解析为运营可读的结构化字段列表 */

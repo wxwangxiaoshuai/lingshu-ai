@@ -79,7 +79,7 @@ export function AgentSkillBindingField({
           </div>
         </InlineCallout>
       ) : (
-        <Surface tone="subtle" radius="md" padding="sm" className="space-y-2">
+        <Surface tone="plain" border="hairline" radius="md" padding="sm" className="space-y-2">
           <Text as="p" size="label" tone="muted">
             已选 {selectedCodes.length} 项（仅允许加载所选平台/行业技能 + 商家门店自建技能；全不选表示不加载任何平台/行业技能）：
           </Text>

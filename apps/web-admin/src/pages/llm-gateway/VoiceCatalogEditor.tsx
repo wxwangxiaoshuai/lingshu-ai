@@ -42,7 +42,7 @@ export function VoiceCatalogEditor({ value, onChange }: VoiceCatalogEditorProps)
           value.map((entry) => (
             <Surface
               key={entry.id}
-              tone="subtle"
+              tone="plain" border="hairline"
               padding="sm"
               radius="md"
               className="flex items-center justify-between gap-2"

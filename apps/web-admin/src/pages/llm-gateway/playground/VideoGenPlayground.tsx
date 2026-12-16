@@ -258,7 +258,7 @@ export function VideoGenPlayground({
       ) : null}
 
       {jobDetail?.outputFiles?.some((f) => f.mimeType.startsWith('video/') && f.previewUrl) ? (
-        <Surface tone="subtle" padding="sm" radius="md" className="space-y-2">
+        <Surface tone="plain" border="hairline" padding="sm" radius="md" className="space-y-2">
           {jobDetail.outputFiles
             .filter((f) => f.mimeType.startsWith('video/') && f.previewUrl)
             .map((f) => (

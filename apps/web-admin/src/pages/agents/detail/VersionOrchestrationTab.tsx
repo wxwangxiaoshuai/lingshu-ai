@@ -441,7 +441,7 @@ export function VersionOrchestrationTab({
               {() => (
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   {CORE_TOOLS.map((tool) => (
-                    <Surface key={tool.code} tone="subtle" border="hairline" radius="md" padding="sm" className="space-y-0.5">
+                    <Surface key={tool.code} tone="plain" border="hairline" radius="md" padding="sm" className="space-y-0.5">
                       <Checkbox
                         checked={form.allowedTools.includes(tool.code)}
                         disabled={!isEditable}
@@ -465,7 +465,7 @@ export function VersionOrchestrationTab({
                     const field = tool.code === 'delegate_to_agent' ? 'delegateTargetCodes' : 'handoffTargetCodes';
                     const whitelist = form[field] ?? [];
                     return (
-                      <Surface key={tool.code} tone="subtle" border="hairline" radius="md" padding="md" className="space-y-3">
+                      <Surface key={tool.code} tone="plain" border="hairline" radius="md" padding="md" className="space-y-3">
                         <div>
                           <Checkbox
                             checked={enabled}

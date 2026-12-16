@@ -143,7 +143,7 @@ export function InvocationDetailModal({
             ) : null}
 
             {/* 955 FR-08：链路追踪标识与一键复制 */}
-            <Surface tone="subtle" padding="sm" radius="md" className="flex flex-wrap items-center gap-2">
+            <Surface tone="plain" border="hairline" padding="sm" radius="md" className="flex flex-wrap items-center gap-2">
               <Button
                 type="button"
                 variant="text"
@@ -189,7 +189,7 @@ export function InvocationDetailModal({
             </Surface>
 
             {detail.asyncJobId || (detail.billingMultiplierBps && detail.billingMultiplierBps !== 10_000) ? (
-              <Surface tone="subtle" padding="sm" radius="md" className="flex flex-wrap items-center justify-between gap-2">
+              <Surface tone="plain" border="hairline" padding="sm" radius="md" className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-3">
                   {detail.billingMultiplierBps ? (
                     <Text size="label">
@@ -220,7 +220,7 @@ export function InvocationDetailModal({
               </Surface>
             ) : null}
 
-            <Surface tone="subtle" padding="md" radius="lg" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <Surface tone="plain" border="hairline" padding="md" radius="lg" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <div>
                 <Text size="label" tone="muted">未缓存输入</Text>
                 <div><Text mono weight="semibold">{detail.inputUncachedTokens.toLocaleString()}</Text></div>
@@ -278,7 +278,7 @@ export function InvocationDetailModal({
 
             <div className="space-y-3">
               <Text size="label" weight="semibold">脱敏请求摘要</Text>
-              <Surface tone="subtle" padding="md" radius="md" className="max-h-48 overflow-y-auto">
+              <Surface tone="plain" border="hairline" padding="md" radius="md" className="max-h-48 overflow-y-auto">
                 <Text size="label" mono>
                   {detail.bodyPurgedAt
                     ? '正文已按 30 天安全保留策略自动清理。'
@@ -287,7 +287,7 @@ export function InvocationDetailModal({
               </Surface>
 
               <Text size="label" weight="semibold">脱敏响应摘要</Text>
-              <Surface tone="subtle" padding="md" radius="md" className="max-h-48 overflow-y-auto">
+              <Surface tone="plain" border="hairline" padding="md" radius="md" className="max-h-48 overflow-y-auto">
                 <Text size="label" mono>
                   {detail.bodyPurgedAt
                     ? '正文已按 30 天安全保留策略自动清理。'

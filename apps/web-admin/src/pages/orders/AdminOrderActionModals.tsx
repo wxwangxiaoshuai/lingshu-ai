@@ -67,7 +67,7 @@ export function RetryFulfillmentModal(props: {
       open={props.open}
       onOpenChange={props.onOpenChange}
       title="重试订单履约"
-      description="将重新触发该已支付订单的业务履约处理器，仅适用于 PAID + FAILED 异常单。"
+      description="该订单已支付但履约失败。重试将重新发放权益，请先核对履约记录。"
       footer={
         <>
           <Button variant="secondary" onClick={() => props.onOpenChange(false)}>
@@ -287,7 +287,7 @@ export function CreateRefundModal(props: {
         </InlineCallout>
 
         {props.target ? (
-          <Surface tone="subtle" radius="md" border="hairline" className="space-y-1.5 p-3">
+          <Surface tone="plain" radius="md" border="hairline" className="space-y-1.5 p-3">
             <div className="flex items-center justify-between gap-2">
               <Text size="label" tone="muted">原路退回渠道</Text>
               <StatusBadge tone="blue">
@@ -319,7 +319,7 @@ export function CreateRefundModal(props: {
           </Button>
         </div>
 
-        <FormField label="退款金额（元）*" description="精确到分（0.01 元），内部自动转为整数微元提交">
+        <FormField label="退款金额（元）*" description="最多填写两位小数，金额不能超过剩余可退金额">
           {(c) => (
             <TextInput
               {...c}

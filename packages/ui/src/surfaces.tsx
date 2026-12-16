@@ -1,13 +1,16 @@
 import { useState, type ReactNode } from 'react';
 import { Check, ChevronDown, ChevronRight } from 'lucide-react';
 
-/** 轻表格容器：无竖向边框、仅保留水平极轻分割线、表头浅灰 12px、48px 行高与柔和悬停态 */
-export function LightTable({ label, children }: { label: string; children: ReactNode }) {
+/** 轻表格容器：无竖向边框、仅保留水平极轻分割线、白底弱化列名、48px 行高与柔和悬停态 */
+export function LightTable({ label, children, stickyActions }: { label: string; children: ReactNode; stickyActions?: boolean }) {
+  const actionStyles = stickyActions
+    ? '[&_tr>*:last-child]:sticky [&_tr>*:last-child]:right-0 [&_tr>*:last-child]:text-right [&_th:last-child]:bg-surface [&_td:last-child]:bg-surface'
+    : '';
   return (
     <div role="region" aria-label={label} tabIndex={0} className="overflow-x-auto focus-visible:outline-offset-[-2px]">
       <table
         aria-label={label}
-        className="w-full min-w-max border-collapse text-left text-body text-content [&_thead_tr]:border-b [&_thead_tr]:border-hairline [&_thead_tr]:bg-surface-subtle [&_th]:px-4 [&_th]:py-2.5 [&_th]:text-label [&_th]:font-medium [&_th]:text-content-muted [&_tbody_tr]:border-b [&_tbody_tr]:border-hairline [&_tbody_tr]:transition-colors [&_tbody_tr:hover]:bg-surface-subtle/60 [&_td]:px-4 [&_td]:py-3"
+        className={`${actionStyles} w-full min-w-max border-collapse text-left text-body text-content [&_thead_tr]:border-b [&_thead_tr]:border-hairline [&_thead_tr]:bg-surface [&_th]:px-3 [&_th]:py-2.5 [&_th]:text-label [&_th]:font-medium [&_th]:text-content-muted [&_tbody_tr]:border-b [&_tbody_tr]:border-hairline [&_tbody_tr]:motion-safe:transition-colors [&_tbody_tr:hover]:bg-workspace [&_td]:px-3 [&_td]:py-3`}
       >
         {children}
       </table>

@@ -82,16 +82,16 @@ export function DataTable<Row>({
   const alignCls = (c: DataTableColumn<Row>) => (c.numeric || c.align === 'right' ? 'text-right' : undefined);
   const stickyHeaderCls = (c: DataTableColumn<Row>) =>
     c.sticky === 'left'
-      ? 'sticky left-0 z-10 border-r border-hairline bg-surface-subtle'
+      ? 'sticky left-0 z-10 bg-surface'
       : c.sticky === 'right'
-        ? 'sticky right-0 z-10 border-l border-hairline bg-surface-subtle'
+        ? 'sticky right-0 z-10 bg-surface'
         : undefined;
   // sticky 单元格用 bg-inherit，才能透出行级 tone 底色
   const stickyCellCls = (c: DataTableColumn<Row>) =>
     c.sticky === 'left'
-      ? 'sticky left-0 z-10 border-r border-hairline bg-inherit'
+      ? 'sticky left-0 z-10 bg-inherit'
       : c.sticky === 'right'
-        ? 'sticky right-0 z-10 border-l border-hairline bg-inherit shadow-xs'
+        ? 'sticky right-0 z-10 bg-inherit shadow-xs'
         : undefined;
   const rowToneCls = (tone: 'warning' | 'danger' | undefined) =>
     tone === 'warning'

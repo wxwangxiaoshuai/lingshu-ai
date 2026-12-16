@@ -149,7 +149,7 @@ export function AsrPlayground({ target, config, modelsByKey }: AsrPlaygroundProp
       <PlaygroundExecutionSummaryBar summary={summary} />
 
       {result ? (
-        <Surface tone="subtle" padding="md" radius="lg" className="space-y-3">
+        <Surface tone="plain" border="hairline" padding="md" radius="lg" className="space-y-3">
           <div className="flex items-center justify-between">
             <Text size="label" weight="semibold">转写全文</Text>
             <Text size="label" mono tone="muted">有效时长 {Math.ceil(result.durationMs / 1000)} 秒</Text>

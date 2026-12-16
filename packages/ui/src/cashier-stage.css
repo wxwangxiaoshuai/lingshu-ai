@@ -190,7 +190,7 @@
   font-size: var(--text-label);
   padding: 11px 18px;
   color: var(--color-content-muted);
-  background: var(--color-surface-subtle);
+  background: var(--color-surface);
 }
 
 .cashier-order-row > :nth-child(2) {
@@ -336,9 +336,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 16px;
+  padding: 4px 0;
   border-radius: var(--radius-lg);
-  background: var(--color-surface-subtle);
+  background: var(--color-surface);
   overflow-wrap: anywhere;
 }
 

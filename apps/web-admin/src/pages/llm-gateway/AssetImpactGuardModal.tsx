@@ -134,7 +134,7 @@ export function AssetImpactGuardModal({
             {state.impacts.map((item) => (
               <Surface
                 key={`${item.profileKey}-${item.reason}`}
-                tone="subtle"
+                tone="plain"
                 border="hairline"
                 radius="md"
                 padding="sm"
@@ -177,7 +177,7 @@ export function AssetImpactGuardModal({
         ) : null}
 
         {isConfirmMode ? (
-          <Surface tone="subtle" border="hairline" radius="md" padding="sm">
+          <Surface tone="plain" border="hairline" radius="md" padding="sm">
             <Checkbox
               checked={confirmed}
               onCheckedChange={(v) => setConfirmed(Boolean(v))}

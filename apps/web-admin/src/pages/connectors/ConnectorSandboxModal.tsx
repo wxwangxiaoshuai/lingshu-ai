@@ -126,14 +126,14 @@ export function ConnectorSandboxModal({
             {errorMsg ? <InlineCallout tone="error">{errorMsg}</InlineCallout> : null}
 
             {!result ? (
-              <Surface tone="subtle" radius="md" border="hairline" padding="md">
+              <Surface tone="plain" radius="md" border="hairline" padding="md">
                 <Text as="p" size="label" tone="muted">
                   点击左侧「运行试跑」查看实时耗时、预估扣费点数与结构化结果摘要。
                 </Text>
               </Surface>
             ) : (
               <div className="space-y-4">
-                <Surface tone="subtle" radius="md" border="hairline" padding="md" className="space-y-2">
+                <Surface tone="plain" radius="md" border="hairline" padding="md" className="space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <StatusBadge tone={result.ok ? 'green' : 'red'}>
                       {result.ok ? '执行成功' : '执行异常'}
@@ -176,7 +176,7 @@ export function ConnectorSandboxModal({
                       value: 'raw-response',
                       title: '查看脱敏原始响应',
                       content: (
-                        <Surface tone="subtle" radius="sm" padding="sm" className="overflow-x-auto">
+                        <Surface tone="plain" border="hairline" radius="sm" padding="sm" className="overflow-x-auto">
                           <Text as="span" size="label" mono className="whitespace-pre-wrap break-all">
                             {result.responsePreview || '（空响应）'}
                           </Text>

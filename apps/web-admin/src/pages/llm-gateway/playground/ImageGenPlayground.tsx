@@ -212,7 +212,7 @@ export function ImageGenPlayground({
       {jobDetail?.outputFiles && jobDetail.outputFiles.length > 0 ? (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {jobDetail.outputFiles.map((f) => (
-            <Surface key={f.fileId} tone="subtle" padding="sm" radius="md" className="space-y-2">
+            <Surface key={f.fileId} tone="plain" border="hairline" padding="sm" radius="md" className="space-y-2">
               {f.previewUrl ? (
                 <img
                   src={f.previewUrl}

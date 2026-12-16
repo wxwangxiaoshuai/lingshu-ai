@@ -102,7 +102,7 @@ export function AdminAdjustOrderPriceModal(props: AdminAdjustOrderPriceModalProp
       }
     >
       <div className="space-y-4">
-        <Surface tone="subtle" radius="md" padding="md" className="grid grid-cols-2 gap-3">
+        <Surface tone="plain" border="hairline" radius="md" padding="md" className="grid grid-cols-2 gap-3">
           <div>
             <Text size="label" tone="muted">订单原价（上限）</Text>
             <Text as="div" size="body" weight="semibold" mono>

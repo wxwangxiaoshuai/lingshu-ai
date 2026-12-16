@@ -95,7 +95,7 @@ export function AdminOAuthCallbackPage() {
   }, [sessionStatus, state, code, oauthError, location.pathname, location.search, navigate]);
 
   return (
-    <Surface tone="subtle" className="flex min-h-screen items-center justify-center p-6">
+    <Surface tone="plain" border="hairline" className="flex min-h-screen items-center justify-center p-6">
       <Card className="w-full max-w-md space-y-4">
         {phase === 'loading' ? (
           <div role="status" aria-live="polite" className="flex flex-col items-center gap-3 py-6 text-center">

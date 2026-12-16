@@ -91,7 +91,7 @@ function LaneMetricGrid({
 
   return (
     <Surface
-      tone={isCanary ? 'selected' : 'subtle'}
+      tone={isCanary ? 'selected' : 'plain'}
       radius="md"
       border="hairline"
       padding="md"

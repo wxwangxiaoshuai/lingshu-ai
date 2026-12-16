@@ -137,7 +137,7 @@ export function AdjustCreditsModal(props: {
       }
     >
       <div className="space-y-4">
-        <Surface tone="subtle" radius="md" padding="sm" className="grid grid-cols-3 gap-2">
+        <Surface tone="plain" border="hairline" radius="md" padding="sm" className="grid grid-cols-3 gap-2">
           <div>
             <Text size="label" tone="muted">净可用上限</Text>
             <Text as="div" size="body" weight="semibold" mono>

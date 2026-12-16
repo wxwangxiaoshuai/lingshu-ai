@@ -246,7 +246,7 @@ export function AdminSubscriptionRefundModal(props: AdminSubscriptionRefundModal
         {refundMode !== 'SCHEDULED' && loadingPreview ? (
           <Skeleton className="h-28 w-full" />
         ) : refundMode !== 'SCHEDULED' && preview ? (
-          <Surface tone="subtle" radius="md" padding="md" className="space-y-2">
+          <Surface tone="plain" border="hairline" radius="md" padding="md" className="space-y-2">
             <div className="flex items-center justify-between">
               <Text size="label" tone="muted">订单实付 / 已退金额</Text>
               <Text size="label" mono>
@@ -278,7 +278,7 @@ export function AdminSubscriptionRefundModal(props: AdminSubscriptionRefundModal
         {error ? <InlineCallout tone="error">{error}</InlineCallout> : null}
 
         {refundMode === 'SCHEDULED' ? (
-          <Surface tone="subtle" radius="md" padding="md" className="space-y-2">
+          <Surface tone="plain" border="hairline" radius="md" padding="md" className="space-y-2">
             {segments.length ? segments.map((seg) => (
               <Text key={seg.id} size="label" mono>
                 {seg.planCode} · {new Date(seg.startAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })}

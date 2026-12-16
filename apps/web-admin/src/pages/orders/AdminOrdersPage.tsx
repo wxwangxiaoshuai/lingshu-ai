@@ -17,7 +17,7 @@ import {
 import type { OrderId } from '@lingshu/shared';
 import {
   Button,
-  Card,
+  OrderStatusDot,
   DataTable,
   DateRange,
   EmptyState,
@@ -26,7 +26,6 @@ import {
   SegmentedControl,
   SelectInput,
   StatusBadge,
-  Surface,
   Text,
   TextInput,
   toast,
@@ -47,7 +46,7 @@ const QUICK_VIEW_OPTIONS: readonly { readonly value: QuickView; readonly label: 
   { value: 'all', label: '全部' },
   { value: 'failed', label: '履约失败' },
   { value: 'conflict', label: '状态冲突' },
-  { value: 'duplicate', label: '极端双付' },
+  { value: 'duplicate', label: '重复支付' },
 ];
 
 const PAYMENT_OPTIONS = [
@@ -87,6 +86,7 @@ export function AdminOrdersPage() {
   const canManageOrders =
     permissions.includes('admin.orders.manage') || permissions.includes('admin.tenants.manage');
 
+  const [advanced, setAdvanced] = useState(false);
   const [quickView, setQuickView] = useState<QuickView>('all');
   // 文本检索采用草稿/已提交分离，避免逐字输入不完整 ID 触发后端 400 校验报错（CR-01, CR-02）
   const [draftSearch, setDraftSearch] = useState<TextSearchFilters>(EMPTY_TEXT_FILTERS);
@@ -164,6 +164,7 @@ export function AdminOrdersPage() {
   }
 
   function handleReset() {
+    setAdvanced(false);
     setQuickView('all');
     setDraftSearch(EMPTY_TEXT_FILTERS);
     setAppliedSearch(EMPTY_TEXT_FILTERS);
@@ -176,7 +177,7 @@ export function AdminOrdersPage() {
   const columns: readonly DataTableColumn<OrderSummaryDto>[] = [
     {
       key: 'id',
-      header: '订单号 / 标题',
+      header: '订单信息',
       sticky: 'left',
       cell: (row) => (
         <div className="flex max-w-[210px] flex-col gap-0.5">
@@ -190,7 +191,7 @@ export function AdminOrdersPage() {
       header: '租户 ID',
       cell: (row) => (
         <div className="flex items-center gap-1">
-          <Text size="label" mono>{row.tenantId}</Text>
+          <Text size="label" mono title={row.tenantId}>{row.tenantId.length > 14 ? `${row.tenantId.slice(0, 6)}…${row.tenantId.slice(-6)}` : row.tenantId}</Text>
           <Button
             size="sm"
             variant="text"
@@ -204,11 +205,6 @@ export function AdminOrdersPage() {
           </Button>
         </div>
       ),
-    },
-    {
-      key: 'biz',
-      header: '业务域 / 类型',
-      cell: (row) => <Text size="label" tone="muted">{row.bizDomain} / {row.bizType}</Text>,
     },
     {
       key: 'amount',
@@ -228,9 +224,7 @@ export function AdminOrdersPage() {
       key: 'paymentStatus',
       header: '支付状态',
       cell: (row) => (
-        <StatusBadge tone={ORDER_PAYMENT_STATUS_META[row.paymentStatus].tone}>
-          {ORDER_PAYMENT_STATUS_META[row.paymentStatus].label}
-        </StatusBadge>
+        <OrderStatusDot {...ORDER_PAYMENT_STATUS_META[row.paymentStatus]} />
       ),
     },
     {
@@ -238,7 +232,8 @@ export function AdminOrdersPage() {
       header: '履约状态',
       cell: (row) => {
         const meta = getFulfillmentStatusMeta(row.paymentStatus, row.fulfillmentStatus);
-        return <StatusBadge tone={meta.tone}>{meta.label}</StatusBadge>;
+        if (row.paymentStatus === 'CLOSED' && row.fulfillmentStatus === 'PENDING') return '—';
+        return <OrderStatusDot {...meta} />;
       },
     },
     {
@@ -248,7 +243,7 @@ export function AdminOrdersPage() {
         const labels: string[] = [];
         if (row.fulfillmentStatus === 'FAILED') labels.push('履约失败');
         if (row.fulfillmentStatus === 'CONFLICT') labels.push('状态冲突');
-        if (row.hasDuplicatePaid) labels.push('极端双付');
+        if (row.hasDuplicatePaid) labels.push('重复支付');
         if (labels.length === 0) {
           return <Text size="label" tone="muted">—</Text>;
         }
@@ -282,9 +277,8 @@ export function AdminOrdersPage() {
   return (
     <PageContainer
       title="订单与退款"
-      description="跨租户检索交易订单，处理履约异常、重复支付与原路退款。"
     >
-      <div className="flex flex-col gap-5">
+      <div className="admin-ops admin-ops-panel space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <SegmentedControl
             aria-label="订单异常快捷视图"
@@ -295,14 +289,13 @@ export function AdminOrdersPage() {
             }}
             options={QUICK_VIEW_OPTIONS}
           />
-          <Button size="sm" variant="text" onClick={handleReset}>
-            重置全部筛选
-          </Button>
+          <Text size="label" tone="muted">共 {total} 笔订单</Text>
+
         </div>
 
         <form onSubmit={handleSearchSubmit} className="flex flex-col gap-3">
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-3 lg:grid-cols-6">
-            <TextInput
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <TextInput controlSize="md"
               aria-label="按租户 ID 检索"
               name="tenantId"
               autoComplete="off"
@@ -311,7 +304,7 @@ export function AdminOrdersPage() {
               value={draftSearch.tenantId}
               onChange={(e) => setDraftSearch((prev) => ({ ...prev, tenantId: e.target.value }))}
             />
-            <TextInput
+            <TextInput controlSize="md"
               aria-label="按订单号检索"
               name="orderId"
               autoComplete="off"
@@ -320,16 +313,7 @@ export function AdminOrdersPage() {
               value={draftSearch.orderId}
               onChange={(e) => setDraftSearch((prev) => ({ ...prev, orderId: e.target.value }))}
             />
-            <TextInput
-              aria-label="按外部交易号检索"
-              name="outTradeNo"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="输入渠道交易单号…"
-              value={draftSearch.outTradeNo}
-              onChange={(e) => setDraftSearch((prev) => ({ ...prev, outTradeNo: e.target.value }))}
-            />
-            <SelectInput
+            <SelectInput controlSize="md"
               aria-label="按支付状态筛选"
               value={paymentFilter}
               onValueChange={(v) => {
@@ -338,7 +322,7 @@ export function AdminOrdersPage() {
               }}
               options={PAYMENT_OPTIONS}
             />
-            <SelectInput
+            <SelectInput controlSize="md"
               aria-label="按履约状态筛选"
               disabled={quickView === 'failed' || quickView === 'conflict'}
               value={
@@ -356,17 +340,36 @@ export function AdminOrdersPage() {
             />
             <DateRange
               ariaLabel="按创建日期范围筛选"
-              size="lg"
+              size="md"
               value={dateRange}
               onChange={(next) => {
                 setDateRange(next);
                 setPage(1);
               }}
             />
+            <div className="flex flex-wrap items-center gap-2">
+            <Button type="submit" size="md" variant="primary">
+              查询
+            </Button>
+            <Button type="button" size="sm" variant="text" onClick={handleReset}>
+              重置
+            </Button>
+            <Button type="button" size="sm" variant="text" aria-expanded={advanced} onClick={() => setAdvanced(!advanced)}>
+              {advanced ? '收起筛选' : '更多筛选'}{!advanced && (draftSearch.outTradeNo || draftSearch.bizDomain || draftSearch.bizType) ? ' · 已填写' : ''}
+            </Button>
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="w-48">
-              <TextInput
+          {advanced && <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <TextInput controlSize="md"
+              aria-label="按外部交易号检索"
+              name="outTradeNo"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="输入渠道交易单号…"
+              value={draftSearch.outTradeNo}
+              onChange={(e) => setDraftSearch((prev) => ({ ...prev, outTradeNo: e.target.value }))}
+            />
+              <TextInput controlSize="md"
                 aria-label="按业务域筛选"
                 name="bizDomain"
                 autoComplete="off"
@@ -375,9 +378,7 @@ export function AdminOrdersPage() {
                 value={draftSearch.bizDomain}
                 onChange={(e) => setDraftSearch((prev) => ({ ...prev, bizDomain: e.target.value }))}
               />
-            </div>
-            <div className="w-48">
-              <TextInput
+              <TextInput controlSize="md"
                 aria-label="按业务类型筛选"
                 name="bizType"
                 autoComplete="off"
@@ -386,11 +387,7 @@ export function AdminOrdersPage() {
                 value={draftSearch.bizType}
                 onChange={(e) => setDraftSearch((prev) => ({ ...prev, bizType: e.target.value }))}
               />
-            </div>
-            <Button type="submit" size="md" variant="primary">
-              查询
-            </Button>
-          </div>
+          </div>}
         </form>
 
         {!loading && !error && items.length === 0 ? (
@@ -404,15 +401,6 @@ export function AdminOrdersPage() {
             }
           />
         ) : (
-          <Card className="overflow-hidden p-0">
-            <Surface border="bottom-hairline" className="flex items-center justify-between px-5 py-4">
-              <Text as="h2" size="body" weight="semibold" tone="default">
-                跨租户交易订单与退款治理
-              </Text>
-              <Text size="label" tone="muted">
-                共 {total} 笔订单
-              </Text>
-            </Surface>
             <DataTable
               label="跨租户订单列表"
               columns={columns}
@@ -427,7 +415,6 @@ export function AdminOrdersPage() {
               error={error ?? undefined}
               onRetry={() => void loadOrders()}
             />
-          </Card>
         )}
 
         {total > 0 ? (

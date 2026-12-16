@@ -58,7 +58,7 @@ export function VersionDiffTable({
       {changedCount === 0 ? (
         <div
           role="status"
-          className="rounded-lg border border-hairline bg-surface-subtle/60 px-4 py-5 text-center text-body text-content-muted"
+          className="rounded-lg border border-hairline bg-surface px-4 py-5 text-center text-body text-content-muted"
         >
           两个版本关键配置完全一致
         </div>
@@ -66,7 +66,7 @@ export function VersionDiffTable({
         <div className="overflow-x-auto rounded-lg border border-hairline bg-surface">
           <table className="w-full border-collapse text-left text-body">
             <thead>
-              <tr className="border-b border-hairline bg-surface-subtle/70 text-label font-medium text-content-muted">
+              <tr className="border-b border-hairline bg-surface text-label font-medium text-content-muted">
                 <th scope="col" className="px-3.5 py-2.5">配置项</th>
                 <th scope="col" className="px-3.5 py-2.5">{fromVersionLabel}</th>
                 <th scope="col" className="px-3.5 py-2.5">{toVersionLabel}</th>

@@ -92,7 +92,7 @@ describe('管理端企业认证工作台与独立详情页', () => {
     const viewButtons = screen.getAllByRole('button', { name: '查看详情' });
     fireEvent.click(viewButtons[0]!);
     expect(await screen.findByRole('dialog')).toBeTruthy();
-    expect(screen.getByText(/该单据生命周期流水/)).toBeTruthy();
+    expect(screen.getByText(/核验流水/)).toBeTruthy();
     fireEvent.click(screen.getAllByRole('button', { name: '关闭' })[0]!);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 

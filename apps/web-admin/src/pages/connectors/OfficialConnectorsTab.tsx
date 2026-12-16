@@ -148,7 +148,7 @@ export function OfficialConnectorsTab({
       cell: (row) => (
         <div className="flex min-w-52 max-w-64 items-center gap-2.5">
           <Surface
-            tone="subtle"
+            tone="plain" border="hairline"
             radius="md"
             className="inline-flex size-8 shrink-0 items-center justify-center p-1.5"
           >

@@ -168,7 +168,7 @@ export function AsyncJobDetailModal({ jobId, onClose }: AsyncJobDetailModalProps
               <StepRail label="异步作业执行状态轨" steps={railSteps} />
             </div>
 
-            <Surface tone="subtle" padding="md" radius="lg" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <Surface tone="plain" border="hairline" padding="md" radius="lg" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <div>
                 <Text size="label" tone="muted">规格计费倍率</Text>
                 <div><Text mono weight="semibold">{formatMultiplier(detail.billingMultiplierBps)}</Text></div>
@@ -209,7 +209,7 @@ export function AsyncJobDetailModal({ jobId, onClose }: AsyncJobDetailModalProps
                 <Text size="label" weight="semibold">安全存储成品预览</Text>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   {detail.outputFiles.map((file) => (
-                    <Surface key={file.fileId} tone="subtle" padding="sm" radius="md" className="space-y-2">
+                    <Surface key={file.fileId} tone="plain" border="hairline" padding="sm" radius="md" className="space-y-2">
                       {file.previewUrl && file.mimeType.startsWith('image/') ? (
                         <img
                           src={file.previewUrl}
@@ -254,7 +254,7 @@ export function AsyncJobDetailModal({ jobId, onClose }: AsyncJobDetailModalProps
             {asrSegments.length > 0 ? (
               <div className="space-y-2">
                 <Text size="label" weight="semibold">语音转写分句时间轴</Text>
-                <Surface tone="subtle" padding="md" radius="lg" className="max-h-60 space-y-2 overflow-y-auto">
+                <Surface tone="plain" border="hairline" padding="md" radius="lg" className="max-h-60 space-y-2 overflow-y-auto">
                   {asrSegments.map((seg, i) => (
                     <div key={`${seg.startMs}_${i}`} className="flex items-start gap-2">
                       <Text size="label" mono tone="muted">
@@ -272,7 +272,7 @@ export function AsyncJobDetailModal({ jobId, onClose }: AsyncJobDetailModalProps
 
             <div className="space-y-2">
               <Text size="label" weight="semibold">脱敏输入参数摘要</Text>
-              <Surface tone="subtle" padding="md" radius="lg" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <Surface tone="plain" border="hairline" padding="md" radius="lg" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {Object.entries(detail.inputSummary)
                   .filter(([, v]) => v !== undefined && v !== null && v !== '')
                   .map(([k, v]) => (

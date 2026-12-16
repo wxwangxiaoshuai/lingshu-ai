@@ -48,10 +48,10 @@ export function SegmentedControl<T extends string>({
         text
           ? 'flex w-full items-center justify-between'
           : catalog
-            ? 'inline-flex max-w-full flex-wrap rounded-lg bg-surface-subtle p-0.5'
+            ? 'inline-flex max-w-full flex-wrap rounded-lg bg-surface p-0.5'
             : wrap
-              ? 'flex flex-wrap rounded-md border border-hairline bg-surface-subtle p-1'
-              : 'inline-flex max-w-full overflow-x-auto rounded-md border border-hairline bg-surface-subtle p-1',
+              ? 'flex flex-wrap rounded-md border border-hairline bg-surface p-1'
+              : 'inline-flex max-w-full overflow-x-auto rounded-md border border-hairline bg-surface p-1',
         !text && (size === 'sm' ? 'gap-0.5' : 'gap-1'),
         className,
       )}

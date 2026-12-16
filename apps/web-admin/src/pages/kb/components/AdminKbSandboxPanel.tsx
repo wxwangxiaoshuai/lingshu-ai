@@ -128,7 +128,7 @@ export function AdminKbSandboxPanel(props: AdminKbSandboxPanelProps) {
           </div>
         )
       ) : (
-        <Surface tone="subtle" radius="md" padding="md">
+        <Surface tone="plain" border="hairline" radius="md" padding="md">
           <Text tone="muted">{running ? '正在检索…' : '输入问题后，这里会显示命中文档、相关度和引用片段。'}</Text>
         </Surface>
       )}

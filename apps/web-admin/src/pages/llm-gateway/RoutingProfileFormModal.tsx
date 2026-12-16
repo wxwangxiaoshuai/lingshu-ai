@@ -646,7 +646,7 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
         {error ? <InlineCallout tone="error">{error}</InlineCallout> : null}
 
         {props.allowProfileSwitch && props.onSwitchProfile && props.allProfiles.length > 0 ? (
-          <Surface tone="subtle" radius="md" border="hairline" padding="sm">
+          <Surface tone="plain" radius="md" border="hairline" padding="sm">
             <FormField label="目标路由策略（可原地切换）" id="prf-switch-select">
               {(c) => (
                 <SelectInput
@@ -1041,7 +1041,7 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
         {isConversational ? (
           <div className="space-y-3">
             {/* 1. 会话粘滞 */}
-            <Surface tone="subtle" radius="md" border="hairline" padding="md" className="space-y-3">
+            <Surface tone="plain" radius="md" border="hairline" padding="md" className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="space-y-0.5">
                   <Text as="div" size="body" weight="semibold">
@@ -1079,7 +1079,7 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
 
             {/* 2. 智能分级规则增强（含 JEV 语义复杂度分流） */}
             {routingMode === 'auto_tier' ? (
-              <Surface tone="subtle" radius="md" border="hairline" padding="md" className="space-y-3">
+              <Surface tone="plain" radius="md" border="hairline" padding="md" className="space-y-3">
                 <Text as="div" size="body" weight="semibold">
                   智能分级与语义分流规则
                 </Text>

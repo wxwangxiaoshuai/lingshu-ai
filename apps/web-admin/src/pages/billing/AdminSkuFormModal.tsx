@@ -376,7 +376,7 @@ export function AdminSkuFormModal(props: AdminSkuFormModalProps) {
             <FormField label="云端并发上限（路）" id="sku-concurrency">
               {(c) => <TextInput {...c} type="number" value={cloudConcurrencyLimit} onChange={(e) => setCloudConcurrencyLimit(e.target.value)} />}
             </FormField>
-            <FormField label="加油包折扣（bps，8500=85折）" id="sku-pack-bps">
+            <FormField label="加油包折扣（bps，8500=8.5折）" id="sku-pack-bps">
               {(c) => <TextInput {...c} type="number" value={creditPackDiscountBps} onChange={(e) => setCreditPackDiscountBps(e.target.value)} />}
             </FormField>
             <FormField label="月赠结转比例（bps，5000=50%）" id="sku-carry-bps">

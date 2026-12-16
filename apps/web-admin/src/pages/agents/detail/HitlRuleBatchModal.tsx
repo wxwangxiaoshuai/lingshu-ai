@@ -206,7 +206,7 @@ export function HitlRuleBatchModal({
             filteredGroups.map((group) => {
               const unconfiguredCount = group.items.filter((i) => !existingOverrides[i.actionKey]).length;
               return (
-                <Surface key={group.id} tone="subtle" border="hairline" radius="md" padding="sm" className="space-y-2">
+                <Surface key={group.id} tone="plain" border="hairline" radius="md" padding="sm" className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <Text as="span" size="label" weight="semibold">
                       {group.title}

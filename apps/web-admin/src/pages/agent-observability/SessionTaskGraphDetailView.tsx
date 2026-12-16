@@ -231,7 +231,7 @@ export function SessionTaskGraphDetailView({
                 <Heading level={4}>跨会话 Handoff 血缘链</Heading>
                 <div className="space-y-2">
                   {replay.handoffs.map((h) => (
-                    <Surface key={h.handoffId} tone="subtle" padding="sm">
+                    <Surface key={h.handoffId} tone="plain" border="hairline" padding="sm">
                       <div className="flex items-center justify-between gap-2">
                         <Text size="body">
                           {h.fromAgentName} → {h.toAgentName}
@@ -291,7 +291,7 @@ export function SessionTaskGraphDetailView({
                       </Text>
                       {selectedStep.pinnedEvidences.length > 0 ? (
                         selectedStep.pinnedEvidences.map((ev, i) => (
-                          <Surface key={`${ev.sourceId}-${i}`} tone="subtle" padding="sm">
+                          <Surface key={`${ev.sourceId}-${i}`} tone="plain" border="hairline" padding="sm">
                             <div className="space-y-1">
                               <div className="flex items-center justify-between gap-2">
                                 <Text size="body" weight="medium">
@@ -360,7 +360,7 @@ export function SessionTaskGraphDetailView({
                       </div>
 
                       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                        <Surface tone="subtle" padding="sm">
+                        <Surface tone="plain" border="hairline" padding="sm">
                           <div className="space-y-1">
                             <Text size="label" tone="muted">
                               原始会话输出摘要
@@ -368,7 +368,7 @@ export function SessionTaskGraphDetailView({
                             <Text size="body">{forkResult.originalSummary || '无历史文本摘要'}</Text>
                           </div>
                         </Surface>
-                        <Surface tone="subtle" padding="sm">
+                        <Surface tone="plain" border="hairline" padding="sm">
                           <div className="space-y-1">
                             <Text size="label" tone="muted">
                               沙箱复现输出

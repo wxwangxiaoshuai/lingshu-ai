@@ -259,7 +259,7 @@ export function PlatformSkillModal({
         {linkedConnectors.length > 0 ? (
           <FormField label="限定关联工具（可选，不选则开放已选连接器全部工具）">
             {() => (
-              <Surface tone="subtle" radius="md" border="hairline" padding="sm" className="space-y-2">
+              <Surface tone="plain" radius="md" border="hairline" padding="sm" className="space-y-2">
                 {linkedConnectors.flatMap((c) =>
                   c.toolsSnapshot.map((t) => (
                     <Checkbox

@@ -121,7 +121,7 @@ export function PlaygroundExecutionSummaryBar({
     summary.costCnyMicros !== undefined ? microsToYuanString(summary.costCnyMicros) : null;
 
   return (
-    <Surface tone="subtle" border="hairline" radius="md" padding="sm">
+    <Surface tone="plain" border="hairline" radius="md" padding="sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <Tag tone={isFallback ? 'orange' : 'wathet'}>{summary.routeTag}</Tag>

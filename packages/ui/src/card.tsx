@@ -28,7 +28,7 @@ export function Card({ children, className, padding, interactive }: CardProps) {
 export function MetricCapsule(props: { label: string; value: string; subText?: string; highlight?: boolean }) {
   const { highlight } = props;
   return (
-    <div className={cn('space-y-1 rounded-md p-4', highlight ? 'bg-surface-selected' : 'bg-surface-subtle')}>
+    <div className={cn('space-y-1 rounded-md p-4', highlight ? 'bg-surface-selected' : 'bg-surface')}>
       <div className={cn('text-label', highlight ? 'text-brand-action' : 'text-content-muted')}>{props.label}</div>
       <div className={cn('num text-metric font-semibold', highlight ? 'text-brand-action' : 'text-content')}>
         {props.value}

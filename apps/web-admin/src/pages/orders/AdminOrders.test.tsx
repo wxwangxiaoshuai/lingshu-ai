@@ -1,3 +1,4 @@
+import { AdminOrderSnapshot } from './AdminOrderSummary';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -138,11 +139,11 @@ describe('管理端跨租户订单与退款运维工作台（AC-07 ~ AC-10）', 
 
     renderAdmin('/orders');
     expect(await screen.findByText('旗舰版年付套餐')).toBeTruthy();
-    // 快捷筛选 radio 与异常类型列均展示「极端双付」
-    expect(screen.getAllByText('极端双付').length).toBeGreaterThanOrEqual(2);
+    // 快捷筛选 radio 与异常类型列均展示「重复支付」
+    expect(screen.getAllByText('重复支付').length).toBeGreaterThanOrEqual(2);
 
-    // 切换快捷视图「极端双付」
-    fireEvent.click(screen.getByRole('radio', { name: '极端双付' }));
+    // 切换快捷视图「重复支付」
+    fireEvent.click(screen.getByRole('radio', { name: '重复支付' }));
     await waitFor(() =>
       expect(listSpy).toHaveBeenCalledWith(expect.objectContaining({ hasDuplicatePaid: true })),
     );
@@ -263,6 +264,7 @@ describe('管理端跨租户订单与退款运维工作台（AC-07 ~ AC-10）', 
 
     // 输入未完整 ID 与业务域/类型时不立即发请求（CR-01）
     fireEvent.change(screen.getByLabelText('按订单号检索'), { target: { value: 'ord_partial' } });
+    fireEvent.click(screen.getByRole('button', { name: '更多筛选' }));
     fireEvent.change(screen.getByLabelText('按业务域筛选'), { target: { value: 'subscription' } });
     fireEvent.change(screen.getByLabelText('按业务类型筛选'), { target: { value: 'PLAN_UPGRADE' } });
     expect(listSpy).toHaveBeenCalledTimes(1);
@@ -311,5 +313,30 @@ describe('管理端跨租户订单与退款运维工作台（AC-07 ~ AC-10）', 
     expect(await screen.findByText('多付款已退/处理中')).toBeTruthy();
     expect(screen.queryByRole('button', { name: '退还多付款' })).toBeNull();
     expect(screen.queryByText(/检测到 .* 笔待退还的重复支付流水/)).toBeNull();
+    fireEvent.mouseDown(screen.getByRole('tab', { name: '商品与业务快照' }));
+    expect(screen.getByText('业务域')).toBeTruthy();
+    expect(screen.getByText('套餐升级')).toBeTruthy();
+    expect(screen.queryByText('PLAN_UPGRADE')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '查看排障字段' }));
+    expect(screen.getByText('PLAN_UPGRADE')).toBeTruthy();
+    fireEvent.mouseDown(screen.getByRole('tab', { name: '支付与退款' }));
+    expect(screen.getByText('多付款已退/处理中')).toBeTruthy();
   });
+});
+
+it('套餐续费快照只显示一次周期和套餐，并区分权益与技术字段', () => {
+  const order = makeOrder({
+    bizType: 'PLAN_RENEWAL',
+    bizPayload: { billingCycle: 'MONTHLY', targetPlanCode: 'PRO' },
+    bizSnapshot: { lineItems: [{
+      skuType: 'PLAN', planCode: 'PRO', billingCycle: 'MONTHLY', monthlyGrantPoints: 5000,
+      quotaSnapshot: { maxStores: 3 },
+    }] },
+  });
+  render(<AdminOrderSnapshot order={order} />);
+  expect(screen.getByText('套餐续费')).toBeTruthy();
+  expect(screen.getByText('按月付费')).toBeTruthy();
+  expect(screen.getByText('全能增长小队')).toBeTruthy();
+  expect(screen.getByText('3 家')).toBeTruthy();
+  expect(screen.queryByText(/lineItems|PLAN_RENEWAL|MONTHLY/)).toBeNull();
 });

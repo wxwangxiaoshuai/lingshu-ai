@@ -90,7 +90,7 @@ export function AdminMarginSimulatorPanel(props: AdminMarginSimulatorPanelProps)
   }
 
   return (
-    <Surface tone="subtle" radius="lg" padding="md" className="space-y-3">
+    <Surface tone="plain" border="hairline" radius="lg" padding="md" className="space-y-3">
       <div className="flex items-center justify-between gap-2">
         <Text weight="semibold">改价前毛利试算</Text>
         <Button type="button" size="sm" variant="secondary" loading={simLoading} onClick={() => void handleRunSimulate()}>

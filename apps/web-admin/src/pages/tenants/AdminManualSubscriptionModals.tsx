@@ -228,7 +228,7 @@ export function AdminManualActivateModal(props: AdminManualActivateModalProps) {
         </div>
 
         {overrideOpen ? (
-          <Surface tone="subtle" radius="md" padding="md" className="space-y-3">
+          <Surface tone="plain" border="hairline" radius="md" padding="md" className="space-y-3">
             <FormField
               label={`合同实收总额（元，内部月指导价参考：¥${selectedSku ? microsToYuanString(selectedSku.basePriceMicros) : '—'}）`}
               id="ma-contract-yuan"

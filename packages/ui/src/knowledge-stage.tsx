@@ -50,7 +50,7 @@ export function KnowledgeViewToggle(props: {
     <div
       role="group"
       aria-label={props.ariaLabel ?? '切换展示视图'}
-      className="inline-flex items-center gap-1 rounded-md bg-surface-subtle p-1"
+      className="inline-flex items-center gap-1 rounded-md bg-surface p-1"
     >
       <Button
         type="button"

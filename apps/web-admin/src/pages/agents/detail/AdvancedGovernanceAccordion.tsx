@@ -228,7 +228,7 @@ export function AdvancedGovernanceAccordion({
                       存在 {validationErrorCount} 项护栏参数越界或格式无效，请修正标红字段后将自动保存。
                     </InlineCallout>
                   ) : null}
-                  <Surface tone="subtle" border="hairline" radius="md" padding="md" className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                  <Surface tone="plain" border="hairline" radius="md" padding="md" className="grid grid-cols-1 gap-4 md:grid-cols-3">
                     <FormField label="最大推理步数（1~30）" error={fieldErrors.maxSteps}>
                       {(control) => (
                         <TextInput
@@ -298,7 +298,7 @@ export function AdvancedGovernanceAccordion({
                   </Surface>
 
                   {/* 组 2：上下文记忆与合规思考 */}
-                  <Surface tone="subtle" border="hairline" radius="md" padding="md" className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <Surface tone="plain" border="hairline" radius="md" padding="md" className="grid grid-cols-1 gap-4 md:grid-cols-2">
                     <div className="flex items-center justify-between gap-3">
                       <div>
                         <Text as="p" size="label" weight="medium">
@@ -360,7 +360,7 @@ export function AdvancedGovernanceAccordion({
                   </Surface>
 
                   {/* 组 3：会话并发排队 */}
-                  <Surface tone="subtle" border="hairline" radius="md" padding="md" className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <Surface tone="plain" border="hairline" radius="md" padding="md" className="grid grid-cols-1 gap-4 md:grid-cols-2">
                     <FormField label="同会话并发排队策略">
                       {(control) => (
                         <SelectInput
@@ -418,7 +418,7 @@ export function AdvancedGovernanceAccordion({
                   </div>
 
                   {overrideEntries.length === 0 ? (
-                    <Surface tone="subtle" border="hairline" radius="md" padding="md">
+                    <Surface tone="plain" border="hairline" radius="md" padding="md">
                       <Text as="p" size="label" tone="muted">
                         暂未配置审批覆写规则，所有工具将沿用各自默认审批等级。
                       </Text>
@@ -475,7 +475,7 @@ export function AdvancedGovernanceAccordion({
                       {overrideEntries.map(([actionKey, level]) => (
                         <Surface
                           key={actionKey}
-                          tone="subtle"
+                          tone="plain"
                           border="hairline"
                           radius="md"
                           padding="sm"

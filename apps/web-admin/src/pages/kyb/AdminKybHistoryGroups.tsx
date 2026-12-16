@@ -5,7 +5,7 @@ import { ATTEMPT_LABEL, CHECK_LABEL, CHECK_TONE, formatDateTime, KYB_STATUS_LABE
 
 function ModalRow(props: { label: string; children: ReactNode; mono?: boolean }) {
   return (
-    <div className="grid grid-cols-1 gap-1 py-2 sm:grid-cols-[104px_1fr] sm:items-center sm:gap-3">
+    <div className="grid grid-cols-1 gap-1 py-2 sm:grid-cols-[84px_minmax(0,1fr)] sm:items-center sm:gap-3">
       <Text as="dt" size="label" tone="muted">{props.label}</Text>
       <Text as="dd" size="body" mono={props.mono} className="min-w-0 break-words">
         {props.children}
@@ -16,7 +16,7 @@ function ModalRow(props: { label: string; children: ReactNode; mono?: boolean })
 
 function AttemptRow(props: { item: AdminKybAttempt }) {
   return (
-    <div className="space-y-2 py-3">
+    <div className="space-y-2 py-3 [overflow-wrap:anywhere]">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <StatusBadge tone={CHECK_TONE[props.item.checkStatus]}>
           {`${ATTEMPT_LABEL[props.item.attemptType]} · ${CHECK_LABEL[props.item.checkStatus]}`}
@@ -24,10 +24,10 @@ function AttemptRow(props: { item: AdminKybAttempt }) {
         <Text size="label" tone="muted" mono>{formatDateTime(props.item.createdAt)}</Text>
       </div>
       <div className="grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-2">
-        <Text size="label" tone="muted" truncate>提交企业：{props.item.companyName}</Text>
-        <Text size="label" tone="muted" mono truncate>信用代码：{props.item.creditCode}</Text>
-        <Text size="label" tone="muted" truncate>法定代表人：{props.item.legalPersonName}</Text>
-        <Text size="label" tone="muted" mono truncate>操作人：{props.item.actorUserId}</Text>
+        <Text size="label" tone="muted" className="[overflow-wrap:anywhere]">提交企业：{props.item.companyName}</Text>
+        <Text size="label" tone="muted" mono className="[overflow-wrap:anywhere]">信用代码：{props.item.creditCode}</Text>
+        <Text size="label" tone="muted" className="[overflow-wrap:anywhere]">法定代表人：{props.item.legalPersonName}</Text>
+        <Text size="label" tone="muted" mono className="[overflow-wrap:anywhere]">操作人：{props.item.actorUserId}</Text>
       </div>
       {props.item.reason ? <Text as="p" size="label">原因/备注：{props.item.reason}</Text> : null}
     </div>
@@ -59,7 +59,7 @@ export function AdminKybHistoryGroups(props: {
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between gap-2">
-        <Heading level={3} size="section">同租户认证单据与聚合流水</Heading>
+        <Heading level={3} size="section">认证记录</Heading>
         <Text size="label" tone="muted">
           共 <Text mono weight="semibold">{props.detail.tenantVerifications.length}</Text> 条单据 ·{' '}
           <Text mono weight="semibold">{props.detail.attempts.length}</Text> 条流水
@@ -76,11 +76,9 @@ export function AdminKybHistoryGroups(props: {
             return (
               <Surface
                 key={item.id}
-                tone={isCurrent ? 'selected' : 'subtle'}
-                radius="md"
-                border="hairline"
-                padding="md"
-                className="space-y-3"
+                tone="plain"
+                border="bottom-hairline"
+                className="space-y-2 pb-3 [overflow-wrap:anywhere]"
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 space-y-1">
@@ -94,7 +92,7 @@ export function AdminKybHistoryGroups(props: {
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
                     <StatusBadge tone={KYB_STATUS_TONE[item.status]}>{KYB_STATUS_LABEL[item.status]}</StatusBadge>
-                    <Button type="button" variant="secondary" size="sm" onClick={() => setSelected(item)}>
+                    <Button type="button" variant="text" size="sm" onClick={() => setSelected(item)}>
                       查看详情
                     </Button>
                   </div>
@@ -103,7 +101,7 @@ export function AdminKybHistoryGroups(props: {
                 {list.length > 0 ? (
                   <>
                     <Divider />
-                    <Surface tone="plain" radius="sm" padding="sm" divided>
+                    <Surface tone="plain" divided>
                       {list.map((attempt) => <AttemptRow key={attempt.id} item={attempt} />)}
                     </Surface>
                   </>
@@ -117,9 +115,9 @@ export function AdminKybHistoryGroups(props: {
       )}
 
       {orphanAttempts.length > 0 ? (
-        <Surface tone="subtle" radius="md" border="hairline" padding="md" className="space-y-2">
+        <Surface tone="plain" className="space-y-2">
           <Text as="p" size="label" weight="semibold">未生成单据的核验尝试（如上游异常）</Text>
-          <Surface tone="plain" radius="sm" padding="sm" divided>
+          <Surface tone="plain" divided>
             {orphanAttempts.map((attempt) => <AttemptRow key={attempt.id} item={attempt} />)}
           </Surface>
         </Surface>
@@ -128,22 +126,19 @@ export function AdminKybHistoryGroups(props: {
       <Modal
         open={Boolean(selected)}
         onOpenChange={(open) => { if (!open) setSelected(null); }}
-        title={selected ? `${selected.companyName} · 单据详情` : '单据详情'}
-        description={selected ? `认证单号 ${selected.id} · 所属租户 ${selected.tenantId}` : undefined}
-        footer={
-          <div className="flex justify-end">
-            <Button type="button" variant="secondary" onClick={() => setSelected(null)}>关闭</Button>
-          </div>
-        }
+        size="lg"
+        title="认证单据详情"
       >
         {selected ? (
-          <div className="max-h-[65vh] space-y-4 overflow-y-auto pr-1">
-            <Surface tone="subtle" radius="md" padding="md" divided>
-              <dl>
-                <ModalRow label="单据状态">
-                  <StatusBadge tone={KYB_STATUS_TONE[selected.status]}>{KYB_STATUS_LABEL[selected.status]}</StatusBadge>
-                </ModalRow>
-                <ModalRow label="企业名称">{selected.companyName}</ModalRow>
+          <div className="space-y-4 [overflow-wrap:anywhere]">
+            <Surface tone="plain">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Heading level={3} size="section">{selected.companyName}</Heading>
+                <StatusBadge tone={KYB_STATUS_TONE[selected.status]}>{KYB_STATUS_LABEL[selected.status]}</StatusBadge>
+              </div>
+              <dl className="mt-3 grid gap-x-5 sm:grid-cols-2">
+                <ModalRow label="认证单号" mono>{selected.id}</ModalRow>
+                <ModalRow label="租户编号" mono>{selected.tenantId}</ModalRow>
                 <ModalRow label="信用代码" mono>{selected.creditCode}</ModalRow>
                 <ModalRow label="法定代表人">
                   {selected.legalPersonName}{' '}
@@ -161,11 +156,11 @@ export function AdminKybHistoryGroups(props: {
             <Divider />
 
             <div className="space-y-2">
-              <Heading level={3} size="section">该单据生命周期流水（{selectedAttempts.length}）</Heading>
+              <Heading level={3} size="section">核验流水（{selectedAttempts.length}）</Heading>
               {selectedAttempts.length === 0 ? (
                 <Text size="label" tone="muted">该单据暂无操作流水</Text>
               ) : (
-                <Surface tone="subtle" radius="md" padding="sm" divided>
+                <Surface tone="plain" divided>
                   {selectedAttempts.map((attempt) => <AttemptRow key={attempt.id} item={attempt} />)}
                 </Surface>
               )}

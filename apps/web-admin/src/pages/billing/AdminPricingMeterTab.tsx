@@ -1,3 +1,4 @@
+import { formatDiscountBps } from './version-snapshot-helpers';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import type { PricingMeterEntity, PricingMeterMode, PricingMeterStatus } from '@lingshu/shared';
 import {
@@ -179,12 +180,7 @@ export function AdminPricingMeterTab(props: AdminPricingMeterTabProps) {
           if (!schedule?.enabled) {
             return <Text size="label" tone="muted">全天统一价</Text>;
           }
-          const discount =
-            schedule.offPeakDiscountBps >= 10000
-              ? '无折扣'
-              : schedule.offPeakDiscountBps % 100 === 0
-                ? `${schedule.offPeakDiscountBps / 100} 折`
-                : `${(schedule.offPeakDiscountBps / 1000).toFixed(1)} 折`;
+          const discount = formatDiscountBps(schedule.offPeakDiscountBps);
           return (
             <Text size="label" mono>
               谷时 {discount}
